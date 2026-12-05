@@ -43,6 +43,11 @@ export const look = {
   autoQuality: true,
   /** how strongly the road curves and rolls in the distance; 0 = dead straight */
   bend: 1,
+  /**
+   * How uneven the lane markings and street furniture are: worn paint, varied spacing, the odd
+   * dead lamp. 0 = perfectly regular, as the road used to be.
+   */
+  uneven: 1,
   /** for looking at the rare rider poses: 'pipe' or 'fist' makes every rider do it */
   forcePose: '',
   /**
@@ -885,6 +890,7 @@ export class View {
     this.elevation = roadElevation(roads.road, dist);
     this.lift = (d) => roadElevation(roads.road, d) - this.elevation;
     this.slope = (this.lift(dist + 3) - this.lift(dist - 3)) / 6;
+    this.world.uneven.uUneven.value = look.uneven;
     this.world.update(dist, roads);
     updateBend(dist, look.bend);
     this.obstacles.update(
