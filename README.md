@@ -5,10 +5,11 @@ A lane-runner where you ride a whole number and your bikes are its prime factors
 - You start on 2. Swipe up for +1, down for -1 (one change every 0.4 s). Top left shows the number you are on, then the highest you have reached this run ("score / peak").
 - You ride one bike per different prime in your score, side by side, one lane each: 7 is one bike, 10 is a 5 and a 2, 30 is 5-3-2. Bigger primes are grander bikes.
 - A prime's power is armour: 9 is a 3-bike that can take two hits.
-- Everything in the road carries a prime no bigger than your score, shown as a hologram above it. A bike smashes anything below its own prime, and is hit by anything else.
+- Everything in the road carries a prime, shown as a hologram above it: usually no bigger than your score, occasionally one of the next few primes above it. A bike smashes anything below its own prime, and is hit by anything else.
 - What a thing is tells you its prime, and each stands taller than the one before:
   2 traffic cone, 3 tyre stack with a flare, 5 burning barrel, 7 concrete barrier, 11 skip, 13 burning car, 17 van, 19 shipping container, 23 bus, 29 fuel tanker, 31 car transporter, 37 two containers stacked, 41 three stacked, 43 crane, 47 walker, 53 billboard, 59 five containers stacked, 61 rocket, and from 67 up city spires that keep growing.
-- The road starts with five lanes. Every kilometre or so a lane is added or taken away at one edge, never fewer than four or more than seven. A lane about to end is hatched in yellow; when it ends you are pushed across, and if your formation no longer fits, the bikes left off the edge are lost.
+- The road starts with five lanes, and every kilometre or so it forks. A hatched wedge grows along the dividing line as you approach. Whichever side your lead bike is on is the branch you take; any of your bikes on the other side of the divide are lost. The other branch climbs away. Your branch (at least two lanes) runs on for a few hundred metres, then another road comes down and merges with it, giving a road of four to seven lanes again.
+- New bikes ride up from behind into the formation, and bikes no longer needed drop back. Bikes that are destroyed, yours or an enemy's, go down and slide in a shower of sparks.
 - Enemy riders can carry any prime. Each rides the bike that belongs to its prime, blacked out. They travel your way, more slowly; they speed up, drop back and change lane, indicating first.
 - A hit divides your score by that bike's prime. The other bikes close ranks and ride on. Reaching 1 leaves no bikes: wipeout.
 
@@ -60,6 +61,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   obstacles.ts   the obstacle ladder (cone to container stack), enemy riders, hologram numbers
   bursts.ts      flashes, shockwave rings, debris
   trail.ts       tail-light streaks
+  wrecks.ts      wipeouts: destroyed bikes going down and sliding
   bend.ts        curves the road in the distance (drawing only; the rules stay straight)
   lens.ts        edge streaking at speed, colour fringing, vignette, grain
 src/audio/     Sound, driven by the same events.
@@ -76,7 +78,7 @@ Lighting is deliberately cheap. Most light is faked with bright materials, soft 
 
 The wet road is a real reflection: the scene is drawn a second time, upside down and at half size, and smeared into the road surface. It is the most expensive effect, so it is the first thing switched off if the frame rate drops (`quality` in the debug panel).
 
-The road is a list of stretches, each with a left and right edge given as lane numbers (`state.road`). Formations and obstacles are kept inside whatever stretch they are on. `laneCount`, `minLanes` and `maxLanes` in `tuning.ts` set where it starts and how far it can change (`?lanes=` sets the start). The scenery is built round the widest the road can get, and the road surface, markings and barriers are drawn by shaders that follow the edges.
+The road is a list of stretches, each with a left and right edge given as lane numbers (`state.road`), plus the next fork (`state.fork`) until you reach it. `roadView()` gives the road as it should be drawn, including side roads: the branch not taken, and the road about to merge. `laneCount`, `minLanes`, `maxLanes` and the fork distances in `tuning.ts` control it (`forks: false` switches forks off). The scenery is built round the widest the road can get. The road surface, markings and barriers are ribbons drawn by shaders that read each ribbon's edges and height from a small texture, so side roads can climb and slide away.
 
 Each prime always gets the same bike: the prime is the generator's seed, and its place in the list of primes sets its class. There are five classes: scooter (2, 3), street bike (5, 7, 11), long low cruiser (13, 17, 19), enclosed superbike (23 to 37) and titan (41 and up). A prime's power shows as layers of armour plating, and the bikes of a formation are joined by beams of light.
 

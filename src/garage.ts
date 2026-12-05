@@ -130,7 +130,7 @@ if (showObstacles) {
   window.addEventListener('resize', fit);
   let last = 0;
   renderer.setAnimationLoop((ms) => {
-    obstacles.update(things, 0, (lane) => xs[lane], Math.min(0.1, (ms - last) / 1000));
+    obstacles.update(things, 0, (o) => ({ x: xs[o.lane], y: 0 }), Math.min(0.1, (ms - last) / 1000));
     last = ms;
     renderer.render(scene, camera);
   });

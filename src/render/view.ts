@@ -9,7 +9,8 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { makeLensPass } from './lens';
-import type { SimEvent, SimState } from '../sim/sim';
+import { roadView, type AuxRoad, type Obstacle, type SimEvent, type SimState } from '../sim/sim';
+import { Wrecks } from './wrecks';
 import type { Tuning } from '../sim/tuning';
 import { generateBike, type Bike } from './bike';
 import { Bursts } from './bursts';
@@ -18,7 +19,7 @@ import { Obstacles } from './obstacles';
 import { installBend, updateBend } from './bend';
 import { makeLabel, powerText, setLabel } from './labels';
 import { Trail } from './trail';
-import { makeGlowTexture, makeGroundGlow, NO_REFLECT, palette, World } from './world';
+import { makeGlowTexture, makeGroundGlow, NO_REFLECT, palette, sideRoadShape, World } from './world';
 
 export const look = {
   bloomStrength: 0.55,
@@ -44,6 +45,11 @@ export const look = {
   bend: 1,
 };
 
+/** A new bike rides up from this far behind, in this many seconds; a leaving one drops back the same way. */
+const ARRIVE_FROM = 15;
+const ARRIVE_TIME = 0.34;
+const LEAVE_TIME = 0.36;
+
 /** Smashed things burst in sparks of their own colour, not their prime's. */
 const WRECKAGE = new THREE.Color(1.0, 0.5, 0.14);
 
@@ -59,7 +65,7 @@ interface Slot {
   color: THREE.Color;
   /** leftover sideways offset, eased away, so bikes slide into new places */
   settle: number;
-  /** 0..1 while a newly arrived bike pops in */
+  /** 0..1 while a newly arrived bike rides up from behind into its place */
   pop: number;
   x: number;
 }
@@ -89,7 +95,12 @@ export class View {
   private slots: Slot[] = [];
   private spareRoots: { root: THREE.Group; label: THREE.Sprite; under: THREE.Mesh; trail: Trail }[] = [];
   private formationKey = '';
-  private transformFlash = false;
+  /** bikes that have left the formation and are dropping back out of sight */
+  private leavers: { slot: Slot; t: number }[] = [];
+  /** primes whose bikes were destroyed since the formation was last matched up */
+  private lostPrimes = new Set<number>();
+  private wrecks = new Wrecks();
+  private sideRoads: readonly AuxRoad[] = [];
   /** beams of light linking neighbouring bikes of a formation */
   private tethers: THREE.Mesh[] = [];
   private roadCentre = 0;
@@ -118,7 +129,7 @@ export class View {
     installBend();
     this.obstacles = new Obstacles(this.glowTex);
     this.bursts = new Bursts(this.glowTex);
-    this.scene.add(this.obstacles.group, this.bursts.group);
+    this.scene.add(this.obstacles.group, this.bursts.group, this.wrecks.group);
     this.scene.add(this.headBeam, this.headBeam.target, this.tailGlow);
     this.beamPool = makeGroundGlow(this.glowTex, 0xfff0d8, 5, 16, 0.1);
     this.scene.add(this.beamPool);
@@ -148,7 +159,11 @@ export class View {
       this.scene.add(this.world.group);
     }
     for (const slot of this.slots) this.releaseSlot(slot);
+    for (const l of this.leavers) this.releaseSlot(l.slot);
     this.slots = [];
+    this.leavers = [];
+    this.lostPrimes.clear();
+    this.wrecks.clear();
     this.world.laneOrigin = state.corridorLeft;
     this.roadCentre = (state.corridorLeft + state.corridorRight) / 2;
     this.crashTime = -1;
@@ -225,17 +240,12 @@ export class View {
       else if (e.type === 'squeeze') this.shake = Math.max(this.shake, 0.35);
       else if (e.type === 'forcedOff') {
         this.shake = Math.max(this.shake, 0.6);
+        this.lostPrimes.add(e.prime);
         const slot = this.slots.find((sl) => sl.prime === e.prime);
-        if (slot) {
-          this.bursts.spawn(slot.x, 1.0, state.dist, slot.color, 7, 0.4);
-          this.bursts.debris(slot.x, 0.8, state.dist, slot.color, 14, state.speed * 0.5, 0.13);
-        }
+        if (slot) this.bursts.spawn(slot.x, 1.0, state.dist, slot.color, 6, 0.35);
       }
       else if (e.type === 'nearMiss') this.fovKick = Math.max(this.fovKick, 1.2);
-      else if (e.type === 'transform') {
-        this.fovKick = Math.max(this.fovKick, 2.5);
-        this.transformFlash = true;
-      }
+      else if (e.type === 'transform') this.fovKick = Math.max(this.fovKick, 2.5);
       else if (e.type === 'smash') {
         this.shake = Math.max(this.shake, 0.3);
         this.fovKick = Math.max(this.fovKick, 3);
@@ -245,8 +255,13 @@ export class View {
         this.bursts.spawn(x, 1.2, e.obstacle.d, c, 7 * big, 0.32);
         this.bursts.ring(x, e.obstacle.d, c, 6 * big);
         this.bursts.debris(x, 0.6, e.obstacle.d, c, Math.round(10 * big), state.speed, 0.13 * big);
+        // An enemy rider you ram goes down and slides.
+        this.wipeOutRider(e.obstacle, state.speed * 0.8, state);
       } else if (e.type === 'hit') {
         this.shake = Math.max(this.shake, 0.6);
+        if (e.lostBike) this.lostPrimes.add(e.prime);
+        // A rider that hits you goes down too.
+        this.wipeOutRider(e.obstacle, e.obstacle.v, state);
         const slot = this.slots.find((s) => s.prime === e.prime);
         const x = slot ? slot.x : this.laneToX(e.obstacle.lane);
         const c = primeColor(e.prime);
@@ -259,6 +274,41 @@ export class View {
       }
     }
   }
+
+  /** If that obstacle was an enemy rider, turn it into a sliding wreck. */
+  private wipeOutRider(o: Obstacle, speed: number, state: SimState): void {
+    if (o.kind !== 'rider') return;
+    const taken = this.obstacles.surrenderRider(o.id);
+    if (!taken) return;
+    // Thrown away from the middle of your formation.
+    const side = taken.x >= this.laneToX(state.leadX + state.facing * (state.factors.length - 1) * 0.5) ? 1 : -1;
+    this.wrecks.add(taken.bike, taken.x, taken.y, o.d, speed, side);
+  }
+
+  /** Turn one of your own bikes into a sliding wreck. */
+  private wipeOutSlot(slot: Slot, state: SimState, side: number): void {
+    slot.root.remove(slot.bike.group);
+    // The model is the wreck's now: a fresh one is built if that prime comes back.
+    this.bikes.delete(slot.prime);
+    this.wrecks.add(slot.bike, slot.x, 0, state.dist, state.speed, side);
+    slot.root.visible = false;
+    slot.under.visible = false;
+    slot.trail.mesh.visible = false;
+    this.spareRoots.push({ root: slot.root, label: slot.label, under: slot.under, trail: slot.trail });
+  }
+
+  /** Where an obstacle is drawn: across the road, and up in the air if it is on a side road climbing away. */
+  private placeObstacle = (o: Obstacle): { x: number; y: number } => {
+    let x = this.laneToX(o.lane);
+    let y = 0;
+    for (const a of this.sideRoads) {
+      if (a.kind !== 'split' || o.d < a.d - 1 || o.lane < a.left - 0.5 || o.lane > a.right + 0.5) continue;
+      const shape = sideRoadShape(o.d - a.d);
+      x += shape.drift * a.side;
+      y = shape.rise;
+    }
+    return { x, y };
+  };
 
   // --- Formation --------------------------------------------------------------
 
@@ -305,21 +355,32 @@ export class View {
     return bike;
   }
 
-  /** Match the drawn bikes to the state's prime factors. */
+  /**
+   * Match the drawn bikes to the state's prime factors. New bikes ride up
+   * from behind; bikes no longer needed drop back; destroyed bikes wipe out.
+   */
   private syncFormation(state: SimState, leadX: number): void {
     const key = state.factors.map((f) => `${f.p}^${f.e}`).join('.') + (state.facing > 0 ? '>' : '<');
     if (key === this.formationKey) return;
-    // After a wipeout there are no factors: keep the last bikes on screen to tumble.
-    if (!state.factors.length) return;
     this.formationKey = key;
 
     const old = new Map(this.slots.map((s) => [s.prime, s]));
     const next: Slot[] = [];
     state.factors.forEach((f, i) => {
       const target = this.laneToX(leadX + state.facing * i);
-      const kept = old.get(f.p);
+      let kept = old.get(f.p);
+      if (kept) old.delete(f.p);
+      else {
+        // Was it just dropping back? Then it comes forward again.
+        const returning = this.leavers.findIndex((l) => l.slot.prime === f.p);
+        if (returning >= 0) {
+          kept = this.leavers[returning].slot;
+          kept.pop = 1 - this.leavers[returning].t;
+          kept.x = target;
+          this.leavers.splice(returning, 1);
+        }
+      }
       if (kept) {
-        old.delete(f.p);
         kept.settle = kept.x - target;
         kept.power = f.e;
         kept.bike.setArmour(f.e - 1);
@@ -336,15 +397,16 @@ export class View {
       setLabel(parts.label, powerText(f.p, f.e), color);
       (parts.under.material as THREE.MeshBasicMaterial).color.copy(color).multiplyScalar(0.4);
       parts.trail.setColor(color.getHex());
-      if (this.transformFlash) {
-        // A pillar of light where each new bike arrives.
-        this.bursts.spawn(target, 1.6, 0, color, 4.5, 0.3, { follow: true, tall: 2.6 });
-      }
-      next.push({ prime: f.p, power: f.e, bike, color, settle: 0, pop: 0, x: target, ...parts });
+      // The very first bikes of a run are already in place; later ones ride up.
+      next.push({ prime: f.p, power: f.e, bike, color, settle: 0, pop: this.slots.length || this.leavers.length ? 0 : 1, x: target, ...parts });
     });
-    for (const gone of old.values()) this.releaseSlot(gone);
+    let n = 0;
+    for (const gone of old.values()) {
+      if (this.lostPrimes.has(gone.prime) || !state.alive) this.wipeOutSlot(gone, state, n++ % 2 ? -1 : 1);
+      else this.leavers.push({ slot: gone, t: 0 });
+    }
+    this.lostPrimes.clear();
     this.slots = next;
-    this.transformFlash = false;
   }
 
   /** @param alpha how far we are between the last two simulation steps, 0..1 */
@@ -357,9 +419,15 @@ export class View {
     this.bloom.threshold = look.bloomThreshold;
     this.renderer.toneMappingExposure = look.exposure;
 
-    this.world.update(dist, state.road);
+    const roads = roadView(state);
+    this.sideRoads = roads.aux;
+    this.world.update(dist, roads);
     updateBend(dist, look.bend);
-    this.obstacles.update(state.obstacles, dist, this.laneToX, dt);
+    this.obstacles.update(
+      state.offRoad.length ? [...state.obstacles, ...state.offRoad] : state.obstacles,
+      dist, this.placeObstacle, dt,
+    );
+    this.wrecks.update(dist, dt, this.bursts, !state.alive);
     this.bursts.update(dist, dt);
     this.syncFormation(state, leadLane);
 
@@ -371,7 +439,6 @@ export class View {
     const targetLean = alive ? THREE.MathUtils.clamp(-lateralSpeed * 0.022, -0.6, 0.6) : 0;
     this.lean += (targetLean - this.lean) * Math.min(1, dt * 14);
     const streak = alive ? look.trailLength * (0.5 + state.speed / this.t.maxSpeed) : 0.01;
-    const sinceCrash = alive ? 0 : state.time - this.crashTime;
 
     let left = Infinity;
     let right = -Infinity;
@@ -381,31 +448,45 @@ export class View {
         slot.settle *= Math.exp(-dt * 16);
         slot.x = leadX + state.facing * i * this.t.laneWidth + slot.settle;
       }
-      slot.pop = Math.min(1, slot.pop + dt / 0.16);
-      const grow = 0.55 + 0.45 * (1 - (1 - slot.pop) * (1 - slot.pop));
-      slot.root.position.set(slot.x, 0, 0);
-      slot.root.scale.setScalar(grow);
-      if (alive) {
-        slot.root.rotation.set(0, this.lean * 0.35, this.lean);
-      } else {
-        const side = i % 2 ? -1 : 1;
-        const tip = Math.min(1, sinceCrash / 0.35);
-        slot.root.rotation.set(0, side * tip * 0.9, -side * tip * 1.35);
-        slot.root.position.y = 0.15 * tip;
-      }
-      slot.label.visible = alive;
+      // A new bike rides up from behind into its place.
+      slot.pop = Math.min(1, slot.pop + dt / ARRIVE_TIME);
+      const back = (1 - slot.pop) * (1 - slot.pop) * ARRIVE_FROM;
+      slot.root.position.set(slot.x, 0, back);
+      slot.root.scale.setScalar(1);
+      slot.root.rotation.set(0, this.lean * 0.35, this.lean);
+      slot.label.visible = alive && slot.pop > 0.5;
       for (let w = 0; w < 2; w++) {
         slot.bike.wheels[w].rotation.z -= (state.speed * dt) / slot.bike.wheelRadii[w];
       }
       slot.under.visible = true;
-      slot.under.position.set(slot.x, 0.03, 0);
+      slot.under.position.set(slot.x, 0.03, back);
       const tail = slot.bike.tailLight;
       slot.trail.mesh.visible = alive;
-      slot.trail.update(dist, slot.x, tail.y, tail.z + 0.05, slot.bike.tailWidth * 1.15, streak);
+      slot.trail.update(dist, slot.x, tail.y, tail.z + 0.05 + back, slot.bike.tailWidth * 1.15, streak);
       left = Math.min(left, slot.x);
       right = Math.max(right, slot.x);
       if (i === 0) leadSlot = slot;
     });
+    // Bikes that have left the formation ease off and drop back out of sight.
+    for (let i = this.leavers.length - 1; i >= 0; i--) {
+      const l = this.leavers[i];
+      l.t += dt / LEAVE_TIME;
+      if (l.t >= 1) {
+        this.releaseSlot(l.slot);
+        this.leavers.splice(i, 1);
+        continue;
+      }
+      const slot = l.slot;
+      const back = l.t * l.t * ARRIVE_FROM;
+      slot.root.position.set(slot.x, 0, back);
+      slot.root.rotation.set(0, 0, 0);
+      slot.label.visible = false;
+      slot.under.position.set(slot.x, 0.03, back);
+      for (let w = 0; w < 2; w++) slot.bike.wheels[w].rotation.z -= (state.speed * 0.7 * dt) / slot.bike.wheelRadii[w];
+      const tail = slot.bike.tailLight;
+      slot.trail.update(dist, slot.x, tail.y, tail.z + 0.05 + back, slot.bike.tailWidth * 1.15, streak * 0.5);
+    }
+
     // Tethers: the bikes of a formation are rigidly linked, so show the link.
     for (let i = 0; i < Math.max(this.tethers.length, this.slots.length - 1); i++) {
       let tether = this.tethers[i];

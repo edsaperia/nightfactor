@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { swipeToIntent } from '../src/input/input';
 import { factorise, nthPrime, primeCountUpTo, primeIndex } from '../src/sim/primes';
 import {
-  bikeLanes, createState, kindForLevel, OBSTACLE_LADDER, obstacleHeight, roadAt, roadLaneCount, sizeForLevel, stackHeight,
-  step, STEP,
+  bikeLanes, createState, forkBranches, kindForLevel, OBSTACLE_LADDER, obstacleHeight, roadAt, roadLaneCount, roadView,
+  sizeForLevel, stackHeight, step, STEP,
   type Intent, type SimEvent, type SimState,
 } from '../src/sim/sim';
 import { tuning } from '../src/sim/tuning';
@@ -21,7 +21,7 @@ function wait(s: SimState, seconds = tuning.transformTime + 0.05): SimEvent[] {
 }
 
 /** Tuning with a road that never changes width. */
-const FIXED = { ...tuning, minLanes: 5, maxLanes: 5 };
+const FIXED = { ...tuning, forks: false };
 
 /** A state with no obstacles coming and a fixed road, at a chosen score. */
 function quiet(score: number): SimState {
@@ -214,14 +214,30 @@ describe('collisions', () => {
     expect(s.alive).toBe(false);
   });
 
-  it('gives barrels a prime no bigger than the score', () => {
-    const s = createState(11, { ...tuning, startScore: 20 });
+  it('gives obstacles a prime no bigger than the score, with the occasional bigger one', () => {
+    const none = { ...tuning, startScore: 20, overLevelChance: 0 };
+    const s = createState(11, none);
     for (let i = 0; i < 60 * 20; i++) {
       s.alive = true;
       s.score = 20;
-      step(s, []);
+      step(s, [], none);
       for (const o of s.obstacles) expect([2, 3, 5, 7, 11, 13, 17, 19]).toContain(o.level);
     }
+
+    const some = createState(11, { ...tuning, startScore: 20 });
+    const seen = new Map<number, number>();
+    for (let i = 0; i < 60 * 120; i++) {
+      some.alive = true;
+      some.score = 20;
+      step(some, []);
+      for (const o of some.obstacles) seen.set(o.id, o.level);
+    }
+    const levels = [...seen.values()];
+    const above = levels.filter((l) => l > 20);
+    // Only the next three primes above 20, and only a minority of obstacles.
+    for (const l of above) expect([23, 29, 31]).toContain(l);
+    expect(above.length).toBeGreaterThan(0);
+    expect(above.length / levels.length).toBeLessThan(0.25);
   });
 });
 
@@ -293,14 +309,15 @@ describe('obstacles', () => {
   });
 
   it('are staggered within a row, and come in several kinds', () => {
-    const s = createState(8);
+    const t = { ...tuning, overLevelChance: 0 };
+    const s = createState(8, t);
     const kinds = new Set<string>();
     let staggered = false;
     const rowD = new Map<number, number>();
     for (let i = 0; i < 60 * 120; i++) {
       s.alive = true;
       s.score = 30;
-      step(s, []);
+      step(s, [], t);
       for (const o of s.obstacles) {
         kinds.add(o.kind);
         if (o.kind === 'rider') continue;
@@ -355,38 +372,86 @@ describe('obstacles', () => {
 });
 
 describe('changing road', () => {
-  it('adds and removes lanes now and then, between four and seven', () => {
-    const s = createState(77);
-    const widths = new Set<number>();
-    let changes = 0;
-    let lastWidth = roadLaneCount(s);
-    for (let i = 0; i < 60 * 600; i++) {
-      s.alive = true;
-      s.score = 2;
-      step(s, []);
-      const w = roadLaneCount(s);
-      widths.add(w);
-      if (w !== lastWidth) changes++;
-      lastWidth = w;
-      expect(w).toBeGreaterThanOrEqual(4);
-      expect(w).toBeLessThanOrEqual(7);
-      expect(s.roadLeft).toBeGreaterThanOrEqual(s.corridorLeft);
-      expect(s.roadRight).toBeLessThanOrEqual(s.corridorRight);
-      // The bike is always on the road.
-      expect(s.lead).toBeGreaterThanOrEqual(s.roadLeft);
-      expect(s.lead).toBeLessThanOrEqual(s.roadRight);
-      // So is everything put in it.
-      for (const o of s.obstacles) {
-        if (o.kind === 'rider') continue;
-        const road = roadAt(s, o.d);
-        expect(o.lane).toBeGreaterThanOrEqual(road.left);
-        expect(o.lane).toBeLessThanOrEqual(road.right);
+  it('forks now and then, and every branch merges back to four to seven lanes', () => {
+    for (const seed of [77, 901]) {
+      const s = createState(seed);
+      const widths: number[] = [roadLaneCount(s)];
+      let forks = 0;
+      for (let i = 0; i < 60 * 400; i++) {
+        s.alive = true;
+        s.score = 2;
+        const events = step(s, []);
+        if (events.some((e) => e.type === 'fork')) forks++;
+        const w = roadLaneCount(s);
+        if (w !== widths[widths.length - 1]) widths.push(w);
+        expect(w).toBeGreaterThanOrEqual(2);
+        expect(w).toBeLessThanOrEqual(7);
+        expect(s.roadLeft).toBeGreaterThanOrEqual(s.corridorLeft);
+        expect(s.roadRight).toBeLessThanOrEqual(s.corridorRight);
+        // The bike is always on the road.
+        expect(s.lead).toBeGreaterThanOrEqual(s.roadLeft);
+        expect(s.lead).toBeLessThanOrEqual(s.roadRight);
+        // So is everything that can hit it, apart from riders mid-move.
+        for (const o of s.obstacles) {
+          if (o.kind === 'rider') continue;
+          expect(o.lane).toBeGreaterThanOrEqual(s.corridorLeft);
+          expect(o.lane).toBeLessThanOrEqual(s.corridorRight);
+          if (!s.fork || o.d < s.fork.d) {
+            const road = roadAt(s, o.d);
+            expect(o.lane).toBeGreaterThanOrEqual(road.left);
+            expect(o.lane).toBeLessThanOrEqual(road.right);
+          }
+        }
+      }
+      // Several forks in seven minutes, but not one every few seconds.
+      expect(forks).toBeGreaterThan(4);
+      expect(forks).toBeLessThan(40);
+      // Widths go: road, branch (narrower), merged road (4 to 7), branch, merged road...
+      for (let i = 1; i < widths.length; i++) {
+        if (i % 2 === 1) expect(widths[i]).toBeLessThan(widths[i - 1]);
+        else {
+          expect(widths[i]).toBeGreaterThan(widths[i - 1]);
+          expect(widths[i]).toBeGreaterThanOrEqual(4);
+        }
       }
     }
-    expect(changes).toBeGreaterThan(5);
-    expect(widths.size).toBeGreaterThan(2);
-    // "Not often": at these speeds, well under one change every ten seconds.
-    expect(changes).toBeLessThan(60);
+  }, 30000);
+
+  it('takes the branch the lead bike is on, and loses bikes on the other side', () => {
+    const s = quiet(30); // 5-3-2 in lanes 2,3,4
+    putBarrel(s, 4, 2);
+    s.obstacles[0].d = s.dist + 60;
+    s.fork = {
+      d: s.dist + 20, joinD: s.dist + 400, left: 0, right: 4, boundary: 2,
+      joins: { left: { side: -1, lanes: 1 }, right: { side: 1, lanes: 2 } },
+    };
+    // Before the fork, the road is drawn as the branch you are lined up for.
+    expect(roadView(s).road.at(-2)).toMatchObject({ left: 0, right: 2 });
+    expect(roadView(s).aux[0]).toMatchObject({ kind: 'split', left: 3, right: 4, side: 1 });
+    const events = wait(s, 1);
+    expect(events).toContainEqual({ type: 'fork', side: -1 });
+    expect(s.score).toBe(5);
+    expect(events.filter((e) => e.type === 'forcedOff').length).toBe(2);
+    expect([s.roadLeft, s.roadRight]).toEqual([0, 2]);
+    // The barrel on the other branch is out of reach now.
+    expect(s.obstacles.length).toBe(0);
+    expect(s.offRoad.length).toBe(1);
+    // And the merge is planned: one lane joins from the left.
+    expect(s.road.at(-1)).toMatchObject({ left: -1, right: 2 });
+    expect(s.aux.map((a) => a.kind)).toEqual(['split', 'join']);
+  });
+
+  it('works out both branches of a fork', () => {
+    const b = forkBranches({
+      d: 100, joinD: 500, left: 0, right: 5, boundary: 1,
+      joins: { left: { side: -1, lanes: 2 }, right: { side: 1, lanes: 1 } },
+    });
+    expect(b.left.road).toEqual({ d: 100, left: 0, right: 1 });
+    expect(b.left.joined).toEqual({ d: 500, left: -2, right: 1 });
+    expect(b.left.joining).toMatchObject({ kind: 'join', left: -2, right: -1, side: -1 });
+    expect(b.right.road).toEqual({ d: 100, left: 2, right: 5 });
+    expect(b.right.joined).toEqual({ d: 500, left: 2, right: 6 });
+    expect(b.right.other).toMatchObject({ kind: 'split', left: 0, right: 1, side: -1 });
   });
 
   it('pushes the formation inward when its lane ends', () => {

@@ -615,8 +615,24 @@ export class Obstacles {
     }
   }
 
-  /** Match the drawn obstacles to the ones the simulation currently has. */
-  update(obstacles: readonly Obstacle[], dist: number, laneToX: (lane: number) => number, dt: number): void {
+  /**
+   * Hand over an enemy rider's bike, for a wipeout. Returns the model and
+   * where it is, or null if that obstacle is not a rider on screen.
+   */
+  surrenderRider(id: number): { bike: Bike; x: number; y: number } | null {
+    const v = this.live.get(id);
+    if (!v || !v.bike || !v.bikeHolder) return null;
+    const bike = v.bike;
+    v.bikeHolder.remove(bike.group);
+    v.bike = null;
+    return { bike, x: v.group.position.x, y: v.group.position.y };
+  }
+
+  /**
+   * Match the drawn obstacles to the ones the simulation currently has.
+   * @param place where an obstacle sits: across the road, and how high (side roads climb)
+   */
+  update(obstacles: readonly Obstacle[], dist: number, place: (o: Obstacle) => { x: number; y: number }, dt: number): void {
     this.time.value += dt;
     const t = this.time.value;
 
@@ -637,7 +653,8 @@ export class Obstacles {
         this.live.set(o.id, v);
       }
       this.setLevel(v, o.level);
-      v.group.position.set(laneToX(o.lane), 0, -(o.d - dist));
+      const at = place(o);
+      v.group.position.set(at.x, at.y, -(o.d - dist));
       const flicker = v.flickers ? 0.85 + 0.15 * Math.sin(t * 13 + v.phase) * Math.sin(t * 7.3 + v.phase * 2) : 1;
       v.glow.scale.setScalar(5 * flicker);
       v.pool.scale.setScalar(flicker);

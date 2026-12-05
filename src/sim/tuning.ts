@@ -5,12 +5,21 @@
 export const tuning = {
   /** lanes on the road at the start of a run; any number works */
   laneCount: 5,
-  /** lanes come and go at the edges during a run, between these limits */
+  /**
+   * The road forks now and then. You take one branch, and it merges with
+   * another road. After a merge the road has between this many lanes:
+   */
   minLanes: 4,
   maxLanes: 7,
-  /** how far apart lane changes to the road are, metres: at least, and at most */
-  laneChangeMinGap: 900,
-  laneChangeMaxGap: 1700,
+  /** switch forks off altogether (the road keeps its starting width) */
+  forks: true,
+  /** metres to the first fork, and from each merge to the next fork: at least, and at most */
+  firstForkDist: 700,
+  forkMinGap: 700,
+  forkMaxGap: 1400,
+  /** metres from a fork to where its branch merges with another road */
+  connectorMin: 360,
+  connectorMax: 540,
   /** metres */
   laneWidth: 2.4,
 
@@ -22,6 +31,9 @@ export const tuning = {
    * 1 = evenly. Higher values favour primes close to your score.
    */
   levelBias: 1,
+  /** share of obstacles whose prime is above your score, and how many primes above it they can be */
+  overLevelChance: 0.12,
+  overLevelReach: 3,
 
   /** metres per second */
   startSpeed: 38,
