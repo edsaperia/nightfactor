@@ -462,13 +462,17 @@ export class View {
     (this.scene.fog as THREE.Fog).color.copy(live.haze.color);
     this.hemi.color.copy(live.hemiSky.color);
     this.hemi.groundColor.copy(live.hemiGround.color);
-    for (const slot of [...this.slots, ...this.leavers.map((l) => l.slot)]) {
-      for (const r of slot.pack) {
-        const prime = this.primeOfBike.get(r.bike) ?? slot.prime;
-        recolourBike(r.bike, prime);
-        if (r.old) recolourBike(r.old, this.primeOfBike.get(r.old) ?? prime);
-        r.trail.setColor(livePrime(prime).color.getHex());
-      }
+    for (let i = 0; i < this.slots.length; i++) this.repaintSlot(this.slots[i]);
+    for (let i = 0; i < this.leavers.length; i++) this.repaintSlot(this.leavers[i].slot);
+  }
+
+  private repaintSlot(slot: Slot): void {
+    for (let k = 0; k < slot.pack.length; k++) {
+      const r = slot.pack[k];
+      const prime = this.primeOfBike.get(r.bike) ?? slot.prime;
+      recolourBike(r.bike, prime);
+      if (r.old) recolourBike(r.old, this.primeOfBike.get(r.old) ?? prime);
+      r.trail.setColor(livePrime(prime).color.getHex());
     }
   }
 

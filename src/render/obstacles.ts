@@ -417,6 +417,8 @@ export class Obstacles {
   // Shared materials, one per slot; the accents one per prime.
   private materials: Record<Exclude<Slot, 'accent'>, THREE.Material>;
   private accents = new Map<number, THREE.MeshBasicMaterial>();
+  /** the same, as a list (walked without allocating) */
+  private accentList: { level: number; m: THREE.MeshBasicMaterial }[] = [];
   private sign: THREE.MeshBasicMaterial;
   private tags: THREE.MeshStandardMaterial;
 
@@ -510,6 +512,7 @@ float lightLevel(float b) {
       m = new THREE.MeshBasicMaterial({ color: livePrime(level).color.clone().multiplyScalar(ACCENT) });
       m.onBeforeCompile = this.lightsShader;
       this.accents.set(level, m);
+      this.accentList.push({ level, m });
     }
     return m;
   }
@@ -607,13 +610,20 @@ float lightLevel(float b) {
     return generateBike(prime, { tier: primeTier(prime), neonColor: livePrime(prime).baseColor.getHex(), hostile: true });
   }
 
+  private recolourVisual = (vis: Visual): void => {
+    if (vis.bike) recolourRider(vis.bike, vis.level);
+  };
+
   /** Follow the live palette: the accents in their primes' colours, and the enemy riders' bikes. */
   private repaint(): void {
     const v = liveColorVersion();
     if (v === this.painted) return;
     this.painted = v;
-    for (const [level, m] of this.accents) m.color.copy(livePrime(level).color).multiplyScalar(ACCENT);
-    for (const vis of this.live.values()) if (vis.bike) recolourRider(vis.bike, vis.level);
+    for (let i = 0; i < this.accentList.length; i++) {
+      const a = this.accentList[i];
+      a.m.color.copy(livePrime(a.level).color).multiplyScalar(ACCENT);
+    }
+    this.live.forEach(this.recolourVisual);
   }
 
   private release(v: Visual): void {

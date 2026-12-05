@@ -152,12 +152,25 @@ interface PrimeEntry extends LivePrime {
   holoBase: RGB;
 }
 
+/** palettes by id, for lookups every frame without allocating */
+const byId = new Map<string, Palette>();
+const palette = (id: string): Palette => {
+  let p = byId.get(id);
+  if (!p) {
+    p = paletteById(id)!;
+    byId.set(id, p);
+  }
+  return p;
+};
+
 let base: Palette = paletteById(FIRST_PALETTE)!;
 let from: Palette = base;
 let to: Palette = base;
 let weight = 0;
 let started = false;
 const primes = new Map<number, PrimeEntry>();
+/** the same, as a list (walked without allocating) */
+const primeList: PrimeEntry[] = [];
 /** bumped whenever any live colour changes */
 let liveVersion = 0;
 
@@ -185,6 +198,7 @@ export function livePrime(p: number): LivePrime {
     };
     refreshPrime(e);
     primes.set(key, e);
+    primeList.push(e);
     byColor.set(e.color, e);
   }
   return e;
@@ -241,7 +255,7 @@ function apply(a: Palette, b: Palette, w: number): void {
   const wa = a.accent ? 1 - w : 0;
   const wb = b.accent ? w : 0;
   live.accentWeight = w <= 0 ? (a.accent ? 1 : 0) : w >= 1 ? (b.accent ? 1 : 0) : wa + wb;
-  for (const e of primes.values()) refreshPrime(e);
+  for (let i = 0; i < primeList.length; i++) refreshPrime(primeList[i]);
   liveVersion++;
 }
 
@@ -291,7 +305,7 @@ class Drift {
     this.clock += Math.max(0, dt) * Math.max(0, amount);
     this.schedule.at(this.clock, step, this.at);
     // In steps of 1/512 of the blend (a few a second): too small to see, and the colours are not recomputed every frame.
-    apply(paletteById(this.at.from)!, paletteById(this.at.to)!, Math.round(this.at.w * 512) / 512);
+    apply(palette(this.at.from), palette(this.at.to), Math.round(this.at.w * 512) / 512);
   }
 
   /** seconds into this run's drift */
