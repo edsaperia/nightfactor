@@ -15,7 +15,7 @@ import type { Tuning } from '../sim/tuning';
 import { bikeDetail, generateBike, makeBikeEnvironment, setBikeEnvironment, type Bike, type RiderPose } from './bike';
 import { Bursts } from './bursts';
 import { currentPalette, hexNum, paletteVersion, primeColor, primeTier } from './colors';
-import { Obstacles } from './obstacles';
+import { obstacleDebris, Obstacles } from './obstacles';
 import { bend, BEND_START, installBend, updateBend } from './bend';
 import { makeLabel } from './labels';
 import { Trail } from './trail';
@@ -522,6 +522,9 @@ export class View {
         this.bursts.ring(x, e.obstacle.d, mine, 5 * big, 0.3);
         this.bursts.debris(x, 0.8, e.obstacle.d, c, Math.round(26 * big), state.speed * 1.15, 0.16 * big);
         this.bursts.debris(x, 1.4, e.obstacle.d, mine, Math.round(8 * big), state.speed * 0.8, 0.09 * big);
+        // And chunks of whatever it was: painted panels, metal, glass.
+        const chunks = obstacleDebris(e.obstacle);
+        if (chunks) this.bursts.debris(x, 1.0, e.obstacle.d, chunks, Math.round(14 * big), state.speed * 1.0, 0.22 * big, false);
         // An enemy rider you ram goes down and slides.
         this.wipeOutRider(e.obstacle, state.speed * 0.8, state);
       } else if (e.type === 'hit') {
