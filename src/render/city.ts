@@ -315,7 +315,7 @@ class Layer {
           '#include <begin_vertex>',
           `#include <begin_vertex>
           {
-            // Slide the tower's slot along the road and wrap it round, as wrapZ does for single meshes.
+            // Slide the tower's slot along the road and wrap it round, as wrapZ (uneven.ts) does for single meshes.
             float cityZ = uCityBehind - mod(aSlot - uCityDist, uCitySpan);
             float grow = 1.0 - smoothstep(uCityRise.x, uCityRise.y, -cityZ);
             transformed.y = transformed.y * max(grow, 0.001) + uCityLift;

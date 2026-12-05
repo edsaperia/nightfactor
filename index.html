@@ -9,8 +9,9 @@
     <style>
       html, body { margin: 0; height: 100%; background: #07040d; overflow: hidden; }
       body {
-        font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
-        color: #cfeaff; -webkit-user-select: none; user-select: none;
+        /* Zen Dots is bundled and registered by src/render/font.ts; it has one weight, so no faux bold. */
+        font-family: 'Zen Dots', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+        font-synthesis: none; color: #cfeaff; -webkit-user-select: none; user-select: none;
         touch-action: none; overscroll-behavior: none;
       }
       #game { position: fixed; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; }
@@ -19,12 +20,18 @@
         position: absolute; top: 14px; letter-spacing: 0.12em; text-transform: uppercase;
         text-shadow: 0 0 8px rgba(0, 220, 255, 0.8); font-size: 12px; line-height: 1.5;
       }
-      .readout b { display: block; font-size: 24px; font-weight: 600; color: #fff; letter-spacing: 0.04em; }
+      .readout b { display: block; font-size: 24px; font-weight: 400; color: #fff; letter-spacing: 0.04em; }
       #score { left: 16px; }
       #score b { font-size: 46px; line-height: 1.05; white-space: nowrap; }
       #score .now { display: inline-block; transition: transform 0.18s ease-out; transform-origin: left center; }
       #score .now.pulse { transform: scale(1.25); transition: none; }
       #score .peak { font-size: 24px; opacity: 0.7; }
+      /* Zen Dots is wide: on a phone the peak goes under the score, and the numbers size to the screen. */
+      @media (max-width: 560px) {
+        #score b { font-size: clamp(30px, 11vw, 46px); }
+        #score .peak { display: block; font-size: clamp(16px, 5vw, 24px); }
+        #dist b { font-size: clamp(16px, 5.4vw, 24px); }
+      }
       #mute {
         position: absolute; right: 14px; bottom: 16px; pointer-events: auto;
         width: 44px; height: 44px; border-radius: 50%; font: inherit; font-size: 18px;
@@ -61,7 +68,7 @@
       #hud.paused #paused { display: block; }
       #paused .card { position: absolute; left: 0; right: 0; top: 34%; padding: 0 20px; }
       #paused h1 {
-        margin: 0; font-size: 38px; letter-spacing: 0.2em; text-indent: 0.2em; color: #fff; font-weight: 700;
+        margin: 0; font-size: 38px; letter-spacing: 0.2em; text-indent: 0.2em; color: #fff; font-weight: 400;
         text-shadow: 0 0 14px #01cdfe, 0 0 40px #01cdfe;
       }
       #paused p { margin: 12px 0 0; font-size: 12px; line-height: 2.1; letter-spacing: 0.22em; text-transform: uppercase; text-shadow: 0 0 8px #000, 0 0 3px #000; }
@@ -72,7 +79,7 @@
       }
       #banner.show { opacity: 1; }
       #banner h1 {
-        margin: 0; font-size: 38px; letter-spacing: 0.2em; color: #fff; font-weight: 700;
+        margin: 0; font-size: 38px; letter-spacing: 0.2em; color: #fff; font-weight: 400;
         text-shadow: 0 0 14px #ff2a6d, 0 0 40px #ff2a6d;
       }
       #banner p { margin: 12px 0 0; font-size: 12px; line-height: 2.1; letter-spacing: 0.22em; text-transform: uppercase; text-shadow: 0 0 8px #000, 0 0 3px #000; }
@@ -90,7 +97,7 @@
         display: inline-block; padding: 12px 18px; font-size: 13px; line-height: 1.9; letter-spacing: 0.1em;
         background: rgba(8, 4, 20, 0.55); border: 1px solid rgba(0, 229, 255, 0.45); border-radius: 4px; margin: 0;
       }
-      #banner.lesson b { color: #ffe14d; font-weight: 700; }
+      #banner.lesson b { color: #ffe14d; font-weight: 400; }
       #banner h1:empty { display: none; }
 
       /* --- Title card: chrome-and-sunset lettering --- */

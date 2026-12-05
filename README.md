@@ -61,6 +61,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   bike.ts        bike generator: seed + tier -> BikeSpec (data) -> model
   colors.ts      one colour per prime, shared by bikes and barrels
   labels.ts      floating numbers
+  font.ts        Zen Dots, the typeface of the numbers and the HUD: bundled with the game (SIL Open Font License), never fetched from Google
   obstacles.ts   the obstacle ladder (cone to container stack), enemy riders, hologram numbers
   bursts.ts      flashes, shockwave rings, debris
   trail.ts       tail-light streaks

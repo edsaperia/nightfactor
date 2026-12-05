@@ -277,6 +277,8 @@ requestAnimationFrame(frame);
   get bikes() {
     return view.drawnBikes(state);
   },
+  /** the renderer, for automated checks that measure the scenery */
+  view,
   tuning,
   look,
   cityLook,
@@ -316,6 +318,7 @@ async function openPanel(): Promise<void> {
   looks.add(cityLook, 'detail', 0, 1, 0.05).name('city detail (near faces)');
   looks.add(look, 'drift', 0, 0.3, 0.01);
   looks.add(look, 'driftSpeed', 0, 4, 0.1);
+  looks.add(look, 'uneven', 0, 1.5, 0.05);
   looks.add(look, 'wet', 0, 2, 0.05);
   looks.add(look, 'rush', 0, 3, 0.1);
   looks.add(look, 'fringe', 0, 4, 0.1);
