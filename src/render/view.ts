@@ -98,6 +98,17 @@ export const look = {
   drift: 0.1,
   /** how quickly the bikes wander; 1 = a slow amble of several seconds per sway */
   driftSpeed: 1,
+  /**
+   * Stagger: the most the last bike of a big formation waits before following a lane change,
+   * seconds (0 = every bike sets off together; was 0.05 before the slower pace). Fewer bikes wait
+   * less, 0.025 s more per bike.
+   */
+  staggerSpread: 0.085,
+  /**
+   * How hard a bike pulls after the formation once it sets off, per second (a critically damped
+   * spring): lower eases across more softly and settles later (was 55 before the slower pace).
+   */
+  staggerEase: 28,
 };
 
 /**
@@ -125,10 +136,11 @@ const CAMERA_MARGIN = 1.4;
  * the formation's sideways speed through two low-passes of this many seconds each; one lane change
  * barely moves that, a quick run across several lanes builds it up. The response grows with the
  * fourth power of it, up to full at CAMERA_SWAY_FULL m/s: about 0.03° of tilt for one lane change,
- * 1.5° for three in a row, never more than CAMERA_ROLL.
+ * 1.5° for three in a row, never more than CAMERA_ROLL. (6.8 rather than 7.1 since the slower lane
+ * change of 0.18 s, so three lanes in a row still tilt it 1.5°.)
  */
 const CAMERA_SWAY_TIME = 0.4;
-const CAMERA_SWAY_FULL = 7.1;
+const CAMERA_SWAY_FULL = 6.8;
 const CAMERA_ROLL = 0.035;
 /** at full sway the camera turns to look this far (metres, 16 m ahead) towards the move */
 const CAMERA_TURN = 0.3;
@@ -142,17 +154,18 @@ const CAMERA_TURN_PAN = 0.12;
  * lane, a beat after the line gets there and in the order they set off. None of this reaches the
  * rules: it is only where the bikes are drawn. A bike never trails the line by more than STAGGER_CAP
  * of a lane.
+ *
+ * How long the last bike waits (`look.staggerSpread`) and how softly they ease (`look.staggerEase`)
+ * are set for the 0.18 s lane change: a bike waiting much longer than 0.085 s is left more than half a
+ * lane behind the line, and the cap then holds it there rather than let it mislead about the hits.
  */
-const STAGGER_STEP = 0.022;
+const STAGGER_STEP = 0.025;
 /** riders of one pack set off closer together than separate bikes */
 const STAGGER_RIDER = 0.55;
-/** the last bike sets off at most this long after the first, or this share of a lane change if less */
-const STAGGER_MAX = 0.05;
-const STAGGER_SHARE = 0.45;
+/** the last bike sets off at most `look.staggerSpread` after the first, or this share of a lane change if less */
+const STAGGER_SHARE = 0.5;
 /** a little randomness on top, so it never looks drilled */
 const STAGGER_JITTER = 0.007;
-/** how hard a waiting bike pulls after the formation once it sets off (critically damped, per second) */
-const STAGGER_PULL = 55;
 /** on the crane-up at the top of a climb, the focus pulls out this far (metres): the city below */
 const CRANE_FOCUS = 160;
 /** the most depth-of-field blur at the lead bike's usual focus, as a radius in screen heights */
@@ -915,7 +928,8 @@ export class View {
   /**
    * The formation has just set off for another lane, heading `dir`: decide when each bike and rider
    * follows. The bike nearest the side it is heading for goes first, the far one last; within a pack,
-   * the rider on that side first. The gaps shrink to fit a wide formation into STAGGER_MAX.
+   * the rider on that side first. Each bike adds STAGGER_STEP, until a wide formation is squeezed into
+   * `look.staggerSpread`.
    */
   private staggerStart(dir: number): void {
     const bikes = [...this.slots].sort((a, b) => dir * (b.x - a.x));
@@ -925,7 +939,7 @@ export class View {
       riders.forEach((r, k) => turns.push({ r, turn: rank + k * STAGGER_RIDER }));
     });
     const last = turns.reduce((m, x) => Math.max(m, x.turn), 0);
-    const spread = Math.min(STAGGER_MAX, this.t.laneChangeTime * STAGGER_SHARE);
+    const spread = Math.min(look.staggerSpread, this.t.laneChangeTime * STAGGER_SHARE);
     const gap = last > 0 ? Math.min(STAGGER_STEP, spread / last) : 0;
     for (const { r, turn } of turns) r.hold = turn * gap + Math.random() * STAGGER_JITTER;
   }
@@ -951,12 +965,13 @@ export class View {
     const h = dt / n;
     const step = moved / n;
     const formation = (moved / dt) * STAGGER_CARRY;
+    const pull = Math.max(1, look.staggerEase);
     for (let i = 0; i < n; i++) {
       if (r.hold > 0) {
         r.hold -= h;
         r.lagSpeed = 0;
       } else {
-        r.lagSpeed += (-STAGGER_PULL * STAGGER_PULL * r.lag - 2 * STAGGER_PULL * (r.lagSpeed - formation)) * h;
+        r.lagSpeed += (-pull * pull * r.lag - 2 * pull * (r.lagSpeed - formation)) * h;
       }
       r.lag += r.lagSpeed * h - step;
     }

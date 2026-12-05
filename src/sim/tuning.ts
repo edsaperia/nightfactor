@@ -35,19 +35,22 @@ export const tuning = {
   overLevelChance: 0.12,
   overLevelReach: 3,
 
-  /** metres per second */
-  startSpeed: 38,
-  maxSpeed: 95,
+  /**
+   * metres per second. Slowed for a puzzle pace (Ed, 2026-12-05; was 38 to 95, gaining 0.9 a
+   * second): top speed still comes after about a minute of riding.
+   */
+  startSpeed: 28,
+  maxSpeed: 65,
   /** m/s gained per second of riding */
-  accel: 0.9,
+  accel: 0.6,
 
-  /** seconds to cross one lane */
-  laneChangeTime: 0.11,
+  /** seconds to cross one lane (was 0.11 before the slower pace) */
+  laneChangeTime: 0.18,
 
   /** distance to the first row of obstacles, metres */
   firstRowDist: 160,
   /** rows are spaced by this much riding time, but never closer than minRowGap */
-  rowGapSeconds: 1.5,
+  rowGapSeconds: 1.8,
   minRowGap: 44,
   /** obstacles are created this far ahead and removed this far behind */
   spawnAhead: 320,
@@ -62,6 +65,17 @@ export const tuning = {
   /** seconds a rider indicates before changing lane, and how long the move takes */
   riderSignalTime: 0.7,
   riderLaneChangeTime: 0.4,
+  /**
+   * Riders' speeds, m/s, as [slowest, fastest]: when they appear, when one speeds up, and when one
+   * drops back. Scaled with the bikes' speed for the slower pace (they were 7-15, 15-23 and 2-8 at
+   * 38 to 95 m/s), so you catch them up at the same rate relative to your own speed.
+   */
+  riderSpeed: [5, 11] as [number, number],
+  riderFastSpeed: [11, 16] as [number, number],
+  riderSlowSpeed: [1.5, 6] as [number, number],
+  /** a rider never rides faster than this many m/s below you; after a wipeout they ride on at riderAfterCrash */
+  riderBelow: 4.5,
+  riderAfterCrash: 21,
   /** riders only make decisions within this distance ahead of you, metres */
   riderActiveRange: 220,
 
@@ -88,7 +102,7 @@ export const tuning = {
   rampMergeClear: 120,
 
   /** how quickly the bikes scrub speed after a wipeout, m/s per second */
-  crashDecel: 34,
+  crashDecel: 24,
 };
 
 export type Tuning = typeof tuning;
