@@ -9,6 +9,7 @@
  */
 import * as THREE from 'three';
 import { chance, makeRng, pick, range } from '../sim/rng';
+import { jacketBackTexture } from './jacket';
 
 export type BikeStyle = 'scooter' | 'street' | 'cruiser' | 'super' | 'titan';
 export type TailLightStyle = 'bar' | 'twin' | 'slit';
@@ -62,6 +63,8 @@ export interface Bike {
   height: number;
   /** Show this many layers of armour plating (0 to 3). */
   setArmour(layers: number): void;
+  /** Put a number on the back of the rider's jacket ("7", or "3²" for a power), glowing in a colour. */
+  setJacket(text: string, color: THREE.Color): void;
   dispose(): void;
 }
 
@@ -265,7 +268,7 @@ export function buildBike(spec: BikeSpec): Bike {
   const trim = std(spec.trimColor, 0.75, 0.38);
   const rubber = std(0x0b0b0e, 0.0, 0.85);
   const metal = std(0x8a8f9c, 0.9, 0.3);
-  const jacket = std(spec.jacketColor, 0.1, 0.7);
+  const jacket = std(spec.jacketColor, 0.25, 0.42);
   const helmet = std(spec.helmetColor, 0.4, 0.25);
   const leather = std(0x121218, 0.1, 0.6);
   const plate = std(0xaab4c8, 0.95, 0.22);
@@ -595,8 +598,60 @@ export function buildBike(spec: BikeSpec): Bike {
   }
 
   // --- Rider ----------------------------------------------------------------
-  const torso = rod(hip, shoulder, 0.17, jacket, 10);
-  torso.scale.z = 1.25;
+  // The jacket: broad at the shoulders, nipped at the waist, built along the line from hip to shoulder.
+  // Riders are drawn big in the body: the back of the jacket has to be read from a distance, at speed.
+  shoulder = hip.clone().add(shoulder.clone().sub(hip).multiplyScalar(1.2));
+  const lean = Math.atan2(shoulder.y - hip.y, shoulder.x - hip.x);
+  const reach = hip.distanceTo(shoulder);
+  const body_ = new THREE.Group();
+  body_.position.copy(hip);
+  body_.rotation.z = lean;
+  add(body_);
+  const torso = new THREE.Mesh(
+    track(loftGeometry([
+      { x: -0.06, y: 0, h: 0.09, w: 0.16 },
+      { x: 0.02, y: 0, h: 0.125, w: 0.21 },
+      { x: reach * 0.35, y: 0.005, h: 0.13, w: 0.235 },
+      { x: reach * 0.78, y: 0.01, h: 0.14, w: 0.31 },
+      { x: reach, y: 0.005, h: 0.115, w: 0.3 },
+      { x: reach + 0.07, y: 0, h: 0.06, w: 0.11 },
+    ], 3.6)),
+    jacket,
+  );
+  body_.add(torso);
+  // A stand-up collar, a belt, and bright piping across the shoulders and down the back seams.
+  const collar = new THREE.Mesh(track(new THREE.CylinderGeometry(0.085, 0.1, 0.07, 12)), leather);
+  collar.rotation.z = Math.PI / 2;
+  collar.position.set(reach + 0.085, 0, 0);
+  body_.add(collar);
+  box(leather, 0.0, 0, 0, 0.05, 0.27, 0.44, body_);
+  box(neon, reach * 0.95, 0.142, 0, 0.022, 0.012, 0.62, body_);
+  for (const side of [-1, 1]) {
+    box(neon, reach * 0.5, 0.139, side * 0.255, reach * 0.84, 0.012, 0.016, body_);
+    // Shoulder pads.
+    const pad = new THREE.Mesh(track(new THREE.SphereGeometry(0.085, 10, 8)), leather);
+    pad.scale.set(1.2, 0.8, 1.1);
+    pad.position.set(reach * 0.93, 0.03, side * 0.3);
+    body_.add(pad);
+  }
+  // The back panel carries the rider's number. It faces up and back, which is where the camera is.
+  const backLow = reach * 0.06;
+  const backHigh = reach * 0.93;
+  const backHalf = 0.24;
+  const backGeo = track(new THREE.BufferGeometry());
+  backGeo.setAttribute('position', new THREE.Float32BufferAttribute([
+    // Held just clear of the jacket, which bulges between the shoulder blades.
+    backLow, 0.156, -backHalf, backLow, 0.156, backHalf, backHigh, 0.172, -backHalf, backHigh, 0.172, backHalf,
+  ], 3));
+  backGeo.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 1, 1], 2));
+  backGeo.setIndex([0, 1, 2, 1, 3, 2]);
+  const backMat = track(new THREE.MeshBasicMaterial({
+    transparent: true, side: THREE.DoubleSide, depthWrite: false, color: new THREE.Color(1.1, 1.1, 1.1),
+  }));
+  const back = new THREE.Mesh(backGeo, backMat);
+  back.visible = false;
+  back.renderOrder = 2;
+  body_.add(back);
   const headAt = v(shoulder.x + headForward, shoulder.y + 0.17, 0);
   const headMesh = new THREE.Mesh(track(new THREE.SphereGeometry(0.15, 16, 12)), helmet);
   headMesh.position.copy(headAt);
@@ -607,11 +662,16 @@ export function buildBike(spec: BikeSpec): Bike {
   visor.rotation.y = Math.PI / 2;
   add(visor);
   for (const side of [-1, 1]) {
-    const sh = v(shoulder.x - 0.04, shoulder.y - 0.06, side * 0.2);
+    const sh = v(shoulder.x - 0.04, shoulder.y - 0.06, side * 0.27);
     const hand = v(barAt.x, barAt.y, side * (barHalf - 0.04));
     const elbow = v((sh.x + hand.x) / 2, (sh.y + hand.y) / 2 - 0.07, side * (barHalf + 0.03));
-    rod(sh, elbow, 0.055, jacket, 6);
-    rod(elbow, hand, 0.045, jacket, 6);
+    rod(sh, elbow, 0.06, jacket, 6);
+    rod(elbow, hand, 0.048, jacket, 6);
+    // A stripe down the outside of each sleeve, and a glove.
+    rod(v(sh.x, sh.y + 0.062, sh.z + side * 0.01), v(elbow.x, elbow.y + 0.062, elbow.z + side * 0.01), 0.012, neon, 4);
+    const glove = new THREE.Mesh(track(new THREE.SphereGeometry(0.058, 8, 6)), leather);
+    glove.position.copy(hand);
+    add(glove);
     // On the enclosed machines the legs are inside the shell.
     if (enclosed) continue;
     const hp = v(hip.x + 0.04, hip.y - 0.06, side * 0.12);
@@ -644,6 +704,11 @@ export function buildBike(spec: BikeSpec): Bike {
     height: (headAt.y + 0.17) * spec.scale,
     setArmour(layers: number) {
       armour.forEach((g, i) => (g.visible = i < layers));
+    },
+    setJacket(text: string, color: THREE.Color) {
+      backMat.map = jacketBackTexture(text, color);
+      backMat.needsUpdate = true;
+      back.visible = true;
     },
     dispose() {
       for (const d of disposables) d.dispose();

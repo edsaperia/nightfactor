@@ -17,7 +17,7 @@ import { Bursts } from './bursts';
 import { primeColor, primeTier } from './colors';
 import { Obstacles } from './obstacles';
 import { installBend, updateBend } from './bend';
-import { makeLabel, powerText, setLabel } from './labels';
+import { makeLabel, powerText } from './labels';
 import { Trail } from './trail';
 import { makeGlowTexture, makeGroundGlow, NO_REFLECT, palette, roadElevation, sideRoadElevation, World } from './world';
 
@@ -76,7 +76,9 @@ interface Slot {
 
 /** The bike for a prime is always the same: the prime is its seed. */
 export function bikeForPrime(prime: number): Bike {
-  return generateBike(prime, { tier: primeTier(prime), neonColor: primeColor(prime).getHex() });
+  const bike = generateBike(prime, { tier: primeTier(prime), neonColor: primeColor(prime).getHex() });
+  bike.setJacket(String(prime), primeColor(prime));
+  return bike;
 }
 
 export class View {
@@ -407,7 +409,7 @@ export class View {
       kept.settle = kept.x - targets[i];
       kept.power = f.e;
       kept.bike.setArmour(f.e - 1);
-      setLabel(kept.label, powerText(f.p, f.e), kept.color);
+      kept.bike.setJacket(powerText(f.p, f.e), kept.color);
       next[i] = kept;
     });
 
@@ -416,6 +418,8 @@ export class View {
       const bike = this.getBike(f.p);
       bike.setArmour(f.e - 1);
       const color = primeColor(f.p);
+      // Your bikes wear their numbers on their riders' backs.
+      bike.setJacket(powerText(f.p, f.e), color);
       // Is there already a bike in this lane? Then it changes into the new one where it is.
       const here = [...free].find(
         (sl) => !this.lostPrimes.has(sl.prime) && Math.abs(sl.x - targets[i]) < this.t.laneWidth * 0.5,
@@ -439,8 +443,6 @@ export class View {
         parts.root.add(bike.group);
         slot = { prime: f.p, power: f.e, bike, color, settle: 0, pop: fresh ? 1 : 0, outgoing: null, x: targets[i], ...parts };
       }
-      slot.label.position.set(0, bike.height + 0.75, 0);
-      setLabel(slot.label, powerText(f.p, f.e), color);
       (slot.under.material as THREE.MeshBasicMaterial).color.copy(color).multiplyScalar(0.4);
       slot.trail.setColor(color.getHex());
       next[i] = slot;
@@ -518,7 +520,7 @@ export class View {
       }
       // Nose up on a climb, down on a descent.
       slot.root.rotation.set(pitch, this.lean * 0.35, this.lean);
-      slot.label.visible = alive && slot.pop > 0.5;
+      slot.label.visible = false;
       for (let w = 0; w < 2; w++) {
         slot.bike.wheels[w].rotation.z -= (state.speed * dt) / slot.bike.wheelRadii[w];
       }

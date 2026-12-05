@@ -83,3 +83,6 @@ The road is a list of stretches, each with a left and right edge given as lane n
 
 Each prime always gets the same bike: the prime is the generator's seed, and its place in the list of primes sets its class. There are five classes: scooter (2, 3), street bike (5, 7, 11), long low cruiser (13, 17, 19), enclosed superbike (23 to 37) and titan (41 and up). A prime's power shows as layers of armour plating, and the bikes of a formation are joined by beams of light.
 
+## Reading the numbers
+
+Your riders wear their number on the back of their jackets (a power shows as a superscript: 3² is a 3 with one layer of armour). Enemy riders wear theirs too, and also show it as a hologram overhead, like every other obstacle.

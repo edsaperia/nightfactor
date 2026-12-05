@@ -610,6 +610,8 @@ export class Obstacles {
       this.placeLabel(v, top);
     } else if (v.kind === 'rider' && v.bikeHolder) {
       v.bike = this.takeBike(level);
+      // Enemy riders wear their number as well as showing it overhead.
+      v.bike.setJacket(String(level), primeColor(level));
       v.bikeHolder.add(v.bike.group);
       this.placeLabel(v, v.bike.height);
     }
