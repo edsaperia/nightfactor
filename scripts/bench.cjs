@@ -548,7 +548,8 @@ async function main() {
         window.battlebike.palette.restart();
         const t1 = H.realNow();
         const f = H.step(3);
-        return { reset: t1 - t0, first: f[0].js, second: f[1].js, third: f[2].js };
+        // JavaScript, and the whole frame with the GPU's work (the first frame builds and uploads the new run's models).
+        return { reset: t1 - t0, first: f[0].js, firstWhole: f[0].whole, second: f[1].js, secondWhole: f[1].whole, third: f[2].js, thirdWhole: f[2].whole };
       });
       restart.push(t);
       await step(60);

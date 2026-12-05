@@ -12,6 +12,7 @@ import { live, paletteBlend, quietly, Tints } from './colors';
 import { PALETTES, type Palette } from './palettes';
 import { OKLAB_GLSL } from './remap';
 import { City } from './city';
+import { Batch, meshesUnder } from './batch';
 import { RAMP_LENGTH, RAMP_START, roadElevation, sideRoadElevation } from './elevation';
 import { itemHash, itemSigned, lampGlow, lampLook, MARKING_GLSL, NEON_GLSL, placeRecycled } from './uneven';
 
@@ -617,6 +618,8 @@ export class World {
         halo.position.copy(head.position);
         halo.scale.setScalar(5);
         post.add(pole, arm, head, halo);
+        // The pole and its arm are one mesh (see batch.ts).
+        new Batch(post, [pole, arm]).show(true);
         const pool = makeGroundGlow(this.glowTex, sodium.getHex(), 11, 18, 0.26);
         pool.position.set(x - side * 3.4, 0.04, 0);
         pair.add(post, pool);
@@ -698,6 +701,8 @@ export class World {
         g.add(board);
         boards.push(board);
       }
+      // Its steel is one mesh (the boards come and go one by one, so they stay apart).
+      new Batch(g, meshesUnder(g, boards)).show(true);
       this.gantryParts.push({ boards, tube: gantryTube, tubeColor: tints.add(new THREE.Color(), live.edgeLeft.color, 1.05) });
       this.gantries.push(g);
       this.group.add(g);
@@ -749,6 +754,8 @@ export class World {
           g.add(cable);
         }
       }
+      // The deck, towers and forty cable segments: one mesh per material.
+      new Batch(g, meshesUnder(g)).show(true);
       this.skybridges.push(g);
       this.group.add(g);
     }

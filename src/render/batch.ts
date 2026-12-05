@@ -34,8 +34,22 @@ export class Batch {
    * @param parent the parent the merged meshes hang from (everything is placed relative to it)
    * @param members the meshes to merge; each must keep its place relative to `parent` while merged
    */
-  constructor(private parent: THREE.Object3D, private members: THREE.Mesh[]) {
+  constructor(private parent: THREE.Object3D, members: THREE.Mesh[]) {
+    this.members = Batch.mergeable(members);
     this.build();
+  }
+
+  private members: THREE.Mesh[];
+
+  /**
+   * Only meshes that share a material with another are worth merging; a mesh alone in its material is
+   * left exactly as it is. See-through meshes are left too: each is sorted and blended on its own.
+   */
+  private static mergeable(members: THREE.Mesh[]): THREE.Mesh[] {
+    const count = new Map<THREE.Material, number>();
+    const opaque = members.filter((m) => !(m.material as THREE.Material).transparent);
+    for (const m of opaque) count.set(m.material as THREE.Material, (count.get(m.material as THREE.Material) ?? 0) + 1);
+    return opaque.filter((m) => count.get(m.material as THREE.Material)! > 1);
   }
 
   /** Merge the members as they stand now. */
@@ -105,7 +119,7 @@ export class Batch {
   /** Merge again from new members (the old merged meshes are freed). */
   rebuild(members: THREE.Mesh[]): void {
     this.dispose();
-    this.members = members;
+    this.members = Batch.mergeable(members);
     this.build();
     this.show(this.on);
   }
