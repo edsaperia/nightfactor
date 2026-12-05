@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <meta name="theme-color" content="#07040d" />
     <link rel="icon" href="data:," />
-    <title>Battlebike</title>
+    <title>Night Factor: Riemann's Revenge</title>
     <style>
       html, body { margin: 0; height: 100%; background: #07040d; overflow: hidden; }
       body {
@@ -44,16 +44,55 @@
       }
       #banner p { margin: 12px 0 0; font-size: 12px; line-height: 2.1; letter-spacing: 0.22em; text-transform: uppercase; text-shadow: 0 0 8px #000, 0 0 3px #000; }
       #flash { position: absolute; inset: 0; background: #ffb060; opacity: 0; }
+      /* Readouts stay hidden until the title card has gone. */
+      #hud.titled .readout, #hud.titled #banner { opacity: 0; }
+      .readout { transition: opacity 0.6s; }
+      #title {
+        position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+        padding: 24px; pointer-events: none; opacity: 0; visibility: hidden;
+        transition: opacity 0.55s ease-out, transform 0.55s ease-out, visibility 0s 0.55s;
+        transform: scale(1.06);
+      }
+      #hud.titled #title { opacity: 1; visibility: visible; transform: none; transition: none; }
+      #title .card {
+        width: min(560px, 100%); padding: 34px 22px 30px; text-align: center;
+        background: rgba(8, 4, 20, 0.5); -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px);
+        border: 1px solid rgba(0, 229, 255, 0.55); border-radius: 4px;
+        box-shadow: 0 0 34px rgba(255, 43, 214, 0.28), inset 0 0 26px rgba(0, 229, 255, 0.12);
+      }
+      #title h1 {
+        margin: 0; font-size: clamp(34px, 11.5vw, 76px); line-height: 1; font-weight: 800;
+        letter-spacing: 0.1em; text-transform: uppercase; color: #fff;
+        text-shadow: 0 0 10px #ff2bd6, 0 0 34px #ff2bd6, 0 0 70px rgba(255, 43, 214, 0.6);
+      }
+      #title h2 {
+        margin: 16px 0 0; font-size: clamp(14px, 4.6vw, 26px); font-weight: 500; letter-spacing: 0.34em;
+        text-transform: uppercase; color: #9ff3ff; text-shadow: 0 0 10px #00e5ff, 0 0 26px rgba(0, 229, 255, 0.7);
+      }
+      #title .rule { height: 1px; margin: 22px auto 20px; width: 70%; background: linear-gradient(90deg, transparent, #00e5ff, #ff2bd6, transparent); }
+      #title p {
+        margin: 0; font-size: 12px; letter-spacing: 0.3em; text-transform: uppercase; color: #fff;
+        animation: beckon 1.5s ease-in-out infinite;
+      }
+      @keyframes beckon { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
     </style>
   </head>
   <body>
     <canvas id="game"></canvas>
-    <div id="hud">
+    <div id="hud" class="titled">
       <div id="flash"></div>
       <div id="score" class="readout">Score / peak<b><span class="now">2</span><span class="peak"> / 2</span></b></div>
       <div id="dist" class="readout">Distance<b>0 m</b></div>
       <button id="mute" type="button" aria-label="Sound on or off">&#9835;</button>
       <div id="banner"><h1></h1><p></p></div>
+      <div id="title">
+        <div class="card">
+          <h1>Night Factor</h1>
+          <h2>Riemann&rsquo;s Revenge</h2>
+          <div class="rule"></div>
+          <p>Tap to ride</p>
+        </div>
+      </div>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

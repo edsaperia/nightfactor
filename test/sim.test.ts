@@ -21,7 +21,7 @@ function wait(s: SimState, seconds = tuning.transformTime + 0.05): SimEvent[] {
 }
 
 /** Tuning with a road that never changes width. */
-const FIXED = { ...tuning, forks: false };
+const FIXED = { ...tuning, forks: false, laneCount: 5 };
 
 /** A state with no obstacles coming and a fixed road, at a chosen score. */
 function quiet(score: number): SimState {
@@ -372,7 +372,7 @@ describe('obstacles', () => {
 });
 
 describe('changing road', () => {
-  it('forks now and then, and every branch merges back to four to seven lanes', () => {
+  it('forks now and then, and every branch merges back to a full-width road', () => {
     for (const seed of [77, 901]) {
       const s = createState(seed);
       const widths: number[] = [roadLaneCount(s)];
@@ -386,7 +386,7 @@ describe('changing road', () => {
         const w = roadLaneCount(s);
         if (w !== widths[widths.length - 1]) widths.push(w);
         expect(w).toBeGreaterThanOrEqual(2);
-        expect(w).toBeLessThanOrEqual(7);
+        expect(w).toBeLessThanOrEqual(tuning.maxLanes);
         expect(s.roadLeft).toBeGreaterThanOrEqual(s.corridorLeft);
         expect(s.roadRight).toBeLessThanOrEqual(s.corridorRight);
         // Roads run on the ground or up to two levels above it, and every fork has a ramp one level up or down.

@@ -475,9 +475,6 @@ export class World {
       this.group.add(light);
     }
 
-    const lanternGeo = new THREE.SphereGeometry(0.3, 10, 8);
-    lanternGeo.scale(1, 1.25, 1);
-    const lanternMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.9, 0.16, 0.08) });
     const cableGeo = new THREE.BoxGeometry(1, 1, 1);
 
     // Skyline: lit-window boxes either side, recycled as they pass.
@@ -494,7 +491,8 @@ export class World {
         const h = range(r, 18, 80) * (chance(r, 0.2) ? 1.7 : 1);
         const mesh = new THREE.Mesh(boxGeo, pick(r, windowMats));
         mesh.scale.set(w, h, d);
-        mesh.position.x = side * (this.roadHalfWidth + 16 + w / 2 + range(r, 0, 30));
+        // Close in: the nearest walls stand just behind the lamp posts.
+        mesh.position.x = side * (this.roadHalfWidth + 4.5 + w / 2 + range(r, 0, 12));
         this.buildings.push({ mesh, index: i });
         this.group.add(mesh);
       }
@@ -589,7 +587,7 @@ export class World {
     }
 
     // Shop signs on the lamp posts too, right beside the road.
-    this.lamps.forEach((pair, i) => {
+    this.lamps.forEach((pair) => {
       for (const side of [-1, 1]) {
         if (chance(r, 0.25)) continue;
         const sign = pick(r, signs.tall);
@@ -598,31 +596,6 @@ export class World {
         mesh.scale.set(height * sign.aspect, height, 1);
         mesh.position.set(side * (this.roadHalfWidth + 0.7 + height * sign.aspect / 2 + 0.25), 3.6, 0);
         pair.add(mesh);
-      }
-      // Every other pair of posts has a string of red lanterns slung across the road.
-      if (i % 2 === 0) return;
-      const reach = this.roadHalfWidth + 0.7;
-      const steps = 11;
-      for (let k = 0; k <= steps; k++) {
-        const u = k / steps;
-        const x = (u * 2 - 1) * reach;
-        // Slung high, so the lowest lantern still clears the camera.
-        const y = LAMP_HEIGHT + 2.6 - 1.6 * (1 - (u * 2 - 1) * (u * 2 - 1));
-        if (k > 0 && k < steps) {
-          const lantern = new THREE.Mesh(lanternGeo, lanternMat);
-          lantern.position.set(x, y - 0.32, 0);
-          pair.add(lantern);
-        }
-        if (k < steps) {
-          const u2 = (k + 1) / steps;
-          const x2 = (u2 * 2 - 1) * reach;
-          const y2 = LAMP_HEIGHT + 2.6 - 1.6 * (1 - (u2 * 2 - 1) * (u2 * 2 - 1));
-          const cable = new THREE.Mesh(cableGeo, mastMat);
-          cable.scale.set(Math.hypot(x2 - x, y2 - y), 0.05, 0.05);
-          cable.position.set((x + x2) / 2, (y + y2) / 2, 0);
-          cable.rotation.z = Math.atan2(y2 - y, x2 - x);
-          pair.add(cable);
-        }
       }
     });
 

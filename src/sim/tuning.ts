@@ -4,13 +4,13 @@
  */
 export const tuning = {
   /** lanes on the road at the start of a run; any number works */
-  laneCount: 5,
+  laneCount: 6,
   /**
    * The road forks now and then. You take one branch, and it merges with
    * another road. After a merge the road has between this many lanes:
    */
   minLanes: 4,
-  maxLanes: 7,
+  maxLanes: 9,
   /** switch forks off altogether (the road keeps its starting width) */
   forks: true,
   /** metres to the first fork, and from each merge to the next fork: at least, and at most */

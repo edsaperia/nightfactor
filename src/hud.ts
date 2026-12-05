@@ -8,6 +8,9 @@ export class Hud {
   private number = el('score').querySelector<HTMLElement>('.now')!;
   private peak = el('score').querySelector<HTMLElement>('.peak')!;
   private mute = el<HTMLButtonElement>('mute');
+  private root = el('hud');
+  /** where along the road this run began (the title screen rides for a while first) */
+  runStart = 0;
   private dist = el('dist').querySelector('b')!;
   private banner = el('banner');
   private bannerTitle = this.banner.querySelector('h1')!;
@@ -32,6 +35,11 @@ export class Hud {
     }
   }
 
+  /** Take the title card away and bring up the readouts. */
+  hideTitle(): void {
+    this.root.classList.remove('titled');
+  }
+
   showStart(): void {
     this.bannerTitle.textContent = '';
     this.bannerText.innerHTML = 'Swipe up +1 &middot; down &minus;1<br>Swipe sideways to steer';
@@ -53,7 +61,7 @@ export class Hud {
     }
     this.bannerTitle.textContent = 'WIPEOUT';
     this.bannerText.innerHTML =
-      `Peak score ${state.peak} &middot; ${Math.floor(state.dist)} m<br>` +
+      `Peak score ${state.peak} &middot; ${Math.floor(state.dist - this.runStart)} m<br>` +
       `${isBest ? 'New best' : `Best ${this.best}`}<br>Tap to ride again`;
     this.banner.classList.add('show');
   }
@@ -80,7 +88,7 @@ export class Hud {
   }
 
   update(state: SimState): void {
-    const d = Math.floor(state.dist);
+    const d = Math.max(0, Math.floor(state.dist - this.runStart));
     if (d !== this.lastDist) {
       this.dist.textContent = `${d} m`;
       this.lastDist = d;

@@ -53,6 +53,29 @@ input.onAnyPress = () => {
   if (!state.alive && state.time - crashedAt > 0.45) restart();
 };
 
+// The title screen: the bikes ride an empty road under the title card until
+// the first tap or key, then the same ride simply carries on as the game.
+// (The development switches in the address skip it.)
+let onTitle = !['seed', 'score', 'skip', 'lanes', 'quality', 'notitle'].some((k) => params.has(k));
+function holdTitle(): void {
+  state.speed = tuning.startSpeed;
+  state.nextRowD = state.dist + tuning.spawnAhead + 80;
+  state.nextForkD = state.dist + 5000;
+  input.drain();
+}
+function leaveTitle(): void {
+  if (!onTitle) return;
+  onTitle = false;
+  // The first obstacles appear out of the haze, well ahead.
+  state.nextRowD = state.dist + 250;
+  state.nextForkD = state.dist + tuning.firstForkDist;
+  hud.runStart = state.dist;
+  input.drain();
+  hud.hideTitle();
+  hud.showStart();
+}
+for (const type of ['pointerup', 'keydown'] as const) window.addEventListener(type, leaveTitle);
+
 function restart(): void {
   state = createState(newSeed(), tuning);
   crashedAt = -1;
@@ -60,6 +83,7 @@ function restart(): void {
   audio.restart();
   slowMo = 0;
   freeze = 0;
+  hud.runStart = 0;
   input.drain();
   hud.showStart();
 }
@@ -83,6 +107,7 @@ function frame(now: number): void {
   }
   acc += gameDt;
   while (acc >= STEP) {
+    if (onTitle) holdTitle();
     const events = step(state, input.drain(), tuning);
     view.handle(events, state);
     hud.handle(events, state);
@@ -109,7 +134,10 @@ document.addEventListener('visibilitychange', () => {
   acc = 0;
 });
 
-hud.showStart();
+if (!onTitle) {
+  hud.hideTitle();
+  hud.showStart();
+}
 requestAnimationFrame(frame);
 
 // Handy in the browser console, and for automated checks.

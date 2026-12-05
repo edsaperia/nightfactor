@@ -1,4 +1,4 @@
-# Battlebike
+# Night Factor: Riemann's Revenge
 
 A lane-runner where you ride a whole number and your bikes are its prime factors. Your score is the highest number you reach in a run.
 
@@ -8,7 +8,7 @@ A lane-runner where you ride a whole number and your bikes are its prime factors
 - Everything in the road carries a prime, shown as a hologram above it: usually no bigger than your score, occasionally one of the next few primes above it. A bike smashes anything below its own prime, and is hit by anything else.
 - What a thing is tells you its prime, and each stands taller than the one before:
   2 traffic cone, 3 tyre stack with a flare, 5 burning barrel, 7 concrete barrier, 11 skip, 13 burning car, 17 van, 19 shipping container, 23 bus, 29 fuel tanker, 31 car transporter, 37 two containers stacked, 41 three stacked, 43 crane, 47 walker, 53 billboard, 59 five containers stacked, 61 rocket, and from 67 up city spires that keep growing.
-- The road starts with five lanes, and every kilometre or so it forks. A hatched wedge grows along the dividing line as you approach. Whichever side your lead bike is on is the branch you take; any of your bikes on the other side of the divide are lost. One branch of every fork is a ramp up or down a level (roads run on the ground or one or two levels above it); the other carries straight on. Your branch (at least two lanes) runs on for a few hundred metres, then another road on the same level slides in from the side and merges with it, giving a road of four to seven lanes again.
+- The road starts with six lanes, and every kilometre or so it forks. A hatched wedge grows along the dividing line as you approach. Whichever side your lead bike is on is the branch you take; any of your bikes on the other side of the divide are lost. One branch of every fork is a ramp up or down a level (roads run on the ground or one or two levels above it); the other carries straight on. Your branch (at least two lanes) runs on for a few hundred metres, then another road on the same level slides in from the side and merges with it, giving a road of four to nine lanes again.
 - When your score changes, a lane that stays occupied changes its bike on the spot; a lane that becomes occupied gets a bike riding up from behind; a lane that empties has its bike drop back. Bikes that are destroyed, yours or an enemy's, go down and slide in a shower of sparks.
 - Enemy riders can carry any prime. Each rides the bike that belongs to its prime, blacked out. They travel your way, more slowly; they speed up, drop back and change lane, indicating first.
 - A hit divides your score by that bike's prime. The other bikes close ranks and ride on. Reaching 1 leaves no bikes: wipeout.
