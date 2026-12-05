@@ -133,7 +133,7 @@ const MORPH_TIME = 0.46;
 const WRECKAGE = new THREE.Color(1.0, 0.5, 0.14);
 
 /** How high a jumping bike flies above its lane at the top of the jump, metres. */
-const JUMP_HEIGHT = 1.7;
+const JUMP_HEIGHT = 1.3;
 /** How far into the jump (0..1) its jacket number ticks up. */
 const JUMP_TICK = 0.45;
 
@@ -146,8 +146,9 @@ interface Slot {
   jumped: boolean;
   /** the number on its riders' jackets now: ticks up part way through a jump */
   shown: number;
-  /** seconds since it left a jump ramp, or -1 on the ground */
+  /** seconds since it left a jump ramp, or -1 on the ground; and how high it is flying now (metres) */
   jumpT: number;
+  air: number;
   power: number;
   /** the pack's front bike (lights and trail are taken from it) */
   bike: Bike;
@@ -807,7 +808,7 @@ export class View {
         const parts = this.takeRoot();
         const pack = Array.from({ length: f.e }, (_, k) => this.makeRider(parts, machine(f), k, f.e, 1));
         slot = {
-          prime: machine(f), number: f.p, jumped: false, shown: f.p, jumpT: -1, power: f.e, bike: pack[0].bike, pack, color, settle: 0, pop: fresh ? 1 : 0, x: targets[i],
+          prime: machine(f), number: f.p, jumped: false, shown: f.p, jumpT: -1, air: 0, power: f.e, bike: pack[0].bike, pack, color, settle: 0, pop: fresh ? 1 : 0, x: targets[i],
           phase: Math.random() * 100, drift: 0, calm: 0, lag: 0, lean: 0, ...parts,
         };
       }
@@ -968,7 +969,7 @@ export class View {
       for (let w = 0; w < 2; w++) r.bike.wheels[w].rotation.z -= (speed * dt) / r.bike.wheelRadii[w];
       const tail = r.bike.tailLight;
       r.trail.mesh.visible = alive;
-      r.trail.update(dist, slot.x + x, tail.y, tail.z + 0.05 + rootBack + z, r.bike.tailWidth * 1.15, streak);
+      r.trail.update(dist, slot.x + x, tail.y + (slot.air ?? 0), tail.z + 0.05 + rootBack + z, r.bike.tailWidth * 1.15, streak);
     }
     return depth;
   }
@@ -1142,6 +1143,7 @@ export class View {
       const underMat = slot.under.material as THREE.MeshBasicMaterial;
       if (slot.jumped) underMat.color.copy(rampColor()).multiplyScalar(0.55 + 0.25 * Math.sin(this.time * 6 + slot.phase));
       else underMat.color.copy(this.accent ?? slot.color).multiplyScalar(0.4);
+      slot.air = air;
       slot.root.position.set(slot.x, air, back);
       slot.root.scale.setScalar(1);
       // Nose up on a climb, down on a descent.
