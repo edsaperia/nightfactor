@@ -224,6 +224,8 @@ requestAnimationFrame(frame);
   get bikes() {
     return view.drawnBikes(state);
   },
+  /** the renderer, for automated checks that measure the scenery */
+  view,
   tuning,
   look,
   input,
@@ -260,6 +262,7 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'bend', 0, 3, 0.1);
   looks.add(look, 'drift', 0, 0.3, 0.01);
   looks.add(look, 'driftSpeed', 0, 4, 0.1);
+  looks.add(look, 'uneven', 0, 1.5, 0.05);
   looks.add(look, 'wet', 0, 2, 0.05);
   looks.add(look, 'rush', 0, 3, 0.1);
   looks.add(look, 'fringe', 0, 4, 0.1);

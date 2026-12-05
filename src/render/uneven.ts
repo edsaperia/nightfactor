@@ -31,21 +31,40 @@ export function wrapZ(index: number, spacing: number, count: number, dist: numbe
 }
 
 /**
- * Where recycled mesh `index` stands, and which item along the road it is
- * showing. Items are nominally `spacing` apart; each is nudged along the road
- * by up to `jitter` of a spacing (times `uneven`), by its own fixed amount.
- * `base` is where the regular layout would put it: anything that fades in and
- * out as meshes wrap (the real streetlights) keys off that, so the fade is
- * exactly as smooth as before.
+ * Where recycled mesh `index` stands (z, as `wrapZ` gives it), and which item
+ * along the road it is showing. Items are nominally `spacing` apart; each is
+ * moved along the road by its own fixed share of a spacing, between `lo` and
+ * `hi` (negative is nearer the bikes), times `uneven`. `base` is where the
+ * regular layout would put it: anything that fades in and out as meshes wrap
+ * (the real streetlights) keys off that, so the fade is exactly as smooth as
+ * before.
  */
 export function placeRecycled(
   index: number, spacing: number, count: number, dist: number, behind: number,
-  uneven: number, jitter: number, salt: number,
+  uneven: number, lo: number, hi: number, salt: number,
 ): { z: number; base: number; item: number } {
   const base = wrapZ(index, spacing, count, dist, behind);
   const item = Math.round((dist - base) / spacing);
-  const nudge = uneven > 0 ? itemSigned(item, salt) * jitter * spacing * uneven : 0;
-  return { z: base - nudge, base, item };
+  const along = uneven > 0 ? (lo + (hi - lo) * itemHash(item, salt)) * spacing * uneven : 0;
+  return { z: base - along, base, item };
+}
+
+/** How one streetlight stands: present or not, knocked askew, leaning, sunk lower, its arm turned. Radians and metres. */
+export function lampLook(item: number, side: number, uneven: number) {
+  const salt = side < 0 ? 0 : 100;
+  const missing = itemHash(item, 10 + salt) < 0.035 * uneven;
+  const damaged = !missing && itemHash(item, 11 + salt) < 0.03 * uneven;
+  return {
+    missing,
+    damaged,
+    // Leaning outward, away from the road, when knocked; otherwise a slight lean either way.
+    lean: damaged ? -side * (0.1 + 0.06 * itemHash(item, 12 + salt)) : itemSigned(item, 13 + salt) * 0.03 * uneven,
+    tilt: itemSigned(item, 14 + salt) * 0.02 * uneven,
+    sink: itemHash(item, 15 + salt) * 0.7 * uneven,
+    swing: itemSigned(item, 16 + salt) * 0.07 * uneven,
+    /** the two lamps of a pair are not quite opposite each other */
+    stagger: itemSigned(item, 17 + salt) * 1.5 * uneven,
+  };
 }
 
 /**
@@ -54,6 +73,8 @@ export function placeRecycled(
  */
 export function lampGlow(item: number, side: number, uneven: number, time: number): number {
   if (uneven <= 0) return 1;
+  const look = lampLook(item, side, uneven);
+  if (look.missing || look.damaged) return 0;
   const salt = 40 + (side < 0 ? 0 : 1);
   const roll = itemHash(item, salt);
   if (roll < 0.05 * uneven) return 0; // dead
@@ -135,5 +156,22 @@ export const MARKING_GLSL = /* glsl */ `
     float scuffed = mix(1.0 - 0.4 * smoothstep(0.55, 0.85, scuff), 0.88, smoothstep(0.08, 0.3, fine));
     float paint = fresh > 0.5 ? mix(1.0, scuffed, 0.3) : run * dashFade * scuffed;
     return mix(1.0, clamp(paint, 0.0, 1.0), clamp(uUneven * strength, 0.0, 1.0));
+  }
+`;
+
+/**
+ * The neon strip along a barrier, broken into dashes so it flickers past at
+ * speed: nominally 7 m cells, 72% lit. Each tube is a little longer or shorter
+ * than the last, and now and then one is dim or dead. Needs MARKING_GLSL.
+ */
+export const NEON_GLSL = /* glsl */ `
+  float neonDash(float D, float side) {
+    float cell = floor(D / 7.0);
+    float u = fract(D / 7.0);
+    float id = cell * 3.17 + side * 71.3 + 500.0;
+    float len = 0.72 + uUneven * (mkHash(id) - 0.5) * 0.2;
+    float roll = mkHash(id + 9.0);
+    float lit = roll < 0.04 * uUneven ? 0.0 : roll < 0.13 * uUneven ? 0.5 : 1.0;
+    return 0.3 + 0.7 * step(u, len) * lit;
   }
 `;
