@@ -3,7 +3,8 @@
  * Night Factor performance benchmark and frame capture.
  *
  * Runs the built game in Chromium on the SwiftShader software renderer under a
- * deterministic harness: a fixed 60 Hz clock (every frame is exactly 1/60 s),
+ * deterministic harness: a fixed 60 Hz clock (every frame is exactly 1/60 s;
+ * timers run on it too),
  * Math.random seeded (and reseeded at the first frame, so building the page
  * draws nothing from the sequence the run sees), and the address
  * `?seed=3&score=30&skip=800&quality=3`. Same build in, same frames out.
@@ -120,6 +121,25 @@ function harness() {
   let queue = [];
   window.requestAnimationFrame = (cb) => { queue.push(cb); return queue.length; };
   window.cancelAnimationFrame = () => {};
+  // Timers run on the same clock (the hint that hides itself after 3.2 s, for one), so page text is the same every run.
+  let timers = [];
+  let timerId = 1;
+  window.setTimeout = (fn, ms = 0, ...a) => { const id = timerId++; timers.push({ id, at: now + (Number(ms) || 0), fn: () => (typeof fn === 'function' ? fn(...a) : 0) }); return id; };
+  window.clearTimeout = (id) => { timers = timers.filter((t) => t.id !== id); };
+  const runTimers = () => {
+    for (;;) {
+      const due = timers.filter((t) => t.at <= now).sort((x, y) => x.at - y.at || x.id - y.id);
+      if (!due.length) return;
+      timers = timers.filter((t) => t.at > now);
+      for (const t of due) t.fn();
+    }
+  };
+  // Page text fades on the browser's own clock, which the harness cannot hold: no fades (the same for every build).
+  document.addEventListener('DOMContentLoaded', () => {
+    const style = document.createElement('style');
+    style.textContent = '*, *::before, *::after { transition: none !important; animation: none !important; }';
+    document.head.appendChild(style);
+  });
   const H = (window.__bench = {
     frame: 0,
     realNow,
@@ -135,6 +155,7 @@ function harness() {
         const cbs = queue;
         queue = [];
         now += 1000 / 60;
+        runTimers();
         H.c = { calls: 0, tris: 0, points: 0, lines: 0, fbSwitch: 0, programs: new Set(), fbs: new Set(), instanced: 0 };
         const t0 = realNow();
         for (const cb of cbs) cb(now);
@@ -311,8 +332,9 @@ function ablate() {
     'light patch ahead of the bikes': [view.beamPool],
   };
   const time = () => {
+    // The fastest of five redraws: other work on the machine only ever makes a draw slower.
     const t = [];
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 5; i++) {
       H.sync();
       const t0 = H.realNow();
       view.renderMirror();
@@ -322,9 +344,7 @@ function ablate() {
       H.sync();
       t.push([t1 - t0, H.realNow() - t1]);
     }
-    t.shift();
-    const med = (xs) => xs.sort((a, b) => a - b)[1];
-    return { reflection: med(t.map((x) => x[0])), scene: med(t.map((x) => x[1])) };
+    return { reflection: Math.min(...t.map((x) => x[0])), scene: Math.min(...t.map((x) => x[1])) };
   };
   time();
   const out = { all: time() };
