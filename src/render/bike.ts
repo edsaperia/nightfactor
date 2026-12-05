@@ -83,6 +83,8 @@ export interface Bike {
   height: number;
   /** Show this many layers of armour plating (0 to 3). */
   setArmour(layers: number): void;
+  /** Give the rider a particular head (helmet or hair), chosen by a seed. The same seed gives the same head on any bike. */
+  setHead(seed: number): void;
   /** Shift the rider about in the saddle. */
   setPose(pose: RiderPose): void;
   /** where the trailing pipe touches the road (when the rider is dragging one), in the bike's own space */
@@ -800,14 +802,25 @@ export function buildBike(spec: BikeSpec): Bike {
   const neck = new THREE.Group();
   neck.position.copy(shoulder).sub(hip);
   upper.add(neck);
-  // --- The head: a helmet of some kind, or a bare head with a punk haircut. Every rider is different,
-  // even two on the same machine, so this is rolled afresh each time a bike is built.
-  const hr = makeRng(Math.floor(Math.random() * 1e9));
+  // --- The head: a helmet of some kind, or a bare head with a punk haircut, decided by a seed. A rider
+  // keeps their head when their machine changes under them, so it can be rebuilt on any bike.
+  const headGroup = new THREE.Group();
+  neck.add(headGroup);
+  let headStuff: { dispose(): void }[] = [];
+  let headSeed = -1;
+  const setHead = (seed: number) => {
+  if (seed === headSeed) return;
+  headSeed = seed;
+  headGroup.clear();
+  headStuff.forEach((d) => d.dispose());
+  headStuff = [];
+  const mark = disposables.length;
+  const hr = makeRng(seed);
   const hc = headAt.clone().sub(shoulder);
   const R = 0.15;
   const onHead = <T extends THREE.Object3D>(obj: T, x = 0, y = 0, z = 0): T => {
     obj.position.set(hc.x + x, hc.y + y, hc.z + z);
-    neck.add(obj);
+    headGroup.add(obj);
     return obj;
   };
   const ball = (radius: number, mat: THREE.Material, sx = 1, sy = 1, sz = 1) => {
@@ -822,7 +835,7 @@ export function buildBike(spec: BikeSpec): Bike {
     const dir = over(angle).applyAxisAngle(v(1, 0, 0), splay).normalize();
     obj.position.copy(hc).addScaledVector(dir, R - sink + length / 2);
     obj.quaternion.setFromUnitVectors(v(0, 1, 0), dir);
-    neck.add(obj);
+    headGroup.add(obj);
     return obj;
   };
   const PUNK = [0xff2bd6, 0x39ff14, 0x00e5ff, 0xffe600, 0xff5a1f, 0xb14dff, 0xff1744, 0xf5f5f5];
@@ -856,7 +869,7 @@ export function buildBike(spec: BikeSpec): Bike {
       const mid = v(-0.2 - length * 0.4, range(hr, -0.02, 0.1), z * 1.3);
       const end = v(-0.2 - length, range(hr, -0.12, 0.08), z * range(hr, 1.2, 2));
       for (const [p, q, rad] of [[a, mid, radius], [mid, end, radius * 0.7]] as const) {
-        const strand = rod(p.clone().add(hc), q.clone().add(hc), rad, mat, 5, neck);
+        const strand = rod(p.clone().add(hc), q.clone().add(hc), rad, mat, 5, headGroup);
         strand.userData.hair = true;
       }
     }
@@ -942,6 +955,10 @@ export function buildBike(spec: BikeSpec): Bike {
       onHead(fin, -0.1, 0.15, 0);
     }
   }
+  // Whatever was made for this head is freed when the head is next changed.
+  headStuff = disposables.splice(mark);
+  };
+  setHead(Math.floor(Math.random() * 1e9));
   // Each arm swings from its shoulder. [left, right] as seen from behind.
   const sleeve = (a: THREE.Vector3, b: THREE.Vector3, ra: number, rb: number, parent: THREE.Object3D, mat: THREE.Material = jacket) => {
     const m = new THREE.Mesh(track(new THREE.CylinderGeometry(rb, ra, a.distanceTo(b), 12)), mat);
@@ -1069,6 +1086,7 @@ export function buildBike(spec: BikeSpec): Bike {
     spec,
     setAssembly,
     setPose,
+    setHead,
     pipeTip: toBikeSpace(pipeEnd),
     group,
     wheels: [rearWheel, frontWheel],
@@ -1087,6 +1105,7 @@ export function buildBike(spec: BikeSpec): Bike {
     },
     dispose() {
       for (const d of disposables) d.dispose();
+      for (const d of headStuff) d.dispose();
     },
   };
 }

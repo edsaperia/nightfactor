@@ -96,6 +96,8 @@ interface Rider {
   pose: RiderPose;
   want: RiderPose;
   shiftIn: number;
+  /** which head this rider has; it stays theirs whatever they ride */
+  head: number;
 }
 
 const REST: RiderPose = { lean: 0, sway: 0, twist: 0, head: 0, tilt: 0, nod: 0, fist: 0, pipe: 0 };
@@ -494,12 +496,14 @@ export class View {
 
   private makeRider(slot: { root: THREE.Group }, prime: number, k: number, n: number, pop: number): Rider {
     const bike = this.getBike(prime);
+    const head = Math.floor(Math.random() * 1e9);
+    bike.setHead(head);
     const at = packPlace(k, n);
     slot.root.add(bike.group);
     return {
       bike, ox: at.x, oz: at.z, pop, leave: -1, old: null, morph: 1,
       trail: this.takeTrail(primeColor(prime)), phase: Math.random() * 100,
-      pose: { ...REST }, want: { ...REST }, shiftIn: Math.random() * 2,
+      pose: { ...REST }, want: { ...REST }, shiftIn: Math.random() * 2, head,
     };
   }
 
@@ -518,6 +522,7 @@ export class View {
         r.old.setAssembly(1);
         r.morph = 0;
         r.bike = this.getBike(prime);
+        r.bike.setHead(r.head);
         r.bike.setAssembly(0);
         slot.root.add(r.bike.group);
         r.trail.setColor(primeColor(prime).getHex());
@@ -705,6 +710,19 @@ export class View {
     this.obstacles.update(
       state.offRoad.length ? [...state.obstacles, ...state.offRoad] : state.obstacles,
       dist, this.placeObstacle, dt,
+      // Would it hurt the bike of yours that is nearest its lane?
+      (o) => {
+        let nearest = -1;
+        let gap = Infinity;
+        state.factors.forEach((_, i) => {
+          const g = Math.abs(o.lane - (leadLane + state.facing * i));
+          if (g < gap) {
+            gap = g;
+            nearest = i;
+          }
+        });
+        return nearest < 0 || o.level >= state.factors[nearest].p;
+      },
     );
     this.wrecks.update(dist, dt, this.bursts, !state.alive, this.lift);
     this.bursts.update(dist, dt, this.lift);

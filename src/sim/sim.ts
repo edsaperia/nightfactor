@@ -523,6 +523,16 @@ function takeFork(s: SimState, events: SimEvent[]): void {
   if (s.alive) squeeze(s, events, true);
 }
 
+/** Put the score (and the best so far) back to the starting number, as at the end of the tutorial. */
+export function resetScore(s: SimState, t: Tuning): SimEvent[] {
+  const from = s.score;
+  s.score = t.startScore;
+  s.peak = t.startScore;
+  s.factors = factorise(s.score);
+  fitToRoad(s);
+  return from === s.score ? [] : [{ type: 'transform', from, to: s.score }];
+}
+
 /** Stand one obstacle of a given level on the road, d metres along (used by the tutorial). */
 export function placeObstacle(s: SimState, lane: number, d: number, level: number): void {
   s.obstacles.push({

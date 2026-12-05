@@ -6,7 +6,7 @@ import { GameAudio, measureMusic } from './audio/audio';
 import { Hud } from './hud';
 import { attachKeyboard, attachSwipe, IntentQueue } from './input/input';
 import { look, View } from './render/view';
-import { createState, step, STEP, type SimState } from './sim/sim';
+import { createState, resetScore, step, STEP, type SimState } from './sim/sim';
 import { tuning } from './sim/tuning';
 import { Tutorial } from './tutorial';
 
@@ -71,6 +71,7 @@ function holdRoad(): void {
 function beginRun(announce: boolean): void {
   mode = 'play';
   tutorial = null;
+  hud.showPeak(true);
   // The first obstacles appear out of the haze, well ahead.
   state.nextRowD = state.dist + 250;
   state.nextForkD = state.dist + tuning.firstForkDist;
@@ -83,6 +84,7 @@ function leaveTitle(withTutorial: boolean): void {
   hud.hideTitle();
   if (withTutorial) {
     mode = 'tutorial';
+    hud.showPeak(false);
     tutorial = new Tutorial(hud, state);
   } else beginRun(true);
 }
@@ -146,7 +148,11 @@ function frame(now: number): void {
     if (mode !== 'play') holdRoad();
     if (mode === 'title') input.drain();
     const events = step(state, input.drain(), tuning);
-    if (tutorial && tutorial.update(state, events) && state.alive) beginRun(false);
+    if (tutorial && tutorial.update(state, events) && state.alive) {
+      // The run proper starts from scratch: back to the starting number, nothing banked.
+      events.push(...resetScore(state, tuning));
+      beginRun(false);
+    }
     view.handle(events, state);
     hud.handle(events, state);
     audio.handle(events, state);

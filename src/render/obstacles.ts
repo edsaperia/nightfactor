@@ -79,6 +79,8 @@ interface Visual {
   flickers: boolean;
   level: number;
   phase: number;
+  /** whether its number is currently shown as a threat (null: not yet decided) */
+  danger: boolean | null;
   /** container stacks only: the containers, bottom first, and the lamps on top */
   storeys: THREE.Object3D[];
   topLamps: THREE.Object3D | null;
@@ -278,7 +280,7 @@ export class Obstacles {
     );
     const v: Visual = {
       kind, group, label, beam, glow, pool, light: AMBER.clone(), lightPower: 22, flickers: false, level: 0,
-      phase: Math.random() * 10, storeys: [], topLamps: null, bike: null, bikeHolder: null, arrow: null,
+      phase: Math.random() * 10, danger: null, storeys: [], topLamps: null, bike: null, bikeHolder: null, arrow: null,
       lastLane: 0, lean: 0,
     };
 
@@ -596,7 +598,7 @@ export class Obstacles {
   private setLevel(v: Visual, level: number): void {
     if (v.level === level) return;
     v.level = level;
-    setHologram(v.label, String(level), primeColor(level));
+    v.danger = null;
     if (v.kind === 'stack') {
       const high = stackHeight(level);
       v.storeys.forEach((c, i) => (c.visible = i < high));
@@ -634,7 +636,13 @@ export class Obstacles {
    * Match the drawn obstacles to the ones the simulation currently has.
    * @param place where an obstacle sits: across the road, and how high (side roads climb)
    */
-  update(obstacles: readonly Obstacle[], dist: number, place: (o: Obstacle) => { x: number; y: number }, dt: number): void {
+  update(
+    obstacles: readonly Obstacle[],
+    dist: number,
+    place: (o: Obstacle) => { x: number; y: number },
+    dt: number,
+    danger: (o: Obstacle) => boolean = () => true,
+  ): void {
     this.time.value += dt;
     const t = this.time.value;
 
@@ -655,6 +663,12 @@ export class Obstacles {
         this.live.set(o.id, v);
       }
       this.setLevel(v, o.level);
+      // A number that would hurt you burns in full colour; one you can ride through is dim and grey.
+      const threat = danger(o);
+      if (threat !== v.danger) {
+        v.danger = threat;
+        setHologram(v.label, String(o.level), primeColor(o.level), threat);
+      }
       const at = place(o);
       v.group.position.set(at.x, at.y, -(o.d - dist));
       // Built large, but never wider than its lane.

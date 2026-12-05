@@ -63,8 +63,8 @@ export function labelTexture(text: string, glow: THREE.Color): THREE.Texture {
 }
 
 /** A hologram number: glowing digits in the given colour, broken by scan lines. */
-export function hologramTexture(text: string, color: THREE.Color): THREE.Texture {
-  const key = `holo|${text}|${color.getHexString()}`;
+export function hologramTexture(text: string, color: THREE.Color, whiten = 0.5): THREE.Texture {
+  const key = `holo|${text}|${color.getHexString()}|${whiten}`;
   const hit = cache.get(key);
   if (hit) return hit;
 
@@ -72,7 +72,7 @@ export function hologramTexture(text: string, color: THREE.Color): THREE.Texture
   c.width = 256;
   c.height = 128;
   const g = c.getContext('2d')!;
-  const bright = `#${color.clone().lerp(new THREE.Color(1, 1, 1), 0.5).getHexString()}`;
+  const bright = `#${color.clone().lerp(new THREE.Color(1, 1, 1), whiten).getHexString()}`;
   const tint = `#${color.getHexString()}`;
 
   let px = 108;
@@ -110,12 +110,22 @@ export function hologramTexture(text: string, color: THREE.Color): THREE.Texture
   return tex;
 }
 
-export function setHologram(sprite: THREE.Sprite, text: string, color: THREE.Color): void {
+/**
+ * @param danger true: the number in its full, saturated colour, burning bright.
+ *               false: the same number washed out to a dim grey.
+ */
+export function setHologram(sprite: THREE.Sprite, text: string, color: THREE.Color, danger = true): void {
   const mat = sprite.material;
-  const tex = hologramTexture(text, color);
+  const hsl = { h: 0, s: 0, l: 0 };
+  color.getHSL(hsl);
+  const shown = danger
+    ? new THREE.Color().setHSL(hsl.h, 1, 0.5)
+    : new THREE.Color().setHSL(hsl.h, 0.12, 0.5);
+  const tex = hologramTexture(text, shown, danger ? 0.3 : 0.15);
   if (mat.map !== tex) {
     mat.map = tex;
-    mat.color.setRGB(1.8, 1.8, 1.8);
+    const level = danger ? 2.0 : 0.5;
+    mat.color.setRGB(level, level, level);
     mat.needsUpdate = true;
   }
 }

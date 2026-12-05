@@ -7,6 +7,7 @@ export class Hud {
   /** top left: the number you are on now, then the highest reached this run */
   private number = el('score').querySelector<HTMLElement>('.now')!;
   private peak = el('score').querySelector<HTMLElement>('.peak')!;
+  private label = el('score').firstChild as Text;
   private mute = el<HTMLButtonElement>('mute');
   private root = el('hud');
   /** where along the road this run began (the title screen rides for a while first) */
@@ -33,6 +34,12 @@ export class Hud {
     } catch {
       /* storage unavailable: play without a saved best */
     }
+  }
+
+  /** The tutorial shows only the number you are on; the best-so-far appears with the game proper. */
+  showPeak(on: boolean): void {
+    this.peak.style.display = on ? '' : 'none';
+    this.label.textContent = on ? 'Score / peak' : 'Score';
   }
 
   /** Take the title card away and bring up the readouts. */
