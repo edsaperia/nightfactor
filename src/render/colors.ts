@@ -1,20 +1,49 @@
 /**
  * One colour per prime, shared by bikes and barrels, so "is that barrel below
- * me?" can be read at a glance: red, orange, yellow, green, cyan, blue,
- * violet, magenta for 2..19, then the same order again, a little paler each time round.
+ * me?" can be read at a glance. The colours come from the current palette
+ * (src/render/palettes.ts): an ordered scale, so a bigger prime is always
+ * brighter or warmer. The palette changes only between runs.
  */
 import * as THREE from 'three';
 import { primeIndex } from '../sim/primes';
+import { FIRST_PALETTE, paletteById, primeHex, type Palette } from './palettes';
 
-const HUES = [0.0, 0.055, 0.15, 0.33, 0.5, 0.6, 0.75, 0.88];
+let current: Palette = paletteById(FIRST_PALETTE)!;
+let version = 0;
+const cache = new Map<number, THREE.Color>();
 
-export function primeColor(p: number): THREE.Color {
-  const idx = primeIndex(p);
-  const cycle = Math.floor(idx / HUES.length);
-  const sat = Math.max(0.3, 1 - cycle * 0.18);
-  const light = Math.min(0.8, 0.5 + cycle * 0.07);
-  return new THREE.Color().setHSL(HUES[idx % HUES.length], sat, light);
+/** The palette this run is drawn in. */
+export function currentPalette(): Palette {
+  return current;
 }
+
+/** Bumped by every palette change, so anything built in the old colours can tell. */
+export function paletteVersion(): number {
+  return version;
+}
+
+/** Switch palette (between runs). Unknown names are ignored. Returns whether it changed. */
+export function setPalette(id: string): boolean {
+  const next = paletteById(id);
+  if (!next || next === current) return false;
+  current = next;
+  version++;
+  cache.clear();
+  return true;
+}
+
+/** A prime's colour in the current palette. A fresh copy: callers may change it. */
+export function primeColor(p: number): THREE.Color {
+  let c = cache.get(p);
+  if (!c) {
+    c = new THREE.Color(primeHex(current, p));
+    cache.set(p, c);
+  }
+  return c.clone();
+}
+
+/** A colour from the palette, as a number for Three.js. */
+export const hexNum = (hex: string): number => parseInt(hex.slice(1), 16);
 
 /** 0 for the humblest prime, rising toward 1: how impressive a bike should be. */
 export function primeTier(p: number): number {

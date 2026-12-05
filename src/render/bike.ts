@@ -49,6 +49,8 @@ export interface BikeSpec {
   /** an enemy's machine: blacked out, rider in a plain dark helmet */
   hostile?: boolean;
   helmetColor: number;
+  /** set when the bike is painted in one colour's hue (BikeOptions.paint): the heads follow it too */
+  paintHue?: number;
 }
 
 /** How a rider is sitting. All zero is the plain riding position; angles are in radians. */
@@ -105,6 +107,11 @@ export interface BikeOptions {
   tier?: number;
   /** override the generated neon colour */
   neonColor?: number;
+  /**
+   * paint the bodywork, trim, jacket and helmet in shades of this colour's hue
+   * (the prime's colour), rather than the generator's own random colours
+   */
+  paint?: number;
   /** an enemy: blacked-out bodywork and rider, lights in the neon colour */
   hostile?: boolean;
 }
@@ -166,7 +173,7 @@ export function randomBikeSpec(seed: number, options: BikeOptions = {}): BikeSpe
   const hue = range(r, 0, 1);
   const dark = chance(r, 0.25);
   const seatHeight = within(c.seatHeight);
-  return {
+  const spec: BikeSpec = {
     seed,
     tier,
     style,
@@ -197,6 +204,26 @@ export function randomBikeSpec(seed: number, options: BikeOptions = {}): BikeSpe
     jacketColor: hsl(range(r, 0, 1), range(r, 0.4, 0.9), range(r, 0.25, 0.45)),
     helmetColor: hsl(range(r, 0, 1), range(r, 0.2, 0.9), range(r, 0.3, 0.6)),
   };
+  if (options.paint !== undefined) paintInHue(spec, options.paint);
+  return spec;
+}
+
+/**
+ * Repaint a bike in shades of one colour's hue, keeping how light or dark the
+ * generator made each part (so the bikes of one prime still differ only as they
+ * did, and the shapes are untouched). Near-white colours give pale, greyed paint.
+ */
+function paintInHue(spec: BikeSpec, colour: number): void {
+  const own = new THREE.Color(colour).getHSL({ h: 0, s: 0, l: 0 });
+  spec.paintHue = own.h;
+  const of = (hex: number) => new THREE.Color(hex).getHSL({ h: 0, s: 0, l: 0 });
+  const calm = Math.min(1, Math.max(0.3, 2 * (1 - own.l)));
+  const body = of(spec.bodyColor);
+  spec.bodyColor = hsl(own.h, Math.min(own.s, body.s) * calm * 0.9, body.l * 0.85);
+  spec.trimColor = hsl(own.h, 0.12, of(spec.trimColor).l);
+  spec.jacketColor = hsl(own.h, 0.16 * calm, of(spec.jacketColor).l * 0.7);
+  const helmet = of(spec.helmetColor);
+  spec.helmetColor = hsl(own.h, Math.min(0.35, helmet.s) * calm, helmet.l);
 }
 
 export function generateBike(seed: number, options: BikeOptions = {}): Bike {
@@ -1001,8 +1028,14 @@ export function buildBike(spec: BikeSpec): Bike {
     headGroup.add(obj);
     return obj;
   };
-  const PUNK = [0xff2bd6, 0x39ff14, 0x00e5ff, 0xffe600, 0xff5a1f, 0xb14dff, 0xff1744, 0xf5f5f5];
+  /** Dyed hair and helmet flashes; on a bike painted in its prime's hue, its own neon instead. */
+  const PUNK = spec.paintHue === undefined
+    ? [0xff2bd6, 0x39ff14, 0x00e5ff, 0xffe600, 0xff5a1f, 0xb14dff, 0xff1744, 0xf5f5f5]
+    : [spec.neonColor];
   const NATURAL = [0x15120f, 0x2a1a10, 0x4a2c17, 0x8a5a2b, 0xc9a24a, 0x7a7a80, 0xa3301c];
+  /** A helmet's shell: any hue, or the bike's own hue, toned down, on a painted bike. */
+  const lidColour = (h: number, sat: number, l: number) =>
+    spec.paintHue === undefined ? hsl(h, sat, l) : hsl(spec.paintHue, sat * 0.35, l);
   const SKIN = [0xf1c9a5, 0xe0ac7e, 0xc68642, 0x9c6b3f, 0x6f4a2b, 0x4a3020];
   const hairMat = (bright: boolean) => {
     const c = pick(hr, bright ? PUNK : NATURAL);
@@ -1082,7 +1115,7 @@ export function buildBike(spec: BikeSpec): Bike {
     }
     // 'shaved' is just the bare scalp.
   } else {
-    const lid = spec.hostile ? helmet : std(hsl(range(hr, 0, 1), range(hr, 0.3, 0.9), range(hr, 0.18, 0.5)), range(hr, 0.2, 0.7), range(hr, 0.15, 0.4));
+    const lid = spec.hostile ? helmet : std(lidColour(range(hr, 0, 1), range(hr, 0.3, 0.9), range(hr, 0.18, 0.5)), range(hr, 0.2, 0.7), range(hr, 0.15, 0.4));
     const flash = spec.hostile ? neon : glow(pick(hr, PUNK), 1.6);
     const style = pick(hr, ['full', 'full', 'striped', 'crested', 'spiked', 'horned', 'brimmed', 'finned', 'open']);
     const shell = onHead(ball(R, lid, 1.12, 1, 0.95));

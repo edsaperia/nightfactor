@@ -14,12 +14,12 @@ import { Wrecks } from './wrecks';
 import type { Tuning } from '../sim/tuning';
 import { bikeDetail, generateBike, makeBikeEnvironment, setBikeEnvironment, type Bike, type RiderPose } from './bike';
 import { Bursts } from './bursts';
-import { primeColor, primeTier } from './colors';
+import { currentPalette, hexNum, paletteVersion, primeColor, primeTier } from './colors';
 import { Obstacles } from './obstacles';
 import { installBend, updateBend } from './bend';
 import { makeLabel } from './labels';
 import { Trail } from './trail';
-import { makeGlowTexture, makeGroundGlow, NO_REFLECT, palette, roadElevation, sideRoadElevation, World } from './world';
+import { cityLight, makeGlowTexture, makeGroundGlow, NO_REFLECT, roadElevation, sideRoadElevation, World } from './world';
 
 export const look = {
   bloomStrength: 0.42,
@@ -50,6 +50,11 @@ export const look = {
   uneven: 1,
   /** for looking at the rare rider poses: 'pipe' or 'fist' makes every rider do it */
   forcePose: '',
+  /**
+   * The palette this run is drawn in (src/render/palettes.ts). Chosen afresh at each
+   * restart after a wipeout; `?palette=` or the debug panel pins it.
+   */
+  palette: 'ink',
   /**
    * How far each bike wanders from side to side within its lane, as a share of
    * the lane's width (the most it can ever be off centre); 0 = dead on the line.
@@ -223,7 +228,7 @@ function packPlace(k: number, n: number): { x: number; z: number } {
 
 /** The bike for a prime is always the same: the prime is its seed. */
 export function bikeForPrime(prime: number): Bike {
-  const bike = generateBike(prime, { tier: primeTier(prime), neonColor: primeColor(prime).getHex() });
+  const bike = generateBike(prime, { tier: primeTier(prime), neonColor: primeColor(prime).getHex(), paint: primeColor(prime).getHex() });
   bike.setJacket(String(prime), primeColor(prime));
   return bike;
 }
@@ -268,6 +273,12 @@ export class View {
   private slope = 0;
   /** beams of light linking neighbouring bikes of a formation */
   private tethers: THREE.Mesh[] = [];
+  /** the sky light and ground bounce, in the palette's colours */
+  private hemi = new THREE.HemisphereLight(0x5a58b8, 0x1a0e18, 1.5);
+  /** the palette's own colour for the beams between your bikes and the glow under them, if it has one */
+  private accent: THREE.Color | null = null;
+  /** which palette each bike model was built in */
+  private bikeVersion = new WeakMap<Bike, number>();
   private roadCentre = 0;
   private headBeam = new THREE.SpotLight(0xfff0d8, 340, 80, 0.5, 0.75, 1.4);
   private tailGlow = new THREE.PointLight(0xff1a2e, 3, 7, 1.6);
@@ -308,9 +319,9 @@ export class View {
     });
     this.renderer.toneMappingExposure = look.exposure;
 
-    this.scene.background = new THREE.Color(palette.night);
-    this.scene.fog = new THREE.Fog(palette.haze, 45, 290);
-    this.scene.add(new THREE.HemisphereLight(0x5a58b8, 0x1a0e18, 1.5));
+    this.scene.fog = new THREE.Fog(0, 45, 290);
+    this.scene.add(this.hemi);
+    this.paintScene();
 
     installBend();
     this.obstacles = new Obstacles(this.glowTex);
@@ -339,10 +350,18 @@ export class View {
   reset(state: SimState): void {
     // The scenery is built round the widest the road can get this run.
     const lanes = state.corridorRight - state.corridorLeft + 1;
-    if (!this.world || this.world.laneCount !== lanes) {
+    // A new palette (chosen between runs) rebuilds the scenery in its colours, and the bikes with it.
+    const repaint = !!this.world && this.world.paletteVersion !== paletteVersion();
+    if (!this.world || this.world.laneCount !== lanes || repaint) {
       this.world?.dispose();
       this.world = new World(lanes, this.t, this.glowTex);
       this.scene.add(this.world.group);
+    }
+    if (repaint) {
+      this.paintScene();
+      for (const list of this.bikePool.values()) list.forEach((b) => b.dispose());
+      this.bikePool.clear();
+      this.obstacles.repaint();
     }
     for (const slot of this.slots) this.releaseSlot(slot);
     for (const l of this.leavers) this.releaseSlot(l.slot);
@@ -363,6 +382,17 @@ export class View {
     this.camRoad = this.laneToX((state.roadLeft + state.roadRight) / 2);
     this.camX = this.camRoad;
     this.camSwayA = this.camSwayB = this.camTurn = 0;
+  }
+
+  /** Sky, fog and light in the current palette's colours. */
+  private paintScene(): void {
+    const p = currentPalette();
+    const light = cityLight();
+    this.scene.background = new THREE.Color(light.night);
+    (this.scene.fog as THREE.Fog).color.set(light.haze);
+    this.hemi.color.set(hexNum(p.hemi[0]));
+    this.hemi.groundColor.set(hexNum(p.hemi[1]));
+    this.accent = p.accent ? new THREE.Color(p.accent) : null;
   }
 
   resize(): void {
@@ -552,7 +582,11 @@ export class View {
   }
 
   private getBike(prime: number): Bike {
-    const bike = this.bikePool.get(prime)?.pop() ?? bikeForPrime(prime);
+    let bike = this.bikePool.get(prime)?.pop();
+    if (!bike) {
+      bike = bikeForPrime(prime);
+      this.bikeVersion.set(bike, paletteVersion());
+    }
     this.primeOfBike.set(bike, prime);
     return bike;
   }
@@ -565,6 +599,11 @@ export class View {
     bike.setPose(REST);
     bike.group.rotation.z = 0;
     bike.group.scale.setScalar(bike.spec.scale);
+    // A bike in an old palette's colours is not kept.
+    if (this.bikeVersion.get(bike) !== paletteVersion()) {
+      bike.dispose();
+      return;
+    }
     const prime = this.primeOfBike.get(bike) ?? 0;
     const spare = this.bikePool.get(prime) ?? [];
     if (spare.length >= 4) bike.dispose();
@@ -723,7 +762,7 @@ export class View {
           phase: Math.random() * 100, drift: 0, calm: 0, lag: 0, lean: 0, ...parts,
         };
       }
-      (slot.under.material as THREE.MeshBasicMaterial).color.copy(color).multiplyScalar(0.4);
+      (slot.under.material as THREE.MeshBasicMaterial).color.copy(this.accent ?? color).multiplyScalar(0.4);
       next[i] = slot;
     });
 
@@ -1045,7 +1084,10 @@ export class View {
       tether.visible = true;
       tether.position.set((a.x + b.x) / 2, 0.62, 0.15);
       tether.scale.set(gap * 1.5, 0.3 + 0.06 * Math.sin(this.time * 14 + i * 2), 1);
-      (tether.material as THREE.MeshBasicMaterial).color.copy(a.color).lerp(b.color, 0.5).multiplyScalar(0.8 * Math.min(a.pop, b.pop));
+      const beam = (tether.material as THREE.MeshBasicMaterial).color;
+      if (this.accent) beam.copy(this.accent);
+      else beam.copy(a.color).lerp(b.color, 0.5);
+      beam.multiplyScalar(0.8 * Math.min(a.pop, b.pop));
     }
 
     const centre = this.slots.length ? (left + right) / 2 : leadX;

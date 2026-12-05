@@ -8,6 +8,7 @@
  */
 import * as THREE from 'three';
 import { makeRng, pick, range, type Rng } from '../sim/rng';
+import { currentPalette } from './colors';
 
 const FONT = `'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'Heiti SC', sans-serif`;
 
@@ -72,7 +73,8 @@ const MATH_SCREEN: string[][] = [
 const MATH_FONT = `'Helvetica Neue', 'Segoe UI', Roboto, Arial, 'Noto Sans', 'DejaVu Sans', 'Cambria Math', 'STIX Two Math', 'Noto Sans Math', 'Noto Sans Symbols', sans-serif`;
 const mathFont = (size: number) => `700 ${size}px ${MATH_FONT}`;
 
-const NEON = ['#ff2bd6', '#00e5ff', '#ffd23a', '#ff3b30', '#7dff5a', '#ff8a1f', '#b388ff'];
+/** The neon of the current palette: the signs are painted in it when the scenery is built. */
+const neon = (): readonly string[] => currentPalette().neon;
 
 let cjk: boolean | null = null;
 /** Can this device draw Chinese characters? (Compare one with a character no font has.) */
@@ -432,7 +434,7 @@ function screenMaterial(text: THREE.Texture, time: { value: number }, seed: numb
   return new THREE.ShaderMaterial({
     uniforms: {
       uTime: time, uSeed: { value: seed }, tText: { value: text }, uA: { value: a }, uB: { value: b },
-      uFog: { value: new THREE.Color(0x1a0a2a) },
+      uFog: { value: new THREE.Color(currentPalette().haze) },
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
@@ -499,6 +501,7 @@ export function makeSigns(seed = 2077): SignSet {
   const time = { value: 0 };
   const words = [...SHOP_WORDS];
   const take = () => words.splice(Math.floor(range(r, 0, words.length)), 1)[0] ?? '霓虹';
+  const NEON = neon();
   const colours = NEON.map((c) => new THREE.Color(c));
   const tall = Array.from({ length: 14 }, () => neonSign(take(), true, pick(r, NEON), r));
   const wide = Array.from({ length: 6 }, () => neonSign(take(), false, pick(r, NEON), r));
@@ -535,6 +538,7 @@ export function makeSigns(seed = 2077): SignSet {
  */
 export function allMathSigns(): { tall: Sign[]; wide: Sign[]; road: Sign[]; screens: THREE.Texture[] } {
   const m = makeRng(1);
+  const NEON = neon();
   return {
     tall: MATH_TALL.map((s, i) => mathTallSign(s.big, s.caption, NEON[i % NEON.length], m)),
     wide: MATH_WIDE.map((s, i) => mathWideSign(s, NEON[i % NEON.length], m)),
