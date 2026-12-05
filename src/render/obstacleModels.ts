@@ -259,13 +259,16 @@ class Kit {
 
   build(): Pick<Model, 'geos' | 'flames'> {
     const geos: Partial<Record<Slot, THREE.BufferGeometry>> = {};
+    // The whole model's box, painted and bare parts together, for the hazard strips' outer frame.
+    const box = new THREE.Box3();
+    for (const slot of ['paint', 'metal'] as const) for (const p of this.parts[slot]) { p.computeBoundingBox(); box.union(p.boundingBox!); }
     for (const slot of SLOTS) {
       if (!this.parts[slot].length) continue;
       const g = mergeGeometries(this.parts[slot], false)!;
       g.computeBoundingSphere();
       g.computeBoundingBox();
-      // The hazard edge strips run along the creases and outlines of the body.
-      if (slot === 'paint' || slot === 'metal') edgeDistances(g);
+      // The hazard edge strips run along the outer frame of the body.
+      if (slot === 'paint' || slot === 'metal') edgeDistances(g, { minLength: 0.3, keep: outerFrame(box) });
       geos[slot] = g;
       this.parts[slot].forEach((p) => p.dispose());
     }
@@ -277,6 +280,20 @@ class Kit {
     }
     return { geos, flames };
   }
+}
+
+/**
+ * Which edges carry hazard strips: those running along the model's outer frame, both ends close to
+ * two faces of its bounding box (the corners and the top and bottom outlines), not every rib and panel.
+ */
+function outerFrame(box: THREE.Box3): (p: THREE.Vector3, q: THREE.Vector3) => boolean {
+  const size = box.getSize(new THREE.Vector3());
+  const near = (v: THREE.Vector3, axis: 'x' | 'y' | 'z') => {
+    const tol = Math.max(0.12, size[axis] * 0.12);
+    return v[axis] - box.min[axis] < tol || box.max[axis] - v[axis] < tol;
+  };
+  const faces = (v: THREE.Vector3) => (near(v, 'x') ? 1 : 0) + (near(v, 'y') ? 1 : 0) + (near(v, 'z') ? 1 : 0);
+  return (p, q) => faces(p) >= 2 && faces(q) >= 2;
 }
 
 /** Texture coordinates from position, per face, so the worn finish keeps one scale on every part; streaks run downward. */

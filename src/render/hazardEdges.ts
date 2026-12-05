@@ -19,9 +19,11 @@ export interface EdgeOptions {
   crease?: number;
   /** edges shorter than this are left out */
   minLength?: number;
+  /** if given, an edge counts only if this says so (its two ends, in the geometry's units) */
+  keep?: (p: THREE.Vector3, q: THREE.Vector3) => boolean;
 }
 
-export function edgeDistances(g: THREE.BufferGeometry, { crease = 35, minLength = 0.2 }: EdgeOptions = {}): void {
+export function edgeDistances(g: THREE.BufferGeometry, { crease = 35, minLength = 0.2, keep }: EdgeOptions = {}): void {
   const pos = g.attributes.position;
   const tris = pos.count / 3;
   const P = (i: number) => new THREE.Vector3().fromBufferAttribute(pos, i);
@@ -57,7 +59,7 @@ export function edgeDistances(g: THREE.BufferGeometry, { crease = 35, minLength 
       const len = p.distanceTo(q);
       const others = byEdge.get(edgeKey(ks[(k + 1) % 3], ks[(k + 2) % 3]))!.filter((o) => o !== t);
       const seam = others.some((o) => normals[o].dot(normals[t]) > cosCrease);
-      const real = len >= minLength && !seam && len > 1e-6;
+      const real = len >= minLength && !seam && len > 1e-6 && (!keep || keep(p, q));
       // The height of the triangle above edge k, at corner k; zero at the edge's own two corners.
       const height = len > 1e-6 ? a.subVectors(v[k], p).cross(b.subVectors(q, p)).length() / len : 0;
       for (let i = 0; i < 3; i++) out[(t * 3 + i) * 3 + k] = (i === k ? height : 0) + (real ? 0 : EDGE_NONE);

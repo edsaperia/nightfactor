@@ -68,4 +68,24 @@ describe('hazard edge strips: distance to the real edges of a model', () => {
     const e = small.attributes.aEdge;
     for (let i = 0; i < e.count; i++) for (let k = 0; k < 3; k++) expect(e.getComponent(i, k)).toBeGreaterThanOrEqual(EDGE_NONE / 2);
   });
+
+  it('a keep test can leave edges out (here: all but those along the top)', () => {
+    const g = new THREE.BoxGeometry(2, 2, 2).toNonIndexed();
+    edgeDistances(g, { keep: (p, q) => p.y > 0.9 && q.y > 0.9 });
+    const e = g.attributes.aEdge;
+    const pos = g.attributes.position;
+    let kept = 0;
+    for (let t = 0; t < pos.count / 3; t++) {
+      for (let k = 0; k < 3; k++) {
+        if (e.getComponent(t * 3, k) >= EDGE_NONE / 2) continue;
+        kept++;
+        const p = new THREE.Vector3().fromBufferAttribute(pos, t * 3 + ((k + 1) % 3));
+        const q = new THREE.Vector3().fromBufferAttribute(pos, t * 3 + ((k + 2) % 3));
+        expect(p.y).toBeCloseTo(1, 5);
+        expect(q.y).toBeCloseTo(1, 5);
+      }
+    }
+    // 4 top edges, each seen from the top face and from a side face
+    expect(kept).toBe(8);
+  });
 });

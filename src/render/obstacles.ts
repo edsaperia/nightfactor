@@ -333,7 +333,7 @@ if (uHazard > 0.0) {
   float eD = min(min(vEdge.x, vEdge.y), vEdge.z);
   float eW = max(${HAZARD.edgeWidth.toFixed(3)}, ${HAZARD.edgePixels.toFixed(2)} * fwidth(eD));
   hzLine = (1.0 - smoothstep(eW * 0.5, eW, eD)) * (1.0 - rust * 0.7) * uHazard;
-  hzRim = pow(1.0 - saturate(abs(dot(normal, normalize(vViewPosition)))), 3.0) * uHazard;
+  hzRim = pow(1.0 - saturate(abs(dot(normal, normalize(vViewPosition)))), 4.0) * uHazard;
   totalEmissiveRadiance += uHazardColor * (hzLine * ${HAZARD.edgeGlow.toFixed(2)} + hzRim * ${HAZARD.rim.toFixed(2)} + hzStripe * ${HAZARD.stripeGlow.toFixed(2)});
 }`)
       .replace('#include <fog_fragment>', `#include <fog_fragment>
@@ -361,11 +361,11 @@ const HAZARD = {
   /** the chevron band on the end facing you, metres above the ground (model units), and chevrons per metre */
   bandLow: 0.12, bandHigh: 0.5, chevrons: 2.4,
   /** edge strips: width close up (model metres), least width far off (pixels), how brightly they glow */
-  edgeWidth: 0.05, edgePixels: 1.3, edgeGlow: 2.2,
+  edgeWidth: 0.045, edgePixels: 1.2, edgeGlow: 1.5,
   /** the rim where a surface turns away, and the chevrons' own glow */
-  rim: 0.7, stripeGlow: 0.9,
+  rim: 0.12, stripeGlow: 0.6,
   /** how much of the strips' and rim's light survives the fog */
-  throughFog: 0.6,
+  throughFog: 0.9,
   /** this much taller, and this much wider where the lane allows */
   taller: 0.3,
   /** drawn half-width at most this far from the lane's centre (main: 1.14; Ed: up to 5% out of a 2.4 m lane) */
