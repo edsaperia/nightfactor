@@ -281,6 +281,11 @@ export function setBikeEnvironment(env: THREE.Texture | null): void {
   bikeEnv = env;
 }
 
+/** The city the bikes reflect (null when reflections are off); the obstacles reflect it too. */
+export function bikeEnvironment(): THREE.Texture | null {
+  return bikeDetail.reflections ? bikeEnv : null;
+}
+
 /** A small scene of coloured lights in the dark, to be baked into the bikes' reflections. */
 export function makeBikeEnvironment(renderer: THREE.WebGLRenderer): THREE.Texture {
   const scene = new THREE.Scene();
@@ -315,7 +320,7 @@ let wornTex: THREE.Texture | null = null;
  * metal, grime in streaks, panel lines and rivets. Mostly pale, so it tints
  * whatever colour it is laid over rather than replacing it.
  */
-function wornTexture(): THREE.Texture {
+export function wornTexture(): THREE.Texture {
   if (wornTex) return wornTex;
   const size = 512;
   const c = document.createElement('canvas');
