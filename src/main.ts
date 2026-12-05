@@ -220,6 +220,10 @@ requestAnimationFrame(frame);
   get state() {
     return state;
   },
+  /** where each of your bikes is drawn across the road, and its lane's centre (metres) */
+  get bikes() {
+    return view.drawnBikes(state);
+  },
   tuning,
   look,
   input,
@@ -254,6 +258,8 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'trailLength', 0, 30, 0.5);
   looks.add(look, 'shake', 0, 3, 0.1);
   looks.add(look, 'bend', 0, 3, 0.1);
+  looks.add(look, 'drift', 0, 0.3, 0.01);
+  looks.add(look, 'driftSpeed', 0, 4, 0.1);
   looks.add(look, 'wet', 0, 2, 0.05);
   looks.add(look, 'rush', 0, 3, 0.1);
   looks.add(look, 'fringe', 0, 4, 0.1);

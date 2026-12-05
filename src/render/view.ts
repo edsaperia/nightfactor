@@ -45,7 +45,28 @@ export const look = {
   bend: 1,
   /** for looking at the rare rider poses: 'pipe' or 'fist' makes every rider do it */
   forcePose: '',
+  /**
+   * How far each bike wanders from side to side within its lane, as a share of
+   * the lane's width (the most it can ever be off centre); 0 = dead on the line.
+   */
+  drift: 0.1,
+  /** how quickly the bikes wander; 1 = a slow amble of several seconds per sway */
+  driftSpeed: 1,
 };
+
+/**
+ * A rider never holds a perfectly straight line. Each bike wanders within its lane on three slow
+ * sines at unrelated periods (about 15, 9 and 5.5 s), each with its own phase, so no two bikes move
+ * in step and the pattern never visibly repeats. The weights add up to 1, so the result stays
+ * within -1..1 and `look.drift` is the true limit.
+ */
+function wander(t: number, phase: number): number {
+  return (
+    0.55 * Math.sin(t * 0.41 + phase) +
+    0.3 * Math.sin(t * 0.69 + phase * 2.3 + 1.7) +
+    0.15 * Math.sin(t * 1.13 + phase * 3.7 + 4.1)
+  );
+}
 
 /** A new bike rides up from this far behind, in this many seconds; a leaving one drops back the same way. */
 const ARRIVE_FROM = 15;
@@ -76,6 +97,11 @@ interface Slot {
   /** 0..1 while a newly arrived bike rides up from behind into its place */
   pop: number;
   x: number;
+  /** this bike's own rhythm for wandering within its lane */
+  phase: number;
+  /** the sideways wander drawn last frame, in metres, and how freely it wanders now (0..1) */
+  drift: number;
+  calm: number;
 }
 
 /** One bike of a lane's pack. */
@@ -191,6 +217,8 @@ export class View {
   private crashTime = -1;
   private lastLeadX = 0;
   private lean = 0;
+  /** the clock the bikes wander to; runs at `look.driftSpeed` */
+  private driftTime = 0;
   /** the camera's sideways position, and the middle of the road it eases towards */
   private camX = 0;
   private camRoad = 0;
@@ -585,11 +613,13 @@ export class View {
           kept = this.leavers[returning].slot;
           kept.pop = 1 - this.leavers[returning].t;
           kept.x = targets[i];
+          kept.drift = 0;
           this.leavers.splice(returning, 1);
         }
       }
       if (!kept) return;
-      kept.settle = kept.x - targets[i];
+      // (Its wander is added back on top of the settle, so take it out here or the bike would jump.)
+      kept.settle = kept.x - kept.drift - targets[i];
       this.setPack(kept, f.p, f.e, this.hitPrimes.has(f.p), state);
       next[i] = kept;
     });
@@ -607,13 +637,16 @@ export class View {
         slot = here;
         this.setPack(slot, f.p, f.e, false, state);
         slot.color = color;
-        slot.settle = slot.x - targets[i];
+        slot.settle = slot.x - slot.drift - targets[i];
         this.bursts.spawn(targets[i], 0.9, 0, color, 3.2, 0.26, { follow: true });
       } else {
         // An empty lane: a new bike rides up into it (the first bikes of a run are simply there).
         const parts = this.takeRoot();
         const pack = Array.from({ length: f.e }, (_, k) => this.makeRider(parts, f.p, k, f.e, 1));
-        slot = { prime: f.p, power: f.e, bike: pack[0].bike, pack, color, settle: 0, pop: fresh ? 1 : 0, x: targets[i], ...parts };
+        slot = {
+          prime: f.p, power: f.e, bike: pack[0].bike, pack, color, settle: 0, pop: fresh ? 1 : 0, x: targets[i],
+          phase: Math.random() * 100, drift: 0, calm: 0, ...parts,
+        };
       }
       (slot.under.material as THREE.MeshBasicMaterial).color.copy(color).multiplyScalar(0.4);
       next[i] = slot;
@@ -706,6 +739,18 @@ export class View {
     return depth;
   }
 
+  /**
+   * Where each bike of the formation is drawn across the road (metres) and where its lane's centre
+   * is, front bike first. For automated checks in the browser console; changes nothing.
+   */
+  drawnBikes(state: SimState): { prime: number; x: number; laneX: number }[] {
+    return this.slots.map((slot, i) => ({
+      prime: slot.prime,
+      x: slot.x,
+      laneX: this.laneToX(state.leadX + state.facing * i),
+    }));
+  }
+
   /** @param alpha how far we are between the last two simulation steps, 0..1 */
   render(state: SimState, alpha: number, dt: number): void {
     const dist = state.prevDist + (state.dist - state.prevDist) * alpha;
@@ -747,10 +792,26 @@ export class View {
     let right = -Infinity;
     let leadSlot: Slot | undefined;
     let deepest = 0;
+    // The formation is changing lanes: nobody wanders while that happens.
+    const shifting = Math.abs(lateralSpeed) > 0.5;
+    this.driftTime += dt * look.driftSpeed;
     this.slots.forEach((slot, i) => {
+      let driftLean = 0;
       if (alive) {
         slot.settle *= Math.exp(-dt * 16);
-        slot.x = leadX + state.facing * i * this.t.laneWidth + slot.settle;
+        // Each bike wanders a little within its lane, and holds its line while it changes lane,
+        // slides into a new place, rides up or changes machine, so it never fights those moves.
+        const busy = shifting || Math.abs(slot.settle) > 0.05 || slot.pop < 1
+          || slot.pack.some((r) => r.old !== null || r.pop < 1 || r.leave >= 0);
+        slot.calm = busy ? Math.max(0, slot.calm - dt * 6) : Math.min(1, slot.calm + dt * 1.5);
+        const calm = slot.calm * slot.calm * (3 - 2 * slot.calm);
+        // A pack drifts as one, and only half as far: its riders already sit to either side of the line.
+        const room = slot.power > 1 ? 0.5 : 1;
+        const drift = look.drift * room * this.t.laneWidth * calm * wander(this.driftTime, slot.phase);
+        // Lean a touch into the drift, as into a lane change.
+        if (dt > 0) driftLean = THREE.MathUtils.clamp(-((drift - slot.drift) / dt) * 0.15, -0.08, 0.08);
+        slot.drift = drift;
+        slot.x = leadX + state.facing * i * this.t.laneWidth + slot.settle + drift;
       }
       // A new bike rides up from behind into its place.
       slot.pop = Math.min(1, slot.pop + dt / ARRIVE_TIME);
@@ -758,15 +819,16 @@ export class View {
       slot.root.position.set(slot.x, 0, back);
       slot.root.scale.setScalar(1);
       // Nose up on a climb, down on a descent.
-      slot.root.rotation.set(pitch, this.lean * 0.35, this.lean);
+      slot.root.rotation.set(pitch, (this.lean + driftLean) * 0.35, this.lean + driftLean);
       slot.label.visible = false;
       const depth = this.ridePack(slot, state.speed, dt, dist, back, streak, alive);
       deepest = Math.max(deepest, depth);
       slot.under.visible = true;
       slot.under.position.set(slot.x, 0.03, back + depth / 2);
       slot.under.scale.set(slot.power > 1 ? 1.5 : 1, 1 + depth / 4, 1);
-      left = Math.min(left, slot.x);
-      right = Math.max(right, slot.x);
+      // The camera and the headlight follow the lanes, not each bike's wander, so the wander shows.
+      left = Math.min(left, slot.x - slot.drift);
+      right = Math.max(right, slot.x - slot.drift);
       if (i === 0) leadSlot = slot;
     });
     // Bikes that have left the formation ease off and drop back out of sight.
