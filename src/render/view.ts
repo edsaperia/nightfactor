@@ -12,7 +12,7 @@ import { makeLensPass } from './lens';
 import { roadView, type AuxRoad, type Obstacle, type SimEvent, type SimState } from '../sim/sim';
 import { Wrecks } from './wrecks';
 import type { Tuning } from '../sim/tuning';
-import { generateBike, type Bike } from './bike';
+import { generateBike, type Bike, type RiderPose } from './bike';
 import { Bursts } from './bursts';
 import { primeColor, primeTier } from './colors';
 import { Obstacles } from './obstacles';
@@ -43,6 +43,8 @@ export const look = {
   autoQuality: true,
   /** how strongly the road curves and rolls in the distance; 0 = dead straight */
   bend: 1,
+  /** for looking at the rare rider poses: 'pipe' or 'fist' makes every rider do it */
+  forcePose: '',
 };
 
 /** A new bike rides up from this far behind, in this many seconds; a leaving one drops back the same way. */
@@ -90,6 +92,36 @@ interface Rider {
   trail: Trail;
   /** each rider drifts about its place to its own rhythm */
   phase: number;
+  /** how the rider is sitting now, what they are moving towards, and when they next shift */
+  pose: RiderPose;
+  want: RiderPose;
+  shiftIn: number;
+}
+
+const REST: RiderPose = { lean: 0, sway: 0, twist: 0, head: 0, tilt: 0, nod: 0, fist: 0, pipe: 0 };
+const SPARK = new THREE.Color(2.2, 1.5, 0.6);
+
+/**
+ * What a rider does next, and for how long (seconds). Nearly always a small
+ * shift in the saddle; now and then something with more character.
+ */
+function nextPose(): { pose: RiderPose; hold: number } {
+  const r = () => Math.random() * 2 - 1;
+  const roll = look.forcePose === 'pipe' ? 0.99 : look.forcePose === 'fist' ? 0.97 : Math.random();
+  const small: RiderPose = {
+    lean: r() * 0.06, sway: r() * 0.05, twist: r() * 0.07, head: r() * 0.22, tilt: r() * 0.06, nod: r() * 0.08, fist: 0, pipe: 0,
+  };
+  if (roll < 0.8) return { pose: small, hold: 1.2 + Math.random() * 2.8 };
+  // A long look to one side, or back over the shoulder.
+  if (roll < 0.88) return { pose: { ...small, head: (r() > 0 ? 1 : -1) * (0.7 + Math.random() * 0.5), twist: r() * 0.15 }, hold: 0.9 + Math.random() * 1.2 };
+  // Tucked right down over the tank.
+  if (roll < 0.92) return { pose: { ...small, lean: -0.24, nod: 0.18 }, hold: 2 + Math.random() * 2.5 };
+  // Sitting up, stretching.
+  if (roll < 0.955) return { pose: { ...small, lean: 0.26, nod: -0.12 }, hold: 1.5 + Math.random() * 2 };
+  // A fist in the air.
+  if (roll < 0.98) return { pose: { ...small, lean: 0.16, fist: 1 }, hold: 1 + Math.random() * 0.8 };
+  // Trailing a steel pipe along the road in a shower of sparks.
+  return { pose: { ...REST, lean: 0.08, sway: 0.1, head: 0.35, pipe: 1 }, hold: 4 + Math.random() * 4 };
 }
 
 /** Where the k-th of n bikes rides in its lane: two abreast, packed close, a lone last one in the middle. */
@@ -416,6 +448,7 @@ export class View {
     bike.group.removeFromParent();
     bike.group.position.set(0, 0, 0);
     bike.setAssembly(1);
+    bike.setPose(REST);
     bike.group.rotation.z = 0;
     bike.group.scale.setScalar(bike.spec.scale);
     const prime = this.primeOfBike.get(bike) ?? 0;
@@ -466,6 +499,7 @@ export class View {
     return {
       bike, ox: at.x, oz: at.z, pop, leave: -1, old: null, morph: 1,
       trail: this.takeTrail(primeColor(prime)), phase: Math.random() * 100,
+      pose: { ...REST }, want: { ...REST }, shiftIn: Math.random() * 2,
     };
   }
 
@@ -628,6 +662,21 @@ export class View {
         }
       }
       r.bike.group.scale.setScalar(r.bike.spec.scale * grow);
+      // The rider shifts about, easing from one way of sitting to the next.
+      r.shiftIn -= dt;
+      if (r.shiftIn <= 0) {
+        const next = nextPose();
+        r.want = next.pose;
+        r.shiftIn = next.hold;
+      }
+      const ease = Math.min(1, dt * 3.5);
+      for (const key of Object.keys(REST) as (keyof RiderPose)[]) r.pose[key] += (r.want[key] - r.pose[key]) * ease;
+      r.bike.setPose(r.pose);
+      if (r.pose.pipe > 0.9 && alive) {
+        const tip = r.bike.pipeTip;
+        this.bursts.debris(slot.x + x + tip.x, 0.06, dist - (rootBack + z + tip.z), SPARK, 2 + Math.floor(Math.random() * 3), speed * 0.35, 0.05);
+        if (Math.random() < 0.5) this.bursts.spawn(slot.x + x + tip.x, 0.1, dist - (rootBack + z + tip.z), SPARK, 1.3, 0.14);
+      }
       for (let w = 0; w < 2; w++) r.bike.wheels[w].rotation.z -= (speed * dt) / r.bike.wheelRadii[w];
       const tail = r.bike.tailLight;
       r.trail.mesh.visible = alive;

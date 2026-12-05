@@ -23,7 +23,7 @@ export const palette = {
   fire: 0xff7a1a,
 };
 
-const ROAD_TILE = 12; // metres of road covered by one texture repeat
+const ROAD_TILE = 16; // metres of road covered by one texture repeat
 const ROAD_AHEAD = 340;
 const ROAD_BEHIND = 30;
 const LAMP_SPACING = 34;
@@ -129,20 +129,88 @@ export function makeGroundGlow(tex: THREE.Texture, color: number, w: number, l: 
 }
 
 /** Asphalt grain. Lane markings are painted by the road shader, since lanes come and go. */
+/** Worn asphalt: coarse aggregate, cracks, tar-sealed repairs, patches and stains. Tiles in both directions. */
 function makeRoadTexture(): THREE.Texture {
-  const w = 512;
-  const h = 512;
+  const w = 1024;
+  const h = 1024;
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
   const g = c.getContext('2d')!;
-  g.fillStyle = '#17161c';
+  g.fillStyle = '#18171d';
   g.fillRect(0, 0, w, h);
   const r = makeRng(7);
-  for (let i = 0; i < 7000; i++) {
-    const s = range(r, 0, 1);
-    g.fillStyle = `rgba(${s > 0.5 ? 255 : 0},${s > 0.5 ? 255 : 0},${s > 0.5 ? 255 : 0},${range(r, 0.02, 0.07)})`;
-    g.fillRect(range(r, 0, w), range(r, 0, h), range(r, 1, 3), range(r, 1, 4));
+  /** Draw something, and again wrapped round each edge, so the tile has no visible border. */
+  const wrapped = (draw: (dx: number, dy: number) => void) => {
+    for (const dx of [-w, 0, w]) for (const dy of [-h, 0, h]) draw(dx, dy);
+  };
+  // Broad mottling: stretches laid at different times are slightly different greys.
+  for (let i = 0; i < 26; i++) {
+    const x = range(r, 0, w);
+    const y = range(r, 0, h);
+    const rx = range(r, 60, 220);
+    const ry = range(r, 90, 320);
+    const tone = chance(r, 0.5) ? '255,255,255' : '0,0,0';
+    const alpha = range(r, 0.03, 0.08);
+    wrapped((dx, dy) => {
+      const grad = g.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, Math.max(rx, ry));
+      grad.addColorStop(0, `rgba(${tone},${alpha})`);
+      grad.addColorStop(1, `rgba(${tone},0)`);
+      g.fillStyle = grad;
+      g.fillRect(x + dx - rx, y + dy - ry, rx * 2, ry * 2);
+    });
+  }
+  // Aggregate: stones of every size showing through the tar.
+  for (let i = 0; i < 42000; i++) {
+    const light = chance(r, 0.55);
+    g.fillStyle = `rgba(${light ? '235,230,220' : '0,0,0'},${range(r, 0.03, light ? 0.16 : 0.22)})`;
+    const size = range(r, 1, 3.4);
+    g.fillRect(range(r, 0, w), range(r, 0, h), size, size * range(r, 0.7, 1.5));
+  }
+  // Rectangular repairs, darker and smoother than the road round them.
+  for (let i = 0; i < 4; i++) {
+    const x = range(r, 0, w);
+    const y = range(r, 0, h);
+    const pw = range(r, 70, 170);
+    const ph = range(r, 90, 260);
+    wrapped((dx, dy) => {
+      g.fillStyle = 'rgba(0,0,0,0.3)';
+      g.fillRect(x + dx, y + dy, pw, ph);
+      g.strokeStyle = 'rgba(0,0,0,0.6)';
+      g.lineWidth = 3;
+      g.strokeRect(x + dx, y + dy, pw, ph);
+    });
+  }
+  // Cracks, some of them sealed with a shiny black line of tar.
+  for (let i = 0; i < 16; i++) {
+    const sealed = chance(r, 0.4);
+    const pts: [number, number][] = [[range(r, 0, w), range(r, 0, h)]];
+    const heading = range(r, 0, Math.PI * 2);
+    for (let k = 0; k < 9; k++) {
+      const [px, py] = pts[pts.length - 1];
+      const a = heading + range(r, -0.9, 0.9);
+      pts.push([px + Math.cos(a) * range(r, 14, 44), py + Math.sin(a) * range(r, 14, 44)]);
+    }
+    wrapped((dx, dy) => {
+      g.strokeStyle = sealed ? 'rgba(0,0,0,0.85)' : 'rgba(0,0,0,0.55)';
+      g.lineWidth = sealed ? range(r, 3, 5) : range(r, 1, 2);
+      g.beginPath();
+      pts.forEach(([px, py], k) => (k ? g.lineTo(px + dx, py + dy) : g.moveTo(px + dx, py + dy)));
+      g.stroke();
+    });
+  }
+  // Oil and tyre stains.
+  for (let i = 0; i < 9; i++) {
+    const x = range(r, 0, w);
+    const y = range(r, 0, h);
+    const rad = range(r, 14, 46);
+    wrapped((dx, dy) => {
+      const grad = g.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, rad);
+      grad.addColorStop(0, 'rgba(0,0,0,0.4)');
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = grad;
+      g.fillRect(x + dx - rad, y + dy - rad, rad * 2, rad * 2);
+    });
   }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -306,7 +374,7 @@ export class World {
 
       // The road surface.
       const roadMat = new THREE.MeshStandardMaterial({
-        map: this.roadTex, roughness: 0.5, metalness: 0.1, side: main ? THREE.FrontSide : THREE.DoubleSide,
+        map: this.roadTex, bumpMap: this.roadTex, bumpScale: 3, roughness: 0.5, metalness: 0.1, side: main ? THREE.FrontSide : THREE.DoubleSide,
       });
       roadMat.onBeforeCompile = (shader) => {
         applyBend(shader);

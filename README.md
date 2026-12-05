@@ -90,3 +90,7 @@ Each of your riders wears their prime on the back of their jacket. A power is a 
 ## Title screen and tutorial
 
 The title card offers **Play** (Enter) and **Tutorial** (T). The tutorial (`src/tutorial.ts`) keeps the road clear and asks for one thing at a time: change lanes, go up to 6, come down to 5, smash a row of small obstacles. It then says "Good luck!" and the same ride carries on as the game. `?tutorial` in the address starts it directly.
+
+## Riders
+
+Riders shift about in the saddle, easing between poses chosen in `nextPose` (`src/render/view.ts`). Most are small; rarely one looks back, tucks down, sits up, raises a fist, or trails a steel pipe along the road in a shower of sparks. In the console, `battlebike.look.forcePose = 'pipe'` (or `'fist'`) makes every rider do it.

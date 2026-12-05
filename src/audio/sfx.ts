@@ -99,14 +99,60 @@ export class Sfx {
     this.later(0.5, () => this.burst(1.4, 2600, 900, 'bandpass', 0.35, 4));
   }
 
-  /** Score change: a two-note blip, rising for +1 and falling for -1. */
+  /**
+   * Score change: the engine revs. Up a number, it winds up hard and holds;
+   * down a number, a quick blip of throttle and it drops down through the gears.
+   * Bigger numbers rev from a deeper note.
+   */
   transform(up: boolean, score: number): void {
-    // Walk a pentatonic scale as the number climbs, so runs of +1 sound like a riff.
-    const scale = [0, 3, 5, 7, 10];
-    const note = scale[score % 5] + 12 * (Math.floor(score / 5) % 2);
-    const f = 440 * Math.pow(2, note / 12);
-    this.tone('square', up ? f : f * 1.5, up ? f : f * 1.5, 0.07, 0.16);
-    this.tone('square', up ? f * 1.5 : f, up ? f * 1.5 : f, 0.12, 0.16, 0.07);
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const base = 62 + 26 / (1 + Math.log2(Math.max(2, score)) * 0.35) + (score % 5) * 3;
+    const length = up ? 0.42 : 0.38;
+    // Two slightly detuned saws and a square an octave down make the engine note.
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.Q.value = 2.5;
+    const shaper = ctx.createWaveShaper();
+    const curve = new Float32Array(256);
+    for (let i = 0; i < 256; i++) curve[i] = Math.tanh(((i / 255) * 2 - 1) * 3.2);
+    shaper.curve = curve;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.linearRampToValueAtTime(0.34, t + 0.02);
+    gain.gain.setValueAtTime(0.34, t + length * 0.6);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + length);
+    const sweep = (p: AudioParam, mult: number) => {
+      if (up) {
+        p.setValueAtTime(base * mult, t);
+        p.exponentialRampToValueAtTime(base * mult * 2.6, t + length * 0.55);
+        p.exponentialRampToValueAtTime(base * mult * 2.1, t + length);
+      } else {
+        p.setValueAtTime(base * mult * 2.0, t);
+        p.exponentialRampToValueAtTime(base * mult * 2.7, t + 0.07);
+        p.exponentialRampToValueAtTime(base * mult * 1.05, t + length);
+      }
+    };
+    for (const [type, mult, detune, level] of [['sawtooth', 1, -7, 0.6], ['sawtooth', 1, 9, 0.6], ['square', 0.5, 0, 0.5]] as const) {
+      const osc = ctx.createOscillator();
+      osc.type = type;
+      osc.detune.value = detune;
+      sweep(osc.frequency, mult);
+      const mix = ctx.createGain();
+      mix.gain.value = level;
+      osc.connect(mix);
+      mix.connect(shaper);
+      osc.start(t);
+      osc.stop(t + length + 0.03);
+    }
+    // The filter opens with the revs, so it snarls at the top.
+    filter.frequency.setValueAtTime(up ? 500 : 1900, t);
+    filter.frequency.exponentialRampToValueAtTime(up ? 2600 : 450, t + length * (up ? 0.55 : 1));
+    shaper.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.out);
+    // Exhaust rasp over the top.
+    this.burst(length * 0.8, up ? 900 : 2200, up ? 2800 : 600, 'bandpass', 0.1, 1.5);
   }
 
   blocked(): void {
