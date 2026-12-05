@@ -6,6 +6,7 @@ import { GameAudio, measureMusic } from './audio/audio';
 import { Hud } from './hud';
 import { attachKeyboard, attachSwipe, IntentQueue } from './input/input';
 import { bikeDetail } from './render/bike';
+import { cityLook } from './render/city';
 import { look, View } from './render/view';
 import { createState, resetScore, step, STEP, type SimState } from './sim/sim';
 import { tuning } from './sim/tuning';
@@ -280,6 +281,7 @@ requestAnimationFrame(frame);
   view,
   tuning,
   look,
+  cityLook,
   input,
   measureMusic,
 };
@@ -312,6 +314,8 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'trailLength', 0, 30, 0.5);
   looks.add(look, 'shake', 0, 3, 0.1);
   looks.add(look, 'bend', 0, 3, 0.1);
+  looks.add(cityLook, 'blur', 0, 2, 0.05).name('city blur (near faces)');
+  looks.add(cityLook, 'detail', 0, 1, 0.05).name('city detail (near faces)');
   looks.add(look, 'drift', 0, 0.3, 0.01);
   looks.add(look, 'driftSpeed', 0, 4, 0.1);
   looks.add(look, 'uneven', 0, 1.5, 0.05);
