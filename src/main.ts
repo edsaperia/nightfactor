@@ -58,7 +58,7 @@ input.onAnyPress = () => {
 // Play or Tutorial is chosen, then the same ride simply carries on.
 // (The development switches in the address skip it.)
 let mode: 'title' | 'tutorial' | 'play' =
-  ['seed', 'score', 'skip', 'lanes', 'quality', 'notitle'].some((k) => params.has(k)) ? 'play' : 'title';
+  ['seed', 'score', 'skip', 'lanes', 'quality', 'notitle', 'slow'].some((k) => params.has(k)) ? 'play' : 'title';
 if (params.has('tutorial')) mode = 'title';
 let tutorial: Tutorial | null = null;
 /** Keep the road clear and the pace gentle (title screen and tutorial). */
@@ -111,6 +111,8 @@ function restart(): void {
   hud.showStart();
 }
 
+// ?slow=0.1 runs everything at a tenth of the speed, for looking closely at animations.
+const timeScale = Number(params.get('slow')) || 1;
 let last = performance.now();
 let acc = 0;
 /** seconds of hit-stop left: the game holds still for an instant on impact */
@@ -138,6 +140,7 @@ function frame(now: number): void {
     // Deepest at the moment of impact, easing back to full speed over the last part.
     gameDt = dt * (slowFloor + (1 - slowFloor) * (1 - Math.min(1, Math.max(0, slowMo) / slowRamp)));
   }
+  gameDt *= timeScale;
   acc += gameDt;
   while (acc >= STEP) {
     if (mode !== 'play') holdRoad();

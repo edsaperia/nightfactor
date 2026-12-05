@@ -50,7 +50,7 @@ const ARRIVE_FROM = 15;
 const ARRIVE_TIME = 0.34;
 const LEAVE_TIME = 0.36;
 /** A bike changing into another in the same lane takes this long. */
-const MORPH_TIME = 0.22;
+const MORPH_TIME = 0.46;
 
 /** Smashed things burst in sparks of their own colour, not their prime's. */
 const WRECKAGE = new THREE.Color(1.0, 0.5, 0.14);
@@ -351,6 +351,7 @@ export class View {
     const bike = rider.bike;
     bike.group.removeFromParent();
     bike.group.position.set(0, 0, 0);
+    bike.setAssembly(1);
     bike.group.scale.setScalar(bike.spec.scale);
     if (rider.old) this.putBike(rider.old);
     this.dropTrail(rider.trail);
@@ -414,6 +415,7 @@ export class View {
   private putBike(bike: Bike): void {
     bike.group.removeFromParent();
     bike.group.position.set(0, 0, 0);
+    bike.setAssembly(1);
     bike.group.rotation.z = 0;
     bike.group.scale.setScalar(bike.spec.scale);
     const prime = this.primeOfBike.get(bike) ?? 0;
@@ -479,8 +481,10 @@ export class View {
       for (const r of staying.slice(0, n)) {
         if (r.old) this.putBike(r.old);
         r.old = r.bike;
+        r.old.setAssembly(1);
         r.morph = 0;
         r.bike = this.getBike(prime);
+        r.bike.setAssembly(0);
         slot.root.add(r.bike.group);
         r.trail.setColor(primeColor(prime).getHex());
       }
@@ -612,11 +616,13 @@ export class View {
       if (r.old) {
         r.morph += dt / MORPH_TIME;
         const m = Math.min(1, r.morph);
-        const e = m * m * (3 - 2 * m);
+        // The old machine flies apart, part by part, as the new one's parts fly in and lock together.
         r.old.group.position.set(x, 0, z);
-        r.old.group.scale.setScalar(r.old.spec.scale * (1 - e));
-        grow = e + Math.sin(m * Math.PI) * 0.12;
+        r.old.setAssembly(Math.max(0, 1 - m / 0.6));
+        r.bike.setAssembly(Math.min(1, m / 0.92));
+        grow = 1 + Math.sin(m * Math.PI) * 0.06;
         if (m >= 1) {
+          r.bike.setAssembly(1);
           this.putBike(r.old);
           r.old = null;
         }

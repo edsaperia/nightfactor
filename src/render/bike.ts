@@ -63,6 +63,12 @@ export interface Bike {
   height: number;
   /** Show this many layers of armour plating (0 to 3). */
   setArmour(layers: number): void;
+  /**
+   * Take the machine apart or put it together: 1 is whole, 0 is every part
+   * flung out from the middle, turned and shrunk to nothing. In between, the
+   * parts travel one after another, so it builds itself piece by piece.
+   */
+  setAssembly(amount: number): void;
   /** Put a number on the back of the rider's jacket ("7", or "3²" for a power), glowing in a colour. */
   setJacket(text: string, color: THREE.Color): void;
   dispose(): void;
@@ -692,8 +698,54 @@ export function buildBike(spec: BikeSpec): Bike {
   const toBikeSpace = (p: THREE.Vector3) =>
     new THREE.Vector3(p.z, p.y, -(p.x - wb / 2)).multiplyScalar(spec.scale);
 
+  // --- Coming apart and together ---------------------------------------------
+  const centre = new THREE.Vector3(spec.wheelbase / 2, 0.75, 0);
+  const pr = makeRng(spec.seed * 7 + 3);
+  const parts = profile.children.filter((obj) => !(armour as THREE.Object3D[]).includes(obj)).map((obj) => {
+    const out = obj.position.clone().sub(centre);
+    // Parts that sit at the middle still need somewhere to go.
+    out.add(new THREE.Vector3(range(pr, -0.5, 0.5), range(pr, 0.1, 0.8), range(pr, -0.6, 0.6)));
+    out.normalize().multiplyScalar(range(pr, 0.9, 1.9));
+    return {
+      obj,
+      rest: obj.position.clone(),
+      quat: obj.quaternion.clone(),
+      scale: obj.scale.clone(),
+      out,
+      axis: new THREE.Vector3(range(pr, -1, 1), range(pr, -1, 1), range(pr, -1, 1)).normalize(),
+      turn: range(pr, 1.5, 4.5) * (chance(pr, 0.5) ? 1 : -1),
+      // Low, rearward parts go first; the rider comes together last.
+      order: 0,
+      spins: obj === rearWheel || obj === frontWheel,
+    };
+  });
+  const byHeight = [...parts].sort((a, b) => a.rest.y + range(pr, -0.15, 0.15) - b.rest.y);
+  byHeight.forEach((part, i) => (part.order = i / Math.max(1, byHeight.length - 1)));
+  const spinQuat = new THREE.Quaternion();
+  let assembled = 1;
+  const setAssembly = (amount: number) => {
+    if (amount === assembled) return;
+    assembled = amount;
+    const STAGGER = 0.55;
+    for (const part of parts) {
+      const local = THREE.MathUtils.clamp((amount - part.order * STAGGER) / (1 - STAGGER), 0, 1);
+      // Fly in fast, then lock home with a slight overshoot.
+      const e = 1 - Math.pow(1 - local, 3);
+      const snap = local >= 1 ? 1 : e + Math.sin(local * Math.PI) * 0.06;
+      part.obj.visible = local > 0.01;
+      part.obj.position.copy(part.rest).addScaledVector(part.out, 1 - snap);
+      part.obj.scale.copy(part.scale).multiplyScalar(0.15 + 0.85 * e);
+      // Wheels keep their own spin; everything else tumbles into line.
+      if (!part.spins) {
+        spinQuat.setFromAxisAngle(part.axis, part.turn * (1 - e));
+        part.obj.quaternion.copy(part.quat).multiply(spinQuat);
+      }
+    }
+  };
+
   return {
     spec,
+    setAssembly,
     group,
     wheels: [rearWheel, frontWheel],
     wheelRadii: [spec.rearRadius, spec.frontRadius],
