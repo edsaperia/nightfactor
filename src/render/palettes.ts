@@ -235,18 +235,33 @@ export class PaletteChooser {
   /** @param random 0..1, Math.random in the game, seeded in the tests */
   constructor(private random: () => number = Math.random, private ids: readonly string[] = PALETTES.map((p) => p.id)) {}
 
-  next(): string {
+  /**
+   * @param showing the palette on screen now, if the drift has moved on from the one this
+   *   chooser last gave: never picked, so a restart always visibly changes palette
+   */
+  next(showing?: string): string {
     if (this.last === null) return (this.last = FIRST_PALETTE);
-    if (!this.bag.length) {
-      this.bag = this.ids.filter((id) => id !== this.last);
-      // Fisher-Yates
-      for (let i = this.bag.length - 1; i > 0; i--) {
-        const j = Math.floor(this.random() * (i + 1));
-        [this.bag[i], this.bag[j]] = [this.bag[j], this.bag[i]];
+    if (!this.bag.length) this.refill();
+    let id = this.bag.pop()!;
+    if (id === showing) {
+      // Put it back for later and take the next one (from a fresh round if this one is used up).
+      if (!this.bag.length) this.refill(showing);
+      const other = this.bag.pop();
+      if (other !== undefined) {
+        this.bag.unshift(id);
+        id = other;
       }
     }
-    const id = this.bag.pop()!;
     this.last = id;
     return id;
+  }
+
+  private refill(skip?: string): void {
+    this.bag = this.ids.filter((id) => id !== this.last && id !== skip);
+    // Fisher-Yates
+    for (let i = this.bag.length - 1; i > 0; i--) {
+      const j = Math.floor(this.random() * (i + 1));
+      [this.bag[i], this.bag[j]] = [this.bag[j], this.bag[i]];
+    }
   }
 }
