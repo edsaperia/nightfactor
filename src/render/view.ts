@@ -75,6 +75,20 @@ const LEAVE_TIME = 0.36;
 /** How far in from the edge of the picture (metres, at the bikes) the outermost bike is kept. */
 const CAMERA_MARGIN = 1.4;
 /**
+ * The camera tilts and turns a little with the formation only on a sustained sideways run. It reads
+ * the formation's sideways speed through two low-passes of this many seconds each; one lane change
+ * barely moves that, a quick run across several lanes builds it up. The response grows with the
+ * fourth power of it, up to full at CAMERA_SWAY_FULL m/s: about 0.03° of tilt for one lane change,
+ * 1.5° for three in a row, never more than CAMERA_ROLL.
+ */
+const CAMERA_SWAY_TIME = 0.4;
+const CAMERA_SWAY_FULL = 7.1;
+const CAMERA_ROLL = 0.035;
+/** at full sway the camera turns to look this far (metres, 16 m ahead) towards the move */
+const CAMERA_TURN = 0.3;
+/** where the camera has had to pan off the road's middle (outer lanes), it turns this share of the pan further */
+const CAMERA_TURN_PAN = 0.12;
+/**
  * Lane changes, as drawn. The rules move the whole formation at once, at a steady rate, and judge
  * hits on its lanes; drawn that way every bike sets off and stops on the same frame, like one rigid
  * piece. So each bike (and each rider of a pack) waits a moment before following, the one on the
@@ -265,6 +279,10 @@ export class View {
   /** the camera's sideways position, and the middle of the road it eases towards */
   private camX = 0;
   private camRoad = 0;
+  /** the formation's sideways speed, smoothed twice (m/s), and the camera's eased turn (metres at the look point) */
+  private camSwayA = 0;
+  private camSwayB = 0;
+  private camTurn = 0;
   private frameCount = 0;
   private frameTime = 0;
 
@@ -339,6 +357,7 @@ export class View {
     this.lastLeadX = this.laneToX(state.leadX);
     this.camRoad = this.laneToX((state.roadLeft + state.roadRight) / 2);
     this.camX = this.camRoad;
+    this.camSwayA = this.camSwayB = this.camTurn = 0;
   }
 
   resize(): void {
@@ -1060,6 +1079,12 @@ export class View {
       : right - left > 2 * reach ? centre
       : THREE.MathUtils.clamp(this.camRoad, right - reach, left + reach);
     this.camX += (camTarget - this.camX) * Math.min(1, dt * 9);
+    // A sustained run across the lanes builds a gentle tilt and turn that eases in and out.
+    const ease = Math.min(1, dt / CAMERA_SWAY_TIME);
+    this.camSwayA += ((alive && dt > 0 ? moved / dt : 0) - this.camSwayA) * ease;
+    this.camSwayB += (this.camSwayA - this.camSwayB) * ease;
+    const sway = Math.sign(this.camSwayB) * Math.min(1, (this.camSwayB / CAMERA_SWAY_FULL) ** 4);
+    this.camTurn += (sway * CAMERA_TURN + (this.camX - this.camRoad) * CAMERA_TURN_PAN - this.camTurn) * ease;
     this.shake = Math.max(0, this.shake - dt * 1.8);
     const s = Math.min(1.6, this.shake * this.shake) * look.shake;
     const sx = (Math.random() - 0.5) * s;
@@ -1069,12 +1094,13 @@ export class View {
     const sw = this.swing;
     // On a ramp the camera sits back down the slope and looks up it (or the reverse).
     this.camera.position.set(this.camX + sx + sw * 4.5, camY + sy + sw * 1.6 - this.slope * camZ, camZ - sw * 2.5);
-    // Straight down the road: no turning or tilting towards the bikes, which would swing the whole city.
+    // Nearly straight down the road: turning or tilting with every lane change would swing the whole city.
     this.camera.lookAt(
-      this.camX - sw * 1.5,
+      this.camX + this.camTurn - sw * 1.5,
       THREE.MathUtils.lerp(1.3, 1.7, tall) * (1 - sw * 0.6) + this.slope * 16 * (1 - sw),
       THREE.MathUtils.lerp(-16, -3, sw),
     );
+    this.camera.rotation.z += sway * CAMERA_ROLL;
     this.fovKick = Math.max(0, this.fovKick - dt * 6);
     const fov = THREE.MathUtils.lerp(68, 84, tall) + speedK * 14 + this.fovKick;
     if (Math.abs(fov - this.camera.fov) > 0.01) {
