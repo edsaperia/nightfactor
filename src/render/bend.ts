@@ -33,13 +33,28 @@ export function bendVertexShader(src: string): string {
   return src;
 }
 
-type Shader = { uniforms: Record<string, unknown>; vertexShader: string };
+type Shader = { uniforms: Record<string, unknown>; vertexShader: string; fragmentShader?: string };
+
+/**
+ * One broken pixel (not-a-number, or infinitely bright) is smeared over the
+ * whole screen by the bloom, which leaves the picture black. Some phone
+ * graphics chips produce such pixels where others quietly give zero, so
+ * every lit material ends by replacing them with black and capping the rest.
+ */
+const SANITISE = `
+  if (any(isnan(gl_FragColor)) || any(isinf(gl_FragColor))) gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+  gl_FragColor.rgb = clamp(gl_FragColor.rgb, 0.0, 48.0);
+`;
 
 export function applyBend(shader: Shader): void {
   const patched = bendVertexShader(shader.vertexShader);
   if (patched !== shader.vertexShader) {
     shader.vertexShader = patched;
     shader.uniforms.uBend = bend;
+  }
+  const frag = shader.fragmentShader;
+  if (frag && frag.includes('#include <colorspace_fragment>') && !frag.includes('isnan(gl_FragColor)')) {
+    shader.fragmentShader = frag.replace('#include <colorspace_fragment>', `#include <colorspace_fragment>${SANITISE}`);
   }
 }
 

@@ -238,6 +238,9 @@ function refine(secs: Section[], steps: number): Section[] {
   return out;
 }
 
+/** Switches for the costlier parts of a bike's surface, so they can be turned off on a device that struggles. */
+export const bikeDetail = { reflections: true, texture: true };
+
 let bikeEnv: THREE.Texture | null = null;
 /**
  * Give the bikes a city to reflect: a prefiltered environment map of neon
@@ -258,10 +261,10 @@ export function makeBikeEnvironment(renderer: THREE.WebGLRenderer): THREE.Textur
     scene.add(m);
   };
   // Street lamps overhead, neon either side, a pale sky glow ahead, and the wet road below.
-  strip(0xffb060, 9, 0, 9, 0, 3, 0.3, 26);
-  strip(0xffb060, 6, 0, 9, -14, 14, 0.3, 2);
-  strip(0x00e5ff, 5, -12, 2.5, 0, 0.4, 3, 30);
-  strip(0xff2bd6, 5, 12, 2.5, 0, 0.4, 3, 30);
+  strip(0xffb060, 5, 0, 9, 0, 3, 0.3, 26);
+  strip(0xffb060, 3.5, 0, 9, -14, 14, 0.3, 2);
+  strip(0x00e5ff, 3, -12, 2.5, 0, 0.4, 3, 30);
+  strip(0xff2bd6, 3, 12, 2.5, 0, 0.4, 3, 30);
   strip(0xff5a8a, 1.6, 0, 4, -30, 50, 9, 0.5);
   strip(0x6a4a8a, 0.6, 0, 6, 30, 50, 12, 0.5);
   strip(0x3a2a20, 0.5, 0, -6, 0, 40, 0.3, 60);
@@ -510,11 +513,12 @@ export function buildBike(spec: BikeSpec): Bike {
   const std = (color: number, metalness: number, roughness: number) =>
     track(new THREE.MeshStandardMaterial({
       color, metalness, roughness, side: THREE.DoubleSide,
-      envMap: bikeEnv, envMapIntensity: 0.25 + 0.9 * metalness,
+      envMap: bikeDetail.reflections ? bikeEnv : null, envMapIntensity: 0.25 + 0.9 * metalness,
     }));
   /** Bodywork and metal: the same, but scratched, chipped and grimy, so light breaks up across it. */
   const worn = (color: number, metalness: number, roughness: number, depth = 3) => {
     const m = std(color, metalness, roughness);
+    if (!bikeDetail.texture) return m;
     m.map = wornTexture();
     m.roughnessMap = m.map;
     m.bumpMap = m.map;

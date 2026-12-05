@@ -5,12 +5,33 @@
 import { GameAudio, measureMusic } from './audio/audio';
 import { Hud } from './hud';
 import { attachKeyboard, attachSwipe, IntentQueue } from './input/input';
+import { bikeDetail } from './render/bike';
 import { look, View } from './render/view';
 import { createState, resetScore, step, STEP, type SimState } from './sim/sim';
 import { tuning } from './sim/tuning';
 import { Tutorial } from './tutorial';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
+
+// If something goes wrong, say so on screen: a phone has no console to look in.
+const problems = document.getElementById('problem')!;
+let problemCount = 0;
+function report(what: unknown): void {
+  if (problemCount++ >= 4) return;
+  const text = what instanceof Error ? `${what.name}: ${what.message}` : String(what);
+  problems.textContent = `${problems.textContent ? `${problems.textContent}\n` : ''}${text}`.slice(0, 900);
+  problems.style.display = 'block';
+}
+window.addEventListener('error', (e) => report(e.error ?? e.message));
+window.addEventListener('unhandledrejection', (e) => report(e.reason));
+window.addEventListener('battlebike-problem', (e) => report((e as CustomEvent).detail));
+const consoleError = console.error.bind(console);
+console.error = (...args: unknown[]) => {
+  consoleError(...args);
+  // Shader failures arrive this way rather than as exceptions.
+  const text = args.map(String).join(' ');
+  if (/shader|webgl|program/i.test(text)) report(text.slice(0, 300));
+};
 const newSeed = () => Math.floor(Math.random() * 100000);
 
 // Development switches: ?seed=3 fixes the barrels, ?score=30 sets the starting
@@ -19,6 +40,10 @@ const newSeed = () => Math.floor(Math.random() * 100000);
 const params = new URLSearchParams(location.search);
 if (Number(params.get('score')) >= 2) tuning.startScore = Number(params.get('score'));
 if (Number(params.get('lanes')) >= 1) tuning.laneCount = Math.floor(Number(params.get('lanes')));
+
+// ?plain turns off the reflections and surface texture on the bikes; ?noenv or ?notex just one of them.
+if (params.has('plain') || params.has('noenv')) bikeDetail.reflections = false;
+if (params.has('plain') || params.has('notex')) bikeDetail.texture = false;
 
 if (params.has('quality')) {
   look.quality = Number(params.get('quality'));

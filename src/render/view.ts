@@ -12,7 +12,7 @@ import { makeLensPass } from './lens';
 import { roadView, type AuxRoad, type Obstacle, type SimEvent, type SimState } from '../sim/sim';
 import { Wrecks } from './wrecks';
 import type { Tuning } from '../sim/tuning';
-import { generateBike, makeBikeEnvironment, setBikeEnvironment, type Bike, type RiderPose } from './bike';
+import { bikeDetail, generateBike, makeBikeEnvironment, setBikeEnvironment, type Bike, type RiderPose } from './bike';
 import { Bursts } from './bursts';
 import { primeColor, primeTier } from './colors';
 import { Obstacles } from './obstacles';
@@ -197,7 +197,17 @@ export class View {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    setBikeEnvironment(makeBikeEnvironment(this.renderer));
+    try {
+      if (bikeDetail.reflections) setBikeEnvironment(makeBikeEnvironment(this.renderer));
+    } catch (err) {
+      // Not worth losing the game over: the bikes just go without reflections.
+      console.warn('No reflections on the bikes:', err);
+      setBikeEnvironment(null);
+    }
+    canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      window.dispatchEvent(new CustomEvent('battlebike-problem', { detail: 'The graphics context was lost (the device ran short of graphics memory). Reload to carry on.' }));
+    });
     this.renderer.toneMappingExposure = look.exposure;
 
     this.scene.background = new THREE.Color(palette.night);
