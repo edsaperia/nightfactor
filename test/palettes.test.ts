@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { deltaE2000, deltaEHex, deuteranopiaHex, hexToLab, warmth } from '../src/render/colorMath';
-import { FIRST_PALETTE, PaletteChooser, PALETTES, paletteById, primeHex } from '../src/render/palettes';
+import { chroma, deltaE2000, deltaEHex, deuteranopiaHex, hexToLab, hueGap, warmth } from '../src/render/colorMath';
+import { cityLights, FIRST_PALETTE, PaletteChooser, PALETTES, paletteById, primeHex } from '../src/render/palettes';
 
 /** A small seeded generator, so the chooser's draws repeat. */
 function seeded(seed: number): () => number {
@@ -124,4 +124,85 @@ describe('the prime scale of every palette', () => {
     expect(primeHex(ink, 4)).toBe(primeHex(ink, 3));
     expect(primeHex(ink, 1)).toBe(primeHex(ink, 2));
   });
+});
+
+/**
+ * The hazard colour: what obstacles carry so they stand out (edge strips, hazard stripes, a rim
+ * that reads through the haze). It must sit opposite the palette's own hues, so nothing else in
+ * the picture is that colour: no prime (bikes, accents, holograms) and no city light (windows,
+ * neon, barrier strips, streetlights, the sky's glow, the beams between bikes).
+ */
+const HAZARD_MIN_DELTA_E_PRIME = 25;
+const HAZARD_MIN_DELTA_E_PRIME_DEUTERANOPIA = 10;
+const HAZARD_MIN_DELTA_E_CITY = 25;
+/** hue at least this far (CIELAB degrees) from every city light that has a hue of its own */
+const HAZARD_MIN_HUE_GAP = 45;
+/** below this chroma a colour is near grey or white and its hue means little */
+const HUED = 20;
+const PRIMES_TO_101 = [...PRIMES_TO_37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97, 101];
+
+describe('colour helpers for the hazard colour', () => {
+  it('hueGap is the shorter way round the hue circle, in degrees', () => {
+    expect(hueGap('#ff0000', '#ff0000')).toBeCloseTo(0, 6);
+    // red (about 40°) and a cyan opposite it (about 200°) are far apart, whichever comes first
+    expect(hueGap('#ff0000', '#00ffff')).toBeGreaterThan(150);
+    expect(hueGap('#00ffff', '#ff0000')).toBeCloseTo(hueGap('#ff0000', '#00ffff'), 6);
+    // across 0°: magenta-red and a slightly yellower red are close
+    expect(hueGap('#ff0040', '#ff2000')).toBeLessThan(40);
+  });
+
+  it('chroma is 0 for greys and large for vivid colours', () => {
+    expect(chroma('#808080')).toBeCloseTo(0, 3);
+    expect(chroma('#ffffff')).toBeCloseTo(0, 3);
+    expect(chroma('#00ff00')).toBeGreaterThan(100);
+  });
+
+  it('cityLights lists the palette\'s light colours, the sky glow and the accent if there is one', () => {
+    const ink = paletteById('ink')!;
+    const lights = cityLights(ink);
+    for (const c of [...ink.windows, ...ink.neon, ...ink.edge, ink.sodium, ink.sky[ink.sky.length - 1]]) expect(lights).toContain(c);
+    const dusk = paletteById('dusk')!;
+    expect(cityLights(dusk)).toContain(dusk.accent);
+  });
+});
+
+describe('the hazard colour of every palette', () => {
+  for (const palette of PALETTES) {
+    describe(palette.name, () => {
+      const hazard = palette.hazard;
+
+      it('is a well-formed, vivid and bright colour', () => {
+        expect(hazard).toMatch(/^#[0-9a-f]{6}$/);
+        expect(chroma(hazard)).toBeGreaterThanOrEqual(50);
+        expect(hexToLab(hazard)[0]).toBeGreaterThanOrEqual(60);
+      });
+
+      it(`is at least ΔE ${HAZARD_MIN_DELTA_E_PRIME} from every prime's colour (2 to 101)`, () => {
+        for (const p of PRIMES_TO_101) {
+          expect(deltaEHex(hazard, primeHex(palette, p)), `prime ${p}`).toBeGreaterThanOrEqual(HAZARD_MIN_DELTA_E_PRIME);
+        }
+      });
+
+      it(`is at least ΔE ${HAZARD_MIN_DELTA_E_PRIME_DEUTERANOPIA} from every prime's colour under simulated deuteranopia`, () => {
+        for (const p of PRIMES_TO_101) {
+          const d = deltaEHex(deuteranopiaHex(hazard), deuteranopiaHex(primeHex(palette, p)));
+          expect(d, `prime ${p}`).toBeGreaterThanOrEqual(HAZARD_MIN_DELTA_E_PRIME_DEUTERANOPIA);
+        }
+      });
+
+      it(`is at least ΔE ${HAZARD_MIN_DELTA_E_CITY} from every city light, and ${HAZARD_MIN_HUE_GAP}° round the hue circle from every hued one`, () => {
+        for (const c of cityLights(palette)) {
+          expect(deltaEHex(hazard, c), c).toBeGreaterThanOrEqual(HAZARD_MIN_DELTA_E_CITY);
+          if (chroma(c) >= HUED) expect(hueGap(hazard, c), c).toBeGreaterThanOrEqual(HAZARD_MIN_HUE_GAP);
+        }
+      });
+
+      it(`is ${HAZARD_MIN_HUE_GAP}° round the hue circle from every hued prime colour`, () => {
+        for (const p of PRIMES_TO_101) {
+          const c = primeHex(palette, p);
+          if (chroma(c) >= HUED) expect(hueGap(hazard, c), `prime ${p}`).toBeGreaterThanOrEqual(HAZARD_MIN_HUE_GAP);
+        }
+      });
+    });
+  }
 });
