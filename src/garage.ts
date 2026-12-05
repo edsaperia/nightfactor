@@ -6,6 +6,8 @@ import { makeBikeEnvironment, setBikeEnvironment } from './render/bike';
  *
  * garage.html?obstacles shows the obstacle ladder instead: what stands for
  * each prime in the road, smallest first, plus an enemy rider.
+ * garage.html?obstacles=close shows each of them on its own, framed to fit,
+ * with its prime and name underneath.
  *
  * Colours are the current palette's: Ink and vermilion unless ?palette=steel
  * (any palette's id) says otherwise; on the prime ladder, P steps through the
@@ -20,8 +22,8 @@ import { PALETTES, primeHex } from './render/palettes';
 import { makeLabel, setLabel } from './render/labels';
 import { bikeForPrime } from './render/view';
 import { nthPrime } from './sim/primes';
-import { Obstacles } from './render/obstacles';
-import { kindForLevel, type Obstacle } from './sim/sim';
+import { obstacleName, Obstacles } from './render/obstacles';
+import { kindForLevel, obstacleHeight, OBSTACLE_SCALE, OBSTACLE_SHAPE, type Obstacle } from './sim/sim';
 import { makeGlowTexture } from './render/world';
 
 const canvas = document.getElementById('garage') as HTMLCanvasElement;
@@ -162,47 +164,7 @@ function paletteSheet(): void {
 const showObstacles = params.has('obstacles');
 if (params.has('palettes')) paletteSheet();
 else if (showObstacles) {
-  const primes = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 101];
-  const xs: number[] = [];
-  let x = 0;
-  for (const p of primes) {
-    const wide = p >= 17 ? 4.2 : p >= 11 ? 3.2 : 2.2;
-    xs.push(x + wide / 2);
-    x += wide;
-  }
-  xs.push(x + 1.5);
-  const things: Obstacle[] = [...primes, 13].map((level, i) => ({
-    id: i + 1, kind: i === primes.length ? 'rider' : kindForLevel(level), row: 0, lane: i, d: 0, level, size: 1,
-    passed: false, v: 0, targetV: 0, targetLane: i, signal: 0, think: 0,
-  }));
-  document.querySelector('p')!.textContent = 'Obstacle ladder: what stands for each prime, and an enemy rider';
-  const obstacles = new Obstacles(makeGlowTexture());
-  scene.add(obstacles.group);
-  const total = x + 3;
-  const fit = () => {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-    renderer.setSize(w, h, false);
-    const scale = Math.max((total * 0.9) / w, 34 / h);
-    camera.left = (-w * scale) / 2;
-    camera.right = (w * scale) / 2;
-    camera.top = (h * scale) / 2;
-    camera.bottom = (-h * scale) / 2;
-    camera.near = -200;
-    camera.far = 200;
-    // Looking from behind and a little to one side, as you meet them on the road.
-    camera.position.set(total / 2 + 14, 15, 26);
-    camera.lookAt(total / 2, 11.5, 0);
-    camera.updateProjectionMatrix();
-  };
-  fit();
-  window.addEventListener('resize', fit);
-  let last = 0;
-  renderer.setAnimationLoop((ms) => {
-    obstacles.update(things, 0, (o) => ({ x: xs[o.lane], y: 0 }), Math.min(0.1, (ms - last) / 1000));
-    last = ms;
-    renderer.render(scene, camera);
-  });
+  obstacleSheet(params.get('obstacles') === 'close');
 } else {
 populate();
 resize();
@@ -212,4 +174,116 @@ renderer.setAnimationLoop((ms) => {
   for (const b of bikes) b.group.rotation.y = turn;
   renderer.render(scene, camera);
 });
+}
+
+/**
+ * The obstacle ladder. In a line, as you meet them on the road, so the sizes
+ * compare; or (close) each in a cell of its own, framed to fit, with its name.
+ */
+function obstacleSheet(close: boolean): void {
+  const primes: number[] = [];
+  for (let i = 0; nthPrime(i) <= 89; i++) primes.push(nthPrime(i));
+  // Close up, &from=5&count=6 shows six starting at the fifth, &cols=3 three to a row.
+  const first = close ? Number(params.get('from')) || 0 : 0;
+  const levels = [...primes, 13].slice(first, first + (Number(params.get('count')) || 99));
+  const things: Obstacle[] = levels.map((level, i) => ({
+    id: i + 1, kind: i + first === primes.length ? 'rider' : kindForLevel(level), row: 0, lane: i, d: 0, level, size: 1,
+    passed: false, v: 0, targetV: 0, targetLane: i, signal: 0, think: 0,
+  }));
+  const obstacles = new Obstacles(makeGlowTexture());
+  scene.add(obstacles.group);
+  (window as unknown as Record<string, unknown>).garageObstacles = obstacles;
+  const xs: number[] = [];
+  let x = 0;
+  for (const t of things) {
+    // Close up, far apart so no neighbour strays into a cell.
+    const wide = close ? 200 : t.level >= 67 ? 4.4 : t.level >= 17 ? 4.2 : t.level >= 11 ? 3.2 : 2.2;
+    xs.push(x + wide / 2);
+    x += wide;
+  }
+  const total = x + 3;
+  const p = document.querySelector('p')!;
+  p.textContent = close
+    ? `Obstacles close up, ${currentPalette().name}: each prime's object, framed to fit (not to scale)`
+    : `Obstacle ladder, ${currentPalette().name}: what stands for each prime, and an enemy rider`;
+  const COLS_C = Number(params.get('cols')) || 6;
+  const captions: HTMLDivElement[] = [];
+  if (close) {
+    for (const t of things) {
+      const d = document.createElement('div');
+      d.style.cssText = 'position:fixed;font-size:11px;letter-spacing:.06em;opacity:.8;text-align:center;pointer-events:none';
+      d.textContent = t.kind === 'rider' ? 'enemy rider' : `${t.level} · ${obstacleName(t.level)}`;
+      document.body.appendChild(d);
+      captions.push(d);
+    }
+  }
+  const fit = () => {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    renderer.setSize(w, h, false);
+    if (close) return;
+    const scale = Math.max((total * 0.9) / w, 40 / h);
+    camera.left = (-w * scale) / 2;
+    camera.right = (w * scale) / 2;
+    camera.top = (h * scale) / 2;
+    camera.bottom = (-h * scale) / 2;
+    camera.near = -200;
+    camera.far = 200;
+    // Looking from behind and a little to one side, as you meet them on the road.
+    camera.position.set(total / 2 + 14, 15, 26);
+    camera.lookAt(total / 2, 13.5, 0);
+    camera.updateProjectionMatrix();
+  };
+  fit();
+  window.addEventListener('resize', fit);
+  /** Draw each obstacle in its own cell, framed round its size. */
+  const drawCells = () => {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const rows = Math.ceil(things.length / COLS_C);
+    const top = 30;
+    const cw = w / COLS_C;
+    const ch = (h - top) / rows;
+    renderer.setScissorTest(true);
+    things.forEach((t, i) => {
+      const col = i % COLS_C;
+      const row = Math.floor(i / COLS_C);
+      const vx = col * cw;
+      const vy = h - top - (row + 1) * ch;
+      renderer.setViewport(vx, vy, cw, ch);
+      renderer.setScissor(vx, vy, cw, ch);
+      const shape = OBSTACLE_SHAPE[t.kind];
+      const s = t.kind === 'rider' ? 1 : OBSTACLE_SCALE;
+      const body = (t.kind === 'rider' ? 1.5 : obstacleHeight(t.level)) * s;
+      // Room for some of the number floating above, on anything short enough to carry it overhead.
+      const tall = body <= 5.25 ? body + 1.6 : body;
+      const len = shape.halfLength * 2 * s;
+      const r = 0.5 * Math.hypot(len, tall, 2.4) + 0.4;
+      const aspect = cw / (ch - 16);
+      camera.left = -r * aspect;
+      camera.right = r * aspect;
+      camera.top = r * 1.08;
+      camera.bottom = -r * 0.92;
+      camera.near = -200;
+      camera.far = 200;
+      const cx = xs[i];
+      camera.position.set(cx + 6, tall / 2 + 4, 10);
+      camera.lookAt(cx, tall / 2, 0);
+      camera.updateProjectionMatrix();
+      renderer.render(scene, camera);
+      const c = captions[i];
+      c.style.left = `${vx}px`;
+      c.style.width = `${cw}px`;
+      c.style.top = `${top + (row + 1) * ch - 16}px`;
+    });
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, w, h);
+  };
+  let last = 0;
+  renderer.setAnimationLoop((ms) => {
+    obstacles.update(things, 0, (o) => ({ x: xs[o.lane], y: 0 }), Math.min(0.1, (ms - last) / 1000));
+    last = ms;
+    if (close) drawCells();
+    else renderer.render(scene, camera);
+  });
 }

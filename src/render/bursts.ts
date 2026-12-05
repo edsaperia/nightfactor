@@ -118,8 +118,12 @@ export class Bursts {
     this.rings.push(r);
   }
 
-  /** Glowing fragments thrown forward and up. @param speed how fast the thing that hit it was going */
-  debris(x: number, y: number, d: number, color: THREE.Color, count: number, speed: number, size = 0.22): void {
+  /**
+   * Fragments thrown forward and up.
+   * @param speed how fast the thing that hit it was going
+   * @param glow  glowing sparks (true) or chunks of the thing itself, lit only by the flash (false)
+   */
+  debris(x: number, y: number, d: number, color: THREE.Color, count: number, speed: number, size = 0.22, glow = true): void {
     for (let i = 0; i < count; i++) {
       const s = this.shard[this.nextShard];
       const idx = this.nextShard;
@@ -136,7 +140,7 @@ export class Bursts {
       s.rot = Math.random() * 6;
       s.size = size * (0.5 + Math.random());
       const hot = Math.random();
-      this.shards.setColorAt(idx, new THREE.Color().copy(color).multiplyScalar(0.6 + hot * 2.2));
+      this.shards.setColorAt(idx, new THREE.Color().copy(color).multiplyScalar(glow ? 0.6 + hot * 2.2 : 0.35 + hot * 0.5));
     }
     if (this.shards.instanceColor) this.shards.instanceColor.needsUpdate = true;
   }
