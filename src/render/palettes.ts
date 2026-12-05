@@ -41,6 +41,12 @@ export interface Palette {
   road: string;
   /** if set, the beams between your bikes and the glow under them use this rather than the prime colours */
   accent?: string;
+  /**
+   * The hazard colour: what obstacles carry so they stand out (glowing edge strips, hazard
+   * chevrons, a rim that reads through the haze). It sits opposite the palette's own hues, so no
+   * prime, building, sign or road light is that colour (checked in test/palettes.test.ts).
+   */
+  hazard: string;
 }
 
 export const PALETTES: readonly Palette[] = [
@@ -61,6 +67,7 @@ export const PALETTES: readonly Palette[] = [
     sodium: '#ffb050',
     hemi: ['#4a3a78', '#1a0e14'],
     road: '#f4eef0',
+    hazard: '#00ffe0', // cold acid aqua against ink and vermilion
   },
   {
     id: 'steel',
@@ -79,6 +86,7 @@ export const PALETTES: readonly Palette[] = [
     sodium: '#ff9a3a',
     hemi: ['#3a5a90', '#10141c'],
     road: '#e8eef8',
+    hazard: '#40ff60', // acid green between steel blue and ember
   },
   {
     id: 'jade',
@@ -97,6 +105,7 @@ export const PALETTES: readonly Palette[] = [
     sodium: '#ffa838',
     hemi: ['#3a6a5a', '#141a10'],
     road: '#f0eee0',
+    hazard: '#ff6ab8', // hot pink against jade and sodium
   },
   {
     id: 'dusk',
@@ -115,6 +124,7 @@ export const PALETTES: readonly Palette[] = [
     sodium: '#ffb0a0',
     hemi: ['#6a3a8a', '#1a0a18'],
     road: '#f4e8f0',
+    hazard: '#39e639', // acid green against dusk violet and pink
     accent: '#5fe8ff',
   },
   {
@@ -134,6 +144,7 @@ export const PALETTES: readonly Palette[] = [
     sodium: '#e8f0c0',
     hemi: ['#4a5450', '#121410'],
     road: '#e8ece8',
+    hazard: '#ff44ba', // hot magenta against acid green
   },
   {
     id: 'moon',
@@ -152,6 +163,7 @@ export const PALETTES: readonly Palette[] = [
     sodium: '#d8e8ff',
     hemi: ['#4a5a90', '#0a0e18'],
     road: '#e0e8f4',
+    hazard: '#ff5c71', // hot coral against moonlight and ice
   },
   {
     id: 'lantern',
@@ -170,8 +182,17 @@ export const PALETTES: readonly Palette[] = [
     sodium: '#ffc070',
     hemi: ['#6a4030', '#1a0c08'],
     road: '#f8eee4',
+    hazard: '#20a8ff', // electric blue against lantern red and gold
   },
 ];
+
+/** The colours of the city's light: windows, neon, barrier strips, streetlights, the sky's glow, and the accent if any. */
+export function cityLights(palette: Palette): string[] {
+  return [
+    ...palette.windows, ...palette.neon, ...palette.edge, palette.sodium, palette.sky[palette.sky.length - 1],
+    ...(palette.accent ? [palette.accent] : []),
+  ];
+}
 
 /** The first run of every page load. */
 export const FIRST_PALETTE = 'ink';

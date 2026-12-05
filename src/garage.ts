@@ -22,7 +22,7 @@ import { PALETTES, primeHex } from './render/palettes';
 import { makeLabel, setLabel } from './render/labels';
 import { bikeForPrime } from './render/view';
 import { nthPrime } from './sim/primes';
-import { obstacleName, Obstacles } from './render/obstacles';
+import { HAZARD, obstacleName, Obstacles } from './render/obstacles';
 import { kindForLevel, obstacleHeight, OBSTACLE_SCALE, OBSTACLE_SHAPE, type Obstacle } from './sim/sim';
 import { makeGlowTexture } from './render/world';
 
@@ -217,12 +217,14 @@ function obstacleSheet(close: boolean): void {
       captions.push(d);
     }
   }
+  // The hazard look draws obstacles taller than the rules' sizes.
+  const taller = 1 + HAZARD.taller * Math.min(1, obstacles.hazard);
   const fit = () => {
     const w = window.innerWidth;
     const h = window.innerHeight;
     renderer.setSize(w, h, false);
     if (close) return;
-    const scale = Math.max((total * 0.9) / w, 40 / h);
+    const scale = Math.max((total * 0.9) / w, (40 * taller) / h);
     camera.left = (-w * scale) / 2;
     camera.right = (w * scale) / 2;
     camera.top = (h * scale) / 2;
@@ -230,8 +232,8 @@ function obstacleSheet(close: boolean): void {
     camera.near = -200;
     camera.far = 200;
     // Looking from behind and a little to one side, as you meet them on the road.
-    camera.position.set(total / 2 + 14, 15, 26);
-    camera.lookAt(total / 2, 13.5, 0);
+    camera.position.set(total / 2 + 14, 15 * taller, 26);
+    camera.lookAt(total / 2, 13.5 * taller, 0);
     camera.updateProjectionMatrix();
   };
   fit();
@@ -254,7 +256,7 @@ function obstacleSheet(close: boolean): void {
       renderer.setScissor(vx, vy, cw, ch);
       const shape = OBSTACLE_SHAPE[t.kind];
       const s = t.kind === 'rider' ? 1 : OBSTACLE_SCALE;
-      const body = (t.kind === 'rider' ? 1.5 : obstacleHeight(t.level)) * s;
+      const body = (t.kind === 'rider' ? 1.5 : obstacleHeight(t.level) * taller) * s;
       // Room for some of the number floating above, on anything short enough to carry it overhead.
       const tall = body <= 5.25 ? body + 1.6 : body;
       const len = shape.halfLength * 2 * s;
