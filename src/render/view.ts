@@ -73,12 +73,13 @@ const ARRIVE_FROM = 15;
 const ARRIVE_TIME = 0.34;
 const LEAVE_TIME = 0.36;
 /**
- * Lane changes, as drawn. The rules move the whole formation at once, at a steady rate; drawn that
- * way every bike sets off on the same frame, like one rigid piece. So each bike (and each rider of a
- * pack) waits a moment before following, the one on the side it is heading for first, then eases off
- * and catches up. Only the departure is staggered: a bike may never be further from the formation's
- * line than STAGGER_CAP lanes times the square of the lanes the formation still has to go, so every
- * bike reaches its lane on the very frame the formation does, gently, and the rules never notice.
+ * Lane changes, as drawn. The rules move the whole formation at once, at a steady rate, and judge
+ * hits on its lanes; drawn that way every bike sets off and stops on the same frame, like one rigid
+ * piece. So each bike (and each rider of a pack) waits a moment before following, the one on the
+ * side it is heading for first, then eases away after the formation's line and eases into its new
+ * lane, a beat after the line gets there and in the order they set off. None of this reaches the
+ * rules: it is only where the bikes are drawn. A bike never trails the line by more than STAGGER_CAP
+ * of a lane.
  */
 const STAGGER_STEP = 0.022;
 /** riders of one pack set off closer together than separate bikes */
@@ -89,8 +90,13 @@ const STAGGER_SHARE = 0.45;
 /** a little randomness on top, so it never looks drilled */
 const STAGGER_JITTER = 0.007;
 /** how hard a waiting bike pulls after the formation once it sets off (critically damped, per second) */
-const STAGGER_PULL = 60;
-const STAGGER_CAP = 2;
+const STAGGER_PULL = 55;
+/**
+ * how much of the formation's own speed a following bike matches outright: below 1, so it is still
+ * a little behind when the line stops and eases in rather than running past its lane
+ */
+const STAGGER_CARRY = 0.8;
+const STAGGER_CAP = 0.5;
 
 /** A bike changing into another in the same lane takes this long. */
 const MORPH_TIME = 0.46;
@@ -730,21 +736,25 @@ export class View {
 
   /**
    * One rider's share of a lane change: it waits out its hold where it is, then pulls after the
-   * formation on a critically damped spring (so it eases away rather than jumping off), never
-   * trailing more than the cap allows, which closes to nothing as the formation arrives.
+   * formation's line on a critically damped spring, so it eases away rather than jumping off, and
+   * eases into the lane after the line has stopped.
    * @param moved how far the formation moved across this frame (metres)
    * @param togo how far the formation still has to go (metres)
    */
   private trail(r: Rider, moved: number, togo: number, dt: number): void {
-    if (togo <= 0 || dt <= 0) {
-      this.stopTrailing(r);
-      return;
+    if (dt <= 0) return;
+    if (togo <= 0) {
+      r.hold = 0;
+      if (Math.abs(r.lag) < 0.002 && Math.abs(r.lagSpeed) < 0.05) {
+        this.stopTrailing(r);
+        return;
+      }
     }
     // Small steps, so the stiff spring stays steady however long the frame.
     const n = Math.max(1, Math.ceil(dt / 0.004));
     const h = dt / n;
     const step = moved / n;
-    const formation = moved / dt;
+    const formation = (moved / dt) * STAGGER_CARRY;
     for (let i = 0; i < n; i++) {
       if (r.hold > 0) {
         r.hold -= h;
@@ -754,8 +764,7 @@ export class View {
       }
       r.lag += r.lagSpeed * h - step;
     }
-    const w = this.t.laneWidth;
-    const cap = STAGGER_CAP * (togo / w) * (togo / w) * w;
+    const cap = STAGGER_CAP * this.t.laneWidth;
     const held = THREE.MathUtils.clamp(r.lag, -cap, cap);
     if (held !== r.lag) {
       r.lagSpeed += (held - r.lag) / dt;
