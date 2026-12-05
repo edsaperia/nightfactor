@@ -35,6 +35,7 @@ npm run dev        # then open the address it prints (also works from a phone on
 npm test           # rules tests, no browser needed
 npm run build      # site in dist/ (game + garage)
 npm run build:single   # one self-contained file: dist-single/index.html
+node scripts/bench.cjs # performance benchmark (see *Performance* below)
 ```
 
 Useful addresses while developing:
@@ -81,6 +82,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   trail.ts       tail-light streaks
   wrecks.ts      wipeouts: destroyed bikes going down and sliding
   bend.ts        curves the road in the distance (drawing only; the rules stay straight)
+  batch.ts       merges the meshes that never move relative to each other into one per material (bikes, lamps, footbridges)
   lens.ts        edge streaking at speed, colour fringing, vignette, grain, depth of field,
                  widescreen flares
 src/audio/     Sound, driven by the same events.
@@ -88,6 +90,7 @@ src/audio/     Sound, driven by the same events.
   sfx.ts         smashes, hits, score blips
 src/hud.ts     Distance, speed, banners.
 src/main.ts    Wires it together.
+scripts/       bench.cjs, the performance benchmark; pixdiff.cjs, which compares two frames pixel by pixel.
 test/          Rules tests (factorising, formations, smashing, armour, jump ramps, determinism), the road height,
                the palettes (prime scales, hazard colours), the palette drift and the hazard edge strips.
 ```
@@ -98,9 +101,15 @@ Lighting is deliberately cheap. Most light is faked with bright materials, soft 
 
 The city is cheap in the same way. Every tower in a layer (near, middle, far) is merged into one mesh per window style, plus one for structure and neon and one for the blinking beacons, so the whole city is 18 draw calls plus its signs and screens. The vertex shader slides each tower's slot along the road and wraps it round to the far end, and a tower grows up out of the ground in the fog as it comes into range, so none pops in. The nearest faces get fine detail in the same shader (smaller windows split into panes, panel seams, recessed bands, ledges, varied tone) and smear along the road as they rush past at speed, so the eye stays on the road; `battlebike.cityLook.blur` and `.detail` (also in the debug panel) set them, and 0 turns either off. The towers come from one fixed seed, so the city is the same every run; the near row repeats every 600 m.
 
-The wet road is a real reflection: the scene is drawn a second time, upside down and at half size, and smeared into the road surface. It is the most expensive effect, so it is the first thing switched off if the frame rate drops (`quality` in the debug panel).
+The wet road is a real reflection: the scene is drawn a second time, upside down and at half size, and smeared into the road surface. It doubles the draw calls, so it is the first effect switched off if the frame rate drops (`quality` in the debug panel; see *Performance*).
 
 The lens (`src/render/lens.ts`) is one full-screen pass at the end. It also carries a slight **depth of field**: the lead bike is in focus and the far city a little soft, read from the scene's depth buffer, reusing the reads the edge streak already makes, so it adds no pass. On a near miss the focus pulls briefly to the obstacle just passed; on the crane-up at the top of a climb it pulls out to the city below. The road ahead is never blurred out to `dofClear` metres (110), and nor are the floating numbers. **Widescreen flares** are thin horizontal streaks from bright lights above the horizon (streetlamps, signs, far tail lights), each in its own light's colour, made by two small passes at a sixteenth of the width; they are never drawn across a floating number. The floating numbers are found by the frame's alpha, which their sprites cut. In the debug panel's Look folder, *depth of field*, *focus pulls* and *flares* at 0 switch each off, and the picture is then exactly as it was without them. All of it goes with the lens pass at quality 1 and below.
+
+**Performance.** Most of a frame's draw calls are the bikes (yours and the enemy riders), each built from about seventy parts and drawn twice (the scene and its reflection). Inside a bike's armour, jacket, arms and head nothing moves, so each is drawn as one mesh per material, and the frame's parts too while the bike is whole (it flies apart part by part when it changes); the wheels stay as they are, because their hair-thin spokes would sparkle differently. Lamp poles, gantries and footbridges are merged the same way (`src/render/batch.ts`). A side road's surface is a sheet much wider than its road, so each frame the cells of the sheet wholly off the road are left out of what is drawn: its shader would light them only to throw them away. The lens pass finishes with the tone mapping and encoding for the screen, so there is no separate output pass while it is on.
+
+If the frame rate stays under 45 a second (averaged over 90 frames at a time), the graphics step down one thing at a time and never step back up: first the resolution from 2x to 1.5x, then the reflection, then the lens pass (with its depth of field and flares), then the resolution to 1x. `?quality=3` pins the quality and stops it.
+
+`node scripts/bench.cjs` measures a frame on the software renderer (Chromium with SwiftShader) under a deterministic harness: a fixed 60 Hz clock, seeded `Math.random`, `?seed=3&score=30&skip=800&quality=3`, so the same build always draws the same frames. It reports draw calls, triangles, shader programs, textures and render targets per frame, the JavaScript time (`--profile` splits it by source file), the time of each render pass (`--passes`), a restart (`--restart`), which parts of the scene cost the most (`--ablate`), what each draw call drew (`--breakdown`), and the quality's own steps on a slow clock (`--auto --fps 20`). `--size phone` is 390x844 at 2x; `--shots 12,120,360` saves those frames, and `node scripts/pixdiff.cjs a.png b.png diff.png` compares two. Timings on a software renderer are a proxy for a real graphics chip, not a measurement of one.
 
 The road is a list of stretches, each with a left and right edge given as lane numbers (`state.road`), plus the next fork (`state.fork`) until you reach it. `roadView()` gives the road as it should be drawn, including side roads: the other branch, and both branches' roads about to merge. They are the same whichever branch your lead bike is lined up for, so changing lane before a fork never makes a road appear or vanish; the lamps, gantries and footbridges beyond the fork glide to the level of the branch you line up for. `laneCount`, `minLanes`, `maxLanes` and the fork distances in `tuning.ts` control it (`forks: false` switches forks off). The scenery is built round the widest the road can get. The road surface, markings and barriers are ribbons drawn by shaders that read each ribbon's edges and height from a small texture. Everything is drawn relative to the bikes, which stay at height zero: when your road climbs a ramp, the ground, the buildings and the other roads sink away beneath it.
 
