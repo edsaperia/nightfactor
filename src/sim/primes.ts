@@ -68,6 +68,3 @@ export function nthPrime(i: number): number {
 export function primeIndex(p: number): number {
   return primeCountUpTo(p) - 1;
 }
-
-// Deliberate type error to prove the checks workflow goes red at Typecheck. Do not merge.
-export const deliberateTypeError: number = 'not a number';
