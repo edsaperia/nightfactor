@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import { chance, makeRng, pick, range } from '../sim/rng';
 import { jacketBackTexture } from './jacket';
 import { addRemap } from './remap';
+import { Batch, meshesUnder } from './batch';
 
 export type BikeStyle = 'scooter' | 'street' | 'cruiser' | 'super' | 'titan';
 export type TailLightStyle = 'bar' | 'twin' | 'slit';
@@ -1054,6 +1055,8 @@ export function buildBike(spec: BikeSpec): Bike {
   neck.add(headGroup);
   let headStuff: { dispose(): void }[] = [];
   let headSeed = -1;
+  /** the head's parts merged by material (made once the whole bike is built; see below) */
+  let headBatch: Batch | null = null;
   const setHead = (seed: number) => {
   if (seed === headSeed) return;
   headSeed = seed;
@@ -1210,6 +1213,7 @@ export function buildBike(spec: BikeSpec): Bike {
   }
   // Whatever was made for this head is freed when the head is next changed.
   headStuff = disposables.splice(mark);
+  headBatch?.rebuild(meshesUnder(headGroup));
   // A new head on a recoloured bike takes the same colours.
   if (currentRemap) applyRemap();
   };
@@ -1315,6 +1319,21 @@ export function buildBike(spec: BikeSpec): Bike {
   });
   const byHeight = [...parts].sort((a, b) => a.rest.y + range(pr, -0.15, 0.15) - b.rest.y);
   byHeight.forEach((part, i) => (part.order = i / Math.max(1, byHeight.length - 1)));
+
+  // --- Fewer draw calls (batch.ts) -------------------------------------------
+  // Inside each armour layer, arm, the jacket and the head nothing moves: each is drawn as one mesh per
+  // material. The frame's own parts fly about when the bike comes apart, so they are merged only while
+  // it is whole. The wheels are left as they are: their spokes and rings are hair-thin and spin, and
+  // merged, far-off bikes sparkle at different pixels.
+  const batches: Batch[] = [];
+  for (const g of armour) batches.push(new Batch(g, meshesUnder(g)));
+  batches.push(new Batch(body_, meshesUnder(body_, [back])));
+  for (const arm of arms) batches.push(new Batch(arm, meshesUnder(arm, pipe ? [pipe] : [])));
+  headBatch = new Batch(headGroup, meshesUnder(headGroup));
+  batches.push(headBatch);
+  for (const b of batches) b.show(true);
+  const frame = new Batch(profile, parts.filter((p) => (p.obj as THREE.Mesh).isMesh).map((p) => p.obj as THREE.Mesh));
+  frame.show(true);
   const spinQuat = new THREE.Quaternion();
   let assembled = 1;
   const setAssembly = (amount: number) => {
@@ -1335,6 +1354,7 @@ export function buildBike(spec: BikeSpec): Bike {
         part.obj.quaternion.copy(part.quat).multiply(spinQuat);
       }
     }
+    frame.show(amount === 1);
   };
 
   return {
@@ -1365,6 +1385,8 @@ export function buildBike(spec: BikeSpec): Bike {
     dispose() {
       for (const d of disposables) d.dispose();
       for (const d of headStuff) d.dispose();
+      for (const b of batches) b.dispose();
+      frame.dispose();
     },
   };
 }
