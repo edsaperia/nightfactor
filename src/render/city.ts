@@ -50,14 +50,14 @@ const STYLE_WEIGHTS: readonly Style[] = ['grid', 'grid', 'grid', 'ribbon', 'ribb
 
 /**
  * A colour taken from the palette, remembering how: slot `slot` of the palette
- * (see PALETTE_SLOTS) times `a`, plus `b` of white. The city is built once in
+ * (see PALETTE_SLOTS) times `times`, plus `plus` of white. The city is built once in
  * the page's first palette; each vertex also carries its slot, a and b, so the
  * shader can paint it in the live palette instead (the drift, and later runs).
  */
-class SlotColor extends THREE.Color {
+export class SlotColor extends THREE.Color {
   slot = -1;
-  a = 1;
-  b = 0;
+  times = 1;
+  plus = 0;
   static of(slot: number, hex: string): SlotColor {
     const c = new SlotColor(hexNum(hex));
     c.slot = slot;
@@ -65,30 +65,30 @@ class SlotColor extends THREE.Color {
   }
   override multiplyScalar(s: number): this {
     super.multiplyScalar(s);
-    this.a *= s;
-    this.b *= s;
+    this.times *= s;
+    this.plus *= s;
     return this;
   }
   override clone(): this {
     const c = new SlotColor(this.r, this.g, this.b) as this;
     c.slot = this.slot;
-    c.a = this.a;
-    c.b = this.b;
+    c.times = this.times;
+    c.plus = this.plus;
     return c;
   }
   override copy(color: THREE.Color): this {
     super.copy(color);
     const from = color as SlotColor;
     this.slot = from.slot ?? -1;
-    this.a = from.a ?? 1;
-    this.b = from.b ?? 0;
+    this.times = from.times ?? 1;
+    this.plus = from.plus ?? 0;
     return this;
   }
   /** `k` of the way to white, as Color.lerp toward white does */
   towardWhite(k: number): this {
     this.lerp(WHITE, k);
-    this.b = this.b * (1 - k) + k;
-    this.a *= 1 - k;
+    this.plus = this.plus * (1 - k) + k;
+    this.times *= 1 - k;
     return this;
   }
 }
@@ -181,7 +181,7 @@ class Builder {
       b.uv.push(uvs[k * 2], uvs[k * 2 + 1]);
       b.col.push(colour.r, colour.g, colour.b);
       const sc = colour as SlotColor;
-      b.pal.push(sc.slot ?? -1, sc.a ?? 1, sc.b ?? 0);
+      b.pal.push(sc.slot ?? -1, sc.times ?? 1, sc.plus ?? 0);
       b.slot.push(this.slot);
     }
     b.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
@@ -386,7 +386,7 @@ class Layer {
           `#include <color_vertex>
           #ifdef USE_COLOR
           // Painted from the live palette once it has moved (slot, times a, plus b of white).
-          if (uCityLive > 0.5 && aPal.x > -0.5) vColor = uCityPal[int(aPal.x + 0.5)] * aPal.y + aPal.z;
+          if (uCityLive > 0.5 && aPal.x > -0.5) vColor.rgb = uCityPal[int(aPal.x + 0.5)] * aPal.y + aPal.z;
           #endif`,
         )
         .replace(
