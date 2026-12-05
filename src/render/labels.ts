@@ -155,6 +155,14 @@ export function makeLabel(height: number): THREE.Sprite {
       depthWrite: false,
       fog: false,
       color: new THREE.Color(0.86, 0.86, 0.86),
+      // Colour blends exactly as normal transparency does. The frame's alpha, which nothing
+      // displays, is cut where a number is drawn, so the lens (src/render/lens.ts) can keep its
+      // depth blur and flares off the numbers.
+      blending: THREE.CustomBlending,
+      blendSrc: THREE.SrcAlphaFactor,
+      blendDst: THREE.OneMinusSrcAlphaFactor,
+      blendSrcAlpha: THREE.ZeroFactor,
+      blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
     }),
   );
   sprite.scale.set(height * 2, height, 1);

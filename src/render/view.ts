@@ -8,7 +8,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
-import { makeLensPass } from './lens';
+import { FlarePass, makeLensPass } from './lens';
 import { roadView, type AuxRoad, type Obstacle, type SimEvent, type SimState } from '../sim/sim';
 import { Wrecks } from './wrecks';
 import type { Tuning } from '../sim/tuning';
@@ -38,7 +38,22 @@ export const look = {
   vignette: 1,
   grain: 1,
   /**
-   * 3 = everything, 2 = no reflections, 1 = also no lens pass, 0 = also lower
+   * Depth of field: the far city slightly soft, the lead bike in focus. 0 = off. The road ahead,
+   * out to `dofClear` metres, and the floating numbers are never blurred.
+   */
+  dof: 1,
+  /** never blurred out to this distance ahead (metres): as far as the road is read */
+  dofClear: 110,
+  /**
+   * Focus pulls on events: to the obstacle just passed on a near miss, out to the city below on the
+   * crane-up at the top of a climb. 0 = the focus stays on the lead bike. Needs `dof`.
+   */
+  focusPull: 1,
+  /** widescreen flares: thin horizontal streaks from bright lights, in their own colour. 0 = off */
+  flare: 0.35,
+  /**
+   * 3 = everything, 2 = no reflections, 1 = also no lens pass (nor its depth of field and
+   * flares), 0 = also lower
    * resolution. Drops by itself if the frame rate is poor.
    */
   quality: 3,
@@ -119,6 +134,10 @@ const STAGGER_SHARE = 0.45;
 const STAGGER_JITTER = 0.007;
 /** how hard a waiting bike pulls after the formation once it sets off (critically damped, per second) */
 const STAGGER_PULL = 55;
+/** on the crane-up at the top of a climb, the focus pulls out this far (metres): the city below */
+const CRANE_FOCUS = 160;
+/** the most depth-of-field blur at the lead bike's usual focus, as a radius in screen heights */
+const DOF_MAX = 0.0025;
 /**
  * how much of the formation's own speed a following bike matches outright: below 1, so it is still
  * a little behind when the line stops and eases in rather than running past its lane
@@ -258,6 +277,10 @@ export class View {
   private composer: EffectComposer;
   private bloom: UnrealBloomPass;
   private lens: ShaderPass;
+  private flare = new FlarePass();
+  /** the distance in focus (metres), eased; and the near-miss focus pull under way */
+  private focus = 8;
+  private pull: { id: number; t: number; depth: number } | null = null;
   private mirrorCam = new THREE.PerspectiveCamera();
   private mirrorTarget = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
   private time = 0;
@@ -356,11 +379,17 @@ export class View {
     this.beamPool = makeGroundGlow(this.glowTex, 0xfff0d8, 5, 16, 0.1);
     this.scene.add(this.beamPool);
 
-    this.composer = new EffectComposer(this.renderer);
+    // The composer's buffers keep their depth as a texture, for the lens's depth of field.
+    const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(1, 1) });
+    this.composer = new EffectComposer(this.renderer, target);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), look.bloomStrength, look.bloomRadius, look.bloomThreshold);
     this.composer.addPass(this.bloom);
+    this.flare.source = this.bloom.renderTargetBright.texture;
+    this.composer.addPass(this.flare);
     this.lens = makeLensPass();
+    this.lens.uniforms.tBloom.value = this.bloom.renderTargetsHorizontal[0].texture;
+    this.lens.uniforms.tFlare.value = this.flare.texture;
     this.composer.addPass(this.lens);
     this.composer.addPass(new OutputPass());
     this.camera.layers.enable(NO_REFLECT);
@@ -407,6 +436,7 @@ export class View {
     this.camRoad = this.laneToX((state.roadLeft + state.roadRight) / 2);
     this.camX = this.camRoad;
     this.camSwayA = this.camSwayB = this.camTurn = 0;
+    this.pull = null;
     this.director.reset();
   }
 
@@ -491,7 +521,10 @@ export class View {
         const slot = this.slots.find((sl) => sl.number === e.prime);
         if (slot) this.bursts.spawn(slot.x, 1.0, state.dist, slot.color, 6, 0.35);
       }
-      else if (e.type === 'nearMiss') this.fovKick = Math.max(this.fovKick, 1.2);
+      else if (e.type === 'nearMiss') {
+        this.fovKick = Math.max(this.fovKick, 1.2);
+        this.pull = { id: e.obstacle.id, t: 0, depth: this.focus };
+      }
       else if (e.type === 'transform') this.fovKick = Math.max(this.fovKick, 2.5);
       else if (e.type === 'smash') {
         const big = e.obstacle.size;
@@ -1033,6 +1066,48 @@ export class View {
     };
   }
 
+  /** how far ahead of the camera the lead bike is (metres along the view), last frame */
+  private leadDepth = 8;
+  private forward = new THREE.Vector3();
+  private horizonPoint = new THREE.Vector3();
+  /** how far the crane-up has pulled the focus out, 0..1 */
+  private craneFocus = 0;
+
+  /** distance from the camera, along its view, to a point (metres) */
+  private depthOf(x: number, y: number, z: number): number {
+    const c = this.camera.position;
+    return (x - c.x) * this.forward.x + (y - c.y) * this.forward.y + (z - c.z) * this.forward.z;
+  }
+
+  /**
+   * Where the lens focuses: on the lead bike, pulled briefly to the obstacle just passed on a near
+   * miss, and out to the city below while the camera cranes up at the top of a climb.
+   */
+  private updateFocus(state: SimState, dist: number, leadX: number, amount: number, dt: number): void {
+    this.camera.getWorldDirection(this.forward);
+    this.leadDepth = Math.max(1, this.depthOf(leadX, 0.9, 0));
+    let target = this.leadDepth;
+    const pullK = Math.max(0, look.focusPull);
+    if (this.pull) {
+      const p = this.pull;
+      p.t += dt;
+      const o = state.obstacles.find((ob) => ob.id === p.id);
+      // Follow it as it rushes past; once it is gone, hold where it was last seen.
+      if (o) p.depth = Math.max(2, this.depthOf(this.laneToX(o.lane), 1, dist - o.d));
+      // In fast (0.12 s), hold, and ease back to the bike: 0.8 s in all.
+      const w = p.t < 0.12 ? THREE.MathUtils.smoothstep(p.t, 0, 0.12)
+        : p.t < 0.35 ? 1 : 1 - THREE.MathUtils.smoothstep(p.t, 0.35, 0.8);
+      if (p.t >= 0.8) this.pull = null;
+      else target = Math.exp(THREE.MathUtils.lerp(Math.log(target), Math.log(p.depth), Math.min(1, w * pullK)));
+    }
+    // The crane-up: out to the city below, as far as the camera has risen.
+    const crane = this.director.crane * Math.min(1, amount) * Math.min(1, pullK);
+    this.craneFocus = crane;
+    if (crane > 0) target = Math.exp(THREE.MathUtils.lerp(Math.log(target), Math.log(CRANE_FOCUS), crane));
+    // Eased, but quickly: a pull should read as a pull, not a cut.
+    this.focus = Math.exp(THREE.MathUtils.lerp(Math.log(this.focus), Math.log(target), Math.min(1, dt * 14)));
+  }
+
   /** @param alpha how far we are between the last two simulation steps, 0..1 */
   render(state: SimState, alpha: number, dt: number): void {
     const dist = state.prevDist + (state.dist - state.prevDist) * alpha;
@@ -1318,6 +1393,26 @@ export class View {
     this.time += dt;
     const lens = this.lens.uniforms;
     this.lens.enabled = look.quality >= 2;
+    this.updateFocus(state, dist, leadSlot ? leadSlot.x : leadX, amount, dt);
+    const dof = this.lens.enabled ? Math.max(0, look.dof) : 0;
+    lens.uDof.value = dof;
+    lens.uFocus.value = this.focus;
+    // As with a real lens, focusing closer blurs the rest more: a near-miss pull reads as a pull.
+    lens.uDofMax.value = DOF_MAX * THREE.MathUtils.clamp(this.leadDepth / this.focus, 1, 2.5);
+    // On the crane-up the bikes, now nearer than the focus, go fully soft.
+    lens.uNearScale.value = 0.6 + 0.4 * this.craneFocus;
+    lens.uGuard.value.set(this.leadDepth + 2.5, Math.max(this.leadDepth + 4, look.dofClear));
+    lens.uCamNear.value = this.camera.near;
+    lens.uCamFar.value = this.camera.far;
+    lens.uAspect.value = this.camera.aspect;
+    lens.uHeight.value = this.renderer.domElement.height;
+    this.flare.enabled = this.lens.enabled && look.flare > 0;
+    lens.uFlare.value = this.flare.enabled ? look.flare : 0;
+    if (this.flare.enabled) {
+      // The horizon: where the ground far ahead appears on the screen.
+      const far = this.horizonPoint.set(this.camera.position.x, 0, this.camera.position.z - 600).project(this.camera);
+      this.flare.horizon = THREE.MathUtils.clamp(far.y * 0.5 + 0.5, 0, 1);
+    }
     lens.uTime.value = this.time;
     lens.uRush.value = look.rush * (0.5 + 0.9 * speedK) * (alive ? 1 : 0.2) + this.fovKick * 0.06;
     lens.uFringe.value = look.fringe * (1 + this.shake * 4);
