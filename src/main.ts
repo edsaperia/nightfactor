@@ -8,6 +8,7 @@ import { attachKeyboard, attachSwipe, IntentQueue } from './input/input';
 import { look, View } from './render/view';
 import { createState, step, STEP, type SimState } from './sim/sim';
 import { tuning } from './sim/tuning';
+import { Tutorial } from './tutorial';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const newSeed = () => Math.floor(Math.random() * 100000);
@@ -54,27 +55,47 @@ input.onAnyPress = () => {
 };
 
 // The title screen: the bikes ride an empty road under the title card until
-// the first tap or key, then the same ride simply carries on as the game.
+// Play or Tutorial is chosen, then the same ride simply carries on.
 // (The development switches in the address skip it.)
-let onTitle = !['seed', 'score', 'skip', 'lanes', 'quality', 'notitle'].some((k) => params.has(k));
-function holdTitle(): void {
+let mode: 'title' | 'tutorial' | 'play' =
+  ['seed', 'score', 'skip', 'lanes', 'quality', 'notitle'].some((k) => params.has(k)) ? 'play' : 'title';
+if (params.has('tutorial')) mode = 'title';
+let tutorial: Tutorial | null = null;
+/** Keep the road clear and the pace gentle (title screen and tutorial). */
+function holdRoad(): void {
   state.speed = tuning.startSpeed;
   state.nextRowD = state.dist + tuning.spawnAhead + 80;
   state.nextForkD = state.dist + 5000;
-  input.drain();
 }
-function leaveTitle(): void {
-  if (!onTitle) return;
-  onTitle = false;
+/** The game proper begins here, wherever along the road the bikes have got to. */
+function beginRun(announce: boolean): void {
+  mode = 'play';
+  tutorial = null;
   // The first obstacles appear out of the haze, well ahead.
   state.nextRowD = state.dist + 250;
   state.nextForkD = state.dist + tuning.firstForkDist;
   hud.runStart = state.dist;
+  if (announce) hud.showStart();
+}
+function leaveTitle(withTutorial: boolean): void {
+  if (mode !== 'title') return;
   input.drain();
   hud.hideTitle();
-  hud.showStart();
+  if (withTutorial) {
+    mode = 'tutorial';
+    tutorial = new Tutorial(hud, state);
+  } else beginRun(true);
 }
-for (const type of ['pointerup', 'keydown'] as const) window.addEventListener(type, leaveTitle);
+for (const [id, withTutorial] of [['play', false], ['learn', true]] as const) {
+  const button = document.getElementById(id)!;
+  button.addEventListener('pointerdown', (e) => e.stopPropagation());
+  button.addEventListener('click', () => leaveTitle(withTutorial));
+}
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' || e.key === ' ') leaveTitle(false);
+  else if (e.key === 't' || e.key === 'T') leaveTitle(true);
+});
+if (params.has('tutorial')) leaveTitle(true);
 
 function restart(): void {
   state = createState(newSeed(), tuning);
@@ -85,6 +106,8 @@ function restart(): void {
   freeze = 0;
   hud.runStart = 0;
   input.drain();
+  mode = 'play';
+  tutorial = null;
   hud.showStart();
 }
 
@@ -107,8 +130,10 @@ function frame(now: number): void {
   }
   acc += gameDt;
   while (acc >= STEP) {
-    if (onTitle) holdTitle();
+    if (mode !== 'play') holdRoad();
+    if (mode === 'title') input.drain();
     const events = step(state, input.drain(), tuning);
+    if (tutorial && tutorial.update(state, events) && state.alive) beginRun(false);
     view.handle(events, state);
     hud.handle(events, state);
     audio.handle(events, state);
@@ -134,7 +159,7 @@ document.addEventListener('visibilitychange', () => {
   acc = 0;
 });
 
-if (!onTitle) {
+if (mode === 'play') {
   hud.hideTitle();
   hud.showStart();
 }

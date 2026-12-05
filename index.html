@@ -47,34 +47,76 @@
       /* Readouts stay hidden until the title card has gone. */
       #hud.titled .readout, #hud.titled #banner { opacity: 0; }
       .readout { transition: opacity 0.6s; }
+      #banner.lesson { top: 22%; }
+      #banner.lesson p {
+        display: inline-block; padding: 12px 18px; font-size: 13px; line-height: 1.9; letter-spacing: 0.1em;
+        background: rgba(8, 4, 20, 0.55); border: 1px solid rgba(0, 229, 255, 0.45); border-radius: 4px; margin: 0;
+      }
+      #banner.lesson b { color: #ffe14d; font-weight: 700; }
+      #banner h1:empty { display: none; }
+
+      /* --- Title card: chrome-and-sunset lettering --- */
       #title {
         position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-        padding: 24px; pointer-events: none; opacity: 0; visibility: hidden;
+        padding: 20px; pointer-events: none; opacity: 0; visibility: hidden;
         transition: opacity 0.55s ease-out, transform 0.55s ease-out, visibility 0s 0.55s;
         transform: scale(1.06);
       }
       #hud.titled #title { opacity: 1; visibility: visible; transform: none; transition: none; }
       #title .card {
-        width: min(560px, 100%); padding: 34px 22px 30px; text-align: center;
-        background: rgba(8, 4, 20, 0.5); -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px);
-        border: 1px solid rgba(0, 229, 255, 0.55); border-radius: 4px;
-        box-shadow: 0 0 34px rgba(255, 43, 214, 0.28), inset 0 0 26px rgba(0, 229, 255, 0.12);
+        position: relative; overflow: hidden;
+        width: min(560px, 100%); padding: 30px 18px 26px; text-align: center;
+        background: linear-gradient(180deg, rgba(20, 6, 44, 0.55), rgba(8, 4, 20, 0.5));
+        -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px);
+        border: 1px solid rgba(255, 113, 206, 0.6); border-radius: 4px;
+        box-shadow: 0 0 34px rgba(255, 43, 214, 0.28), inset 0 0 26px rgba(1, 205, 254, 0.12);
+      }
+      /* A striped sun setting behind the lettering. */
+      #title .sun {
+        position: absolute; left: 50%; top: 8px; width: min(64vw, 300px); aspect-ratio: 1; transform: translateX(-50%);
+        border-radius: 50%; opacity: 0.5;
+        background: linear-gradient(180deg, #fffb96 0%, #ff9a4d 38%, #ff71ce 68%, #b967ff 100%);
+        --bars: linear-gradient(180deg, #000 0 46%, transparent 46% 49%, #000 49% 57%, transparent 57% 61%, #000 61% 68%, transparent 68% 73%, #000 73% 79%, transparent 79% 85%, #000 85% 90%, transparent 90%);
+        -webkit-mask-image: var(--bars); mask-image: var(--bars);
+      }
+      #title .kana {
+        position: relative; margin: 0 0 14px; font-size: clamp(10px, 3vw, 14px); letter-spacing: 0.9em; text-indent: 0.9em;
+        color: #05ffa1; text-shadow: 0 0 8px rgba(5, 255, 161, 0.7); animation: none; opacity: 0.9;
       }
       #title h1 {
-        margin: 0; font-size: clamp(34px, 11.5vw, 76px); line-height: 1; font-weight: 800;
-        letter-spacing: 0.1em; text-transform: uppercase; color: #fff;
-        text-shadow: 0 0 10px #ff2bd6, 0 0 34px #ff2bd6, 0 0 70px rgba(255, 43, 214, 0.6);
+        position: relative; margin: 0; line-height: 0.9; text-transform: uppercase;
+        font-family: 'Arial Black', 'Helvetica Neue', Impact, 'Segoe UI Black', system-ui, sans-serif;
+        font-weight: 900; font-style: italic; font-size: clamp(40px, 14.5vw, 92px); letter-spacing: -0.02em;
+        transform: skewX(-6deg);
+        color: #fff;
+        background: linear-gradient(180deg, #ffffff 0%, #9ff3ff 26%, #01cdfe 48%, #2b1055 50%, #ff71ce 54%, #ffb3e6 78%, #fffb96 100%);
+        -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+        -webkit-text-stroke: 1px rgba(255, 255, 255, 0.55);
+        filter: drop-shadow(3px 3px 0 #b967ff) drop-shadow(0 0 16px rgba(255, 113, 206, 0.75));
       }
+      #title h1 span { display: block; }
       #title h2 {
-        margin: 16px 0 0; font-size: clamp(14px, 4.6vw, 26px); font-weight: 500; letter-spacing: 0.34em;
-        text-transform: uppercase; color: #9ff3ff; text-shadow: 0 0 10px #00e5ff, 0 0 26px rgba(0, 229, 255, 0.7);
+        position: relative; margin: -0.18em 0 0; font-weight: 400; font-style: italic; text-transform: none;
+        font-family: 'Snell Roundhand', 'Brush Script MT', 'Segoe Script', 'Apple Chancery', cursive;
+        font-size: clamp(28px, 10vw, 60px); line-height: 1.1; letter-spacing: 0;
+        color: #ff71ce; transform: rotate(-7deg);
+        text-shadow: 0 0 6px #ff2bd6, 0 0 20px #ff2bd6, 2px 2px 0 #2b1055;
       }
-      #title .rule { height: 1px; margin: 22px auto 20px; width: 70%; background: linear-gradient(90deg, transparent, #00e5ff, #ff2bd6, transparent); }
-      #title p {
-        margin: 0; font-size: 12px; letter-spacing: 0.3em; text-transform: uppercase; color: #fff;
-        animation: beckon 1.5s ease-in-out infinite;
+      #title .rule { position: relative; height: 1px; margin: 22px auto 20px; width: 78%; background: linear-gradient(90deg, transparent, #01cdfe, #ff71ce, transparent); }
+      #title .buttons { position: relative; display: flex; gap: 12px; justify-content: center; }
+      #title button {
+        pointer-events: auto; flex: 1; max-width: 200px; padding: 14px 6px; cursor: pointer;
+        font: inherit; font-size: 14px; font-weight: 700; letter-spacing: 0.34em; text-indent: 0.34em; text-transform: uppercase;
+        color: #fff; background: rgba(255, 113, 206, 0.16); border: 1px solid #ff71ce; border-radius: 2px;
+        box-shadow: 0 0 14px rgba(255, 113, 206, 0.45), inset 0 0 12px rgba(255, 113, 206, 0.25);
+        text-shadow: 0 0 8px #ff71ce;
       }
-      @keyframes beckon { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
+      #title button#learn {
+        background: rgba(1, 205, 254, 0.12); border-color: #01cdfe; text-shadow: 0 0 8px #01cdfe;
+        box-shadow: 0 0 14px rgba(1, 205, 254, 0.4), inset 0 0 12px rgba(1, 205, 254, 0.2);
+      }
+      #title button:active { transform: scale(0.97); filter: brightness(1.4); }
+      #hud:not(.titled) #title button { pointer-events: none; }
     </style>
   </head>
   <body>
@@ -87,10 +129,15 @@
       <div id="banner"><h1></h1><p></p></div>
       <div id="title">
         <div class="card">
-          <h1>Night Factor</h1>
+          <div class="sun"></div>
+          <p class="kana">ナイトファクター</p>
+          <h1><span>Night</span><span>Factor</span></h1>
           <h2>Riemann&rsquo;s Revenge</h2>
           <div class="rule"></div>
-          <p>Tap to ride</p>
+          <div class="buttons">
+            <button id="play" type="button">Play</button>
+            <button id="learn" type="button">Tutorial</button>
+          </div>
         </div>
       </div>
     </div>

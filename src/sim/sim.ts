@@ -520,6 +520,25 @@ function takeFork(s: SimState, events: SimEvent[]): void {
   if (s.alive) squeeze(s, events, true);
 }
 
+/** Stand one obstacle of a given level on the road, d metres along (used by the tutorial). */
+export function placeObstacle(s: SimState, lane: number, d: number, level: number): void {
+  s.obstacles.push({
+    id: s.nextId++,
+    kind: kindForLevel(level),
+    row: s.rows,
+    lane,
+    d,
+    level,
+    size: sizeForLevel(level),
+    passed: false,
+    v: 0,
+    targetV: 0,
+    targetLane: lane,
+    signal: 0,
+    think: 0,
+  });
+}
+
 /**
  * The road has just narrowed where the bikes are. Push the formation inward;
  * if it is now wider than the road, the bikes left off the edge are lost.

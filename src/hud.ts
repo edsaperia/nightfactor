@@ -40,7 +40,20 @@ export class Hud {
     this.root.classList.remove('titled');
   }
 
+  /** Put a message in the middle of the screen until it is replaced or cleared (the tutorial's prompts). */
+  say(title: string, html: string): void {
+    this.bannerTitle.textContent = title;
+    this.bannerText.innerHTML = html;
+    this.banner.classList.toggle('lesson', title === '');
+    this.banner.classList.add('show');
+  }
+
+  clear(): void {
+    this.banner.classList.remove('show');
+  }
+
   showStart(): void {
+    this.banner.classList.remove('lesson');
     this.bannerTitle.textContent = '';
     this.bannerText.innerHTML = 'Swipe up +1 &middot; down &minus;1<br>Swipe sideways to steer';
     this.banner.classList.add('show');
@@ -59,6 +72,7 @@ export class Hud {
         /* ignore */
       }
     }
+    this.banner.classList.remove('lesson');
     this.bannerTitle.textContent = 'WIPEOUT';
     this.bannerText.innerHTML =
       `Peak score ${state.peak} &middot; ${Math.floor(state.dist - this.runStart)} m<br>` +

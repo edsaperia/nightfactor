@@ -86,3 +86,7 @@ Each prime always gets the same bike: the prime is the generator's seed, and its
 ## Reading the numbers
 
 Your riders wear their number on the back of their jackets (a power shows as a superscript: 3² is a 3 with one layer of armour). Enemy riders wear theirs too, and also show it as a hologram overhead, like every other obstacle.
+
+## Title screen and tutorial
+
+The title card offers **Play** (Enter) and **Tutorial** (T). The tutorial (`src/tutorial.ts`) keeps the road clear and asks for one thing at a time: change lanes, go up to 6, come down to 5, smash a row of small obstacles. It then says "Good luck!" and the same ride carries on as the game. `?tutorial` in the address starts it directly.
