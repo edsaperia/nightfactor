@@ -46,6 +46,8 @@ export interface BikeSpec {
   neonColor: number;
   tailColor: number;
   jacketColor: number;
+  /** an enemy's machine: blacked out, rider in a plain dark helmet */
+  hostile?: boolean;
   helmetColor: number;
 }
 
@@ -198,6 +200,7 @@ export function randomBikeSpec(seed: number, options: BikeOptions = {}): BikeSpe
 export function generateBike(seed: number, options: BikeOptions = {}): Bike {
   const spec = randomBikeSpec(seed, options);
   if (options.hostile) {
+    spec.hostile = true;
     spec.bodyColor = 0x101016;
     spec.trimColor = 0x08080b;
     spec.jacketColor = 0x0c0c10;
@@ -797,14 +800,148 @@ export function buildBike(spec: BikeSpec): Bike {
   const neck = new THREE.Group();
   neck.position.copy(shoulder).sub(hip);
   upper.add(neck);
-  const headMesh = new THREE.Mesh(track(new THREE.SphereGeometry(0.15, 16, 12)), helmet);
-  headMesh.position.copy(headAt).sub(shoulder);
-  headMesh.scale.set(1.12, 1, 0.95);
-  neck.add(headMesh);
-  const visor = new THREE.Mesh(track(new THREE.SphereGeometry(0.152, 12, 8, -0.9, 1.8, 1.1, 0.75)), std(0x05060a, 0.9, 0.1));
-  visor.position.copy(headMesh.position);
-  visor.rotation.y = Math.PI / 2;
-  neck.add(visor);
+  // --- The head: a helmet of some kind, or a bare head with a punk haircut. Every rider is different,
+  // even two on the same machine, so this is rolled afresh each time a bike is built.
+  const hr = makeRng(Math.floor(Math.random() * 1e9));
+  const hc = headAt.clone().sub(shoulder);
+  const R = 0.15;
+  const onHead = <T extends THREE.Object3D>(obj: T, x = 0, y = 0, z = 0): T => {
+    obj.position.set(hc.x + x, hc.y + y, hc.z + z);
+    neck.add(obj);
+    return obj;
+  };
+  const ball = (radius: number, mat: THREE.Material, sx = 1, sy = 1, sz = 1) => {
+    const m = new THREE.Mesh(track(new THREE.SphereGeometry(radius, 16, 12)), mat);
+    m.scale.set(sx, sy, sz);
+    return m;
+  };
+  /** A direction over the top of the head: 0 is straight ahead, a quarter turn is straight up, then on back to the nape. */
+  const over = (angle: number) => v(Math.cos(angle), Math.sin(angle), 0);
+  /** Stand something on the scalp pointing outward: `angle` over the top, `splay` out to one side. */
+  const plant = (obj: THREE.Object3D, angle: number, length: number, splay = 0, sink = 0.02) => {
+    const dir = over(angle).applyAxisAngle(v(1, 0, 0), splay).normalize();
+    obj.position.copy(hc).addScaledVector(dir, R - sink + length / 2);
+    obj.quaternion.setFromUnitVectors(v(0, 1, 0), dir);
+    neck.add(obj);
+    return obj;
+  };
+  const PUNK = [0xff2bd6, 0x39ff14, 0x00e5ff, 0xffe600, 0xff5a1f, 0xb14dff, 0xff1744, 0xf5f5f5];
+  const NATURAL = [0x15120f, 0x2a1a10, 0x4a2c17, 0x8a5a2b, 0xc9a24a, 0x7a7a80, 0xa3301c];
+  const SKIN = [0xf1c9a5, 0xe0ac7e, 0xc68642, 0x9c6b3f, 0x6f4a2b, 0x4a3020];
+  const hairMat = (bright: boolean) => {
+    const c = pick(hr, bright ? PUNK : NATURAL);
+    return bright
+      ? track(new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.35, roughness: 0.7 }))
+      : std(c, 0, 0.8);
+  };
+  /** A row of flat spikes or a solid fan from forehead to nape. */
+  const mohawk = (mat: THREE.Material, height: number, from: number, to: number, count: number, splay = 0, ragged = 0.3) => {
+    for (let i = 0; i < count; i++) {
+      const angle = from + ((to - from) * i) / Math.max(1, count - 1);
+      const tall = height * (1 - ragged * Math.abs(Math.sin(i * 1.7 + 0.5))) * (0.75 + 0.25 * Math.sin(((i + 0.5) / count) * Math.PI));
+      const blade = new THREE.Mesh(track(new THREE.BoxGeometry(((to - from) / count) * R * 1.5, tall, 0.035)), mat);
+      plant(blade, angle, tall, splay);
+    }
+  };
+  const spikes = (mat: THREE.Material, height: number, angles: number[], splays: number[]) => {
+    for (const angle of angles) for (const splay of splays) {
+      plant(new THREE.Mesh(track(new THREE.ConeGeometry(0.034, height, 7)), mat), angle, height, splay);
+    }
+  };
+  /** Strands streaming back in the wind from the back of the head. */
+  const streamers = (mat: THREE.Material, count: number, length: number, radius: number) => {
+    for (let i = 0; i < count; i++) {
+      const z = (count === 1 ? 0 : i / (count - 1) - 0.5) * 0.22;
+      const a = v(-0.09, 0.06 - Math.abs(z) * 0.3, z);
+      const mid = v(-0.2 - length * 0.4, range(hr, -0.02, 0.1), z * 1.3);
+      const end = v(-0.2 - length, range(hr, -0.12, 0.08), z * range(hr, 1.2, 2));
+      for (const [p, q, rad] of [[a, mid, radius], [mid, end, radius * 0.7]] as const) {
+        const strand = rod(p.clone().add(hc), q.clone().add(hc), rad, mat, 5, neck);
+        strand.userData.hair = true;
+      }
+    }
+  };
+  const goggleStrap = () => {
+    const strap = new THREE.Mesh(track(new THREE.TorusGeometry(R * 1.0, 0.016, 6, 20)), leather);
+    strap.rotation.x = Math.PI / 2;
+    onHead(strap, 0, 0.03, 0);
+  };
+
+  const bare = !spec.hostile && chance(hr, 0.45);
+  if (bare) {
+    const skin = std(pick(hr, SKIN), 0, 0.65);
+    onHead(ball(R * 0.97, skin, 1.05, 1.08, 0.92));
+    for (const side of [-1, 1]) onHead(ball(0.03, skin, 0.6, 1, 0.5), -0.01, -0.01, side * R * 0.9);
+    // Something across the eyes: you would not ride at this speed without it.
+    if (chance(hr, 0.6)) goggleStrap();
+    const bright = chance(hr, 0.7);
+    const hair = hairMat(bright);
+    const cap = () => onHead(ball(R * 1.0, hair, 1.06, 1.02, 0.96), -0.025, 0.03, 0);
+    const style = pick(hr, ['mohawk', 'mohawk', 'tallhawk', 'liberty', 'bihawk', 'fan', 'long', 'dreads', 'quiff', 'flattop', 'topknot', 'shaved']);
+    if (style === 'mohawk') mohawk(hair, range(hr, 0.13, 0.2), 0.55, 2.7, 9);
+    else if (style === 'tallhawk') mohawk(hair, range(hr, 0.26, 0.36), 0.7, 2.5, 7, 0, 0.12);
+    else if (style === 'liberty') spikes(hair, range(hr, 0.24, 0.34), [0.6, 1.1, 1.6, 2.1, 2.6], [0]);
+    else if (style === 'bihawk') {
+      mohawk(hair, range(hr, 0.12, 0.18), 0.6, 2.6, 7, 0.5);
+      mohawk(hair, range(hr, 0.12, 0.18), 0.6, 2.6, 7, -0.5);
+    } else if (style === 'fan') spikes(hair, range(hr, 0.2, 0.28), [1.0, 1.7, 2.4], [-0.9, -0.45, 0, 0.45, 0.9]);
+    else if (style === 'long') {
+      cap();
+      streamers(hair, 7, range(hr, 0.3, 0.5), 0.032);
+    } else if (style === 'dreads') {
+      cap();
+      streamers(hair, 5, range(hr, 0.25, 0.4), 0.04);
+      mohawk(hair, 0.1, 0.8, 2.4, 5, 0, 0.5);
+    } else if (style === 'quiff') {
+      cap();
+      onHead(ball(0.1, hair, 1.5, 0.75, 0.95), 0.1, 0.13, 0);
+      onHead(ball(0.07, hair, 1.2, 0.8, 0.9), 0.19, 0.12, 0);
+    } else if (style === 'flattop') {
+      cap();
+      const top = new THREE.Mesh(track(new THREE.CylinderGeometry(0.125, 0.115, 0.09, 12)), hair);
+      onHead(top, -0.01, 0.15, 0);
+    } else if (style === 'topknot') {
+      onHead(ball(0.055, hair), -0.03, 0.19, 0);
+      streamers(hair, 1, range(hr, 0.25, 0.4), 0.035);
+    }
+    // 'shaved' is just the bare scalp.
+  } else {
+    const lid = spec.hostile ? helmet : std(hsl(range(hr, 0, 1), range(hr, 0.3, 0.9), range(hr, 0.18, 0.5)), range(hr, 0.2, 0.7), range(hr, 0.15, 0.4));
+    const flash = spec.hostile ? neon : glow(pick(hr, PUNK), 1.6);
+    const style = pick(hr, ['full', 'full', 'striped', 'crested', 'spiked', 'horned', 'brimmed', 'finned', 'open']);
+    const shell = onHead(ball(R, lid, 1.12, 1, 0.95));
+    const visor = (mat: THREE.Material) => {
+      const m = new THREE.Mesh(track(new THREE.SphereGeometry(R + 0.002, 12, 8, -0.9, 1.8, 1.1, 0.75)), mat);
+      m.rotation.y = Math.PI / 2;
+      onHead(m);
+    };
+    if (style === 'brimmed') {
+      // A low pot of a helmet with a flared rim, and goggles.
+      shell.scale.set(1.08, 0.88, 1.0);
+      const rim = new THREE.Mesh(track(new THREE.TorusGeometry(R * 1.02, 0.028, 6, 22)), lid);
+      rim.rotation.x = Math.PI / 2;
+      rim.scale.set(1.12, 1.05, 0.6);
+      onHead(rim, -0.01, -0.045, 0);
+      goggleStrap();
+    } else if (style === 'open') {
+      onHead(ball(R * 0.9, std(pick(hr, SKIN), 0, 0.65)), 0.03, -0.03, 0);
+      goggleStrap();
+    } else visor(chance(hr, 0.3) ? glow(pick(hr, PUNK), 0.5) : std(0x05060a, 0.9, 0.1));
+    if (style === 'striped' || chance(hr, 0.25)) {
+      // A stripe right over the crown, front to back.
+      const stripe = new THREE.Mesh(track(new THREE.TorusGeometry(R * 1.0, 0.02, 6, 24)), flash);
+      stripe.scale.set(1.12, 1, 1);
+      onHead(stripe);
+    }
+    if (style === 'crested') mohawk(chance(hr, 0.5) ? flash : hairMat(true), range(hr, 0.1, 0.18), 0.6, 2.6, 8, 0, 0.2);
+    else if (style === 'spiked') spikes(metal, range(hr, 0.1, 0.16), [0.8, 1.4, 2.0], [-0.5, 0, 0.5]);
+    else if (style === 'horned') spikes(chance(hr, 0.5) ? metal : flash, range(hr, 0.16, 0.24), [1.45], [-0.95, 0.95]);
+    else if (style === 'finned') {
+      const fin = new THREE.Mesh(track(new THREE.BoxGeometry(0.26, 0.11, 0.02)), flash);
+      fin.rotation.z = -0.35;
+      onHead(fin, -0.1, 0.15, 0);
+    }
+  }
   // Each arm swings from its shoulder. [left, right] as seen from behind.
   const sleeve = (a: THREE.Vector3, b: THREE.Vector3, ra: number, rb: number, parent: THREE.Object3D, mat: THREE.Material = jacket) => {
     const m = new THREE.Mesh(track(new THREE.CylinderGeometry(rb, ra, a.distanceTo(b), 12)), mat);
