@@ -9,6 +9,9 @@ export class Hud {
   private peak = el('score').querySelector<HTMLElement>('.peak')!;
   private label = el('score').firstChild as Text;
   private mute = el<HTMLButtonElement>('mute');
+  private pauseButton = el<HTMLButtonElement>('pause');
+  private pausedCard = el('paused');
+  private pausable: boolean | null = null;
   private root = el('hud');
   /** where along the road this run began (the title screen rides for a while first) */
   runStart = 0;
@@ -22,7 +25,19 @@ export class Hud {
   private lastScore = -1;
   private lastNumber = -1;
 
-  constructor(muted: boolean, onMute: (muted: boolean) => void) {
+  /**
+   * onPause is called when the pause button or the paused card is tapped;
+   * main.ts decides whether that pauses or resumes.
+   */
+  constructor(muted: boolean, onMute: (muted: boolean) => void, onPause: () => void) {
+    for (const target of [this.pauseButton, this.pausedCard]) {
+      // Keep the tap away from the swipe handler on the canvas underneath.
+      target.addEventListener('pointerdown', (e) => e.stopPropagation());
+      target.addEventListener('click', () => onPause());
+    }
+    // Touch screens have no Esc key: tell them to tap.
+    const touch = window.matchMedia?.('(pointer: coarse)').matches;
+    this.pausedCard.querySelector('p')!.textContent = touch ? 'Tap to resume' : 'Esc to resume';
     this.mute.classList.toggle('off', muted);
     this.mute.addEventListener('pointerdown', (e) => e.stopPropagation());
     this.mute.addEventListener('click', () => {
@@ -40,6 +55,18 @@ export class Hud {
   showPeak(on: boolean): void {
     this.peak.style.display = on ? '' : 'none';
     this.label.textContent = on ? 'Score / peak' : 'Score';
+  }
+
+  /** Show or take away the paused card (and switch the pause button to a play triangle). */
+  showPaused(on: boolean): void {
+    this.root.classList.toggle('paused', on);
+  }
+
+  /** The pause button is only there while there is a ride to pause (not on the title or wipeout card). */
+  setPausable(on: boolean): void {
+    if (on === this.pausable) return;
+    this.pausable = on;
+    this.root.classList.toggle('unpausable', !on);
   }
 
   /** Take the title card away and bring up the readouts. */
