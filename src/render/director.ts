@@ -2,8 +2,8 @@
  * The camera director: moves the camera with the situation and reacts to events.
  *
  * View places the camera as it always has (the base rig: behind and above the
- * bikes, following the lane centres, with its shake, lean roll, ramp tilt and
- * wipeout swing). The director only works out offsets from that rig, and View
+ * bikes, following the road, with its shake, the tilt and turn on a run across
+ * the lanes, the ramp tilt and the wipeout swing). The director only works out offsets from that rig, and View
  * adds them, scaled by `cinematic.amount`. At 0 nothing is added at all, so the
  * camera is exactly the base rig.
  *
