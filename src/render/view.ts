@@ -304,6 +304,8 @@ export class View {
   private composer: EffectComposer;
   private bloom: UnrealBloomPass;
   private lens: ShaderPass;
+  /** tone mapping and encoding for the screen: only while the lens is off (the lens does it itself) */
+  private output = new OutputPass();
   private flare = new FlarePass();
   /** the distance in focus (metres), eased; and the near-miss focus pull under way */
   private focus = 8;
@@ -418,7 +420,7 @@ export class View {
     this.lens.uniforms.tBloom.value = this.bloom.renderTargetsHorizontal[0].texture;
     this.lens.uniforms.tFlare.value = this.flare.texture;
     this.composer.addPass(this.lens);
-    this.composer.addPass(new OutputPass());
+    this.composer.addPass(this.output);
     this.camera.layers.enable(NO_REFLECT);
     this.mirrorCam.matrixAutoUpdate = false;
 
@@ -1439,6 +1441,7 @@ export class View {
     this.time += dt;
     const lens = this.lens.uniforms;
     this.lens.enabled = look.quality >= 2;
+    this.output.enabled = !this.lens.enabled;
     this.updateFocus(state, dist, leadSlot ? leadSlot.x : leadX, amount, dt);
     const dof = this.lens.enabled ? Math.max(0, look.dof) : 0;
     lens.uDof.value = dof;

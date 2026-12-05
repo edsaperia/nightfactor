@@ -12,6 +12,7 @@ import { live, paletteBlend, quietly, Tints } from './colors';
 import { PALETTES, type Palette } from './palettes';
 import { OKLAB_GLSL } from './remap';
 import { City } from './city';
+import { Batch, meshesUnder } from './batch';
 import { RAMP_LENGTH, RAMP_START, roadElevation, sideRoadElevation } from './elevation';
 import { AWAY_CLEAR, awayDistance, awayGone, awayShare, AWAY_START } from './curveAway';
 import { itemHash, itemSigned, lampGlow, lampLook, MARKING_GLSL, NEON_GLSL, placeRecycled } from './uneven';
@@ -67,6 +68,28 @@ interface Strip {
   meshes: THREE.Mesh[];
   /** main road only: the end of the barrier along the seam, which slopes down to the road where the merge opens */
   seamEnd?: { barrier: THREE.Mesh; strip: THREE.Mesh };
+  /** side roads only: the road surface's grid, so the cells wholly off the road can be left out (see `trimSheet`) */
+  sheet?: Sheet;
+}
+
+/**
+ * A side road's surface is a sheet much wider than the road on it (the road slides about on it), and its
+ * shader throws away every pixel off the road, but only after all the work of lighting it. So each frame
+ * the cells of the sheet's grid that lie wholly off the road are left out of what is drawn. The cells kept
+ * are the same triangles as before, in the same order, so they draw exactly the same pixels.
+ */
+interface Sheet {
+  geometry: THREE.BufferGeometry;
+  /** the grid's own triangles, two per cell, row by row */
+  all: Uint16Array | Uint32Array;
+  /** the triangles drawn this frame */
+  kept: THREE.BufferAttribute;
+  cols: number;
+  rows: number;
+  width: number;
+  /** world z of the grid's first row, and the distance between rows */
+  z0: number;
+  rowStep: number;
 }
 
 /** The barrier along a merge's seam ends in a piece this long, which slopes down to the road over its last SEAM_TAPER metres. */
@@ -511,11 +534,23 @@ export class World {
       // Side roads drift outward, and the branch you did not take bends right out of the corridor
       // (curveAway.ts), so their surface is cut from a sheet wide enough to reach beyond the near towers.
       const roadWidth = main ? fullWidth : fullWidth * 3 + AWAY_CLEAR * 2 + 10;
-      const road = new THREE.Mesh(new THREE.PlaneGeometry(roadWidth, this.roadLength, Math.ceil(roadWidth / ACROSS), ALONG), roadMat);
+      const cols = Math.ceil(roadWidth / ACROSS);
+      const roadGeo = new THREE.PlaneGeometry(roadWidth, this.roadLength, cols, ALONG);
+      const road = new THREE.Mesh(roadGeo, roadMat);
       road.layers.set(NO_REFLECT);
       road.rotation.x = -Math.PI / 2;
       road.position.z = roadZ;
       meshes.push(road);
+      let sheet: Sheet | undefined;
+      if (!main) {
+        const index = roadGeo.getIndex()!;
+        const all = (index.array as Uint16Array | Uint32Array).slice();
+        // (Lying flat, the sheet's own y runs along the road: its first row is the furthest back.)
+        sheet = {
+          geometry: roadGeo, all, kept: index, cols, rows: ALONG, width: roadWidth,
+          z0: roadZ - this.roadLength / 2, rowStep: this.roadLength / ALONG,
+        };
+      }
 
       // Barriers with a neon strip each side, built on the centre line and pushed out to the edges by their shaders.
       for (const side of [-1, 1]) {
@@ -555,7 +590,7 @@ export class World {
         m.frustumCulled = false;
         this.group.add(m);
       }
-      return { data, edges, seam, meshes, seamEnd };
+      return { data, edges, seam, meshes, seamEnd, sheet };
     };
     this.strips = [buildStrip(true), ...Array.from({ length: SIDE_ROADS }, () => buildStrip(false))];
 
@@ -594,6 +629,8 @@ export class World {
         halo.position.copy(head.position);
         halo.scale.setScalar(5);
         post.add(pole, arm, head, halo);
+        // The pole and its arm are one mesh (see batch.ts).
+        new Batch(post, [pole, arm]).show(true);
         const pool = makeGroundGlow(this.glowTex, sodium.getHex(), 11, 18, 0.26);
         pool.position.set(x - side * 3.4, 0.04, 0);
         pair.add(post, pool);
@@ -675,6 +712,8 @@ export class World {
         g.add(board);
         boards.push(board);
       }
+      // Its steel is one mesh (the boards come and go one by one, so they stay apart).
+      new Batch(g, meshesUnder(g, boards)).show(true);
       this.gantryParts.push({ boards, tube: gantryTube, tubeColor: tints.add(new THREE.Color(), live.edgeLeft.color, 1.05) });
       this.gantries.push(g);
       this.group.add(g);
@@ -726,6 +765,8 @@ export class World {
           g.add(cable);
         }
       }
+      // The deck, towers and forty cable segments: one mesh per material.
+      new Batch(g, meshesUnder(g)).show(true);
       this.skybridges.push(g);
       this.group.add(g);
     }
@@ -824,6 +865,55 @@ export class World {
     strip.edges.tEdges.value.needsUpdate = true;
     strip.edges.uEdgeDist.value = dist;
     return drawn;
+  }
+
+  /**
+   * Leave out of a side road's sheet the cells that lie wholly off the road, where its shader would throw
+   * every pixel away (it keeps a pixel only where the road exists and the pixel is between its edges).
+   * A cell is kept if, anywhere along the stretch of edge samples its pixels can read (with two samples
+   * to spare each side), the road could reach within half a metre of it. The samples where there is no
+   * road count too, at 0, because the shader's reads blend them in. So only cells whose pixels would all
+   * be thrown away are left out.
+   */
+  private trimSheet(strip: Strip, dist: number): void {
+    const sheet = strip.sheet;
+    if (!sheet) return;
+    const { all, kept, cols, rows, width } = sheet;
+    const out = kept.array as Uint16Array | Uint32Array;
+    const fromHalf = THREE.DataUtils.fromHalfFloat;
+    const data = strip.data;
+    const PAD = 0.5;
+    // Which edge sample a distance D reads, as the shader does: u = (D - dist + EDGE_BEHIND) / EDGE_SPAN, on EDGE_SAMPLES texels.
+    const sampleAt = (D: number) => ((D - dist + EDGE_BEHIND) / EDGE_SPAN) * EDGE_SAMPLES - 0.5;
+    let n = 0;
+    for (let iy = 0; iy < rows; iy++) {
+      // The cell's two rows: world z, and so how far along the road they are (D = dist - z).
+      const zA = sheet.z0 + iy * sheet.rowStep;
+      const zB = zA + sheet.rowStep;
+      const lo = Math.max(0, Math.floor(sampleAt(dist - zB)) - 2);
+      const hi = Math.min(EDGE_SAMPLES - 1, Math.ceil(sampleAt(dist - zA)) + 2);
+      let left = Infinity;
+      let right = -Infinity;
+      let exists = false;
+      for (let i = lo; i <= hi; i++) {
+        const o = i * 4;
+        if (data[o + 3] !== 0) exists = true;
+        const l = fromHalf(data[o]);
+        const r = fromHalf(data[o + 1]);
+        if (l < left) left = l;
+        if (r > right) right = r;
+      }
+      if (!exists) continue;
+      for (let ix = 0; ix < cols; ix++) {
+        const x0 = -width / 2 + (ix / cols) * width;
+        const x1 = -width / 2 + ((ix + 1) / cols) * width;
+        if (x1 < left - PAD || x0 > right + PAD) continue;
+        const c = (iy * cols + ix) * 6;
+        for (let k = 0; k < 6; k++) out[n++] = all[c + k];
+      }
+    }
+    kept.needsUpdate = true;
+    sheet.geometry.setDrawRange(0, n);
   }
 
   /** Lane number of the leftmost lane of the corridor (set by the view for each run). */
@@ -1031,6 +1121,7 @@ export class World {
       });
       // Nothing of it left in view (it has bent away behind the towers): not drawn at all.
       if (!drawn) for (const m of strip.meshes) m.visible = false;
+      else this.trimSheet(strip, dist);
     }
     const centre = (this.laneCount - 1) / 2 + this.laneOrigin;
     if (view.fork) this.gore.uGore.value.set((view.fork.boundary + 0.5 - centre) * this.t.laneWidth, view.fork.d);
