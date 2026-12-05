@@ -1,8 +1,10 @@
 /**
  * The ramp run-up: a long run of chevrons painted along a jump ramp's lane for
- * the last RUNUP_LENGTH metres before it, pointing at the ramp. They draw
- * closer together and brighter as the ramp nears, and every so often a pulse of
- * light runs along them toward the ramp, faster than the bikes. The paint is
+ * the last stretch before it, pointing at the ramp: about 2.5 seconds of riding
+ * long, at least 100 m, fixed for each ramp when it first comes into view
+ * (runupPattern.ts). They draw closer together and brighter as the ramp nears,
+ * and every so often a pulse of light runs along them toward the ramp, faster
+ * than the bikes. The paint is
  * worn, like the lane lines, under a glow of the ramp's colour.
  *
  * Drawing only: one strip of road per ramp in view, one draw call each, painted
@@ -15,22 +17,23 @@ import type { Ramp } from '../sim/sim';
 import { applyBend } from './bend';
 import { live, quietly } from './colors';
 import { RAMP_LENGTH } from './ramps';
-import { RUNUP_GLSL, RUNUP_LENGTH } from './runupPattern';
+import { RUNUP_GLSL, runupChaseGap, runupFix } from './runupPattern';
 import { NO_REFLECT } from './world';
 
-/** The strip is cut into this many pieces along its length, each lifted to the road's height there. */
-const SEGMENTS = 25;
+/** The strip is cut into this many pieces along its length, each lifted to the road's height there (2 to 4 m apart). */
+const SEGMENTS = 50;
 /** Width of the painted strip, as a share of a lane. */
 const WIDTH = 0.78;
 /** How far a chevron's arms sweep back from its tip, metres back per metre out. */
 const SWEEP = 1.5;
-/** Metres between pulses of light along the run-up, and how much faster than the bikes they run. */
-const CHASE_GAP = 42;
+/** How much faster than the bikes the pulses of light run (how far apart they are is in runupPattern.ts). */
 const CHASE_LEAD = 34;
 
 interface RunUpModel {
   mesh: THREE.Mesh;
-  uniforms: { uLift: { value: Float32Array }; uRunAhead: { value: number } };
+  uniforms: { uLift: { value: Float32Array }; uRunAhead: { value: number }; uRunLength: { value: number }; uRunChase: { value: number } };
+  /** the ramp's run-up length, metres, fixed when it came into view */
+  length: number;
 }
 
 export class RunUps {
@@ -41,23 +44,24 @@ export class RunUps {
   private models: RunUpModel[] = [];
   private spare: RunUpModel[] = [];
   private geo: THREE.BufferGeometry | null = null;
+  /** how far the pulses of light have run, metres (each run-up takes it modulo its own pulse gap) */
+  private chase = 0;
   private shared = {
     uRunColor: { value: new THREE.Color() },
     uRunAmount: { value: 1 },
-    uRunChase: { value: 0 },
     uRunWidth: { value: 1 },
     uRunWear: { value: 1 },
   };
 
   constructor(private laneWidth: number) {}
 
-  /** The strip: x across (-0.5 to 0.5), z metres before the ramp's foot (0 to RUNUP_LENGTH). */
+  /** The strip: x across (-0.5 to 0.5), z along it (0 at the ramp's foot to 1 at the far end; the shader scales it by the length). */
   private geometry(): THREE.BufferGeometry {
     if (this.geo) return this.geo;
     const pos: number[] = [];
     const index: number[] = [];
     for (let i = 0; i <= SEGMENTS; i++) {
-      const z = (i / SEGMENTS) * RUNUP_LENGTH;
+      const z = i / SEGMENTS;
       pos.push(-0.5, 0, z, 0.5, 0, z);
       // Wound to face up (seen from above).
       if (i) index.push(2 * i - 2, 2 * i, 2 * i - 1, 2 * i - 1, 2 * i, 2 * i + 1);
@@ -70,7 +74,7 @@ export class RunUps {
   }
 
   private make(): RunUpModel {
-    const uniforms = { uLift: { value: new Float32Array(SEGMENTS + 1) }, uRunAhead: { value: 0 } };
+    const uniforms = { uLift: { value: new Float32Array(SEGMENTS + 1) }, uRunAhead: { value: 0 }, uRunLength: { value: 100 }, uRunChase: { value: 0 } };
     const mat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
       transparent: true,
@@ -85,12 +89,13 @@ export class RunUps {
       applyBend(shader as never);
       Object.assign(shader.uniforms, this.shared, uniforms);
       shader.vertexShader = shader.vertexShader
-        .replace('void main() {', `uniform float uLift[${SEGMENTS + 1}];\nuniform float uRunWidth;\nvarying vec2 vRun;\nvoid main() {`)
+        .replace('void main() {', `uniform float uLift[${SEGMENTS + 1}];\nuniform float uRunWidth;\nuniform float uRunLength;\nvarying vec2 vRun;\nvoid main() {`)
         .replace('#include <begin_vertex>', `#include <begin_vertex>
           // Across the lane, and up to the road's height at this cut.
-          vRun = vec2(transformed.x * uRunWidth, transformed.z);
+          transformed.y = uLift[int(transformed.z * ${SEGMENTS.toFixed(1)} + 0.5)] + 0.035;
           transformed.x *= uRunWidth;
-          transformed.y = uLift[int(transformed.z / ${(RUNUP_LENGTH / SEGMENTS).toFixed(4)} + 0.5)] + 0.035;`);
+          transformed.z *= uRunLength;
+          vRun = transformed.xz;`);
       shader.fragmentShader = shader.fragmentShader
         .replace('void main() {', `${RUNUP_GLSL}
           uniform vec3 uRunColor;
@@ -99,6 +104,7 @@ export class RunUps {
           uniform float uRunWidth;
           uniform float uRunWear;
           uniform float uRunAhead;
+          uniform float uRunLength;
           varying vec2 vRun;
           float ruHash(vec2 p) {
             vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -133,8 +139,8 @@ export class RunUps {
             wear = mix(1.0, wear, uRunWear);
             // A pulse of light running toward the ramp: each chevron lights whole as it passes.
             float s0 = (RU_NEAR * exp(floor(p) * RU_GROW) - RU_NEAR) / RU_GROW;
-            float chase = exp(-6.0 * fract((s0 + uRunChase) / ${CHASE_GAP.toFixed(1)}));
-            float level = runupLevel(s);
+            float chase = exp(-6.0 * fract((s0 + uRunChase) / runupChaseGap(uRunLength)));
+            float level = runupLevel(s, uRunLength);
             // Softer right under the camera, so the nearest chevrons never glare.
             float near = mix(0.55, 1.0, smoothstep(0.0, 30.0, uRunAhead - s));
             float lit = level * (0.75 + 0.7 * chase) * near;
@@ -147,7 +153,7 @@ export class RunUps {
     mesh.frustumCulled = false; // lifted and bent in its shader
     mesh.layers.set(NO_REFLECT); // paint on the road, not something standing on it
     this.group.add(mesh);
-    return { mesh, uniforms };
+    return { mesh, uniforms, length: 0 };
   }
 
   /**
@@ -155,6 +161,7 @@ export class RunUps {
    * @param amount look.rampRunup: 0 draws none (and makes nothing), 1 as designed
    * @param laneToX the middle of a lane across the road
    * @param lift how high the road is D metres along, against the bikes
+   * @param speed the bikes' speed, m/s: it sets each run-up's length as it comes into view
    */
   update(
     ramps: readonly Ramp[], dist: number, speed: number, dt: number, amount: number, uneven: number,
@@ -162,7 +169,7 @@ export class RunUps {
   ): void {
     const u = this.shared;
     // The pulse runs toward the ramp faster than the bikes, so it reads as leading them on.
-    u.uRunChase.value = (u.uRunChase.value + dt * (speed + CHASE_LEAD)) % (CHASE_GAP * 1000);
+    this.chase += dt * (speed + CHASE_LEAD);
     if (amount <= 0) {
       for (const m of this.models) m.mesh.visible = false;
       return;
@@ -178,25 +185,32 @@ export class RunUps {
       if (found) continue;
       const m = this.models[k];
       m.mesh.visible = false;
+      m.length = 0;
       this.spare.push(m);
       this.ids.splice(k, 1);
       this.models.splice(k, 1);
     }
     for (const r of ramps) {
+      const foot = r.d - RAMP_LENGTH;
       let k = this.ids.indexOf(r.id);
       if (k < 0) {
+        // Not drawn until its far end comes into view; then its length is fixed, from the speed at that moment.
+        const length = runupFix(0, foot - dist, speed);
+        if (!length) continue;
         const m = this.spare.pop() ?? quietly(() => this.make());
+        m.length = length;
+        m.uniforms.uRunLength.value = length;
         this.ids.push(r.id);
         this.models.push(m);
         k = this.ids.length - 1;
       }
       const m = this.models[k];
-      const foot = r.d - RAMP_LENGTH;
       m.mesh.visible = true;
       m.mesh.position.set(laneToX(r.lane), 0, -(foot - dist));
       m.uniforms.uRunAhead.value = foot - dist;
+      m.uniforms.uRunChase.value = this.chase % runupChaseGap(m.length);
       const ys = m.uniforms.uLift.value;
-      for (let i = 0; i <= SEGMENTS; i++) ys[i] = lift(foot - (i / SEGMENTS) * RUNUP_LENGTH);
+      for (let i = 0; i <= SEGMENTS; i++) ys[i] = lift(foot - (i / SEGMENTS) * m.length);
     }
   }
 }
