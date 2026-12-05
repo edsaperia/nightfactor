@@ -44,6 +44,9 @@ export const look = {
   bend: 1,
 };
 
+/** Smashed things burst in sparks of their own colour, not their prime's. */
+const WRECKAGE = new THREE.Color(1.0, 0.5, 0.14);
+
 /** One bike of the formation as drawn. */
 interface Slot {
   prime: number;
@@ -224,7 +227,7 @@ export class View {
         this.shake = Math.max(this.shake, 0.3);
         this.fovKick = Math.max(this.fovKick, 3);
         const x = this.laneToX(e.obstacle.lane);
-        const c = primeColor(e.obstacle.level);
+        const c = WRECKAGE;
         const big = e.obstacle.size;
         this.bursts.spawn(x, 1.2, e.obstacle.d, c, 7 * big, 0.32);
         this.bursts.ring(x, e.obstacle.d, c, 6 * big);
@@ -341,7 +344,7 @@ export class View {
 
     this.world.update(dist);
     updateBend(dist, look.bend);
-    this.obstacles.update(state.obstacles, dist, state.speed, this.laneToX, dt);
+    this.obstacles.update(state.obstacles, dist, this.laneToX, dt);
     this.bursts.update(dist, dt);
     this.syncFormation(state, leadLane);
 

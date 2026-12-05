@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { swipeToIntent } from '../src/input/input';
 import { factorise, nthPrime, primeCountUpTo, primeIndex } from '../src/sim/primes';
-import { bikeLanes, createState, sizeForLevel, step, STEP, type Intent, type SimEvent, type SimState } from '../src/sim/sim';
+import {
+  bikeLanes, createState, kindForLevel, OBSTACLE_LADDER, OBSTACLE_SHAPE, sizeForLevel, stackHeight, step, STEP,
+  type Intent, type SimEvent, type SimState,
+} from '../src/sim/sim';
 import { tuning } from '../src/sim/tuning';
 
 const UP: Intent = { type: 'shift', delta: 1, side: 0 };
@@ -25,7 +28,7 @@ function quiet(score: number): SimState {
 
 function putBarrel(s: SimState, lane: number, level: number): void {
   s.obstacles.push({
-    id: s.nextId++, kind: 'barrel', row: -1, lane, d: s.dist + 3, level, size: sizeForLevel(level),
+    id: s.nextId++, kind: kindForLevel(level), row: -1, lane, d: s.dist + 3, level, size: sizeForLevel(level),
     passed: false, v: 0, targetV: 0, targetLane: lane, signal: 0, think: 0,
   });
 }
@@ -263,7 +266,21 @@ describe('runs', () => {
 });
 
 describe('obstacles', () => {
-  it('get bigger as their prime gets bigger', () => {
+  it('each prime has its own kind of object, bigger each time', () => {
+    expect(kindForLevel(2)).toBe('cone');
+    expect(kindForLevel(3)).toBe('tyres');
+    expect(kindForLevel(5)).toBe('barrel');
+    expect(kindForLevel(13)).toBe('car');
+    expect(kindForLevel(29)).toBe('stack');
+    expect(kindForLevel(97)).toBe('stack');
+    const bulk = OBSTACLE_LADDER.map((k) => {
+      const s = OBSTACLE_SHAPE[k];
+      return s.halfLength * s.halfWidth * s.height;
+    });
+    for (let i = 1; i < bulk.length; i++) expect(bulk[i]).toBeGreaterThan(bulk[i - 1]);
+    expect(stackHeight(29)).toBe(2);
+    expect(stackHeight(37)).toBeGreaterThan(stackHeight(29));
+    expect(stackHeight(997)).toBe(6);
     expect(sizeForLevel(2)).toBeLessThan(sizeForLevel(7));
     expect(sizeForLevel(7)).toBeLessThan(sizeForLevel(43));
   });
@@ -284,7 +301,7 @@ describe('obstacles', () => {
         rowD.set(o.row, o.d);
       }
     }
-    expect([...kinds].sort()).toEqual(['barrel', 'barrier', 'rider', 'wreck']);
+    expect([...kinds].sort()).toEqual([...OBSTACLE_LADDER, 'rider'].sort());
     expect(staggered).toBe(true);
   });
 

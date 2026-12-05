@@ -5,8 +5,9 @@ A lane-runner where you ride a whole number and your bikes are its prime factors
 - You start on 2. Swipe up for +1, down for -1 (one change every 0.4 s). Top left shows the number you are on, then the highest you have reached this run ("score / peak").
 - You ride one bike per different prime in your score, side by side, one lane each: 7 is one bike, 10 is a 5 and a 2, 30 is 5-3-2. Bigger primes are grander bikes.
 - A prime's power is armour: 9 is a 3-bike that can take two hits.
-- Everything in the road carries a prime no bigger than your score, shown as a hologram above it, and is sized to match: barrels, barriers, wrecks and enemy riders. A bike smashes anything below its own prime, and is hit by anything else.
-- Enemy riders travel your way, more slowly. They speed up, drop back and change lane, indicating first.
+- Everything in the road carries a prime no bigger than your score, shown as a hologram above it. A bike smashes anything below its own prime, and is hit by anything else.
+- What a thing is tells you its prime, and they get bigger as the prime does: 2 traffic cone, 3 tyre stack with a flare, 5 burning barrel, 7 concrete barrier, 11 skip, 13 burning car, 17 van, 19 shipping container, 23 bus, then container stacks from 29 up, growing taller.
+- Enemy riders can carry any prime. Each rides the bike that belongs to its prime, blacked out. They travel your way, more slowly; they speed up, drop back and change lane, indicating first.
 - A hit divides your score by that bike's prime. The other bikes close ranks and ride on. Reaching 1 leaves no bikes: wipeout.
 
 Controls, one action per swipe:
@@ -35,6 +36,7 @@ Useful addresses while developing:
 - `/#debug` (or press the backquote key) opens a panel of sliders for the rules and the look.
 - `/?seed=3` fixes the obstacle layout. `&score=30` sets the starting score, `&lanes=7` the road width, `&skip=200` starts 200 m down the road, `&quality=3` pins the graphics quality (0 to 3).
 - `/garage.html` shows the prime ladder: each prime with its bike, twelve at a time. Tap for the next twelve.
+- `/garage.html?obstacles` shows the obstacle ladder: what stands for each prime in the road.
 
 ## How it's organised
 
@@ -53,7 +55,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   bike.ts        bike generator: seed + tier -> BikeSpec (data) -> model
   colors.ts      one colour per prime, shared by bikes and barrels
   labels.ts      floating numbers
-  obstacles.ts   barrels, barriers, wrecks, enemy riders, hologram numbers
+  obstacles.ts   the obstacle ladder (cone to container stack), enemy riders, hologram numbers
   bursts.ts      flashes, shockwave rings, debris
   trail.ts       tail-light streaks
   bend.ts        curves the road in the distance (drawing only; the rules stay straight)

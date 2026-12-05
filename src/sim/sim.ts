@@ -9,22 +9,51 @@
  * smashes any barrel below its own prime, and is hit by anything else. A hit
  * divides the score by that bike's prime. Reaching 1 leaves no bikes: wipeout.
  */
-import { chance, makeRng, pick, rand, range, type Rng } from './rng';
+import { chance, makeRng, rand, range, type Rng } from './rng';
 import { factorise, nthPrime, primeCountUpTo, primeIndex, type Factor } from './primes';
 import { tuning as defaultTuning, type Tuning } from './tuning';
 
 export const STEP = 1 / 60;
 
-/** Things in the road. A rider is an enemy bike: it moves and changes lane. */
-export type ObstacleKind = 'barrel' | 'barrier' | 'wreck' | 'rider';
+/**
+ * Things in the road. What a thing is tells you its prime: the ladder below
+ * runs from a traffic cone (2) up to stacks of shipping containers, each
+ * bigger than the last. A rider is an enemy bike: it moves and changes lane.
+ */
+export type ObstacleKind =
+  | 'cone' | 'tyres' | 'barrel' | 'barrier' | 'skip' | 'car' | 'van' | 'container' | 'bus' | 'stack'
+  | 'rider';
 
-/** Footprint of each kind at size 1: half length along the road, half width, metres. */
-export const OBSTACLE_SHAPE: Record<ObstacleKind, { halfLength: number; halfWidth: number }> = {
-  barrel: { halfLength: 0.45, halfWidth: 0.45 },
-  barrier: { halfLength: 0.4, halfWidth: 0.85 },
-  wreck: { halfLength: 1.7, halfWidth: 0.7 },
-  rider: { halfLength: 0.95, halfWidth: 0.3 },
+/** Smallest prime first: 2 is a cone, 3 a stack of tyres, 5 a barrel, and so on. */
+export const OBSTACLE_LADDER: ObstacleKind[] = [
+  'cone', 'tyres', 'barrel', 'barrier', 'skip', 'car', 'van', 'container', 'bus', 'stack',
+];
+
+/** Size of each kind, metres: half length along the road, half width, and height. */
+export const OBSTACLE_SHAPE: Record<ObstacleKind, { halfLength: number; halfWidth: number; height: number }> = {
+  cone: { halfLength: 0.25, halfWidth: 0.25, height: 0.7 },
+  tyres: { halfLength: 0.4, halfWidth: 0.4, height: 0.75 },
+  barrel: { halfLength: 0.45, halfWidth: 0.45, height: 1.05 },
+  barrier: { halfLength: 0.4, halfWidth: 0.85, height: 0.92 },
+  skip: { halfLength: 1.1, halfWidth: 0.85, height: 1.3 },
+  car: { halfLength: 1.7, halfWidth: 0.7, height: 1.25 },
+  van: { halfLength: 2.2, halfWidth: 0.9, height: 2.0 },
+  container: { halfLength: 3.05, halfWidth: 1.1, height: 2.5 },
+  bus: { halfLength: 4.25, halfWidth: 1.05, height: 2.9 },
+  stack: { halfLength: 3.05, halfWidth: 1.1, height: 5.0 },
+  rider: { halfLength: 0.95, halfWidth: 0.3, height: 1.5 },
 };
+
+/** The object that stands for a prime. Past the end of the ladder it is ever-taller container stacks. */
+export function kindForLevel(level: number): ObstacleKind {
+  return OBSTACLE_LADDER[Math.min(OBSTACLE_LADDER.length - 1, primeIndex(level))];
+}
+
+/** How many containers high the stack for a prime is. */
+export function stackHeight(level: number): number {
+  const beyond = primeIndex(level) - (OBSTACLE_LADDER.length - 1);
+  return Math.max(2, Math.min(6, 2 + Math.floor((beyond + 1) / 2)));
+}
 
 export interface Obstacle {
   id: number;
@@ -37,7 +66,7 @@ export interface Obstacle {
   d: number;
   /** its prime */
   level: number;
-  /** how big it is drawn and collides: grows with the prime */
+  /** how big a bang it makes: grows with the prime */
   size: number;
   passed: boolean;
   /** riders only: speed along the road, m/s, and what it is aiming for */
@@ -51,9 +80,9 @@ export interface Obstacle {
   think: number;
 }
 
-/** How big something of a given prime is: 2 is small, large primes are huge. */
+/** How big a bang something of a given prime makes: 2 is slight, large primes are huge. */
 export function sizeForLevel(level: number): number {
-  return 0.8 + 0.75 * Math.min(1, primeIndex(level) / 14);
+  return 0.6 + 0.17 * Math.min(12, primeIndex(level));
 }
 
 export interface SimState {
@@ -263,8 +292,8 @@ function collide(s: SimState, t: Tuning, events: SimEvent[]): void {
     if (o.passed) continue;
     const along = o.d - s.dist;
     const shape = OBSTACLE_SHAPE[o.kind];
-    const reach = t.bikeHalfLength + shape.halfLength * o.size;
-    const width = (t.bikeHalfWidth + Math.min(t.laneWidth * 0.46, shape.halfWidth * o.size)) / t.laneWidth;
+    const reach = t.bikeHalfLength + shape.halfLength;
+    const width = (t.bikeHalfWidth + Math.min(t.laneWidth * 0.46, shape.halfWidth)) / t.laneWidth;
     if (Math.abs(along) < reach) {
       const bike = lanes.findIndex((lane) => Math.abs(o.lane - lane) < width);
       if (bike >= 0) {
@@ -317,7 +346,7 @@ function collide(s: SimState, t: Tuning, events: SimEvent[]): void {
  * Obstacles arrive in rows across the road. Each row blocks some lanes and
  * always leaves at least one open, but the things in a row are staggered so
  * they don't line up exactly. Each gets a prime no bigger than the score at
- * the moment it is created, and is sized to match.
+ * the moment it is created; the prime decides what kind of thing it is.
  */
 function spawnRows(s: SimState, t: Tuning): void {
   while (s.nextRowD < s.dist + t.spawnAhead) {
@@ -327,7 +356,7 @@ function spawnRows(s: SimState, t: Tuning): void {
     for (const lane of lanes) {
       const level = pickLevel(s, t);
       const isRider = s.rows >= t.ridersFromRow && chance(s.rng, t.riderChance);
-      const kind: ObstacleKind = isRider ? 'rider' : pick(s.rng, ['barrel', 'barrel', 'barrier', 'wreck']);
+      const kind: ObstacleKind = isRider ? 'rider' : kindForLevel(level);
       const v = isRider ? range(s.rng, 7, 15) : 0;
       s.obstacles.push({
         id: s.nextId++,

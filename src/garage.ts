@@ -2,6 +2,9 @@
  * Garage: the prime ladder. Twelve primes at a time, each with the bike the
  * game gives it, for working on the generator. Open garage.html; tap or press
  * a key for the next twelve. Add ?from=10 to start at the tenth prime.
+ *
+ * garage.html?obstacles shows the obstacle ladder instead: what stands for
+ * each prime in the road, smallest first, plus an enemy rider.
  */
 import * as THREE from 'three';
 import type { Bike } from './render/bike';
@@ -9,6 +12,9 @@ import { primeColor } from './render/colors';
 import { makeLabel, setLabel } from './render/labels';
 import { bikeForPrime } from './render/view';
 import { nthPrime } from './sim/primes';
+import { Obstacles } from './render/obstacles';
+import { kindForLevel, type Obstacle } from './sim/sim';
+import { makeGlowTexture } from './render/world';
 
 const canvas = document.getElementById('garage') as HTMLCanvasElement;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -26,6 +32,7 @@ rim.position.set(-4, 3, -5);
 scene.add(rim);
 
 const camera = new THREE.OrthographicCamera();
+camera.layers.enable(1); // number labels live on their own layer
 const COLS = 3;
 const ROWS = 4;
 const CELL_W = 4.2;
@@ -78,10 +85,56 @@ function next(): void {
   from += COLS * ROWS;
   populate();
 }
-window.addEventListener('pointerdown', next);
-window.addEventListener('keydown', next);
-window.addEventListener('resize', resize);
+if (!new URLSearchParams(location.search).has('obstacles')) {
+  window.addEventListener('pointerdown', next);
+  window.addEventListener('keydown', next);
+  window.addEventListener('resize', resize);
+}
 
+const showObstacles = new URLSearchParams(location.search).has('obstacles');
+if (showObstacles) {
+  const primes = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 41, 59];
+  const xs: number[] = [];
+  let x = 0;
+  for (const p of primes) {
+    const wide = p >= 17 ? 4.2 : p >= 11 ? 3.2 : 2.2;
+    xs.push(x + wide / 2);
+    x += wide;
+  }
+  xs.push(x + 1.5);
+  const things: Obstacle[] = [...primes, 13].map((level, i) => ({
+    id: i + 1, kind: i === primes.length ? 'rider' : kindForLevel(level), row: 0, lane: i, d: 0, level, size: 1,
+    passed: false, v: 0, targetV: 0, targetLane: i, signal: 0, think: 0,
+  }));
+  document.querySelector('p')!.textContent = 'Obstacle ladder: what stands for each prime, and an enemy rider';
+  const obstacles = new Obstacles(makeGlowTexture());
+  scene.add(obstacles.group);
+  const total = x + 3;
+  const fit = () => {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    renderer.setSize(w, h, false);
+    const scale = Math.max((total * 0.86) / w, 20 / h);
+    camera.left = (-w * scale) / 2;
+    camera.right = (w * scale) / 2;
+    camera.top = (h * scale) / 2;
+    camera.bottom = (-h * scale) / 2;
+    camera.near = -200;
+    camera.far = 200;
+    // Looking from behind and a little to one side, as you meet them on the road.
+    camera.position.set(total / 2 + 14, 9, 26);
+    camera.lookAt(total / 2, 5.5, 0);
+    camera.updateProjectionMatrix();
+  };
+  fit();
+  window.addEventListener('resize', fit);
+  let last = 0;
+  renderer.setAnimationLoop((ms) => {
+    obstacles.update(things, 0, (lane) => xs[lane], Math.min(0.1, (ms - last) / 1000));
+    last = ms;
+    renderer.render(scene, camera);
+  });
+} else {
 populate();
 resize();
 renderer.setAnimationLoop((ms) => {
@@ -90,3 +143,4 @@ renderer.setAnimationLoop((ms) => {
   for (const b of bikes) b.group.rotation.y = turn;
   renderer.render(scene, camera);
 });
+}

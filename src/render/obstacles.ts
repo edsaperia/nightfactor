@@ -1,16 +1,26 @@
 /**
- * Everything in the road: burning barrels, barriers, wrecks and enemy riders.
- * Each is tinted and numbered for its prime, and scaled to match. Models are
- * pooled and reused, and a handful of real lights follow whatever is nearest.
+ * Everything in the road. What a thing is tells you its prime: a traffic cone
+ * is 2, a stack of tyres 3, a burning barrel 5, and so on up through skips,
+ * wrecks, vans, containers and buses to towers of containers. Enemy riders are
+ * the exception: they ride the bike that belongs to their prime.
+ *
+ * Objects keep their natural colours (orange fire, amber hazard lights). Only
+ * the hologram number above each takes its prime's colour. Models are pooled
+ * and reused, and a handful of real lights follow whatever is nearest.
  */
 import * as THREE from 'three';
-import type { Obstacle, ObstacleKind } from '../sim/sim';
+import { OBSTACLE_SHAPE, stackHeight, type Obstacle, type ObstacleKind } from '../sim/sim';
+import { makeRng, pick, range } from '../sim/rng';
 import { generateBike, type Bike } from './bike';
 import { primeColor, primeTier } from './colors';
 import { makeLabel, setHologram } from './labels';
 import { makeGroundGlow } from './world';
 
 const REAL_LIGHTS = 3;
+const FIRE = new THREE.Color(1.0, 0.42, 0.06);
+const FLARE = new THREE.Color(1.0, 0.1, 0.12);
+const AMBER = new THREE.Color(1.0, 0.6, 0.08);
+const CONTAINER_H = 2.5;
 
 const flameVertex = /* glsl */ `
   varying vec2 vUv;
@@ -63,12 +73,15 @@ interface Visual {
   beam: THREE.Mesh;
   glow: THREE.Sprite;
   pool: THREE.Mesh;
-  flames: THREE.ShaderMaterial[];
-  /** bright parts that take the prime's colour */
-  accents: THREE.MeshBasicMaterial[];
-  color: THREE.Color;
+  /** the colour of the light it gives off, and how strongly */
+  light: THREE.Color;
+  lightPower: number;
+  flickers: boolean;
   level: number;
   phase: number;
+  /** container stacks only: the containers, bottom first, and the lamps on top */
+  storeys: THREE.Object3D[];
+  topLamps: THREE.Object3D | null;
   /** riders only */
   bike: Bike | null;
   bikeHolder: THREE.Group | null;
@@ -98,34 +111,82 @@ function makeArrowTexture(): THREE.Texture {
   return tex;
 }
 
+/** Red and white warning chevrons, as on the back of a lorry. */
+function makeChevronTexture(): THREE.Texture {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 32;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#f2f2f2';
+  g.fillRect(0, 0, 128, 32);
+  g.fillStyle = '#e01818';
+  for (let x = -32; x < 160; x += 32) {
+    g.beginPath();
+    g.moveTo(x, 32);
+    g.lineTo(x + 16, 32);
+    g.lineTo(x + 48, 0);
+    g.lineTo(x + 32, 0);
+    g.closePath();
+    g.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 export class Obstacles {
   readonly group = new THREE.Group();
-  private spare: Record<ObstacleKind, Visual[]> = { barrel: [], barrier: [], wreck: [], rider: [] };
+  private spare = new Map<ObstacleKind, Visual[]>();
   private spareBikes = new Map<number, Bike[]>();
   private live = new Map<number, Visual>();
   private lights: THREE.PointLight[] = [];
   private time = { value: 0 };
   private arrowTex = makeArrowTexture();
+  private rng = makeRng(4242);
 
-  // Shared pieces.
+  // Shared shapes.
+  private box = new THREE.BoxGeometry(1, 1, 1);
   private barrelGeo = new THREE.CylinderGeometry(0.44, 0.4, 1.05, 14, 1, true);
   private rimGeo = new THREE.TorusGeometry(0.44, 0.03, 5, 14);
-  private emberGeo = new THREE.CircleGeometry(0.42, 14);
+  private discGeo = new THREE.CircleGeometry(0.42, 14);
+  private coneGeo = new THREE.ConeGeometry(0.2, 0.66, 12, 1, true);
+  private tyreGeo = new THREE.TorusGeometry(0.27, 0.13, 8, 16);
+  private wheelGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.24, 12);
   private flameGeo = new THREE.PlaneGeometry(1.7, 2.0);
-  private boxGeo = new THREE.BoxGeometry(1, 1, 1);
   private beamGeo = new THREE.CylinderGeometry(0.85, 0.06, 1, 10, 1, true);
-  private wheelGeo = new THREE.CylinderGeometry(0.3, 0.3, 0.22, 12);
   private barrierGeo: THREE.ExtrudeGeometry;
+
+  // Shared materials. Things keep their own colours whatever their prime.
   private rust = new THREE.MeshStandardMaterial({ color: 0x3a1d12, roughness: 0.85, metalness: 0.2, side: THREE.DoubleSide });
   private dark = new THREE.MeshStandardMaterial({ color: 0x1c1a1d, roughness: 0.6, metalness: 0.7 });
   private concrete = new THREE.MeshStandardMaterial({ color: 0x6d6a72, roughness: 0.9 });
   private charred = new THREE.MeshStandardMaterial({ color: 0x17140f, roughness: 0.7, metalness: 0.5 });
   private rubber = new THREE.MeshStandardMaterial({ color: 0x0a0a0c, roughness: 0.9 });
+  private coneOrange = new THREE.MeshStandardMaterial({
+    color: 0xff5a10, roughness: 0.6, emissive: 0xff4a00, emissiveIntensity: 0.35, side: THREE.DoubleSide,
+  });
+  private white = new THREE.MeshStandardMaterial({ color: 0xe8e8ee, roughness: 0.5, emissive: 0xffffff, emissiveIntensity: 0.2 });
+  private skipYellow = new THREE.MeshStandardMaterial({ color: 0x9a7a12, roughness: 0.8, metalness: 0.3 });
+  private vanWhite = new THREE.MeshStandardMaterial({ color: 0x9a9aa6, roughness: 0.6, metalness: 0.4 });
+  private busBody = new THREE.MeshStandardMaterial({ color: 0x2c3a4a, roughness: 0.6, metalness: 0.5 });
+  private glass = new THREE.MeshStandardMaterial({ color: 0x06080c, roughness: 0.15, metalness: 0.9 });
+  private containerMats = [0x7a2a1c, 0x1f5a5a, 0x244a7a, 0x8a5a16, 0x4a4a52].map(
+    (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.75, metalness: 0.4 }),
+  );
+  private embers = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.4, 0.06).multiplyScalar(1.6) });
+  private tailRed = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 0.12, 0.1) });
+  private windowGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.1, 0.85, 0.5) });
+  private chevrons = new THREE.MeshBasicMaterial({ map: makeChevronTexture(), color: new THREE.Color(1.15, 1.15, 1.15) });
+  /** hazard lamps: two sets that flash alternately */
+  private blinkA = new THREE.MeshBasicMaterial();
+  private blinkB = new THREE.MeshBasicMaterial();
 
   constructor(private glowTex: THREE.Texture) {
     this.flameGeo.translate(0, 1.0, 0);
     this.beamGeo.translate(0, 0.5, 0);
+    this.coneGeo.translate(0, 0.37, 0);
     this.wheelGeo.rotateZ(Math.PI / 2);
+    this.tyreGeo.rotateX(Math.PI / 2);
     // Road-barrier cross-section, extruded across the lane.
     const shape = new THREE.Shape();
     shape.moveTo(-0.34, 0);
@@ -148,93 +209,158 @@ export class Obstacles {
     }
   }
 
-  private accent(): THREE.MeshBasicMaterial {
-    return new THREE.MeshBasicMaterial({ color: 0xffffff });
-  }
-
-  private addFlame(v: Visual, y: number, scale: number): void {
-    const flame = new THREE.ShaderMaterial({
-      vertexShader: flameVertex,
-      fragmentShader: flameFragment,
-      uniforms: {
-        uTime: this.time,
-        uSeed: { value: Math.random() * 50 },
-        uColor: { value: new THREE.Color(1, 0.4, 0.05) },
-      },
-      transparent: true,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
-    // Two crossed sheets, so the flame has volume from any angle.
-    for (const rot of [0, Math.PI / 2]) {
-      const sheet = new THREE.Mesh(this.flameGeo, flame);
-      sheet.rotation.y = rot;
-      sheet.position.y = y;
-      sheet.scale.setScalar(scale);
-      sheet.renderOrder = 2;
-      v.group.add(sheet);
-    }
-    v.flames.push(flame);
-  }
-
   private make(kind: ObstacleKind): Visual {
     const group = new THREE.Group();
     const glow = new THREE.Sprite(
       new THREE.SpriteMaterial({ map: this.glowTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }),
     );
     const pool = makeGroundGlow(this.glowTex, 0xffffff, 8, 8, 1);
-    const label = makeLabel(1.7);
+    const label = makeLabel(1.9);
     const beam = new THREE.Mesh(
       this.beamGeo,
       new THREE.MeshBasicMaterial({
-        transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+        transparent: true, opacity: 0.08, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
       }),
     );
     const v: Visual = {
-      kind, group, label, beam, glow, pool, flames: [], accents: [], color: new THREE.Color(), level: 0,
-      phase: Math.random() * 10, bike: null, bikeHolder: null, arrow: null, lastLane: 0, lean: 0,
+      kind, group, label, beam, glow, pool, light: AMBER.clone(), lightPower: 22, flickers: false, level: 0,
+      phase: Math.random() * 10, storeys: [], topLamps: null, bike: null, bikeHolder: null, arrow: null,
+      lastLane: 0, lean: 0,
     };
-    const add = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, sx = 1, sy = 1, sz = 1) => {
+
+    /** Add a box (or other shape) at a position, with a size. */
+    const add = (
+      mat: THREE.Material, x: number, y: number, z: number, sx = 1, sy = 1, sz = 1,
+      geo: THREE.BufferGeometry = this.box, parent: THREE.Object3D = group,
+    ) => {
       const m = new THREE.Mesh(geo, mat);
       m.position.set(x, y, z);
       m.scale.set(sx, sy, sz);
-      group.add(m);
+      parent.add(m);
       return m;
     };
+    const flame = (x: number, y: number, z: number, scale: number, color = FIRE) => {
+      const mat = new THREE.ShaderMaterial({
+        vertexShader: flameVertex,
+        fragmentShader: flameFragment,
+        uniforms: { uTime: this.time, uSeed: { value: Math.random() * 50 }, uColor: { value: color.clone() } },
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      // Two crossed sheets, so the flame has volume from any angle.
+      for (const rot of [0, Math.PI / 2]) {
+        const sheet = add(mat, x, y, z, scale, scale, scale, this.flameGeo);
+        sheet.rotation.y = rot;
+        sheet.renderOrder = 2;
+      }
+      v.light = color.clone();
+      v.lightPower = 55;
+      v.flickers = true;
+    };
+    /** A pair of hazard lamps that flash alternately. */
+    const lamps = (halfWidth: number, y: number, z: number, size = 0.16) => {
+      add(this.blinkA, -halfWidth, y, z, size, size, size);
+      add(this.blinkB, halfWidth, y, z, size, size, size);
+    };
+    const wheels = (halfWidth: number, zs: number[], radius = 1) => {
+      for (const x of [-halfWidth, halfWidth]) {
+        for (const z of zs) add(this.rubber, x, 0.34 * radius, z, 1, radius, radius, this.wheelGeo);
+      }
+    };
+    const container = (y: number, parent: THREE.Object3D) => {
+      const mat = pick(this.rng, this.containerMats);
+      const c = new THREE.Group();
+      c.position.y = y;
+      add(mat, 0, CONTAINER_H / 2, 0, 2.2, CONTAINER_H - 0.06, 6.1, this.box, c);
+      // Corrugation: raised ribs along both sides.
+      for (let i = 0; i < 9; i++) {
+        const z = -2.7 + i * 0.675;
+        for (const x of [-1.11, 1.11]) add(mat, x, CONTAINER_H / 2, z, 0.05, CONTAINER_H - 0.4, 0.28, this.box, c);
+      }
+      // Door bars on the end facing you.
+      for (const x of [-0.55, 0.55]) add(this.dark, x, CONTAINER_H / 2, 3.07, 0.06, CONTAINER_H - 0.3, 0.05, this.box, c);
+      parent.add(c);
+      return c;
+    };
 
-    if (kind === 'barrel') {
-      add(this.barrelGeo, this.rust, 0, 0.525, 0);
-      for (const y of [0.3, 0.72, 1.05]) add(this.rimGeo, this.dark, 0, y, 0).rotation.x = Math.PI / 2;
-      const embers = this.accent();
-      v.accents.push(embers);
-      add(this.emberGeo, embers, 0, 0.92, 0).rotation.x = -Math.PI / 2;
-      this.addFlame(v, 0.85, 1);
-      glow.position.y = 1.7;
-      label.position.y = 3.5;
+    let top = OBSTACLE_SHAPE[kind].height;
+    if (kind === 'cone') {
+      add(this.coneOrange, 0, 0, 0, 1, 1, 1, this.coneGeo);
+      add(this.coneOrange, 0, 0.025, 0, 0.5, 0.05, 0.5);
+      add(this.white, 0, 0.36, 0, 0.26, 0.1, 0.26);
+      add(this.blinkA, 0, 0.74, 0, 0.1, 0.1, 0.1);
+      v.lightPower = 12;
+    } else if (kind === 'tyres') {
+      for (let i = 0; i < 3; i++) add(this.rubber, range(this.rng, -0.04, 0.04), 0.13 + i * 0.25, range(this.rng, -0.04, 0.04), 1, 1, 1, this.tyreGeo);
+      // A road flare burning on top.
+      flame(0, 0.7, 0, 0.42, FLARE);
+      v.lightPower = 30;
+      top = 1.5;
+    } else if (kind === 'barrel') {
+      add(this.rust, 0, 0.525, 0, 1, 1, 1, this.barrelGeo);
+      for (const y of [0.3, 0.72, 1.05]) add(this.dark, 0, y, 0, 1, 1, 1, this.rimGeo).rotation.x = Math.PI / 2;
+      add(this.embers, 0, 0.92, 0, 1, 1, 1, this.discGeo).rotation.x = -Math.PI / 2;
+      flame(0, 0.85, 0, 1);
+      top = 2.9;
     } else if (kind === 'barrier') {
-      add(this.barrierGeo, this.concrete, 0, 0, 0);
-      const strip = this.accent();
-      v.accents.push(strip);
-      add(this.boxGeo, strip, 0, 0.62, 0.11, 1.5, 0.1, 0.03);
-      add(this.boxGeo, strip, 0, 0.62, -0.11, 1.5, 0.1, 0.03);
-      for (const x of [-0.62, 0.62]) add(this.boxGeo, strip, x, 1.02, 0, 0.14, 0.2, 0.14);
-      glow.position.y = 1.0;
-      label.position.y = 2.3;
-    } else if (kind === 'wreck') {
-      add(this.boxGeo, this.charred, 0, 0.55, 0, 1.4, 0.5, 3.4);
-      add(this.boxGeo, this.charred, 0, 1.0, 0.2, 1.25, 0.45, 1.7).rotation.x = 0.04;
-      for (const x of [-0.72, 0.72]) for (const z of [-1.1, 1.1]) add(this.wheelGeo, this.rubber, x, 0.3, z);
-      const lamps = this.accent();
-      v.accents.push(lamps);
-      for (const x of [-0.5, 0.5]) add(this.boxGeo, lamps, x, 0.62, 1.71, 0.3, 0.1, 0.03);
-      add(this.boxGeo, lamps, 0, 0.3, 0, 1.2, 0.03, 3.0);
-      this.addFlame(v, 1.1, 1.25);
-      this.addFlame(v, 0.7, 0.8);
-      v.group.children[v.group.children.length - 1].position.z = -1.2;
-      v.group.children[v.group.children.length - 2].position.z = -1.2;
-      glow.position.y = 1.9;
-      label.position.y = 3.9;
+      add(this.concrete, 0, 0, 0, 1, 1, 1, this.barrierGeo);
+      add(this.chevrons, 0, 0.64, 0.105, 1.6, 0.2, 0.02);
+      lamps(0.62, 1.02, 0, 0.17);
+    } else if (kind === 'skip') {
+      add(this.skipYellow, 0, 0.72, 0, 1.7, 1.1, 2.0);
+      add(this.skipYellow, 0, 1.24, 0, 1.78, 0.08, 2.2);
+      for (const z of [-0.9, 0.9]) add(this.dark, 0, 0.1, z, 1.5, 0.2, 0.12);
+      add(this.chevrons, 0, 0.72, 1.01, 1.5, 0.28, 0.02);
+      lamps(0.78, 1.36, 1.0);
+      // Rubbish smouldering inside.
+      add(this.embers, 0, 1.22, 0, 3.4, 4.2, 1, this.discGeo).rotation.x = -Math.PI / 2;
+      flame(0.2, 1.1, -0.2, 0.75);
+      top = 2.7;
+    } else if (kind === 'car') {
+      add(this.charred, 0, 0.6, 0, 1.4, 0.5, 3.4);
+      add(this.charred, 0, 1.02, 0.25, 1.25, 0.42, 1.7);
+      wheels(0.72, [-1.1, 1.1], 0.9);
+      for (const x of [-0.5, 0.5]) add(this.tailRed, x, 0.66, 1.71, 0.3, 0.09, 0.03);
+      flame(0, 1.0, -1.1, 1.25);
+      flame(0.2, 0.9, 0.3, 0.7);
+      top = 3.3;
+    } else if (kind === 'van') {
+      add(this.vanWhite, 0, 1.2, 0.5, 1.8, 1.6, 3.4);
+      add(this.vanWhite, 0, 0.95, -1.7, 1.75, 1.1, 1.0);
+      add(this.glass, 0, 1.45, -1.9, 1.6, 0.5, 0.62);
+      wheels(0.86, [-1.5, 1.4]);
+      add(this.dark, 0, 0.36, 2.22, 1.8, 0.16, 0.06);
+      for (const x of [-0.78, 0.78]) add(this.tailRed, x, 0.62, 2.21, 0.14, 0.34, 0.03);
+      lamps(0.78, 1.82, 2.21, 0.15);
+      add(this.chevrons, 0, 0.62, 2.215, 1.2, 0.2, 0.02);
+    } else if (kind === 'container') {
+      container(0.04, group);
+      add(this.chevrons, 0, 0.5, 3.1, 2.0, 0.34, 0.02);
+      lamps(0.98, CONTAINER_H + 0.12, 2.9, 0.2);
+    } else if (kind === 'bus') {
+      add(this.busBody, 0, 1.65, 0, 2.1, 2.5, 8.5);
+      add(this.glass, 0, 2.05, 0, 2.14, 0.8, 8.0);
+      // A few windows still lit inside.
+      for (let i = 0; i < 6; i++) {
+        if (i % 3 === 1) continue;
+        for (const x of [-1.075, 1.075]) add(this.windowGlow, x, 2.05, -3.2 + i * 1.3, 0.02, 0.6, 0.9);
+      }
+      add(this.windowGlow, 0, 2.2, 4.26, 1.5, 0.7, 0.02);
+      wheels(1.0, [-2.9, 2.6, 3.3], 1.3);
+      for (const x of [-0.85, 0.85]) add(this.tailRed, x, 0.9, 4.26, 0.22, 0.5, 0.03);
+      add(this.chevrons, 0, 0.6, 4.265, 1.7, 0.26, 0.02);
+      flame(0, 2.75, -2.5, 1.5);
+      top = 4.9;
+    } else if (kind === 'stack') {
+      for (let i = 0; i < 6; i++) v.storeys.push(container(0.04 + i * CONTAINER_H, group));
+      add(this.chevrons, 0, 0.5, 3.1, 2.0, 0.34, 0.02);
+      lamps(0.98, 1.6, 3.08, 0.2);
+      v.topLamps = new THREE.Group();
+      add(this.blinkB, -0.98, 0.12, 2.9, 0.2, 0.2, 0.2, this.box, v.topLamps);
+      add(this.blinkA, 0.98, 0.12, 2.9, 0.2, 0.2, 0.2, this.box, v.topLamps);
+      group.add(v.topLamps);
     } else {
       v.bikeHolder = new THREE.Group();
       group.add(v.bikeHolder);
@@ -245,25 +371,34 @@ export class Obstacles {
       v.arrow.visible = false;
       v.arrow.renderOrder = 6;
       group.add(v.arrow);
-      glow.position.y = 0.9;
-      glow.visible = false;
-      label.position.y = 2.6;
+      v.lightPower = 0;
     }
 
+    glow.position.y = Math.min(top, 2.2) * 0.7;
     glow.scale.setScalar(5);
-    // The projector beam runs from the top of the thing up to its number.
-    const beamBase = label.position.y - 1.75;
-    beam.position.y = beamBase;
-    beam.scale.set(1, label.position.y - 0.55 - beamBase, 1);
+    glow.material.color.copy(v.light).multiplyScalar(kind === 'rider' ? 0 : 0.16);
+    (pool.material as THREE.MeshBasicMaterial).color.copy(v.light).multiplyScalar(kind === 'rider' ? 0 : 0.28);
+    (beam.material as THREE.MeshBasicMaterial).color.setRGB(0.5, 0.7, 0.9);
+    this.placeLabel(v, top);
+    // The projector beam under each number is switched off: plain floating digits read cleaner.
+    beam.visible = false;
     group.add(glow, pool, label, beam);
     this.group.add(group);
     return v;
   }
 
+  /** Float the number above something `top` metres tall, with its projector beam. */
+  private placeLabel(v: Visual, top: number): void {
+    v.label.position.y = top + 1.5;
+    v.beam.position.y = top;
+    v.beam.scale.set(1, 0.9, 1);
+  }
+
   private takeBike(prime: number): Bike {
     const spare = this.spareBikes.get(prime);
     if (spare?.length) return spare.pop()!;
-    return generateBike(prime * 31 + 7, { tier: primeTier(prime), neonColor: primeColor(prime).getHex(), hostile: true });
+    // The same machine you would ride for this prime, blacked out.
+    return generateBike(prime, { tier: primeTier(prime), neonColor: primeColor(prime).getHex(), hostile: true });
   }
 
   private release(v: Visual): void {
@@ -276,40 +411,45 @@ export class Obstacles {
       v.bike = null;
     }
     v.level = 0;
-    this.spare[v.kind].push(v);
+    const list = this.spare.get(v.kind) ?? [];
+    list.push(v);
+    this.spare.set(v.kind, list);
   }
 
-  /** Paint an obstacle for its prime. */
+  /** Set an obstacle's number, and anything about it that depends on the number. */
   private setLevel(v: Visual, level: number): void {
     if (v.level === level) return;
     v.level = level;
-    v.color.copy(primeColor(level));
-    for (const f of v.flames) (f.uniforms.uColor.value as THREE.Color).copy(v.color);
-    for (const a of v.accents) a.color.copy(v.color).multiplyScalar(1.8);
-    v.glow.material.color.copy(v.color).multiplyScalar(0.18);
-    (v.pool.material as THREE.MeshBasicMaterial).color.copy(v.color).multiplyScalar(0.3);
-    setHologram(v.label, String(level), v.color);
-    (v.beam.material as THREE.MeshBasicMaterial).color.copy(v.color).multiplyScalar(0.5);
-    if (v.kind === 'rider' && v.bikeHolder) {
+    setHologram(v.label, String(level), primeColor(level));
+    if (v.kind === 'stack') {
+      const high = stackHeight(level);
+      v.storeys.forEach((c, i) => (c.visible = i < high));
+      const top = 0.04 + high * CONTAINER_H;
+      if (v.topLamps) v.topLamps.position.y = top;
+      this.placeLabel(v, top + 0.2);
+    } else if (v.kind === 'rider' && v.bikeHolder) {
       v.bike = this.takeBike(level);
       v.bikeHolder.add(v.bike.group);
-      v.label.position.y = v.bike.height + 1.3;
-      v.beam.position.y = v.bike.height - 0.1;
-      v.beam.scale.set(1, 0.9, 1);
+      this.placeLabel(v, v.bike.height);
     }
   }
 
   /** Match the drawn obstacles to the ones the simulation currently has. */
-  update(obstacles: readonly Obstacle[], dist: number, speed: number, laneToX: (lane: number) => number, dt: number): void {
+  update(obstacles: readonly Obstacle[], dist: number, laneToX: (lane: number) => number, dt: number): void {
     this.time.value += dt;
     const t = this.time.value;
+
+    // Hazard lamps flash in turn.
+    const on = Math.sin(t * 9) > 0;
+    this.blinkA.color.copy(AMBER).multiplyScalar(on ? 3 : 0.25);
+    this.blinkB.color.copy(AMBER).multiplyScalar(on ? 0.25 : 3);
 
     const seen = new Set<number>();
     for (const o of obstacles) {
       seen.add(o.id);
       let v = this.live.get(o.id);
       if (!v) {
-        v = this.spare[o.kind].pop() ?? this.make(o.kind);
+        v = this.spare.get(o.kind)?.pop() ?? this.make(o.kind);
         v.group.visible = true;
         v.lastLane = o.lane;
         v.lean = 0;
@@ -317,16 +457,14 @@ export class Obstacles {
       }
       this.setLevel(v, o.level);
       v.group.position.set(laneToX(o.lane), 0, -(o.d - dist));
-      const flicker = 0.85 + 0.15 * Math.sin(t * 13 + v.phase) * Math.sin(t * 7.3 + v.phase * 2);
+      const flicker = v.flickers ? 0.85 + 0.15 * Math.sin(t * 13 + v.phase) * Math.sin(t * 7.3 + v.phase * 2) : 1;
       v.glow.scale.setScalar(5 * flicker);
+      v.pool.scale.setScalar(flicker);
       // Holograms shimmer, and now and then glitch.
       const glitch = Math.sin(t * 3.1 + v.phase * 7) > 0.985 ? 0.35 : 1;
       v.label.material.opacity = (0.86 + 0.14 * Math.sin(t * 31 + v.phase)) * glitch;
-      v.pool.scale.setScalar(flicker);
 
       if (o.kind === 'rider' && v.bike && v.bikeHolder) {
-        // Riders are bikes, so they are sized by their own generator, not by `size`.
-        v.group.scale.setScalar(1);
         const lateral = dt > 0 ? (o.lane - v.lastLane) / dt : 0;
         v.lastLane = o.lane;
         v.lean += (THREE.MathUtils.clamp(-lateral * 0.25, -0.5, 0.5) - v.lean) * Math.min(1, dt * 10);
@@ -339,8 +477,6 @@ export class Obstacles {
           v.arrow.position.set(dir * 1.25, 1.1, 0);
           v.arrow.material.rotation = dir < 0 ? Math.PI : 0;
         }
-      } else {
-        v.group.scale.setScalar(o.size);
       }
     }
     for (const [id, v] of this.live) {
@@ -350,9 +486,9 @@ export class Obstacles {
       }
     }
 
-    // Real lights go to whatever is nearest the bikes.
+    // Real lights go to whatever lit thing is nearest the bikes.
     const nearest = [...this.live.values()]
-      .filter((v) => v.group.position.z < 8 && v.group.position.z > -90)
+      .filter((v) => v.lightPower > 0 && v.group.position.z < 8 && v.group.position.z > -90)
       .sort((a, b) => Math.abs(a.group.position.z) - Math.abs(b.group.position.z));
     for (let i = 0; i < this.lights.length; i++) {
       const light = this.lights[i];
@@ -362,12 +498,11 @@ export class Obstacles {
         continue;
       }
       const z = v.group.position.z;
-      light.position.set(v.group.position.x, 2.6, z);
-      light.color.copy(v.color);
+      light.position.set(v.group.position.x, 2.6, z + 1.5);
+      light.color.copy(v.light);
       const near = 1 - THREE.MathUtils.smoothstep(Math.abs(z), 45, 90);
-      const flicker = v.flames.length ? 0.8 + 0.2 * Math.sin(t * 17 + v.phase) * Math.sin(t * 9.1 + v.phase) : 0.9;
-      light.intensity = (v.flames.length ? 55 : 30) * near * flicker;
+      const flicker = v.flickers ? 0.8 + 0.2 * Math.sin(t * 17 + v.phase) * Math.sin(t * 9.1 + v.phase) : 0.9;
+      light.intensity = v.lightPower * near * flicker;
     }
-    void speed;
   }
 }

@@ -62,10 +62,7 @@ export function labelTexture(text: string, glow: THREE.Color): THREE.Texture {
   return tex;
 }
 
-/**
- * A hologram number: glowing digits in the given colour, broken by scan lines,
- * on a faint projected plate with corner brackets.
- */
+/** A hologram number: glowing digits in the given colour, broken by scan lines. */
 export function hologramTexture(text: string, color: THREE.Color): THREE.Texture {
   const key = `holo|${text}|${color.getHexString()}`;
   const hit = cache.get(key);
@@ -75,58 +72,35 @@ export function hologramTexture(text: string, color: THREE.Color): THREE.Texture
   c.width = 256;
   c.height = 128;
   const g = c.getContext('2d')!;
-  const bright = `#${color.clone().lerp(new THREE.Color(1, 1, 1), 0.45).getHexString()}`;
+  const bright = `#${color.clone().lerp(new THREE.Color(1, 1, 1), 0.5).getHexString()}`;
   const tint = `#${color.getHexString()}`;
 
-  // Projected plate.
-  const plate = g.createLinearGradient(0, 0, 0, 128);
-  plate.addColorStop(0, 'rgba(4,6,14,0.0)');
-  plate.addColorStop(0.2, 'rgba(4,6,14,0.55)');
-  plate.addColorStop(0.8, 'rgba(4,6,14,0.55)');
-  plate.addColorStop(1, 'rgba(4,6,14,0.0)');
-  g.fillStyle = plate;
-  g.fillRect(18, 6, 220, 116);
-  g.globalAlpha = 0.16;
-  g.fillStyle = tint;
-  g.fillRect(18, 14, 220, 100);
-  g.globalAlpha = 1;
-
-  // Corner brackets.
-  g.strokeStyle = bright;
-  g.lineWidth = 4;
-  g.shadowColor = tint;
-  g.shadowBlur = 10;
-  for (const [x, dx] of [[20, 1], [236, -1]] as const) {
-    for (const [y, dy] of [[14, 1], [114, -1]] as const) {
-      g.beginPath();
-      g.moveTo(x + dx * 22, y);
-      g.lineTo(x, y);
-      g.lineTo(x, y + dy * 18);
-      g.stroke();
-    }
-  }
-
-  // Digits.
-  let px = 92;
+  let px = 108;
   const font = (size: number) => `700 ${size}px ui-monospace, 'SF Mono', Menlo, Consolas, monospace`;
   g.font = font(px);
-  while (g.measureText(text).width > 196 && px > 40) {
+  while (g.measureText(text).width > 228 && px > 40) {
     px -= 6;
     g.font = font(px);
   }
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.shadowBlur = 18;
+  g.lineJoin = 'round';
+  // A thin dark edge keeps the digits readable against bright fire and lamps.
+  g.lineWidth = 7;
+  g.strokeStyle = 'rgba(4,6,14,0.75)';
+  g.strokeText(text, 128, 68);
+  g.shadowColor = tint;
+  g.shadowBlur = 20;
   g.fillStyle = tint;
   g.fillText(text, 128, 68);
-  g.shadowBlur = 6;
+  g.shadowBlur = 8;
   g.fillStyle = bright;
   g.fillText(text, 128, 68);
   g.shadowBlur = 0;
 
-  // Scan lines: thin dark gaps across everything.
+  // Scan lines: thin gaps across the digits.
   g.globalCompositeOperation = 'destination-out';
-  g.fillStyle = 'rgba(0,0,0,0.42)';
+  g.fillStyle = 'rgba(0,0,0,0.5)';
   for (let y = 4; y < 128; y += 6) g.fillRect(0, y, 256, 2);
   g.globalCompositeOperation = 'source-over';
 
