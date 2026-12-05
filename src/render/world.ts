@@ -63,8 +63,8 @@ interface Strip {
 }
 
 /** The barrier along a merge's seam ends in a piece this long, which slopes down to the road over its last SEAM_TAPER metres. */
-const SEAM_END = 40;
-const SEAM_TAPER = 24;
+const SEAM_END = 50;
+const SEAM_TAPER = 36;
 /** A merging road keeps the barrier on its near side until it is this close (metres before the merge), where it is about to touch yours. */
 const JOIN_OPEN = 100;
 
@@ -366,6 +366,8 @@ export class World {
        */
       const followEdge = (mat: THREE.Material, side: number, options: { dashed?: boolean; flat?: boolean; seam?: 'yield' | 'end' } = {}) => {
         const end = options.seam === 'end';
+        // Three.js shares compiled shaders between materials whose onBeforeCompile reads the same: tell the variants apart.
+        mat.customProgramCacheKey = () => `edge:${options.dashed ? 'd' : ''}${options.flat ? 'f' : ''}:${options.seam ?? ''}`;
         mat.onBeforeCompile = (shader) => {
           applyBend(shader);
           Object.assign(shader.uniforms, edges, seam, { uSide: { value: side } });
@@ -468,11 +470,12 @@ export class World {
               float lane = (1.0 - smoothstep(0.07, 0.07 + soft, toLine)) * dash * smoothstep(0.5, 0.9, inside);
               float border = 1.0 - smoothstep(0.07, 0.07 + soft, abs(inside - 0.22));
               float wedge = step(toGore, nearing * nearing * 0.75) * step(0.001, nearing) * step(fract((D + toGore * 2.0) / 3.0), 0.55);
-              // A road coming in to merge is hatched along its near edge, framed by a solid line, until the merge opens.
+              // A road coming in to merge has its nearest lane hatched, and the line beyond it solid, until the
+              // merge opens. (Narrower hatching would hide behind the barrier from the rider's low viewpoint.)
               float nearIn = uSeam.x < 0.0 ? x - edge.x : edge.y - x;
               float closed = uAux * abs(uSeam.x) * step(D, uSeam.y);
-              float hatch = closed * step(nearIn, 1.1) * step(fract((D + nearIn * 2.0) / 3.0), 0.55);
-              float frame = closed * (1.0 - smoothstep(0.07, 0.07 + soft, abs(nearIn - 1.2)));
+              float hatch = closed * step(nearIn, uLaneWidth - 0.3) * step(fract((D + nearIn * 2.0) / 3.0), 0.55);
+              float frame = closed * (1.0 - smoothstep(0.07, 0.07 + soft, abs(nearIn - uLaneWidth)));
               diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.77, 0.68), max(max(lane, wedge), max(hatch, frame)));
               diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.7, 0.15), border * onRoad);
               diffuseColor.rgb *= mix(0.2, 1.0, onRoad);
