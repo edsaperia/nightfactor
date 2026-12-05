@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { swipeToIntent } from '../src/input/input';
 import { factorise, nthPrime, primeCountUpTo, primeIndex } from '../src/sim/primes';
 import {
-  bikeLanes, createState, forkBranches, TOP_LEVEL, kindForLevel, OBSTACLE_LADDER, obstacleHeight, roadAt, roadLaneCount, roadView,
+  bikeLanes, createState, forkBranches, placeRamp, TOP_LEVEL, kindForLevel, OBSTACLE_LADDER, obstacleHeight, roadAt, roadLaneCount, roadView,
   sizeForLevel, stackHeight, step, STEP,
   type Intent, type SimEvent, type SimState,
 } from '../src/sim/sim';
@@ -537,5 +537,151 @@ describe('swipes', () => {
     expect(swipeToIntent(-30, -30)).toEqual({ type: 'shift', delta: 1, side: -1 });
     expect(swipeToIntent(30, 30)).toEqual({ type: 'shift', delta: -1, side: 1 });
     expect(swipeToIntent(-30, 30)).toEqual({ type: 'shift', delta: -1, side: -1 });
+  });
+});
+
+/** Ed's jump ramps (2026-12-05): bikes in the ramp's lane land one number higher. */
+describe('jump ramps', () => {
+  /** The bikes as [number, riders], lead first. */
+  const bikes = (s: SimState) => s.factors.map((f) => [f.p, f.e]);
+  /** Ride until the bikes have passed the ramp and come down again. */
+  const overRamp = (s: SimState) => wait(s, 0.3 + tuning.rampAirTime + 0.2);
+
+  it('changes only the bikes in the ramp lane', () => {
+    const s = quiet(30); // 5-3-2 in lanes 2, 3, 4
+    placeRamp(s, 3, s.dist + 5);
+    const events = overRamp(s);
+    expect(bikes(s)).toEqual([[5, 1], [4, 1], [2, 1]]);
+    expect(s.score).toBe(40);
+    expect(events.filter((e) => e.type === 'jump').length).toBe(1);
+  });
+
+  it('makes 5-3-2 into 6-3-2 = 36 at once when the 5 jumps, and the peak follows', () => {
+    const s = quiet(30);
+    placeRamp(s, 2, s.dist + 5);
+    wait(s, 0.3); // just past the ramp, still in the air
+    expect(s.score).toBe(36);
+    expect(s.peak).toBe(36);
+    expect(bikes(s)).toEqual([[6, 1], [3, 1], [2, 1]]);
+  });
+
+  it('keeps the jumped bike through steps and lane changes, and re-factorises only on a swipe', () => {
+    const s = quiet(30);
+    placeRamp(s, 2, s.dist + 5);
+    overRamp(s);
+    wait(s, 2);
+    step(s, [LEFT], FIXED);
+    wait(s, 0.5);
+    step(s, [RIGHT], FIXED);
+    wait(s, 0.5);
+    expect(bikes(s)).toEqual([[6, 1], [3, 1], [2, 1]]);
+    expect(s.score).toBe(36);
+    step(s, [DOWN], FIXED); // 35 = 7 x 5
+    expect(s.score).toBe(35);
+    expect(bikes(s)).toEqual([[7, 1], [5, 1]]);
+    expect(s.factors.some((f) => f.jumpedFrom !== undefined)).toBe(false);
+  });
+
+  it('lets a 6 smash a 5, and a 7 hit the 6, dividing the score by 6', () => {
+    const s = quiet(30);
+    placeRamp(s, 2, s.dist + 5);
+    overRamp(s);
+    putBarrel(s, 2, 5);
+    let events = wait(s, 0.5);
+    expect(events.some((e) => e.type === 'smash' && e.prime === 6)).toBe(true);
+    expect(s.score).toBe(36);
+    putBarrel(s, 2, 7);
+    events = wait(s, 0.5);
+    const hit = events.find((e) => e.type === 'hit');
+    expect(hit).toMatchObject({ type: 'hit', prime: 6, score: 6, lostBike: true });
+    expect(s.score).toBe(6);
+    expect(bikes(s)).toEqual([[3, 1], [2, 1]]);
+  });
+
+  it('lifts every rider of a pack by one, and a hit still takes one rider', () => {
+    const s = quiet(8); // three 2s in one lane
+    placeRamp(s, s.lead, s.dist + 5);
+    overRamp(s);
+    expect(bikes(s)).toEqual([[3, 3]]);
+    expect(s.score).toBe(27);
+    putBarrel(s, s.lead, 3);
+    wait(s, 0.5);
+    expect(bikes(s)).toEqual([[3, 2]]);
+    expect(s.score).toBe(9);
+  });
+
+  it('adds 1 again on a second jump before any swipe', () => {
+    const s = quiet(30);
+    placeRamp(s, 2, s.dist + 5);
+    overRamp(s);
+    placeRamp(s, 2, s.dist + 5);
+    overRamp(s);
+    expect(bikes(s)).toEqual([[7, 1], [3, 1], [2, 1]]);
+    expect(s.score).toBe(42);
+  });
+
+  it('keeps jumping bikes safe in the air', () => {
+    const s = quiet(30);
+    placeRamp(s, 2, s.dist + 5);
+    wait(s, 0.2);
+    putBarrel(s, 2, 11);
+    const events = wait(s, 0.3);
+    expect(events.some((e) => e.type === 'hit')).toBe(false);
+    expect(s.score).toBe(36);
+  });
+
+  it('puts ramps only away from forks, ramps between levels and merges, with the ramp lane clear', () => {
+    const t = { ...tuning, riderChance: 0.3 };
+    const s = createState(7, t);
+    const forks = new Map<number, { d: number; joinD: number }>();
+    const ramps = new Map<number, { lane: number; d: number }>();
+    for (let i = 0; i < 60 * 600; i++) {
+      s.alive = true; // ride through everything
+      step(s, [], t);
+      if (s.fork) forks.set(s.fork.d, { d: s.fork.d, joinD: s.fork.joinD });
+      for (const r of s.ramps) ramps.set(r.id, r);
+      // Nothing stands in a ramp's lane from 40 m before it to 40 m after it.
+      for (const r of s.ramps) {
+        for (const o of s.obstacles) {
+          if (Math.abs(o.lane - r.lane) < 0.5) expect(o.d < r.d - 40 || o.d > r.d + 40).toBe(true);
+        }
+      }
+    }
+    // About one every 1 to 2 km: a run of several tens of kilometres has plenty, but not one every few hundred metres.
+    const km = s.dist / 1000;
+    expect(ramps.size).toBeGreaterThan(km / 2.5);
+    expect(ramps.size).toBeLessThan(km / 0.9);
+    expect(forks.size).toBeGreaterThan(10);
+    for (const r of ramps.values()) {
+      for (const f of forks.values()) {
+        // Not on the 250 m approach to a fork, nor anywhere from the fork to 120 m past its merge.
+        expect(r.d < f.d - 250 || r.d > f.joinD + 120).toBe(true);
+      }
+    }
+  });
+
+  it('has no ramps when they are switched off', () => {
+    const t = { ...FIXED, ramps: false };
+    const s = createState(7, t);
+    for (let i = 0; i < 60 * 120; i++) {
+      s.alive = true;
+      step(s, [], t);
+    }
+    expect(s.ramps.length).toBe(0);
+  });
+
+  it('gives the same run, ramps and jumps included, for the same seed', () => {
+    const t = { ...tuning, rampMinGap: 150, rampMaxGap: 300, forks: false };
+    const a = createState(99, t);
+    const b = createState(99, t);
+    let jumps = 0;
+    for (let i = 0; i < 60 * 90; i++) {
+      const intents: Intent[] = i % 61 === 0 ? [i % 2 ? RIGHT : LEFT] : i % 173 === 0 ? [UP] : [];
+      a.alive = b.alive = true;
+      jumps += step(a, intents, t).filter((e) => e.type === 'jump').length;
+      step(b, intents, t);
+    }
+    expect(jumps).toBeGreaterThan(0);
+    expect(a).toEqual(b);
   });
 });

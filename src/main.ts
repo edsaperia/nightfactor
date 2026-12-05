@@ -11,7 +11,7 @@ import { setPalette } from './render/colors';
 import { PaletteChooser, PALETTES, paletteById } from './render/palettes';
 import { look, View } from './render/view';
 import { cinematic, smashWeight, type RigSettings } from './render/director';
-import { createState, resetScore, step, STEP, type SimState } from './sim/sim';
+import { createState, placeRamp, resetScore, step, STEP, type SimState } from './sim/sim';
 import { tuning } from './sim/tuning';
 import { Tutorial } from './tutorial';
 import './render/titleFont';
@@ -69,6 +69,13 @@ for (let i = 0; state.dist < skip && i < 100000; i++) {
   state.obstacles = state.obstacles.filter((o) => o.d - state.dist > 40);
   step(state, [], tuning);
 }
+// ?ramp=near stands a jump ramp in the lead bike's lane a little way ahead; ?ramp=often puts one every few hundred metres.
+if (params.get('ramp') === 'often') {
+  tuning.rampMinGap = 300;
+  tuning.rampMaxGap = 500;
+  state.nextRampD = Math.min(state.nextRampD, state.dist + 400);
+}
+if (params.get('ramp') === 'near') placeRamp(state, state.lead, state.dist + 150, tuning);
 let crashedAt = -1;
 
 const view = new View(canvas, tuning, state);
@@ -107,6 +114,7 @@ function holdRoad(): void {
   state.speed = tuning.startSpeed;
   state.nextRowD = state.dist + tuning.spawnAhead + 80;
   state.nextForkD = state.dist + 5000;
+  state.nextRampD = state.dist + 5000;
 }
 /** The game proper begins here, wherever along the road the bikes have got to. */
 function beginRun(announce: boolean): void {
@@ -116,6 +124,7 @@ function beginRun(announce: boolean): void {
   // The first obstacles appear out of the haze, well ahead.
   state.nextRowD = state.dist + 250;
   state.nextForkD = state.dist + tuning.firstForkDist;
+  state.nextRampD = state.dist + tuning.rampFirstDist;
   hud.runStart = state.dist;
   if (announce) hud.showStart();
 }
@@ -334,6 +343,10 @@ async function openPanel(): Promise<void> {
   rules.add(tuning, 'rowGapSeconds', 0.4, 2.5, 0.05);
   rules.add(tuning, 'rowJitter', 0, 12, 0.5);
   rules.add(tuning, 'riderChance', 0, 1, 0.05);
+  rules.add(tuning, 'ramps').name('jump ramps');
+  rules.add(tuning, 'rampMinGap', 100, 4000, 50);
+  rules.add(tuning, 'rampMaxGap', 100, 6000, 50);
+  rules.add(tuning, 'rampAirTime', 0.3, 2, 0.05);
   rules.add({ restart }, 'restart');
   const looks = gui.addFolder('Look');
   looks.add(look, 'bloomStrength', 0, 2, 0.05);

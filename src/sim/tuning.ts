@@ -71,6 +71,22 @@ export const tuning = {
   /** passing an obstacle closer than this (in lanes) counts as a near miss */
   nearMissLanes: 1.2,
 
+  /**
+   * Jump ramps (Ed, 2026-12-05): a ramp stands in one lane, and the bikes in that lane jump and land
+   * one number higher. Switch them off altogether, or set how far apart they are, metres.
+   */
+  ramps: true,
+  rampFirstDist: 900,
+  rampMinGap: 1000,
+  rampMaxGap: 2000,
+  /** seconds a jumping bike is in the air, out of reach of anything in the road */
+  rampAirTime: 0.8,
+  /** metres of the ramp's own lane kept clear of obstacles before and after it */
+  rampClear: 40,
+  /** no ramp this many metres before a fork, nor from the fork to this far past its merge */
+  rampForkClear: 250,
+  rampMergeClear: 120,
+
   /** how quickly the bikes scrub speed after a wipeout, m/s per second */
   crashDecel: 34,
 };
