@@ -1,8 +1,8 @@
 # Battlebike
 
-A lane-runner where your score is a whole number and your bikes are its prime factors.
+A lane-runner where you ride a whole number and your bikes are its prime factors. Your score is the highest number you reach in a run.
 
-- You start on 2. Swipe up for +1, down for -1 (one change every 0.4 s).
+- You start on 2. Swipe up for +1, down for -1 (one change every 0.4 s). The number you are on is shown bottom centre; the score, top left, is the highest you have reached.
 - You ride one bike per different prime in your score, side by side, one lane each: 7 is one bike, 10 is a 5 and a 2, 30 is 5-3-2. Bigger primes are grander bikes.
 - A prime's power is armour: 9 is a 3-bike that can take two hits.
 - Every barrel carries a prime no bigger than your score. A bike smashes barrels below its own prime, and is hit by anything else.

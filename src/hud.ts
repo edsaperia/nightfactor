@@ -4,7 +4,10 @@ import type { SimEvent, SimState } from './sim/sim';
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 export class Hud {
+  /** top left: the highest number reached this run */
   private score = el('score').querySelector('b')!;
+  /** bottom centre: the number you are on now */
+  private number = el('number').querySelector('b')!;
   private dist = el('dist').querySelector('b')!;
   private banner = el('banner');
   private bannerTitle = this.banner.querySelector('h1')!;
@@ -13,6 +16,7 @@ export class Hud {
   private best = 0;
   private lastDist = -1;
   private lastScore = -1;
+  private lastNumber = -1;
 
   constructor() {
     try {
@@ -43,7 +47,7 @@ export class Hud {
     }
     this.bannerTitle.textContent = 'WIPEOUT';
     this.bannerText.innerHTML =
-      `Reached ${state.peak} &middot; ${Math.floor(state.dist)} m<br>` +
+      `Score ${state.peak} &middot; ${Math.floor(state.dist)} m<br>` +
       `${isBest ? 'New best' : `Best ${this.best}`}<br>Tap to ride again`;
     this.banner.classList.add('show');
   }
@@ -75,13 +79,17 @@ export class Hud {
       this.dist.textContent = `${d} m`;
       this.lastDist = d;
     }
-    if (state.score !== this.lastScore) {
-      this.score.textContent = String(state.score);
-      if (this.lastScore >= 0) {
-        this.score.classList.add('pulse');
-        requestAnimationFrame(() => requestAnimationFrame(() => this.score.classList.remove('pulse')));
+    if (state.peak !== this.lastScore) {
+      this.score.textContent = String(state.peak);
+      this.lastScore = state.peak;
+    }
+    if (state.score !== this.lastNumber) {
+      this.number.textContent = String(state.score);
+      if (this.lastNumber >= 0) {
+        this.number.classList.add('pulse');
+        requestAnimationFrame(() => requestAnimationFrame(() => this.number.classList.remove('pulse')));
       }
-      this.lastScore = state.score;
+      this.lastNumber = state.score;
     }
   }
 }

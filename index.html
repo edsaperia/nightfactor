@@ -21,8 +21,13 @@
       }
       .readout b { display: block; font-size: 24px; font-weight: 600; color: #fff; letter-spacing: 0.04em; }
       #score { left: 16px; }
-      #score b { font-size: 46px; line-height: 1.05; transition: transform 0.18s ease-out; transform-origin: left top; }
-      #score b.pulse { transform: scale(1.25); transition: none; }
+      #score b { font-size: 46px; line-height: 1.05; }
+      #number {
+        top: auto; bottom: 22px; left: 0; right: 0; text-align: center;
+        text-shadow: 0 0 10px rgba(0, 0, 0, 0.9), 0 0 8px rgba(0, 220, 255, 0.8);
+      }
+      #number b { font-size: 54px; line-height: 1.05; transition: transform 0.18s ease-out; }
+      #number b.pulse { transform: scale(1.25); transition: none; }
       #dist { right: 16px; text-align: right; }
       #banner {
         position: absolute; left: 0; right: 0; top: 34%; text-align: center;
@@ -43,6 +48,7 @@
       <div id="flash"></div>
       <div id="score" class="readout">Score<b>2</b></div>
       <div id="dist" class="readout">Distance<b>0 m</b></div>
+      <div id="number" class="readout"><b>2</b></div>
       <div id="banner"><h1></h1><p></p></div>
     </div>
     <script type="module" src="/src/main.ts"></script>
