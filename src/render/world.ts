@@ -15,6 +15,14 @@ import { itemHash, itemSigned, lampGlow, lampLook, MARKING_GLSL, NEON_GLSL, plac
 export const NO_REFLECT = 1;
 /** How finely long things are cut up along the road, so they can follow its curve. */
 const ALONG = 110;
+/**
+ * How finely wide flat things are cut up across the road, in metres. The bend is
+ * worked out at each corner and stretched straight between them, and when the
+ * camera looks across the road (the wipeout shot) one triangle can span very
+ * different distances: a 600 m ground cut only at its edges bulged up through the
+ * road, 5 cm above it, and hid it. Cut this finely, it stays within millimetres.
+ */
+const ACROSS = 8;
 
 export const palette = {
   night: 0x08040f,
@@ -311,7 +319,7 @@ export class World {
 
     // Ground beyond the barriers.
     const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(600, this.roadLength, 1, ALONG),
+      new THREE.PlaneGeometry(600, this.roadLength, Math.ceil(600 / ACROSS), ALONG),
       new THREE.MeshBasicMaterial({ color: 0x040208 }),
     );
     ground.rotation.x = -Math.PI / 2;
@@ -495,7 +503,8 @@ export class World {
             #include <opaque_fragment>`);
       };
       // Side roads drift outward, so their surface is cut from a wider sheet.
-      const road = new THREE.Mesh(new THREE.PlaneGeometry(fullWidth + (main ? 0 : 30), this.roadLength, 1, ALONG), roadMat);
+      const roadWidth = fullWidth + (main ? 0 : 30);
+      const road = new THREE.Mesh(new THREE.PlaneGeometry(roadWidth, this.roadLength, Math.ceil(roadWidth / ACROSS), ALONG), roadMat);
       road.layers.set(NO_REFLECT);
       road.rotation.x = -Math.PI / 2;
       road.position.z = roadZ;
