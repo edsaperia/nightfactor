@@ -14,6 +14,7 @@ import { cinematic, smashWeight, type RigSettings } from './render/director';
 import { createState, resetScore, step, STEP, type SimState } from './sim/sim';
 import { tuning } from './sim/tuning';
 import { Tutorial } from './tutorial';
+import './render/titleFont';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 
