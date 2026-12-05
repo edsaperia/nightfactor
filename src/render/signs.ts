@@ -58,14 +58,14 @@ const MATH_ROAD = ['Re(s) = ½', '½ + it', '∞', 'ζ(s)', '质数 π'];
 /** Big screens, a line at a time. */
 const MATH_SCREEN: string[][] = [
   ['ζ(s) =', '!{Σ} 1/n^{s}'],
-  ['ζ(s) =', '!{∏}_{p} (1 − p^{−s})^{−1}'],
+  ['ζ(s) =', '!{∏}_{p}', '(1 − p^{−s})^{−1}'],
   ['π(x) ~', 'x / ln x'],
   ['ζ(½ + it)', '= 0'],
-  ['ρ_{1} = ½ +', '14.134725… i'],
+  ['ρ_{1} =', '½ + i ×', '14.134725…'],
   ['e^{iπ}', '+ 1 = 0'],
   ['黎曼', 'ζ(s)'],
   ['质数', 'π(x)'],
-  ['Re(s) = ½'],
+  ['Re(s)', '= ½'],
 ];
 
 /** For the symbols: a bold sans with Greek and mathematical operators on each platform, then whatever the system falls back to. */
@@ -409,13 +409,15 @@ function mathScreenText(lines: string[], r: Rng): THREE.Texture {
   c.height = 512;
   const g = c.getContext('2d')!;
   g.fillStyle = '#ffffff';
-  // One size for every line: the largest at which the longest fits.
-  const widest = Math.max(...lines.map((l) => layoutMath(g, l, 100).width));
-  const size = Math.min(150, (100 * 232) / widest, 440 / (lines.length * 1.25));
-  const step = size * 1.25;
+  // Each line as large as it fits, so a long line doesn't shrink the rest, but none more than half as large again as the smallest.
+  const fits = lines.map((l) => (100 * 232) / layoutMath(g, l, 100).width);
+  const cap = Math.min(150, 440 / (lines.length * 1.25), Math.min(...fits) * 1.5);
+  const sizes = fits.map((f) => Math.min(cap, f));
+  let y = 256 - (sizes.reduce((a, b) => a + b, 0) * 1.25) / 2;
   lines.forEach((line, i) => {
-    const layout = layoutMath(g, line, size);
-    paintMath(g, layout, (256 - layout.width) / 2, 256 + (i - (lines.length - 1) / 2) * step + size * 0.36, r);
+    const layout = layoutMath(g, line, sizes[i]);
+    y += sizes[i] * 1.25;
+    paintMath(g, layout, (256 - layout.width) / 2, y - sizes[i] * 0.27, r);
   });
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
