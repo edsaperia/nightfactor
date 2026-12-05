@@ -135,6 +135,8 @@ const STAGGER_JITTER = 0.007;
 const STAGGER_PULL = 55;
 /** on the crane-up at the top of a climb, the focus pulls out this far (metres): the city below */
 const CRANE_FOCUS = 160;
+/** the most depth-of-field blur at the lead bike's usual focus, as a radius in screen heights */
+const DOF_MAX = 0.0025;
 /**
  * how much of the formation's own speed a following bike matches outright: below 1, so it is still
  * a little behind when the line stops and eases in rather than running past its lane
@@ -1021,6 +1023,8 @@ export class View {
   private leadDepth = 8;
   private forward = new THREE.Vector3();
   private horizonPoint = new THREE.Vector3();
+  /** how far the crane-up has pulled the focus out, 0..1 */
+  private craneFocus = 0;
 
   /** distance from the camera, along its view, to a point (metres) */
   private depthOf(x: number, y: number, z: number): number {
@@ -1051,6 +1055,7 @@ export class View {
     }
     // The crane-up: out to the city below, as far as the camera has risen.
     const crane = this.director.crane * Math.min(1, amount) * Math.min(1, pullK);
+    this.craneFocus = crane;
     if (crane > 0) target = Math.exp(THREE.MathUtils.lerp(Math.log(target), Math.log(CRANE_FOCUS), crane));
     // Eased, but quickly: a pull should read as a pull, not a cut.
     this.focus = Math.exp(THREE.MathUtils.lerp(Math.log(this.focus), Math.log(target), Math.min(1, dt * 14)));
@@ -1319,6 +1324,10 @@ export class View {
     const dof = this.lens.enabled ? Math.max(0, look.dof) : 0;
     lens.uDof.value = dof;
     lens.uFocus.value = this.focus;
+    // As with a real lens, focusing closer blurs the rest more: a near-miss pull reads as a pull.
+    lens.uDofMax.value = DOF_MAX * THREE.MathUtils.clamp(this.leadDepth / this.focus, 1, 2.5);
+    // On the crane-up the bikes, now nearer than the focus, go fully soft.
+    lens.uNearScale.value = 0.6 + 0.4 * this.craneFocus;
     lens.uGuard.value.set(this.leadDepth + 2.5, Math.max(this.leadDepth + 4, look.dofClear));
     lens.uCamNear.value = this.camera.near;
     lens.uCamFar.value = this.camera.far;
