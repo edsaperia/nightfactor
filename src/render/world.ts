@@ -4,6 +4,7 @@
  */
 import * as THREE from 'three';
 import { makeRng, pick, range, chance } from '../sim/rng';
+import type { RoadSegment } from '../sim/sim';
 import type { Tuning } from '../sim/tuning';
 import { applyBend, BEND_START } from './bend';
 
@@ -28,6 +29,21 @@ const LAMP_SPACING = 34;
 const LAMP_COUNT = 10;
 const LAMP_HEIGHT = 7.5;
 const STREET_LIGHTS = 3;
+/** The road's edges are baked into a strip of samples that shaders read. */
+const EDGE_SAMPLES = 256;
+const EDGE_BEHIND = 40;
+const EDGE_SPAN = 440;
+/** A lane tapers in or out over this many metres. */
+const TAPER = 70;
+
+const EDGE_GLSL = /* glsl */ `
+  uniform sampler2D tEdges;
+  uniform float uEdgeDist;
+  /** x of the road's left and right edge, D metres along the road. */
+  vec2 roadEdges(float D) {
+    return texture2D(tEdges, vec2((D - uEdgeDist + ${EDGE_BEHIND.toFixed(1)}) / ${EDGE_SPAN.toFixed(1)}, 0.5)).rg;
+  }
+`;
 const FAR_SPACING = 70;
 const FAR_COUNT = 9;
 const GANTRY_SPACING = LAMP_SPACING * 5;
@@ -70,8 +86,9 @@ export function makeGroundGlow(tex: THREE.Texture, color: number, w: number, l: 
   return mesh;
 }
 
-function makeRoadTexture(laneCount: number): THREE.Texture {
-  const w = 1024;
+/** Asphalt grain. Lane markings are painted by the road shader, since lanes come and go. */
+function makeRoadTexture(): THREE.Texture {
+  const w = 512;
   const h = 512;
   const c = document.createElement('canvas');
   c.width = w;
@@ -79,38 +96,15 @@ function makeRoadTexture(laneCount: number): THREE.Texture {
   const g = c.getContext('2d')!;
   g.fillStyle = '#17161c';
   g.fillRect(0, 0, w, h);
-  // Asphalt grain.
   const r = makeRng(7);
-  for (let i = 0; i < 9000; i++) {
+  for (let i = 0; i < 7000; i++) {
     const s = range(r, 0, 1);
     g.fillStyle = `rgba(${s > 0.5 ? 255 : 0},${s > 0.5 ? 255 : 0},${s > 0.5 ? 255 : 0},${range(r, 0.02, 0.07)})`;
     g.fillRect(range(r, 0, w), range(r, 0, h), range(r, 1, 3), range(r, 1, 4));
   }
-  // Worn tyre lines down the middle of each lane.
-  const margin = 28; // pixels of shoulder each side
-  const laneW = (w - margin * 2) / laneCount;
-  for (let i = 0; i < laneCount; i++) {
-    const x = margin + laneW * (i + 0.5);
-    const grad = g.createLinearGradient(x - laneW * 0.3, 0, x + laneW * 0.3, 0);
-    grad.addColorStop(0, 'rgba(0,0,0,0)');
-    grad.addColorStop(0.5, 'rgba(0,0,0,0.28)');
-    grad.addColorStop(1, 'rgba(0,0,0,0)');
-    g.fillStyle = grad;
-    g.fillRect(x - laneW * 0.3, 0, laneW * 0.6, h);
-  }
-  // Dashed lane lines: one dash per tile.
-  g.fillStyle = '#d9d2b8';
-  for (let i = 1; i < laneCount; i++) {
-    const x = margin + laneW * i;
-    g.fillRect(x - 3, h * 0.12, 6, h * 0.36);
-  }
-  // Solid edge lines.
-  g.fillStyle = '#e8c15a';
-  g.fillRect(margin - 4, 0, 7, h);
-  g.fillRect(w - margin - 3, 0, 7, h);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.anisotropy = 8;
   return tex;
@@ -208,6 +202,12 @@ export class World {
   readonly group = new THREE.Group();
   private roadTex: THREE.Texture;
   private roadMat!: THREE.MeshStandardMaterial;
+  private edgeData = new Uint16Array(EDGE_SAMPLES * 2);
+  /** uniforms describing where the road's edges are, shared by road, barriers and strips */
+  private edges = {
+    tEdges: { value: null as THREE.DataTexture | null },
+    uEdgeDist: { value: 0 },
+  };
   /** uniforms for the wet-road reflection; the view fills these in */
   readonly wet = {
     tMirror: { value: null as THREE.Texture | null },
@@ -226,20 +226,50 @@ export class World {
   private buildingCount = 16;
   readonly roadHalfWidth: number;
 
-  constructor(readonly laneCount: number, t: Tuning, readonly glowTex: THREE.Texture) {
-    const roadWidth = laneCount * t.laneWidth;
-    // The texture has a small shoulder each side of the lanes.
-    const texMargin = 28 / 1024;
-    const fullWidth = roadWidth / (1 - texMargin * 2);
+  /**
+   * @param laneCount the most lanes the road can ever have: the scenery is
+   *   built round a corridor this wide, and the road moves about inside it
+   */
+  constructor(readonly laneCount: number, private t: Tuning, readonly glowTex: THREE.Texture) {
+    const fullWidth = laneCount * t.laneWidth + 1.4;
     this.roadHalfWidth = fullWidth / 2;
 
+    const edgeTex = new THREE.DataTexture(this.edgeData, EDGE_SAMPLES, 1, THREE.RGFormat, THREE.HalfFloatType);
+    edgeTex.magFilter = edgeTex.minFilter = THREE.LinearFilter;
+    this.edges.tEdges.value = edgeTex;
+
+    /** Make a long thing follow one edge of the road (side -1 left, 1 right). */
+    const followEdge = (mat: THREE.Material, side: number, dashed = false) => {
+      mat.onBeforeCompile = (shader) => {
+        applyBend(shader);
+        Object.assign(shader.uniforms, this.edges, { uSide: { value: side } });
+        shader.vertexShader = shader.vertexShader
+          .replace('void main() {', `${EDGE_GLSL}\nuniform float uSide;\nvarying float vEdgeD;\nvoid main() {`)
+          .replace('#include <begin_vertex>', `#include <begin_vertex>
+            vEdgeD = uEdgeDist - (modelMatrix * vec4(transformed, 1.0)).z;
+            vec2 edgeX = roadEdges(vEdgeD);
+            transformed.x += uSide < 0.0 ? edgeX.x : edgeX.y;`);
+        if (dashed) {
+          // Break the neon strip into dashes, so it flickers past at speed.
+          shader.fragmentShader = shader.fragmentShader
+            .replace('void main() {', 'varying float vEdgeD;\nvoid main() {')
+            .replace('#include <map_fragment>', `#include <map_fragment>
+              diffuseColor.rgb *= 0.3 + 0.7 * step(fract(vEdgeD / 7.0), 0.72);`);
+        }
+      };
+      return mat;
+    };
+
     // Road.
-    this.roadTex = makeRoadTexture(laneCount);
-    this.roadTex.repeat.set(1, this.roadLength / ROAD_TILE);
+    this.roadTex = makeRoadTexture();
+    this.roadTex.repeat.set(fullWidth / ROAD_TILE, this.roadLength / ROAD_TILE);
     this.roadMat = new THREE.MeshStandardMaterial({ map: this.roadTex, roughness: 0.5, metalness: 0.1 });
     this.roadMat.onBeforeCompile = (shader) => {
       applyBend(shader);
-      Object.assign(shader.uniforms, this.wet);
+      Object.assign(shader.uniforms, this.wet, this.edges, {
+        uLaneWidth: { value: t.laneWidth },
+        uLaneCentre: { value: (laneCount - 1) / 2 },
+      });
       shader.vertexShader = shader.vertexShader
         .replace('void main() {', `uniform mat4 uMirrorView;\nvarying vec4 vMirror;\nvarying vec3 vRoadWorld;\nvoid main() {`)
         .replace('#include <project_vertex>', `#include <project_vertex>
@@ -250,9 +280,13 @@ export class World {
           mirrorMv.xy += uBend * mirrorDepth * mirrorDepth;
           vMirror = projectionMatrix * mirrorMv;`);
       shader.fragmentShader = shader.fragmentShader
-        .replace('void main() {', `uniform sampler2D tMirror;
+        .replace('void main() {', `${EDGE_GLSL}
+          uniform sampler2D tMirror;
           uniform float uWet;
           uniform float uRoadDist;
+          uniform float uLaneWidth;
+          uniform float uLaneCentre;
+          float onRoad = 1.0;
           varying vec4 vMirror;
           varying vec3 vRoadWorld;
           float wetHash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
@@ -263,27 +297,50 @@ export class World {
                        mix(wetHash(i + vec2(0.0, 1.0)), wetHash(i + vec2(1.0, 1.0)), f.x), f.y);
           }
           void main() {`)
+        .replace('#include <map_fragment>', `#include <map_fragment>
+          {
+            // Paint the road: where it is, its lane lines, and warning hatching where a lane is about to end.
+            float D = uRoadDist - vRoadWorld.z;
+            float x = vRoadWorld.x;
+            vec2 edge = roadEdges(D);
+            vec2 edgeAhead = roadEdges(D + 170.0);
+            float inside = min(x - edge.x, edge.y - x);
+            float soft = max(0.03, fwidth(x) * 1.2);
+            onRoad = smoothstep(-soft, soft, inside);
+            float lanePos = x / uLaneWidth + uLaneCentre + 0.5;
+            float toLine = abs(fract(lanePos + 0.5) - 0.5) * uLaneWidth;
+            float dash = step(fract(D / 9.0), 0.4);
+            float lane = (1.0 - smoothstep(0.07, 0.07 + soft, toLine)) * dash * smoothstep(0.5, 0.9, inside);
+            float border = 1.0 - smoothstep(0.07, 0.07 + soft, abs(inside - 0.22));
+            float closing = 1.0 - step(edgeAhead.x, x) * step(x, edgeAhead.y);
+            float hatch = closing * step(fract((x * 1.0 + D * 0.5) / 2.2), 0.4);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.77, 0.68), lane);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.7, 0.15), max(border, hatch * 0.85) * onRoad);
+            diffuseColor.rgb *= mix(0.2, 1.0, onRoad);
+          }`)
         .replace('#include <opaque_fragment>', `
           if (uWet > 0.0) {
             vec2 roadXZ = vec2(vRoadWorld.x, vRoadWorld.z - uRoadDist);
             vec2 muv = vMirror.xy / vMirror.w * 0.5 + 0.5;
             // Ripple the surface, then smear the reflection toward the viewer.
-            float ripple = wetNoise(roadXZ * 2.3) - 0.5;
-            muv.x += ripple * 0.012;
+            // The ripple is broad and gentle: fine ripples strobe as the road rushes past.
+            float ripple = wetNoise(roadXZ * 0.45) - 0.5;
+            muv.x += ripple * 0.006;
             vec3 refl = vec3(0.0);
             float total = 0.0;
-            float jitter = wetHash(gl_FragCoord.xy + fract(uRoadDist));
-            for (int i = 0; i < 6; i++) {
+            // A fixed dither (it never changes frame to frame) hides the steps between samples.
+            float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+            for (int i = 0; i < 8; i++) {
               float k = float(i) + jitter;
-              float w = 1.0 - k * 0.15;
-              refl += texture2D(tMirror, muv + vec2(ripple * 0.004 * k, k * 0.012)).rgb * w;
+              float w = 1.0 - k * 0.11;
+              refl += texture2D(tMirror, muv + vec2(0.0, k * 0.009)).rgb * w;
               total += w;
             }
             refl /= total;
             float facing = clamp(dot(normalize(vNormal), normalize(vViewPosition)), 0.0, 1.0);
             float fresnel = 0.06 + 0.94 * pow(1.0 - facing, 2.2);
             float puddle = mix(0.35, 1.0, smoothstep(0.38, 0.62, wetNoise(roadXZ * 0.11) * 0.7 + wetNoise(roadXZ * 0.37) * 0.3));
-            outgoingLight += refl * fresnel * puddle * uWet;
+            outgoingLight += refl * fresnel * puddle * uWet * mix(0.25, 1.0, onRoad);
           }
           #include <opaque_fragment>`);
     };
@@ -305,19 +362,25 @@ export class World {
 
     // Barriers with a neon strip each side.
     const barrierGeo = new THREE.BoxGeometry(0.5, 1.0, this.roadLength, 1, 1, ALONG);
-    const barrierMat = new THREE.MeshStandardMaterial({ color: 0x2a2833, roughness: 0.8 });
+
     const stripGeo = new THREE.BoxGeometry(0.06, 0.1, this.roadLength, 1, 1, ALONG);
     for (const side of [-1, 1]) {
-      const barrier = new THREE.Mesh(barrierGeo, barrierMat);
-      barrier.position.set(side * (this.roadHalfWidth + 0.25), 0.5, road.position.z);
-      this.group.add(barrier);
-      const color = new THREE.Color(side < 0 ? palette.cyan : palette.magenta).multiplyScalar(1.6);
-      const strip = new THREE.Mesh(stripGeo, new THREE.MeshBasicMaterial({ color }));
-      strip.position.set(side * (this.roadHalfWidth - 0.02), 0.8, road.position.z);
-      this.group.add(strip);
+      // Each of these is built on the centre line and pushed out to the road's edge by its shader.
+      const barrier = new THREE.Mesh(
+        barrierGeo,
+        followEdge(new THREE.MeshStandardMaterial({ color: 0x2a2833, roughness: 0.8 }), side),
+      );
+      barrier.position.set(side * 0.25, 0.5, road.position.z);
+      const color = new THREE.Color(side < 0 ? palette.cyan : palette.magenta).multiplyScalar(1.9);
+      const strip = new THREE.Mesh(stripGeo, followEdge(new THREE.MeshBasicMaterial({ color }), side, true));
+      strip.position.set(side * -0.02, 0.8, road.position.z);
       const wash = makeGroundGlow(this.glowTex, side < 0 ? palette.cyan : palette.magenta, 5, this.roadLength, 0.16, ALONG);
-      wash.position.set(side * this.roadHalfWidth, 0.02, road.position.z);
-      this.group.add(wash);
+      followEdge(wash.material as THREE.Material, side);
+      wash.position.set(0, 0.02, road.position.z);
+      for (const m of [barrier, strip, wash]) {
+        m.frustumCulled = false;
+        this.group.add(m);
+      }
     }
 
     // Streetlights: bright lamp heads and painted pools of light. Only a few
@@ -490,8 +553,39 @@ export class World {
     this.group.removeFromParent();
   }
 
-  update(dist: number): void {
-    // Scroll the road markings.
+  /** Work out where the road's edges are for the stretch in view, for the shaders. */
+  private bakeEdges(road: readonly RoadSegment[], dist: number): void {
+    const centre = (this.laneCount - 1) / 2;
+    const smooth = (a: number, b: number, v: number) => {
+      const k = Math.max(0, Math.min(1, (v - a) / (b - a)));
+      return k * k * (3 - 2 * k);
+    };
+    for (let i = 0; i < EDGE_SAMPLES; i++) {
+      const D = dist - EDGE_BEHIND + (i / (EDGE_SAMPLES - 1)) * EDGE_SPAN;
+      let left = road[0].left;
+      let right = road[0].right;
+      for (let k = 1; k < road.length; k++) {
+        const c = road[k];
+        // A lane that ends tapers away after the point where it closes;
+        // a lane that opens widens out before the point where it can be used.
+        const narrowing = c.left > left || c.right < right;
+        const f = narrowing ? smooth(c.d, c.d + TAPER, D) : smooth(c.d - TAPER, c.d, D);
+        left += (c.left - left) * f;
+        right += (c.right - right) * f;
+      }
+      this.edgeData[i * 2] = THREE.DataUtils.toHalfFloat((left - 0.5 - centre - this.laneOrigin) * this.t.laneWidth);
+      this.edgeData[i * 2 + 1] = THREE.DataUtils.toHalfFloat((right + 0.5 - centre - this.laneOrigin) * this.t.laneWidth);
+    }
+    this.edges.tEdges.value!.needsUpdate = true;
+    this.edges.uEdgeDist.value = dist;
+  }
+
+  /** Lane number of the leftmost lane of the corridor (set by the view for each run). */
+  laneOrigin = 0;
+
+  update(dist: number, road: readonly RoadSegment[]): void {
+    this.bakeEdges(road, dist);
+    // Scroll the asphalt.
     this.roadTex.offset.y = (dist / ROAD_TILE) % 1;
 
     for (let i = 0; i < this.lamps.length; i++) {

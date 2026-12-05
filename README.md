@@ -6,7 +6,9 @@ A lane-runner where you ride a whole number and your bikes are its prime factors
 - You ride one bike per different prime in your score, side by side, one lane each: 7 is one bike, 10 is a 5 and a 2, 30 is 5-3-2. Bigger primes are grander bikes.
 - A prime's power is armour: 9 is a 3-bike that can take two hits.
 - Everything in the road carries a prime no bigger than your score, shown as a hologram above it. A bike smashes anything below its own prime, and is hit by anything else.
-- What a thing is tells you its prime, and they get bigger as the prime does: 2 traffic cone, 3 tyre stack with a flare, 5 burning barrel, 7 concrete barrier, 11 skip, 13 burning car, 17 van, 19 shipping container, 23 bus, then container stacks from 29 up, growing taller.
+- What a thing is tells you its prime, and each stands taller than the one before:
+  2 traffic cone, 3 tyre stack with a flare, 5 burning barrel, 7 concrete barrier, 11 skip, 13 burning car, 17 van, 19 shipping container, 23 bus, 29 fuel tanker, 31 car transporter, 37 two containers stacked, 41 three stacked, 43 crane, 47 walker, 53 billboard, 59 five containers stacked, 61 rocket, and from 67 up city spires that keep growing.
+- The road starts with five lanes. Every kilometre or so a lane is added or taken away at one edge, never fewer than four or more than seven. A lane about to end is hatched in yellow; when it ends you are pushed across, and if your formation no longer fits, the bikes left off the edge are lost.
 - Enemy riders can carry any prime. Each rides the bike that belongs to its prime, blacked out. They travel your way, more slowly; they speed up, drop back and change lane, indicating first.
 - A hit divides your score by that bike's prime. The other bikes close ranks and ride on. Reaching 1 leaves no bikes: wipeout.
 
@@ -74,7 +76,7 @@ Lighting is deliberately cheap. Most light is faked with bright materials, soft 
 
 The wet road is a real reflection: the scene is drawn a second time, upside down and at half size, and smeared into the road surface. It is the most expensive effect, so it is the first thing switched off if the frame rate drops (`quality` in the debug panel).
 
-The road is not fixed at five lanes. The state holds the road's left and right edge as lane numbers, formations are kept inside them, and the scenery is built for whatever count it finds (`laneCount` in `tuning.ts`, or `?lanes=`). Lanes do not yet change during a run.
+The road is a list of stretches, each with a left and right edge given as lane numbers (`state.road`). Formations and obstacles are kept inside whatever stretch they are on. `laneCount`, `minLanes` and `maxLanes` in `tuning.ts` set where it starts and how far it can change (`?lanes=` sets the start). The scenery is built round the widest the road can get, and the road surface, markings and barriers are drawn by shaders that follow the edges.
 
-Each prime always gets the same bike: the prime is the generator's seed, and its place in the list of primes sets how large and elaborate the bike is.
+Each prime always gets the same bike: the prime is the generator's seed, and its place in the list of primes sets its class. There are five classes: scooter (2, 3), street bike (5, 7, 11), long low cruiser (13, 17, 19), enclosed superbike (23 to 37) and titan (41 and up). A prime's power shows as layers of armour plating, and the bikes of a formation are joined by beams of light.
 

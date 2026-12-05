@@ -9,7 +9,7 @@
  * and reused, and a handful of real lights follow whatever is nearest.
  */
 import * as THREE from 'three';
-import { OBSTACLE_SHAPE, stackHeight, type Obstacle, type ObstacleKind } from '../sim/sim';
+import { obstacleHeight, OBSTACLE_SHAPE, stackHeight, type Obstacle, type ObstacleKind } from '../sim/sim';
 import { makeRng, pick, range } from '../sim/rng';
 import { generateBike, type Bike } from './bike';
 import { primeColor, primeTier } from './colors';
@@ -111,6 +111,43 @@ function makeArrowTexture(): THREE.Texture {
   return tex;
 }
 
+/** A glowing advertisement in made-up glyphs, for the billboard. */
+function makeAdTexture(): THREE.Texture {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 384;
+  const g = c.getContext('2d')!;
+  const grad = g.createLinearGradient(0, 0, 0, 384);
+  grad.addColorStop(0, '#ff2bd6');
+  grad.addColorStop(0.55, '#5a2bff');
+  grad.addColorStop(1, '#00e5ff');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 128, 384);
+  g.fillStyle = 'rgba(8,4,20,0.82)';
+  g.fillRect(8, 8, 112, 368);
+  const r = makeRng(31337);
+  g.strokeStyle = '#ffffff';
+  g.lineWidth = 9;
+  g.lineCap = 'square';
+  for (let i = 0; i < 4; i++) {
+    const top = 36 + i * 84;
+    for (let k = 0; k < 5; k++) {
+      const x1 = Math.floor(range(r, 0, 3));
+      const y1 = Math.floor(range(r, 0, 3));
+      const across = range(r, 0, 1) < 0.5;
+      const x2 = across ? Math.floor(range(r, 0, 3)) : x1;
+      const y2 = across ? y1 : Math.floor(range(r, 0, 3));
+      g.beginPath();
+      g.moveTo(30 + x1 * 34, top + y1 * 26);
+      g.lineTo(30 + x2 * 34, top + y2 * 26);
+      g.stroke();
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 /** Red and white warning chevrons, as on the back of a lorry. */
 function makeChevronTexture(): THREE.Texture {
   const c = document.createElement('canvas');
@@ -155,6 +192,12 @@ export class Obstacles {
   private flameGeo = new THREE.PlaneGeometry(1.7, 2.0);
   private beamGeo = new THREE.CylinderGeometry(0.85, 0.06, 1, 10, 1, true);
   private barrierGeo: THREE.ExtrudeGeometry;
+  /** a drum lying along the road, one metre long and one across */
+  private drumGeo = new THREE.CylinderGeometry(0.5, 0.5, 1, 18);
+  /** an upright drum, one metre tall and one across */
+  private tubeGeo = new THREE.CylinderGeometry(0.5, 0.5, 1, 18);
+  private noseGeo = new THREE.ConeGeometry(0.5, 1, 18);
+  private pyramidGeo = new THREE.ConeGeometry(0.71, 1, 4);
 
   // Shared materials. Things keep their own colours whatever their prime.
   private rust = new THREE.MeshStandardMaterial({ color: 0x3a1d12, roughness: 0.85, metalness: 0.2, side: THREE.DoubleSide });
@@ -170,6 +213,12 @@ export class Obstacles {
   private vanWhite = new THREE.MeshStandardMaterial({ color: 0x9a9aa6, roughness: 0.6, metalness: 0.4 });
   private busBody = new THREE.MeshStandardMaterial({ color: 0x2c3a4a, roughness: 0.6, metalness: 0.5 });
   private glass = new THREE.MeshStandardMaterial({ color: 0x06080c, roughness: 0.15, metalness: 0.9 });
+  private steel = new THREE.MeshStandardMaterial({ color: 0xb4bac4, roughness: 0.22, metalness: 0.95 });
+  private gunmetal = new THREE.MeshStandardMaterial({ color: 0x2a2f38, roughness: 0.45, metalness: 0.8 });
+  private rocketWhite = new THREE.MeshStandardMaterial({ color: 0xd8d8de, roughness: 0.4, metalness: 0.3 });
+  private cabRed = new THREE.MeshStandardMaterial({ color: 0x7a1414, roughness: 0.5, metalness: 0.5 });
+  private advert = new THREE.MeshBasicMaterial({ map: makeAdTexture(), color: new THREE.Color(1.5, 1.5, 1.5) });
+  private hazardOrange = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.8, 0.7, 0.05) });
   private containerMats = [0x7a2a1c, 0x1f5a5a, 0x244a7a, 0x8a5a16, 0x4a4a52].map(
     (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.75, metalness: 0.4 }),
   );
@@ -187,6 +236,11 @@ export class Obstacles {
     this.coneGeo.translate(0, 0.37, 0);
     this.wheelGeo.rotateZ(Math.PI / 2);
     this.tyreGeo.rotateX(Math.PI / 2);
+    this.drumGeo.rotateX(Math.PI / 2);
+    this.tubeGeo.translate(0, 0.5, 0);
+    this.noseGeo.translate(0, 0.5, 0);
+    this.pyramidGeo.translate(0, 0.5, 0);
+    this.pyramidGeo.rotateY(Math.PI / 4);
     // Road-barrier cross-section, extruded across the lane.
     const shape = new THREE.Shape();
     shape.moveTo(-0.34, 0);
@@ -305,9 +359,9 @@ export class Obstacles {
       flame(0, 0.85, 0, 1);
       top = 2.9;
     } else if (kind === 'barrier') {
-      add(this.concrete, 0, 0, 0, 1, 1, 1, this.barrierGeo);
-      add(this.chevrons, 0, 0.64, 0.105, 1.6, 0.2, 0.02);
-      lamps(0.62, 1.02, 0, 0.17);
+      add(this.concrete, 0, 0, 0, 1, 1.2, 1, this.barrierGeo);
+      add(this.chevrons, 0, 0.76, 0.105, 1.6, 0.22, 0.02);
+      lamps(0.62, 1.2, 0, 0.17);
     } else if (kind === 'skip') {
       add(this.skipYellow, 0, 0.72, 0, 1.7, 1.1, 2.0);
       add(this.skipYellow, 0, 1.24, 0, 1.78, 0.08, 2.2);
@@ -319,8 +373,8 @@ export class Obstacles {
       flame(0.2, 1.1, -0.2, 0.75);
       top = 2.7;
     } else if (kind === 'car') {
-      add(this.charred, 0, 0.6, 0, 1.4, 0.5, 3.4);
-      add(this.charred, 0, 1.02, 0.25, 1.25, 0.42, 1.7);
+      add(this.charred, 0, 0.62, 0, 1.4, 0.54, 3.4);
+      add(this.charred, 0, 1.1, 0.25, 1.25, 0.5, 1.7);
       wheels(0.72, [-1.1, 1.1], 0.9);
       for (const x of [-0.5, 0.5]) add(this.tailRed, x, 0.66, 1.71, 0.3, 0.09, 0.03);
       flame(0, 1.0, -1.1, 1.25);
@@ -353,6 +407,125 @@ export class Obstacles {
       add(this.chevrons, 0, 0.6, 4.265, 1.7, 0.26, 0.02);
       flame(0, 2.75, -2.5, 1.5);
       top = 4.9;
+    } else if (kind === 'tanker') {
+      // Fuel tanker: cab, chassis and a polished tank.
+      add(this.cabRed, 0, 1.75, -4.3, 2.2, 2.3, 2.2);
+      add(this.glass, 0, 2.3, -5.3, 2.0, 0.8, 0.3);
+      add(this.dark, 0, 0.8, 0.4, 1.9, 0.3, 10.2);
+      add(this.steel, 0, 2.2, 1.2, 2.2, 2.6, 8.0, this.drumGeo);
+      for (const z of [-1.4, 1.2, 3.8]) add(this.dark, 0, 2.2, z, 2.26, 2.66, 0.12, this.drumGeo);
+      wheels(0.95, [-4.4, 1.6, 2.9, 4.2], 1.4);
+      const diamond = add(this.hazardOrange, 0, 2.2, 5.22, 0.8, 0.8, 0.02);
+      diamond.rotation.z = Math.PI / 4;
+      for (const x of [-0.85, 0.85]) add(this.tailRed, x, 0.95, 5.5, 0.22, 0.4, 0.03);
+      add(this.chevrons, 0, 0.7, 5.52, 1.4, 0.24, 0.02);
+      lamps(0.9, 3.55, 5.0, 0.2);
+    } else if (kind === 'transporter') {
+      // Car transporter: two decks of burnt-out cars.
+      add(this.vanWhite, 0, 1.7, -6.0, 2.2, 2.3, 2.0);
+      add(this.glass, 0, 2.2, -6.95, 2.0, 0.8, 0.2);
+      for (const y of [1.0, 2.75]) add(this.gunmetal, 0, y, 0.9, 2.15, 0.14, 11.6);
+      for (const z of [-4.6, -1.0, 2.6, 6.2]) {
+        for (const x of [-1.03, 1.03]) add(this.gunmetal, x, 1.95, z, 0.1, 1.9, 0.12);
+      }
+      for (const y of [1.07, 2.82]) {
+        for (const z of [-2.0, 3.2]) {
+          add(this.charred, 0, y + 0.42, z, 1.5, 0.5, 3.8);
+          add(this.charred, 0, y + 0.9, z + 0.2, 1.35, 0.5, 1.9);
+        }
+      }
+      wheels(0.95, [-6.0, 4.0, 5.3], 1.3);
+      for (const x of [-0.85, 0.85]) add(this.tailRed, x, 0.75, 6.72, 0.22, 0.4, 0.03);
+      add(this.chevrons, 0, 0.45, 6.74, 1.6, 0.24, 0.02);
+      lamps(1.0, 4.3, 6.5, 0.2);
+      flame(0, 3.5, 3.0, 1.1);
+    } else if (kind === 'crane') {
+      // Mobile crane with its boom raised.
+      add(this.skipYellow, 0, 1.15, 0, 2.1, 1.0, 9.6);
+      add(this.skipYellow, 0, 2.2, -3.9, 2.0, 1.2, 1.7);
+      add(this.glass, 0, 2.4, -4.72, 1.8, 0.7, 0.1);
+      add(this.gunmetal, 0, 2.2, 1.6, 1.9, 1.3, 2.6);
+      wheels(0.95, [-3.6, -2.2, 2.4, 3.8], 1.4);
+      const boom = add(this.skipYellow, 0, 5.4, 1.2, 0.55, 0.55, 8.6);
+      boom.rotation.x = 0.82;
+      const inner = add(this.gunmetal, 0, 7.5, -1.05, 0.36, 0.36, 2.6);
+      inner.rotation.x = 0.82;
+      add(this.dark, 0, 6.6, -1.9, 0.05, 3.2, 0.05);
+      add(this.hazardOrange, 0, 4.9, -1.9, 0.4, 0.5, 0.3);
+      add(this.blinkA, 0, 8.55, -1.95, 0.24, 0.24, 0.24);
+      for (const x of [-0.85, 0.85]) add(this.tailRed, x, 1.2, 4.82, 0.22, 0.4, 0.03);
+      add(this.chevrons, 0, 0.9, 4.84, 1.6, 0.24, 0.02);
+      lamps(0.9, 2.95, 2.8, 0.2);
+    } else if (kind === 'mech') {
+      // A walker, stopped in the road and looking back at you.
+      for (const side of [-1, 1]) {
+        const x = side * 0.72;
+        add(this.gunmetal, x, 0.22, 0.2, 0.75, 0.44, 1.9);
+        const shin = add(this.gunmetal, x, 2.0, -0.25, 0.46, 3.4, 0.6);
+        shin.rotation.x = -0.2;
+        add(this.steel, x, 3.75, -0.6, 0.62, 0.62, 0.7);
+        const thigh = add(this.gunmetal, x, 5.1, -0.2, 0.56, 2.9, 0.72);
+        thigh.rotation.x = 0.28;
+        // Arm, ending in a gun.
+        add(this.gunmetal, side * 1.0, 7.3, 0.1, 0.2, 2.2, 0.5);
+        add(this.dark, side * 1.0, 6.3, 0.6, 0.16, 0.16, 1.5);
+        add(side < 0 ? this.blinkA : this.blinkB, side * 0.95, 9.1, 0.3, 0.2, 0.2, 0.2);
+      }
+      add(this.gunmetal, 0, 6.5, 0.15, 2.0, 0.8, 1.2);
+      add(this.gunmetal, 0, 8.0, 0.1, 1.9, 2.2, 1.5);
+      add(this.steel, 0, 8.1, 0.88, 1.3, 1.2, 0.1);
+      add(this.gunmetal, 0, 9.75, 0.25, 1.0, 1.0, 1.1);
+      add(this.tailRed, 0, 9.8, 0.82, 0.8, 0.16, 0.04);
+      v.light = new THREE.Color(1, 0.12, 0.1);
+      v.lightPower = 35;
+    } else if (kind === 'billboard') {
+      // A tall glowing advert on two legs.
+      for (const x of [-0.95, 0.95]) add(this.gunmetal, x, 5.75, 0, 0.28, 11.5, 0.28);
+      for (const y of [2.2, 4.4]) add(this.gunmetal, 0, y, 0, 1.9, 0.14, 0.14);
+      add(this.dark, 0, 7.6, -0.1, 2.24, 7.4, 0.24);
+      add(this.advert, 0, 7.6, 0.03, 2.1, 7.2, 0.02);
+      add(this.chevrons, 0, 0.5, 0.16, 2.1, 0.3, 0.02);
+      lamps(1.0, 11.6, 0, 0.2);
+      v.light = new THREE.Color(0.8, 0.3, 1.0);
+      v.lightPower = 60;
+    } else if (kind === 'rocket') {
+      // A rocket stood upright on its launch truck.
+      add(this.gunmetal, 0, 1.0, 0, 2.1, 0.9, 10.4);
+      add(this.gunmetal, 0, 2.1, -4.2, 2.1, 1.4, 2.0);
+      add(this.glass, 0, 2.3, -5.22, 1.9, 0.7, 0.1);
+      wheels(0.95, [-4.2, -2.8, 1.6, 3.0, 4.4], 1.4);
+      add(this.rocketWhite, 0, 1.5, 2.6, 1.9, 12.6, 1.9, this.tubeGeo);
+      for (const y of [4.6, 8.8]) add(this.dark, 0, y, 2.6, 1.94, 0.5, 1.94, this.tubeGeo);
+      add(this.cabRed, 0, 14.1, 2.6, 1.9, 2.0, 1.9, this.noseGeo);
+      for (const [fx, fz] of [[0.95, 0], [-0.95, 0], [0, 0.95], [0, -0.95]]) {
+        add(this.cabRed, fx * 1.15, 2.4, 2.6 + fz * 1.15, fx ? 0.5 : 0.08, 2.0, fz ? 0.5 : 0.08);
+      }
+      // Gantry arm holding it up.
+      add(this.gunmetal, 0, 5.6, 1.2, 0.3, 8.4, 0.3);
+      for (const y of [4.0, 7.5, 9.6]) add(this.gunmetal, 0, y, 1.6, 0.9, 0.16, 0.9);
+      for (const y of [6.0, 11.0, 13.9]) add(this.tailRed, 0, y, 3.58, 0.3, 0.3, 0.06);
+      add(this.chevrons, 0, 0.75, 5.22, 1.8, 0.26, 0.02);
+      lamps(0.95, 1.6, 5.2, 0.2);
+      v.light = new THREE.Color(1, 0.2, 0.15);
+      v.lightPower = 40;
+    } else if (kind === 'spire') {
+      // A city spire, as tall as its prime demands. Built one metre high and stretched.
+      const body = new THREE.Group();
+      add(this.busBody, 0, 0.5, 0, 2.2, 1, 3.0, this.box, body);
+      for (const x of [-1.11, 1.11]) {
+        for (const z of [-0.9, 0, 0.9]) add(this.windowGlow, x, 0.52, z, 0.02, 0.9, 0.16, this.box, body);
+      }
+      for (const x of [-0.6, 0, 0.6]) add(this.windowGlow, x, 0.52, 1.51, 0.14, 0.9, 0.02, this.box, body);
+      group.add(body);
+      v.storeys.push(body);
+      v.topLamps = new THREE.Group();
+      add(this.gunmetal, 0, 0, 0, 2.2, 2.6, 3.0, this.pyramidGeo, v.topLamps);
+      add(this.tailRed, 0, 2.7, 0, 0.3, 0.3, 0.3, this.box, v.topLamps);
+      group.add(v.topLamps);
+      add(this.chevrons, 0, 0.6, 1.53, 2.1, 0.34, 0.02);
+      lamps(1.0, 1.6, 1.5, 0.2);
+      v.light = new THREE.Color(1.0, 0.8, 0.5);
+      v.lightPower = 45;
     } else if (kind === 'stack') {
       for (let i = 0; i < 6; i++) v.storeys.push(container(0.04 + i * CONTAINER_H, group));
       add(this.chevrons, 0, 0.5, 3.1, 2.0, 0.34, 0.02);
@@ -387,11 +560,14 @@ export class Obstacles {
     return v;
   }
 
-  /** Float the number above something `top` metres tall, with its projector beam. */
+  /**
+   * Float the number above something `top` metres tall. Tall things carry it
+   * on the end facing you instead, low enough to stay in view as you close in.
+   */
   private placeLabel(v: Visual, top: number): void {
-    v.label.position.y = top + 1.5;
-    v.beam.position.y = top;
-    v.beam.scale.set(1, 0.9, 1);
+    const tall = top > 4.2;
+    v.label.position.set(0, tall ? 4.9 : top + 1.5, tall ? OBSTACLE_SHAPE[v.kind].halfLength + 0.5 : 0);
+    v.label.scale.set(tall ? 5.6 : 3.8, tall ? 2.8 : 1.9, 1);
   }
 
   private takeBike(prime: number): Bike {
@@ -427,6 +603,11 @@ export class Obstacles {
       const top = 0.04 + high * CONTAINER_H;
       if (v.topLamps) v.topLamps.position.y = top;
       this.placeLabel(v, top + 0.2);
+    } else if (v.kind === 'spire') {
+      const top = obstacleHeight(level) - 2.6;
+      v.storeys[0].scale.y = top;
+      if (v.topLamps) v.topLamps.position.y = top;
+      this.placeLabel(v, top);
     } else if (v.kind === 'rider' && v.bikeHolder) {
       v.bike = this.takeBike(level);
       v.bikeHolder.add(v.bike.group);

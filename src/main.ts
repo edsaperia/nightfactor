@@ -39,9 +39,10 @@ const hud = new Hud(audio.muted, (muted) => {
   audio.unlock();
   audio.setMuted(muted);
 });
-// Sound can only begin from a tap or key press.
-for (const type of ['pointerdown', 'keydown'] as const) {
-  window.addEventListener(type, () => audio.unlock(), { passive: true });
+// Sound can only begin from a finished tap, a click or a key press (a finger
+// merely touching down does not count on iPhones), so listen for all of them.
+for (const type of ['pointerup', 'touchend', 'click', 'keydown'] as const) {
+  window.addEventListener(type, () => audio.unlock(), { passive: true, capture: true });
 }
 
 const input = new IntentQueue();

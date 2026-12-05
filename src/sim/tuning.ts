@@ -5,6 +5,12 @@
 export const tuning = {
   /** lanes on the road at the start of a run; any number works */
   laneCount: 5,
+  /** lanes come and go at the edges during a run, between these limits */
+  minLanes: 4,
+  maxLanes: 7,
+  /** how far apart lane changes to the road are, metres: at least, and at most */
+  laneChangeMinGap: 900,
+  laneChangeMaxGap: 1700,
   /** metres */
   laneWidth: 2.4,
 
@@ -18,21 +24,21 @@ export const tuning = {
   levelBias: 1,
 
   /** metres per second */
-  startSpeed: 26,
-  maxSpeed: 60,
+  startSpeed: 38,
+  maxSpeed: 95,
   /** m/s gained per second of riding */
-  accel: 0.5,
+  accel: 0.9,
 
   /** seconds to cross one lane */
   laneChangeTime: 0.11,
 
   /** distance to the first row of obstacles, metres */
-  firstRowDist: 110,
+  firstRowDist: 160,
   /** rows are spaced by this much riding time, but never closer than minRowGap */
-  rowGapSeconds: 1.05,
-  minRowGap: 24,
+  rowGapSeconds: 1.5,
+  minRowGap: 44,
   /** obstacles are created this far ahead and removed this far behind */
-  spawnAhead: 220,
+  spawnAhead: 320,
   despawnBehind: 14,
 
   /** rows are staggered: each obstacle sits up to this far before or behind its row, metres */
@@ -45,7 +51,7 @@ export const tuning = {
   riderSignalTime: 0.7,
   riderLaneChangeTime: 0.4,
   /** riders only make decisions within this distance ahead of you, metres */
-  riderActiveRange: 170,
+  riderActiveRange: 220,
 
   /** a bike's own collision box: half length and half width, metres */
   bikeHalfLength: 0.85,

@@ -93,7 +93,7 @@ if (!new URLSearchParams(location.search).has('obstacles')) {
 
 const showObstacles = new URLSearchParams(location.search).has('obstacles');
 if (showObstacles) {
-  const primes = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 41, 59];
+  const primes = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 101];
   const xs: number[] = [];
   let x = 0;
   for (const p of primes) {
@@ -114,7 +114,7 @@ if (showObstacles) {
     const w = window.innerWidth;
     const h = window.innerHeight;
     renderer.setSize(w, h, false);
-    const scale = Math.max((total * 0.86) / w, 20 / h);
+    const scale = Math.max((total * 0.9) / w, 34 / h);
     camera.left = (-w * scale) / 2;
     camera.right = (w * scale) / 2;
     camera.top = (h * scale) / 2;
@@ -122,8 +122,8 @@ if (showObstacles) {
     camera.near = -200;
     camera.far = 200;
     // Looking from behind and a little to one side, as you meet them on the road.
-    camera.position.set(total / 2 + 14, 9, 26);
-    camera.lookAt(total / 2, 5.5, 0);
+    camera.position.set(total / 2 + 14, 15, 26);
+    camera.lookAt(total / 2, 11.5, 0);
     camera.updateProjectionMatrix();
   };
   fit();

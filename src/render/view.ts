@@ -9,7 +9,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { makeLensPass } from './lens';
-import { roadLaneCount, type SimEvent, type SimState } from '../sim/sim';
+import type { SimEvent, SimState } from '../sim/sim';
 import type { Tuning } from '../sim/tuning';
 import { generateBike, type Bike } from './bike';
 import { Bursts } from './bursts';
@@ -90,6 +90,8 @@ export class View {
   private spareRoots: { root: THREE.Group; label: THREE.Sprite; under: THREE.Mesh; trail: Trail }[] = [];
   private formationKey = '';
   private transformFlash = false;
+  /** beams of light linking neighbouring bikes of a formation */
+  private tethers: THREE.Mesh[] = [];
   private roadCentre = 0;
   private headBeam = new THREE.SpotLight(0xfff0d8, 520, 80, 0.5, 0.75, 1.4);
   private tailGlow = new THREE.PointLight(0xff1a2e, 3, 7, 1.6);
@@ -138,7 +140,8 @@ export class View {
 
   /** Start drawing a fresh run. Rebuilds the road if the lane count changed. */
   reset(state: SimState): void {
-    const lanes = roadLaneCount(state);
+    // The scenery is built round the widest the road can get this run.
+    const lanes = state.corridorRight - state.corridorLeft + 1;
     if (!this.world || this.world.laneCount !== lanes) {
       this.world?.dispose();
       this.world = new World(lanes, this.t, this.glowTex);
@@ -146,7 +149,8 @@ export class View {
     }
     for (const slot of this.slots) this.releaseSlot(slot);
     this.slots = [];
-    this.roadCentre = (state.roadLeft + state.roadRight) / 2;
+    this.world.laneOrigin = state.corridorLeft;
+    this.roadCentre = (state.corridorLeft + state.corridorRight) / 2;
     this.crashTime = -1;
     this.swing = 0;
     this.shake = 0;
@@ -218,6 +222,15 @@ export class View {
   handle(events: readonly SimEvent[], state: SimState): void {
     for (const e of events) {
       if (e.type === 'edgeBump' || e.type === 'blocked') this.shake = Math.max(this.shake, 0.14);
+      else if (e.type === 'squeeze') this.shake = Math.max(this.shake, 0.35);
+      else if (e.type === 'forcedOff') {
+        this.shake = Math.max(this.shake, 0.6);
+        const slot = this.slots.find((sl) => sl.prime === e.prime);
+        if (slot) {
+          this.bursts.spawn(slot.x, 1.0, state.dist, slot.color, 7, 0.4);
+          this.bursts.debris(slot.x, 0.8, state.dist, slot.color, 14, state.speed * 0.5, 0.13);
+        }
+      }
       else if (e.type === 'nearMiss') this.fovKick = Math.max(this.fovKick, 1.2);
       else if (e.type === 'transform') {
         this.fovKick = Math.max(this.fovKick, 2.5);
@@ -309,11 +322,13 @@ export class View {
         old.delete(f.p);
         kept.settle = kept.x - target;
         kept.power = f.e;
+        kept.bike.setArmour(f.e - 1);
         setLabel(kept.label, powerText(f.p, f.e), kept.color);
         next.push(kept);
         return;
       }
       const bike = this.getBike(f.p);
+      bike.setArmour(f.e - 1);
       const parts = this.takeRoot();
       const color = primeColor(f.p);
       parts.root.add(bike.group);
@@ -342,7 +357,7 @@ export class View {
     this.bloom.threshold = look.bloomThreshold;
     this.renderer.toneMappingExposure = look.exposure;
 
-    this.world.update(dist);
+    this.world.update(dist, state.road);
     updateBend(dist, look.bend);
     this.obstacles.update(state.obstacles, dist, this.laneToX, dt);
     this.bursts.update(dist, dt);
@@ -391,6 +406,34 @@ export class View {
       right = Math.max(right, slot.x);
       if (i === 0) leadSlot = slot;
     });
+    // Tethers: the bikes of a formation are rigidly linked, so show the link.
+    for (let i = 0; i < Math.max(this.tethers.length, this.slots.length - 1); i++) {
+      let tether = this.tethers[i];
+      const a = this.slots[i];
+      const b = this.slots[i + 1];
+      if (!a || !b || !alive) {
+        if (tether) tether.visible = false;
+        continue;
+      }
+      if (!tether) {
+        tether = new THREE.Mesh(
+          new THREE.PlaneGeometry(1, 1),
+          new THREE.MeshBasicMaterial({
+            map: this.glowTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+            side: THREE.DoubleSide, fog: false,
+          }),
+        );
+        tether.renderOrder = 3;
+        this.tethers[i] = tether;
+        this.scene.add(tether);
+      }
+      const gap = Math.abs(b.x - a.x);
+      tether.visible = true;
+      tether.position.set((a.x + b.x) / 2, 0.62, 0.15);
+      tether.scale.set(gap * 1.5, 0.3 + 0.06 * Math.sin(this.time * 14 + i * 2), 1);
+      (tether.material as THREE.MeshBasicMaterial).color.copy(a.color).lerp(b.color, 0.5).multiplyScalar(0.8 * Math.min(a.pop, b.pop));
+    }
+
     const centre = this.slots.length ? (left + right) / 2 : leadX;
     const span = this.slots.length ? right - left : 0;
 
@@ -415,8 +458,9 @@ export class View {
     const follow = THREE.MathUtils.lerp(0.6, 0.72, tall);
     // Pull back a little when the formation is wide.
     const wide = span * THREE.MathUtils.lerp(0.25, 0.55, tall);
-    const camY = THREE.MathUtils.lerp(2.7, 4.6, tall) + wide * 0.35;
-    const camZ = THREE.MathUtils.lerp(6.0, 9.0, tall) - speedK * 0.6 + wide;
+    // Low and close behind the bikes: the nearer the road, the faster it feels.
+    const camY = THREE.MathUtils.lerp(2.2, 3.9, tall) + wide * 0.35;
+    const camZ = THREE.MathUtils.lerp(5.4, 8.0, tall) - speedK * 0.9 + wide;
     this.shake = Math.max(0, this.shake - dt * 1.8);
     const s = this.shake * this.shake * look.shake;
     const sx = (Math.random() - 0.5) * s;
@@ -427,12 +471,12 @@ export class View {
     this.camera.position.set(this.camX * follow + sx + sw * 4.5, camY + sy + sw * 1.6, camZ - sw * 2.5);
     this.camera.lookAt(
       this.camX * (follow + 0.14) - sw * 1.5,
-      THREE.MathUtils.lerp(1.5, 2.0, tall) * (1 - sw * 0.6),
+      THREE.MathUtils.lerp(1.3, 1.7, tall) * (1 - sw * 0.6),
       THREE.MathUtils.lerp(-16, -3, sw),
     );
     this.camera.rotation.z += -this.lean * 0.06;
     this.fovKick = Math.max(0, this.fovKick - dt * 6);
-    const fov = THREE.MathUtils.lerp(62, 80, tall) + speedK * 9 + this.fovKick;
+    const fov = THREE.MathUtils.lerp(68, 84, tall) + speedK * 14 + this.fovKick;
     if (Math.abs(fov - this.camera.fov) > 0.01) {
       this.camera.fov = fov;
       this.camera.updateProjectionMatrix();
@@ -442,7 +486,7 @@ export class View {
     const lens = this.lens.uniforms;
     this.lens.enabled = look.quality >= 2;
     lens.uTime.value = this.time;
-    lens.uRush.value = look.rush * (0.25 + 0.75 * speedK) * (alive ? 1 : 0.2) + this.fovKick * 0.06;
+    lens.uRush.value = look.rush * (0.5 + 0.9 * speedK) * (alive ? 1 : 0.2) + this.fovKick * 0.06;
     lens.uFringe.value = look.fringe * (1 + this.shake * 4);
     lens.uVignette.value = look.vignette;
     lens.uGrain.value = look.grain;

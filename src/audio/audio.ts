@@ -23,8 +23,66 @@ export class GameAudio {
     }
   }
 
-  /** Call from a tap or key press. Safe to call every time. */
+  private silence: HTMLAudioElement | null = null;
+
+  /**
+   * iPhones mute web-page sound while the ring/silent switch is on silent,
+   * unless the page is also playing ordinary media. So: ask for the "playback"
+   * audio session where the browser offers it, and loop a silent clip.
+   */
+  private beatSilentSwitch(): void {
+    try {
+      const session = (navigator as unknown as { audioSession?: { type: string } }).audioSession;
+      if (session) session.type = 'playback';
+    } catch {
+      /* not offered here */
+    }
+    if (this.silence) return;
+    try {
+      // A tenth of a second of silence as a WAV file.
+      const rate = 8000;
+      const samples = 800;
+      const bytes = new Uint8Array(44 + samples);
+      const view = new DataView(bytes.buffer);
+      const text = (at: number, s: string) => [...s].forEach((ch, i) => view.setUint8(at + i, ch.charCodeAt(0)));
+      text(0, 'RIFF');
+      view.setUint32(4, 36 + samples, true);
+      text(8, 'WAVEfmt ');
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);
+      view.setUint16(22, 1, true);
+      view.setUint32(24, rate, true);
+      view.setUint32(28, rate, true);
+      view.setUint16(32, 1, true);
+      view.setUint16(34, 8, true);
+      text(36, 'data');
+      view.setUint32(40, samples, true);
+      bytes.fill(128, 44);
+      let binary = '';
+      for (const b of bytes) binary += String.fromCharCode(b);
+      const el = new Audio(`data:audio/wav;base64,${btoa(binary)}`);
+      el.loop = true;
+      el.setAttribute('playsinline', '');
+      this.silence = el;
+      void el.play().catch(() => {
+        this.silence = null; // refused: try again on the next tap
+      });
+    } catch {
+      /* no audio element: carry on with Web Audio alone */
+    }
+  }
+
+  /** True once sound is actually running. */
+  get running(): boolean {
+    return this.ctx?.state === 'running';
+  }
+
+  /**
+   * Call from a finished tap, a click or a key press: browsers only start
+   * sound from those. Safe to call every time.
+   */
   unlock(): void {
+    this.beatSilentSwitch();
     try {
       if (!this.ctx) {
         const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -37,7 +95,7 @@ export class GameAudio {
         this.sfx = new Sfx(this.ctx, this.master);
         this.music.start();
       }
-      if (this.ctx.state === 'suspended') void this.ctx.resume().catch(() => {});
+      if (this.ctx.state !== 'running') void this.ctx.resume().catch(() => {});
     } catch {
       /* sound refused: the game plays on in silence */
     }
