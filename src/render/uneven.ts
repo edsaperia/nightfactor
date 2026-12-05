@@ -151,9 +151,10 @@ export const MARKING_GLSL = /* glsl */ `
     float run = mix(0.95, 0.65, smoothstep(0.35, 0.9, fade));
     float dashFade = 1.0 - 0.18 * mkHash(floor(D / 9.0) * 7.31 + line * 131.7 + 6.0);
     // Fine scuffing: only where it can be seen, or it would shimmer in the distance.
-    float fine = fwidth(D);
-    float scuff = mkNoise2(vec2(D * 2.3, x * 9.0 + line * 5.0)) * 0.6 + mkNoise2(vec2(D * 6.1, x * 23.0)) * 0.4;
-    float scuffed = mix(1.0 - 0.4 * smoothstep(0.55, 0.85, scuff), 0.88, smoothstep(0.08, 0.3, fine));
+    // (how many noise cells one pixel spans, across or along the line)
+    float fine = max(fwidth(D) * 2.3, fwidth(x) * 9.0);
+    float scuff = mkNoise2(vec2(D * 2.3, x * 9.0 + line * 5.0)) * 0.7 + mkNoise2(vec2(D * 6.1, x * 23.0)) * 0.3 * (1.0 - smoothstep(0.1, 0.25, fine * 2.6));
+    float scuffed = mix(1.0 - 0.4 * smoothstep(0.55, 0.85, scuff), 0.88, smoothstep(0.25, 0.6, fine));
     float paint = fresh > 0.5 ? mix(1.0, scuffed, 0.3) : run * dashFade * scuffed;
     return mix(1.0, clamp(paint, 0.0, 1.0), clamp(uUneven * strength, 0.0, 1.0));
   }
