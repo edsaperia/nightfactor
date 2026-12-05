@@ -14,6 +14,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { obstacleHeight, OBSTACLE_SHAPE, stackHeight, type ObstacleKind } from '../sim/sim';
 import { makeRng, pick, range, type Rng } from '../sim/rng';
+import { edgeDistances } from './hazardEdges';
 
 /** What a part is made of. Each is one material, so one draw call per model. */
 export type Slot = 'paint' | 'metal' | 'glow' | 'accent' | 'sign' | 'decal';
@@ -263,6 +264,8 @@ class Kit {
       const g = mergeGeometries(this.parts[slot], false)!;
       g.computeBoundingSphere();
       g.computeBoundingBox();
+      // The hazard edge strips run along the creases and outlines of the body.
+      if (slot === 'paint' || slot === 'metal') edgeDistances(g);
       geos[slot] = g;
       this.parts[slot].forEach((p) => p.dispose());
     }

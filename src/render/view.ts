@@ -65,6 +65,12 @@ export const look = {
    * dead lamp. 0 = perfectly regular, as the road used to be.
    */
   uneven: 1,
+  /**
+   * How much obstacles stand out: edge strips, chevrons and a rim in the palette's hazard colour,
+   * brighter bodies, and drawn taller and a little wider (the rules' sizes do not change).
+   * 0 = the look before it.
+   */
+  hazard: 1,
   /** for looking at the rare rider poses: 'pipe' or 'fist' makes every rider do it */
   forcePose: '',
   /**
@@ -1124,6 +1130,7 @@ export class View {
     this.lift = (d) => roadElevation(roads.road, d, roads.aux) - this.elevation;
     this.slope = (this.lift(dist + 3) - this.lift(dist - 3)) / 6;
     this.world.uneven.uUneven.value = look.uneven;
+    this.obstacles.hazard = look.hazard;
     this.world.update(dist, roads);
     updateBend(dist, look.bend);
     this.obstacles.update(
