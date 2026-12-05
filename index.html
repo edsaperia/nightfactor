@@ -145,12 +145,19 @@
         filter: drop-shadow(3px 3px 0 #b967ff) drop-shadow(0 0 16px rgba(255, 113, 206, 0.75));
       }
       #title h1 span { display: block; }
+      /* "Riemann's Revenge": a bundled brush script (Yellowtail, src/render/titleFont.ts) in a pale
+         pink fill, ringed with deep indigo and dropped onto an indigo shadow so it reads against the
+         striped sun; the pink glow sits outside the ring. Sized in em so the ring scales with it. */
       #title h2 {
-        position: relative; margin: -0.18em 0 0; font-weight: 400; font-style: italic; text-transform: none;
-        font-family: 'Snell Roundhand', 'Brush Script MT', 'Segoe Script', 'Apple Chancery', cursive;
-        font-size: clamp(28px, 10vw, 60px); line-height: 1.1; letter-spacing: 0;
-        color: #ff71ce; transform: rotate(-7deg);
-        text-shadow: 0 0 6px #ff2bd6, 0 0 20px #ff2bd6, 2px 2px 0 #2b1055;
+        position: relative; margin: -0.1em 0 0; font-weight: 400; font-style: normal; text-transform: none;
+        font-family: 'Yellowtail', 'Brush Script MT', 'Segoe Script', cursive;
+        font-size: clamp(34px, 11.5vw, 66px); line-height: 1.15; letter-spacing: 0.01em; white-space: nowrap;
+        color: #ffe6f6; transform: rotate(-5deg);
+        --ink: #1d0838;
+        text-shadow:
+          0.035em 0 0 var(--ink), -0.035em 0 0 var(--ink), 0 0.035em 0 var(--ink), 0 -0.035em 0 var(--ink),
+          0.025em 0.025em 0 var(--ink), -0.025em 0.025em 0 var(--ink), 0.025em -0.025em 0 var(--ink), -0.025em -0.025em 0 var(--ink),
+          0.06em 0.07em 0 var(--ink), 0 0 0.25em rgba(255, 43, 214, 0.55);
       }
       #title .rule { position: relative; height: 1px; margin: 22px auto 20px; width: 78%; background: linear-gradient(90deg, transparent, #01cdfe, #ff71ce, transparent); }
       #title .buttons { position: relative; display: flex; gap: 12px; justify-content: center; }
