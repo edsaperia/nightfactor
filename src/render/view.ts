@@ -90,7 +90,7 @@ export const look = {
    */
   paletteDrift: 1,
   /** seconds per drift step: the first third holding the palette, the rest easing into the next */
-  paletteStep: 225,
+  paletteStep: 180,
   /**
    * How far each bike wanders from side to side within its lane, as a share of
    * the lane's width (the most it can ever be off centre); 0 = dead on the line.
@@ -671,12 +671,16 @@ export class View {
     this.spareRoots.push({ root: slot.root, label: slot.label, under: slot.under });
   }
 
-  /** Where an obstacle is drawn: across the road, and up in the air if it is on a side road climbing away. */
-  private placeObstacle = (o: Obstacle): { x: number; y: number } => {
+  /**
+   * Where an obstacle is drawn: across the road, and up in the air if it is on a side road climbing away.
+   * On the branch you did not take it goes where that branch bends away, and out of sight with it.
+   */
+  private placeObstacle = (o: Obstacle): { x: number; y: number; hidden?: boolean } => {
     const x = this.laneToX(o.lane);
     for (const a of this.sideRoads) {
       if (a.kind !== 'split' || o.d < a.d - 1 || o.lane < a.left - 0.5 || o.lane > a.right + 0.5) continue;
-      return { x, y: sideRoadElevation(a, o.d) - this.elevation };
+      const away = this.world.awayShift(a, o.d);
+      return { x: x + (away ?? 0), y: sideRoadElevation(a, o.d) - this.elevation, hidden: away === null };
     }
     return { x, y: this.lift(o.d) };
   };

@@ -25,7 +25,7 @@ export const tuning = {
 
   startScore: 2,
   /** seconds you must wait between score changes */
-  transformTime: 0.4,
+  transformTime: 0.5,
   /**
    * How barrel levels are picked from the primes up to your score.
    * 1 = evenly. Higher values favour primes close to your score.
