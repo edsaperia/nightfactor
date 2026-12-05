@@ -14,6 +14,8 @@ export class GameAudio {
   private music: Music | null = null;
   private sfx: Sfx | null = null;
   muted = false;
+  /** While the game is paused the whole sound engine is suspended, music clock and all. */
+  private paused = false;
 
   constructor() {
     try {
@@ -95,10 +97,23 @@ export class GameAudio {
         this.sfx = new Sfx(this.ctx, this.master);
         this.music.start();
       }
-      if (this.ctx.state !== 'running') void this.ctx.resume().catch(() => {});
+      if (this.paused) {
+        if (this.ctx.state === 'running') void this.ctx.suspend().catch(() => {});
+      } else if (this.ctx.state !== 'running') void this.ctx.resume().catch(() => {});
     } catch {
       /* sound refused: the game plays on in silence */
     }
+  }
+
+  /**
+   * Pause or resume all sound. Suspending the context stops its clock, so the
+   * music's scheduler waits too and picks up on the same beat on resume.
+   */
+  setPaused(paused: boolean): void {
+    this.paused = paused;
+    if (!this.ctx) return;
+    if (paused) void this.ctx.suspend().catch(() => {});
+    else void this.ctx.resume().catch(() => {});
   }
 
   setMuted(muted: boolean): void {

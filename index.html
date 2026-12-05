@@ -32,6 +32,39 @@
         box-shadow: 0 0 10px rgba(0, 220, 255, 0.25);
       }
       #mute.off { opacity: 0.5; text-decoration: line-through; }
+      /* The pause button: the sound button's twin, just to its left. Two bars; a triangle while paused. */
+      #pause {
+        position: absolute; right: 68px; bottom: 16px; pointer-events: auto; z-index: 3;
+        width: 44px; height: 44px; border-radius: 50%; padding: 0; cursor: pointer;
+        background: rgba(10, 6, 20, 0.55); border: 1px solid rgba(0, 220, 255, 0.5);
+        box-shadow: 0 0 10px rgba(0, 220, 255, 0.25); transition: opacity 0.3s;
+        -webkit-tap-highlight-color: transparent; outline: none;
+      }
+      #pause::before, #pause::after {
+        content: ''; position: absolute; top: 14px; width: 4px; height: 14px; background: #cfeaff; border-radius: 1px;
+      }
+      #pause::before { left: 15px; }
+      #pause::after { right: 15px; }
+      #hud.paused #pause::after { display: none; }
+      #hud.paused #pause::before {
+        left: 17px; width: 0; height: 0; background: none; border-radius: 0;
+        border-style: solid; border-width: 7px 0 7px 12px; border-color: transparent transparent transparent #cfeaff;
+      }
+      #hud.titled #pause, #hud.unpausable #pause { opacity: 0; pointer-events: none; }
+      #mute { z-index: 3; }
+      /* The paused card: the frame stops, dims, and waits. A tap anywhere on it resumes. */
+      #paused {
+        position: absolute; inset: 0; z-index: 2; display: none; pointer-events: auto; cursor: pointer;
+        background: rgba(7, 4, 13, 0.55); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
+        text-align: center;
+      }
+      #hud.paused #paused { display: block; }
+      #paused .card { position: absolute; left: 0; right: 0; top: 34%; padding: 0 20px; }
+      #paused h1 {
+        margin: 0; font-size: 38px; letter-spacing: 0.2em; text-indent: 0.2em; color: #fff; font-weight: 700;
+        text-shadow: 0 0 14px #01cdfe, 0 0 40px #01cdfe;
+      }
+      #paused p { margin: 12px 0 0; font-size: 12px; line-height: 2.1; letter-spacing: 0.22em; text-transform: uppercase; text-shadow: 0 0 8px #000, 0 0 3px #000; }
       #dist { right: 16px; text-align: right; }
       #banner {
         position: absolute; left: 0; right: 0; top: 34%; text-align: center;
@@ -131,6 +164,8 @@
       <div id="score" class="readout">Score / peak<b><span class="now">2</span><span class="peak"> / 2</span></b></div>
       <div id="dist" class="readout">Distance<b>0 m</b></div>
       <button id="mute" type="button" aria-label="Sound on or off">&#9835;</button>
+      <button id="pause" type="button" aria-label="Pause or resume"></button>
+      <div id="paused" role="dialog" aria-label="Paused"><div class="card"><h1>PAUSED</h1><p></p></div></div>
       <div id="banner"><h1></h1><p></p></div>
       <pre id="problem"></pre>
       <div id="title">

@@ -77,6 +77,32 @@ function wander(t: number, phase: number): number {
 const ARRIVE_FROM = 15;
 const ARRIVE_TIME = 0.34;
 const LEAVE_TIME = 0.36;
+/**
+ * Lane changes, as drawn. The rules move the whole formation at once, at a steady rate, and judge
+ * hits on its lanes; drawn that way every bike sets off and stops on the same frame, like one rigid
+ * piece. So each bike (and each rider of a pack) waits a moment before following, the one on the
+ * side it is heading for first, then eases away after the formation's line and eases into its new
+ * lane, a beat after the line gets there and in the order they set off. None of this reaches the
+ * rules: it is only where the bikes are drawn. A bike never trails the line by more than STAGGER_CAP
+ * of a lane.
+ */
+const STAGGER_STEP = 0.022;
+/** riders of one pack set off closer together than separate bikes */
+const STAGGER_RIDER = 0.55;
+/** the last bike sets off at most this long after the first, or this share of a lane change if less */
+const STAGGER_MAX = 0.05;
+const STAGGER_SHARE = 0.45;
+/** a little randomness on top, so it never looks drilled */
+const STAGGER_JITTER = 0.007;
+/** how hard a waiting bike pulls after the formation once it sets off (critically damped, per second) */
+const STAGGER_PULL = 55;
+/**
+ * how much of the formation's own speed a following bike matches outright: below 1, so it is still
+ * a little behind when the line stops and eases in rather than running past its lane
+ */
+const STAGGER_CARRY = 0.8;
+const STAGGER_CAP = 0.5;
+
 /** A bike changing into another in the same lane takes this long. */
 const MORPH_TIME = 0.46;
 
@@ -105,6 +131,10 @@ interface Slot {
   /** the sideways wander drawn last frame, in metres, and how freely it wanders now (0..1) */
   drift: number;
   calm: number;
+  /** how far its riders, on average, trail the formation's line in a lane change (metres) */
+  lag: number;
+  /** how far it leans into its own sideways movement */
+  lean: number;
 }
 
 /** One bike of a lane's pack. */
@@ -129,6 +159,17 @@ interface Rider {
   shiftIn: number;
   /** which head this rider has; it stays theirs whatever they ride */
   head: number;
+  /**
+   * In a lane change: how far the rider trails the formation's line (metres), their own sideways
+   * speed (metres per second), how long they still wait before setting off, and the lean of their
+   * own move, apart from the pack's
+   */
+  lag: number;
+  lagSpeed: number;
+  hold: number;
+  lean: number;
+  /** how far apart from the pack's middle that put them last frame (metres) */
+  apart: number;
 }
 
 const REST: RiderPose = { lean: 0, sway: 0, twist: 0, head: 0, tilt: 0, nod: 0, fist: 0, pipe: 0 };
@@ -219,6 +260,8 @@ export class View {
   private fovKick = 0;
   private crashTime = -1;
   private lastLeadX = 0;
+  /** the formation is between lanes */
+  private changing = false;
   private lean = 0;
   /** the clock the bikes wander to; runs at `look.driftSpeed` */
   private driftTime = 0;
@@ -292,6 +335,7 @@ export class View {
     this.swing = 0;
     this.shake = 0;
     this.lean = 0;
+    this.changing = false;
     this.formationKey = '';
     this.lastLeadX = this.laneToX(state.leadX);
     this.camX = this.lastLeadX;
@@ -548,6 +592,7 @@ export class View {
       bike, ox: at.x, oz: at.z, pop, leave: -1, old: null, morph: 1,
       trail: this.takeTrail(primeColor(prime)), phase: Math.random() * 100,
       pose: { ...REST }, want: { ...REST }, shiftIn: Math.random() * 2, head,
+      lag: 0, lagSpeed: 0, hold: 0, lean: 0, apart: 0,
     };
   }
 
@@ -592,10 +637,16 @@ export class View {
    * - a lane that empties has its bike drop back;
    * - a destroyed bike wipes out.
    */
-  private syncFormation(state: SimState, leadX: number): void {
+  private syncFormation(state: SimState, leadX: number): boolean {
     const key = state.factors.map((f) => `${f.p}^${f.e}`).join('.') + (state.facing > 0 ? '>' : '<');
-    if (key === this.formationKey) return;
+    if (key === this.formationKey) return false;
     this.formationKey = key;
+    // Bikes caught part way through a lane change slide on from where they are drawn (their `settle`,
+    // below, takes in how far they trailed), so nobody trails the formation any more.
+    for (const slot of this.slots) {
+      slot.lag = 0;
+      for (const r of slot.pack) this.stopTrailing(r);
+    }
 
     const targets = state.factors.map((_, i) => this.laneToX(leadX + state.facing * i));
     const next: (Slot | undefined)[] = state.factors.map(() => undefined);
@@ -645,7 +696,7 @@ export class View {
         const pack = Array.from({ length: f.e }, (_, k) => this.makeRider(parts, f.p, k, f.e, 1));
         slot = {
           prime: f.p, power: f.e, bike: pack[0].bike, pack, color, settle: 0, pop: fresh ? 1 : 0, x: targets[i],
-          phase: Math.random() * 100, drift: 0, calm: 0, ...parts,
+          phase: Math.random() * 100, drift: 0, calm: 0, lag: 0, lean: 0, ...parts,
         };
       }
       (slot.under.material as THREE.MeshBasicMaterial).color.copy(color).multiplyScalar(0.4);
@@ -661,6 +712,69 @@ export class View {
     this.lostPrimes.clear();
     this.hitPrimes.clear();
     this.slots = next as Slot[];
+    return true;
+  }
+
+  private stopTrailing(r: Rider): void {
+    r.lag = 0;
+    r.lagSpeed = 0;
+    r.hold = 0;
+  }
+
+  /**
+   * The formation has just set off for another lane, heading `dir`: decide when each bike and rider
+   * follows. The bike nearest the side it is heading for goes first, the far one last; within a pack,
+   * the rider on that side first. The gaps shrink to fit a wide formation into STAGGER_MAX.
+   */
+  private staggerStart(dir: number): void {
+    const bikes = [...this.slots].sort((a, b) => dir * (b.x - a.x));
+    const turns: { r: Rider; turn: number }[] = [];
+    bikes.forEach((slot, rank) => {
+      const riders = slot.pack.filter((r) => r.leave < 0).sort((a, b) => dir * (b.ox - a.ox) || a.oz - b.oz);
+      riders.forEach((r, k) => turns.push({ r, turn: rank + k * STAGGER_RIDER }));
+    });
+    const last = turns.reduce((m, x) => Math.max(m, x.turn), 0);
+    const spread = Math.min(STAGGER_MAX, this.t.laneChangeTime * STAGGER_SHARE);
+    const gap = last > 0 ? Math.min(STAGGER_STEP, spread / last) : 0;
+    for (const { r, turn } of turns) r.hold = turn * gap + Math.random() * STAGGER_JITTER;
+  }
+
+  /**
+   * One rider's share of a lane change: it waits out its hold where it is, then pulls after the
+   * formation's line on a critically damped spring, so it eases away rather than jumping off, and
+   * eases into the lane after the line has stopped.
+   * @param moved how far the formation moved across this frame (metres)
+   * @param togo how far the formation still has to go (metres)
+   */
+  private trail(r: Rider, moved: number, togo: number, dt: number): void {
+    if (dt <= 0) return;
+    if (togo <= 0) {
+      r.hold = 0;
+      if (Math.abs(r.lag) < 0.002 && Math.abs(r.lagSpeed) < 0.05) {
+        this.stopTrailing(r);
+        return;
+      }
+    }
+    // Small steps, so the stiff spring stays steady however long the frame.
+    const n = Math.max(1, Math.ceil(dt / 0.004));
+    const h = dt / n;
+    const step = moved / n;
+    const formation = (moved / dt) * STAGGER_CARRY;
+    for (let i = 0; i < n; i++) {
+      if (r.hold > 0) {
+        r.hold -= h;
+        r.lagSpeed = 0;
+      } else {
+        r.lagSpeed += (-STAGGER_PULL * STAGGER_PULL * r.lag - 2 * STAGGER_PULL * (r.lagSpeed - formation)) * h;
+      }
+      r.lag += r.lagSpeed * h - step;
+    }
+    const cap = STAGGER_CAP * this.t.laneWidth;
+    const held = THREE.MathUtils.clamp(r.lag, -cap, cap);
+    if (held !== r.lag) {
+      r.lagSpeed += (held - r.lag) / dt;
+      r.lag = held;
+    }
   }
 
   /**
@@ -695,10 +809,16 @@ export class View {
       // In a pack nobody holds a perfect line: each rider drifts about its place, jockeying a little.
       const loose = n > 1 || r.leave >= 0 ? 1 : 0;
       const t = this.time;
-      const x = r.ox + loose * (0.05 * Math.sin(r.phase * 7) + 0.07 * Math.sin(t * 0.9 + r.phase) + 0.04 * Math.sin(t * 2.3 + r.phase * 1.7));
+      // In a lane change each rider of a pack sets off in their own turn, a little apart from the pack's middle.
+      const apart = r.leave < 0 ? r.lag - slot.lag : 0;
+      const x = r.ox + apart + loose * (0.05 * Math.sin(r.phase * 7) + 0.07 * Math.sin(t * 0.9 + r.phase) + 0.04 * Math.sin(t * 2.3 + r.phase * 1.7));
       const z = r.oz + back + loose * (0.3 * Math.sin(r.phase * 13) + 0.32 * Math.sin(t * 0.6 + r.phase * 2.1) + 0.14 * Math.sin(t * 1.7 + r.phase * 0.6));
       r.bike.group.position.set(x, 0, z);
-      r.bike.group.rotation.z = loose * 0.05 * Math.sin(t * 1.3 + r.phase * 3.1);
+      // ...and leans into their own move on top of the pack's lean.
+      const ownLean = n > 1 && dt > 0 ? THREE.MathUtils.clamp(-((apart - r.apart) / dt) * 0.022, -0.3, 0.3) : 0;
+      r.apart = apart;
+      r.lean += (ownLean - r.lean) * Math.min(1, dt * 14);
+      r.bike.group.rotation.z = loose * 0.05 * Math.sin(t * 1.3 + r.phase * 3.1) + r.lean;
       // Changing machine on the spot: the old one shrinks away as the new one swells, with a little bounce.
       let grow = 1;
       if (r.old) {
@@ -743,11 +863,15 @@ export class View {
    * Where each bike of the formation is drawn across the road (metres) and where its lane's centre
    * is, front bike first. For automated checks in the browser console; changes nothing.
    */
-  drawnBikes(state: SimState): { prime: number; x: number; laneX: number }[] {
+  drawnBikes(state: SimState): { prime: number; x: number; laneX: number; lineX: number; riders: number[] }[] {
     return this.slots.map((slot, i) => ({
       prime: slot.prime,
       x: slot.x,
       laneX: this.laneToX(state.leadX + state.facing * i),
+      // where the formation's line puts this bike this frame, before its own wander and late start
+      lineX: slot.x - slot.drift - slot.lag - slot.settle,
+      // each rider of its pack, across the road (lean and roll left out)
+      riders: slot.pack.filter((r) => r.leave < 0).map((r) => slot.x + r.bike.group.position.x),
     }));
   }
 
@@ -777,13 +901,20 @@ export class View {
     );
     this.wrecks.update(dist, dt, this.bursts, !state.alive, this.lift);
     this.bursts.update(dist, dt, this.lift);
-    this.syncFormation(state, leadLane);
+    const rebuilt = this.syncFormation(state, leadLane);
 
     // --- Bikes --------------------------------------------------------------
     const alive = this.crashTime < 0;
     const leadX = this.laneToX(leadLane);
     const lateralSpeed = dt > 0 ? (leadX - this.lastLeadX) / dt : 0;
+    // How far the formation moved across this frame, and still has to go. When the formation has
+    // just closed ranks its line jumps a lane; that is not a move, and `settle` slides the bikes over.
+    const moved = rebuilt ? 0 : leadX - this.lastLeadX;
     this.lastLeadX = leadX;
+    const goal = this.laneToX(state.lead) - leadX;
+    const togo = alive ? Math.abs(goal) : 0;
+    if (togo > 0 && !this.changing) this.staggerStart(Math.sign(goal));
+    this.changing = togo > 0;
     const targetLean = alive ? THREE.MathUtils.clamp(-lateralSpeed * 0.022, -0.6, 0.6) : 0;
     this.lean += (targetLean - this.lean) * Math.min(1, dt * 14);
     const streak = alive ? look.trailLength * (0.5 + state.speed / this.t.maxSpeed) : 0.01;
@@ -799,11 +930,26 @@ export class View {
     this.slots.forEach((slot, i) => {
       let driftLean = 0;
       if (alive) {
+        // Each rider follows the formation into the next lane in their turn; the bike sits where
+        // its riders are on average, and leans into its own move rather than the formation's.
+        const lagWas = slot.lag;
+        let sum = 0;
+        let count = 0;
+        for (const r of slot.pack) {
+          if (r.leave >= 0) continue;
+          this.trail(r, moved, togo, dt);
+          sum += r.lag;
+          count++;
+        }
+        slot.lag = count ? sum / count : 0;
+        const ownSpeed = dt > 0 ? (moved + slot.lag - lagWas) / dt : 0;
+        const ownLean = THREE.MathUtils.clamp(-ownSpeed * 0.022, -0.6, 0.6);
+        slot.lean += (ownLean - slot.lean) * Math.min(1, dt * 14);
         slot.settle *= Math.exp(-dt * 16);
         // Each bike wanders a little within its lane, and holds its line while it changes lane,
         // slides into a new place, rides up or changes machine, so it never fights those moves.
         const busy = shifting || Math.abs(slot.settle) > 0.05 || slot.pop < 1
-          || slot.pack.some((r) => r.old !== null || r.pop < 1 || r.leave >= 0);
+          || slot.pack.some((r) => r.old !== null || r.pop < 1 || r.leave >= 0 || r.hold > 0 || Math.abs(r.lag) > 0.01);
         slot.calm = busy ? Math.max(0, slot.calm - dt * 6) : Math.min(1, slot.calm + dt * 1.5);
         const calm = slot.calm * slot.calm * (3 - 2 * slot.calm);
         // A pack drifts as one, and only half as far: its riders already sit to either side of the line.
@@ -812,24 +958,24 @@ export class View {
         // Lean a touch into the drift, as into a lane change.
         if (dt > 0) driftLean = THREE.MathUtils.clamp(-((drift - slot.drift) / dt) * 0.15, -0.08, 0.08);
         slot.drift = drift;
-        slot.x = leadX + state.facing * i * this.t.laneWidth + slot.settle + drift;
-      }
+        slot.x = leadX + state.facing * i * this.t.laneWidth + slot.settle + drift + slot.lag;
+      } else slot.lean += (0 - slot.lean) * Math.min(1, dt * 14);
       // A new bike rides up from behind into its place.
       slot.pop = Math.min(1, slot.pop + dt / ARRIVE_TIME);
       const back = (1 - slot.pop) * (1 - slot.pop) * ARRIVE_FROM;
       slot.root.position.set(slot.x, 0, back);
       slot.root.scale.setScalar(1);
       // Nose up on a climb, down on a descent.
-      slot.root.rotation.set(pitch, (this.lean + driftLean) * 0.35, this.lean + driftLean);
+      slot.root.rotation.set(pitch, (slot.lean + driftLean) * 0.35, slot.lean + driftLean);
       slot.label.visible = false;
       const depth = this.ridePack(slot, state.speed, dt, dist, back, streak, alive);
       deepest = Math.max(deepest, depth);
       slot.under.visible = true;
       slot.under.position.set(slot.x, 0.03, back + depth / 2);
       slot.under.scale.set(slot.power > 1 ? 1.5 : 1, 1 + depth / 4, 1);
-      // The camera and the headlight follow the lanes, not each bike's wander, so the wander shows.
-      left = Math.min(left, slot.x - slot.drift);
-      right = Math.max(right, slot.x - slot.drift);
+      // The camera and the headlight follow the lanes, not each bike's wander or late start, so those show.
+      left = Math.min(left, slot.x - slot.drift - slot.lag);
+      right = Math.max(right, slot.x - slot.drift - slot.lag);
       if (i === 0) leadSlot = slot;
     });
     // Bikes that have left the formation ease off and drop back out of sight.
