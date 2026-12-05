@@ -5,6 +5,12 @@
 import * as THREE from 'three';
 import { makeRng, pick, range, chance } from '../sim/rng';
 import type { Tuning } from '../sim/tuning';
+import { applyBend, BEND_START } from './bend';
+
+/** Things on this layer are left out of the wet-road reflection (the road itself, light patches, labels). */
+export const NO_REFLECT = 1;
+/** How finely long things are cut up along the road, so they can follow its curve. */
+const ALONG = 110;
 
 export const palette = {
   night: 0x08040f,
@@ -22,6 +28,11 @@ const LAMP_SPACING = 34;
 const LAMP_COUNT = 10;
 const LAMP_HEIGHT = 7.5;
 const STREET_LIGHTS = 3;
+const FAR_SPACING = 70;
+const FAR_COUNT = 9;
+const GANTRY_SPACING = LAMP_SPACING * 5;
+const GANTRY_COUNT = 2;
+const GANTRY_HEIGHT = 9.5;
 
 /** Soft round blob used for every fake pool of light and glow. */
 export function makeGlowTexture(): THREE.Texture {
@@ -42,7 +53,7 @@ export function makeGlowTexture(): THREE.Texture {
 }
 
 /** A flat additive patch of light lying on the road. */
-export function makeGroundGlow(tex: THREE.Texture, color: number, w: number, l: number, strength = 1) {
+export function makeGroundGlow(tex: THREE.Texture, color: number, w: number, l: number, strength = 1, segments = 1) {
   const mat = new THREE.MeshBasicMaterial({
     map: tex,
     color: new THREE.Color(color).multiplyScalar(strength),
@@ -51,10 +62,11 @@ export function makeGroundGlow(tex: THREE.Texture, color: number, w: number, l: 
     depthWrite: false,
     fog: true,
   });
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, l), mat);
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, l, 1, segments), mat);
   mesh.rotation.x = -Math.PI / 2;
   mesh.position.y = 0.03;
   mesh.renderOrder = 1;
+  mesh.layers.set(NO_REFLECT);
   return mesh;
 }
 
@@ -133,6 +145,40 @@ function makeWindowTexture(seed: number): THREE.Texture {
   return tex;
 }
 
+/** A column of made-up glyphs for a neon sign. White on clear; tint with the material. */
+function makeSignTexture(seed: number): THREE.Texture {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 256;
+  const g = c.getContext('2d')!;
+  const r = makeRng(seed * 977);
+  g.strokeStyle = '#ffffff';
+  g.fillStyle = '#ffffff';
+  g.lineWidth = 5;
+  g.lineCap = 'square';
+  g.strokeRect(4, 4, 56, 248);
+  const glyphs = 5;
+  for (let i = 0; i < glyphs; i++) {
+    const top = 18 + i * 46;
+    // Each glyph: a few strokes on a 3x3 grid.
+    const pts = (n: number) => 14 + n * 18;
+    for (let k = 0; k < 4; k++) {
+      const x1 = Math.floor(range(r, 0, 3));
+      const y1 = Math.floor(range(r, 0, 3));
+      const horizontal = chance(r, 0.5);
+      const x2 = horizontal ? Math.floor(range(r, 0, 3)) : x1;
+      const y2 = horizontal ? y1 : Math.floor(range(r, 0, 3));
+      g.beginPath();
+      g.moveTo(pts(x1), top + y1 * 16);
+      g.lineTo(pts(x2), top + y2 * 16);
+      g.stroke();
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 function makeSkyTexture(): THREE.Texture {
   const c = document.createElement('canvas');
   c.width = 4;
@@ -161,6 +207,17 @@ function wrapZ(index: number, spacing: number, count: number, dist: number, behi
 export class World {
   readonly group = new THREE.Group();
   private roadTex: THREE.Texture;
+  private roadMat!: THREE.MeshStandardMaterial;
+  /** uniforms for the wet-road reflection; the view fills these in */
+  readonly wet = {
+    tMirror: { value: null as THREE.Texture | null },
+    uMirrorView: { value: new THREE.Matrix4() },
+    uWet: { value: 0 },
+    uRoadDist: { value: 0 },
+  };
+  private farTowers: { mesh: THREE.Mesh; index: number; height: number }[] = [];
+  private beacons: THREE.SpriteMaterial;
+  private gantries: THREE.Group[] = [];
   private roadLength = ROAD_AHEAD + ROAD_BEHIND;
   private lamps: THREE.Group[] = [];
   private streetLights: THREE.PointLight[] = [];
@@ -179,27 +236,77 @@ export class World {
     // Road.
     this.roadTex = makeRoadTexture(laneCount);
     this.roadTex.repeat.set(1, this.roadLength / ROAD_TILE);
-    const road = new THREE.Mesh(
-      new THREE.PlaneGeometry(fullWidth, this.roadLength),
-      new THREE.MeshStandardMaterial({ map: this.roadTex, roughness: 0.55, metalness: 0.1 }),
-    );
+    this.roadMat = new THREE.MeshStandardMaterial({ map: this.roadTex, roughness: 0.5, metalness: 0.1 });
+    this.roadMat.onBeforeCompile = (shader) => {
+      applyBend(shader);
+      Object.assign(shader.uniforms, this.wet);
+      shader.vertexShader = shader.vertexShader
+        .replace('void main() {', `uniform mat4 uMirrorView;\nvarying vec4 vMirror;\nvarying vec3 vRoadWorld;\nvoid main() {`)
+        .replace('#include <project_vertex>', `#include <project_vertex>
+          vec4 roadWorld = modelMatrix * vec4(transformed, 1.0);
+          vRoadWorld = roadWorld.xyz;
+          vec4 mirrorMv = uMirrorView * roadWorld;
+          float mirrorDepth = max(0.0, -mirrorMv.z - ${BEND_START.toFixed(1)});
+          mirrorMv.xy += uBend * mirrorDepth * mirrorDepth;
+          vMirror = projectionMatrix * mirrorMv;`);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('void main() {', `uniform sampler2D tMirror;
+          uniform float uWet;
+          uniform float uRoadDist;
+          varying vec4 vMirror;
+          varying vec3 vRoadWorld;
+          float wetHash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
+          float wetNoise(vec2 p) {
+            vec2 i = floor(p), f = fract(p);
+            f = f * f * (3.0 - 2.0 * f);
+            return mix(mix(wetHash(i), wetHash(i + vec2(1.0, 0.0)), f.x),
+                       mix(wetHash(i + vec2(0.0, 1.0)), wetHash(i + vec2(1.0, 1.0)), f.x), f.y);
+          }
+          void main() {`)
+        .replace('#include <opaque_fragment>', `
+          if (uWet > 0.0) {
+            vec2 roadXZ = vec2(vRoadWorld.x, vRoadWorld.z - uRoadDist);
+            vec2 muv = vMirror.xy / vMirror.w * 0.5 + 0.5;
+            // Ripple the surface, then smear the reflection toward the viewer.
+            float ripple = wetNoise(roadXZ * 2.3) - 0.5;
+            muv.x += ripple * 0.012;
+            vec3 refl = vec3(0.0);
+            float total = 0.0;
+            float jitter = wetHash(gl_FragCoord.xy + fract(uRoadDist));
+            for (int i = 0; i < 6; i++) {
+              float k = float(i) + jitter;
+              float w = 1.0 - k * 0.15;
+              refl += texture2D(tMirror, muv + vec2(ripple * 0.004 * k, k * 0.012)).rgb * w;
+              total += w;
+            }
+            refl /= total;
+            float facing = clamp(dot(normalize(vNormal), normalize(vViewPosition)), 0.0, 1.0);
+            float fresnel = 0.06 + 0.94 * pow(1.0 - facing, 2.2);
+            float puddle = mix(0.35, 1.0, smoothstep(0.38, 0.62, wetNoise(roadXZ * 0.11) * 0.7 + wetNoise(roadXZ * 0.37) * 0.3));
+            outgoingLight += refl * fresnel * puddle * uWet;
+          }
+          #include <opaque_fragment>`);
+    };
+    const road = new THREE.Mesh(new THREE.PlaneGeometry(fullWidth, this.roadLength, 1, ALONG), this.roadMat);
+    road.layers.set(NO_REFLECT);
     road.rotation.x = -Math.PI / 2;
     road.position.z = -(this.roadLength / 2 - ROAD_BEHIND);
     this.group.add(road);
 
     // Ground beyond the barriers.
     const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(600, this.roadLength),
+      new THREE.PlaneGeometry(600, this.roadLength, 1, ALONG),
       new THREE.MeshBasicMaterial({ color: 0x040208 }),
     );
     ground.rotation.x = -Math.PI / 2;
     ground.position.set(0, -0.05, road.position.z);
+    ground.layers.set(NO_REFLECT);
     this.group.add(ground);
 
     // Barriers with a neon strip each side.
-    const barrierGeo = new THREE.BoxGeometry(0.5, 1.0, this.roadLength);
+    const barrierGeo = new THREE.BoxGeometry(0.5, 1.0, this.roadLength, 1, 1, ALONG);
     const barrierMat = new THREE.MeshStandardMaterial({ color: 0x2a2833, roughness: 0.8 });
-    const stripGeo = new THREE.BoxGeometry(0.06, 0.1, this.roadLength);
+    const stripGeo = new THREE.BoxGeometry(0.06, 0.1, this.roadLength, 1, 1, ALONG);
     for (const side of [-1, 1]) {
       const barrier = new THREE.Mesh(barrierGeo, barrierMat);
       barrier.position.set(side * (this.roadHalfWidth + 0.25), 0.5, road.position.z);
@@ -208,7 +315,7 @@ export class World {
       const strip = new THREE.Mesh(stripGeo, new THREE.MeshBasicMaterial({ color }));
       strip.position.set(side * (this.roadHalfWidth - 0.02), 0.8, road.position.z);
       this.group.add(strip);
-      const wash = makeGroundGlow(this.glowTex, side < 0 ? palette.cyan : palette.magenta, 5, this.roadLength, 0.16);
+      const wash = makeGroundGlow(this.glowTex, side < 0 ? palette.cyan : palette.magenta, 5, this.roadLength, 0.16, ALONG);
       wash.position.set(side * this.roadHalfWidth, 0.02, road.position.z);
       this.group.add(wash);
     }
@@ -273,6 +380,91 @@ export class World {
       }
     }
 
+    // Neon signs on some of the nearer buildings (made-up glyphs).
+    const signGeo = new THREE.PlaneGeometry(1, 1);
+    const signColors = [palette.magenta, palette.cyan, 0xffd23a, 0xff3b30, 0x7dff5a];
+    const signMats = [3, 4, 5, 6].flatMap((seed) =>
+      signColors.slice(0, 3 + (seed % 3)).map(
+        (c, i) =>
+          new THREE.MeshBasicMaterial({
+            map: makeSignTexture(seed * 10 + i),
+            color: new THREE.Color(signColors[(seed + i) % signColors.length] ?? c).multiplyScalar(1.7),
+            transparent: true,
+            side: THREE.DoubleSide,
+          }),
+      ),
+    );
+    for (const b of this.buildings) {
+      if (!chance(r, 0.45)) continue;
+      const side = Math.sign(b.mesh.position.x);
+      const sign = new THREE.Mesh(signGeo, pick(r, signMats));
+      const h = range(r, 9, 22);
+      // Signs hang off the road-facing wall, in the building's own (scaled) space.
+      sign.scale.set(h * 0.26 / b.mesh.scale.z, h / b.mesh.scale.y, 1);
+      sign.rotation.y = -side * Math.PI / 2;
+      sign.position.set(-side * (0.5 + 0.6 / b.mesh.scale.x), range(r, 0.25, 0.6) * Math.min(1, 40 / b.mesh.scale.y) + 0.12, range(r, -0.3, 0.3));
+      b.mesh.add(sign);
+    }
+
+    // A second, hazier skyline of huge towers far behind the first.
+    const farMats = windowMats.map((m) => {
+      const mat = m.clone();
+      mat.color.setRGB(0.3, 0.26, 0.42);
+      mat.fog = false;
+      return mat;
+    });
+    this.beacons = new THREE.SpriteMaterial({
+      map: this.glowTex,
+      color: new THREE.Color(3, 0.25, 0.2),
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      transparent: true,
+      fog: false,
+    });
+    for (let i = 0; i < FAR_COUNT; i++) {
+      for (const side of [-1, 1]) {
+        const w = range(r, 30, 60);
+        const height = range(r, 110, 300);
+        const mesh = new THREE.Mesh(boxGeo, pick(r, farMats));
+        mesh.scale.set(w, height, w);
+        mesh.position.x = side * range(r, 120, 330);
+        const beacon = new THREE.Sprite(this.beacons);
+        beacon.position.set(0, 1 + 4 / height, 0);
+        beacon.scale.set(14 / w, 14 / height, 1);
+        mesh.add(beacon);
+        this.farTowers.push({ mesh, index: i, height });
+        this.group.add(mesh);
+      }
+    }
+
+    // Overhead sign gantries.
+    const steel = new THREE.MeshStandardMaterial({ color: 0x23232b, roughness: 0.5, metalness: 0.7 });
+    const tube = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.7, 1.9, 2.2) });
+    const span = this.roadHalfWidth * 2 + 2.4;
+    for (let i = 0; i < GANTRY_COUNT; i++) {
+      const g = new THREE.Group();
+      for (const side of [-1, 1]) {
+        const post = new THREE.Mesh(boxGeo, steel);
+        post.scale.set(0.5, GANTRY_HEIGHT, 0.5);
+        post.position.x = side * span / 2;
+        g.add(post);
+      }
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(span, 0.9, 0.6), steel);
+      beam.position.y = GANTRY_HEIGHT;
+      const light = new THREE.Mesh(new THREE.BoxGeometry(span - 1, 0.08, 0.08), tube);
+      light.position.set(0, GANTRY_HEIGHT - 0.5, 0.3);
+      g.add(beam, light);
+      for (let lane = 0; lane < laneCount; lane++) {
+        if (!chance(r, 0.6)) continue;
+        const board = new THREE.Mesh(signGeo, pick(r, signMats));
+        board.scale.set(t.laneWidth * 0.8, 1.5, 1);
+        board.position.set((lane - (laneCount - 1) / 2) * t.laneWidth, GANTRY_HEIGHT + 1.3, 0.32);
+        g.add(board);
+      }
+      this.gantries.push(g);
+      this.group.add(g);
+    }
+
     // Sky glow on the horizon.
     const sky = new THREE.Mesh(
       new THREE.PlaneGeometry(1600, 420),
@@ -321,5 +513,17 @@ export class World {
     for (const b of this.buildings) {
       b.mesh.position.z = wrapZ(b.index, this.buildingSpacing, this.buildingCount, dist, 60);
     }
+    for (const f of this.farTowers) {
+      const z = wrapZ(f.index, FAR_SPACING, FAR_COUNT, dist, 80);
+      f.mesh.position.z = z;
+      // Towers rise over the horizon as they come into range, so none pops in.
+      const far = FAR_SPACING * FAR_COUNT - 80;
+      f.mesh.scale.y = f.height * (1 - THREE.MathUtils.smoothstep(-z, far - 160, far)) + 0.001;
+    }
+    for (let i = 0; i < this.gantries.length; i++) {
+      this.gantries[i].position.z = wrapZ(i, GANTRY_SPACING, GANTRY_COUNT, dist, 40);
+    }
+    this.beacons.opacity = 0.35 + 0.65 * Math.max(0, Math.sin(dist * 0.02 + performance.now() * 0.004));
+    this.wet.uRoadDist.value = dist;
   }
 }

@@ -1,24 +1,65 @@
 /**
- * Short flashes for smashed barrels and lost bikes. Each one stays where it
- * happened on the road, so it falls away behind as you ride on.
+ * Impact effects: flashes, shockwave rings on the road, pillars of light and
+ * flying debris. Most stay where they happened on the road, so they fall away
+ * behind as you ride on; some follow the bikes instead.
  */
 import * as THREE from 'three';
+import { NO_REFLECT } from './world';
 
 interface Burst {
   sprite: THREE.Sprite;
   core: THREE.Sprite;
+  d: number;
+  follow: boolean;
+  age: number;
+  life: number;
+  size: number;
+  /** stretch upward into a pillar */
+  tall: number;
+}
+
+interface Ring {
+  mesh: THREE.Mesh;
   d: number;
   age: number;
   life: number;
   size: number;
 }
 
+const SHARDS = 96;
+
 export class Bursts {
   readonly group = new THREE.Group();
   private live: Burst[] = [];
   private spare: Burst[] = [];
+  private rings: Ring[] = [];
+  private spareRings: Ring[] = [];
+  private ringGeo = new THREE.RingGeometry(0.82, 1, 40);
+  private shards: THREE.InstancedMesh;
+  private shard = Array.from({ length: SHARDS }, () => ({
+    life: 0, x: 0, y: 0, d: 0, vx: 0, vy: 0, vd: 0, spin: 0, rot: 0, size: 0.1,
+  }));
+  private nextShard = 0;
+  private dummy = new THREE.Object3D();
 
-  constructor(private glowTex: THREE.Texture) {}
+  constructor(private glowTex: THREE.Texture) {
+    this.ringGeo.rotateX(-Math.PI / 2);
+    this.shards = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(1, 0.35, 0.7),
+      new THREE.MeshBasicMaterial({ color: 0xffffff }),
+      SHARDS,
+    );
+    this.shards.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.shards.frustumCulled = false;
+    const black = new THREE.Color(0, 0, 0);
+    this.dummy.scale.setScalar(0);
+    this.dummy.updateMatrix();
+    for (let i = 0; i < SHARDS; i++) {
+      this.shards.setMatrixAt(i, this.dummy.matrix);
+      this.shards.setColorAt(i, black);
+    }
+    this.group.add(this.shards);
+  }
 
   private make(): Burst {
     const mat = () =>
@@ -32,13 +73,15 @@ export class Bursts {
     const sprite = new THREE.Sprite(mat());
     const core = new THREE.Sprite(mat());
     this.group.add(sprite, core);
-    return { sprite, core, d: 0, age: 0, life: 0.35, size: 6 };
+    return { sprite, core, d: 0, follow: false, age: 0, life: 0.35, size: 6, tall: 1 };
   }
 
-  /** @param d distance along the road where it happened */
-  spawn(x: number, y: number, d: number, color: THREE.Color, size = 6, life = 0.35): void {
+  /** A flash. @param d distance along the road where it happened */
+  spawn(x: number, y: number, d: number, color: THREE.Color, size = 6, life = 0.35, options: { follow?: boolean; tall?: number } = {}): void {
     const b = this.spare.pop() ?? this.make();
     b.d = d;
+    b.follow = options.follow ?? false;
+    b.tall = options.tall ?? 1;
     b.age = 0;
     b.life = life;
     b.size = size;
@@ -48,6 +91,52 @@ export class Bursts {
     b.core.material.color.setRGB(1.6, 1.6, 1.6);
     b.sprite.visible = b.core.visible = true;
     this.live.push(b);
+  }
+
+  /** A ring of light racing outward across the road surface. */
+  ring(x: number, d: number, color: THREE.Color, size = 7, life = 0.45): void {
+    let r = this.spareRings.pop();
+    if (!r) {
+      const mesh = new THREE.Mesh(
+        this.ringGeo,
+        new THREE.MeshBasicMaterial({ blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false }),
+      );
+      mesh.layers.set(NO_REFLECT);
+      mesh.renderOrder = 2;
+      this.group.add(mesh);
+      r = { mesh, d, age: 0, life, size };
+    }
+    r.d = d;
+    r.age = 0;
+    r.life = life;
+    r.size = size;
+    r.mesh.position.set(x, 0.06, 0);
+    (r.mesh.material as THREE.MeshBasicMaterial).color.copy(color).multiplyScalar(1.6);
+    r.mesh.visible = true;
+    this.rings.push(r);
+  }
+
+  /** Glowing fragments thrown forward and up. @param speed how fast the thing that hit it was going */
+  debris(x: number, y: number, d: number, color: THREE.Color, count: number, speed: number, size = 0.22): void {
+    for (let i = 0; i < count; i++) {
+      const s = this.shard[this.nextShard];
+      const idx = this.nextShard;
+      this.nextShard = (this.nextShard + 1) % SHARDS;
+      s.life = 0.6 + Math.random() * 0.7;
+      s.x = x + (Math.random() - 0.5) * 0.8;
+      s.y = y + Math.random() * 0.8;
+      s.d = d;
+      s.vx = (Math.random() - 0.5) * 16;
+      s.vy = 3 + Math.random() * 9;
+      // Knocked forward at a good part of your speed, then left behind.
+      s.vd = speed * (0.35 + Math.random() * 0.55);
+      s.spin = (Math.random() - 0.5) * 30;
+      s.rot = Math.random() * 6;
+      s.size = size * (0.5 + Math.random());
+      const hot = Math.random();
+      this.shards.setColorAt(idx, new THREE.Color().copy(color).multiplyScalar(0.6 + hot * 2.2));
+    }
+    if (this.shards.instanceColor) this.shards.instanceColor.needsUpdate = true;
   }
 
   update(dist: number, dt: number): void {
@@ -61,13 +150,57 @@ export class Bursts {
         this.live.splice(i, 1);
         continue;
       }
-      const z = -(b.d - dist);
+      const z = b.follow ? 0 : -(b.d - dist);
       const ease = 1 - (1 - k) * (1 - k);
       b.sprite.position.z = b.core.position.z = z;
-      b.sprite.scale.setScalar(b.size * (0.3 + ease));
-      b.core.scale.setScalar(b.size * 0.45 * (0.5 + ease * 0.6));
+      const s = b.size * (0.3 + ease);
+      b.sprite.scale.set(s / Math.sqrt(b.tall), s * b.tall, 1);
+      const c = b.size * 0.45 * (0.5 + ease * 0.6);
+      b.core.scale.set(c / Math.sqrt(b.tall), c * b.tall, 1);
       b.sprite.material.opacity = 1 - k;
       b.core.material.opacity = Math.max(0, 1 - k * 2.2);
     }
+
+    for (let i = this.rings.length - 1; i >= 0; i--) {
+      const r = this.rings[i];
+      r.age += dt;
+      const k = r.age / r.life;
+      if (k >= 1) {
+        r.mesh.visible = false;
+        this.spareRings.push(r);
+        this.rings.splice(i, 1);
+        continue;
+      }
+      const ease = 1 - (1 - k) * (1 - k);
+      r.mesh.position.z = -(r.d - dist);
+      r.mesh.scale.setScalar(0.4 + r.size * ease);
+      (r.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - k) * (1 - k);
+    }
+
+    let any = false;
+    for (let i = 0; i < SHARDS; i++) {
+      const s = this.shard[i];
+      if (s.life <= 0) continue;
+      any = true;
+      s.life -= dt;
+      s.vy -= 26 * dt;
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      s.d += s.vd * dt;
+      s.vd *= Math.exp(-dt * 1.5);
+      if (s.y < 0.06) {
+        s.y = 0.06;
+        s.vy = Math.abs(s.vy) * 0.35;
+        s.vx *= 0.6;
+      }
+      s.rot += s.spin * dt;
+      const shrink = s.life > 0 ? Math.min(1, s.life * 3) : 0;
+      this.dummy.position.set(s.x, s.y, -(s.d - dist));
+      this.dummy.rotation.set(s.rot, s.rot * 0.7, s.rot * 1.3);
+      this.dummy.scale.setScalar(s.size * shrink);
+      this.dummy.updateMatrix();
+      this.shards.setMatrixAt(i, this.dummy.matrix);
+    }
+    if (any) this.shards.instanceMatrix.needsUpdate = true;
   }
 }

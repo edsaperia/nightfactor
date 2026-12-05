@@ -4,10 +4,10 @@ import type { SimEvent, SimState } from './sim/sim';
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 export class Hud {
-  /** top left: the highest number reached this run */
-  private score = el('score').querySelector('b')!;
-  /** bottom centre: the number you are on now */
-  private number = el('number').querySelector('b')!;
+  /** top left: the number you are on now, then the highest reached this run */
+  private number = el('score').querySelector<HTMLElement>('.now')!;
+  private peak = el('score').querySelector<HTMLElement>('.peak')!;
+  private mute = el<HTMLButtonElement>('mute');
   private dist = el('dist').querySelector('b')!;
   private banner = el('banner');
   private bannerTitle = this.banner.querySelector('h1')!;
@@ -18,7 +18,13 @@ export class Hud {
   private lastScore = -1;
   private lastNumber = -1;
 
-  constructor() {
+  constructor(muted: boolean, onMute: (muted: boolean) => void) {
+    this.mute.classList.toggle('off', muted);
+    this.mute.addEventListener('pointerdown', (e) => e.stopPropagation());
+    this.mute.addEventListener('click', () => {
+      const off = this.mute.classList.toggle('off');
+      onMute(off);
+    });
     try {
       this.best = Number(localStorage.getItem('battlebike.bestScore')) || 0;
     } catch {
@@ -47,7 +53,7 @@ export class Hud {
     }
     this.bannerTitle.textContent = 'WIPEOUT';
     this.bannerText.innerHTML =
-      `Score ${state.peak} &middot; ${Math.floor(state.dist)} m<br>` +
+      `Peak score ${state.peak} &middot; ${Math.floor(state.dist)} m<br>` +
       `${isBest ? 'New best' : `Best ${this.best}`}<br>Tap to ride again`;
     this.banner.classList.add('show');
   }
@@ -80,7 +86,7 @@ export class Hud {
       this.lastDist = d;
     }
     if (state.peak !== this.lastScore) {
-      this.score.textContent = String(state.peak);
+      this.peak.textContent = ` / ${state.peak}`;
       this.lastScore = state.peak;
     }
     if (state.score !== this.lastNumber) {

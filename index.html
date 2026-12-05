@@ -21,13 +21,17 @@
       }
       .readout b { display: block; font-size: 24px; font-weight: 600; color: #fff; letter-spacing: 0.04em; }
       #score { left: 16px; }
-      #score b { font-size: 46px; line-height: 1.05; }
-      #number {
-        top: auto; bottom: 22px; left: 0; right: 0; text-align: center;
-        text-shadow: 0 0 10px rgba(0, 0, 0, 0.9), 0 0 8px rgba(0, 220, 255, 0.8);
+      #score b { font-size: 46px; line-height: 1.05; white-space: nowrap; }
+      #score .now { display: inline-block; transition: transform 0.18s ease-out; transform-origin: left center; }
+      #score .now.pulse { transform: scale(1.25); transition: none; }
+      #score .peak { font-size: 24px; opacity: 0.7; }
+      #mute {
+        position: absolute; right: 14px; bottom: 16px; pointer-events: auto;
+        width: 44px; height: 44px; border-radius: 50%; font: inherit; font-size: 18px;
+        color: #cfeaff; background: rgba(10, 6, 20, 0.55); border: 1px solid rgba(0, 220, 255, 0.5);
+        box-shadow: 0 0 10px rgba(0, 220, 255, 0.25);
       }
-      #number b { font-size: 54px; line-height: 1.05; transition: transform 0.18s ease-out; }
-      #number b.pulse { transform: scale(1.25); transition: none; }
+      #mute.off { opacity: 0.5; text-decoration: line-through; }
       #dist { right: 16px; text-align: right; }
       #banner {
         position: absolute; left: 0; right: 0; top: 34%; text-align: center;
@@ -46,9 +50,9 @@
     <canvas id="game"></canvas>
     <div id="hud">
       <div id="flash"></div>
-      <div id="score" class="readout">Score<b>2</b></div>
+      <div id="score" class="readout">Score / peak<b><span class="now">2</span><span class="peak"> / 2</span></b></div>
       <div id="dist" class="readout">Distance<b>0 m</b></div>
-      <div id="number" class="readout"><b>2</b></div>
+      <button id="mute" type="button" aria-label="Sound on or off">&#9835;</button>
       <div id="banner"><h1></h1><p></p></div>
     </div>
     <script type="module" src="/src/main.ts"></script>

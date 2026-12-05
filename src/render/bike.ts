@@ -70,6 +70,8 @@ export interface BikeOptions {
   tier?: number;
   /** override the generated neon colour */
   neonColor?: number;
+  /** an enemy: blacked-out bodywork and rider, lights in the neon colour */
+  hostile?: boolean;
 }
 
 export function randomBikeSpec(seed: number, options: BikeOptions = {}): BikeSpec {
@@ -117,7 +119,16 @@ export function randomBikeSpec(seed: number, options: BikeOptions = {}): BikeSpe
 }
 
 export function generateBike(seed: number, options: BikeOptions = {}): Bike {
-  return buildBike(randomBikeSpec(seed, options));
+  const spec = randomBikeSpec(seed, options);
+  if (options.hostile) {
+    spec.bodyColor = 0x101016;
+    spec.trimColor = 0x08080b;
+    spec.jacketColor = 0x0c0c10;
+    spec.helmetColor = 0x1a0508;
+    spec.tailColor = spec.neonColor;
+    spec.underglow = true;
+  }
+  return buildBike(spec);
 }
 
 /**

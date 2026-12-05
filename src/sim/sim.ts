@@ -9,23 +9,51 @@
  * smashes any barrel below its own prime, and is hit by anything else. A hit
  * divides the score by that bike's prime. Reaching 1 leaves no bikes: wipeout.
  */
-import { makeRng, rand, type Rng } from './rng';
-import { factorise, nthPrime, primeCountUpTo, type Factor } from './primes';
+import { chance, makeRng, pick, rand, range, type Rng } from './rng';
+import { factorise, nthPrime, primeCountUpTo, primeIndex, type Factor } from './primes';
 import { tuning as defaultTuning, type Tuning } from './tuning';
 
 export const STEP = 1 / 60;
 
-export type ObstacleKind = 'barrelFire';
+/** Things in the road. A rider is an enemy bike: it moves and changes lane. */
+export type ObstacleKind = 'barrel' | 'barrier' | 'wreck' | 'rider';
+
+/** Footprint of each kind at size 1: half length along the road, half width, metres. */
+export const OBSTACLE_SHAPE: Record<ObstacleKind, { halfLength: number; halfWidth: number }> = {
+  barrel: { halfLength: 0.45, halfWidth: 0.45 },
+  barrier: { halfLength: 0.4, halfWidth: 0.85 },
+  wreck: { halfLength: 1.7, halfWidth: 0.7 },
+  rider: { halfLength: 0.95, halfWidth: 0.3 },
+};
 
 export interface Obstacle {
   id: number;
   kind: ObstacleKind;
+  /** which row it arrived in */
+  row: number;
+  /** lane it is in; fractional while a rider changes lane */
   lane: number;
   /** distance along the road, metres */
   d: number;
-  /** the barrel's prime */
+  /** its prime */
   level: number;
+  /** how big it is drawn and collides: grows with the prime */
+  size: number;
   passed: boolean;
+  /** riders only: speed along the road, m/s, and what it is aiming for */
+  v: number;
+  targetV: number;
+  /** riders only: lane it is heading for */
+  targetLane: number;
+  /** riders only: seconds of indicator left before it starts to move across */
+  signal: number;
+  /** riders only: seconds until it next decides what to do */
+  think: number;
+}
+
+/** How big something of a given prime is: 2 is small, large primes are huge. */
+export function sizeForLevel(level: number): number {
+  return 0.8 + 0.75 * Math.min(1, primeIndex(level) / 14);
 }
 
 export interface SimState {
@@ -172,11 +200,14 @@ export function step(
   s.dist += s.speed * STEP;
 
   spawnRows(s, t);
+  moveRiders(s, t);
   if (s.alive) collide(s, t, events);
 
-  // Drop obstacles that are well behind the bikes.
-  if (s.obstacles.length && s.obstacles[0].d < s.dist - t.despawnBehind) {
-    s.obstacles = s.obstacles.filter((o) => o.d >= s.dist - t.despawnBehind);
+  // Drop obstacles that are well behind the bikes, or have ridden far off ahead.
+  const behind = s.dist - t.despawnBehind;
+  const ahead = s.dist + t.spawnAhead + 200;
+  if (s.obstacles.some((o) => o.d < behind || o.d > ahead)) {
+    s.obstacles = s.obstacles.filter((o) => o.d >= behind && o.d <= ahead);
   }
 
   return events;
@@ -231,8 +262,11 @@ function collide(s: SimState, t: Tuning, events: SimEvent[]): void {
   for (const o of s.obstacles) {
     if (o.passed) continue;
     const along = o.d - s.dist;
-    if (Math.abs(along) < t.hitHalfLength) {
-      const bike = lanes.findIndex((lane) => Math.abs(o.lane - lane) < t.hitHalfLanes);
+    const shape = OBSTACLE_SHAPE[o.kind];
+    const reach = t.bikeHalfLength + shape.halfLength * o.size;
+    const width = (t.bikeHalfWidth + Math.min(t.laneWidth * 0.46, shape.halfWidth * o.size)) / t.laneWidth;
+    if (Math.abs(along) < reach) {
+      const bike = lanes.findIndex((lane) => Math.abs(o.lane - lane) < width);
       if (bike >= 0) {
         gone.add(o.id);
         if (o.level < s.factors[bike].p) {
@@ -241,7 +275,7 @@ function collide(s: SimState, t: Tuning, events: SimEvent[]): void {
           struck.push({ bike, obstacle: o });
         }
       }
-    } else if (along < -t.hitHalfLength) {
+    } else if (along < -reach) {
       o.passed = true;
       if (lanes.some((lane) => Math.abs(o.lane - lane) < t.nearMissLanes)) {
         events.push({ type: 'nearMiss', obstacle: o });
@@ -281,8 +315,9 @@ function collide(s: SimState, t: Tuning, events: SimEvent[]): void {
 
 /**
  * Obstacles arrive in rows across the road. Each row blocks some lanes and
- * always leaves at least one open. Each barrel gets a prime no bigger than
- * the score at the moment it is created.
+ * always leaves at least one open, but the things in a row are staggered so
+ * they don't line up exactly. Each gets a prime no bigger than the score at
+ * the moment it is created, and is sized to match.
  */
 function spawnRows(s: SimState, t: Tuning): void {
   while (s.nextRowD < s.dist + t.spawnAhead) {
@@ -290,13 +325,24 @@ function spawnRows(s: SimState, t: Tuning): void {
     const blocked = pickBlockedCount(s, laneCount);
     const lanes = shuffledLanes(s.rng, laneCount).slice(0, blocked);
     for (const lane of lanes) {
+      const level = pickLevel(s, t);
+      const isRider = s.rows >= t.ridersFromRow && chance(s.rng, t.riderChance);
+      const kind: ObstacleKind = isRider ? 'rider' : pick(s.rng, ['barrel', 'barrel', 'barrier', 'wreck']);
+      const v = isRider ? range(s.rng, 7, 15) : 0;
       s.obstacles.push({
         id: s.nextId++,
-        kind: 'barrelFire',
+        kind,
+        row: s.rows,
         lane: s.roadLeft + lane,
-        d: s.nextRowD,
-        level: pickLevel(s, t),
+        d: s.nextRowD + range(s.rng, -t.rowJitter, t.rowJitter),
+        level,
+        size: sizeForLevel(level),
         passed: false,
+        v,
+        targetV: v,
+        targetLane: s.roadLeft + lane,
+        signal: 0,
+        think: isRider ? range(s.rng, 0.5, 2.5) : 0,
       });
     }
     s.rows++;
@@ -304,6 +350,77 @@ function spawnRows(s: SimState, t: Tuning): void {
     const speedThen = Math.min(t.maxSpeed, s.speed + 4);
     s.nextRowD += Math.max(t.minRowGap, speedThen * t.rowGapSeconds);
   }
+}
+
+/**
+ * Enemy riders travel the same way as you, more slowly, so you catch them up.
+ * Now and then one speeds up, drops back, or changes lane. A lane change is
+ * signalled first, and never starts when you are too close to react.
+ */
+function moveRiders(s: SimState, t: Tuning): void {
+  for (const o of s.obstacles) {
+    if (o.kind !== 'rider') continue;
+    const gap = o.d - s.dist;
+    const closing = Math.max(1, s.speed - o.v);
+    const timeToReach = gap / closing;
+
+    // Something stopped in its lane ahead? Swerve round it, or brake.
+    const blocker = s.obstacles.find(
+      (b) => b !== o && b.kind !== 'rider' && Math.abs(b.lane - o.targetLane) < 0.6 && b.d > o.d && b.d - o.d < 22,
+    );
+    if (blocker && o.signal <= 0 && o.lane === o.targetLane) {
+      const dodge = freeLaneBeside(s, o);
+      if (dodge !== null && timeToReach > t.riderSignalTime + 0.6) {
+        o.targetLane = dodge;
+        o.signal = t.riderSignalTime * 0.6;
+      } else {
+        o.targetV = 0;
+      }
+    }
+
+    o.think -= STEP;
+    if (o.think <= 0 && gap > 0 && gap < t.riderActiveRange) {
+      o.think = range(s.rng, 1.2, 3.2);
+      const r = rand(s.rng);
+      if (r < 0.45) {
+        const lane = freeLaneBeside(s, o);
+        if (lane !== null && o.signal <= 0 && o.lane === o.targetLane && timeToReach > t.riderSignalTime + 1.0) {
+          o.targetLane = lane;
+          o.signal = t.riderSignalTime;
+        }
+      } else if (r < 0.7) {
+        o.targetV = range(s.rng, 15, 23);
+      } else if (r < 0.92) {
+        o.targetV = range(s.rng, 2, 8);
+      }
+    }
+
+    // Never as fast as you while you're riding: you always catch them eventually.
+    const cap = s.alive ? Math.max(0, s.speed - 6) : 30;
+    const want = Math.min(o.targetV, cap);
+    o.v += Math.max(-9 * STEP, Math.min(5 * STEP, want - o.v));
+    o.d += o.v * STEP;
+
+    if (o.signal > 0) {
+      o.signal = Math.max(0, o.signal - STEP);
+    } else if (o.lane !== o.targetLane) {
+      const move = STEP / t.riderLaneChangeTime;
+      o.lane += Math.max(-move, Math.min(move, o.targetLane - o.lane));
+    }
+  }
+}
+
+/** A neighbouring lane on the road with nothing close by in it, or null. */
+function freeLaneBeside(s: SimState, o: Obstacle): number | null {
+  const options = shuffledLanes(s.rng, 2).map((i) => o.targetLane + (i === 0 ? -1 : 1));
+  for (const lane of options) {
+    if (lane < s.roadLeft || lane > s.roadRight) continue;
+    const busy = s.obstacles.some(
+      (b) => b !== o && Math.abs(b.d - o.d) < 14 && (Math.abs(b.lane - lane) < 0.6 || Math.abs(b.targetLane - lane) < 0.6),
+    );
+    if (!busy) return lane;
+  }
+  return null;
 }
 
 function pickLevel(s: SimState, t: Tuning): number {

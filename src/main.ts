@@ -2,6 +2,7 @@
  * Wires the pieces together: input -> intents -> simulation -> events -> view.
  * The simulation runs on a fixed 60 Hz step; drawing runs as fast as the screen.
  */
+import { GameAudio, measureMusic } from './audio/audio';
 import { Hud } from './hud';
 import { attachKeyboard, attachSwipe, IntentQueue } from './input/input';
 import { look, View } from './render/view';
@@ -12,50 +13,93 @@ const canvas = document.getElementById('game') as HTMLCanvasElement;
 const newSeed = () => Math.floor(Math.random() * 100000);
 
 // Development switches: ?seed=3 fixes the barrels, ?score=30 sets the starting
-// score, ?lanes=7 sets the road width, ?skip=200 starts 200 m down the road.
+// score, ?lanes=7 sets the road width, ?skip=200 starts 200 m down the road,
+// ?quality=3 pins the graphics quality (0-3) and stops it adjusting itself.
 const params = new URLSearchParams(location.search);
 if (Number(params.get('score')) >= 2) tuning.startScore = Number(params.get('score'));
 if (Number(params.get('lanes')) >= 1) tuning.laneCount = Math.floor(Number(params.get('lanes')));
 
+if (params.has('quality')) {
+  look.quality = Number(params.get('quality'));
+  look.autoQuality = false;
+}
+
 let state: SimState = createState(Number(params.get('seed')) || newSeed(), tuning);
 const skip = Number(params.get('skip')) || 0;
-while (state.dist < skip) step(state, [], tuning);
+for (let i = 0; state.dist < skip && i < 100000; i++) {
+  // Clear the way while skipping, so the run arrives intact.
+  state.obstacles = state.obstacles.filter((o) => o.d - state.dist > 40);
+  step(state, [], tuning);
+}
 let crashedAt = -1;
 
 const view = new View(canvas, tuning, state);
-const hud = new Hud();
+const audio = new GameAudio();
+const hud = new Hud(audio.muted, (muted) => {
+  audio.unlock();
+  audio.setMuted(muted);
+});
+// Sound can only begin from a tap or key press.
+for (const type of ['pointerdown', 'keydown'] as const) {
+  window.addEventListener(type, () => audio.unlock(), { passive: true });
+}
 
 const input = new IntentQueue();
 attachKeyboard(input);
 attachSwipe(input, canvas);
 input.onAnyPress = () => {
   // A short pause after a wipeout, so a panicked swipe doesn't skip the result.
-  if (!state.alive && state.time - crashedAt > 0.6) restart();
+  if (!state.alive && state.time - crashedAt > 0.45) restart();
 };
 
 function restart(): void {
   state = createState(newSeed(), tuning);
   crashedAt = -1;
   view.reset(state);
+  audio.restart();
+  slowMo = 0;
+  freeze = 0;
   input.drain();
   hud.showStart();
 }
 
 let last = performance.now();
 let acc = 0;
+/** seconds of hit-stop left: the game holds still for an instant on impact */
+let freeze = 0;
+/** seconds of slow motion left after a wipeout */
+let slowMo = 0;
 function frame(now: number): void {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
-  acc += dt;
+  let gameDt = dt;
+  if (freeze > 0) {
+    freeze -= dt;
+    gameDt = 0;
+  } else if (slowMo > 0) {
+    slowMo -= dt;
+    gameDt = dt * (0.25 + 0.75 * (1 - Math.min(1, slowMo / 0.5)));
+  }
+  acc += gameDt;
   while (acc >= STEP) {
     const events = step(state, input.drain(), tuning);
     view.handle(events, state);
     hud.handle(events, state);
-    if (events.some((e) => e.type === 'crash')) crashedAt = state.time;
+    audio.handle(events, state);
+    for (const e of events) {
+      if (e.type === 'smash') freeze = Math.max(freeze, 0.04);
+      else if (e.type === 'hit') freeze = Math.max(freeze, 0.08);
+      else if (e.type === 'crash') {
+        crashedAt = state.time;
+        slowMo = 1.4;
+      }
+    }
     acc -= STEP;
+    if (freeze > 0) break;
   }
   hud.update(state);
-  view.render(state, acc / STEP, dt);
+  audio.update(state, tuning);
+  view.render(state, acc / STEP, gameDt);
   requestAnimationFrame(frame);
 }
 
@@ -75,6 +119,7 @@ requestAnimationFrame(frame);
   tuning,
   look,
   input,
+  measureMusic,
 };
 
 // Debug panel: add #debug to the address, or press the backquote key.
@@ -94,7 +139,8 @@ async function openPanel(): Promise<void> {
   rules.add(tuning, 'accel', 0, 4, 0.05);
   rules.add(tuning, 'laneChangeTime', 0.03, 0.4, 0.01);
   rules.add(tuning, 'rowGapSeconds', 0.4, 2.5, 0.05);
-  rules.add(tuning, 'hitHalfLanes', 0.1, 0.6, 0.01);
+  rules.add(tuning, 'rowJitter', 0, 12, 0.5);
+  rules.add(tuning, 'riderChance', 0, 1, 0.05);
   rules.add({ restart }, 'restart');
   const looks = gui.addFolder('Look');
   looks.add(look, 'bloomStrength', 0, 2, 0.05);
@@ -103,6 +149,13 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'exposure', 0.3, 2.5, 0.05);
   looks.add(look, 'trailLength', 0, 30, 0.5);
   looks.add(look, 'shake', 0, 3, 0.1);
+  looks.add(look, 'bend', 0, 3, 0.1);
+  looks.add(look, 'wet', 0, 2, 0.05);
+  looks.add(look, 'rush', 0, 3, 0.1);
+  looks.add(look, 'fringe', 0, 4, 0.1);
+  looks.add(look, 'vignette', 0, 2, 0.05);
+  looks.add(look, 'grain', 0, 3, 0.1);
+  looks.add(look, 'quality', 0, 3, 1).listen();
 }
 if (location.hash === '#debug') void openPanel();
 window.addEventListener('keydown', (e) => {

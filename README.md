@@ -2,10 +2,11 @@
 
 A lane-runner where you ride a whole number and your bikes are its prime factors. Your score is the highest number you reach in a run.
 
-- You start on 2. Swipe up for +1, down for -1 (one change every 0.4 s). The number you are on is shown bottom centre; the score, top left, is the highest you have reached.
+- You start on 2. Swipe up for +1, down for -1 (one change every 0.4 s). Top left shows the number you are on, then the highest you have reached this run ("score / peak").
 - You ride one bike per different prime in your score, side by side, one lane each: 7 is one bike, 10 is a 5 and a 2, 30 is 5-3-2. Bigger primes are grander bikes.
 - A prime's power is armour: 9 is a 3-bike that can take two hits.
-- Every barrel carries a prime no bigger than your score. A bike smashes barrels below its own prime, and is hit by anything else.
+- Everything in the road carries a prime no bigger than your score, shown as a hologram above it, and is sized to match: barrels, barriers, wrecks and enemy riders. A bike smashes anything below its own prime, and is hit by anything else.
+- Enemy riders travel your way, more slowly. They speed up, drop back and change lane, indicating first.
 - A hit divides your score by that bike's prime. The other bikes close ranks and ride on. Reaching 1 leaves no bikes: wipeout.
 
 Controls, one action per swipe:
@@ -32,7 +33,7 @@ npm run build:single   # one self-contained file: dist-single/index.html
 Useful addresses while developing:
 
 - `/#debug` (or press the backquote key) opens a panel of sliders for the rules and the look.
-- `/?seed=3` fixes the barrel layout. `&score=30` sets the starting score, `&lanes=7` the road width, `&skip=200` starts 200 m down the road.
+- `/?seed=3` fixes the obstacle layout. `&score=30` sets the starting score, `&lanes=7` the road width, `&skip=200` starts 200 m down the road, `&quality=3` pins the graphics quality (0 to 3).
 - `/garage.html` shows the prime ladder: each prime with its bike, twelve at a time. Tap for the next twelve.
 
 ## How it's organised
@@ -52,9 +53,14 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   bike.ts        bike generator: seed + tier -> BikeSpec (data) -> model
   colors.ts      one colour per prime, shared by bikes and barrels
   labels.ts      floating numbers
-  fires.ts       barrel fires
-  bursts.ts      flashes for smashes and hits
-  trail.ts       tail-light streak
+  obstacles.ts   barrels, barriers, wrecks, enemy riders, hologram numbers
+  bursts.ts      flashes, shockwave rings, debris
+  trail.ts       tail-light streaks
+  bend.ts        curves the road in the distance (drawing only; the rules stay straight)
+  lens.ts        edge streaking at speed, colour fringing, vignette, grain
+src/audio/     Sound, driven by the same events.
+  music.ts       the soundtrack, synthesised live (no audio files)
+  sfx.ts         smashes, hits, score blips
 src/hud.ts     Distance, speed, banners.
 src/main.ts    Wires it together.
 test/          Rules tests (factorising, formations, smashing, armour, determinism).
@@ -62,7 +68,9 @@ test/          Rules tests (factorising, formations, smashing, armour, determini
 
 Adding a mechanic usually means: a new intent in `src/input`, a rule and an event in `src/sim`, numbers in `tuning.ts`, and something in `src/render` that reacts to the event.
 
-Lighting is deliberately cheap. Most light is faked with bright materials, soft additive patches on the road, and bloom. Only a few real lights exist (headlight, tail light, three streetlights, three fires) and they move to whatever is nearest the bike.
+Lighting is deliberately cheap. Most light is faked with bright materials, soft additive patches on the road, and bloom. Only a few real lights exist (headlight, tail light, three streetlights, three for obstacles) and they move to whatever is nearest the bikes.
+
+The wet road is a real reflection: the scene is drawn a second time, upside down and at half size, and smeared into the road surface. It is the most expensive effect, so it is the first thing switched off if the frame rate drops (`quality` in the debug panel).
 
 The road is not fixed at five lanes. The state holds the road's left and right edge as lane numbers, formations are kept inside them, and the scenery is built for whatever count it finds (`laneCount` in `tuning.ts`, or `?lanes=`). Lanes do not yet change during a run.
 

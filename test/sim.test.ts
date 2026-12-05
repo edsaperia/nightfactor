@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { swipeToIntent } from '../src/input/input';
 import { factorise, nthPrime, primeCountUpTo, primeIndex } from '../src/sim/primes';
-import { bikeLanes, createState, step, STEP, type Intent, type SimEvent, type SimState } from '../src/sim/sim';
+import { bikeLanes, createState, sizeForLevel, step, STEP, type Intent, type SimEvent, type SimState } from '../src/sim/sim';
 import { tuning } from '../src/sim/tuning';
 
 const UP: Intent = { type: 'shift', delta: 1, side: 0 };
@@ -24,14 +24,20 @@ function quiet(score: number): SimState {
 }
 
 function putBarrel(s: SimState, lane: number, level: number): void {
-  s.obstacles.push({ id: s.nextId++, kind: 'barrelFire', lane, d: s.dist + 3, level, passed: false });
+  s.obstacles.push({
+    id: s.nextId++, kind: 'barrel', row: -1, lane, d: s.dist + 3, level, size: sizeForLevel(level),
+    passed: false, v: 0, targetV: 0, targetLane: lane, signal: 0, think: 0,
+  });
 }
+
+/** Tuning with no enemy riders: only things that stay where they are put. */
+const STILL = { ...tuning, riderChance: 0 };
 
 /** A scripted rider on a single bike: steers to the nearest open lane. */
 function autopilot(s: SimState): Intent[] {
-  const next = s.obstacles.filter((o) => o.d > s.dist - 1).sort((a, b) => a.d - b.d)[0];
+  const next = s.obstacles.filter((o) => o.d > s.dist - 4).sort((a, b) => a.row - b.row || a.d - b.d)[0];
   if (!next) return [];
-  const blocked = new Set(s.obstacles.filter((o) => o.d === next.d).map((o) => o.lane));
+  const blocked = new Set(s.obstacles.filter((o) => o.row === next.row).map((o) => o.lane));
   if (!blocked.has(s.lead)) return [];
   let best = -1;
   for (let lane = s.roadLeft; lane <= s.roadRight; lane++) {
@@ -229,10 +235,10 @@ describe('runs', () => {
     for (let i = 0; i < 60 * 240; i++) {
       s.alive = true; // ride through everything
       s.score = 2;
-      step(s, []);
+      step(s, [], STILL);
       for (const o of s.obstacles) {
-        if (!rows.has(o.d)) rows.set(o.d, new Set());
-        rows.get(o.d)!.add(o.lane);
+        if (!rows.has(o.row)) rows.set(o.row, new Set());
+        rows.get(o.row)!.add(o.lane);
       }
     }
     expect(rows.size).toBeGreaterThan(100);
@@ -247,12 +253,80 @@ describe('runs', () => {
     expect(s.speed).toBe(0);
   });
 
-  it('can always be survived on one bike by dodging', () => {
+  it('can always be survived on one bike by dodging, when nothing moves', () => {
     for (const seed of [1, 2, 3, 99, 2026]) {
-      const s = createState(seed);
-      for (let i = 0; i < 60 * 180; i++) step(s, autopilot(s));
+      const s = createState(seed, STILL);
+      for (let i = 0; i < 60 * 180; i++) step(s, autopilot(s), STILL);
       expect(s.alive, `seed ${seed}`).toBe(true);
     }
+  });
+});
+
+describe('obstacles', () => {
+  it('get bigger as their prime gets bigger', () => {
+    expect(sizeForLevel(2)).toBeLessThan(sizeForLevel(7));
+    expect(sizeForLevel(7)).toBeLessThan(sizeForLevel(43));
+  });
+
+  it('are staggered within a row, and come in several kinds', () => {
+    const s = createState(8);
+    const kinds = new Set<string>();
+    let staggered = false;
+    const rowD = new Map<number, number>();
+    for (let i = 0; i < 60 * 120; i++) {
+      s.alive = true;
+      s.score = 30;
+      step(s, []);
+      for (const o of s.obstacles) {
+        kinds.add(o.kind);
+        if (o.kind === 'rider') continue;
+        if (rowD.has(o.row) && rowD.get(o.row) !== o.d) staggered = true;
+        rowD.set(o.row, o.d);
+      }
+    }
+    expect([...kinds].sort()).toEqual(['barrel', 'barrier', 'rider', 'wreck']);
+    expect(staggered).toBe(true);
+  });
+
+  it('riders move, change lane, and stay on the road', () => {
+    const s = createState(21);
+    const startLane = new Map<number, number>();
+    let changedLane = false;
+    let changedSpeed = false;
+    for (let i = 0; i < 60 * 180; i++) {
+      s.alive = true;
+      s.score = 30;
+      step(s, []);
+      for (const o of s.obstacles) {
+        if (o.kind !== 'rider') continue;
+        expect(o.lane).toBeGreaterThanOrEqual(s.roadLeft);
+        expect(o.lane).toBeLessThanOrEqual(s.roadRight);
+        expect(o.v).toBeGreaterThanOrEqual(0);
+        if (!startLane.has(o.id)) startLane.set(o.id, o.lane);
+        if (Math.abs(o.lane - startLane.get(o.id)!) >= 1) changedLane = true;
+        if (o.targetV !== o.v && o.v > 16) changedSpeed = true;
+      }
+    }
+    expect(startLane.size).toBeGreaterThan(10);
+    expect(changedLane).toBe(true);
+    expect(changedSpeed).toBe(true);
+  });
+
+  it('a rider signals before it moves across', () => {
+    const s = createState(21);
+    let sawSignal = false;
+    for (let i = 0; i < 60 * 180; i++) {
+      s.alive = true;
+      step(s, []);
+      for (const o of s.obstacles) {
+        if (o.kind === 'rider' && o.signal > 0) {
+          sawSignal = true;
+          expect(o.lane).not.toBe(o.targetLane);
+          expect(Number.isInteger(o.lane)).toBe(true); // not moving yet
+        }
+      }
+    }
+    expect(sawSignal).toBe(true);
   });
 });
 

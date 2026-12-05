@@ -35,9 +35,21 @@ export const tuning = {
   spawnAhead: 220,
   despawnBehind: 14,
 
-  /** collision box: half length in metres, half width in lanes */
-  hitHalfLength: 1.3,
-  hitHalfLanes: 0.36,
+  /** rows are staggered: each obstacle sits up to this far before or behind its row, metres */
+  rowJitter: 5,
+
+  /** share of obstacles that are enemy riders, once a few rows have gone by */
+  riderChance: 0.25,
+  ridersFromRow: 3,
+  /** seconds a rider indicates before changing lane, and how long the move takes */
+  riderSignalTime: 0.7,
+  riderLaneChangeTime: 0.4,
+  /** riders only make decisions within this distance ahead of you, metres */
+  riderActiveRange: 170,
+
+  /** a bike's own collision box: half length and half width, metres */
+  bikeHalfLength: 0.85,
+  bikeHalfWidth: 0.3,
   /** passing an obstacle closer than this (in lanes) counts as a near miss */
   nearMissLanes: 1.2,
 

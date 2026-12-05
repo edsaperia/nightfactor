@@ -7,23 +7,41 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import type { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { makeLensPass } from './lens';
 import { roadLaneCount, type SimEvent, type SimState } from '../sim/sim';
 import type { Tuning } from '../sim/tuning';
 import { generateBike, type Bike } from './bike';
 import { Bursts } from './bursts';
 import { primeColor, primeTier } from './colors';
-import { Fires } from './fires';
+import { Obstacles } from './obstacles';
+import { installBend, updateBend } from './bend';
 import { makeLabel, powerText, setLabel } from './labels';
 import { Trail } from './trail';
-import { makeGlowTexture, makeGroundGlow, palette, World } from './world';
+import { makeGlowTexture, makeGroundGlow, NO_REFLECT, palette, World } from './world';
 
 export const look = {
   bloomStrength: 0.55,
   bloomRadius: 0.55,
   bloomThreshold: 0.9,
   exposure: 1.0,
-  trailLength: 4.5,
+  trailLength: 11,
   shake: 1,
+  /** wet-road reflection strength; 0 = dry */
+  wet: 1,
+  /** edge streaking at speed, colour fringing, corner darkening, film grain */
+  rush: 1,
+  fringe: 1,
+  vignette: 1,
+  grain: 1,
+  /**
+   * 3 = everything, 2 = no reflections, 1 = also no lens pass, 0 = also lower
+   * resolution. Drops by itself if the frame rate is poor.
+   */
+  quality: 3,
+  autoQuality: true,
+  /** how strongly the road curves and rolls in the distance; 0 = dead straight */
+  bend: 1,
 };
 
 /** One bike of the formation as drawn. */
@@ -54,14 +72,21 @@ export class View {
   private camera = new THREE.PerspectiveCamera(65, 1, 0.1, 900);
   private composer: EffectComposer;
   private bloom: UnrealBloomPass;
+  private lens: ShaderPass;
+  private mirrorCam = new THREE.PerspectiveCamera();
+  private mirrorTarget = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
+  private time = 0;
+  /** camera drift after a wipeout */
+  private swing = 0;
   private glowTex = makeGlowTexture();
   private world!: World;
-  private fires: Fires;
+  private obstacles: Obstacles;
   private bursts: Bursts;
   private bikes = new Map<number, Bike>();
   private slots: Slot[] = [];
   private spareRoots: { root: THREE.Group; label: THREE.Sprite; under: THREE.Mesh; trail: Trail }[] = [];
   private formationKey = '';
+  private transformFlash = false;
   private roadCentre = 0;
   private headBeam = new THREE.SpotLight(0xfff0d8, 520, 80, 0.5, 0.75, 1.4);
   private tailGlow = new THREE.PointLight(0xff1a2e, 3, 7, 1.6);
@@ -85,9 +110,10 @@ export class View {
     this.scene.fog = new THREE.Fog(palette.haze, 60, 330);
     this.scene.add(new THREE.HemisphereLight(0x3d3a9a, 0x140a12, 0.8));
 
-    this.fires = new Fires(this.glowTex);
+    installBend();
+    this.obstacles = new Obstacles(this.glowTex);
     this.bursts = new Bursts(this.glowTex);
-    this.scene.add(this.fires.group, this.bursts.group);
+    this.scene.add(this.obstacles.group, this.bursts.group);
     this.scene.add(this.headBeam, this.headBeam.target, this.tailGlow);
     this.beamPool = makeGroundGlow(this.glowTex, 0xfff0d8, 5, 16, 0.1);
     this.scene.add(this.beamPool);
@@ -96,7 +122,11 @@ export class View {
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), look.bloomStrength, look.bloomRadius, look.bloomThreshold);
     this.composer.addPass(this.bloom);
+    this.lens = makeLensPass();
+    this.composer.addPass(this.lens);
     this.composer.addPass(new OutputPass());
+    this.camera.layers.enable(NO_REFLECT);
+    this.mirrorCam.matrixAutoUpdate = false;
 
     this.reset(state);
     this.resize();
@@ -115,6 +145,7 @@ export class View {
     this.slots = [];
     this.roadCentre = (state.roadLeft + state.roadRight) / 2;
     this.crashTime = -1;
+    this.swing = 0;
     this.shake = 0;
     this.lean = 0;
     this.formationKey = '';
@@ -130,6 +161,30 @@ export class View {
     this.composer.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    const ratio = this.renderer.getPixelRatio();
+    this.mirrorTarget.setSize(Math.max(4, Math.floor(w * ratio * 0.5)), Math.max(4, Math.floor(h * ratio * 0.5)));
+  }
+
+  /** Render the scene as the road would mirror it, for the wet-road reflection. */
+  private renderMirror(): void {
+    const wet = this.world.wet;
+    if (look.quality < 3 || look.wet <= 0) {
+      wet.uWet.value = 0;
+      return;
+    }
+    // Reflect the camera through the road surface (y = 0), keeping it right-handed.
+    const flipY = new THREE.Matrix4().makeScale(1, -1, 1);
+    this.camera.updateMatrixWorld();
+    this.mirrorCam.matrix.copy(flipY).multiply(this.camera.matrixWorld).multiply(flipY);
+    this.mirrorCam.projectionMatrix.copy(this.camera.projectionMatrix);
+    this.mirrorCam.projectionMatrixInverse.copy(this.camera.projectionMatrixInverse);
+    this.mirrorCam.updateMatrixWorld(true);
+    wet.uMirrorView.value.copy(this.mirrorCam.matrixWorldInverse);
+    wet.tMirror.value = this.mirrorTarget.texture;
+    wet.uWet.value = look.wet;
+    this.renderer.setRenderTarget(this.mirrorTarget);
+    this.renderer.render(this.scene, this.mirrorCam);
+    this.renderer.setRenderTarget(null);
   }
 
   /** If the device can't hold a smooth frame rate, render at a lower resolution. */
@@ -140,10 +195,18 @@ export class View {
     const average = this.frameTime / this.frameCount;
     this.frameCount = 0;
     this.frameTime = 0;
+    if (average <= 1 / 45 || !look.autoQuality) return;
+    // Too slow: shed the most expensive thing still switched on.
     const ratio = this.renderer.getPixelRatio();
-    if (average > 1 / 45 && ratio > 1) {
-      this.renderer.setPixelRatio(Math.max(1, ratio - 0.5));
+    if (ratio > 1.5) {
+      this.renderer.setPixelRatio(1.5);
       this.resize();
+    } else if (look.quality > 0) {
+      look.quality--;
+      if (look.quality === 0 && ratio > 1) {
+        this.renderer.setPixelRatio(1);
+        this.resize();
+      }
     }
   }
 
@@ -153,16 +216,27 @@ export class View {
     for (const e of events) {
       if (e.type === 'edgeBump' || e.type === 'blocked') this.shake = Math.max(this.shake, 0.14);
       else if (e.type === 'nearMiss') this.fovKick = Math.max(this.fovKick, 1.2);
-      else if (e.type === 'transform') this.fovKick = Math.max(this.fovKick, 2.5);
+      else if (e.type === 'transform') {
+        this.fovKick = Math.max(this.fovKick, 2.5);
+        this.transformFlash = true;
+      }
       else if (e.type === 'smash') {
         this.shake = Math.max(this.shake, 0.3);
         this.fovKick = Math.max(this.fovKick, 3);
-        this.bursts.spawn(this.laneToX(e.obstacle.lane), 1.2, e.obstacle.d, primeColor(e.obstacle.level), 7, 0.32);
+        const x = this.laneToX(e.obstacle.lane);
+        const c = primeColor(e.obstacle.level);
+        const big = e.obstacle.size;
+        this.bursts.spawn(x, 1.2, e.obstacle.d, c, 7 * big, 0.32);
+        this.bursts.ring(x, e.obstacle.d, c, 6 * big);
+        this.bursts.debris(x, 0.6, e.obstacle.d, c, Math.round(10 * big), state.speed, 0.13 * big);
       } else if (e.type === 'hit') {
         this.shake = Math.max(this.shake, 0.6);
         const slot = this.slots.find((s) => s.prime === e.prime);
         const x = slot ? slot.x : this.laneToX(e.obstacle.lane);
-        this.bursts.spawn(x, 1.0, e.obstacle.d, primeColor(e.prime), e.lostBike ? 10 : 6, 0.45);
+        const c = primeColor(e.prime);
+        this.bursts.spawn(x, 1.0, e.obstacle.d, c, e.lostBike ? 7 : 5, 0.4);
+        this.bursts.ring(x, e.obstacle.d, c, e.lostBike ? 6 : 4, 0.5);
+        this.bursts.debris(x, 0.8, e.obstacle.d, c, e.lostBike ? 14 : 6, state.speed * 0.5, 0.13);
       } else if (e.type === 'crash') {
         this.shake = 0.9;
         this.crashTime = state.time;
@@ -244,10 +318,15 @@ export class View {
       setLabel(parts.label, powerText(f.p, f.e), color);
       (parts.under.material as THREE.MeshBasicMaterial).color.copy(color).multiplyScalar(0.4);
       parts.trail.setColor(color.getHex());
+      if (this.transformFlash) {
+        // A pillar of light where each new bike arrives.
+        this.bursts.spawn(target, 1.6, 0, color, 4.5, 0.3, { follow: true, tall: 2.6 });
+      }
       next.push({ prime: f.p, power: f.e, bike, color, settle: 0, pop: 0, x: target, ...parts });
     });
     for (const gone of old.values()) this.releaseSlot(gone);
     this.slots = next;
+    this.transformFlash = false;
   }
 
   /** @param alpha how far we are between the last two simulation steps, 0..1 */
@@ -261,7 +340,8 @@ export class View {
     this.renderer.toneMappingExposure = look.exposure;
 
     this.world.update(dist);
-    this.fires.update(state.obstacles, dist, this.laneToX, dt);
+    updateBend(dist, look.bend);
+    this.obstacles.update(state.obstacles, dist, state.speed, this.laneToX, dt);
     this.bursts.update(dist, dt);
     this.syncFormation(state, leadLane);
 
@@ -303,7 +383,7 @@ export class View {
       slot.under.position.set(slot.x, 0.03, 0);
       const tail = slot.bike.tailLight;
       slot.trail.mesh.visible = alive;
-      slot.trail.update(dist, slot.x, tail.y, tail.z + 0.05, slot.bike.tailWidth * 0.7, streak);
+      slot.trail.update(dist, slot.x, tail.y, tail.z + 0.05, slot.bike.tailWidth * 1.15, streak);
       left = Math.min(left, slot.x);
       right = Math.max(right, slot.x);
       if (i === 0) leadSlot = slot;
@@ -338,8 +418,15 @@ export class View {
     const s = this.shake * this.shake * look.shake;
     const sx = (Math.random() - 0.5) * s;
     const sy = (Math.random() - 0.5) * s;
-    this.camera.position.set(this.camX * follow + sx, camY + sy, camZ);
-    this.camera.lookAt(this.camX * (follow + 0.14), THREE.MathUtils.lerp(1.5, 2.0, tall), -16);
+    // After a wipeout the camera drifts up and round to look at the wreckage.
+    this.swing += ((alive ? 0 : 1) - this.swing) * Math.min(1, dt * 1.6);
+    const sw = this.swing;
+    this.camera.position.set(this.camX * follow + sx + sw * 4.5, camY + sy + sw * 1.6, camZ - sw * 2.5);
+    this.camera.lookAt(
+      this.camX * (follow + 0.14) - sw * 1.5,
+      THREE.MathUtils.lerp(1.5, 2.0, tall) * (1 - sw * 0.6),
+      THREE.MathUtils.lerp(-16, -3, sw),
+    );
     this.camera.rotation.z += -this.lean * 0.06;
     this.fovKick = Math.max(0, this.fovKick - dt * 6);
     const fov = THREE.MathUtils.lerp(62, 80, tall) + speedK * 9 + this.fovKick;
@@ -348,6 +435,16 @@ export class View {
       this.camera.updateProjectionMatrix();
     }
 
+    this.time += dt;
+    const lens = this.lens.uniforms;
+    this.lens.enabled = look.quality >= 2;
+    lens.uTime.value = this.time;
+    lens.uRush.value = look.rush * (0.25 + 0.75 * speedK) * (alive ? 1 : 0.2) + this.fovKick * 0.06;
+    lens.uFringe.value = look.fringe * (1 + this.shake * 4);
+    lens.uVignette.value = look.vignette;
+    lens.uGrain.value = look.grain;
+
+    this.renderMirror();
     this.composer.render(dt);
     this.adaptQuality(dt);
   }
