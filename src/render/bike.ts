@@ -241,43 +241,54 @@ function leatherTexture(): THREE.Texture {
   const c = document.createElement('canvas');
   c.width = c.height = size;
   const g = c.getContext('2d')!;
-  g.fillStyle = '#9a9a9a';
+  g.fillStyle = '#8c8c8c';
   g.fillRect(0, 0, size, size);
   const r = makeRng(41);
-  // Grain: thousands of tiny pores and flecks.
+  // Wear: big soft patches, darker in the folds and paler where it rubs.
+  for (let i = 0; i < 30; i++) {
+    const x = range(r, 0, size);
+    const y = range(r, 0, size);
+    const rad = range(r, 18, 60);
+    const tone = chance(r, 0.55) ? '0,0,0' : '255,255,255';
+    for (const dx of [-size, 0, size]) for (const dy of [-size, 0, size]) {
+      const grad = g.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, rad);
+      grad.addColorStop(0, `rgba(${tone},${range(r, 0.12, 0.3)})`);
+      grad.addColorStop(1, `rgba(${tone},0)`);
+      g.fillStyle = grad;
+      g.fillRect(x + dx - rad, y + dy - rad, rad * 2, rad * 2);
+    }
+  }
+  // Grain: the pebbled surface of the hide.
   for (let i = 0; i < 9000; i++) {
     const light = chance(r, 0.45);
-    g.fillStyle = `rgba(${light ? '255,255,255' : '0,0,0'},${range(r, 0.04, 0.16)})`;
-    g.fillRect(range(r, 0, size), range(r, 0, size), range(r, 1, 2.5), range(r, 1, 2.5));
+    g.fillStyle = `rgba(${light ? '255,255,255' : '0,0,0'},${range(r, 0.04, 0.14)})`;
+    g.fillRect(range(r, 0, size), range(r, 0, size), range(r, 1, 3), range(r, 1, 3));
   }
-  // Creases where it folds.
-  for (let i = 0; i < 46; i++) {
-    g.strokeStyle = `rgba(0,0,0,${range(r, 0.12, 0.35)})`;
-    g.lineWidth = range(r, 0.6, 1.8);
-    let x = range(r, 0, size);
-    let y = range(r, 0, size);
-    g.beginPath();
-    g.moveTo(x, y);
+  // Deep creases where it folds, each with a pale ridge beside it.
+  for (let i = 0; i < 70; i++) {
+    const width = range(r, 1, 3.2);
+    const pts: [number, number][] = [[range(r, 0, size), range(r, 0, size)]];
     for (let k = 0; k < 5; k++) {
-      x += range(r, -22, 22);
-      y += range(r, -9, 9);
-      g.lineTo(x, y);
+      const [px, py] = pts[pts.length - 1];
+      pts.push([px + range(r, -8, 8), py + range(r, 8, 26)]);
     }
-    g.stroke();
+    for (const [shift, style] of [[0, `rgba(0,0,0,${range(r, 0.35, 0.7)})`], [width + 0.5, 'rgba(255,255,255,0.22)']] as const) {
+      g.strokeStyle = style;
+      g.lineWidth = width;
+      g.beginPath();
+      pts.forEach(([px, py], k) => (k ? g.lineTo(px + shift, py) : g.moveTo(px + shift, py)));
+      g.stroke();
+    }
   }
-  // Scuffs, paler.
-  for (let i = 0; i < 14; i++) {
-    g.fillStyle = `rgba(255,255,255,${range(r, 0.03, 0.09)})`;
-    g.beginPath();
-    g.ellipse(range(r, 0, size), range(r, 0, size), range(r, 6, 26), range(r, 3, 10), range(r, 0, 3), 0, Math.PI * 2);
-    g.fill();
-  }
-  // Panel seams with a row of stitches beside each.
-  for (const at of [0.25, 0.75]) {
-    g.fillStyle = 'rgba(0,0,0,0.55)';
-    g.fillRect(0, at * size - 1.5, size, 3);
-    g.fillStyle = 'rgba(255,255,255,0.35)';
-    for (let x = 2; x < size; x += 9) g.fillRect(x, at * size + 4, 5, 1.5);
+  // Panel seams, double-stitched.
+  for (const at of [0.2, 0.8]) {
+    g.fillStyle = 'rgba(0,0,0,0.75)';
+    g.fillRect(0, at * size - 2, size, 4);
+    g.fillStyle = 'rgba(255,255,255,0.5)';
+    for (let x = 2; x < size; x += 9) {
+      g.fillRect(x, at * size + 5, 5, 1.6);
+      g.fillRect(x, at * size - 7, 5, 1.6);
+    }
   }
   leatherTex = new THREE.CanvasTexture(c);
   leatherTex.wrapS = leatherTex.wrapT = THREE.RepeatWrapping;
@@ -355,10 +366,10 @@ export function buildBike(spec: BikeSpec): Bike {
   const rubber = std(0x0b0b0e, 0.0, 0.85);
   const metal = std(0x8a8f9c, 0.9, 0.3);
   // Dark leather, whatever the rider's colour: the number on the back has to stand out against it.
-  const jacket = std(new THREE.Color(spec.jacketColor).multiplyScalar(0.5).getHex(), 0.25, 0.5);
+  const jacket = std(new THREE.Color(spec.jacketColor).multiplyScalar(0.62).getHex(), 0.25, 0.5);
   jacket.map = leatherTexture();
   jacket.bumpMap = jacket.map;
-  jacket.bumpScale = 2.5;
+  jacket.bumpScale = 4;
   jacket.roughnessMap = jacket.map;
   jacket.roughness = 0.75;
   const helmet = std(spec.helmetColor, 0.4, 0.25);
@@ -701,42 +712,79 @@ export function buildBike(spec: BikeSpec): Bike {
   const body_ = new THREE.Group();
   body_.rotation.z = lean;
   upper.add(body_);
-  const torso = new THREE.Mesh(
-    track(loftGeometry([
-      { x: -0.06, y: 0, h: 0.09, w: 0.16 },
-      { x: 0.02, y: 0, h: 0.125, w: 0.21 },
-      { x: reach * 0.35, y: 0.005, h: 0.13, w: 0.235 },
-      { x: reach * 0.78, y: 0.01, h: 0.14, w: 0.31 },
-      { x: reach, y: 0.005, h: 0.115, w: 0.3 },
-      { x: reach + 0.07, y: 0, h: 0.06, w: 0.11 },
-    ], 3.6)),
-    jacket,
-  );
-  body_.add(torso);
-  // A stand-up collar, a belt and shoulder pads; the back is left plain for the number.
-  const collar = new THREE.Mesh(track(new THREE.CylinderGeometry(0.085, 0.1, 0.07, 12)), leather);
-  collar.rotation.z = Math.PI / 2;
-  collar.position.set(reach + 0.085, 0, 0);
-  body_.add(collar);
-  box(leather, 0.0, 0, 0, 0.05, 0.27, 0.44, body_);
+  // The jacket hangs like leather on a hunched rider: flared hem, narrow waist, a rounded back that
+  // swells over the shoulder blades, sloping shoulders and a neck. (+y here is the rider's back.)
+  const ROUND = 2.5;
+  const jacketShape: Section[] = [
+    { x: -0.11, y: -0.005, h: 0.1, w: 0.2 },
+    { x: -0.04, y: 0, h: 0.118, w: 0.212 },
+    { x: 0.03, y: 0.004, h: 0.112, w: 0.19 },
+    { x: reach * 0.22, y: 0.018, h: 0.122, w: 0.2 },
+    { x: reach * 0.46, y: 0.04, h: 0.138, w: 0.238 },
+    { x: reach * 0.7, y: 0.052, h: 0.15, w: 0.288 },
+    { x: reach * 0.88, y: 0.04, h: 0.132, w: 0.31 },
+    { x: reach * 0.98, y: 0.018, h: 0.105, w: 0.27 },
+    { x: reach + 0.05, y: 0, h: 0.08, w: 0.13 },
+    { x: reach + 0.09, y: -0.005, h: 0.07, w: 0.095 },
+  ];
+  body_.add(new THREE.Mesh(track(loftGeometry(jacketShape, ROUND, 22)), jacket));
+  // A waistband and a stand-up collar in plain black leather, each a soft ring rather than a block.
+  body_.add(new THREE.Mesh(track(loftGeometry([
+    { x: -0.05, y: 0, h: 0.118, w: 0.208 },
+    { x: -0.02, y: 0.002, h: 0.127, w: 0.215 },
+    { x: 0.02, y: 0.004, h: 0.124, w: 0.203 },
+    { x: 0.045, y: 0.005, h: 0.114, w: 0.193 },
+  ], ROUND, 22)), leather));
+  body_.add(new THREE.Mesh(track(loftGeometry([
+    { x: reach + 0.045, y: 0, h: 0.086, w: 0.125 },
+    { x: reach + 0.08, y: -0.002, h: 0.094, w: 0.122 },
+    { x: reach + 0.135, y: -0.012, h: 0.092, w: 0.112 },
+    { x: reach + 0.15, y: -0.014, h: 0.08, w: 0.1 },
+  ], 2.2, 18)), leather));
   for (const side of [-1, 1]) {
-    // Shoulder pads.
-    const pad = new THREE.Mesh(track(new THREE.SphereGeometry(0.085, 10, 8)), leather);
-    pad.scale.set(1.2, 0.8, 1.1);
-    pad.position.set(reach * 0.93, 0.03, side * 0.3);
-    body_.add(pad);
+    // Shoulders: the jacket bunches into a rounded cap where the sleeve is set in.
+    const cap = new THREE.Mesh(track(new THREE.SphereGeometry(0.1, 14, 10)), jacket);
+    cap.scale.set(1.25, 0.95, 1.05);
+    cap.position.set(reach * 0.9, 0.02, side * 0.275);
+    body_.add(cap);
   }
-  // The back panel carries the rider's number. It faces up and back, which is where the camera is.
-  const backLow = reach * 0.06;
-  const backHigh = reach * 0.93;
-  const backHalf = 0.24;
+  // The number is printed on the back and follows its curve.
+  const dense = refine(jacketShape, 4);
+  const backAt = (x: number) => {
+    let i = 0;
+    while (i < dense.length - 2 && dense[i + 1].x < x) i++;
+    const p = dense[i];
+    const q = dense[i + 1];
+    const k = THREE.MathUtils.clamp((x - p.x) / (q.x - p.x || 1), 0, 1);
+    return { y: p.y + (q.y - p.y) * k, h: p.h + (q.h - p.h) * k, w: p.w + (q.w - p.w) * k };
+  };
+  const backLow = reach * 0.1;
+  const backHigh = reach * 0.9;
+  const ROWS = 10;
+  const COLS = 6;
+  const backPos: number[] = [];
+  const backUv: number[] = [];
+  const backIdx: number[] = [];
+  for (let i = 0; i <= ROWS; i++) {
+    const x = backLow + ((backHigh - backLow) * i) / ROWS;
+    const at = backAt(x);
+    const half = Math.min(0.25, at.w * 0.84);
+    for (let j = 0; j <= COLS; j++) {
+      const u = j / COLS;
+      const z = (u * 2 - 1) * half;
+      const y = at.y + at.h * Math.pow(1 - Math.pow(Math.abs(z / at.w), ROUND), 1 / ROUND) + 0.012;
+      backPos.push(x, y, z);
+      backUv.push(u, i / ROWS);
+      if (i < ROWS && j < COLS) {
+        const n = i * (COLS + 1) + j;
+        backIdx.push(n, n + 1, n + COLS + 1, n + 1, n + COLS + 2, n + COLS + 1);
+      }
+    }
+  }
   const backGeo = track(new THREE.BufferGeometry());
-  backGeo.setAttribute('position', new THREE.Float32BufferAttribute([
-    // Held just clear of the jacket, which bulges between the shoulder blades.
-    backLow, 0.156, -backHalf, backLow, 0.156, backHalf, backHigh, 0.172, -backHalf, backHigh, 0.172, backHalf,
-  ], 3));
-  backGeo.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 1, 1], 2));
-  backGeo.setIndex([0, 1, 2, 1, 3, 2]);
+  backGeo.setAttribute('position', new THREE.Float32BufferAttribute(backPos, 3));
+  backGeo.setAttribute('uv', new THREE.Float32BufferAttribute(backUv, 2));
+  backGeo.setIndex(backIdx);
   const backMat = track(new THREE.MeshBasicMaterial({
     transparent: true, side: THREE.DoubleSide, depthWrite: false, color: new THREE.Color(1.0, 1.0, 1.0),
   }));
@@ -758,6 +806,13 @@ export function buildBike(spec: BikeSpec): Bike {
   visor.rotation.y = Math.PI / 2;
   neck.add(visor);
   // Each arm swings from its shoulder. [left, right] as seen from behind.
+  const sleeve = (a: THREE.Vector3, b: THREE.Vector3, ra: number, rb: number, parent: THREE.Object3D, mat: THREE.Material = jacket) => {
+    const m = new THREE.Mesh(track(new THREE.CylinderGeometry(rb, ra, a.distanceTo(b), 12)), mat);
+    m.position.copy(a).add(b).multiplyScalar(0.5);
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+    parent.add(m);
+    return m;
+  };
   const arms: THREE.Group[] = [];
   /** where each arm points when its fist is in the air */
   const fistTurn: THREE.Quaternion[] = [];
@@ -773,10 +828,16 @@ export function buildBike(spec: BikeSpec): Bike {
     upper.add(arm);
     arms.push(arm);
     const rel = (p: THREE.Vector3) => p.clone().sub(sh);
-    rod(rel(sh), rel(elbow), 0.06, jacket, 6, arm);
-    rod(rel(elbow), rel(hand), 0.048, jacket, 6, arm);
+    // Sleeves taper from a full upper arm to the cuff, with the elbow rounded off between.
+    sleeve(rel(sh), rel(elbow), 0.082, 0.066, arm);
+    sleeve(rel(elbow), rel(hand), 0.064, 0.048, arm);
+    const joint = new THREE.Mesh(track(new THREE.SphereGeometry(0.067, 10, 8)), jacket);
+    joint.position.copy(rel(elbow));
+    arm.add(joint);
+    const cuffAt = rel(hand).lerp(rel(elbow), 0.16);
+    sleeve(cuffAt, rel(hand).lerp(rel(elbow), 0.06), 0.056, 0.054, arm, leather);
     // A stripe down the outside of each sleeve, and a glove.
-    rod(rel(v(sh.x, sh.y + 0.062, sh.z + side * 0.01)), rel(v(elbow.x, elbow.y + 0.062, elbow.z + side * 0.01)), 0.012, neon, 4, arm);
+    rod(rel(v(sh.x, sh.y + 0.08, sh.z + side * 0.012)), rel(v(elbow.x, elbow.y + 0.068, elbow.z + side * 0.012)), 0.011, neon, 4, arm);
     const glove = new THREE.Mesh(track(new THREE.SphereGeometry(0.058, 8, 6)), leather);
     glove.position.copy(rel(hand));
     arm.add(glove);
