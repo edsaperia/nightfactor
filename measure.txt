@@ -1,0 +1,24 @@
+
+== road distance 605 m
+uneven 1, load A lamps: 579.407 620.996 639.27 671.907 709.221 739.111 782.176 823.619 857.195 877.977
+  gaps: 41.59 18.27 32.64 37.31 29.89 43.07 41.44 33.58 20.78
+uneven 1, load B identical: true
+  gantries [[628.965,true],[805.35,true]] bridges 691.896 885.722 missing lamps 1 dark lamps 4
+  real lights at 579.41 621 639.27
+uneven 0 lamp gaps: 34 34 34 34 34 34 34 34 34 | gantries [[640,true],[810,true]] | bridges 725 895 | missing 0 dark 0
+
+== road distance 1105 m
+uneven 1, load A lamps: 1084.456 1122.549 1152.741 1196.622 1225.066 1258.697 1288.681 1319.582 1362.845 1398.525
+  gaps: 38.09 30.19 43.88 28.44 33.63 29.98 30.9 43.26 35.68
+uneven 1, load B identical: true
+  gantries [[1131.02,true],[1316.046,true]] bridges 1037.284 1208.894 missing lamps 1 dark lamps 4
+  real lights at 1084.46 1122.55 1152.74
+uneven 0 lamp gaps: 34 34 34 34 34 34 34 34 34 | gantries [[1150,true],[1320,true]] | bridges 1065 1235 | missing 0 dark 0
+
+== road distance 1605 m
+uneven 1, load A lamps: 1607.231 1634.478 1662.714 1693.414 1724.51 1770.146 1809.22 1834.246 1875.765 1908.364
+  gaps: 27.25 28.24 30.7 31.1 45.64 39.07 25.03 41.52 32.6
+uneven 1, load B identical: true
+  gantries [[1644.235,true],[1817.767,true]] bridges 1545.333 1725.592 missing lamps 0 dark lamps 2
+  real lights at 1607.23 1634.48 1662.71
+uneven 0 lamp gaps: 34 34 34 34 34 34 34 34 34 | gantries [[1660,true],[1830,true]] | bridges 1575 1745 | missing 0 dark 0
