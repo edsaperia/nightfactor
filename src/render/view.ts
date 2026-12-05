@@ -710,19 +710,8 @@ export class View {
     this.obstacles.update(
       state.offRoad.length ? [...state.obstacles, ...state.offRoad] : state.obstacles,
       dist, this.placeObstacle, dt,
-      // Would it hurt the bike of yours that is nearest its lane?
-      (o) => {
-        let nearest = -1;
-        let gap = Infinity;
-        state.factors.forEach((_, i) => {
-          const g = Math.abs(o.lane - (leadLane + state.facing * i));
-          if (g < gap) {
-            gap = g;
-            nearest = i;
-          }
-        });
-        return nearest < 0 || o.level >= state.factors[nearest].p;
-      },
+      // Bright only if there is a pack of yours in its lane right now, and it would hurt that pack.
+      (o) => state.factors.some((f, i) => Math.abs(o.lane - (state.lead + state.facing * i)) < 0.5 && o.level >= f.p),
     );
     this.wrecks.update(dist, dt, this.bursts, !state.alive, this.lift);
     this.bursts.update(dist, dt, this.lift);
