@@ -306,7 +306,6 @@ export class CameraDirector {
 
     // --- Crane-up at the top of a climb ------------------------------------------------
     // A climb's slope rises and falls again: near the top it has fallen well below its peak.
-    // (Or it drops to nothing at once, where the road's elevation snaps as an old stretch is let go.)
     if (s.slope > 0.01) this.slopePeak = Math.max(this.slopePeak, s.slope);
     const topped = this.slopePeak > 0.05 && s.slope < this.slopePeak * 0.45;
     if (topped && this.craneT < 0 && this.craneWait === 0 && s.alive) this.craneWait = 1.5;

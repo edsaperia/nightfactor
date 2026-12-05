@@ -59,6 +59,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   director.ts    the camera director: moods that follow the situation, fork pull-back, crane-up,
                  punch-in, the wipeout shot, the hand-held feel
   world.ts       road ribbons, barriers, streetlights, footbridges, lantern strings
+  elevation.ts   how high the roads are along their length, ramps included (pure functions, tested)
   city.ts        the towers beside the road, in three layers, built from a library of shapes and merged
   signs.ts       neon signs, road signs and advertising screens, lettered in Chinese
   bike.ts        bike generator: seed + tier -> BikeSpec (data) -> model
@@ -79,7 +80,7 @@ src/audio/     Sound, driven by the same events.
   sfx.ts         smashes, hits, score blips
 src/hud.ts     Distance, speed, banners.
 src/main.ts    Wires it together.
-test/          Rules tests (factorising, formations, smashing, armour, determinism).
+test/          Rules tests (factorising, formations, smashing, armour, determinism), and the road height.
 ```
 
 Adding a mechanic usually means: a new intent in `src/input`, a rule and an event in `src/sim`, numbers in `tuning.ts`, and something in `src/render` that reacts to the event.
