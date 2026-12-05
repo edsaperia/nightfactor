@@ -1332,6 +1332,7 @@ export class View {
     lens.uCamNear.value = this.camera.near;
     lens.uCamFar.value = this.camera.far;
     lens.uAspect.value = this.camera.aspect;
+    lens.uHeight.value = this.renderer.domElement.height;
     this.flare.enabled = this.lens.enabled && look.flare > 0;
     lens.uFlare.value = this.flare.enabled ? look.flare : 0;
     if (this.flare.enabled) {

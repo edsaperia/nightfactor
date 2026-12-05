@@ -21,6 +21,9 @@ import * as THREE from 'three';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { FullScreenQuad, Pass } from 'three/examples/jsm/postprocessing/Pass.js';
 
+/** the most depth-of-field blur, in pixels of the frame: past this, five reads show as copies, not blur */
+const DOF_CAP_PX = 3;
+
 export function makeLensPass(): ShaderPass {
   const pass = new ShaderPass({
     uniforms: {
@@ -52,6 +55,8 @@ export function makeLensPass(): ShaderPass {
       uCamNear: { value: 0.1 },
       uCamFar: { value: 900 },
       uAspect: { value: 1 },
+      /** the frame's height in pixels: the blur is capped at DOF_CAP_PX, past which five reads show as copies */
+      uHeight: { value: 720 },
       /** flare strength: 0 = off (skipped) */
       uFlare: { value: 0 },
     },
@@ -83,6 +88,7 @@ export function makeLensPass(): ShaderPass {
       uniform float uCamNear;
       uniform float uCamFar;
       uniform float uAspect;
+      uniform float uHeight;
       uniform float uFlare;
       varying vec2 vUv;
 
@@ -120,19 +126,36 @@ export function makeLensPass(): ShaderPass {
           if (d < uFocus) c *= uNearScale;
           float guard = smoothstep(uGuard.x - 1.5, uGuard.x, d) * (1.0 - smoothstep(uGuard.y, uGuard.y * 1.6, d));
           c *= (1.0 - guard) * (1.0 - number);
-          blur = vec2(uDofMax / uAspect, uDofMax) * uDof * c;
+          float radius = min(uDofMax * uDof * c, ${DOF_CAP_PX.toFixed(1)} / uHeight);
+          blur = vec2(radius / uAspect, radius);
         }
 
         vec3 col = vec3(0.0);
-        for (int i = 0; i < 5; i++) {
-          float k = float(i) / 4.0;
-          vec2 uv = vUv - fromCentre * streak * k;
-          if (uDof > 0.0) uv += tap(i) * blur;
-          col.r += texture2D(tDiffuse, uv - fromCentre * fringe).r;
-          col.g += texture2D(tDiffuse, uv).g;
-          col.b += texture2D(tDiffuse, uv + fromCentre * fringe).b;
+        if (uDof > 0.0) {
+          // As below, spread over a small disc. A read that lands on a floating number is left
+          // out (its alpha is cut), so no ghost of the number spreads round it.
+          float total = 0.0;
+          for (int i = 0; i < 5; i++) {
+            float k = float(i) / 4.0;
+            vec2 uv = vUv - fromCentre * streak * k + tap(i) * blur;
+            vec4 g = texture2D(tDiffuse, uv);
+            float w = i == 0 ? 1.0 : smoothstep(0.6, 0.95, g.a);
+            col.r += texture2D(tDiffuse, uv - fromCentre * fringe).r * w;
+            col.g += g.g * w;
+            col.b += texture2D(tDiffuse, uv + fromCentre * fringe).b * w;
+            total += w;
+          }
+          col /= total;
+        } else {
+          for (int i = 0; i < 5; i++) {
+            float k = float(i) / 4.0;
+            vec2 uv = vUv - fromCentre * streak * k;
+            col.r += texture2D(tDiffuse, uv - fromCentre * fringe).r;
+            col.g += texture2D(tDiffuse, uv).g;
+            col.b += texture2D(tDiffuse, uv + fromCentre * fringe).b;
+          }
+          col /= 5.0;
         }
-        col /= 5.0;
         if (uFlare > 0.0) {
           // Soft-capped, so a flare never washes out what is behind it.
           vec3 f = texture2D(tFlare, vUv).rgb * uFlare;
