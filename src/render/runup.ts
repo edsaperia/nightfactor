@@ -30,7 +30,7 @@ const CHASE_LEAD = 34;
 
 interface RunUpModel {
   mesh: THREE.Mesh;
-  uniforms: { uLift: { value: Float32Array } };
+  uniforms: { uLift: { value: Float32Array }; uRunAhead: { value: number } };
 }
 
 export class RunUps {
@@ -47,7 +47,6 @@ export class RunUps {
     uRunChase: { value: 0 },
     uRunWidth: { value: 1 },
     uRunWear: { value: 1 },
-    uRunTime: { value: 0 },
   };
 
   constructor(private laneWidth: number) {}
@@ -71,7 +70,7 @@ export class RunUps {
   }
 
   private make(): RunUpModel {
-    const uniforms = { uLift: { value: new Float32Array(SEGMENTS + 1) } };
+    const uniforms = { uLift: { value: new Float32Array(SEGMENTS + 1) }, uRunAhead: { value: 0 } };
     const mat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
       transparent: true,
@@ -99,7 +98,7 @@ export class RunUps {
           uniform float uRunChase;
           uniform float uRunWidth;
           uniform float uRunWear;
-          uniform float uRunTime;
+          uniform float uRunAhead;
           varying vec2 vRun;
           float ruHash(vec2 p) {
             vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -136,7 +135,9 @@ export class RunUps {
             float s0 = (RU_NEAR * exp(floor(p) * RU_GROW) - RU_NEAR) / RU_GROW;
             float chase = exp(-6.0 * fract((s0 + uRunChase) / ${CHASE_GAP.toFixed(1)}));
             float level = runupLevel(s);
-            float lit = level * (0.75 + 0.7 * chase);
+            // Softer right under the camera, so the nearest chevrons never glare.
+            float near = mix(0.55, 1.0, smoothstep(0.0, 30.0, uRunAhead - s));
+            float lit = level * (0.75 + 0.7 * chase) * near;
             vec3 col = uRunColor * (0.4 + 1.2 * lit);
             float a = paint * wear * clamp(0.45 + 0.7 * level, 0.0, 1.0) + halo * 0.16 * lit;
             diffuseColor = vec4(col, clamp(a, 0.0, 1.0) * uRunAmount);
@@ -160,7 +161,6 @@ export class RunUps {
     laneToX: (lane: number) => number, lift: (d: number) => number,
   ): void {
     const u = this.shared;
-    u.uRunTime.value += dt;
     // The pulse runs toward the ramp faster than the bikes, so it reads as leading them on.
     u.uRunChase.value = (u.uRunChase.value + dt * (speed + CHASE_LEAD)) % (CHASE_GAP * 1000);
     if (amount <= 0) {
@@ -194,6 +194,7 @@ export class RunUps {
       const foot = r.d - RAMP_LENGTH;
       m.mesh.visible = true;
       m.mesh.position.set(laneToX(r.lane), 0, -(foot - dist));
+      m.uniforms.uRunAhead.value = foot - dist;
       const ys = m.uniforms.uLift.value;
       for (let i = 0; i <= SEGMENTS; i++) ys[i] = lift(foot - (i / SEGMENTS) * RUNUP_LENGTH);
     }
