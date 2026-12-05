@@ -54,7 +54,8 @@ src/sim/       The rules. Plain data, fixed 60 Hz step, seeded randomness. No Th
 src/input/     Keyboard and touch, turned into intents ("change lane left").
 src/render/    Everything you see. Reads the state, listens to events, never changes the rules.
   view.ts        camera, bike lights, bloom, shake
-  world.ts       road, barriers, streetlights, skyline
+  world.ts       road ribbons, barriers, streetlights, skyline, footbridges, lantern strings
+  signs.ts       neon signs, road signs and advertising screens, lettered in Chinese
   bike.ts        bike generator: seed + tier -> BikeSpec (data) -> model
   colors.ts      one colour per prime, shared by bikes and barrels
   labels.ts      floating numbers

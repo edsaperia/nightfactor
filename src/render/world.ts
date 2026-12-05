@@ -7,6 +7,7 @@ import { makeRng, pick, range, chance } from '../sim/rng';
 import type { AuxRoad, Fork, RoadSegment } from '../sim/sim';
 import type { Tuning } from '../sim/tuning';
 import { applyBend, BEND_START } from './bend';
+import { makeSigns, type SignSet } from './signs';
 
 /** Things on this layer are left out of the wet-road reflection (the road itself, light patches, labels). */
 export const NO_REFLECT = 1;
@@ -89,6 +90,7 @@ const FAR_COUNT = 9;
 const GANTRY_SPACING = LAMP_SPACING * 5;
 const GANTRY_COUNT = 2;
 const GANTRY_HEIGHT = 9.5;
+const BRIDGE_HEIGHT = 24;
 
 /** Soft round blob used for every fake pool of light and glow. */
 export function makeGlowTexture(): THREE.Texture {
@@ -179,51 +181,18 @@ function makeWindowTexture(seed: number): THREE.Texture {
   return tex;
 }
 
-/** A column of made-up glyphs for a neon sign. White on clear; tint with the material. */
-function makeSignTexture(seed: number): THREE.Texture {
-  const c = document.createElement('canvas');
-  c.width = 64;
-  c.height = 256;
-  const g = c.getContext('2d')!;
-  const r = makeRng(seed * 977);
-  g.strokeStyle = '#ffffff';
-  g.fillStyle = '#ffffff';
-  g.lineWidth = 5;
-  g.lineCap = 'square';
-  g.strokeRect(4, 4, 56, 248);
-  const glyphs = 5;
-  for (let i = 0; i < glyphs; i++) {
-    const top = 18 + i * 46;
-    // Each glyph: a few strokes on a 3x3 grid.
-    const pts = (n: number) => 14 + n * 18;
-    for (let k = 0; k < 4; k++) {
-      const x1 = Math.floor(range(r, 0, 3));
-      const y1 = Math.floor(range(r, 0, 3));
-      const horizontal = chance(r, 0.5);
-      const x2 = horizontal ? Math.floor(range(r, 0, 3)) : x1;
-      const y2 = horizontal ? y1 : Math.floor(range(r, 0, 3));
-      g.beginPath();
-      g.moveTo(pts(x1), top + y1 * 16);
-      g.lineTo(pts(x2), top + y2 * 16);
-      g.stroke();
-    }
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
 function makeSkyTexture(): THREE.Texture {
   const c = document.createElement('canvas');
   c.width = 4;
   c.height = 256;
   const g = c.getContext('2d')!;
   const grad = g.createLinearGradient(0, 0, 0, 256);
-  grad.addColorStop(0, '#05030a');
-  grad.addColorStop(0.55, '#0d0618');
-  grad.addColorStop(0.82, '#3a0f3f');
-  grad.addColorStop(0.94, '#a02a55');
-  grad.addColorStop(1, '#ff7a4a');
+  grad.addColorStop(0, '#03040a');
+  grad.addColorStop(0.45, '#071420');
+  grad.addColorStop(0.7, '#0e2a3c');
+  grad.addColorStop(0.86, '#3a1450');
+  grad.addColorStop(0.95, '#b02a6a');
+  grad.addColorStop(1, '#ff6a4a');
   g.fillStyle = grad;
   g.fillRect(0, 0, 4, 256);
   const tex = new THREE.CanvasTexture(c);
@@ -253,7 +222,10 @@ export class World {
     uRoadDist: { value: 0 },
   };
   private farTowers: { mesh: THREE.Mesh; index: number; height: number }[] = [];
-  private beacons: THREE.SpriteMaterial;
+  private beacons!: THREE.SpriteMaterial;
+  private sharedBeacon: THREE.SpriteMaterial | null = null;
+  private signs!: SignSet;
+  private skybridges: THREE.Group[] = [];
   private gantries: THREE.Group[] = [];
   private ground!: THREE.Mesh;
   private piers: THREE.Mesh[] = [];
@@ -503,6 +475,11 @@ export class World {
       this.group.add(light);
     }
 
+    const lanternGeo = new THREE.SphereGeometry(0.3, 10, 8);
+    lanternGeo.scale(1, 1.25, 1);
+    const lanternMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.9, 0.16, 0.08) });
+    const cableGeo = new THREE.BoxGeometry(1, 1, 1);
+
     // Skyline: lit-window boxes either side, recycled as they pass.
     const boxGeo = new THREE.BoxGeometry(1, 1, 1);
     boxGeo.translate(0, 0.5, 0);
@@ -523,31 +500,130 @@ export class World {
       }
     }
 
-    // Neon signs on some of the nearer buildings (made-up glyphs).
+    // --- Dressing the buildings: shop signs, neon piping, glowing bands, screens, masts ---
     const signGeo = new THREE.PlaneGeometry(1, 1);
-    const signColors = [palette.magenta, palette.cyan, 0xffd23a, 0xff3b30, 0x7dff5a];
-    const signMats = [3, 4, 5, 6].flatMap((seed) =>
-      signColors.slice(0, 3 + (seed % 3)).map(
-        (c, i) =>
-          new THREE.MeshBasicMaterial({
-            map: makeSignTexture(seed * 10 + i),
-            color: new THREE.Color(signColors[(seed + i) % signColors.length] ?? c).multiplyScalar(1.7),
-            transparent: true,
-            side: THREE.DoubleSide,
-          }),
-      ),
+    const signs = makeSigns();
+    this.signs = signs;
+    const neonMats = [palette.cyan, palette.magenta, 0xffd23a, 0xff3b30, 0x7dff5a, 0xb388ff].map(
+      (c) => new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(1.7) }),
     );
+    const mastMat = new THREE.MeshBasicMaterial({ color: 0x0c0a12 });
+    let screenIndex = 0;
     for (const b of this.buildings) {
-      if (!chance(r, 0.45)) continue;
       const side = Math.sign(b.mesh.position.x);
-      const sign = new THREE.Mesh(signGeo, pick(r, signMats));
-      const h = range(r, 9, 22);
-      // Signs hang off the road-facing wall, in the building's own (scaled) space.
-      sign.scale.set(h * 0.26 / b.mesh.scale.z, h / b.mesh.scale.y, 1);
-      sign.rotation.y = -side * Math.PI / 2;
-      sign.position.set(-side * (0.5 + 0.6 / b.mesh.scale.x), range(r, 0.25, 0.6) * Math.min(1, 40 / b.mesh.scale.y) + 0.12, range(r, -0.3, 0.3));
-      b.mesh.add(sign);
+      const { x: w, y: h, z: d } = b.mesh.scale;
+      // Children live in the building's own space, where it is a unit box: sizes are divided by its real size.
+      const onWall = (mesh: THREE.Mesh, sizeOut: number, sizeUp: number, sizeAlong: number, up: number, along: number, out = 0) => {
+        mesh.scale.set(sizeOut / w, sizeUp / h, sizeAlong / d);
+        mesh.position.set(-side * (0.5 + (out + sizeOut / 2) / w), up / h, along / d);
+        b.mesh.add(mesh);
+        return mesh;
+      };
+
+      // Shop signs sticking out from the wall, facing down the road so you can read them as you approach.
+      const count = 1 + Math.floor(range(r, 0, 3));
+      for (let k = 0; k < count; k++) {
+        const tall = chance(r, 0.75);
+        const sign = pick(r, tall ? signs.tall : signs.wide);
+        const height = tall ? range(r, 9, 16) : range(r, 3, 4.5);
+        const width = height * sign.aspect;
+        const mesh = new THREE.Mesh(signGeo, sign.material);
+        onWall(mesh, width, height, 1, Math.min(h - height / 2 - 1, range(r, 9, 30)), range(r, -d * 0.45, d * 0.45), 0.6);
+        mesh.scale.z = 1;
+      }
+
+      // Neon piping running up the wall that faces the road.
+      if (chance(r, 0.7)) {
+        const mat = pick(r, neonMats);
+        const lines = 2 + Math.floor(range(r, 0, 3));
+        const start = range(r, -d * 0.35, d * 0.1);
+        for (let k = 0; k < lines; k++) {
+          const tall = h * range(r, 0.45, 0.95);
+          onWall(new THREE.Mesh(boxGeo, mat), 0.2, tall, 0.28, 0, start + k * range(r, 0.9, 1.6));
+        }
+      }
+      // And on the wall that faces you as you drive up.
+      if (chance(r, 0.6)) {
+        const mat = pick(r, neonMats);
+        const lines = 1 + Math.floor(range(r, 0, 3));
+        const start = range(r, -w * 0.3, w * 0.2);
+        for (let k = 0; k < lines; k++) {
+          const strip = new THREE.Mesh(boxGeo, mat);
+          strip.scale.set(0.28 / w, range(r, 0.4, 0.95), 0.2 / d);
+          strip.position.set((start + k * 1.3) / w, 0, 0.5 + 0.1 / d);
+          b.mesh.add(strip);
+        }
+      }
+      // Glowing bands right round the building.
+      if (chance(r, 0.55)) {
+        const mat = pick(r, neonMats);
+        const bands = 1 + Math.floor(range(r, 0, 2.5));
+        for (let k = 0; k < bands; k++) {
+          const band = new THREE.Mesh(boxGeo, mat);
+          band.scale.set(1 + 0.4 / w, 0.45 / h, 1 + 0.4 / d);
+          band.position.y = range(r, 0.3, 0.97);
+          b.mesh.add(band);
+        }
+      }
+      // A big advertising screen on some of the taller ones, facing you.
+      if (h > 34 && chance(r, 0.45)) {
+        const screen = new THREE.Mesh(signGeo, signs.screens[screenIndex++ % signs.screens.length]);
+        const sw = Math.min(w * 0.8, range(r, 8, 13));
+        const sh = Math.min(h * 0.55, sw * 2);
+        screen.scale.set(sw / w, sh / h, 1);
+        screen.position.set(range(r, -0.08, 0.08), Math.min(1 - sh / h / 2 - 0.03, range(r, 0.45, 0.7)), 0.5 + 0.3 / d);
+        b.mesh.add(screen);
+      }
+      // A mast with a warning light on the roof.
+      if (chance(r, 0.35)) {
+        const mastHeight = range(r, 8, 20);
+        const mast = new THREE.Mesh(boxGeo, mastMat);
+        mast.scale.set(0.5 / w, mastHeight / h, 0.5 / d);
+        mast.position.set(range(r, -0.3, 0.3), 1, range(r, -0.3, 0.3));
+        const light = new THREE.Sprite(this.beaconMat());
+        light.position.y = 1.02;
+        light.scale.set(5 / 0.5, 5 / mastHeight, 1);
+        mast.add(light);
+        b.mesh.add(mast);
+      }
     }
+
+    // Shop signs on the lamp posts too, right beside the road.
+    this.lamps.forEach((pair, i) => {
+      for (const side of [-1, 1]) {
+        if (chance(r, 0.25)) continue;
+        const sign = pick(r, signs.tall);
+        const height = range(r, 3.2, 4.4);
+        const mesh = new THREE.Mesh(signGeo, sign.material);
+        mesh.scale.set(height * sign.aspect, height, 1);
+        mesh.position.set(side * (this.roadHalfWidth + 0.7 + height * sign.aspect / 2 + 0.25), 3.6, 0);
+        pair.add(mesh);
+      }
+      // Every other pair of posts has a string of red lanterns slung across the road.
+      if (i % 2 === 0) return;
+      const reach = this.roadHalfWidth + 0.7;
+      const steps = 11;
+      for (let k = 0; k <= steps; k++) {
+        const u = k / steps;
+        const x = (u * 2 - 1) * reach;
+        const y = LAMP_HEIGHT - 0.4 - 2.6 * (1 - (u * 2 - 1) * (u * 2 - 1));
+        if (k > 0 && k < steps) {
+          const lantern = new THREE.Mesh(lanternGeo, lanternMat);
+          lantern.position.set(x, y - 0.32, 0);
+          pair.add(lantern);
+        }
+        if (k < steps) {
+          const u2 = (k + 1) / steps;
+          const x2 = (u2 * 2 - 1) * reach;
+          const y2 = LAMP_HEIGHT - 0.4 - 2.6 * (1 - (u2 * 2 - 1) * (u2 * 2 - 1));
+          const cable = new THREE.Mesh(cableGeo, mastMat);
+          cable.scale.set(Math.hypot(x2 - x, y2 - y), 0.05, 0.05);
+          cable.position.set((x + x2) / 2, (y + y2) / 2, 0);
+          cable.rotation.z = Math.atan2(y2 - y, x2 - x);
+          pair.add(cable);
+        }
+      }
+    });
 
     // A second, hazier skyline of huge towers far behind the first.
     const farMats = windowMats.map((m) => {
@@ -556,14 +632,7 @@ export class World {
       mat.fog = false;
       return mat;
     });
-    this.beacons = new THREE.SpriteMaterial({
-      map: this.glowTex,
-      color: new THREE.Color(3, 0.25, 0.2),
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      transparent: true,
-      fog: false,
-    });
+    this.beacons = this.beaconMat();
     for (let i = 0; i < FAR_COUNT; i++) {
       for (const side of [-1, 1]) {
         const w = range(r, 30, 60);
@@ -599,12 +668,63 @@ export class World {
       g.add(beam, light);
       for (let lane = 0; lane < laneCount; lane++) {
         if (!chance(r, 0.6)) continue;
-        const board = new THREE.Mesh(signGeo, pick(r, signMats));
-        board.scale.set(t.laneWidth * 0.8, 1.5, 1);
+        const roadSign = pick(r, signs.road);
+        const board = new THREE.Mesh(signGeo, roadSign.material);
+        board.scale.set(Math.min(t.laneWidth * 0.92, 1.5 * roadSign.aspect), 1.5, 1);
         board.position.set((lane - (laneCount - 1) / 2) * t.laneWidth, GANTRY_HEIGHT + 1.3, 0.32);
         g.add(board);
       }
       this.gantries.push(g);
+      this.group.add(g);
+    }
+
+    // Footbridges high over the road, strung with cables, each with a big neon sign.
+    for (let i = 0; i < 2; i++) {
+      const g = new THREE.Group();
+      const reach = span / 2 + 9;
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(reach * 2, 1.0, 3.6), steel);
+      deck.position.y = BRIDGE_HEIGHT;
+      g.add(deck);
+      for (const z of [-1.7, 1.7]) {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(reach * 2, 0.12, 0.12), pick(r, neonMats));
+        rail.position.set(0, BRIDGE_HEIGHT + 1.5, z);
+        g.add(rail);
+      }
+      const under = new THREE.Mesh(new THREE.BoxGeometry(reach * 2 - 2, 0.1, 0.3), tube);
+      under.position.set(0, BRIDGE_HEIGHT - 0.56, 0);
+      g.add(under);
+      for (const side of [-1, 1]) {
+        const tower = new THREE.Mesh(boxGeo, steel);
+        tower.scale.set(2.4, BRIDGE_HEIGHT + 6, 3.8);
+        tower.position.x = side * (reach - 1.2);
+        g.add(tower);
+      }
+      const sign = pick(r, signs.wide);
+      const board = new THREE.Mesh(signGeo, sign.material);
+      board.scale.set(4.2 * sign.aspect, 4.2, 1);
+      board.position.set(range(r, -4, 4), BRIDGE_HEIGHT + 3.3, 1.9);
+      g.add(board);
+      // Cables sagging underneath.
+      for (let c = 0; c < 5; c++) {
+        const from = range(r, -reach + 3, -2);
+        const to = range(r, 2, reach - 3);
+        const sag = range(r, 2, 6);
+        const z = range(r, -1.6, 1.6);
+        const steps = 8;
+        for (let k = 0; k < steps; k++) {
+          const u1 = k / steps;
+          const u2 = (k + 1) / steps;
+          const at = (u: number) => [from + (to - from) * u, BRIDGE_HEIGHT - 0.5 - sag * (1 - (u * 2 - 1) * (u * 2 - 1))];
+          const [x1, y1] = at(u1);
+          const [x2, y2] = at(u2);
+          const cable = new THREE.Mesh(cableGeo, mastMat);
+          cable.scale.set(Math.hypot(x2 - x1, y2 - y1), 0.09, 0.09);
+          cable.position.set((x1 + x2) / 2, (y1 + y2) / 2, z);
+          cable.rotation.z = Math.atan2(y2 - y1, x2 - x1);
+          g.add(cable);
+        }
+      }
+      this.skybridges.push(g);
       this.group.add(g);
     }
 
@@ -616,6 +736,19 @@ export class World {
     sky.position.set(0, 190, -520);
     sky.renderOrder = -10;
     this.group.add(sky);
+  }
+
+  /** The one material every blinking red warning light shares. */
+  private beaconMat(): THREE.SpriteMaterial {
+    this.sharedBeacon ??= new THREE.SpriteMaterial({
+      map: this.glowTex,
+      color: new THREE.Color(3, 0.25, 0.2),
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      transparent: true,
+      fog: false,
+    });
+    return this.sharedBeacon;
   }
 
   /** Free everything this world made (used when the road is rebuilt). */
@@ -727,6 +860,11 @@ export class World {
       this.gantries[i].position.set(0, lift(dist - gz), gz);
     }
     this.beacons.opacity = 0.35 + 0.65 * Math.max(0, Math.sin(dist * 0.02 + performance.now() * 0.004));
+    for (let i = 0; i < this.skybridges.length; i++) {
+      const bz = wrapZ(i, GANTRY_SPACING, GANTRY_COUNT, dist + GANTRY_SPACING / 2, 40);
+      this.skybridges[i].position.set(0, lift(dist - bz), bz);
+    }
+    this.signs.time.value = performance.now() / 1000;
     this.ground.position.y = -0.05 - here;
     this.wet.uRoadDist.value = dist;
   }
