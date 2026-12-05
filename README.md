@@ -7,8 +7,8 @@ A lane-runner where you ride a whole number and your bikes are its prime factors
 - A prime's power is armour: 9 is a 3-bike that can take two hits.
 - Everything in the road carries a prime, shown as a hologram above it: usually no bigger than your score, occasionally one of the next few primes above it. A bike smashes anything below its own prime, and is hit by anything else.
 - What a thing is tells you its prime, and each stands taller than the one before:
-  2 holo-cone, 3 delivery drone down on its crates, 5 leaking power cell venting plasma, 7 mag-barrier, 11 street-food cart with paper lanterns, 13 burning hover-taxi, 17 autonomous delivery pod, 19 maglev freight pod, 23 articulated robo-bus, 29 hydrogen tanker, 31 transporter carrying hover-taxis, 37 two freight pods stacked, 41 three stacked, 43 crane, 47 walker mech, 53 holo-billboard tower, 59 five freight pods stacked, 61 launch rocket on its gantry, and from 67 up mega-spires that keep growing.
-  Each is of the night city, in worn natural materials, with accent lights in its prime's colour.
+  2 battered holo-cone, 3 dead delivery drone on a rubbish heap, 5 leaking power cell venting plasma, 7 scrap barricade round a dying mag-barrier, 11 street-food cart under a patched tarp, 13 burning hover-taxi, 17 stripped delivery pod, 19 rusting maglev freight pod, 23 derelict robo-bus, 29 leaking hydrogen tanker, 31 transporter hauling wrecked taxis, 37 two freight pods stacked and squatted, 41 three, 43 abandoned crane, 47 derelict walker mech, 53 dying holo-billboard tower, 59 five freight pods, 61 decommissioned rocket on its gantry, and from 67 up decaying mega-spires that keep growing.
+  It is a cyberpunk city in decline: everything is rusting, tagged with graffiti, patched up or stripped, and many lights stutter or have died. Each carries accent lights in its prime's colour.
 - The road starts with six lanes, and every kilometre or so it forks. A hatched wedge grows along the dividing line as you approach. Whichever side your lead bike is on is the branch you take; any of your bikes on the other side of the divide are lost. One branch of every fork is a ramp up or down a level (roads run on the ground or one or two levels above it); the other carries straight on. Your branch (at least two lanes) runs on for a few hundred metres, then another road on the same level slides in from the side and merges with it, giving a road of four to nine lanes again.
 - When your score changes, a lane that stays occupied changes its bike on the spot; a lane that becomes occupied gets a bike riding up from behind; a lane that empties has its bike drop back. Bikes that are destroyed, yours or an enemy's, go down and slide in a shower of sparks.
 - Enemy riders can carry any prime. Each rides the bike that belongs to its prime, blacked out. They travel your way, more slowly; they speed up, drop back and change lane, indicating first.
@@ -70,7 +70,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   labels.ts      floating numbers
   font.ts        Zen Dots, the typeface of the numbers and the HUD: bundled with the game (SIL Open Font License), never fetched from Google
   obstacles.ts   everything in the road: pooling, enemy riders, hologram numbers, the lights that follow them
-  obstacleModels.ts  the obstacle ladder's models (holo-cone to mega-spire), each merged by material and shared
+  obstacleModels.ts  the obstacle ladder's models (holo-cone to mega-spire), each merged by material and shared; rust, graffiti and failing lights are in the shared materials
   bursts.ts      flashes, shockwave rings, debris
   trail.ts       tail-light streaks
   wrecks.ts      wipeouts: destroyed bikes going down and sliding
