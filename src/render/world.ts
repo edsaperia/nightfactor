@@ -10,6 +10,7 @@ import { applyBend, BEND_START } from './bend';
 import { makeSigns, type SignSet } from './signs';
 import { currentPalette, hexNum, paletteVersion } from './colors';
 import { City } from './city';
+import { roadElevation, sideRoadElevation } from './elevation';
 import { itemHash, itemSigned, lampGlow, lampLook, MARKING_GLSL, NEON_GLSL, placeRecycled } from './uneven';
 
 /** Things on this layer are left out of the wet-road reflection (the road itself, light patches, labels). */
@@ -86,32 +87,7 @@ const SEAM_TAPER = 36;
 /** A merging road keeps the barrier on its near side until it is this close (metres before the merge), where it is about to touch yours. */
 const JOIN_OPEN = 100;
 
-/** Height of each road level above the one below, metres. */
-export const LEVEL_HEIGHT = 18;
-/** A ramp begins this far past the fork, and takes this long to reach its new level. */
-const RAMP_START = 20;
-const RAMP_LENGTH = 250;
-
-const smooth = (a: number, b: number, v: number) => {
-  const k = Math.max(0, Math.min(1, (v - a) / (b - a)));
-  return k * k * (3 - 2 * k);
-};
-
-/** How high your road is above the ground, D metres along it. */
-export function roadElevation(road: readonly RoadSegment[], D: number): number {
-  let e = road[0].level * LEVEL_HEIGHT;
-  for (let k = 1; k < road.length; k++) {
-    const step = road[k].level - road[k - 1].level;
-    if (step) e += step * LEVEL_HEIGHT * smooth(road[k].d + RAMP_START, road[k].d + RAMP_START + RAMP_LENGTH, D);
-  }
-  return e;
-}
-
-/** How high a side road is above the ground, D metres along. */
-export function sideRoadElevation(a: AuxRoad, D: number): number {
-  if (a.kind === 'join') return a.level * LEVEL_HEIGHT;
-  return (a.fromLevel + (a.level - a.fromLevel) * smooth(a.d + RAMP_START, a.d + RAMP_START + RAMP_LENGTH, D)) * LEVEL_HEIGHT;
-}
+export { LEVEL_HEIGHT, roadElevation, sideRoadElevation } from './elevation';
 
 /** How far out to the side a merging road still is, x metres before it joins yours. */
 export function joinDrift(x: number): number {
