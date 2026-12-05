@@ -6,10 +6,17 @@ import { makeBikeEnvironment, setBikeEnvironment } from './render/bike';
  *
  * garage.html?obstacles shows the obstacle ladder instead: what stands for
  * each prime in the road, smallest first, plus an enemy rider.
+ *
+ * Colours are the current palette's: Ink and vermilion unless ?palette=steel
+ * (any palette's id) says otherwise; on the prime ladder, P steps through the
+ * palettes. garage.html?palettes shows every palette's prime scale side by side,
+ * with how far apart neighbouring colours are (also as deuteranopia sees them).
  */
 import * as THREE from 'three';
 import type { Bike } from './render/bike';
-import { primeColor } from './render/colors';
+import { currentPalette, hexNum, primeColor, setPalette } from './render/colors';
+import { deltaEHex, deuteranopiaHex } from './render/colorMath';
+import { PALETTES, primeHex } from './render/palettes';
 import { makeLabel, setLabel } from './render/labels';
 import { bikeForPrime } from './render/view';
 import { nthPrime } from './sim/primes';
@@ -23,8 +30,10 @@ setBikeEnvironment(makeBikeEnvironment(renderer));
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 
+const params = new URLSearchParams(location.search);
+setPalette(params.get('palette') ?? '');
+
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x0b0812);
 scene.add(new THREE.HemisphereLight(0x8a80c0, 0x1a1020, 1.6));
 const key = new THREE.DirectionalLight(0xfff0e0, 2.2);
 key.position.set(3, 6, 5);
@@ -32,6 +41,13 @@ scene.add(key);
 const rim = new THREE.DirectionalLight(0xff2bd6, 1.2);
 rim.position.set(-4, 3, -5);
 scene.add(rim);
+/** Background and rim light in the palette's night and neon. */
+function paintGarage(): void {
+  scene.background = new THREE.Color(hexNum(currentPalette().night));
+  rim.color.set(hexNum(currentPalette().neon[0]));
+  document.body.style.background = currentPalette().night;
+}
+paintGarage();
 
 const camera = new THREE.OrthographicCamera();
 camera.layers.enable(1); // number labels live on their own layer
@@ -87,14 +103,65 @@ function next(): void {
   from += COLS * ROWS;
   populate();
 }
-if (!new URLSearchParams(location.search).has('obstacles')) {
+/** The next palette, keeping the same twelve primes. */
+function nextPalette(): void {
+  const i = PALETTES.findIndex((p) => p.id === currentPalette().id);
+  setPalette(PALETTES[(i + 1) % PALETTES.length].id);
+  paintGarage();
+  populate();
+  caption();
+}
+const caption = () => {
+  document.querySelector('p')!.textContent = `Prime ladder, ${currentPalette().name}: tap or press any key for the next twelve, P for the next palette`;
+};
+if (!params.has('obstacles') && !params.has('palettes')) {
+  caption();
   window.addEventListener('pointerdown', next);
-  window.addEventListener('keydown', next);
+  window.addEventListener('keydown', (e) => (e.key === 'p' || e.key === 'P' ? nextPalette() : next()));
   window.addEventListener('resize', resize);
 }
 
-const showObstacles = new URLSearchParams(location.search).has('obstacles');
-if (showObstacles) {
+/** Every palette's prime scale as swatches, with the colour difference between neighbours. */
+function paletteSheet(): void {
+  canvas.style.display = 'none';
+  document.body.style.background = '#0b0b0e';
+  document.body.style.overflow = 'auto';
+  document.body.style.height = 'auto';
+  const primes = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37];
+  const beyond = [41, 43, 47, 53, 59, 61];
+  const sheet = document.createElement('div');
+  sheet.style.cssText = 'padding:40px 16px 24px;display:grid;gap:22px;max-width:1100px';
+  const swatch = (c: string, label: string, small = false) =>
+    `<div style="flex:1;min-width:0;text-align:center"><div style="height:${small ? 18 : 34}px;background:${c};border-radius:3px"></div>` +
+    `<div style="font-size:10px;opacity:.75;margin-top:2px">${label}</div></div>`;
+  for (const pal of PALETTES) {
+    const scale = primes.map((p) => primeHex(pal, p));
+    const de = scale.slice(1).map((c, i) => deltaEHex(scale[i], c));
+    const dd = scale.slice(1).map((c, i) => deltaEHex(deuteranopiaHex(scale[i]), deuteranopiaHex(c)));
+    const row = (cs: string[], labels: (string | number)[], small = false) =>
+      `<div style="display:flex;gap:3px">${cs.map((c, i) => swatch(c, String(labels[i]), small)).join('')}</div>`;
+    const block = document.createElement('section');
+    block.dataset.palette = pal.id;
+    block.innerHTML =
+      `<div style="font-size:13px;letter-spacing:.08em;margin-bottom:6px">${pal.name} <span style="opacity:.5">(${pal.id})</span>` +
+      ` <span style="opacity:.7">· neighbours ΔE ≥ ${Math.min(...de).toFixed(1)}, deuteranopia ≥ ${Math.min(...dd).toFixed(1)}</span></div>` +
+      row(scale, primes) +
+      `<div style="font-size:10px;opacity:.5;margin:6px 0 2px">as deuteranopia sees it</div>` +
+      row(scale.map(deuteranopiaHex), primes, true) +
+      `<div style="display:flex;gap:16px;margin-top:8px"><div style="flex:1">` +
+      `<div style="font-size:10px;opacity:.5;margin-bottom:2px">beyond 37</div>${row(beyond.map((p) => primeHex(pal, p)), beyond, true)}</div>` +
+      `<div style="flex:1"><div style="font-size:10px;opacity:.5;margin-bottom:2px">city: sky, haze, neon, windows, streetlight</div>` +
+      row([`linear-gradient(${pal.sky.join(',')})`, pal.haze, ...new Set(pal.neon), ...pal.windows.slice(0, 3), pal.sodium], ['sky', 'haze', ...new Set(pal.neon), 'win', 'win', 'win', 'lamp'].map(() => ''), true) +
+      `</div></div>`;
+    sheet.appendChild(block);
+  }
+  document.body.appendChild(sheet);
+  document.querySelector('p')!.textContent = 'Palettes: each prime scale 2 to 37, as deuteranopia sees it, beyond 37, and the city light';
+}
+
+const showObstacles = params.has('obstacles');
+if (params.has('palettes')) paletteSheet();
+else if (showObstacles) {
   const primes = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 101];
   const xs: number[] = [];
   let x = 0;

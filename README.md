@@ -38,9 +38,10 @@ npm run build:single   # one self-contained file: dist-single/index.html
 Useful addresses while developing:
 
 - `/#debug` (or press the backquote key) opens a panel of sliders for the rules and the look. Its Camera folder holds the `cinematic` slider (0 is the plain camera, for anyone who gets motion-sick; 1 is everything) and every camera mood and move.
-- `/?seed=3` fixes the obstacle layout. `&score=30` sets the starting score, `&lanes=7` the road width, `&skip=200` starts 200 m down the road, `&quality=3` pins the graphics quality (0 to 3).
+- `/?seed=3` fixes the obstacle layout. `&score=30` sets the starting score, `&lanes=7` the road width, `&skip=200` starts 200 m down the road, `&quality=3` pins the graphics quality (0 to 3), `&palette=steel` draws every run in one palette (see *Palettes*).
 - `/garage.html` shows the prime ladder: each prime with its bike, twelve at a time. Tap for the next twelve.
 - `/garage.html?obstacles` shows the obstacle ladder: what stands for each prime in the road.
+- `/garage.html?palettes` shows every palette's prime scale side by side, as deuteranopia sees it too, with the colour difference between neighbours. On the prime ladder, P steps through the palettes; `?palette=` works there as well.
 
 ## How it's organised
 
@@ -61,7 +62,9 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   city.ts        the towers beside the road, in three layers, built from a library of shapes and merged
   signs.ts       neon signs, road signs and advertising screens, lettered in Chinese
   bike.ts        bike generator: seed + tier -> BikeSpec (data) -> model
-  colors.ts      one colour per prime, shared by bikes and barrels
+  colors.ts      one colour per prime, shared by bikes and barrels, from the current palette
+  palettes.ts    the palettes: each one's prime scale and city light, and the choice of palette for each run
+  colorMath.ts   colour difference (CIEDE2000) and simulated colour blindness, for checking palettes
   labels.ts      floating numbers
   font.ts        Zen Dots, the typeface of the numbers and the HUD: bundled with the game (SIL Open Font License), never fetched from Google
   obstacles.ts   the obstacle ladder (cone to container stack), enemy riders, hologram numbers
@@ -89,6 +92,14 @@ The wet road is a real reflection: the scene is drawn a second time, upside down
 The road is a list of stretches, each with a left and right edge given as lane numbers (`state.road`), plus the next fork (`state.fork`) until you reach it. `roadView()` gives the road as it should be drawn, including side roads: the branch not taken, and the road about to merge. `laneCount`, `minLanes`, `maxLanes` and the fork distances in `tuning.ts` control it (`forks: false` switches forks off). The scenery is built round the widest the road can get. The road surface, markings and barriers are ribbons drawn by shaders that read each ribbon's edges and height from a small texture. Everything is drawn relative to the bikes, which stay at height zero: when your road climbs a ramp, the ground, the buildings and the other roads sink away beneath it.
 
 Each prime always gets the same bike: the prime is the generator's seed, and its place in the list of primes sets its class. There are five classes: scooter (2, 3), street bike (5, 7, 11), long low cruiser (13, 17, 19), enclosed superbike (23 to 37) and titan (41 and up). A prime's power shows as layers of armour plating, and the bikes of a formation are joined by beams of light.
+
+## Palettes
+
+Each run is drawn in one palette (`src/render/palettes.ts`): the colours of the primes and the light of the city (sky, haze, windows, neon, streetlights, signs). The first run of a page load is always **Ink and vermilion**; each restart after a wipeout picks another, from a shuffled round of the rest, never the one just used. The others are Steel to ember, Sodium and jade, Dusk to dawn, Acid on graphite, Moonlight and ice, and Paper lantern.
+
+A palette's primes are an ordered scale: each prime from 2 to 37 is brighter or warmer than the one below, so "is that bigger than me?" reads at a glance, and neighbouring primes are at least 8 apart in colour difference (CIEDE2000; at least 4.5 as deuteranopia sees them). Beyond 37 each prime takes the top colour a fifth of the remaining way closer to near-white. A bike's bodywork is painted in its prime's hue. `test/palettes.test.ts` checks all of this for every palette.
+
+The scenery is rebuilt in the new palette at the restart, while the wipeout card is up; the palette never changes mid-run. `?palette=<id>` (ink, steel, jade, dusk, acid, moon, lantern) or the debug panel's `palette` pins one, which also stops the automatic choice.
 
 ## Reading the numbers
 
