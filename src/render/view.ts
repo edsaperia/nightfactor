@@ -848,7 +848,7 @@ export class View {
     // whole formation in frame.
     this.camRoad += (this.laneToX((state.roadLeft + state.roadRight) / 2) - this.camRoad) * Math.min(1, dt * 1.5);
     const reach = camZ * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * this.camera.aspect - CAMERA_MARGIN;
-    const camTarget = this.slots.length === 0 ? this.camRoad
+    const camTarget = this.slots.length === 0 ? this.camX
       : right - left > 2 * reach ? centre
       : THREE.MathUtils.clamp(this.camRoad, right - reach, left + reach);
     this.camX += (camTarget - this.camX) * Math.min(1, dt * 9);
