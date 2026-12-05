@@ -17,7 +17,8 @@ import * as THREE from 'three';
 import { kindForLevel, OBSTACLE_SCALE, OBSTACLE_SHAPE, stackHeight, type Obstacle, type ObstacleKind } from '../sim/sim';
 import { makeRng, range } from '../sim/rng';
 import { bikeDetail, bikeEnvironment, generateBike, wornTexture, type Bike } from './bike';
-import { currentPalette, paletteVersion, primeColor, primeTier } from './colors';
+import { basePalette, live, liveColorVersion, livePrime, paletteMoved, primeTier } from './colors';
+import { addRemap } from './remap';
 import { makeLabel, setHologram } from './labels';
 import { modelFor, SLOTS, TAG_COLS, TAG_ROWS, type Model, type Slot } from './obstacleModels';
 import { cjkWorks } from './signs';
@@ -150,7 +151,8 @@ function makeSignTexture(): THREE.Texture {
   c.width = 128;
   c.height = 576;
   const g = c.getContext('2d')!;
-  const neon = currentPalette().neon;
+  // In the page's first palette, carried onto the live one by a remap (its first neon's).
+  const neon = basePalette().neon;
   g.fillStyle = '#07050d';
   g.fillRect(0, 0, 128, 576);
   g.strokeStyle = neon[0];
@@ -193,20 +195,23 @@ function makeSignTexture(): THREE.Texture {
  * Graffiti: tags sprayed in the palette's neon, outlined, dripping, a few in
  * Chinese. One atlas, `TAG_COLS` by `TAG_ROWS`, shared by every model.
  */
-function makeTagTexture(): THREE.Texture {
+function makeTagTexture(inksUsed: number[]): THREE.Texture {
   const cell = 128;
   const c = document.createElement('canvas');
   c.width = cell * TAG_COLS;
   c.height = cell * TAG_ROWS;
   const g = c.getContext('2d')!;
   const r = makeRng(5150);
-  const neon = currentPalette().neon;
+  // In the page's first palette; `inksUsed` notes each tag's ink (0 to 4 the neons, 5 and 6 greys) for the remap.
+  const neon = basePalette().neon;
   const inks = [...neon, '#e8e4dc', '#d0d0c8'];
   const words = ['反', '乱', '黑', '死'];
   for (let i = 0; i < TAG_COLS * TAG_ROWS; i++) {
     const x0 = (i % TAG_COLS) * cell;
     const y0 = Math.floor(i / TAG_COLS) * cell;
-    const ink = inks[Math.floor(range(r, 0, inks.length))];
+    const inkIndex = Math.floor(range(r, 0, inks.length));
+    inksUsed[i] = inkIndex;
+    const ink = inks[inkIndex];
     g.save();
     g.beginPath();
     g.rect(x0, y0, cell, cell);
@@ -380,12 +385,16 @@ export const HAZARD = {
   riderPool: 0.35,
 };
 
+/** An enemy rider's bike in its prime's live colours. */
+function recolourRider(bike: Bike, level: number): void {
+  const lp = livePrime(level);
+  bike.recolour(lp.identity ? null : lp.remap);
+}
+
 export class Obstacles {
   readonly group = new THREE.Group();
   private spare = new Map<ObstacleKind, Visual[]>();
   private spareBikes = new Map<number, Bike[]>();
-  /** which palette each rider's bike was built in */
-  private bikeVersion = new WeakMap<Bike, number>();
   private live = new Map<number, Visual>();
   private lights: THREE.PointLight[] = [];
   private time = { value: 0 };
@@ -393,7 +402,9 @@ export class Obstacles {
   /** hazard lamps: two sets that flash in turn */
   private blink = { a: { value: 1 }, b: { value: 1 } };
   /** the hazard look (\`look.hazard\`, which the view copies in) and the palette's hazard colour */
-  private hz: HazardUniforms = { uHazard: { value: 1 }, uHazardColor: { value: new THREE.Color(currentPalette().hazard) } };
+  private hz: HazardUniforms = { uHazard: { value: 1 }, uHazardColor: { value: live.hazard.color } };
+  /** the live colours this was last painted in (see liveColorVersion) */
+  private painted = -1;
 
   /** How much of the hazard look to draw: 0 is the look before it, 1 is all of it. */
   set hazard(amount: number) {
@@ -406,8 +417,11 @@ export class Obstacles {
   // Shared materials, one per slot; the accents one per prime.
   private materials: Record<Exclude<Slot, 'accent'>, THREE.Material>;
   private accents = new Map<number, THREE.MeshBasicMaterial>();
+  /** the same, as a list (walked without allocating) */
+  private accentList: { level: number; m: THREE.MeshBasicMaterial }[] = [];
   private sign: THREE.MeshBasicMaterial;
   private tags: THREE.MeshStandardMaterial;
+  private tagsShader: ((shader: THREE.WebGLProgramParametersWithUniforms) => void) | null = null;
 
   /**
    * Lights in a city in decline (see \`LIGHT_KINDS\`): steady, hazard lamps
@@ -461,11 +475,31 @@ float lightLevel(float b) {
     glow.onBeforeCompile = this.lightsShader;
     this.sign = new THREE.MeshBasicMaterial({ map: makeSignTexture(), color: new THREE.Color(1.5, 1.5, 1.5) });
     this.sign.onBeforeCompile = this.lightsShader;
-    const tags = makeTagTexture();
+    addRemap(this.sign, { value: live.neon[0].remap });
+    const inksUsed: number[] = [];
+    const tags = makeTagTexture(inksUsed);
     this.tags = new THREE.MeshStandardMaterial({
       map: tags, emissiveMap: tags, emissive: 0xffffff, emissiveIntensity: 0.3, alphaTest: 0.5, roughness: 0.85, metalness: 0,
       polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
     });
+    // Each tag follows its neon ink in the live palette (the greys stay as they are).
+    const tagUniforms = { uTagInk: { value: inksUsed }, uNeonRemap: { value: live.neon.map((l) => l.remap) } };
+    const cells = TAG_COLS * TAG_ROWS;
+    const tagRemap = `{
+      vec2 tagCell = floor(vec2(vMapUv.x * ${TAG_COLS.toFixed(1)}, (1.0 - vMapUv.y) * ${TAG_ROWS.toFixed(1)}));
+      int tagInk = int(uTagInk[int(clamp(tagCell.x + tagCell.y * ${TAG_COLS.toFixed(1)}, 0.0, ${(cells - 1).toFixed(1)}))] + 0.5);
+      if (tagInk < 5) TAG_TARGET = uNeonRemap[tagInk] * TAG_TARGET;
+    }`;
+    // Installed only once the palette first moves (see repaint): until then the graffiti draws with its
+    // plain shader, exactly as before the drift (the extra shader alone changed which of two touching
+    // surfaces wins at a few edge pixels).
+    this.tagsShader = (shader) => {
+      Object.assign(shader.uniforms, tagUniforms);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>\nuniform float uTagInk[${cells}];\nuniform mat3 uNeonRemap[5];`)
+        .replace('#include <map_fragment>', `#include <map_fragment>\n${tagRemap.replace(/TAG_TARGET/g, 'diffuseColor.rgb')}`)
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${tagRemap.replace(/TAG_TARGET/g, 'totalEmissiveRadiance')}`);
+    };
     this.materials = { paint, metal, glow, sign: this.sign, decal: this.tags };
 
     for (let i = 0; i < REAL_LIGHTS; i++) {
@@ -479,9 +513,10 @@ float lightLevel(float b) {
   private accent(level: number): THREE.MeshBasicMaterial {
     let m = this.accents.get(level);
     if (!m) {
-      m = new THREE.MeshBasicMaterial({ color: primeColor(level).multiplyScalar(ACCENT) });
+      m = new THREE.MeshBasicMaterial({ color: livePrime(level).color.clone().multiplyScalar(ACCENT) });
       m.onBeforeCompile = this.lightsShader;
       this.accents.set(level, m);
+      this.accentList.push({ level, m });
     }
     return m;
   }
@@ -575,32 +610,38 @@ float lightLevel(float b) {
     const spare = this.spareBikes.get(prime);
     if (spare?.length) return spare.pop()!;
     // The same machine you would ride for this prime, blacked out.
-    const bike = generateBike(prime, { tier: primeTier(prime), neonColor: primeColor(prime).getHex(), hostile: true });
-    this.bikeVersion.set(bike, paletteVersion());
-    return bike;
+    // Built in its prime's colour in the page's first palette, and recoloured to the live one (see repaint).
+    return generateBike(prime, { tier: primeTier(prime), neonColor: livePrime(prime).baseColor.getHex(), hostile: true });
   }
 
-  /** The palette changed (between runs): forget riders' bikes in the old colours, recolour the accents, repaint the sign. */
-  repaint(): void {
-    for (const list of this.spareBikes.values()) list.forEach((b) => b.dispose());
-    this.spareBikes.clear();
-    for (const [level, m] of this.accents) m.color.copy(primeColor(level)).multiplyScalar(ACCENT);
-    this.hz.uHazardColor.value.set(currentPalette().hazard);
-    this.sign.map?.dispose();
-    this.sign.map = makeSignTexture();
-    this.tags.map?.dispose();
-    this.tags.map = this.tags.emissiveMap = makeTagTexture();
+  private recolourVisual = (vis: Visual): void => {
+    if (vis.bike) recolourRider(vis.bike, vis.level);
+  };
+
+  /** Follow the live palette: the accents in their primes' colours, and the enemy riders' bikes. */
+  private repaint(): void {
+    const v = liveColorVersion();
+    if (v === this.painted) return;
+    this.painted = v;
+    if (this.tagsShader && paletteMoved()) {
+      this.tags.onBeforeCompile = this.tagsShader;
+      this.tags.needsUpdate = true;
+      this.tagsShader = null;
+    }
+    for (let i = 0; i < this.accentList.length; i++) {
+      const a = this.accentList[i];
+      a.m.color.copy(livePrime(a.level).color).multiplyScalar(ACCENT);
+    }
+    this.live.forEach(this.recolourVisual);
   }
 
   private release(v: Visual): void {
     v.group.visible = false;
     if (v.bike && v.bikeHolder) {
       v.bikeHolder.remove(v.bike.group);
-      if (this.bikeVersion.get(v.bike) === paletteVersion()) {
-        const list = this.spareBikes.get(v.level) ?? [];
-        list.push(v.bike);
-        this.spareBikes.set(v.level, list);
-      } else v.bike.dispose();
+      const list = this.spareBikes.get(v.level) ?? [];
+      list.push(v.bike);
+      this.spareBikes.set(v.level, list);
       v.bike = null;
     }
     v.level = 0;
@@ -618,7 +659,8 @@ float lightLevel(float b) {
       if (!v.bikeHolder) return;
       v.bike = this.takeBike(level);
       // Enemy riders wear their number as well as showing it overhead.
-      v.bike.setJacket(String(level), primeColor(level));
+      v.bike.setJacket(String(level), livePrime(level).baseColor);
+      recolourRider(v.bike, level);
       v.bikeHolder.add(v.bike.group);
       this.placeLabel(v, v.bike.height);
     } else this.wear(v, modelFor(v.kind, level), level);
@@ -650,6 +692,7 @@ float lightLevel(float b) {
   ): void {
     this.time.value += dt;
     const t = this.time.value;
+    this.repaint();
 
     // Hazard lamps flash in turn.
     const on = Math.sin(t * 9) > 0;
@@ -672,7 +715,8 @@ float lightLevel(float b) {
       const threat = danger(o);
       if (threat !== v.danger) {
         v.danger = threat;
-        setHologram(v.label, String(o.level), primeColor(o.level), threat);
+        const lp = livePrime(o.level);
+        setHologram(v.label, String(o.level), lp.baseColor, threat, lp.holoRemap);
       }
       const at = place(o);
       v.group.position.set(at.x, at.y, -(o.d - dist));

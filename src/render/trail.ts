@@ -28,6 +28,8 @@ function softEdgeTexture(): THREE.Texture {
   return softEdge;
 }
 
+const tmpColor = new THREE.Color();
+
 export class Trail {
   readonly mesh: THREE.Mesh;
   private positions: Float32Array;
@@ -69,7 +71,7 @@ export class Trail {
   }
 
   setColor(color: number): void {
-    const c = new THREE.Color(color);
+    const c = tmpColor.setHex(color);
     const colors = this.geo.getAttribute('color') as THREE.BufferAttribute;
     for (let i = 0; i <= SEGMENTS; i++) {
       const fade = trailFade(i);

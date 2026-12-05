@@ -14,13 +14,13 @@ import { Wrecks } from './wrecks';
 import type { Tuning } from '../sim/tuning';
 import { bikeDetail, generateBike, makeBikeEnvironment, setBikeEnvironment, type Bike, type RiderPose } from './bike';
 import { Bursts } from './bursts';
-import { currentPalette, hexNum, paletteVersion, primeColor, primeTier } from './colors';
+import { baseColorOf, live, liveColorVersion, livePrime, primeColor, primeTier } from './colors';
 import { obstacleDebris, Obstacles } from './obstacles';
 import { rampColor, Ramps, RAMP_HEIGHT } from './ramps';
 import { bend, BEND_START, installBend, updateBend } from './bend';
 import { makeLabel } from './labels';
 import { Trail } from './trail';
-import { cityLight, LEVEL_HEIGHT, makeGlowTexture, makeGroundGlow, NO_REFLECT, roadElevation, sideRoadElevation, World } from './world';
+import { LEVEL_HEIGHT, makeGlowTexture, makeGroundGlow, NO_REFLECT, roadElevation, sideRoadElevation, World } from './world';
 import { CameraDirector, cinematic } from './director';
 
 export const look = {
@@ -78,6 +78,13 @@ export const look = {
    * restart after a wipeout; `?palette=` or the debug panel pins it.
    */
   palette: 'ink',
+  /**
+   * Palette drift: how fast the palette drifts from one into the next during a run
+   * (1 as designed, 0 never: the palette then changes only at a restart).
+   */
+  paletteDrift: 1,
+  /** seconds per drift step: the first third holding the palette, the rest easing into the next */
+  paletteStep: 180,
   /**
    * How far each bike wanders from side to side within its lane, as a share of
    * the lane's width (the most it can ever be off centre); 0 = dead on the line.
@@ -271,9 +278,17 @@ function packPlace(k: number, n: number): { x: number; z: number } {
 
 /** The bike for a prime is always the same: the prime is its seed. */
 export function bikeForPrime(prime: number): Bike {
-  const bike = generateBike(prime, { tier: primeTier(prime), neonColor: primeColor(prime).getHex(), paint: primeColor(prime).getHex() });
-  bike.setJacket(String(prime), primeColor(prime));
+  // Built in the prime's colour in the page's first palette; Bike.recolour carries it onto the live one.
+  const base = livePrime(prime).baseColor;
+  const bike = generateBike(prime, { tier: primeTier(prime), neonColor: base.getHex(), paint: base.getHex() });
+  bike.setJacket(String(prime), base);
   return bike;
+}
+
+/** A bike in its prime's live colours. */
+export function recolourBike(bike: Bike, prime: number): void {
+  const lp = livePrime(prime);
+  bike.recolour(lp.identity ? null : lp.remap);
 }
 
 export class View {
@@ -323,10 +338,8 @@ export class View {
   private tethers: THREE.Mesh[] = [];
   /** the sky light and ground bounce, in the palette's colours */
   private hemi = new THREE.HemisphereLight(0x5a58b8, 0x1a0e18, 1.5);
-  /** the palette's own colour for the beams between your bikes and the glow under them, if it has one */
-  private accent: THREE.Color | null = null;
-  /** which palette each bike model was built in */
-  private bikeVersion = new WeakMap<Bike, number>();
+  /** the live colours the bikes were last painted in (see liveColorVersion) */
+  private painted = -1;
   private roadCentre = 0;
   private headBeam = new THREE.SpotLight(0xfff0d8, 340, 80, 0.5, 0.75, 1.4);
   private tailGlow = new THREE.PointLight(0xff1a2e, 3, 7, 1.6);
@@ -410,18 +423,11 @@ export class View {
   reset(state: SimState): void {
     // The scenery is built round the widest the road can get this run.
     const lanes = state.corridorRight - state.corridorLeft + 1;
-    // A new palette (chosen between runs) rebuilds the scenery in its colours, and the bikes with it.
-    const repaint = !!this.world && this.world.paletteVersion !== paletteVersion();
-    if (!this.world || this.world.laneCount !== lanes || repaint) {
+    // (A new palette rebuilds nothing: everything follows the live colours.)
+    if (!this.world || this.world.laneCount !== lanes) {
       this.world?.dispose();
       this.world = new World(lanes, this.t, this.glowTex);
       this.scene.add(this.world.group);
-    }
-    if (repaint) {
-      this.paintScene();
-      for (const list of this.bikePool.values()) list.forEach((b) => b.dispose());
-      this.bikePool.clear();
-      this.obstacles.repaint();
     }
     for (const slot of this.slots) this.releaseSlot(slot);
     for (const l of this.leavers) this.releaseSlot(l.slot);
@@ -446,15 +452,39 @@ export class View {
     this.director.reset();
   }
 
-  /** Sky, fog and light in the current palette's colours. */
+  /** Sky, fog and light in the live palette's colours, and the bikes in their primes' (when the colours have moved). */
   private paintScene(): void {
-    const p = currentPalette();
-    const light = cityLight();
-    this.scene.background = new THREE.Color(light.night);
-    (this.scene.fog as THREE.Fog).color.set(light.haze);
-    this.hemi.color.set(hexNum(p.hemi[0]));
-    this.hemi.groundColor.set(hexNum(p.hemi[1]));
-    this.accent = p.accent ? new THREE.Color(p.accent) : null;
+    const v = liveColorVersion();
+    if (v === this.painted) return;
+    this.painted = v;
+    if (!(this.scene.background instanceof THREE.Color)) this.scene.background = new THREE.Color();
+    (this.scene.background as THREE.Color).copy(live.night.color);
+    (this.scene.fog as THREE.Fog).color.copy(live.haze.color);
+    this.hemi.color.copy(live.hemiSky.color);
+    this.hemi.groundColor.copy(live.hemiGround.color);
+    for (let i = 0; i < this.slots.length; i++) this.repaintSlot(this.slots[i]);
+    for (let i = 0; i < this.leavers.length; i++) this.repaintSlot(this.leavers[i].slot);
+  }
+
+  private repaintSlot(slot: Slot): void {
+    for (let k = 0; k < slot.pack.length; k++) {
+      const r = slot.pack[k];
+      const prime = this.primeOfBike.get(r.bike) ?? slot.prime;
+      recolourBike(r.bike, prime);
+      if (r.old) recolourBike(r.old, this.primeOfBike.get(r.old) ?? prime);
+      r.trail.setColor(livePrime(prime).color.getHex());
+    }
+  }
+
+  /**
+   * The colour of the beams between your bikes and the glow under them: the prime's own,
+   * or the palette's accent if it has one (as much of it as the blend has).
+   */
+  private beamColor(target: THREE.Color, prime: THREE.Color): THREE.Color {
+    const w = live.accentWeight;
+    if (w >= 1) return target.copy(live.accent.color);
+    if (w <= 0) return target.copy(prime);
+    return target.copy(prime).lerp(live.accent.color, w);
   }
 
   resize(): void {
@@ -666,12 +696,9 @@ export class View {
   }
 
   private getBike(prime: number): Bike {
-    let bike = this.bikePool.get(prime)?.pop();
-    if (!bike) {
-      bike = bikeForPrime(prime);
-      this.bikeVersion.set(bike, paletteVersion());
-    }
+    const bike = this.bikePool.get(prime)?.pop() ?? bikeForPrime(prime);
     this.primeOfBike.set(bike, prime);
+    recolourBike(bike, prime);
     return bike;
   }
 
@@ -685,12 +712,7 @@ export class View {
     bike.group.scale.setScalar(bike.spec.scale);
     // A jumped bike's number comes off its jacket before the model is used again.
     const own = this.primeOfBike.get(bike) ?? 0;
-    if (own) bike.setJacket(String(own), primeColor(own));
-    // A bike in an old palette's colours is not kept.
-    if (this.bikeVersion.get(bike) !== paletteVersion()) {
-      bike.dispose();
-      return;
-    }
+    if (own) bike.setJacket(String(own), livePrime(own).baseColor);
     const prime = this.primeOfBike.get(bike) ?? 0;
     const spare = this.bikePool.get(prime) ?? [];
     if (spare.length >= 4) bike.dispose();
@@ -740,7 +762,7 @@ export class View {
     slot.root.add(bike.group);
     return {
       bike, ox: at.x, oz: at.z, pop, leave: -1, old: null, morph: 1,
-      trail: this.takeTrail(primeColor(prime)), phase: Math.random() * 100,
+      trail: this.takeTrail(livePrime(prime).color), phase: Math.random() * 100,
       pose: { ...REST }, want: { ...REST }, shiftIn: Math.random() * 2, head,
       lag: 0, lagSpeed: 0, hold: 0, lean: 0, apart: 0, jacket: String(prime),
     };
@@ -765,7 +787,7 @@ export class View {
         r.bike.setHead(r.head);
         r.bike.setAssembly(0);
         slot.root.add(r.bike.group);
-        r.trail.setColor(primeColor(prime).getHex());
+        r.trail.setColor(livePrime(prime).color.getHex());
       }
     }
     for (let k = staying.length; k < n; k++) slot.pack.push(this.makeRider(slot, prime, k, n, 0));
@@ -832,7 +854,7 @@ export class View {
 
     state.factors.forEach((f, i) => {
       if (next[i]) return;
-      const color = primeColor(machine(f));
+      const color = livePrime(machine(f)).color;
       // Is there already a bike in this lane? Then it changes into the new one where it is.
       const here = [...free].find(
         (sl) => !this.lostPrimes.has(sl.number) && Math.abs(sl.x - targets[i]) < this.t.laneWidth * 0.5,
@@ -854,7 +876,7 @@ export class View {
           phase: Math.random() * 100, drift: 0, calm: 0, lag: 0, lean: 0, ...parts,
         };
       }
-      (slot.under.material as THREE.MeshBasicMaterial).color.copy(this.accent ?? color).multiplyScalar(0.4);
+      this.beamColor((slot.under.material as THREE.MeshBasicMaterial).color, color).multiplyScalar(0.4);
       slot.number = f.p;
       slot.jumped = f.jumpedFrom !== undefined;
       next[i] = slot;
@@ -1131,6 +1153,7 @@ export class View {
     this.slope = (this.lift(dist + 3) - this.lift(dist - 3)) / 6;
     this.world.uneven.uUneven.value = look.uneven;
     this.obstacles.hazard = look.hazard;
+    this.paintScene();
     this.world.update(dist, roads);
     updateBend(dist, look.bend);
     this.obstacles.update(
@@ -1222,12 +1245,12 @@ export class View {
       for (const r of slot.pack) {
         if (r.jacket === jacket) continue;
         r.jacket = jacket;
-        r.bike.setJacket(String(slot.shown), slot.color, jacket.endsWith('*') ? rampColor() : undefined);
+        r.bike.setJacket(String(slot.shown), baseColorOf(slot.color), jacket.endsWith('*') ? new THREE.Color(...live.ramp.base) : undefined);
       }
       // A jumped bike rides in a ring of the ramp's light until a swipe makes it primes again.
       const underMat = slot.under.material as THREE.MeshBasicMaterial;
-      if (slot.jumped) underMat.color.copy(rampColor()).multiplyScalar(0.55 + 0.25 * Math.sin(this.time * 6 + slot.phase));
-      else underMat.color.copy(this.accent ?? slot.color).multiplyScalar(0.4);
+      if (slot.jumped) underMat.color.copy(live.ramp.color).multiplyScalar(0.55 + 0.25 * Math.sin(this.time * 6 + slot.phase));
+      else this.beamColor(underMat.color, slot.color).multiplyScalar(0.4);
       slot.air = air;
       slot.root.position.set(slot.x, air, back);
       slot.root.scale.setScalar(1);
@@ -1288,8 +1311,11 @@ export class View {
       tether.position.set((a.x + b.x) / 2, 0.62, 0.15);
       tether.scale.set(gap * 1.5, 0.3 + 0.06 * Math.sin(this.time * 14 + i * 2), 1);
       const beam = (tether.material as THREE.MeshBasicMaterial).color;
-      if (this.accent) beam.copy(this.accent);
-      else beam.copy(a.color).lerp(b.color, 0.5);
+      if (live.accentWeight >= 1) beam.copy(live.accent.color);
+      else {
+        beam.copy(a.color).lerp(b.color, 0.5);
+        if (live.accentWeight > 0) beam.lerp(live.accent.color, live.accentWeight);
+      }
       beam.multiplyScalar(0.8 * Math.min(a.pop, b.pop));
     }
 

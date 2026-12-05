@@ -7,7 +7,7 @@ import { Hud } from './hud';
 import { attachKeyboard, attachSwipe, IntentQueue } from './input/input';
 import { bikeDetail } from './render/bike';
 import { cityLook } from './render/city';
-import { setPalette } from './render/colors';
+import { currentPalette, drift, forceBlend, setPalette } from './render/colors';
 import { PaletteChooser, PALETTES, paletteById } from './render/palettes';
 import { look, View } from './render/view';
 import { cinematic, smashWeight, type RigSettings } from './render/director';
@@ -61,6 +61,11 @@ const chooser = new PaletteChooser();
 let palettePinned = paletteById(params.get('palette') ?? '') !== undefined;
 look.palette = palettePinned ? params.get('palette')! : chooser.next();
 setPalette(look.palette);
+// ?blend=ink,jade,0.5 holds a blend half way from one palette into another (for looking at mid-blends).
+{
+  const [a, b, w] = (params.get('blend') ?? '').split(',');
+  if (paletteById(a) && paletteById(b)) forceBlend(a, b, Number(w) || 0);
+}
 
 let state: SimState = createState(Number(params.get('seed')) || newSeed(), tuning);
 const skip = Number(params.get('skip')) || 0;
@@ -189,7 +194,8 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('blur', pause);
 
 function restart(): void {
-  if (!palettePinned) look.palette = chooser.next();
+  // A restart jumps straight to a different palette: never the one on screen, wherever the drift has got to.
+  if (!palettePinned) look.palette = chooser.next(currentPalette().id);
   setPalette(look.palette);
   state = createState(newSeed(), tuning);
   crashedAt = -1;
@@ -285,6 +291,8 @@ function frame(now: number): void {
   }
   hud.update(state);
   audio.update(state, tuning);
+  // The palette drifts with play (a pinned palette stays put).
+  drift.advance(gameDt, palettePinned ? 0 : look.paletteDrift, look.paletteStep);
   view.render(state, acc / STEP, gameDt);
   requestAnimationFrame(frame);
 }
@@ -322,6 +330,8 @@ requestAnimationFrame(frame);
   cityLook,
   input,
   measureMusic,
+  /** the palette drift: `forceBlend('ink', 'jade', 0.5)` holds a blend, `forceBlend(null)` lets it run */
+  palette: { drift, forceBlend, restart: () => restart() },
 };
 
 // Debug panel: add #debug to the address, or press the backquote key.
@@ -372,6 +382,8 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'focusPull', 0, 1, 0.05).name('focus pulls');
   looks.add(look, 'flare', 0, 3, 0.05).name('flares');
   looks.add(look, 'quality', 0, 3, 1).listen();
+  looks.add(look, 'paletteDrift', 0, 1, 0.05).name('paletteDrift (0 = never during a run)');
+  looks.add(look, 'paletteStep', 15, 600, 5).name('palette step (s): hold a third, blend the rest');
   // Choosing a palette pins it (as ?palette= does) and starts a fresh run in it.
   looks
     .add(look, 'palette', Object.fromEntries(PALETTES.map((p) => [p.name, p.id])))

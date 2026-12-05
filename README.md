@@ -66,9 +66,11 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   city.ts        the towers beside the road, in three layers, built from a library of shapes and merged
   signs.ts       neon signs, road signs and advertising screens, lettered in Chinese
   bike.ts        bike generator: seed + tier -> BikeSpec (data) -> model
-  colors.ts      one colour per prime, shared by bikes and barrels, from the current palette
+  colors.ts      the live palette: every palette colour, one per prime shared by bikes and obstacles, updated as it drifts
   palettes.ts    the palettes: each one's prime scale and city light, and the choice of palette for each run
-  colorMath.ts   colour difference (CIEDE2000) and simulated colour blindness, for checking palettes
+  drift.ts       the palette drift: the blend in OKLab, the schedule, the colour remap, the pairs it avoids
+  remap.ts       the drift's shader pieces: OKLab on the graphics card, and the colour remap
+  colorMath.ts   colour difference (CIEDE2000), OKLab and simulated colour blindness, for checking palettes
   labels.ts      floating numbers
   font.ts        Zen Dots, the typeface of the numbers and the HUD: bundled with the game (SIL Open Font License), never fetched from Google
   obstacles.ts   everything in the road: pooling, enemy riders, hologram numbers, the lights that follow them
@@ -87,7 +89,7 @@ src/audio/     Sound, driven by the same events.
 src/hud.ts     Distance, speed, banners.
 src/main.ts    Wires it together.
 test/          Rules tests (factorising, formations, smashing, armour, jump ramps, determinism), the road height,
-               the palettes (prime scales, hazard colours) and the hazard edge strips.
+               the palettes (prime scales, hazard colours), the palette drift and the hazard edge strips.
 ```
 
 Adding a mechanic usually means: a new intent in `src/input`, a rule and an event in `src/sim`, numbers in `tuning.ts`, and something in `src/render` that reacts to the event.
@@ -106,13 +108,17 @@ Each prime always gets the same bike: the prime is the generator's seed, and its
 
 ## Palettes
 
-Each run is drawn in one palette (`src/render/palettes.ts`): the colours of the primes and the light of the city (sky, haze, windows, neon, streetlights, signs). The first run of a page load is always **Ink and vermilion**; each restart after a wipeout picks another, from a shuffled round of the rest, never the one just used. The others are Steel to ember, Sodium and jade, Dusk to dawn, Acid on graphite, Moonlight and ice, and Paper lantern.
+A palette (`src/render/palettes.ts`) is the colours of the primes and the light of the city (sky, haze, windows, neon, streetlights, signs). The first run of a page load always starts in **Ink and vermilion**; each restart after a wipeout jumps straight to another, from a shuffled round of the rest, never the one just used and never the one on screen. The others are Steel to ember, Sodium and jade, Dusk to dawn, Acid on graphite, Moonlight and ice, and Paper lantern.
+
+**Palette drift.** During a run the palette changes slowly. It holds for about a minute, then every colour (sky, fog, towers, windows, neon, signs, road, streetlights, the primes on bikes, obstacles and holograms, the hazard colour) eases into the next palette over about two minutes, holds, and moves on (`src/render/drift.ts`). The blend is in OKLab, a perceptual colour space, so the lightness stays even part way. A bike and an obstacle of the same prime read one shared colour, so they always match, mid-blend included. The drift never goes back to one of the last three palettes it showed while another will do, and it blends only between pairs whose hazard colour stays clear part way across: mid-blend the hazard colour can't keep all its rules below (nothing is that far from every colour of two palettes at once), so for the drift it must stay at least 10 apart from every blended prime and city light, and neighbouring primes at least 2 apart, all the way across. Ten pairs fail that and are never blended (`DRIFT_AVOID`). In the debug panel's Look folder, `paletteDrift` sets how fast it goes (0 holds the palette for the whole run, and the picture is then exactly as before the drift) and *palette step* the seconds per step (a third holding, the rest blending). `?blend=ink,jade,0.5` holds a blend half way, for looking at one.
+
+Nothing is rebuilt when the palette changes, at a restart or during a drift. The colours live in one place (`src/render/colors.ts`) and the drawing reads them every frame. The city is built once and each vertex remembers which palette colour it came from, so its shader paints it in the live colours. The sky has one small texture per palette and blends between two in its shader. Textures with palette colours drawn into them (the shop signs, graffiti, ramp chevrons, holograms, jacket numbers, and the windows lit in the palette's own colours) are drawn once in the page's first palette and carried onto the live colours by a colour remap in their shaders, which moves one colour exactly onto another and leaves white and black alone. Bikes are recoloured in place the same way.
 
 Each palette also has a **hazard colour** that obstacles carry, chosen to sit opposite the palette's own hues: no prime, window, neon, barrier strip, streetlight or sky glow is that colour (at least 25 apart in colour difference from every prime and city light, 45° round the hue circle from every one with a hue of its own, and at least 10 apart from every prime as deuteranopia sees them). Ink and vermilion has cold aqua, Steel to ember and Dusk to dawn acid green, Sodium and jade hot pink, Acid on graphite hot magenta, Moonlight and ice hot coral, Paper lantern electric blue. In the debug panel's Look folder, `hazard` at 0 draws obstacles exactly as they were before (no hazard colour, darker, smaller).
 
 A palette's primes are an ordered scale: each prime from 2 to 37 is brighter or warmer than the one below, so "is that bigger than me?" reads at a glance, and neighbouring primes are at least 8 apart in colour difference (CIEDE2000; at least 4.5 as deuteranopia sees them). Beyond 37 each prime takes the top colour a fifth of the remaining way closer to near-white. A bike's bodywork is painted in its prime's hue. `test/palettes.test.ts` checks all of this for every palette.
 
-The scenery is rebuilt in the new palette at the restart, while the wipeout card is up; the palette never changes mid-run. `?palette=<id>` (ink, steel, jade, dusk, acid, moon, lantern) or the debug panel's `palette` pins one, which also stops the automatic choice.
+`?palette=<id>` (ink, steel, jade, dusk, acid, moon, lantern) or the debug panel's `palette` pins one, which also stops the automatic choice and the drift.
 
 ## Reading the numbers
 

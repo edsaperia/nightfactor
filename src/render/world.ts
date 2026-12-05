@@ -8,7 +8,9 @@ import { forkBranches, type AuxRoad, type Fork, type RoadSegment } from '../sim/
 import type { Tuning } from '../sim/tuning';
 import { applyBend, BEND_START } from './bend';
 import { makeSigns, type SignSet } from './signs';
-import { currentPalette, hexNum, paletteVersion } from './colors';
+import { live, paletteBlend, quietly, Tints } from './colors';
+import { PALETTES, type Palette } from './palettes';
+import { OKLAB_GLSL } from './remap';
 import { City } from './city';
 import { RAMP_LENGTH, RAMP_START, roadElevation, sideRoadElevation } from './elevation';
 import { itemHash, itemSigned, lampGlow, lampLook, MARKING_GLSL, NEON_GLSL, placeRecycled } from './uneven';
@@ -26,21 +28,6 @@ const ALONG = 110;
  */
 const ACROSS = 8;
 
-/**
- * The city light of the current palette, as numbers for Three.js. The scenery
- * reads it when it is built, and is built again when the palette changes.
- */
-export function cityLight() {
-  const p = currentPalette();
-  return {
-    night: hexNum(p.night),
-    haze: hexNum(p.haze),
-    sodium: hexNum(p.sodium),
-    left: hexNum(p.edge[0]),
-    right: hexNum(p.edge[1]),
-    neon: p.neon.map(hexNum),
-  };
-}
 
 const ROAD_TILE = 16; // metres of road covered by one texture repeat
 const ROAD_AHEAD = 340;
@@ -233,19 +220,35 @@ function makeRoadTexture(): THREE.Texture {
   return tex;
 }
 
-function makeSkyTexture(): THREE.Texture {
+function makeSkyTexture(palette: Palette): THREE.Texture {
   const c = document.createElement('canvas');
   c.width = 4;
   c.height = 256;
   const g = c.getContext('2d')!;
   const grad = g.createLinearGradient(0, 0, 0, 256);
-  const sky = currentPalette().sky;
+  const sky = palette.sky;
   [0, 0.45, 0.7, 0.86, 0.95, 1].forEach((at, i) => grad.addColorStop(at, sky[i]));
   g.fillStyle = grad;
   g.fillRect(0, 0, 4, 256);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
+}
+
+/**
+ * Every palette's sky, made once (they are tiny): the sky blends from one to the
+ * next in its shader. The one on screen first is made as the game always made
+ * it; the others quietly, so a seeded run draws exactly as it did.
+ */
+let skies: Map<string, THREE.Texture> | null = null;
+function skyTextures(): Map<string, THREE.Texture> {
+  if (!skies) {
+    const first = paletteBlend().from;
+    const made = new Map([[first.id, makeSkyTexture(first)]]);
+    quietly(() => PALETTES.forEach((p) => made.has(p.id) || made.set(p.id, makeSkyTexture(p))));
+    skies = made;
+  }
+  return skies;
 }
 
 /** One streetlight of a pair: it stands at its pole's foot, so it can lean, and has its own light so it can fail. */
@@ -288,8 +291,12 @@ export class World {
   private lamps: THREE.Group[] = [];
   private streetLights: THREE.PointLight[] = [];
   readonly roadHalfWidth: number;
-  /** the palette this scenery was built in (see paletteVersion) */
-  readonly paletteVersion = paletteVersion();
+  /** colours that follow the live palette (copied again when it changes) */
+  private tints = new Tints();
+  private sky!: THREE.MeshBasicMaterial;
+  private skyBlend!: THREE.MeshBasicMaterial;
+  private skyMesh!: THREE.Mesh;
+  private skyMix = { tSkyB: { value: null as THREE.Texture | null }, uSkyW: { value: 0 } };
 
   /**
    * @param laneCount the most lanes the road can ever have: the scenery is
@@ -297,7 +304,7 @@ export class World {
    */
   constructor(readonly laneCount: number, private t: Tuning, readonly glowTex: THREE.Texture) {
     const fullWidth = laneCount * t.laneWidth + 1.4;
-    const cl = cityLight();
+    const tints = this.tints;
     this.roadHalfWidth = fullWidth / 2;
 
     const roadZ = -(this.roadLength / 2 - ROAD_BEHIND);
@@ -307,11 +314,12 @@ export class World {
     // Ground beyond the barriers.
     const ground = new THREE.Mesh(
       new THREE.PlaneGeometry(600, this.roadLength, Math.ceil(600 / ACROSS), ALONG),
-      new THREE.MeshBasicMaterial({ color: hexNum(currentPalette().ground) }),
+      new THREE.MeshBasicMaterial({ color: live.ground.color.getHex() }),
     );
     ground.rotation.x = -Math.PI / 2;
     ground.position.set(0, -0.05, roadZ);
     ground.layers.set(NO_REFLECT);
+    tints.add((ground.material as THREE.MeshBasicMaterial).color, live.ground.color);
     this.ground = ground;
     this.group.add(ground);
 
@@ -385,8 +393,9 @@ export class World {
 
       // The road surface.
       const roadMat = new THREE.MeshStandardMaterial({
-        map: this.roadTex, color: hexNum(currentPalette().road), bumpMap: this.roadTex, bumpScale: 5, roughness: 0.62, metalness: 0.1, side: main ? THREE.FrontSide : THREE.DoubleSide,
+        map: this.roadTex, color: live.road.color.getHex(), bumpMap: this.roadTex, bumpScale: 5, roughness: 0.62, metalness: 0.1, side: main ? THREE.FrontSide : THREE.DoubleSide,
       });
+      tints.add(roadMat.color, live.road.color);
       roadMat.onBeforeCompile = (shader) => {
         applyBend(shader);
         Object.assign(shader.uniforms, this.wet, edges, this.gore, seam, {
@@ -504,12 +513,15 @@ export class World {
           followEdge(new THREE.MeshStandardMaterial({ color: 0x2a2833, roughness: 0.8 }), side, { seam: main ? 'yield' : undefined }),
         );
         barrier.position.set(side * 0.25, 0.5, roadZ);
-        const color = new THREE.Color(side < 0 ? cl.left : cl.right).multiplyScalar(1.1);
-        const strip = new THREE.Mesh(stripGeo, followEdge(new THREE.MeshBasicMaterial({ color }), side, { dashed: true, seam: main ? 'yield' : undefined }));
+        const edgeColor = side < 0 ? live.edgeLeft.color : live.edgeRight.color;
+        const stripMat = new THREE.MeshBasicMaterial({ color: edgeColor.clone().multiplyScalar(1.1) });
+        tints.add(stripMat.color, edgeColor, 1.1);
+        const strip = new THREE.Mesh(stripGeo, followEdge(stripMat, side, { dashed: true, seam: main ? 'yield' : undefined }));
         strip.position.set(side * -0.02, 0.8, roadZ);
         meshes.push(barrier, strip);
         if (main) {
-          const wash = makeGroundGlow(this.glowTex, side < 0 ? cl.left : cl.right, 5, this.roadLength, 0.08, ALONG);
+          const wash = makeGroundGlow(this.glowTex, edgeColor.getHex(), 5, this.roadLength, 0.08, ALONG);
+          tints.add((wash.material as THREE.MeshBasicMaterial).color, edgeColor, 0.08);
           followEdge(wash.material as THREE.Material, side, { flat: true });
           wash.position.set(0, 0.02, roadZ);
           meshes.push(wash);
@@ -542,10 +554,11 @@ export class World {
     const poleGeo = new THREE.CylinderGeometry(0.09, 0.13, LAMP_HEIGHT, 6);
     const armGeo = new THREE.BoxGeometry(3.2, 0.12, 0.12);
     const headGeo = new THREE.BoxGeometry(1.1, 0.12, 0.34);
-    const headMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(cl.sodium).multiplyScalar(4) });
+    const sodium = live.sodium.color;
+    const headMat = new THREE.MeshBasicMaterial({ color: sodium.clone().multiplyScalar(4) });
     const haloMat = new THREE.SpriteMaterial({
       map: this.glowTex,
-      color: new THREE.Color(cl.sodium).multiplyScalar(0.55),
+      color: sodium.clone().multiplyScalar(0.55),
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       transparent: true,
@@ -570,13 +583,17 @@ export class World {
         halo.position.copy(head.position);
         halo.scale.setScalar(5);
         post.add(pole, arm, head, halo);
-        const pool = makeGroundGlow(this.glowTex, cl.sodium, 11, 18, 0.26);
+        const pool = makeGroundGlow(this.glowTex, sodium.getHex(), 11, 18, 0.26);
         pool.position.set(x - side * 3.4, 0.04, 0);
         pair.add(post, pool);
         const poolMat = pool.material as THREE.MeshBasicMaterial;
         parts.push({
           side, post, pool, head: head.material, halo: halo.material, poolMat,
-          colors: { head: head.material.color.clone(), halo: halo.material.color.clone(), pool: poolMat.color.clone() },
+          colors: {
+            head: tints.add(new THREE.Color(), sodium, 4),
+            halo: tints.add(new THREE.Color(), sodium, 0.55),
+            pool: tints.add(new THREE.Color(), sodium, 0.26),
+          },
         });
       }
       this.lampParts.push(parts);
@@ -591,7 +608,8 @@ export class World {
       this.group.add(pair);
     }
     for (let i = 0; i < STREET_LIGHTS; i++) {
-      const light = new THREE.PointLight(cl.sodium, 0, 46, 1.6);
+      const light = new THREE.PointLight(sodium.getHex(), 0, 46, 1.6);
+      tints.add(light.color, sodium);
       this.streetLights.push(light);
       this.group.add(light);
     }
@@ -607,9 +625,11 @@ export class World {
     // The city is a backdrop: its signs are kept well under the brightness of the bikes and the things on the road.
     for (const sign of [...signs.tall, ...signs.wide]) sign.material.color.multiplyScalar(0.5);
     for (const sign of signs.road) sign.material.color.multiplyScalar(0.7);
-    const neonMats = cl.neon.map(
-      (c) => new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(0.75) }),
-    );
+    const neonMats = live.neon.map((c) => {
+      const m = new THREE.MeshBasicMaterial({ color: c.color.clone().multiplyScalar(0.75) });
+      tints.add(m.color, c.color, 0.75);
+      return m;
+    });
     const mastMat = new THREE.MeshBasicMaterial({ color: 0x0c0a12 });
     const r = makeRng(99);
     this.city = new City(this.roadHalfWidth, signs, signGeo);
@@ -617,7 +637,8 @@ export class World {
 
     // Overhead sign gantries.
     const steel = new THREE.MeshStandardMaterial({ color: 0x23232b, roughness: 0.5, metalness: 0.7 });
-    const tube = new THREE.MeshBasicMaterial({ color: new THREE.Color(cl.left).multiplyScalar(1.05) });
+    const tube = new THREE.MeshBasicMaterial({ color: live.edgeLeft.color.clone().multiplyScalar(1.05) });
+    tints.add(tube.color, live.edgeLeft.color, 1.05);
     const span = this.roadHalfWidth * 2 + 2.4;
     for (let i = 0; i < GANTRY_COUNT; i++) {
       const g = new THREE.Group();
@@ -643,7 +664,7 @@ export class World {
         g.add(board);
         boards.push(board);
       }
-      this.gantryParts.push({ boards, tube: gantryTube, tubeColor: gantryTube.color.clone() });
+      this.gantryParts.push({ boards, tube: gantryTube, tubeColor: tints.add(new THREE.Color(), live.edgeLeft.color, 1.05) });
       this.gantries.push(g);
       this.group.add(g);
     }
@@ -698,11 +719,22 @@ export class World {
       this.group.add(g);
     }
 
-    // Sky glow on the horizon.
-    const sky = new THREE.Mesh(
-      new THREE.PlaneGeometry(1600, 420),
-      new THREE.MeshBasicMaterial({ map: makeSkyTexture(), fog: false, depthWrite: false }),
-    );
+    // Sky glow on the horizon: each palette's sky, blended in OKLab from one to the next as the palette drifts.
+    const skies = skyTextures();
+    this.sky = new THREE.MeshBasicMaterial({ map: skies.get(paletteBlend().from.id)!, fog: false, depthWrite: false });
+    const skyMix = this.skyMix;
+    // While nothing is blending the sky draws with the plain material, exactly as before the drift; the
+    // blend has a material of its own (made the first time, quietly), swapped in only while it is needed.
+    this.skyBlend = quietly(() => this.sky.clone());
+    this.skyBlend.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, skyMix);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>\nuniform sampler2D tSkyB;\nuniform float uSkyW;\n${OKLAB_GLSL}`)
+        .replace('#include <map_fragment>', `#include <map_fragment>
+          if (uSkyW > 0.0) diffuseColor.rgb = mixOklab(diffuseColor.rgb, texture2D(tSkyB, vMapUv).rgb, uSkyW);`);
+    };
+    const sky = new THREE.Mesh(new THREE.PlaneGeometry(1600, 420), this.sky);
+    this.skyMesh = sky;
     sky.position.set(0, 190, -520);
     sky.renderOrder = -10;
     this.group.add(sky);
@@ -750,10 +782,11 @@ export class World {
       const mats = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
       for (const m of mats) {
         const map = (m as THREE.MeshBasicMaterial).map;
-        if (map && map !== this.glowTex) map.dispose();
+        if (map && map !== this.glowTex && ![...skyTextures().values()].includes(map)) map.dispose();
         m.dispose();
       }
     });
+    this.skyBlend.dispose();
     this.group.removeFromParent();
   }
 
@@ -829,6 +862,16 @@ export class World {
    * your road climbs, the ground and the other roads sink away beneath it.
    */
   update(dist: number, view: { road: readonly RoadSegment[]; aux: readonly AuxRoad[]; fork: Fork | null }): void {
+    // The palette: colours that follow it, and the sky blending from one palette's into the next.
+    this.tints.update();
+    const blend = paletteBlend();
+    const skies = skyTextures();
+    const blending = blend.from !== blend.to && blend.w > 0;
+    const mat = blending ? this.skyBlend : this.sky;
+    mat.map = skies.get(blend.from.id)!;
+    this.skyMesh.material = mat;
+    this.skyMix.tSkyB.value = skies.get(blend.to.id)!;
+    this.skyMix.uSkyW.value = blending ? blend.w : 0;
     const here = roadElevation(view.road, dist, view.aux);
     const lift = (D: number) => roadElevation(view.road, D, view.aux) - here;
     const now = performance.now() / 1000;
@@ -858,7 +901,7 @@ export class World {
       main.seamEnd.barrier.position.x = joining.side * 0.25;
       main.seamEnd.strip.position.x = joining.side * -0.02;
       const color = (main.seamEnd.strip.material as THREE.MeshBasicMaterial).color;
-      color.set(joining.side < 0 ? cityLight().left : cityLight().right).multiplyScalar(1.1);
+      color.copy(joining.side < 0 ? live.edgeLeft.color : live.edgeRight.color).multiplyScalar(1.1);
     }
     // The side roads in view: at a fork, the other branch climbing or dropping away, and each branch's road coming in to merge.
     const from = dist - EDGE_BEHIND;
