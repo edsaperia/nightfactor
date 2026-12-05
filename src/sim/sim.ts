@@ -74,12 +74,21 @@ export function obstacleHeight(level: number): number {
   return OBSTACLE_SHAPE[kind].height;
 }
 
-/** A stretch of road: from distance d onward it covers lanes left..right inclusive. */
+/**
+ * A stretch of road: from distance d onward it covers lanes left..right
+ * inclusive, at a given level (0 = the ground, 1 and 2 = elevated). Where the
+ * level differs from the stretch before, the road ramps up or down just
+ * after d.
+ */
 export interface RoadSegment {
   d: number;
   left: number;
   right: number;
+  level: number;
 }
+
+/** Roads run at ground level or on one of this many levels above it. */
+export const TOP_LEVEL = 2;
 
 /**
  * A fork coming up. At distance d the road divides between lane `boundary`
@@ -95,6 +104,11 @@ export interface Fork {
   right: number;
   /** last lane of the left-hand branch */
   boundary: number;
+  /** the level the road is on as it arrives */
+  level: number;
+  /** one branch is a ramp to another level; the other carries straight on */
+  ramp: 'left' | 'right';
+  rampTo: number;
   /** for each branch: which side the other road joins from, and how many lanes it brings */
   joins: { left: RoadJoin; right: RoadJoin };
 }
@@ -114,6 +128,9 @@ export interface AuxRoad {
   left: number;
   right: number;
   side: -1 | 1;
+  /** the level it starts on, and the level it ends up on (a branch may ramp; a joining road is level) */
+  fromLevel: number;
+  level: number;
 }
 
 export interface Obstacle {
@@ -256,7 +273,7 @@ export function createState(seed: number, t: Tuning = defaultTuning): SimState {
     queued: null,
     roadLeft: 0,
     roadRight: t.laneCount - 1,
-    road: [{ d: -1000, left: 0, right: t.laneCount - 1 }],
+    road: [{ d: -1000, left: 0, right: t.laneCount - 1, level: 0 }],
     fork: null,
     nextForkD: 0,
     forkGap: 0,
@@ -410,12 +427,17 @@ function planRoad(s: SimState, t: Tuning): void {
         return { side, lanes };
       };
       s.forkGap = range(s.rng, t.forkMinGap, t.forkMaxGap);
+      // One branch ramps up or down a level; which, and which way, is the fork's own business.
+      const up = road.level >= TOP_LEVEL ? false : road.level <= 0 ? true : chance(s.rng, 0.5);
       s.fork = {
         d,
         joinD: d + range(s.rng, t.connectorMin, t.connectorMax),
         left: road.left,
         right: road.right,
         boundary,
+        level: road.level,
+        ramp: chance(s.rng, 0.5) ? 'left' : 'right',
+        rampTo: road.level + (up ? 1 : -1),
         joins: { left: joinFor(road.left, boundary), right: joinFor(boundary + 1, road.right) },
       };
     } else {
@@ -435,25 +457,33 @@ function planRoad(s: SimState, t: Tuning): void {
 
 /** The two branches of a fork, and the road each becomes after its merge. */
 export function forkBranches(f: Fork): Record<'left' | 'right', { road: RoadSegment; joined: RoadSegment; other: AuxRoad; joining: AuxRoad }> {
-  const make = (left: number, right: number, join: RoadJoin, otherLeft: number, otherRight: number, otherSide: -1 | 1) => {
+  const levelOf = (branch: 'left' | 'right') => (f.ramp === branch ? f.rampTo : f.level);
+  const make = (branch: 'left' | 'right', left: number, right: number, join: RoadJoin, otherLeft: number, otherRight: number) => {
+    const level = levelOf(branch);
+    const otherBranch = branch === 'left' ? 'right' : 'left';
     const joinedLeft = join.side < 0 ? left - join.lanes : left;
     const joinedRight = join.side > 0 ? right + join.lanes : right;
     return {
-      road: { d: f.d, left, right },
-      joined: { d: f.joinD, left: joinedLeft, right: joinedRight },
-      other: { kind: 'split' as const, d: f.d, left: otherLeft, right: otherRight, side: otherSide },
+      road: { d: f.d, left, right, level },
+      joined: { d: f.joinD, left: joinedLeft, right: joinedRight, level },
+      other: {
+        kind: 'split' as const, d: f.d, left: otherLeft, right: otherRight,
+        side: (branch === 'left' ? 1 : -1) as -1 | 1, fromLevel: f.level, level: levelOf(otherBranch),
+      },
       joining: {
         kind: 'join' as const,
         d: f.joinD,
         left: join.side < 0 ? joinedLeft : right + 1,
         right: join.side < 0 ? left - 1 : joinedRight,
         side: join.side,
+        fromLevel: level,
+        level,
       },
     };
   };
   return {
-    left: make(f.left, f.boundary, f.joins.left, f.boundary + 1, f.right, 1),
-    right: make(f.boundary + 1, f.right, f.joins.right, f.left, f.boundary, -1),
+    left: make('left', f.left, f.boundary, f.joins.left, f.boundary + 1, f.right),
+    right: make('right', f.boundary + 1, f.right, f.joins.right, f.left, f.boundary),
   };
 }
 

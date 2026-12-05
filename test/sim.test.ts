@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { swipeToIntent } from '../src/input/input';
 import { factorise, nthPrime, primeCountUpTo, primeIndex } from '../src/sim/primes';
 import {
-  bikeLanes, createState, forkBranches, kindForLevel, OBSTACLE_LADDER, obstacleHeight, roadAt, roadLaneCount, roadView,
+  bikeLanes, createState, forkBranches, TOP_LEVEL, kindForLevel, OBSTACLE_LADDER, obstacleHeight, roadAt, roadLaneCount, roadView,
   sizeForLevel, stackHeight, step, STEP,
   type Intent, type SimEvent, type SimState,
 } from '../src/sim/sim';
@@ -376,6 +376,7 @@ describe('changing road', () => {
     for (const seed of [77, 901]) {
       const s = createState(seed);
       const widths: number[] = [roadLaneCount(s)];
+      const levels = new Set<number>();
       let forks = 0;
       for (let i = 0; i < 60 * 400; i++) {
         s.alive = true;
@@ -388,6 +389,12 @@ describe('changing road', () => {
         expect(w).toBeLessThanOrEqual(7);
         expect(s.roadLeft).toBeGreaterThanOrEqual(s.corridorLeft);
         expect(s.roadRight).toBeLessThanOrEqual(s.corridorRight);
+        // Roads run on the ground or up to two levels above it, and every fork has a ramp one level up or down.
+        const level = roadAt(s, s.dist).level;
+        levels.add(level);
+        expect(level).toBeGreaterThanOrEqual(0);
+        expect(level).toBeLessThanOrEqual(TOP_LEVEL);
+        if (s.fork) expect(Math.abs(s.fork.rampTo - s.fork.level)).toBe(1);
         // The bike is always on the road.
         expect(s.lead).toBeGreaterThanOrEqual(s.roadLeft);
         expect(s.lead).toBeLessThanOrEqual(s.roadRight);
@@ -403,6 +410,8 @@ describe('changing road', () => {
           }
         }
       }
+      // The lead bike sits in the middle lane, so it takes some ramps and not others.
+      expect(levels.size).toBeGreaterThan(1);
       // Several forks in seven minutes, but not one every few seconds.
       expect(forks).toBeGreaterThan(4);
       expect(forks).toBeLessThan(40);
@@ -422,12 +431,12 @@ describe('changing road', () => {
     putBarrel(s, 4, 2);
     s.obstacles[0].d = s.dist + 60;
     s.fork = {
-      d: s.dist + 20, joinD: s.dist + 400, left: 0, right: 4, boundary: 2,
+      d: s.dist + 20, joinD: s.dist + 400, left: 0, right: 4, boundary: 2, level: 0, ramp: 'left', rampTo: 1,
       joins: { left: { side: -1, lanes: 1 }, right: { side: 1, lanes: 2 } },
     };
     // Before the fork, the road is drawn as the branch you are lined up for.
     expect(roadView(s).road.at(-2)).toMatchObject({ left: 0, right: 2 });
-    expect(roadView(s).aux[0]).toMatchObject({ kind: 'split', left: 3, right: 4, side: 1 });
+    expect(roadView(s).aux[0]).toMatchObject({ kind: 'split', left: 3, right: 4, side: 1, fromLevel: 0, level: 0 });
     const events = wait(s, 1);
     expect(events).toContainEqual({ type: 'fork', side: -1 });
     expect(s.score).toBe(5);
@@ -437,27 +446,31 @@ describe('changing road', () => {
     expect(s.obstacles.length).toBe(0);
     expect(s.offRoad.length).toBe(1);
     // And the merge is planned: one lane joins from the left.
-    expect(s.road.at(-1)).toMatchObject({ left: -1, right: 2 });
+    expect(s.road.at(-1)).toMatchObject({ left: -1, right: 2, level: 1 });
+    // Having taken the ramp, the bikes are on the level above.
+    expect(roadAt(s, s.dist).level).toBe(1);
     expect(s.aux.map((a) => a.kind)).toEqual(['split', 'join']);
   });
 
   it('works out both branches of a fork', () => {
     const b = forkBranches({
-      d: 100, joinD: 500, left: 0, right: 5, boundary: 1,
+      d: 100, joinD: 500, left: 0, right: 5, boundary: 1, level: 1, ramp: 'right', rampTo: 0,
       joins: { left: { side: -1, lanes: 2 }, right: { side: 1, lanes: 1 } },
     });
-    expect(b.left.road).toEqual({ d: 100, left: 0, right: 1 });
-    expect(b.left.joined).toEqual({ d: 500, left: -2, right: 1 });
-    expect(b.left.joining).toMatchObject({ kind: 'join', left: -2, right: -1, side: -1 });
-    expect(b.right.road).toEqual({ d: 100, left: 2, right: 5 });
-    expect(b.right.joined).toEqual({ d: 500, left: 2, right: 6 });
-    expect(b.right.other).toMatchObject({ kind: 'split', left: 0, right: 1, side: -1 });
+    // The left branch carries straight on at level 1; the right is a ramp down to the ground.
+    expect(b.left.road).toEqual({ d: 100, left: 0, right: 1, level: 1 });
+    expect(b.left.joined).toEqual({ d: 500, left: -2, right: 1, level: 1 });
+    expect(b.left.joining).toMatchObject({ kind: 'join', left: -2, right: -1, side: -1, level: 1 });
+    expect(b.left.other).toMatchObject({ kind: 'split', fromLevel: 1, level: 0 });
+    expect(b.right.road).toEqual({ d: 100, left: 2, right: 5, level: 0 });
+    expect(b.right.joined).toEqual({ d: 500, left: 2, right: 6, level: 0 });
+    expect(b.right.other).toMatchObject({ kind: 'split', left: 0, right: 1, side: -1, fromLevel: 1, level: 1 });
   });
 
   it('pushes the formation inward when its lane ends', () => {
     const s = quiet(2);
     s.lead = s.leadX = 4;
-    s.road.push({ d: s.dist + 20, left: 0, right: 3 });
+    s.road.push({ d: s.dist + 20, left: 0, right: 3, level: 0 });
     const events = wait(s, 1.5);
     expect(s.roadRight).toBe(3);
     expect(s.lead).toBe(3);
@@ -467,7 +480,11 @@ describe('changing road', () => {
 
   it('loses the bikes that no longer fit when the road gets too narrow', () => {
     const s = quiet(30); // 5-3-2 in lanes 2,3,4
-    s.road.push({ d: s.dist + 20, left: 0, right: 3 }, { d: s.dist + 40, left: 0, right: 2 }, { d: s.dist + 60, left: 1, right: 2 });
+    s.road.push(
+      { d: s.dist + 20, left: 0, right: 3, level: 0 },
+      { d: s.dist + 40, left: 0, right: 2, level: 0 },
+      { d: s.dist + 60, left: 1, right: 2, level: 0 },
+    );
     const events = wait(s, 2.5);
     // Three bikes, two lanes: one had to go.
     expect(s.factors.length).toBe(2);

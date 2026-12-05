@@ -53,13 +53,36 @@ interface Strip {
   meshes: THREE.Mesh[];
 }
 
-/**
- * How a side road moves away from yours: x metres from where it leaves (or
- * before it arrives), how far it has climbed and how far it has slid sideways.
- */
-export function sideRoadShape(x: number): { rise: number; drift: number } {
-  if (x <= 0) return { rise: 0, drift: 0 };
-  return { rise: Math.min(70, (x / 45) * (x / 45)), drift: Math.min(10, (x / 110) * (x / 110)) };
+/** Height of each road level above the one below, metres. */
+export const LEVEL_HEIGHT = 18;
+/** A ramp begins this far past the fork, and takes this long to reach its new level. */
+const RAMP_START = 20;
+const RAMP_LENGTH = 250;
+
+const smooth = (a: number, b: number, v: number) => {
+  const k = Math.max(0, Math.min(1, (v - a) / (b - a)));
+  return k * k * (3 - 2 * k);
+};
+
+/** How high your road is above the ground, D metres along it. */
+export function roadElevation(road: readonly RoadSegment[], D: number): number {
+  let e = road[0].level * LEVEL_HEIGHT;
+  for (let k = 1; k < road.length; k++) {
+    const step = road[k].level - road[k - 1].level;
+    if (step) e += step * LEVEL_HEIGHT * smooth(road[k].d + RAMP_START, road[k].d + RAMP_START + RAMP_LENGTH, D);
+  }
+  return e;
+}
+
+/** How high a side road is above the ground, D metres along. */
+export function sideRoadElevation(a: AuxRoad, D: number): number {
+  if (a.kind === 'join') return a.level * LEVEL_HEIGHT;
+  return (a.fromLevel + (a.level - a.fromLevel) * smooth(a.d + RAMP_START, a.d + RAMP_START + RAMP_LENGTH, D)) * LEVEL_HEIGHT;
+}
+
+/** How far out to the side a merging road still is, x metres before it joins yours. */
+export function joinDrift(x: number): number {
+  return x <= 0 ? 0 : Math.min(12, (x / 95) * (x / 95));
 }
 const FAR_SPACING = 70;
 const FAR_COUNT = 9;
@@ -232,6 +255,8 @@ export class World {
   private farTowers: { mesh: THREE.Mesh; index: number; height: number }[] = [];
   private beacons: THREE.SpriteMaterial;
   private gantries: THREE.Group[] = [];
+  private ground!: THREE.Mesh;
+  private piers: THREE.Mesh[] = [];
   private roadLength = ROAD_AHEAD + ROAD_BEHIND;
   private lamps: THREE.Group[] = [];
   private streetLights: THREE.PointLight[] = [];
@@ -260,6 +285,7 @@ export class World {
     ground.rotation.x = -Math.PI / 2;
     ground.position.set(0, -0.05, roadZ);
     ground.layers.set(NO_REFLECT);
+    this.ground = ground;
     this.group.add(ground);
 
     const barrierGeo = new THREE.BoxGeometry(0.5, 1.0, this.roadLength, 1, 1, ALONG);
@@ -441,6 +467,9 @@ export class World {
       depthWrite: false,
       transparent: true,
     });
+    const pierGeo = new THREE.BoxGeometry(1, 1, 1);
+    pierGeo.translate(0, -0.5, 0);
+    const pierMat = new THREE.MeshStandardMaterial({ color: 0x24222b, roughness: 0.9 });
     for (let i = 0; i < LAMP_COUNT; i++) {
       const pair = new THREE.Group();
       for (const side of [-1, 1]) {
@@ -457,6 +486,13 @@ export class World {
         const pool = makeGroundGlow(this.glowTex, palette.sodium, 11, 18, 0.26);
         pool.position.set(x - side * 3.4, 0.04, 0);
         pair.add(pole, arm, head, halo, pool);
+      }
+      // A pier under the road, for when it is up in the air.
+      const pier = new THREE.Mesh(pierGeo, pierMat);
+      pier.visible = false;
+      pair.add(pier);
+      this.piers.push(pier);
+      {
       }
       this.lamps.push(pair);
       this.group.add(pair);
@@ -617,12 +653,18 @@ export class World {
   /** Lane number of the leftmost lane of the corridor (set by the view for each run). */
   laneOrigin = 0;
 
+  /**
+   * Everything is drawn relative to the bikes, which stay at height zero: when
+   * your road climbs, the ground and the other roads sink away beneath it.
+   */
   update(dist: number, view: { road: readonly RoadSegment[]; aux: readonly AuxRoad[]; fork: Fork | null }): void {
-    // The road you are on: flat, changing width where it forks and merges.
+    const here = roadElevation(view.road, dist);
+    const lift = (D: number) => roadElevation(view.road, D) - here;
+    // The road you are on, changing width where it forks and merges, and climbing or dropping on ramps.
     this.bake(this.strips[0], dist, (D) => {
       let seg = view.road[0];
       for (let k = 1; k < view.road.length && view.road[k].d <= D; k++) seg = view.road[k];
-      return { left: seg.left, right: seg.right, rise: 0, drift: 0 };
+      return { left: seg.left, right: seg.right, rise: lift(D), drift: 0 };
     });
     // Up to two side roads in view: a branch climbing away, a road coming down to merge.
     const from = dist - EDGE_BEHIND;
@@ -634,8 +676,9 @@ export class World {
         if (!a) return null;
         const x = a.kind === 'split' ? D - a.d : a.d - D;
         if (x < 0) return null;
-        const shape = sideRoadShape(x);
-        return { left: a.left, right: a.right, rise: shape.rise, drift: shape.drift * a.side };
+        // A branch parts from yours by height alone; a merging road slides in from the side on your level.
+        const drift = a.kind === 'join' ? joinDrift(x) * a.side : 0;
+        return { left: a.left, right: a.right, rise: sideRoadElevation(a, D) - here, drift };
       });
     }
     const centre = (this.laneCount - 1) / 2 + this.laneOrigin;
@@ -645,7 +688,14 @@ export class World {
     this.roadTex.offset.y = (dist / ROAD_TILE) % 1;
 
     for (let i = 0; i < this.lamps.length; i++) {
-      this.lamps[i].position.z = wrapZ(i, LAMP_SPACING, LAMP_COUNT, dist, LAMP_SPACING);
+      const z = wrapZ(i, LAMP_SPACING, LAMP_COUNT, dist, LAMP_SPACING);
+      // Lamps stand on the road, wherever it goes; a pier holds it up when it is off the ground.
+      this.lamps[i].position.set(0, lift(dist - z), z);
+      const height = roadElevation(view.road, dist - z);
+      const pier = this.piers[i];
+      pier.visible = height > 1;
+      pier.position.y = -0.4;
+      pier.scale.set(2.2, Math.max(0.1, height), 2.2);
     }
 
     // Give the real lights to the lamps nearest the bike, fading in and out so
@@ -654,7 +704,7 @@ export class World {
     for (let i = 0; i < STREET_LIGHTS; i++) {
       const light = this.streetLights[i];
       const z = wrapZ(i, LAMP_SPACING, STREET_LIGHTS, dist, LAMP_SPACING);
-      light.position.set(0, LAMP_HEIGHT - 1, z);
+      light.position.set(0, LAMP_HEIGHT - 1 + lift(dist - z), z);
       const fadeIn = THREE.MathUtils.smoothstep(z, LAMP_SPACING - lampSpan, LAMP_SPACING - lampSpan + 26);
       const fadeOut = 1 - THREE.MathUtils.smoothstep(z, LAMP_SPACING - 16, LAMP_SPACING);
       light.intensity = 85 * fadeIn * fadeOut;
@@ -662,18 +712,22 @@ export class World {
 
     for (const b of this.buildings) {
       b.mesh.position.z = wrapZ(b.index, this.buildingSpacing, this.buildingCount, dist, 60);
+      b.mesh.position.y = -here;
     }
     for (const f of this.farTowers) {
       const z = wrapZ(f.index, FAR_SPACING, FAR_COUNT, dist, 80);
       f.mesh.position.z = z;
+      f.mesh.position.y = -here;
       // Towers rise over the horizon as they come into range, so none pops in.
       const far = FAR_SPACING * FAR_COUNT - 80;
       f.mesh.scale.y = f.height * (1 - THREE.MathUtils.smoothstep(-z, far - 160, far)) + 0.001;
     }
     for (let i = 0; i < this.gantries.length; i++) {
-      this.gantries[i].position.z = wrapZ(i, GANTRY_SPACING, GANTRY_COUNT, dist, 40);
+      const gz = wrapZ(i, GANTRY_SPACING, GANTRY_COUNT, dist, 40);
+      this.gantries[i].position.set(0, lift(dist - gz), gz);
     }
     this.beacons.opacity = 0.35 + 0.65 * Math.max(0, Math.sin(dist * 0.02 + performance.now() * 0.004));
+    this.ground.position.y = -0.05 - here;
     this.wet.uRoadDist.value = dist;
   }
 }

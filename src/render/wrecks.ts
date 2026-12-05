@@ -55,7 +55,7 @@ export class Wrecks {
   }
 
   /** @param keep hold on to wrecks even when they stop (after your own wipeout, so the camera can look at them) */
-  update(dist: number, dt: number, bursts: Bursts, keep: boolean): void {
+  update(dist: number, dt: number, bursts: Bursts, keep: boolean, lift: (d: number) => number = () => 0): void {
     for (let i = this.live.length - 1; i >= 0; i--) {
       const w = this.live[i];
       w.age += dt;
@@ -81,7 +81,7 @@ export class Wrecks {
       w.yawV *= Math.exp(-dt * 1.4);
       w.yaw += w.yawV * dt * moving;
 
-      w.holder.position.set(w.x, w.y + Math.abs(Math.sin(w.roll)) * 0.28, -(w.d - dist));
+      w.holder.position.set(w.x, w.y + lift(w.d) + Math.abs(Math.sin(w.roll)) * 0.28, -(w.d - dist));
       w.holder.rotation.set(0, w.yaw, w.roll);
       for (let k = 0; k < 2; k++) w.bike.wheels[k].rotation.z -= (w.vd * dt) / w.bike.wheelRadii[k];
 
