@@ -16,8 +16,19 @@ import { obstacleHeight, OBSTACLE_SHAPE, stackHeight, type ObstacleKind } from '
 import { makeRng, pick, range, type Rng } from '../sim/rng';
 
 /** What a part is made of. Each is one material, so one draw call per model. */
-export type Slot = 'paint' | 'metal' | 'glow' | 'accent' | 'sign';
-export const SLOTS: Slot[] = ['paint', 'metal', 'glow', 'accent', 'sign'];
+export type Slot = 'paint' | 'metal' | 'glow' | 'accent' | 'sign' | 'decal';
+export const SLOTS: Slot[] = ['paint', 'metal', 'glow', 'accent', 'sign', 'decal'];
+
+/** The graffiti atlas: tags in a grid of this many columns and rows (painted in `obstacles.ts`). */
+export const TAG_COLS = 4;
+export const TAG_ROWS = 2;
+
+/**
+ * Lights in a city in decline. `aBlink` says how a light behaves: 0 steady,
+ * 1 and 2 hazard lamps flashing in turn, 3.x failing (it stutters and drops
+ * out), 4.x dying (dark, with the odd sputter); the fraction is its own seed.
+ */
+export const LIGHT_KINDS = { steady: 0, failing: 3, dying: 4 } as const;
 
 export interface Model {
   geos: Partial<Record<Slot, THREE.BufferGeometry>>;
@@ -75,7 +86,8 @@ const UV_DENSITY = 0.2;
 
 /** Collects the parts of one model, then merges them by material. */
 class Kit {
-  private parts: Record<Slot, THREE.BufferGeometry[]> = { paint: [], metal: [], glow: [], accent: [], sign: [] };
+  private parts: Record<Slot, THREE.BufferGeometry[]> = { paint: [], metal: [], glow: [], accent: [], sign: [], decal: [] };
+  readonly seeds = makeRng(77);
   private flames: THREE.BufferGeometry[] = [];
   private frames: THREE.Matrix4[] = [new THREE.Matrix4()];
   flameColor: THREE.Color | null = null;
@@ -102,7 +114,7 @@ class Kit {
     for (let i = 0; i < n; i++) colours.set([col.r, col.g, col.b], i * 3);
     g.setAttribute('color', new THREE.BufferAttribute(colours, 3));
     g.setAttribute('aBlink', new THREE.BufferAttribute(new Float32Array(n).fill(blink), 1));
-    if (slot !== 'sign') boxMapUV(g);
+    if (slot !== 'sign' && slot !== 'decal') boxMapUV(g);
     g.clearGroups();
     for (const name of Object.keys(g.attributes)) {
       if (!['position', 'normal', 'uv', 'color', 'aBlink'].includes(name)) g.deleteAttribute(name);
@@ -125,6 +137,49 @@ class Kit {
 
   sphere(slot: Slot, colour: Colour, at: V3, size: V3, blink = 0): this {
     return this.put(slot, colour, SPHERE, at, size, [0, 0, 0], blink);
+  }
+
+  /** A light that is failing: it stutters and drops out. Pass as `blink`. */
+  failing(): number {
+    return LIGHT_KINDS.failing + range(this.seeds, 0.01, 0.99);
+  }
+
+  /** A light that has all but died: dark, with the odd sputter. */
+  dying(): number {
+    return LIGHT_KINDS.dying + range(this.seeds, 0.01, 0.99);
+  }
+
+  /** True `p` of the time (the kit's own seeded dice, so a model is the same every time it is built). */
+  roll(p: number): boolean {
+    return range(this.seeds, 0, 1) < p;
+  }
+
+  /** A graffiti tag from the atlas, sprayed on a face pointing `facing`, `tilt` turning it on the wall. */
+  tag(at: V3, w: number, h: number, facing: 'z' | '-z' | 'x' | '-x', cell: number, tilt = 0): this {
+    const g = PLANE.clone();
+    const uv = g.attributes.uv;
+    const cx = cell % TAG_COLS;
+    const cy = Math.floor(cell / TAG_COLS) % TAG_ROWS;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, (cx + uv.getX(i)) / TAG_COLS, 1 - (cy + 1 - uv.getY(i)) / TAG_ROWS);
+    const turn = { z: 0, '-z': Math.PI, x: Math.PI / 2, '-x': -Math.PI / 2 }[facing];
+    this.put('decal', 0xffffff, g, at, [w, h, 1], [0, turn, tilt]);
+    g.dispose();
+    return this;
+  }
+
+  /** A cable slung between two points, sagging in the middle. */
+  cable(from: V3, to: V3, sag: number, thick = 0.035, colour: Colour = 0x0e0e10): this {
+    const at = (t: number): V3 => [
+      from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t - sag * 4 * t * (1 - t), from[2] + (to[2] - from[2]) * t,
+    ];
+    for (let i = 0; i < 5; i++) this.beam('paint', colour, at(i / 5), at((i + 1) / 5), thick);
+    return this;
+  }
+
+  /** A bin bag, slumped. */
+  bag(at: V3, size: number, colour: Colour = 0x16191b): this {
+    const squash = range(this.seeds, 0.55, 0.8);
+    return this.put('paint', colour, SPHERE, [at[0], at[1] + size * squash * 0.45, at[2]], [size, size * squash, size * range(this.seeds, 0.8, 1.1)], [0, range(this.seeds, 0, 3), range(this.seeds, -0.2, 0.2)]);
   }
 
   /** A hazard lamp. */
@@ -248,10 +303,16 @@ function boxMapUV(g: THREE.BufferGeometry): void {
 
 const dim = (hex: number, k: number) => new THREE.Color(hex).multiplyScalar(k);
 
+// The make-do of a city in decline: tape, tarps, scrap, sandbags, faded and mismatched paint.
+const D = {
+  tape: 0x6a6a64, tarpBlue: 0x24405a, tarpOrange: 0x7a3a14, tarpGreen: 0x2e4432, sandbag: 0x5a5036, scrap: 0x4a3a2c,
+  bare: 0x2a2a2a, cardboard: 0x6a5232, plastic: 0x3a2a40,
+};
+
 // --- Parts used by more than one model --------------------------------------
 
 /** A truck cab, its front at `front` (most negative z), as wide and tall as given. */
-function cab(k: Kit, front: number, depth: number, width: number, height: number, paint: number, base = 0.6): void {
+function cab(k: Kit, front: number, depth: number, width: number, height: number, paint: number, base = 0.6, abandoned = false): void {
   const back = front + depth;
   k.side('paint', paint, [
     [back, base], [back, height], [back - 0.25, height + 0.12], [front + 0.6, height + 0.12], [front, height - 0.8], [front, base],
@@ -261,14 +322,17 @@ function cab(k: Kit, front: number, depth: number, width: number, height: number
     [front + 0.62, height + 0.02], [front + 0.06, height - 0.74], [front + 0.06, height - 1.15], [front + 1.25, height - 1.15], [front + 1.25, height + 0.02],
   ], width + 0.02);
   k.box('paint', C.dark, [0, base + 0.25, front - 0.03], [width - 0.1, 0.4, 0.08]);
-  k.box('glow', L.amber, [0, height + 0.18, front + 1.0], [width * 0.6, 0.08, 0.12]);
-  for (const x of [-1, 1]) k.box('glow', L.white, [x * (width / 2 - 0.25), base + 0.65, front - 0.02], [0.3, 0.12, 0.04]);
+  k.box('glow', L.amber, [0, height + 0.18, front + 1.0], [width * 0.6, 0.08, 0.12], [0, 0, 0], abandoned ? k.dying() : k.failing());
+  for (const x of [-1, 1]) k.box(abandoned && x > 0 ? 'paint' : 'glow', abandoned && x > 0 ? C.dark : L.white, [x * (width / 2 - 0.25), base + 0.65, front - 0.02], [0.3, 0.12, 0.04]);
+  // A strip of tape across a cracked side window.
+  k.box('paint', D.tape, [width / 2 + 0.015, height - 0.5, front + 0.7], [0.01, 0.07, 0.8], [0.6, 0, 0]);
 }
 
-/** Tail lights and a bumper across the end facing you. */
+/** Tail lights and a bumper across the end facing you; one light out, the bumper hanging. */
 function tail(k: Kit, z: number, halfWidth: number, y: number, h = 0.36): void {
-  for (const x of [-halfWidth + 0.14, halfWidth - 0.14]) k.box('glow', L.red, [x, y, z + 0.01], [0.16, h, 0.03]);
-  k.box('paint', C.dark, [0, y - h / 2 - 0.12, z + 0.02], [halfWidth * 2, 0.14, 0.08]);
+  k.box('glow', L.red, [-halfWidth + 0.14, y, z + 0.01], [0.16, h, 0.03]);
+  k.box('glow', L.red, [halfWidth - 0.14, y, z + 0.01], [0.16, h, 0.03], [0, 0, 0], k.failing());
+  k.box('paint', C.dark, [0, y - h / 2 - 0.16, z + 0.04], [halfWidth * 2, 0.14, 0.08], [0, 0, 0.05]);
 }
 
 /** A hover-taxi: low, rounded, on four thruster pods, a light on its roof. */
@@ -277,9 +341,7 @@ function taxiBody(k: Kit, paint: number, wrecked: boolean): void {
     [1.7, 0.32], [1.7, 0.72], [1.35, 0.86], [0.75, 1.22], [-0.45, 1.24], [-1.15, 0.88], [-1.62, 0.7], [-1.7, 0.45], [-1.55, 0.3], [1.55, 0.3],
   ], 1.3);
   k.side('metal', C.glass, [[0.68, 0.9], [0.58, 1.17], [-0.38, 1.18], [-1.02, 0.9]], 1.32);
-  // Pillars between the windows.
   k.box('paint', paint, [0, 1.04, 0.12], [1.33, 0.3, 0.1]);
-  // A dark band low down, and the thruster pods at the corners, glowing underneath.
   k.box('paint', C.dark, [0, 0.42, 0], [1.34, 0.12, 3.2]);
   for (const x of [-0.62, 0.62]) {
     for (const z of [-1.15, 1.15]) {
@@ -287,22 +349,28 @@ function taxiBody(k: Kit, paint: number, wrecked: boolean): void {
       k.cyl('accent', 0xffffff, [x * 1.08, 0.13, z], 0.13, 0.02, 'y', 10);
     }
   }
-  k.box('glow', wrecked ? dim(0xffffff, 0.5) : L.white, [0, 1.32, -0.1], [0.5, 0.14, 0.24]);
-  k.box('glow', L.red, [0, 0.66, 1.71], [1.1, 0.07, 0.03]);
-  for (const x of [-0.45, 0.45]) k.box('glow', L.white, [x, 0.62, -1.71], [0.3, 0.06, 0.03]);
+  k.box(wrecked ? 'paint' : 'glow', wrecked ? 0x3a3a36 : L.white, [0, 1.32, -0.1], [0.5, 0.14, 0.24]);
+  k.box('glow', L.red, [0, 0.66, 1.71], [1.1, 0.07, 0.03], [0, 0, 0], wrecked ? k.dying() : 0);
+  for (const x of [-0.45, 0.45]) k.box('glow', L.white, [x, 0.62, -1.71], [0.3, 0.06, 0.03], [0, 0, 0], wrecked ? k.dying() : 0);
+  // Dented, a door sprung, a mismatched panel off another taxi, a tag down the side.
+  k.box('paint', dim(paint, 0.6), [0.66, 0.66, 0.35], [0.05, 0.42, 0.85], [0, 0.2, 0]);
+  k.box('paint', 0x5a5a20, [-0.655, 0.6, -0.9], [0.02, 0.3, 0.8]);
+  k.tag([0.665, 0.62, 0.9], 0.9, 0.4, 'x', k.roll(0.5) ? 1 : 5);
   if (wrecked) {
-    // Scorched roof and a buckled bonnet.
     k.box('paint', C.dark, [0.1, 1.25, -0.1], [1.0, 0.03, 1.1]);
     k.box('paint', dim(paint, 0.4), [0.25, 0.86, -1.3], [0.8, 0.06, 0.6], [0.25, 0.3, 0]);
   }
 }
 
-/** A freight pod for the maglev: ribbed sides, locking bars on the doors, an ID light. */
-function freightPod(k: Kit, y: number, paint: number, onSkids: boolean, last: boolean): void {
+/**
+ * A freight pod for the maglev, years past its last run: ribbed sides, one
+ * door hanging open, ID lights failing. `lived` turns it into somewhere people
+ * live: a window cut in its side, an air conditioner bolted on.
+ */
+function freightPod(k: Kit, y: number, paint: number, onSkids: boolean, last: boolean, lived: boolean): void {
   const p = paint;
   const top = y + CONTAINER_H - 0.06;
   k.section('paint', p, [[-1.1, y + 0.02], [1.1, y + 0.02], [1.1, top - 0.16], [0.94, top], [-0.94, top], [-1.1, top - 0.16]], -3.05, 3.05);
-  // Ribs on both sides, darker frame round the ends.
   for (let i = 0; i < 10; i++) {
     const z = -2.7 + i * 0.6;
     for (const x of [-1.115, 1.115]) k.box('paint', dim(p, 0.82), [x, y + 1.15, z], [0.04, 1.9, 0.22]);
@@ -311,18 +379,32 @@ function freightPod(k: Kit, y: number, paint: number, onSkids: boolean, last: bo
     k.box('paint', dim(p, 0.55), [0, y + 0.1, z], [2.22, 0.18, 0.14]);
     k.box('paint', dim(p, 0.55), [0, top - 0.06, z], [2.0, 0.14, 0.14]);
   }
-  // Doors on the end facing you.
+  // Doors on the end facing you: the left one shut, the right one hanging open on its hinge.
   k.box('paint', dim(p, 0.7), [0, y + 1.2, 3.06], [0.04, 2.1, 0.03]);
-  for (const x of [-0.75, -0.3, 0.3, 0.75]) k.box('metal', C.steel, [x, y + 1.2, 3.08], [0.05, 2.0, 0.05]);
-  for (const x of [-0.75, -0.3, 0.3, 0.75]) k.box('metal', C.steel, [x, y + 1.0, 3.11], [0.12, 0.1, 0.05]);
-  k.box('glow', L.amber, [0.55, top - 0.35, 3.07], [0.36, 0.1, 0.02]);
-  k.box('glow', L.cool, [-0.6, top - 0.35, 3.07], [0.22, 0.1, 0.02]);
-  // Twist locks at the corners.
+  for (const x of [-0.75, -0.3]) k.box('metal', C.steel, [x, y + 1.2, 3.08], [0.05, 2.0, 0.05]);
+  k.box('paint', 0x050506, [0.53, y + 1.2, 3.055], [1.0, 2.05, 0.01]);
+  k.frame([1.06, y + 1.2, 3.07], [0, 0.9, 0], 1, () => {
+    k.box('paint', dim(p, 0.9), [-0.52, 0, 0.0], [1.04, 2.1, 0.05]);
+    for (const x of [-0.75, -0.3]) k.box('metal', C.steel, [x, 0, 0.04], [0.05, 2.0, 0.05]);
+  });
+  k.box('glow', L.amber, [-0.55, top - 0.35, 3.07], [0.36, 0.1, 0.02], [0, 0, 0], k.failing());
   for (const x of [-0.98, 0.98]) for (const z of [-2.9, 2.9]) k.box('metal', C.gunmetal, [x, top + 0.03, z], [0.16, 0.08, 0.2]);
+  // Patched with a scrap plate, tagged.
+  k.box('paint', D.scrap, [1.14, y + 0.8, -1.4], [0.03, 0.8, 1.1], [0.08, 0, 0]);
+  k.tag([1.15, y + 1.3, 0.4 + (k.roll(0.5) ? 0.6 : -0.8)], 1.7, 1.0, 'x', Math.floor(range(k.seeds, 0, TAG_COLS * TAG_ROWS)), range(k.seeds, -0.1, 0.1));
+  if (lived) {
+    // A window cut in the side, curtained and lit; an air conditioner dripping below it.
+    const wz = range(k.seeds, -2.0, 1.6);
+    k.box('paint', 0x0a0806, [1.112, y + 1.35, wz], [0.02, 0.75, 0.9]);
+    k.box('glow', L.window.clone().multiplyScalar(range(k.seeds, 0.55, 0.9)), [1.118, y + 1.35, wz], [0.01, 0.62, 0.78], [0, 0, 0], k.roll(0.2) ? k.failing() : 0);
+    k.box('paint', pick(k.seeds, [0x6a2a2a, 0x2a4a5a, 0x5a4a2a]), [1.122, y + 1.4, wz - 0.22], [0.01, 0.55, 0.32]);
+    k.box('paint', 0x8a8a84, [1.3, y + 0.75, wz], [0.34, 0.4, 0.5]);
+    k.box('paint', C.dark, [1.47, y + 0.75, wz], [0.01, 0.3, 0.4]);
+  }
   if (onSkids) {
     for (const x of [-0.7, 0.7]) {
       k.box('paint', C.graphite, [x, 0.11, 0], [0.34, 0.22, 5.8]);
-      k.box('accent', 0xffffff, [x, 0.015, 0], [0.24, 0.03, 5.6]);
+      k.box('accent', 0xffffff, [x, 0.015, 0], [0.24, 0.03, 5.6], [0, 0, 0], x < 0 ? 0 : k.failing());
     }
     tail(k, 3.06, 1.1, 0.5, 0.22);
   }
@@ -339,13 +421,23 @@ function lattice(k: Kit, x0: number, x1: number, z0: number, z1: number, y0: num
   for (let y = y0; y + step <= y1 + 0.01; y += step) {
     for (const z of [z0, z1]) {
       k.box('metal', colour, [(x0 + x1) / 2, y + step, z], [x1 - x0, t * 0.7, t * 0.7]);
-      k.beam('metal', colour, [flip ? x0 : x1, y, z], [flip ? x1 : x0, y + step, z], t * 0.55);
+      // Now and then a brace is gone.
+      if (k.roll(0.85)) k.beam('metal', colour, [flip ? x0 : x1, y, z], [flip ? x1 : x0, y + step, z], t * 0.55);
     }
     for (const x of [x0, x1]) {
       k.box('metal', colour, [x, y + step, (z0 + z1) / 2], [t * 0.7, t * 0.7, z1 - z0]);
-      k.beam('metal', colour, [x, y, flip ? z0 : z1], [x, y + step, flip ? z1 : z0], t * 0.55);
+      if (k.roll(0.85)) k.beam('metal', colour, [x, y, flip ? z0 : z1], [x, y + step, flip ? z1 : z0], t * 0.55);
     }
     flip = !flip;
+  }
+}
+
+/** Sandbags, piled a few high. */
+function sandbags(k: Kit, x: number, z: number, n: number): void {
+  for (let i = 0; i < n; i++) {
+    const row = i % 3;
+    const layer = Math.floor(i / 3);
+    k.put('paint', dim(D.sandbag, range(k.seeds, 0.8, 1.1)), SPHERE, [x + (row - 1) * 0.3 + layer * 0.15, 0.08 + layer * 0.14, z + range(k.seeds, -0.04, 0.04)], [0.32, 0.17, 0.22], [0, range(k.seeds, -0.3, 0.3), 0]);
   }
 }
 
@@ -355,99 +447,122 @@ type Built = { top?: number; light?: THREE.Color; lightPower?: number; debris: n
 type Builder = (k: Kit, level: number, rng: Rng) => Built;
 
 const BUILDERS: Record<Exclude<ObstacleKind, 'rider'>, Builder> = {
-  /** 2: a holo-cone. A graphite cone banded in light, a lamp on top. */
+  /** 2: a battered holo-cone, taped up, one band of light gone, leaning. */
   cone(k) {
-    k.box('paint', C.rubber, [0, 0.03, 0], [0.5, 0.06, 0.5]);
-    k.put('paint', C.graphite, cylGeo(8, 0.08, 0.5), [0, 0.37, 0], [0.4, 0.62, 0.4]);
-    for (const [y, r] of [[0.22, 0.165], [0.42, 0.125]]) k.put('accent', 0xffffff, cylGeo(8, 0.5 * (r - 0.02) / r, 0.5), [0, y, 0], [r * 2 + 0.01, 0.07, r * 2 + 0.01]);
-    k.put('paint', C.white, cylGeo(8, 0.45, 0.5), [0, 0.6, 0], [0.13, 0.07, 0.13]);
-    k.sphere('glow', AMBER, [0, 0.7, 0], [0.09, 0.09, 0.09], 1);
+    k.box('paint', C.rubber, [0, 0.03, 0], [0.5, 0.06, 0.5], [0, 0.3, 0]);
+    k.frame([0, 0.06, 0], [0.05, 0, 0.12], 1, () => {
+      k.put('paint', C.graphite, cylGeo(8, 0.08, 0.5), [0, 0.31, 0], [0.4, 0.62, 0.4]);
+      k.put('accent', 0xffffff, cylGeo(8, 0.44, 0.5), [0, 0.16, 0], [0.34, 0.07, 0.34], [0, 0, 0], k.failing());
+      k.put('paint', 0x101012, cylGeo(8, 0.42, 0.5), [0, 0.36, 0], [0.26, 0.07, 0.26]);
+      k.put('paint', D.tape, cylGeo(8, 0.47, 0.5), [0, 0.27, 0], [0.31, 0.05, 0.31]);
+      k.put('paint', C.white, cylGeo(8, 0.45, 0.5), [0, 0.54, 0], [0.13, 0.07, 0.13]);
+      k.sphere('glow', AMBER, [0, 0.64, 0], [0.09, 0.09, 0.09], 1);
+    });
+    k.tag([0.2, 0.03, 0.1], 0.3, 0.3, 'z', 6, 0.4);
     return { lightPower: 12, debris: C.graphite };
   },
 
-  /** 3: a delivery drone come down on its crates, still blinking. */
+  /** 3: a delivery drone come down on a heap of crates and bin bags. */
   tyres(k) {
-    k.box('paint', 0x34444c, [0, 0.2, 0], [0.66, 0.4, 0.62]);
-    k.box('paint', 0x26323a, [0, 0.41, 0], [0.7, 0.04, 0.66]);
-    k.box('glow', L.screen, [0.12, 0.24, 0.312], [0.22, 0.1, 0.01]);
-    k.box('accent', 0xffffff, [0, 0.12, 0.312], [0.66, 0.025, 0.01]);
-    k.box('paint', C.cardboard, [-0.05, 0.56, 0.02], [0.46, 0.27, 0.42], [0, 0.35, 0]);
-    k.box('paint', 0x5a4626, [-0.05, 0.56, 0.02], [0.47, 0.05, 0.43], [0, 0.35, 0]);
-    k.frame([0.05, 0.78, -0.02], [0.08, 0.5, 0.28], 1, () => {
+    k.bag([-0.32, 0, 0.22], 0.42);
+    k.bag([0.3, 0, -0.25], 0.38, 0x1e2a1e);
+    k.bag([0.28, 0, 0.3], 0.3);
+    k.box('paint', 0x34444c, [0, 0.2, -0.02], [0.62, 0.4, 0.56], [0, -0.15, 0.04]);
+    k.box('glow', L.screen, [0.08, 0.24, 0.27], [0.2, 0.09, 0.01], [0, -0.15, 0], k.dying());
+    k.box('paint', D.cardboard, [-0.05, 0.53, 0.0], [0.44, 0.24, 0.4], [0.1, 0.4, 0.05]);
+    k.box('paint', dim(D.cardboard, 0.6), [-0.05, 0.66, 0.0], [0.3, 0.02, 0.42], [0.5, 0.4, 0]);
+    k.tag([0, 0.2, 0.25], 0.5, 0.3, 'z', 2, -0.15);
+    k.frame([0.05, 0.74, -0.02], [0.12, 0.5, 0.35], 1, () => {
       k.box('paint', C.white, [0, 0, 0], [0.24, 0.07, 0.3]);
       k.box('metal', C.glass, [0, 0.02, 0.1], [0.14, 0.05, 0.1]);
-      for (const a of [Math.PI / 4, -Math.PI / 4]) k.box('metal', C.gunmetal, [0, 0, 0], [0.68, 0.03, 0.04], [0, a, 0]);
-      for (const [x, z] of [[0.24, 0.24], [-0.24, 0.24], [0.24, -0.24], [-0.24, -0.24]]) {
+      k.box('metal', C.gunmetal, [0, 0, 0], [0.68, 0.03, 0.04], [0, Math.PI / 4, 0]);
+      k.box('metal', C.gunmetal, [0.15, 0, -0.15], [0.3, 0.03, 0.04], [0, -Math.PI / 4, 0]);
+      // One arm snapped off, hanging by its wires.
+      k.box('metal', C.gunmetal, [-0.2, -0.08, 0.22], [0.3, 0.03, 0.04], [0, -Math.PI / 4, 0.7]);
+      for (const [x, z] of [[0.24, 0.24], [0.24, -0.24], [-0.24, -0.24]]) {
         k.cyl('metal', C.dark, [x, 0.04, z], 0.13, 0.012, 'y', 10);
-        k.cyl('metal', C.gunmetal, [x, 0.02, z], 0.025, 0.05, 'y', 6);
       }
-      k.box('glow', L.red, [-0.25, 0.0, 0.25], [0.04, 0.04, 0.04]);
-      k.box('glow', L.green, [0.25, 0.0, 0.25], [0.04, 0.04, 0.04]);
+      k.box('glow', L.red, [-0.25, 0.0, -0.25], [0.04, 0.04, 0.04], [0, 0, 0], k.failing());
+      k.box('glow', L.green, [0.25, 0.0, 0.25], [0.04, 0.04, 0.04], [0, 0, 0], k.dying());
       k.lamp([0, 0.06, -0.05], 2, 0.06);
     });
     return { top: 1.3, lightPower: 14, debris: 0x34444c };
   },
 
-  /** 5: a cracked power cell, venting plasma. */
+  /** 5: a cracked power cell, patched with tape, venting plasma, a cable trailing off it. */
   barrel(k) {
     k.put('paint', C.graphite, cylGeo(12, 0.46, 0.5), [0, 0.07, 0], [0.9, 0.14, 0.9]);
     k.cyl('metal', C.steel, [0, 0.52, 0], 0.37, 0.78, 'y', 14);
     for (let i = 0; i < 6; i++) {
+      if (i === 4) continue;
       const a = (i / 6) * Math.PI * 2;
       k.box('paint', C.hazard, [Math.cos(a) * 0.38, 0.5, Math.sin(a) * 0.38], [0.07, 0.72, 0.07], [0, -a, 0]);
     }
     k.cyl('accent', 0xffffff, [0, 0.62, 0], 0.385, 0.12, 'y', 14);
     k.cyl('glow', L.cool, [0, 0.36, 0], 0.385, 0.03, 'y', 14);
-    k.put('paint', C.graphite, cylGeo(12, 0.4, 0.5), [0, 0.95, 0], [0.76, 0.1, 0.76]);
+    k.cyl('paint', D.tape, [0, 0.8, 0], 0.39, 0.1, 'y', 14);
+    k.box('paint', D.tape, [0.25, 0.5, 0.28], [0.08, 0.5, 0.02], [0, -0.75, 0.5]);
+    k.put('paint', C.graphite, cylGeo(12, 0.4, 0.5), [0, 0.95, 0], [0.76, 0.1, 0.76], [0.06, 0, 0.04]);
     for (const x of [-0.16, 0.16]) k.cyl('metal', C.chrome, [x, 1.03, -0.12], 0.05, 0.08, 'y', 8);
-    k.box('paint', C.dark, [0.12, 0.98, 0.18], [0.3, 0.02, 0.04], [0, 0.6, 0]);
+    k.cable([-0.16, 1.06, -0.12], [-0.6, 0.02, -0.35], 0.2, 0.04);
+    k.cable([-0.6, 0.02, -0.35], [-0.5, 0.02, 0.4], 0.0, 0.04);
     k.flame([0.05, 0.98, 0.08], 0.75, PLASMA);
     return { top: 2.7, debris: C.steel };
   },
 
-  /** 7: a mag-barrier. Two pylons and the beams of light strung between them. */
+  /** 7: a scrap barricade round a dying mag-barrier: one beam stuttering, sandbags, plates welded on. */
   barrier(k) {
-    k.box('paint', 0x4e4b52, [0, 0.07, 0], [1.7, 0.14, 0.72]);
+    k.box('paint', 0x4e4b52, [0, 0.07, 0], [1.7, 0.14, 0.72], [0, 0.03, 0]);
     for (const s of [-1, 1]) {
       const x = s * 0.68;
       k.side('paint', C.gunmetal, [[0.28, 0.14], [0.28, 0.92], [0.12, 1.08], [-0.2, 1.08], [-0.28, 0.98], [-0.28, 0.14]], 0.3, x);
       k.box('paint', C.hazard, [x, 0.3, 0.285], [0.3, 0.16, 0.02]);
       for (let i = 0; i < 3; i++) k.box('paint', C.dark, [x - 0.1 + i * 0.1, 0.3, 0.297], [0.04, 0.16, 0.01], [0, 0, 0.6]);
-      k.box('glow', L.red, [x, 0.72, 0.285], [0.16, 0.05, 0.02]);
+      k.box('glow', L.red, [x, 0.72, 0.285], [0.16, 0.05, 0.02], [0, 0, 0], s < 0 ? k.dying() : 0);
       for (const y of [0.48, 0.82]) k.cyl('metal', C.chrome, [x - s * 0.16, y, 0], 0.07, 0.06, 'x', 10);
       k.lamp([x, 1.12, -0.05], s < 0 ? 1 : 2, 0.15);
     }
-    for (const y of [0.48, 0.82]) {
-      k.box('accent', 0xffffff, [0, y, 0], [1.06, 0.05, 0.05]);
-      k.box('accent', 0xffffff, [0, y, 0], [1.06, 0.012, 0.11]);
-    }
+    // A scrap plate welded across the right pylon, a tag on the left.
+    k.box('paint', D.scrap, [0.62, 0.6, 0.3], [0.42, 0.34, 0.03], [0, 0, 0.18]);
+    k.tag([-0.68, 0.62, 0.29], 0.34, 0.34, 'z', 3, 0.1);
+    k.box('accent', 0xffffff, [0, 0.82, 0], [1.06, 0.05, 0.05]);
+    k.box('accent', 0xffffff, [0, 0.82, 0], [1.06, 0.012, 0.11]);
+    k.box('accent', 0xffffff, [0, 0.48, 0], [1.06, 0.05, 0.05], [0, 0, 0], k.failing());
+    sandbags(k, -0.45, 0.42, 5);
+    sandbags(k, 0.5, -0.45, 3);
     return { lightPower: 18, debris: C.gunmetal };
   },
 
-  /** 11: a street-food cart under its awning, lanterns lit, the wok still on. */
+  /** 11: a street-food cart under a patched tarp, half its lanterns out, the wok still going. */
   skip(k) {
     k.box('paint', C.lacquer, [0, 0.56, -0.05], [1.44, 0.68, 1.9]);
     k.box('paint', dim(C.lacquer, 0.6), [0, 0.26, -0.05], [1.46, 0.08, 1.92]);
     k.box('metal', C.steel, [0, 0.93, -0.05], [1.56, 0.05, 2.04]);
-    // Drawers and a menu panel on the end facing you.
-    for (const x of [-0.42, 0.42]) k.box('paint', dim(C.lacquer, 0.75), [x, 0.62, 0.905], [0.62, 0.4, 0.02]);
-    k.box('glow', L.window, [0, 0.62, 0.92], [0.28, 0.3, 0.01]);
+    k.box('paint', dim(C.lacquer, 0.75), [-0.42, 0.62, 0.905], [0.62, 0.4, 0.02]);
+    k.box('paint', D.cardboard, [0.42, 0.62, 0.905], [0.62, 0.4, 0.02], [0, 0, 0.04]);
+    k.box('glow', L.window, [0, 0.62, 0.92], [0.28, 0.3, 0.01], [0, 0, 0], k.failing());
+    k.tag([0.73, 0.55, -0.3], 1.1, 0.5, 'x', 4, 0.05);
     k.wheels(0.78, [0.35], 0.32, 0.08);
     k.box('metal', C.gunmetal, [0, 0.12, -0.95], [0.08, 0.24, 0.08]);
-    // Stove and wok.
     k.box('paint', C.dark, [0.2, 1.02, -0.45], [0.6, 0.14, 0.6]);
     k.put('metal', C.dark, cylGeo(12, 0.5, 0.3), [0.2, 1.13, -0.45], [0.46, 0.1, 0.46]);
     k.flame([0.2, 1.06, -0.45], 0.32);
-    // Awning on four poles, edged in light, lanterns hung along it.
+    // A gas bottle, crates, a bag of rubbish beside it.
+    k.cyl('paint', 0x2a4a3a, [-0.85, 0.3, -0.7], 0.14, 0.6, 'y', 10);
+    k.box('paint', D.plastic, [-0.88, 0.15, 0.55], [0.36, 0.3, 0.4], [0, 0.3, 0]);
+    k.bag([-0.9, 0, 0.1], 0.3);
+    // Poles, a sagging awning, a blue tarp patched over half of it.
     for (const x of [-0.78, 0.78]) for (const z of [-0.98, 0.98]) k.cyl('metal', C.steel, [x, 1.12, z], 0.025, 0.38, 'y', 6);
-    k.side('paint', C.canvas, [[1.12, 1.26], [1.12, 1.32], [0, 1.36], [-1.12, 1.32], [-1.12, 1.26], [0, 1.3]], 1.82);
-    for (let i = 0; i < 6; i++) k.box('paint', dim(C.canvas, 0.6), [-0.76 + i * 0.3, 1.31, 0], [0.12, 0.012, 2.26]);
-    k.box('accent', 0xffffff, [0, 1.26, 1.13], [1.84, 0.03, 0.03]);
-    for (const x of [-0.92, 0.92]) k.box('accent', 0xffffff, [x, 1.26, 0], [0.03, 0.03, 2.26]);
-    for (const [x, z] of [[-0.6, 1.1], [0, 1.1], [0.6, 1.1], [0.9, 0.3], [0.9, -0.5]]) {
-      k.box('paint', C.dark, [x, 1.2, z], [0.01, 0.1, 0.01]);
-      k.sphere('glow', L.lantern, [x, 1.04, z], [0.2, 0.24, 0.2]);
-      for (const dy of [-0.13, 0.13]) k.cyl('paint', C.dark, [x, 1.04 + dy, z], 0.055, 0.035, 'y', 8);
+    k.side('paint', C.canvas, [[1.12, 1.26], [1.12, 1.32], [0, 1.28], [-1.12, 1.32], [-1.12, 1.26], [0, 1.22]], 1.82);
+    k.box('paint', D.tarpBlue, [0.4, 1.33, 0.3], [1.1, 0.02, 1.4], [0.03, 0.1, -0.04]);
+    k.cable([0.92, 1.28, -1.1], [1.0, 0.0, -1.6], 0.1, 0.03);
+    k.box('accent', 0xffffff, [0, 1.25, 1.13], [1.84, 0.03, 0.03], [0, 0, 0], k.failing());
+    k.box('accent', 0xffffff, [-0.92, 1.25, 0], [0.03, 0.03, 2.26]);
+    for (const [x, z, state] of [[-0.6, 1.1, 0], [0, 1.1, 2], [0.6, 1.1, 1], [0.9, 0.3, 0], [0.9, -0.5, 2]] as [number, number, number][]) {
+      k.box('paint', C.dark, [x, 1.16, z], [0.01, 0.1, 0.01]);
+      if (state === 2) k.sphere('paint', 0x5a2a1a, [x, 1.0, z], [0.2, 0.24, 0.2]);
+      else k.sphere('glow', L.lantern, [x, 1.0, z], [0.2, 0.24, 0.2], state === 1 ? k.failing() : 0);
+      for (const dy of [-0.13, 0.13]) k.cyl('paint', C.dark, [x, 1.0 + dy, z], 0.055, 0.035, 'y', 8);
     }
     return { top: 2.5, light: new THREE.Color(1.0, 0.45, 0.15), lightPower: 40, debris: C.lacquer };
   },
@@ -460,111 +575,138 @@ const BUILDERS: Record<Exclude<ObstacleKind, 'rider'>, Builder> = {
     return { top: 3.2, debris: C.taxi };
   },
 
-  /** 17: an autonomous delivery pod: no cab, a face of light, small wheels. */
+  /** 17: an autonomous delivery pod, abandoned and stripped: a wheel gone, a door hanging open, its face dead. */
   van(k) {
-    k.side('paint', C.offwhite, [
-      [2.2, 0.36], [2.2, 1.84], [2.08, 2.0], [-1.55, 2.0], [-2.08, 1.62], [-2.2, 1.3], [-2.2, 0.36], [-2.05, 0.24], [2.05, 0.24],
-    ], 1.8);
-    k.side('metal', C.glass, [[-1.5, 1.95], [-2.03, 1.6], [-2.14, 1.3], [-2.14, 1.05], [-1.4, 1.05]], 1.82);
-    k.box('glow', L.cool, [0, 1.18, -2.2], [1.3, 0.05, 0.04]);
-    k.box('paint', C.graphite, [0, 0.42, 0], [1.82, 0.32, 4.1]);
-    for (const x of [-0.905, 0.905]) {
-      k.box('accent', 0xffffff, [x, 1.0, 0.2], [0.02, 0.05, 3.6]);
-      k.box('paint', dim(C.offwhite, 0.7), [x, 1.3, 0.6], [0.015, 0.9, 0.02]);
-      k.box('paint', dim(C.offwhite, 0.7), [x, 1.3, -0.6], [0.015, 0.9, 0.02]);
-    }
-    // The back, facing you: two doors, a status screen, tail lights up the corners.
-    k.box('paint', dim(C.offwhite, 0.65), [0, 1.1, 2.205], [0.03, 1.4, 0.02]);
-    k.box('metal', C.chrome, [0.12, 1.05, 2.22], [0.04, 0.3, 0.04]);
-    k.box('glow', L.screen, [-0.45, 1.5, 2.21], [0.5, 0.22, 0.02]);
-    for (const x of [-0.8, 0.8]) k.box('glow', L.red, [x, 1.1, 2.21], [0.1, 1.1, 0.03]);
-    k.box('paint', C.dark, [0, 0.4, 2.22], [1.8, 0.16, 0.08]);
-    k.lamp([-0.78, 2.04, 2.0], 1, 0.13);
-    k.lamp([0.78, 2.04, 2.0], 2, 0.13);
-    // A sensor dome on the roof.
-    k.cyl('paint', C.dark, [0, 2.07, -1.1], 0.2, 0.14, 'y', 12);
-    k.cyl('glow', L.cool, [0, 2.09, -1.1], 0.205, 0.03, 'y', 12);
-    k.wheels(0.8, [-1.45, 1.45], 0.3, 0.22);
-    return { debris: C.offwhite };
+    const pale = C.offwhite;
+    // It sits down on the corner whose wheel was taken.
+    k.frame([0, 0, 0], [0.03, 0, -0.05], 1, () => {
+      k.side('paint', pale, [
+        [2.2, 0.36], [2.2, 1.84], [2.08, 2.0], [-1.55, 2.0], [-2.08, 1.62], [-2.2, 1.3], [-2.2, 0.36], [-2.05, 0.24], [2.05, 0.24],
+      ], 1.8);
+      k.side('metal', C.glass, [[-1.5, 1.95], [-2.03, 1.6], [-2.14, 1.3], [-2.14, 1.05], [-1.4, 1.05]], 1.82);
+      k.box('glow', L.cool, [0, 1.18, -2.2], [1.3, 0.05, 0.04], [0, 0, 0], k.dying());
+      k.box('paint', C.graphite, [0, 0.42, 0], [1.82, 0.32, 4.1]);
+      for (const x of [-0.905, 0.905]) {
+        k.box('accent', 0xffffff, [x, 1.0, 0.2], [0.02, 0.05, 3.6], [0, 0, 0], x < 0 ? k.failing() : k.dying());
+        k.box('paint', dim(pale, 0.7), [x, 1.3, 0.6], [0.015, 0.9, 0.02]);
+        k.box('paint', dim(pale, 0.7), [x, 1.3, -0.6], [0.015, 0.9, 0.02]);
+      }
+      // Tags down both flanks, a panel prised off.
+      k.tag([0.91, 1.25, 0.9], 2.0, 1.0, 'x', 0);
+      k.tag([-0.91, 1.3, -0.4], 1.8, 0.9, '-x', 7);
+      k.box('paint', 0x0a0a0c, [0.906, 1.45, -1.25], [0.01, 0.5, 0.55]);
+      // The back: the left door shut, the right one swung open on a dark load space.
+      k.box('paint', 0x050506, [0.45, 1.1, 2.19], [0.85, 1.4, 0.01]);
+      k.frame([0.9, 1.1, 2.2], [0, 1.2, 0], 1, () => k.box('paint', dim(pale, 0.85), [-0.45, 0, 0], [0.9, 1.4, 0.04]));
+      k.box('glow', L.screen, [-0.45, 1.5, 2.21], [0.5, 0.22, 0.02], [0, 0, 0], k.failing());
+      k.box('glow', L.red, [-0.8, 1.1, 2.21], [0.1, 1.1, 0.03]);
+      k.box('paint', C.dark, [0, 0.4, 2.22], [1.8, 0.16, 0.08]);
+      k.lamp([-0.78, 2.04, 2.0], 1, 0.13);
+      k.cyl('paint', C.dark, [0, 2.07, -1.1], 0.2, 0.14, 'y', 12);
+      k.box('metal', C.steel, [0.1, 2.25, -1.1], [0.02, 0.3, 0.02], [0.4, 0, 0.3]);
+    });
+    k.wheels(0.8, [-1.45], 0.3, 0.22);
+    k.cyl('paint', C.rubber, [-0.8, 0.3, 1.45], 0.3, 0.22, 'x', 14);
+    k.box('paint', C.gunmetal, [0.72, 0.12, 1.45], [0.3, 0.24, 0.3]);
+    return { debris: pale };
   },
 
-  /** 19: a maglev freight pod, run aground. */
+  /** 19: a maglev freight pod, run aground long ago and left to rust. */
   container(k) {
-    freightPod(k, 0.25, 0x1f5a5a, true, true);
+    freightPod(k, 0.25, 0x1f5a5a, true, true, false);
     return { top: 2.8, debris: 0x1f5a5a };
   },
 
-  /** 23: an articulated robo-bus, two cars and a bellows, one end alight. */
+  /** 23: a derelict articulated robo-bus: windows smashed, panels gone, the front car down on its nose, alight. */
   bus(k, _l, rng) {
     const body = 0x5c6168;
     k.side('paint', body, [[4.25, 0.35], [4.25, 2.68], [4.1, 2.85], [0.28, 2.85], [0.28, 0.35]], 2.1);
-    k.side('paint', body, [[-0.28, 0.35], [-0.28, 2.85], [-3.75, 2.85], [-4.25, 2.3], [-4.25, 0.35]], 2.1);
-    k.box('paint', C.graphite, [0, 0.5, 0], [2.12, 0.3, 8.4]);
     k.side('metal', C.glass, [[4.0, 1.5], [4.0, 2.45], [0.4, 2.45], [0.4, 1.5]], 2.12);
-    k.side('metal', C.glass, [[-0.4, 1.5], [-0.4, 2.45], [-3.6, 2.45], [-4.12, 2.0], [-4.12, 1.5]], 2.12);
-    // Bellows.
+    // The front car, its suspension blown, dips toward the road.
+    k.frame([0, 0.35, -0.28], [-0.05, 0, 0.02], 1, () => {
+      k.side('paint', body, [[0, 0], [0, 2.5], [-3.47, 2.5], [-3.97, 1.95], [-3.97, 0]], 2.1);
+      k.side('metal', C.glass, [[-0.12, 1.15], [-0.12, 2.1], [-3.32, 2.1], [-3.84, 1.65], [-3.84, 1.15]], 2.12);
+      k.box('paint', 0x070708, [1.0, 1.0, -2.0], [0.12, 0.9, 1.3]);
+      for (let i = 0; i < 3; i++) k.box('metal', C.gunmetal, [1.06, 1.0, -2.5 + i * 0.5], [0.04, 0.9, 0.06]);
+      k.tag([-1.065, 0.75, -1.8], 2.4, 1.0, '-x', 3);
+    });
+    k.box('paint', C.graphite, [0, 0.5, 0], [2.12, 0.3, 8.4]);
     for (let i = 0; i < 5; i++) k.box('paint', C.rubber, [0, 1.55, -0.24 + i * 0.12], [i % 2 ? 1.9 : 2.0, 2.4, 0.07]);
-    // Lit windows, a few dark.
-    for (let i = 0; i < 10; i++) {
-      if (chance(rng, 0.35)) continue;
-      const z = (i < 5 ? 0.85 : -3.3) + (i % 5) * 0.7;
-      for (const x of [-1.064, 1.064]) if (chance(rng, 0.8)) k.box('glow', L.window, [x, 1.95, z], [0.01, 0.62, 0.5]);
+    // A few windows still lit; most dark or smashed through.
+    for (let i = 0; i < 5; i++) {
+      const z = 0.85 + i * 0.7;
+      for (const x of [-1.064, 1.064]) {
+        if (chance(rng, 0.22)) k.box('glow', L.window, [x, 1.95, z], [0.01, 0.62, 0.5], [0, 0, 0], k.roll(0.5) ? k.failing() : 0);
+        else if (chance(rng, 0.4)) k.box('paint', 0x020203, [x, 1.95, z], [0.012, 0.5, 0.45], [0.3, 0, 0]);
+      }
     }
-    k.box('accent', 0xffffff, [-1.065, 1.3, 0], [0.01, 0.06, 8.2]);
-    k.box('accent', 0xffffff, [1.065, 1.3, 0], [0.01, 0.06, 8.2]);
-    // Roof: battery packs and a cooling unit.
+    // Side panels missing over the wheels, ribs showing.
+    k.box('paint', 0x070708, [1.06, 0.95, 2.2], [0.02, 0.8, 1.4]);
+    for (let i = 0; i < 3; i++) k.box('metal', C.gunmetal, [1.07, 0.95, 1.7 + i * 0.5], [0.04, 0.8, 0.06]);
+    k.tag([1.07, 0.95, 3.5], 1.3, 0.8, 'x', 1, 0.08);
+    k.box('accent', 0xffffff, [1.065, 1.3, 2.2], [0.01, 0.06, 3.9], [0, 0, 0], k.failing());
+    k.box('accent', 0xffffff, [-1.065, 1.3, 2.2], [0.01, 0.06, 3.9]);
     k.box('paint', C.gunmetal, [0, 2.97, 2.2], [1.5, 0.24, 2.6]);
-    k.box('paint', C.gunmetal, [0, 2.95, -2.2], [1.4, 0.2, 2.0]);
-    for (let i = 0; i < 5; i++) k.box('metal', C.steel, [0, 3.1, 1.2 + i * 0.5], [1.3, 0.03, 0.06]);
-    // The back: destination board, tail lights, rear window.
-    k.box('glow', L.amber.clone().multiplyScalar(0.7), [0, 2.6, 4.26], [1.6, 0.26, 0.02]);
+    k.box('paint', D.tarpOrange, [0.3, 3.12, 2.6], [1.2, 0.04, 1.5], [0.1, 0.2, 0.05]);
+    k.box('glow', L.amber.clone().multiplyScalar(0.7), [0, 2.6, 4.26], [1.6, 0.26, 0.02], [0, 0, 0], k.failing());
     k.box('paint', C.glass, [0, 1.95, 4.255], [1.7, 0.7, 0.02]);
+    k.tag([0, 1.2, 4.27], 1.6, 0.7, 'z', 6);
     tail(k, 4.25, 1.05, 0.95, 0.5);
-    k.wheels(0.92, [-3.0, -1.2, 3.0], 0.46, 0.3);
-    k.flame([0, 2.85, -2.4], 1.3);
+    k.wheels(0.92, [-1.2, 3.0], 0.46, 0.3);
+    k.cyl('paint', C.rubber, [0.92, 0.32, -3.0], 0.46, 0.3, 'x', 14);
+    k.cyl('paint', C.rubber, [-0.92, 0.32, -3.0], 0.46, 0.3, 'x', 14);
+    k.flame([0, 2.6, -2.4], 1.3);
     return { top: 4.9, debris: body };
   },
 
-  /** 29: a hydrogen tanker: a cab-forward truck and a polished pressure tank. */
+  /** 29: a hydrogen tanker, corroded and leaking: a green puddle spreading under a dripping valve. */
   tanker(k) {
-    cab(k, -5.5, 2.2, 2.2, 3.2, C.graphite);
+    cab(k, -5.5, 2.2, 2.2, 3.2, C.graphite, 0.6, true);
     k.box('paint', C.dark, [0, 0.78, 0.5], [1.9, 0.32, 10.2]);
     k.cyl('metal', C.steel, [0, 2.15, 1.3], 1.05, 7.0, 'z', 18);
     for (const z of [-2.2, 4.8]) k.put('metal', C.steel, SPHERE, [0, 2.15, z], [2.1, 2.1, 0.8]);
     for (const z of [-1.0, 1.3, 3.6]) k.cyl('paint', C.dark, [0, 2.15, z], 1.08, 0.18, 'z', 18);
-    for (const z of [0.15, 2.45]) k.cyl('accent', 0xffffff, [0, 2.15, z], 1.065, 0.06, 'z', 18);
-    // Pipes along the sides, a catwalk on top, a valve box at the back.
+    k.cyl('paint', D.tape, [0, 2.15, 2.9], 1.07, 0.35, 'z', 18);
+    k.cyl('accent', 0xffffff, [0, 2.15, 0.15], 1.065, 0.06, 'z', 18);
+    k.cyl('accent', 0xffffff, [0, 2.15, 2.45], 1.065, 0.06, 'z', 18, 1);
+    k.tag([1.07, 2.1, 0.6], 2.4, 1.2, 'x', 5);
     for (const x of [-0.85, 0.85]) k.cyl('metal', C.chrome, [x, 1.15, 1.3], 0.06, 7.4, 'z', 6);
     k.box('metal', C.gunmetal, [0, 3.24, 1.3], [0.5, 0.05, 6.4]);
-    for (let i = 0; i < 6; i++) k.box('metal', C.gunmetal, [0.24, 3.45, -1.5 + i * 1.15], [0.03, 0.4, 0.03]);
+    for (let i = 0; i < 6; i++) if (i !== 2) k.box('metal', C.gunmetal, [0.24, 3.45, -1.5 + i * 1.15], [0.03, 0.4, 0.03], [0, 0, i === 4 ? 0.5 : 0]);
     k.box('paint', C.gunmetal, [0, 1.25, 5.2], [1.3, 0.7, 0.5]);
-    k.put('glow', L.hazardSign, PLANE, [0, 2.15, 5.21], [0.62, 0.62, 1], [0, 0, Math.PI / 4]);
+    k.put('glow', L.hazardSign, PLANE, [0, 2.15, 5.21], [0.62, 0.62, 1], [0, 0, Math.PI / 4], k.failing());
     k.box('paint', C.dark, [0, 2.15, 5.205], [0.7, 0.7, 0.01], [0, 0, Math.PI / 4]);
+    // The leak.
+    k.cyl('glow', new THREE.Color(0.25, 0.9, 0.35), [0.4, 0.01, 4.6], 0.9, 0.01, 'y', 16);
+    k.cyl('glow', new THREE.Color(0.35, 1.3, 0.45), [0.45, 1.0, 5.47], 0.03, 0.9, 'y', 6);
     tail(k, 5.48, 1.1, 0.95);
     k.lamp([-0.9, 3.35, 4.9], 1, 0.2);
-    k.lamp([0.9, 3.35, 4.9], 2, 0.2);
     k.wheels(0.95, [-4.4, 2.6, 3.8, 5.0], 0.48, 0.32);
     return { debris: C.steel };
   },
 
-  /** 31: a transporter carrying hover-taxis on two decks. */
+  /** 31: a transporter hauling wrecked hover-taxis to the scrapyard, a tarp over one. */
   transporter(k) {
-    cab(k, -7.0, 2.0, 2.2, 3.0, C.gunmetal);
+    cab(k, -7.0, 2.0, 2.2, 3.0, C.gunmetal, 0.6, false);
+    k.tag([1.11, 2.0, -6.2], 1.2, 0.8, 'x', 7);
     k.box('paint', C.dark, [0, 0.8, 1.0], [1.9, 0.3, 12.0]);
-    for (const y of [1.0, 2.75]) k.box('metal', C.gunmetal, [0, y, 1.0], [2.15, 0.12, 11.8]);
-    for (const z of [-4.8, -1.8, 1.2, 4.2, 6.8]) {
+    k.box('metal', C.gunmetal, [0, 1.0, 1.0], [2.15, 0.12, 11.8]);
+    // The upper deck sags where a post has gone.
+    k.box('metal', C.gunmetal, [0, 2.75, -2.0], [2.15, 0.12, 5.9]);
+    k.box('metal', C.gunmetal, [0, 2.65, 3.95], [2.15, 0.12, 5.9], [0.035, 0, 0]);
+    for (const z of [-4.8, -1.8, 1.2, 6.8]) {
       for (const x of [-1.03, 1.03]) k.box('metal', C.gunmetal, [x, 1.9, z], [0.1, 1.8, 0.12]);
     }
-    for (const x of [-1.03, 1.03]) {
-      for (const [z0, z1] of [[-4.8, -1.8], [1.2, 4.2]]) k.beam('metal', C.gunmetal, [x, 1.05, z0], [x, 2.7, z1], 0.06);
-    }
+    for (const x of [-1.03, 1.03]) k.beam('metal', C.gunmetal, [x, 1.05, -4.8], [x, 2.7, -1.8], 0.06);
     const paints = [0x1f5a5a, C.taxi, C.offwhite, 0x8a7a16];
     let i = 0;
-    for (const y of [1.06, 2.81]) {
-      for (const z of [-2.6, 3.4]) {
-        k.frame([0, y, z], [0, 0, 0], 0.92, () => taxiBody(k, paints[i++], i === 3));
-      }
+    for (const [y, z] of [[1.06, -2.6], [1.06, 3.4], [2.81, -2.6], [2.65, 3.4]] as [number, number][]) {
+      const n = i++;
+      k.frame([0, y, z], [n === 3 ? 0.035 : 0, n === 1 ? 0.06 : 0, 0], 0.92, () => taxiBody(k, paints[n], true));
     }
+    // A tarp thrown over the top taxi at the back, tied down.
+    k.box('paint', D.tarpGreen, [0, 3.85, 3.4], [1.5, 0.06, 3.3], [0.04, 0.03, 0.06]);
+    for (const z of [2.2, 4.4]) k.box('paint', D.tarpGreen, [0.72, 3.25, z], [0.04, 1.1, 0.8], [0, 0, -0.15]);
     k.flame([0, 3.65, -2.6], 1.0);
     tail(k, 6.98, 1.1, 0.75);
     k.lamp([-1.0, 4.3, 6.6], 1, 0.2);
@@ -573,153 +715,176 @@ const BUILDERS: Record<Exclude<ObstacleKind, 'rider'>, Builder> = {
     return { debris: C.gunmetal };
   },
 
-  /** 37, 41, 59: freight pods stacked two, three and five high. Built by `stack`. */
+  /** 37, 41, 59: freight pods stacked two, three and five high, people living in them. Built by `stack`. */
   stack() {
     return { debris: 0x7a2a1c };
   },
 
-  /** 43: a mobile crane, its boom raised, a pod swinging from the hook. */
+  /** 43: an abandoned crane, its boom left raised, the hook cable snapped and the pod it carried dropped. */
   crane(k) {
     const yellow = C.hazard;
     k.box('paint', yellow, [0, 1.15, 0.2], [2.1, 0.95, 9.4]);
     k.box('paint', C.dark, [0, 0.7, 0.2], [2.12, 0.12, 9.42]);
-    cab(k, -4.95, 1.6, 2.0, 2.7, yellow, 1.0);
+    cab(k, -4.95, 1.6, 2.0, 2.7, yellow, 1.0, true);
     k.wheels(0.95, [-3.6, -2.2, 2.4, 3.8], 0.5, 0.34);
-    // Outrigger beams folded along the sides.
     for (const x of [-1.07, 1.07]) k.box('metal', C.gunmetal, [x, 1.0, 0.2], [0.06, 0.24, 8.0]);
-    // Superstructure on its turntable, a counterweight behind.
+    k.tag([1.06, 1.2, -1.5], 2.4, 0.8, 'x', 2);
     k.cyl('paint', C.dark, [0, 1.8, 1.4], 0.85, 0.3, 'y', 16);
     k.box('paint', yellow, [0, 2.4, 1.9], [1.9, 1.0, 2.4]);
     k.box('paint', C.graphite, [0, 2.5, 3.5], [1.9, 1.3, 1.2]);
-    for (let i = 0; i < 4; i++) k.box('paint', C.dark, [0, 2.0 + i * 0.3, 4.11], [1.9, 0.03, 0.02]);
+    k.tag([0, 2.5, 4.11], 1.6, 1.0, 'z', 4);
     k.box('paint', yellow, [0.55, 2.5, 0.6], [0.7, 1.1, 1.0]);
     k.box('metal', C.glass, [0.55, 2.6, 0.09], [0.6, 0.6, 0.02]);
-    // The boom: three sections telescoping up toward the front.
     const pivot: V3 = [0, 2.75, 1.5];
     const tilt = -(Math.PI / 2 - 0.92);
     const len = 7.3;
-    k.frame(pivot, [tilt, 0, 0], 1, () => {
+    k.frame(pivot, [tilt, 0, 0.03], 1, () => {
       k.box('paint', yellow, [0, 1.6, 0], [0.62, 3.4, 0.6]);
       k.box('paint', dim(yellow, 0.85), [0, 4.2, 0], [0.5, 2.4, 0.48]);
       k.box('metal', C.steel, [0, 6.1, 0], [0.38, 2.4, 0.36]);
-      for (const x of [-0.315, 0.315]) k.box('accent', 0xffffff, [x, 1.6, 0], [0.01, 3.0, 0.05]);
-      for (let i = 0; i < 6; i++) k.box('paint', C.dark, [0, 0.4 + i * 0.5, 0.305], [0.62, 0.03, 0.01]);
+      k.box('accent', 0xffffff, [-0.315, 1.6, 0], [0.01, 3.0, 0.05], [0, 0, 0], k.dying());
+      k.box('accent', 0xffffff, [0.315, 1.6, 0], [0.01, 3.0, 0.05], [0, 0, 0], k.failing());
       k.box('metal', C.gunmetal, [0, len, 0], [0.5, 0.4, 0.5]);
       k.lamp([0, len + 0.3, 0], 1, 0.24);
     });
-    // Ram under the boom.
     k.beam('metal', C.chrome, [0, 2.1, 0.6], [0, 4.2, -0.4], 0.16);
     const tip: V3 = [0, pivot[1] + len * Math.sin(0.92), pivot[2] - len * Math.cos(0.92)];
-    k.box('paint', C.dark, [0, (tip[1] + 4.6) / 2, tip[2]], [0.04, tip[1] - 4.6, 0.04]);
-    k.box('metal', C.gunmetal, [0, 4.4, tip[2]], [0.34, 0.4, 0.3]);
-    k.box('glow', L.amber, [0, 4.4, tip[2] + 0.16], [0.2, 0.1, 0.01]);
-    k.frame([0, 3.4, tip[2]], [0, 0.5, 0], 1, () => {
+    // The snapped cable hangs short; the pod lies where it fell, against the cab.
+    k.box('paint', C.dark, [0, tip[1] - 1.2, tip[2]], [0.04, 2.4, 0.04]);
+    k.box('metal', C.gunmetal, [0.1, tip[1] - 2.4, tip[2] + 0.05], [0.12, 0.3, 0.06], [0, 0, 0.6]);
+    k.frame([0.15, 2.9, -2.6], [0.25, 0.6, 0.35], 1, () => {
       k.box('paint', 0x244a7a, [0, 0, 0], [1.1, 0.9, 1.5]);
       for (let i = 0; i < 4; i++) k.box('paint', dim(0x244a7a, 0.75), [0.56, 0, -0.55 + i * 0.36], [0.02, 0.8, 0.1]);
-      k.box('glow', L.amber, [0.3, 0.25, 0.76], [0.2, 0.06, 0.01]);
     });
+    k.box('metal', C.gunmetal, [0, 4.4, tip[2]], [0.34, 0.4, 0.3]);
     tail(k, 4.92, 1.05, 1.15);
     k.lamp([-0.9, 3.0, 4.0], 1, 0.2);
-    k.lamp([0.9, 3.0, 4.0], 2, 0.2);
     return { debris: yellow };
   },
 
-  /** 47: a walker mech, stopped in the road and looking back at you. */
+  /** 47: a derelict walker mech: armour stripped from a leg, one arm hanging dead, its visor still flickering. */
   mech(k) {
     const armour = C.armour;
     for (const s of [-1, 1]) {
       const x = s * 0.72;
-      // Foot, toes forward (toward you), heel spur behind.
+      const stripped = s > 0;
       k.side('paint', C.gunmetal, [[0.9, 0.0], [0.9, 0.18], [0.5, 0.42], [-0.5, 0.42], [-0.8, 0.2], [-0.8, 0.0]], 0.62, x);
       for (const dx of [-0.2, 0, 0.2]) k.box('metal', C.steel, [x + dx, 0.08, 1.0], [0.12, 0.12, 0.3], [0.3, 0, 0]);
-      // Reverse-jointed leg: shin up and back to the knee, thigh forward to the hip.
       const ankle: V3 = [x, 0.42, -0.1];
       const knee: V3 = [x, 3.7, -1.05];
       const hip: V3 = [s * 0.82, 6.3, 0.05];
-      k.beam('paint', armour, ankle, knee, 0.42, 0.5);
+      if (stripped) {
+        // Plates gone: just the frame, pistons and hanging cables.
+        for (const dx of [-0.14, 0.14]) {
+          k.beam('metal', C.gunmetal, [x + dx, 0.42, -0.1], [x + dx, 3.7, -1.05], 0.1);
+          k.beam('metal', C.gunmetal, [x + dx, 3.7, -1.05], [s * 0.82 + dx, 6.3, 0.05], 0.12);
+        }
+        k.cable([x, 5.6, -0.2], [x + 0.2, 2.6, -0.4], 0.25, 0.05);
+        k.cable([x - 0.1, 5.2, 0.0], [x - 0.05, 3.1, -0.9], 0.15, 0.04, 0x3a1a10);
+      } else {
+        k.beam('paint', armour, ankle, knee, 0.42, 0.5);
+        k.beam('paint', armour, knee, hip, 0.5, 0.62);
+        k.beam('paint', dim(armour, 0.7), [x, 4.0, -0.7], [s * 0.8, 5.8, -0.05], 0.54, 0.3);
+      }
       k.beam('metal', C.chrome, [x + s * 0.24, 0.8, 0.15], [x + s * 0.24, 3.3, -0.65], 0.09);
       k.cyl('metal', C.gunmetal, knee, 0.34, 0.56, 'x', 12);
-      k.beam('paint', armour, knee, hip, 0.5, 0.62);
-      k.beam('paint', dim(armour, 0.7), [x, 4.0, -0.7], [s * 0.8, 5.8, -0.05], 0.54, 0.3);
       k.cyl('metal', C.gunmetal, hip, 0.36, 0.5, 'x', 12);
-      // Arm, ending in a cannon pointed at you.
       const shoulder: V3 = [s * 1.0, 8.75, 0.0];
-      const elbow: V3 = [s * 1.02, 7.4, 0.25];
       k.box('paint', armour, [s * 0.98, 8.95, 0], [0.42, 0.55, 0.9]);
-      k.beam('paint', C.gunmetal, shoulder, elbow, 0.26, 0.3);
-      k.box('paint', armour, [s * 1.0, 7.2, 0.55], [0.34, 0.4, 0.95]);
-      k.cyl('metal', C.dark, [s * 1.0, 7.15, 1.25], 0.09, 0.8, 'z', 8);
-      k.cyl('glow', L.red, [s * 1.0, 7.15, 1.66], 0.06, 0.02, 'z', 8);
+      if (stripped) {
+        // The dead arm hangs straight down, its cannon pointing at the road.
+        k.beam('paint', C.gunmetal, shoulder, [s * 1.04, 7.2, 0.1], 0.26, 0.3);
+        k.box('paint', armour, [s * 1.04, 6.7, 0.1], [0.34, 0.95, 0.4]);
+        k.cyl('metal', C.dark, [s * 1.04, 5.9, 0.15], 0.09, 0.8, 'y', 8);
+      } else {
+        const elbow: V3 = [s * 1.02, 7.4, 0.25];
+        k.beam('paint', C.gunmetal, shoulder, elbow, 0.26, 0.3);
+        k.box('paint', armour, [s * 1.0, 7.2, 0.55], [0.34, 0.4, 0.95]);
+        k.cyl('metal', C.dark, [s * 1.0, 7.15, 1.25], 0.09, 0.8, 'z', 8);
+        k.cyl('glow', L.red, [s * 1.0, 7.15, 1.66], 0.06, 0.02, 'z', 8);
+      }
       k.lamp([s * 0.98, 9.28, -0.2], s < 0 ? 1 : 2, 0.18);
     }
-    // Hips and the armoured hull, a slit of light for a visor.
     k.box('paint', C.gunmetal, [0, 6.45, 0], [1.9, 0.6, 1.1]);
     k.side('paint', armour, [[0.85, 6.8], [1.15, 7.5], [1.08, 8.7], [0.55, 9.35], [-0.75, 9.35], [-1.05, 8.4], [-0.85, 6.8]], 1.8);
     k.side('paint', dim(armour, 0.7), [[0.9, 7.0], [1.12, 7.55], [1.05, 8.55], [-0.9, 8.55], [-0.9, 7.0]], 1.84);
-    k.box('accent', 0xffffff, [0, 8.62, 1.06], [1.1, 0.14, 0.04]);
+    // A plate torn half off the chest; scrawled on.
+    k.box('paint', dim(armour, 0.9), [0.45, 7.35, 1.2], [0.7, 0.6, 0.05], [0.4, 0.2, 0.5]);
+    k.tag([-0.25, 7.6, 1.14], 0.9, 0.7, 'z', 5, -0.1);
+    k.tag([0.93, 8.0, -0.2], 1.0, 0.8, 'x', 0);
+    k.box('accent', 0xffffff, [0, 8.62, 1.06], [1.1, 0.14, 0.04], [0, 0, 0], k.failing());
     k.box('metal', C.glass, [0, 8.62, 1.05], [1.3, 0.3, 0.03]);
-    for (let i = 0; i < 4; i++) k.box('paint', C.dark, [0, 7.3 + i * 0.3, 1.13], [1.4, 0.03, 0.02]);
-    // Sensor head with a red eye, an antenna, exhausts on its back.
-    k.box('paint', C.gunmetal, [0, 9.62, 0.1], [0.8, 0.5, 0.8]);
-    k.box('glow', L.red, [0, 9.65, 0.51], [0.5, 0.08, 0.02]);
-    k.box('metal', C.steel, [0.3, 10.2, -0.1], [0.03, 0.7, 0.03]);
-    k.lamp([0.3, 10.5, -0.1], 1, 0.1);
-    for (const x of [-0.45, 0.45]) {
-      k.cyl('metal', C.gunmetal, [x, 8.6, -0.95], 0.13, 1.2, 'y', 8);
-      k.cyl('glow', L.amber, [x, 9.21, -0.95], 0.1, 0.02, 'y', 8);
-    }
+    k.box('paint', C.gunmetal, [0, 9.62, 0.1], [0.8, 0.5, 0.8], [0.1, 0.25, 0.08]);
+    k.box('glow', L.red, [0.12, 9.67, 0.5], [0.5, 0.08, 0.02], [0.1, 0.25, 0.08], k.dying());
+    k.box('metal', C.steel, [0.3, 10.15, -0.1], [0.03, 0.6, 0.03], [0, 0, 0.5]);
+    k.cable([1.0, 9.2, -0.3], [1.3, 5.0, -0.6], 0.3, 0.05);
+    for (const x of [-0.45, 0.45]) k.cyl('metal', C.gunmetal, [x, 8.6, -0.95], 0.13, 1.2, 'y', 8);
     return { light: new THREE.Color(1, 0.12, 0.1), lightPower: 35, debris: armour };
   },
 
-  /** 53: a holo-billboard tower: a lattice mast carrying a tall neon sign. */
+  /** 53: a dying holo-billboard tower: the sign stuttering, a panel smashed, one tube dead, cables trailing. */
   billboard(k) {
     k.box('paint', C.concrete, [0, 0.3, 0], [2.1, 0.6, 1.9]);
-    k.box('paint', C.hazard, [0, 0.5, 0.955], [2.1, 0.12, 0.01]);
+    k.tag([0, 0.32, 0.955], 1.8, 0.5, 'z', 1);
+    k.tag([1.055, 0.32, 0], 1.6, 0.5, 'x', 6);
     lattice(k, -0.85, 0.85, -0.7, 0.4, 0.6, 11.1, 1.5, C.gunmetal, 0.12);
-    // The sign itself, framed, with tubes of light up both edges.
     k.box('paint', C.dark, [0, 6.6, 0.62], [1.95, 8.4, 0.24]);
-    k.put('sign', 0xffffff, PLANE, [0, 6.6, 0.745], [1.8, 8.2, 1]);
-    for (const x of [-1.0, 1.0]) k.cyl('accent', 0xffffff, [x, 6.6, 0.7], 0.04, 8.4, 'y', 6);
-    // A floating frame of light on top: the hologram's projector.
+    k.put('sign', 0xffffff, PLANE, [0, 6.6, 0.745], [1.8, 8.2, 1], [0, 0, 0], k.failing());
+    // A smashed panel near the foot of the sign, dark, its frame bent.
+    k.box('paint', 0x050506, [0.45, 3.1, 0.75], [0.9, 1.2, 0.02], [0, 0, 0.08]);
+    k.box('metal', C.gunmetal, [0.45, 3.7, 0.77], [1.0, 0.06, 0.04], [0, 0, 0.3]);
+    k.cyl('paint', 0x1a1a1e, [-1.0, 6.6, 0.7], 0.04, 8.4, 'y', 6);
+    k.cyl('accent', 0xffffff, [1.0, 6.6, 0.7], 0.04, 8.4, 'y', 6);
+    k.cable([0.8, 10.6, 0.5], [1.3, 0.6, 1.1], 0.6, 0.05);
+    k.cable([-0.8, 9.0, 0.5], [-1.4, 0.6, 0.9], 0.4, 0.04);
     k.box('paint', C.graphite, [0, 11.15, 0], [2.0, 0.1, 1.4]);
-    for (const x of [-0.95, 0.95]) k.box('accent', 0xffffff, [x, 11.32, 0.0], [0.04, 0.3, 1.2]);
+    k.box('accent', 0xffffff, [-0.95, 11.32, 0.0], [0.04, 0.3, 1.2], [0, 0, 0], k.dying());
+    k.box('accent', 0xffffff, [0.95, 11.32, 0.0], [0.04, 0.3, 1.2], [0, 0, 0], k.failing());
     k.lamp([-0.9, 11.5, 0.5], 1, 0.2);
-    k.lamp([0.9, 11.5, 0.5], 2, 0.2);
     return { light: new THREE.Color(0.8, 0.3, 1.0), lightPower: 60, debris: C.gunmetal };
   },
 
-  /** 61: a launch rocket stood up on its erector truck, a gantry beside it. */
+  /** 61: a decommissioned launch rocket rusting on its erector truck, panels gone, the gantry lights dying. */
   rocket(k) {
     const truck = C.olive;
     k.box('paint', truck, [0, 1.0, 0], [2.1, 0.9, 10.4]);
-    cab(k, -5.4, 1.8, 2.1, 2.9, truck);
-    k.wheels(0.95, [-4.4, -3.0, 1.6, 3.0, 4.4], 0.5, 0.32);
+    cab(k, -5.4, 1.8, 2.1, 2.9, truck, 0.6, true);
+    k.box('paint', D.tarpBlue, [0, 3.1, -4.5], [2.2, 0.06, 1.9], [0.05, 0, 0.04]);
+    k.wheels(0.95, [-4.4, 1.6, 3.0, 4.4], 0.5, 0.32);
+    k.cyl('paint', C.rubber, [0.95, 0.42, -3.0], 0.5, 0.32, 'x', 14);
     k.box('paint', C.gunmetal, [0, 1.75, 2.6], [2.0, 0.5, 2.4]);
-    // The rocket.
+    k.tag([1.06, 1.1, 0.0], 2.6, 0.8, 'x', 3);
     const white = 0xa4a6ac;
     k.cyl('paint', white, [0, 7.0, 2.6], 0.92, 10.5, 'y', 18);
     k.cyl('paint', white, [0, 13.3, 2.6], 0.78, 2.1, 'y', 18);
     k.put('paint', white, cylGeo(18, 0.78 / 0.92 * 0.5, 0.5), [0, 12.1, 2.6], [1.84, 0.3, 1.84]);
     k.put('paint', C.graphite, cylGeo(18, 0.02, 0.5), [0, 15.15, 2.6], [1.56, 1.6, 1.56]);
     for (const y of [3.4, 6.8, 9.6, 11.9]) k.cyl('paint', C.dark, [0, y, 2.6], 0.935, 0.12, 'y', 18);
-    for (const y of [4.6, 8.2]) k.cyl('paint', 0x8a8c92, [0, y, 2.6], 0.925, 0.02, 'y', 18);
-    k.box('accent', 0xffffff, [0, 7.0, 3.52], [0.1, 8.6, 0.02]);
+    // Panels stripped from the skin, frame showing; tags as high as a ladder reaches.
+    for (const [y, a] of [[5.6, 0.4], [8.4, -0.5], [10.6, 0.9]]) {
+      k.box('paint', 0x0a0a0c, [Math.sin(a) * 0.93, y, 2.6 + Math.cos(a) * 0.93], [0.7, 1.0, 0.02], [0, a, 0]);
+      k.box('metal', C.gunmetal, [Math.sin(a) * 0.94, y, 2.6 + Math.cos(a) * 0.94], [0.06, 1.0, 0.03], [0, a, 0]);
+    }
+    k.tag([0, 4.4, 3.53], 1.4, 1.4, 'z', 0);
+    k.tag([0.93, 3.0, 2.6], 1.2, 1.0, 'x', 4, 0.1);
+    k.box('accent', 0xffffff, [0, 7.0, 3.52], [0.1, 8.6, 0.02], [0, 0, 0], k.failing());
     k.cyl('accent', 0xffffff, [0, 12.1, 2.6], 0.94, 0.06, 'y', 18);
-    for (const [fx, fz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    for (const [fx, fz] of [[1, 0], [-1, 0], [0, 1]]) {
       k.box('paint', C.graphite, [fx * 1.12, 2.7, 2.6 + fz * 1.12], [fx ? 0.5 : 0.07, 1.6, fz ? 0.5 : 0.07]);
     }
-    // The gantry: a lattice tower with arms reaching across.
+    k.box('paint', C.graphite, [0, 1.9, 1.3], [0.07, 0.4, 0.5], [0.8, 0, 0]);
     lattice(k, -0.55, 0.55, 0.0, 0.9, 2.0, 13.4, 1.6, C.gunmetal, 0.11);
     for (const y of [5.0, 9.0, 12.4]) {
-      k.box('metal', C.gunmetal, [0, y, 1.3], [0.7, 0.12, 0.9]);
-      k.box('glow', L.red, [0.6, y + 0.15, 0.9], [0.1, 0.1, 0.1]);
+      k.box('metal', C.gunmetal, [0, y, 1.3], [0.7, 0.12, 0.9], [0, 0, y === 9.0 ? -0.12 : 0]);
+      k.box('glow', L.red, [0.6, y + 0.15, 0.9], [0.1, 0.1, 0.1], [0, 0, 0], y === 12.4 ? 0 : k.dying());
     }
+    k.cable([0.4, 12.4, 0.9], [0.9, 2.2, 0.4], 0.6, 0.05);
     k.lamp([0, 13.6, 0.45], 1, 0.24);
     tail(k, 5.2, 1.05, 0.8);
     return { light: new THREE.Color(1, 0.2, 0.15), lightPower: 40, debris: white };
   },
 
-  /** 67 and up: mega-spires, taller for every prime. Built by `spire`. */
+  /** 67 and up: decaying mega-spires, taller for every prime. Built by `spire`. */
   spire() {
     return { debris: C.tower };
   },
@@ -729,52 +894,89 @@ function chance(rng: Rng, p: number): boolean {
   return range(rng, 0, 1) < p;
 }
 
-/** Freight pods stacked `high`. */
+/** Freight pods stacked `high`, the upper ones lived in: satellite dish and washing line on top. */
 function buildStack(k: Kit, high: number, rng: Rng): number {
   let last = -1;
   for (let i = 0; i < high; i++) {
     let paint = pick(rng, POD_PAINT);
     while (paint === last) paint = pick(rng, POD_PAINT);
     last = paint;
-    freightPod(k, 0.25 + i * CONTAINER_H, paint, i === 0, i === high - 1);
+    freightPod(k, 0.25 + i * CONTAINER_H, paint, i === 0, i === high - 1, i > 0);
   }
-  // A ladder up the side.
   const top = 0.25 + high * CONTAINER_H;
   for (const z of [2.55, 2.95]) k.box('metal', C.steel, [1.16, top / 2, z], [0.04, top, 0.04]);
-  for (let y = 0.6; y < top; y += 0.5) k.box('metal', C.steel, [1.16, y, 2.75], [0.03, 0.03, 0.4]);
+  for (let y = 0.6; y < top; y += 0.5) if (chance(rng, 0.85)) k.box('metal', C.steel, [1.16, y, 2.75], [0.03, 0.03, 0.4]);
+  // Cables run down the side to the ground; on the roof a dish, a lean-to and washing on a line.
+  k.cable([1.15, top - 0.1, -2.6], [1.25, 0.2, -1.8], 0.3, 0.04);
+  k.cable([1.15, top - 0.1, -2.3], [1.22, top - 2.6, 0.5], 0.4, 0.035);
+  k.cyl('metal', C.steel, [-0.6, top + 0.3, -1.8], 0.03, 0.6, 'y', 6);
+  k.put('metal', 0x8a8c90, cylGeo(12, 0.5, 0.3), [-0.6, top + 0.65, -1.75], [0.7, 0.12, 0.7], [0.8, 0.5, 0]);
+  k.box('paint', D.tarpBlue, [0.4, top + 0.5, -0.5], [1.3, 0.04, 1.6], [0.35, 0, 0]);
+  k.box('metal', C.steel, [0.4, top + 0.45, -1.25], [1.3, 0.9, 0.04]);
+  k.cable([-0.9, top + 0.9, 0.6], [0.9, top + 0.9, 2.4], 0.15, 0.015);
+  for (let i = 0; i < 5; i++) {
+    const t = (i + 0.5) / 5;
+    k.box('paint', pick(rng, [0x8a3a3a, 0x3a5a7a, 0x9a9a8a, 0x5a7a3a, 0x7a5a2a]), [-0.9 + 1.8 * t, top + 0.75 - 0.15 * 4 * t * (1 - t), 0.6 + 1.8 * t], [0.05, 0.3, 0.25], [0, -0.78, 0]);
+  }
+  k.box('glow', L.window, [0.4, top + 0.25, -1.22], [0.3, 0.3, 0.01], [0, 0, 0], k.failing());
   return top;
 }
 
-/** A mega-spire `height` tall: a podium, three setbacks, neon up the corners, a crown. */
+/** A decaying mega-spire `height` tall: most floors dark, neon edges failing, shacks and scaffolding clinging on. */
 function buildSpire(k: Kit, height: number, rng: Rng): void {
   k.box('paint', C.concrete, [0, 0.6, 0], [2.2, 1.2, 3.2]);
-  k.box('glow', L.window, [0, 0.55, 1.605], [1.0, 0.7, 0.01]);
+  k.box('glow', L.window, [0, 0.55, 1.605], [1.0, 0.7, 0.01], [0, 0, 0], k.failing());
+  k.box('paint', 0x0a0a0c, [0.3, 0.55, 1.61], [0.5, 0.7, 0.01]);
+  k.tag([0, 0.62, 1.615], 2.0, 0.9, 'z', Math.floor(range(rng, 0, 8)));
+  k.tag([1.105, 0.62, 0.4], 2.4, 0.9, 'x', Math.floor(range(rng, 0, 8)));
   k.box('paint', C.dark, [0, 1.24, 0], [2.24, 0.08, 3.24]);
   const tiers: [number, number, number][] = [[2.0, 2.9, 0.55], [1.66, 2.4, 0.8], [1.3, 1.8, 0.92]];
   let y0 = 1.2;
-  for (const [w, d, frac] of tiers) {
+  tiers.forEach(([w, d, frac], t) => {
     const y1 = height * frac;
     const h = y1 - y0;
     k.box('metal', C.tower, [0, (y0 + y1) / 2, 0], [w, h, d]);
-    // Window bands, one a floor, some floors dark.
+    // Most floors dark now; a few lit, some of those flickering.
     for (let y = y0 + 0.6; y < y1 - 0.4; y += 0.9) {
-      if (chance(rng, 0.25)) continue;
-      const lit = L.window.clone().multiplyScalar(range(rng, 0.5, 1.1));
-      if (frac > 0.6 || y > 10.5) k.box('glow', lit, [0, y, d / 2 + 0.006], [w * range(rng, 0.5, 0.9), 0.3, 0.01]);
-      else k.box('glow', lit, [-w * 0.3, y, d / 2 + 0.006], [w * 0.3, 0.3, 0.01]);
-      for (const s of [-1, 1]) if (chance(rng, 0.7)) k.box('glow', lit, [s * (w / 2 + 0.006), y, range(rng, -0.3, 0.3) * d], [0.01, 0.32, d * range(rng, 0.4, 0.8)]);
+      if (chance(rng, 0.6)) continue;
+      const lit = L.window.clone().multiplyScalar(range(rng, 0.45, 1.0));
+      const blink = chance(rng, 0.25) ? k.failing() : 0;
+      if (frac > 0.6 || y > 10.5) k.box('glow', lit, [range(rng, -0.3, 0.3) * w, y, d / 2 + 0.006], [w * range(rng, 0.2, 0.5), 0.3, 0.01], [0, 0, 0], blink);
+      else k.box('glow', lit, [-w * 0.3, y, d / 2 + 0.006], [w * 0.3, 0.3, 0.01], [0, 0, 0], blink);
+      for (const s of [-1, 1]) if (chance(rng, 0.4)) k.box('glow', lit, [s * (w / 2 + 0.006), y, range(rng, -0.3, 0.3) * d], [0.01, 0.3, d * range(rng, 0.2, 0.5)]);
     }
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) k.box('accent', 0xffffff, [sx * (w / 2), (y0 + y1) / 2, sz * (d / 2)], [0.07, h, 0.07]);
+    // Neon up the corners: some running, some failing, some dead.
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const fate = range(rng, 0, 1);
+        if (fate < 0.35) k.box('paint', 0x1a1a1e, [sx * (w / 2), (y0 + y1) / 2, sz * (d / 2)], [0.07, h, 0.07]);
+        else k.box('accent', 0xffffff, [sx * (w / 2), (y0 + y1) / 2, sz * (d / 2)], [0.07, h, 0.07], [0, 0, 0], fate < 0.6 ? k.failing() : 0);
+      }
+    }
     k.box('paint', C.graphite, [0, y1 + 0.06, 0], [w + 0.12, 0.12, d + 0.12]);
+    // Shacks bolted on where they can hang: patched boxes with a lit window.
+    if (t < 2) {
+      for (let i = 0; i < 2; i++) {
+        const sy = range(rng, y0 + 3, y1 - 3);
+        const sx = (chance(rng, 0.5) ? -1 : 1) * (w / 2 + 0.3);
+        const sz = range(rng, -0.4, 0.6) * d;
+        k.box('paint', pick(rng, [D.scrap, 0x3a4a3a, 0x4a3a4a, 0x5a4a3a]), [sx, sy, sz], [0.6, 0.9, 1.0], [0, 0, range(rng, -0.05, 0.05)]);
+        k.box('paint', D.tarpBlue, [sx, sy + 0.5, sz], [0.7, 0.04, 1.1], [0, 0, sx > 0 ? -0.2 : 0.2]);
+        k.box('glow', L.window.clone().multiplyScalar(0.8), [sx + Math.sign(sx) * 0.305, sy, sz], [0.01, 0.3, 0.35]);
+        k.beam('metal', C.gunmetal, [sx, sy - 0.45, sz], [Math.sign(sx) * w / 2, sy - 1.3, sz], 0.05);
+      }
+    }
     y0 = y1 + 0.12;
-  }
-  // A tall neon sign down the face you see, beside the windows.
+  });
+  // Scaffolding up one face, low down, left from repairs never finished.
+  lattice(k, -0.7, 0.7, 1.5, 1.85, 1.3, 9.4, 1.35, C.gunmetal, 0.06);
+  // A tall neon sign down the face you see, stuttering.
   k.box('paint', C.dark, [0.42, 6.9, 1.47], [1.0, 7.6, 0.06]);
-  k.put('sign', 0xffffff, PLANE, [0.42, 6.9, 1.505], [0.9, 7.4, 1]);
-  // Crown: a spike, its aircraft light, a beacon.
+  k.put('sign', 0xffffff, PLANE, [0.42, 6.9, 1.505], [0.9, 7.4, 1], [0, 0, 0], k.failing());
+  // Crown: a spike, an antenna leaning, a beacon still blinking.
   k.put('metal', C.tower, cylGeo(4, 0.02, 0.5), [0, y0 + (height - y0) * 0.4, 0], [1.3, (height - y0) * 0.8, 1.8], [0, Math.PI / 4, 0]);
-  k.box('metal', C.steel, [0, height - 0.6, 0], [0.06, 1.2, 0.06]);
-  k.sphere('glow', L.red, [0, height, 0], [0.24, 0.24, 0.24]);
+  k.box('metal', C.steel, [0.1, height - 0.6, 0], [0.06, 1.2, 0.06], [0, 0, 0.12]);
+  k.sphere('glow', L.red, [0.17, height, 0], [0.24, 0.24, 0.24]);
   k.lamp([0, y0 + 0.1, 0.95], 1, 0.2);
 }
 
@@ -789,7 +991,7 @@ export function modelFor(kind: Exclude<ObstacleKind, 'rider'>, level: number): M
   const rng = makeRng(kind === 'spire' ? level : 1009);
   const built = BUILDERS[kind](k, level, rng);
   let top = built.top ?? OBSTACLE_SHAPE[kind].height;
-  if (kind === 'stack') top = buildStack(k, stackHeight(level), rng) + 0.2;
+  if (kind === 'stack') top = buildStack(k, stackHeight(level), rng) + 1.0;
   if (kind === 'spire') {
     top = obstacleHeight(level);
     buildSpire(k, top, rng);

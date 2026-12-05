@@ -1,14 +1,16 @@
 /**
- * Everything in the road. What a thing is tells you its prime: a holo-cone is
- * 2, a delivery drone down on its crates 3, a leaking power cell 5, and so on
- * up through a street-food cart, hover-taxis, freight pods and a robo-bus to a
- * crane, a walker mech, a rocket and the mega-spires. Enemy riders are the
- * exception: they ride the bike that belongs to their prime.
+ * Everything in the road, the debris of a cyberpunk city in decline. What a
+ * thing is tells you its prime: a battered holo-cone is 2, a dead drone on a
+ * rubbish heap 3, a leaking power cell 5, and so on up through a street-food
+ * cart, wrecked taxis, rusting freight pods and a derelict robo-bus to an
+ * abandoned crane, a derelict walker mech, a decommissioned rocket and the
+ * decaying mega-spires. Enemy riders are the exception: they ride the bike
+ * that belongs to their prime.
  *
  * The models are in `obstacleModels.ts`, built once per kind and shared. They
- * keep their natural materials (paint, metal, concrete, fire); their accent
+ * keep their natural materials, rusting and tagged with graffiti; their accent
  * lights, like the hologram number above each, take the prime's colour from
- * the current palette. Visuals are pooled and reused, and a handful of real
+ * the current palette, and many of their lights are failing or dying. Visuals are pooled and reused, and a handful of real
  * lights follow whatever is nearest.
  */
 import * as THREE from 'three';
@@ -17,7 +19,7 @@ import { makeRng, range } from '../sim/rng';
 import { bikeDetail, bikeEnvironment, generateBike, wornTexture, type Bike } from './bike';
 import { currentPalette, paletteVersion, primeColor, primeTier } from './colors';
 import { makeLabel, setHologram } from './labels';
-import { modelFor, SLOTS, type Model, type Slot } from './obstacleModels';
+import { modelFor, SLOTS, TAG_COLS, TAG_ROWS, type Model, type Slot } from './obstacleModels';
 import { cjkWorks } from './signs';
 import { makeGroundGlow } from './world';
 
@@ -26,11 +28,11 @@ const REAL_LIGHTS = 3;
 const ACCENT = 3;
 
 const NAMES: Record<ObstacleKind, string> = {
-  cone: 'holo-cone', tyres: 'downed delivery drone', barrel: 'leaking power cell', barrier: 'mag-barrier',
-  skip: 'street-food cart', car: 'burning hover-taxi', van: 'delivery pod', container: 'maglev freight pod',
-  bus: 'robo-bus', tanker: 'hydrogen tanker', transporter: 'taxi transporter', stack: 'freight pods stacked',
-  crane: 'crane', mech: 'walker mech', billboard: 'holo-billboard tower', rocket: 'launch rocket', spire: 'mega-spire',
-  rider: 'enemy rider',
+  cone: 'battered holo-cone', tyres: 'dead drone on a rubbish heap', barrel: 'leaking power cell', barrier: 'scrap barricade',
+  skip: 'street-food cart', car: 'burning hover-taxi', van: 'stripped delivery pod', container: 'rusting freight pod',
+  bus: 'derelict robo-bus', tanker: 'leaking tanker', transporter: 'scrap transporter', stack: 'squatted freight pods',
+  crane: 'abandoned crane', mech: 'derelict walker mech', billboard: 'dying holo-billboard', rocket: 'decommissioned rocket',
+  spire: 'decaying mega-spire', rider: 'enemy rider',
 };
 
 /** What stands for a prime, in words (for the garage). */
@@ -185,14 +187,123 @@ function makeSignTexture(): THREE.Texture {
   return tex;
 }
 
-/** Darken the worn finish toward the ground, where road spray and soot collect. */
-function grimeLow(shader: THREE.WebGLProgramParametersWithUniforms): void {
-  shader.vertexShader = shader.vertexShader
-    .replace('#include <common>', '#include <common>\nvarying float vGrimeY;')
-    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGrimeY = position.y;');
-  shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', '#include <common>\nvarying float vGrimeY;')
-    .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= mix(0.45, 1.0, smoothstep(0.0, 1.1, vGrimeY));');
+/**
+ * Graffiti: tags sprayed in the palette's neon, outlined, dripping, a few in
+ * Chinese. One atlas, `TAG_COLS` by `TAG_ROWS`, shared by every model.
+ */
+function makeTagTexture(): THREE.Texture {
+  const cell = 128;
+  const c = document.createElement('canvas');
+  c.width = cell * TAG_COLS;
+  c.height = cell * TAG_ROWS;
+  const g = c.getContext('2d')!;
+  const r = makeRng(5150);
+  const neon = currentPalette().neon;
+  const inks = [...neon, '#e8e4dc', '#d0d0c8'];
+  const words = ['反', '乱', '黑', '死'];
+  for (let i = 0; i < TAG_COLS * TAG_ROWS; i++) {
+    const x0 = (i % TAG_COLS) * cell;
+    const y0 = Math.floor(i / TAG_COLS) * cell;
+    const ink = inks[Math.floor(range(r, 0, inks.length))];
+    g.save();
+    g.beginPath();
+    g.rect(x0, y0, cell, cell);
+    g.clip();
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    if ((i === 2 || i === 6) && cjkWorks()) {
+      g.font = `900 ${cell * 0.78}px ${SIGN_FONT}`;
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      const ch = words[i === 2 ? 0 : 1];
+      g.lineWidth = 12;
+      g.strokeStyle = '#08070a';
+      g.strokeText(ch, x0 + cell / 2, y0 + cell / 2);
+      g.fillStyle = ink;
+      g.fillText(ch, x0 + cell / 2, y0 + cell / 2);
+    } else {
+      // A looping scrawl: the same path stroked dark and wide, then in colour, then a pale highlight.
+      const pts: [number, number][] = [];
+      let x = x0 + range(r, 10, 30);
+      let y = y0 + cell * range(r, 0.35, 0.65);
+      for (let k = 0; k < 8; k++) {
+        pts.push([x, y]);
+        x += range(r, 8, 15);
+        y = y0 + cell * range(r, 0.22, 0.78);
+      }
+      const path = () => {
+        g.beginPath();
+        g.moveTo(pts[0][0], pts[0][1]);
+        for (let k = 1; k < pts.length - 1; k++) {
+          g.quadraticCurveTo(pts[k][0], pts[k][1], (pts[k][0] + pts[k + 1][0]) / 2, (pts[k][1] + pts[k + 1][1]) / 2);
+        }
+      };
+      path();
+      g.lineWidth = 30;
+      g.strokeStyle = '#08070a';
+      g.stroke();
+      path();
+      g.lineWidth = 19;
+      g.strokeStyle = ink;
+      g.stroke();
+      path();
+      g.lineWidth = 2.5;
+      g.strokeStyle = 'rgba(255,255,255,0.55)';
+      g.stroke();
+      // Drips.
+      g.strokeStyle = ink;
+      g.lineWidth = 3;
+      for (let k = 0; k < 4; k++) {
+        const [px, py] = pts[1 + Math.floor(range(r, 0, pts.length - 2))];
+        g.beginPath();
+        g.moveTo(px, py);
+        g.lineTo(px, Math.min(y0 + cell - 4, py + range(r, 12, 40)));
+        g.stroke();
+      }
+    }
+    g.restore();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Paint and metal left to the weather: rust blooming in patches and running
+ * in streaks, heavier low down; grime toward the ground. Rust spares the
+ * darkest parts (glass, rubber) and makes what it covers rough and dull.
+ */
+function decay(amount: number): (shader: THREE.WebGLProgramParametersWithUniforms) => void {
+  return (shader) => {
+    shader.uniforms.uRust = { value: amount };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vObj;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObj = position;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+varying vec3 vObj;
+uniform float uRust;
+float dHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float dNoise(vec3 x) {
+  vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(dHash(i), dHash(i + vec3(1, 0, 0)), f.x), mix(dHash(i + vec3(0, 1, 0)), dHash(i + vec3(1, 1, 0)), f.x), f.y),
+             mix(mix(dHash(i + vec3(0, 0, 1)), dHash(i + vec3(1, 0, 1)), f.x), mix(dHash(i + vec3(0, 1, 1)), dHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+float dN = dNoise(vObj * 1.3) * 0.65 + dNoise(vObj * 4.1) * 0.35;
+float dS = dNoise(vec3(vObj.x * 7.0 + vObj.z * 7.0, vObj.y * 0.4, 3.0));
+float dLow = 1.0 - smoothstep(0.0, 1.6, vObj.y);
+float rust = smoothstep(0.66, 0.84, dN * 0.8 + dS * 0.25 + dLow * 0.32) * uRust;
+#ifdef USE_COLOR
+rust *= smoothstep(0.015, 0.06, max(vColor.r, max(vColor.g, vColor.b)));
+#endif
+vec3 rustCol = mix(vec3(0.16, 0.06, 0.025), vec3(0.36, 0.15, 0.05), dNoise(vObj * 9.0));
+diffuseColor.rgb = mix(diffuseColor.rgb, rustCol, rust);
+diffuseColor.rgb *= 1.0 - 0.3 * smoothstep(0.6, 0.95, dS) * uRust;
+diffuseColor.rgb *= mix(0.45, 1.0, smoothstep(0.0, 1.1, vObj.y));`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 1.0, rust);')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= 1.0 - rust;');
+  };
 }
 
 export class Obstacles {
@@ -212,6 +323,43 @@ export class Obstacles {
   private materials: Record<Exclude<Slot, 'accent'>, THREE.Material>;
   private accents = new Map<number, THREE.MeshBasicMaterial>();
   private sign: THREE.MeshBasicMaterial;
+  private tags: THREE.MeshStandardMaterial;
+
+  /**
+   * Lights in a city in decline (see \`LIGHT_KINDS\`): steady, hazard lamps
+   * flashing in turn, failing (stuttering, with bad spells), or dying (dark
+   * with the odd sputter). Used by the lights, the accents and the signs.
+   */
+  private lightsShader = (shader: THREE.WebGLProgramParametersWithUniforms): void => {
+    shader.uniforms.uBlinkA = this.blink.a;
+    shader.uniforms.uBlinkB = this.blink.b;
+    shader.uniforms.uTime = this.time;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aBlink;\nvarying float vBlink;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBlink = aBlink;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+uniform float uBlinkA;
+uniform float uBlinkB;
+uniform float uTime;
+varying float vBlink;
+float lHash(float n) { return fract(sin(n) * 43758.5453); }
+float lightLevel(float b) {
+  float kind = floor(b + 0.001);
+  float seed = fract(b) * 97.0;
+  if (kind < 0.5) return 1.0;
+  if (kind < 1.5) return uBlinkA;
+  if (kind < 2.5) return uBlinkB;
+  float tick = floor(uTime * 14.0 + seed);
+  if (kind < 3.5) {
+    float spell = step(0.8, lHash(seed + floor(uTime * 1.7 + seed)));
+    float h = lHash(seed * 3.1 + tick);
+    return spell > 0.5 ? (h > 0.5 ? 1.0 : 0.05) : (h > 0.06 ? 1.0 : 0.3);
+  }
+  return lHash(seed * 7.3 + tick) > 0.93 ? 0.8 : 0.03;
+}`)
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= lightLevel(vBlink);');
+  };
 
   constructor(private glowTex: THREE.Texture) {
     const worn = bikeDetail.texture ? wornTexture() : null;
@@ -223,22 +371,18 @@ export class Obstacles {
     const metal = new THREE.MeshStandardMaterial({
       vertexColors: true, roughness: 0.5, metalness: 0.85, map: worn, roughnessMap: worn, envMap: env, envMapIntensity: 1.0,
     });
-    paint.onBeforeCompile = grimeLow;
-    metal.onBeforeCompile = grimeLow;
+    paint.onBeforeCompile = decay(0.9);
+    metal.onBeforeCompile = decay(0.6);
     const glow = new THREE.MeshBasicMaterial({ vertexColors: true });
-    glow.onBeforeCompile = (shader) => {
-      shader.uniforms.uBlinkA = this.blink.a;
-      shader.uniforms.uBlinkB = this.blink.b;
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute float aBlink;\nvarying float vBlink;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBlink = aBlink;');
-      shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform float uBlinkA;\nuniform float uBlinkB;\nvarying float vBlink;')
-        .replace('#include <color_fragment>',
-          '#include <color_fragment>\ndiffuseColor.rgb *= vBlink < 0.5 ? 1.0 : (vBlink < 1.5 ? uBlinkA : uBlinkB);');
-    };
+    glow.onBeforeCompile = this.lightsShader;
     this.sign = new THREE.MeshBasicMaterial({ map: makeSignTexture(), color: new THREE.Color(1.5, 1.5, 1.5) });
-    this.materials = { paint, metal, glow, sign: this.sign };
+    this.sign.onBeforeCompile = this.lightsShader;
+    const tags = makeTagTexture();
+    this.tags = new THREE.MeshStandardMaterial({
+      map: tags, emissiveMap: tags, emissive: 0xffffff, emissiveIntensity: 0.3, alphaTest: 0.5, roughness: 0.85, metalness: 0,
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+    });
+    this.materials = { paint, metal, glow, sign: this.sign, decal: this.tags };
 
     for (let i = 0; i < REAL_LIGHTS; i++) {
       const light = new THREE.PointLight(0xffffff, 0, 30, 1.7);
@@ -252,6 +396,7 @@ export class Obstacles {
     let m = this.accents.get(level);
     if (!m) {
       m = new THREE.MeshBasicMaterial({ color: primeColor(level).multiplyScalar(ACCENT) });
+      m.onBeforeCompile = this.lightsShader;
       this.accents.set(level, m);
     }
     return m;
@@ -355,6 +500,8 @@ export class Obstacles {
     for (const [level, m] of this.accents) m.color.copy(primeColor(level)).multiplyScalar(ACCENT);
     this.sign.map?.dispose();
     this.sign.map = makeSignTexture();
+    this.tags.map?.dispose();
+    this.tags.map = this.tags.emissiveMap = makeTagTexture();
   }
 
   private release(v: Visual): void {
