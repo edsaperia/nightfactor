@@ -132,3 +132,17 @@ export function labToHex([L, a, b]: Lab): string {
   const bb = 0.0556434 * x - 0.2040259 * y + 1.0572252 * z;
   return rgbToHex(linearToSrgb([r, g, bb]));
 }
+
+/** CIELAB chroma: 0 for greys and white, over 100 for the most vivid colours. */
+export function chroma(hex: string): number {
+  const [, a, b] = hexToLab(hex);
+  return Math.hypot(a, b);
+}
+
+/** How far apart two colours' hues are, the shorter way round the CIELAB hue circle (0 to 180 degrees). */
+export function hueGap(hexA: string, hexB: string): number {
+  const [, a1, b1] = hexToLab(hexA);
+  const [, a2, b2] = hexToLab(hexB);
+  const d = Math.abs(Math.atan2(b1, a1) - Math.atan2(b2, a2)) * (180 / Math.PI);
+  return d > 180 ? 360 - d : d;
+}
