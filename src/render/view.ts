@@ -84,7 +84,7 @@ export const look = {
    */
   paletteDrift: 1,
   /** seconds per drift step: the first third holding the palette, the rest easing into the next */
-  paletteStep: 180,
+  paletteStep: 225,
   /**
    * How far each bike wanders from side to side within its lane, as a share of
    * the lane's width (the most it can ever be off centre); 0 = dead on the line.
