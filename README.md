@@ -8,7 +8,7 @@ A lane-runner where you ride a whole number and your bikes are its prime factors
 - Everything in the road carries a prime, shown as a hologram above it: usually no bigger than your score, occasionally one of the next few primes above it. A bike smashes anything below its own prime, and is hit by anything else.
 - What a thing is tells you its prime, and each stands taller than the one before:
   2 battered holo-cone, 3 dead delivery drone on a rubbish heap, 5 leaking power cell venting plasma, 7 scrap barricade round a dying mag-barrier, 11 street-food cart under a patched tarp, 13 burning hover-taxi, 17 stripped delivery pod, 19 rusting maglev freight pod, 23 derelict robo-bus, 29 leaking hydrogen tanker, 31 transporter hauling wrecked taxis, 37 two freight pods stacked and squatted, 41 three, 43 abandoned crane, 47 derelict walker mech, 53 dying holo-billboard tower, 59 five freight pods, 61 decommissioned rocket on its gantry, and from 67 up decaying mega-spires that keep growing.
-  It is a cyberpunk city in decline: everything is rusting, tagged with graffiti, patched up or stripped, and many lights stutter or have died. Each carries accent lights in its prime's colour.
+  It is a cyberpunk city in decline: everything is rusting, tagged with graffiti, patched up or stripped, and many lights stutter or have died. Each carries accent lights in its prime's colour. So that they stand out against the city, every obstacle also carries the palette's **hazard colour** (see *Palettes*): glowing strips along its outer edges, a band of hazard chevrons low across the end facing you, and a faint rim that still reads through the haze far off. They are drawn about 30% taller than their size in the rules and may stand a little (up to 5%) out of their lane; what hits what is decided by the rules' sizes, which do not change. Enemy riders sit in a faint pool of the hazard colour.
 - The road starts with six lanes, and every kilometre or so it forks. A hatched wedge grows along the dividing line as you approach. Whichever side your lead bike is on is the branch you take; any of your bikes on the other side of the divide are lost. One branch of every fork is a ramp up or down a level (roads run on the ground or one or two levels above it); the other carries straight on. Your branch (at least two lanes) runs on for a few hundred metres, then another road on the same level slides in from the side and merges with it, giving a road of four to nine lanes again.
 - When your score changes, a lane that stays occupied changes its bike on the spot; a lane that becomes occupied gets a bike riding up from behind; a lane that empties has its bike drop back. Bikes that are destroyed, yours or an enemy's, go down and slide in a shower of sparks.
 - Enemy riders can carry any prime. Each rides the bike that belongs to its prime, blacked out. They travel your way, more slowly; they speed up, drop back and change lane, indicating first.
@@ -73,6 +73,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   font.ts        Zen Dots, the typeface of the numbers and the HUD: bundled with the game (SIL Open Font License), never fetched from Google
   obstacles.ts   everything in the road: pooling, enemy riders, hologram numbers, the lights that follow them
   obstacleModels.ts  the obstacle ladder's models (holo-cone to mega-spire), each merged by material and shared; rust, graffiti and failing lights are in the shared materials
+  hazardEdges.ts     where the hazard edge strips run: each vertex's distance to its model's real edges (pure, tested)
   ramps.ts       jump ramps: the lit kicker, its chevrons and its "+1"
   bursts.ts      flashes, shockwave rings, debris
   trail.ts       tail-light streaks
@@ -85,7 +86,8 @@ src/audio/     Sound, driven by the same events.
   sfx.ts         smashes, hits, score blips
 src/hud.ts     Distance, speed, banners.
 src/main.ts    Wires it together.
-test/          Rules tests (factorising, formations, smashing, armour, jump ramps, determinism), and the road height.
+test/          Rules tests (factorising, formations, smashing, armour, jump ramps, determinism), the road height,
+               the palettes (prime scales, hazard colours) and the hazard edge strips.
 ```
 
 Adding a mechanic usually means: a new intent in `src/input`, a rule and an event in `src/sim`, numbers in `tuning.ts`, and something in `src/render` that reacts to the event.
@@ -105,6 +107,8 @@ Each prime always gets the same bike: the prime is the generator's seed, and its
 ## Palettes
 
 Each run is drawn in one palette (`src/render/palettes.ts`): the colours of the primes and the light of the city (sky, haze, windows, neon, streetlights, signs). The first run of a page load is always **Ink and vermilion**; each restart after a wipeout picks another, from a shuffled round of the rest, never the one just used. The others are Steel to ember, Sodium and jade, Dusk to dawn, Acid on graphite, Moonlight and ice, and Paper lantern.
+
+Each palette also has a **hazard colour** that obstacles carry, chosen to sit opposite the palette's own hues: no prime, window, neon, barrier strip, streetlight or sky glow is that colour (at least 25 apart in colour difference from every prime and city light, 45° round the hue circle from every one with a hue of its own, and at least 10 apart from every prime as deuteranopia sees them). Ink and vermilion has cold aqua, Steel to ember and Dusk to dawn acid green, Sodium and jade hot pink, Acid on graphite hot magenta, Moonlight and ice hot coral, Paper lantern electric blue. In the debug panel's Look folder, `hazard` at 0 draws obstacles exactly as they were before (no hazard colour, darker, smaller).
 
 A palette's primes are an ordered scale: each prime from 2 to 37 is brighter or warmer than the one below, so "is that bigger than me?" reads at a glance, and neighbouring primes are at least 8 apart in colour difference (CIEDE2000; at least 4.5 as deuteranopia sees them). Beyond 37 each prime takes the top colour a fifth of the remaining way closer to near-white. A bike's bodywork is painted in its prime's hue. `test/palettes.test.ts` checks all of this for every palette.
 
