@@ -17,7 +17,7 @@ import * as THREE from 'three';
 import { kindForLevel, OBSTACLE_SCALE, OBSTACLE_SHAPE, stackHeight, type Obstacle, type ObstacleKind } from '../sim/sim';
 import { makeRng, range } from '../sim/rng';
 import { bikeDetail, bikeEnvironment, generateBike, wornTexture, type Bike } from './bike';
-import { basePalette, live, liveColorVersion, livePrime, primeTier } from './colors';
+import { basePalette, live, liveColorVersion, livePrime, paletteMoved, primeTier } from './colors';
 import { addRemap } from './remap';
 import { makeLabel, setHologram } from './labels';
 import { modelFor, SLOTS, TAG_COLS, TAG_ROWS, type Model, type Slot } from './obstacleModels';
@@ -421,6 +421,7 @@ export class Obstacles {
   private accentList: { level: number; m: THREE.MeshBasicMaterial }[] = [];
   private sign: THREE.MeshBasicMaterial;
   private tags: THREE.MeshStandardMaterial;
+  private tagsShader: ((shader: THREE.WebGLProgramParametersWithUniforms) => void) | null = null;
 
   /**
    * Lights in a city in decline (see \`LIGHT_KINDS\`): steady, hazard lamps
@@ -489,7 +490,10 @@ float lightLevel(float b) {
       int tagInk = int(uTagInk[int(clamp(tagCell.x + tagCell.y * ${TAG_COLS.toFixed(1)}, 0.0, ${(cells - 1).toFixed(1)}))] + 0.5);
       if (tagInk < 5) TAG_TARGET = uNeonRemap[tagInk] * TAG_TARGET;
     }`;
-    this.tags.onBeforeCompile = (shader) => {
+    // Installed only once the palette first moves (see repaint): until then the graffiti draws with its
+    // plain shader, exactly as before the drift (the extra shader alone changed which of two touching
+    // surfaces wins at a few edge pixels).
+    this.tagsShader = (shader) => {
       Object.assign(shader.uniforms, tagUniforms);
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>\nuniform float uTagInk[${cells}];\nuniform mat3 uNeonRemap[5];`)
@@ -619,6 +623,11 @@ float lightLevel(float b) {
     const v = liveColorVersion();
     if (v === this.painted) return;
     this.painted = v;
+    if (this.tagsShader && paletteMoved()) {
+      this.tags.onBeforeCompile = this.tagsShader;
+      this.tags.needsUpdate = true;
+      this.tagsShader = null;
+    }
     for (let i = 0; i < this.accentList.length; i++) {
       const a = this.accentList[i];
       a.m.color.copy(livePrime(a.level).color).multiplyScalar(ACCENT);

@@ -294,6 +294,8 @@ export class World {
   /** colours that follow the live palette (copied again when it changes) */
   private tints = new Tints();
   private sky!: THREE.MeshBasicMaterial;
+  private skyBlend!: THREE.MeshBasicMaterial;
+  private skyMesh!: THREE.Mesh;
   private skyMix = { tSkyB: { value: null as THREE.Texture | null }, uSkyW: { value: 0 } };
 
   /**
@@ -720,7 +722,10 @@ export class World {
     const skies = skyTextures();
     this.sky = new THREE.MeshBasicMaterial({ map: skies.get(paletteBlend().from.id)!, fog: false, depthWrite: false });
     const skyMix = this.skyMix;
-    this.sky.onBeforeCompile = (shader) => {
+    // While nothing is blending the sky draws with the plain material, exactly as before the drift; the
+    // blend has a material of its own (made the first time, quietly), swapped in only while it is needed.
+    this.skyBlend = quietly(() => this.sky.clone());
+    this.skyBlend.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, skyMix);
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>\nuniform sampler2D tSkyB;\nuniform float uSkyW;\n${OKLAB_GLSL}`)
@@ -728,6 +733,7 @@ export class World {
           if (uSkyW > 0.0) diffuseColor.rgb = mixOklab(diffuseColor.rgb, texture2D(tSkyB, vMapUv).rgb, uSkyW);`);
     };
     const sky = new THREE.Mesh(new THREE.PlaneGeometry(1600, 420), this.sky);
+    this.skyMesh = sky;
     sky.position.set(0, 190, -520);
     sky.renderOrder = -10;
     this.group.add(sky);
@@ -779,6 +785,7 @@ export class World {
         m.dispose();
       }
     });
+    this.skyBlend.dispose();
     this.group.removeFromParent();
   }
 
@@ -858,9 +865,12 @@ export class World {
     this.tints.update();
     const blend = paletteBlend();
     const skies = skyTextures();
-    this.sky.map = skies.get(blend.from.id)!;
+    const blending = blend.from !== blend.to && blend.w > 0;
+    const mat = blending ? this.skyBlend : this.sky;
+    mat.map = skies.get(blend.from.id)!;
+    this.skyMesh.material = mat;
     this.skyMix.tSkyB.value = skies.get(blend.to.id)!;
-    this.skyMix.uSkyW.value = blend.from === blend.to ? 0 : blend.w;
+    this.skyMix.uSkyW.value = blending ? blend.w : 0;
     const here = roadElevation(view.road, dist, view.aux);
     const lift = (D: number) => roadElevation(view.road, D, view.aux) - here;
     const now = performance.now() / 1000;
