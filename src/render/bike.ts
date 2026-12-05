@@ -238,6 +238,152 @@ function refine(secs: Section[], steps: number): Section[] {
   return out;
 }
 
+let bikeEnv: THREE.Texture | null = null;
+/**
+ * Give the bikes a city to reflect: a prefiltered environment map of neon
+ * and street light. Paint and metal only look like paint and metal when they
+ * have something to mirror. Call before building any bikes.
+ */
+export function setBikeEnvironment(env: THREE.Texture | null): void {
+  bikeEnv = env;
+}
+
+/** A small scene of coloured lights in the dark, to be baked into the bikes' reflections. */
+export function makeBikeEnvironment(renderer: THREE.WebGLRenderer): THREE.Texture {
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x05040a);
+  const strip = (color: number, power: number, x: number, y: number, z: number, sx: number, sy: number, sz: number) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(power) }));
+    m.position.set(x, y, z);
+    scene.add(m);
+  };
+  // Street lamps overhead, neon either side, a pale sky glow ahead, and the wet road below.
+  strip(0xffb060, 9, 0, 9, 0, 3, 0.3, 26);
+  strip(0xffb060, 6, 0, 9, -14, 14, 0.3, 2);
+  strip(0x00e5ff, 5, -12, 2.5, 0, 0.4, 3, 30);
+  strip(0xff2bd6, 5, 12, 2.5, 0, 0.4, 3, 30);
+  strip(0xff5a8a, 1.6, 0, 4, -30, 50, 9, 0.5);
+  strip(0x6a4a8a, 0.6, 0, 6, 30, 50, 12, 0.5);
+  strip(0x3a2a20, 0.5, 0, -6, 0, 40, 0.3, 60);
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const env = pmrem.fromScene(scene, 0.03).texture;
+  pmrem.dispose();
+  scene.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (mesh.geometry) mesh.geometry.dispose();
+    if (mesh.material) (mesh.material as THREE.Material).dispose();
+  });
+  return env;
+}
+
+let wornTex: THREE.Texture | null = null;
+/**
+ * Paint and metal that have seen some road: scratches, chips down to bare
+ * metal, grime in streaks, panel lines and rivets. Mostly pale, so it tints
+ * whatever colour it is laid over rather than replacing it.
+ */
+function wornTexture(): THREE.Texture {
+  if (wornTex) return wornTex;
+  const size = 512;
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#c4c4c4';
+  g.fillRect(0, 0, size, size);
+  const r = makeRng(77);
+  const wrap = (draw: (dx: number, dy: number) => void) => {
+    for (const dx of [-size, 0, size]) for (const dy of [-size, 0, size]) draw(dx, dy);
+  };
+  // Uneven grime: darker clouds, heavier low down where the spray lands.
+  for (let i = 0; i < 46; i++) {
+    const x = range(r, 0, size);
+    const y = range(r, 0, size);
+    const rad = range(r, 30, 110);
+    const dark = chance(r, 0.7);
+    const alpha = range(r, 0.1, 0.28);
+    wrap((dx, dy) => {
+      const grad = g.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, rad);
+      grad.addColorStop(0, `rgba(${dark ? '0,0,0' : '255,255,255'},${alpha})`);
+      grad.addColorStop(1, `rgba(${dark ? '0,0,0' : '255,255,255'},0)`);
+      g.fillStyle = grad;
+      g.fillRect(x + dx - rad, y + dy - rad, rad * 2, rad * 2);
+    });
+  }
+  // Fine speckle: dust, orange peel in the paint.
+  for (let i = 0; i < 26000; i++) {
+    g.fillStyle = `rgba(${chance(r, 0.5) ? '255,255,255' : '0,0,0'},${range(r, 0.03, 0.12)})`;
+    g.fillRect(range(r, 0, size), range(r, 0, size), range(r, 1, 2.4), range(r, 1, 2.4));
+  }
+  // Streaks of dirt and oil, running one way.
+  for (let i = 0; i < 60; i++) {
+    const x = range(r, 0, size);
+    const y = range(r, 0, size);
+    const len = range(r, 40, 200);
+    wrap((dx, dy) => {
+      const grad = g.createLinearGradient(x + dx, 0, x + dx + len, 0);
+      grad.addColorStop(0, 'rgba(0,0,0,0)');
+      grad.addColorStop(0.3, `rgba(0,0,0,${range(r, 0.1, 0.3)})`);
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = grad;
+      g.fillRect(x + dx, y + dy, len, range(r, 2, 9));
+    });
+  }
+  // Scratches: long, thin, bright where the paint is through to metal.
+  for (let i = 0; i < 150; i++) {
+    const x = range(r, 0, size);
+    const y = range(r, 0, size);
+    const a = range(r, -0.5, 0.5) + (chance(r, 0.2) ? 1.3 : 0);
+    const len = range(r, 10, 120);
+    g.strokeStyle = `rgba(255,255,255,${range(r, 0.2, 0.75)})`;
+    g.lineWidth = range(r, 0.5, 1.6);
+    wrap((dx, dy) => {
+      g.beginPath();
+      g.moveTo(x + dx, y + dy);
+      g.lineTo(x + dx + Math.cos(a) * len, y + dy + Math.sin(a) * len);
+      g.stroke();
+    });
+  }
+  // Chips and dents: a pale fleck with a dark lip.
+  for (let i = 0; i < 90; i++) {
+    const x = range(r, 0, size);
+    const y = range(r, 0, size);
+    const rad = range(r, 1.5, 6);
+    g.fillStyle = 'rgba(0,0,0,0.5)';
+    g.beginPath();
+    g.ellipse(x + 1, y + 1, rad * 1.2, rad, range(r, 0, 3), 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = `rgba(255,255,255,${range(r, 0.5, 0.9)})`;
+    g.beginPath();
+    g.ellipse(x, y, rad, rad * 0.75, range(r, 0, 3), 0, Math.PI * 2);
+    g.fill();
+  }
+  // Panel lines with rivets along them.
+  for (let i = 0; i < 5; i++) {
+    const across = chance(r, 0.5);
+    const at = range(r, 0, size);
+    g.fillStyle = 'rgba(0,0,0,0.8)';
+    g.fillRect(across ? 0 : at, across ? at : 0, across ? size : 3, across ? 3 : size);
+    g.fillStyle = 'rgba(255,255,255,0.35)';
+    g.fillRect(across ? 0 : at + 3, across ? at + 3 : 0, across ? size : 1.5, across ? 1.5 : size);
+    for (let k = 10; k < size; k += 32) {
+      g.fillStyle = 'rgba(0,0,0,0.7)';
+      g.beginPath();
+      g.arc(across ? k : at + 11, across ? at + 11 : k, 3.4, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = 'rgba(255,255,255,0.7)';
+      g.beginPath();
+      g.arc((across ? k : at + 11) - 0.8, (across ? at + 11 : k) - 0.8, 1.8, 0, Math.PI * 2);
+      g.fill();
+    }
+  }
+  wornTex = new THREE.CanvasTexture(c);
+  wornTex.wrapS = wornTex.wrapT = THREE.RepeatWrapping;
+  wornTex.repeat.set(1.6, 1.3);
+  wornTex.colorSpace = THREE.SRGBColorSpace;
+  wornTex.anisotropy = 4;
+  return wornTex;
+}
+
 let leatherTex: THREE.Texture | null = null;
 /** Worn leather: grain, creases and stitched seams. Used for colour and for the way light catches it. */
 function leatherTexture(): THREE.Texture {
@@ -362,14 +508,27 @@ export function buildBike(spec: BikeSpec): Bike {
     return x;
   };
   const std = (color: number, metalness: number, roughness: number) =>
-    track(new THREE.MeshStandardMaterial({ color, metalness, roughness, side: THREE.DoubleSide }));
+    track(new THREE.MeshStandardMaterial({
+      color, metalness, roughness, side: THREE.DoubleSide,
+      envMap: bikeEnv, envMapIntensity: 0.25 + 0.9 * metalness,
+    }));
+  /** Bodywork and metal: the same, but scratched, chipped and grimy, so light breaks up across it. */
+  const worn = (color: number, metalness: number, roughness: number, depth = 3) => {
+    const m = std(color, metalness, roughness);
+    m.map = wornTexture();
+    m.roughnessMap = m.map;
+    m.bumpMap = m.map;
+    m.bumpScale = depth;
+    return m;
+  };
   const glow = (color: number, strength = 2.5) =>
     track(new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(strength) }));
 
-  const body = std(spec.bodyColor, 0.6, 0.28);
-  const trim = std(spec.trimColor, 0.75, 0.38);
-  const rubber = std(0x0b0b0e, 0.0, 0.85);
-  const metal = std(0x8a8f9c, 0.9, 0.3);
+  // Roughness here is the ceiling: the texture polishes it in patches and leaves it dull in others.
+  const body = worn(new THREE.Color(spec.bodyColor).multiplyScalar(1.25).getHex(), 0.75, 0.55);
+  const trim = worn(new THREE.Color(spec.trimColor).multiplyScalar(1.25).getHex(), 0.85, 0.6);
+  const rubber = worn(0x18181c, 0.0, 1.0, 5);
+  const metal = worn(0xa9aebb, 1.0, 0.5, 2);
   // Dark leather, whatever the rider's colour: the number on the back has to stand out against it.
   const jacket = std(new THREE.Color(spec.jacketColor).multiplyScalar(0.62).getHex(), 0.25, 0.5);
   jacket.map = leatherTexture();
@@ -379,7 +538,7 @@ export function buildBike(spec: BikeSpec): Bike {
   jacket.roughness = 0.75;
   const helmet = std(spec.helmetColor, 0.4, 0.25);
   const leather = std(0x121218, 0.1, 0.6);
-  const plate = std(0xaab4c8, 0.95, 0.22);
+  const plate = worn(0xc0cadc, 1.0, 0.42, 2);
   const neon = glow(spec.neonColor, 2.2);
   const tail = glow(spec.tailColor, 2.2);
   const head = glow(0xfff2d0, 3);

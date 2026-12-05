@@ -12,7 +12,7 @@ import { makeLensPass } from './lens';
 import { roadView, type AuxRoad, type Obstacle, type SimEvent, type SimState } from '../sim/sim';
 import { Wrecks } from './wrecks';
 import type { Tuning } from '../sim/tuning';
-import { generateBike, type Bike, type RiderPose } from './bike';
+import { generateBike, makeBikeEnvironment, setBikeEnvironment, type Bike, type RiderPose } from './bike';
 import { Bursts } from './bursts';
 import { primeColor, primeTier } from './colors';
 import { Obstacles } from './obstacles';
@@ -197,6 +197,7 @@ export class View {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    setBikeEnvironment(makeBikeEnvironment(this.renderer));
     this.renderer.toneMappingExposure = look.exposure;
 
     this.scene.background = new THREE.Color(palette.night);

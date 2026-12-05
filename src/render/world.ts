@@ -137,7 +137,7 @@ function makeRoadTexture(): THREE.Texture {
   c.width = w;
   c.height = h;
   const g = c.getContext('2d')!;
-  g.fillStyle = '#18171d';
+  g.fillStyle = '#222027';
   g.fillRect(0, 0, w, h);
   const r = makeRng(7);
   /** Draw something, and again wrapped round each edge, so the tile has no visible border. */
@@ -151,7 +151,7 @@ function makeRoadTexture(): THREE.Texture {
     const rx = range(r, 60, 220);
     const ry = range(r, 90, 320);
     const tone = chance(r, 0.5) ? '255,255,255' : '0,0,0';
-    const alpha = range(r, 0.03, 0.08);
+    const alpha = range(r, 0.06, 0.16);
     wrapped((dx, dy) => {
       const grad = g.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, Math.max(rx, ry));
       grad.addColorStop(0, `rgba(${tone},${alpha})`);
@@ -161,14 +161,14 @@ function makeRoadTexture(): THREE.Texture {
     });
   }
   // Aggregate: stones of every size showing through the tar.
-  for (let i = 0; i < 42000; i++) {
+  for (let i = 0; i < 60000; i++) {
     const light = chance(r, 0.55);
-    g.fillStyle = `rgba(${light ? '235,230,220' : '0,0,0'},${range(r, 0.03, light ? 0.16 : 0.22)})`;
-    const size = range(r, 1, 3.4);
+    g.fillStyle = `rgba(${light ? '235,230,220' : '0,0,0'},${range(r, 0.05, light ? 0.3 : 0.4)})`;
+    const size = range(r, 1, 4.2);
     g.fillRect(range(r, 0, w), range(r, 0, h), size, size * range(r, 0.7, 1.5));
   }
   // Rectangular repairs, darker and smoother than the road round them.
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 6; i++) {
     const x = range(r, 0, w);
     const y = range(r, 0, h);
     const pw = range(r, 70, 170);
@@ -182,7 +182,7 @@ function makeRoadTexture(): THREE.Texture {
     });
   }
   // Cracks, some of them sealed with a shiny black line of tar.
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < 30; i++) {
     const sealed = chance(r, 0.4);
     const pts: [number, number][] = [[range(r, 0, w), range(r, 0, h)]];
     const heading = range(r, 0, Math.PI * 2);
@@ -374,7 +374,7 @@ export class World {
 
       // The road surface.
       const roadMat = new THREE.MeshStandardMaterial({
-        map: this.roadTex, bumpMap: this.roadTex, bumpScale: 3, roughness: 0.5, metalness: 0.1, side: main ? THREE.FrontSide : THREE.DoubleSide,
+        map: this.roadTex, bumpMap: this.roadTex, bumpScale: 5, roughness: 0.62, metalness: 0.1, side: main ? THREE.FrontSide : THREE.DoubleSide,
       });
       roadMat.onBeforeCompile = (shader) => {
         applyBend(shader);

@@ -29,8 +29,8 @@ export class Sfx {
     osc.stop(t + length + 0.02);
   }
 
-  private burst(length: number, from: number, to: number, type: BiquadFilterType, level: number, q = 0.8): void {
-    const t = this.ctx.currentTime;
+  private burst(length: number, from: number, to: number, type: BiquadFilterType, level: number, q = 0.8, delay = 0): void {
+    const t = this.ctx.currentTime + delay;
     const src = this.ctx.createBufferSource();
     src.buffer = this.noise;
     const filter = this.ctx.createBiquadFilter();
@@ -63,15 +63,50 @@ export class Sfx {
     }
   }
 
-  /** Ploughing through something smaller than you. Bigger things boom lower and longer. */
+  /** Struck metal: a handful of out-of-tune partials that ring and die. */
+  private clang(base: number, length: number, level: number, delay = 0): void {
+    for (const [ratio, gain, decay] of [[1, 1, 1], [2.32, 0.7, 0.8], [3.86, 0.55, 0.6], [5.19, 0.4, 0.45], [7.4, 0.3, 0.3]]) {
+      const f = base * ratio * (0.97 + Math.random() * 0.06);
+      this.tone('sine', f, f * 0.985, length * decay, level * gain, delay);
+    }
+  }
+
+  /** Breaking glass and scattering fragments: a spray of tiny bright pings over a hiss. */
+  private shatter(count: number, spread: number, level: number, delay = 0): void {
+    this.burst(spread * 0.9, 7000, 4200, 'highpass', level * 1.6, 0.7, delay);
+    for (let i = 0; i < count; i++) {
+      const f = 3200 + Math.random() * 6200;
+      // Most of them early, a few stragglers.
+      const when = delay + Math.pow(Math.random(), 2.2) * spread;
+      this.tone('sine', f, f * 0.96, 0.03 + Math.random() * 0.07, level * (0.4 + Math.random() * 0.6), when);
+    }
+  }
+
+  /**
+   * Ploughing through something smaller than you. A hard crack, then the thing
+   * coming apart: metal crunching in several quick stages, panels ringing,
+   * glass going everywhere, and a boom underneath. Bigger things are lower and longer.
+   */
   smash(size: number): void {
-    // The crack of impact, the body of the thing breaking, and a boom underneath.
-    this.burst(0.05, 9000, 2500, 'highpass', 0.9);
-    this.burst(0.35 + 0.15 * size, 6500, 220, 'lowpass', 1.0);
-    this.burst(0.22, 2400, 700, 'bandpass', 0.6, 6);
-    this.tone('sine', 170 / size, 30, 0.45 + 0.15 * size, 1.0);
-    this.tone('square', 1100, 90, 0.1, 0.2);
-    this.clatter(Math.round(3 + 3 * size), 0.35, 0.12);
+    // The crack of first contact.
+    this.burst(0.035, 11000, 3000, 'highpass', 1.0);
+    this.tone('square', 1500, 140, 0.05, 0.3);
+    // The crunch: several short, gritty tears one after another, not one smooth whoosh.
+    const stages = Math.round(4 + 2 * size);
+    for (let i = 0; i < stages; i++) {
+      const centre = 600 + Math.random() * 2600;
+      this.burst(0.04 + Math.random() * 0.07, centre * 1.6, centre * 0.5, 'bandpass', 0.95 - i * 0.08, 2.5, i * (0.022 + Math.random() * 0.02));
+    }
+    // The body of it breaking up.
+    this.burst(0.3 + 0.16 * size, 5200, 240, 'lowpass', 0.8, 0.8, 0.01);
+    // Panels and frame ringing.
+    this.clang(310 / size, 0.4 + 0.1 * size, 0.2);
+    this.clang(520 / size, 0.28, 0.13, 0.05);
+    // Glass and fragments.
+    this.shatter(Math.round(12 + 8 * size), 0.34 + 0.12 * size, 0.1, 0.02);
+    // The boom underneath.
+    this.tone('sine', 165 / size, 30, 0.42 + 0.15 * size, 1.0);
+    this.clatter(Math.round(3 + 3 * size), 0.5, 0.1);
   }
 
   /** Losing a bike: a hard metal crunch, a falling scream, and the pieces scattering. */
