@@ -6,6 +6,7 @@ import { GameAudio, measureMusic } from './audio/audio';
 import { Hud } from './hud';
 import { attachKeyboard, attachSwipe, IntentQueue } from './input/input';
 import { bikeDetail } from './render/bike';
+import { cityLook } from './render/city';
 import { look, View } from './render/view';
 import { cinematic, smashWeight, type RigSettings } from './render/director';
 import { createState, resetScore, step, STEP, type SimState } from './sim/sim';
@@ -62,10 +63,14 @@ let crashedAt = -1;
 
 const view = new View(canvas, tuning, state);
 const audio = new GameAudio();
-const hud = new Hud(audio.muted, (muted) => {
-  audio.unlock();
-  audio.setMuted(muted);
-});
+const hud = new Hud(
+  audio.muted,
+  (muted) => {
+    audio.unlock();
+    audio.setMuted(muted);
+  },
+  () => togglePause(),
+);
 // Sound can only begin from a finished tap, a click or a key press (a finger
 // merely touching down does not count on iPhones), so listen for all of them.
 for (const type of ['pointerup', 'touchend', 'click', 'keydown'] as const) {
@@ -125,6 +130,45 @@ window.addEventListener('keydown', (e) => {
 });
 if (params.has('tutorial')) leaveTitle(true);
 
+// Pause: Esc, or the pause button. While paused the simulation does not step
+// at all, input is thrown away, the frame stops and the sound is suspended.
+let paused = false;
+/** Only a ride in progress can be paused: not the title card, not a wipeout. */
+const canPause = () => mode !== 'title' && state.alive;
+function pause(): void {
+  if (paused || !canPause()) return;
+  paused = true;
+  input.drain();
+  hud.showPaused(true);
+  audio.setPaused(true);
+}
+function resume(): void {
+  if (!paused) return;
+  paused = false;
+  // Anything pressed while paused is forgotten, and the time spent paused
+  // is thrown away rather than caught up on.
+  input.drain();
+  last = performance.now();
+  acc = 0;
+  hud.showPaused(false);
+  audio.setPaused(false);
+}
+function togglePause(): void {
+  if (paused) resume();
+  else pause();
+}
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    if (!e.repeat) togglePause();
+    e.preventDefault();
+  } else if (paused && (e.key === 'Enter' || e.key === ' ')) {
+    resume();
+    e.preventDefault();
+  }
+});
+// Leaving the tab or the window pauses, and coming back waits for the player.
+window.addEventListener('blur', pause);
+
 function restart(): void {
   state = createState(newSeed(), tuning);
   crashedAt = -1;
@@ -159,6 +203,14 @@ function slow(seconds: number, floor: number): void {
   slowRamp = seconds * 0.7;
 }
 function frame(now: number): void {
+  hud.setPausable(canPause());
+  if (paused) {
+    // Hold the last picture (dimmed by the card) and keep the clock current.
+    last = now;
+    input.drain();
+    requestAnimationFrame(frame);
+    return;
+  }
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
   let gameDt = dt;
@@ -217,6 +269,7 @@ function frame(now: number): void {
 }
 
 document.addEventListener('visibilitychange', () => {
+  if (document.hidden) pause();
   last = performance.now();
   acc = 0;
 });
@@ -241,8 +294,11 @@ requestAnimationFrame(frame);
     return view.cameraReport(state);
   },
   cinematic,
+  /** the renderer, for automated checks that measure the scenery */
+  view,
   tuning,
   look,
+  cityLook,
   input,
   measureMusic,
 };
@@ -275,8 +331,11 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'trailLength', 0, 30, 0.5);
   looks.add(look, 'shake', 0, 3, 0.1);
   looks.add(look, 'bend', 0, 3, 0.1);
+  looks.add(cityLook, 'blur', 0, 2, 0.05).name('city blur (near faces)');
+  looks.add(cityLook, 'detail', 0, 1, 0.05).name('city detail (near faces)');
   looks.add(look, 'drift', 0, 0.3, 0.01);
   looks.add(look, 'driftSpeed', 0, 4, 0.1);
+  looks.add(look, 'uneven', 0, 1.5, 0.05);
   looks.add(look, 'wet', 0, 2, 0.05);
   looks.add(look, 'rush', 0, 3, 0.1);
   looks.add(look, 'fringe', 0, 4, 0.1);

@@ -3,14 +3,22 @@
 **Night Factor: Riemann's Revenge** is Ed's game: a lane-runner in which you ride a whole number and your bikes are its prime factors; the score is the highest number reached in a run. The README is the authoritative description of the rules, the controls and how the code is organised (the rules in `src/sim/`, kept apart from the drawing in `src/render/`).
 
 - **Owner:** Ed (`edsaperia`). Repository `edsaperia/nightfactor`, public, created 2026-11-24. The coordinator was started on 2026-12-05 by the dev-ops coordinator, after PR #1 (forks and wipeouts).
-- **Deploys:** **a push to `main` deploys the game to GitHub Pages** (`.github/workflows/deploy.yml`: `npm ci`, `npm test`, `npm run build`, then Pages). A merge to `main` is a deploy, so the coordinator asks Ed before merging anything that changes what players see.
+- **Deploys:** **a push to `main` deploys the game to GitHub Pages** (`.github/workflows/deploy.yml`: `npm ci`, `npm test`, `npm run build`, then Pages). A merge to `main` is a deploy. **Standing permission (Ed, 2026-12-05): the coordinator merges each PR as soon as it is reviewed, its checks pass (run over the PR merged with current `main`) and it merges cleanly, then tells Ed what went live and verifies it on the live site.** It still asks first for anything Ed has not chosen, and for anything that changes the rules of play rather than the look.
 - **Tests:** `npm test` (vitest, the rules in `test/sim.test.ts`, no browser) and `npm run typecheck` (vitest does not type-check); `npm run build` must pass too. These run only in the deploy job today, not on pull requests, so a builder runs all three itself before its FINAL and says which ran. The dev-ops rules *Tests that tell the truth* and *Done means seen working* apply; the game is visual, so a FINAL says what was seen in play and what was not.
 - **How the project is run:** by the Night Factor Coordinator, under the shared rules in `edsaperia/dev-ops` (AGENTS.md, then owner/PROFILE.md, which is Ed; CONVENTIONS.md; claude/QUESTIONS-PAGE.md). Its row is in dev-ops `owner/projects.md`, which records that it is **off the page**: Ed works with the coordinator directly in its session, not through his questions page (Ed, 2026-12-05). It asks him everything there, one decision at a time, multiple choice with the recommended option first, and puts nothing on the page until he says otherwise. Each builder brief carries the coordinator's session link so a finished builder can wake it.
-- **Deferred work:** a register, once there is any (item, why deferred, condition to act, where).
+- **Deferred work:** the register is issue #12 (item, why deferred, condition to act, where). The coordinator re-reads it at the end of each task.
+- **Issues:** Ed gave this session's coordinator permission to open, comment on and close issues here (session only, 2026-12-05); a new session asks again.
+- **Rulings so far (2026-12-05):** the camera follows the middle of the road, not the bikes, with a heavily smoothed roll and turn felt only on fast multi-lane moves (#7). Numbers and HUD are in Zen Dots (#8); bespoke numerals were explored and not pursued (#9 closed, branch kept). Primes keep distinct colours, from a sophisticated scheme rather than a rainbow (the colour pass, after the skyline).
 
 ## Glossary
 
 Names for the parts of the game, literal and stable, added as they are decided. The README's terms hold: score, peak, lead bike, formation, fork, wipeout, the garage.
+
+- **drift**: each bike's slow wander within its own lane (drawing only; `look.drift`).
+- **stagger**: bikes setting off on a lane change one after another, side of travel first (drawing only).
+- **pause button**: the round button beside the sound button; Esc does the same.
+- **unevenness**: worn lane paint and irregular street furniture (`look.uneven`; 0 is perfectly regular).
+- **merge seam**: the barrier and hatching that keep a joining road closed until the rules open it.
 
 Camera (PR #14, `src/render/director.ts`):
 
