@@ -4,6 +4,7 @@
  * Drawn once per number and colour, then reused.
  */
 import * as THREE from 'three';
+import { numberFont, onNumberFontReady } from './font';
 
 const cache = new Map<string, THREE.Texture>();
 
@@ -17,8 +18,24 @@ export function jacketBackTexture(text: string, color: THREE.Color): THREE.Textu
   const c = document.createElement('canvas');
   c.width = W;
   c.height = H;
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  cache.set(key, tex);
+  drawJacket(c, text, color);
+  onNumberFontReady(() => {
+    drawJacket(c, text, color);
+    tex.needsUpdate = true;
+  });
+  return tex;
+}
+
+function drawJacket(c: HTMLCanvasElement, text: string, color: THREE.Color): void {
+  const W = c.width;
+  const H = c.height;
   const g = c.getContext('2d')!;
-  const font = (px: number) => `900 ${px}px 'Arial Black', 'Helvetica Neue', Impact, system-ui, sans-serif`;
+  g.clearRect(0, 0, W, H);
+  const font = numberFont;
   let px = 290;
   g.font = font(px);
   while (g.measureText(text).width > W - 26 && px > 60) {
@@ -35,10 +52,4 @@ export function jacketBackTexture(text: string, color: THREE.Color): THREE.Textu
   g.strokeText(text, W / 2, y);
   g.fillStyle = '#ffffff';
   g.fillText(text, W / 2, y);
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  cache.set(key, tex);
-  return tex;
 }
