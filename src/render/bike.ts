@@ -268,7 +268,8 @@ export function buildBike(spec: BikeSpec): Bike {
   const trim = std(spec.trimColor, 0.75, 0.38);
   const rubber = std(0x0b0b0e, 0.0, 0.85);
   const metal = std(0x8a8f9c, 0.9, 0.3);
-  const jacket = std(spec.jacketColor, 0.25, 0.42);
+  // Dark leather, whatever the rider's colour: the number on the back has to stand out against it.
+  const jacket = std(new THREE.Color(spec.jacketColor).multiplyScalar(0.22).getHex(), 0.25, 0.5);
   const helmet = std(spec.helmetColor, 0.4, 0.25);
   const leather = std(0x121218, 0.1, 0.6);
   const plate = std(0xaab4c8, 0.95, 0.22);
@@ -619,15 +620,13 @@ export function buildBike(spec: BikeSpec): Bike {
     jacket,
   );
   body_.add(torso);
-  // A stand-up collar, a belt, and bright piping across the shoulders and down the back seams.
+  // A stand-up collar, a belt and shoulder pads; the back is left plain for the number.
   const collar = new THREE.Mesh(track(new THREE.CylinderGeometry(0.085, 0.1, 0.07, 12)), leather);
   collar.rotation.z = Math.PI / 2;
   collar.position.set(reach + 0.085, 0, 0);
   body_.add(collar);
   box(leather, 0.0, 0, 0, 0.05, 0.27, 0.44, body_);
-  box(neon, reach * 0.95, 0.142, 0, 0.022, 0.012, 0.62, body_);
   for (const side of [-1, 1]) {
-    box(neon, reach * 0.5, 0.139, side * 0.255, reach * 0.84, 0.012, 0.016, body_);
     // Shoulder pads.
     const pad = new THREE.Mesh(track(new THREE.SphereGeometry(0.085, 10, 8)), leather);
     pad.scale.set(1.2, 0.8, 1.1);
@@ -646,7 +645,7 @@ export function buildBike(spec: BikeSpec): Bike {
   backGeo.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 1, 1], 2));
   backGeo.setIndex([0, 1, 2, 1, 3, 2]);
   const backMat = track(new THREE.MeshBasicMaterial({
-    transparent: true, side: THREE.DoubleSide, depthWrite: false, color: new THREE.Color(1.1, 1.1, 1.1),
+    transparent: true, side: THREE.DoubleSide, depthWrite: false, color: new THREE.Color(1.0, 1.0, 1.0),
   }));
   const back = new THREE.Mesh(backGeo, backMat);
   back.visible = false;

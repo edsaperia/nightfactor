@@ -85,7 +85,7 @@ Each prime always gets the same bike: the prime is the generator's seed, and its
 
 ## Reading the numbers
 
-Your riders wear their number on the back of their jackets (a power shows as a superscript: 3² is a 3 with one layer of armour). Enemy riders wear theirs too, and also show it as a hologram overhead, like every other obstacle.
+Each of your riders wears their prime on the back of their jacket. A power is a pack: 8 = 2³ rides as three 2s in one lane, two abreast with the third behind, and a hit takes one of them out. Enemy riders wear their number too, and also show it as a hologram overhead, like every other obstacle.
 
 ## Title screen and tutorial
 
