@@ -37,7 +37,7 @@ npm run build:single   # one self-contained file: dist-single/index.html
 
 Useful addresses while developing:
 
-- `/#debug` (or press the backquote key) opens a panel of sliders for the rules and the look.
+- `/#debug` (or press the backquote key) opens a panel of sliders for the rules and the look. Its Camera folder holds the `cinematic` slider (0 is the plain camera, for anyone who gets motion-sick; 1 is everything) and every camera mood and move.
 - `/?seed=3` fixes the obstacle layout. `&score=30` sets the starting score, `&lanes=7` the road width, `&skip=200` starts 200 m down the road, `&quality=3` pins the graphics quality (0 to 3).
 - `/garage.html` shows the prime ladder: each prime with its bike, twelve at a time. Tap for the next twelve.
 - `/garage.html?obstacles` shows the obstacle ladder: what stands for each prime in the road.
@@ -55,6 +55,8 @@ src/sim/       The rules. Plain data, fixed 60 Hz step, seeded randomness. No Th
 src/input/     Keyboard and touch, turned into intents ("change lane left").
 src/render/    Everything you see. Reads the state, listens to events, never changes the rules.
   view.ts        camera, bike lights, bloom, shake
+  director.ts    the camera director: moods that follow the situation, fork pull-back, crane-up,
+                 punch-in, the wipeout shot, the hand-held feel
   world.ts       road ribbons, barriers, streetlights, footbridges, lantern strings
   city.ts        the towers beside the road, in three layers, built from a library of shapes and merged
   signs.ts       neon signs, road signs and advertising screens, lettered in Chinese
