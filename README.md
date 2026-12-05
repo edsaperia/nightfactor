@@ -13,7 +13,7 @@ A lane-runner where you ride a whole number and your bikes are its prime factors
 - When your score changes, a lane that stays occupied changes its bike on the spot; a lane that becomes occupied gets a bike riding up from behind; a lane that empties has its bike drop back. Bikes that are destroyed, yours or an enemy's, go down and slide in a shower of sparks.
 - Enemy riders can carry any prime. Each rides the bike that belongs to its prime, blacked out. They travel your way, more slowly; they speed up, drop back and change lane, indicating first.
 - A hit divides your score by that bike's prime. The other bikes close ranks and ride on. Reaching 1 leaves no bikes: wipeout.
-- Now and then a jump ramp stands in one lane, lit, with chevrons and a "+1" above it. Only the bikes in the ramp's lane jump; bikes in other lanes ride past it untouched. A jumping bike lands one number higher: a 5 lands as a 6, a 13 as a 14, a 2 as a 3. The formation does not re-factorise on landing: the bike stays a 6 (its number ringed on the jacket) until you next swipe up or down, when the new score is factorised into primes and the formation rebuilds as usual. The score is always the product of the bikes: at 30 = 5·3·2, jumping the 5 gives 6·3·2 = 36, shown at once, and the peak follows. A jumped bike behaves as its new number: a 6 smashes anything below 6 and is hit by anything of 6 or more, and a hit divides the score by 6. Every rider of a pack jumps (three 2s land as three 3s), a second jump adds 1 again, and bikes in the air are out of reach of anything in the road.
+- Now and then a jump ramp stands in one lane, lit, with chevrons and a "+1" above it. For the last 100 m before it, a run of worn chevrons painted in the ramp's colour leads along its lane, closer together and brighter as the ramp nears, with a pulse of light running along them toward it (the **ramp run-up**). Only the bikes in the ramp's lane jump; bikes in other lanes ride past it untouched. A jumping bike lands one number higher: a 5 lands as a 6, a 13 as a 14, a 2 as a 3. The formation does not re-factorise on landing: the bike stays a 6 (its number ringed on the jacket) until you next swipe up or down, when the new score is factorised into primes and the formation rebuilds as usual. The score is always the product of the bikes: at 30 = 5·3·2, jumping the 5 gives 6·3·2 = 36, shown at once, and the peak follows. A jumped bike behaves as its new number: a 6 smashes anything below 6 and is hit by anything of 6 or more, and a hit divides the score by 6. Every rider of a pack jumps (three 2s land as three 3s), a second jump adds 1 again, and bikes in the air are out of reach of anything in the road.
 
 Controls, one action per swipe:
 
@@ -40,7 +40,7 @@ npm run build:single   # one self-contained file: dist-single/index.html
 Useful addresses while developing:
 
 - `/#debug` (or press the backquote key) opens a panel of sliders for the rules and the look. Its Camera folder holds the `cinematic` slider (0 is the plain camera, for anyone who gets motion-sick; 1 is everything) and every camera mood and move.
-- `/?ramp=near` stands a jump ramp in the lead bike's lane 150 m ahead; `?ramp=often` puts one every 300 to 500 m.
+- `/?ramp=near` stands a jump ramp in the lead bike's lane 150 m ahead; `?ramp=often` puts one every 300 to 500 m. The debug panel's Look folder has *ramp run-up* (`look.rampRunup`): 0 paints no run-up, and the picture is then exactly as before it.
 - `/?seed=3` fixes the obstacle layout. `&score=30` sets the starting score, `&lanes=7` the road width, `&skip=200` starts 200 m down the road, `&quality=3` pins the graphics quality (0 to 3), `&palette=steel` draws every run in one palette (see *Palettes*).
 - `/garage.html` shows the prime ladder: each prime with its bike, twelve at a time. Tap for the next twelve.
 - `/garage.html?obstacles` shows the obstacle ladder: what stands for each prime in the road. `?obstacles=close` shows each on its own, framed to fit and named (`&cols=3&from=6&count=6` for larger cells, a few at a time).
@@ -77,6 +77,8 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   obstacleModels.ts  the obstacle ladder's models (holo-cone to mega-spire), each merged by material and shared; rust, graffiti and failing lights are in the shared materials
   hazardEdges.ts     where the hazard edge strips run: each vertex's distance to its model's real edges (pure, tested)
   ramps.ts       jump ramps: the lit kicker, its chevrons and its "+1"
+  runup.ts       the ramp run-up: the chevrons painted along a ramp's lane for 100 m before it (one draw each, painted in its shader)
+  runupPattern.ts  where the run-up's chevrons fall and how bright they are (pure functions, tested)
   bursts.ts      flashes, shockwave rings, debris
   trail.ts       tail-light streaks
   wrecks.ts      wipeouts: destroyed bikes going down and sliding
@@ -88,7 +90,7 @@ src/audio/     Sound, driven by the same events.
   sfx.ts         smashes, hits, score blips
 src/hud.ts     Distance, speed, banners.
 src/main.ts    Wires it together.
-test/          Rules tests (factorising, formations, smashing, armour, jump ramps, determinism), the road height,
+test/          Rules tests (factorising, formations, smashing, armour, jump ramps, determinism), the road height, the ramp run-up's pattern,
                the palettes (prime scales, hazard colours), the palette drift and the hazard edge strips.
 ```
 
