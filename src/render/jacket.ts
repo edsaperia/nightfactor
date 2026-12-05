@@ -8,8 +8,8 @@ import { numberFont, onNumberFontReady } from './font';
 
 const cache = new Map<string, THREE.Texture>();
 
-export function jacketBackTexture(text: string, color: THREE.Color): THREE.Texture {
-  const key = `${text}|${color.getHexString()}`;
+export function jacketBackTexture(text: string, color: THREE.Color, mark?: THREE.Color): THREE.Texture {
+  const key = `${text}|${color.getHexString()}|${mark?.getHexString() ?? ''}`;
   const hit = cache.get(key);
   if (hit) return hit;
 
@@ -22,23 +22,31 @@ export function jacketBackTexture(text: string, color: THREE.Color): THREE.Textu
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   cache.set(key, tex);
-  drawJacket(c, text, color);
+  drawJacket(c, text, color, mark);
   onNumberFontReady(() => {
-    drawJacket(c, text, color);
+    drawJacket(c, text, color, mark);
     tex.needsUpdate = true;
   });
   return tex;
 }
 
-function drawJacket(c: HTMLCanvasElement, text: string, color: THREE.Color): void {
+function drawJacket(c: HTMLCanvasElement, text: string, color: THREE.Color, mark?: THREE.Color): void {
   const W = c.width;
   const H = c.height;
   const g = c.getContext('2d')!;
   g.clearRect(0, 0, W, H);
+  if (mark) {
+    // A jumped bike's number sits in a ring of the ramp's colour, until a swipe makes it primes again.
+    g.lineWidth = 16;
+    g.strokeStyle = `#${mark.getHexString()}`;
+    g.beginPath();
+    g.ellipse(W / 2, H / 2, W / 2 - 12, H / 2 - 30, 0, 0, Math.PI * 2);
+    g.stroke();
+  }
   const font = numberFont;
-  let px = 290;
+  let px = mark ? 210 : 290;
   g.font = font(px);
-  while (g.measureText(text).width > W - 26 && px > 60) {
+  while (g.measureText(text).width > (mark ? W - 70 : W - 26) && px > 60) {
     px -= 6;
     g.font = font(px);
   }

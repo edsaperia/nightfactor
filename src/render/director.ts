@@ -56,6 +56,8 @@ export const cinematic = {
   holdSeconds: 0.9,
   /** big moves (fork pull-back, crane-up, punch-in) only start or grow while nothing in the formation's lanes is closer than this many seconds */
   safeSeconds: 0.6,
+  /** metres the camera rises with the bikes when the lead bike goes over a jump ramp */
+  jumpLift: 0.55,
   /** smashes count as big from this share of the lead bike's prime upward */
   bigSmash: 0.45,
   /** extra seconds the game holds still on a big smash, from the smallest big smash to the biggest */
@@ -180,6 +182,9 @@ export class CameraDirector {
   /** nothing close ahead of the formation: big moves may start or grow */
   private clear = true;
   private wipeT = -1;
+  /** seconds since the lead bike left a jump ramp, or -1 */
+  private jumpT = -1;
+  private jumpAir = 0.8;
   private bars = 0;
   /** 1 while the run is on, easing to 0.5 after a wipeout (the moods ease off for the wipeout shot) */
   private moodScale = 1;
@@ -214,6 +219,7 @@ export class CameraDirector {
     this.punchTarget = 0;
     this.clear = true;
     this.wipeT = -1;
+    this.jumpT = -1;
     this.bars = 0;
     this.moodScale = 1;
     this.holding = false;
@@ -229,6 +235,12 @@ export class CameraDirector {
         const k = smashWeight(e, state);
         if (k > 0 && this.secondsAhead(state, false, e.obstacle.id) >= cinematic.safeSeconds) {
           this.punchTarget = Math.max(this.punchTarget, k);
+        }
+      } else if (e.type === 'jump') {
+        // The camera rides up a little with the lead bike's jump (only the lead's: the others are smaller news).
+        if (e.bikes.some((b) => b.index === 0)) {
+          this.jumpT = 0;
+          this.jumpAir = state.factors[0]?.air ?? 0.8;
         }
       } else if (e.type === 'crash') this.wipeT = 0;
     }
@@ -348,6 +360,13 @@ export class CameraDirector {
     o.roll = (sum('tilt') + this.bank * c.forkBank) * (Math.PI / 180);
     o.orbit = wiped ? c.orbitSpeed * this.wipeT : 0;
     o.letterbox = this.bars;
+    // A jump: rise with the bikes and come down with them.
+    if (this.jumpT >= 0) {
+      this.jumpT += dt;
+      const u = this.jumpT / Math.max(0.1, this.jumpAir);
+      if (u >= 1) this.jumpT = -1;
+      else o.y += c.jumpLift * Math.sin(Math.PI * u);
+    }
 
     // --- Hand-held: a faint slow wander, and a fine vibration that rises with speed ---
     const h = c.handheld;

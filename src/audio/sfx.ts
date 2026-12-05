@@ -198,6 +198,19 @@ export class Sfx {
     this.burst(0.09, 1800, 5200, 'bandpass', 0.12, 2);
   }
 
+  /** Off a jump ramp: a rush of air rising, and two bright notes climbing a step, for "+1". */
+  jump(): void {
+    this.burst(0.5, 500, 3200, 'bandpass', 0.3, 1.2);
+    this.tone('sine', 880, 880, 0.14, 0.16, 0.04);
+    this.tone('sine', 1318, 1318, 0.22, 0.16, 0.16);
+  }
+
+  /** Touching down again: a short, soft thump. */
+  land(): void {
+    this.tone('sine', 110, 42, 0.18, 0.4);
+    this.burst(0.12, 1400, 200, 'lowpass', 0.3);
+  }
+
   nearMiss(): void {
     this.burst(0.3, 600, 3200, 'bandpass', 0.22, 3);
   }

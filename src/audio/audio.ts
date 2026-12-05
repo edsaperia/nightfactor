@@ -139,6 +139,8 @@ export class GameAudio {
       else if (e.type === 'blocked' || e.type === 'edgeBump') sfx.blocked();
       else if (e.type === 'laneChange') sfx.lane();
       else if (e.type === 'nearMiss') sfx.nearMiss();
+      else if (e.type === 'jump') sfx.jump();
+      else if (e.type === 'land' && e.index === 0) sfx.land();
     }
   }
 

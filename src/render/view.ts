@@ -16,6 +16,7 @@ import { bikeDetail, generateBike, makeBikeEnvironment, setBikeEnvironment, type
 import { Bursts } from './bursts';
 import { currentPalette, hexNum, paletteVersion, primeColor, primeTier } from './colors';
 import { Obstacles } from './obstacles';
+import { rampColor, Ramps, RAMP_HEIGHT } from './ramps';
 import { bend, BEND_START, installBend, updateBend } from './bend';
 import { makeLabel } from './labels';
 import { Trail } from './trail';
@@ -131,9 +132,22 @@ const MORPH_TIME = 0.46;
 /** Smashed things burst in sparks of their own colour, not their prime's. */
 const WRECKAGE = new THREE.Color(1.0, 0.5, 0.14);
 
+/** How high a jumping bike flies above its lane at the top of the jump, metres. */
+const JUMP_HEIGHT = 1.7;
+/** How far into the jump (0..1) its jacket number ticks up. */
+const JUMP_TICK = 0.45;
+
 /** One bike of the formation as drawn. */
 interface Slot {
+  /** the prime whose machine this lane rides (a jumped bike keeps the machine it had) */
   prime: number;
+  /** the number it carries, and whether it got it from a jump ramp (until the next swipe) */
+  number: number;
+  jumped: boolean;
+  /** the number on its riders' jackets now: ticks up part way through a jump */
+  shown: number;
+  /** seconds since it left a jump ramp, or -1 on the ground */
+  jumpT: number;
   power: number;
   /** the pack's front bike (lights and trail are taken from it) */
   bike: Bike;
@@ -192,6 +206,8 @@ interface Rider {
   lean: number;
   /** how far apart from the pack's middle that put them last frame (metres) */
   apart: number;
+  /** what is on the back of their jacket now ("6*" for a jumped bike's number) */
+  jacket: string;
 }
 
 const REST: RiderPose = { lean: 0, sway: 0, twist: 0, head: 0, tilt: 0, nod: 0, fist: 0, pipe: 0 };
@@ -249,6 +265,7 @@ export class View {
   private glowTex = makeGlowTexture();
   private world!: World;
   private obstacles: Obstacles;
+  private ramps: Ramps;
   private bursts: Bursts;
   /** spare bike models, by prime */
   private bikePool = new Map<number, Bike[]>();
@@ -331,8 +348,9 @@ export class View {
 
     installBend();
     this.obstacles = new Obstacles(this.glowTex);
+    this.ramps = new Ramps(this.glowTex);
     this.bursts = new Bursts(this.glowTex);
-    this.scene.add(this.obstacles.group, this.bursts.group, this.wrecks.group);
+    this.scene.add(this.obstacles.group, this.ramps.group, this.bursts.group, this.wrecks.group);
     this.scene.add(this.headBeam, this.headBeam.target, this.tailGlow);
     this.beamPool = makeGroundGlow(this.glowTex, 0xfff0d8, 5, 16, 0.1);
     this.scene.add(this.beamPool);
@@ -469,7 +487,7 @@ export class View {
       else if (e.type === 'forcedOff') {
         this.shake = Math.max(this.shake, 0.6);
         this.lostPrimes.add(e.prime);
-        const slot = this.slots.find((sl) => sl.prime === e.prime);
+        const slot = this.slots.find((sl) => sl.number === e.prime);
         if (slot) this.bursts.spawn(slot.x, 1.0, state.dist, slot.color, 6, 0.35);
       }
       else if (e.type === 'nearMiss') this.fovKick = Math.max(this.fovKick, 1.2);
@@ -498,7 +516,7 @@ export class View {
         if (e.lostBike) this.lostPrimes.add(e.prime);
         // A rider that hits you goes down too.
         this.wipeOutRider(e.obstacle, e.obstacle.v, state);
-        const slot = this.slots.find((s) => s.prime === e.prime);
+        const slot = this.slots.find((s) => s.number === e.prime);
         const x = slot ? slot.x : this.laneToX(e.obstacle.lane);
         const c = primeColor(e.prime);
         this.bursts.spawn(x, 1.0, e.obstacle.d, c, e.lostBike ? 12 : 9, 0.5);
@@ -507,6 +525,21 @@ export class View {
         this.bursts.ring(x, e.obstacle.d, WRECKAGE, 5, 0.35);
         this.bursts.debris(x, 0.8, e.obstacle.d, c, e.lostBike ? 30 : 18, state.speed * 0.6, 0.15);
         this.bursts.debris(x, 0.6, e.obstacle.d, WRECKAGE, 14, state.speed * 0.9, 0.12);
+      } else if (e.type === 'jump') {
+        // Off the lip: each bike in the ramp's lane takes off, in a spray of the ramp's light.
+        const c = rampColor();
+        for (const b of e.bikes) {
+          const slot = this.slots[b.index];
+          if (!slot) continue;
+          slot.jumpT = 0;
+          this.bursts.spawn(slot.x, 0.6, e.ramp.d, c, 5, 0.3, { follow: true });
+          this.bursts.debris(slot.x, 0.9, e.ramp.d, c, 14, state.speed * 0.9, 0.06);
+        }
+        this.fovKick = Math.max(this.fovKick, 3);
+      } else if (e.type === 'land') {
+        const slot = this.slots[e.index];
+        this.shake = Math.max(this.shake, 0.3);
+        if (slot) this.bursts.debris(slot.x, 0.1, state.dist, SPARK, 12, state.speed * 0.4, 0.05);
       } else if (e.type === 'crash') {
         this.shake = 1.5;
         this.crashTime = state.time;
@@ -607,6 +640,9 @@ export class View {
     bike.setPose(REST);
     bike.group.rotation.z = 0;
     bike.group.scale.setScalar(bike.spec.scale);
+    // A jumped bike's number comes off its jacket before the model is used again.
+    const own = this.primeOfBike.get(bike) ?? 0;
+    if (own) bike.setJacket(String(own), primeColor(own));
     // A bike in an old palette's colours is not kept.
     if (this.bikeVersion.get(bike) !== paletteVersion()) {
       bike.dispose();
@@ -663,7 +699,7 @@ export class View {
       bike, ox: at.x, oz: at.z, pop, leave: -1, old: null, morph: 1,
       trail: this.takeTrail(primeColor(prime)), phase: Math.random() * 100,
       pose: { ...REST }, want: { ...REST }, shiftIn: Math.random() * 2, head,
-      lag: 0, lagSpeed: 0, hold: 0, lean: 0, apart: 0,
+      lag: 0, lagSpeed: 0, hold: 0, lean: 0, apart: 0, jacket: String(prime),
     };
   }
 
@@ -682,6 +718,7 @@ export class View {
         r.old.setAssembly(1);
         r.morph = 0;
         r.bike = this.getBike(prime);
+        r.jacket = String(prime);
         r.bike.setHead(r.head);
         r.bike.setAssembly(0);
         slot.root.add(r.bike.group);
@@ -709,7 +746,9 @@ export class View {
    * - a destroyed bike wipes out.
    */
   private syncFormation(state: SimState, leadX: number): boolean {
-    const key = state.factors.map((f) => `${f.p}^${f.e}`).join('.') + (state.facing > 0 ? '>' : '<');
+    const key = state.factors.map((f) => `${f.p}^${f.e}${f.jumpedFrom ? `j${f.jumpedFrom}` : ''}`).join('.') + (state.facing > 0 ? '>' : '<');
+    /** the machine a bike rides: a jumped bike keeps the one it had before the jump */
+    const machine = (f: { p: number; jumpedFrom?: number }) => f.jumpedFrom ?? f.p;
     if (key === this.formationKey) return false;
     this.formationKey = key;
     // Bikes caught part way through a lane change slide on from where they are drawn (their `settle`,
@@ -726,11 +765,11 @@ export class View {
 
     // First, bikes that are still in the formation keep their models (they may slide to a new lane).
     state.factors.forEach((f, i) => {
-      let kept = [...free].find((sl) => sl.prime === f.p);
+      let kept = [...free].find((sl) => sl.prime === machine(f));
       if (kept) free.delete(kept);
       else {
         // Was it just dropping back? Then it comes forward again.
-        const returning = this.leavers.findIndex((l) => l.slot.prime === f.p);
+        const returning = this.leavers.findIndex((l) => l.slot.prime === machine(f));
         if (returning >= 0) {
           kept = this.leavers[returning].slot;
           kept.pop = 1 - this.leavers[returning].t;
@@ -742,42 +781,46 @@ export class View {
       if (!kept) return;
       // (Its wander is added back on top of the settle, so take it out here or the bike would jump.)
       kept.settle = kept.x - kept.drift - targets[i];
-      this.setPack(kept, f.p, f.e, this.hitPrimes.has(f.p), state);
+      this.setPack(kept, machine(f), f.e, this.hitPrimes.has(f.p), state);
+      kept.number = f.p;
+      kept.jumped = f.jumpedFrom !== undefined;
       next[i] = kept;
     });
 
     state.factors.forEach((f, i) => {
       if (next[i]) return;
-      const color = primeColor(f.p);
+      const color = primeColor(machine(f));
       // Is there already a bike in this lane? Then it changes into the new one where it is.
       const here = [...free].find(
-        (sl) => !this.lostPrimes.has(sl.prime) && Math.abs(sl.x - targets[i]) < this.t.laneWidth * 0.5,
+        (sl) => !this.lostPrimes.has(sl.number) && Math.abs(sl.x - targets[i]) < this.t.laneWidth * 0.5,
       );
       let slot: Slot;
       if (here) {
         free.delete(here);
         slot = here;
-        this.setPack(slot, f.p, f.e, false, state);
+        this.setPack(slot, machine(f), f.e, false, state);
         slot.color = color;
         slot.settle = slot.x - slot.drift - targets[i];
         this.bursts.spawn(targets[i], 0.9, 0, color, 3.2, 0.26, { follow: true });
       } else {
         // An empty lane: a new bike rides up into it (the first bikes of a run are simply there).
         const parts = this.takeRoot();
-        const pack = Array.from({ length: f.e }, (_, k) => this.makeRider(parts, f.p, k, f.e, 1));
+        const pack = Array.from({ length: f.e }, (_, k) => this.makeRider(parts, machine(f), k, f.e, 1));
         slot = {
-          prime: f.p, power: f.e, bike: pack[0].bike, pack, color, settle: 0, pop: fresh ? 1 : 0, x: targets[i],
+          prime: machine(f), number: f.p, jumped: false, shown: f.p, jumpT: -1, power: f.e, bike: pack[0].bike, pack, color, settle: 0, pop: fresh ? 1 : 0, x: targets[i],
           phase: Math.random() * 100, drift: 0, calm: 0, lag: 0, lean: 0, ...parts,
         };
       }
       (slot.under.material as THREE.MeshBasicMaterial).color.copy(this.accent ?? color).multiplyScalar(0.4);
+      slot.number = f.p;
+      slot.jumped = f.jumpedFrom !== undefined;
       next[i] = slot;
     });
 
     // Whatever is left has no lane any more.
     let n = 0;
     for (const gone of free) {
-      if (this.lostPrimes.has(gone.prime) || !state.alive) this.wipeOutSlot(gone, state, n++ % 2 ? -1 : 1);
+      if (this.lostPrimes.has(gone.number) || !state.alive) this.wipeOutSlot(gone, state, n++ % 2 ? -1 : 1);
       else this.leavers.push({ slot: gone, t: 0 });
     }
     this.lostPrimes.clear();
@@ -1010,6 +1053,7 @@ export class View {
       // Bright only if there is a pack of yours in its lane right now, and it would hurt that pack.
       (o) => state.factors.some((f, i) => Math.abs(o.lane - (state.lead + state.facing * i)) < 0.5 && o.level >= f.p),
     );
+    this.ramps.update(state.ramps, dist, (r) => ({ x: this.laneToX(r.lane), y: this.lift(r.d) }), dt);
     this.wrecks.update(dist, dt, this.bursts, !state.alive, this.lift);
     this.bursts.update(dist, dt, this.lift);
     const rebuilt = this.syncFormation(state, leadLane);
@@ -1074,10 +1118,34 @@ export class View {
       // A new bike rides up from behind into its place.
       slot.pop = Math.min(1, slot.pop + dt / ARRIVE_TIME);
       const back = (1 - slot.pop) * (1 - slot.pop) * ARRIVE_FROM;
-      slot.root.position.set(slot.x, 0, back);
+      // Over a jump ramp: up the face, a flight in an arc, nose high then dipping to land.
+      let air = 0;
+      let airPitch = 0;
+      if (slot.jumpT >= 0) {
+        slot.jumpT += dt;
+        const u = slot.jumpT / Math.max(0.1, this.t.rampAirTime);
+        if (u >= 1) slot.jumpT = -1;
+        else {
+          air = RAMP_HEIGHT * (1 - u) + JUMP_HEIGHT * 4 * u * (1 - u);
+          airPitch = 0.32 * (1 - 2 * u) * Math.sin(Math.PI * Math.min(1, u * 1.4));
+        }
+      }
+      // The jacket number ticks up part way through the flight.
+      if (slot.jumpT < 0 || slot.jumpT >= JUMP_TICK * this.t.rampAirTime) slot.shown = slot.number;
+      const jacket = `${slot.shown}${slot.jumped && slot.shown === slot.number ? '*' : ''}`;
+      for (const r of slot.pack) {
+        if (r.jacket === jacket) continue;
+        r.jacket = jacket;
+        r.bike.setJacket(String(slot.shown), slot.color, jacket.endsWith('*') ? rampColor() : undefined);
+      }
+      // A jumped bike rides in a ring of the ramp's light until a swipe makes it primes again.
+      const underMat = slot.under.material as THREE.MeshBasicMaterial;
+      if (slot.jumped) underMat.color.copy(rampColor()).multiplyScalar(0.55 + 0.25 * Math.sin(this.time * 6 + slot.phase));
+      else underMat.color.copy(this.accent ?? slot.color).multiplyScalar(0.4);
+      slot.root.position.set(slot.x, air, back);
       slot.root.scale.setScalar(1);
       // Nose up on a climb, down on a descent.
-      slot.root.rotation.set(pitch, (slot.lean + driftLean) * 0.35, slot.lean + driftLean);
+      slot.root.rotation.set(pitch + airPitch, (slot.lean + driftLean) * 0.35, slot.lean + driftLean);
       slot.label.visible = false;
       const depth = this.ridePack(slot, state.speed, dt, dist, back, streak, alive);
       deepest = Math.max(deepest, depth);
