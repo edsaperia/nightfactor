@@ -21,6 +21,7 @@ Controls, one action per swipe:
 | up / down | arrows, W / S | score +1 / -1 |
 | up-left / up-right | Q / E | score +1, new bikes line up to that side of the lead bike |
 | down-left / down-right | Z / C | score -1, same |
+| pause button (beside the sound button) | Esc | pause and resume (Enter, Space or a tap on the card also resume) |
 
 The lead bike is the largest prime. It keeps its lane when the score changes; the others line up beside it, largest first.
 
