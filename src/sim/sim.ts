@@ -134,6 +134,10 @@ export interface AuxRoad {
   /** the level it starts on, and the level it ends up on (a branch may ramp; a joining road is level) */
   fromLevel: number;
   level: number;
+  /** a branch only: where its own joining road merges into it, and the lanes it has from there on */
+  joined?: { d: number; left: number; right: number };
+  /** a joining road only: the fork it belongs to, and the level the road arrived on there */
+  fork?: { d: number; level: number };
 }
 
 export interface Obstacle {
@@ -461,17 +465,22 @@ function planRoad(s: SimState, t: Tuning): void {
 /** The two branches of a fork, and the road each becomes after its merge. */
 export function forkBranches(f: Fork): Record<'left' | 'right', { road: RoadSegment; joined: RoadSegment; other: AuxRoad; joining: AuxRoad }> {
   const levelOf = (branch: 'left' | 'right') => (f.ramp === branch ? f.rampTo : f.level);
+  /** a branch's lanes once its joining road has merged in */
+  const widened = (branch: 'left' | 'right', left: number, right: number) => {
+    const join = f.joins[branch];
+    return { left: join.side < 0 ? left - join.lanes : left, right: join.side > 0 ? right + join.lanes : right };
+  };
   const make = (branch: 'left' | 'right', left: number, right: number, join: RoadJoin, otherLeft: number, otherRight: number) => {
     const level = levelOf(branch);
     const otherBranch = branch === 'left' ? 'right' : 'left';
-    const joinedLeft = join.side < 0 ? left - join.lanes : left;
-    const joinedRight = join.side > 0 ? right + join.lanes : right;
+    const { left: joinedLeft, right: joinedRight } = widened(branch, left, right);
     return {
       road: { d: f.d, left, right, level },
       joined: { d: f.joinD, left: joinedLeft, right: joinedRight, level },
       other: {
         kind: 'split' as const, d: f.d, left: otherLeft, right: otherRight,
         side: (branch === 'left' ? 1 : -1) as -1 | 1, fromLevel: f.level, level: levelOf(otherBranch),
+        joined: { d: f.joinD, ...widened(otherBranch, otherLeft, otherRight) },
       },
       joining: {
         kind: 'join' as const,
@@ -481,6 +490,7 @@ export function forkBranches(f: Fork): Record<'left' | 'right', { road: RoadSegm
         side: join.side,
         fromLevel: level,
         level,
+        fork: { d: f.d, level: f.level },
       },
     };
   };
@@ -496,22 +506,35 @@ export function headingFor(s: SimState): 'left' | 'right' {
 }
 
 /**
+ * The side roads a fork adds, the same whichever branch is taken: the other
+ * branch, and both branches' joining roads, yours first. Each joining road
+ * stays drawn until it is out of sight, so none appears or vanishes when the
+ * bikes change lane before the fork, or when they take it.
+ */
+function forkSideRoads(f: Fork, heading: 'left' | 'right'): AuxRoad[] {
+  const all = forkBranches(f);
+  return [all[heading].other, all[heading].joining, all[heading === 'left' ? 'right' : 'left'].joining];
+}
+
+/**
  * The road as it should be drawn: the stretches you are on (or, before a
  * fork, are lined up for), plus the side roads in view.
  */
 export function roadView(s: SimState): { road: RoadSegment[]; aux: AuxRoad[]; fork: Fork | null } {
   if (!s.fork) return { road: s.road, aux: s.aux, fork: null };
-  const b = forkBranches(s.fork)[headingFor(s)];
-  return { road: [...s.road, b.road, b.joined], aux: [...s.aux, b.other, b.joining], fork: s.fork };
+  const heading = headingFor(s);
+  const b = forkBranches(s.fork)[heading];
+  return { road: [...s.road, b.road, b.joined], aux: [...s.aux, ...forkSideRoads(s.fork, heading)], fork: s.fork };
 }
 
 /** The bikes have reached the fork: the branch the lead bike is on becomes the road. */
 function takeFork(s: SimState, events: SimEvent[]): void {
   const f = s.fork!;
-  const b = forkBranches(f)[headingFor(s)];
+  const heading = headingFor(s);
+  const b = forkBranches(f)[heading];
   s.fork = null;
   s.road.push(b.road, b.joined);
-  s.aux.push(b.other, b.joining);
+  s.aux.push(...forkSideRoads(f, heading));
   s.nextForkD = f.joinD + s.forkGap;
   // Things on the other branch carry on up it, out of reach.
   const stranded = (o: Obstacle) => o.d >= f.d - 3 && (o.lane < b.road.left - 0.5 || o.lane > b.road.right + 0.5);

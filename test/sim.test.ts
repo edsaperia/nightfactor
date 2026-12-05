@@ -449,7 +449,40 @@ describe('changing road', () => {
     expect(s.road.at(-1)).toMatchObject({ left: -1, right: 2, level: 1 });
     // Having taken the ramp, the bikes are on the level above.
     expect(roadAt(s, s.dist).level).toBe(1);
-    expect(s.aux.map((a) => a.kind)).toEqual(['split', 'join']);
+    expect(s.aux.map((a) => a.kind)).toEqual(['split', 'join', 'join']);
+  });
+
+  it('draws the same roads beyond a fork whichever branch the bikes are lined up for', () => {
+    // Ed, 2026-12-05: overpasses appeared and vanished on a lane change before a fork, because only
+    // the lined-up branch's joining road (one of them up on the ramp's level) was drawn.
+    const s = quiet(2);
+    s.fork = {
+      d: s.dist + 200, joinD: s.dist + 600, left: 0, right: 5, boundary: 2, level: 0, ramp: 'left', rampTo: 1,
+      joins: { left: { side: 1, lanes: 5 }, right: { side: -1, lanes: 4 } },
+    };
+    const f = s.fork;
+    // Every road beyond the fork, in one form whether it is drawn as yours or as a side road.
+    const drawn = (lead: number): string[] => {
+      s.lead = s.leadX = lead;
+      const v = roadView(s);
+      const mine = v.road.filter((r) => r.d >= f.d);
+      const out = [`branch ${mine[0].left}-${mine[0].right} L${mine[0].level} joined ${mine[1].left}-${mine[1].right}`];
+      for (const a of v.aux) {
+        if (a.kind === 'split') out.push(`branch ${a.left}-${a.right} L${a.level} joined ${a.joined?.left}-${a.joined?.right}`);
+        else out.push(`join ${a.left}-${a.right} L${a.level} at ${a.d} from ${a.side}`);
+      }
+      return out.sort();
+    };
+    const left = drawn(f.boundary);
+    const right = drawn(f.boundary + 1);
+    expect(left).toEqual(right);
+    // Both joining roads, one on each level.
+    expect(left.filter((r) => r.startsWith('join')).length).toBe(2);
+    // And once the fork is taken, the other branch's joining road stays drawn until it is out of sight.
+    s.lead = s.leadX = f.boundary + 1;
+    wait(s, 6);
+    expect(s.fork).not.toBe(f);
+    expect(s.aux.filter((a) => a.kind === 'join' && a.d === f.joinD).map((a) => a.level).sort()).toEqual([0, 1]);
   });
 
   it('works out both branches of a fork', () => {
