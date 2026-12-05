@@ -19,3 +19,13 @@ Names for the parts of the game, literal and stable, added as they are decided. 
 - **pause button**: the round button beside the sound button; Esc does the same.
 - **unevenness**: worn lane paint and irregular street furniture (`look.uneven`; 0 is perfectly regular).
 - **merge seam**: the barrier and hatching that keep a joining road closed until the rules open it.
+
+Camera (PR #14, `src/render/director.ts`):
+
+- **base rig**: the camera without the director: behind and above the bikes, following the road and keeping the formation in frame, with shake, the tilt and turn on a run across the lanes, the ramp tilt and the wipeout swing.
+- **camera director**: adds offsets to the base rig, scaled by the **cinematic** slider (`cinematic.amount`, 0 to 1; 0 is exactly the base rig).
+- **camera moods**: *raised*, *narrow*, *speed*, *grand*; rig settings blended over several seconds by the situation. The blend **holds** while something is close ahead in the lead bike's lane.
+- **big moves**: the **fork pull-back**, the **crane-up** (top of a climb) and the **punch-in** (big smash). They only start or grow while the road ahead of the formation is **clear**.
+- **hit-stop**: the game holding still for an instant. Every smash and hit already had one; a **big smash** adds a little more.
+- **wipeout shot**: the slow motion, slow circle round the wreck and **letterbox** bars after a wipeout.
+- **hand-held**: the faint slow wander of the camera and the fine vibration that rises with speed.

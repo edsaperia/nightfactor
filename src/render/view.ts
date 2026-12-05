@@ -16,10 +16,11 @@ import { bikeDetail, generateBike, makeBikeEnvironment, setBikeEnvironment, type
 import { Bursts } from './bursts';
 import { currentPalette, hexNum, paletteVersion, primeColor, primeTier } from './colors';
 import { Obstacles } from './obstacles';
-import { installBend, updateBend } from './bend';
+import { bend, BEND_START, installBend, updateBend } from './bend';
 import { makeLabel } from './labels';
 import { Trail } from './trail';
-import { cityLight, makeGlowTexture, makeGroundGlow, NO_REFLECT, roadElevation, sideRoadElevation, World } from './world';
+import { cityLight, LEVEL_HEIGHT, makeGlowTexture, makeGroundGlow, NO_REFLECT, roadElevation, sideRoadElevation, World } from './world';
+import { CameraDirector, cinematic } from './director';
 
 export const look = {
   bloomStrength: 0.42,
@@ -299,6 +300,11 @@ export class View {
   private camSwayA = 0;
   private camSwayB = 0;
   private camTurn = 0;
+  private camPos = new THREE.Vector3();
+  private camAim = new THREE.Vector3();
+  /** moves the camera with the situation and reacts to events (src/render/director.ts) */
+  readonly director = new CameraDirector();
+  private letterbox = document.getElementById('letterbox');
   private frameCount = 0;
   private frameTime = 0;
 
@@ -382,6 +388,7 @@ export class View {
     this.camRoad = this.laneToX((state.roadLeft + state.roadRight) / 2);
     this.camX = this.camRoad;
     this.camSwayA = this.camSwayB = this.camTurn = 0;
+    this.director.reset();
   }
 
   /** Sky, fog and light in the current palette's colours. */
@@ -455,6 +462,7 @@ export class View {
   private laneToX = (lane: number): number => (lane - this.roadCentre) * this.t.laneWidth;
 
   handle(events: readonly SimEvent[], state: SimState): void {
+    this.director.handle(events, state);
     for (const e of events) {
       if (e.type === 'edgeBump' || e.type === 'blocked') this.shake = Math.max(this.shake, 0.14);
       else if (e.type === 'squeeze') this.shake = Math.max(this.shake, 0.35);
@@ -938,6 +946,46 @@ export class View {
     }));
   }
 
+  /**
+   * The camera as drawn last frame, what the camera director is doing, and where the road's two
+   * edges land on screen 30 m ahead and 150 m ahead (about where obstacles become readable), in
+   * screen units: -1..1 across and up is in frame. For the debug console and automated checks.
+   */
+  cameraReport(state: SimState): {
+    position: number[]; fov: number; roll: number; aspect: number;
+    moods: Record<string, number>; holding: boolean; moves: Record<string, number>; offsets: Record<string, number>;
+    road: { ahead: number; left: number[]; right: number[]; inFrame: boolean }[];
+  } {
+    const cam = this.camera;
+    cam.updateMatrixWorld();
+    const road = [30, 150].map((ahead) => {
+      const edge = (lane: number) => {
+        const p = new THREE.Vector3(this.laneToX(lane), this.lift(state.dist + ahead), -ahead).applyMatrix4(cam.matrixWorldInverse);
+        // The distant road is curved in the vertex shaders: do the same here.
+        const depth = Math.max(0, -p.z - BEND_START);
+        p.x += bend.value.x * depth * depth;
+        p.y += bend.value.y * depth * depth;
+        p.applyMatrix4(cam.projectionMatrix);
+        return [Number(p.x.toFixed(3)), Number(p.y.toFixed(3))];
+      };
+      const left = edge(state.roadLeft - 0.5);
+      const right = edge(state.roadRight + 0.5);
+      const inFrame = [left, right].every(([x, y]) => Math.abs(x) <= 1 && Math.abs(y) <= 1);
+      return { ahead, left, right, inFrame };
+    });
+    return {
+      position: cam.position.toArray(),
+      fov: cam.fov,
+      roll: cam.rotation.z,
+      aspect: cam.aspect,
+      moods: { ...this.director.moodWeights },
+      holding: this.director.holding,
+      moves: this.director.moves,
+      offsets: { ...this.director.out },
+      road,
+    };
+  }
+
   /** @param alpha how far we are between the last two simulation steps, 0..1 */
   render(state: SimState, alpha: number, dt: number): void {
     const dist = state.prevDist + (state.dist - state.prevDist) * alpha;
@@ -1141,16 +1189,54 @@ export class View {
     this.swing += ((alive ? 0 : 1) - this.swing) * Math.min(1, dt * 1.6);
     const sw = this.swing;
     // On a ramp the camera sits back down the slope and looks up it (or the reverse).
-    this.camera.position.set(this.camX + sx + sw * 4.5, camY + sy + sw * 1.6 - this.slope * camZ, camZ - sw * 2.5);
+    const camPos = this.camPos.set(this.camX + sx + sw * 4.5, camY + sy + sw * 1.6 - this.slope * camZ, camZ - sw * 2.5);
     // Nearly straight down the road: turning or tilting with every lane change would swing the whole city.
-    this.camera.lookAt(
+    const aim = this.camAim.set(
       this.camX + this.camTurn - sw * 1.5,
       THREE.MathUtils.lerp(1.3, 1.7, tall) * (1 - sw * 0.6) + this.slope * 16 * (1 - sw),
       THREE.MathUtils.lerp(-16, -3, sw),
     );
-    this.camera.rotation.z += sway * CAMERA_ROLL;
     this.fovKick = Math.max(0, this.fovKick - dt * 6);
-    const fov = THREE.MathUtils.lerp(68, 84, tall) + speedK * 14 + this.fovKick;
+    let fov = THREE.MathUtils.lerp(68, 84, tall) + speedK * 14 + this.fovKick;
+    // The camera director's moods and moves, added to the rig above. At 0 nothing is added.
+    const fork = roads.fork;
+    const k = this.director.update(state, {
+      elevation: this.elevation, levelHeight: LEVEL_HEIGHT, slope: this.slope, speedK, camX: this.camX, dist, alive,
+      goreX: fork ? (fork.boundary + 0.5 - this.roadCentre) * this.t.laneWidth : null,
+    }, dt);
+    const amount = THREE.MathUtils.clamp(cinematic.amount, 0, 1);
+    if (amount > 0) {
+      camPos.x += k.x * amount;
+      camPos.y += k.y * amount;
+      camPos.z += k.z * amount;
+      aim.x += k.aimX * amount;
+      aim.y += k.aimY * amount;
+      aim.z += k.aimZ * amount;
+      fov += k.fov * amount;
+      if (k.orbit) {
+        // After a wipeout, circle slowly round the wreck.
+        const a = k.orbit * amount;
+        const dx = camPos.x - aim.x;
+        const dz = camPos.z - aim.z;
+        camPos.x = aim.x + dx * Math.cos(a) - dz * Math.sin(a);
+        camPos.z = aim.z + dx * Math.sin(a) + dz * Math.cos(a);
+      }
+    }
+    this.camera.position.copy(camPos);
+    this.camera.lookAt(aim);
+    this.camera.rotation.z += sway * CAMERA_ROLL;
+    if (amount > 0) {
+      this.camera.rotation.z += k.roll * amount;
+      this.camera.rotateX(k.pitch * amount);
+      this.camera.rotateY(k.yaw * amount);
+    }
+    if (this.letterbox) {
+      const bars = k.letterbox * amount;
+      if (bars > 0.002 || this.letterbox.style.display !== 'none') {
+        this.letterbox.style.display = bars > 0.002 ? 'block' : 'none';
+        this.letterbox.style.setProperty('--bars', (bars * cinematic.letterbox * 100).toFixed(2) + 'vh');
+      }
+    }
     if (Math.abs(fov - this.camera.fov) > 0.01) {
       this.camera.fov = fov;
       this.camera.updateProjectionMatrix();

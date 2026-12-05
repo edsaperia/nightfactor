@@ -10,6 +10,7 @@ import { cityLook } from './render/city';
 import { setPalette } from './render/colors';
 import { PaletteChooser, PALETTES, paletteById } from './render/palettes';
 import { look, View } from './render/view';
+import { cinematic, smashWeight, type RigSettings } from './render/director';
 import { createState, resetScore, step, STEP, type SimState } from './sim/sim';
 import { tuning } from './sim/tuning';
 import { Tutorial } from './tutorial';
@@ -204,6 +205,8 @@ let slowMo = 0;
 /** the slowest it gets (fraction of full speed), and how long the return to full speed takes */
 let slowFloor = 0.25;
 let slowRamp = 0.5;
+/** when the last big-smash hit-stop began (ms): never two within half a second */
+let lastBigStop = -Infinity;
 function slow(seconds: number, floor: number): void {
   if (seconds < slowMo) return;
   slowMo = seconds;
@@ -249,13 +252,22 @@ function frame(now: number): void {
         // A beat of stillness, then the wreckage flies in slow motion. Bigger things, longer.
         freeze = Math.max(freeze, 0.05 + 0.03 * e.obstacle.size);
         slow(0.28 + 0.14 * e.obstacle.size, 0.3);
+        // A big smash holds still a moment longer (the camera director's hit-stop), never twice in half a second.
+        const big = smashWeight(e, state);
+        const amount = Math.min(1, Math.max(0, cinematic.amount));
+        if (big > 0 && amount > 0 && now - lastBigStop > 500) {
+          lastBigStop = now;
+          freeze += amount * (cinematic.hitStopMin + (cinematic.hitStopMax - cinematic.hitStopMin) * big);
+        }
       } else if (e.type === 'hit') {
         freeze = Math.max(freeze, 0.12);
         slow(0.7, 0.22);
       } else if (e.type === 'crash') {
         crashedAt = state.time;
         freeze = Math.max(freeze, 0.16);
-        slow(2.0, 0.16);
+        // The run is over: the wipeout shot plays slower and longer as the cinematic amount rises.
+        const amount = Math.min(1, Math.max(0, cinematic.amount));
+        slow(2.0 + 0.6 * amount, 0.16 - 0.04 * amount);
       }
     }
     acc -= STEP;
@@ -288,6 +300,11 @@ requestAnimationFrame(frame);
   get bikes() {
     return view.drawnBikes(state);
   },
+  /** the camera as drawn last frame, and what the camera director is doing */
+  get camera() {
+    return view.cameraReport(state);
+  },
+  cinematic,
   /** the renderer, for automated checks that measure the scenery */
   view,
   tuning,
@@ -345,6 +362,39 @@ async function openPanel(): Promise<void> {
       palettePinned = true;
       restart();
     });
+  // The camera director (src/render/director.ts): 0 is the plain camera.
+  const cam = gui.addFolder('Camera');
+  cam.add(cinematic, 'amount', 0, 1, 0.05).name('cinematic');
+  cam.add(cinematic, 'handheld', 0, 3, 0.05);
+  cam.add(cinematic, 'wanderMetres', 0, 0.2, 0.005);
+  cam.add(cinematic, 'wanderDegrees', 0, 2, 0.05);
+  cam.add(cinematic, 'vibrationMetres', 0, 0.06, 0.002);
+  cam.add(cinematic, 'blendTime', 0.2, 8, 0.1);
+  cam.add(cinematic, 'holdSeconds', 0, 3, 0.05);
+  cam.add(cinematic, 'safeSeconds', 0, 3, 0.05);
+  cam.add(cinematic, 'forceMood', ['', 'raised', 'narrow', 'speed', 'grand', 'all']);
+  const rigs: [string, RigSettings][] = [
+    ...Object.entries(cinematic.moods).map(([name, r]): [string, RigSettings] => [`mood: ${name}`, r]),
+    ['fork pull-back', cinematic.fork], ['crane-up', cinematic.crane], ['punch-in', cinematic.punch],
+  ];
+  for (const [name, target] of rigs) {
+    const f = cam.addFolder(name);
+    f.add(target, 'height', -4, 8, 0.05);
+    f.add(target, 'back', -4, 8, 0.05);
+    f.add(target, 'side', -3, 3, 0.05);
+    f.add(target, 'lookY', -3, 3, 0.05);
+    f.add(target, 'lookAhead', -20, 40, 0.5);
+    f.add(target, 'fov', -15, 15, 0.5);
+    f.add(target, 'tilt', -8, 8, 0.1);
+    f.close();
+  }
+  cam.add(cinematic, 'forkBank', 0, 10, 0.1);
+  cam.add(cinematic, 'craneTime', 0.5, 5, 0.1);
+  cam.add(cinematic, 'bigSmash', 0, 1, 0.05);
+  cam.add(cinematic, 'hitStopMin', 0, 0.2, 0.005);
+  cam.add(cinematic, 'hitStopMax', 0, 0.2, 0.005);
+  cam.add(cinematic, 'orbitSpeed', 0, 1, 0.01);
+  cam.add(cinematic, 'letterbox', 0, 0.25, 0.01);
 }
 if (location.hash === '#debug') void openPanel();
 window.addEventListener('keydown', (e) => {
