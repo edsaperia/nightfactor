@@ -551,12 +551,12 @@ float lightLevel(float b) {
 
   /**
    * Match the drawn obstacles to the ones the simulation currently has.
-   * @param place where an obstacle sits: across the road, and how high (side roads climb)
+   * @param place where an obstacle sits: across the road, and how high (side roads climb), or hidden (on a road that has gone out of sight)
    */
   update(
     obstacles: readonly Obstacle[],
     dist: number,
-    place: (o: Obstacle) => { x: number; y: number },
+    place: (o: Obstacle) => { x: number; y: number; hidden?: boolean },
     dt: number,
     danger: (o: Obstacle) => boolean = () => true,
   ): void {
@@ -588,6 +588,7 @@ float lightLevel(float b) {
       }
       const at = place(o);
       v.group.position.set(at.x, at.y, -(o.d - dist));
+      v.group.visible = !at.hidden;
       // Built large, but never wider than its lane.
       if (o.kind !== 'rider') v.group.scale.set(Math.min(OBSTACLE_SCALE, 1.14 / OBSTACLE_SHAPE[o.kind].halfWidth), OBSTACLE_SCALE, OBSTACLE_SCALE);
       const flicker = v.model?.flickers ? 0.85 + 0.15 * Math.sin(t * 13 + v.phase) * Math.sin(t * 7.3 + v.phase * 2) : 1;
@@ -621,7 +622,7 @@ float lightLevel(float b) {
 
     // Real lights go to whatever lit thing is nearest the bikes.
     const nearest = [...this.live.values()]
-      .filter((v) => v.model && v.group.position.z < 8 && v.group.position.z > -90)
+      .filter((v) => v.model && v.group.visible && v.group.position.z < 8 && v.group.position.z > -90)
       .sort((a, b) => Math.abs(a.group.position.z) - Math.abs(b.group.position.z));
     for (let i = 0; i < this.lights.length; i++) {
       const light = this.lights[i];

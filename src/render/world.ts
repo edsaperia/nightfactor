@@ -11,6 +11,7 @@ import { makeSigns, type SignSet } from './signs';
 import { currentPalette, hexNum, paletteVersion } from './colors';
 import { City } from './city';
 import { RAMP_LENGTH, RAMP_START, roadElevation, sideRoadElevation } from './elevation';
+import { AWAY_CLEAR, awayDistance, awayGone, awayShare, AWAY_START } from './curveAway';
 import { itemHash, itemSigned, lampGlow, lampLook, MARKING_GLSL, NEON_GLSL, placeRecycled } from './uneven';
 
 /** Things on this layer are left out of the wet-road reflection (the road itself, light patches, labels). */
@@ -366,9 +367,18 @@ export class World {
               // No road here, or no barrier on this side of it (a fork is open on that side).
               if (vEdgeOn < 0.5 || abs(vEdgeOn - (uSide < 0.0 ? 0.9 : 0.8)) < 0.04 || abs(vEdgeOn - 0.7) < 0.04) discard;
               // Where the road suddenly changes width, the edge jumps sideways: never draw a barrier across the lanes.
+              // A jump is a sideways move much bigger than in the stretches either side of it; a road bending
+              // away (curveAway.ts) moves its edges sideways steadily, and keeps its barriers.
+              vec4 eP = roadEdges(vEdgeD - 15.0);
               vec4 eA = roadEdges(vEdgeD - 5.0);
               vec4 eB = roadEdges(vEdgeD + 5.0);
-              if (abs(uSide < 0.0 ? eA.x - eB.x : eA.y - eB.y) > 1.2 || min(eA.a, eB.a) < 0.5) discard;`}${options.seam === 'yield' ? `
+              vec4 eN = roadEdges(vEdgeD + 15.0);
+              vec4 moved = vec4(eB.x - eA.x, eB.y - eA.y, eA.x - eP.x, eA.y - eP.y);
+              vec2 movedAfter = vec2(eN.x - eB.x, eN.y - eB.y);
+              float jump = uSide < 0.0
+                ? abs(moved.x) - max(abs(moved.z), abs(movedAfter.x))
+                : abs(moved.y) - max(abs(moved.w), abs(movedAfter.y));
+              if (jump > 1.2 || min(eA.a, eB.a) < 0.5) discard;`}${options.seam === 'yield' ? `
               // The last stretch of a merge's seam belongs to its end piece.
               if (uSeam.x == uSide && vEdgeD > uSeam.y - ${SEAM_END.toFixed(1)} && vEdgeD < uSeam.y + 6.0) discard;` : ''}`)
             .replace('#include <map_fragment>', options.dashed
@@ -489,8 +499,9 @@ export class World {
             }
             #include <opaque_fragment>`);
       };
-      // Side roads drift outward, so their surface is cut from a wider sheet.
-      const roadWidth = fullWidth + (main ? 0 : 30);
+      // Side roads drift outward, and the branch you did not take bends right out of the corridor
+      // (curveAway.ts), so their surface is cut from a sheet wide enough to reach beyond the near towers.
+      const roadWidth = main ? fullWidth : fullWidth * 3 + AWAY_CLEAR * 2 + 10;
       const road = new THREE.Mesh(new THREE.PlaneGeometry(roadWidth, this.roadLength, Math.ceil(roadWidth / ACROSS), ALONG), roadMat);
       road.layers.set(NO_REFLECT);
       road.rotation.x = -Math.PI / 2;
@@ -762,13 +773,15 @@ export class World {
     strip: Strip,
     dist: number,
     at: (D: number) => { left: number; right: number; rise: number; drift: number; open?: number } | null,
-  ): void {
+  ): number {
     const centre = (this.laneCount - 1) / 2 + this.laneOrigin;
     const half = THREE.DataUtils.toHalfFloat;
+    let drawn = 0;
     for (let i = 0; i < EDGE_SAMPLES; i++) {
       const D = dist - EDGE_BEHIND + (i / (EDGE_SAMPLES - 1)) * EDGE_SPAN;
       const r = at(D);
       const o = i * 4;
+      if (r) drawn++;
       strip.data[o] = half(r ? (r.left - 0.5 - centre) * this.t.laneWidth + r.drift : 0);
       strip.data[o + 1] = half(r ? (r.right + 0.5 - centre) * this.t.laneWidth + r.drift : 0);
       strip.data[o + 2] = half(r ? r.rise : 0);
@@ -777,6 +790,7 @@ export class World {
     }
     strip.edges.tEdges.value.needsUpdate = true;
     strip.edges.uEdgeDist.value = dist;
+    return drawn;
   }
 
   /** Lane number of the leftmost lane of the corridor (set by the view for each run). */
@@ -789,6 +803,89 @@ export class World {
    */
   private furniture: { fork: Fork; w: number } | null = null;
   private lastUpdate = -1;
+
+  /**
+   * The branch you did not take bends away and ends behind the towers (curveAway.ts). Before the fork, lining up
+   * for the other branch swaps which branch that is; the bend glides across, as the furniture does, so nothing
+   * jumps. `w` is how far it has gone towards the right-hand branch being yours (0 left, 1 right).
+   */
+  private awayGlide: { d: number; w: number } | null = null;
+  private lastAwayUpdate = -1;
+  /**
+   * For the fork whose branches are in view: which branch is yours, how much of its bend each branch is
+   * making (1 for the one you did not take, once any glide is over) and how far sideways each has to go.
+   */
+  private leaving: {
+    d: number;
+    mine: 'left' | 'right';
+    share: Record<'left' | 'right', number>;
+    reach: Record<'left' | 'right', number>;
+    road: readonly RoadSegment[];
+  } | null = null;
+
+  /** Work out, for this frame, how the branches of the fork in view bend away. */
+  private planAway(view: { road: readonly RoadSegment[]; aux: readonly AuxRoad[] }, now: number): void {
+    const dt = this.lastAwayUpdate < 0 ? 0 : Math.min(0.1, Math.max(0, now - this.lastAwayUpdate));
+    this.lastAwayUpdate = now;
+    let split: AuxRoad | undefined;
+    for (const a of view.aux) if (a.kind === 'split' && (!split || a.d > split.d)) split = a;
+    if (!split) {
+      this.awayGlide = null;
+      this.leaving = null;
+      return;
+    }
+    // The other branch is on this side of yours.
+    const mine = split.side > 0 ? 'left' : 'right';
+    const theirs = mine === 'left' ? 'right' : 'left';
+    const target = mine === 'right' ? 1 : 0;
+    let g = this.awayGlide;
+    if (!g || g.d !== split.d) g = this.awayGlide = { d: split.d, w: target };
+    g.w = target > g.w ? Math.min(target, g.w + dt / FURNITURE_GLIDE) : Math.max(target, g.w - dt / FURNITURE_GLIDE);
+    const w = THREE.MathUtils.smoothstep(g.w, 0, 1);
+    // How far each branch must go, from its widest (once its own joining road is in): the same whichever draws it.
+    const centre = (this.laneCount - 1) / 2 + this.laneOrigin;
+    const reachOf = (lanes: { left: number; right: number }, side: -1 | 1) =>
+      awayDistance((lanes.left - 0.5 - centre) * this.t.laneWidth, (lanes.right + 0.5 - centre) * this.t.laneWidth, side, this.roadHalfWidth);
+    const joinD = split.joined?.d;
+    const yours = view.road.find((r) => r.d === joinD) ?? view.road[view.road.length - 1];
+    const reach = { left: 0, right: 0 };
+    reach[mine] = reachOf(yours, mine === 'left' ? -1 : 1);
+    reach[theirs] = reachOf(split.joined ?? split, split.side);
+    this.leaving = { d: split.d, mine, share: { left: w, right: 1 - w }, reach, road: view.road };
+  }
+
+  /** Whether a joining road is the one that merges into your road (the other merges into the branch you did not take). */
+  private joinsYours(a: AuxRoad, road: readonly RoadSegment[]): boolean {
+    const wide = road.find((r) => r.d === a.d);
+    return !!wide && wide.level === a.level && a.left >= wide.left && a.right <= wide.right;
+  }
+
+  /** How far one branch of the fork in view is drawn sideways D metres along, or null where it has gone out of sight. */
+  private branchShift(branch: 'left' | 'right', D: number): number | null {
+    const L = this.leaving!;
+    const x = D - L.d;
+    if (x <= AWAY_START) return 0;
+    const share = L.share[branch];
+    if (share > 0.5 && awayGone(x)) return null;
+    return share * L.reach[branch] * awayShare(x) * (branch === 'left' ? -1 : 1);
+  }
+
+  /**
+   * How far sideways side road `a` is drawn D metres along as it bends away, or null where it has gone
+   * out of sight behind the towers. Things on the branch you did not take follow it (view.ts).
+   */
+  awayShift(a: AuxRoad, D: number): number | null {
+    const forkD = a.kind === 'split' ? a.d : a.fork?.d;
+    if (forkD === undefined || D - forkD <= AWAY_START) return 0;
+    const L = this.leaving;
+    if (!L || L.d !== forkD) {
+      // That fork's branch not taken is long gone, out of sight; only the road into yours is still drawn.
+      return a.kind === 'join' && this.joinsYours(a, L?.road ?? []) ? 0 : null;
+    }
+    const theirs = L.mine === 'left' ? 'right' : 'left';
+    const branch = a.kind === 'split' ? theirs : this.joinsYours(a, L.road) ? L.mine : theirs;
+    return this.branchShift(branch, D);
+  }
 
   /** The street furniture's height D metres along (relative to the bikes), gliding between a fork's branches. */
   private furnitureLift(view: { road: readonly RoadSegment[]; aux: readonly AuxRoad[]; fork: Fork | null }, here: number, now: number): (D: number) => number {
@@ -833,6 +930,8 @@ export class World {
     const lift = (D: number) => roadElevation(view.road, D, view.aux) - here;
     const now = performance.now() / 1000;
     const standLift = this.furnitureLift(view, here, now);
+    this.planAway(view, now);
+    const leaving = this.leaving;
     // The road you are on, changing width where it forks and merges, and climbing or dropping on ramps.
     // Just after a fork there is no barrier between your branch and the other. A road coming in to merge
     // stays behind your barrier until the merge opens, where the barrier slopes down to the road.
@@ -844,15 +943,13 @@ export class World {
       for (const a of view.aux) {
         if (a.kind === 'split' && D >= a.d - 6 && D < a.d + OPEN_AFTER_FORK) open |= a.side < 0 ? 1 : 2;
       }
-      return { left: seg.left, right: seg.right, rise: lift(D), drift: 0, open };
+      // Your own branch bends only for a moment: while the bend glides across after lining up for the other one.
+      const drift = leaving && D > leaving.d ? this.branchShift(leaving.mine, D) ?? 0 : 0;
+      return { left: seg.left, right: seg.right, rise: lift(D), drift, open };
     });
     const main = this.strips[0];
     // The road that merges into yours (at a fork both branches' joining roads are drawn): it ends where your road widens over it.
-    const joining = view.aux.find((a) => {
-      if (a.kind !== 'join' || a.d <= dist - EDGE_BEHIND) return false;
-      const wide = view.road.find((r) => r.d === a.d);
-      return !!wide && wide.level === a.level && a.left >= wide.left && a.right <= wide.right;
-    });
+    const joining = view.aux.find((a) => a.kind === 'join' && a.d > dist - EDGE_BEHIND && this.joinsYours(a, view.road));
     main.seam.uSeam.value.set(joining ? joining.side : 0, joining ? joining.d : -1e6);
     if (main.seamEnd && joining) {
       main.seamEnd.barrier.position.x = joining.side * 0.25;
@@ -871,7 +968,7 @@ export class World {
       for (const m of strip.meshes) m.visible = !!a;
       if (!a) continue;
       strip.seam.uSeam.value.set(a.kind === 'join' ? -a.side : 0, a.kind === 'join' ? a.d : -1e6);
-      this.bake(strip, dist, (D) => {
+      const drawn = this.bake(strip, dist, (D) => {
         const x = a.kind === 'split' ? D - a.d : a.d - D;
         if (x < 0) return null;
         // A joining road on the level the road arrived at its fork begins only where the ramp branch has left
@@ -879,13 +976,18 @@ export class World {
         if (a.kind === 'join' && a.fork && a.level === a.fork.level && D < a.fork.d + RAMP_START + RAMP_LENGTH / 2) return null;
         // A branch widens where its own joining road has merged into it.
         const wide = a.kind === 'split' && a.joined && D >= a.joined.d ? a.joined : a;
-        // A branch parts from yours by height alone; a merging road slides in from the side on your level.
-        const drift = a.kind === 'join' ? joinDrift(x) * a.side : 0;
+        // A branch parts from yours by height, then bends away and ends out of sight behind the towers; its
+        // joining road goes with it. A road merging into yours slides in from the side on your level.
+        const away = this.awayShift(a, D);
+        if (away === null) return null;
+        const drift = (a.kind === 'join' ? joinDrift(x) * a.side : 0) + away;
         // Its barrier on the side nearest your road is left off while the two run together.
         const beside = a.kind === 'split' ? x < OPEN_AFTER_FORK : x < JOIN_OPEN;
         const open = beside ? (a.side < 0 ? 2 : 1) : 0;
         return { left: wide.left, right: wide.right, rise: sideRoadElevation(a, D) - here, drift, open };
       });
+      // Nothing of it left in view (it has bent away behind the towers): not drawn at all.
+      if (!drawn) for (const m of strip.meshes) m.visible = false;
     }
     const centre = (this.laneCount - 1) / 2 + this.laneOrigin;
     if (view.fork) this.gore.uGore.value.set((view.fork.boundary + 0.5 - centre) * this.t.laneWidth, view.fork.d);
