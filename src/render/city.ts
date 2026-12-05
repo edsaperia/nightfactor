@@ -20,7 +20,7 @@ import * as THREE from 'three';
 import { makeRng, pick, range, chance, int, type Rng } from '../sim/rng';
 import { applyBend } from './bend';
 import type { SignSet } from './signs';
-import { palette } from './world';
+import { currentPalette, hexNum } from './colors';
 
 /** Window cells: one column is this wide and one floor this tall, in metres. */
 const CELL = 2.0;
@@ -48,14 +48,14 @@ type Style = (typeof STYLES)[number];
 /** How often each style is picked: mostly windows and bands of lit floors, fins and dark glass for contrast. */
 const STYLE_WEIGHTS: readonly Style[] = ['grid', 'grid', 'grid', 'ribbon', 'ribbon', 'fins', 'sparse'];
 
-/** The facade tints the old skyline had, kept: warm, ice blue, pink, cream, violet. */
-const TINTS = [0xffc98a, 0x9fe8ff, 0xff7ad9, 0xfff1c4, 0x8f7bff];
+/** The facade tints: the current palette's window colours. */
+const tints = () => currentPalette().windows.map(hexNum);
+/** Neon for edges, strips and bands: the palette's neon, and its streetlight colour. */
+const neonColours = () => [...currentPalette().neon, currentPalette().sodium].map(hexNum);
 /**
- * Neon for edges, strips and bands: the palette's colours plus the neon already in use on the signs.
- * A function, because world.ts (which owns the palette) imports this file.
+ * Structure: dark steel, a shade lighter than the night so silhouettes read.
+ * Set from the palette when a city is built (the builders copy them into the meshes).
  */
-const neonColours = () => [palette.cyan, palette.magenta, 0xffd23a, 0xff3b30, 0x7dff5a, 0xb388ff, palette.sodium];
-/** Structure: dark steel, a shade lighter than the night so silhouettes read. */
 const STEEL = new THREE.Color(0x14121c);
 const ROOF = new THREE.Color(0x0a0810);
 const BEACON = new THREE.Color(3, 0.25, 0.2);
@@ -417,7 +417,7 @@ function makeFacadeTexture(style: Style, seed: number): THREE.Texture {
   g.fillRect(0, 0, c.width, c.height);
   const r = makeRng(seed);
   const lights = ['#fff3dc', '#ffe6c0', '#e4f8ff', '#fff3dc', '#ffe4f6'];
-  const accents = ['#9fe8ff', '#ff7ad9', '#ffc98a', '#8f7bff'];
+  const accents = currentPalette().windows;
   const light = () => (chance(r, 0.9) ? pick(r, lights) : pick(r, accents));
   const P = TEX_PX;
   /** Unlit glass: faint, but enough that the grid of windows reads. */
@@ -534,7 +534,7 @@ class TowerMaker {
 
   skin(): Skin {
     const r = this.r;
-    const tint = new THREE.Color(pick(r, TINTS)).lerp(new THREE.Color(1, 1, 1), range(r, 0.05, 0.3));
+    const tint = new THREE.Color(pick(r, tints())).lerp(new THREE.Color(1, 1, 1), range(r, 0.05, 0.3));
     tint.multiplyScalar(this.d.facade * range(r, 0.8, 1.1));
     return { style: pick(r, STYLE_WEIGHTS), tint, u: int(r, 0, TEX_COLS) / TEX_COLS, v: int(r, 0, TEX_ROWS) / TEX_ROWS };
   }
@@ -899,6 +899,8 @@ export class City {
 
   constructor(roadHalfWidth: number, signs: SignSet, signGeo: THREE.PlaneGeometry) {
     const r = makeRng(CITY_SEED);
+    STEEL.set(hexNum(currentPalette().steel));
+    ROOF.set(hexNum(currentPalette().roof));
     const textures = new Map(STYLES.map((s, i) => [s, makeFacadeTexture(s, 11 + i * 13)]));
 
     const build = (spec: LayerSpec, fill: (B: Builder, layer: Layer) => void) => {

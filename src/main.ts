@@ -7,6 +7,8 @@ import { Hud } from './hud';
 import { attachKeyboard, attachSwipe, IntentQueue } from './input/input';
 import { bikeDetail } from './render/bike';
 import { cityLook } from './render/city';
+import { setPalette } from './render/colors';
+import { PaletteChooser, PALETTES, paletteById } from './render/palettes';
 import { look, View } from './render/view';
 import { createState, resetScore, step, STEP, type SimState } from './sim/sim';
 import { tuning } from './sim/tuning';
@@ -50,6 +52,13 @@ if (params.has('quality')) {
   look.quality = Number(params.get('quality'));
   look.autoQuality = false;
 }
+
+// One palette per run: the first is always Ink and vermilion, and each restart
+// after a wipeout picks another. ?palette=steel (or the debug panel) pins one.
+const chooser = new PaletteChooser();
+let palettePinned = paletteById(params.get('palette') ?? '') !== undefined;
+look.palette = palettePinned ? params.get('palette')! : chooser.next();
+setPalette(look.palette);
 
 let state: SimState = createState(Number(params.get('seed')) || newSeed(), tuning);
 const skip = Number(params.get('skip')) || 0;
@@ -169,6 +178,8 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('blur', pause);
 
 function restart(): void {
+  if (!palettePinned) look.palette = chooser.next();
+  setPalette(look.palette);
   state = createState(newSeed(), tuning);
   crashedAt = -1;
   view.reset(state);
@@ -325,6 +336,15 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'vignette', 0, 2, 0.05);
   looks.add(look, 'grain', 0, 3, 0.1);
   looks.add(look, 'quality', 0, 3, 1).listen();
+  // Choosing a palette pins it (as ?palette= does) and starts a fresh run in it.
+  looks
+    .add(look, 'palette', Object.fromEntries(PALETTES.map((p) => [p.name, p.id])))
+    .name('palette (restarts)')
+    .listen()
+    .onChange(() => {
+      palettePinned = true;
+      restart();
+    });
 }
 if (location.hash === '#debug') void openPanel();
 window.addEventListener('keydown', (e) => {

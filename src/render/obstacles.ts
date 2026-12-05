@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import { obstacleHeight, OBSTACLE_SCALE, OBSTACLE_SHAPE, stackHeight, type Obstacle, type ObstacleKind } from '../sim/sim';
 import { makeRng, pick, range } from '../sim/rng';
 import { generateBike, type Bike } from './bike';
-import { primeColor, primeTier } from './colors';
+import { currentPalette, paletteVersion, primeColor, primeTier } from './colors';
 import { makeLabel, setHologram } from './labels';
 import { makeGroundGlow } from './world';
 
@@ -120,9 +120,11 @@ function makeAdTexture(): THREE.Texture {
   c.height = 384;
   const g = c.getContext('2d')!;
   const grad = g.createLinearGradient(0, 0, 0, 384);
-  grad.addColorStop(0, '#ff2bd6');
-  grad.addColorStop(0.55, '#5a2bff');
-  grad.addColorStop(1, '#00e5ff');
+  // In the palette's neon.
+  const neon = currentPalette().neon;
+  grad.addColorStop(0, neon[0]);
+  grad.addColorStop(0.55, neon[neon.length - 1]);
+  grad.addColorStop(1, neon[1]);
   g.fillStyle = grad;
   g.fillRect(0, 0, 128, 384);
   g.fillStyle = 'rgba(8,4,20,0.82)';
@@ -177,6 +179,8 @@ export class Obstacles {
   readonly group = new THREE.Group();
   private spare = new Map<ObstacleKind, Visual[]>();
   private spareBikes = new Map<number, Bike[]>();
+  /** which palette each rider's bike was built in */
+  private bikeVersion = new WeakMap<Bike, number>();
   private live = new Map<number, Visual>();
   private lights: THREE.PointLight[] = [];
   private time = { value: 0 };
@@ -576,16 +580,28 @@ export class Obstacles {
     const spare = this.spareBikes.get(prime);
     if (spare?.length) return spare.pop()!;
     // The same machine you would ride for this prime, blacked out.
-    return generateBike(prime, { tier: primeTier(prime), neonColor: primeColor(prime).getHex(), hostile: true });
+    const bike = generateBike(prime, { tier: primeTier(prime), neonColor: primeColor(prime).getHex(), hostile: true });
+    this.bikeVersion.set(bike, paletteVersion());
+    return bike;
+  }
+
+  /** The palette changed (between runs): forget riders' bikes in the old colours, and repaint the billboard. */
+  repaint(): void {
+    for (const list of this.spareBikes.values()) list.forEach((b) => b.dispose());
+    this.spareBikes.clear();
+    this.advert.map?.dispose();
+    this.advert.map = makeAdTexture();
   }
 
   private release(v: Visual): void {
     v.group.visible = false;
     if (v.bike && v.bikeHolder) {
       v.bikeHolder.remove(v.bike.group);
-      const list = this.spareBikes.get(v.level) ?? [];
-      list.push(v.bike);
-      this.spareBikes.set(v.level, list);
+      if (this.bikeVersion.get(v.bike) === paletteVersion()) {
+        const list = this.spareBikes.get(v.level) ?? [];
+        list.push(v.bike);
+        this.spareBikes.set(v.level, list);
+      } else v.bike.dispose();
       v.bike = null;
     }
     v.level = 0;
