@@ -1,5 +1,6 @@
 /** Number labels that float over bikes and barrels. Textures are cached. */
 import * as THREE from 'three';
+import { numberFont, onNumberFontReady } from './font';
 
 const cache = new Map<string, THREE.Texture>();
 const SUPERSCRIPT = '⁰¹²³⁴⁵⁶⁷⁸⁹';
@@ -17,11 +18,24 @@ export function labelTexture(text: string, glow: THREE.Color): THREE.Texture {
   const c = document.createElement('canvas');
   c.width = 256;
   c.height = 128;
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cache.set(key, tex);
+  drawLabel(c, text, glow);
+  onNumberFontReady(() => {
+    drawLabel(c, text, glow);
+    tex.needsUpdate = true;
+  });
+  return tex;
+}
+
+function drawLabel(c: HTMLCanvasElement, text: string, glow: THREE.Color): void {
   const g = c.getContext('2d')!;
+  g.clearRect(0, 0, c.width, c.height);
   const match = /^(\d+)(\D*)$/.exec(text);
   const base = match ? match[1] : text;
   const power = match ? [...match[2]].map((ch) => SUPERSCRIPT.indexOf(ch)).join('') : '';
-  const font = (px: number) => `700 ${px}px ui-monospace, 'SF Mono', Menlo, Consolas, monospace`;
+  const font = numberFont;
 
   let basePx = 96;
   g.font = font(basePx);
@@ -55,11 +69,6 @@ export function labelTexture(text: string, glow: THREE.Color): THREE.Texture {
   };
   draw(base, basePx, left, 70);
   if (power) draw(power, powerPx, left + bw + 4, 38);
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  cache.set(key, tex);
-  return tex;
 }
 
 /** A hologram number: glowing digits in the given colour, broken by scan lines. */
@@ -71,12 +80,25 @@ export function hologramTexture(text: string, color: THREE.Color, whiten = 0.5):
   const c = document.createElement('canvas');
   c.width = 256;
   c.height = 128;
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cache.set(key, tex);
+  drawHologram(c, text, color, whiten);
+  onNumberFontReady(() => {
+    drawHologram(c, text, color, whiten);
+    tex.needsUpdate = true;
+  });
+  return tex;
+}
+
+function drawHologram(c: HTMLCanvasElement, text: string, color: THREE.Color, whiten: number): void {
   const g = c.getContext('2d')!;
+  g.clearRect(0, 0, c.width, c.height);
   const bright = `#${color.clone().lerp(new THREE.Color(1, 1, 1), whiten).getHexString()}`;
   const tint = `#${color.getHexString()}`;
 
   let px = 108;
-  const font = (size: number) => `700 ${size}px ui-monospace, 'SF Mono', Menlo, Consolas, monospace`;
+  const font = numberFont;
   g.font = font(px);
   while (g.measureText(text).width > 228 && px > 40) {
     px -= 6;
@@ -103,11 +125,6 @@ export function hologramTexture(text: string, color: THREE.Color, whiten = 0.5):
   g.fillStyle = 'rgba(0,0,0,0.5)';
   for (let y = 4; y < 128; y += 6) g.fillRect(0, y, 256, 2);
   g.globalCompositeOperation = 'source-over';
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  cache.set(key, tex);
-  return tex;
 }
 
 /**
