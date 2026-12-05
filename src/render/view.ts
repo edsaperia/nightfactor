@@ -998,8 +998,8 @@ export class View {
 
     const roads = roadView(state);
     this.sideRoads = roads.aux;
-    this.elevation = roadElevation(roads.road, dist);
-    this.lift = (d) => roadElevation(roads.road, d) - this.elevation;
+    this.elevation = roadElevation(roads.road, dist, roads.aux);
+    this.lift = (d) => roadElevation(roads.road, d, roads.aux) - this.elevation;
     this.slope = (this.lift(dist + 3) - this.lift(dist - 3)) / 6;
     this.world.uneven.uUneven.value = look.uneven;
     this.world.update(dist, roads);

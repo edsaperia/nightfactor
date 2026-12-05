@@ -15,12 +15,23 @@ const smooth = (a: number, b: number, v: number) => {
   return k * k * (3 - 2 * k);
 };
 
-/** How high your road is above the ground, D metres along it. */
-export function roadElevation(road: readonly RoadSegment[], D: number): number {
-  let e = road[0].level * LEVEL_HEIGHT;
-  for (let k = 1; k < road.length; k++) {
-    const step = road[k].level - road[k - 1].level;
-    if (step) e += step * LEVEL_HEIGHT * smooth(road[k].d + RAMP_START, road[k].d + RAMP_START + RAMP_LENGTH, D);
+/**
+ * How high your road is above the ground, D metres along it.
+ *
+ * The rules forget the stretch before a fork once the fork is 200 m behind,
+ * which is partway up the ramp that begins there. The level that stretch was
+ * on is still known from the side road that fork left behind (the branch not
+ * taken starts where your branch does, at the level you arrived on), so the
+ * ramp carries on from there instead of snapping to its top.
+ */
+export function roadElevation(road: readonly RoadSegment[], D: number, aux: readonly AuxRoad[] = []): number {
+  const fork = aux.find((a) => a.kind === 'split' && a.d === road[0].d);
+  let level = fork ? fork.fromLevel : road[0].level;
+  let e = level * LEVEL_HEIGHT;
+  for (const seg of road) {
+    const step = seg.level - level;
+    if (step) e += step * LEVEL_HEIGHT * smooth(seg.d + RAMP_START, seg.d + RAMP_START + RAMP_LENGTH, D);
+    level = seg.level;
   }
   return e;
 }

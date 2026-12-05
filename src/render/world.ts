@@ -783,8 +783,8 @@ export class World {
    * your road climbs, the ground and the other roads sink away beneath it.
    */
   update(dist: number, view: { road: readonly RoadSegment[]; aux: readonly AuxRoad[]; fork: Fork | null }): void {
-    const here = roadElevation(view.road, dist);
-    const lift = (D: number) => roadElevation(view.road, D) - here;
+    const here = roadElevation(view.road, dist, view.aux);
+    const lift = (D: number) => roadElevation(view.road, D, view.aux) - here;
     // The road you are on, changing width where it forks and merges, and climbing or dropping on ramps.
     // Just after a fork there is no barrier between your branch and the other. A road coming in to merge
     // stays behind your barrier until the merge opens, where the barrier slopes down to the road.
@@ -842,7 +842,7 @@ export class World {
       lampBright.set(item, this.dressLamp(this.lampParts[i], item, uneven, now));
       // Lamps stand on the road, wherever it goes; a pier holds it up when it is off the ground.
       this.lamps[i].position.set(0, lift(dist - z), z);
-      const height = roadElevation(view.road, dist - z);
+      const height = roadElevation(view.road, dist - z, view.aux);
       const pier = this.piers[i];
       pier.visible = height > 1;
       pier.position.y = -0.4;
