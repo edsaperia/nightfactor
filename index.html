@@ -44,6 +44,11 @@
       }
       #banner p { margin: 12px 0 0; font-size: 12px; line-height: 2.1; letter-spacing: 0.22em; text-transform: uppercase; text-shadow: 0 0 8px #000, 0 0 3px #000; }
       #flash { position: absolute; inset: 0; background: #ffb060; opacity: 0; }
+      #problem {
+        display: none; position: absolute; left: 8px; right: 8px; bottom: 70px; margin: 0; padding: 8px 10px;
+        font: 11px/1.4 ui-monospace, Menlo, monospace; white-space: pre-wrap; word-break: break-word;
+        color: #ffd0d0; background: rgba(60, 0, 10, 0.85); border: 1px solid #ff5a6a; border-radius: 4px; z-index: 5;
+      }
       /* Readouts stay hidden until the title card has gone. */
       #hud.titled .readout, #hud.titled #banner { opacity: 0; }
       .readout { transition: opacity 0.6s; }
@@ -127,6 +132,7 @@
       <div id="dist" class="readout">Distance<b>0 m</b></div>
       <button id="mute" type="button" aria-label="Sound on or off">&#9835;</button>
       <div id="banner"><h1></h1><p></p></div>
+      <pre id="problem"></pre>
       <div id="title">
         <div class="card">
           <div class="sun"></div>
