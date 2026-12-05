@@ -3,6 +3,7 @@
 A lane-runner where you ride a whole number and your bikes are its prime factors. Your score is the highest number you reach in a run.
 
 - You start on 2. Swipe up for +1, down for -1 (one change every 0.5 s). Top left shows the number you are on, then the highest you have reached this run ("score / peak").
+- The pace is unhurried, so there is time to think (Ed, 2026-12-05): you set off at 28 m/s and build to 65 m/s over about a minute, a lane change takes 0.18 s, and rows of obstacles come about 1.8 s apart.
 - You ride one bike per different prime in your score, side by side, one lane each: 7 is one bike, 10 is a 5 and a 2, 30 is 5-3-2. Bigger primes are grander bikes.
 - A prime's power is armour: 9 is a 3-bike that can take two hits.
 - Everything in the road carries a prime, shown as a hologram above it: usually no bigger than your score, occasionally one of the next few primes above it. A bike smashes anything below its own prime, and is hit by anything else.
@@ -41,6 +42,7 @@ node scripts/bench.cjs # performance benchmark (see *Performance* below)
 Useful addresses while developing:
 
 - `/#debug` (or press the backquote key) opens a panel of sliders for the rules and the look. Its Camera folder holds the `cinematic` slider (0 is the plain camera, for anyone who gets motion-sick; 1 is everything) and every camera mood and move.
+- The debug panel's Look folder has *stagger spread* and *stagger ease*: how long the last bike of a big formation waits before following a lane change (0.085 s; 0 sets every bike off together) and how softly the bikes ease across. A bike is never drawn more than half a lane from where the rules have it.
 - `/?ramp=near` stands a jump ramp in the lead bike's lane 150 m ahead; `?ramp=often` puts one every 300 to 500 m. The debug panel's Look folder has *ramp run-up* (`look.rampRunup`): 0 paints no run-up, and the picture is then exactly as before it.
 - `/?seed=3` fixes the obstacle layout. `&score=30` sets the starting score, `&lanes=7` the road width, `&skip=200` starts 200 m down the road, `&quality=3` pins the graphics quality (0 to 3), `&palette=steel` draws every run in one palette (see *Palettes*).
 - `/garage.html` shows the prime ladder: each prime with its bike, twelve at a time. Tap for the next twelve.
