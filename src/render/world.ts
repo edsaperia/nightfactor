@@ -52,8 +52,22 @@ const EDGE_GLSL = /* glsl */ `
 interface Strip {
   data: Uint16Array;
   edges: { tEdges: { value: THREE.DataTexture }; uEdgeDist: { value: number } };
+  /**
+   * The seam with a road coming in to merge, until the two have joined: which
+   * side of this ribbon it is on (-1 left, 1 right, 0 no seam in view) and the
+   * distance where the merge opens (x, y).
+   */
+  seam: { uSeam: { value: THREE.Vector2 } };
   meshes: THREE.Mesh[];
+  /** main road only: the end of the barrier along the seam, which slopes down to the road where the merge opens */
+  seamEnd?: { barrier: THREE.Mesh; strip: THREE.Mesh };
 }
+
+/** The barrier along a merge's seam ends in a piece this long, which slopes down to the road over its last SEAM_TAPER metres. */
+const SEAM_END = 50;
+const SEAM_TAPER = 36;
+/** A merging road keeps the barrier on its near side until it is this close (metres before the merge), where it is about to touch yours. */
+const JOIN_OPEN = 100;
 
 /** Height of each road level above the one below, metres. */
 export const LEVEL_HEIGHT = 18;
@@ -361,29 +375,49 @@ export class World {
       const tex = new THREE.DataTexture(data, EDGE_SAMPLES, 1, THREE.RGBAFormat, THREE.HalfFloatType);
       tex.magFilter = tex.minFilter = THREE.LinearFilter;
       const edges = { tEdges: { value: tex }, uEdgeDist: { value: 0 } };
+      const seam = { uSeam: { value: new THREE.Vector2(0, -1e6) } };
       const meshes: THREE.Mesh[] = [];
 
-      /** Make a long thing follow one edge of this road (side -1 left, 1 right). */
-      const followEdge = (mat: THREE.Material, side: number, options: { dashed?: boolean; flat?: boolean } = {}) => {
+      /**
+       * Make a long thing follow one edge of this road (side -1 left, 1 right).
+       * `seam`: 'yield' leaves the last stretch of a merge's seam to its end
+       * piece; 'end' is that piece, on whichever side the seam is, sloping
+       * down to the road where the merge opens and never reaching past it.
+       */
+      const followEdge = (mat: THREE.Material, side: number, options: { dashed?: boolean; flat?: boolean; seam?: 'yield' | 'end' } = {}) => {
+        const end = options.seam === 'end';
+        // Three.js shares compiled shaders between materials whose onBeforeCompile reads the same: tell the variants apart.
+        mat.customProgramCacheKey = () => `edge:${options.dashed ? 'd' : ''}${options.flat ? 'f' : ''}:${options.seam ?? ''}`;
         mat.onBeforeCompile = (shader) => {
           applyBend(shader);
-          Object.assign(shader.uniforms, edges, { uSide: { value: side } });
+          Object.assign(shader.uniforms, edges, seam, { uSide: { value: side } });
           shader.vertexShader = shader.vertexShader
-            .replace('void main() {', `${EDGE_GLSL}\nuniform float uSide;\nvarying float vEdgeD;\nvarying float vEdgeOn;\nvoid main() {`)
+            .replace('void main() {', `${EDGE_GLSL}\nuniform float uSide;\nuniform vec2 uSeam;\nvarying float vEdgeD;\nvarying float vEdgeOn;\nvoid main() {`)
             .replace('#include <begin_vertex>', `#include <begin_vertex>
               vEdgeD = uEdgeDist - (modelMatrix * vec4(transformed, 1.0)).z;
+              ${end ? `
+              // Read the edge no further than the merge, where the road widens; slope down to the road over the last metres.
+              vec4 edgeInfo = roadEdges(min(vEdgeD, uSeam.y));
+              float baseY = modelMatrix[3].y;
+              transformed.y = (baseY + transformed.y) * clamp((uSeam.y - vEdgeD) / ${SEAM_TAPER.toFixed(1)}, 0.0, 1.0) - baseY;
+              float side = uSeam.x;` : `
               vec4 edgeInfo = roadEdges(vEdgeD);
+              float side = uSide;`}
               vEdgeOn = edgeInfo.a;
-              transformed.x += uSide < 0.0 ? edgeInfo.x : edgeInfo.y;
+              transformed.x += side < 0.0 ? edgeInfo.x : edgeInfo.y;
               transformed.${options.flat ? 'z' : 'y'} += edgeInfo.z;`);
           shader.fragmentShader = shader.fragmentShader
-            .replace('void main() {', `${EDGE_GLSL}\nuniform float uSide;\nvarying float vEdgeD;\nvarying float vEdgeOn;\nvoid main() {
-              // No road here, or no barrier on this side of it (a fork or a merge is open on that side).
+            .replace('void main() {', `${EDGE_GLSL}\nuniform float uSide;\nuniform vec2 uSeam;\nvarying float vEdgeD;\nvarying float vEdgeOn;\nvoid main() {${end ? `
+              // The end piece: only the last stretch of the seam, up to the point where the merge opens.
+              if (uSeam.x == 0.0 || vEdgeOn < 0.5 || vEdgeD < uSeam.y - ${SEAM_END.toFixed(1)} || vEdgeD > uSeam.y) discard;` : `
+              // No road here, or no barrier on this side of it (a fork is open on that side).
               if (vEdgeOn < 0.5 || abs(vEdgeOn - (uSide < 0.0 ? 0.9 : 0.8)) < 0.04 || abs(vEdgeOn - 0.7) < 0.04) discard;
               // Where the road suddenly changes width, the edge jumps sideways: never draw a barrier across the lanes.
               vec4 eA = roadEdges(vEdgeD - 5.0);
               vec4 eB = roadEdges(vEdgeD + 5.0);
-              if (abs(uSide < 0.0 ? eA.x - eB.x : eA.y - eB.y) > 1.2 || min(eA.a, eB.a) < 0.5) discard;`)
+              if (abs(uSide < 0.0 ? eA.x - eB.x : eA.y - eB.y) > 1.2 || min(eA.a, eB.a) < 0.5) discard;`}${options.seam === 'yield' ? `
+              // The last stretch of a merge's seam belongs to its end piece.
+              if (uSeam.x == uSide && vEdgeD > uSeam.y - ${SEAM_END.toFixed(1)} && vEdgeD < uSeam.y + 6.0) discard;` : ''}`)
             .replace('#include <map_fragment>', options.dashed
               // Break the neon strip into dashes, so it flickers past at speed.
               ? `#include <map_fragment>\n  diffuseColor.rgb *= neonDash(vEdgeD, uSide);`
@@ -402,7 +436,7 @@ export class World {
       });
       roadMat.onBeforeCompile = (shader) => {
         applyBend(shader);
-        Object.assign(shader.uniforms, this.wet, edges, this.gore, {
+        Object.assign(shader.uniforms, this.wet, edges, this.gore, seam, {
           uLaneWidth: { value: t.laneWidth },
           uAux: { value: main ? 0 : 1 },
         });
@@ -428,6 +462,7 @@ export class World {
             uniform float uLaneWidth;
             uniform float uAux;
             uniform vec2 uGore;
+            uniform vec2 uSeam;
             varying vec4 vMirror;
             varying vec3 vRoadWorld;
             float onRoad = 1.0;
@@ -465,7 +500,14 @@ export class World {
               float edgeLine = x - edge.x < edge.y - x ? -101.0 : -202.0;
               float border = (1.0 - smoothstep(0.07, 0.07 + soft, abs(inside - 0.22 - mkWobble(D, edgeLine)))) * mkWear(D, x, edgeLine, 0.7);
               float wedge = step(toGore, nearing * nearing * 0.75) * step(0.001, nearing) * step(fract((D + toGore * 2.0) / 3.0), 0.55) * mkWear(D, x, 77.0, 0.45);
-              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.77, 0.68), max(lane, wedge));
+              // A road coming in to merge has its nearest lane hatched, and the line beyond it solid, until the
+              // merge opens. (Narrower hatching would hide behind the barrier from the rider's low viewpoint.)
+              // They wear as gently as the fork's wedge and the edge lines, so a closed seam always reads.
+              float nearIn = uSeam.x < 0.0 ? x - edge.x : edge.y - x;
+              float closed = uAux * abs(uSeam.x) * step(D, uSeam.y);
+              float hatch = closed * step(nearIn, uLaneWidth - 0.3) * step(fract((D + nearIn * 2.0) / 3.0), 0.55) * mkWear(D, x, 78.0, 0.45);
+              float frame = closed * (1.0 - smoothstep(0.07, 0.07 + soft, abs(nearIn - uLaneWidth))) * mkWear(D, x, -303.0, 0.7);
+              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.77, 0.68), max(max(lane, wedge), max(hatch, frame)));
               diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.7, 0.15), border * onRoad);
               diffuseColor.rgb *= mix(0.2, 1.0, onRoad);
             }`)
@@ -505,11 +547,11 @@ export class World {
       for (const side of [-1, 1]) {
         const barrier = new THREE.Mesh(
           barrierGeo,
-          followEdge(new THREE.MeshStandardMaterial({ color: 0x2a2833, roughness: 0.8 }), side),
+          followEdge(new THREE.MeshStandardMaterial({ color: 0x2a2833, roughness: 0.8 }), side, { seam: main ? 'yield' : undefined }),
         );
         barrier.position.set(side * 0.25, 0.5, roadZ);
         const color = new THREE.Color(side < 0 ? palette.cyan : palette.magenta).multiplyScalar(1.1);
-        const strip = new THREE.Mesh(stripGeo, followEdge(new THREE.MeshBasicMaterial({ color }), side, { dashed: true }));
+        const strip = new THREE.Mesh(stripGeo, followEdge(new THREE.MeshBasicMaterial({ color }), side, { dashed: true, seam: main ? 'yield' : undefined }));
         strip.position.set(side * -0.02, 0.8, roadZ);
         meshes.push(barrier, strip);
         if (main) {
@@ -521,11 +563,22 @@ export class World {
           for (const m of [barrier, strip]) m.layers.set(NO_REFLECT);
         }
       }
+      // The end of the barrier along a merge's seam: the same barrier and strip, moved to whichever side the seam is on.
+      let seamEnd: Strip['seamEnd'];
+      if (main) {
+        seamEnd = {
+          barrier: new THREE.Mesh(barrierGeo, followEdge(new THREE.MeshStandardMaterial({ color: 0x2a2833, roughness: 0.8 }), 0, { seam: 'end' })),
+          strip: new THREE.Mesh(stripGeo, followEdge(new THREE.MeshBasicMaterial({ color: 0xffffff }), 0, { dashed: true, seam: 'end' })),
+        };
+        seamEnd.barrier.position.set(0, 0.5, roadZ);
+        seamEnd.strip.position.set(0, 0.8, roadZ);
+        meshes.push(seamEnd.barrier, seamEnd.strip);
+      }
       for (const m of meshes) {
         m.frustumCulled = false;
         this.group.add(m);
       }
-      return { data, edges, meshes };
+      return { data, edges, seam, meshes, seamEnd };
     };
     this.strips = [buildStrip(true), buildStrip(false), buildStrip(false)];
 
@@ -916,25 +969,34 @@ export class World {
     const here = roadElevation(view.road, dist);
     const lift = (D: number) => roadElevation(view.road, D) - here;
     // The road you are on, changing width where it forks and merges, and climbing or dropping on ramps.
-    // Where another road runs alongside (just after a fork, or coming in to merge) there is no barrier between the two.
+    // Just after a fork there is no barrier between your branch and the other. A road coming in to merge
+    // stays behind your barrier until the merge opens, where the barrier slopes down to the road.
     const OPEN_AFTER_FORK = 150;
-    const OPEN_BEFORE_JOIN = 420;
     this.bake(this.strips[0], dist, (D) => {
       let seg = view.road[0];
       for (let k = 1; k < view.road.length && view.road[k].d <= D; k++) seg = view.road[k];
       let open = 0;
       for (const a of view.aux) {
-        const beside = a.kind === 'split' ? D >= a.d - 6 && D < a.d + OPEN_AFTER_FORK : D <= a.d + 6 && D > a.d - OPEN_BEFORE_JOIN;
-        if (beside) open |= a.side < 0 ? 1 : 2;
+        if (a.kind === 'split' && D >= a.d - 6 && D < a.d + OPEN_AFTER_FORK) open |= a.side < 0 ? 1 : 2;
       }
       return { left: seg.left, right: seg.right, rise: lift(D), drift: 0, open };
     });
+    const main = this.strips[0];
+    const joining = view.aux.find((a) => a.kind === 'join' && a.d > dist - EDGE_BEHIND);
+    main.seam.uSeam.value.set(joining ? joining.side : 0, joining ? joining.d : -1e6);
+    if (main.seamEnd && joining) {
+      main.seamEnd.barrier.position.x = joining.side * 0.25;
+      main.seamEnd.strip.position.x = joining.side * -0.02;
+      const color = (main.seamEnd.strip.material as THREE.MeshBasicMaterial).color;
+      color.set(joining.side < 0 ? palette.cyan : palette.magenta).multiplyScalar(1.1);
+    }
     // Up to two side roads in view: a branch climbing away, a road coming down to merge.
     const from = dist - EDGE_BEHIND;
     const to = dist + EDGE_SPAN;
     const inView = view.aux.filter((a) => (a.kind === 'split' ? a.d < to && a.d + EDGE_SPAN > from : a.d > from && a.d - EDGE_SPAN < to));
     for (let i = 0; i < 2; i++) {
       const a = inView[i];
+      this.strips[i + 1].seam.uSeam.value.set(a?.kind === 'join' ? -a.side : 0, a?.kind === 'join' ? a.d : -1e6);
       this.bake(this.strips[i + 1], dist, (D) => {
         if (!a) return null;
         const x = a.kind === 'split' ? D - a.d : a.d - D;
@@ -942,7 +1004,7 @@ export class World {
         // A branch parts from yours by height alone; a merging road slides in from the side on your level.
         const drift = a.kind === 'join' ? joinDrift(x) * a.side : 0;
         // Its barrier on the side nearest your road is left off while the two run together.
-        const beside = a.kind === 'split' ? x < OPEN_AFTER_FORK : x < OPEN_BEFORE_JOIN;
+        const beside = a.kind === 'split' ? x < OPEN_AFTER_FORK : x < JOIN_OPEN;
         const open = beside ? (a.side < 0 ? 2 : 1) : 0;
         return { left: a.left, right: a.right, rise: sideRoadElevation(a, D) - here, drift, open };
       });
