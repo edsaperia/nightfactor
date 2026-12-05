@@ -352,6 +352,10 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'fringe', 0, 4, 0.1);
   looks.add(look, 'vignette', 0, 2, 0.05);
   looks.add(look, 'grain', 0, 3, 0.1);
+  looks.add(look, 'dof', 0, 3, 0.05).name('depth of field');
+  looks.add(look, 'dofClear', 20, 300, 5).name('sharp out to (m)');
+  looks.add(look, 'focusPull', 0, 1, 0.05).name('focus pulls');
+  looks.add(look, 'flare', 0, 3, 0.05).name('flares');
   looks.add(look, 'quality', 0, 3, 1).listen();
   // Choosing a palette pins it (as ?palette= does) and starts a fresh run in it.
   looks

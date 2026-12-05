@@ -234,6 +234,11 @@ export class CameraDirector {
     }
   }
 
+  /** how strongly the crane-up is playing, 0..1 (the lens pulls focus out to the city with it) */
+  get crane(): number {
+    return this.craneK();
+  }
+
   /** the crane-up's strength: up and back down again over `craneTime` */
   private craneK(): number {
     const t = this.craneT / cinematic.craneTime;
