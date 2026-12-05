@@ -514,8 +514,9 @@ export class World {
         );
         barrier.position.set(side * 0.25, 0.5, roadZ);
         const edgeColor = side < 0 ? live.edgeLeft.color : live.edgeRight.color;
-        const color = tints.add(new THREE.Color(), edgeColor, 1.1);
-        const strip = new THREE.Mesh(stripGeo, followEdge(new THREE.MeshBasicMaterial({ color }), side, { dashed: true, seam: main ? 'yield' : undefined }));
+        const stripMat = new THREE.MeshBasicMaterial({ color: edgeColor.clone().multiplyScalar(1.1) });
+        tints.add(stripMat.color, edgeColor, 1.1);
+        const strip = new THREE.Mesh(stripGeo, followEdge(stripMat, side, { dashed: true, seam: main ? 'yield' : undefined }));
         strip.position.set(side * -0.02, 0.8, roadZ);
         meshes.push(barrier, strip);
         if (main) {
