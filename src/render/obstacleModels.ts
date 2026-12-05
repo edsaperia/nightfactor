@@ -44,7 +44,7 @@ export const CONTAINER_H = 2.5;
 // Natural colours: paint, metal, rubber, concrete. Only the accents take the prime's colour.
 const C = {
   rubber: 0x0c0c0e, graphite: 0x24252b, gunmetal: 0x343a44, dark: 0x16171b, concrete: 0x6d6a72,
-  steel: 0xa8aeb8, chrome: 0xc8ccd4, glass: 0x05070b, hazard: 0xb08a1a, white: 0xc4c7cd, offwhite: 0xa9adb5,
+  steel: 0x969ca6, chrome: 0xb0b4bc, glass: 0x05070b, hazard: 0x9a7816, white: 0x9a9da3, offwhite: 0x6a6e76,
   lacquer: 0x6a2016, canvas: 0x7a6a4c, cardboard: 0x8a6a3e, taxi: 0x7a1616, olive: 0x3d4232, armour: 0x41454c,
   tower: 0x1a2230, rust: 0x5a2a18,
 };
@@ -496,7 +496,7 @@ const BUILDERS: Record<Exclude<ObstacleKind, 'rider'>, Builder> = {
 
   /** 23: an articulated robo-bus, two cars and a bellows, one end alight. */
   bus(k, _l, rng) {
-    const body = 0xb4b8be;
+    const body = 0x5c6168;
     k.side('paint', body, [[4.25, 0.35], [4.25, 2.68], [4.1, 2.85], [0.28, 2.85], [0.28, 0.35]], 2.1);
     k.side('paint', body, [[-0.28, 0.35], [-0.28, 2.85], [-3.75, 2.85], [-4.25, 2.3], [-4.25, 0.35]], 2.1);
     k.box('paint', C.graphite, [0, 0.5, 0], [2.12, 0.3, 8.4]);
@@ -517,8 +517,8 @@ const BUILDERS: Record<Exclude<ObstacleKind, 'rider'>, Builder> = {
     k.box('paint', C.gunmetal, [0, 2.95, -2.2], [1.4, 0.2, 2.0]);
     for (let i = 0; i < 5; i++) k.box('metal', C.steel, [0, 3.1, 1.2 + i * 0.5], [1.3, 0.03, 0.06]);
     // The back: destination board, tail lights, rear window.
-    k.box('glow', L.amber, [0, 2.6, 4.26], [1.6, 0.26, 0.02]);
-    k.box('metal', C.glass, [0, 1.95, 4.255], [1.7, 0.7, 0.02]);
+    k.box('glow', L.amber.clone().multiplyScalar(0.7), [0, 2.6, 4.26], [1.6, 0.26, 0.02]);
+    k.box('paint', C.glass, [0, 1.95, 4.255], [1.7, 0.7, 0.02]);
     tail(k, 4.25, 1.05, 0.95, 0.5);
     k.wheels(0.92, [-3.0, -1.2, 3.0], 0.46, 0.3);
     k.flame([0, 2.85, -2.4], 1.3);
@@ -696,7 +696,7 @@ const BUILDERS: Record<Exclude<ObstacleKind, 'rider'>, Builder> = {
     k.wheels(0.95, [-4.4, -3.0, 1.6, 3.0, 4.4], 0.5, 0.32);
     k.box('paint', C.gunmetal, [0, 1.75, 2.6], [2.0, 0.5, 2.4]);
     // The rocket.
-    const white = 0xd4d5da;
+    const white = 0xa4a6ac;
     k.cyl('paint', white, [0, 7.0, 2.6], 0.92, 10.5, 'y', 18);
     k.cyl('paint', white, [0, 13.3, 2.6], 0.78, 2.1, 'y', 18);
     k.put('paint', white, cylGeo(18, 0.78 / 0.92 * 0.5, 0.5), [0, 12.1, 2.6], [1.84, 0.3, 1.84]);

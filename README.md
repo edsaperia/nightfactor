@@ -7,7 +7,8 @@ A lane-runner where you ride a whole number and your bikes are its prime factors
 - A prime's power is armour: 9 is a 3-bike that can take two hits.
 - Everything in the road carries a prime, shown as a hologram above it: usually no bigger than your score, occasionally one of the next few primes above it. A bike smashes anything below its own prime, and is hit by anything else.
 - What a thing is tells you its prime, and each stands taller than the one before:
-  2 traffic cone, 3 tyre stack with a flare, 5 burning barrel, 7 concrete barrier, 11 skip, 13 burning car, 17 van, 19 shipping container, 23 bus, 29 fuel tanker, 31 car transporter, 37 two containers stacked, 41 three stacked, 43 crane, 47 walker, 53 billboard, 59 five containers stacked, 61 rocket, and from 67 up city spires that keep growing.
+  2 holo-cone, 3 delivery drone down on its crates, 5 leaking power cell venting plasma, 7 mag-barrier, 11 street-food cart with paper lanterns, 13 burning hover-taxi, 17 autonomous delivery pod, 19 maglev freight pod, 23 articulated robo-bus, 29 hydrogen tanker, 31 transporter carrying hover-taxis, 37 two freight pods stacked, 41 three stacked, 43 crane, 47 walker mech, 53 holo-billboard tower, 59 five freight pods stacked, 61 launch rocket on its gantry, and from 67 up mega-spires that keep growing.
+  Each is of the night city, in worn natural materials, with accent lights in its prime's colour.
 - The road starts with six lanes, and every kilometre or so it forks. A hatched wedge grows along the dividing line as you approach. Whichever side your lead bike is on is the branch you take; any of your bikes on the other side of the divide are lost. One branch of every fork is a ramp up or down a level (roads run on the ground or one or two levels above it); the other carries straight on. Your branch (at least two lanes) runs on for a few hundred metres, then another road on the same level slides in from the side and merges with it, giving a road of four to nine lanes again.
 - When your score changes, a lane that stays occupied changes its bike on the spot; a lane that becomes occupied gets a bike riding up from behind; a lane that empties has its bike drop back. Bikes that are destroyed, yours or an enemy's, go down and slide in a shower of sparks.
 - Enemy riders can carry any prime. Each rides the bike that belongs to its prime, blacked out. They travel your way, more slowly; they speed up, drop back and change lane, indicating first.
@@ -40,7 +41,7 @@ Useful addresses while developing:
 - `/#debug` (or press the backquote key) opens a panel of sliders for the rules and the look. Its Camera folder holds the `cinematic` slider (0 is the plain camera, for anyone who gets motion-sick; 1 is everything) and every camera mood and move.
 - `/?seed=3` fixes the obstacle layout. `&score=30` sets the starting score, `&lanes=7` the road width, `&skip=200` starts 200 m down the road, `&quality=3` pins the graphics quality (0 to 3), `&palette=steel` draws every run in one palette (see *Palettes*).
 - `/garage.html` shows the prime ladder: each prime with its bike, twelve at a time. Tap for the next twelve.
-- `/garage.html?obstacles` shows the obstacle ladder: what stands for each prime in the road.
+- `/garage.html?obstacles` shows the obstacle ladder: what stands for each prime in the road. `?obstacles=close` shows each on its own, framed to fit and named (`&cols=3&from=6&count=6` for larger cells, a few at a time).
 - `/garage.html?palettes` shows every palette's prime scale side by side, as deuteranopia sees it too, with the colour difference between neighbours. On the prime ladder, P steps through the palettes; `?palette=` works there as well.
 
 ## How it's organised
@@ -68,7 +69,8 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   colorMath.ts   colour difference (CIEDE2000) and simulated colour blindness, for checking palettes
   labels.ts      floating numbers
   font.ts        Zen Dots, the typeface of the numbers and the HUD: bundled with the game (SIL Open Font License), never fetched from Google
-  obstacles.ts   the obstacle ladder (cone to container stack), enemy riders, hologram numbers
+  obstacles.ts   everything in the road: pooling, enemy riders, hologram numbers, the lights that follow them
+  obstacleModels.ts  the obstacle ladder's models (holo-cone to mega-spire), each merged by material and shared
   bursts.ts      flashes, shockwave rings, debris
   trail.ts       tail-light streaks
   wrecks.ts      wipeouts: destroyed bikes going down and sliding

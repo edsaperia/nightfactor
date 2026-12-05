@@ -22,6 +22,8 @@ import { cjkWorks } from './signs';
 import { makeGroundGlow } from './world';
 
 const REAL_LIGHTS = 3;
+/** How brightly the prime-coloured accents burn (above 1, so the bloom catches them). */
+const ACCENT = 3;
 
 const NAMES: Record<ObstacleKind, string> = {
   cone: 'holo-cone', tyres: 'downed delivery drone', barrel: 'leaking power cell', barrier: 'mag-barrier',
@@ -219,7 +221,7 @@ export class Obstacles {
       envMap: env, envMapIntensity: 0.45,
     });
     const metal = new THREE.MeshStandardMaterial({
-      vertexColors: true, roughness: 0.42, metalness: 0.85, map: worn, roughnessMap: worn, envMap: env, envMapIntensity: 1.0,
+      vertexColors: true, roughness: 0.5, metalness: 0.85, map: worn, roughnessMap: worn, envMap: env, envMapIntensity: 1.0,
     });
     paint.onBeforeCompile = grimeLow;
     metal.onBeforeCompile = grimeLow;
@@ -249,7 +251,7 @@ export class Obstacles {
   private accent(level: number): THREE.MeshBasicMaterial {
     let m = this.accents.get(level);
     if (!m) {
-      m = new THREE.MeshBasicMaterial({ color: primeColor(level).multiplyScalar(2.4) });
+      m = new THREE.MeshBasicMaterial({ color: primeColor(level).multiplyScalar(ACCENT) });
       this.accents.set(level, m);
     }
     return m;
@@ -350,7 +352,7 @@ export class Obstacles {
   repaint(): void {
     for (const list of this.spareBikes.values()) list.forEach((b) => b.dispose());
     this.spareBikes.clear();
-    for (const [level, m] of this.accents) m.color.copy(primeColor(level)).multiplyScalar(2.4);
+    for (const [level, m] of this.accents) m.color.copy(primeColor(level)).multiplyScalar(ACCENT);
     this.sign.map?.dispose();
     this.sign.map = makeSignTexture();
   }
