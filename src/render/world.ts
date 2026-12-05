@@ -8,6 +8,7 @@ import type { AuxRoad, Fork, RoadSegment } from '../sim/sim';
 import type { Tuning } from '../sim/tuning';
 import { applyBend, BEND_START } from './bend';
 import { makeSigns, type SignSet } from './signs';
+import { itemHash, itemSigned, lampGlow, lampLook, MARKING_GLSL, NEON_GLSL, placeRecycled } from './uneven';
 
 /** Things on this layer are left out of the wet-road reflection (the road itself, light patches, labels). */
 export const NO_REFLECT = 1;
@@ -51,8 +52,22 @@ const EDGE_GLSL = /* glsl */ `
 interface Strip {
   data: Uint16Array;
   edges: { tEdges: { value: THREE.DataTexture }; uEdgeDist: { value: number } };
+  /**
+   * The seam with a road coming in to merge, until the two have joined: which
+   * side of this ribbon it is on (-1 left, 1 right, 0 no seam in view) and the
+   * distance where the merge opens (x, y).
+   */
+  seam: { uSeam: { value: THREE.Vector2 } };
   meshes: THREE.Mesh[];
+  /** main road only: the end of the barrier along the seam, which slopes down to the road where the merge opens */
+  seamEnd?: { barrier: THREE.Mesh; strip: THREE.Mesh };
 }
+
+/** The barrier along a merge's seam ends in a piece this long, which slopes down to the road over its last SEAM_TAPER metres. */
+const SEAM_END = 50;
+const SEAM_TAPER = 36;
+/** A merging road keeps the barrier on its near side until it is this close (metres before the merge), where it is about to touch yours. */
+const JOIN_OPEN = 100;
 
 /** Height of each road level above the one below, metres. */
 export const LEVEL_HEIGHT = 18;
@@ -90,6 +105,9 @@ const FAR_COUNT = 9;
 const GANTRY_SPACING = LAMP_SPACING * 5;
 const GANTRY_COUNT = 2;
 const GANTRY_HEIGHT = 9.5;
+/** How far each lamp, gantry and footbridge may stand from its regular place, as a share of the spacing (at `uneven` 1). */
+const LAMP_JITTER = 0.28;
+const GANTRY_JITTER = 0.2;
 const BRIDGE_HEIGHT = 24;
 
 /** Soft round blob used for every fake pool of light and glow. */
@@ -275,6 +293,17 @@ function wrapZ(index: number, spacing: number, count: number, dist: number, behi
   return behind - rel;
 }
 
+/** One streetlight of a pair: it stands at its pole's foot, so it can lean, and has its own light so it can fail. */
+interface LampPart {
+  side: number;
+  post: THREE.Group;
+  pool: THREE.Mesh;
+  head: THREE.MeshBasicMaterial;
+  halo: THREE.SpriteMaterial;
+  poolMat: THREE.MeshBasicMaterial;
+  colors: { head: THREE.Color; halo: THREE.Color; pool: THREE.Color };
+}
+
 export class World {
   readonly group = new THREE.Group();
   private roadTex: THREE.Texture;
@@ -282,6 +311,11 @@ export class World {
   private strips: Strip[] = [];
   /** where the hatched wedge before the next fork is painted: x of the dividing line, and how far along */
   private gore = { uGore: { value: new THREE.Vector2(0, -1e6) } };
+  /** how uneven the markings and street furniture are (`look.uneven`, which the view copies in); shared with the shaders */
+  readonly uneven = { uUneven: { value: 1 } };
+  private lampParts: LampPart[][] = [];
+  /** per gantry: its sign boards, and its light tube (each its own, so one can fail) */
+  private gantryParts: { boards: THREE.Mesh[]; tube: THREE.MeshBasicMaterial; tubeColor: THREE.Color }[] = [];
   /** uniforms for the wet-road reflection; the view fills these in */
   readonly wet = {
     tMirror: { value: null as THREE.Texture | null },
@@ -341,33 +375,57 @@ export class World {
       const tex = new THREE.DataTexture(data, EDGE_SAMPLES, 1, THREE.RGBAFormat, THREE.HalfFloatType);
       tex.magFilter = tex.minFilter = THREE.LinearFilter;
       const edges = { tEdges: { value: tex }, uEdgeDist: { value: 0 } };
+      const seam = { uSeam: { value: new THREE.Vector2(0, -1e6) } };
       const meshes: THREE.Mesh[] = [];
 
-      /** Make a long thing follow one edge of this road (side -1 left, 1 right). */
-      const followEdge = (mat: THREE.Material, side: number, options: { dashed?: boolean; flat?: boolean } = {}) => {
+      /**
+       * Make a long thing follow one edge of this road (side -1 left, 1 right).
+       * `seam`: 'yield' leaves the last stretch of a merge's seam to its end
+       * piece; 'end' is that piece, on whichever side the seam is, sloping
+       * down to the road where the merge opens and never reaching past it.
+       */
+      const followEdge = (mat: THREE.Material, side: number, options: { dashed?: boolean; flat?: boolean; seam?: 'yield' | 'end' } = {}) => {
+        const end = options.seam === 'end';
+        // Three.js shares compiled shaders between materials whose onBeforeCompile reads the same: tell the variants apart.
+        mat.customProgramCacheKey = () => `edge:${options.dashed ? 'd' : ''}${options.flat ? 'f' : ''}:${options.seam ?? ''}`;
         mat.onBeforeCompile = (shader) => {
           applyBend(shader);
-          Object.assign(shader.uniforms, edges, { uSide: { value: side } });
+          Object.assign(shader.uniforms, edges, seam, { uSide: { value: side } });
           shader.vertexShader = shader.vertexShader
-            .replace('void main() {', `${EDGE_GLSL}\nuniform float uSide;\nvarying float vEdgeD;\nvarying float vEdgeOn;\nvoid main() {`)
+            .replace('void main() {', `${EDGE_GLSL}\nuniform float uSide;\nuniform vec2 uSeam;\nvarying float vEdgeD;\nvarying float vEdgeOn;\nvoid main() {`)
             .replace('#include <begin_vertex>', `#include <begin_vertex>
               vEdgeD = uEdgeDist - (modelMatrix * vec4(transformed, 1.0)).z;
+              ${end ? `
+              // Read the edge no further than the merge, where the road widens; slope down to the road over the last metres.
+              vec4 edgeInfo = roadEdges(min(vEdgeD, uSeam.y));
+              float baseY = modelMatrix[3].y;
+              transformed.y = (baseY + transformed.y) * clamp((uSeam.y - vEdgeD) / ${SEAM_TAPER.toFixed(1)}, 0.0, 1.0) - baseY;
+              float side = uSeam.x;` : `
               vec4 edgeInfo = roadEdges(vEdgeD);
+              float side = uSide;`}
               vEdgeOn = edgeInfo.a;
-              transformed.x += uSide < 0.0 ? edgeInfo.x : edgeInfo.y;
+              transformed.x += side < 0.0 ? edgeInfo.x : edgeInfo.y;
               transformed.${options.flat ? 'z' : 'y'} += edgeInfo.z;`);
           shader.fragmentShader = shader.fragmentShader
-            .replace('void main() {', `${EDGE_GLSL}\nuniform float uSide;\nvarying float vEdgeD;\nvarying float vEdgeOn;\nvoid main() {
-              // No road here, or no barrier on this side of it (a fork or a merge is open on that side).
+            .replace('void main() {', `${EDGE_GLSL}\nuniform float uSide;\nuniform vec2 uSeam;\nvarying float vEdgeD;\nvarying float vEdgeOn;\nvoid main() {${end ? `
+              // The end piece: only the last stretch of the seam, up to the point where the merge opens.
+              if (uSeam.x == 0.0 || vEdgeOn < 0.5 || vEdgeD < uSeam.y - ${SEAM_END.toFixed(1)} || vEdgeD > uSeam.y) discard;` : `
+              // No road here, or no barrier on this side of it (a fork is open on that side).
               if (vEdgeOn < 0.5 || abs(vEdgeOn - (uSide < 0.0 ? 0.9 : 0.8)) < 0.04 || abs(vEdgeOn - 0.7) < 0.04) discard;
               // Where the road suddenly changes width, the edge jumps sideways: never draw a barrier across the lanes.
               vec4 eA = roadEdges(vEdgeD - 5.0);
               vec4 eB = roadEdges(vEdgeD + 5.0);
-              if (abs(uSide < 0.0 ? eA.x - eB.x : eA.y - eB.y) > 1.2 || min(eA.a, eB.a) < 0.5) discard;`)
+              if (abs(uSide < 0.0 ? eA.x - eB.x : eA.y - eB.y) > 1.2 || min(eA.a, eB.a) < 0.5) discard;`}${options.seam === 'yield' ? `
+              // The last stretch of a merge's seam belongs to its end piece.
+              if (uSeam.x == uSide && vEdgeD > uSeam.y - ${SEAM_END.toFixed(1)} && vEdgeD < uSeam.y + 6.0) discard;` : ''}`)
             .replace('#include <map_fragment>', options.dashed
               // Break the neon strip into dashes, so it flickers past at speed.
-              ? `#include <map_fragment>\n  diffuseColor.rgb *= 0.3 + 0.7 * step(fract(vEdgeD / 7.0), 0.72);`
+              ? `#include <map_fragment>\n  diffuseColor.rgb *= neonDash(vEdgeD, uSide);`
               : '#include <map_fragment>');
+          if (options.dashed) {
+            shader.uniforms.uUneven = this.uneven.uUneven;
+            shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${MARKING_GLSL}\n${NEON_GLSL}`);
+          }
         };
         return mat;
       };
@@ -378,11 +436,12 @@ export class World {
       });
       roadMat.onBeforeCompile = (shader) => {
         applyBend(shader);
-        Object.assign(shader.uniforms, this.wet, edges, this.gore, {
+        Object.assign(shader.uniforms, this.wet, edges, this.gore, seam, {
           uLaneWidth: { value: t.laneWidth },
           uAux: { value: main ? 0 : 1 },
         });
         if (!main) shader.uniforms.uWet = { value: 0 };
+        shader.uniforms.uUneven = this.uneven.uUneven;
         shader.vertexShader = shader.vertexShader
           .replace('void main() {', `${EDGE_GLSL}\nuniform mat4 uMirrorView;\nvarying vec4 vMirror;\nvarying vec3 vRoadWorld;\nvoid main() {`)
           .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -396,13 +455,14 @@ export class World {
             mirrorMv.xy += uBend * mirrorDepth * mirrorDepth;
             vMirror = projectionMatrix * mirrorMv;`);
         shader.fragmentShader = shader.fragmentShader
-          .replace('void main() {', `${EDGE_GLSL}
+          .replace('void main() {', `${EDGE_GLSL}${MARKING_GLSL}
             uniform sampler2D tMirror;
             uniform float uWet;
             uniform float uRoadDist;
             uniform float uLaneWidth;
             uniform float uAux;
             uniform vec2 uGore;
+            uniform vec2 uSeam;
             varying vec4 vMirror;
             varying vec3 vRoadWorld;
             float onRoad = 1.0;
@@ -426,16 +486,28 @@ export class World {
               if (uAux > 0.5 && onRoad < 0.5) discard;
               // Lane lines are measured from the road's left edge, so they stay with a side road as it slides away.
               float lanePos = (x - edge.x) / uLaneWidth;
-              float toLine = abs(fract(lanePos + 0.5) - 0.5) * uLaneWidth;
-              float dash = step(fract(D / 9.0), 0.4);
+              // Which line this is, counted across the corridor, so each keeps its own wear and wobble as lanes come and go.
+              float line = floor(lanePos + 0.5) + floor(edge.x / uLaneWidth + 0.25);
+              float toLine = abs((fract(lanePos + 0.5) - 0.5) * uLaneWidth - mkWobble(D, line));
+              float dash = mkDash(D, x, line);
               // Approaching a fork, the line you may not cross turns solid and grows a hatched wedge.
               float toGore = abs(x - uGore.x);
               float nearing = clamp((D - (uGore.y - 220.0)) / 220.0, 0.0, 1.0) * step(D, uGore.y) * (1.0 - uAux);
               dash = max(dash, step(toGore, 0.6) * step(0.001, nearing));
               float lane = (1.0 - smoothstep(0.07, 0.07 + soft, toLine)) * dash * smoothstep(0.5, 0.9, inside);
-              float border = 1.0 - smoothstep(0.07, 0.07 + soft, abs(inside - 0.22));
-              float wedge = step(toGore, nearing * nearing * 0.75) * step(0.001, nearing) * step(fract((D + toGore * 2.0) / 3.0), 0.55);
-              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.77, 0.68), max(lane, wedge));
+              lane *= mkWear(D, x, line, 1.0);
+              // The edge lines wear more gently, and the hatched wedge more gently still, so a fork always reads.
+              float edgeLine = x - edge.x < edge.y - x ? -101.0 : -202.0;
+              float border = (1.0 - smoothstep(0.07, 0.07 + soft, abs(inside - 0.22 - mkWobble(D, edgeLine)))) * mkWear(D, x, edgeLine, 0.7);
+              float wedge = step(toGore, nearing * nearing * 0.75) * step(0.001, nearing) * step(fract((D + toGore * 2.0) / 3.0), 0.55) * mkWear(D, x, 77.0, 0.45);
+              // A road coming in to merge has its nearest lane hatched, and the line beyond it solid, until the
+              // merge opens. (Narrower hatching would hide behind the barrier from the rider's low viewpoint.)
+              // They wear as gently as the fork's wedge and the edge lines, so a closed seam always reads.
+              float nearIn = uSeam.x < 0.0 ? x - edge.x : edge.y - x;
+              float closed = uAux * abs(uSeam.x) * step(D, uSeam.y);
+              float hatch = closed * step(nearIn, uLaneWidth - 0.3) * step(fract((D + nearIn * 2.0) / 3.0), 0.55) * mkWear(D, x, 78.0, 0.45);
+              float frame = closed * (1.0 - smoothstep(0.07, 0.07 + soft, abs(nearIn - uLaneWidth))) * mkWear(D, x, -303.0, 0.7);
+              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.77, 0.68), max(max(lane, wedge), max(hatch, frame)));
               diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.7, 0.15), border * onRoad);
               diffuseColor.rgb *= mix(0.2, 1.0, onRoad);
             }`)
@@ -475,11 +547,11 @@ export class World {
       for (const side of [-1, 1]) {
         const barrier = new THREE.Mesh(
           barrierGeo,
-          followEdge(new THREE.MeshStandardMaterial({ color: 0x2a2833, roughness: 0.8 }), side),
+          followEdge(new THREE.MeshStandardMaterial({ color: 0x2a2833, roughness: 0.8 }), side, { seam: main ? 'yield' : undefined }),
         );
         barrier.position.set(side * 0.25, 0.5, roadZ);
         const color = new THREE.Color(side < 0 ? palette.cyan : palette.magenta).multiplyScalar(1.1);
-        const strip = new THREE.Mesh(stripGeo, followEdge(new THREE.MeshBasicMaterial({ color }), side, { dashed: true }));
+        const strip = new THREE.Mesh(stripGeo, followEdge(new THREE.MeshBasicMaterial({ color }), side, { dashed: true, seam: main ? 'yield' : undefined }));
         strip.position.set(side * -0.02, 0.8, roadZ);
         meshes.push(barrier, strip);
         if (main) {
@@ -491,11 +563,22 @@ export class World {
           for (const m of [barrier, strip]) m.layers.set(NO_REFLECT);
         }
       }
+      // The end of the barrier along a merge's seam: the same barrier and strip, moved to whichever side the seam is on.
+      let seamEnd: Strip['seamEnd'];
+      if (main) {
+        seamEnd = {
+          barrier: new THREE.Mesh(barrierGeo, followEdge(new THREE.MeshStandardMaterial({ color: 0x2a2833, roughness: 0.8 }), 0, { seam: 'end' })),
+          strip: new THREE.Mesh(stripGeo, followEdge(new THREE.MeshBasicMaterial({ color: 0xffffff }), 0, { dashed: true, seam: 'end' })),
+        };
+        seamEnd.barrier.position.set(0, 0.5, roadZ);
+        seamEnd.strip.position.set(0, 0.8, roadZ);
+        meshes.push(seamEnd.barrier, seamEnd.strip);
+      }
       for (const m of meshes) {
         m.frustumCulled = false;
         this.group.add(m);
       }
-      return { data, edges, meshes };
+      return { data, edges, seam, meshes, seamEnd };
     };
     this.strips = [buildStrip(true), buildStrip(false), buildStrip(false)];
 
@@ -518,21 +601,31 @@ export class World {
     const pierMat = new THREE.MeshStandardMaterial({ color: 0x24222b, roughness: 0.9 });
     for (let i = 0; i < LAMP_COUNT; i++) {
       const pair = new THREE.Group();
+      const parts: LampPart[] = [];
       for (const side of [-1, 1]) {
         const x = side * (this.roadHalfWidth + 0.7);
+        const post = new THREE.Group();
+        post.position.x = x;
         const pole = new THREE.Mesh(poleGeo, poleMat);
-        pole.position.set(x, LAMP_HEIGHT / 2, 0);
+        pole.position.set(0, LAMP_HEIGHT / 2, 0);
         const arm = new THREE.Mesh(armGeo, poleMat);
-        arm.position.set(x - side * 1.5, LAMP_HEIGHT, 0);
-        const head = new THREE.Mesh(headGeo, headMat);
-        head.position.set(x - side * 2.9, LAMP_HEIGHT - 0.1, 0);
-        const halo = new THREE.Sprite(haloMat);
+        arm.position.set(-side * 1.5, LAMP_HEIGHT, 0);
+        const head = new THREE.Mesh(headGeo, headMat.clone());
+        head.position.set(-side * 2.9, LAMP_HEIGHT - 0.1, 0);
+        const halo = new THREE.Sprite(haloMat.clone());
         halo.position.copy(head.position);
         halo.scale.setScalar(5);
+        post.add(pole, arm, head, halo);
         const pool = makeGroundGlow(this.glowTex, palette.sodium, 11, 18, 0.26);
         pool.position.set(x - side * 3.4, 0.04, 0);
-        pair.add(pole, arm, head, halo, pool);
+        pair.add(post, pool);
+        const poolMat = pool.material as THREE.MeshBasicMaterial;
+        parts.push({
+          side, post, pool, head: head.material, halo: halo.material, poolMat,
+          colors: { head: head.material.color.clone(), halo: halo.material.color.clone(), pool: poolMat.color.clone() },
+        });
       }
+      this.lampParts.push(parts);
       // A pier under the road, for when it is up in the air.
       const pier = new THREE.Mesh(pierGeo, pierMat);
       pier.visible = false;
@@ -702,9 +795,11 @@ export class World {
       }
       const beam = new THREE.Mesh(new THREE.BoxGeometry(span, 0.9, 0.6), steel);
       beam.position.y = GANTRY_HEIGHT;
-      const light = new THREE.Mesh(new THREE.BoxGeometry(span - 1, 0.08, 0.08), tube);
+      const gantryTube = tube.clone();
+      const light = new THREE.Mesh(new THREE.BoxGeometry(span - 1, 0.08, 0.08), gantryTube);
       light.position.set(0, GANTRY_HEIGHT - 0.5, 0.3);
       g.add(beam, light);
+      const boards: THREE.Mesh[] = [];
       for (let lane = 0; lane < laneCount; lane++) {
         if (!chance(r, 0.3)) continue;
         const roadSign = pick(r, signs.road);
@@ -712,7 +807,9 @@ export class World {
         board.scale.set(Math.min(t.laneWidth * 0.92, 1.5 * roadSign.aspect), 1.5, 1);
         board.position.set((lane - (laneCount - 1) / 2) * t.laneWidth, GANTRY_HEIGHT + 1.3, 0.32);
         g.add(board);
+        boards.push(board);
       }
+      this.gantryParts.push({ boards, tube: gantryTube, tubeColor: gantryTube.color.clone() });
       this.gantries.push(g);
       this.group.add(g);
     }
@@ -790,6 +887,40 @@ export class World {
     return this.sharedBeacon;
   }
 
+  /**
+   * Set one pair of streetlights up as item `item` along the road: each lamp's
+   * lean, height and glow, or gone altogether. Returns how bright the pair is
+   * overall (0 to 1), for the real light that visits it.
+   */
+  private dressLamp(parts: LampPart[], item: number, uneven: number, time: number): number {
+    let total = 0;
+    for (const p of parts) {
+      const lamp = lampLook(item, p.side, uneven);
+      const glow = lampGlow(item, p.side, uneven, time);
+      total += glow / parts.length;
+      p.post.visible = !lamp.missing;
+      p.post.position.set(p.post.position.x, -lamp.sink, lamp.stagger);
+      p.post.rotation.set(lamp.tilt, lamp.swing, lamp.lean);
+      p.pool.position.z = lamp.stagger;
+      p.pool.visible = glow > 0;
+      // A dead lamp's head is dark glass, not black.
+      p.head.color.copy(p.colors.head).multiplyScalar(0.04 + 0.96 * glow);
+      p.halo.color.copy(p.colors.halo).multiplyScalar(glow);
+      p.poolMat.color.copy(p.colors.pool).multiplyScalar(glow);
+    }
+    return total;
+  }
+
+  /** Set one gantry up as item `item`: which of its signs are up, whether its light works, now and then not there at all. */
+  private dressGantry(index: number, item: number, uneven: number, time: number): void {
+    const g = this.gantries[index];
+    const parts = this.gantryParts[index];
+    g.visible = itemHash(item, 20) >= 0.06 * uneven;
+    g.rotation.y = itemSigned(item, 21) * 0.012 * uneven;
+    parts.boards.forEach((board, k) => (board.visible = itemHash(item * 16 + k, 22) >= 0.3 * uneven));
+    parts.tube.color.copy(parts.tubeColor).multiplyScalar(Math.max(0.05, lampGlow(item, 0, uneven, time)));
+  }
+
   /** Free everything this world made (used when the road is rebuilt). */
   dispose(): void {
     this.group.traverse((obj) => {
@@ -838,25 +969,34 @@ export class World {
     const here = roadElevation(view.road, dist);
     const lift = (D: number) => roadElevation(view.road, D) - here;
     // The road you are on, changing width where it forks and merges, and climbing or dropping on ramps.
-    // Where another road runs alongside (just after a fork, or coming in to merge) there is no barrier between the two.
+    // Just after a fork there is no barrier between your branch and the other. A road coming in to merge
+    // stays behind your barrier until the merge opens, where the barrier slopes down to the road.
     const OPEN_AFTER_FORK = 150;
-    const OPEN_BEFORE_JOIN = 420;
     this.bake(this.strips[0], dist, (D) => {
       let seg = view.road[0];
       for (let k = 1; k < view.road.length && view.road[k].d <= D; k++) seg = view.road[k];
       let open = 0;
       for (const a of view.aux) {
-        const beside = a.kind === 'split' ? D >= a.d - 6 && D < a.d + OPEN_AFTER_FORK : D <= a.d + 6 && D > a.d - OPEN_BEFORE_JOIN;
-        if (beside) open |= a.side < 0 ? 1 : 2;
+        if (a.kind === 'split' && D >= a.d - 6 && D < a.d + OPEN_AFTER_FORK) open |= a.side < 0 ? 1 : 2;
       }
       return { left: seg.left, right: seg.right, rise: lift(D), drift: 0, open };
     });
+    const main = this.strips[0];
+    const joining = view.aux.find((a) => a.kind === 'join' && a.d > dist - EDGE_BEHIND);
+    main.seam.uSeam.value.set(joining ? joining.side : 0, joining ? joining.d : -1e6);
+    if (main.seamEnd && joining) {
+      main.seamEnd.barrier.position.x = joining.side * 0.25;
+      main.seamEnd.strip.position.x = joining.side * -0.02;
+      const color = (main.seamEnd.strip.material as THREE.MeshBasicMaterial).color;
+      color.set(joining.side < 0 ? palette.cyan : palette.magenta).multiplyScalar(1.1);
+    }
     // Up to two side roads in view: a branch climbing away, a road coming down to merge.
     const from = dist - EDGE_BEHIND;
     const to = dist + EDGE_SPAN;
     const inView = view.aux.filter((a) => (a.kind === 'split' ? a.d < to && a.d + EDGE_SPAN > from : a.d > from && a.d - EDGE_SPAN < to));
     for (let i = 0; i < 2; i++) {
       const a = inView[i];
+      this.strips[i + 1].seam.uSeam.value.set(a?.kind === 'join' ? -a.side : 0, a?.kind === 'join' ? a.d : -1e6);
       this.bake(this.strips[i + 1], dist, (D) => {
         if (!a) return null;
         const x = a.kind === 'split' ? D - a.d : a.d - D;
@@ -864,7 +1004,7 @@ export class World {
         // A branch parts from yours by height alone; a merging road slides in from the side on your level.
         const drift = a.kind === 'join' ? joinDrift(x) * a.side : 0;
         // Its barrier on the side nearest your road is left off while the two run together.
-        const beside = a.kind === 'split' ? x < OPEN_AFTER_FORK : x < OPEN_BEFORE_JOIN;
+        const beside = a.kind === 'split' ? x < OPEN_AFTER_FORK : x < JOIN_OPEN;
         const open = beside ? (a.side < 0 ? 2 : 1) : 0;
         return { left: a.left, right: a.right, rise: sideRoadElevation(a, D) - here, drift, open };
       });
@@ -875,8 +1015,14 @@ export class World {
     // Scroll the asphalt.
     this.roadTex.offset.y = (dist / ROAD_TILE) % 1;
 
+    const uneven = this.uneven.uUneven.value;
+    const now = performance.now() / 1000;
+    // How bright each lamp in view is, by its item number, for the real lights below.
+    const lampBright = new Map<number, number>();
     for (let i = 0; i < this.lamps.length; i++) {
-      const z = wrapZ(i, LAMP_SPACING, LAMP_COUNT, dist, LAMP_SPACING);
+      // Each lamp keeps its own spacing, lean and state as the meshes are recycled: they come from its item number.
+      const { z, item } = placeRecycled(i, LAMP_SPACING, LAMP_COUNT, dist, LAMP_SPACING, uneven, -LAMP_JITTER, LAMP_JITTER, 1);
+      lampBright.set(item, this.dressLamp(this.lampParts[i], item, uneven, now));
       // Lamps stand on the road, wherever it goes; a pier holds it up when it is off the ground.
       this.lamps[i].position.set(0, lift(dist - z), z);
       const height = roadElevation(view.road, dist - z);
@@ -887,15 +1033,16 @@ export class World {
     }
 
     // Give the real lights to the lamps nearest the bike, fading in and out so
-    // nothing pops when a light moves on.
+    // nothing pops when a light moves on. Each sits at its lamp, wherever that
+    // stands; the fade follows the regular spacing, so it is as smooth as ever.
     const lampSpan = LAMP_SPACING * STREET_LIGHTS;
     for (let i = 0; i < STREET_LIGHTS; i++) {
       const light = this.streetLights[i];
-      const z = wrapZ(i, LAMP_SPACING, STREET_LIGHTS, dist, LAMP_SPACING);
+      const { z, base, item } = placeRecycled(i, LAMP_SPACING, STREET_LIGHTS, dist, LAMP_SPACING, uneven, -LAMP_JITTER, LAMP_JITTER, 1);
       light.position.set(0, LAMP_HEIGHT - 1 + lift(dist - z), z);
-      const fadeIn = THREE.MathUtils.smoothstep(z, LAMP_SPACING - lampSpan, LAMP_SPACING - lampSpan + 26);
-      const fadeOut = 1 - THREE.MathUtils.smoothstep(z, LAMP_SPACING - 16, LAMP_SPACING);
-      light.intensity = 85 * fadeIn * fadeOut;
+      const fadeIn = THREE.MathUtils.smoothstep(base, LAMP_SPACING - lampSpan, LAMP_SPACING - lampSpan + 26);
+      const fadeOut = 1 - THREE.MathUtils.smoothstep(base, LAMP_SPACING - 16, LAMP_SPACING);
+      light.intensity = 85 * fadeIn * fadeOut * (lampBright.get(item) ?? 1);
     }
 
     for (const b of this.buildings) {
@@ -911,13 +1058,18 @@ export class World {
       f.mesh.scale.y = f.height * (1 - THREE.MathUtils.smoothstep(-z, far - 160, far)) + 0.001;
     }
     for (let i = 0; i < this.gantries.length; i++) {
-      const gz = wrapZ(i, GANTRY_SPACING, GANTRY_COUNT, dist, 40);
+      // Nudged only nearer, never further: one nudged past the wrap point would vanish while still in view.
+      const { z: gz, item } = placeRecycled(i, GANTRY_SPACING, GANTRY_COUNT, dist, 40, uneven, -GANTRY_JITTER, 0, 2);
       this.gantries[i].position.set(0, lift(dist - gz), gz);
+      this.dressGantry(i, item, uneven, now);
     }
     this.beacons.opacity = 0.35 + 0.65 * Math.max(0, Math.sin(dist * 0.02 + performance.now() * 0.004));
     for (let i = 0; i < this.skybridges.length; i++) {
-      const bz = wrapZ(i, GANTRY_SPACING, GANTRY_COUNT, dist + GANTRY_SPACING / 2, 40);
-      this.skybridges[i].position.set(0, lift(dist - bz), bz);
+      const { z: bz, item } = placeRecycled(i, GANTRY_SPACING, GANTRY_COUNT, dist + GANTRY_SPACING / 2, 40, uneven, -GANTRY_JITTER, 0, 3);
+      // Not every footbridge was built at the same height, or quite square to the road.
+      const bridge = this.skybridges[i];
+      bridge.position.set(0, lift(dist - bz) - itemHash(item, 31) * 2.5 * uneven, bz);
+      bridge.rotation.y = itemSigned(item, 32) * 0.05 * uneven;
     }
     this.signs.time.value = performance.now() / 1000;
     this.ground.position.y = -0.05 - here;
