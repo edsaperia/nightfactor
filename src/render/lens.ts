@@ -1,7 +1,10 @@
 /**
  * The lens: a screen-wide finishing pass. Streaks the edges of the picture
  * outward as speed builds, splits colours slightly toward the corners,
- * darkens the corners, and adds a little film grain.
+ * darkens the corners, and adds a little film grain. It is the last pass, and
+ * finishes with the output step too (tone mapping and encoding for the screen),
+ * which saves a whole pass over the screen; the view switches Three.js's
+ * OutputPass off while the lens is on.
  *
  * Two optional parts ride in the same pass, each off (and skipped) at 0:
  * - depth of field: a slight blur by distance from the point in focus, read from
@@ -59,6 +62,8 @@ export function makeLensPass(): ShaderPass {
       uHeight: { value: 720 },
       /** flare strength: 0 = off (skipped) */
       uFlare: { value: 0 },
+      /** the renderer's exposure, for the tone mapping this pass finishes with (see below) */
+      toneMappingExposure: { value: 1 },
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
@@ -69,6 +74,7 @@ export function makeLensPass(): ShaderPass {
     `,
     fragmentShader: /* glsl */ `
       #include <packing>
+      #include <tonemapping_pars_fragment>
       uniform sampler2D tDiffuse;
       uniform sampler2D tDepth;
       uniform sampler2D tBloom;
@@ -169,13 +175,36 @@ export function makeLensPass(): ShaderPass {
         float lum = dot(col, vec3(0.3, 0.59, 0.11));
         col += (hash(vUv * 1000.0 + fract(uTime) * 61.0) - 0.5) * 0.028 * uGrain * (1.0 - clamp(lum, 0.0, 1.0) * 0.6);
         gl_FragColor = vec4(max(col, 0.0), 1.0);
+        // The output step, done here instead of in a pass of its own (Three.js's OutputPass): the colour as
+        // that pass read it back from the half-precision buffer in between, then tone mapped and encoded.
+        gl_FragColor.rgb = vec3(unpackHalf2x16(packHalf2x16(gl_FragColor.rg)), unpackHalf2x16(packHalf2x16(gl_FragColor.bb)).x);
+        #ifdef ACES_FILMIC_TONE_MAPPING
+          gl_FragColor.rgb = ACESFilmicToneMapping(gl_FragColor.rgb);
+        #endif
+        #ifdef SRGB_TRANSFER
+          gl_FragColor = sRGBTransferOETF(gl_FragColor);
+        #endif
       }
     `,
   });
+  // The output step is written into the shader above, so Three.js must not add its own.
+  pass.material.toneMapped = false;
   // The depth comes from whichever buffer the pass reads this frame (the composer swaps them).
   const render = pass.render.bind(pass);
   pass.render = (renderer, writeBuffer, readBuffer, deltaTime, maskActive) => {
     pass.uniforms.tDepth.value = readBuffer.depthTexture;
+    pass.uniforms.toneMappingExposure.value = renderer.toneMappingExposure;
+    // The same tone mapping and encoding as the renderer's (and as OutputPass would choose).
+    const defines = pass.material.defines;
+    const aces = renderer.toneMapping === THREE.ACESFilmicToneMapping;
+    const srgb = THREE.ColorManagement.getTransfer(renderer.outputColorSpace) === THREE.SRGBTransfer;
+    if (('ACES_FILMIC_TONE_MAPPING' in defines) !== aces || ('SRGB_TRANSFER' in defines) !== srgb) {
+      delete defines.ACES_FILMIC_TONE_MAPPING;
+      delete defines.SRGB_TRANSFER;
+      if (aces) defines.ACES_FILMIC_TONE_MAPPING = '';
+      if (srgb) defines.SRGB_TRANSFER = '';
+      pass.material.needsUpdate = true;
+    }
     render(renderer, writeBuffer, readBuffer, deltaTime, maskActive);
   };
   return pass;
