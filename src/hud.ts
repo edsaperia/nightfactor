@@ -1,64 +1,72 @@
 /** On-screen readouts. Plain DOM, driven by state and events. */
-import type { SimState } from './sim/sim';
+import type { SimEvent, SimState } from './sim/sim';
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 export class Hud {
+  private score = el('score').querySelector('b')!;
   private dist = el('dist').querySelector('b')!;
-  private speed = el('speed').querySelector('b')!;
   private banner = el('banner');
   private bannerTitle = this.banner.querySelector('h1')!;
   private bannerText = this.banner.querySelector('p')!;
   private flash = el('flash');
-  private seed = el('seed');
   private best = 0;
   private lastDist = -1;
-  private lastSpeed = -1;
+  private lastScore = -1;
 
-  constructor(onNewBike: () => void) {
+  constructor() {
     try {
-      this.best = Number(localStorage.getItem('battlebike.best')) || 0;
+      this.best = Number(localStorage.getItem('battlebike.bestScore')) || 0;
     } catch {
       /* storage unavailable: play without a saved best */
     }
-    const button = el<HTMLButtonElement>('newbike');
-    button.addEventListener('pointerdown', (e) => e.stopPropagation());
-    button.addEventListener('click', onNewBike);
-  }
-
-  setBikeSeed(seed: number): void {
-    this.seed.textContent = `Bike #${seed}`;
   }
 
   showStart(): void {
     this.bannerTitle.textContent = '';
-    this.bannerText.textContent = 'Swipe to change lanes';
+    this.bannerText.innerHTML = 'Swipe up +1 &middot; down &minus;1<br>Swipe sideways to steer';
     this.banner.classList.add('show');
     window.setTimeout(() => {
       if (this.bannerTitle.textContent === '') this.banner.classList.remove('show');
-    }, 2600);
+    }, 3200);
   }
 
-  showCrash(metres: number): void {
-    const m = Math.floor(metres);
-    const isBest = m > this.best;
+  private showCrash(state: SimState): void {
+    const isBest = state.peak > this.best;
     if (isBest) {
-      this.best = m;
+      this.best = state.peak;
       try {
-        localStorage.setItem('battlebike.best', String(m));
+        localStorage.setItem('battlebike.bestScore', String(state.peak));
       } catch {
         /* ignore */
       }
     }
     this.bannerTitle.textContent = 'WIPEOUT';
-    this.bannerText.innerHTML = `${m} m${isBest ? ' · new best' : ` · best ${this.best} m`}<br>tap to ride again`;
+    this.bannerText.innerHTML =
+      `Reached ${state.peak} &middot; ${Math.floor(state.dist)} m<br>` +
+      `${isBest ? 'New best' : `Best ${this.best}`}<br>Tap to ride again`;
     this.banner.classList.add('show');
+  }
+
+  private flashScreen(strength: number, color: string): void {
     this.flash.style.transition = 'none';
-    this.flash.style.opacity = '0.75';
+    this.flash.style.background = color;
+    this.flash.style.opacity = String(strength);
     requestAnimationFrame(() => {
-      this.flash.style.transition = 'opacity 0.6s';
+      this.flash.style.transition = 'opacity 0.5s';
       this.flash.style.opacity = '0';
     });
+  }
+
+  handle(events: readonly SimEvent[], state: SimState): void {
+    for (const e of events) {
+      if (e.type === 'crash') {
+        this.showCrash(state);
+        this.flashScreen(0.7, '#ffb060');
+      } else if (e.type === 'hit') {
+        this.flashScreen(0.3, '#ff3050');
+      }
+    }
   }
 
   update(state: SimState): void {
@@ -67,10 +75,13 @@ export class Hud {
       this.dist.textContent = `${d} m`;
       this.lastDist = d;
     }
-    const kmh = Math.round(state.speed * 3.6);
-    if (kmh !== this.lastSpeed) {
-      this.speed.textContent = `${kmh} km/h`;
-      this.lastSpeed = kmh;
+    if (state.score !== this.lastScore) {
+      this.score.textContent = String(state.score);
+      if (this.lastScore >= 0) {
+        this.score.classList.add('pulse');
+        requestAnimationFrame(() => requestAnimationFrame(() => this.score.classList.remove('pulse')));
+      }
+      this.lastScore = state.score;
     }
   }
 }

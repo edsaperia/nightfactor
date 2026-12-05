@@ -1,8 +1,23 @@
 # Battlebike
 
-A lane-runner prototype: night highway, five lanes, a procedurally generated bike, and burning oil barrels to dodge.
+A lane-runner where your score is a whole number and your bikes are its prime factors.
 
-Swipe left and right to change lanes (or use the arrow keys / A and D). Tap after a wipeout to ride again.
+- You start on 2. Swipe up for +1, down for -1 (one change every 0.4 s).
+- You ride one bike per different prime in your score, side by side, one lane each: 7 is one bike, 10 is a 5 and a 2, 30 is 5-3-2. Bigger primes are grander bikes.
+- A prime's power is armour: 9 is a 3-bike that can take two hits.
+- Every barrel carries a prime no bigger than your score. A bike smashes barrels below its own prime, and is hit by anything else.
+- A hit divides your score by that bike's prime. The other bikes close ranks and ride on. Reaching 1 leaves no bikes: wipeout.
+
+Controls, one action per swipe:
+
+| Swipe | Keys | Does |
+| --- | --- | --- |
+| left / right | arrows, A / D | move the formation one lane |
+| up / down | arrows, W / S | score +1 / -1 |
+| up-left / up-right | Q / E | score +1, new bikes line up to that side of the lead bike |
+| down-left / down-right | Z / C | score -1, same |
+
+The lead bike is the largest prime. It keeps its lane when the score changes; the others line up beside it, largest first.
 
 ## Run it
 
@@ -17,9 +32,8 @@ npm run build:single   # one self-contained file: dist-single/index.html
 Useful addresses while developing:
 
 - `/#debug` (or press the backquote key) opens a panel of sliders for the rules and the look.
-- `/?seed=3&bike=11` fixes the obstacle layout and the bike. `&skip=200` starts 200 m down the road.
-- `/garage.html` shows a turning contact sheet of generated bikes. Tap for a new set.
-- Press `B` in the game, or the New bike button, for a different bike.
+- `/?seed=3` fixes the barrel layout. `&score=30` sets the starting score, `&lanes=7` the road width, `&skip=200` starts 200 m down the road.
+- `/garage.html` shows the prime ladder: each prime with its bike, twelve at a time. Tap for the next twelve.
 
 ## How it's organised
 
@@ -28,20 +42,29 @@ The rules and the drawing are kept apart, so either can change without disturbin
 ```
 src/sim/       The rules. Plain data, fixed 60 Hz step, seeded randomness. No Three.js, no DOM.
   sim.ts         state, step(), intents in, events out
+  primes.ts      factorising and counting primes
   tuning.ts      every gameplay number
   rng.ts         seeded random numbers
 src/input/     Keyboard and touch, turned into intents ("change lane left").
 src/render/    Everything you see. Reads the state, listens to events, never changes the rules.
   view.ts        camera, bike lights, bloom, shake
   world.ts       road, barriers, streetlights, skyline
-  bike.ts        bike generator: seed -> BikeSpec (data) -> model
+  bike.ts        bike generator: seed + tier -> BikeSpec (data) -> model
+  colors.ts      one colour per prime, shared by bikes and barrels
+  labels.ts      floating numbers
   fires.ts       barrel fires
+  bursts.ts      flashes for smashes and hits
   trail.ts       tail-light streak
 src/hud.ts     Distance, speed, banners.
 src/main.ts    Wires it together.
-test/          Rules tests (determinism, every row passable, crash behaviour).
+test/          Rules tests (factorising, formations, smashing, armour, determinism).
 ```
 
 Adding a mechanic usually means: a new intent in `src/input`, a rule and an event in `src/sim`, numbers in `tuning.ts`, and something in `src/render` that reacts to the event.
 
 Lighting is deliberately cheap. Most light is faked with bright materials, soft additive patches on the road, and bloom. Only a few real lights exist (headlight, tail light, three streetlights, three fires) and they move to whatever is nearest the bike.
+
+The road is not fixed at five lanes. The state holds the road's left and right edge as lane numbers, formations are kept inside them, and the scenery is built for whatever count it finds (`laneCount` in `tuning.ts`, or `?lanes=`). Lanes do not yet change during a run.
+
+Each prime always gets the same bike: the prime is the generator's seed, and its place in the list of primes sets how large and elaborate the bike is.
+

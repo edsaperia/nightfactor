@@ -3,9 +3,19 @@
  * the debug panel) without touching the rules.
  */
 export const tuning = {
+  /** lanes on the road at the start of a run; any number works */
   laneCount: 5,
   /** metres */
   laneWidth: 2.4,
+
+  startScore: 2,
+  /** seconds you must wait between score changes */
+  transformTime: 0.4,
+  /**
+   * How barrel levels are picked from the primes up to your score.
+   * 1 = evenly. Higher values favour primes close to your score.
+   */
+  levelBias: 1,
 
   /** metres per second */
   startSpeed: 26,
@@ -22,7 +32,7 @@ export const tuning = {
   rowGapSeconds: 1.05,
   minRowGap: 24,
   /** obstacles are created this far ahead and removed this far behind */
-  spawnAhead: 300,
+  spawnAhead: 220,
   despawnBehind: 14,
 
   /** collision box: half length in metres, half width in lanes */
@@ -31,7 +41,7 @@ export const tuning = {
   /** passing an obstacle closer than this (in lanes) counts as a near miss */
   nearMissLanes: 1.2,
 
-  /** how quickly the bike scrubs speed after a crash, m/s per second */
+  /** how quickly the bikes scrub speed after a wipeout, m/s per second */
   crashDecel: 34,
 };
 

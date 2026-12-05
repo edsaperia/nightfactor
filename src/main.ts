@@ -11,42 +11,35 @@ import { tuning } from './sim/tuning';
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const newSeed = () => Math.floor(Math.random() * 100000);
 
+// Development switches: ?seed=3 fixes the barrels, ?score=30 sets the starting
+// score, ?lanes=7 sets the road width, ?skip=200 starts 200 m down the road.
 const params = new URLSearchParams(location.search);
-const view = new View(canvas, tuning, Number(params.get('bike')) || newSeed());
-const hud = new Hud(() => {
-  view.setBike(newSeed());
-  hud.setBikeSeed(view.bikeSeed);
-});
-hud.setBikeSeed(view.bikeSeed);
+if (Number(params.get('score')) >= 2) tuning.startScore = Number(params.get('score'));
+if (Number(params.get('lanes')) >= 1) tuning.laneCount = Math.floor(Number(params.get('lanes')));
 
-let state: SimState = createState(Number(params.get('seed')) || newSeed());
-let crashedAt = -1;
-// For development: ?skip=200 starts the run 200 m down the road.
+let state: SimState = createState(Number(params.get('seed')) || newSeed(), tuning);
 const skip = Number(params.get('skip')) || 0;
 while (state.dist < skip) step(state, [], tuning);
+let crashedAt = -1;
+
+const view = new View(canvas, tuning, state);
+const hud = new Hud();
 
 const input = new IntentQueue();
 attachKeyboard(input);
 attachSwipe(input, canvas);
 input.onAnyPress = () => {
-  // A short pause after a crash, so a panicked swipe doesn't skip the result.
+  // A short pause after a wipeout, so a panicked swipe doesn't skip the result.
   if (!state.alive && state.time - crashedAt > 0.6) restart();
 };
 
 function restart(): void {
-  state = createState(newSeed());
+  state = createState(newSeed(), tuning);
   crashedAt = -1;
-  view.reset();
+  view.reset(state);
   input.drain();
   hud.showStart();
 }
-
-window.addEventListener('keydown', (e) => {
-  if (e.key === 'b' || e.key === 'B') {
-    view.setBike(newSeed());
-    hud.setBikeSeed(view.bikeSeed);
-  }
-});
 
 let last = performance.now();
 let acc = 0;
@@ -57,12 +50,8 @@ function frame(now: number): void {
   while (acc >= STEP) {
     const events = step(state, input.drain(), tuning);
     view.handle(events, state);
-    for (const e of events) {
-      if (e.type === 'crash') {
-        crashedAt = state.time;
-        hud.showCrash(state.dist);
-      }
-    }
+    hud.handle(events, state);
+    if (events.some((e) => e.type === 'crash')) crashedAt = state.time;
     acc -= STEP;
   }
   hud.update(state);
@@ -85,6 +74,7 @@ requestAnimationFrame(frame);
   },
   tuning,
   look,
+  input,
 };
 
 // Debug panel: add #debug to the address, or press the backquote key.
@@ -95,6 +85,10 @@ async function openPanel(): Promise<void> {
   const { default: GUI } = await import('lil-gui');
   const gui = new GUI({ title: 'Battlebike' });
   const rules = gui.addFolder('Rules');
+  rules.add(tuning, 'laneCount', 1, 12, 1).name('laneCount (restart)');
+  rules.add(tuning, 'startScore', 2, 500, 1).name('startScore (restart)');
+  rules.add(tuning, 'transformTime', 0, 1.5, 0.05);
+  rules.add(tuning, 'levelBias', 0.2, 6, 0.1);
   rules.add(tuning, 'startSpeed', 5, 60, 1);
   rules.add(tuning, 'maxSpeed', 20, 120, 1);
   rules.add(tuning, 'accel', 0, 4, 0.05);

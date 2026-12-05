@@ -160,7 +160,6 @@ function wrapZ(index: number, spacing: number, count: number, dist: number, behi
 
 export class World {
   readonly group = new THREE.Group();
-  readonly glowTex = makeGlowTexture();
   private roadTex: THREE.Texture;
   private roadLength = ROAD_AHEAD + ROAD_BEHIND;
   private lamps: THREE.Group[] = [];
@@ -170,15 +169,15 @@ export class World {
   private buildingCount = 16;
   readonly roadHalfWidth: number;
 
-  constructor(t: Tuning) {
-    const roadWidth = t.laneCount * t.laneWidth;
+  constructor(readonly laneCount: number, t: Tuning, readonly glowTex: THREE.Texture) {
+    const roadWidth = laneCount * t.laneWidth;
     // The texture has a small shoulder each side of the lanes.
     const texMargin = 28 / 1024;
     const fullWidth = roadWidth / (1 - texMargin * 2);
     this.roadHalfWidth = fullWidth / 2;
 
     // Road.
-    this.roadTex = makeRoadTexture(t.laneCount);
+    this.roadTex = makeRoadTexture(laneCount);
     this.roadTex.repeat.set(1, this.roadLength / ROAD_TILE);
     const road = new THREE.Mesh(
       new THREE.PlaneGeometry(fullWidth, this.roadLength),
@@ -282,6 +281,21 @@ export class World {
     sky.position.set(0, 190, -520);
     sky.renderOrder = -10;
     this.group.add(sky);
+  }
+
+  /** Free everything this world made (used when the road is rebuilt). */
+  dispose(): void {
+    this.group.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (mesh.geometry) mesh.geometry.dispose();
+      const mats = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
+      for (const m of mats) {
+        const map = (m as THREE.MeshBasicMaterial).map;
+        if (map && map !== this.glowTex) map.dispose();
+        m.dispose();
+      }
+    });
+    this.group.removeFromParent();
   }
 
   update(dist: number): void {

@@ -4,7 +4,9 @@
  */
 import * as THREE from 'three';
 import type { Obstacle } from '../sim/sim';
-import { makeGroundGlow, palette } from './world';
+import { primeColor } from './colors';
+import { makeLabel, setLabel } from './labels';
+import { makeGroundGlow } from './world';
 
 const FIRE_LIGHTS = 3;
 
@@ -19,6 +21,7 @@ const flameVertex = /* glsl */ `
 const flameFragment = /* glsl */ `
   uniform float uTime;
   uniform float uSeed;
+  uniform vec3 uColor;
   varying vec2 vUv;
 
   float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -43,8 +46,8 @@ const flameFragment = /* glsl */ `
     float body = 1.0 - smoothstep(width * 0.35, width, abs(x + sway));
     float heat = body * (n * 1.5 + 0.25) * (1.0 - y * 0.85);
     heat = smoothstep(0.1, 0.75, heat * 1.5);
-    vec3 col = mix(vec3(0.85, 0.08, 0.0), vec3(1.0, 0.42, 0.04), heat);
-    col += vec3(0.25, 0.22, 0.05) * smoothstep(0.8, 1.0, heat) * (1.0 - y);
+    vec3 col = mix(uColor * 0.5, mix(uColor, vec3(1.0), 0.12), heat);
+    col += vec3(0.2) * smoothstep(0.85, 1.0, heat) * (1.0 - y);
     gl_FragColor = vec4(col * heat * 0.8, heat);
   }
 `;
@@ -54,6 +57,9 @@ interface Fire {
   flame: THREE.ShaderMaterial;
   glow: THREE.Sprite;
   pool: THREE.Mesh;
+  label: THREE.Sprite;
+  color: THREE.Color;
+  level: number;
   phase: number;
 }
 
@@ -76,19 +82,11 @@ export class Fires {
   });
   private rimMat = new THREE.MeshStandardMaterial({ color: 0x1c1a1d, roughness: 0.6, metalness: 0.7 });
   private emberMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.4, 0.06).multiplyScalar(1.6) });
-  private glowMat: THREE.SpriteMaterial;
 
   constructor(private glowTex: THREE.Texture) {
     this.flameGeo.translate(0, 1.0, 0);
-    this.glowMat = new THREE.SpriteMaterial({
-      map: glowTex,
-      color: new THREE.Color(palette.fire).multiplyScalar(0.16),
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      transparent: true,
-    });
     for (let i = 0; i < FIRE_LIGHTS; i++) {
-      const light = new THREE.PointLight(palette.fire, 0, 30, 1.7);
+      const light = new THREE.PointLight(0xffffff, 0, 30, 1.7);
       this.lights.push(light);
       this.group.add(light);
     }
@@ -113,7 +111,11 @@ export class Fires {
     const flame = new THREE.ShaderMaterial({
       vertexShader: flameVertex,
       fragmentShader: flameFragment,
-      uniforms: { uTime: this.time, uSeed: { value: Math.random() * 50 } },
+      uniforms: {
+        uTime: this.time,
+        uSeed: { value: Math.random() * 50 },
+        uColor: { value: new THREE.Color(1, 0.4, 0.05) },
+      },
       transparent: true,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
@@ -127,15 +129,36 @@ export class Fires {
       sheet.renderOrder = 2;
       group.add(sheet);
     }
-    const glow = new THREE.Sprite(this.glowMat);
+    const glow = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: this.glowTex,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        transparent: true,
+      }),
+    );
     glow.position.y = 1.7;
     glow.scale.setScalar(5);
     group.add(glow);
-    const pool = makeGroundGlow(this.glowTex, palette.fire, 8, 8, 0.28);
+    const pool = makeGroundGlow(this.glowTex, 0xffffff, 8, 8, 1);
     group.add(pool);
+    const label = makeLabel(1.5);
+    label.position.y = 3.5;
+    group.add(label);
 
     this.group.add(group);
-    return { group, flame, glow, pool, phase: Math.random() * 10 };
+    return { group, flame, glow, pool, label, color: new THREE.Color(), level: 0, phase: Math.random() * 10 };
+  }
+
+  /** Paint a barrel's fire, glow and number for its prime. */
+  private setLevel(fire: Fire, level: number): void {
+    if (fire.level === level) return;
+    fire.level = level;
+    fire.color.copy(primeColor(level));
+    (fire.flame.uniforms.uColor.value as THREE.Color).copy(fire.color);
+    fire.glow.material.color.copy(fire.color).multiplyScalar(0.18);
+    (fire.pool.material as THREE.MeshBasicMaterial).color.copy(fire.color).multiplyScalar(0.3);
+    setLabel(fire.label, String(level), fire.color);
   }
 
   /** Match the pool of barrels to the obstacles the simulation currently has. */
@@ -152,6 +175,7 @@ export class Fires {
         fire.group.visible = true;
         this.live.set(o.id, fire);
       }
+      this.setLevel(fire, o.level);
       fire.group.position.set(laneToX(o.lane), 0, -(o.d - dist));
       const flicker = 0.85 + 0.15 * Math.sin(t * 13 + fire.phase) * Math.sin(t * 7.3 + fire.phase * 2);
       fire.glow.scale.setScalar(5 * flicker);
@@ -178,6 +202,7 @@ export class Fires {
       }
       const z = fire.group.position.z;
       light.position.set(fire.group.position.x, 2.6, z);
+      light.color.copy(fire.color);
       const near = 1 - THREE.MathUtils.smoothstep(Math.abs(z), 45, 90);
       const flicker = 0.8 + 0.2 * Math.sin(t * 17 + fire.phase) * Math.sin(t * 9.1 + fire.phase);
       light.intensity = 55 * near * flicker;

@@ -10,6 +10,9 @@ export type TailLightStyle = 'bar' | 'twin' | 'slit';
 
 export interface BikeSpec {
   seed: number;
+  tier: number;
+  /** overall size */
+  scale: number;
   wheelbase: number;
   rearRadius: number;
   rearWidth: number;
@@ -28,6 +31,7 @@ export interface BikeSpec {
   screen: boolean;
   sidePods: boolean;
   exhausts: number;
+  fins: number;
   spokes: number;
   tailLight: TailLightStyle;
   underglow: boolean;
@@ -49,6 +53,8 @@ export interface Bike {
   tailLight: THREE.Vector3;
   headLight: THREE.Vector3;
   tailWidth: number;
+  /** top of the rider's helmet, metres */
+  height: number;
   dispose(): void;
 }
 
@@ -59,47 +65,59 @@ function hsl(h: number, s: number, l: number): number {
   return new THREE.Color().setHSL(((h % 1) + 1) % 1, s, l).getHex();
 }
 
-export function randomBikeSpec(seed: number): BikeSpec {
+export interface BikeOptions {
+  /** 0 = humble runabout, 1 = the most elaborate machine */
+  tier?: number;
+  /** override the generated neon colour */
+  neonColor?: number;
+}
+
+export function randomBikeSpec(seed: number, options: BikeOptions = {}): BikeSpec {
   const r = makeRng(seed * 2654435761);
+  const tier = options.tier ?? range(r, 0.25, 0.75);
+  const grow = (lo: number, hi: number) => lo + (hi - lo) * tier;
   const hue = range(r, 0, 1);
   const dark = chance(r, 0.3);
-  const rearRadius = range(r, 0.34, 0.46);
-  const seatHeight = range(r, 0.6, 0.78);
+  const rearRadius = grow(0.29, 0.4) + range(r, 0, 0.06);
+  const seatHeight = grow(0.56, 0.66) + range(r, 0, 0.1);
   const tankHeight = seatHeight + range(r, 0.12, 0.28);
   return {
     seed,
-    wheelbase: range(r, 1.6, 2.25),
+    tier,
+    scale: grow(0.8, 1.22),
+    wheelbase: grow(1.3, 1.85) + range(r, 0, 0.4),
     rearRadius,
-    rearWidth: range(r, 0.26, 0.46),
-    frontRadius: range(r, 0.31, 0.42),
-    frontWidth: range(r, 0.15, 0.24),
-    bodyWidth: range(r, 0.34, 0.5),
+    rearWidth: grow(0.2, 0.38) + range(r, 0, 0.09),
+    frontRadius: grow(0.28, 0.36) + range(r, 0, 0.06),
+    frontWidth: grow(0.13, 0.2) + range(r, 0, 0.05),
+    bodyWidth: grow(0.32, 0.44) + range(r, 0, 0.07),
     seatHeight,
     seatDip: range(r, 0.02, 0.12),
     tankHeight,
     cowlHeight: tankHeight + range(r, -0.04, 0.2),
-    noseReach: range(r, 0.0, 0.35),
+    noseReach: range(r, 0.0, 0.2) + tier * 0.2,
     noseDrop: range(r, 0.15, 0.45),
-    tailLength: range(r, 0.25, 0.7),
+    tailLength: grow(0.2, 0.5) + range(r, 0, 0.25),
     tailKick: range(r, 0.0, 0.3),
     belly: range(r, 0.2, 0.32),
-    screen: chance(r, 0.6),
-    sidePods: chance(r, 0.5),
-    exhausts: pick(r, [1, 1, 2]),
+    screen: chance(r, 0.15 + tier * 0.8),
+    sidePods: chance(r, tier * 1.3 - 0.15),
+    exhausts: tier < 0.15 ? 1 : tier < 0.5 ? pick(r, [1, 2]) : pick(r, [2, 2, 3]),
+    fins: tier < 0.4 ? 0 : tier < 0.75 ? pick(r, [0, 1]) : pick(r, [1, 2]),
     spokes: pick(r, [3, 5, 6]),
     tailLight: pick(r, ['bar', 'twin', 'slit'] as const),
-    underglow: chance(r, 0.65),
+    underglow: tier > 0.1 && chance(r, 0.4 + tier),
     bodyColor: dark ? hsl(hue, 0.25, 0.12) : hsl(hue, range(r, 0.7, 0.95), range(r, 0.34, 0.5)),
     trimColor: hsl(hue + range(r, 0.4, 0.6), 0.2, range(r, 0.1, 0.22)),
-    neonColor: pick(r, NEONS),
+    neonColor: options.neonColor ?? pick(r, NEONS),
     tailColor: pick(r, TAILS),
     jacketColor: hsl(range(r, 0, 1), range(r, 0.4, 0.9), range(r, 0.25, 0.45)),
     helmetColor: hsl(range(r, 0, 1), range(r, 0.2, 0.9), range(r, 0.3, 0.6)),
   };
 }
 
-export function generateBike(seed: number): Bike {
-  return buildBike(randomBikeSpec(seed));
+export function generateBike(seed: number, options: BikeOptions = {}): Bike {
+  return buildBike(randomBikeSpec(seed, options));
 }
 
 /**
@@ -308,6 +326,16 @@ export function buildBike(spec: BikeSpec): Bike {
     ),
   );
 
+  // Tail fins on the grander machines.
+  for (let i = 0; i < spec.fins; i++) {
+    const z = spec.fins === 1 ? 0 : (i === 0 ? -1 : 1) * spec.bodyWidth * 0.34;
+    const top: [number, number] = [tailTipX - 0.12, tailTipY + 0.26 + spec.tier * 0.16];
+    const fin = slab([[tailTipX + 0.02, tailTipY - 0.02], top, [0.2, seatY + 0.03]], 0.05, body, 0.01);
+    fin.position.z = z;
+    add(fin);
+    add(rod(v(tailTipX + 0.02, tailTipY - 0.02, z), v(top[0], top[1], z), 0.014, neon, 5));
+  }
+
   // Swingarm and forks.
   for (const side of [-1, 1]) {
     const zr = side * (spec.rearWidth / 2 + 0.04);
@@ -440,8 +468,10 @@ export function buildBike(spec: BikeSpec): Bike {
   facing.rotation.y = Math.PI / 2;
   const group = new THREE.Group();
   group.add(facing);
+  group.scale.setScalar(spec.scale);
 
-  const toBikeSpace = (p: THREE.Vector3) => new THREE.Vector3(p.z, p.y, -(p.x - wb / 2));
+  const toBikeSpace = (p: THREE.Vector3) =>
+    new THREE.Vector3(p.z, p.y, -(p.x - wb / 2)).multiplyScalar(spec.scale);
 
   return {
     spec,
@@ -450,7 +480,8 @@ export function buildBike(spec: BikeSpec): Bike {
     wheelRadii: [spec.rearRadius, spec.frontRadius],
     tailLight: toBikeSpace(tailPos),
     headLight: toBikeSpace(v(noseX, noseY, 0)),
-    tailWidth: tailW,
+    tailWidth: tailW * spec.scale,
+    height: (shoulder.y + 0.34) * spec.scale,
     dispose() {
       for (const d of disposables) d.dispose();
     },

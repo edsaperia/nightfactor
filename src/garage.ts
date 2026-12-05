@@ -1,9 +1,14 @@
 /**
- * Garage: a contact sheet of generated bikes, for working on the generator.
- * Open garage.html (add ?seed=123 to start from a particular bike).
+ * Garage: the prime ladder. Twelve primes at a time, each with the bike the
+ * game gives it, for working on the generator. Open garage.html; tap or press
+ * a key for the next twelve. Add ?from=10 to start at the tenth prime.
  */
 import * as THREE from 'three';
-import { generateBike, type Bike } from './render/bike';
+import type { Bike } from './render/bike';
+import { primeColor } from './render/colors';
+import { makeLabel, setLabel } from './render/labels';
+import { bikeForPrime } from './render/view';
+import { nthPrime } from './sim/primes';
 
 const canvas = document.getElementById('garage') as HTMLCanvasElement;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -23,10 +28,11 @@ scene.add(rim);
 const camera = new THREE.OrthographicCamera();
 const COLS = 3;
 const ROWS = 4;
-const CELL_W = 3.6;
-const CELL_H = 2.3;
+const CELL_W = 4.2;
+const CELL_H = 3.0;
 let bikes: Bike[] = [];
-let seed = Number(new URLSearchParams(location.search).get('seed')) || Math.floor(Math.random() * 100000);
+const labels: THREE.Sprite[] = [];
+let from = Number(new URLSearchParams(location.search).get('from')) || 0;
 
 function populate(): void {
   for (const b of bikes) {
@@ -35,10 +41,19 @@ function populate(): void {
   }
   bikes = [];
   for (let i = 0; i < COLS * ROWS; i++) {
-    const bike = generateBike(seed + i);
-    bike.group.position.set(((i % COLS) - (COLS - 1) / 2) * CELL_W, -Math.floor(i / COLS) * CELL_H, 0);
+    const prime = nthPrime(from + i);
+    const bike = bikeForPrime(prime);
+    const x = ((i % COLS) - (COLS - 1) / 2) * CELL_W;
+    const y = -Math.floor(i / COLS) * CELL_H;
+    bike.group.position.set(x, y, 0);
     scene.add(bike.group);
     bikes.push(bike);
+    if (!labels[i]) {
+      labels[i] = makeLabel(0.8);
+      scene.add(labels[i]);
+    }
+    labels[i].position.set(x - CELL_W * 0.32, y + 2.2, 5);
+    setLabel(labels[i], String(prime), primeColor(prime));
   }
 }
 
@@ -55,12 +70,12 @@ function resize(): void {
   camera.bottom = (-h * scale) / 2;
   camera.near = -50;
   camera.far = 50;
-  camera.position.set(0, -((ROWS - 1) * CELL_H) / 2 + 0.75, 10);
+  camera.position.set(0, -((ROWS - 1) * CELL_H) / 2 + 1.1, 10);
   camera.updateProjectionMatrix();
 }
 
 function next(): void {
-  seed += COLS * ROWS;
+  from += COLS * ROWS;
   populate();
 }
 window.addEventListener('pointerdown', next);

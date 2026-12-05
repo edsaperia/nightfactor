@@ -20,29 +20,71 @@ export class IntentQueue {
   }
 }
 
+/**
+ * Arrows or WASD: left/right move a lane, up/down change the score by one.
+ * Q and E: score up, lining the bikes up to the left or right.
+ * Z and C: score down, lining the bikes up to the left or right.
+ */
 export function attachKeyboard(q: IntentQueue): void {
+  const keys: Record<string, Intent> = {
+    arrowleft: { type: 'lane', dir: -1 },
+    a: { type: 'lane', dir: -1 },
+    arrowright: { type: 'lane', dir: 1 },
+    d: { type: 'lane', dir: 1 },
+    arrowup: { type: 'shift', delta: 1, side: 0 },
+    w: { type: 'shift', delta: 1, side: 0 },
+    arrowdown: { type: 'shift', delta: -1, side: 0 },
+    s: { type: 'shift', delta: -1, side: 0 },
+    q: { type: 'shift', delta: 1, side: -1 },
+    e: { type: 'shift', delta: 1, side: 1 },
+    z: { type: 'shift', delta: -1, side: -1 },
+    c: { type: 'shift', delta: -1, side: 1 },
+  };
   window.addEventListener('keydown', (e) => {
     if (e.repeat) return;
-    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') q.push({ type: 'lane', dir: -1 });
-    else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') q.push({ type: 'lane', dir: 1 });
-    else if (e.key === ' ' || e.key === 'Enter') q.onAnyPress?.();
+    const intent = keys[e.key.toLowerCase()];
+    if (intent) {
+      q.push(intent);
+      e.preventDefault();
+    } else if (e.key === ' ' || e.key === 'Enter') q.onAnyPress?.();
   });
 }
 
+/** How far from flat (degrees) a swipe can be and still count as left/right. */
+const SIDEWAYS_ANGLE = 25;
+/** How far from upright (degrees) a swipe can be and still count as straight up/down. */
+const UPRIGHT_ANGLE = 20;
+
+/** Turn a swipe direction into an intent. dy is positive downward, as on screen. */
+export function swipeToIntent(dx: number, dy: number): Intent {
+  const fromFlat = (Math.atan2(Math.abs(dy), Math.abs(dx)) * 180) / Math.PI;
+  const side = dx > 0 ? 1 : -1;
+  if (fromFlat <= SIDEWAYS_ANGLE) return { type: 'lane', dir: side };
+  const delta = dy < 0 ? 1 : -1;
+  if (fromFlat >= 90 - UPRIGHT_ANGLE) return { type: 'shift', delta, side: 0 };
+  return { type: 'shift', delta, side };
+}
+
 /**
- * Swipe left or right to change lane. A long swipe keeps going: every
- * `threshold` pixels of travel is another lane.
+ * One swipe, one action, in eight directions:
+ *   left / right        move one lane
+ *   up / down           score +1 / -1
+ *   diagonals           score +1 / -1, lining the bikes up on that side
+ * A swipe fires once, as soon as the finger has travelled `threshold` pixels;
+ * lift and swipe again for the next one.
  */
-export function attachSwipe(q: IntentQueue, el: HTMLElement, threshold = 26): void {
+export function attachSwipe(q: IntentQueue, el: HTMLElement, threshold = 28): void {
   let active: number | null = null;
   let originX = 0;
-  let moved = false;
+  let originY = 0;
+  let fired = false;
 
   el.addEventListener('pointerdown', (e) => {
     if (active !== null) return;
     active = e.pointerId;
     originX = e.clientX;
-    moved = false;
+    originY = e.clientY;
+    fired = false;
     try {
       el.setPointerCapture(e.pointerId);
     } catch {
@@ -51,19 +93,19 @@ export function attachSwipe(q: IntentQueue, el: HTMLElement, threshold = 26): vo
   });
 
   el.addEventListener('pointermove', (e) => {
-    if (e.pointerId !== active) return;
+    if (e.pointerId !== active || fired) return;
     const dx = e.clientX - originX;
-    if (Math.abs(dx) >= threshold) {
-      q.push({ type: 'lane', dir: dx > 0 ? 1 : -1 });
-      originX = e.clientX;
-      moved = true;
+    const dy = e.clientY - originY;
+    if (Math.hypot(dx, dy) >= threshold) {
+      q.push(swipeToIntent(dx, dy));
+      fired = true;
     }
   });
 
   const end = (e: PointerEvent) => {
     if (e.pointerId !== active) return;
     active = null;
-    if (!moved) q.onAnyPress?.();
+    if (!fired) q.onAnyPress?.();
   };
   el.addEventListener('pointerup', end);
   el.addEventListener('pointercancel', end);
