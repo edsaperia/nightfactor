@@ -6,8 +6,9 @@ import { GameAudio, measureMusic } from './audio/audio';
 import { Hud } from './hud';
 import { attachKeyboard, attachSwipe, IntentQueue } from './input/input';
 import { look, View } from './render/view';
-import { createState, step, STEP, type SimState } from './sim/sim';
+import { createState, resetScore, step, STEP, type SimState } from './sim/sim';
 import { tuning } from './sim/tuning';
+import { Tutorial } from './tutorial';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const newSeed = () => Math.floor(Math.random() * 100000);
@@ -53,6 +54,51 @@ input.onAnyPress = () => {
   if (!state.alive && state.time - crashedAt > 0.45) restart();
 };
 
+// The title screen: the bikes ride an empty road under the title card until
+// Play or Tutorial is chosen, then the same ride simply carries on.
+// (The development switches in the address skip it.)
+let mode: 'title' | 'tutorial' | 'play' =
+  ['seed', 'score', 'skip', 'lanes', 'quality', 'notitle', 'slow'].some((k) => params.has(k)) ? 'play' : 'title';
+if (params.has('tutorial')) mode = 'title';
+let tutorial: Tutorial | null = null;
+/** Keep the road clear and the pace gentle (title screen and tutorial). */
+function holdRoad(): void {
+  state.speed = tuning.startSpeed;
+  state.nextRowD = state.dist + tuning.spawnAhead + 80;
+  state.nextForkD = state.dist + 5000;
+}
+/** The game proper begins here, wherever along the road the bikes have got to. */
+function beginRun(announce: boolean): void {
+  mode = 'play';
+  tutorial = null;
+  hud.showPeak(true);
+  // The first obstacles appear out of the haze, well ahead.
+  state.nextRowD = state.dist + 250;
+  state.nextForkD = state.dist + tuning.firstForkDist;
+  hud.runStart = state.dist;
+  if (announce) hud.showStart();
+}
+function leaveTitle(withTutorial: boolean): void {
+  if (mode !== 'title') return;
+  input.drain();
+  hud.hideTitle();
+  if (withTutorial) {
+    mode = 'tutorial';
+    hud.showPeak(false);
+    tutorial = new Tutorial(hud, state);
+  } else beginRun(true);
+}
+for (const [id, withTutorial] of [['play', false], ['learn', true]] as const) {
+  const button = document.getElementById(id)!;
+  button.addEventListener('pointerdown', (e) => e.stopPropagation());
+  button.addEventListener('click', () => leaveTitle(withTutorial));
+}
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' || e.key === ' ') leaveTitle(false);
+  else if (e.key === 't' || e.key === 'T') leaveTitle(true);
+});
+if (params.has('tutorial')) leaveTitle(true);
+
 function restart(): void {
   state = createState(newSeed(), tuning);
   crashedAt = -1;
@@ -60,16 +106,30 @@ function restart(): void {
   audio.restart();
   slowMo = 0;
   freeze = 0;
+  hud.runStart = 0;
   input.drain();
+  mode = 'play';
+  tutorial = null;
   hud.showStart();
 }
 
+// ?slow=0.1 runs everything at a tenth of the speed, for looking closely at animations.
+const timeScale = Number(params.get('slow')) || 1;
 let last = performance.now();
 let acc = 0;
 /** seconds of hit-stop left: the game holds still for an instant on impact */
 let freeze = 0;
 /** seconds of slow motion left after a wipeout */
 let slowMo = 0;
+/** the slowest it gets (fraction of full speed), and how long the return to full speed takes */
+let slowFloor = 0.25;
+let slowRamp = 0.5;
+function slow(seconds: number, floor: number): void {
+  if (seconds < slowMo) return;
+  slowMo = seconds;
+  slowFloor = floor;
+  slowRamp = seconds * 0.7;
+}
 function frame(now: number): void {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
@@ -79,20 +139,35 @@ function frame(now: number): void {
     gameDt = 0;
   } else if (slowMo > 0) {
     slowMo -= dt;
-    gameDt = dt * (0.25 + 0.75 * (1 - Math.min(1, slowMo / 0.5)));
+    // Deepest at the moment of impact, easing back to full speed over the last part.
+    gameDt = dt * (slowFloor + (1 - slowFloor) * (1 - Math.min(1, Math.max(0, slowMo) / slowRamp)));
   }
+  gameDt *= timeScale;
   acc += gameDt;
   while (acc >= STEP) {
+    if (mode !== 'play') holdRoad();
+    if (mode === 'title') input.drain();
     const events = step(state, input.drain(), tuning);
+    if (tutorial && tutorial.update(state, events) && state.alive) {
+      // The run proper starts from scratch: back to the starting number, nothing banked.
+      events.push(...resetScore(state, tuning));
+      beginRun(false);
+    }
     view.handle(events, state);
     hud.handle(events, state);
     audio.handle(events, state);
     for (const e of events) {
-      if (e.type === 'smash') freeze = Math.max(freeze, 0.04);
-      else if (e.type === 'hit') freeze = Math.max(freeze, 0.08);
-      else if (e.type === 'crash') {
+      if (e.type === 'smash') {
+        // A beat of stillness, then the wreckage flies in slow motion. Bigger things, longer.
+        freeze = Math.max(freeze, 0.05 + 0.03 * e.obstacle.size);
+        slow(0.28 + 0.14 * e.obstacle.size, 0.3);
+      } else if (e.type === 'hit') {
+        freeze = Math.max(freeze, 0.12);
+        slow(0.7, 0.22);
+      } else if (e.type === 'crash') {
         crashedAt = state.time;
-        slowMo = 1.4;
+        freeze = Math.max(freeze, 0.16);
+        slow(2.0, 0.16);
       }
     }
     acc -= STEP;
@@ -109,7 +184,10 @@ document.addEventListener('visibilitychange', () => {
   acc = 0;
 });
 
-hud.showStart();
+if (mode === 'play') {
+  hud.hideTitle();
+  hud.showStart();
+}
 requestAnimationFrame(frame);
 
 // Handy in the browser console, and for automated checks.

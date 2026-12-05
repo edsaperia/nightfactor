@@ -29,8 +29,8 @@ export class Sfx {
     osc.stop(t + length + 0.02);
   }
 
-  private burst(length: number, from: number, to: number, type: BiquadFilterType, level: number, q = 0.8): void {
-    const t = this.ctx.currentTime;
+  private burst(length: number, from: number, to: number, type: BiquadFilterType, level: number, q = 0.8, delay = 0): void {
+    const t = this.ctx.currentTime + delay;
     const src = this.ctx.createBufferSource();
     src.buffer = this.noise;
     const filter = this.ctx.createBiquadFilter();
@@ -48,33 +48,146 @@ export class Sfx {
     src.stop(t + length + 0.02);
   }
 
-  /** Ploughing through something smaller than you. Bigger things thump lower. */
+  /** A burst of noise that starts a little later (for the tail of a crash). */
+  private later(delay: number, fn: () => void): void {
+    const ctx = this.ctx;
+    if (delay <= 0 || !('setTimeout' in globalThis) || ctx instanceof OfflineAudioContext) fn();
+    else setTimeout(fn, delay * 1000);
+  }
+
+  /** Bits of metal ringing as they land: a few short, high, resonant pings. */
+  private clatter(count: number, spread: number, level: number): void {
+    for (let i = 0; i < count; i++) {
+      const f = 1400 + Math.random() * 3800;
+      this.tone('triangle', f, f * 0.82, 0.05 + Math.random() * 0.09, level * (0.5 + Math.random() * 0.5), 0.05 + Math.random() * spread);
+    }
+  }
+
+  /** Struck metal: a handful of out-of-tune partials that ring and die. */
+  private clang(base: number, length: number, level: number, delay = 0): void {
+    for (const [ratio, gain, decay] of [[1, 1, 1], [2.32, 0.7, 0.8], [3.86, 0.55, 0.6], [5.19, 0.4, 0.45], [7.4, 0.3, 0.3]]) {
+      const f = base * ratio * (0.97 + Math.random() * 0.06);
+      this.tone('sine', f, f * 0.985, length * decay, level * gain, delay);
+    }
+  }
+
+  /** Breaking glass and scattering fragments: a spray of tiny bright pings over a hiss. */
+  private shatter(count: number, spread: number, level: number, delay = 0): void {
+    this.burst(spread * 0.9, 7000, 4200, 'highpass', level * 1.6, 0.7, delay);
+    for (let i = 0; i < count; i++) {
+      const f = 3200 + Math.random() * 6200;
+      // Most of them early, a few stragglers.
+      const when = delay + Math.pow(Math.random(), 2.2) * spread;
+      this.tone('sine', f, f * 0.96, 0.03 + Math.random() * 0.07, level * (0.4 + Math.random() * 0.6), when);
+    }
+  }
+
+  /**
+   * Ploughing through something smaller than you. A hard crack, then the thing
+   * coming apart: metal crunching in several quick stages, panels ringing,
+   * glass going everywhere, and a boom underneath. Bigger things are lower and longer.
+   */
   smash(size: number): void {
-    this.burst(0.28, 5200, 300, 'lowpass', 0.8);
-    this.tone('sine', 150 / size, 38, 0.3, 0.9);
-    this.tone('square', 900, 120, 0.09, 0.15);
+    // The crack of first contact.
+    this.burst(0.035, 11000, 3000, 'highpass', 1.0);
+    this.tone('square', 1500, 140, 0.05, 0.3);
+    // The crunch: several short, gritty tears one after another, not one smooth whoosh.
+    const stages = Math.round(4 + 2 * size);
+    for (let i = 0; i < stages; i++) {
+      const centre = 600 + Math.random() * 2600;
+      this.burst(0.04 + Math.random() * 0.07, centre * 1.6, centre * 0.5, 'bandpass', 0.95 - i * 0.08, 2.5, i * (0.022 + Math.random() * 0.02));
+    }
+    // The body of it breaking up.
+    this.burst(0.3 + 0.16 * size, 5200, 240, 'lowpass', 0.8, 0.8, 0.01);
+    // Panels and frame ringing.
+    this.clang(310 / size, 0.4 + 0.1 * size, 0.2);
+    this.clang(520 / size, 0.28, 0.13, 0.05);
+    // Glass and fragments.
+    this.shatter(Math.round(12 + 8 * size), 0.34 + 0.12 * size, 0.1, 0.02);
+    // The boom underneath.
+    this.tone('sine', 165 / size, 30, 0.42 + 0.15 * size, 1.0);
+    this.clatter(Math.round(3 + 3 * size), 0.5, 0.1);
   }
 
-  /** Losing armour or a bike. */
+  /** Losing a bike: a hard metal crunch, a falling scream, and the pieces scattering. */
   hit(lostBike: boolean): void {
-    this.burst(lostBike ? 0.5 : 0.3, 3000, 180, 'lowpass', 0.8);
-    this.tone('sawtooth', lostBike ? 520 : 380, 55, lostBike ? 0.5 : 0.28, 0.5);
+    this.burst(0.06, 8000, 2000, 'highpass', 1.0);
+    this.burst(lostBike ? 0.7 : 0.45, 3600, 140, 'lowpass', 1.0);
+    this.burst(0.3, 1800, 500, 'bandpass', 0.7, 8);
+    this.tone('sawtooth', lostBike ? 620 : 420, 45, lostBike ? 0.6 : 0.35, 0.55);
+    this.tone('sine', 110, 28, 0.5, 0.9);
+    this.clatter(lostBike ? 9 : 5, 0.6, 0.14);
   }
 
+  /** The end of the run: an explosion, then tyres and wreckage sliding to a stop. */
   wipeout(): void {
-    this.burst(1.3, 4000, 80, 'lowpass', 0.9);
-    this.tone('sawtooth', 300, 28, 1.2, 0.6);
-    this.tone('sine', 90, 30, 0.9, 0.9);
+    this.burst(0.08, 9000, 1500, 'highpass', 1.0);
+    this.burst(1.8, 5000, 60, 'lowpass', 1.0);
+    this.tone('sine', 120, 22, 1.4, 1.0);
+    this.tone('sawtooth', 340, 26, 1.3, 0.55);
+    this.clatter(14, 1.2, 0.14);
+    // A second, duller thump as the wreck comes down, and a long scrape.
+    this.later(0.35, () => {
+      this.burst(0.5, 1800, 90, 'lowpass', 0.8);
+      this.tone('sine', 80, 26, 0.6, 0.8);
+    });
+    this.later(0.5, () => this.burst(1.4, 2600, 900, 'bandpass', 0.35, 4));
   }
 
-  /** Score change: a two-note blip, rising for +1 and falling for -1. */
+  /**
+   * Score change: the engine revs. Up a number, it winds up hard and holds;
+   * down a number, a quick blip of throttle and it drops down through the gears.
+   * Bigger numbers rev from a deeper note.
+   */
   transform(up: boolean, score: number): void {
-    // Walk a pentatonic scale as the number climbs, so runs of +1 sound like a riff.
-    const scale = [0, 3, 5, 7, 10];
-    const note = scale[score % 5] + 12 * (Math.floor(score / 5) % 2);
-    const f = 440 * Math.pow(2, note / 12);
-    this.tone('square', up ? f : f * 1.5, up ? f : f * 1.5, 0.07, 0.16);
-    this.tone('square', up ? f * 1.5 : f, up ? f * 1.5 : f, 0.12, 0.16, 0.07);
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const base = 62 + 26 / (1 + Math.log2(Math.max(2, score)) * 0.35) + (score % 5) * 3;
+    const length = up ? 0.42 : 0.38;
+    // Two slightly detuned saws and a square an octave down make the engine note.
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.Q.value = 2.5;
+    const shaper = ctx.createWaveShaper();
+    const curve = new Float32Array(256);
+    for (let i = 0; i < 256; i++) curve[i] = Math.tanh(((i / 255) * 2 - 1) * 3.2);
+    shaper.curve = curve;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.linearRampToValueAtTime(0.34, t + 0.02);
+    gain.gain.setValueAtTime(0.34, t + length * 0.6);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + length);
+    const sweep = (p: AudioParam, mult: number) => {
+      if (up) {
+        p.setValueAtTime(base * mult, t);
+        p.exponentialRampToValueAtTime(base * mult * 2.6, t + length * 0.55);
+        p.exponentialRampToValueAtTime(base * mult * 2.1, t + length);
+      } else {
+        p.setValueAtTime(base * mult * 2.0, t);
+        p.exponentialRampToValueAtTime(base * mult * 2.7, t + 0.07);
+        p.exponentialRampToValueAtTime(base * mult * 1.05, t + length);
+      }
+    };
+    for (const [type, mult, detune, level] of [['sawtooth', 1, -7, 0.6], ['sawtooth', 1, 9, 0.6], ['square', 0.5, 0, 0.5]] as const) {
+      const osc = ctx.createOscillator();
+      osc.type = type;
+      osc.detune.value = detune;
+      sweep(osc.frequency, mult);
+      const mix = ctx.createGain();
+      mix.gain.value = level;
+      osc.connect(mix);
+      mix.connect(shaper);
+      osc.start(t);
+      osc.stop(t + length + 0.03);
+    }
+    // The filter opens with the revs, so it snarls at the top.
+    filter.frequency.setValueAtTime(up ? 500 : 1900, t);
+    filter.frequency.exponentialRampToValueAtTime(up ? 2600 : 450, t + length * (up ? 0.55 : 1));
+    shaper.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.out);
+    // Exhaust rasp over the top.
+    this.burst(length * 0.8, up ? 900 : 2200, up ? 2800 : 600, 'bandpass', 0.1, 1.5);
   }
 
   blocked(): void {

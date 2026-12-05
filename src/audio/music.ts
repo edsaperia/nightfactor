@@ -1,16 +1,20 @@
 /**
- * The soundtrack: a synthwave track played live by Web Audio oscillators.
+ * The soundtrack: a dark synthwave track played live by Web Audio oscillators.
  * Nothing is recorded; every note is scheduled a moment before it sounds.
  *
- * 118 beats a minute, in A minor. Two eight-bar sections (A and B) over
- * pulsing bass, four-on-the-floor drums, an arpeggio, a pad and a lead line.
- * The bass, pad and arpeggio duck on every kick drum, which gives the pump.
+ * 108 beats a minute, in A minor. Two eight-bar sections (A and B) over a
+ * growling bass, four-on-the-floor drums, a quiet pulse and a pad. The bass,
+ * pad and pulse duck on every kick drum, which gives the pump.
+ *
+ * The melody is made up as it goes: a short hook of two to four stabbed
+ * notes, repeated with bars of silence between, bent a little each time
+ * round and now and then swapped for a new one. No two runs hear the same.
  *
  * It only needs a BaseAudioContext, so the same code can be rendered offline
  * to check it.
  */
 
-const BPM = 118;
+const BPM = 108;
 const STEP = 60 / BPM / 4; // one sixteenth note, seconds
 const BAR = STEP * 16;
 
@@ -24,56 +28,64 @@ interface Chord {
 }
 const Am: Chord = { root: 33, tones: [0, 3, 7] };
 const F: Chord = { root: 29, tones: [0, 4, 7] };
-const C: Chord = { root: 36, tones: [0, 4, 7] };
+const Dm: Chord = { root: 26, tones: [0, 3, 7] };
 const G: Chord = { root: 31, tones: [0, 4, 7] };
 const Em: Chord = { root: 28, tones: [0, 3, 7] };
 
-/** [step within the bar, MIDI note, length in steps] */
-type Note = [number, number, number];
-
 interface Section {
   chords: Chord[];
-  lead: Note[][];
 }
 
-const A: Section = {
-  chords: [Am, Am, F, F, C, C, G, G],
-  lead: [
-    [[0, 76, 4], [6, 74, 2], [8, 72, 4], [12, 69, 4]],
-    [[2, 71, 2], [4, 72, 4], [8, 76, 8]],
-    [[0, 77, 6], [6, 76, 2], [8, 72, 4], [12, 69, 4]],
-    [[0, 72, 4], [4, 74, 4], [8, 76, 8]],
-    [[0, 79, 6], [6, 76, 2], [8, 72, 4], [12, 76, 4]],
-    [[0, 74, 4], [4, 76, 2], [6, 79, 10]],
-    [[0, 71, 4], [4, 74, 4], [8, 79, 4], [12, 81, 4]],
-    [[0, 79, 6], [6, 76, 2], [8, 74, 8]],
-  ],
-};
+const A: Section = { chords: [Am, Am, F, F, Dm, Dm, Em, Em] };
+const B: Section = { chords: [F, F, G, G, Am, Am, Em, Em] };
 
-const B: Section = {
-  chords: [F, F, G, G, Am, Am, Em, G],
-  lead: [
-    [[0, 81, 8], [8, 79, 4], [12, 77, 4]],
-    [[0, 76, 4], [4, 77, 4], [8, 81, 8]],
-    [[0, 83, 8], [8, 81, 4], [12, 79, 4]],
-    [[0, 74, 4], [4, 79, 4], [8, 83, 8]],
-    [[0, 84, 6], [6, 83, 2], [8, 81, 4], [12, 76, 4]],
-    [[0, 81, 12], [12, 79, 4]],
-    [[0, 79, 4], [4, 76, 4], [8, 71, 8]],
-    [[0, 74, 4], [4, 79, 4], [8, 83, 4], [12, 86, 4]],
-  ],
-};
+// --- The melody generator -----------------------------------------------------
+
+/** A minor pentatonic across the lead's range, low to high (MIDI). */
+const SCALE: number[] = [];
+for (let m = 55; m <= 79; m++) if ([9, 0, 2, 4, 7].includes(m % 12)) SCALE.push(m);
+
+/** Where a hook's notes fall in the bar, in sixteenths: syncopated, and over in half a bar or so. */
+const RHYTHMS = [[0, 3, 6], [0, 3], [0, 2, 3], [0, 3, 6, 8], [0, 4, 6], [0, 6], [0, 2, 6], [0, 3, 4, 6], [2, 3, 6]];
+/** Which bars of an eight-bar section the hook plays in ('v' = with its ending changed). The rest is space. */
+const PLANS = ['m.m.m.v.', 'm.m.mm..', 'mm..mv..', 'm...m.v.', 'm.m.m.m.', '..m.m.v.'];
+
+interface Hook {
+  rhythm: number[];
+  /** each note as steps of the scale away from the bar's anchor note */
+  shape: number[];
+  /** the note the hook sits around */
+  home: number;
+  plan: string;
+}
+
+function makeHook(rnd: () => number): Hook {
+  const pick = <T>(list: T[]) => list[Math.floor(rnd() * list.length)];
+  const rhythm = pick(RHYTHMS);
+  // Small moves, with plenty of repeated notes: a hook, not a tune.
+  const shape = [0];
+  for (let i = 1; i < rhythm.length; i++) shape.push(shape[i - 1] + pick([0, 0, 0, 1, -1, 1, -1, 2, -2]));
+  return { rhythm, shape, home: pick([60, 62, 64, 67, 69]), plan: pick(PLANS) };
+}
+
+/** The same hook, slightly changed: a new ending, a new register, or a new place in the section. */
+function varyHook(h: Hook, rnd: () => number): Hook {
+  const pick = <T>(list: T[]) => list[Math.floor(rnd() * list.length)];
+  const next: Hook = { ...h, shape: [...h.shape] };
+  const what = rnd();
+  if (what < 0.4) next.shape[next.shape.length - 1] += pick([-2, -1, 1, 2]);
+  else if (what < 0.65) next.home = Math.max(57, Math.min(72, h.home + pick([-5, -3, 3, 5])));
+  else if (what < 0.85) next.plan = pick(PLANS);
+  else next.rhythm = pick(RHYTHMS.filter((r) => r.length === h.rhythm.length));
+  return next;
+}
 
 /** The song: a four-bar intro, then these sections round and round. */
-const FORM: { section: Section; lead: boolean }[] = [
-  { section: A, lead: false },
-  { section: A, lead: true },
-  { section: B, lead: true },
-  { section: A, lead: true },
-  { section: B, lead: true },
-  { section: B, lead: false },
-];
+const FORM: Section[] = [A, A, B, A, B, B];
 const INTRO_BARS = 4;
+
+/** Where the bass hits in a bar: [step, length in steps]. Long, then stabs. */
+const BASS_RHYTHM: [number, number][] = [[0, 6], [6, 2], [8, 5], [14, 2]];
 
 export class Music {
   readonly out: GainNode;
@@ -82,6 +94,8 @@ export class Music {
   private reverb: ConvolverNode;
   private delay: DelayNode;
   private noise: AudioBuffer;
+  /** overdrive for the bass: this is where the growl comes from */
+  private drive: WaveShaperNode;
   private startTime = 0;
   private nextBar = 0;
   private timer: ReturnType<typeof setInterval> | null = null;
@@ -97,7 +111,7 @@ export class Music {
     limiter.attack.value = 0.003;
     limiter.release.value = 0.2;
     this.out = ctx.createGain();
-    this.out.gain.value = 0.8;
+    this.out.gain.value = 0.62;
     this.tone = ctx.createBiquadFilter();
     this.tone.type = 'lowpass';
     this.tone.frequency.value = 18000;
@@ -136,9 +150,27 @@ export class Music {
     echoTone.connect(feedback);
     feedback.connect(this.delay);
     const echoLevel = ctx.createGain();
-    echoLevel.gain.value = 0.3;
+    echoLevel.gain.value = 0.26;
     echoTone.connect(echoLevel);
     echoLevel.connect(this.pumped);
+
+    // Bass overdrive: squash the wave so it grows harmonics, then tame the fizz.
+    this.drive = ctx.createWaveShaper();
+    const curve = new Float32Array(1024);
+    for (let i = 0; i < curve.length; i++) {
+      const x = (i / (curve.length - 1)) * 2 - 1;
+      curve[i] = Math.tanh(x * 5) * 0.8;
+    }
+    this.drive.curve = curve;
+    this.drive.oversample = '2x';
+    const driveTone = ctx.createBiquadFilter();
+    driveTone.type = 'lowpass';
+    driveTone.frequency.value = 2400;
+    const driveLevel = ctx.createGain();
+    driveLevel.gain.value = 0.3;
+    this.drive.connect(driveTone);
+    driveTone.connect(driveLevel);
+    driveLevel.connect(this.pumped);
 
     // One second of white noise, reused for snares and hats.
     this.noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
@@ -168,7 +200,7 @@ export class Music {
     }
   }
 
-  /** 0..1: how hard you're riding. Brightens the arpeggio and hats. */
+  /** 0..1: how hard you're riding. Opens up the bass and the pulse. */
   setEnergy(k: number): void {
     this.energy = Math.max(0, Math.min(1, k));
   }
@@ -187,15 +219,15 @@ export class Music {
     const songBar = Math.max(0, bar - INTRO_BARS);
     const part = FORM[Math.floor(songBar / 8) % FORM.length];
     const inSection = songBar % 8;
-    const chord = intro ? Am : part.section.chords[inSection];
+    const chord = intro ? Am : part.chords[inSection];
     const firstTime = songBar < 8;
 
     this.pad(chord, t, BAR, intro ? 1.6 : 1);
-    this.arp(chord, t, intro ? 1.0 + bar * 0.25 : 1);
+    this.pulse(chord, t, intro ? 0.8 : 1);
 
     if (intro) {
-      // Hats creep in, and a tom fill leads into the first full bar.
-      if (bar >= 2) for (let s = 0; s < 16; s += 2) this.hat(t + s * STEP, 0.25);
+      // The bass growls in under the pad, and a tom fill leads into the first full bar.
+      if (bar >= 2) this.bass(chord, t, false);
       if (bar === INTRO_BARS - 1) this.fill(t);
       return;
     }
@@ -205,14 +237,12 @@ export class Music {
       this.kick(bt);
       if (beat === 1 || beat === 3) this.snare(bt);
     }
-    for (let s = 0; s < 16; s++) {
-      const offbeat = s % 4 === 2;
-      if (firstTime && !offbeat) continue; // sparser hats first time round
-      this.hat(t + s * STEP, offbeat ? 0.55 : 0.2 + 0.2 * this.energy, offbeat && s === 14 && inSection % 2 === 1);
-    }
+    // Hats on the off-beats only: a steady tick, not a rattle.
+    for (let s = 2; s < 16; s += 4) this.hat(t + s * STEP, 0.4 + 0.2 * this.energy, s === 14 && inSection % 4 === 3);
+    if (!firstTime) for (let s = 0; s < 16; s += 4) this.hat(t + s * STEP, 0.12);
     this.bass(chord, t, inSection % 2 === 1);
-    if (part.lead) for (const [step, midi, len] of part.section.lead[inSection]) this.lead(midi, t + step * STEP, len * STEP);
-    if (inSection === 7) this.fill(t);
+    this.melody(songBar, chord, t);
+    if (inSection === 7 && Math.floor(songBar / 8) % 2 === 1) this.fill(t);
   }
 
   // --- Instruments ------------------------------------------------------------
@@ -302,62 +332,86 @@ export class Music {
     return gain;
   }
 
-  /** Eighth-note bass pulse on the root, with an octave jump to turn the phrase round. */
+  /**
+   * The growl: detuned saws an octave apart, pushed through the overdrive,
+   * with a resonant filter that opens slowly on the long notes and snaps on
+   * the stabs. The last stab of every other bar slides down.
+   */
   private bass(chord: Chord, t: number, turnaround: boolean): void {
     const ctx = this.ctx;
-    for (let i = 0; i < 8; i++) {
-      const nt = t + i * 2 * STEP;
-      const up = (turnaround && i >= 6) || i === 3;
-      const f = hz(chord.root + (up ? 12 : 0));
+    BASS_RHYTHM.forEach(([step, len], i) => {
+      const nt = t + step * STEP;
+      const dur = len * STEP * 0.94;
+      const f = hz(chord.root);
+      const long = len > 3;
       const filter = ctx.createBiquadFilter();
       filter.type = 'lowpass';
-      filter.Q.value = 6;
-      filter.frequency.setValueAtTime(900 + 500 * this.energy, nt);
-      filter.frequency.exponentialRampToValueAtTime(140, nt + STEP * 1.7);
+      filter.Q.value = 9;
+      const open = 500 + 700 * this.energy;
+      if (long) {
+        filter.frequency.setValueAtTime(140, nt);
+        filter.frequency.linearRampToValueAtTime(open, nt + dur * 0.7);
+        filter.frequency.linearRampToValueAtTime(200, nt + dur);
+      } else {
+        filter.frequency.setValueAtTime(open * 1.3, nt);
+        filter.frequency.exponentialRampToValueAtTime(160, nt + dur);
+      }
       const gain = ctx.createGain();
       gain.gain.setValueAtTime(0.0001, nt);
-      gain.gain.linearRampToValueAtTime(0.42, nt + 0.006);
-      gain.gain.exponentialRampToValueAtTime(0.001, nt + STEP * 1.9);
-      for (const [type, detune, oct] of [['sawtooth', -6, 1], ['square', 5, 1], ['sine', 0, 0.5]] as const) {
+      gain.gain.linearRampToValueAtTime(0.5, nt + 0.012);
+      gain.gain.setValueAtTime(0.5, nt + dur - 0.03);
+      gain.gain.linearRampToValueAtTime(0.0001, nt + dur);
+      const slide = turnaround && i === BASS_RHYTHM.length - 1;
+      for (const [type, detune, oct] of [['sawtooth', -16, 1], ['sawtooth', 15, 1], ['sawtooth', 4, 2], ['square', -3, 1]] as const) {
         const osc = ctx.createOscillator();
         osc.type = type;
-        osc.frequency.value = f * oct;
         osc.detune.value = detune;
-        osc.connect(type === 'sine' ? gain : filter);
+        osc.frequency.setValueAtTime(f * oct, nt);
+        if (slide) osc.frequency.exponentialRampToValueAtTime(f * oct * 0.75, nt + dur);
+        osc.connect(filter);
         osc.start(nt);
-        osc.stop(nt + STEP * 2);
+        osc.stop(nt + dur + 0.02);
       }
       filter.connect(gain);
-      gain.connect(this.pumped);
-    }
+      gain.connect(this.drive);
+      // A clean sub underneath keeps the bottom solid.
+      const sub = ctx.createOscillator();
+      const subGain = ctx.createGain();
+      sub.frequency.value = f;
+      subGain.gain.setValueAtTime(0.0001, nt);
+      subGain.gain.linearRampToValueAtTime(0.24, nt + 0.015);
+      subGain.gain.setValueAtTime(0.24, nt + dur - 0.03);
+      subGain.gain.linearRampToValueAtTime(0.0001, nt + dur);
+      sub.connect(subGain);
+      subGain.connect(this.pumped);
+      sub.start(nt);
+      sub.stop(nt + dur + 0.02);
+    });
   }
 
-  /** Sixteenth-note arpeggio climbing and falling through the chord. */
-  private arp(chord: Chord, t: number, level: number): void {
+  /** A quiet, even pulse on the chord's root and fifth: movement without bounce. */
+  private pulse(chord: Chord, t: number, level: number): void {
     const ctx = this.ctx;
-    const [a, b, c] = chord.tones;
-    const shape = [a, b, c, a + 12, c, b, a + 12, c, b + 12, c, a + 12, b, c, a + 12, b + 12, c];
-    for (let s = 0; s < 16; s++) {
+    for (let s = 0; s < 16; s += 2) {
       const nt = t + s * STEP;
       const osc = ctx.createOscillator();
       osc.type = 'sawtooth';
-      osc.frequency.value = hz(chord.root + 24 + shape[s]);
+      osc.frequency.value = hz(chord.root + 24 + (s % 8 === 6 ? chord.tones[2] : 0));
       const filter = ctx.createBiquadFilter();
       filter.type = 'lowpass';
-      filter.Q.value = 3;
-      filter.frequency.setValueAtTime(1500 + 2600 * this.energy, nt);
-      filter.frequency.exponentialRampToValueAtTime(500, nt + STEP * 0.9);
+      filter.Q.value = 2;
+      filter.frequency.setValueAtTime(700 + 1500 * this.energy, nt);
+      filter.frequency.exponentialRampToValueAtTime(300, nt + STEP * 1.8);
       const gain = ctx.createGain();
-      const accent = s % 4 === 0 ? 1 : 0.7;
       gain.gain.setValueAtTime(0.0001, nt);
-      gain.gain.linearRampToValueAtTime(0.1 * level * accent, nt + 0.004);
-      gain.gain.exponentialRampToValueAtTime(0.001, nt + STEP * 0.95);
+      gain.gain.linearRampToValueAtTime(0.055 * level, nt + 0.006);
+      gain.gain.exponentialRampToValueAtTime(0.001, nt + STEP * 1.9);
       osc.connect(filter);
       filter.connect(gain);
       gain.connect(this.pumped);
       gain.connect(this.delay);
       osc.start(nt);
-      osc.stop(nt + STEP);
+      osc.stop(nt + STEP * 2);
     }
   }
 
@@ -390,38 +444,85 @@ export class Music {
     }
   }
 
-  /** The melody: two detuned saws with vibrato, echo and reverb. */
-  private lead(midi: number, t: number, length: number): void {
+  private seed = (Math.random() * 0xffffffff) >>> 0;
+  private rnd = (): number => {
+    this.seed = (this.seed + 0x6d2b79f5) >>> 0;
+    let x = this.seed;
+    x = Math.imul(x ^ (x >>> 15), x | 1);
+    x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
+    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+  };
+  private hook: Hook | null = null;
+
+  /**
+   * The melody for one bar. Each eight-bar section has one hook: it plays in
+   * some bars and leaves the others empty, landing on a note of that bar's
+   * chord. Each new section keeps the hook with a small change, or, less
+   * often, starts a new one; the first section, and the odd one later, has none.
+   */
+  private melody(songBar: number, chord: Chord, t: number): void {
+    const inSection = songBar % 8;
+    if (inSection === 0) {
+      if (songBar < 8) this.hook = null;
+      else if (!this.hook) this.hook = makeHook(this.rnd);
+      else {
+        const roll = this.rnd();
+        this.hook = roll < 0.12 ? null : roll < 0.42 ? makeHook(this.rnd) : varyHook(this.hook, this.rnd);
+      }
+    }
+    const hook = this.hook;
+    if (!hook) return;
+    const mode = hook.plan[inSection];
+    if (mode === '.') return;
+    // Anchor on the chord note nearest the hook's home.
+    const chordNotes = chord.tones.map((s) => (chord.root + s) % 12);
+    let anchor = 0;
+    let best = Infinity;
+    SCALE.forEach((m, i) => {
+      const off = Math.abs(m - hook.home) + (chordNotes.includes(m % 12) ? 0 : 6);
+      if (off < best) {
+        best = off;
+        anchor = i;
+      }
+    });
+    hook.rhythm.forEach((step, i) => {
+      const last = i === hook.rhythm.length - 1;
+      let degree = anchor + hook.shape[i];
+      // The answering bar ends by coming home.
+      if (mode === 'v' && last) degree = anchor;
+      const midi = SCALE[Math.max(0, Math.min(SCALE.length - 1, degree))];
+      const next = last ? step + 4 : hook.rhythm[i + 1];
+      this.stab(midi, t + step * STEP, Math.min(last ? 4 : 2, next - step), i === 0 || last);
+    });
+  }
+
+  /** One note of the hook: struck hard, bright for an instant, then gone. The echo fills the gap after it. */
+  private stab(midi: number, t: number, steps: number, accent: boolean): void {
     const ctx = this.ctx;
+    const length = steps * STEP;
+    const level = accent ? 0.15 : 0.11;
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.Q.value = 2;
-    filter.frequency.setValueAtTime(1200, t);
-    filter.frequency.linearRampToValueAtTime(3800, t + 0.06);
-    filter.frequency.setTargetAtTime(2200, t + 0.06, 0.2);
+    filter.Q.value = 5;
+    filter.frequency.setValueAtTime(4200, t);
+    filter.frequency.exponentialRampToValueAtTime(700, t + Math.max(0.12, length * 0.9));
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, t);
-    gain.gain.linearRampToValueAtTime(0.13, t + 0.02);
-    gain.gain.setTargetAtTime(0.09, t + 0.02, 0.15);
-    gain.gain.setTargetAtTime(0.0001, t + length - 0.03, 0.05);
-    const vibrato = ctx.createOscillator();
-    vibrato.frequency.value = 5.6;
-    const depth = ctx.createGain();
-    depth.gain.setValueAtTime(0, t);
-    depth.gain.linearRampToValueAtTime(length > STEP * 5 ? 9 : 0, t + Math.min(length, 0.45));
-    vibrato.connect(depth);
-    for (const detune of [-7, 7]) {
+    gain.gain.linearRampToValueAtTime(level, t + 0.006);
+    gain.gain.exponentialRampToValueAtTime(level * 0.45, t + length * 0.8);
+    gain.gain.linearRampToValueAtTime(0.0001, t + length + 0.05);
+    for (const [type, detune, mixLevel] of [['sawtooth', -9, 1], ['sawtooth', 9, 1], ['square', -1200, 0.4]] as const) {
       const osc = ctx.createOscillator();
-      osc.type = 'sawtooth';
-      osc.frequency.value = hz(midi);
+      osc.type = type;
       osc.detune.value = detune;
-      depth.connect(osc.detune);
-      osc.connect(filter);
+      osc.frequency.value = hz(midi);
+      const mix = ctx.createGain();
+      mix.gain.value = mixLevel;
+      osc.connect(mix);
+      mix.connect(filter);
       osc.start(t);
-      osc.stop(t + length + 0.3);
+      osc.stop(t + length + 0.1);
     }
-    vibrato.start(t);
-    vibrato.stop(t + length + 0.3);
     filter.connect(gain);
     gain.connect(this.pumped);
     gain.connect(this.delay);

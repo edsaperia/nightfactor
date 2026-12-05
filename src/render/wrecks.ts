@@ -1,0 +1,111 @@
+/**
+ * Wipeouts. When a bike is destroyed (one of yours, or an enemy rider) its
+ * model is handed over here, where it goes down on its side and slides to a
+ * stop in a shower of sparks while the rest of the road carries on.
+ */
+import * as THREE from 'three';
+import type { Bike } from './bike';
+import type { Bursts } from './bursts';
+
+const SPARKS = new THREE.Color(1.0, 0.62, 0.2);
+
+interface Wreck {
+  bike: Bike;
+  holder: THREE.Group;
+  x: number;
+  y: number;
+  /** distance along the road */
+  d: number;
+  /** speed along the road, sideways and upward, m/s */
+  vd: number;
+  vx: number;
+  vy: number;
+  roll: number;
+  rollV: number;
+  yaw: number;
+  yawV: number;
+  age: number;
+  sparkIn: number;
+}
+
+export class Wrecks {
+  readonly group = new THREE.Group();
+  private live: Wreck[] = [];
+
+  /**
+   * Send a bike sliding.
+   * @param d  where it is along the road
+   * @param vd how fast it was going
+   * @param side which way it goes over: -1 left, 1 right
+   */
+  add(bike: Bike, x: number, y: number, d: number, vd: number, side: number, vx = 0): void {
+    const holder = new THREE.Group();
+    bike.group.removeFromParent();
+    holder.add(bike.group);
+    this.group.add(holder);
+    this.live.push({
+      bike, holder, x, y, d, vd, vx: vx + side * (2 + Math.random() * 3), vy: 2 + Math.random() * 2.5,
+      roll: 0, rollV: -side * (5 + vd * 0.1), yaw: 0, yawV: side * (1 + Math.random() * 3.5),
+      age: 0, sparkIn: 0,
+    });
+  }
+
+  get count(): number {
+    return this.live.length;
+  }
+
+  /** @param keep hold on to wrecks even when they stop (after your own wipeout, so the camera can look at them) */
+  update(dist: number, dt: number, bursts: Bursts, keep: boolean, lift: (d: number) => number = () => 0): void {
+    for (let i = this.live.length - 1; i >= 0; i--) {
+      const w = this.live[i];
+      w.age += dt;
+      // Friction: hard at first, easing as it slows.
+      w.vd = Math.max(0, w.vd - (16 + w.vd * 0.35) * dt);
+      w.d += w.vd * dt;
+      w.vx *= Math.exp(-dt * 1.8);
+      w.x += w.vx * dt;
+      w.vy -= 30 * dt;
+      w.y += w.vy * dt;
+      if (w.y < 0) {
+        w.y = 0;
+        w.vy = w.vd > 12 ? Math.abs(w.vy) * 0.3 : 0;
+      }
+      // It rolls over while it is moving fast, then comes to rest lying on its side.
+      const moving = Math.min(1, w.vd / 14);
+      w.rollV *= Math.exp(-dt * (1.2 + (1 - moving) * 5));
+      w.roll += w.rollV * dt;
+      if (moving < 0.6) {
+        const rest = (Math.round((w.roll - Math.PI / 2) / Math.PI) * Math.PI) + Math.PI / 2;
+        w.roll += (rest - w.roll) * Math.min(1, dt * 7);
+      }
+      w.yawV *= Math.exp(-dt * 1.4);
+      w.yaw += w.yawV * dt * moving;
+
+      w.holder.position.set(w.x, w.y + lift(w.d) + Math.abs(Math.sin(w.roll)) * 0.28, -(w.d - dist));
+      w.holder.rotation.set(0, w.yaw, w.roll);
+      for (let k = 0; k < 2; k++) w.bike.wheels[k].rotation.z -= (w.vd * dt) / w.bike.wheelRadii[k];
+
+      w.sparkIn -= dt;
+      if (w.vd > 5 && w.y < 0.15 && w.sparkIn <= 0) {
+        w.sparkIn = 0.045;
+        bursts.debris(w.x, 0.08, w.d, SPARKS, 2, w.vd * 0.35, 0.05);
+      }
+
+      const behind = w.d < dist - 25;
+      if (behind || (!keep && w.age > 9)) {
+        this.remove(i);
+      }
+    }
+  }
+
+  private remove(i: number): void {
+    const w = this.live[i];
+    w.holder.removeFromParent();
+    w.bike.dispose();
+    this.live.splice(i, 1);
+  }
+
+  clear(): void {
+    for (let i = this.live.length - 1; i >= 0; i--) this.remove(i);
+  }
+}

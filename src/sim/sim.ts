@@ -33,6 +33,9 @@ export const OBSTACLE_LADDER: ObstacleKind[] = [
 ];
 
 /** Size of each kind, metres: half length along the road, half width, and height. */
+/** Everything on the road is built this much larger than its listed shape (enemy riders excepted). */
+export const OBSTACLE_SCALE = 1.25;
+
 export const OBSTACLE_SHAPE: Record<ObstacleKind, { halfLength: number; halfWidth: number; height: number }> = {
   cone: { halfLength: 0.25, halfWidth: 0.25, height: 0.7 },
   tyres: { halfLength: 0.4, halfWidth: 0.4, height: 0.75 },
@@ -74,11 +77,63 @@ export function obstacleHeight(level: number): number {
   return OBSTACLE_SHAPE[kind].height;
 }
 
-/** A stretch of road: from distance d onward it covers lanes left..right inclusive. */
+/**
+ * A stretch of road: from distance d onward it covers lanes left..right
+ * inclusive, at a given level (0 = the ground, 1 and 2 = elevated). Where the
+ * level differs from the stretch before, the road ramps up or down just
+ * after d.
+ */
 export interface RoadSegment {
   d: number;
   left: number;
   right: number;
+  level: number;
+}
+
+/** Roads run at ground level or on one of this many levels above it. */
+export const TOP_LEVEL = 2;
+
+/**
+ * A fork coming up. At distance d the road divides between lane `boundary`
+ * and the lane to its right. Whichever side the lead bike is on, that branch
+ * becomes the road; it runs on alone as far as joinD, where it merges with
+ * another road. What it merges with depends on the branch taken.
+ */
+export interface Fork {
+  d: number;
+  joinD: number;
+  /** the road as it arrives at the fork */
+  left: number;
+  right: number;
+  /** last lane of the left-hand branch */
+  boundary: number;
+  /** the level the road is on as it arrives */
+  level: number;
+  /** one branch is a ramp to another level; the other carries straight on */
+  ramp: 'left' | 'right';
+  rampTo: number;
+  /** for each branch: which side the other road joins from, and how many lanes it brings */
+  joins: { left: RoadJoin; right: RoadJoin };
+}
+export interface RoadJoin {
+  side: -1 | 1;
+  lanes: number;
+}
+
+/**
+ * A road that is not the one you are on, for drawing: the branch you did not
+ * take climbing away after a fork ('split'), or the road coming down to merge
+ * with yours ('join'). `side` is which side of your road it is on.
+ */
+export interface AuxRoad {
+  kind: 'split' | 'join';
+  d: number;
+  left: number;
+  right: number;
+  side: -1 | 1;
+  /** the level it starts on, and the level it ends up on (a branch may ramp; a joining road is level) */
+  fromLevel: number;
+  level: number;
 }
 
 export interface Obstacle {
@@ -138,11 +193,18 @@ export interface SimState {
   /** where the bikes are now, the road covers lanes roadLeft..roadRight inclusive */
   roadLeft: number;
   roadRight: number;
-  /**
-   * The road ahead and just behind, as stretches of fixed width. Lanes are
-   * added and removed at the edges now and then.
-   */
+  /** The road you are on, ahead and just behind, as stretches of fixed width. */
   road: RoadSegment[];
+  /** the next fork, until you reach it */
+  fork: Fork | null;
+  /** where the fork after that will be */
+  nextForkD: number;
+  /** distance from the next merge to the fork after it, chosen when the fork is planned */
+  forkGap: number;
+  /** branches not taken and roads merging in: scenery, kept while in view */
+  aux: AuxRoad[];
+  /** things left on a branch you did not take: drawn, but they can't touch you */
+  offRoad: Obstacle[];
   /** lanes never go outside this range, however the road changes */
   corridorLeft: number;
   corridorRight: number;
@@ -186,8 +248,10 @@ export type SimEvent =
   | { type: 'nearMiss'; obstacle: Obstacle }
   /** the road narrowed and pushed the formation sideways */
   | { type: 'squeeze'; dir: -1 | 1 }
-  /** the road narrowed and there was no room left for this bike */
+  /** the road narrowed, or forked, and this bike was left off it */
   | { type: 'forcedOff'; prime: number }
+  /** the bikes took one branch of a fork: -1 the left, 1 the right */
+  | { type: 'fork'; side: -1 | 1 }
   | { type: 'crash'; obstacle: Obstacle | null };
 
 export function createState(seed: number, t: Tuning = defaultTuning): SimState {
@@ -212,7 +276,12 @@ export function createState(seed: number, t: Tuning = defaultTuning): SimState {
     queued: null,
     roadLeft: 0,
     roadRight: t.laneCount - 1,
-    road: [{ d: -1000, left: 0, right: t.laneCount - 1 }],
+    road: [{ d: -1000, left: 0, right: t.laneCount - 1, level: 0 }],
+    fork: null,
+    nextForkD: 0,
+    forkGap: 0,
+    aux: [],
+    offRoad: [],
     corridorLeft,
     corridorRight: corridorLeft + widest - 1,
     prevDist: 0,
@@ -225,6 +294,7 @@ export function createState(seed: number, t: Tuning = defaultTuning): SimState {
   };
   fitToRoad(s);
   s.leadX = s.prevLeadX = s.lead;
+  s.nextForkD = t.firstForkDist + range(s.rng, 0, 300);
   return s;
 }
 
@@ -280,7 +350,8 @@ export function step(
 
   s.dist += s.speed * STEP;
 
-  extendRoad(s, t);
+  planRoad(s, t);
+  if (s.fork && s.dist >= s.fork.d) takeFork(s, events);
   const here = roadAt(s, s.dist);
   if (here.left !== s.roadLeft || here.right !== s.roadRight) {
     s.roadLeft = here.left;
@@ -336,36 +407,163 @@ function shiftScore(s: SimState, intent: ShiftIntent, t: Tuning, events: SimEven
 }
 
 /**
- * Plan the road further ahead. Every so often a lane is added or taken away
- * at one edge, within the limits in the tuning.
+ * Plan the road further ahead: now and then it forks. Each branch is at least
+ * two lanes wide, and goes on to merge with another road so that the result
+ * has between minLanes and maxLanes lanes.
  */
-function extendRoad(s: SimState, t: Tuning): void {
-  const fewest = Math.min(t.minLanes, t.laneCount);
-  const most = s.corridorRight - s.corridorLeft + 1;
-  let last = s.road[s.road.length - 1];
-  while (fewest < most && last.d < s.dist + t.spawnAhead + 600) {
-    const d = Math.max(last.d, 0) + range(s.rng, t.laneChangeMinGap, t.laneChangeMaxGap);
-    const count = last.right - last.left + 1;
-    const options: RoadSegment[] = [];
-    if (count < most && last.left > s.corridorLeft) options.push({ d, left: last.left - 1, right: last.right });
-    if (count < most && last.right < s.corridorRight) options.push({ d, left: last.left, right: last.right + 1 });
-    if (count > fewest) {
-      options.push({ d, left: last.left + 1, right: last.right });
-      options.push({ d, left: last.left, right: last.right - 1 });
+function planRoad(s: SimState, t: Tuning): void {
+  if (t.forks && !s.fork && s.nextForkD < s.dist + t.spawnAhead + 300) {
+    const road = s.road[s.road.length - 1];
+    const d = Math.max(s.nextForkD, road.d + 200);
+    // Both branches need at least two lanes.
+    if (road.right - road.left + 1 >= 4) {
+      const boundary = road.left + 1 + Math.floor(rand(s.rng) * (road.right - road.left - 2));
+      const joinFor = (left: number, right: number): RoadJoin => {
+        const width = right - left + 1;
+        const roomLeft = left - s.corridorLeft;
+        const roomRight = s.corridorRight - right;
+        const side: -1 | 1 = roomLeft === roomRight ? (chance(s.rng, 0.5) ? -1 : 1) : roomLeft > roomRight ? -1 : 1;
+        const room = side < 0 ? roomLeft : roomRight;
+        const fewest = Math.max(2, t.minLanes - width);
+        const most = Math.max(fewest, t.maxLanes - width);
+        const lanes = Math.max(1, Math.min(room, fewest + Math.floor(rand(s.rng) * (most - fewest + 1))));
+        return { side, lanes };
+      };
+      s.forkGap = range(s.rng, t.forkMinGap, t.forkMaxGap);
+      // One branch ramps up or down a level; which, and which way, is the fork's own business.
+      const up = road.level >= TOP_LEVEL ? false : road.level <= 0 ? true : chance(s.rng, 0.5);
+      s.fork = {
+        d,
+        joinD: d + range(s.rng, t.connectorMin, t.connectorMax),
+        left: road.left,
+        right: road.right,
+        boundary,
+        level: road.level,
+        ramp: chance(s.rng, 0.5) ? 'left' : 'right',
+        rampTo: road.level + (up ? 1 : -1),
+        joins: { left: joinFor(road.left, boundary), right: joinFor(boundary + 1, road.right) },
+      };
+    } else {
+      s.nextForkD = d + t.forkMaxGap;
     }
-    last = options[Math.floor(rand(s.rng) * options.length)];
-    s.road.push(last);
   }
-  // Forget stretches that are well behind.
+  // Forget stretches, side roads and stranded things that are well behind.
   while (s.road.length > 1 && s.road[1].d < s.dist - 200) s.road.shift();
+  if (s.aux.length && s.aux[0].d < s.dist - 500) s.aux.shift();
+  if (s.offRoad.length) {
+    for (const o of s.offRoad) o.d += o.v * STEP;
+    if (s.offRoad.some((o) => o.d < s.dist - t.despawnBehind)) {
+      s.offRoad = s.offRoad.filter((o) => o.d >= s.dist - t.despawnBehind);
+    }
+  }
+}
+
+/** The two branches of a fork, and the road each becomes after its merge. */
+export function forkBranches(f: Fork): Record<'left' | 'right', { road: RoadSegment; joined: RoadSegment; other: AuxRoad; joining: AuxRoad }> {
+  const levelOf = (branch: 'left' | 'right') => (f.ramp === branch ? f.rampTo : f.level);
+  const make = (branch: 'left' | 'right', left: number, right: number, join: RoadJoin, otherLeft: number, otherRight: number) => {
+    const level = levelOf(branch);
+    const otherBranch = branch === 'left' ? 'right' : 'left';
+    const joinedLeft = join.side < 0 ? left - join.lanes : left;
+    const joinedRight = join.side > 0 ? right + join.lanes : right;
+    return {
+      road: { d: f.d, left, right, level },
+      joined: { d: f.joinD, left: joinedLeft, right: joinedRight, level },
+      other: {
+        kind: 'split' as const, d: f.d, left: otherLeft, right: otherRight,
+        side: (branch === 'left' ? 1 : -1) as -1 | 1, fromLevel: f.level, level: levelOf(otherBranch),
+      },
+      joining: {
+        kind: 'join' as const,
+        d: f.joinD,
+        left: join.side < 0 ? joinedLeft : right + 1,
+        right: join.side < 0 ? left - 1 : joinedRight,
+        side: join.side,
+        fromLevel: level,
+        level,
+      },
+    };
+  };
+  return {
+    left: make('left', f.left, f.boundary, f.joins.left, f.boundary + 1, f.right),
+    right: make('right', f.boundary + 1, f.right, f.joins.right, f.left, f.boundary),
+  };
+}
+
+/** Which branch of the coming fork the bikes are lined up for. */
+export function headingFor(s: SimState): 'left' | 'right' {
+  return s.fork && s.lead > s.fork.boundary ? 'right' : 'left';
+}
+
+/**
+ * The road as it should be drawn: the stretches you are on (or, before a
+ * fork, are lined up for), plus the side roads in view.
+ */
+export function roadView(s: SimState): { road: RoadSegment[]; aux: AuxRoad[]; fork: Fork | null } {
+  if (!s.fork) return { road: s.road, aux: s.aux, fork: null };
+  const b = forkBranches(s.fork)[headingFor(s)];
+  return { road: [...s.road, b.road, b.joined], aux: [...s.aux, b.other, b.joining], fork: s.fork };
+}
+
+/** The bikes have reached the fork: the branch the lead bike is on becomes the road. */
+function takeFork(s: SimState, events: SimEvent[]): void {
+  const f = s.fork!;
+  const b = forkBranches(f)[headingFor(s)];
+  s.fork = null;
+  s.road.push(b.road, b.joined);
+  s.aux.push(b.other, b.joining);
+  s.nextForkD = f.joinD + s.forkGap;
+  // Things on the other branch carry on up it, out of reach.
+  const stranded = (o: Obstacle) => o.d >= f.d - 3 && (o.lane < b.road.left - 0.5 || o.lane > b.road.right + 0.5);
+  s.offRoad.push(...s.obstacles.filter(stranded));
+  s.obstacles = s.obstacles.filter((o) => !stranded(o));
+  events.push({ type: 'fork', side: b.other.side > 0 ? -1 : 1 });
+  s.roadLeft = b.road.left;
+  s.roadRight = b.road.right;
+  if (s.alive) squeeze(s, events, true);
+}
+
+/** Put the score (and the best so far) back to the starting number, as at the end of the tutorial. */
+export function resetScore(s: SimState, t: Tuning): SimEvent[] {
+  const from = s.score;
+  s.score = t.startScore;
+  s.peak = t.startScore;
+  s.factors = factorise(s.score);
+  fitToRoad(s);
+  return from === s.score ? [] : [{ type: 'transform', from, to: s.score }];
+}
+
+/** Stand one obstacle of a given level on the road, d metres along (used by the tutorial). */
+export function placeObstacle(s: SimState, lane: number, d: number, level: number): void {
+  s.obstacles.push({
+    id: s.nextId++,
+    kind: kindForLevel(level),
+    row: s.rows,
+    lane,
+    d,
+    level,
+    size: sizeForLevel(level),
+    passed: false,
+    v: 0,
+    targetV: 0,
+    targetLane: lane,
+    signal: 0,
+    think: 0,
+  });
 }
 
 /**
  * The road has just narrowed where the bikes are. Push the formation inward;
  * if it is now wider than the road, the bikes left off the edge are lost.
+ * At a fork (`divided`) nothing can be pushed across the divide: any bike on
+ * the far side of it is lost.
  */
-function squeeze(s: SimState, events: SimEvent[]): void {
-  if (s.factors.length > roadLaneCount(s)) {
+function squeeze(s: SimState, events: SimEvent[], divided = false): void {
+  const offRoad = s.factors.some((_, i) => {
+    const lane = s.lead + s.facing * i;
+    return lane < s.roadLeft || lane > s.roadRight;
+  });
+  if (s.factors.length > roadLaneCount(s) || (divided && offRoad)) {
     const onRoad = (i: number) => {
       const lane = s.lead + s.facing * i;
       return lane >= s.roadLeft && lane <= s.roadRight;
@@ -412,7 +610,7 @@ function collide(s: SimState, t: Tuning, events: SimEvent[]): void {
     if (o.passed) continue;
     const along = o.d - s.dist;
     const shape = OBSTACLE_SHAPE[o.kind];
-    const reach = t.bikeHalfLength + shape.halfLength;
+    const reach = t.bikeHalfLength + shape.halfLength * (o.kind === 'rider' ? 1 : OBSTACLE_SCALE);
     const width = (t.bikeHalfWidth + Math.min(t.laneWidth * 0.46, shape.halfWidth)) / t.laneWidth;
     if (Math.abs(along) < reach) {
       const bike = lanes.findIndex((lane) => Math.abs(o.lane - lane) < width);
@@ -465,16 +663,26 @@ function collide(s: SimState, t: Tuning, events: SimEvent[]): void {
 /**
  * Obstacles arrive in rows across the road. Each row blocks some lanes and
  * always leaves at least one open, but the things in a row are staggered so
- * they don't line up exactly. Each gets a prime no bigger than the score at
- * the moment it is created; the prime decides what kind of thing it is.
+ * they don't line up exactly. Each gets a prime, usually no bigger than the
+ * score at the moment it is created and occasionally a little above it; the
+ * prime decides what kind of thing it is.
  */
 function spawnRows(s: SimState, t: Tuning): void {
-  while (s.nextRowD < s.dist + t.spawnAhead) {
-    const road = roadAt(s, s.nextRowD);
-    const laneCount = road.right - road.left + 1;
-    const blocked = pickBlockedCount(s, laneCount);
-    const lanes = shuffledLanes(s.rng, laneCount).slice(0, blocked);
-    for (const lane of lanes) {
+  // Until a fork is taken, nobody knows what lies beyond its merge: plan rows only up to there.
+  const horizon = s.fork ? Math.min(s.dist + t.spawnAhead, s.fork.joinD - 30) : s.dist + t.spawnAhead;
+  while (s.nextRowD < horizon) {
+    // Past a fork that has not been taken yet, each branch gets its own row.
+    const branches: RoadSegment[] =
+      s.fork && s.nextRowD >= s.fork.d
+        ? [forkBranches(s.fork).left.road, forkBranches(s.fork).right.road]
+        : [roadAt(s, s.nextRowD)];
+    const places: number[] = [];
+    for (const road of branches) {
+      const laneCount = road.right - road.left + 1;
+      const blocked = pickBlockedCount(s, laneCount);
+      for (const lane of shuffledLanes(s.rng, laneCount).slice(0, blocked)) places.push(road.left + lane);
+    }
+    for (const lane of places) {
       const level = pickLevel(s, t);
       const isRider = s.rows >= t.ridersFromRow && chance(s.rng, t.riderChance);
       const kind: ObstacleKind = isRider ? 'rider' : kindForLevel(level);
@@ -483,14 +691,15 @@ function spawnRows(s: SimState, t: Tuning): void {
         id: s.nextId++,
         kind,
         row: s.rows,
-        lane: road.left + lane,
-        d: s.nextRowD + range(s.rng, -t.rowJitter, t.rowJitter),
+        lane,
+        // Staggered, but never back onto the stretch before this one began.
+        d: Math.max(branches[0].d + 2, s.nextRowD + range(s.rng, -t.rowJitter, t.rowJitter)),
         level,
         size: sizeForLevel(level),
         passed: false,
         v,
         targetV: v,
-        targetLane: road.left + lane,
+        targetLane: lane,
         signal: 0,
         think: isRider ? range(s.rng, 0.5, 2.5) : 0,
       });
@@ -512,12 +721,12 @@ function moveRiders(s: SimState, t: Tuning): void {
   for (const o of s.obstacles) {
     if (o.kind !== 'rider') continue;
     // Keep to the road: move over in good time if this lane is about to end.
-    const soon = roadAt(s, o.d + 45);
+    const soon = lanesFor(s, o, 45);
     if (o.targetLane < soon.left || o.targetLane > soon.right) {
       o.targetLane = Math.max(soon.left, Math.min(soon.right, o.targetLane));
       o.signal = Math.min(o.signal > 0 ? o.signal : 0.3, 0.3);
     }
-    const under = roadAt(s, o.d);
+    const under = lanesFor(s, o, 0);
     if (o.lane < under.left - 0.6 || o.lane > under.right + 0.6) {
       o.d = -Infinity; // ran out of road: gone
       ranOff = true;
@@ -574,11 +783,24 @@ function moveRiders(s: SimState, t: Tuning): void {
   if (ranOff) s.obstacles = s.obstacles.filter((o) => o.d !== -Infinity);
 }
 
+/**
+ * The lanes open to a rider `ahead` metres in front of where it is. Past a
+ * fork that has not been taken yet, that is the branch it is lined up for.
+ */
+function lanesFor(s: SimState, o: Obstacle, ahead: number): RoadSegment {
+  const d = o.d + ahead;
+  if (s.fork && d >= s.fork.d) {
+    const b = forkBranches(s.fork);
+    return o.targetLane > s.fork.boundary ? b.right.road : b.left.road;
+  }
+  return roadAt(s, d);
+}
+
 /** A neighbouring lane on the road with nothing close by in it, or null. */
 function freeLaneBeside(s: SimState, o: Obstacle): number | null {
   const options = shuffledLanes(s.rng, 2).map((i) => o.targetLane + (i === 0 ? -1 : 1));
-  const here = roadAt(s, o.d);
-  const soon = roadAt(s, o.d + 45);
+  const here = lanesFor(s, o, 0);
+  const soon = lanesFor(s, o, 45);
   for (const lane of options) {
     if (lane < Math.max(here.left, soon.left) || lane > Math.min(here.right, soon.right)) continue;
     const busy = s.obstacles.some(
@@ -591,6 +813,10 @@ function freeLaneBeside(s: SimState, o: Obstacle): number | null {
 
 function pickLevel(s: SimState, t: Tuning): number {
   const count = primeCountUpTo(Math.max(2, s.score));
+  // Now and then, something bigger than you: one of the next few primes above your score.
+  if (chance(s.rng, t.overLevelChance)) {
+    return nthPrime(count + Math.floor(rand(s.rng) * Math.max(1, t.overLevelReach)));
+  }
   const r = Math.pow(rand(s.rng), 1 / Math.max(0.05, t.levelBias));
   return nthPrime(Math.min(count - 1, Math.floor(r * count)));
 }

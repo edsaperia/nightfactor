@@ -10,6 +10,7 @@ interface Burst {
   sprite: THREE.Sprite;
   core: THREE.Sprite;
   d: number;
+  y: number;
   follow: boolean;
   age: number;
   life: number;
@@ -26,7 +27,7 @@ interface Ring {
   size: number;
 }
 
-const SHARDS = 96;
+const SHARDS = 220;
 
 export class Bursts {
   readonly group = new THREE.Group();
@@ -73,13 +74,14 @@ export class Bursts {
     const sprite = new THREE.Sprite(mat());
     const core = new THREE.Sprite(mat());
     this.group.add(sprite, core);
-    return { sprite, core, d: 0, follow: false, age: 0, life: 0.35, size: 6, tall: 1 };
+    return { sprite, core, d: 0, y: 0, follow: false, age: 0, life: 0.35, size: 6, tall: 1 };
   }
 
   /** A flash. @param d distance along the road where it happened */
   spawn(x: number, y: number, d: number, color: THREE.Color, size = 6, life = 0.35, options: { follow?: boolean; tall?: number } = {}): void {
     const b = this.spare.pop() ?? this.make();
     b.d = d;
+    b.y = y;
     b.follow = options.follow ?? false;
     b.tall = options.tall ?? 1;
     b.age = 0;
@@ -139,7 +141,8 @@ export class Bursts {
     if (this.shards.instanceColor) this.shards.instanceColor.needsUpdate = true;
   }
 
-  update(dist: number, dt: number): void {
+  /** @param lift how much higher (or lower) the road is at a given distance than where the bikes are */
+  update(dist: number, dt: number, lift: (d: number) => number = () => 0): void {
     for (let i = this.live.length - 1; i >= 0; i--) {
       const b = this.live[i];
       b.age += dt;
@@ -153,6 +156,7 @@ export class Bursts {
       const z = b.follow ? 0 : -(b.d - dist);
       const ease = 1 - (1 - k) * (1 - k);
       b.sprite.position.z = b.core.position.z = z;
+      b.sprite.position.y = b.core.position.y = b.y + (b.follow ? 0 : lift(b.d));
       const s = b.size * (0.3 + ease);
       b.sprite.scale.set(s / Math.sqrt(b.tall), s * b.tall, 1);
       const c = b.size * 0.45 * (0.5 + ease * 0.6);
@@ -173,6 +177,7 @@ export class Bursts {
       }
       const ease = 1 - (1 - k) * (1 - k);
       r.mesh.position.z = -(r.d - dist);
+      r.mesh.position.y = 0.06 + lift(r.d);
       r.mesh.scale.setScalar(0.4 + r.size * ease);
       (r.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - k) * (1 - k);
     }
@@ -195,7 +200,7 @@ export class Bursts {
       }
       s.rot += s.spin * dt;
       const shrink = s.life > 0 ? Math.min(1, s.life * 3) : 0;
-      this.dummy.position.set(s.x, s.y, -(s.d - dist));
+      this.dummy.position.set(s.x, s.y + lift(s.d), -(s.d - dist));
       this.dummy.rotation.set(s.rot, s.rot * 0.7, s.rot * 1.3);
       this.dummy.scale.setScalar(s.size * shrink);
       this.dummy.updateMatrix();

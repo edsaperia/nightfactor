@@ -7,7 +7,11 @@ export class Hud {
   /** top left: the number you are on now, then the highest reached this run */
   private number = el('score').querySelector<HTMLElement>('.now')!;
   private peak = el('score').querySelector<HTMLElement>('.peak')!;
+  private label = el('score').firstChild as Text;
   private mute = el<HTMLButtonElement>('mute');
+  private root = el('hud');
+  /** where along the road this run began (the title screen rides for a while first) */
+  runStart = 0;
   private dist = el('dist').querySelector('b')!;
   private banner = el('banner');
   private bannerTitle = this.banner.querySelector('h1')!;
@@ -32,7 +36,31 @@ export class Hud {
     }
   }
 
+  /** The tutorial shows only the number you are on; the best-so-far appears with the game proper. */
+  showPeak(on: boolean): void {
+    this.peak.style.display = on ? '' : 'none';
+    this.label.textContent = on ? 'Score / peak' : 'Score';
+  }
+
+  /** Take the title card away and bring up the readouts. */
+  hideTitle(): void {
+    this.root.classList.remove('titled');
+  }
+
+  /** Put a message in the middle of the screen until it is replaced or cleared (the tutorial's prompts). */
+  say(title: string, html: string): void {
+    this.bannerTitle.textContent = title;
+    this.bannerText.innerHTML = html;
+    this.banner.classList.toggle('lesson', title === '');
+    this.banner.classList.add('show');
+  }
+
+  clear(): void {
+    this.banner.classList.remove('show');
+  }
+
   showStart(): void {
+    this.banner.classList.remove('lesson');
     this.bannerTitle.textContent = '';
     this.bannerText.innerHTML = 'Swipe up +1 &middot; down &minus;1<br>Swipe sideways to steer';
     this.banner.classList.add('show');
@@ -51,9 +79,10 @@ export class Hud {
         /* ignore */
       }
     }
+    this.banner.classList.remove('lesson');
     this.bannerTitle.textContent = 'WIPEOUT';
     this.bannerText.innerHTML =
-      `Peak score ${state.peak} &middot; ${Math.floor(state.dist)} m<br>` +
+      `Peak score ${state.peak} &middot; ${Math.floor(state.dist - this.runStart)} m<br>` +
       `${isBest ? 'New best' : `Best ${this.best}`}<br>Tap to ride again`;
     this.banner.classList.add('show');
   }
@@ -74,13 +103,15 @@ export class Hud {
         this.showCrash(state);
         this.flashScreen(0.7, '#ffb060');
       } else if (e.type === 'hit') {
-        this.flashScreen(0.3, '#ff3050');
+        this.flashScreen(0.45, '#ff3050');
+      } else if (e.type === 'smash') {
+        this.flashScreen(0.12 + 0.06 * e.obstacle.size, '#fff2d0');
       }
     }
   }
 
   update(state: SimState): void {
-    const d = Math.floor(state.dist);
+    const d = Math.max(0, Math.floor(state.dist - this.runStart));
     if (d !== this.lastDist) {
       this.dist.textContent = `${d} m`;
       this.lastDist = d;

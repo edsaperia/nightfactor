@@ -9,6 +9,7 @@
  */
 import * as THREE from 'three';
 import { chance, makeRng, pick, range } from '../sim/rng';
+import { jacketBackTexture } from './jacket';
 
 export type BikeStyle = 'scooter' | 'street' | 'cruiser' | 'super' | 'titan';
 export type TailLightStyle = 'bar' | 'twin' | 'slit';
@@ -45,7 +46,27 @@ export interface BikeSpec {
   neonColor: number;
   tailColor: number;
   jacketColor: number;
+  /** an enemy's machine: blacked out, rider in a plain dark helmet */
+  hostile?: boolean;
   helmetColor: number;
+}
+
+/** How a rider is sitting. All zero is the plain riding position; angles are in radians. */
+export interface RiderPose {
+  /** tucked down (negative) or sitting up (positive) */
+  lean: number;
+  /** weight to one side */
+  sway: number;
+  /** shoulders turned */
+  twist: number;
+  /** head turned, tipped and nodded */
+  head: number;
+  tilt: number;
+  nod: number;
+  /** 0..1: left fist in the air */
+  fist: number;
+  /** 0..1: right hand trailing a pipe on the road */
+  pipe: number;
 }
 
 export interface Bike {
@@ -62,6 +83,20 @@ export interface Bike {
   height: number;
   /** Show this many layers of armour plating (0 to 3). */
   setArmour(layers: number): void;
+  /** Give the rider a particular head (helmet or hair), chosen by a seed. The same seed gives the same head on any bike. */
+  setHead(seed: number): void;
+  /** Shift the rider about in the saddle. */
+  setPose(pose: RiderPose): void;
+  /** where the trailing pipe touches the road (when the rider is dragging one), in the bike's own space */
+  pipeTip: THREE.Vector3;
+  /**
+   * Take the machine apart or put it together: 1 is whole, 0 is every part
+   * flung out from the middle, turned and shrunk to nothing. In between, the
+   * parts travel one after another, so it builds itself piece by piece.
+   */
+  setAssembly(amount: number): void;
+  /** Put a number on the back of the rider's jacket ("7", or "3²" for a power), glowing in a colour. */
+  setJacket(text: string, color: THREE.Color): void;
   dispose(): void;
 }
 
@@ -167,6 +202,7 @@ export function randomBikeSpec(seed: number, options: BikeOptions = {}): BikeSpe
 export function generateBike(seed: number, options: BikeOptions = {}): Bike {
   const spec = randomBikeSpec(seed, options);
   if (options.hostile) {
+    spec.hostile = true;
     spec.bodyColor = 0x101016;
     spec.trimColor = 0x08080b;
     spec.jacketColor = 0x0c0c10;
@@ -202,6 +238,216 @@ function refine(secs: Section[], steps: number): Section[] {
   return out;
 }
 
+let bikeEnv: THREE.Texture | null = null;
+/**
+ * Give the bikes a city to reflect: a prefiltered environment map of neon
+ * and street light. Paint and metal only look like paint and metal when they
+ * have something to mirror. Call before building any bikes.
+ */
+export function setBikeEnvironment(env: THREE.Texture | null): void {
+  bikeEnv = env;
+}
+
+/** A small scene of coloured lights in the dark, to be baked into the bikes' reflections. */
+export function makeBikeEnvironment(renderer: THREE.WebGLRenderer): THREE.Texture {
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x05040a);
+  const strip = (color: number, power: number, x: number, y: number, z: number, sx: number, sy: number, sz: number) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(power) }));
+    m.position.set(x, y, z);
+    scene.add(m);
+  };
+  // Street lamps overhead, neon either side, a pale sky glow ahead, and the wet road below.
+  strip(0xffb060, 9, 0, 9, 0, 3, 0.3, 26);
+  strip(0xffb060, 6, 0, 9, -14, 14, 0.3, 2);
+  strip(0x00e5ff, 5, -12, 2.5, 0, 0.4, 3, 30);
+  strip(0xff2bd6, 5, 12, 2.5, 0, 0.4, 3, 30);
+  strip(0xff5a8a, 1.6, 0, 4, -30, 50, 9, 0.5);
+  strip(0x6a4a8a, 0.6, 0, 6, 30, 50, 12, 0.5);
+  strip(0x3a2a20, 0.5, 0, -6, 0, 40, 0.3, 60);
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const env = pmrem.fromScene(scene, 0.03).texture;
+  pmrem.dispose();
+  scene.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (mesh.geometry) mesh.geometry.dispose();
+    if (mesh.material) (mesh.material as THREE.Material).dispose();
+  });
+  return env;
+}
+
+let wornTex: THREE.Texture | null = null;
+/**
+ * Paint and metal that have seen some road: scratches, chips down to bare
+ * metal, grime in streaks, panel lines and rivets. Mostly pale, so it tints
+ * whatever colour it is laid over rather than replacing it.
+ */
+function wornTexture(): THREE.Texture {
+  if (wornTex) return wornTex;
+  const size = 512;
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#c4c4c4';
+  g.fillRect(0, 0, size, size);
+  const r = makeRng(77);
+  const wrap = (draw: (dx: number, dy: number) => void) => {
+    for (const dx of [-size, 0, size]) for (const dy of [-size, 0, size]) draw(dx, dy);
+  };
+  // Uneven grime: darker clouds, heavier low down where the spray lands.
+  for (let i = 0; i < 46; i++) {
+    const x = range(r, 0, size);
+    const y = range(r, 0, size);
+    const rad = range(r, 30, 110);
+    const dark = chance(r, 0.7);
+    const alpha = range(r, 0.1, 0.28);
+    wrap((dx, dy) => {
+      const grad = g.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, rad);
+      grad.addColorStop(0, `rgba(${dark ? '0,0,0' : '255,255,255'},${alpha})`);
+      grad.addColorStop(1, `rgba(${dark ? '0,0,0' : '255,255,255'},0)`);
+      g.fillStyle = grad;
+      g.fillRect(x + dx - rad, y + dy - rad, rad * 2, rad * 2);
+    });
+  }
+  // Fine speckle: dust, orange peel in the paint.
+  for (let i = 0; i < 26000; i++) {
+    g.fillStyle = `rgba(${chance(r, 0.5) ? '255,255,255' : '0,0,0'},${range(r, 0.03, 0.12)})`;
+    g.fillRect(range(r, 0, size), range(r, 0, size), range(r, 1, 2.4), range(r, 1, 2.4));
+  }
+  // Streaks of dirt and oil, running one way.
+  for (let i = 0; i < 60; i++) {
+    const x = range(r, 0, size);
+    const y = range(r, 0, size);
+    const len = range(r, 40, 200);
+    wrap((dx, dy) => {
+      const grad = g.createLinearGradient(x + dx, 0, x + dx + len, 0);
+      grad.addColorStop(0, 'rgba(0,0,0,0)');
+      grad.addColorStop(0.3, `rgba(0,0,0,${range(r, 0.1, 0.3)})`);
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = grad;
+      g.fillRect(x + dx, y + dy, len, range(r, 2, 9));
+    });
+  }
+  // Scratches: long, thin, bright where the paint is through to metal.
+  for (let i = 0; i < 150; i++) {
+    const x = range(r, 0, size);
+    const y = range(r, 0, size);
+    const a = range(r, -0.5, 0.5) + (chance(r, 0.2) ? 1.3 : 0);
+    const len = range(r, 10, 120);
+    g.strokeStyle = `rgba(255,255,255,${range(r, 0.2, 0.75)})`;
+    g.lineWidth = range(r, 0.5, 1.6);
+    wrap((dx, dy) => {
+      g.beginPath();
+      g.moveTo(x + dx, y + dy);
+      g.lineTo(x + dx + Math.cos(a) * len, y + dy + Math.sin(a) * len);
+      g.stroke();
+    });
+  }
+  // Chips and dents: a pale fleck with a dark lip.
+  for (let i = 0; i < 90; i++) {
+    const x = range(r, 0, size);
+    const y = range(r, 0, size);
+    const rad = range(r, 1.5, 6);
+    g.fillStyle = 'rgba(0,0,0,0.5)';
+    g.beginPath();
+    g.ellipse(x + 1, y + 1, rad * 1.2, rad, range(r, 0, 3), 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = `rgba(255,255,255,${range(r, 0.5, 0.9)})`;
+    g.beginPath();
+    g.ellipse(x, y, rad, rad * 0.75, range(r, 0, 3), 0, Math.PI * 2);
+    g.fill();
+  }
+  // Panel lines with rivets along them.
+  for (let i = 0; i < 5; i++) {
+    const across = chance(r, 0.5);
+    const at = range(r, 0, size);
+    g.fillStyle = 'rgba(0,0,0,0.8)';
+    g.fillRect(across ? 0 : at, across ? at : 0, across ? size : 3, across ? 3 : size);
+    g.fillStyle = 'rgba(255,255,255,0.35)';
+    g.fillRect(across ? 0 : at + 3, across ? at + 3 : 0, across ? size : 1.5, across ? 1.5 : size);
+    for (let k = 10; k < size; k += 32) {
+      g.fillStyle = 'rgba(0,0,0,0.7)';
+      g.beginPath();
+      g.arc(across ? k : at + 11, across ? at + 11 : k, 3.4, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = 'rgba(255,255,255,0.7)';
+      g.beginPath();
+      g.arc((across ? k : at + 11) - 0.8, (across ? at + 11 : k) - 0.8, 1.8, 0, Math.PI * 2);
+      g.fill();
+    }
+  }
+  wornTex = new THREE.CanvasTexture(c);
+  wornTex.wrapS = wornTex.wrapT = THREE.RepeatWrapping;
+  wornTex.repeat.set(1.6, 1.3);
+  wornTex.colorSpace = THREE.SRGBColorSpace;
+  wornTex.anisotropy = 4;
+  return wornTex;
+}
+
+let leatherTex: THREE.Texture | null = null;
+/** Worn leather: grain, creases and stitched seams. Used for colour and for the way light catches it. */
+function leatherTexture(): THREE.Texture {
+  if (leatherTex) return leatherTex;
+  const size = 256;
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#8c8c8c';
+  g.fillRect(0, 0, size, size);
+  const r = makeRng(41);
+  // Wear: big soft patches, darker in the folds and paler where it rubs.
+  for (let i = 0; i < 30; i++) {
+    const x = range(r, 0, size);
+    const y = range(r, 0, size);
+    const rad = range(r, 18, 60);
+    const tone = chance(r, 0.55) ? '0,0,0' : '255,255,255';
+    for (const dx of [-size, 0, size]) for (const dy of [-size, 0, size]) {
+      const grad = g.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, rad);
+      grad.addColorStop(0, `rgba(${tone},${range(r, 0.12, 0.3)})`);
+      grad.addColorStop(1, `rgba(${tone},0)`);
+      g.fillStyle = grad;
+      g.fillRect(x + dx - rad, y + dy - rad, rad * 2, rad * 2);
+    }
+  }
+  // Grain: the pebbled surface of the hide.
+  for (let i = 0; i < 9000; i++) {
+    const light = chance(r, 0.45);
+    g.fillStyle = `rgba(${light ? '255,255,255' : '0,0,0'},${range(r, 0.04, 0.14)})`;
+    g.fillRect(range(r, 0, size), range(r, 0, size), range(r, 1, 3), range(r, 1, 3));
+  }
+  // Deep creases where it folds, each with a pale ridge beside it.
+  for (let i = 0; i < 70; i++) {
+    const width = range(r, 1, 3.2);
+    const pts: [number, number][] = [[range(r, 0, size), range(r, 0, size)]];
+    for (let k = 0; k < 5; k++) {
+      const [px, py] = pts[pts.length - 1];
+      pts.push([px + range(r, -8, 8), py + range(r, 8, 26)]);
+    }
+    for (const [shift, style] of [[0, `rgba(0,0,0,${range(r, 0.35, 0.7)})`], [width + 0.5, 'rgba(255,255,255,0.22)']] as const) {
+      g.strokeStyle = style;
+      g.lineWidth = width;
+      g.beginPath();
+      pts.forEach(([px, py], k) => (k ? g.lineTo(px + shift, py) : g.moveTo(px + shift, py)));
+      g.stroke();
+    }
+  }
+  // Panel seams, double-stitched.
+  for (const at of [0.2, 0.8]) {
+    g.fillStyle = 'rgba(0,0,0,0.75)';
+    g.fillRect(0, at * size - 2, size, 4);
+    g.fillStyle = 'rgba(255,255,255,0.5)';
+    for (let x = 2; x < size; x += 9) {
+      g.fillRect(x, at * size + 5, 5, 1.6);
+      g.fillRect(x, at * size - 7, 5, 1.6);
+    }
+  }
+  leatherTex = new THREE.CanvasTexture(c);
+  leatherTex.wrapS = leatherTex.wrapT = THREE.RepeatWrapping;
+  leatherTex.repeat.set(2.2, 2);
+  leatherTex.colorSpace = THREE.SRGBColorSpace;
+  return leatherTex;
+}
+
 /**
  * Stretch a skin over a row of cross-sections.
  * @param square 2 = oval sections, higher = boxier with rounded corners
@@ -209,6 +455,7 @@ function refine(secs: Section[], steps: number): Section[] {
 function loftGeometry(sections: Section[], square = 2.6, sides = 16): THREE.BufferGeometry {
   const secs = refine(sections, 4);
   const pos: number[] = [];
+  const uv: number[] = [];
   const idx: number[] = [];
   const e = 2 / square;
   for (const s of secs) {
@@ -217,6 +464,8 @@ function loftGeometry(sections: Section[], square = 2.6, sides = 16): THREE.Buff
       const cs = Math.cos(a);
       const sn = Math.sin(a);
       pos.push(s.x, s.y + s.h * Math.sign(sn) * Math.pow(Math.abs(sn), e), s.w * Math.sign(cs) * Math.pow(Math.abs(cs), e));
+      // Texture runs along the length and mirrors round the girth, so there is no seam.
+      uv.push(s.x, Math.abs((j / sides) * 2 - 1));
     }
   }
   for (let i = 0; i < secs.length - 1; i++) {
@@ -232,6 +481,7 @@ function loftGeometry(sections: Section[], square = 2.6, sides = 16): THREE.Buff
   for (const [ring, flip] of [[0, false], [secs.length - 1, true]] as const) {
     const centre = pos.length / 3;
     pos.push(secs[ring].x, secs[ring].y, 0);
+    uv.push(secs[ring].x, 0.5);
     for (let j = 0; j < sides; j++) {
       const a = ring * sides + j;
       const b = ring * sides + ((j + 1) % sides);
@@ -241,6 +491,7 @@ function loftGeometry(sections: Section[], square = 2.6, sides = 16): THREE.Buff
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geo.setIndex(idx);
   geo.computeVertexNormals();
   return geo;
@@ -257,18 +508,37 @@ export function buildBike(spec: BikeSpec): Bike {
     return x;
   };
   const std = (color: number, metalness: number, roughness: number) =>
-    track(new THREE.MeshStandardMaterial({ color, metalness, roughness, side: THREE.DoubleSide }));
+    track(new THREE.MeshStandardMaterial({
+      color, metalness, roughness, side: THREE.DoubleSide,
+      envMap: bikeEnv, envMapIntensity: 0.25 + 0.9 * metalness,
+    }));
+  /** Bodywork and metal: the same, but scratched, chipped and grimy, so light breaks up across it. */
+  const worn = (color: number, metalness: number, roughness: number, depth = 3) => {
+    const m = std(color, metalness, roughness);
+    m.map = wornTexture();
+    m.roughnessMap = m.map;
+    m.bumpMap = m.map;
+    m.bumpScale = depth;
+    return m;
+  };
   const glow = (color: number, strength = 2.5) =>
     track(new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(strength) }));
 
-  const body = std(spec.bodyColor, 0.6, 0.28);
-  const trim = std(spec.trimColor, 0.75, 0.38);
-  const rubber = std(0x0b0b0e, 0.0, 0.85);
-  const metal = std(0x8a8f9c, 0.9, 0.3);
-  const jacket = std(spec.jacketColor, 0.1, 0.7);
+  // Roughness here is the ceiling: the texture polishes it in patches and leaves it dull in others.
+  const body = worn(new THREE.Color(spec.bodyColor).multiplyScalar(1.25).getHex(), 0.75, 0.55);
+  const trim = worn(new THREE.Color(spec.trimColor).multiplyScalar(1.25).getHex(), 0.85, 0.6);
+  const rubber = worn(0x18181c, 0.0, 1.0, 5);
+  const metal = worn(0xa9aebb, 1.0, 0.5, 2);
+  // Dark leather, whatever the rider's colour: the number on the back has to stand out against it.
+  const jacket = std(new THREE.Color(spec.jacketColor).multiplyScalar(0.62).getHex(), 0.25, 0.5);
+  jacket.map = leatherTexture();
+  jacket.bumpMap = jacket.map;
+  jacket.bumpScale = 4;
+  jacket.roughnessMap = jacket.map;
+  jacket.roughness = 0.75;
   const helmet = std(spec.helmetColor, 0.4, 0.25);
   const leather = std(0x121218, 0.1, 0.6);
-  const plate = std(0xaab4c8, 0.95, 0.22);
+  const plate = worn(0xc0cadc, 1.0, 0.42, 2);
   const neon = glow(spec.neonColor, 2.2);
   const tail = glow(spec.tailColor, 2.2);
   const head = glow(0xfff2d0, 3);
@@ -297,12 +567,12 @@ export function buildBike(spec: BikeSpec): Bike {
     return add(m, parent);
   };
   /** A rod between two points. */
-  const rod = (a: THREE.Vector3, b: THREE.Vector3, radius: number, mat: THREE.Material, sides = 8) => {
+  const rod = (a: THREE.Vector3, b: THREE.Vector3, radius: number, mat: THREE.Material, sides = 8, parent?: THREE.Object3D) => {
     const geo = track(new THREE.CylinderGeometry(radius, radius, a.distanceTo(b), sides));
     const m = new THREE.Mesh(geo, mat);
     m.position.copy(a).add(b).multiplyScalar(0.5);
     m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
-    return add(m);
+    return add(m, parent);
   };
 
   // --- Wheels ---------------------------------------------------------------
@@ -595,23 +865,308 @@ export function buildBike(spec: BikeSpec): Bike {
   }
 
   // --- Rider ----------------------------------------------------------------
-  const torso = rod(hip, shoulder, 0.17, jacket, 10);
-  torso.scale.z = 1.25;
-  const headAt = v(shoulder.x + headForward, shoulder.y + 0.17, 0);
-  const headMesh = new THREE.Mesh(track(new THREE.SphereGeometry(0.15, 16, 12)), helmet);
-  headMesh.position.copy(headAt);
-  headMesh.scale.set(1.12, 1, 0.95);
-  add(headMesh);
-  const visor = new THREE.Mesh(track(new THREE.SphereGeometry(0.152, 12, 8, -0.9, 1.8, 1.1, 0.75)), std(0x05060a, 0.9, 0.1));
-  visor.position.copy(headAt);
-  visor.rotation.y = Math.PI / 2;
-  add(visor);
+  // The jacket: broad at the shoulders, nipped at the waist, built along the line from hip to shoulder.
+  // Riders are drawn big in the body: the back of the jacket has to be read from a distance, at speed.
+  shoulder = hip.clone().add(shoulder.clone().sub(hip).multiplyScalar(1.2));
+  const lean = Math.atan2(shoulder.y - hip.y, shoulder.x - hip.x);
+  const reach = hip.distanceTo(shoulder);
+  // Everything above the saddle hangs off one pivot at the hips, so the rider can shift about.
+  const upper = add(new THREE.Group());
+  upper.position.copy(hip);
+  const body_ = new THREE.Group();
+  body_.rotation.z = lean;
+  upper.add(body_);
+  // The jacket hangs like leather on a hunched rider: flared hem, narrow waist, a rounded back that
+  // swells over the shoulder blades, sloping shoulders and a neck. (+y here is the rider's back.)
+  const ROUND = 2.5;
+  const jacketShape: Section[] = [
+    { x: -0.11, y: -0.005, h: 0.1, w: 0.2 },
+    { x: -0.04, y: 0, h: 0.118, w: 0.212 },
+    { x: 0.03, y: 0.004, h: 0.112, w: 0.19 },
+    { x: reach * 0.22, y: 0.018, h: 0.122, w: 0.2 },
+    { x: reach * 0.46, y: 0.04, h: 0.138, w: 0.238 },
+    { x: reach * 0.7, y: 0.052, h: 0.15, w: 0.288 },
+    { x: reach * 0.88, y: 0.04, h: 0.132, w: 0.31 },
+    { x: reach * 0.98, y: 0.018, h: 0.105, w: 0.27 },
+    { x: reach + 0.05, y: 0, h: 0.08, w: 0.13 },
+    { x: reach + 0.09, y: -0.005, h: 0.07, w: 0.095 },
+  ];
+  body_.add(new THREE.Mesh(track(loftGeometry(jacketShape, ROUND, 22)), jacket));
+  // A waistband and a stand-up collar in plain black leather, each a soft ring rather than a block.
+  body_.add(new THREE.Mesh(track(loftGeometry([
+    { x: -0.05, y: 0, h: 0.118, w: 0.208 },
+    { x: -0.02, y: 0.002, h: 0.127, w: 0.215 },
+    { x: 0.02, y: 0.004, h: 0.124, w: 0.203 },
+    { x: 0.045, y: 0.005, h: 0.114, w: 0.193 },
+  ], ROUND, 22)), leather));
+  body_.add(new THREE.Mesh(track(loftGeometry([
+    { x: reach + 0.045, y: 0, h: 0.086, w: 0.125 },
+    { x: reach + 0.08, y: -0.002, h: 0.094, w: 0.122 },
+    { x: reach + 0.135, y: -0.012, h: 0.092, w: 0.112 },
+    { x: reach + 0.15, y: -0.014, h: 0.08, w: 0.1 },
+  ], 2.2, 18)), leather));
   for (const side of [-1, 1]) {
-    const sh = v(shoulder.x - 0.04, shoulder.y - 0.06, side * 0.2);
+    // Shoulders: the jacket bunches into a rounded cap where the sleeve is set in.
+    const cap = new THREE.Mesh(track(new THREE.SphereGeometry(0.1, 14, 10)), jacket);
+    cap.scale.set(1.25, 0.95, 1.05);
+    cap.position.set(reach * 0.9, 0.02, side * 0.275);
+    body_.add(cap);
+  }
+  // The number is printed on the back and follows its curve.
+  const dense = refine(jacketShape, 4);
+  const backAt = (x: number) => {
+    let i = 0;
+    while (i < dense.length - 2 && dense[i + 1].x < x) i++;
+    const p = dense[i];
+    const q = dense[i + 1];
+    const k = THREE.MathUtils.clamp((x - p.x) / (q.x - p.x || 1), 0, 1);
+    return { y: p.y + (q.y - p.y) * k, h: p.h + (q.h - p.h) * k, w: p.w + (q.w - p.w) * k };
+  };
+  const backLow = reach * 0.1;
+  const backHigh = reach * 0.9;
+  const ROWS = 10;
+  const COLS = 6;
+  const backPos: number[] = [];
+  const backUv: number[] = [];
+  const backIdx: number[] = [];
+  for (let i = 0; i <= ROWS; i++) {
+    const x = backLow + ((backHigh - backLow) * i) / ROWS;
+    const at = backAt(x);
+    const half = Math.min(0.25, at.w * 0.84);
+    for (let j = 0; j <= COLS; j++) {
+      const u = j / COLS;
+      const z = (u * 2 - 1) * half;
+      const y = at.y + at.h * Math.pow(1 - Math.pow(Math.abs(z / at.w), ROUND), 1 / ROUND) + 0.012;
+      backPos.push(x, y, z);
+      backUv.push(u, i / ROWS);
+      if (i < ROWS && j < COLS) {
+        const n = i * (COLS + 1) + j;
+        backIdx.push(n, n + 1, n + COLS + 1, n + 1, n + COLS + 2, n + COLS + 1);
+      }
+    }
+  }
+  const backGeo = track(new THREE.BufferGeometry());
+  backGeo.setAttribute('position', new THREE.Float32BufferAttribute(backPos, 3));
+  backGeo.setAttribute('uv', new THREE.Float32BufferAttribute(backUv, 2));
+  backGeo.setIndex(backIdx);
+  const backMat = track(new THREE.MeshBasicMaterial({
+    transparent: true, side: THREE.DoubleSide, depthWrite: false, color: new THREE.Color(1.0, 1.0, 1.0),
+  }));
+  const back = new THREE.Mesh(backGeo, backMat);
+  back.visible = false;
+  back.renderOrder = 2;
+  body_.add(back);
+  const headAt = v(shoulder.x + headForward, shoulder.y + 0.17, 0);
+  // The head turns on the neck.
+  const neck = new THREE.Group();
+  neck.position.copy(shoulder).sub(hip);
+  upper.add(neck);
+  // --- The head: a helmet of some kind, or a bare head with a punk haircut, decided by a seed. A rider
+  // keeps their head when their machine changes under them, so it can be rebuilt on any bike.
+  const headGroup = new THREE.Group();
+  neck.add(headGroup);
+  let headStuff: { dispose(): void }[] = [];
+  let headSeed = -1;
+  const setHead = (seed: number) => {
+  if (seed === headSeed) return;
+  headSeed = seed;
+  headGroup.clear();
+  headStuff.forEach((d) => d.dispose());
+  headStuff = [];
+  const mark = disposables.length;
+  const hr = makeRng(seed);
+  const hc = headAt.clone().sub(shoulder);
+  const R = 0.15;
+  const onHead = <T extends THREE.Object3D>(obj: T, x = 0, y = 0, z = 0): T => {
+    obj.position.set(hc.x + x, hc.y + y, hc.z + z);
+    headGroup.add(obj);
+    return obj;
+  };
+  const ball = (radius: number, mat: THREE.Material, sx = 1, sy = 1, sz = 1) => {
+    const m = new THREE.Mesh(track(new THREE.SphereGeometry(radius, 16, 12)), mat);
+    m.scale.set(sx, sy, sz);
+    return m;
+  };
+  /** A direction over the top of the head: 0 is straight ahead, a quarter turn is straight up, then on back to the nape. */
+  const over = (angle: number) => v(Math.cos(angle), Math.sin(angle), 0);
+  /** Stand something on the scalp pointing outward: `angle` over the top, `splay` out to one side. */
+  const plant = (obj: THREE.Object3D, angle: number, length: number, splay = 0, sink = 0.02) => {
+    const dir = over(angle).applyAxisAngle(v(1, 0, 0), splay).normalize();
+    obj.position.copy(hc).addScaledVector(dir, R - sink + length / 2);
+    obj.quaternion.setFromUnitVectors(v(0, 1, 0), dir);
+    headGroup.add(obj);
+    return obj;
+  };
+  const PUNK = [0xff2bd6, 0x39ff14, 0x00e5ff, 0xffe600, 0xff5a1f, 0xb14dff, 0xff1744, 0xf5f5f5];
+  const NATURAL = [0x15120f, 0x2a1a10, 0x4a2c17, 0x8a5a2b, 0xc9a24a, 0x7a7a80, 0xa3301c];
+  const SKIN = [0xf1c9a5, 0xe0ac7e, 0xc68642, 0x9c6b3f, 0x6f4a2b, 0x4a3020];
+  const hairMat = (bright: boolean) => {
+    const c = pick(hr, bright ? PUNK : NATURAL);
+    return bright
+      ? track(new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.35, roughness: 0.7 }))
+      : std(c, 0, 0.8);
+  };
+  /** A row of flat spikes or a solid fan from forehead to nape. */
+  const mohawk = (mat: THREE.Material, height: number, from: number, to: number, count: number, splay = 0, ragged = 0.3) => {
+    for (let i = 0; i < count; i++) {
+      const angle = from + ((to - from) * i) / Math.max(1, count - 1);
+      const tall = height * (1 - ragged * Math.abs(Math.sin(i * 1.7 + 0.5))) * (0.75 + 0.25 * Math.sin(((i + 0.5) / count) * Math.PI));
+      const blade = new THREE.Mesh(track(new THREE.BoxGeometry(((to - from) / count) * R * 1.5, tall, 0.035)), mat);
+      plant(blade, angle, tall, splay);
+    }
+  };
+  const spikes = (mat: THREE.Material, height: number, angles: number[], splays: number[]) => {
+    for (const angle of angles) for (const splay of splays) {
+      plant(new THREE.Mesh(track(new THREE.ConeGeometry(0.034, height, 7)), mat), angle, height, splay);
+    }
+  };
+  /** Strands streaming back in the wind from the back of the head. */
+  const streamers = (mat: THREE.Material, count: number, length: number, radius: number) => {
+    for (let i = 0; i < count; i++) {
+      const z = (count === 1 ? 0 : i / (count - 1) - 0.5) * 0.22;
+      const a = v(-0.09, 0.06 - Math.abs(z) * 0.3, z);
+      const mid = v(-0.2 - length * 0.4, range(hr, -0.02, 0.1), z * 1.3);
+      const end = v(-0.2 - length, range(hr, -0.12, 0.08), z * range(hr, 1.2, 2));
+      for (const [p, q, rad] of [[a, mid, radius], [mid, end, radius * 0.7]] as const) {
+        const strand = rod(p.clone().add(hc), q.clone().add(hc), rad, mat, 5, headGroup);
+        strand.userData.hair = true;
+      }
+    }
+  };
+  const goggleStrap = () => {
+    const strap = new THREE.Mesh(track(new THREE.TorusGeometry(R * 1.0, 0.016, 6, 20)), leather);
+    strap.rotation.x = Math.PI / 2;
+    onHead(strap, 0, 0.03, 0);
+  };
+
+  const bare = !spec.hostile && chance(hr, 0.45);
+  if (bare) {
+    const skin = std(pick(hr, SKIN), 0, 0.65);
+    onHead(ball(R * 0.97, skin, 1.05, 1.08, 0.92));
+    for (const side of [-1, 1]) onHead(ball(0.03, skin, 0.6, 1, 0.5), -0.01, -0.01, side * R * 0.9);
+    // Something across the eyes: you would not ride at this speed without it.
+    if (chance(hr, 0.6)) goggleStrap();
+    const bright = chance(hr, 0.7);
+    const hair = hairMat(bright);
+    const cap = () => onHead(ball(R * 1.0, hair, 1.06, 1.02, 0.96), -0.025, 0.03, 0);
+    const style = pick(hr, ['mohawk', 'mohawk', 'tallhawk', 'liberty', 'bihawk', 'fan', 'long', 'dreads', 'quiff', 'flattop', 'topknot', 'shaved']);
+    if (style === 'mohawk') mohawk(hair, range(hr, 0.13, 0.2), 0.55, 2.7, 9);
+    else if (style === 'tallhawk') mohawk(hair, range(hr, 0.26, 0.36), 0.7, 2.5, 7, 0, 0.12);
+    else if (style === 'liberty') spikes(hair, range(hr, 0.24, 0.34), [0.6, 1.1, 1.6, 2.1, 2.6], [0]);
+    else if (style === 'bihawk') {
+      mohawk(hair, range(hr, 0.12, 0.18), 0.6, 2.6, 7, 0.5);
+      mohawk(hair, range(hr, 0.12, 0.18), 0.6, 2.6, 7, -0.5);
+    } else if (style === 'fan') spikes(hair, range(hr, 0.2, 0.28), [1.0, 1.7, 2.4], [-0.9, -0.45, 0, 0.45, 0.9]);
+    else if (style === 'long') {
+      cap();
+      streamers(hair, 7, range(hr, 0.3, 0.5), 0.032);
+    } else if (style === 'dreads') {
+      cap();
+      streamers(hair, 5, range(hr, 0.25, 0.4), 0.04);
+      mohawk(hair, 0.1, 0.8, 2.4, 5, 0, 0.5);
+    } else if (style === 'quiff') {
+      cap();
+      onHead(ball(0.1, hair, 1.5, 0.75, 0.95), 0.1, 0.13, 0);
+      onHead(ball(0.07, hair, 1.2, 0.8, 0.9), 0.19, 0.12, 0);
+    } else if (style === 'flattop') {
+      cap();
+      const top = new THREE.Mesh(track(new THREE.CylinderGeometry(0.125, 0.115, 0.09, 12)), hair);
+      onHead(top, -0.01, 0.15, 0);
+    } else if (style === 'topknot') {
+      onHead(ball(0.055, hair), -0.03, 0.19, 0);
+      streamers(hair, 1, range(hr, 0.25, 0.4), 0.035);
+    }
+    // 'shaved' is just the bare scalp.
+  } else {
+    const lid = spec.hostile ? helmet : std(hsl(range(hr, 0, 1), range(hr, 0.3, 0.9), range(hr, 0.18, 0.5)), range(hr, 0.2, 0.7), range(hr, 0.15, 0.4));
+    const flash = spec.hostile ? neon : glow(pick(hr, PUNK), 1.6);
+    const style = pick(hr, ['full', 'full', 'striped', 'crested', 'spiked', 'horned', 'brimmed', 'finned', 'open']);
+    const shell = onHead(ball(R, lid, 1.12, 1, 0.95));
+    const visor = (mat: THREE.Material) => {
+      const m = new THREE.Mesh(track(new THREE.SphereGeometry(R + 0.002, 12, 8, -0.9, 1.8, 1.1, 0.75)), mat);
+      m.rotation.y = Math.PI / 2;
+      onHead(m);
+    };
+    if (style === 'brimmed') {
+      // A low pot of a helmet with a flared rim, and goggles.
+      shell.scale.set(1.08, 0.88, 1.0);
+      const rim = new THREE.Mesh(track(new THREE.TorusGeometry(R * 1.02, 0.028, 6, 22)), lid);
+      rim.rotation.x = Math.PI / 2;
+      rim.scale.set(1.12, 1.05, 0.6);
+      onHead(rim, -0.01, -0.045, 0);
+      goggleStrap();
+    } else if (style === 'open') {
+      onHead(ball(R * 0.9, std(pick(hr, SKIN), 0, 0.65)), 0.03, -0.03, 0);
+      goggleStrap();
+    } else visor(chance(hr, 0.3) ? glow(pick(hr, PUNK), 0.5) : std(0x05060a, 0.9, 0.1));
+    if (style === 'striped' || chance(hr, 0.25)) {
+      // A stripe right over the crown, front to back.
+      const stripe = new THREE.Mesh(track(new THREE.TorusGeometry(R * 1.0, 0.02, 6, 24)), flash);
+      stripe.scale.set(1.12, 1, 1);
+      onHead(stripe);
+    }
+    if (style === 'crested') mohawk(chance(hr, 0.5) ? flash : hairMat(true), range(hr, 0.1, 0.18), 0.6, 2.6, 8, 0, 0.2);
+    else if (style === 'spiked') spikes(metal, range(hr, 0.1, 0.16), [0.8, 1.4, 2.0], [-0.5, 0, 0.5]);
+    else if (style === 'horned') spikes(chance(hr, 0.5) ? metal : flash, range(hr, 0.16, 0.24), [1.45], [-0.95, 0.95]);
+    else if (style === 'finned') {
+      const fin = new THREE.Mesh(track(new THREE.BoxGeometry(0.26, 0.11, 0.02)), flash);
+      fin.rotation.z = -0.35;
+      onHead(fin, -0.1, 0.15, 0);
+    }
+  }
+  // Whatever was made for this head is freed when the head is next changed.
+  headStuff = disposables.splice(mark);
+  };
+  setHead(Math.floor(Math.random() * 1e9));
+  // Each arm swings from its shoulder. [left, right] as seen from behind.
+  const sleeve = (a: THREE.Vector3, b: THREE.Vector3, ra: number, rb: number, parent: THREE.Object3D, mat: THREE.Material = jacket) => {
+    const m = new THREE.Mesh(track(new THREE.CylinderGeometry(rb, ra, a.distanceTo(b), 12)), mat);
+    m.position.copy(a).add(b).multiplyScalar(0.5);
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+    parent.add(m);
+    return m;
+  };
+  const arms: THREE.Group[] = [];
+  /** where each arm points when its fist is in the air */
+  const fistTurn: THREE.Quaternion[] = [];
+  let pipeTurn = new THREE.Quaternion();
+  let pipe: THREE.Mesh | null = null;
+  let pipeEnd = v(0, 0, 0);
+  for (const side of [-1, 1]) {
+    const sh = v(shoulder.x - 0.04, shoulder.y - 0.06, side * 0.27);
     const hand = v(barAt.x, barAt.y, side * (barHalf - 0.04));
     const elbow = v((sh.x + hand.x) / 2, (sh.y + hand.y) / 2 - 0.07, side * (barHalf + 0.03));
-    rod(sh, elbow, 0.055, jacket, 6);
-    rod(elbow, hand, 0.045, jacket, 6);
+    const arm = new THREE.Group();
+    arm.position.copy(sh).sub(hip);
+    upper.add(arm);
+    arms.push(arm);
+    const rel = (p: THREE.Vector3) => p.clone().sub(sh);
+    // Sleeves taper from a full upper arm to the cuff, with the elbow rounded off between.
+    sleeve(rel(sh), rel(elbow), 0.082, 0.066, arm);
+    sleeve(rel(elbow), rel(hand), 0.064, 0.048, arm);
+    const joint = new THREE.Mesh(track(new THREE.SphereGeometry(0.067, 10, 8)), jacket);
+    joint.position.copy(rel(elbow));
+    arm.add(joint);
+    const cuffAt = rel(hand).lerp(rel(elbow), 0.16);
+    sleeve(cuffAt, rel(hand).lerp(rel(elbow), 0.06), 0.056, 0.054, arm, leather);
+    // A stripe down the outside of each sleeve, and a glove.
+    rod(rel(v(sh.x, sh.y + 0.08, sh.z + side * 0.012)), rel(v(elbow.x, elbow.y + 0.068, elbow.z + side * 0.012)), 0.011, neon, 4, arm);
+    const glove = new THREE.Mesh(track(new THREE.SphereGeometry(0.058, 8, 6)), leather);
+    glove.position.copy(rel(hand));
+    arm.add(glove);
+    const toHand = rel(hand).normalize();
+    fistTurn.push(new THREE.Quaternion().setFromUnitVectors(toHand, v(0.25, 1, side * 0.3).normalize()));
+    if (side > 0) {
+      // The right hand can let go and trail a length of steel pipe along the road.
+      const out = v(-0.35, -0.8, 0.45).normalize();
+      pipeTurn = new THREE.Quaternion().setFromUnitVectors(toHand, out);
+      const grip = sh.clone().addScaledVector(out, rel(hand).length());
+      pipeEnd = v(grip.x - 1.15, 0.03, grip.z + 0.22);
+      const back = pipeTurn.clone().invert();
+      const from = grip.clone().addScaledVector(pipeEnd.clone().sub(grip).normalize(), -0.22);
+      pipe = rod(from.sub(sh).applyQuaternion(back), pipeEnd.clone().sub(sh).applyQuaternion(back), 0.022, metal, 6, arm) as THREE.Mesh;
+      pipe.visible = false;
+    }
     // On the enclosed machines the legs are inside the shell.
     if (enclosed) continue;
     const hp = v(hip.x + 0.04, hip.y - 0.06, side * 0.12);
@@ -620,6 +1175,14 @@ export function buildBike(spec: BikeSpec): Bike {
     rod(hp, knee, 0.075, leather, 6);
     rod(knee, footAt, 0.06, leather, 6);
   }
+  const still = new THREE.Quaternion();
+  const setPose = (p: RiderPose) => {
+    upper.rotation.set(p.sway, p.twist, p.lean);
+    neck.rotation.set(p.tilt, p.head, p.nod);
+    arms[0].quaternion.copy(still).slerp(fistTurn[0], p.fist);
+    arms[1].quaternion.copy(still).slerp(pipeTurn, p.pipe);
+    if (pipe) pipe.visible = p.pipe > 0.3;
+  };
 
   // --- Turn to face down the road (forward is -z) and centre it --------------
   profile.position.x = -wb / 2;
@@ -633,8 +1196,57 @@ export function buildBike(spec: BikeSpec): Bike {
   const toBikeSpace = (p: THREE.Vector3) =>
     new THREE.Vector3(p.z, p.y, -(p.x - wb / 2)).multiplyScalar(spec.scale);
 
+  // --- Coming apart and together ---------------------------------------------
+  const centre = new THREE.Vector3(spec.wheelbase / 2, 0.75, 0);
+  const pr = makeRng(spec.seed * 7 + 3);
+  const parts = profile.children.filter((obj) => !(armour as THREE.Object3D[]).includes(obj)).map((obj) => {
+    const out = obj.position.clone().sub(centre);
+    // Parts that sit at the middle still need somewhere to go.
+    out.add(new THREE.Vector3(range(pr, -0.5, 0.5), range(pr, 0.1, 0.8), range(pr, -0.6, 0.6)));
+    out.normalize().multiplyScalar(range(pr, 0.9, 1.9));
+    return {
+      obj,
+      rest: obj.position.clone(),
+      quat: obj.quaternion.clone(),
+      scale: obj.scale.clone(),
+      out,
+      axis: new THREE.Vector3(range(pr, -1, 1), range(pr, -1, 1), range(pr, -1, 1)).normalize(),
+      turn: range(pr, 1.5, 4.5) * (chance(pr, 0.5) ? 1 : -1),
+      // Low, rearward parts go first; the rider comes together last.
+      order: 0,
+      spins: obj === rearWheel || obj === frontWheel,
+    };
+  });
+  const byHeight = [...parts].sort((a, b) => a.rest.y + range(pr, -0.15, 0.15) - b.rest.y);
+  byHeight.forEach((part, i) => (part.order = i / Math.max(1, byHeight.length - 1)));
+  const spinQuat = new THREE.Quaternion();
+  let assembled = 1;
+  const setAssembly = (amount: number) => {
+    if (amount === assembled) return;
+    assembled = amount;
+    const STAGGER = 0.55;
+    for (const part of parts) {
+      const local = THREE.MathUtils.clamp((amount - part.order * STAGGER) / (1 - STAGGER), 0, 1);
+      // Fly in fast, then lock home with a slight overshoot.
+      const e = 1 - Math.pow(1 - local, 3);
+      const snap = local >= 1 ? 1 : e + Math.sin(local * Math.PI) * 0.06;
+      part.obj.visible = local > 0.01;
+      part.obj.position.copy(part.rest).addScaledVector(part.out, 1 - snap);
+      part.obj.scale.copy(part.scale).multiplyScalar(0.15 + 0.85 * e);
+      // Wheels keep their own spin; everything else tumbles into line.
+      if (!part.spins) {
+        spinQuat.setFromAxisAngle(part.axis, part.turn * (1 - e));
+        part.obj.quaternion.copy(part.quat).multiply(spinQuat);
+      }
+    }
+  };
+
   return {
     spec,
+    setAssembly,
+    setPose,
+    setHead,
+    pipeTip: toBikeSpace(pipeEnd),
     group,
     wheels: [rearWheel, frontWheel],
     wheelRadii: [spec.rearRadius, spec.frontRadius],
@@ -645,8 +1257,14 @@ export function buildBike(spec: BikeSpec): Bike {
     setArmour(layers: number) {
       armour.forEach((g, i) => (g.visible = i < layers));
     },
+    setJacket(text: string, color: THREE.Color) {
+      backMat.map = jacketBackTexture(text, color);
+      backMat.needsUpdate = true;
+      back.visible = true;
+    },
     dispose() {
       for (const d of disposables) d.dispose();
+      for (const d of headStuff) d.dispose();
     },
   };
 }

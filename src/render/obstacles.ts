@@ -9,7 +9,7 @@
  * and reused, and a handful of real lights follow whatever is nearest.
  */
 import * as THREE from 'three';
-import { obstacleHeight, OBSTACLE_SHAPE, stackHeight, type Obstacle, type ObstacleKind } from '../sim/sim';
+import { obstacleHeight, OBSTACLE_SCALE, OBSTACLE_SHAPE, stackHeight, type Obstacle, type ObstacleKind } from '../sim/sim';
 import { makeRng, pick, range } from '../sim/rng';
 import { generateBike, type Bike } from './bike';
 import { primeColor, primeTier } from './colors';
@@ -79,6 +79,8 @@ interface Visual {
   flickers: boolean;
   level: number;
   phase: number;
+  /** whether its number is currently shown as a threat (null: not yet decided) */
+  danger: boolean | null;
   /** container stacks only: the containers, bottom first, and the lamps on top */
   storeys: THREE.Object3D[];
   topLamps: THREE.Object3D | null;
@@ -278,7 +280,7 @@ export class Obstacles {
     );
     const v: Visual = {
       kind, group, label, beam, glow, pool, light: AMBER.clone(), lightPower: 22, flickers: false, level: 0,
-      phase: Math.random() * 10, storeys: [], topLamps: null, bike: null, bikeHolder: null, arrow: null,
+      phase: Math.random() * 10, danger: null, storeys: [], topLamps: null, bike: null, bikeHolder: null, arrow: null,
       lastLane: 0, lean: 0,
     };
 
@@ -566,8 +568,8 @@ export class Obstacles {
    */
   private placeLabel(v: Visual, top: number): void {
     const tall = top > 4.2;
-    v.label.position.set(0, tall ? 4.9 : top + 1.5, tall ? OBSTACLE_SHAPE[v.kind].halfLength + 0.5 : 0);
-    v.label.scale.set(tall ? 5.6 : 3.8, tall ? 2.8 : 1.9, 1);
+    v.label.position.set(0, tall ? 5.2 : top + 1.8, tall ? OBSTACLE_SHAPE[v.kind].halfLength + 0.5 : 0);
+    v.label.scale.set(tall ? 6.8 : 5, tall ? 3.4 : 2.5, 1);
   }
 
   private takeBike(prime: number): Bike {
@@ -596,7 +598,7 @@ export class Obstacles {
   private setLevel(v: Visual, level: number): void {
     if (v.level === level) return;
     v.level = level;
-    setHologram(v.label, String(level), primeColor(level));
+    v.danger = null;
     if (v.kind === 'stack') {
       const high = stackHeight(level);
       v.storeys.forEach((c, i) => (c.visible = i < high));
@@ -610,13 +612,37 @@ export class Obstacles {
       this.placeLabel(v, top);
     } else if (v.kind === 'rider' && v.bikeHolder) {
       v.bike = this.takeBike(level);
+      // Enemy riders wear their number as well as showing it overhead.
+      v.bike.setJacket(String(level), primeColor(level));
       v.bikeHolder.add(v.bike.group);
       this.placeLabel(v, v.bike.height);
     }
   }
 
-  /** Match the drawn obstacles to the ones the simulation currently has. */
-  update(obstacles: readonly Obstacle[], dist: number, laneToX: (lane: number) => number, dt: number): void {
+  /**
+   * Hand over an enemy rider's bike, for a wipeout. Returns the model and
+   * where it is, or null if that obstacle is not a rider on screen.
+   */
+  surrenderRider(id: number): { bike: Bike; x: number; y: number } | null {
+    const v = this.live.get(id);
+    if (!v || !v.bike || !v.bikeHolder) return null;
+    const bike = v.bike;
+    v.bikeHolder.remove(bike.group);
+    v.bike = null;
+    return { bike, x: v.group.position.x, y: v.group.position.y };
+  }
+
+  /**
+   * Match the drawn obstacles to the ones the simulation currently has.
+   * @param place where an obstacle sits: across the road, and how high (side roads climb)
+   */
+  update(
+    obstacles: readonly Obstacle[],
+    dist: number,
+    place: (o: Obstacle) => { x: number; y: number },
+    dt: number,
+    danger: (o: Obstacle) => boolean = () => true,
+  ): void {
     this.time.value += dt;
     const t = this.time.value;
 
@@ -637,7 +663,16 @@ export class Obstacles {
         this.live.set(o.id, v);
       }
       this.setLevel(v, o.level);
-      v.group.position.set(laneToX(o.lane), 0, -(o.d - dist));
+      // A number that would hurt you burns in full colour; one you can ride through is dim and grey.
+      const threat = danger(o);
+      if (threat !== v.danger) {
+        v.danger = threat;
+        setHologram(v.label, String(o.level), primeColor(o.level), threat);
+      }
+      const at = place(o);
+      v.group.position.set(at.x, at.y, -(o.d - dist));
+      // Built large, but never wider than its lane.
+      if (o.kind !== 'rider') v.group.scale.set(Math.min(OBSTACLE_SCALE, 1.14 / OBSTACLE_SHAPE[o.kind].halfWidth), OBSTACLE_SCALE, OBSTACLE_SCALE);
       const flicker = v.flickers ? 0.85 + 0.15 * Math.sin(t * 13 + v.phase) * Math.sin(t * 7.3 + v.phase * 2) : 1;
       v.glow.scale.setScalar(5 * flicker);
       v.pool.scale.setScalar(flicker);

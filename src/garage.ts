@@ -1,3 +1,4 @@
+import { makeBikeEnvironment, setBikeEnvironment } from './render/bike';
 /**
  * Garage: the prime ladder. Twelve primes at a time, each with the bike the
  * game gives it, for working on the generator. Open garage.html; tap or press
@@ -18,6 +19,7 @@ import { makeGlowTexture } from './render/world';
 
 const canvas = document.getElementById('garage') as HTMLCanvasElement;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+setBikeEnvironment(makeBikeEnvironment(renderer));
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 
@@ -130,7 +132,7 @@ if (showObstacles) {
   window.addEventListener('resize', fit);
   let last = 0;
   renderer.setAnimationLoop((ms) => {
-    obstacles.update(things, 0, (lane) => xs[lane], Math.min(0.1, (ms - last) / 1000));
+    obstacles.update(things, 0, (o) => ({ x: xs[o.lane], y: 0 }), Math.min(0.1, (ms - last) / 1000));
     last = ms;
     renderer.render(scene, camera);
   });

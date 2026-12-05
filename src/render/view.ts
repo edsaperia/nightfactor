@@ -9,26 +9,27 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { makeLensPass } from './lens';
-import type { SimEvent, SimState } from '../sim/sim';
+import { roadView, type AuxRoad, type Obstacle, type SimEvent, type SimState } from '../sim/sim';
+import { Wrecks } from './wrecks';
 import type { Tuning } from '../sim/tuning';
-import { generateBike, type Bike } from './bike';
+import { generateBike, makeBikeEnvironment, setBikeEnvironment, type Bike, type RiderPose } from './bike';
 import { Bursts } from './bursts';
 import { primeColor, primeTier } from './colors';
 import { Obstacles } from './obstacles';
 import { installBend, updateBend } from './bend';
-import { makeLabel, powerText, setLabel } from './labels';
+import { makeLabel } from './labels';
 import { Trail } from './trail';
-import { makeGlowTexture, makeGroundGlow, NO_REFLECT, palette, World } from './world';
+import { makeGlowTexture, makeGroundGlow, NO_REFLECT, palette, roadElevation, sideRoadElevation, World } from './world';
 
 export const look = {
-  bloomStrength: 0.55,
-  bloomRadius: 0.55,
-  bloomThreshold: 0.9,
+  bloomStrength: 0.42,
+  bloomRadius: 0.5,
+  bloomThreshold: 1.0,
   exposure: 1.0,
   trailLength: 11,
   shake: 1,
   /** wet-road reflection strength; 0 = dry */
-  wet: 1,
+  wet: 0.6,
   /** edge streaking at speed, colour fringing, corner darkening, film grain */
   rush: 1,
   fringe: 1,
@@ -42,7 +43,16 @@ export const look = {
   autoQuality: true,
   /** how strongly the road curves and rolls in the distance; 0 = dead straight */
   bend: 1,
+  /** for looking at the rare rider poses: 'pipe' or 'fist' makes every rider do it */
+  forcePose: '',
 };
+
+/** A new bike rides up from this far behind, in this many seconds; a leaving one drops back the same way. */
+const ARRIVE_FROM = 15;
+const ARRIVE_TIME = 0.34;
+const LEAVE_TIME = 0.36;
+/** A bike changing into another in the same lane takes this long. */
+const MORPH_TIME = 0.46;
 
 /** Smashed things burst in sparks of their own colour, not their prime's. */
 const WRECKAGE = new THREE.Color(1.0, 0.5, 0.14);
@@ -51,22 +61,83 @@ const WRECKAGE = new THREE.Color(1.0, 0.5, 0.14);
 interface Slot {
   prime: number;
   power: number;
+  /** the pack's front bike (lights and trail are taken from it) */
   bike: Bike;
+  /** every bike in this lane: one for each time the prime divides the score */
+  pack: Rider[];
   root: THREE.Group;
   label: THREE.Sprite;
   under: THREE.Mesh;
-  trail: Trail;
   color: THREE.Color;
   /** leftover sideways offset, eased away, so bikes slide into new places */
   settle: number;
-  /** 0..1 while a newly arrived bike pops in */
+  /** 0..1 while a newly arrived bike rides up from behind into its place */
   pop: number;
   x: number;
 }
 
+/** One bike of a lane's pack. */
+interface Rider {
+  bike: Bike;
+  /** where it rides within the lane: across, and back from the front */
+  ox: number;
+  oz: number;
+  /** 0..1 while it rides up from behind to join */
+  pop: number;
+  /** -1 while it belongs to the pack; 0..1 while it drops back out of it */
+  leave: number;
+  /** the bike this one is changing from, on the spot, and how far through (0..1) */
+  old: Bike | null;
+  morph: number;
+  trail: Trail;
+  /** each rider drifts about its place to its own rhythm */
+  phase: number;
+  /** how the rider is sitting now, what they are moving towards, and when they next shift */
+  pose: RiderPose;
+  want: RiderPose;
+  shiftIn: number;
+  /** which head this rider has; it stays theirs whatever they ride */
+  head: number;
+}
+
+const REST: RiderPose = { lean: 0, sway: 0, twist: 0, head: 0, tilt: 0, nod: 0, fist: 0, pipe: 0 };
+const SPARK = new THREE.Color(2.2, 1.5, 0.6);
+
+/**
+ * What a rider does next, and for how long (seconds). Nearly always a small
+ * shift in the saddle; now and then something with more character.
+ */
+function nextPose(): { pose: RiderPose; hold: number } {
+  const r = () => Math.random() * 2 - 1;
+  const roll = look.forcePose === 'pipe' ? 0.99 : look.forcePose === 'fist' ? 0.97 : Math.random();
+  const small: RiderPose = {
+    lean: r() * 0.06, sway: r() * 0.05, twist: r() * 0.07, head: r() * 0.22, tilt: r() * 0.06, nod: r() * 0.08, fist: 0, pipe: 0,
+  };
+  if (roll < 0.8) return { pose: small, hold: 1.2 + Math.random() * 2.8 };
+  // A long look to one side, or back over the shoulder.
+  if (roll < 0.88) return { pose: { ...small, head: (r() > 0 ? 1 : -1) * (0.7 + Math.random() * 0.5), twist: r() * 0.15 }, hold: 0.9 + Math.random() * 1.2 };
+  // Tucked right down over the tank.
+  if (roll < 0.92) return { pose: { ...small, lean: -0.24, nod: 0.18 }, hold: 2 + Math.random() * 2.5 };
+  // Sitting up, stretching.
+  if (roll < 0.955) return { pose: { ...small, lean: 0.26, nod: -0.12 }, hold: 1.5 + Math.random() * 2 };
+  // A fist in the air.
+  if (roll < 0.98) return { pose: { ...small, lean: 0.16, fist: 1 }, hold: 1 + Math.random() * 0.8 };
+  // Trailing a steel pipe along the road in a shower of sparks.
+  return { pose: { ...REST, lean: 0.08, sway: 0.1, head: 0.35, pipe: 1 }, hold: 4 + Math.random() * 4 };
+}
+
+/** Where the k-th of n bikes rides in its lane: two abreast, packed close, a lone last one in the middle. */
+function packPlace(k: number, n: number): { x: number; z: number } {
+  const row = Math.floor(k / 2);
+  const alone = k === n - 1 && n % 2 === 1;
+  return { x: alone ? 0 : (k % 2 ? 0.44 : -0.44), z: row * 1.75 + (alone ? 0 : (k % 2) * 0.22) };
+}
+
 /** The bike for a prime is always the same: the prime is its seed. */
 export function bikeForPrime(prime: number): Bike {
-  return generateBike(prime, { tier: primeTier(prime), neonColor: primeColor(prime).getHex() });
+  const bike = generateBike(prime, { tier: primeTier(prime), neonColor: primeColor(prime).getHex() });
+  bike.setJacket(String(prime), primeColor(prime));
+  return bike;
 }
 
 export class View {
@@ -85,15 +156,32 @@ export class View {
   private world!: World;
   private obstacles: Obstacles;
   private bursts: Bursts;
-  private bikes = new Map<number, Bike>();
+  /** spare bike models, by prime */
+  private bikePool = new Map<number, Bike[]>();
+  private primeOfBike = new WeakMap<Bike, number>();
+  /** primes that took a hit since the formation was last matched up */
+  private hitPrimes = new Set<number>();
+  /** how far back the longest pack reaches, eased (the camera gives it room) */
+  private packDepth = 0;
   private slots: Slot[] = [];
-  private spareRoots: { root: THREE.Group; label: THREE.Sprite; under: THREE.Mesh; trail: Trail }[] = [];
+  private spareRoots: { root: THREE.Group; label: THREE.Sprite; under: THREE.Mesh }[] = [];
+  private spareTrails: Trail[] = [];
   private formationKey = '';
-  private transformFlash = false;
+  /** bikes that have left the formation and are dropping back out of sight */
+  private leavers: { slot: Slot; t: number }[] = [];
+  /** primes whose bikes were destroyed since the formation was last matched up */
+  private lostPrimes = new Set<number>();
+  private wrecks = new Wrecks();
+  private sideRoads: readonly AuxRoad[] = [];
+  /** how high above the ground the bikes are, and the road's height elsewhere relative to that */
+  private elevation = 0;
+  private lift: (d: number) => number = () => 0;
+  /** how steeply the road is climbing under the bikes (rise over run) */
+  private slope = 0;
   /** beams of light linking neighbouring bikes of a formation */
   private tethers: THREE.Mesh[] = [];
   private roadCentre = 0;
-  private headBeam = new THREE.SpotLight(0xfff0d8, 520, 80, 0.5, 0.75, 1.4);
+  private headBeam = new THREE.SpotLight(0xfff0d8, 340, 80, 0.5, 0.75, 1.4);
   private tailGlow = new THREE.PointLight(0xff1a2e, 3, 7, 1.6);
   private beamPool: THREE.Mesh;
   private shake = 0;
@@ -109,16 +197,17 @@ export class View {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    setBikeEnvironment(makeBikeEnvironment(this.renderer));
     this.renderer.toneMappingExposure = look.exposure;
 
     this.scene.background = new THREE.Color(palette.night);
-    this.scene.fog = new THREE.Fog(palette.haze, 60, 330);
-    this.scene.add(new THREE.HemisphereLight(0x3d3a9a, 0x140a12, 0.8));
+    this.scene.fog = new THREE.Fog(palette.haze, 45, 290);
+    this.scene.add(new THREE.HemisphereLight(0x5a58b8, 0x1a0e18, 1.5));
 
     installBend();
     this.obstacles = new Obstacles(this.glowTex);
     this.bursts = new Bursts(this.glowTex);
-    this.scene.add(this.obstacles.group, this.bursts.group);
+    this.scene.add(this.obstacles.group, this.bursts.group, this.wrecks.group);
     this.scene.add(this.headBeam, this.headBeam.target, this.tailGlow);
     this.beamPool = makeGroundGlow(this.glowTex, 0xfff0d8, 5, 16, 0.1);
     this.scene.add(this.beamPool);
@@ -148,7 +237,12 @@ export class View {
       this.scene.add(this.world.group);
     }
     for (const slot of this.slots) this.releaseSlot(slot);
+    for (const l of this.leavers) this.releaseSlot(l.slot);
     this.slots = [];
+    this.leavers = [];
+    this.lostPrimes.clear();
+    this.hitPrimes.clear();
+    this.wrecks.clear();
     this.world.laneOrigin = state.corridorLeft;
     this.roadCentre = (state.corridorLeft + state.corridorRight) / 2;
     this.crashTime = -1;
@@ -225,40 +319,102 @@ export class View {
       else if (e.type === 'squeeze') this.shake = Math.max(this.shake, 0.35);
       else if (e.type === 'forcedOff') {
         this.shake = Math.max(this.shake, 0.6);
+        this.lostPrimes.add(e.prime);
         const slot = this.slots.find((sl) => sl.prime === e.prime);
-        if (slot) {
-          this.bursts.spawn(slot.x, 1.0, state.dist, slot.color, 7, 0.4);
-          this.bursts.debris(slot.x, 0.8, state.dist, slot.color, 14, state.speed * 0.5, 0.13);
-        }
+        if (slot) this.bursts.spawn(slot.x, 1.0, state.dist, slot.color, 6, 0.35);
       }
       else if (e.type === 'nearMiss') this.fovKick = Math.max(this.fovKick, 1.2);
-      else if (e.type === 'transform') {
-        this.fovKick = Math.max(this.fovKick, 2.5);
-        this.transformFlash = true;
-      }
+      else if (e.type === 'transform') this.fovKick = Math.max(this.fovKick, 2.5);
       else if (e.type === 'smash') {
-        this.shake = Math.max(this.shake, 0.3);
-        this.fovKick = Math.max(this.fovKick, 3);
+        const big = e.obstacle.size;
+        this.shake = Math.max(this.shake, 0.5 + 0.22 * big);
+        this.fovKick = Math.max(this.fovKick, 4 + 2 * big);
         const x = this.laneToX(e.obstacle.lane);
         const c = WRECKAGE;
-        const big = e.obstacle.size;
-        this.bursts.spawn(x, 1.2, e.obstacle.d, c, 7 * big, 0.32);
-        this.bursts.ring(x, e.obstacle.d, c, 6 * big);
-        this.bursts.debris(x, 0.6, e.obstacle.d, c, Math.round(10 * big), state.speed, 0.13 * big);
+        const mine = primeColor(e.prime);
+        // A flash, a pillar of fire, two shock rings, and wreckage thrown forward with the bikes.
+        this.bursts.spawn(x, 1.2, e.obstacle.d, c, 11 * big, 0.4);
+        this.bursts.spawn(x, 1.0, e.obstacle.d, mine, 7 * big, 0.3, { follow: true });
+        this.bursts.spawn(x, 2.0, e.obstacle.d, c, 5 * big, 0.55, { tall: 2.4 });
+        this.bursts.ring(x, e.obstacle.d, c, 9 * big);
+        this.bursts.ring(x, e.obstacle.d, mine, 5 * big, 0.3);
+        this.bursts.debris(x, 0.8, e.obstacle.d, c, Math.round(26 * big), state.speed * 1.15, 0.16 * big);
+        this.bursts.debris(x, 1.4, e.obstacle.d, mine, Math.round(8 * big), state.speed * 0.8, 0.09 * big);
+        // An enemy rider you ram goes down and slides.
+        this.wipeOutRider(e.obstacle, state.speed * 0.8, state);
       } else if (e.type === 'hit') {
-        this.shake = Math.max(this.shake, 0.6);
+        this.shake = Math.max(this.shake, 1.0);
+        this.fovKick = Math.max(this.fovKick, 5);
+        this.hitPrimes.add(e.prime);
+        if (e.lostBike) this.lostPrimes.add(e.prime);
+        // A rider that hits you goes down too.
+        this.wipeOutRider(e.obstacle, e.obstacle.v, state);
         const slot = this.slots.find((s) => s.prime === e.prime);
         const x = slot ? slot.x : this.laneToX(e.obstacle.lane);
         const c = primeColor(e.prime);
-        this.bursts.spawn(x, 1.0, e.obstacle.d, c, e.lostBike ? 7 : 5, 0.4);
-        this.bursts.ring(x, e.obstacle.d, c, e.lostBike ? 6 : 4, 0.5);
-        this.bursts.debris(x, 0.8, e.obstacle.d, c, e.lostBike ? 14 : 6, state.speed * 0.5, 0.13);
+        this.bursts.spawn(x, 1.0, e.obstacle.d, c, e.lostBike ? 12 : 9, 0.5);
+        this.bursts.spawn(x, 1.6, e.obstacle.d, WRECKAGE, 6, 0.6, { tall: 2.2 });
+        this.bursts.ring(x, e.obstacle.d, c, e.lostBike ? 10 : 7, 0.55);
+        this.bursts.ring(x, e.obstacle.d, WRECKAGE, 5, 0.35);
+        this.bursts.debris(x, 0.8, e.obstacle.d, c, e.lostBike ? 30 : 18, state.speed * 0.6, 0.15);
+        this.bursts.debris(x, 0.6, e.obstacle.d, WRECKAGE, 14, state.speed * 0.9, 0.12);
       } else if (e.type === 'crash') {
-        this.shake = 0.9;
+        this.shake = 1.5;
         this.crashTime = state.time;
+        // The end of the run goes up in one big blast.
+        const x = this.laneToX(state.leadX);
+        this.bursts.spawn(x, 1.5, state.dist, WRECKAGE, 20, 0.8);
+        this.bursts.spawn(x, 2.5, state.dist, WRECKAGE, 9, 1.0, { tall: 3 });
+        this.bursts.ring(x, state.dist, WRECKAGE, 16, 0.8);
+        this.bursts.debris(x, 1.0, state.dist, WRECKAGE, 50, state.speed * 0.7, 0.2);
       }
     }
   }
+
+  /** If that obstacle was an enemy rider, turn it into a sliding wreck. */
+  private wipeOutRider(o: Obstacle, speed: number, state: SimState): void {
+    if (o.kind !== 'rider') return;
+    const taken = this.obstacles.surrenderRider(o.id);
+    if (!taken) return;
+    // Thrown away from the middle of your formation.
+    const side = taken.x >= this.laneToX(state.leadX + state.facing * (state.factors.length - 1) * 0.5) ? 1 : -1;
+    this.wrecks.add(taken.bike, taken.x, taken.y, o.d, speed, side);
+  }
+
+  /** Turn one bike of a pack into a sliding wreck. */
+  private wreckRider(slot: Slot, rider: Rider, state: SimState, side: number): void {
+    const bike = rider.bike;
+    bike.group.removeFromParent();
+    bike.group.position.set(0, 0, 0);
+    bike.setAssembly(1);
+    bike.group.scale.setScalar(bike.spec.scale);
+    if (rider.old) this.putBike(rider.old);
+    this.dropTrail(rider.trail);
+    // The model is the wreck's now: a fresh one is built if that prime comes back.
+    this.wrecks.add(bike, slot.x + rider.ox, 0, state.dist - rider.oz, state.speed, side);
+  }
+
+  /** Turn every bike in a lane into sliding wrecks. */
+  private wipeOutSlot(slot: Slot, state: SimState, side: number): void {
+    slot.pack.forEach((r, k) => {
+      if (r.leave >= 0) this.retire(r);
+      else this.wreckRider(slot, r, state, slot.pack.length > 1 ? (k % 2 ? 1 : -1) : side);
+    });
+    slot.pack = [];
+    slot.root.visible = false;
+    slot.under.visible = false;
+    this.spareRoots.push({ root: slot.root, label: slot.label, under: slot.under });
+  }
+
+  /** Where an obstacle is drawn: across the road, and up in the air if it is on a side road climbing away. */
+  private placeObstacle = (o: Obstacle): { x: number; y: number } => {
+    const x = this.laneToX(o.lane);
+    for (const a of this.sideRoads) {
+      if (a.kind !== 'split' || o.d < a.d - 1 || o.lane < a.left - 0.5 || o.lane > a.right + 0.5) continue;
+      return { x, y: sideRoadElevation(a, o.d) - this.elevation };
+    }
+    return { x, y: this.lift(o.d) };
+  };
 
   // --- Formation --------------------------------------------------------------
 
@@ -266,85 +422,273 @@ export class View {
     const spare = this.spareRoots.pop();
     if (spare) {
       spare.root.visible = true;
-      spare.trail.reset();
       return spare;
     }
     const root = new THREE.Group();
     const label = makeLabel(1.05);
     const under = makeGroundGlow(this.glowTex, 0xffffff, 2.2, 4.0, 1);
-    const trail = new Trail(0xffffff);
     root.add(label);
-    this.scene.add(root, under, trail.mesh);
-    return { root, label, under, trail };
+    this.scene.add(root, under);
+    return { root, label, under };
   }
 
   private releaseSlot(slot: Slot): void {
-    slot.root.remove(slot.bike.group);
+    for (const r of slot.pack) this.retire(r);
+    slot.pack = [];
     slot.root.visible = false;
     slot.under.visible = false;
-    slot.trail.mesh.visible = false;
-    this.spareRoots.push({ root: slot.root, label: slot.label, under: slot.under, trail: slot.trail });
+    this.spareRoots.push({ root: slot.root, label: slot.label, under: slot.under });
   }
 
   private getBike(prime: number): Bike {
-    let bike = this.bikes.get(prime);
-    if (!bike) {
-      // Keep the cache small: forget models that aren't on the road.
-      if (this.bikes.size > 40) {
-        const inUse = new Set(this.slots.map((s) => s.prime));
-        for (const [p, b] of this.bikes) {
-          if (!inUse.has(p)) {
-            b.dispose();
-            this.bikes.delete(p);
-          }
-        }
-      }
-      bike = bikeForPrime(prime);
-      this.bikes.set(prime, bike);
-    }
+    const bike = this.bikePool.get(prime)?.pop() ?? bikeForPrime(prime);
+    this.primeOfBike.set(bike, prime);
     return bike;
   }
 
-  /** Match the drawn bikes to the state's prime factors. */
+  /** Hand a bike model back, ready to be used again. */
+  private putBike(bike: Bike): void {
+    bike.group.removeFromParent();
+    bike.group.position.set(0, 0, 0);
+    bike.setAssembly(1);
+    bike.setPose(REST);
+    bike.group.rotation.z = 0;
+    bike.group.scale.setScalar(bike.spec.scale);
+    const prime = this.primeOfBike.get(bike) ?? 0;
+    const spare = this.bikePool.get(prime) ?? [];
+    if (spare.length >= 4) bike.dispose();
+    else spare.push(bike);
+    this.bikePool.set(prime, spare);
+    // Keep the pool small: forget primes that are not on the road.
+    if (this.bikePool.size > 30) {
+      const inUse = new Set(this.slots.map((sl) => sl.prime));
+      for (const [p, list] of this.bikePool) {
+        if (inUse.has(p)) continue;
+        list.forEach((b) => b.dispose());
+        this.bikePool.delete(p);
+      }
+    }
+  }
+
+  private takeTrail(color: THREE.Color): Trail {
+    let trail = this.spareTrails.pop();
+    if (!trail) {
+      trail = new Trail(0xffffff);
+      this.scene.add(trail.mesh);
+    }
+    trail.reset();
+    trail.setColor(color.getHex());
+    trail.mesh.visible = true;
+    return trail;
+  }
+
+  private dropTrail(trail: Trail): void {
+    trail.mesh.visible = false;
+    this.spareTrails.push(trail);
+  }
+
+  /** A rider has gone: hand back its models and its trail. */
+  private retire(r: Rider): void {
+    this.putBike(r.bike);
+    if (r.old) this.putBike(r.old);
+    r.old = null;
+    this.dropTrail(r.trail);
+  }
+
+  private makeRider(slot: { root: THREE.Group }, prime: number, k: number, n: number, pop: number): Rider {
+    const bike = this.getBike(prime);
+    const head = Math.floor(Math.random() * 1e9);
+    bike.setHead(head);
+    const at = packPlace(k, n);
+    slot.root.add(bike.group);
+    return {
+      bike, ox: at.x, oz: at.z, pop, leave: -1, old: null, morph: 1,
+      trail: this.takeTrail(primeColor(prime)), phase: Math.random() * 100,
+      pose: { ...REST }, want: { ...REST }, shiftIn: Math.random() * 2, head,
+    };
+  }
+
+  /**
+   * Bring a lane's pack to n bikes of a prime.
+   * - Bikes already there stay; if the prime has changed, each changes into the new machine where it is.
+   * - Extra ones ride up from behind.
+   * - Surplus ones drop back, or wipe out if the pack was hit.
+   */
+  private setPack(slot: Slot, prime: number, n: number, hit: boolean, state: SimState): void {
+    const staying = slot.pack.filter((r) => r.leave < 0);
+    if (prime !== slot.prime) {
+      for (const r of staying.slice(0, n)) {
+        if (r.old) this.putBike(r.old);
+        r.old = r.bike;
+        r.old.setAssembly(1);
+        r.morph = 0;
+        r.bike = this.getBike(prime);
+        r.bike.setHead(r.head);
+        r.bike.setAssembly(0);
+        slot.root.add(r.bike.group);
+        r.trail.setColor(primeColor(prime).getHex());
+      }
+    }
+    for (let k = staying.length; k < n; k++) slot.pack.push(this.makeRider(slot, prime, k, n, 0));
+    for (let k = staying.length - 1; k >= n; k--) {
+      const r = staying[k];
+      if (hit) {
+        slot.pack.splice(slot.pack.indexOf(r), 1);
+        this.wreckRider(slot, r, state, r.ox >= 0 ? 1 : -1);
+      } else r.leave = 0;
+    }
+    slot.prime = prime;
+    slot.power = n;
+    slot.bike = slot.pack.find((r) => r.leave < 0)!.bike;
+  }
+
+  /**
+   * Match the drawn bikes to the state's prime factors, lane by lane:
+   * - a lane that stays occupied changes its bike on the spot;
+   * - a lane that becomes occupied gets a bike riding up from behind;
+   * - a lane that empties has its bike drop back;
+   * - a destroyed bike wipes out.
+   */
   private syncFormation(state: SimState, leadX: number): void {
     const key = state.factors.map((f) => `${f.p}^${f.e}`).join('.') + (state.facing > 0 ? '>' : '<');
     if (key === this.formationKey) return;
-    // After a wipeout there are no factors: keep the last bikes on screen to tumble.
-    if (!state.factors.length) return;
     this.formationKey = key;
 
-    const old = new Map(this.slots.map((s) => [s.prime, s]));
-    const next: Slot[] = [];
+    const targets = state.factors.map((_, i) => this.laneToX(leadX + state.facing * i));
+    const next: (Slot | undefined)[] = state.factors.map(() => undefined);
+    const free = new Set(this.slots);
+    const fresh = this.slots.length === 0 && this.leavers.length === 0;
+
+    // First, bikes that are still in the formation keep their models (they may slide to a new lane).
     state.factors.forEach((f, i) => {
-      const target = this.laneToX(leadX + state.facing * i);
-      const kept = old.get(f.p);
-      if (kept) {
-        old.delete(f.p);
-        kept.settle = kept.x - target;
-        kept.power = f.e;
-        kept.bike.setArmour(f.e - 1);
-        setLabel(kept.label, powerText(f.p, f.e), kept.color);
-        next.push(kept);
-        return;
+      let kept = [...free].find((sl) => sl.prime === f.p);
+      if (kept) free.delete(kept);
+      else {
+        // Was it just dropping back? Then it comes forward again.
+        const returning = this.leavers.findIndex((l) => l.slot.prime === f.p);
+        if (returning >= 0) {
+          kept = this.leavers[returning].slot;
+          kept.pop = 1 - this.leavers[returning].t;
+          kept.x = targets[i];
+          this.leavers.splice(returning, 1);
+        }
       }
-      const bike = this.getBike(f.p);
-      bike.setArmour(f.e - 1);
-      const parts = this.takeRoot();
-      const color = primeColor(f.p);
-      parts.root.add(bike.group);
-      parts.label.position.set(0, bike.height + 0.75, 0);
-      setLabel(parts.label, powerText(f.p, f.e), color);
-      (parts.under.material as THREE.MeshBasicMaterial).color.copy(color).multiplyScalar(0.4);
-      parts.trail.setColor(color.getHex());
-      if (this.transformFlash) {
-        // A pillar of light where each new bike arrives.
-        this.bursts.spawn(target, 1.6, 0, color, 4.5, 0.3, { follow: true, tall: 2.6 });
-      }
-      next.push({ prime: f.p, power: f.e, bike, color, settle: 0, pop: 0, x: target, ...parts });
+      if (!kept) return;
+      kept.settle = kept.x - targets[i];
+      this.setPack(kept, f.p, f.e, this.hitPrimes.has(f.p), state);
+      next[i] = kept;
     });
-    for (const gone of old.values()) this.releaseSlot(gone);
-    this.slots = next;
-    this.transformFlash = false;
+
+    state.factors.forEach((f, i) => {
+      if (next[i]) return;
+      const color = primeColor(f.p);
+      // Is there already a bike in this lane? Then it changes into the new one where it is.
+      const here = [...free].find(
+        (sl) => !this.lostPrimes.has(sl.prime) && Math.abs(sl.x - targets[i]) < this.t.laneWidth * 0.5,
+      );
+      let slot: Slot;
+      if (here) {
+        free.delete(here);
+        slot = here;
+        this.setPack(slot, f.p, f.e, false, state);
+        slot.color = color;
+        slot.settle = slot.x - targets[i];
+        this.bursts.spawn(targets[i], 0.9, 0, color, 3.2, 0.26, { follow: true });
+      } else {
+        // An empty lane: a new bike rides up into it (the first bikes of a run are simply there).
+        const parts = this.takeRoot();
+        const pack = Array.from({ length: f.e }, (_, k) => this.makeRider(parts, f.p, k, f.e, 1));
+        slot = { prime: f.p, power: f.e, bike: pack[0].bike, pack, color, settle: 0, pop: fresh ? 1 : 0, x: targets[i], ...parts };
+      }
+      (slot.under.material as THREE.MeshBasicMaterial).color.copy(color).multiplyScalar(0.4);
+      next[i] = slot;
+    });
+
+    // Whatever is left has no lane any more.
+    let n = 0;
+    for (const gone of free) {
+      if (this.lostPrimes.has(gone.prime) || !state.alive) this.wipeOutSlot(gone, state, n++ % 2 ? -1 : 1);
+      else this.leavers.push({ slot: gone, t: 0 });
+    }
+    this.lostPrimes.clear();
+    this.hitPrimes.clear();
+    this.slots = next as Slot[];
+  }
+
+  /**
+   * Move the bikes of one lane's pack to their places, turn their wheels and lay their trails.
+   * @returns how far back the pack reaches, in metres
+   */
+  private ridePack(slot: Slot, speed: number, dt: number, dist: number, rootBack: number, streak: number, alive: boolean): number {
+    const n = slot.pack.reduce((c, r) => c + (r.leave < 0 ? 1 : 0), 0);
+    let k = 0;
+    let depth = 0;
+    for (let i = slot.pack.length - 1; i >= 0; i--) {
+      const r = slot.pack[i];
+      if (r.leave < 0) continue;
+      r.leave += dt / LEAVE_TIME;
+      if (r.leave >= 1) {
+        slot.pack.splice(i, 1);
+        this.retire(r);
+      }
+    }
+    for (const r of slot.pack) {
+      let back = 0;
+      if (r.leave < 0) {
+        // Close up or spread out as the pack changes size.
+        const at = packPlace(k++, n);
+        const ease = Math.min(1, dt * 12);
+        r.ox += (at.x - r.ox) * ease;
+        r.oz += (at.z - r.oz) * ease;
+        r.pop = Math.min(1, r.pop + dt / ARRIVE_TIME);
+        back = (1 - r.pop) * (1 - r.pop) * ARRIVE_FROM;
+        depth = Math.max(depth, at.z);
+      } else back = r.leave * r.leave * ARRIVE_FROM;
+      // In a pack nobody holds a perfect line: each rider drifts about its place, jockeying a little.
+      const loose = n > 1 || r.leave >= 0 ? 1 : 0;
+      const t = this.time;
+      const x = r.ox + loose * (0.05 * Math.sin(r.phase * 7) + 0.07 * Math.sin(t * 0.9 + r.phase) + 0.04 * Math.sin(t * 2.3 + r.phase * 1.7));
+      const z = r.oz + back + loose * (0.3 * Math.sin(r.phase * 13) + 0.32 * Math.sin(t * 0.6 + r.phase * 2.1) + 0.14 * Math.sin(t * 1.7 + r.phase * 0.6));
+      r.bike.group.position.set(x, 0, z);
+      r.bike.group.rotation.z = loose * 0.05 * Math.sin(t * 1.3 + r.phase * 3.1);
+      // Changing machine on the spot: the old one shrinks away as the new one swells, with a little bounce.
+      let grow = 1;
+      if (r.old) {
+        r.morph += dt / MORPH_TIME;
+        const m = Math.min(1, r.morph);
+        // The old machine flies apart, part by part, as the new one's parts fly in and lock together.
+        r.old.group.position.set(x, 0, z);
+        r.old.setAssembly(Math.max(0, 1 - m / 0.6));
+        r.bike.setAssembly(Math.min(1, m / 0.92));
+        grow = 1 + Math.sin(m * Math.PI) * 0.06;
+        if (m >= 1) {
+          r.bike.setAssembly(1);
+          this.putBike(r.old);
+          r.old = null;
+        }
+      }
+      r.bike.group.scale.setScalar(r.bike.spec.scale * grow);
+      // The rider shifts about, easing from one way of sitting to the next.
+      r.shiftIn -= dt;
+      if (r.shiftIn <= 0) {
+        const next = nextPose();
+        r.want = next.pose;
+        r.shiftIn = next.hold;
+      }
+      const ease = Math.min(1, dt * 3.5);
+      for (const key of Object.keys(REST) as (keyof RiderPose)[]) r.pose[key] += (r.want[key] - r.pose[key]) * ease;
+      r.bike.setPose(r.pose);
+      if (r.pose.pipe > 0.9 && alive) {
+        const tip = r.bike.pipeTip;
+        this.bursts.debris(slot.x + x + tip.x, 0.06, dist - (rootBack + z + tip.z), SPARK, 2 + Math.floor(Math.random() * 3), speed * 0.35, 0.05);
+        if (Math.random() < 0.5) this.bursts.spawn(slot.x + x + tip.x, 0.1, dist - (rootBack + z + tip.z), SPARK, 1.3, 0.14);
+      }
+      for (let w = 0; w < 2; w++) r.bike.wheels[w].rotation.z -= (speed * dt) / r.bike.wheelRadii[w];
+      const tail = r.bike.tailLight;
+      r.trail.mesh.visible = alive;
+      r.trail.update(dist, slot.x + x, tail.y, tail.z + 0.05 + rootBack + z, r.bike.tailWidth * 1.15, streak);
+    }
+    return depth;
   }
 
   /** @param alpha how far we are between the last two simulation steps, 0..1 */
@@ -357,10 +701,21 @@ export class View {
     this.bloom.threshold = look.bloomThreshold;
     this.renderer.toneMappingExposure = look.exposure;
 
-    this.world.update(dist, state.road);
+    const roads = roadView(state);
+    this.sideRoads = roads.aux;
+    this.elevation = roadElevation(roads.road, dist);
+    this.lift = (d) => roadElevation(roads.road, d) - this.elevation;
+    this.slope = (this.lift(dist + 3) - this.lift(dist - 3)) / 6;
+    this.world.update(dist, roads);
     updateBend(dist, look.bend);
-    this.obstacles.update(state.obstacles, dist, this.laneToX, dt);
-    this.bursts.update(dist, dt);
+    this.obstacles.update(
+      state.offRoad.length ? [...state.obstacles, ...state.offRoad] : state.obstacles,
+      dist, this.placeObstacle, dt,
+      // Bright only if there is a pack of yours in its lane right now, and it would hurt that pack.
+      (o) => state.factors.some((f, i) => Math.abs(o.lane - (state.lead + state.facing * i)) < 0.5 && o.level >= f.p),
+    );
+    this.wrecks.update(dist, dt, this.bursts, !state.alive, this.lift);
+    this.bursts.update(dist, dt, this.lift);
     this.syncFormation(state, leadLane);
 
     // --- Bikes --------------------------------------------------------------
@@ -371,41 +726,52 @@ export class View {
     const targetLean = alive ? THREE.MathUtils.clamp(-lateralSpeed * 0.022, -0.6, 0.6) : 0;
     this.lean += (targetLean - this.lean) * Math.min(1, dt * 14);
     const streak = alive ? look.trailLength * (0.5 + state.speed / this.t.maxSpeed) : 0.01;
-    const sinceCrash = alive ? 0 : state.time - this.crashTime;
 
+    const pitch = Math.atan(this.slope);
     let left = Infinity;
     let right = -Infinity;
     let leadSlot: Slot | undefined;
+    let deepest = 0;
     this.slots.forEach((slot, i) => {
       if (alive) {
         slot.settle *= Math.exp(-dt * 16);
         slot.x = leadX + state.facing * i * this.t.laneWidth + slot.settle;
       }
-      slot.pop = Math.min(1, slot.pop + dt / 0.16);
-      const grow = 0.55 + 0.45 * (1 - (1 - slot.pop) * (1 - slot.pop));
-      slot.root.position.set(slot.x, 0, 0);
-      slot.root.scale.setScalar(grow);
-      if (alive) {
-        slot.root.rotation.set(0, this.lean * 0.35, this.lean);
-      } else {
-        const side = i % 2 ? -1 : 1;
-        const tip = Math.min(1, sinceCrash / 0.35);
-        slot.root.rotation.set(0, side * tip * 0.9, -side * tip * 1.35);
-        slot.root.position.y = 0.15 * tip;
-      }
-      slot.label.visible = alive;
-      for (let w = 0; w < 2; w++) {
-        slot.bike.wheels[w].rotation.z -= (state.speed * dt) / slot.bike.wheelRadii[w];
-      }
+      // A new bike rides up from behind into its place.
+      slot.pop = Math.min(1, slot.pop + dt / ARRIVE_TIME);
+      const back = (1 - slot.pop) * (1 - slot.pop) * ARRIVE_FROM;
+      slot.root.position.set(slot.x, 0, back);
+      slot.root.scale.setScalar(1);
+      // Nose up on a climb, down on a descent.
+      slot.root.rotation.set(pitch, this.lean * 0.35, this.lean);
+      slot.label.visible = false;
+      const depth = this.ridePack(slot, state.speed, dt, dist, back, streak, alive);
+      deepest = Math.max(deepest, depth);
       slot.under.visible = true;
-      slot.under.position.set(slot.x, 0.03, 0);
-      const tail = slot.bike.tailLight;
-      slot.trail.mesh.visible = alive;
-      slot.trail.update(dist, slot.x, tail.y, tail.z + 0.05, slot.bike.tailWidth * 1.15, streak);
+      slot.under.position.set(slot.x, 0.03, back + depth / 2);
+      slot.under.scale.set(slot.power > 1 ? 1.5 : 1, 1 + depth / 4, 1);
       left = Math.min(left, slot.x);
       right = Math.max(right, slot.x);
       if (i === 0) leadSlot = slot;
     });
+    // Bikes that have left the formation ease off and drop back out of sight.
+    for (let i = this.leavers.length - 1; i >= 0; i--) {
+      const l = this.leavers[i];
+      l.t += dt / LEAVE_TIME;
+      if (l.t >= 1) {
+        this.releaseSlot(l.slot);
+        this.leavers.splice(i, 1);
+        continue;
+      }
+      const slot = l.slot;
+      const back = l.t * l.t * ARRIVE_FROM;
+      slot.root.position.set(slot.x, 0, back);
+      slot.root.rotation.set(0, 0, 0);
+      slot.label.visible = false;
+      slot.under.position.set(slot.x, 0.03, back);
+      this.ridePack(slot, state.speed * 0.7, dt, dist, back, streak * 0.5, true);
+    }
+
     // Tethers: the bikes of a formation are rigidly linked, so show the link.
     for (let i = 0; i < Math.max(this.tethers.length, this.slots.length - 1); i++) {
       let tether = this.tethers[i];
@@ -442,7 +808,7 @@ export class View {
     this.headBeam.position.set(centre, head.y + 0.1, head.z);
     this.headBeam.target.position.set(centre + this.lean * -6, 0, head.z - 34);
     this.headBeam.angle = Math.min(0.9, 0.5 + span * 0.035);
-    this.headBeam.intensity = alive ? 520 + span * 60 : 150;
+    this.headBeam.intensity = alive ? 340 + span * 40 : 110;
     this.beamPool.position.set(centre, 0.035, head.z - 9);
     this.beamPool.scale.x = 1 + span / 5;
     this.beamPool.visible = alive;
@@ -460,18 +826,21 @@ export class View {
     const wide = span * THREE.MathUtils.lerp(0.25, 0.55, tall);
     // Low and close behind the bikes: the nearer the road, the faster it feels.
     const camY = THREE.MathUtils.lerp(2.2, 3.9, tall) + wide * 0.35;
-    const camZ = THREE.MathUtils.lerp(5.4, 8.0, tall) - speedK * 0.9 + wide;
+    // Pull back when a pack trails a long way behind its front bikes, so the whole of it stays in view.
+    this.packDepth += (deepest - this.packDepth) * Math.min(1, dt * 4);
+    const camZ = THREE.MathUtils.lerp(5.4, 8.0, tall) - speedK * 0.9 + wide + this.packDepth * 1.1;
     this.shake = Math.max(0, this.shake - dt * 1.8);
-    const s = this.shake * this.shake * look.shake;
+    const s = Math.min(1.6, this.shake * this.shake) * look.shake;
     const sx = (Math.random() - 0.5) * s;
     const sy = (Math.random() - 0.5) * s;
     // After a wipeout the camera drifts up and round to look at the wreckage.
     this.swing += ((alive ? 0 : 1) - this.swing) * Math.min(1, dt * 1.6);
     const sw = this.swing;
-    this.camera.position.set(this.camX * follow + sx + sw * 4.5, camY + sy + sw * 1.6, camZ - sw * 2.5);
+    // On a ramp the camera sits back down the slope and looks up it (or the reverse).
+    this.camera.position.set(this.camX * follow + sx + sw * 4.5, camY + sy + sw * 1.6 - this.slope * camZ, camZ - sw * 2.5);
     this.camera.lookAt(
       this.camX * (follow + 0.14) - sw * 1.5,
-      THREE.MathUtils.lerp(1.3, 1.7, tall) * (1 - sw * 0.6),
+      THREE.MathUtils.lerp(1.3, 1.7, tall) * (1 - sw * 0.6) + this.slope * 16 * (1 - sw),
       THREE.MathUtils.lerp(-16, -3, sw),
     );
     this.camera.rotation.z += -this.lean * 0.06;
