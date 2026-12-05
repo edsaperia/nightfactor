@@ -7,7 +7,8 @@
  */
 import * as THREE from 'three';
 import type { Ramp } from '../sim/sim';
-import { currentPalette, paletteVersion } from './colors';
+import { live, liveColorVersion } from './colors';
+import { addRemap } from './remap';
 import { makeLabel, setHologram } from './labels';
 import { makeGroundGlow } from './world';
 
@@ -16,11 +17,13 @@ export const RAMP_WIDTH = 2.0;
 export const RAMP_LENGTH = 4.2;
 export const RAMP_HEIGHT = 0.95;
 
-/** The ramp's colour: the palette's accent if it has one, otherwise its second neon. */
+/** The ramp's colour now: the palette's accent if it has one, otherwise its second neon. A fresh copy. */
 export function rampColor(): THREE.Color {
-  const p = currentPalette();
-  return new THREE.Color(p.accent ?? p.neon[1]);
+  return live.ramp.color.clone();
 }
+
+/** The ramp's colour in the page's first palette, which the chevrons and the "+1" are drawn in. */
+const baseRampColor = () => new THREE.Color(...live.ramp.base);
 
 interface RampModel {
   group: THREE.Group;
@@ -79,14 +82,15 @@ export class Ramps {
     this.sideGeo.computeVertexNormals();
   }
 
+  /** Follow the live palette. The chevrons are drawn once, in the first palette, and remapped. */
   private recolour(): void {
-    this.version = paletteVersion();
-    const c = rampColor();
-    this.face.map?.dispose();
-    this.face.map = chevronTexture(c);
-    this.face.needsUpdate = true;
-    this.light.color.copy(c).multiplyScalar(2.4);
-    for (const m of [...this.live.values(), ...this.spare]) setHologram(m.label, '+1', c, true);
+    if (!this.face.map) {
+      this.face.map = chevronTexture(baseRampColor());
+      addRemap(this.face, { value: live.ramp.remap });
+      this.face.needsUpdate = true;
+    }
+    this.version = liveColorVersion();
+    this.light.color.copy(live.ramp.color).multiplyScalar(2.4);
   }
 
   private make(): RampModel {
@@ -127,7 +131,7 @@ export class Ramps {
     // "+1" above it, as every obstacle carries its number.
     const label = makeLabel(1.6);
     label.position.set(0, RAMP_HEIGHT + 2.2, RAMP_LENGTH / 2);
-    setHologram(label, '+1', rampColor(), true);
+    setHologram(label, '+1', baseRampColor(), true, live.ramp.holoRemap);
     group.add(label);
     this.group.add(group);
     return { group, label };
@@ -139,8 +143,8 @@ export class Ramps {
    */
   update(ramps: readonly Ramp[], dist: number, place: (r: Ramp) => { x: number; y: number }, dt: number): void {
     this.time += dt;
-    if (this.version !== paletteVersion()) this.recolour();
-    const c = rampColor();
+    if (this.version !== liveColorVersion()) this.recolour();
+    const c = live.ramp.color;
     const seen = new Set<number>();
     for (const r of ramps) {
       seen.add(r.id);

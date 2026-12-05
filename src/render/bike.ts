@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import { chance, makeRng, pick, range } from '../sim/rng';
 import { jacketBackTexture } from './jacket';
+import { addRemap } from './remap';
 
 export type BikeStyle = 'scooter' | 'street' | 'cruiser' | 'super' | 'titan';
 export type TailLightStyle = 'bar' | 'twin' | 'slit';
@@ -102,6 +103,12 @@ export interface Bike {
    * `mark` rings it in a second colour (a bike that has jumped a ramp).
    */
   setJacket(text: string, color: THREE.Color, mark?: THREE.Color): void;
+  /**
+   * Follow the live palette: carry every colour the bike was built in (its prime's colour in the
+   * page's first palette, and the paint taken from it) through a colour remap, the jacket number
+   * included. null, or the identity, puts back the colours it was built in, exactly.
+   */
+  recolour(remap: THREE.Matrix3 | null): void;
   dispose(): void;
 }
 
@@ -121,6 +128,23 @@ export interface BikeOptions {
 
 const NEONS = [0x00e5ff, 0xff2bd6, 0xffe14a, 0x7dff5a, 0xff6a1f, 0x9d7bff];
 const TAILS = [0xff1a2e, 0xff1a2e, 0xff1a2e, 0xff3d00, 0xff2bd6];
+
+const IDENTITY = new THREE.Matrix3();
+const isIdentity = (m: THREE.Matrix3) => m.equals(IDENTITY);
+/** Each bike material's colours as built, before any remap. */
+const builtIn = new WeakMap<object, { color: THREE.Color; emissive: THREE.Color | null }>();
+/** target = remap × base (or base itself), without allocating. */
+function remapColor(target: THREE.Color, base: THREE.Color, m: THREE.Matrix3 | null): void {
+  if (!m) {
+    target.copy(base);
+    return;
+  }
+  const e = m.elements; // column by column
+  const { r, g, b } = base;
+  target.setRGB(
+    Math.max(0, e[0] * r + e[3] * g + e[6] * b), Math.max(0, e[1] * r + e[4] * g + e[7] * b), Math.max(0, e[2] * r + e[5] * g + e[8] * b),
+  );
+}
 
 function hsl(h: number, s: number, l: number): number {
   return new THREE.Color().setHSL(((h % 1) + 1) % 1, s, l).getHex();
@@ -991,6 +1015,8 @@ export function buildBike(spec: BikeSpec): Bike {
   const backMat = track(new THREE.MeshBasicMaterial({
     transparent: true, side: THREE.DoubleSide, depthWrite: false, color: new THREE.Color(1.0, 1.0, 1.0),
   }));
+  const jacketRemap = { value: IDENTITY };
+  addRemap(backMat, jacketRemap);
   const back = new THREE.Mesh(backGeo, backMat);
   back.visible = false;
   back.renderOrder = 2;
@@ -1306,6 +1332,23 @@ export function buildBike(spec: BikeSpec): Bike {
       backMat.map = jacketBackTexture(text, color, mark);
       backMat.needsUpdate = true;
       back.visible = true;
+    },
+    recolour(remap: THREE.Matrix3 | null) {
+      const m = remap && !isIdentity(remap) ? remap : null;
+      jacketRemap.value = m ?? IDENTITY;
+      for (const list of [disposables, headStuff]) {
+        for (const d of list) {
+          const mat = d as THREE.MeshStandardMaterial;
+          if (!(mat as unknown as THREE.Material).isMaterial || !mat.color || mat === (backMat as unknown)) continue;
+          let base = builtIn.get(mat);
+          if (!base) {
+            base = { color: mat.color.clone(), emissive: mat.emissive ? mat.emissive.clone() : null };
+            builtIn.set(mat, base);
+          }
+          remapColor(mat.color, base.color, m);
+          if (mat.emissive && base.emissive) remapColor(mat.emissive, base.emissive, m);
+        }
+      }
     },
     dispose() {
       for (const d of disposables) d.dispose();
