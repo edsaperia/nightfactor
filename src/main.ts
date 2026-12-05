@@ -293,7 +293,7 @@ async function openPanel(): Promise<void> {
   cam.add(cinematic, 'blendTime', 0.2, 8, 0.1);
   cam.add(cinematic, 'holdSeconds', 0, 3, 0.05);
   cam.add(cinematic, 'safeSeconds', 0, 3, 0.05);
-  cam.add(cinematic, 'forceMood', ['', 'raised', 'narrow', 'speed', 'grand']);
+  cam.add(cinematic, 'forceMood', ['', 'raised', 'narrow', 'speed', 'grand', 'all']);
   const rigs: [string, RigSettings][] = [
     ...Object.entries(cinematic.moods).map(([name, r]): [string, RigSettings] => [`mood: ${name}`, r]),
     ['fork pull-back', cinematic.fork], ['crane-up', cinematic.crane], ['punch-in', cinematic.punch],

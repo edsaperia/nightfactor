@@ -761,7 +761,7 @@ export class View {
    */
   cameraReport(state: SimState): {
     position: number[]; fov: number; roll: number; aspect: number;
-    moods: Record<string, number>; holding: boolean; offsets: Record<string, number>;
+    moods: Record<string, number>; holding: boolean; moves: Record<string, number>; offsets: Record<string, number>;
     road: { ahead: number; left: number[]; right: number[]; inFrame: boolean }[];
   } {
     const cam = this.camera;
@@ -788,6 +788,7 @@ export class View {
       aspect: cam.aspect,
       moods: { ...this.director.moodWeights },
       holding: this.director.holding,
+      moves: this.director.moves,
       offsets: { ...this.director.out },
       road,
     };

@@ -54,14 +54,14 @@ export const cinematic = {
   blendTime: 2.2,
   /** something in the lead bike's lane closer than this many seconds ahead holds the mood blends */
   holdSeconds: 0.9,
-  /** big moves (fork pull-back, crane-up, punch-in) wait until nothing in the formation's lanes is closer than this */
-  safeSeconds: 1.1,
+  /** big moves (fork pull-back, crane-up, punch-in) only start or grow while nothing in the formation's lanes is closer than this many seconds */
+  safeSeconds: 0.6,
   /** smashes count as big from this share of the lead bike's prime upward */
   bigSmash: 0.45,
   /** extra seconds the game holds still on a big smash, from the smallest big smash to the biggest */
   hitStopMin: 0.04,
   hitStopMax: 0.07,
-  /** show one mood fully, for looking at it: 'raised', 'narrow', 'speed' or 'grand' ('' = follow the situation) */
+  /** show one mood fully, for looking at it: 'raised', 'narrow', 'speed', 'grand', or 'all' at once ('' = follow the situation) */
   forceMood: '',
   moods: {
     /** on a raised level: higher and wider, to show the drop */
@@ -171,12 +171,14 @@ export class CameraDirector {
   private bank = 0;
   private bankTarget = 0;
   private bankHold = 0;
+  /** seconds into the crane-up (-1 = none), and how long it may still wait for a safe moment to start */
   private craneT = -1;
+  private craneWait = 0;
   private slopePeak = 0;
   private punchK = 0;
   private punchTarget = 0;
-  /** 1 while it is safe for a big move, eased */
-  private safe = 1;
+  /** nothing close ahead of the formation: big moves may start or grow */
+  private clear = true;
   private wipeT = -1;
   private bars = 0;
   private clock = 0;
@@ -186,6 +188,13 @@ export class CameraDirector {
   readonly out: CameraOffsets = {
     x: 0, y: 0, z: 0, aimX: 0, aimY: 0, aimZ: 0, fov: 0, roll: 0, pitch: 0, yaw: 0, orbit: 0, letterbox: 0,
   };
+
+  /** how strongly each big move is playing, 0..1, and how safe it is for them (for the debug readout) */
+  get moves(): Record<string, number> {
+    return {
+      fork: this.forkK, bank: this.bank, crane: this.craneK(), punch: this.punchK, clear: this.clear ? 1 : 0, letterbox: this.bars,
+    };
+  }
 
   reset(): void {
     for (const k of KEYS) {
@@ -197,10 +206,11 @@ export class CameraDirector {
     this.bankTarget = 0;
     this.bankHold = 0;
     this.craneT = -1;
+    this.craneWait = 0;
     this.slopePeak = 0;
     this.punchK = 0;
     this.punchTarget = 0;
-    this.safe = 1;
+    this.clear = true;
     this.wipeT = -1;
     this.bars = 0;
     this.holding = false;
@@ -212,25 +222,33 @@ export class CameraDirector {
         this.bankTarget = e.side;
         this.bankHold = 1.4;
       } else if (e.type === 'smash') {
+        // Only when nothing else is close ahead: a push-in narrows the view.
         const k = smashWeight(e, state);
-        if (k > 0) this.punchTarget = Math.max(this.punchTarget, k);
+        if (k > 0 && this.secondsAhead(state, false, e.obstacle.id) >= cinematic.safeSeconds) {
+          this.punchTarget = Math.max(this.punchTarget, k);
+        }
       } else if (e.type === 'crash') this.wipeT = 0;
     }
+  }
+
+  /** the crane-up's strength: up and back down again over `craneTime` */
+  private craneK(): number {
+    const t = this.craneT / cinematic.craneTime;
+    return t >= 0 && t <= 1 ? Math.sin(Math.PI * t) ** 2 : 0;
   }
 
   /**
    * Nearest thing ahead, in seconds of riding, in the lead bike's lane (lead = true)
    * or in any lane the formation covers.
    */
-  private secondsAhead(state: SimState, leadOnly: boolean): number {
+  private secondsAhead(state: SimState, leadOnly: boolean, except = -1): number {
     const n = leadOnly ? 1 : Math.max(1, state.factors.length);
     const a = Math.min(state.lead, state.lead + state.facing * (n - 1)) - 0.6;
     const b = Math.max(state.lead, state.lead + state.facing * (n - 1)) + 0.6;
     let nearest = Infinity;
     for (const o of state.obstacles) {
       const ahead = o.d - state.dist;
-      if (ahead < 0 || ahead >= nearest || o.lane < a || o.lane > b) continue;
-      // An enemy rider closes only at the difference in speed.
+      if (ahead < 0 || ahead >= nearest || o.lane < a || o.lane > b || o.id === except) continue;
       nearest = ahead;
     }
     return nearest / Math.max(1, state.speed);
@@ -241,11 +259,10 @@ export class CameraDirector {
     const o = this.out;
     this.clock += dt;
 
-    // --- Safety: big moves only while nothing is close ahead of the formation ----------
-    const clear = this.secondsAhead(state, false);
-    const safeTarget = smoothstep(c.safeSeconds, c.safeSeconds * 1.6, clear);
-    // Back off quickly when something comes near; return slowly.
-    this.safe += (safeTarget - this.safe) * Math.min(1, dt * (safeTarget < this.safe ? 5 : 1.2));
+    // --- Safety: big moves only start or grow while nothing is close ahead of the formation.
+    // Something coming near holds a move where it is rather than pulling it back, so the camera
+    // never bobs with each row of obstacles.
+    this.clear = this.secondsAhead(state, false) >= c.safeSeconds;
 
     // --- Moods ------------------------------------------------------------------------
     const w = this.moodWeights;
@@ -256,7 +273,7 @@ export class CameraDirector {
     w.narrow = clamp01((4.5 - lanes) / 1.5);
     w.speed = s.speedK;
     w.grand = clamp01(Math.log(lead / 13) / Math.log(67 / 13));
-    if (c.forceMood in c.moods) for (const m of MOODS) w[m] = m === c.forceMood ? 1 : 0;
+    if (c.forceMood in c.moods || c.forceMood === 'all') for (const m of MOODS) w[m] = m === c.forceMood || c.forceMood === 'all' ? 1 : 0;
     // Hold the blend while something is close in the lead bike's lane (a forced mood never holds).
     this.holding = s.alive && !c.forceMood && this.secondsAhead(state, true) < c.holdSeconds;
     if (!this.holding) {
@@ -271,32 +288,39 @@ export class CameraDirector {
 
     // --- Fork pull-back: rises as the hatched wedge approaches, settles after ---------
     const toFork = state.fork ? state.fork.d - s.dist : Infinity;
-    const forkTarget = s.alive ? smoothstep(230, 80, toFork) * this.safe : 0;
-    this.forkK += (forkTarget - this.forkK) * Math.min(1, dt * (forkTarget > this.forkK ? 1.6 : 1.0));
+    const forkTarget = s.alive ? smoothstep(230, 80, toFork) : 0;
+    if (forkTarget < this.forkK) this.forkK += (forkTarget - this.forkK) * Math.min(1, dt * 1.0);
+    else if (this.clear) this.forkK += (forkTarget - this.forkK) * Math.min(1, dt * 1.6);
     // After the fork, bank gently with the branch taken, then level out.
     this.bankHold -= dt;
     if (this.bankHold <= 0) this.bankTarget = 0;
-    this.bank += (this.bankTarget * this.safe - this.bank) * Math.min(1, dt * 1.5);
+    this.bank += (this.bankTarget - this.bank) * Math.min(1, dt * 1.5);
 
     // --- Crane-up at the top of a climb ------------------------------------------------
-    // The climb's slope rises and falls again: near the top it has fallen well below its peak.
-    if (s.slope > 0.01) {
-      this.slopePeak = Math.max(this.slopePeak, s.slope);
-      if (this.craneT < 0 && this.slopePeak > 0.05 && s.slope < this.slopePeak * 0.45 && s.alive) this.craneT = 0;
-    } else if (this.craneT < 0 || this.craneT > c.craneTime) {
+    // A climb's slope rises and falls again: near the top it has fallen well below its peak.
+    // (Or it drops to nothing at once, where the road's elevation snaps as an old stretch is let go.)
+    if (s.slope > 0.01) this.slopePeak = Math.max(this.slopePeak, s.slope);
+    const topped = this.slopePeak > 0.05 && s.slope < this.slopePeak * 0.45;
+    if (topped && this.craneT < 0 && this.craneWait === 0 && s.alive) this.craneWait = 1.5;
+    if (this.craneWait > 0) {
+      // Wait up to a second and a half for a clear moment; otherwise let it go.
+      this.craneWait = Math.max(0, this.craneWait - dt);
+      if (this.clear && s.alive) {
+        this.craneT = 0;
+        this.craneWait = 0;
+      } else if (this.craneWait === 0) this.craneT = c.craneTime + 1;
+    } else if (this.craneT >= 0 && this.craneT <= c.craneTime) this.craneT += dt;
+    if (s.slope <= 0.01 && this.craneWait === 0 && !(this.craneT >= 0 && this.craneT <= c.craneTime)) {
+      // Back on the level: ready for the next climb.
       this.slopePeak = 0;
       this.craneT = -1;
     }
-    let crane = 0;
-    if (this.craneT >= 0 && this.craneT <= c.craneTime) {
-      this.craneT += dt;
-      crane = Math.sin(Math.PI * Math.min(1, this.craneT / c.craneTime)) ** 2 * this.safe;
-    }
+    const crane = this.craneK();
 
     // --- Punch-in on a big smash: in quickly, back out over half a second -------------
     if (this.punchTarget > 0) {
-      this.punchK += (this.punchTarget * this.safe - this.punchK) * Math.min(1, dt * 22);
-      if (this.punchK >= this.punchTarget * this.safe - 0.02) this.punchTarget = 0;
+      this.punchK += (this.punchTarget - this.punchK) * Math.min(1, dt * 22);
+      if (this.punchK >= this.punchTarget - 0.02) this.punchTarget = 0;
     } else this.punchK *= Math.exp(-dt * 4);
 
     // --- Wipeout: letterbox bars slide in, and the camera circles the wreck ------------
