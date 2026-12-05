@@ -23,6 +23,8 @@
  *   --restart         time a restart (View.reset and the next frames)
  *   --query "a=b&c"   extra address parameters
  *   --label NAME      name for the report
+ *   --auto            leave the graphics quality to adjust itself (no quality=3 in the address), and record each step it takes
+ *   --fps N           run the fixed clock at N frames a second instead of 60 (with --auto: a slow device)
  *   --ablate          at the last frame, hide each part of the scene in turn and time the scene and reflection
  *                     passes without it (the same frame drawn again), to see where the GPU time goes
  *   --breakdown       for the last frame, list what each draw call drew (by the View or World field it belongs to) and in which pass
@@ -67,6 +69,8 @@ function args() {
     else if (k === '--label') o.label = v();
     else if (k === '--breakdown') o.breakdown = true;
     else if (k === '--ablate') o.ablate = true;
+    else if (k === '--fps') o.fps = Number(v());
+    else if (k === '--auto') o.auto = true;
     else throw new Error(`unknown option ${k}`);
   }
   return o;
@@ -154,7 +158,7 @@ function harness() {
         if (H.frame === 0) seed = 12345;
         const cbs = queue;
         queue = [];
-        now += 1000 / 60;
+        now += 1000 / (window.__benchFps || 60);
         runTimers();
         H.c = { calls: 0, tris: 0, points: 0, lines: 0, fbSwitch: 0, programs: new Set(), fbs: new Set(), instanced: 0 };
         const t0 = realNow();
@@ -164,7 +168,8 @@ function harness() {
         H.sync();
         const t2 = realNow();
         H.frame++;
-        out.push({ frame: H.frame, js: t1 - t0, whole: t2 - t0, calls: H.c.calls, tris: H.c.tris, instanced: H.c.instanced, programsUsed: H.c.programs.size, fbsUsed: H.c.fbs.size, fbSwitch: H.c.fbSwitch, ...H.live, render: H.renderMs });
+        const bb = window.battlebike;
+        out.push({ frame: H.frame, js: t1 - t0, whole: t2 - t0, quality: bb && bb.look.quality, ratio: bb && bb.view.renderer.getPixelRatio(), calls: H.c.calls, tris: H.c.tris, instanced: H.c.instanced, programsUsed: H.c.programs.size, fbsUsed: H.c.fbs.size, fbSwitch: H.c.fbSwitch, ...H.live, render: H.renderMs });
       }
       return out;
     },
@@ -474,8 +479,9 @@ async function main() {
   const problems = [];
   page.on('pageerror', (e) => problems.push(String(e)));
   page.on('console', (m) => { if (m.type() === 'error') problems.push(m.text()); });
+  if (o.fps) await page.addInitScript((fps) => { window.__benchFps = fps; }, o.fps);
   await page.addInitScript(harness);
-  const q = `seed=3&score=30&skip=800&quality=3${o.query ? `&${o.query}` : ''}`;
+  const q = `seed=3&score=30&skip=800${o.auto ? '' : '&quality=3'}${o.query ? `&${o.query}` : ''}`;
   await page.goto(`http://127.0.0.1:${port}/index.html?${q}`);
   await page.waitForFunction(() => window.battlebike && window.battlebike.view);
   // Fonts settle before the first frame, so text is drawn the same every time.
@@ -496,7 +502,8 @@ async function main() {
         const name = `${o.label ? `${o.label}-` : ''}${size.name}-f${frames.length}.png`;
         // Straight from the compositor: Playwright's own screenshot waits on requestAnimationFrame, which the harness holds.
         client ||= await context.newCDPSession(page);
-        const shot = await client.send('Page.captureScreenshot', { format: 'png' });
+        // At the device's full resolution (a phone at 2x is 780x1688), not the page's size.
+        const shot = await client.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: size.width, height: size.height, scale: size.scale } });
         fs.writeFileSync(path.join(o.out, name), Buffer.from(shot.data, 'base64'));
       }
       if (during) await during();
@@ -584,6 +591,16 @@ async function main() {
     rep.profileMsPerFrame = Object.fromEntries(Object.entries(cats).sort((a, b) => b[1] - a[1]).map(([k, v]) => [k, per(v)]));
     rep.profileTopFiles = Object.fromEntries(Object.entries(files).sort((a, b) => b[1] - a[1]).slice(0, 25).map(([k, v]) => [k, per(v)]));
     if (!Object.keys(maps).length) rep.profileNote = 'no source maps in the build: everything is "other JavaScript"';
+  }
+  if (o.auto) {
+    // Every change of quality or resolution, and the frame it happened on.
+    rep.qualitySteps = [];
+    let last = null;
+    for (const f of frames) {
+      const k = `${f.quality}@${f.ratio}`;
+      if (k !== last) rep.qualitySteps.push({ frame: f.frame, quality: f.quality, pixelRatio: f.ratio });
+      last = k;
+    }
   }
   if (passTimes) rep.passMs = Object.fromEntries(Object.entries(passTimes).map(([k, v]) => [k, +median(v).toFixed(1)]));
   if (restart) rep.restart = restart;

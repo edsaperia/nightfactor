@@ -109,11 +109,14 @@ export function makeLensPass(): ShaderPass {
         float streak = uRush * 0.1 * smoothstep(0.03, 0.5, r2);
         float fringe = uFringe * 0.012 * r2;
 
+        // The frame at this pixel, read once: the first of the reads below is the same one.
+        vec4 here = texture2D(tDiffuse, vUv);
+
         // Where a floating number is drawn (1), from the frame's alpha less the bloom's.
         float number = 0.0;
         if (uDof > 0.0 || uFlare > 0.0) {
           vec3 b = texture2D(tBloom, vUv).rgb;
-          float sceneAlpha = texture2D(tDiffuse, vUv).a - max(b.r, max(b.g, b.b));
+          float sceneAlpha = here.a - max(b.r, max(b.g, b.b));
           number = smoothstep(0.08, 0.4, 1.0 - sceneAlpha);
         }
 
@@ -138,7 +141,8 @@ export function makeLensPass(): ShaderPass {
           for (int i = 0; i < 5; i++) {
             float k = float(i) / 4.0;
             vec2 uv = vUv - fromCentre * streak * k + tap(i) * blur;
-            vec4 g = texture2D(tDiffuse, uv);
+            // (The first read is at this very pixel: no offset, no blur.)
+            vec4 g = i == 0 ? here : texture2D(tDiffuse, uv);
             float w = i == 0 ? 1.0 : smoothstep(0.6, 0.95, g.a);
             col.r += texture2D(tDiffuse, uv - fromCentre * fringe).r * w;
             col.g += g.g * w;
@@ -151,7 +155,7 @@ export function makeLensPass(): ShaderPass {
             float k = float(i) / 4.0;
             vec2 uv = vUv - fromCentre * streak * k;
             col.r += texture2D(tDiffuse, uv - fromCentre * fringe).r;
-            col.g += texture2D(tDiffuse, uv).g;
+            col.g += (i == 0 ? here : texture2D(tDiffuse, uv)).g;
             col.b += texture2D(tDiffuse, uv + fromCentre * fringe).b;
           }
           col /= 5.0;
