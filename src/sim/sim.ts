@@ -170,6 +170,27 @@ export function sizeForLevel(level: number): number {
   return 0.6 + 0.17 * Math.min(12, primeIndex(level));
 }
 
+/**
+ * One bike of the formation (one lane): the number it carries and how many riders share it (a
+ * prime's power is a pack). Normally these are exactly the prime factors of the score. A bike that
+ * has gone over a jump ramp carries one more than before, and keeps it until the next swipe
+ * re-factorises the score; `jumpedFrom` is the prime it was before its first jump (whose machine it
+ * still rides), and `air` the seconds it has left in the air.
+ */
+export interface Bike extends Factor {
+  jumpedFrom?: number;
+  air?: number;
+}
+
+/** A jump ramp standing in one lane of the road, d metres along. */
+export interface Ramp {
+  id: number;
+  lane: number;
+  d: number;
+  /** the bikes have gone past it */
+  passed: boolean;
+}
+
 export interface SimState {
   seed: number;
   rng: Rng;
@@ -181,8 +202,11 @@ export interface SimState {
   score: number;
   /** highest score reached this run */
   peak: number;
-  /** the bikes: prime factors of the score, largest first */
-  factors: Factor[];
+  /**
+   * The bikes, lead first: the prime factors of the score, largest first, except that a bike that
+   * has jumped a ramp carries one more until the next swipe. The score is always their product.
+   */
+  factors: Bike[];
   /** lane of the lead (largest) bike; the lane it is heading for */
   lead: number;
   /** where the lead bike actually is, in lanes (fractional while moving) */
@@ -218,6 +242,13 @@ export interface SimState {
   prevLeadX: number;
 
   obstacles: Obstacle[];
+  /** jump ramps ahead (and just behind), where the next one may go, and their own random numbers */
+  ramps: Ramp[];
+  nextRampD: number;
+  rampRng: Rng;
+  rampCount: number;
+  /** stretches of road where no ramp may stand: a fork's approach to just past its merge */
+  noRamp: { from: number; to: number }[];
   nextRowD: number;
   rows: number;
   nextId: number;
@@ -254,6 +285,13 @@ export type SimEvent =
   | { type: 'squeeze'; dir: -1 | 1 }
   /** the road narrowed, or forked, and this bike was left off it */
   | { type: 'forcedOff'; prime: number }
+  /**
+   * bikes went over a jump ramp: each one's index in the formation (lead first) and its number before
+   * and after; `score` is the new score
+   */
+  | { type: 'jump'; ramp: Ramp; bikes: { index: number; from: number; to: number; riders: number }[]; score: number }
+  /** a jumping bike came down again */
+  | { type: 'land'; index: number }
   /** the bikes took one branch of a fork: -1 the left, 1 the right */
   | { type: 'fork'; side: -1 | 1 }
   | { type: 'crash'; obstacle: Obstacle | null };
@@ -291,6 +329,12 @@ export function createState(seed: number, t: Tuning = defaultTuning): SimState {
     prevDist: 0,
     prevLeadX: mid,
     obstacles: [],
+    ramps: [],
+    nextRampD: 0,
+    // Ramps draw their own random numbers, so the obstacles of a seeded run come in the same order as before ramps.
+    rampRng: makeRng(seed ^ 0x5a3c9e1),
+    rampCount: 0,
+    noRamp: [],
     nextRowD: t.firstRowDist,
     rows: 0,
     nextId: 1,
@@ -299,6 +343,7 @@ export function createState(seed: number, t: Tuning = defaultTuning): SimState {
   fitToRoad(s);
   s.leadX = s.prevLeadX = s.lead;
   s.nextForkD = t.firstForkDist + range(s.rng, 0, 300);
+  s.nextRampD = t.rampFirstDist + range(s.rampRng, 0, t.rampMaxGap - t.rampMinGap);
   return s;
 }
 
@@ -353,9 +398,10 @@ export function step(
   s.leadX += Math.max(-maxMove, Math.min(maxMove, delta));
 
   s.dist += s.speed * STEP;
+  if (s.alive) jumpRamps(s, t, events);
 
   planRoad(s, t);
-  if (s.fork && s.dist >= s.fork.d) takeFork(s, events);
+  if (s.fork && s.dist >= s.fork.d) takeFork(s, t, events);
   const here = roadAt(s, s.dist);
   if (here.left !== s.roadLeft || here.right !== s.roadRight) {
     s.roadLeft = here.left;
@@ -363,6 +409,7 @@ export function step(
     if (s.alive) squeeze(s, events);
   }
 
+  placeRamps(s, t);
   spawnRows(s, t);
   moveRiders(s, t);
   if (s.alive) collide(s, t, events);
@@ -373,6 +420,7 @@ export function step(
   if (s.obstacles.some((o) => o.d < behind || o.d > ahead)) {
     s.obstacles = s.obstacles.filter((o) => o.d >= behind && o.d <= ahead);
   }
+  if (s.ramps.length && s.ramps[0].d < s.dist - 60) s.ramps.shift();
 
   return events;
 }
@@ -401,11 +449,19 @@ function shiftScore(s: SimState, intent: ShiftIntent, t: Tuning, events: SimEven
     return;
   }
   const from = s.score;
+  const was = { bikes: s.factors, lead: s.lead, facing: s.facing };
   s.score = target;
   s.peak = Math.max(s.peak, target);
+  // The new score is factorised afresh: any jumped bike becomes primes again.
   s.factors = factors;
   if (intent.side !== 0) s.facing = intent.side;
   fitToRoad(s);
+  // A swipe in mid-air: whatever bike is now in a lane that was in the air is still in the air.
+  s.factors.forEach((b, i) => {
+    const lane = s.lead + s.facing * i;
+    const k = was.bikes.findIndex((_, j) => was.lead + was.facing * j === lane);
+    if (k >= 0 && was.bikes[k].air) b.air = was.bikes[k].air;
+  });
   s.cooldown = t.transformTime;
   events.push({ type: 'transform', from, to: target });
 }
@@ -528,7 +584,7 @@ export function roadView(s: SimState): { road: RoadSegment[]; aux: AuxRoad[]; fo
 }
 
 /** The bikes have reached the fork: the branch the lead bike is on becomes the road. */
-function takeFork(s: SimState, events: SimEvent[]): void {
+function takeFork(s: SimState, t: Tuning, events: SimEvent[]): void {
   const f = s.fork!;
   const heading = headingFor(s);
   const b = forkBranches(f)[heading];
@@ -536,6 +592,7 @@ function takeFork(s: SimState, events: SimEvent[]): void {
   s.road.push(b.road, b.joined);
   s.aux.push(...forkSideRoads(f, heading));
   s.nextForkD = f.joinD + s.forkGap;
+  s.noRamp.push({ from: f.d - t.rampForkClear, to: f.joinD + t.rampMergeClear });
   // Things on the other branch carry on up it, out of reach.
   const stranded = (o: Obstacle) => o.d >= f.d - 3 && (o.lane < b.road.left - 0.5 || o.lane > b.road.right + 0.5);
   s.offRoad.push(...s.obstacles.filter(stranded));
@@ -636,7 +693,8 @@ function collide(s: SimState, t: Tuning, events: SimEvent[]): void {
     const reach = t.bikeHalfLength + shape.halfLength * (o.kind === 'rider' ? 1 : OBSTACLE_SCALE);
     const width = (t.bikeHalfWidth + Math.min(t.laneWidth * 0.46, shape.halfWidth)) / t.laneWidth;
     if (Math.abs(along) < reach) {
-      const bike = lanes.findIndex((lane) => Math.abs(o.lane - lane) < width);
+      // A bike in the air over a jump ramp passes over everything.
+      const bike = lanes.findIndex((lane, i) => !s.factors[i].air && Math.abs(o.lane - lane) < width);
       if (bike >= 0) {
         gone.add(o.id);
         if (o.level < s.factors[bike].p) {
@@ -656,14 +714,18 @@ function collide(s: SimState, t: Tuning, events: SimEvent[]): void {
   if (gone.size) s.obstacles = s.obstacles.filter((o) => !gone.has(o.id));
   if (!struck.length) return;
 
-  // Each struck bike loses one power of its prime.
+  // Each struck bike loses one rider, and the score is divided by its number. A jumped bike is
+  // divided out as the number it carries (a 6 divides the score by 6); nothing is re-factorised.
   const before = s.factors;
+  const after = before.map((b) => ({ ...b }));
   for (const { bike, obstacle } of struck) {
-    const prime = before[bike].p;
-    s.score /= prime;
-    const lostBike = before[bike].e === 1;
-    events.push({ type: 'hit', prime, obstacle, score: s.score, lostBike });
+    const b = after[bike];
+    if (b.e <= 0) continue;
+    s.score /= b.p;
+    b.e--;
+    events.push({ type: 'hit', prime: b.p, obstacle, score: s.score, lostBike: b.e === 0 });
   }
+  s.score = Math.round(s.score);
 
   if (s.score <= 1) {
     s.score = 1;
@@ -675,8 +737,8 @@ function collide(s: SimState, t: Tuning, events: SimEvent[]): void {
   }
 
   // Survivors close ranks on the new lead bike, which stays in its own lane.
-  s.factors = factorise(s.score);
-  const newLeadWas = before.findIndex((f) => f.p === s.factors[0].p);
+  const newLeadWas = after.findIndex((b) => b.e > 0);
+  s.factors = after.filter((b) => b.e > 0);
   s.lead += s.facing * newLeadWas;
   s.leadX += s.facing * newLeadWas;
   s.prevLeadX = s.leadX;
@@ -710,13 +772,18 @@ function spawnRows(s: SimState, t: Tuning): void {
       const isRider = s.rows >= t.ridersFromRow && chance(s.rng, t.riderChance);
       const kind: ObstacleKind = isRider ? 'rider' : kindForLevel(level);
       const v = isRider ? range(s.rng, 7, 15) : 0;
+      // Staggered, but never back onto the stretch before this one began.
+      const d = Math.max(branches[0].d + 2, s.nextRowD + range(s.rng, -t.rowJitter, t.rowJitter));
+      const think = isRider ? range(s.rng, 0.5, 2.5) : 0;
+      // Nothing stands in a jump ramp's lane just before or after it (the numbers are drawn all the same,
+      // so the rest of a seeded run is unchanged).
+      if (nearRamp(s, t, lane, d, 0)) continue;
       s.obstacles.push({
         id: s.nextId++,
         kind,
         row: s.rows,
         lane,
-        // Staggered, but never back onto the stretch before this one began.
-        d: Math.max(branches[0].d + 2, s.nextRowD + range(s.rng, -t.rowJitter, t.rowJitter)),
+        d,
         level,
         size: sizeForLevel(level),
         passed: false,
@@ -724,7 +791,7 @@ function spawnRows(s: SimState, t: Tuning): void {
         targetV: v,
         targetLane: lane,
         signal: 0,
-        think: isRider ? range(s.rng, 0.5, 2.5) : 0,
+        think,
       });
     }
     s.rows++;
@@ -762,9 +829,9 @@ function moveRiders(s: SimState, t: Tuning): void {
     // Something stopped in its lane ahead? Swerve round it, or brake.
     const blocker = s.obstacles.find(
       (b) => b !== o && b.kind !== 'rider' && Math.abs(b.lane - o.targetLane) < 0.6 && b.d > o.d && b.d - o.d < 22,
-    );
+    ) ?? (nearRamp(s, t, o.targetLane, o.d + 22, 22) ? o : undefined);
     if (blocker && o.signal <= 0 && o.lane === o.targetLane) {
-      const dodge = freeLaneBeside(s, o);
+      const dodge = freeLaneBeside(s, o, t);
       if (dodge !== null && timeToReach > t.riderSignalTime + 0.6) {
         o.targetLane = dodge;
         o.signal = t.riderSignalTime * 0.6;
@@ -778,7 +845,7 @@ function moveRiders(s: SimState, t: Tuning): void {
       o.think = range(s.rng, 1.2, 3.2);
       const r = rand(s.rng);
       if (r < 0.45) {
-        const lane = freeLaneBeside(s, o);
+        const lane = freeLaneBeside(s, o, t);
         if (lane !== null && o.signal <= 0 && o.lane === o.targetLane && timeToReach > t.riderSignalTime + 1.0) {
           o.targetLane = lane;
           o.signal = t.riderSignalTime;
@@ -820,12 +887,13 @@ function lanesFor(s: SimState, o: Obstacle, ahead: number): RoadSegment {
 }
 
 /** A neighbouring lane on the road with nothing close by in it, or null. */
-function freeLaneBeside(s: SimState, o: Obstacle): number | null {
+function freeLaneBeside(s: SimState, o: Obstacle, t: Tuning): number | null {
   const options = shuffledLanes(s.rng, 2).map((i) => o.targetLane + (i === 0 ? -1 : 1));
   const here = lanesFor(s, o, 0);
   const soon = lanesFor(s, o, 45);
   for (const lane of options) {
     if (lane < Math.max(here.left, soon.left) || lane > Math.min(here.right, soon.right)) continue;
+    if (nearRamp(s, t, lane, o.d + 20, 30)) continue;
     const busy = s.obstacles.some(
       (b) => b !== o && Math.abs(b.d - o.d) < 14 && (Math.abs(b.lane - lane) < 0.6 || Math.abs(b.targetLane - lane) < 0.6),
     );
@@ -861,4 +929,93 @@ function shuffledLanes(rng: Rng, count: number): number[] {
     [lanes[i], lanes[j]] = [lanes[j], lanes[i]];
   }
   return lanes;
+}
+
+/** Is (lane, d) within a jump ramp's clear stretch of its own lane, widened by `margin` metres either way? */
+function nearRamp(s: SimState, t: Tuning, lane: number, d: number, margin: number): boolean {
+  return s.ramps.some((r) => Math.abs(lane - r.lane) < 0.6 && Math.abs(d - r.d) < t.rampClear + margin);
+}
+
+/** The score the bikes make: always the product of their numbers. */
+export function formationScore(bikes: readonly Factor[]): number {
+  return bikes.reduce((n, b) => n * Math.pow(b.p, b.e), 1);
+}
+
+/**
+ * Stand a jump ramp in a lane, d metres along, and clear its lane of anything
+ * standing just before or after it. Used by placeRamps, by tests and by the
+ * ?ramp=near switch.
+ */
+export function placeRamp(s: SimState, lane: number, d: number, t: Tuning = defaultTuning): Ramp {
+  const ramp: Ramp = { id: ++s.rampCount, lane, d, passed: false };
+  s.ramps.push(ramp);
+  s.ramps.sort((a, b) => a.d - b.d);
+  s.obstacles = s.obstacles.filter((o) => !(Math.abs(o.lane - lane) < 0.6 && Math.abs(o.d - d) <= t.rampClear + 2));
+  return ramp;
+}
+
+/**
+ * Where the next jump ramp may stand: the first distance from d that is clear of
+ * every fork's approach, its branches (one of which ramps between levels) and
+ * its merge. Infinity while the next fork is still to come and could be close.
+ */
+function rampAllowedFrom(s: SimState, t: Tuning, d: number): number {
+  for (const z of s.noRamp) if (d >= z.from && d <= z.to) return z.to + 1;
+  if (s.fork) return d < s.fork.d - t.rampForkClear ? d : Infinity;
+  if (t.forks && d >= s.nextForkD - t.rampForkClear) return Infinity;
+  return d;
+}
+
+/** Now and then, stand a jump ramp in a lane well ahead, before the obstacles there are planned. */
+function placeRamps(s: SimState, t: Tuning): void {
+  while (s.noRamp.length && s.noRamp[0].to < s.dist - 100) s.noRamp.shift();
+  if (!t.ramps) return;
+  const horizon = s.dist + t.spawnAhead + t.rampClear + 20;
+  while (s.nextRampD < horizon) {
+    const from = rampAllowedFrom(s, t, s.nextRampD);
+    if (from === Infinity) return; // wait until the fork ahead is planned and taken
+    if (from > s.nextRampD) {
+      s.nextRampD = from;
+      continue;
+    }
+    const road = roadAt(s, s.nextRampD);
+    const lane = road.left + Math.floor(rand(s.rampRng) * (road.right - road.left + 1));
+    placeRamp(s, lane, s.nextRampD, t);
+    s.nextRampD += range(s.rampRng, t.rampMinGap, t.rampMaxGap);
+  }
+}
+
+/**
+ * The bikes have reached a jump ramp: every bike in its lane jumps and lands
+ * one number higher (each rider of a pack too). Nothing is re-factorised: the
+ * bike keeps its new number until the next swipe. The score is the product of
+ * the bikes, so it changes at once, and the peak with it.
+ */
+function jumpRamps(s: SimState, t: Tuning, events: SimEvent[]): void {
+  s.factors.forEach((b, index) => {
+    if (!b.air) return;
+    b.air = Math.max(0, b.air - STEP);
+    if (b.air === 0) {
+      delete b.air;
+      events.push({ type: 'land', index });
+    }
+  });
+  for (const ramp of s.ramps) {
+    if (ramp.passed || ramp.d > s.dist) continue;
+    ramp.passed = true;
+    if (ramp.d < s.prevDist) continue;
+    const lanes = bikeLanes(s);
+    const jumped: { index: number; from: number; to: number; riders: number }[] = [];
+    s.factors.forEach((b, index) => {
+      if (Math.abs(lanes[index] - ramp.lane) >= 0.5 || b.air) return;
+      jumped.push({ index, from: b.p, to: b.p + 1, riders: b.e });
+      b.jumpedFrom ??= b.p;
+      b.p += 1;
+      b.air = t.rampAirTime;
+    });
+    if (!jumped.length) continue;
+    s.score = formationScore(s.factors);
+    s.peak = Math.max(s.peak, s.score);
+    events.push({ type: 'jump', ramp, bikes: jumped, score: s.score });
+  }
 }
