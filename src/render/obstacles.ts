@@ -353,7 +353,7 @@ interface HazardUniforms {
 }
 
 /** The hazard look, at \`look.hazard\` 1. */
-const HAZARD = {
+export const HAZARD = {
   /** bodies this much brighter (1 = twice as bright) */
   body: 1.0,
   /** the darkening toward the ground goes down to this, not 0.45 */
@@ -366,7 +366,7 @@ const HAZARD = {
   rim: 0.12, stripeGlow: 0.6,
   /** how much of the strips' and rim's light survives the fog */
   throughFog: 0.9,
-  /** this much taller, and this much wider where the lane allows */
+  /** this much taller (the garage frames by it too), and wider where the lane allows */
   taller: 0.3,
   /** drawn half-width at most this far from the lane's centre (main: 1.14; Ed: up to 5% out of a 2.4 m lane) */
   halfWidth: 1.26,
