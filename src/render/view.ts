@@ -790,7 +790,9 @@ export class View {
           || slot.pack.some((r) => r.old !== null || r.pop < 1 || r.leave >= 0);
         slot.calm = busy ? Math.max(0, slot.calm - dt * 6) : Math.min(1, slot.calm + dt * 1.5);
         const calm = slot.calm * slot.calm * (3 - 2 * slot.calm);
-        const drift = look.drift * this.t.laneWidth * calm * wander(this.driftTime, slot.phase);
+        // A pack drifts as one, and only half as far: its riders already sit to either side of the line.
+        const room = slot.power > 1 ? 0.5 : 1;
+        const drift = look.drift * room * this.t.laneWidth * calm * wander(this.driftTime, slot.phase);
         // Lean a touch into the drift, as into a lane change.
         if (dt > 0) driftLean = THREE.MathUtils.clamp(-((drift - slot.drift) / dt) * 0.15, -0.08, 0.08);
         slot.drift = drift;
