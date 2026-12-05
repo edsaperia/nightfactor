@@ -4,13 +4,13 @@
  */
 import * as THREE from 'three';
 import { makeRng, pick, range, chance } from '../sim/rng';
-import type { AuxRoad, Fork, RoadSegment } from '../sim/sim';
+import { forkBranches, type AuxRoad, type Fork, type RoadSegment } from '../sim/sim';
 import type { Tuning } from '../sim/tuning';
 import { applyBend, BEND_START } from './bend';
 import { makeSigns, type SignSet } from './signs';
 import { currentPalette, hexNum, paletteVersion } from './colors';
 import { City } from './city';
-import { roadElevation, sideRoadElevation } from './elevation';
+import { RAMP_LENGTH, RAMP_START, roadElevation, sideRoadElevation } from './elevation';
 import { itemHash, itemSigned, lampGlow, lampLook, MARKING_GLSL, NEON_GLSL, placeRecycled } from './uneven';
 
 /** Things on this layer are left out of the wet-road reflection (the road itself, light patches, labels). */
@@ -100,6 +100,10 @@ const GANTRY_HEIGHT = 9.5;
 const LAMP_JITTER = 0.28;
 const GANTRY_JITTER = 0.2;
 const BRIDGE_HEIGHT = 24;
+/** Side roads drawn at once: at a fork, the other branch and both branches' joining roads. */
+const SIDE_ROADS = 3;
+/** seconds the street furniture beyond a fork takes to move to the other branch's level when the bikes line up for it */
+const FURNITURE_GLIDE = 0.6;
 
 /** Soft round blob used for every fake pool of light and glow. */
 export function makeGlowTexture(): THREE.Texture {
@@ -258,7 +262,7 @@ interface LampPart {
 export class World {
   readonly group = new THREE.Group();
   private roadTex: THREE.Texture;
-  /** the road you are on, then two side roads */
+  /** the road you are on, then the side roads */
   private strips: Strip[] = [];
   /** where the hatched wedge before the next fork is painted: x of the dividing line, and how far along */
   private gore = { uGore: { value: new THREE.Vector2(0, -1e6) } };
@@ -530,7 +534,7 @@ export class World {
       }
       return { data, edges, seam, meshes, seamEnd };
     };
-    this.strips = [buildStrip(true), buildStrip(false), buildStrip(false)];
+    this.strips = [buildStrip(true), ...Array.from({ length: SIDE_ROADS }, () => buildStrip(false))];
 
     // Streetlights: bright lamp heads and painted pools of light. Only a few
     // real lights exist, and they hop between the nearest lamps.
@@ -779,12 +783,56 @@ export class World {
   laneOrigin = 0;
 
   /**
+   * Beyond a fork, the lamps, gantries and footbridges stand on the branch the bikes are lined up for.
+   * When they line up for the other one, the furniture glides to its level instead of jumping there.
+   * `w` is how far it has gone towards the right-hand branch (0 left, 1 right); kept past the fork until it arrives.
+   */
+  private furniture: { fork: Fork; w: number } | null = null;
+  private lastUpdate = -1;
+
+  /** The street furniture's height D metres along (relative to the bikes), gliding between a fork's branches. */
+  private furnitureLift(view: { road: readonly RoadSegment[]; aux: readonly AuxRoad[]; fork: Fork | null }, here: number, now: number): (D: number) => number {
+    const lift = (D: number) => roadElevation(view.road, D, view.aux) - here;
+    const dt = this.lastUpdate < 0 ? 0 : Math.min(0.1, Math.max(0, now - this.lastUpdate));
+    this.lastUpdate = now;
+    let g = this.furniture;
+    const fork = view.fork ?? g?.fork;
+    if (!fork) return lift;
+    // Which branch the road (as drawn) takes: the one lined up for, or the one taken.
+    const mine = view.road.find((r) => r.d === fork.d);
+    if (!mine) {
+      this.furniture = null;
+      return lift;
+    }
+    const target = mine.left === fork.left ? 0 : 1;
+    if (!g || g.fork.d !== fork.d) g = this.furniture = { fork, w: target };
+    g.w = target > g.w ? Math.min(target, g.w + dt / FURNITURE_GLIDE) : Math.max(target, g.w - dt / FURNITURE_GLIDE);
+    if (g.w === target && !view.fork) {
+      this.furniture = null;
+      return lift;
+    }
+    if (g.w === target) return lift;
+    const before = view.road.filter((r) => r.d < fork.d);
+    const b = forkBranches(fork);
+    const onLeft = [...before, b.left.road, b.left.joined];
+    const onRight = [...before, b.right.road, b.right.joined];
+    const w = THREE.MathUtils.smoothstep(g.w, 0, 1);
+    const f = fork;
+    return (D: number) => {
+      if (D <= f.d) return lift(D);
+      return roadElevation(onLeft, D, view.aux) * (1 - w) + roadElevation(onRight, D, view.aux) * w - here;
+    };
+  }
+
+  /**
    * Everything is drawn relative to the bikes, which stay at height zero: when
    * your road climbs, the ground and the other roads sink away beneath it.
    */
   update(dist: number, view: { road: readonly RoadSegment[]; aux: readonly AuxRoad[]; fork: Fork | null }): void {
     const here = roadElevation(view.road, dist, view.aux);
     const lift = (D: number) => roadElevation(view.road, D, view.aux) - here;
+    const now = performance.now() / 1000;
+    const standLift = this.furnitureLift(view, here, now);
     // The road you are on, changing width where it forks and merges, and climbing or dropping on ramps.
     // Just after a fork there is no barrier between your branch and the other. A road coming in to merge
     // stays behind your barrier until the merge opens, where the barrier slopes down to the road.
@@ -799,7 +847,12 @@ export class World {
       return { left: seg.left, right: seg.right, rise: lift(D), drift: 0, open };
     });
     const main = this.strips[0];
-    const joining = view.aux.find((a) => a.kind === 'join' && a.d > dist - EDGE_BEHIND);
+    // The road that merges into yours (at a fork both branches' joining roads are drawn): it ends where your road widens over it.
+    const joining = view.aux.find((a) => {
+      if (a.kind !== 'join' || a.d <= dist - EDGE_BEHIND) return false;
+      const wide = view.road.find((r) => r.d === a.d);
+      return !!wide && wide.level === a.level && a.left >= wide.left && a.right <= wide.right;
+    });
     main.seam.uSeam.value.set(joining ? joining.side : 0, joining ? joining.d : -1e6);
     if (main.seamEnd && joining) {
       main.seamEnd.barrier.position.x = joining.side * 0.25;
@@ -807,23 +860,31 @@ export class World {
       const color = (main.seamEnd.strip.material as THREE.MeshBasicMaterial).color;
       color.set(joining.side < 0 ? cityLight().left : cityLight().right).multiplyScalar(1.1);
     }
-    // Up to two side roads in view: a branch climbing away, a road coming down to merge.
+    // The side roads in view: at a fork, the other branch climbing or dropping away, and each branch's road coming in to merge.
     const from = dist - EDGE_BEHIND;
     const to = dist + EDGE_SPAN;
     const inView = view.aux.filter((a) => (a.kind === 'split' ? a.d < to && a.d + EDGE_SPAN > from : a.d > from && a.d - EDGE_SPAN < to));
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < SIDE_ROADS; i++) {
       const a = inView[i];
-      this.strips[i + 1].seam.uSeam.value.set(a?.kind === 'join' ? -a.side : 0, a?.kind === 'join' ? a.d : -1e6);
-      this.bake(this.strips[i + 1], dist, (D) => {
-        if (!a) return null;
+      const strip = this.strips[i + 1];
+      // An unused strip is not drawn at all.
+      for (const m of strip.meshes) m.visible = !!a;
+      if (!a) continue;
+      strip.seam.uSeam.value.set(a.kind === 'join' ? -a.side : 0, a.kind === 'join' ? a.d : -1e6);
+      this.bake(strip, dist, (D) => {
         const x = a.kind === 'split' ? D - a.d : a.d - D;
         if (x < 0) return null;
+        // A joining road on the level the road arrived at its fork begins only where the ramp branch has left
+        // that level: before then that level is taken by your road, and its barrier would stand in your lanes.
+        if (a.kind === 'join' && a.fork && a.level === a.fork.level && D < a.fork.d + RAMP_START + RAMP_LENGTH / 2) return null;
+        // A branch widens where its own joining road has merged into it.
+        const wide = a.kind === 'split' && a.joined && D >= a.joined.d ? a.joined : a;
         // A branch parts from yours by height alone; a merging road slides in from the side on your level.
         const drift = a.kind === 'join' ? joinDrift(x) * a.side : 0;
         // Its barrier on the side nearest your road is left off while the two run together.
         const beside = a.kind === 'split' ? x < OPEN_AFTER_FORK : x < JOIN_OPEN;
         const open = beside ? (a.side < 0 ? 2 : 1) : 0;
-        return { left: a.left, right: a.right, rise: sideRoadElevation(a, D) - here, drift, open };
+        return { left: wide.left, right: wide.right, rise: sideRoadElevation(a, D) - here, drift, open };
       });
     }
     const centre = (this.laneCount - 1) / 2 + this.laneOrigin;
@@ -833,7 +894,6 @@ export class World {
     this.roadTex.offset.y = (dist / ROAD_TILE) % 1;
 
     const uneven = this.uneven.uUneven.value;
-    const now = performance.now() / 1000;
     // How bright each lamp in view is, by its item number, for the real lights below.
     const lampBright = new Map<number, number>();
     for (let i = 0; i < this.lamps.length; i++) {
@@ -841,8 +901,8 @@ export class World {
       const { z, item } = placeRecycled(i, LAMP_SPACING, LAMP_COUNT, dist, LAMP_SPACING, uneven, -LAMP_JITTER, LAMP_JITTER, 1);
       lampBright.set(item, this.dressLamp(this.lampParts[i], item, uneven, now));
       // Lamps stand on the road, wherever it goes; a pier holds it up when it is off the ground.
-      this.lamps[i].position.set(0, lift(dist - z), z);
-      const height = roadElevation(view.road, dist - z, view.aux);
+      this.lamps[i].position.set(0, standLift(dist - z), z);
+      const height = standLift(dist - z) + here;
       const pier = this.piers[i];
       pier.visible = height > 1;
       pier.position.y = -0.4;
@@ -856,7 +916,7 @@ export class World {
     for (let i = 0; i < STREET_LIGHTS; i++) {
       const light = this.streetLights[i];
       const { z, base, item } = placeRecycled(i, LAMP_SPACING, STREET_LIGHTS, dist, LAMP_SPACING, uneven, -LAMP_JITTER, LAMP_JITTER, 1);
-      light.position.set(0, LAMP_HEIGHT - 1 + lift(dist - z), z);
+      light.position.set(0, LAMP_HEIGHT - 1 + standLift(dist - z), z);
       const fadeIn = THREE.MathUtils.smoothstep(base, LAMP_SPACING - lampSpan, LAMP_SPACING - lampSpan + 26);
       const fadeOut = 1 - THREE.MathUtils.smoothstep(base, LAMP_SPACING - 16, LAMP_SPACING);
       light.intensity = 85 * fadeIn * fadeOut * (lampBright.get(item) ?? 1);
@@ -866,14 +926,14 @@ export class World {
     for (let i = 0; i < this.gantries.length; i++) {
       // Nudged only nearer, never further: one nudged past the wrap point would vanish while still in view.
       const { z: gz, item } = placeRecycled(i, GANTRY_SPACING, GANTRY_COUNT, dist, 40, uneven, -GANTRY_JITTER, 0, 2);
-      this.gantries[i].position.set(0, lift(dist - gz), gz);
+      this.gantries[i].position.set(0, standLift(dist - gz), gz);
       this.dressGantry(i, item, uneven, now);
     }
     for (let i = 0; i < this.skybridges.length; i++) {
       const { z: bz, item } = placeRecycled(i, GANTRY_SPACING, GANTRY_COUNT, dist + GANTRY_SPACING / 2, 40, uneven, -GANTRY_JITTER, 0, 3);
       // Not every footbridge was built at the same height, or quite square to the road.
       const bridge = this.skybridges[i];
-      bridge.position.set(0, lift(dist - bz) - itemHash(item, 31) * 2.5 * uneven, bz);
+      bridge.position.set(0, standLift(dist - bz) - itemHash(item, 31) * 2.5 * uneven, bz);
       bridge.rotation.y = itemSigned(item, 32) * 0.05 * uneven;
     }
     this.signs.time.value = performance.now() / 1000;
