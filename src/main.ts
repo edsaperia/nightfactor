@@ -117,6 +117,15 @@ let acc = 0;
 let freeze = 0;
 /** seconds of slow motion left after a wipeout */
 let slowMo = 0;
+/** the slowest it gets (fraction of full speed), and how long the return to full speed takes */
+let slowFloor = 0.25;
+let slowRamp = 0.5;
+function slow(seconds: number, floor: number): void {
+  if (seconds < slowMo) return;
+  slowMo = seconds;
+  slowFloor = floor;
+  slowRamp = seconds * 0.7;
+}
 function frame(now: number): void {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
@@ -126,7 +135,8 @@ function frame(now: number): void {
     gameDt = 0;
   } else if (slowMo > 0) {
     slowMo -= dt;
-    gameDt = dt * (0.25 + 0.75 * (1 - Math.min(1, slowMo / 0.5)));
+    // Deepest at the moment of impact, easing back to full speed over the last part.
+    gameDt = dt * (slowFloor + (1 - slowFloor) * (1 - Math.min(1, Math.max(0, slowMo) / slowRamp)));
   }
   acc += gameDt;
   while (acc >= STEP) {
@@ -138,11 +148,17 @@ function frame(now: number): void {
     hud.handle(events, state);
     audio.handle(events, state);
     for (const e of events) {
-      if (e.type === 'smash') freeze = Math.max(freeze, 0.04);
-      else if (e.type === 'hit') freeze = Math.max(freeze, 0.08);
-      else if (e.type === 'crash') {
+      if (e.type === 'smash') {
+        // A beat of stillness, then the wreckage flies in slow motion. Bigger things, longer.
+        freeze = Math.max(freeze, 0.05 + 0.03 * e.obstacle.size);
+        slow(0.28 + 0.14 * e.obstacle.size, 0.3);
+      } else if (e.type === 'hit') {
+        freeze = Math.max(freeze, 0.12);
+        slow(0.7, 0.22);
+      } else if (e.type === 'crash') {
         crashedAt = state.time;
-        slowMo = 1.4;
+        freeze = Math.max(freeze, 0.16);
+        slow(2.0, 0.16);
       }
     }
     acc -= STEP;

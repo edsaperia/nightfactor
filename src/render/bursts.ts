@@ -27,7 +27,7 @@ interface Ring {
   size: number;
 }
 
-const SHARDS = 96;
+const SHARDS = 220;
 
 export class Bursts {
   readonly group = new THREE.Group();

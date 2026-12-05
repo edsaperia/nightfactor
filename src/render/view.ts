@@ -291,18 +291,25 @@ export class View {
       else if (e.type === 'nearMiss') this.fovKick = Math.max(this.fovKick, 1.2);
       else if (e.type === 'transform') this.fovKick = Math.max(this.fovKick, 2.5);
       else if (e.type === 'smash') {
-        this.shake = Math.max(this.shake, 0.3);
-        this.fovKick = Math.max(this.fovKick, 3);
+        const big = e.obstacle.size;
+        this.shake = Math.max(this.shake, 0.5 + 0.22 * big);
+        this.fovKick = Math.max(this.fovKick, 4 + 2 * big);
         const x = this.laneToX(e.obstacle.lane);
         const c = WRECKAGE;
-        const big = e.obstacle.size;
-        this.bursts.spawn(x, 1.2, e.obstacle.d, c, 7 * big, 0.32);
-        this.bursts.ring(x, e.obstacle.d, c, 6 * big);
-        this.bursts.debris(x, 0.6, e.obstacle.d, c, Math.round(10 * big), state.speed, 0.13 * big);
+        const mine = primeColor(e.prime);
+        // A flash, a pillar of fire, two shock rings, and wreckage thrown forward with the bikes.
+        this.bursts.spawn(x, 1.2, e.obstacle.d, c, 11 * big, 0.4);
+        this.bursts.spawn(x, 1.0, e.obstacle.d, mine, 7 * big, 0.3, { follow: true });
+        this.bursts.spawn(x, 2.0, e.obstacle.d, c, 5 * big, 0.55, { tall: 2.4 });
+        this.bursts.ring(x, e.obstacle.d, c, 9 * big);
+        this.bursts.ring(x, e.obstacle.d, mine, 5 * big, 0.3);
+        this.bursts.debris(x, 0.8, e.obstacle.d, c, Math.round(26 * big), state.speed * 1.15, 0.16 * big);
+        this.bursts.debris(x, 1.4, e.obstacle.d, mine, Math.round(8 * big), state.speed * 0.8, 0.09 * big);
         // An enemy rider you ram goes down and slides.
         this.wipeOutRider(e.obstacle, state.speed * 0.8, state);
       } else if (e.type === 'hit') {
-        this.shake = Math.max(this.shake, 0.6);
+        this.shake = Math.max(this.shake, 1.0);
+        this.fovKick = Math.max(this.fovKick, 5);
         this.hitPrimes.add(e.prime);
         if (e.lostBike) this.lostPrimes.add(e.prime);
         // A rider that hits you goes down too.
@@ -310,12 +317,21 @@ export class View {
         const slot = this.slots.find((s) => s.prime === e.prime);
         const x = slot ? slot.x : this.laneToX(e.obstacle.lane);
         const c = primeColor(e.prime);
-        this.bursts.spawn(x, 1.0, e.obstacle.d, c, e.lostBike ? 7 : 5, 0.4);
-        this.bursts.ring(x, e.obstacle.d, c, e.lostBike ? 6 : 4, 0.5);
-        this.bursts.debris(x, 0.8, e.obstacle.d, c, e.lostBike ? 14 : 6, state.speed * 0.5, 0.13);
+        this.bursts.spawn(x, 1.0, e.obstacle.d, c, e.lostBike ? 12 : 9, 0.5);
+        this.bursts.spawn(x, 1.6, e.obstacle.d, WRECKAGE, 6, 0.6, { tall: 2.2 });
+        this.bursts.ring(x, e.obstacle.d, c, e.lostBike ? 10 : 7, 0.55);
+        this.bursts.ring(x, e.obstacle.d, WRECKAGE, 5, 0.35);
+        this.bursts.debris(x, 0.8, e.obstacle.d, c, e.lostBike ? 30 : 18, state.speed * 0.6, 0.15);
+        this.bursts.debris(x, 0.6, e.obstacle.d, WRECKAGE, 14, state.speed * 0.9, 0.12);
       } else if (e.type === 'crash') {
-        this.shake = 0.9;
+        this.shake = 1.5;
         this.crashTime = state.time;
+        // The end of the run goes up in one big blast.
+        const x = this.laneToX(state.leadX);
+        this.bursts.spawn(x, 1.5, state.dist, WRECKAGE, 20, 0.8);
+        this.bursts.spawn(x, 2.5, state.dist, WRECKAGE, 9, 1.0, { tall: 3 });
+        this.bursts.ring(x, state.dist, WRECKAGE, 16, 0.8);
+        this.bursts.debris(x, 1.0, state.dist, WRECKAGE, 50, state.speed * 0.7, 0.2);
       }
     }
   }
@@ -751,7 +767,7 @@ export class View {
     this.packDepth += (deepest - this.packDepth) * Math.min(1, dt * 4);
     const camZ = THREE.MathUtils.lerp(5.4, 8.0, tall) - speedK * 0.9 + wide + this.packDepth * 1.1;
     this.shake = Math.max(0, this.shake - dt * 1.8);
-    const s = this.shake * this.shake * look.shake;
+    const s = Math.min(1.6, this.shake * this.shake) * look.shake;
     const sx = (Math.random() - 0.5) * s;
     const sy = (Math.random() - 0.5) * s;
     // After a wipeout the camera drifts up and round to look at the wreckage.

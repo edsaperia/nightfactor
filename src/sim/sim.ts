@@ -33,6 +33,9 @@ export const OBSTACLE_LADDER: ObstacleKind[] = [
 ];
 
 /** Size of each kind, metres: half length along the road, half width, and height. */
+/** Everything on the road is built this much larger than its listed shape (enemy riders excepted). */
+export const OBSTACLE_SCALE = 1.25;
+
 export const OBSTACLE_SHAPE: Record<ObstacleKind, { halfLength: number; halfWidth: number; height: number }> = {
   cone: { halfLength: 0.25, halfWidth: 0.25, height: 0.7 },
   tyres: { halfLength: 0.4, halfWidth: 0.4, height: 0.75 },
@@ -597,7 +600,7 @@ function collide(s: SimState, t: Tuning, events: SimEvent[]): void {
     if (o.passed) continue;
     const along = o.d - s.dist;
     const shape = OBSTACLE_SHAPE[o.kind];
-    const reach = t.bikeHalfLength + shape.halfLength;
+    const reach = t.bikeHalfLength + shape.halfLength * (o.kind === 'rider' ? 1 : OBSTACLE_SCALE);
     const width = (t.bikeHalfWidth + Math.min(t.laneWidth * 0.46, shape.halfWidth)) / t.laneWidth;
     if (Math.abs(along) < reach) {
       const bike = lanes.findIndex((lane) => Math.abs(o.lane - lane) < width);

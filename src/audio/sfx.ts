@@ -48,23 +48,55 @@ export class Sfx {
     src.stop(t + length + 0.02);
   }
 
-  /** Ploughing through something smaller than you. Bigger things thump lower. */
+  /** A burst of noise that starts a little later (for the tail of a crash). */
+  private later(delay: number, fn: () => void): void {
+    const ctx = this.ctx;
+    if (delay <= 0 || !('setTimeout' in globalThis) || ctx instanceof OfflineAudioContext) fn();
+    else setTimeout(fn, delay * 1000);
+  }
+
+  /** Bits of metal ringing as they land: a few short, high, resonant pings. */
+  private clatter(count: number, spread: number, level: number): void {
+    for (let i = 0; i < count; i++) {
+      const f = 1400 + Math.random() * 3800;
+      this.tone('triangle', f, f * 0.82, 0.05 + Math.random() * 0.09, level * (0.5 + Math.random() * 0.5), 0.05 + Math.random() * spread);
+    }
+  }
+
+  /** Ploughing through something smaller than you. Bigger things boom lower and longer. */
   smash(size: number): void {
-    this.burst(0.28, 5200, 300, 'lowpass', 0.8);
-    this.tone('sine', 150 / size, 38, 0.3, 0.9);
-    this.tone('square', 900, 120, 0.09, 0.15);
+    // The crack of impact, the body of the thing breaking, and a boom underneath.
+    this.burst(0.05, 9000, 2500, 'highpass', 0.9);
+    this.burst(0.35 + 0.15 * size, 6500, 220, 'lowpass', 1.0);
+    this.burst(0.22, 2400, 700, 'bandpass', 0.6, 6);
+    this.tone('sine', 170 / size, 30, 0.45 + 0.15 * size, 1.0);
+    this.tone('square', 1100, 90, 0.1, 0.2);
+    this.clatter(Math.round(3 + 3 * size), 0.35, 0.12);
   }
 
-  /** Losing armour or a bike. */
+  /** Losing a bike: a hard metal crunch, a falling scream, and the pieces scattering. */
   hit(lostBike: boolean): void {
-    this.burst(lostBike ? 0.5 : 0.3, 3000, 180, 'lowpass', 0.8);
-    this.tone('sawtooth', lostBike ? 520 : 380, 55, lostBike ? 0.5 : 0.28, 0.5);
+    this.burst(0.06, 8000, 2000, 'highpass', 1.0);
+    this.burst(lostBike ? 0.7 : 0.45, 3600, 140, 'lowpass', 1.0);
+    this.burst(0.3, 1800, 500, 'bandpass', 0.7, 8);
+    this.tone('sawtooth', lostBike ? 620 : 420, 45, lostBike ? 0.6 : 0.35, 0.55);
+    this.tone('sine', 110, 28, 0.5, 0.9);
+    this.clatter(lostBike ? 9 : 5, 0.6, 0.14);
   }
 
+  /** The end of the run: an explosion, then tyres and wreckage sliding to a stop. */
   wipeout(): void {
-    this.burst(1.3, 4000, 80, 'lowpass', 0.9);
-    this.tone('sawtooth', 300, 28, 1.2, 0.6);
-    this.tone('sine', 90, 30, 0.9, 0.9);
+    this.burst(0.08, 9000, 1500, 'highpass', 1.0);
+    this.burst(1.8, 5000, 60, 'lowpass', 1.0);
+    this.tone('sine', 120, 22, 1.4, 1.0);
+    this.tone('sawtooth', 340, 26, 1.3, 0.55);
+    this.clatter(14, 1.2, 0.14);
+    // A second, duller thump as the wreck comes down, and a long scrape.
+    this.later(0.35, () => {
+      this.burst(0.5, 1800, 90, 'lowpass', 0.8);
+      this.tone('sine', 80, 26, 0.6, 0.8);
+    });
+    this.later(0.5, () => this.burst(1.4, 2600, 900, 'bandpass', 0.35, 4));
   }
 
   /** Score change: a two-note blip, rising for +1 and falling for -1. */

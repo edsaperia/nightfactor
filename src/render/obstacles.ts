@@ -9,7 +9,7 @@
  * and reused, and a handful of real lights follow whatever is nearest.
  */
 import * as THREE from 'three';
-import { obstacleHeight, OBSTACLE_SHAPE, stackHeight, type Obstacle, type ObstacleKind } from '../sim/sim';
+import { obstacleHeight, OBSTACLE_SCALE, OBSTACLE_SHAPE, stackHeight, type Obstacle, type ObstacleKind } from '../sim/sim';
 import { makeRng, pick, range } from '../sim/rng';
 import { generateBike, type Bike } from './bike';
 import { primeColor, primeTier } from './colors';
@@ -657,6 +657,8 @@ export class Obstacles {
       this.setLevel(v, o.level);
       const at = place(o);
       v.group.position.set(at.x, at.y, -(o.d - dist));
+      // Built large, but never wider than its lane.
+      if (o.kind !== 'rider') v.group.scale.set(Math.min(OBSTACLE_SCALE, 1.14 / OBSTACLE_SHAPE[o.kind].halfWidth), OBSTACLE_SCALE, OBSTACLE_SCALE);
       const flicker = v.flickers ? 0.85 + 0.15 * Math.sin(t * 13 + v.phase) * Math.sin(t * 7.3 + v.phase * 2) : 1;
       v.glow.scale.setScalar(5 * flicker);
       v.pool.scale.setScalar(flicker);

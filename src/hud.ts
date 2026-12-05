@@ -96,7 +96,9 @@ export class Hud {
         this.showCrash(state);
         this.flashScreen(0.7, '#ffb060');
       } else if (e.type === 'hit') {
-        this.flashScreen(0.3, '#ff3050');
+        this.flashScreen(0.45, '#ff3050');
+      } else if (e.type === 'smash') {
+        this.flashScreen(0.12 + 0.06 * e.obstacle.size, '#fff2d0');
       }
     }
   }
