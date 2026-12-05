@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LEVEL_HEIGHT, RAMP_LENGTH, roadElevation } from '../src/render/elevation';
-import { createState, roadView, step, STEP, type AuxRoad, type Intent, type RoadSegment, type SimState } from '../src/sim/sim';
+import { createState, roadView, step, type AuxRoad, type Intent, type RoadSegment, type SimState } from '../src/sim/sim';
 import { tuning } from '../src/sim/tuning';
 
 /** The steepest a ramp gets (rise over run): a smoothstep over RAMP_LENGTH peaks at 1.5 times its mean slope. */
@@ -94,6 +94,5 @@ describe('road height', () => {
     expect(ups).toBeGreaterThanOrEqual(2);
     expect(downs).toBeGreaterThanOrEqual(2);
     expect(worst).toBeGreaterThan(0.5); // the ramps were really climbed, at close to their steepest
-    expect(STEP).toBeGreaterThan(0);
   });
 });
