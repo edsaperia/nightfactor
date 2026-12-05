@@ -115,7 +115,7 @@ export function setHologram(sprite: THREE.Sprite, text: string, color: THREE.Col
   const tex = hologramTexture(text, color);
   if (mat.map !== tex) {
     mat.map = tex;
-    mat.color.setRGB(1.25, 1.25, 1.25);
+    mat.color.setRGB(1.8, 1.8, 1.8);
     mat.needsUpdate = true;
   }
 }

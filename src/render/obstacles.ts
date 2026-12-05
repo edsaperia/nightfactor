@@ -566,8 +566,8 @@ export class Obstacles {
    */
   private placeLabel(v: Visual, top: number): void {
     const tall = top > 4.2;
-    v.label.position.set(0, tall ? 4.9 : top + 1.5, tall ? OBSTACLE_SHAPE[v.kind].halfLength + 0.5 : 0);
-    v.label.scale.set(tall ? 5.6 : 3.8, tall ? 2.8 : 1.9, 1);
+    v.label.position.set(0, tall ? 5.2 : top + 1.8, tall ? OBSTACLE_SHAPE[v.kind].halfLength + 0.5 : 0);
+    v.label.scale.set(tall ? 6.8 : 5, tall ? 3.4 : 2.5, 1);
   }
 
   private takeBike(prime: number): Bike {

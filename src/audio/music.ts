@@ -3,9 +3,12 @@
  * Nothing is recorded; every note is scheduled a moment before it sounds.
  *
  * 108 beats a minute, in A minor. Two eight-bar sections (A and B) over a
- * growling bass, four-on-the-floor drums, a quiet pulse, a pad, and a slow
- * lead line that glides from note to note. The bass, pad and pulse duck on
- * every kick drum, which gives the pump.
+ * growling bass, four-on-the-floor drums, a quiet pulse and a pad. The bass,
+ * pad and pulse duck on every kick drum, which gives the pump.
+ *
+ * The melody is made up as it goes: a short hook of two to four stabbed
+ * notes, repeated with bars of silence between, bent a little each time
+ * round and now and then swapped for a new one. No two runs hear the same.
  *
  * It only needs a BaseAudioContext, so the same code can be rendered offline
  * to check it.
@@ -29,52 +32,56 @@ const Dm: Chord = { root: 26, tones: [0, 3, 7] };
 const G: Chord = { root: 31, tones: [0, 4, 7] };
 const Em: Chord = { root: 28, tones: [0, 3, 7] };
 
-/** [step within the bar, MIDI note, length in steps] */
-type Note = [number, number, number];
-
 interface Section {
   chords: Chord[];
-  /** the melody: long notes, a bar or two at a time */
-  lead: Note[][];
 }
 
-const A: Section = {
-  chords: [Am, Am, F, F, Dm, Dm, Em, Em],
-  lead: [
-    [[0, 64, 12], [12, 62, 4]],
-    [[0, 60, 16]],
-    [[0, 57, 8], [8, 60, 8]],
-    [[0, 65, 12], [12, 64, 4]],
-    [[0, 62, 16]],
-    [[0, 65, 8], [8, 62, 8]],
-    [[0, 59, 12], [12, 62, 4]],
-    [[0, 64, 16]],
-  ],
-};
+const A: Section = { chords: [Am, Am, F, F, Dm, Dm, Em, Em] };
+const B: Section = { chords: [F, F, G, G, Am, Am, Em, Em] };
 
-const B: Section = {
-  chords: [F, F, G, G, Am, Am, Em, Em],
-  lead: [
-    [[0, 69, 16]],
-    [[0, 67, 8], [8, 65, 8]],
-    [[0, 71, 12], [12, 69, 4]],
-    [[0, 67, 16]],
-    [[0, 72, 12], [12, 71, 4]],
-    [[0, 69, 16]],
-    [[0, 67, 8], [8, 64, 8]],
-    [[0, 59, 16]],
-  ],
-};
+// --- The melody generator -----------------------------------------------------
+
+/** A minor pentatonic across the lead's range, low to high (MIDI). */
+const SCALE: number[] = [];
+for (let m = 55; m <= 79; m++) if ([9, 0, 2, 4, 7].includes(m % 12)) SCALE.push(m);
+
+/** Where a hook's notes fall in the bar, in sixteenths: syncopated, and over in half a bar or so. */
+const RHYTHMS = [[0, 3, 6], [0, 3], [0, 2, 3], [0, 3, 6, 8], [0, 4, 6], [0, 6], [0, 2, 6], [0, 3, 4, 6], [2, 3, 6]];
+/** Which bars of an eight-bar section the hook plays in ('v' = with its ending changed). The rest is space. */
+const PLANS = ['m.m.m.v.', 'm.m.mm..', 'mm..mv..', 'm...m.v.', 'm.m.m.m.', '..m.m.v.'];
+
+interface Hook {
+  rhythm: number[];
+  /** each note as steps of the scale away from the bar's anchor note */
+  shape: number[];
+  /** the note the hook sits around */
+  home: number;
+  plan: string;
+}
+
+function makeHook(rnd: () => number): Hook {
+  const pick = <T>(list: T[]) => list[Math.floor(rnd() * list.length)];
+  const rhythm = pick(RHYTHMS);
+  // Small moves, with plenty of repeated notes: a hook, not a tune.
+  const shape = [0];
+  for (let i = 1; i < rhythm.length; i++) shape.push(shape[i - 1] + pick([0, 0, 0, 1, -1, 1, -1, 2, -2]));
+  return { rhythm, shape, home: pick([60, 62, 64, 67, 69]), plan: pick(PLANS) };
+}
+
+/** The same hook, slightly changed: a new ending, a new register, or a new place in the section. */
+function varyHook(h: Hook, rnd: () => number): Hook {
+  const pick = <T>(list: T[]) => list[Math.floor(rnd() * list.length)];
+  const next: Hook = { ...h, shape: [...h.shape] };
+  const what = rnd();
+  if (what < 0.4) next.shape[next.shape.length - 1] += pick([-2, -1, 1, 2]);
+  else if (what < 0.65) next.home = Math.max(57, Math.min(72, h.home + pick([-5, -3, 3, 5])));
+  else if (what < 0.85) next.plan = pick(PLANS);
+  else next.rhythm = pick(RHYTHMS.filter((r) => r.length === h.rhythm.length));
+  return next;
+}
 
 /** The song: a four-bar intro, then these sections round and round. */
-const FORM: { section: Section; lead: boolean }[] = [
-  { section: A, lead: false },
-  { section: A, lead: true },
-  { section: B, lead: true },
-  { section: A, lead: true },
-  { section: B, lead: true },
-  { section: B, lead: false },
-];
+const FORM: Section[] = [A, A, B, A, B, B];
 const INTRO_BARS = 4;
 
 /** Where the bass hits in a bar: [step, length in steps]. Long, then stabs. */
@@ -212,7 +219,7 @@ export class Music {
     const songBar = Math.max(0, bar - INTRO_BARS);
     const part = FORM[Math.floor(songBar / 8) % FORM.length];
     const inSection = songBar % 8;
-    const chord = intro ? Am : part.section.chords[inSection];
+    const chord = intro ? Am : part.chords[inSection];
     const firstTime = songBar < 8;
 
     this.pad(chord, t, BAR, intro ? 1.6 : 1);
@@ -234,7 +241,7 @@ export class Music {
     for (let s = 2; s < 16; s += 4) this.hat(t + s * STEP, 0.4 + 0.2 * this.energy, s === 14 && inSection % 4 === 3);
     if (!firstTime) for (let s = 0; s < 16; s += 4) this.hat(t + s * STEP, 0.12);
     this.bass(chord, t, inSection % 2 === 1);
-    if (part.lead) this.lead(part.section.lead[inSection], t);
+    this.melody(songBar, chord, t);
     if (inSection === 7 && Math.floor(songBar / 8) % 2 === 1) this.fill(t);
   }
 
@@ -437,50 +444,85 @@ export class Music {
     }
   }
 
+  private seed = (Math.random() * 0xffffffff) >>> 0;
+  private rnd = (): number => {
+    this.seed = (this.seed + 0x6d2b79f5) >>> 0;
+    let x = this.seed;
+    x = Math.imul(x ^ (x >>> 15), x | 1);
+    x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
+    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+  };
+  private hook: Hook | null = null;
+
   /**
-   * The melody for one bar: one voice that glides from note to note instead
-   * of re-striking, dark and slow, with vibrato growing on the held notes.
+   * The melody for one bar. Each eight-bar section has one hook: it plays in
+   * some bars and leaves the others empty, landing on a note of that bar's
+   * chord. Each new section keeps the hook with a small change, or, less
+   * often, starts a new one; the first section, and the odd one later, has none.
    */
-  private lead(notes: Note[], t: number): void {
-    if (!notes.length) return;
+  private melody(songBar: number, chord: Chord, t: number): void {
+    const inSection = songBar % 8;
+    if (inSection === 0) {
+      if (songBar < 8) this.hook = null;
+      else if (!this.hook) this.hook = makeHook(this.rnd);
+      else {
+        const roll = this.rnd();
+        this.hook = roll < 0.12 ? null : roll < 0.42 ? makeHook(this.rnd) : varyHook(this.hook, this.rnd);
+      }
+    }
+    const hook = this.hook;
+    if (!hook) return;
+    const mode = hook.plan[inSection];
+    if (mode === '.') return;
+    // Anchor on the chord note nearest the hook's home.
+    const chordNotes = chord.tones.map((s) => (chord.root + s) % 12);
+    let anchor = 0;
+    let best = Infinity;
+    SCALE.forEach((m, i) => {
+      const off = Math.abs(m - hook.home) + (chordNotes.includes(m % 12) ? 0 : 6);
+      if (off < best) {
+        best = off;
+        anchor = i;
+      }
+    });
+    hook.rhythm.forEach((step, i) => {
+      const last = i === hook.rhythm.length - 1;
+      let degree = anchor + hook.shape[i];
+      // The answering bar ends by coming home.
+      if (mode === 'v' && last) degree = anchor;
+      const midi = SCALE[Math.max(0, Math.min(SCALE.length - 1, degree))];
+      const next = last ? step + 4 : hook.rhythm[i + 1];
+      this.stab(midi, t + step * STEP, Math.min(last ? 4 : 2, next - step), i === 0 || last);
+    });
+  }
+
+  /** One note of the hook: struck hard, bright for an instant, then gone. The echo fills the gap after it. */
+  private stab(midi: number, t: number, steps: number, accent: boolean): void {
     const ctx = this.ctx;
-    const start = t + notes[0][0] * STEP;
-    const last = notes[notes.length - 1];
-    const end = t + (last[0] + last[2]) * STEP;
+    const length = steps * STEP;
+    const level = accent ? 0.15 : 0.11;
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.Q.value = 3;
-    filter.frequency.setValueAtTime(600, start);
-    filter.frequency.linearRampToValueAtTime(2000, start + 0.5);
-    filter.frequency.setTargetAtTime(1300, start + 0.5, 0.8);
+    filter.Q.value = 5;
+    filter.frequency.setValueAtTime(4200, t);
+    filter.frequency.exponentialRampToValueAtTime(700, t + Math.max(0.12, length * 0.9));
     const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.0001, start);
-    gain.gain.linearRampToValueAtTime(0.12, start + 0.12);
-    gain.gain.setValueAtTime(0.12, end - 0.2);
-    gain.gain.linearRampToValueAtTime(0.0001, end + 0.15);
-    const vibrato = ctx.createOscillator();
-    vibrato.frequency.value = 5;
-    const depth = ctx.createGain();
-    depth.gain.setValueAtTime(0, start);
-    depth.gain.linearRampToValueAtTime(11, start + 1.1);
-    vibrato.connect(depth);
-    for (const [type, detune] of [['sawtooth', -8], ['sawtooth', 8], ['square', 0]] as const) {
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.linearRampToValueAtTime(level, t + 0.006);
+    gain.gain.exponentialRampToValueAtTime(level * 0.45, t + length * 0.8);
+    gain.gain.linearRampToValueAtTime(0.0001, t + length + 0.05);
+    for (const [type, detune, mixLevel] of [['sawtooth', -9, 1], ['sawtooth', 9, 1], ['square', -1200, 0.4]] as const) {
       const osc = ctx.createOscillator();
       osc.type = type;
       osc.detune.value = detune;
-      osc.frequency.setValueAtTime(hz(notes[0][1]), start);
-      // Slide into each later note over a tenth of a second.
-      for (const [step, midi] of notes.slice(1)) osc.frequency.setTargetAtTime(hz(midi), t + step * STEP, 0.035);
-      depth.connect(osc.detune);
+      osc.frequency.value = hz(midi);
       const mix = ctx.createGain();
-      mix.gain.value = type === 'square' ? 0.35 : 1;
+      mix.gain.value = mixLevel;
       osc.connect(mix);
       mix.connect(filter);
-      osc.start(start);
-      osc.stop(end + 0.2);
+      osc.start(t);
+      osc.stop(t + length + 0.1);
     }
-    vibrato.start(start);
-    vibrato.stop(end + 0.2);
     filter.connect(gain);
     gain.connect(this.pumped);
     gain.connect(this.delay);

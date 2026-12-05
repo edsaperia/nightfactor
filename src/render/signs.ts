@@ -204,7 +204,7 @@ function screenMaterial(text: THREE.Texture, time: { value: number }, seed: numb
         col *= 0.8 + 0.2 * step(0.5, fract(vUv.y * 110.0));
         col *= 0.9 + 0.1 * step(0.08, fract(sin(floor(t * 9.0) * 12.9898) * 43758.5453));
         col = mix(col * 1.5, uFog, smoothstep(70.0, 340.0, vDepth));
-        gl_FragColor = vec4(col, 1.0);
+        gl_FragColor = vec4(col * 0.45, 1.0);
       }
     `,
     side: THREE.DoubleSide,

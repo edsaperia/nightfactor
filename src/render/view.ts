@@ -22,14 +22,14 @@ import { Trail } from './trail';
 import { makeGlowTexture, makeGroundGlow, NO_REFLECT, palette, roadElevation, sideRoadElevation, World } from './world';
 
 export const look = {
-  bloomStrength: 0.55,
-  bloomRadius: 0.55,
-  bloomThreshold: 0.9,
+  bloomStrength: 0.42,
+  bloomRadius: 0.5,
+  bloomThreshold: 1.0,
   exposure: 1.0,
   trailLength: 11,
   shake: 1,
   /** wet-road reflection strength; 0 = dry */
-  wet: 1,
+  wet: 0.6,
   /** edge streaking at speed, colour fringing, corner darkening, film grain */
   rush: 1,
   fringe: 1,
@@ -115,7 +115,7 @@ export class View {
   /** beams of light linking neighbouring bikes of a formation */
   private tethers: THREE.Mesh[] = [];
   private roadCentre = 0;
-  private headBeam = new THREE.SpotLight(0xfff0d8, 520, 80, 0.5, 0.75, 1.4);
+  private headBeam = new THREE.SpotLight(0xfff0d8, 340, 80, 0.5, 0.75, 1.4);
   private tailGlow = new THREE.PointLight(0xff1a2e, 3, 7, 1.6);
   private beamPool: THREE.Mesh;
   private shake = 0;
@@ -134,8 +134,8 @@ export class View {
     this.renderer.toneMappingExposure = look.exposure;
 
     this.scene.background = new THREE.Color(palette.night);
-    this.scene.fog = new THREE.Fog(palette.haze, 60, 330);
-    this.scene.add(new THREE.HemisphereLight(0x3d3a9a, 0x140a12, 0.8));
+    this.scene.fog = new THREE.Fog(palette.haze, 45, 290);
+    this.scene.add(new THREE.HemisphereLight(0x5a58b8, 0x1a0e18, 1.5));
 
     installBend();
     this.obstacles = new Obstacles(this.glowTex);
@@ -589,7 +589,7 @@ export class View {
     this.headBeam.position.set(centre, head.y + 0.1, head.z);
     this.headBeam.target.position.set(centre + this.lean * -6, 0, head.z - 34);
     this.headBeam.angle = Math.min(0.9, 0.5 + span * 0.035);
-    this.headBeam.intensity = alive ? 520 + span * 60 : 150;
+    this.headBeam.intensity = alive ? 340 + span * 40 : 110;
     this.beamPool.position.set(centre, 0.035, head.z - 9);
     this.beamPool.scale.x = 1 + span / 5;
     this.beamPool.visible = alive;

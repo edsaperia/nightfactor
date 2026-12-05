@@ -83,7 +83,7 @@ export function sideRoadElevation(a: AuxRoad, D: number): number {
 
 /** How far out to the side a merging road still is, x metres before it joins yours. */
 export function joinDrift(x: number): number {
-  return x <= 0 ? 0 : Math.min(12, (x / 95) * (x / 95));
+  return x <= 0 ? 0 : Math.min(4.5, (x / 95) * (x / 95));
 }
 const FAR_SPACING = 70;
 const FAR_COUNT = 9;
@@ -289,7 +289,13 @@ export class World {
               transformed.x += uSide < 0.0 ? edgeInfo.x : edgeInfo.y;
               transformed.${options.flat ? 'z' : 'y'} += edgeInfo.z;`);
           shader.fragmentShader = shader.fragmentShader
-            .replace('void main() {', 'varying float vEdgeD;\nvarying float vEdgeOn;\nvoid main() {\n  if (vEdgeOn < 0.5) discard;')
+            .replace('void main() {', `${EDGE_GLSL}\nuniform float uSide;\nvarying float vEdgeD;\nvarying float vEdgeOn;\nvoid main() {
+              // No road here, or no barrier on this side of it (a fork or a merge is open on that side).
+              if (vEdgeOn < 0.5 || abs(vEdgeOn - (uSide < 0.0 ? 0.9 : 0.8)) < 0.04 || abs(vEdgeOn - 0.7) < 0.04) discard;
+              // Where the road suddenly changes width, the edge jumps sideways: never draw a barrier across the lanes.
+              vec4 eA = roadEdges(vEdgeD - 5.0);
+              vec4 eB = roadEdges(vEdgeD + 5.0);
+              if (abs(uSide < 0.0 ? eA.x - eB.x : eA.y - eB.y) > 1.2 || min(eA.a, eB.a) < 0.5) discard;`)
             .replace('#include <map_fragment>', options.dashed
               // Break the neon strip into dashes, so it flickers past at speed.
               ? `#include <map_fragment>\n  diffuseColor.rgb *= 0.3 + 0.7 * step(fract(vEdgeD / 7.0), 0.72);`
@@ -404,12 +410,12 @@ export class World {
           followEdge(new THREE.MeshStandardMaterial({ color: 0x2a2833, roughness: 0.8 }), side),
         );
         barrier.position.set(side * 0.25, 0.5, roadZ);
-        const color = new THREE.Color(side < 0 ? palette.cyan : palette.magenta).multiplyScalar(1.9);
+        const color = new THREE.Color(side < 0 ? palette.cyan : palette.magenta).multiplyScalar(1.1);
         const strip = new THREE.Mesh(stripGeo, followEdge(new THREE.MeshBasicMaterial({ color }), side, { dashed: true }));
         strip.position.set(side * -0.02, 0.8, roadZ);
         meshes.push(barrier, strip);
         if (main) {
-          const wash = makeGroundGlow(this.glowTex, side < 0 ? palette.cyan : palette.magenta, 5, this.roadLength, 0.16, ALONG);
+          const wash = makeGroundGlow(this.glowTex, side < 0 ? palette.cyan : palette.magenta, 5, this.roadLength, 0.08, ALONG);
           followEdge(wash.material as THREE.Material, side, { flat: true });
           wash.position.set(0, 0.02, roadZ);
           meshes.push(wash);
@@ -481,7 +487,7 @@ export class World {
     const boxGeo = new THREE.BoxGeometry(1, 1, 1);
     boxGeo.translate(0, 0.5, 0);
     const windowMats = [11, 23, 37, 51, 68].map(
-      (seed) => new THREE.MeshBasicMaterial({ map: makeWindowTexture(seed), fog: true }),
+      (seed) => new THREE.MeshBasicMaterial({ map: makeWindowTexture(seed), fog: true, color: 0x9a94a8 }),
     );
     const r = makeRng(99);
     for (let i = 0; i < this.buildingCount; i++) {
@@ -492,7 +498,7 @@ export class World {
         const mesh = new THREE.Mesh(boxGeo, pick(r, windowMats));
         mesh.scale.set(w, h, d);
         // Close in: the nearest walls stand just behind the lamp posts.
-        mesh.position.x = side * (this.roadHalfWidth + 4.5 + w / 2 + range(r, 0, 12));
+        mesh.position.x = side * (this.roadHalfWidth + 9 + w / 2 + range(r, 0, 12));
         this.buildings.push({ mesh, index: i });
         this.group.add(mesh);
       }
@@ -502,8 +508,11 @@ export class World {
     const signGeo = new THREE.PlaneGeometry(1, 1);
     const signs = makeSigns();
     this.signs = signs;
+    // The city is a backdrop: its signs are kept well under the brightness of the bikes and the things on the road.
+    for (const sign of [...signs.tall, ...signs.wide]) sign.material.color.multiplyScalar(0.5);
+    for (const sign of signs.road) sign.material.color.multiplyScalar(0.7);
     const neonMats = [palette.cyan, palette.magenta, 0xffd23a, 0xff3b30, 0x7dff5a, 0xb388ff].map(
-      (c) => new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(1.7) }),
+      (c) => new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(0.75) }),
     );
     const mastMat = new THREE.MeshBasicMaterial({ color: 0x0c0a12 });
     let screenIndex = 0;
@@ -519,19 +528,20 @@ export class World {
       };
 
       // Shop signs sticking out from the wall, facing down the road so you can read them as you approach.
-      const count = 1 + Math.floor(range(r, 0, 3));
+      // Not every building has one, and none reaches out as far as the road or its slip roads.
+      const count = chance(r, 0.45) ? 1 : 0;
       for (let k = 0; k < count; k++) {
         const tall = chance(r, 0.75);
         const sign = pick(r, tall ? signs.tall : signs.wide);
-        const height = tall ? range(r, 9, 16) : range(r, 3, 4.5);
-        const width = height * sign.aspect;
+        const height = tall ? range(r, 8, 13) : range(r, 2.6, 3.4);
+        const width = Math.min(4.2, height * sign.aspect);
         const mesh = new THREE.Mesh(signGeo, sign.material);
-        onWall(mesh, width, height, 1, Math.min(h - height / 2 - 1, range(r, 9, 30)), range(r, -d * 0.45, d * 0.45), 0.6);
+        onWall(mesh, width, height, 1, Math.min(h - height / 2 - 1, range(r, 12, 30)), range(r, -d * 0.45, d * 0.45), 0.3);
         mesh.scale.z = 1;
       }
 
       // Neon piping running up the wall that faces the road.
-      if (chance(r, 0.7)) {
+      if (chance(r, 0.4)) {
         const mat = pick(r, neonMats);
         const lines = 2 + Math.floor(range(r, 0, 3));
         const start = range(r, -d * 0.35, d * 0.1);
@@ -541,7 +551,7 @@ export class World {
         }
       }
       // And on the wall that faces you as you drive up.
-      if (chance(r, 0.6)) {
+      if (chance(r, 0.35)) {
         const mat = pick(r, neonMats);
         const lines = 1 + Math.floor(range(r, 0, 3));
         const start = range(r, -w * 0.3, w * 0.2);
@@ -553,7 +563,7 @@ export class World {
         }
       }
       // Glowing bands right round the building.
-      if (chance(r, 0.55)) {
+      if (chance(r, 0.4)) {
         const mat = pick(r, neonMats);
         const bands = 1 + Math.floor(range(r, 0, 2.5));
         for (let k = 0; k < bands; k++) {
@@ -564,7 +574,7 @@ export class World {
         }
       }
       // A big advertising screen on some of the taller ones, facing you.
-      if (h > 34 && chance(r, 0.45)) {
+      if (h > 34 && chance(r, 0.25)) {
         const screen = new THREE.Mesh(signGeo, signs.screens[screenIndex++ % signs.screens.length]);
         const sw = Math.min(w * 0.8, range(r, 8, 13));
         const sh = Math.min(h * 0.55, sw * 2);
@@ -585,19 +595,6 @@ export class World {
         b.mesh.add(mast);
       }
     }
-
-    // Shop signs on the lamp posts too, right beside the road.
-    this.lamps.forEach((pair) => {
-      for (const side of [-1, 1]) {
-        if (chance(r, 0.25)) continue;
-        const sign = pick(r, signs.tall);
-        const height = range(r, 3.2, 4.4);
-        const mesh = new THREE.Mesh(signGeo, sign.material);
-        mesh.scale.set(height * sign.aspect, height, 1);
-        mesh.position.set(side * (this.roadHalfWidth + 0.7 + height * sign.aspect / 2 + 0.25), 3.6, 0);
-        pair.add(mesh);
-      }
-    });
 
     // A second, hazier skyline of huge towers far behind the first.
     const farMats = windowMats.map((m) => {
@@ -625,7 +622,7 @@ export class World {
 
     // Overhead sign gantries.
     const steel = new THREE.MeshStandardMaterial({ color: 0x23232b, roughness: 0.5, metalness: 0.7 });
-    const tube = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.7, 1.9, 2.2) });
+    const tube = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.35, 0.9, 1.05) });
     const span = this.roadHalfWidth * 2 + 2.4;
     for (let i = 0; i < GANTRY_COUNT; i++) {
       const g = new THREE.Group();
@@ -641,7 +638,7 @@ export class World {
       light.position.set(0, GANTRY_HEIGHT - 0.5, 0.3);
       g.add(beam, light);
       for (let lane = 0; lane < laneCount; lane++) {
-        if (!chance(r, 0.6)) continue;
+        if (!chance(r, 0.3)) continue;
         const roadSign = pick(r, signs.road);
         const board = new THREE.Mesh(signGeo, roadSign.material);
         board.scale.set(Math.min(t.laneWidth * 0.92, 1.5 * roadSign.aspect), 1.5, 1);
@@ -741,7 +738,11 @@ export class World {
   }
 
   /** Fill in one ribbon's samples for the stretch in view. `at` says what the road is doing D metres along. */
-  private bake(strip: Strip, dist: number, at: (D: number) => { left: number; right: number; rise: number; drift: number } | null): void {
+  private bake(
+    strip: Strip,
+    dist: number,
+    at: (D: number) => { left: number; right: number; rise: number; drift: number; open?: number } | null,
+  ): void {
     const centre = (this.laneCount - 1) / 2 + this.laneOrigin;
     const half = THREE.DataUtils.toHalfFloat;
     for (let i = 0; i < EDGE_SAMPLES; i++) {
@@ -751,7 +752,8 @@ export class World {
       strip.data[o] = half(r ? (r.left - 0.5 - centre) * this.t.laneWidth + r.drift : 0);
       strip.data[o + 1] = half(r ? (r.right + 0.5 - centre) * this.t.laneWidth + r.drift : 0);
       strip.data[o + 2] = half(r ? r.rise : 0);
-      strip.data[o + 3] = half(r ? 1 : 0);
+      // 1 = road with both barriers; 0.9 = none on the left; 0.8 = none on the right; 0.7 = neither.
+      strip.data[o + 3] = half(r ? [1, 0.9, 0.8, 0.7][r.open ?? 0] : 0);
     }
     strip.edges.tEdges.value.needsUpdate = true;
     strip.edges.uEdgeDist.value = dist;
@@ -768,10 +770,18 @@ export class World {
     const here = roadElevation(view.road, dist);
     const lift = (D: number) => roadElevation(view.road, D) - here;
     // The road you are on, changing width where it forks and merges, and climbing or dropping on ramps.
+    // Where another road runs alongside (just after a fork, or coming in to merge) there is no barrier between the two.
+    const OPEN_AFTER_FORK = 150;
+    const OPEN_BEFORE_JOIN = 420;
     this.bake(this.strips[0], dist, (D) => {
       let seg = view.road[0];
       for (let k = 1; k < view.road.length && view.road[k].d <= D; k++) seg = view.road[k];
-      return { left: seg.left, right: seg.right, rise: lift(D), drift: 0 };
+      let open = 0;
+      for (const a of view.aux) {
+        const beside = a.kind === 'split' ? D >= a.d - 6 && D < a.d + OPEN_AFTER_FORK : D <= a.d + 6 && D > a.d - OPEN_BEFORE_JOIN;
+        if (beside) open |= a.side < 0 ? 1 : 2;
+      }
+      return { left: seg.left, right: seg.right, rise: lift(D), drift: 0, open };
     });
     // Up to two side roads in view: a branch climbing away, a road coming down to merge.
     const from = dist - EDGE_BEHIND;
@@ -785,7 +795,10 @@ export class World {
         if (x < 0) return null;
         // A branch parts from yours by height alone; a merging road slides in from the side on your level.
         const drift = a.kind === 'join' ? joinDrift(x) * a.side : 0;
-        return { left: a.left, right: a.right, rise: sideRoadElevation(a, D) - here, drift };
+        // Its barrier on the side nearest your road is left off while the two run together.
+        const beside = a.kind === 'split' ? x < OPEN_AFTER_FORK : x < OPEN_BEFORE_JOIN;
+        const open = beside ? (a.side < 0 ? 2 : 1) : 0;
+        return { left: a.left, right: a.right, rise: sideRoadElevation(a, D) - here, drift, open };
       });
     }
     const centre = (this.laneCount - 1) / 2 + this.laneOrigin;
