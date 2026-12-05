@@ -20,6 +20,7 @@ Names for the parts of the game, literal and stable, added as they are decided. 
 - **unevenness**: worn lane paint and irregular street furniture (`look.uneven`; 0 is perfectly regular).
 - **merge seam**: the barrier and hatching that keep a joining road closed until the rules open it.
 - **jump ramp**: a lit kicker in one lane (chevrons, "+1"); the bikes in its lane jump and land one number higher (PR #27, `src/render/ramps.ts`, rules in `jumpRamps`/`placeRamps`).
+- **ramp run-up**: the chevrons painted along a jump ramp's lane for the 2.5 s before it, at least 100 m (at most 200 m), the length fixed when it comes into view (`src/render/runup.ts`, `src/render/runupPattern.ts`, `look.rampRunup`).
 - **jumped bike**: a bike carrying the number a jump ramp gave it (a 6 from a 5), its jacket number ringed in the ramp's colour, until the next swipe re-factorises the score (`jumpedFrom` in the state).
 
 Camera (PR #14, `src/render/director.ts`):
