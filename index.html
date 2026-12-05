@@ -38,6 +38,7 @@
         width: 44px; height: 44px; border-radius: 50%; padding: 0; cursor: pointer;
         background: rgba(10, 6, 20, 0.55); border: 1px solid rgba(0, 220, 255, 0.5);
         box-shadow: 0 0 10px rgba(0, 220, 255, 0.25); transition: opacity 0.3s;
+        -webkit-tap-highlight-color: transparent; outline: none;
       }
       #pause::before, #pause::after {
         content: ''; position: absolute; top: 14px; width: 4px; height: 14px; background: #cfeaff; border-radius: 1px;
@@ -164,7 +165,7 @@
       <div id="dist" class="readout">Distance<b>0 m</b></div>
       <button id="mute" type="button" aria-label="Sound on or off">&#9835;</button>
       <button id="pause" type="button" aria-label="Pause or resume"></button>
-      <div id="paused" role="dialog" aria-label="Paused"><div class="card"><h1>Paused</h1><p></p></div></div>
+      <div id="paused" role="dialog" aria-label="Paused"><div class="card"><h1>PAUSED</h1><p></p></div></div>
       <div id="banner"><h1></h1><p></p></div>
       <pre id="problem"></pre>
       <div id="title">
