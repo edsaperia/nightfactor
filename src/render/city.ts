@@ -29,6 +29,16 @@ const TEX_COLS = 32;
 const TEX_ROWS = 64;
 const TEX_PX = 8;
 
+/**
+ * Debug values for the city (in the debug panel, and `battlebike.cityLook` in the console).
+ * blur: how much the nearest faces smear as they rush past (0 = never).
+ * detail: the fine detail on near faces, mullions, seams, bands and ledges (0 = none).
+ */
+export const cityLook = { blur: 1, detail: 1 };
+
+/** Shared by every layer: how far the near faces are smeared this frame (speed times `cityLook.blur`). */
+const blurNow = { value: 0 };
+
 /** The city's own seed: the same city every run. */
 const CITY_SEED = 99;
 
@@ -238,6 +248,10 @@ interface LayerSpec {
   /** towers rise out of the ground between these distances ahead, so none pops in */
   rise: [number, number];
   fog: boolean;
+  /** fine detail on faces near the camera (only the near row is close enough to need it) */
+  detail: boolean;
+  /** windows per texture cell across and up: above 1 makes this layer's windows smaller */
+  windowScale: [number, number];
 }
 
 /** One layer: its merged meshes, its uniforms, and the signs on it. */
@@ -248,12 +262,21 @@ class Layer {
     uCityBehind: { value: 0 },
     uCityLift: { value: 0 },
     uCityRise: { value: new THREE.Vector2() },
+    uCityDetail: { value: 0 },
+    uCityBlur: blurNow,
+    uCityScale: { value: new THREE.Vector2(1, 1) },
   };
   readonly attachments: Attachment[] = [];
   constructor(readonly spec: LayerSpec) {
     this.uniforms.uCitySpan.value = spec.spacing * spec.count;
     this.uniforms.uCityBehind.value = spec.behind;
     this.uniforms.uCityRise.value.set(spec.rise[0], spec.rise[1]);
+    this.uniforms.uCityScale.value.set(spec.windowScale[0], spec.windowScale[1]);
+  }
+
+  /** Set the strength of near-face detail for this frame. */
+  setDetail(v: number): void {
+    this.uniforms.uCityDetail.value = this.spec.detail ? v : 0;
   }
 
   /** Where a slot is along the road now (the same sum the shader does). */
@@ -281,7 +304,12 @@ class Layer {
           uniform float uCityBehind;
           uniform float uCityLift;
           uniform vec2 uCityRise;
-          void main() {`,
+          uniform vec2 uCityScale;
+          varying vec2 vCityCell;
+          varying float vCityDepth;
+          varying vec3 vCityView;
+          void main() {
+            vCityCell = uv * uCityScale * vec2(${TEX_COLS.toFixed(1)}, ${TEX_ROWS.toFixed(1)});`,
         )
         .replace(
           '#include <begin_vertex>',
@@ -293,6 +321,72 @@ class Layer {
             transformed.y = transformed.y * max(grow, 0.001) + uCityLift;
             transformed.z += cityZ;
           }`,
+        )
+        .replace('#include <project_vertex>', '#include <project_vertex>\n          vCityDepth = -mvPosition.z;\n          vCityView = mvPosition.xyz;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          'void main() {',
+          `uniform float uCityDetail;
+          uniform float uCityBlur;
+          uniform vec2 uCityScale;
+          varying vec2 vCityCell;
+          varying float vCityDepth;
+          varying vec3 vCityView;
+          float cityHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+          void main() {`,
+        )
+        .replace(
+          '#include <map_fragment>',
+          `#ifdef USE_MAP
+          {
+            // Faces running along the road smear as they rush past close by: an average of taps along the face
+            // (along the road), dithered so the taps don't show. Faces that look at you don't streak.
+            vec3 faceNormal = normalize(cross(dFdx(vCityView), dFdy(vCityView)));
+            float alongRoad = 1.0 - smoothstep(0.35, 0.75, abs(faceNormal.z));
+            float smear = uCityBlur * alongRoad * (1.0 - smoothstep(12.0, 75.0, vCityDepth));
+            vec2 mapUv = vMapUv * uCityScale;
+            vec4 tex;
+            if (smear > 0.02) {
+              float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+              tex = vec4(0.0);
+              for (int i = 0; i < 5; i++) {
+                float k = (float(i) + jitter) / 5.0 - 0.5;
+                tex += texture2D(map, mapUv + vec2(k * smear * 3.5 * uCityScale.x / ${TEX_COLS.toFixed(1)}, 0.0));
+              }
+              tex /= 5.0;
+            } else {
+              tex = texture2D(map, mapUv);
+            }
+            // Fine detail on near faces, fading out with distance and as the face smears.
+            float near = uCityDetail * (1.0 - smoothstep(30.0, 110.0, vCityDepth)) * (1.0 - smear);
+            if (near > 0.01) {
+              vec2 c = vCityCell;
+              float lit = max(tex.r, max(tex.g, tex.b));
+              // Each window split into two panes, with a transom near the top.
+              float pane = fract(c.x * 2.0);
+              float paneLine = 1.0 - smoothstep(0.04, 0.04 + fwidth(c.x * 2.0), min(pane, 1.0 - pane));
+              float transom = 1.0 - smoothstep(0.03, 0.03 + fwidth(c.y), abs(fract(c.y) - 0.74));
+              tex.rgb *= 1.0 - 0.8 * max(paneLine, transom) * near;
+              // Tone that varies across the face, panel by panel, so no big area is flat.
+              vec2 block = floor(c / vec2(4.0, 3.0));
+              float tone = mix(0.6, 1.25, cityHash(block));
+              tex.rgb *= mix(1.0, tone, near);
+              // Panel seams every four windows, and faint sheen on dark glass.
+              float seam = 1.0 - smoothstep(0.02, 0.02 + fwidth(c.x * 0.25), min(fract(c.x * 0.25), 1.0 - fract(c.x * 0.25)));
+              float sheen = cityHash(block + 17.0) * 0.09 * (1.0 - lit) * fract(c.y / 3.0);
+              tex.rgb += (seam * 0.05 + sheen) * near;
+              // Every eighth floor a recessed band with a lit lip; now and then a ledge along the foot of a floor.
+              float floorIn8 = fract(c.y / 8.0) * 8.0;
+              float recess = step(floorIn8, 1.0);
+              tex.rgb *= 1.0 - 0.75 * recess * near;
+              float lip = 1.0 - smoothstep(0.03, 0.03 + fwidth(c.y), abs(floorIn8 - 1.0));
+              float ledgeRow = step(0.82, cityHash(vec2(floor(c.y), floor(c.x / 9.0))));
+              float ledge = ledgeRow * (1.0 - smoothstep(0.05, 0.05 + fwidth(c.y), fract(c.y)));
+              tex.rgb += (lip * 0.35 + ledge * 0.14) * near;
+            }
+            diffuseColor *= tex;
+          }
+          #endif`,
         );
     };
     return mat;
@@ -831,10 +925,10 @@ export class City {
     const inner = roadHalfWidth + 10;
     /** Near towers are at most this long along the road, which leaves gaps between them. */
     const NEAR_DEPTH_MAX = 25;
-    const NEAR: LayerSpec = { spacing: 30, count: 20, behind: 70, rise: [400, 520], fog: true };
+    const NEAR: LayerSpec = { spacing: 30, count: 20, behind: 70, rise: [400, 520], fog: true, detail: true, windowScale: [2, 1.25] };
     let screenIndex = 0;
     build(NEAR, (B, layer) => {
-      const maker = new TowerMaker(B, r, { facade: 0.68, neon: 0.85, beacon: 1.4, line: 0.25, rich: true });
+      const maker = new TowerMaker(B, r, { facade: 0.8, neon: 0.85, beacon: 1.4, line: 0.25, rich: true });
       for (const side of [-1, 1]) {
         let last: Built | null = null;
         for (let i = 0; i < NEAR.count; i++) {
@@ -901,7 +995,7 @@ export class City {
     });
 
     // Middle: taller towers behind the first row, hazy in the fog.
-    const MID: LayerSpec = { spacing: 46, count: 14, behind: 90, rise: [440, 560], fog: true };
+    const MID: LayerSpec = { spacing: 46, count: 14, behind: 90, rise: [440, 560], fog: true, detail: false, windowScale: [1, 1] };
     build(MID, (B) => {
       const maker = new TowerMaker(B, r, { facade: 0.5, neon: 0.9, beacon: 2.2, line: 0.7, rich: false });
       for (const side of [-1, 1]) {
@@ -914,7 +1008,7 @@ export class City {
     });
 
     // Far: huge towers far behind, beyond the fog, rising over the horizon as they come into range.
-    const FAR: LayerSpec = { spacing: 70, count: 9, behind: 80, rise: [70 * 9 - 80 - 160, 70 * 9 - 80], fog: false };
+    const FAR: LayerSpec = { spacing: 70, count: 9, behind: 80, rise: [70 * 9 - 80 - 160, 70 * 9 - 80], fog: false, detail: false, windowScale: [1, 1] };
     build(FAR, (B) => {
       const maker = new TowerMaker(B, r, { facade: 0.32, neon: 0.55, beacon: 5, line: 1.6, rich: false });
       for (const side of [-1, 1]) {
@@ -935,8 +1029,26 @@ export class City {
     this.group.add(mesh);
   }
 
+  /** for the speed that drives the smear on near faces */
+  private lastDist = 0;
+  private lastTime = 0;
+  private speed = 0;
+
   update(dist: number, here: number): void {
-    for (const layer of this.layers) layer.update(dist, here);
+    const now = performance.now() / 1000;
+    const dt = now - this.lastTime;
+    if (dt > 0 && dt < 0.5) {
+      const v = Math.abs(dist - this.lastDist) / dt;
+      this.speed += (Math.min(v, 200) - this.speed) * Math.min(1, dt * 4);
+    }
+    this.lastDist = dist;
+    this.lastTime = now;
+    // Starts to smear at cruising speed, full by top speed.
+    blurNow.value = cityLook.blur * THREE.MathUtils.smoothstep(this.speed, 30, 90);
+    for (const layer of this.layers) {
+      layer.setDetail(cityLook.detail);
+      layer.update(dist, here);
+    }
     const blink = 0.35 + 0.65 * Math.max(0, Math.sin(dist * 0.02 + performance.now() * 0.004));
     for (const m of this.blinkMats) m.color.setScalar(blink);
   }
