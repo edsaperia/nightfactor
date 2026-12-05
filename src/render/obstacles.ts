@@ -339,7 +339,11 @@ if (uHazard > 0.0) {
       .replace('#include <fog_fragment>', `#include <fog_fragment>
 #ifdef USE_FOG
 // The strips and rim keep some of their light through the haze, so the shape still reads far off.
-if (uHazard > 0.0) gl_FragColor.rgb += uHazardColor * (hzLine * ${HAZARD.edgeGlow.toFixed(2)} + hzRim * ${HAZARD.rim.toFixed(2)}) * ${HAZARD.throughFog.toFixed(2)} * fogFactor;
+// Far off, where an obstacle is a few pixels, a faint wash of the colour over the whole body as well.
+if (uHazard > 0.0) {
+  float hzFar = smoothstep(0.03, 0.3, fogFactor);
+  gl_FragColor.rgb += uHazardColor * ((hzLine * ${HAZARD.edgeGlow.toFixed(2)} + hzRim * ${HAZARD.farRim.toFixed(2)}) * ${HAZARD.throughFog.toFixed(2)} + ${HAZARD.farWash.toFixed(2)} * uHazard) * hzFar;
+}
 #endif`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 1.0, rust);')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= 1.0 - rust;');
@@ -361,11 +365,13 @@ export const HAZARD = {
   /** the chevron band on the end facing you, metres above the ground (model units), and chevrons per metre */
   bandLow: 0.12, bandHigh: 0.5, chevrons: 2.4,
   /** edge strips: width close up (model metres), least width far off (pixels), how brightly they glow */
-  edgeWidth: 0.045, edgePixels: 1.2, edgeGlow: 1.5,
+  edgeWidth: 0.045, edgePixels: 1.8, edgeGlow: 1.5,
   /** the rim where a surface turns away, and the chevrons' own glow */
   rim: 0.12, stripeGlow: 0.6,
   /** how much of the strips' and rim's light survives the fog */
   throughFog: 0.9,
+  /** far off: a stronger rim, and a faint wash of the colour over the whole body */
+  farRim: 0.6, farWash: 0.18,
   /** this much taller (the garage frames by it too), and wider where the lane allows */
   taller: 0.3,
   /** drawn half-width at most this far from the lane's centre (main: 1.14; Ed: up to 5% out of a 2.4 m lane) */
