@@ -49,7 +49,7 @@ export const look = {
    */
   focusPull: 1,
   /** widescreen flares: thin horizontal streaks from bright lights, in their own colour. 0 = off */
-  flare: 0.6,
+  flare: 0.35,
   /**
    * 3 = everything, 2 = no reflections, 1 = also no lens pass (nor its depth of field and
    * flares), 0 = also lower
@@ -1020,6 +1020,7 @@ export class View {
   /** how far ahead of the camera the lead bike is (metres along the view), last frame */
   private leadDepth = 8;
   private forward = new THREE.Vector3();
+  private horizonPoint = new THREE.Vector3();
 
   /** distance from the camera, along its view, to a point (metres) */
   private depthOf(x: number, y: number, z: number): number {
@@ -1324,6 +1325,11 @@ export class View {
     lens.uAspect.value = this.camera.aspect;
     this.flare.enabled = this.lens.enabled && look.flare > 0;
     lens.uFlare.value = this.flare.enabled ? look.flare : 0;
+    if (this.flare.enabled) {
+      // The horizon: where the ground far ahead appears on the screen.
+      const far = this.horizonPoint.set(this.camera.position.x, 0, this.camera.position.z - 600).project(this.camera);
+      this.flare.horizon = THREE.MathUtils.clamp(far.y * 0.5 + 0.5, 0, 1);
+    }
     lens.uTime.value = this.time;
     lens.uRush.value = look.rush * (0.5 + 0.9 * speedK) * (alive ? 1 : 0.2) + this.fovKick * 0.06;
     lens.uFringe.value = look.fringe * (1 + this.shake * 4);

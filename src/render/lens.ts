@@ -133,7 +133,11 @@ export function makeLensPass(): ShaderPass {
           col.b += texture2D(tDiffuse, uv + fromCentre * fringe).b;
         }
         col /= 5.0;
-        if (uFlare > 0.0) col += texture2D(tFlare, vUv).rgb * uFlare * (1.0 - number);
+        if (uFlare > 0.0) {
+          // Soft-capped, so a flare never washes out what is behind it.
+          vec3 f = texture2D(tFlare, vUv).rgb * uFlare;
+          col += f / (1.0 + f) * (1.0 - number);
+        }
         col *= 1.0 - uVignette * 0.6 * smoothstep(0.12, 0.75, r2 * 1.5);
         float lum = dot(col, vec3(0.3, 0.59, 0.11));
         col += (hash(vUv * 1000.0 + fract(uTime) * 61.0) - 0.5) * 0.028 * uGrain * (1.0 - clamp(lum, 0.0, 1.0) * 0.6);
@@ -168,11 +172,12 @@ export class FlarePass extends Pass {
   private streak = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
   private quad = new FullScreenQuad();
   private squeezeMat = new THREE.ShaderMaterial({
-    uniforms: { tSrc: { value: null }, uStep: { value: 0 } },
+    uniforms: { tSrc: { value: null }, uStep: { value: 0 }, uHorizon: { value: 0.6 } },
     vertexShader: /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
     fragmentShader: /* glsl */ `
       uniform sampler2D tSrc;
       uniform float uStep;
+      uniform float uHorizon;
       varying vec2 vUv;
       vec3 bright(float dx) {
         vec4 t = texture2D(tSrc, vUv + vec2(dx * uStep, 0.0));
@@ -182,7 +187,10 @@ export class FlarePass extends Pass {
         return c * clamp(m, 0.0, 2.0);
       }
       void main() {
-        gl_FragColor = vec4((bright(-3.0) + bright(-1.0) + bright(1.0) + bright(3.0)) * 0.25, 1.0);
+        // Only lights up at the horizon or above give off flares (streetlamps, signs, far tail
+        // lights), never the lit road or the riders below it.
+        float above = smoothstep(uHorizon - 0.1, uHorizon + 0.02, vUv.y);
+        gl_FragColor = vec4((bright(-3.0) + bright(-1.0) + bright(1.0) + bright(3.0)) * 0.25 * above, 1.0);
       }
     `,
     depthTest: false,
@@ -205,7 +213,7 @@ export class FlarePass extends Pass {
           sum += texture2D(tSrc, vUv + vec2(o * uStep, 0.0)).rgb * w;
           total += w;
         }
-        gl_FragColor = vec4(sum / total * 2.0, 1.0);
+        gl_FragColor = vec4(sum / total, 1.0);
       }
     `,
     depthTest: false,
@@ -215,6 +223,11 @@ export class FlarePass extends Pass {
   constructor() {
     super();
     this.needsSwap = false;
+  }
+
+  /** where the horizon is on the screen, 0 (bottom) to 1 (top); set each frame */
+  set horizon(y: number) {
+    this.squeezeMat.uniforms.uHorizon.value = y;
   }
 
   get texture(): THREE.Texture {
