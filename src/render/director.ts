@@ -181,6 +181,8 @@ export class CameraDirector {
   private clear = true;
   private wipeT = -1;
   private bars = 0;
+  /** 1 while the run is on, easing to 0.5 after a wipeout (the moods ease off for the wipeout shot) */
+  private moodScale = 1;
   private clock = 0;
   /** what the moods are being blended toward, and whether they are holding (for the debug readout) */
   readonly moodWeights: Record<MoodName, number> = { raised: 0, narrow: 0, speed: 0, grand: 0 };
@@ -213,6 +215,7 @@ export class CameraDirector {
     this.clear = true;
     this.wipeT = -1;
     this.bars = 0;
+    this.moodScale = 1;
     this.holding = false;
   }
 
@@ -330,8 +333,9 @@ export class CameraDirector {
 
     // --- Add it all up -------------------------------------------------------------------
     const mood = this.moodB;
+    this.moodScale += ((s.alive ? 1 : 0.5) - this.moodScale) * Math.min(1, dt * 1.5);
     const sum = (k: keyof RigSettings) =>
-      mood[k] * (s.alive ? 1 : 0.5) + this.forkK * c.fork[k] + crane * c.crane[k] + this.punchK * c.punch[k];
+      mood[k] * this.moodScale + this.forkK * c.fork[k] + crane * c.crane[k] + this.punchK * c.punch[k];
     const back = sum('back');
     o.x = sum('side');
     // Stay on the ramp's slope when moving back, as the base rig does.

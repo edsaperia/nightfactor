@@ -11,3 +11,13 @@
 ## Glossary
 
 Names for the parts of the game, literal and stable, added as they are decided. The README's terms hold: score, peak, lead bike, formation, fork, wipeout, the garage.
+
+Camera (PR #14, `src/render/director.ts`):
+
+- **base rig**: the camera as it was before the director: behind and above the bikes, following the lane centres, with shake, lean roll, ramp tilt and the wipeout swing.
+- **camera director**: adds offsets to the base rig, scaled by the **cinematic** slider (`cinematic.amount`, 0 to 1; 0 is exactly the base rig).
+- **camera moods**: *raised*, *narrow*, *speed*, *grand*; rig settings blended over several seconds by the situation. The blend **holds** while something is close ahead in the lead bike's lane.
+- **big moves**: the **fork pull-back**, the **crane-up** (top of a climb) and the **punch-in** (big smash). They only start or grow while the road ahead of the formation is **clear**.
+- **hit-stop**: the game holding still for an instant. Every smash and hit already had one; a **big smash** adds a little more.
+- **wipeout shot**: the slow motion, slow circle round the wreck and **letterbox** bars after a wipeout.
+- **hand-held**: the faint slow wander of the camera and the fine vibration that rises with speed.
