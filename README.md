@@ -54,7 +54,8 @@ src/sim/       The rules. Plain data, fixed 60 Hz step, seeded randomness. No Th
 src/input/     Keyboard and touch, turned into intents ("change lane left").
 src/render/    Everything you see. Reads the state, listens to events, never changes the rules.
   view.ts        camera, bike lights, bloom, shake
-  world.ts       road ribbons, barriers, streetlights, skyline, footbridges, lantern strings
+  world.ts       road ribbons, barriers, streetlights, footbridges, lantern strings
+  city.ts        the towers beside the road, in three layers, built from a library of shapes and merged
   signs.ts       neon signs, road signs and advertising screens, lettered in Chinese
   bike.ts        bike generator: seed + tier -> BikeSpec (data) -> model
   colors.ts      one colour per prime, shared by bikes and barrels
@@ -76,6 +77,8 @@ test/          Rules tests (factorising, formations, smashing, armour, determini
 Adding a mechanic usually means: a new intent in `src/input`, a rule and an event in `src/sim`, numbers in `tuning.ts`, and something in `src/render` that reacts to the event.
 
 Lighting is deliberately cheap. Most light is faked with bright materials, soft additive patches on the road, and bloom. Only a few real lights exist (headlight, tail light, three streetlights, three for obstacles) and they move to whatever is nearest the bikes.
+
+The city is cheap in the same way. Every tower in a layer (near, middle, far) is merged into one mesh per window style, plus one for structure and neon and one for the blinking beacons, so the whole city is 18 draw calls plus its signs and screens. The vertex shader slides each tower's slot along the road and wraps it round to the far end, and a tower grows up out of the ground in the fog as it comes into range, so none pops in. The towers come from one fixed seed, so the city is the same every run; the near row repeats every 600 m.
 
 The wet road is a real reflection: the scene is drawn a second time, upside down and at half size, and smeared into the road surface. It is the most expensive effect, so it is the first thing switched off if the frame rate drops (`quality` in the debug panel).
 

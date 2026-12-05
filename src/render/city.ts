@@ -23,8 +23,8 @@ import type { SignSet } from './signs';
 import { palette } from './world';
 
 /** Window cells: one column is this wide and one floor this tall, in metres. */
-const CELL = 2.6;
-const FLOOR = 4.2;
+const CELL = 2.0;
+const FLOOR = 3.8;
 const TEX_COLS = 32;
 const TEX_ROWS = 64;
 const TEX_PX = 8;
@@ -35,6 +35,8 @@ const CITY_SEED = 99;
 /** Window styles, one texture (and one draw call per layer) each. */
 const STYLES = ['grid', 'ribbon', 'fins', 'sparse'] as const;
 type Style = (typeof STYLES)[number];
+/** How often each style is picked: mostly windows and bands of lit floors, fins and dark glass for contrast. */
+const STYLE_WEIGHTS: readonly Style[] = ['grid', 'grid', 'grid', 'ribbon', 'ribbon', 'fins', 'sparse'];
 
 /** The facade tints the old skyline had, kept: warm, ice blue, pink, cream, violet. */
 const TINTS = [0xffc98a, 0x9fe8ff, 0xff7ad9, 0xfff1c4, 0x8f7bff];
@@ -116,11 +118,12 @@ class Builder {
 
   /** A wall with windows on it, running from a to b along the ground, from y0 to y1. */
   wall(skin: Skin, a: [number, number], b: [number, number], y0: number, y1: number, out: V3, topA?: [number, number], topB?: [number, number]): void {
-    const len = Math.hypot(b[0] - a[0], b[1] - a[1]) / CELL;
+    // Texture coordinates count whole textures: one is TEX_COLS windows across and TEX_ROWS floors up.
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]) / (CELL * TEX_COLS);
     const ta = topA ?? a;
     const tb = topB ?? b;
-    const v0 = y0 / FLOOR + skin.v;
-    const v1 = y1 / FLOOR + skin.v;
+    const v0 = y0 / (FLOOR * TEX_ROWS) + skin.v;
+    const v1 = y1 / (FLOOR * TEX_ROWS) + skin.v;
     this.quad(
       this.facades.get(skin.style)!,
       [[a[0], y0, a[1]], [b[0], y0, b[1]], [tb[0], y1, tb[1]], [ta[0], y1, ta[1]]],
@@ -326,8 +329,8 @@ function makeFacadeTexture(style: Style, seed: number): THREE.Texture {
   /** Unlit glass: faint, but enough that the grid of windows reads. */
   const glass = (x: number, y: number) => {
     g.fillStyle = '#8f9cc4';
-    g.globalAlpha = 0.09;
-    g.fillRect(x * P + 1, y * P + 2, P - 2, P - 4);
+    g.globalAlpha = 0.16;
+    g.fillRect(x * P + 2, y * P + 2, P - 3, P - 4);
   };
   /** A floor with lit rooms in runs, the rest dark glass. */
   const floor = (y: number, litShare: number) => {
@@ -343,8 +346,8 @@ function makeFacadeTexture(style: Style, seed: number): THREE.Texture {
           continue;
         }
         g.fillStyle = colour;
-        g.globalAlpha = alpha;
-        g.fillRect(x * P + 1, y * P + 2, P - 2, P - 4);
+        g.globalAlpha = alpha * range(r, 0.8, 1);
+        g.fillRect(x * P + 2, y * P + 2, P - 3, P - 4);
       }
     }
   };
@@ -376,8 +379,8 @@ function makeFacadeTexture(style: Style, seed: number): THREE.Texture {
         const gap = int(r, 1, 8);
         if (chance(r, 0.7)) {
           g.fillStyle = light();
-          g.globalAlpha = range(r, 0.45, 1);
-          g.fillRect(x * P + 2, y * P, 3, lit * P);
+          g.globalAlpha = range(r, 0.4, 0.9);
+          g.fillRect(x * P + 3, y * P, 2, lit * P);
         }
         y += lit + gap;
       }
@@ -437,9 +440,9 @@ class TowerMaker {
 
   skin(): Skin {
     const r = this.r;
-    const tint = new THREE.Color(pick(r, TINTS)).lerp(new THREE.Color(1, 1, 1), range(r, 0.15, 0.45));
+    const tint = new THREE.Color(pick(r, TINTS)).lerp(new THREE.Color(1, 1, 1), range(r, 0.05, 0.3));
     tint.multiplyScalar(this.d.facade * range(r, 0.8, 1.1));
-    return { style: pick(r, STYLES), tint, u: int(r, 0, TEX_COLS), v: int(r, 0, TEX_ROWS) };
+    return { style: pick(r, STYLE_WEIGHTS), tint, u: int(r, 0, TEX_COLS) / TEX_COLS, v: int(r, 0, TEX_ROWS) / TEX_ROWS };
   }
 
   neon(scale = 1): THREE.Color {
@@ -826,10 +829,12 @@ export class City {
 
     // Near: the wall of towers along the road. The nearest walls stand just behind the lamp posts.
     const inner = roadHalfWidth + 10;
+    /** Near towers are at most this long along the road, which leaves gaps between them. */
+    const NEAR_DEPTH_MAX = 25;
     const NEAR: LayerSpec = { spacing: 30, count: 20, behind: 70, rise: [400, 520], fog: true };
     let screenIndex = 0;
     build(NEAR, (B, layer) => {
-      const maker = new TowerMaker(B, r, { facade: 0.58, neon: 0.85, beacon: 1.4, line: 0.25, rich: true });
+      const maker = new TowerMaker(B, r, { facade: 0.68, neon: 0.85, beacon: 1.4, line: 0.25, rich: true });
       for (const side of [-1, 1]) {
         let last: Built | null = null;
         for (let i = 0; i < NEAR.count; i++) {
@@ -837,7 +842,7 @@ export class City {
           // Mostly tall, a few very tall, now and then a low block that opens a view of the towers behind.
           const low = chance(r, 0.12);
           const height = chance(r, 0.18) ? range(r, 210, 320) : 45 + 150 * Math.pow(range(r, 0, 1), 1.4);
-          const plot: Plot = { side, inner: inner + range(r, 0, 7), outer: inner + range(r, 32, 40), depth: range(r, 15, 25), height };
+          const plot: Plot = { side, inner: inner + range(r, 0, 7), outer: inner + range(r, 32, 40), depth: range(r, 15, NEAR_DEPTH_MAX), height };
           const built = maker.tower(plot, low);
 
           // A shop sign sticking out from the wall that faces the road, facing down the road so you can read it.
@@ -853,16 +858,23 @@ export class City {
             mesh.position.x = wall.x - side * (0.3 + w / 2);
             layer.attachments.push({ mesh, slot: B.slot, y, z: range(r, wall.z0 + 1, wall.z1 - 1) });
           }
-          // A big advertising screen on the face that looks down the road at you.
+          // A big advertising screen: a tall blade sticking out toward the road from the tower's front corner, facing
+          // down the road (like the shop signs, so the tower before it doesn't hide it). High up, over the footbridges,
+          // and never reaching nearer the road than the shop signs do.
           const f = built.front;
-          if (f && f.y1 - f.y0 > 40 && chance(r, 0.3)) {
-            const sw = Math.min((f.x1 - f.x0) * 0.85, range(r, 9, 15));
-            const sh = Math.min((f.y1 - f.y0) * 0.5, sw * range(r, 1.2, 2));
-            const mesh = new THREE.Mesh(signGeo, signs.screens[screenIndex++ % signs.screens.length]);
-            mesh.scale.set(sw, sh, 1);
-            mesh.position.x = (f.x0 + f.x1) / 2;
-            const y = Math.min(f.y1 - sh / 2 - 2, f.y0 + range(r, 18, 40) + sh / 2);
-            layer.attachments.push({ mesh, slot: B.slot, y, z: f.z + 0.3 });
+          if (f && f.y1 - f.y0 > 60 && chance(r, 0.6)) {
+            const roadX = side < 0 ? f.x1 : f.x0;
+            const room = Math.abs(roadX) - (roadHalfWidth + 5.5);
+            const sw = Math.min(8, room);
+            if (sw > 4) {
+              const sh = range(r, 1.8, 3) * sw;
+              const mesh = new THREE.Mesh(signGeo, signs.screens[screenIndex++ % signs.screens.length]);
+              mesh.scale.set(sw, sh, 1);
+              mesh.rotation.y = -side * 0.2;
+              mesh.position.x = roadX - side * (0.4 + sw / 2);
+              const y = Math.min(f.y1 - sh / 2 - 2, Math.max(32, f.y0 + 6) + range(r, 0, 20) + sh / 2);
+              layer.attachments.push({ mesh, slot: B.slot, y, z: f.z - 1.5 });
+            }
           }
           // Now and then a sky-bridge across to the next tower up the road.
           if (last && i > 0 && chance(r, 0.3)) {
