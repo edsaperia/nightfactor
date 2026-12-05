@@ -606,7 +606,8 @@ export class World {
       for (let k = 0; k <= steps; k++) {
         const u = k / steps;
         const x = (u * 2 - 1) * reach;
-        const y = LAMP_HEIGHT - 0.4 - 2.6 * (1 - (u * 2 - 1) * (u * 2 - 1));
+        // Slung high, so the lowest lantern still clears the camera.
+        const y = LAMP_HEIGHT + 2.6 - 1.6 * (1 - (u * 2 - 1) * (u * 2 - 1));
         if (k > 0 && k < steps) {
           const lantern = new THREE.Mesh(lanternGeo, lanternMat);
           lantern.position.set(x, y - 0.32, 0);
@@ -615,7 +616,7 @@ export class World {
         if (k < steps) {
           const u2 = (k + 1) / steps;
           const x2 = (u2 * 2 - 1) * reach;
-          const y2 = LAMP_HEIGHT - 0.4 - 2.6 * (1 - (u2 * 2 - 1) * (u2 * 2 - 1));
+          const y2 = LAMP_HEIGHT + 2.6 - 1.6 * (1 - (u2 * 2 - 1) * (u2 * 2 - 1));
           const cable = new THREE.Mesh(cableGeo, mastMat);
           cable.scale.set(Math.hypot(x2 - x, y2 - y), 0.05, 0.05);
           cable.position.set((x + x2) / 2, (y + y2) / 2, 0);
