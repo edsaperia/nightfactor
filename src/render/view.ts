@@ -17,6 +17,7 @@ import { Bursts } from './bursts';
 import { baseColorOf, live, liveColorVersion, livePrime, primeColor, primeTier } from './colors';
 import { obstacleDebris, Obstacles } from './obstacles';
 import { rampColor, Ramps, RAMP_HEIGHT } from './ramps';
+import { RunUps } from './runup';
 import { bend, BEND_START, installBend, updateBend } from './bend';
 import { makeLabel } from './labels';
 import { Trail } from './trail';
@@ -71,6 +72,11 @@ export const look = {
    * 0 = the look before it.
    */
   hazard: 1,
+  /**
+   * The ramp run-up: chevrons painted along a jump ramp's lane for the last 100 m before it,
+   * closer together and brighter as it nears, with a pulse running toward it. 0 = none.
+   */
+  rampRunup: 1,
   /** for looking at the rare rider poses: 'pipe' or 'fist' makes every rider do it */
   forcePose: '',
   /**
@@ -84,7 +90,7 @@ export const look = {
    */
   paletteDrift: 1,
   /** seconds per drift step: the first third holding the palette, the rest easing into the next */
-  paletteStep: 180,
+  paletteStep: 225,
   /**
    * How far each bike wanders from side to side within its lane, as a share of
    * the lane's width (the most it can ever be off centre); 0 = dead on the line.
@@ -313,6 +319,7 @@ export class View {
   private world!: World;
   private obstacles: Obstacles;
   private ramps: Ramps;
+  private runups: RunUps;
   private bursts: Bursts;
   /** spare bike models, by prime */
   private bikePool = new Map<number, Bike[]>();
@@ -394,8 +401,9 @@ export class View {
     installBend();
     this.obstacles = new Obstacles(this.glowTex);
     this.ramps = new Ramps(this.glowTex);
+    this.runups = new RunUps(this.t.laneWidth);
     this.bursts = new Bursts(this.glowTex);
-    this.scene.add(this.obstacles.group, this.ramps.group, this.bursts.group, this.wrecks.group);
+    this.scene.add(this.obstacles.group, this.ramps.group, this.runups.group, this.bursts.group, this.wrecks.group);
     this.scene.add(this.headBeam, this.headBeam.target, this.tailGlow);
     this.beamPool = makeGroundGlow(this.glowTex, 0xfff0d8, 5, 16, 0.1);
     this.scene.add(this.beamPool);
@@ -1165,6 +1173,7 @@ export class View {
       (o) => state.factors.some((f, i) => Math.abs(o.lane - (state.lead + state.facing * i)) < 0.5 && o.level >= f.p),
     );
     this.ramps.update(state.ramps, dist, (r) => ({ x: this.laneToX(r.lane), y: this.lift(r.d) }), dt);
+    this.runups.update(state.ramps, dist, state.speed, dt, look.rampRunup, look.uneven, this.laneToX, this.lift);
     this.wrecks.update(dist, dt, this.bursts, !state.alive, this.lift);
     this.bursts.update(dist, dt, this.lift);
     const rebuilt = this.syncFormation(state, leadLane);
