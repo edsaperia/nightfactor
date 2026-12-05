@@ -1,6 +1,11 @@
 /** Number labels that float over bikes and barrels. Textures are cached. */
 import * as THREE from 'three';
 import { numberFont, onNumberFontReady } from './font';
+import { addRemap } from './remap';
+
+const IDENTITY = new THREE.Matrix3();
+/** each label's colour remap (see setHologram) */
+const remaps = new WeakMap<THREE.Sprite, { value: THREE.Matrix3 }>();
 
 const cache = new Map<string, THREE.Texture>();
 const SUPERSCRIPT = '⁰¹²³⁴⁵⁶⁷⁸⁹';
@@ -130,8 +135,12 @@ function drawHologram(c: HTMLCanvasElement, text: string, color: THREE.Color, wh
 /**
  * @param danger true: the number in its full, saturated colour, burning bright.
  *               false: the same number washed out to a dim grey.
+ * @param remap  carries `color`'s hue onto another (the live palette's, as it drifts); the
+ *               matrix is read every frame, so it may change after this call
  */
-export function setHologram(sprite: THREE.Sprite, text: string, color: THREE.Color, danger = true): void {
+export function setHologram(sprite: THREE.Sprite, text: string, color: THREE.Color, danger = true, remap?: THREE.Matrix3): void {
+  const holder = remaps.get(sprite);
+  if (holder) holder.value = remap ?? IDENTITY;
   const mat = sprite.material;
   const hsl = { h: 0, s: 0, l: 0 };
   color.getHSL(hsl);
@@ -155,8 +164,19 @@ export function makeLabel(height: number): THREE.Sprite {
       depthWrite: false,
       fog: false,
       color: new THREE.Color(0.86, 0.86, 0.86),
+      // Colour blends exactly as normal transparency does. The frame's alpha, which nothing
+      // displays, is cut where a number is drawn, so the lens (src/render/lens.ts) can keep its
+      // depth blur and flares off the numbers.
+      blending: THREE.CustomBlending,
+      blendSrc: THREE.SrcAlphaFactor,
+      blendDst: THREE.OneMinusSrcAlphaFactor,
+      blendSrcAlpha: THREE.ZeroFactor,
+      blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
     }),
   );
+  const remap = { value: IDENTITY };
+  addRemap(sprite.material, remap);
+  remaps.set(sprite, remap);
   sprite.scale.set(height * 2, height, 1);
   sprite.renderOrder = 5;
   sprite.layers.set(1); // left out of the wet-road reflection

@@ -8,19 +8,20 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
-import { makeLensPass } from './lens';
+import { FlarePass, makeLensPass } from './lens';
 import { roadView, type AuxRoad, type Obstacle, type SimEvent, type SimState } from '../sim/sim';
 import { Wrecks } from './wrecks';
 import type { Tuning } from '../sim/tuning';
 import { bikeDetail, generateBike, makeBikeEnvironment, setBikeEnvironment, type Bike, type RiderPose } from './bike';
 import { Bursts } from './bursts';
-import { currentPalette, hexNum, paletteVersion, primeColor, primeTier } from './colors';
+import { baseColorOf, live, liveColorVersion, livePrime, primeColor, primeTier } from './colors';
 import { obstacleDebris, Obstacles } from './obstacles';
 import { rampColor, Ramps, RAMP_HEIGHT } from './ramps';
+import { RunUps } from './runup';
 import { bend, BEND_START, installBend, updateBend } from './bend';
 import { makeLabel } from './labels';
 import { Trail } from './trail';
-import { cityLight, LEVEL_HEIGHT, makeGlowTexture, makeGroundGlow, NO_REFLECT, roadElevation, sideRoadElevation, World } from './world';
+import { LEVEL_HEIGHT, makeGlowTexture, makeGroundGlow, NO_REFLECT, roadElevation, sideRoadElevation, World } from './world';
 import { CameraDirector, cinematic } from './director';
 
 export const look = {
@@ -38,7 +39,22 @@ export const look = {
   vignette: 1,
   grain: 1,
   /**
-   * 3 = everything, 2 = no reflections, 1 = also no lens pass, 0 = also lower
+   * Depth of field: the far city slightly soft, the lead bike in focus. 0 = off. The road ahead,
+   * out to `dofClear` metres, and the floating numbers are never blurred.
+   */
+  dof: 1,
+  /** never blurred out to this distance ahead (metres): as far as the road is read */
+  dofClear: 110,
+  /**
+   * Focus pulls on events: to the obstacle just passed on a near miss, out to the city below on the
+   * crane-up at the top of a climb. 0 = the focus stays on the lead bike. Needs `dof`.
+   */
+  focusPull: 1,
+  /** widescreen flares: thin horizontal streaks from bright lights, in their own colour. 0 = off */
+  flare: 0.35,
+  /**
+   * 3 = everything, 2 = no reflections, 1 = also no lens pass (nor its depth of field and
+   * flares), 0 = also lower
    * resolution. Drops by itself if the frame rate is poor.
    */
   quality: 3,
@@ -50,6 +66,17 @@ export const look = {
    * dead lamp. 0 = perfectly regular, as the road used to be.
    */
   uneven: 1,
+  /**
+   * How much obstacles stand out: edge strips, chevrons and a rim in the palette's hazard colour,
+   * brighter bodies, and drawn taller and a little wider (the rules' sizes do not change).
+   * 0 = the look before it.
+   */
+  hazard: 1,
+  /**
+   * The ramp run-up: chevrons painted along a jump ramp's lane for the last 100 m before it,
+   * closer together and brighter as it nears, with a pulse running toward it. 0 = none.
+   */
+  rampRunup: 1,
   /** for looking at the rare rider poses: 'pipe' or 'fist' makes every rider do it */
   forcePose: '',
   /**
@@ -57,6 +84,13 @@ export const look = {
    * restart after a wipeout; `?palette=` or the debug panel pins it.
    */
   palette: 'ink',
+  /**
+   * Palette drift: how fast the palette drifts from one into the next during a run
+   * (1 as designed, 0 never: the palette then changes only at a restart).
+   */
+  paletteDrift: 1,
+  /** seconds per drift step: the first third holding the palette, the rest easing into the next */
+  paletteStep: 225,
   /**
    * How far each bike wanders from side to side within its lane, as a share of
    * the lane's width (the most it can ever be off centre); 0 = dead on the line.
@@ -119,6 +153,10 @@ const STAGGER_SHARE = 0.45;
 const STAGGER_JITTER = 0.007;
 /** how hard a waiting bike pulls after the formation once it sets off (critically damped, per second) */
 const STAGGER_PULL = 55;
+/** on the crane-up at the top of a climb, the focus pulls out this far (metres): the city below */
+const CRANE_FOCUS = 160;
+/** the most depth-of-field blur at the lead bike's usual focus, as a radius in screen heights */
+const DOF_MAX = 0.0025;
 /**
  * how much of the formation's own speed a following bike matches outright: below 1, so it is still
  * a little behind when the line stops and eases in rather than running past its lane
@@ -246,9 +284,17 @@ function packPlace(k: number, n: number): { x: number; z: number } {
 
 /** The bike for a prime is always the same: the prime is its seed. */
 export function bikeForPrime(prime: number): Bike {
-  const bike = generateBike(prime, { tier: primeTier(prime), neonColor: primeColor(prime).getHex(), paint: primeColor(prime).getHex() });
-  bike.setJacket(String(prime), primeColor(prime));
+  // Built in the prime's colour in the page's first palette; Bike.recolour carries it onto the live one.
+  const base = livePrime(prime).baseColor;
+  const bike = generateBike(prime, { tier: primeTier(prime), neonColor: base.getHex(), paint: base.getHex() });
+  bike.setJacket(String(prime), base);
   return bike;
+}
+
+/** A bike in its prime's live colours. */
+export function recolourBike(bike: Bike, prime: number): void {
+  const lp = livePrime(prime);
+  bike.recolour(lp.identity ? null : lp.remap);
 }
 
 export class View {
@@ -258,6 +304,10 @@ export class View {
   private composer: EffectComposer;
   private bloom: UnrealBloomPass;
   private lens: ShaderPass;
+  private flare = new FlarePass();
+  /** the distance in focus (metres), eased; and the near-miss focus pull under way */
+  private focus = 8;
+  private pull: { id: number; t: number; depth: number } | null = null;
   private mirrorCam = new THREE.PerspectiveCamera();
   private mirrorTarget = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
   private time = 0;
@@ -267,6 +317,7 @@ export class View {
   private world!: World;
   private obstacles: Obstacles;
   private ramps: Ramps;
+  private runups: RunUps;
   private bursts: Bursts;
   /** spare bike models, by prime */
   private bikePool = new Map<number, Bike[]>();
@@ -294,10 +345,8 @@ export class View {
   private tethers: THREE.Mesh[] = [];
   /** the sky light and ground bounce, in the palette's colours */
   private hemi = new THREE.HemisphereLight(0x5a58b8, 0x1a0e18, 1.5);
-  /** the palette's own colour for the beams between your bikes and the glow under them, if it has one */
-  private accent: THREE.Color | null = null;
-  /** which palette each bike model was built in */
-  private bikeVersion = new WeakMap<Bike, number>();
+  /** the live colours the bikes were last painted in (see liveColorVersion) */
+  private painted = -1;
   private roadCentre = 0;
   private headBeam = new THREE.SpotLight(0xfff0d8, 340, 80, 0.5, 0.75, 1.4);
   private tailGlow = new THREE.PointLight(0xff1a2e, 3, 7, 1.6);
@@ -350,17 +399,24 @@ export class View {
     installBend();
     this.obstacles = new Obstacles(this.glowTex);
     this.ramps = new Ramps(this.glowTex);
+    this.runups = new RunUps(this.t.laneWidth);
     this.bursts = new Bursts(this.glowTex);
-    this.scene.add(this.obstacles.group, this.ramps.group, this.bursts.group, this.wrecks.group);
+    this.scene.add(this.obstacles.group, this.ramps.group, this.runups.group, this.bursts.group, this.wrecks.group);
     this.scene.add(this.headBeam, this.headBeam.target, this.tailGlow);
     this.beamPool = makeGroundGlow(this.glowTex, 0xfff0d8, 5, 16, 0.1);
     this.scene.add(this.beamPool);
 
-    this.composer = new EffectComposer(this.renderer);
+    // The composer's buffers keep their depth as a texture, for the lens's depth of field.
+    const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(1, 1) });
+    this.composer = new EffectComposer(this.renderer, target);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), look.bloomStrength, look.bloomRadius, look.bloomThreshold);
     this.composer.addPass(this.bloom);
+    this.flare.source = this.bloom.renderTargetBright.texture;
+    this.composer.addPass(this.flare);
     this.lens = makeLensPass();
+    this.lens.uniforms.tBloom.value = this.bloom.renderTargetsHorizontal[0].texture;
+    this.lens.uniforms.tFlare.value = this.flare.texture;
     this.composer.addPass(this.lens);
     this.composer.addPass(new OutputPass());
     this.camera.layers.enable(NO_REFLECT);
@@ -375,18 +431,11 @@ export class View {
   reset(state: SimState): void {
     // The scenery is built round the widest the road can get this run.
     const lanes = state.corridorRight - state.corridorLeft + 1;
-    // A new palette (chosen between runs) rebuilds the scenery in its colours, and the bikes with it.
-    const repaint = !!this.world && this.world.paletteVersion !== paletteVersion();
-    if (!this.world || this.world.laneCount !== lanes || repaint) {
+    // (A new palette rebuilds nothing: everything follows the live colours.)
+    if (!this.world || this.world.laneCount !== lanes) {
       this.world?.dispose();
       this.world = new World(lanes, this.t, this.glowTex);
       this.scene.add(this.world.group);
-    }
-    if (repaint) {
-      this.paintScene();
-      for (const list of this.bikePool.values()) list.forEach((b) => b.dispose());
-      this.bikePool.clear();
-      this.obstacles.repaint();
     }
     for (const slot of this.slots) this.releaseSlot(slot);
     for (const l of this.leavers) this.releaseSlot(l.slot);
@@ -407,18 +456,43 @@ export class View {
     this.camRoad = this.laneToX((state.roadLeft + state.roadRight) / 2);
     this.camX = this.camRoad;
     this.camSwayA = this.camSwayB = this.camTurn = 0;
+    this.pull = null;
     this.director.reset();
   }
 
-  /** Sky, fog and light in the current palette's colours. */
+  /** Sky, fog and light in the live palette's colours, and the bikes in their primes' (when the colours have moved). */
   private paintScene(): void {
-    const p = currentPalette();
-    const light = cityLight();
-    this.scene.background = new THREE.Color(light.night);
-    (this.scene.fog as THREE.Fog).color.set(light.haze);
-    this.hemi.color.set(hexNum(p.hemi[0]));
-    this.hemi.groundColor.set(hexNum(p.hemi[1]));
-    this.accent = p.accent ? new THREE.Color(p.accent) : null;
+    const v = liveColorVersion();
+    if (v === this.painted) return;
+    this.painted = v;
+    if (!(this.scene.background instanceof THREE.Color)) this.scene.background = new THREE.Color();
+    (this.scene.background as THREE.Color).copy(live.night.color);
+    (this.scene.fog as THREE.Fog).color.copy(live.haze.color);
+    this.hemi.color.copy(live.hemiSky.color);
+    this.hemi.groundColor.copy(live.hemiGround.color);
+    for (let i = 0; i < this.slots.length; i++) this.repaintSlot(this.slots[i]);
+    for (let i = 0; i < this.leavers.length; i++) this.repaintSlot(this.leavers[i].slot);
+  }
+
+  private repaintSlot(slot: Slot): void {
+    for (let k = 0; k < slot.pack.length; k++) {
+      const r = slot.pack[k];
+      const prime = this.primeOfBike.get(r.bike) ?? slot.prime;
+      recolourBike(r.bike, prime);
+      if (r.old) recolourBike(r.old, this.primeOfBike.get(r.old) ?? prime);
+      r.trail.setColor(livePrime(prime).color.getHex());
+    }
+  }
+
+  /**
+   * The colour of the beams between your bikes and the glow under them: the prime's own,
+   * or the palette's accent if it has one (as much of it as the blend has).
+   */
+  private beamColor(target: THREE.Color, prime: THREE.Color): THREE.Color {
+    const w = live.accentWeight;
+    if (w >= 1) return target.copy(live.accent.color);
+    if (w <= 0) return target.copy(prime);
+    return target.copy(prime).lerp(live.accent.color, w);
   }
 
   resize(): void {
@@ -491,7 +565,10 @@ export class View {
         const slot = this.slots.find((sl) => sl.number === e.prime);
         if (slot) this.bursts.spawn(slot.x, 1.0, state.dist, slot.color, 6, 0.35);
       }
-      else if (e.type === 'nearMiss') this.fovKick = Math.max(this.fovKick, 1.2);
+      else if (e.type === 'nearMiss') {
+        this.fovKick = Math.max(this.fovKick, 1.2);
+        this.pull = { id: e.obstacle.id, t: 0, depth: this.focus };
+      }
       else if (e.type === 'transform') this.fovKick = Math.max(this.fovKick, 2.5);
       else if (e.type === 'smash') {
         const big = e.obstacle.size;
@@ -631,12 +708,9 @@ export class View {
   }
 
   private getBike(prime: number): Bike {
-    let bike = this.bikePool.get(prime)?.pop();
-    if (!bike) {
-      bike = bikeForPrime(prime);
-      this.bikeVersion.set(bike, paletteVersion());
-    }
+    const bike = this.bikePool.get(prime)?.pop() ?? bikeForPrime(prime);
     this.primeOfBike.set(bike, prime);
+    recolourBike(bike, prime);
     return bike;
   }
 
@@ -650,12 +724,7 @@ export class View {
     bike.group.scale.setScalar(bike.spec.scale);
     // A jumped bike's number comes off its jacket before the model is used again.
     const own = this.primeOfBike.get(bike) ?? 0;
-    if (own) bike.setJacket(String(own), primeColor(own));
-    // A bike in an old palette's colours is not kept.
-    if (this.bikeVersion.get(bike) !== paletteVersion()) {
-      bike.dispose();
-      return;
-    }
+    if (own) bike.setJacket(String(own), livePrime(own).baseColor);
     const prime = this.primeOfBike.get(bike) ?? 0;
     const spare = this.bikePool.get(prime) ?? [];
     if (spare.length >= 4) bike.dispose();
@@ -705,7 +774,7 @@ export class View {
     slot.root.add(bike.group);
     return {
       bike, ox: at.x, oz: at.z, pop, leave: -1, old: null, morph: 1,
-      trail: this.takeTrail(primeColor(prime)), phase: Math.random() * 100,
+      trail: this.takeTrail(livePrime(prime).color), phase: Math.random() * 100,
       pose: { ...REST }, want: { ...REST }, shiftIn: Math.random() * 2, head,
       lag: 0, lagSpeed: 0, hold: 0, lean: 0, apart: 0, jacket: String(prime),
     };
@@ -730,7 +799,7 @@ export class View {
         r.bike.setHead(r.head);
         r.bike.setAssembly(0);
         slot.root.add(r.bike.group);
-        r.trail.setColor(primeColor(prime).getHex());
+        r.trail.setColor(livePrime(prime).color.getHex());
       }
     }
     for (let k = staying.length; k < n; k++) slot.pack.push(this.makeRider(slot, prime, k, n, 0));
@@ -797,7 +866,7 @@ export class View {
 
     state.factors.forEach((f, i) => {
       if (next[i]) return;
-      const color = primeColor(machine(f));
+      const color = livePrime(machine(f)).color;
       // Is there already a bike in this lane? Then it changes into the new one where it is.
       const here = [...free].find(
         (sl) => !this.lostPrimes.has(sl.number) && Math.abs(sl.x - targets[i]) < this.t.laneWidth * 0.5,
@@ -819,7 +888,7 @@ export class View {
           phase: Math.random() * 100, drift: 0, calm: 0, lag: 0, lean: 0, ...parts,
         };
       }
-      (slot.under.material as THREE.MeshBasicMaterial).color.copy(this.accent ?? color).multiplyScalar(0.4);
+      this.beamColor((slot.under.material as THREE.MeshBasicMaterial).color, color).multiplyScalar(0.4);
       slot.number = f.p;
       slot.jumped = f.jumpedFrom !== undefined;
       next[i] = slot;
@@ -1037,6 +1106,48 @@ export class View {
     };
   }
 
+  /** how far ahead of the camera the lead bike is (metres along the view), last frame */
+  private leadDepth = 8;
+  private forward = new THREE.Vector3();
+  private horizonPoint = new THREE.Vector3();
+  /** how far the crane-up has pulled the focus out, 0..1 */
+  private craneFocus = 0;
+
+  /** distance from the camera, along its view, to a point (metres) */
+  private depthOf(x: number, y: number, z: number): number {
+    const c = this.camera.position;
+    return (x - c.x) * this.forward.x + (y - c.y) * this.forward.y + (z - c.z) * this.forward.z;
+  }
+
+  /**
+   * Where the lens focuses: on the lead bike, pulled briefly to the obstacle just passed on a near
+   * miss, and out to the city below while the camera cranes up at the top of a climb.
+   */
+  private updateFocus(state: SimState, dist: number, leadX: number, amount: number, dt: number): void {
+    this.camera.getWorldDirection(this.forward);
+    this.leadDepth = Math.max(1, this.depthOf(leadX, 0.9, 0));
+    let target = this.leadDepth;
+    const pullK = Math.max(0, look.focusPull);
+    if (this.pull) {
+      const p = this.pull;
+      p.t += dt;
+      const o = state.obstacles.find((ob) => ob.id === p.id);
+      // Follow it as it rushes past; once it is gone, hold where it was last seen.
+      if (o) p.depth = Math.max(2, this.depthOf(this.laneToX(o.lane), 1, dist - o.d));
+      // In fast (0.12 s), hold, and ease back to the bike: 0.8 s in all.
+      const w = p.t < 0.12 ? THREE.MathUtils.smoothstep(p.t, 0, 0.12)
+        : p.t < 0.35 ? 1 : 1 - THREE.MathUtils.smoothstep(p.t, 0.35, 0.8);
+      if (p.t >= 0.8) this.pull = null;
+      else target = Math.exp(THREE.MathUtils.lerp(Math.log(target), Math.log(p.depth), Math.min(1, w * pullK)));
+    }
+    // The crane-up: out to the city below, as far as the camera has risen.
+    const crane = this.director.crane * Math.min(1, amount) * Math.min(1, pullK);
+    this.craneFocus = crane;
+    if (crane > 0) target = Math.exp(THREE.MathUtils.lerp(Math.log(target), Math.log(CRANE_FOCUS), crane));
+    // Eased, but quickly: a pull should read as a pull, not a cut.
+    this.focus = Math.exp(THREE.MathUtils.lerp(Math.log(this.focus), Math.log(target), Math.min(1, dt * 14)));
+  }
+
   /** @param alpha how far we are between the last two simulation steps, 0..1 */
   render(state: SimState, alpha: number, dt: number): void {
     const dist = state.prevDist + (state.dist - state.prevDist) * alpha;
@@ -1053,6 +1164,8 @@ export class View {
     this.lift = (d) => roadElevation(roads.road, d, roads.aux) - this.elevation;
     this.slope = (this.lift(dist + 3) - this.lift(dist - 3)) / 6;
     this.world.uneven.uUneven.value = look.uneven;
+    this.obstacles.hazard = look.hazard;
+    this.paintScene();
     this.world.update(dist, roads);
     updateBend(dist, look.bend);
     this.obstacles.update(
@@ -1062,6 +1175,7 @@ export class View {
       (o) => state.factors.some((f, i) => Math.abs(o.lane - (state.lead + state.facing * i)) < 0.5 && o.level >= f.p),
     );
     this.ramps.update(state.ramps, dist, (r) => ({ x: this.laneToX(r.lane), y: this.lift(r.d) }), dt);
+    this.runups.update(state.ramps, dist, state.speed, dt, look.rampRunup, look.uneven, this.laneToX, this.lift);
     this.wrecks.update(dist, dt, this.bursts, !state.alive, this.lift);
     this.bursts.update(dist, dt, this.lift);
     const rebuilt = this.syncFormation(state, leadLane);
@@ -1144,12 +1258,12 @@ export class View {
       for (const r of slot.pack) {
         if (r.jacket === jacket) continue;
         r.jacket = jacket;
-        r.bike.setJacket(String(slot.shown), slot.color, jacket.endsWith('*') ? rampColor() : undefined);
+        r.bike.setJacket(String(slot.shown), baseColorOf(slot.color), jacket.endsWith('*') ? new THREE.Color(...live.ramp.base) : undefined);
       }
       // A jumped bike rides in a ring of the ramp's light until a swipe makes it primes again.
       const underMat = slot.under.material as THREE.MeshBasicMaterial;
-      if (slot.jumped) underMat.color.copy(rampColor()).multiplyScalar(0.55 + 0.25 * Math.sin(this.time * 6 + slot.phase));
-      else underMat.color.copy(this.accent ?? slot.color).multiplyScalar(0.4);
+      if (slot.jumped) underMat.color.copy(live.ramp.color).multiplyScalar(0.55 + 0.25 * Math.sin(this.time * 6 + slot.phase));
+      else this.beamColor(underMat.color, slot.color).multiplyScalar(0.4);
       slot.air = air;
       slot.root.position.set(slot.x, air, back);
       slot.root.scale.setScalar(1);
@@ -1210,8 +1324,11 @@ export class View {
       tether.position.set((a.x + b.x) / 2, 0.62, 0.15);
       tether.scale.set(gap * 1.5, 0.3 + 0.06 * Math.sin(this.time * 14 + i * 2), 1);
       const beam = (tether.material as THREE.MeshBasicMaterial).color;
-      if (this.accent) beam.copy(this.accent);
-      else beam.copy(a.color).lerp(b.color, 0.5);
+      if (live.accentWeight >= 1) beam.copy(live.accent.color);
+      else {
+        beam.copy(a.color).lerp(b.color, 0.5);
+        if (live.accentWeight > 0) beam.lerp(live.accent.color, live.accentWeight);
+      }
       beam.multiplyScalar(0.8 * Math.min(a.pop, b.pop));
     }
 
@@ -1322,6 +1439,26 @@ export class View {
     this.time += dt;
     const lens = this.lens.uniforms;
     this.lens.enabled = look.quality >= 2;
+    this.updateFocus(state, dist, leadSlot ? leadSlot.x : leadX, amount, dt);
+    const dof = this.lens.enabled ? Math.max(0, look.dof) : 0;
+    lens.uDof.value = dof;
+    lens.uFocus.value = this.focus;
+    // As with a real lens, focusing closer blurs the rest more: a near-miss pull reads as a pull.
+    lens.uDofMax.value = DOF_MAX * THREE.MathUtils.clamp(this.leadDepth / this.focus, 1, 2.5);
+    // On the crane-up the bikes, now nearer than the focus, go fully soft.
+    lens.uNearScale.value = 0.6 + 0.4 * this.craneFocus;
+    lens.uGuard.value.set(this.leadDepth + 2.5, Math.max(this.leadDepth + 4, look.dofClear));
+    lens.uCamNear.value = this.camera.near;
+    lens.uCamFar.value = this.camera.far;
+    lens.uAspect.value = this.camera.aspect;
+    lens.uHeight.value = this.renderer.domElement.height;
+    this.flare.enabled = this.lens.enabled && look.flare > 0;
+    lens.uFlare.value = this.flare.enabled ? look.flare : 0;
+    if (this.flare.enabled) {
+      // The horizon: where the ground far ahead appears on the screen.
+      const far = this.horizonPoint.set(this.camera.position.x, 0, this.camera.position.z - 600).project(this.camera);
+      this.flare.horizon = THREE.MathUtils.clamp(far.y * 0.5 + 0.5, 0, 1);
+    }
     lens.uTime.value = this.time;
     lens.uRush.value = look.rush * (0.5 + 0.9 * speedK) * (alive ? 1 : 0.2) + this.fovKick * 0.06;
     lens.uFringe.value = look.fringe * (1 + this.shake * 4);

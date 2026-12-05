@@ -17,7 +17,8 @@ import * as THREE from 'three';
 import { kindForLevel, OBSTACLE_SCALE, OBSTACLE_SHAPE, stackHeight, type Obstacle, type ObstacleKind } from '../sim/sim';
 import { makeRng, range } from '../sim/rng';
 import { bikeDetail, bikeEnvironment, generateBike, wornTexture, type Bike } from './bike';
-import { currentPalette, paletteVersion, primeColor, primeTier } from './colors';
+import { basePalette, live, liveColorVersion, livePrime, paletteMoved, primeTier } from './colors';
+import { addRemap } from './remap';
 import { makeLabel, setHologram } from './labels';
 import { modelFor, SLOTS, TAG_COLS, TAG_ROWS, type Model, type Slot } from './obstacleModels';
 import { cjkWorks } from './signs';
@@ -97,6 +98,8 @@ const flameFragment = /* glsl */ `
 interface Visual {
   kind: ObstacleKind;
   group: THREE.Group;
+  /** how much the hazard look stretches the model across and up (1, 1 without it) */
+  stretch: THREE.Vector2;
   label: THREE.Sprite;
   glow: THREE.Sprite;
   pool: THREE.Mesh;
@@ -148,7 +151,8 @@ function makeSignTexture(): THREE.Texture {
   c.width = 128;
   c.height = 576;
   const g = c.getContext('2d')!;
-  const neon = currentPalette().neon;
+  // In the page's first palette, carried onto the live one by a remap (its first neon's).
+  const neon = basePalette().neon;
   g.fillStyle = '#07050d';
   g.fillRect(0, 0, 128, 576);
   g.strokeStyle = neon[0];
@@ -191,20 +195,23 @@ function makeSignTexture(): THREE.Texture {
  * Graffiti: tags sprayed in the palette's neon, outlined, dripping, a few in
  * Chinese. One atlas, `TAG_COLS` by `TAG_ROWS`, shared by every model.
  */
-function makeTagTexture(): THREE.Texture {
+function makeTagTexture(inksUsed: number[]): THREE.Texture {
   const cell = 128;
   const c = document.createElement('canvas');
   c.width = cell * TAG_COLS;
   c.height = cell * TAG_ROWS;
   const g = c.getContext('2d')!;
   const r = makeRng(5150);
-  const neon = currentPalette().neon;
+  // In the page's first palette; `inksUsed` notes each tag's ink (0 to 4 the neons, 5 and 6 greys) for the remap.
+  const neon = basePalette().neon;
   const inks = [...neon, '#e8e4dc', '#d0d0c8'];
   const words = ['反', '乱', '黑', '死'];
   for (let i = 0; i < TAG_COLS * TAG_ROWS; i++) {
     const x0 = (i % TAG_COLS) * cell;
     const y0 = Math.floor(i / TAG_COLS) * cell;
-    const ink = inks[Math.floor(range(r, 0, inks.length))];
+    const inkIndex = Math.floor(range(r, 0, inks.length));
+    inksUsed[i] = inkIndex;
+    const ink = inks[inkIndex];
     g.save();
     g.beginPath();
     g.rect(x0, y0, cell, cell);
@@ -273,16 +280,22 @@ function makeTagTexture(): THREE.Texture {
  * in streaks, heavier low down; grime toward the ground. Rust spares the
  * darkest parts (glass, rubber) and makes what it covers rough and dull.
  */
-function decay(amount: number): (shader: THREE.WebGLProgramParametersWithUniforms) => void {
+function decay(amount: number, hazard: HazardUniforms, stripes: boolean): (shader: THREE.WebGLProgramParametersWithUniforms) => void {
   return (shader) => {
     shader.uniforms.uRust = { value: amount };
+    shader.uniforms.uHazard = hazard.uHazard;
+    shader.uniforms.uHazardColor = hazard.uHazardColor;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vObj;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObj = position;');
+      .replace('#include <common>', '#include <common>\nvarying vec3 vObj;\nattribute vec3 aEdge;\nvarying vec3 vEdge;\nvarying vec3 vObjN;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObj = position;\nvEdge = aEdge;\nvObjN = normal;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
 varying vec3 vObj;
+varying vec3 vEdge;
+varying vec3 vObjN;
 uniform float uRust;
+uniform float uHazard;
+uniform vec3 uHazardColor;
 float dHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float dNoise(vec3 x) {
   vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
@@ -298,32 +311,117 @@ float rust = smoothstep(0.66, 0.84, dN * 0.8 + dS * 0.25 + dLow * 0.32) * uRust;
 rust *= smoothstep(0.015, 0.06, max(vColor.r, max(vColor.g, vColor.b)));
 #endif
 vec3 rustCol = mix(vec3(0.16, 0.06, 0.025), vec3(0.36, 0.15, 0.05), dNoise(vObj * 9.0));
+float hzStripe = 0.0;
+float dFloor = 0.45;
+if (uHazard > 0.0) {
+  // Brighter bodies: the paint lifted, the grime toward the ground kept as a tint rather than darkness.
+  diffuseColor.rgb *= 1.0 + ${HAZARD.body.toFixed(2)} * uHazard;
+  dFloor = mix(0.45, ${HAZARD.groundFloor.toFixed(2)}, uHazard);
+  ${stripes ? `// Hazard chevrons in a band low across the end facing you, worn by the rust like everything else.
+  float hzFacing = smoothstep(0.55, 0.8, vObjN.z);
+  float hzBand = step(${HAZARD.bandLow.toFixed(2)}, vObj.y) * step(vObj.y, ${HAZARD.bandHigh.toFixed(2)});
+  float hzChev = step(0.5, fract((abs(vObj.x) - vObj.y) * ${HAZARD.chevrons.toFixed(2)}));
+  hzStripe = hzFacing * hzBand * hzChev * uHazard;
+  diffuseColor.rgb = mix(diffuseColor.rgb, uHazardColor, hzStripe);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.04), hzFacing * hzBand * (1.0 - hzChev) * uHazard);` : ''}
+}
 diffuseColor.rgb = mix(diffuseColor.rgb, rustCol, rust);
+hzStripe *= 1.0 - rust;
 diffuseColor.rgb *= 1.0 - 0.3 * smoothstep(0.6, 0.95, dS) * uRust;
-diffuseColor.rgb *= mix(0.45, 1.0, smoothstep(0.0, 1.1, vObj.y));`)
+diffuseColor.rgb *= mix(dFloor, 1.0, smoothstep(0.0, 1.1, vObj.y));`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+float hzLine = 0.0;
+float hzRim = 0.0;
+if (uHazard > 0.0) {
+  // Glowing strips along the creases and outlines, a fixed width close up and never thinner than a
+  // pixel or so far off; a rim where the surface turns away from you.
+  float eD = min(min(vEdge.x, vEdge.y), vEdge.z);
+  float eW = max(${HAZARD.edgeWidth.toFixed(3)}, ${HAZARD.edgePixels.toFixed(2)} * fwidth(eD));
+  hzLine = (1.0 - smoothstep(eW * 0.5, eW, eD)) * (1.0 - rust * 0.7) * uHazard;
+  hzRim = pow(1.0 - saturate(abs(dot(normal, normalize(vViewPosition)))), 4.0) * uHazard;
+  totalEmissiveRadiance += uHazardColor * (hzLine * ${HAZARD.edgeGlow.toFixed(2)} + hzRim * ${HAZARD.rim.toFixed(2)} + hzStripe * ${HAZARD.stripeGlow.toFixed(2)});
+}`)
+      .replace('#include <fog_fragment>', `#include <fog_fragment>
+#ifdef USE_FOG
+// The strips and rim keep some of their light through the haze, so the shape still reads far off.
+// Far off, where an obstacle is a few pixels, a faint wash of the colour over the whole body as well.
+if (uHazard > 0.0) {
+  float hzFar = smoothstep(0.03, 0.3, fogFactor);
+  gl_FragColor.rgb += uHazardColor * ((hzLine * ${HAZARD.edgeGlow.toFixed(2)} + hzRim * ${HAZARD.farRim.toFixed(2)}) * ${HAZARD.throughFog.toFixed(2)} + ${HAZARD.farWash.toFixed(2)} * uHazard) * hzFar;
+}
+#endif`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 1.0, rust);')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= 1.0 - rust;');
   };
+}
+
+/** The hazard look's shared uniforms: how much of it (\`look.hazard\`) and the palette's hazard colour. */
+interface HazardUniforms {
+  uHazard: { value: number };
+  uHazardColor: { value: THREE.Color };
+}
+
+/** The hazard look, at \`look.hazard\` 1. */
+export const HAZARD = {
+  /** bodies this much brighter (1 = twice as bright) */
+  body: 1.0,
+  /** the darkening toward the ground goes down to this, not 0.45 */
+  groundFloor: 0.85,
+  /** the chevron band on the end facing you, metres above the ground (model units), and chevrons per metre */
+  bandLow: 0.12, bandHigh: 0.5, chevrons: 2.4,
+  /** edge strips: width close up (model metres), least width far off (pixels), how brightly they glow */
+  edgeWidth: 0.045, edgePixels: 1.8, edgeGlow: 1.5,
+  /** the rim where a surface turns away, and the chevrons' own glow */
+  rim: 0.12, stripeGlow: 0.6,
+  /** how much of the strips' and rim's light survives the fog */
+  throughFog: 0.9,
+  /** far off: a stronger rim, and a faint wash of the colour over the whole body */
+  farRim: 0.6, farWash: 0.18,
+  /** this much taller (the garage frames by it too), and wider where the lane allows */
+  taller: 0.3,
+  /** drawn half-width at most this far from the lane's centre (main: 1.14; Ed: up to 5% out of a 2.4 m lane) */
+  halfWidth: 1.26,
+  /** the glow under an enemy rider, in the hazard colour */
+  riderPool: 0.35,
+};
+
+/** An enemy rider's bike in its prime's live colours. */
+function recolourRider(bike: Bike, level: number): void {
+  const lp = livePrime(level);
+  bike.recolour(lp.identity ? null : lp.remap);
 }
 
 export class Obstacles {
   readonly group = new THREE.Group();
   private spare = new Map<ObstacleKind, Visual[]>();
   private spareBikes = new Map<number, Bike[]>();
-  /** which palette each rider's bike was built in */
-  private bikeVersion = new WeakMap<Bike, number>();
   private live = new Map<number, Visual>();
   private lights: THREE.PointLight[] = [];
   private time = { value: 0 };
   private arrowTex = makeArrowTexture();
   /** hazard lamps: two sets that flash in turn */
   private blink = { a: { value: 1 }, b: { value: 1 } };
+  /** the hazard look (\`look.hazard\`, which the view copies in) and the palette's hazard colour */
+  private hz: HazardUniforms = { uHazard: { value: 1 }, uHazardColor: { value: live.hazard.color } };
+  /** the live colours this was last painted in (see liveColorVersion) */
+  private painted = -1;
+
+  /** How much of the hazard look to draw: 0 is the look before it, 1 is all of it. */
+  set hazard(amount: number) {
+    this.hz.uHazard.value = Math.max(0, amount);
+  }
+  get hazard(): number {
+    return this.hz.uHazard.value;
+  }
 
   // Shared materials, one per slot; the accents one per prime.
   private materials: Record<Exclude<Slot, 'accent'>, THREE.Material>;
   private accents = new Map<number, THREE.MeshBasicMaterial>();
+  /** the same, as a list (walked without allocating) */
+  private accentList: { level: number; m: THREE.MeshBasicMaterial }[] = [];
   private sign: THREE.MeshBasicMaterial;
   private tags: THREE.MeshStandardMaterial;
+  private tagsShader: ((shader: THREE.WebGLProgramParametersWithUniforms) => void) | null = null;
 
   /**
    * Lights in a city in decline (see \`LIGHT_KINDS\`): steady, hazard lamps
@@ -371,17 +469,37 @@ float lightLevel(float b) {
     const metal = new THREE.MeshStandardMaterial({
       vertexColors: true, roughness: 0.5, metalness: 0.85, map: worn, roughnessMap: worn, envMap: env, envMapIntensity: 1.0,
     });
-    paint.onBeforeCompile = decay(0.9);
-    metal.onBeforeCompile = decay(0.6);
+    paint.onBeforeCompile = decay(0.9, this.hz, true);
+    metal.onBeforeCompile = decay(0.6, this.hz, false);
     const glow = new THREE.MeshBasicMaterial({ vertexColors: true });
     glow.onBeforeCompile = this.lightsShader;
     this.sign = new THREE.MeshBasicMaterial({ map: makeSignTexture(), color: new THREE.Color(1.5, 1.5, 1.5) });
     this.sign.onBeforeCompile = this.lightsShader;
-    const tags = makeTagTexture();
+    addRemap(this.sign, { value: live.neon[0].remap });
+    const inksUsed: number[] = [];
+    const tags = makeTagTexture(inksUsed);
     this.tags = new THREE.MeshStandardMaterial({
       map: tags, emissiveMap: tags, emissive: 0xffffff, emissiveIntensity: 0.3, alphaTest: 0.5, roughness: 0.85, metalness: 0,
       polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
     });
+    // Each tag follows its neon ink in the live palette (the greys stay as they are).
+    const tagUniforms = { uTagInk: { value: inksUsed }, uNeonRemap: { value: live.neon.map((l) => l.remap) } };
+    const cells = TAG_COLS * TAG_ROWS;
+    const tagRemap = `{
+      vec2 tagCell = floor(vec2(vMapUv.x * ${TAG_COLS.toFixed(1)}, (1.0 - vMapUv.y) * ${TAG_ROWS.toFixed(1)}));
+      int tagInk = int(uTagInk[int(clamp(tagCell.x + tagCell.y * ${TAG_COLS.toFixed(1)}, 0.0, ${(cells - 1).toFixed(1)}))] + 0.5);
+      if (tagInk < 5) TAG_TARGET = uNeonRemap[tagInk] * TAG_TARGET;
+    }`;
+    // Installed only once the palette first moves (see repaint): until then the graffiti draws with its
+    // plain shader, exactly as before the drift (the extra shader alone changed which of two touching
+    // surfaces wins at a few edge pixels).
+    this.tagsShader = (shader) => {
+      Object.assign(shader.uniforms, tagUniforms);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>\nuniform float uTagInk[${cells}];\nuniform mat3 uNeonRemap[5];`)
+        .replace('#include <map_fragment>', `#include <map_fragment>\n${tagRemap.replace(/TAG_TARGET/g, 'diffuseColor.rgb')}`)
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${tagRemap.replace(/TAG_TARGET/g, 'totalEmissiveRadiance')}`);
+    };
     this.materials = { paint, metal, glow, sign: this.sign, decal: this.tags };
 
     for (let i = 0; i < REAL_LIGHTS; i++) {
@@ -395,9 +513,10 @@ float lightLevel(float b) {
   private accent(level: number): THREE.MeshBasicMaterial {
     let m = this.accents.get(level);
     if (!m) {
-      m = new THREE.MeshBasicMaterial({ color: primeColor(level).multiplyScalar(ACCENT) });
+      m = new THREE.MeshBasicMaterial({ color: livePrime(level).color.clone().multiplyScalar(ACCENT) });
       m.onBeforeCompile = this.lightsShader;
       this.accents.set(level, m);
+      this.accentList.push({ level, m });
     }
     return m;
   }
@@ -409,8 +528,10 @@ float lightLevel(float b) {
     );
     const pool = makeGroundGlow(this.glowTex, 0xffffff, 8, 8, 1);
     const label = makeLabel(1.9);
+    // (No extra Object3D here: each takes random numbers for its id, which would change what the
+    // seeded runs draw, and \`look.hazard\` 0 must match the look before it exactly.)
     const v: Visual = {
-      kind, group, label, glow, pool, parts: {}, flame: null, model: null, phase: Math.random() * 10, level: 0,
+      kind, group, stretch: new THREE.Vector2(1, 1), label, glow, pool, parts: {}, flame: null, model: null, phase: Math.random() * 10, level: 0,
       danger: null, bike: null, bikeHolder: null, arrow: null, lastLane: 0, lean: 0,
     };
     if (kind === 'rider') {
@@ -469,7 +590,6 @@ float lightLevel(float b) {
       v.glow.position.y = Math.min(model.top, 2.2) * 0.7;
       v.glow.material.color.copy(light).multiplyScalar(0.16);
       (v.pool.material as THREE.MeshBasicMaterial).color.copy(light).multiplyScalar(0.28);
-      this.placeLabel(v, model.top);
     }
     v.parts.accent!.material = this.accent(level);
   }
@@ -480,39 +600,48 @@ float lightLevel(float b) {
    */
   private placeLabel(v: Visual, top: number): void {
     const tall = top > 4.2;
-    v.label.position.set(0, tall ? 5.2 : top + 1.8, tall ? OBSTACLE_SHAPE[v.kind].halfLength + 0.5 : 0);
-    v.label.scale.set(tall ? 6.8 : 5, tall ? 3.4 : 2.5, 1);
+    // The group may be stretched by the hazard look; the number keeps its own size and its height above the top.
+    const { x: sx, y: sy } = v.stretch;
+    v.label.position.set(0, tall ? 5.2 / sy : top + 1.8 / sy, tall ? OBSTACLE_SHAPE[v.kind].halfLength + 0.5 : 0);
+    v.label.scale.set((tall ? 6.8 : 5) / sx, (tall ? 3.4 : 2.5) / sy, 1);
   }
 
   private takeBike(prime: number): Bike {
     const spare = this.spareBikes.get(prime);
     if (spare?.length) return spare.pop()!;
     // The same machine you would ride for this prime, blacked out.
-    const bike = generateBike(prime, { tier: primeTier(prime), neonColor: primeColor(prime).getHex(), hostile: true });
-    this.bikeVersion.set(bike, paletteVersion());
-    return bike;
+    // Built in its prime's colour in the page's first palette, and recoloured to the live one (see repaint).
+    return generateBike(prime, { tier: primeTier(prime), neonColor: livePrime(prime).baseColor.getHex(), hostile: true });
   }
 
-  /** The palette changed (between runs): forget riders' bikes in the old colours, recolour the accents, repaint the sign. */
-  repaint(): void {
-    for (const list of this.spareBikes.values()) list.forEach((b) => b.dispose());
-    this.spareBikes.clear();
-    for (const [level, m] of this.accents) m.color.copy(primeColor(level)).multiplyScalar(ACCENT);
-    this.sign.map?.dispose();
-    this.sign.map = makeSignTexture();
-    this.tags.map?.dispose();
-    this.tags.map = this.tags.emissiveMap = makeTagTexture();
+  private recolourVisual = (vis: Visual): void => {
+    if (vis.bike) recolourRider(vis.bike, vis.level);
+  };
+
+  /** Follow the live palette: the accents in their primes' colours, and the enemy riders' bikes. */
+  private repaint(): void {
+    const v = liveColorVersion();
+    if (v === this.painted) return;
+    this.painted = v;
+    if (this.tagsShader && paletteMoved()) {
+      this.tags.onBeforeCompile = this.tagsShader;
+      this.tags.needsUpdate = true;
+      this.tagsShader = null;
+    }
+    for (let i = 0; i < this.accentList.length; i++) {
+      const a = this.accentList[i];
+      a.m.color.copy(livePrime(a.level).color).multiplyScalar(ACCENT);
+    }
+    this.live.forEach(this.recolourVisual);
   }
 
   private release(v: Visual): void {
     v.group.visible = false;
     if (v.bike && v.bikeHolder) {
       v.bikeHolder.remove(v.bike.group);
-      if (this.bikeVersion.get(v.bike) === paletteVersion()) {
-        const list = this.spareBikes.get(v.level) ?? [];
-        list.push(v.bike);
-        this.spareBikes.set(v.level, list);
-      } else v.bike.dispose();
+      const list = this.spareBikes.get(v.level) ?? [];
+      list.push(v.bike);
+      this.spareBikes.set(v.level, list);
       v.bike = null;
     }
     v.level = 0;
@@ -530,7 +659,8 @@ float lightLevel(float b) {
       if (!v.bikeHolder) return;
       v.bike = this.takeBike(level);
       // Enemy riders wear their number as well as showing it overhead.
-      v.bike.setJacket(String(level), primeColor(level));
+      v.bike.setJacket(String(level), livePrime(level).baseColor);
+      recolourRider(v.bike, level);
       v.bikeHolder.add(v.bike.group);
       this.placeLabel(v, v.bike.height);
     } else this.wear(v, modelFor(v.kind, level), level);
@@ -562,6 +692,7 @@ float lightLevel(float b) {
   ): void {
     this.time.value += dt;
     const t = this.time.value;
+    this.repaint();
 
     // Hazard lamps flash in turn.
     const on = Math.sin(t * 9) > 0;
@@ -584,16 +715,38 @@ float lightLevel(float b) {
       const threat = danger(o);
       if (threat !== v.danger) {
         v.danger = threat;
-        setHologram(v.label, String(o.level), primeColor(o.level), threat);
+        const lp = livePrime(o.level);
+        setHologram(v.label, String(o.level), lp.baseColor, threat, lp.holoRemap);
       }
       const at = place(o);
       v.group.position.set(at.x, at.y, -(o.d - dist));
       v.group.visible = !at.hidden;
       // Built large, but never wider than its lane.
-      if (o.kind !== 'rider') v.group.scale.set(Math.min(OBSTACLE_SCALE, 1.14 / OBSTACLE_SHAPE[o.kind].halfWidth), OBSTACLE_SCALE, OBSTACLE_SCALE);
+      const hz = this.hz.uHazard.value;
+      if (o.kind !== 'rider') {
+        const halfWidth = OBSTACLE_SHAPE[o.kind].halfWidth;
+        const across = Math.min(OBSTACLE_SCALE, 1.14 / halfWidth);
+        // The hazard look: taller, and wider up to a little out of its lane. Only the drawing grows;
+        // the rules' box (and so what hits what) stays the same.
+        const k = Math.min(1, hz);
+        const wide = Math.min(OBSTACLE_SCALE * (1 + HAZARD.taller * k), (1.14 + (HAZARD.halfWidth - 1.14) * k) / halfWidth);
+        if (hz > 0) v.stretch.set(wide / across, 1 + HAZARD.taller * k);
+        else v.stretch.set(1, 1);
+        const sy = v.stretch.y;
+        v.group.scale.set(hz > 0 ? wide : across, OBSTACLE_SCALE * sy, OBSTACLE_SCALE);
+        // The number keeps its size; so do the glow over the model and the pool under it (below).
+        if (v.model) this.placeLabel(v, v.model.top);
+      } else {
+        // An enemy rider sits in a faint pool of the hazard colour, which none of your bikes ever wear.
+        v.pool.visible = hz > 0;
+        if (hz > 0) {
+          (v.pool.material as THREE.MeshBasicMaterial).color.copy(this.hz.uHazardColor.value).multiplyScalar(HAZARD.riderPool * Math.min(1, hz));
+          v.pool.scale.setScalar(0.42);
+        }
+      }
       const flicker = v.model?.flickers ? 0.85 + 0.15 * Math.sin(t * 13 + v.phase) * Math.sin(t * 7.3 + v.phase * 2) : 1;
-      v.glow.scale.setScalar(5 * flicker);
-      v.pool.scale.setScalar(flicker);
+      v.glow.scale.set((5 * flicker) / v.stretch.x, (5 * flicker) / v.stretch.y, 5 * flicker);
+      if (o.kind !== 'rider') v.pool.scale.set(flicker / v.stretch.x, flicker, flicker);
       // Holograms shimmer, and now and then glitch.
       const glitch = Math.sin(t * 3.1 + v.phase * 7) > 0.985 ? 0.35 : 1;
       v.label.material.opacity = (0.86 + 0.14 * Math.sin(t * 31 + v.phase)) * glitch;

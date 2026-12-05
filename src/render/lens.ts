@@ -2,12 +2,30 @@
  * The lens: a screen-wide finishing pass. Streaks the edges of the picture
  * outward as speed builds, splits colours slightly toward the corners,
  * darkens the corners, and adds a little film grain.
+ *
+ * Two optional parts ride in the same pass, each off (and skipped) at 0:
+ * - depth of field: a slight blur by distance from the point in focus, read from
+ *   the scene's depth buffer. It reuses the five reads the streak already makes,
+ *   spread over a small disc, so it costs one extra read (the depth) and no pass.
+ *   The road ahead, from just past the bikes out to `uGuard.y` metres, is never
+ *   blurred, and nor are the floating numbers.
+ * - widescreen flares: thin horizontal streaks from bright lights, in each light's
+ *   own colour, made at low resolution by FlarePass and added here with one read.
+ *   Never drawn across a floating number.
+ *
+ * The floating numbers are found by the frame's alpha: their sprites cut it
+ * (src/render/labels.ts), while everything else leaves it at 1 or more. The bloom
+ * pass adds its own alpha on top, so that is read back and taken off.
  */
 import * as THREE from 'three';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { FullScreenQuad, Pass } from 'three/examples/jsm/postprocessing/Pass.js';
+
+/** the most depth-of-field blur, in pixels of the frame: past this, five reads show as copies, not blur */
+const DOF_CAP_PX = 3;
 
 export function makeLensPass(): ShaderPass {
-  return new ShaderPass({
+  const pass = new ShaderPass({
     uniforms: {
       tDiffuse: { value: null },
       uTime: { value: 0 },
@@ -17,6 +35,30 @@ export function makeLensPass(): ShaderPass {
       uVignette: { value: 1 },
       uGrain: { value: 1 },
       uCentre: { value: new THREE.Vector2(0.5, 0.56) },
+      /** the scene's depth, set each frame from the buffer being read */
+      tDepth: { value: null as THREE.Texture | null },
+      /** the bloom as it was added to the frame (its alpha is taken off to find the numbers) */
+      tBloom: { value: null as THREE.Texture | null },
+      /** FlarePass's streaks */
+      tFlare: { value: null as THREE.Texture | null },
+      /** depth of field: 0 = off (skipped); 1 = the default subtle blur */
+      uDof: { value: 0 },
+      /** the most blur, as a radius in screen heights */
+      uDofMax: { value: 0.0025 },
+      /** distance in focus, and how far either side of it stays sharp (metres) */
+      uFocus: { value: 8 },
+      uFocusDepth: { value: 3 },
+      /** things nearer than the focus blur this much less */
+      uNearScale: { value: 0.6 },
+      /** never blurred between these distances (metres): the road ahead, as far as it is read */
+      uGuard: { value: new THREE.Vector2(10, 110) },
+      uCamNear: { value: 0.1 },
+      uCamFar: { value: 900 },
+      uAspect: { value: 1 },
+      /** the frame's height in pixels: the blur is capped at DOF_CAP_PX, past which five reads show as copies */
+      uHeight: { value: 720 },
+      /** flare strength: 0 = off (skipped) */
+      uFlare: { value: 0 },
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
@@ -26,31 +68,99 @@ export function makeLensPass(): ShaderPass {
       }
     `,
     fragmentShader: /* glsl */ `
+      #include <packing>
       uniform sampler2D tDiffuse;
+      uniform sampler2D tDepth;
+      uniform sampler2D tBloom;
+      uniform sampler2D tFlare;
       uniform float uTime;
       uniform float uRush;
       uniform float uFringe;
       uniform float uVignette;
       uniform float uGrain;
       uniform vec2 uCentre;
+      uniform float uDof;
+      uniform float uDofMax;
+      uniform float uFocus;
+      uniform float uFocusDepth;
+      uniform float uNearScale;
+      uniform vec2 uGuard;
+      uniform float uCamNear;
+      uniform float uCamFar;
+      uniform float uAspect;
+      uniform float uHeight;
+      uniform float uFlare;
       varying vec2 vUv;
 
       float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+
+      /** the five depth-of-field taps: the centre and four round a unit circle */
+      vec2 tap(int i) {
+        if (i == 1) return vec2(0.8, 0.6);
+        if (i == 2) return vec2(-0.6, 0.8);
+        if (i == 3) return vec2(-0.8, -0.6);
+        if (i == 4) return vec2(0.6, -0.8);
+        return vec2(0.0);
+      }
 
       void main() {
         vec2 fromCentre = vUv - uCentre;
         float r2 = dot(fromCentre, fromCentre);
         float streak = uRush * 0.1 * smoothstep(0.03, 0.5, r2);
         float fringe = uFringe * 0.012 * r2;
-        vec3 col = vec3(0.0);
-        for (int i = 0; i < 5; i++) {
-          float k = float(i) / 4.0;
-          vec2 uv = vUv - fromCentre * streak * k;
-          col.r += texture2D(tDiffuse, uv - fromCentre * fringe).r;
-          col.g += texture2D(tDiffuse, uv).g;
-          col.b += texture2D(tDiffuse, uv + fromCentre * fringe).b;
+
+        // Where a floating number is drawn (1), from the frame's alpha less the bloom's.
+        float number = 0.0;
+        if (uDof > 0.0 || uFlare > 0.0) {
+          vec3 b = texture2D(tBloom, vUv).rgb;
+          float sceneAlpha = texture2D(tDiffuse, vUv).a - max(b.r, max(b.g, b.b));
+          number = smoothstep(0.08, 0.4, 1.0 - sceneAlpha);
         }
-        col /= 5.0;
+
+        // Depth of field: a blur radius from the distance to the point in focus.
+        vec2 blur = vec2(0.0);
+        if (uDof > 0.0) {
+          float d = -perspectiveDepthToViewZ(texture2D(tDepth, vUv).x, uCamNear, uCamFar);
+          float off = max(0.0, abs(d - uFocus) - uFocusDepth);
+          float c = clamp(off / max(d, 0.1), 0.0, 1.0);
+          if (d < uFocus) c *= uNearScale;
+          float guard = smoothstep(uGuard.x - 1.5, uGuard.x, d) * (1.0 - smoothstep(uGuard.y, uGuard.y * 1.6, d));
+          c *= (1.0 - guard) * (1.0 - number);
+          float radius = min(uDofMax * uDof * c, ${DOF_CAP_PX.toFixed(1)} / uHeight);
+          blur = vec2(radius / uAspect, radius);
+        }
+
+        vec3 col = vec3(0.0);
+        if (uDof > 0.0) {
+          // As below, spread over a small disc. A read that lands on a floating number is left
+          // out (its alpha is cut), so no ghost of the number spreads round it.
+          float total = 0.0;
+          for (int i = 0; i < 5; i++) {
+            float k = float(i) / 4.0;
+            vec2 uv = vUv - fromCentre * streak * k + tap(i) * blur;
+            vec4 g = texture2D(tDiffuse, uv);
+            float w = i == 0 ? 1.0 : smoothstep(0.6, 0.95, g.a);
+            col.r += texture2D(tDiffuse, uv - fromCentre * fringe).r * w;
+            col.g += g.g * w;
+            col.b += texture2D(tDiffuse, uv + fromCentre * fringe).b * w;
+            total += w;
+          }
+          col /= total;
+        } else {
+          for (int i = 0; i < 5; i++) {
+            float k = float(i) / 4.0;
+            vec2 uv = vUv - fromCentre * streak * k;
+            col.r += texture2D(tDiffuse, uv - fromCentre * fringe).r;
+            col.g += texture2D(tDiffuse, uv).g;
+            col.b += texture2D(tDiffuse, uv + fromCentre * fringe).b;
+          }
+          col /= 5.0;
+        }
+        if (uFlare > 0.0) {
+          // Soft-capped, so a flare never washes out what is behind it.
+          vec3 f = texture2D(tFlare, vUv).rgb * uFlare;
+          col += f / (1.0 + f) * (1.0 - number);
+        }
         col *= 1.0 - uVignette * 0.6 * smoothstep(0.12, 0.75, r2 * 1.5);
         float lum = dot(col, vec3(0.3, 0.59, 0.11));
         col += (hash(vUv * 1000.0 + fract(uTime) * 61.0) - 0.5) * 0.028 * uGrain * (1.0 - clamp(lum, 0.0, 1.0) * 0.6);
@@ -58,4 +168,126 @@ export function makeLensPass(): ShaderPass {
       }
     `,
   });
+  // The depth comes from whichever buffer the pass reads this frame (the composer swaps them).
+  const render = pass.render.bind(pass);
+  pass.render = (renderer, writeBuffer, readBuffer, deltaTime, maskActive) => {
+    pass.uniforms.tDepth.value = readBuffer.depthTexture;
+    render(renderer, writeBuffer, readBuffer, deltaTime, maskActive);
+  };
+  return pass;
+}
+
+/** The flare streaks are this many times narrower than the screen, and half as tall. */
+const FLARE_X = 16;
+/** taps each side of the long horizontal blur, two flare texels apart */
+const FLARE_TAPS = 12;
+
+/**
+ * Widescreen flares: the bright parts of the frame (the bloom's bright pass, at half
+ * size) squeezed to a sixteenth of the width, then smeared a long way sideways. Two
+ * small passes into two small render targets; the lens pass adds the result. The
+ * floating numbers give off no flare (their alpha is cut, see the lens pass).
+ */
+export class FlarePass extends Pass {
+  /** the bright parts of the frame (UnrealBloomPass's renderTargetBright), half size */
+  source: THREE.Texture | null = null;
+  private squeeze = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
+  private streak = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
+  private quad = new FullScreenQuad();
+  private squeezeMat = new THREE.ShaderMaterial({
+    uniforms: { tSrc: { value: null }, uStep: { value: 0 }, uHorizon: { value: 0.6 } },
+    vertexShader: /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D tSrc;
+      uniform float uStep;
+      uniform float uHorizon;
+      varying vec2 vUv;
+      vec3 bright(float dx) {
+        vec4 t = texture2D(tSrc, vUv + vec2(dx * uStep, 0.0));
+        // The numbers' cut alpha keeps them out; the brightest lights count for most.
+        vec3 c = t.rgb * clamp(t.a, 0.0, 1.0);
+        float m = max(c.r, max(c.g, c.b));
+        return c * clamp(m, 0.0, 2.0);
+      }
+      void main() {
+        // Only lights up at the horizon or above give off flares (streetlamps, signs, far tail
+        // lights), never the lit road or the riders below it.
+        float above = smoothstep(uHorizon - 0.1, uHorizon + 0.02, vUv.y);
+        gl_FragColor = vec4((bright(-3.0) + bright(-1.0) + bright(1.0) + bright(3.0)) * 0.25 * above, 1.0);
+      }
+    `,
+    depthTest: false,
+    depthWrite: false,
+  });
+  private streakMat = new THREE.ShaderMaterial({
+    uniforms: { tSrc: { value: null }, uStep: { value: 0 } },
+    vertexShader: /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D tSrc;
+      uniform float uStep;
+      varying vec2 vUv;
+      void main() {
+        vec3 sum = vec3(0.0);
+        float total = 0.0;
+        for (int j = -${FLARE_TAPS}; j < ${FLARE_TAPS}; j++) {
+          // Halfway between two texels, so each read averages a pair and none is skipped.
+          float o = float(j) * 2.0 + 0.5;
+          float w = exp(-abs(o) / ${(FLARE_TAPS * 0.6).toFixed(1)});
+          sum += texture2D(tSrc, vUv + vec2(o * uStep, 0.0)).rgb * w;
+          total += w;
+        }
+        gl_FragColor = vec4(sum / total, 1.0);
+      }
+    `,
+    depthTest: false,
+    depthWrite: false,
+  });
+
+  constructor() {
+    super();
+    this.needsSwap = false;
+  }
+
+  /** where the horizon is on the screen, 0 (bottom) to 1 (top); set each frame */
+  set horizon(y: number) {
+    this.squeezeMat.uniforms.uHorizon.value = y;
+  }
+
+  get texture(): THREE.Texture {
+    return this.streak.texture;
+  }
+
+  /** the two render targets this pass adds, for measuring */
+  get targets(): THREE.WebGLRenderTarget[] {
+    return [this.squeeze, this.streak];
+  }
+
+  setSize(width: number, height: number): void {
+    const w = Math.max(1, Math.ceil(width / FLARE_X));
+    const h = Math.max(1, Math.ceil(height / 2));
+    this.squeeze.setSize(w, h);
+    this.streak.setSize(w, h);
+    this.squeezeMat.uniforms.uStep.value = 1 / Math.max(1, Math.round(width / 2));
+    this.streakMat.uniforms.uStep.value = 1 / w;
+  }
+
+  render(renderer: THREE.WebGLRenderer): void {
+    if (!this.source) return;
+    this.squeezeMat.uniforms.tSrc.value = this.source;
+    this.quad.material = this.squeezeMat;
+    renderer.setRenderTarget(this.squeeze);
+    this.quad.render(renderer);
+    this.streakMat.uniforms.tSrc.value = this.squeeze.texture;
+    this.quad.material = this.streakMat;
+    renderer.setRenderTarget(this.streak);
+    this.quad.render(renderer);
+  }
+
+  dispose(): void {
+    this.squeeze.dispose();
+    this.streak.dispose();
+    this.squeezeMat.dispose();
+    this.streakMat.dispose();
+    this.quad.dispose();
+  }
 }

@@ -8,12 +8,12 @@ A lane-runner where you ride a whole number and your bikes are its prime factors
 - Everything in the road carries a prime, shown as a hologram above it: usually no bigger than your score, occasionally one of the next few primes above it. A bike smashes anything below its own prime, and is hit by anything else.
 - What a thing is tells you its prime, and each stands taller than the one before:
   2 battered holo-cone, 3 dead delivery drone on a rubbish heap, 5 leaking power cell venting plasma, 7 scrap barricade round a dying mag-barrier, 11 street-food cart under a patched tarp, 13 burning hover-taxi, 17 stripped delivery pod, 19 rusting maglev freight pod, 23 derelict robo-bus, 29 leaking hydrogen tanker, 31 transporter hauling wrecked taxis, 37 two freight pods stacked and squatted, 41 three, 43 abandoned crane, 47 derelict walker mech, 53 dying holo-billboard tower, 59 five freight pods, 61 decommissioned rocket on its gantry, and from 67 up decaying mega-spires that keep growing.
-  It is a cyberpunk city in decline: everything is rusting, tagged with graffiti, patched up or stripped, and many lights stutter or have died. Each carries accent lights in its prime's colour.
+  It is a cyberpunk city in decline: everything is rusting, tagged with graffiti, patched up or stripped, and many lights stutter or have died. Each carries accent lights in its prime's colour. So that they stand out against the city, every obstacle also carries the palette's **hazard colour** (see *Palettes*): glowing strips along its outer edges, a band of hazard chevrons low across the end facing you, and a faint rim that still reads through the haze far off. They are drawn about 30% taller than their size in the rules and may stand a little (up to 5%) out of their lane; what hits what is decided by the rules' sizes, which do not change. Enemy riders sit in a faint pool of the hazard colour.
 - The road starts with six lanes, and every kilometre or so it forks. A hatched wedge grows along the dividing line as you approach. Whichever side your lead bike is on is the branch you take; any of your bikes on the other side of the divide are lost. One branch of every fork is a ramp up or down a level (roads run on the ground or one or two levels above it); the other carries straight on. Your branch (at least two lanes) runs on for a few hundred metres, then another road on the same level slides in from the side and merges with it, giving a road of four to nine lanes again.
 - When your score changes, a lane that stays occupied changes its bike on the spot; a lane that becomes occupied gets a bike riding up from behind; a lane that empties has its bike drop back. Bikes that are destroyed, yours or an enemy's, go down and slide in a shower of sparks.
 - Enemy riders can carry any prime. Each rides the bike that belongs to its prime, blacked out. They travel your way, more slowly; they speed up, drop back and change lane, indicating first.
 - A hit divides your score by that bike's prime. The other bikes close ranks and ride on. Reaching 1 leaves no bikes: wipeout.
-- Now and then a jump ramp stands in one lane, lit, with chevrons and a "+1" above it. Only the bikes in the ramp's lane jump; bikes in other lanes ride past it untouched. A jumping bike lands one number higher: a 5 lands as a 6, a 13 as a 14, a 2 as a 3. The formation does not re-factorise on landing: the bike stays a 6 (its number ringed on the jacket) until you next swipe up or down, when the new score is factorised into primes and the formation rebuilds as usual. The score is always the product of the bikes: at 30 = 5·3·2, jumping the 5 gives 6·3·2 = 36, shown at once, and the peak follows. A jumped bike behaves as its new number: a 6 smashes anything below 6 and is hit by anything of 6 or more, and a hit divides the score by 6. Every rider of a pack jumps (three 2s land as three 3s), a second jump adds 1 again, and bikes in the air are out of reach of anything in the road.
+- Now and then a jump ramp stands in one lane, lit, with chevrons and a "+1" above it. For the last 100 m before it, a run of worn chevrons painted in the ramp's colour leads along its lane, closer together and brighter as the ramp nears, with a pulse of light running along them toward it (the **ramp run-up**). Only the bikes in the ramp's lane jump; bikes in other lanes ride past it untouched. A jumping bike lands one number higher: a 5 lands as a 6, a 13 as a 14, a 2 as a 3. The formation does not re-factorise on landing: the bike stays a 6 (its number ringed on the jacket) until you next swipe up or down, when the new score is factorised into primes and the formation rebuilds as usual. The score is always the product of the bikes: at 30 = 5·3·2, jumping the 5 gives 6·3·2 = 36, shown at once, and the peak follows. A jumped bike behaves as its new number: a 6 smashes anything below 6 and is hit by anything of 6 or more, and a hit divides the score by 6. Every rider of a pack jumps (three 2s land as three 3s), a second jump adds 1 again, and bikes in the air are out of reach of anything in the road.
 
 Controls, one action per swipe:
 
@@ -40,7 +40,7 @@ npm run build:single   # one self-contained file: dist-single/index.html
 Useful addresses while developing:
 
 - `/#debug` (or press the backquote key) opens a panel of sliders for the rules and the look. Its Camera folder holds the `cinematic` slider (0 is the plain camera, for anyone who gets motion-sick; 1 is everything) and every camera mood and move.
-- `/?ramp=near` stands a jump ramp in the lead bike's lane 150 m ahead; `?ramp=often` puts one every 300 to 500 m.
+- `/?ramp=near` stands a jump ramp in the lead bike's lane 150 m ahead; `?ramp=often` puts one every 300 to 500 m. The debug panel's Look folder has *ramp run-up* (`look.rampRunup`): 0 paints no run-up, and the picture is then exactly as before it.
 - `/?seed=3` fixes the obstacle layout. `&score=30` sets the starting score, `&lanes=7` the road width, `&skip=200` starts 200 m down the road, `&quality=3` pins the graphics quality (0 to 3), `&palette=steel` draws every run in one palette (see *Palettes*).
 - `/garage.html` shows the prime ladder: each prime with its bike, twelve at a time. Tap for the next twelve.
 - `/garage.html?obstacles` shows the obstacle ladder: what stands for each prime in the road. `?obstacles=close` shows each on its own, framed to fit and named (`&cols=3&from=6&count=6` for larger cells, a few at a time).
@@ -67,25 +67,32 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   city.ts        the towers beside the road, in three layers, built from a library of shapes and merged
   signs.ts       neon signs, road signs and advertising screens, lettered in Chinese
   bike.ts        bike generator: seed + tier -> BikeSpec (data) -> model
-  colors.ts      one colour per prime, shared by bikes and barrels, from the current palette
+  colors.ts      the live palette: every palette colour, one per prime shared by bikes and obstacles, updated as it drifts
   palettes.ts    the palettes: each one's prime scale and city light, and the choice of palette for each run
-  colorMath.ts   colour difference (CIEDE2000) and simulated colour blindness, for checking palettes
+  drift.ts       the palette drift: the blend in OKLab, the schedule, the colour remap, the pairs it avoids
+  remap.ts       the drift's shader pieces: OKLab on the graphics card, and the colour remap
+  colorMath.ts   colour difference (CIEDE2000), OKLab and simulated colour blindness, for checking palettes
   labels.ts      floating numbers
   font.ts        Zen Dots, the typeface of the numbers and the HUD: bundled with the game (SIL Open Font License), never fetched from Google
   obstacles.ts   everything in the road: pooling, enemy riders, hologram numbers, the lights that follow them
   obstacleModels.ts  the obstacle ladder's models (holo-cone to mega-spire), each merged by material and shared; rust, graffiti and failing lights are in the shared materials
+  hazardEdges.ts     where the hazard edge strips run: each vertex's distance to its model's real edges (pure, tested)
   ramps.ts       jump ramps: the lit kicker, its chevrons and its "+1"
+  runup.ts       the ramp run-up: the chevrons painted along a ramp's lane for 100 m before it (one draw each, painted in its shader)
+  runupPattern.ts  where the run-up's chevrons fall and how bright they are (pure functions, tested)
   bursts.ts      flashes, shockwave rings, debris
   trail.ts       tail-light streaks
   wrecks.ts      wipeouts: destroyed bikes going down and sliding
   bend.ts        curves the road in the distance (drawing only; the rules stay straight)
-  lens.ts        edge streaking at speed, colour fringing, vignette, grain
+  lens.ts        edge streaking at speed, colour fringing, vignette, grain, depth of field,
+                 widescreen flares
 src/audio/     Sound, driven by the same events.
   music.ts       the soundtrack, synthesised live (no audio files)
   sfx.ts         smashes, hits, score blips
 src/hud.ts     Distance, speed, banners.
 src/main.ts    Wires it together.
-test/          Rules tests (factorising, formations, smashing, armour, jump ramps, determinism), and the road height.
+test/          Rules tests (factorising, formations, smashing, armour, jump ramps, determinism), the road height, the ramp run-up's pattern,
+               the palettes (prime scales, hazard colours), the palette drift and the hazard edge strips.
 ```
 
 Adding a mechanic usually means: a new intent in `src/input`, a rule and an event in `src/sim`, numbers in `tuning.ts`, and something in `src/render` that reacts to the event.
@@ -96,17 +103,25 @@ The city is cheap in the same way. Every tower in a layer (near, middle, far) is
 
 The wet road is a real reflection: the scene is drawn a second time, upside down and at half size, and smeared into the road surface. It is the most expensive effect, so it is the first thing switched off if the frame rate drops (`quality` in the debug panel).
 
+The lens (`src/render/lens.ts`) is one full-screen pass at the end. It also carries a slight **depth of field**: the lead bike is in focus and the far city a little soft, read from the scene's depth buffer, reusing the reads the edge streak already makes, so it adds no pass. On a near miss the focus pulls briefly to the obstacle just passed; on the crane-up at the top of a climb it pulls out to the city below. The road ahead is never blurred out to `dofClear` metres (110), and nor are the floating numbers. **Widescreen flares** are thin horizontal streaks from bright lights above the horizon (streetlamps, signs, far tail lights), each in its own light's colour, made by two small passes at a sixteenth of the width; they are never drawn across a floating number. The floating numbers are found by the frame's alpha, which their sprites cut. In the debug panel's Look folder, *depth of field*, *focus pulls* and *flares* at 0 switch each off, and the picture is then exactly as it was without them. All of it goes with the lens pass at quality 1 and below.
+
 The road is a list of stretches, each with a left and right edge given as lane numbers (`state.road`), plus the next fork (`state.fork`) until you reach it. `roadView()` gives the road as it should be drawn, including side roads: the other branch, and both branches' roads about to merge. They are the same whichever branch your lead bike is lined up for, so changing lane before a fork never makes a road appear or vanish; the lamps, gantries and footbridges beyond the fork glide to the level of the branch you line up for. After the fork, the branch you did not take runs on beside you for 170 m, then bends away sideways along a widening arc and ends behind the near row of towers 420 m past the fork, well before the rules forget it at 500 m, so it never vanishes in view; its own joining road and anything on it go with it. `laneCount`, `minLanes`, `maxLanes` and the fork distances in `tuning.ts` control it (`forks: false` switches forks off). The scenery is built round the widest the road can get. The road surface, markings and barriers are ribbons drawn by shaders that read each ribbon's edges and height from a small texture. Everything is drawn relative to the bikes, which stay at height zero: when your road climbs a ramp, the ground, the buildings and the other roads sink away beneath it.
 
 Each prime always gets the same bike: the prime is the generator's seed, and its place in the list of primes sets its class. There are five classes: scooter (2, 3), street bike (5, 7, 11), long low cruiser (13, 17, 19), enclosed superbike (23 to 37) and titan (41 and up). A prime's power shows as layers of armour plating, and the bikes of a formation are joined by beams of light.
 
 ## Palettes
 
-Each run is drawn in one palette (`src/render/palettes.ts`): the colours of the primes and the light of the city (sky, haze, windows, neon, streetlights, signs). The first run of a page load is always **Ink and vermilion**; each restart after a wipeout picks another, from a shuffled round of the rest, never the one just used. The others are Steel to ember, Sodium and jade, Dusk to dawn, Acid on graphite, Moonlight and ice, and Paper lantern.
+A palette (`src/render/palettes.ts`) is the colours of the primes and the light of the city (sky, haze, windows, neon, streetlights, signs). The first run of a page load always starts in **Ink and vermilion**; each restart after a wipeout jumps straight to another, from a shuffled round of the rest, never the one just used and never the one on screen. The others are Steel to ember, Sodium and jade, Dusk to dawn, Acid on graphite, Moonlight and ice, and Paper lantern.
+
+**Palette drift.** During a run the palette changes slowly. It holds for about 75 seconds, then every colour (sky, fog, towers, windows, neon, signs, road, streetlights, the primes on bikes, obstacles and holograms, the hazard colour) eases into the next palette over about two and a half minutes, holds, and moves on (`src/render/drift.ts`). The blend is in OKLab, a perceptual colour space, so the lightness stays even part way. A bike and an obstacle of the same prime read one shared colour, so they always match, mid-blend included. The drift never goes back to one of the last three palettes it showed while another will do, and it blends only between pairs whose hazard colour stays clear part way across: mid-blend the hazard colour can't keep all its rules below (nothing is that far from every colour of two palettes at once), so for the drift it must stay at least 10 apart from every blended prime and city light, and neighbouring primes at least 2 apart, all the way across. Ten pairs fail that and are never blended (`DRIFT_AVOID`). In the debug panel's Look folder, `paletteDrift` sets how fast it goes (0 holds the palette for the whole run, and the picture is then exactly as before the drift) and *palette step* the seconds per step (a third holding, the rest blending). `?blend=ink,jade,0.5` holds a blend half way, for looking at one.
+
+Nothing is rebuilt when the palette changes, at a restart or during a drift. The colours live in one place (`src/render/colors.ts`) and the drawing reads them every frame. The city is built once and each vertex remembers which palette colour it came from, so its shader paints it in the live colours. The sky has one small texture per palette and blends between two in its shader. Textures with palette colours drawn into them (the shop signs, graffiti, ramp chevrons, holograms, jacket numbers, and the windows lit in the palette's own colours) are drawn once in the page's first palette and carried onto the live colours by a colour remap in their shaders, which moves one colour exactly onto another and leaves white and black alone. Bikes are recoloured in place the same way.
+
+Each palette also has a **hazard colour** that obstacles carry, chosen to sit opposite the palette's own hues: no prime, window, neon, barrier strip, streetlight or sky glow is that colour (at least 25 apart in colour difference from every prime and city light, 45° round the hue circle from every one with a hue of its own, and at least 10 apart from every prime as deuteranopia sees them). Ink and vermilion has cold aqua, Steel to ember and Dusk to dawn acid green, Sodium and jade hot pink, Acid on graphite hot magenta, Moonlight and ice hot coral, Paper lantern electric blue. In the debug panel's Look folder, `hazard` at 0 draws obstacles exactly as they were before (no hazard colour, darker, smaller).
 
 A palette's primes are an ordered scale: each prime from 2 to 37 is brighter or warmer than the one below, so "is that bigger than me?" reads at a glance, and neighbouring primes are at least 8 apart in colour difference (CIEDE2000; at least 4.5 as deuteranopia sees them). Beyond 37 each prime takes the top colour a fifth of the remaining way closer to near-white. A bike's bodywork is painted in its prime's hue. `test/palettes.test.ts` checks all of this for every palette.
 
-The scenery is rebuilt in the new palette at the restart, while the wipeout card is up; the palette never changes mid-run. `?palette=<id>` (ink, steel, jade, dusk, acid, moon, lantern) or the debug panel's `palette` pins one, which also stops the automatic choice.
+`?palette=<id>` (ink, steel, jade, dusk, acid, moon, lantern) or the debug panel's `palette` pins one, which also stops the automatic choice and the drift.
 
 ## Reading the numbers
 

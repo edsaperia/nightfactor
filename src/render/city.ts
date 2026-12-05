@@ -17,10 +17,10 @@
  * lights are added.
  */
 import * as THREE from 'three';
-import { makeRng, pick, range, chance, int, type Rng } from '../sim/rng';
+import { makeRng, pick, rand, range, chance, int, type Rng } from '../sim/rng';
 import { applyBend } from './bend';
 import type { SignSet } from './signs';
-import { currentPalette, hexNum } from './colors';
+import { basePalette, hexNum, live, paletteMoved, quietly } from './colors';
 
 /** Window cells: one column is this wide and one floor this tall, in metres. */
 const CELL = 2.0;
@@ -48,17 +48,74 @@ type Style = (typeof STYLES)[number];
 /** How often each style is picked: mostly windows and bands of lit floors, fins and dark glass for contrast. */
 const STYLE_WEIGHTS: readonly Style[] = ['grid', 'grid', 'grid', 'ribbon', 'ribbon', 'fins', 'sparse'];
 
-/** The facade tints: the current palette's window colours. */
-const tints = () => currentPalette().windows.map(hexNum);
+/**
+ * A colour taken from the palette, remembering how: slot `slot` of the palette
+ * (see PALETTE_SLOTS) times `times`, plus `plus` of white. The city is built once in
+ * the page's first palette; each vertex also carries its slot, a and b, so the
+ * shader can paint it in the live palette instead (the drift, and later runs).
+ */
+export class SlotColor extends THREE.Color {
+  slot = -1;
+  times = 1;
+  plus = 0;
+  static of(slot: number, hex: string): SlotColor {
+    const c = new SlotColor(hexNum(hex));
+    c.slot = slot;
+    return c;
+  }
+  override multiplyScalar(s: number): this {
+    super.multiplyScalar(s);
+    this.times *= s;
+    this.plus *= s;
+    return this;
+  }
+  override clone(): this {
+    const c = new SlotColor(this.r, this.g, this.b) as this;
+    c.slot = this.slot;
+    c.times = this.times;
+    c.plus = this.plus;
+    return c;
+  }
+  override copy(color: THREE.Color): this {
+    super.copy(color);
+    const from = color as SlotColor;
+    this.slot = from.slot ?? -1;
+    this.times = from.times ?? 1;
+    this.plus = from.plus ?? 0;
+    return this;
+  }
+  /** `k` of the way to white, as Color.lerp toward white does */
+  towardWhite(k: number): this {
+    this.lerp(WHITE, k);
+    this.plus = this.plus * (1 - k) + k;
+    this.times *= 1 - k;
+    return this;
+  }
+}
+const WHITE = new THREE.Color(1, 1, 1);
+
+/** The palette colours the city uses, in slot order: structure, roofs, the five window colours, the five neons, the streetlights. */
+const PALETTE_SLOTS = () => [live.steel, live.roof, ...live.windows, ...live.neon, live.sodium].map((l) => l.color);
+const SLOT_WINDOWS = 2;
+const SLOT_NEON = 7;
+const SLOT_SODIUM = 12;
+/** The facade tints: the palette's window colours (each pick takes the same random number as a plain pick). */
+const pickTint = (r: Rng): SlotColor => {
+  const i = Math.floor(rand(r) * 5);
+  return SlotColor.of(SLOT_WINDOWS + i, basePalette().windows[i]);
+};
 /** Neon for edges, strips and bands: the palette's neon, and its streetlight colour. */
-const neonColours = () => [...currentPalette().neon, currentPalette().sodium].map(hexNum);
+const neonColour = (r: Rng): SlotColor => {
+  const i = Math.floor(rand(r) * 6);
+  return i < 5 ? SlotColor.of(SLOT_NEON + i, basePalette().neon[i]) : SlotColor.of(SLOT_SODIUM, basePalette().sodium);
+};
 /**
  * Structure: dark steel, a shade lighter than the night so silhouettes read.
  * Set from the palette when a city is built (the builders copy them into the meshes).
  */
-const STEEL = new THREE.Color(0x14121c);
-const ROOF = new THREE.Color(0x0a0810);
-const BEACON = new THREE.Color(3, 0.25, 0.2);
+const STEEL = new SlotColor(0x14121c);
+const ROOF = new SlotColor(0x0a0810);
+const BEACON = new SlotColor(3, 0.25, 0.2);
 
 type V3 = [number, number, number];
 
@@ -67,6 +124,7 @@ class Bucket {
   pos: number[] = [];
   uv: number[] = [];
   col: number[] = [];
+  pal: number[] = [];
   slot: number[] = [];
   idx: number[] = [];
   get empty() {
@@ -77,6 +135,7 @@ class Bucket {
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
+    g.setAttribute('aPal', new THREE.Float32BufferAttribute(this.pal, 3));
     g.setAttribute('aSlot', new THREE.Float32BufferAttribute(this.slot, 1));
     g.setIndex(this.idx);
     return g;
@@ -90,7 +149,7 @@ const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 /** How a facade is painted: which window style, what tint, and where in the texture it starts. */
 interface Skin {
   style: Style;
-  tint: THREE.Color;
+  tint: SlotColor;
   u: number;
   v: number;
 }
@@ -121,6 +180,8 @@ class Builder {
       b.pos.push(...p[k]);
       b.uv.push(uvs[k * 2], uvs[k * 2 + 1]);
       b.col.push(colour.r, colour.g, colour.b);
+      const sc = colour as SlotColor;
+      b.pal.push(sc.slot ?? -1, sc.times ?? 1, sc.plus ?? 0);
       b.slot.push(this.slot);
     }
     b.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
@@ -254,6 +315,29 @@ interface LayerSpec {
   windowScale: [number, number];
 }
 
+/**
+ * The live palette, for every layer's shaders: the colour of each slot, whether
+ * to paint from them (only once the palette has moved off the page's first one,
+ * so until then the city draws exactly as it was built), and the remaps that
+ * carry the windows lit in the palette's own colours onto the live ones.
+ */
+const cityPalette = {
+  uCityPal: { value: PALETTE_SLOTS() },
+  uCityLive: { value: 0 },
+  uWinRemap: { value: live.windows.map((l) => l.remap) },
+};
+
+/** A facade's window colours (see makeFacadeTexture) as a texture the shader can read, a texel per window. */
+function makeCellTexture(cells: Uint8Array): THREE.DataTexture {
+  const data = new Uint8Array(TEX_COLS * TEX_ROWS * 4);
+  cells.forEach((v, i) => (data[i * 4] = v));
+  const tex = new THREE.DataTexture(data, TEX_COLS, TEX_ROWS, THREE.RGBAFormat);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.magFilter = tex.minFilter = THREE.NearestFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 /** One layer: its merged meshes, its uniforms, and the signs on it. */
 class Layer {
   readonly uniforms = {
@@ -289,16 +373,28 @@ class Layer {
     return 1 - THREE.MathUtils.smoothstep(-z, this.spec.rise[0], this.spec.rise[1]);
   }
 
-  /** Make a material slide this layer's towers along the road. */
-  material<M extends THREE.Material>(mat: M): M {
+  /** Make a material slide this layer's towers along the road (and follow the live palette; `cells`: a facade's window colours). */
+  material<M extends THREE.Material>(mat: M, cells?: THREE.Texture): M {
     const uniforms = this.uniforms;
+    const own = { tCells: { value: cells ?? null }, uHasCells: { value: cells ? 1 : 0 } };
     mat.onBeforeCompile = (shader) => {
       applyBend(shader as never);
-      Object.assign(shader.uniforms, uniforms);
+      Object.assign(shader.uniforms, uniforms, cityPalette, own);
       shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <color_vertex>',
+          `#include <color_vertex>
+          #ifdef USE_COLOR
+          // Painted from the live palette once it has moved (slot, times a, plus b of white).
+          if (uCityLive > 0.5 && aPal.x > -0.5) vColor.rgb = uCityPal[int(aPal.x + 0.5)] * aPal.y + aPal.z;
+          #endif`,
+        )
         .replace(
           'void main() {',
           `attribute float aSlot;
+          attribute vec3 aPal;
+          uniform vec3 uCityPal[13];
+          uniform float uCityLive;
           uniform float uCityDist;
           uniform float uCitySpan;
           uniform float uCityBehind;
@@ -333,6 +429,21 @@ class Layer {
           varying float vCityDepth;
           varying vec3 vCityView;
           float cityHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+          uniform float uCityLive;
+          uniform float uHasCells;
+          uniform sampler2D tCells;
+          uniform mat3 uWinRemap[5];
+          #ifdef USE_MAP
+          /** The facade at uv; a window lit in one of the palette's colours carried onto the live one. */
+          vec4 cityTap(vec2 uv) {
+            vec4 t = texture2D(map, uv);
+            if (uCityLive > 0.5 && uHasCells > 0.5) {
+              int k = int(texture2D(tCells, uv).r * 255.0 + 0.5);
+              if (k > 0) t.rgb = uWinRemap[k - 1] * t.rgb;
+            }
+            return t;
+          }
+          #endif
           void main() {`,
         )
         .replace(
@@ -351,11 +462,11 @@ class Layer {
               tex = vec4(0.0);
               for (int i = 0; i < 5; i++) {
                 float k = (float(i) + jitter) / 5.0 - 0.5;
-                tex += texture2D(map, mapUv + vec2(k * smear * 3.5 * uCityScale.x / ${TEX_COLS.toFixed(1)}, 0.0));
+                tex += cityTap(mapUv + vec2(k * smear * 3.5 * uCityScale.x / ${TEX_COLS.toFixed(1)}, 0.0));
               }
               tex /= 5.0;
             } else {
-              tex = texture2D(map, mapUv);
+              tex = cityTap(mapUv);
             }
             // Fine detail on near faces, fading out with distance and as the face smears.
             float near = uCityDetail * (1.0 - smoothstep(30.0, 110.0, vCityDepth)) * (1.0 - smear);
@@ -407,8 +518,12 @@ class Layer {
   }
 }
 
-/** The window textures: dark glass with lit windows, in near-white so a tint can colour them. */
-function makeFacadeTexture(style: Style, seed: number): THREE.Texture {
+/**
+ * The window textures: dark glass with lit windows, in near-white so a tint can colour them.
+ * One window in ten is lit in one of the palette's window colours; `cells` records which
+ * (1 to 5, 0 for none) for each window, so the shader can carry it onto the live palette.
+ */
+function makeFacadeTexture(style: Style, seed: number, cells: Uint8Array): THREE.Texture {
   const c = document.createElement('canvas');
   c.width = TEX_COLS * TEX_PX;
   c.height = TEX_ROWS * TEX_PX;
@@ -417,8 +532,24 @@ function makeFacadeTexture(style: Style, seed: number): THREE.Texture {
   g.fillRect(0, 0, c.width, c.height);
   const r = makeRng(seed);
   const lights = ['#fff3dc', '#ffe6c0', '#e4f8ff', '#fff3dc', '#ffe4f6'];
-  const accents = currentPalette().windows;
-  const light = () => (chance(r, 0.9) ? pick(r, lights) : pick(r, accents));
+  const accents = basePalette().windows;
+  /** the window colour picked last: 0 for a plain light, 1 to 5 for the palette's window colours */
+  let accent = 0;
+  const light = () => {
+    if (chance(r, 0.9)) {
+      accent = 0;
+      return pick(r, lights);
+    }
+    const i = Math.floor(rand(r) * accents.length);
+    accent = i + 1;
+    return accents[i];
+  };
+  /** Note which window colour fills cells x0..x1-1 of rows y0..y1-1 (rows counted from the top). */
+  const mark = (x0: number, x1: number, y0: number, y1: number) => {
+    for (let y = Math.max(0, y0); y < Math.min(TEX_ROWS, y1); y++) {
+      for (let x = Math.max(0, x0); x < Math.min(TEX_COLS, x1); x++) cells[(TEX_ROWS - 1 - y) * TEX_COLS + x] = accent;
+    }
+  };
   const P = TEX_PX;
   /** Unlit glass: faint, but enough that the grid of windows reads. */
   const glass = (x: number, y: number) => {
@@ -433,6 +564,7 @@ function makeFacadeTexture(style: Style, seed: number): THREE.Texture {
       const run = int(r, 1, 6);
       const lit = chance(r, litShare);
       const colour = light();
+      const colourAccent = accent;
       const alpha = range(r, 0.6, 1);
       for (let k = 0; k < run && x < TEX_COLS; k++, x++) {
         if (!lit) {
@@ -442,6 +574,8 @@ function makeFacadeTexture(style: Style, seed: number): THREE.Texture {
         g.fillStyle = colour;
         g.globalAlpha = alpha * range(r, 0.8, 1);
         g.fillRect(x * P + 2, y * P + 2, P - 3, P - 4);
+        accent = colourAccent;
+        mark(x, x + 1, y, y + 1);
       }
     }
   };
@@ -459,6 +593,7 @@ function makeFacadeTexture(style: Style, seed: number): THREE.Texture {
           g.fillStyle = light();
           g.globalAlpha = chance(r, 0.15) ? 0.08 : range(r, 0.5, 1);
           g.fillRect(x * P, y * P + 2, seg * P, P - 4);
+          mark(x, x + seg, y, y + 1);
           x += seg;
         }
       }
@@ -475,6 +610,7 @@ function makeFacadeTexture(style: Style, seed: number): THREE.Texture {
           g.fillStyle = light();
           g.globalAlpha = range(r, 0.4, 0.9);
           g.fillRect(x * P + 3, y * P, 2, lit * P);
+          mark(x, x + 1, y, y + lit);
         }
         y += lit + gap;
       }
@@ -528,18 +664,18 @@ interface Built {
 /** Builds towers into one layer. */
 class TowerMaker {
   /** each tower has one accent colour, and now and then a second */
-  private accent = new THREE.Color();
-  private second = new THREE.Color();
+  private accent = new SlotColor();
+  private second = new SlotColor();
   constructor(private B: Builder, private r: Rng, private d: Detail) {}
 
   skin(): Skin {
     const r = this.r;
-    const tint = new THREE.Color(pick(r, tints())).lerp(new THREE.Color(1, 1, 1), range(r, 0.05, 0.3));
+    const tint = pickTint(r).towardWhite(range(r, 0.05, 0.3));
     tint.multiplyScalar(this.d.facade * range(r, 0.8, 1.1));
     return { style: pick(r, STYLE_WEIGHTS), tint, u: int(r, 0, TEX_COLS) / TEX_COLS, v: int(r, 0, TEX_ROWS) / TEX_ROWS };
   }
 
-  neon(scale = 1): THREE.Color {
+  neon(scale = 1): SlotColor {
     return (chance(this.r, 0.8) ? this.accent : this.second).clone().multiplyScalar(this.d.neon * scale);
   }
 
@@ -674,8 +810,8 @@ class TowerMaker {
     const H = p.height;
     const kinds = ['setback', 'spire', 'twin', 'stack', 'round', 'exo', 'slab'] as const;
     const kind = low ? 'podium' : pick(r, kinds);
-    this.accent.set(pick(r, neonColours()));
-    this.second.set(pick(r, neonColours()));
+    this.accent.copy(neonColour(r));
+    this.second.copy(neonColour(r));
 
     // Most towers stand on a podium that comes up to the road: shops at street level.
     const podiumH = range(r, 8, 18);
@@ -899,9 +1035,13 @@ export class City {
 
   constructor(roadHalfWidth: number, signs: SignSet, signGeo: THREE.PlaneGeometry) {
     const r = makeRng(CITY_SEED);
-    STEEL.set(hexNum(currentPalette().steel));
-    ROOF.set(hexNum(currentPalette().roof));
-    const textures = new Map(STYLES.map((s, i) => [s, makeFacadeTexture(s, 11 + i * 13)]));
+    STEEL.set(hexNum(basePalette().steel));
+    STEEL.slot = 0;
+    ROOF.set(hexNum(basePalette().roof));
+    ROOF.slot = 1;
+    const cellMaps = new Map(STYLES.map((s) => [s, new Uint8Array(TEX_COLS * TEX_ROWS)]));
+    const textures = new Map(STYLES.map((s, i) => [s, makeFacadeTexture(s, 11 + i * 13, cellMaps.get(s)!)]));
+    const cellTextures = quietly(() => new Map(STYLES.map((s) => [s, makeCellTexture(cellMaps.get(s)!)])));
 
     const build = (spec: LayerSpec, fill: (B: Builder, layer: Layer) => void) => {
       const layer = new Layer(spec);
@@ -910,7 +1050,7 @@ export class City {
       for (const style of STYLES) {
         const bucket = B.facades.get(style)!;
         if (bucket.empty) continue;
-        const mat = layer.material(new THREE.MeshBasicMaterial({ map: textures.get(style)!, vertexColors: true, fog: spec.fog }));
+        const mat = layer.material(new THREE.MeshBasicMaterial({ map: textures.get(style)!, vertexColors: true, fog: spec.fog }), cellTextures.get(style));
         this.add(bucket, mat);
       }
       if (!B.solid.empty) this.add(B.solid, layer.material(new THREE.MeshBasicMaterial({ vertexColors: true, fog: spec.fog })));
@@ -1047,6 +1187,7 @@ export class City {
     this.lastTime = now;
     // Starts to smear at cruising speed, full by top speed.
     blurNow.value = cityLook.blur * THREE.MathUtils.smoothstep(this.speed, 30, 90);
+    cityPalette.uCityLive.value = paletteMoved() ? 1 : 0;
     for (const layer of this.layers) {
       layer.setDetail(cityLook.detail);
       layer.update(dist, here);

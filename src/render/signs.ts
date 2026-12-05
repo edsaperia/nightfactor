@@ -7,8 +7,9 @@
  * the device can't draw is left out.
  */
 import * as THREE from 'three';
-import { makeRng, pick, range, type Rng } from '../sim/rng';
-import { currentPalette } from './colors';
+import { makeRng, range, type Rng } from '../sim/rng';
+import { basePalette, live } from './colors';
+import { addRemap } from './remap';
 
 const FONT = `'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'Heiti SC', sans-serif`;
 
@@ -73,8 +74,21 @@ const MATH_SCREEN: string[][] = [
 const MATH_FONT = `'Helvetica Neue', 'Segoe UI', Roboto, Arial, 'Noto Sans', 'DejaVu Sans', 'Cambria Math', 'STIX Two Math', 'Noto Sans Math', 'Noto Sans Symbols', sans-serif`;
 const mathFont = (size: number) => `700 ${size}px ${MATH_FONT}`;
 
-/** The neon of the current palette: the signs are painted in it when the scenery is built. */
-const neon = (): readonly string[] => currentPalette().neon;
+/**
+ * The neon of the page's first palette: the signs are painted in it once, and
+ * each sign's colour is carried onto the live palette's by a remap.
+ */
+const neon = (): readonly string[] => basePalette().neon;
+
+/** A neon colour for a sign: which of the palette's five, picked with the same random number as a plain pick. */
+interface Ink {
+  color: string;
+  index: number;
+}
+function pickInk(r: Rng, list: readonly string[]): Ink {
+  const index = Math.floor(range(r, 0, 1) * list.length);
+  return { color: list[index], index };
+}
 
 let cjk: boolean | null = null;
 /** Can this device draw Chinese characters? (Compare one with a character no font has.) */
@@ -253,20 +267,21 @@ export interface Sign {
   aspect: number;
 }
 
-function finish(c: HTMLCanvasElement, bright: number): Sign {
+function finish(c: HTMLCanvasElement, bright: number, ink?: Ink): Sign {
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
-  return {
-    material: new THREE.MeshBasicMaterial({
-      map: tex, transparent: true, side: THREE.DoubleSide, color: new THREE.Color(bright, bright, bright),
-    }),
-    aspect: c.width / c.height,
-  };
+  const material = new THREE.MeshBasicMaterial({
+    map: tex, transparent: true, side: THREE.DoubleSide, color: new THREE.Color(bright, bright, bright),
+  });
+  // A neon sign follows its neon colour in the live palette.
+  if (ink) addRemap(material, { value: live.neon[ink.index].remap });
+  return { material, aspect: c.width / c.height };
 }
 
 /** A neon shop sign: glowing characters in a neon frame on a dark plate. */
-function neonSign(text: string, vertical: boolean, color: string, r: Rng): Sign {
+function neonSign(text: string, vertical: boolean, ink: Ink, r: Rng): Sign {
+  const color = ink.color;
   const chars = [...text];
   const cell = 116;
   const pad = 26;
@@ -282,7 +297,7 @@ function neonSign(text: string, vertical: boolean, color: string, r: Rng): Sign 
     const cy = vertical ? pad + cell * (i + 0.5) : c.height / 2;
     neonInk(g, color, r, () => drawGlyph(g, ch, cx, cy, 96, r));
   });
-  return finish(c, 1.12);
+  return finish(c, 1.12, ink);
 }
 
 /** A road sign: white on blue, with an arrow. */
@@ -339,7 +354,8 @@ let ruler: CanvasRenderingContext2D | null = null;
 const measure = () => (ruler ??= document.createElement('canvas').getContext('2d')!);
 
 /** A wide neon shop sign lettered with a formula (and perhaps a Chinese word). Same plate, frame and glow as the Chinese ones. */
-function mathWideSign(src: string, color: string, r: Rng): Sign {
+function mathWideSign(src: string, ink: Ink, r: Rng): Sign {
+  const color = ink.color;
   const size = 96;
   const pad = 26;
   const layout = layoutMath(measure(), src, size);
@@ -349,11 +365,12 @@ function mathWideSign(src: string, color: string, r: Rng): Sign {
   const g = c.getContext('2d')!;
   neonPlate(g, c.width, c.height, color);
   neonInk(g, color, r, () => paintMath(g, layout, (c.width - layout.width) / 2, c.height / 2 + size * 0.34, r));
-  return finish(c, 1.12);
+  return finish(c, 1.12, ink);
 }
 
 /** A tall neon shop sign: one big symbol, drawn tall like a stretched neon tube, over a small caption. */
-function mathTallSign(big: string, caption: string, color: string, r: Rng): Sign {
+function mathTallSign(big: string, caption: string, ink: Ink, r: Rng): Sign {
+  const color = ink.color;
   const w = 116 + 26 * 2;
   const slot = { top: 34, height: 250 };
   const capY = slot.top + slot.height + 52;
@@ -388,7 +405,7 @@ function mathTallSign(big: string, caption: string, color: string, r: Rng): Sign
     g.restore();
     paintMath(g, cap, (w - cap.width) / 2, capY + capSize * 0.36, r);
   });
-  return finish(c, 1.12);
+  return finish(c, 1.12, ink);
 }
 
 /** A road sign lettered with a formula: white on blue, with the same arrow. */
@@ -434,7 +451,7 @@ function screenMaterial(text: THREE.Texture, time: { value: number }, seed: numb
   return new THREE.ShaderMaterial({
     uniforms: {
       uTime: time, uSeed: { value: seed }, tText: { value: text }, uA: { value: a }, uB: { value: b },
-      uFog: { value: new THREE.Color(currentPalette().haze) },
+      uFog: { value: live.haze.color },
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
@@ -502,9 +519,10 @@ export function makeSigns(seed = 2077): SignSet {
   const words = [...SHOP_WORDS];
   const take = () => words.splice(Math.floor(range(r, 0, words.length)), 1)[0] ?? '霓虹';
   const NEON = neon();
-  const colours = NEON.map((c) => new THREE.Color(c));
-  const tall = Array.from({ length: 14 }, () => neonSign(take(), true, pick(r, NEON), r));
-  const wide = Array.from({ length: 6 }, () => neonSign(take(), false, pick(r, NEON), r));
+  // The screens wash in the live neon colours.
+  const colours = live.neon.map((l) => l.color);
+  const tall = Array.from({ length: 14 }, () => neonSign(take(), true, pickInk(r, NEON), r));
+  const wide = Array.from({ length: 6 }, () => neonSign(take(), false, pickInk(r, NEON), r));
   const road = ROAD_WORDS.map((w) => roadSign(w, r));
   const screens = SCREEN_WORDS.map((w, i) =>
     screenMaterial(screenText(w, r), time, i * 7.3, colours[i % colours.length], colours[(i + 3) % colours.length]),
@@ -514,10 +532,10 @@ export function makeSigns(seed = 2077): SignSet {
   const m = makeRng(seed + 1);
   const works = (srcs: string[]) => srcs.every(mathWorks);
   for (const s of takeSome(m, MATH_TALL.filter((s) => works([s.big, s.caption])), mathCount(tall.length))) {
-    tall.push(mathTallSign(s.big, s.caption, pick(m, NEON), m));
+    tall.push(mathTallSign(s.big, s.caption, pickInk(m, NEON), m));
   }
   for (const s of takeSome(m, MATH_WIDE.filter((s) => works([s])), mathCount(wide.length))) {
-    wide.push(mathWideSign(s, pick(m, NEON), m));
+    wide.push(mathWideSign(s, pickInk(m, NEON), m));
   }
   for (const s of takeSome(m, MATH_ROAD.filter((s) => works([s])), mathCount(road.length))) {
     road.push(mathRoadSign(s, m));
@@ -540,8 +558,8 @@ export function allMathSigns(): { tall: Sign[]; wide: Sign[]; road: Sign[]; scre
   const m = makeRng(1);
   const NEON = neon();
   return {
-    tall: MATH_TALL.map((s, i) => mathTallSign(s.big, s.caption, NEON[i % NEON.length], m)),
-    wide: MATH_WIDE.map((s, i) => mathWideSign(s, NEON[i % NEON.length], m)),
+    tall: MATH_TALL.map((s, i) => mathTallSign(s.big, s.caption, { color: NEON[i % NEON.length], index: i % NEON.length }, m)),
+    wide: MATH_WIDE.map((s, i) => mathWideSign(s, { color: NEON[i % NEON.length], index: i % NEON.length }, m)),
     road: MATH_ROAD.map((s) => mathRoadSign(s, m)),
     screens: MATH_SCREEN.map((l) => mathScreenText(l, m)),
   };
