@@ -53,7 +53,7 @@ const MATH_TALL: { big: string; caption: string }[] = [
 ];
 /** Wide shop signs (also on the footbridges). */
 const MATH_WIDE = [
-  'ζ(s)', '黎曼 ζ(s)', '质数 π(x)', 'Re(s) = ½', 'ζ(½ + it) = 0', 'e^{iπ} + 1 = 0', 'π(x) ~ li(x)', 'ζ(ρ) = 0',
+  'ζ(s)', '黎曼 ζ(s)', '质数 π(x)', 'Re(s) = ½', 'ζ(½ + it) = 0', 'π(x) ~ li(x)', 'ζ(ρ) = 0',
 ];
 /** Road signs over the carriageway. */
 const MATH_ROAD = ['Re(s) = ½', '½ + it', '∞', 'ζ(s)', '质数 π'];
@@ -64,7 +64,6 @@ const MATH_SCREEN: string[][] = [
   ['π(x) ~', 'x / ln x'],
   ['ζ(½ + it)', '= 0'],
   ['ρ_{1} =', '½ + i ×', '14.134725…'],
-  ['e^{iπ}', '+ 1 = 0'],
   ['黎曼', 'ζ(s)'],
   ['质数', 'π(x)'],
   ['Re(s)', '= ½'],

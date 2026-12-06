@@ -14,8 +14,9 @@ import { look, View } from './render/view';
 import { BRIDGE_KINDS, RIVER, riverDebug, type BridgeKind } from './render/rivers';
 import { SKIES } from './render/skyLook';
 import { cinematic, smashWeight, type RigSettings } from './render/director';
-import { createState, placeRamp, placeWall, resetScore, step, STEP, type Fork, type SimState } from './sim/sim';
+import { createState, placeRamp, placeWall, resetScore, roadAt, step, STEP, type Fork, type SimState } from './sim/sim';
 import { tuning } from './sim/tuning';
+import { primeIndex } from './sim/primes';
 import { holdRoad, Tutorial } from './tutorial';
 import { titleFontLoaded } from './render/titleFont';
 import { numberFontLoaded } from './render/font';
@@ -90,11 +91,18 @@ if (params.get('ramp') === 'often') {
   state.nextRampD = Math.min(state.nextRampD, state.dist + 400);
 }
 if (params.get('ramp') === 'near') placeRamp(state, state.lead, state.dist + 150, tuning);
-// ?wall=near stands a smash wall of 2s across the road 150 m ahead (?wall=near3 or near5 for 3s or 5s);
+// ?wall=near stands a smash wall of 2s across the road 150 m ahead (?wall=near3 or near5 for 3s or 5s;
+// ?wall=mixed a mixed one, round a gate);
 // ?wall=often brings one every 4 to 6 rows.
 {
   const wall = params.get('wall') ?? '';
   if (wall.startsWith('near')) placeWall(state, state.dist + 150, Number(wall.slice(4)) || 2, tuning);
+  // ?wall=mixed: a mixed wall of 2s 150 m ahead, big pieces round a gate two lanes wide in front of the bikes.
+  if (wall === 'mixed') {
+    const road = roadAt(state, state.dist + 150);
+    const left = Math.max(road.left, Math.min(road.right - 1, state.lead));
+    placeWall(state, state.dist + 150, 2, tuning, { left, right: left + 1, levels: [17, 37, 19, 41] });
+  }
   if (wall === 'often') {
     tuning.wallFirstRow = 2;
     tuning.wallFirstSpread = 0;
@@ -313,6 +321,10 @@ let slowFloor = 0.25;
 let slowRamp = 0.5;
 /** when the last big-smash hit-stop began (ms): never two within half a second */
 let lastBigStop = -Infinity;
+/** How big a smashed obstacle is for the hit-stop: 0 for a 2, rising with its prime's place, 1 from 37 (the 12th prime). */
+function smashScale(level: number): number {
+  return Math.min(1, Math.max(0, primeIndex(level) / 11));
+}
 function slow(seconds: number, floor: number): void {
   if (seconds < slowMo) return;
   slowMo = seconds;
@@ -355,11 +367,13 @@ function frame(now: number): void {
     audio.handle(events, state);
     for (const e of events) {
       if (e.type === 'smash') {
-        // A beat of stillness, then the wreckage flies in slow motion. Bigger things, longer.
-        freeze = Math.max(freeze, 0.05 + 0.03 * e.obstacle.size);
-        slow(0.28 + 0.14 * e.obstacle.size, 0.3);
+        // A beat of stillness, then the wreckage flies in slow motion, scaled by the size of what was
+        // smashed (Ed, 2026-12-06): almost nothing for a cone (a 2), the full beat from about 37 up.
+        const k = smashScale(e.obstacle.level);
+        freeze = Math.max(freeze, 0.006 + 0.124 * k ** 1.5);
+        slow(0.04 + 0.6 * k, 0.3 + 0.6 * (1 - k));
         // A big smash holds still a moment longer (the camera director's hit-stop), never twice in half a second.
-        const big = smashWeight(e, state);
+        const big = smashWeight(e, state) * k;
         const amount = Math.min(1, Math.max(0, cinematic.amount));
         if (big > 0 && amount > 0 && now - lastBigStop > 500) {
           lastBigStop = now;
@@ -479,6 +493,11 @@ async function openPanel(): Promise<void> {
   rules.add(tuning, 'ramps').name('jump ramps');
   rules.add(tuning, 'rampsNeedPrimes').name('ramps need primes');
   rules.add(tuning, 'smashWalls').name('smash walls');
+  rules.add(tuning, 'sizeClasses').name('size classes');
+  rules.add(tuning, 'twoLane').name('two-lane obstacles');
+  rules.add(tuning, 'twoLaneChance', 0, 1, 0.05).name('two-lane chance');
+  rules.add(tuning, 'mixedWalls').name('mixed walls');
+  rules.add(tuning, 'mixedWallShare', 0, 1, 0.05).name('mixed wall share');
   rules.add(tuning, 'wallGapMin', 2, 100, 1);
   rules.add(tuning, 'wallGapMax', 2, 100, 1);
   rules.add(tuning, 'rampMinGap', 100, 4000, 50);

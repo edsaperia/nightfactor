@@ -2,8 +2,8 @@
  * The drum & bass gear (Ed, 2026-12-06): four styles, all synthesised, in the soundtrack's key and on
  * its chords (src/audio/harmony.ts), so changing up sounds like the same piece shifting gear.
  *
- * - liquid: a rolling two-step with ghost snares and shuffled hats, a bassline on the synthwave's own
- *   growling bass, Rhodes-like chords and the soundtrack's own hook on top.
+ * - liquid: a rolling two-step with ghost snares and shuffled hats under the synthwave's own bassline,
+ *   Rhodes-like chords and the soundtrack's own hook on top, in half time.
  * - neuro: a tight two-step, a growling reese bass (two detuned saws, driven and swept), dark stabs.
  * - jumpup: a bouncy two-step and a wobble bass (a filter swept in time), a hoover-like stab.
  * - amen: a chopped breakbeat in the manner of the classic jungle breaks (played by the drum synths,
@@ -34,22 +34,11 @@ export interface Kit {
 }
 
 /**
- * Liquid's bassline (Ed, 2026-12-06: "more of a bassline, same bass instrument as the synthwave", then
- * "half time"): a rolling figure on the root, its octave and fifth, with the chord's third walking back
- * in, played at half the drums' speed, so it takes four bars; the synthwave's slide down ends it.
+ * Liquid's bassline is the synthwave's own (Ed, 2026-12-06: "keep the synthwave bassline for liquid"):
+ * the same growling bass playing the same figure on each chord's root, long, a stab, long, a stab, so the
+ * bass carries straight through the gear change while the drums and keys change around it.
  */
-const LIQUID_FIGURE: [number, number, number][][] = [
-  [[0, 3, 0], [3, 3, 0], [6, 2, 12], [8, 3, 0], [11, 3, 7], [14, 2, 12]],
-  // -1: the chord's third (it walks back in)
-  [[0, 4, 0], [4, 2, 0], [6, 2, 7], [8, 3, 0], [11, 1, 0], [12, 2, -1], [14, 2, 7]],
-];
-function liquidBass(chord: Chord, bar: number): [number, number, number][] {
-  const figure = LIQUID_FIGURE[Math.floor(bar / 2) % 2];
-  const from = (bar % 2) * 16;
-  return figure
-    .map(([s, len, off]) => [s * 2 - from, len * 2, off === -1 ? chord.tones[1] : off] as [number, number, number])
-    .filter(([s]) => s >= 0 && s < 16);
-}
+const SYNTHWAVE_BASSLINE: [number, number, number][] = [[0, 6, 0], [6, 2, 0], [8, 5, 0], [14, 2, 0]];
 
 interface Groove {
   kick: number[];
@@ -146,7 +135,8 @@ export class DnbGear {
 
     switch (style) {
       case 'liquid':
-        this.k.bass(chord, liquidBass(chord, bar), bar % 4 === 3);
+        // The synthwave's slide down on every other bar, as it plays it.
+        this.k.bass(chord, SYNTHWAVE_BASSLINE, bar % 2 === 1);
         this.keys(chord, p, bar);
         this.pad(chord, at(0), p.end - at(0), 0.028, 900);
         // The hook in half time, in the second half of every 32 bars.
