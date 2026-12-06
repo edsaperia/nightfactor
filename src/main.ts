@@ -22,7 +22,7 @@ import { titleFontLoaded } from './render/titleFont';
 import { numberFontLoaded } from './render/font';
 import { loadingShowing, loadReady } from './loading';
 import { PauseScene } from './render/pauseScene';
-import { whereLine } from './debugLine';
+import { BUILD, whereLine } from './debugLine';
 import { perf, perfData, perfFrameEnd, perfFrameStart, perfLast, perfSetUp, perfSlow, perfStart, setPerf } from './perf';
 
 // Let the loading screen paint before the heavy work (building the city, compiling the shaders) holds the page.
@@ -186,9 +186,11 @@ if (params.has('strike')) setTimeout(() => view.sky.strike(), Number(params.get(
 // ?perf (or the debug panel's Look folder) shows the performance overlay and keeps the hitch log (src/perf.ts).
 perfSetUp({
   renderer: view.renderer,
+  scene: view.sceneForChecks,
   quality: () => look.quality,
   where: () => `${Math.floor(state.dist)} m on ${state.score}${state.alive ? '' : ' (wipeout)'}`,
   near: () => whereLine(state, mode, tutorial?.stage ?? null),
+  build: BUILD,
 }, params.has('perf'));
 const audio = new GameAudio();
 // The soundtrack (Ed, 2026-12-06): the tempo follows the speed, and above the number 100 the Liquid drum &
@@ -455,11 +457,16 @@ function frame(now: number): void {
   if (!firstFrame || !loadingShowing()) view.render(state, acc / STEP, gameDt);
   hud.updateDial(state);
   if (!firstFrame) {
-    // The first frame has compiled the shaders. Ready once the fonts are in too (or have taken too long).
+    // The first frame has compiled the shaders of what it drew; now every other shader the game can need
+    // (src/render/view.ts, warmUp). Ready once the fonts are in too (or have taken too long).
     firstFrame = true;
+    // Spread over frames behind the loading screen; all at once without one (the bench, the frame scripts).
+    const warm = params.has('nowarm') ? Promise.resolve() : view.warmUp(loadingShowing());
     const fonts = Promise.all([numberFontLoaded, titleFontLoaded]);
     const patience = new Promise((resolve) => setTimeout(resolve, 4000));
-    void Promise.race([fonts, patience]).then(() =>
+    // (Never held up for long by either: a slow device starts with what it has compiled.)
+    const warmed = Promise.race([warm, new Promise((resolve) => setTimeout(resolve, 8000))]);
+    void Promise.all([warmed, Promise.race([fonts, patience])]).then(() =>
       requestAnimationFrame(() => loadReady(mode !== 'title' || tutorial !== null)),
     );
   }

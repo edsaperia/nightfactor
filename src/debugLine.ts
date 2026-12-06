@@ -7,7 +7,7 @@ import type { SimState } from './sim/sim';
 import { paletteBlend } from './render/colors';
 
 declare const __BUILD__: string;
-const BUILD = typeof __BUILD__ === 'string' ? __BUILD__ : 'dev';
+export const BUILD = typeof __BUILD__ === 'string' ? __BUILD__ : 'dev';
 
 /** Where you are: build, seed, distance, number, peak, palette, mode, and an address that starts near here. */
 export function whereLine(state: SimState, mode: string, tutorialStage: string | null): string {

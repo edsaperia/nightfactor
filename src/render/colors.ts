@@ -382,3 +382,17 @@ export function quietly<T>(make: () => T): T {
     Math.random = random;
   }
 }
+
+/**
+ * Make things that are thrown away again (the shader warm-up's samples, View.warmUp) without moving on
+ * either Math.random or `quietly`'s own generator, so neither a seeded run nor anything made quietly later
+ * draws anything different for them.
+ */
+export function aside<T>(make: () => T): T {
+  const seed = quietSeed;
+  try {
+    return quietly(make);
+  } finally {
+    quietSeed = seed;
+  }
+}

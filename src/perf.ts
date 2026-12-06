@@ -81,6 +81,8 @@ function describe(): string {
 // --- The overlay -------------------------------------------------------------------------------------
 export interface PerfSource {
   renderer: THREE.WebGLRenderer;
+  /** the scene, to say what a newly compiled shader is for */
+  scene?: THREE.Object3D;
   /** the graphics quality step (3 is all of it) */
   quality: () => number;
   /** where in the game we are, for the report and the hitch log (distance, number) */
@@ -101,6 +103,8 @@ let ringCount = 0;
 let frameStart = 0;
 let lastStart = 0;
 let lastJs = 0;
+/** the usual frame time lately (ms), for telling a hitch from a slow device */
+let usual = 0;
 let startedAt = 0;
 let lastShown = 0;
 const hitches: Hitch[] = [];
@@ -202,8 +206,11 @@ export function perfFrameStart(): void {
     stamps[ringAt] = now;
     ringAt = (ringAt + 1) % RING;
     ringCount = Math.min(RING, ringCount + 1);
-    // A gap of a second or more is a pause or a hidden tab, not a hitch.
-    if (ms > HITCH_MS && ms < 1000) {
+    // The usual frame: the median of the last 64, worked out every 16 frames (cheap enough to leave on).
+    if (ringCount % 16 === 0 || usual === 0) usual = median(recentN(64));
+    // A gap of a second or more is a pause or a hidden tab, not a hitch. On a device too slow for 20 frames
+    // a second every frame is over 50 ms: there a hitch is a frame more than twice as long as usual.
+    if (ms > HITCH_MS && ms < 1000 && ms > 2 * usual) {
       hitches.push({ at: (now - startedAt) / 1000, ms, js: lastJs, what: describe() || 'nothing noted', where: src.where() });
       if (hitches.length > KEEP_HITCHES) hitches.shift();
     }
@@ -231,13 +238,9 @@ export function perfFrameEnd(): void {
   if (lastGeos >= 0 && geos > lastGeos) perfNote(`+${geos - lastGeos} geometries`);
   if (lastTex >= 0 && tex > lastTex) perfNote(`+${tex - lastTex} textures`);
   if (lastPrograms >= 0 && programs.length > lastPrograms) {
-    const names: string[] = [];
-    for (const p of programs) {
-      if (seenPrograms.has(p)) continue;
-      const q = p as unknown as { name?: string; cacheKey?: string };
-      names.push(q.name || (q.cacheKey ?? 'shader').split(',')[0].slice(0, 16));
-    }
-    perfNote(`shader compiled (${names.join(' ')})`);
+    const fresh = new Set<object>();
+    for (const p of programs) if (!seenPrograms.has(p)) fresh.add(p);
+    perfNote(`shader compiled (${whatUses(fresh).join(', ')})`);
   }
   for (const p of programs) seenPrograms.add(p);
   lastGeos = geos;
@@ -251,6 +254,32 @@ export function perfFrameEnd(): void {
 const lastFrame = { js: 0, what: '' };
 export function perfLast(): { js: number; what: string } {
   return lastFrame;
+}
+
+/** What in the scene uses these new shader programs: material type, and the name of the thing (or its parent). */
+function whatUses(fresh: Set<object>): string[] {
+  const out = new Set<string>();
+  const props = src!.renderer.properties;
+  src!.scene?.traverse((o) => {
+    const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+    if (!m) return;
+    for (const mat of Array.isArray(m) ? m : [m]) {
+      const prog = (props.get(mat) as { currentProgram?: object }).currentProgram;
+      if (!prog || !fresh.has(prog)) continue;
+      let named: THREE.Object3D | null = o;
+      while (named && !named.name) named = named.parent;
+      out.add(`${mat.type.replace('Material', '')}${mat.name ? ` ${mat.name}` : ''}${named ? ` in ${named.name}` : ''}`);
+    }
+  });
+  if (!out.size) out.add(`${fresh.size} not in the scene`);
+  return [...out];
+}
+
+/** The last `n` frame times. */
+function recentN(n: number): number[] {
+  const out: number[] = [];
+  for (let i = 1; i <= Math.min(n, ringCount); i++) out.push(times[(ringAt + RING - i) % RING]);
+  return out;
 }
 
 /** The frame times of the last `seconds`, newest last. */
@@ -300,8 +329,8 @@ function show(): void {
     `calls ${s.calls}  tris ${(s.tris / 1000).toFixed(0)}k  prog ${s.programs}`,
     `quality ${s.quality}  ratio ${s.ratio}  ${s.size}`,
     `heap ${s.heap}  geo ${s.geos}  tex ${s.tex}`,
-    `${gpuName.slice(0, 60)}`,
-    `hitches ${hitches.length}${last ? `: ${last.ms.toFixed(0)}ms ${last.what.slice(0, 50)}` : ''}`,
+    `${gpuName.replace(/^ANGLE \(/, '').slice(0, 44)}`,
+    `hitches ${hitches.length}${last ? `: ${last.ms.toFixed(0)}ms ${last.what.slice(0, 40)}` : ''}`,
   ].join('\n');
 }
 
@@ -318,7 +347,7 @@ export function perfReport(): string {
     `where: ${src.where()}`,
   ];
   if (src.near) lines.push(`near: ${src.near()}`);
-  lines.push(`hitches (last ${KEEP_HITCHES}, frames over ${HITCH_MS} ms): ${hitches.length ? '' : 'none'}`);
+  lines.push(`hitches (last ${KEEP_HITCHES}, frames over ${HITCH_MS} ms and twice the usual): ${hitches.length ? '' : 'none'}`);
   for (const h of hitches) lines.push(`  ${h.at.toFixed(1)}s ${h.ms.toFixed(0)}ms (js ${h.js.toFixed(0)}) ${h.where} | ${h.what}`);
   return lines.join('\n');
 }

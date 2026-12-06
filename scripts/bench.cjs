@@ -414,17 +414,30 @@ function loadMap(file) {
   const map = JSON.parse(fs.readFileSync(file, 'utf8'));
   const lines = [];
   let src = 0;
+  let srcLine = 0;
   map.mappings.split(';').forEach((line, li) => {
     let col = 0;
     const segs = [];
     if (line) for (const seg of line.split(',')) {
       const v = decodeVlq(seg);
       col += v[0];
-      if (v.length > 1) { src += v[1]; segs.push([col, src]); }
+      if (v.length > 1) { src += v[1]; srcLine += v[2]; segs.push([col, src, srcLine]); }
     }
     lines[li] = segs;
   });
   return { sources: map.sources, lines };
+}
+/** The source file and line (1-based) a place in the built code comes from. */
+function sourceLineAt(map, line, col) {
+  const segs = map.lines[line];
+  if (!segs || !segs.length) return null;
+  let lo = 0, hi = segs.length - 1, best = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (segs[mid][0] <= col) { best = mid; lo = mid + 1; } else hi = mid - 1;
+  }
+  const s = segs[best < 0 ? 0 : best];
+  return `${map.sources[s[1]].replace(/^.*?(src\/|node_modules\/)/, '$1')}:${s[2] + 1}`;
 }
 function sourceAt(map, line, col) {
   const segs = map.lines[line];
@@ -659,17 +672,31 @@ async function main() {
         const src = map ? sourceAt(map, f.lineNumber, f.columnNumber) : null;
         if (src) key = src.replace(/^.*?(src\/|node_modules\/)/, '$1');
         files[key] = (files[key] || 0) + n.selfSize;
-        const fk = `${key} ${f.functionName || '(anonymous)'}`;
+        // The function by where it starts in the source (the built code's names are minified).
+        const at = map ? sourceLineAt(map, f.lineNumber, f.columnNumber) : null;
+        const fk = at ? `${at} ${f.functionName || ''}` : `${key} ${f.functionName || '(anonymous)'}`;
         fns[fk] = (fns[fk] || 0) + n.selfSize;
       }
       for (const c of n.children || []) walk(c);
     };
     walk(allocProfile.head);
+    // Who calls the biggest allocators (three levels up), to find where the garbage really comes from.
+    const callers = {};
+    const up = (n, chain) => {
+      const f = n.callFrame;
+      const base = f.url ? f.url.split('/').pop().split('?')[0] : '';
+      const at = maps[base] ? sourceLineAt(maps[base], f.lineNumber, f.columnNumber) : f.functionName || '(native)';
+      const here = [...chain, at].slice(-4);
+      if (n.selfSize) { const k = here.join(' < ').replace(/node_modules\/three\/build\//g, ''); callers[k] = (callers[k] || 0) + n.selfSize; }
+      for (const c of n.children || []) up(c, here);
+    };
+    up(allocProfile.head, []);
     const per = (x) => +(x / 1024 / measured.length).toFixed(1);
     const total = Object.values(files).reduce((a, b) => a + b, 0);
     rep.allocKbPerFrame = per(total);
     rep.allocTopFiles = Object.fromEntries(Object.entries(files).sort((a, b) => b[1] - a[1]).slice(0, 15).map(([k, v]) => [k, per(v)]));
     rep.allocTopFunctions = Object.fromEntries(Object.entries(fns).sort((a, b) => b[1] - a[1]).slice(0, 25).map(([k, v]) => [k, per(v)]));
+    rep.allocTopStacks = Object.fromEntries(Object.entries(callers).sort((a, b) => b[1] - a[1]).slice(0, 15).map(([k, v]) => [k, per(v)]));
   }
   if (o.auto) {
     // Every change of quality or resolution, and the frame it happened on.

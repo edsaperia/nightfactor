@@ -113,6 +113,11 @@ export class Walls {
     this.poolTemplate = makeGroundGlow(glowTex, 0xffffff, laneWidth * 1.15, 4.5, 1);
   }
 
+  /** Its materials on a stand-in shape, handed back (not kept), for compiling their shaders early (View.warmUp). */
+  warmUpSamples(stub: THREE.BufferGeometry): THREE.Object3D[] {
+    return [...Object.values(this.hot), ...Object.values(this.calm), this.steel].map((m) => new THREE.Mesh(stub, m));
+  }
+
   private make(): Segment {
     const group = new THREE.Group();
     const panel = new THREE.Mesh(this.panelGeo, this.hot.panel);

@@ -93,6 +93,14 @@ export class Ramps {
     this.light.color.copy(live.ramp.color).multiplyScalar(2.4);
   }
 
+  /** Its materials on a stand-in shape, handed back (not kept), for compiling their shaders early (View.warmUp). */
+  warmUpSamples(stub: THREE.BufferGeometry, picture: THREE.Texture): THREE.Object3D[] {
+    // Its "+1" (a number as obstacles carry, but not faded near the camera: another shader).
+    const label = makeLabel(1.6);
+    label.material.map = picture;
+    return [label, ...[this.body, this.face, this.light, this.glow.material as THREE.Material].map((m) => new THREE.Mesh(stub, m))];
+  }
+
   private make(): RampModel {
     const group = new THREE.Group();
     const slope = Math.atan2(RAMP_HEIGHT, RAMP_LENGTH);
