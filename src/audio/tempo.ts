@@ -167,8 +167,9 @@ export function defaultMusicSettings(): MusicSettings {
     crossfadeBars: 1,
     style: 'liquid',
     bpmStep: 4.5,
-    mix: { drums: 1, bass: 1, chords: 1, lead: 1, fx: 1 },
-    bassTone: defaultBassTone(),
+    // Ed's mix and bass tone from the lab (2026-12-06, third paste); "Bass as made" in the lab is defaultBassTone().
+    mix: { drums: 1, bass: 0.7, chords: 1, lead: 0.8, fx: 1 },
+    bassTone: { bright: 0.8, resonance: 6, drive: 4, sub: 1.25, width: 20 },
   };
 }
 
