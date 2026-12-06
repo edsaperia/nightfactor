@@ -158,6 +158,7 @@ export class Hud {
       this.peak.classList.toggle('long', digits >= 5 && digits < 7);
       this.peak.classList.toggle('longer', digits >= 7 && digits < 11);
       this.peak.classList.toggle('longest', digits >= 11);
+      this.peak.classList.toggle('most', digits >= 14);
       if (this.lastScore >= 0 && state.peak > this.lastScore) this.pulse(this.peak);
       this.lastScore = state.peak;
       // Only the game proper counts towards the best (not the title screen or the tutorial).
@@ -211,7 +212,7 @@ export class Hud {
     const h = window.innerHeight;
     const narrow = w < 560;
     const radius = Math.round(narrow ? THREE.MathUtils.clamp(w * 0.17, 52, 70) : THREE.MathUtils.clamp(h * 0.13, 65, 104));
-    const margin = narrow ? 8 : 16;
+    const margin = narrow ? 12 : 16;
     live.accent.color.getRGB(this.accent, THREE.SRGBColorSpace);
     this.dial.update(state.score, this.accent.r, this.accent.g, this.accent.b, radius, w - 2 * margin);
     const left = Math.round(Math.max(margin, Math.min(w / 2 - this.dial.centre, w - margin - this.dial.width)));
