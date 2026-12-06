@@ -869,6 +869,24 @@ function fitToRoad(s: SimState): void {
   s.lead = Math.max(lo, Math.min(hi, s.lead));
 }
 
+/**
+ * The lane width the hit-boxes' widths are given at, metres. The lanes were 2.4 m until Ed widened them
+ * to 3.0 m for the drawing's sake (2026-12-06) with play exactly unchanged: across the road every
+ * hit-box scales with the lane, so the rules compare in lanes, never in metres, and a seeded run is
+ * the same at any lane width (test/widerLanes.test.ts). The widths in OBSTACLE_SHAPE, CLASS_SHAPE and
+ * `bikeHalfWidth` are what they measured on a 2.4 m lane; on today's 3.0 m lane each is 1.25 times
+ * that. (Lengths along the road, and speeds, are not affected.)
+ */
+export const HIT_LANE = 2.4;
+
+/**
+ * How far either side of an obstacle's lane centre a bike's centre meets it, in lanes: the bike's
+ * half width plus the obstacle's (never more than 0.46 of a lane), both scaled with the lane.
+ */
+export function hitWidthLanes(halfWidth: number, t: Tuning = defaultTuning): number {
+  return (t.bikeHalfWidth + Math.min(HIT_LANE * 0.46, halfWidth)) / HIT_LANE;
+}
+
 function collide(s: SimState, t: Tuning, events: SimEvent[]): void {
   const lanes = bikeLanes(s);
   const struck: { bike: number; obstacle: Obstacle }[] = [];
@@ -884,7 +902,7 @@ function collide(s: SimState, t: Tuning, events: SimEvent[]): void {
     const shape = OBSTACLE_SHAPE[o.kind];
     const reach = t.bikeHalfLength + shape.halfLength * (o.kind === 'rider' ? 1 : OBSTACLE_SCALE);
     // A smash wall is one barricade across the road: it can't be slipped through between lanes.
-    const width = o.wall !== undefined ? 0.5 : (t.bikeHalfWidth + Math.min(t.laneWidth * 0.46, shape.halfWidth)) / t.laneWidth;
+    const width = o.wall !== undefined ? 0.5 : hitWidthLanes(shape.halfWidth, t);
     if (Math.abs(along) < reach || (alongBefore >= reach && along <= -reach)) {
       // A bike in the air over a jump ramp passes over everything.
       // A two-lane piece: nothing slips between its halves. Toward its other column each half reaches
