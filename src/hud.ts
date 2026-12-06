@@ -15,6 +15,7 @@ export class Hud {
   private dialCanvas = this.dialBox.querySelector('canvas')!;
   private dial = new Dial(this.dialCanvas);
   private accent = { r: 0, g: 0, b: 0 };
+  private accentCss = '';
   private hazard = { r: 0, g: 0, b: 0 };
   /** where the dial stands across the screen (CSS pixels from the left), and the glow running on it */
   private dialLeft = NaN;
@@ -49,7 +50,8 @@ export class Hud {
     }
     // Touch screens have no Esc key: tell them to tap.
     const touch = window.matchMedia?.('(pointer: coarse)').matches;
-    this.pausedCard.querySelector('p')!.textContent = touch ? 'Tap to resume' : 'Esc to resume';
+    this.pausedCard.querySelector('.card p')!.textContent = touch ? 'Tap to resume' : 'Space or Esc to resume';
+    this.pausedCard.querySelector('.hint')!.textContent = touch ? 'Paused \u00b7 tap to resume' : 'Paused \u00b7 Space or Esc to resume';
     this.mute.classList.toggle('off', muted);
     this.mute.addEventListener('pointerdown', (e) => e.stopPropagation());
     this.mute.addEventListener('click', () => {
@@ -85,9 +87,42 @@ export class Hud {
     this.dialBox.classList.toggle('glow', on);
   }
 
-  /** Show or take away the paused card (and switch the pause button to a play triangle). */
-  showPaused(on: boolean): void {
+  /**
+   * Show or take away the paused card (and switch the pause button to a play triangle).
+   * @param posed the pause screen's picture is drawn under the card (src/render/pauseScene.ts): the card
+   *              then shows the logo and the score (the peak) over it; otherwise it blurs the frame itself
+   */
+  showPaused(on: boolean, peak = 0, posed = false): void {
+    this.root.classList.toggle('posed', on && posed);
+    document.documentElement.classList.toggle('nf-posed', on && posed);
     this.root.classList.toggle('paused', on);
+    if (on && posed) this.writePausedScore(peak);
+  }
+
+  /** The pause screen's debug line, small in the corner: where you are in the game (src/debugLine.ts). */
+  setWhere(line: string): void {
+    this.pausedCard.querySelector('.debug')!.textContent = line;
+  }
+
+  /** The part of the screen the pause screen's riders stand in, between the logo and the score (0 top, 1 bottom). */
+  pausedStage(): { top: number; bottom: number } {
+    const r = this.stage.getBoundingClientRect();
+    const h = Math.max(1, window.innerHeight);
+    return { top: r.top / h, bottom: r.bottom / h };
+  }
+  private stage = this.pausedCard.querySelector<HTMLElement>('.stage')!;
+
+  /** The pause screen's score: the peak, large, the number alone (Ed, 2026-12-06: no factorisation). */
+  private writePausedScore(peak: number): void {
+    const box = this.pausedCard.querySelector<HTMLElement>('.eq')!;
+    const text = String(peak);
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    // Zen Dots is wide (a digit is about 0.9 em): the number shrinks to fit the screen's width.
+    const size = Math.max(18, Math.min(h < 560 ? 44 : 64, w * 0.15, (w - 40) / (text.length * 0.92)));
+    box.style.fontSize = `${Math.round(size)}px`;
+    box.style.setProperty('--glow', `#${live.accent.color.getHexString()}`);
+    box.textContent = text;
   }
 
   /** The pause button is only there while there is a ride to pause (not on the title card, nor in the moments of a wipeout). */
@@ -216,9 +251,17 @@ export class Hud {
     const h = window.innerHeight;
     const side = w > h;
     const narrow = w < 560;
-    const radius = Math.round(narrow ? THREE.MathUtils.clamp(w * 0.17, 52, 70) : THREE.MathUtils.clamp(h * 0.13, 65, 104));
+    // Half as big again (Ed, 2026-12-06).
+    const radius = Math.round(narrow ? THREE.MathUtils.clamp(w * 0.255, 78, 105) : THREE.MathUtils.clamp(h * 0.195, 98, 156));
     const margin = narrow ? 12 : 16;
     live.accent.color.getRGB(this.accent, THREE.SRGBColorSpace);
+    // The score wears the palette's accent too, not white (Ed, 2026-12-06), drifting with the palette.
+    const c = (v: number) => Math.round(THREE.MathUtils.clamp(v, 0, 1) * 255);
+    const accentCss = `${c(this.accent.r)}, ${c(this.accent.g)}, ${c(this.accent.b)}`;
+    if (accentCss !== this.accentCss) {
+      this.accentCss = accentCss;
+      this.root.style.setProperty('--accent-rgb', accentCss);
+    }
     // In landscape the number runs at most about a third of the way across, short of the bikes and the
     // opening hint even at the ceiling's 16 digits on a phone on its side (the digits narrow to fit).
     const room = side ? Math.round(w * 0.36) - margin : w - 2 * margin;

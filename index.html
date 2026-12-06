@@ -7,6 +7,9 @@
     <link rel="icon" href="data:," />
     <title>Night Factor: Riemann's Revenge</title>
     <style>
+      /* The veil: the game darkened and blurred behind the title card and the pause screen, one family (Ed, 2026-12-06).
+         The pause screen's picture (src/render/pauseScene.ts) blurs and dims its frozen frame by the same amounts. */
+      :root { --veil-dim: rgba(7, 4, 13, 0.55); --veil-blur: 3px; }
       html, body { margin: 0; height: 100%; background: #07040d; overflow: hidden; }
       body {
         /* Zen Dots is bundled and registered by src/render/font.ts; it has one weight, so no faux bold. */
@@ -29,7 +32,9 @@
       /* The score (the peak): bottom left (Ed, 2026-12-06), clear of a notch's safe area and above the
          wipeout shot's letterbox bar. */
       #score { left: max(16px, env(safe-area-inset-left)); top: auto; bottom: calc(max(14px, env(safe-area-inset-bottom)) + var(--bars, 0px)); }
-      #score b { font-size: 46px; line-height: 1.05; white-space: nowrap; }
+      /* 20% smaller than before, in the palette's accent rather than white (Ed, 2026-12-06). */
+      #score { text-shadow: 0 0 8px rgba(var(--accent-rgb, 0, 220, 255), 0.75); color: rgb(var(--accent-rgb, 255, 255, 255)); }
+      #score b { font-size: 37px; line-height: 1.05; white-space: nowrap; color: rgb(var(--accent-rgb, 255, 255, 255)); }
       #score .now { display: inline-block; transition: transform 0.18s ease-out; transform-origin: left bottom; }
       #score .now.pulse { transform: scale(1.25); transition: none; }
       /* The dial (src/dial.ts): top centre (Ed, 2026-12-06). A half ring of ticks and the number you are on,
@@ -55,7 +60,7 @@
       }
       /* Zen Dots is wide: on a phone the numbers size to the screen. */
       @media (max-width: 560px) {
-        #score b { font-size: clamp(30px, 11vw, 46px); }
+        #score b { font-size: clamp(24px, 8.8vw, 37px); }
         #score .now.long { font-size: 0.8em; }
         #score .now.longer { font-size: 0.6em; }
         #score .now.longest { font-size: 0.42em; }
@@ -88,19 +93,58 @@
       }
       #hud.titled #pause, #hud.unpausable #pause { opacity: 0; pointer-events: none; }
       #mute { z-index: 3; }
-      /* The paused card: the frame stops, dims, and waits. A tap anywhere on it resumes. */
+      /* The paused card: the frame stops, dims, and waits. A tap anywhere on it resumes. Without the pause
+         screen's picture (no graphics to draw it with) it blurs and dims the frame itself, as it always did. */
       #paused {
         position: absolute; inset: 0; z-index: 2; display: none; pointer-events: auto; cursor: pointer;
-        background: rgba(7, 4, 13, 0.55); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
-        text-align: center;
+        background: var(--veil-dim); -webkit-backdrop-filter: blur(var(--veil-blur)); backdrop-filter: blur(var(--veil-blur));
+        text-align: center; box-sizing: border-box;
+        padding: max(14px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+        flex-direction: column; align-items: center;
       }
-      #hud.paused #paused { display: block; }
-      #paused .card { position: absolute; left: 0; right: 0; top: 34%; padding: 0 20px; }
-      #paused h1 {
+      #hud.paused #paused { display: flex; }
+      /* On a phone the hint stays clear of the pause and sound buttons in the bottom corner. */
+      @media (max-width: 560px) { #paused { padding-bottom: max(70px, env(safe-area-inset-bottom)); } }
+      /* The pause screen (src/render/pauseScene.ts) draws the blurred game and the posed formation itself,
+         under this card: the card only adds the logo, the score and the hint. */
+      #hud.posed #paused { background: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+      #hud.posed.paused .readout, #hud.posed.paused #dial, #hud.posed.paused #banner, #hud.posed.paused #flash { visibility: hidden; }
+      html.nf-posed #letterbox { visibility: hidden; }
+      /* The logo, as on the title card (the same rules, below), smaller. */
+      #paused .logo { position: relative; margin-top: 1.5vh; pointer-events: none; }
+      #hud #paused .logo h1 { font-size: clamp(30px, min(9vw, 9.5vh), 70px); }
+      #hud #paused .logo h2 { font-size: clamp(26px, min(7vw, 7.5vh), 50px); }
+      #paused .stage { flex: 1; min-height: 0; }
+      /* The riders' own layer: above the logo (their heads may run into it), below the score and the hint. */
+      #posed { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+      #hud:not(.posed) #posed { display: none; }
+      #paused .hint { position: relative; }
+      /* The score: the peak, large, the number alone. */
+      #paused .peak { position: relative; max-width: 100%; text-shadow: 0 0 10px #000, 0 0 3px #000; }
+      #paused .peak .label { display: block; font-size: 11px; letter-spacing: 0.34em; text-indent: 0.34em; text-transform: uppercase; color: #cfeaff; }
+      #paused .peak .eq {
+        display: block; margin-top: 4px; font-weight: 400; line-height: 1.12; color: #fff; white-space: nowrap;
+        text-shadow: 0 0 14px var(--glow, #01cdfe), 0 0 3px #000;
+      }
+      #paused p { margin: 10px 0 0; font-size: 12px; line-height: 2.1; letter-spacing: 0.22em; text-indent: 0.22em; text-transform: uppercase; text-shadow: 0 0 8px #000, 0 0 3px #000; }
+      /* The debug line (src/debugLine.ts): where you are in the game, small text in the corner, nothing behind it. */
+      #paused .debug {
+        position: absolute; top: max(6px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right));
+        max-width: min(300px, 44vw); pointer-events: none; text-align: right;
+        font: 9px/1.35 ui-monospace, Menlo, Consolas, monospace; color: rgba(207, 234, 255, 0.6);
+        word-break: break-all; text-shadow: 0 0 3px #000;
+      }
+      /* On a phone the logo fills the top: the line goes bottom left, beside the pause and sound buttons. */
+      @media (max-width: 560px) {
+        #paused .debug { top: auto; right: auto; bottom: max(10px, env(safe-area-inset-bottom)); left: max(10px, env(safe-area-inset-left)); max-width: calc(100% - 150px); text-align: left; font-size: 8px; }
+      }
+      #paused .card { display: none; }
+      #hud:not(.posed) #paused .card { display: block; position: absolute; left: 0; right: 0; top: 34%; padding: 0 20px; }
+      #hud:not(.posed) #paused .logo, #hud:not(.posed) #paused .peak, #hud:not(.posed) #paused > p { display: none; }
+      #paused h1.word {
         margin: 0; font-size: 38px; letter-spacing: 0.2em; text-indent: 0.2em; color: #fff; font-weight: 400;
         text-shadow: 0 0 14px #01cdfe, 0 0 40px #01cdfe;
       }
-      #paused p { margin: 12px 0 0; font-size: 12px; line-height: 2.1; letter-spacing: 0.22em; text-transform: uppercase; text-shadow: 0 0 8px #000, 0 0 3px #000; }
       #banner {
         position: absolute; left: 0; right: 0; top: 34%; text-align: center;
         opacity: 0; transition: opacity 0.35s; padding: 0 20px;
@@ -137,13 +181,19 @@
         transform: scale(1.06);
       }
       #hud.titled #title { opacity: 1; visibility: visible; transform: none; transition: none; }
+      /* No panel (Ed, 2026-12-06): the logo and the buttons float over the live game, darkened and blurred
+         behind them by the veil, as on the pause screen. */
+      #title::before {
+        content: ''; position: absolute; inset: 0;
+        background: var(--veil-dim); -webkit-backdrop-filter: blur(var(--veil-blur)); backdrop-filter: blur(var(--veil-blur));
+        transition: opacity 0.7s ease-in-out;
+      }
+      /* During the loading handover the card slides up over the curve unveiled; the veil fades in as the loading
+         screen fades out, so the curve is never dimmed or blurred. */
+      html.nf-loading #title::before, html.nf-card #loader:not(.gone) ~ #hud #title::before { opacity: 0; }
       #title .card {
-        position: relative; overflow: hidden;
+        position: relative;
         width: min(560px, 100%); padding: 30px 18px 26px; text-align: center;
-        background: linear-gradient(180deg, rgba(20, 6, 44, 0.55), rgba(8, 4, 20, 0.5));
-        -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px);
-        border: 1px solid rgba(255, 113, 206, 0.6); border-radius: 4px;
-        box-shadow: 0 0 34px rgba(255, 43, 214, 0.28), inset 0 0 26px rgba(1, 205, 254, 0.12);
       }
       /* A striped sun setting behind the lettering. */
       #title .sun {
@@ -157,7 +207,7 @@
         position: relative; margin: 0 0 14px; font-size: clamp(10px, 3vw, 14px); letter-spacing: 0.9em; text-indent: 0.9em;
         color: #05ffa1; text-shadow: 0 0 8px rgba(5, 255, 161, 0.7); animation: none; opacity: 0.9;
       }
-      #title h1 {
+      #title h1, #paused .logo h1 {
         position: relative; margin: 0; line-height: 0.9; text-transform: uppercase;
         font-family: 'Arial Black', 'Helvetica Neue', Impact, 'Segoe UI Black', system-ui, sans-serif;
         font-weight: 900; font-style: italic; font-size: clamp(40px, 14.5vw, 92px); letter-spacing: -0.02em;
@@ -168,11 +218,11 @@
         -webkit-text-stroke: 1px rgba(255, 255, 255, 0.55);
         filter: drop-shadow(3px 3px 0 #b967ff) drop-shadow(0 0 16px rgba(255, 113, 206, 0.75));
       }
-      #title h1 span { display: block; }
+      #title h1 span, #paused .logo h1 span { display: block; }
       /* "Riemann's Revenge": a bundled brush script (Yellowtail, src/render/titleFont.ts) in a pale
          pink fill, ringed with deep indigo and dropped onto an indigo shadow so it reads against the
          striped sun; the pink glow sits outside the ring. Sized in em so the ring scales with it. */
-      #title h2 {
+      #title h2, #paused .logo h2 {
         position: relative; margin: -0.1em 0 0; font-weight: 400; font-style: normal; text-transform: none;
         font-family: 'Yellowtail', 'Brush Script MT', 'Segoe Script', cursive;
         font-size: clamp(34px, 11vw, 66px); line-height: 1.15; letter-spacing: 0.01em; white-space: nowrap;
@@ -481,7 +531,15 @@
       <div id="dial" aria-hidden="true"><canvas width="1" height="1"></canvas></div>
       <button id="mute" type="button" aria-label="Sound on or off">&#9835;</button>
       <button id="pause" type="button" aria-label="Pause or resume"></button>
-      <div id="paused" role="dialog" aria-label="Paused"><div class="card"><h1>PAUSED</h1><p></p></div></div>
+      <div id="paused" role="dialog" aria-label="Paused">
+        <div class="card"><h1 class="word">PAUSED</h1><p></p></div>
+        <div class="logo"><h1><span>Night</span><span>Factor</span></h1><h2>Riemann&rsquo;s Revenge</h2></div>
+        <canvas id="posed"></canvas>
+        <div class="stage"></div>
+        <div class="peak"><span class="label">Score</span><b class="eq"></b></div>
+        <p class="hint"></p>
+        <code class="debug"></code>
+      </div>
       <div id="banner"><h1></h1><p></p></div>
       <pre id="problem"></pre>
       <div id="title">
