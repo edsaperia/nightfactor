@@ -291,8 +291,8 @@
           var t0 = performance.now(), last = t0, s = 0, hi = 0, ready = false, quick = false, arrivedAt = 0, arrivedK = -1, stopped = false;
           var W = 1, H = 1, dpr = 1, sc = 1, ox = 0, oy = 0;
           // The part of the plane in view: at least this, widened smoothly to take in the curve so far
-          // and the next second of it, always centred across the screen on the origin.
-          var BASE = [-1.1, 1.1, -1.7, 1.8], box = BASE.slice(), seen = BASE.slice(), seenUpto = 0;
+          // and the next three seconds of it, always centred across the screen on the origin.
+          var BASE = [-1.1, 1.1, -1.7, 1.8], box = BASE.slice(), seen = BASE.slice(), seenUpto = 0, boxV = [0, 0, 0, 0], ZOOM = 1.2;
           function fit() {
             var m = Math.max(16, Math.min(W, H) * 0.08);
             sc = Math.min((W - 2 * m) / (box[1] - box[0]), (H - 2 * m) / (box[3] - box[2]));
@@ -340,7 +340,7 @@
             last = Math.max(last, now);
             if (!arrivedAt) {
               s += dt * SPEED * (quick ? 6 : 1);
-              while (len[len.length - 1] < s + SPEED * 1.2) extend();
+              while (len[len.length - 1] < s + SPEED * 3.2) extend();
               // Once the game is ready, stop at the next zero along.
               if (ready) {
                 for (var z = 0; z < zeros.length; z++) {
@@ -356,14 +356,19 @@
             var head = arrivedAt ? [0, 0] : [xs[hi] + (xs[hi + 1] - xs[hi]) * f, ys[hi] + (ys[hi + 1] - ys[hi]) * f];
             var k = arrivedAt ? arrivedK : hi;
             // Widen the view, smoothly, to take in everything drawn and the next second of curve.
-            for (var q = seenUpto; q < len.length && len[q] <= s + SPEED; q++, seenUpto++) {
+            for (var q = seenUpto; q < len.length && len[q] <= s + SPEED * 3; q++, seenUpto++) {
               if (xs[q] < seen[0]) seen[0] = xs[q]; if (xs[q] > seen[1]) seen[1] = xs[q];
               if (ys[q] < seen[2]) seen[2] = ys[q]; if (ys[q] > seen[3]) seen[3] = ys[q];
             }
-            var ease = 1 - Math.exp(-dt / 0.7);
             // The origin stays in the middle across the screen: the view widens equally both ways.
             var half = Math.max(-seen[0], seen[1]), want = [-half, half, seen[2], seen[3]];
-            for (q = 0; q < 4; q++) box[q] += (want[q] + (q % 2 ? 0.15 : -0.15) * (want[q] !== BASE[q]) - box[q]) * ease;
+            // A slow, smooth zoom: each edge of the view follows like a critically damped spring
+            // (it eases in and out, never overshoots), looking three seconds of curve ahead.
+            for (q = 0; q < 4; q++) {
+              var to = want[q] + (q % 2 ? 0.15 : -0.15) * (want[q] !== BASE[q]);
+              boxV[q] += ((to - box[q]) * ZOOM * ZOOM - 2 * ZOOM * boxV[q]) * dt;
+              box[q] += boxV[q] * dt;
+            }
             fit();
             var since = arrivedAt ? (now - arrivedAt) / 1000 : 0, glow = arrivedAt ? Math.max(0, 1 - since / 0.9) : 0;
             g.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -398,7 +403,7 @@
             }
             if (m.ready) { ready = true; quick = m.quick; }
             if (m.stop) stopped = true;
-            if (m.probe) send({ probe: { t: ts[hi], zeros: zeros.map(function (i) { return ts[i]; }), arrivedT: arrivedK >= 0 ? ts[arrivedK] : null, box: box } });
+            if (m.probe) send({ probe: { t: ts[hi], zeros: zeros.map(function (i) { return ts[i]; }), arrivedT: arrivedK >= 0 ? ts[arrivedK] : null, box: box, head: [xs[hi], ys[hi]] } });
           };
         }
 
