@@ -30,6 +30,16 @@ const BEACON_FAR = 150;
 const BEACON_STEP = 12;
 /** The sign gantry stands this far before the edge, or nearer if the fork is nearer. */
 const SIGN_BEFORE = 110;
+/**
+ * The warnings shine through the fog, as the obstacles' hazard rim does, so they read from about
+ * 250 m: they keep this share of their own light against the haze, fading back to fully fogged over
+ * the last FOG_FADE metres before the fog's far edge (so nothing pops in at the horizon), and easing in
+ * with the drop as it is decided.
+ */
+const THROUGH_FOG = 0.85;
+const FOG_FADE = 40;
+/** Far off, where a beacon is a pixel or two, they burn up to this much brighter again (as the hazard rim does), in the same colours. */
+const FAR_BOOST = 1.5;
 const GANTRY_HEIGHT = 9.5;
 /** how far the deck reaches past the outermost lanes, to its barriers */
 const SHOULDER = 0.7;
@@ -222,6 +232,7 @@ export class BrokenDecks {
   private time = { value: 0 };
   private warm = { value: new THREE.Color() };
   private cool = { value: new THREE.Color() };
+  private through = { value: 0 };
 
   constructor(private laneWidth: number) {
     const made = quietly(() => {
@@ -230,16 +241,19 @@ export class BrokenDecks {
       const time = this.time;
       const warm = this.warm;
       const cool = this.cool;
+      const through = this.through;
       glow.onBeforeCompile = withBend((shader: THREE.WebGLProgramParametersWithUniforms) => {
         shader.uniforms.uTime = time;
         shader.uniforms.uWarm = warm;
         shader.uniforms.uCool = cool;
+        shader.uniforms.uThrough = through;
         shader.vertexShader = shader.vertexShader
           .replace('void main() {', 'attribute vec2 aGlow;\nvarying vec2 vGlow;\nvoid main() {\n  vGlow = aGlow;');
         shader.fragmentShader = shader.fragmentShader
           .replace('void main() {', `uniform float uTime;
 uniform vec3 uWarm;
 uniform vec3 uCool;
+uniform float uThrough;
 varying vec2 vGlow;
 float glowNow(vec2 g) {
   float m = g.y;
@@ -253,7 +267,15 @@ void main() {`)
   vec4 tx = texture2D(map, vMapUv);
   diffuseColor.rgb = (uWarm * tx.r * vColor.r + uCool * tx.g * vColor.g) * vColor.b * glowNow(vGlow);
 }`)
-          .replace('#include <color_fragment>', '');
+          .replace('#include <color_fragment>', '')
+          .replace('#include <fog_fragment>', `#ifdef USE_FOG
+vec3 unfogged = gl_FragColor.rgb;
+#endif
+#include <fog_fragment>
+#if defined(USE_FOG) && !defined(FOG_EXP2)
+float keep = uThrough * (1.0 - smoothstep(fogFar - ${FOG_FADE.toFixed(1)}, fogFar, vFogDepth));
+gl_FragColor.rgb = mix(gl_FragColor.rgb, unfogged * (1.0 + ${FAR_BOOST.toFixed(2)} * fogFactor), keep);
+#endif`);
       });
       const empty = new THREE.BufferGeometry();
       const near = new THREE.Mesh(empty, lit);
@@ -456,5 +478,6 @@ void main() {`)
     if (p.far) this.farMesh.position.set(p.far.x, p.far.y, p.far.z);
     this.warm.value.copy(live.sodium.color);
     this.cool.value.setRGB(1.6, 1.6, 1.7);
+    this.through.value = THROUGH_FOG * p.plan.morph;
   }
 }
