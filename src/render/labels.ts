@@ -2,12 +2,14 @@
 import * as THREE from 'three';
 import { numberFont, onNumberFontReady } from './font';
 import { addRemap } from './remap';
+import { TextureCache } from './textureCache';
 
 const IDENTITY = new THREE.Matrix3();
 /** each label's colour remap (see setHologram) */
 const remaps = new WeakMap<THREE.Sprite, { value: THREE.Matrix3 }>();
 
-const cache = new Map<string, THREE.Texture>();
+/** the most recently used labels (a bot at huge numbers meets a new prime with nearly every obstacle) */
+const cache = new TextureCache(240);
 const SUPERSCRIPT = '⁰¹²³⁴⁵⁶⁷⁸⁹';
 
 export function powerText(p: number, e: number): string {
@@ -57,7 +59,10 @@ function drawLabel(c: HTMLCanvasElement, text: string, glow: THREE.Color): void 
     basePx -= 6;
     ({ bw, pw } = measure());
   }
-  const left = (256 - bw - pw) / 2;
+  // A number too long even at the smallest size (a bot's sixteen digits) is narrowed to fit.
+  const squeeze = Math.min(1, 236 / (bw + pw));
+  const left = (256 - (bw + pw) * squeeze) / 2;
+  g.setTransform(squeeze, 0, 0, 1, left, 0);
 
   const draw = (str: string, px: number, x: number, y: number) => {
     g.font = font(px);
@@ -72,8 +77,9 @@ function drawLabel(c: HTMLCanvasElement, text: string, glow: THREE.Color): void 
     g.fillStyle = `#${glow.clone().lerp(new THREE.Color(1, 1, 1), 0.6).getHexString()}`;
     g.fillText(str, x, y);
   };
-  draw(base, basePx, left, 70);
-  if (power) draw(power, powerPx, left + bw + 4, 38);
+  draw(base, basePx, 0, 70);
+  if (power) draw(power, powerPx, bw + 4, 38);
+  g.setTransform(1, 0, 0, 1, 0, 0);
 }
 
 /** A hologram number: glowing digits in the given colour, broken by scan lines. */
@@ -112,18 +118,21 @@ function drawHologram(c: HTMLCanvasElement, text: string, color: THREE.Color, wh
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.lineJoin = 'round';
+  // A number too long even at the smallest size (a bot's sixteen digits) is narrowed to fit.
+  g.setTransform(Math.min(1, 228 / g.measureText(text).width), 0, 0, 1, 128, 0);
   // A thin dark edge keeps the digits readable against bright fire and lamps.
   g.lineWidth = 7;
   g.strokeStyle = 'rgba(4,6,14,0.75)';
-  g.strokeText(text, 128, 68);
+  g.strokeText(text, 0, 68);
   g.shadowColor = tint;
   g.shadowBlur = 20;
   g.fillStyle = tint;
-  g.fillText(text, 128, 68);
+  g.fillText(text, 0, 68);
   g.shadowBlur = 8;
   g.fillStyle = bright;
-  g.fillText(text, 128, 68);
+  g.fillText(text, 0, 68);
   g.shadowBlur = 0;
+  g.setTransform(1, 0, 0, 1, 0, 0);
 
   // Scan lines: thin gaps across the digits.
   g.globalCompositeOperation = 'destination-out';
