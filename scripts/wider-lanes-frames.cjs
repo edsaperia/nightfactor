@@ -34,19 +34,19 @@ const SETTLE = 40;
 const SCENES = [
   { name: 'ride9', pin: true, query: 'lanes=9&score=30030&forks=0&skip=600&palette=ink', clear: true, frames: 200, stand: [[-3, 90, 13], [1, 110, 7], [3, 130, 17], [-1, 150, 11], [2, 170, 23]] },
   // The formation against the left edge of nine lanes: the far lanes are on the right.
-  { name: 'edge9', pin: true, query: 'lanes=9&score=30030&forks=0&skip=600&palette=ink', clear: true, frames: 120, leftEdge: true, stand: [[0, 60, 13], [6, 70, 7], [8, 90, 17], [7, 110, 11]], abs: true },
+  { name: 'edge9', pin: true, query: 'lanes=9&score=30030&forks=0&skip=600&palette=ink', clear: true, frames: 120, leftEdge: true, stand: [[0, 60, 13], [6, 40, 7], [8, 90, 17], [7, 110, 11]], abs: true },
   { name: 'fork', query: 'score=30&skip=300&palette=ink', clear: true, until: 's.fork && s.fork.d - s.dist < 100', after: 0 },
   { name: 'bridge', query: 'score=23&palette=ink&river=near&forks=0', clear: true, frames: 400, stand: [[-2, 345, 17], [1, 360, 19], [-1, 380, 23, 29], [2, 400, 17], [-2, 420, 37]], standAt: 1 },
   { name: 'flyover', query: 'score=30&skip=800&palette=steel', clear: true, until: 'bb.view.elevation > 6', after: 0 },
   { name: 'wall', query: 'score=15&skip=600&forks=0&palette=ink&wall=near', frames: 60, wallAt: 55 },
   { name: 'mixed-wall', query: 'score=15&skip=600&forks=0&palette=ink&wall=mixed', frames: 60, wallAt: 55 },
-  { name: 'two-lane', pin: true, query: 'score=47&skip=600&forks=0&palette=steel', clear: true, frames: 30, stand: [[1, 34, 37, 43], [-2, 52, 17, 17], [1, 74, 23, 29], [-2, 94, 47, 53], [1, 116, 11, 13]] },
-  { name: 'cars', pin: true, query: 'score=23&skip=600&forks=0&palette=ink', clear: true, frames: 20, stand: [[-2, 32, 17], [1, 38, 19], [2, 52, 17], [-1, 62, 19], [-2, 75, 17], [1, 86, 19], [2, 100, 17], [-1, 114, 19], [1, 128, 17]] },
+  { name: 'two-lane', pin: true, query: 'score=47&skip=600&forks=0&palette=steel', clear: true, frames: 30, stand: [[1, 18, 37, 43], [-2, 30, 17, 17], [1, 44, 23, 29], [-2, 60, 47, 53], [1, 78, 11, 13]] },
+  { name: 'cars', pin: true, query: 'score=23&skip=600&forks=0&palette=ink', clear: true, frames: 20, stand: [[-2, 16, 17], [1, 20, 19], [2, 28, 17], [-1, 34, 19], [-2, 42, 17], [1, 50, 19], [2, 60, 17], [-1, 40, 19], [1, 82, 17]] },
   // Nine lanes, a row of nine different primes across them and another behind: the floating numbers crowd.
   {
     name: 'numbers', pin: true, query: 'lanes=9&score=30030&skip=600&forks=0&palette=ink', clear: true, frames: 20, abs: true,
-    stand: [[0, 46, 17], [1, 46, 19], [2, 46, 23], [3, 46, 29], [4, 46, 31], [5, 46, 37], [6, 46, 41], [7, 46, 43], [8, 46, 47],
-      [0, 70, 13], [1, 70, 11], [2, 70, 7], [3, 70, 5], [4, 70, 3], [5, 70, 2], [6, 70, 53], [7, 70, 59], [8, 70, 61]],
+    stand: [[0, 26, 17], [1, 26, 19], [2, 26, 23], [3, 26, 29], [4, 26, 31], [5, 26, 37], [6, 26, 41], [7, 26, 43], [8, 26, 47],
+      [0, 40, 13], [1, 40, 11], [2, 40, 7], [3, 40, 5], [4, 40, 3], [5, 40, 2], [6, 40, 53], [7, 40, 59], [8, 40, 61]],
   },
   { name: 'wipeout', query: 'score=30&skip=800&forks=0&palette=ink', clear: true, frames: 150, crash: 20 },
 ];
@@ -208,7 +208,7 @@ async function main() {
           }
           if (!scene.keepRows) s.nextRowD = Math.max(s.nextRowD, s.dist + 600);
           s.nextRampD = Math.max(s.nextRampD, s.dist + 600);
-          if (scene.wallAt === f) for (const w of s.walls) { w.d = s.dist + 70; for (const o of s.obstacles) if (o.wall === w.id) o.d = w.d; }
+          if (scene.wallAt === f) for (const w of s.walls) { w.d = s.dist + 38; for (const o of s.obstacles) if (o.wall === w.id) o.d = w.d; }
           if (scene.crash === f) {
             const top = Math.max(...s.factors.map((b) => b.p));
             const level = [3, 5, 7, 11, 13].find((p) => p > top) || 13;
