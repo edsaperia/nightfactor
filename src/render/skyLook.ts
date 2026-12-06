@@ -62,7 +62,7 @@ export const SKIES: Record<string, SkyLook> = {
   /** Vaporwave sunset: a big banded sun low behind the range, gold over magenta. */
   sunset: {
     ...EMPTY,
-    sun: 1, sunAz: 0, sunEl: 5.5 * DEG, sunR: 10 * DEG, sunTop: '#ffc848', sunBottom: '#ff2e8c', stripes: 1,
+    sun: 1, sunAz: 0, sunEl: 7.5 * DEG, sunR: 10 * DEG, sunTop: '#ffc848', sunBottom: '#ff2e8c', stripes: 1,
     glow: 1, glowColor: '#ff5a48', glowWidth: 55 * DEG, glowHeight: 13 * DEG,
     stars: 0.25, starsFrom: 26 * DEG,
     moonAz: -55 * DEG, moonEl: -8 * DEG,
@@ -94,9 +94,9 @@ export const SKIES: Record<string, SkyLook> = {
     ...EMPTY,
     glow: 0.55, glowColor: '#c8561e', glowWidth: 70 * DEG, glowHeight: 9 * DEG,
     stars: 0.3, starsFrom: 24 * DEG,
-    moon: 1, moonAz: 17 * DEG, moonEl: 5 * DEG, moonR: 3.2 * DEG, moonPhase: 0.6, moonColor: '#ffb45c',
+    moon: 1, moonAz: 11 * DEG, moonEl: 11 * DEG, moonR: 3 * DEG, moonPhase: 0.6, moonColor: '#ffb45c',
     haze: 0.85, hazeColor: '#b8642a',
-    lightAz: 17 * DEG, lightEl: 5 * DEG, lightColor: '#ffa050', rim: 0.6, streak: 0.7,
+    lightAz: 11 * DEG, lightEl: 11 * DEG, lightColor: '#ffa050', rim: 0.6, streak: 0.7,
   },
   /** A green aurora over the range. */
   aurora: {
@@ -122,10 +122,10 @@ export const SKIES: Record<string, SkyLook> = {
     glow: 0.3, glowColor: '#2a5a3e', glowWidth: 90 * DEG, glowHeight: 7 * DEG,
     stars: 0.9, starsFrom: 6 * DEG,
     milky: 0.6,
-    moon: 1, moonAz: -24 * DEG, moonEl: 15 * DEG, moonR: 1.8 * DEG, moonPhase: 0.14, moonColor: '#fff2d6',
-    galaxy: 0.45, galAz: 34 * DEG, galEl: 33 * DEG, galSize: 11 * DEG, galTilt: 1.1,
+    moon: 1, moonAz: 9 * DEG, moonEl: 15 * DEG, moonR: 1.8 * DEG, moonPhase: 0.14, moonColor: '#fff2d6',
+    galaxy: 0.45, galAz: -16 * DEG, galEl: 30 * DEG, galSize: 12 * DEG, galTilt: 1.1,
     haze: 0.15, hazeColor: '#24402e',
-    lightAz: -24 * DEG, lightEl: 15 * DEG, lightColor: '#fff0d0', rim: 0.2, streak: 0.2,
+    lightAz: 9 * DEG, lightEl: 15 * DEG, lightColor: '#fff0d0', rim: 0.2, streak: 0.2,
   },
 };
 

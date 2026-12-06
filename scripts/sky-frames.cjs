@@ -31,6 +31,7 @@ const SCENES = [
   { name: 'steel-storm', query: 'score=30&palette=steel', strikes: [36, 96], shots: [37, 40, 60, 98], hide: 97 },
   { name: 'drift-dusk-moon', query: 'score=30&blend=dusk,moon,0.5', shots: [40, 42], hide: 41 },
   { name: 'sunset-on-ink', query: 'score=30&palette=ink&sky=sunset', shots: [40, 42], hide: 41 },
+  { name: 'sunset-no-range', query: 'score=30&palette=dusk&zeta=0', shots: [42], hide: 41 },
   { name: 'ink-sky-off', query: 'score=30&palette=ink&sky=0', shots: [40, 42], hide: 41 },
 ];
 

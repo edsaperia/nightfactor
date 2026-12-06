@@ -238,13 +238,14 @@ void main() {
       float disc = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, r);
       if (disc > 0.0) {
         // The bands start just above the middle and widen downwards.
-        float v = clamp((0.3 - p.y) / 1.3, 0.0, 1.0);
+        float v = clamp((0.45 - p.y) / 1.45, 0.0, 1.0);
         float k = pow(v, 0.8) * 7.0;
-        float gapW = clamp(v * 0.62, 0.0, 0.55);
-        float sa = 9.0 * aa * (1.0 + v);
+        float gapW = clamp(0.1 + v * 0.5, 0.0, 0.55);
+        // Anti-aliased over about a pixel: how fast the band pattern changes across the screen.
+        float sa = 5.0 / 1.45 * pow(max(v, 0.05), -0.2) * uPix / uSun.y;
         float per = fract(k);
-        float gap = p.y < 0.3 ? smoothstep(1.0 - gapW - sa, 1.0 - gapW + sa, per) * step(0.001, gapW) * uSun.z : 0.0;
-        vec3 c = mix(uSunBottom, uSunTop, smoothstep(-0.3, 0.85, p.y));
+        float gap = p.y < 0.45 ? smoothstep(1.0 - gapW - sa, 1.0 - gapW + sa, per) * step(0.001, gapW) * uSun.z : 0.0;
+        vec3 c = mix(uSunBottom, uSunTop, smoothstep(-0.55, 0.8, p.y));
         // Dimmed by the haze towards the horizon.
         c *= mix(0.45, 1.0, smoothstep(0.0, 0.12, el));
         float solid = disc * (1.0 - gap) * uSun.x;
