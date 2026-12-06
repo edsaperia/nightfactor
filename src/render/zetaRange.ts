@@ -9,7 +9,9 @@
  *
  * One mesh, one draw call. Its heights live in a small texture (one row per
  * sixteenth of a unit of t, a ring buffer), streamed a few rows at a time as t
- * moves on, and read in the vertex shader. The mesh is a fixed grid that slides
+ * moves on, and read in the vertex shader. Far up the strip a row costs more
+ * (zeta needs more terms there), so the rows are worked out ahead a few per
+ * frame within a fixed amount of work, and never all at once. The mesh is a fixed grid that slides
  * along by less than one of its own steps and is re-read a step further on, so
  * a spire never shimmers as it moves through the grid.
  *
@@ -26,7 +28,7 @@ import { live, livePrime, quietly } from './colors';
 import { bend, BEND_START } from './bend';
 import { NO_REFLECT } from './world';
 import { skyLight } from './skyLight';
-import { HEIGHT_MAX, HEIGHT_MIN, RAMP_STOPS, SIGMA_MAX, SIGMA_MIN, T_START, tAtDistance, zetaRow } from './zeta';
+import { HEIGHT_MAX, HEIGHT_MIN, METRES_PER_SPIRE, RAMP_STOPS, SIGMA_MAX, SIGMA_MIN, T_START, tAtDistance, termsAt, zeroCount, zetaRow } from './zeta';
 
 /** how much of the strip is in view at once (units of t): the first eleven zeros, at the start (Ed, from the tuner) */
 export const RANGE_WINDOW = 47;
@@ -43,6 +45,20 @@ const TEX_W = 128;
 const TEX_H = 1024;
 /** rows filled ahead of what is needed, so the texture is sent again only every few seconds */
 const AHEAD = 48;
+/**
+ * How much zeta is worked out in a frame, in terms times columns (a row costs termsAt(t) × TEX_W; one
+ * of them takes about 2 ns on a desktop). A row far up the strip costs more than one near the start
+ * (src/render/zeta.ts: 0.03 ms at t = 100, 0.45 ms at t = 5,000), so rows are worked out ahead a few
+ * each frame, never more than this, and the texture is sent when the grid is about to need them.
+ * Near the start this is more than a whole batch of AHEAD rows, which goes in one frame, as before.
+ */
+const STREAM_WORK = 300_000;
+/** A fresh window (a new run, a jump, or the range switched on) costing no more than this is made at once (any t up to about 170) … */
+const FRESH_AT_ONCE = (RANGE_WINDOW * TEX_PER_T + 8 + AHEAD) * 45 * TEX_W;
+/** … and otherwise over several frames, this much each, with the range hidden until it is whole. */
+const FRESH_WORK = 600_000;
+/** the work of one texture row */
+const rowWork = (r: number) => termsAt(r / TEX_PER_T) * TEX_W;
 /** the near end of the file of spires (σ = ½, t at the window's start), in the scene: left and well ahead */
 const NEAR = new THREE.Vector3(-290, -35, -150);
 /** the direction of the file, receding to the right, 33° off the line across the view */
@@ -174,10 +190,16 @@ export class ZetaRange {
   /** the rows of the strip the texture holds now: [from, to], in rows from t = 0 */
   private filledFrom = 1;
   private filledTo = 0;
+  /** rows worked out into the data so far (beyond filledTo: worked out ahead, not yet sent) */
+  private computedTo = 0;
+  /** a fresh window being made over several frames: its rows [from, to], and the next row to work out */
+  private fresh: { from: number; to: number; next: number } | null = null;
   /** the rows a run starts with, kept once made, so a restart copies them rather than working them out again */
   private home: { from: number; to: number; rows: Uint16Array } | null = null;
   /** mesh rows (along t) */
   private steps: number;
+  /** metres added to the distance ridden, for the range alone (startAt; 0 in play) */
+  private lift = 0;
 
   constructor() {
     const sigmas = gridSigmas();
@@ -269,14 +291,26 @@ export class ZetaRange {
     this.uniforms = made.uniforms;
   }
 
-  /** Fill texture rows [from, to] (rows from t = 0) with the landscape. */
+  /** Fill texture rows [from, to] (rows from t = 0) with the landscape (into the data; the caller sends it). */
   private fill(from: number, to: number): void {
     for (let r = from; r <= to; r++) {
       zetaRow(r / TEX_PER_T, this.row);
       const o = ring(r);
       for (let j = 0; j < TEX_W; j++) this.data[o + j] = THREE.DataUtils.toHalfFloat(this.row[j]);
     }
-    this.texture.needsUpdate = true;
+  }
+
+  /** Fill rows from `from` towards `to` within `work` (always at least one row); returns the last row filled. */
+  private fillWithin(from: number, to: number, work: number): number {
+    let spent = 0;
+    let r = from;
+    for (; r <= to; r++) {
+      const w = rowWork(r);
+      if (r > from && spent + w > work) break;
+      spent += w;
+      this.fill(r, r);
+    }
+    return r - 1;
   }
 
   /**
@@ -284,43 +318,78 @@ export class ZetaRange {
    * @param amount `look.zetaRange`: 0 draws nothing (and computes nothing), 1 the whole range
    */
   update(dist: number, amount: number): void {
-    const show = amount > 0;
-    this.mesh.visible = show;
-    if (!show) return;
+    if (!(amount > 0)) {
+      this.mesh.visible = false;
+      return;
+    }
     this.uniforms.uAmount.value = Math.min(1, amount);
-    const t = tAtDistance(dist);
+    const t = tAtDistance(dist + this.lift);
     const k0 = Math.floor(t * MESH_PER_T);
     const row0 = k0 * ROWS_PER_STEP;
-    // the rows the grid and its shading read, one either side
+    // the rows the grid and its shading read, one either side, and the rows to have ready beyond them
     const need0 = row0 - 1;
     const need1 = row0 + (this.steps - 1) * ROWS_PER_STEP + 1;
-    if (need0 < this.filledFrom || need1 > this.filledTo) {
-      if (need0 < this.filledFrom || need0 > this.filledTo) {
-        // A fresh start (a new run, or a jump): the whole window.
-        const to = need1 + AHEAD;
-        const home = this.home;
-        if (home && need0 === home.from && to <= home.to) {
-          for (let r = need0; r <= to; r++) this.data.set(home.rows.subarray((r - need0) * TEX_W, (r - need0 + 1) * TEX_W), ring(r));
-          this.texture.needsUpdate = true;
-        } else {
-          this.fill(need0, to);
-          if (!home && t === T_START) {
-            const rows = new Uint16Array((to - need0 + 1) * TEX_W);
-            for (let r = need0; r <= to; r++) rows.set(this.data.subarray(ring(r), ring(r) + TEX_W), (r - need0) * TEX_W);
-            this.home = { from: need0, to, rows };
-          }
+    const ahead = need1 + AHEAD;
+    if (!this.fresh && (need0 < this.filledFrom || need0 > this.filledTo)) {
+      // A fresh start (a new run, or a jump): the whole window.
+      const home = this.home;
+      let work = 0;
+      for (let r = need0; r <= ahead && work <= FRESH_AT_ONCE; r += ROWS_PER_STEP) work += rowWork(r) * ROWS_PER_STEP;
+      if (home && need0 === home.from && ahead <= home.to) {
+        for (let r = need0; r <= ahead; r++) this.data.set(home.rows.subarray((r - need0) * TEX_W, (r - need0 + 1) * TEX_W), ring(r));
+        this.done(need0, ahead);
+      } else if (work <= FRESH_AT_ONCE) {
+        this.fill(need0, ahead);
+        if (!home && t === T_START) {
+          const rows = new Uint16Array((ahead - need0 + 1) * TEX_W);
+          for (let r = need0; r <= ahead; r++) rows.set(this.data.subarray(ring(r), ring(r) + TEX_W), (r - need0) * TEX_W);
+          this.home = { from: need0, to: ahead, rows };
         }
-        this.filledFrom = need0;
-        this.filledTo = to;
+        this.done(need0, ahead);
       } else {
-        // Moving on: the next few rows ahead.
-        this.fill(this.filledTo + 1, need1 + AHEAD);
-        this.filledTo = need1 + AHEAD;
-        this.filledFrom = Math.max(this.filledFrom, this.filledTo - TEX_H + 1);
+        // Far up the strip a whole window is too much for one frame: made over several, out of sight.
+        this.fresh = { from: need0, to: ahead, next: need0 };
       }
     }
+    const fresh = this.fresh;
+    if (fresh) {
+      if (need0 < fresh.from || need0 > fresh.to) {
+        // Moved on past it (or jumped) while it was being made: start it again where the range is now.
+        fresh.from = fresh.next = need0;
+        fresh.to = ahead;
+      }
+      fresh.to = Math.min(Math.max(fresh.to, ahead), fresh.from + TEX_H - 1);
+      fresh.next = this.fillWithin(fresh.next, fresh.to, FRESH_WORK) + 1;
+      if (fresh.next <= fresh.to || fresh.to < need1) {
+        this.mesh.visible = false;
+        return;
+      }
+      this.fresh = null;
+      this.done(fresh.from, fresh.to);
+    }
+    // Moving on: the rows ahead, a few each frame (any the grid needs now at once, whatever they cost) …
+    if (this.computedTo < need1) {
+      this.fill(this.computedTo + 1, need1);
+      this.computedTo = need1;
+    }
+    if (this.computedTo < ahead) this.computedTo = this.fillWithin(this.computedTo + 1, ahead, STREAM_WORK);
+    // … and sent when the grid is about to read rows the texture does not hold yet.
+    if (need1 > this.filledTo) this.done(this.filledFrom, this.computedTo);
+    this.mesh.visible = true;
     this.uniforms.uRow0.value = row0;
     this.uniforms.uSlide.value = (t * MESH_PER_T - k0) * (MT / MESH_PER_T);
+  }
+
+  /** For looking far up the strip (?zetat=): the range starts at t (at the start of a run) as if ridden there. Drawing only. */
+  startAt(t: number): void {
+    this.lift = t > T_START ? METRES_PER_SPIRE * (zeroCount(t) - zeroCount(T_START)) : 0;
+  }
+
+  /** The data now holds rows [from, to]: send it. */
+  private done(from: number, to: number): void {
+    this.filledTo = this.computedTo = to;
+    this.filledFrom = Math.max(from, to - TEX_H + 1);
+    this.texture.needsUpdate = true;
   }
 
   dispose(): void {

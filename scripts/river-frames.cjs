@@ -57,6 +57,8 @@ async function main() {
     const page = await context.newPage();
     page.on('pageerror', (e) => console.error(`${sizeName}: ${e}`));
     await page.addInitScript(harness);
+    // The loading screen waits on frames and a worker the harness cannot hold: skip it (index.html honours this).
+    await page.addInitScript(() => { window.__noLoader = true; });
     await page.goto(`http://127.0.0.1:${port}/index.html?seed=3&score=30&quality=3&river=near&${o.query}`);
     await page.waitForFunction(() => window.battlebike && window.battlebike.view, null, { timeout: 120000 });
     await page.evaluate(() => document.fonts.ready);
