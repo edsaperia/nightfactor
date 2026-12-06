@@ -11,7 +11,7 @@ import { currentPalette, drift, forceBlend, setPalette } from './render/colors';
 import { PaletteChooser, PALETTES, paletteById } from './render/palettes';
 import { look, View } from './render/view';
 import { cinematic, smashWeight, type RigSettings } from './render/director';
-import { createState, placeRamp, resetScore, step, STEP, type SimState } from './sim/sim';
+import { createState, placeRamp, placeWall, resetScore, step, STEP, type SimState } from './sim/sim';
 import { tuning } from './sim/tuning';
 import { holdRoad, Tutorial } from './tutorial';
 import './render/titleFont';
@@ -81,6 +81,19 @@ if (params.get('ramp') === 'often') {
   state.nextRampD = Math.min(state.nextRampD, state.dist + 400);
 }
 if (params.get('ramp') === 'near') placeRamp(state, state.lead, state.dist + 150, tuning);
+// ?wall=near stands a smash wall of 2s across the road 150 m ahead (?wall=near3 or near5 for 3s or 5s);
+// ?wall=often brings one every 4 to 6 rows.
+{
+  const wall = params.get('wall') ?? '';
+  if (wall.startsWith('near')) placeWall(state, state.dist + 150, Number(wall.slice(4)) || 2, tuning);
+  if (wall === 'often') {
+    tuning.wallFirstRow = 2;
+    tuning.wallFirstSpread = 0;
+    tuning.wallGapMin = 4;
+    tuning.wallGapMax = 6;
+    state.nextWallRow = Math.min(state.nextWallRow, state.rows + 2);
+  }
+}
 let crashedAt = -1;
 
 const view = new View(canvas, tuning, state);
@@ -268,6 +281,13 @@ function frame(now: number): void {
           lastBigStop = now;
           freeze += amount * (cinematic.hitStopMin + (cinematic.hitStopMax - cinematic.hitStopMin) * big);
         }
+      } else if (e.type === 'wallCleared') {
+        // A whole smash wall down: hold still longer than any single smash, then a long slow-motion beat.
+        // It comes in the same step as the bikes' own smashes, so the stillness is one beat, not two.
+        const amount = Math.min(1, Math.max(0, cinematic.amount));
+        freeze = Math.max(freeze, 0.08) + amount * cinematic.wallStop;
+        lastBigStop = now;
+        slow(0.55, 0.28);
       } else if (e.type === 'hit') {
         freeze = Math.max(freeze, 0.12);
         slow(0.7, 0.22);
@@ -351,6 +371,9 @@ async function openPanel(): Promise<void> {
   rules.add(tuning, 'rowJitter', 0, 12, 0.5);
   rules.add(tuning, 'riderChance', 0, 1, 0.05);
   rules.add(tuning, 'ramps').name('jump ramps');
+  rules.add(tuning, 'smashWalls').name('smash walls');
+  rules.add(tuning, 'wallGapMin', 2, 100, 1);
+  rules.add(tuning, 'wallGapMax', 2, 100, 1);
   rules.add(tuning, 'rampMinGap', 100, 4000, 50);
   rules.add(tuning, 'rampMaxGap', 100, 6000, 50);
   rules.add(tuning, 'rampAirTime', 0.3, 2, 0.05);
@@ -424,6 +447,8 @@ async function openPanel(): Promise<void> {
   cam.add(cinematic, 'bigSmash', 0, 1, 0.05);
   cam.add(cinematic, 'hitStopMin', 0, 0.2, 0.005);
   cam.add(cinematic, 'hitStopMax', 0, 0.2, 0.005);
+  cam.add(cinematic, 'wallPunch', 0, 1, 0.05).name('wall punch-in');
+  cam.add(cinematic, 'wallStop', 0, 0.3, 0.005).name('wall hit-stop');
   cam.add(cinematic, 'orbitSpeed', 0, 1, 0.01);
   cam.add(cinematic, 'letterbox', 0, 0.25, 0.01);
 }
