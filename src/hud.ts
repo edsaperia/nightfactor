@@ -1,9 +1,15 @@
 /** On-screen readouts. Plain DOM, driven by state and events; the dial is a small canvas (src/dial.ts). */
 import * as THREE from 'three';
 import type { SimEvent, SimState } from './sim/sim';
-import { live } from './render/colors';
+import { live, livePrime } from './render/colors';
+import { factorise } from './sim/primes';
 import { Dial } from './dial';
 
+
+/** `?pausescore=number` writes the peak alone on the pause screen; otherwise as its equation. */
+const PAUSE_SCORE = new URLSearchParams(location.search).get('pausescore') ?? 'equation';
+
+const WHITE = new THREE.Color(1, 1, 1);
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -41,7 +47,8 @@ export class Hud {
     }
     // Touch screens have no Esc key: tell them to tap.
     const touch = window.matchMedia?.('(pointer: coarse)').matches;
-    this.pausedCard.querySelector('p')!.textContent = touch ? 'Tap to resume' : 'Esc to resume';
+    this.pausedCard.querySelector('.card p')!.textContent = touch ? 'Tap to resume' : 'Esc to resume';
+    this.pausedCard.querySelector('.hint')!.textContent = touch ? 'Paused \u00b7 tap to resume' : 'Paused \u00b7 Esc to resume';
     this.mute.classList.toggle('off', muted);
     this.mute.addEventListener('pointerdown', (e) => e.stopPropagation());
     this.mute.addEventListener('click', () => {
@@ -77,9 +84,67 @@ export class Hud {
     this.dialBox.classList.toggle('glow', on);
   }
 
-  /** Show or take away the paused card (and switch the pause button to a play triangle). */
-  showPaused(on: boolean): void {
+  /**
+   * Show or take away the paused card (and switch the pause button to a play triangle).
+   * @param posed the pause screen's picture is drawn under the card (src/render/pauseScene.ts): the card
+   *              then shows the logo and the score (the peak) over it; otherwise it blurs the frame itself
+   */
+  showPaused(on: boolean, peak = 0, posed = false): void {
+    this.root.classList.toggle('posed', on && posed);
+    document.documentElement.classList.toggle('nf-posed', on && posed);
+    if (on && posed) this.writePausedScore(peak);
     this.root.classList.toggle('paused', on);
+  }
+
+  /**
+   * The pause screen's score: the peak, large, alone or as its equation (360 = 5 × 3 × 3 × 2 × 2 × 2, the
+   * primes in their colours, largest first; written with powers, 5 × 3² × 2³, once there are more than
+   * eight riders). `?pausescore=number` shows the number alone (a call for Ed).
+   */
+  private writePausedScore(peak: number): void {
+    const box = this.pausedCard.querySelector<HTMLElement>('.eq')!;
+    const text = String(peak);
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    // Zen Dots is wide (a digit is about 0.9 em): the number shrinks to fit the screen's width.
+    const size = Math.max(18, Math.min(h < 560 ? 44 : 64, w * 0.15, (w - 40) / (text.length * 0.92)));
+    box.style.fontSize = `${Math.round(size)}px`;
+    box.style.setProperty('--glow', `#${live.accent.color.getHexString()}`);
+    box.textContent = '';
+    const span = (cls: string, content: string, color?: string) => {
+      const e = document.createElement('span');
+      e.className = cls;
+      e.textContent = content;
+      if (color) e.style.color = color;
+      return e;
+    };
+    box.append(span('n', text));
+    const equation = PAUSE_SCORE !== 'number' && peak >= 2;
+    box.classList.toggle('equation', equation);
+    if (!equation) return;
+    const factors = factorise(peak);
+    const riders = factors.reduce((sum, f) => sum + f.e, 0);
+    const rest = document.createElement('span');
+    rest.className = 'rest';
+    rest.append(span('op', '='));
+    let first = true;
+    for (const f of factors) {
+      // The prime's colour, lifted a little so a dark prime still reads against the night.
+      const color = `#${livePrime(f.p).color.clone().lerp(WHITE, 0.3).getHexString()}`;
+      const times = riders > 8 ? 1 : f.e;
+      for (let k = 0; k < times; k++) {
+        if (!first) rest.append(span('op', '\u00d7'));
+        first = false;
+        const term = span('f', String(f.p), color);
+        if (riders > 8 && f.e > 1) {
+          const sup = document.createElement('sup');
+          sup.textContent = String(f.e);
+          term.append(sup);
+        }
+        rest.append(term);
+      }
+    }
+    box.append(rest);
   }
 
   /** The pause button is only there while there is a ride to pause (not on the title card, nor in the moments of a wipeout). */

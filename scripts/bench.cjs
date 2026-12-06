@@ -175,6 +175,17 @@ function harness() {
     },
     renderMs: 0,
     /**
+     * Before the game exists: run what waits on a frame (main.ts awaits one so the loading screen can
+     * paint first) without counting a frame, so the first counted frame still reseeds Math.random.
+     */
+    boot() {
+      const cbs = queue;
+      queue = [];
+      now += 1000 / 60;
+      runTimers();
+      for (const cb of cbs) cb(now);
+    },
+    /**
      * Wait until the GPU has done everything asked of it so far. gl.finish() does not wait
      * in Chrome, so read one pixel back from a framebuffer of our own (ANGLE then waits for all
      * submitted work), and put the read binding back as it was.
@@ -483,7 +494,7 @@ async function main() {
   await page.addInitScript(harness);
   const q = `seed=3&score=30&skip=800${o.auto ? '' : '&quality=3'}${o.query ? `&${o.query}` : ''}`;
   await page.goto(`http://127.0.0.1:${port}/index.html?${q}`);
-  await page.waitForFunction(() => window.battlebike && window.battlebike.view);
+  await waitForGame(page);
   // Fonts settle before the first frame, so text is drawn the same every time.
   await page.evaluate(() => document.fonts.ready);
   await page.evaluate(instrument, o.passes);
@@ -611,5 +622,14 @@ async function main() {
   server.close();
 }
 
-module.exports = { build, serve, harness };
+/** Wait for the game to start under the harness, running the frames main.ts waits on before it builds anything. */
+async function waitForGame(page) {
+  for (let i = 0; i < 600; i++) {
+    if (await page.evaluate(() => !!(window.battlebike && window.battlebike.view) || (window.__bench && window.__bench.boot(), false))) return;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  throw new Error('the game did not start');
+}
+
+module.exports = { build, serve, harness, waitForGame };
 if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });

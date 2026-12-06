@@ -79,19 +79,47 @@
       }
       #hud.titled #pause, #hud.unpausable #pause { opacity: 0; pointer-events: none; }
       #mute { z-index: 3; }
-      /* The paused card: the frame stops, dims, and waits. A tap anywhere on it resumes. */
+      /* The paused card: the frame stops, dims, and waits. A tap anywhere on it resumes. Without the pause
+         screen's picture (no graphics to draw it with) it blurs and dims the frame itself, as it always did. */
       #paused {
         position: absolute; inset: 0; z-index: 2; display: none; pointer-events: auto; cursor: pointer;
         background: rgba(7, 4, 13, 0.55); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
-        text-align: center;
+        text-align: center; box-sizing: border-box;
+        padding: max(14px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+        flex-direction: column; align-items: center;
       }
-      #hud.paused #paused { display: block; }
-      #paused .card { position: absolute; left: 0; right: 0; top: 34%; padding: 0 20px; }
-      #paused h1 {
+      #hud.paused #paused { display: flex; }
+      /* The pause screen (src/render/pauseScene.ts) draws the blurred game and the posed formation itself,
+         under this card: the card only adds the logo, the score and the hint. */
+      #hud.posed #paused { background: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+      #hud.posed.paused .readout, #hud.posed.paused #dial, #hud.posed.paused #banner, #hud.posed.paused #flash { visibility: hidden; }
+      html.nf-posed #letterbox { visibility: hidden; }
+      /* The logo, as on the title card (the same rules, below), smaller. */
+      #paused .logo { position: relative; margin-top: 1.5vh; pointer-events: none; }
+      #hud #paused .logo h1 { font-size: clamp(30px, min(9vw, 9.5vh), 70px); }
+      #hud #paused .logo h2 { font-size: clamp(26px, min(7vw, 7.5vh), 50px); }
+      #paused .stage { flex: 1; min-height: 0; }
+      /* The score: the peak, large, alone or as its equation, the primes in their own colours. */
+      #paused .peak { position: relative; max-width: 100%; text-shadow: 0 0 10px #000, 0 0 3px #000; }
+      #paused .peak .label { display: block; font-size: 11px; letter-spacing: 0.34em; text-indent: 0.34em; text-transform: uppercase; color: #cfeaff; }
+      #paused .peak .eq {
+        display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; column-gap: 0.32em; row-gap: 0.05em;
+        margin-top: 4px; font-weight: 400; line-height: 1.12; color: #fff; white-space: nowrap;
+      }
+      #paused .peak .n { color: #fff; text-shadow: 0 0 14px var(--glow, #01cdfe), 0 0 3px #000; }
+      #paused .peak .eq.equation .n { font-size: 1em; }
+      #paused .peak .rest { display: inline-flex; flex-wrap: wrap; justify-content: center; align-items: baseline; column-gap: 0.32em; font-size: 0.62em; }
+      #paused .peak .op { color: #cfeaff; opacity: 0.75; }
+      #paused .peak .f { text-shadow: 0 0 10px currentColor, 0 0 3px #000; }
+      #paused .peak sup { font-size: 0.58em; vertical-align: 0.7em; line-height: 0; }
+      #paused p { margin: 10px 0 0; font-size: 12px; line-height: 2.1; letter-spacing: 0.22em; text-indent: 0.22em; text-transform: uppercase; text-shadow: 0 0 8px #000, 0 0 3px #000; }
+      #paused .card { display: none; }
+      #hud:not(.posed) #paused .card { display: block; position: absolute; left: 0; right: 0; top: 34%; padding: 0 20px; }
+      #hud:not(.posed) #paused .logo, #hud:not(.posed) #paused .peak, #hud:not(.posed) #paused > p { display: none; }
+      #paused h1.word {
         margin: 0; font-size: 38px; letter-spacing: 0.2em; text-indent: 0.2em; color: #fff; font-weight: 400;
         text-shadow: 0 0 14px #01cdfe, 0 0 40px #01cdfe;
       }
-      #paused p { margin: 12px 0 0; font-size: 12px; line-height: 2.1; letter-spacing: 0.22em; text-transform: uppercase; text-shadow: 0 0 8px #000, 0 0 3px #000; }
       #banner {
         position: absolute; left: 0; right: 0; top: 34%; text-align: center;
         opacity: 0; transition: opacity 0.35s; padding: 0 20px;
@@ -147,7 +175,7 @@
         position: relative; margin: 0 0 14px; font-size: clamp(10px, 3vw, 14px); letter-spacing: 0.9em; text-indent: 0.9em;
         color: #05ffa1; text-shadow: 0 0 8px rgba(5, 255, 161, 0.7); animation: none; opacity: 0.9;
       }
-      #title h1 {
+      #title h1, #paused .logo h1 {
         position: relative; margin: 0; line-height: 0.9; text-transform: uppercase;
         font-family: 'Arial Black', 'Helvetica Neue', Impact, 'Segoe UI Black', system-ui, sans-serif;
         font-weight: 900; font-style: italic; font-size: clamp(40px, 14.5vw, 92px); letter-spacing: -0.02em;
@@ -158,11 +186,11 @@
         -webkit-text-stroke: 1px rgba(255, 255, 255, 0.55);
         filter: drop-shadow(3px 3px 0 #b967ff) drop-shadow(0 0 16px rgba(255, 113, 206, 0.75));
       }
-      #title h1 span { display: block; }
+      #title h1 span, #paused .logo h1 span { display: block; }
       /* "Riemann's Revenge": a bundled brush script (Yellowtail, src/render/titleFont.ts) in a pale
          pink fill, ringed with deep indigo and dropped onto an indigo shadow so it reads against the
          striped sun; the pink glow sits outside the ring. Sized in em so the ring scales with it. */
-      #title h2 {
+      #title h2, #paused .logo h2 {
         position: relative; margin: -0.1em 0 0; font-weight: 400; font-style: normal; text-transform: none;
         font-family: 'Yellowtail', 'Brush Script MT', 'Segoe Script', cursive;
         font-size: clamp(34px, 11vw, 66px); line-height: 1.15; letter-spacing: 0.01em; white-space: nowrap;
@@ -469,7 +497,13 @@
       <div id="dial" aria-hidden="true"><canvas width="1" height="1"></canvas></div>
       <button id="mute" type="button" aria-label="Sound on or off">&#9835;</button>
       <button id="pause" type="button" aria-label="Pause or resume"></button>
-      <div id="paused" role="dialog" aria-label="Paused"><div class="card"><h1>PAUSED</h1><p></p></div></div>
+      <div id="paused" role="dialog" aria-label="Paused">
+        <div class="card"><h1 class="word">PAUSED</h1><p></p></div>
+        <div class="logo"><h1><span>Night</span><span>Factor</span></h1><h2>Riemann&rsquo;s Revenge</h2></div>
+        <div class="stage"></div>
+        <div class="peak"><span class="label">Score</span><b class="eq"></b></div>
+        <p class="hint"></p>
+      </div>
       <div id="banner"><h1></h1><p></p></div>
       <pre id="problem"></pre>
       <div id="title">
