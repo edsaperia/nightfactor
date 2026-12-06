@@ -130,6 +130,8 @@ if (params.has('zeta')) look.zetaRange = Number(params.get('zeta')) || 0;
 // ?rivers=0 (or any share) sets look.rivers, the river crossings. ?river=near puts one just ahead (its near quay 250 m
 // on), with the next fork moved beyond it.
 if (params.has('rivers')) look.rivers = Number(params.get('rivers')) || 0;
+// ?deck=0 (or any thickness in metres) sets look.deckThickness, the flyovers' decks.
+if (params.has('deck')) look.deckThickness = Number(params.get('deck')) || 0;
 const nearRiver = params.get('river') === 'near';
 // ?bridge=suspension (or cableStayed, arch, causeway, truss) makes every crossing that kind of bridge.
 {
@@ -574,6 +576,7 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'drops', 0, 1, 0.05).name('drops (broken decks)');
   looks.add(look, 'zetaRange', 0, 1, 0.05).name('zeta range (sky)');
   looks.add(look, 'rivers', 0, 1, 0.05).name('rivers (bridge crossings)');
+  looks.add(look, 'deckThickness', 0, 3, 0.05).name('deck thickness (flyovers, m)');
   looks.add(look, 'sky', 0, 1, 0.05).name('sky (sun, moon, stars, storm)');
   looks.add(view.sky, 'preset', ['', ...Object.keys(SKIES)]).name('sky: palette\'s own, or');
   looks.add({ strike: () => view.sky.strike() }, 'strike').name('lightning strike');

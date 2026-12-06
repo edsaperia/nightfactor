@@ -108,6 +108,12 @@ export const look = {
    */
   rivers: 1,
   /**
+   * The flyovers' decks (src/render/deck.ts): the slab's thickness in metres under the elevated roads and
+   * their ramps, with its fascia and strip light, the underside's girders, cross-beams and lamps, and the
+   * piers. 0 = none, and the picture is exactly as before them (paper-thin roads on single square piers).
+   */
+  deckThickness: 1.5,
+  /**
    * The sky behind the zeta range (src/render/sky.ts): each palette's own, a sunset, a night with the
    * moon, the Milky Way and the Dirichlet galaxy, an aurora, a storm. 0 = none, and the picture is
    * exactly as before it.
@@ -1760,6 +1766,7 @@ export class View {
       this.mirrorY = 0;
     }
     this.world.uneven.uUneven.value = look.uneven;
+    this.world.deckThickness = look.deckThickness;
     this.obstacles.hazard = look.hazard;
     this.paintScene();
     const crossings = (this.crossings = this.riverPlanner.update(state, this.t, look.rivers));
