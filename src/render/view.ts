@@ -921,7 +921,7 @@ export class View {
         this.shake = Math.max(this.shake, 0.7);
         this.fovKick = Math.max(this.fovKick, 3);
         if (slot) {
-          this.bursts.ring(slot.x, state.dist, SPARK, 6, 0.4);
+          // No ring of light on the road where it lands (Ed, 2026-12-06): sparks and a jolt are enough.
           this.bursts.debris(slot.x, 0.15, state.dist, SPARK, 24, state.speed * 0.5, 0.06);
         }
       }
