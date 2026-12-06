@@ -1,8 +1,9 @@
 /**
  * River crossings as drawn (where they fall is rivers.ts): the water, its quays, and the bridge that
- * carries the road over it. Three kinds of bridge (Ed, 2026-12-06: "feel free to design several kinds
+ * carries the road over it. Five kinds of bridge (Ed, 2026-12-06: "feel free to design several kinds
  * of bridges"): a suspension bridge (two portal towers, swooping main cables, hangers), a cable-stayed
- * bridge (one tall H pylon with fans of straight stays) and a run of three tied steel arches. Which a
+ * bridge (one tall H pylon with fans of straight stays), a run of three tied steel arches, a plain
+ * causeway (the deck on low piers, nothing overhead) and an old through truss. Which a
  * crossing gets comes from the crossing itself (bridgeKind), so a seeded run always shows the same one.
  *
  * Cost: each kind is merged into one mesh per material (structure, lights, beacons), built once and
@@ -232,9 +233,84 @@ function arches(P: Parts, W: number, L: number, r: Rng): void {
   }
 }
 
-const BUILDERS: Record<BridgeKind, (P: Parts, W: number, L: number, r: Rng) => void> = { suspension, cableStayed, arch: arches };
+/**
+ * A plain causeway (Ed, 2026-12-06): the deck on a long row of low piers and nothing overhead, so the
+ * sky is as open as it gets. A lit rail along each parapet, a light on every pier's cutwater.
+ */
+function causeway(P: Parts, W: number, L: number, r: Rng): void {
+  const x = W + 2.4;
+  for (const s of [-1, 1]) {
+    // A low rail on posts along each parapet, lit along its top (a few lengths dead).
+    for (let z = -2; z > -L; z -= 6) P.box(P.structure, s * x - 0.12, s * x + 0.12, 0.9, 1.5, z + 0.12, z - 0.12);
+    P.box(P.structure, s * x - 0.15, s * x + 0.15, 1.5, 1.7, 0, -L);
+    for (let z = 0; z > -L; z -= 25) if (!chance(r, 0.12)) P.box(P.lights, s * x - 0.05, s * x + 0.05, 1.7, 1.8, z, Math.max(-L, z - 25));
+  }
+  // Piers every 25 m: a thick wall across the corridor with a pointed cutwater either side, down into the water.
+  for (let z = -12.5; z > -L; z -= 25) {
+    P.box(P.under, -x + 1, x - 1, -DEEP, -2.8, z + 1.6, z - 1.6);
+    for (const s of [-1, 1]) {
+      P.beam(P.under, [s * (x + 1.2), -DEEP, z], [s * (x + 1.2), -2.8, z], 2.6);
+      if (!chance(r, 0.2)) P.box(P.lights, s * (x + 2.55) - 0.05, s * (x + 2.55) + 0.05, -4.4, -3.4, z + 0.3, z - 0.3);
+    }
+  }
+}
+
+/**
+ * A through truss (Ed, 2026-12-06): an old steel Warren truss either side of the road, four spans on
+ * piers, cross-braced overhead well clear of the lamps, a portal at each end of each span. Lit sparingly
+ * along the top chords; more of it dead than on the newer bridges.
+ */
+function truss(P: Parts, W: number, L: number, r: Rng): void {
+  const x = W + 3.0;
+  const h = 11;
+  const spans = 4;
+  const span = L / spans;
+  const panels = 8;
+  for (let k = 0; k < spans; k++) {
+    const z0 = -k * span - 0.6;
+    const z1 = -(k + 1) * span + 0.6;
+    const step = (z1 - z0) / panels;
+    for (const s of [-1, 1]) {
+      const sx = s * x;
+      // Bottom and top chords.
+      P.beam(P.structure, [sx, 0.6, z0], [sx, 0.6, z1], 0.9);
+      P.beam(P.structure, [sx, h, z0 + step], [sx, h, z1 - step], 0.9);
+      // End posts slope up to the top chord; then the diagonals zig-zag between the chords, with verticals.
+      P.beam(P.structure, [sx, 0.6, z0], [sx, h, z0 + step], 0.8);
+      P.beam(P.structure, [sx, 0.6, z1], [sx, h, z1 - step], 0.8);
+      for (let i = 1; i < panels - 1; i++) {
+        const za = z0 + i * step;
+        const zb = za + step;
+        if (i % 2 === 1) P.beam(P.structure, [sx, h, za], [sx, 0.6, zb], 0.5);
+        else P.beam(P.structure, [sx, 0.6, za], [sx, h, zb], 0.5);
+        P.beam(P.structure, [sx, 0.6, za], [sx, h, za], 0.35);
+      }
+      if (!chance(r, 0.3)) P.beam(P.lights, [sx, h + 0.55, z0 + step], [sx, h + 0.55, z1 - step], 0.12);
+    }
+    // Overhead: cross beams at every panel point, X-bracing between, a portal with a lit lintel at each end.
+    for (let i = 1; i < panels; i++) {
+      const z = z0 + i * step;
+      P.box(P.structure, -x, x, h - 0.35, h + 0.35, z + 0.25, z - 0.25);
+      if (i < panels - 1) {
+        P.beam(P.structure, [-x, h, z], [x, h, z + step], 0.22);
+        P.beam(P.structure, [x, h, z], [-x, h, z + step], 0.22);
+      }
+    }
+    for (const z of [z0 + step, z1 - step]) {
+      P.box(P.structure, -x, x, h - 1.6, h - 0.4, z + 0.3, z - 0.3);
+      if (!chance(r, 0.25)) P.box(P.lights, -x + 1, x - 1, h - 1.7, h - 1.6, z + 0.32, z + 0.38);
+    }
+  }
+  // Piers between the spans and at each end.
+  for (let k = 0; k <= spans; k++) {
+    const z = -k * span;
+    P.box(P.under, -x - 1.8, x + 1.8, -DEEP, -2.8, z + 3, z - 3);
+  }
+}
+
+const BUILDERS: Record<BridgeKind, (P: Parts, W: number, L: number, r: Rng) => void> = { suspension, cableStayed, arch: arches, causeway, truss };
 /** each kind's lights in one of the palette's neons */
-const NEON_OF: Record<BridgeKind, number> = { suspension: 0, cableStayed: 2, arch: 4 };
+const NEON_OF: Record<BridgeKind, number> = { suspension: 0, cableStayed: 2, arch: 4, causeway: 1, truss: 3 };
 
 /** The water's shader: dark, lifting towards the haze at a glancing angle, rippling, and mirroring the scene where the wet-road reflection is drawn. */
 function waterMaterial(wet: { tMirror: { value: THREE.Texture | null }; uMirrorView: { value: THREE.Matrix4 }; uWet: { value: number } }, colors: { deep: THREE.Color; sky: THREE.Color }, time: { value: number }): THREE.MeshBasicMaterial {

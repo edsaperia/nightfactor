@@ -240,7 +240,7 @@ export class RiverPlanner {
 }
 
 /** The kinds of bridge a crossing can be (Ed, 2026-12-06: "feel free to design several kinds of bridges"). */
-export const BRIDGE_KINDS = ['suspension', 'cableStayed', 'arch'] as const;
+export const BRIDGE_KINDS = ['suspension', 'cableStayed', 'arch', 'causeway', 'truss'] as const;
 export type BridgeKind = (typeof BRIDGE_KINDS)[number];
 
 /** Debug (?bridge=arch): every crossing is this kind ('' = chosen per crossing). */
