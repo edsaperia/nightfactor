@@ -8,6 +8,7 @@
  * reads as danger.
  */
 import * as THREE from 'three';
+import { perfEnd, perfStart } from '../perf';
 import { makeRng, pick, range, type Rng } from '../sim/rng';
 import { CLASS_SHAPE, classForLevel, hugeKind, hugeStackHeight, PILLAR_DECK, type SizeClass } from '../sim/sizeClasses';
 import { AMBER, BUILDERS, buildSpire, buildStack, C, Kit, type Model } from './obstacleModels';
@@ -889,6 +890,7 @@ export function variantModel(variant: Variant, build: number, cls: SizeClass, va
   let model = models.get(key);
   if (model) return model;
   evict();
+  const t0 = perfStart();
   let seed = 0;
   for (const ch of key) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
   const k = new Kit(seed);
@@ -912,6 +914,7 @@ export function variantModel(variant: Variant, build: number, cls: SizeClass, va
     bomp: variant.bomp,
   };
   models.set(key, model);
+  perfEnd(t0, 'obstacle model built');
   return model;
 }
 
@@ -929,7 +932,9 @@ export function catalogueModel(level: number, id: number, lanes: 1 | 2 = 1): Mod
     let m = models.get(key);
     if (!m) {
       evict();
+      const t0 = perfStart();
       models.set(key, (m = buildHuge(level, v)));
+      perfEnd(t0, 'huge model built');
     }
     return m;
   }
@@ -952,11 +957,13 @@ export function barricadeModel(design: Barricade, lane: number, part: Gate | 'bl
   const key = `${design}:${lane % 6}:${part}`;
   let m = segments.get(key);
   if (m) return m;
+  const t0 = perfStart();
   const k = new Kit(hashId(lane, 9));
   const top = part === 'block' ? barricadeBlock(k, design, COLUMN, lane % 6) : barricadeSegment(k, design, COLUMN, lane % 6, part);
   const geo = k.build();
   m = { ...geo, top, light: k.flameColor ?? AMBER.clone(), lightPower: k.flameColor ? 50 : 24, flickers: !!k.flameColor, debris: new THREE.Color(C.concrete), name: design, fixedWidth: true };
   segments.set(key, m);
+  perfEnd(t0, 'barricade model built');
   return m;
 }
 

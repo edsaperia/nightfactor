@@ -8,6 +8,7 @@
  * shapes are rounded rather than slabs.
  */
 import * as THREE from 'three';
+import { perfEnd, perfStart } from '../perf';
 import { chance, makeRng, pick, range } from '../sim/rng';
 import { jacketBackTexture } from './jacket';
 import { addRemap } from './remap';
@@ -265,6 +266,13 @@ function paintInHue(spec: BikeSpec, colour: number): void {
 }
 
 export function generateBike(seed: number, options: BikeOptions = {}): Bike {
+  const t0 = perfStart();
+  const bike = generateBikeNow(seed, options);
+  perfEnd(t0, options.hostile ? 'enemy bike built' : 'bike built');
+  return bike;
+}
+
+function generateBikeNow(seed: number, options: BikeOptions): Bike {
   const spec = randomBikeSpec(seed, options);
   if (options.hostile) {
     spec.hostile = true;

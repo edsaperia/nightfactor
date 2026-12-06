@@ -35,6 +35,7 @@ import { MAX_TIMES, TimesSigns, timesPlaces, type TimesPlace, type TimesRider } 
 import { CameraDirector, cinematic } from './director';
 import { laneDanger, PEEL, peelCap, peelGap } from './peel';
 import { LaneBody, MASS, RiderBody, type Spring, sweepStep } from './laneMass';
+import { perf, perfNote, perfSlow, perfStart } from '../perf';
 
 export const look = {
   bloomStrength: 0.42,
@@ -558,6 +559,8 @@ export class View {
   private letterbox = document.getElementById('letterbox');
   private frameCount = 0;
   private frameTime = 0;
+  /** river crossings planned at the last frame (for the perf overlay's notes) */
+  private perfRivers = 0;
   private lastFrameAt = 0;
 
   constructor(canvas: HTMLCanvasElement, private t: Tuning, state: SimState) {
@@ -1713,14 +1716,22 @@ export class View {
     this.world.uneven.uUneven.value = look.uneven;
     this.obstacles.hazard = look.hazard;
     this.paintScene();
+    let pt = perfStart();
     const crossings = (this.crossings = this.riverPlanner.update(state, this.t, look.rivers));
+    if (perf.on && crossings.length !== this.perfRivers) {
+      perfNote(crossings.length > this.perfRivers ? 'river planned' : 'river passed');
+      this.perfRivers = crossings.length;
+    }
     if (drops.size) this.world.update(dist, roads, drops, this.elevation, crossings);
     else this.world.update(dist, roads, NO_DROPS, undefined, crossings);
     this.brokenDecks.update(drops.size ? this.placeDrop(roads, dist) : null, dt);
+    pt = perfSlow(pt, 'world update');
     updateBend(dist, look.bend);
     this.zeta.update(dist, look.zetaRange);
+    pt = perfSlow(pt, 'zeta update');
     this.sky.update(dt, look.sky, this.camera, this.renderer.domElement.height);
     this.lightFlash(this.sky.flash);
+    pt = perfSlow(pt, 'sky update');
     this.obstacles.walls = state.walls;
     this.obstacles.update(
       state.offRoad.length ? [...state.obstacles, ...state.offRoad] : state.obstacles,
@@ -1732,6 +1743,7 @@ export class View {
         ? state.factors.some((f) => o.level >= f.p)
         : state.factors.some((f, i) => Math.abs(o.lane - (state.lead + state.facing * i)) < 0.5 && o.level >= f.p),
     );
+    pt = perfSlow(pt, 'obstacles update');
     this.walls.update(
       state.walls, state.obstacles, dist,
       (lane, d) => ({ x: this.laneToX(lane), y: this.lift(d) }),
@@ -1742,8 +1754,10 @@ export class View {
     this.runups.update(state.ramps, dist, state.speed, dt, look.rampRunup, look.uneven, this.laneToX, this.lift);
     this.wrecks.update(dist, dt, this.bursts, !state.alive || this.wipeShot, this.lift);
     this.bursts.update(dist, dt, this.lift);
+    pt = perfSlow(pt, 'walls, ramps, wrecks update');
     const rebuilt = this.syncFormation(state, leadLane);
     this.rideIncoming(state, alpha, dist, dt);
+    pt = perfSlow(pt, 'formation update');
 
     // --- Bikes --------------------------------------------------------------
     const alive = this.crashTime < 0;
@@ -2136,8 +2150,11 @@ export class View {
     this.placeTimes(alive);
 
     this.sky.aim(this.camera);
+    pt = perfSlow(pt, 'bikes and camera');
     this.renderMirror();
+    pt = perfSlow(pt, 'reflection pass', 12);
     this.composer.render(dt);
+    perfSlow(pt, 'render passes', 25);
     this.adaptQuality();
   }
 

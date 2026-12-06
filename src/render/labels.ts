@@ -1,5 +1,6 @@
 /** Number labels that float over bikes and barrels. Textures are cached. */
 import * as THREE from 'three';
+import { perfEnd, perfStart } from '../perf';
 import { numberFont, onNumberFontReady } from './font';
 import { addRemap } from './remap';
 import { TextureCache } from './textureCache';
@@ -88,6 +89,7 @@ export function hologramTexture(text: string, color: THREE.Color, whiten = 0.5):
   const hit = cache.get(key);
   if (hit) return hit;
 
+  const t0 = perfStart();
   const c = document.createElement('canvas');
   c.width = 256;
   c.height = 128;
@@ -95,6 +97,7 @@ export function hologramTexture(text: string, color: THREE.Color, whiten = 0.5):
   tex.colorSpace = THREE.SRGBColorSpace;
   cache.set(key, tex);
   drawHologram(c, text, color, whiten);
+  perfEnd(t0, 'hologram drawn');
   onNumberFontReady(() => {
     drawHologram(c, text, color, whiten);
     tex.needsUpdate = true;

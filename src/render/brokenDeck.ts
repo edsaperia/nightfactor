@@ -15,6 +15,7 @@
  * for the far side; nothing is drawn while no drop is in view. Built quietly (no Math.random).
  */
 import * as THREE from 'three';
+import { perfEnd, perfStart } from '../perf';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { withBend } from './bend';
 import { live, quietly } from './colors';
@@ -465,7 +466,9 @@ gl_FragColor.rgb = mix(gl_FragColor.rgb, unfogged * (1.0 + ${FAR_BOOST.toFixed(2
     this.farMesh.visible = show && !!p?.far;
     if (!p || !show) return;
     if (p.forkD !== this.key) {
+      const t0 = perfStart();
       quietly(() => this.build(p));
+      perfEnd(t0, 'broken deck built');
       this.key = p.forkD;
       this.farWidth = -1;
     }

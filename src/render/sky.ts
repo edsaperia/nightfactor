@@ -22,6 +22,7 @@
  * picture is exactly as before it.
  */
 import * as THREE from 'three';
+import { perfNote } from '../perf';
 import { quietly, paletteBlend, liveColorVersion } from './colors';
 import { bend, BEND_START } from './bend';
 import { NO_REFLECT } from './world';
@@ -461,6 +462,7 @@ export class SkyDome {
     const blend = paletteBlend();
     const key = `${this.preset}|${liveColorVersion()}`;
     if (key === this.key) return;
+    if (this.preset && !this.key.startsWith(`${this.preset}|`)) perfNote(`new sky ${this.preset}`);
     this.key = key;
     let a: SkyLook, b: SkyLook, w: number;
     if (this.preset) {

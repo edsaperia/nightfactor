@@ -29,6 +29,12 @@
  *   --ablate          at the last frame, hide each part of the scene in turn and time the scene and reflection
  *                     passes without it (the same frame drawn again), to see where the GPU time goes
  *   --breakdown       for the last frame, list what each draw call drew (by the View or World field it belongs to) and in which pass
+ *   --alloc           sample the JavaScript allocations over the measured frames (the heap profiler's sampling) and say
+ *                     which source files and functions allocate the most, in kB per frame (needs source maps)
+ *   --hitches         turn on the perf overlay's notes (?perf, overlay hidden) and list every frame whose JavaScript took over
+ *                     50 ms, with what happened in it (models built, shaders compiled...), from the first frame on
+ *   --bot             a simple rider: a swipe up every 1.5 s and a lane change now and then (its own dice), so the
+ *                     number climbs and new obstacles, walls and bikes keep arriving
  *
  * What it reports, per frame (medians over the measured frames):
  *   draw calls, triangles (counted from the WebGL calls, all passes together),
@@ -73,6 +79,9 @@ function args() {
     else if (k === '--ablate') o.ablate = true;
     else if (k === '--fps') o.fps = Number(v());
     else if (k === '--auto') o.auto = true;
+    else if (k === '--hitches') o.hitches = true;
+    else if (k === '--alloc') o.alloc = true;
+    else if (k === '--bot') o.bot = true;
     else throw new Error(`unknown option ${k}`);
   }
   return o;
@@ -163,6 +172,13 @@ function harness() {
         now += 1000 / (window.__benchFps || 60);
         runTimers();
         H.c = { calls: 0, tris: 0, points: 0, lines: 0, fbSwitch: 0, programs: new Set(), fbs: new Set(), instanced: 0 };
+        const bb0 = window.battlebike;
+        if (window.__benchBot && bb0 && bb0.input) {
+          // Its own dice (never Math.random, which the game's frames draw on).
+          H.botSeed = ((H.botSeed || 7) * 1103515245 + 12345) >>> 0;
+          if (H.frame % 90 === 45) bb0.input.push({ type: 'shift', delta: 1, side: 0 });
+          else if (H.frame % 37 === 0) bb0.input.push({ type: 'lane', dir: H.botSeed & 1024 ? 1 : -1 });
+        }
         const t0 = realNow();
         for (const cb of cbs) cb(now);
         const t1 = realNow();
@@ -171,7 +187,14 @@ function harness() {
         const t2 = realNow();
         H.frame++;
         const bb = window.battlebike;
-        out.push({ frame: H.frame, js: t1 - t0, whole: t2 - t0, quality: bb && bb.look.quality, ratio: bb && bb.view.renderer.getPixelRatio(), calls: H.c.calls, tris: H.c.tris, instanced: H.c.instanced, programsUsed: H.c.programs.size, fbsUsed: H.c.fbs.size, fbSwitch: H.c.fbSwitch, ...H.live, render: H.renderMs });
+        const rec = { frame: H.frame, js: t1 - t0, whole: t2 - t0, quality: bb && bb.look.quality, ratio: bb && bb.view.renderer.getPixelRatio(), calls: H.c.calls, tris: H.c.tris, instanced: H.c.instanced, programsUsed: H.c.programs.size, fbsUsed: H.c.fbs.size, fbSwitch: H.c.fbSwitch, ...H.live, render: H.renderMs };
+        // With the perf overlay's notes on (--hitches): what happened in this frame.
+        if (bb && bb.perf && bb.perf.last && window.__benchHitches) {
+          const l = bb.perf.last();
+          if (l.what) rec.what = l.what;
+          if (bb.state) { rec.dist = Math.round(bb.state.dist); rec.score = bb.state.score; }
+        }
+        out.push(rec);
       }
       return out;
     },
@@ -482,18 +505,22 @@ async function main() {
   page.on('pageerror', (e) => problems.push(String(e)));
   page.on('console', (m) => { if (m.type() === 'error') problems.push(m.text()); });
   if (o.fps) await page.addInitScript((fps) => { window.__benchFps = fps; }, o.fps);
+  if (o.bot) await page.addInitScript(() => { window.__benchBot = true; });
+  if (o.hitches) await page.addInitScript(() => { window.__benchHitches = true; });
   await page.addInitScript(harness);
   // The loading screen waits on frames and a worker the harness cannot hold: skip it (index.html honours this).
   await page.addInitScript(() => { window.__noLoader = true; });
   // A --query that gives its own skip= replaces the usual 800 m (the first value of a parameter wins).
   const skip = /(^|&)skip=/.test(o.query) ? '' : '&skip=800';
-  const q = `seed=3&score=30${skip}${o.auto ? '' : '&quality=3'}${o.query ? `&${o.query}` : ''}`;
+  const q = `seed=3&score=30${skip}${o.auto ? '' : '&quality=3'}${o.hitches ? '&perf' : ''}${o.query ? `&${o.query}` : ''}`;
   await page.goto(`http://127.0.0.1:${port}/index.html?${q}`);
   // The loading screen waits a frame before the game starts, and the harness holds frames until stepped.
       await ready(page);
   // Fonts settle before the first frame, so text is drawn the same every time.
   await page.evaluate(() => document.fonts.ready);
   await page.evaluate(instrument, o.passes);
+  // The overlay itself stays out of the frames (only its notes are wanted).
+  if (o.hitches) await page.evaluate(() => { const p = document.getElementById('perf'); if (p) p.style.display = 'none'; });
 
   const frames = [];
   const shots = new Set(o.shots);
@@ -528,10 +555,17 @@ async function main() {
     await client.send('Profiler.setSamplingInterval', { interval: 200 });
     await client.send('Profiler.start');
   }
+  if (o.alloc) {
+    client ||= await context.newCDPSession(page);
+    await client.send('HeapProfiler.enable');
+    await client.send('HeapProfiler.startSampling', { samplingInterval: 1024, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true });
+  }
   const measureFrom = frames.length;
   await until(total);
   let profile = null;
   if (o.profile) profile = (await client.send('Profiler.stop')).profile;
+  let allocProfile = null;
+  if (o.alloc) allocProfile = (await client.send('HeapProfiler.stopSampling')).profile;
   const measured = frames.slice(measureFrom);
 
   let passTimes = null;
@@ -593,8 +627,14 @@ async function main() {
     jsFrameP95: [...measured.map((f) => f.js)].sort((a, b) => a - b)[Math.floor(measured.length * 0.95)],
     renderMedian: median(measured.map((f) => f.render)),
     wholeFrameMedian: median(measured.map((f) => f.whole)),
+    // Hitches: frames whose JavaScript alone took over 50 ms (the first frame, which builds and compiles
+    // everything in view behind the loading screen, aside), from the first frame on, warm-up included.
+    jsOver50: frames.filter((f) => f.frame > 1 && f.js > 50).length,
+    jsOver100: frames.filter((f) => f.frame > 1 && f.js > 100).length,
+    jsWorst: Math.max(...frames.filter((f) => f.frame > 1).map((f) => f.js)),
     problems,
   };
+  if (o.hitches) rep.hitches = frames.filter((f) => f.frame > 1 && f.js > 50).map((f) => ({ frame: f.frame, js: +f.js.toFixed(1), dist: f.dist, score: f.score, what: f.what || '' }));
   if (profile) {
     const maps = {};
     for (const f of fs.readdirSync(path.join(dist, 'assets'))) if (f.endsWith('.js.map')) maps[f.replace(/\.map$/, '')] = loadMap(path.join(dist, 'assets', f));
@@ -603,6 +643,33 @@ async function main() {
     rep.profileMsPerFrame = Object.fromEntries(Object.entries(cats).sort((a, b) => b[1] - a[1]).map(([k, v]) => [k, per(v)]));
     rep.profileTopFiles = Object.fromEntries(Object.entries(files).sort((a, b) => b[1] - a[1]).slice(0, 25).map(([k, v]) => [k, per(v)]));
     if (!Object.keys(maps).length) rep.profileNote = 'no source maps in the build: everything is "other JavaScript"';
+  }
+  if (allocProfile) {
+    const maps = {};
+    for (const f of fs.readdirSync(path.join(dist, 'assets'))) if (f.endsWith('.js.map')) maps[f.replace(/\.map$/, '')] = loadMap(path.join(dist, 'assets', f));
+    // Each sampled allocation, put down to the source file and function that made it.
+    const files = {};
+    const fns = {};
+    const walk = (n) => {
+      const f = n.callFrame;
+      if (n.selfSize) {
+        let key = f.url ? f.url.split('/').pop() : '(native)';
+        const base = f.url ? f.url.split('/').pop().split('?')[0] : '';
+        const map = maps[base];
+        const src = map ? sourceAt(map, f.lineNumber, f.columnNumber) : null;
+        if (src) key = src.replace(/^.*?(src\/|node_modules\/)/, '$1');
+        files[key] = (files[key] || 0) + n.selfSize;
+        const fk = `${key} ${f.functionName || '(anonymous)'}`;
+        fns[fk] = (fns[fk] || 0) + n.selfSize;
+      }
+      for (const c of n.children || []) walk(c);
+    };
+    walk(allocProfile.head);
+    const per = (x) => +(x / 1024 / measured.length).toFixed(1);
+    const total = Object.values(files).reduce((a, b) => a + b, 0);
+    rep.allocKbPerFrame = per(total);
+    rep.allocTopFiles = Object.fromEntries(Object.entries(files).sort((a, b) => b[1] - a[1]).slice(0, 15).map(([k, v]) => [k, per(v)]));
+    rep.allocTopFunctions = Object.fromEntries(Object.entries(fns).sort((a, b) => b[1] - a[1]).slice(0, 25).map(([k, v]) => [k, per(v)]));
   }
   if (o.auto) {
     // Every change of quality or resolution, and the frame it happened on.
@@ -647,5 +714,5 @@ async function ready(page) {
   throw new Error('the game did not start');
 }
 
-module.exports = { build, serve, harness, ready };
+module.exports = { build, serve, harness, ready, instrument };
 if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });

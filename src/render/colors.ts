@@ -10,6 +10,7 @@
  * reads at a glance, mid-blend too: both read the same live colour.
  */
 import * as THREE from 'three';
+import { perfEnd, perfStart } from '../perf';
 import { makeRng, rand } from '../sim/rng';
 import { primeIndex } from '../sim/primes';
 import { DriftSchedule, hexToOklab, mixOklabToLinear, remapMatrix, type DriftAt } from './drift';
@@ -251,6 +252,7 @@ export function liveColorVersion(): number {
 function apply(a: Palette, b: Palette, w: number): void {
   if (started && a === from && b === to && w === weight) return;
   started = true;
+  const t0 = perfStart();
   from = a;
   to = b;
   weight = w;
@@ -264,6 +266,7 @@ function apply(a: Palette, b: Palette, w: number): void {
   live.accentWeight = w <= 0 ? (a.accent ? 1 : 0) : w >= 1 ? (b.accent ? 1 : 0) : wa + wb;
   for (let i = 0; i < primeList.length; i++) refreshPrime(primeList[i]);
   liveVersion++;
+  perfEnd(t0, 'palette step');
 }
 
 /**
