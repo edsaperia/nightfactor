@@ -47,6 +47,10 @@ export class Hud {
       target.addEventListener('pointerdown', (e) => e.stopPropagation());
       target.addEventListener('click', () => onPause());
     }
+    // The debug text can be selected to copy it: a click that ends a selection does not resume.
+    this.pausedCard.querySelector('.debug')!.addEventListener('click', (e) => {
+      if (String(window.getSelection?.() ?? '').length > 0) e.stopPropagation();
+    });
     // Touch screens have no Esc key: tell them to tap.
     const touch = window.matchMedia?.('(pointer: coarse)').matches;
     this.pausedCard.querySelector('.card p')!.textContent = touch ? 'Tap to resume' : 'Space or Esc to resume';
@@ -98,9 +102,12 @@ export class Hud {
     if (on && posed) this.writePausedScore(peak);
   }
 
-  /** The pause screen's debug line, small in the corner: where you are in the game (src/debugLine.ts). */
-  setWhere(line: string): void {
-    this.pausedCard.querySelector('.debug')!.textContent = line;
+  /** The pause screen's debug text, small in the corner: where you are in the game and a replay code (src/debugLine.ts). */
+  setWhere(text: string, long = false): void {
+    const debug = this.pausedCard.querySelector('.debug')!;
+    debug.textContent = text;
+    // A long replay code: a size smaller, so it still fits beside the riders.
+    debug.classList.toggle('long', long);
   }
 
   /** The part of the screen the pause screen's riders stand in, between the logo and the score (0 top, 1 bottom). */
