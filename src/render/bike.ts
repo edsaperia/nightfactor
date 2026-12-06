@@ -1249,7 +1249,7 @@ export function buildBike(spec: BikeSpec): Bike {
   } else {
     const lid = spec.hostile ? helmet : tinted(std(lidColour(range(hr, 0, 1), range(hr, 0.3, 0.9), range(hr, 0.18, 0.5)), range(hr, 0.2, 0.7), range(hr, 0.15, 0.4)), painted);
     const flash = spec.hostile ? neon : tinted(glow(pick(hr, PUNK), 1.6), painted);
-    const style = pick(hr, ['full', 'full', 'striped', 'crested', 'spiked', 'horned', 'brimmed', 'finned', 'open']);
+    const style = pick(hr, ['full', 'striped', 'crested', 'spiked', 'horned', 'brimmed', 'finned', 'open']);
     const shell = onHead(ball(R, lid, 1.12, 1, 0.95));
     const visor = (mat: THREE.Material) => {
       const m = new THREE.Mesh(track(new THREE.SphereGeometry(R + 0.002, 12, 8, -0.9, 1.8, 1.1, 0.75)), mat);
