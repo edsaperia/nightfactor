@@ -15,7 +15,8 @@
  *   fast3    one bike (7), three lanes left, presses 0.1 s apart (the rules' line never stops)
  *   six      six bikes (255255 = 3·5·7·11·13·17) on a 9-lane road, one lane left
  *   packs3   360 = 5 · 3² · 2³ on a 9-lane road, three lanes left, presses 0.2 s apart
- *   danger   one bike, three lanes left 0.2 s apart, with a 2 in the last lane 0.6 s ahead (the tighten)
+ *   danger   one bike, three lanes left 0.2 s apart, with a 2 in the second lane crossed, judged 0.4 s after the
+ *            first press, as the bike passes through it (the danger tighten)
  *
  * Writes <out>/<label>-<size>-<scene>.json (per frame: time, the rules' place and the drawn place of
  * each bike, in lanes) and <out>/<label>-<size>-<scene>.jpg (the strip), and prints the worst gap.
@@ -33,7 +34,7 @@ const SCENES = [
   { name: 'fast3', query: 'score=7&lanes=6', keys: { 0: 'ArrowLeft', 6: 'ArrowLeft', 12: 'ArrowLeft' }, after: 60 },
   { name: 'six', query: 'score=255255&lanes=9', keys: { 0: 'ArrowLeft' }, after: 60 },
   { name: 'packs3', query: 'score=360&lanes=9', keys: { 0: 'ArrowLeft', 12: 'ArrowLeft', 24: 'ArrowLeft' }, after: 84 },
-  { name: 'danger', query: 'score=7&lanes=6', keys: { 0: 'ArrowLeft', 12: 'ArrowLeft', 24: 'ArrowLeft' }, after: 72, obstacle: { lanes: -3, ahead: 0.6 } },
+  { name: 'danger', query: 'score=7&lanes=6', keys: { 0: 'ArrowLeft', 12: 'ArrowLeft', 24: 'ArrowLeft' }, after: 72, obstacle: { lanes: -2, ahead: 0.4 } },
 ];
 const SIZES = { desktop: { w: 1280, h: 720, scale: 1 }, phone: { w: 390, h: 844, scale: 2 } };
 
@@ -100,9 +101,14 @@ async function main() {
         return {
           f, t: +((f - KEY_AT) / 60).toFixed(4), score: s.score, alive: s.alive,
           // the rules' place of each bike, and where it is drawn (wander and closing-ranks slide left out), in lanes
-          rules: bb.bikes.map((b) => +(b.laneX / lw).toFixed(4)),
+          // (the rules' place at this frame's moment, between their last two steps, as the formation's line is drawn;
+          // the bikes' drawn place apart from that line is their trail and overshoot)
+          rules: bb.bikes.map((b) => +((b.lineX ?? b.laneX) / lw).toFixed(4)),
           drawn: bb.bikes.map((b) => +((b.x - b.drift - (b.settle ?? 0)) / lw).toFixed(4)),
           mass: bb.bikes.map((b) => +((b.mass ?? 0) / lw).toFixed(4)),
+          tight: bb.bikes.map((b) => +(b.tight ?? 0).toFixed(3)),
+          lag: bb.bikes.map((b) => +((b.lag ?? 0) / lw).toFixed(4)),
+          obstacleAhead: (() => { const ob = s.obstacles.find((x) => x.id === 999999); return ob ? +((ob.d - s.dist) / s.speed).toFixed(3) : null; })(),
         };
       }, { f, KEY_AT, obstacle: scene.obstacle });
       rows.push(row);
@@ -134,6 +140,9 @@ async function main() {
     for (const r of kept) r.rules.forEach((x, i) => { const g = Math.abs(r.drawn[i] - x); if (g > worst) { worst = g; worstBike = i; } });
     const worstFront = kept.reduce((m, r) => Math.max(m, Math.abs(r.drawn[0] - r.rules[0])), 0);
     const past = kept.reduce((m, r) => Math.max(m, ...r.mass.map(Math.abs)), 0);
+    // with an obstacle: the worst gap while it is within 0.1 s of being judged
+    const judged = kept.filter((r) => r.obstacleAhead !== null && Math.abs(r.obstacleAhead) <= 0.1);
+    if (judged.length) console.log(`${tag}: worst gap as the obstacle is judged ${judged.reduce((m, r) => Math.max(m, ...r.rules.map((x, i) => Math.abs(r.drawn[i] - x))), 0).toFixed(3)} lanes`);
     console.log(`${tag}: worst gap drawn vs rules ${worst.toFixed(3)} lanes (bike ${worstBike}); front bike ${worstFront.toFixed(3)}; most overshoot ${past.toFixed(3)} lanes; strip ${strip}`);
     await context.close();
   }

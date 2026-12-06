@@ -1380,7 +1380,11 @@ export class View {
     const n = Math.max(1, Math.ceil(dt / 0.004));
     const h = dt / n;
     const step = moved / n;
-    const formation = (chase / dt) * STAGGER_CARRY;
+    // Near danger the sweep is held to the tightened cap too, and the rider matches the line's own speed.
+    const cap = peelCap(this.t.laneWidth, PEEL.loose, PEEL.tight, tight, look.peelTighten);
+    const k = Math.min(1, Math.max(0, tight * look.peelTighten));
+    rest = Math.max(-cap, Math.min(cap, rest)) * (1 - k);
+    const formation = ((chase + (moved - chase) * k) / dt) * STAGGER_CARRY;
     const pull = Math.max(1, look.staggerEase);
     const drain = 1 + TIGHTEN_HOLD * tight;
     for (let i = 0; i < n; i++) {
@@ -1392,10 +1396,17 @@ export class View {
       }
       r.lag += r.lagSpeed * h - step;
     }
+    // With the sweep on, its extra trail is drawn in quickly near danger, even when the press that
+    // turned the bike towards it came late: what is seen as a hit or smash is judged stays the rules'.
+    const quick = k * look.laneSweep;
+    if (quick > 0) {
+      const was = r.lag;
+      r.lag = rest + (r.lag - rest) * Math.exp(-dt * TIGHTEN_PULL * quick);
+      r.lagSpeed += (r.lag - was) / dt;
+    }
     // Never more than a lane behind; near danger, drawn in to the tightened cap over a few frames.
     const hard = PEEL.loose * this.t.laneWidth;
     let held = THREE.MathUtils.clamp(r.lag, -hard, hard);
-    const cap = peelCap(this.t.laneWidth, PEEL.loose, PEEL.tight, tight, look.peelTighten);
     if (Math.abs(held) > cap) held = Math.sign(held) * (cap + (Math.abs(held) - cap) * Math.exp(-dt * TIGHTEN_PULL));
     if (held !== r.lag) {
       r.lagSpeed += (held - r.lag) / dt;
@@ -1537,7 +1548,7 @@ export class View {
    * Where each bike of the formation is drawn across the road (metres) and where its lane's centre
    * is, front bike first. For automated checks in the browser console; changes nothing.
    */
-  drawnBikes(state: SimState): { prime: number; x: number; laneX: number; lineX: number; lag: number; mass: number; drift: number; settle: number; riders: number[] }[] {
+  drawnBikes(state: SimState): { prime: number; x: number; laneX: number; lineX: number; lag: number; mass: number; tight: number; drift: number; settle: number; riders: number[] }[] {
     return this.slots.map((slot, i) => ({
       prime: slot.prime,
       x: slot.x,
@@ -1547,6 +1558,7 @@ export class View {
       // how far its riders, on average, trail that line in a lane change (metres), its overshoot (metres), and its own wander
       lag: slot.lag,
       mass: slot.mass ?? 0,
+      tight: slot.tight ?? 0,
       drift: slot.drift,
       settle: slot.settle,
       // each rider of its pack, across the road (lean and roll left out)
