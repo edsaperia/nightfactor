@@ -36,13 +36,22 @@ export const tuning = {
   overLevelReach: 3,
 
   /**
-   * metres per second. Slowed for a puzzle pace (Ed, 2026-12-05; was 38 to 95, gaining 0.9 a
-   * second): top speed still comes after about a minute of riding.
+   * Speed follows the number you are on, on a log scale, with no cap (Ed, 2026-12-06; it used to
+   * build with time, 28 to 65 m/s over about a minute): the bikes aim for
+   * startSpeed + k ln(n / 2), where k makes the number fullSpeedAt ride at fullSpeed. So 2 rides at
+   * 28 m/s, 30 at about 44, 360 at 59, 1,000 at 65, a million at 106 and 10^12 at about 190.
+   * fullSpeed is also where the drawing's speed effects (camera, streaks, music) reach full.
    */
   startSpeed: 28,
-  maxSpeed: 65,
-  /** m/s gained per second of riding */
-  accel: 0.6,
+  fullSpeed: 65,
+  fullSpeedAt: 1000,
+  /**
+   * The bikes ease towards that speed, like a throttle: seconds to close about two thirds of the gap
+   * when speeding up (a swipe up, a jump ramp's kick), and more quickly when slowing down (a hit is
+   * a jolt; slowing never shortens the time to react).
+   */
+  speedRiseTime: 0.5,
+  speedFallTime: 0.3,
 
   /** seconds to cross one lane (was 0.11 before the slower pace) */
   laneChangeTime: 0.18,
@@ -130,8 +139,20 @@ export const tuning = {
   /** no wall this close to a jump ramp, before it or after it, metres */
   wallRampClear: 120,
 
-  /** how quickly the bikes scrub speed after a wipeout, m/s per second */
-  crashDecel: 24,
+  /**
+   * A wipeout no longer ends the game (Ed, 2026-12-06): one long run. After a wipeout the bikes' point
+   * of view scrubs speed like the sliding wreck does (crashDecel plus crashDrag times the speed, m/s per
+   * second, the wreck's own friction, so the camera stays with it at any speed); respawnDelay seconds
+   * of game time later (the slow motion of the wipeout shot stretches that to about 1.8 s on screen)
+   * a new lone 2 rides in and leaps over the wreck, in the air (out of reach) for leapTime seconds.
+   * The road ahead is kept clear for respawnClear seconds of riding at the starting speed after the
+   * landing. The score (the peak) is kept.
+   */
+  crashDecel: 16,
+  crashDrag: 0.35,
+  respawnDelay: 1.0,
+  leapTime: 0.9,
+  respawnClear: 4,
 };
 
 export type Tuning = typeof tuning;

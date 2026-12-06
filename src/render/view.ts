@@ -9,7 +9,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { FlarePass, makeLensPass } from './lens';
-import { roadView, type AuxRoad, type Obstacle, type RoadSegment, type SimEvent, type SimState } from '../sim/sim';
+import { roadView, speedFeel, type AuxRoad, type Obstacle, type RoadSegment, type SimEvent, type SimState } from '../sim/sim';
 import { Wrecks } from './wrecks';
 import type { Tuning } from '../sim/tuning';
 import { bikeDetail, generateBike, makeBikeEnvironment, setBikeEnvironment, type Bike, type RiderPose } from './bike';
@@ -213,6 +213,15 @@ const JUMP_HEIGHT = 1.3;
 /** How far into the jump (0..1) its jacket number ticks up. */
 const JUMP_TICK = 0.45;
 
+/**
+ * The leap after a wipeout: the new 2 comes from at least this far behind the wreck (metres), flies
+ * this high at the top (metres), front wheel up this far at the start (radians, a wheelie), and comes
+ * across from the wreck's line into its lane.
+ */
+const LEAP_FROM = 9;
+const LEAP_HEIGHT = 2.6;
+const LEAP_WHEELIE = 0.55;
+
 /** One bike of the formation as drawn. */
 interface Slot {
   /** the prime whose machine this lane rides (a jumped bike keeps the machine it had) */
@@ -253,6 +262,10 @@ interface Slot {
   landT?: number;
   /** how far it is drawn above (or below) the lead bike's height, metres: off a broken deck the lanes fall in turn */
   fallY?: number;
+  /** the new 2 after a wipeout: seconds into its leap over the wreck (-1: not leaping), where it starts across (metres), and how far behind */
+  leapT?: number;
+  leapX?: number;
+  leapFrom?: number;
 }
 
 /** One bike of a lane's pack. */
@@ -415,6 +428,8 @@ export class View {
   private shake = 0;
   private fovKick = 0;
   private crashTime = -1;
+  /** a new 2 has ridden in after a wipeout: its slot, when made, leaps over the wreck */
+  private leapPending = false;
   private lastLeadX = 0;
   /** the formation is between lanes */
   private changing = false;
@@ -518,6 +533,7 @@ export class View {
     this.world.laneOrigin = state.corridorLeft;
     this.roadCentre = (state.corridorLeft + state.corridorRight) / 2;
     this.crashTime = -1;
+    this.leapPending = false;
     this.swing = 0;
     this.shake = 0;
     this.lean = 0;
@@ -745,6 +761,18 @@ export class View {
         this.bursts.spawn(x, 2.5, state.dist, WRECKAGE, 9, 1.0, { tall: 3 });
         this.bursts.ring(x, state.dist, WRECKAGE, 16, 0.8);
         this.bursts.debris(x, 1.0, state.dist, WRECKAGE, 50, state.speed * 0.7, 0.2);
+      } else if (e.type === 'respawn') {
+        // One long run: a new 2 rides in and leaps over the wreck (its slot is made in the next frame).
+        this.crashTime = -1;
+        this.leapPending = true;
+      } else if (e.type === 'landed') {
+        const slot = this.slots[0];
+        this.shake = Math.max(this.shake, 0.7);
+        this.fovKick = Math.max(this.fovKick, 3);
+        if (slot) {
+          this.bursts.ring(slot.x, state.dist, SPARK, 6, 0.4);
+          this.bursts.debris(slot.x, 0.15, state.dist, SPARK, 24, state.speed * 0.5, 0.06);
+        }
       }
     }
   }
@@ -1061,6 +1089,15 @@ export class View {
       this.beamColor((slot.under.material as THREE.MeshBasicMaterial).color, color).multiplyScalar(0.4);
       slot.number = f.p;
       slot.jumped = f.jumpedFrom !== undefined;
+      if (this.leapPending && i === 0) {
+        // The new 2 after a wipeout: it starts behind the wreck, in its line, and leaps over it.
+        this.leapPending = false;
+        const wreck = this.wrecks.nearest(state.dist);
+        slot.pop = 1;
+        slot.leapT = 0;
+        slot.leapX = wreck ? wreck.x : targets[i];
+        slot.leapFrom = Math.max(LEAP_FROM, (wreck ? state.dist - wreck.d : 0) + LEAP_FROM);
+      }
       next[i] = slot;
     });
 
@@ -1430,7 +1467,11 @@ export class View {
     this.changing = togo > 0;
     const targetLean = alive ? THREE.MathUtils.clamp(-lateralSpeed * 0.022, -0.6, 0.6) : 0;
     this.lean += (targetLean - this.lean) * Math.min(1, dt * 14);
-    const streak = alive ? look.trailLength * (0.5 + state.speed / this.t.maxSpeed) : 0.01;
+    // How fast it feels: 0 at the start, 1 at 65 m/s (the number 1,000), still growing, gently, past it.
+    const feel = speedFeel(state.speed, this.t);
+    const fullK = this.t.startSpeed / this.t.fullSpeed;
+    // Up to 65 m/s exactly as before (0.5 + speed / 65); past it the streaks keep lengthening, more and more slowly.
+    const streak = alive ? look.trailLength * (0.5 + fullK + (1 - fullK) * feel) : 0.01;
 
     const pitch = Math.atan(this.slope);
     // How far the lead bike is above the road under it: more than nothing only in a fall off a broken deck.
@@ -1524,6 +1565,20 @@ export class View {
           airPitch = 0.32 * (1 - 2 * u) * Math.sin(Math.PI * Math.min(1, u * 1.4));
         }
       }
+      // After a wipeout, the new 2's leap: in from behind the wreck, front wheel high, over it, and down into its lane.
+      let leapBack = 0;
+      if ((slot.leapT ?? -1) >= 0) {
+        slot.leapT! += dt;
+        const u = slot.leapT! / Math.max(0.1, this.t.leapTime);
+        if (u >= 1) slot.leapT = -1;
+        else {
+          leapBack = (slot.leapFrom ?? LEAP_FROM) * (1 - u) * (1 - u);
+          air += LEAP_HEIGHT * 4 * u * (1 - u);
+          const across = 1 - THREE.MathUtils.smoothstep(u, 0.35, 0.95);
+          slot.x += ((slot.leapX ?? slot.x) - slot.x) * across;
+          airPitch += LEAP_WHEELIE * Math.sin(Math.PI * Math.min(1, u / 0.7)) ** 0.8 - (u > 0.7 ? 0.1 * Math.sin((Math.PI * (u - 0.7)) / 0.3) : 0);
+        }
+      }
       // The jacket number ticks up part way through the flight.
       if (slot.jumpT < 0 || slot.jumpT >= JUMP_TICK * this.t.rampAirTime) slot.shown = slot.number;
       const jacket = `${slot.shown}${slot.jumped && slot.shown === slot.number ? '*' : ''}`;
@@ -1538,16 +1593,16 @@ export class View {
       else this.beamColor(underMat.color, slot.color).multiplyScalar(0.4);
       if (drops.size) {
         slot.air = air + fallY;
-        slot.root.position.set(slot.x, air + fallY, back);
+        slot.root.position.set(slot.x, air + fallY, back + leapBack);
       } else {
         slot.air = air;
-        slot.root.position.set(slot.x, air, back);
+        slot.root.position.set(slot.x, air, back + leapBack);
       }
       slot.root.scale.setScalar(1);
       // Nose up on a climb, down on a descent.
       slot.root.rotation.set((drops.size ? fallPitch : pitch) + airPitch, (slot.lean + driftLean) * 0.35, slot.lean + driftLean);
       slot.label.visible = false;
-      const depth = this.ridePack(slot, state.speed, dt, dist, back, streak, alive);
+      const depth = this.ridePack(slot, state.speed, dt, dist, back + leapBack, streak, alive);
       deepest = Math.max(deepest, depth);
       slot.under.visible = above < 0.4;
       slot.under.position.set(slot.x, drops.size ? 0.03 + fallY - above : 0.03, back + depth / 2);
@@ -1593,8 +1648,8 @@ export class View {
     // --- Camera -------------------------------------------------------------
     // Tall phone screens get a higher, further camera so more lanes stay in view.
     const tall = 1 - THREE.MathUtils.clamp((this.camera.aspect - 0.5) / 0.9, 0, 1);
-    const speedK = THREE.MathUtils.clamp(
-      (state.speed - this.t.startSpeed) / (this.t.maxSpeed - this.t.startSpeed), 0, 1);
+    // The camera stops at what it had at 65 m/s: a wider angle or a closer camera past that would distort the picture.
+    const speedK = Math.min(1, feel);
     // Pull back a little when the formation is wide.
     const wide = span * THREE.MathUtils.lerp(0.25, 0.55, tall);
     // Low and close behind the bikes: the nearer the road, the faster it feels.
@@ -1709,7 +1764,8 @@ export class View {
       this.flare.horizon = THREE.MathUtils.clamp(far.y * 0.5 + 0.5, 0, 1);
     }
     lens.uTime.value = this.time;
-    lens.uRush.value = look.rush * (0.5 + 0.9 * speedK) * (alive ? 1 : 0.2) + this.fovKick * 0.06;
+    // The edge streaking keeps growing past 65 m/s, gently, up to half as much again at about 190 m/s.
+    lens.uRush.value = look.rush * (0.5 + 0.9 * Math.min(1.6, feel)) * (alive ? 1 : 0.2) + this.fovKick * 0.06;
     lens.uFringe.value = look.fringe * (1 + this.shake * 4);
     lens.uVignette.value = look.vignette;
     lens.uGrain.value = look.grain;

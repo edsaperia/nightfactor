@@ -54,6 +54,13 @@ export class Wrecks {
     return this.live.length;
   }
 
+  /** The wreck nearest to `d` along the road (where it is across and along it), or null if there is none. */
+  nearest(d: number): { x: number; d: number } | null {
+    let best: Wreck | null = null;
+    for (const w of this.live) if (!best || Math.abs(w.d - d) < Math.abs(best.d - d)) best = w;
+    return best ? { x: best.x, d: best.d } : null;
+  }
+
   /** @param keep hold on to wrecks even when they stop (after your own wipeout, so the camera can look at them) */
   update(dist: number, dt: number, bursts: Bursts, keep: boolean, lift: (d: number) => number = () => 0): void {
     for (let i = this.live.length - 1; i >= 0; i--) {

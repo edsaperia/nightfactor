@@ -53,7 +53,9 @@ describe('jump ramps and smash walls keep their distance', () => {
     const crowded = { ...tuning, rampMinGap: 200, rampMaxGap: 400, wallGapMin: 6, wallGapMax: 8 };
     for (const t of [crowded, { ...crowded, rampsNeedPrimes: false }, { ...crowded, forks: false }]) {
       for (const seed of [3, 11, 77, 1234]) {
-        const p = placed(seed, t, 240);
+        // 360 s (it was 240): the speed follows the number since one-long-run, and these small numbers
+        // ride at about 30 m/s rather than building to 65, so the same time covers half the road.
+        const p = placed(seed, t, 360);
         expect(p.walls.length).toBeGreaterThan(5);
         expect(p.ramps.length).toBeGreaterThan(5);
         expect(closest(p), `seed ${seed}`).toBeGreaterThan(t.wallRampClear);

@@ -11,7 +11,7 @@
  *
  * Pure functions and one small planner, no Three.js, so the tests can reach them.
  */
-import { forkBranches, OBSTACLE_SCALE, OBSTACLE_SHAPE, type Fork, type ObstacleKind, type SimState } from '../sim/sim';
+import { forkBranches, OBSTACLE_SCALE, OBSTACLE_SHAPE, targetSpeed, type Fork, type ObstacleKind, type SimState } from '../sim/sim';
 import type { Tuning } from '../sim/tuning';
 
 export const DROP = {
@@ -28,7 +28,7 @@ export const DROP = {
   /** the fall's shortest and longest time, seconds, at the speed the bikes will have there */
   tMin: 1.0,
   tMax: 1.7,
-  /** the fall is planned for a speed this much above the speed when it is planned (the bikes keep speeding up), m/s */
+  /** the fall is planned for a speed this much above the faster of the speed now and the speed the number has the bikes easing to, m/s */
   speedUp: 3,
   /** the drop must be decided by the time its earliest edge is this close, metres (the ramp would start to show) */
   decideBy: 190,
@@ -101,10 +101,10 @@ export interface DropQuery {
   forkD: number;
   left: number;
   right: number;
-  /** where the bikes are and how fast they are going; their top speed */
+  /** where the bikes are and how fast they are going; the speed their number has them easing towards */
   dist: number;
   speed: number;
-  maxSpeed: number;
+  speedThen: number;
   obstacles: readonly DropObstacle[];
   /** nothing the rules have not placed yet can stand short of this distance */
   known: number;
@@ -124,7 +124,7 @@ export interface DropQuery {
  * every lane's, must fit in a gap between blocks. The longest fall wins; the earliest edge breaks ties.
  */
 export function planDrop(q: DropQuery): { edge: number; length: number } | null | undefined {
-  const v = Math.min(q.maxSpeed, q.speed + DROP.speedUp);
+  const v = Math.max(q.speed, q.speedThen) + DROP.speedUp;
   const longest = DROP.tMax * v;
   const shortest = DROP.tMin * v;
   const blocks: [number, number][] = [[q.known, Infinity]];
@@ -223,7 +223,7 @@ export class DropPlanner {
     const branch = forkBranches(f)[f.ramp].road;
     const plan = planDrop({
       forkD: f.d, left: branch.left, right: branch.right,
-      dist: s.dist, speed: s.speed, maxSpeed: t.maxSpeed,
+      dist: s.dist, speed: s.speed, speedThen: targetSpeed(s.score, t),
       obstacles: s.obstacles,
       known: s.nextRowD - t.rowJitter,
       riderMax: Math.max(t.riderSpeed[1], t.riderFastSpeed[1]),
