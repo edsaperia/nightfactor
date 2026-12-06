@@ -99,7 +99,7 @@ describe('size classes', () => {
     expect(OBSTACLE_SHAPE.vanClass).toMatchObject({ halfLength: 2.5, halfWidth: 0.9 });
     expect(OBSTACLE_SHAPE.truck).toMatchObject({ halfLength: 4.25, halfWidth: 1.05 });
     expect(OBSTACLE_SHAPE.heavy).toMatchObject({ halfLength: 5.5, halfWidth: 1.1 });
-    expect(OBSTACLE_SHAPE.wreck).toMatchObject(OBSTACLE_SHAPE.barrier);
+    expect(OBSTACLE_SHAPE.wreck).toMatchObject({ halfLength: OBSTACLE_SHAPE.barrier.halfLength, halfWidth: OBSTACLE_SHAPE.barrier.halfWidth });
   });
 
   it('keeps the old ladder when switched off', () => {
@@ -259,10 +259,11 @@ describe('mixed smash walls', () => {
           expect(w.gate.right).toBeLessThanOrEqual(w.right);
           // Two lanes wide on a road of five or more, one lane otherwise.
           expect(width).toBe(w.right - w.left + 1 >= 5 ? 2 : 1);
+          // The gate carries the wall's prime; the big lanes ordinary primes, always bigger than it.
           for (const o of parts) {
             if (o.lane >= w.gate.left && o.lane <= w.gate.right) expect(o.level).toBe(w.prime);
+            else expect(o.level).toBeGreaterThan(w.prime);
           }
-          expect(parts.some((o) => o.level !== w.prime)).toBe(true);
           // Fair: a score within the usual swipes clears the gate with a formation that fits through it.
           expect(wallSolution(score, w.prime, width, WALLS.wallMaxSwipes), `wall ${w.id} at score ${score}`).not.toBeNull();
         }

@@ -17,6 +17,7 @@ import {
   trolley, truck, tyreStack, vending, skewed, type Barricade, type Body, type Gate, type CarSpec, type Pose,
 } from './obstacleKit';
 import { primeIndex } from '../sim/primes';
+import type { Obstacle, Wall } from '../sim/sim';
 
 /** A class's box: half length, half width, height (model units). */
 export interface Box {
@@ -916,4 +917,41 @@ export function barricadeModel(design: Barricade, lane: number, part: Gate | 'bl
 /** Which barricade a smash wall is built as: from its id. */
 export function barricadeFor(wallId: number): Barricade {
   return (['police', 'concrete', 'containers', 'tyres', 'scrap', 'shields'] as Barricade[])[hashId(wallId, 7) % 6];
+}
+
+// --- On the road ----------------------------------------------------------------------------------
+
+/**
+ * What an obstacle on the road wears. A part of a smash wall: its lane of the wall's barricade (the gate
+ * of a mixed wall, or a big piece either side of it). One column of a two-lane piece, its partner still
+ * on the road: the lower lane draws the whole piece and the other shows only its number (`bare`). Once a
+ * partner is gone (smashed, or it hit you), the survivor stands alone as a one-lane thing of its class.
+ * Anything else: its variant, from its id.
+ */
+export function dressFor(o: Obstacle, partnerHere: boolean, wall: Wall | undefined): { model: Model; bare: boolean; block: boolean } {
+  if (o.wall !== undefined) {
+    const design = barricadeFor(o.wall);
+    const left = wall?.left ?? 0;
+    const i = Math.round(o.lane - left);
+    let part: Gate | 'block' = 'one';
+    if (wall?.gate) {
+      if (o.lane < wall.gate.left || o.lane > wall.gate.right) part = 'block';
+      else if (design === 'police' && wall.gate.right > wall.gate.left) part = o.lane === wall.gate.left ? 'left' : 'right';
+    } else if (design === 'police') {
+      const last = wall ? wall.right - left : Infinity;
+      part = i % 2 === 0 ? (i === last ? 'one' : 'left') : 'right';
+    }
+    return { model: barricadeModel(design, i, part), bare: false, block: part === 'block' };
+  }
+  if (o.pair !== undefined && o.pairLane !== undefined && partnerHere) {
+    const leadId = o.pairLane > o.lane ? o.id : o.pair;
+    return { model: catalogueModel(o.level, leadId, 2), bare: o.pairLane < o.lane, block: false };
+  }
+  return { model: catalogueModel(o.level, o.id, 1), bare: false, block: false };
+}
+
+/** Whether smashing it goes "bomp": a traffic cone, or a line of them. */
+export function bomps(o: Obstacle): boolean {
+  if (o.wall !== undefined || o.kind === 'rider') return false;
+  return !!dressFor(o, true, undefined).model.bomp;
 }

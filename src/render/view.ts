@@ -1617,6 +1617,7 @@ export class View {
     this.brokenDecks.update(drops.size ? this.placeDrop(roads, dist) : null, dt);
     updateBend(dist, look.bend);
     this.zeta.update(dist, look.zetaRange);
+    this.obstacles.walls = state.walls;
     this.obstacles.update(
       state.offRoad.length ? [...state.obstacles, ...state.offRoad] : state.obstacles,
       dist, this.placeObstacle, dt,

@@ -12,7 +12,7 @@
  */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { obstacleHeight, OBSTACLE_SHAPE, stackHeight, type ObstacleKind } from '../sim/sim';
+import { obstacleHeight, OBSTACLE_SHAPE, stackHeight, type LadderKind } from '../sim/sim';
 import { makeRng, pick, range, type Rng } from '../sim/rng';
 import { edgeDistances } from './hazardEdges';
 
@@ -519,7 +519,7 @@ function sandbags(k: Kit, x: number, z: number, n: number): void {
 type Built = { top?: number; light?: THREE.Color; lightPower?: number; debris: number };
 type Builder = (k: Kit, level: number, rng: Rng) => Built;
 
-export const BUILDERS: Record<Exclude<ObstacleKind, 'rider'>, Builder> = {
+export const BUILDERS: Record<LadderKind, Builder> = {
   /** 2: a battered holo-cone, taped up, one band of light gone, leaning. */
   cone(k) {
     k.box('paint', C.rubber, [0, 0.03, 0], [0.5, 0.06, 0.5], [0, 0.3, 0]);
@@ -1056,7 +1056,7 @@ export function buildSpire(k: Kit, height: number, rng: Rng): void {
 const models = new Map<string, Model>();
 
 /** The model for a prime, built once and shared. */
-export function modelFor(kind: Exclude<ObstacleKind, 'rider'>, level: number): Model {
+export function modelFor(kind: LadderKind, level: number): Model {
   const key = kind === 'stack' ? `stack${stackHeight(level)}` : kind === 'spire' ? `spire${level}` : kind;
   let model = models.get(key);
   if (model) return model;

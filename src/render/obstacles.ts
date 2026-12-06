@@ -14,7 +14,9 @@
  * lights follow whatever is nearest.
  */
 import * as THREE from 'three';
-import { kindForLevel, OBSTACLE_SCALE, OBSTACLE_SHAPE, stackHeight, type Obstacle, type ObstacleKind } from '../sim/sim';
+import { kindForLevel, OBSTACLE_SCALE, OBSTACLE_SHAPE, stackHeight, type LadderKind, type Obstacle, type ObstacleKind, type Wall } from '../sim/sim';
+import { tuning } from '../sim/tuning';
+import { dressFor } from './obstacleCatalogue';
 import { makeRng, range } from '../sim/rng';
 import { bikeDetail, bikeEnvironment, generateBike, wornTexture, type Bike } from './bike';
 import { basePalette, live, liveColorVersion, livePrime, paletteMoved, primeTier, SHARED_COLOUR_FROM } from './colors';
@@ -35,6 +37,7 @@ const NAMES: Record<ObstacleKind, string> = {
   bus: 'derelict robo-bus', tanker: 'leaking tanker', transporter: 'scrap transporter', stack: 'squatted freight pods',
   crane: 'abandoned crane', mech: 'derelict walker mech', billboard: 'dying holo-billboard', rocket: 'decommissioned rocket',
   spire: 'decaying mega-spire', rider: 'enemy rider',
+  wreck: 'wreck', carClass: 'car', vanClass: 'van', truck: 'truck or bus', heavy: 'lorry or tanker', pillar: 'overpass pillar',
 };
 
 /** What stands for a prime, in words (for the garage). */
@@ -45,7 +48,8 @@ export function obstacleName(level: number): string {
 
 /** The colour a smashed obstacle breaks into: chunks of whatever it was made of. */
 export function obstacleDebris(o: Obstacle): THREE.Color | null {
-  return o.kind === 'rider' ? null : modelFor(o.kind, o.level).debris;
+  if (o.kind === 'rider') return null;
+  return tuning.sizeClasses ? dressFor(o, true, undefined).model.debris : modelFor(o.kind as LadderKind, o.level).debris;
 }
 
 const flameVertex = /* glsl */ `
@@ -114,6 +118,10 @@ interface Visual {
   oid: number;
   /** a number with no model under it: how tall the model it stands over is */
   bareTop: number;
+  /** a two-lane column: whether its partner was on the road when it was dressed */
+  pairHere: boolean;
+  /** its number drawn smaller: a big piece of a mixed smash wall, so the gate's number stands out */
+  small: boolean;
   /** whether its number is currently shown as a threat (null: not yet decided) */
   danger: boolean | null;
   /** riders only */
@@ -578,7 +586,7 @@ float lightLevel(float b) {
     // (No extra Object3D here: each takes random numbers for its id, which would change what the
     // seeded runs draw, and \`look.hazard\` 0 must match the look before it exactly.)
     const v: Visual = {
-      kind, group, stretch: new THREE.Vector2(1, 1), label, glow, pool, parts: {}, flame: null, model: null, phase: Math.random() * 10, level: 0, oid: -1, bareTop: 0,
+      kind, group, stretch: new THREE.Vector2(1, 1), label, glow, pool, parts: {}, flame: null, model: null, phase: Math.random() * 10, level: 0, oid: -1, bareTop: 0, pairHere: false, small: false,
       danger: null, bike: null, bikeHolder: null, arrow: null, lastLane: 0, lean: 0,
     };
     if (kind === 'rider') {
@@ -652,7 +660,8 @@ float lightLevel(float b) {
     // The group may be stretched by the hazard look; the number keeps its own size and its height above the top.
     const { x: sx, y: sy } = v.stretch;
     v.label.position.set(0, tall ? 5.2 / sy : top + 1.8 / sy, tall ? (v.model?.front ?? OBSTACLE_SHAPE[v.kind].halfLength) + 0.5 : 0);
-    v.label.scale.set((tall ? 6.8 : 5) / sx, (tall ? 3.4 : 2.5) / sy, 1);
+    const k = v.small ? 0.68 : 1;
+    v.label.scale.set(((tall ? 6.8 : 5) * k) / sx, ((tall ? 3.4 : 2.5) * k) / sy, 1);
   }
 
   private takeBike(prime: number): Bike {
@@ -701,6 +710,8 @@ float lightLevel(float b) {
     }
     v.level = 0;
     v.oid = -1;
+    v.pairHere = false;
+    v.small = false;
     const list = this.spare.get(v.kind) ?? [];
     list.push(v);
     this.spare.set(v.kind, list);
@@ -714,11 +725,17 @@ float lightLevel(float b) {
   models: ((o: Obstacle) => Model) | null = null;
   /** Whether an obstacle shows only its number, its model drawn by its other column (with `models`). */
   bare: (o: Obstacle) => boolean = () => false;
+  /** The catalogue on the road (tuning.sizeClasses): each obstacle wears its variant, walls their barricades. */
+  variety = tuning.sizeClasses;
+  /** The smash walls on the road (the view hands the state's list over each frame), for their barricades' gates. */
+  walls: readonly Wall[] = [];
+  /** the ids on the road this frame (reused) */
+  private present = new Set<number>();
 
   /** Set an obstacle's number, and anything about it that depends on the number. */
   private setLevel(v: Visual, o: Obstacle): void {
     const level = o.level;
-    if (v.level === level && (!this.models || v.oid === o.id)) return;
+    if (v.level === level && ((!this.models && !this.variety) || v.oid === o.id)) return;
     v.level = level;
     v.oid = o.id;
     v.danger = null;
@@ -734,7 +751,13 @@ float lightLevel(float b) {
       const model = this.models(o);
       if (this.bare(o)) this.unclothe(v, level, model.top);
       else this.wear(v, model, level);
-    } else this.wear(v, modelFor(v.kind, level), level);
+    } else if (this.variety) {
+      const wall = o.wall === undefined ? undefined : this.walls.find((w) => w.id === o.wall);
+      const dress = dressFor(o, v.pairHere, wall);
+      v.small = dress.block;
+      if (dress.bare) this.unclothe(v, level, dress.model.top);
+      else this.wear(v, dress.model, level);
+    } else this.wear(v, modelFor(v.kind as LadderKind, level), level);
   }
 
   /** No model, only the number (over the second column of a two-lane obstacle). */
@@ -782,6 +805,8 @@ float lightLevel(float b) {
     this.blink.b.value = on ? 0.25 : 3;
 
     const seen = new Set<number>();
+    this.present.clear();
+    for (let i = 0; i < obstacles.length; i++) this.present.add(obstacles[i].id);
     for (const o of obstacles) {
       seen.add(o.id);
       let v = this.live.get(o.id);
@@ -791,6 +816,14 @@ float lightLevel(float b) {
         v.lastLane = o.lane;
         v.lean = 0;
         this.live.set(o.id, v);
+      }
+      // A two-lane column whose partner has gone (smashed, or it hit you) stands alone from now on.
+      if (this.variety && o.pair !== undefined) {
+        const here = this.present.has(o.pair);
+        if (here !== v.pairHere) {
+          v.pairHere = here;
+          v.oid = -1;
+        }
       }
       this.setLevel(v, o);
       // A number that would hurt you burns in full colour; one you can ride through is dim and grey.

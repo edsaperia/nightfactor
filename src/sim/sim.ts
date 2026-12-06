@@ -15,6 +15,7 @@
 import { chance, int, makeRng, rand, range, type Rng } from './rng';
 import { factorise, isPrime, MAX_SCORE, primeAbove, primeAtShare, primeIndex, type Factor } from './primes';
 import { tuning as defaultTuning, type Tuning } from './tuning';
+import { CLASS_SHAPE, classForLevel, hugeKind, hugeStackHeight, type SizeClass } from './sizeClasses';
 
 export const STEP = 1 / 60;
 
@@ -27,7 +28,12 @@ export const STEP = 1 / 60;
 export type ObstacleKind =
   | 'cone' | 'tyres' | 'barrel' | 'barrier' | 'skip' | 'car' | 'van' | 'container' | 'bus'
   | 'tanker' | 'transporter' | 'stack' | 'crane' | 'mech' | 'billboard' | 'rocket' | 'spire'
+  // The size classes (tuning.sizeClasses): what stands for a prime is one of many variants of its class.
+  | 'wreck' | 'carClass' | 'vanClass' | 'truck' | 'heavy' | 'pillar'
   | 'rider';
+
+/** The kinds of the old ladder (each one model), as against the size classes' (many variants each). */
+export type LadderKind = Exclude<ObstacleKind, 'rider' | 'wreck' | 'carClass' | 'vanClass' | 'truck' | 'heavy' | 'pillar'>;
 
 /** Smallest prime first: 2 is a cone, 3 a stack of tyres, 5 a barrel ... 61 a rocket. */
 export const OBSTACLE_LADDER: ObstacleKind[] = [
@@ -57,26 +63,56 @@ export const OBSTACLE_SHAPE: Record<ObstacleKind, { halfLength: number; halfWidt
   billboard: { halfLength: 1.0, halfWidth: 1.1, height: 11.5 },
   rocket: { halfLength: 5.5, halfWidth: 1.1, height: 16 },
   spire: { halfLength: 1.6, halfWidth: 1.1, height: 20 },
+  wreck: CLASS_SHAPE.wreck,
+  carClass: CLASS_SHAPE.car,
+  vanClass: CLASS_SHAPE.van,
+  truck: CLASS_SHAPE.truck,
+  heavy: CLASS_SHAPE.heavy,
+  pillar: { halfLength: 1.0, halfWidth: 1.1, height: 4.0 },
   rider: { halfLength: 0.95, halfWidth: 0.3, height: 1.5 },
 };
 
-/** The object that stands for a prime. Past the end of the ladder it is ever-taller spires. */
-export function kindForLevel(level: number): ObstacleKind {
+/** The kind of each size class below the huge ones (tiny, wreck and small keep the old ladder's names and boxes). */
+const CLASS_KIND: Record<Exclude<SizeClass, 'huge'>, ObstacleKind> = {
+  cone: 'cone', tyres: 'tyres', barrel: 'barrel', wreck: 'wreck', skip: 'skip', car: 'carClass', van: 'vanClass', truck: 'truck', heavy: 'heavy',
+};
+
+/**
+ * The object that stands for a prime. With the size classes (the game's), the prime's class; from 67
+ * the huge ladder: an overpass pillar, freight-pod stacks, the crane, the billboard, the rocket, then
+ * ever-taller spires. Without them, the old ladder, past whose end it is spires.
+ */
+export function kindForLevel(level: number, t: Tuning = defaultTuning): ObstacleKind {
+  if (t.sizeClasses) {
+    const cls = classForLevel(level);
+    return cls === 'huge' ? hugeKind(level) : CLASS_KIND[cls];
+  }
   return OBSTACLE_LADDER[primeIndex(level)] ?? 'spire';
 }
 
-/** How many containers high the stack for a prime is (37: two, 41: three, 59: five). */
-export function stackHeight(level: number): number {
+/** How many containers high the stack for a prime is (old ladder 37: two, 41: three, 59: five; classes 71, 73, 89). */
+export function stackHeight(level: number, t: Tuning = defaultTuning): number {
+  if (t.sizeClasses) return hugeStackHeight(level);
   const idx = primeIndex(level);
   return idx >= 16 ? 5 : idx >= 12 ? 3 : 2;
 }
 
-/** How tall the thing for a prime stands, metres. Always more than the prime before. */
-export function obstacleHeight(level: number): number {
-  const kind = kindForLevel(level);
-  if (kind === 'stack') return stackHeight(level) * 2.5;
+/**
+ * How tall the thing for a prime stands, metres. On the old ladder always more than the prime before;
+ * with the size classes each class stands taller than the class below (primes of a class share it).
+ */
+export function obstacleHeight(level: number, t: Tuning = defaultTuning): number {
+  const kind = kindForLevel(level, t);
+  if (t.sizeClasses) {
+    const cls = classForLevel(level);
+    if (cls !== 'huge') return CLASS_SHAPE[cls].height;
+  }
+  if (kind === 'stack') return stackHeight(level, t) * 2.5;
   // Spires keep growing, more and more slowly, toward 55 m.
-  if (kind === 'spire') return 20 + 35 * (1 - Math.exp(-(primeIndex(level) - OBSTACLE_LADDER.length) / 16));
+  if (kind === 'spire') {
+    const first = t.sizeClasses ? primeIndex(101) : OBSTACLE_LADDER.length;
+    return 20 + 35 * (1 - Math.exp(-(primeIndex(level) - first) / 16));
+  }
   return OBSTACLE_SHAPE[kind].height;
 }
 
@@ -168,6 +204,9 @@ export interface Obstacle {
   think: number;
   /** part of a smash wall: that wall's id */
   wall?: number;
+  /** one column of a two-lane piece: the other column's id and lane (the lower lane draws the piece) */
+  pair?: number;
+  pairLane?: number;
 }
 
 /** How big a bang something of a given prime makes: 2 is slight, large primes are huge. */
@@ -214,6 +253,8 @@ export interface Wall {
   hits: number;
   /** the bikes have met it (or gone past it) */
   done: boolean;
+  /** a mixed wall: the gate, the lanes that carry its prime; the others are big pieces of ordinary primes */
+  gate?: { left: number; right: number };
 }
 
 export interface SimState {
@@ -293,6 +334,8 @@ export interface SimState {
   leap: number;
   /** how many times a new 2 has ridden in this run */
   respawns: number;
+  /** how much of a mixed smash wall is owed (tuning.mixedWallShare a wall; one placed pays one off) */
+  mixedOwed: number;
 }
 
 /** Move the whole formation one lane. */
@@ -392,6 +435,7 @@ export function createState(seed: number, t: Tuning = defaultTuning): SimState {
     wallCount: 0,
     // Walls draw their own random numbers too, so switching them off leaves a seeded run exactly as it was.
     wallRng: makeRng(seed ^ 0x3d1f2b7),
+    mixedOwed: 0,
     noWall: [],
     nextRowD: t.firstRowDist,
     rows: 0,
@@ -762,10 +806,10 @@ export function resetScore(s: SimState, t: Tuning): SimEvent[] {
 }
 
 /** Stand one obstacle of a given level on the road, d metres along (used by the tutorial). */
-export function placeObstacle(s: SimState, lane: number, d: number, level: number): void {
+export function placeObstacle(s: SimState, lane: number, d: number, level: number, t: Tuning = defaultTuning): void {
   s.obstacles.push({
     id: s.nextId++,
-    kind: kindForLevel(level),
+    kind: kindForLevel(level, t),
     row: s.rows,
     lane,
     d,
@@ -843,7 +887,14 @@ function collide(s: SimState, t: Tuning, events: SimEvent[]): void {
     const width = o.wall !== undefined ? 0.5 : (t.bikeHalfWidth + Math.min(t.laneWidth * 0.46, shape.halfWidth)) / t.laneWidth;
     if (Math.abs(along) < reach || (alongBefore >= reach && along <= -reach)) {
       // A bike in the air over a jump ramp passes over everything.
-      const bike = lanes.findIndex((lane, i) => !s.factors[i].air && Math.abs(o.lane - lane) < width);
+      // A two-lane piece: nothing slips between its halves. Toward its other column each half reaches
+      // halfway (so a bike between the two meets both); away from it, as any one-lane obstacle.
+      const toward = o.pairLane === undefined ? 0 : Math.sign(o.pairLane - o.lane);
+      const bike = lanes.findIndex((lane, i) => {
+        if (s.factors[i].air) return false;
+        const dx = lane - o.lane;
+        return Math.abs(dx) < width || (toward !== 0 && dx * toward > 0 && dx * toward <= 0.5);
+      });
       if (bike >= 0) {
         gone.add(o.id);
         const wall = o.wall !== undefined ? s.walls.find((w) => w.id === o.wall) : undefined;
@@ -944,7 +995,7 @@ function spawnRows(s: SimState, t: Tuning): void {
     for (const lane of places) {
       const level = pickLevel(s, t);
       const isRider = s.rows >= t.ridersFromRow && chance(s.rng, t.riderChance);
-      const kind: ObstacleKind = isRider ? 'rider' : kindForLevel(level);
+      const kind: ObstacleKind = isRider ? 'rider' : kindForLevel(level, t);
       const v = isRider ? range(s.rng, t.riderSpeed[0], t.riderSpeed[1]) : 0;
       // Staggered, but never back onto the stretch before this one began.
       const d = Math.max(branches[0].d + 2, s.nextRowD + range(s.rng, -t.rowJitter, t.rowJitter));
@@ -969,10 +1020,12 @@ function spawnRows(s: SimState, t: Tuning): void {
       });
     }
     if (wallPrime) {
-      placeWall(s, Math.max(branches[0].d + 2, s.nextRowD), wallPrime, t);
+      const wd = Math.max(branches[0].d + 2, s.nextRowD);
+      placeWall(s, wd, wallPrime, t, chooseGate(s, t, wd, wallPrime, row));
       s.wallCount++;
       s.nextWallRow = s.rows + int(s.wallRng, t.wallGapMin, Math.max(t.wallGapMin, t.wallGapMax));
     } else {
+      if (t.twoLane) pairUp(s, t, row, branches);
       s.obstacles.push(...row);
     }
     s.rows++;
@@ -1287,17 +1340,108 @@ function chooseWall(s: SimState, t: Tuning, d: number): number {
  * Stand a smash wall across the whole road, d metres along: one thing of `prime` in every lane, in a
  * straight line. Used by spawnRows, by tests and by the ?wall=near switch.
  */
-export function placeWall(s: SimState, d: number, prime: number, t: Tuning = defaultTuning): Wall {
-  void t;
+export function placeWall(s: SimState, d: number, prime: number, t: Tuning = defaultTuning, gate: Gate | null = null): Wall {
   const road = roadAt(s, d);
   const wall: Wall = { id: s.nextId++, d, prime, left: road.left, right: road.right, smashed: 0, hits: 0, done: false };
+  if (gate) wall.gate = { left: gate.left, right: gate.right };
   s.walls.push(wall);
   s.walls.sort((a, b) => a.d - b.d);
+  let big = 0;
   for (let lane = road.left; lane <= road.right; lane++) {
-    placeObstacle(s, lane, d, prime);
+    // A mixed wall: the gate carries the wall's prime, every other lane an ordinary prime (the row's own).
+    const inGate = !gate || (lane >= gate.left && lane <= gate.right);
+    placeObstacle(s, lane, d, inGate ? prime : gate!.levels[big++ % gate!.levels.length], t);
     s.obstacles[s.obstacles.length - 1].wall = wall.id;
   }
   return wall;
+}
+
+/** A mixed wall's gate: its lanes, and the ordinary primes the big lanes either side of it carry. */
+export interface Gate {
+  left: number;
+  right: number;
+  levels: number[];
+}
+
+/**
+ * Whether a smash wall about to be placed is a mixed one, and if so its gate (Ed, 2026-12-06): about
+ * `mixedWallShare` of walls (each wall adds that much to what is owed; a fair mixed wall pays one off),
+ * so a seeded run always has the same ones. The gate is two lanes wide on a road of five lanes or more, one otherwise, and
+ * stands where the hash puts it. Fair, or it is an ordinary wall: a score within the usual swipes
+ * breaks the wall's prime with a formation narrow enough to fit through the gate, with time to swipe
+ * there. The big lanes carry the ordinary primes this row drew (and would have thrown away), so no
+ * other number of the run moves; only those bigger than the wall's prime, so a big piece never carries
+ * the gate's own number.
+ */
+function chooseGate(s: SimState, t: Tuning, d: number, prime: number, row: readonly Obstacle[]): Gate | null {
+  if (!t.mixedWalls || !row.length) return null;
+  // Owed a mixed wall `mixedWallShare` of a wall at a time; a wall that cannot be a fair mixed one leaves
+  // it owed, so the share holds over the run however often the gate would not have been fair.
+  s.mixedOwed += t.mixedWallShare;
+  if (s.mixedOwed < 1) return null;
+  const road = roadAt(s, d);
+  const lanes = road.right - road.left + 1;
+  const width = lanes >= 5 ? 2 : 1;
+  if (lanes <= width) return null;
+  const n = clearsWall(s.factors, prime) && s.factors.length <= width ? s.score : wallSolution(s.score, prime, width, t.wallMaxSwipes);
+  if (n === null) return null;
+  const swipes = Math.abs(n - s.score);
+  const seconds = (d - s.dist) / Math.max(s.speed, targetSpeed(Math.max(n, s.score), t));
+  if (swipes > 0 && seconds < t.wallReactTime + s.cooldown + (swipes - 1) * t.transformTime) return null;
+  const left = road.left + (hash3(s.seed, s.wallCount, 0x9a7e) % (lanes - width + 1));
+  // Only primes bigger than the wall's: a big piece carrying the wall's own small prime would just be more
+  // gate, and would not read as big. If the row drew none, the wall stays an ordinary one.
+  const levels = row.map((o) => o.level).filter((l) => l > prime);
+  if (!levels.length) return null;
+  s.mixedOwed -= 1;
+  return { left, right: left + width - 1, levels };
+}
+
+/** A well-mixed hash of three whole numbers (no random numbers drawn, so nothing else in a seeded run moves). */
+export function hash3(a: number, b: number, c: number): number {
+  let h = (Math.imul(a | 0, 0x9e3779b1) ^ Math.imul(b | 0, 0x85ebca77) ^ Math.imul(c | 0, 0xc2b2ae3d)) >>> 0;
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x7feb352d) >>> 0;
+  h ^= h >>> 15;
+  h = Math.imul(h, 0x846ca68b) >>> 0;
+  h ^= h >>> 16;
+  return h >>> 0;
+}
+
+/**
+ * Two-lane pieces (Ed, 2026-12-06): two neighbouring blocked lanes of a row whose things are of the same
+ * size class (neither an enemy rider) become one piece `twoLaneChance` of the time, decided by hash so
+ * no random number is drawn. Each column keeps its own prime and its own judging; the second column is
+ * moved level with the first. Never across a fork's split (each branch's lanes pair only among
+ * themselves, and nothing pairs across the split near the fork), nor where the road's lanes change
+ * within reach (a merge seam opening, a road narrowing).
+ */
+function pairUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]): void {
+  const sorted = row.filter((o) => o.kind !== 'rider').sort((a, b) => a.lane - b.lane);
+  for (let i = 0; i + 1 < sorted.length; i++) {
+    const a = sorted[i];
+    const b = sorted[i + 1];
+    if (b.lane !== a.lane + 1 || a.pair !== undefined || b.pair !== undefined) continue;
+    if (classForLevel(a.level) !== classForLevel(b.level)) continue;
+    if (!branches.some((r) => a.lane >= r.left && b.lane <= r.right)) continue;
+    if (s.fork && a.d >= s.fork.d - 60 && a.lane <= s.fork.boundary && b.lane > s.fork.boundary) continue;
+    const shape = OBSTACLE_SHAPE[a.kind];
+    const reach = shape.halfLength * OBSTACLE_SCALE + 3;
+    let steady = true;
+    for (const dd of [-reach, 0, reach]) {
+      const r = s.fork && a.d + dd >= s.fork.d ? null : roadAt(s, a.d + dd);
+      if (r && (a.lane < r.left || b.lane > r.right)) steady = false;
+    }
+    if (!steady) continue;
+    if (nearRamp(s, t, b.lane, a.d, 0) || nearRamp(s, t, a.lane, a.d, 0)) continue;
+    if (hash3(s.seed, a.row, a.lane) % 1000 >= t.twoLaneChance * 1000) continue;
+    b.d = a.d;
+    a.pair = b.id;
+    a.pairLane = b.lane;
+    b.pair = a.id;
+    b.pairLane = a.lane;
+    i++;
+  }
 }
 
 /** Forget smash walls well behind the bikes (one ridden past without touching it is done with too). */
