@@ -9,7 +9,8 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { FlarePass, makeLensPass } from './lens';
-import { roadView, speedFeel, type AuxRoad, type Obstacle, type RoadSegment, type SimEvent, type SimState } from '../sim/sim';
+import { APPROACH_TIME } from '../approach';
+import { roadView, speedFeel, STEP, type AuxRoad, type Obstacle, type RoadSegment, type SimEvent, type SimState } from '../sim/sim';
 import { Wrecks } from './wrecks';
 import type { Tuning } from '../sim/tuning';
 import { bikeDetail, generateBike, makeBikeEnvironment, setBikeEnvironment, type Bike, type RiderPose } from './bike';
@@ -30,6 +31,7 @@ import { ZetaRange } from './zetaRange';
 import { joinDrift } from './world';
 import { MAX_TIMES, TimesSigns, timesPlaces, type TimesPlace, type TimesRider } from './times';
 import { CameraDirector, cinematic } from './director';
+import { laneDanger, PEEL, peelCap, peelGap } from './peel';
 
 export const look = {
   bloomStrength: 0.42,
@@ -116,16 +118,24 @@ export const look = {
   /** how quickly the bikes wander; 1 = a slow amble of several seconds per sway */
   driftSpeed: 1,
   /**
-   * Stagger: the most the last bike of a big formation waits before following a lane change,
-   * seconds (0 = every bike sets off together; was 0.05 before the slower pace). Fewer bikes wait
-   * less, 0.025 s more per bike.
+   * The lane peel: the most the last bike of a big formation waits before following a lane change,
+   * seconds (0 = every bike sets off together). Fewer bikes wait less, 0.07 s more per bike
+   * (`PEEL.step`), so six bikes peel off over 0.35 s (Ed, 2026-12-06: "much more pronounced"; was
+   * 0.085 s, 0.025 s a bike, before).
    */
-  staggerSpread: 0.085,
+  staggerSpread: PEEL.spread,
   /**
    * How hard a bike pulls after the formation once it sets off, per second (a critically damped
    * spring): lower eases across more softly and settles later (was 55 before the slower pace).
    */
-  staggerEase: 28,
+  staggerEase: 24,
+  /**
+   * The danger tighten: near something the rules are about to judge (an obstacle, a wall part, a
+   * ramp, within about a second of riding) in a lane a bike is leaving or entering, that bike's
+   * peel tightens back to the rules' line. 1 as designed (a bike then trails at most `PEEL.tight`
+   * of a lane), 0 never tightens (bikes may trail up to a lane even as a hit is judged).
+   */
+  peelTighten: 1,
   /**
    * The times signs between the bikes (src/render/times.ts): 0 puts one only between lanes, so a
    * pack reads as one factor (Ed, 2026-12-06); 1 between every two riders, packs included.
@@ -172,25 +182,29 @@ const CAMERA_TURN = 0.3;
 /** where the camera has had to pan off the road's middle (outer lanes), it turns this share of the pan further */
 const CAMERA_TURN_PAN = 0.12;
 /**
- * Lane changes, as drawn. The rules move the whole formation at once, at a steady rate, and judge
- * hits on its lanes; drawn that way every bike sets off and stops on the same frame, like one rigid
- * piece. So each bike (and each rider of a pack) waits a moment before following, the one on the
- * side it is heading for first, then eases away after the formation's line and eases into its new
- * lane, a beat after the line gets there and in the order they set off. None of this reaches the
- * rules: it is only where the bikes are drawn. A bike never trails the line by more than STAGGER_CAP
- * of a lane.
- *
- * How long the last bike waits (`look.staggerSpread`) and how softly they ease (`look.staggerEase`)
- * are set for the 0.18 s lane change: a bike waiting much longer than 0.085 s is left more than half a
- * lane behind the line, and the cap then holds it there rather than let it mislead about the hits.
+ * Lane changes, as drawn: the lane peel (src/render/peel.ts). The rules move the whole formation at
+ * once, at a steady rate, and judge hits on its lanes; drawn that way every bike sets off and stops
+ * on the same frame, like one rigid piece. So each bike waits its turn before following, the one on
+ * the side it is heading for first, clearly one after another like a squad breaking (riders of one
+ * pack close together), then swings after the formation's line, leaning and dropping back a little
+ * as it goes, and eases into its new lane in the order they set off. None of this reaches the rules:
+ * it is only where the bikes are drawn. A bike never trails the line by more than `PEEL.loose` of a
+ * lane; near something about to be judged in a lane it is leaving or entering it tightens back to
+ * within `PEEL.tight` of a lane (`look.peelTighten`), easing in over a few frames, never a snap.
  */
-const STAGGER_STEP = 0.025;
-/** riders of one pack set off closer together than separate bikes */
-const STAGGER_RIDER = 0.55;
-/** the last bike sets off at most `look.staggerSpread` after the first, or this share of a lane change if less */
-const STAGGER_SHARE = 0.5;
 /** a little randomness on top, so it never looks drilled */
-const STAGGER_JITTER = 0.007;
+const STAGGER_JITTER = 0.012;
+/** how quickly a bike's danger tighten comes on and lets go, per second */
+const TIGHTEN_ON = 10;
+const TIGHTEN_OFF = 4;
+/** how quickly a bike past its tightened cap is drawn in to it, per second (above the hard cap: at once) */
+const TIGHTEN_PULL = 22;
+/** how much faster a bike's wait runs out in full danger */
+const TIGHTEN_HOLD = 8;
+/** after a forced shove (the road narrowing) the peel stays tight this long, seconds */
+const SHOVE_TIGHT = 0.6;
+/** how far back a bike swings, metres, crossing at the speed of a plain lane change */
+const PEEL_ARC = 0.9;
 /** on the crane-up at the top of a climb, the focus pulls out this far (metres): the city below */
 const CRANE_FOCUS = 160;
 /** the most depth-of-field blur at the lead bike's usual focus, as a radius in screen heights */
@@ -200,7 +214,6 @@ const DOF_MAX = 0.0025;
  * a little behind when the line stops and eases in rather than running past its lane
  */
 const STAGGER_CARRY = 0.8;
-const STAGGER_CAP = 0.5;
 
 /** A bike changing into another in the same lane takes this long. */
 const MORPH_TIME = 0.46;
@@ -221,6 +234,27 @@ const JUMP_TICK = 0.45;
 const LEAP_FROM = 9;
 const LEAP_HEIGHT = 2.6;
 const LEAP_WHEELIE = 0.55;
+/**
+ * Before the leap the new 2 is seen riding in (drawing only; the rules bring it in at the respawn):
+ * for the last APPROACH_TIME seconds of the wait it rides up from behind in the wreck's line,
+ * speeding up at APPROACH_ACCEL m/s², front wheel coming up over the last WHEELIE_RISE seconds, so
+ * that it reaches the leap's start just as the leap begins, at the leap's own speed. (APPROACH_TIME is
+ * shared with the sound: src/approach.ts.)
+ */
+const APPROACH_ACCEL = 12;
+const WHEELIE_RISE = 0.5;
+/** how far behind its middle a bike pivots up onto its back wheel, metres */
+const WHEELIE_PIVOT = 0.75;
+/**
+ * The side shot of a wipeout and the new 2's leap: how far from the action the camera stands (wide
+ * screens, tall screens), how high, how high it looks, and its angle of view (degrees), by screen shape.
+ */
+const SIDE_RANGE: [number, number] = [11, 14];
+const SIDE_HEIGHT = 2.3;
+const SIDE_LOOK_Y = 1.0;
+const SIDE_FOV: [number, number] = [50, 64];
+/** room left beyond the road's edge for the side camera (the pavement), metres */
+const SIDE_KERB = 2.5;
 
 /** One bike of the formation as drawn. */
 interface Slot {
@@ -257,6 +291,9 @@ interface Slot {
   lag: number;
   /** how far it leans into its own sideways movement */
   lean: number;
+  /** the lane peel: how tightened it is now near danger (0..1), and how far back it has swung (0..1) */
+  tight?: number;
+  arc?: number;
   /** off a broken deck: how high it was above the road last frame, and seconds since it landed (-1: not landing) */
   above?: number;
   landT?: number;
@@ -430,9 +467,25 @@ export class View {
   private crashTime = -1;
   /** a new 2 has ridden in after a wipeout: its slot, when made, leaps over the wreck */
   private leapPending = false;
+  /** from a wipeout until the new 2 has landed: the base rig's swing holds, and the side shot plays */
+  private wipeShot = false;
+  /** seconds since the new 2 landed (the base rig's swing easing back), or -1; and the swing it eases from */
+  private swingBackT = -1;
+  private swingFrom = 0;
+  /** the new 2 riding in before its leap (drawing only), or null */
+  private incoming: { bike: Bike; root: THREE.Group; z: number; x: number } | null = null;
+  /** the side shot: which side of the road the camera is on (+1 right, -1 left), and what it looks at */
+  private sideSign = 1;
+  private sideAim = new THREE.Vector3();
+  private sideAimSet = false;
+  private sideTarget = new THREE.Vector3();
+  /** how far into the side shot the camera is, 0..1 (for the focus) */
+  private sideW = 0;
   private lastLeadX = 0;
   /** the formation is between lanes */
   private changing = false;
+  /** seconds left of a forced shove (the road narrowing), during which the peel stays tight */
+  private shoved = 0;
   private lean = 0;
   /** the clock the bikes wander to; runs at `look.driftSpeed` */
   private driftTime = 0;
@@ -534,10 +587,15 @@ export class View {
     this.roadCentre = (state.corridorLeft + state.corridorRight) / 2;
     this.crashTime = -1;
     this.leapPending = false;
+    this.wipeShot = false;
+    this.swingBackT = -1;
+    this.sideAimSet = false;
+    this.dropIncoming();
     this.swing = 0;
     this.shake = 0;
     this.lean = 0;
     this.changing = false;
+    this.shoved = 0;
     this.formationKey = '';
     this.lastLeadX = this.laneToX(state.leadX);
     this.camRoad = this.laneToX((state.roadLeft + state.roadRight) / 2);
@@ -667,7 +725,11 @@ export class View {
     this.director.handle(events, state);
     for (const e of events) {
       if (e.type === 'edgeBump' || e.type === 'blocked') this.shake = Math.max(this.shake, 0.14);
-      else if (e.type === 'squeeze') this.shake = Math.max(this.shake, 0.35);
+      else if (e.type === 'squeeze') {
+        this.shake = Math.max(this.shake, 0.35);
+        // The road is closing on the lane the bikes are in: no lingering in it.
+        this.shoved = SHOVE_TIGHT;
+      }
       else if (e.type === 'forcedOff') {
         this.shake = Math.max(this.shake, 0.6);
         this.lostPrimes.add(e.prime);
@@ -755,17 +817,32 @@ export class View {
       } else if (e.type === 'crash') {
         this.shake = 1.5;
         this.crashTime = state.time;
-        // The end of the run goes up in one big blast.
+        this.wipeShot = true;
+        this.swingBackT = -1;
+        this.sideAimSet = false;
+        // The side shot goes to the side of the road with more room.
         const x = this.laneToX(state.leadX);
-        this.bursts.spawn(x, 1.5, state.dist, WRECKAGE, 20, 0.8);
-        this.bursts.spawn(x, 2.5, state.dist, WRECKAGE, 9, 1.0, { tall: 3 });
-        this.bursts.ring(x, state.dist, WRECKAGE, 16, 0.8);
+        const roomRight = this.laneToX(state.roadRight) - x;
+        const roomLeft = x - this.laneToX(state.roadLeft);
+        this.sideSign = roomRight >= roomLeft ? 1 : -1;
+        // One big blast, though no longer one that whites out the screen (Ed, 2026-12-06): the size of
+        // a smash's flash or smaller, with a dimmer core, so the wreck and the road stay in sight through it.
+        // (It goes off right in front of the camera, nearer than any smash, so it is smaller than a smash's.)
+        this.bursts.spawn(x, 1.5, state.dist, WRECKAGE, 8, 0.6, { core: 0.5 });
+        this.bursts.spawn(x, 2.5, state.dist, WRECKAGE, 4.5, 0.8, { tall: 3, core: 0.45 });
+        this.bursts.ring(x, state.dist, WRECKAGE, 14, 0.8);
         this.bursts.debris(x, 1.0, state.dist, WRECKAGE, 50, state.speed * 0.7, 0.2);
       } else if (e.type === 'respawn') {
         // One long run: a new 2 rides in and leaps over the wreck (its slot is made in the next frame).
         this.crashTime = -1;
         this.leapPending = true;
       } else if (e.type === 'landed') {
+        if (this.wipeShot) {
+          // The new 2 is down: the camera eases back behind it.
+          this.wipeShot = false;
+          this.swingBackT = 0;
+          this.swingFrom = this.swing;
+        }
         const slot = this.slots[0];
         this.shake = Math.max(this.shake, 0.7);
         this.fovKick = Math.max(this.fovKick, 3);
@@ -775,6 +852,102 @@ export class View {
         }
       }
     }
+  }
+
+  /**
+   * The new 2 riding in before its leap (drawing only: in the rules it arrives at the respawn). Over the
+   * last APPROACH_TIME seconds of the wait it rides up from behind in the wreck's line, speeding up, its
+   * front wheel coming up, to reach the leap's start just as the rules bring it in, at the leap's speed;
+   * then the formation's own new 2 takes over from exactly there.
+   */
+  private rideIncoming(state: SimState, alpha: number, dist: number, dt: number): void {
+    if (state.alive || !this.wipeShot || state.respawnIn > APPROACH_TIME) {
+      this.dropIncoming();
+      return;
+    }
+    if (!this.incoming) {
+      const bike = this.getBike(2);
+      const root = new THREE.Group();
+      root.add(bike.group);
+      this.scene.add(root);
+      this.incoming = { bike, root, z: 0, x: 0 };
+    }
+    const inc = this.incoming;
+    const r = Math.max(0, state.respawnIn - alpha * STEP);
+    const wreck = this.wrecks.nearest(dist);
+    // Where and how fast the leap will start (as the formation's new 2 works it out at the respawn).
+    const from = Math.max(LEAP_FROM, (wreck ? dist - wreck.d : 0) + LEAP_FROM);
+    const v0 = (2 * from) / Math.max(0.1, this.t.leapTime);
+    inc.z = from + v0 * r - 0.5 * APPROACH_ACCEL * r * r;
+    inc.x = wreck ? wreck.x : this.laneToX(state.lead);
+    const v = Math.max(0, v0 - APPROACH_ACCEL * r);
+    const pitch = LEAP_WHEELIE * THREE.MathUtils.smoothstep(WHEELIE_RISE - r, 0, WHEELIE_RISE);
+    inc.root.position.set(inc.x, this.lift(dist - inc.z) + WHEELIE_PIVOT * Math.sin(pitch), inc.z);
+    inc.root.rotation.set(pitch, 0, 0);
+    const b = inc.bike;
+    for (let w = 0; w < 2; w++) b.wheels[w].rotation.z -= ((v + state.speed) * dt) / b.wheelRadii[w];
+  }
+
+  private dropIncoming(): void {
+    if (!this.incoming) return;
+    this.putBike(this.incoming.bike);
+    this.incoming.root.removeFromParent();
+    this.incoming = null;
+  }
+
+  /**
+   * The side shot of a wipeout (Ed, 2026-12-06): the camera stands off to one side of the action, the
+   * wreck and then the new 2 riding in and leaping over it, and watches from there until the new 2 has
+   * landed. `w` (0..1) blends from the rig's camera to the side camera, round an arc, not across a
+   * straight line. Moves `camPos` and `aim`, and returns the angle of view.
+   */
+  private sideShot(state: SimState, dist: number, camPos: THREE.Vector3, aim: THREE.Vector3, fov: number,
+    w: number, orbit: number, tall: number, dt: number): number {
+    const wreck = this.wrecks.nearest(dist);
+    const wz = wreck ? -(wreck.d - dist) : 0;
+    const wx = wreck ? wreck.x : this.laneToX(state.leadX);
+    // What it looks at: the wreck; then halfway between it and the new 2 as the new 2 rides in and leaps;
+    // then the new 2.
+    const lead = this.slots[0];
+    let fx = wx;
+    let fz = wz;
+    if (this.incoming) fz = (this.incoming.z + wz) / 2;
+    else if (state.alive && lead) {
+      fx = lead.x;
+      const lz = lead.root.position.z;
+      fz = (lead.leapT ?? -1) >= 0 && wreck ? (lz + wz) / 2 : lz;
+    }
+    const goal = this.sideTarget.set(fx, SIDE_LOOK_Y + this.lift(dist - fz), fz);
+    if (!this.sideAimSet) {
+      this.sideAim.copy(goal);
+      this.sideAimSet = true;
+    } else this.sideAim.lerp(goal, Math.min(1, dt * 4));
+    // Where it stands: off to the side with more room, as far round as the road leaves room for.
+    let range = THREE.MathUtils.lerp(SIDE_RANGE[0], SIDE_RANGE[1], tall);
+    let angle = Math.max(0.3, cinematic.sideAngle + orbit);
+    const edge = this.sideSign > 0
+      ? this.laneToX(state.roadRight) + this.t.laneWidth / 2 + SIDE_KERB
+      : this.laneToX(state.roadLeft) - this.t.laneWidth / 2 - SIDE_KERB;
+    const room = Math.max(1, Math.abs(edge - this.sideAim.x));
+    // Short of room it first comes round less far (keeping its distance, so the action stays in frame,
+    // which matters most on a tall screen), and only then comes closer.
+    if (range * Math.sin(angle) > room) angle = Math.max(0.55, Math.asin(Math.min(1, room / range)));
+    if (range * Math.sin(angle) > room) range = Math.max(6, room / Math.sin(angle));
+    const height = SIDE_HEIGHT + tall * 0.8 - SIDE_LOOK_Y;
+    // Round an arc from the rig's camera to the side camera.
+    const u = w * w * (3 - 2 * w);
+    this.sideW = u;
+    const dx = camPos.x - aim.x;
+    const dy = camPos.y - aim.y;
+    const dz = camPos.z - aim.z;
+    const fromAngle = Math.atan2(dx, dz);
+    let turn = this.sideSign * angle - fromAngle;
+    turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+    const a = fromAngle + turn * u;
+    const r = THREE.MathUtils.lerp(Math.hypot(dx, dz), range, u);
+    aim.lerp(this.sideAim, u);
+    camPos.set(aim.x + r * Math.sin(a), aim.y + THREE.MathUtils.lerp(dy, height, u), aim.z + r * Math.cos(a));
+    return THREE.MathUtils.lerp(fov, THREE.MathUtils.lerp(SIDE_FOV[0], SIDE_FOV[1], tall), u);
   }
 
   /** If that obstacle was an enemy rider, turn it into a sliding wreck. */
@@ -1122,33 +1295,34 @@ export class View {
   /**
    * The formation has just set off for another lane, heading `dir`: decide when each bike and rider
    * follows. The bike nearest the side it is heading for goes first, the far one last; within a pack,
-   * the rider on that side first. Each bike adds STAGGER_STEP, until a wide formation is squeezed into
-   * `look.staggerSpread`.
+   * the rider on that side first. Each bike adds `PEEL.step` (a pack's riders `PEEL.rider` of that),
+   * until a wide formation is squeezed into `look.staggerSpread`.
    */
   private staggerStart(dir: number): void {
     const bikes = [...this.slots].sort((a, b) => dir * (b.x - a.x));
     const turns: { r: Rider; turn: number }[] = [];
     bikes.forEach((slot, rank) => {
       const riders = slot.pack.filter((r) => r.leave < 0).sort((a, b) => dir * (b.ox - a.ox) || a.oz - b.oz);
-      riders.forEach((r, k) => turns.push({ r, turn: rank + k * STAGGER_RIDER }));
+      riders.forEach((r, k) => turns.push({ r, turn: rank + k * PEEL.rider }));
     });
     const last = turns.reduce((m, x) => Math.max(m, x.turn), 0);
-    const spread = Math.min(look.staggerSpread, this.t.laneChangeTime * STAGGER_SHARE);
-    const gap = last > 0 ? Math.min(STAGGER_STEP, spread / last) : 0;
-    for (const { r, turn } of turns) r.hold = turn * gap + Math.random() * STAGGER_JITTER;
+    const gap = peelGap(last, look.staggerSpread, PEEL.step);
+    for (const { r, turn } of turns) r.hold = turn * gap + (gap > 0 ? Math.random() * STAGGER_JITTER : 0);
   }
 
   /**
    * One rider's share of a lane change: it waits out its hold where it is, then pulls after the
    * formation's line on a critically damped spring, so it eases away rather than jumping off, and
-   * eases into the lane after the line has stopped.
+   * eases into the lane after the line has stopped. Near danger (`tight`, 0..1) its wait runs out
+   * sooner and it is drawn in close to the line.
    * @param moved how far the formation moved across this frame (metres)
    * @param togo how far the formation still has to go (metres)
    */
-  private trail(r: Rider, moved: number, togo: number, dt: number): void {
+  private trail(r: Rider, moved: number, togo: number, dt: number, tight: number): void {
     if (dt <= 0) return;
-    if (togo <= 0) {
-      r.hold = 0;
+    // Once the line has arrived the bikes still set off in their turns: the last of a big formation
+    // waits longer than the line takes to cross.
+    if (togo <= 0 && r.hold <= 0) {
       if (Math.abs(r.lag) < 0.002 && Math.abs(r.lagSpeed) < 0.05) {
         this.stopTrailing(r);
         return;
@@ -1160,17 +1334,21 @@ export class View {
     const step = moved / n;
     const formation = (moved / dt) * STAGGER_CARRY;
     const pull = Math.max(1, look.staggerEase);
+    const drain = 1 + TIGHTEN_HOLD * tight;
     for (let i = 0; i < n; i++) {
       if (r.hold > 0) {
-        r.hold -= h;
+        r.hold -= h * drain;
         r.lagSpeed = 0;
       } else {
         r.lagSpeed += (-pull * pull * r.lag - 2 * pull * (r.lagSpeed - formation)) * h;
       }
       r.lag += r.lagSpeed * h - step;
     }
-    const cap = STAGGER_CAP * this.t.laneWidth;
-    const held = THREE.MathUtils.clamp(r.lag, -cap, cap);
+    // Never more than a lane behind; near danger, drawn in to the tightened cap over a few frames.
+    const hard = PEEL.loose * this.t.laneWidth;
+    let held = THREE.MathUtils.clamp(r.lag, -hard, hard);
+    const cap = peelCap(this.t.laneWidth, PEEL.loose, PEEL.tight, tight, look.peelTighten);
+    if (Math.abs(held) > cap) held = Math.sign(held) * (cap + (Math.abs(held) - cap) * Math.exp(-dt * TIGHTEN_PULL));
     if (held !== r.lag) {
       r.lagSpeed += (held - r.lag) / dt;
       r.lag = held;
@@ -1303,13 +1481,16 @@ export class View {
    * Where each bike of the formation is drawn across the road (metres) and where its lane's centre
    * is, front bike first. For automated checks in the browser console; changes nothing.
    */
-  drawnBikes(state: SimState): { prime: number; x: number; laneX: number; lineX: number; riders: number[] }[] {
+  drawnBikes(state: SimState): { prime: number; x: number; laneX: number; lineX: number; lag: number; drift: number; riders: number[] }[] {
     return this.slots.map((slot, i) => ({
       prime: slot.prime,
       x: slot.x,
       laneX: this.laneToX(state.leadX + state.facing * i),
       // where the formation's line puts this bike this frame, before its own wander and late start
       lineX: slot.x - slot.drift - slot.lag - slot.settle,
+      // how far its riders, on average, trail that line in a lane change (metres), and its own wander
+      lag: slot.lag,
+      drift: slot.drift,
       // each rider of its pack, across the road (lean and roll left out)
       riders: slot.pack.filter((r) => r.leave < 0).map((r) => slot.x + r.bike.group.position.x),
     }));
@@ -1376,6 +1557,11 @@ export class View {
     this.camera.getWorldDirection(this.forward);
     this.leadDepth = Math.max(1, this.depthOf(leadX, 0.9, 0));
     let target = this.leadDepth;
+    // In the side shot of a wipeout: on what it looks at.
+    if (this.sideW > 0) {
+      const side = Math.max(1, this.depthOf(this.sideAim.x, this.sideAim.y, this.sideAim.z));
+      target = Math.exp(THREE.MathUtils.lerp(Math.log(target), Math.log(side), this.sideW));
+    }
     const pullK = Math.max(0, look.focusPull);
     if (this.pull) {
       const p = this.pull;
@@ -1449,9 +1635,10 @@ export class View {
     );
     this.ramps.update(state.ramps, dist, (r) => ({ x: this.laneToX(r.lane), y: this.lift(r.d) }), dt);
     this.runups.update(state.ramps, dist, state.speed, dt, look.rampRunup, look.uneven, this.laneToX, this.lift);
-    this.wrecks.update(dist, dt, this.bursts, !state.alive, this.lift);
+    this.wrecks.update(dist, dt, this.bursts, !state.alive || this.wipeShot, this.lift);
     this.bursts.update(dist, dt, this.lift);
     const rebuilt = this.syncFormation(state, leadLane);
+    this.rideIncoming(state, alpha, dist, dt);
 
     // --- Bikes --------------------------------------------------------------
     const alive = this.crashTime < 0;
@@ -1464,6 +1651,7 @@ export class View {
     const goal = this.laneToX(state.lead) - leadX;
     const togo = alive ? Math.abs(goal) : 0;
     if (togo > 0 && !this.changing) this.staggerStart(Math.sign(goal));
+    this.shoved = Math.max(0, this.shoved - dt);
     this.changing = togo > 0;
     const targetLean = alive ? THREE.MathUtils.clamp(-lateralSpeed * 0.022, -0.6, 0.6) : 0;
     this.lean += (targetLean - this.lean) * Math.min(1, dt * 14);
@@ -1489,11 +1677,28 @@ export class View {
         // Each rider follows the formation into the next lane in their turn; the bike sits where
         // its riders are on average, and leans into its own move rather than the formation's.
         const lagWas = slot.lag;
+        // Danger: anything about to be judged in the lanes between where this bike is drawn, where
+        // the rules have it now and where it is heading.
+        const lw = this.t.laneWidth;
+        const real = state.leadX + state.facing * i;
+        const drawn = real + slot.lag / lw;
+        const target = state.lead + state.facing * i;
+        const lo = Math.min(real, drawn, target);
+        const hi = Math.max(real, drawn, target);
+        const danger = slot.lag !== 0 || togo > 0
+          ? Math.max(
+            this.shoved > 0 ? 1 : 0,
+            laneDanger(lo, hi, state.obstacles, state.obstacles.length, state.dist, state.speed, PEEL.near, PEEL.far),
+            laneDanger(lo, hi, state.ramps, state.ramps.length, state.dist, state.speed, PEEL.near, PEEL.far),
+          )
+          : 0;
+        const tightWas = slot.tight ?? 0;
+        const tight = (slot.tight = tightWas + (danger - tightWas) * Math.min(1, dt * (danger > tightWas ? TIGHTEN_ON : TIGHTEN_OFF)));
         let sum = 0;
         let count = 0;
         for (const r of slot.pack) {
           if (r.leave >= 0) continue;
-          this.trail(r, moved, togo, dt);
+          this.trail(r, moved, togo, dt, tight);
           sum += r.lag;
           count++;
         }
@@ -1501,6 +1706,9 @@ export class View {
         const ownSpeed = dt > 0 ? (moved + slot.lag - lagWas) / dt : 0;
         const ownLean = THREE.MathUtils.clamp(-ownSpeed * 0.022, -0.6, 0.6);
         slot.lean += (ownLean - slot.lean) * Math.min(1, dt * 14);
+        // ...and swings back a little as it crosses, an arc into the move rather than a slide.
+        const swing = Math.min(1, Math.abs(ownSpeed) * this.t.laneChangeTime / lw);
+        slot.arc = (slot.arc ?? 0) + (swing - (slot.arc ?? 0)) * Math.min(1, dt * 9);
         slot.settle *= Math.exp(-dt * 16);
         // Each bike wanders a little within its lane, and holds its line while it changes lane,
         // slides into a new place, rides up or changes machine, so it never fights those moves.
@@ -1515,7 +1723,11 @@ export class View {
         if (dt > 0) driftLean = THREE.MathUtils.clamp(-((drift - slot.drift) / dt) * 0.15, -0.08, 0.08);
         slot.drift = drift;
         slot.x = leadX + state.facing * i * this.t.laneWidth + slot.settle + drift + slot.lag;
-      } else slot.lean += (0 - slot.lean) * Math.min(1, dt * 14);
+      } else {
+        slot.lean += (0 - slot.lean) * Math.min(1, dt * 14);
+        slot.arc = 0;
+        slot.tight = 0;
+      }
       // Off a broken deck each lane leaves the ragged edge at its own place, falls in an arc, and lands
       // hard: down on its suspension and back, in a shower of sparks.
       let fallY = 0;
@@ -1552,7 +1764,7 @@ export class View {
       slot.fallY = fallY;
       // A new bike rides up from behind into its place.
       slot.pop = Math.min(1, slot.pop + dt / ARRIVE_TIME);
-      const back = (1 - slot.pop) * (1 - slot.pop) * ARRIVE_FROM;
+      const back = (1 - slot.pop) * (1 - slot.pop) * ARRIVE_FROM + PEEL_ARC * (slot.arc ?? 0) * (slot.arc ?? 0);
       // Over a jump ramp: up the face, a flight in an arc, nose high then dipping to land.
       let air = 0;
       let airPitch = 0;
@@ -1576,7 +1788,10 @@ export class View {
           air += LEAP_HEIGHT * 4 * u * (1 - u);
           const across = 1 - THREE.MathUtils.smoothstep(u, 0.35, 0.95);
           slot.x += ((slot.leapX ?? slot.x) - slot.x) * across;
-          airPitch += LEAP_WHEELIE * Math.sin(Math.PI * Math.min(1, u / 0.7)) ** 0.8 - (u > 0.7 ? 0.1 * Math.sin((Math.PI * (u - 0.7)) / 0.3) : 0);
+          // It takes off on its back wheel (the wheelie it rode in on), holds it up the climb, and levels out to land.
+          const wheelie = LEAP_WHEELIE * (1 - THREE.MathUtils.smoothstep(u, 0.3, 0.72));
+          airPitch += wheelie - (u > 0.7 ? 0.1 * Math.sin((Math.PI * (u - 0.7)) / 0.3) : 0);
+          air += WHEELIE_PIVOT * Math.sin(wheelie);
         }
       }
       // The jacket number ticks up part way through the flight.
@@ -1677,8 +1892,15 @@ export class View {
     const s = Math.min(1.6, this.shake * this.shake) * look.shake;
     const sx = (Math.random() - 0.5) * s;
     const sy = (Math.random() - 0.5) * s;
-    // After a wipeout the camera drifts up and round to look at the wreckage.
-    this.swing += ((alive ? 0 : 1) - this.swing) * Math.min(1, dt * 1.6);
+    // After a wipeout the camera drifts up and round to look at the wreckage, and stays there until the
+    // new 2 has leapt over it and landed; then it eases back behind the bikes.
+    if (this.wipeShot) this.swing += (1 - this.swing) * Math.min(1, dt * 1.6);
+    else if (this.swingBackT >= 0) {
+      this.swingBackT += dt;
+      const u = Math.min(1, this.swingBackT / Math.max(0.05, cinematic.sideOut));
+      this.swing = this.swingFrom * (1 - u * u * (3 - 2 * u));
+      if (u >= 1) this.swingBackT = -1;
+    } else this.swing += (0 - this.swing) * Math.min(1, dt * 1.6);
     const sw = this.swing;
     // Through a fall off a broken deck the camera eases into the dive and back out of it, rather than snapping on landing.
     if (drops.size) this.camSlope += (this.slope - this.camSlope) * Math.min(1, dt * 4);
@@ -1702,6 +1924,7 @@ export class View {
       goreX: fork ? (fork.boundary + 0.5 - this.roadCentre) * this.t.laneWidth : null,
     }, dt);
     const amount = THREE.MathUtils.clamp(cinematic.amount, 0, 1);
+    this.sideW = 0;
     if (amount > 0) {
       camPos.x += k.x * amount;
       camPos.y += k.y * amount;
@@ -1710,14 +1933,7 @@ export class View {
       aim.y += k.aimY * amount;
       aim.z += k.aimZ * amount;
       fov += k.fov * amount;
-      if (k.orbit) {
-        // After a wipeout, circle slowly round the wreck.
-        const a = k.orbit * amount;
-        const dx = camPos.x - aim.x;
-        const dz = camPos.z - aim.z;
-        camPos.x = aim.x + dx * Math.cos(a) - dz * Math.sin(a);
-        camPos.z = aim.z + dx * Math.sin(a) + dz * Math.cos(a);
-      }
+      if (k.side > 0) fov = this.sideShot(state, dist, camPos, aim, fov, k.side * amount, k.orbit, tall, dt);
     }
     this.camera.position.copy(camPos);
     this.camera.lookAt(aim);

@@ -132,8 +132,10 @@ export class Hud {
   handle(events: readonly SimEvent[], _state: SimState): void {
     for (const e of events) {
       if (e.type === 'crash') {
-        // No card: a new 2 rides in a moment later and the run goes on.
-        this.flashScreen(0.7, '#ffb060');
+        // No card: a new 2 rides in a moment later and the run goes on. The flash reads as the biggest
+        // hit there is without whiting out the screen (Ed, 2026-12-06; it was 0.7): the wreck, the road
+        // and the new 2 arriving stay in sight.
+        this.flashScreen(0.3, '#ffb060');
       } else if (e.type === 'hit') {
         this.flashScreen(0.45, '#ff3050');
       } else if (e.type === 'smash') {

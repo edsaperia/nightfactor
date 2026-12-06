@@ -2,7 +2,7 @@
  * Wires the pieces together: input -> intents -> simulation -> events -> view.
  * The simulation runs on a fixed 60 Hz step; drawing runs as fast as the screen.
  */
-import { GameAudio, measureMusic } from './audio/audio';
+import { GameAudio, measureMusic, renderEffect } from './audio/audio';
 import { Hud } from './hud';
 import { attachKeyboard, attachSwipe, IntentQueue } from './input/input';
 import { bikeDetail } from './render/bike';
@@ -14,7 +14,14 @@ import { cinematic, smashWeight, type RigSettings } from './render/director';
 import { createState, placeRamp, placeWall, resetScore, step, STEP, type Fork, type SimState } from './sim/sim';
 import { tuning } from './sim/tuning';
 import { holdRoad, Tutorial } from './tutorial';
-import './render/titleFont';
+import { titleFontLoaded } from './render/titleFont';
+import { numberFontLoaded } from './render/font';
+import { loadingShowing, loadReady, loadStep } from './loading';
+
+// Every module has run by now (Three.js, the prime table): the loading screen's curve moves on.
+loadStep('modules');
+// Let the loading screen paint before the heavy work (building the city, compiling the shaders) holds the page.
+if (loadingShowing()) await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 
@@ -137,6 +144,7 @@ function setUpNearDrop(s: SimState): boolean {
   return true;
 }
 const view = new View(canvas, tuning, state);
+loadStep('city');
 if (nearDrop) view.forceDrop();
 const audio = new GameAudio();
 const hud = new Hud(
@@ -189,6 +197,8 @@ for (const [id, withTutorial] of [['play', false], ['learn', true]] as const) {
   button.addEventListener('click', () => leaveTitle(withTutorial));
 }
 window.addEventListener('keydown', (e) => {
+  // Not while the loading screen still covers the title card.
+  if (loadingShowing()) return;
   if (e.key === 'Enter' || e.key === ' ') leaveTitle(false);
   else if (e.key === 't' || e.key === 'T') leaveTitle(true);
 });
@@ -328,9 +338,9 @@ function frame(now: number): void {
         slow(0.7, 0.22);
       } else if (e.type === 'crash') {
         freeze = Math.max(freeze, 0.16);
-        // The wipeout shot, short now that the run goes on (Ed, 2026-12-06): about 1.6 to 1.9 s on screen
-        // before the new 2 rides in (respawnDelay of game time, stretched by this slow motion), slower
-        // and longer as the cinematic amount rises.
+        // The wipeout shot's slow motion (Ed, 2026-12-06), slower and longer as the cinematic amount rises.
+        // The new 2 rides in respawnDelay of game time after the crash (2 s), about 2.6 to 2.9 s on screen
+        // with this slow motion, and the side shot holds until it has landed.
         const amount = Math.min(1, Math.max(0, cinematic.amount));
         slow(1.0 + 0.4 * amount, 0.3 - 0.06 * amount);
       }
@@ -342,10 +352,23 @@ function frame(now: number): void {
   audio.update(state, tuning);
   // The palette drifts with play (a pinned palette stays put).
   drift.advance(gameDt, palettePinned ? 0 : look.paletteDrift, look.paletteStep);
-  view.render(state, acc / STEP, gameDt);
+  // Behind the loading screen, draw the first frame (it compiles the shaders) and then nothing more
+  // until the screen starts to fade, so the curve has the whole machine to itself.
+  if (!firstFrame || !loadingShowing()) view.render(state, acc / STEP, gameDt);
   hud.updateDial(state);
+  if (!firstFrame) {
+    // The first frame has compiled the shaders. Ready once the fonts are in too (or have taken too long).
+    firstFrame = true;
+    loadStep('frame');
+    const fonts = Promise.all([numberFontLoaded, titleFontLoaded]);
+    const patience = new Promise((resolve) => setTimeout(resolve, 4000));
+    void Promise.race([fonts, patience]).then(() =>
+      requestAnimationFrame(() => loadReady(mode !== 'title' || tutorial !== null)),
+    );
+  }
   requestAnimationFrame(frame);
 }
+let firstFrame = false;
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) pause();
@@ -384,6 +407,7 @@ requestAnimationFrame(frame);
   cityLook,
   input,
   measureMusic,
+  renderEffect,
   /** the palette drift: `forceBlend('ink', 'jade', 0.5)` holds a blend, `forceBlend(null)` lets it run */
   palette: { drift, forceBlend, restart: () => restart() },
 };
@@ -433,8 +457,9 @@ async function openPanel(): Promise<void> {
   looks.add(cityLook, 'detail', 0, 1, 0.05).name('city detail (near faces)');
   looks.add(look, 'drift', 0, 0.3, 0.01);
   looks.add(look, 'driftSpeed', 0, 4, 0.1);
-  looks.add(look, 'staggerSpread', 0, 0.25, 0.005).name('stagger spread (s)');
+  looks.add(look, 'staggerSpread', 0, 0.6, 0.005).name('stagger spread (s)');
   looks.add(look, 'staggerEase', 5, 80, 1).name('stagger ease (spring)');
+  looks.add(look, 'peelTighten', 0, 1, 0.05).name('peel danger tighten');
   looks.add(look, 'timesPerRider', 0, 1, 1).name('times signs: 1 every rider, 0 lanes only');
   looks.add(look, 'timesSize', 0.1, 1, 0.02).name('times sign size (m)');
   looks.add(look, 'timesGlow', 0, 3, 0.05).name('times sign glow');
@@ -499,6 +524,9 @@ async function openPanel(): Promise<void> {
   cam.add(cinematic, 'wallStop', 0, 0.3, 0.005).name('wall hit-stop');
   cam.add(cinematic, 'orbitSpeed', 0, 1, 0.01);
   cam.add(cinematic, 'letterbox', 0, 0.25, 0.01);
+  cam.add(cinematic, 'sideIn', 0.2, 6, 0.1);
+  cam.add(cinematic, 'sideAngle', 0.3, 1.6, 0.05);
+  cam.add(cinematic, 'sideOut', 0.2, 2, 0.05);
 }
 if (location.hash === '#debug') void openPanel();
 window.addEventListener('keydown', (e) => {
