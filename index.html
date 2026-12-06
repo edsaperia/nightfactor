@@ -31,6 +31,12 @@
       #score .now { display: inline-block; transition: transform 0.18s ease-out; transform-origin: left center; }
       #score .now.pulse { transform: scale(1.25); transition: none; }
       #score .peak { font-size: 24px; opacity: 0.7; }
+      /* The tutorial's first card points at the score with a slow glow. */
+      #score.glow b { animation: score-glow 1.6s ease-in-out infinite; }
+      @keyframes score-glow {
+        0%, 100% { text-shadow: 0 0 8px rgba(0, 220, 255, 0.8); color: #fff; }
+        50% { text-shadow: 0 0 18px #ffe14d, 0 0 36px rgba(255, 225, 77, 0.75); color: #ffe14d; }
+      }
       /* Zen Dots is wide: on a phone the peak goes under the score, and the numbers size to the screen. */
       @media (max-width: 560px) {
         #score b { font-size: clamp(30px, 11vw, 46px); }
