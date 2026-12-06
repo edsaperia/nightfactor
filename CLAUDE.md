@@ -39,8 +39,12 @@ Names for the parts of the game, literal and stable, added as they are decided. 
 
 - **river crossing**: now and then the towers end and the road crosses a river on a bridge, 300 m bank to bank, the city thinning out over 160 m before the near quay and building up over 260 m after the far one; only on the stretch between a merge and the next fork, decided before any of it can be seen (drawing only; `src/render/rivers.ts`, `src/render/river.ts`, `look.rivers`, `?river=near`, PR #56).
 - **quay**: the walled bank at each end of a crossing's water, with a lit edge and bollard lights; the 40 m of bare ground beside it has no towers at all (`RIVER.bank`).
-- **bridge kinds**: *suspension* (two portal towers, main cables, hangers), *cable-stayed* (one H pylon, fans of stays), *arch* (three tied arches on piers); chosen per crossing from where it starts (`bridgeKind`).
-
+- **bridge kinds**: *suspension* (two portal towers, main cables, hangers), *cable-stayed* (one H pylon, fans of stays), *arch* (three tied arches on piers), *causeway* (the deck on low piers, nothing overhead), *truss* (an old through truss in four spans); chosen per crossing from where it starts (`bridgeKind`, `?bridge=`). A drawbridge whose jump is an invisible hump of road over the gap is for a later PR (Ed, 2026-12-06).
+- **sky**: everything behind the zeta range: each palette's own (Dusk to dawn the sunset, Ink and vermilion the afterglow, Moonlight and ice night, Paper lantern the lantern moon, Acid on graphite the aurora, Steel to ember the storm, Sodium and jade the crescent), blending with the palette drift; one draw call (drawing only; `src/render/sky.ts`, `src/render/skyLook.ts`, `look.sky`, `?sky=`, PR #59).
+- **Dirichlet galaxy**: the partial sums Σₙ₌₁ᴺ n^−(½ + it) at t = 1,000, N up to 1,500, drawn as a slowly turning galaxy of soft light in the night skies (`galaxyDensity` in `src/render/skyLook.ts`).
+- **sun streak**: the low sun's (or moon's) light running down the middle of the wet road towards you (in the road's reflection shader; `skyLight.uSkyStreak`).
+- **horizon rim**: the light from the horizon on the spires' flanks, the tower tops and the riders' shoulders (`skyLight.uSkyRim`, and one directional light while the sky is on).
+- **lightning**: in the storm sky, a forked bolt behind the range every 6 to 16 s; its **flash** lights the cloud and the haze over the city gently and leaves the spires dark, and **thunder** follows 0.8 to 2.4 s later (`Lightning` in `src/render/skyLook.ts`, `thunder` in `src/audio/sfx.ts`, `&strike=`).
 - **ceiling**: the highest score the game holds, 9,007,199,254,740,991 (2⁵³ − 1, `MAX_SCORE` in `src/sim/primes.ts`); a swipe up past it is refused (`blocked`, reason `ceiling`) and a bike whose jump would pass it rides over the ramp (PR #53).
 
 Camera (PR #14, `src/render/director.ts`):

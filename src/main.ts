@@ -11,11 +11,17 @@ import { drift, forceBlend, setPalette } from './render/colors';
 import { PaletteChooser, PALETTES, paletteById } from './render/palettes';
 import { look, View } from './render/view';
 import { BRIDGE_KINDS, RIVER, riverDebug, type BridgeKind } from './render/rivers';
+import { SKIES } from './render/skyLook';
 import { cinematic, smashWeight, type RigSettings } from './render/director';
 import { createState, placeRamp, placeWall, resetScore, step, STEP, type Fork, type SimState } from './sim/sim';
 import { tuning } from './sim/tuning';
 import { holdRoad, Tutorial } from './tutorial';
-import './render/titleFont';
+import { titleFontLoaded } from './render/titleFont';
+import { numberFontLoaded } from './render/font';
+import { loadingShowing, loadReady } from './loading';
+
+// Let the loading screen paint before the heavy work (building the city, compiling the shaders) holds the page.
+if (loadingShowing()) await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 
@@ -106,7 +112,7 @@ if (params.has('zeta')) look.zetaRange = Number(params.get('zeta')) || 0;
 // on), with the next fork moved beyond it.
 if (params.has('rivers')) look.rivers = Number(params.get('rivers')) || 0;
 const nearRiver = params.get('river') === 'near';
-// ?bridge=suspension (or cableStayed, arch) makes every crossing that kind of bridge.
+// ?bridge=suspension (or cableStayed, arch, causeway, truss) makes every crossing that kind of bridge.
 {
   const kind = params.get('bridge') as BridgeKind | null;
   if (kind && (BRIDGE_KINDS as readonly string[]).includes(kind)) riverDebug.kind = kind;
@@ -116,6 +122,10 @@ if (nearRiver) {
   if (state.fork) console.warn('?river=near: a fork is already coming; the crossing may run into it');
   else state.nextForkD = Math.max(state.nextForkD, end);
 }
+// ?sky=sunset (or night, storm, afterglow, aurora, lantern, crescent) shows that sky whatever the palette;
+// ?sky=0 (or any strength) sets look.sky, how strongly the sky is drawn. &strike=2 strikes lightning 2 s in.
+const skyParam = params.get('sky') ?? '';
+if (skyParam && !(skyParam in SKIES)) look.sky = Number(skyParam) || 0;
 const nearDrop = params.get('drop') === 'near' && setUpNearDrop(state);
 function setUpNearDrop(s: SimState): boolean {
   const road = s.road[s.road.length - 1];
@@ -154,7 +164,10 @@ function setUpNearDrop(s: SimState): boolean {
 const view = new View(canvas, tuning, state);
 if (nearDrop) view.forceDrop();
 if (nearRiver) view.forceRiver(state, 250);
+if (skyParam in SKIES) view.sky.preset = skyParam;
+if (params.has('strike')) setTimeout(() => view.sky.strike(), Number(params.get('strike')) * 1000 || 0);
 const audio = new GameAudio();
+view.sky.onThunder = (level) => audio.thunder(level);
 const hud = new Hud(
   audio.muted,
   (muted) => {
@@ -205,6 +218,8 @@ for (const [id, withTutorial] of [['play', false], ['learn', true]] as const) {
   button.addEventListener('click', () => leaveTitle(withTutorial));
 }
 window.addEventListener('keydown', (e) => {
+  // Not while the loading screen still covers the title card.
+  if (loadingShowing()) return;
   if (e.key === 'Enter' || e.key === ' ') leaveTitle(false);
   else if (e.key === 't' || e.key === 'T') leaveTitle(true);
 });
@@ -358,10 +373,22 @@ function frame(now: number): void {
   audio.update(state, tuning);
   // The palette drifts with play (a pinned palette stays put).
   drift.advance(gameDt, palettePinned ? 0 : look.paletteDrift, look.paletteStep);
-  view.render(state, acc / STEP, gameDt);
+  // Behind the loading screen, draw the first frame (it compiles the shaders) and then nothing more
+  // until the screen starts to fade, so the curve has the whole machine to itself.
+  if (!firstFrame || !loadingShowing()) view.render(state, acc / STEP, gameDt);
   hud.updateDial(state);
+  if (!firstFrame) {
+    // The first frame has compiled the shaders. Ready once the fonts are in too (or have taken too long).
+    firstFrame = true;
+    const fonts = Promise.all([numberFontLoaded, titleFontLoaded]);
+    const patience = new Promise((resolve) => setTimeout(resolve, 4000));
+    void Promise.race([fonts, patience]).then(() =>
+      requestAnimationFrame(() => loadReady(mode !== 'title' || tutorial !== null)),
+    );
+  }
   requestAnimationFrame(frame);
 }
+let firstFrame = false;
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) pause();
@@ -462,6 +489,9 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'drops', 0, 1, 0.05).name('drops (broken decks)');
   looks.add(look, 'zetaRange', 0, 1, 0.05).name('zeta range (sky)');
   looks.add(look, 'rivers', 0, 1, 0.05).name('rivers (bridge crossings)');
+  looks.add(look, 'sky', 0, 1, 0.05).name('sky (sun, moon, stars, storm)');
+  looks.add(view.sky, 'preset', ['', ...Object.keys(SKIES)]).name('sky: palette\'s own, or');
+  looks.add({ strike: () => view.sky.strike() }, 'strike').name('lightning strike');
   looks.add(look, 'wet', 0, 2, 0.05);
   looks.add(look, 'rush', 0, 3, 0.1);
   looks.add(look, 'fringe', 0, 4, 0.1);

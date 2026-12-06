@@ -19,6 +19,7 @@
 import * as THREE from 'three';
 import { makeRng, pick, rand, range, chance, int, type Rng } from '../sim/rng';
 import { applyBend } from './bend';
+import { skyLight } from './skyLight';
 import type { SignSet } from './signs';
 import { basePalette, hexNum, live, paletteMoved, quietly } from './colors';
 import { CITY_RIVER_GLSL, openFromStops, towerHash, towerScale } from './rivers';
@@ -389,7 +390,7 @@ class Layer {
     const own = { tCells: { value: cells ?? null }, uHasCells: { value: cells ? 1 : 0 } };
     mat.onBeforeCompile = (shader) => {
       applyBend(shader as never);
-      Object.assign(shader.uniforms, uniforms, cityPalette, own);
+      Object.assign(shader.uniforms, uniforms, cityPalette, own, skyLight);
       shader.vertexShader = shader.vertexShader
         .replace(
           '#include <color_vertex>',
@@ -446,6 +447,8 @@ class Layer {
           uniform float uHasCells;
           uniform sampler2D tCells;
           uniform mat3 uWinRemap[5];
+          uniform vec4 uSkyRim;
+          uniform vec3 uSkyLightView;
           #ifdef USE_MAP
           /** The facade at uv; a window lit in one of the palette's colours carried onto the live one. */
           vec4 cityTap(vec2 uv) {
@@ -511,6 +514,20 @@ class Layer {
             diffuseColor *= tex;
           }
           #endif`,
+        )
+        .replace(
+          '#include <opaque_fragment>',
+          `// Light from the horizon (src/render/sky.ts): it catches the roofs and grazes the faces running along
+          // the road, more of it higher up. Skipped while the sky is off.
+          if (uSkyRim.a > 0.0) {
+            vec3 skyN = normalize(cross(dFdx(vCityView), dFdy(vCityView)));
+            vec3 skyL = normalize(uSkyLightView);
+            float graze = (1.0 - abs(skyN.z)) * max(0.0, 0.35 + dot(skyN.xz, normalize(skyL.xz + vec2(0.0, -0.001))) * 0.65);
+            float roof = smoothstep(0.6, 0.9, skyN.y);
+            float high = smoothstep(14.0, 95.0, vCityView.y + 3.0);
+            outgoingLight += uSkyRim.rgb * uSkyRim.a * (graze * high * 0.16 + roof * 0.22);
+          }
+          #include <opaque_fragment>`,
         );
     };
     return mat;
