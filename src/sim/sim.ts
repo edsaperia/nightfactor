@@ -1376,8 +1376,8 @@ export interface Gate {
 function chooseGate(s: SimState, t: Tuning, d: number, prime: number, row: readonly Obstacle[]): Gate | null {
   if (!t.mixedWalls || !row.length) return null;
   // Owed a mixed wall `mixedWallShare` of a wall at a time; a wall that cannot be a fair mixed one leaves
-  // it owed, so the share holds over the run however often the gate would not have been fair.
-  s.mixedOwed += t.mixedWallShare;
+  // it owed (at most two, so they never come in a long run of mixed walls once the gate can be fair).
+  s.mixedOwed = Math.min(2, s.mixedOwed + t.mixedWallShare);
   if (s.mixedOwed < 1) return null;
   const road = roadAt(s, d);
   const lanes = road.right - road.left + 1;

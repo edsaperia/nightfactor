@@ -23,7 +23,7 @@ import { basePalette, live, liveColorVersion, livePrime, paletteMoved, primeTier
 import { withBend } from './bend';
 import { addRemap } from './remap';
 import { makeLabel, setHologram } from './labels';
-import { modelFor, SLOTS, TAG_COLS, TAG_ROWS, type Model, type Slot } from './obstacleModels';
+import { BUILDERS, modelFor, SLOTS, TAG_COLS, TAG_ROWS, type Model, type Slot } from './obstacleModels';
 import { cjkWorks } from './signs';
 import { makeGroundGlow } from './world';
 
@@ -726,7 +726,9 @@ float lightLevel(float b) {
   /** Whether an obstacle shows only its number, its model drawn by its other column (with `models`). */
   bare: (o: Obstacle) => boolean = () => false;
   /** The catalogue on the road (tuning.sizeClasses): each obstacle wears its variant, walls their barricades. */
-  variety = tuning.sizeClasses;
+  get variety(): boolean {
+    return tuning.sizeClasses;
+  }
   /** The smash walls on the road (the view hands the state's list over each frame), for their barricades' gates. */
   walls: readonly Wall[] = [];
   /** the ids on the road this frame (reused) */
@@ -751,7 +753,7 @@ float lightLevel(float b) {
       const model = this.models(o);
       if (this.bare(o)) this.unclothe(v, level, model.top);
       else this.wear(v, model, level);
-    } else if (this.variety) {
+    } else if (this.variety || !(v.kind in BUILDERS)) {
       const wall = o.wall === undefined ? undefined : this.walls.find((w) => w.id === o.wall);
       const dress = dressFor(o, v.pairHere, wall);
       v.small = dress.block;

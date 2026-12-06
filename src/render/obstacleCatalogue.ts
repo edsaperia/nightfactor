@@ -845,11 +845,38 @@ export function turnFor(angleClass: number, build: number): number {
 
 const models = new Map<string, Model>();
 
-/** The model of a variant's build for a class, built once and shared. */
+/** When each cached model was last asked for, counted in asks (see `evict`). */
+const lastAsked = new Map<string, number>();
+let asks = 0;
+/** At most this many variant models are kept; past it, ones not asked for in `STALE` asks are let go. */
+const KEEP = 90;
+const STALE = 200;
+
+/**
+ * Let go of models nobody has asked for in a long while (more than `STALE` asks, a couple of minutes of
+ * riding: anything on the road was asked for when it arrived, well within that), oldest first, until
+ * `KEEP` are left. Over a long run every variant would otherwise be built and kept, some 400,000
+ * triangles in all.
+ */
+function evict(): void {
+  if (models.size <= KEEP) return;
+  const old = [...lastAsked].filter(([, at]) => at < asks - STALE).sort((a, b) => a[1] - b[1]);
+  for (const [key] of old) {
+    if (models.size <= KEEP) break;
+    const m = models.get(key);
+    if (m) for (const g of [...Object.values(m.geos), m.flames]) g?.dispose();
+    models.delete(key);
+    lastAsked.delete(key);
+  }
+}
+
+/** The model of a variant's build for a class, built once and shared (and let go once long unused). */
 export function variantModel(variant: Variant, build: number, cls: SizeClass): Model {
   const key = `${variant.id}:${build}:${cls}`;
+  lastAsked.set(key, ++asks);
   let model = models.get(key);
   if (model) return model;
+  evict();
   let seed = 0;
   for (const ch of key) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
   const k = new Kit(seed);

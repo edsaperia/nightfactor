@@ -11,7 +11,7 @@ import { drift, forceBlend, setPalette } from './render/colors';
 import { PaletteChooser, PALETTES, paletteById } from './render/palettes';
 import { look, View } from './render/view';
 import { cinematic, smashWeight, type RigSettings } from './render/director';
-import { createState, placeRamp, placeWall, resetScore, step, STEP, type Fork, type SimState } from './sim/sim';
+import { createState, placeRamp, placeWall, resetScore, roadAt, step, STEP, type Fork, type SimState } from './sim/sim';
 import { tuning } from './sim/tuning';
 import { holdRoad, Tutorial } from './tutorial';
 import { titleFontLoaded } from './render/titleFont';
@@ -89,11 +89,18 @@ if (params.get('ramp') === 'often') {
   state.nextRampD = Math.min(state.nextRampD, state.dist + 400);
 }
 if (params.get('ramp') === 'near') placeRamp(state, state.lead, state.dist + 150, tuning);
-// ?wall=near stands a smash wall of 2s across the road 150 m ahead (?wall=near3 or near5 for 3s or 5s);
+// ?wall=near stands a smash wall of 2s across the road 150 m ahead (?wall=near3 or near5 for 3s or 5s;
+// ?wall=mixed a mixed one, round a gate);
 // ?wall=often brings one every 4 to 6 rows.
 {
   const wall = params.get('wall') ?? '';
   if (wall.startsWith('near')) placeWall(state, state.dist + 150, Number(wall.slice(4)) || 2, tuning);
+  // ?wall=mixed: a mixed wall of 2s 150 m ahead, big pieces round a gate two lanes wide in front of the bikes.
+  if (wall === 'mixed') {
+    const road = roadAt(state, state.dist + 150);
+    const left = Math.max(road.left, Math.min(road.right - 1, state.lead));
+    placeWall(state, state.dist + 150, 2, tuning, { left, right: left + 1, levels: [17, 37, 19, 41] });
+  }
   if (wall === 'often') {
     tuning.wallFirstRow = 2;
     tuning.wallFirstSpread = 0;
@@ -439,6 +446,11 @@ async function openPanel(): Promise<void> {
   rules.add(tuning, 'ramps').name('jump ramps');
   rules.add(tuning, 'rampsNeedPrimes').name('ramps need primes');
   rules.add(tuning, 'smashWalls').name('smash walls');
+  rules.add(tuning, 'sizeClasses').name('size classes');
+  rules.add(tuning, 'twoLane').name('two-lane obstacles');
+  rules.add(tuning, 'twoLaneChance', 0, 1, 0.05).name('two-lane chance');
+  rules.add(tuning, 'mixedWalls').name('mixed walls');
+  rules.add(tuning, 'mixedWallShare', 0, 1, 0.05).name('mixed wall share');
   rules.add(tuning, 'wallGapMin', 2, 100, 1);
   rules.add(tuning, 'wallGapMax', 2, 100, 1);
   rules.add(tuning, 'rampMinGap', 100, 4000, 50);
