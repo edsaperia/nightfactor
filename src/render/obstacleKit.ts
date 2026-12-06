@@ -233,13 +233,14 @@ const ARCH = new THREE.CylinderGeometry(0.5, 0.5, 1, 16, 1, false, -Math.PI / 2,
 /** The drawing's scale at the full hazard look: up and (for narrow things) across 1.625, along the road 1.25. */
 const DRAWN_Y = 1.625;
 const DRAWN_Z = 1.25;
-/** How far from its lane's centre a drawing may reach, metres (PR #29: up to 5% out of a 2.4 m lane). */
+/** How far from its lane's centre a drawing may reach across, metres (PR #29: up to 5% out of a 2.4 m lane). */
 const DRAWN_HALF_WIDTH = 1.26;
 
 /**
  * A car turned on the road by `skew` radians: skewed across its lane, half-turned, nose-in. The turn is
- * a true one once drawn (made in the drawn proportions, not the model's), and the car is shrunk just
- * enough that it stays inside its box along the road and within the lane's drawing allowance across.
+ * a true one once drawn (made in the drawn proportions, not the model's). Across the road a turned car
+ * keeps its size and may reach into the next lane (Ed's call); it is shrunk only as far as it must be to
+ * stay inside its box along the road.
  * Returns its top.
  */
 export function skewed(k: Kit, s: CarSpec, pose: Pose, skew: number, box: { L: number; W: number }): number {
@@ -248,7 +249,9 @@ export function skewed(k: Kit, s: CarSpec, pose: Pose, skew: number, box: { L: n
   const wd = (pose === 'side' ? s.height : s.width) * sx;
   const c = Math.abs(Math.cos(skew));
   const n = Math.abs(Math.sin(skew));
-  const f = Math.min(1, (2 * DRAWN_HALF_WIDTH * 0.98) / (ld * n + wd * c), (2 * box.L * DRAWN_Z) / (ld * c + wd * n));
+  // Across, a turned car keeps its size and may reach into the next lane (Ed, 2026-12-06: drawing only, the
+  // hit-box stays in its lane); along the road it still stays inside its box.
+  const f = Math.min(1, (2 * box.L * DRAWN_Z) / (ld * c + wd * n));
   const S = new THREE.Matrix4().makeScale(sx, DRAWN_Y, DRAWN_Z);
   const m = new THREE.Matrix4().copy(S).invert().multiply(new THREE.Matrix4().makeRotationY(skew)).multiply(new THREE.Matrix4().makeScale(f, f, f)).multiply(S);
   let top = 0;
