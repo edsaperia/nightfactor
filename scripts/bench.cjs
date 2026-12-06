@@ -138,10 +138,15 @@ function harness() {
       for (const t of due) t.fn();
     }
   };
+  // The loading screen (index.html, src/loading.ts) runs on the browser's own clock, which the harness cannot hold,
+  // and the game waits for an animation frame behind it before starting: skipped, so the game starts at once.
+  // The page's own script cannot replace this (the assignment quietly fails), so the game never sees it showing.
+  Object.defineProperty(window, 'nfLoad', { value: { ready() {}, showing: () => false, probe() {} }, writable: false, configurable: false });
   // Page text fades on the browser's own clock, which the harness cannot hold: no fades (the same for every build).
   document.addEventListener('DOMContentLoaded', () => {
+    document.documentElement.classList.remove('nf-loading');
     const style = document.createElement('style');
-    style.textContent = '*, *::before, *::after { transition: none !important; animation: none !important; }';
+    style.textContent = '#loader { display: none !important; } *, *::before, *::after { transition: none !important; animation: none !important; }';
     document.head.appendChild(style);
   });
   const H = (window.__bench = {
