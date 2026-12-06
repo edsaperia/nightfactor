@@ -8,7 +8,7 @@ import { Hud } from './hud';
 import { attachKeyboard, attachSwipe, IntentQueue } from './input/input';
 import { bikeDetail } from './render/bike';
 import { cityLook } from './render/city';
-import { drift, forceBlend, setPalette } from './render/colors';
+import { drift, forceBlend, paletteBlend, setPalette } from './render/colors';
 import { PaletteChooser, PALETTES, paletteById } from './render/palettes';
 import { look, View } from './render/view';
 import { BRIDGE_KINDS, RIVER, riverDebug, type BridgeKind } from './render/rivers';
@@ -22,7 +22,8 @@ import { titleFontLoaded } from './render/titleFont';
 import { numberFontLoaded } from './render/font';
 import { loadingShowing, loadReady } from './loading';
 import { PauseScene } from './render/pauseScene';
-import { whereLine } from './debugLine';
+import { changedSettings, debugLines, snapshotSettings } from './debugLine';
+import { decodeReplay, encodeReplay, Recorder, Replayer, startPlay, stateCheck, type Replay } from './replay';
 
 // Let the loading screen paint before the heavy work (building the city, compiling the shaders) holds the page.
 if (loadingShowing()) await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
@@ -54,6 +55,20 @@ const newSeed = () => Math.floor(Math.random() * 100000);
 // score, ?lanes=7 sets the road width, ?skip=200 starts 200 m down the road,
 // ?quality=3 pins the graphics quality (0-3) and stops it adjusting itself.
 const params = new URLSearchParams(location.search);
+// The settings as the build has them, before the address changes any: the pause screen lists what differs.
+const defaults = { tuning: snapshotSettings(tuning), look: snapshotSettings(look), cinematic: snapshotSettings(cinematic) };
+// ?replay=CODE (from the pause screen's debug text, src/replay.ts) replays a run to the step it was paused on,
+// and pauses there. It sets the seed, starting number and lanes itself.
+let replay: Replay | null = null;
+if (params.has('replay')) {
+  try {
+    replay = decodeReplay(params.get('replay')!);
+    tuning.startScore = replay.startScore;
+    tuning.laneCount = replay.laneCount;
+  } catch (err) {
+    report(`?replay: ${(err as Error).message}`);
+  }
+}
 if (Number(params.get('score')) >= 2) tuning.startScore = Number(params.get('score'));
 if (Number(params.get('lanes')) >= 1) tuning.laneCount = Math.floor(Number(params.get('lanes')));
 
@@ -78,7 +93,20 @@ setPalette(look.palette);
   if (paletteById(a) && paletteById(b)) forceBlend(a, b, Number(w) || 0);
 }
 
-let state: SimState = createState(Number(params.get('seed')) || newSeed(), tuning);
+let state: SimState = createState(replay ? replay.seed : Number(params.get('seed')) || newSeed(), tuning);
+/** The run so far, for the pause screen's replay code. */
+let recorder = new Recorder(state.seed, tuning.startScore, tuning.laneCount);
+// Switches that change the road or the rules' settings cannot be replayed from the code alone.
+for (const k of ['skip', 'ramp', 'wall', 'drop', 'river']) if (params.has(k)) recorder.spoil(`?${k}`);
+/** A replay being played: quietly up to its last two seconds, which then play on screen before it pauses. */
+let replaying: Replayer | null = null;
+if (replay) {
+  replaying = new Replayer(replay, tuning, state);
+  recorder.title = replay.title;
+  recorder.holdSteps = replay.holdSteps;
+  const quiet = Math.min(replay.steps - 1, Math.max(replay.steps - 120, replay.title ? replay.holdSteps + 1 : 0));
+  while (replaying.done < quiet) recorder.step(replaying.stepOnce().intents);
+}
 const skip = Number(params.get('skip')) || 0;
 for (let i = 0; state.dist < skip && i < 100000; i++) {
   // Clear the way while skipping, so the run arrives intact.
@@ -178,6 +206,8 @@ function setUpNearDrop(s: SimState): boolean {
   return true;
 }
 const view = new View(canvas, tuning, state);
+// A replay's palette drift: as far on as the steps replayed quietly (a pinned palette stays put).
+if (replaying) drift.advance(replaying.done * STEP, palettePinned ? 0 : look.paletteDrift, look.paletteStep);
 // ?zetat=1000 starts the zeta range in the sky that far up the strip (t = 1,000, about three hours' riding at 40 m/s), drawing only.
 if (params.has('zetat')) view.zeta.startAt(Number(params.get('zetat')) || 0);
 if (nearDrop) view.forceDrop();
@@ -220,7 +250,7 @@ attachSwipe(input, canvas);
 // Play or Tutorial is chosen, then the same ride simply carries on.
 // (The development switches in the address skip it.)
 let mode: 'title' | 'tutorial' | 'play' =
-  ['seed', 'score', 'skip', 'lanes', 'quality', 'notitle', 'slow'].some((k) => params.has(k)) ? 'play' : 'title';
+  ['seed', 'score', 'skip', 'lanes', 'quality', 'notitle', 'slow', 'replay'].some((k) => params.has(k)) ? 'play' : 'title';
 if (params.has('tutorial')) mode = 'title';
 let tutorial: Tutorial | null = null;
 /** The game proper begins here, wherever along the road the bikes have got to. */
@@ -228,9 +258,8 @@ function beginRun(announce: boolean): void {
   mode = 'play';
   tutorial = null;
   // The first obstacles appear out of the haze, well ahead.
-  state.nextRowD = state.dist + 250;
-  state.nextForkD = state.dist + tuning.firstForkDist;
-  state.nextRampD = state.dist + tuning.rampFirstDist;
+  startPlay(state, tuning);
+  recorder.beginPlay();
   if (announce) hud.showStart();
 }
 function leaveTitle(withTutorial: boolean): void {
@@ -238,6 +267,7 @@ function leaveTitle(withTutorial: boolean): void {
   input.drain();
   hud.hideTitle();
   if (withTutorial) {
+    recorder.spoil('tutorial');
     mode = 'tutorial';
     tutorial = new Tutorial(hud, state, tuning);
   } else beginRun(true);
@@ -286,7 +316,7 @@ function pause(): void {
     }
   }
   hud.showPaused(true, state.peak, posed);
-  hud.setWhere(whereLine(state, mode, tutorial?.stage ?? null));
+  hud.setWhere(whereText(), recorder.inputs.length > 250);
   audio.setPaused(true);
   posedPause = posed;
 }
@@ -331,6 +361,8 @@ function restart(): void {
   // No palette jump (Ed, 2026-12-06): a pinned palette is applied, otherwise the drift carries on where it is.
   if (palettePinned) setPalette(look.palette);
   state = createState(newSeed(), tuning);
+  recorder = new Recorder(state.seed, tuning.startScore, tuning.laneCount);
+  replaying = null;
   view.reset(state);
   audio.restart();
   slowMo = 0;
@@ -390,7 +422,11 @@ function frame(now: number): void {
   while (acc >= STEP) {
     if (mode !== 'play') holdRoad(state, tuning);
     if (mode === 'title') input.drain();
-    const events = step(state, input.drain(), tuning);
+    // A replay feeds its own inputs (the player's wait until it pauses); either way the run is recorded.
+    const intents = replaying ? replaying.take() : input.drain();
+    if (replaying) input.drain();
+    recorder.step(intents);
+    const events = step(state, intents, tuning);
     if (tutorial && tutorial.update(state, events) && state.alive) {
       // The run proper starts from scratch: back to the starting number, nothing banked.
       events.push(...resetScore(state, tuning));
@@ -433,6 +469,14 @@ function frame(now: number): void {
       }
     }
     acc -= STEP;
+    if (replaying?.finished) {
+      // The replay has reached the step it was paused on: pause there, as it was.
+      replayCheck = stateCheck(state) === replaying.replay.check;
+      replaying = null;
+      acc = 0;
+      replayArrived = true;
+      break;
+    }
     if (freeze > 0) break;
   }
   hud.update(state, mode === 'play');
@@ -443,6 +487,11 @@ function frame(now: number): void {
   // until the screen starts to fade, so the curve has the whole machine to itself.
   if (!firstFrame || !loadingShowing()) view.render(state, acc / STEP, gameDt);
   hud.updateDial(state);
+  frames.note(now);
+  if (replayArrived) {
+    replayArrived = false;
+    pause();
+  }
   if (!firstFrame) {
     // The first frame has compiled the shaders. Ready once the fonts are in too (or have taken too long).
     firstFrame = true;
@@ -455,6 +504,83 @@ function frame(now: number): void {
   requestAnimationFrame(frame);
 }
 let firstFrame = false;
+/** After a ?replay=: whether the state it arrived at matched the recorded one (null: no replay). */
+let replayCheck: boolean | null = null;
+let replayArrived = false;
+
+/** Frame times over the last few seconds of play, for the pause screen (a ring of 240; nothing allocated). */
+const frames = {
+  times: new Float64Array(240),
+  n: 0,
+  prev: 0,
+  note(now: number): void {
+    if (this.prev && now - this.prev < 1000) this.times[this.n++ % this.times.length] = now - this.prev;
+    this.prev = now;
+  },
+  /** frames a second, and the longest frame (ms), over the ring */
+  read(): { fps: number; worstMs: number } {
+    const count = Math.min(this.n, this.times.length);
+    let sum = 0;
+    let worst = 0;
+    for (let i = 0; i < count; i++) {
+      sum += this.times[i];
+      worst = Math.max(worst, this.times[i]);
+    }
+    return { fps: sum > 0 ? (1000 * count) / sum : 0, worstMs: worst };
+  },
+};
+
+/** The graphics chip, as the browser names it (once). */
+let gpuName: string | null = null;
+function gpu(): string {
+  if (gpuName !== null) return gpuName;
+  try {
+    const gl = view.renderer.getContext();
+    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    const name = String(info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+    gpuName = name.replace(/^ANGLE \((.*)\)$/, '$1').replace(/\s*\(0x[0-9a-f]+\)/gi, '').replace(/Direct3D11.*$/, '').replace(/^Google, /, '').slice(0, 44);
+  } catch {
+    gpuName = '?';
+  }
+  return gpuName;
+}
+
+/** The longest replay code the pause screen shows, in characters (longer codes are in the console). */
+const REPLAY_SHOWN = 1500;
+/** The replay code of the run so far, or why there is none. */
+function replayCode(): { code: string; inputs: number } | { off: string; code?: string } {
+  const changed = changedSettings('', defaults.tuning, tuning, ['startScore', 'laneCount']);
+  if (recorder.spoilt) return { off: recorder.spoilt };
+  if (changed.length) return { off: `rules changed:${changed.join(',')}` };
+  const r = recorder.replay(state);
+  const code = encodeReplay(r, ' ');
+  // Past about ten minutes of play the code is too long to read off a screenshot.
+  if (code.length > REPLAY_SHOWN * 1.2) return { off: `run too long to show: ${r.inputs.length} inputs, ${code.replace(/ /g, '').length} characters`, code };
+  return { code, inputs: r.inputs.length };
+}
+
+/** The pause screen's debug text (src/debugLine.ts). */
+function whereText(): string {
+  const blend = paletteBlend();
+  const lanes = state.corridorRight - state.corridorLeft + 1;
+  const near = `?seed=${state.seed}&skip=${Math.floor(state.dist)}&score=${state.score}&lanes=${lanes}&palette=${blend.w > 0.5 ? blend.to.id : blend.from.id}`;
+  let camera;
+  try {
+    camera = view.cameraReport(state);
+  } catch {
+    camera = undefined;
+  }
+  return debugLines(state, {
+    mode, tutorialStage: tutorial?.stage ?? null, camera, follow: cinematic.follow, quality: look.quality,
+    pixelRatio: view.renderer.getPixelRatio(), gpu: gpu(), ...frames.read(), crossings: view.riverCrossings,
+    changed: [
+      ...changedSettings('look', defaults.look, look, ['quality', 'palette']),
+      ...changedSettings('cinematic', defaults.cinematic, cinematic),
+      ...changedSettings('tuning', defaults.tuning, tuning),
+    ],
+    replay: replayCode(), near, replayCheck,
+  }).join('\n');
+}
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) pause();
@@ -464,7 +590,7 @@ document.addEventListener('visibilitychange', () => {
 
 if (mode === 'play') {
   hud.hideTitle();
-  hud.showStart();
+  if (!replaying) hud.showStart();
 }
 requestAnimationFrame(frame);
 
@@ -488,6 +614,15 @@ requestAnimationFrame(frame);
     return pauseScene;
   },
   resume: () => resume(),
+  /** the replay code of the run so far (src/replay.ts), and the address that replays it */
+  get replay() {
+    const r = replayCode();
+    return r.code ? `${location.origin}${location.pathname}?replay=${r.code.replace(/ /g, '-')}` : (r as { off: string }).off;
+  },
+  /** the pause screen's debug text */
+  get where() {
+    return whereText();
+  },
   /** the tutorial's stage, or null when it is not running */
   get tutorial() {
     return tutorial?.stage ?? null;
