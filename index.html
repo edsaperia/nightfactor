@@ -123,8 +123,9 @@
       #paused .peak { position: relative; max-width: 100%; text-shadow: 0 0 10px #000, 0 0 3px #000; }
       #paused .peak .label { display: block; font-size: 11px; letter-spacing: 0.34em; text-indent: 0.34em; text-transform: uppercase; color: #cfeaff; }
       #paused .peak .eq {
-        display: block; margin-top: 4px; font-weight: 400; line-height: 1.12; color: #fff; white-space: nowrap;
-        text-shadow: 0 0 14px var(--glow, #01cdfe), 0 0 3px #000;
+        /* In the palette's accent, as the score is in play (Ed, 2026-12-06). */
+        display: block; margin-top: 4px; font-weight: 400; line-height: 1.12; color: rgb(var(--accent-rgb, 255, 255, 255)); white-space: nowrap;
+        text-shadow: 0 0 14px rgba(var(--accent-rgb, 1, 205, 254), 0.8), 0 0 3px #000;
       }
       #paused p { margin: 10px 0 0; font-size: 12px; line-height: 2.1; letter-spacing: 0.22em; text-indent: 0.22em; text-transform: uppercase; text-shadow: 0 0 8px #000, 0 0 3px #000; }
       /* The debug line (src/debugLine.ts): where you are in the game, small text in the corner, nothing behind it. */
