@@ -30,7 +30,7 @@ const BEACON_FAR = 150;
 const BEACON_STEP = 12;
 /** The sign gantry stands this far before the edge, or nearer if the fork is nearer. */
 const SIGN_BEFORE = 110;
-const GANTRY_HEIGHT = 6.8;
+const GANTRY_HEIGHT = 9.5;
 /** how far the deck reaches past the outermost lanes, to its barriers */
 const SHOULDER = 0.7;
 
