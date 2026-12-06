@@ -32,7 +32,8 @@ const SCENES = [
   { name: 'slide', query: 'score=999999999999999&palette=ink', keys: { 90: 'ArrowUp' }, shots: [{ f: 89 }, { f: 91, hold: 150 }, { f: 130 }], noSkip: true },
   { name: 'tutorial', query: 'tutorial&palette=ink', shots: [{ f: 60 }, { f: 400 }], raw: true, keepRoad: true },
   { name: 'title', query: 'palette=ink', shots: [{ f: 30 }], raw: true, keepRoad: true },
-  { name: 'hint', query: 'palette=ink', keys: { 10: 'Enter' }, shots: [{ f: 60 }], raw: true, keepRoad: true },
+  // Play from the title card: the opening hint, with the dial above it.
+  { name: 'hint', query: 'palette=ink', keys: { 20: 'Enter' }, shots: [{ f: 70 }], raw: true, keepRoad: true },
   { name: 'wipeout', query: 'score=30&palette=ink', crash: 40, shots: [{ f: 90 }, { f: 200 }, { f: 250 }, { f: 300 }] },
 ];
 
@@ -83,6 +84,14 @@ async function main() {
         });
         if (up) break;
       }
+      // The loading screen's curve runs in a worker on the real clock, not the harness's: take it down at
+      // once, so every scene starts in the game (or on the title card) whatever the machine's speed.
+      await page.evaluate(() => {
+        if (window.nfLoad) window.nfLoad.showing = () => false;
+        const loader = document.getElementById('loader');
+        if (loader) loader.style.display = 'none';
+        document.documentElement.classList.remove('nf-loading', 'nf-card');
+      });
       await page.evaluate(() => document.fonts.ready);
       await page.evaluate(() => { window.__bench.sync = () => {}; });
       const client = await context.newCDPSession(page);
