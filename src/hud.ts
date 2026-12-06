@@ -50,8 +50,8 @@ export class Hud {
     }
     // Touch screens have no Esc key: tell them to tap.
     const touch = window.matchMedia?.('(pointer: coarse)').matches;
-    this.pausedCard.querySelector('.card p')!.textContent = touch ? 'Tap to resume' : 'Esc to resume';
-    this.pausedCard.querySelector('.hint')!.textContent = touch ? 'Paused \u00b7 tap to resume' : 'Paused \u00b7 Esc to resume';
+    this.pausedCard.querySelector('.card p')!.textContent = touch ? 'Tap to resume' : 'Space or Esc to resume';
+    this.pausedCard.querySelector('.hint')!.textContent = touch ? 'Paused \u00b7 tap to resume' : 'Paused \u00b7 Space or Esc to resume';
     this.mute.classList.toggle('off', muted);
     this.mute.addEventListener('pointerdown', (e) => e.stopPropagation());
     this.mute.addEventListener('click', () => {
