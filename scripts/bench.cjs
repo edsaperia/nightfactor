@@ -481,9 +481,11 @@ async function main() {
   page.on('console', (m) => { if (m.type() === 'error') problems.push(m.text()); });
   if (o.fps) await page.addInitScript((fps) => { window.__benchFps = fps; }, o.fps);
   await page.addInitScript(harness);
-  const q = `seed=3&score=30&skip=800${o.auto ? '' : '&quality=3'}${o.query ? `&${o.query}` : ''}`;
+  // A --query that gives its own skip= replaces the usual 800 m (the first value of a parameter wins).
+  const skip = /(^|&)skip=/.test(o.query) ? '' : '&skip=800';
+  const q = `seed=3&score=30${skip}${o.auto ? '' : '&quality=3'}${o.query ? `&${o.query}` : ''}`;
   await page.goto(`http://127.0.0.1:${port}/index.html?${q}`);
-  await page.waitForFunction(() => window.battlebike && window.battlebike.view, null, { timeout: 120000 });
+  await page.waitForFunction(() => window.battlebike && window.battlebike.view);
   // Fonts settle before the first frame, so text is drawn the same every time.
   await page.evaluate(() => document.fonts.ready);
   await page.evaluate(instrument, o.passes);
