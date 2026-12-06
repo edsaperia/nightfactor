@@ -817,7 +817,7 @@ export class World {
 
     // River crossings: made last (and quietly), hidden until one is in view.
     this.rivers = new Rivers(this.roadHalfWidth, tints, this.wet);
-    this.rivers.waterMesh.layers.set(NO_REFLECT);
+    for (const o of this.rivers.noReflect) o.layers.set(NO_REFLECT);
     this.group.add(this.rivers.group);
   }
 

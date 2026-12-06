@@ -30,6 +30,8 @@ type V3 = [number, number, number];
 /** Pieces of one bridge, by material, before merging. */
 class Parts {
   structure: THREE.BufferGeometry[] = [];
+  /** structure below the road surface (deck, piers, legs under the deck): left out of the wet-road reflection, which mirrors the road plane */
+  under: THREE.BufferGeometry[] = [];
   lights: THREE.BufferGeometry[] = [];
   beacons: THREE.BufferGeometry[] = [];
 
@@ -79,10 +81,11 @@ function merged(list: THREE.BufferGeometry[]): THREE.BufferGeometry | null {
  */
 function deck(P: Parts, W: number, L: number, r: Rng): void {
   const x = W + 2.4;
-  P.box(P.structure, -x, x, -2.8, -0.12, 0, -L);
+  P.box(P.under, -x, x, -2.8, -0.12, 0, -L);
   for (const s of [-1, 1]) {
     // Fascia and its light strip, a few segments dead.
-    P.box(P.structure, s * x - 0.3, s * x + 0.3, -2.8, 0.9, 0, -L);
+    P.box(P.under, s * x - 0.3, s * x + 0.3, -2.8, 0, 0, -L);
+    P.box(P.structure, s * x - 0.3, s * x + 0.3, 0, 0.9, 0, -L);
     for (let z = 0; z > -L; z -= 20) if (!chance(r, 0.1)) P.box(P.lights, s * (x + 0.32) - 0.04, s * (x + 0.32) + 0.04, -1.2, -1.0, z, Math.max(-L, z - 20));
   }
 }
@@ -96,7 +99,7 @@ function suspension(P: Parts, W: number, L: number, r: Rng): void {
     for (const s of [-1, 1]) {
       const x = s * legX;
       // A leg tapering a little as it rises, from below the water.
-      P.box(P.structure, x - 2.2, x + 2.2, -DEEP, 0, tz + 2.8, tz - 2.8);
+      P.box(P.under, x - 2.2, x + 2.2, -DEEP, 0, tz + 2.8, tz - 2.8);
       P.box(P.structure, x - 1.8, x + 1.8, 0, top * 0.55, tz + 2.3, tz - 2.3);
       P.box(P.structure, x - 1.4, x + 1.4, top * 0.55, top + 2, tz + 1.8, tz - 1.8);
       // Light strips up the face towards the road, some dead.
@@ -139,7 +142,7 @@ function suspension(P: Parts, W: number, L: number, r: Rng): void {
     }
     P.rope(pts, 0.8, r, 0.16);
     // Anchor blocks on the quays.
-    for (const z of [from, to]) P.box(P.structure, x - 3, x + 3, -6, 3, z + 4, z - 4);
+    for (const z of [from, to]) P.box(P.structure, x - 3, x + 3, 0, 3, z + 4, z - 4);
     // Hangers every 9 m, from the deck's edge up to the cable.
     for (let z = -6; z > -L + 6; z -= 9) {
       if (Math.abs(z - towers[0]) < 4 || Math.abs(z - towers[1]) < 4) continue;
@@ -156,7 +159,7 @@ function cableStayed(P: Parts, W: number, L: number, r: Rng): void {
   for (const s of [-1, 1]) {
     const x = s * legX;
     // Legs lean in a touch towards the top.
-    P.beam(P.structure, [x, -DEEP, pz], [x, 0, pz], 5.5);
+    P.beam(P.under, [x, -DEEP, pz], [x, 0, pz], 5.5);
     P.beam(P.structure, [x, 0, pz], [x - s * 1.5, top, pz], 4.2);
     if (!chance(r, 0.15)) P.beam(P.lights, [x - s * 2.15, 4, pz + 1.2], [x - s * 3.4, top - 4, pz + 1.2], 0.14);
     P.box(P.beacons, x - s * 1.5 - 0.5, x - s * 1.5 + 0.5, top + 2, top + 2.9, pz + 0.5, pz - 0.5);
@@ -183,7 +186,7 @@ function cableStayed(P: Parts, W: number, L: number, r: Rng): void {
     }
   }
   // Piers under the deck at the quarter points.
-  for (const z of [-L / 4, (-3 * L) / 4]) P.box(P.structure, -W - 1, W + 1, -DEEP, -2.8, z + 3, z - 3);
+  for (const z of [-L / 4, (-3 * L) / 4]) P.box(P.under, -W - 1, W + 1, -DEEP, -2.8, z + 3, z - 3);
 }
 
 /** Three tied steel arches end to end, their ribs lit along the top, hangers down to the deck, piers between them. */
@@ -224,7 +227,7 @@ function arches(P: Parts, W: number, L: number, r: Rng): void {
   // Piers where the arches meet, and at each end, down into the water.
   for (let k = 0; k <= spans; k++) {
     const z = -k * span;
-    P.box(P.structure, -ribX - 2.2, ribX + 2.2, -DEEP, -2.8, z + 3.5, z - 3.5);
+    P.box(P.under, -ribX - 2.2, ribX + 2.2, -DEEP, -2.8, z + 3.5, z - 3.5);
     if (!chance(r, 0.2)) P.box(P.lights, -ribX - 2.3, ribX + 2.3, -3.6, -3.4, z + 3.6, z + 3.4);
   }
 }
@@ -288,6 +291,12 @@ export class Rivers {
   private beaconMat: THREE.MeshBasicMaterial;
   private time = { value: 0 };
   private waterColors = { deep: new THREE.Color(), sky: new THREE.Color() };
+  /**
+   * What must stay out of the wet-road reflection (the world puts these on its NO_REFLECT layer): the water,
+   * the quays and everything of the bridges below the road surface. The reflection mirrors the road plane,
+   * so anything below it would be mirrored up over the road.
+   */
+  readonly noReflect: THREE.Object3D[] = [];
 
   constructor(
     roadHalfWidth: number,
@@ -308,10 +317,11 @@ export class Rivers {
         const lightMat = new THREE.MeshBasicMaterial();
         tints.add(lightMat.color, live.neon[NEON_OF[kind]].color, 1.15);
         const g = new THREE.Group();
-        for (const [list, mat] of [[P.structure, steel], [P.lights, lightMat], [P.beacons, beaconMat]] as const) {
+        for (const [list, mat] of [[P.structure, steel], [P.under, steel], [P.lights, lightMat], [P.beacons, beaconMat]] as const) {
           const geo = merged(list);
           if (!geo) continue;
           const mesh = new THREE.Mesh(geo, mat);
+          if (list === P.under) this.noReflect.push(mesh);
           // Moved and squashed as one piece; its bounds would be wrong as it rises out of the haze.
           mesh.frustumCulled = false;
           g.add(mesh);
@@ -353,17 +363,13 @@ export class Rivers {
       quays.visible = false;
       return { bridges, water, quays, beaconMat };
     });
+    this.noReflect.push(made.water, ...made.quays.children);
     this.bridges = made.bridges;
     this.water = made.water;
     this.quays = made.quays;
     this.beaconMat = made.beaconMat;
     for (const g of this.bridges.values()) this.group.add(g);
     this.group.add(this.water, this.quays);
-  }
-
-  /** NO_REFLECT is set by the world on the water (it is a mirror itself). */
-  get waterMesh(): THREE.Mesh {
-    return this.water;
   }
 
   /** The crossing in view (or the next one coming), if any. */

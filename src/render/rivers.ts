@@ -29,19 +29,19 @@ export const RIVER = {
   window: 1000,
   phase: 3000,
   share: 1,
-  /** metres of bridge, bank to bank: 8 s at 40 m/s, 5.3 s at 60, 11 s on 2 (28 m/s) */
-  length: 320,
+  /** metres of bridge, bank to bank: 7.5 s at 40 m/s, 5 s at 60, 11 s on 2 (28 m/s) */
+  length: 300,
   /** metres of bare quay either side of the water, where the city is wholly gone */
-  bank: 18,
-  /** metres before the near quay over which the city thins out, and after the far quay over which it builds up again */
+  bank: 40,
+  /** metres before the near quay over which the city thins out, and after the far quay over which it builds up again (longer, so the far bank falls back) */
   approach: 160,
-  exit: 160,
+  exit: 260,
   /** the farthest ahead any tower rises into view, metres (the end of the middle row's rise in city.ts) */
   look: 560,
   /** metres kept between a merge and the city starting to thin */
   mergeClear: 60,
   /** metres kept between the city having built up again and the next fork */
-  forkClear: 120,
+  forkClear: 80,
   /** metres from the ground down to the water */
   depth: 11,
 };
