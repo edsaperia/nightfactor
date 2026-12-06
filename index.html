@@ -408,6 +408,8 @@
         }
 
         var root = document.getElementById('loader'), cv = root.querySelector('canvas');
+        // Scripts that drive the game on their own clock (scripts/bench.cjs) skip the loading screen entirely.
+        if (window.__noLoader) { root.style.display = 'none'; return; }
         var html = document.documentElement, done = false, gone = false, quick = false, post;
         html.classList.add('nf-loading'); // holds the title card below the screen (the CSS above)
         // The handover: the title card slides up from the bottom over the curve (cardFirst), then the
