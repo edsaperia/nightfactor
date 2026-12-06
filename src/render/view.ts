@@ -2,6 +2,7 @@
  * Draws the simulation. It reads the state and listens to events; it never
  * changes the rules. Swap anything in here without touching src/sim.
  */
+import { setModelLane } from './obstacleKit';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -34,7 +35,7 @@ import { joinDrift } from './world';
 import { MAX_TIMES, TimesSigns, timesPlaces, type TimesPlace, type TimesRider } from './times';
 import { CameraDirector, cinematic } from './director';
 import { laneDanger, PEEL, peelCap, peelGap } from './peel';
-import { LaneBody, MASS, RiderBody, type Spring, sweepStep } from './laneMass';
+import { LaneBody, MASS, MASS_LANE, RiderBody, type Spring, sweepStep } from './laneMass';
 
 export const look = {
   bloomStrength: 0.42,
@@ -591,8 +592,10 @@ export class View {
     this.paintScene();
 
     installBend();
+    // Obstacle models are built for this lane width (two-lane pieces span it); before any is built.
+    setModelLane(this.t.laneWidth);
     this.obstacles = new Obstacles(this.glowTex);
-    this.ramps = new Ramps(this.glowTex);
+    this.ramps = new Ramps(this.glowTex, this.t.laneWidth);
     this.walls = new Walls(this.glowTex, this.t.laneWidth);
     this.runups = new RunUps(this.t.laneWidth);
     this.bursts = new Bursts(this.glowTex);
@@ -861,7 +864,7 @@ export class View {
         }
         // The panels behind the parts the bikes smashed go too.
         this.bursts.debris(mid, 0.5, e.wall.d, hazard, 12 * e.smashed, state.speed * 1.2, 0.14, false);
-        this.bursts.ring(mid, e.wall.d, hazard, 4 + 2 * (e.wall.right - e.wall.left + 1), 0.7);
+        this.bursts.ring(mid, e.wall.d, hazard, 4 + (2 / 2.4) * this.t.laneWidth * (e.wall.right - e.wall.left + 1), 0.7);
         this.bursts.ring(mid, e.wall.d, mine, 9, 0.5);
       } else if (e.type === 'hit') {
         this.shake = Math.max(this.shake, 1.0);
@@ -1775,7 +1778,7 @@ export class View {
       this.sweep.x = leadLane;
       this.sweep.v = 0;
     } else {
-      sweepStep(this.sweep, state.lead, 1 / Math.max(0.01, this.t.laneChangeTime), MASS.sweep.accel / lw, MASS.sweep.brake / lw, dt);
+      sweepStep(this.sweep, state.lead, 1 / Math.max(0.01, this.t.laneChangeTime), MASS.sweep.accel / MASS_LANE, MASS.sweep.brake / MASS_LANE, dt);
       const off = this.sweep.x - leadLane;
       if (Math.abs(off) > SWEEP_GAP) this.sweep.x = leadLane + Math.sign(off) * SWEEP_GAP;
     }
@@ -1788,7 +1791,7 @@ export class View {
     if (togo > 0 && !this.changing) this.staggerStart(Math.sign(goal));
     this.shoved = Math.max(0, this.shoved - dt);
     this.changing = togo > 0 || sweeping;
-    const targetLean = alive ? THREE.MathUtils.clamp(-lateralSpeed * 0.022, -0.6, 0.6) : 0;
+    const targetLean = alive ? THREE.MathUtils.clamp(-lateralSpeed * (MASS_LANE / this.t.laneWidth) * 0.022, -0.6, 0.6) : 0;
     this.lean += (targetLean - this.lean) * Math.min(1, dt * 14);
     // How fast it feels: 0 at the start, 1 at 65 m/s (the number 1,000), still growing, gently, past it.
     const feel = speedFeel(state.speed, this.t);
@@ -1804,7 +1807,7 @@ export class View {
     let leadSlot: Slot | undefined;
     let deepest = 0;
     // The formation is changing lanes: nobody wanders while that happens.
-    const shifting = Math.abs(lateralSpeed) > 0.5;
+    const shifting = Math.abs(lateralSpeed) > 0.5 * (this.t.laneWidth / MASS_LANE);
     this.driftTime += dt * look.driftSpeed;
     this.slots.forEach((slot, i) => {
       let driftLean = 0;
@@ -1843,13 +1846,14 @@ export class View {
         // spring, so it holds back as it sets off and runs a little past its lane before settling...
         const body = (slot.body ??= new LaneBody());
         const massWas = slot.mass ?? 0;
-        let mass = body.step(dt, ownMove, look.laneOvershoot, MASS.overshoot.limit * lw);
+        let mass = body.step(dt, ownMove, look.laneOvershoot, MASS.overshoot.limit * lw, lw);
         // ...never adding to a trail past what the danger tighten allows.
         const cap = peelCap(lw, PEEL.loose, PEEL.tight, tight, look.peelTighten);
         if (mass * slot.lag > 0 && Math.abs(slot.lag + mass) > cap) mass = Math.sign(mass) * Math.max(0, cap - Math.abs(slot.lag));
         slot.mass = mass;
         // It leans into its own move: a flick away first, deeper in, back past upright, a small wobble.
-        slot.lean = body.leanStep(dt, dt > 0 ? (ownMove + mass - massWas) / dt : 0, look.laneLean);
+        // (In lanes: the lean is as it was on 2.4 m lanes, lane for lane, however wide they are.)
+        slot.lean = body.leanStep(dt, dt > 0 ? ((ownMove + mass - massWas) / dt) * (MASS_LANE / lw) : 0, look.laneLean);
         // ...and swings back a little as it crosses, an arc into the move rather than a slide.
         const swing = Math.min(1, Math.abs(ownSpeed) * this.t.laneChangeTime / lw);
         slot.arc = (slot.arc ?? 0) + (swing - (slot.arc ?? 0)) * Math.min(1, dt * 9);
@@ -1864,7 +1868,7 @@ export class View {
         const room = slot.power > 1 ? 0.5 : 1;
         const drift = look.drift * room * this.t.laneWidth * calm * wander(this.driftTime, slot.phase);
         // Lean a touch into the drift, as into a lane change.
-        if (dt > 0) driftLean = THREE.MathUtils.clamp(-((drift - slot.drift) / dt) * 0.15, -0.08, 0.08);
+        if (dt > 0) driftLean = THREE.MathUtils.clamp(-((drift - slot.drift) / dt) * (MASS_LANE / this.t.laneWidth) * 0.15, -0.08, 0.08);
         slot.drift = drift;
         slot.x = leadX + state.facing * i * this.t.laneWidth + slot.settle + drift + slot.lag + mass;
       } else {
@@ -2032,7 +2036,8 @@ export class View {
     this.camX += (camTarget - this.camX) * Math.min(1, dt * 9);
     // A sustained run across the lanes builds a gentle tilt and turn that eases in and out.
     const ease = Math.min(1, dt / CAMERA_SWAY_TIME);
-    this.camSwayA += ((alive && dt > 0 ? moved / dt : 0) - this.camSwayA) * ease;
+    // (In lanes per second, as on 2.4 m lanes: the same run across the lanes sways it the same at any lane width.)
+    this.camSwayA += ((alive && dt > 0 ? (moved / dt) * (MASS_LANE / this.t.laneWidth) : 0) - this.camSwayA) * ease;
     this.camSwayB += (this.camSwayA - this.camSwayB) * ease;
     const sway = Math.sign(this.camSwayB) * Math.min(1, (this.camSwayB / CAMERA_SWAY_FULL) ** 4);
     // Off the road's middle it turns a little back towards it, more on a tall screen, so the lanes on

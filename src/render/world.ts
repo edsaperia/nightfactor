@@ -544,13 +544,13 @@ export class World {
               // Approaching a fork, the line you may not cross turns solid and grows a hatched wedge.
               float toGore = abs(x - uGore.x);
               float nearing = clamp((D - (uGore.y - 220.0)) / 220.0, 0.0, 1.0) * step(D, uGore.y) * (1.0 - uAux);
-              dash = max(dash, step(toGore, 0.6) * step(0.001, nearing));
+              dash = max(dash, step(toGore, 0.25 * uLaneWidth) * step(0.001, nearing));
               float lane = (1.0 - smoothstep(0.07, 0.07 + soft, toLine)) * dash * smoothstep(0.5, 0.9, inside);
               lane *= mkWear(D, x, line, 1.0);
               // The edge lines wear more gently, and the hatched wedge more gently still, so a fork always reads.
               float edgeLine = x - edge.x < edge.y - x ? -101.0 : -202.0;
               float border = (1.0 - smoothstep(0.07, 0.07 + soft, abs(inside - 0.22 - mkWobble(D, edgeLine)))) * mkWear(D, x, edgeLine, 0.7);
-              float wedge = step(toGore, nearing * nearing * 0.75) * step(0.001, nearing) * step(fract((D + toGore * 2.0) / 3.0), 0.55) * mkWear(D, x, 77.0, 0.45);
+              float wedge = step(toGore, nearing * nearing * 0.3125 * uLaneWidth) * step(0.001, nearing) * step(fract((D + toGore * 2.0) / 3.0), 0.55) * mkWear(D, x, 77.0, 0.45);
               // A road coming in to merge has its nearest lane hatched, and the line beyond it solid, until the
               // merge opens. (Narrower hatching would hide behind the barrier from the rider's low viewpoint.)
               // They wear as gently as the fork's wedge and the edge lines, so a closed seam always reads.

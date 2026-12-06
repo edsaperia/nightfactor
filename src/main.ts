@@ -56,6 +56,9 @@ const newSeed = () => Math.floor(Math.random() * 100000);
 const params = new URLSearchParams(location.search);
 if (Number(params.get('score')) >= 2) tuning.startScore = Number(params.get('score'));
 if (Number(params.get('lanes')) >= 1) tuning.laneCount = Math.floor(Number(params.get('lanes')));
+// Temporary (Ed, 2026-12-06, wider lanes): ?lanew=2.4 brings back the old lane width, rules and drawing, to
+// compare with today's 3.0 m. Play is the same at any width; only the drawing changes. Remove once settled.
+if (Number(params.get('lanew')) >= 1.5 && Number(params.get('lanew')) <= 5) tuning.laneWidth = Number(params.get('lanew'));
 
 // ?plain turns off the reflections and surface texture on the bikes; ?noenv or ?notex just one of them.
 if (params.has('plain') || params.has('noenv')) bikeDetail.reflections = false;
