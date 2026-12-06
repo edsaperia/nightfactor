@@ -83,30 +83,40 @@ function applyNearFade(shader: Shader, m: THREE.Material): void {
   const soft = softFade(m);
   const at = soft ? '#include <colorspace_fragment>' : '#include <clipping_planes_fragment>';
   if (!frag.includes(at)) return;
-  shader.vertexShader = NEAR_VERT_DECL + shader.vertexShader.replace(line, `vNearDist = length(mvPosition.xyz);\n  ${line}`);
+  // A thing marked with a longer reach fades as far out as that many times the distances (its distance counts for less).
+  const reach = nearReach(m);
+  const dist = reach === 1 ? 'length(mvPosition.xyz)' : `length(mvPosition.xyz) / ${reach.toFixed(2)}`;
+  shader.vertexShader = NEAR_VERT_DECL + shader.vertexShader.replace(line, `vNearDist = ${dist};\n  ${line}`);
   shader.fragmentShader = NEAR_FRAG_DECL + frag.replace(at, `${at}${soft ? nearSoft(m.blending === THREE.AdditiveBlending) : NEAR_STIPPLE}`);
   shader.uniforms.uNearFade = nearFade;
 }
 
 /** `customProgramCacheKey` for a marked material: its hook's own key (as three.js uses), told apart from the unmarked. */
 function nearCacheKey(this: THREE.Material): string {
-  return `${this.onBeforeCompile.toString()}|nearFade${softFade(this) ? (this.blending === THREE.AdditiveBlending ? '+' : '~') : ''}`;
+  return `${this.onBeforeCompile.toString()}|nearFade${softFade(this) ? (this.blending === THREE.AdditiveBlending ? '+' : '~') : ''}${nearReach(this) === 1 ? '' : `x${nearReach(this)}`}`;
 }
 
-/** Mark every material under `root` (meshes and sprites) to fade out close to the camera. Marking twice does nothing. */
-export function fadeNearCamera(root: THREE.Object3D): void {
+/** How many times the near fade's distances a marked material fades over (1 unless marked with a longer reach). */
+const nearReach = (m: THREE.Material): number => (typeof m.userData.nearFade === 'number' ? m.userData.nearFade : 1);
+
+/**
+ * Mark every material under `root` (meshes and sprites) to fade out close to the camera. Marking twice does nothing.
+ * `reach`: fade over that many times the usual distances (for a thin thing, such as a lamp post, that is gone off the
+ * edge of the screen before it comes within them).
+ */
+export function fadeNearCamera(root: THREE.Object3D, reach = 1): void {
   root.traverse((o) => {
     const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
     if (!m) return;
-    if (Array.isArray(m)) m.forEach(markNearFade);
-    else markNearFade(m);
+    if (Array.isArray(m)) m.forEach((x) => markNearFade(x, reach));
+    else markNearFade(m, reach);
   });
 }
 
-/** Mark one material to fade out close to the camera. */
-export function markNearFade(m: THREE.Material): void {
+/** Mark one material to fade out close to the camera (over `reach` times the usual distances). */
+export function markNearFade(m: THREE.Material, reach = 1): void {
   if (m.userData.nearFade) return;
-  m.userData.nearFade = true;
+  m.userData.nearFade = reach === 1 ? true : reach;
   m.customProgramCacheKey = nearCacheKey;
   m.needsUpdate = true;
 }
