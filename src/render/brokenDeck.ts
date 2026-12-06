@@ -38,6 +38,8 @@ const SIGN_BEFORE = 110;
  */
 const THROUGH_FOG = 0.85;
 const FOG_FADE = 40;
+/** Far off, where a beacon is a pixel or two, they burn up to this much brighter again (as the hazard rim does), in the same colours. */
+const FAR_BOOST = 1.5;
 const GANTRY_HEIGHT = 9.5;
 /** how far the deck reaches past the outermost lanes, to its barriers */
 const SHOULDER = 0.7;
@@ -271,7 +273,8 @@ vec3 unfogged = gl_FragColor.rgb;
 #endif
 #include <fog_fragment>
 #if defined(USE_FOG) && !defined(FOG_EXP2)
-gl_FragColor.rgb = mix(gl_FragColor.rgb, unfogged, uThrough * (1.0 - smoothstep(fogFar - ${FOG_FADE.toFixed(1)}, fogFar, vFogDepth)));
+float keep = uThrough * (1.0 - smoothstep(fogFar - ${FOG_FADE.toFixed(1)}, fogFar, vFogDepth));
+gl_FragColor.rgb = mix(gl_FragColor.rgb, unfogged * (1.0 + ${FAR_BOOST.toFixed(2)} * fogFactor), keep);
 #endif`);
       });
       const empty = new THREE.BufferGeometry();
