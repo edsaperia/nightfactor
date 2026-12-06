@@ -2,7 +2,8 @@
  * The zeta range: the real landscape −log |ζ(σ + it)| as a mountain range in
  * the sky behind the city (Ed, 2026-12-06). Every zero of zeta on the critical
  * line rises as a spire, and the spires stand in one file that recedes
- * diagonally into the distance, nearest and tallest at the front left. As you
+ * diagonally into the distance, nearest and tallest at the front left. Its ground
+ * is level and every spire stands straight up (Ed, 2026-12-06: no tilt). As you
  * ride, t goes up (src/render/zeta.ts), so the file marches past and new spires
  * keep coming up the range from the horizon on the right.
  *
@@ -46,12 +47,6 @@ const NEAR = new THREE.Vector3(-240, -20, -290);
 /** the direction of the file, receding to the right, 20° off the line across the view */
 const YAW = THREE.MathUtils.degToRad(20);
 /**
- * How much its ground rises away from the camera (metres per metre across the range): sheared, so
- * the spires still stand upright, and its surface is seen from above as in the mock-up, though the
- * camera rides near the ground.
- */
-const RISE = 0.33;
-/**
  * The range takes the road's bend as one piece, turning through the angle the bend gives the far end
  * of the road (where the fog closes over it, on the horizon), so its base stays on the horizon and it
  * keeps its place over the gap the road makes between the towers.
@@ -91,7 +86,7 @@ void main() {
   vU = k / ${(RANGE_WINDOW * MESH_PER_T).toFixed(1)};
   vS = s01;
   float across = (sigma - 0.5) * ${MS.toFixed(2)};
-  vec3 p = vec3(k * ${(MT / MESH_PER_T).toFixed(4)} - uSlide, (h - (${HEIGHT_MIN.toFixed(2)})) * ${MY.toFixed(2)} + across * ${RISE.toFixed(3)}, -across);
+  vec3 p = vec3(k * ${(MT / MESH_PER_T).toFixed(4)} - uSlide, (h - (${HEIGHT_MIN.toFixed(2)})) * ${MY.toFixed(2)}, -across);
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   // The road's bend, as the far end of the road takes it: the whole range turns through that angle.
   float far = ${(BEND_DEPTH - BEND_START).toFixed(1)};
@@ -133,7 +128,7 @@ void main() {
   float hs = heightAt(vUv + vec2(du, 0.0)) - heightAt(vUv - vec2(du, 0.0));
   float ht = heightAt(vUv + vec2(0.0, 1.0)) - heightAt(vUv - vec2(0.0, 1.0));
   float dydx = ht * ${MY.toFixed(2)} / (2.0 * ${(MT / TEX_PER_T).toFixed(4)});
-  float dydz = -hs * ${MY.toFixed(2)} / (2.0 * ${(((SIGMA_MAX - SIGMA_MIN) / (TEX_W - 1)) * MS).toFixed(4)}) - ${RISE.toFixed(3)};
+  float dydz = -hs * ${MY.toFixed(2)} / (2.0 * ${(((SIGMA_MAX - SIGMA_MIN) / (TEX_W - 1)) * MS).toFixed(4)});
   vec3 n = normalize(vec3(-dydx, 1.0, -dydz));
   float lit = max(dot(n, uLight), 0.0);
   vec3 col = ramp(vH) * (0.15 + 1.25 * lit * lit) * uGain;
