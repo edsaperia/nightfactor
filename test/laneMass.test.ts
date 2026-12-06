@@ -124,10 +124,10 @@ describe('sweepStep (the drawn line through a run of lane changes)', () => {
     }
   });
 
-  it('stays close to the rules line: within 0.4 of a lane in any run of presses', () => {
+  it('stays close to the rules line: within 0.3 of a lane in any run of presses', () => {
     for (const presses of [[0], [0, 0.07], [0, 0.07, 0.14], [0, 0.15, 0.3], [0, 0.25, 0.5], [0, 0.3, 0.6], [0, 0.1, 0.4, 0.45]]) {
       const worst = Math.max(...sweep(presses).map((r) => Math.abs(r.x - r.line)));
-      expect(worst / LW, `presses ${presses}`).toBeLessThan(0.4);
+      expect(worst / LW, `presses ${presses}`).toBeLessThan(0.3);
     }
   });
 

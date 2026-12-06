@@ -6,7 +6,7 @@
  * - **the sweep**: the line the bikes chase speeds up and slows down instead of starting and stopping
  *   dead, and carries its speed through a run of lane changes (presses up to about a quarter second
  *   apart), so three lanes in a row are one continuous sweep, not stop-start-stop. It never goes
- *   faster than the rules' line and stays within about a third of a lane of it (`look.laneSweep`).
+ *   faster than the rules' line and stays within about a quarter of a lane of it (`look.laneSweep`).
  * - **overshoot and settle**: each bike hangs off where the peel puts it on a damped spring, so it
  *   holds back a little as it sets off and runs a few centimetres past its new lane's centre before
  *   springing back, settled in about 0.3 s. It is never more than `MASS.overshoot.limit` of a lane
@@ -25,10 +25,10 @@ export const MASS = {
   /** the overshoot: how stiff the spring a bike hangs from (rad/s), its damping, how strongly it swings, and its limit in lanes */
   overshoot: { omega: 17, zeta: 0.6, gain: 0.35, limit: 0.1 },
   /**
-   * the sweep: how hard the drawn line may speed up, and slow down, m/s² (0.11 s from rest to a lane
-   * change's speed, 0.22 s to stop from it: it brakes gently, so a press soon after finds it still moving)
+   * the sweep: how hard the drawn line may speed up, and slow down, m/s² (0.07 s from rest to a lane
+   * change's speed, 0.19 s to stop from it: it brakes gently, so a press soon after finds it still moving)
    */
-  sweep: { accel: 120, brake: 60 },
+  sweep: { accel: 180, brake: 70 },
   /**
    * the lean: radians per m/s of sideways speed and the most it leans (as before), how stiff and
    * damped its spring is, and the counter-steer flick (rad/s, kicked away from the move as a bike

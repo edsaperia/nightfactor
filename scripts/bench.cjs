@@ -103,6 +103,23 @@ function serve(dir) {
 }
 
 /**
+ * Wait for the game to be up and the loading screen gone. The loading screen waits a frame before
+ * the game starts, and then hands over at the next zero of its curve; under the harness frames only
+ * run when stepped, so step them until both have happened (waiting alone never gets there).
+ */
+async function waitForGame(page) {
+  for (let i = 0; i < 3000; i++) {
+    const ready = await page.evaluate(() => {
+      if (window.battlebike && window.battlebike.view && !(window.nfLoad && window.nfLoad.showing())) return true;
+      window.__bench.step(1);
+      return false;
+    });
+    if (ready) return;
+  }
+  throw new Error('the game did not come up');
+}
+
+/**
  * Runs in the page before anything else: the fixed clock, the seeded random,
  * and counters wrapped round the WebGL context.
  */
@@ -483,7 +500,7 @@ async function main() {
   await page.addInitScript(harness);
   const q = `seed=3&score=30&skip=800${o.auto ? '' : '&quality=3'}${o.query ? `&${o.query}` : ''}`;
   await page.goto(`http://127.0.0.1:${port}/index.html?${q}`);
-  await page.waitForFunction(() => window.battlebike && window.battlebike.view);
+  await waitForGame(page);
   // Fonts settle before the first frame, so text is drawn the same every time.
   await page.evaluate(() => document.fonts.ready);
   await page.evaluate(instrument, o.passes);
@@ -611,5 +628,5 @@ async function main() {
   server.close();
 }
 
-module.exports = { build, serve, harness };
+module.exports = { build, serve, harness, waitForGame };
 if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });

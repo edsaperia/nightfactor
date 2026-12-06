@@ -148,8 +148,8 @@ export const look = {
   /**
    * Lane changes with mass (src/render/laneMass.ts; Ed, 2026-12-06), each 0 to 1, 0 exactly as
    * before. The sweep: the line the bikes chase speeds up and brakes instead of starting and stopping
-   * dead, and carries its speed through a run of lane changes, staying within 0.36 of a lane of the
-   * rules' line.
+   * dead, and carries its speed through a run of lane changes, staying within about a quarter of a
+   * lane of the rules' line.
    */
   laneSweep: 1,
   /** overshoot and settle: a bike runs a few centimetres past its new lane and springs back (never more than a tenth of a lane) */
@@ -227,8 +227,8 @@ const TIGHTEN_HOLD = 8;
 const SHOVE_TIGHT = 0.6;
 /** how far back a bike swings, metres, crossing at the speed of a plain lane change */
 const PEEL_ARC = 0.9;
-/** the sweep is never further than this from the rules' line, lanes (it keeps to about 0.36 by itself) */
-const SWEEP_GAP = 0.45;
+/** the sweep is never further than this from the rules' line, lanes (it keeps within about 0.27 by itself) */
+const SWEEP_GAP = 0.35;
 /** on the crane-up at the top of a climb, the focus pulls out this far (metres): the city below */
 const CRANE_FOCUS = 160;
 /** the most depth-of-field blur at the lead bike's usual focus, as a radius in screen heights */
