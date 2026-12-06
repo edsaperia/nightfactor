@@ -254,15 +254,23 @@ describe('ramps need primes (Ed, 2026-12-06)', () => {
   }
 
   it('leaves seeded runs exactly as on main when switched off', () => {
-    // Recorded on main at 092f3de, before this rule (240 s, forced alive, scripted steering and swipes).
+    // Recorded on main at 092f3de, before this rule (240 s, forced alive, scripted steering and swipes):
+    // the usual tuning, and ramps every 150 to 300 m on a road with no forks and no smash walls.
     const GOLDEN: Record<number, [string, string]> = {
-      3: ['362:3236580166:2:14459.475', '341:2201499507:5:14459.475'],
-      1234: ['373:4235873913:2:14459.475', '337:1544926765:1:14459.475'],
-      77: ['381:2031129450:2:14459.475', '344:1554997789:2:14459.475'],
+      3: ['362:3236580166:2:14459.475', '326:1343555897:1:14459.475'],
+      1234: ['373:4235873913:2:14459.475', '312:1320854330:2:14459.475'],
+      77: ['381:2031129450:2:14459.475', '319:1224091601:3:14459.475'],
     };
+    const crowded = { ...tuning, rampMinGap: 150, rampMaxGap: 300, forks: false, rampsNeedPrimes: false };
     for (const seed of [3, 1234, 77]) {
       expect(fingerprint(seed, { ...tuning, rampsNeedPrimes: false })).toBe(GOLDEN[seed][0]);
-      expect(fingerprint(seed, { ...tuning, rampMinGap: 150, rampMaxGap: 300, forks: false, rampsNeedPrimes: false })).toBe(GOLDEN[seed][1]);
+      expect(fingerprint(seed, { ...crowded, smashWalls: false })).toBe(GOLDEN[seed][1]);
     }
+    // With smash walls as well, ramps that close together now move on past a wall rather than stand
+    // within 120 m of it (ramp-wall-clearance), so these were re-recorded then: on 092f3de they were
+    // 341:2201499507, 337:1544926765 and 344:1554997789, each run having had a ramp too close to a wall.
+    expect(fingerprint(3, crowded)).toBe('349:1542449013:7:14459.475');
+    expect(fingerprint(1234, crowded)).toBe('347:885452292:1:14459.475');
+    expect(fingerprint(77, crowded)).toBe('328:2095889194:2:14459.475');
   });
 });
