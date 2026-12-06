@@ -779,6 +779,7 @@ export class World {
     // blend has a material of its own (made the first time, quietly), swapped in only while it is needed.
     this.skyBlend = quietly(() => this.sky.clone());
     this.skyBlend.onBeforeCompile = (shader) => {
+      applyBend(shader);
       Object.assign(shader.uniforms, skyMix);
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>\nuniform sampler2D tSkyB;\nuniform float uSkyW;\n${OKLAB_GLSL}`)

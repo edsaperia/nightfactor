@@ -46,9 +46,15 @@ const AHEAD = 150;
 /** A placed 2 follows the pack's lane until it is this close, metres. */
 const FOLLOW = 30;
 
+/** Touch screens swipe; keyboards press the arrow keys (Ed, 2026-12-06). In words: Zen Dots has no arrows, and a fallback font's are tiny. */
+const TOUCH = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+const UP = TOUCH ? 'Swipe <b>up</b>' : 'Press the <b>up</b> arrow';
+const DOWN = TOUCH ? 'Swipe <b>down</b>' : 'Press the <b>down</b> arrow';
+const SWIPE = TOUCH ? 'swipe' : 'press up or down';
+
 const CARDS = {
   goal: 'You ride a number<br>Make it as <b>big</b> as you can<br>Your <b>score</b> is the highest you reach',
-  steer: 'Swipe <b>left</b> and <b>right</b><br>to change lanes',
+  steer: TOUCH ? 'Swipe <b>left</b> and <b>right</b><br>to change lanes' : 'Press the <b>left</b> and <b>right</b><br>arrows to change lanes',
   powers: '4 = 2 × 2 = 2²<br>Two riders on 2<br>The number of riders is the <b>power</b>',
   hit: 'Ride into the <b>2</b>',
   hitMissed: 'Missed! Here comes another<br>Ride the two 2s into the <b>2</b>',
@@ -61,8 +67,8 @@ const CARDS = {
   warn: 'The same number or bigger<br>costs a rider<br>Reach <b>1</b> and you are out',
 };
 
-const up = (n: number) => `Swipe <b>up</b> to add 1<br>Go up to <b>${n}</b>`;
-const down = (n: number, back = true) => `Swipe <b>down</b> to take 1 away<br>Go ${back ? 'back' : 'down'} to <b>${n}</b>`;
+const up = (n: number) => `${UP} to add 1<br>Go up to <b>${n}</b>`;
+const down = (n: number, back = true) => `${DOWN} to take 1 away<br>Go ${back ? 'back' : 'down'} to <b>${n}</b>`;
 /** The card for a stage that asks for a number, given where the score is now. */
 const ASK: Partial<Record<TutorialStage, (score: number) => string>> = {
   up: (score) => (score > 4 ? down(4) : up(4)),
@@ -321,7 +327,7 @@ export class Tutorial {
     if (jump && jump.type === 'jump') {
       const b = jump.bikes[0];
       this.go('reform', state);
-      this.show(`<b>${b.from}</b> became <b>${b.to}</b><br>It rides as a ${b.to} until you swipe<br>Swipe to <b>re-form</b>`);
+      this.show(`<b>${b.from}</b> became <b>${b.to}</b><br>It rides as a ${b.to} until you ${SWIPE}<br>${TOUCH ? 'Swipe' : 'Press up or down'} to <b>re-form</b>`);
       return;
     }
     const ramp = state.ramps.find((r) => r.id === this.rampId);
