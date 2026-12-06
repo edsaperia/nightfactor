@@ -75,6 +75,14 @@ export interface RiderPose {
   fist: number;
   /** 0..1: right hand trailing a pipe on the road */
   pipe: number;
+  /**
+   * Jump tricks (src/render/jumpMotion.ts), each 0..1, 0 or missing as normal: `fly` the superman (the
+   * rider up off the seat, swung up and back about the grips, body flat, legs out behind); `hands` the
+   * no-hander (both arms up and out); `heels` the heel clicker (legs swung up over the front, heels together).
+   */
+  fly?: number;
+  hands?: number;
+  heels?: number;
 }
 
 export interface Bike {
@@ -89,6 +97,8 @@ export interface Bike {
   tailWidth: number;
   /** top of the rider's helmet, metres */
   height: number;
+  /** whether the rider's legs are drawn (on the enclosed machines they are inside the shell) */
+  hasLegs: boolean;
   /** Show this many layers of armour plating (0 to 3). */
   setArmour(layers: number): void;
   /**
@@ -970,9 +980,12 @@ export function buildBike(spec: BikeSpec): Bike {
   shoulder = hip.clone().add(shoulder.clone().sub(hip).multiplyScalar(1.2));
   const lean = Math.atan2(shoulder.y - hip.y, shoulder.x - hip.x);
   const reach = hip.distanceTo(shoulder);
-  // Everything above the saddle hangs off one pivot at the hips, so the rider can shift about.
-  const upper = add(new THREE.Group());
-  upper.position.copy(hip);
+  // The whole rider hangs off the grips, so a superman can swing the body up and back about the hands;
+  // everything above the saddle hangs off one pivot at the hips, so the rider can shift about.
+  const rig = add(new THREE.Group());
+  rig.position.copy(barAt);
+  const upper = add(new THREE.Group(), rig);
+  upper.position.copy(hip).sub(barAt);
   const body_ = new THREE.Group();
   body_.rotation.z = lean;
   upper.add(body_);
@@ -1315,8 +1328,11 @@ export function buildBike(spec: BikeSpec): Bike {
     return m;
   };
   const arms: THREE.Group[] = [];
-  /** where each arm points when its fist is in the air */
+  /** where each arm points when its fist is in the air, and when both are up and out (a no-hander) */
   const fistTurn: THREE.Quaternion[] = [];
+  const handsTurn: THREE.Quaternion[] = [];
+  /** each leg swings from its hip: [left, right], with its side */
+  const legs: { g: THREE.Group; side: number }[] = [];
   let pipeTurn = new THREE.Quaternion();
   let pipe: THREE.Mesh | null = null;
   let pipeEnd = v(0, 0, 0);
@@ -1344,6 +1360,7 @@ export function buildBike(spec: BikeSpec): Bike {
     arm.add(glove);
     const toHand = rel(hand).normalize();
     fistTurn.push(new THREE.Quaternion().setFromUnitVectors(toHand, v(0.25, 1, side * 0.3).normalize()));
+    handsTurn.push(new THREE.Quaternion().setFromUnitVectors(toHand, v(0.15, 0.8, side * 0.85).normalize()));
     if (side > 0) {
       // The right hand can let go and trail a length of steel pipe along the road.
       const out = v(-0.35, -0.8, 0.45).normalize();
@@ -1360,16 +1377,27 @@ export function buildBike(spec: BikeSpec): Bike {
     const hp = v(hip.x + 0.04, hip.y - 0.06, side * 0.12);
     const footAt = v(foot.x, foot.y, side * (halfW + 0.09));
     const knee = v((hp.x + footAt.x) / 2 + 0.14, Math.max(hp.y, footAt.y) + 0.12, side * (halfW + 0.07));
-    rod(hp, knee, 0.075, leather, 6);
-    rod(knee, footAt, 0.06, leather, 6);
+    const leg = add(new THREE.Group(), rig);
+    leg.position.copy(hp).sub(barAt);
+    rod(v(0, 0, 0), knee.clone().sub(hp), 0.075, leather, 6, leg);
+    rod(knee.clone().sub(hp), footAt.clone().sub(hp), 0.06, leather, 6, leg);
+    legs.push({ g: leg, side });
   }
   const still = new THREE.Quaternion();
   const setPose = (p: RiderPose) => {
-    upper.rotation.set(p.sway, p.twist, p.lean);
-    neck.rotation.set(p.tilt, p.head, p.nod);
+    const fly = p.fly ?? 0;
+    const hands = p.hands ?? 0;
+    const heels = p.heels ?? 0;
+    // Superman: swung up and back about the grips, the body kept flat; heel clicker: up a little off the seat, sitting back.
+    rig.rotation.z = -0.95 * fly - 0.18 * heels;
+    upper.rotation.set(p.sway, p.twist, p.lean + 0.55 * fly + 0.35 * hands - 0.1 * heels);
+    neck.rotation.set(p.tilt, p.head, p.nod - 0.35 * fly);
     arms[0].quaternion.copy(still).slerp(fistTurn[0], p.fist);
     arms[1].quaternion.copy(still).slerp(pipeTurn, p.pipe);
-    if (pipe) pipe.visible = p.pipe > 0.3;
+    if (hands > 0) for (let i = 0; i < 2; i++) arms[i].quaternion.slerp(handsTurn[i], hands);
+    if (pipe) pipe.visible = p.pipe > 0.3 && hands < 0.3;
+    // Legs straight out behind for the superman, up over the front and heels together for the heel clicker.
+    for (const { g, side } of legs) g.rotation.set(0, side * 0.32 * heels - side * 0.12 * fly, -1.25 * fly + 1.45 * heels);
   };
 
   // --- Turn to face down the road (forward is -z) and centre it --------------
@@ -1417,6 +1445,7 @@ export function buildBike(spec: BikeSpec): Bike {
   for (const g of armour) batches.push(new Batch(g, meshesUnder(g)));
   batches.push(new Batch(body_, meshesUnder(body_, [back])));
   for (const arm of arms) batches.push(new Batch(arm, meshesUnder(arm, pipe ? [pipe] : [])));
+  for (const { g } of legs) batches.push(new Batch(g, meshesUnder(g)));
   headBatch = new Batch(headGroup, meshesUnder(headGroup));
   batches.push(headBatch);
   for (const b of batches) b.show(true);
@@ -1459,6 +1488,7 @@ export function buildBike(spec: BikeSpec): Bike {
     headLight: toBikeSpace(nose),
     tailWidth: tailW * spec.scale,
     height: (headAt.y + 0.17) * spec.scale,
+    hasLegs: !enclosed,
     setArmour(layers: number) {
       armour.forEach((g, i) => (g.visible = i < layers));
     },

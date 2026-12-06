@@ -7,6 +7,8 @@ import { APPROACH_TIME } from '../approach';
 import { speedFeel, type SimEvent, type SimState } from '../sim/sim';
 import { tuning, type Tuning } from '../sim/tuning';
 import { bomps } from '../render/obstacleCatalogue';
+import { isLoneJump } from '../render/jumpMotion';
+import { look } from '../render/view';
 import { Music } from './music';
 import { type MusicSettings } from './tempo';
 
@@ -163,8 +165,13 @@ export class GameAudio {
       else if (e.type === 'blocked' || e.type === 'edgeBump') sfx.blocked();
       else if (e.type === 'laneChange') sfx.lane();
       else if (e.type === 'nearMiss') sfx.nearMiss();
-      else if (e.type === 'jump') sfx.jump();
-      else if (e.type === 'land' && e.index === 0) sfx.land();
+      else if (e.type === 'jump') {
+        sfx.jump();
+        // A lone rider's trick (src/render/jumpMotion.ts): a rush of air as they go over.
+        if (isLoneJump(e.bikes) && look.jumpTricks > 0) sfx.whoosh();
+      }
+      // Every touchdown off a ramp thumps (only one lane jumps a ramp), harder for the bigger jump.
+      else if (e.type === 'land') sfx.land(look.jumpHeight);
       else if (e.type === 'landed') sfx.land();
     }
   }

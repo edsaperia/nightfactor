@@ -10,7 +10,8 @@ import { bikeDetail } from './render/bike';
 import { cityLook } from './render/city';
 import { drift, forceBlend, setPalette } from './render/colors';
 import { PaletteChooser, PALETTES, paletteById } from './render/palettes';
-import { look, View } from './render/view';
+import { jumpReview, look, View } from './render/view';
+import { trickFromParam } from './render/jumpMotion';
 import { BRIDGE_KINDS, RIVER, riverDebug, type BridgeKind } from './render/rivers';
 import { SKIES } from './render/skyLook';
 import { cinematic, smashWeight, type RigSettings } from './render/director';
@@ -93,6 +94,10 @@ if (params.get('ramp') === 'often') {
   state.nextRampD = Math.min(state.nextRampD, state.dist + 400);
 }
 if (params.get('ramp') === 'near') placeRamp(state, state.lead, state.dist + 150, tuning);
+// ?trick=backflip (barrel, spin, superman, nohander, heelclick) forces the trick a lone jumper does, for review;
+// ?jump=0 draws the old, lower jump (look.jumpHeight).
+jumpReview.trick = trickFromParam(params.get('trick'));
+if (params.has('jump')) look.jumpHeight = Number(params.get('jump')) || 0;
 // ?wall=near stands a smash wall of 2s across the road 150 m ahead (?wall=near3 or near5 for 3s or 5s;
 // ?wall=mixed a mixed one, round a gate);
 // ?wall=often brings one every 4 to 6 rows.
@@ -558,6 +563,8 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'laneOvershoot', 0, 1, 0.05).name('lane overshoot');
   looks.add(look, 'laneLean', 0, 1, 0.05).name('lane lean spring');
   looks.add(look, 'riderLag', 0, 1, 0.05).name('rider lag');
+  looks.add(look, 'jumpHeight', 0, 1.5, 0.05).name('jump height (0 = old)');
+  looks.add(look, 'jumpTricks', 0, 1, 1).name('jump tricks (lone rider)');
   looks.add(look, 'timesPerRider', 0, 1, 1).name('times signs: 1 every rider, 0 lanes only');
   looks.add(look, 'timesSize', 0.1, 1, 0.02).name('times sign size (m)');
   looks.add(look, 'timesGlow', 0, 3, 0.05).name('times sign glow');
