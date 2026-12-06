@@ -128,12 +128,14 @@ export function towerHash(slot: number, side: number): number {
 
 /**
  * How tall a tower stands (share of its height) where the city is `open`: towers go one by one as it
- * opens, each sinking over a short stretch, so the city thins rather than shrinking all at once.
+ * opens, each sinking over a short stretch, so the city thins rather than shrinking all at once; and
+ * the ones still standing are lower the more open it is.
  * Exactly 1 with nothing open, 0 for every tower when it is wide open.
  */
 export function towerScale(open: number, h: number): number {
   const a = 0.7 * h;
-  return 1 - smooth(a, a + 0.3, open);
+  // Those still standing are lower too, the nearer the water the lower, so the far bank rises gradually.
+  return (1 - smooth(a, a + 0.3, open)) * (1 - 0.6 * open);
 }
 
 /** The same on the GPU, for the city's vertex shader: `rel` is how far ahead the tower's slot stands now. */
@@ -147,7 +149,7 @@ export const CITY_RIVER_GLSL = /* glsl */ `
   float riverTowerScale(float rel, float slot, float side) {
     float open = smoothstep(uRiverOpen.x, uRiverOpen.y, rel) * (1.0 - smoothstep(uRiverOpen.z, uRiverOpen.w, rel));
     float a = 0.7 * riverTowerHash(slot, side);
-    return 1.0 - smoothstep(a, a + 0.3, open);
+    return (1.0 - smoothstep(a, a + 0.3, open)) * (1.0 - 0.6 * open);
   }
 `;
 

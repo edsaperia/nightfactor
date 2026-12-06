@@ -114,7 +114,7 @@ describe('how the city thins towards the river', () => {
     }
   });
 
-  it('thins tower by tower: untouched at 0, some gone and some standing part way, every one gone at 1', () => {
+  it('thins tower by tower: untouched at 0, some gone and some standing (lower) part way, every one gone at 1', () => {
     const hashes = Array.from({ length: 400 }, (_, i) => towerHash(i * 30, i % 2 ? 1 : -1));
     for (const h of hashes) {
       expect(h).toBeGreaterThanOrEqual(0);
@@ -125,7 +125,7 @@ describe('how the city thins towards the river', () => {
     }
     const half = hashes.map((h) => towerScale(0.5, h));
     const gone = half.filter((k) => k === 0).length;
-    const standing = half.filter((k) => k === 1).length;
+    const standing = half.filter((k) => k > 0.5).length;
     expect(gone).toBeGreaterThan(40);
     expect(standing).toBeGreaterThan(40);
     // Spread evenly: about half below one half.
