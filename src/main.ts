@@ -11,10 +11,12 @@ import { cityLook } from './render/city';
 import { drift, forceBlend, setPalette } from './render/colors';
 import { PaletteChooser, PALETTES, paletteById } from './render/palettes';
 import { look, View } from './render/view';
+import { BRIDGE_KINDS, RIVER, riverDebug, type BridgeKind } from './render/rivers';
 import { SKIES } from './render/skyLook';
 import { cinematic, smashWeight, type RigSettings } from './render/director';
-import { createState, placeRamp, placeWall, resetScore, step, STEP, type Fork, type SimState } from './sim/sim';
+import { createState, placeRamp, placeWall, resetScore, roadAt, step, STEP, type Fork, type SimState } from './sim/sim';
 import { tuning } from './sim/tuning';
+import { primeIndex } from './sim/primes';
 import { holdRoad, Tutorial } from './tutorial';
 import { titleFontLoaded } from './render/titleFont';
 import { numberFontLoaded } from './render/font';
@@ -91,11 +93,18 @@ if (params.get('ramp') === 'often') {
   state.nextRampD = Math.min(state.nextRampD, state.dist + 400);
 }
 if (params.get('ramp') === 'near') placeRamp(state, state.lead, state.dist + 150, tuning);
-// ?wall=near stands a smash wall of 2s across the road 150 m ahead (?wall=near3 or near5 for 3s or 5s);
+// ?wall=near stands a smash wall of 2s across the road 150 m ahead (?wall=near3 or near5 for 3s or 5s;
+// ?wall=mixed a mixed one, round a gate);
 // ?wall=often brings one every 4 to 6 rows.
 {
   const wall = params.get('wall') ?? '';
   if (wall.startsWith('near')) placeWall(state, state.dist + 150, Number(wall.slice(4)) || 2, tuning);
+  // ?wall=mixed: a mixed wall of 2s 150 m ahead, big pieces round a gate two lanes wide in front of the bikes.
+  if (wall === 'mixed') {
+    const road = roadAt(state, state.dist + 150);
+    const left = Math.max(road.left, Math.min(road.right - 1, state.lead));
+    placeWall(state, state.dist + 150, 2, tuning, { left, right: left + 1, levels: [17, 37, 19, 41] });
+  }
   if (wall === 'often') {
     tuning.wallFirstRow = 2;
     tuning.wallFirstSpread = 0;
@@ -113,6 +122,20 @@ if (params.has('drops')) look.drops = Number(params.get('drops')) || 0;
 if (params.has('follow')) cinematic.follow = Number(params.get('follow')) || 0;
 if (params.has('nearfade')) cinematic.nearFade = Number(params.get('nearfade')) || 0;
 if (params.has('zeta')) look.zetaRange = Number(params.get('zeta')) || 0;
+// ?rivers=0 (or any share) sets look.rivers, the river crossings. ?river=near puts one just ahead (its near quay 250 m
+// on), with the next fork moved beyond it.
+if (params.has('rivers')) look.rivers = Number(params.get('rivers')) || 0;
+const nearRiver = params.get('river') === 'near';
+// ?bridge=suspension (or cableStayed, arch, causeway, truss) makes every crossing that kind of bridge.
+{
+  const kind = params.get('bridge') as BridgeKind | null;
+  if (kind && (BRIDGE_KINDS as readonly string[]).includes(kind)) riverDebug.kind = kind;
+}
+if (nearRiver) {
+  const end = state.dist + 250 + RIVER.length + RIVER.bank + RIVER.exit + 200;
+  if (state.fork) console.warn('?river=near: a fork is already coming; the crossing may run into it');
+  else state.nextForkD = Math.max(state.nextForkD, end);
+}
 // ?sky=sunset (or night, storm, afterglow, aurora, lantern, crescent) shows that sky whatever the palette;
 // ?sky=0 (or any strength) sets look.sky, how strongly the sky is drawn. &strike=2 strikes lightning 2 s in.
 const skyParam = params.get('sky') ?? '';
@@ -156,17 +179,19 @@ const view = new View(canvas, tuning, state);
 // ?zetat=1000 starts the zeta range in the sky that far up the strip (t = 1,000, about three hours' riding at 40 m/s), drawing only.
 if (params.has('zetat')) view.zeta.startAt(Number(params.get('zetat')) || 0);
 if (nearDrop) view.forceDrop();
+if (nearRiver) view.forceRiver(state, 250);
 if (skyParam in SKIES) view.sky.preset = skyParam;
 if (params.has('strike')) setTimeout(() => view.sky.strike(), Number(params.get('strike')) * 1000 || 0);
 const audio = new GameAudio();
-// The soundtrack (Ed, 2026-12-06): the tempo follows the speed; ?music=fixed keeps the old 108 beats a
-// minute; ?music=dnb adds the drum & bass gear above the switch point (off until Ed rules), with
-// &musicset= (the music lab's copied settings, as JSON) to try his chosen curve and style in play.
+// The soundtrack (Ed, 2026-12-06): the tempo follows the speed, and above the number 100 the Liquid drum &
+// bass gear takes over at the same tempo (Ed: "include the liquid gear"). ?music=synth keeps to the
+// synthwave alone; ?music=fixed is the old soundtrack (the synthwave at a fixed 108 beats a minute);
+// &musicset= takes the music lab's copied settings (JSON). ?music=dnb, from before, is the default now.
 {
   const m = params.get('music');
   audio.musicOptions = {
     tempoFollowsSpeed: m !== 'fixed',
-    dnb: m === 'dnb',
+    dnb: m !== 'synth' && m !== 'fixed',
     settings: params.has('musicset') ? parseMusicSettings(params.get('musicset')) : undefined,
   };
 }
@@ -321,6 +346,10 @@ let slowFloor = 0.25;
 let slowRamp = 0.5;
 /** when the last big-smash hit-stop began (ms): never two within half a second */
 let lastBigStop = -Infinity;
+/** How big a smashed obstacle is for the hit-stop: 0 for a 2, rising with its prime's place, 1 from 37 (the 12th prime). */
+function smashScale(level: number): number {
+  return Math.min(1, Math.max(0, primeIndex(level) / 11));
+}
 function slow(seconds: number, floor: number): void {
   if (seconds < slowMo) return;
   slowMo = seconds;
@@ -364,11 +393,13 @@ function frame(now: number): void {
     audio.handle(events, state);
     for (const e of events) {
       if (e.type === 'smash') {
-        // A beat of stillness, then the wreckage flies in slow motion. Bigger things, longer.
-        freeze = Math.max(freeze, 0.05 + 0.03 * e.obstacle.size);
-        slow(0.28 + 0.14 * e.obstacle.size, 0.3);
+        // A beat of stillness, then the wreckage flies in slow motion, scaled by the size of what was
+        // smashed (Ed, 2026-12-06): almost nothing for a cone (a 2), the full beat from about 37 up.
+        const k = smashScale(e.obstacle.level);
+        freeze = Math.max(freeze, 0.006 + 0.124 * k ** 1.5);
+        slow(0.04 + 0.6 * k, 0.3 + 0.6 * (1 - k));
         // A big smash holds still a moment longer (the camera director's hit-stop), never twice in half a second.
-        const big = smashWeight(e, state);
+        const big = smashWeight(e, state) * k;
         const amount = Math.min(1, Math.max(0, cinematic.amount));
         if (big > 0 && amount > 0 && now - lastBigStop > 500) {
           lastBigStop = now;
@@ -491,6 +522,11 @@ async function openPanel(): Promise<void> {
   rules.add(tuning, 'ramps').name('jump ramps');
   rules.add(tuning, 'rampsNeedPrimes').name('ramps need primes');
   rules.add(tuning, 'smashWalls').name('smash walls');
+  rules.add(tuning, 'sizeClasses').name('size classes');
+  rules.add(tuning, 'twoLane').name('two-lane obstacles');
+  rules.add(tuning, 'twoLaneChance', 0, 1, 0.05).name('two-lane chance');
+  rules.add(tuning, 'mixedWalls').name('mixed walls');
+  rules.add(tuning, 'mixedWallShare', 0, 1, 0.05).name('mixed wall share');
   rules.add(tuning, 'wallGapMin', 2, 100, 1);
   rules.add(tuning, 'wallGapMax', 2, 100, 1);
   rules.add(tuning, 'rampMinGap', 100, 4000, 50);
@@ -512,6 +548,10 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'staggerSpread', 0, 0.6, 0.005).name('stagger spread (s)');
   looks.add(look, 'staggerEase', 5, 80, 1).name('stagger ease (spring)');
   looks.add(look, 'peelTighten', 0, 1, 0.05).name('peel danger tighten');
+  looks.add(look, 'laneSweep', 0, 1, 0.05).name('lane sweep');
+  looks.add(look, 'laneOvershoot', 0, 1, 0.05).name('lane overshoot');
+  looks.add(look, 'laneLean', 0, 1, 0.05).name('lane lean spring');
+  looks.add(look, 'riderLag', 0, 1, 0.05).name('rider lag');
   looks.add(look, 'timesPerRider', 0, 1, 1).name('times signs: 1 every rider, 0 lanes only');
   looks.add(look, 'timesSize', 0.1, 1, 0.02).name('times sign size (m)');
   looks.add(look, 'timesGlow', 0, 3, 0.05).name('times sign glow');
@@ -520,6 +560,7 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'rampRunup', 0, 1, 0.05).name('ramp run-up (chevrons)');
   looks.add(look, 'drops', 0, 1, 0.05).name('drops (broken decks)');
   looks.add(look, 'zetaRange', 0, 1, 0.05).name('zeta range (sky)');
+  looks.add(look, 'rivers', 0, 1, 0.05).name('rivers (bridge crossings)');
   looks.add(look, 'sky', 0, 1, 0.05).name('sky (sun, moon, stars, storm)');
   looks.add(view.sky, 'preset', ['', ...Object.keys(SKIES)]).name('sky: palette\'s own, or');
   looks.add({ strike: () => view.sky.strike() }, 'strike').name('lightning strike');
@@ -550,6 +591,7 @@ async function openPanel(): Promise<void> {
   cam.add(cinematic, 'follow', 0, 1, 0.05).name('follow the bikes');
   cam.add(cinematic, 'nearFade', 0, 6, 0.1).name('near fade (m)');
   cam.add(cinematic, 'handheld', 0, 3, 0.05);
+  cam.add(cinematic, 'bridgeGrand', 0, 1, 0.05).name('bridge grand (mood over a river)');
   cam.add(cinematic, 'wanderMetres', 0, 0.2, 0.005);
   cam.add(cinematic, 'wanderDegrees', 0, 2, 0.05);
   cam.add(cinematic, 'vibrationMetres', 0, 0.06, 0.002);

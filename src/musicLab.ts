@@ -17,6 +17,11 @@ import {
   parseMusicSettings,
   speedOfNumber,
   switchSpeedOf,
+  BASS_TONE_PARTS,
+  BASS_TONE_RANGES,
+  defaultBassTone,
+  MIX_NAMES,
+  MIX_PARTS,
   targetBpm,
   type TempoPoint,
 } from './audio/tempo';
@@ -348,7 +353,7 @@ canvas.addEventListener('pointerup', (e) => {
 // --- The panels -------------------------------------------------------------------------------
 
 const STYLE_NOTES: Record<DnbStyle, string> = {
-  liquid: 'Rolling two-step, ghost snares, Rhodes chords; the synthwave\'s bass and hook in half time',
+  liquid: 'Rolling two-step, ghost snares, Rhodes chords; the synthwave\'s bassline, its hook in half time',
   neuro: 'Tight two-step, driven reese bass, dark stabs',
   jumpup: 'Bouncy two-step, wobble bass in time, hoover stabs',
   amen: 'Chopped jungle break, ride, deep sub, wide pad and bells',
@@ -360,6 +365,43 @@ $('styles').addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest('button');
   if (!b) return;
   settings.style = b.dataset.style as DnbStyle;
+  save();
+  syncControls();
+});
+
+// The mix: one fader for each part, 0 to 200%.
+$('mix').innerHTML = MIX_PARTS.map(
+  (k) => `<div class="row"><label for="mix-${k}">${MIX_NAMES[k]}</label><div><input id="mix-${k}" data-part="${k}" type="range" min="0" max="2" step="0.05" /><output id="mixOut-${k}"></output></div></div>`,
+).join('');
+$('mix').addEventListener('input', (e) => {
+  const el = e.target as HTMLInputElement;
+  const k = el.dataset.part as (typeof MIX_PARTS)[number];
+  if (!k) return;
+  settings.mix[k] = Number(el.value);
+  save();
+  syncControls(el.id);
+});
+$('mixReset').addEventListener('click', () => {
+  for (const k of MIX_PARTS) settings.mix[k] = 1;
+  save();
+  syncControls();
+});
+
+// The bass tone.
+$('tone').innerHTML = BASS_TONE_PARTS.map((k) => {
+  const [lo, hi, step, name] = BASS_TONE_RANGES[k];
+  return `<div class="row"><label for="tone-${k}">${name}</label><div><input id="tone-${k}" data-tone="${k}" type="range" min="${lo}" max="${hi}" step="${step}" /><output id="toneOut-${k}"></output></div></div>`;
+}).join('');
+$('tone').addEventListener('input', (e) => {
+  const el = e.target as HTMLInputElement;
+  const k = el.dataset.tone as (typeof BASS_TONE_PARTS)[number];
+  if (!k) return;
+  settings.bassTone[k] = Number(el.value);
+  save();
+  syncControls(el.id);
+});
+$('toneReset').addEventListener('click', () => {
+  settings.bassTone = defaultBassTone();
   save();
   syncControls();
 });
@@ -393,6 +435,18 @@ function syncControls(except = ''): void {
   };
   ($('dnbOn') as HTMLInputElement).checked = settings.dnbOn;
   set('dnbTempo', settings.dnbTempo);
+  const made = defaultBassTone();
+  for (const k of BASS_TONE_PARTS) {
+    const v = settings.bassTone[k];
+    set(`tone-${k}`, String(v));
+    const shown = k === 'bright' || k === 'sub' ? `${Math.round(v * 100)}%` : k === 'width' ? `${v} cents` : String(v);
+    $(`toneOut-${k}`).textContent = ` ${shown}${v === made[k] ? ' (as made)' : ''}`;
+  }
+  for (const k of MIX_PARTS) {
+    const v = settings.mix[k];
+    set(`mix-${k}`, String(v));
+    $(`mixOut-${k}`).textContent = v === 0 ? ' off' : ` ${Math.round(v * 100)}% (${v === 1 ? '0' : (20 * Math.log10(v)).toFixed(1)} dB)`;
+  }
   set('switchAt', String(settings.switchAt));
   set('switchUnit', settings.switchUnit);
   set('hyst', String(settings.hysteresis));
@@ -411,7 +465,7 @@ function syncControls(except = ''): void {
   for (const b of $('styles').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.style === settings.style));
   const json = exportJson();
   if (except !== 'json') ($('json') as HTMLTextAreaElement).value = json;
-  ($('play') as HTMLAnchorElement).href = `${GAME_URL}?music=dnb&musicset=${encodeURIComponent(JSON.stringify(settings))}`;
+  ($('play') as HTMLAnchorElement).href = `${GAME_URL}?musicset=${encodeURIComponent(JSON.stringify(settings))}`;
 }
 
 /** The settings with the switch's number and speed both written out, for reading as well as pasting. */

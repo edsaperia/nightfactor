@@ -302,29 +302,32 @@ describe('runs', () => {
 });
 
 describe('obstacles', () => {
-  it('each prime has its own kind of object, bigger each time', () => {
-    expect(kindForLevel(2)).toBe('cone');
-    expect(kindForLevel(3)).toBe('tyres');
-    expect(kindForLevel(5)).toBe('barrel');
-    expect(kindForLevel(13)).toBe('car');
-    expect(kindForLevel(29)).toBe('tanker');
-    expect(kindForLevel(37)).toBe('stack');
-    expect(kindForLevel(97)).toBe('spire');
-    expect(kindForLevel(61)).toBe('rocket');
-    expect(kindForLevel(67)).toBe('spire');
+  it('each prime has its own kind of object, bigger each time (the old ladder, with the size classes off)', () => {
+    // With the size classes (the game's) see test/variety.test.ts.
+    const L = { ...tuning, sizeClasses: false };
+    expect(kindForLevel(2, L)).toBe('cone');
+    expect(kindForLevel(3, L)).toBe('tyres');
+    expect(kindForLevel(5, L)).toBe('barrel');
+    expect(kindForLevel(13, L)).toBe('car');
+    expect(kindForLevel(29, L)).toBe('tanker');
+    expect(kindForLevel(37, L)).toBe('stack');
+    expect(kindForLevel(97, L)).toBe('spire');
+    expect(kindForLevel(61, L)).toBe('rocket');
+    expect(kindForLevel(67, L)).toBe('spire');
     // Every prime's object stands taller than the one before, for the first fifty primes.
     for (let i = 1; i < 50; i++) {
-      expect(obstacleHeight(nthPrime(i)), `prime ${nthPrime(i)}`).toBeGreaterThan(obstacleHeight(nthPrime(i - 1)));
+      expect(obstacleHeight(nthPrime(i), L), `prime ${nthPrime(i)}`).toBeGreaterThan(obstacleHeight(nthPrime(i - 1), L));
     }
-    expect(stackHeight(37)).toBe(2);
-    expect(stackHeight(41)).toBe(3);
-    expect(stackHeight(59)).toBe(5);
+    expect(stackHeight(37, L)).toBe(2);
+    expect(stackHeight(41, L)).toBe(3);
+    expect(stackHeight(59, L)).toBe(5);
     expect(sizeForLevel(2)).toBeLessThan(sizeForLevel(7));
     expect(sizeForLevel(7)).toBeLessThan(sizeForLevel(43));
   });
 
   it('are staggered within a row, and come in several kinds', () => {
-    const t = { ...tuning, overLevelChance: 0 };
+    // (The old ladder's kinds, one-lane only: two-lane pieces stand level, their columns side by side.)
+    const t = { ...tuning, overLevelChance: 0, sizeClasses: false, twoLane: false };
     const s = createState(8, t);
     const kinds = new Set<string>();
     let staggered = false;

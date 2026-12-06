@@ -485,7 +485,9 @@ async function main() {
   await page.addInitScript(harness);
   // The loading screen waits on frames and a worker the harness cannot hold: skip it (index.html honours this).
   await page.addInitScript(() => { window.__noLoader = true; });
-  const q = `seed=3&score=30&skip=800${o.auto ? '' : '&quality=3'}${o.query ? `&${o.query}` : ''}`;
+  // A --query that gives its own skip= replaces the usual 800 m (the first value of a parameter wins).
+  const skip = /(^|&)skip=/.test(o.query) ? '' : '&skip=800';
+  const q = `seed=3&score=30${skip}${o.auto ? '' : '&quality=3'}${o.query ? `&${o.query}` : ''}`;
   await page.goto(`http://127.0.0.1:${port}/index.html?${q}`);
   // The loading screen waits a frame before the game starts, and the harness holds frames until stepped.
       await ready(page);

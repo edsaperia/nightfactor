@@ -15,6 +15,7 @@ export class Hud {
   private dialCanvas = this.dialBox.querySelector('canvas')!;
   private dial = new Dial(this.dialCanvas);
   private accent = { r: 0, g: 0, b: 0 };
+  private accentCss = '';
   private hazard = { r: 0, g: 0, b: 0 };
   /** where the dial stands across the screen (CSS pixels from the left), and the glow running on it */
   private dialLeft = NaN;
@@ -242,7 +243,7 @@ export class Hud {
    * the number fits; a long number runs out of the ring to the right, and once it would pass the
    * screen's edge the whole dial slides left (CSS eases it), shrinking the digits only when even the
    * full width is not enough. On a landscape screen (a desktop, a phone on its side) it stands at
-   * the left middle instead, the number running out to the right, at most half way across. It tells
+   * the left middle instead, the number running out to the right, at most about a third of the way across. It tells
    * the tutorial's cards where it ends (--dial-h; nothing in landscape).
    */
   updateDial(state: SimState): void {
@@ -250,10 +251,20 @@ export class Hud {
     const h = window.innerHeight;
     const side = w > h;
     const narrow = w < 560;
-    const radius = Math.round(narrow ? THREE.MathUtils.clamp(w * 0.17, 52, 70) : THREE.MathUtils.clamp(h * 0.13, 65, 104));
+    // Half as big again (Ed, 2026-12-06).
+    const radius = Math.round(narrow ? THREE.MathUtils.clamp(w * 0.255, 78, 105) : THREE.MathUtils.clamp(h * 0.195, 98, 156));
     const margin = narrow ? 12 : 16;
     live.accent.color.getRGB(this.accent, THREE.SRGBColorSpace);
-    const room = side ? Math.round(w / 2) - margin : w - 2 * margin;
+    // The score wears the palette's accent too, not white (Ed, 2026-12-06), drifting with the palette.
+    const c = (v: number) => Math.round(THREE.MathUtils.clamp(v, 0, 1) * 255);
+    const accentCss = `${c(this.accent.r)}, ${c(this.accent.g)}, ${c(this.accent.b)}`;
+    if (accentCss !== this.accentCss) {
+      this.accentCss = accentCss;
+      this.root.style.setProperty('--accent-rgb', accentCss);
+    }
+    // In landscape the number runs at most about a third of the way across, short of the bikes and the
+    // opening hint even at the ceiling's 16 digits on a phone on its side (the digits narrow to fit).
+    const room = side ? Math.round(w * 0.36) - margin : w - 2 * margin;
     this.dial.update(state.score, this.accent.r, this.accent.g, this.accent.b, radius, room);
     // Across (CSS pixels from the left) and, in landscape, down: the ring's middle at the screen's middle.
     const left = side ? margin - Math.round(radius * 0.12) : Math.round(Math.max(margin, Math.min(w / 2 - this.dial.centre, w - margin - this.dial.width)));

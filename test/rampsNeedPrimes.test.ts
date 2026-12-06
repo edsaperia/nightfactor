@@ -5,7 +5,10 @@
  */
 import { describe, expect, it } from 'vitest';
 import { createState, placeRamp, rampsHeld, resetScore, step, STEP, type Intent, type SimEvent, type SimState } from '../src/sim/sim';
-import { tuning } from '../src/sim/tuning';
+import { tuning as gameTuning } from '../src/sim/tuning';
+
+// Obstacle variety (size classes, two-lane pieces, mixed walls) off: these runs pin what was on main.
+const tuning = { ...gameTuning, sizeClasses: false, twoLane: false, mixedWalls: false };
 
 const UP: Intent = { type: 'shift', delta: 1, side: 0 };
 const DOWN: Intent = { type: 'shift', delta: -1, side: 0 };

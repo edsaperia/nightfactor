@@ -14,14 +14,16 @@
  * lights follow whatever is nearest.
  */
 import * as THREE from 'three';
-import { kindForLevel, OBSTACLE_SCALE, OBSTACLE_SHAPE, stackHeight, type Obstacle, type ObstacleKind } from '../sim/sim';
+import { kindForLevel, OBSTACLE_SCALE, OBSTACLE_SHAPE, stackHeight, type LadderKind, type Obstacle, type ObstacleKind, type Wall } from '../sim/sim';
+import { tuning } from '../sim/tuning';
+import { dressFor } from './obstacleCatalogue';
 import { makeRng, range } from '../sim/rng';
 import { bikeDetail, bikeEnvironment, generateBike, wornTexture, type Bike } from './bike';
 import { basePalette, live, liveColorVersion, livePrime, paletteMoved, primeTier, SHARED_COLOUR_FROM } from './colors';
 import { fadeNearCamera, markNearFade, nearFade, withBend } from './bend';
 import { addRemap } from './remap';
 import { makeLabel, setHologram } from './labels';
-import { modelFor, SLOTS, TAG_COLS, TAG_ROWS, type Model, type Slot } from './obstacleModels';
+import { BUILDERS, modelFor, SLOTS, TAG_COLS, TAG_ROWS, type Model, type Slot } from './obstacleModels';
 import { cjkWorks } from './signs';
 import { makeGroundGlow } from './world';
 
@@ -35,6 +37,7 @@ const NAMES: Record<ObstacleKind, string> = {
   bus: 'derelict robo-bus', tanker: 'leaking tanker', transporter: 'scrap transporter', stack: 'squatted freight pods',
   crane: 'abandoned crane', mech: 'derelict walker mech', billboard: 'dying holo-billboard', rocket: 'decommissioned rocket',
   spire: 'decaying mega-spire', rider: 'enemy rider',
+  wreck: 'wreck', carClass: 'car', vanClass: 'van', truck: 'truck or bus', heavy: 'lorry or tanker', pillar: 'overpass pillar',
 };
 
 /** What stands for a prime, in words (for the garage). */
@@ -45,7 +48,8 @@ export function obstacleName(level: number): string {
 
 /** The colour a smashed obstacle breaks into: chunks of whatever it was made of. */
 export function obstacleDebris(o: Obstacle): THREE.Color | null {
-  return o.kind === 'rider' ? null : modelFor(o.kind, o.level).debris;
+  if (o.kind === 'rider') return null;
+  return tuning.sizeClasses ? dressFor(o, true, undefined).model.debris : modelFor(o.kind as LadderKind, o.level).debris;
 }
 
 const flameVertex = /* glsl */ `
@@ -117,6 +121,14 @@ interface Visual {
   model: Model | null;
   phase: number;
   level: number;
+  /** the obstacle it is dressed for (a catalogue model depends on the id as well as the number) */
+  oid: number;
+  /** a number with no model under it: how tall the model it stands over is */
+  bareTop: number;
+  /** a two-lane column: whether its partner was on the road when it was dressed */
+  pairHere: boolean;
+  /** its number drawn smaller: a big piece of a mixed smash wall, so the gate's number stands out */
+  small: boolean;
   /** whether its number is currently shown as a threat (null: not yet decided) */
   danger: boolean | null;
   /** riders only */
@@ -293,14 +305,20 @@ function decay(amount: number, hazard: HazardUniforms, stripes: boolean): (shade
     shader.uniforms.uRust = { value: amount };
     shader.uniforms.uHazard = hazard.uHazard;
     shader.uniforms.uHazardColor = hazard.uHazardColor;
+    shader.uniforms.uTintColor = TINT;
+    shader.uniforms.uStripeYellow = hazard.uStripeYellow;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vObj;\nattribute vec3 aEdge;\nvarying vec3 vEdge;\nvarying vec3 vObjN;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObj = position;\nvEdge = aEdge;\nvObjN = normal;');
+      .replace('#include <common>', '#include <common>\nvarying vec3 vObj;\nattribute vec3 aEdge;\nvarying vec3 vEdge;\nvarying vec3 vObjN;\nattribute float aTint;\nvarying float vTint;\nattribute float aTrim;\nvarying float vTrim;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObj = position;\nvEdge = aEdge;\nvObjN = normal;\nvTint = aTint;\nvTrim = aTrim;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
 varying vec3 vObj;
 varying vec3 vEdge;
 varying vec3 vObjN;
+varying float vTint;
+varying float vTrim;
+uniform vec3 uTintColor;
+uniform float uStripeYellow;
 uniform float uRust;
 uniform float uHazard;
 uniform vec3 uHazardColor;
@@ -311,10 +329,25 @@ float dNoise(vec3 x) {
              mix(mix(dHash(i + vec3(0, 0, 1)), dHash(i + vec3(1, 0, 1)), f.x), mix(dHash(i + vec3(0, 1, 1)), dHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
 }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
+// Faded paint (the catalogue's) takes some of the palette's light, its brightness kept.
+if (vTint > 0.0) {
+  float tLum = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+  vec3 tDir = uTintColor / max(1e-4, dot(uTintColor, vec3(0.2126, 0.7152, 0.0722)));
+  diffuseColor.rgb = mix(diffuseColor.rgb, tLum * tDir, vTint * ${TINT_AMOUNT.toFixed(2)});
+}
+// Concrete road barriers (a trim of 2): bold diagonal stripes, in the hazard colour or (as a call) always yellow.
+float hzStr = 0.0;
+vec3 hzStrCol = uStripeYellow > 0.5 ? vec3(0.95, 0.66, 0.04) : uHazardColor;
+if (vTrim > 1.5) {
+  float sCoord = abs(vObjN.x) > 0.5 ? (vObj.z + vObj.y) : (vObj.x + vObj.y);
+  hzStr = step(0.5, fract(sCoord * ${HAZARD.barrierStripes.toFixed(2)})) * step(0.06, vObj.y) * (1.0 - step(0.6, abs(vObjN.y)));
+  // Dimmed here: the hazard look brightens every body twice over below, and the stripes must stay coloured, not white.
+  diffuseColor.rgb = mix(diffuseColor.rgb, hzStrCol * 0.32, hzStr);
+}
 float dN = dNoise(vObj * 1.3) * 0.65 + dNoise(vObj * 4.1) * 0.35;
 float dS = dNoise(vec3(vObj.x * 7.0 + vObj.z * 7.0, vObj.y * 0.4, 3.0));
 float dLow = 1.0 - smoothstep(0.0, 1.6, vObj.y);
-float rust = smoothstep(0.66, 0.84, dN * 0.8 + dS * 0.25 + dLow * 0.32) * uRust;
+float rust = smoothstep(0.66, 0.84, dN * 0.8 + dS * 0.25 + dLow * 0.32) * uRust * (1.0 - 0.8 * vTint);
 #ifdef USE_COLOR
 rust *= smoothstep(0.015, 0.06, max(vColor.r, max(vColor.g, vColor.b)));
 #endif
@@ -328,6 +361,9 @@ if (uHazard > 0.0) {
   ${stripes ? `// Hazard chevrons in a band low across the end facing you, worn by the rust like everything else.
   float hzFacing = smoothstep(0.55, 0.8, vObjN.z);
   float hzBand = step(${HAZARD.bandLow.toFixed(2)}, vObj.y) * step(vObj.y, ${HAZARD.bandHigh.toFixed(2)});
+  // A lighter hand on vehicles: the chevrons only a small patch in the middle of the end facing you.
+  // (A trim under a quarter, the UK cones, has no chevrons at all: its own white sleeves are its stripes.)
+  hzBand *= vTrim > 0.999 ? 1.0 : vTrim >= 0.25 ? step(abs(vObj.x), ${HAZARD.patchHalfWidth.toFixed(2)}) * step(vObj.y, ${HAZARD.patchTop.toFixed(2)}) : 0.0;
   float hzChev = step(0.5, fract((abs(vObj.x) - vObj.y) * ${HAZARD.chevrons.toFixed(2)}));
   hzStripe = hzFacing * hzBand * hzChev * uHazard;
   diffuseColor.rgb = mix(diffuseColor.rgb, uHazardColor, hzStripe);
@@ -340,12 +376,13 @@ diffuseColor.rgb *= mix(dFloor, 1.0, smoothstep(0.0, 1.1, vObj.y));`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 float hzLine = 0.0;
 float hzRim = 0.0;
+totalEmissiveRadiance += hzStrCol * hzStr * ${HAZARD.barrierGlow.toFixed(2)};
 if (uHazard > 0.0) {
   // Glowing strips along the creases and outlines, a fixed width close up and never thinner than a
   // pixel or so far off; a rim where the surface turns away from you.
   float eD = min(min(vEdge.x, vEdge.y), vEdge.z);
   float eW = max(${HAZARD.edgeWidth.toFixed(3)}, ${HAZARD.edgePixels.toFixed(2)} * fwidth(eD));
-  hzLine = (1.0 - smoothstep(eW * 0.5, eW, eD)) * (1.0 - rust * 0.7) * uHazard;
+  hzLine = (1.0 - smoothstep(eW * 0.5, eW, eD)) * (1.0 - rust * 0.7) * uHazard * mix(${HAZARD.lightEdges.toFixed(2)}, 1.0, step(0.999, vTrim));
   hzRim = pow(1.0 - saturate(abs(dot(normal, normalize(vViewPosition)))), 4.0) * uHazard;
   totalEmissiveRadiance += uHazardColor * (hzLine * ${HAZARD.edgeGlow.toFixed(2)} + hzRim * ${HAZARD.rim.toFixed(2)} + hzStripe * ${HAZARD.stripeGlow.toFixed(2)});
 }`)
@@ -363,10 +400,16 @@ if (uHazard > 0.0) {
   };
 }
 
+/** The palette light that faded paint is tinted toward (the live haze), and how far at most. */
+const TINT = { value: live.haze.color };
+const TINT_AMOUNT = 0.3;
+
 /** The hazard look's shared uniforms: how much of it (\`look.hazard\`) and the palette's hazard colour. */
 interface HazardUniforms {
   uHazard: { value: number };
   uHazardColor: { value: THREE.Color };
+  /** concrete road barriers' stripes: 0 in the hazard colour, 1 always yellow (a call for Ed) */
+  uStripeYellow: { value: number };
 }
 
 /** The hazard look, at \`look.hazard\` 1. */
@@ -389,6 +432,10 @@ export const HAZARD = {
   taller: 0.3,
   /** drawn half-width at most this far from the lane's centre (main: 1.14; Ed: up to 5% out of a 2.4 m lane) */
   halfWidth: 1.26,
+  /** vehicles (a lighter hand): the chevron patch's half width and top (model metres), and how bright their edge strips are */
+  patchHalfWidth: 0.32, patchTop: 0.4, lightEdges: 0.6,
+  /** concrete road barriers: diagonal stripes per metre, and their own faint glow */
+  barrierStripes: 2.2, barrierGlow: 0.25,
   /** the glow under an enemy rider, in the hazard colour */
   riderPool: 0.35,
 };
@@ -410,7 +457,12 @@ export class Obstacles {
   /** hazard lamps: two sets that flash in turn */
   private blink = { a: { value: 1 }, b: { value: 1 } };
   /** the hazard look (\`look.hazard\`, which the view copies in) and the palette's hazard colour */
-  private hz: HazardUniforms = { uHazard: { value: 1 }, uHazardColor: { value: live.hazard.color } };
+  private hz: HazardUniforms = { uHazard: { value: 1 }, uHazardColor: { value: live.hazard.color }, uStripeYellow: { value: 0 } };
+
+  /** Concrete road barriers' stripes always yellow (true) or in the palette's hazard colour (false). */
+  set stripeYellow(on: boolean) {
+    this.hz.uStripeYellow.value = on ? 1 : 0;
+  }
   /** the live colours this was last painted in (see liveColorVersion) */
   private painted = -1;
 
@@ -542,7 +594,7 @@ float lightLevel(float b) {
     // (No extra Object3D here: each takes random numbers for its id, which would change what the
     // seeded runs draw, and \`look.hazard\` 0 must match the look before it exactly.)
     const v: Visual = {
-      kind, group, stretch: new THREE.Vector2(1, 1), label, glow, pool, parts: {}, flame: null, model: null, phase: Math.random() * 10, level: 0,
+      kind, group, stretch: new THREE.Vector2(1, 1), label, glow, pool, parts: {}, flame: null, model: null, phase: Math.random() * 10, level: 0, oid: -1, bareTop: 0, pairHere: false, small: false,
       danger: null, bike: null, bikeHolder: null, arrow: null, lastLane: 0, lean: 0,
     };
     if (kind === 'rider') {
@@ -573,6 +625,8 @@ float lightLevel(float b) {
 
   /** Dress a visual in the model for its number. */
   private wear(v: Visual, model: Model, level: number): void {
+    v.glow.visible = v.pool.visible = true;
+    v.bareTop = 0;
     if (v.model !== model) {
       v.model = model;
       for (const slot of SLOTS) {
@@ -615,8 +669,9 @@ float lightLevel(float b) {
     const tall = top > 4.2;
     // The group may be stretched by the hazard look; the number keeps its own size and its height above the top.
     const { x: sx, y: sy } = v.stretch;
-    v.label.position.set(0, tall ? 5.2 / sy : top + 1.8 / sy, tall ? OBSTACLE_SHAPE[v.kind].halfLength + 0.5 : 0);
-    v.label.scale.set((tall ? 6.8 : 5) / sx, (tall ? 3.4 : 2.5) / sy, 1);
+    v.label.position.set(0, tall ? 5.2 / sy : top + 1.8 / sy, tall ? (v.model?.front ?? OBSTACLE_SHAPE[v.kind].halfLength) + 0.5 : 0);
+    const k = v.small ? 0.68 : 1;
+    v.label.scale.set(((tall ? 6.8 : 5) * k) / sx, ((tall ? 3.4 : 2.5) * k) / sy, 1);
   }
 
   private takeBike(prime: number): Bike {
@@ -664,15 +719,37 @@ float lightLevel(float b) {
       }
     }
     v.level = 0;
+    v.oid = -1;
+    v.pairHere = false;
+    v.small = false;
     const list = this.spare.get(v.kind) ?? [];
     list.push(v);
     this.spare.set(v.kind, list);
   }
 
+  /**
+   * Which model each obstacle wears, if not the ladder's for its kind and number (the catalogue's,
+   * picked from its id). Null from it: no model at all, only the number (the second column of a
+   * two-lane obstacle, whose first column draws the whole thing).
+   */
+  models: ((o: Obstacle) => Model) | null = null;
+  /** Whether an obstacle shows only its number, its model drawn by its other column (with `models`). */
+  bare: (o: Obstacle) => boolean = () => false;
+  /** The catalogue on the road (tuning.sizeClasses): each obstacle wears its variant, walls their barricades. */
+  get variety(): boolean {
+    return tuning.sizeClasses;
+  }
+  /** The smash walls on the road (the view hands the state's list over each frame), for their barricades' gates. */
+  walls: readonly Wall[] = [];
+  /** the ids on the road this frame (reused) */
+  private present = new Set<number>();
+
   /** Set an obstacle's number, and anything about it that depends on the number. */
-  private setLevel(v: Visual, level: number): void {
-    if (v.level === level) return;
+  private setLevel(v: Visual, o: Obstacle): void {
+    const level = o.level;
+    if (v.level === level && ((!this.models && !this.variety) || v.oid === o.id)) return;
     v.level = level;
+    v.oid = o.id;
     v.danger = null;
     if (v.kind === 'rider') {
       if (!v.bikeHolder) return;
@@ -682,7 +759,28 @@ float lightLevel(float b) {
       recolourRider(v.bike, level);
       v.bikeHolder.add(v.bike.group);
       this.placeLabel(v, v.bike.height);
-    } else this.wear(v, modelFor(v.kind, level), level);
+    } else if (this.models) {
+      const model = this.models(o);
+      if (this.bare(o)) this.unclothe(v, level, model.top);
+      else this.wear(v, model, level);
+    } else if (this.variety || !(v.kind in BUILDERS)) {
+      const wall = o.wall === undefined ? undefined : this.walls.find((w) => w.id === o.wall);
+      const dress = dressFor(o, v.pairHere, wall);
+      v.small = dress.block;
+      if (dress.bare) this.unclothe(v, level, dress.model.top);
+      else this.wear(v, dress.model, level);
+    } else this.wear(v, modelFor(v.kind as LadderKind, level), level);
+  }
+
+  /** No model, only the number (over the second column of a two-lane obstacle). */
+  private unclothe(v: Visual, level: number, top: number): void {
+    v.model = null;
+    v.bareTop = top;
+    for (const slot of SLOTS) v.parts[slot]!.visible = false;
+    if (v.flame) v.flame.visible = false;
+    v.glow.visible = false;
+    v.pool.visible = false;
+    v.parts.accent!.material = this.accent(level);
   }
 
   /**
@@ -719,6 +817,8 @@ float lightLevel(float b) {
     this.blink.b.value = on ? 0.25 : 3;
 
     const seen = new Set<number>();
+    this.present.clear();
+    for (let i = 0; i < obstacles.length; i++) this.present.add(obstacles[i].id);
     for (const o of obstacles) {
       seen.add(o.id);
       let v = this.live.get(o.id);
@@ -729,7 +829,15 @@ float lightLevel(float b) {
         v.lean = 0;
         this.live.set(o.id, v);
       }
-      this.setLevel(v, o.level);
+      // A two-lane column whose partner has gone (smashed, or it hit you) stands alone from now on.
+      if (this.variety && o.pair !== undefined) {
+        const here = this.present.has(o.pair);
+        if (here !== v.pairHere) {
+          v.pairHere = here;
+          v.oid = -1;
+        }
+      }
+      this.setLevel(v, o);
       // A number that would hurt you burns in full colour; one you can ride through is dim and grey.
       const threat = danger(o);
       if (threat !== v.danger) {
@@ -743,7 +851,9 @@ float lightLevel(float b) {
       // Built large, but never wider than its lane.
       const hz = this.hz.uHazard.value;
       if (o.kind !== 'rider') {
-        const halfWidth = OBSTACLE_SHAPE[o.kind].halfWidth;
+        // A two-lane model spans both lanes as built: never squeezed into one, nor widened out of them.
+        const fixed = v.model?.lanes === 2 || !!v.model?.fixedWidth;
+        const halfWidth = fixed ? 9 : (v.model?.halfWidth ?? OBSTACLE_SHAPE[o.kind].halfWidth);
         const across = Math.min(OBSTACLE_SCALE, 1.14 / halfWidth);
         // The hazard look: taller, and wider up to a little out of its lane. Only the drawing grows;
         // the rules' box (and so what hits what) stays the same.
@@ -752,9 +862,11 @@ float lightLevel(float b) {
         if (hz > 0) v.stretch.set(wide / across, 1 + HAZARD.taller * k);
         else v.stretch.set(1, 1);
         const sy = v.stretch.y;
-        v.group.scale.set(hz > 0 ? wide : across, OBSTACLE_SCALE * sy, OBSTACLE_SCALE);
+        v.group.scale.set(fixed ? OBSTACLE_SCALE : hz > 0 ? wide : across, OBSTACLE_SCALE * sy, OBSTACLE_SCALE);
+        if (fixed) v.stretch.x = 1;
         // The number keeps its size; so do the glow over the model and the pool under it (below).
         if (v.model) this.placeLabel(v, v.model.top);
+        else if (v.bareTop) this.placeLabel(v, v.bareTop);
       } else {
         // An enemy rider sits in a faint pool of the hazard colour, which none of your bikes ever wear.
         v.pool.visible = hz > 0;

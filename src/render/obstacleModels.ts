@@ -12,7 +12,7 @@
  */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { obstacleHeight, OBSTACLE_SHAPE, stackHeight, type ObstacleKind } from '../sim/sim';
+import { obstacleHeight, OBSTACLE_SHAPE, stackHeight, type LadderKind } from '../sim/sim';
 import { makeRng, pick, range, type Rng } from '../sim/rng';
 import { edgeDistances } from './hazardEdges';
 
@@ -43,52 +43,77 @@ export interface Model {
   flickers: boolean;
   /** the colour of the chunks it breaks into */
   debris: THREE.Color;
+  /** how many lanes it spans: a two-lane model is built from its left column's centre, the other column `COLUMN` to the right */
+  lanes?: 1 | 2;
+  /** a catalogue model: how far its end facing you reaches (the number hangs there on tall things), and its class's half width */
+  front?: number;
+  halfWidth?: number;
+  /** drawn at the plain scale across, never squeezed into a lane nor widened (two-lane pieces, barricade segments) */
+  fixedWidth?: boolean;
+  /** a catalogue model: its variant's name, for the garage and the FINAL */
+  name?: string;
+  /** a catalogue model of a soft, hollow thing (traffic cones): it goes "bomp" when smashed */
+  bomp?: boolean;
 }
 
-type V3 = [number, number, number];
-type Colour = THREE.Color | number;
+export type V3 = [number, number, number];
+export type Colour = THREE.Color | number;
 
 export const FIRE = new THREE.Color(1.0, 0.42, 0.06);
-const PLASMA = new THREE.Color(0.35, 0.75, 1.0);
+export const PLASMA = new THREE.Color(0.35, 0.75, 1.0);
 export const AMBER = new THREE.Color(1.0, 0.6, 0.08);
 export const CONTAINER_H = 2.5;
 
 // Natural colours: paint, metal, rubber, concrete. Only the accents take the prime's colour.
-const C = {
+export const C = {
   rubber: 0x0c0c0e, graphite: 0x24252b, gunmetal: 0x343a44, dark: 0x16171b, concrete: 0x6d6a72,
   steel: 0x969ca6, chrome: 0xb0b4bc, glass: 0x05070b, hazard: 0x9a7816, white: 0x9a9da3, offwhite: 0x6a6e76,
   lacquer: 0x6a2016, canvas: 0x7a6a4c, cardboard: 0x8a6a3e, taxi: 0x7a1616, olive: 0x3d4232, armour: 0x41454c,
   tower: 0x1a2230, rust: 0x5a2a18,
 };
 // Lights, brighter than 1 so the bloom picks them up.
-const L = {
+export const L = {
   white: new THREE.Color(1.7, 1.5, 1.2), cool: new THREE.Color(1.0, 1.4, 1.8), red: new THREE.Color(2.2, 0.12, 0.1),
   amber: new THREE.Color(1.8, 0.95, 0.15), lantern: new THREE.Color(1.5, 0.26, 0.07), window: new THREE.Color(1.2, 0.9, 0.52),
   green: new THREE.Color(0.2, 1.8, 0.5), hazardSign: new THREE.Color(1.9, 0.75, 0.06), screen: new THREE.Color(0.6, 1.2, 1.6),
 };
-const POD_PAINT = [0x7a2a1c, 0x1f5a5a, 0x244a7a, 0x8a5a16, 0x4a4a52, 0x5a2a4a];
+export const POD_PAINT = [0x7a2a1c, 0x1f5a5a, 0x244a7a, 0x8a5a16, 0x4a4a52, 0x5a2a4a];
 
 // Unit shapes, centred on the origin.
-const BOX = new THREE.BoxGeometry(1, 1, 1);
+export const BOX = new THREE.BoxGeometry(1, 1, 1);
 const cylinders = new Map<string, THREE.BufferGeometry>();
 /** A unit-tall cylinder along y, tapering from radius `bottom` to `top` (diameter 1 is radius 0.5). */
-function cylGeo(seg: number, top = 0.5, bottom = 0.5): THREE.BufferGeometry {
+export function cylGeo(seg: number, top = 0.5, bottom = 0.5): THREE.BufferGeometry {
   const key = `${seg}:${top}:${bottom}`;
   let g = cylinders.get(key);
   if (!g) cylinders.set(key, (g = new THREE.CylinderGeometry(top, bottom, 1, seg)));
   return g;
 }
-const SPHERE = new THREE.SphereGeometry(0.5, 10, 7);
-const PLANE = new THREE.PlaneGeometry(1, 1);
+export const SPHERE = new THREE.SphereGeometry(0.5, 10, 7);
+export const PLANE = new THREE.PlaneGeometry(1, 1);
 const UP = new THREE.Vector3(0, 1, 0);
 
 /** Texture density of the worn finish: panel lines most of a metre apart, the pattern repeating every three. */
 const UV_DENSITY = 0.2;
 
 /** Collects the parts of one model, then merges them by material. */
-class Kit {
+export class Kit {
   private parts: Record<Slot, THREE.BufferGeometry[]> = { paint: [], metal: [], glow: [], accent: [], sign: [], decal: [] };
-  readonly seeds = makeRng(77);
+  readonly seeds: Rng;
+  /**
+   * How much of the live palette's light the next painted parts take (0: none, as every ladder model).
+   * The catalogue's faded paints set it, so a car's paint follows the palette drift.
+   */
+  tint = 0;
+  /**
+   * How much of the hazard trim the next parts carry (1: all of it, as every ladder model). Vehicles take
+   * 0.5 (Ed, 2026-12-06): the edge strips weaker and the chevrons a small patch, not the whole bumper.
+   * UK cones take 0: weaker edges and no chevrons, their own white sleeves being their stripes.
+   */
+  trim = 1;
+  constructor(seed = 77) {
+    this.seeds = makeRng(seed);
+  }
   private flames: THREE.BufferGeometry[] = [];
   private frames: THREE.Matrix4[] = [new THREE.Matrix4()];
   flameColor: THREE.Color | null = null;
@@ -115,10 +140,12 @@ class Kit {
     for (let i = 0; i < n; i++) colours.set([col.r, col.g, col.b], i * 3);
     g.setAttribute('color', new THREE.BufferAttribute(colours, 3));
     g.setAttribute('aBlink', new THREE.BufferAttribute(new Float32Array(n).fill(blink), 1));
+    g.setAttribute('aTint', new THREE.BufferAttribute(new Float32Array(n).fill(slot === 'paint' ? this.tint : 0), 1));
+    g.setAttribute('aTrim', new THREE.BufferAttribute(new Float32Array(n).fill(this.trim), 1));
     if (slot !== 'sign' && slot !== 'decal') boxMapUV(g);
     g.clearGroups();
     for (const name of Object.keys(g.attributes)) {
-      if (!['position', 'normal', 'uv', 'color', 'aBlink'].includes(name)) g.deleteAttribute(name);
+      if (!['position', 'normal', 'uv', 'color', 'aBlink', 'aTint', 'aTrim'].includes(name)) g.deleteAttribute(name);
     }
     if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
     g = g.index ? g.toNonIndexed() : g;
@@ -218,6 +245,31 @@ class Kit {
     return this;
   }
 
+  /**
+   * A side profile, points (z, y), extruded across the road to a width with its edges rounded off
+   * (radius `r`): a car's body, soft rather than boxy. The outline stays where the profile puts it.
+   */
+  roundSide(slot: Slot, colour: Colour, profile: [number, number][], width: number, r: number, x = 0): this {
+    const shape = new THREE.Shape(profile.map(([z, y]) => new THREE.Vector2(-z, y)));
+    const depth = Math.max(0.01, width - 2 * r);
+    const g = new THREE.ExtrudeGeometry(shape, {
+      depth, bevelEnabled: true, bevelThickness: r, bevelSize: r, bevelOffset: -r, bevelSegments: 3, curveSegments: 1,
+    });
+    g.rotateY(Math.PI / 2);
+    g.translate(x - depth / 2, 0, 0);
+    this.put(slot, colour, g, [0, 0, 0]);
+    g.dispose();
+    return this;
+  }
+
+  /** Build some parts under any transform (a matrix of the model's own units). */
+  frameMatrix(m: THREE.Matrix4, build: () => void): this {
+    this.frames.push(new THREE.Matrix4().multiplyMatrices(this.frames[this.frames.length - 1], m));
+    build();
+    this.frames.pop();
+    return this;
+  }
+
   /** Build some parts in a frame of their own: moved, turned and scaled. */
   frame(at: V3, rot: V3, scale: number, build: () => void): this {
     const m = new THREE.Matrix4().compose(
@@ -230,8 +282,9 @@ class Kit {
   }
 
   /** A flame: two crossed sheets, two metres tall at scale 1. */
-  flame(at: V3, scale: number, colour = FIRE): this {
-    const seed = Math.random() * 50;
+  flame(at: V3, scale: number, colour = FIRE, seeded = false): this {
+    // The ladder's flames took their flicker from Math.random; the catalogue's take it from the kit's own dice.
+    const seed = seeded ? range(this.seeds, 0, 50) : Math.random() * 50;
     for (const turn of [0, Math.PI / 2]) {
       const g = PLANE.clone();
       g.translate(0, 0.5, 0);
@@ -321,10 +374,10 @@ function boxMapUV(g: THREE.BufferGeometry): void {
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
 }
 
-const dim = (hex: number, k: number) => new THREE.Color(hex).multiplyScalar(k);
+export const dim = (hex: number, k: number) => new THREE.Color(hex).multiplyScalar(k);
 
 // The make-do of a city in decline: tape, tarps, scrap, sandbags, faded and mismatched paint.
-const D = {
+export const D = {
   tape: 0x6a6a64, tarpBlue: 0x24405a, tarpOrange: 0x7a3a14, tarpGreen: 0x2e4432, sandbag: 0x5a5036, scrap: 0x4a3a2c,
   bare: 0x2a2a2a, cardboard: 0x6a5232, plastic: 0x3a2a40,
 };
@@ -332,7 +385,7 @@ const D = {
 // --- Parts used by more than one model --------------------------------------
 
 /** A truck cab, its front at `front` (most negative z), as wide and tall as given. */
-function cab(k: Kit, front: number, depth: number, width: number, height: number, paint: number, base = 0.6, abandoned = false): void {
+export function cab(k: Kit, front: number, depth: number, width: number, height: number, paint: number, base = 0.6, abandoned = false): void {
   const back = front + depth;
   k.side('paint', paint, [
     [back, base], [back, height], [back - 0.25, height + 0.12], [front + 0.6, height + 0.12], [front, height - 0.8], [front, base],
@@ -349,7 +402,7 @@ function cab(k: Kit, front: number, depth: number, width: number, height: number
 }
 
 /** Tail lights and a bumper across the end facing you; one light out, the bumper hanging. */
-function tail(k: Kit, z: number, halfWidth: number, y: number, h = 0.36): void {
+export function tail(k: Kit, z: number, halfWidth: number, y: number, h = 0.36): void {
   k.box('glow', L.red, [-halfWidth + 0.14, y, z + 0.01], [0.16, h, 0.03]);
   k.box('glow', L.red, [halfWidth - 0.14, y, z + 0.01], [0.16, h, 0.03], [0, 0, 0], k.failing());
   k.box('paint', C.dark, [0, y - h / 2 - 0.16, z + 0.04], [halfWidth * 2, 0.14, 0.08], [0, 0, 0.05]);
@@ -387,7 +440,7 @@ function taxiBody(k: Kit, paint: number, wrecked: boolean): void {
  * door hanging open, ID lights failing. `lived` turns it into somewhere people
  * live: a window cut in its side, an air conditioner bolted on.
  */
-function freightPod(k: Kit, y: number, paint: number, onSkids: boolean, last: boolean, lived: boolean): void {
+export function freightPod(k: Kit, y: number, paint: number, onSkids: boolean, last: boolean, lived: boolean): void {
   const p = paint;
   const top = y + CONTAINER_H - 0.06;
   k.section('paint', p, [[-1.1, y + 0.02], [1.1, y + 0.02], [1.1, top - 0.16], [0.94, top], [-0.94, top], [-1.1, top - 0.16]], -3.05, 3.05);
@@ -435,7 +488,7 @@ function freightPod(k: Kit, y: number, paint: number, onSkids: boolean, last: bo
 }
 
 /** A lattice of posts and braces, for gantries and masts. */
-function lattice(k: Kit, x0: number, x1: number, z0: number, z1: number, y0: number, y1: number, step: number, colour: number, t = 0.1): void {
+export function lattice(k: Kit, x0: number, x1: number, z0: number, z1: number, y0: number, y1: number, step: number, colour: number, t = 0.1): void {
   for (const x of [x0, x1]) for (const z of [z0, z1]) k.box('metal', colour, [x, (y0 + y1) / 2, z], [t, y1 - y0, t]);
   let flip = false;
   for (let y = y0; y + step <= y1 + 0.01; y += step) {
@@ -466,7 +519,7 @@ function sandbags(k: Kit, x: number, z: number, n: number): void {
 type Built = { top?: number; light?: THREE.Color; lightPower?: number; debris: number };
 type Builder = (k: Kit, level: number, rng: Rng) => Built;
 
-const BUILDERS: Record<Exclude<ObstacleKind, 'rider'>, Builder> = {
+export const BUILDERS: Record<LadderKind, Builder> = {
   /** 2: a battered holo-cone, taped up, one band of light gone, leaning. */
   cone(k) {
     k.box('paint', C.rubber, [0, 0.03, 0], [0.5, 0.06, 0.5], [0, 0.3, 0]);
@@ -915,7 +968,7 @@ function chance(rng: Rng, p: number): boolean {
 }
 
 /** Freight pods stacked `high`, the upper ones lived in: satellite dish and washing line on top. */
-function buildStack(k: Kit, high: number, rng: Rng): number {
+export function buildStack(k: Kit, high: number, rng: Rng): number {
   let last = -1;
   for (let i = 0; i < high; i++) {
     let paint = pick(rng, POD_PAINT);
@@ -943,7 +996,7 @@ function buildStack(k: Kit, high: number, rng: Rng): number {
 }
 
 /** A decaying mega-spire `height` tall: most floors dark, neon edges failing, shacks and scaffolding clinging on. */
-function buildSpire(k: Kit, height: number, rng: Rng): void {
+export function buildSpire(k: Kit, height: number, rng: Rng): void {
   k.box('paint', C.concrete, [0, 0.6, 0], [2.2, 1.2, 3.2]);
   k.box('glow', L.window, [0, 0.55, 1.605], [1.0, 0.7, 0.01], [0, 0, 0], k.failing());
   k.box('paint', 0x0a0a0c, [0.3, 0.55, 1.61], [0.5, 0.7, 0.01]);
@@ -1003,7 +1056,7 @@ function buildSpire(k: Kit, height: number, rng: Rng): void {
 const models = new Map<string, Model>();
 
 /** The model for a prime, built once and shared. */
-export function modelFor(kind: Exclude<ObstacleKind, 'rider'>, level: number): Model {
+export function modelFor(kind: LadderKind, level: number): Model {
   const key = kind === 'stack' ? `stack${stackHeight(level)}` : kind === 'spire' ? `spire${level}` : kind;
   let model = models.get(key);
   if (model) return model;
