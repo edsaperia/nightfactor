@@ -15,6 +15,7 @@ A lane-runner where you ride a whole number and your bikes are its prime factors
 - Enemy riders can carry any prime. Each rides the bike that belongs to its prime, blacked out. They travel your way, more slowly; they speed up, drop back and change lane, indicating first.
 - A hit divides your score by that bike's prime. The other bikes close ranks and ride on. Reaching 1 leaves no bikes: wipeout.
 - Now and then a jump ramp stands in one lane, lit, with chevrons and a "+1" above it. For the 2.5 seconds before it (at least 100 m, at most 200 m, set by your speed when it comes into view), a run of worn chevrons painted in the ramp's colour leads along its lane, closer together and brighter as the ramp nears, with a pulse of light running along them toward it (the **ramp run-up**). Only the bikes in the ramp's lane jump; bikes in other lanes ride past it untouched. A jumping bike lands one number higher: a 5 lands as a 6, a 13 as a 14, a 2 as a 3. The formation does not re-factorise on landing: the bike stays a 6 (its number ringed on the jacket) until you next swipe up or down, when the new score is factorised into primes and the formation rebuilds as usual. The score is always the product of the bikes: at 30 = 5·3·2, jumping the 5 gives 6·3·2 = 36, shown at once, and the peak follows. A jumped bike behaves as its new number: a 6 smashes anything below 6 and is hit by anything of 6 or more, and a hit divides the score by 6. Every rider of a pack jumps (three 2s land as three 3s), a second jump adds 1 again, and bikes in the air are out of reach of anything in the road.
+- Now and then a row is a **smash wall**: one barricade across the whole road, every lane holding the same small prime, standing in front of a battered panel striped in the hazard colour with a lamp post at each end. It can't be dodged, so it is a puzzle: see it coming and swipe to a number whose every prime is bigger than the wall's. A wall of 2s needs an odd score (9, 15, 25…), a wall of 3s a score with no 2 and no 3 (25, 35…), a wall of 5s one with no 2, 3 or 5 (7, 11, 49…). Any bike whose number is the wall's prime or smaller is hit as usual: it loses a rider and the score is divided by its number. The holograms, the panels and the lamps burn bright and flash while the wall would hurt any of your bikes, and go dim and steady once your number clears it. Clear one with no hit and the rest of it comes down in a burst of wreckage, with a camera punch-in and a longer hit-stop; there is no other reward for now. The first wall comes after 15 to 25 rows (30 to 45 s), then one every 20 to 30 rows (about 36 to 54 s). The first two are 2s, the next two 2s or 3s, and from the fifth 2s, 3s or 5s. A wall is only placed when your bikes already clear it, or a number at most three swipes away does, with time to get there (it appears about 320 m ahead, 4.9 s even at top speed; three swipes take 1 s). It stays put if your number changes after it appears: solve it again. Walls keep 200 m clear of a fork, 150 m past a merge and 120 m from a jump ramp, and never come during the title screen or the tutorial. Walls draw their own random numbers, so `smashWalls: false` in `tuning.ts` (or the debug panel) leaves a seeded run exactly as it was before them.
 
 Controls, one action per swipe:
 
@@ -44,6 +45,7 @@ Useful addresses while developing:
 - `/#debug` (or press the backquote key) opens a panel of sliders for the rules and the look. Its Camera folder holds the `cinematic` slider (0 is the plain camera, for anyone who gets motion-sick; 1 is everything) and every camera mood and move.
 - The debug panel's Look folder has *stagger spread* and *stagger ease*: how long the last bike of a big formation waits before following a lane change (0.085 s; 0 sets every bike off together) and how softly the bikes ease across. A bike is never drawn more than half a lane from where the rules have it.
 - `/?ramp=near` stands a jump ramp in the lead bike's lane 150 m ahead; `?ramp=often` puts one every 300 to 500 m. The debug panel's Look folder has *ramp run-up* (`look.rampRunup`): 0 paints no run-up, and the picture is then exactly as before it.
+- `/?wall=near` stands a smash wall of 2s across the road 150 m ahead (`?wall=near3`, `?wall=near5` for 3s or 5s); `?wall=often` brings one every 4 to 6 rows. The debug panel's Camera folder has *wall punch-in* and *wall hit-stop*.
 - `/?seed=3` fixes the obstacle layout. `&score=30` sets the starting score, `&lanes=7` the road width, `&skip=200` starts 200 m down the road, `&quality=3` pins the graphics quality (0 to 3), `&palette=steel` draws every run in one palette (see *Palettes*).
 - `/garage.html` shows the prime ladder: each prime with its bike, twelve at a time. Tap for the next twelve.
 - `/garage.html?obstacles` shows the obstacle ladder: what stands for each prime in the road. `?obstacles=close` shows each on its own, framed to fit and named (`&cols=3&from=6&count=6` for larger cells, a few at a time).
@@ -81,6 +83,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   obstacleModels.ts  the obstacle ladder's models (holo-cone to mega-spire), each merged by material and shared; rust, graffiti and failing lights are in the shared materials
   hazardEdges.ts     where the hazard edge strips run: each vertex's distance to its model's real edges (pure, tested)
   ramps.ts       jump ramps: the lit kicker, its chevrons and its "+1"
+  walls.ts       smash walls: the striped panels, light strip, lamp posts and road light behind each lane's part
   runup.ts       the ramp run-up: the chevrons painted along a ramp's lane for the 2.5 s before it, at least 100 m (one draw each, painted in its shader)
   runupPattern.ts  how long the run-up is, where its chevrons fall and how bright they are (pure functions, tested)
   bursts.ts      flashes, shockwave rings, debris
@@ -96,7 +99,7 @@ src/audio/     Sound, driven by the same events.
 src/hud.ts     Distance, speed, banners.
 src/main.ts    Wires it together.
 scripts/       bench.cjs, the performance benchmark; pixdiff.cjs, which compares two frames pixel by pixel.
-test/          Rules tests (factorising, formations, smashing, armour, jump ramps, determinism), the road height, the ramp run-up's pattern,
+test/          Rules tests (factorising, formations, smashing, armour, jump ramps, smash walls, determinism), the road height, the ramp run-up's pattern,
                the palettes (prime scales, hazard colours), the palette drift and the hazard edge strips.
 ```
 
