@@ -483,6 +483,10 @@ requestAnimationFrame(frame);
   },
   /** pause and resume, for automated checks */
   pause: () => pause(),
+  /** the pause screen, for automated checks */
+  get pauseScene() {
+    return pauseScene;
+  },
   resume: () => resume(),
   /** the tutorial's stage, or null when it is not running */
   get tutorial() {
