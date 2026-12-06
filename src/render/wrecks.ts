@@ -14,8 +14,21 @@ import type { Bursts } from './bursts';
 import { hullPoints, lowestPoint } from './wreckRest';
 
 const SPARKS = new THREE.Color(1.0, 0.62, 0.2);
-/** the steepest road a wreck lies along (a ramp between levels is gentler; a broken deck's edge is a drop) */
-const MAX_SLOPE = 0.3;
+/** how far a wreck reaches along the road from its middle, metres (a bike and rider, turned any way) */
+const REACH = 1.3;
+
+/**
+ * The road a wreck at `d` rests on: its height and slope. Where a broken deck's edge is within reach
+ * (the road steps down by more than half a metre), it rests level on the higher side until all of it
+ * is past the edge, then falls.
+ */
+function ground(lift: (d: number) => number, d: number): { height: number; slope: number } {
+  const back = lift(d - REACH);
+  const mid = lift(d);
+  const front = lift(d + REACH);
+  if (Math.abs(mid - back) > 0.5 || Math.abs(front - mid) > 0.5) return { height: Math.max(back, mid, front), slope: 0 };
+  return { height: mid, slope: (lift(d + 1) - lift(d - 1)) / 2 };
+}
 
 interface Wreck {
   bike: Bike;
@@ -85,10 +98,11 @@ export class Wrecks {
       w.age += dt;
       // Friction: hard at first, easing as it slows.
       w.vd = Math.max(0, w.vd - (16 + w.vd * 0.35) * dt);
-      const before = lift(w.d);
+      const before = ground(lift, w.d).height;
       w.d += w.vd * dt;
       // Off the edge of a broken deck the road drops away from under it: it falls rather than jumping down.
-      const step = before - lift(w.d);
+      const under = ground(lift, w.d);
+      const step = before - under.height;
       if (step > 0.5) w.y += step;
       w.vx *= Math.exp(-dt * 1.8);
       w.x += w.vx * dt;
@@ -109,15 +123,14 @@ export class Wrecks {
       w.yawV *= Math.exp(-dt * 1.4);
       w.yaw += w.yawV * dt * moving;
 
-      // On a ramp between levels it lies along the slope (not across an edge's drop, which it falls off).
-      // (Exactly along it: then the way down, seen from the wreck, is across its length, where its
-      // lowest point is found exactly; wreckRest.ts.)
-      const slope = THREE.MathUtils.clamp((lift(w.d + 1) - lift(w.d - 1)) / 2, -MAX_SLOPE, MAX_SLOPE);
+      // On a ramp between levels it lies along the slope. (Exactly along it: then the way down, seen
+      // from the wreck, is across its length, where its lowest point is found exactly; wreckRest.ts.)
+      const slope = under.slope;
       w.pitch = Math.atan(slope);
       w.holder.rotation.set(w.pitch, w.yaw, w.roll);
       // Lifted by as far as its lowest point, turned as it is now, reaches below its middle.
       const low = lowestPoint(w.points, w.holder.quaternion, slope);
-      w.holder.position.set(w.x, lift(w.d) + w.y - low, -(w.d - dist));
+      w.holder.position.set(w.x, under.height + w.y - low, -(w.d - dist));
       w.holder.visible = true;
       for (let k = 0; k < 2; k++) w.bike.wheels[k].rotation.z -= (w.vd * dt) / w.bike.wheelRadii[k];
 

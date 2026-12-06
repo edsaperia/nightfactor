@@ -73,6 +73,12 @@ describe('a wreck and the road', () => {
     }
   });
 
+  it('slides off the edge of a broken deck and falls, never sinking into the deck or the road below', () => {
+    // The deck ends 6 m ahead of where the wreck starts; the road below is 18 m down.
+    const deck = (d: number) => (d < 1006 ? 0 : -18);
+    for (let seed = 1; seed <= 4; seed++) expect(deepest(deck, seed, 30)).toBeGreaterThan(-0.01);
+  });
+
   it('comes to rest on the road rather than above it', () => {
     // Lying on its side, the block's half width (0.35 m) is the lowest point: it should touch.
     const random = Math.random;
