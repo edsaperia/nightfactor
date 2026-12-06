@@ -109,6 +109,23 @@ export class Sfx {
     this.clatter(Math.round(3 + 3 * size), 0.5, 0.1);
   }
 
+  /**
+   * A whole smash wall coming down: its panels tearing one after another along the road, steel
+   * ringing, and a long low boom rolling under it all. `parts` is how many parts were left standing.
+   */
+  wallDown(parts: number): void {
+    const n = Math.min(9, Math.max(1, parts));
+    for (let i = 0; i < n; i++) {
+      const at = 0.04 + i * 0.045;
+      const centre = 500 + Math.random() * 1800;
+      this.burst(0.12, centre * 1.8, centre * 0.4, 'bandpass', 0.8, 2.2, at);
+      this.clang(240 + Math.random() * 120, 0.35, 0.08, at);
+    }
+    this.shatter(24, 0.6, 0.09, 0.05);
+    this.burst(1.1, 2400, 90, 'lowpass', 0.9, 0.7, 0.02);
+    this.tone('sine', 90, 24, 1.3, 1.0, 0.03);
+  }
+
   /** Losing a bike: a hard metal crunch, a falling scream, and the pieces scattering. */
   hit(lostBike: boolean): void {
     this.burst(0.06, 8000, 2000, 'highpass', 1.0);

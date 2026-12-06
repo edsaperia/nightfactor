@@ -131,6 +131,7 @@ export class GameAudio {
     if (!sfx || this.muted) return;
     for (const e of events) {
       if (e.type === 'smash') sfx.smash(e.obstacle.size);
+      else if (e.type === 'wallCleared') sfx.wallDown(e.rest.length);
       else if (e.type === 'crash') {
         sfx.wipeout();
         this.music?.setMuffled(true);

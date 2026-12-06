@@ -63,6 +63,10 @@ export const cinematic = {
   /** extra seconds the game holds still on a big smash, from the smallest big smash to the biggest */
   hitStopMin: 0.04,
   hitStopMax: 0.07,
+  /** how far the punch-in goes when a smash wall is cleared (1 is as far as for the biggest smash; 0 none) */
+  wallPunch: 0.85,
+  /** extra seconds the game holds still when a smash wall is cleared */
+  wallStop: 0.09,
   /** show one mood fully, for looking at it: 'raised', 'narrow', 'speed', 'grand', or 'all' at once ('' = follow the situation) */
   forceMood: '',
   moods: {
@@ -235,6 +239,11 @@ export class CameraDirector {
         const k = smashWeight(e, state);
         if (k > 0 && this.secondsAhead(state, false, e.obstacle.id) >= cinematic.safeSeconds) {
           this.punchTarget = Math.max(this.punchTarget, k);
+        }
+      } else if (e.type === 'wallCleared') {
+        // Clearing a whole smash wall is the biggest smash there is: punch in, if the road beyond is clear.
+        if (cinematic.wallPunch > 0 && this.secondsAhead(state, false) >= cinematic.safeSeconds) {
+          this.punchTarget = Math.max(this.punchTarget, Math.min(1, cinematic.wallPunch));
         }
       } else if (e.type === 'jump') {
         // The camera rides up a little with the lead bike's jump (only the lead's: the others are smaller news).

@@ -17,6 +17,7 @@ import { Bursts } from './bursts';
 import { baseColorOf, live, liveColorVersion, livePrime, primeColor, primeTier } from './colors';
 import { obstacleDebris, Obstacles } from './obstacles';
 import { rampColor, Ramps, RAMP_HEIGHT } from './ramps';
+import { Walls } from './walls';
 import { RunUps } from './runup';
 import { bend, BEND_START, installBend, updateBend } from './bend';
 import { makeLabel } from './labels';
@@ -332,6 +333,7 @@ export class View {
   private world!: World;
   private obstacles: Obstacles;
   private ramps: Ramps;
+  private walls: Walls;
   private runups: RunUps;
   private bursts: Bursts;
   /** spare bike models, by prime */
@@ -418,9 +420,10 @@ export class View {
     installBend();
     this.obstacles = new Obstacles(this.glowTex);
     this.ramps = new Ramps(this.glowTex);
+    this.walls = new Walls(this.glowTex, this.t.laneWidth);
     this.runups = new RunUps(this.t.laneWidth);
     this.bursts = new Bursts(this.glowTex);
-    this.scene.add(this.obstacles.group, this.ramps.group, this.runups.group, this.bursts.group, this.wrecks.group);
+    this.scene.add(this.obstacles.group, this.ramps.group, this.walls.group, this.runups.group, this.bursts.group, this.wrecks.group);
     this.scene.add(this.headBeam, this.headBeam.target, this.tailGlow);
     this.beamPool = makeGroundGlow(this.glowTex, 0xfff0d8, 5, 16, 0.1);
     this.scene.add(this.beamPool);
@@ -616,6 +619,28 @@ export class View {
         if (chunks) this.bursts.debris(x, 1.0, e.obstacle.d, chunks, Math.round(14 * big), state.speed * 1.0, 0.22 * big, false);
         // An enemy rider you ram goes down and slides.
         this.wipeOutRider(e.obstacle, state.speed * 0.8, state);
+      } else if (e.type === 'wallCleared') {
+        // The whole wall comes down: every part left standing breaks up, wreckage and torn hazard
+        // panels thrown forward, and a shock ring across the road. (The bikes' own smashes have
+        // already flashed: no more flashes, so the bikes stay in sight.)
+        this.shake = Math.max(this.shake, 1.1);
+        this.fovKick = Math.max(this.fovKick, 9);
+        const hazard = live.hazard.color.clone();
+        const mine = primeColor(state.factors[0]?.p ?? 2);
+        const mid = this.laneToX(state.leadX + state.facing * (state.factors.length - 1) * 0.5);
+        for (const o of e.rest) {
+          const x = this.laneToX(o.lane);
+          const big = o.size;
+          this.bursts.ring(x, o.d, hazard, 4 * big, 0.45);
+          this.bursts.debris(x, 0.8, o.d, WRECKAGE, Math.round(12 * big), state.speed * 1.1, 0.15 * big, false);
+          this.bursts.debris(x, 0.6, o.d, hazard, 10, state.speed * 0.9, 0.12, false);
+          const chunks = obstacleDebris(o);
+          if (chunks) this.bursts.debris(x, 1.0, o.d, chunks, Math.round(10 * big), state.speed, 0.2 * big, false);
+        }
+        // The panels behind the parts the bikes smashed go too.
+        this.bursts.debris(mid, 0.5, e.wall.d, hazard, 12 * e.smashed, state.speed * 1.2, 0.14, false);
+        this.bursts.ring(mid, e.wall.d, hazard, 4 + 2 * (e.wall.right - e.wall.left + 1), 0.7);
+        this.bursts.ring(mid, e.wall.d, mine, 9, 0.5);
       } else if (e.type === 'hit') {
         this.shake = Math.max(this.shake, 1.0);
         this.fovKick = Math.max(this.fovKick, 5);
@@ -1200,7 +1225,17 @@ export class View {
       state.offRoad.length ? [...state.obstacles, ...state.offRoad] : state.obstacles,
       dist, this.placeObstacle, dt,
       // Bright only if there is a pack of yours in its lane right now, and it would hurt that pack.
-      (o) => state.factors.some((f, i) => Math.abs(o.lane - (state.lead + state.facing * i)) < 0.5 && o.level >= f.p),
+      // Every part of a smash wall is bright if the wall would hurt any of your packs: the whole
+      // formation goes through it, so the whole wall says whether your number clears it.
+      (o) => o.wall !== undefined
+        ? state.factors.some((f) => o.level >= f.p)
+        : state.factors.some((f, i) => Math.abs(o.lane - (state.lead + state.facing * i)) < 0.5 && o.level >= f.p),
+    );
+    this.walls.update(
+      state.walls, state.obstacles, dist,
+      (lane, d) => ({ x: this.laneToX(lane), y: this.lift(d) }),
+      (prime) => state.factors.some((f) => prime >= f.p),
+      dt,
     );
     this.ramps.update(state.ramps, dist, (r) => ({ x: this.laneToX(r.lane), y: this.lift(r.d) }), dt);
     this.runups.update(state.ramps, dist, state.speed, dt, look.rampRunup, look.uneven, this.laneToX, this.lift);
