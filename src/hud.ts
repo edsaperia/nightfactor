@@ -15,6 +15,7 @@ export class Hud {
   private dialCanvas = this.dialBox.querySelector('canvas')!;
   private dial = new Dial(this.dialCanvas);
   private accent = { r: 0, g: 0, b: 0 };
+  private accentCss = '';
   private hazard = { r: 0, g: 0, b: 0 };
   /** where the dial stands across the screen (CSS pixels from the left), and the glow running on it */
   private dialLeft = NaN;
@@ -216,9 +217,17 @@ export class Hud {
     const h = window.innerHeight;
     const side = w > h;
     const narrow = w < 560;
-    const radius = Math.round(narrow ? THREE.MathUtils.clamp(w * 0.17, 52, 70) : THREE.MathUtils.clamp(h * 0.13, 65, 104));
+    // Half as big again (Ed, 2026-12-06).
+    const radius = Math.round(narrow ? THREE.MathUtils.clamp(w * 0.255, 78, 105) : THREE.MathUtils.clamp(h * 0.195, 98, 156));
     const margin = narrow ? 12 : 16;
     live.accent.color.getRGB(this.accent, THREE.SRGBColorSpace);
+    // The score wears the palette's accent too, not white (Ed, 2026-12-06), drifting with the palette.
+    const c = (v: number) => Math.round(THREE.MathUtils.clamp(v, 0, 1) * 255);
+    const accentCss = `${c(this.accent.r)}, ${c(this.accent.g)}, ${c(this.accent.b)}`;
+    if (accentCss !== this.accentCss) {
+      this.accentCss = accentCss;
+      this.root.style.setProperty('--accent-rgb', accentCss);
+    }
     // In landscape the number runs at most about a third of the way across, short of the bikes and the
     // opening hint even at the ceiling's 16 digits on a phone on its side (the digits narrow to fit).
     const room = side ? Math.round(w * 0.36) - margin : w - 2 * margin;
