@@ -21,6 +21,7 @@ import { makeRng, pick, rand, range, chance, int, type Rng } from '../sim/rng';
 import { applyBend } from './bend';
 import type { SignSet } from './signs';
 import { basePalette, hexNum, live, paletteMoved, quietly } from './colors';
+import { CITY_RIVER_GLSL, openFromStops, towerHash, towerScale } from './rivers';
 
 /** Window cells: one column is this wide and one floor this tall, in metres. */
 const CELL = 2.0;
@@ -38,6 +39,14 @@ export const cityLook = { blur: 1, detail: 1 };
 
 /** Shared by every layer: how far the near faces are smeared this frame (speed times `cityLook.blur`). */
 const blurNow = { value: 0 };
+
+/**
+ * Shared by every layer: where the city opens out for a river crossing (rivers.ts), as the distances ahead
+ * of the bikes where it starts to thin, is gone, starts to come back and is whole again. Far beyond reach
+ * with no crossing in view, so every tower stands at exactly its full height.
+ */
+const NO_RIVER = new THREE.Vector4(1e6, 1e6 + 10, 1e6 + 20, 1e6 + 30);
+const riverOpen = { value: NO_RIVER.clone() };
 
 /** The city's own seed: the same city every run. */
 const CITY_SEED = 99;
@@ -349,6 +358,7 @@ class Layer {
     uCityDetail: { value: 0 },
     uCityBlur: blurNow,
     uCityScale: { value: new THREE.Vector2(1, 1) },
+    uRiverOpen: riverOpen,
   };
   readonly attachments: Attachment[] = [];
   constructor(readonly spec: LayerSpec) {
@@ -404,6 +414,7 @@ class Layer {
           varying vec2 vCityCell;
           varying float vCityDepth;
           varying vec3 vCityView;
+          ${CITY_RIVER_GLSL}
           void main() {
             vCityCell = uv * uCityScale * vec2(${TEX_COLS.toFixed(1)}, ${TEX_ROWS.toFixed(1)});`,
         )
@@ -414,6 +425,8 @@ class Layer {
             // Slide the tower's slot along the road and wrap it round, as wrapZ (uneven.ts) does for single meshes.
             float cityZ = uCityBehind - mod(aSlot - uCityDist, uCitySpan);
             float grow = 1.0 - smoothstep(uCityRise.x, uCityRise.y, -cityZ);
+            // Towers near a river crossing stand lower or are gone, each by its own share (rivers.ts); 1 with none in view.
+            grow *= riverTowerScale(-cityZ, aSlot, position.x);
             transformed.y = transformed.y * max(grow, 0.001) + uCityLift;
             transformed.z += cityZ;
           }`,
@@ -503,14 +516,15 @@ class Layer {
     return mat;
   }
 
-  update(dist: number, here: number): void {
+  update(dist: number, here: number, river: readonly [number, number, number, number] | null): void {
     const span = this.spec.spacing * this.spec.count;
     // Kept small on the CPU, so the shader's sum stays exact on long runs.
     this.uniforms.uCityDist.value = ((dist % span) + span) % span;
     this.uniforms.uCityLift.value = -here;
     for (const a of this.attachments) {
       const z = this.slotZ(a.slot, dist);
-      const g = this.grow(z);
+      let g = this.grow(z);
+      if (river) g *= towerScale(openFromStops(-z, river), towerHash(a.slot, a.mesh.position.x));
       a.mesh.position.z = z + a.z;
       a.mesh.position.y = a.y * g - here;
       a.mesh.visible = g > 0.98;
@@ -1176,7 +1190,8 @@ export class City {
   private lastTime = 0;
   private speed = 0;
 
-  update(dist: number, here: number): void {
+  /** @param river where the city opens out for a river crossing, metres ahead of the bikes (rivers.ts openStops less the distance), or null */
+  update(dist: number, here: number, river: readonly [number, number, number, number] | null = null): void {
     const now = performance.now() / 1000;
     const dt = now - this.lastTime;
     if (dt > 0 && dt < 0.5) {
@@ -1189,9 +1204,11 @@ export class City {
     // 28 to 65 m/s; it was 30 to 90 for 38 to 95).
     blurNow.value = cityLook.blur * THREE.MathUtils.smoothstep(this.speed, 22, 62);
     cityPalette.uCityLive.value = paletteMoved() ? 1 : 0;
+    if (river) riverOpen.value.set(river[0], river[1], river[2], river[3]);
+    else riverOpen.value.copy(NO_RIVER);
     for (const layer of this.layers) {
       layer.setDetail(cityLook.detail);
-      layer.update(dist, here);
+      layer.update(dist, here, river);
     }
     const blink = 0.35 + 0.65 * Math.max(0, Math.sin(dist * 0.02 + performance.now() * 0.004));
     for (const m of this.blinkMats) m.color.setScalar(blink);

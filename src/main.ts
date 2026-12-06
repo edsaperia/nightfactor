@@ -101,6 +101,15 @@ if (params.get('ramp') === 'near') placeRamp(state, state.lead, state.dist + 150
 if (params.has('drops')) look.drops = Number(params.get('drops')) || 0;
 // ?zeta=0 (or any strength) sets look.zetaRange, the mountain range in the sky.
 if (params.has('zeta')) look.zetaRange = Number(params.get('zeta')) || 0;
+// ?rivers=0 (or any share) sets look.rivers, the river crossings. ?river=near puts one just ahead (its near quay 250 m
+// on), with the next fork moved beyond it.
+if (params.has('rivers')) look.rivers = Number(params.get('rivers')) || 0;
+const nearRiver = params.get('river') === 'near';
+if (nearRiver) {
+  const end = state.dist + 250 + 320 + 18 + 160 + 200;
+  if (state.fork) console.warn('?river=near: a fork is already coming; the crossing may run into it');
+  else state.nextForkD = Math.max(state.nextForkD, end);
+}
 const nearDrop = params.get('drop') === 'near' && setUpNearDrop(state);
 function setUpNearDrop(s: SimState): boolean {
   const road = s.road[s.road.length - 1];
@@ -138,6 +147,7 @@ function setUpNearDrop(s: SimState): boolean {
 }
 const view = new View(canvas, tuning, state);
 if (nearDrop) view.forceDrop();
+if (nearRiver) view.forceRiver(state, 250);
 const audio = new GameAudio();
 const hud = new Hud(
   audio.muted,
@@ -445,6 +455,7 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'rampRunup', 0, 1, 0.05).name('ramp run-up (chevrons)');
   looks.add(look, 'drops', 0, 1, 0.05).name('drops (broken decks)');
   looks.add(look, 'zetaRange', 0, 1, 0.05).name('zeta range (sky)');
+  looks.add(look, 'rivers', 0, 1, 0.05).name('rivers (bridge crossings)');
   looks.add(look, 'wet', 0, 2, 0.05);
   looks.add(look, 'rush', 0, 3, 0.1);
   looks.add(look, 'fringe', 0, 4, 0.1);
@@ -470,6 +481,7 @@ async function openPanel(): Promise<void> {
   const cam = gui.addFolder('Camera');
   cam.add(cinematic, 'amount', 0, 1, 0.05).name('cinematic');
   cam.add(cinematic, 'handheld', 0, 3, 0.05);
+  cam.add(cinematic, 'bridgeGrand', 0, 1, 0.05).name('bridge grand (mood over a river)');
   cam.add(cinematic, 'wanderMetres', 0, 0.2, 0.005);
   cam.add(cinematic, 'wanderDegrees', 0, 2, 0.05);
   cam.add(cinematic, 'vibrationMetres', 0, 0.06, 0.002);

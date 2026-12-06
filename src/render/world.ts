@@ -16,6 +16,8 @@ import { Batch, meshesUnder } from './batch';
 import { RAMP_LENGTH, RAMP_START, roadElevation, sideRoadElevation } from './elevation';
 import { DROP, farSide, NO_DROPS, type DropPlan, type Drops } from './drops';
 import { AWAY_CLEAR, awayDistance, awayGone, awayShare, AWAY_START } from './curveAway';
+import { Rivers } from './river';
+import { NO_CROSSINGS, openStops, RIVER, type Crossing } from './rivers';
 import { itemHash, itemSigned, lampGlow, lampLook, MARKING_GLSL, NEON_GLSL, placeRecycled } from './uneven';
 
 /** Things on this layer are left out of the wet-road reflection (the road itself, light patches, labels). */
@@ -316,6 +318,9 @@ export class World {
   private skybridges: THREE.Group[] = [];
   private gantries: THREE.Group[] = [];
   private ground!: THREE.Mesh;
+  /** river crossings (river.ts): the water, quays and bridges; and where the ground gives way to the water (world z of the two quays) */
+  private rivers!: Rivers;
+  private riverGround = { uRiverZ: { value: new THREE.Vector2(1e6, 1e6) } };
   private piers: THREE.Mesh[] = [];
   private roadLength = ROAD_AHEAD + ROAD_BEHIND;
   private lamps: THREE.Group[] = [];
@@ -350,6 +355,18 @@ export class World {
     ground.position.set(0, -0.05, roadZ);
     ground.layers.set(NO_REFLECT);
     tints.add((ground.material as THREE.MeshBasicMaterial).color, live.ground.color);
+    // Over a river the ground gives way to the water between the quays (river.ts); with none in view it is drawn as ever.
+    (ground.material as THREE.MeshBasicMaterial).onBeforeCompile = (shader) => {
+      applyBend(shader);
+      Object.assign(shader.uniforms, this.riverGround);
+      shader.vertexShader = shader.vertexShader
+        .replace('void main() {', 'varying float vGroundZ;\nvoid main() {')
+        .replace('#include <project_vertex>', '#include <project_vertex>\n  vGroundZ = (modelMatrix * vec4(transformed, 1.0)).z;');
+      shader.fragmentShader = shader.fragmentShader.replace(
+        'void main() {',
+        'uniform vec2 uRiverZ;\nvarying float vGroundZ;\nvoid main() {\n  if (vGroundZ < uRiverZ.x && vGroundZ > uRiverZ.y) discard;',
+      );
+    };
     this.ground = ground;
     this.group.add(ground);
 
@@ -797,6 +814,11 @@ export class World {
     sky.position.set(0, 190, -520);
     sky.renderOrder = -10;
     this.group.add(sky);
+
+    // River crossings: made last (and quietly), hidden until one is in view.
+    this.rivers = new Rivers(this.roadHalfWidth, tints, this.wet);
+    this.rivers.waterMesh.layers.set(NO_REFLECT);
+    this.group.add(this.rivers.group);
   }
 
   /**
@@ -1055,7 +1077,13 @@ export class World {
    * Everything is drawn relative to the bikes, which stay at height zero: when
    * your road climbs, the ground and the other roads sink away beneath it.
    */
-  update(dist: number, view: { road: readonly RoadSegment[]; aux: readonly AuxRoad[]; fork: Fork | null }, drops: Drops = NO_DROPS, ride?: number): void {
+  update(
+    dist: number,
+    view: { road: readonly RoadSegment[]; aux: readonly AuxRoad[]; fork: Fork | null },
+    drops: Drops = NO_DROPS,
+    ride?: number,
+    crossings: readonly Crossing[] = NO_CROSSINGS,
+  ): void {
     // The palette: colours that follow it, and the sky blending from one palette's into the next.
     this.tints.update();
     const blend = paletteBlend();
@@ -1079,6 +1107,10 @@ export class World {
       if (p.morph > 0 && k >= 0 && (k === 0 || view.road[k].level < view.road[k - 1].level)) edges.push(p.edge);
     }
     const inGap = (D: number, before: number, after: number) => edges.some((e) => D > e - before && D < e + DROP.skew + after);
+    // The river crossing in view, if any: lamps keep standing on its deck but need no piers over the water; gantries and
+    // footbridges stand back from it (the bridge has its own overhead steel, and the footbridges have no towers to join).
+    const river = Rivers.inView(dist, crossings);
+    const onRiver = (D: number, before: number, after: number) => !!river && D > river.start - before && D < river.end + after;
     this.planAway(view, now);
     const leaving = this.leaving;
     // The road you are on, changing width where it forks and merges, and climbing or dropping on ramps.
@@ -1165,7 +1197,7 @@ export class World {
       const gone = edges.length > 0 && inGap(dist - z, 26, 10);
       if (gone) lampBright.set(item, 0);
       this.lamps[i].visible = !gone;
-      pier.visible = height > 1 && !gone;
+      pier.visible = height > 1 && !gone && !onRiver(dist - z, 0, 0);
       pier.position.y = -0.4;
       pier.scale.set(2.2, Math.max(0.1, height), 2.2);
     }
@@ -1183,13 +1215,14 @@ export class World {
       light.intensity = 85 * fadeIn * fadeOut * (lampBright.get(item) ?? 1);
     }
 
-    this.city.update(dist, here);
+    this.city.update(dist, here, river ? (openStops(river).map((d) => d - dist) as [number, number, number, number]) : null);
     for (let i = 0; i < this.gantries.length; i++) {
       // Nudged only nearer, never further: one nudged past the wrap point would vanish while still in view.
       const { z: gz, item } = placeRecycled(i, GANTRY_SPACING, GANTRY_COUNT, dist, 40, uneven, -GANTRY_JITTER, 0, 2);
       this.gantries[i].position.set(0, standLift(dist - gz), gz);
       this.dressGantry(i, item, uneven, now);
       if (edges.length > 0 && inGap(dist - gz, 16, 12)) this.gantries[i].visible = false;
+      if (onRiver(dist - gz, 25, 25)) this.gantries[i].visible = false;
     }
     for (let i = 0; i < this.skybridges.length; i++) {
       const { z: bz, item } = placeRecycled(i, GANTRY_SPACING, GANTRY_COUNT, dist + GANTRY_SPACING / 2, 40, uneven, -GANTRY_JITTER, 0, 3);
@@ -1197,10 +1230,13 @@ export class World {
       const bridge = this.skybridges[i];
       bridge.position.set(0, standLift(dist - bz) - itemHash(item, 31) * 2.5 * uneven, bz);
       bridge.rotation.y = itemSigned(item, 32) * 0.05 * uneven;
-      bridge.visible = !(edges.length > 0 && inGap(dist - bz, 12, 12));
+      bridge.visible = !(edges.length > 0 && inGap(dist - bz, 12, 12)) && !onRiver(dist - bz, RIVER.bank + 70, RIVER.bank + 70);
     }
     this.signs.time.value = performance.now() / 1000;
     this.ground.position.y = -0.05 - here;
     this.wet.uRoadDist.value = dist;
+    const shown = this.rivers.update(dist, crossings, lift, -here);
+    if (shown) this.riverGround.uRiverZ.value.set(-(shown.start - dist), -(shown.end - dist));
+    else this.riverGround.uRiverZ.value.set(1e6, 1e6);
   }
 }

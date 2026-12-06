@@ -247,3 +247,11 @@ export type BridgeKind = (typeof BRIDGE_KINDS)[number];
 export function bridgeKind(c: Crossing): BridgeKind {
   return BRIDGE_KINDS[Math.min(BRIDGE_KINDS.length - 1, Math.floor(hash01(c.start, 43) * BRIDGE_KINDS.length))];
 }
+
+/**
+ * How open the city is at `rel` metres ahead, from a crossing's stops given relative to the bikes
+ * (openStops less the distance ridden): the same sum the city's shader does.
+ */
+export function openFromStops(rel: number, stops: readonly [number, number, number, number]): number {
+  return smooth(stops[0], stops[1], rel) * (1 - smooth(stops[2], stops[3], rel));
+}

@@ -68,6 +68,8 @@ export const cinematic = {
   wallPunch: 0.85,
   /** extra seconds the game holds still when a smash wall is cleared */
   wallStop: 0.09,
+  /** how much of the grand mood a river crossing brings, out over the water with the sky open (0 = none) */
+  bridgeGrand: 0.7,
   /** show one mood fully, for looking at it: 'raised', 'narrow', 'speed', 'grand', or 'all' at once ('' = follow the situation) */
   forceMood: '',
   moods: {
@@ -187,6 +189,8 @@ export interface Situation {
   alive: boolean;
   /** metres the lead bike has fallen off a broken deck so far, until a little after it lands (0 = none) */
   fallen?: number;
+  /** how open the city is where the bikes are, 0..1: 1 out over a river crossing (rivers.ts) */
+  open?: number;
 }
 
 export class CameraDirector {
@@ -355,6 +359,8 @@ export class CameraDirector {
     w.narrow = clamp01((4.5 - lanes) / 1.5);
     w.speed = s.speedK;
     w.grand = clamp01(Math.log(lead / 13) / Math.log(67 / 13));
+    // Out over a river the city falls away and the sky opens: the camera grows grander with it (blended in slowly, as every mood is).
+    if (s.open) w.grand = Math.max(w.grand, s.open * c.bridgeGrand);
     if (c.forceMood in c.moods || c.forceMood === 'all') for (const m of MOODS) w[m] = m === c.forceMood || c.forceMood === 'all' ? 1 : 0;
     // Hold the blend while something is close in the lead bike's lane (a forced mood never holds).
     this.holding = s.alive && !c.forceMood && this.secondsAhead(state, true) < c.holdSeconds;

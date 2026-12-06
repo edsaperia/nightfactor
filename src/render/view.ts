@@ -28,6 +28,7 @@ import { rideElevation } from './elevation';
 import { DROP, DropPlanner, farSide, laneJag, NO_DROPS, type DropPlan, type Drops } from './drops';
 import { BrokenDecks, type DropPlace } from './brokenDeck';
 import { ZetaRange } from './zetaRange';
+import { cityOpen, NO_CROSSINGS, RiverPlanner, type Crossing } from './rivers';
 import { joinDrift } from './world';
 import { MAX_TIMES, TimesSigns, timesPlaces, type TimesPlace, type TimesRider } from './times';
 import { CameraDirector, cinematic } from './director';
@@ -96,6 +97,12 @@ export const look = {
    * behind the city, its zeros standing as spires. 0 = none, and the picture is exactly as before it.
    */
   zetaRange: 1,
+  /**
+   * River crossings (src/render/rivers.ts, river.ts): now and then the towers end and the road crosses a
+   * river on a bridge, the sky and the zeta range open over the water. The share of the usual crossings:
+   * 0 = none, and the picture is exactly as before them.
+   */
+  rivers: 1,
   /** for looking at the rare rider poses: 'pipe' or 'fist' makes every rider do it */
   forcePose: '',
   /**
@@ -441,6 +448,8 @@ export class View {
   private camSlope = 0;
   /** broken decks: which roads coming down a level end in one, the ones in play, and their drawing */
   private dropPlanner = new DropPlanner();
+  private riverPlanner = new RiverPlanner();
+  private crossings: readonly Crossing[] = NO_CROSSINGS;
   private drops: Drops = NO_DROPS;
   private brokenDecks: BrokenDecks;
   /** the zeta range in the sky; made last, so everything else is made exactly as before it */
@@ -605,6 +614,8 @@ export class View {
     this.director.reset();
     this.dropPlanner.reset();
     this.drops = NO_DROPS;
+    this.riverPlanner.reset();
+    this.crossings = NO_CROSSINGS;
     this.fallen = 0;
     this.mirrorY = 0;
   }
@@ -612,6 +623,16 @@ export class View {
   /** ?drop=near: the next road coming down a level is a broken deck if a fair one fits at all. */
   forceDrop(): void {
     this.dropPlanner.forceNext = true;
+  }
+
+  /** ?river=near: a river crossing starting `ahead` metres down the road. */
+  forceRiver(state: SimState, ahead: number): void {
+    this.riverPlanner.force(state.dist + ahead, state);
+  }
+
+  /** The river crossings planned this run (debug readout and the frame scripts). */
+  get riverCrossings(): readonly Crossing[] {
+    return this.riverPlanner.all();
   }
 
   /** How many broken decks have been planned this run (debug readout). */
@@ -1612,8 +1633,9 @@ export class View {
     this.world.uneven.uUneven.value = look.uneven;
     this.obstacles.hazard = look.hazard;
     this.paintScene();
-    if (drops.size) this.world.update(dist, roads, drops, this.elevation);
-    else this.world.update(dist, roads);
+    const crossings = (this.crossings = this.riverPlanner.update(state, this.t, look.rivers));
+    if (drops.size) this.world.update(dist, roads, drops, this.elevation, crossings);
+    else this.world.update(dist, roads, NO_DROPS, undefined, crossings);
     this.brokenDecks.update(drops.size ? this.placeDrop(roads, dist) : null, dt);
     updateBend(dist, look.bend);
     this.zeta.update(dist, look.zetaRange);
@@ -1921,6 +1943,7 @@ export class View {
     this.fallen = drops.size ? this.fallenNow(roads, dist, leadLane) : 0;
     const k = this.director.update(state, {
       elevation: this.elevation, levelHeight: LEVEL_HEIGHT, slope: camSlope, speedK, camX: this.camX, dist, alive, fallen: this.fallen,
+      open: this.crossings.length ? cityOpen(dist, this.crossings) : 0,
       goreX: fork ? (fork.boundary + 0.5 - this.roadCentre) * this.t.laneWidth : null,
     }, dt);
     const amount = THREE.MathUtils.clamp(cinematic.amount, 0, 1);
