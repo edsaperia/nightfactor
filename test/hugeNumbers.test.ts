@@ -1,0 +1,282 @@
+/**
+ * Huge numbers (Ed, 2026-12-06): the game never stalls, however big the number gets. A perfect
+ * bot reaches millions and beyond, and the speed follows the number with no cap.
+ *
+ * - Obstacle levels: exactly today's choices up to EXACT_LEVELS (a million); above it the same
+ *   distribution, from an approximation of the prime-counting function and a fast primality test.
+ * - Factorising and primality stay fast at any number the game can hold.
+ * - The ceiling: the score never passes MAX_SCORE (2^53 - 1, the largest whole number JavaScript
+ *   holds exactly). A swipe up that would pass it is refused; a bike whose jump would pass it
+ *   rides over the ramp without jumping.
+ */
+import { describe, expect, it } from 'vitest';
+import {
+  EXACT_LEVELS, LARGEST_PRIME, MAX_SCORE, factorise, isPrime, nextPrime, prevPrime, primeAbove, primeAtShare, primeCountUpTo,
+  primeIndex,
+} from '../src/sim/primes';
+import {
+  bikeLanes, createState, formationScore, pickLevel, placeRamp, step, wallSolution,
+  type Intent, type SimEvent, type SimState,
+} from '../src/sim/sim';
+import { tuning, type Tuning } from '../src/sim/tuning';
+import { makeRng, rand } from '../src/sim/rng';
+
+const UP: Intent = { type: 'shift', delta: 1, side: 0 };
+const DOWN: Intent = { type: 'shift', delta: -1, side: 0 };
+const FIXED: Tuning = { ...tuning, forks: false, laneCount: 5, ramps: false, smashWalls: false, riderChance: 0 };
+
+/** Primality by trial division: slow, obviously right. */
+function slowIsPrime(n: number): boolean {
+  if (n < 2) return false;
+  for (let p = 2; p * p <= n; p++) if (n % p === 0) return false;
+  return true;
+}
+
+/** Milliseconds for f, and its result. */
+function timed<T>(f: () => T): { ms: number; value: T } {
+  const t0 = performance.now();
+  const value = f();
+  return { ms: performance.now() - t0, value };
+}
+
+/** A sieve of the primes up to n: the reference the approximation is measured against. */
+function sieve(n: number): Uint32Array {
+  const composite = new Uint8Array(n + 1);
+  const out: number[] = [];
+  for (let i = 2; i <= n; i++) {
+    if (composite[i]) continue;
+    out.push(i);
+    for (let j = i * i; j <= n; j += i) composite[j] = 1;
+  }
+  return Uint32Array.from(out);
+}
+
+describe('obstacle levels at huge numbers', () => {
+  for (const score of [1e7, 1e9, 1e12, MAX_SCORE]) {
+    it(`picks a prime level fast at ${score}`, () => {
+      const s = createState(5, { ...FIXED, startScore: score });
+      let worst = 0;
+      for (let i = 0; i < 200; i++) {
+        const { ms, value } = timed(() => pickLevel(s, tuning));
+        worst = Math.max(worst, ms);
+        expect(isPrime(value), `${value}`).toBe(true);
+        expect(value).toBeGreaterThanOrEqual(2);
+        // Usually no bigger than the score; an over-level one is one of the next few primes above it.
+        if (value > s.score) expect(value).toBeLessThanOrEqual(primeAbove(s.score, tuning.overLevelReach - 1));
+      }
+      expect(worst).toBeLessThan(5);
+    });
+  }
+
+  it('above the threshold, draws from the same distribution as the exact method (1e6 to 1e7)', () => {
+    const primes = sieve(1.2e7);
+    const exactCount = (n: number) => {
+      let lo = 0;
+      let hi = primes.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (primes[mid] <= n) lo = mid + 1;
+        else hi = mid;
+      }
+      return lo;
+    };
+    const rng = makeRng(42);
+    for (const score of [1_500_001, 3e6, 7_654_321, 1e7]) {
+      const count = exactCount(score);
+      for (let i = 0; i < 400; i++) {
+        const r = rand(rng);
+        const exact = primes[Math.min(count - 1, Math.floor(r * count))];
+        const fast = primeAtShare(score, r);
+        expect(isPrime(fast)).toBe(true);
+        expect(fast).toBeLessThanOrEqual(score);
+        // The same place in the primes, closely: within a tenth of a percent of the score.
+        expect(Math.abs(fast - exact) / score, `score ${score}, r ${r}: ${fast} vs ${exact}`).toBeLessThan(1e-3);
+      }
+      // Over-level: exactly the next few primes above the score, as before.
+      for (let j = 0; j < 3; j++) expect(primeAbove(score, j)).toBe(primes[count + j]);
+    }
+  });
+
+  it('is exactly the old choice at and below the threshold', () => {
+    const primes = sieve(EXACT_LEVELS + 1000);
+    const rng = makeRng(9);
+    for (const score of [2, 3, 30, 997, 65_536, 500_000, EXACT_LEVELS]) {
+      const count = primes.filter((p) => p <= score).length;
+      for (let i = 0; i < 50; i++) {
+        const r = rand(rng);
+        expect(primeAtShare(score, r)).toBe(primes[Math.min(count - 1, Math.floor(r * count))]);
+      }
+      expect(primeAbove(score, 0)).toBe(primes[count]);
+      expect(primeAbove(score, 2)).toBe(primes[count + 2]);
+    }
+  });
+});
+
+describe('primes at huge numbers', () => {
+  it('tests primality exactly and fast', () => {
+    for (let n = 0; n < 5000; n++) expect(isPrime(n), `${n}`).toBe(slowIsPrime(n));
+    for (let n = 1e9; n < 1e9 + 300; n++) expect(isPrime(n), `${n}`).toBe(slowIsPrime(n));
+    // Strong pseudoprimes to several small bases, and Carmichael numbers.
+    for (const n of [561, 1105, 1729, 2047, 3215031751, 2152302898747, 3474749660383, 341550071728321]) {
+      expect(isPrime(n), `${n}`).toBe(false);
+    }
+    expect(isPrime(MAX_SCORE)).toBe(false); // 6361 × 69431 × 20394401
+    expect(isPrime(9007199254740881)).toBe(true); // the largest prime below 2^53
+    const { ms } = timed(() => {
+      for (let i = 0; i < 1000; i++) isPrime(MAX_SCORE - 2 * i);
+    });
+    expect(ms / 1000).toBeLessThan(0.5);
+  });
+
+  it('finds neighbouring primes', () => {
+    expect(nextPrime(1e12)).toBe(1000000000039);
+    expect(prevPrime(1e12)).toBe(999999999989);
+    expect(prevPrime(MAX_SCORE)).toBe(9007199254740881);
+    expect(nextPrime(2)).toBe(3);
+    expect(prevPrime(2)).toBe(2);
+  });
+
+  it('counts primes approximately but fast above the table, exactly below it', () => {
+    expect(primeCountUpTo(100)).toBe(25);
+    expect(primeCountUpTo(EXACT_LEVELS)).toBe(78498);
+    const { ms, value } = timed(() => primeCountUpTo(1e12));
+    expect(ms).toBeLessThan(5);
+    expect(Math.abs(value - 37607912018) / 37607912018).toBeLessThan(1e-4);
+    expect(primeIndex(9007199254740881)).toBeGreaterThan(2.5e14);
+  });
+
+  it('factorises large numbers correctly and fast', () => {
+    const cases: [number, [number, number][]][] = [
+      [MAX_SCORE, [[20394401, 1], [69431, 1], [6361, 1]]],
+      [2 ** 52, [[2, 52]]],
+      [9007199254740881, [[9007199254740881, 1]]],
+      [94906249 * 94906247, [[94906249, 1], [94906247, 1]]], // two primes just under the square root of 2^53
+      [3 * 3002399751580319, [[3002399751580319, 1], [3, 1]]],
+      [999999999989 * 7919, [[999999999989, 1], [7919, 1]]],
+      [1000003 ** 2 * 1009, [[1000003, 2], [1009, 1]]],
+      [1e12, [[5, 12], [2, 12]]],
+    ];
+    for (const [n, want] of cases) {
+      const { ms, value } = timed(() => factorise(n));
+      expect(value.map((f) => [f.p, f.e]), `${n}`).toEqual(want);
+      expect(ms, `${n}`).toBeLessThan(20);
+    }
+    // Many numbers near the ceiling: every factor prime, the product the number, quick on average.
+    const rng = makeRng(3);
+    let worst = 0;
+    let total = 0;
+    for (let i = 0; i < 300; i++) {
+      const n = MAX_SCORE - Math.floor(rand(rng) * 1e12);
+      const { ms, value } = timed(() => factorise(n));
+      worst = Math.max(worst, ms);
+      total += ms;
+      expect(formationScore(value), `${n}`).toBe(n);
+      for (const f of value) expect(isPrime(f.p), `${n}: ${f.p}`).toBe(true);
+    }
+    expect(total / 300).toBeLessThan(2);
+    expect(worst).toBeLessThan(20);
+  });
+});
+
+describe('a run held at a huge number never stalls', () => {
+  /** Hold the score at `score`, swiping up and down now and then; the worst step in ms. */
+  function worstStep(score: number, seconds: number): number {
+    const t: Tuning = { ...tuning, startScore: score };
+    const s = createState(11, t);
+    let worst = 0;
+    for (let i = 0; i < seconds * 60; i++) {
+      const intents = i % 90 === 30 ? [UP] : i % 90 === 60 ? [DOWN] : [];
+      const { ms } = timed(() => step(s, intents, t));
+      worst = Math.max(worst, ms);
+      // Keep it huge: a hit or a wipeout puts the number back.
+      if (!s.alive || s.score < score / 2) hold(s, score);
+    }
+    return worst;
+  }
+  function hold(s: SimState, score: number): void {
+    s.alive = true;
+    s.score = score;
+    s.peak = Math.max(s.peak, score);
+    s.factors = factorise(score);
+  }
+  for (const score of [1e7, 1e9, 1e12, MAX_SCORE - 1]) {
+    it(`at ${score}`, () => {
+      expect(worstStep(score, 20)).toBeLessThan(25);
+    });
+  }
+});
+
+describe('the ceiling at 2^53 - 1', () => {
+  it('is the largest whole number JavaScript holds exactly', () => {
+    expect(MAX_SCORE).toBe(Number.MAX_SAFE_INTEGER);
+  });
+
+  function quiet(score: number): SimState {
+    const s = createState(1, { ...FIXED, startScore: score });
+    s.nextRowD = Infinity;
+    s.obstacles = [];
+    return s;
+  }
+  function run(s: SimState, frames: number, first: Intent[] = []): SimEvent[] {
+    const events = [...step(s, first, FIXED)];
+    for (let i = 1; i < frames; i++) events.push(...step(s, [], FIXED));
+    return events;
+  }
+
+  it('refuses a swipe up past it, and allows one down', () => {
+    const s = quiet(MAX_SCORE);
+    const events = run(s, 40, [UP]);
+    expect(events).toContainEqual({ type: 'blocked', reason: 'ceiling' });
+    expect(s.score).toBe(MAX_SCORE);
+    expect(s.peak).toBe(MAX_SCORE);
+    run(s, 40, [DOWN]);
+    expect(s.score).toBe(MAX_SCORE - 1);
+    expect(formationScore(s.factors)).toBe(MAX_SCORE - 1);
+  });
+
+  it('starts no higher than it', () => {
+    const s = createState(1, { ...FIXED, startScore: 2 ** 60 });
+    expect(s.score).toBe(MAX_SCORE);
+    expect(formationScore(s.factors)).toBe(MAX_SCORE);
+  });
+
+  it('a bike whose jump would pass it rides over the ramp without jumping', () => {
+    const s = quiet(9007199254740881); // the largest prime below 2^53: +1 would pass the ceiling
+    placeRamp(s, bikeLanes(s)[0], s.dist + 30, FIXED);
+    const events = run(s, 120);
+    expect(events.some((e) => e.type === 'jump')).toBe(false);
+    expect(s.score).toBe(9007199254740881);
+    expect(s.factors[0].air).toBeUndefined();
+  });
+
+  it('a jump that stays under it works as usual', () => {
+    const s = quiet(2 * 1000000000039); // 2 × a prime: the prime's jump gives 2 × 1000000000040
+    placeRamp(s, bikeLanes(s)[0], s.dist + 30, FIXED);
+    const events = run(s, 120);
+    expect(events.some((e) => e.type === 'jump')).toBe(true);
+    expect(s.score).toBe(2 * 1000000000040);
+    expect(formationScore(s.factors)).toBe(s.score);
+  });
+
+  it('smash walls never count on a score past it', () => {
+    expect(wallSolution(MAX_SCORE, 2, 5, 3)).toBe(MAX_SCORE);
+    // MAX_SCORE does not clear a wall of 6361 (one of its own primes): no answer may lie above the ceiling.
+    for (let k = 0; k <= 3; k++) {
+      const n = wallSolution(MAX_SCORE - k, 6361, 5, 3);
+      if (n !== null) expect(n).toBeLessThanOrEqual(MAX_SCORE);
+    }
+  });
+});
+
+describe('the drawing keeps nothing per prime past a point', () => {
+  it('every number from SHARED_COLOUR_FROM up has the same colour in every palette', async () => {
+    const { PALETTES, primeHex } = await import('../src/render/palettes');
+    const { SHARED_COLOUR_FROM } = await import('../src/render/colors');
+    for (const pal of PALETTES) {
+      const top = primeHex(pal, SHARED_COLOUR_FROM);
+      for (const p of [317, 1009, 999983, 1000000000039, LARGEST_PRIME, MAX_SCORE]) {
+        expect(primeHex(pal, p), `${pal.id} ${p}`).toBe(top);
+      }
+    }
+  });
+});
