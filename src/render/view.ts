@@ -452,7 +452,7 @@ export class View {
   private drops: Drops = NO_DROPS;
   private brokenDecks: BrokenDecks;
   /** the zeta range in the sky; made last, so everything else is made exactly as before it */
-  private zeta: ZetaRange;
+  readonly zeta: ZetaRange;
   /** the sky behind the range; made after it, so everything else is made exactly as before it */
   readonly sky: SkyDome;
   /** a lightning flash lit the haze last frame (so it is put back exactly once it has gone) */
@@ -1965,7 +1965,10 @@ export class View {
       const bars = k.letterbox * amount;
       if (bars > 0.002 || this.letterbox.style.display !== 'none') {
         this.letterbox.style.display = bars > 0.002 ? 'block' : 'none';
-        this.letterbox.style.setProperty('--bars', (bars * cinematic.letterbox * 100).toFixed(2) + 'vh');
+        // The HUD hides the dial at the top centre while the bars are up: the side shot watches the leap there.
+        document.documentElement.classList.toggle('letterboxed', bars > 0.002);
+        // On the root, so the HUD can keep the dial and the score clear of the bars too.
+        document.documentElement.style.setProperty('--bars', (bars * cinematic.letterbox * 100).toFixed(2) + 'vh');
       }
     }
     if (Math.abs(fov - this.camera.fov) > 0.01) {
