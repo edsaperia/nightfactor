@@ -8,12 +8,14 @@ import * as THREE from 'three';
 import { chance, makeRng, pick, range } from '../sim/rng';
 import { quietly } from './colors';
 import {
-  EYE_Y, frameLook, mix, HEAD_A, HEAD_B, HEAD_C, HEAD_RADIUS, HEAD_STRETCH, lensLook, MOUTH_Y, pickWeighted, shaper, type GlowFrom,
+  EYE_Y, frameLook, mix, HEAD_A, HEAD_B, HEAD_C, HEAD_RADIUS, HEAD_STRETCH, lensLook, MOUTH_Y, shaper, type GlowFrom,
 } from './faceGear';
 import { ACCENT_COLOURS, FRAME_COLOURS, LENS_TINTS, type Look, type Role } from './headParts';
 
 export type HelmetKind = 'samurai' | 'spartan' | 'dome' | 'insect' | 'mech' | 'riot';
 export const HELMET_KINDS: readonly HelmetKind[] = ['samurai', 'spartan', 'dome', 'insect', 'mech', 'riot'];
+/** How many older kinds of helmet bike.ts chooses from (full, striped, crested, spiked, horned, brimmed, finned, open). */
+export const OLDER_HELMET_KINDS = 8;
 
 export interface Helmet {
   kind: HelmetKind;
@@ -34,12 +36,14 @@ const HORSEHAIR = [0xb01020, 0x111111, 0xf0f0f0, 0x1a2a6a, 0xd8b040, 0x7a1a8a];
 
 /**
  * A helmet of one of the newer kinds, or null for one of the older ones, from the head's seed. About
- * half of all helmets are of the newer kinds.
+ * six in fourteen helmets are of the newer kinds: every kind, newer or older, is equally likely.
  */
 export function helmetFor(seed: number): Helmet | null {
   const r = makeRng(mix(seed ^ 0x4e1e0001));
-  if (!chance(r, 0.5)) return null;
-  const kind = pickWeighted<HelmetKind>(r, [['samurai', 0.18], ['spartan', 0.18], ['dome', 0.16], ['insect', 0.14], ['mech', 0.18], ['riot', 0.16]]);
+  // Every kind of helmet, newer and older, equally likely (Ed, 2026-12-06): six newer kinds among
+  // fourteen in all (the eight older ones are picked in bike.ts when this returns null).
+  if (!chance(r, HELMET_KINDS.length / (HELMET_KINDS.length + OLDER_HELMET_KINDS))) return null;
+  const kind = pick(r, HELMET_KINDS);
   const variant = Math.floor(range(r, 0, 3));
   const metal = (c: number): Look => ({ color: c, metalness: 0.95, roughness: 0.32 });
   const gloss = (c: number): Look => ({ color: c, metalness: 0.35, roughness: 0.18 });
