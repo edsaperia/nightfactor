@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="claude:viewport-fit-sides" content="cover" />
+    <title>Night Factor music lab</title>
+    <link rel="icon" href="data:," />
+    <style>
+      /* VOICE work: a studio tool for tuning one thing by ear
+         IDEA a piece of rack gear in the game's night palette: a tempo map on a lit screen, a fader, switches
+         PICTURE the tempo map: beats a minute against the number, both gears' curves, the switch, the live position
+         COLOUR near-black plum ground, warm white ink, vermilion for drum & bass (the game's first palette), ice blue for the synthwave
+         TYPE Zen Dots (the game's numerals) for figures and title + system sans for text
+         LAYOUT laptop: title and live readouts across the top, the map full width, fader under it, three panels in a row; phone: title, sticky readout strip, map, fader, panels stacked */
+      :root { color-scheme: dark; --bg: #0e0a10; --panel: #17121a; --rule: #2d2430; --ink: #f1e9e4; --mute: #a3969e; --dnb: #ff4b2b; --syn: #8cc2ff; --hot: #ffd166; }
+      * { box-sizing: border-box; min-width: 0; }
+      html, body { margin: 0; }
+      body { background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, 'Segoe UI', sans-serif; overflow-x: clip; }
+      .wrap { max-width: 1240px; margin: 0 auto; padding: 20px max(4vw, 16px, env(safe-area-inset-right, 0px)) 40px max(4vw, 16px, env(safe-area-inset-left, 0px)); }
+      .fig-font, h1, .big, .val { font-family: 'Zen Dots', 'Arial Black', system-ui, sans-serif; font-weight: 400; }
+      header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: end; margin-bottom: 14px; }
+      h1 { font-size: clamp(24px, 3.4vw, 36px); line-height: 1.05; letter-spacing: -0.01em; margin: 0 0 4px; }
+      header p { margin: 0; color: var(--mute); }
+      .readouts { display: flex; gap: 22px; align-items: flex-end; }
+      .ro { display: grid; }
+      .ro span { color: var(--mute); font-size: 13px; }
+      .big { font-size: clamp(26px, 4vw, 44px); line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums; }
+      .val { font-size: 18px; white-space: nowrap; }
+      #gear.dnb { color: var(--dnb); }
+      #gear.synth { color: var(--syn); }
+      .map { position: relative; height: clamp(300px, 46vh, 460px); background: #0a070c; border: 1px solid var(--rule); border-radius: 10px; touch-action: none; }
+      .map canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+      .hint { color: var(--mute); font-size: 13px; margin: 6px 2px 0; }
+      .fader { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; margin: 16px 0 6px; }
+      .fader .btns { display: flex; gap: 6px; }
+      input[type=range] { width: 100%; accent-color: var(--hot); height: 44px; }
+      #speed { accent-color: var(--hot); }
+      button, select, input[type=number], textarea { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; }
+      button { min-height: 44px; padding: 0 14px; cursor: pointer; }
+      button:hover { border-color: var(--mute); }
+      button:active, button[aria-pressed=true] { background: #2a1d22; border-color: var(--dnb); }
+      button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--hot); outline-offset: 2px; }
+      #start { background: var(--dnb); color: #160806; border: 0; font-weight: 600; }
+      #start[aria-pressed=true] { background: var(--panel); color: var(--ink); border: 1px solid var(--rule); }
+      .panels { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 14px; }
+      .panel { background: var(--panel); border: 1px solid var(--rule); border-radius: 10px; padding: 14px 16px; }
+      .panel h2 { font-size: 16px; margin: 0 0 10px; }
+      .row { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); gap: 10px; align-items: center; margin: 8px 0; }
+      .row label { color: var(--mute); }
+      .row output { color: var(--ink); white-space: nowrap; }
+      .inline { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+      input[type=number] { width: 6.5em; min-height: 40px; padding: 0 8px; font-size: 16px; }
+      select { min-height: 40px; padding: 0 8px; font-size: 16px; }
+      .styles { display: grid; gap: 8px; }
+      .styles button { text-align: left; padding: 8px 12px; display: grid; }
+      .styles button b { font-weight: 600; }
+      .styles button small { color: var(--mute); font-size: 13px; }
+      textarea { width: 100%; min-height: 96px; padding: 8px; font: 13px/1.4 ui-monospace, Menlo, monospace; }
+      .cost { font-variant-numeric: tabular-nums; color: var(--mute); font-size: 13px; margin-top: 8px; }
+      .cost b { color: var(--ink); font-weight: 500; }
+      a { color: var(--hot); }
+      .ok { color: var(--hot); font-size: 13px; min-height: 1.4em; }
+      @media (max-width: 900px) { .panels { grid-template-columns: minmax(0, 1fr); } }
+      @media (max-width: 640px) {
+        header { grid-template-columns: minmax(0, 1fr); }
+        .readouts { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 2; background: var(--bg); padding: 8px 0; justify-content: space-between; gap: 10px; }
+        .big { font-size: 26px; }
+        .val { font-size: 15px; }
+        .fader { grid-template-columns: minmax(0, 1fr); }
+        .fader .btns { justify-content: space-between; }
+        .fader .btns button { flex: 1; padding: 0 6px; }
+        .map { height: 300px; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header>
+        <div>
+          <h1>Night Factor music lab</h1>
+          <p>The game's own soundtrack engine. Move the number, hear the tempo follow, and the drum &amp; bass gear take over.</p>
+        </div>
+        <div class="readouts" aria-live="off">
+          <div class="ro"><span>Tempo</span><b class="big" id="bpm">108</b></div>
+          <div class="ro"><span>Gear</span><b class="val synth" id="gear">Synthwave</b></div>
+          <div class="ro"><span>Number</span><b class="val" id="num">2</b></div>
+          <div class="ro"><span>Speed</span><b class="val" id="mps">28 m/s</b></div>
+        </div>
+      </header>
+
+      <div class="map" id="map"><canvas id="curve"></canvas></div>
+      <p class="hint">Drag the dots to shape each gear's tempo curve, drag the dashed line to move the switch. Double-click (or double-tap) empty space to add a dot, a dot to remove it.</p>
+
+      <div class="fader">
+        <button id="start" aria-pressed="false">Tap to start the sound</button>
+        <input id="speed" type="range" min="0" max="1" step="0.0005" value="0" aria-label="The number you are on (logarithmic)" />
+        <div class="btns">
+          <button id="d10" title="Page Down">÷10</button>
+          <button id="d2" title="Down arrow">÷2</button>
+          <button id="u2" title="Up arrow">×2</button>
+          <button id="u10" title="Page Up">×10</button>
+          <button id="sweep" aria-pressed="false">Sweep</button>
+        </div>
+      </div>
+      <p class="hint">Keys: ↑ ↓ double or halve the number, Page Up / Page Down ×10 / ÷10, S sweeps from 2 past the switch and back. The speed eases like the bikes' throttle.</p>
+
+      <div class="panels">
+        <section class="panel">
+          <h2>The switch</h2>
+          <div class="row"><label for="dnbOn">Drum &amp; bass</label><div class="inline"><input id="dnbOn" type="checkbox" checked /> <span>gear in use</span></div></div>
+          <div class="row"><label for="switchAt">Changes up at</label><div class="inline"><input id="switchAt" type="number" min="2" step="any" /><select id="switchUnit" aria-label="Switch unit"><option value="number">the number</option><option value="speed">m/s</option></select></div></div>
+          <div class="row"><label for="hyst">Back down</label><div><input id="hyst" type="range" min="0" max="15" step="0.5" /><output id="hystOut"></output></div></div>
+          <div class="row"><label for="transition">Transition</label><select id="transition"><option value="drop">Drop: a bar of riser, then in on the downbeat</option><option value="crossfade">Crossfade</option></select></div>
+          <div class="row"><label for="xfade">Crossfade</label><div><input id="xfade" type="range" min="1" max="8" step="1" /><output id="xfadeOut"></output></div></div>
+          <div class="row"><label for="step">Tempo catch-up</label><div><input id="step" type="range" min="0.5" max="10" step="0.5" /><output id="stepOut"></output></div></div>
+        </section>
+        <section class="panel">
+          <h2>Drum &amp; bass style</h2>
+          <div class="styles" id="styles"></div>
+        </section>
+        <section class="panel">
+          <h2>Settings</h2>
+          <div class="inline"><button id="copy">Copy settings</button><button id="reset">Reset</button></div>
+          <p class="ok" id="copied"></p>
+          <textarea id="json" spellcheck="false" aria-label="Settings as JSON: paste here and press Apply"></textarea>
+          <div class="inline"><button id="apply">Apply pasted settings</button><a id="play" href="#">Try these in the game</a></div>
+          <p class="hint">The game link works once this is merged (it adds <code>?music=dnb</code>).</p>
+          <div class="cost" id="cost">Cost: start the sound to measure.</div>
+          <button id="bench" style="margin-top:8px">Measure the audio thread</button>
+          <div class="cost" id="benchOut"></div>
+        </section>
+      </div>
+    </div>
+    <script type="module" src="/src/musicLab.ts"></script>
+  </body>
+</html>

@@ -14,36 +14,24 @@
  * to check it.
  */
 
-const BPM = 108;
-const STEP = 60 / BPM / 4; // one sixteenth note, seconds
-const BAR = STEP * 16;
+import { DnbGear } from './dnb';
+import { A, Am, B, type Chord, hz, type Section, SCALE } from './harmony';
+import {
+  BarClock,
+  type BarPlan,
+  defaultMusicSettings,
+  type Gear,
+  type MusicSettings,
+  nextGear,
+  stepTime,
+  switchSpeedOf,
+  targetBpm,
+} from './tempo';
 
-const hz = (midi: number) => 440 * Math.pow(2, (midi - 69) / 12);
-
-interface Chord {
-  /** bass root, MIDI */
-  root: number;
-  /** chord tones above the root, semitones */
-  tones: [number, number, number];
-}
-const Am: Chord = { root: 33, tones: [0, 3, 7] };
-const F: Chord = { root: 29, tones: [0, 4, 7] };
-const Dm: Chord = { root: 26, tones: [0, 3, 7] };
-const G: Chord = { root: 31, tones: [0, 4, 7] };
-const Em: Chord = { root: 28, tones: [0, 3, 7] };
-
-interface Section {
-  chords: Chord[];
-}
-
-const A: Section = { chords: [Am, Am, F, F, Dm, Dm, Em, Em] };
-const B: Section = { chords: [F, F, G, G, Am, Am, Em, Em] };
+/** The synthwave gear's tempo when the tempo does not follow the speed. */
+export const BASE_BPM = 108;
 
 // --- The melody generator -----------------------------------------------------
-
-/** A minor pentatonic across the lead's range, low to high (MIDI). */
-const SCALE: number[] = [];
-for (let m = 55; m <= 79; m++) if ([9, 0, 2, 4, 7].includes(m % 12)) SCALE.push(m);
 
 /** Where a hook's notes fall in the bar, in sixteenths: syncopated, and over in half a bar or so. */
 const RHYTHMS = [[0, 3, 6], [0, 3], [0, 2, 3], [0, 3, 6, 8], [0, 4, 6], [0, 6], [0, 2, 6], [0, 3, 4, 6], [2, 3, 6]];
@@ -85,7 +73,10 @@ const FORM: Section[] = [A, A, B, A, B, B];
 const INTRO_BARS = 4;
 
 /** Where the bass hits in a bar: [step, length in steps]. Long, then stabs. */
-const BASS_RHYTHM: [number, number][] = [[0, 6], [6, 2], [8, 5], [14, 2]];
+const BASS_RHYTHM: BassNote[] = [[0, 6, 0], [6, 2, 0], [8, 5, 0], [14, 2, 0]];
+
+/** A bass note: [step, length in steps, semitones above the chord's root]. */
+export type BassNote = [number, number, number];
 
 export class Music {
   readonly out: GainNode;
@@ -96,10 +87,41 @@ export class Music {
   private noise: AudioBuffer;
   /** overdrive for the bass: this is where the growl comes from */
   private drive: WaveShaperNode;
-  private startTime = 0;
-  private nextBar = 0;
   private timer: ReturnType<typeof setInterval> | null = null;
   private energy = 0.5;
+
+  /** each gear's own bus, faded between them at a change */
+  private synthBus: GainNode;
+  private dnbBus: GainNode;
+  /** closes on the way out of the drum & bass gear */
+  private dnbFilter: BiquadFilterNode;
+  private dnbPumped: GainNode;
+  private dnbDelay: DelayNode;
+  private dnb: DnbGear;
+  private dnbDrive: WaveShaperNode;
+  /** each style's level, so every style sits at the synthwave's loudness */
+  private dnbTrim: GainNode;
+
+  /** tempo, gear and switch settings (src/audio/tempo.ts) */
+  settings: MusicSettings = defaultMusicSettings();
+  /** false: the old fixed 108 beats a minute in the synthwave gear */
+  tempoFollowsSpeed = true;
+  /** false: the drum & bass gear never comes in (normal play until Ed rules) */
+  dnbEnabled = false;
+  private speed = 28;
+  private clock: BarClock | null = null;
+  private bar = 0;
+  private plan!: BarPlan;
+  /** the gear playing now */
+  gear: Gear = 'synth';
+  private phase: { kind: 'steady' } | { kind: 'riser'; to: Gear } | { kind: 'fade'; to: Gear; left: number; total: number } = { kind: 'steady' };
+  /** the next bar lands straight on its tempo (the downbeat after a riser) */
+  private jumpNext = false;
+  private impactNext = false;
+  private synthBar = 0;
+  private dnbBar = 0;
+  /** main-thread cost: milliseconds spent scheduling, and sources made, since the last reading */
+  private cost = { ms: 0, sources: 0, since: 0 };
 
   constructor(private ctx: BaseAudioContext, destination: AudioNode) {
     // Everything goes through one low-pass "tone" filter (closed down after a
@@ -120,9 +142,25 @@ export class Music {
     limiter.connect(this.out);
     this.out.connect(destination);
 
+    // Each gear's bus. The synthwave's is full on and the drum & bass's silent until the gear changes.
+    this.synthBus = ctx.createGain();
+    this.synthBus.connect(this.tone);
+    this.dnbBus = ctx.createGain();
+    this.dnbBus.gain.value = 0;
+    this.dnbFilter = ctx.createBiquadFilter();
+    this.dnbFilter.type = 'lowpass';
+    this.dnbFilter.frequency.value = 20000;
+    this.dnbFilter.Q.value = 0.5;
+    this.dnbBus.connect(this.dnbFilter);
+    this.dnbTrim = ctx.createGain();
+    this.dnbFilter.connect(this.dnbTrim);
+    this.dnbTrim.connect(this.tone);
+
     // The bus that ducks on each kick.
     this.pumped = ctx.createGain();
-    this.pumped.connect(this.tone);
+    this.pumped.connect(this.synthBus);
+    this.dnbPumped = ctx.createGain();
+    this.dnbPumped.connect(this.dnbBus);
 
     // Reverb from a burst of fading noise.
     const len = Math.floor(ctx.sampleRate * 2.4);
@@ -138,51 +176,73 @@ export class Music {
     this.reverb.connect(wet);
     wet.connect(this.tone);
 
-    // Dotted-eighth echo for the arpeggio and lead.
-    this.delay = ctx.createDelay(1);
-    this.delay.delayTime.value = STEP * 3;
-    const feedback = ctx.createGain();
-    feedback.gain.value = 0.36;
-    const echoTone = ctx.createBiquadFilter();
-    echoTone.type = 'lowpass';
-    echoTone.frequency.value = 2600;
-    this.delay.connect(echoTone);
-    echoTone.connect(feedback);
-    feedback.connect(this.delay);
-    const echoLevel = ctx.createGain();
-    echoLevel.gain.value = 0.26;
-    echoTone.connect(echoLevel);
-    echoLevel.connect(this.pumped);
+    // Dotted-eighth echo for the arpeggio and lead, one for each gear.
+    const echo = (to: AudioNode) => {
+      const delay = ctx.createDelay(1.5);
+      delay.delayTime.value = (60 / BASE_BPM / 4) * 3;
+      const feedback = ctx.createGain();
+      feedback.gain.value = 0.36;
+      const echoTone = ctx.createBiquadFilter();
+      echoTone.type = 'lowpass';
+      echoTone.frequency.value = 2600;
+      delay.connect(echoTone);
+      echoTone.connect(feedback);
+      feedback.connect(delay);
+      const echoLevel = ctx.createGain();
+      echoLevel.gain.value = 0.26;
+      echoTone.connect(echoLevel);
+      echoLevel.connect(to);
+      return delay;
+    };
+    this.delay = echo(this.pumped);
+    this.dnbDelay = echo(this.dnbPumped);
 
-    // Bass overdrive: squash the wave so it grows harmonics, then tame the fizz.
-    this.drive = ctx.createWaveShaper();
-    const curve = new Float32Array(1024);
-    for (let i = 0; i < curve.length; i++) {
-      const x = (i / (curve.length - 1)) * 2 - 1;
-      curve[i] = Math.tanh(x * 5) * 0.8;
-    }
-    this.drive.curve = curve;
-    this.drive.oversample = '2x';
-    const driveTone = ctx.createBiquadFilter();
-    driveTone.type = 'lowpass';
-    driveTone.frequency.value = 2400;
-    const driveLevel = ctx.createGain();
-    driveLevel.gain.value = 0.3;
-    this.drive.connect(driveTone);
-    driveTone.connect(driveLevel);
-    driveLevel.connect(this.pumped);
+    // Bass overdrive: squash the wave so it grows harmonics, then tame the fizz. One for each gear, so
+    // the drum & bass gear can play the same bass (Ed, 2026-12-06: Liquid's bassline).
+    const overdrive = (to: AudioNode) => {
+      const drive = ctx.createWaveShaper();
+      const curve = new Float32Array(1024);
+      for (let i = 0; i < curve.length; i++) {
+        const x = (i / (curve.length - 1)) * 2 - 1;
+        curve[i] = Math.tanh(x * 5) * 0.8;
+      }
+      drive.curve = curve;
+      drive.oversample = '2x';
+      const driveTone = ctx.createBiquadFilter();
+      driveTone.type = 'lowpass';
+      driveTone.frequency.value = 2400;
+      const driveLevel = ctx.createGain();
+      driveLevel.gain.value = 0.3;
+      drive.connect(driveTone);
+      driveTone.connect(driveLevel);
+      driveLevel.connect(to);
+      return drive;
+    };
+    this.drive = overdrive(this.pumped);
+    this.dnbDrive = overdrive(this.dnbPumped);
 
     // One second of white noise, reused for snares and hats.
     this.noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
     const n = this.noise.getChannelData(0);
     for (let i = 0; i < n.length; i++) n[i] = Math.random() * 2 - 1;
+
+    this.dnb = new DnbGear({
+      ctx,
+      drums: this.dnbBus,
+      pumped: this.dnbPumped,
+      reverb: this.reverb,
+      delay: this.dnbDelay,
+      noise: this.noise,
+      made: (k) => (this.cost.sources += k),
+      lead: (bar, chord, out, level) => this.melody(bar, chord, out, level),
+      bass: (chord, notes, slide) => this.bass(chord, slide, notes, this.dnbDrive, this.dnbPumped),
+    });
   }
 
   /** Begin playing, in real time. */
   start(): void {
     if (this.timer !== null) return;
-    this.startTime = this.ctx.currentTime + 0.08;
-    this.nextBar = 0;
+    this.begin(this.ctx.currentTime + 0.08);
     this.timer = setInterval(() => this.scheduleUntil(this.ctx.currentTime + 0.35), 60);
     this.scheduleUntil(this.ctx.currentTime + 0.35);
   }
@@ -192,12 +252,61 @@ export class Music {
     this.timer = null;
   }
 
+  /** Set the clock going from `time` (used directly when rendering offline). */
+  begin(time: number): void {
+    this.clock = new BarClock(time, this.targetFor(this.gear));
+    this.bar = 0;
+  }
+
   /** Queue up every bar that starts before `time` (seconds on the context's clock). */
   scheduleUntil(time: number): void {
-    while (this.startTime + this.nextBar * BAR < time) {
-      this.scheduleBar(this.nextBar, this.startTime + this.nextBar * BAR);
-      this.nextBar++;
+    if (!this.clock) this.begin(0);
+    const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
+    while (this.clock!.nextStart < time) this.scheduleBar();
+    if (typeof performance !== 'undefined') this.cost.ms += performance.now() - t0;
+  }
+
+  /** The bikes' speed now, m/s: sets the tempo (and the gear) of the bars still to be laid. */
+  setSpeed(speed: number): void {
+    this.speed = speed;
+  }
+
+  /** The tempo now, beats a minute (of the last bar laid). */
+  get bpm(): number {
+    return this.clock?.bpm ?? BASE_BPM;
+  }
+
+  /** the last few bars laid, so a readout can show what is sounding rather than what is queued */
+  private laid: { plan: BarPlan; gear: Gear; rising: boolean }[] = [];
+
+  /** The tempo and gear sounding at `time` on the context's clock (a riser bar counts as its old gear, rising). */
+  playingAt(time: number): { bpm: number; gear: Gear; rising: boolean } {
+    for (let i = this.laid.length - 1; i >= 0; i--) {
+      const { plan, gear, rising } = this.laid[i];
+      if (plan.beats[0] <= time) {
+        let beat = 0;
+        while (beat < 3 && plan.beats[beat + 1] <= time) beat++;
+        return { bpm: plan.bpms[beat], gear, rising };
+      }
     }
+    return { bpm: this.bpm, gear: this.gear, rising: false };
+  }
+
+  /** The tempo a gear aims for at the speed now. */
+  targetFor(gear: Gear): number {
+    if (gear === 'synth' && !this.tempoFollowsSpeed) return BASE_BPM;
+    return targetBpm(this.settings, this.speed, gear);
+  }
+
+  /**
+   * Main-thread cost since the last reading: milliseconds of scheduling a second of real time, and
+   * sound sources made a second. (The audio thread's own work is not visible from here.)
+   */
+  readCost(now: number): { msPerSec: number; sourcesPerSec: number } {
+    const dt = Math.max(1e-3, now - this.cost.since);
+    const r = { msPerSec: this.cost.ms / dt, sourcesPerSec: this.cost.sources / dt };
+    this.cost = { ms: 0, sources: 0, since: now };
+    return r;
   }
 
   /** 0..1: how hard you're riding. Opens up the bass and the pulse. */
@@ -214,7 +323,101 @@ export class Music {
 
   // --- Arrangement ------------------------------------------------------------
 
-  private scheduleBar(bar: number, t: number): void {
+  /** Lay the next bar: choose the gear (and any change), its tempo, and play it. */
+  private scheduleBar(): void {
+    const clock = this.clock!;
+    const st = this.settings;
+    const want: Gear = this.dnbEnabled && st.dnbOn ? nextGear(this.gear, this.speed, switchSpeedOf(st), st.hysteresis) : 'synth';
+    if (this.bar === 0 && want !== this.gear) {
+      // Starting fast: straight into the gear, no change to hear.
+      this.gear = want;
+      clock.bpm = this.targetFor(want);
+      if (want === 'synth') this.synthBar = 0;
+    }
+    if (this.phase.kind === 'steady' && want !== this.gear) {
+      this.phase = st.transition === 'drop' ? { kind: 'riser', to: want } : { kind: 'fade', to: want, left: st.crossfadeBars, total: st.crossfadeBars };
+    }
+
+    let synthFrom = this.gear === 'synth' ? 1 : 0;
+    let synthTo = synthFrom;
+    let target = this.targetFor(this.gear);
+    let maxStep = st.bpmStep;
+    const phase = this.phase;
+    if (phase.kind === 'fade') {
+      const done = phase.total - phase.left;
+      const into = (k: number) => (phase.to === 'synth' ? k : 1 - k);
+      synthFrom = into(done / phase.total);
+      synthTo = into((done + 1) / phase.total);
+      target = this.targetFor(phase.to);
+      maxStep = Math.max(maxStep, Math.abs(target - clock.bpm) / (4 * phase.left));
+    }
+    const plan = clock.next(target, maxStep, this.jumpNext);
+    this.plan = plan;
+    this.jumpNext = false;
+    const t = plan.beats[0];
+    const end = plan.end;
+
+    // Each gear's level through the bar, and the echoes in time with it.
+    this.synthBus.gain.setValueAtTime(synthFrom, t);
+    this.synthBus.gain.linearRampToValueAtTime(synthTo, end);
+    this.dnbBus.gain.setValueAtTime(1 - synthFrom, t);
+    this.dnbBus.gain.linearRampToValueAtTime(1 - synthTo, end);
+    this.dnbFilter.frequency.setValueAtTime(20000, t);
+    const echo = plan.stepLen[0] * 3;
+    this.delay.delayTime.setTargetAtTime(echo, t, 0.03);
+    this.dnbDelay.delayTime.setTargetAtTime(echo, t, 0.03);
+
+    if (synthFrom > 0 || synthTo > 0) this.synthBarAt(this.synthBar++);
+    if (synthFrom < 1 || synthTo < 1) {
+      if (this.impactNext) this.dnb.impact(t);
+      this.dnbTrim.gain.setValueAtTime(st.style === 'liquid' ? 0.88 : 1, t);
+      this.dnb.bar(plan, this.dnbBar, this.dnbChord(this.dnbBar), st.style, this.energy);
+      this.dnbBar++;
+    }
+    this.impactNext = false;
+    this.laid.push({ plan, gear: this.gear, rising: phase.kind !== 'steady' });
+    if (this.laid.length > 8) this.laid.shift();
+
+    if (phase.kind === 'riser') {
+      if (phase.to === 'dnb') this.dnb.riser(plan, this.synthBus);
+      else {
+        this.dnb.powerDown(plan);
+        this.dnbFilter.frequency.setValueAtTime(20000, plan.beats[1]);
+        this.dnbFilter.frequency.exponentialRampToValueAtTime(260, end);
+      }
+      this.changeGear(phase.to);
+      this.jumpNext = true;
+      this.impactNext = phase.to === 'dnb';
+    } else if (phase.kind === 'fade') {
+      phase.left--;
+      if (phase.left <= 0) this.changeGear(phase.to);
+    }
+    this.bar++;
+  }
+
+  private changeGear(to: Gear): void {
+    this.gear = to;
+    this.phase = { kind: 'steady' };
+    if (to === 'dnb') this.dnbBar = 0;
+    // Back in the synthwave: carry on with the song, past the intro.
+    else this.synthBar = Math.max(this.synthBar, INTRO_BARS);
+  }
+
+  /** The drum & bass gear's chords: the song's two sections, two bars a chord. */
+  private dnbChord(bar: number): Chord {
+    const part = [A, B][Math.floor(bar / 16) % 2];
+    return part.chords[Math.floor(bar / 2) % 8];
+  }
+
+  /** When a sixteenth of the bar being laid falls. */
+  private at(step: number): number {
+    return stepTime(this.plan, step);
+  }
+
+  /** One bar of the synthwave track. */
+  private synthBarAt(bar: number): void {
+    const at = (s: number) => this.at(s);
+    const t = at(0);
     const intro = bar < INTRO_BARS;
     const songBar = Math.max(0, bar - INTRO_BARS);
     const part = FORM[Math.floor(songBar / 8) % FORM.length];
@@ -222,57 +425,62 @@ export class Music {
     const chord = intro ? Am : part.chords[inSection];
     const firstTime = songBar < 8;
 
-    this.pad(chord, t, BAR, intro ? 1.6 : 1);
-    this.pulse(chord, t, intro ? 0.8 : 1);
+    this.pad(chord, t, this.plan.end - t, intro ? 1.6 : 1);
+    this.pulse(chord, intro ? 0.8 : 1);
 
     if (intro) {
       // The bass growls in under the pad, and a tom fill leads into the first full bar.
-      if (bar >= 2) this.bass(chord, t, false);
-      if (bar === INTRO_BARS - 1) this.fill(t);
+      if (bar >= 2) this.bass(chord, false);
+      if (bar === INTRO_BARS - 1) this.fill();
       return;
     }
 
     for (let beat = 0; beat < 4; beat++) {
-      const bt = t + beat * 4 * STEP;
+      const bt = at(beat * 4);
       this.kick(bt);
       if (beat === 1 || beat === 3) this.snare(bt);
     }
     // Hats on the off-beats only: a steady tick, not a rattle.
-    for (let s = 2; s < 16; s += 4) this.hat(t + s * STEP, 0.4 + 0.2 * this.energy, s === 14 && inSection % 4 === 3);
-    if (!firstTime) for (let s = 0; s < 16; s += 4) this.hat(t + s * STEP, 0.12);
-    this.bass(chord, t, inSection % 2 === 1);
-    this.melody(songBar, chord, t);
-    if (inSection === 7 && Math.floor(songBar / 8) % 2 === 1) this.fill(t);
+    for (let s = 2; s < 16; s += 4) this.hat(at(s), 0.4 + 0.2 * this.energy, s === 14 && inSection % 4 === 3);
+    if (!firstTime) for (let s = 0; s < 16; s += 4) this.hat(at(s), 0.12);
+    this.bass(chord, inSection % 2 === 1);
+    this.melody(songBar, chord, this.pumped);
+    if (inSection === 7 && Math.floor(songBar / 8) % 2 === 1) this.fill();
   }
 
   // --- Instruments ------------------------------------------------------------
 
+  private osc(): OscillatorNode {
+    this.cost.sources++;
+    return this.ctx.createOscillator();
+  }
+
   private duck(t: number): void {
     const g = this.pumped.gain;
     g.setValueAtTime(0.28, t);
-    g.linearRampToValueAtTime(1, t + STEP * 3.2);
+    g.linearRampToValueAtTime(1, t + this.plan.stepLen[0] * 3.2);
   }
 
   private kick(t: number): void {
     const ctx = this.ctx;
-    const osc = ctx.createOscillator();
+    const osc = this.osc();
     const gain = ctx.createGain();
     osc.frequency.setValueAtTime(165, t);
     osc.frequency.exponentialRampToValueAtTime(46, t + 0.11);
     gain.gain.setValueAtTime(1.0, t);
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.34);
     osc.connect(gain);
-    gain.connect(this.tone);
+    gain.connect(this.synthBus);
     osc.start(t);
     osc.stop(t + 0.36);
-    this.noiseHit(t, 0.012, 3000, 'highpass', 0.25, this.tone);
+    this.noiseHit(t, 0.012, 3000, 'highpass', 0.25, this.synthBus);
     this.duck(t);
   }
 
   private snare(t: number): void {
     const ctx = this.ctx;
     // Body.
-    const osc = ctx.createOscillator();
+    const osc = this.osc();
     const gain = ctx.createGain();
     osc.type = 'triangle';
     osc.frequency.setValueAtTime(230, t);
@@ -280,30 +488,30 @@ export class Music {
     gain.gain.setValueAtTime(0.5, t);
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
     osc.connect(gain);
-    gain.connect(this.tone);
+    gain.connect(this.synthBus);
     osc.start(t);
     osc.stop(t + 0.18);
     // Crack, with a big gated-style tail from the reverb.
-    const crack = this.noiseHit(t, 0.2, 1900, 'bandpass', 0.6, this.tone, 0.7);
+    const crack = this.noiseHit(t, 0.2, 1900, 'bandpass', 0.6, this.synthBus, 0.7);
     crack.connect(this.reverb);
   }
 
   private hat(t: number, level: number, open = false): void {
-    this.noiseHit(t, open ? 0.22 : 0.035, 8200, 'highpass', level * 0.3, this.tone);
+    this.noiseHit(t, open ? 0.22 : 0.035, 8200, 'highpass', level * 0.3, this.synthBus);
   }
 
-  private fill(barStart: number): void {
+  private fill(): void {
     const toms = [196, 196, 165, 165, 131, 131, 110, 98];
     toms.forEach((f, i) => {
-      const t = barStart + (8 + i) * STEP;
-      const osc = this.ctx.createOscillator();
+      const t = this.at(8 + i);
+      const osc = this.osc();
       const gain = this.ctx.createGain();
       osc.frequency.setValueAtTime(f * 1.6, t);
       osc.frequency.exponentialRampToValueAtTime(f, t + 0.08);
       gain.gain.setValueAtTime(0.5, t);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
       osc.connect(gain);
-      gain.connect(this.tone);
+      gain.connect(this.synthBus);
       gain.connect(this.reverb);
       osc.start(t);
       osc.stop(t + 0.24);
@@ -316,6 +524,7 @@ export class Music {
   ): AudioNode {
     const ctx = this.ctx;
     const src = ctx.createBufferSource();
+    this.cost.sources++;
     src.buffer = this.noise;
     const filter = ctx.createBiquadFilter();
     filter.type = type;
@@ -337,12 +546,12 @@ export class Music {
    * with a resonant filter that opens slowly on the long notes and snaps on
    * the stabs. The last stab of every other bar slides down.
    */
-  private bass(chord: Chord, t: number, turnaround: boolean): void {
+  private bass(chord: Chord, turnaround: boolean, notes = BASS_RHYTHM, drive: AudioNode = this.drive, subOut: AudioNode = this.pumped): void {
     const ctx = this.ctx;
-    BASS_RHYTHM.forEach(([step, len], i) => {
-      const nt = t + step * STEP;
-      const dur = len * STEP * 0.94;
-      const f = hz(chord.root);
+    notes.forEach(([step, len, off], i) => {
+      const nt = this.at(step);
+      const dur = (this.at(step + len) - nt) * 0.94;
+      const f = hz(chord.root + off);
       const long = len > 3;
       const filter = ctx.createBiquadFilter();
       filter.type = 'lowpass';
@@ -361,9 +570,9 @@ export class Music {
       gain.gain.linearRampToValueAtTime(0.5, nt + 0.012);
       gain.gain.setValueAtTime(0.5, nt + dur - 0.03);
       gain.gain.linearRampToValueAtTime(0.0001, nt + dur);
-      const slide = turnaround && i === BASS_RHYTHM.length - 1;
+      const slide = turnaround && i === notes.length - 1;
       for (const [type, detune, oct] of [['sawtooth', -16, 1], ['sawtooth', 15, 1], ['sawtooth', 4, 2], ['square', -3, 1]] as const) {
-        const osc = ctx.createOscillator();
+        const osc = this.osc();
         osc.type = type;
         osc.detune.value = detune;
         osc.frequency.setValueAtTime(f * oct, nt);
@@ -373,9 +582,9 @@ export class Music {
         osc.stop(nt + dur + 0.02);
       }
       filter.connect(gain);
-      gain.connect(this.drive);
+      gain.connect(drive);
       // A clean sub underneath keeps the bottom solid.
-      const sub = ctx.createOscillator();
+      const sub = this.osc();
       const subGain = ctx.createGain();
       sub.frequency.value = f;
       subGain.gain.setValueAtTime(0.0001, nt);
@@ -383,18 +592,19 @@ export class Music {
       subGain.gain.setValueAtTime(0.24, nt + dur - 0.03);
       subGain.gain.linearRampToValueAtTime(0.0001, nt + dur);
       sub.connect(subGain);
-      subGain.connect(this.pumped);
+      subGain.connect(subOut);
       sub.start(nt);
       sub.stop(nt + dur + 0.02);
     });
   }
 
   /** A quiet, even pulse on the chord's root and fifth: movement without bounce. */
-  private pulse(chord: Chord, t: number, level: number): void {
+  private pulse(chord: Chord, level: number): void {
     const ctx = this.ctx;
     for (let s = 0; s < 16; s += 2) {
-      const nt = t + s * STEP;
-      const osc = ctx.createOscillator();
+      const nt = this.at(s);
+      const STEP = this.at(s + 1) - nt;
+      const osc = this.osc();
       osc.type = 'sawtooth';
       osc.frequency.value = hz(chord.root + 24 + (s % 8 === 6 ? chord.tones[2] : 0));
       const filter = ctx.createBiquadFilter();
@@ -433,7 +643,7 @@ export class Music {
     gain.connect(this.reverb);
     for (const tone of chord.tones) {
       for (const detune of [-9, 8]) {
-        const osc = ctx.createOscillator();
+        const osc = this.osc();
         osc.type = 'sawtooth';
         osc.frequency.value = hz(chord.root + 24 + tone);
         osc.detune.value = detune;
@@ -460,7 +670,7 @@ export class Music {
    * chord. Each new section keeps the hook with a small change, or, less
    * often, starts a new one; the first section, and the odd one later, has none.
    */
-  private melody(songBar: number, chord: Chord, t: number): void {
+  private melody(songBar: number, chord: Chord, out: AudioNode, level = 1): void {
     const inSection = songBar % 8;
     if (inSection === 0) {
       if (songBar < 8) this.hook = null;
@@ -492,15 +702,16 @@ export class Music {
       if (mode === 'v' && last) degree = anchor;
       const midi = SCALE[Math.max(0, Math.min(SCALE.length - 1, degree))];
       const next = last ? step + 4 : hook.rhythm[i + 1];
-      this.stab(midi, t + step * STEP, Math.min(last ? 4 : 2, next - step), i === 0 || last);
+      const steps = Math.min(last ? 4 : 2, next - step);
+      this.stab(midi, this.at(step), this.at(step + steps) - this.at(step), i === 0 || last, out, level);
     });
   }
 
   /** One note of the hook: struck hard, bright for an instant, then gone. The echo fills the gap after it. */
-  private stab(midi: number, t: number, steps: number, accent: boolean): void {
+  private stab(midi: number, t: number, seconds: number, accent: boolean, out: AudioNode, loudness = 1): void {
     const ctx = this.ctx;
-    const length = steps * STEP;
-    const level = accent ? 0.15 : 0.11;
+    const length = seconds;
+    const level = (accent ? 0.15 : 0.11) * loudness;
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
     filter.Q.value = 5;
@@ -512,7 +723,7 @@ export class Music {
     gain.gain.exponentialRampToValueAtTime(level * 0.45, t + length * 0.8);
     gain.gain.linearRampToValueAtTime(0.0001, t + length + 0.05);
     for (const [type, detune, mixLevel] of [['sawtooth', -9, 1], ['sawtooth', 9, 1], ['square', -1200, 0.4]] as const) {
-      const osc = ctx.createOscillator();
+      const osc = this.osc();
       osc.type = type;
       osc.detune.value = detune;
       osc.frequency.value = hz(midi);
@@ -524,8 +735,8 @@ export class Music {
       osc.stop(t + length + 0.1);
     }
     filter.connect(gain);
-    gain.connect(this.pumped);
-    gain.connect(this.delay);
+    gain.connect(out);
+    gain.connect(out === this.dnbPumped ? this.dnbDelay : this.delay);
     gain.connect(this.reverb);
   }
 }
