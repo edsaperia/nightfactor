@@ -725,6 +725,7 @@ export class View {
           // The run-ups' strip has positions alone (a geometry without normals is another shader).
           this.runups.warmUpSample(new THREE.BufferGeometry().setAttribute('position', stub.getAttribute('position'))),
           ...this.bursts.warmUpSamples(stub),
+          ...this.world.warmUpSamples(),
         );
         // Anything in the scene still waiting for its shape (a broken deck is built when one is planned):
         // its material on the stand-in, as a shape's attributes are part of which shader it needs.
@@ -747,6 +748,7 @@ export class View {
     const compile = (): Promise<unknown> => {
       const was = this.renderer.getRenderTarget();
       this.renderer.setRenderTarget(this.mirrorTarget);
+      for (const texture of this.world.warmUpTextures()) this.renderer.initTexture(texture);
       const done = aside(() => Promise.all([
         this.renderer.compileAsync(stage, this.camera, this.scene),
         this.renderer.compileAsync(this.scene, this.camera),

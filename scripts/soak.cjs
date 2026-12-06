@@ -80,14 +80,17 @@ function installRider() {
       { t: trouble(-1, now) + 0.01, act: { type: 'lane', dir: -1 } },
       { t: trouble(1, now) + 0.01, act: { type: 'lane', dir: 1 } },
     ];
-    if (s.score > 2) options.push({ t: trouble(0, primes(s.score - 1)) + 0.02, act: { type: 'shift', delta: -1, side: 0 } });
-    const up = primes(s.score + 1);
-    options.push({ t: trouble(0, up) + 0.02, act: { type: 'shift', delta: 1, side: 0 } });
+    // The number up to three swipes either way (a smash wall wants one whose every prime beats it), one
+    // swipe a frame towards the best; up is preferred a little, as a player climbing would.
+    for (let d = -3; d <= 3; d++) {
+      if (d === 0 || s.score + d < 2) continue;
+      options.push({ t: trouble(0, primes(s.score + d)) + 0.02 * Math.abs(d) - (d > 0 ? 0.005 : 0), act: { type: 'shift', delta: d > 0 ? 1 : -1, side: 0 } });
+    }
     options.sort((a, b) => a.t - b.t);
     const best = options[0];
-    if (options[0].t > 0 || best.act) {
-      if (best.act && best.t < options.find((x) => x.act === null).t) bb.input.push(best.act);
-    } else if (roll() < 0.06) bb.input.push({ type: 'shift', delta: 1, side: 0 });
+    const stay = options.find((x) => x.act === null).t;
+    if (best.act && best.t < stay) bb.input.push(best.act);
+    else if (stay === 0 && roll() < 0.12) bb.input.push({ type: 'shift', delta: 1, side: 0 });
   };
 }
 

@@ -31,6 +31,7 @@
  *   --breakdown       for the last frame, list what each draw call drew (by the View or World field it belongs to) and in which pass
  *   --alloc           sample the JavaScript allocations over the measured frames (the heap profiler's sampling) and say
  *                     which source files and functions allocate the most, in kB per frame (needs source maps)
+ *   --eval "code"     run this JavaScript in the page once the game has started (e.g. "battlebike.look.paletteStep = 15")
  *   --hitches         turn on the perf overlay's notes (?perf, overlay hidden) and list every frame whose JavaScript took over
  *                     50 ms, with what happened in it (models built, shaders compiled...), from the first frame on
  *   --bot             a simple rider: a swipe up every 1.5 s and a lane change now and then (its own dice), so the
@@ -81,6 +82,7 @@ function args() {
     else if (k === '--auto') o.auto = true;
     else if (k === '--hitches') o.hitches = true;
     else if (k === '--alloc') o.alloc = true;
+    else if (k === '--eval') o.eval = v();
     else if (k === '--bot') o.bot = true;
     else throw new Error(`unknown option ${k}`);
   }
@@ -532,6 +534,7 @@ async function main() {
   // Fonts settle before the first frame, so text is drawn the same every time.
   await page.evaluate(() => document.fonts.ready);
   await page.evaluate(instrument, o.passes);
+  if (o.eval) await page.evaluate(o.eval);
   // The overlay itself stays out of the frames (only its notes are wanted).
   if (o.hitches) await page.evaluate(() => { const p = document.getElementById('perf'); if (p) p.style.display = 'none'; });
 

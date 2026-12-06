@@ -895,6 +895,19 @@ export class World {
   }
 
   /**
+   * What is swapped in only now and then, for compiling and uploading early (View.warmUp): the sky's blend,
+   * drawn while the palette drifts from one sky to the next, and every palette's sky picture.
+   */
+  warmUpSamples(): THREE.Object3D[] {
+    return [new THREE.Mesh(this.skyMesh.geometry, this.skyBlend)];
+  }
+
+  /** Every palette's sky picture (see warmUpSamples). */
+  warmUpTextures(): THREE.Texture[] {
+    return [...skyTextures().values()];
+  }
+
+  /**
    * Set one pair of streetlights up as item `item` along the road: each lamp's
    * lean, height and glow, or gone altogether. Returns how bright the pair is
    * overall (0 to 1), for the real light that visits it.
