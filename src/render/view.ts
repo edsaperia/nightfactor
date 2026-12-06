@@ -1031,7 +1031,8 @@ export class View {
     if (!taken) return;
     // Thrown away from the middle of your formation.
     const side = taken.x >= this.laneToX(state.leadX + state.facing * (state.factors.length - 1) * 0.5) ? 1 : -1;
-    this.wrecks.add(taken.bike, taken.x, taken.y, o.d, speed, side);
+    // (Its height above the road under it: it was drawn on the road, which may be a side road's ramp.)
+    this.wrecks.add(taken.bike, taken.x, taken.y - this.lift(o.d), o.d, speed, side);
   }
 
   /** Turn one bike of a pack into a sliding wreck. */
@@ -1044,7 +1045,9 @@ export class View {
     if (rider.old) this.putBike(rider.old);
     this.dropTrail(rider.trail);
     // The model is the wreck's now: a fresh one is built if that prime comes back.
-    this.wrecks.add(bike, slot.x + rider.ox, 0, state.dist - rider.oz, state.speed, side);
+    // It goes over from wherever it was: on the road, in the air over a ramp, or falling off a broken deck.
+    const d = state.dist - rider.oz;
+    this.wrecks.add(bike, slot.x + rider.ox, slot.air - this.lift(d), d, state.speed, side);
   }
 
   /** Turn every bike in a lane into sliding wrecks. */
