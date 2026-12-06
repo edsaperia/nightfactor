@@ -1,0 +1,283 @@
+/**
+ * Smash walls (Ed, 2026-12-06): now and then a row fills every lane with one small prime p. Only a
+ * formation whose every bike is bigger than p breaks it cleanly; a bike of p or smaller is hit as
+ * normal. A wall is only placed when a score a few swipes away clears it.
+ */
+import { describe, expect, it } from 'vitest';
+import { factorise } from '../src/sim/primes';
+import {
+  bikeLanes, clearsWall, createState, placeRamp, placeWall, roadAt, step, STEP, wallSolution,
+  type Intent, type SimEvent, type SimState,
+} from '../src/sim/sim';
+import { tuning } from '../src/sim/tuning';
+
+const UP: Intent = { type: 'shift', delta: 1, side: 0 };
+const LEFT: Intent = { type: 'lane', dir: -1 };
+const RIGHT: Intent = { type: 'lane', dir: 1 };
+
+/** A fixed road and no riders: only things that stay where they are put. */
+const STILL = { ...tuning, forks: false, laneCount: 5, riderChance: 0 };
+
+function run(s: SimState, seconds: number, t = STILL, intents: (i: number) => Intent[] = () => []): SimEvent[] {
+  const events: SimEvent[] = [];
+  for (let i = 0; i < seconds / STEP; i++) events.push(...step(s, intents(i), t));
+  return events;
+}
+
+/** A state with nothing coming, at a chosen score. */
+function quiet(score: number, t = STILL): SimState {
+  const s = createState(1, { ...t, startScore: score });
+  s.nextRowD = Infinity;
+  s.nextRampD = Infinity;
+  return s;
+}
+
+/** Ride a long way, kept alive whatever happens, and collect every wall the rules place. */
+function ride(seed: number, t: typeof tuning, seconds: number, score = 2) {
+  const s = createState(seed, { ...t, startScore: score });
+  const walls = new Map<number, { row: number; d: number; lanes: Set<number>; level: number; road: { left: number; right: number }; score: number; dist: number }>();
+  const rows = new Map<number, Set<number>>();
+  for (let i = 0; i < seconds / STEP; i++) {
+    s.alive = true;
+    const before = s.score;
+    const dist = s.dist;
+    step(s, [], t);
+    for (const o of s.obstacles) {
+      if (!rows.has(o.row)) rows.set(o.row, new Set());
+      rows.get(o.row)!.add(o.lane);
+      if (o.wall === undefined) continue;
+      let w = walls.get(o.wall);
+      if (!w) {
+        const road = roadAt(s, o.d);
+        w = { row: o.row, d: o.d, lanes: new Set(), level: o.level, road: { left: road.left, right: road.right }, score: before, dist };
+        walls.set(o.wall, w);
+      }
+      w.lanes.add(o.lane);
+      expect(o.level).toBe(w.level);
+      expect(o.d).toBe(w.d);
+    }
+  }
+  return { s, walls: [...walls.values()], rows };
+}
+
+/** A hash of every obstacle a seeded run creates, in order: where, when, what. */
+function fingerprint(seed: number, t: typeof tuning): string {
+  const s = createState(seed, t);
+  const seen = new Map<number, string>();
+  for (let i = 0; i < 60 * 150; i++) {
+    const intents: Intent[] = i % 97 === 0 ? [i % 2 ? RIGHT : LEFT] : i % 131 === 0 ? [UP] : [];
+    s.alive = true;
+    step(s, intents, t);
+    for (const o of s.obstacles) if (!seen.has(o.id)) seen.set(o.id, `${o.id},${o.row},${o.lane},${o.d.toFixed(3)},${o.level},${o.kind}`);
+  }
+  let h = 2166136261;
+  for (const v of seen.values()) for (const c of v + ';') h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0;
+  return `${seen.size}:${h}:${s.score}:${s.dist.toFixed(3)}`;
+}
+
+describe('smash walls', () => {
+  it('come about every 20 to 30 rows, never in the first few rows', () => {
+    for (const seed of [1, 2, 3, 99, 2026]) {
+      const { walls, rows } = ride(seed, STILL, 60 * 6);
+      const at = walls.map((w) => w.row).sort((a, b) => a - b);
+      expect(at.length, `seed ${seed}`).toBeGreaterThan(3);
+      expect(at[0]).toBeGreaterThanOrEqual(tuning.wallFirstRow);
+      for (let i = 1; i < at.length; i++) {
+        expect(at[i] - at[i - 1], `seed ${seed}`).toBeGreaterThanOrEqual(tuning.wallGapMin);
+        // A wall that falls due near a fork or a ramp waits for clear road, so allow a little slack.
+        expect(at[i] - at[i - 1], `seed ${seed}`).toBeLessThanOrEqual(tuning.wallGapMax + 8);
+      }
+      expect(at.length / rows.size).toBeGreaterThan(1 / 40);
+      expect(at.length / rows.size).toBeLessThan(1 / 18);
+    }
+  });
+
+  it('fill every lane of the road, with one small prime', () => {
+    for (const seed of [4, 5]) {
+      const { walls } = ride(seed, tuning, 60 * 8);
+      expect(walls.length).toBeGreaterThan(3);
+      for (const w of walls) {
+        expect([2, 3, 5]).toContain(w.level);
+        for (let lane = w.road.left; lane <= w.road.right; lane++) expect(w.lanes.has(lane)).toBe(true);
+        expect(w.lanes.size).toBe(w.road.right - w.road.left + 1);
+      }
+    }
+  });
+
+  it('start with 2s, and bring in 3s and then 5s as the run goes on', () => {
+    const levels: number[][] = [];
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      const { walls } = ride(seed, STILL, 60 * 12, 60);
+      levels.push(walls.sort((a, b) => a.row - b.row).map((w) => w.level));
+    }
+    for (const l of levels) {
+      expect(l.slice(0, 2).every((p) => p === 2)).toBe(true);
+      expect(l.slice(0, 4).every((p) => p <= 3)).toBe(true);
+    }
+    const all = levels.flat();
+    expect(all).toContain(3);
+    expect(all).toContain(5);
+  });
+
+  it('are placed only when a score within three swipes clears them, with time to get there', () => {
+    for (const seed of [7, 8, 9]) {
+      const { walls } = ride(seed, tuning, 60 * 8);
+      for (const w of walls) {
+        const sol = wallSolution(w.score, w.level, w.road.right - w.road.left + 1, tuning.wallMaxSwipes);
+        expect(sol, `score ${w.score} against ${w.level}s`).not.toBeNull();
+        const seconds = (w.d - w.dist) / tuning.maxSpeed;
+        expect(seconds).toBeGreaterThan(tuning.wallReactTime + Math.max(0, Math.abs(sol! - w.score) - 1) * tuning.transformTime);
+      }
+    }
+  });
+
+  it('knows which scores clear a wall, and the nearest one that does', () => {
+    expect(clearsWall(factorise(15), 2)).toBe(true);
+    expect(clearsWall(factorise(12), 2)).toBe(false);
+    expect(clearsWall(factorise(25), 3)).toBe(true);
+    expect(clearsWall(factorise(35), 3)).toBe(true);
+    expect(clearsWall(factorise(9), 3)).toBe(false);
+    expect(clearsWall([{ p: 6, e: 1, jumpedFrom: 5 }], 5)).toBe(true); // a jumped 6 smashes 5s
+    expect(wallSolution(12, 2, 6, 3)).toBe(13);
+    expect(wallSolution(15, 2, 6, 3)).toBe(15);
+    expect(wallSolution(24, 3, 6, 3)).toBe(25);
+    // 7 is the smallest number that clears 5s: five swipes from 2.
+    expect(wallSolution(2, 5, 6, 3)).toBeNull();
+    expect(wallSolution(4, 5, 6, 3)).toBe(7);
+    // 30 = 5·3·2 needs three lanes; on two lanes 29 or 31 will do.
+    expect(wallSolution(29, 2, 2, 3)).toBe(29);
+  });
+
+  it('are smashed with no hits by a formation of primes all above the wall', () => {
+    const s = quiet(35); // 7 and 5
+    placeWall(s, s.dist + 40, 3, STILL);
+    const lanes = new Set(bikeLanes(s));
+    const events = run(s, 2);
+    const smashes = events.filter((e) => e.type === 'smash');
+    expect(events.filter((e) => e.type === 'hit')).toEqual([]);
+    expect(smashes.length).toBe(lanes.size);
+    expect(s.score).toBe(35);
+    const cleared = events.filter((e) => e.type === 'wallCleared');
+    expect(cleared.length).toBe(1);
+    if (cleared[0].type === 'wallCleared') {
+      expect(cleared[0].prime).toBe(3);
+      expect(cleared[0].smashed).toBe(2);
+      // The rest of the wall comes down with it.
+      expect(cleared[0].rest.length).toBe(STILL.laneCount - 2);
+    }
+    expect(s.obstacles.filter((o) => o.wall !== undefined)).toEqual([]);
+  });
+
+  it('clears 15 (5 and 3) through a wall of 2s, the example in the brief', () => {
+    const s = quiet(15);
+    placeWall(s, s.dist + 40, 2, STILL);
+    const events = run(s, 2);
+    expect(events.filter((e) => e.type === 'hit')).toEqual([]);
+    expect(events.filter((e) => e.type === 'wallCleared').length).toBe(1);
+  });
+
+  it('costs a formation with a 2 exactly the 2-lane riders that ride into a wall of 2s', () => {
+    const s = quiet(12); // 3 and a pack of two 2s
+    placeWall(s, s.dist + 40, 2, STILL);
+    const events = run(s, 2);
+    const hits = events.filter((e) => e.type === 'hit');
+    // The pack meets one 2: one rider lost, 12 / 2 = 6. The 3 smashes its 2.
+    expect(hits.length).toBe(1);
+    if (hits[0].type === 'hit') expect(hits[0].prime).toBe(2);
+    expect(events.filter((e) => e.type === 'smash').length).toBe(1);
+    expect(s.score).toBe(6);
+    expect(s.alive).toBe(true);
+    expect(events.filter((e) => e.type === 'wallCleared')).toEqual([]);
+  });
+
+  it('cannot be slipped through between lanes', () => {
+    const s = quiet(2);
+    placeWall(s, s.dist + 1.4 * tuning.startSpeed * (2.5 * tuning.laneChangeTime), 2, STILL);
+    // Start a lane change so that the bike is half way across when it meets the wall.
+    const events = run(s, 1.5, STILL, (i) => (i === 0 ? [RIGHT] : []));
+    expect(events.some((e) => e.type === 'crash')).toBe(true);
+  });
+
+  it('keep away from forks, merges and jump ramps, and leave ramp lanes clear', () => {
+    const t = { ...tuning, rampMinGap: 200, rampMaxGap: 400, wallGapMin: 6, wallGapMax: 8 };
+    const s = createState(11, t);
+    const ramps = new Map<number, { lane: number; d: number }>();
+    const forks: { d: number; joinD: number }[] = [];
+    const wallDs = new Set<number>();
+    for (let i = 0; i < 60 * 240; i++) {
+      s.alive = true;
+      if (s.fork && !forks.some((f) => f.d === s.fork!.d)) forks.push({ d: s.fork.d, joinD: s.fork.joinD });
+      step(s, [], t);
+      for (const r of s.ramps) ramps.set(r.id, { lane: r.lane, d: r.d });
+      for (const o of s.obstacles) if (o.wall !== undefined) wallDs.add(o.d);
+    }
+    expect(wallDs.size).toBeGreaterThan(5);
+    expect(forks.length).toBeGreaterThan(2);
+    for (const d of wallDs) {
+      for (const f of forks) expect(d < f.d - t.wallForkClear || d > f.joinD + t.wallMergeClear, `wall at ${d}, fork ${f.d}-${f.joinD}`).toBe(true);
+      for (const r of ramps.values()) expect(Math.abs(d - r.d)).toBeGreaterThan(t.rampClear);
+      for (const r of ramps.values()) if (r.d < d) expect(d - r.d).toBeGreaterThan(t.wallRampClear);
+    }
+  });
+
+  it('never come before the run begins (the title and the tutorial hold the rows back)', () => {
+    const s = createState(3, STILL);
+    for (let i = 0; i < 60 * 60; i++) {
+      s.nextRowD = s.dist + STILL.spawnAhead + 80; // what holdRoad does
+      step(s, [], STILL);
+    }
+    expect(s.obstacles.some((o) => o.wall !== undefined)).toBe(false);
+    expect(s.walls.length).toBe(0);
+  });
+
+  it('stay put when the score changes after they appear: the player must solve it again', () => {
+    const s = quiet(15);
+    placeWall(s, s.dist + 120, 2, STILL);
+    const before = s.obstacles.filter((o) => o.wall !== undefined).map((o) => ({ ...o }));
+    run(s, 0.3, STILL, (i) => (i === 0 ? [UP] : [])); // 16: four 2s, which a wall of 2s will hit
+    const after = s.obstacles.filter((o) => o.wall !== undefined);
+    expect(after.map((o) => [o.lane, o.d, o.level])).toEqual(before.map((o) => [o.lane, o.d, o.level]));
+  });
+
+  it('leave a seeded run exactly as it was when switched off', () => {
+    // Recorded on main before smash walls existed (seed 3 and 1234, 150 s, forced alive, scripted swipes).
+    expect(fingerprint(3, { ...tuning, smashWalls: false })).toBe(GOLDEN[3]);
+    expect(fingerprint(1234, { ...tuning, smashWalls: false })).toBe(GOLDEN[1234]);
+  });
+
+  it('change only the wall rows of a seeded run when switched on', () => {
+    const on = ride(21, STILL, 60 * 4);
+    const off = ride(21, { ...STILL, smashWalls: false }, 60 * 4);
+    const wallRows = new Set(on.walls.map((w) => w.row));
+    expect(wallRows.size).toBeGreaterThan(2);
+    for (const [row, lanes] of off.rows) {
+      if (wallRows.has(row)) continue;
+      expect(on.rows.get(row), `row ${row}`).toEqual(lanes);
+    }
+  });
+
+  it('are deterministic for a given seed and inputs', () => {
+    const a = createState(1234);
+    const b = createState(1234);
+    let walls = 0;
+    for (let i = 0; i < 60 * 240; i++) {
+      const intents: Intent[] = i % 97 === 0 ? [i % 2 ? RIGHT : LEFT] : i % 131 === 0 ? [UP] : [];
+      a.alive = b.alive = true;
+      walls += step(a, intents).filter((e) => e.type === 'smash' && e.obstacle.wall !== undefined).length;
+      step(b, intents);
+    }
+    expect(a.walls.length + walls).toBeGreaterThan(0);
+    expect(a).toEqual(b);
+  });
+
+  it('are not placed when switched off', () => {
+    const { walls, s } = ride(5, { ...STILL, smashWalls: false }, 60 * 4);
+    expect(walls.length).toBe(0);
+    expect(s.walls.length).toBe(0);
+  });
+});
+
+const GOLDEN: Record<number, string> = {
+  3: '215:1968931121:5:8609.475',
+  1234: '211:1694072893:8:8609.475',
+};
