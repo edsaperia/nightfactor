@@ -37,6 +37,11 @@ Names for the parts of the game, literal and stable, added as they are decided. 
 - **speed feel**: how fast the bikes feel for the drawing and the music, 0 on 2 (28 m/s), 1 at 65 m/s (on 1,000), then growing gently (`speedFeel`).
 - **zeta range**: the landscape −log |ζ(σ + it)| as a mountain range in the sky behind the city; each zero on the critical line is a spire, in one file receding diagonally to the right; t advances one spire per 650 m ridden, so the file marches past (drawing only; `src/render/zeta.ts`, `src/render/zetaRange.ts`, `look.zetaRange`, `?zeta=`, PR #43).
 
+- **sky**: everything behind the zeta range: each palette's own (Dusk to dawn the sunset, Ink and vermilion the afterglow, Moonlight and ice night, Paper lantern the lantern moon, Acid on graphite the aurora, Steel to ember the storm, Sodium and jade the crescent), blending with the palette drift; one draw call (drawing only; `src/render/sky.ts`, `src/render/skyLook.ts`, `look.sky`, `?sky=`, PR #59).
+- **Dirichlet galaxy**: the partial sums Σₙ₌₁ᴺ n^−(½ + it) at t = 1,000, N up to 1,500, drawn as a slowly turning galaxy of soft light in the night skies (`galaxyDensity` in `src/render/skyLook.ts`).
+- **sun streak**: the low sun's (or moon's) light running down the middle of the wet road towards you (in the road's reflection shader; `skyLight.uSkyStreak`).
+- **horizon rim**: the light from the horizon on the spires' flanks, the tower tops and the riders' shoulders (`skyLight.uSkyRim`, and one directional light while the sky is on).
+- **lightning**: in the storm sky, a forked bolt behind the range every 6 to 16 s; its **flash** lights the cloud and the haze over the city gently and leaves the spires dark, and **thunder** follows 0.8 to 2.4 s later (`Lightning` in `src/render/skyLook.ts`, `thunder` in `src/audio/sfx.ts`, `&strike=`).
 - **ceiling**: the highest score the game holds, 9,007,199,254,740,991 (2⁵³ − 1, `MAX_SCORE` in `src/sim/primes.ts`); a swipe up past it is refused (`blocked`, reason `ceiling`) and a bike whose jump would pass it rides over the ramp (PR #53).
 
 Camera (PR #14, `src/render/director.ts`):

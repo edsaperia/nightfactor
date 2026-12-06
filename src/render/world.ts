@@ -9,6 +9,7 @@ import type { Tuning } from '../sim/tuning';
 import { applyBend, BEND_START } from './bend';
 import { makeSigns, type SignSet } from './signs';
 import { live, paletteBlend, quietly, Tints } from './colors';
+import { skyLight } from './skyLight';
 import { PALETTES, type Palette } from './palettes';
 import { OKLAB_GLSL } from './remap';
 import { City } from './city';
@@ -437,7 +438,7 @@ export class World {
       tints.add(roadMat.color, live.road.color);
       roadMat.onBeforeCompile = (shader) => {
         applyBend(shader);
-        Object.assign(shader.uniforms, this.wet, edges, this.gore, seam, {
+        Object.assign(shader.uniforms, this.wet, edges, this.gore, seam, skyLight, {
           uLaneWidth: { value: t.laneWidth },
           uAux: { value: main ? 0 : 1 },
         });
@@ -459,6 +460,8 @@ export class World {
           .replace('void main() {', `${EDGE_GLSL}${MARKING_GLSL}
             uniform sampler2D tMirror;
             uniform float uWet;
+            uniform vec4 uSkyStreak;
+            uniform vec3 uSkyLightView;
             uniform float uRoadDist;
             uniform float uLaneWidth;
             uniform float uAux;
@@ -534,6 +537,19 @@ export class World {
               float fresnel = 0.06 + 0.94 * pow(1.0 - facing, 2.2);
               float puddle = mix(0.35, 1.0, smoothstep(0.38, 0.62, wetNoise(roadXZ * 0.11) * 0.7 + wetNoise(roadXZ * 0.37) * 0.3));
               outgoingLight += refl * fresnel * puddle * uWet * mix(0.25, 1.0, onRoad);
+              // The low sun's (or moon's) streak down the wet road, under it on the screen, broadening and
+              // breaking up towards you (src/render/sky.ts). Skipped while the sky is off.
+              if (uSkyStreak.a > 0.0) {
+                vec3 sv = -vViewPosition;
+                float fx = sv.x / max(-sv.z, 0.05);
+                float sx = uSkyLightView.x / max(-uSkyLightView.z, 0.05);
+                float farK = smoothstep(4.0, 170.0, -sv.z);
+                float sw = mix(0.075, 0.022, farK);
+                float sd = (fx - sx) / sw;
+                float shimmer = 0.55 + 0.9 * wetNoise(vec2(roadXZ.x * 0.9, roadXZ.y * 0.08));
+                float streak = exp(-sd * sd) * (0.3 + 0.7 * farK) * shimmer;
+                outgoingLight += uSkyStreak.rgb * uSkyStreak.a * streak * fresnel * puddle * uWet * onRoad * 0.55;
+              }
             }
             #include <opaque_fragment>`);
       };

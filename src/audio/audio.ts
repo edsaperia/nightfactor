@@ -150,6 +150,11 @@ export class GameAudio {
     }
   }
 
+  /** Thunder after a lightning flash in the sky (src/render/sky.ts), as loud as `level` (0 to 1). */
+  thunder(level: number): void {
+    if (this.sfx && !this.muted) this.sfx.thunder(level);
+  }
+
   /** A fresh run from the debug panel (players only ever ride one long run). */
   restart(): void {
     this.music?.setMuffled(false);
