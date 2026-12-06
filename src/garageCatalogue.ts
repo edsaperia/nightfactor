@@ -1,0 +1,219 @@
+/**
+ * The obstacle catalogue in the garage, for review: garage.html?catalogue&page=…
+ * Each cell is one variant (one build), framed to fit, its number floating
+ * over it and its name and size class underneath. Pages:
+ *
+ *   tiny     2, 3 and 5: cones, tyres, trolleys, drums, signs, and the old ladder's pieces
+ *   small    7, 11 and 13: motorbike wrecks, vending machines, barriers, skips, kiosks, generators
+ *   cars     17 and 19: every body in every pose, taxis, police, SUVs, burnt-out, on its side
+ *   paint    one car in every faded paint, and the liveries
+ *   large    vans (23 to 31), trucks and buses (37 to 43), tankers and lorries (47 to 61)
+ *   huge     67 and up: the overpass pillar, the stacks, the crane, the billboard, the rocket, a spire
+ *   two      every two-lane piece, a number over each column
+ *   walls    the six barricades for smash walls, six lanes each
+ *
+ * &palette=steel (any palette id) paints it in another palette.
+ */
+import * as THREE from 'three';
+import { currentPalette, live } from './render/colors';
+import { HAZARD, Obstacles } from './render/obstacles';
+import type { Model } from './render/obstacleModels';
+import { barricadeModel, catalogueModel, CATALOGUE, variantModel, type Variant } from './render/obstacleCatalogue';
+import { BARRICADES, BARRICADE_NAMES, CAR_PAINTS, posed, POLICE, TAXI } from './render/obstacleKit';
+import { Kit } from './render/obstacleModels';
+import { CLASS_NAMES, CLASS_SHAPE, classForLevel, type SizeClass } from './sim/sizeClasses';
+import { OBSTACLE_SCALE, type Obstacle } from './sim/sim';
+import { nthPrime, primeIndex } from './sim/primes';
+import { makeGlowTexture } from './render/world';
+
+interface Piece {
+  model: Model;
+  level: number;
+  /** across the cell, metres as drawn */
+  x: number;
+  bare?: boolean;
+}
+interface Cell {
+  caption: string;
+  pieces: Piece[];
+}
+
+/** A prime that stands for a class (its first). */
+const PRIME: Record<SizeClass, number> = { cone: 2, tyres: 3, barrel: 5, wreck: 7, skip: 11, car: 17, van: 23, truck: 37, heavy: 47, huge: 67 };
+
+function variantCells(classes: SizeClass[], lanes: 1 | 2): Cell[] {
+  const cells: Cell[] = [];
+  for (const v of CATALOGUE) {
+    if (v.lanes !== lanes) continue;
+    for (const cls of v.classes) {
+      if (!classes.includes(cls)) continue;
+      const builds = lanes === 2 ? 1 : v.builds;
+      for (let b = 0; b < builds; b++) cells.push(variantCell(v, b, cls));
+      if (lanes === 2) break;
+    }
+  }
+  return cells;
+}
+
+function variantCell(v: Variant, b: number, cls: SizeClass): Cell {
+  const model = variantModel(v, b, cls);
+  const p = PRIME[cls];
+  const pieces: Piece[] = [{ model, level: p, x: 0 }];
+  // Each column its own prime of the same class (2, 3, 5 and 7 are classes of one prime, so both columns carry it).
+  if (v.lanes === 2) pieces.push({ model, level: classForLevel(nthPrime(primeIndex(p) + 1)) === cls ? nthPrime(primeIndex(p) + 1) : p, x: 2.4, bare: true });
+  return { caption: `${model.name} · ${CLASS_NAMES[cls]}`, pieces };
+}
+
+/** One car in each faded paint, then the liveries. */
+function paintCells(): Cell[] {
+  const s = CLASS_SHAPE.car;
+  const box = { L: s.halfLength, W: s.halfWidth, H: s.height };
+  const cells: Cell[] = [];
+  const names = ['dull red', 'sun-bleached blue', 'primer grey', 'cream', 'maroon', 'sage', 'teal', 'rust brown', 'off-white', 'slate', 'plum'];
+  const make = (paint: number, livery: 'plain' | 'taxi' | 'police', name: string) => {
+    const k = new Kit(paint);
+    k.tint = livery === 'plain' ? 1 : 0.6;
+    const top = posed(k, { body: 'saloon', len: box.L * 2 * 0.97, width: box.W * 2 * 0.97, height: box.H * 0.84, wheel: 0.34, paint, livery, lights: 'on', hazards: livery === 'plain' }, 'forward');
+    const geo = k.build();
+    const model: Model = { ...geo, top, light: new THREE.Color(1, 0.6, 0.1), lightPower: 20, flickers: false, debris: new THREE.Color(paint), front: box.L, halfWidth: box.W };
+    cells.push({ caption: name, pieces: [{ model, level: 17, x: 0 }] });
+  };
+  CAR_PAINTS.forEach((c, i) => make(c, 'plain', names[i]));
+  make(TAXI, 'taxi', 'taxi ochre');
+  make(POLICE, 'police', 'police');
+  return cells;
+}
+
+function hugeCells(): Cell[] {
+  const cells: Cell[] = [];
+  for (let i = primeIndex(67); i <= primeIndex(101); i++) {
+    const p = nthPrime(i);
+    const model = catalogueModel(p, 0);
+    cells.push({ caption: `${p} · ${model.name}`, pieces: [{ model, level: p, x: 0 }] });
+  }
+  return cells;
+}
+
+function wallCells(): Cell[] {
+  return BARRICADES.map((design, n) => ({
+    caption: `smash wall: ${BARRICADE_NAMES[design]}`,
+    pieces: Array.from({ length: 6 }, (_, lane) => ({ model: barricadeModel(design, lane), level: [2, 3, 5][n % 3], x: (lane - 2.5) * 2.4 })),
+  }));
+}
+
+export function catalogueSheet(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.OrthographicCamera, params: URLSearchParams): void {
+  const page = params.get('page') ?? 'tiny';
+  const cells: Cell[] =
+    page === 'tiny' ? variantCells(['cone', 'tyres', 'barrel'], 1)
+      : page === 'small' ? variantCells(['wreck', 'skip'], 1)
+        : page === 'cars' ? variantCells(['car'], 1)
+          : page === 'paint' ? paintCells()
+            : page === 'large' ? variantCells(['van', 'truck', 'heavy'], 1)
+              : page === 'huge' ? hugeCells()
+                : page === 'two' ? variantCells(['cone', 'tyres', 'barrel', 'wreck', 'skip', 'car', 'van', 'truck', 'heavy', 'huge'], 2)
+                  : wallCells();
+  // &only=3 (or 3,5,9): just those cells, large.
+  const only = params.get('only');
+  if (only) {
+    const keep = only.split(',').map(Number);
+    cells.splice(0, cells.length, ...cells.filter((_, i) => keep.includes(i)));
+  }
+  const titles: Record<string, string> = {
+    tiny: 'Tiny, one lane (2, 3, 5)', small: 'Wrecks and small, one lane (7, 11, 13)', cars: 'Cars, one lane (17, 19): bodies, poses, liveries, damage',
+    paint: 'Faded paints and liveries (tinted toward the palette)', large: 'Vans (23 to 31), large (37 to 61), one lane', huge: 'Huge, one lane (67 and up)',
+    two: 'Two-lane pieces: a number over each column', walls: 'Smash-wall barricades, six lanes each',
+  };
+  document.querySelector('p')!.textContent = `${titles[page] ?? page} · ${currentPalette().name}`;
+
+  // Light it more as the road does: the palette's sky and ground light, and a plain key light instead of the garage's neon rim.
+  scene.traverse((o) => {
+    if (o instanceof THREE.HemisphereLight) {
+      o.color.copy(live.hemiSky.color);
+      o.groundColor.copy(live.hemiGround.color);
+      o.intensity = 1.8;
+    } else if (o instanceof THREE.DirectionalLight) {
+      if (o.position.z < 0) o.intensity = 0;
+      else o.color.setRGB(1, 0.95, 0.88);
+    }
+  });
+  const obstacles = new Obstacles(makeGlowTexture());
+  scene.add(obstacles.group);
+  if (params.has('hazard')) obstacles.hazard = Number(params.get('hazard'));
+  const models = new Map<number, Model>();
+  const bare = new Set<number>();
+  const things: Obstacle[] = [];
+  const xs = new Map<number, number>();
+  const SPACING = 300;
+  cells.forEach((cell, i) => {
+    for (const p of cell.pieces) {
+      const id = things.length + 1;
+      models.set(id, p.model);
+      if (p.bare) bare.add(id);
+      xs.set(id, i * SPACING + p.x);
+      things.push({ id, kind: 'skip', row: 0, lane: i, d: 0, level: p.level, size: 1, passed: false, v: 0, targetV: 0, targetLane: i, signal: 0, think: 0 });
+    }
+  });
+  obstacles.models = (o) => models.get(o.id)!;
+  obstacles.bare = (o) => bare.has(o.id);
+  (window as unknown as Record<string, unknown>).garageObstacles = obstacles;
+
+  const cols = Number(params.get('cols')) || (cells.length > 30 ? 7 : cells.length > 16 ? 6 : cells.length > 9 ? 5 : cells.length > 4 ? 4 : 3);
+  const captions = cells.map((c) => {
+    const d = document.createElement('div');
+    d.style.cssText = 'position:fixed;font-size:11px;letter-spacing:.04em;opacity:.85;text-align:center;pointer-events:none;line-height:1.2';
+    d.textContent = c.caption;
+    document.body.appendChild(d);
+    return d;
+  });
+  const taller = 1 + HAZARD.taller * Math.min(1, obstacles.hazard);
+  const draw = () => {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    renderer.setSize(w, h, false);
+    const rows = Math.ceil(cells.length / cols);
+    const top = 28;
+    const cw = w / cols;
+    const ch = (h - top) / rows;
+    renderer.setScissorTest(true);
+    cells.forEach((cell, i) => {
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      const vx = col * cw;
+      const vy = h - top - (row + 1) * ch;
+      renderer.setViewport(vx, vy, cw, ch);
+      renderer.setScissor(vx, vy, cw, ch);
+      const x0 = Math.min(...cell.pieces.map((p) => p.x)) - (cell.pieces[0].model.halfWidth ?? 1.1) * 1.6;
+      const x1 = Math.max(...cell.pieces.map((p) => p.x)) + (cell.pieces[0].model.halfWidth ?? 1.1) * 1.6;
+      const tallest = Math.max(...cell.pieces.map((p) => p.model.top)) * OBSTACLE_SCALE * taller;
+      // Room for the foot of the number floating above, on anything short enough to carry it overhead.
+      const tall = tallest <= 5.25 ? tallest + 1.1 : tallest;
+      const len = (cell.pieces[0].model.front ?? 2) * 2 * OBSTACLE_SCALE;
+      const aspect = cw / (ch - 18);
+      const r = Math.max((0.5 * (x1 - x0 + len * 0.35)) / aspect, 0.5 * tall * 1.15) + 0.2;
+      camera.left = -r * aspect;
+      camera.right = r * aspect;
+      camera.top = r * 1.06;
+      camera.bottom = -r * 0.94;
+      camera.near = -300;
+      camera.far = 300;
+      const cx = i * SPACING + (x0 + x1) / 2;
+      camera.position.set(cx + 6, tall / 2 + 4, 10);
+      camera.lookAt(cx, tall / 2, 0);
+      camera.position.y = tall / 2 + 3;
+      camera.updateProjectionMatrix();
+      renderer.render(scene, camera);
+      const c = captions[i];
+      c.style.left = `${vx + 4}px`;
+      c.style.width = `${cw - 8}px`;
+      c.style.top = `${top + (row + 1) * ch - 16}px`;
+    });
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, w, h);
+  };
+  let last = 0;
+  renderer.setAnimationLoop((ms) => {
+    obstacles.update(things, 0, (o) => ({ x: xs.get(o.id)!, y: 0 }), Math.min(0.1, (ms - last) / 1000), () => true);
+    last = ms;
+    draw();
+  });
+}

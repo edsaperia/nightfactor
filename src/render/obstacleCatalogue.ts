@@ -1,0 +1,806 @@
+/**
+ * The obstacle catalogue: every variant of every size class, one-lane and
+ * two-lane, built from the kit (`obstacleKit.ts`) and the ladder's models.
+ * Which variant an obstacle wears is picked from its own id, never from
+ * `Math.random`, so a seeded run always looks the same; each variant has a
+ * few builds (body style, pose, paint, damage), each built once and shared.
+ * Every variant fills its size class's box (`CLASS_SHAPE`), so size still
+ * reads as danger.
+ */
+import * as THREE from 'three';
+import { makeRng, pick, range, type Rng } from '../sim/rng';
+import { CLASS_SHAPE, classForLevel, hugeKind, hugeStackHeight, PILLAR_DECK, type SizeClass } from '../sim/sizeClasses';
+import { AMBER, BUILDERS, buildSpire, buildStack, C, Kit, type Model } from './obstacleModels';
+import {
+  apc, arrowBoard, barricadeSegment, bikeWreck, CAR_PAINTS, collapsedScaffold, COLUMN, cone, drum, fallenGantry, FADED, fire,
+  generator, kiosk, launcher, marketStall, overpassPillar, POLICE, posed, roadSign, scooterPile, skipBin, tank, TAXI, trestle,
+  trolley, truck, tyreStack, vending, type Barricade, type Body, type CarSpec, type Pose,
+} from './obstacleKit';
+import { primeIndex } from '../sim/primes';
+
+/** A class's box: half length, half width, height (model units). */
+export interface Box {
+  L: number;
+  W: number;
+  H: number;
+}
+
+interface Built {
+  top: number;
+  debris: number;
+  light?: THREE.Color;
+  lightPower?: number;
+}
+
+export interface Variant {
+  id: string;
+  name: string;
+  /** the size classes it stands for */
+  classes: SizeClass[];
+  lanes: 1 | 2;
+  /** how often, against the others of its class and lanes */
+  weight: number;
+  /** how many different builds it has (body, pose, paint, damage) */
+  builds: number;
+  /** traffic cones: smashed, they go "bomp" */
+  bomp?: boolean;
+  /** a build's name, for the garage */
+  buildName?: (b: number) => string;
+  build(k: Kit, box: Box, b: number, rng: Rng): Built;
+}
+
+const boxOf = (cls: Exclude<SizeClass, 'huge'>): Box => {
+  const s = CLASS_SHAPE[cls];
+  return { L: s.halfLength, W: s.halfWidth, H: s.height };
+};
+
+/** One of the old ladder's models, kept as a variant of the class its box fits. */
+function ladder(kind: keyof typeof BUILDERS): Variant['build'] {
+  return (k, box, _b, rng) => {
+    const out = BUILDERS[kind](k, 0, rng);
+    return { top: out.top ?? box.H, debris: out.debris, light: out.light, lightPower: out.lightPower };
+  };
+}
+
+// --- Car settings ----------------------------------------------------------------
+
+const BODIES: Body[] = ['hatch', 'saloon', 'estate', 'kei', 'coupe'];
+const POSES: Pose[] = ['forward', 'backward', 'roof'];
+
+function carSpec(box: Box, body: Body, rng: Rng, over: Partial<CarSpec> = {}): CarSpec {
+  const tall = body === 'suv' || body === 'kei' ? 1 : body === 'coupe' ? 0.86 : 0.93;
+  const damage = range(rng, 0, 1);
+  return {
+    body, len: box.L * 2 * 0.97, width: box.W * 2 * 0.97, height: box.H * tall * 0.9, wheel: body === 'suv' ? 0.4 : body === 'kei' ? 0.3 : 0.34,
+    paint: pick(rng, CAR_PAINTS), hazards: range(rng, 0, 1) < 0.5, lights: range(rng, 0, 1) < 0.3 ? 'on' : 'failing',
+    damage: { dents: damage < 0.7, door: damage < 0.25, windows: damage > 0.55 },
+    load: range(rng, 0, 1) < 0.2,
+    ...over,
+  };
+}
+
+/** The light a thing without fire gives off: a neutral warm white, so its paint reads true. */
+const NEUTRAL = new THREE.Color(1.0, 0.84, 0.66);
+const lightOf = (s: CarSpec): THREE.Color => (s.damage?.burnt ? new THREE.Color(1, 0.42, 0.06) : s.livery === 'police' ? new THREE.Color(0.9, 0.5, 0.9) : NEUTRAL.clone());
+
+// --- The catalogue -------------------------------------------------------------------
+
+export const CATALOGUE: Variant[] = [
+  // Tiny: 2.
+  {
+    id: 'cone', name: 'traffic cone', classes: ['cone'], lanes: 1, weight: 4, builds: 4, bomp: true,
+    buildName: (b) => ['upright', 'with a lamp', 'leaning', 'knocked over'][b],
+    build(k, box, b) {
+      const h = box.H * 0.86;
+      if (b === 3) cone(k, [0, 0.1, 0], h, { down: Math.PI / 2 - 0.15, turn: 0.4 });
+      else cone(k, [0, 0, 0], h, { lamp: b === 1, down: b === 2 ? 0.25 : 0, turn: b * 0.7 });
+      return { top: b === 3 ? 0.45 : box.H, debris: 0xd0561c, lightPower: 10 };
+    },
+  },
+  {
+    id: 'bollard', name: 'flashing bollard', classes: ['cone'], lanes: 1, weight: 1, builds: 1,
+    build(k, box) {
+      k.box('paint', 0x1c1c1e, [0, 0.04, 0], [0.4, 0.08, 0.4]);
+      k.tint = 0.6;
+      k.put('paint', FADED.offWhite, BUILDERS_CYL, [0, box.H * 0.4, 0], [0.26 * 0.77, box.H * 0.72, 0.26]);
+      k.tint = 0;
+      k.put('glow', new THREE.Color(1.15, 1.12, 1.02), BUILDERS_CYL, [0, box.H * 0.55, 0], [0.27 * 0.77, 0.1, 0.27]);
+      k.put('glow', new THREE.Color(1.3, 0.16, 0.1), BUILDERS_CYL, [0, box.H * 0.35, 0], [0.27 * 0.77, 0.08, 0.27]);
+      k.sphere('glow', AMBER, [0, box.H * 0.8, 0], [0.16 * 0.77, 0.16, 0.16], 1);
+      return { top: box.H, debris: C.white, lightPower: 12 };
+    },
+  },
+  { id: 'holocone', name: 'battered holo-cone', classes: ['cone'], lanes: 1, weight: 1, builds: 1, build: ladder('cone') },
+  {
+    id: 'cone-line', name: 'cone line', classes: ['cone', 'tyres'], lanes: 2, weight: 1, builds: 2, bomp: true,
+    build(k, box, b) {
+      const n = 7;
+      for (let i = 0; i < n; i++) {
+        const t = i / (n - 1);
+        const x = -box.W * 0.4 + t * (COLUMN + box.W * 0.8);
+        const z = (b ? -1 : 1) * (t - 0.5) * box.L * 1.2;
+        if (i === 4) cone(k, [x, 0.1, z], 0.6, { down: Math.PI / 2 - 0.15, turn: 1.2 });
+        else cone(k, [x, 0, z], 0.6, { lamp: i % 3 === 0 });
+      }
+      // Tape strung between them.
+      k.cable([-box.W * 0.4, 0.42, (b ? 1 : -1) * box.L * 0.6], [COLUMN + box.W * 0.4, 0.42, (b ? -1 : 1) * box.L * 0.6], 0.06, 0.015, 0x8a2a1a);
+      return { top: 0.7, debris: 0xd0561c, lightPower: 10 };
+    },
+  },
+  // Tiny: 3.
+  {
+    id: 'tyres', name: 'tyre stack', classes: ['tyres'], lanes: 1, weight: 3, builds: 4,
+    buildName: (b) => ['three high', 'four high', 'burning', 'toppled'][b],
+    build(k, box, b) {
+      if (b === 3) {
+        tyreStack(k, [0.05, 0, 0.05], box.W * 0.9, 2);
+        k.put('paint', C.rubber, BUILDERS_CYL, [-0.1, 0.26, -0.12], [box.W * 1.6 * 0.77, 0.19, box.W * 1.6], [1.2, 0, 0.3]);
+      } else tyreStack(k, [0, 0, 0], box.W * 0.95, b === 1 ? 4 : 3, b === 2);
+      return { top: box.H, debris: C.rubber, lightPower: 12 };
+    },
+  },
+  {
+    id: 'cones3', name: 'cone cluster', classes: ['tyres'], lanes: 1, weight: 2, builds: 2, bomp: true,
+    build(k, box, b) {
+      cone(k, [-0.16, 0, -0.14], 0.62, { lamp: true });
+      cone(k, [0.18, 0, -0.1], 0.58, { turn: 0.4 });
+      if (b) cone(k, [0.0, 0.1, 0.2], 0.55, { down: Math.PI / 2 - 0.2, turn: -0.6 });
+      else cone(k, [0.02, 0, 0.2], 0.56, { down: 0.2 });
+      return { top: box.H, debris: 0xd0561c, lightPower: 10 };
+    },
+  },
+  {
+    id: 'trolley', name: 'shopping trolley', classes: ['tyres'], lanes: 1, weight: 1, builds: 2,
+    build(k, box, b) {
+      trolley(k, [0, 0, 0], b ? 0.5 : -0.3, box.H);
+      return { top: box.H, debris: C.chrome, lightPower: 10 };
+    },
+  },
+  { id: 'drone-heap', name: 'dead drone on a rubbish heap', classes: ['tyres'], lanes: 1, weight: 1, builds: 1, build: ladder('tyres') },
+  // Tiny: 5.
+  {
+    id: 'drum', name: 'oil drum', classes: ['barrel'], lanes: 1, weight: 3, builds: 4,
+    buildName: (b) => ['red', 'blue', 'burning', 'dented'][b],
+    build(k, box, b) {
+      const paint = [FADED.dullRed, FADED.bleachedBlue, FADED.mustard, FADED.sage][b];
+      k.tint = 0.7;
+      drum(k, [0, 0, 0], box.W * 0.82, box.H * 0.86, paint, { fire: b === 2, dented: b === 3 });
+      k.tint = 0;
+      return { top: box.H, debris: paint, lightPower: 14 };
+    },
+  },
+  {
+    id: 'road-closed', name: 'road-closed sign', classes: ['barrel'], lanes: 1, weight: 2, builds: 2,
+    buildName: (b) => ['road closed', 'no entry'][b],
+    build(k, box, b) {
+      roadSign(k, [0, 0, 0], box.W * 1.9, box.H, b ? 'noentry' : 'closed', 0);
+      return { top: box.H, debris: C.white, lightPower: 14 };
+    },
+  },
+  { id: 'power-cell', name: 'leaking power cell', classes: ['barrel'], lanes: 1, weight: 1, builds: 1, build: ladder('barrel') },
+  {
+    id: 'barrel-spill', name: 'spill of barrels', classes: ['barrel'], lanes: 2, weight: 1, builds: 2,
+    build(k, box, b) {
+      const paints = [FADED.dullRed, FADED.bleachedBlue, FADED.mustard, FADED.sage];
+      k.tint = 0.7;
+      drum(k, [-0.1, 0, -0.1], 0.36, 0.78, paints[b], { fire: true });
+      drum(k, [0.55, 0, 0.25], 0.36, 0.78, paints[(b + 1) % 4], { lying: 0.4 });
+      drum(k, [1.3, 0, -0.2], 0.36, 0.78, paints[(b + 2) % 4], { lying: -1.1, dented: true });
+      drum(k, [COLUMN, 0, 0.1], 0.36, 0.78, paints[(b + 3) % 4]);
+      drum(k, [COLUMN + 0.2, 0, -0.35], 0.3, 0.7, paints[b], { lying: 2.0 });
+      k.tint = 0;
+      // A spreading slick catching the light.
+      k.box('glow', new THREE.Color(0.35, 0.9, 0.3).multiplyScalar(0.6), [COLUMN * 0.5, 0.005, 0.1], [COLUMN + 0.6, 0.004, box.L * 1.4], [0, 0.3, 0], k.failing());
+      return { top: box.H, debris: paints[b], lightPower: 30 };
+    },
+  },
+  // Wrecks: 7.
+  {
+    id: 'bike-wreck', name: 'motorbike wreck', classes: ['wreck'], lanes: 1, weight: 3, builds: 4,
+    buildName: (b) => (b % 2 ? 'burning' : 'headlight on'),
+    build(k, box, b) {
+      bikeWreck(k, [0, 0, 0], Math.PI / 2 + (b - 1.5) * 0.12, box.W * 2.1, { burning: b % 2 === 1 });
+      return { top: box.H * 0.6, debris: FADED.slate, lightPower: 16 };
+    },
+  },
+  {
+    id: 'vending', name: 'dead vending machine', classes: ['wreck'], lanes: 1, weight: 2, builds: 2,
+    build(k, box, b) {
+      k.frame([0, 0, 0], [0, Math.PI / 2 + (b ? 0.1 : -0.1), 0], 1, () => vending(k, [0, 0, 0], box.L * 1.9, box.W * 1.9, 0.62, true));
+      for (let i = 0; i < 4; i++) k.put('paint', 0x8a2a1c, BUILDERS_CYL, [range(k.seeds, -box.W, box.W), 0.05, range(k.seeds, 0.3, 0.6)], [0.08, 0.1, 0.08], [Math.PI / 2, range(k.seeds, 0, 3), 0]);
+      return { top: 0.7, debris: FADED.dullRed, lightPower: 14 };
+    },
+  },
+  {
+    id: 'roadworks', name: 'road-works barrier', classes: ['wreck'], lanes: 1, weight: 2, builds: 1,
+    build(k, box) {
+      trestle(k, [0, 0, 0], box.W * 2, box.H);
+      cone(k, [box.W * 0.75, 0, 0.3], 0.55);
+      return { top: box.H, debris: C.white, lightPower: 14 };
+    },
+  },
+  {
+    id: 'sign-down', name: 'toppled road sign', classes: ['wreck'], lanes: 1, weight: 1, builds: 1,
+    build(k, box) {
+      roadSign(k, [0, 0, 0.1], box.W * 1.9, box.H, 'chevron', -1.15);
+      return { top: 0.7, debris: C.white, lightPower: 14 };
+    },
+  },
+  { id: 'scrap-barricade', name: 'scrap barricade', classes: ['wreck'], lanes: 1, weight: 1, builds: 1, build: ladder('barrier') },
+  {
+    id: 'bike-pile', name: 'pile of two bike wrecks', classes: ['wreck'], lanes: 2, weight: 1, builds: 2,
+    build(k, box, b) {
+      bikeWreck(k, [0.1, 0, -0.05], Math.PI / 2 - 0.4, 1.8, { burning: b === 0 });
+      bikeWreck(k, [COLUMN - 0.1, 0, 0.05], Math.PI / 2 + 0.5, 1.8, { burning: b === 1 });
+      for (let i = 0; i < 6; i++) k.box('paint', pick(k.seeds, [FADED.dullRed, FADED.slate, C.gunmetal]), [range(k.seeds, 0, COLUMN), 0.02, range(k.seeds, -box.L, box.L)], [0.25, 0.03, 0.35], [0, range(k.seeds, 0, 3), 0]);
+      return { top: box.H * 0.6, debris: FADED.slate, lightPower: 30 };
+    },
+  },
+  // Small: 11 and 13.
+  {
+    id: 'skip', name: 'skip', classes: ['skip'], lanes: 1, weight: 3, builds: 4,
+    buildName: (b) => (b === 3 ? 'burning' : ['ochre', 'green', 'blue'][b]),
+    build(k, box, b) {
+      k.tint = 0.7;
+      skipBin(k, [0, 0, 0], box.L * 2, box.W * 2, box.H * 0.82, { paint: [FADED.mustard, FADED.sage, FADED.bleachedBlue, FADED.dullRed][b], fire: b === 3 });
+      k.tint = 0;
+      return { top: box.H, debris: FADED.mustard, lightPower: 18 };
+    },
+  },
+  {
+    id: 'kiosk', name: 'street kiosk', classes: ['skip'], lanes: 1, weight: 2, builds: 2,
+    build(k, box) {
+      k.tint = 0.6;
+      kiosk(k, [0, 0, 0], box.L * 2, box.W * 2, box.H * 0.95);
+      k.tint = 0;
+      return { top: box.H + 0.1, debris: FADED.teal, lightPower: 18 };
+    },
+  },
+  {
+    id: 'generator', name: 'generator', classes: ['skip'], lanes: 1, weight: 2, builds: 2,
+    build(k, box) {
+      k.tint = 0.6;
+      generator(k, [0, 0, 0], box.L * 2, box.W * 2, box.H * 0.9);
+      k.tint = 0;
+      return { top: box.H, debris: FADED.mustard, lightPower: 18 };
+    },
+  },
+  {
+    id: 'scooters', name: 'scooter pile', classes: ['skip'], lanes: 1, weight: 2, builds: 2,
+    build(k, box, b) {
+      k.tint = 0.6;
+      scooterPile(k, [0, 0, 0], box.L * 2, box.W * 2, 3 + b);
+      k.tint = 0;
+      return { top: box.H * 0.8, debris: FADED.cream, lightPower: 16 };
+    },
+  },
+  {
+    id: 'arrow-board', name: 'arrow-board trailer', classes: ['skip'], lanes: 1, weight: 1, builds: 2,
+    build(k, box, b) {
+      arrowBoard(k, [0, 0, 0], box.L * 2, box.W * 2, box.H * 1.25, b ? 1 : -1);
+      return { top: box.H * 1.25, debris: C.white, lightPower: 22 };
+    },
+  },
+  { id: 'food-cart', name: 'street-food cart', classes: ['skip'], lanes: 1, weight: 1, builds: 1, build: ladder('skip') },
+  {
+    id: 'skip-block', name: 'two-skip block', classes: ['skip'], lanes: 2, weight: 1, builds: 2,
+    build(k, box, b) {
+      k.tint = 0.7;
+      skipBin(k, [0, 0, 0.1], box.L * 2, box.W * 2, box.H * 0.82, { paint: FADED.mustard, fire: b === 0, turn: 0.05 });
+      skipBin(k, [COLUMN, 0, -0.1], box.L * 2, box.W * 2, box.H * 0.82, { paint: FADED.sage, fire: b === 1, turn: -0.04 });
+      k.tint = 0;
+      // A plank across the gap, so nothing slips between.
+      k.box('paint', 0x4a3a2c, [COLUMN / 2, box.H * 0.5, box.L * 0.5], [COLUMN, 0.08, 0.3], [0, 0, 0.05]);
+      trestle(k, [COLUMN / 2, 0, box.L + 0.15], COLUMN * 0.6, 0.8);
+      return { top: box.H, debris: FADED.mustard, lightPower: 30 };
+    },
+  },
+  {
+    id: 'stall', name: 'toppled market stall', classes: ['skip'], lanes: 2, weight: 1, builds: 2,
+    build(k, box, b) {
+      k.tint = 0.6;
+      marketStall(k, [COLUMN / 2, 0, 0], box.L * 1.8, COLUMN + box.W * 1.4, box.H * 1.2, b ? 0.18 : -0.12);
+      k.tint = 0;
+      return { top: box.H * 1.3, debris: FADED.dullRed, lightPower: 24 };
+    },
+  },
+  // Cars: 17 and 19.
+  {
+    id: 'car', name: 'car', classes: ['car'], lanes: 1, weight: 6, builds: 15,
+    buildName: (b) => `${BODIES[b % 5]}, ${POSES[Math.floor(b / 5)]}`,
+    build(k, box, b, rng) {
+      const s = carSpec(box, BODIES[b % 5], rng);
+      k.tint = 1;
+      const top = posed(k, s, POSES[Math.floor(b / 5)]);
+      k.tint = 0;
+      return { top, debris: s.paint, light: lightOf(s), lightPower: 20 };
+    },
+  },
+  {
+    id: 'car-side', name: 'car on its side', classes: ['car'], lanes: 1, weight: 1, builds: 3,
+    build(k, box, b, rng) {
+      const s = carSpec(box, BODIES[b], rng, { width: box.H * 0.95, height: box.W * 1.85 * 0.9 });
+      k.tint = 1;
+      posed(k, s, 'side', [-box.W * 0.95, 0, 0]);
+      k.tint = 0;
+      return { top: s.width, debris: s.paint, lightPower: 20 };
+    },
+  },
+  {
+    id: 'taxi', name: 'taxi', classes: ['car'], lanes: 1, weight: 2, builds: 4,
+    buildName: (b) => ['saloon, away', 'saloon, toward', 'estate, on its roof', 'kei, away'][b],
+    build(k, box, b, rng) {
+      const s = carSpec(box, (['saloon', 'saloon', 'estate', 'kei'] as Body[])[b], rng, { paint: TAXI, livery: 'taxi' });
+      k.tint = 1;
+      const top = posed(k, s, (['forward', 'backward', 'roof', 'forward'] as Pose[])[b]);
+      k.tint = 0;
+      return { top, debris: TAXI, lightPower: 20 };
+    },
+  },
+  {
+    id: 'police', name: 'police cruiser', classes: ['car'], lanes: 1, weight: 2, builds: 3,
+    buildName: (b) => ['away', 'toward', 'on its roof'][b],
+    build(k, box, b, rng) {
+      const s = carSpec(box, 'saloon', rng, { paint: POLICE, livery: 'police', hazards: false, lights: 'on', damage: { dents: b > 0, windows: b === 2 } });
+      k.tint = 0.6;
+      const top = posed(k, s, (['forward', 'backward', 'roof'] as Pose[])[b]);
+      k.tint = 0;
+      return { top, debris: POLICE, light: lightOf(s), lightPower: 24 };
+    },
+  },
+  {
+    id: 'suv', name: 'SUV', classes: ['car'], lanes: 1, weight: 1, builds: 3,
+    build(k, box, b, rng) {
+      const s = carSpec(box, 'suv', rng, { load: b === 1 });
+      k.tint = 1;
+      const top = posed(k, s, (['forward', 'backward', 'roof'] as Pose[])[b]);
+      k.tint = 0;
+      return { top, debris: s.paint, light: lightOf(s), lightPower: 20 };
+    },
+  },
+  {
+    id: 'burnt-car', name: 'burnt-out car', classes: ['car'], lanes: 1, weight: 1, builds: 3,
+    build(k, box, b, rng) {
+      const s = carSpec(box, BODIES[b + 1], rng, { damage: { burnt: true } });
+      const top = posed(k, s, b === 2 ? 'roof' : 'forward');
+      return { top, debris: 0x2a2420 };
+    },
+  },
+  { id: 'hover-taxi', name: 'burning hover-taxi', classes: ['car'], lanes: 1, weight: 1, builds: 1, build: ladder('car') },
+  {
+    id: 'pileup', name: 'two-car pile-up', classes: ['car'], lanes: 2, weight: 1, builds: 3,
+    build(k, box, b, rng) {
+      const a = carSpec(box, BODIES[b], rng, { damage: { dents: true, windows: true } });
+      const c = carSpec(box, BODIES[(b + 2) % 5], rng, { damage: { dents: true, door: true }, livery: b === 2 ? 'police' : 'plain', paint: b === 2 ? POLICE : pick(rng, CAR_PAINTS) });
+      k.tint = 1;
+      posed(k, a, 'forward', [0.1, 0, 0.3], 0.12);
+      // The second car slammed into its side at an angle, nose crumpled.
+      posed(k, c, 'backward', [COLUMN - 0.15, 0, -0.2], 0.55);
+      k.tint = 0;
+      fire(k, [COLUMN * 0.5, 0.4, -0.4], 0.7);
+      return { top: box.H, debris: a.paint, light: new THREE.Color(1, 0.42, 0.06), lightPower: 40 };
+    },
+  },
+  {
+    id: 'car-roof-across', name: 'car on its roof across two lanes', classes: ['car'], lanes: 2, weight: 1, builds: 2,
+    build(k, box, b, rng) {
+      const s = carSpec(box, b ? 'estate' : 'saloon', rng, { len: COLUMN + box.W * 1.4, width: box.L * 1.0, damage: { dents: true, windows: true } });
+      k.tint = 1;
+      posed(k, s, 'roof', [COLUMN / 2, 0, 0], Math.PI / 2 - 0.18);
+      k.tint = 0;
+      for (let i = 0; i < 8; i++) k.box('metal', 0x8a9aa4, [range(k.seeds, -0.5, COLUMN + 0.5), 0.01, range(k.seeds, -box.L, box.L)], [0.06, 0.01, 0.06], [0, range(k.seeds, 0, 3), 0]);
+      return { top: box.H * 0.9, debris: s.paint, lightPower: 24 };
+    },
+  },
+  // Vans: 23 to 31.
+  {
+    id: 'van', name: 'van', classes: ['van'], lanes: 1, weight: 4, builds: 4,
+    buildName: (b) => ['away', 'toward', 'away, hazards', 'burnt out'][b],
+    build(k, box, b, rng) {
+      const s = carSpec(box, 'van', rng, { height: box.H * 0.95, wheel: 0.4, hazards: b === 2, damage: b === 3 ? { burnt: true } : { dents: true } });
+      k.tint = 1;
+      const top = posed(k, s, b === 1 ? 'backward' : 'forward');
+      k.tint = 0;
+      if (b !== 3) k.tag([box.W + 0.02, box.H * 0.5, 0.4], 2.0, 0.7, 'x', b * 3 % 8);
+      return { top, debris: s.paint, light: lightOf(s), lightPower: 22 };
+    },
+  },
+  {
+    id: 'pickup', name: 'pickup', classes: ['van'], lanes: 1, weight: 2, builds: 3,
+    build(k, box, b, rng) {
+      const s = carSpec(box, 'pickup', rng, { height: box.H * 0.82, wheel: 0.42, load: true });
+      k.tint = 1;
+      const top = posed(k, s, (['forward', 'backward', 'roof'] as Pose[])[b]);
+      k.tint = 0;
+      return { top: Math.max(top, box.H * 0.9), debris: s.paint, light: lightOf(s), lightPower: 22 };
+    },
+  },
+  {
+    id: 'minibus', name: 'minibus', classes: ['van'], lanes: 1, weight: 2, builds: 3,
+    build(k, box, b, rng) {
+      const s = carSpec(box, 'minibus', rng, { height: box.H * 0.95, wheel: 0.4, load: b === 1 });
+      k.tint = 1;
+      const top = posed(k, s, b === 2 ? 'backward' : 'forward');
+      k.tint = 0;
+      return { top, debris: s.paint, light: lightOf(s), lightPower: 22 };
+    },
+  },
+  {
+    id: 'ambulance', name: 'ambulance', classes: ['van'], lanes: 1, weight: 1, builds: 2,
+    build(k, box, b, rng) {
+      const s = carSpec(box, 'van', rng, { height: box.H * 0.97, wheel: 0.4, paint: FADED.offWhite, livery: 'ambulance', hazards: false, lights: 'on' });
+      k.tint = 0.6;
+      const top = posed(k, s, b ? 'backward' : 'forward');
+      k.tint = 0;
+      return { top, debris: FADED.offWhite, light: new THREE.Color(1, 0.3, 0.3), lightPower: 26 };
+    },
+  },
+  {
+    id: 'police-van', name: 'police van', classes: ['van'], lanes: 1, weight: 1, builds: 2,
+    build(k, box, b, rng) {
+      const s = carSpec(box, 'van', rng, { height: box.H * 0.97, wheel: 0.4, paint: POLICE, livery: 'police', hazards: false, lights: 'on' });
+      k.tint = 0.6;
+      const top = posed(k, s, b ? 'backward' : 'forward');
+      k.tint = 0;
+      return { top, debris: POLICE, light: new THREE.Color(0.9, 0.3, 0.9), lightPower: 26 };
+    },
+  },
+  {
+    id: 'van-pileup', name: 'van and car pile-up', classes: ['van'], lanes: 2, weight: 1, builds: 2,
+    build(k, box, b, rng) {
+      const v = carSpec(box, b ? 'minibus' : 'van', rng, { height: box.H * 0.95, wheel: 0.4, damage: { dents: true, windows: true } });
+      const c = carSpec({ L: 1.75, W: 0.72, H: 1.15 }, 'hatch', rng, { damage: { dents: true } });
+      k.tint = 1;
+      posed(k, v, 'forward', [0, 0, 0.2], -0.1);
+      posed(k, c, 'roof', [COLUMN, 0, -0.8], 0.5);
+      k.tint = 0;
+      fire(k, [COLUMN * 0.55, 0.3, -0.3], 0.8);
+      return { top: box.H, debris: v.paint, light: new THREE.Color(1, 0.42, 0.06), lightPower: 40 };
+    },
+  },
+  {
+    id: 'van-side-across', name: 'van on its side across two lanes', classes: ['van'], lanes: 2, weight: 1, builds: 2,
+    build(k, box, b, rng) {
+      const s = carSpec(box, b ? 'minibus' : 'van', rng, { width: box.H * 0.95, height: 1.8, wheel: 0.4, damage: { dents: true, windows: true } });
+      k.tint = 1;
+      // Lying on its side, slewed across both lanes.
+      k.frame([COLUMN / 2, 0, 0], [0, 0.75, 0], 1, () => posed(k, s, 'side', [-0.9, 0, 0]));
+      k.tint = 0;
+      return { top: s.width, debris: s.paint, lightPower: 26 };
+    },
+  },
+  // Large: 37 to 43.
+  {
+    id: 'bus', name: 'bus', classes: ['truck'], lanes: 1, weight: 3, builds: 3,
+    buildName: (b) => ['faded red', 'sun-bleached blue', 'burnt out'][b],
+    build(k, box, b) {
+      k.tint = 1;
+      truck(k, { kind: 'bus', len: box.L * 2, width: box.W * 2, height: box.H, paint: [FADED.dullRed, FADED.bleachedBlue, FADED.cream][b], burnt: b === 2 });
+      k.tint = 0;
+      return { top: box.H, debris: FADED.dullRed, lightPower: 26 };
+    },
+  },
+  {
+    id: 'box-truck', name: 'box truck', classes: ['truck'], lanes: 1, weight: 2, builds: 2,
+    build(k, box, b) {
+      k.tint = 1;
+      truck(k, { kind: 'box', len: box.L * 2, width: box.W * 2, height: box.H, paint: [FADED.offWhite, FADED.sage][b] });
+      k.tint = 0;
+      return { top: box.H, debris: FADED.offWhite, lightPower: 24 };
+    },
+  },
+  {
+    id: 'refuse', name: 'refuse truck', classes: ['truck'], lanes: 1, weight: 1, builds: 1,
+    build(k, box) {
+      k.tint = 1;
+      truck(k, { kind: 'refuse', len: box.L * 2, width: box.W * 2, height: box.H, paint: FADED.sage });
+      k.tint = 0;
+      return { top: box.H + 0.15, debris: FADED.sage, lightPower: 24 };
+    },
+  },
+  {
+    id: 'fire-engine', name: 'fire engine', classes: ['truck'], lanes: 1, weight: 1, builds: 1,
+    build(k, box) {
+      k.tint = 0.6;
+      truck(k, { kind: 'fire', len: box.L * 2, width: box.W * 2, height: box.H, paint: FADED.dullRed });
+      k.tint = 0;
+      return { top: box.H, debris: FADED.dullRed, light: new THREE.Color(1, 0.3, 0.3), lightPower: 30 };
+    },
+  },
+  {
+    id: 'flatbed', name: 'container on a flatbed', classes: ['truck'], lanes: 1, weight: 2, builds: 2,
+    build(k, box) {
+      k.tint = 1;
+      truck(k, { kind: 'flatbed', len: box.L * 2, width: box.W * 2, height: box.H, paint: FADED.slate });
+      k.tint = 0;
+      return { top: box.H, debris: FADED.rustBrown, lightPower: 24 };
+    },
+  },
+  { id: 'robo-bus', name: 'derelict robo-bus', classes: ['truck'], lanes: 1, weight: 1, builds: 1, build: ladder('bus') },
+  // Large: 47 to 61.
+  {
+    id: 'tanker', name: 'tanker', classes: ['heavy'], lanes: 1, weight: 2, builds: 2,
+    build(k, box) {
+      k.tint = 1;
+      truck(k, { kind: 'tanker', len: box.L * 2, width: box.W * 2, height: box.H, paint: FADED.offWhite });
+      k.tint = 0;
+      return { top: box.H, debris: C.steel, lightPower: 30 };
+    },
+  },
+  {
+    id: 'artic', name: 'articulated lorry', classes: ['heavy'], lanes: 1, weight: 3, builds: 3,
+    build(k, box, b) {
+      k.tint = 1;
+      truck(k, { kind: 'artic', len: box.L * 2, width: box.W * 2, height: box.H, paint: [FADED.dullRed, FADED.bleachedBlue, FADED.offWhite][b], burnt: false });
+      k.tint = 0;
+      return { top: box.H, debris: FADED.bleachedBlue, lightPower: 26 };
+    },
+  },
+  {
+    id: 'transporter', name: 'car transporter', classes: ['heavy'], lanes: 1, weight: 1, builds: 1,
+    build(k, box) {
+      k.tint = 1;
+      truck(k, { kind: 'transporter', len: box.L * 2, width: box.W * 2, height: box.H, paint: FADED.slate });
+      k.tint = 0;
+      return { top: box.H, debris: C.gunmetal, lightPower: 26 };
+    },
+  },
+  {
+    id: 'mech-hauler', name: 'delivery mech', classes: ['heavy'], lanes: 1, weight: 1, builds: 1,
+    build(k, box) {
+      deliveryMech(k, box);
+      return { top: box.H, debris: C.armour, light: new THREE.Color(1, 0.2, 0.15), lightPower: 30 };
+    },
+  },
+  { id: 'old-tanker', name: 'leaking hydrogen tanker', classes: ['heavy'], lanes: 1, weight: 1, builds: 1, build: ladder('tanker') },
+  {
+    id: 'bus-across', name: 'bus on its side across two lanes', classes: ['truck'], lanes: 2, weight: 1, builds: 1,
+    build(k, box) {
+      k.tint = 1;
+      k.frame([COLUMN / 2, box.W * 0.98, 0], [0, 0.35, Math.PI / 2], 1, () => truck(k, { kind: 'bus', len: box.L * 2 * 0.95, width: box.H * 0.9, height: box.W * 2 * 0.96, paint: FADED.dullRed }));
+      k.tint = 0;
+      return { top: box.H * 0.9, debris: FADED.dullRed, lightPower: 30 };
+    },
+  },
+  {
+    id: 'tram', name: 'toppled tram', classes: ['truck', 'heavy'], lanes: 2, weight: 1, builds: 1,
+    build(k, box) {
+      k.tint = 1;
+      k.frame([COLUMN / 2, box.W * 0.98, 0], [0, -0.3, -Math.PI / 2], 1, () => truck(k, { kind: 'tram', len: box.L * 2 * 0.95, width: box.H * 0.85, height: box.W * 2 * 0.96, paint: FADED.cream }));
+      k.tint = 0;
+      // The overhead wire it brought down, sparking.
+      k.cable([-box.W, 3.0, -box.L], [COLUMN + box.W, 0.1, box.L * 0.6], 0.5, 0.03);
+      k.sphere('glow', new THREE.Color(1.2, 1.6, 2.4), [COLUMN + box.W * 0.6, 0.15, box.L * 0.5], [0.3, 0.3, 0.3], k.failing());
+      return { top: box.H * 0.9, debris: FADED.cream, light: new THREE.Color(0.6, 0.8, 1.0), lightPower: 30 };
+    },
+  },
+  {
+    id: 'tank', name: 'abandoned tank', classes: ['truck', 'heavy'], lanes: 2, weight: 1, builds: 2,
+    build(k, box, b) {
+      tank(k, [COLUMN / 2, 0, 0], Math.min(box.L * 2, 7.5), COLUMN + box.W * 1.6, box.H * 0.95, b ? 0.12 : -0.1, b === 1);
+      return { top: box.H, debris: 0x4e5636, lightPower: 26 };
+    },
+  },
+  {
+    id: 'apc', name: 'armoured personnel carrier', classes: ['truck', 'heavy'], lanes: 2, weight: 1, builds: 1,
+    build(k, box) {
+      apc(k, [COLUMN / 2, 0, 0], box.L * 2 * 0.9, COLUMN + box.W * 1.5, box.H * 0.95, 0.15);
+      return { top: box.H, debris: 0x4e5636, lightPower: 24 };
+    },
+  },
+  {
+    id: 'lorry-across', name: 'lorry on its side across two lanes', classes: ['heavy'], lanes: 2, weight: 1, builds: 1,
+    build(k, box) {
+      k.tint = 1;
+      k.frame([COLUMN / 2, box.W * 0.98, 0], [0, 0.3, Math.PI / 2], 1, () => truck(k, { kind: 'artic', len: box.L * 2 * 0.95, width: box.H * 0.85, height: box.W * 2 * 0.95, paint: FADED.bleachedBlue }));
+      k.tint = 0;
+      fire(k, [COLUMN * 0.3, 0.2, -box.L * 0.6], 1.0);
+      return { top: box.H * 0.85, debris: FADED.bleachedBlue, light: new THREE.Color(1, 0.42, 0.06), lightPower: 40 };
+    },
+  },
+  {
+    id: 'jackknife', name: 'jackknifed lorry', classes: ['heavy'], lanes: 2, weight: 1, builds: 1,
+    build(k, box) {
+      k.tint = 1;
+      // The trailer slewed across both lanes, the cab folded back against it.
+      k.frame([COLUMN * 0.55, 0, box.L * 0.25], [0, 0.42, 0], 1, () => truck(k, { kind: 'artic', len: box.L * 1.5, width: box.W * 2 * 0.95, height: box.H, paint: FADED.dullRed }));
+      k.frame([-0.1, 0, -box.L * 0.6], [0, -0.9, 0], 1, () => truck(k, { kind: 'box', len: 3.6, width: box.W * 1.9, height: box.H * 0.75, paint: FADED.offWhite }));
+      k.tint = 0;
+      return { top: box.H, debris: FADED.dullRed, lightPower: 30 };
+    },
+  },
+  {
+    id: 'launcher', name: 'missile launcher', classes: ['heavy'], lanes: 2, weight: 1, builds: 1,
+    build(k, box) {
+      launcher(k, [COLUMN / 2, 0, 0], box.L * 2 * 0.95, COLUMN + box.W * 1.4, box.H * 0.95, -0.12);
+      return { top: box.H, debris: 0x4e5636, lightPower: 26 };
+    },
+  },
+  // Huge: two-lane.
+  {
+    id: 'scaffold', name: 'collapsed scaffolding', classes: ['huge'], lanes: 2, weight: 1, builds: 1,
+    build(k) {
+      collapsedScaffold(k, -1.1, COLUMN + 1.1, 6.0, 6.0);
+      return { top: 6.0, debris: C.steel, lightPower: 40 };
+    },
+  },
+  {
+    id: 'gantry', name: 'fallen gantry', classes: ['huge'], lanes: 2, weight: 1, builds: 1,
+    build(k) {
+      fallenGantry(k, -1.0, COLUMN + 1.0, 5.0, 4.5);
+      return { top: 4.5, debris: C.steel, lightPower: 40 };
+    },
+  },
+];
+
+/** The ladder's cylinder, reused. */
+const BUILDERS_CYL = new THREE.CylinderGeometry(0.5, 0.5, 1, 12);
+
+/** A squat delivery mech hauling a container on its back, walking legs folded, beacons failing. */
+function deliveryMech(k: Kit, box: Box): void {
+  const L = box.L;
+  const hw = box.W;
+  const ch = box.H * 0.62;
+  k.tint = 0.6;
+  k.box('paint', FADED.mustard, [0, box.H - ch / 2, 0.6], [hw * 1.9, ch, L * 1.5]);
+  k.tint = 0;
+  for (let i = 0; i < 12; i++) for (const x of [-1, 1]) k.box('paint', 0x6a5a26, [x * (hw * 0.95 + 0.012), box.H - ch / 2, 0.6 - L * 0.75 + (i / 11) * L * 1.5], [0.025, ch - 0.1, 0.1]);
+  k.box('metal', C.armour, [0, box.H * 0.3, -L * 0.72], [hw * 1.4, box.H * 0.45, 1.6]);
+  k.box('metal', C.glass, [0, box.H * 0.36, -L * 0.72 - 0.81], [hw * 1.0, 0.25, 0.02]);
+  lamp(LXK.red, [0, box.H * 0.36, -L * 0.72 - 0.83], [hw * 0.8, 0.06, 0.01], k, k.failing());
+  for (const x of [-1, 1]) {
+    for (const z of [-L * 0.55, L * 0.15, L * 0.85]) {
+      k.beam('metal', C.armour, [x * hw * 0.8, box.H * 0.3, z], [x * hw * 1.0, box.H * 0.12, z + 0.4], 0.22);
+      k.beam('metal', C.gunmetal, [x * hw * 1.0, box.H * 0.12, z + 0.4], [x * hw * 0.95, 0, z + 0.7], 0.18);
+      k.box('paint', C.dark, [x * hw * 0.95, 0.05, z + 0.75], [0.35, 0.1, 0.45]);
+    }
+  }
+  for (const x of [-1, 1]) k.lamp([x * hw * 0.8, box.H + 0.1, L * 0.6 + L * 0.7], x < 0 ? 1 : 2, 0.2);
+  k.tag([hw * 0.95 + 0.03, box.H - ch * 0.5, 0.6], 2.4, ch * 0.6, 'x', 3);
+}
+const LXK = { red: new THREE.Color(2.2, 0.12, 0.1) };
+function lamp(colour: THREE.Color, at: [number, number, number], size: [number, number, number], k: Kit, blink = 0): void {
+  k.box('glow', colour, at, size, [0, 0, 0], blink);
+}
+
+// --- Huge one-lane: the ladder of towers, from 67 -----------------------------------------
+
+/** The huge thing for a prime, as a model: the pillar, or the old ladder's tower. */
+function buildHuge(level: number): Model {
+  const kind = hugeKind(level);
+  const k = new Kit(level);
+  const rng = makeRng(kind === 'spire' ? level : 1009);
+  let top = 0;
+  let debris = C.concrete;
+  let light: THREE.Color | undefined;
+  if (kind === 'pillar') {
+    overpassPillar(k, PILLAR_DECK, 30);
+    top = PILLAR_DECK - 0.4;
+  } else if (kind === 'stack') {
+    top = buildStack(k, hugeStackHeight(level), rng) + 1.0;
+    debris = 0x7a2a1c;
+  } else if (kind === 'spire') {
+    top = 20 + 35 * (1 - Math.exp(-(primeIndex(level) - primeIndex(67) - 7) / 16));
+    buildSpire(k, top, rng);
+    debris = 0x1a2230;
+  } else {
+    const built = BUILDERS[kind](k, level, rng);
+    top = built.top ?? ({ crane: 8.5, billboard: 11.5, rocket: 16 } as Record<string, number>)[kind];
+    debris = built.debris;
+    light = built.light;
+  }
+  const geo = k.build();
+  return {
+    ...geo, top, light: light ?? k.flameColor ?? AMBER.clone(), lightPower: k.flameColor ? 55 : 45, flickers: !!k.flameColor,
+    debris: new THREE.Color(debris), lanes: 1, halfWidth: 1.1,
+    front: ({ pillar: 1.0, stack: 3.05, crane: 5.0, billboard: 1.0, rocket: 5.5, spire: 1.6 } as Record<string, number>)[kind], name: kind === 'stack' ? `${hugeStackHeight(level)} squatted freight pods` : kind === 'pillar' ? 'overpass pillar' : kind,
+  };
+}
+
+// --- Picking and building -------------------------------------------------------------------
+
+/** A well-mixed hash of a whole number (an obstacle's id): picks never touch `Math.random`. */
+export function hashId(n: number, salt = 0): number {
+  let h = (n * 0x9e3779b1 + salt * 0x85ebca77) >>> 0;
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x7feb352d) >>> 0;
+  h ^= h >>> 15;
+  h = Math.imul(h, 0x846ca68b) >>> 0;
+  h ^= h >>> 16;
+  return h >>> 0;
+}
+
+/** The variants that can stand for a class, one-lane or two-lane. */
+export function variantsFor(cls: SizeClass, lanes: 1 | 2): Variant[] {
+  return CATALOGUE.filter((v) => v.lanes === lanes && v.classes.includes(cls));
+}
+
+/** Which variant and build an obstacle wears: from its own id, so a seeded run always looks the same. */
+export function pickVariant(level: number, id: number, lanes: 1 | 2 = 1): { variant: Variant; build: number } | null {
+  const cls = classForLevel(level);
+  if (cls === 'huge' && lanes === 1) return null;
+  const list = variantsFor(cls, lanes);
+  if (!list.length) return null;
+  const total = list.reduce((n, v) => n + v.weight, 0);
+  let r = (hashId(id, 1) / 4294967296) * total;
+  let variant = list[list.length - 1];
+  for (const v of list) {
+    if (r < v.weight) {
+      variant = v;
+      break;
+    }
+    r -= v.weight;
+  }
+  return { variant, build: hashId(id, 2) % variant.builds };
+}
+
+const models = new Map<string, Model>();
+
+/** The model of a variant's build for a class, built once and shared. */
+export function variantModel(variant: Variant, build: number, cls: SizeClass): Model {
+  const key = `${variant.id}:${build}:${cls}`;
+  let model = models.get(key);
+  if (model) return model;
+  let seed = 0;
+  for (const ch of key) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
+  const k = new Kit(seed);
+  const rng = makeRng(seed ^ 0x5bd1e995);
+  const box = cls === 'huge' ? { L: 3, W: 1.1, H: 6 } : boxOf(cls);
+  const built = variant.build(k, box, build, rng);
+  const geo = k.build();
+  model = {
+    ...geo, top: built.top,
+    light: built.light ?? k.flameColor ?? NEUTRAL.clone(),
+    lightPower: built.lightPower ?? (k.flameColor ? 55 : 22),
+    flickers: !!k.flameColor,
+    debris: new THREE.Color(built.debris),
+    lanes: variant.lanes,
+    front: box.L,
+    halfWidth: box.W,
+    name: variant.name + (variant.buildName ? `, ${variant.buildName(build)}` : ''),
+    bomp: variant.bomp,
+  };
+  models.set(key, model);
+  return model;
+}
+
+const hugeModels = new Map<number, Model>();
+
+/** The model an obstacle wears: its variant from its id, or (from 67) the huge ladder's for its prime. */
+export function catalogueModel(level: number, id: number, lanes: 1 | 2 = 1): Model {
+  const pickd = pickVariant(level, id, lanes);
+  if (!pickd) {
+    const key = hugeKind(level) === 'spire' ? level : hugeKind(level) === 'stack' ? 1000 + hugeStackHeight(level) : 2000 + primeIndex(level);
+    let m = hugeModels.get(key);
+    if (!m) hugeModels.set(key, (m = buildHuge(level)));
+    return m;
+  }
+  return variantModel(pickd.variant, pickd.build, classForLevel(level));
+}
+
+/** The height a huge thing stands, for the garage's framing. */
+export function hugeTop(level: number): number {
+  return catalogueModel(level, 0).top;
+}
+
+// --- Barricades -------------------------------------------------------------------------------
+
+const segments = new Map<string, Model>();
+
+/** One lane's part of a barricade, `lane` its place across the road. */
+export function barricadeModel(design: Barricade, lane: number): Model {
+  const key = `${design}:${lane % 6}`;
+  let m = segments.get(key);
+  if (m) return m;
+  const k = new Kit(hashId(lane, 9));
+  const top = barricadeSegment(k, design, COLUMN, lane % 6);
+  const geo = k.build();
+  m = { ...geo, top, light: k.flameColor ?? AMBER.clone(), lightPower: k.flameColor ? 50 : 24, flickers: !!k.flameColor, debris: new THREE.Color(C.concrete), name: design };
+  segments.set(key, m);
+  return m;
+}
+
+/** Which barricade a smash wall is built as: from its id. */
+export function barricadeFor(wallId: number): Barricade {
+  return (['police', 'concrete', 'containers', 'tyres', 'scrap', 'shields'] as Barricade[])[hashId(wallId, 7) % 6];
+}
