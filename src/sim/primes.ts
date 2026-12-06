@@ -68,3 +68,10 @@ export function nthPrime(i: number): number {
 export function primeIndex(p: number): number {
   return primeCountUpTo(p) - 1;
 }
+
+/** Is n prime? */
+export function isPrime(n: number): boolean {
+  if (n < 2 || !Number.isInteger(n)) return false;
+  for (let p = 2; p * p <= n; p++) if (n % p === 0) return false;
+  return true;
+}
