@@ -39,12 +39,11 @@ const primes: number[] = [2, 3];
 
 /** Add every prime up to `limit` to the table (a sieve over the new stretch only). */
 function extendPrimes(limit: number): void {
-  const last = primes[primes.length - 1];
-  if (limit <= last) return;
+  if (limit <= primes[primes.length - 1]) return;
   // The sieve needs the primes up to √limit first.
   const root = Math.floor(Math.sqrt(limit));
-  if (root > last) extendPrimes(root);
-  const from = last + 1;
+  if (root > primes[primes.length - 1]) extendPrimes(root);
+  const from = primes[primes.length - 1] + 1;
   const composite = new Uint8Array(limit - from + 1);
   for (let i = 0; i < primes.length; i++) {
     const p = primes[i];
@@ -53,6 +52,9 @@ function extendPrimes(limit: number): void {
   }
   for (let c = from; c <= limit; c++) if (!composite[c - from]) primes.push(c);
 }
+
+// Built once as the page loads (a few milliseconds), so no step ever pays for it mid-ride.
+extendPrimes(EXACT_LEVELS);
 
 /** How many primes in the table are no bigger than n (n within the table). */
 function tableCount(n: number): number {
@@ -90,13 +92,11 @@ function riemannR(x: number): number {
   return li(x) - li(Math.sqrt(x)) / 2 - li(Math.cbrt(x)) / 3;
 }
 
-let shift = NaN;
+/** How many primes there are up to EXACT_LEVELS (a million); the tests check it against the table. */
+export const PRIMES_TO_EXACT = 78498;
+const shift = PRIMES_TO_EXACT - riemannR(EXACT_LEVELS);
 /** The approximate count of primes up to x, for x ≥ EXACT_LEVELS. */
 function approxCount(x: number): number {
-  if (Number.isNaN(shift)) {
-    extendPrimes(EXACT_LEVELS);
-    shift = tableCount(EXACT_LEVELS) - riemannR(EXACT_LEVELS);
-  }
   return riemannR(x) + shift;
 }
 
@@ -259,7 +259,7 @@ export function primeAtShare(n: number, r: number): number {
   }
   const count = approxCount(n);
   const index = Math.floor(r * count);
-  if (index < tableCount(EXACT_LEVELS)) return nthPrime(index);
+  if (index < PRIMES_TO_EXACT) return nthPrime(index);
   const p = nextPrime(Math.ceil(approxCountInverse(index + 1)) - 1);
   return p > n ? prevPrime(n) : p;
 }
