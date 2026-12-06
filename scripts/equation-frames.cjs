@@ -13,7 +13,7 @@
 const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
-const { build, serve, harness } = require('./bench.cjs');
+const { build, serve, harness, ready } = require('./bench.cjs');
 
 const SIZES = {
   desktop: { width: 1280, height: 720, scale: 1 },
@@ -70,7 +70,7 @@ async function main() {
       await page.addInitScript(harness);
       const q = `${scene.noSeedSkip ? '' : 'seed=3&skip=800&quality=3&'}${scene.query}`;
       await page.goto(`http://127.0.0.1:${port}/index.html?${q}`);
-      await page.waitForFunction(() => window.battlebike && window.battlebike.view);
+await ready(page);
       await page.evaluate(() => document.fonts.ready);
       await page.evaluate(() => {
         // The bench's GL counters are not installed here: the per-frame sync is a no-op.

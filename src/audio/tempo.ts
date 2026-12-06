@@ -67,6 +67,52 @@ export const DNB_STYLE_NAMES: Record<DnbStyle, string> = {
   amen: 'Breakbeat',
 };
 
+/** The relative level of each part of the music, 0 (silent) to 2 (twice as loud); 1 is as made. */
+export interface MusicMix {
+  drums: number;
+  bass: number;
+  /** pads, the pulse, the Rhodes-like keys, stabs */
+  chords: number;
+  /** the hook, the hoover and the bells */
+  lead: number;
+  /** the riser, the crash and boom on the drop, the power-down */
+  fx: number;
+}
+export const MIX_PARTS = ['drums', 'bass', 'chords', 'lead', 'fx'] as const;
+export const MIX_NAMES: Record<keyof MusicMix, string> = {
+  drums: 'Drums',
+  bass: 'Bass',
+  chords: 'Chords and pads',
+  lead: 'Lead',
+  fx: 'Riser and hits',
+};
+
+/**
+ * The tone of the synthwave's growling bass, which Liquid plays too (Ed, 2026-12-06). The defaults are
+ * the instrument as it was made.
+ */
+export interface BassTone {
+  /** how far the filter opens, times as made (0.25 to 4) */
+  bright: number;
+  /** the filter's resonance, Q (0.5 to 25; 9 as made) */
+  resonance: number;
+  /** how hard the overdrive is pushed (1 to 15; 5 as made) */
+  drive: number;
+  /** the clean sub underneath, times as made (0 to 2) */
+  sub: number;
+  /** the saws' detune, cents either way (0 to 50; 16 as made) */
+  width: number;
+}
+export const BASS_TONE_PARTS = ['bright', 'resonance', 'drive', 'sub', 'width'] as const;
+export const BASS_TONE_RANGES: Record<keyof BassTone, [number, number, number, string]> = {
+  bright: [0.25, 4, 0.05, 'Brightness'],
+  resonance: [0.5, 25, 0.5, 'Resonance'],
+  drive: [1, 15, 0.5, 'Growl'],
+  sub: [0, 2, 0.05, 'Sub'],
+  width: [0, 50, 1, 'Width'],
+};
+export const defaultBassTone = (): BassTone => ({ bright: 1, resonance: 9, drive: 5, sub: 1, width: 16 });
+
 export interface MusicSettings {
   /** the synthwave gear's tempo curve */
   synth: TempoPoint[];
@@ -88,6 +134,9 @@ export interface MusicSettings {
   transition: 'drop' | 'crossfade';
   crossfadeBars: number;
   style: DnbStyle;
+  /** each part's level (Ed, 2026-12-06) */
+  mix: MusicMix;
+  bassTone: BassTone;
   /** the tempo glide: most the tempo moves in one beat, beats a minute (not at a drop, which lands on the new tempo) */
   bpmStep: number;
 }
@@ -95,11 +144,12 @@ export interface MusicSettings {
 export function defaultMusicSettings(): MusicSettings {
   return {
     // Speeds are the game's own for the numbers 2, 100, 1,000, 10,000 and a million.
+    // Ed's curve from the lab (2026-12-06, second paste): 108 on 2, 141 just past the switch (about the
+    // number 120), 167.5 at about 1.2 million. The drum & bass carries on up the same curve.
     synth: [
       { speed: 28, bpm: 108 },
-      { speed: 51.29, bpm: 124 },
-      // Only heard past the switch with the drum & bass gear off (normal play until Ed rules).
-      { speed: 106.25, bpm: 132 },
+      { speed: 53.4, bpm: 141 },
+      { speed: 107.19, bpm: 167.5 },
     ],
     dnb: [
       { speed: 51.29, bpm: 170 },
@@ -111,12 +161,15 @@ export function defaultMusicSettings(): MusicSettings {
     // Ed, 2026-12-06: "around 100" means the number on the bikes, not the speed.
     switchAt: 100,
     switchUnit: 'number',
-    // Ed's settings from the lab (2026-12-06): no margin, and a slow glide.
+    // Ed's settings from the lab (2026-12-06): no margin, and a quick catch-up (4.5 a beat).
     hysteresis: 0,
     transition: 'drop',
     crossfadeBars: 1,
     style: 'liquid',
-    bpmStep: 0.5,
+    bpmStep: 4.5,
+    // Ed's mix and bass tone from the lab (2026-12-06, third paste); "Bass as made" in the lab is defaultBassTone().
+    mix: { drums: 1, bass: 0.7, chords: 1, lead: 0.8, fx: 1 },
+    bassTone: { bright: 0.8, resonance: 6, drive: 4, sub: 1.25, width: 20 },
   };
 }
 
@@ -166,6 +219,15 @@ export function parseMusicSettings(text: string | null | undefined): MusicSettin
     crossfadeBars: Math.round(num(o.crossfadeBars, 1, 8, d.crossfadeBars)),
     style: (DNB_STYLES as readonly string[]).includes(o.style as string) ? (o.style as DnbStyle) : d.style,
     bpmStep: num(o.bpmStep, 0.25, 40, d.bpmStep),
+    mix: Object.fromEntries(
+      MIX_PARTS.map((k) => [k, num((o.mix as Record<string, unknown> | undefined)?.[k], 0, 2, d.mix[k])]),
+    ) as unknown as MusicMix,
+    bassTone: Object.fromEntries(
+      BASS_TONE_PARTS.map((k) => {
+        const [lo, hi] = BASS_TONE_RANGES[k];
+        return [k, num((o.bassTone as Record<string, unknown> | undefined)?.[k], lo, hi, d.bassTone[k])];
+      }),
+    ) as unknown as BassTone,
   };
 }
 

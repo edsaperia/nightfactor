@@ -4,6 +4,7 @@ import { tuning as defaultTuning } from '../src/sim/tuning';
 import {
   BarClock,
   bpmOnCurve,
+  defaultBassTone,
   defaultMusicSettings,
   nextGear,
   numberOfSpeed,
@@ -75,6 +76,15 @@ describe('tempo curve', () => {
     const s = defaultMusicSettings();
     expect(s.switchUnit).toBe('number');
     expect(switchSpeedOf(s)).toBeCloseTo(51.29, 1);
+  });
+  it('reads the bass tone, keeping each control in its range; "as made" is the bass as it was built', () => {
+    expect(defaultBassTone()).toEqual({ bright: 1, resonance: 9, drive: 5, sub: 1, width: 16 });
+    const t = parseMusicSettings(JSON.stringify({ bassTone: { bright: 2, resonance: 99, drive: 'x', sub: 0, width: 30 } })).bassTone;
+    expect(t).toEqual({ ...defaultMusicSettings().bassTone, bright: 2, sub: 0, width: 30 });
+  });
+  it('reads part levels, keeping each within 0 to 2', () => {
+    const m = parseMusicSettings(JSON.stringify({ mix: { drums: 0.5, bass: 9, lead: -1, chords: 0 } })).mix;
+    expect(m).toEqual({ ...defaultMusicSettings().mix, drums: 0.5, chords: 0 });
   });
   it('by default the synth tempo only rises with speed', () => {
     const s = defaultMusicSettings();
@@ -163,11 +173,15 @@ describe('tempo changes on beat boundaries', () => {
 
 describe('settings', () => {
   it('the defaults are Ed\'s settings from the lab, with the drum & bass at the synthwave\'s tempo (2026-12-06)', () => {
+    // His third paste, with his mix and bass tone.
     const ed = {
-      synth: [{ speed: 28, bpm: 108 }, { speed: 51.29, bpm: 124 }, { speed: 106.25, bpm: 132 }],
+      synth: [{ speed: 28, bpm: 108 }, { speed: 53.4, bpm: 141 }, { speed: 107.19, bpm: 167.5 }],
       dnb: [{ speed: 51.29, bpm: 170 }, { speed: 65, bpm: 172 }, { speed: 106.25, bpm: 175 }],
       dnbOn: true, dnbTempo: 'same', switchAt: 100, switchUnit: 'number', hysteresis: 0, transition: 'drop',
-      crossfadeBars: 1, style: 'liquid', bpmStep: 0.5, note: 'switch at the number 100 (51.3 m/s); Liquid',
+      crossfadeBars: 1, style: 'liquid', bpmStep: 4.5,
+      mix: { drums: 1, bass: 0.7, chords: 1, lead: 0.8, fx: 1 },
+      bassTone: { bright: 0.8, resonance: 6, drive: 4, sub: 1.25, width: 20 },
+      note: 'switch at the number 100 (51.3 m/s); Liquid',
     };
     expect(parseMusicSettings(JSON.stringify(ed))).toEqual(defaultMusicSettings());
   });

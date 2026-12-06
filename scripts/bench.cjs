@@ -487,7 +487,8 @@ async function main() {
   const skip = /(^|&)skip=/.test(o.query) ? '' : '&skip=800';
   const q = `seed=3&score=30${skip}${o.auto ? '' : '&quality=3'}${o.query ? `&${o.query}` : ''}`;
   await page.goto(`http://127.0.0.1:${port}/index.html?${q}`);
-  await page.waitForFunction(() => window.battlebike && window.battlebike.view);
+  // The loading screen waits a frame before the game starts, and the harness holds frames until stepped.
+      await ready(page);
   // Fonts settle before the first frame, so text is drawn the same every time.
   await page.evaluate(() => document.fonts.ready);
   await page.evaluate(instrument, o.passes);
@@ -615,5 +616,29 @@ async function main() {
   server.close();
 }
 
-module.exports = { build, serve, harness };
+/**
+ * Wait for the game to start and the loading screen to hand over. The loading screen waits a frame
+ * before the game is built, and draws the game only once it hands over; the harness holds frames
+ * until they are stepped, so step until both have happened (frame 0 is then the first frame drawn).
+ */
+async function ready(page) {
+  await page.waitForFunction(() => !!window.__bench);
+  for (let i = 0; i < 3000; i++) {
+    const done = await page.evaluate(() => {
+      const started = !!(window.battlebike && window.battlebike.view);
+      const covered = !!(window.nfLoad && window.nfLoad.showing());
+      if (started && !covered) return true;
+      window.__bench.step(1);
+      return false;
+    });
+    if (done) {
+      await page.evaluate(() => { window.__bench.frame = 0; });
+      return;
+    }
+    if (i < 20) await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error('the game did not start');
+}
+
+module.exports = { build, serve, harness, ready };
 if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });

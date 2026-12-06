@@ -108,6 +108,9 @@ if (params.get('ramp') === 'near') placeRamp(state, state.lead, state.dist + 150
 // ?drops=0 (or any share) sets look.drops.
 if (params.has('drops')) look.drops = Number(params.get('drops')) || 0;
 // ?zeta=0 (or any strength) sets look.zetaRange, the mountain range in the sky.
+// ?follow=0.5 sets how far the camera follows the bikes across the road; ?nearfade=0 turns the near fade off.
+if (params.has('follow')) cinematic.follow = Number(params.get('follow')) || 0;
+if (params.has('nearfade')) cinematic.nearFade = Number(params.get('nearfade')) || 0;
 if (params.has('zeta')) look.zetaRange = Number(params.get('zeta')) || 0;
 // ?rivers=0 (or any share) sets look.rivers, the river crossings. ?river=near puts one just ahead (its near quay 250 m
 // on), with the next fork moved beyond it.
@@ -170,14 +173,15 @@ if (nearRiver) view.forceRiver(state, 250);
 if (skyParam in SKIES) view.sky.preset = skyParam;
 if (params.has('strike')) setTimeout(() => view.sky.strike(), Number(params.get('strike')) * 1000 || 0);
 const audio = new GameAudio();
-// The soundtrack (Ed, 2026-12-06): the tempo follows the speed; ?music=fixed keeps the old 108 beats a
-// minute; ?music=dnb adds the drum & bass gear above the switch point (off until Ed rules), with
-// &musicset= (the music lab's copied settings, as JSON) to try his chosen curve and style in play.
+// The soundtrack (Ed, 2026-12-06): the tempo follows the speed, and above the number 100 the Liquid drum &
+// bass gear takes over at the same tempo (Ed: "include the liquid gear"). ?music=synth keeps to the
+// synthwave alone; ?music=fixed is the old soundtrack (the synthwave at a fixed 108 beats a minute);
+// &musicset= takes the music lab's copied settings (JSON). ?music=dnb, from before, is the default now.
 {
   const m = params.get('music');
   audio.musicOptions = {
     tempoFollowsSpeed: m !== 'fixed',
-    dnb: m === 'dnb',
+    dnb: m !== 'synth' && m !== 'fixed',
     settings: params.has('musicset') ? parseMusicSettings(params.get('musicset')) : undefined,
   };
 }
@@ -496,6 +500,10 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'staggerSpread', 0, 0.6, 0.005).name('stagger spread (s)');
   looks.add(look, 'staggerEase', 5, 80, 1).name('stagger ease (spring)');
   looks.add(look, 'peelTighten', 0, 1, 0.05).name('peel danger tighten');
+  looks.add(look, 'laneSweep', 0, 1, 0.05).name('lane sweep');
+  looks.add(look, 'laneOvershoot', 0, 1, 0.05).name('lane overshoot');
+  looks.add(look, 'laneLean', 0, 1, 0.05).name('lane lean spring');
+  looks.add(look, 'riderLag', 0, 1, 0.05).name('rider lag');
   looks.add(look, 'timesPerRider', 0, 1, 1).name('times signs: 1 every rider, 0 lanes only');
   looks.add(look, 'timesSize', 0.1, 1, 0.02).name('times sign size (m)');
   looks.add(look, 'timesGlow', 0, 3, 0.05).name('times sign glow');
@@ -532,6 +540,8 @@ async function openPanel(): Promise<void> {
   // The camera director (src/render/director.ts): 0 is the plain camera.
   const cam = gui.addFolder('Camera');
   cam.add(cinematic, 'amount', 0, 1, 0.05).name('cinematic');
+  cam.add(cinematic, 'follow', 0, 1, 0.05).name('follow the bikes');
+  cam.add(cinematic, 'nearFade', 0, 6, 0.1).name('near fade (m)');
   cam.add(cinematic, 'handheld', 0, 3, 0.05);
   cam.add(cinematic, 'bridgeGrand', 0, 1, 0.05).name('bridge grand (mood over a river)');
   cam.add(cinematic, 'wanderMetres', 0, 0.2, 0.005);
