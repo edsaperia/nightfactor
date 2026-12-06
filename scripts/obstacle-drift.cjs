@@ -28,7 +28,7 @@
 const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
-const { build, serve, harness } = require('./bench.cjs');
+const { build, serve, harness, ready } = require('./bench.cjs');
 
 function args() {
   const a = process.argv.slice(2);
@@ -174,7 +174,8 @@ async function main() {
   page.on('pageerror', (e) => problems.push(String(e)));
   await page.addInitScript(harness);
   await page.goto(`http://127.0.0.1:${port}/index.html?quality=3&${o.query}`);
-  await page.waitForFunction(() => window.battlebike && window.battlebike.view);
+  // The loading screen waits a frame before the game starts, and the harness holds frames until stepped.
+      await ready(page);
   await page.evaluate(() => document.fonts.ready);
   const keys = new Map(o.keys ? o.keys.split(',').map((s) => { const [f, k] = s.split(':'); return [Number(f), k]; }) : []);
   const rows = [];
