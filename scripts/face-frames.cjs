@@ -3,9 +3,10 @@
  * Contact sheets of the bare-headed riders' face gear (Ed, 2026-12-06: no visible eyes or mouths), from
  * the garage (garage.html?faces): each rider from the front and from three-quarters, in two palettes.
  *
- *   node scripts/face-frames.cjs [--dist DIR] [--out DIR] [--from SEED] [--palettes ink,steel]
+ *   node scripts/face-frames.cjs [--dist DIR] [--out DIR] [--from SEED,SEED] [--palettes ink,steel] [--far]
  *
- * Saves <out>/faces-<palette>-<from>.jpg.
+ * Saves <out>/faces-<palette>-<from>.jpg and helmets-<palette>-<from>.jpg (the newer helmets), and with
+ * --far the same as made in play (faces-far-…, helmets-far-…).
  */
 'use strict';
 const { chromium } = require('playwright');
@@ -23,6 +24,7 @@ function args() {
     else if (k === '--out') o.out = v();
     else if (k === '--from') o.from = v();
     else if (k === '--palettes') o.palettes = v().split(',');
+    else if (k === '--far') o.far = true;
     else throw new Error(`unknown option ${k}`);
   }
   return o;
@@ -39,11 +41,13 @@ async function main() {
   page.on('pageerror', (e) => console.error('page error:', e.message));
   for (const palette of o.palettes) {
     for (const from of o.from.split(',')) {
-      await page.goto(`http://127.0.0.1:${port}/garage.html?faces&palette=${palette}&from=${from}`);
-      await page.waitForTimeout(2500);
-      const file = path.join(o.out, `faces-${palette}-${from}.jpg`);
-      await page.screenshot({ path: file, type: 'jpeg', quality: 72 });
-      console.log(file);
+      for (const [name, q] of [['faces', 'faces'], ['helmets', 'faces=helmets'], ...(o.far ? [['faces-far', 'faces&far'], ['helmets-far', 'faces=helmets&far']] : [])]) {
+        await page.goto(`http://127.0.0.1:${port}/garage.html?${q}&palette=${palette}&from=${from}`);
+        await page.waitForTimeout(2500);
+        const file = path.join(o.out, `${name}-${palette}-${from}.jpg`);
+        await page.screenshot({ path: file, type: 'jpeg', quality: 72 });
+        console.log(file);
+      }
     }
   }
   await browser.close();
