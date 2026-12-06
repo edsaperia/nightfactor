@@ -315,6 +315,10 @@ requestAnimationFrame(frame);
   get camera() {
     return view.cameraReport(state);
   },
+  /** the tutorial's stage, or null when it is not running */
+  get tutorial() {
+    return tutorial?.stage ?? null;
+  },
   cinematic,
   /** the renderer, for automated checks that measure the scenery */
   view,
