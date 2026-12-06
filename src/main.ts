@@ -10,6 +10,7 @@ import { cityLook } from './render/city';
 import { drift, forceBlend, setPalette } from './render/colors';
 import { PaletteChooser, PALETTES, paletteById } from './render/palettes';
 import { look, View } from './render/view';
+import { BRIDGE_KINDS, riverDebug, type BridgeKind } from './render/rivers';
 import { cinematic, smashWeight, type RigSettings } from './render/director';
 import { createState, placeRamp, placeWall, resetScore, step, STEP, type Fork, type SimState } from './sim/sim';
 import { tuning } from './sim/tuning';
@@ -105,6 +106,11 @@ if (params.has('zeta')) look.zetaRange = Number(params.get('zeta')) || 0;
 // on), with the next fork moved beyond it.
 if (params.has('rivers')) look.rivers = Number(params.get('rivers')) || 0;
 const nearRiver = params.get('river') === 'near';
+// ?bridge=suspension (or cableStayed, arch) makes every crossing that kind of bridge.
+{
+  const kind = params.get('bridge') as BridgeKind | null;
+  if (kind && (BRIDGE_KINDS as readonly string[]).includes(kind)) riverDebug.kind = kind;
+}
 if (nearRiver) {
   const end = state.dist + 250 + 320 + 18 + 160 + 200;
   if (state.fork) console.warn('?river=near: a fork is already coming; the crossing may run into it');

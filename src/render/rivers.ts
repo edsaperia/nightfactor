@@ -243,8 +243,12 @@ export class RiverPlanner {
 export const BRIDGE_KINDS = ['suspension', 'cableStayed', 'arch'] as const;
 export type BridgeKind = (typeof BRIDGE_KINDS)[number];
 
+/** Debug (?bridge=arch): every crossing is this kind ('' = chosen per crossing). */
+export const riverDebug = { kind: '' as BridgeKind | '' };
+
 /** Which kind of bridge a crossing is, from where it starts: the same every time for a seeded run. */
 export function bridgeKind(c: Crossing): BridgeKind {
+  if (riverDebug.kind) return riverDebug.kind;
   return BRIDGE_KINDS[Math.min(BRIDGE_KINDS.length - 1, Math.floor(hash01(c.start, 43) * BRIDGE_KINDS.length))];
 }
 
