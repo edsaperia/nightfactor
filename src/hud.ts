@@ -94,7 +94,10 @@ export class Hud {
   showStart(): void {
     this.banner.classList.remove('lesson');
     this.bannerTitle.textContent = '';
-    this.bannerText.innerHTML = 'Swipe up +1 &middot; down &minus;1<br>Swipe sideways to steer';
+    const touch = window.matchMedia?.('(pointer: coarse)').matches;
+    this.bannerText.innerHTML = touch
+      ? 'Swipe up +1 &middot; down &minus;1<br>Swipe sideways to steer'
+      : 'Up arrow +1 &middot; down arrow &minus;1<br>Left and right arrows to steer';
     this.banner.classList.add('show');
     window.setTimeout(() => {
       if (this.bannerTitle.textContent === '') this.banner.classList.remove('show');
