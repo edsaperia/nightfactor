@@ -291,7 +291,7 @@
           var t0 = performance.now(), last = t0, s = 0, hi = 0, ready = false, quick = false, arrivedAt = 0, arrivedK = -1, stopped = false;
           var W = 1, H = 1, dpr = 1, sc = 1, ox = 0, oy = 0;
           // The part of the plane in view: at least this, widened smoothly to take in the curve so far
-          // and the next second of it.
+          // and the next second of it, always centred across the screen on the origin.
           var BASE = [-1.1, 1.1, -1.7, 1.8], box = BASE.slice(), seen = BASE.slice(), seenUpto = 0;
           function fit() {
             var m = Math.max(16, Math.min(W, H) * 0.08);
@@ -361,7 +361,9 @@
               if (ys[q] < seen[2]) seen[2] = ys[q]; if (ys[q] > seen[3]) seen[3] = ys[q];
             }
             var ease = 1 - Math.exp(-dt / 0.7);
-            for (q = 0; q < 4; q++) box[q] += (seen[q] + (q % 2 ? 0.15 : -0.15) * (seen[q] !== BASE[q]) - box[q]) * ease;
+            // The origin stays in the middle across the screen: the view widens equally both ways.
+            var half = Math.max(-seen[0], seen[1]), want = [-half, half, seen[2], seen[3]];
+            for (q = 0; q < 4; q++) box[q] += (want[q] + (q % 2 ? 0.15 : -0.15) * (want[q] !== BASE[q]) - box[q]) * ease;
             fit();
             var since = arrivedAt ? (now - arrivedAt) / 1000 : 0, glow = arrivedAt ? Math.max(0, 1 - since / 0.9) : 0;
             g.setTransform(dpr, 0, 0, dpr, 0, 0);
