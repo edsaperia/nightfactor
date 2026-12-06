@@ -13,7 +13,7 @@
 const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
-const { build, serve, harness } = require('./bench.cjs');
+const { build, serve, harness, ready } = require('./bench.cjs');
 
 const SIZES = {
   desktop: { width: 1280, height: 720, scale: 1 },
@@ -73,7 +73,7 @@ async function main() {
       page.on('pageerror', (e) => console.error(`${scene.name}: ${e}`));
       await page.addInitScript(harness);
       await page.goto(`http://127.0.0.1:${port}/index.html?seed=3&skip=800&quality=3&${scene.query}`);
-      await page.waitForFunction(() => window.battlebike && window.battlebike.view);
+await ready(page);
       await page.evaluate(() => document.fonts.ready);
       await page.evaluate(() => {
         window.__bench.sync = () => {};

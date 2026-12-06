@@ -106,6 +106,9 @@ if (params.get('ramp') === 'near') placeRamp(state, state.lead, state.dist + 150
 // ?drops=0 (or any share) sets look.drops.
 if (params.has('drops')) look.drops = Number(params.get('drops')) || 0;
 // ?zeta=0 (or any strength) sets look.zetaRange, the mountain range in the sky.
+// ?follow=0.5 sets how far the camera follows the bikes across the road; ?nearfade=0 turns the near fade off.
+if (params.has('follow')) cinematic.follow = Number(params.get('follow')) || 0;
+if (params.has('nearfade')) cinematic.nearFade = Number(params.get('nearfade')) || 0;
 if (params.has('zeta')) look.zetaRange = Number(params.get('zeta')) || 0;
 // ?sky=sunset (or night, storm, afterglow, aurora, lantern, crescent) shows that sky whatever the palette;
 // ?sky=0 (or any strength) sets look.sky, how strongly the sky is drawn. &strike=2 strikes lightning 2 s in.
@@ -499,6 +502,8 @@ async function openPanel(): Promise<void> {
   // The camera director (src/render/director.ts): 0 is the plain camera.
   const cam = gui.addFolder('Camera');
   cam.add(cinematic, 'amount', 0, 1, 0.05).name('cinematic');
+  cam.add(cinematic, 'follow', 0, 1, 0.05).name('follow the bikes');
+  cam.add(cinematic, 'nearFade', 0, 6, 0.1).name('near fade (m)');
   cam.add(cinematic, 'handheld', 0, 3, 0.05);
   cam.add(cinematic, 'wanderMetres', 0, 0.2, 0.005);
   cam.add(cinematic, 'wanderDegrees', 0, 2, 0.05);
