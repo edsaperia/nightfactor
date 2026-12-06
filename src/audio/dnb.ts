@@ -12,7 +12,7 @@
  * Every note is laid on a bar plan (src/audio/tempo.ts), so the tempo can change from beat to beat.
  */
 import { type Chord, hz, seventh, SCALE } from './harmony';
-import { type BarPlan, type DnbStyle, stepTime } from './tempo';
+import { type BarPlan, type DnbStyle, type MusicMix, stepTime } from './tempo';
 
 export interface Kit {
   ctx: BaseAudioContext;
@@ -23,6 +23,8 @@ export interface Kit {
   reverb: AudioNode;
   delay: AudioNode;
   noise: AudioBuffer;
+  /** each part's level now */
+  mix: () => MusicMix;
   /** count sources made, for the cost readout */
   made: (n: number) => void;
   /** the soundtrack's hook for this bar, played into `out`; with `half`, in half time (this bar is that half of the hook's bar) */
@@ -101,6 +103,9 @@ function groove(style: DnbStyle, bar: number): Groove {
 export class DnbGear {
   private drive: WaveShaperNode;
   private driveIn: GainNode;
+  private driveOut: GainNode;
+  /** the part levels for what is being laid now */
+  private m: MusicMix = { drums: 1, bass: 1, chords: 1, lead: 1, fx: 1 };
 
   constructor(private k: Kit) {
     const ctx = k.ctx;
@@ -120,6 +125,7 @@ export class DnbGear {
     tone.frequency.value = 3200;
     const level = ctx.createGain();
     level.gain.value = 0.38;
+    this.driveOut = level;
     this.drive.connect(tone);
     tone.connect(level);
     level.connect(k.pumped);
@@ -128,6 +134,8 @@ export class DnbGear {
   /** One bar of the style. `bar` counts bars since the gear came in. */
   bar(p: BarPlan, bar: number, chord: Chord, style: DnbStyle, energy: number): void {
     const at = (s: number) => stepTime(p, s);
+    this.m = this.k.mix();
+    this.driveOut.gain.setValueAtTime(0.38 * this.m.bass, at(0));
     const g = groove(style, bar);
     for (const s of g.kick) this.kick(at(s), at(s + 2.5));
     for (const s of g.snare) this.snare(at(s), style === 'amen' && s !== 4 && s !== 12 ? 0.7 : 1);
@@ -169,6 +177,7 @@ export class DnbGear {
   /** A rising noise sweep and an accelerating snare roll through one bar, into the drop. */
   riser(p: BarPlan, to: AudioNode): void {
     const ctx = this.k.ctx;
+    const fx = this.k.mix().fx;
     const t0 = p.beats[0];
     const t1 = p.end;
     const src = this.noiseSrc(t0, t1 - t0 + 0.05);
@@ -179,7 +188,7 @@ export class DnbGear {
     bp.frequency.exponentialRampToValueAtTime(9000, t1);
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, t0);
-    gain.gain.exponentialRampToValueAtTime(0.32, t1 - 0.02);
+    gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, 0.32 * fx), t1 - 0.02);
     gain.gain.linearRampToValueAtTime(0.0001, t1);
     src.connect(bp);
     bp.connect(gain);
@@ -187,20 +196,22 @@ export class DnbGear {
     gain.connect(this.k.reverb);
     const at = (s: number) => stepTime(p, s);
     const steps = [0, 2, 4, 6, 8, 9, 10, 11, 12, 12.5, 13, 13.5, 14, 14.5, 15, 15.5];
-    steps.forEach((s, i) => this.snareTo(at(s), 0.2 + 0.6 * (i / steps.length), to));
+    if (fx > 0) steps.forEach((s, i) => this.snareTo(at(s), (0.2 + 0.6 * (i / steps.length)) * fx, to));
   }
 
   /** The first downbeat of the gear: a crash and a falling sub boom. */
   impact(t: number): void {
     const ctx = this.k.ctx;
-    const crash = this.noiseHit(t, 1.6, 5200, 'highpass', 0.22, this.k.drums);
+    const fx = this.k.mix().fx;
+    if (fx <= 0) return;
+    const crash = this.noiseHit(t, 1.6, 5200, 'highpass', 0.22 * fx, this.k.drums);
     crash.connect(this.k.reverb);
     const osc = ctx.createOscillator();
     this.k.made(1);
     const gain = ctx.createGain();
     osc.frequency.setValueAtTime(70, t);
     osc.frequency.exponentialRampToValueAtTime(30, t + 1.2);
-    gain.gain.setValueAtTime(0.7, t);
+    gain.gain.setValueAtTime(0.7 * fx, t);
     gain.gain.exponentialRampToValueAtTime(0.001, t + 1.3);
     osc.connect(gain);
     gain.connect(this.k.drums);
@@ -211,6 +222,8 @@ export class DnbGear {
   /** A falling swoop through the last bar of the gear, on the way back down. */
   powerDown(p: BarPlan): void {
     const ctx = this.k.ctx;
+    const fx = this.k.mix().fx;
+    if (fx <= 0) return;
     const t0 = p.beats[2];
     const t1 = p.end;
     const osc = ctx.createOscillator();
@@ -224,7 +237,7 @@ export class DnbGear {
     lp.frequency.exponentialRampToValueAtTime(200, t1);
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, t0);
-    gain.gain.linearRampToValueAtTime(0.12, t0 + 0.05);
+    gain.gain.linearRampToValueAtTime(0.12 * fx, t0 + 0.05);
     gain.gain.linearRampToValueAtTime(0.0001, t1);
     osc.connect(lp);
     lp.connect(gain);
@@ -242,20 +255,20 @@ export class DnbGear {
     const gain = ctx.createGain();
     osc.frequency.setValueAtTime(190, t);
     osc.frequency.exponentialRampToValueAtTime(48, t + 0.07);
-    gain.gain.setValueAtTime(1, t);
+    gain.gain.setValueAtTime(Math.max(0.002, this.m.drums), t);
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
     osc.connect(gain);
     gain.connect(this.k.drums);
     osc.start(t);
     osc.stop(t + 0.3);
-    this.noiseHit(t, 0.01, 3500, 'highpass', 0.3, this.k.drums);
+    this.noiseHit(t, 0.01, 3500, 'highpass', 0.3 * this.m.drums, this.k.drums);
     const g = this.k.pumped.gain;
     g.setValueAtTime(0.35, t);
     g.linearRampToValueAtTime(1, duckEnd);
   }
 
   private snare(t: number, level = 1): void {
-    this.snareTo(t, level, this.k.drums);
+    this.snareTo(t, level * this.m.drums, this.k.drums);
   }
 
   private snareTo(t: number, level: number, to: AudioNode): void {
@@ -266,7 +279,7 @@ export class DnbGear {
     osc.type = 'triangle';
     osc.frequency.setValueAtTime(210, t);
     osc.frequency.exponentialRampToValueAtTime(170, t + 0.08);
-    gain.gain.setValueAtTime(0.42 * level, t);
+    gain.gain.setValueAtTime(Math.max(0.002, 0.42 * level), t);
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
     osc.connect(gain);
     gain.connect(to);
@@ -277,20 +290,20 @@ export class DnbGear {
   }
 
   private ghost(t: number): void {
-    this.noiseHit(t, 0.06, 2200, 'bandpass', 0.13, this.k.drums, 0.9);
+    this.noiseHit(t, 0.06, 2200, 'bandpass', 0.13 * this.m.drums, this.k.drums, 0.9);
   }
 
   private hat(t: number, level: number, open: boolean): void {
-    this.noiseHit(t, open ? 0.14 : 0.028, 9000, 'highpass', level * 0.13, this.k.drums);
+    this.noiseHit(t, open ? 0.14 : 0.028, 9000, 'highpass', level * 0.13 * this.m.drums, this.k.drums);
   }
 
   private ride(t: number, level: number): void {
-    this.noiseHit(t, 0.32, 6500, 'bandpass', level * 0.07, this.k.drums, 2.5);
+    this.noiseHit(t, 0.32, 6500, 'bandpass', level * 0.07 * this.m.drums, this.k.drums, 2.5);
   }
 
   /** A snare roll through the last beat of a phrase. */
   private roll(p: BarPlan): void {
-    for (const s of [13, 13.5, 14, 14.5, 15, 15.5]) this.noiseHit(stepTime(p, s), 0.08, 1900, 'bandpass', 0.16 + (s - 13) * 0.06, this.k.drums, 0.8);
+    for (const s of [13, 13.5, 14, 14.5, 15, 15.5]) this.noiseHit(stepTime(p, s), 0.08, 1900, 'bandpass', (0.16 + (s - 13) * 0.06) * this.m.drums, this.k.drums, 0.8);
   }
 
   // --- Bass -------------------------------------------------------------------------------------
@@ -298,6 +311,7 @@ export class DnbGear {
   /** A round sub: a sine with a quiet triangle an octave up (so a phone speaker hears it). */
   private sub(chord: Chord, p: BarPlan, notes: [number, number, number][], level: number): void {
     const ctx = this.k.ctx;
+    level = Math.max(0.0002, level * this.m.bass);
     for (const [s, len, off] of notes) {
       const t = stepTime(p, s);
       const dur = (stepTime(p, s + len) - t) * 0.95;
@@ -357,8 +371,8 @@ export class DnbGear {
       const sg = ctx.createGain();
       sub.frequency.value = hz(chord.root);
       sg.gain.setValueAtTime(0.0001, t);
-      sg.gain.linearRampToValueAtTime(0.4, t + 0.012);
-      sg.gain.setValueAtTime(0.4, t + dur - 0.02);
+      sg.gain.linearRampToValueAtTime(0.4 * this.m.bass, t + 0.012);
+      sg.gain.setValueAtTime(0.4 * this.m.bass, t + dur - 0.02);
       sg.gain.linearRampToValueAtTime(0.0001, t + dur);
       sub.connect(sg);
       sg.connect(this.k.pumped);
@@ -411,8 +425,8 @@ export class DnbGear {
       const sg = ctx.createGain();
       sub.frequency.value = f;
       sg.gain.setValueAtTime(0.0001, t);
-      sg.gain.linearRampToValueAtTime(0.36, t + 0.012);
-      sg.gain.setValueAtTime(0.36, t + dur - 0.02);
+      sg.gain.linearRampToValueAtTime(0.36 * this.m.bass, t + 0.012);
+      sg.gain.setValueAtTime(0.36 * this.m.bass, t + dur - 0.02);
       sg.gain.linearRampToValueAtTime(0.0001, t + dur);
       sub.connect(sg);
       sg.connect(this.k.pumped);
@@ -428,8 +442,9 @@ export class DnbGear {
   private keys(chord: Chord, p: BarPlan, bar: number): void {
     const ctx = this.k.ctx;
     const notes = [chord.tones[1], chord.tones[2], seventh(chord), 12 + chord.tones[1]].map((x) => chord.root + 36 + x);
-    for (const [s, len, level] of [[0, 6, 0.05], [10, 4, 0.035]] as const) {
+    for (const [s, len, base] of [[0, 6, 0.05], [10, 4, 0.035]] as const) {
       if (s === 10 && bar % 2 === 1) continue;
+      const level = Math.max(0.0002, base * this.m.chords);
       const t = stepTime(p, s);
       const dur = stepTime(p, s + len) - t;
       const gain = ctx.createGain();
@@ -459,6 +474,7 @@ export class DnbGear {
   /** A slow, wide chord. */
   private pad(chord: Chord, t: number, length: number, level: number, bright: number): void {
     const ctx = this.k.ctx;
+    level = Math.max(0.0002, level * this.m.chords);
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
     lp.frequency.setValueAtTime(bright * 0.6, t);
@@ -496,7 +512,7 @@ export class DnbGear {
     bp.frequency.exponentialRampToValueAtTime(700, t + len);
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, t);
-    gain.gain.linearRampToValueAtTime(0.11, t + 0.005);
+    gain.gain.linearRampToValueAtTime(0.11 * this.m.chords, t + 0.005);
     gain.gain.exponentialRampToValueAtTime(0.001, t + len + 0.1);
     bp.connect(gain);
     gain.connect(this.k.pumped);
@@ -522,7 +538,7 @@ export class DnbGear {
     lp.frequency.exponentialRampToValueAtTime(900, t + len);
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, t);
-    gain.gain.linearRampToValueAtTime(0.085, t + 0.01);
+    gain.gain.linearRampToValueAtTime(0.085 * this.m.lead, t + 0.01);
     gain.gain.exponentialRampToValueAtTime(0.001, t + len + 0.05);
     lp.connect(gain);
     gain.connect(this.k.pumped);
@@ -555,7 +571,7 @@ export class DnbGear {
       osc.frequency.value = hz(midi + 12);
       const gain = ctx.createGain();
       gain.gain.setValueAtTime(0.0001, t);
-      gain.gain.linearRampToValueAtTime(0.05, t + 0.004);
+      gain.gain.linearRampToValueAtTime(0.05 * this.m.lead, t + 0.004);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
       osc.connect(gain);
       gain.connect(this.k.pumped);

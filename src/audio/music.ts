@@ -99,6 +99,15 @@ export class Music {
   private dnbDelay: DelayNode;
   private dnb: DnbGear;
   private dnbDrive: WaveShaperNode;
+  /** the bass's overdrives, one for each gear, and the growl their curve was made for */
+  private drives: WaveShaperNode[] = [];
+  private driveMadeFor = 5;
+  /** the overdriven bass's output level, one for each gear (the bass part's level) */
+  private bassLevels: GainNode[] = [];
+  /** each part's level for what is being laid now */
+  private get mix() {
+    return this.settings.mix;
+  }
   /** each style's level, so every style sits at the synthwave's loudness */
   private dnbTrim: GainNode;
 
@@ -208,6 +217,7 @@ export class Music {
       }
       drive.curve = curve;
       drive.oversample = '2x';
+      this.drives.push(drive);
       const driveTone = ctx.createBiquadFilter();
       driveTone.type = 'lowpass';
       driveTone.frequency.value = 2400;
@@ -216,6 +226,7 @@ export class Music {
       drive.connect(driveTone);
       driveTone.connect(driveLevel);
       driveLevel.connect(to);
+      this.bassLevels.push(driveLevel);
       return drive;
     };
     this.drive = overdrive(this.pumped);
@@ -235,6 +246,7 @@ export class Music {
       noise: this.noise,
       made: (k) => (this.cost.sources += k),
       lead: (bar, chord, out, level, half) => this.melody(bar, chord, out, level, half),
+      mix: () => this.settings.mix,
       bass: (chord, notes, slide) => this.bass(chord, slide, notes, this.dnbDrive, this.dnbPumped),
     });
   }
@@ -363,6 +375,15 @@ export class Music {
     this.dnbBus.gain.setValueAtTime(1 - synthFrom, t);
     this.dnbBus.gain.linearRampToValueAtTime(1 - synthTo, end);
     this.dnbFilter.frequency.setValueAtTime(20000, t);
+    for (const g of this.bassLevels) g.gain.setValueAtTime(0.3 * this.mix.bass, t);
+    // A new growl: a new overdrive curve (only when it changes).
+    const growl = st.bassTone.drive;
+    if (growl !== this.driveMadeFor) {
+      this.driveMadeFor = growl;
+      const curve = new Float32Array(1024);
+      for (let i = 0; i < curve.length; i++) curve[i] = Math.tanh(((i / (curve.length - 1)) * 2 - 1) * growl) * 0.8;
+      for (const d of this.drives) d.curve = curve;
+    }
     const echo = plan.stepLen[0] * 3;
     this.delay.delayTime.setTargetAtTime(echo, t, 0.03);
     this.dnbDelay.delayTime.setTargetAtTime(echo, t, 0.03);
@@ -468,13 +489,13 @@ export class Music {
     const gain = ctx.createGain();
     osc.frequency.setValueAtTime(165, t);
     osc.frequency.exponentialRampToValueAtTime(46, t + 0.11);
-    gain.gain.setValueAtTime(1.0, t);
+    gain.gain.setValueAtTime(Math.max(0.002, this.mix.drums), t);
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.34);
     osc.connect(gain);
     gain.connect(this.synthBus);
     osc.start(t);
     osc.stop(t + 0.36);
-    this.noiseHit(t, 0.012, 3000, 'highpass', 0.25, this.synthBus);
+    this.noiseHit(t, 0.012, 3000, 'highpass', 0.25 * this.mix.drums, this.synthBus);
     this.duck(t);
   }
 
@@ -486,19 +507,19 @@ export class Music {
     osc.type = 'triangle';
     osc.frequency.setValueAtTime(230, t);
     osc.frequency.exponentialRampToValueAtTime(150, t + 0.09);
-    gain.gain.setValueAtTime(0.5, t);
+    gain.gain.setValueAtTime(Math.max(0.002, 0.5 * this.mix.drums), t);
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
     osc.connect(gain);
     gain.connect(this.synthBus);
     osc.start(t);
     osc.stop(t + 0.18);
     // Crack, with a big gated-style tail from the reverb.
-    const crack = this.noiseHit(t, 0.2, 1900, 'bandpass', 0.6, this.synthBus, 0.7);
+    const crack = this.noiseHit(t, 0.2, 1900, 'bandpass', 0.6 * this.mix.drums, this.synthBus, 0.7);
     crack.connect(this.reverb);
   }
 
   private hat(t: number, level: number, open = false): void {
-    this.noiseHit(t, open ? 0.22 : 0.035, 8200, 'highpass', level * 0.3, this.synthBus);
+    this.noiseHit(t, open ? 0.22 : 0.035, 8200, 'highpass', level * 0.3 * this.mix.drums, this.synthBus);
   }
 
   private fill(): void {
@@ -509,7 +530,7 @@ export class Music {
       const gain = this.ctx.createGain();
       osc.frequency.setValueAtTime(f * 1.6, t);
       osc.frequency.exponentialRampToValueAtTime(f, t + 0.08);
-      gain.gain.setValueAtTime(0.5, t);
+      gain.gain.setValueAtTime(Math.max(0.002, 0.5 * this.mix.drums), t);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
       osc.connect(gain);
       gain.connect(this.synthBus);
@@ -556,15 +577,17 @@ export class Music {
       const long = len > 3;
       const filter = ctx.createBiquadFilter();
       filter.type = 'lowpass';
-      filter.Q.value = 9;
-      const open = 500 + 700 * this.energy;
+      const tone = this.settings.bassTone;
+      filter.Q.value = tone.resonance;
+      const b = tone.bright;
+      const open = (500 + 700 * this.energy) * b;
       if (long) {
-        filter.frequency.setValueAtTime(140, nt);
+        filter.frequency.setValueAtTime(140 * b, nt);
         filter.frequency.linearRampToValueAtTime(open, nt + dur * 0.7);
-        filter.frequency.linearRampToValueAtTime(200, nt + dur);
+        filter.frequency.linearRampToValueAtTime(200 * b, nt + dur);
       } else {
         filter.frequency.setValueAtTime(open * 1.3, nt);
-        filter.frequency.exponentialRampToValueAtTime(160, nt + dur);
+        filter.frequency.exponentialRampToValueAtTime(160 * b, nt + dur);
       }
       const gain = ctx.createGain();
       gain.gain.setValueAtTime(0.0001, nt);
@@ -572,7 +595,8 @@ export class Music {
       gain.gain.setValueAtTime(0.5, nt + dur - 0.03);
       gain.gain.linearRampToValueAtTime(0.0001, nt + dur);
       const slide = turnaround && i === notes.length - 1;
-      for (const [type, detune, oct] of [['sawtooth', -16, 1], ['sawtooth', 15, 1], ['sawtooth', 4, 2], ['square', -3, 1]] as const) {
+      const w = tone.width / 16;
+      for (const [type, detune, oct] of [['sawtooth', -16 * w, 1], ['sawtooth', 15 * w, 1], ['sawtooth', 4 * w, 2], ['square', -3 * w, 1]] as const) {
         const osc = this.osc();
         osc.type = type;
         osc.detune.value = detune;
@@ -589,8 +613,8 @@ export class Music {
       const subGain = ctx.createGain();
       sub.frequency.value = f;
       subGain.gain.setValueAtTime(0.0001, nt);
-      subGain.gain.linearRampToValueAtTime(0.24, nt + 0.015);
-      subGain.gain.setValueAtTime(0.24, nt + dur - 0.03);
+      subGain.gain.linearRampToValueAtTime(0.24 * this.mix.bass * tone.sub, nt + 0.015);
+      subGain.gain.setValueAtTime(0.24 * this.mix.bass * tone.sub, nt + dur - 0.03);
       subGain.gain.linearRampToValueAtTime(0.0001, nt + dur);
       sub.connect(subGain);
       subGain.connect(subOut);
@@ -615,7 +639,7 @@ export class Music {
       filter.frequency.exponentialRampToValueAtTime(300, nt + STEP * 1.8);
       const gain = ctx.createGain();
       gain.gain.setValueAtTime(0.0001, nt);
-      gain.gain.linearRampToValueAtTime(0.055 * level, nt + 0.006);
+      gain.gain.linearRampToValueAtTime(Math.max(0.002, 0.055 * level * this.mix.chords), nt + 0.006);
       gain.gain.exponentialRampToValueAtTime(0.001, nt + STEP * 1.9);
       osc.connect(filter);
       filter.connect(gain);
@@ -636,8 +660,8 @@ export class Music {
     filter.frequency.linearRampToValueAtTime(700, t + length);
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, t);
-    gain.gain.linearRampToValueAtTime(0.05 * level, t + 0.35);
-    gain.gain.setValueAtTime(0.05 * level, t + length - 0.1);
+    gain.gain.linearRampToValueAtTime(0.05 * level * this.mix.chords, t + 0.35);
+    gain.gain.setValueAtTime(0.05 * level * this.mix.chords, t + length - 0.1);
     gain.gain.linearRampToValueAtTime(0.0001, t + length + 0.25);
     filter.connect(gain);
     gain.connect(this.pumped);
@@ -716,7 +740,7 @@ export class Music {
   private stab(midi: number, t: number, seconds: number, accent: boolean, out: AudioNode, loudness = 1): void {
     const ctx = this.ctx;
     const length = seconds;
-    const level = (accent ? 0.15 : 0.11) * loudness;
+    const level = Math.max(0.002, (accent ? 0.15 : 0.11) * loudness * this.mix.lead);
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
     filter.Q.value = 5;
