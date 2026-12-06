@@ -3,6 +3,7 @@
  * The simulation runs on a fixed 60 Hz step; drawing runs as fast as the screen.
  */
 import { GameAudio, measureMusic, renderEffect } from './audio/audio';
+import { parseMusicSettings } from './audio/tempo';
 import { Hud } from './hud';
 import { attachKeyboard, attachSwipe, IntentQueue } from './input/input';
 import { bikeDetail } from './render/bike';
@@ -10,6 +11,7 @@ import { cityLook } from './render/city';
 import { drift, forceBlend, setPalette } from './render/colors';
 import { PaletteChooser, PALETTES, paletteById } from './render/palettes';
 import { look, View } from './render/view';
+import { SKIES } from './render/skyLook';
 import { cinematic, smashWeight, type RigSettings } from './render/director';
 import { createState, placeRamp, placeWall, resetScore, step, STEP, type Fork, type SimState } from './sim/sim';
 import { tuning } from './sim/tuning';
@@ -107,7 +109,14 @@ if (params.get('ramp') === 'near') placeRamp(state, state.lead, state.dist + 150
 // ?drops=0 (or any share) sets look.drops.
 if (params.has('drops')) look.drops = Number(params.get('drops')) || 0;
 // ?zeta=0 (or any strength) sets look.zetaRange, the mountain range in the sky.
+// ?follow=0.5 sets how far the camera follows the bikes across the road; ?nearfade=0 turns the near fade off.
+if (params.has('follow')) cinematic.follow = Number(params.get('follow')) || 0;
+if (params.has('nearfade')) cinematic.nearFade = Number(params.get('nearfade')) || 0;
 if (params.has('zeta')) look.zetaRange = Number(params.get('zeta')) || 0;
+// ?sky=sunset (or night, storm, afterglow, aurora, lantern, crescent) shows that sky whatever the palette;
+// ?sky=0 (or any strength) sets look.sky, how strongly the sky is drawn. &strike=2 strikes lightning 2 s in.
+const skyParam = params.get('sky') ?? '';
+if (skyParam && !(skyParam in SKIES)) look.sky = Number(skyParam) || 0;
 const nearDrop = params.get('drop') === 'near' && setUpNearDrop(state);
 function setUpNearDrop(s: SimState): boolean {
   const road = s.road[s.road.length - 1];
@@ -144,8 +153,24 @@ function setUpNearDrop(s: SimState): boolean {
   return true;
 }
 const view = new View(canvas, tuning, state);
+// ?zetat=1000 starts the zeta range in the sky that far up the strip (t = 1,000, about three hours' riding at 40 m/s), drawing only.
+if (params.has('zetat')) view.zeta.startAt(Number(params.get('zetat')) || 0);
 if (nearDrop) view.forceDrop();
+if (skyParam in SKIES) view.sky.preset = skyParam;
+if (params.has('strike')) setTimeout(() => view.sky.strike(), Number(params.get('strike')) * 1000 || 0);
 const audio = new GameAudio();
+// The soundtrack (Ed, 2026-12-06): the tempo follows the speed; ?music=fixed keeps the old 108 beats a
+// minute; ?music=dnb adds the drum & bass gear above the switch point (off until Ed rules), with
+// &musicset= (the music lab's copied settings, as JSON) to try his chosen curve and style in play.
+{
+  const m = params.get('music');
+  audio.musicOptions = {
+    tempoFollowsSpeed: m !== 'fixed',
+    dnb: m === 'dnb',
+    settings: params.has('musicset') ? parseMusicSettings(params.get('musicset')) : undefined,
+  };
+}
+view.sky.onThunder = (level) => audio.thunder(level);
 const hud = new Hud(
   audio.muted,
   (muted) => {
@@ -433,6 +458,8 @@ requestAnimationFrame(frame);
   input,
   measureMusic,
   renderEffect,
+  /** the soundtrack's tempo, gear and main-thread cost since the last call */
+  musicStatus: () => audio.musicStatus(),
   /** the palette drift: `forceBlend('ink', 'jade', 0.5)` holds a blend, `forceBlend(null)` lets it run */
   palette: { drift, forceBlend, restart: () => restart() },
 };
@@ -493,6 +520,9 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'rampRunup', 0, 1, 0.05).name('ramp run-up (chevrons)');
   looks.add(look, 'drops', 0, 1, 0.05).name('drops (broken decks)');
   looks.add(look, 'zetaRange', 0, 1, 0.05).name('zeta range (sky)');
+  looks.add(look, 'sky', 0, 1, 0.05).name('sky (sun, moon, stars, storm)');
+  looks.add(view.sky, 'preset', ['', ...Object.keys(SKIES)]).name('sky: palette\'s own, or');
+  looks.add({ strike: () => view.sky.strike() }, 'strike').name('lightning strike');
   looks.add(look, 'wet', 0, 2, 0.05);
   looks.add(look, 'rush', 0, 3, 0.1);
   looks.add(look, 'fringe', 0, 4, 0.1);
@@ -517,6 +547,8 @@ async function openPanel(): Promise<void> {
   // The camera director (src/render/director.ts): 0 is the plain camera.
   const cam = gui.addFolder('Camera');
   cam.add(cinematic, 'amount', 0, 1, 0.05).name('cinematic');
+  cam.add(cinematic, 'follow', 0, 1, 0.05).name('follow the bikes');
+  cam.add(cinematic, 'nearFade', 0, 6, 0.1).name('near fade (m)');
   cam.add(cinematic, 'handheld', 0, 3, 0.05);
   cam.add(cinematic, 'wanderMetres', 0, 0.2, 0.005);
   cam.add(cinematic, 'wanderDegrees', 0, 2, 0.05);

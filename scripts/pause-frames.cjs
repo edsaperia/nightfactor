@@ -10,7 +10,7 @@
 const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
-const { build, serve, harness, waitForGame } = require('./bench.cjs');
+const { build, serve, harness, ready } = require('./bench.cjs');
 
 const SIZES = { desktop: { width: 1280, height: 720, scale: 1 }, phone: { width: 390, height: 844, scale: 2 } };
 const PAUSE_AT = 90;
@@ -64,9 +64,10 @@ async function main() {
       page.on('pageerror', (e) => console.error(`${scene.name}: ${e}`));
       page.on('console', (m) => m.type() === 'warning' || m.type() === 'error' ? console.error(`${scene.name}: ${m.text()}`) : null);
       await page.addInitScript(harness);
+      await page.addInitScript(() => { window.__noLoader = true; });
       const q = `${scene.noSeedSkip ? '' : 'seed=3&skip=800&quality=3&'}${scene.query}`;
       await page.goto(`http://127.0.0.1:${port}/index.html?${q}`);
-      await waitForGame(page);
+      await ready(page);
       await page.evaluate(() => document.fonts.ready);
       await page.evaluate(() => {
         window.__bench.sync = () => {};

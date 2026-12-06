@@ -20,7 +20,7 @@ import { obstacleDebris, Obstacles } from './obstacles';
 import { rampColor, Ramps, RAMP_HEIGHT } from './ramps';
 import { Walls } from './walls';
 import { RunUps } from './runup';
-import { bend, BEND_START, installBend, updateBend } from './bend';
+import { bend, BEND_START, installBend, nearFade, updateBend } from './bend';
 import { makeLabel } from './labels';
 import { Trail } from './trail';
 import { LEVEL_HEIGHT, makeGlowTexture, makeGroundGlow, NO_REFLECT, roadElevation, sideRoadElevation, World } from './world';
@@ -28,6 +28,7 @@ import { rideElevation } from './elevation';
 import { DROP, DropPlanner, farSide, laneJag, NO_DROPS, type DropPlan, type Drops } from './drops';
 import { BrokenDecks, type DropPlace } from './brokenDeck';
 import { ZetaRange } from './zetaRange';
+import { SkyDome } from './sky';
 import { joinDrift } from './world';
 import { MAX_TIMES, TimesSigns, timesPlaces, type TimesPlace, type TimesRider } from './times';
 import { CameraDirector, cinematic } from './director';
@@ -49,9 +50,10 @@ export const look = {
   grain: 1,
   /**
    * Depth of field: the far city slightly soft, the lead bike in focus. 0 = off. The road ahead,
-   * out to `dofClear` metres, and the floating numbers are never blurred.
+   * out to `dofClear` metres, and the floating numbers are never blurred. Off by default: Ed wants
+   * no blur in the distance (2026-12-06); kept as a debug slider.
    */
-  dof: 1,
+  dof: 0,
   /** never blurred out to this distance ahead (metres): as far as the road is read */
   dofClear: 110,
   /**
@@ -96,6 +98,12 @@ export const look = {
    * behind the city, its zeros standing as spires. 0 = none, and the picture is exactly as before it.
    */
   zetaRange: 1,
+  /**
+   * The sky behind the zeta range (src/render/sky.ts): each palette's own, a sunset, a night with the
+   * moon, the Milky Way and the Dirichlet galaxy, an aurora, a storm. 0 = none, and the picture is
+   * exactly as before it.
+   */
+  sky: 1,
   /** for looking at the rare rider poses: 'pipe' or 'fist' makes every rider do it */
   forcePose: '',
   /**
@@ -181,6 +189,10 @@ const CAMERA_ROLL = 0.035;
 const CAMERA_TURN = 0.3;
 /** where the camera has had to pan off the road's middle (outer lanes), it turns this share of the pan further */
 const CAMERA_TURN_PAN = 0.12;
+/** the same on a tall phone screen, when the camera follows the bikes (`cinematic.follow`) */
+const CAMERA_TURN_PAN_TALL = 0.3;
+/** how readily the camera's idea of where the formation is follows it across the road (per second) */
+const CAMERA_FOLLOW_RATE = 4.5;
 /**
  * Lane changes, as drawn: the lane peel (src/render/peel.ts). The rules move the whole formation at
  * once, at a steady rate, and judge hits on its lanes; drawn that way every bike sets off and stops
@@ -444,7 +456,12 @@ export class View {
   private drops: Drops = NO_DROPS;
   private brokenDecks: BrokenDecks;
   /** the zeta range in the sky; made last, so everything else is made exactly as before it */
-  private zeta: ZetaRange;
+  readonly zeta: ZetaRange;
+  /** the sky behind the range; made after it, so everything else is made exactly as before it */
+  readonly sky: SkyDome;
+  /** a lightning flash lit the haze last frame (so it is put back exactly once it has gone) */
+  private flashLit = false;
+  private flashTint = new THREE.Color(0.55, 0.6, 0.85);
   /** metres the lead bike has fallen off the broken deck it is going over (0 = none), for the camera director */
   private fallen = 0;
   /** the height of the road under the lead bike relative to it (below it in a fall), for the reflection */
@@ -492,6 +509,8 @@ export class View {
   /** the camera's sideways position, and the middle of the road it eases towards */
   private camX = 0;
   private camRoad = 0;
+  /** the middle of the formation, eased, that the camera follows by `cinematic.follow` */
+  private camFollow = 0;
   /** the formation's sideways speed, smoothed twice (m/s), and the camera's eased turn (metres at the look point) */
   private camSwayA = 0;
   private camSwayB = 0;
@@ -562,6 +581,8 @@ export class View {
     this.reset(state);
     this.zeta = new ZetaRange();
     this.scene.add(this.zeta.mesh);
+    this.sky = new SkyDome();
+    this.scene.add(this.sky.mesh, this.sky.light, this.sky.light.target);
     this.resize();
     window.addEventListener('resize', () => this.resize());
   }
@@ -599,7 +620,8 @@ export class View {
     this.formationKey = '';
     this.lastLeadX = this.laneToX(state.leadX);
     this.camRoad = this.laneToX((state.roadLeft + state.roadRight) / 2);
-    this.camX = this.camRoad;
+    this.camFollow = this.lastLeadX;
+    this.camX = THREE.MathUtils.lerp(this.camRoad, this.camFollow, THREE.MathUtils.clamp(cinematic.follow, 0, 1));
     this.camSwayA = this.camSwayB = this.camTurn = 0;
     this.pull = null;
     this.director.reset();
@@ -607,6 +629,7 @@ export class View {
     this.drops = NO_DROPS;
     this.fallen = 0;
     this.mirrorY = 0;
+    this.sky?.reset();
   }
 
   /** ?drop=near: the next road coming down a level is a broken deck if a fair one fits at all. */
@@ -1617,6 +1640,8 @@ export class View {
     this.brokenDecks.update(drops.size ? this.placeDrop(roads, dist) : null, dt);
     updateBend(dist, look.bend);
     this.zeta.update(dist, look.zetaRange);
+    this.sky.update(dt, look.sky, this.camera, this.renderer.domElement.height);
+    this.lightFlash(this.sky.flash);
     this.obstacles.update(
       state.offRoad.length ? [...state.obstacles, ...state.offRoad] : state.obstacles,
       dist, this.placeObstacle, dt,
@@ -1872,22 +1897,29 @@ export class View {
     // Pull back when a pack trails a long way behind its front bikes, so the whole of it stays in view.
     this.packDepth += (deepest - this.packDepth) * Math.min(1, dt * 4);
     const camZ = THREE.MathUtils.lerp(5.4, 8.0, tall) - speedK * 0.9 + wide + this.packDepth * 1.1;
-    // The camera follows the road, not the bikes, so changing lane moves the bikes
-    // across a city that stays put. It drifts over when the road itself moves (at
-    // forks and merges), and slides sideways only as far as it must to keep the
-    // whole formation in frame.
+    // The camera follows the bikes across the road (Ed, 2026-12-06), by `cinematic.follow`: 0 is the old
+    // camera, which kept to the road's middle and slid sideways only as far as it must to keep the whole
+    // formation in frame; 1 rides right behind the middle of the formation. It swings after them: the
+    // formation's middle is eased (about a quarter of a second) and then the camera eases to it, so a
+    // lane change carries the camera over in a short arc, not a snap. It drifts over with the road
+    // itself too (at forks and merges), and it still always keeps the whole formation in frame.
     this.camRoad += (this.laneToX((state.roadLeft + state.roadRight) / 2) - this.camRoad) * Math.min(1, dt * 1.5);
+    if (this.slots.length) this.camFollow += (centre - this.camFollow) * Math.min(1, dt * CAMERA_FOLLOW_RATE);
+    const follow = THREE.MathUtils.clamp(cinematic.follow, 0, 1);
     const reach = camZ * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * this.camera.aspect - CAMERA_MARGIN;
     const camTarget = this.slots.length === 0 ? this.camX
       : right - left > 2 * reach ? centre
-      : THREE.MathUtils.clamp(this.camRoad, right - reach, left + reach);
+      : THREE.MathUtils.clamp(THREE.MathUtils.lerp(this.camRoad, this.camFollow, follow), right - reach, left + reach);
     this.camX += (camTarget - this.camX) * Math.min(1, dt * 9);
     // A sustained run across the lanes builds a gentle tilt and turn that eases in and out.
     const ease = Math.min(1, dt / CAMERA_SWAY_TIME);
     this.camSwayA += ((alive && dt > 0 ? moved / dt : 0) - this.camSwayA) * ease;
     this.camSwayB += (this.camSwayA - this.camSwayB) * ease;
     const sway = Math.sign(this.camSwayB) * Math.min(1, (this.camSwayB / CAMERA_SWAY_FULL) ** 4);
-    this.camTurn += (sway * CAMERA_TURN + (this.camX - this.camRoad) * CAMERA_TURN_PAN - this.camTurn) * ease;
+    // Off the road's middle it turns a little back towards it, more on a tall screen, so the lanes on
+    // the far side stay in view to plan by.
+    const turnPan = CAMERA_TURN_PAN + (CAMERA_TURN_PAN_TALL - CAMERA_TURN_PAN) * tall * follow;
+    this.camTurn += (sway * CAMERA_TURN + (this.camX - this.camRoad) * turnPan - this.camTurn) * ease;
     this.shake = Math.max(0, this.shake - dt * 1.8);
     const s = Math.min(1.6, this.shake * this.shake) * look.shake;
     const sx = (Math.random() - 0.5) * s;
@@ -1937,6 +1969,8 @@ export class View {
     }
     this.camera.position.copy(camPos);
     this.camera.lookAt(aim);
+    const fadeFrom = Math.max(0, cinematic.nearFade);
+    nearFade.value.set(fadeFrom * 0.4, fadeFrom);
     this.camera.rotation.z += sway * CAMERA_ROLL;
     if (amount > 0) {
       this.camera.rotation.z += k.roll * amount;
@@ -1947,7 +1981,10 @@ export class View {
       const bars = k.letterbox * amount;
       if (bars > 0.002 || this.letterbox.style.display !== 'none') {
         this.letterbox.style.display = bars > 0.002 ? 'block' : 'none';
-        this.letterbox.style.setProperty('--bars', (bars * cinematic.letterbox * 100).toFixed(2) + 'vh');
+        // The HUD hides the dial at the top centre while the bars are up: the side shot watches the leap there.
+        document.documentElement.classList.toggle('letterboxed', bars > 0.002);
+        // On the root, so the HUD can keep the dial and the score clear of the bars too.
+        document.documentElement.style.setProperty('--bars', (bars * cinematic.letterbox * 100).toFixed(2) + 'vh');
       }
     }
     if (Math.abs(fov - this.camera.fov) > 0.01) {
@@ -1988,8 +2025,21 @@ export class View {
 
     this.placeTimes(alive);
 
+    this.sky.aim(this.camera);
     this.renderMirror();
     this.composer.render(dt);
     this.adaptQuality();
+  }
+
+  /** A lightning flash lights the haze over the city and the riders, gently; put back exactly after. */
+  private lightFlash(flash: number): void {
+    if (flash <= 0 && !this.flashLit) return;
+    const fog = this.scene.fog as THREE.Fog;
+    fog.color.copy(live.haze.color);
+    this.hemi.intensity = 1.5;
+    this.flashLit = flash > 0;
+    if (!this.flashLit) return;
+    fog.color.lerp(this.flashTint, flash * 0.16);
+    this.hemi.intensity = 1.5 * (1 + 0.6 * flash);
   }
 }
