@@ -1011,6 +1011,12 @@ export function buildBike(spec: BikeSpec): Bike {
   };
   const backLow = reach * 0.1;
   const backHigh = reach * 0.9;
+  // The print follows the back's taper only halfway, so the number is not pinched at the waist
+  // (Ed, 2026-12-06): each row's width is halfway between the back's own and the widest row's.
+  const TAPER = 0.5;
+  let widest = 0;
+  for (let i = 0; i <= 10; i++) widest = Math.max(widest, backAt(backLow + ((backHigh - backLow) * i) / 10).w);
+  const widestHalf = Math.min(0.25, widest * 0.84);
   const ROWS = 10;
   const COLS = 6;
   const backPos: number[] = [];
@@ -1019,11 +1025,12 @@ export function buildBike(spec: BikeSpec): Bike {
   for (let i = 0; i <= ROWS; i++) {
     const x = backLow + ((backHigh - backLow) * i) / ROWS;
     const at = backAt(x);
-    const half = Math.min(0.25, at.w * 0.84);
+    const tapered = Math.min(0.25, at.w * 0.84);
+    const half = widestHalf + (tapered - widestHalf) * TAPER;
     for (let j = 0; j <= COLS; j++) {
       const u = j / COLS;
       const z = (u * 2 - 1) * half;
-      const y = at.y + at.h * Math.pow(1 - Math.pow(Math.abs(z / at.w), ROUND), 1 / ROUND) + 0.012;
+      const y = at.y + at.h * Math.pow(Math.max(0, 1 - Math.pow(Math.min(1, Math.abs(z / at.w)), ROUND)), 1 / ROUND) + 0.012;
       backPos.push(x, y, z);
       backUv.push(u, i / ROWS);
       if (i < ROWS && j < COLS) {
