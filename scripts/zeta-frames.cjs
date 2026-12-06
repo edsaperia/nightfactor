@@ -9,7 +9,8 @@
  *
  *   node scripts/zeta-frames.cjs [--dist DIR] [--out DIR] [--only name,name] [--size desktop|phone|small]
  *
- * Saves <out>/<size>-<scene>.png.
+ * Saves <out>/<size>-<scene>.png: the game's canvas as drawn (no HUD), read in the frame that drew it
+ * (page screenshots here can show an earlier frame).
  */
 'use strict';
 const { chromium } = require('playwright');
@@ -54,7 +55,15 @@ const CLOCK = `(() => {
   window.requestAnimationFrame = (fn) => { queue.push(fn); return queue.length; };
   window.cancelAnimationFrame = () => {};
   const next = () => new Promise((r) => raf(r));
-  const runFrames = () => { const q = queue; queue = []; for (const fn of q) fn(now); };
+  let grabbed = null;
+  let grab = false;
+  const runFrames = () => {
+    const q = queue;
+    queue = [];
+    for (const fn of q) fn(now);
+    // Read the game's canvas in the same task that drew it, before the browser takes the frame away.
+    if (grab && q.length) { grabbed = document.getElementById('game').toDataURL('image/png'); grab = false; }
+  };
   window.__clock = {
     /** one frame on: the clock 1/60 s on, due timers, the page's frame drawn and then shown */
     async frame() { now += 1000 / 60; run(); await next(); runFrames(); await next(); await next(); },
@@ -62,6 +71,8 @@ const CLOCK = `(() => {
     async tick() { run(); await next(); runFrames(); await next(); },
     /** a real frame or two with nothing drawn, so what is on screen is the last frame drawn */
     async still() { await next(); await next(); },
+    /** one more frame on, and the game's canvas as drawn in it (a PNG data URL; the canvas only, no HUD) */
+    async shot() { grab = true; await this.frame(); return grabbed; },
   };
 })();`;
 
@@ -147,12 +158,13 @@ async function main() {
         return window.__clock.frame();
       });
     }
-    await page.evaluate((city) => {
+    const url = await page.evaluate((city) => {
       window.battlebike.view.world.city.group.visible = !!city;
-      return window.__clock.still();
+      return window.__clock.shot();
     }, !!scene.city);
+    if (!url) throw new Error(`${scene.name}: no frame drawn`);
     const file = path.join(o.out, `${o.size}-${scene.name}.png`);
-    fs.writeFileSync(file, await page.screenshot());
+    fs.writeFileSync(file, Buffer.from(url.split(',')[1], 'base64'));
     console.log(file);
     await page.close();
   }
