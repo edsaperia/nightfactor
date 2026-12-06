@@ -345,7 +345,7 @@ describe('obstacles', () => {
         expect(o.v).toBeGreaterThanOrEqual(0);
         if (!startLane.has(o.id)) startLane.set(o.id, o.lane);
         if (Math.abs(o.lane - startLane.get(o.id)!) >= 1) changedLane = true;
-        if (o.targetV !== o.v && o.v > 16) changedSpeed = true;
+        if (o.targetV !== o.v && o.v > tuning.riderSpeed[1] + 0.5) changedSpeed = true; // sped up past any starting speed (was 16 at the old pace)
       }
     }
     expect(startLane.size).toBeGreaterThan(10);
@@ -480,7 +480,8 @@ describe('changing road', () => {
     expect(left.filter((r) => r.startsWith('join')).length).toBe(2);
     // And once the fork is taken, the other branch's joining road stays drawn until it is out of sight.
     s.lead = s.leadX = f.boundary + 1;
-    wait(s, 6);
+    // Long enough to ride past the fork, 200 m ahead, at the starting speed (was 6 s at the old 38 m/s).
+    wait(s, 220 / tuning.startSpeed);
     expect(s.fork).not.toBe(f);
     expect(s.aux.filter((a) => a.kind === 'join' && a.d === f.joinD).map((a) => a.level).sort()).toEqual([0, 1]);
   });
@@ -683,5 +684,52 @@ describe('jump ramps', () => {
     }
     expect(jumps).toBeGreaterThan(0);
     expect(a).toEqual(b);
+  });
+});
+
+describe('pace (Ed, 2026-12-05: slower, for the puzzle)', () => {
+  it('starts at 28 m/s, reaches its top speed of 65 m/s after about a minute, and holds it', () => {
+    const s = quiet(2);
+    expect(s.speed).toBe(28);
+    let topAt = -1;
+    for (let i = 0; i < 60 * 90; i++) {
+      step(s, [], FIXED);
+      if (topAt < 0 && s.speed >= tuning.maxSpeed) topAt = (i + 1) * STEP;
+    }
+    expect(tuning.maxSpeed).toBe(65);
+    expect(s.speed).toBe(65);
+    expect(topAt).toBeGreaterThan(55);
+    expect(topAt).toBeLessThan(70);
+  });
+
+  it('takes 0.18 s to cross a lane', () => {
+    const s = quiet(2);
+    const from = s.leadX;
+    step(s, [RIGHT], FIXED);
+    let frames = 1;
+    while (s.leadX < from + 1) {
+      step(s, [], FIXED);
+      frames++;
+    }
+    expect(frames * STEP).toBeCloseTo(0.18, 2);
+  });
+
+  it('spaces rows at least 1.8 s of riding apart', () => {
+    const s = createState(5, FIXED);
+    let rows = s.rows;
+    let planned = s.nextRowD;
+    let gaps = 0;
+    for (let i = 0; i < 60 * 90; i++) {
+      s.alive = true;
+      step(s, [], FIXED);
+      if (s.rows !== rows) {
+        // The next row is planned at least 1.8 s ahead of the last, at the speed the bikes have now.
+        expect((s.nextRowD - planned) / s.speed).toBeGreaterThanOrEqual(1.8);
+        gaps++;
+      }
+      rows = s.rows;
+      planned = s.nextRowD;
+    }
+    expect(gaps).toBeGreaterThan(30);
   });
 });

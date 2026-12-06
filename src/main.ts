@@ -370,6 +370,8 @@ async function openPanel(): Promise<void> {
   looks.add(cityLook, 'detail', 0, 1, 0.05).name('city detail (near faces)');
   looks.add(look, 'drift', 0, 0.3, 0.01);
   looks.add(look, 'driftSpeed', 0, 4, 0.1);
+  looks.add(look, 'staggerSpread', 0, 0.25, 0.005).name('stagger spread (s)');
+  looks.add(look, 'staggerEase', 5, 80, 1).name('stagger ease (spring)');
   looks.add(look, 'uneven', 0, 1.5, 0.05);
   looks.add(look, 'hazard', 0, 1, 0.05).name('hazard (obstacles stand out)');
   looks.add(look, 'rampRunup', 0, 1, 0.05).name('ramp run-up (chevrons)');

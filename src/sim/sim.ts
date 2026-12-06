@@ -771,7 +771,7 @@ function spawnRows(s: SimState, t: Tuning): void {
       const level = pickLevel(s, t);
       const isRider = s.rows >= t.ridersFromRow && chance(s.rng, t.riderChance);
       const kind: ObstacleKind = isRider ? 'rider' : kindForLevel(level);
-      const v = isRider ? range(s.rng, 7, 15) : 0;
+      const v = isRider ? range(s.rng, t.riderSpeed[0], t.riderSpeed[1]) : 0;
       // Staggered, but never back onto the stretch before this one began.
       const d = Math.max(branches[0].d + 2, s.nextRowD + range(s.rng, -t.rowJitter, t.rowJitter));
       const think = isRider ? range(s.rng, 0.5, 2.5) : 0;
@@ -851,14 +851,14 @@ function moveRiders(s: SimState, t: Tuning): void {
           o.signal = t.riderSignalTime;
         }
       } else if (r < 0.7) {
-        o.targetV = range(s.rng, 15, 23);
+        o.targetV = range(s.rng, t.riderFastSpeed[0], t.riderFastSpeed[1]);
       } else if (r < 0.92) {
-        o.targetV = range(s.rng, 2, 8);
+        o.targetV = range(s.rng, t.riderSlowSpeed[0], t.riderSlowSpeed[1]);
       }
     }
 
     // Never as fast as you while you're riding: you always catch them eventually.
-    const cap = s.alive ? Math.max(0, s.speed - 6) : 30;
+    const cap = s.alive ? Math.max(0, s.speed - t.riderBelow) : t.riderAfterCrash;
     const want = Math.min(o.targetV, cap);
     o.v += Math.max(-9 * STEP, Math.min(5 * STEP, want - o.v));
     o.d += o.v * STEP;

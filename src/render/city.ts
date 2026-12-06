@@ -1185,8 +1185,9 @@ export class City {
     }
     this.lastDist = dist;
     this.lastTime = now;
-    // Starts to smear at cruising speed, full by top speed.
-    blurNow.value = cityLook.blur * THREE.MathUtils.smoothstep(this.speed, 30, 90);
+    // Starts to smear at cruising speed, full by top speed (22 to 62 m/s since the slower pace of
+    // 28 to 65 m/s; it was 30 to 90 for 38 to 95).
+    blurNow.value = cityLook.blur * THREE.MathUtils.smoothstep(this.speed, 22, 62);
     cityPalette.uCityLive.value = paletteMoved() ? 1 : 0;
     for (const layer of this.layers) {
       layer.setDetail(cityLook.detail);
