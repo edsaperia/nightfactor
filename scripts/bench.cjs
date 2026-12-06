@@ -483,7 +483,7 @@ async function main() {
   await page.addInitScript(harness);
   const q = `seed=3&score=30&skip=800${o.auto ? '' : '&quality=3'}${o.query ? `&${o.query}` : ''}`;
   await page.goto(`http://127.0.0.1:${port}/index.html?${q}`);
-  await page.waitForFunction(() => window.battlebike && window.battlebike.view);
+  await page.waitForFunction(() => window.battlebike && window.battlebike.view, null, { timeout: 120000 });
   // Fonts settle before the first frame, so text is drawn the same every time.
   await page.evaluate(() => document.fonts.ready);
   await page.evaluate(instrument, o.passes);
