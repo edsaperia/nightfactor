@@ -611,4 +611,5 @@ async function main() {
   server.close();
 }
 
-main().catch((e) => { console.error(e); process.exit(1); });
+module.exports = { build, serve, harness };
+if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });

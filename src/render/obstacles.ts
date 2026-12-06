@@ -18,6 +18,7 @@ import { kindForLevel, OBSTACLE_SCALE, OBSTACLE_SHAPE, stackHeight, type Obstacl
 import { makeRng, range } from '../sim/rng';
 import { bikeDetail, bikeEnvironment, generateBike, wornTexture, type Bike } from './bike';
 import { basePalette, live, liveColorVersion, livePrime, paletteMoved, primeTier } from './colors';
+import { withBend } from './bend';
 import { addRemap } from './remap';
 import { makeLabel, setHologram } from './labels';
 import { modelFor, SLOTS, TAG_COLS, TAG_ROWS, type Model, type Slot } from './obstacleModels';
@@ -469,12 +470,12 @@ float lightLevel(float b) {
     const metal = new THREE.MeshStandardMaterial({
       vertexColors: true, roughness: 0.5, metalness: 0.85, map: worn, roughnessMap: worn, envMap: env, envMapIntensity: 1.0,
     });
-    paint.onBeforeCompile = decay(0.9, this.hz, true);
-    metal.onBeforeCompile = decay(0.6, this.hz, false);
+    paint.onBeforeCompile = withBend(decay(0.9, this.hz, true));
+    metal.onBeforeCompile = withBend(decay(0.6, this.hz, false));
     const glow = new THREE.MeshBasicMaterial({ vertexColors: true });
-    glow.onBeforeCompile = this.lightsShader;
+    glow.onBeforeCompile = withBend(this.lightsShader);
     this.sign = new THREE.MeshBasicMaterial({ map: makeSignTexture(), color: new THREE.Color(1.5, 1.5, 1.5) });
-    this.sign.onBeforeCompile = this.lightsShader;
+    this.sign.onBeforeCompile = withBend(this.lightsShader);
     addRemap(this.sign, { value: live.neon[0].remap });
     const inksUsed: number[] = [];
     const tags = makeTagTexture(inksUsed);
@@ -514,7 +515,7 @@ float lightLevel(float b) {
     let m = this.accents.get(level);
     if (!m) {
       m = new THREE.MeshBasicMaterial({ color: livePrime(level).color.clone().multiplyScalar(ACCENT) });
-      m.onBeforeCompile = this.lightsShader;
+      m.onBeforeCompile = withBend(this.lightsShader);
       this.accents.set(level, m);
       this.accentList.push({ level, m });
     }
@@ -624,7 +625,7 @@ float lightLevel(float b) {
     if (v === this.painted) return;
     this.painted = v;
     if (this.tagsShader && paletteMoved()) {
-      this.tags.onBeforeCompile = this.tagsShader;
+      this.tags.onBeforeCompile = withBend(this.tagsShader);
       this.tags.needsUpdate = true;
       this.tagsShader = null;
     }
