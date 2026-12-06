@@ -6,8 +6,9 @@
  *
  * The model's outermost points are found once, when it becomes a wreck: for each of a spread of
  * directions, the vertex that reaches furthest that way. Whichever way the model is then turned, its
- * lowest point is one of these (to within a centimetre or so on a bike), and a few hundred points
- * are quick to turn every frame.
+ * lowest point is one of these (to within about 2 cm on a bike: a scrape), and a hundred or so
+ * points are quick to turn every frame. Finding them takes about 5 ms for a bike of 7,000 corners,
+ * once, at the crash.
  */
 import * as THREE from 'three';
 
@@ -25,7 +26,7 @@ function directions(n: number): Float32Array {
   return out;
 }
 
-const DIRS = directions(256);
+const DIRS = directions(128);
 const inverse = new THREE.Matrix4();
 const rel = new THREE.Matrix4();
 const p = new THREE.Vector3();

@@ -90,3 +90,15 @@ describe('a wreck and the road', () => {
     }
   });
 });
+
+describe('a new wreck', () => {
+  it('is not drawn until it has been placed', () => {
+    const wrecks = new Wrecks();
+    wrecks.add(boxBike(), 3, 0, 1010, 40, 1);
+    const holder = wrecks.group.children[0];
+    expect(holder.visible).toBe(false);
+    wrecks.update(1000, 1 / 60, noBursts, true);
+    expect(holder.visible).toBe(true);
+    expect(Math.abs(holder.position.x - 3)).toBeLessThan(0.2);
+  });
+});

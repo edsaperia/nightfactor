@@ -58,6 +58,8 @@ export class Wrecks {
     holder.add(bike.group);
     this.group.add(holder);
     const points = hullPoints(holder);
+    // Hidden until it is first placed (it may be made after this frame's update, and would be drawn unplaced).
+    holder.visible = false;
     this.live.push({
       bike, holder, x, y: Math.max(0, y), d, vd, pitch: 0, points, vx: vx + side * (2 + Math.random() * 3), vy: 2 + Math.random() * 2.5,
       roll: 0, rollV: -side * (5 + vd * 0.1), yaw: 0, yawV: side * (1 + Math.random() * 3.5),
@@ -114,6 +116,7 @@ export class Wrecks {
       // Lifted by as far as its lowest point, turned as it is now, reaches below its middle.
       const low = lowestPoint(w.points, w.holder.quaternion, slope);
       w.holder.position.set(w.x, lift(w.d) + w.y - low, -(w.d - dist));
+      w.holder.visible = true;
       for (let k = 0; k < 2; k++) w.bike.wheels[k].rotation.z -= (w.vd * dt) / w.bike.wheelRadii[k];
 
       w.sparkIn -= dt;
