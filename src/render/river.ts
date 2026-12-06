@@ -28,6 +28,10 @@ const QUAY_REACH = 700;
 
 type V3 = [number, number, number];
 
+/** How finely long pieces are cut along their length and wide ones across, metres (as the road and the ground are, world.ts). */
+const ALONG_CUT = 3.4;
+const ACROSS_CUT = 8;
+
 /** Pieces of one bridge, by material, before merging. */
 class Parts {
   structure: THREE.BufferGeometry[] = [];
@@ -36,9 +40,15 @@ class Parts {
   lights: THREE.BufferGeometry[] = [];
   beacons: THREE.BufferGeometry[] = [];
 
-  /** An axis-aligned box. */
+  /**
+   * An axis-aligned box. Long boxes are cut along their length (and wide ones across) as finely as the
+   * road is: the bend (bend.ts) moves only the corners, so a 300 m deck cut only at its ends bulged
+   * metres up through the road it lies under.
+   */
   box(list: THREE.BufferGeometry[], x0: number, x1: number, y0: number, y1: number, z0: number, z1: number): void {
-    const g = new THREE.BoxGeometry(Math.abs(x1 - x0), Math.abs(y1 - y0), Math.abs(z1 - z0));
+    const w = Math.abs(x1 - x0);
+    const d = Math.abs(z1 - z0);
+    const g = new THREE.BoxGeometry(w, Math.abs(y1 - y0), d, Math.max(1, Math.ceil(w / ACROSS_CUT)), 1, Math.max(1, Math.ceil(d / ALONG_CUT)));
     g.translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
     list.push(g);
   }
@@ -49,7 +59,7 @@ class Parts {
     const vb = new THREE.Vector3(...b);
     const len = va.distanceTo(vb);
     if (len < 1e-3) return;
-    const g = new THREE.BoxGeometry(t, len, t);
+    const g = new THREE.BoxGeometry(t, len, t, 1, Math.max(1, Math.ceil(len / ALONG_CUT)), 1);
     const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), vb.clone().sub(va).normalize());
     g.applyQuaternion(q);
     g.translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
