@@ -23,12 +23,12 @@ const KIND = { 2: 'cone', 3: 'tyres', 5: 'barrel', 7: 'wreck', 11: 'skip', 13: '
  * ahead, prime] for one-lane things, or [lane offset, metres ahead, prime, prime of the column to its right].
  */
 const SCENES = [
-  { name: 'cars-ink', query: 'score=23&palette=ink', shots: [40], stand: [[-2, 70, 17], [1, 75, 19], [2, 95, 17], [-1, 110, 19], [-2, 130, 17], [1, 140, 19], [2, 165, 17], [-1, 180, 19], [1, 200, 17]] },
-  { name: 'cars-steel', query: 'score=23&palette=steel', shots: [40], stand: [[-2, 70, 19], [1, 75, 17], [2, 95, 19], [-1, 110, 17], [-2, 130, 19], [1, 140, 17], [2, 165, 19], [-1, 180, 17], [1, 200, 19]] },
-  { name: 'two-lane-ink', query: 'score=47&palette=ink', shots: [40], stand: [[1, 70, 17, 19], [-2, 95, 37, 41], [1, 125, 11, 13], [-2, 150, 23, 29], [1, 180, 5, 5]] },
-  { name: 'two-lane-steel', query: 'score=47&palette=steel', shots: [40], stand: [[1, 70, 37, 43], [-2, 95, 17, 17], [1, 125, 7, 7], [-2, 150, 47, 53], [1, 180, 2, 2]] },
-  { name: 'mixed-wall-ink', query: 'score=15&palette=ink&wall=mixed', shots: [70, 110], stand: [] },
-  { name: 'mixed-wall-steel', query: 'score=15&palette=steel&wall=mixed', shots: [70, 110], stand: [] },
+  { name: 'cars-ink', query: 'score=23&palette=ink', shots: [55, 110], stand: [[-2, 70, 17], [1, 75, 19], [2, 95, 17], [-1, 110, 19], [-2, 130, 17], [1, 140, 19], [2, 165, 17], [-1, 180, 19], [1, 200, 17]] },
+  { name: 'cars-steel', query: 'score=23&palette=steel', shots: [55, 110], stand: [[-2, 70, 19], [1, 75, 17], [2, 95, 19], [-1, 110, 17], [-2, 130, 19], [1, 140, 17], [2, 165, 19], [-1, 180, 17], [1, 200, 19]] },
+  { name: 'two-lane-ink', query: 'score=47&palette=ink', shots: [50, 95], stand: [[1, 70, 17, 19], [-2, 95, 37, 41], [1, 125, 11, 13], [-2, 150, 23, 29], [1, 180, 5, 5]] },
+  { name: 'two-lane-steel', query: 'score=47&palette=steel', shots: [50, 95], stand: [[1, 70, 37, 43], [-2, 95, 17, 17], [1, 125, 7, 7], [-2, 150, 47, 53], [1, 180, 2, 2]] },
+  { name: 'mixed-wall-ink', query: 'score=15&palette=ink&wall=mixed', shots: [150, 172], stand: [] },
+  { name: 'mixed-wall-steel', query: 'score=15&palette=steel&wall=mixed', shots: [150, 172], stand: [] },
 ];
 
 function args() {
@@ -66,7 +66,9 @@ async function main() {
       await bootGame(page);
       await page.evaluate(() => document.fonts.ready);
       await page.evaluate(() => { window.__bench.sync = () => {}; });
-      // Clear the road (keeping a smash wall), stand the scene's things on it.
+      // Let the first frames run (?skip rides the road on at the first one), then clear it (keeping a
+      // smash wall) and stand the scene's things on it.
+      await page.evaluate(() => window.__bench.step(5));
       await page.evaluate(({ stand, KIND }) => {
         const s = window.battlebike.state;
         for (let i = s.obstacles.length - 1; i >= 0; i--) if (s.obstacles[i].wall === undefined) s.obstacles.splice(i, 1);

@@ -296,3 +296,45 @@ describe('switched off', () => {
     }
   });
 });
+
+describe('variety on the road', () => {
+  // Ed (2026-12-06): never the very same obstacle (the same variant, build, paint and angle) within 30 s.
+  // Below the huge ones that holds by construction (two alike are VARIATIONS ids apart); the huge ladder has
+  // 16 variations each, so the same tower can now and then come back sooner.
+  it('never shows the same obstacle twice within 30 s below the huge ones, and rarely even those', async () => {
+    const { pickVariant, variationOf, HUGE_VARIATIONS } = await import('../src/render/obstacleCatalogue');
+    for (const score of [2, 15, 60, 210]) {
+      let huge = 0;
+      let hugeAgain = 0;
+      for (const seed of [1, 2]) {
+        const s = createState(seed, { ...tuning, startScore: score });
+        const last = new Map<string, number>();
+        const seen = new Set<number>();
+        for (let i = 0; i < 180 / STEP; i++) {
+          s.alive = true;
+          if (s.score !== score) {
+            s.score = score;
+            s.factors = factorise(score);
+          }
+          step(s, [], tuning);
+          const now = i * STEP;
+          for (const o of s.obstacles) {
+            if (seen.has(o.id) || o.kind === 'rider' || o.wall !== undefined) continue;
+            seen.add(o.id);
+            if (o.pair !== undefined && o.pairLane! < o.lane) continue;
+            const p = pickVariant(o.level, o.id, o.pair !== undefined ? 2 : 1);
+            const key = p ? `${p.variant.id}:${p.build}:${classForLevel(o.level)}:${variationOf(o.id)}` : `huge:${o.level}:${variationOf(o.id) % HUGE_VARIATIONS}`;
+            const prev = last.get(key);
+            if (!p) huge++;
+            if (prev !== undefined && now - prev < 30) {
+              if (p) expect.fail(`${key} again after ${(now - prev).toFixed(1)} s at score ${score}`);
+              hugeAgain++;
+            }
+            last.set(key, now);
+          }
+        }
+      }
+      if (huge) expect(hugeAgain / huge, `score ${score}`).toBeLessThan(0.05);
+    }
+  });
+});

@@ -96,10 +96,11 @@ export const CATALOGUE: Variant[] = [
   {
     id: 'cone', name: 'traffic cone', classes: ['cone'], lanes: 1, weight: 4, builds: 4, bomp: true,
     buildName: (b) => ['upright', 'with a lamp', 'leaning', 'knocked over'][b],
-    build(k, box, b) {
-      const h = box.H * 0.86;
-      if (b === 3) cone(k, [0, 0.1, 0], h, { down: Math.PI / 2 - 0.15, turn: 0.4 });
-      else cone(k, [0, 0, 0], h, { lamp: b === 1, down: b === 2 ? 0.25 : 0, turn: b * 0.7 });
+    build(k, box, b, rng) {
+      const h = box.H * range(rng, 0.8, 0.9);
+      const turn = range(rng, 0, Math.PI * 2);
+      if (b === 3) cone(k, [0, 0.1, 0], h, { down: Math.PI / 2 - range(rng, 0.05, 0.25), turn });
+      else cone(k, [range(rng, -0.05, 0.05), 0, range(rng, -0.05, 0.05)], h, { lamp: b === 1, down: b === 2 ? range(rng, 0.15, 0.35) : range(rng, 0, 0.06), turn });
       return { top: b === 3 ? 0.45 : box.H, debris: 0xd0561c, lightPower: 10 };
     },
   },
@@ -165,10 +166,10 @@ export const CATALOGUE: Variant[] = [
   {
     id: 'drum', name: 'oil drum', classes: ['barrel'], lanes: 1, weight: 3, builds: 4,
     buildName: (b) => ['red', 'blue', 'burning', 'dented'][b],
-    build(k, box, b) {
-      const paint = [FADED.dullRed, FADED.bleachedBlue, FADED.mustard, FADED.sage][b];
+    build(k, box, b, rng) {
+      const paint = pick(rng, [FADED.dullRed, FADED.bleachedBlue, FADED.mustard, FADED.sage, FADED.teal, FADED.offWhite, FADED.rustBrown]);
       k.tint = 0.7;
-      drum(k, [0, 0, 0], box.W * 0.82, box.H * 0.86, paint, { fire: b === 2, dented: b === 3 });
+      drum(k, [0, 0, 0], box.W * range(rng, 0.76, 0.84), box.H * range(rng, 0.8, 0.88), paint, { fire: b === 2, dented: b === 3 });
       k.tint = 0;
       return { top: box.H, debris: paint, lightPower: 14 };
     },
@@ -251,9 +252,9 @@ export const CATALOGUE: Variant[] = [
   {
     id: 'skip', name: 'skip', classes: ['skip'], lanes: 1, weight: 3, builds: 4,
     buildName: (b) => (b === 3 ? 'burning' : ['ochre', 'green', 'blue'][b]),
-    build(k, box, b) {
+    build(k, box, b, rng) {
       k.tint = 0.7;
-      skipBin(k, [0, 0, 0], box.L * 2, box.W * 2, box.H * 0.82, { paint: [FADED.mustard, FADED.sage, FADED.bleachedBlue, FADED.dullRed][b], fire: b === 3 });
+      skipBin(k, [0, 0, 0], box.L * 2, box.W * 2, box.H * 0.82, { paint: pick(rng, [FADED.mustard, FADED.sage, FADED.bleachedBlue, FADED.dullRed, FADED.teal, FADED.slate]), fire: b === 3, turn: range(rng, -0.06, 0.06) });
       k.tint = 0;
       return { top: box.H, debris: FADED.mustard, lightPower: 18 };
     },
@@ -563,18 +564,18 @@ export const CATALOGUE: Variant[] = [
   {
     id: 'bus', name: 'bus', classes: ['truck'], lanes: 1, weight: 3, builds: 3,
     buildName: (b) => ['faded red', 'sun-bleached blue', 'burnt out'][b],
-    build(k, box, b) {
+    build(k, box, b, rng) {
       k.tint = 1;
-      truck(k, { kind: 'bus', len: box.L * 2, width: box.W * 2, height: box.H, paint: [FADED.dullRed, FADED.bleachedBlue, FADED.cream][b], burnt: b === 2 });
+      truck(k, { kind: 'bus', len: box.L * 2, width: box.W * 2, height: box.H, paint: pick(rng, [FADED.dullRed, FADED.bleachedBlue, FADED.cream, FADED.sage, FADED.mustard, FADED.teal]), burnt: b === 2 });
       k.tint = 0;
       return { top: box.H, debris: FADED.dullRed, lightPower: 26 };
     },
   },
   {
     id: 'box-truck', name: 'box truck', classes: ['truck'], lanes: 1, weight: 2, builds: 2,
-    build(k, box, b) {
+    build(k, box, _b, rng) {
       k.tint = 1;
-      truck(k, { kind: 'box', len: box.L * 2, width: box.W * 2, height: box.H, paint: [FADED.offWhite, FADED.sage][b] });
+      truck(k, { kind: 'box', len: box.L * 2, width: box.W * 2, height: box.H, paint: pick(rng, [FADED.offWhite, FADED.sage, FADED.slate, FADED.dullRed, FADED.cream]) });
       k.tint = 0;
       return { top: box.H, debris: FADED.offWhite, lightPower: 24 };
     },
@@ -619,9 +620,9 @@ export const CATALOGUE: Variant[] = [
   },
   {
     id: 'artic', name: 'articulated lorry', classes: ['heavy'], lanes: 1, weight: 3, builds: 3,
-    build(k, box, b) {
+    build(k, box, _b, rng) {
       k.tint = 1;
-      truck(k, { kind: 'artic', len: box.L * 2, width: box.W * 2, height: box.H, paint: [FADED.dullRed, FADED.bleachedBlue, FADED.offWhite][b], burnt: false });
+      truck(k, { kind: 'artic', len: box.L * 2, width: box.W * 2, height: box.H, paint: pick(rng, [FADED.dullRed, FADED.bleachedBlue, FADED.offWhite, FADED.teal, FADED.mustard]), burnt: false });
       k.tint = 0;
       return { top: box.H, debris: FADED.bleachedBlue, lightPower: 26 };
     },
@@ -763,10 +764,10 @@ function lamp(colour: THREE.Color, at: [number, number, number], size: [number, 
 // --- Huge one-lane: the ladder of towers, from 67 -----------------------------------------
 
 /** The huge thing for a prime, as a model: the pillar, or the old ladder's tower. */
-function buildHuge(level: number): Model {
+function buildHuge(level: number, variation = 0): Model {
   const kind = hugeKind(level);
-  const k = new Kit(level);
-  const rng = makeRng(kind === 'spire' ? level : 1009);
+  const k = new Kit(level + variation * 7919);
+  const rng = makeRng((kind === 'spire' ? level : 1009) + variation * 104729);
   let top = 0;
   let debris = C.concrete;
   let light: THREE.Color | undefined;
@@ -836,12 +837,23 @@ export function pickVariant(level: number, id: number, lanes: 1 | 2 = 1): { vari
  * (14 to 20) or well turned (26 to 34), left or right as the build falls. Bigger turns shrink the
  * vehicle to stay inside its box (`skewed`), so a well-turned car is a compact one.
  */
-export function turnFor(angleClass: number, build: number): number {
+export function turnFor(angleClass: number, build: number, variation = 0): number {
   if (angleClass <= 0) return 0;
   const [lo, hi] = [[0.1, 0.17], [0.25, 0.35], [0.45, 0.6]][Math.min(2, angleClass - 1)];
-  const t = (hashId(build, 11) % 1000) / 1000;
+  const t = (hashId(build * VARIATIONS + variation, 11) % 1000) / 1000;
   return (build % 2 ? -1 : 1) * (lo + (hi - lo) * t);
 }
+
+/**
+ * How many variations every build comes in (Ed, 2026-12-06: never the same obstacle twice within about
+ * 30 s). An obstacle's variation is its id modulo this, and it seeds the build's own dice (its paint,
+ * the exact angle of a turned car, a cone's lean, the junk in a skip), so two obstacles alike in every
+ * way are at least this many ids apart, which is well over 30 s of road (see test/variety.test.ts).
+ */
+export const VARIATIONS = 128;
+/** The huge ladder's variations (see `catalogueModel`). */
+export const HUGE_VARIATIONS = 16;
+export const variationOf = (id: number): number => ((id % VARIATIONS) + VARIATIONS) % VARIATIONS;
 
 const models = new Map<string, Model>();
 
@@ -871,8 +883,8 @@ function evict(): void {
 }
 
 /** The model of a variant's build for a class, built once and shared (and let go once long unused). */
-export function variantModel(variant: Variant, build: number, cls: SizeClass): Model {
-  const key = `${variant.id}:${build}:${cls}`;
+export function variantModel(variant: Variant, build: number, cls: SizeClass, variation = 0): Model {
+  const key = `${variant.id}:${build}:${cls}:${variation}`;
   lastAsked.set(key, ++asks);
   let model = models.get(key);
   if (model) return model;
@@ -883,7 +895,7 @@ export function variantModel(variant: Variant, build: number, cls: SizeClass): M
   const rng = makeRng(seed ^ 0x5bd1e995);
   const box = cls === 'huge' ? { L: 3, W: 1.1, H: 6 } : boxOf(cls);
   const base = build % variant.builds;
-  const skew = turnFor(Math.floor(build / variant.builds), build);
+  const skew = turnFor(Math.floor(build / variant.builds), build, variation);
   const built = variant.build(k, box, base, rng, skew);
   const geo = k.build();
   model = {
@@ -903,18 +915,25 @@ export function variantModel(variant: Variant, build: number, cls: SizeClass): M
   return model;
 }
 
-const hugeModels = new Map<number, Model>();
 
 /** The model an obstacle wears: its variant from its id, or (from 67) the huge ladder's for its prime. */
 export function catalogueModel(level: number, id: number, lanes: 1 | 2 = 1): Model {
   const pickd = pickVariant(level, id, lanes);
   if (!pickd) {
-    const key = hugeKind(level) === 'spire' ? level : hugeKind(level) === 'stack' ? 1000 + hugeStackHeight(level) : 2000 + primeIndex(level);
-    let m = hugeModels.get(key);
-    if (!m) hugeModels.set(key, (m = buildHuge(level)));
+    // The huge ladder comes in 16 variations each (its own dice: pod paint, lit floors and shacks, which
+    // lamps have failed, the tags), fewer than the rest because each is many times their size to build.
+    const kind = hugeKind(level);
+    const v = variationOf(id) % HUGE_VARIATIONS;
+    const key = `huge:${kind === 'spire' ? level : kind === 'stack' ? 1000 + hugeStackHeight(level) : 2000 + primeIndex(level)}:${v}`;
+    lastAsked.set(key, ++asks);
+    let m = models.get(key);
+    if (!m) {
+      evict();
+      models.set(key, (m = buildHuge(level, v)));
+    }
     return m;
   }
-  return variantModel(pickd.variant, pickd.build, classForLevel(level));
+  return variantModel(pickd.variant, pickd.build, classForLevel(level), variationOf(id));
 }
 
 /** The height a huge thing stands, for the garage's framing. */
