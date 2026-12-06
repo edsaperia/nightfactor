@@ -139,7 +139,8 @@ async function main() {
       z.update = (d, a) => orig(d + lift, a);
       // Far up the strip a fresh range is made over many frames, hidden until whole: made whole here first,
       // the clock held, so every scene rides the same frames.
-      for (let i = 0; i < 2000 && !z.mesh.visible; i++) z.update(window.battlebike.state.dist, 1);
+      z.update(window.battlebike.state.dist, 1);
+      for (let i = 0; i < 4000 && !z.mesh.visible; i++) z.update(window.battlebike.state.dist, 1);
       // The loading screen (its fade runs on the real clock) and the HUD out of the way: the range alone.
       const l = document.getElementById('loader');
       if (l) l.style.display = 'none';
