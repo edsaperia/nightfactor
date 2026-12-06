@@ -2,17 +2,39 @@
  * Wipeouts. When a bike is destroyed (one of yours, or an enemy rider) its
  * model is handed over here, where it goes down on its side and slides to a
  * stop in a shower of sparks while the rest of the road carries on.
+ *
+ * It stays on top of the road the whole time (Ed, 2026-12-06: "wipeout bike clips into the floor"):
+ * however it is turned, it is lifted by as far as its lowest point (a footrest, a fairing, the
+ * rider's helmet when it is upside down) reaches below its middle, measured from the road under it,
+ * and it lies along the road's slope on a ramp between levels (wreckRest.ts).
  */
 import * as THREE from 'three';
 import type { Bike } from './bike';
 import type { Bursts } from './bursts';
+import { hullPoints, lowestPoint } from './wreckRest';
 
 const SPARKS = new THREE.Color(1.0, 0.62, 0.2);
+/** how far a wreck reaches along the road from its middle, metres (a bike and rider, turned any way) */
+const REACH = 1.3;
+
+/**
+ * The road a wreck at `d` rests on: its height and slope. Where a broken deck's edge is within reach
+ * (the road steps down by more than half a metre), it rests level on the higher side until all of it
+ * is past the edge, then falls.
+ */
+function ground(lift: (d: number) => number, d: number): { height: number; slope: number } {
+  const back = lift(d - REACH);
+  const mid = lift(d);
+  const front = lift(d + REACH);
+  if (Math.abs(mid - back) > 0.5 || Math.abs(front - mid) > 0.5) return { height: Math.max(back, mid, front), slope: 0 };
+  return { height: mid, slope: (lift(d + 1) - lift(d - 1)) / 2 };
+}
 
 interface Wreck {
   bike: Bike;
   holder: THREE.Group;
   x: number;
+  /** how high its lowest point is above the road */
   y: number;
   /** distance along the road */
   d: number;
@@ -24,6 +46,10 @@ interface Wreck {
   rollV: number;
   yaw: number;
   yawV: number;
+  /** nose up or down, following the road's slope */
+  pitch: number;
+  /** the model's outermost points, in the holder's space (wreckRest.ts) */
+  points: Float32Array;
   age: number;
   sparkIn: number;
 }
@@ -34,6 +60,7 @@ export class Wrecks {
 
   /**
    * Send a bike sliding.
+   * @param y  how high it is above the road under it (in the air off a ramp, say)
    * @param d  where it is along the road
    * @param vd how fast it was going
    * @param side which way it goes over: -1 left, 1 right
@@ -43,8 +70,11 @@ export class Wrecks {
     bike.group.removeFromParent();
     holder.add(bike.group);
     this.group.add(holder);
+    const points = hullPoints(holder);
+    // Hidden until it is first placed (it may be made after this frame's update, and would be drawn unplaced).
+    holder.visible = false;
     this.live.push({
-      bike, holder, x, y, d, vd, vx: vx + side * (2 + Math.random() * 3), vy: 2 + Math.random() * 2.5,
+      bike, holder, x, y: Math.max(0, y), d, vd, pitch: 0, points, vx: vx + side * (2 + Math.random() * 3), vy: 2 + Math.random() * 2.5,
       roll: 0, rollV: -side * (5 + vd * 0.1), yaw: 0, yawV: side * (1 + Math.random() * 3.5),
       age: 0, sparkIn: 0,
     });
@@ -68,7 +98,12 @@ export class Wrecks {
       w.age += dt;
       // Friction: hard at first, easing as it slows.
       w.vd = Math.max(0, w.vd - (16 + w.vd * 0.35) * dt);
+      const before = ground(lift, w.d).height;
       w.d += w.vd * dt;
+      // Off the edge of a broken deck the road drops away from under it: it falls rather than jumping down.
+      const under = ground(lift, w.d);
+      const step = before - under.height;
+      if (step > 0.5) w.y += step;
       w.vx *= Math.exp(-dt * 1.8);
       w.x += w.vx * dt;
       w.vy -= 30 * dt;
@@ -88,8 +123,15 @@ export class Wrecks {
       w.yawV *= Math.exp(-dt * 1.4);
       w.yaw += w.yawV * dt * moving;
 
-      w.holder.position.set(w.x, w.y + lift(w.d) + Math.abs(Math.sin(w.roll)) * 0.28, -(w.d - dist));
-      w.holder.rotation.set(0, w.yaw, w.roll);
+      // On a ramp between levels it lies along the slope. (Exactly along it: then the way down, seen
+      // from the wreck, is across its length, where its lowest point is found exactly; wreckRest.ts.)
+      const slope = under.slope;
+      w.pitch = Math.atan(slope);
+      w.holder.rotation.set(w.pitch, w.yaw, w.roll);
+      // Lifted by as far as its lowest point, turned as it is now, reaches below its middle.
+      const low = lowestPoint(w.points, w.holder.quaternion, slope);
+      w.holder.position.set(w.x, under.height + w.y - low, -(w.d - dist));
+      w.holder.visible = true;
       for (let k = 0; k < 2; k++) w.bike.wheels[k].rotation.z -= (w.vd * dt) / w.bike.wheelRadii[k];
 
       w.sparkIn -= dt;
