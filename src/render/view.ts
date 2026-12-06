@@ -9,7 +9,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { FlarePass, makeLensPass } from './lens';
-import { roadView, type AuxRoad, type Obstacle, type SimEvent, type SimState } from '../sim/sim';
+import { roadView, type AuxRoad, type Obstacle, type RoadSegment, type SimEvent, type SimState } from '../sim/sim';
 import { Wrecks } from './wrecks';
 import type { Tuning } from '../sim/tuning';
 import { bikeDetail, generateBike, makeBikeEnvironment, setBikeEnvironment, type Bike, type RiderPose } from './bike';
@@ -23,6 +23,10 @@ import { bend, BEND_START, installBend, updateBend } from './bend';
 import { makeLabel } from './labels';
 import { Trail } from './trail';
 import { LEVEL_HEIGHT, makeGlowTexture, makeGroundGlow, NO_REFLECT, roadElevation, sideRoadElevation, World } from './world';
+import { rideElevation } from './elevation';
+import { DROP, DropPlanner, farSide, laneJag, NO_DROPS, type DropPlan, type Drops } from './drops';
+import { BrokenDecks, type DropPlace } from './brokenDeck';
+import { joinDrift } from './world';
 import { CameraDirector, cinematic } from './director';
 
 export const look = {
@@ -78,6 +82,11 @@ export const look = {
    * closer together and brighter as it nears, with a pulse running toward it. 0 = none.
    */
   rampRunup: 1,
+  /**
+   * Broken decks (src/render/drops.ts): how many of the roads coming down a level end in a collapsed
+   * edge the bikes fall from, as a share of the usual. 0 = none, and the picture is exactly as before them.
+   */
+  drops: 1,
   /** for looking at the rare rider poses: 'pipe' or 'fist' makes every rider do it */
   forcePose: '',
   /**
@@ -224,6 +233,11 @@ interface Slot {
   lag: number;
   /** how far it leans into its own sideways movement */
   lean: number;
+  /** off a broken deck: how high it was above the road last frame, and seconds since it landed (-1: not landing) */
+  above?: number;
+  landT?: number;
+  /** how far it is drawn above (or below) the lead bike's height, metres: off a broken deck the lanes fall in turn */
+  fallY?: number;
 }
 
 /** One bike of a lane's pack. */
@@ -358,6 +372,16 @@ export class View {
   private lift: (d: number) => number = () => 0;
   /** how steeply the road is climbing under the bikes (rise over run) */
   private slope = 0;
+  /** the slope the camera follows: eased through a fall off a broken deck, otherwise the slope itself */
+  private camSlope = 0;
+  /** broken decks: which roads coming down a level end in one, the ones in play, and their drawing */
+  private dropPlanner = new DropPlanner();
+  private drops: Drops = NO_DROPS;
+  private brokenDecks: BrokenDecks;
+  /** metres the lead bike has fallen off the broken deck it is going over (0 = none), for the camera director */
+  private fallen = 0;
+  /** the height of the road under the lead bike relative to it (below it in a fall), for the reflection */
+  private mirrorY = 0;
   /** beams of light linking neighbouring bikes of a formation */
   private tethers: THREE.Mesh[] = [];
   /** the sky light and ground bounce, in the palette's colours */
@@ -423,7 +447,9 @@ export class View {
     this.walls = new Walls(this.glowTex, this.t.laneWidth);
     this.runups = new RunUps(this.t.laneWidth);
     this.bursts = new Bursts(this.glowTex);
+    this.brokenDecks = new BrokenDecks(this.t.laneWidth);
     this.scene.add(this.obstacles.group, this.ramps.group, this.walls.group, this.runups.group, this.bursts.group, this.wrecks.group);
+    this.scene.add(this.brokenDecks.group);
     this.scene.add(this.headBeam, this.headBeam.target, this.tailGlow);
     this.beamPool = makeGroundGlow(this.glowTex, 0xfff0d8, 5, 16, 0.1);
     this.scene.add(this.beamPool);
@@ -480,6 +506,20 @@ export class View {
     this.camSwayA = this.camSwayB = this.camTurn = 0;
     this.pull = null;
     this.director.reset();
+    this.dropPlanner.reset();
+    this.drops = NO_DROPS;
+    this.fallen = 0;
+    this.mirrorY = 0;
+  }
+
+  /** ?drop=near: the next road coming down a level is a broken deck if a fair one fits at all. */
+  forceDrop(): void {
+    this.dropPlanner.forceNext = true;
+  }
+
+  /** How many broken decks have been planned this run (debug readout). */
+  get dropCount(): number {
+    return this.dropPlanner.count;
   }
 
   /** Sky, fog and light in the live palette's colours, and the bikes in their primes' (when the colours have moved). */
@@ -536,8 +576,9 @@ export class View {
       wet.uWet.value = 0;
       return;
     }
-    // Reflect the camera through the road surface (y = 0), keeping it right-handed.
+    // Reflect the camera through the road surface (y = 0, or the road below in a fall off a broken deck), keeping it right-handed.
     const flipY = new THREE.Matrix4().makeScale(1, -1, 1);
+    if (this.mirrorY !== 0) flipY.elements[13] = 2 * this.mirrorY;
     this.camera.updateMatrixWorld();
     this.mirrorCam.matrix.copy(flipY).multiply(this.camera.matrixWorld).multiply(flipY);
     this.mirrorCam.projectionMatrix.copy(this.camera.projectionMatrix);
@@ -720,6 +761,61 @@ export class View {
     this.spareRoots.push({ root: slot.root, label: slot.label, under: slot.under });
   }
 
+  /** Whether the road as drawn takes the branch that comes down at the fork at `forkD`. */
+  private onDrop(road: readonly RoadSegment[], forkD: number): boolean {
+    const k = road.findIndex((r) => r.d === forkD);
+    return k >= 0 && (k === 0 || road[k].level < road[k - 1].level);
+  }
+
+  /** Metres the lead bike has fallen off the broken deck it is going over, until a little after it lands; 0 otherwise. */
+  private fallenNow(roads: { road: RoadSegment[]; aux: AuxRoad[] }, dist: number, leadLane: number): number {
+    for (const [forkD, p] of this.drops) {
+      const edge = p.edge + laneJag(leadLane, forkD) * DROP.skew;
+      if (p.morph < 1 || dist < edge || dist > edge + p.length + 90 || !this.onDrop(roads.road, forkD)) continue;
+      return Math.max(0, roadElevation(roads.road, p.edge - 0.01, roads.aux, this.drops) - this.elevation);
+    }
+    return 0;
+  }
+
+  /** Where to draw the broken deck in view (the nearest ahead), relative to the bikes. */
+  private placeDrop(roads: { road: RoadSegment[]; aux: AuxRoad[] }, dist: number): DropPlace | null {
+    let best: [number, DropPlan] | null = null;
+    for (const [forkD, p] of this.drops) {
+      if (p.edge < dist - 90 || p.edge > dist + 470 || p.left === undefined || p.right === undefined) continue;
+      if (!best || p.edge < best[1].edge) best = [forkD, p];
+    }
+    if (!best) return null;
+    const [forkD, p] = best;
+    const left = p.left!;
+    const right = p.right!;
+    // On your road, or the branch you are not lined up for (which may be bending away).
+    let x = this.laneToX((left + right) / 2);
+    let deck: number;
+    const split = roads.aux.find((a) => a.kind === 'split' && a.d === forkD && a.level < a.fromLevel);
+    if (split && !this.onDrop(roads.road, forkD)) {
+      const away = this.world.awayShift(split, p.edge);
+      if (away === null) return null;
+      x += away;
+      deck = sideRoadElevation(split, p.edge - 0.01, this.drops);
+    } else deck = roadElevation(roads.road, p.edge - 0.01, roads.aux, this.drops);
+    // The far side of the span: the joining road on the deck's level, where it runs over the branch that drops.
+    let far: DropPlace['far'] = null;
+    const join = roads.aux.find((a) => a.kind === 'join' && a.fork?.d === forkD && a.level === a.fork.level && a.left <= right + 0.5 && a.right >= left - 0.5);
+    if (join) {
+      const D = farSide(p);
+      const away = this.world.awayShift(join, D);
+      if (away !== null) {
+        far = {
+          x: this.laneToX((join.left + join.right) / 2) + joinDrift(join.d - D) * join.side + away,
+          y: sideRoadElevation(join, D, this.drops) - this.elevation,
+          z: -(D - dist),
+          width: (join.right - join.left + 1) * this.t.laneWidth + 1.4,
+        };
+      }
+    }
+    return { forkD, plan: p, left, right, x, y: deck - this.elevation, z: -(p.edge - dist), far };
+  }
+
   /**
    * Where an obstacle is drawn: across the road, and up in the air if it is on a side road climbing away.
    * On the branch you did not take it goes where that branch bends away, and out of sight with it.
@@ -729,7 +825,7 @@ export class View {
     for (const a of this.sideRoads) {
       if (a.kind !== 'split' || o.d < a.d - 1 || o.lane < a.left - 0.5 || o.lane > a.right + 0.5) continue;
       const away = this.world.awayShift(a, o.d);
-      return { x: x + (away ?? 0), y: sideRoadElevation(a, o.d) - this.elevation, hidden: away === null };
+      return { x: x + (away ?? 0), y: sideRoadElevation(a, o.d, this.drops) - this.elevation, hidden: away === null };
     }
     return { x, y: this.lift(o.d) };
   };
@@ -1213,13 +1309,26 @@ export class View {
 
     const roads = roadView(state);
     this.sideRoads = roads.aux;
-    this.elevation = roadElevation(roads.road, dist, roads.aux);
-    this.lift = (d) => roadElevation(roads.road, d, roads.aux) - this.elevation;
-    this.slope = (this.lift(dist + 3) - this.lift(dist - 3)) / 6;
+    const drops = (this.drops = this.dropPlanner.update(state, this.t, look.drops, dt));
+    if (drops.size) {
+      // Off a broken deck the bikes fall in an arc: everything is drawn relative to the lead bike's height.
+      const ride = (d: number) => rideElevation(roads.road, d, roads.aux, drops, (f) => laneJag(leadLane, f));
+      this.elevation = ride(dist);
+      this.lift = (d) => roadElevation(roads.road, d, roads.aux, drops) - this.elevation;
+      this.slope = (ride(dist + 3) - ride(dist - 3)) / 6;
+      this.mirrorY = this.lift(dist);
+    } else {
+      this.elevation = roadElevation(roads.road, dist, roads.aux);
+      this.lift = (d) => roadElevation(roads.road, d, roads.aux) - this.elevation;
+      this.slope = (this.lift(dist + 3) - this.lift(dist - 3)) / 6;
+      this.mirrorY = 0;
+    }
     this.world.uneven.uUneven.value = look.uneven;
     this.obstacles.hazard = look.hazard;
     this.paintScene();
-    this.world.update(dist, roads);
+    if (drops.size) this.world.update(dist, roads, drops, this.elevation);
+    else this.world.update(dist, roads);
+    this.brokenDecks.update(drops.size ? this.placeDrop(roads, dist) : null, dt);
     updateBend(dist, look.bend);
     this.obstacles.update(
       state.offRoad.length ? [...state.obstacles, ...state.offRoad] : state.obstacles,
@@ -1260,6 +1369,8 @@ export class View {
     const streak = alive ? look.trailLength * (0.5 + state.speed / this.t.maxSpeed) : 0.01;
 
     const pitch = Math.atan(this.slope);
+    // How far the lead bike is above the road under it: more than nothing only in a fall off a broken deck.
+    const leadAbove = drops.size ? Math.max(0, -this.mirrorY) : 0;
     let left = Infinity;
     let right = -Infinity;
     let leadSlot: Slot | undefined;
@@ -1300,6 +1411,40 @@ export class View {
         slot.drift = drift;
         slot.x = leadX + state.facing * i * this.t.laneWidth + slot.settle + drift + slot.lag;
       } else slot.lean += (0 - slot.lean) * Math.min(1, dt * 14);
+      // Off a broken deck each lane leaves the ragged edge at its own place, falls in an arc, and lands
+      // hard: down on its suspension and back, in a shower of sparks.
+      let fallY = 0;
+      let fallPitch = 0;
+      let above = 0;
+      if (drops.size) {
+        const lane = slot.x / this.t.laneWidth + this.roadCentre;
+        const jag = (f: number) => laneJag(lane, f);
+        const h = rideElevation(roads.road, dist, roads.aux, drops, jag);
+        above = Math.max(0, h - roadElevation(roads.road, dist, roads.aux, drops));
+        fallY = h - this.elevation;
+        // Nose down with the arc, never as steep as the path itself.
+        fallPitch = above > 0.05 ? Math.atan(rideElevation(roads.road, dist + 1, roads.aux, drops, jag) - h) * 0.55 : leadAbove > 0.05 ? 0 : pitch;
+        if ((slot.above ?? 0) > 0.3 && above <= 0.05 && alive) {
+          slot.landT = 0;
+          this.bursts.debris(slot.x, 0.15, dist, SPARK, 28, state.speed * 0.5, 0.06);
+          this.bursts.debris(slot.x, 0.3, dist, WRECKAGE, 10, state.speed * 0.35, 0.12);
+          this.bursts.ring(slot.x, dist, SPARK, 6, 0.35);
+          if (i === 0) {
+            this.shake = Math.max(this.shake, 0.95);
+            this.fovKick = Math.max(this.fovKick, 4);
+          }
+        }
+        if ((slot.landT ?? -1) >= 0) {
+          const t = (slot.landT = slot.landT! + dt);
+          if (t > 1.2) slot.landT = -1;
+          else {
+            fallY -= 0.34 * Math.exp(-5 * t) * Math.sin(17 * t);
+            fallPitch += 0.09 * Math.exp(-5 * t) * Math.sin(17 * t + 0.6);
+          }
+        }
+      }
+      slot.above = above;
+      slot.fallY = fallY;
       // A new bike rides up from behind into its place.
       slot.pop = Math.min(1, slot.pop + dt / ARRIVE_TIME);
       const back = (1 - slot.pop) * (1 - slot.pop) * ARRIVE_FROM;
@@ -1327,16 +1472,21 @@ export class View {
       const underMat = slot.under.material as THREE.MeshBasicMaterial;
       if (slot.jumped) underMat.color.copy(live.ramp.color).multiplyScalar(0.55 + 0.25 * Math.sin(this.time * 6 + slot.phase));
       else this.beamColor(underMat.color, slot.color).multiplyScalar(0.4);
-      slot.air = air;
-      slot.root.position.set(slot.x, air, back);
+      if (drops.size) {
+        slot.air = air + fallY;
+        slot.root.position.set(slot.x, air + fallY, back);
+      } else {
+        slot.air = air;
+        slot.root.position.set(slot.x, air, back);
+      }
       slot.root.scale.setScalar(1);
       // Nose up on a climb, down on a descent.
-      slot.root.rotation.set(pitch + airPitch, (slot.lean + driftLean) * 0.35, slot.lean + driftLean);
+      slot.root.rotation.set((drops.size ? fallPitch : pitch) + airPitch, (slot.lean + driftLean) * 0.35, slot.lean + driftLean);
       slot.label.visible = false;
       const depth = this.ridePack(slot, state.speed, dt, dist, back, streak, alive);
       deepest = Math.max(deepest, depth);
-      slot.under.visible = true;
-      slot.under.position.set(slot.x, 0.03, back + depth / 2);
+      slot.under.visible = above < 0.4;
+      slot.under.position.set(slot.x, drops.size ? 0.03 + fallY - above : 0.03, back + depth / 2);
       slot.under.scale.set(slot.power > 1 ? 1.5 : 1, 1 + depth / 4, 1);
       // The camera and the headlight follow the lanes, not each bike's wander or late start, so those show.
       left = Math.min(left, slot.x - slot.drift - slot.lag);
@@ -1384,7 +1534,7 @@ export class View {
       }
       const gap = Math.abs(b.x - a.x);
       tether.visible = true;
-      tether.position.set((a.x + b.x) / 2, 0.62, 0.15);
+      tether.position.set((a.x + b.x) / 2, drops.size ? 0.62 + ((a.fallY ?? 0) + (b.fallY ?? 0)) / 2 : 0.62, 0.15);
       tether.scale.set(gap * 1.5, 0.3 + 0.06 * Math.sin(this.time * 14 + i * 2), 1);
       const beam = (tether.material as THREE.MeshBasicMaterial).color;
       if (live.accentWeight >= 1) beam.copy(live.accent.color);
@@ -1406,7 +1556,7 @@ export class View {
     this.headBeam.intensity = alive ? 340 + span * 40 : 110;
     this.beamPool.position.set(centre, 0.035, head.z - 9);
     this.beamPool.scale.x = 1 + span / 5;
-    this.beamPool.visible = alive;
+    this.beamPool.visible = alive && leadAbove < 0.4;
     this.tailGlow.position.set(centre, 0.8, 1.6);
     if (leadSlot) this.tailGlow.color.copy(leadSlot.color);
 
@@ -1445,20 +1595,25 @@ export class View {
     // After a wipeout the camera drifts up and round to look at the wreckage.
     this.swing += ((alive ? 0 : 1) - this.swing) * Math.min(1, dt * 1.6);
     const sw = this.swing;
+    // Through a fall off a broken deck the camera eases into the dive and back out of it, rather than snapping on landing.
+    if (drops.size) this.camSlope += (this.slope - this.camSlope) * Math.min(1, dt * 4);
+    else this.camSlope = this.slope;
+    const camSlope = this.camSlope;
     // On a ramp the camera sits back down the slope and looks up it (or the reverse).
-    const camPos = this.camPos.set(this.camX + sx + sw * 4.5, camY + sy + sw * 1.6 - this.slope * camZ, camZ - sw * 2.5);
+    const camPos = this.camPos.set(this.camX + sx + sw * 4.5, camY + sy + sw * 1.6 - camSlope * camZ, camZ - sw * 2.5);
     // Nearly straight down the road: turning or tilting with every lane change would swing the whole city.
     const aim = this.camAim.set(
       this.camX + this.camTurn - sw * 1.5,
-      THREE.MathUtils.lerp(1.3, 1.7, tall) * (1 - sw * 0.6) + this.slope * 16 * (1 - sw),
+      THREE.MathUtils.lerp(1.3, 1.7, tall) * (1 - sw * 0.6) + camSlope * 16 * (1 - sw),
       THREE.MathUtils.lerp(-16, -3, sw),
     );
     this.fovKick = Math.max(0, this.fovKick - dt * 6);
     let fov = THREE.MathUtils.lerp(68, 84, tall) + speedK * 14 + this.fovKick;
     // The camera director's moods and moves, added to the rig above. At 0 nothing is added.
     const fork = roads.fork;
+    this.fallen = drops.size ? this.fallenNow(roads, dist, leadLane) : 0;
     const k = this.director.update(state, {
-      elevation: this.elevation, levelHeight: LEVEL_HEIGHT, slope: this.slope, speedK, camX: this.camX, dist, alive,
+      elevation: this.elevation, levelHeight: LEVEL_HEIGHT, slope: camSlope, speedK, camX: this.camX, dist, alive, fallen: this.fallen,
       goreX: fork ? (fork.boundary + 0.5 - this.roadCentre) * this.t.laneWidth : null,
     }, dt);
     const amount = THREE.MathUtils.clamp(cinematic.amount, 0, 1);

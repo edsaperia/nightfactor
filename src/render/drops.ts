@@ -42,6 +42,9 @@ export interface DropPlan {
   length: number;
   /** 0 = still drawn as the ramp it was, 1 = the broken deck */
   morph: number;
+  /** the lanes of the branch that comes down (for the drawing) */
+  left?: number;
+  right?: number;
 }
 
 /** The drops in play, by the distance of the fork whose branch they break. */
@@ -231,7 +234,7 @@ export class DropPlanner {
     if (forced) this.forceNext = false;
     if (plan) {
       // Far off it eases in from the ramp it was drawn as; close by (only ever when forced) it is simply there.
-      this.plans.set(f.d, { ...plan, morph: plan.edge - s.dist > 150 ? 0 : 1 });
+      this.plans.set(f.d, { ...plan, left: branch.left, right: branch.right, morph: plan.edge - s.dist > 150 ? 0 : 1 });
       this.count++;
     }
     return this.plans;

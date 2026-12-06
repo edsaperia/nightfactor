@@ -86,6 +86,13 @@ export const cinematic = {
   /** at the height of the crane-up at the top of a climb */
   crane: rig(4.0, 2.4, 0, -0.9, 0, 5, 0),
   craneTime: 2.4,
+  /**
+   * Off a broken deck (src/render/drops.ts): the camera holds back up at the edge as the bikes drop
+   * away, then follows them down. How readily it follows (per second; lower holds back longer), and
+   * the most it lags behind them, metres.
+   */
+  dropFollow: 2.4,
+  dropHoldMax: 7,
   /** at the height of the punch-in on the biggest smash */
   punch: rig(-0.3, -1.6, 0, 0, 0, -6, 0),
   /** the wipeout: how fast the camera circles the wreck (radians a second), and the letterbox's height (share of the screen, each bar) */
@@ -166,6 +173,8 @@ export interface Situation {
   /** the interpolated distance travelled */
   dist: number;
   alive: boolean;
+  /** metres the lead bike has fallen off a broken deck so far, until a little after it lands (0 = none) */
+  fallen?: number;
 }
 
 export class CameraDirector {
@@ -183,6 +192,9 @@ export class CameraDirector {
   private slopePeak = 0;
   private punchK = 0;
   private punchTarget = 0;
+  /** off a broken deck: how far the camera has followed the bikes down, and whether this fall gets the move */
+  private fallCam = 0;
+  private dropMove = false;
   /** nothing close ahead of the formation: big moves may start or grow */
   private clear = true;
   private wipeT = -1;
@@ -204,6 +216,7 @@ export class CameraDirector {
   get moves(): Record<string, number> {
     return {
       fork: this.forkK, bank: this.bank, crane: this.craneK(), punch: this.punchK, clear: this.clear ? 1 : 0, letterbox: this.bars,
+      drop: this.dropHold,
     };
   }
 
@@ -221,6 +234,8 @@ export class CameraDirector {
     this.slopePeak = 0;
     this.punchK = 0;
     this.punchTarget = 0;
+    this.fallCam = 0;
+    this.dropMove = false;
     this.clear = true;
     this.wipeT = -1;
     this.jumpT = -1;
@@ -254,6 +269,12 @@ export class CameraDirector {
       } else if (e.type === 'crash') this.wipeT = 0;
     }
   }
+
+  /** metres the camera is holding back above the bikes as they fall off a broken deck */
+  private get dropHold(): number {
+    return this.dropMove ? Math.max(0, (this.fallenNow ?? 0) - this.fallCam) : 0;
+  }
+  private fallenNow = 0;
 
   /** how strongly the crane-up is playing, 0..1 (the lens pulls focus out to the city with it) */
   get crane(): number {
@@ -351,6 +372,21 @@ export class CameraDirector {
       if (this.punchK >= this.punchTarget - 0.02) this.punchTarget = 0;
     } else this.punchK *= Math.exp(-dt * 4);
 
+    // --- Off a broken deck: hold back up at the edge as the bikes drop away, then follow them down.
+    // A big move: it starts only if the road ahead is clear as the fall begins (the drop is only ever
+    // planned where it is), and once started it plays out, so the camera never jerks mid-fall.
+    const fallen = s.fallen ?? 0;
+    this.fallenNow = fallen;
+    if (fallen <= 0) {
+      this.fallCam = 0;
+      this.dropMove = false;
+    } else {
+      if (this.fallCam === 0 && !this.dropMove) this.dropMove = this.clear && s.alive;
+      this.fallCam += (fallen - this.fallCam) * Math.min(1, dt * c.dropFollow);
+      if (fallen - this.fallCam > c.dropHoldMax) this.fallCam = fallen - c.dropHoldMax;
+    }
+    const hold = this.dropHold;
+
     // --- Wipeout: letterbox bars slide in, and the camera circles the wreck ------------
     if (this.wipeT >= 0) this.wipeT += dt;
     const wiped = this.wipeT >= 0 && !s.alive;
@@ -373,6 +409,10 @@ export class CameraDirector {
     o.fov = sum('fov');
     o.roll = (sum('tilt') + this.bank * c.forkBank) * (Math.PI / 180);
     o.orbit = wiped ? c.orbitSpeed * this.wipeT : 0;
+    // Held back up at the edge: higher than the rig and a little further back, looking down at the bikes.
+    o.y += hold;
+    o.z += hold * 0.3;
+    o.aimY -= hold * 0.8;
     o.letterbox = this.bars;
     // A jump: rise with the bikes and come down with them.
     if (this.jumpT >= 0) {

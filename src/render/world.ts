@@ -14,6 +14,7 @@ import { OKLAB_GLSL } from './remap';
 import { City } from './city';
 import { Batch, meshesUnder } from './batch';
 import { RAMP_LENGTH, RAMP_START, roadElevation, sideRoadElevation } from './elevation';
+import { DROP, farSide, NO_DROPS, type DropPlan, type Drops } from './drops';
 import { AWAY_CLEAR, awayDistance, awayGone, awayShare, AWAY_START } from './curveAway';
 import { itemHash, itemSigned, lampGlow, lampLook, MARKING_GLSL, NEON_GLSL, placeRecycled } from './uneven';
 
@@ -99,6 +100,11 @@ const SEAM_TAPER = 36;
 const JOIN_OPEN = 100;
 
 export { LEVEL_HEIGHT, roadElevation, sideRoadElevation } from './elevation';
+
+/** Whether a joining road on a broken deck's level runs over the branch that drops (it then starts beyond the landing). */
+function overDrop(a: AuxRoad, p: DropPlan): boolean {
+  return p.left !== undefined && p.right !== undefined && a.left <= p.right + 0.5 && a.right >= p.left - 0.5;
+}
 
 /** How far out to the side a merging road still is, x metres before it joins yours. */
 export function joinDrift(x: number): number {
@@ -1012,8 +1018,8 @@ export class World {
   }
 
   /** The street furniture's height D metres along (relative to the bikes), gliding between a fork's branches. */
-  private furnitureLift(view: { road: readonly RoadSegment[]; aux: readonly AuxRoad[]; fork: Fork | null }, here: number, now: number): (D: number) => number {
-    const lift = (D: number) => roadElevation(view.road, D, view.aux) - here;
+  private furnitureLift(view: { road: readonly RoadSegment[]; aux: readonly AuxRoad[]; fork: Fork | null }, here: number, now: number, drops: Drops): (D: number) => number {
+    const lift = (D: number) => roadElevation(view.road, D, view.aux, drops) - here;
     const dt = this.lastUpdate < 0 ? 0 : Math.min(0.1, Math.max(0, now - this.lastUpdate));
     this.lastUpdate = now;
     let g = this.furniture;
@@ -1041,7 +1047,7 @@ export class World {
     const f = fork;
     return (D: number) => {
       if (D <= f.d) return lift(D);
-      return roadElevation(onLeft, D, view.aux) * (1 - w) + roadElevation(onRight, D, view.aux) * w - here;
+      return roadElevation(onLeft, D, view.aux, drops) * (1 - w) + roadElevation(onRight, D, view.aux, drops) * w - here;
     };
   }
 
@@ -1049,7 +1055,7 @@ export class World {
    * Everything is drawn relative to the bikes, which stay at height zero: when
    * your road climbs, the ground and the other roads sink away beneath it.
    */
-  update(dist: number, view: { road: readonly RoadSegment[]; aux: readonly AuxRoad[]; fork: Fork | null }): void {
+  update(dist: number, view: { road: readonly RoadSegment[]; aux: readonly AuxRoad[]; fork: Fork | null }, drops: Drops = NO_DROPS, ride?: number): void {
     // The palette: colours that follow it, and the sky blending from one palette's into the next.
     this.tints.update();
     const blend = paletteBlend();
@@ -1060,10 +1066,19 @@ export class World {
     this.skyMesh.material = mat;
     this.skyMix.tSkyB.value = skies.get(blend.to.id)!;
     this.skyMix.uSkyW.value = blending ? blend.w : 0;
-    const here = roadElevation(view.road, dist, view.aux);
-    const lift = (D: number) => roadElevation(view.road, D, view.aux) - here;
+    // Everything is drawn relative to the bikes: on the road, or falling off a broken deck (`ride`).
+    const here = ride ?? roadElevation(view.road, dist, view.aux, drops);
+    const lift = (D: number) => roadElevation(view.road, D, view.aux, drops) - here;
     const now = performance.now() / 1000;
-    const standLift = this.furnitureLift(view, here, now);
+    const standLift = this.furnitureLift(view, here, now, drops);
+    // A broken deck's edge leaves a gap in the street lights and the gantries (see drops.ts).
+    const edges: number[] = [];
+    for (const [key, p] of drops) {
+      // Only where your road is the one that drops (lined up for the other branch, your lamps stand).
+      const k = view.road.findIndex((r) => r.d === key);
+      if (p.morph > 0 && k >= 0 && (k === 0 || view.road[k].level < view.road[k - 1].level)) edges.push(p.edge);
+    }
+    const inGap = (D: number, before: number, after: number) => edges.some((e) => D > e - before && D < e + DROP.skew + after);
     this.planAway(view, now);
     const leaving = this.leaving;
     // The road you are on, changing width where it forks and merges, and climbing or dropping on ramps.
@@ -1108,6 +1123,11 @@ export class World {
         // A joining road on the level the road arrived at its fork begins only where the ramp branch has left
         // that level: before then that level is taken by your road, and its barrier would stand in your lanes.
         if (a.kind === 'join' && a.fork && a.level === a.fork.level && D < a.fork.d + RAMP_START + RAMP_LENGTH / 2) return null;
+        // Over a broken deck it begins only beyond the landing, as the far side of the collapsed span.
+        if (a.kind === 'join' && a.fork && a.level === a.fork.level) {
+          const p = drops.get(a.fork.d);
+          if (p && p.morph > 0 && overDrop(a, p) && D < farSide(p)) return null;
+        }
         // A branch widens where its own joining road has merged into it.
         const wide = a.kind === 'split' && a.joined && D >= a.joined.d ? a.joined : a;
         // A branch parts from yours by height, then bends away and ends out of sight behind the towers; its
@@ -1118,7 +1138,7 @@ export class World {
         // Its barrier on the side nearest your road is left off while the two run together.
         const beside = a.kind === 'split' ? x < OPEN_AFTER_FORK : x < JOIN_OPEN;
         const open = beside ? (a.side < 0 ? 2 : 1) : 0;
-        return { left: wide.left, right: wide.right, rise: sideRoadElevation(a, D) - here, drift, open };
+        return { left: wide.left, right: wide.right, rise: sideRoadElevation(a, D, drops) - here, drift, open };
       });
       // Nothing of it left in view (it has bent away behind the towers): not drawn at all.
       if (!drawn) for (const m of strip.meshes) m.visible = false;
@@ -1141,7 +1161,11 @@ export class World {
       this.lamps[i].position.set(0, standLift(dist - z), z);
       const height = standLift(dist - z) + here;
       const pier = this.piers[i];
-      pier.visible = height > 1;
+      // None near a broken deck's edge: they went down with it.
+      const gone = edges.length > 0 && inGap(dist - z, 26, 10);
+      if (gone) lampBright.set(item, 0);
+      this.lamps[i].visible = !gone;
+      pier.visible = height > 1 && !gone;
       pier.position.y = -0.4;
       pier.scale.set(2.2, Math.max(0.1, height), 2.2);
     }
@@ -1165,6 +1189,7 @@ export class World {
       const { z: gz, item } = placeRecycled(i, GANTRY_SPACING, GANTRY_COUNT, dist, 40, uneven, -GANTRY_JITTER, 0, 2);
       this.gantries[i].position.set(0, standLift(dist - gz), gz);
       this.dressGantry(i, item, uneven, now);
+      if (edges.length > 0 && inGap(dist - gz, 16, 12)) this.gantries[i].visible = false;
     }
     for (let i = 0; i < this.skybridges.length; i++) {
       const { z: bz, item } = placeRecycled(i, GANTRY_SPACING, GANTRY_COUNT, dist + GANTRY_SPACING / 2, 40, uneven, -GANTRY_JITTER, 0, 3);
@@ -1172,6 +1197,7 @@ export class World {
       const bridge = this.skybridges[i];
       bridge.position.set(0, standLift(dist - bz) - itemHash(item, 31) * 2.5 * uneven, bz);
       bridge.rotation.y = itemSigned(item, 32) * 0.05 * uneven;
+      bridge.visible = !(edges.length > 0 && inGap(dist - bz, 12, 12));
     }
     this.signs.time.value = performance.now() / 1000;
     this.ground.position.y = -0.05 - here;

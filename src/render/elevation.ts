@@ -30,13 +30,13 @@ function downShare(forkD: number, D: number, drops: Drops | undefined, jag: numb
   return p.morph >= 1 ? k : ramp + (k - ramp) * p.morph;
 }
 
-function elevation(road: readonly RoadSegment[], D: number, aux: readonly AuxRoad[], drops: Drops | undefined, jag: number): number {
+function elevation(road: readonly RoadSegment[], D: number, aux: readonly AuxRoad[], drops: Drops | undefined, jag: number | ((forkD: number) => number)): number {
   const fork = aux.find((a) => a.kind === 'split' && a.d === road[0].d);
   let level = fork ? fork.fromLevel : road[0].level;
   let e = level * LEVEL_HEIGHT;
   for (const seg of road) {
     const step = seg.level - level;
-    if (step < 0 && drops?.has(seg.d)) e += step * LEVEL_HEIGHT * downShare(seg.d, D, drops, jag);
+    if (step < 0 && drops?.has(seg.d)) e += step * LEVEL_HEIGHT * downShare(seg.d, D, drops, typeof jag === 'number' ? jag : Math.max(0, jag(seg.d)));
     else if (step) e += step * LEVEL_HEIGHT * smooth(seg.d + RAMP_START, seg.d + RAMP_START + RAMP_LENGTH, D);
     level = seg.level;
   }
@@ -62,10 +62,10 @@ export function roadElevation(road: readonly RoadSegment[], D: number, aux: read
 /**
  * How high a bike rides, D metres along: on the road, except off a broken deck's edge, where it
  * falls in an arc to the road below. `jag` is how far its lane's part of the ragged edge reaches
- * past the earliest edge, 0..1 of DROP.skew (laneJag in drops.ts).
+ * past the earliest edge, 0..1 of DROP.skew (laneJag in drops.ts), or how far for the drop at a given fork.
  */
-export function rideElevation(road: readonly RoadSegment[], D: number, aux: readonly AuxRoad[], drops: Drops | undefined, jag: number): number {
-  return elevation(road, D, aux, drops, Math.max(0, jag));
+export function rideElevation(road: readonly RoadSegment[], D: number, aux: readonly AuxRoad[], drops: Drops | undefined, jag: number | ((forkD: number) => number)): number {
+  return elevation(road, D, aux, drops, typeof jag === 'number' ? Math.max(0, jag) : jag);
 }
 
 /** How high a side road is above the ground, D metres along (the branch not taken may be a broken deck too). */
