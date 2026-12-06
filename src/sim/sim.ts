@@ -1126,10 +1126,12 @@ export function placeRamp(s: SimState, lane: number, d: number, t: Tuning = defa
 /**
  * Where the next jump ramp may stand: the first distance from d that is clear of
  * every fork's approach, its branches (one of which ramps between levels) and
- * its merge. Infinity while the next fork is still to come and could be close.
+ * its merge, and more than wallRampClear from every smash wall. Infinity while
+ * the next fork is still to come and could be close.
  */
 function rampAllowedFrom(s: SimState, t: Tuning, d: number): number {
   for (const z of s.noRamp) if (d >= z.from && d <= z.to) return z.to + 1;
+  for (const w of s.walls) if (Math.abs(d - w.d) <= t.wallRampClear) return w.d + t.wallRampClear + 1;
   if (s.fork) return d < s.fork.d - t.rampForkClear ? d : Infinity;
   if (t.forks && d >= s.nextForkD - t.rampForkClear) return Infinity;
   return d;

@@ -255,18 +255,30 @@ describe('ramps need primes (Ed, 2026-12-06)', () => {
   }
 
   it('leaves seeded runs exactly as on main when switched off', () => {
-    // Recorded on main at 092f3de, before this rule (240 s, forced alive, scripted steering and swipes).
+    // Recorded on main at 092f3de, before this rule (240 s, forced alive, scripted steering and swipes):
+    // the usual tuning, and ramps every 150 to 300 m on a road with no forks and no smash walls.
     // Re-recorded on 2026-12-06 (one-long-run) when the speed began to follow the number: every row's
     // spacing and the distance ridden follow the speed, so the old recording could no longer match.
-    // Still recorded with the rule switched off, so it still pins that switching it off changes nothing else.
+    // Still recorded with the rule switched off, so it still pins that switching it off changes nothing
+    // else. (On 092f3de: 362:3236580166 / 326:1343555897, 373:4235873913 / 312:1320854330,
+    // 381:2031129450 / 319:1224091601, each at 14459.475 m.)
     const GOLDEN: Record<number, [string, string]> = {
-      3: ['299:943399001:2:6933.688', '256:2935826840:2:6965.352'],
-      1234: ['347:14597390:2:6907.527', '269:3611248188:3:7332.808'],
-      77: ['346:3806639525:2:6789.614', '286:3787172678:5:7082.148'],
+      3: ['299:943399001:2:6933.688', '269:3385187745:4:7112.288'],
+      1234: ['347:14597390:2:6907.527', '271:3856153342:5:7276.358'],
+      77: ['333:808436973:2:6813.830', '259:3802016616:2:6972.417'],
     };
+    const crowded = { ...tuning, rampMinGap: 150, rampMaxGap: 300, forks: false, rampsNeedPrimes: false };
     for (const seed of [3, 1234, 77]) {
       expect(fingerprint(seed, { ...tuning, rampsNeedPrimes: false })).toBe(GOLDEN[seed][0]);
-      expect(fingerprint(seed, { ...tuning, rampMinGap: 150, rampMaxGap: 300, forks: false, rampsNeedPrimes: false })).toBe(GOLDEN[seed][1]);
+      expect(fingerprint(seed, { ...crowded, smashWalls: false })).toBe(GOLDEN[seed][1]);
     }
+    // With smash walls as well, ramps that close together now move on past a wall rather than stand
+    // within 120 m of it (ramp-wall-clearance), so these were re-recorded then: on 092f3de they were
+    // 341:2201499507, 337:1544926765 and 344:1554997789, each run having had a ramp too close to a wall.
+    // Re-recorded again on one-long-run (the speed follows the number): on main they were
+    // 349:1542449013, 347:885452292 and 328:2095889194, at 14459.475 m.
+    expect(fingerprint(3, crowded)).toBe('269:301504135:3:7053.627');
+    expect(fingerprint(1234, crowded)).toBe('277:2138718194:2:7335.419');
+    expect(fingerprint(77, crowded)).toBe('289:4128695457:1:7000.632');
   });
 });

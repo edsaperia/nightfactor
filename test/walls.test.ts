@@ -264,7 +264,7 @@ describe('smash walls', () => {
     for (const d of wallDs) {
       for (const f of forks) expect(d < f.d - t.wallForkClear || d > f.joinD + t.wallMergeClear, `wall at ${d}, fork ${f.d}-${f.joinD}`).toBe(true);
       for (const r of ramps.values()) expect(Math.abs(d - r.d)).toBeGreaterThan(t.rampClear);
-      for (const r of ramps.values()) if (r.d < d) expect(d - r.d).toBeGreaterThan(t.wallRampClear);
+      for (const r of ramps.values()) expect(Math.abs(d - r.d), `wall at ${d}, ramp at ${r.d}`).toBeGreaterThan(t.wallRampClear);
     }
   });
 
@@ -296,8 +296,10 @@ describe('smash walls', () => {
   });
 
   it('change only the wall rows of a seeded run when switched on', () => {
-    const on = ride(21, STILL, 60 * 4);
-    const off = ride(21, { ...STILL, smashWalls: false }, 60 * 4);
+    // Without jump ramps: a ramp now moves on past a wall (ramp-wall-clearance), and the lane it
+    // clears moves with it, so with ramps on the rows near a moved ramp differ too.
+    const on = ride(21, { ...STILL, ramps: false }, 60 * 4);
+    const off = ride(21, { ...STILL, ramps: false, smashWalls: false }, 60 * 4);
     const wallRows = new Set(on.walls.map((w) => w.row));
     expect(wallRows.size).toBeGreaterThan(2);
     for (const [row, lanes] of off.rows) {
