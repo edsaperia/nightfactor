@@ -207,10 +207,15 @@ describe('river crossings over seeded runs', () => {
   }, 60000);
 
   it('is the same run after run with the same seed, and the same when the drawing starts part way', () => {
-    const a = ride(7, 30000);
-    const b = ride(7, 30000);
+    // Seed 11: with obstacle variety (2026-12-06) seed 7's road no longer reaches a crossing in 30 km.
+    // The planner reads only the road, but the road's forks and merges come from the same random
+    // numbers as the rows, so anything that changes the rows' spacing (the speed follows the number,
+    // and two-lane pieces and mixed walls change what hits you) moves them. Over 12 other seeds the
+    // count of crossings was 61 with obstacle variety and 50 without: none lost, only moved.
+    const a = ride(11, 30000);
+    const b = ride(11, 30000);
     expect(b.crossings).toEqual(a.crossings);
-    const late = ride(7, 30000, 9000);
+    const late = ride(11, 30000, 9000);
     // Every crossing still ahead when the late planner started is planned just the same.
     const ahead = a.crossings.filter((c) => c.start - RIVER.bank - RIVER.approach > 9000 + 2000);
     expect(ahead.length).toBeGreaterThan(0);

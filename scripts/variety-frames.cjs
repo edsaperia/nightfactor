@@ -27,6 +27,8 @@ const SCENES = [
   { name: 'cars-steel', query: 'score=23&palette=steel', shots: [12, 32], stand: [[-2, 32, 19], [1, 38, 17], [2, 52, 19], [-1, 62, 17], [-2, 75, 19], [1, 86, 17], [2, 100, 19], [-1, 114, 17], [1, 128, 19]] },
   { name: 'two-lane-ink', query: 'score=47&palette=ink', shots: [12, 34], stand: [[1, 34, 17, 19], [-2, 52, 37, 41], [1, 74, 11, 13], [-2, 94, 23, 29], [1, 116, 5, 5]] },
   { name: 'two-lane-steel', query: 'score=47&palette=steel', shots: [12, 34], stand: [[1, 34, 37, 43], [-2, 52, 17, 17], [1, 74, 7, 7], [-2, 94, 47, 53], [1, 116, 2, 2]] },
+  // The catalogue on a river bridge (?river=near: the near quay 250 m on, 300 m of bridge), without ?skip so the river is still ahead.
+  { name: 'bridge-ink', query: 'score=23&palette=ink&river=near', noSkip: true, shots: [380, 420], stand: [[-2, 330, 17], [1, 345, 19], [-1, 370, 23, 29], [2, 395, 17], [-2, 420, 37]] },
   { name: 'mixed-wall-ink', query: 'score=15&palette=ink&wall=mixed', shots: [20, 40], stand: [] },
   { name: 'mixed-wall-steel', query: 'score=15&palette=steel&wall=mixed', shots: [20, 40], stand: [] },
 ];
@@ -64,7 +66,7 @@ async function main() {
       await page.addInitScript(harness);
       // The loading screen waits on frames and a worker the harness cannot hold: skip it (index.html honours this).
       await page.addInitScript(() => { window.__noLoader = true; });
-      await page.goto(`http://127.0.0.1:${port}/index.html?seed=3&skip=600&quality=3&forks=0&${scene.query}`);
+      await page.goto(`http://127.0.0.1:${port}/index.html?seed=3&${scene.noSkip ? '' : 'skip=600&'}quality=3&forks=0&${scene.query}`);
       await page.waitForFunction(() => window.battlebike && window.battlebike.view);
       await page.evaluate(() => document.fonts.ready);
       await page.evaluate(() => { window.__bench.sync = () => {}; });
@@ -81,7 +83,7 @@ async function main() {
         }
         const lane0 = s.lead;
         const put = (lane, ahead, level) => {
-          const o = { id: s.nextId++, kind: KIND[level], row: -1, lane, d: s.dist + ahead, level, size: 1, passed: false, v: 0, targetV: 0, targetLane: lane, signal: 0, think: 0 };
+          const o = { id: s.nextId++, kind: KIND[level] || 'carClass', row: -1, lane, d: s.dist + ahead, level, size: 1, passed: false, v: 0, targetV: 0, targetLane: lane, signal: 0, think: 0 };
           s.obstacles.push(o);
           return o;
         };
