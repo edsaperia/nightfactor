@@ -13,7 +13,7 @@
  * number you are on, on a log scale.
  */
 import { chance, int, makeRng, rand, range, type Rng } from './rng';
-import { factorise, isPrime, nthPrime, primeCountUpTo, primeIndex, type Factor } from './primes';
+import { factorise, isPrime, MAX_SCORE, primeAbove, primeAtShare, primeIndex, type Factor } from './primes';
 import { tuning as defaultTuning, type Tuning } from './tuning';
 
 export const STEP = 1 / 60;
@@ -317,7 +317,7 @@ export type SimEvent =
   | { type: 'laneChange'; dir: -1 | 1 }
   | { type: 'edgeBump'; dir: -1 | 1 }
   | { type: 'transform'; from: number; to: number }
-  | { type: 'blocked'; reason: 'floor' | 'tooWide' }
+  | { type: 'blocked'; reason: 'floor' | 'tooWide' | 'ceiling' }
   | { type: 'smash'; prime: number; obstacle: Obstacle }
   | { type: 'hit'; prime: number; obstacle: Obstacle; score: number; lostBike: boolean }
   | { type: 'nearMiss'; obstacle: Obstacle }
@@ -348,7 +348,7 @@ export type SimEvent =
 
 export function createState(seed: number, t: Tuning = defaultTuning): SimState {
   const mid = Math.floor((t.laneCount - 1) / 2);
-  const score = Math.max(2, Math.floor(t.startScore));
+  const score = Math.min(MAX_SCORE, Math.max(2, Math.floor(t.startScore)));
   // The widest the road can ever get, centred on where it starts.
   const widest = Math.max(t.maxLanes, t.laneCount);
   const corridorLeft = -Math.floor((widest - t.laneCount) / 2);
@@ -582,6 +582,11 @@ function shiftScore(s: SimState, intent: ShiftIntent, t: Tuning, events: SimEven
     events.push({ type: 'blocked', reason: 'floor' });
     return;
   }
+  // The ceiling: past 2^53 - 1 JavaScript can no longer hold every whole number exactly.
+  if (target > MAX_SCORE) {
+    events.push({ type: 'blocked', reason: 'ceiling' });
+    return;
+  }
   const factors = factorise(target);
   if (factors.length > roadLaneCount(s)) {
     events.push({ type: 'blocked', reason: 'tooWide' });
@@ -746,8 +751,8 @@ function takeFork(s: SimState, t: Tuning, events: SimEvent[]): void {
 /** Put the score (and the best so far) back to the starting number, as at the end of the tutorial. */
 export function resetScore(s: SimState, t: Tuning): SimEvent[] {
   const from = s.score;
-  s.score = t.startScore;
-  s.peak = t.startScore;
+  s.score = Math.min(MAX_SCORE, Math.max(2, Math.floor(t.startScore)));
+  s.peak = s.score;
   s.factors = factorise(s.score);
   // A fresh start: whoever starts the run proper schedules the next ramp, not the end of a hold.
   s.rampHold = false;
@@ -1078,14 +1083,16 @@ function freeLaneBeside(s: SimState, o: Obstacle, t: Tuning): number | null {
   return null;
 }
 
-function pickLevel(s: SimState, t: Tuning): number {
-  const count = primeCountUpTo(Math.max(2, s.score));
+export function pickLevel(s: SimState, t: Tuning): number {
+  const n = Math.max(2, s.score);
   // Now and then, something bigger than you: one of the next few primes above your score.
   if (chance(s.rng, t.overLevelChance)) {
-    return nthPrime(count + Math.floor(rand(s.rng) * Math.max(1, t.overLevelReach)));
+    return primeAbove(n, Math.floor(rand(s.rng) * Math.max(1, t.overLevelReach)));
   }
+  // Exactly the prime at this share of the primes up to the score up to a million (EXACT_LEVELS);
+  // above it, the same place found from an approximation of the count of primes (primes.ts).
   const r = Math.pow(rand(s.rng), 1 / Math.max(0.05, t.levelBias));
-  return nthPrime(Math.min(count - 1, Math.floor(r * count)));
+  return primeAtShare(n, r);
 }
 
 function pickBlockedCount(s: SimState, laneCount: number): number {
@@ -1207,6 +1214,8 @@ function jumpRamps(s: SimState, t: Tuning, events: SimEvent[]): void {
     const jumped: { index: number; from: number; to: number; riders: number }[] = [];
     s.factors.forEach((b, index) => {
       if (Math.abs(lanes[index] - ramp.lane) >= 0.5 || b.air) return;
+      // At the ceiling: a bike whose +1 would take the score past MAX_SCORE rides over the ramp.
+      if (formationScore(s.factors) / Math.pow(b.p, b.e) * Math.pow(b.p + 1, b.e) > MAX_SCORE) return;
       jumped.push({ index, from: b.p, to: b.p + 1, riders: b.e });
       b.jumpedFrom ??= b.p;
       b.p += 1;
@@ -1232,7 +1241,7 @@ export function clearsWall(bikes: readonly Bike[], prime: number): boolean {
 export function wallSolution(score: number, prime: number, lanes: number, maxSwipes: number): number | null {
   for (let k = 0; k <= maxSwipes; k++) {
     for (const n of k === 0 ? [score] : [score + k, score - k]) {
-      if (n < 2) continue;
+      if (n < 2 || n > MAX_SCORE) continue;
       const f = factorise(n);
       if (f.length <= lanes && clearsWall(f, prime)) return n;
     }

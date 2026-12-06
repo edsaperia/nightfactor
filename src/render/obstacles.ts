@@ -17,7 +17,7 @@ import * as THREE from 'three';
 import { kindForLevel, OBSTACLE_SCALE, OBSTACLE_SHAPE, stackHeight, type Obstacle, type ObstacleKind } from '../sim/sim';
 import { makeRng, range } from '../sim/rng';
 import { bikeDetail, bikeEnvironment, generateBike, wornTexture, type Bike } from './bike';
-import { basePalette, live, liveColorVersion, livePrime, paletteMoved, primeTier } from './colors';
+import { basePalette, live, liveColorVersion, livePrime, paletteMoved, primeTier, SHARED_COLOUR_FROM } from './colors';
 import { withBend } from './bend';
 import { addRemap } from './remap';
 import { makeLabel, setHologram } from './labels';
@@ -511,7 +511,9 @@ float lightLevel(float b) {
   }
 
   /** The glowing accent for a prime: its palette colour, bright enough to bloom. */
-  private accent(level: number): THREE.MeshBasicMaterial {
+  private accent(prime: number): THREE.MeshBasicMaterial {
+    // Big numbers all share one colour, so one material (nothing grows with the number).
+    const level = Math.min(SHARED_COLOUR_FROM, prime);
     let m = this.accents.get(level);
     if (!m) {
       m = new THREE.MeshBasicMaterial({ color: livePrime(level).color.clone().multiplyScalar(ACCENT) });
@@ -644,6 +646,12 @@ float lightLevel(float b) {
       list.push(v.bike);
       this.spareBikes.set(v.level, list);
       v.bike = null;
+      // Keep the spares few: at huge numbers nearly every rider carries a prime never seen before.
+      while (this.spareBikes.size > 24) {
+        const [oldest, bikes] = this.spareBikes.entries().next().value as [number, Bike[]];
+        bikes.forEach((b) => b.dispose());
+        this.spareBikes.delete(oldest);
+      }
     }
     v.level = 0;
     const list = this.spare.get(v.kind) ?? [];

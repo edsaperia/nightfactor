@@ -37,6 +37,8 @@ Names for the parts of the game, literal and stable, added as they are decided. 
 - **speed feel**: how fast the bikes feel for the drawing and the music, 0 on 2 (28 m/s), 1 at 65 m/s (on 1,000), then growing gently (`speedFeel`).
 - **zeta range**: the landscape −log |ζ(σ + it)| as a mountain range in the sky behind the city; each zero on the critical line is a spire, in one file receding diagonally to the right; t advances one spire per 650 m ridden, so the file marches past (drawing only; `src/render/zeta.ts`, `src/render/zetaRange.ts`, `look.zetaRange`, `?zeta=`, PR #43).
 
+- **ceiling**: the highest score the game holds, 9,007,199,254,740,991 (2⁵³ − 1, `MAX_SCORE` in `src/sim/primes.ts`); a swipe up past it is refused (`blocked`, reason `ceiling`) and a bike whose jump would pass it rides over the ramp (PR #53).
+
 Camera (PR #14, `src/render/director.ts`):
 
 - **base rig**: the camera without the director: behind and above the bikes, following the road and keeping the formation in frame, with shake, the tilt and turn on a run across the lanes, the ramp tilt and the wipeout swing.
