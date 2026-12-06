@@ -152,44 +152,59 @@ export class Sfx {
   }
 
   /**
-   * Score change: the engine revs. Up a number, it winds up hard and holds;
-   * down a number, a quick blip of throttle and it drops down through the gears.
-   * Bigger numbers rev from a deeper note.
+   * Score change. Up a number: a deep engine winds up and holds, lumpy with its
+   * firing pulses, the filter opening as the revs rise (Ed, 2026-12-06: "deeper, like an engine").
+   * Down a number: the brakes. A tyre-and-pad squeal over a scrub of rubber, with the
+   * engine dropping away underneath ("more like brakes screeching").
+   * Bigger numbers growl a little lower.
    */
   transform(up: boolean, score: number): void {
+    if (up) this.revUp(score);
+    else this.brakes(score);
+  }
+
+  private revUp(score: number): void {
     const ctx = this.ctx;
     const t = ctx.currentTime;
-    const base = 62 + 26 / (1 + Math.log2(Math.max(2, score)) * 0.35) + (score % 5) * 3;
-    const length = up ? 0.42 : 0.38;
-    // Two slightly detuned saws and a square an octave down make the engine note.
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.Q.value = 2.5;
+    const length = 0.45;
+    // A deep fundamental, 34 to 46 Hz, a little lower for bigger numbers.
+    const base = 34 + 12 / (1 + Math.log2(Math.max(2, score)) * 0.3);
     const shaper = ctx.createWaveShaper();
     const curve = new Float32Array(256);
-    for (let i = 0; i < 256; i++) curve[i] = Math.tanh(((i / 255) * 2 - 1) * 3.2);
+    for (let i = 0; i < 256; i++) curve[i] = Math.tanh(((i / 255) * 2 - 1) * 2.6);
     shaper.curve = curve;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.Q.value = 3.5;
+    filter.frequency.setValueAtTime(220, t);
+    filter.frequency.exponentialRampToValueAtTime(1300, t + length * 0.6);
+    filter.frequency.exponentialRampToValueAtTime(950, t + length);
+    // The firing pulses: the level throbs at the engine's own rate, which climbs with the revs.
+    const pulse = ctx.createGain();
+    pulse.gain.value = 0.62;
+    const lfo = ctx.createOscillator();
+    lfo.type = 'triangle';
+    const depth = ctx.createGain();
+    depth.gain.value = 0.38;
+    lfo.connect(depth);
+    depth.connect(pulse.gain);
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, t);
-    gain.gain.linearRampToValueAtTime(0.34, t + 0.02);
-    gain.gain.setValueAtTime(0.34, t + length * 0.6);
+    gain.gain.linearRampToValueAtTime(0.42, t + 0.03);
+    gain.gain.setValueAtTime(0.42, t + length * 0.65);
     gain.gain.exponentialRampToValueAtTime(0.001, t + length);
-    const sweep = (p: AudioParam, mult: number) => {
-      if (up) {
-        p.setValueAtTime(base * mult, t);
-        p.exponentialRampToValueAtTime(base * mult * 2.6, t + length * 0.55);
-        p.exponentialRampToValueAtTime(base * mult * 2.1, t + length);
-      } else {
-        p.setValueAtTime(base * mult * 2.0, t);
-        p.exponentialRampToValueAtTime(base * mult * 2.7, t + 0.07);
-        p.exponentialRampToValueAtTime(base * mult * 1.05, t + length);
-      }
+    const rev = (p: AudioParam, mult: number) => {
+      p.setValueAtTime(base * mult, t);
+      p.exponentialRampToValueAtTime(base * mult * 2.3, t + length * 0.6);
+      p.exponentialRampToValueAtTime(base * mult * 2.0, t + length);
     };
-    for (const [type, mult, detune, level] of [['sawtooth', 1, -7, 0.6], ['sawtooth', 1, 9, 0.6], ['square', 0.5, 0, 0.5]] as const) {
+    rev(lfo.frequency, 0.5);
+    // A saw on the fundamental, a square an octave below for weight, a quiet detuned saw an octave up for grit.
+    for (const [type, mult, detune, level] of [['sawtooth', 1, 0, 0.6], ['square', 0.5, 0, 0.55], ['sawtooth', 2, 11, 0.1]] as const) {
       const osc = ctx.createOscillator();
       osc.type = type;
       osc.detune.value = detune;
-      sweep(osc.frequency, mult);
+      rev(osc.frequency, mult);
       const mix = ctx.createGain();
       mix.gain.value = level;
       osc.connect(mix);
@@ -197,14 +212,64 @@ export class Sfx {
       osc.start(t);
       osc.stop(t + length + 0.03);
     }
-    // The filter opens with the revs, so it snarls at the top.
-    filter.frequency.setValueAtTime(up ? 500 : 1900, t);
-    filter.frequency.exponentialRampToValueAtTime(up ? 2600 : 450, t + length * (up ? 0.55 : 1));
+    lfo.start(t);
+    lfo.stop(t + length + 0.03);
     shaper.connect(filter);
-    filter.connect(gain);
+    filter.connect(pulse);
+    pulse.connect(gain);
     gain.connect(this.out);
-    // Exhaust rasp over the top.
-    this.burst(length * 0.8, up ? 900 : 2200, up ? 2800 : 600, 'bandpass', 0.1, 1.5);
+    // A low intake roar under it.
+    this.burst(length * 0.85, 180, 700, 'bandpass', 0.12, 1.2);
+  }
+
+  private brakes(score: number): void {
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const length = 0.42;
+    // The squeal: two close high tones beating against each other, wobbling fast and unevenly,
+    // and sagging in pitch as the bike slows.
+    const squeal = ctx.createGain();
+    squeal.gain.setValueAtTime(0.0001, t);
+    squeal.gain.linearRampToValueAtTime(0.3, t + 0.04);
+    squeal.gain.setValueAtTime(0.3, t + length * 0.55);
+    squeal.gain.exponentialRampToValueAtTime(0.001, t + length);
+    const pitch = 2500 + (score % 7) * 60;
+    const wobble = ctx.createOscillator();
+    wobble.frequency.value = 23;
+    const wobble2 = ctx.createOscillator();
+    wobble2.frequency.value = 37;
+    for (const [mult, level] of [[1, 0.7], [1.083, 0.5], [2.01, 0.12]] as const) {
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(pitch * mult, t);
+      osc.frequency.exponentialRampToValueAtTime(pitch * mult * 0.86, t + length);
+      for (const [w, d] of [[wobble, 55], [wobble2, 30]] as const) {
+        const amt = ctx.createGain();
+        amt.gain.value = d * mult;
+        w.connect(amt);
+        amt.connect(osc.frequency);
+      }
+      const mix = ctx.createGain();
+      mix.gain.value = level;
+      osc.connect(mix);
+      mix.connect(squeal);
+      osc.start(t);
+      osc.stop(t + length + 0.03);
+    }
+    wobble.start(t);
+    wobble2.start(t);
+    wobble.stop(t + length + 0.03);
+    wobble2.stop(t + length + 0.03);
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 1200;
+    squeal.connect(hp);
+    hp.connect(this.out);
+    // Rubber scrubbing on the road.
+    this.burst(length, 1600, 700, 'bandpass', 0.4, 2.2);
+    // The engine dropping away underneath, low and quiet.
+    const base = 34 + 12 / (1 + Math.log2(Math.max(2, score)) * 0.3);
+    this.tone('sawtooth', base * 2.2, base * 1.1, length, 0.12);
   }
 
   blocked(): void {
