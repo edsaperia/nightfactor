@@ -452,7 +452,7 @@ export class View {
   private drops: Drops = NO_DROPS;
   private brokenDecks: BrokenDecks;
   /** the zeta range in the sky; made last, so everything else is made exactly as before it */
-  private zeta: ZetaRange;
+  readonly zeta: ZetaRange;
   /** the sky behind the range; made after it, so everything else is made exactly as before it */
   readonly sky: SkyDome;
   /** a lightning flash lit the haze last frame (so it is put back exactly once it has gone) */
