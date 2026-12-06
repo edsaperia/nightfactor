@@ -133,7 +133,14 @@ function measure() {
       if (b === null) return;
       parts[name] = { px: project(mv, b) - lanePx, bent: b };
     };
-    for (const [slot, mesh] of Object.entries(v.parts)) add(slot, mesh);
+    if (v.parts) for (const [slot, mesh] of Object.entries(v.parts)) add(slot, mesh);
+    else {
+      // Builds before #25 had no named parts: every mesh of the model, and the worst of them as the body.
+      let i = 0;
+      v.group.traverse((m) => { if (m.isMesh && m !== v.pool) add(`mesh${i++}`, m); });
+      const worst = Object.values(parts).sort((a, b) => Math.abs(b.px) - Math.abs(a.px))[0];
+      if (worst) parts.paint = worst;
+    }
     add('label', v.label);
     add('glow', v.glow);
     add('pool', v.pool);
