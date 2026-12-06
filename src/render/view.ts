@@ -237,10 +237,10 @@ const WHEELIE_PIVOT = 0.75;
  * The side shot of a wipeout and the new 2's leap: how far from the action the camera stands (wide
  * screens, tall screens), how high, how high it looks, and its angle of view (degrees), by screen shape.
  */
-const SIDE_RANGE: [number, number] = [11, 19];
+const SIDE_RANGE: [number, number] = [11, 14];
 const SIDE_HEIGHT = 2.3;
 const SIDE_LOOK_Y = 1.0;
-const SIDE_FOV: [number, number] = [50, 66];
+const SIDE_FOV: [number, number] = [50, 64];
 /** room left beyond the road's edge for the side camera (the pavement), metres */
 const SIDE_KERB = 2.5;
 
@@ -804,9 +804,10 @@ export class View {
         const roomLeft = x - this.laneToX(state.roadLeft);
         this.sideSign = roomRight >= roomLeft ? 1 : -1;
         // One big blast, though no longer one that whites out the screen (Ed, 2026-12-06): the size of
-        // a hit's flash, with a dimmer core, so the wreck and the road stay in sight through it.
-        this.bursts.spawn(x, 1.5, state.dist, WRECKAGE, 12, 0.7, { core: 0.7 });
-        this.bursts.spawn(x, 2.5, state.dist, WRECKAGE, 6, 0.9, { tall: 3, core: 0.6 });
+        // a smash's flash or smaller, with a dimmer core, so the wreck and the road stay in sight through it.
+        // (It goes off right in front of the camera, nearer than any smash, so it is smaller than a smash's.)
+        this.bursts.spawn(x, 1.5, state.dist, WRECKAGE, 8, 0.6, { core: 0.5 });
+        this.bursts.spawn(x, 2.5, state.dist, WRECKAGE, 4.5, 0.8, { tall: 3, core: 0.45 });
         this.bursts.ring(x, state.dist, WRECKAGE, 14, 0.8);
         this.bursts.debris(x, 1.0, state.dist, WRECKAGE, 50, state.speed * 0.7, 0.2);
       } else if (e.type === 'respawn') {
@@ -906,8 +907,10 @@ export class View {
       ? this.laneToX(state.roadRight) + this.t.laneWidth / 2 + SIDE_KERB
       : this.laneToX(state.roadLeft) - this.t.laneWidth / 2 - SIDE_KERB;
     const room = Math.max(1, Math.abs(edge - this.sideAim.x));
+    // Short of room it first comes round less far (keeping its distance, so the action stays in frame,
+    // which matters most on a tall screen), and only then comes closer.
+    if (range * Math.sin(angle) > room) angle = Math.max(0.55, Math.asin(Math.min(1, room / range)));
     if (range * Math.sin(angle) > room) range = Math.max(6, room / Math.sin(angle));
-    if (range * Math.sin(angle) > room) angle = Math.asin(Math.min(1, room / range));
     const height = SIDE_HEIGHT + tall * 0.8 - SIDE_LOOK_Y;
     // Round an arc from the rig's camera to the side camera.
     const u = w * w * (3 - 2 * w);
