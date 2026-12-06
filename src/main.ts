@@ -7,7 +7,7 @@ import { Hud } from './hud';
 import { attachKeyboard, attachSwipe, IntentQueue } from './input/input';
 import { bikeDetail } from './render/bike';
 import { cityLook } from './render/city';
-import { currentPalette, drift, forceBlend, setPalette } from './render/colors';
+import { drift, forceBlend, setPalette } from './render/colors';
 import { PaletteChooser, PALETTES, paletteById } from './render/palettes';
 import { look, View } from './render/view';
 import { cinematic, smashWeight, type RigSettings } from './render/director';
@@ -55,8 +55,8 @@ if (params.has('quality')) {
   look.autoQuality = false;
 }
 
-// The first palette is always Ink and vermilion; it drifts during the run, and each time a new 2
-// lands after a wipeout it jumps to another. ?palette=steel (or the debug panel) pins one.
+// The palette is always Ink and vermilion at first, and drifts slowly from one to the next for the whole
+// long run; it never jumps (Ed, 2026-12-06), not even at a wipeout. ?palette=steel (or the debug panel) pins one.
 const chooser = new PaletteChooser();
 let palettePinned = paletteById(params.get('palette') ?? '') !== undefined;
 look.palette = palettePinned ? params.get('palette')! : chooser.next();
@@ -233,20 +233,13 @@ window.addEventListener('keydown', (e) => {
 // Leaving the tab or the window pauses, and coming back waits for the player.
 window.addEventListener('blur', pause);
 
-/** A new 2 has landed after a wipeout: the palette jumps straight to another, never the one on screen. */
-function nextPalette(): void {
-  if (palettePinned) return;
-  look.palette = chooser.next(currentPalette().id);
-  setPalette(look.palette);
-}
-
 /**
  * A fresh run, for the debug panel only (a changed lane count or starting score, a pinned palette).
  * Players ride one long run: a wipeout sends a new 2, and reloading the page is the only reset.
  */
 function restart(): void {
-  nextPalette();
-  setPalette(look.palette);
+  // No palette jump (Ed, 2026-12-06): a pinned palette is applied, otherwise the drift carries on where it is.
+  if (palettePinned) setPalette(look.palette);
   state = createState(newSeed(), tuning);
   view.reset(state);
   audio.restart();
@@ -340,9 +333,6 @@ function frame(now: number): void {
         // and longer as the cinematic amount rises.
         const amount = Math.min(1, Math.max(0, cinematic.amount));
         slow(1.0 + 0.4 * amount, 0.3 - 0.06 * amount);
-      } else if (e.type === 'landed') {
-        // The new 2 is down: the palette jumps to another, as a restart used to.
-        nextPalette();
       }
     }
     acc -= STEP;
