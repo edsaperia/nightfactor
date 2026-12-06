@@ -7,6 +7,16 @@ import { APPROACH_TIME } from '../approach';
 import { speedFeel, type SimEvent, type SimState } from '../sim/sim';
 import type { Tuning } from '../sim/tuning';
 import { Music } from './music';
+import { type MusicSettings } from './tempo';
+
+/** How the soundtrack follows the speed (from the address: ?music=dnb, ?music=fixed, &musicset=). */
+export interface MusicOptions {
+  /** the tempo rises with the speed (default on); off is the old fixed 108 */
+  tempoFollowsSpeed: boolean;
+  /** the drum & bass gear comes in above the switch point (default off until Ed rules) */
+  dnb: boolean;
+  settings?: MusicSettings;
+}
 import { Sfx } from './sfx';
 
 export class GameAudio {
@@ -17,6 +27,7 @@ export class GameAudio {
   muted = false;
   /** While the game is paused the whole sound engine is suspended, music clock and all. */
   private paused = false;
+  musicOptions: MusicOptions = { tempoFollowsSpeed: true, dnb: false };
 
   constructor() {
     try {
@@ -95,6 +106,9 @@ export class GameAudio {
         this.master.gain.value = this.muted ? 0 : 1;
         this.master.connect(this.ctx.destination);
         this.music = new Music(this.ctx, this.master);
+        this.music.tempoFollowsSpeed = this.musicOptions.tempoFollowsSpeed;
+        this.music.dnbEnabled = this.musicOptions.dnb;
+        if (this.musicOptions.settings) this.music.settings = this.musicOptions.settings;
         this.sfx = new Sfx(this.ctx, this.master);
         this.music.start();
       }
@@ -173,6 +187,14 @@ export class GameAudio {
     }
     // Full energy at 65 m/s (the number 1,000), and no more beyond: the music is already at its busiest.
     this.music?.setEnergy(Math.min(1, speedFeel(state.speed, t)));
+    // The tempo follows the speed (and, with ?music=dnb, the gear changes up at the switch point).
+    this.music?.setSpeed(state.speed);
+  }
+
+  /** The soundtrack's tempo, gear and main-thread cost, for the debug readout and checks. */
+  musicStatus(): { bpm: number; gear: string; msPerSec: number; sourcesPerSec: number } | null {
+    if (!this.music || !this.ctx) return null;
+    return { bpm: this.music.bpm, gear: this.music.gear, ...this.music.readCost(performance.now() / 1000) };
   }
 }
 
@@ -184,6 +206,7 @@ export async function measureMusic(seconds: number): Promise<{ peak: number; rms
   const rate = 44100;
   const ctx = new OfflineAudioContext(2, Math.floor(rate * seconds), rate);
   const music = new Music(ctx, ctx.destination);
+  music.tempoFollowsSpeed = false;
   music.setEnergy(0.6);
   music.scheduleUntil(seconds);
   const buffer = await ctx.startRendering();
