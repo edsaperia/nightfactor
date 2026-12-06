@@ -8,6 +8,9 @@
  * prime's power is that bike's armour. Barrels carry a prime too: a bike
  * smashes any barrel below its own prime, and is hit by anything else. A hit
  * divides the score by that bike's prime. Reaching 1 leaves no bikes: wipeout.
+ * A wipeout does not end the game: a new lone 2 rides in, leaps over the
+ * wreck and the run goes on, the score (the peak) kept. The speed follows the
+ * number you are on, on a log scale.
  */
 import { chance, int, makeRng, rand, range, type Rng } from './rng';
 import { factorise, isPrime, nthPrime, primeCountUpTo, primeIndex, type Factor } from './primes';
@@ -284,6 +287,12 @@ export interface SimState {
   rows: number;
   nextId: number;
   alive: boolean;
+  /** while wiped out: seconds until a new 2 rides in (0 otherwise) */
+  respawnIn: number;
+  /** seconds left of the new 2's leap over the wreck (0 otherwise) */
+  leap: number;
+  /** how many times a new 2 has ridden in this run */
+  respawns: number;
 }
 
 /** Move the whole formation one lane. */
@@ -331,7 +340,11 @@ export type SimEvent =
    * off the road). Spectacle for now; a reward for clearing a wall would hang off this.
    */
   | { type: 'wallCleared'; wall: Wall; prime: number; smashed: number; rest: Obstacle[] }
-  | { type: 'crash'; obstacle: Obstacle | null };
+  | { type: 'crash'; obstacle: Obstacle | null }
+  /** after a wipeout, a new lone 2 rides in, in this lane, and leaps over the wreck (in the air, out of reach) */
+  | { type: 'respawn'; lane: number }
+  /** the new 2 has landed: the run goes on */
+  | { type: 'landed' };
 
 export function createState(seed: number, t: Tuning = defaultTuning): SimState {
   const mid = Math.floor((t.laneCount - 1) / 2);
@@ -344,7 +357,8 @@ export function createState(seed: number, t: Tuning = defaultTuning): SimState {
     rng: makeRng(seed),
     time: 0,
     dist: 0,
-    speed: t.startSpeed,
+    speed: 0, // set below, once the number is known
+
     score,
     peak: score,
     factors: factorise(score),
@@ -383,13 +397,37 @@ export function createState(seed: number, t: Tuning = defaultTuning): SimState {
     rows: 0,
     nextId: 1,
     alive: true,
+    respawnIn: 0,
+    leap: 0,
+    respawns: 0,
   };
+  s.speed = targetSpeed(score, t);
   fitToRoad(s);
   s.leadX = s.prevLeadX = s.lead;
   s.nextForkD = t.firstForkDist + range(s.rng, 0, 300);
   s.nextRampD = t.rampFirstDist + range(s.rampRng, 0, t.rampMaxGap - t.rampMinGap);
   s.nextWallRow = t.wallFirstRow + int(s.wallRng, 0, Math.max(0, t.wallFirstSpread));
   return s;
+}
+
+/**
+ * The speed the bikes aim for on the number n (Ed, 2026-12-06): startSpeed + k ln(n / 2), with k such
+ * that fullSpeedAt rides at fullSpeed (k = 37 / ln 500, about 5.95). No cap. Below 2 (no bikes, after a
+ * wipeout) it is the starting speed.
+ */
+export function targetSpeed(n: number, t: Tuning = defaultTuning): number {
+  const k = (t.fullSpeed - t.startSpeed) / Math.log(Math.max(2.0001, t.fullSpeedAt) / 2);
+  return t.startSpeed + k * Math.log(Math.max(2, n) / 2);
+}
+
+/**
+ * How fast the bikes feel, for the drawing and the music: 0 at the starting speed, 1 at fullSpeed (the
+ * speed at 1,000), then still rising past it, ever more gently (1.3 at a million, about 1.6 at 10^12).
+ * Readers that must not grow without end (the camera's angle of view, its vibration) take at most 1.
+ */
+export function speedFeel(speed: number, t: Tuning = defaultTuning): number {
+  const x = (speed - t.startSpeed) / Math.max(1e-6, t.fullSpeed - t.startSpeed);
+  return x <= 1 ? Math.max(0, x) : 1 + 0.4 * Math.log(x);
 }
 
 /** Lane of each bike, in the same order as state.factors. Fractional mid-move. */
@@ -432,9 +470,14 @@ export function step(
       s.queued = null;
       shiftScore(s, queued, t, events);
     }
-    s.speed = Math.min(t.maxSpeed, s.speed + t.accel * STEP);
+    // Ease towards the number's speed: a swipe up or a jump ramp opens the throttle, a hit brakes.
+    const target = targetSpeed(s.score, t);
+    const tau = target > s.speed ? t.speedRiseTime : t.speedFallTime;
+    s.speed += (target - s.speed) * (tau > 0 ? 1 - Math.exp(-STEP / tau) : 1);
   } else {
-    s.speed = Math.max(0, s.speed - t.crashDecel * STEP);
+    // Scrub speed as the sliding wreck does, so the camera stays with it.
+    s.speed = Math.max(0, s.speed - (t.crashDecel + t.crashDrag * s.speed) * STEP);
+    s.respawnIn = Math.max(0, s.respawnIn - STEP);
   }
 
   // Slide toward the target lane at a constant rate.
@@ -444,6 +487,10 @@ export function step(
 
   s.dist += s.speed * STEP;
   if (s.alive) jumpRamps(s, t, events);
+  if (s.alive && s.leap > 0) {
+    s.leap = Math.max(0, s.leap - STEP);
+    if (s.leap === 0) events.push({ type: 'landed' });
+  }
 
   planRoad(s, t);
   if (s.fork && s.dist >= s.fork.d) takeFork(s, t, events);
@@ -451,7 +498,7 @@ export function step(
   if (here.left !== s.roadLeft || here.right !== s.roadRight) {
     s.roadLeft = here.left;
     s.roadRight = here.right;
-    if (s.alive) squeeze(s, events);
+    if (s.alive) squeeze(s, t, events);
   }
 
   placeRamps(s, t);
@@ -467,7 +514,45 @@ export function step(
     s.obstacles = s.obstacles.filter((o) => o.d >= behind && o.d <= ahead);
   }
   if (s.ramps.length && s.ramps[0].d < s.dist - 60) s.ramps.shift();
+  if (!s.alive && s.respawnIn <= 0) respawn(s, t, events);
 
+  return events;
+}
+
+/** The score has reached 1: no bikes left. The run goes on: a new 2 rides in after respawnDelay. */
+function wipeOut(s: SimState, t: Tuning, events: SimEvent[], obstacle: Obstacle | null): void {
+  s.score = 1;
+  s.factors = [];
+  s.alive = false;
+  s.queued = null;
+  s.respawnIn = Math.max(STEP, t.respawnDelay);
+  s.leap = 0;
+  events.push({ type: 'crash', obstacle });
+}
+
+/**
+ * A new lone 2 rides in where the formation was and leaps over the wreck: in the air (out of reach) for
+ * leapTime, then on the road. The score (the peak) is kept; the number is 2, so the speed eases back to
+ * the starting speed. Nothing stands on the road from here to respawnClear seconds of riding past the
+ * landing (enemy riders just behind are taken away too, so none can overtake into it).
+ */
+export function respawn(s: SimState, t: Tuning, events: SimEvent[] = []): SimEvent[] {
+  s.alive = true;
+  s.respawnIn = 0;
+  s.respawns++;
+  s.score = 2;
+  s.factors = [{ p: 2, e: 1, air: t.leapTime }];
+  s.leap = t.leapTime;
+  s.cooldown = 0;
+  s.queued = null;
+  fitToRoad(s);
+  s.leadX = s.prevLeadX = s.lead;
+  const clearTo = s.dist + Math.max(s.speed, t.startSpeed) * t.leapTime + t.startSpeed * t.respawnClear + 10;
+  const cleared = (o: Obstacle) => o.d >= s.dist - t.despawnBehind - 1 && o.d <= clearTo;
+  s.obstacles = s.obstacles.filter((o) => !cleared(o));
+  for (const w of s.walls) if (w.d <= clearTo) w.done = true;
+  s.nextRowD = Math.max(s.nextRowD, clearTo + t.rowJitter + 1);
+  events.push({ type: 'respawn', lane: s.lead });
   return events;
 }
 
@@ -647,7 +732,7 @@ function takeFork(s: SimState, t: Tuning, events: SimEvent[]): void {
   events.push({ type: 'fork', side: b.other.side > 0 ? -1 : 1 });
   s.roadLeft = b.road.left;
   s.roadRight = b.road.right;
-  if (s.alive) squeeze(s, events, true);
+  if (s.alive) squeeze(s, t, events, true);
 }
 
 /** Put the score (and the best so far) back to the starting number, as at the end of the tutorial. */
@@ -658,6 +743,7 @@ export function resetScore(s: SimState, t: Tuning): SimEvent[] {
   s.factors = factorise(s.score);
   // A fresh start: whoever starts the run proper schedules the next ramp, not the end of a hold.
   s.rampHold = false;
+  s.leap = 0;
   fitToRoad(s);
   return from === s.score ? [] : [{ type: 'transform', from, to: s.score }];
 }
@@ -687,7 +773,7 @@ export function placeObstacle(s: SimState, lane: number, d: number, level: numbe
  * At a fork (`divided`) nothing can be pushed across the divide: any bike on
  * the far side of it is lost.
  */
-function squeeze(s: SimState, events: SimEvent[], divided = false): void {
+function squeeze(s: SimState, t: Tuning, events: SimEvent[], divided = false): void {
   const offRoad = s.factors.some((_, i) => {
     const lane = s.lead + s.facing * i;
     return lane < s.roadLeft || lane > s.roadRight;
@@ -705,11 +791,7 @@ function squeeze(s: SimState, events: SimEvent[], divided = false): void {
     });
     s.score = Math.round(s.score);
     if (firstKept < 0 || s.score <= 1) {
-      s.score = 1;
-      s.factors = [];
-      s.alive = false;
-      s.queued = null;
-      events.push({ type: 'crash', obstacle: null });
+      wipeOut(s, t, events, null);
       return;
     }
     s.factors = s.factors.filter((_, i) => onRoad(i));
@@ -738,11 +820,15 @@ function collide(s: SimState, t: Tuning, events: SimEvent[]): void {
   for (const o of s.obstacles) {
     if (o.passed) continue;
     const along = o.d - s.dist;
+    // Where it was relative to the bikes a step ago (a rider has moved on since). At high speed the bikes
+    // can go from in front of something to past it in one step (3.3 m a step at 200 m/s; a cone is in
+    // reach for 2.3 m): that counts as meeting it, so nothing is ridden through however fast the bikes go.
+    const alongBefore = o.d - o.v * STEP - s.prevDist;
     const shape = OBSTACLE_SHAPE[o.kind];
     const reach = t.bikeHalfLength + shape.halfLength * (o.kind === 'rider' ? 1 : OBSTACLE_SCALE);
     // A smash wall is one barricade across the road: it can't be slipped through between lanes.
     const width = o.wall !== undefined ? 0.5 : (t.bikeHalfWidth + Math.min(t.laneWidth * 0.46, shape.halfWidth)) / t.laneWidth;
-    if (Math.abs(along) < reach) {
+    if (Math.abs(along) < reach || (alongBefore >= reach && along <= -reach)) {
       // A bike in the air over a jump ramp passes over everything.
       const bike = lanes.findIndex((lane, i) => !s.factors[i].air && Math.abs(o.lane - lane) < width);
       if (bike >= 0) {
@@ -755,8 +841,10 @@ function collide(s: SimState, t: Tuning, events: SimEvent[]): void {
           if (wall) wall.hits++;
           struck.push({ bike, obstacle: o });
         }
+        continue;
       }
-    } else if (along < -reach) {
+    }
+    if (along <= -reach) {
       o.passed = true;
       if (lanes.some((lane) => Math.abs(o.lane - lane) < t.nearMissLanes)) {
         events.push({ type: 'nearMiss', obstacle: o });
@@ -785,11 +873,7 @@ function collide(s: SimState, t: Tuning, events: SimEvent[]): void {
   s.score = Math.round(s.score);
 
   if (s.score <= 1) {
-    s.score = 1;
-    s.factors = [];
-    s.alive = false;
-    s.queued = null;
-    events.push({ type: 'crash', obstacle: struck[struck.length - 1].obstacle });
+    wipeOut(s, t, events, struck[struck.length - 1].obstacle);
     return;
   }
 
@@ -853,8 +937,8 @@ function spawnRows(s: SimState, t: Tuning): void {
       const d = Math.max(branches[0].d + 2, s.nextRowD + range(s.rng, -t.rowJitter, t.rowJitter));
       const think = isRider ? range(s.rng, 0.5, 2.5) : 0;
       // Nothing stands in a jump ramp's lane just before or after it (the numbers are drawn all the same,
-      // so the rest of a seeded run is unchanged).
-      if (nearRamp(s, t, lane, d, 0)) continue;
+      // so the rest of a seeded run is unchanged). An enemy rider moves, so it gets room to brake too.
+      if (nearRamp(s, t, lane, d, isRider ? 10 : 0)) continue;
       row.push({
         id: s.nextId++,
         kind,
@@ -879,8 +963,8 @@ function spawnRows(s: SimState, t: Tuning): void {
       s.obstacles.push(...row);
     }
     s.rows++;
-    // Use the speed the bikes will roughly have when they get there.
-    const speedThen = Math.min(t.maxSpeed, s.speed + 4);
+    // Use the speed the bikes will roughly have when they get there: the number's, if they are still easing up to it.
+    const speedThen = Math.max(s.speed, targetSpeed(s.score, t)) + 4;
     s.nextRowD += Math.max(t.minRowGap, speedThen * t.rowGapSeconds);
   }
 }
@@ -1034,7 +1118,8 @@ export function placeRamp(s: SimState, lane: number, d: number, t: Tuning = defa
   const ramp: Ramp = { id: ++s.rampCount, lane, d, passed: false };
   s.ramps.push(ramp);
   s.ramps.sort((a, b) => a.d - b.d);
-  s.obstacles = s.obstacles.filter((o) => !(Math.abs(o.lane - lane) < 0.6 && Math.abs(o.d - d) <= t.rampClear + 2));
+  // An enemy rider gets room to brake as well: one just outside the clear stretch would creep into it.
+  s.obstacles = s.obstacles.filter((o) => !(Math.abs(o.lane - lane) < 0.6 && Math.abs(o.d - d) <= t.rampClear + 2 + (o.kind === 'rider' ? 10 : 0)));
   return ramp;
 }
 
@@ -1156,7 +1241,8 @@ function wallAllowedAt(s: SimState, t: Tuning, d: number): boolean {
  * A smash wall is due: if the road at d is clear of forks, merges and ramps, choose its prime and
  * check that it is fair; return the prime, or 0 to try again at the next row. 2s for the first two
  * walls, then 2s or 3s, and from the fifth wall 2s, 3s or 5s. Fair means that the formation already
- * breaks it, or a score within `wallMaxSwipes` swipes does, with time to get there even at top speed.
+ * breaks it, or a score within `wallMaxSwipes` swipes does, with time to get there at the speed the
+ * bikes will ride (which follows the number).
  * If the chosen prime is not fair, a smaller one is tried.
  */
 function chooseWall(s: SimState, t: Tuning, d: number): number {
@@ -1165,12 +1251,14 @@ function chooseWall(s: SimState, t: Tuning, d: number): number {
   const choices = s.wallCount < 2 ? [2] : s.wallCount < 4 ? [2, 3] : [2, 3, 5];
   const first = choices[Math.floor(rand(s.wallRng) * choices.length)];
   const lanes = Math.min(roadLaneCount(s), roadAt(s, d).right - roadAt(s, d).left + 1);
-  const seconds = (d - s.dist) / t.maxSpeed;
   for (const prime of choices.filter((p) => p <= first).reverse()) {
     if (clearsWall(s.factors, prime)) return prime;
     const n = wallSolution(s.score, prime, lanes, t.wallMaxSwipes);
     if (n === null) continue;
     const swipes = Math.abs(n - s.score);
+    // Time to get there at the fastest the bikes will ride on the way: the speed of the faster of the
+    // two numbers (the speed follows the number), or the speed now if that is higher still.
+    const seconds = (d - s.dist) / Math.max(s.speed, targetSpeed(Math.max(n, s.score), t));
     if (seconds >= t.wallReactTime + s.cooldown + (swipes - 1) * t.transformTime) return prime;
   }
   return 0;
