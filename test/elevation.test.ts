@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LEVEL_HEIGHT, RAMP_LENGTH, roadElevation } from '../src/render/elevation';
-import { createState, roadView, step, type AuxRoad, type Intent, type RoadSegment, type SimState } from '../src/sim/sim';
+import { createState, resetScore, roadView, step, type AuxRoad, type Intent, type RoadSegment, type SimState } from '../src/sim/sim';
 import { tuning } from '../src/sim/tuning';
 
 /** The steepest a ramp gets (rise over run): a smoothstep over RAMP_LENGTH peaks at 1.5 times its mean slope. */
@@ -282,12 +282,13 @@ describe('the drop in the real game', () => {
     let downs = 0;
     let dropsSeen = 0;
     for (let seed = 1; seed <= 40; seed++) {
-      const t = { ...baseTuning, startScore: 30 };
+      // Two bikes (6 = 3 x 2): they fit any branch, so nobody is forced off at a fork.
+      const t = { ...baseTuning, startScore: 6 };
       const s = createState(seed, t);
       const planner = new DropPlanner();
       const seenFork = new Set<number>();
       let steer: number | null = null;
-      while (s.dist < 9000 && s.alive) {
+      while (s.dist < 15000 && s.alive) {
         const f = s.fork;
         const intents: Intent[] = [];
         if (f && f.rampTo < f.level) {
@@ -300,11 +301,17 @@ describe('the drop in the real game', () => {
             else steer = f.d;
           }
         }
+        // Now and then wander across the lanes, so every lane of a drop gets ridden.
+        if (!intents.length && !(f && f.d - s.dist < 300) && (s.time * 60) % 97 < 1) intents.push({ type: 'lane', dir: Math.sin(s.time * 7.3) > 0 ? 1 : -1 });
         const drops = planner.update(s, t, 1, 1 / 60);
         const events = step(s, intents, t);
+        // Shrug off hits (the score goes back to 6), so the runs last the distance.
+        if (events.some((e) => e.type === 'hit' || e.type === 'forcedOff')) resetScore(s, t);
         // Nothing may be met while any bike is in the air over a drop.
-        for (const [, p] of drops) {
-          if (p.morph < 1) continue;
+        for (const [forkD, p] of drops) {
+          // Only over a drop on the road taken: the branch that came down.
+          const k = s.road.findIndex((r) => r.d === forkD);
+          if (k < 1 || s.road[k].level >= s.road[k - 1].level || p.morph < 1) continue;
           const inAir = s.dist > p.edge - 0.5 && s.dist < p.edge + DROP.skew + p.length;
           if (!inAir) continue;
           for (const e of events) expect(['smash', 'hit'].includes(e.type), `seed ${seed}: ${e.type} at ${s.dist.toFixed(1)} over the drop at ${p.edge.toFixed(1)}`).toBe(false);
