@@ -80,6 +80,9 @@ export interface Trick {
   sign: 1 | -1;
 }
 
+/** how far a pose trick lays the bike over, turns it and dips its nose (radians, at the hold) */
+export const TABLETOP = { roll: 0.95, turn: 0.35, dip: 0.3 };
+
 /** The trick plays between these fractions of the air time: at rest leaving the lip, wheels down well before touchdown. */
 export const TRICK_START = 0.1;
 export const TRICK_END = 0.82;
@@ -173,8 +176,13 @@ export function trickFrame(trick: Trick | null, u: number, out: TrickFrame = { f
     else out.spin = a * trick.sign;
     return out;
   }
-  // A pose: in over the first part of the window, held, and back on the bike by its end.
+  // A pose: in over the first part of the window, held, and back on the bike by its end. Seen from
+  // behind and below (the camera is under a high jump) the bike would hide the rider, so it is laid over
+  // on its side as well, turned a little and nose down (a "tabletop"), showing the rider's profile.
   const k = smoother(s / 0.3) * (1 - smoother((s - 0.7) / 0.3));
+  out.roll = TABLETOP.roll * k * trick.sign;
+  out.spin = TABLETOP.turn * k * trick.sign;
+  out.flip = -TABLETOP.dip * k;
   if (trick.kind === 'superman') out.fly = k;
   else if (trick.kind === 'nohander') out.hands = k;
   else out.heels = k;

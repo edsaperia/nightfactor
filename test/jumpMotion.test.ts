@@ -150,6 +150,14 @@ describe('a trick in the air', () => {
     }
   });
 
+  it('a pose trick lays the bike over on its side at the hold, so the rider shows from behind and below', () => {
+    for (const k of ['superman', 'nohander', 'heelclick'] as const) {
+      const f = trickFrame(chooseTrick(0, AIR, true, k)!, 0.46);
+      expect(Math.abs(f.roll)).toBeGreaterThan(0.7);
+      expect(Math.abs(f.roll)).toBeLessThan(Math.PI / 2);
+    }
+  });
+
   it('moves smoothly: no jump from one frame to the next', () => {
     for (const k of TRICKS) {
       const t = chooseTrick(0, AIR, true, k)!;
