@@ -83,7 +83,7 @@ export interface MusicSettings {
   transition: 'drop' | 'crossfade';
   crossfadeBars: number;
   style: DnbStyle;
-  /** most the tempo moves in one beat, beats a minute */
+  /** the tempo glide: most the tempo moves in one beat, beats a minute (not at a drop, which lands on the new tempo) */
   bpmStep: number;
 }
 
@@ -105,11 +105,12 @@ export function defaultMusicSettings(): MusicSettings {
     // Ed, 2026-12-06: "around 100" means the number on the bikes, not the speed.
     switchAt: 100,
     switchUnit: 'number',
-    hysteresis: 4,
+    // Ed's settings from the lab (2026-12-06): no margin, and a slow glide.
+    hysteresis: 0,
     transition: 'drop',
-    crossfadeBars: 2,
+    crossfadeBars: 1,
     style: 'liquid',
-    bpmStep: 2,
+    bpmStep: 0.5,
   };
 }
 

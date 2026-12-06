@@ -2,8 +2,8 @@
  * The drum & bass gear (Ed, 2026-12-06): four styles, all synthesised, in the soundtrack's key and on
  * its chords (src/audio/harmony.ts), so changing up sounds like the same piece shifting gear.
  *
- * - liquid: a rolling two-step with ghost snares and shuffled hats, a round sub, Rhodes-like chords
- *   and the soundtrack's own hook on top.
+ * - liquid: a rolling two-step with ghost snares and shuffled hats, a bassline on the synthwave's own
+ *   growling bass, Rhodes-like chords and the soundtrack's own hook on top.
  * - neuro: a tight two-step, a growling reese bass (two detuned saws, driven and swept), dark stabs.
  * - jumpup: a bouncy two-step and a wobble bass (a filter swept in time), a hoover-like stab.
  * - amen: a chopped breakbeat in the manner of the classic jungle breaks (played by the drum synths,
@@ -27,6 +27,19 @@ export interface Kit {
   made: (n: number) => void;
   /** the soundtrack's hook for this bar, played into `out` */
   lead: (bar: number, chord: Chord, out: AudioNode, level: number) => void;
+  /** the synthwave's own growling bass, playing these notes in this bar (the last one sliding down if `slide`) */
+  bass: (chord: Chord, notes: [number, number, number][], slide: boolean) => void;
+}
+
+/**
+ * Liquid's bassline (Ed, 2026-12-06: "more of a bassline, same bass instrument as the synthwave"): a
+ * rolling two-bar figure on the root, its octave and fifth, with the chord's third walking back in the
+ * second bar, and the synthwave's slide down at the end of every other pair.
+ */
+function liquidBass(chord: Chord, bar: number): [number, number, number][] {
+  return bar % 2 === 0
+    ? [[0, 3, 0], [3, 3, 0], [6, 2, 12], [8, 3, 0], [11, 3, 7], [14, 2, 12]]
+    : [[0, 4, 0], [4, 2, 0], [6, 2, 7], [8, 3, 0], [11, 1, 0], [12, 2, chord.tones[1]], [14, 2, 7]];
 }
 
 interface Groove {
@@ -118,7 +131,7 @@ export class DnbGear {
 
     switch (style) {
       case 'liquid':
-        this.sub(chord, p, [[0, 5, 0], [6, 2, 0], [10, 5, 0], [14, 2, 7]], 0.5);
+        this.k.bass(chord, liquidBass(chord, bar), bar % 4 === 3);
         this.keys(chord, p, bar);
         this.pad(chord, at(0), p.end - at(0), 0.028, 900);
         if (bar % 16 >= 8) this.k.lead(bar, chord, this.k.pumped, 0.8);

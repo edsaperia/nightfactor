@@ -157,6 +157,15 @@ describe('tempo changes on beat boundaries', () => {
 });
 
 describe('settings', () => {
+  it('the defaults are Ed\'s settings from the lab (2026-12-06)', () => {
+    const ed = {
+      synth: [{ speed: 28, bpm: 108 }, { speed: 51.29, bpm: 124 }, { speed: 106.25, bpm: 132 }],
+      dnb: [{ speed: 51.29, bpm: 170 }, { speed: 65, bpm: 172 }, { speed: 106.25, bpm: 175 }],
+      dnbOn: true, switchAt: 100, switchUnit: 'number', hysteresis: 0, transition: 'drop',
+      crossfadeBars: 1, style: 'liquid', bpmStep: 0.5, note: 'switch at the number 100 (51.3 m/s); Liquid',
+    };
+    expect(parseMusicSettings(JSON.stringify(ed))).toEqual(defaultMusicSettings());
+  });
   it('reads back what it writes', () => {
     const s = defaultMusicSettings();
     s.style = 'neuro';

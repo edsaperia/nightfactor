@@ -17,6 +17,7 @@ import {
   parseMusicSettings,
   speedOfNumber,
   switchSpeedOf,
+  targetBpm,
   type TempoPoint,
 } from './audio/tempo';
 import { speedFeel } from './sim/sim';
@@ -390,7 +391,12 @@ function syncControls(except = ''): void {
   const sw = switchSpeedOf(settings);
   $('hystOut').textContent = ` ${settings.hysteresis} m/s: below ${fmtN(numberOfSpeed(sw - settings.hysteresis))}`;
   $('xfadeOut').textContent = ` ${settings.crossfadeBars} bar${settings.crossfadeBars === 1 ? '' : 's'}`;
-  $('stepOut').textContent = ` ${settings.bpmStep} beats a minute per beat`;
+  // How quickly the tempo follows the speed, with an example: the synthwave from 2 to the switch.
+  const from = settings.synth.length ? [...settings.synth].sort((x, y) => x.speed - y.speed)[0].bpm : 108;
+  const to = targetBpm(settings, sw, 'synth');
+  const beats = Math.abs(to - from) / settings.bpmStep;
+  const secs = (beats * 60) / ((from + to) / 2);
+  $('stepOut').textContent = ` ${settings.bpmStep} beats a minute each beat: ${Math.round(from)} → ${Math.round(to)} takes ${Math.round(beats)} beats, about ${Math.round(secs)} s. (A drop lands straight on its tempo.)`;
   for (const b of $('styles').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.style === settings.style));
   const json = exportJson();
   if (except !== 'json') ($('json') as HTMLTextAreaElement).value = json;

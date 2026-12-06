@@ -73,7 +73,10 @@ const FORM: Section[] = [A, A, B, A, B, B];
 const INTRO_BARS = 4;
 
 /** Where the bass hits in a bar: [step, length in steps]. Long, then stabs. */
-const BASS_RHYTHM: [number, number][] = [[0, 6], [6, 2], [8, 5], [14, 2]];
+const BASS_RHYTHM: BassNote[] = [[0, 6, 0], [6, 2, 0], [8, 5, 0], [14, 2, 0]];
+
+/** A bass note: [step, length in steps, semitones above the chord's root]. */
+export type BassNote = [number, number, number];
 
 export class Music {
   readonly out: GainNode;
@@ -95,6 +98,9 @@ export class Music {
   private dnbPumped: GainNode;
   private dnbDelay: DelayNode;
   private dnb: DnbGear;
+  private dnbDrive: WaveShaperNode;
+  /** each style's level, so every style sits at the synthwave's loudness */
+  private dnbTrim: GainNode;
 
   /** tempo, gear and switch settings (src/audio/tempo.ts) */
   settings: MusicSettings = defaultMusicSettings();
@@ -146,7 +152,9 @@ export class Music {
     this.dnbFilter.frequency.value = 20000;
     this.dnbFilter.Q.value = 0.5;
     this.dnbBus.connect(this.dnbFilter);
-    this.dnbFilter.connect(this.tone);
+    this.dnbTrim = ctx.createGain();
+    this.dnbFilter.connect(this.dnbTrim);
+    this.dnbTrim.connect(this.tone);
 
     // The bus that ducks on each kick.
     this.pumped = ctx.createGain();
@@ -189,23 +197,29 @@ export class Music {
     this.delay = echo(this.pumped);
     this.dnbDelay = echo(this.dnbPumped);
 
-    // Bass overdrive: squash the wave so it grows harmonics, then tame the fizz.
-    this.drive = ctx.createWaveShaper();
-    const curve = new Float32Array(1024);
-    for (let i = 0; i < curve.length; i++) {
-      const x = (i / (curve.length - 1)) * 2 - 1;
-      curve[i] = Math.tanh(x * 5) * 0.8;
-    }
-    this.drive.curve = curve;
-    this.drive.oversample = '2x';
-    const driveTone = ctx.createBiquadFilter();
-    driveTone.type = 'lowpass';
-    driveTone.frequency.value = 2400;
-    const driveLevel = ctx.createGain();
-    driveLevel.gain.value = 0.3;
-    this.drive.connect(driveTone);
-    driveTone.connect(driveLevel);
-    driveLevel.connect(this.pumped);
+    // Bass overdrive: squash the wave so it grows harmonics, then tame the fizz. One for each gear, so
+    // the drum & bass gear can play the same bass (Ed, 2026-12-06: Liquid's bassline).
+    const overdrive = (to: AudioNode) => {
+      const drive = ctx.createWaveShaper();
+      const curve = new Float32Array(1024);
+      for (let i = 0; i < curve.length; i++) {
+        const x = (i / (curve.length - 1)) * 2 - 1;
+        curve[i] = Math.tanh(x * 5) * 0.8;
+      }
+      drive.curve = curve;
+      drive.oversample = '2x';
+      const driveTone = ctx.createBiquadFilter();
+      driveTone.type = 'lowpass';
+      driveTone.frequency.value = 2400;
+      const driveLevel = ctx.createGain();
+      driveLevel.gain.value = 0.3;
+      drive.connect(driveTone);
+      driveTone.connect(driveLevel);
+      driveLevel.connect(to);
+      return drive;
+    };
+    this.drive = overdrive(this.pumped);
+    this.dnbDrive = overdrive(this.dnbPumped);
 
     // One second of white noise, reused for snares and hats.
     this.noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
@@ -221,6 +235,7 @@ export class Music {
       noise: this.noise,
       made: (k) => (this.cost.sources += k),
       lead: (bar, chord, out, level) => this.melody(bar, chord, out, level),
+      bass: (chord, notes, slide) => this.bass(chord, slide, notes, this.dnbDrive, this.dnbPumped),
     });
   }
 
@@ -355,6 +370,7 @@ export class Music {
     if (synthFrom > 0 || synthTo > 0) this.synthBarAt(this.synthBar++);
     if (synthFrom < 1 || synthTo < 1) {
       if (this.impactNext) this.dnb.impact(t);
+      this.dnbTrim.gain.setValueAtTime(st.style === 'liquid' ? 0.88 : 1, t);
       this.dnb.bar(plan, this.dnbBar, this.dnbChord(this.dnbBar), st.style, this.energy);
       this.dnbBar++;
     }
@@ -530,12 +546,12 @@ export class Music {
    * with a resonant filter that opens slowly on the long notes and snaps on
    * the stabs. The last stab of every other bar slides down.
    */
-  private bass(chord: Chord, turnaround: boolean): void {
+  private bass(chord: Chord, turnaround: boolean, notes = BASS_RHYTHM, drive: AudioNode = this.drive, subOut: AudioNode = this.pumped): void {
     const ctx = this.ctx;
-    BASS_RHYTHM.forEach(([step, len], i) => {
+    notes.forEach(([step, len, off], i) => {
       const nt = this.at(step);
       const dur = (this.at(step + len) - nt) * 0.94;
-      const f = hz(chord.root);
+      const f = hz(chord.root + off);
       const long = len > 3;
       const filter = ctx.createBiquadFilter();
       filter.type = 'lowpass';
@@ -554,7 +570,7 @@ export class Music {
       gain.gain.linearRampToValueAtTime(0.5, nt + 0.012);
       gain.gain.setValueAtTime(0.5, nt + dur - 0.03);
       gain.gain.linearRampToValueAtTime(0.0001, nt + dur);
-      const slide = turnaround && i === BASS_RHYTHM.length - 1;
+      const slide = turnaround && i === notes.length - 1;
       for (const [type, detune, oct] of [['sawtooth', -16, 1], ['sawtooth', 15, 1], ['sawtooth', 4, 2], ['square', -3, 1]] as const) {
         const osc = this.osc();
         osc.type = type;
@@ -566,7 +582,7 @@ export class Music {
         osc.stop(nt + dur + 0.02);
       }
       filter.connect(gain);
-      gain.connect(this.drive);
+      gain.connect(drive);
       // A clean sub underneath keeps the bottom solid.
       const sub = this.osc();
       const subGain = ctx.createGain();
@@ -576,7 +592,7 @@ export class Music {
       subGain.gain.setValueAtTime(0.24, nt + dur - 0.03);
       subGain.gain.linearRampToValueAtTime(0.0001, nt + dur);
       sub.connect(subGain);
-      subGain.connect(this.pumped);
+      subGain.connect(subOut);
       sub.start(nt);
       sub.stop(nt + dur + 0.02);
     });
