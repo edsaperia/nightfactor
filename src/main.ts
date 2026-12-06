@@ -16,10 +16,8 @@ import { tuning } from './sim/tuning';
 import { holdRoad, Tutorial } from './tutorial';
 import { titleFontLoaded } from './render/titleFont';
 import { numberFontLoaded } from './render/font';
-import { loadingShowing, loadReady, loadStep } from './loading';
+import { loadingShowing, loadReady } from './loading';
 
-// Every module has run by now (Three.js, the prime table): the loading screen's curve moves on.
-loadStep('modules');
 // Let the loading screen paint before the heavy work (building the city, compiling the shaders) holds the page.
 if (loadingShowing()) await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
 
@@ -144,7 +142,6 @@ function setUpNearDrop(s: SimState): boolean {
   return true;
 }
 const view = new View(canvas, tuning, state);
-loadStep('city');
 if (nearDrop) view.forceDrop();
 const audio = new GameAudio();
 const hud = new Hud(
@@ -359,7 +356,6 @@ function frame(now: number): void {
   if (!firstFrame) {
     // The first frame has compiled the shaders. Ready once the fonts are in too (or have taken too long).
     firstFrame = true;
-    loadStep('frame');
     const fonts = Promise.all([numberFontLoaded, titleFontLoaded]);
     const patience = new Promise((resolve) => setTimeout(resolve, 4000));
     void Promise.race([fonts, patience]).then(() =>
