@@ -11,6 +11,7 @@ import { cityLook } from './render/city';
 import { drift, forceBlend, setPalette } from './render/colors';
 import { PaletteChooser, PALETTES, paletteById } from './render/palettes';
 import { look, View } from './render/view';
+import { BRIDGE_KINDS, RIVER, riverDebug, type BridgeKind } from './render/rivers';
 import { SKIES } from './render/skyLook';
 import { cinematic, smashWeight, type RigSettings } from './render/director';
 import { createState, placeRamp, placeWall, resetScore, step, STEP, type Fork, type SimState } from './sim/sim';
@@ -111,6 +112,20 @@ if (params.has('drops')) look.drops = Number(params.get('drops')) || 0;
 if (params.has('follow')) cinematic.follow = Number(params.get('follow')) || 0;
 if (params.has('nearfade')) cinematic.nearFade = Number(params.get('nearfade')) || 0;
 if (params.has('zeta')) look.zetaRange = Number(params.get('zeta')) || 0;
+// ?rivers=0 (or any share) sets look.rivers, the river crossings. ?river=near puts one just ahead (its near quay 250 m
+// on), with the next fork moved beyond it.
+if (params.has('rivers')) look.rivers = Number(params.get('rivers')) || 0;
+const nearRiver = params.get('river') === 'near';
+// ?bridge=suspension (or cableStayed, arch, causeway, truss) makes every crossing that kind of bridge.
+{
+  const kind = params.get('bridge') as BridgeKind | null;
+  if (kind && (BRIDGE_KINDS as readonly string[]).includes(kind)) riverDebug.kind = kind;
+}
+if (nearRiver) {
+  const end = state.dist + 250 + RIVER.length + RIVER.bank + RIVER.exit + 200;
+  if (state.fork) console.warn('?river=near: a fork is already coming; the crossing may run into it');
+  else state.nextForkD = Math.max(state.nextForkD, end);
+}
 // ?sky=sunset (or night, storm, afterglow, aurora, lantern, crescent) shows that sky whatever the palette;
 // ?sky=0 (or any strength) sets look.sky, how strongly the sky is drawn. &strike=2 strikes lightning 2 s in.
 const skyParam = params.get('sky') ?? '';
@@ -154,6 +169,7 @@ const view = new View(canvas, tuning, state);
 // ?zetat=1000 starts the zeta range in the sky that far up the strip (t = 1,000, about three hours' riding at 40 m/s), drawing only.
 if (params.has('zetat')) view.zeta.startAt(Number(params.get('zetat')) || 0);
 if (nearDrop) view.forceDrop();
+if (nearRiver) view.forceRiver(state, 250);
 if (skyParam in SKIES) view.sky.preset = skyParam;
 if (params.has('strike')) setTimeout(() => view.sky.strike(), Number(params.get('strike')) * 1000 || 0);
 const audio = new GameAudio();
@@ -496,6 +512,7 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'rampRunup', 0, 1, 0.05).name('ramp run-up (chevrons)');
   looks.add(look, 'drops', 0, 1, 0.05).name('drops (broken decks)');
   looks.add(look, 'zetaRange', 0, 1, 0.05).name('zeta range (sky)');
+  looks.add(look, 'rivers', 0, 1, 0.05).name('rivers (bridge crossings)');
   looks.add(look, 'sky', 0, 1, 0.05).name('sky (sun, moon, stars, storm)');
   looks.add(view.sky, 'preset', ['', ...Object.keys(SKIES)]).name('sky: palette\'s own, or');
   looks.add({ strike: () => view.sky.strike() }, 'strike').name('lightning strike');
@@ -526,6 +543,7 @@ async function openPanel(): Promise<void> {
   cam.add(cinematic, 'follow', 0, 1, 0.05).name('follow the bikes');
   cam.add(cinematic, 'nearFade', 0, 6, 0.1).name('near fade (m)');
   cam.add(cinematic, 'handheld', 0, 3, 0.05);
+  cam.add(cinematic, 'bridgeGrand', 0, 1, 0.05).name('bridge grand (mood over a river)');
   cam.add(cinematic, 'wanderMetres', 0, 0.2, 0.005);
   cam.add(cinematic, 'wanderDegrees', 0, 2, 0.05);
   cam.add(cinematic, 'vibrationMetres', 0, 0.06, 0.002);
