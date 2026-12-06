@@ -13,7 +13,7 @@ import { look, View } from './render/view';
 import { cinematic, smashWeight, type RigSettings } from './render/director';
 import { createState, placeRamp, resetScore, step, STEP, type SimState } from './sim/sim';
 import { tuning } from './sim/tuning';
-import { Tutorial } from './tutorial';
+import { holdRoad, Tutorial } from './tutorial';
 import './render/titleFont';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
@@ -114,13 +114,6 @@ let mode: 'title' | 'tutorial' | 'play' =
   ['seed', 'score', 'skip', 'lanes', 'quality', 'notitle', 'slow'].some((k) => params.has(k)) ? 'play' : 'title';
 if (params.has('tutorial')) mode = 'title';
 let tutorial: Tutorial | null = null;
-/** Keep the road clear and the pace gentle (title screen and tutorial). */
-function holdRoad(): void {
-  state.speed = tuning.startSpeed;
-  state.nextRowD = state.dist + tuning.spawnAhead + 80;
-  state.nextForkD = state.dist + 5000;
-  state.nextRampD = state.dist + 5000;
-}
 /** The game proper begins here, wherever along the road the bikes have got to. */
 function beginRun(announce: boolean): void {
   mode = 'play';
@@ -140,7 +133,7 @@ function leaveTitle(withTutorial: boolean): void {
   if (withTutorial) {
     mode = 'tutorial';
     hud.showPeak(false);
-    tutorial = new Tutorial(hud, state);
+    tutorial = new Tutorial(hud, state, tuning);
   } else beginRun(true);
 }
 for (const [id, withTutorial] of [['play', false], ['learn', true]] as const) {
@@ -252,7 +245,7 @@ function frame(now: number): void {
   gameDt *= timeScale;
   acc += gameDt;
   while (acc >= STEP) {
-    if (mode !== 'play') holdRoad();
+    if (mode !== 'play') holdRoad(state, tuning);
     if (mode === 'title') input.drain();
     const events = step(state, input.drain(), tuning);
     if (tutorial && tutorial.update(state, events) && state.alive) {
