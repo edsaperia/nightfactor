@@ -29,7 +29,7 @@ export type TutorialStage =
   | 'smash' // ride through a row of smaller things
   | 'ramp' // ride over a jump ramp
   | 'reform' // the jumped bike, until the next swipe
-  | 'warn' // what costs a rider, and what ends the run
+  | 'warn' // what costs a rider, and what happens at 1 (a new 2, the score kept)
   | 'bye'
   | 'done';
 
@@ -64,7 +64,7 @@ const CARDS = {
   smashBack: 'Go to <b>5</b> first<br>One bike, bigger than<br>what is coming',
   ramp: 'Ramps add 1 to every bike<br>in their lane<br>Ride over it',
   rampMissed: 'Missed! Here comes another<br>Ride over the ramp',
-  warn: 'The same number or bigger<br>costs a rider<br>Reach <b>1</b> and you are out',
+  warn: 'The same number or bigger<br>costs a rider<br>Reach <b>1</b> and you start again from <b>2</b><br>Your score is kept',
 };
 
 const up = (n: number) => `${UP} to add 1<br>Go up to <b>${n}</b>`;
@@ -195,12 +195,13 @@ export class Tutorial {
     this.rampId = placeRamp(state, state.lead, state.dist + AHEAD, this.t).id;
   }
 
-  /** Call once per simulation step. Returns true when the tutorial is over and the game should begin. */
+  /**
+   * Call once per simulation step. Returns true when the tutorial is over and the game should begin.
+   * A wipeout no longer ends it: it waits while the new 2 rides in, then carries on from the same
+   * card, which steers the number back where the lesson needs it.
+   */
   update(state: SimState, events: readonly SimEvent[]): boolean {
-    if (!state.alive) {
-      this.hud.highlightScore(false);
-      return true;
-    }
+    if (!state.alive) return false;
     if (events.some((e) => e.type === 'transform')) this.swiped = true;
     const waited = state.time - this.since;
     switch (this._stage) {

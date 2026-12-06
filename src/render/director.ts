@@ -198,6 +198,8 @@ export class CameraDirector {
   /** nothing close ahead of the formation: big moves may start or grow */
   private clear = true;
   private wipeT = -1;
+  /** how far round the wreck the camera has circled (radians): eased back to 0 when the new 2 rides in */
+  private orbitNow = 0;
   /** seconds since the lead bike left a jump ramp, or -1 */
   private jumpT = -1;
   private jumpAir = 0.8;
@@ -238,6 +240,7 @@ export class CameraDirector {
     this.dropMove = false;
     this.clear = true;
     this.wipeT = -1;
+    this.orbitNow = 0;
     this.jumpT = -1;
     this.bars = 0;
     this.moodScale = 1;
@@ -408,7 +411,10 @@ export class CameraDirector {
     o.aimX = s.goreX === null ? 0 : Math.max(-2, Math.min(2, (s.goreX - s.camX) * 0.35)) * this.forkK;
     o.fov = sum('fov');
     o.roll = (sum('tilt') + this.bank * c.forkBank) * (Math.PI / 180);
-    o.orbit = wiped ? c.orbitSpeed * this.wipeT : 0;
+    // Circling while wiped out; when the new 2 rides in, the camera swings back round behind it, not in a cut.
+    if (wiped) this.orbitNow = c.orbitSpeed * this.wipeT;
+    else this.orbitNow += (0 - this.orbitNow) * Math.min(1, dt * 2.5);
+    o.orbit = Math.abs(this.orbitNow) < 1e-4 ? 0 : this.orbitNow;
     // Held back up at the edge: higher than the rig and a little further back, looking down at the bikes.
     o.y += hold;
     o.z += hold * 0.3;

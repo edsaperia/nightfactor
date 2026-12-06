@@ -55,8 +55,8 @@ if (params.has('quality')) {
   look.autoQuality = false;
 }
 
-// One palette per run: the first is always Ink and vermilion, and each restart
-// after a wipeout picks another. ?palette=steel (or the debug panel) pins one.
+// The first palette is always Ink and vermilion; it drifts during the run, and each time a new 2
+// lands after a wipeout it jumps to another. ?palette=steel (or the debug panel) pins one.
 const chooser = new PaletteChooser();
 let palettePinned = paletteById(params.get('palette') ?? '') !== undefined;
 look.palette = palettePinned ? params.get('palette')! : chooser.next();
@@ -136,8 +136,6 @@ function setUpNearDrop(s: SimState): boolean {
   s.nextRowD = Math.max(s.nextRowD, d + 335);
   return true;
 }
-let crashedAt = -1;
-
 const view = new View(canvas, tuning, state);
 if (nearDrop) view.forceDrop();
 const audio = new GameAudio();
@@ -158,10 +156,6 @@ for (const type of ['pointerup', 'touchend', 'click', 'keydown'] as const) {
 const input = new IntentQueue();
 attachKeyboard(input);
 attachSwipe(input, canvas);
-input.onAnyPress = () => {
-  // A short pause after a wipeout, so a panicked swipe doesn't skip the result.
-  if (!state.alive && state.time - crashedAt > 0.45) restart();
-};
 
 // The title screen: the bikes ride an empty road under the title card until
 // Play or Tutorial is chosen, then the same ride simply carries on.
@@ -178,7 +172,6 @@ function beginRun(announce: boolean): void {
   state.nextRowD = state.dist + 250;
   state.nextForkD = state.dist + tuning.firstForkDist;
   state.nextRampD = state.dist + tuning.rampFirstDist;
-  hud.runStart = state.dist;
   if (announce) hud.showStart();
 }
 function leaveTitle(withTutorial: boolean): void {
@@ -204,7 +197,7 @@ if (params.has('tutorial')) leaveTitle(true);
 // Pause: Esc, or the pause button. While paused the simulation does not step
 // at all, input is thrown away, the frame stops and the sound is suspended.
 let paused = false;
-/** Only a ride in progress can be paused: not the title card, not a wipeout. */
+/** Only a ride in progress can be paused: not the title card, not the moments of a wipeout before the new 2 rides in. */
 const canPause = () => mode !== 'title' && state.alive;
 function pause(): void {
   if (paused || !canPause()) return;
@@ -240,17 +233,25 @@ window.addEventListener('keydown', (e) => {
 // Leaving the tab or the window pauses, and coming back waits for the player.
 window.addEventListener('blur', pause);
 
+/** A new 2 has landed after a wipeout: the palette jumps straight to another, never the one on screen. */
+function nextPalette(): void {
+  if (palettePinned) return;
+  look.palette = chooser.next(currentPalette().id);
+  setPalette(look.palette);
+}
+
+/**
+ * A fresh run, for the debug panel only (a changed lane count or starting score, a pinned palette).
+ * Players ride one long run: a wipeout sends a new 2, and reloading the page is the only reset.
+ */
 function restart(): void {
-  // A restart jumps straight to a different palette: never the one on screen, wherever the drift has got to.
-  if (!palettePinned) look.palette = chooser.next(currentPalette().id);
+  nextPalette();
   setPalette(look.palette);
   state = createState(newSeed(), tuning);
-  crashedAt = -1;
   view.reset(state);
   audio.restart();
   slowMo = 0;
   freeze = 0;
-  hud.runStart = 0;
   input.drain();
   mode = 'play';
   tutorial = null;
@@ -333,17 +334,21 @@ function frame(now: number): void {
         freeze = Math.max(freeze, 0.12);
         slow(0.7, 0.22);
       } else if (e.type === 'crash') {
-        crashedAt = state.time;
         freeze = Math.max(freeze, 0.16);
-        // The run is over: the wipeout shot plays slower and longer as the cinematic amount rises.
+        // The wipeout shot, short now that the run goes on (Ed, 2026-12-06): about 1.6 to 1.9 s on screen
+        // before the new 2 rides in (respawnDelay of game time, stretched by this slow motion), slower
+        // and longer as the cinematic amount rises.
         const amount = Math.min(1, Math.max(0, cinematic.amount));
-        slow(2.0 + 0.6 * amount, 0.16 - 0.04 * amount);
+        slow(1.0 + 0.4 * amount, 0.3 - 0.06 * amount);
+      } else if (e.type === 'landed') {
+        // The new 2 is down: the palette jumps to another, as a restart used to.
+        nextPalette();
       }
     }
     acc -= STEP;
     if (freeze > 0) break;
   }
-  hud.update(state);
+  hud.update(state, mode === 'play');
   audio.update(state, tuning);
   // The palette drifts with play (a pinned palette stays put).
   drift.advance(gameDt, palettePinned ? 0 : look.paletteDrift, look.paletteStep);
@@ -405,9 +410,14 @@ async function openPanel(): Promise<void> {
   rules.add(tuning, 'startScore', 2, 500, 1).name('startScore (restart)');
   rules.add(tuning, 'transformTime', 0, 1.5, 0.05);
   rules.add(tuning, 'levelBias', 0.2, 6, 0.1);
-  rules.add(tuning, 'startSpeed', 5, 60, 1);
-  rules.add(tuning, 'maxSpeed', 20, 120, 1);
-  rules.add(tuning, 'accel', 0, 4, 0.05);
+  rules.add(tuning, 'startSpeed', 5, 60, 1).name('startSpeed (on 2)');
+  rules.add(tuning, 'fullSpeed', 20, 200, 1).name('fullSpeed (on fullSpeedAt)');
+  rules.add(tuning, 'fullSpeedAt', 10, 100000, 10);
+  rules.add(tuning, 'speedRiseTime', 0, 3, 0.05);
+  rules.add(tuning, 'speedFallTime', 0, 3, 0.05);
+  rules.add(tuning, 'respawnDelay', 0.2, 4, 0.05);
+  rules.add(tuning, 'leapTime', 0.3, 2, 0.05);
+  rules.add(tuning, 'respawnClear', 0, 10, 0.5);
   rules.add(tuning, 'laneChangeTime', 0.03, 0.4, 0.01);
   rules.add(tuning, 'rowGapSeconds', 0.4, 2.5, 0.05);
   rules.add(tuning, 'rowJitter', 0, 12, 0.5);

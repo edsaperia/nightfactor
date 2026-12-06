@@ -3,7 +3,7 @@
  * Browsers only allow sound after a tap or key press, so nothing exists until
  * `unlock()` is called from one.
  */
-import type { SimEvent, SimState } from '../sim/sim';
+import { speedFeel, type SimEvent, type SimState } from '../sim/sim';
 import type { Tuning } from '../sim/tuning';
 import { Music } from './music';
 import { Sfx } from './sfx';
@@ -128,6 +128,8 @@ export class GameAudio {
 
   handle(events: readonly SimEvent[], state: SimState): void {
     const sfx = this.sfx;
+    // The new 2 rides in: the music opens back up under its leap (muted or not, so it is never left muffled).
+    if (events.some((e) => e.type === 'respawn')) this.music?.setMuffled(false);
     if (!sfx || this.muted) return;
     for (const e of events) {
       if (e.type === 'smash') sfx.smash(e.obstacle.size);
@@ -135,7 +137,7 @@ export class GameAudio {
       else if (e.type === 'crash') {
         sfx.wipeout();
         this.music?.setMuffled(true);
-      } else if (e.type === 'hit') sfx.hit(e.lostBike);
+      } else if (e.type === 'respawn') sfx.jump(); else if (e.type === 'hit') sfx.hit(e.lostBike);
       else if (e.type === 'transform') sfx.transform(e.to > e.from, state.score);
       else if (e.type === 'blocked' || e.type === 'edgeBump') sfx.blocked();
       else if (e.type === 'laneChange') sfx.lane();
@@ -145,13 +147,14 @@ export class GameAudio {
     }
   }
 
-  /** A new run has started. */
+  /** A fresh run from the debug panel (players only ever ride one long run). */
   restart(): void {
     this.music?.setMuffled(false);
   }
 
   update(state: SimState, t: Tuning): void {
-    this.music?.setEnergy((state.speed - t.startSpeed) / (t.maxSpeed - t.startSpeed));
+    // Full energy at 65 m/s (the number 1,000), and no more beyond: the music is already at its busiest.
+    this.music?.setEnergy(Math.min(1, speedFeel(state.speed, t)));
   }
 }
 
