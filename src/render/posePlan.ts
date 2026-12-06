@@ -8,6 +8,8 @@ import { factorise } from '../sim/primes';
 export const POSE_MAX_RIDERS = 12;
 /** the most riders of one prime drawn side by side (2⁴⁰ shows four 2s and "× 36") */
 export const POSE_MAX_PACK = 4;
+/** the middle rider's turn (radians): a three-quarter view */
+export const THREE_QUARTER = 0.3;
 
 export interface PosedRider {
   prime: number;
@@ -50,19 +52,23 @@ export function poseFormation(peak: number, perRow: number, spacing = 1.3): Pose
   // behind in the gaps (a lone smaller rider over the leader's shoulder, at 360).
   const rows: (typeof list)[] = [];
   let front = Math.min(perRow, list.length);
-  if (front % 2 === 0 && front > 1) front--;
+  // (two riders stand side by side: the bigger nearer the middle, a step ahead, in a slight V)
+  if (front % 2 === 0 && front > 2) front--;
   rows.push(list.slice(0, front));
   for (let i = front; i < list.length; i += perRow) rows.push(list.slice(i, i + perRow));
   const out: PosedRider[] = [];
   rows.forEach((row, r) => {
     // centre-out places: the front row 0, −1, +1, −2, +2 …; a row behind in the gaps, −½, +½, −1½ …
     const places = row.map((_, k) =>
-      r === 0 ? Math.ceil(k / 2) * (k % 2 ? -1 : 1) : (k % 2 ? 1 : -1) * (Math.floor(k / 2) + 0.5),
+      r === 0 && row.length === 2
+        ? [-0.4, 0.6][k]
+        : r === 0
+          ? Math.ceil(k / 2) * (k % 2 ? -1 : 1)
+          : (k % 2 ? 1 : -1) * (Math.floor(k / 2) + 0.5),
     );
     const widen = 1 + 0.08 * r;
     row.forEach((rider, k) => {
       const x = places[k] * spacing * widen;
-      // 
       const side = Math.abs(places[k]);
       out.push({
         prime: rider.prime,
@@ -72,7 +78,9 @@ export function poseFormation(peak: number, perRow: number, spacing = 1.3): Pose
         // A V: the leader nearest the camera, each further one out a step further back, so the formation
         // recedes on both sides in steep perspective.
         z: (r * 2.0 + 0.85 * side) * (spacing / 1.3),
-        turn: Math.sign(places[k]) * Math.min(0.6, 0.3 + 0.07 * side),
+        // Turned outward on each side; the middle one in three-quarter view, never dead on (its headlights
+        // straight at a camera on the ground blow the picture out).
+        turn: places[k] === 0 ? THREE_QUARTER : Math.sign(places[k]) * Math.min(0.6, 0.3 + 0.07 * side),
       });
     });
   });

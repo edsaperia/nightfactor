@@ -24,6 +24,7 @@ import { bikeEnvironment, makeBikeEnvironment, type Bike } from './bike';
 import { live, quietly } from './colors';
 import { bikeForPrime, recolourBike } from './view';
 import { poseFormation, type PosedRider } from './posePlan';
+import { frameFormation } from './poseFrame';
 
 const COMPOSITE = {
   uniforms: {
@@ -101,7 +102,6 @@ export class PauseScene {
   private rimR = new THREE.DirectionalLight(0xffffff, 2.2);
   /** a light passing slowly across the riders, left to right and round again */
   private sweep = new THREE.PointLight(0xffffff, 0, 9, 1.6);
-  private floor: THREE.Mesh;
   private posed: Posed[] = [];
   private peak = -1;
   private time = 0;
@@ -130,31 +130,7 @@ export class PauseScene {
     this.key.position.set(-2, 1.2, 6);
     this.rimL.position.set(-6, 4, -6);
     this.rimR.position.set(6, 3, -6);
-    // The ground they stand on: dark, wet, fading out all round so it never shows an edge.
-    const floorMat = new THREE.ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      uniforms: { uColor: { value: new THREE.Color() }, uGlow: { value: new THREE.Color() } },
-      vertexShader: /* glsl */ `
-        varying vec2 vP;
-        void main() { vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-      fragmentShader: /* glsl */ `
-        uniform vec3 uColor;
-        uniform vec3 uGlow;
-        varying vec2 vP;
-        void main() {
-          float r = length(vP * vec2(0.09, 0.2));
-          float a = smoothstep(1.0, 0.25, r);
-          // a soft pool of the palette's light under the riders
-          vec3 c = uColor + uGlow * smoothstep(0.7, 0.0, r) * 0.6;
-          gl_FragColor = vec4(c, a * 0.92);
-        }`,
-    });
-    this.floor = new THREE.Mesh(new THREE.PlaneGeometry(26, 12), floorMat);
-    this.floor.rotation.x = -Math.PI / 2;
-    this.floor.position.set(0, 0, -2.5);
-    this.floor.renderOrder = -1;
-    this.scene.add(this.floor);
+    // No ground (Ed, 2026-12-06): a floor seen from a camera almost on it is edge-on, a bright line under the wheels.
   }
 
   /**
@@ -248,7 +224,7 @@ export class PauseScene {
       const target = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 4 });
       const composer = new EffectComposer(renderer, target);
       composer.addPass(new RenderPass(this.scene, this.camera, undefined, new THREE.Color(0), 0));
-      this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.32, 0.4, 1.0);
+      this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.2, 0.35, 1.25);
       composer.addPass(this.bloom);
       this.composite = new ShaderPass(COMPOSITE);
       (this.composite.material as THREE.ShaderMaterial).toneMapped = true;
@@ -288,9 +264,6 @@ export class PauseScene {
     this.rimL.color.copy(live.neon[0].color);
     this.rimR.color.copy(live.neon[1].color);
     this.sweep.color.copy(live.accent.color);
-    const fm = this.floor.material as THREE.ShaderMaterial;
-    fm.uniforms.uColor.value.copy(live.night.color).multiplyScalar(0.6);
-    fm.uniforms.uGlow.value.copy(live.accent.color).multiplyScalar(0.25);
     for (const p of this.posed) {
       recolourBike(p.bike, p.rider.prime);
     }
@@ -345,9 +318,7 @@ export class PauseScene {
     // Spaced by the biggest machine shown: a titan is several times a scooter's length.
     const spacing = Math.max(compact ? 1.15 : 1.3, this.longest * 0.62);
     const places = poseFormation(this.peak, Math.max(1, perRow), spacing);
-    let maxX = 0;
-    let rows = 1;
-    let tallest = 0;
+    const boxes: THREE.Box3[] = [];
     places.forEach((place, i) => {
       const p = this.posed[i];
       p.rider = place;
@@ -355,53 +326,35 @@ export class PauseScene {
       // Facing the camera, turned a little outward on each side, the further out the more.
       b.group.position.set(place.x, 0, -place.z);
       b.group.rotation.set(0, Math.PI + place.turn, 0);
-      if (Math.abs(place.x) + spacing * 0.7 > maxX) {
-        maxX = Math.abs(place.x) + spacing * 0.7;
-        this.outerZ = place.z;
-      }
-      rows = Math.max(rows, place.row + 1);
-      if (place.row === 0) tallest = Math.max(tallest, b.height);
+      // measured as posed (sitting up, the leader's fist raised)
+      this.pose(p, 0);
+      b.group.updateMatrixWorld(true);
+      boxes.push(new THREE.Box3().setFromObject(b.group));
     });
-    const depth = Math.max(...places.map((pl) => pl.z)) * (rows > 1 ? 1 : 0);
-    // The camera almost on the ground, looking up at the bikes through a wide lens, so the machines fill the
-    // picture and the riders rise above them in steep perspective. Its distance is whatever fits the front
-    // row's bikes and riders into the band and across the screen.
-    const cam = this.camera;
-    const fit = (dist: number) => {
-      cam.position.set(0, 0.07, dist);
-      cam.lookAt(0, 0.6, -depth * 0.5 - 1);
-      cam.updateMatrixWorld();
-      // fitted to the bikes and the riders' chests: their heads may rise into the logo, in front of it (Ed)
-      const top = this.probe.set(0, tallest * 0.72, 0).project(cam).y;
-      const bottom = this.probe.set(0, -0.05, this.longest * 0.5).project(cam).y;
-      const right = this.probe.set(maxX, 0.4, -this.outerZ + 0.6).project(cam).x;
-      return { top, bottom, right };
-    };
-    const bandH = Math.max(0.1, band.bottom - band.top) * 2; // in clip space
-    let dist = 6;
-    for (let i = 0; i < 12; i++) {
-      const f = fit(dist);
-      // too tall or too wide: further back (the ratio is close to how size falls off with distance)
-      // (a phone lets the outermost bikes run a little off the sides, for a bolder picture)
-      const over = Math.max((f.top - f.bottom) / bandH, f.right / (compact ? 1.12 : 0.94));
-      if (Math.abs(over - 1) < 0.01) break;
-      dist = Math.max(2.2, dist * over);
-    }
-    const f = fit(dist);
-    // Then slide the picture up or down so the formation sits in the band.
-    // (on a tall phone a little below the middle, nearer the score)
-    const at = band.top + (band.bottom - band.top) * (compact ? 0.6 : 0.5);
-    const want = 1 - 2 * at; // in clip space
-    const shift = want - (f.top + f.bottom) / 2;
-    cam.projectionMatrix.elements[9] = -shift;
-    cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
+    // The camera stands back until every machine's whole box fits (src/render/poseFrame.ts).
+    frameFormation(this.camera, boxes, band);
   }
+  /** Breathing: sitting up tall, chest rising and falling, the head turned to the camera. */
+  private pose(p: Posed, t: number): void {
+    const breath = Math.sin(t * 1.6 + p.phase);
+    const out = p.rider.turn;
+    p.bike.setPose({
+      lean: 0.2 + 0.025 * breath,
+      sway: 0.03 * Math.sin(t * 0.5 + p.phase),
+      twist: -out * 0.45,
+      head: -out * 0.9 + 0.06 * Math.sin(t * 0.37 + p.phase * 2),
+      tilt: 0,
+      nod: -0.12 + 0.02 * breath,
+      // The biggest raises a fist.
+      fist: p === this.posed[0] ? 1 : 0,
+      pipe: 0,
+    });
+  }
+
   private probe = new THREE.Vector3();
   private box = new THREE.Box3();
   /** the longest machine in the formation (metres) */
   private longest = 0;
-  /** how far back the outermost rider stands */
-  private outerZ = 0;
 
   /**
    * Draw a paused frame. The camera keeps its framing; the riders breathe, and a light passes along them.
@@ -426,23 +379,7 @@ export class PauseScene {
     this.layout(aspect, aspect < 0.8, band);
 
     const t = this.time;
-    for (const p of this.posed) {
-      const { bike, rider } = p;
-      // Breathing: sitting up tall, chest rising and falling, the head turned to the camera.
-      const breath = Math.sin(t * 1.6 + p.phase);
-      const out = rider.turn;
-      bike.setPose({
-        lean: 0.2 + 0.025 * breath,
-        sway: 0.03 * Math.sin(t * 0.5 + p.phase),
-        twist: -out * 0.45,
-        head: -out * 0.9 + 0.06 * Math.sin(t * 0.37 + p.phase * 2),
-        tilt: 0,
-        nod: -0.12 + 0.02 * breath,
-        // The biggest, in the middle of the front row, raises a fist.
-        fist: rider.row === 0 && Math.abs(rider.x) < 0.01 ? 1 : 0,
-        pipe: 0,
-      });
-    }
+    for (const p of this.posed) this.pose(p, t);
     // The passing light: across the formation every 7 s, above head height, in the palette's accent.
     const span = 10;
     const s = ((t / 7) % 1) * 2 - 1;
