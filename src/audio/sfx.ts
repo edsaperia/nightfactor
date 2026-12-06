@@ -222,6 +222,95 @@ export class Sfx {
     this.burst(length * 0.85, 180, 700, 'bandpass', 0.12, 1.2);
   }
 
+  /**
+   * The new 2 riding in after a wipeout (Ed, 2026-12-06): the score-up rev's engine (the same deep
+   * fundamental, the square an octave down, the firing-pulse throb and the lowpass opening with the
+   * revs), but long. It comes up from a distance and winds up through the approach, with one gear
+   * change half way, peaks as the bike takes off over the wreck, revs freely in the air, and bogs
+   * down and settles as it lands. @param approach seconds until take-off @param air seconds in the air
+   */
+  respawnRev(approach: number, air: number): void {
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const a = Math.max(0.3, approach);
+    const off = t + a;
+    const down = off + Math.max(0.2, air);
+    const end = down + 0.5;
+    // The score-up rev's fundamental for a 2.
+    const base = 34 + 12 / (1 + Math.log2(2) * 0.3);
+    /** Exponential ramps through [seconds from now, value] points. */
+    const curve = (p: AudioParam, points: [number, number][]) => {
+      p.setValueAtTime(points[0][1], t + points[0][0]);
+      for (const [at, v] of points.slice(1)) p.exponentialRampToValueAtTime(Math.max(1e-4, v), t + at);
+    };
+    // How far up the revs are, as a multiple of the fundamental: first gear, a shift, winding up to take-off,
+    // easing a little in the air, a bog on landing.
+    const revs: [number, number][] = [
+      [0, 1.0], [a * 0.45, 1.9], [a * 0.53, 1.4], [a, 2.5], [a + air * 0.5, 2.3], [down - t, 2.2],
+      [down - t + 0.12, 1.5], [end - t, 1.35],
+    ];
+    const shaper = ctx.createWaveShaper();
+    const shape = new Float32Array(256);
+    for (let i = 0; i < 256; i++) shape[i] = Math.tanh(((i / 255) * 2 - 1) * 2.6);
+    shaper.curve = shape;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.Q.value = 3.5;
+    curve(filter.frequency, [[0, 180], [a * 0.45, 1100], [a * 0.53, 650], [a, 1600], [down - t, 1200], [end - t, 420]]);
+    const pulse = ctx.createGain();
+    pulse.gain.value = 0.62;
+    const lfo = ctx.createOscillator();
+    lfo.type = 'triangle';
+    const depth = ctx.createGain();
+    depth.gain.value = 0.38;
+    lfo.connect(depth);
+    depth.connect(pulse.gain);
+    curve(lfo.frequency, revs.map(([at, m]) => [at, base * m * 0.5]));
+    // Coming closer: from far off to loudest at take-off, a little under the score-up rev's level, then fading after the landing.
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(0.08, t + a * 0.35);
+    gain.gain.linearRampToValueAtTime(0.34, off);
+    gain.gain.linearRampToValueAtTime(0.27, down);
+    gain.gain.exponentialRampToValueAtTime(0.001, end);
+    for (const [type, mult, detune, level] of [['sawtooth', 1, 0, 0.6], ['square', 0.5, 0, 0.55], ['sawtooth', 2, 11, 0.1]] as const) {
+      const osc = ctx.createOscillator();
+      osc.type = type;
+      osc.detune.value = detune;
+      curve(osc.frequency, revs.map(([at, m]) => [at, base * m * mult]));
+      const mix = ctx.createGain();
+      mix.gain.value = level;
+      osc.connect(mix);
+      mix.connect(shaper);
+      osc.start(t);
+      osc.stop(end + 0.03);
+    }
+    lfo.start(t);
+    lfo.stop(end + 0.03);
+    shaper.connect(filter);
+    filter.connect(pulse);
+    pulse.connect(gain);
+    gain.connect(this.out);
+    // The intake roar, opening up with the throttle on the approach and cut as it lands.
+    const roar = ctx.createBufferSource();
+    roar.buffer = this.noise;
+    roar.loop = true;
+    const band = ctx.createBiquadFilter();
+    band.type = 'bandpass';
+    band.Q.value = 1.2;
+    curve(band.frequency, [[0, 160], [a, 900], [down - t, 700]]);
+    const hiss = ctx.createGain();
+    hiss.gain.setValueAtTime(0.0001, t);
+    hiss.gain.exponentialRampToValueAtTime(0.07, off);
+    hiss.gain.exponentialRampToValueAtTime(0.03, down);
+    hiss.gain.exponentialRampToValueAtTime(0.001, down + 0.25);
+    roar.connect(band);
+    band.connect(hiss);
+    hiss.connect(this.out);
+    roar.start(t);
+    roar.stop(down + 0.3);
+  }
+
   private brakes(score: number): void {
     const ctx = this.ctx;
     const t = ctx.currentTime;
