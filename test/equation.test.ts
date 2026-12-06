@@ -29,7 +29,7 @@ describe('the dial', () => {
     expect(DIGIT_SEGMENTS.map(count)).toEqual([6, 2, 5, 5, 4, 5, 6, 3, 7, 6]);
   });
 
-  it('keeps up to three digits inside the ring and runs longer numbers out to the right', () => {
+  it('keeps up to three digits inside the ring, with no "=", and runs longer numbers out to the right', () => {
     const r = 60;
     const pad = r * 0.12;
     for (let d = 1; d <= 3; d++) {
@@ -42,10 +42,14 @@ describe('the dial', () => {
     expect(six.width).toBe(three.width);
     expect(six.start).toBe(three.start);
     expect(six.start + six.line).toBeGreaterThan(pad + r * 2);
-    // a bot's millions on a phone: shrinks just enough to stop short of the buttons
-    const phone = numberLayout(8, 45, 150);
-    expect(phone.start + phone.line).toBeLessThanOrEqual(150 + 1e-9);
-    expect(phone.width).toBeLessThan(numberLayout(3, 45, 150).width);
+    // the ceiling (16 digits) on a phone 390 wide: shrinks just enough to fit the screen less its margins
+    const phone = numberLayout(16, 66, 374);
+    expect(phone.start + phone.line).toBeLessThanOrEqual(374 + 1e-9);
+    expect(phone.width).toBeLessThan(numberLayout(3, 66, 374).width);
+    // no "=" any more (Ed, 2026-12-06): one digit's line is about one digit wide, centred in the ring
+    const one = numberLayout(1, r, 1000);
+    expect(one.line).toBeLessThan(one.width * 1.4);
+    expect(one.start + one.line / 2).toBeCloseTo(pad + r, 9);
   });
 });
 

@@ -26,16 +26,19 @@
         text-shadow: 0 0 8px rgba(0, 220, 255, 0.8); font-size: 12px; line-height: 1.5;
       }
       .readout b { display: block; font-size: 24px; font-weight: 400; color: #fff; letter-spacing: 0.04em; }
-      #score { left: 16px; }
+      /* The score (the peak): bottom left (Ed, 2026-12-06), clear of a notch's safe area and above the
+         wipeout shot's letterbox bar. */
+      #score { left: max(16px, env(safe-area-inset-left)); top: auto; bottom: calc(max(14px, env(safe-area-inset-bottom)) + var(--bars, 0px)); }
       #score b { font-size: 46px; line-height: 1.05; white-space: nowrap; }
-      #score .now { display: inline-block; transition: transform 0.18s ease-out; transform-origin: left center; }
+      #score .now { display: inline-block; transition: transform 0.18s ease-out; transform-origin: left bottom; }
       #score .now.pulse { transform: scale(1.25); transition: none; }
-      /* The dial (src/dial.ts): fixed bottom left. A half ring of ticks and the number you are on, with no
-         background of its own; a long number runs out to the right. */
-      #dial { position: absolute; left: 6px; bottom: 6px; transition: opacity 0.6s; }
-      @media (max-width: 560px) { #dial { left: 2px; bottom: 4px; } }
-      #dial canvas { display: block; transition: transform 0.18s ease-out, filter 0.18s ease-out; }
-      #dial.pulse canvas { transform: scale(1.07); filter: brightness(1.5); transition: none; }
+      /* The dial (src/dial.ts): top centre (Ed, 2026-12-06). A half ring of ticks and the number you are on,
+         with no background of its own. src/hud.ts places it across the screen (centred, or slid left for a
+         long number, eased here) and glows it when the number changes. It stays below a notch and below the
+         wipeout shot's top letterbox bar. */
+      #dial { position: absolute; left: 0; top: calc(max(8px, env(safe-area-inset-top)) + var(--bars, 0px)); transition: opacity 0.6s; }
+      #dial.placed { transition: opacity 0.6s, transform 0.5s cubic-bezier(0.3, 0.7, 0.3, 1); }
+      #dial canvas { display: block; }
       #dial.down { opacity: 0; }
       #hud.titled #dial { opacity: 0; }
       #dial.glow canvas { animation: dial-glow 1.6s ease-in-out infinite; }
@@ -51,6 +54,7 @@
         #score b { font-size: clamp(30px, 11vw, 46px); }
         #score .now.long { font-size: 0.8em; }
         #score .now.longer { font-size: 0.6em; }
+        #score .now.longest { font-size: 0.42em; }
       }
       #mute {
         position: absolute; right: 14px; bottom: 16px; pointer-events: auto;
@@ -111,7 +115,8 @@
       /* Readouts stay hidden until the title card has gone. */
       #hud.titled .readout, #hud.titled #banner { opacity: 0; }
       .readout { transition: opacity 0.6s; }
-      #banner.lesson { top: 22%; }
+      /* The tutorial's cards stand just under the dial at the top centre (--dial-h from src/hud.ts). */
+      #banner.lesson { top: max(22%, calc(max(8px, env(safe-area-inset-top)) + var(--dial-h, 0px) + 14px)); }
       #banner.lesson p {
         display: inline-block; padding: 12px 18px; font-size: 13px; line-height: 1.9; letter-spacing: 0.1em;
         background: rgba(8, 4, 20, 0.55); border: 1px solid rgba(0, 229, 255, 0.45); border-radius: 4px; margin: 0;
