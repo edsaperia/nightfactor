@@ -184,9 +184,16 @@ function refreshPrime(e: PrimeEntry): void {
   e.identity = from === base && (to === base || weight <= 0);
 }
 
+/**
+ * From this number up, every number has the same colour in every palette (the top of the scale has
+ * closed on `beyond` to within rounding), so they share one entry: at huge numbers nearly every
+ * obstacle carries a prime never seen before, and an entry each would grow without end.
+ */
+export const SHARED_COLOUR_FROM = 313;
+
 /** A prime's live colours (made the first time it is asked for). Shared: never change them. */
 export function livePrime(p: number): LivePrime {
-  const key = Math.max(2, p);
+  const key = Math.min(SHARED_COLOUR_FROM, Math.max(2, p));
   let e = primes.get(key);
   if (!e) {
     const l = new Live((pal) => primeHex(pal, key));

@@ -30,6 +30,8 @@ Controls, one action per swipe:
 | down-left / down-right | Z / C | score -1, same |
 | pause button (beside the sound button) | Esc | pause and resume (Enter, Space or a tap on the card also resume) |
 
+**Huge numbers** (Ed, 2026-12-06: the game must never stall, and a perfect bot reaches millions and beyond). The highest number the game holds is **9,007,199,254,740,991** (2⁵³ − 1, the largest whole number a browser counts exactly; it is 6361 × 69431 × 20394401). At the top a swipe up is refused, like a swipe down on 2, and a bike whose jump would take the score past it rides over the ramp without jumping; everything else goes on as usual. Nothing in the rules or the drawing grows slower with the number: up to a million, obstacles take their primes exactly as they always did; above it they are drawn from the same spread of primes, found from an approximation of how many primes there are below a number (Riemann's, from the logarithmic integral) and a fast exact primality test (Miller–Rabin), and "one of the next few primes above your score" is still exactly that. Factorising stays under a few milliseconds at any size (trial division, then Pollard's rho for the two large primes that can be left). The numbers on jackets and holograms narrow to fit when they are too long, and the textures, colours and spare bikes kept for each prime are capped, so a long run at huge numbers, where nearly every obstacle carries a prime never seen before, does not slowly fill memory.
+
 The lead bike is the largest prime (after a jump, the bike that was). It keeps its lane when the score changes; the others line up beside it, largest first.
 
 ## Run it
@@ -63,7 +65,7 @@ The rules and the drawing are kept apart, so either can change without disturbin
 ```
 src/sim/       The rules. Plain data, fixed 60 Hz step, seeded randomness. No Three.js, no DOM.
   sim.ts         state, step(), intents in, events out
-  primes.ts      factorising and counting primes
+  primes.ts      factorising, primality and counting primes, fast at any number up to the ceiling (2⁵³ − 1)
   tuning.ts      every gameplay number
   rng.ts         seeded random numbers
 src/input/     Keyboard and touch, turned into intents ("change lane left").
@@ -115,7 +117,8 @@ scripts/       bench.cjs, the performance benchmark; pixdiff.cjs, which compares
                equation-frames.cjs, frames of the dial and the times signs; one-long-run-frames.cjs, the wipeout,
                the leap and the landing, the bikes at 30 and 150 m/s, the score kept across two wipeouts.
 test/          Rules tests (factorising, formations, smashing, armour, jump ramps and the hold on them while a bike is not prime, smash walls, determinism;
-               the speed from the number, nothing ridden through at 200 m/s, the respawn after a wipeout and the clear road after it), the road height and the broken decks
+               the speed from the number, nothing ridden through at 200 m/s, the respawn after a wipeout and the clear road after it;
+               huge numbers: obstacle levels, primality and factorising fast up to the ceiling, no step stalls, the ceiling itself), the road height and the broken decks
                (which become drops, the fall, nothing met in the air over 40 seeded runs), the ramp run-up's pattern,
                the palettes (prime scales, hazard colours), the palette drift, the hazard edge strips and the zeta range
                (zeta against known values and zeros, the heights, the scroll, the colour ramp).

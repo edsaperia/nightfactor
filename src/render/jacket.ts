@@ -5,8 +5,10 @@
  */
 import * as THREE from 'three';
 import { numberFont, onNumberFontReady } from './font';
+import { TextureCache } from './textureCache';
 
-const cache = new Map<string, THREE.Texture>();
+/** the most recently used jackets (a bot at huge numbers meets a new prime with nearly every rider) */
+const cache = new TextureCache(160);
 
 export function jacketBackTexture(text: string, color: THREE.Color, mark?: THREE.Color): THREE.Texture {
   const key = `${text}|${color.getHexString()}|${mark?.getHexString() ?? ''}`;
@@ -54,10 +56,14 @@ function drawJacket(c: HTMLCanvasElement, text: string, color: THREE.Color, mark
   g.textBaseline = 'alphabetic';
   const m = g.measureText(text);
   const y = H / 2 + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2;
+  // A number too long even at the smallest size (a bot's sixteen digits) is narrowed to fit.
+  const room = mark ? W - 70 : W - 26;
+  g.setTransform(Math.min(1, room / m.width), 0, 0, 1, W / 2, 0);
   g.lineJoin = 'round';
   g.lineWidth = 14;
   g.strokeStyle = `#${color.getHexString()}`;
-  g.strokeText(text, W / 2, y);
+  g.strokeText(text, 0, y);
   g.fillStyle = '#ffffff';
-  g.fillText(text, W / 2, y);
+  g.fillText(text, 0, y);
+  g.setTransform(1, 0, 0, 1, 0, 0);
 }
