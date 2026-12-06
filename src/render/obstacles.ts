@@ -20,7 +20,7 @@ import { dressFor } from './obstacleCatalogue';
 import { makeRng, range } from '../sim/rng';
 import { bikeDetail, bikeEnvironment, generateBike, wornTexture, type Bike } from './bike';
 import { basePalette, live, liveColorVersion, livePrime, paletteMoved, primeTier, SHARED_COLOUR_FROM } from './colors';
-import { withBend } from './bend';
+import { fadeNearCamera, markNearFade, nearFade, withBend } from './bend';
 import { addRemap } from './remap';
 import { makeLabel, setHologram } from './labels';
 import { BUILDERS, modelFor, SLOTS, TAG_COLS, TAG_ROWS, type Model, type Slot } from './obstacleModels';
@@ -56,10 +56,12 @@ const flameVertex = /* glsl */ `
   attribute float aSeed;
   varying vec2 vUv;
   varying float vSeed;
+  varying float vNearDist;
   void main() {
     vUv = uv;
     vSeed = aSeed;
     vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+    vNearDist = length(mvPosition.xyz);
     gl_Position = projectionMatrix * mvPosition;
   }
 `;
@@ -68,8 +70,10 @@ const flameFragment = /* glsl */ `
   uniform float uTime;
   uniform float uSeed;
   uniform vec3 uColor;
+  uniform vec2 uNearFade;
   varying vec2 vUv;
   varying float vSeed;
+  varying float vNearDist;
 
   float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   float noise(vec2 p) {
@@ -96,6 +100,9 @@ const flameFragment = /* glsl */ `
     heat = smoothstep(0.1, 0.75, heat * 1.5);
     vec3 col = mix(uColor * 0.5, mix(uColor, vec3(1.0), 0.12), heat);
     col += vec3(0.2) * smoothstep(0.85, 1.0, heat) * (1.0 - y);
+    // Fades out close to the camera, like the rest of the obstacle (nearFade in bend.ts), over twice the
+    // distance: a fire column is tall and bright, and blooms across the screen as it rushes past.
+    heat *= clamp((vNearDist - 2.0 * uNearFade.x) / max(0.001, 2.0 * (uNearFade.y - uNearFade.x)), 0.0, 1.0);
     gl_FragColor = vec4(col * heat * 0.8, heat);
   }
 `;
@@ -570,6 +577,7 @@ float lightLevel(float b) {
     if (!m) {
       m = new THREE.MeshBasicMaterial({ color: livePrime(level).color.clone().multiplyScalar(ACCENT) });
       m.onBeforeCompile = withBend(this.lightsShader);
+      markNearFade(m);
       this.accents.set(level, m);
       this.accentList.push({ level, m });
     }
@@ -609,6 +617,8 @@ float lightLevel(float b) {
       }
     }
     group.add(glow, pool, label);
+    // Dissolves where it comes close to the camera, which rides behind and above the bikes (see bend.ts).
+    fadeNearCamera(group);
     this.group.add(group);
     return v;
   }
@@ -630,7 +640,7 @@ float lightLevel(float b) {
           v.flame = new THREE.Mesh(model.flames, new THREE.ShaderMaterial({
             vertexShader: flameVertex,
             fragmentShader: flameFragment,
-            uniforms: { uTime: this.time, uSeed: { value: Math.random() * 50 }, uColor: { value: model.light.clone() } },
+            uniforms: { uTime: this.time, uSeed: { value: Math.random() * 50 }, uColor: { value: model.light.clone() }, uNearFade: nearFade },
             transparent: true,
             blending: THREE.AdditiveBlending,
             depthWrite: false,

@@ -10,11 +10,11 @@ import { bomps } from '../render/obstacleCatalogue';
 import { Music } from './music';
 import { type MusicSettings } from './tempo';
 
-/** How the soundtrack follows the speed (from the address: ?music=dnb, ?music=fixed, &musicset=). */
+/** How the soundtrack follows the speed (from the address: ?music=synth, ?music=fixed, &musicset=). */
 export interface MusicOptions {
   /** the tempo rises with the speed (default on); off is the old fixed 108 */
   tempoFollowsSpeed: boolean;
-  /** the drum & bass gear comes in above the switch point (default off until Ed rules) */
+  /** the drum & bass gear comes in above the switch point (on: Ed, 2026-12-06) */
   dnb: boolean;
   settings?: MusicSettings;
 }
@@ -28,7 +28,7 @@ export class GameAudio {
   muted = false;
   /** While the game is paused the whole sound engine is suspended, music clock and all. */
   private paused = false;
-  musicOptions: MusicOptions = { tempoFollowsSpeed: true, dnb: false };
+  musicOptions: MusicOptions = { tempoFollowsSpeed: true, dnb: true };
 
   constructor() {
     try {
@@ -192,7 +192,7 @@ export class GameAudio {
     }
     // Full energy at 65 m/s (the number 1,000), and no more beyond: the music is already at its busiest.
     this.music?.setEnergy(Math.min(1, speedFeel(state.speed, t)));
-    // The tempo follows the speed (and, with ?music=dnb, the gear changes up at the switch point).
+    // The tempo follows the speed, and the gear changes up at the switch point.
     this.music?.setSpeed(state.speed);
   }
 

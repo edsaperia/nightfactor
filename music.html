@@ -43,7 +43,7 @@
       button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--hot); outline-offset: 2px; }
       #start { background: var(--dnb); color: #160806; border: 0; font-weight: 600; }
       #start[aria-pressed=true] { background: var(--panel); color: var(--ink); border: 1px solid var(--rule); }
-      .panels { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 14px; }
+      .panels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 14px; }
       .panel { background: var(--panel); border: 1px solid var(--rule); border-radius: 10px; padding: 14px 16px; }
       .panel h2 { font-size: 16px; margin: 0 0 10px; }
       .row { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); gap: 10px; align-items: center; margin: 8px 0; }
@@ -122,12 +122,24 @@
           <div class="styles" id="styles"></div>
         </section>
         <section class="panel">
+          <h2>Mix</h2>
+          <div id="mix"></div>
+          <div class="inline"><button id="mixReset">Level all parts</button></div>
+          <p class="hint">Each part against the rest, heard from the next bar. Saved with the settings.</p>
+        </section>
+        <section class="panel">
+          <h2>Bass tone</h2>
+          <div id="tone"></div>
+          <div class="inline"><button id="toneReset">Bass as made</button></div>
+          <p class="hint">The synthwave's growling bass, which Liquid plays too. Brightness opens the filter, resonance sharpens its peak, growl pushes the overdrive, sub is the clean low note underneath, width detunes the saws.</p>
+        </section>
+        <section class="panel">
           <h2>Settings</h2>
           <div class="inline"><button id="copy">Copy settings</button><button id="reset">Reset</button></div>
           <p class="ok" id="copied"></p>
           <textarea id="json" spellcheck="false" aria-label="Settings as JSON: paste here and press Apply"></textarea>
           <div class="inline"><button id="apply">Apply pasted settings</button><a id="play" href="#">Try these in the game</a></div>
-          <p class="hint">The game link works once this is merged (it adds <code>?music=dnb</code>).</p>
+          <p class="hint">The game link plays these settings on the live site (they ride in the address).</p>
           <div class="cost" id="cost">Cost: start the sound to measure.</div>
           <button id="bench" style="margin-top:8px">Measure the audio thread</button>
           <div class="cost" id="benchOut"></div>
