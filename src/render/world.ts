@@ -14,6 +14,7 @@ import { PALETTES, type Palette } from './palettes';
 import { OKLAB_GLSL } from './remap';
 import { City } from './city';
 import { Batch, meshesUnder } from './batch';
+import { fillEdgeGaps } from './edgeFill';
 import { RAMP_LENGTH, RAMP_START, roadElevation, sideRoadElevation } from './elevation';
 import { DROP, farSide, NO_DROPS, type DropPlan, type Drops } from './drops';
 import { AWAY_CLEAR, awayDistance, awayGone, awayShare, AWAY_START } from './curveAway';
@@ -975,6 +976,9 @@ export class World {
       // 1 = road with both barriers; 0.9 = none on the left; 0.8 = none on the right; 0.7 = neither.
       strip.data[o + 3] = half(r ? [1, 0.9, 0.8, 0.7][r.open ?? 0] : 0);
     }
+    // Where there is no road, hold the nearest road's edges and height, so a road starting or ending in mid-air
+    // is not dragged down to the bikes' height in the blend between samples (edgeFill.ts).
+    fillEdgeGaps(strip.data);
     strip.edges.tEdges.value.needsUpdate = true;
     strip.edges.uEdgeDist.value = dist;
     return drawn;
@@ -1020,7 +1024,7 @@ export class World {
    * every pixel away (it keeps a pixel only where the road exists and the pixel is between its edges).
    * A cell is kept if, anywhere along the stretch of edge samples its pixels can read (with two samples
    * to spare each side), the road could reach within half a metre of it. The samples where there is no
-   * road count too, at 0, because the shader's reads blend them in. So only cells whose pixels would all
+   * road count too (holding the nearest road's edges, edgeFill.ts), because the shader's reads blend them in. So only cells whose pixels would all
    * be thrown away are left out.
    */
   private trimSheet(strip: Strip, dist: number): void {

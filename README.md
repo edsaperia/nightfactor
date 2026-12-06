@@ -93,6 +93,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
                  punch-in, the wipeout shot, the hand-held feel
   world.ts       road ribbons, barriers, streetlights, footbridges, lantern strings
   elevation.ts   how high the roads are along their length, ramps and broken decks included, and the bikes' path off a broken deck (pure functions, tested)
+  edgeFill.ts    where a road ribbon's strip of edge samples has no road, holds the nearest road's edges and height, so a road starting in mid-air is not dragged down to the bikes' height between samples (pure function, tested)
   drops.ts       broken decks: which roads coming down a level end in one, where the edge is and how far the fall carries,
                  kept clear of everything the rules will judge (pure functions and a small planner, tested)
   brokenDeck.ts  the broken deck as drawn: the ragged edge, the warnings on the approach, the far side of the span
