@@ -13,7 +13,7 @@
 const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
-const { build, serve, harness, bootGame } = require('./bench.cjs');
+const { build, serve, harness } = require('./bench.cjs');
 
 const SIZES = { desktop: { width: 1280, height: 720, scale: 1 }, phone: { width: 390, height: 844, scale: 2 } };
 const KIND = { 2: 'cone', 3: 'tyres', 5: 'barrel', 7: 'wreck', 11: 'skip', 13: 'skip', 17: 'carClass', 19: 'carClass', 23: 'vanClass', 29: 'vanClass', 31: 'vanClass', 37: 'truck', 41: 'truck', 43: 'truck', 47: 'heavy', 53: 'heavy' };
@@ -62,8 +62,10 @@ async function main() {
       const page = await context.newPage();
       page.on('pageerror', (e) => console.error(`${scene.name}: ${e}`));
       await page.addInitScript(harness);
+      // The loading screen waits on frames and a worker the harness cannot hold: skip it (index.html honours this).
+      await page.addInitScript(() => { window.__noLoader = true; });
       await page.goto(`http://127.0.0.1:${port}/index.html?seed=3&skip=600&quality=3&forks=0&${scene.query}`);
-      await bootGame(page);
+      await page.waitForFunction(() => window.battlebike && window.battlebike.view);
       await page.evaluate(() => document.fonts.ready);
       await page.evaluate(() => { window.__bench.sync = () => {}; });
       // Let the first frames run (?skip rides the road on at the first one), then clear it (keeping a

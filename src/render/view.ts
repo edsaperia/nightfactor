@@ -28,6 +28,7 @@ import { rideElevation } from './elevation';
 import { DROP, DropPlanner, farSide, laneJag, NO_DROPS, type DropPlan, type Drops } from './drops';
 import { BrokenDecks, type DropPlace } from './brokenDeck';
 import { ZetaRange } from './zetaRange';
+import { SkyDome } from './sky';
 import { joinDrift } from './world';
 import { MAX_TIMES, TimesSigns, timesPlaces, type TimesPlace, type TimesRider } from './times';
 import { CameraDirector, cinematic } from './director';
@@ -49,9 +50,10 @@ export const look = {
   grain: 1,
   /**
    * Depth of field: the far city slightly soft, the lead bike in focus. 0 = off. The road ahead,
-   * out to `dofClear` metres, and the floating numbers are never blurred.
+   * out to `dofClear` metres, and the floating numbers are never blurred. Off by default: Ed wants
+   * no blur in the distance (2026-12-06); kept as a debug slider.
    */
-  dof: 1,
+  dof: 0,
   /** never blurred out to this distance ahead (metres): as far as the road is read */
   dofClear: 110,
   /**
@@ -96,6 +98,12 @@ export const look = {
    * behind the city, its zeros standing as spires. 0 = none, and the picture is exactly as before it.
    */
   zetaRange: 1,
+  /**
+   * The sky behind the zeta range (src/render/sky.ts): each palette's own, a sunset, a night with the
+   * moon, the Milky Way and the Dirichlet galaxy, an aurora, a storm. 0 = none, and the picture is
+   * exactly as before it.
+   */
+  sky: 1,
   /** for looking at the rare rider poses: 'pipe' or 'fist' makes every rider do it */
   forcePose: '',
   /**
@@ -444,7 +452,12 @@ export class View {
   private drops: Drops = NO_DROPS;
   private brokenDecks: BrokenDecks;
   /** the zeta range in the sky; made last, so everything else is made exactly as before it */
-  private zeta: ZetaRange;
+  readonly zeta: ZetaRange;
+  /** the sky behind the range; made after it, so everything else is made exactly as before it */
+  readonly sky: SkyDome;
+  /** a lightning flash lit the haze last frame (so it is put back exactly once it has gone) */
+  private flashLit = false;
+  private flashTint = new THREE.Color(0.55, 0.6, 0.85);
   /** metres the lead bike has fallen off the broken deck it is going over (0 = none), for the camera director */
   private fallen = 0;
   /** the height of the road under the lead bike relative to it (below it in a fall), for the reflection */
@@ -562,6 +575,8 @@ export class View {
     this.reset(state);
     this.zeta = new ZetaRange();
     this.scene.add(this.zeta.mesh);
+    this.sky = new SkyDome();
+    this.scene.add(this.sky.mesh, this.sky.light, this.sky.light.target);
     this.resize();
     window.addEventListener('resize', () => this.resize());
   }
@@ -607,6 +622,7 @@ export class View {
     this.drops = NO_DROPS;
     this.fallen = 0;
     this.mirrorY = 0;
+    this.sky?.reset();
   }
 
   /** ?drop=near: the next road coming down a level is a broken deck if a fair one fits at all. */
@@ -1617,6 +1633,8 @@ export class View {
     this.brokenDecks.update(drops.size ? this.placeDrop(roads, dist) : null, dt);
     updateBend(dist, look.bend);
     this.zeta.update(dist, look.zetaRange);
+    this.sky.update(dt, look.sky, this.camera, this.renderer.domElement.height);
+    this.lightFlash(this.sky.flash);
     this.obstacles.walls = state.walls;
     this.obstacles.update(
       state.offRoad.length ? [...state.obstacles, ...state.offRoad] : state.obstacles,
@@ -1948,7 +1966,10 @@ export class View {
       const bars = k.letterbox * amount;
       if (bars > 0.002 || this.letterbox.style.display !== 'none') {
         this.letterbox.style.display = bars > 0.002 ? 'block' : 'none';
-        this.letterbox.style.setProperty('--bars', (bars * cinematic.letterbox * 100).toFixed(2) + 'vh');
+        // The HUD hides the dial at the top centre while the bars are up: the side shot watches the leap there.
+        document.documentElement.classList.toggle('letterboxed', bars > 0.002);
+        // On the root, so the HUD can keep the dial and the score clear of the bars too.
+        document.documentElement.style.setProperty('--bars', (bars * cinematic.letterbox * 100).toFixed(2) + 'vh');
       }
     }
     if (Math.abs(fov - this.camera.fov) > 0.01) {
@@ -1989,8 +2010,21 @@ export class View {
 
     this.placeTimes(alive);
 
+    this.sky.aim(this.camera);
     this.renderMirror();
     this.composer.render(dt);
     this.adaptQuality();
+  }
+
+  /** A lightning flash lights the haze over the city and the riders, gently; put back exactly after. */
+  private lightFlash(flash: number): void {
+    if (flash <= 0 && !this.flashLit) return;
+    const fog = this.scene.fog as THREE.Fog;
+    fog.color.copy(live.haze.color);
+    this.hemi.intensity = 1.5;
+    this.flashLit = flash > 0;
+    if (!this.flashLit) return;
+    fog.color.lerp(this.flashTint, flash * 0.16);
+    this.hemi.intensity = 1.5 * (1 + 0.6 * flash);
   }
 }

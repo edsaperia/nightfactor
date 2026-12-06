@@ -102,15 +102,6 @@ function serve(dir) {
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server)));
 }
 
-/** Run the page's queued frames on the harness clock until the game exists (the loading screen waits for one). */
-async function bootGame(page) {
-  for (let i = 0; i < 2000; i++) {
-    if (await page.evaluate(() => (window.__bench ? window.__bench.boot() : false))) return;
-    await new Promise((r) => setTimeout(r, 5));
-  }
-  throw new Error('the game never started');
-}
-
 /**
  * Runs in the page before anything else: the fixed clock, the seeded random,
  * and counters wrapped round the WebGL context.
@@ -183,18 +174,6 @@ function harness() {
       return out;
     },
     renderMs: 0,
-    /**
-     * Before the game exists: run what the page queued (the loading screen's frames and timers, since
-     * PR #57 the page waits for one before building the game) without counting a frame, until it does.
-     */
-    boot() {
-      const cbs = queue;
-      queue = [];
-      now += 1000 / 60;
-      runTimers();
-      for (const cb of cbs) cb(now);
-      return !!(window.battlebike && window.battlebike.view);
-    },
     /**
      * Wait until the GPU has done everything asked of it so far. gl.finish() does not wait
      * in Chrome, so read one pixel back from a framebuffer of our own (ANGLE then waits for all
@@ -502,9 +481,11 @@ async function main() {
   page.on('console', (m) => { if (m.type() === 'error') problems.push(m.text()); });
   if (o.fps) await page.addInitScript((fps) => { window.__benchFps = fps; }, o.fps);
   await page.addInitScript(harness);
+  // The loading screen waits on frames and a worker the harness cannot hold: skip it (index.html honours this).
+  await page.addInitScript(() => { window.__noLoader = true; });
   const q = `seed=3&score=30&skip=800${o.auto ? '' : '&quality=3'}${o.query ? `&${o.query}` : ''}`;
   await page.goto(`http://127.0.0.1:${port}/index.html?${q}`);
-  await bootGame(page);
+  await page.waitForFunction(() => window.battlebike && window.battlebike.view);
   // Fonts settle before the first frame, so text is drawn the same every time.
   await page.evaluate(() => document.fonts.ready);
   await page.evaluate(instrument, o.passes);
@@ -632,10 +613,5 @@ async function main() {
   server.close();
 }
 
-module.exports = {
-  bootGame,
-  build,
-  serve,
-  harness,
-};
+module.exports = { build, serve, harness };
 if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });

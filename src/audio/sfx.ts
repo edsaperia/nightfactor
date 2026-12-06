@@ -166,6 +166,24 @@ export class Sfx {
   }
 
   /**
+   * Thunder after a lightning flash, far off behind the range: a soft crack (only when it is near
+   * enough to be loud), then a low roll that swells and rumbles away over a few seconds.
+   * @param level 0 to 1: louder and sharper the nearer the strike
+   */
+  thunder(level: number): void {
+    const l = Math.max(0, Math.min(1, level));
+    if (l <= 0) return;
+    if (l > 0.55) this.burst(0.35, 2400, 500, 'bandpass', 0.18 * l, 0.7);
+    // The roll: overlapping swells of low noise, each a little later, lower and softer.
+    const swells = [0, 0.22, 0.6, 1.1, 1.8];
+    swells.forEach((at, i) => {
+      const length = 1.4 + i * 0.5;
+      this.burst(length, 260 - i * 30, 45, 'lowpass', (0.55 - i * 0.08) * l, 0.9, at);
+    });
+    this.tone('sine', 58, 30, 2.6, 0.35 * l, 0.05);
+  }
+
+  /**
    * Score change. Up a number: a deep engine winds up and holds, lumpy with its
    * firing pulses, the filter opening as the revs rise (Ed, 2026-12-06: "deeper, like an engine").
    * Down a number: the brakes. A tyre-and-pad squeal over a scrub of rubber, with the
