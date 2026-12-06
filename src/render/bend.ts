@@ -46,12 +46,78 @@ const SANITISE = `
   gl_FragColor.rgb = clamp(gl_FragColor.rgb, 0.0, 48.0);
 `;
 
-export function applyBend(shader: Shader): void {
+/**
+ * The near fade (Ed, 2026-12-06: "your camera goes through big obstacles even when your bikes
+ * don't"). The camera rides behind and above the bikes, so it sweeps past things the bikes have
+ * already cleared, a bus in the next lane or the top of a stack, and the screen's near edge would
+ * cut into them. Whatever is marked with `fadeNearCamera` dissolves, in a fine stipple, as it comes
+ * within `nearFade.value.y` metres of the camera, and is gone within `nearFade.value.x`. It goes by
+ * each pixel's own distance, so only the part of a thing that is close fades, whatever its size or
+ * shape. Both 0: off.
+ */
+export const nearFade = { value: new THREE.Vector2(1.2, 3) };
+
+const NEAR_VERT_DECL = `varying float vNearDist;\n`;
+const NEAR_FRAG_DECL = `uniform vec2 uNearFade;\nvarying float vNearDist;\n`;
+const NEAR_K = `clamp((vNearDist - uNearFade.x) / max(0.001, uNearFade.y - uNearFade.x), 0.0, 1.0)`;
+/** solid things: a stipple, so they keep writing depth and sorting as before */
+const NEAR_STIPPLE = `
+  if (vNearDist < uNearFade.y) {
+    // Interleaved gradient noise: an even stipple that does not crawl as the thing moves.
+    float nearDither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    if (${NEAR_K} <= nearDither) discard;
+  }
+`;
+/** see-through and glowing things (the holograms, glows and pools): a smooth fade, as a stipple would bloom */
+const nearSoft = (additive: boolean): string => `
+  if (vNearDist < uNearFade.y) gl_FragColor${additive ? '.rgb' : '.a'} *= ${NEAR_K};
+`;
+
+/** Whether a material fades smoothly (see-through or glowing) rather than in a stipple. */
+const softFade = (m: THREE.Material): boolean => m.transparent || m.blending === THREE.AdditiveBlending;
+
+function applyNearFade(shader: Shader, m: THREE.Material): void {
+  const frag = shader.fragmentShader;
+  const line = 'gl_Position = projectionMatrix * mvPosition;';
+  if (!frag || !shader.vertexShader.includes(line) || shader.vertexShader.includes('vNearDist')) return;
+  const soft = softFade(m);
+  const at = soft ? '#include <colorspace_fragment>' : '#include <clipping_planes_fragment>';
+  if (!frag.includes(at)) return;
+  shader.vertexShader = NEAR_VERT_DECL + shader.vertexShader.replace(line, `vNearDist = length(mvPosition.xyz);\n  ${line}`);
+  shader.fragmentShader = NEAR_FRAG_DECL + frag.replace(at, `${at}${soft ? nearSoft(m.blending === THREE.AdditiveBlending) : NEAR_STIPPLE}`);
+  shader.uniforms.uNearFade = nearFade;
+}
+
+/** `customProgramCacheKey` for a marked material: its hook's own key (as three.js uses), told apart from the unmarked. */
+function nearCacheKey(this: THREE.Material): string {
+  return `${this.onBeforeCompile.toString()}|nearFade${softFade(this) ? (this.blending === THREE.AdditiveBlending ? '+' : '~') : ''}`;
+}
+
+/** Mark every material under `root` (meshes and sprites) to fade out close to the camera. Marking twice does nothing. */
+export function fadeNearCamera(root: THREE.Object3D): void {
+  root.traverse((o) => {
+    const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+    if (!m) return;
+    if (Array.isArray(m)) m.forEach(markNearFade);
+    else markNearFade(m);
+  });
+}
+
+/** Mark one material to fade out close to the camera. */
+export function markNearFade(m: THREE.Material): void {
+  if (m.userData.nearFade) return;
+  m.userData.nearFade = true;
+  m.customProgramCacheKey = nearCacheKey;
+  m.needsUpdate = true;
+}
+
+export function applyBend(shader: Shader, material?: THREE.Material): void {
   const patched = bendVertexShader(shader.vertexShader);
   if (patched !== shader.vertexShader) {
     shader.vertexShader = patched;
     shader.uniforms.uBend = bend;
   }
+  if (material?.userData.nearFade) applyNearFade(shader, material);
   const frag = shader.fragmentShader;
   if (frag && frag.includes('#include <colorspace_fragment>') && !frag.includes('isnan(gl_FragColor)')) {
     shader.fragmentShader = frag.replace('#include <colorspace_fragment>', `#include <colorspace_fragment>${SANITISE}`);
@@ -69,10 +135,10 @@ type Hook = (shader: never, renderer: never) => void;
  * program cache key, so materials that told their programs apart before still do.
  */
 export function withBend<T extends Hook>(hook: T): T {
-  const wrapped = ((shader: never, renderer: never) => {
-    applyBend(shader as unknown as Shader);
+  const wrapped = function (this: THREE.Material, shader: never, renderer: never) {
+    applyBend(shader as unknown as Shader, this);
     hook(shader, renderer);
-  }) as T;
+  } as unknown as T;
   wrapped.toString = () => hook.toString();
   return wrapped;
 }
@@ -82,8 +148,8 @@ let installed = false;
 export function installBend(): void {
   if (installed) return;
   installed = true;
-  THREE.Material.prototype.onBeforeCompile = function (shader) {
-    applyBend(shader as unknown as Shader);
+  THREE.Material.prototype.onBeforeCompile = function (this: THREE.Material, shader) {
+    applyBend(shader as unknown as Shader, this);
   };
 }
 
