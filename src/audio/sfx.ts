@@ -225,15 +225,15 @@ export class Sfx {
   private brakes(score: number): void {
     const ctx = this.ctx;
     const t = ctx.currentTime;
-    const length = 0.42;
+    const length = 0.26;
     // The squeal: two close high tones beating against each other, wobbling fast and unevenly,
-    // and sagging in pitch as the bike slows.
+    // and rising in pitch as the pads bite (Ed: lower, shorter, going up).
     const squeal = ctx.createGain();
     squeal.gain.setValueAtTime(0.0001, t);
-    squeal.gain.linearRampToValueAtTime(0.3, t + 0.04);
-    squeal.gain.setValueAtTime(0.3, t + length * 0.55);
+    squeal.gain.linearRampToValueAtTime(0.26, t + 0.03);
+    squeal.gain.setValueAtTime(0.26, t + length * 0.6);
     squeal.gain.exponentialRampToValueAtTime(0.001, t + length);
-    const pitch = 2500 + (score % 7) * 60;
+    const pitch = 1250 + (score % 7) * 30;
     const wobble = ctx.createOscillator();
     wobble.frequency.value = 23;
     const wobble2 = ctx.createOscillator();
@@ -242,7 +242,7 @@ export class Sfx {
       const osc = ctx.createOscillator();
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(pitch * mult, t);
-      osc.frequency.exponentialRampToValueAtTime(pitch * mult * 0.86, t + length);
+      osc.frequency.exponentialRampToValueAtTime(pitch * mult * 1.3, t + length);
       for (const [w, d] of [[wobble, 55], [wobble2, 30]] as const) {
         const amt = ctx.createGain();
         amt.gain.value = d * mult;
@@ -262,11 +262,11 @@ export class Sfx {
     wobble2.stop(t + length + 0.03);
     const hp = ctx.createBiquadFilter();
     hp.type = 'highpass';
-    hp.frequency.value = 1200;
+    hp.frequency.value = 700;
     squeal.connect(hp);
     hp.connect(this.out);
     // Rubber scrubbing on the road.
-    this.burst(length, 1600, 700, 'bandpass', 0.4, 2.2);
+    this.burst(length, 800, 1400, 'bandpass', 0.35, 2.2);
     // The engine dropping away underneath, low and quiet.
     const base = 34 + 12 / (1 + Math.log2(Math.max(2, score)) * 0.3);
     this.tone('sawtooth', base * 2.2, base * 1.1, length, 0.12);
