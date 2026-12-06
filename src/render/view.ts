@@ -50,9 +50,10 @@ export const look = {
   grain: 1,
   /**
    * Depth of field: the far city slightly soft, the lead bike in focus. 0 = off. The road ahead,
-   * out to `dofClear` metres, and the floating numbers are never blurred.
+   * out to `dofClear` metres, and the floating numbers are never blurred. Off by default: Ed wants
+   * no blur in the distance (2026-12-06); kept as a debug slider.
    */
-  dof: 1,
+  dof: 0,
   /** never blurred out to this distance ahead (metres): as far as the road is read */
   dofClear: 110,
   /**
