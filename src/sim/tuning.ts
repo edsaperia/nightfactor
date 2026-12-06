@@ -143,14 +143,14 @@ export const tuning = {
    * A wipeout no longer ends the game (Ed, 2026-12-06): one long run. After a wipeout the bikes' point
    * of view scrubs speed like the sliding wreck does (crashDecel plus crashDrag times the speed, m/s per
    * second, the wreck's own friction, so the camera stays with it at any speed); respawnDelay seconds
-   * of game time later (the slow motion of the wipeout shot stretches that to about 1.8 s on screen)
+   * of game time later (2 s, Ed 2026-12-06; the slow motion of the wipeout shot stretches that to about 3 s on screen)
    * a new lone 2 rides in and leaps over the wreck, in the air (out of reach) for leapTime seconds.
    * The road ahead is kept clear for respawnClear seconds of riding at the starting speed after the
    * landing. The score (the peak) is kept.
    */
   crashDecel: 16,
   crashDrag: 0.35,
-  respawnDelay: 1.0,
+  respawnDelay: 2.0,
   leapTime: 0.9,
   respawnClear: 4,
 };
