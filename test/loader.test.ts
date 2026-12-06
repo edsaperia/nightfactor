@@ -41,11 +41,9 @@ describe('the loading screen', () => {
     expect(source).toContain('function hardyZ');
   });
 
-  // Beyond t ≈ 150 the game's zeta (a fixed 45 terms) drifts off: about 1e-4 out at 200, 1 at 300.
-  // The loading screen's grows its terms with t, so it is checked there against known zeros instead.
-  it('matches the game zeta on the critical line from t = 0 to 120', () => {
+  it('matches the game zeta on the critical line from t = 0 to 400', () => {
     const out: [number, number] = [0, 0];
-    for (let t = 0; t <= 120; t += 0.037) {
+    for (let t = 0; t <= 400; t += 0.037) {
       const [re, im] = zetaHalf(t);
       zeta(0.5, t, out);
       expect(Math.abs(re - out[0])).toBeLessThan(1e-7);
