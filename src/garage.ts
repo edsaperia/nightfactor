@@ -9,6 +9,8 @@ import { makeBikeEnvironment, setBikeEnvironment } from './render/bike';
  * garage.html?obstacles=close shows each of them on its own, framed to fit,
  * with its prime and name underneath.
  *
+ * garage.html?faces shows bare-headed riders' face gear close up: see `garageFaces.ts`.
+ *
  * garage.html?catalogue&page=tiny (small, cars, paint, large, huge, two, walls)
  * shows the obstacle catalogue for review: see `garageCatalogue.ts`.
  *
@@ -29,6 +31,7 @@ import { HAZARD, obstacleName, Obstacles } from './render/obstacles';
 import { kindForLevel, obstacleHeight, OBSTACLE_SCALE, OBSTACLE_SHAPE, type Obstacle } from './sim/sim';
 import { makeGlowTexture } from './render/world';
 import { catalogueSheet } from './garageCatalogue';
+import { facesSheet } from './garageFaces';
 
 const canvas = document.getElementById('garage') as HTMLCanvasElement;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -120,7 +123,7 @@ function nextPalette(): void {
 const caption = () => {
   document.querySelector('p')!.textContent = `Prime ladder, ${currentPalette().name}: tap or press any key for the next twelve, P for the next palette`;
 };
-if (!params.has('obstacles') && !params.has('palettes') && !params.has('catalogue')) {
+if (!params.has('obstacles') && !params.has('palettes') && !params.has('catalogue') && !params.has('faces')) {
   caption();
   window.addEventListener('pointerdown', next);
   window.addEventListener('keydown', (e) => (e.key === 'p' || e.key === 'P' ? nextPalette() : next()));
@@ -168,6 +171,7 @@ function paletteSheet(): void {
 const showObstacles = params.has('obstacles');
 if (params.has('palettes')) paletteSheet();
 else if (params.has('catalogue')) catalogueSheet(renderer, scene, camera, params);
+else if (params.has('faces')) facesSheet(renderer, scene, params);
 else if (showObstacles) {
   obstacleSheet(params.get('obstacles') === 'close');
 } else {
