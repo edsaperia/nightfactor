@@ -102,8 +102,12 @@ export const tuning = {
   rampFirstDist: 900,
   rampMinGap: 1000,
   rampMaxGap: 2000,
-  /** seconds a jumping bike is in the air, out of reach of anything in the road */
-  rampAirTime: 0.8,
+  /**
+   * seconds a jumping bike is in the air, out of reach of anything in the road. 1.5 (Ed, 2026-12-06:
+   * "air time can be longer - prioritise the jump being cool"; it was 0.8): room for a big arc and a
+   * double flip.
+   */
+  rampAirTime: 1.5,
   /** metres of the ramp's own lane kept clear of obstacles before and after it */
   rampClear: 40,
   /** no ramp this many metres before a fork, nor from the fork to this far past its merge */

@@ -422,26 +422,28 @@ export class Sfx {
     }
   }
 
-  /** A lone rider's trick in the air: a short rush of air past them, rising and falling (no cheer). */
-  whoosh(): void {
+  /** A lone rider's trick in the air: a rush of air past them, rising and falling over `length` seconds (no cheer). */
+  whoosh(length = 0.5): void {
+    const L = Math.max(0.3, length);
     const t = this.ctx.currentTime;
     const src = this.ctx.createBufferSource();
     src.buffer = this.noise;
+    src.loop = true;
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'bandpass';
     filter.Q.value = 1.6;
     filter.frequency.setValueAtTime(400, t);
-    filter.frequency.exponentialRampToValueAtTime(2600, t + 0.22);
-    filter.frequency.exponentialRampToValueAtTime(500, t + 0.5);
+    filter.frequency.exponentialRampToValueAtTime(2600, t + L * 0.44);
+    filter.frequency.exponentialRampToValueAtTime(500, t + L);
     const gain = this.ctx.createGain();
     gain.gain.setValueAtTime(0.0001, t);
-    gain.gain.linearRampToValueAtTime(0.32, t + 0.2);
-    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.52);
+    gain.gain.linearRampToValueAtTime(0.32, t + L * 0.4);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + L * 1.04);
     src.connect(filter);
     filter.connect(gain);
     gain.connect(this.out);
     src.start(t, Math.random() * 0.4);
-    src.stop(t + 0.55);
+    src.stop(t + L * 1.1);
   }
 
   nearMiss(): void {

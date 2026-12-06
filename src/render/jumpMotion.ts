@@ -1,9 +1,9 @@
 /**
  * Bigger jumps, and a trick when one rider goes over a ramp alone (Ed, 2026-12-06). Drawing only:
  * the rules (src/sim/sim.ts, jumpRamps) decide who jumps, how long each bike is in the air
- * (`rampAirTime`) and where it lands; nothing here changes any of that. The arc is drawn higher
- * inside the same time and distance, and every trick is finished, wheels down, before the rules'
- * landing. Pure functions of time, so they can be tested without a browser; the view applies them.
+ * (`rampAirTime`, 1.5 s since Ed asked for longer air the same day) and where it lands; nothing here
+ * changes any of that. The arc is drawn inside that time and distance, and every trick is finished,
+ * wheels down, before the rules' landing. Pure functions of time, so they can be tested without a browser; the view applies them.
  */
 
 /** The jump's own numbers. */
@@ -14,7 +14,7 @@ export const JUMP = {
   oldPitch: 0.32,
   oldPitchRate: 1.4,
   /** the new arc at jumpHeight 1 */
-  peak: 3.0,
+  peak: 4.0,
   hang: 3.0,
   pitch: 0.4,
   pitchRate: 1.15,
