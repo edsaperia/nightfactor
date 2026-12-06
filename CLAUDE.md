@@ -27,6 +27,7 @@ Names for the parts of the game, literal and stable, added as they are decided. 
 - **broken deck**: a road coming down a level that ends in a collapsed edge instead of a ramp (drawing only; about one in three level-downs, only where the rules' obstacles leave the edge and the fall clear; `src/render/drops.ts`, `src/render/brokenDeck.ts`, `look.drops`, `?drop=near`, PR #42).
 - **the drop**: the bikes riding off a broken deck's edge, lane by lane along its ragged line, and falling in an arc to the road below (1.0 to 1.7 s); the camera holds back up at the edge, then follows them down (`cinematic.dropFollow`, `dropHoldMax`).
 - **far side**: the broken stub where the road on the deck's level carries on beyond the gap (the other branch's joining road, which then starts beyond the landing).
+- **zeta range**: the landscape −log |ζ(σ + it)| as a mountain range in the sky behind the city; each zero on the critical line is a spire, in one file receding diagonally to the right; t advances one spire per 650 m ridden, so the file marches past (drawing only; `src/render/zeta.ts`, `src/render/zetaRange.ts`, `look.zetaRange`, `?zeta=`, PR #43).
 
 Camera (PR #14, `src/render/director.ts`):
 
