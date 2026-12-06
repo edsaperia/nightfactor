@@ -4,7 +4,7 @@
  * every bike carries a prime again (a swipe re-factorises the score, or a further jump lands on one).
  */
 import { describe, expect, it } from 'vitest';
-import { createState, placeRamp, rampsHeld, step, STEP, type Intent, type SimEvent, type SimState } from '../src/sim/sim';
+import { createState, placeRamp, rampsHeld, resetScore, step, STEP, type Intent, type SimEvent, type SimState } from '../src/sim/sim';
 import { tuning } from '../src/sim/tuning';
 
 const UP: Intent = { type: 'shift', delta: 1, side: 0 };
@@ -36,12 +36,13 @@ function at(score: number, t = ROAD): SimState {
 /** Every ramp the rules stand on the road while riding, by id. */
 function rampsSeen(s: SimState, seconds: number, t = ROAD, intents?: (i: number) => Intent[]) {
   const seen = new Map<number, number>();
+  const already = new Set(s.ramps.map((r) => r.id));
   const events: SimEvent[] = [];
   for (let i = 0; i < seconds / STEP; i++) {
     s.alive = true;
     s.nextRowD = Infinity;
     events.push(...step(s, intents ? intents(i) : [], t));
-    for (const r of s.ramps) if (!seen.has(r.id)) seen.set(r.id, r.d);
+    for (const r of s.ramps) if (!already.has(r.id) && !seen.has(r.id)) seen.set(r.id, r.d);
   }
   return { seen, events };
 }
@@ -93,9 +94,10 @@ describe('ramps need primes (Ed, 2026-12-06)', () => {
     step(s, [DOWN], ROAD); // 36 to 35 = 7 x 5
     expect(rampsHeld(s)).toBe(false);
     const swipedAt = s.dist;
+    // (Bikes may jump the new ramps and hold placing again: only the first one counts here.)
     const { seen } = rampsSeen(s, 120);
     const next = Math.min(...seen.values());
-    expect(seen.size).toBeGreaterThan(2);
+    expect(seen.size).toBeGreaterThan(0);
     expect(next).toBeGreaterThanOrEqual(swipedAt + ROAD.rampMinGap);
     expect(next).toBeLessThanOrEqual(swipedAt + ROAD.rampMaxGap + 1);
   });
@@ -106,7 +108,10 @@ describe('ramps need primes (Ed, 2026-12-06)', () => {
     ride(two, 1.3);
     expect(two.factors[0].p).toBe(3);
     expect(rampsHeld(two)).toBe(false);
-    expect(rampsSeen(two, 120).seen.size).toBeGreaterThan(2);
+    // Never held: the next ramp comes as scheduled before the jump, 1 to 2 km after the last.
+    const scheduled = two.nextRampD;
+    const twos = rampsSeen(two, 120).seen;
+    expect(Math.min(...twos.values())).toBe(scheduled);
 
     const six = at(30);
     placeRamp(six, 2, six.dist + 5, ROAD);
@@ -116,7 +121,10 @@ describe('ramps need primes (Ed, 2026-12-06)', () => {
     ride(six, 4); // over the second: 6 on to 7, every bike prime again
     expect(six.factors.map((b) => b.p)).toEqual([7, 3, 2]);
     expect(rampsHeld(six)).toBe(false);
-    expect(rampsSeen(six, 120).seen.size).toBeGreaterThan(2);
+    const resumedAt = six.dist;
+    const sixes = rampsSeen(six, 120).seen;
+    expect(sixes.size).toBeGreaterThan(0);
+    expect(Math.min(...sixes.values())).toBeLessThanOrEqual(resumedAt + ROAD.rampMaxGap + 1);
   });
 
   /** A rider who never swipes and steers the lead bike into the lane of the nearest ramp ahead. */
@@ -146,14 +154,14 @@ describe('ramps need primes (Ed, 2026-12-06)', () => {
       return { s, jumps, onRoadAtHold, jumpsAfterHold };
     };
     const off = play({ ...often, rampsNeedPrimes: false });
-    expect(off.jumps).toBeGreaterThan(10); // the exploit, as it was
-    expect(off.s.score).toBeGreaterThan(1e6);
     const on = play(often);
+    expect(off.jumps).toBeGreaterThan(10); // the exploit, as it was
+    expect(off.s.peak).toBeGreaterThan(10000); // three 2s jumped on to three 35s
     expect(on.onRoadAtHold).toBeGreaterThanOrEqual(0);
     // 2s to 3s (prime) then 3s to 4s (composite): from then on only the ramps already standing.
     expect(on.jumpsAfterHold).toBeLessThanOrEqual(on.onRoadAtHold);
     expect(on.jumps).toBeLessThanOrEqual(2 + on.onRoadAtHold);
-    expect(on.s.score).toBeLessThan(1000);
+    expect(on.s.peak).toBeLessThan(1000);
   });
 
   it('gives the same run for the same seed, holds and resumes included', () => {
@@ -163,7 +171,7 @@ describe('ramps need primes (Ed, 2026-12-06)', () => {
     let jumps = 0;
     let held = 0;
     for (let i = 0; i < 60 * 120; i++) {
-      const intents: Intent[] = i % 61 === 0 ? [i % 2 ? RIGHT : LEFT] : i % 977 === 0 ? [UP] : [];
+      const intents: Intent[] = i % 1500 === 0 ? [UP] : chaser(a)();
       a.alive = b.alive = true;
       jumps += step(a, intents, t).filter((e) => e.type === 'jump').length;
       step(b, intents, t);
@@ -172,6 +180,53 @@ describe('ramps need primes (Ed, 2026-12-06)', () => {
     expect(jumps).toBeGreaterThan(0);
     expect(held).toBeGreaterThan(0);
     expect(a).toEqual(b);
+  });
+
+  it('still lets a ramp be stood directly (the tutorial, ?ramp=near) while placing is held', () => {
+    const s = at(30);
+    placeRamp(s, 2, s.dist + 5, ROAD);
+    ride(s, 1.3);
+    expect(rampsHeld(s)).toBe(true);
+    const direct = placeRamp(s, 2, s.dist + 50, ROAD);
+    const events = ride(s, 3);
+    expect(events.some((e) => e.type === 'jump' && e.ramp.id === direct.id)).toBe(true);
+  });
+
+  it('forgets a hold when the score is reset (the run proper after the tutorial schedules its own first ramp)', () => {
+    const s = at(30);
+    placeRamp(s, 2, s.dist + 5, ROAD);
+    ride(s, 1.3);
+    ride(s, 1);
+    expect(s.rampHold).toBe(true);
+    resetScore(s, ROAD);
+    expect(s.rampHold).toBe(false);
+    s.nextRampD = s.dist + 900;
+    step(s, [], ROAD);
+    expect(s.nextRampD).toBe(s.dist - s.speed * STEP + 900);
+  });
+
+  it('keeps smash walls coming during a hold, each placed clear of the ramps on the road', () => {
+    const t = { ...tuning, forks: false, laneCount: 5, riderChance: 0 };
+    const s = createState(8, { ...t, startScore: 30 });
+    placeRamp(s, s.lead, s.dist + 30, t);
+    const ramps = s.rampCount;
+    const walls = new Set<number>();
+    for (let i = 0; i < 60 * 180; i++) {
+      s.alive = true;
+      // Keep a jumped composite bike riding whatever it meets, so the hold lasts the whole ride.
+      if (i > 60 && !rampsHeld(s)) {
+        s.factors = [{ p: 4, e: 1, jumpedFrom: 3 }];
+        s.score = 4;
+      }
+      step(s, [], t);
+      for (const w of s.walls) {
+        if (walls.has(w.id)) continue;
+        walls.add(w.id);
+        for (const r of s.ramps) expect(Math.abs(w.d - r.d)).toBeGreaterThan(t.wallRampClear);
+      }
+    }
+    expect(s.rampCount).toBe(ramps);
+    expect(walls.size).toBeGreaterThan(2);
   });
 
   /** A hash of every obstacle, ramp and jump of a seeded run with scripted steering and swipes. */

@@ -10,7 +10,7 @@
  * divides the score by that bike's prime. Reaching 1 leaves no bikes: wipeout.
  */
 import { chance, int, makeRng, rand, range, type Rng } from './rng';
-import { factorise, nthPrime, primeCountUpTo, primeIndex, type Factor } from './primes';
+import { factorise, isPrime, nthPrime, primeCountUpTo, primeIndex, type Factor } from './primes';
 import { tuning as defaultTuning, type Tuning } from './tuning';
 
 export const STEP = 1 / 60;
@@ -271,6 +271,8 @@ export interface SimState {
   rampCount: number;
   /** stretches of road where no ramp may stand: a fork's approach to just past its merge */
   noRamp: { from: number; to: number }[];
+  /** no new ramp is being placed because a jumped bike carries a composite number (rampsNeedPrimes) */
+  rampHold: boolean;
   /** smash walls ahead (and just behind), the row the next one is due at, how many so far, and their own random numbers */
   walls: Wall[];
   nextWallRow: number;
@@ -370,6 +372,7 @@ export function createState(seed: number, t: Tuning = defaultTuning): SimState {
     rampRng: makeRng(seed ^ 0x5a3c9e1),
     rampCount: 0,
     noRamp: [],
+    rampHold: false,
     walls: [],
     nextWallRow: 0,
     wallCount: 0,
@@ -653,6 +656,8 @@ export function resetScore(s: SimState, t: Tuning): SimEvent[] {
   s.score = t.startScore;
   s.peak = t.startScore;
   s.factors = factorise(s.score);
+  // A fresh start: whoever starts the run proper schedules the next ramp, not the end of a hold.
+  s.rampHold = false;
   fitToRoad(s);
   return from === s.score ? [] : [{ type: 'transform', from, to: s.score }];
 }
@@ -1045,10 +1050,30 @@ function rampAllowedFrom(s: SimState, t: Tuning, d: number): number {
   return d;
 }
 
-/** Now and then, stand a jump ramp in a lane well ahead, before the obstacles there are planned. */
+/** Is any bike carrying a composite number? Only a jump can make one (a 5 lands as a 6). */
+export function rampsHeld(s: SimState): boolean {
+  return s.factors.some((b) => !isPrime(b.p));
+}
+
+/**
+ * Now and then, stand a jump ramp in a lane well ahead, before the obstacles there are planned.
+ * With rampsNeedPrimes, none while a bike carries a composite number; when every bike is prime again,
+ * the next is a usual gap on from there (or from the last ramp still ahead, if that is further).
+ */
 function placeRamps(s: SimState, t: Tuning): void {
   while (s.noRamp.length && s.noRamp[0].to < s.dist - 100) s.noRamp.shift();
   if (!t.ramps) return;
+  if (t.rampsNeedPrimes) {
+    if (rampsHeld(s)) {
+      s.rampHold = true;
+      return;
+    }
+    if (s.rampHold) {
+      s.rampHold = false;
+      const last = s.ramps.length ? s.ramps[s.ramps.length - 1].d : -Infinity;
+      s.nextRampD = Math.max(s.dist, last) + range(s.rampRng, t.rampMinGap, t.rampMaxGap);
+    }
+  }
   const horizon = s.dist + t.spawnAhead + t.rampClear + 20;
   while (s.nextRampD < horizon) {
     const from = rampAllowedFrom(s, t, s.nextRampD);
