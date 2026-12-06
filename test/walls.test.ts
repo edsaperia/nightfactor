@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { factorise } from '../src/sim/primes';
 import {
-  bikeLanes, clearsWall, createState, placeWall, roadAt, roadLaneCount, step, STEP, wallSolution,
+  bikeLanes, clearsWall, createState, placeWall, roadAt, roadLaneCount, step, STEP, targetSpeed, wallSolution,
   type Intent, type SimEvent, type SimState,
 } from '../src/sim/sim';
 import { tuning } from '../src/sim/tuning';
@@ -35,7 +35,7 @@ function quiet(score: number, t = STILL): SimState {
 /** Ride a long way, kept alive whatever happens, and collect every wall the rules place. */
 function ride(seed: number, t: typeof tuning, seconds: number, score = 2, hold = false) {
   const s = createState(seed, { ...t, startScore: score });
-  const walls = new Map<number, { row: number; d: number; lanes: Set<number>; level: number; road: { left: number; right: number }; score: number; dist: number }>();
+  const walls = new Map<number, { row: number; d: number; lanes: Set<number>; level: number; road: { left: number; right: number }; score: number; dist: number; speed: number }>();
   const rows = new Map<number, Set<number>>();
   for (let i = 0; i < seconds / STEP; i++) {
     s.alive = true;
@@ -53,7 +53,7 @@ function ride(seed: number, t: typeof tuning, seconds: number, score = 2, hold =
       let w = walls.get(o.wall);
       if (!w) {
         const road = roadAt(s, o.d);
-        w = { row: o.row, d: o.d, lanes: new Set(), level: o.level, road: { left: road.left, right: road.right }, score: before, dist };
+        w = { row: o.row, d: o.d, lanes: new Set(), level: o.level, road: { left: road.left, right: road.right }, score: before, dist, speed: s.speed };
         walls.set(o.wall, w);
       }
       w.lanes.add(o.lane);
@@ -130,7 +130,8 @@ describe('smash walls', () => {
       for (const w of walls) {
         const sol = wallSolution(w.score, w.level, w.road.right - w.road.left + 1, tuning.wallMaxSwipes);
         expect(sol, `score ${w.score} against ${w.level}s`).not.toBeNull();
-        const seconds = (w.d - w.dist) / tuning.maxSpeed;
+        // At the fastest the bikes will ride on the way (the speed follows the number; it was top speed, 65 m/s, before).
+        const seconds = (w.d - w.dist) / Math.max(w.speed, targetSpeed(Math.max(sol!, w.score)));
         expect(seconds).toBeGreaterThan(tuning.wallReactTime + Math.max(0, Math.abs(sol! - w.score) - 1) * tuning.transformTime);
       }
     }
@@ -288,6 +289,8 @@ describe('smash walls', () => {
 
   it('leave a seeded run exactly as it was when switched off', () => {
     // Recorded on main before smash walls existed (seed 3 and 1234, 150 s, forced alive, scripted swipes).
+    // Re-recorded on 2026-12-06 (one-long-run), walls off, when the speed began to follow the number:
+    // rows are spaced by riding time, so every row moved.
     expect(fingerprint(3, { ...tuning, smashWalls: false })).toBe(GOLDEN[3]);
     expect(fingerprint(1234, { ...tuning, smashWalls: false })).toBe(GOLDEN[1234]);
   });
@@ -325,6 +328,6 @@ describe('smash walls', () => {
 });
 
 const GOLDEN: Record<number, string> = {
-  3: '215:1968931121:5:8609.475',
-  1234: '211:1694072893:8:8609.475',
+  3: '196:3103103875:4:4959.359',
+  1234: '233:3377528160:4:4927.160',
 };

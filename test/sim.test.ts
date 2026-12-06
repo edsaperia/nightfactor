@@ -275,12 +275,20 @@ describe('runs', () => {
     }
   });
 
-  it('wipes out a rider who never steers, then coasts to a stop', () => {
+  it('wipes out a rider who never steers; a new 2 rides in after a moment and the run goes on', () => {
+    // Was: '... then coasts to a stop'. A wipeout no longer ends the run (Ed, 2026-12-06): the bikes'
+    // point of view slows with the wreck, and a new 2 rides in respawnDelay later (test/oneLongRun.test.ts).
     const s = createState(7);
     for (let i = 0; i < 60 * 120 && s.alive; i++) step(s, []);
     expect(s.alive).toBe(false);
-    for (let i = 0; i < 60 * 5; i++) step(s, []);
-    expect(s.speed).toBe(0);
+    const crashSpeed = s.speed;
+    for (let i = 0; i < 0.5 / STEP; i++) step(s, []);
+    expect(s.alive).toBe(false);
+    expect(s.speed).toBeLessThan(crashSpeed - 5);
+    for (let i = 0; i < tuning.respawnDelay / STEP; i++) step(s, []);
+    expect(s.alive).toBe(true);
+    expect(s.score).toBe(2);
+    expect(s.respawns).toBe(1);
   });
 
   it('can always be survived on one bike by dodging, when nothing moves (smash walls cannot be dodged: see walls.test.ts)', () => {
@@ -695,18 +703,13 @@ describe('jump ramps', () => {
 });
 
 describe('pace (Ed, 2026-12-05: slower, for the puzzle)', () => {
-  it('starts at 28 m/s, reaches its top speed of 65 m/s after about a minute, and holds it', () => {
+  it('starts at 28 m/s on 2, and stays there however long you ride: the speed follows the number', () => {
+    // Was: 28 m/s building to a top speed of 65 m/s after about a minute. Since 2026-12-06 the speed
+    // follows the number (65 m/s is now the speed at 1,000; see test/oneLongRun.test.ts).
     const s = quiet(2);
     expect(s.speed).toBe(28);
-    let topAt = -1;
-    for (let i = 0; i < 60 * 90; i++) {
-      step(s, [], FIXED);
-      if (topAt < 0 && s.speed >= tuning.maxSpeed) topAt = (i + 1) * STEP;
-    }
-    expect(tuning.maxSpeed).toBe(65);
-    expect(s.speed).toBe(65);
-    expect(topAt).toBeGreaterThan(55);
-    expect(topAt).toBeLessThan(70);
+    for (let i = 0; i < 60 * 90; i++) step(s, [], { ...FIXED, ramps: false });
+    expect(s.speed).toBeCloseTo(28, 9);
   });
 
   it('takes 0.18 s to cross a lane', () => {

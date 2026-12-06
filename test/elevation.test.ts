@@ -122,7 +122,7 @@ describe('the drop: which level-downs become broken decks', () => {
   });
 
   const query = (over: Partial<DropQuery> = {}): DropQuery => ({
-    forkD: 2000, left: 0, right: 2, dist: 1700, speed: 40, maxSpeed: 65,
+    forkD: 2000, left: 0, right: 2, dist: 1700, speed: 40, speedThen: 40,
     obstacles: [], known: 2600, riderMax: 16, final: false, ...over,
   });
 
@@ -167,11 +167,13 @@ describe('the drop: which level-downs become broken decks', () => {
   });
 
   it('never times a fall shorter than tMin or longer than tMax', () => {
-    for (const speed of [28, 40, 55, 65]) {
-      for (let gap = 40; gap < 200; gap += 7) {
+    // Up to 150 m/s: the speed follows the number now, with no top speed (it was capped at 65).
+    for (const speed of [28, 40, 55, 65, 100, 150]) {
+      for (let gap = 40; gap < 400; gap += 7) {
         const p = planDrop(query({ speed, obstacles: [{ d: 2000 + DROP.edgeMin + gap, lane: 0, v: 0, kind: 'cone' }], final: true }));
         if (!p) continue;
-        const v = Math.min(65, speed + 3);
+        // Planned for the faster of the speed now and the number's (40 in the query), and a little more.
+        const v = Math.max(speed, 40) + 3;
         expect(p.length / v).toBeGreaterThanOrEqual(DROP.tMin - 1e-9);
         expect(p.length / v).toBeLessThanOrEqual(DROP.tMax + 1e-9);
       }
@@ -282,8 +284,10 @@ describe('the drop in the real game', () => {
     let downs = 0;
     let dropsSeen = 0;
     for (let seed = 1; seed <= 40; seed++) {
-      // Two bikes (6 = 3 x 2): they fit any branch, so nobody is forced off at a fork.
-      const t = { ...baseTuning, startScore: 6 };
+      // Two bikes (998 = 499 x 2): they fit any branch, so nobody is forced off at a fork. The speed
+      // follows the number now (Ed, 2026-12-06): 998 rides at about 65 m/s, the old top speed, where
+      // the old run (on 6) spent most of its time. On 6 alone (37 m/s, rows 68 m apart) fewer falls fit.
+      const t = { ...baseTuning, startScore: 998 };
       const s = createState(seed, t);
       const planner = new DropPlanner();
       const seenFork = new Set<number>();

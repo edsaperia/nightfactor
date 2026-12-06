@@ -67,8 +67,9 @@ describe('ramps need primes (Ed, 2026-12-06)', () => {
     ride(s, 1.3);
     expect(s.factors[0].p).toBe(6);
     const before = s.rampCount;
-    const { seen } = rampsSeen(s, 300); // about 18 km
-    expect(s.dist).toBeGreaterThan(15000);
+    // About 13 km: 36 (6 x 3 x 2) rides at about 45 m/s (it was 18 km at the old top speed of 65 m/s).
+    const { seen } = rampsSeen(s, 300);
+    expect(s.dist).toBeGreaterThan(13000);
     expect(s.rampCount).toBe(before);
     expect(seen.size).toBe(0);
   });
@@ -255,10 +256,13 @@ describe('ramps need primes (Ed, 2026-12-06)', () => {
 
   it('leaves seeded runs exactly as on main when switched off', () => {
     // Recorded on main at 092f3de, before this rule (240 s, forced alive, scripted steering and swipes).
+    // Re-recorded on 2026-12-06 (one-long-run) when the speed began to follow the number: every row's
+    // spacing and the distance ridden follow the speed, so the old recording could no longer match.
+    // Still recorded with the rule switched off, so it still pins that switching it off changes nothing else.
     const GOLDEN: Record<number, [string, string]> = {
-      3: ['362:3236580166:2:14459.475', '341:2201499507:5:14459.475'],
-      1234: ['373:4235873913:2:14459.475', '337:1544926765:1:14459.475'],
-      77: ['381:2031129450:2:14459.475', '344:1554997789:2:14459.475'],
+      3: ['299:943399001:2:6933.688', '256:2935826840:2:6965.352'],
+      1234: ['347:14597390:2:6907.527', '269:3611248188:3:7332.808'],
+      77: ['346:3806639525:2:6789.614', '286:3787172678:5:7082.148'],
     };
     for (const seed of [3, 1234, 77]) {
       expect(fingerprint(seed, { ...tuning, rampsNeedPrimes: false })).toBe(GOLDEN[seed][0]);

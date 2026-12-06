@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createState, step, STEP, type Intent, type SimEvent, type SimState } from '../src/sim/sim';
+import { createState, placeObstacle, step, STEP, type Intent, type SimEvent, type SimState } from '../src/sim/sim';
 import { tuning } from '../src/sim/tuning';
 import { holdRoad, Tutorial, type TutorialHud, type TutorialStage } from '../src/tutorial';
 
@@ -284,7 +284,9 @@ describe('tutorial', () => {
     walkTo('warn');
     expect(s.factors.every((b) => b.jumpedFrom === undefined)).toBe(true);
     expect(hud.card).toContain('bigger');
-    expect(hud.card).toContain('Reach <b>1</b>');
+    // One long run (Ed, 2026-12-06): reaching 1 no longer puts you out.
+    expect(hud.card).toContain('Reach <b>1</b> and you start again from <b>2</b>');
+    expect(hud.card).not.toContain('you are out');
     walkTo('bye');
     expect(hud.card).toContain('Good luck!');
     until(isOver, () => [], 5);
@@ -299,10 +301,22 @@ describe('tutorial', () => {
     expect(s.obstacles.length).toBe(1);
   });
 
-  it('ends when the ride does', () => {
-    const { s, tut, hud } = setup();
-    s.alive = false;
-    expect(tut.update(s, [])).toBe(true);
-    expect(hud.glow).toBe(false);
+  it('waits through a wipeout, carries on from the same card once the new 2 rides in, and still hands over', () => {
+    // Was: the tutorial ended when the ride did. A wipeout no longer ends anything (Ed, 2026-12-06).
+    const { s, tut, hud, walkTo, until, isOver, log } = setup();
+    walkTo('both');
+    until(() => s.score === 6 && s.cooldown <= 0, () => [], 2);
+    // Something bigger than both bikes, right across the road: a wipeout.
+    for (let lane = s.roadLeft; lane <= s.roadRight; lane++) placeObstacle(s, lane, s.dist + 3, 7);
+    until(() => !s.alive, () => [], 1);
+    expect(tut.update(s, [])).toBe(false);
+    until(() => s.alive, () => [], 3);
+    expect(log.some((e) => e.type === 'respawn')).toBe(true);
+    expect(s.score).toBe(2);
+    expect(tut.stage).toBe('both');
+    until(() => hud.card.includes('<b>12</b>'), () => [], 1);
+    walkTo('bye');
+    until(isOver, () => [], 5);
+    expect(tut.stage).toBe('done');
   });
 });
