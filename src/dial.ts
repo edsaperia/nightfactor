@@ -59,7 +59,7 @@ export function dialTicks(number: number): { lap: number; lit: number } {
  * then each deeper, closing on a limit so the deepest laps still show on the dark city.
  */
 export function lapDepth(lap: number): number {
-  return lap <= 0 ? 0.55 : 1 + 2 * (1 - Math.pow(0.7, lap - 1));
+  return lap <= 0 ? 0.55 : 1 + 1.4 * (1 - Math.pow(0.7, lap - 1));
 }
 
 /**

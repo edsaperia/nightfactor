@@ -21,7 +21,7 @@ describe('the dial', () => {
     }
     // each lap deeper than the last, closing on a limit
     for (let lap = 0; lap < 40; lap++) expect(lapDepth(lap + 1)).toBeGreaterThan(lapDepth(lap));
-    expect(lapDepth(1e6)).toBeLessThanOrEqual(3);
+    expect(lapDepth(1e6)).toBeLessThanOrEqual(2.4);
   });
 
   it('has the seven segments of every digit (8 lights them all, 1 two)', () => {

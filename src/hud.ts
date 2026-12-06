@@ -154,6 +154,10 @@ export class Hud {
     }
     if (state.peak !== this.lastScore) {
       this.peak.textContent = String(state.peak);
+      // A long score steps down a size, so on a phone it never runs into the distance.
+      const digits = this.peak.textContent.length;
+      this.peak.classList.toggle('long', digits >= 5 && digits < 7);
+      this.peak.classList.toggle('longer', digits >= 7);
       if (this.lastScore >= 0 && state.peak > this.lastScore) this.pulse(this.peak);
       this.lastScore = state.peak;
     }
