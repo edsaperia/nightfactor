@@ -77,8 +77,11 @@ export class Bursts {
     return { sprite, core, d: 0, y: 0, follow: false, age: 0, life: 0.35, size: 6, tall: 1 };
   }
 
-  /** A flash. @param d distance along the road where it happened */
-  spawn(x: number, y: number, d: number, color: THREE.Color, size = 6, life = 0.35, options: { follow?: boolean; tall?: number } = {}): void {
+  /**
+   * A flash. @param d distance along the road where it happened
+   * @param options.core how bright its white-hot middle is (1.6 unless given)
+   */
+  spawn(x: number, y: number, d: number, color: THREE.Color, size = 6, life = 0.35, options: { follow?: boolean; tall?: number; core?: number } = {}): void {
     const b = this.spare.pop() ?? this.make();
     b.d = d;
     b.y = y;
@@ -90,7 +93,8 @@ export class Bursts {
     b.sprite.position.set(x, y, 0);
     b.core.position.set(x, y, 0);
     b.sprite.material.color.copy(color).multiplyScalar(1.4);
-    b.core.material.color.setRGB(1.6, 1.6, 1.6);
+    const core = options.core ?? 1.6;
+    b.core.material.color.setRGB(core, core, core);
     b.sprite.visible = b.core.visible = true;
     this.live.push(b);
   }

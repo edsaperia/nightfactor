@@ -12,7 +12,8 @@
  *   builds) and grand (as the lead bike's prime gets big). The blends hold while
  *   something is close ahead in the lead bike's lane.
  * - Event moves: the fork pull-back, the ramp crane-up, the smash punch-in,
- *   and the wipeout shot (a slow orbit and letterbox bars). The first three only
+ *   and the wipeout shot (from the side, held while the new 2 rides in and leaps
+ *   over the wreck, with letterbox bars). The first three only
  *   happen while nothing is close ahead of the formation.
  * - The hand-held feel: a faint slow wander of position and aim, and a fine
  *   vibration that rises with speed.
@@ -96,8 +97,17 @@ export const cinematic = {
   /** at the height of the punch-in on the biggest smash */
   punch: rig(-0.3, -1.6, 0, 0, 0, -6, 0),
   /** the wipeout: how fast the camera circles the wreck (radians a second), and the letterbox's height (share of the screen, each bar) */
-  orbitSpeed: 0.14,
+  orbitSpeed: 0.05,
   letterbox: 0.11,
+  /**
+   * The wipeout shot is seen from the side, and stays there while the new 2 rides in and leaps over
+   * the wreck (Ed, 2026-12-06). How readily the camera swings round to the side (per second of game
+   * time, so it swings slowly through the slow motion), the angle it settles at (radians round from
+   * straight behind), and the seconds it takes to ease back behind the bikes once the new 2 has landed.
+   */
+  sideIn: 1.6,
+  sideAngle: 1.2,
+  sideOut: 0.8,
   /** hand-held: metres and degrees of slow wander; metres of vibration at top speed */
   wanderMetres: 0.035,
   wanderDegrees: 0.3,
@@ -154,6 +164,8 @@ export interface CameraOffsets {
   yaw: number;
   /** radians to circle the aim point after a wipeout */
   orbit: number;
+  /** 0..1: how far the camera has gone over to the side shot of the wipeout and the new 2's leap (View places it) */
+  side: number;
   /** letterbox bars, 0..1 of their full height */
   letterbox: number;
 }
@@ -198,7 +210,13 @@ export class CameraDirector {
   /** nothing close ahead of the formation: big moves may start or grow */
   private clear = true;
   private wipeT = -1;
-  /** how far round the wreck the camera has circled (radians): eased back to 0 when the new 2 rides in */
+  /** seconds since the new 2 landed after a wipeout (the side shot easing back behind it), or -1 */
+  private backT = -1;
+  /** the side shot and the letterbox as they stood when the new 2 landed, to ease back from */
+  private sideFrom = 0;
+  private barsFrom = 0;
+  private sideNow = 0;
+  /** how far round the wreck the camera has circled (radians) */
   private orbitNow = 0;
   /** seconds since the lead bike left a jump ramp, or -1 */
   private jumpT = -1;
@@ -211,7 +229,7 @@ export class CameraDirector {
   readonly moodWeights: Record<MoodName, number> = { raised: 0, narrow: 0, speed: 0, grand: 0 };
   holding = false;
   readonly out: CameraOffsets = {
-    x: 0, y: 0, z: 0, aimX: 0, aimY: 0, aimZ: 0, fov: 0, roll: 0, pitch: 0, yaw: 0, orbit: 0, letterbox: 0,
+    x: 0, y: 0, z: 0, aimX: 0, aimY: 0, aimZ: 0, fov: 0, roll: 0, pitch: 0, yaw: 0, orbit: 0, side: 0, letterbox: 0,
   };
 
   /** how strongly each big move is playing, 0..1, and how safe it is for them (for the debug readout) */
@@ -240,6 +258,8 @@ export class CameraDirector {
     this.dropMove = false;
     this.clear = true;
     this.wipeT = -1;
+    this.backT = -1;
+    this.sideNow = 0;
     this.orbitNow = 0;
     this.jumpT = -1;
     this.bars = 0;
@@ -269,7 +289,16 @@ export class CameraDirector {
           this.jumpT = 0;
           this.jumpAir = state.factors[0]?.air ?? 0.8;
         }
-      } else if (e.type === 'crash') this.wipeT = 0;
+      } else if (e.type === 'crash') {
+        this.wipeT = 0;
+        this.backT = -1;
+      } else if (e.type === 'landed' && this.wipeT >= 0) {
+        // The new 2 is down: the side shot ends, and the camera eases back behind it.
+        this.wipeT = -1;
+        this.backT = 0;
+        this.sideFrom = this.sideNow;
+        this.barsFrom = this.bars;
+      }
     }
   }
 
@@ -390,14 +419,34 @@ export class CameraDirector {
     }
     const hold = this.dropHold;
 
-    // --- Wipeout: letterbox bars slide in, and the camera circles the wreck ------------
-    if (this.wipeT >= 0) this.wipeT += dt;
-    const wiped = this.wipeT >= 0 && !s.alive;
-    this.bars += ((wiped ? 1 : 0) - this.bars) * Math.min(1, dt * 2.2);
+    // --- Wipeout: letterbox bars slide in, and the camera goes round to the side ------------
+    // The shot lasts from the crash until the new 2 has landed, then eases back over sideOut seconds.
+    const wiped = this.wipeT >= 0;
+    let easeBack = 1;
+    if (wiped) {
+      this.wipeT += dt;
+      this.bars += (1 - this.bars) * Math.min(1, dt * 2.2);
+      this.sideNow += (1 - this.sideNow) * Math.min(1, dt * c.sideIn);
+      this.orbitNow = c.orbitSpeed * this.wipeT;
+    } else if (this.backT >= 0) {
+      this.backT += dt;
+      const u = Math.min(1, this.backT / Math.max(0.05, c.sideOut));
+      easeBack = 1 - u * u * (3 - 2 * u);
+      this.bars = this.barsFrom * easeBack;
+      this.sideNow = this.sideFrom * easeBack;
+      if (u >= 1) {
+        this.backT = -1;
+        this.sideNow = this.bars = this.orbitNow = 0;
+      }
+    } else {
+      this.bars += (0 - this.bars) * Math.min(1, dt * 2.2);
+      this.sideNow = 0;
+      this.orbitNow = 0;
+    }
 
     // --- Add it all up -------------------------------------------------------------------
     const mood = this.moodB;
-    this.moodScale += ((s.alive ? 1 : 0.5) - this.moodScale) * Math.min(1, dt * 1.5);
+    this.moodScale += ((s.alive && !wiped ? 1 : 0.5) - this.moodScale) * Math.min(1, dt * 1.5);
     const sum = (k: keyof RigSettings) =>
       mood[k] * this.moodScale + this.forkK * c.fork[k] + crane * c.crane[k] + this.punchK * c.punch[k];
     const back = sum('back');
@@ -411,10 +460,9 @@ export class CameraDirector {
     o.aimX = s.goreX === null ? 0 : Math.max(-2, Math.min(2, (s.goreX - s.camX) * 0.35)) * this.forkK;
     o.fov = sum('fov');
     o.roll = (sum('tilt') + this.bank * c.forkBank) * (Math.PI / 180);
-    // Circling while wiped out; when the new 2 rides in, the camera swings back round behind it, not in a cut.
-    if (wiped) this.orbitNow = c.orbitSpeed * this.wipeT;
-    else this.orbitNow += (0 - this.orbitNow) * Math.min(1, dt * 2.5);
-    o.orbit = Math.abs(this.orbitNow) < 1e-4 ? 0 : this.orbitNow;
+    // Off to the side through the wipeout and the new 2's leap, drifting slowly round; back behind it after.
+    o.side = this.sideNow < 1e-4 ? 0 : this.sideNow;
+    o.orbit = o.side ? this.orbitNow * easeBack : 0;
     // Held back up at the edge: higher than the rig and a little further back, looking down at the bikes.
     o.y += hold;
     o.z += hold * 0.3;
