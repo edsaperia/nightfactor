@@ -49,7 +49,8 @@ const RUNS = 5;
  * `measure` does the same work, part for part. A part slow from its own work is slow in every run;
  * a part slow because the machine was busy is not. So `measure` (one run: each part's ms) is run
  * once, and while `ok` fails, again, up to RUNS times, each part keeping its fastest time. What
- * comes back fails `ok` only if some part was slow every time.
+ * comes back fails `ok` only if some part was slow every time. It hides a cost paid only once,
+ * such as filling a cache: the stall test below checks its first run on its own for that reason.
  */
 function steadyMs(measure: () => number[], ok: (ms: number[]) => boolean): number[] {
   let best = measure();
@@ -222,11 +223,17 @@ describe('primes at huge numbers', () => {
 
 describe('a run held at a huge number never stalls', () => {
   // The stall this guards against (before PR #53) made a step take seconds at a huge number
-  // (1.3 s at 10 million, over 6 minutes at a billion): levels and factorising counted primes up
-  // to the score. Today's worst step is a millisecond or two. The same seed and the same swipes
-  // give the same work at every step, run after run, so the steps are timed with steadyMs: only a
-  // step over the bound in every run fails.
+  // (1.3 s at 10 million, over 6 minutes at a billion): levels and factorising extended a table of
+  // primes up to the score, kept for later. Today's worst step is a millisecond or two. Two checks:
+  //
+  // - Every step, against BOUND_MS: the same seed and the same swipes give the same work at every
+  //   step, run after run, so the steps are timed with steadyMs; only a step over the bound in
+  //   every run fails.
+  // - The first run, against COLD_BOUND_MS: steadyMs hides work paid once (like filling that
+  //   table), so the worst step of the first run, at a number this file has not used before, must
+  //   be under a looser bound, well above a busy machine's hiccups and far below the old stall.
   const BOUND_MS = 25;
+  const COLD_BOUND_MS = 250;
 
   /** One run holding the score at `score`, swiping up and down now and then: each step's ms. */
   function stepTimes(score: number, seconds: number): number[] {
@@ -247,10 +254,6 @@ describe('a run held at a huge number never stalls', () => {
     s.peak = Math.max(s.peak, score);
     s.factors = factorise(score);
   }
-  /** The worst step, each step taken at its fastest over up to RUNS identical runs. */
-  function worstStep(score: number, seconds: number): number {
-    return Math.max(...steadyMs(() => stepTimes(score, seconds), (ms) => Math.max(...ms) < BOUND_MS));
-  }
 
   it('repeats the same work in every run (the premise of taking each step at its fastest)', () => {
     const trace = () => {
@@ -266,9 +269,20 @@ describe('a run held at a huge number never stalls', () => {
     expect(trace()).toEqual(trace());
   });
 
-  for (const score of [1e7, 1e9, 1e12, MAX_SCORE - 1]) {
+  // Not 1e7, 1e9, 1e12: the level tests above already use those, and would have filled any cache.
+  for (const score of [1.5e7, 1.5e9, 1.5e12, MAX_SCORE - 1]) {
     it(`at ${score}`, () => {
-      expect(worstStep(score, 20)).toBeLessThan(BOUND_MS);
+      let first: number[] = [];
+      const best = steadyMs(
+        () => {
+          const ms = stepTimes(score, 20);
+          if (!first.length) first = ms;
+          return ms;
+        },
+        (ms) => Math.max(...ms) < BOUND_MS,
+      );
+      expect(Math.max(...first), 'the worst step of the first run').toBeLessThan(COLD_BOUND_MS);
+      expect(Math.max(...best), 'the worst step, each at its fastest').toBeLessThan(BOUND_MS);
     });
   }
 });
