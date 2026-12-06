@@ -10,7 +10,8 @@
  *   large    vans (23 to 31), trucks and buses (37 to 43), tankers and lorries (47 to 61)
  *   huge     67 and up: the overpass pillar, the stacks, the crane, the billboard, the rocket, a spire
  *   two      every two-lane piece, a number over each column
- *   walls    the six barricades for smash walls, six lanes each
+ *   walls    the six barricades for smash walls: all small primes, then mixed sizes round a gate
+ *   angles   cars and vans at many angles
  *
  * &palette=steel (any palette id) paints it in another palette.
  */
@@ -19,7 +20,7 @@ import { currentPalette, live } from './render/colors';
 import { HAZARD, Obstacles } from './render/obstacles';
 import type { Model } from './render/obstacleModels';
 import { barricadeModel, catalogueModel, CATALOGUE, variantModel, type Variant } from './render/obstacleCatalogue';
-import { BARRICADES, BARRICADE_NAMES, CAR_PAINTS, posed, POLICE, TAXI } from './render/obstacleKit';
+import { BARRICADES, BARRICADE_NAMES, CAR_PAINTS, posed, POLICE, TAXI, type Barricade, type Gate } from './render/obstacleKit';
 import { Kit } from './render/obstacleModels';
 import { CLASS_NAMES, CLASS_SHAPE, classForLevel, type SizeClass } from './sim/sizeClasses';
 import { OBSTACLE_SCALE, type Obstacle } from './sim/sim';
@@ -94,11 +95,53 @@ function hugeCells(): Cell[] {
   return cells;
 }
 
+/** What the big lanes of a mixed wall would carry, by the class their piece belongs to (a proposal). */
+const BLOCK_PRIME: Record<Barricade, number[]> = {
+  police: [17, 19], concrete: [11, 13], containers: [37, 41], tyres: [7], scrap: [17, 19], shields: [23, 29],
+};
+
+/**
+ * Each barricade twice. Most walls stay as they are (Ed): every lane the wall's small prime, so every lane
+ * is the gate. Some mix sizes: big pieces either side of a gate one or two lanes wide that carries it.
+ */
 function wallCells(): Cell[] {
-  return BARRICADES.map((design, n) => ({
-    caption: `smash wall: ${BARRICADE_NAMES[design]}`,
-    pieces: Array.from({ length: 6 }, (_, lane) => ({ model: barricadeModel(design, lane), level: [2, 3, 5][n % 3], x: (lane - 2.5) * 2.4 })),
-  }));
+  const cells: Cell[] = [];
+  BARRICADES.forEach((design, n) => {
+    const prime = [2, 3, 2, 3, 2, 3][n];
+    const allGate = (lane: number): Gate => (design === 'police' ? (lane % 2 ? 'right' : 'left') : 'one');
+    cells.push({
+      caption: `smash wall of ${prime}s: ${BARRICADE_NAMES[design]}`,
+      pieces: Array.from({ length: 6 }, (_, lane) => ({ model: barricadeModel(design, lane, allGate(lane)), level: prime, x: (lane - 2.5) * 2.4 })),
+    });
+    // A gate of two lanes (lanes 2 and 3) or one (lane 4), big pieces elsewhere.
+    const two = n % 2 === 0;
+    const part = (lane: number): Gate | 'block' => (two ? (lane === 2 ? 'left' : lane === 3 ? 'right' : 'block') : lane === 4 ? 'one' : 'block');
+    cells.push({
+      caption: `mixed: ${BARRICADE_NAMES[design]}, a gate of ${two ? 'two lanes' : 'one lane'}`,
+      pieces: Array.from({ length: 6 }, (_, lane) => {
+        const p = part(lane);
+        return { model: barricadeModel(design, lane, p), level: p === 'block' ? BLOCK_PRIME[design][lane % BLOCK_PRIME[design].length] : prime, x: (lane - 2.5) * 2.4 };
+      }),
+    });
+  });
+  return cells;
+}
+
+/** Cars and vans at their angles: every class of turn but straight. */
+function angleCells(): Cell[] {
+  const cells: Cell[] = [];
+  const want: [string, number[], number[]][] = [
+    ['car', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], [1, 2, 3]],
+    ['taxi', [0, 1], [1, 2]],
+    ['police', [0, 1], [1, 2]],
+    ['van', [0, 1], [1]],
+  ];
+  for (const [id, bases, classes] of want) {
+    const v = CATALOGUE.find((x) => x.id === id)!;
+    const cls: SizeClass = v.classes[0];
+    for (const a of classes) for (const b of bases) cells.push(variantCell(v, a * v.builds + b, cls));
+  }
+  return cells;
 }
 
 export function catalogueSheet(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.OrthographicCamera, params: URLSearchParams): void {
@@ -109,6 +152,7 @@ export function catalogueSheet(renderer: THREE.WebGLRenderer, scene: THREE.Scene
         : page === 'cars' ? variantCells(['car'], 1)
           : page === 'paint' ? paintCells()
             : page === 'large' ? variantCells(['van', 'truck', 'heavy'], 1)
+              : page === 'angles' ? angleCells()
               : page === 'huge' ? hugeCells()
                 : page === 'two' ? variantCells(['cone', 'tyres', 'barrel', 'wreck', 'skip', 'car', 'van', 'truck', 'heavy', 'huge'], 2)
                   : wallCells();
@@ -121,7 +165,8 @@ export function catalogueSheet(renderer: THREE.WebGLRenderer, scene: THREE.Scene
   const titles: Record<string, string> = {
     tiny: 'Tiny, one lane (2, 3, 5)', small: 'Wrecks and small, one lane (7, 11, 13)', cars: 'Cars, one lane (17, 19): bodies, poses, liveries, damage',
     paint: 'Faded paints and liveries (tinted toward the palette)', large: 'Vans (23 to 31), large (37 to 61), one lane', huge: 'Huge, one lane (67 and up)',
-    two: 'Two-lane pieces: a number over each column', walls: 'Smash-wall barricades, six lanes each',
+    two: 'Two-lane pieces: a number over each column', walls: 'Smash walls: each barricade all small primes, then mixed around a gate',
+    angles: 'Cars and vans at many angles (turn picked from the id; shrunk to stay in the lane)',
   };
   document.querySelector('p')!.textContent = `${titles[page] ?? page} · ${currentPalette().name}`;
 

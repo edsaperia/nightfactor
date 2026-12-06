@@ -12,9 +12,9 @@ import { makeRng, pick, range, type Rng } from '../sim/rng';
 import { CLASS_SHAPE, classForLevel, hugeKind, hugeStackHeight, PILLAR_DECK, type SizeClass } from '../sim/sizeClasses';
 import { AMBER, BUILDERS, buildSpire, buildStack, C, Kit, type Model } from './obstacleModels';
 import {
-  apc, arrowBoard, barricadeSegment, bikeWreck, CAR_PAINTS, collapsedScaffold, COLUMN, cone, drum, fallenGantry, FADED, fire,
+  apc, arrowBoard, barricadeBlock, barricadeSegment, bikeWreck, CAR_PAINTS, collapsedScaffold, COLUMN, cone, drum, fallenGantry, FADED, fire,
   generator, kiosk, launcher, marketStall, overpassPillar, POLICE, posed, roadSign, scooterPile, skipBin, tank, TAXI, trestle,
-  trolley, truck, tyreStack, vending, type Barricade, type Body, type CarSpec, type Pose,
+  trolley, truck, tyreStack, vending, skewed, type Barricade, type Body, type Gate, type CarSpec, type Pose,
 } from './obstacleKit';
 import { primeIndex } from '../sim/primes';
 
@@ -46,7 +46,12 @@ export interface Variant {
   bomp?: boolean;
   /** a build's name, for the garage */
   buildName?: (b: number) => string;
-  build(k: Kit, box: Box, b: number, rng: Rng): Built;
+  /**
+   * Vehicles stand at many angles (Ed): how many classes of turn each build comes in (straight,
+   * skewed, half-turned, well turned), each its own cached build. Their builder gets the turn.
+   */
+  angles?: number;
+  build(k: Kit, box: Box, b: number, rng: Rng, skew: number): Built;
 }
 
 const boxOf = (cls: Exclude<SizeClass, 'huge'>): Box => {
@@ -71,7 +76,7 @@ function carSpec(box: Box, body: Body, rng: Rng, over: Partial<CarSpec> = {}): C
   const tall = body === 'suv' || body === 'kei' ? 1 : body === 'coupe' ? 0.86 : 0.93;
   const damage = range(rng, 0, 1);
   return {
-    body, len: box.L * 2 * 0.97, width: box.W * 2 * 0.97, height: box.H * tall * 0.9, wheel: body === 'suv' ? 0.4 : body === 'kei' ? 0.3 : 0.34,
+    body, len: box.L * 2 * 0.97, width: box.W * 2 * 0.92, height: box.H * tall * 0.9, wheel: body === 'suv' ? 0.4 : body === 'kei' ? 0.3 : 0.34,
     paint: pick(rng, CAR_PAINTS), hazards: range(rng, 0, 1) < 0.5, lights: range(rng, 0, 1) < 0.3 ? 'on' : 'failing',
     damage: { dents: damage < 0.7, door: damage < 0.25, windows: damage > 0.55 },
     load: range(rng, 0, 1) < 0.2,
@@ -110,7 +115,6 @@ export const CATALOGUE: Variant[] = [
       return { top: box.H, debris: C.white, lightPower: 12 };
     },
   },
-  { id: 'holocone', name: 'battered holo-cone', classes: ['cone'], lanes: 1, weight: 1, builds: 1, build: ladder('cone') },
   {
     id: 'cone-line', name: 'cone line', classes: ['cone', 'tyres'], lanes: 2, weight: 1, builds: 2, bomp: true,
     build(k, box, b) {
@@ -156,7 +160,6 @@ export const CATALOGUE: Variant[] = [
       return { top: box.H, debris: C.chrome, lightPower: 10 };
     },
   },
-  { id: 'drone-heap', name: 'dead drone on a rubbish heap', classes: ['tyres'], lanes: 1, weight: 1, builds: 1, build: ladder('tyres') },
   // Tiny: 5.
   {
     id: 'drum', name: 'oil drum', classes: ['barrel'], lanes: 1, weight: 3, builds: 4,
@@ -306,63 +309,63 @@ export const CATALOGUE: Variant[] = [
   },
   // Cars: 17 and 19.
   {
-    id: 'car', name: 'car', classes: ['car'], lanes: 1, weight: 6, builds: 15,
+    id: 'car', name: 'car', classes: ['car'], lanes: 1, angles: 4, weight: 6, builds: 15,
     buildName: (b) => `${BODIES[b % 5]}, ${POSES[Math.floor(b / 5)]}`,
-    build(k, box, b, rng) {
+    build(k, box, b, rng, skew) {
       const s = carSpec(box, BODIES[b % 5], rng);
       k.tint = 1;
-      const top = posed(k, s, POSES[Math.floor(b / 5)]);
+      const top = skewed(k, s, POSES[Math.floor(b / 5)], skew, box);
       k.tint = 0;
       return { top, debris: s.paint, light: lightOf(s), lightPower: 20 };
     },
   },
   {
-    id: 'car-side', name: 'car on its side', classes: ['car'], lanes: 1, weight: 1, builds: 3,
-    build(k, box, b, rng) {
+    id: 'car-side', name: 'car on its side', classes: ['car'], lanes: 1, angles: 2, weight: 1, builds: 3,
+    build(k, box, b, rng, skew) {
       const s = carSpec(box, BODIES[b], rng, { width: box.H * 0.95, height: box.W * 1.85 * 0.9 });
       k.tint = 1;
-      posed(k, s, 'side', [-box.W * 0.95, 0, 0]);
+      skewed(k, s, 'side', skew, box);
       k.tint = 0;
       return { top: s.width, debris: s.paint, lightPower: 20 };
     },
   },
   {
-    id: 'taxi', name: 'taxi', classes: ['car'], lanes: 1, weight: 2, builds: 4,
+    id: 'taxi', name: 'taxi', classes: ['car'], lanes: 1, angles: 3, weight: 2, builds: 4,
     buildName: (b) => ['saloon, away', 'saloon, toward', 'estate, on its roof', 'kei, away'][b],
-    build(k, box, b, rng) {
+    build(k, box, b, rng, skew) {
       const s = carSpec(box, (['saloon', 'saloon', 'estate', 'kei'] as Body[])[b], rng, { paint: TAXI, livery: 'taxi' });
       k.tint = 1;
-      const top = posed(k, s, (['forward', 'backward', 'roof', 'forward'] as Pose[])[b]);
+      const top = skewed(k, s, (['forward', 'backward', 'roof', 'forward'] as Pose[])[b], skew, box);
       k.tint = 0;
       return { top, debris: TAXI, lightPower: 20 };
     },
   },
   {
-    id: 'police', name: 'police cruiser', classes: ['car'], lanes: 1, weight: 2, builds: 3,
+    id: 'police', name: 'police cruiser', classes: ['car'], lanes: 1, angles: 3, weight: 2, builds: 3,
     buildName: (b) => ['away', 'toward', 'on its roof'][b],
-    build(k, box, b, rng) {
+    build(k, box, b, rng, skew) {
       const s = carSpec(box, 'saloon', rng, { paint: POLICE, livery: 'police', hazards: false, lights: 'on', damage: { dents: b > 0, windows: b === 2 } });
       k.tint = 0.6;
-      const top = posed(k, s, (['forward', 'backward', 'roof'] as Pose[])[b]);
+      const top = skewed(k, s, (['forward', 'backward', 'roof'] as Pose[])[b], skew, box);
       k.tint = 0;
       return { top, debris: POLICE, light: lightOf(s), lightPower: 24 };
     },
   },
   {
-    id: 'suv', name: 'SUV', classes: ['car'], lanes: 1, weight: 1, builds: 3,
-    build(k, box, b, rng) {
+    id: 'suv', name: 'SUV', classes: ['car'], lanes: 1, angles: 3, weight: 1, builds: 3,
+    build(k, box, b, rng, skew) {
       const s = carSpec(box, 'suv', rng, { load: b === 1 });
       k.tint = 1;
-      const top = posed(k, s, (['forward', 'backward', 'roof'] as Pose[])[b]);
+      const top = skewed(k, s, (['forward', 'backward', 'roof'] as Pose[])[b], skew, box);
       k.tint = 0;
       return { top, debris: s.paint, light: lightOf(s), lightPower: 20 };
     },
   },
   {
-    id: 'burnt-car', name: 'burnt-out car', classes: ['car'], lanes: 1, weight: 1, builds: 3,
-    build(k, box, b, rng) {
+    id: 'burnt-car', name: 'burnt-out car', classes: ['car'], lanes: 1, angles: 2, weight: 1, builds: 3,
+    build(k, box, b, rng, skew) {
       const s = carSpec(box, BODIES[b + 1], rng, { damage: { burnt: true } });
-      const top = posed(k, s, b === 2 ? 'roof' : 'forward');
+      const top = skewed(k, s, b === 2 ? 'roof' : 'forward', skew, box);
       return { top, debris: 0x2a2420 };
     },
   },
@@ -394,53 +397,53 @@ export const CATALOGUE: Variant[] = [
   },
   // Vans: 23 to 31.
   {
-    id: 'van', name: 'van', classes: ['van'], lanes: 1, weight: 4, builds: 4,
+    id: 'van', name: 'van', classes: ['van'], lanes: 1, angles: 2, weight: 4, builds: 4,
     buildName: (b) => ['away', 'toward', 'away, hazards', 'burnt out'][b],
-    build(k, box, b, rng) {
+    build(k, box, b, rng, skew) {
       const s = carSpec(box, 'van', rng, { height: box.H * 0.95, wheel: 0.4, hazards: b === 2, damage: b === 3 ? { burnt: true } : { dents: true } });
       k.tint = 1;
-      const top = posed(k, s, b === 1 ? 'backward' : 'forward');
+      const top = skewed(k, s, b === 1 ? 'backward' : 'forward', skew, box);
       k.tint = 0;
       if (b !== 3) k.tag([box.W + 0.02, box.H * 0.5, 0.4], 2.0, 0.7, 'x', b * 3 % 8);
       return { top, debris: s.paint, light: lightOf(s), lightPower: 22 };
     },
   },
   {
-    id: 'pickup', name: 'pickup', classes: ['van'], lanes: 1, weight: 2, builds: 3,
-    build(k, box, b, rng) {
+    id: 'pickup', name: 'pickup', classes: ['van'], lanes: 1, angles: 2, weight: 2, builds: 3,
+    build(k, box, b, rng, skew) {
       const s = carSpec(box, 'pickup', rng, { height: box.H * 0.82, wheel: 0.42, load: true });
       k.tint = 1;
-      const top = posed(k, s, (['forward', 'backward', 'roof'] as Pose[])[b]);
+      const top = skewed(k, s, (['forward', 'backward', 'roof'] as Pose[])[b], skew, box);
       k.tint = 0;
       return { top: Math.max(top, box.H * 0.9), debris: s.paint, light: lightOf(s), lightPower: 22 };
     },
   },
   {
-    id: 'minibus', name: 'minibus', classes: ['van'], lanes: 1, weight: 2, builds: 3,
-    build(k, box, b, rng) {
+    id: 'minibus', name: 'minibus', classes: ['van'], lanes: 1, angles: 2, weight: 2, builds: 3,
+    build(k, box, b, rng, skew) {
       const s = carSpec(box, 'minibus', rng, { height: box.H * 0.95, wheel: 0.4, load: b === 1 });
       k.tint = 1;
-      const top = posed(k, s, b === 2 ? 'backward' : 'forward');
+      const top = skewed(k, s, b === 2 ? 'backward' : 'forward', skew, box);
       k.tint = 0;
       return { top, debris: s.paint, light: lightOf(s), lightPower: 22 };
     },
   },
   {
-    id: 'ambulance', name: 'ambulance', classes: ['van'], lanes: 1, weight: 1, builds: 2,
-    build(k, box, b, rng) {
+    id: 'ambulance', name: 'ambulance', classes: ['van'], lanes: 1, angles: 2, weight: 1, builds: 2,
+    build(k, box, b, rng, skew) {
       const s = carSpec(box, 'van', rng, { height: box.H * 0.97, wheel: 0.4, paint: FADED.offWhite, livery: 'ambulance', hazards: false, lights: 'on' });
       k.tint = 0.6;
-      const top = posed(k, s, b ? 'backward' : 'forward');
+      const top = skewed(k, s, b ? 'backward' : 'forward', skew, box);
       k.tint = 0;
       return { top, debris: FADED.offWhite, light: new THREE.Color(1, 0.3, 0.3), lightPower: 26 };
     },
   },
   {
-    id: 'police-van', name: 'police van', classes: ['van'], lanes: 1, weight: 1, builds: 2,
-    build(k, box, b, rng) {
+    id: 'police-van', name: 'police van', classes: ['van'], lanes: 1, angles: 2, weight: 1, builds: 2,
+    build(k, box, b, rng, skew) {
       const s = carSpec(box, 'van', rng, { height: box.H * 0.97, wheel: 0.4, paint: POLICE, livery: 'police', hazards: false, lights: 'on' });
       k.tint = 0.6;
-      const top = posed(k, s, b ? 'backward' : 'forward');
+      const top = skewed(k, s, b ? 'backward' : 'forward', skew, box);
       k.tint = 0;
       return { top, debris: POLICE, light: new THREE.Color(0.9, 0.3, 0.9), lightPower: 26 };
     },
@@ -731,7 +734,19 @@ export function pickVariant(level: number, id: number, lanes: 1 | 2 = 1): { vari
     }
     r -= v.weight;
   }
-  return { variant, build: hashId(id, 2) % variant.builds };
+  return { variant, build: hashId(id, 2) % (variant.builds * (variant.angles ?? 1)) };
+}
+
+/**
+ * The turn of a vehicle for its class of angle: straight, skewed (6 to 10 degrees), half-turned
+ * (14 to 20) or well turned (26 to 34), left or right as the build falls. Bigger turns shrink the
+ * vehicle to stay inside its box (`skewed`), so a well-turned car is a compact one.
+ */
+export function turnFor(angleClass: number, build: number): number {
+  if (angleClass <= 0) return 0;
+  const [lo, hi] = [[0.1, 0.17], [0.25, 0.35], [0.45, 0.6]][Math.min(2, angleClass - 1)];
+  const t = (hashId(build, 11) % 1000) / 1000;
+  return (build % 2 ? -1 : 1) * (lo + (hi - lo) * t);
 }
 
 const models = new Map<string, Model>();
@@ -746,7 +761,9 @@ export function variantModel(variant: Variant, build: number, cls: SizeClass): M
   const k = new Kit(seed);
   const rng = makeRng(seed ^ 0x5bd1e995);
   const box = cls === 'huge' ? { L: 3, W: 1.1, H: 6 } : boxOf(cls);
-  const built = variant.build(k, box, build, rng);
+  const base = build % variant.builds;
+  const skew = turnFor(Math.floor(build / variant.builds), build);
+  const built = variant.build(k, box, base, rng, skew);
   const geo = k.build();
   model = {
     ...geo, top: built.top,
@@ -755,9 +772,10 @@ export function variantModel(variant: Variant, build: number, cls: SizeClass): M
     flickers: !!k.flameColor,
     debris: new THREE.Color(built.debris),
     lanes: variant.lanes,
+    fixedWidth: variant.lanes === 2,
     front: box.L,
     halfWidth: box.W,
-    name: variant.name + (variant.buildName ? `, ${variant.buildName(build)}` : ''),
+    name: variant.name + (variant.buildName ? `, ${variant.buildName(base)}` : '') + (skew ? `, turned ${Math.round((skew * 180) / Math.PI)}°` : ''),
     bomp: variant.bomp,
   };
   models.set(key, model);
@@ -786,16 +804,18 @@ export function hugeTop(level: number): number {
 // --- Barricades -------------------------------------------------------------------------------
 
 const segments = new Map<string, Model>();
-
-/** One lane's part of a barricade, `lane` its place across the road. */
-export function barricadeModel(design: Barricade, lane: number): Model {
-  const key = `${design}:${lane % 6}`;
+/**
+ * One lane of a barricade: a lane of its gate (the small-prime stretch, one or two lanes) or of its big
+ * part either side. `lane` is its place across the road.
+ */
+export function barricadeModel(design: Barricade, lane: number, part: Gate | 'block' = 'one'): Model {
+  const key = `${design}:${lane % 6}:${part}`;
   let m = segments.get(key);
   if (m) return m;
   const k = new Kit(hashId(lane, 9));
-  const top = barricadeSegment(k, design, COLUMN, lane % 6);
+  const top = part === 'block' ? barricadeBlock(k, design, COLUMN, lane % 6) : barricadeSegment(k, design, COLUMN, lane % 6, part);
   const geo = k.build();
-  m = { ...geo, top, light: k.flameColor ?? AMBER.clone(), lightPower: k.flameColor ? 50 : 24, flickers: !!k.flameColor, debris: new THREE.Color(C.concrete), name: design };
+  m = { ...geo, top, light: k.flameColor ?? AMBER.clone(), lightPower: k.flameColor ? 50 : 24, flickers: !!k.flameColor, debris: new THREE.Color(C.concrete), name: design, fixedWidth: true };
   segments.set(key, m);
   return m;
 }

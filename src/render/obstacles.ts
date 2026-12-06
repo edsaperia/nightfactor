@@ -292,14 +292,15 @@ function decay(amount: number, hazard: HazardUniforms, stripes: boolean): (shade
     shader.uniforms.uHazardColor = hazard.uHazardColor;
     shader.uniforms.uTintColor = TINT;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vObj;\nattribute vec3 aEdge;\nvarying vec3 vEdge;\nvarying vec3 vObjN;\nattribute float aTint;\nvarying float vTint;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObj = position;\nvEdge = aEdge;\nvObjN = normal;\nvTint = aTint;');
+      .replace('#include <common>', '#include <common>\nvarying vec3 vObj;\nattribute vec3 aEdge;\nvarying vec3 vEdge;\nvarying vec3 vObjN;\nattribute float aTint;\nvarying float vTint;\nattribute float aTrim;\nvarying float vTrim;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObj = position;\nvEdge = aEdge;\nvObjN = normal;\nvTint = aTint;\nvTrim = aTrim;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
 varying vec3 vObj;
 varying vec3 vEdge;
 varying vec3 vObjN;
 varying float vTint;
+varying float vTrim;
 uniform vec3 uTintColor;
 uniform float uRust;
 uniform float uHazard;
@@ -334,6 +335,9 @@ if (uHazard > 0.0) {
   ${stripes ? `// Hazard chevrons in a band low across the end facing you, worn by the rust like everything else.
   float hzFacing = smoothstep(0.55, 0.8, vObjN.z);
   float hzBand = step(${HAZARD.bandLow.toFixed(2)}, vObj.y) * step(vObj.y, ${HAZARD.bandHigh.toFixed(2)});
+  // A lighter hand on vehicles: the chevrons only a small patch in the middle of the end facing you.
+  // (A trim under a quarter, the UK cones, has no chevrons at all: its own white sleeves are its stripes.)
+  hzBand *= vTrim > 0.999 ? 1.0 : vTrim >= 0.25 ? step(abs(vObj.x), ${HAZARD.patchHalfWidth.toFixed(2)}) * step(vObj.y, ${HAZARD.patchTop.toFixed(2)}) : 0.0;
   float hzChev = step(0.5, fract((abs(vObj.x) - vObj.y) * ${HAZARD.chevrons.toFixed(2)}));
   hzStripe = hzFacing * hzBand * hzChev * uHazard;
   diffuseColor.rgb = mix(diffuseColor.rgb, uHazardColor, hzStripe);
@@ -351,7 +355,7 @@ if (uHazard > 0.0) {
   // pixel or so far off; a rim where the surface turns away from you.
   float eD = min(min(vEdge.x, vEdge.y), vEdge.z);
   float eW = max(${HAZARD.edgeWidth.toFixed(3)}, ${HAZARD.edgePixels.toFixed(2)} * fwidth(eD));
-  hzLine = (1.0 - smoothstep(eW * 0.5, eW, eD)) * (1.0 - rust * 0.7) * uHazard;
+  hzLine = (1.0 - smoothstep(eW * 0.5, eW, eD)) * (1.0 - rust * 0.7) * uHazard * mix(${HAZARD.lightEdges.toFixed(2)}, 1.0, step(0.999, vTrim));
   hzRim = pow(1.0 - saturate(abs(dot(normal, normalize(vViewPosition)))), 4.0) * uHazard;
   totalEmissiveRadiance += uHazardColor * (hzLine * ${HAZARD.edgeGlow.toFixed(2)} + hzRim * ${HAZARD.rim.toFixed(2)} + hzStripe * ${HAZARD.stripeGlow.toFixed(2)});
 }`)
@@ -399,6 +403,8 @@ export const HAZARD = {
   taller: 0.3,
   /** drawn half-width at most this far from the lane's centre (main: 1.14; Ed: up to 5% out of a 2.4 m lane) */
   halfWidth: 1.26,
+  /** vehicles (a lighter hand): the chevron patch's half width and top (model metres), and how bright their edge strips are */
+  patchHalfWidth: 0.32, patchTop: 0.4, lightEdges: 0.6,
   /** the glow under an enemy rider, in the hazard colour */
   riderPool: 0.35,
 };
@@ -772,7 +778,8 @@ float lightLevel(float b) {
       const hz = this.hz.uHazard.value;
       if (o.kind !== 'rider') {
         // A two-lane model spans both lanes as built: never squeezed into one, nor widened out of them.
-        const halfWidth = v.model?.lanes === 2 ? 9 : (v.model?.halfWidth ?? OBSTACLE_SHAPE[o.kind].halfWidth);
+        const fixed = v.model?.lanes === 2 || !!v.model?.fixedWidth;
+        const halfWidth = fixed ? 9 : (v.model?.halfWidth ?? OBSTACLE_SHAPE[o.kind].halfWidth);
         const across = Math.min(OBSTACLE_SCALE, 1.14 / halfWidth);
         // The hazard look: taller, and wider up to a little out of its lane. Only the drawing grows;
         // the rules' box (and so what hits what) stays the same.
@@ -781,8 +788,8 @@ float lightLevel(float b) {
         if (hz > 0) v.stretch.set(wide / across, 1 + HAZARD.taller * k);
         else v.stretch.set(1, 1);
         const sy = v.stretch.y;
-        v.group.scale.set(v.model?.lanes === 2 ? OBSTACLE_SCALE : hz > 0 ? wide : across, OBSTACLE_SCALE * sy, OBSTACLE_SCALE);
-        if (v.model?.lanes === 2) v.stretch.x = 1;
+        v.group.scale.set(fixed ? OBSTACLE_SCALE : hz > 0 ? wide : across, OBSTACLE_SCALE * sy, OBSTACLE_SCALE);
+        if (fixed) v.stretch.x = 1;
         // The number keeps its size; so do the glow over the model and the pool under it (below).
         if (v.model) this.placeLabel(v, v.model.top);
         else if (v.bareTop) this.placeLabel(v, v.bareTop);

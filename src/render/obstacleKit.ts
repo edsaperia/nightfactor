@@ -50,8 +50,8 @@ export const OLIVE = 0x4e5636;
 export const CHAR = 0x2a2420;
 /** Car glass: dark, but light enough to catch reflections. */
 export const GLASS = 0x1c2630;
-/** Traffic-cone orange: designed to be seen. */
-export const CONE_ORANGE = 0xd0561c;
+/** Traffic-cone red-orange (UK): designed to be seen. */
+export const CONE_ORANGE = 0xd8461a;
 
 /** Lights, brighter than 1 so the bloom catches them. */
 export const LX = {
@@ -195,6 +195,52 @@ const PROFILES: Record<Body, Profile> = {
   },
 };
 
+/** Corners cut off a closed outline, `n` times: each pass turns a corner into two, so it comes out rounded. */
+export function chaikin(pts: [number, number][], n: number): [number, number][] {
+  let out = pts;
+  for (let it = 0; it < n; it++) {
+    const next: [number, number][] = [];
+    for (let i = 0; i < out.length; i++) {
+      const a = out[i];
+      const b = out[(i + 1) % out.length];
+      next.push([a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25], [a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75]);
+    }
+    out = next;
+  }
+  return out;
+}
+
+/** A wheel arch: the upper half of a disc, standing on a car's flank. */
+const ARCH = new THREE.CylinderGeometry(0.5, 0.5, 1, 16, 1, false, -Math.PI / 2, Math.PI);
+
+/** The drawing's scale at the full hazard look: up and (for narrow things) across 1.625, along the road 1.25. */
+const DRAWN_Y = 1.625;
+const DRAWN_Z = 1.25;
+/** How far from its lane's centre a drawing may reach, metres (PR #29: up to 5% out of a 2.4 m lane). */
+const DRAWN_HALF_WIDTH = 1.26;
+
+/**
+ * A car turned on the road by `skew` radians: skewed across its lane, half-turned, nose-in. The turn is
+ * a true one once drawn (made in the drawn proportions, not the model's), and the car is shrunk just
+ * enough that it stays inside its box along the road and within the lane's drawing allowance across.
+ * Returns its top.
+ */
+export function skewed(k: Kit, s: CarSpec, pose: Pose, skew: number, box: { L: number; W: number }): number {
+  const sx = Math.min(DRAWN_Y, DRAWN_HALF_WIDTH / box.W);
+  const ld = s.len * DRAWN_Z;
+  const wd = (pose === 'side' ? s.height : s.width) * sx;
+  const c = Math.abs(Math.cos(skew));
+  const n = Math.abs(Math.sin(skew));
+  const f = Math.min(1, (2 * DRAWN_HALF_WIDTH * 0.98) / (ld * n + wd * c), (2 * box.L * DRAWN_Z) / (ld * c + wd * n));
+  const S = new THREE.Matrix4().makeScale(sx, DRAWN_Y, DRAWN_Z);
+  const m = new THREE.Matrix4().copy(S).invert().multiply(new THREE.Matrix4().makeRotationY(skew)).multiply(new THREE.Matrix4().makeScale(f, f, f)).multiply(S);
+  let top = 0;
+  k.frameMatrix(m, () => {
+    top = posed(k, s, pose);
+  });
+  return top * f;
+}
+
 /** A point of a profile in the car's frame: (z, y). */
 const at = (s: CarSpec, p: [number, number], crush = 1): [number, number] => {
   const y = p[1] > 0.66 ? 0.66 + (p[1] - 0.66) * crush : p[1];
@@ -230,15 +276,21 @@ export function carBody(k: Kit, s: CarSpec, crush = 1): void {
   if (burnt) k.tint = 0;
   const hw = s.width / 2;
   const glass = burnt || s.damage?.windows ? 0x0a0909 : GLASS;
+  const trim = k.trim;
+  // Vehicles carry a lighter hand of hazard trim (Ed): read as a car first.
+  k.trim = 0.5;
   const outline = p.body.map((q) => at(s, q, crush));
-  k.side('paint', paint, outline, s.width);
-  // The window band, and the windscreen and rear window just proud of the body.
-  k.side('metal', glass, p.glass.map((q) => at(s, q, crush)), s.width + 0.02);
+  // Rounded: the outline's corners softened (a curved bonnet, boot and roof line), its edges rounded across.
+  const r = Math.min(0.14, s.width * 0.1, s.height * 0.12);
+  k.roundSide('paint', paint, chaikin(outline, 2), s.width, r);
+  // The window band (kept on the flat of the flanks, under the rounded roof edge), and the windscreen and rear window.
+  const roof = at(s, [0, 0.97], crush)[1];
+  const glassTop = roof - r * 1.1;
+  k.side('metal', glass, chaikin(p.glass.map((q) => at(s, q, crush)), 1).map(([z, y]) => [z, Math.min(y, glassTop)] as [number, number]), s.width + 0.016);
   pane(k, s, outline[p.ws[0]], outline[p.ws[1]], glass);
   if (p.rw) pane(k, s, outline[p.rw[0]], outline[p.rw[1]], glass);
   const belt = 0.65 * s.height;
-  const roof = at(s, [0, 0.97], crush)[1];
-  for (const f of p.pillars) k.box('paint', paint, [0, (belt + roof) / 2, -s.len / 2 + f * s.len], [s.width + 0.035, roof - belt, 0.07]);
+  for (const f of p.pillars) k.box('paint', paint, [0, (belt + glassTop) / 2 + 0.01, -s.len / 2 + f * s.len], [s.width + 0.025, glassTop - belt, 0.07]);
   // Livery.
   if (livery === 'taxi') {
     for (let i = 0; i < 8; i++) {
@@ -252,14 +304,14 @@ export function carBody(k: Kit, s: CarSpec, crush = 1): void {
     k.box('glow', LX.reflectRed, [0, belt - 0.12, 0.05 * s.len], [s.width + 0.025, 0.08, s.len * 0.8]);
     k.box('glow', LX.reflect, [0, belt - 0.22, 0.05 * s.len], [s.width + 0.025, 0.05, s.len * 0.8]);
   }
-  // Wheels, and the arches over them painted dark.
-  const r = s.wheel;
+  // Wheels, under round arches.
+  const wr = s.wheel;
   for (const f of p.wheels) {
     const z = -s.len / 2 + f * s.len;
     for (const x of [-1, 1]) {
-      if (!(burnt && x > 0 && f > 0.5)) wheel(k, x * (hw - 0.1), z, r, 0.2, burnt ? C.gunmetal : C.steel);
+      if (!(burnt && x > 0 && f > 0.5)) wheel(k, x * (hw - 0.1), z, wr, 0.2, burnt ? C.gunmetal : C.steel);
       else k.box('paint', C.dark, [x * (hw - 0.1), 0.12, z], [0.18, 0.24, 0.3]); // on its rim
-      k.box('paint', 0x0a0a0c, [x * (hw + 0.006), r * SQ * 1.1, z], [0.01, r * SQ * 0.9, r * 2.3]);
+      k.put('paint', 0x0a0a0c, ARCH, [x * (hw + 0.004), wr * SQ, z], [wr * SQ * 2.5, 0.01, wr * 2.5], [0, 0, x * Math.PI / 2]);
     }
   }
   // Bumpers, plate, mirrors, door seams.
@@ -348,6 +400,7 @@ export function carBody(k: Kit, s: CarSpec, crush = 1): void {
     if (k.roll(0.6)) fire(k, [0.1, 0.5 * s.height, s.len * 0.05], 0.45);
   }
   k.tint = tint;
+  k.trim = trim;
 }
 
 /** Put a car in a pose: driving away from you, toward you, on its roof, or on its side. Returns its top. */
@@ -374,7 +427,9 @@ export function posed(k: Kit, s: CarSpec, pose: Pose, at: V3 = [0, 0, 0], turn =
 export function truckCab(k: Kit, front: number, depth: number, width: number, height: number, paint: number, opts: { lights?: 'failing' | 'dead'; bar?: THREE.Color; hazards?: boolean } = {}): void {
   const back = front + depth;
   const base = 0.35;
-  k.side('paint', paint, [[front, base], [front, height * 0.55], [front + 0.12, height * 0.62], [front + 0.3, height], [back, height], [back, base]], width);
+  const trim = k.trim;
+  k.trim = 0.5;
+  k.roundSide('paint', paint, chaikin([[front, base], [front, height * 0.55], [front + 0.12, height * 0.62], [front + 0.3, height], [back, height], [back, base]], 2), width, 0.14);
   k.side('metal', C.glass, [[front + 0.14, height * 0.64], [front + 0.31, height * 0.95], [front + depth * 0.62, height * 0.95], [front + depth * 0.62, height * 0.64]], width + 0.02);
   k.beam('metal', C.glass, [0, height * 0.65, front + 0.13], [0, height * 0.94, front + 0.3], width * 0.86, 0.03);
   k.box('paint', C.dark, [0, base + 0.12, front - 0.04], [width, 0.24, 0.1]);
@@ -391,6 +446,7 @@ export function truckCab(k: Kit, front: number, depth: number, width: number, he
     k.box('metal', C.graphite, [x * (width / 2 + 0.12), height * 0.72, front + 0.3], [0.04, 0.3, 0.12]);
     k.box('paint', 0x101012, [x * (width / 2 + 0.004), height * 0.4, front + depth * 0.5], [0.006, height * 0.5, 0.015]);
   }
+  k.trim = trim;
 }
 
 /** Tail lights, a bumper and reflective chevrons across the end facing you. */
@@ -423,13 +479,15 @@ export function truck(k: Kit, s: TruckSpec): void {
   const L2 = s.len / 2;
   const hw = s.width / 2;
   const tint = k.tint;
+  const trim = k.trim;
+  k.trim = 0.5;
   const paint = s.burnt ? CHAR : s.paint;
   if (s.burnt) k.tint = 0;
   const front = -L2;
   const r = 0.4;
   if (s.kind === 'bus' || s.kind === 'tram') {
     const base = s.kind === 'tram' ? 0.3 : 0.32;
-    k.side('paint', paint, [[front, base], [front, s.height * 0.92], [front + 0.2, s.height], [L2 - 0.15, s.height], [L2, s.height * 0.92], [L2, base]], s.width);
+    k.roundSide('paint', paint, chaikin([[front, base], [front, s.height * 0.92], [front + 0.2, s.height], [L2 - 0.15, s.height], [L2, s.height * 0.92], [L2, base]], 2), s.width, 0.2);
     // A long band of windows, some lit, most dark, a few smashed.
     k.side('metal', C.glass, [[front + 0.1, s.height * 0.5], [front + 0.1, s.height * 0.88], [L2 - 0.2, s.height * 0.88], [L2 - 0.2, s.height * 0.5]], s.width + 0.02);
     k.beam('metal', C.glass, [0, s.height * 0.38, front - 0.01], [0, s.height * 0.88, front - 0.01], s.width * 0.88, 0.02);
@@ -538,24 +596,40 @@ export function truck(k: Kit, s: TruckSpec): void {
     }
   }
   k.tint = tint;
+  k.trim = trim;
 }
 
 // --- Street clutter -----------------------------------------------------------------
 
-/** A traffic cone, orange with reflective bands, maybe a lamp on top; lying down if `down`. */
+/**
+ * A UK traffic cone (Ed): slender, fluorescent red-orange, on a heavy square black base, with two white
+ * reflective sleeves, the upper one broader; maybe a flashing amber lamp on top; lying down if `down`.
+ */
 export function cone(k: Kit, at: V3, h: number, opts: { down?: number; lamp?: boolean; turn?: number } = {}): void {
-  const r = h * 0.36;
+  const r = h * 0.27;
+  const base = h * 0.07;
+  const trim = k.trim;
+  k.trim = 0;
   k.frame(at, [0, opts.turn ?? 0, opts.down ?? 0], 1, () => {
-    k.box('paint', 0x1a1a1c, [0, 0.025, 0], [r * 2.3 * SQ, 0.05, r * 2.3]);
-    k.put('paint', CONE_ORANGE, cylGeo(14, 0.1, 0.5), [0, 0.05 + h * 0.48, 0], [r * 2 * SQ, h * 0.96, r * 2]);
-    // Two reflective collars, catching the light.
-    k.put('glow', LX.reflect, cylGeo(14, 0.5 * 0.62, 0.5 * 0.7), [0, 0.05 + h * 0.36, 0], [r * 2 * 0.72 * SQ * 1.03, h * 0.12, r * 2 * 0.72 * 1.03]);
-    k.put('glow', LX.reflect, cylGeo(14, 0.5 * 0.4, 0.5 * 0.48), [0, 0.05 + h * 0.6, 0], [r * 2 * 0.5 * SQ * 1.04, h * 0.1, r * 2 * 0.5 * 1.04]);
+    // The base: square with its corners cut, thick black rubber.
+    k.put('paint', 0x111113, cylGeo(8), [0, base / 2, 0], [r * 2.9 * SQ, base, r * 2.9], [0, Math.PI / 8, 0]);
+    const body = h - base;
+    k.put('paint', CONE_ORANGE, cylGeo(16, 0.09, 0.5), [0, base + body / 2, 0], [r * 2 * SQ, body, r * 2]);
+    // The sleeves: a broad one high up, a narrower one below it; and the rounded tip.
+    const sleeve = (y0: number, y1: number) => {
+      const a = 0.5 * (1 - 0.82 * y0);
+      const b = 0.5 * (1 - 0.82 * y1);
+      k.put('glow', LX.reflect, cylGeo(16, b * 1.04, a * 1.04), [0, base + body * (y0 + y1) / 2, 0], [r * 2 * SQ, body * (y1 - y0), r * 2]);
+    };
+    sleeve(0.5, 0.72);
+    sleeve(0.28, 0.4);
+    k.sphere('paint', CONE_ORANGE, [0, h - 0.01, 0], [r * 0.2 * SQ, 0.04, r * 0.2]);
     if (opts.lamp) {
-      k.box('paint', 0x1a1a1c, [0, 0.05 + h * 0.98, 0], [0.08, 0.06, 0.08]);
-      k.sphere('glow', AMBER, [0, 0.05 + h + 0.05, 0], [0.1 * SQ, 0.1, 0.1], 1);
+      k.box('paint', 0x1a1a1c, [0, h + 0.02, 0], [0.08, 0.05, 0.08]);
+      k.sphere('glow', AMBER, [0, h + 0.09, 0], [0.11 * SQ, 0.11, 0.11], 1);
     }
   });
+  k.trim = trim;
 }
 
 /** A stack of tyres, `n` high, maybe burning. */
@@ -844,6 +918,7 @@ export function marketStall(k: Kit, at: V3, len: number, w: number, h: number, f
 
 /** A tank, abandoned: tracks, hull, turret turned, the barrel drooping, a hazard lamp lashed on, burning or not. */
 export function tank(k: Kit, at: V3, len: number, w: number, h: number, turn: number, burning: boolean): void {
+  k.trim = 0.5;
   k.frame(at, [0, turn, 0], 1, () => {
     const hl = len / 2;
     const hw = w / 2;
@@ -866,10 +941,12 @@ export function tank(k: Kit, at: V3, len: number, w: number, h: number, turn: nu
     k.tag([hw + 0.02, h * 0.18, -0.6], 1.6, 0.5, 'x', Math.floor(range(k.seeds, 0, 8)));
     if (burning) fire(k, [0, h * 0.55, hl - 0.8], 1.0);
   });
+  k.trim = 1;
 }
 
 /** An armoured personnel carrier on eight wheels, hatches open, its beacon still turning. */
 export function apc(k: Kit, at: V3, len: number, w: number, h: number, turn: number): void {
+  k.trim = 0.5;
   k.frame(at, [0, turn, 0], 1, () => {
     const hl = len / 2;
     k.tint = 0.6;
@@ -884,10 +961,12 @@ export function apc(k: Kit, at: V3, len: number, w: number, h: number, turn: num
     rearEnd(k, hl, w / 2, h * 0.45);
     k.box('glow', LX.reflect, [w / 2 + 0.01, h * 0.6, 0], [0.01, 0.06, len * 0.8]);
   });
+  k.trim = 1;
 }
 
 /** A mobile missile launcher: cab, long tube raised and fallen sideways, beacons. */
 export function launcher(k: Kit, at: V3, len: number, w: number, h: number, turn: number): void {
+  k.trim = 0.5;
   k.frame(at, [0, turn, 0], 1, () => {
     const hl = len / 2;
     k.tint = 0.6;
@@ -899,6 +978,7 @@ export function launcher(k: Kit, at: V3, len: number, w: number, h: number, turn
     axles(k, w / 2, [-hl + 0.9, 0.0, 1.2, hl - 1.0], 0.42, 0.32);
     rearEnd(k, hl, w / 2, 0.85);
   });
+  k.trim = 1;
 }
 
 // --- Huge things ------------------------------------------------------------------------
@@ -985,14 +1065,26 @@ export const BARRICADE_NAMES: Record<Barricade, string> = {
  * One lane's part of a barricade across the road, `w` wide (model units, so it meets its neighbours),
  * `lane` its place across the road (alternates the nose-to-nose cruisers and the stacked containers).
  */
-export function barricadeSegment(k: Kit, design: Barricade, w: number, lane: number): number {
+export function barricadeSegment(k: Kit, design: Barricade, w: number, lane: number, gate: Gate = 'one'): number {
   const odd = lane % 2 === 1;
   switch (design) {
     case 'police': {
-      // A cruiser across the lane, nose to nose with the next, a striped barrier between them.
-      const len = 2.3;
-      posed(k, { body: 'saloon', len, width: 1.0, height: 0.78, wheel: 0.26, paint: POLICE, livery: 'police', lights: 'on', hazards: false }, 'forward', [0, 0, odd ? -0.7 : 0.7], odd ? -Math.PI / 2 + 0.18 : Math.PI / 2 - 0.18);
-      trestle(k, [w / 2, 0, odd ? 0.5 : -0.5], 0.7, 0.62, 0.2);
+      // The gate (Ed): a pass barrier you can see as a 2. Over two lanes, a striped boom arm from a post with
+      // its lamp, its tip resting on a sawhorse with cones; in one lane, a short arm and a cone.
+      if (gate !== 'right') {
+        k.box('paint', FADED.offWhite, [-w / 2 + 0.18, 0.45, 0], [0.22 * SQ * 1.4, 0.9, 0.22]);
+        k.box('paint', POLICE_DARK, [-w / 2 + 0.18, 0.62, 0.0], [0.24 * SQ * 1.4, 0.3, 0.24]);
+        k.lamp([-w / 2 + 0.18, 1.0, 0.0], 1, 0.16);
+        k.box('paint', C.dark, [-w / 2 - 0.12, 0.78, 0], [0.36, 0.2, 0.16]);
+        const n = gate === 'left' ? 10 : 5;
+        const len = gate === 'left' ? w * 1.85 : w * 0.85;
+        for (let i = 0; i < n; i++) k.box('glow', i % 2 ? LX.reflect : LX.reflectRed, [-w / 2 + 0.3 + (i + 0.5) * (len / n), 0.78, 0], [len / n - 0.01, 0.12, 0.08]);
+        cone(k, [w * 0.15, 0, 0.35], 0.5, { lamp: gate === 'one' });
+      } else {
+        trestle(k, [w * 0.05, 0, 0.05], w * 0.62, 0.7);
+        cone(k, [-w * 0.3, 0, 0.4], 0.5, { lamp: true });
+        cone(k, [w * 0.32, 0, 0.35], 0.5);
+      }
       return 0.95;
     }
     case 'concrete': {
@@ -1009,25 +1101,11 @@ export function barricadeSegment(k: Kit, design: Barricade, w: number, lane: num
       return 1.15;
     }
     case 'containers': {
-      // A shipping container across the lane, sticking into the next; every other one stacked on a second.
-      const body = [FADED.dullRed, FADED.bleachedBlue, FADED.teal, FADED.mustard, FADED.rustBrown, FADED.sage][lane % 6];
-      const ch = 1.55;
-      const cw = 1.6;
-      const z = odd ? -0.9 : 0.9;
-      k.tint = 0.6;
-      k.box('paint', body, [0, ch / 2, z], [w + 0.6, ch, cw]);
-      k.tint = 0;
-      const ribs = 10;
-      for (let i = 0; i <= ribs; i++) k.box('paint', dim(body, 0.8), [-w / 2 - 0.3 + (i / ribs) * (w + 0.6), ch / 2, z + cw / 2 + 0.012], [0.08, ch - 0.1, 0.025]);
-      k.tag([0, ch * 0.5, z + cw / 2 + 0.03], w * 0.7, ch * 0.5, 'z', (lane * 3) % 8);
-      k.box('glow', LX.reflect, [0, 0.2, z + cw / 2 + 0.03], [w + 0.6, 0.06, 0.01]);
-      k.lamp([0, ch + 0.1, z + cw / 2 - 0.1], odd ? 1 : 2, 0.18);
-      if (lane % 3 === 1) {
-        const top = [FADED.offWhite, FADED.plum, FADED.slate][lane % 3];
-        k.box('paint', top, [0.1, ch + ch / 2, z], [w + 0.4, ch, cw], [0, 0.04, 0]);
-        return ch * 2;
-      }
-      return ch + 0.2;
+      // The gate: drums with reflective bands, chained together, a lamp on a stand.
+      for (let i = 0; i < 3; i++) drum(k, [-w / 2 + (i + 0.5) * (w / 3), 0, range(k.seeds, -0.06, 0.06)], 0.24, 0.72, [FADED.dullRed, FADED.mustard, FADED.bleachedBlue][(i + lane) % 3]);
+      k.cable([-w / 2, 0.6, 0.2], [w / 2, 0.6, 0.2], 0.08, 0.02, C.steel);
+      k.lamp([odd ? w * 0.33 : -w * 0.33, 0.86, 0], odd ? 1 : 2, 0.13);
+      return 0.9;
     }
     case 'tyres': {
       // Tyres piled two and three high along the lane, burning.
@@ -1064,6 +1142,89 @@ export function barricadeSegment(k: Kit, design: Barricade, w: number, lane: num
       k.box('paint', C.dark, [px, 1.5, -0.27], [0.42, 0.3, 0.06]);
       k.lamp([-px, 1.12, 0.05], odd ? 1 : 2, 0.13);
       return 1.6;
+    }
+  }
+}
+
+/** Which part of a gate a lane is: a gate of one lane, or the left or right lane of a gate of two. */
+export type Gate = 'one' | 'left' | 'right';
+
+/**
+ * One lane of a barricade's big part, either side of its gate (Ed, 2026-12-06): what you cannot smash
+ * through on a small number. Police cruisers nose to nose, stacked containers, tall concrete T-walls with
+ * razor wire, a burning wall of tyres, a car body welded into the scrap, an armoured riot van.
+ */
+export function barricadeBlock(k: Kit, design: Barricade, w: number, lane: number): number {
+  const odd = lane % 2 === 1;
+  switch (design) {
+    case 'police': {
+      // A cruiser across the lane, nose to nose with the next, light bar going.
+      k.tint = 0.6;
+      posed(k, { body: 'saloon', len: 2.5, width: 1.12, height: 0.88, wheel: 0.3, paint: POLICE, livery: 'police', lights: 'on' }, 'forward', [0, 0, odd ? -0.6 : 0.6], odd ? -Math.PI / 2 + 0.22 : Math.PI / 2 - 0.22);
+      k.tint = 0;
+      return 1.05;
+    }
+    case 'concrete': {
+      // A tall T-wall slab, reflective bands, razor wire along the top, a lamp.
+      k.tint = 0.5;
+      k.trim = 0.5;
+      k.box('paint', C.concrete, [0, 0.95, 0], [w - 0.04, 1.9, 0.28]);
+      k.box('paint', C.concrete, [0, 0.12, 0], [w - 0.04, 0.24, 1.0]);
+      k.trim = 1;
+      k.tint = 0;
+      for (let i = 0; i < 4; i++) k.box('glow', i % 2 ? LX.reflect : LX.reflectRed, [-w / 2 + (i + 0.5) * (w / 4), 0.5, 0.145], [w / 4 - 0.02, 0.14, 0.01]);
+      for (let i = 0; i < 9; i++) k.put('metal', C.chrome, TORUS, [-w / 2 + (i + 0.5) * (w / 9), 2.06, 0], [SQ, 1, 1], [0, Math.PI / 2 + 0.3, 0]);
+      k.tag([0, 1.2, 0.146], w * 0.8, 0.9, 'z', (lane * 5) % 8);
+      k.lamp([odd ? w * 0.35 : -w * 0.35, 1.98, 0.16], odd ? 1 : 2, 0.16);
+      return 2.2;
+    }
+    case 'containers': {
+      // A shipping container across the lane, sticking into the next; every other one stacked on a second.
+      const body = [FADED.dullRed, FADED.bleachedBlue, FADED.teal, FADED.mustard, FADED.rustBrown, FADED.sage][lane % 6];
+      const ch = 1.55;
+      const cw = 1.6;
+      const z = odd ? -0.5 : 0.3;
+      k.tint = 0.6;
+      k.box('paint', body, [0, ch / 2, z], [w + 0.4, ch, cw]);
+      k.tint = 0;
+      for (let i = 0; i <= 10; i++) k.box('paint', dim(body, 0.8), [-w / 2 - 0.2 + (i / 10) * (w + 0.4), ch / 2, z + cw / 2 + 0.012], [0.08, ch - 0.1, 0.025]);
+      k.tag([0, ch * 0.5, z + cw / 2 + 0.03], w * 0.7, ch * 0.5, 'z', (lane * 3) % 8);
+      k.box('glow', LX.reflect, [0, 0.2, z + cw / 2 + 0.03], [w + 0.4, 0.06, 0.01]);
+      k.lamp([0, ch * (odd ? 2 : 1) + 0.1, z + cw / 2 - 0.1], odd ? 1 : 2, 0.18);
+      if (odd) {
+        const top = [FADED.offWhite, FADED.plum, FADED.slate][lane % 3];
+        k.tint = 0.6;
+        k.box('paint', top, [0.05, ch * 1.5, z], [w + 0.3, ch, cw], [0, 0.04, 0]);
+        k.tint = 0;
+        return ch * 2;
+      }
+      return ch;
+    }
+    case 'tyres': {
+      // Tyres stacked five high in a wall, burning along the top.
+      for (let i = 0; i < 3; i++) tyreStack(k, [-w / 2 + (i + 0.5) * (w / 3), 0, 0], 0.36, 5, i !== 1);
+      return 1.1;
+    }
+    case 'scrap': {
+      // A car body stood on its nose and welded into a wall of doors and panels, festoon lights along it.
+      for (let i = 0; i < 4; i++) {
+        const x = -w / 2 + (i + 0.5) * (w / 4);
+        k.box('paint', pick(k.seeds, CAR_PAINTS), [x, 0.75, range(k.seeds, -0.08, 0.08)], [w / 4 + 0.15, 1.5, 0.06], [range(k.seeds, -0.1, 0.1), range(k.seeds, -0.2, 0.2), range(k.seeds, -0.1, 0.1)]);
+      }
+      k.tint = 0.8;
+      k.frame([0, 0, -0.5], [0, 0, 0], 1, () => posed(k, { body: 'hatch', len: 1.9, width: 1.1, height: 0.8, wheel: 0.26, paint: pick(k.seeds, CAR_PAINTS), lights: 'dead', damage: { dents: true, windows: true } }, 'side', [0, 0, 0], Math.PI / 2));
+      k.tint = 0;
+      k.cable([-w / 2, 1.6, 0.05], [w / 2, 1.6, 0.05], 0.15, 0.012);
+      for (let i = 0; i < 5; i++) k.sphere('glow', LX.festoon, [-w / 2 + (i + 0.5) * (w / 5), 1.56 - 0.15 * 4 * ((i + 0.5) / 5) * (1 - (i + 0.5) / 5), 0.05], [0.07 * SQ, 0.07, 0.07], k.roll(0.3) ? k.failing() : 0);
+      return 1.65;
+    }
+    case 'shields': {
+      // An armoured riot van across the lane, light bar going, floodlamps on its roof.
+      k.tint = 0.5;
+      posed(k, { body: 'van', len: 2.7, width: 1.15, height: 1.25, wheel: 0.34, paint: POLICE_DARK, livery: 'police', lights: 'on' }, 'forward', [0, 0, odd ? -0.5 : 0.5], odd ? -Math.PI / 2 + 0.2 : Math.PI / 2 - 0.2);
+      k.tint = 0;
+      for (const x of [-0.4, 0.4]) lamp(k, LX.flood, [x, 1.42, odd ? -0.5 : 0.5], [0.3, 0.2, 0.12]);
+      return 1.5;
     }
   }
 }

@@ -48,6 +48,8 @@ export interface Model {
   /** a catalogue model: how far its end facing you reaches (the number hangs there on tall things), and its class's half width */
   front?: number;
   halfWidth?: number;
+  /** drawn at the plain scale across, never squeezed into a lane nor widened (two-lane pieces, barricade segments) */
+  fixedWidth?: boolean;
   /** a catalogue model: its variant's name, for the garage and the FINAL */
   name?: string;
   /** a catalogue model of a soft, hollow thing (traffic cones): it goes "bomp" when smashed */
@@ -103,6 +105,12 @@ export class Kit {
    * The catalogue's faded paints set it, so a car's paint follows the palette drift.
    */
   tint = 0;
+  /**
+   * How much of the hazard trim the next parts carry (1: all of it, as every ladder model). Vehicles take
+   * 0.5 (Ed, 2026-12-06): the edge strips weaker and the chevrons a small patch, not the whole bumper.
+   * UK cones take 0: weaker edges and no chevrons, their own white sleeves being their stripes.
+   */
+  trim = 1;
   constructor(seed = 77) {
     this.seeds = makeRng(seed);
   }
@@ -133,10 +141,11 @@ export class Kit {
     g.setAttribute('color', new THREE.BufferAttribute(colours, 3));
     g.setAttribute('aBlink', new THREE.BufferAttribute(new Float32Array(n).fill(blink), 1));
     g.setAttribute('aTint', new THREE.BufferAttribute(new Float32Array(n).fill(slot === 'paint' ? this.tint : 0), 1));
+    g.setAttribute('aTrim', new THREE.BufferAttribute(new Float32Array(n).fill(this.trim), 1));
     if (slot !== 'sign' && slot !== 'decal') boxMapUV(g);
     g.clearGroups();
     for (const name of Object.keys(g.attributes)) {
-      if (!['position', 'normal', 'uv', 'color', 'aBlink', 'aTint'].includes(name)) g.deleteAttribute(name);
+      if (!['position', 'normal', 'uv', 'color', 'aBlink', 'aTint', 'aTrim'].includes(name)) g.deleteAttribute(name);
     }
     if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
     g = g.index ? g.toNonIndexed() : g;
@@ -233,6 +242,31 @@ export class Kit {
     const g = new THREE.ExtrudeGeometry(shape, { depth: 1, bevelEnabled: false, curveSegments: 1 });
     this.put(slot, colour, g, [0, 0, Math.min(z0, z1)], [1, 1, Math.abs(z1 - z0)]);
     g.dispose();
+    return this;
+  }
+
+  /**
+   * A side profile, points (z, y), extruded across the road to a width with its edges rounded off
+   * (radius `r`): a car's body, soft rather than boxy. The outline stays where the profile puts it.
+   */
+  roundSide(slot: Slot, colour: Colour, profile: [number, number][], width: number, r: number, x = 0): this {
+    const shape = new THREE.Shape(profile.map(([z, y]) => new THREE.Vector2(-z, y)));
+    const depth = Math.max(0.01, width - 2 * r);
+    const g = new THREE.ExtrudeGeometry(shape, {
+      depth, bevelEnabled: true, bevelThickness: r, bevelSize: r, bevelOffset: -r, bevelSegments: 3, curveSegments: 1,
+    });
+    g.rotateY(Math.PI / 2);
+    g.translate(x - depth / 2, 0, 0);
+    this.put(slot, colour, g, [0, 0, 0]);
+    g.dispose();
+    return this;
+  }
+
+  /** Build some parts under any transform (a matrix of the model's own units). */
+  frameMatrix(m: THREE.Matrix4, build: () => void): this {
+    this.frames.push(new THREE.Matrix4().multiplyMatrices(this.frames[this.frames.length - 1], m));
+    build();
+    this.frames.pop();
     return this;
   }
 
