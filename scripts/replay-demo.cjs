@@ -13,7 +13,7 @@ const fs = require('fs');
 const path = require('path');
 const { build, serve, harness, ready } = require('./bench.cjs');
 
-const SIZES = { desktop: { width: 1280, height: 720, scale: 1 }, phone: { width: 390, height: 844, scale: 3 } };
+const SIZES = { small: { width: 480, height: 270, scale: 1 }, desktop: { width: 1280, height: 720, scale: 1 }, phone: { width: 390, height: 844, scale: 3 } };
 const KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowUp', 'ArrowDown', 'q', 'e', 'z', 'c'];
 
 async function open(browser, port, size, query) {
@@ -37,7 +37,7 @@ async function main() {
   const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   try {
     // 1. Play from the title card: a while on the title, then Play, then a bot at its own fixed times.
-    const page = await open(browser, port, 'desktop', '');
+    const page = await open(browser, port, 'small', '');
     await page.evaluate(() => window.__bench.step(90));
     await page.evaluate(() => document.getElementById('play').click());
     let bot = 7;
@@ -57,12 +57,15 @@ async function main() {
       if (wasFork && !s.fork) forks++;
       wasFork = s.fork;
       if (s.respawns > 0 && s.alive && s.leap === 0 && landedAt < 0) landedAt = f;
-      if (forks >= 1 && landedAt >= 0 && f - landedAt > 60 * 4 && forks >= 2) break;
+      if (f % 1800 === 0) console.log(`  ${f / 60} s: ${Math.round(s.dist)} m, ${forks} forks, ${s.respawns} respawns`);
+      if (forks >= 1 && landedAt >= 0 && f - landedAt > 60 * 4) break;
     }
     await page.evaluate(() => window.battlebike.pause());
     await page.evaluate(() => window.__bench.step(40));
     const where = await page.evaluate(() => document.querySelector('#paused .debug').textContent);
     const url = await page.evaluate(() => window.battlebike.replay);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.evaluate(() => window.__bench.step(10));
     await page.screenshot({ path: path.join(opt.out, 'played-desktop.png') });
     console.log(`played: ${forks} forks taken\n${where}\n`);
     if (!url.includes('?replay=')) throw new Error(`no replay: ${url}`);
