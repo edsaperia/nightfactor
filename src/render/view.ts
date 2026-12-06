@@ -376,10 +376,14 @@ export class View {
   private letterbox = document.getElementById('letterbox');
   private frameCount = 0;
   private frameTime = 0;
+  private lastFrameAt = 0;
 
   constructor(canvas: HTMLCanvasElement, private t: Tuning, state: SimState) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    // Phones and tablets (a coarse pointer) start at 1.5x: much cheaper, and hard to tell apart on a
+    // small screen (Ed, 2026-12-05). Desktops keep up to 2x.
+    const touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, touch ? 1.5 : 2));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     try {
       if (bikeDetail.reflections) setBikeEnvironment(makeBikeEnvironment(this.renderer));
@@ -532,9 +536,16 @@ export class View {
   }
 
   /** If the device can't hold a smooth frame rate, render at a lower resolution. */
-  private adaptQuality(dt: number): void {
+  private adaptQuality(): void {
+    // Judged on the real time between frames, not the game's clock, which stands still in a
+    // hit-stop and slows in slow motion and would make a struggling device look fast (Ed, 2026-12-05).
+    // A gap of half a second or more (a pause, a hidden tab) says nothing about the device: skipped.
+    const now = performance.now();
+    const real = this.lastFrameAt ? (now - this.lastFrameAt) / 1000 : 0;
+    this.lastFrameAt = now;
+    if (real <= 0 || real >= 0.5) return;
     this.frameCount++;
-    this.frameTime += dt;
+    this.frameTime += real;
     if (this.frameCount < 90) return;
     const average = this.frameTime / this.frameCount;
     this.frameCount = 0;
@@ -1470,6 +1481,6 @@ export class View {
 
     this.renderMirror();
     this.composer.render(dt);
-    this.adaptQuality(dt);
+    this.adaptQuality();
   }
 }
