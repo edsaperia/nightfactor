@@ -19,6 +19,10 @@ Names for the parts of the game, literal and stable, added as they are decided. 
 - **drift**: each bike's slow wander within its own lane (drawing only; `look.drift`).
 - **stagger**: bikes setting off on a lane change one after another, side of travel first (drawing only).
 - **pause button**: the round button beside the sound button; Esc does the same.
+- **sweep**: the line the bikes chase in a lane change, drawn: it speeds up and brakes rather than starting and stopping dead, and carries its speed through a run of presses, within about a quarter of a lane of the rules' line (drawing only; `look.laneSweep`, `src/render/laneMass.ts`).
+- **overshoot and settle**: a bike running a few centimetres past its new lane's centre and springing back at the end of a lane change or sweep, never more than a tenth of a lane (`look.laneOvershoot`).
+- **counter-steer flick**: the tiny lean away from the move as a bike sets off, before it leans in (`look.laneLean`, with the lean back past upright as it brakes).
+- **rider lag**: the rider's shoulders, then head, following the bike's roll a beat late (`look.riderLag`).
 - **unevenness**: worn lane paint and irregular street furniture (`look.uneven`; 0 is perfectly regular).
 - **merge seam**: the barrier and hatching that keep a joining road closed until the rules open it.
 - **jump ramp**: a lit kicker in one lane (chevrons, "+1"); the bikes in its lane jump and land one number higher (PR #27, `src/render/ramps.ts`, rules in `jumpRamps`/`placeRamps`).

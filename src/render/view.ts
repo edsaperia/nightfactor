@@ -33,6 +33,7 @@ import { joinDrift } from './world';
 import { MAX_TIMES, TimesSigns, timesPlaces, type TimesPlace, type TimesRider } from './times';
 import { CameraDirector, cinematic } from './director';
 import { laneDanger, PEEL, peelCap, peelGap } from './peel';
+import { LaneBody, MASS, RiderBody, type Spring, sweepStep } from './laneMass';
 
 export const look = {
   bloomStrength: 0.42,
@@ -145,6 +146,19 @@ export const look = {
    */
   peelTighten: 1,
   /**
+   * Lane changes with mass (src/render/laneMass.ts; Ed, 2026-12-06), each 0 to 1, 0 exactly as
+   * before. The sweep: the line the bikes chase speeds up and brakes instead of starting and stopping
+   * dead, and carries its speed through a run of lane changes, staying within about a quarter of a
+   * lane of the rules' line.
+   */
+  laneSweep: 1,
+  /** overshoot and settle: a bike runs a few centimetres past its new lane and springs back (never more than a tenth of a lane) */
+  laneOvershoot: 1,
+  /** the springier lean: a counter-steer flick away, a deeper lean in, back past upright, a small wobble */
+  laneLean: 1,
+  /** the rider's shoulders, then head, follow the bike's roll a beat late and run slightly past */
+  riderLag: 1,
+  /**
    * The times signs between the bikes (src/render/times.ts): 0 puts one only between lanes, so a
    * pack reads as one factor (Ed, 2026-12-06); 1 between every two riders, packs included.
    */
@@ -217,6 +231,8 @@ const TIGHTEN_HOLD = 8;
 const SHOVE_TIGHT = 0.6;
 /** how far back a bike swings, metres, crossing at the speed of a plain lane change */
 const PEEL_ARC = 0.9;
+/** the sweep is never further than this from the rules' line, lanes (it keeps within about 0.27 by itself) */
+const SWEEP_GAP = 0.35;
 /** on the crane-up at the top of a climb, the focus pulls out this far (metres): the city below */
 const CRANE_FOCUS = 160;
 /** the most depth-of-field blur at the lead bike's usual focus, as a radius in screen heights */
@@ -303,6 +319,9 @@ interface Slot {
   lag: number;
   /** how far it leans into its own sideways movement */
   lean: number;
+  /** its mass in a lane change (src/render/laneMass.ts), and the overshoot that puts on it now (metres) */
+  body?: LaneBody;
+  mass?: number;
   /** the lane peel: how tightened it is now near danger (0..1), and how far back it has swung (0..1) */
   tight?: number;
   arc?: number;
@@ -352,9 +371,13 @@ interface Rider {
   apart: number;
   /** what is on the back of their jacket now ("6*" for a jumped bike's number) */
   jacket: string;
+  /** their body following the bike's roll a beat late (src/render/laneMass.ts) */
+  sway?: RiderBody;
 }
 
 const REST: RiderPose = { lean: 0, sway: 0, twist: 0, head: 0, tilt: 0, nod: 0, fist: 0, pipe: 0 };
+/** the pose handed to a bike, with the rider's lag added (reused, so nothing is allocated per frame) */
+const LAGGED: RiderPose = { ...REST };
 const SPARK = new THREE.Color(2.2, 1.5, 0.6);
 
 /**
@@ -501,6 +524,10 @@ export class View {
   private lastLeadX = 0;
   /** the formation is between lanes */
   private changing = false;
+  /** the sweep (src/render/laneMass.ts): the line the bikes chase in a lane change, in lanes, and its speed */
+  private sweep: Spring = { x: 0, v: 0 };
+  private sweepLane = 0;
+  private sweepGap = 0;
   /** seconds left of a forced shove (the road narrowing), during which the peel stays tight */
   private shoved = 0;
   private lean = 0;
@@ -616,6 +643,9 @@ export class View {
     this.shake = 0;
     this.lean = 0;
     this.changing = false;
+    this.sweep.x = this.sweepLane = state.leadX;
+    this.sweep.v = 0;
+    this.sweepGap = 0;
     this.shoved = 0;
     this.formationKey = '';
     this.lastLeadX = this.laneToX(state.leadX);
@@ -1340,12 +1370,14 @@ export class View {
    * sooner and it is drawn in close to the line.
    * @param moved how far the formation moved across this frame (metres)
    * @param togo how far the formation still has to go (metres)
+   * @param rest where the sweep is, from the line (metres): the rider chases that, not the line itself
+   * @param chase how far the sweep moved across this frame (metres)
    */
-  private trail(r: Rider, moved: number, togo: number, dt: number, tight: number): void {
+  private trail(r: Rider, moved: number, togo: number, dt: number, tight: number, rest = 0, chase = moved): void {
     if (dt <= 0) return;
     // Once the line has arrived the bikes still set off in their turns: the last of a big formation
     // waits longer than the line takes to cross.
-    if (togo <= 0 && r.hold <= 0) {
+    if (togo <= 0 && r.hold <= 0 && rest === 0) {
       if (Math.abs(r.lag) < 0.002 && Math.abs(r.lagSpeed) < 0.05) {
         this.stopTrailing(r);
         return;
@@ -1355,7 +1387,11 @@ export class View {
     const n = Math.max(1, Math.ceil(dt / 0.004));
     const h = dt / n;
     const step = moved / n;
-    const formation = (moved / dt) * STAGGER_CARRY;
+    // Near danger the sweep is held to the tightened cap too, and the rider matches the line's own speed.
+    const cap = peelCap(this.t.laneWidth, PEEL.loose, PEEL.tight, tight, look.peelTighten);
+    const k = Math.min(1, Math.max(0, tight * look.peelTighten));
+    rest = Math.max(-cap, Math.min(cap, rest)) * (1 - k);
+    const formation = ((chase + (moved - chase) * k) / dt) * STAGGER_CARRY;
     const pull = Math.max(1, look.staggerEase);
     const drain = 1 + TIGHTEN_HOLD * tight;
     for (let i = 0; i < n; i++) {
@@ -1363,14 +1399,21 @@ export class View {
         r.hold -= h * drain;
         r.lagSpeed = 0;
       } else {
-        r.lagSpeed += (-pull * pull * r.lag - 2 * pull * (r.lagSpeed - formation)) * h;
+        r.lagSpeed += (-pull * pull * (r.lag - rest) - 2 * pull * (r.lagSpeed - formation)) * h;
       }
       r.lag += r.lagSpeed * h - step;
+    }
+    // With the sweep on, its extra trail is drawn in quickly near danger, even when the press that
+    // turned the bike towards it came late: what is seen as a hit or smash is judged stays the rules'.
+    const quick = k * look.laneSweep;
+    if (quick > 0) {
+      const was = r.lag;
+      r.lag = rest + (r.lag - rest) * Math.exp(-dt * TIGHTEN_PULL * quick);
+      r.lagSpeed += (r.lag - was) / dt;
     }
     // Never more than a lane behind; near danger, drawn in to the tightened cap over a few frames.
     const hard = PEEL.loose * this.t.laneWidth;
     let held = THREE.MathUtils.clamp(r.lag, -hard, hard);
-    const cap = peelCap(this.t.laneWidth, PEEL.loose, PEEL.tight, tight, look.peelTighten);
     if (Math.abs(held) > cap) held = Math.sign(held) * (cap + (Math.abs(held) - cap) * Math.exp(-dt * TIGHTEN_PULL));
     if (held !== r.lag) {
       r.lagSpeed += (held - r.lag) / dt;
@@ -1420,6 +1463,8 @@ export class View {
       r.apart = apart;
       r.lean += (ownLean - r.lean) * Math.min(1, dt * 14);
       r.bike.group.rotation.z = loose * 0.05 * Math.sin(t * 1.3 + r.phase * 3.1) + r.lean;
+      // The rider's body follows the bike's roll a beat late, shoulders then head (src/render/laneMass.ts).
+      if (r.leave < 0) (r.sway ??= new RiderBody()).step(dt, slot.root.rotation.z + r.bike.group.rotation.z, alive ? look.riderLag : 0);
       // Changing machine on the spot: the old one shrinks away as the new one swells, with a little bounce.
       let grow = 1;
       if (r.old) {
@@ -1446,7 +1491,13 @@ export class View {
       }
       const ease = Math.min(1, dt * 3.5);
       for (const key of Object.keys(REST) as (keyof RiderPose)[]) r.pose[key] += (r.want[key] - r.pose[key]) * ease;
-      r.bike.setPose(r.pose);
+      if (r.leave < 0 && r.sway && (r.sway.torso !== 0 || r.sway.head !== 0)) {
+        // (sway and tilt roll the other way to the bike's roll: the rider is built side on, then turned)
+        Object.assign(LAGGED, r.pose);
+        LAGGED.sway -= r.sway.torso;
+        LAGGED.tilt -= r.sway.head;
+        r.bike.setPose(LAGGED);
+      } else r.bike.setPose(r.pose);
       if (r.pose.pipe > 0.9 && alive) {
         const tip = r.bike.pipeTip;
         this.bursts.debris(slot.x + x + tip.x, 0.06, dist - (rootBack + z + tip.z), SPARK, 2 + Math.floor(Math.random() * 3), speed * 0.35, 0.05);
@@ -1504,16 +1555,19 @@ export class View {
    * Where each bike of the formation is drawn across the road (metres) and where its lane's centre
    * is, front bike first. For automated checks in the browser console; changes nothing.
    */
-  drawnBikes(state: SimState): { prime: number; x: number; laneX: number; lineX: number; lag: number; drift: number; riders: number[] }[] {
+  drawnBikes(state: SimState): { prime: number; x: number; laneX: number; lineX: number; lag: number; mass: number; tight: number; drift: number; settle: number; riders: number[] }[] {
     return this.slots.map((slot, i) => ({
       prime: slot.prime,
       x: slot.x,
       laneX: this.laneToX(state.leadX + state.facing * i),
       // where the formation's line puts this bike this frame, before its own wander and late start
-      lineX: slot.x - slot.drift - slot.lag - slot.settle,
-      // how far its riders, on average, trail that line in a lane change (metres), and its own wander
+      lineX: slot.x - slot.drift - slot.lag - slot.settle - (slot.mass ?? 0),
+      // how far its riders, on average, trail that line in a lane change (metres), its overshoot (metres), and its own wander
       lag: slot.lag,
+      mass: slot.mass ?? 0,
+      tight: slot.tight ?? 0,
       drift: slot.drift,
+      settle: slot.settle,
       // each rider of its pack, across the road (lean and roll left out)
       riders: slot.pack.filter((r) => r.leave < 0).map((r) => slot.x + r.bike.group.position.x),
     }));
@@ -1675,9 +1729,29 @@ export class View {
     this.lastLeadX = leadX;
     const goal = this.laneToX(state.lead) - leadX;
     const togo = alive ? Math.abs(goal) : 0;
+    // The sweep (src/render/laneMass.ts): the line the bikes chase, in lanes. It follows the rules'
+    // lane no faster than they move, but speeds up and brakes rather than starting and stopping dead,
+    // and carries its speed through a run of presses. Closing ranks moves it with the line.
+    const lw = this.t.laneWidth;
+    if (rebuilt) this.sweep.x += leadLane - this.sweepLane;
+    this.sweepLane = leadLane;
+    if (!alive) {
+      this.sweep.x = leadLane;
+      this.sweep.v = 0;
+    } else {
+      sweepStep(this.sweep, state.lead, 1 / Math.max(0.01, this.t.laneChangeTime), MASS.sweep.accel / lw, MASS.sweep.brake / lw, dt);
+      const off = this.sweep.x - leadLane;
+      if (Math.abs(off) > SWEEP_GAP) this.sweep.x = leadLane + Math.sign(off) * SWEEP_GAP;
+    }
+    // How far the sweep is from the rules' line (metres), and how far it moved this frame.
+    const sweepGapWas = this.sweepGap;
+    this.sweepGap = alive ? look.laneSweep * (this.sweep.x - leadLane) * lw : 0;
+    const chase = moved + this.sweepGap - sweepGapWas;
+    const sweeping = alive && look.laneSweep > 0 && (this.sweep.v !== 0 || this.sweep.x !== state.lead);
+    // A press while the sweep is still under way carries on the same move: nobody waits their turn again.
     if (togo > 0 && !this.changing) this.staggerStart(Math.sign(goal));
     this.shoved = Math.max(0, this.shoved - dt);
-    this.changing = togo > 0;
+    this.changing = togo > 0 || sweeping;
     const targetLean = alive ? THREE.MathUtils.clamp(-lateralSpeed * 0.022, -0.6, 0.6) : 0;
     this.lean += (targetLean - this.lean) * Math.min(1, dt * 14);
     // How fast it feels: 0 at the start, 1 at 65 m/s (the number 1,000), still growing, gently, past it.
@@ -1704,7 +1778,6 @@ export class View {
         const lagWas = slot.lag;
         // Danger: anything about to be judged in the lanes between where this bike is drawn, where
         // the rules have it now and where it is heading.
-        const lw = this.t.laneWidth;
         const real = state.leadX + state.facing * i;
         const drawn = real + slot.lag / lw;
         const target = state.lead + state.facing * i;
@@ -1723,14 +1796,24 @@ export class View {
         let count = 0;
         for (const r of slot.pack) {
           if (r.leave >= 0) continue;
-          this.trail(r, moved, togo, dt, tight);
+          this.trail(r, moved, togo, dt, tight, this.sweepGap, chase);
           sum += r.lag;
           count++;
         }
         slot.lag = count ? sum / count : 0;
-        const ownSpeed = dt > 0 ? (moved + slot.lag - lagWas) / dt : 0;
-        const ownLean = THREE.MathUtils.clamp(-ownSpeed * 0.022, -0.6, 0.6);
-        slot.lean += (ownLean - slot.lean) * Math.min(1, dt * 14);
+        const ownMove = moved + slot.lag - lagWas;
+        const ownSpeed = dt > 0 ? ownMove / dt : 0;
+        // Mass (src/render/laneMass.ts): the bike hangs from where the peel puts it on a damped
+        // spring, so it holds back as it sets off and runs a little past its lane before settling...
+        const body = (slot.body ??= new LaneBody());
+        const massWas = slot.mass ?? 0;
+        let mass = body.step(dt, ownMove, look.laneOvershoot, MASS.overshoot.limit * lw);
+        // ...never adding to a trail past what the danger tighten allows.
+        const cap = peelCap(lw, PEEL.loose, PEEL.tight, tight, look.peelTighten);
+        if (mass * slot.lag > 0 && Math.abs(slot.lag + mass) > cap) mass = Math.sign(mass) * Math.max(0, cap - Math.abs(slot.lag));
+        slot.mass = mass;
+        // It leans into its own move: a flick away first, deeper in, back past upright, a small wobble.
+        slot.lean = body.leanStep(dt, dt > 0 ? (ownMove + mass - massWas) / dt : 0, look.laneLean);
         // ...and swings back a little as it crosses, an arc into the move rather than a slide.
         const swing = Math.min(1, Math.abs(ownSpeed) * this.t.laneChangeTime / lw);
         slot.arc = (slot.arc ?? 0) + (swing - (slot.arc ?? 0)) * Math.min(1, dt * 9);
@@ -1747,7 +1830,7 @@ export class View {
         // Lean a touch into the drift, as into a lane change.
         if (dt > 0) driftLean = THREE.MathUtils.clamp(-((drift - slot.drift) / dt) * 0.15, -0.08, 0.08);
         slot.drift = drift;
-        slot.x = leadX + state.facing * i * this.t.laneWidth + slot.settle + drift + slot.lag;
+        slot.x = leadX + state.facing * i * this.t.laneWidth + slot.settle + drift + slot.lag + mass;
       } else {
         slot.lean += (0 - slot.lean) * Math.min(1, dt * 14);
         slot.arc = 0;
@@ -1848,8 +1931,8 @@ export class View {
       slot.under.position.set(slot.x, drops.size ? 0.03 + fallY - above : 0.03, back + depth / 2);
       slot.under.scale.set(slot.power > 1 ? 1.5 : 1, 1 + depth / 4, 1);
       // The camera and the headlight follow the lanes, not each bike's wander or late start, so those show.
-      left = Math.min(left, slot.x - slot.drift - slot.lag);
-      right = Math.max(right, slot.x - slot.drift - slot.lag);
+      left = Math.min(left, slot.x - slot.drift - slot.lag - (slot.mass ?? 0));
+      right = Math.max(right, slot.x - slot.drift - slot.lag - (slot.mass ?? 0));
       if (i === 0) leadSlot = slot;
     });
     // Bikes that have left the formation ease off and drop back out of sight.
