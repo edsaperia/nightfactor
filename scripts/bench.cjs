@@ -481,6 +481,8 @@ async function main() {
   page.on('console', (m) => { if (m.type() === 'error') problems.push(m.text()); });
   if (o.fps) await page.addInitScript((fps) => { window.__benchFps = fps; }, o.fps);
   await page.addInitScript(harness);
+  // The loading screen waits on frames and a worker the harness cannot hold: skip it (index.html honours this).
+  await page.addInitScript(() => { window.__noLoader = true; });
   const q = `seed=3&score=30&skip=800${o.auto ? '' : '&quality=3'}${o.query ? `&${o.query}` : ''}`;
   await page.goto(`http://127.0.0.1:${port}/index.html?${q}`);
   // The loading screen waits a frame before the game starts, and the harness holds frames until stepped.

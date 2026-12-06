@@ -3,6 +3,7 @@
  * The simulation runs on a fixed 60 Hz step; drawing runs as fast as the screen.
  */
 import { GameAudio, measureMusic, renderEffect } from './audio/audio';
+import { parseMusicSettings } from './audio/tempo';
 import { Hud } from './hud';
 import { attachKeyboard, attachSwipe, IntentQueue } from './input/input';
 import { bikeDetail } from './render/bike';
@@ -150,10 +151,23 @@ function setUpNearDrop(s: SimState): boolean {
   return true;
 }
 const view = new View(canvas, tuning, state);
+// ?zetat=1000 starts the zeta range in the sky that far up the strip (t = 1,000, about three hours' riding at 40 m/s), drawing only.
+if (params.has('zetat')) view.zeta.startAt(Number(params.get('zetat')) || 0);
 if (nearDrop) view.forceDrop();
 if (skyParam in SKIES) view.sky.preset = skyParam;
 if (params.has('strike')) setTimeout(() => view.sky.strike(), Number(params.get('strike')) * 1000 || 0);
 const audio = new GameAudio();
+// The soundtrack (Ed, 2026-12-06): the tempo follows the speed; ?music=fixed keeps the old 108 beats a
+// minute; ?music=dnb adds the drum & bass gear above the switch point (off until Ed rules), with
+// &musicset= (the music lab's copied settings, as JSON) to try his chosen curve and style in play.
+{
+  const m = params.get('music');
+  audio.musicOptions = {
+    tempoFollowsSpeed: m !== 'fixed',
+    dnb: m === 'dnb',
+    settings: params.has('musicset') ? parseMusicSettings(params.get('musicset')) : undefined,
+  };
+}
 view.sky.onThunder = (level) => audio.thunder(level);
 const hud = new Hud(
   audio.muted,
@@ -415,6 +429,8 @@ requestAnimationFrame(frame);
   input,
   measureMusic,
   renderEffect,
+  /** the soundtrack's tempo, gear and main-thread cost since the last call */
+  musicStatus: () => audio.musicStatus(),
   /** the palette drift: `forceBlend('ink', 'jade', 0.5)` holds a blend, `forceBlend(null)` lets it run */
   palette: { drift, forceBlend, restart: () => restart() },
 };
