@@ -102,7 +102,6 @@ export class PauseScene {
   private rimR = new THREE.DirectionalLight(0xffffff, 2.2);
   /** a light passing slowly across the riders, left to right and round again */
   private sweep = new THREE.PointLight(0xffffff, 0, 9, 1.6);
-  private floor: THREE.Mesh;
   private posed: Posed[] = [];
   private peak = -1;
   private time = 0;
@@ -131,31 +130,7 @@ export class PauseScene {
     this.key.position.set(-2, 1.2, 6);
     this.rimL.position.set(-6, 4, -6);
     this.rimR.position.set(6, 3, -6);
-    // The ground they stand on: dark, wet, fading out all round so it never shows an edge.
-    const floorMat = new THREE.ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      uniforms: { uColor: { value: new THREE.Color() }, uGlow: { value: new THREE.Color() } },
-      vertexShader: /* glsl */ `
-        varying vec2 vP;
-        void main() { vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-      fragmentShader: /* glsl */ `
-        uniform vec3 uColor;
-        uniform vec3 uGlow;
-        varying vec2 vP;
-        void main() {
-          float r = length(vP * vec2(0.09, 0.2));
-          float a = smoothstep(1.0, 0.25, r);
-          // a soft pool of the palette's light under the riders
-          vec3 c = uColor + uGlow * smoothstep(0.7, 0.0, r) * 0.6;
-          gl_FragColor = vec4(c, a * 0.92);
-        }`,
-    });
-    this.floor = new THREE.Mesh(new THREE.PlaneGeometry(26, 12), floorMat);
-    this.floor.rotation.x = -Math.PI / 2;
-    this.floor.position.set(0, 0, -2.5);
-    this.floor.renderOrder = -1;
-    this.scene.add(this.floor);
+    // No ground (Ed, 2026-12-06): a floor seen from a camera almost on it is edge-on, a bright line under the wheels.
   }
 
   /**
@@ -289,9 +264,6 @@ export class PauseScene {
     this.rimL.color.copy(live.neon[0].color);
     this.rimR.color.copy(live.neon[1].color);
     this.sweep.color.copy(live.accent.color);
-    const fm = this.floor.material as THREE.ShaderMaterial;
-    fm.uniforms.uColor.value.copy(live.night.color).multiplyScalar(0.6);
-    fm.uniforms.uGlow.value.copy(live.accent.color).multiplyScalar(0.25);
     for (const p of this.posed) {
       recolourBike(p.bike, p.rider.prime);
     }
