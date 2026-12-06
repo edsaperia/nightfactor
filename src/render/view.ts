@@ -904,7 +904,7 @@ export class View {
         // (It goes off right in front of the camera, nearer than any smash, so it is smaller than a smash's.)
         this.bursts.spawn(x, 1.5, state.dist, WRECKAGE, 8, 0.6, { core: 0.5 });
         this.bursts.spawn(x, 2.5, state.dist, WRECKAGE, 4.5, 0.8, { tall: 3, core: 0.45 });
-        this.bursts.ring(x, state.dist, WRECKAGE, 14, 0.8);
+        // No ring of light across the road at the crash (Ed, 2026-12-06).
         this.bursts.debris(x, 1.0, state.dist, WRECKAGE, 50, state.speed * 0.7, 0.2);
       } else if (e.type === 'respawn') {
         // One long run: a new 2 rides in and leaps over the wreck (its slot is made in the next frame).
