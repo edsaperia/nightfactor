@@ -12,7 +12,7 @@ import { makeRng, pick, range, type Rng } from '../sim/rng';
 import { CLASS_SHAPE, classForLevel, hugeKind, hugeStackHeight, PILLAR_DECK, type SizeClass } from '../sim/sizeClasses';
 import { AMBER, BUILDERS, buildSpire, buildStack, C, Kit, type Model } from './obstacleModels';
 import {
-  apc, arrowBoard, barricadeBlock, barricadeSegment, bikeWreck, CAR_PAINTS, collapsedScaffold, COLUMN, cone, drum, fallenGantry, FADED, fire,
+  apc, armouredCar, arrowBoard, jerseyBlock, trike, barricadeBlock, barricadeSegment, bikeWreck, CAR_PAINTS, collapsedScaffold, COLUMN, cone, drum, fallenGantry, FADED, fire,
   generator, kiosk, launcher, marketStall, overpassPillar, POLICE, posed, roadSign, scooterPile, skipBin, tank, TAXI, trestle,
   trolley, truck, tyreStack, vending, skewed, type Barricade, type Body, type Gate, type CarSpec, type Pose,
 } from './obstacleKit';
@@ -73,7 +73,7 @@ const BODIES: Body[] = ['hatch', 'saloon', 'estate', 'kei', 'coupe'];
 const POSES: Pose[] = ['forward', 'backward', 'roof'];
 
 function carSpec(box: Box, body: Body, rng: Rng, over: Partial<CarSpec> = {}): CarSpec {
-  const tall = body === 'suv' || body === 'kei' ? 1 : body === 'coupe' ? 0.86 : 0.93;
+  const tall = body === 'suv' || body === 'kei' ? 1 : body === 'sports' ? 0.74 : body === 'future' ? 0.8 : body === 'coupe' ? 0.86 : 0.93;
   const damage = range(rng, 0, 1);
   return {
     body, len: box.L * 2 * 0.97, width: box.W * 2 * 0.92, height: box.H * tall * 0.9, wheel: body === 'suv' ? 0.4 : body === 'kei' ? 0.3 : 0.34,
@@ -229,6 +229,13 @@ export const CATALOGUE: Variant[] = [
       return { top: 0.7, debris: C.white, lightPower: 14 };
     },
   },
+  {
+    id: 'jersey', name: 'concrete road barrier', classes: ['wreck'], lanes: 1, weight: 2, builds: 2,
+    build(k, box, b) {
+      jerseyBlock(k, [0, 0, 0], box.W * 2.0, box.H * 0.86, b ? 0.06 : -0.05);
+      return { top: box.H, debris: C.concrete, lightPower: 16 };
+    },
+  },
   { id: 'scrap-barricade', name: 'scrap barricade', classes: ['wreck'], lanes: 1, weight: 1, builds: 1, build: ladder('barrier') },
   {
     id: 'bike-pile', name: 'pile of two bike wrecks', classes: ['wreck'], lanes: 2, weight: 1, builds: 2,
@@ -284,6 +291,20 @@ export const CATALOGUE: Variant[] = [
       return { top: box.H * 1.25, debris: C.white, lightPower: 22 };
     },
   },
+  {
+    id: 'trike', name: 'trike', classes: ['skip'], lanes: 1, weight: 1, builds: 2,
+    build(k, box, b) {
+      trike(k, [0, 0, 0], b ? Math.PI + 0.15 : -0.12, box.L * 1.9);
+      return { top: box.H * 0.8, debris: FADED.dullRed, lightPower: 18 };
+    },
+  },
+  {
+    id: 'cargo-trike', name: 'cargo trike', classes: ['skip'], lanes: 1, weight: 2, builds: 2,
+    build(k, box, b) {
+      trike(k, [0, 0, 0], b ? Math.PI + 0.1 : 0.08, box.L * 1.9, { cargo: true });
+      return { top: box.H * 1.35, debris: FADED.mustard, light: new THREE.Color(1, 0.6, 0.3), lightPower: 20 };
+    },
+  },
   { id: 'food-cart', name: 'street-food cart', classes: ['skip'], lanes: 1, weight: 1, builds: 1, build: ladder('skip') },
   {
     id: 'skip-block', name: 'two-skip block', classes: ['skip'], lanes: 2, weight: 1, builds: 2,
@@ -296,6 +317,16 @@ export const CATALOGUE: Variant[] = [
       k.box('paint', 0x4a3a2c, [COLUMN / 2, box.H * 0.5, box.L * 0.5], [COLUMN, 0.08, 0.3], [0, 0, 0.05]);
       trestle(k, [COLUMN / 2, 0, box.L + 0.15], COLUMN * 0.6, 0.8);
       return { top: box.H, debris: FADED.mustard, lightPower: 30 };
+    },
+  },
+  {
+    id: 'barrier-line', name: 'line of road barriers', classes: ['skip'], lanes: 2, weight: 1, builds: 2,
+    build(k, box, b) {
+      for (let i = 0; i < 3; i++) {
+        const t = i / 2;
+        jerseyBlock(k, [-box.W * 0.3 + t * (COLUMN + box.W * 0.6), 0, (b ? 1 : -1) * (t - 0.5) * box.L * 1.1], 1.7, 0.85, (b ? -1 : 1) * 0.45, i !== 1);
+      }
+      return { top: 1.0, debris: C.concrete, lightPower: 22 };
     },
   },
   {
@@ -369,6 +400,50 @@ export const CATALOGUE: Variant[] = [
       return { top, debris: 0x2a2420 };
     },
   },
+  {
+    id: 'sports', name: 'sports car', classes: ['car'], lanes: 1, angles: 4, weight: 2, builds: 3,
+    buildName: (b) => ['away', 'toward', 'on its roof'][b],
+    build(k, box, b, rng, skew) {
+      const s = carSpec(box, 'sports', rng, { wheel: 0.36, load: false, paint: pick(rng, [FADED.dullRed, FADED.mustard, FADED.bleachedBlue, FADED.offWhite]) });
+      k.tint = 1;
+      const top = skewed(k, s, (['forward', 'backward', 'roof'] as Pose[])[b], skew, box);
+      k.tint = 0;
+      return { top, debris: s.paint, light: lightOf(s), lightPower: 22 };
+    },
+  },
+  {
+    id: 'future', name: 'futuristic coupé', classes: ['car'], lanes: 1, angles: 3, weight: 2, builds: 2,
+    buildName: (b) => ['away', 'toward'][b],
+    build(k, box, b, rng, skew) {
+      const s = carSpec(box, 'future', rng, { wheel: 0.34, load: false, paint: pick(rng, [FADED.offWhite, FADED.slate, FADED.teal, FADED.plum]) });
+      k.tint = 1;
+      const top = skewed(k, s, b ? 'backward' : 'forward', skew, box);
+      k.tint = 0;
+      return { top, debris: s.paint, light: new THREE.Color(0.6, 0.85, 1.0), lightPower: 24 };
+    },
+  },
+  {
+    id: 'cyber', name: 'cyberpunk street car', classes: ['car'], lanes: 1, angles: 3, weight: 2, builds: 2,
+    buildName: (b) => ['away', 'toward', 'on its roof'][b],
+    build(k, box, b, rng, skew) {
+      const s = carSpec(box, 'cyber', rng, { wheel: 0.36, load: false, paint: pick(rng, [FADED.plum, FADED.maroon, FADED.slate, FADED.teal, FADED.mustard]) });
+      k.tint = 1;
+      const top = skewed(k, s, (['forward', 'backward', 'roof'] as Pose[])[b], skew, box);
+      k.tint = 0;
+      return { top: top + 0.15, debris: s.paint, light: lightOf(s), lightPower: 24 };
+    },
+  },
+  {
+    id: 'battle-car', name: 'battle car', classes: ['car'], lanes: 1, angles: 3, weight: 2, builds: 3,
+    buildName: (b) => ['saloon, away', 'estate, toward', 'burnt out'][b],
+    build(k, box, b, rng, skew) {
+      const s = carSpec(box, b === 1 ? 'estate' : 'saloon', rng, { battle: true, load: false, hazards: false, lights: 'on', damage: b === 2 ? { burnt: true } : { dents: true }, len: box.L * 2 * 0.9, width: box.W * 2 * 0.86 });
+      k.tint = 1;
+      const top = skewed(k, s, b === 1 ? 'backward' : 'forward', skew, box);
+      k.tint = 0;
+      return { top: top + 0.2, debris: C.gunmetal, light: b === 2 ? new THREE.Color(1, 0.42, 0.06) : NEUTRAL.clone(), lightPower: 24 };
+    },
+  },
   { id: 'hover-taxi', name: 'burning hover-taxi', classes: ['car'], lanes: 1, weight: 1, builds: 1, build: ladder('car') },
   {
     id: 'pileup', name: 'two-car pile-up', classes: ['car'], lanes: 2, weight: 1, builds: 3,
@@ -426,6 +501,17 @@ export const CATALOGUE: Variant[] = [
       const top = skewed(k, s, b === 2 ? 'backward' : 'forward', skew, box);
       k.tint = 0;
       return { top, debris: s.paint, light: lightOf(s), lightPower: 22 };
+    },
+  },
+  {
+    id: 'battle-van', name: 'battle van', classes: ['van'], lanes: 1, angles: 2, weight: 1, builds: 2,
+    buildName: (b) => ['away', 'toward'][b],
+    build(k, box, b, rng, skew) {
+      const s = carSpec(box, b ? 'pickup' : 'van', rng, { battle: true, height: box.H * (b ? 0.82 : 0.92), wheel: 0.42, load: !!b, hazards: false, lights: 'on', len: box.L * 2 * 0.9, width: box.W * 2 * 0.86 });
+      k.tint = 1;
+      const top = skewed(k, s, b ? 'backward' : 'forward', skew, box);
+      k.tint = 0;
+      return { top: top + 0.2, debris: C.gunmetal, lightPower: 26 };
     },
   },
   {
@@ -582,6 +668,13 @@ export const CATALOGUE: Variant[] = [
     build(k, box, b) {
       tank(k, [COLUMN / 2, 0, 0], Math.min(box.L * 2, 7.5), COLUMN + box.W * 1.6, box.H * 0.95, b ? 0.12 : -0.1, b === 1);
       return { top: box.H, debris: 0x4e5636, lightPower: 26 };
+    },
+  },
+  {
+    id: 'armoured-car', name: 'six-wheeled armoured car', classes: ['truck', 'heavy'], lanes: 2, weight: 1, builds: 2,
+    build(k, box, b) {
+      armouredCar(k, [COLUMN / 2, 0, 0], Math.min(box.L * 2 * 0.9, 6.0), COLUMN + box.W * 1.0, box.H * 0.95, b ? 0.35 : -0.3);
+      return { top: box.H, debris: 0x4e5636, lightPower: 24 };
     },
   },
   {

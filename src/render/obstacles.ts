@@ -291,6 +291,7 @@ function decay(amount: number, hazard: HazardUniforms, stripes: boolean): (shade
     shader.uniforms.uHazard = hazard.uHazard;
     shader.uniforms.uHazardColor = hazard.uHazardColor;
     shader.uniforms.uTintColor = TINT;
+    shader.uniforms.uStripeYellow = hazard.uStripeYellow;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vObj;\nattribute vec3 aEdge;\nvarying vec3 vEdge;\nvarying vec3 vObjN;\nattribute float aTint;\nvarying float vTint;\nattribute float aTrim;\nvarying float vTrim;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObj = position;\nvEdge = aEdge;\nvObjN = normal;\nvTint = aTint;\nvTrim = aTrim;');
@@ -302,6 +303,7 @@ varying vec3 vObjN;
 varying float vTint;
 varying float vTrim;
 uniform vec3 uTintColor;
+uniform float uStripeYellow;
 uniform float uRust;
 uniform float uHazard;
 uniform vec3 uHazardColor;
@@ -317,6 +319,15 @@ if (vTint > 0.0) {
   float tLum = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
   vec3 tDir = uTintColor / max(1e-4, dot(uTintColor, vec3(0.2126, 0.7152, 0.0722)));
   diffuseColor.rgb = mix(diffuseColor.rgb, tLum * tDir, vTint * ${TINT_AMOUNT.toFixed(2)});
+}
+// Concrete road barriers (a trim of 2): bold diagonal stripes, in the hazard colour or (as a call) always yellow.
+float hzStr = 0.0;
+vec3 hzStrCol = uStripeYellow > 0.5 ? vec3(0.95, 0.66, 0.04) : uHazardColor;
+if (vTrim > 1.5) {
+  float sCoord = abs(vObjN.x) > 0.5 ? (vObj.z + vObj.y) : (vObj.x + vObj.y);
+  hzStr = step(0.5, fract(sCoord * ${HAZARD.barrierStripes.toFixed(2)})) * step(0.06, vObj.y) * (1.0 - step(0.6, abs(vObjN.y)));
+  // Dimmed here: the hazard look brightens every body twice over below, and the stripes must stay coloured, not white.
+  diffuseColor.rgb = mix(diffuseColor.rgb, hzStrCol * 0.32, hzStr);
 }
 float dN = dNoise(vObj * 1.3) * 0.65 + dNoise(vObj * 4.1) * 0.35;
 float dS = dNoise(vec3(vObj.x * 7.0 + vObj.z * 7.0, vObj.y * 0.4, 3.0));
@@ -350,6 +361,7 @@ diffuseColor.rgb *= mix(dFloor, 1.0, smoothstep(0.0, 1.1, vObj.y));`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 float hzLine = 0.0;
 float hzRim = 0.0;
+totalEmissiveRadiance += hzStrCol * hzStr * ${HAZARD.barrierGlow.toFixed(2)};
 if (uHazard > 0.0) {
   // Glowing strips along the creases and outlines, a fixed width close up and never thinner than a
   // pixel or so far off; a rim where the surface turns away from you.
@@ -381,6 +393,8 @@ const TINT_AMOUNT = 0.3;
 interface HazardUniforms {
   uHazard: { value: number };
   uHazardColor: { value: THREE.Color };
+  /** concrete road barriers' stripes: 0 in the hazard colour, 1 always yellow (a call for Ed) */
+  uStripeYellow: { value: number };
 }
 
 /** The hazard look, at \`look.hazard\` 1. */
@@ -405,6 +419,8 @@ export const HAZARD = {
   halfWidth: 1.26,
   /** vehicles (a lighter hand): the chevron patch's half width and top (model metres), and how bright their edge strips are */
   patchHalfWidth: 0.32, patchTop: 0.4, lightEdges: 0.6,
+  /** concrete road barriers: diagonal stripes per metre, and their own faint glow */
+  barrierStripes: 2.2, barrierGlow: 0.25,
   /** the glow under an enemy rider, in the hazard colour */
   riderPool: 0.35,
 };
@@ -426,7 +442,12 @@ export class Obstacles {
   /** hazard lamps: two sets that flash in turn */
   private blink = { a: { value: 1 }, b: { value: 1 } };
   /** the hazard look (\`look.hazard\`, which the view copies in) and the palette's hazard colour */
-  private hz: HazardUniforms = { uHazard: { value: 1 }, uHazardColor: { value: live.hazard.color } };
+  private hz: HazardUniforms = { uHazard: { value: 1 }, uHazardColor: { value: live.hazard.color }, uStripeYellow: { value: 0 } };
+
+  /** Concrete road barriers' stripes always yellow (true) or in the palette's hazard colour (false). */
+  set stripeYellow(on: boolean) {
+    this.hz.uStripeYellow.value = on ? 1 : 0;
+  }
   /** the live colours this was last painted in (see liveColorVersion) */
   private painted = -1;
 

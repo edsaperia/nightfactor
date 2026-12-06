@@ -109,7 +109,7 @@ export function fire(k: Kit, at: V3, scale: number): void {
 
 // --- The car kit ----------------------------------------------------------------
 
-export type Body = 'hatch' | 'saloon' | 'estate' | 'kei' | 'coupe' | 'suv' | 'van' | 'minibus' | 'pickup';
+export type Body = 'hatch' | 'saloon' | 'estate' | 'kei' | 'coupe' | 'suv' | 'van' | 'minibus' | 'pickup' | 'sports' | 'future' | 'cyber';
 export type Livery = 'plain' | 'taxi' | 'police' | 'ambulance' | 'military';
 export type Pose = 'forward' | 'backward' | 'roof' | 'side';
 
@@ -141,6 +141,8 @@ export interface CarSpec {
   lights?: 'on' | 'failing' | 'dead';
   /** something carried: a pickup's load, a roof rack */
   load?: boolean;
+  /** a battle car: patched up and armoured, plates over the flanks, a ram bar, spikes, extra lamps */
+  battle?: boolean;
 }
 
 interface Profile {
@@ -188,6 +190,21 @@ const PROFILES: Record<Body, Profile> = {
   minibus: {
     body: [[0, 0.22], [0, 0.52], [0.04, 0.6], [0.11, 0.63], [0.23, 0.97], [0.99, 0.97], [1, 0.94], [1, 0.22], [0.98, 0.12], [0.02, 0.12]],
     glass: [[0.12, 0.65], [0.23, 0.94], [0.97, 0.94], [0.97, 0.65]], ws: [3, 4], rw: null, pillars: [0.33, 0.5, 0.67, 0.83], wheels: [0.15, 0.83],
+  },
+  /** a low wedge sports car */
+  sports: {
+    body: [[0, 0.24], [0, 0.4], [0.32, 0.52], [0.55, 0.9], [0.74, 0.9], [0.95, 0.64], [1, 0.6], [1, 0.24], [0.97, 0.12], [0.03, 0.12]],
+    glass: [[0.36, 0.55], [0.55, 0.86], [0.73, 0.86], [0.9, 0.63]], ws: [2, 3], rw: [4, 5], pillars: [], wheels: [0.18, 0.8],
+  },
+  /** a sleek futuristic coupé: a teardrop, its rear wheels under skirts, light strips along it */
+  future: {
+    body: [[0, 0.28], [0, 0.42], [0.15, 0.5], [0.4, 0.9], [0.7, 0.93], [0.95, 0.6], [1, 0.5], [1, 0.28], [0.96, 0.12], [0.04, 0.12]],
+    glass: [[0.2, 0.53], [0.4, 0.87], [0.7, 0.9], [0.9, 0.6]], ws: [2, 3], rw: [4, 5], pillars: [], wheels: [0.17, 0.82],
+  },
+  /** a cyberpunk street car: angular, a rear wing, neon under it in its prime's colour */
+  cyber: {
+    body: [[0, 0.3], [0, 0.5], [0.25, 0.6], [0.38, 0.95], [0.8, 0.95], [0.92, 0.75], [1, 0.72], [1, 0.3], [0.97, 0.12], [0.03, 0.12]],
+    glass: [[0.27, 0.62], [0.38, 0.92], [0.79, 0.92], [0.9, 0.73]], ws: [2, 3], rw: [4, 5], pillars: [0.6], wheels: [0.17, 0.81],
   },
   pickup: {
     body: [[0, 0.25], [0, 0.52], [0.05, 0.58], [0.22, 0.62], [0.33, 0.97], [0.55, 0.97], [0.57, 0.62], [1, 0.62], [1, 0.25], [0.97, 0.14], [0.03, 0.14]],
@@ -369,6 +386,8 @@ export function carBody(k: Kit, s: CarSpec, crush = 1): void {
     for (const z of [-0.2, 0.25]) k.box('metal', C.steel, [0, roof + 0.04, z * s.len], [s.width * 0.9, 0.03, 0.04]);
     k.box('paint', pick(k.seeds, [D.tarpBlue, D.tarpOrange, D.tarpGreen]), [0, roof + 0.13, 0.02 * s.len], [s.width * 0.75, 0.16, s.len * 0.36], [0, 0.04, 0]);
   }
+  if (!burnt) styleExtras(k, s, roof, low, belt);
+  if (s.battle) battleKit(k, s, roof, low, belt, burnt);
   // Damage.
   if (s.damage?.dents && !burnt) {
     for (let i = 0; i < 3; i++) {
@@ -401,6 +420,75 @@ export function carBody(k: Kit, s: CarSpec, crush = 1): void {
   }
   k.tint = tint;
   k.trim = trim;
+}
+
+/** The extras of the cooler bodies: light strips, skirts, a wing, neon underglow. */
+function styleExtras(k: Kit, s: CarSpec, roof: number, low: number, belt: number): void {
+  const hw = s.width / 2;
+  if (s.body === 'sports') {
+    // A low spoiler, a strip of light across the tail, twin exhausts.
+    k.box('paint', s.paint, [0, 0.62 * s.height + 0.06, s.len / 2 - 0.1], [s.width * 0.9, 0.03, 0.22]);
+    for (const x of [-0.35, 0.35]) k.box('paint', C.dark, [x * s.width, 0.64 * s.height, s.len / 2 - 0.12], [0.05, 0.08, 0.06]);
+    lamp(k, LX.red, [0, 0.5 * s.height, s.len / 2 + 0.008], [s.width * 0.82, 0.05, 0.02]);
+    for (const x of [-0.25, 0.25]) k.put('metal', C.chrome, cylGeo(10), [x * s.width, low + 0.1, s.len / 2 + 0.04], [0.09 * SQ, 0.12, 0.09], [Math.PI / 2, 0, 0]);
+  } else if (s.body === 'future') {
+    // Light strips along both flanks and across both ends; skirts over the rear wheels.
+    for (const x of [-1, 1]) {
+      lamp(k, LX.cool, [x * (hw + 0.012), belt * 0.82, 0], [0.012, 0.035, s.len * 0.85], k.roll(0.25) ? k.failing() : 0);
+      k.box('paint', s.paint, [x * (hw + 0.008), s.wheel * SQ * 1.05, s.len * 0.32], [0.03, s.wheel * SQ * 1.6, s.wheel * 2.3]);
+    }
+    lamp(k, LX.cool, [0, 0.45 * s.height, -s.len / 2 - 0.008], [s.width * 0.9, 0.035, 0.02]);
+    lamp(k, LX.red, [0, 0.45 * s.height, s.len / 2 + 0.008], [s.width * 0.9, 0.04, 0.02], k.failing());
+  } else if (s.body === 'cyber') {
+    // A rear wing on struts, side vents, and neon under it in its prime's colour (the accent).
+    for (const x of [-0.3, 0.3]) k.box('metal', C.gunmetal, [x * s.width, 0.72 * s.height + 0.09, s.len / 2 - 0.15], [0.04, 0.18, 0.06]);
+    k.box('paint', C.graphite, [0, 0.72 * s.height + 0.19, s.len / 2 - 0.12], [s.width * 0.98, 0.04, 0.3], [-0.12, 0, 0]);
+    for (const x of [-1, 1]) for (let i = 0; i < 3; i++) k.box('paint', 0x0a0a0c, [x * (hw + 0.006), belt * 0.7, -s.len * 0.12 + i * 0.09], [0.01, belt * 0.3, 0.04]);
+    k.box('accent', 0xffffff, [0, 0.03, 0], [s.width * 0.8, 0.02, s.len * 0.8], [0, 0, 0], k.roll(0.3) ? k.failing() : 0);
+    lamp(k, LX.red, [0, 0.62 * s.height, s.len / 2 + 0.008], [s.width * 0.6, 0.04, 0.02]);
+  }
+  void roof;
+}
+
+/**
+ * A battle car: patched up for the streets. Armour plates bolted over the flanks, a mesh over the
+ * windscreen, a ram bar with spikes, a row of lamps on the roof, exhaust stacks, a mismatched panel.
+ */
+function battleKit(k: Kit, s: CarSpec, roof: number, low: number, belt: number, burnt: boolean): void {
+  const hw = s.width / 2;
+  for (const x of [-1, 1]) {
+    for (let i = 0; i < 3; i++) {
+      const z = -s.len * 0.3 + i * s.len * 0.28;
+      k.box('metal', burnt ? C.dark : C.gunmetal, [x * (hw + 0.025), belt * 0.62, z], [0.03, belt * 0.55, s.len * 0.25], [range(k.seeds, -0.06, 0.06), 0, 0]);
+      for (const zz of [-0.1, 0.1]) k.box('metal', C.steel, [x * (hw + 0.045), belt * 0.62 + 0.12, z + zz * s.len], [0.02, 0.03, 0.03]);
+    }
+    // Exhaust stacks up behind the cabin.
+    k.put('metal', C.chrome, cylGeo(8), [x * (hw - 0.05), roof * 0.95, s.len * 0.25], [0.07 * SQ, roof * 0.5, 0.07]);
+  }
+  // A mesh over the windscreen.
+  const ws = PROFILES[s.body].ws;
+  const a = at(s, PROFILES[s.body].body[ws[0]]);
+  const b = at(s, PROFILES[s.body].body[ws[1]]);
+  for (let i = 0; i < 5; i++) {
+    const x = (-0.4 + i * 0.2) * s.width;
+    k.beam('metal', C.gunmetal, [x, a[1] + 0.03, a[0] - 0.04], [x, b[1] + 0.01, b[0] - 0.03], 0.025);
+  }
+  // A ram bar with spikes at the front (-z), and spikes on the back too.
+  k.box('metal', C.graphite, [0, low + 0.18, -s.len / 2 - 0.16], [s.width * 1.02, 0.12, 0.1]);
+  for (const x of [-0.42, 0.42]) k.box('metal', C.graphite, [x * s.width, low + 0.18, -s.len / 2 - 0.06], [0.06, 0.1, 0.2]);
+  for (let i = 0; i < 5; i++) k.put('metal', C.chrome, cylGeo(6, 0.02, 0.5), [(-0.4 + i * 0.2) * s.width, low + 0.18, -s.len / 2 - 0.3], [0.07 * SQ, 0.24, 0.07], [-Math.PI / 2, 0, 0]);
+  for (let i = 0; i < 3; i++) k.put('metal', C.chrome, cylGeo(6, 0.02, 0.5), [(-0.3 + i * 0.3) * s.width, low + 0.1, s.len / 2 + 0.16], [0.06 * SQ, 0.2, 0.06], [Math.PI / 2, 0, 0]);
+  // Four lamps on a roof bar, a beacon.
+  k.box('metal', C.graphite, [0, roof + 0.05, -s.len * 0.08], [s.width * 0.9, 0.05, 0.06]);
+  for (let i = 0; i < 4; i++) {
+    const x = (-0.33 + i * 0.22) * s.width;
+    k.box('paint', C.dark, [x, roof + 0.13, -s.len * 0.08], [0.13, 0.11, 0.08]);
+    if (!burnt) lamp(k, LX.flood, [x, roof + 0.13, -s.len * 0.08 - 0.045], [0.11, 0.09, 0.01], i === 2 ? k.failing() : 0);
+  }
+  if (!burnt) k.lamp([0.25 * s.width, roof + 0.25, s.len * 0.15], 1, 0.12);
+  // A mismatched panel off another car, and a tag.
+  k.box('paint', pick(k.seeds, CAR_PAINTS), [hw + 0.05, belt * 0.85, s.len * 0.3], [0.02, belt * 0.3, s.len * 0.2]);
+  k.tag([-(hw + 0.05), belt * 0.6, 0], s.len * 0.5, belt * 0.4, '-x', Math.floor(range(k.seeds, 0, 8)));
 }
 
 /** Put a car in a pose: driving away from you, toward you, on its roof, or on its side. Returns its top. */
@@ -1090,7 +1178,9 @@ export function barricadeSegment(k: Kit, design: Barricade, w: number, lane: num
     case 'concrete': {
       // Jersey barriers with reflective red and white bands; coils of razor wire on top; a lamp each.
       k.tint = 0.5;
+      k.trim = 2;
       k.side('paint', C.concrete, [[-0.35, 0], [-0.32, 0.18], [-0.12, 0.35], [-0.08, 0.8], [0.08, 0.8], [0.12, 0.35], [0.32, 0.18], [0.35, 0]].map(([z, y]) => [z, y] as [number, number]), w - 0.03);
+      k.trim = 1;
       k.tint = 0;
       for (let i = 0; i < 4; i++) k.box('glow', i % 2 ? LX.reflect : LX.reflectRed, [-w / 2 + (i + 0.5) * (w / 4), 0.5, 0.11], [w / 4 - 0.02, 0.12, 0.01], [0.25, 0, 0]);
       for (let i = 0; i < 9; i++) {
@@ -1167,7 +1257,7 @@ export function barricadeBlock(k: Kit, design: Barricade, w: number, lane: numbe
     case 'concrete': {
       // A tall T-wall slab, reflective bands, razor wire along the top, a lamp.
       k.tint = 0.5;
-      k.trim = 0.5;
+      k.trim = 2;
       k.box('paint', C.concrete, [0, 0.95, 0], [w - 0.04, 1.9, 0.28]);
       k.box('paint', C.concrete, [0, 0.12, 0], [w - 0.04, 0.24, 1.0]);
       k.trim = 1;
@@ -1227,4 +1317,88 @@ export function barricadeBlock(k: Kit, design: Barricade, w: number, lane: numbe
       return 1.5;
     }
   }
+}
+
+// --- Round three: road barriers, trikes, the six-wheeled armoured car -------------------------------
+
+/**
+ * A concrete road barrier (a jersey block), `len` long, standing with its length along x: bold diagonal
+ * stripes in the palette's hazard colour (the shader paints them: a trim of 2), a lamp on top.
+ */
+export function jerseyBlock(k: Kit, at: V3, len: number, h: number, turn = 0, lit = true): void {
+  k.frame(at, [0, turn, 0], 1, () => {
+    const trim = k.trim;
+    k.trim = 2;
+    k.side('paint', C.concrete, [[-0.3, 0], [-0.28, h * 0.2], [-0.1, h * 0.38], [-0.07, h], [0.07, h], [0.1, h * 0.38], [0.28, h * 0.2], [0.3, 0]], len);
+    k.trim = trim;
+    // Lifting loops, a chipped corner, a lamp.
+    for (const x of [-len * 0.3, len * 0.3]) k.box('metal', C.steel, [x, h + 0.03, 0], [0.12, 0.05, 0.03]);
+    k.box('paint', dim(C.concrete, 0.6), [len / 2 - 0.08, h * 0.8, 0.05], [0.14, 0.12, 0.1], [0.3, 0.4, 0]);
+    if (lit) k.lamp([len * 0.15, h + 0.12, 0], 1, 0.14);
+  });
+}
+
+/** A trike: a three-wheeled motorbike, one wheel in front, two behind under a little box; abandoned, a light still on. */
+export function trike(k: Kit, at: V3, turn: number, len: number, opts: { cargo?: boolean; paint?: number } = {}): void {
+  const paint = opts.paint ?? pick(k.seeds, [FADED.dullRed, FADED.mustard, FADED.teal, FADED.sage, FADED.cream]);
+  k.frame(at, [0, turn, 0], 1, () => {
+    const r = 0.22;
+    const front = -len / 2 + 0.3;
+    const back = len / 2 - 0.35;
+    wheel(k, 0.0, front, r, 0.12);
+    for (const x of [-0.42, 0.42]) wheel(k, x, back, r, 0.14);
+    k.box('metal', C.gunmetal, [0, r * SQ + 0.08, back], [0.84, 0.06, 0.1]);
+    // Fork, frame, tank, seat, bars.
+    k.beam('metal', C.chrome, [0, r * SQ, front], [0, 0.75, front + 0.25], 0.05);
+    k.box('metal', C.chrome, [0, 0.78, front + 0.27], [0.62, 0.03, 0.03]);
+    k.box('paint', paint, [0, 0.5, front + 0.6], [0.32, 0.22, 0.5]);
+    k.box('paint', C.dark, [0, 0.56, front + 1.0], [0.3, 0.08, 0.45]);
+    lamp(k, LX.white, [0, 0.66, front + 0.2], [0.14, 0.12, 0.04], k.failing());
+    if (opts.cargo) {
+      // A cargo box on the back under a canvas canopy, a lantern swinging from it.
+      k.tint = 0.6;
+      k.box('paint', paint, [0, 0.62, back], [0.95, 0.55, 0.95]);
+      k.tint = 0;
+      for (const x of [-0.45, 0.45]) for (const z of [back - 0.45, back + 0.45]) k.box('metal', C.steel, [x, 1.15, z], [0.03, 0.5, 0.03]);
+      k.box('paint', D.tarpOrange, [0, 1.42, back], [1.05, 0.04, 1.05], [0.08, 0, 0]);
+      k.sphere('glow', LX.lantern, [0.35, 1.2, back + 0.5], [0.14 * SQ, 0.16, 0.14], k.failing());
+      chevrons(k, -0.4, 0.4, 0.55, back + 0.48, 0.12, 6);
+      k.tag([0.48, 0.62, back], 0.8, 0.4, 'x', Math.floor(range(k.seeds, 0, 8)));
+    } else {
+      k.box('paint', paint, [0, 0.5, back], [0.9, 0.3, 0.55]);
+      k.box('paint', C.dark, [0, 0.67, back - 0.1], [0.5, 0.04, 0.3]);
+    }
+    for (const x of [-0.35, 0.35]) lamp(k, LX.red, [x, 0.52, back + (opts.cargo ? 0.48 : 0.28)], [0.1, 0.08, 0.02], x > 0 ? k.failing() : 0);
+    k.lamp([-0.38, opts.cargo ? 0.95 : 0.7, back + 0.2], 1, 0.11);
+  });
+}
+
+/**
+ * A six-wheeled armoured car (inspired by the type, not a replica): a long slab-sided hull on six evenly
+ * spaced wheels, a sloped nose, a small turret with a stubby gun, vision slits, a beacon still turning.
+ */
+export function armouredCar(k: Kit, at: V3, len: number, w: number, h: number, turn: number): void {
+  k.trim = 0.5;
+  k.frame(at, [0, turn, 0], 1, () => {
+    const hl = len / 2;
+    const hw = w / 2;
+    k.tint = 0.6;
+    k.roundSide('paint', OLIVE, chaikin([[-hl, h * 0.32], [-hl + 0.1, h * 0.55], [-hl + 1.0, h * 0.82], [hl - 0.4, h * 0.82], [hl, h * 0.7], [hl, h * 0.28], [hl - 0.3, h * 0.2], [-hl + 0.3, h * 0.2]], 1), w * 0.92, 0.12);
+    // The turret, a little forward of the middle, turned a touch; its gun drooping.
+    k.frame([0, h * 0.82, -0.3], [0, 0.35, 0], 1, () => {
+      k.put('paint', OLIVE, cylGeo(10, 0.42, 0.5), [0, h * 0.11, 0], [w * 0.42 * SQ, h * 0.22, w * 0.42]);
+      k.put('metal', C.gunmetal, cylGeo(8), [0, h * 0.14, -0.75], [0.07 * SQ, 1.1, 0.07], [Math.PI / 2 - 0.08, 0, 0]);
+    });
+    k.tint = 0;
+    axles(k, hw, [-hl + 0.85, 0, hl - 0.85], 0.46, 0.32);
+    // Vision slits lit faintly, hatches, stowage, a beacon and hazard lamps.
+    for (const x of [-0.25, 0.25]) lamp(k, LX.amber.clone().multiplyScalar(0.5), [x * w, h * 0.66, -hl + 0.35], [0.22, 0.03, 0.02], k.dying());
+    k.box('paint', OLIVE, [0.25 * w, h * 0.84, hl - 0.8], [0.45, 0.05, 0.45], [0, 0, 0.6]);
+    for (const x of [-1, 1]) k.box('paint', D.tarpGreen, [x * (hw * 0.92 + 0.08), h * 0.62, 0.6], [0.16, 0.22, 1.2]);
+    k.put('glow', AMBER, cylGeo(10, 0.4, 0.5), [-w * 0.3, h * 0.82 + 0.1, hl - 0.5], [0.2 * SQ, 0.2, 0.2], [0, 0, 0], 1);
+    rearEnd(k, hl, hw * 0.92, h * 0.45);
+    k.box('glow', LX.reflect, [hw * 0.92 + 0.01, h * 0.5, 0], [0.01, 0.06, len * 0.8]);
+    k.tag([hw * 0.92 + 0.02, h * 0.42, -0.8], 1.4, 0.4, 'x', Math.floor(range(k.seeds, 0, 8)));
+  });
+  k.trim = 1;
 }

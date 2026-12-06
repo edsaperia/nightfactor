@@ -131,10 +131,15 @@ function wallCells(): Cell[] {
 function angleCells(): Cell[] {
   const cells: Cell[] = [];
   const want: [string, number[], number[]][] = [
-    ['car', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], [1, 2, 3]],
-    ['taxi', [0, 1], [1, 2]],
-    ['police', [0, 1], [1, 2]],
+    ['car', [0, 1, 2, 3, 5, 6, 7, 8], [1, 2, 3]],
+    ['sports', [0, 1], [1, 2, 3]],
+    ['future', [0, 1], [1, 2]],
+    ['cyber', [0, 1], [1, 2]],
+    ['battle-car', [0, 1], [1, 2]],
+    ['taxi', [0, 1], [1]],
+    ['police', [0, 1], [1]],
     ['van', [0, 1], [1]],
+    ['battle-van', [0, 1], [1]],
   ];
   for (const [id, bases, classes] of want) {
     const v = CATALOGUE.find((x) => x.id === id)!;
