@@ -4,11 +4,13 @@
  * rider's helmet, sometimes the top of a fairing: the wreck is lifted by however far its lowest
  * point, as it is turned now, reaches below its middle.
  *
- * The model's outermost points are found once, when it becomes a wreck: for each of a spread of
- * directions, the vertex that reaches furthest that way. Whichever way the model is then turned, its
- * lowest point is one of these (to within about 2 cm on a bike: a scrape), and a hundred or so
- * points are quick to turn every frame. Finding them takes about 5 ms for a bike of 7,000 corners,
- * once, at the crash.
+ * The model's outermost points are found once, when it becomes a wreck. A wreck rolls about its own
+ * length, turns about the upright, and is pitched to lie along the road (wrecks.ts), so the way down
+ * to the road, seen from the model, always lies in the plane across its length: its lowest point is
+ * then always a corner of its outline seen end on, exactly. Those corners are kept, and for any other
+ * way it might be turned, the vertex that reaches furthest in each of a spread of directions (to a
+ * couple of centimetres). A couple of hundred points are quick to turn every frame, and finding them
+ * is a few milliseconds for a bike, once, at the crash.
  */
 import * as THREE from 'three';
 
@@ -26,7 +28,23 @@ function directions(n: number): Float32Array {
   return out;
 }
 
-const DIRS = directions(128);
+const DIRS = directions(64);
+
+/** Which of these 2D points are corners of their convex outline (Andrew's monotone chain). */
+function outline(u: Float64Array, v: Float64Array): number[] {
+  const idx = Array.from(u, (_, i) => i).sort((a, b) => u[a] - u[b] || v[a] - v[b]);
+  const cross = (o: number, a: number, b: number) => (u[a] - u[o]) * (v[b] - v[o]) - (v[a] - v[o]) * (u[b] - u[o]);
+  const hull: number[] = [];
+  for (const pass of [idx, [...idx].reverse()]) {
+    const start = hull.length;
+    for (const i of pass) {
+      while (hull.length >= start + 2 && cross(hull[hull.length - 2], hull[hull.length - 1], i) <= 0) hull.pop();
+      hull.push(i);
+    }
+    hull.pop();
+  }
+  return hull;
+}
 const inverse = new THREE.Matrix4();
 const rel = new THREE.Matrix4();
 const p = new THREE.Vector3();
@@ -38,9 +56,7 @@ const p = new THREE.Vector3();
 export function hullPoints(root: THREE.Object3D): Float32Array {
   root.updateMatrixWorld(true);
   inverse.copy(root.matrixWorld).invert();
-  const n = DIRS.length / 3;
-  const best = new Float64Array(n).fill(-Infinity);
-  const at = new Float32Array(n * 3);
+  const all: number[] = [];
   root.traverseVisible((o) => {
     const mesh = o as THREE.Mesh;
     const pos = mesh.isMesh ? mesh.geometry?.attributes.position : undefined;
@@ -48,28 +64,50 @@ export function hullPoints(root: THREE.Object3D): Float32Array {
     rel.multiplyMatrices(inverse, mesh.matrixWorld);
     for (let i = 0; i < pos.count; i++) {
       p.fromBufferAttribute(pos, i).applyMatrix4(rel);
-      for (let k = 0; k < n; k++) {
-        const s = p.x * DIRS[k * 3] + p.y * DIRS[k * 3 + 1] + p.z * DIRS[k * 3 + 2];
-        if (s > best[k]) {
-          best[k] = s;
-          at[k * 3] = p.x;
-          at[k * 3 + 1] = p.y;
-          at[k * 3 + 2] = p.z;
-        }
-      }
+      all.push(p.x, p.y, p.z);
     }
   });
-  // The same vertex is often outermost in several directions: keep each once.
-  const seen = new Set<string>();
-  const out: number[] = [];
+  const count = all.length / 3;
+  const keep = new Set<number>();
+  // The outline seen end on (along z).
+  const u = new Float64Array(count);
+  const v = new Float64Array(count);
+  for (let i = 0; i < count; i++) {
+    u[i] = all[i * 3];
+    v[i] = all[i * 3 + 1];
+  }
+  for (const i of outline(u, v)) keep.add(i);
+  // The furthest corner each way, for any other turn.
+  const n = DIRS.length / 3;
   for (let k = 0; k < n; k++) {
-    if (best[k] === -Infinity) continue;
-    const key = `${at[k * 3]},${at[k * 3 + 1]},${at[k * 3 + 2]}`;
+    let best = -Infinity;
+    let at = -1;
+    for (let i = 0; i < count; i++) {
+      const s = all[i * 3] * DIRS[k * 3] + all[i * 3 + 1] * DIRS[k * 3 + 1] + all[i * 3 + 2] * DIRS[k * 3 + 2];
+      if (s > best) {
+        best = s;
+        at = i;
+      }
+    }
+    if (at >= 0) keep.add(at);
+  }
+  // The same corner can be kept twice (parts share corners): once each.
+  const seen = new Set<string>();
+  const unique: number[] = [];
+  for (const i of keep) {
+    const key = `${all[i * 3]},${all[i * 3 + 1]},${all[i * 3 + 2]}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    out.push(at[k * 3], at[k * 3 + 1], at[k * 3 + 2]);
+    unique.push(i);
   }
-  return new Float32Array(out);
+  const out = new Float32Array(unique.length * 3);
+  let j = 0;
+  for (const i of unique) {
+    out[j++] = all[i * 3];
+    out[j++] = all[i * 3 + 1];
+    out[j++] = all[i * 3 + 2];
+  }
+  return out;
 }
 
 /**

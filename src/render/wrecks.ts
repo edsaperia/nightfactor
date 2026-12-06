@@ -110,8 +110,10 @@ export class Wrecks {
       w.yaw += w.yawV * dt * moving;
 
       // On a ramp between levels it lies along the slope (not across an edge's drop, which it falls off).
+      // (Exactly along it: then the way down, seen from the wreck, is across its length, where its
+      // lowest point is found exactly; wreckRest.ts.)
       const slope = THREE.MathUtils.clamp((lift(w.d + 1) - lift(w.d - 1)) / 2, -MAX_SLOPE, MAX_SLOPE);
-      w.pitch += (Math.atan(slope) - w.pitch) * Math.min(1, dt * 8);
+      w.pitch = Math.atan(slope);
       w.holder.rotation.set(w.pitch, w.yaw, w.roll);
       // Lifted by as far as its lowest point, turned as it is now, reaches below its middle.
       const low = lowestPoint(w.points, w.holder.quaternion, slope);

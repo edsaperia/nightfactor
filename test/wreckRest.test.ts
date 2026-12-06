@@ -57,3 +57,28 @@ describe('the points kept of a model', () => {
     }
   });
 });
+
+describe('the points kept of a rounded model', () => {
+  it('give its lowest point exactly whichever way it rolls and turns, lying along a slope up to 0.3', () => {
+    // A smooth egg the size of a bike and rider: on a coarse spread of directions its lowest point
+    // would be missed by centimetres, and lying still on its side that would show as sinking. A wreck
+    // is pitched to follow the road (wrecks.ts), so the way down, seen from it, is across its length.
+    const root = new THREE.Group();
+    root.add(new THREE.Mesh(new THREE.SphereGeometry(1, 96, 64).scale(0.4, 0.8, 1.1).translate(0, 0.8, 0), new THREE.MeshBasicMaterial()));
+    const pts = hullPoints(root);
+    const pos = (root.children[0] as THREE.Mesh).geometry.attributes.position;
+    const p = new THREE.Vector3();
+    let worst = 0;
+    for (let k = 0; k < 200; k++) {
+      const slope = ((k % 7) - 3) * 0.1;
+      const q = turned(Math.atan(slope), k * 0.71, k * 0.137);
+      let exact = Infinity;
+      for (let i = 0; i < pos.count; i++) {
+        p.fromBufferAttribute(pos, i).applyQuaternion(q);
+        exact = Math.min(exact, p.y + slope * p.z);
+      }
+      worst = Math.max(worst, lowestPoint(pts, q, slope) - exact);
+    }
+    expect(worst).toBeLessThan(1e-4);
+  });
+});
