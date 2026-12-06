@@ -27,7 +27,7 @@ const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { build, serve, harness, waitForGame } = require('./bench.cjs');
+const { build, serve, harness, ready } = require('./bench.cjs');
 
 const SCENES = [
   { name: 'single', query: 'score=7&lanes=6', keys: { 0: 'ArrowRight' }, after: 48 },
@@ -74,9 +74,10 @@ async function main() {
     const context = await browser.newContext({ viewport: { width: size.w, height: size.h }, deviceScaleFactor: size.scale });
     const page = await context.newPage();
     page.on('pageerror', (e) => console.error(`${scene.name}: ${e}`));
+    await page.addInitScript(() => { window.__noLoader = true; });
     await page.addInitScript(harness);
     await page.goto(`http://127.0.0.1:${port}/index.html?seed=3&quality=3&palette=ink&${scene.query}${o.query ? `&${o.query}` : ''}`);
-    await waitForGame(page);
+    await ready(page);
     await page.evaluate(() => document.fonts.ready);
     await page.evaluate(() => { window.__bench.sync = () => {}; });
     const client = await context.newCDPSession(page);

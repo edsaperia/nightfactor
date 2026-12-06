@@ -21,7 +21,7 @@ const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { build, serve, harness, waitForGame } = require('./bench.cjs');
+const { build, serve, harness, ready } = require('./bench.cjs');
 
 /** keys by frame after the swipe (`at`, default frame 60) */
 const SCENES = [
@@ -75,7 +75,8 @@ async function main() {
     page.on('pageerror', (e) => console.error(`${scene.name}: ${e}`));
     await page.addInitScript(harness);
     await page.goto(`http://127.0.0.1:${port}/index.html?seed=3&quality=3&palette=ink&${scene.query}`);
-    await waitForGame(page);
+    // The loading screen waits a frame before the game starts, and the harness holds frames until stepped.
+      await ready(page);
     await page.evaluate(() => document.fonts.ready);
     await page.evaluate(() => { window.__bench.sync = () => {}; });
     const client = await context.newCDPSession(page);

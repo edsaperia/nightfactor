@@ -47,6 +47,17 @@ const rig = (height: number, back: number, side: number, lookY: number, lookAhea
 
 /** Every number the director uses; the debug panel's Camera folder shows them all. */
 export const cinematic = {
+  /**
+   * How far the camera follows the bikes across the road (Ed, 2026-12-06): 0 keeps to the road's
+   * middle, as before; 1 rides right behind the formation. Part of the base rig, so not scaled by `amount`.
+   */
+  follow: 1,
+  /**
+   * Obstacles and walls dissolve, in a fine stipple, where they come within this many metres of the
+   * camera, and are gone within 40% of it, so the camera never seems to pass through them (see
+   * `nearFade` in bend.ts). 0 = off. Also part of the base rig.
+   */
+  nearFade: 3,
   /** 0 = the plain camera, exactly as before the director; 1 = everything. Also for players who get motion-sick. */
   amount: 1,
   /** the hand-held wander and the speed vibration; 0 = steady as a rock */
