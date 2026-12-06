@@ -353,7 +353,7 @@ canvas.addEventListener('pointerup', (e) => {
 // --- The panels -------------------------------------------------------------------------------
 
 const STYLE_NOTES: Record<DnbStyle, string> = {
-  liquid: 'Rolling two-step, ghost snares, Rhodes chords; the synthwave\'s bass and hook in half time',
+  liquid: 'Rolling two-step, ghost snares, Rhodes chords; the synthwave\'s bassline, its hook in half time',
   neuro: 'Tight two-step, driven reese bass, dark stabs',
   jumpup: 'Bouncy two-step, wobble bass in time, hoover stabs',
   amen: 'Chopped jungle break, ride, deep sub, wide pad and bells',
