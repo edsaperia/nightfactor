@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { makeRng, pick, range, chance } from '../sim/rng';
 import { forkBranches, type AuxRoad, type Fork, type RoadSegment } from '../sim/sim';
 import type { Tuning } from '../sim/tuning';
-import { applyBend, BEND_START } from './bend';
+import { applyBend, BEND_START, fadeNearCamera } from './bend';
 import { makeSigns, type SignSet } from './signs';
 import { live, paletteBlend, quietly, Tints } from './colors';
 import { skyLight } from './skyLight';
@@ -46,6 +46,8 @@ const LAMP_HEIGHT = 7.5;
 const LAMP_OUT = 0.55;
 /** how quickly a lamp glides to a new place when the road it stands beside changes (a fork decided, a branch bending away), seconds */
 const LAMP_GLIDE = 0.35;
+/** the lamps fade near the camera over this many times the obstacles' distances (`cinematic.nearFade`, 3 m: so from 9 m, gone within 3.6 m) */
+const LAMP_NEAR_REACH = 3;
 const STREET_LIGHTS = 3;
 /** The road's edges are baked into a strip of samples that shaders read. */
 const EDGE_SAMPLES = 256;
@@ -721,6 +723,10 @@ export class World {
         post.add(pole, arm, head, halo);
         // The pole and its arm are one mesh (see batch.ts).
         new Batch(post, [pole, arm]).show(true);
+        // The camera follows the bikes to the edge lanes, beside the lamps: a lamp it comes close to dissolves, as the
+        // obstacles do (nearFade in bend.ts), but from three times as far, as a pole is off the edge of the screen before it
+        // comes within the obstacles' distance. Its pool of light on the road stays.
+        fadeNearCamera(post, LAMP_NEAR_REACH);
         const pool = makeGroundGlow(this.glowTex, sodium.getHex(), 11, 18, 0.26);
         pool.position.set(x - side * 3.4, 0.04, 0);
         pair.add(post, pool);
@@ -805,6 +811,8 @@ export class World {
       }
       // Its steel is one mesh (the boards come and go one by one, so they stay apart).
       new Batch(g, meshesUnder(g, boards)).show(true);
+      // Its posts and beam dissolve close to the camera too, should it pass near them (nearFade in bend.ts).
+      fadeNearCamera(g);
       this.gantryParts.push({ boards, tube: gantryTube, tubeColor: tints.add(new THREE.Color(), live.edgeLeft.color, 1.05) });
       this.gantries.push(g);
       this.group.add(g);
