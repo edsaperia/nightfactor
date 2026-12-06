@@ -39,6 +39,27 @@ function timed<T>(f: () => T): { ms: number; value: T } {
   return { ms: performance.now() - t0, value };
 }
 
+/** How many times a timing is taken at most before a slow part counts as slow. */
+const RUNS = 5;
+
+/**
+ * Timings that tell the truth on a busy machine. Wall time on a shared runner is noisy: any call
+ * can be descheduled for tens of milliseconds while the CPU is busy (PR #62's checks run saw a
+ * 31 ms step that takes 2 ms alone). The work timed here is deterministic, so each run of
+ * `measure` does the same work, part for part. A part slow from its own work is slow in every run;
+ * a part slow because the machine was busy is not. So `measure` (one run: each part's ms) is run
+ * once, and while `ok` fails, again, up to RUNS times, each part keeping its fastest time. What
+ * comes back fails `ok` only if some part was slow every time.
+ */
+function steadyMs(measure: () => number[], ok: (ms: number[]) => boolean): number[] {
+  let best = measure();
+  for (let run = 1; run < RUNS && !ok(best); run++) {
+    const again = measure();
+    best = best.map((ms, i) => Math.min(ms, again[i]));
+  }
+  return best;
+}
+
 /** A sieve of the primes up to n: the reference the approximation is measured against. */
 function sieve(n: number): Uint32Array {
   const composite = new Uint8Array(n + 1);
@@ -54,19 +75,27 @@ function sieve(n: number): Uint32Array {
 describe('obstacle levels at huge numbers', () => {
   for (const score of [1e7, 1e9, 1e12, MAX_SCORE]) {
     it(`picks a prime level fast at ${score}`, () => {
-      const s = createState(5, { ...FIXED, startScore: score });
-      const times: number[] = [];
-      for (let i = 0; i < 400; i++) {
-        const { ms, value } = timed(() => pickLevel(s, tuning));
-        times.push(ms);
-        expect(isPrime(value), `${value}`).toBe(true);
-        expect(value).toBeGreaterThanOrEqual(2);
-        // Usually no bigger than the score; an over-level one is one of the next few primes above it.
-        if (value > s.score) expect(value).toBeLessThanOrEqual(primeAbove(s.score, tuning.overLevelReach - 1));
-      }
-      // Within budget (5 ms) all but the rarest calls; the very worst only allowing for a busy machine
-      // (the whole suite runs in parallel). Alone, the worst of 3,000 is under 2 ms at every size.
-      times.sort((a, b) => a - b);
+      const run = () => {
+        const s = createState(5, { ...FIXED, startScore: score });
+        const times: number[] = [];
+        for (let i = 0; i < 400; i++) {
+          const { ms, value } = timed(() => pickLevel(s, tuning));
+          times.push(ms);
+          expect(isPrime(value), `${value}`).toBe(true);
+          expect(value).toBeGreaterThanOrEqual(2);
+          // Usually no bigger than the score; an over-level one is one of the next few primes above it.
+          if (value > s.score) expect(value).toBeLessThanOrEqual(primeAbove(s.score, tuning.overLevelReach - 1));
+        }
+        return times;
+      };
+      // Within budget (5 ms) all but the rarest calls; the very worst allowing a little more. Alone,
+      // the worst of 3,000 is under 2 ms at every size.
+      const sorted = (ms: number[]) => [...ms].sort((a, b) => a - b);
+      const ok = (ms: number[]) => {
+        const t = sorted(ms);
+        return t[200] < 1 && t[396] < 5 && t[399] < 25;
+      };
+      const times = sorted(steadyMs(run, ok));
       expect(times[200]).toBeLessThan(1);
       expect(times[396]).toBeLessThan(5);
       expect(times[399]).toBeLessThan(25);
@@ -127,9 +156,12 @@ describe('primes at huge numbers', () => {
     }
     expect(isPrime(MAX_SCORE)).toBe(false); // 6361 × 69431 × 20394401
     expect(isPrime(9007199254740881)).toBe(true); // the largest prime below 2^53
-    const { ms } = timed(() => {
-      for (let i = 0; i < 1000; i++) isPrime(MAX_SCORE - 2 * i);
-    });
+    const [ms] = steadyMs(
+      () => [timed(() => {
+        for (let i = 0; i < 1000; i++) isPrime(MAX_SCORE - 2 * i);
+      }).ms],
+      ([ms]) => ms / 1000 < 0.5,
+    );
     expect(ms / 1000).toBeLessThan(0.5);
   });
 
@@ -145,7 +177,8 @@ describe('primes at huge numbers', () => {
     expect(primeCountUpTo(100)).toBe(25);
     expect(primeCountUpTo(EXACT_LEVELS)).toBe(78498);
     expect(PRIMES_TO_EXACT).toBe(sieve(EXACT_LEVELS).length);
-    const { ms, value } = timed(() => primeCountUpTo(1e12));
+    const value = primeCountUpTo(1e12);
+    const [ms] = steadyMs(() => [timed(() => primeCountUpTo(1e12)).ms], ([ms]) => ms < 5);
     expect(ms).toBeLessThan(5);
     expect(Math.abs(value - 37607912018) / 37607912018).toBeLessThan(1e-4);
     expect(primeIndex(9007199254740881)).toBeGreaterThan(2.5e14);
@@ -163,41 +196,50 @@ describe('primes at huge numbers', () => {
       [1e12, [[5, 12], [2, 12]]],
     ];
     for (const [n, want] of cases) {
-      const { ms, value } = timed(() => factorise(n));
-      expect(value.map((f) => [f.p, f.e]), `${n}`).toEqual(want);
-      expect(ms, `${n}`).toBeLessThan(20);
+      expect(factorise(n).map((f) => [f.p, f.e]), `${n}`).toEqual(want);
     }
+    const each = steadyMs(() => cases.map(([n]) => timed(() => factorise(n)).ms), (ms) => Math.max(...ms) < 20);
+    cases.forEach(([n], i) => expect(each[i], `${n}`).toBeLessThan(20));
     // Many numbers near the ceiling: every factor prime, the product the number, quick on average.
-    const rng = makeRng(3);
-    let worst = 0;
-    let total = 0;
-    for (let i = 0; i < 300; i++) {
-      const n = MAX_SCORE - Math.floor(rand(rng) * 1e12);
-      const { ms, value } = timed(() => factorise(n));
-      worst = Math.max(worst, ms);
-      total += ms;
+    const near = () => {
+      const rng = makeRng(3);
+      return Array.from({ length: 300 }, () => MAX_SCORE - Math.floor(rand(rng) * 1e12));
+    };
+    for (const n of near()) {
+      const value = factorise(n);
       expect(formationScore(value), `${n}`).toBe(n);
       for (const f of value) expect(isPrime(f.p), `${n}: ${f.p}`).toBe(true);
     }
-    expect(total / 300).toBeLessThan(2);
-    expect(worst).toBeLessThan(20);
+    const sum = (ms: number[]) => ms.reduce((a, b) => a + b, 0);
+    const times = steadyMs(
+      () => near().map((n) => timed(() => factorise(n)).ms),
+      (ms) => sum(ms) / 300 < 2 && Math.max(...ms) < 20,
+    );
+    expect(sum(times) / 300).toBeLessThan(2);
+    expect(Math.max(...times)).toBeLessThan(20);
   });
 });
 
 describe('a run held at a huge number never stalls', () => {
-  /** Hold the score at `score`, swiping up and down now and then; the worst step in ms. */
-  function worstStep(score: number, seconds: number): number {
+  // The stall this guards against (before PR #53) made a step take seconds at a huge number
+  // (1.3 s at 10 million, over 6 minutes at a billion): levels and factorising counted primes up
+  // to the score. Today's worst step is a millisecond or two. The same seed and the same swipes
+  // give the same work at every step, run after run, so the steps are timed with steadyMs: only a
+  // step over the bound in every run fails.
+  const BOUND_MS = 25;
+
+  /** One run holding the score at `score`, swiping up and down now and then: each step's ms. */
+  function stepTimes(score: number, seconds: number): number[] {
     const t: Tuning = { ...tuning, startScore: score };
     const s = createState(11, t);
-    let worst = 0;
+    const times: number[] = [];
     for (let i = 0; i < seconds * 60; i++) {
       const intents = i % 90 === 30 ? [UP] : i % 90 === 60 ? [DOWN] : [];
-      const { ms } = timed(() => step(s, intents, t));
-      worst = Math.max(worst, ms);
+      times.push(timed(() => step(s, intents, t)).ms);
       // Keep it huge: a hit or a wipeout puts the number back.
       if (!s.alive || s.score < score / 2) hold(s, score);
     }
-    return worst;
+    return times;
   }
   function hold(s: SimState, score: number): void {
     s.alive = true;
@@ -205,9 +247,28 @@ describe('a run held at a huge number never stalls', () => {
     s.peak = Math.max(s.peak, score);
     s.factors = factorise(score);
   }
+  /** The worst step, each step taken at its fastest over up to RUNS identical runs. */
+  function worstStep(score: number, seconds: number): number {
+    return Math.max(...steadyMs(() => stepTimes(score, seconds), (ms) => Math.max(...ms) < BOUND_MS));
+  }
+
+  it('repeats the same work in every run (the premise of taking each step at its fastest)', () => {
+    const trace = () => {
+      const t: Tuning = { ...tuning, startScore: 1e9 };
+      const s = createState(11, t);
+      const out: string[] = [];
+      for (let i = 0; i < 600; i++) {
+        const events = step(s, i % 90 === 30 ? [UP] : i % 90 === 60 ? [DOWN] : [], t);
+        out.push(`${s.score} ${s.obstacles.length} ${events.map((e) => e.type).join(',')}`);
+      }
+      return out;
+    };
+    expect(trace()).toEqual(trace());
+  });
+
   for (const score of [1e7, 1e9, 1e12, MAX_SCORE - 1]) {
     it(`at ${score}`, () => {
-      expect(worstStep(score, 20)).toBeLessThan(25);
+      expect(worstStep(score, 20)).toBeLessThan(BOUND_MS);
     });
   }
 });
