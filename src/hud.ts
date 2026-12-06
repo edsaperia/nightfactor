@@ -1,13 +1,19 @@
-/** On-screen readouts. Plain DOM, driven by state and events. */
+/** On-screen readouts. Plain DOM, driven by state and events; the dial is a small canvas (src/dial.ts). */
+import * as THREE from 'three';
 import type { SimEvent, SimState } from './sim/sim';
+import { live } from './render/colors';
+import { Dial } from './dial';
+
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 export class Hud {
-  /** top left: the number you are on now, then the highest reached this run */
-  private number = el('score').querySelector<HTMLElement>('.now')!;
-  private peak = el('score').querySelector<HTMLElement>('.peak')!;
-  private label = el('score').firstChild as Text;
+  /** top left: the score, the highest number reached this run */
+  private peak = el('score').querySelector<HTMLElement>('.now')!;
+  /** bottom left: the number you are on now, in the dial, and counted round it */
+  private dialBox = el('dial');
+  private dial = new Dial(this.dialBox.querySelector('canvas')!);
+  private accent = { r: 0, g: 0, b: 0 };
   private mute = el<HTMLButtonElement>('mute');
   private pauseButton = el<HTMLButtonElement>('pause');
   private pausedCard = el('paused');
@@ -51,15 +57,10 @@ export class Hud {
     }
   }
 
-  /** The tutorial shows only the number you are on; the best-so-far appears with the game proper. */
-  showPeak(on: boolean): void {
-    this.peak.style.display = on ? '' : 'none';
-    this.label.textContent = on ? 'Score / peak' : 'Score';
-  }
-
-  /** A slow glow on the score in the top left, for the tutorial's first card. */
+  /** A slow glow on the score in the top left and on the dial, for the tutorial's first card. */
   highlightScore(on: boolean): void {
     el('score').classList.toggle('glow', on);
+    this.dialBox.classList.toggle('glow', on);
   }
 
   /** Show or take away the paused card (and switch the pause button to a play triangle). */
@@ -152,16 +153,38 @@ export class Hud {
       this.lastDist = d;
     }
     if (state.peak !== this.lastScore) {
-      this.peak.textContent = ` / ${state.peak}`;
+      this.peak.textContent = String(state.peak);
+      // A long score steps down a size, so on a phone it never runs into the distance.
+      const digits = this.peak.textContent.length;
+      this.peak.classList.toggle('long', digits >= 5 && digits < 7);
+      this.peak.classList.toggle('longer', digits >= 7);
+      if (this.lastScore >= 0 && state.peak > this.lastScore) this.pulse(this.peak);
       this.lastScore = state.peak;
     }
     if (state.score !== this.lastNumber) {
-      this.number.textContent = String(state.score);
-      if (this.lastNumber >= 0) {
-        this.number.classList.add('pulse');
-        requestAnimationFrame(() => requestAnimationFrame(() => this.number.classList.remove('pulse')));
-      }
+      if (this.lastNumber >= 0) this.pulse(this.dialBox);
       this.lastNumber = state.score;
     }
+    this.dialBox.classList.toggle('down', !state.alive);
+  }
+
+  private pulse(target: HTMLElement): void {
+    target.classList.add('pulse');
+    requestAnimationFrame(() => requestAnimationFrame(() => target.classList.remove('pulse')));
+  }
+
+  /**
+   * The dial, fixed in the bottom left corner (CSS places it): its number, the ticks counting it, and its
+   * size, smaller on a narrow screen. A long number runs out to the right, never as far as the
+   * pause and sound buttons.
+   */
+  updateDial(state: SimState): void {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const narrow = w < 560;
+    const radius = Math.round(narrow ? THREE.MathUtils.clamp(w * 0.13, 40, 54) : THREE.MathUtils.clamp(h * 0.1, 50, 80));
+    const room = Math.max(radius * 3, w - (narrow ? 10 : 16) - 130);
+    live.accent.color.getRGB(this.accent, THREE.SRGBColorSpace);
+    this.dial.update(state.score, this.accent.r, this.accent.g, this.accent.b, radius, room);
   }
 }

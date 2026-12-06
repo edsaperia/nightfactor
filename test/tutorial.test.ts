@@ -92,7 +92,8 @@ describe('tutorial', () => {
     const { tut, hud } = setup();
     expect(tut.stage).toBe('goal');
     expect(hud.glow).toBe(true);
-    expect(hud.card).toContain('You ride a number');
+    expect(hud.card).toContain('You ride the number in the <b>dial</b>');
+    expect(hud.card).toContain('top left');
     expect(hud.card).toContain('score');
   });
 

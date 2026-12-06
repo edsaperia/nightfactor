@@ -28,6 +28,7 @@ import { DROP, DropPlanner, farSide, laneJag, NO_DROPS, type DropPlan, type Drop
 import { BrokenDecks, type DropPlace } from './brokenDeck';
 import { ZetaRange } from './zetaRange';
 import { joinDrift } from './world';
+import { MAX_TIMES, TimesSigns, timesPlaces, type TimesPlace, type TimesRider } from './times';
 import { CameraDirector, cinematic } from './director';
 
 export const look = {
@@ -125,6 +126,14 @@ export const look = {
    * spring): lower eases across more softly and settles later (was 55 before the slower pace).
    */
   staggerEase: 28,
+  /**
+   * The times signs between the bikes (src/render/times.ts): 0 puts one only between lanes, so a
+   * pack reads as one factor (Ed, 2026-12-06); 1 between every two riders, packs included.
+   */
+  timesPerRider: 0,
+  /** how big a times sign is, metres across, and how bright (0 hides them) */
+  timesSize: 0.46,
+  timesGlow: 1.6,
 };
 
 /**
@@ -390,8 +399,11 @@ export class View {
   private fallen = 0;
   /** the height of the road under the lead bike relative to it (below it in a fall), for the reflection */
   private mirrorY = 0;
-  /** beams of light linking neighbouring bikes of a formation */
-  private tethers: THREE.Mesh[] = [];
+  /** the glowing "×" between neighbouring riders, and the scratch they are worked out in (no allocation per frame) */
+  private times = new TimesSigns();
+  private timesRiders: TimesRider[] = Array.from({ length: MAX_TIMES + 1 }, () => ({ x: 0, y: 0, z: 0, w: 0, lane: 0 }));
+  private timesSorted: TimesRider[] = [];
+  private timesOut: TimesPlace[] = Array.from({ length: MAX_TIMES }, () => ({ x: 0, y: 0, z: 0, w: 0 }));
   /** the sky light and ground bounce, in the palette's colours */
   private hemi = new THREE.HemisphereLight(0x5a58b8, 0x1a0e18, 1.5);
   /** the live colours the bikes were last painted in (see liveColorVersion) */
@@ -461,6 +473,7 @@ export class View {
     this.scene.add(this.headBeam, this.headBeam.target, this.tailGlow);
     this.beamPool = makeGroundGlow(this.glowTex, 0xfff0d8, 5, 16, 0.1);
     this.scene.add(this.beamPool);
+    this.scene.add(this.times.mesh);
 
     // The composer's buffers keep their depth as a texture, for the lens's depth of field.
     const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(1, 1) });
@@ -1210,6 +1223,46 @@ export class View {
   }
 
   /**
+   * The times signs between the riders, once the camera is placed (they face it). Nothing is allocated.
+   */
+  private placeTimes(alive: boolean): void {
+    const riders = this.timesRiders;
+    let count = 0;
+    for (let i = 0; i < this.slots.length; i++) {
+      const slot = this.slots[i];
+      const root = slot.root.position;
+      if (look.timesPerRider < 0.5) {
+        if (count >= riders.length) break;
+        const r = riders[count++];
+        r.x = slot.x;
+        r.y = root.y;
+        r.z = root.z;
+        r.w = slot.pop;
+        r.lane = i;
+      }
+      for (const rider of slot.pack) {
+        if (rider.leave >= 0) continue;
+        const at = rider.bike.group.position;
+        const x = root.x + at.x;
+        if (look.timesPerRider >= 0.5 && count < riders.length) {
+          const r = riders[count++];
+          r.x = x;
+          r.y = root.y;
+          r.z = root.z + at.z;
+          r.w = Math.min(slot.pop, rider.pop);
+          r.lane = i;
+        }
+      }
+    }
+    const sorted = this.timesSorted;
+    sorted.length = count;
+    for (let i = 0; i < count; i++) sorted[i] = riders[i];
+    const n = alive && look.timesGlow > 0 ? timesPlaces(sorted, count, this.timesOut) : 0;
+    if (n > 0) this.times.update(this.timesOut, n, this.camera, live.accent.color, look.timesGlow, look.timesSize);
+    else this.times.hide();
+  }
+
+  /**
    * Where each bike of the formation is drawn across the road (metres) and where its lane's centre
    * is, front bike first. For automated checks in the browser console; changes nothing.
    */
@@ -1522,40 +1575,6 @@ export class View {
       this.ridePack(slot, state.speed * 0.7, dt, dist, back, streak * 0.5, true);
     }
 
-    // Tethers: the bikes of a formation are rigidly linked, so show the link.
-    for (let i = 0; i < Math.max(this.tethers.length, this.slots.length - 1); i++) {
-      let tether = this.tethers[i];
-      const a = this.slots[i];
-      const b = this.slots[i + 1];
-      if (!a || !b || !alive) {
-        if (tether) tether.visible = false;
-        continue;
-      }
-      if (!tether) {
-        tether = new THREE.Mesh(
-          new THREE.PlaneGeometry(1, 1),
-          new THREE.MeshBasicMaterial({
-            map: this.glowTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
-            side: THREE.DoubleSide, fog: false,
-          }),
-        );
-        tether.renderOrder = 3;
-        this.tethers[i] = tether;
-        this.scene.add(tether);
-      }
-      const gap = Math.abs(b.x - a.x);
-      tether.visible = true;
-      tether.position.set((a.x + b.x) / 2, drops.size ? 0.62 + ((a.fallY ?? 0) + (b.fallY ?? 0)) / 2 : 0.62, 0.15);
-      tether.scale.set(gap * 1.5, 0.3 + 0.06 * Math.sin(this.time * 14 + i * 2), 1);
-      const beam = (tether.material as THREE.MeshBasicMaterial).color;
-      if (live.accentWeight >= 1) beam.copy(live.accent.color);
-      else {
-        beam.copy(a.color).lerp(b.color, 0.5);
-        if (live.accentWeight > 0) beam.lerp(live.accent.color, live.accentWeight);
-      }
-      beam.multiplyScalar(0.8 * Math.min(a.pop, b.pop));
-    }
-
     const centre = this.slots.length ? (left + right) / 2 : leadX;
     const span = this.slots.length ? right - left : 0;
 
@@ -1694,6 +1713,8 @@ export class View {
     lens.uFringe.value = look.fringe * (1 + this.shake * 4);
     lens.uVignette.value = look.vignette;
     lens.uGrain.value = look.grain;
+
+    this.placeTimes(alive);
 
     this.renderMirror();
     this.composer.render(dt);
