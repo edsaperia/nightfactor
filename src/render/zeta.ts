@@ -19,8 +19,14 @@ export const SIGMA_MAX = 3.2;
 export const HEIGHT_MIN = -3;
 export const HEIGHT_MAX = 3.2;
 
-/** Euler–Maclaurin: terms summed directly, and Bernoulli corrections (B2, B4 … B20) */
-const N = 45;
+/**
+ * Euler–Maclaurin: terms summed directly, and Bernoulli corrections (B2, B4 … B20). The number of
+ * terms grows with t: the corrections only converge while 2πN is well above |s|, so a fixed 45
+ * (as this was until December 2026) drifted off above t ≈ 150, about 1 out by t = 300.
+ */
+const N_MIN = 45;
+/** the terms summed at height t */
+export const termsAt = (t: number): number => Math.max(N_MIN, Math.ceil(Math.abs(t) / 3) + 15);
 const BERNOULLI = [1 / 6, -1 / 30, 1 / 42, -1 / 30, 5 / 66, -691 / 2730, 7 / 6, -3617 / 510, 43867 / 798, -174611 / 330];
 /** B_2k / (2k)! */
 const BCOEF = BERNOULLI.map((b, i) => {
@@ -28,14 +34,27 @@ const BCOEF = BERNOULLI.map((b, i) => {
   for (let k = 2; k <= 2 * (i + 1); k++) f *= k;
   return b / f;
 });
-const LOGN = Float64Array.from({ length: N + 1 }, (_, n) => (n > 0 ? Math.log(n) : 0));
+// log n, and scratch for zetaRow (each n^(-s) along the row, and its step from one column to the
+// next), grown as t climbs and more terms are needed.
+let LOGN = new Float64Array(0);
+let curR = new Float64Array(0);
+let curI = new Float64Array(0);
+let step = new Float64Array(0);
+function ensureTerms(N: number): void {
+  if (LOGN.length > N) return;
+  const size = Math.max(N + 1, LOGN.length * 2, 64);
+  LOGN = Float64Array.from({ length: size }, (_, n) => (n > 0 ? Math.log(n) : 0));
+  curR = new Float64Array(size);
+  curI = new Float64Array(size);
+  step = new Float64Array(size);
+}
 
 /**
  * The tail of the Euler–Maclaurin sum at s = σ + it, given N^(−s) as (pr, pi):
  * N^(1−s)/(s−1) + N^(−s)/2 + Σ B_2k/(2k)! · s(s+1)…(s+2k−2) · N^(−s−2k+1).
  * Added into out.
  */
-function tail(sigma: number, t: number, pr: number, pi: number, out: [number, number]): void {
+function tail(N: number, sigma: number, t: number, pr: number, pi: number, out: [number, number]): void {
   // N^(1-s)/(s-1) = N * N^(-s) / (s-1)
   const dr = sigma - 1;
   const dd = dr * dr + t * t;
@@ -69,8 +88,10 @@ function tail(sigma: number, t: number, pr: number, pi: number, out: [number, nu
   out[1] += im;
 }
 
-/** ζ(σ + it), into out as [re, im]. Accurate to about 1e-9 for 0 ≤ t ≤ 300 and −5 ≤ σ ≤ 4 (not at the pole s = 1). */
+/** ζ(σ + it), into out as [re, im]. Accurate to about 1e-9 for −5 ≤ σ ≤ 4 at any height t (not at the pole s = 1). */
 export function zeta(sigma: number, t: number, out: [number, number]): [number, number] {
+  const N = termsAt(t);
+  ensureTerms(N);
   let re = 0;
   let im = 0;
   for (let n = 1; n < N; n++) {
@@ -83,7 +104,7 @@ export function zeta(sigma: number, t: number, out: [number, number]): [number, 
   const ph = -t * LOGN[N];
   out[0] = re;
   out[1] = im;
-  tail(sigma, t, mag * Math.cos(ph), mag * Math.sin(ph), out);
+  tail(N, sigma, t, mag * Math.cos(ph), mag * Math.sin(ph), out);
   return out;
 }
 
@@ -97,20 +118,19 @@ export function zetaHeight(sigma: number, t: number): number {
   return m > 0 ? clip(-Math.log(m)) : HEIGHT_MAX;
 }
 
-// Scratch for zetaRow: each n^(-s) along the row, and its step from one column to the next.
-const curR = new Float64Array(N + 1);
-const curI = new Float64Array(N + 1);
-const step = new Float64Array(N + 1);
 
 /**
  * One row of the landscape at height t: `out.length` heights evenly from
  * SIGMA_MIN to SIGMA_MAX. The same as zetaHeight column by column, but each
  * n^(−s) is carried from one column to the next by a multiplication, so a row
- * costs about one zeta's worth of exponentials and trigonometry. No allocation.
+ * costs about one zeta's worth of exponentials and trigonometry. No allocation (beyond growing the
+ * tables when t first climbs past what they hold).
  */
 export function zetaRow(t: number, out: Float32Array | Float64Array): void {
   const cols = out.length;
   const ds = (SIGMA_MAX - SIGMA_MIN) / (cols - 1);
+  const N = termsAt(t);
+  ensureTerms(N);
   for (let n = 1; n <= N; n++) {
     const mag = Math.exp(-SIGMA_MIN * LOGN[n]);
     const ph = -t * LOGN[n];
@@ -130,7 +150,7 @@ export function zetaRow(t: number, out: Float32Array | Float64Array): void {
     }
     z2[0] = re;
     z2[1] = im;
-    tail(sigma, t, curR[N], curI[N], z2);
+    tail(N, sigma, t, curR[N], curI[N], z2);
     curR[N] *= step[N];
     curI[N] *= step[N];
     const m = Math.hypot(z2[0], z2[1]);
