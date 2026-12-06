@@ -1,15 +1,9 @@
 /** On-screen readouts. Plain DOM, driven by state and events; the dial is a small canvas (src/dial.ts). */
 import * as THREE from 'three';
 import type { SimEvent, SimState } from './sim/sim';
-import { live, livePrime } from './render/colors';
-import { factorise } from './sim/primes';
+import { live } from './render/colors';
 import { Dial } from './dial';
 
-
-/** `?pausescore=number` writes the peak alone on the pause screen; otherwise as its equation. */
-const PAUSE_SCORE = new URLSearchParams(location.search).get('pausescore') ?? 'equation';
-
-const WHITE = new THREE.Color(1, 1, 1);
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -92,15 +86,24 @@ export class Hud {
   showPaused(on: boolean, peak = 0, posed = false): void {
     this.root.classList.toggle('posed', on && posed);
     document.documentElement.classList.toggle('nf-posed', on && posed);
-    if (on && posed) this.writePausedScore(peak);
     this.root.classList.toggle('paused', on);
+    if (on && posed) this.writePausedScore(peak);
   }
 
-  /**
-   * The pause screen's score: the peak, large, alone or as its equation (360 = 5 × 3 × 3 × 2 × 2 × 2, the
-   * primes in their colours, largest first; written with powers, 5 × 3² × 2³, once there are more than
-   * eight riders). `?pausescore=number` shows the number alone (a call for Ed).
-   */
+  /** The pause screen's debug line, small in the corner: where you are in the game (src/debugLine.ts). */
+  setWhere(line: string): void {
+    this.pausedCard.querySelector('.debug')!.textContent = line;
+  }
+
+  /** The part of the screen the pause screen's riders stand in, between the logo and the score (0 top, 1 bottom). */
+  pausedStage(): { top: number; bottom: number } {
+    const r = this.stage.getBoundingClientRect();
+    const h = Math.max(1, window.innerHeight);
+    return { top: r.top / h, bottom: r.bottom / h };
+  }
+  private stage = this.pausedCard.querySelector<HTMLElement>('.stage')!;
+
+  /** The pause screen's score: the peak, large, the number alone (Ed, 2026-12-06: no factorisation). */
   private writePausedScore(peak: number): void {
     const box = this.pausedCard.querySelector<HTMLElement>('.eq')!;
     const text = String(peak);
@@ -110,41 +113,7 @@ export class Hud {
     const size = Math.max(18, Math.min(h < 560 ? 44 : 64, w * 0.15, (w - 40) / (text.length * 0.92)));
     box.style.fontSize = `${Math.round(size)}px`;
     box.style.setProperty('--glow', `#${live.accent.color.getHexString()}`);
-    box.textContent = '';
-    const span = (cls: string, content: string, color?: string) => {
-      const e = document.createElement('span');
-      e.className = cls;
-      e.textContent = content;
-      if (color) e.style.color = color;
-      return e;
-    };
-    box.append(span('n', text));
-    const equation = PAUSE_SCORE !== 'number' && peak >= 2;
-    box.classList.toggle('equation', equation);
-    if (!equation) return;
-    const factors = factorise(peak);
-    const riders = factors.reduce((sum, f) => sum + f.e, 0);
-    const rest = document.createElement('span');
-    rest.className = 'rest';
-    rest.append(span('op', '='));
-    let first = true;
-    for (const f of factors) {
-      // The prime's colour, lifted a little so a dark prime still reads against the night.
-      const color = `#${livePrime(f.p).color.clone().lerp(WHITE, 0.3).getHexString()}`;
-      const times = riders > 8 ? 1 : f.e;
-      for (let k = 0; k < times; k++) {
-        if (!first) rest.append(span('op', '\u00d7'));
-        first = false;
-        const term = span('f', String(f.p), color);
-        if (riders > 8 && f.e > 1) {
-          const sup = document.createElement('sup');
-          sup.textContent = String(f.e);
-          term.append(sup);
-        }
-        rest.append(term);
-      }
-    }
-    box.append(rest);
+    box.textContent = text;
   }
 
   /** The pause button is only there while there is a ride to pause (not on the title card, nor in the moments of a wipeout). */

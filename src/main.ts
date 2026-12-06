@@ -18,6 +18,7 @@ import { titleFontLoaded } from './render/titleFont';
 import { numberFontLoaded } from './render/font';
 import { loadingShowing, loadReady } from './loading';
 import { PauseScene } from './render/pauseScene';
+import { whereLine } from './debugLine';
 
 // Let the loading screen paint before the heavy work (building the city, compiling the shaders) holds the page.
 if (loadingShowing()) await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
@@ -222,7 +223,7 @@ function pause(): void {
   if (!params.has('plainpause')) {
     try {
       view.render(state, acc / STEP, 0);
-      pauseScene ??= new PauseScene();
+      pauseScene ??= new PauseScene(document.getElementById('posed') as HTMLCanvasElement);
       pauseScene.open(view.renderer, state.peak);
       posed = true;
     } catch (err) {
@@ -230,6 +231,7 @@ function pause(): void {
     }
   }
   hud.showPaused(true, state.peak, posed);
+  hud.setWhere(whereLine(state, mode, tutorial?.stage ?? null));
   audio.setPaused(true);
   posedPause = posed;
 }
@@ -304,7 +306,7 @@ function frame(now: number): void {
   hud.setPausable(canPause());
   if (paused) {
     // The pause screen: the posed riders over the frozen game (or the last picture, dimmed by the card).
-    if (posedPause && pauseScene) pauseScene.render(Math.min(0.1, (now - last) / 1000));
+    if (posedPause && pauseScene) pauseScene.render(Math.min(0.1, (now - last) / 1000), hud.pausedStage());
     last = now;
     input.drain();
     requestAnimationFrame(frame);

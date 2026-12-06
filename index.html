@@ -89,6 +89,8 @@
         flex-direction: column; align-items: center;
       }
       #hud.paused #paused { display: flex; }
+      /* On a phone the hint stays clear of the pause and sound buttons in the bottom corner. */
+      @media (max-width: 560px) { #paused { padding-bottom: max(70px, env(safe-area-inset-bottom)); } }
       /* The pause screen (src/render/pauseScene.ts) draws the blurred game and the posed formation itself,
          under this card: the card only adds the logo, the score and the hint. */
       #hud.posed #paused { background: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
@@ -99,20 +101,29 @@
       #hud #paused .logo h1 { font-size: clamp(30px, min(9vw, 9.5vh), 70px); }
       #hud #paused .logo h2 { font-size: clamp(26px, min(7vw, 7.5vh), 50px); }
       #paused .stage { flex: 1; min-height: 0; }
-      /* The score: the peak, large, alone or as its equation, the primes in their own colours. */
+      /* The riders' own layer: above the logo (their heads may run into it), below the score and the hint. */
+      #posed { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+      #hud:not(.posed) #posed { display: none; }
+      #paused .hint { position: relative; }
+      /* The score: the peak, large, the number alone. */
       #paused .peak { position: relative; max-width: 100%; text-shadow: 0 0 10px #000, 0 0 3px #000; }
       #paused .peak .label { display: block; font-size: 11px; letter-spacing: 0.34em; text-indent: 0.34em; text-transform: uppercase; color: #cfeaff; }
       #paused .peak .eq {
-        display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; column-gap: 0.32em; row-gap: 0.05em;
-        margin-top: 4px; font-weight: 400; line-height: 1.12; color: #fff; white-space: nowrap;
+        display: block; margin-top: 4px; font-weight: 400; line-height: 1.12; color: #fff; white-space: nowrap;
+        text-shadow: 0 0 14px var(--glow, #01cdfe), 0 0 3px #000;
       }
-      #paused .peak .n { color: #fff; text-shadow: 0 0 14px var(--glow, #01cdfe), 0 0 3px #000; }
-      #paused .peak .eq.equation .n { font-size: 1em; }
-      #paused .peak .rest { display: inline-flex; flex-wrap: wrap; justify-content: center; align-items: baseline; column-gap: 0.32em; font-size: 0.62em; }
-      #paused .peak .op { color: #cfeaff; opacity: 0.75; }
-      #paused .peak .f { text-shadow: 0 0 10px currentColor, 0 0 3px #000; }
-      #paused .peak sup { font-size: 0.58em; vertical-align: 0.7em; line-height: 0; }
       #paused p { margin: 10px 0 0; font-size: 12px; line-height: 2.1; letter-spacing: 0.22em; text-indent: 0.22em; text-transform: uppercase; text-shadow: 0 0 8px #000, 0 0 3px #000; }
+      /* The debug line (src/debugLine.ts): where you are in the game, small text in the corner, nothing behind it. */
+      #paused .debug {
+        position: absolute; top: max(6px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right));
+        max-width: min(300px, 44vw); pointer-events: none; text-align: right;
+        font: 9px/1.35 ui-monospace, Menlo, Consolas, monospace; color: rgba(207, 234, 255, 0.6);
+        word-break: break-all; text-shadow: 0 0 3px #000;
+      }
+      /* On a phone the logo fills the top: the line goes bottom left, beside the pause and sound buttons. */
+      @media (max-width: 560px) {
+        #paused .debug { top: auto; right: auto; bottom: max(10px, env(safe-area-inset-bottom)); left: max(10px, env(safe-area-inset-left)); max-width: calc(100% - 150px); text-align: left; font-size: 8px; }
+      }
       #paused .card { display: none; }
       #hud:not(.posed) #paused .card { display: block; position: absolute; left: 0; right: 0; top: 34%; padding: 0 20px; }
       #hud:not(.posed) #paused .logo, #hud:not(.posed) #paused .peak, #hud:not(.posed) #paused > p { display: none; }
@@ -500,9 +511,11 @@
       <div id="paused" role="dialog" aria-label="Paused">
         <div class="card"><h1 class="word">PAUSED</h1><p></p></div>
         <div class="logo"><h1><span>Night</span><span>Factor</span></h1><h2>Riemann&rsquo;s Revenge</h2></div>
+        <canvas id="posed"></canvas>
         <div class="stage"></div>
         <div class="peak"><span class="label">Score</span><b class="eq"></b></div>
         <p class="hint"></p>
+        <code class="debug"></code>
       </div>
       <div id="banner"><h1></h1><p></p></div>
       <pre id="problem"></pre>

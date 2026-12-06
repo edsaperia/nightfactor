@@ -17,7 +17,6 @@ const PAUSE_AT = 90;
 const SCENES = [
   { name: 'ink-2', query: 'score=2&palette=ink' },
   { name: 'ink-360', query: 'score=360&palette=ink' },
-  { name: 'ink-360-number', query: 'score=360&palette=ink&pausescore=number' },
   { name: 'ink-30030', query: 'score=30030&palette=ink' },
   { name: 'ink-2pow40', query: 'score=1099511627776&palette=ink' },
   { name: 'jade-2', query: 'score=2&palette=jade' },
@@ -73,9 +72,9 @@ async function main() {
       });
       const client = await context.newCDPSession(page);
       const pauseAt = scene.pauseAt || PAUSE_AT;
-      const shots = [pauseAt + 2, pauseAt + 60];
+      const shots = [pauseAt + 60];
       const clear = scene.clear !== false;
-      for (let f = 1; f <= shots[1]; f++) {
+      for (let f = 1; f <= Math.max(...shots); f++) {
         await page.evaluate(({ clear, crash, f }) => {
           const s = window.battlebike.state;
           if (clear) {

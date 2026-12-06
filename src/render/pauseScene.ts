@@ -1,14 +1,16 @@
 /**
- * The pause screen's picture (Ed, 2026-12-06): the riders of your high score's formation, posed facing the
- * camera from a low angle like a band photo, in front of the game frozen and blurred behind them.
+ * The pause screen's picture (Ed, 2026-12-06): the bikes and riders of your high score's formation, posed
+ * facing a camera almost on the ground, in front of the game frozen and blurred behind them.
  *
  * Drawing only, and only while paused: nothing here is made until the first pause, and nothing is drawn
- * during play. It uses the game's own renderer (no second graphics context) and the game's own bikes
- * (`bikeForPrime`, the same machines, palette colours and numbers as on the road).
+ * during play. The bikes are the game's own (`bikeForPrime`: the same machines and palette colours).
  *
- * On pausing, main.ts draws the game's frame once more and hands it over at once (`open`), so it can be
- * copied off the screen before the browser clears it. That copy is blurred and dimmed once, and each
- * paused frame draws it behind the formation, which is rendered with a little bloom of its own.
+ * Two layers, so the riders stand in front of the logo (Ed: heads may run into it, in front of it):
+ * - the game's canvas: on pausing, main.ts draws the game's frame once more and hands it over at once
+ *   (`open`), so it can be copied off the screen before the browser clears it; the copy is blurred and
+ *   dimmed once, and the game's renderer shows it there while paused;
+ * - a transparent canvas of its own (`#posed`), above the logo and below the score, where the riders are
+ *   drawn with a renderer of their own, made at the first pause and kept, idle, for the next.
  *
  * Everything is made `quietly`, so a seeded run draws exactly what it drew before (three.js and the bike
  * generator both draw on Math.random).
@@ -18,89 +20,14 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
-import type { Bike } from './bike';
-import { live, livePrime, quietly } from './colors';
-import { makeLabel, setLabel } from './labels';
+import { bikeEnvironment, makeBikeEnvironment, type Bike } from './bike';
+import { live, quietly } from './colors';
 import { bikeForPrime, recolourBike } from './view';
-import { factorise } from '../sim/primes';
-
-/** the most riders drawn; a prime with more riders than fit shows a few and a "× n" for the rest */
-export const POSE_MAX_RIDERS = 12;
-/** the most riders of one prime drawn side by side (2⁴⁰ shows four 2s and "× 36") */
-export const POSE_MAX_PACK = 4;
-
-export interface PosedRider {
-  prime: number;
-  /** across (metres, + is the camera's right) and depth (+ is further from the camera) */
-  x: number;
-  z: number;
-  /** which row, 0 at the front */
-  row: number;
-  /** turned this far (radians) from facing the camera, outward on its side */
-  turn: number;
-  /** riders of this prime not drawn, to be shown as "× n" beside this one (0 for most) */
-  more: number;
-}
-
-/**
- * Who stands where. Biggest in the middle, smaller to the sides (Ed, 2026-12-06): the riders, largest
- * prime first, take the places centre, left, right, further left, further right… so 360 = 5 × 3 × 3 × 2 × 2 × 2
- * puts the 5 in the middle, a 3 either side of it and the 2s outside them. Up to `perRow` stand in the
- * front row; the rest stand behind in the gaps, in the same order. Pure, for the tests.
- */
-export function poseFormation(peak: number, perRow: number, spacing = 1.3): PosedRider[] {
-  const factors = factorise(Math.max(2, peak));
-  // How many riders of each prime are drawn: one each first (there are at most 13 different primes
-  // below the ceiling), then a pack fills out, largest prime first, while there is room.
-  const shown = factors.map(() => 1);
-  let total = factors.length;
-  for (let pass = 1; pass < POSE_MAX_PACK && total < POSE_MAX_RIDERS; pass++) {
-    for (let i = 0; i < factors.length && total < POSE_MAX_RIDERS; i++) {
-      if (factors[i].e > shown[i]) {
-        shown[i]++;
-        total++;
-      }
-    }
-  }
-  const list: { prime: number; more: number }[] = [];
-  factors.forEach((f, i) => {
-    for (let k = 0; k < shown[i]; k++) list.push({ prime: f.p, more: k === shown[i] - 1 ? f.e - shown[i] : 0 });
-  });
-  // The front row has the biggest in the very middle, so it takes an odd number of riders; the rest stand
-  // behind in the gaps (a lone smaller rider over the leader's shoulder, at 360).
-  const rows: (typeof list)[] = [];
-  let front = Math.min(perRow, list.length);
-  if (front % 2 === 0 && front > 1) front--;
-  rows.push(list.slice(0, front));
-  for (let i = front; i < list.length; i += perRow) rows.push(list.slice(i, i + perRow));
-  const out: PosedRider[] = [];
-  rows.forEach((row, r) => {
-    // centre-out places: the front row 0, −1, +1, −2, +2 …; a row behind in the gaps, −½, +½, −1½ …
-    const places = row.map((_, k) =>
-      r === 0 ? Math.ceil(k / 2) * (k % 2 ? -1 : 1) : (k % 2 ? 1 : -1) * (Math.floor(k / 2) + 0.5),
-    );
-    const widen = 1 + 0.08 * r;
-    row.forEach((rider, k) => {
-      const x = places[k] * spacing * widen;
-      // The sides stand a little further back, so the row is a shallow arc round the camera.
-      const side = Math.abs(places[k]);
-      out.push({
-        prime: rider.prime,
-        more: rider.more,
-        row: r,
-        x,
-        z: r * 2.0 + 0.16 * side * side,
-        turn: Math.sign(places[k]) * Math.min(0.55, 0.18 + 0.09 * side),
-      });
-    });
-  });
-  return out;
-}
+import { poseFormation, type PosedRider } from './posePlan';
 
 const COMPOSITE = {
   uniforms: {
     tDiffuse: { value: null as THREE.Texture | null },
-    tBack: { value: null as THREE.Texture | null },
     uFade: { value: 0 },
   },
   vertexShader: /* glsl */ `
@@ -108,20 +35,18 @@ const COMPOSITE = {
     void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse;
-    uniform sampler2D tBack;
     uniform float uFade;
     varying vec2 vUv;
     void main() {
-      vec3 back = texture2D(tBack, vUv).rgb;
+      // The riders were drawn over nothing (alpha 0), so their colour is already weighted by their cover:
+      // out onto the transparent canvas as it is, the glow of their lights adding to what lies behind.
       vec4 riders = texture2D(tDiffuse, vUv);
-      // The riders were drawn over nothing (alpha 0): what they cover goes, their light is added.
       vec3 lit = riders.rgb;
       #ifdef TONE_MAPPING
         lit = toneMapping(lit);
       #endif
       lit = linearToOutputTexel(vec4(lit, 1.0)).rgb;
-      float a = clamp(riders.a, 0.0, 1.0) * uFade;
-      gl_FragColor = vec4(back * (1.0 - a) + lit * uFade, 1.0);
+      gl_FragColor = vec4(lit, clamp(riders.a, 0.0, 1.0)) * uFade;
     }`,
 };
 
@@ -151,12 +76,20 @@ const BLUR = {
     }`,
 };
 
+/** The blurred frame, shown on the game's canvas while paused. */
+const SHOW = {
+  uniforms: { tSrc: { value: null as THREE.Texture | null } },
+  vertexShader: BLUR.vertexShader,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tSrc;
+    varying vec2 vUv;
+    void main() { gl_FragColor = vec4(texture2D(tSrc, vUv).rgb, 1.0); }`,
+};
+
 interface Posed {
   bike: Bike;
   rider: PosedRider;
   phase: number;
-  label: THREE.Sprite;
-  more: THREE.Sprite | null;
 }
 
 export class PauseScene {
@@ -179,16 +112,20 @@ export class PauseScene {
   private blurB: THREE.WebGLRenderTarget | null = null;
   private blurQuad: THREE.Mesh | null = null;
   private quadScene = new THREE.Scene();
+  private showQuad: THREE.Mesh | null = null;
+  private showScene = new THREE.Scene();
+  /** the riders' own renderer, on the transparent canvas above the logo; made at the first pause */
+  private riders: THREE.WebGLRenderer | null = null;
+  /** the bikes' reflections, made for that renderer (the game's own belong to the game's renderer) */
+  private env: THREE.Texture | null = null;
+  private main: THREE.WebGLRenderer | null = null;
   private quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private composer: EffectComposer | null = null;
   private composite: ShaderPass | null = null;
   private bloom: UnrealBloomPass | null = null;
   private layoutKey = '';
-  /** what the HTML around the picture needs: where the formation's top and bottom fall (0 top to 1 bottom) */
-  readonly frame = { top: 0.3, bottom: 0.8 };
 
-  constructor() {
-    this.camera.layers.enable(1); // the numbers over the riders
+  constructor(private canvas: HTMLCanvasElement) {
     this.scene.add(this.hemi, this.key, this.rimL, this.rimR, this.sweep);
     this.key.position.set(-2, 1.2, 6);
     this.rimL.position.set(-6, 4, -6);
@@ -226,6 +163,7 @@ export class PauseScene {
    * it fades in once they are ready, so the pause itself never waits on them.
    */
   open(renderer: THREE.WebGLRenderer, peak: number): void {
+    this.main = renderer;
     quietly(() => {
       const size = renderer.getDrawingBufferSize(new THREE.Vector2());
       if (!this.snapshot || this.snapshot.image.width !== size.x || this.snapshot.image.height !== size.y) {
@@ -233,18 +171,44 @@ export class PauseScene {
         this.snapshot = new THREE.FramebufferTexture(size.x, size.y);
       }
       renderer.copyFramebufferToTexture(this.snapshot);
-      this.ensureTargets(renderer, size);
+      this.ensureTargets(size);
       this.blurBackground(renderer, size);
-      this.paint();
+      this.showBackground();
+      if (!this.riders) {
+        this.riders = new THREE.WebGLRenderer({ canvas: this.canvas, alpha: true, antialias: false, premultipliedAlpha: true });
+        this.riders.setClearColor(0, 0);
+        this.riders.toneMapping = THREE.ACESFilmicToneMapping;
+        this.env = bikeEnvironment() ? makeBikeEnvironment(this.riders) : null;
+      }
+      this.riders.toneMappingExposure = renderer.toneMappingExposure;
+      this.riders.setPixelRatio(renderer.getPixelRatio());
+      this.riders.setSize(window.innerWidth, window.innerHeight, false);
+      this.ensureComposer(this.riders);
       if (peak !== this.peak) this.build(peak);
+      this.paint();
     });
     this.fade = 0;
     this.time = 0;
     this.ready = false;
-    renderer
+    this.riders!
       .compileAsync(this.scene, this.camera)
       .catch(() => undefined)
       .then(() => (this.ready = true));
+  }
+
+  /** The blurred frame on the game's canvas (again after a resize, which clears it). */
+  private showBackground(): void {
+    if (!this.main || !this.blurB) return;
+    if (!this.showQuad) {
+      this.showQuad = new THREE.Mesh(
+        new THREE.PlaneGeometry(2, 2),
+        new THREE.ShaderMaterial({ ...SHOW, uniforms: THREE.UniformsUtils.clone(SHOW.uniforms), depthTest: false, depthWrite: false }),
+      );
+      this.showScene.add(this.showQuad);
+    }
+    (this.showQuad.material as THREE.ShaderMaterial).uniforms.tSrc.value = this.blurB.texture;
+    this.main.setRenderTarget(null);
+    this.main.render(this.showScene, this.quadCam);
   }
 
   /** Resuming: the picture's buffers go (the bikes stay built for the next pause, until the peak changes). */
@@ -257,9 +221,10 @@ export class PauseScene {
     this.snapshot?.dispose();
     this.snapshot = null;
     this.layoutKey = '';
+    this.riders?.clear();
   }
 
-  private ensureTargets(renderer: THREE.WebGLRenderer, size: THREE.Vector2): void {
+  private ensureTargets(size: THREE.Vector2): void {
     const w = Math.max(1, Math.round(size.x / 2));
     const h = Math.max(1, Math.round(size.y / 2));
     if (!this.blurA || this.blurA.width !== w || this.blurA.height !== h) {
@@ -275,11 +240,15 @@ export class PauseScene {
       );
       this.quadScene.add(this.blurQuad);
     }
+  }
+
+  private ensureComposer(renderer: THREE.WebGLRenderer): void {
+    const size = renderer.getDrawingBufferSize(new THREE.Vector2());
     if (!this.composer) {
       const target = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 4 });
       const composer = new EffectComposer(renderer, target);
       composer.addPass(new RenderPass(this.scene, this.camera, undefined, new THREE.Color(0), 0));
-      this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.5, 0.45, 1.0);
+      this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.32, 0.4, 1.0);
       composer.addPass(this.bloom);
       this.composite = new ShaderPass(COMPOSITE);
       (this.composite.material as THREE.ShaderMaterial).toneMapped = true;
@@ -324,8 +293,6 @@ export class PauseScene {
     fm.uniforms.uGlow.value.copy(live.accent.color).multiplyScalar(0.25);
     for (const p of this.posed) {
       recolourBike(p.bike, p.rider.prime);
-      setLabel(p.label, String(p.rider.prime), livePrime(p.rider.prime).color);
-      if (p.more) setLabel(p.more, `×${p.rider.more}`, livePrime(p.rider.prime).color);
     }
   }
 
@@ -333,8 +300,6 @@ export class PauseScene {
     for (const p of this.posed) {
       p.bike.group.removeFromParent();
       p.bike.dispose();
-      p.label.removeFromParent();
-      p.more?.removeFromParent();
     }
     this.posed = [];
     this.peak = peak;
@@ -342,25 +307,40 @@ export class PauseScene {
     // The widest row is laid out when the screen's shape is known (layout); build the riders now.
     for (const rider of poseFormation(peak, 99)) {
       const bike = bikeForPrime(rider.prime);
-      const label = makeLabel(0.55);
-      const more = rider.more > 0 ? makeLabel(0.5) : null;
-      this.scene.add(bike.group, label);
-      if (more) this.scene.add(more);
-      this.posed.push({ bike, rider, phase: this.posed.length * 1.7, label, more });
+      // Reflections from this renderer's own copy of the city the bikes reflect.
+      const gameEnv = bikeEnvironment();
+      bike.group.traverse((o) => {
+        const mats = (o as THREE.Mesh).material;
+        for (const m of Array.isArray(mats) ? mats : mats ? [mats] : []) {
+          const std = m as THREE.MeshStandardMaterial;
+          if (gameEnv && std.envMap === gameEnv) std.envMap = this.env;
+        }
+      });
+      this.scene.add(bike.group);
+      this.posed.push({ bike, rider, phase: this.posed.length * 1.7 });
     }
     this.paint();
   }
 
-  /** Stand the riders for this screen shape: a narrow screen takes fewer per row. */
-  private layout(aspect: number, compact: boolean): void {
-    const key = `${aspect.toFixed(3)}|${compact}`;
+  /**
+   * Stand the riders for this screen shape and frame them in `band` (the part of the screen between the
+   * logo and the score, 0 at the top to 1 at the bottom): a narrow screen takes fewer per row.
+   */
+  private layout(aspect: number, compact: boolean, band: { top: number; bottom: number }): void {
+    const key = `${aspect.toFixed(3)}|${compact}|${band.top.toFixed(3)}|${band.bottom.toFixed(3)}`;
     if (key === this.layoutKey) return;
     this.layoutKey = key;
+    this.camera.aspect = aspect;
+    // A wide lens close in (Ed, 2026-12-06: lower, more perspective, mostly the bikes).
+    this.camera.fov = compact ? 74 : 58;
+    this.camera.updateProjectionMatrix();
     const n = this.posed.length;
-    const perRow = aspect < 0.8 ? (n <= 3 ? n : Math.min(5, Math.ceil(n / Math.ceil(n / 5)))) : n <= 7 ? n : Math.ceil(n / 2);
-    const places = poseFormation(this.peak, Math.max(1, perRow));
+    const perRow = compact ? (n <= 5 ? n : Math.min(5, Math.ceil(n / 2))) : n <= 7 ? n : Math.ceil(n / 2);
+    const spacing = compact ? 1.15 : 1.3;
+    const places = poseFormation(this.peak, Math.max(1, perRow), spacing);
     let maxX = 0;
     let rows = 1;
+    let tallest = 0;
     places.forEach((place, i) => {
       const p = this.posed[i];
       p.rider = place;
@@ -368,45 +348,72 @@ export class PauseScene {
       // Facing the camera, turned a little outward on each side, the further out the more.
       b.group.position.set(place.x, 0, -place.z);
       b.group.rotation.set(0, Math.PI + place.turn, 0);
-      maxX = Math.max(maxX, Math.abs(place.x) + 1.1);
+      if (Math.abs(place.x) + 0.9 > maxX) {
+        maxX = Math.abs(place.x) + 0.9;
+        this.outerZ = place.z;
+      }
       rows = Math.max(rows, place.row + 1);
+      if (place.row === 0) tallest = Math.max(tallest, b.height);
     });
-    // The low camera: about knee height, looking up a touch, far enough back for the whole formation.
-    const fov = THREE.MathUtils.degToRad(this.camera.fov);
-    const hFov = 2 * Math.atan(Math.tan(fov / 2) * aspect);
     const depth = (rows - 1) * 2.0;
-    const wide = (maxX / Math.tan(hFov / 2)) * 1.04;
-    const tall = 1.7 / Math.tan(fov / 2);
-    const dist = Math.max(wide, tall, 5);
-    this.camera.position.set(0, 0.32, dist);
-    // On a tall phone the formation sits lower than centre, the logo above and the score below it.
-    const aimY = compact ? 1.0 : 0.95;
-    this.camera.lookAt(0, aimY + depth * 0.12, -depth * 0.5);
-    this.camera.updateMatrixWorld();
-    // Where the formation falls on the screen, for the HTML around it.
-    const top = new THREE.Vector3(0, 2.6, -depth).project(this.camera);
-    const bottom = new THREE.Vector3(0, -0.15, 0.4).project(this.camera);
-    this.frame.top = 0.5 - top.y / 2;
-    this.frame.bottom = 0.5 - bottom.y / 2;
+    // The camera almost on the ground, looking up at the bikes through a wide lens, so the machines fill the
+    // picture and the riders rise above them in steep perspective. Its distance is whatever fits the front
+    // row's bikes and riders into the band and across the screen.
+    const cam = this.camera;
+    const fit = (dist: number) => {
+      cam.position.set(0, 0.07, dist);
+      cam.lookAt(0, 0.6, -depth * 0.5 - 1);
+      cam.updateMatrixWorld();
+      // fitted to the bikes and the riders' chests: their heads may rise into the logo, in front of it (Ed)
+      const top = this.probe.set(0, tallest * 0.72, 0).project(cam).y;
+      const bottom = this.probe.set(0, -0.05, 0.6).project(cam).y;
+      const right = this.probe.set(maxX, 0.4, -this.outerZ + 0.6).project(cam).x;
+      return { top, bottom, right };
+    };
+    const bandH = Math.max(0.1, band.bottom - band.top) * 2; // in clip space
+    let dist = 6;
+    for (let i = 0; i < 12; i++) {
+      const f = fit(dist);
+      // too tall or too wide: further back (the ratio is close to how size falls off with distance)
+      // (a phone lets the outermost bikes run a little off the sides, for a bolder picture)
+      const over = Math.max((f.top - f.bottom) / bandH, f.right / (compact ? 1.12 : 0.94));
+      if (Math.abs(over - 1) < 0.01) break;
+      dist = Math.max(2.2, dist * over);
+    }
+    const f = fit(dist);
+    // Then slide the picture up or down so the formation sits in the band.
+    // (on a tall phone a little below the middle, nearer the score)
+    const at = band.top + (band.bottom - band.top) * (compact ? 0.6 : 0.5);
+    const want = 1 - 2 * at; // in clip space
+    const shift = want - (f.top + f.bottom) / 2;
+    cam.projectionMatrix.elements[9] = -shift;
+    cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
   }
+  private probe = new THREE.Vector3();
+  /** how far back the outermost rider stands */
+  private outerZ = 0;
 
   /**
    * Draw a paused frame. The camera keeps its framing; the riders breathe, and a light passes along them.
    * @param dt wall-clock seconds since the last frame
    */
-  render(dt: number): void {
-    if (!this.composer || !this.blurB) return;
+  render(dt: number, band: { top: number; bottom: number }): void {
+    if (!this.composer || !this.blurB || !this.riders) return;
     this.time += dt;
-    if (this.ready) this.fade = Math.min(1, this.fade + dt / 0.45);
     const w = window.innerWidth;
     const h = window.innerHeight;
+    const cw = Math.round(w * this.riders.getPixelRatio());
+    const ch = Math.round(h * this.riders.getPixelRatio());
+    if (this.canvas.width !== cw || this.canvas.height !== ch) {
+      // The screen changed shape: both canvases are cleared, so size the riders' and show the frame again.
+      this.riders.setSize(w, h, false);
+      this.ensureComposer(this.riders);
+      this.showBackground();
+    }
+    if (this.ready) this.fade = Math.min(1, this.fade + dt / 0.45);
     const aspect = w / Math.max(1, h);
-    this.camera.aspect = aspect;
-    // On a phone the formation sits in a narrower band of the screen, between the logo and the score.
-    const compact = aspect < 0.8;
-    this.camera.fov = compact ? 34 : 26;
-    this.camera.updateProjectionMatrix();
-    this.layout(aspect, compact);
+    // On a phone (portrait) the riders stand in more rows, seen through a wider lens.
+    this.layout(aspect, aspect < 0.8, band);
 
     const t = this.time;
     for (const p of this.posed) {
@@ -425,10 +432,6 @@ export class PauseScene {
         fist: rider.row === 0 && Math.abs(rider.x) < 0.01 ? 1 : 0,
         pipe: 0,
       });
-      const top = bike.height + 0.38 + 0.03 * Math.sin(t * 1.3 + p.phase);
-      p.label.position.set(rider.x, top, -rider.z);
-      p.label.renderOrder = 5;
-      if (p.more) p.more.position.set(rider.x + (rider.x >= 0 ? 1.1 : -1.1), bike.height * 0.6, -rider.z + 0.3);
     }
     // The passing light: across the formation every 7 s, above head height, in the palette's accent.
     const span = 10;
@@ -437,7 +440,6 @@ export class PauseScene {
     this.sweep.intensity = 6 * Math.sin(Math.PI * (s * 0.5 + 0.5));
 
     const u = (this.composite!.material as THREE.ShaderMaterial).uniforms;
-    u.tBack.value = this.blurB.texture;
     u.uFade.value = this.fade * this.fade * (3 - 2 * this.fade);
     this.composer.render(dt);
   }
