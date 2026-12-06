@@ -465,7 +465,7 @@ function syncControls(except = ''): void {
   for (const b of $('styles').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.style === settings.style));
   const json = exportJson();
   if (except !== 'json') ($('json') as HTMLTextAreaElement).value = json;
-  ($('play') as HTMLAnchorElement).href = `${GAME_URL}?music=dnb&musicset=${encodeURIComponent(JSON.stringify(settings))}`;
+  ($('play') as HTMLAnchorElement).href = `${GAME_URL}?musicset=${encodeURIComponent(JSON.stringify(settings))}`;
 }
 
 /** The settings with the switch's number and speed both written out, for reading as well as pasting. */

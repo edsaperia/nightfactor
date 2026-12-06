@@ -115,7 +115,7 @@ export class Music {
   settings: MusicSettings = defaultMusicSettings();
   /** false: the old fixed 108 beats a minute in the synthwave gear */
   tempoFollowsSpeed = true;
-  /** false: the drum & bass gear never comes in (normal play until Ed rules) */
+  /** false: the drum & bass gear never comes in (?music=synth, ?music=fixed) */
   dnbEnabled = false;
   private speed = 28;
   private clock: BarClock | null = null;

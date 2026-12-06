@@ -154,14 +154,15 @@ if (nearDrop) view.forceDrop();
 if (skyParam in SKIES) view.sky.preset = skyParam;
 if (params.has('strike')) setTimeout(() => view.sky.strike(), Number(params.get('strike')) * 1000 || 0);
 const audio = new GameAudio();
-// The soundtrack (Ed, 2026-12-06): the tempo follows the speed; ?music=fixed keeps the old 108 beats a
-// minute; ?music=dnb adds the drum & bass gear above the switch point (off until Ed rules), with
-// &musicset= (the music lab's copied settings, as JSON) to try his chosen curve and style in play.
+// The soundtrack (Ed, 2026-12-06): the tempo follows the speed, and above the number 100 the Liquid drum &
+// bass gear takes over at the same tempo (Ed: "include the liquid gear"). ?music=synth keeps to the
+// synthwave alone; ?music=fixed is the old soundtrack (the synthwave at a fixed 108 beats a minute);
+// &musicset= takes the music lab's copied settings (JSON). ?music=dnb, from before, is the default now.
 {
   const m = params.get('music');
   audio.musicOptions = {
     tempoFollowsSpeed: m !== 'fixed',
-    dnb: m === 'dnb',
+    dnb: m !== 'synth' && m !== 'fixed',
     settings: params.has('musicset') ? parseMusicSettings(params.get('musicset')) : undefined,
   };
 }
