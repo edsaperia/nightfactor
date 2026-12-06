@@ -1,12 +1,12 @@
 /**
- * The dial: the left side of the equation the screen reads as (360 = 5 × 3 × 3 × 2 × 2 × 2).
- * Fixed in the bottom left corner: a half ring of tick marks, with no background, from 8 o'clock
+ * The dial: the number you are on (Ed calls it the speedometer, since the speed follows the number).
+ * At the top centre (Ed, 2026-12-06): a half ring of tick marks, with no background, from 8 o'clock
  * over the top to 2 o'clock, that count the number you are on: one tick per 2, once round per
  * DIAL_LAP (60); past it the ticks start again from 8 o'clock in a deeper colour, over the last
  * lap's (Ed, 2026-12-06: the dial counts the score, not the speed). Inside, the number you are
- * on in slanted segment digits (faint ghost segments behind the
- * lit ones), followed by "=" in the same style. A short number sits inside the ring; a longer one
- * runs out of the ring's open side to the right, toward the bikes (Ed, 2026-12-06).
+ * on in slanted segment digits (faint ghost segments behind the lit ones); no "=" (Ed, 2026-12-06).
+ * A short number sits inside the ring; a longer one runs out of the ring's open side to the right,
+ * and the HUD slides the whole dial left once it would pass the screen's edge (src/hud.ts).
  *
  * Drawn on its own small canvas at the screen's pixel ratio, in the palette's accent colour as it
  * drifts. It is redrawn only when something it shows changes (the number, a tick, the colour by a
@@ -39,8 +39,6 @@ const ARC = Math.PI;
 const DIGIT_TALL = 1.8;
 const SLANT = 0.16;
 const GAP = 0.34;
-const EQ_GAP = 0.5;
-const EQ_WIDTH = 0.95;
 
 /**
  * Which lap the number is on and how many of its ticks are lit (from 8 o'clock): 2 lights two
@@ -63,13 +61,13 @@ export function lapDepth(lap: number): number {
 }
 
 /**
- * How the number and its "=" are laid out for a dial of radius `r` (CSS pixels), at most `room`
+ * How the number is laid out for a dial of radius `r` (CSS pixels), at most `room`
  * wide from the canvas's left edge: the digit width, the whole line's width, and where it starts.
  * Up to three digits fit inside the ring, centred; longer numbers start where three would and run
  * out to the right, shrinking only if they would pass `room`.
  */
 export function numberLayout(digits: number, r: number, room: number): { width: number; line: number; start: number } {
-  const units = (n: number) => n + (n - 1) * GAP + EQ_GAP + EQ_WIDTH + SLANT * DIGIT_TALL;
+  const units = (n: number) => n + (n - 1) * GAP + SLANT * DIGIT_TALL;
   let width = r * 0.25;
   const pad = r * 0.12; // room round the ring for its glow (see Dial.draw)
   if (digits <= 3) return { width, line: units(digits) * width, start: pad + r - (units(digits) * width) / 2 };
@@ -97,6 +95,10 @@ export class Dial {
   /** this lap's colour and the last one's */
   private lapNow = '';
   private lapBefore = '';
+  /** the canvas's size in CSS pixels, and the middle of the ring from its left edge */
+  width = 0;
+  height = 0;
+  centre = 0;
 
   constructor(private canvas: HTMLCanvasElement) {
     this.g = canvas.getContext('2d')!;
@@ -152,9 +154,13 @@ export class Dial {
       n = Math.floor(n / 10);
     } while (n > 0);
     const layout = numberLayout(digits.length, R, this.room);
-    // The canvas: the ring, and as far right as the number runs.
+    // The canvas: the ring, and as far right as the number runs; down only as far as the ticks at
+    // 8 and 4 o'clock reach (half the radius below the middle), since nothing is drawn below them.
     const cssW = Math.ceil(Math.max(2 * (R + pad), layout.start + layout.line + pad));
-    const cssH = Math.ceil(2 * (R + pad));
+    const cssH = Math.ceil(1.5 * R + 2 * pad);
+    this.width = cssW;
+    this.height = cssH;
+    this.centre = R + pad;
     const pw = Math.round(cssW * ratio);
     const ph = Math.round(cssH * ratio);
     if (this.canvas.width !== pw || this.canvas.height !== ph) {
@@ -162,8 +168,6 @@ export class Dial {
       this.canvas.height = ph;
       this.canvas.style.width = `${cssW}px`;
       this.canvas.style.height = `${cssH}px`;
-      // The pulse grows from the middle of the ring.
-      this.canvas.style.transformOrigin = `${R + pad}px ${R + pad}px`;
     }
     const g = this.g;
     g.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -193,7 +197,7 @@ export class Dial {
     }
     g.globalAlpha = 1;
 
-    // The number and its "=", on the ring's middle line.
+    // The number, on the ring's middle line.
     const w = layout.width;
     const h = w * DIGIT_TALL;
     let x = layout.start;
@@ -202,8 +206,6 @@ export class Dial {
       this.digit(x, top, w, h, DIGIT_SEGMENTS[digits[i]]);
       x += w * (1 + GAP);
     }
-    x += w * (EQ_GAP - GAP);
-    this.equals(x, top, w * EQ_WIDTH, h);
   }
 
   /**
@@ -225,16 +227,6 @@ export class Dial {
         else this.post(x + seg[1] * w, y + seg[2] * half, half, t, h, y);
       }
     }
-  }
-
-  /** "=": two horizontal segments, either side of the middle. */
-  private equals(x: number, y: number, w: number, h: number): void {
-    const t = w * 0.3;
-    this.g.fillStyle = this.accent;
-    this.g.shadowColor = this.accent;
-    this.g.shadowBlur = w * 0.6;
-    this.bar(x, y + h * 0.36, w, t, h, y);
-    this.bar(x, y + h * 0.64, w, t, h, y);
   }
 
   /** A horizontal segment centred on height `cy`, `w` wide, with pointed ends, slanted with the digit (whose top is `top`). */

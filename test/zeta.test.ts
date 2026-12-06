@@ -52,13 +52,116 @@ describe('zeta, by Euler-Maclaurin summation', () => {
     const ratio = Math.hypot(a[0], a[1]) / Math.hypot(b[0], b[1]);
     expect(ratio / (250 / (2 * Math.PI)) ** 1.5).toBeCloseTo(1, 2);
   });
+  it('stays accurate far up the line: the 100th, 200th and 1000th zeros', () => {
+    // With a fixed 45 terms it drifted off above t ≈ 150 (|zeta| about 0.01 at the 100th zero, 1 near t = 300).
+    for (const t of [236.524229666, 396.381854223, 1419.422480946]) {
+      zeta(0.5, t, z);
+      expect(Math.hypot(z[0], z[1])).toBeLessThan(1e-6);
+    }
+  });
+});
+
+/**
+ * High-precision references (mpmath, 30 digits): zeta(sigma + it) at a few heights across the
+ * strip the range draws, as [sigma, t, re, im]. t is a little off the round numbers so nothing
+ * lines up by accident.
+ */
+const REF: [number, number, number, number][] = [
+  [-1.2, 100.37, 74.48461397918177, -103.43207727950534],
+  [0.0, 100.37, 4.461119451006425, -4.228981615740593],
+  [0.5, 100.37, 2.1517137162002578, -1.231592663495747],
+  [0.8, 100.37, 1.658743994746685, -0.6327289123902808],
+  [2.0, 100.37, 1.165702430838377, -0.10780390636317766],
+  [3.2, 100.37, 1.0758508922059968, -0.043179389281196044],
+  [-1.2, 300.37, 666.8000460935392, 405.76809008316536],
+  [0.0, 300.37, 7.437697047112147, 4.8194790670597145],
+  [0.5, 300.37, 2.052651248185984, 0.3941387053561483],
+  [0.8, 300.37, 1.4197135211318568, -0.13630860865955116],
+  [2.0, 300.37, 1.084026600109575, -0.20165367939811193],
+  [3.2, 300.37, 1.0454720157127646, -0.08617801083002002],
+  [-1.2, 1000.37, 4183.882656175546, 3171.988506243952],
+  [0.0, 1000.37, 12.167257954599243, 8.24603278236841],
+  [0.5, 1000.37, 2.2846296656424787, 0.6265130070732765],
+  [0.8, 1000.37, 1.383925863276199, 0.04421962455393999],
+  [2.0, 1000.37, 0.9443156168837348, -0.11460802572063566],
+  [3.2, 1000.37, 0.9560061536553974, -0.0641000062198587],
+  [-1.2, 5000.37, -5466.589205760958, 70935.96790954028],
+  [0.0, 5000.37, -0.8457912182123262, 15.770347012874563],
+  [0.5, 5000.37, 0.25425498540172087, 0.2986354262289905],
+  [0.8, 5000.37, 0.4620373940359042, 0.05516726752912858],
+  [2.0, 5000.37, 0.8033261610310296, 0.07324191376662446],
+  [3.2, 5000.37, 0.9174601773146331, 0.047728555989663655],
+];
+/** zeros above 1,000 (mpmath zetazero(650), (1000), (2000), (4000)) */
+const HIGH_ZEROS = [1001.3494826377828, 1419.4224809459956, 2515.286482924713, 4506.311496728825];
+
+/** Hardy's Z(t) = e^(i theta(t)) zeta(1/2 + it), real, changing sign at each zero on the line. */
+function hardyZ(t: number, z: [number, number]): number {
+  const theta = Math.PI * (zeroCount(t) - 1);
+  zeta(0.5, t, z);
+  return Math.cos(theta) * z[0] - Math.sin(theta) * z[1];
+}
+/** the sign changes of Z in (a, b], sampled every h */
+function signChanges(a: number, b: number, h: number): number {
+  const z: [number, number] = [0, 0];
+  let n = 0;
+  let last = hardyZ(a, z);
+  for (let t = a + h; t <= b; t += h) {
+    const v = hardyZ(t, z);
+    if (v * last < 0) n++;
+    last = v;
+  }
+  return n;
+}
+
+describe('zeta far up the strip (a long run reaches t of several hundred, and on)', () => {
+  const z: [number, number] = [0, 0];
+  for (const T of [100, 300, 1000, 5000]) {
+    it(`matches high-precision values at t = ${T}, on and off the critical line, from sigma = -1.2 to 3.2`, () => {
+      for (const [s, t, re, im] of REF) {
+        if (Math.floor(t) !== T) continue;
+        zeta(s, t, z);
+        const err = Math.hypot(z[0] - re, z[1] - im);
+        expect(err, `sigma ${s}, t ${t}`).toBeLessThan(1e-8 * Math.max(1, Math.hypot(re, im)));
+      }
+    });
+  }
+  it('vanishes at known zeros above 1,000', () => {
+    for (const t of HIGH_ZEROS) {
+      zeta(0.5, t, z);
+      expect(Math.hypot(z[0], z[1]), `t ${t}`).toBeLessThan(1e-7);
+      zeta(0.5, t + 0.1, z);
+      expect(Math.hypot(z[0], z[1]), `t ${t} + 0.1`).toBeGreaterThan(1e-3);
+    }
+  });
+  it('has as many zeros on the line up to T = 1,000 as there are (649), close to Riemann-von Mangoldt', () => {
+    const counted = signChanges(10, 1000, 0.05);
+    expect(counted).toBe(649);
+    expect(Math.abs(counted - zeroCount(1000))).toBeLessThan(1.5);
+  });
+  it('has the 106 zeros between t = 4,900 and 5,000, as the Riemann-von Mangoldt count says', () => {
+    const counted = signChanges(4900, 5000, 0.02);
+    expect(counted).toBe(4520 - 4414);
+    expect(Math.abs(counted - (zeroCount(5000) - zeroCount(4900)))).toBeLessThan(3);
+  });
+  it('a row far up matches zeta column by column there too', () => {
+    const cols = 128;
+    const row = new Float32Array(cols);
+    for (const t of [500.2, 1000.37, 2400.9, 5000.37]) {
+      zetaRow(t, row);
+      for (let j = 0; j < cols; j += 7) {
+        const sigma = SIGMA_MIN + ((SIGMA_MAX - SIGMA_MIN) * j) / (cols - 1);
+        expect(row[j], `t ${t}, sigma ${sigma}`).toBeCloseTo(zetaHeight(sigma, t), 5);
+      }
+    }
+  });
 });
 
 describe('a row of the landscape', () => {
   it('matches zeta column by column (the fast recurrence loses nothing)', () => {
     const cols = 128;
     const row = new Float32Array(cols);
-    for (const t of [9, 14.134725, 30, 77.3, 280]) {
+    for (const t of [9, 14.134725, 30, 77.3, 280, 1419.4]) {
       zetaRow(t, row);
       for (let j = 0; j < cols; j += 9) {
         const sigma = SIGMA_MIN + ((SIGMA_MAX - SIGMA_MIN) * j) / (cols - 1);
