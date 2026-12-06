@@ -114,10 +114,11 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   lens.ts        edge streaking at speed, colour fringing, vignette, grain, depth of field,
                  widescreen flares
 src/audio/     Sound, driven by the same events.
-  music.ts       the soundtrack, synthesised live (no audio files): the synthwave gear, laid bar by bar on a clock whose
-                 tempo follows the speed (108 beats a minute on 2, 124 on 100), changing only on beat boundaries;
-                 ?music=fixed keeps the old fixed 108; ?music=dnb adds the drum & bass gear above the number 100
-                 (off in normal play until Ed rules), &musicset= takes the music lab's copied settings
+  music.ts       the soundtrack, synthesised live (no audio files), laid bar by bar on a clock whose tempo follows the
+                 speed (Ed's curve: 108 beats a minute on 2, 141 just past 100, 167.5 at about a million), changing only
+                 on beat boundaries; above the number 100 the Liquid drum & bass gear takes over at the same tempo, after
+                 a bar of riser; ?music=synth keeps to the synthwave alone, ?music=fixed is the old fixed-108 soundtrack,
+                 &musicset= takes the music lab's copied settings
   tempo.ts       the tempo curves, speed and number, the gear switch with hysteresis, the bar clock (pure, tested)
   dnb.ts         the drum & bass gear: liquid, neurofunk, jump-up and breakbeat, in the soundtrack's key and chords
   harmony.ts     the key, chords and scale both gears share
@@ -125,8 +126,8 @@ src/audio/     Sound, driven by the same events.
 src/hud.ts     The score (the peak), banners, the best score on the title card; sizes, places and glows the dial.
 src/dial.ts    The dial: ticks counting the number you are on, and the number in segment digits.
 src/main.ts    Wires it together.
-src/musicLab.ts, music.html  The music lab: a fader for the number, the tempo curves to drag, the switch, the styles
-               and a settings export, on the game's own engine. Not part of the site: `npm run build:lab` makes
+src/musicLab.ts, music.html  The music lab: a fader for the number, the tempo curves to drag, the switch, the styles,
+               a level for each part (drums, bass, chords and pads, lead, riser and hits), the bass's tone, and a settings export, on the game's own engine. Not part of the site: `npm run build:lab` makes
                one self-contained file in dist-lab/, opened in the coordinator's session (Ed, 2026-12-06).
 scripts/       bench.cjs, the performance benchmark; pixdiff.cjs, which compares two frames pixel by pixel;
                equation-frames.cjs, frames of the dial and the times signs; hud-frames.cjs, the HUD layout; one-long-run-frames.cjs, the wipeout,
