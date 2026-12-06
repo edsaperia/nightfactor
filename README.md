@@ -140,7 +140,7 @@ Each of your riders wears their prime on the back of their jacket. A power is a 
 
 ## Title screen and tutorial
 
-The title card offers **Play** (Enter) and **Tutorial** (T). The tutorial (`src/tutorial.ts`) keeps the road clear and asks for one thing at a time: change lanes, go up to 6, come down to 5, smash a row of small obstacles. It then says "Good luck!" and the same ride carries on as the game. `?tutorial` in the address starts it directly.
+The title card offers **Play** (Enter) and **Tutorial** (T). The tutorial (`src/tutorial.ts`) keeps the road clear and asks for one thing at a time, waiting until each is done: it opens with the goal (make the number as big as you can; the score is the highest you reach) while the score glows in the top left; then change lanes; go up to 4 (two riders on 2: the number of riders is the power); go up to 6 (a prime per lane); go up to 12 (two riders on 2, one on 3). It then sends a single 2 at the 2s (following their lane while it is far off, and sending another if it is missed) and explains the hit: 12 ÷ 2 = 6, the 2's power drops from 2 to 1. Then down to 5 and a row of 2s and 3s to smash, and a jump ramp in the bike's lane (another if it is missed), after which the bike rides as a 6 until the player swipes to re-form. Whenever the player has gone past the number asked for, the card steers them back. Last come the warning (the same number or bigger costs a rider; reach 1 and you are out), "Good luck!", and the same ride carries on as the game. The tutorial only places things on the road and reads the simulation's state and events; `test/tutorial.test.ts` walks every stage on a real simulation. `?tutorial` in the address starts it directly.
 
 ## Riders
 

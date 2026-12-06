@@ -57,6 +57,11 @@ export class Hud {
     this.label.textContent = on ? 'Score / peak' : 'Score';
   }
 
+  /** A slow glow on the score in the top left, for the tutorial's first card. */
+  highlightScore(on: boolean): void {
+    el('score').classList.toggle('glow', on);
+  }
+
   /** Show or take away the paused card (and switch the pause button to a play triangle). */
   showPaused(on: boolean): void {
     this.root.classList.toggle('paused', on);
