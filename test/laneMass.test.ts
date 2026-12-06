@@ -1,0 +1,284 @@
+/**
+ * Lane changes with mass (drawing only): the pure parts. The rules move the formation a lane in
+ * `laneChangeTime` at a steady rate; these decide how the bikes are drawn on top of that: the sweep
+ * (a line that carries its speed through a run of lane changes), the overshoot and settle, the
+ * springier lean with its counter-steer flick, and the rider's body lagging the bike.
+ */
+import { describe, expect, it } from 'vitest';
+import { LaneBody, MASS, RiderBody, softLimit, springTo, sweepStep } from '../src/render/laneMass';
+
+const LW = 2.4;
+const CHANGE = 0.18;
+const V = LW / CHANGE;
+const DT = 1 / 60;
+
+/** The rules' line, as the sim moves it: a steady rate towards the lane asked for. */
+function rulesLine(presses: number[], dir: number, seconds: number): { t: number; line: number; goal: number }[] {
+  const out: { t: number; line: number; goal: number }[] = [];
+  let line = 0;
+  let goal = 0;
+  let next = 0;
+  for (let f = 0; f * DT <= seconds; f++) {
+    const t = f * DT;
+    while (next < presses.length && presses[next] <= t + 1e-9) {
+      goal += dir * LW;
+      next++;
+    }
+    const step = V * DT;
+    line += Math.max(-step, Math.min(step, goal - line));
+    out.push({ t, line, goal });
+  }
+  return out;
+}
+
+describe('springTo', () => {
+  it('settles on its target', () => {
+    const s = { x: 0, v: 0 };
+    for (let i = 0; i < 120; i++) springTo(s, 1, 0, 20, 1, DT);
+    expect(s.x).toBeCloseTo(1, 4);
+    expect(Math.abs(s.v)).toBeLessThan(1e-3);
+  });
+
+  it('never passes the target when critically damped', () => {
+    const s = { x: 0, v: 0 };
+    let most = 0;
+    for (let i = 0; i < 120; i++) {
+      springTo(s, 1, 0, 20, 1, DT);
+      most = Math.max(most, s.x);
+    }
+    expect(most).toBeLessThanOrEqual(1 + 1e-6);
+  });
+
+  it('runs past and springs back when underdamped, by about the textbook amount', () => {
+    const zeta = 0.5;
+    const s = { x: 0, v: 0 };
+    let most = 0;
+    for (let i = 0; i < 120; i++) {
+      springTo(s, 1, 0, 20, zeta, DT);
+      most = Math.max(most, s.x);
+    }
+    const textbook = Math.exp((-Math.PI * zeta) / Math.sqrt(1 - zeta * zeta));
+    expect(most - 1).toBeGreaterThan(textbook * 0.85);
+    expect(most - 1).toBeLessThan(textbook * 1.15);
+  });
+
+  it('is steady whatever the frame length', () => {
+    const a = { x: 0, v: 0 };
+    const b = { x: 0, v: 0 };
+    for (let i = 0; i < 60; i++) springTo(a, 1, 0, 30, 0.6, DT);
+    for (let i = 0; i < 6; i++) springTo(b, 1, 0, 30, 0.6, 10 * DT);
+    expect(b.x).toBeCloseTo(a.x, 2);
+  });
+});
+
+describe('softLimit', () => {
+  it('leaves small values alone and never passes the limit', () => {
+    expect(softLimit(0.01, 0.24)).toBeCloseTo(0.01, 3);
+    expect(Math.abs(softLimit(5, 0.24))).toBeLessThanOrEqual(0.24);
+    expect(softLimit(-5, 0.24)).toBeLessThan(0);
+    expect(softLimit(1, 0)).toBe(0);
+  });
+});
+
+describe('sweepStep (the drawn line through a run of lane changes)', () => {
+  const vmax = V;
+  const accel = MASS.sweep.accel;
+
+  function sweep(presses: number[], seconds = 1.6) {
+    const s = { x: 0, v: 0 };
+    return rulesLine(presses, -1, seconds).map((r) => {
+      sweepStep(s, r.goal, vmax, accel, DT);
+      return { ...r, x: s.x, v: s.v };
+    });
+  }
+
+  it('reaches the lane asked for exactly, without running past it', () => {
+    const rows = sweep([0]);
+    const last = rows[rows.length - 1];
+    expect(last.x).toBeCloseTo(-LW, 6);
+    expect(last.v).toBe(0);
+    expect(Math.min(...rows.map((r) => r.x))).toBeGreaterThanOrEqual(-LW - 1e-9);
+  });
+
+  it('never goes faster than the rules do, nor changes speed harder than its limit', () => {
+    const rows = sweep([0, 0.25, 0.5]);
+    let prev = 0;
+    for (const r of rows) {
+      expect(Math.abs(r.v)).toBeLessThanOrEqual(vmax + 1e-9);
+      expect(Math.abs(r.v - prev)).toBeLessThanOrEqual(accel * DT + 1e-6);
+      prev = r.v;
+    }
+  });
+
+  it('carries its speed through presses up to a quarter second apart: one sweep, no stop between lanes', () => {
+    for (const gap of [0.07, 0.15, 0.2, 0.25]) {
+      const rows = sweep([0, gap, 2 * gap]);
+      const moving = rows.filter((r) => r.t > 0.02 && r.x > -3 * LW + 0.05);
+      // The rules' line stops between presses this far apart (it crosses a lane in 0.18 s)...
+      if (gap > CHANGE + DT) expect(rulesLine([0, gap, 2 * gap], -1, 1).some((r, i, a) => i > 0 && r.t > 0.02 && r.t < 2 * gap && r.line === a[i - 1].line)).toBe(true);
+      // ...the sweep never does.
+      const slowest = Math.min(...moving.map((r) => Math.abs(r.v)));
+      expect(slowest, `presses ${gap} s apart`).toBeGreaterThan(0.25 * vmax);
+    }
+  });
+
+  it('stays close to the rules line: within 0.4 of a lane in any run of presses', () => {
+    for (const presses of [[0], [0, 0.07], [0, 0.07, 0.14], [0, 0.15, 0.3], [0, 0.25, 0.5], [0, 0.3, 0.6], [0, 0.1, 0.4, 0.45]]) {
+      const worst = Math.max(...sweep(presses).map((r) => Math.abs(r.x - r.line)));
+      expect(worst / LW, `presses ${presses}`).toBeLessThan(0.4);
+    }
+  });
+
+  it('turns back when the player does', () => {
+    const s = { x: 0, v: 0 };
+    for (let i = 0; i < 6; i++) sweepStep(s, -LW, vmax, accel, DT);
+    for (let i = 0; i < 90; i++) sweepStep(s, 0, vmax, accel, DT);
+    expect(s.x).toBeCloseTo(0, 6);
+  });
+});
+
+/** A bike's place in a lane change as the peel draws it: the line, followed on a stiff critically damped spring. */
+function peelPath(line: number[], omega = 24): number[] {
+  const s = { x: 0, v: 0 };
+  return line.map((x, i) => {
+    const v = i ? (x - line[i - 1]) / DT : 0;
+    springTo(s, x, v * 0.8, omega, 1, DT);
+    return s.x;
+  });
+}
+
+describe('LaneBody: the overshoot and settle', () => {
+  const limit = MASS.overshoot.limit * LW;
+
+  function run(path: number[], gain = 1) {
+    const b = new LaneBody();
+    return path.map((p, i) => b.step(DT, i ? p - path[i - 1] : 0, gain, limit));
+  }
+
+  it('runs a few centimetres past the new lane and springs back, settled in about a third of a second', () => {
+    const rows = rulesLine([0], -1, 1.5);
+    const path = peelPath(rows.map((r) => r.line));
+    const off = run(path);
+    // Moving left (x falling): past the lane is further left, a negative offset.
+    const past = Math.min(...off);
+    expect(-past).toBeGreaterThan(0.05);
+    expect(-past).toBeLessThanOrEqual(limit);
+    // the line has stopped by 0.2 s; within about 0.3 s more the bike is back to within a centimetre
+    const at = Math.round(0.6 / DT);
+    expect(Math.max(...off.slice(at).map(Math.abs))).toBeLessThan(0.01);
+  });
+
+  it('holds back a little as it sets off: it has mass', () => {
+    const path = peelPath(rulesLine([0], -1, 1).map((r) => r.line));
+    const off = run(path);
+    expect(Math.max(...off.slice(0, 8))).toBeGreaterThan(0.02);
+  });
+
+  it('never goes further from where the peel has it than its limit, however hard the move', () => {
+    const jerky = Array.from({ length: 120 }, (_, i) => (i > 10 ? -3 * LW : 0));
+    const off = run(jerky);
+    expect(Math.max(...off.map(Math.abs))).toBeLessThanOrEqual(limit + 1e-12);
+  });
+
+  it('is nothing with the slider at 0', () => {
+    const path = peelPath(rulesLine([0], -1, 1).map((r) => r.line));
+    expect(run(path, 0).every((x) => x === 0)).toBe(true);
+  });
+
+  it('in a fast run across three lanes it runs past only once, at the end', () => {
+    const rows = rulesLine([0, 0.2, 0.4], -1, 1.6);
+    const s = { x: 0, v: 0 };
+    const swept = rows.map((r) => (sweepStep(s, r.goal, V, MASS.sweep.accel, DT), s.x));
+    const off = run(peelPath(swept));
+    const end = rows.findIndex((r, i) => i > 0 && r.t > 0.4 && Math.abs(swept[i] - r.goal) < 1e-9);
+    const final = -Math.min(...off.slice(end));
+    const during = -Math.min(...off.slice(0, end - 12));
+    expect(final).toBeGreaterThan(0.05);
+    expect(during).toBeLessThan(0.3 * final);
+  });
+
+  it('ignores the line jumping when the formation closes ranks (it is told how far the bike moved, not where it is)', () => {
+    const b = new LaneBody();
+    for (let i = 0; i < 30; i++) b.step(DT, 0, 1, limit);
+    expect(b.offset).toBe(0);
+  });
+});
+
+describe('LaneBody: the springier lean with a counter-steer flick', () => {
+  /** lean through a single lane change to the left (velocity negative: lean into it is positive) */
+  function leanThrough(amount: number) {
+    const rows = rulesLine([0], -1, 1.5);
+    const path = peelPath(rows.map((r) => r.line));
+    const b = new LaneBody();
+    const leans: number[] = [];
+    path.forEach((p, i) => {
+      const v = i ? (p - path[i - 1]) / DT : 0;
+      leans.push(b.leanStep(DT, v, amount));
+    });
+    return leans;
+  }
+
+  it('flicks a touch away first, then leans deeper into the move', () => {
+    const leans = leanThrough(1);
+    const into = Math.max(...leans);
+    const firstBig = leans.findIndex((l) => Math.abs(l) > 0.005);
+    expect(leans[firstBig]).toBeLessThan(0);
+    const away = -Math.min(...leans.slice(0, leans.indexOf(into)));
+    expect(away).toBeGreaterThan(0.01);
+    expect(away).toBeLessThan(0.3 * into);
+    expect(into).toBeGreaterThan(0.15);
+  });
+
+  it('leans back past upright as it brakes into the lane, then settles with a small wobble', () => {
+    const leans = leanThrough(1);
+    const peak = leans.indexOf(Math.max(...leans));
+    const back = -Math.min(...leans.slice(peak));
+    expect(back).toBeGreaterThan(0.02);
+    expect(back).toBeLessThan(0.5 * Math.max(...leans));
+    expect(Math.abs(leans[leans.length - 1])).toBeLessThan(0.002);
+  });
+
+  it('with the slider at 0 is exactly the lean as it was: easing towards the speed, nothing more', () => {
+    const rows = rulesLine([0], -1, 1);
+    const path = peelPath(rows.map((r) => r.line));
+    const b = new LaneBody();
+    let old = 0;
+    path.forEach((p, i) => {
+      const v = i ? (p - path[i - 1]) / DT : 0;
+      const target = Math.min(0.6, Math.max(-0.6, -v * 0.022));
+      old += (target - old) * Math.min(1, DT * 14);
+      expect(b.leanStep(DT, v, 0)).toBeCloseTo(old, 12);
+    });
+  });
+});
+
+describe('RiderBody: the rider lags the bike', () => {
+  function follow(rolls: number[], amount = 1) {
+    const r = new RiderBody();
+    return rolls.map((roll) => (r.step(DT, roll, amount), { torso: r.torso, head: r.head }));
+  }
+  // the bike tips into a 0.3 rad lean and back up
+  const rolls = Array.from({ length: 90 }, (_, i) => (i < 6 ? 0 : i < 30 ? 0.3 : 0));
+
+  it('the shoulders follow a beat behind the bike, and the head a beat behind them', () => {
+    const rows = follow(rolls);
+    // just after the bike tips, the body is still more upright than the bike: relative roll against it
+    expect(rows[8].torso).toBeLessThan(-0.02);
+    const torsoPeak = rows.slice(6, 30).reduce((m, r, i) => (Math.abs(r.torso) > Math.abs(rows[6 + m].torso) ? i : m), 0);
+    const headPeak = rows.slice(6, 30).reduce((m, r, i) => (Math.abs(r.head) > Math.abs(rows[6 + m].head) ? i : m), 0);
+    expect(headPeak).toBeGreaterThan(torsoPeak);
+  });
+
+  it('catches up and runs slightly past, then settles', () => {
+    const rows = follow(rolls);
+    // while the bike holds its lean the body catches up and overshoots a little: relative roll with it
+    expect(Math.max(...rows.slice(10, 30).map((r) => r.torso))).toBeGreaterThan(0.005);
+    expect(Math.max(...rows.slice(10, 30).map((r) => r.torso))).toBeLessThan(0.1);
+    expect(Math.abs(rows[89].torso)).toBeLessThan(0.002);
+    expect(Math.abs(rows[89].head)).toBeLessThan(0.002);
+  });
+
+  it('is nothing with the slider at 0', () => {
+    expect(follow(rolls, 0).every((r) => r.torso === 0 && r.head === 0)).toBe(true);
+  });
+});
