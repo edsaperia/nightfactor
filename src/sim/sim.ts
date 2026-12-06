@@ -209,7 +209,7 @@ export interface Wall {
   /** how many of its parts your bikes have smashed, and how many hit you */
   smashed: number;
   hits: number;
-  /** every bike has gone past it */
+  /** the bikes have met it (or gone past it) */
   done: boolean;
 }
 
@@ -324,9 +324,9 @@ export type SimEvent =
   /** the bikes took one branch of a fork: -1 the left, 1 the right */
   | { type: 'fork'; side: -1 | 1 }
   /**
-   * every bike has gone through a smash wall without a hit: `smashed` parts broken by the bikes, and
-   * the `rest` of the wall, which comes down with it (taken off the road). Spectacle for now; a
-   * reward for clearing a wall would hang off this.
+   * the bikes have gone through a smash wall without a hit (sent in the same step as their smashes):
+   * `smashed` parts broken by the bikes, and the `rest` of the wall, which comes down with it (taken
+   * off the road). Spectacle for now; a reward for clearing a wall would hang off this.
    */
   | { type: 'wallCleared'; wall: Wall; prime: number; smashed: number; rest: Obstacle[] }
   | { type: 'crash'; obstacle: Obstacle | null };
@@ -455,7 +455,7 @@ export function step(
   spawnRows(s, t);
   moveRiders(s, t);
   if (s.alive) collide(s, t, events);
-  passWalls(s, events);
+  passWalls(s);
 
   // Drop obstacles that are well behind the bikes, or have ridden far off ahead.
   const behind = s.dist - t.despawnBehind;
@@ -760,7 +760,11 @@ function collide(s: SimState, t: Tuning, events: SimEvent[]): void {
   }
 
   if (gone.size) s.obstacles = s.obstacles.filter((o) => !gone.has(o.id));
-  if (!struck.length) return;
+  const walls = s.walls.filter((w) => !w.done && w.smashed + w.hits > 0);
+  if (!struck.length) {
+    clearWalls(s, walls, events);
+    return;
+  }
 
   // Each struck bike loses one rider, and the score is divided by its number. A jumped bike is
   // divided out as the number it carries (a 6 divides the score by 6); nothing is re-factorised.
@@ -791,6 +795,22 @@ function collide(s: SimState, t: Tuning, events: SimEvent[]): void {
   s.leadX += s.facing * newLeadWas;
   s.prevLeadX = s.leadX;
   fitToRoad(s);
+  clearWalls(s, walls, events);
+}
+
+/**
+ * The bikes ride abreast, so they all meet a smash wall in the same step. If none of it hit them, it
+ * is cleared there and then: the rest of it comes down (taken off the road) and the drawing
+ * celebrates. A wall that hit anyone is simply ridden past.
+ */
+function clearWalls(s: SimState, walls: Wall[], events: SimEvent[]): void {
+  for (const w of walls) {
+    w.done = true;
+    if (w.hits > 0 || w.smashed === 0) continue;
+    const rest = s.obstacles.filter((o) => o.wall === w.id);
+    if (rest.length) s.obstacles = s.obstacles.filter((o) => o.wall !== w.id);
+    events.push({ type: 'wallCleared', wall: w, prime: w.prime, smashed: w.smashed, rest });
+  }
 }
 
 /**
@@ -1148,19 +1168,8 @@ export function placeWall(s: SimState, d: number, prime: number, t: Tuning = def
   return wall;
 }
 
-/**
- * Once every bike is past a smash wall, it is done with. If none of it hit you, it was cleared: the
- * rest of it comes down (off the road) and the drawing celebrates.
- */
-function passWalls(s: SimState, events: SimEvent[]): void {
-  for (const w of s.walls) {
-    if (w.done || w.d > s.dist) continue;
-    const parts = s.obstacles.filter((o) => o.wall === w.id);
-    if (parts.some((o) => !o.passed)) continue;
-    w.done = true;
-    if (!s.alive || w.hits > 0 || w.smashed === 0) continue;
-    s.obstacles = s.obstacles.filter((o) => o.wall !== w.id);
-    events.push({ type: 'wallCleared', wall: w, prime: w.prime, smashed: w.smashed, rest: parts });
-  }
+/** Forget smash walls well behind the bikes (one ridden past without touching it is done with too). */
+function passWalls(s: SimState): void {
+  for (const w of s.walls) if (!w.done && w.d < s.dist - 20) w.done = true;
   while (s.walls.length && s.walls[0].done && s.walls[0].d < s.dist - 60) s.walls.shift();
 }
