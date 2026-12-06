@@ -322,6 +322,8 @@ export class World {
   /** river crossings (river.ts): the water, quays and bridges; and where the ground gives way to the water (world z of the two quays) */
   private rivers!: Rivers;
   private riverGround = { uRiverZ: { value: new THREE.Vector2(1e6, 1e6) } };
+  /** the colour of the road sheet off the road (the ground's), see the road surface's shader */
+  private shoulder = { uShoulder: { value: new THREE.Color() } };
   private piers: THREE.Mesh[] = [];
   private roadLength = ROAD_AHEAD + ROAD_BEHIND;
   private lamps: THREE.Group[] = [];
@@ -356,6 +358,7 @@ export class World {
     ground.position.set(0, -0.05, roadZ);
     ground.layers.set(NO_REFLECT);
     tints.add((ground.material as THREE.MeshBasicMaterial).color, live.ground.color);
+    tints.add(this.shoulder.uShoulder.value, live.ground.color);
     // Over a river the ground gives way to the water between the quays (river.ts); with none in view it is drawn as ever.
     (ground.material as THREE.MeshBasicMaterial).onBeforeCompile = (shader) => {
       applyBend(shader);
@@ -455,7 +458,7 @@ export class World {
       tints.add(roadMat.color, live.road.color);
       roadMat.onBeforeCompile = (shader) => {
         applyBend(shader);
-        Object.assign(shader.uniforms, this.wet, edges, this.gore, seam, skyLight, {
+        Object.assign(shader.uniforms, this.wet, edges, this.gore, seam, skyLight, this.shoulder, {
           uLaneWidth: { value: t.laneWidth },
           uAux: { value: main ? 0 : 1 },
         });
@@ -482,6 +485,7 @@ export class World {
             uniform float uRoadDist;
             uniform float uLaneWidth;
             uniform float uAux;
+            uniform vec3 uShoulder;
             uniform vec2 uGore;
             uniform vec2 uSeam;
             varying vec4 vMirror;
@@ -568,6 +572,10 @@ export class World {
                 outgoingLight += uSkyStreak.rgb * uSkyStreak.a * streak * fresnel * puddle * uWet * onRoad * 0.55;
               }
             }
+            // The road you are on is a sheet as wide as the corridor, and the road on it is often narrower. Off
+            // the road the sheet is the ground beyond the barriers: its colour, with no light, shine or
+            // reflection on it, or it reads as a blank road beside yours once the sky is bright.
+            if (uAux < 0.5) outgoingLight = mix(uShoulder, outgoingLight, onRoad);
             #include <opaque_fragment>`);
       };
       // Side roads drift outward, and the branch you did not take bends right out of the corridor
