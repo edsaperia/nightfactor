@@ -83,6 +83,20 @@ export class Sfx {
   }
 
   /**
+   * A traffic cone knocked flying (Ed): a soft, hollow, rubbery bonk. A low sine that drops in pitch, a
+   * hollow overtone a fifth and a bit above it dying faster, a dull thump of noise under them, and a
+   * little rattle as the cone skids off. Nothing of the crack and crunch of a smash.
+   */
+  bomp(): void {
+    const f = 190 + Math.random() * 30;
+    this.tone('sine', f, f * 0.55, 0.22, 0.9);
+    this.tone('sine', f * 1.62, f * 0.95, 0.09, 0.35, 0.004);
+    this.tone('triangle', f * 0.5, f * 0.4, 0.14, 0.4);
+    this.burst(0.06, 900, 180, 'lowpass', 0.5);
+    this.clatter(2, 0.18, 0.12);
+  }
+
+  /**
    * Ploughing through something smaller than you. A hard crack, then the thing
    * coming apart: metal crunching in several quick stages, panels ringing,
    * glass going everywhere, and a boom underneath. Bigger things are lower and longer.

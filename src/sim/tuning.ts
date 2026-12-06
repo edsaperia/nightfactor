@@ -125,6 +125,19 @@ export const tuning = {
    * one every 36 to 54 s.
    */
   smashWalls: true,
+  /**
+   * Obstacle variety (Ed, 2026-12-06). `sizeClasses`: each prime belongs to a size class that sets its
+   * hit-box (2 to 11 as before, cars from 17, vans 23 to 31, large 37 to 61, huge from 67; see
+   * src/sim/sizeClasses.ts). `twoLane`: two neighbouring blocked lanes of a row, of one class, become
+   * one piece `twoLaneChance` of the time (each column keeps its own prime). `mixedWalls`: about
+   * `mixedWallShare` of smash walls are big pieces round a gate of one or two lanes that carries the
+   * wall's prime, the big lanes carrying ordinary primes. All three off: a seeded run is exactly as before.
+   */
+  sizeClasses: true,
+  twoLane: true,
+  twoLaneChance: 0.35,
+  mixedWalls: true,
+  mixedWallShare: 0.25,
   wallFirstRow: 15,
   wallFirstSpread: 10,
   wallGapMin: 20,

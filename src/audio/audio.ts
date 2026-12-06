@@ -5,7 +5,8 @@
  */
 import { APPROACH_TIME } from '../approach';
 import { speedFeel, type SimEvent, type SimState } from '../sim/sim';
-import type { Tuning } from '../sim/tuning';
+import { tuning, type Tuning } from '../sim/tuning';
+import { bomps } from '../render/obstacleCatalogue';
 import { Music } from './music';
 import { type MusicSettings } from './tempo';
 
@@ -147,7 +148,11 @@ export class GameAudio {
     if (events.some((e) => e.type === 'respawn')) this.music?.setMuffled(false);
     if (!sfx || this.muted) return;
     for (const e of events) {
-      if (e.type === 'smash') sfx.smash(e.obstacle.size);
+      if (e.type === 'smash') {
+        // A traffic cone goes "bomp" (Ed): soft and hollow, not the crunch of everything else.
+        if (tuning.sizeClasses && bomps(e.obstacle)) sfx.bomp();
+        else sfx.smash(e.obstacle.size);
+      }
       else if (e.type === 'wallCleared') sfx.wallDown(e.rest.length);
       else if (e.type === 'crash') {
         sfx.wipeout();

@@ -9,7 +9,10 @@ import {
   bikeLanes, clearsWall, createState, placeWall, roadAt, roadLaneCount, step, STEP, targetSpeed, wallSolution,
   type Intent, type SimEvent, type SimState,
 } from '../src/sim/sim';
-import { tuning } from '../src/sim/tuning';
+import { tuning as gameTuning } from '../src/sim/tuning';
+
+// Smash walls of every lane (mixed walls, two-lane pieces and the size classes off: see test/variety.test.ts for them).
+const tuning = { ...gameTuning, sizeClasses: false, twoLane: false, mixedWalls: false };
 
 const UP: Intent = { type: 'shift', delta: 1, side: 0 };
 const LEFT: Intent = { type: 'lane', dir: -1 };

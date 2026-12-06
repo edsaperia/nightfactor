@@ -1718,6 +1718,7 @@ export class View {
     this.zeta.update(dist, look.zetaRange);
     this.sky.update(dt, look.sky, this.camera, this.renderer.domElement.height);
     this.lightFlash(this.sky.flash);
+    this.obstacles.walls = state.walls;
     this.obstacles.update(
       state.offRoad.length ? [...state.obstacles, ...state.offRoad] : state.obstacles,
       dist, this.placeObstacle, dt,
