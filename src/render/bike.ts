@@ -12,6 +12,10 @@ import { chance, makeRng, pick, range } from '../sim/rng';
 import { jacketBackTexture } from './jacket';
 import { addRemap } from './remap';
 import { Batch, meshesUnder } from './batch';
+import { buildFaceGear, faceGearFor, HEAD_RADIUS, HEAD_STRETCH, type GlowFrom } from './faceGear';
+import { buildHelmet, helmetFor } from './helmets';
+import { dress, roleOf, type Look, type Role } from './headParts';
+import { basePalette, hexNum, live, quietly } from './colors';
 
 export type BikeStyle = 'scooter' | 'street' | 'cruiser' | 'super' | 'titan';
 export type TailLightStyle = 'bar' | 'twin' | 'slit';
@@ -87,8 +91,14 @@ export interface Bike {
   height: number;
   /** Show this many layers of armour plating (0 to 3). */
   setArmour(layers: number): void;
-  /** Give the rider a particular head (helmet or hair), chosen by a seed. The same seed gives the same head on any bike. */
-  setHead(seed: number): void;
+  /**
+   * Give the rider a particular head (helmet or hair, and face gear), chosen by a seed. The same seed gives
+   * the same head on any bike. `close` (the pause screen): every part in its own colours; otherwise (in
+   * play) the parts are folded into at most four materials.
+   */
+  setHead(seed: number, close?: boolean): void;
+  /** An empty object at the centre of the rider's head, turning with it (its +x is where the face looks, +y up): for framing a face. */
+  faceAnchor: THREE.Object3D;
   /** Shift the rider about in the saddle. */
   setPose(pose: RiderPose): void;
   /** where the trailing pipe touches the road (when the rider is dragging one), in the bike's own space */
@@ -625,6 +635,9 @@ export function buildBike(spec: BikeSpec): Bike {
   jacket.roughness = 0.75;
   const helmet = tinted(std(spec.helmetColor, 0.4, 0.25), painted);
   const leather = std(0x121218, 0.1, 0.6);
+  /** looks for the parts' black and their bright metal, when a head does not choose its own */
+  const SHADES: Look = { color: 0x07080b, metalness: 0.85, roughness: 0.16 };
+  const METAL: Look = { color: 0xb8bcc6, metalness: 1, roughness: 0.28 };
   const plate = worn(0xc0cadc, 1.0, 0.42, 2);
   const neon = tinted(glow(spec.neonColor, 2.2));
   const tail = tinted(glow(spec.tailColor, 2.2), !!spec.hostile);
@@ -1060,13 +1073,14 @@ export function buildBike(spec: BikeSpec): Bike {
   // keeps their head when their machine changes under them, so it can be rebuilt on any bike.
   const headGroup = new THREE.Group();
   neck.add(headGroup);
+  const faceAnchor = new THREE.Object3D();
+  faceAnchor.position.copy(headAt).sub(shoulder);
+  neck.add(faceAnchor);
   let headStuff: { dispose(): void }[] = [];
-  let headSeed = -1;
+  let headKey = '';
   /** the head's parts merged by material (made once the whole bike is built; see below) */
   let headBatch: Batch | null = null;
-  const setHead = (seed: number) => {
-  if (seed === headSeed) return;
-  headSeed = seed;
+  const buildHead = (seed: number, close: boolean) => {
   headGroup.clear();
   headStuff.forEach((d) => d.dispose());
   if (headStuff.length) fromPrime = fromPrime.filter((m) => !headStuff.includes(m));
@@ -1143,13 +1157,54 @@ export function buildBike(spec: BikeSpec): Bike {
     onHead(strap, 0, 0.03, 0);
   };
 
+  /**
+   * Dress parts made in stand-in materials (face gear, the newer helmets; see headParts.ts) in this
+   * head's colours: each role its own close up, folded to fit four materials in play.
+   */
+  const dressParts = (parts: THREE.Group, looks: Partial<Record<Role, Look>>, from: GlowFrom, close: boolean, hairMaterial?: THREE.Material) => {
+    let usesHair = false;
+    parts.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh && roleOf((o as THREE.Mesh).material as THREE.Material) === 'hair') usesHair = true;
+    });
+    const others = new Set(meshesUnder(headGroup).map((m) => m.material as THREE.Material));
+    if (usesHair) others.add(hairMaterial ?? leather);
+    dress(parts, close, others.size, (role) => {
+      if (role === 'hair') return hairMaterial ?? (hairMaterial = hairMat(false));
+      if (role === 'glow') {
+        // Under the bloom threshold: the palette's accent through the live colours, or the rider's own prime colour.
+        if (from === 'neon') return tinted(glow(spec.neonColor, 0.8));
+        const m = track(new THREE.MeshBasicMaterial({ color: new THREE.Color(hexNum(live.ramp.read(basePalette()))).multiplyScalar(0.8) }));
+        addRemap(m, { value: live.ramp.remap });
+        return m;
+      }
+      const l = role === 'shades' ? (!close && looks.lens ? looks.lens : SHADES) : looks[role] ?? (role === 'metal' ? METAL : SHADES);
+      if (role === 'lid' || role === 'lid2') {
+        let c = l.color;
+        if (spec.paintHue !== undefined) {
+          const o = { h: 0, s: 0, l: 0 };
+          new THREE.Color(c).getHSL(o);
+          c = hsl(spec.paintHue, o.s * 0.35, o.l);
+        }
+        return tinted(std(c, l.metalness, l.roughness), painted);
+      }
+      const m = std(l.color, l.metalness, l.roughness);
+      if (role === 'accent') {
+        m.emissive.setHex(l.color);
+        m.emissiveIntensity = 0.2;
+      }
+      return m;
+    });
+  };
+
   const bare = !spec.hostile && chance(hr, 0.45);
+  const fancy = bare || spec.hostile ? null : helmetFor(seed);
+  let openFace = false;
   if (bare) {
     const skin = std(pick(hr, SKIN), 0, 0.65);
-    onHead(ball(R * 0.97, skin, 1.05, 1.08, 0.92));
+    onHead(ball(HEAD_RADIUS, skin, ...HEAD_STRETCH));
     for (const side of [-1, 1]) onHead(ball(0.03, skin, 0.6, 1, 0.5), -0.01, -0.01, side * R * 0.9);
-    // Something across the eyes: you would not ride at this speed without it.
-    if (chance(hr, 0.6)) goggleStrap();
+    // This draw once chose a goggle strap; it is still made, so each seed keeps the haircut it had. The face gear is below.
+    chance(hr, 0.6);
     const bright = chance(hr, 0.7);
     const hair = hairMat(bright);
     const cap = () => onHead(ball(R * 1.0, hair, 1.06, 1.02, 0.96), -0.025, 0.03, 0);
@@ -1181,10 +1236,20 @@ export function buildBike(spec: BikeSpec): Bike {
       streamers(hair, 1, range(hr, 0.25, 0.4), 0.035);
     }
     // 'shaved' is just the bare scalp.
+    // Face gear over the eyes and the mouth (no bare faces: Ed, 2026-12-06), riding with the head on the neck.
+    const gear = faceGearFor(seed);
+    const parts = buildFaceGear(gear, track);
+    dressParts(parts, gear.looks, gear.glow, close, hair);
+    onHead(parts);
+  } else if (fancy) {
+    // One of the newer helmets: samurai, Spartan, dome, insect, mech, riot (Ed, 2026-12-06).
+    const parts = buildHelmet(fancy, track);
+    dressParts(parts, fancy.looks, fancy.glow, close);
+    onHead(parts);
   } else {
     const lid = spec.hostile ? helmet : tinted(std(lidColour(range(hr, 0, 1), range(hr, 0.3, 0.9), range(hr, 0.18, 0.5)), range(hr, 0.2, 0.7), range(hr, 0.15, 0.4)), painted);
     const flash = spec.hostile ? neon : tinted(glow(pick(hr, PUNK), 1.6), painted);
-    const style = pick(hr, ['full', 'full', 'striped', 'crested', 'spiked', 'horned', 'brimmed', 'finned', 'open']);
+    const style = pick(hr, ['full', 'striped', 'crested', 'spiked', 'horned', 'brimmed', 'finned', 'open']);
     const shell = onHead(ball(R, lid, 1.12, 1, 0.95));
     const visor = (mat: THREE.Material) => {
       const m = new THREE.Mesh(track(new THREE.SphereGeometry(R + 0.002, 12, 8, -0.9, 1.8, 1.1, 0.75)), mat);
@@ -1200,8 +1265,9 @@ export function buildBike(spec: BikeSpec): Bike {
       onHead(rim, -0.01, -0.045, 0);
       goggleStrap();
     } else if (style === 'open') {
-      onHead(ball(R * 0.9, std(pick(hr, SKIN), 0, 0.65)), 0.03, -0.03, 0);
-      goggleStrap();
+      // An open-face helmet: the face under it wears face gear too (no visible eyes or mouths).
+      onHead(ball(HEAD_RADIUS * 0.9, std(pick(hr, SKIN), 0, 0.65), ...HEAD_STRETCH), 0.03, -0.03, 0);
+      openFace = true;
     } else visor(chance(hr, 0.3) ? tinted(glow(pick(hr, PUNK), 0.5), painted) : std(0x05060a, 0.9, 0.1));
     if (style === 'striped' || chance(hr, 0.25)) {
       // A stripe right over the crown, front to back.
@@ -1218,11 +1284,26 @@ export function buildBike(spec: BikeSpec): Bike {
       onHead(fin, -0.1, 0.15, 0);
     }
   }
+  if (openFace) {
+    const gear = faceGearFor(seed);
+    const parts = buildFaceGear(gear, track);
+    parts.scale.setScalar(0.9);
+    dressParts(parts, gear.looks, gear.glow, close);
+    onHead(parts, 0.03, -0.03, 0);
+  }
   // Whatever was made for this head is freed when the head is next changed.
   headStuff = disposables.splice(mark);
   headBatch?.rebuild(meshesUnder(headGroup));
   // A new head on a recoloured bike takes the same colours.
   if (currentRemap) applyRemap();
+  };
+  const setHead = (seed: number, close = false) => {
+    const key = `${seed}/${close}`;
+    if (key === headKey) return;
+    headKey = key;
+    // Quietly: three.js draws on Math.random for every object's id, and a head (made or changed) must
+    // not move what a seeded run draws.
+    quietly(() => buildHead(seed, close));
   };
   setHead(Math.floor(Math.random() * 1e9));
   // Each arm swings from its shoulder. [left, right] as seen from behind.
@@ -1369,6 +1450,7 @@ export function buildBike(spec: BikeSpec): Bike {
     setAssembly,
     setPose,
     setHead,
+    faceAnchor,
     pipeTip: toBikeSpace(pipeEnd),
     group,
     wheels: [rearWheel, frontWheel],

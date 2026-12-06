@@ -308,6 +308,10 @@ export class PauseScene {
     // The widest row is laid out when the screen's shape is known (layout); build the riders now.
     for (const rider of poseFormation(peak, 99)) {
       const bike = bikeForPrime(rider.prime);
+      // A head for each rider, in full close-up detail (every part in its own colours, the face gear): the
+      // pause screen is close enough to see it. In play the folded version is kept. Chosen from the prime and
+      // the rider's place, so the same peak always poses the same faces.
+      bike.setHead(rider.prime * 7919 + this.posed.length * 104729, true);
       // Reflections from this renderer's own copy of the city the bikes reflect.
       const gameEnv = bikeEnvironment();
       bike.group.traverse((o) => {

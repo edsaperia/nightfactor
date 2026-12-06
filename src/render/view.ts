@@ -910,7 +910,7 @@ export class View {
         // (It goes off right in front of the camera, nearer than any smash, so it is smaller than a smash's.)
         this.bursts.spawn(x, 1.5, state.dist, WRECKAGE, 8, 0.6, { core: 0.5 });
         this.bursts.spawn(x, 2.5, state.dist, WRECKAGE, 4.5, 0.8, { tall: 3, core: 0.45 });
-        this.bursts.ring(x, state.dist, WRECKAGE, 14, 0.8);
+        // No ring of light across the road at the crash (Ed, 2026-12-06).
         this.bursts.debris(x, 1.0, state.dist, WRECKAGE, 50, state.speed * 0.7, 0.2);
       } else if (e.type === 'respawn') {
         // One long run: a new 2 rides in and leaps over the wreck (its slot is made in the next frame).
@@ -1037,7 +1037,8 @@ export class View {
     if (!taken) return;
     // Thrown away from the middle of your formation.
     const side = taken.x >= this.laneToX(state.leadX + state.facing * (state.factors.length - 1) * 0.5) ? 1 : -1;
-    this.wrecks.add(taken.bike, taken.x, taken.y, o.d, speed, side);
+    // (Its height above the road under it: it was drawn on the road, which may be a side road's ramp.)
+    this.wrecks.add(taken.bike, taken.x, taken.y - this.lift(o.d), o.d, speed, side);
   }
 
   /** Turn one bike of a pack into a sliding wreck. */
@@ -1050,7 +1051,9 @@ export class View {
     if (rider.old) this.putBike(rider.old);
     this.dropTrail(rider.trail);
     // The model is the wreck's now: a fresh one is built if that prime comes back.
-    this.wrecks.add(bike, slot.x + rider.ox, 0, state.dist - rider.oz, state.speed, side);
+    // It goes over from wherever it was: on the road, in the air over a ramp, or falling off a broken deck.
+    const d = state.dist - rider.oz;
+    this.wrecks.add(bike, slot.x + rider.ox, slot.air - this.lift(d), d, state.speed, side);
   }
 
   /** Turn every bike in a lane into sliding wrecks. */
