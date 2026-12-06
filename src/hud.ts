@@ -1,13 +1,33 @@
-/** On-screen readouts. Plain DOM, driven by state and events. */
+/** On-screen readouts. Plain DOM, driven by state and events; the dial is a small canvas (src/dial.ts). */
+import * as THREE from 'three';
 import type { SimEvent, SimState } from './sim/sim';
+import { live } from './render/colors';
+import { Dial } from './dial';
+
+/** Where the row of bikes is on the screen (View.row): shares of the screen from the top and the left. */
+export interface RowOnScreen {
+  y: number;
+  bottom: number;
+  left: number;
+  alive: boolean;
+}
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 export class Hud {
-  /** top left: the number you are on now, then the highest reached this run */
-  private number = el('score').querySelector<HTMLElement>('.now')!;
-  private peak = el('score').querySelector<HTMLElement>('.peak')!;
-  private label = el('score').firstChild as Text;
+  /** top left: the score, the highest number reached this run */
+  private peak = el('score').querySelector<HTMLElement>('.now')!;
+  /** bottom left, at the bikes' height: the number you are on now, in the dial, and the speed round it */
+  private dialBox = el('dial');
+  private dial = new Dial(this.dialBox.querySelector('canvas')!);
+  private dialX = NaN;
+  private dialY = NaN;
+  private dialShownX = NaN;
+  private dialShownY = NaN;
+  private dialSize = 0;
+  private tucked = false;
+  private lastDialAt = 0;
+  private accent = { r: 0, g: 0, b: 0 };
   private mute = el<HTMLButtonElement>('mute');
   private pauseButton = el<HTMLButtonElement>('pause');
   private pausedCard = el('paused');
@@ -51,15 +71,10 @@ export class Hud {
     }
   }
 
-  /** The tutorial shows only the number you are on; the best-so-far appears with the game proper. */
-  showPeak(on: boolean): void {
-    this.peak.style.display = on ? '' : 'none';
-    this.label.textContent = on ? 'Score / peak' : 'Score';
-  }
-
-  /** A slow glow on the score in the top left, for the tutorial's first card. */
+  /** A slow glow on the score in the top left and on the dial, for the tutorial's first card. */
   highlightScore(on: boolean): void {
     el('score').classList.toggle('glow', on);
+    this.dialBox.classList.toggle('glow', on);
   }
 
   /** Show or take away the paused card (and switch the pause button to a play triangle). */
@@ -152,16 +167,58 @@ export class Hud {
       this.lastDist = d;
     }
     if (state.peak !== this.lastScore) {
-      this.peak.textContent = ` / ${state.peak}`;
+      this.peak.textContent = String(state.peak);
+      if (this.lastScore >= 0 && state.peak > this.lastScore) this.pulse(this.peak);
       this.lastScore = state.peak;
     }
     if (state.score !== this.lastNumber) {
-      this.number.textContent = String(state.score);
-      if (this.lastNumber >= 0) {
-        this.number.classList.add('pulse');
-        requestAnimationFrame(() => requestAnimationFrame(() => this.number.classList.remove('pulse')));
-      }
+      if (this.lastNumber >= 0) this.pulse(this.dialBox);
       this.lastNumber = state.score;
     }
+    this.dialBox.classList.toggle('down', !state.alive);
+  }
+
+  private pulse(target: HTMLElement): void {
+    target.classList.add('pulse');
+    requestAnimationFrame(() => requestAnimationFrame(() => target.classList.remove('pulse')));
+  }
+
+  /**
+   * The dial: its number, its lit ticks, and where it sits. On a wide screen it sits at the height of
+   * the row of bikes, so its "=" leads into them; if the leftmost bike would come within reach of
+   * it, or on a tall narrow screen (a phone held upright, where the bikes span the width), it is
+   * smaller and tucked just below the row instead. It eases to its place, so shake and bumps don't
+   * jog it.
+   */
+  placeDial(state: SimState, row: RowOnScreen): void {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const narrow = w < h * 0.8;
+    const size = Math.round(narrow ? THREE.MathUtils.clamp(w * 0.28, 92, 128) : THREE.MathUtils.clamp(h * 0.24, 112, 184));
+    const margin = narrow ? 10 : 16;
+    if (row.alive) {
+      // Tuck below the row when the leftmost bike is near the dial (with a little hysteresis).
+      const reach = margin + size + (this.tucked ? 24 : 8);
+      this.tucked = narrow || row.left * w < reach;
+      const y = this.tucked ? row.bottom * h + size * 0.5 + 2 : row.y * h;
+      const ty = THREE.MathUtils.clamp(y, size * 0.5 + 60, h - size * 0.5 - 8) - size * 0.5;
+      const now = performance.now();
+      const dt = Math.min(0.1, (now - this.lastDialAt) / 1000);
+      this.lastDialAt = now;
+      if (Number.isNaN(this.dialY) || size !== this.dialSize) this.dialY = ty;
+      else this.dialY += (ty - this.dialY) * Math.min(1, dt * 4);
+      this.dialX = margin;
+      this.dialSize = size;
+    }
+    if (Number.isNaN(this.dialY)) return;
+    const x = Math.round(this.dialX);
+    const y = Math.round(this.dialY);
+    if (x !== this.dialShownX || y !== this.dialShownY) {
+      this.dialBox.style.transform = `translate3d(${x}px,${y}px,0)`;
+      this.dialShownX = x;
+      this.dialShownY = y;
+    }
+    live.accent.color.getRGB(this.accent, THREE.SRGBColorSpace);
+    this.dial.update(state.score, state.speed, this.accent.r, this.accent.g, this.accent.b, this.dialSize);
   }
 }

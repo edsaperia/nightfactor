@@ -17,7 +17,7 @@ export interface TutorialHud {
 }
 
 export type TutorialStage =
-  | 'goal' // what the game is for, with the score lit up
+  | 'goal' // what the game is for, with the score and the dial lit up
   | 'steer' // change lanes
   | 'up' // up to 4
   | 'powers' // 4 = 2²: the number of riders is the power
@@ -53,7 +53,7 @@ const DOWN = TOUCH ? 'Swipe <b>down</b>' : 'Press the <b>down</b> arrow';
 const SWIPE = TOUCH ? 'swipe' : 'press up or down';
 
 const CARDS = {
-  goal: 'You ride a number<br>Make it as <b>big</b> as you can<br>Your <b>score</b> is the highest you reach',
+  goal: 'You ride the number in the <b>dial</b><br>Make it as <b>big</b> as you can<br>Your <b>score</b>, top left,<br>is the highest you reach',
   steer: TOUCH ? 'Swipe <b>left</b> and <b>right</b><br>to change lanes' : 'Press the <b>left</b> and <b>right</b><br>arrows to change lanes',
   powers: '4 = 2 × 2 = 2²<br>Two riders on 2<br>The number of riders is the <b>power</b>',
   hit: 'Ride into the <b>2</b>',

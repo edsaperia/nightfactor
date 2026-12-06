@@ -171,7 +171,6 @@ let tutorial: Tutorial | null = null;
 function beginRun(announce: boolean): void {
   mode = 'play';
   tutorial = null;
-  hud.showPeak(true);
   // The first obstacles appear out of the haze, well ahead.
   state.nextRowD = state.dist + 250;
   state.nextForkD = state.dist + tuning.firstForkDist;
@@ -185,7 +184,6 @@ function leaveTitle(withTutorial: boolean): void {
   hud.hideTitle();
   if (withTutorial) {
     mode = 'tutorial';
-    hud.showPeak(false);
     tutorial = new Tutorial(hud, state, tuning);
   } else beginRun(true);
 }
@@ -347,6 +345,7 @@ function frame(now: number): void {
   // The palette drifts with play (a pinned palette stays put).
   drift.advance(gameDt, palettePinned ? 0 : look.paletteDrift, look.paletteStep);
   view.render(state, acc / STEP, gameDt);
+  hud.placeDial(state, view.row);
   requestAnimationFrame(frame);
 }
 
@@ -432,6 +431,9 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'driftSpeed', 0, 4, 0.1);
   looks.add(look, 'staggerSpread', 0, 0.25, 0.005).name('stagger spread (s)');
   looks.add(look, 'staggerEase', 5, 80, 1).name('stagger ease (spring)');
+  looks.add(look, 'timesPerRider', 0, 1, 1).name('times signs: 1 every rider, 0 lanes only');
+  looks.add(look, 'timesSize', 0.1, 1, 0.02).name('times sign size (m)');
+  looks.add(look, 'timesGlow', 0, 3, 0.05).name('times sign glow');
   looks.add(look, 'uneven', 0, 1.5, 0.05);
   looks.add(look, 'hazard', 0, 1, 0.05).name('hazard (obstacles stand out)');
   looks.add(look, 'rampRunup', 0, 1, 0.05).name('ramp run-up (chevrons)');

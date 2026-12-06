@@ -30,17 +30,24 @@
       #score b { font-size: 46px; line-height: 1.05; white-space: nowrap; }
       #score .now { display: inline-block; transition: transform 0.18s ease-out; transform-origin: left center; }
       #score .now.pulse { transform: scale(1.25); transition: none; }
-      #score .peak { font-size: 24px; opacity: 0.7; }
+      /* The dial (src/dial.ts): bottom left, at the height of the bikes; src/hud.ts places it. A ring of
+         ticks and the number you are on, with no background of its own. */
+      #dial { position: absolute; left: 0; top: 0; will-change: transform; transition: opacity 0.6s; }
+      #dial canvas { display: block; transition: transform 0.18s ease-out, filter 0.18s ease-out; }
+      #dial.pulse canvas { transform: scale(1.07); filter: brightness(1.5); transition: none; }
+      #dial.down { opacity: 0; }
+      #hud.titled #dial { opacity: 0; }
+      #dial.glow canvas { animation: dial-glow 1.6s ease-in-out infinite; }
+      @keyframes dial-glow { 0%, 100% { filter: none; } 50% { filter: brightness(1.6) drop-shadow(0 0 10px rgba(255, 225, 77, 0.8)); } }
       /* The tutorial's first card points at the score with a slow glow. */
       #score.glow b { animation: score-glow 1.6s ease-in-out infinite; }
       @keyframes score-glow {
         0%, 100% { text-shadow: 0 0 8px rgba(0, 220, 255, 0.8); color: #fff; }
         50% { text-shadow: 0 0 18px #ffe14d, 0 0 36px rgba(255, 225, 77, 0.75); color: #ffe14d; }
       }
-      /* Zen Dots is wide: on a phone the peak goes under the score, and the numbers size to the screen. */
+      /* Zen Dots is wide: on a phone the numbers size to the screen. */
       @media (max-width: 560px) {
         #score b { font-size: clamp(30px, 11vw, 46px); }
-        #score .peak { display: block; font-size: clamp(16px, 5vw, 24px); }
         #dist b { font-size: clamp(16px, 5.4vw, 24px); }
       }
       #mute {
@@ -187,7 +194,8 @@
     <div id="letterbox" style="display: none"><i></i><i></i></div>
     <div id="hud" class="titled">
       <div id="flash"></div>
-      <div id="score" class="readout">Score / peak<b><span class="now">2</span><span class="peak"> / 2</span></b></div>
+      <div id="score" class="readout">Score<b><span class="now">2</span></b></div>
+      <div id="dial" aria-hidden="true"><canvas width="1" height="1"></canvas></div>
       <div id="dist" class="readout">Distance<b>0 m</b></div>
       <button id="mute" type="button" aria-label="Sound on or off">&#9835;</button>
       <button id="pause" type="button" aria-label="Pause or resume"></button>
