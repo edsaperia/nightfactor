@@ -2,7 +2,7 @@
 
 A lane-runner where you ride a whole number and your bikes are its prime factors. Your score is the highest number you reach in a run.
 
-- You start on 2. Swipe up for +1, down for -1 (one change every 0.5 s). Top left shows the number you are on, then the highest you have reached this run ("score / peak").
+- You start on 2. Swipe up for +1, down for -1 (one change every 0.5 s). The screen reads as an equation: the number you are on sits in the dial, bottom left, followed by "=", and your bikes, with a "×" between each two lanes, are its prime factors (360 = 5 × 3² × 2³). Top left is your score, the highest number reached this run (see *The equation on the screen*).
 - The pace is unhurried, so there is time to think (Ed, 2026-12-05): you set off at 28 m/s and build to 65 m/s over about a minute, a lane change takes 0.18 s, and rows of obstacles come about 1.8 s apart.
 - You ride one bike per different prime in your score, side by side, one lane each: 7 is one bike, 10 is a 5 and a 2, 30 is 5-3-2. Bigger primes are grander bikes.
 - A prime's power is armour: 9 is a 3-bike that can take two hits.
@@ -96,6 +96,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   walls.ts       smash walls: the striped panels, light strip, lamp posts and road light behind each lane's part
   runup.ts       the ramp run-up: the chevrons painted along a ramp's lane for the 2.5 s before it, at least 100 m (one draw each, painted in its shader)
   runupPattern.ts  how long the run-up is, where its chevrons fall and how bright they are (pure functions, tested)
+  times.ts       the times signs: the glowing "×" between neighbouring riders (one instanced draw)
   bursts.ts      flashes, shockwave rings, debris
   trail.ts       tail-light streaks
   wrecks.ts      wipeouts: destroyed bikes going down and sliding
@@ -106,9 +107,11 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
 src/audio/     Sound, driven by the same events.
   music.ts       the soundtrack, synthesised live (no audio files)
   sfx.ts         smashes, hits, score blips
-src/hud.ts     Distance, speed, banners.
+src/hud.ts     The score (the peak), distance, banners; places the dial at the bikes' height.
+src/dial.ts    The dial: speed ticks, the number you are on in segment digits, and "=".
 src/main.ts    Wires it together.
-scripts/       bench.cjs, the performance benchmark; pixdiff.cjs, which compares two frames pixel by pixel.
+scripts/       bench.cjs, the performance benchmark; pixdiff.cjs, which compares two frames pixel by pixel;
+               equation-frames.cjs, frames of the dial and the times signs.
 test/          Rules tests (factorising, formations, smashing, armour, jump ramps, smash walls, determinism), the road height and the broken decks
                (which become drops, the fall, nothing met in the air over 40 seeded runs), the ramp run-up's pattern,
                the palettes (prime scales, hazard colours), the palette drift, the hazard edge strips and the zeta range
@@ -149,13 +152,22 @@ A palette's primes are an ordered scale: each prime from 2 to 37 is brighter or 
 
 `?palette=<id>` (ink, steel, jade, dusk, acid, moon, lantern) or the debug panel's `palette` pins one, which also stops the automatic choice and the drift.
 
+## The equation on the screen
+
+The screen reads as an equation along the row of bikes (Ed, 2026-12-06): at 360 with bikes 5, 3, 3, 2, 2, 2 it says **360 = 5 × 3 × 3 × 2 × 2 × 2**, that is 360 = 5 × 3² × 2³.
+
+- **Score**, top left: the highest number reached this run (the peak). It pulses when it rises. Distance stays top right.
+- **The dial**, fixed in the bottom left corner (`src/dial.ts`, sized by `src/hud.ts`; Ed, 2026-12-06): a half ring of tick marks from 8 o'clock over the top to 2 o'clock, with no background or panel. The ticks **count the number you are on**, one tick per 2, every fifth longer, lit from 8 o'clock with the leading one white-hot: **one time round is 60**, and past it the ticks start again from 8 o'clock in a deeper colour, over the last lap's (shown dimmer). So 30 is half way round the first lap, 58 nearly all of it, 61 the second lap's first tick, and 360 the seventh lap's; each lap is a deeper shade of the accent, closing on a limit so the deepest still shows. Inside is the number you are on in slanted seven-segment digits, with faint ghost segments behind the lit ones, followed by an **equals sign** in the same style. Up to three digits sit inside the ring; a longer number runs out of the ring's open side to the right, toward the bikes, and shrinks only if it would reach the pause and sound buttons (a bot reaches millions). It is drawn in the palette's accent colour (the jump ramps' colour), the laps as deeper shades of it, and follows the palette drift; it pulses when the number changes and fades out at a wipeout. It is a small canvas at the screen's pixel ratio, redrawn only when the number or the colour changes, and smaller on a phone. It does not show the speed.
+- **The times signs** (`src/render/times.ts`): a small glowing "×" floats between each two neighbouring lanes, half way across at about the height of the bikes, so a pack reads as one factor (Ed, 2026-12-06: between lanes, not every bike): at 360 the row reads 5 × 3² × 2³, the jackets carrying the powers. It moves with the formation (the stagger, the drift; a bike riding up from behind fades its signs in), jumps with jumping bikes, never covers a jacket number, is drawn in the palette's accent and follows the drift. It glows on its own and stays clear of the lens: like the floating numbers it cuts the frame's alpha, so no depth blur or flare falls on it, and it is left out of the wet-road reflection. All the signs are one draw call. A jumped bike (a 6 from a 5) keeps its signs: the score is still the product of the bikes, 36 = 6 × 3 × 2. They replace the beams of light that used to join the bikes. In the debug panel's Look folder, *times signs* (`look.timesPerRider`) at 1 puts one between every two riders instead, packs included (5 × 3 × 3 × 2 × 2 × 2), and *times sign size* and *glow* (`look.timesSize`, `look.timesGlow`; 0 hides them) tune them.
+- `node scripts/equation-frames.cjs` saves frames of all this under the bench's deterministic harness (scores 30, 48, 58, 360 and 1081080, a lane change, three palettes, a jump, the pause card, the tutorial).
+
 ## Reading the numbers
 
 Each of your riders wears their prime on the back of their jacket. A power is a pack: 8 = 2³ rides as three 2s in one lane, two abreast with the third behind, and a hit takes one of them out. Enemy riders wear their number too, and also show it as a hologram overhead, like every other obstacle.
 
 ## Title screen and tutorial
 
-The title card offers **Play** (Enter) and **Tutorial** (T). The tutorial (`src/tutorial.ts`) keeps the road clear and asks for one thing at a time, waiting until each is done: it opens with the goal (make the number as big as you can; the score is the highest you reach) while the score glows in the top left; then change lanes; go up to 4 (two riders on 2: the number of riders is the power); go up to 6 (a prime per lane); go up to 12 (two riders on 2, one on 3). It then sends a single 2 at the 2s (following their lane while it is far off, and sending another if it is missed) and explains the hit: 12 ÷ 2 = 6, the 2's power drops from 2 to 1. Then down to 5 and a row of 2s and 3s to smash, and a jump ramp in the bike's lane (another if it is missed), after which the bike rides as a 6 until the player swipes to re-form. Whenever the player has gone past the number asked for, the card steers them back. Last come the warning (the same number or bigger costs a rider; reach 1 and you are out), "Good luck!", and the same ride carries on as the game. The tutorial only places things on the road and reads the simulation's state and events; `test/tutorial.test.ts` walks every stage on a real simulation. `?tutorial` in the address starts it directly. On a touch screen the cards and the opening hint say "swipe"; with a keyboard they name the arrow keys, in words.
+The title card offers **Play** (Enter) and **Tutorial** (T). The tutorial (`src/tutorial.ts`) keeps the road clear and asks for one thing at a time, waiting until each is done: it opens with the goal (you ride the number in the dial; make it as big as you can; your score, top left, is the highest you reach) while the score and the dial glow; then change lanes; go up to 4 (two riders on 2: the number of riders is the power); go up to 6 (a prime per lane); go up to 12 (two riders on 2, one on 3). It then sends a single 2 at the 2s (following their lane while it is far off, and sending another if it is missed) and explains the hit: 12 ÷ 2 = 6, the 2's power drops from 2 to 1. Then down to 5 and a row of 2s and 3s to smash, and a jump ramp in the bike's lane (another if it is missed), after which the bike rides as a 6 until the player swipes to re-form. Whenever the player has gone past the number asked for, the card steers them back. Last come the warning (the same number or bigger costs a rider; reach 1 and you are out), "Good luck!", and the same ride carries on as the game. The tutorial only places things on the road and reads the simulation's state and events; `test/tutorial.test.ts` walks every stage on a real simulation. `?tutorial` in the address starts it directly. On a touch screen the cards and the opening hint say "swipe"; with a keyboard they name the arrow keys, in words.
 
 ## Riders
 
