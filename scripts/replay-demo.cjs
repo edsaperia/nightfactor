@@ -5,7 +5,7 @@
  * then open ?replay=CODE in a fresh page (on a desktop and on a phone) and wait for it to pause by itself.
  * Saves the pause screens and prints whether the replayed state matches. Under the bench's fixed clock.
  *
- *   node scripts/replay-demo.cjs [--dist DIR] [--out DIR]
+ *   node scripts/replay-demo.cjs [--dist DIR] [--out DIR] [--replay '?replay=CODE']  (--replay: skip the playing, only replay)
  */
 'use strict';
 const { chromium } = require('playwright');
@@ -29,13 +29,16 @@ async function open(browser, port, size, query) {
 async function main() {
   const a = process.argv.slice(2);
   const opt = { out: 'replay-out' };
-  for (let i = 0; i < a.length; i++) if (a[i] === '--dist') opt.dist = a[++i]; else if (a[i] === '--out') opt.out = a[++i];
+  for (let i = 0; i < a.length; i++) if (a[i] === '--dist') opt.dist = a[++i]; else if (a[i] === '--out') opt.out = a[++i]; else if (a[i] === '--replay') opt.replay = a[++i];
   const dist = path.resolve(opt.dist || build());
   fs.mkdirSync(opt.out, { recursive: true });
   const server = await serve(dist);
   const port = server.address().port;
   const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   try {
+    let query = opt.replay;
+    let firstLines = null;
+    if (!query) {
     // 1. Play from the title card: a while on the title, then Play, then a bot at its own fixed times.
     const page = await open(browser, port, 'small', '');
     await page.evaluate(() => window.__bench.step(90));
@@ -69,10 +72,11 @@ async function main() {
     await page.screenshot({ path: path.join(opt.out, 'played-desktop.png') });
     console.log(`played: ${forks} forks taken\n${where}\n`);
     if (!url.includes('?replay=')) throw new Error(`no replay: ${url}`);
-    const query = url.slice(url.indexOf('?'));
+    query = url.slice(url.indexOf('?'));
     fs.writeFileSync(path.join(opt.out, 'replay-address.txt'), `${query}\n`);
-    const firstLines = where.split('\n').slice(0, 3).join('\n');
+    firstLines = where.split('\n').slice(0, 3).join('\n');
     await page.close();
+    }
 
     // 2. The replay, on a desktop and on a phone: it plays on its own and pauses at the same step.
     for (const size of ['desktop', 'phone']) {
@@ -87,6 +91,7 @@ async function main() {
       await p.evaluate(() => window.__bench.step(40));
       const again = await p.evaluate(() => document.querySelector('#paused .debug').textContent);
       await p.screenshot({ path: path.join(opt.out, `replayed-${size}.png`) });
+      firstLines ??= again.split('\n').slice(0, 3).join('\n');
       const same = again.split('\n').slice(0, 3).join('\n') === firstLines;
       console.log(`replayed on ${size}: paused ${paused}; the run, road and things ahead ${same ? 'are the same' : 'DIFFER'}`);
       console.log(again.split('\n').filter((l) => l.startsWith('replay')).join('\n'));

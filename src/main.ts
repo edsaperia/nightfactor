@@ -538,7 +538,7 @@ function gpu(): string {
     const gl = view.renderer.getContext();
     const info = gl.getExtension('WEBGL_debug_renderer_info');
     const name = String(info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
-    gpuName = name.replace(/^ANGLE \((.*)\)$/, '$1').replace(/\s*\(0x[0-9a-f]+\)/gi, '').replace(/Direct3D11.*$/, '').slice(0, 48);
+    gpuName = name.replace(/^ANGLE \((.*)\)$/, '$1').replace(/\s*\(0x[0-9a-f]+\)/gi, '').replace(/Direct3D11.*$/, '').replace(/^Google, /, '').slice(0, 44);
   } catch {
     gpuName = '?';
   }

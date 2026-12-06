@@ -125,13 +125,15 @@ function aheadLine(s: SimState): string {
     .map((o) => {
       const two = o.pair !== undefined;
       const cls = classForLevel(o.level);
-      let kind: string = o.kind;
-      if (o.kind === 'rider') kind = 'rider';
-      else if (o.wall !== undefined) kind = `wall ${o.wall}`;
-      else if (cls === 'huge' && !two) kind = hugeKind(o.level);
-      else kind = pickVariant(o.level, o.id, two ? 2 : 1)?.variant.id ?? o.kind;
       const lane = two ? `lanes ${o.lane}–${o.pairLane}` : `lane ${Math.round(o.lane * 10) / 10}`;
-      return `${m(o.d - s.dist)} ${lane} ${o.level} ${cls} ${kind} #${o.id}`;
+      let what: string;
+      if (o.kind === 'rider') what = `rider ${o.level}`;
+      else if (o.wall !== undefined) what = `wall #${o.wall} of ${o.level}`;
+      else {
+        const kind = cls === 'huge' && !two ? hugeKind(o.level) : pickVariant(o.level, o.id, two ? 2 : 1)?.variant.id ?? o.kind;
+        what = `${o.level} ${cls}${kind === cls ? '' : ` ${kind}`}`;
+      }
+      return `${m(o.d - s.dist)} ${lane} ${what} #${o.id}`;
     });
   const ramp = s.ramps.find((r) => r.d > s.dist);
   if (ramp) ahead.push(`ramp ${m(ramp.d - s.dist)} lane ${ramp.lane}`);
