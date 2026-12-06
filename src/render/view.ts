@@ -27,7 +27,7 @@ import { rideElevation } from './elevation';
 import { DROP, DropPlanner, farSide, laneJag, NO_DROPS, type DropPlan, type Drops } from './drops';
 import { BrokenDecks, type DropPlace } from './brokenDeck';
 import { joinDrift } from './world';
-import { MAX_TIMES, TIMES_HEIGHT, TimesSigns, timesPlaces, type TimesPlace, type TimesRider } from './times';
+import { MAX_TIMES, TimesSigns, timesPlaces, type TimesPlace, type TimesRider } from './times';
 import { CameraDirector, cinematic } from './director';
 
 export const look = {
@@ -396,13 +396,6 @@ export class View {
   private timesRiders: TimesRider[] = Array.from({ length: MAX_TIMES + 1 }, () => ({ x: 0, y: 0, z: 0, w: 0, lane: 0 }));
   private timesSorted: TimesRider[] = [];
   private timesOut: TimesPlace[] = Array.from({ length: MAX_TIMES }, () => ({ x: 0, y: 0, z: 0, w: 0 }));
-  /**
-   * Where the row of bikes is on the screen last frame, for the dial (src/dial.ts), as shares of the
-   * canvas: the height of the times signs, the bottom of the nearest wheels, and the left edge of
-   * the leftmost bike (0..1, from the top and from the left). `alive` is false with no bikes.
-   */
-  readonly row = { y: 0.75, bottom: 0.82, left: 0.4, alive: false };
-  private rowP = new THREE.Vector3();
   /** the sky light and ground bounce, in the palette's colours */
   private hemi = new THREE.HemisphereLight(0x5a58b8, 0x1a0e18, 1.5);
   /** the live colours the bikes were last painted in (see liveColorVersion) */
@@ -1220,15 +1213,11 @@ export class View {
   }
 
   /**
-   * The times signs between the riders, once the camera is placed (they face it), and where the row
-   * of bikes lands on the screen for the dial. Nothing is allocated.
+   * The times signs between the riders, once the camera is placed (they face it). Nothing is allocated.
    */
   private placeTimes(alive: boolean): void {
     const riders = this.timesRiders;
     let count = 0;
-    let leftX = Infinity;
-    let leftY = 0;
-    let nearZ = -Infinity;
     for (let i = 0; i < this.slots.length; i++) {
       const slot = this.slots[i];
       const root = slot.root.position;
@@ -1253,11 +1242,6 @@ export class View {
           r.w = Math.min(slot.pop, rider.pop);
           r.lane = i;
         }
-        if (x < leftX) {
-          leftX = x;
-          leftY = root.y;
-        }
-        nearZ = Math.max(nearZ, root.z + at.z);
       }
     }
     const sorted = this.timesSorted;
@@ -1266,18 +1250,6 @@ export class View {
     const n = alive && look.timesGlow > 0 ? timesPlaces(sorted, count, this.timesOut) : 0;
     if (n > 0) this.times.update(this.timesOut, n, this.camera, live.accent.color, look.timesGlow, look.timesSize);
     else this.times.hide();
-
-    // The row on the screen: the signs' height at the front, the nearest wheels, the leftmost bike's edge.
-    const row = this.row;
-    row.alive = alive && count > 0 && Number.isFinite(leftX);
-    if (!row.alive) return;
-    this.camera.updateMatrixWorld();
-    const p = this.rowP.set(leftX, leftY + TIMES_HEIGHT, 0).project(this.camera);
-    row.y = 0.5 - p.y * 0.5;
-    p.set(leftX - 0.55, leftY + 0.4, 0).project(this.camera);
-    row.left = 0.5 + p.x * 0.5;
-    p.set(leftX, leftY, nearZ + 1.2).project(this.camera);
-    row.bottom = 0.5 - p.y * 0.5;
   }
 
   /**

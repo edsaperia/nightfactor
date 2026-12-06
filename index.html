@@ -30,9 +30,10 @@
       #score b { font-size: 46px; line-height: 1.05; white-space: nowrap; }
       #score .now { display: inline-block; transition: transform 0.18s ease-out; transform-origin: left center; }
       #score .now.pulse { transform: scale(1.25); transition: none; }
-      /* The dial (src/dial.ts): bottom left, at the height of the bikes; src/hud.ts places it. A ring of
-         ticks and the number you are on, with no background of its own. */
-      #dial { position: absolute; left: 0; top: 0; will-change: transform; transition: opacity 0.6s; }
+      /* The dial (src/dial.ts): fixed bottom left. A half ring of ticks and the number you are on, with no
+         background of its own; a long number runs out to the right. */
+      #dial { position: absolute; left: 6px; bottom: 6px; transition: opacity 0.6s; }
+      @media (max-width: 560px) { #dial { left: 2px; bottom: 4px; } }
       #dial canvas { display: block; transition: transform 0.18s ease-out, filter 0.18s ease-out; }
       #dial.pulse canvas { transform: scale(1.07); filter: brightness(1.5); transition: none; }
       #dial.down { opacity: 0; }

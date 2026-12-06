@@ -345,7 +345,7 @@ function frame(now: number): void {
   // The palette drifts with play (a pinned palette stays put).
   drift.advance(gameDt, palettePinned ? 0 : look.paletteDrift, look.paletteStep);
   view.render(state, acc / STEP, gameDt);
-  hud.placeDial(state, view.row);
+  hud.updateDial(state);
   requestAnimationFrame(frame);
 }
 

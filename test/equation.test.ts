@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DIAL_TICKS, DIAL_TOP_SPEED, DIGIT_SEGMENTS, digitFit, litTicks } from '../src/dial';
+import { DIAL_LAP, DIAL_TICKS, DIGIT_SEGMENTS, dialTicks, numberLayout } from '../src/dial';
 import { MAX_TIMES, TIMES_HEIGHT, timesPlaces, type TimesPlace, type TimesRider } from '../src/render/times';
 import { tuning } from '../src/sim/tuning';
 
@@ -7,15 +7,22 @@ const out = (): TimesPlace[] => Array.from({ length: MAX_TIMES }, () => ({ x: 0,
 const rider = (x: number, lane: number, z = 0, w = 1): TimesRider => ({ x, y: 0, z, w, lane });
 
 describe('the dial', () => {
-  it('lights ticks from the start of the arc up to the speed, never all of them in play', () => {
-    expect(litTicks(0)).toBe(0);
-    const slow = litTicks(tuning.startSpeed);
-    const fast = litTicks(tuning.maxSpeed);
-    expect(slow).toBeGreaterThan(DIAL_TICKS * 0.3);
-    expect(fast).toBeGreaterThan(slow + 10);
-    expect(fast).toBeLessThan(DIAL_TICKS);
-    expect(litTicks(DIAL_TOP_SPEED * 2)).toBe(DIAL_TICKS);
-    for (let v = 0; v < 80; v += 0.5) expect(litTicks(v + 0.5)).toBeGreaterThanOrEqual(litTicks(v));
+  it('goes round once every 60 km/h, two to four times in play', () => {
+    expect(dialTicks(0)).toEqual({ lap: 0, lit: 0 });
+    expect(dialTicks(DIAL_LAP / 3.6 / 2).lap).toBe(0);
+    const slow = dialTicks(tuning.startSpeed); // 101 km/h
+    const fast = dialTicks(tuning.maxSpeed); // 234 km/h
+    expect(slow.lap).toBe(1);
+    expect(fast.lap).toBe(3);
+    expect(fast.lit).toBeGreaterThan(DIAL_TICKS * 0.8);
+    // never all lit and never none: each lap starts again from the first tick
+    expect(dialTicks((DIAL_LAP * 2 + 0.5) / 3.6)).toEqual({ lap: 2, lit: 1 });
+    let was = { lap: 0, lit: 0 };
+    for (let v = 0.5; v < 80; v += 0.25) {
+      const now = dialTicks(v);
+      expect(now.lap * 100 + now.lit).toBeGreaterThanOrEqual(was.lap * 100 + was.lit);
+      was = now;
+    }
   });
 
   it('has the seven segments of every digit (8 lights them all, 1 two)', () => {
@@ -23,17 +30,23 @@ describe('the dial', () => {
     expect(DIGIT_SEGMENTS.map(count)).toEqual([6, 2, 5, 5, 4, 5, 6, 3, 7, 6]);
   });
 
-  it('fits any number and its "=" inside the ring, shrinking long ones', () => {
-    const r = 100;
-    let last = Infinity;
-    for (let digits = 1; digits <= 12; digits++) {
-      const fit = digitFit(digits, r);
-      expect(fit.line).toBeLessThanOrEqual(r * 1.42 + 1e-9);
-      expect(fit.width).toBeLessThanOrEqual(last);
-      last = fit.width;
+  it('keeps up to three digits inside the ring and runs longer numbers out to the right', () => {
+    const r = 60;
+    const pad = r * 0.12;
+    for (let d = 1; d <= 3; d++) {
+      const l = numberLayout(d, r, 1000);
+      expect(l.start).toBeGreaterThan(pad + r * 0.15);
+      expect(l.start + l.line).toBeLessThan(pad + r * 2);
     }
-    // a seven-digit number (a bot reaches millions) is still readable: digits a tenth of the ring across
-    expect(digitFit(7, r).width).toBeGreaterThan(r * 0.1);
+    const three = numberLayout(3, r, 1000);
+    const six = numberLayout(6, r, 1000);
+    expect(six.width).toBe(three.width);
+    expect(six.start).toBe(three.start);
+    expect(six.start + six.line).toBeGreaterThan(pad + r * 2);
+    // a bot's millions on a phone: shrinks just enough to stop short of the buttons
+    const phone = numberLayout(8, 45, 150);
+    expect(phone.start + phone.line).toBeLessThanOrEqual(150 + 1e-9);
+    expect(phone.width).toBeLessThan(numberLayout(3, 45, 150).width);
   });
 });
 
