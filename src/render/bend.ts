@@ -58,6 +58,25 @@ export function applyBend(shader: Shader): void {
   }
 }
 
+type Hook = (shader: never, renderer: never) => void;
+
+/**
+ * A material that sets its own `onBeforeCompile` replaces the default one that
+ * `installBend` puts on every material, and with it the bend: it would then be
+ * drawn on the straight road while the road curves away under it (far
+ * obstacles off to one side, sliding into their lane as they come near). Wrap
+ * such a hook in this to keep the bend. The hook's own text is kept as the
+ * program cache key, so materials that told their programs apart before still do.
+ */
+export function withBend<T extends Hook>(hook: T): T {
+  const wrapped = ((shader: never, renderer: never) => {
+    applyBend(shader as unknown as Shader);
+    hook(shader, renderer);
+  }) as T;
+  wrapped.toString = () => hook.toString();
+  return wrapped;
+}
+
 let installed = false;
 /** Make every material bend by default. Call once, before anything is drawn. */
 export function installBend(): void {
