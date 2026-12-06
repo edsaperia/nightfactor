@@ -8,7 +8,7 @@
  *
  * Prints a JSON summary: the timings of real loads (and the zero each ended at), then clean strips of
  * the curve alone, the game held back and "ready" given by hand: early (<out>/fast-<size>-NN.jpg, ends
- * at the first zero), late (slow-…, a later zero) and late without grid or axes (bare-…); then the real
+ * at the first zero) and late (slow-…, a later zero); then the real
  * handover to the title card (handover-<size>-fade.jpg, -title.jpg).
  */
 'use strict';
@@ -147,7 +147,6 @@ async function main() {
     for (const size of ['desktop', 'phone']) {
       results.push(await strip(browser, url, size, out, 'fast', 800, 200));
       results.push(await strip(browser, url, size, out, 'slow', 9000, 600));
-      results.push(await strip(browser, url, size, out, 'bare', 9000, 600, '&loaderbare'));
       await handover(browser, url, size, out);
     }
   }

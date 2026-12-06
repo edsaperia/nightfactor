@@ -203,14 +203,21 @@
       #loader.gone { opacity: 0; pointer-events: none; }
       #loader.quick { transition-duration: 0.3s; }
       #loader canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+      /* The handover: the title card waits below the screen while loading, then slides up over the
+         curve (the HUD above the loading screen for that moment) before the background fades. */
+      #title .card { transition: transform 0.9s cubic-bezier(0.2, 0.8, 0.2, 1); }
+      html.nf-loading #title .card { transform: translateY(calc(50vh + 100%)); transition: none; }
+      html.nf-card #hud { z-index: 11; }
     </style>
   </head>
   <body>
-    <!-- The loading screen: the critical line mapped through zeta, ζ(½ + it), drawing itself at a
-         steady pace from ζ(½) ≈ −1.46, through the origin at each zero of zeta. Once the game is ready
-         it hands over at the next zero the curve reaches (on a fast load, the first, t = 14.134725…).
+    <!-- The loading screen: the critical line mapped through zeta, ζ(½ + it), turned a quarter turn
+         anticlockwise, drawing itself at a steady pace from the origin (t = −14.134725…, the first zero's
+         mirror image), through ζ(½) ≈ −1.46 and the origin again at each zero. Once the game is ready it
+         stops at the next zero (on a fast load, the first, t = 14.134725…), pulses, the title card slides
+         up from the bottom and the background fades into the game.
          Inline and tiny, so it is the first thing painted; it draws in a worker where it can. The game
-         says when it is ready through window.nfLoad (src/loading.ts). ?loaderbare drops the grid and axes. -->
+         says when it is ready through window.nfLoad (src/loading.ts). -->
     <div id="loader" role="progressbar" aria-label="Loading"><canvas></canvas></div>
     <script>
       (function () {
@@ -247,16 +254,18 @@
         // The drawing and the pacing. Runs in a worker on an OffscreenCanvas where it can, so the curve
         // keeps moving while the game's start-up holds the page; otherwise here. Talks by messages:
         // in, {size}, {ready, quick}, {stop}; out, {arrived} at the zero where it hands over.
-        function core(cv, send, bare) {
+        function core(cv, send) {
           var g = cv.getContext('2d');
           var raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : function (f) { return setTimeout(function () { f(performance.now()); }, 16); };
           var DT = 0.02; // the curve is sampled every 0.02 in t
           // The samples so far: t, the point ζ(½ + it), and the length of the curve up to it. A zero
           // found between two samples (Z changes sign) is pinned down and put in as a sample of its own.
-          var ts = [0], xs = [], ys = [], len = [0], zeros = [];
-          var z0 = zetaHalf(0); xs.push(z0[0]); ys.push(z0[1]);
+          // It starts at the origin, at the first zero's mirror image below the real axis
+          // (ζ(½ − it) is the conjugate of ζ(½ + it)), so it starts and ends at a zero.
+          var T1 = 14.134725141734694, ts = [-T1], xs = [0], ys = [0], len = [0], zeros = [];
+          function zetaAt(t) { if (t >= 0) return zetaHalf(t); var z = zetaHalf(-t); return [z[0], -z[1]]; }
           function extend() {
-            var k = ts.length - 1, t = ts[k] + DT, z = zetaHalf(t);
+            var k = ts.length - 1, t = ts[k] + DT, z = zetaAt(t);
             if (t > 10) {
               var a = ts[k], b = t, za = hardyZ(a), zb = hardyZ(b, z);
               if (za * zb < 0) {
@@ -267,14 +276,15 @@
             }
             push(t, z);
           }
+          // Stored turned a quarter turn anticlockwise, the real axis upright: (re, im) → (−im, re).
           function push(t, z) {
-            var k = xs.length - 1;
-            ts.push(t); xs.push(z[0]); ys.push(z[1]);
-            len.push(len[k] + Math.hypot(z[0] - xs[k], z[1] - ys[k]));
+            var k = xs.length - 1, x = -z[1], y = z[0];
+            ts.push(t); xs.push(x); ys.push(y);
+            len.push(len[k] + Math.hypot(x - xs[k], y - ys[k]));
           }
           while (!zeros.length) extend();
-          // A steady pace along the curve: the first zero is reached in 2 s.
-          var L1 = len[zeros[0]], SPEED = L1 / 2.0;
+          // A steady pace along the curve: the first zero above the axis is reached in 3.2 s.
+          var L1 = len[zeros[0]] / 2, SPEED = len[zeros[0]] / 3.2;
           // Ink and vermilion, the first game's palette: its prime scale, cool to warm, from the oldest
           // stretch of the curve to its head.
           var INK = ['#2c3aa8', '#6640b3', '#9345b6', '#b0439d', '#c94285', '#dd426d', '#e4555d', '#ea654d', '#f07537', '#f6923d', '#f7b358', '#f6d474'];
@@ -282,7 +292,7 @@
           var W = 1, H = 1, dpr = 1, sc = 1, ox = 0, oy = 0;
           // The part of the plane in view: at least this, widened smoothly to take in the curve so far
           // and the next second of it.
-          var BASE = [-1.7, 1.8, -1.1, 0.55], box = BASE.slice(), seen = BASE.slice(), seenUpto = 0;
+          var BASE = [-1.1, 1.1, -1.7, 1.8], box = BASE.slice(), seen = BASE.slice(), seenUpto = 0;
           function fit() {
             var m = Math.max(16, Math.min(W, H) * 0.08);
             sc = Math.min((W - 2 * m) / (box[1] - box[0]), (H - 2 * m) / (box[3] - box[2]));
@@ -297,24 +307,7 @@
           }
           function hue(f) { var x = Math.max(0, Math.min(0.9999, f)) * (INK.length - 1), i = Math.floor(x); return mix(INK[i], INK[i + 1], x - i); }
           function dot(x, y, r, color, a) { g.globalAlpha = a; g.fillStyle = color; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.globalAlpha = 1; }
-          function grid(alpha) {
-            g.lineWidth = 1;
-            if (!bare) {
-              var step = sc > 70 ? 0.5 : sc > 35 ? 1 : 2, v;
-              var lo = Math.floor((0 - ox) / sc / step) * step, hi2 = Math.ceil((W - ox) / sc / step) * step;
-              var lo2 = Math.floor((oy - H) / sc / step) * step, hi3 = Math.ceil(oy / sc / step) * step;
-              for (v = lo; v <= hi2; v += step) {
-                g.strokeStyle = 'rgba(207,234,255,' + alpha * (Math.abs(v % 1) < 1e-9 ? 0.12 : 0.06) + ')';
-                g.beginPath(); g.moveTo(X(v), 0); g.lineTo(X(v), H); g.stroke();
-              }
-              for (v = lo2; v <= hi3; v += step) {
-                g.strokeStyle = 'rgba(207,234,255,' + alpha * (Math.abs(v % 1) < 1e-9 ? 0.12 : 0.06) + ')';
-                g.beginPath(); g.moveTo(0, Y(v)); g.lineTo(W, Y(v)); g.stroke();
-              }
-              g.strokeStyle = 'rgba(255,255,255,' + 0.55 * alpha + ')';
-              g.beginPath(); g.moveTo(0, Y(0)); g.lineTo(W, Y(0)); g.moveTo(X(0), 0); g.lineTo(X(0), H); g.stroke();
-              [-1, 1].forEach(function (u) { g.beginPath(); g.moveTo(X(u), Y(0) - 4); g.lineTo(X(u), Y(0) + 4); g.stroke(); });
-            }
+          function vignette() {
             // the edges fade into the night
             var r = g.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.75);
             r.addColorStop(0, 'rgba(7,4,13,0)'); r.addColorStop(1, 'rgba(7,4,13,0.92)');
@@ -330,7 +323,7 @@
               g.lineWidth = [9, 4, 1.6][pass] * (1 + glow * [0.6, 0.3, 0.2][pass]);
               for (a = 0; a < k || (a === 0 && k === 0); a += CH) {
                 e = Math.min(k, a + CH);
-                f = 1 - (s - len[a]) / (L1 * 1.1);
+                f = 1 - (s - len[a]) / (L1 * 1.6);
                 g.globalAlpha = Math.min(1, [0.07, 0.18, 1][pass] * (pass < 2 ? 1 + glow : 1)) * (0.45 + 0.55 * Math.max(0, f));
                 g.strokeStyle = pass === 2 ? mix(hue(f), '#ffffff', 0.25) : hue(f);
                 g.beginPath(); g.moveTo(X(xs[a]), Y(ys[a]));
@@ -373,8 +366,7 @@
             var since = arrivedAt ? (now - arrivedAt) / 1000 : 0, glow = arrivedAt ? Math.max(0, 1 - since / 0.9) : 0;
             g.setTransform(dpr, 0, 0, dpr, 0, 0);
             g.fillStyle = '#07040d'; g.fillRect(0, 0, W, H);
-            grid(Math.min(1, (now - t0) / 400));
-            dot(X(xs[0]), Y(ys[0]), 2.5, INK[0], 0.9); // where it starts, ζ(½) ≈ −1.46
+            vignette();
             curve(k, head, glow);
             // the origin, where the zeros are
             g.strokeStyle = 'rgba(255,255,255,' + (0.7 + 0.3 * glow) + ')'; g.lineWidth = 1.2;
@@ -409,35 +401,45 @@
         }
 
         var root = document.getElementById('loader'), cv = root.querySelector('canvas');
-        var bare = /[?&]loaderbare\b/.test(location.search);
-        var done = false, gone = false, quick = false, post;
-        function leave(after) {
+        var html = document.documentElement, done = false, gone = false, quick = false, post;
+        html.classList.add('nf-loading'); // holds the title card below the screen (the CSS above)
+        // The handover: the title card slides up from the bottom over the curve (cardFirst), then the
+        // background fades into the game. A debug address that skips the title only fades, quickly.
+        function leave(after, cardFirst) {
           if (done) return;
           done = true;
           setTimeout(function () {
-            root.classList.toggle('quick', quick);
-            root.classList.add('gone');
-            gone = true;
-            setTimeout(function () { root.style.display = 'none'; if (post) post({ stop: true }); }, quick ? 350 : 750);
+            html.classList.remove('nf-loading');
+            if (cardFirst) html.classList.add('nf-card');
+            // the game draws again from here, behind the screen, so it is live when the background fades
+            setTimeout(function () { gone = true; }, cardFirst ? 600 : 0);
+            setTimeout(function () {
+              root.classList.toggle('quick', quick);
+              root.classList.add('gone');
+              setTimeout(function () {
+                root.style.display = 'none'; html.classList.remove('nf-card');
+                if (post) post({ stop: true });
+              }, quick ? 350 : 750);
+            }, cardFirst ? 900 : 0);
           }, after);
         }
         function hear(m) {
-          if (m.arrived) leave(quick ? 120 : 650);
+          if (m.arrived) leave(quick ? 120 : 500, !quick);
           if (m.probe) window.nfLoadProbe = m.probe; // for scripts/loader-frames.cjs
         }
         try {
           if (!window.Worker || !cv.transferControlToOffscreen || typeof OffscreenCanvas === 'undefined' || !OffscreenCanvas.prototype.getContext) throw 0;
           var src = zetaHalf + ';' + hardyZ + ';' + core +
-            ';var h;onmessage=function(e){if(e.data.canvas)h=core(e.data.canvas,function(m){postMessage(m)},e.data.bare);h(e.data)}';
+            ';var h;onmessage=function(e){if(e.data.canvas)h=core(e.data.canvas,function(m){postMessage(m)});h(e.data)}';
           var worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
           var off = cv.transferControlToOffscreen();
-          worker.postMessage({ canvas: off, bare: bare }, [off]);
+          worker.postMessage({ canvas: off }, [off]);
           worker.onmessage = function (e) { hear(e.data); };
           post = function (m) { worker.postMessage(m); };
         } catch (err) {
           // No worker canvas here (or it failed): draw on the page itself.
           if (!cv.getContext || !cv.getContext('2d')) { root.style.display = 'none'; return; }
-          post = core(cv, hear, bare);
+          post = core(cv, hear);
         }
         function layout() { post({ size: [window.innerWidth, window.innerHeight, Math.min(window.devicePixelRatio || 1, 2)] }); }
         layout();
@@ -449,7 +451,7 @@
           probe: function () { post({ probe: true }); },
         };
         // If the game fails to start, step aside so its problem report can be read.
-        window.addEventListener('error', function () { leave(0); });
+        window.addEventListener('error', function () { leave(0, false); });
       })();
     </script>
     <canvas id="game"></canvas>
