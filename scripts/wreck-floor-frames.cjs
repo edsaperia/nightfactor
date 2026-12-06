@@ -132,13 +132,15 @@ async function main() {
         for (const w of v.wrecks.live) {
           w.holder.updateMatrixWorld(true);
           let low = Infinity;
+          // The distance the frame was drawn at (between two steps of the rules, not the rules' own).
+          const drawn = w.d + w.holder.position.z;
           w.holder.traverseVisible((m) => {
             const pos = m.isMesh && m.geometry && m.geometry.attributes.position;
             if (!pos) return;
             for (let i = 0; i < pos.count; i++) {
               p.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
               // the road's height where this point is, along the road (z = -(d - dist))
-              const road = v.lift(s.dist - p.z);
+              const road = v.lift(drawn - p.z);
               if (p.y - road < low) low = p.y - road;
             }
           });
