@@ -145,7 +145,8 @@ function measure() {
     add('glow', v.glow);
     add('pool', v.pool);
     rows.push({
-      frame: window.__bench.frame, id, kind: o.kind, level: o.level, depth: +depth.toFixed(1),
+      frame: window.__bench.frame, id, kind: o.kind, lanePx: +(lanePx / R.getPixelRatio()).toFixed(1),
+      anchorY: +(((() => { const e2 = cam.projectionMatrix.elements; const d = Math.max(0, depth - BEND_START); const y = mv[1] + bend.y * d * d; return 1 - ((e2[1] * mv[0] + e2[5] * y + e2[9] * mv[2] + e2[13]) / (e2[3] * mv[0] + e2[7] * y + e2[11] * mv[2] + e2[15]) + 1) / 2; })()) * R.domElement.height / R.getPixelRatio()).toFixed(1), level: o.level, depth: +depth.toFixed(1),
       ahead: +(o.d - state.dist).toFixed(1),
       lane: o.lane, metres: +(gx - laneX).toFixed(3), away: +(placed.x - laneX).toFixed(3), hidden: !!placed.hidden,
       bend: [+(bend.x * 1e4).toFixed(3), +(bend.y * 1e4).toFixed(3)],
