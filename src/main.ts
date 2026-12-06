@@ -15,7 +15,14 @@ import { cinematic, smashWeight, type RigSettings } from './render/director';
 import { createState, placeRamp, placeWall, resetScore, step, STEP, type Fork, type SimState } from './sim/sim';
 import { tuning } from './sim/tuning';
 import { holdRoad, Tutorial } from './tutorial';
-import './render/titleFont';
+import { titleFontLoaded } from './render/titleFont';
+import { numberFontLoaded } from './render/font';
+import { loadingShowing, loadReady, loadStep } from './loading';
+
+// Every module has run by now (Three.js, the prime table): the loading screen's curve moves on.
+loadStep('modules');
+// Let the loading screen paint before the heavy work (building the city, compiling the shaders) holds the page.
+if (loadingShowing()) await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 
@@ -142,6 +149,7 @@ function setUpNearDrop(s: SimState): boolean {
   return true;
 }
 const view = new View(canvas, tuning, state);
+loadStep('city');
 if (nearDrop) view.forceDrop();
 if (skyParam in SKIES) view.sky.preset = skyParam;
 if (params.has('strike')) setTimeout(() => view.sky.strike(), Number(params.get('strike')) * 1000 || 0);
@@ -197,6 +205,8 @@ for (const [id, withTutorial] of [['play', false], ['learn', true]] as const) {
   button.addEventListener('click', () => leaveTitle(withTutorial));
 }
 window.addEventListener('keydown', (e) => {
+  // Not while the loading screen still covers the title card.
+  if (loadingShowing()) return;
   if (e.key === 'Enter' || e.key === ' ') leaveTitle(false);
   else if (e.key === 't' || e.key === 'T') leaveTitle(true);
 });
@@ -350,10 +360,23 @@ function frame(now: number): void {
   audio.update(state, tuning);
   // The palette drifts with play (a pinned palette stays put).
   drift.advance(gameDt, palettePinned ? 0 : look.paletteDrift, look.paletteStep);
-  view.render(state, acc / STEP, gameDt);
+  // Behind the loading screen, draw the first frame (it compiles the shaders) and then nothing more
+  // until the screen starts to fade, so the curve has the whole machine to itself.
+  if (!firstFrame || !loadingShowing()) view.render(state, acc / STEP, gameDt);
   hud.updateDial(state);
+  if (!firstFrame) {
+    // The first frame has compiled the shaders. Ready once the fonts are in too (or have taken too long).
+    firstFrame = true;
+    loadStep('frame');
+    const fonts = Promise.all([numberFontLoaded, titleFontLoaded]);
+    const patience = new Promise((resolve) => setTimeout(resolve, 4000));
+    void Promise.race([fonts, patience]).then(() =>
+      requestAnimationFrame(() => loadReady(mode !== 'title' || tutorial !== null)),
+    );
+  }
   requestAnimationFrame(frame);
 }
+let firstFrame = false;
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) pause();
