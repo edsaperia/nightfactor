@@ -10,12 +10,13 @@
  *                                     [--size desktop|phone] [--query "look=..."]
  *
  * Scenes:
- *   single   one bike (7), one lane left
- *   sweep3   one bike (7), three lanes left, presses 0.2 s apart (the rules' line stops between them)
- *   fast3    one bike (7), three lanes left, presses 0.1 s apart (the rules' line never stops)
+ *   single   one bike (7), one lane right (towards the middle of the road, so it stays in frame)
+ *   sweep3   one bike (7), three lanes right, presses 0.2 s apart (the rules' line stops between them)
+ *   gap3     one bike (7), three lanes right, presses 0.25 s apart (the rules' line stops for 0.07 s between them)
+ *   fast3    one bike (7), three lanes right, presses 0.1 s apart (the rules' line never stops)
  *   six      six bikes (255255 = 3·5·7·11·13·17) on a 9-lane road, one lane left
  *   packs3   360 = 5 · 3² · 2³ on a 9-lane road, three lanes left, presses 0.2 s apart
- *   danger   one bike, three lanes left 0.2 s apart, with a 2 in the second lane crossed, judged 0.4 s after the
+ *   danger   one bike, three lanes right 0.2 s apart, with a 2 in the second lane crossed, judged 0.4 s after the
  *            first press, as the bike passes through it (the danger tighten)
  *
  * Writes <out>/<label>-<size>-<scene>.json (per frame: time, the rules' place and the drawn place of
@@ -29,12 +30,13 @@ const { execFileSync } = require('child_process');
 const { build, serve, harness, waitForGame } = require('./bench.cjs');
 
 const SCENES = [
-  { name: 'single', query: 'score=7&lanes=6', keys: { 0: 'ArrowLeft' }, after: 48 },
-  { name: 'sweep3', query: 'score=7&lanes=6', keys: { 0: 'ArrowLeft', 12: 'ArrowLeft', 24: 'ArrowLeft' }, after: 72 },
-  { name: 'fast3', query: 'score=7&lanes=6', keys: { 0: 'ArrowLeft', 6: 'ArrowLeft', 12: 'ArrowLeft' }, after: 60 },
+  { name: 'single', query: 'score=7&lanes=6', keys: { 0: 'ArrowRight' }, after: 48 },
+  { name: 'sweep3', query: 'score=7&lanes=6', keys: { 0: 'ArrowRight', 12: 'ArrowRight', 24: 'ArrowRight' }, after: 72 },
+  { name: 'gap3', query: 'score=7&lanes=6', keys: { 0: 'ArrowRight', 15: 'ArrowRight', 30: 'ArrowRight' }, after: 84 },
+  { name: 'fast3', query: 'score=7&lanes=6', keys: { 0: 'ArrowRight', 6: 'ArrowRight', 12: 'ArrowRight' }, after: 60 },
   { name: 'six', query: 'score=255255&lanes=9', keys: { 0: 'ArrowLeft' }, after: 60 },
   { name: 'packs3', query: 'score=360&lanes=9', keys: { 0: 'ArrowLeft', 12: 'ArrowLeft', 24: 'ArrowLeft' }, after: 84 },
-  { name: 'danger', query: 'score=7&lanes=6', keys: { 0: 'ArrowLeft', 12: 'ArrowLeft', 24: 'ArrowLeft' }, after: 72, obstacle: { lanes: -2, ahead: 0.4 } },
+  { name: 'danger', query: 'score=7&lanes=6', keys: { 0: 'ArrowRight', 12: 'ArrowRight', 24: 'ArrowRight' }, after: 72, obstacle: { lanes: 2, ahead: 0.4 } },
 ];
 const SIZES = { desktop: { w: 1280, h: 720, scale: 1 }, phone: { w: 390, h: 844, scale: 2 } };
 
@@ -140,9 +142,12 @@ async function main() {
     for (const r of kept) r.rules.forEach((x, i) => { const g = Math.abs(r.drawn[i] - x); if (g > worst) { worst = g; worstBike = i; } });
     const worstFront = kept.reduce((m, r) => Math.max(m, Math.abs(r.drawn[0] - r.rules[0])), 0);
     const past = kept.reduce((m, r) => Math.max(m, ...r.mass.map(Math.abs)), 0);
-    // with an obstacle: the worst gap while it is within 0.1 s of being judged
-    const judged = kept.filter((r) => r.obstacleAhead !== null && Math.abs(r.obstacleAhead) <= 0.1);
-    if (judged.length) console.log(`${tag}: worst gap as the obstacle is judged ${judged.reduce((m, r) => Math.max(m, ...r.rules.map((x, i) => Math.abs(r.drawn[i] - x))), 0).toFixed(3)} lanes`);
+    // with an obstacle: the gap on the frame the rules judge it (the last it is on the road), and 0.1 s before
+    const at = kept.findIndex((r, k) => k > 0 && r.obstacleAhead === null && kept[k - 1].obstacleAhead !== null);
+    if (at > 6) {
+      const gap = (r) => Math.max(...r.rules.map((x, i) => Math.abs(r.drawn[i] - x)));
+      console.log(`${tag}: gap as the obstacle is judged ${gap(kept[at - 1]).toFixed(3)} lanes (0.1 s before: ${gap(kept[at - 7]).toFixed(3)})`);
+    }
     console.log(`${tag}: worst gap drawn vs rules ${worst.toFixed(3)} lanes (bike ${worstBike}); front bike ${worstFront.toFixed(3)}; most overshoot ${past.toFixed(3)} lanes; strip ${strip}`);
     await context.close();
   }

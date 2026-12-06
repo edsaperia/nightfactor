@@ -49,9 +49,9 @@ def main():
             return PAD + (t - t0) / (t1 - t0) * (W - PAD - 12)
 
         def Y(y):
-            return oy + 24 + (y1 - y) / (y1 - y0) * (H - 24 - 34)
+            return oy + 42 + (y1 - y) / (y1 - y0) * (H - 42 - 34)
 
-        out.append(f'<text x="{PAD}" y="{oy + 16}" font-weight="bold">{scene}: bike {bike} across the road (lanes) against time (s)</text>')
+        out.append(f'<text x="{PAD}" y="{oy + 14}" font-weight="bold">{scene}: bike {bike} across the road (lanes) against time (s)</text>')
         # lane grid
         lane = int(y0) - 1
         while lane <= y1:
@@ -69,11 +69,11 @@ def main():
             path = ' '.join(f'{X(t):.1f},{Y(y):.1f}' for t, y in series[label])
             dash = ' stroke-dasharray="5 4"' if label == 'rules' else ''
             out.append(f'<polyline points="{path}" fill="none" stroke="{colours[label]}" stroke-width="2"{dash}/>')
-        lx = W - 210
+        lx = PAD + 4
         for i, label in enumerate(('rules', 'before', 'after')):
             name = {'rules': "the rules' place", 'before': 'drawn, before', 'after': 'drawn, after'}[label]
-            out.append(f'<line x1="{lx + i * 70}" x2="{lx + i * 70 + 14}" y1="{oy + 12}" y2="{oy + 12}" stroke="{colours[label]}" stroke-width="2"/>')
-            out.append(f'<text x="{lx + i * 70 + 17}" y="{oy + 16}" font-size="9">{name}</text>')
+            out.append(f'<line x1="{lx + i * 110}" x2="{lx + i * 110 + 14}" y1="{oy + 30}" y2="{oy + 30}" stroke="{colours[label]}" stroke-width="2"/>')
+            out.append(f'<text x="{lx + i * 110 + 17}" y="{oy + 34}" font-size="10">{name}</text>')
     out.append('</svg>')
     print('\n'.join(out))
 
