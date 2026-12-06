@@ -248,8 +248,11 @@ for (const [id, withTutorial] of [['play', false], ['learn', true]] as const) {
 window.addEventListener('keydown', (e) => {
   // Not while the loading screen still covers the title card.
   if (loadingShowing()) return;
-  if (e.key === 'Enter' || e.key === ' ') leaveTitle(false);
-  else if (e.key === 't' || e.key === 'T') leaveTitle(true);
+  if ((e.key === 'Enter' || e.key === ' ') && mode === 'title') {
+    leaveTitle(false);
+    // Taken: the same Space must not also pause the ride it has just started.
+    e.preventDefault();
+  } else if (e.key === 't' || e.key === 'T') leaveTitle(true);
 });
 if (params.has('tutorial')) leaveTitle(true);
 
@@ -303,11 +306,14 @@ function togglePause(): void {
   if (paused) resume();
   else pause();
 }
+// Esc and Space (Ed, 2026-12-06) pause and resume; holding the key does not flick it on and off. Enter also resumes.
 window.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') {
+  // A Space the title card took to start the ride; and nothing while the loading screen covers the game.
+  if (e.defaultPrevented || loadingShowing()) return;
+  if (e.key === 'Escape' || e.key === ' ') {
     if (!e.repeat) togglePause();
     e.preventDefault();
-  } else if (paused && (e.key === 'Enter' || e.key === ' ')) {
+  } else if (paused && e.key === 'Enter') {
     resume();
     e.preventDefault();
   }
