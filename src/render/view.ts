@@ -1947,6 +1947,8 @@ export class View {
       const bars = k.letterbox * amount;
       if (bars > 0.002 || this.letterbox.style.display !== 'none') {
         this.letterbox.style.display = bars > 0.002 ? 'block' : 'none';
+        // The HUD hides the dial at the top centre while the bars are up: the side shot watches the leap there.
+        document.documentElement.classList.toggle('letterboxed', bars > 0.002);
         // On the root, so the HUD can keep the dial and the score clear of the bars too.
         document.documentElement.style.setProperty('--bars', (bars * cinematic.letterbox * 100).toFixed(2) + 'vh');
       }

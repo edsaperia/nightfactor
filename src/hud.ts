@@ -192,8 +192,8 @@ export class Hud {
     this.glow?.cancel();
     this.glow = this.dialCanvas.animate(
       [
-        { filter: `brightness(${k.toFixed(3)}) drop-shadow(0 0 ${blur}px ${halo})` },
-        { filter: 'brightness(1) drop-shadow(0 0 0px transparent)' },
+        { filter: `drop-shadow(0 0 2px rgba(0, 0, 0, 0.85)) brightness(${k.toFixed(3)}) drop-shadow(0 0 ${blur}px ${halo})` },
+        { filter: 'drop-shadow(0 0 2px rgba(0, 0, 0, 0.85)) brightness(1) drop-shadow(0 0 0px transparent)' },
       ],
       { duration: 450, easing: 'cubic-bezier(0.2, 0.6, 0.35, 1)' },
     );

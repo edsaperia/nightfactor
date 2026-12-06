@@ -38,8 +38,9 @@
          wipeout shot's top letterbox bar. */
       #dial { position: absolute; left: 0; top: calc(max(8px, env(safe-area-inset-top)) + var(--bars, 0px)); transition: opacity 0.6s; }
       #dial.placed { transition: opacity 0.6s, transform 0.5s cubic-bezier(0.3, 0.7, 0.3, 1); }
-      #dial canvas { display: block; }
-      #dial.down { opacity: 0; }
+      /* A faint dark edge hugging the ticks and digits (not a panel), so they read against a bright city. */
+      #dial canvas { display: block; filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.85)); }
+      #dial.down, .letterboxed #dial { opacity: 0; }
       #hud.titled #dial { opacity: 0; }
       #dial.glow canvas { animation: dial-glow 1.6s ease-in-out infinite; }
       @keyframes dial-glow { 0%, 100% { filter: none; } 50% { filter: brightness(1.6) drop-shadow(0 0 10px rgba(255, 225, 77, 0.8)); } }
