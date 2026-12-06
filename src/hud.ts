@@ -10,7 +10,7 @@ const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as
 export class Hud {
   /** bottom left: the score, the highest number reached in this one long run (a wipeout keeps it) */
   private peak = el('score').querySelector<HTMLElement>('.now')!;
-  /** top centre: the number you are on now, in the dial, and counted round it */
+  /** top centre (left middle in landscape): the number you are on now, in the dial, and counted round it */
   private dialBox = el('dial');
   private dialCanvas = this.dialBox.querySelector('canvas')!;
   private dial = new Dial(this.dialCanvas);
@@ -18,6 +18,8 @@ export class Hud {
   private hazard = { r: 0, g: 0, b: 0 };
   /** where the dial stands across the screen (CSS pixels from the left), and the glow running on it */
   private dialLeft = NaN;
+  private dialTop = 0;
+  private dialSide: boolean | null = null;
   private dialBottom = -1;
   private glow: Animation | null = null;
   private mute = el<HTMLButtonElement>('mute');
@@ -201,30 +203,43 @@ export class Hud {
   }
 
   /**
-   * The dial at the top centre (Ed, 2026-12-06): its number, the ticks counting it, and its size,
-   * smaller on a narrow screen. The ring stays in the middle of the screen while the number fits;
-   * a long number runs out of the ring to the right, and once it would pass the screen's edge the
-   * whole dial slides left (CSS eases it) to keep it on screen, shrinking the digits only when even
-   * the full width is not enough. It also tells the tutorial's cards where it ends (--dial-bottom).
+   * The dial (Ed, 2026-12-06): its number, the ticks counting it, and its size, smaller on a narrow
+   * screen. On a portrait screen it stands at the top centre: the ring stays in the middle while
+   * the number fits; a long number runs out of the ring to the right, and once it would pass the
+   * screen's edge the whole dial slides left (CSS eases it), shrinking the digits only when even the
+   * full width is not enough. On a landscape screen (a desktop, a phone on its side) it stands at
+   * the left middle instead, the number running out to the right, at most half way across. It tells
+   * the tutorial's cards where it ends (--dial-h; nothing in landscape).
    */
   updateDial(state: SimState): void {
     const w = window.innerWidth;
     const h = window.innerHeight;
+    const side = w > h;
     const narrow = w < 560;
     const radius = Math.round(narrow ? THREE.MathUtils.clamp(w * 0.17, 52, 70) : THREE.MathUtils.clamp(h * 0.13, 65, 104));
     const margin = narrow ? 12 : 16;
     live.accent.color.getRGB(this.accent, THREE.SRGBColorSpace);
-    this.dial.update(state.score, this.accent.r, this.accent.g, this.accent.b, radius, w - 2 * margin);
-    const left = Math.round(Math.max(margin, Math.min(w / 2 - this.dial.centre, w - margin - this.dial.width)));
-    if (left !== this.dialLeft) {
+    const room = side ? Math.round(w / 2) - margin : w - 2 * margin;
+    this.dial.update(state.score, this.accent.r, this.accent.g, this.accent.b, radius, room);
+    // Across (CSS pixels from the left) and, in landscape, down: the ring's middle at the screen's middle.
+    const left = side ? margin - Math.round(radius * 0.12) : Math.round(Math.max(margin, Math.min(w / 2 - this.dial.centre, w - margin - this.dial.width)));
+    const top = side ? Math.round(h / 2 - this.dial.centre) : 0;
+    if (left !== this.dialLeft || top !== this.dialTop) {
       // The first placing is not eased (it would slide in from the corner).
       if (Number.isNaN(this.dialLeft)) requestAnimationFrame(() => this.dialBox.classList.add('placed'));
       this.dialLeft = left;
-      this.dialBox.style.transform = `translateX(${left}px)`;
+      this.dialTop = top;
+      this.dialBox.style.transform = `translate(${left}px, ${top}px)`;
     }
-    if (this.dial.height !== this.dialBottom) {
-      this.dialBottom = this.dial.height;
-      this.root.style.setProperty('--dial-h', `${this.dial.height}px`);
+    if (side !== this.dialSide) {
+      this.dialSide = side;
+      this.dialBox.classList.toggle('side', side);
+    }
+    const bottom = side ? 0 : this.dial.height;
+    if (bottom !== this.dialBottom) {
+      this.dialBottom = bottom;
+      this.root.style.setProperty('--dial-h', `${bottom}px`);
     }
   }
+
 }

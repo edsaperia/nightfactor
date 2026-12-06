@@ -3,7 +3,7 @@
  * Frames of the HUD layout (Ed, 2026-12-06: the dial at the top centre, the score bottom left) under
  * the bench's deterministic harness (a fixed 60 Hz clock, seeded Math.random, SwiftShader).
  *
- *   node scripts/hud-frames.cjs [--dist DIR] [--out DIR] [--only name,name] [--size desktop|phone|both]
+ *   node scripts/hud-frames.cjs [--dist DIR] [--out DIR] [--only name,name] [--size desktop|phone|landscape|both|all]
  *
  * The dial's glow and its slide are CSS and Web Animations, which run on the browser's own clock, not
  * the harness's: a shot can hold them at a given time (`hold`, ms), or finish them (`rest`).
@@ -18,6 +18,8 @@ const { build, serve, harness } = require('./bench.cjs');
 const SIZES = {
   desktop: { width: 1280, height: 720, scale: 1 },
   phone: { width: 390, height: 844, scale: 2 },
+  // a phone on its side: the dial at the left middle, as on a desktop
+  landscape: { width: 844, height: 390, scale: 2 },
 };
 
 /** name, address, the frames to save ({ f, hold } holds the HUD's animations at `hold` ms), keys by frame, a crash */
@@ -61,7 +63,7 @@ async function main() {
   const browser = await chromium.launch({
     args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--disable-gpu-vsync'],
   });
-  const sizes = o.size === 'both' ? ['desktop', 'phone'] : [o.size];
+  const sizes = o.size === 'both' ? ['desktop', 'phone'] : o.size === 'all' ? ['desktop', 'phone', 'landscape'] : [o.size];
   for (const sizeName of sizes) {
     const size = SIZES[sizeName];
     for (const scene of SCENES) {
