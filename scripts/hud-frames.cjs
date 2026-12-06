@@ -23,7 +23,7 @@ const SIZES = {
 /** name, address, the frames to save ({ f, hold } holds the HUD's animations at `hold` ms), keys by frame, a crash */
 const SCENES = [
   { name: 'small-7', query: 'score=7&palette=ink', shots: [{ f: 100 }] },
-  { name: 'six-360360', query: 'score=360360&palette=ink', shots: [{ f: 100 }] },
+  { name: 'six-360360', query: 'score=360360&palette=ink', shots: [{ f: 100 }], noSkip: true },
   // No skip for the huge ones: a hit while skipping would leave the number below the ceiling.
   { name: 'ceiling', query: 'score=9007199254740991&palette=ink', shots: [{ f: 100 }], noSkip: true },
   // The glow: a swipe up on frame 90, held 120 ms in, and at rest.
