@@ -83,11 +83,12 @@ describe('softLimit', () => {
 describe('sweepStep (the drawn line through a run of lane changes)', () => {
   const vmax = V;
   const accel = MASS.sweep.accel;
+  const brake = MASS.sweep.brake;
 
   function sweep(presses: number[], seconds = 1.6) {
     const s = { x: 0, v: 0 };
     return rulesLine(presses, -1, seconds).map((r) => {
-      sweepStep(s, r.goal, vmax, accel, DT);
+      sweepStep(s, r.goal, vmax, accel, brake, DT);
       return { ...r, x: s.x, v: s.v };
     });
   }
@@ -105,7 +106,7 @@ describe('sweepStep (the drawn line through a run of lane changes)', () => {
     let prev = 0;
     for (const r of rows) {
       expect(Math.abs(r.v)).toBeLessThanOrEqual(vmax + 1e-9);
-      expect(Math.abs(r.v - prev)).toBeLessThanOrEqual(accel * DT + 1e-6);
+      expect(Math.abs(r.v - prev)).toBeLessThanOrEqual(Math.max(accel, brake) * DT + 1e-6);
       prev = r.v;
     }
   });
@@ -113,7 +114,8 @@ describe('sweepStep (the drawn line through a run of lane changes)', () => {
   it('carries its speed through presses up to a quarter second apart: one sweep, no stop between lanes', () => {
     for (const gap of [0.07, 0.15, 0.2, 0.25]) {
       const rows = sweep([0, gap, 2 * gap]);
-      const moving = rows.filter((r) => r.t > 0.02 && r.x > -3 * LW + 0.05);
+      // (not counting the first few hundredths of a second and the last few centimetres, where any start and stop is slow)
+      const moving = rows.filter((r) => r.t > 0.05 && r.x > -3 * LW + 0.15);
       // The rules' line stops between presses this far apart (it crosses a lane in 0.18 s)...
       if (gap > CHANGE + DT) expect(rulesLine([0, gap, 2 * gap], -1, 1).some((r, i, a) => i > 0 && r.t > 0.02 && r.t < 2 * gap && r.line === a[i - 1].line)).toBe(true);
       // ...the sweep never does.
@@ -131,8 +133,8 @@ describe('sweepStep (the drawn line through a run of lane changes)', () => {
 
   it('turns back when the player does', () => {
     const s = { x: 0, v: 0 };
-    for (let i = 0; i < 6; i++) sweepStep(s, -LW, vmax, accel, DT);
-    for (let i = 0; i < 90; i++) sweepStep(s, 0, vmax, accel, DT);
+    for (let i = 0; i < 6; i++) sweepStep(s, -LW, vmax, accel, brake, DT);
+    for (let i = 0; i < 90; i++) sweepStep(s, 0, vmax, accel, brake, DT);
     expect(s.x).toBeCloseTo(0, 6);
   });
 });
@@ -185,16 +187,24 @@ describe('LaneBody: the overshoot and settle', () => {
     expect(run(path, 0).every((x) => x === 0)).toBe(true);
   });
 
-  it('in a fast run across three lanes it runs past only once, at the end', () => {
-    const rows = rulesLine([0, 0.2, 0.4], -1, 1.6);
-    const s = { x: 0, v: 0 };
-    const swept = rows.map((r) => (sweepStep(s, r.goal, V, MASS.sweep.accel, DT), s.x));
-    const off = run(peelPath(swept));
-    const end = rows.findIndex((r, i) => i > 0 && r.t > 0.4 && Math.abs(swept[i] - r.goal) < 1e-9);
-    const final = -Math.min(...off.slice(end));
-    const during = -Math.min(...off.slice(0, end - 12));
-    expect(final).toBeGreaterThan(0.05);
-    expect(during).toBeLessThan(0.3 * final);
+  it('in a fast run across three lanes it moves one way all the way and runs past only once, at the end', () => {
+    for (const gap of [0.07, 0.15, 0.2, 0.25]) {
+      const rows = rulesLine([0, gap, 2 * gap], -1, 1.8);
+      const s = { x: 0, v: 0 };
+      const swept = rows.map((r) => (sweepStep(s, r.goal, V, MASS.sweep.accel, MASS.sweep.brake, DT), s.x));
+      const path = peelPath(swept);
+      const off = run(path);
+      const drawn = path.map((p, i) => p + off[i]);
+      const end = -3 * LW;
+      const past = drawn.findIndex((x) => x < end);
+      expect(past, `presses ${gap} s apart`).toBeGreaterThan(0);
+      // never turning back (by more than a millimetre) on the way across...
+      for (let i = 1; i < past; i++) expect(drawn[i] - drawn[i - 1], `presses ${gap} s apart, frame ${i}`).toBeLessThan(0.001);
+      // ...then a few centimetres past the last lane, and back
+      const most = end - Math.min(...drawn);
+      expect(most).toBeGreaterThan(0.03);
+      expect(Math.abs(drawn[drawn.length - 1] - end)).toBeLessThan(0.005);
+    }
   });
 
   it('ignores the line jumping when the formation closes ranks (it is told how far the bike moved, not where it is)', () => {

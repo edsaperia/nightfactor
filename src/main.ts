@@ -464,6 +464,10 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'staggerSpread', 0, 0.6, 0.005).name('stagger spread (s)');
   looks.add(look, 'staggerEase', 5, 80, 1).name('stagger ease (spring)');
   looks.add(look, 'peelTighten', 0, 1, 0.05).name('peel danger tighten');
+  looks.add(look, 'laneSweep', 0, 1, 0.05).name('lane sweep');
+  looks.add(look, 'laneOvershoot', 0, 1, 0.05).name('lane overshoot');
+  looks.add(look, 'laneLean', 0, 1, 0.05).name('lane lean spring');
+  looks.add(look, 'riderLag', 0, 1, 0.05).name('rider lag');
   looks.add(look, 'timesPerRider', 0, 1, 1).name('times signs: 1 every rider, 0 lanes only');
   looks.add(look, 'timesSize', 0.1, 1, 0.02).name('times sign size (m)');
   looks.add(look, 'timesGlow', 0, 3, 0.05).name('times sign glow');
