@@ -10,6 +10,7 @@
  *   towards the target by at most a set step per beat, so tempo changes land on beat boundaries and no
  *   bar is ever laid twice or overlapping.
  */
+import { tuning } from '../sim/tuning';
 
 export interface SpeedLaw {
   startSpeed: number;
@@ -17,7 +18,11 @@ export interface SpeedLaw {
   fullSpeedAt: number;
 }
 /** The game's own values (src/sim/tuning.ts). */
-export const GAME_SPEED_LAW: SpeedLaw = { startSpeed: 28, fullSpeed: 65, fullSpeedAt: 1000 };
+export const GAME_SPEED_LAW: SpeedLaw = {
+  startSpeed: tuning.startSpeed,
+  fullSpeed: tuning.fullSpeed,
+  fullSpeedAt: tuning.fullSpeedAt,
+};
 
 const slope = (law: SpeedLaw) => (law.fullSpeed - law.startSpeed) / Math.log(Math.max(2.0001, law.fullSpeedAt) / 2);
 
@@ -88,6 +93,8 @@ export function defaultMusicSettings(): MusicSettings {
     synth: [
       { speed: 28, bpm: 108 },
       { speed: 51.29, bpm: 124 },
+      // Only heard past the switch with the drum & bass gear off (normal play until Ed rules).
+      { speed: 106.25, bpm: 132 },
     ],
     dnb: [
       { speed: 51.29, bpm: 170 },

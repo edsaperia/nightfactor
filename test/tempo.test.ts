@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { targetSpeed } from '../src/sim/sim';
-import { defaultTuning } from '../src/sim/tuning';
+import { tuning as defaultTuning } from '../src/sim/tuning';
 import {
   BarClock,
   bpmOnCurve,
