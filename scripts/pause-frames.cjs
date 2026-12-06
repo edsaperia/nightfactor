@@ -25,7 +25,8 @@ const SCENES = [
   { name: 'jade-2pow40', query: 'score=1099511627776&palette=jade' },
   { name: 'ink-ceiling', query: 'score=9007199254740991&palette=ink' },
   { name: 'tutorial', query: 'tutorial&palette=ink', noSeedSkip: true, pauseAt: 700, clear: false },
-  { name: 'wipeout', query: 'score=30&palette=ink', crash: 80, pauseAt: 120 },
+  // A lone 2 rides into a smash wall of 2s: paused 20 frames into the wipeout shot.
+  { name: 'wipeout', query: 'score=2&palette=ink&wall=near', clear: false, pauseWhenDown: 20, pauseAt: 9999 },
 ];
 
 function args() {
@@ -71,11 +72,11 @@ async function main() {
         window.__bench.sync = () => {};
       });
       const client = await context.newCDPSession(page);
-      const pauseAt = scene.pauseAt || PAUSE_AT;
-      const shots = [pauseAt + 60];
+      let pauseAt = scene.pauseAt || PAUSE_AT;
       const clear = scene.clear !== false;
-      for (let f = 1; f <= Math.max(...shots); f++) {
-        await page.evaluate(({ clear, crash, f }) => {
+      let shot = pauseAt + 60;
+      for (let f = 1; f <= Math.min(shot, 2000); f++) {
+        const down = await page.evaluate((clear) => {
           const s = window.battlebike.state;
           if (clear) {
             for (let i = s.obstacles.length - 1; i >= 0; i--) s.obstacles.splice(i, 1);
@@ -83,27 +84,18 @@ async function main() {
             s.nextForkD = Math.max(s.nextForkD, s.dist + 600);
             s.nextRampD = Math.max(s.nextRampD, s.dist + 600);
           }
-          if (crash && f === crash) {
-            // A wall of 2s in every lane just ahead: on 30 = 5·3·2 the 2 is hit... keep hitting until wipeout.
-            s.score = 2;
-          }
           window.__bench.step(1);
-        }, { clear, crash: scene.crash, f });
-        if (scene.crash && f === scene.crash) {
-          await page.evaluate(() => {
-            const s = window.battlebike.state;
-            // A 2 right in front of the lone 2: the wipeout.
-            s.obstacles.push({ ...(s.obstacles[0] || {}), d: s.dist + 3, lane: s.lead, level: 2, size: 1, kind: 'cone', hit: false, id: 999999 });
-          });
+          return !s.alive;
+        }, clear);
+        if (scene.pauseWhenDown && down && pauseAt === 9999) {
+          pauseAt = f + scene.pauseWhenDown;
+          shot = pauseAt + 60;
         }
         if (f === pauseAt) await page.keyboard.press('Escape');
-        if (shots.includes(f)) {
-          const shot = await client.send('Page.captureScreenshot', {
-            format: o.png ? 'png' : 'jpeg', quality: 72,
-            clip: { x: 0, y: 0, width: size.width, height: size.height, scale: size.scale === 2 ? 1 : 1 },
-          });
-          const file = path.join(o.out, `${sizeName}-${scene.name}-f${f}.${o.png ? 'png' : 'jpg'}`);
-          fs.writeFileSync(file, Buffer.from(shot.data, 'base64'));
+        if (f === shot) {
+          const img = await client.send('Page.captureScreenshot', { format: o.png ? 'png' : 'jpeg', quality: 72, clip: { x: 0, y: 0, width: size.width, height: size.height, scale: 1 } });
+          const file = path.join(o.out, `${sizeName}-${scene.name}.${o.png ? 'png' : 'jpg'}`);
+          fs.writeFileSync(file, Buffer.from(img.data, 'base64'));
           console.log(file);
         }
       }

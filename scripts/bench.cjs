@@ -21,6 +21,7 @@
  *   --profile         take a CPU profile and attribute JavaScript time to source files (needs source maps)
  *   --passes          time each render pass on its own (scene, reflection, bloom, flare, lens, output)
  *   --restart         time a restart (View.reset and the next frames)
+ *   --pause           pause after the warm-up and measure the pause screen instead of play
  *   --query "a=b&c"   extra address parameters
  *   --label NAME      name for the report
  *   --auto            leave the graphics quality to adjust itself (no quality=3 in the address), and record each step it takes
@@ -65,6 +66,7 @@ function args() {
     else if (k === '--profile') o.profile = true;
     else if (k === '--passes') o.passes = true;
     else if (k === '--restart') o.restart = true;
+    else if (k === '--pause') o.pause = true;
     else if (k === '--query') o.query = v();
     else if (k === '--label') o.label = v();
     else if (k === '--breakdown') o.breakdown = true;
@@ -521,6 +523,11 @@ async function main() {
     }
   };
   await until(Math.min(total, o.warm));
+  if (o.pause) {
+    // Measure the pause screen: pause after the warm-up and let the riders fade in before measuring.
+    await page.evaluate(() => window.battlebike.pause());
+    await step(45);
+  }
   if (o.profile) {
     client ||= await context.newCDPSession(page);
     await client.send('Profiler.enable');

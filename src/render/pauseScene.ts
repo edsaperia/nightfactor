@@ -302,6 +302,7 @@ export class PauseScene {
       p.bike.dispose();
     }
     this.posed = [];
+    this.longest = 0;
     this.peak = peak;
     this.layoutKey = '';
     // The widest row is laid out when the screen's shape is known (layout); build the riders now.
@@ -317,6 +318,7 @@ export class PauseScene {
         }
       });
       this.scene.add(bike.group);
+      this.longest = Math.max(this.longest, this.box.setFromObject(bike.group).getSize(this.probe).z);
       this.posed.push({ bike, rider, phase: this.posed.length * 1.7 });
     }
     this.paint();
@@ -336,7 +338,8 @@ export class PauseScene {
     this.camera.updateProjectionMatrix();
     const n = this.posed.length;
     const perRow = compact ? (n <= 5 ? n : Math.min(5, Math.ceil(n / 2))) : n <= 7 ? n : Math.ceil(n / 2);
-    const spacing = compact ? 1.15 : 1.3;
+    // Spaced by the biggest machine shown: a titan is several times a scooter's length.
+    const spacing = Math.max(compact ? 1.15 : 1.3, this.longest * 0.62);
     const places = poseFormation(this.peak, Math.max(1, perRow), spacing);
     let maxX = 0;
     let rows = 1;
@@ -348,14 +351,14 @@ export class PauseScene {
       // Facing the camera, turned a little outward on each side, the further out the more.
       b.group.position.set(place.x, 0, -place.z);
       b.group.rotation.set(0, Math.PI + place.turn, 0);
-      if (Math.abs(place.x) + 0.9 > maxX) {
-        maxX = Math.abs(place.x) + 0.9;
+      if (Math.abs(place.x) + spacing * 0.7 > maxX) {
+        maxX = Math.abs(place.x) + spacing * 0.7;
         this.outerZ = place.z;
       }
       rows = Math.max(rows, place.row + 1);
       if (place.row === 0) tallest = Math.max(tallest, b.height);
     });
-    const depth = (rows - 1) * 2.0;
+    const depth = Math.max(...places.map((pl) => pl.z)) * (rows > 1 ? 1 : 0);
     // The camera almost on the ground, looking up at the bikes through a wide lens, so the machines fill the
     // picture and the riders rise above them in steep perspective. Its distance is whatever fits the front
     // row's bikes and riders into the band and across the screen.
@@ -366,7 +369,7 @@ export class PauseScene {
       cam.updateMatrixWorld();
       // fitted to the bikes and the riders' chests: their heads may rise into the logo, in front of it (Ed)
       const top = this.probe.set(0, tallest * 0.72, 0).project(cam).y;
-      const bottom = this.probe.set(0, -0.05, 0.6).project(cam).y;
+      const bottom = this.probe.set(0, -0.05, this.longest * 0.5).project(cam).y;
       const right = this.probe.set(maxX, 0.4, -this.outerZ + 0.6).project(cam).x;
       return { top, bottom, right };
     };
@@ -390,6 +393,9 @@ export class PauseScene {
     cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
   }
   private probe = new THREE.Vector3();
+  private box = new THREE.Box3();
+  /** the longest machine in the formation (metres) */
+  private longest = 0;
   /** how far back the outermost rider stands */
   private outerZ = 0;
 

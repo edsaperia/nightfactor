@@ -71,7 +71,7 @@ export function poseFormation(peak: number, perRow: number, spacing = 1.3): Pose
         x,
         // A V: the leader nearest the camera, each further one out a step further back, so the formation
         // recedes on both sides in steep perspective.
-        z: r * 2.0 + 0.85 * side,
+        z: (r * 2.0 + 0.85 * side) * (spacing / 1.3),
         turn: Math.sign(places[k]) * Math.min(0.6, 0.3 + 0.07 * side),
       });
     });
