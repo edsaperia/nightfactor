@@ -33,6 +33,8 @@ const SETTLE = 40;
  */
 const SCENES = [
   { name: 'ride9', pin: true, query: 'lanes=9&score=30030&forks=0&skip=600&palette=ink', clear: true, frames: 200, stand: [[-3, 90, 13], [1, 110, 7], [3, 130, 17], [-1, 150, 11], [2, 170, 23]] },
+  // The formation against the left edge of nine lanes: the far lanes are on the right.
+  { name: 'edge9', pin: true, query: 'lanes=9&score=30030&forks=0&skip=600&palette=ink', clear: true, frames: 120, leftEdge: true, stand: [[0, 60, 13], [6, 70, 7], [8, 90, 17], [7, 110, 11]], abs: true },
   { name: 'fork', query: 'score=30&skip=300&palette=ink', clear: true, until: 's.fork && s.fork.d - s.dist < 100', after: 0 },
   { name: 'bridge', query: 'score=23&palette=ink&river=near&forks=0', clear: true, frames: 400, stand: [[-2, 345, 17], [1, 360, 19], [-1, 380, 23, 29], [2, 400, 17], [-2, 420, 37]], standAt: 1 },
   { name: 'flyover', query: 'score=30&skip=800&palette=steel', clear: true, until: 'bb.view.elevation > 6', after: 0 },
@@ -100,8 +102,11 @@ function measure() {
   for (const ahead of [30, 60, 90]) {
     const seen = [];
     for (let lane = s.roadLeft; lane <= s.roadRight; lane++) {
-      const p = toScreen(new THREEV(view.laneToX(lane), 0, -ahead));
-      if (p.front && p.x >= 0 && p.x <= W && p.y >= 0 && p.y <= H) seen.push(lane);
+      // The whole lane: both its edges on screen.
+      const lw = bb.tuning.laneWidth;
+      const a = toScreen(new THREEV(view.laneToX(lane) - lw / 2, 0, -ahead));
+      const b = toScreen(new THREEV(view.laneToX(lane) + lw / 2, 0, -ahead));
+      if (a.front && a.x >= 0 && b.x <= W && a.y >= 0 && a.y <= H) seen.push(lane);
     }
     lanesSeen[ahead] = `${seen.length}/${s.roadRight - s.roadLeft + 1}`;
   }
@@ -114,9 +119,17 @@ function measure() {
     const p1 = toScreen(new THREEV(x, 1.5, 0));
     bikePx = +(p0.y - p1.y).toFixed(1);
   }
+  // The formation in frame: the outermost bikes, half a metre either side, at the bikes' depth; the least room to the screen's sides, px.
+  let formationRoom = null;
+  if (bikes && bikes.length) {
+    const xs = bikes.map((b) => b.x);
+    const l = toScreen(new THREEV(Math.min(...xs) - 0.5, 0.6, 0));
+    const r = toScreen(new THREEV(Math.max(...xs) + 0.5, 0.6, 0));
+    formationRoom = +Math.min(l.x, W - r.x).toFixed(1);
+  }
   const ov = pairs.map((p) => p.overlap);
   return {
-    camera: { fov: +cam.fov.toFixed(1), pos: cam.position.toArray().map((v) => +v.toFixed(2)), lanesSeen, bikePx },
+    camera: { fov: +cam.fov.toFixed(1), pos: cam.position.toArray().map((v) => +v.toFixed(2)), lanesSeen, bikePx, formationRoom },
     numbers: { pairs: pairs.length, overlapping: ov.filter((v) => v > 0).length, meanOverlapPx: ov.length ? +(ov.reduce((a, b) => a + Math.max(0, b), 0) / ov.length).toFixed(1) : 0, maxOverlapPx: ov.length ? Math.max(...ov) : 0, detail: pairs },
   };
 }
@@ -205,6 +218,7 @@ async function main() {
             });
           }
           if (!scene.crash) s.alive = true;
+          if (scene.leftEdge && f === 2) { const n = s.factors.length; s.lead = s.facing > 0 ? s.roadLeft : s.roadLeft + n - 1; s.leadX = s.lead; }
           // Pinned scenes keep what they stand the same distance ahead, so the frame does not depend on the speed.
           if (scene.pin) for (const o of s.obstacles) if (o.scene) o.d = s.dist + o.ahead;
           window.__bench.step(1);

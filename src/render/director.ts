@@ -53,6 +53,12 @@ export const cinematic = {
    */
   follow: 1,
   /**
+   * Wider lanes (Ed, 2026-12-06): how the camera's pull-back for a wide formation counts its width.
+   * 0 in metres (so on 3.0 m lanes it pulls back a quarter more per lane than it did on 2.4 m ones, and
+   * the bikes are drawn smaller); 1 in lanes, as on 2.4 m lanes (the bikes keep their size on screen).
+   */
+  laneFit: 1,
+  /**
    * Obstacles and walls dissolve, in a fine stipple, where they come within this many metres of the
    * camera, and are gone within 40% of it, so the camera never seems to pass through them (see
    * `nearFade` in bend.ts). 0 = off. Also part of the base rig.

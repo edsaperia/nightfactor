@@ -202,6 +202,8 @@ const ARRIVE_TIME = 0.34;
 const LEAVE_TIME = 0.36;
 /** How far in from the edge of the picture (metres, at the bikes) the outermost bike is kept. */
 const CAMERA_MARGIN = 1.4;
+/** wider lanes: the camera backs off to keep the outermost bikes' centres this far inside the frame's sides (at the bikes' depth), metres */
+const CAMERA_FIT_MARGIN = 0.9;
 /**
  * The camera tilts and turns a little with the formation only on a sustained sideways run. It reads
  * the formation's sideways speed through two low-passes of this many seconds each; one lane change
@@ -555,6 +557,8 @@ export class View {
   /** the middle of the formation, eased, that the camera follows by `cinematic.follow` */
   private camFollow = 0;
   /** the formation's sideways speed, smoothed twice (m/s), and the camera's eased turn (metres at the look point) */
+  /** how far the camera has backed off to keep a wide formation in frame (wider lanes), metres */
+  private camFit = 0;
   private camSwayA = 0;
   private camSwayB = 0;
   private camTurn = 0;
@@ -670,7 +674,7 @@ export class View {
     this.camRoad = this.laneToX((state.roadLeft + state.roadRight) / 2);
     this.camFollow = this.lastLeadX;
     this.camX = THREE.MathUtils.lerp(this.camRoad, this.camFollow, THREE.MathUtils.clamp(cinematic.follow, 0, 1));
-    this.camSwayA = this.camSwayB = this.camTurn = 0;
+    this.camSwayA = this.camSwayB = this.camTurn = this.camFit = 0;
     this.pull = null;
     this.director.reset();
     this.dropPlanner.reset();
@@ -2014,12 +2018,25 @@ export class View {
     // The camera stops at what it had at 65 m/s: a wider angle or a closer camera past that would distort the picture.
     const speedK = Math.min(1, feel);
     // Pull back a little when the formation is wide.
-    const wide = span * THREE.MathUtils.lerp(0.25, 0.55, tall);
+    // (`cinematic.laneFit` 1: by its width in lanes, as on 2.4 m lanes, so the bikes keep their size on screen.)
+    const spanFit = span * THREE.MathUtils.lerp(1, MASS_LANE / this.t.laneWidth, THREE.MathUtils.clamp(cinematic.laneFit, 0, 1));
+    const wide = spanFit * THREE.MathUtils.lerp(0.25, 0.55, tall);
     // Low and close behind the bikes: the nearer the road, the faster it feels.
     const camY = THREE.MathUtils.lerp(2.2, 3.9, tall) + wide * 0.35;
     // Pull back when a pack trails a long way behind its front bikes, so the whole of it stays in view.
     this.packDepth += (deepest - this.packDepth) * Math.min(1, dt * 4);
-    const camZ = THREE.MathUtils.lerp(5.4, 8.0, tall) - speedK * 0.9 + wide + this.packDepth * 1.1;
+    let camZ = THREE.MathUtils.lerp(5.4, 8.0, tall) - speedK * 0.9 + wide + this.packDepth * 1.1;
+    // Wider lanes (Ed, 2026-12-06): the pull-back above counts the formation in lanes, so the bikes keep
+    // their size on screen, but the camera never comes so close that the formation leaves the frame (on a
+    // phone held upright a wide formation of 3.0 m lanes would): it backs off only as far as that needs,
+    // eased, judged by the angle of view before its kicks so a kick never moves it.
+    if (this.slots.length) {
+      const baseFov = THREE.MathUtils.lerp(68, 84, tall) + speedK * 14;
+      const across = Math.tan(THREE.MathUtils.degToRad(baseFov / 2)) * this.camera.aspect;
+      const need = Math.max(0, ((right - left) / 2 + CAMERA_FIT_MARGIN) / across - camZ);
+      this.camFit += (need - this.camFit) * Math.min(1, dt * 4);
+    } else this.camFit += (0 - this.camFit) * Math.min(1, dt * 4);
+    camZ += this.camFit;
     // The camera follows the bikes across the road (Ed, 2026-12-06), by `cinematic.follow`: 0 is the old
     // camera, which kept to the road's middle and slid sideways only as far as it must to keep the whole
     // formation in frame; 1 rides right behind the middle of the formation. It swings after them: the
