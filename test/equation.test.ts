@@ -1,28 +1,27 @@
 import { describe, expect, it } from 'vitest';
-import { DIAL_LAP, DIAL_TICKS, DIGIT_SEGMENTS, dialTicks, numberLayout } from '../src/dial';
+import { DIAL_LAP, DIAL_TICKS, DIGIT_SEGMENTS, dialTicks, lapDepth, numberLayout } from '../src/dial';
 import { MAX_TIMES, TIMES_HEIGHT, timesPlaces, type TimesPlace, type TimesRider } from '../src/render/times';
-import { tuning } from '../src/sim/tuning';
 
 const out = (): TimesPlace[] => Array.from({ length: MAX_TIMES }, () => ({ x: 0, y: 0, z: 0, w: 0 }));
 const rider = (x: number, lane: number, z = 0, w = 1): TimesRider => ({ x, y: 0, z, w, lane });
 
 describe('the dial', () => {
-  it('goes round once every 60 km/h, two to four times in play', () => {
-    expect(dialTicks(0)).toEqual({ lap: 0, lit: 0 });
-    expect(dialTicks(DIAL_LAP / 3.6 / 2).lap).toBe(0);
-    const slow = dialTicks(tuning.startSpeed); // 101 km/h
-    const fast = dialTicks(tuning.maxSpeed); // 234 km/h
-    expect(slow.lap).toBe(1);
-    expect(fast.lap).toBe(3);
-    expect(fast.lit).toBeGreaterThan(DIAL_TICKS * 0.8);
-    // never all lit and never none: each lap starts again from the first tick
-    expect(dialTicks((DIAL_LAP * 2 + 0.5) / 3.6)).toEqual({ lap: 2, lit: 1 });
-    let was = { lap: 0, lit: 0 };
-    for (let v = 0.5; v < 80; v += 0.25) {
-      const now = dialTicks(v);
-      expect(now.lap * 100 + now.lit).toBeGreaterThanOrEqual(was.lap * 100 + was.lit);
-      was = now;
+  it('counts the number round the ticks, once round per 60, each lap deeper', () => {
+    expect(dialTicks(2)).toEqual({ lap: 0, lit: 2 });
+    expect(dialTicks(30)).toEqual({ lap: 0, lit: 16 });
+    expect(dialTicks(59)).toEqual({ lap: 0, lit: DIAL_TICKS - 1 });
+    expect(dialTicks(DIAL_LAP)).toEqual({ lap: 1, lit: 1 });
+    expect(dialTicks(360)).toEqual({ lap: 6, lit: 1 });
+    expect(dialTicks(1081080).lap).toBe(18018);
+    for (let n = 1; n < 300; n++) {
+      const a = dialTicks(n);
+      const b = dialTicks(n + 1);
+      expect(b.lap * 100 + b.lit).toBeGreaterThanOrEqual(a.lap * 100 + a.lit);
+      expect(b.lit).toBeLessThanOrEqual(DIAL_TICKS);
     }
+    // each lap deeper than the last, closing on a limit
+    for (let lap = 0; lap < 40; lap++) expect(lapDepth(lap + 1)).toBeGreaterThan(lapDepth(lap));
+    expect(lapDepth(1e6)).toBeLessThanOrEqual(3);
   });
 
   it('has the seven segments of every digit (8 lights them all, 1 two)', () => {

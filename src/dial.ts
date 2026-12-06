@@ -1,9 +1,10 @@
 /**
  * The dial: the left side of the equation the screen reads as (360 = 5 × 3 × 3 × 2 × 2 × 2).
  * Fixed in the bottom left corner: a half ring of tick marks, with no background, from 8 o'clock
- * over the top to 2 o'clock, that light up with the bikes' real speed. One time round is
- * DIAL_LAP km/h; past it the ticks start again from 8 o'clock in a deeper colour, over the last
- * lap's. Inside, the number you are on in slanted segment digits (faint ghost segments behind the
+ * over the top to 2 o'clock, that count the number you are on: one tick per 2, once round per
+ * DIAL_LAP (60); past it the ticks start again from 8 o'clock in a deeper colour, over the last
+ * lap's (Ed, 2026-12-06: the dial counts the score, not the speed). Inside, the number you are
+ * on in slanted segment digits (faint ghost segments behind the
  * lit ones), followed by "=" in the same style. A short number sits inside the ring; a longer one
  * runs out of the ring's open side to the right, toward the bikes (Ed, 2026-12-06).
  *
@@ -26,12 +27,10 @@ export const DIGIT_SEGMENTS: readonly number[] = [
   0b1101111, // 9: a b c d f g
 ];
 
-/** km/h for one time round the ticks (the bikes ride 101 to 234 km/h: two to four laps) */
+/** how much of the number one time round the ticks counts */
 export const DIAL_LAP = 60;
-/** ticks round the half ring, one per 2 km/h; every fifth (10 km/h) is longer */
+/** ticks round the half ring, one per 2; every fifth (10) is longer */
 export const DIAL_TICKS = 31;
-/** the most laps that get a colour of their own; later laps keep the deepest */
-export const DIAL_LAPS = 4;
 /** the arc: from 8 o'clock, clockwise over the top, to 2 o'clock (canvas angles: 0 at 3 o'clock, clockwise) */
 const ARC_START = (Math.PI * 5) / 6;
 const ARC = Math.PI;
@@ -44,15 +43,23 @@ const EQ_GAP = 0.5;
 const EQ_WIDTH = 0.95;
 
 /**
- * Which lap the speed (m/s) is on and how many of its ticks are lit (from 8 o'clock). The ticks
- * past them still show the last lap's colour, if there was one.
+ * Which lap the number is on and how many of its ticks are lit (from 8 o'clock): 2 lights two
+ * ticks, 58 thirty, 60 starts the second lap with one, 360 is the seventh lap's first tick. The
+ * ticks past them still show the last lap's colour, if there was one.
  */
-export function dialTicks(speed: number): { lap: number; lit: number } {
-  const kmh = Math.max(0, speed) * 3.6;
-  if (kmh < 1) return { lap: 0, lit: 0 };
-  const lap = Math.floor(kmh / DIAL_LAP);
-  const into = kmh - lap * DIAL_LAP;
-  return { lap, lit: Math.min(DIAL_TICKS, Math.floor((into / DIAL_LAP) * (DIAL_TICKS - 1) + 1e-6) + 1) };
+export function dialTicks(number: number): { lap: number; lit: number } {
+  const n = Math.max(0, Math.floor(number));
+  const lap = Math.floor(n / DIAL_LAP);
+  return { lap, lit: Math.min(DIAL_TICKS, Math.floor((n - lap * DIAL_LAP) / 2) + 1) };
+}
+
+/**
+ * How deep a lap's colour is: the power the accent's channels are raised to (darker and more
+ * saturated as it rises). The first lap is the accent lightened, the second the accent itself,
+ * then each deeper, closing on a limit so the deepest laps still show on the dark city.
+ */
+export function lapDepth(lap: number): number {
+  return lap <= 0 ? 0.55 : 1 + 2 * (1 - Math.pow(0.7, lap - 1));
 }
 
 /**
@@ -87,8 +94,9 @@ export class Dial {
   private ghost = '';
   private dim = '';
   private accent = '';
-  /** each lap's colour, lightest first: the accent lightened, the accent, then deeper */
-  private laps: string[] = ['', '', '', ''];
+  /** this lap's colour and the last one's */
+  private lapNow = '';
+  private lapBefore = '';
 
   constructor(private canvas: HTMLCanvasElement) {
     this.g = canvas.getContext('2d')!;
@@ -98,9 +106,9 @@ export class Dial {
    * Draw the dial if anything it shows has changed. `radius` is the ring's radius in CSS pixels,
    * `room` the most width the number may run to; `r`, `g`, `b` the accent colour (0..1, sRGB).
    */
-  update(number: number, speed: number, r: number, g: number, b: number, radius: number, room: number): void {
+  update(number: number, r: number, g: number, b: number, radius: number, room: number): void {
     const ratio = Math.min(3, window.devicePixelRatio || 1);
-    const ticks = dialTicks(speed);
+    const ticks = dialTicks(number);
     // A colour step under about one part in a hundred is invisible: no redraw for it.
     const moved = Math.abs(r - this.rgb[0]) + Math.abs(g - this.rgb[1]) + Math.abs(b - this.rgb[2]) > 0.012;
     const resized = radius !== this.radius || ratio !== this.ratio || room !== this.room;
@@ -118,9 +126,12 @@ export class Dial {
       this.lead = `rgb(${c(0.55 + r * 0.45)},${c(0.55 + g * 0.45)},${c(0.55 + b * 0.45)})`;
       this.ghost = `rgba(${rgb},0.13)`;
       this.dim = `rgba(${rgb},0.2)`;
-      // Deeper each lap: the channels raised to a power darken the colour and saturate it.
-      const powers = [0.55, 1, 1.7, 2.6];
-      for (let i = 0; i < DIAL_LAPS; i++) this.laps[i] = `rgb(${c(r ** powers[i])},${c(g ** powers[i])},${c(b ** powers[i])})`;
+    }
+    if (moved || ticks.lap !== this.lap) {
+      const c = (v: number) => Math.round(Math.max(0, Math.min(1, v)) * 255);
+      const shade = (k: number) => `rgb(${c(r ** k)},${c(g ** k)},${c(b ** k)})`;
+      this.lapNow = shade(lapDepth(ticks.lap));
+      this.lapBefore = ticks.lap > 0 ? shade(lapDepth(ticks.lap - 1)) : this.dim;
     }
     this.number = number;
     this.lap = ticks.lap;
@@ -160,11 +171,9 @@ export class Dial {
     const cx = R + pad;
     const cy = R + pad;
 
-    // The half ring of ticks: this lap's lit from 8 o'clock up to the speed, the leading one
+    // The half ring of ticks: this lap's lit from 8 o'clock up to the number, the leading one
     // white-hot; past it, the last lap's colour, or faint on the first lap.
     g.lineCap = 'butt';
-    const lap = Math.min(this.lap, DIAL_LAPS - 1);
-    const before = this.lap > 0 ? this.laps[Math.min(this.lap - 1, DIAL_LAPS - 1)] : this.dim;
     for (let i = 0; i < DIAL_TICKS; i++) {
       const major = i % 5 === 0;
       const a = ARC_START + (ARC * i) / (DIAL_TICKS - 1);
@@ -172,7 +181,7 @@ export class Dial {
       const on = i < this.lit;
       const cos = Math.cos(a);
       const sin = Math.sin(a);
-      g.strokeStyle = on ? (i === this.lit - 1 ? this.lead : this.laps[lap]) : before;
+      g.strokeStyle = on ? (i === this.lit - 1 ? this.lead : this.lapNow) : this.lapBefore;
       g.globalAlpha = on || this.lap === 0 ? 1 : 0.42;
       g.lineWidth = R * (major ? 0.05 : 0.03);
       g.shadowColor = this.accent;

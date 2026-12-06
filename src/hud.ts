@@ -10,7 +10,7 @@ const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as
 export class Hud {
   /** top left: the score, the highest number reached this run */
   private peak = el('score').querySelector<HTMLElement>('.now')!;
-  /** bottom left: the number you are on now, in the dial, and the speed round it */
+  /** bottom left: the number you are on now, in the dial, and counted round it */
   private dialBox = el('dial');
   private dial = new Dial(this.dialBox.querySelector('canvas')!);
   private accent = { r: 0, g: 0, b: 0 };
@@ -170,7 +170,7 @@ export class Hud {
   }
 
   /**
-   * The dial, fixed in the bottom left corner (CSS places it): its number, its lit ticks, and its
+   * The dial, fixed in the bottom left corner (CSS places it): its number, the ticks counting it, and its
    * size, smaller on a narrow screen. A long number runs out to the right, never as far as the
    * pause and sound buttons.
    */
@@ -181,6 +181,6 @@ export class Hud {
     const radius = Math.round(narrow ? THREE.MathUtils.clamp(w * 0.13, 40, 54) : THREE.MathUtils.clamp(h * 0.1, 50, 80));
     const room = Math.max(radius * 3, w - (narrow ? 10 : 16) - 130);
     live.accent.color.getRGB(this.accent, THREE.SRGBColorSpace);
-    this.dial.update(state.score, state.speed, this.accent.r, this.accent.g, this.accent.b, radius, room);
+    this.dial.update(state.score, this.accent.r, this.accent.g, this.accent.b, radius, room);
   }
 }

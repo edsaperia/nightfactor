@@ -121,10 +121,10 @@ export const look = {
    */
   staggerEase: 28,
   /**
-   * The times signs between the bikes (src/render/times.ts): 1 puts one between every two riders
-   * next to each other, packs included (5 × 3 × 3 × 2 × 2 × 2); 0 only between lanes (5 × 3 × 2).
+   * The times signs between the bikes (src/render/times.ts): 0 puts one only between lanes, so a
+   * pack reads as one factor (Ed, 2026-12-06); 1 between every two riders, packs included.
    */
-  timesPerRider: 1,
+  timesPerRider: 0,
   /** how big a times sign is, metres across, and how bright (0 hides them) */
   timesSize: 0.46,
   timesGlow: 1.6,
