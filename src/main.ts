@@ -98,6 +98,8 @@ if (params.get('ramp') === 'near') placeRamp(state, state.lead, state.dist + 150
 // for the branch that drops, with the road clear from here to past the landing so a broken deck fits.
 // ?drops=0 (or any share) sets look.drops.
 if (params.has('drops')) look.drops = Number(params.get('drops')) || 0;
+// ?zeta=0 (or any strength) sets look.zetaRange, the mountain range in the sky.
+if (params.has('zeta')) look.zetaRange = Number(params.get('zeta')) || 0;
 const nearDrop = params.get('drop') === 'near' && setUpNearDrop(state);
 function setUpNearDrop(s: SimState): boolean {
   const road = s.road[s.road.length - 1];
@@ -436,6 +438,7 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'hazard', 0, 1, 0.05).name('hazard (obstacles stand out)');
   looks.add(look, 'rampRunup', 0, 1, 0.05).name('ramp run-up (chevrons)');
   looks.add(look, 'drops', 0, 1, 0.05).name('drops (broken decks)');
+  looks.add(look, 'zetaRange', 0, 1, 0.05).name('zeta range (sky)');
   looks.add(look, 'wet', 0, 2, 0.05);
   looks.add(look, 'rush', 0, 3, 0.1);
   looks.add(look, 'fringe', 0, 4, 0.1);

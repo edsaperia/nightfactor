@@ -26,6 +26,7 @@ import { LEVEL_HEIGHT, makeGlowTexture, makeGroundGlow, NO_REFLECT, roadElevatio
 import { rideElevation } from './elevation';
 import { DROP, DropPlanner, farSide, laneJag, NO_DROPS, type DropPlan, type Drops } from './drops';
 import { BrokenDecks, type DropPlace } from './brokenDeck';
+import { ZetaRange } from './zetaRange';
 import { joinDrift } from './world';
 import { CameraDirector, cinematic } from './director';
 
@@ -87,6 +88,11 @@ export const look = {
    * edge the bikes fall from, as a share of the usual. 0 = none, and the picture is exactly as before them.
    */
   drops: 1,
+  /**
+   * The zeta range (src/render/zetaRange.ts): the landscape −log |ζ| as a mountain range in the sky
+   * behind the city, its zeros standing as spires. 0 = none, and the picture is exactly as before it.
+   */
+  zetaRange: 1,
   /** for looking at the rare rider poses: 'pipe' or 'fist' makes every rider do it */
   forcePose: '',
   /**
@@ -378,6 +384,8 @@ export class View {
   private dropPlanner = new DropPlanner();
   private drops: Drops = NO_DROPS;
   private brokenDecks: BrokenDecks;
+  /** the zeta range in the sky; made last, so everything else is made exactly as before it */
+  private zeta: ZetaRange;
   /** metres the lead bike has fallen off the broken deck it is going over (0 = none), for the camera director */
   private fallen = 0;
   /** the height of the road under the lead bike relative to it (below it in a fall), for the reflection */
@@ -471,6 +479,8 @@ export class View {
     this.mirrorCam.matrixAutoUpdate = false;
 
     this.reset(state);
+    this.zeta = new ZetaRange();
+    this.scene.add(this.zeta.mesh);
     this.resize();
     window.addEventListener('resize', () => this.resize());
   }
@@ -1330,6 +1340,7 @@ export class View {
     else this.world.update(dist, roads);
     this.brokenDecks.update(drops.size ? this.placeDrop(roads, dist) : null, dt);
     updateBend(dist, look.bend);
+    this.zeta.update(dist, look.zetaRange);
     this.obstacles.update(
       state.offRoad.length ? [...state.obstacles, ...state.offRoad] : state.obstacles,
       dist, this.placeObstacle, dt,
