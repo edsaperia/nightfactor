@@ -253,20 +253,26 @@ describe('runs', () => {
     expect(a).toEqual(b);
   });
 
-  it('never blocks every lane in a row', () => {
+  it('never blocks every lane in a row, smash walls aside', () => {
     const s = createState(42, STILL);
     const rows = new Map<number, Set<number>>();
+    const wallRows = new Set<number>();
     for (let i = 0; i < 60 * 240; i++) {
       s.alive = true; // ride through everything
       s.score = 2;
       step(s, [], STILL);
       for (const o of s.obstacles) {
+        if (o.wall !== undefined) wallRows.add(o.row);
         if (!rows.has(o.row)) rows.set(o.row, new Set());
         rows.get(o.row)!.add(o.lane);
       }
     }
     expect(rows.size).toBeGreaterThan(100);
-    for (const lanes of rows.values()) expect(lanes.size).toBeLessThan(tuning.laneCount);
+    expect(wallRows.size).toBeGreaterThan(0);
+    for (const [row, lanes] of rows) {
+      if (wallRows.has(row)) expect(lanes.size).toBe(STILL.laneCount);
+      else expect(lanes.size).toBeLessThan(STILL.laneCount);
+    }
   });
 
   it('wipes out a rider who never steers, then coasts to a stop', () => {
@@ -277,10 +283,11 @@ describe('runs', () => {
     expect(s.speed).toBe(0);
   });
 
-  it('can always be survived on one bike by dodging, when nothing moves', () => {
+  it('can always be survived on one bike by dodging, when nothing moves (smash walls cannot be dodged: see walls.test.ts)', () => {
+    const t = { ...STILL, smashWalls: false };
     for (const seed of [1, 2, 3, 99, 2026]) {
-      const s = createState(seed, STILL);
-      for (let i = 0; i < 60 * 180; i++) step(s, autopilot(s), STILL);
+      const s = createState(seed, t);
+      for (let i = 0; i < 60 * 180; i++) step(s, autopilot(s), t);
       expect(s.alive, `seed ${seed}`).toBe(true);
     }
   });

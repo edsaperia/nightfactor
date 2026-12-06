@@ -101,6 +101,29 @@ export const tuning = {
   rampForkClear: 250,
   rampMergeClear: 120,
 
+  /**
+   * Smash walls (Ed, 2026-12-06): now and then a row fills every lane with one small prime. Only a
+   * formation whose every bike is bigger than that prime breaks it cleanly. Switch them off
+   * altogether (a seeded run is then exactly as before walls), or set when they come, in rows:
+   * the first no earlier than wallFirstRow (plus up to wallFirstSpread more), then every
+   * wallGapMin to wallGapMax rows. Rows are 1.8 s apart: the first wall after 30 to 50 s, then
+   * one every 36 to 54 s.
+   */
+  smashWalls: true,
+  wallFirstRow: 15,
+  wallFirstSpread: 10,
+  wallGapMin: 20,
+  wallGapMax: 30,
+  /** a wall is only placed if a score this many swipes away (or fewer) breaks it cleanly */
+  wallMaxSwipes: 3,
+  /** seconds to see a wall and start swiping, on top of the swipes themselves; checked at top speed */
+  wallReactTime: 2,
+  /** no wall this many metres before a fork, nor from the fork to this far past its merge */
+  wallForkClear: 200,
+  wallMergeClear: 150,
+  /** no wall this close to a jump ramp, before it or after it, metres */
+  wallRampClear: 120,
+
   /** how quickly the bikes scrub speed after a wipeout, m/s per second */
   crashDecel: 24,
 };

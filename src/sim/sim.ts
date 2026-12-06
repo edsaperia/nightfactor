@@ -9,7 +9,7 @@
  * smashes any barrel below its own prime, and is hit by anything else. A hit
  * divides the score by that bike's prime. Reaching 1 leaves no bikes: wipeout.
  */
-import { chance, makeRng, rand, range, type Rng } from './rng';
+import { chance, int, makeRng, rand, range, type Rng } from './rng';
 import { factorise, nthPrime, primeCountUpTo, primeIndex, type Factor } from './primes';
 import { tuning as defaultTuning, type Tuning } from './tuning';
 
@@ -163,6 +163,8 @@ export interface Obstacle {
   signal: number;
   /** riders only: seconds until it next decides what to do */
   think: number;
+  /** part of a smash wall: that wall's id */
+  wall?: number;
 }
 
 /** How big a bang something of a given prime makes: 2 is slight, large primes are huge. */
@@ -189,6 +191,26 @@ export interface Ramp {
   d: number;
   /** the bikes have gone past it */
   passed: boolean;
+}
+
+/**
+ * A smash wall: a row that fills every lane of the road with one small prime. Only a formation
+ * whose every bike is bigger than that prime breaks it cleanly.
+ */
+export interface Wall {
+  id: number;
+  /** distance along the road, metres */
+  d: number;
+  /** the prime every part of it carries */
+  prime: number;
+  /** the lanes it spans, inclusive: the whole road there */
+  left: number;
+  right: number;
+  /** how many of its parts your bikes have smashed, and how many hit you */
+  smashed: number;
+  hits: number;
+  /** every bike has gone past it */
+  done: boolean;
 }
 
 export interface SimState {
@@ -249,6 +271,13 @@ export interface SimState {
   rampCount: number;
   /** stretches of road where no ramp may stand: a fork's approach to just past its merge */
   noRamp: { from: number; to: number }[];
+  /** smash walls ahead (and just behind), the row the next one is due at, how many so far, and their own random numbers */
+  walls: Wall[];
+  nextWallRow: number;
+  wallCount: number;
+  wallRng: Rng;
+  /** stretches of road where no wall may stand: a fork's approach to past its merge */
+  noWall: { from: number; to: number }[];
   nextRowD: number;
   rows: number;
   nextId: number;
@@ -294,6 +323,12 @@ export type SimEvent =
   | { type: 'land'; index: number }
   /** the bikes took one branch of a fork: -1 the left, 1 the right */
   | { type: 'fork'; side: -1 | 1 }
+  /**
+   * every bike has gone through a smash wall without a hit: `smashed` parts broken by the bikes, and
+   * the `rest` of the wall, which comes down with it (taken off the road). Spectacle for now; a
+   * reward for clearing a wall would hang off this.
+   */
+  | { type: 'wallCleared'; wall: Wall; prime: number; smashed: number; rest: Obstacle[] }
   | { type: 'crash'; obstacle: Obstacle | null };
 
 export function createState(seed: number, t: Tuning = defaultTuning): SimState {
@@ -335,6 +370,12 @@ export function createState(seed: number, t: Tuning = defaultTuning): SimState {
     rampRng: makeRng(seed ^ 0x5a3c9e1),
     rampCount: 0,
     noRamp: [],
+    walls: [],
+    nextWallRow: 0,
+    wallCount: 0,
+    // Walls draw their own random numbers too, so switching them off leaves a seeded run exactly as it was.
+    wallRng: makeRng(seed ^ 0x3d1f2b7),
+    noWall: [],
     nextRowD: t.firstRowDist,
     rows: 0,
     nextId: 1,
@@ -344,6 +385,7 @@ export function createState(seed: number, t: Tuning = defaultTuning): SimState {
   s.leadX = s.prevLeadX = s.lead;
   s.nextForkD = t.firstForkDist + range(s.rng, 0, 300);
   s.nextRampD = t.rampFirstDist + range(s.rampRng, 0, t.rampMaxGap - t.rampMinGap);
+  s.nextWallRow = t.wallFirstRow + int(s.wallRng, 0, Math.max(0, t.wallFirstSpread));
   return s;
 }
 
@@ -413,6 +455,7 @@ export function step(
   spawnRows(s, t);
   moveRiders(s, t);
   if (s.alive) collide(s, t, events);
+  passWalls(s, events);
 
   // Drop obstacles that are well behind the bikes, or have ridden far off ahead.
   const behind = s.dist - t.despawnBehind;
@@ -593,6 +636,7 @@ function takeFork(s: SimState, t: Tuning, events: SimEvent[]): void {
   s.aux.push(...forkSideRoads(f, heading));
   s.nextForkD = f.joinD + s.forkGap;
   s.noRamp.push({ from: f.d - t.rampForkClear, to: f.joinD + t.rampMergeClear });
+  s.noWall.push({ from: f.d - t.wallForkClear, to: f.joinD + t.wallMergeClear });
   // Things on the other branch carry on up it, out of reach.
   const stranded = (o: Obstacle) => o.d >= f.d - 3 && (o.lane < b.road.left - 0.5 || o.lane > b.road.right + 0.5);
   s.offRoad.push(...s.obstacles.filter(stranded));
@@ -691,15 +735,19 @@ function collide(s: SimState, t: Tuning, events: SimEvent[]): void {
     const along = o.d - s.dist;
     const shape = OBSTACLE_SHAPE[o.kind];
     const reach = t.bikeHalfLength + shape.halfLength * (o.kind === 'rider' ? 1 : OBSTACLE_SCALE);
-    const width = (t.bikeHalfWidth + Math.min(t.laneWidth * 0.46, shape.halfWidth)) / t.laneWidth;
+    // A smash wall is one barricade across the road: it can't be slipped through between lanes.
+    const width = o.wall !== undefined ? 0.5 : (t.bikeHalfWidth + Math.min(t.laneWidth * 0.46, shape.halfWidth)) / t.laneWidth;
     if (Math.abs(along) < reach) {
       // A bike in the air over a jump ramp passes over everything.
       const bike = lanes.findIndex((lane, i) => !s.factors[i].air && Math.abs(o.lane - lane) < width);
       if (bike >= 0) {
         gone.add(o.id);
+        const wall = o.wall !== undefined ? s.walls.find((w) => w.id === o.wall) : undefined;
         if (o.level < s.factors[bike].p) {
+          if (wall) wall.smashed++;
           events.push({ type: 'smash', prime: s.factors[bike].p, obstacle: o });
         } else {
+          if (wall) wall.hits++;
           struck.push({ bike, obstacle: o });
         }
       }
@@ -767,6 +815,10 @@ function spawnRows(s: SimState, t: Tuning): void {
       const blocked = pickBlockedCount(s, laneCount);
       for (const lane of shuffledLanes(s.rng, laneCount).slice(0, blocked)) places.push(road.left + lane);
     }
+    // Now and then the row is a smash wall instead. The ordinary row's numbers are drawn all the
+    // same (and thrown away), so every other row of a seeded run is as it would have been.
+    const wallPrime = t.smashWalls && branches.length === 1 && s.rows >= s.nextWallRow ? chooseWall(s, t, Math.max(branches[0].d + 2, s.nextRowD)) : 0;
+    const row: Obstacle[] = [];
     for (const lane of places) {
       const level = pickLevel(s, t);
       const isRider = s.rows >= t.ridersFromRow && chance(s.rng, t.riderChance);
@@ -778,7 +830,7 @@ function spawnRows(s: SimState, t: Tuning): void {
       // Nothing stands in a jump ramp's lane just before or after it (the numbers are drawn all the same,
       // so the rest of a seeded run is unchanged).
       if (nearRamp(s, t, lane, d, 0)) continue;
-      s.obstacles.push({
+      row.push({
         id: s.nextId++,
         kind,
         row: s.rows,
@@ -793,6 +845,13 @@ function spawnRows(s: SimState, t: Tuning): void {
         signal: 0,
         think,
       });
+    }
+    if (wallPrime) {
+      placeWall(s, Math.max(branches[0].d + 2, s.nextRowD), wallPrime, t);
+      s.wallCount++;
+      s.nextWallRow = s.rows + int(s.wallRng, t.wallGapMin, Math.max(t.wallGapMin, t.wallGapMax));
+    } else {
+      s.obstacles.push(...row);
     }
     s.rows++;
     // Use the speed the bikes will roughly have when they get there.
@@ -1018,4 +1077,90 @@ function jumpRamps(s: SimState, t: Tuning, events: SimEvent[]): void {
     s.peak = Math.max(s.peak, s.score);
     events.push({ type: 'jump', ramp, bikes: jumped, score: s.score });
   }
+}
+
+/** Does every bike of a formation break a wall of this prime? (A rider only smashes what is smaller than its own number.) */
+export function clearsWall(bikes: readonly Bike[], prime: number): boolean {
+  return bikes.length > 0 && bikes.every((b) => b.p > prime);
+}
+
+/**
+ * The nearest score to `score`, no more than `maxSwipes` swipes away, whose formation breaks a wall
+ * of `prime` cleanly and fits on `lanes` lanes: the score itself if it already does, otherwise one
+ * swipe away (up first), then two, and so on. Null if there is none.
+ */
+export function wallSolution(score: number, prime: number, lanes: number, maxSwipes: number): number | null {
+  for (let k = 0; k <= maxSwipes; k++) {
+    for (const n of k === 0 ? [score] : [score + k, score - k]) {
+      if (n < 2) continue;
+      const f = factorise(n);
+      if (f.length <= lanes && clearsWall(f, prime)) return n;
+    }
+  }
+  return null;
+}
+
+/** Is d far enough from every fork, merge and jump ramp for a smash wall? */
+function wallAllowedAt(s: SimState, t: Tuning, d: number): boolean {
+  for (const z of s.noWall) if (d >= z.from && d <= z.to) return false;
+  if (s.fork ? d >= s.fork.d - t.wallForkClear : t.forks && d >= s.nextForkD - t.wallForkClear) return false;
+  return !s.ramps.some((r) => Math.abs(d - r.d) <= t.wallRampClear);
+}
+
+/**
+ * A smash wall is due: if the road at d is clear of forks, merges and ramps, choose its prime and
+ * check that it is fair; return the prime, or 0 to try again at the next row. 2s for the first two
+ * walls, then 2s or 3s, and from the fifth wall 2s, 3s or 5s. Fair means that the formation already
+ * breaks it, or a score within `wallMaxSwipes` swipes does, with time to get there even at top speed.
+ * If the chosen prime is not fair, a smaller one is tried.
+ */
+function chooseWall(s: SimState, t: Tuning, d: number): number {
+  while (s.noWall.length && s.noWall[0].to < s.dist - 100) s.noWall.shift();
+  if (!wallAllowedAt(s, t, d)) return 0;
+  const choices = s.wallCount < 2 ? [2] : s.wallCount < 4 ? [2, 3] : [2, 3, 5];
+  const first = choices[Math.floor(rand(s.wallRng) * choices.length)];
+  const lanes = Math.min(roadLaneCount(s), roadAt(s, d).right - roadAt(s, d).left + 1);
+  const seconds = (d - s.dist) / t.maxSpeed;
+  for (const prime of choices.filter((p) => p <= first).reverse()) {
+    if (clearsWall(s.factors, prime)) return prime;
+    const n = wallSolution(s.score, prime, lanes, t.wallMaxSwipes);
+    if (n === null) continue;
+    const swipes = Math.abs(n - s.score);
+    if (seconds >= t.wallReactTime + s.cooldown + (swipes - 1) * t.transformTime) return prime;
+  }
+  return 0;
+}
+
+/**
+ * Stand a smash wall across the whole road, d metres along: one thing of `prime` in every lane, in a
+ * straight line. Used by spawnRows, by tests and by the ?wall=near switch.
+ */
+export function placeWall(s: SimState, d: number, prime: number, t: Tuning = defaultTuning): Wall {
+  void t;
+  const road = roadAt(s, d);
+  const wall: Wall = { id: s.nextId++, d, prime, left: road.left, right: road.right, smashed: 0, hits: 0, done: false };
+  s.walls.push(wall);
+  s.walls.sort((a, b) => a.d - b.d);
+  for (let lane = road.left; lane <= road.right; lane++) {
+    placeObstacle(s, lane, d, prime);
+    s.obstacles[s.obstacles.length - 1].wall = wall.id;
+  }
+  return wall;
+}
+
+/**
+ * Once every bike is past a smash wall, it is done with. If none of it hit you, it was cleared: the
+ * rest of it comes down (off the road) and the drawing celebrates.
+ */
+function passWalls(s: SimState, events: SimEvent[]): void {
+  for (const w of s.walls) {
+    if (w.done || w.d > s.dist) continue;
+    const parts = s.obstacles.filter((o) => o.wall === w.id);
+    if (parts.some((o) => !o.passed)) continue;
+    w.done = true;
+    if (!s.alive || w.hits > 0 || w.smashed === 0) continue;
+    s.obstacles = s.obstacles.filter((o) => o.wall !== w.id);
+    events.push({ type: 'wallCleared', wall: w, prime: w.prime, smashed: w.smashed, rest: parts });
+  }
+  while (s.walls.length && s.walls[0].done && s.walls[0].d < s.dist - 60) s.walls.shift();
 }

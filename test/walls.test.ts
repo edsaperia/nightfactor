@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { factorise } from '../src/sim/primes';
 import {
-  bikeLanes, clearsWall, createState, placeRamp, placeWall, roadAt, step, STEP, wallSolution,
+  bikeLanes, clearsWall, createState, placeWall, roadAt, roadLaneCount, step, STEP, wallSolution,
   type Intent, type SimEvent, type SimState,
 } from '../src/sim/sim';
 import { tuning } from '../src/sim/tuning';
@@ -33,12 +33,16 @@ function quiet(score: number, t = STILL): SimState {
 }
 
 /** Ride a long way, kept alive whatever happens, and collect every wall the rules place. */
-function ride(seed: number, t: typeof tuning, seconds: number, score = 2) {
+function ride(seed: number, t: typeof tuning, seconds: number, score = 2, hold = false) {
   const s = createState(seed, { ...t, startScore: score });
   const walls = new Map<number, { row: number; d: number; lanes: Set<number>; level: number; road: { left: number; right: number }; score: number; dist: number }>();
   const rows = new Map<number, Set<number>>();
   for (let i = 0; i < seconds / STEP; i++) {
     s.alive = true;
+    if (hold && s.score !== score) {
+      s.score = score;
+      s.factors = factorise(score);
+    }
     const before = s.score;
     const dist = s.dist;
     step(s, [], t);
@@ -107,7 +111,8 @@ describe('smash walls', () => {
   it('start with 2s, and bring in 3s and then 5s as the run goes on', () => {
     const levels: number[][] = [];
     for (const seed of [1, 2, 3, 4, 5, 6]) {
-      const { walls } = ride(seed, STILL, 60 * 12, 60);
+      // Held at 60 = 5·3·2 throughout, so that the wall's prime is the only thing that changes.
+      const { walls } = ride(seed, STILL, 60 * 12, 60, true);
       levels.push(walls.sort((a, b) => a.row - b.row).map((w) => w.level));
     }
     for (const l of levels) {
@@ -146,6 +151,33 @@ describe('smash walls', () => {
     expect(wallSolution(4, 5, 6, 3)).toBe(7);
     // 30 = 5·3·2 needs three lanes; on two lanes 29 or 31 will do.
     expect(wallSolution(29, 2, 2, 3)).toBe(29);
+  });
+
+  it('can always be solved: a rider who swipes to the nearest clearing score breaks every wall cleanly', () => {
+    const DOWN: Intent = { type: 'shift', delta: -1, side: 0 };
+    const t = { ...tuning, forks: false, laneCount: 6 };
+    for (const [seed, score] of [[1, 2], [2, 12], [3, 30], [4, 64], [5, 210]]) {
+      const s = createState(seed, { ...t, startScore: score });
+      let cleared = 0;
+      let wallHits = 0;
+      for (let i = 0; i < 60 * 300; i++) {
+        // Only the walls are left on the road: ordinary rows are dodged in play, and are not the point here.
+        s.obstacles = s.obstacles.filter((o) => o.wall !== undefined);
+        const wall = s.walls.find((w) => !w.done && w.d > s.dist);
+        let intents: Intent[] = [];
+        if (wall && !clearsWall(s.factors, wall.prime) && s.cooldown <= 0) {
+          const target = wallSolution(s.score, wall.prime, roadLaneCount(s), tuning.wallMaxSwipes);
+          if (target !== null) intents = [target > s.score ? UP : DOWN];
+        }
+        for (const e of step(s, intents, t)) {
+          if (e.type === 'wallCleared') cleared++;
+          if (e.type === 'hit' && e.obstacle.wall !== undefined) wallHits++;
+        }
+      }
+      expect(s.alive, `seed ${seed}`).toBe(true);
+      expect(wallHits, `seed ${seed}`).toBe(0);
+      expect(cleared, `seed ${seed}`).toBeGreaterThan(4);
+    }
   });
 
   it('are smashed with no hits by a formation of primes all above the wall', () => {
