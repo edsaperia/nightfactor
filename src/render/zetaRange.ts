@@ -27,12 +27,12 @@ import { bend, BEND_START } from './bend';
 import { NO_REFLECT } from './world';
 import { HEIGHT_MAX, HEIGHT_MIN, RAMP_STOPS, SIGMA_MAX, SIGMA_MIN, T_START, tAtDistance, zetaRow } from './zeta';
 
-/** how much of the strip is in view at once (units of t): the first thirteen zeros, at the start */
-export const RANGE_WINDOW = 52;
+/** how much of the strip is in view at once (units of t): the first eleven zeros, at the start (Ed, from the tuner) */
+export const RANGE_WINDOW = 47;
 /** metres per unit of t along the file of spires, per unit of σ across it, per unit of height */
-const MT = 13.5;
-const MS = 70;
-const MY = 23;
+const MT = 22;
+const MS = 106;
+const MY = 25.5;
 /** mesh rows per unit of t, and texture rows per unit of t (twice as fine, for the shading) */
 const MESH_PER_T = 8;
 const TEX_PER_T = 16;
@@ -43,9 +43,9 @@ const TEX_H = 1024;
 /** rows filled ahead of what is needed, so the texture is sent again only every few seconds */
 const AHEAD = 48;
 /** the near end of the file of spires (σ = ½, t at the window's start), in the scene: left and well ahead */
-const NEAR = new THREE.Vector3(-170, -20, -190);
-/** the direction of the file, receding to the right, 35° off the line across the view */
-const YAW = THREE.MathUtils.degToRad(35);
+const NEAR = new THREE.Vector3(-290, -35, -150);
+/** the direction of the file, receding to the right, 33° off the line across the view */
+const YAW = THREE.MathUtils.degToRad(33);
 /**
  * The range takes the road's bend as one piece, turning through the angle the bend gives the far end
  * of the road (where the fog closes over it, on the horizon), so its base stays on the horizon and it
