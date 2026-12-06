@@ -21,6 +21,8 @@ import { holdRoad, Tutorial } from './tutorial';
 import { titleFontLoaded } from './render/titleFont';
 import { numberFontLoaded } from './render/font';
 import { loadingShowing, loadReady } from './loading';
+import { PauseScene } from './render/pauseScene';
+import { whereLine } from './debugLine';
 
 // Let the loading screen paint before the heavy work (building the city, compiling the shaders) holds the page.
 if (loadingShowing()) await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
@@ -254,15 +256,36 @@ if (params.has('tutorial')) leaveTitle(true);
 // Pause: Esc, or the pause button. While paused the simulation does not step
 // at all, input is thrown away, the frame stops and the sound is suspended.
 let paused = false;
-/** Only a ride in progress can be paused: not the title card, not the moments of a wipeout before the new 2 rides in. */
-const canPause = () => mode !== 'title' && state.alive;
+/**
+ * Only a ride can be paused, not the title card. The wipeout shot can be paused too, until the new 2 lands
+ * (it is one long run now: the moments after a crash are part of the ride).
+ */
+const canPause = () => mode !== 'title';
+/** The pause screen's picture: your high score's riders posed in front of the frozen, blurred game. Made at the first pause. */
+let pauseScene: PauseScene | null = null;
 function pause(): void {
   if (paused || !canPause()) return;
   paused = true;
   input.drain();
-  hud.showPaused(true);
+  // Draw the frame once more (no time passes) and hand it straight over, so the pause screen can copy it
+  // off the screen before the browser clears it. Should that fail, the card blurs the frame itself.
+  let posed = false;
+  if (!params.has('plainpause')) {
+    try {
+      view.render(state, acc / STEP, 0);
+      pauseScene ??= new PauseScene(document.getElementById('posed') as HTMLCanvasElement);
+      pauseScene.open(view.renderer, state.peak);
+      posed = true;
+    } catch (err) {
+      console.warn('The pause screen could not be drawn:', err);
+    }
+  }
+  hud.showPaused(true, state.peak, posed);
+  hud.setWhere(whereLine(state, mode, tutorial?.stage ?? null));
   audio.setPaused(true);
+  posedPause = posed;
 }
+let posedPause = false;
 function resume(): void {
   if (!paused) return;
   paused = false;
@@ -273,6 +296,8 @@ function resume(): void {
   acc = 0;
   hud.showPaused(false);
   audio.setPaused(false);
+  pauseScene?.close();
+  posedPause = false;
 }
 function togglePause(): void {
   if (paused) resume();
@@ -334,7 +359,8 @@ function slow(seconds: number, floor: number): void {
 function frame(now: number): void {
   hud.setPausable(canPause());
   if (paused) {
-    // Hold the last picture (dimmed by the card) and keep the clock current.
+    // The pause screen: the posed riders over the frozen game (or the last picture, dimmed by the card).
+    if (posedPause && pauseScene) pauseScene.render(Math.min(0.1, (now - last) / 1000), hud.pausedStage());
     last = now;
     input.drain();
     requestAnimationFrame(frame);
@@ -447,6 +473,9 @@ requestAnimationFrame(frame);
   get camera() {
     return view.cameraReport(state);
   },
+  /** pause and resume, for automated checks */
+  pause: () => pause(),
+  resume: () => resume(),
   /** the tutorial's stage, or null when it is not running */
   get tutorial() {
     return tutorial?.stage ?? null;
