@@ -18,6 +18,7 @@ import { RAMP_LENGTH, RAMP_START, roadElevation, sideRoadElevation } from './ele
 import { DROP, farSide, NO_DROPS, type DropPlan, type Drops } from './drops';
 import { AWAY_CLEAR, awayDistance, awayGone, awayShare, AWAY_START } from './curveAway';
 import { Rivers } from './river';
+import { buildDeck, DECK, DeckLook, structureGeometry, type Deck } from './deck';
 import { NO_CROSSINGS, openStops, RIVER, type Crossing } from './rivers';
 import { itemHash, itemSigned, lampGlow, lampLook, MARKING_GLSL, NEON_GLSL, placeRecycled } from './uneven';
 
@@ -87,6 +88,8 @@ interface Strip {
   seamEnd?: { barrier: THREE.Mesh; strip: THREE.Mesh };
   /** side roads only: the road surface's grid, so the cells wholly off the road can be left out (see `trimSheet`) */
   sheet?: Sheet;
+  /** its deck's slab, underside and piers where it is off the ground (deck.ts) */
+  deck: Deck;
 }
 
 /**
@@ -114,6 +117,12 @@ const SEAM_END = 50;
 const SEAM_TAPER = 36;
 /** A merging road keeps the barrier on its near side until it is this close (metres before the merge), where it is about to touch yours. */
 const JOIN_OPEN = 100;
+/**
+ * Where a broken deck's own drawn edge (brokenDeck.ts) takes over from the deck, metres before its earliest
+ * edge: its slab is drawn from 4 m back, its girders and a pier from 24 m back.
+ */
+const DECK_SLAB_BACK = 3.9;
+const DECK_GIRDERS_BACK = 24;
 
 export { LEVEL_HEIGHT, roadElevation, sideRoadElevation } from './elevation';
 
@@ -335,7 +344,12 @@ export class World {
   /** river crossings (river.ts): the water, quays and bridges; and where the ground gives way to the water (world z of the two quays) */
   private rivers!: Rivers;
   private riverGround = { uRiverZ: { value: new THREE.Vector2(1e6, 1e6) } };
+  /** the colour of the road sheet off the road (the ground's), see the road surface's shader */
+  private shoulder = { uShoulder: { value: new THREE.Color() } };
   private piers: THREE.Mesh[] = [];
+  /** the flyovers' decks (deck.ts): their shared uniforms, and the slab's thickness in metres (`look.deckThickness`, which the view copies in; 0 = none) */
+  private deckLook = new DeckLook();
+  deckThickness = 0;
   private roadLength = ROAD_AHEAD + ROAD_BEHIND;
   private lamps: THREE.Group[] = [];
   private streetLights: THREE.PointLight[] = [];
@@ -369,6 +383,7 @@ export class World {
     ground.position.set(0, -0.05, roadZ);
     ground.layers.set(NO_REFLECT);
     tints.add((ground.material as THREE.MeshBasicMaterial).color, live.ground.color);
+    tints.add(this.shoulder.uShoulder.value, live.ground.color);
     // Over a river the ground gives way to the water between the quays (river.ts); with none in view it is drawn as ever.
     (ground.material as THREE.MeshBasicMaterial).onBeforeCompile = (shader) => {
       applyBend(shader);
@@ -385,6 +400,14 @@ export class World {
     this.group.add(ground);
 
     const barrierGeo = new THREE.BoxGeometry(0.5, 1.0, this.roadLength, 1, 1, ALONG);
+    // The decks' structure (deck.ts), one geometry every ribbon shares; their lights follow the palette.
+    const deckGeo = structureGeometry(this.roadLength, roadZ, ALONG);
+    const deckU = this.deckLook.uniforms;
+    tints.add(deckU.uDeckLightL.value, live.edgeLeft.color);
+    tints.add(deckU.uDeckLightR.value, live.edgeRight.color);
+    tints.add(deckU.uDeckLamp.value, live.sodium.color, 1.3);
+    tints.add(deckU.uDeckBounce.value, live.sodium.color, 0.22);
+    let mainEdges: Strip['edges'] | undefined;
     const stripGeo = new THREE.BoxGeometry(0.06, 0.1, this.roadLength, 1, 1, ALONG);
 
     /**
@@ -468,9 +491,11 @@ export class World {
       tints.add(roadMat.color, live.road.color);
       roadMat.onBeforeCompile = (shader) => {
         applyBend(shader);
-        Object.assign(shader.uniforms, this.wet, edges, this.gore, seam, skyLight, {
+        Object.assign(shader.uniforms, this.wet, edges, this.gore, seam, skyLight, this.shoulder, {
           uLaneWidth: { value: t.laneWidth },
           uAux: { value: main ? 0 : 1 },
+          uDeck: this.deckLook.uniforms.uDeck,
+          uGround: this.deckLook.uniforms.uGround,
         });
         if (!main) shader.uniforms.uWet = { value: 0 };
         shader.uniforms.uUneven = this.uneven.uUneven;
@@ -495,8 +520,11 @@ export class World {
             uniform float uRoadDist;
             uniform float uLaneWidth;
             uniform float uAux;
+            uniform vec3 uShoulder;
             uniform vec2 uGore;
             uniform vec2 uSeam;
+            uniform float uDeck;
+            uniform float uGround;
             varying vec4 vMirror;
             varying vec3 vRoadWorld;
             float onRoad = 1.0;
@@ -518,6 +546,8 @@ export class World {
               float soft = max(0.03, fwidth(x) * 1.2);
               onRoad = smoothstep(-soft, soft, inside) * step(0.5, edge.a);
               if (uAux > 0.5 && onRoad < 0.5) discard;
+              // Up on a deck (deck.ts), your road's dark margin stops at the fascia, so you see over its edge.
+              if (uDeck > 0.0 && inside < -${DECK.fasciaOut.toFixed(2)} && edge.z - uGround > 1.0) discard;
               // Lane lines are measured from the road's left edge, so they stay with a side road as it slides away.
               float lanePos = (x - edge.x) / uLaneWidth;
               // Which line this is, counted across the corridor, so each keeps its own wear and wobble as lanes come and go.
@@ -581,6 +611,10 @@ export class World {
                 outgoingLight += uSkyStreak.rgb * uSkyStreak.a * streak * fresnel * puddle * uWet * onRoad * 0.55;
               }
             }
+            // The road you are on is a sheet as wide as the corridor, and the road on it is often narrower. Off
+            // the road the sheet is the ground beyond the barriers: its colour, with no light, shine or
+            // reflection on it, or it reads as a blank road beside yours once the sky is bright.
+            if (uAux < 0.5) outgoingLight = mix(uShoulder, outgoingLight, onRoad);
             #include <opaque_fragment>`);
       };
       // Side roads drift outward, and the branch you did not take bends right out of the corridor
@@ -642,7 +676,17 @@ export class World {
         m.frustumCulled = false;
         this.group.add(m);
       }
-      return { data, edges, seam, meshes, seamEnd, sheet };
+      // Its deck: hidden until a stretch of it is off the ground. Below the road, so left out of the reflection.
+      const deck = buildDeck({
+        look: this.deckLook, edges, edgeGlsl: EDGE_GLSL, riverGround: this.riverGround,
+        roadGeo, roadZ, structureGeo: deckGeo, mainEdges: main ? undefined : mainEdges,
+      });
+      if (main) mainEdges = edges;
+      for (const m of [deck.soffit, deck.structure]) {
+        m.layers.set(NO_REFLECT);
+        this.group.add(m);
+      }
+      return { data, edges, seam, meshes, seamEnd, sheet, deck };
     };
     this.strips = [buildStrip(true), ...Array.from({ length: SIDE_ROADS }, () => buildStrip(false))];
 
@@ -898,6 +942,14 @@ export class World {
     });
     this.skyBlend.dispose();
     this.group.removeFromParent();
+  }
+
+  /** Whether any of a ribbon's road in view is off the ground (`here` is the bikes' height above it). */
+  private offGround(strip: Strip, here: number): boolean {
+    const fromHalf = THREE.DataUtils.fromHalfFloat;
+    const data = strip.data;
+    for (let o = 0; o < data.length; o += 4) if (data[o + 3] !== 0 && fromHalf(data[o + 2]) + here > 1) return true;
+    return false;
   }
 
   /** Fill in one ribbon's samples for the stretch in view. `at` says what the road is doing D metres along. */
@@ -1204,6 +1256,23 @@ export class World {
       if (!drawn) for (const m of strip.meshes) m.visible = false;
       else this.trimSheet(strip, dist);
     }
+    // The decks: where each ribbon is off the ground, cut short where a broken deck's own drawn edge takes over.
+    this.deckLook.update(this.deckThickness, dist, -here);
+    for (let i = 0; i < this.strips.length; i++) {
+      const strip = this.strips[i];
+      const on = this.deckThickness > 0 && strip.meshes[0].visible && this.offGround(strip, here);
+      strip.deck.show(on);
+      if (!on) continue;
+      let edge: number | undefined;
+      if (i === 0) edge = edges.find((e) => e > dist - EDGE_BEHIND - DROP.skew);
+      else {
+        const a = inView[i - 1];
+        const p = a.kind === 'split' && a.level < a.fromLevel ? drops.get(a.d) : undefined;
+        if (p && p.morph > 0) edge = p.edge;
+      }
+      if (edge === undefined) strip.deck.cut.uDeckCut.value.set(1e9, 1e9, 1e9);
+      else strip.deck.cut.uDeckCut.value.set(edge - DECK_SLAB_BACK, edge - DECK_GIRDERS_BACK, edge + DROP.skew + 4);
+    }
     const centre = (this.laneCount - 1) / 2 + this.laneOrigin;
     if (view.fork) this.gore.uGore.value.set((view.fork.boundary + 0.5 - centre) * this.t.laneWidth, view.fork.d);
     else this.gore.uGore.value.set(0, -1e6);
@@ -1225,7 +1294,8 @@ export class World {
       const gone = edges.length > 0 && inGap(dist - z, 26, 10);
       if (gone) lampBright.set(item, 0);
       this.lamps[i].visible = !gone;
-      pier.visible = height > 1 && !gone && !onRiver(dist - z, 0, 0);
+      // (The decks bring their own piers.)
+      pier.visible = height > 1 && !gone && !onRiver(dist - z, 0, 0) && this.deckThickness <= 0;
       pier.position.y = -0.4;
       pier.scale.set(2.2, Math.max(0.1, height), 2.2);
     }

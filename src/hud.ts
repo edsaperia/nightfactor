@@ -16,7 +16,6 @@ export class Hud {
   private dial = new Dial(this.dialCanvas);
   private accent = { r: 0, g: 0, b: 0 };
   private accentCss = '';
-  private hazard = { r: 0, g: 0, b: 0 };
   /** where the dial stands across the screen (CSS pixels from the left), and the glow running on it */
   private dialLeft = NaN;
   private dialTop = 0;
@@ -220,20 +219,23 @@ export class Hud {
    * stands in the road; a soft halo in the accent does the rest. A new change restarts it.
    */
   private glowDial(): void {
+    // A real flash on each change (Ed, 2026-12-06: "needs to flash more"): a bright pop with a wide
+    // halo in the accent and a small swell, fading over 0.6 s.
     if (typeof this.dialCanvas.animate !== 'function') return;
-    live.hazard.color.getRGB(this.hazard, THREE.SRGBColorSpace);
-    const lum = (c: { r: number; g: number; b: number }) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
-    const k = THREE.MathUtils.clamp(lum(this.hazard) / Math.max(0.05, lum(this.accent)), 1, 1.35);
     const c = (v: number) => Math.round(THREE.MathUtils.clamp(v, 0, 1) * 255);
-    const halo = `rgba(${c(this.accent.r)},${c(this.accent.g)},${c(this.accent.b)},0.55)`;
-    const blur = Math.round(this.dial.width > 0 ? Math.max(6, this.dial.centre * 0.12) : 8);
+    const rgb = `${c(this.accent.r)},${c(this.accent.g)},${c(this.accent.b)}`;
+    const blur = Math.round(this.dial.width > 0 ? Math.max(10, this.dial.centre * 0.22) : 14);
+    const edge = 'drop-shadow(0 0 2px rgba(0, 0, 0, 0.85))';
+    // Swell about the ring's middle, not the canvas's (the number runs out to the right).
+    this.dialCanvas.style.transformOrigin = `${Math.round(this.dial.centre)}px ${Math.round(this.dial.centre)}px`;
     this.glow?.cancel();
     this.glow = this.dialCanvas.animate(
       [
-        { filter: `drop-shadow(0 0 2px rgba(0, 0, 0, 0.85)) brightness(${k.toFixed(3)}) drop-shadow(0 0 ${blur}px ${halo})` },
-        { filter: 'drop-shadow(0 0 2px rgba(0, 0, 0, 0.85)) brightness(1) drop-shadow(0 0 0px transparent)' },
+        { filter: `${edge} brightness(2.1) drop-shadow(0 0 ${blur}px rgba(${rgb},0.95)) drop-shadow(0 0 ${Math.round(blur * 0.4)}px rgba(255,255,255,0.8))`, transform: 'scale(1.06)' },
+        { filter: `${edge} brightness(1.4) drop-shadow(0 0 ${Math.round(blur * 0.7)}px rgba(${rgb},0.6)) drop-shadow(0 0 0px transparent)`, transform: 'scale(1.02)', offset: 0.35 },
+        { filter: `${edge} brightness(1) drop-shadow(0 0 0px transparent) drop-shadow(0 0 0px transparent)`, transform: 'scale(1)' },
       ],
-      { duration: 450, easing: 'cubic-bezier(0.2, 0.6, 0.35, 1)' },
+      { duration: 600, easing: 'cubic-bezier(0.2, 0.6, 0.35, 1)' },
     );
   }
 

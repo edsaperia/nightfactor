@@ -108,6 +108,12 @@ export const look = {
    */
   rivers: 1,
   /**
+   * The flyovers' decks (src/render/deck.ts): the slab's thickness in metres under the elevated roads and
+   * their ramps, with its fascia and strip light, the underside's girders, cross-beams and lamps, and the
+   * piers. 0 = none, and the picture is exactly as before them (paper-thin roads on single square piers).
+   */
+  deckThickness: 1.5,
+  /**
    * The sky behind the zeta range (src/render/sky.ts): each palette's own, a sunset, a night with the
    * moon, the Milky Way and the Dirichlet galaxy, an aurora, a storm. 0 = none, and the picture is
    * exactly as before it.
@@ -1203,12 +1209,15 @@ export class View {
     if (join) {
       const D = farSide(p);
       const away = this.world.awayShift(join, D);
+      // The road below it: the branch that drops, shifted across the road there if it is bending away (not yours).
+      const shift = split && !this.onDrop(roads.road, forkD) ? this.world.awayShift(split, D) ?? 0 : 0;
       if (away !== null) {
         far = {
           x: this.laneToX((join.left + join.right) / 2) + joinDrift(join.d - D) * join.side + away,
           y: sideRoadElevation(join, D, this.drops) - this.elevation,
           z: -(D - dist),
           width: (join.right - join.left + 1) * this.t.laneWidth + 1.4,
+          below: { left: this.laneToX(left) - this.t.laneWidth / 2 + shift, right: this.laneToX(right) + this.t.laneWidth / 2 + shift },
         };
       }
     }
@@ -1811,6 +1820,7 @@ export class View {
       this.mirrorY = 0;
     }
     this.world.uneven.uUneven.value = look.uneven;
+    this.world.deckThickness = look.deckThickness;
     this.obstacles.hazard = look.hazard;
     this.paintScene();
     let pt = perfStart();
