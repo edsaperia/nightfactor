@@ -509,6 +509,11 @@ export class World {
               float soft = max(0.03, fwidth(x) * 1.2);
               onRoad = smoothstep(-soft, soft, inside) * step(0.5, edge.a);
               if (uAux > 0.5 && onRoad < 0.5) discard;
+              // Off the side of your road where a fork has left no barrier (the other branch climbing or dropping
+              // away beside it), the sheet is not there at all: the other branch and the ground show through.
+              bool openHere = x < edge.x ? abs(edge.a - 0.9) < 0.04 || abs(edge.a - 0.7) < 0.04
+                                         : abs(edge.a - 0.8) < 0.04 || abs(edge.a - 0.7) < 0.04;
+              if (uAux < 0.5 && onRoad < 0.5 && openHere) discard;
               // Lane lines are measured from the road's left edge, so they stay with a side road as it slides away.
               float lanePos = (x - edge.x) / uLaneWidth;
               // Which line this is, counted across the corridor, so each keeps its own wear and wobble as lanes come and go.
