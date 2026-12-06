@@ -25,6 +25,7 @@ import * as THREE from 'three';
 import { live, livePrime, quietly } from './colors';
 import { bend, BEND_START } from './bend';
 import { NO_REFLECT } from './world';
+import { skyLight } from './skyLight';
 import { HEIGHT_MAX, HEIGHT_MIN, RAMP_STOPS, SIGMA_MAX, SIGMA_MIN, T_START, tAtDistance, zetaRow } from './zeta';
 
 /** how much of the strip is in view at once (units of t): the first eleven zeros, at the start (Ed, from the tuner) */
@@ -74,6 +75,7 @@ varying vec2 vUv;
 varying float vU;
 varying float vS;
 varying float vH;
+varying vec3 vSkyDir;
 void main() {
   float k = position.x;
   float sigma = position.z;
@@ -87,6 +89,7 @@ void main() {
   vS = s01;
   float across = (sigma - 0.5) * ${MS.toFixed(2)};
   vec3 p = vec3(k * ${(MT / MESH_PER_T).toFixed(4)} - uSlide, (h - (${HEIGHT_MIN.toFixed(2)})) * ${MY.toFixed(2)}, -across);
+  vSkyDir = (modelMatrix * vec4(p, 1.0)).xyz - cameraPosition;
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   // The road's bend, as the far end of the road takes it: the whole range turns through that angle.
   float far = ${(BEND_DEPTH - BEND_START).toFixed(1)};
@@ -109,6 +112,11 @@ uniform vec3 uHaze;
 uniform vec3 uLight;
 uniform float uAmount;
 uniform float uGain;
+uniform vec4 uSkyRim;
+uniform vec3 uSkyLightDir;
+uniform float uSkyShade;
+uniform float uSkyFlash;
+varying vec3 vSkyDir;
 varying vec2 vUv;
 varying float vU;
 varying float vS;
@@ -132,6 +140,17 @@ void main() {
   vec3 n = normalize(vec3(-dydx, 1.0, -dydz));
   float lit = max(dot(n, uLight), 0.0);
   vec3 col = ramp(vH) * (0.15 + 1.25 * lit * lit) * uGain;
+  // The sky (src/render/sky.ts): against a low sun the spires stand dark, their flanks rimmed with its
+  // light, most of all near it; a lightning flash behind the range leaves them darker still. Skipped
+  // while the sky is off, so the range is exactly as before it.
+  if (uSkyRim.a > 0.0 || uSkyShade > 0.0 || uSkyFlash > 0.0) {
+    float toward = max(dot(normalize(vSkyDir), uSkyLightDir), 0.0);
+    float near = pow(toward, 30.0);
+    col *= 1.0 - uSkyShade * (0.45 + 0.55 * near) - 0.35 * uSkyFlash;
+    float steep = clamp(1.0 - n.y, 0.0, 1.0);
+    float rim = steep * smoothstep(0.25, 0.85, vH) * (0.25 + 0.75 * near);
+    col += uSkyRim.rgb * uSkyRim.a * rim * 0.55;
+  }
   // Haze: more of it into the distance and down towards the base.
   float haze = 0.1 + 0.4 * vU + 0.2 * (1.0 - smoothstep(0.1, 0.5, vH));
   col = mix(col, uHaze, clamp(haze, 0.0, 1.0));
@@ -228,6 +247,7 @@ export class ZetaRange {
         uLight: { value: light },
         uAmount: { value: 1 },
         uGain: { value: 0.8 },
+        ...skyLight,
       };
       const material = new THREE.ShaderMaterial({
         uniforms, vertexShader: VERT, fragmentShader: FRAG,
