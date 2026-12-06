@@ -43,6 +43,8 @@ const FAR_BOOST = 1.5;
 const GANTRY_HEIGHT = 9.5;
 /** how far the deck reaches past the outermost lanes, to its barriers */
 const SHOULDER = 0.7;
+/** a pier's centre at least this far beyond the edge of the lanes of a road it stands beside: past the barrier (out to 0.95 m) and half its own width */
+const PIER_CLEAR = 1.9;
 
 type RGB = [number, number, number];
 const CONCRETE: RGB = [0.27, 0.26, 0.28];
@@ -218,8 +220,11 @@ export interface DropPlace {
   x: number;
   y: number;
   z: number;
-  /** the far side of the span, if the road on the deck's level carries on beyond the gap, over the branch that drops */
-  far: { x: number; y: number; z: number; width: number } | null;
+  /**
+   * the far side of the span, if the road on the deck's level carries on beyond the gap, over the branch that drops;
+   * `below`: the edges of the lanes of the road below it (the branch that dropped), across the road, relative to the bikes
+   */
+  far: { x: number; y: number; z: number; width: number; below: { left: number; right: number } } | null;
 }
 
 export class BrokenDecks {
@@ -228,7 +233,7 @@ export class BrokenDecks {
   private shine: THREE.Mesh;
   private farMesh: THREE.Mesh;
   private key = NaN;
-  private farWidth = -1;
+  private farKey = '';
   private time = { value: 0 };
   private warm = { value: new THREE.Color() };
   private cool = { value: new THREE.Color() };
@@ -426,8 +431,11 @@ gl_FragColor.rgb = mix(gl_FragColor.rgb, unfogged * (1.0 + ${FAR_BOOST.toFixed(2
     this.swap(this.shine, glow.build());
   }
 
-  /** The far side of the span: the deck's level carrying on beyond the gap, broken off toward the bikes. Local frame: its break at z = 0, the road beyond toward -z. */
-  private buildFar(width: number, seed: number): void {
+  /**
+   * The far side of the span: the deck's level carrying on beyond the gap, broken off toward the bikes. Local frame: its
+   * break at z = 0, the road beyond toward -z. `belowLeft` and `belowRight`: the edges of the road below's lanes, in that frame.
+   */
+  private buildFar(width: number, seed: number, belowLeft: number, belowRight: number): void {
     const rnd = seeded(seed + 0.5);
     const lit = new Parts(false);
     const half = width / 2;
@@ -447,7 +455,13 @@ gl_FragColor.rgb = mix(gl_FragColor.rgb, unfogged * (1.0 + ${FAR_BOOST.toFixed(2
     }
     const girders = Math.max(2, Math.round(width / 3.6));
     for (let i = 0; i < girders; i++) lit.box(1.1, 2.4, 20, -half + width * ((i + 0.5) / girders), -SLAB - 1.2, -10 - rnd() * 1.5, STEEL);
-    for (const side of [-1, 1]) lit.box(1.6, LEVEL_HEIGHT - SLAB - 2.4, 1.6, side * (half - 1.1), -LEVEL_HEIGHT + (LEVEL_HEIGHT - SLAB - 2.4) / 2, -12, CONCRETE);
+    // Its piers stand clear of the road below (never in its lanes, where the rules' things run), beyond its barriers,
+    // as a frame straddling it: a crossbeam under the girders from one to the other.
+    const legH = LEVEL_HEIGHT - SLAB - 2.4;
+    const legL = Math.min(-half + 1.1, belowLeft - PIER_CLEAR);
+    const legR = Math.max(half - 1.1, belowRight + PIER_CLEAR);
+    for (const x of [legL, legR]) lit.box(1.6, legH, 1.6, x, -LEVEL_HEIGHT + legH / 2, -12, CONCRETE);
+    lit.box(legR - legL + 1.6, 0.9, 1.8, (legL + legR) / 2, -SLAB - 2.4 - 0.45, -12, CONCRETE_DARK);
     this.swap(this.farMesh, lit.build());
   }
 
@@ -467,11 +481,18 @@ gl_FragColor.rgb = mix(gl_FragColor.rgb, unfogged * (1.0 + ${FAR_BOOST.toFixed(2
     if (p.forkD !== this.key) {
       quietly(() => this.build(p));
       this.key = p.forkD;
-      this.farWidth = -1;
+      this.farKey = '';
     }
-    if (p.far && Math.abs(p.far.width - this.farWidth) > 0.01) {
-      quietly(() => this.buildFar(p.far!.width, p.forkD));
-      this.farWidth = p.far.width;
+    if (p.far) {
+      const { width, below, x } = p.far;
+      // Built with its piers outside the road below: rebuilt only if that or its width changes.
+      const left = below.left - x;
+      const right = below.right - x;
+      const key = `${width.toFixed(2)}:${left.toFixed(2)}:${right.toFixed(2)}`;
+      if (key !== this.farKey) {
+        quietly(() => this.buildFar(width, p.forkD, left, right));
+        this.farKey = key;
+      }
     }
     this.near.position.set(p.x, p.y, p.z);
     this.shine.position.set(p.x, p.y, p.z);
