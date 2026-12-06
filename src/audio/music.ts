@@ -234,7 +234,7 @@ export class Music {
       delay: this.dnbDelay,
       noise: this.noise,
       made: (k) => (this.cost.sources += k),
-      lead: (bar, chord, out, level) => this.melody(bar, chord, out, level),
+      lead: (bar, chord, out, level, half) => this.melody(bar, chord, out, level, half),
       bass: (chord, notes, slide) => this.bass(chord, slide, notes, this.dnbDrive, this.dnbPumped),
     });
   }
@@ -386,7 +386,8 @@ export class Music {
         this.dnbFilter.frequency.exponentialRampToValueAtTime(260, end);
       }
       this.changeGear(phase.to);
-      this.jumpNext = true;
+      // Lands straight on the new gear's tempo, unless both gears share one (then it keeps gliding).
+      this.jumpNext = st.dnbTempo === 'own';
       this.impactNext = phase.to === 'dnb';
     } else if (phase.kind === 'fade') {
       phase.left--;
@@ -670,9 +671,10 @@ export class Music {
    * chord. Each new section keeps the hook with a small change, or, less
    * often, starts a new one; the first section, and the odd one later, has none.
    */
-  private melody(songBar: number, chord: Chord, out: AudioNode, level = 1): void {
+  private melody(songBar: number, chord: Chord, out: AudioNode, level = 1, half: 0 | 1 | null = null): void {
     const inSection = songBar % 8;
-    if (inSection === 0) {
+    // In half time each bar of the hook spans two bars: the first half chooses the hook, the second only plays.
+    if (inSection === 0 && half !== 1) {
       if (songBar < 8) this.hook = null;
       else if (!this.hook) this.hook = makeHook(this.rnd);
       else {
@@ -702,8 +704,11 @@ export class Music {
       if (mode === 'v' && last) degree = anchor;
       const midi = SCALE[Math.max(0, Math.min(SCALE.length - 1, degree))];
       const next = last ? step + 4 : hook.rhythm[i + 1];
-      const steps = Math.min(last ? 4 : 2, next - step);
-      this.stab(midi, this.at(step), this.at(step + steps) - this.at(step), i === 0 || last, out, level);
+      const k = half === null ? 1 : 2;
+      const s0 = step * k - (half === 1 ? 16 : 0);
+      if (s0 < 0 || s0 >= 16) return;
+      const steps = Math.min(last ? 4 : 2, next - step) * k;
+      this.stab(midi, this.at(s0), this.at(s0 + steps) - this.at(s0), i === 0 || last, out, level);
     });
   }
 

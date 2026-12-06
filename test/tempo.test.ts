@@ -58,8 +58,13 @@ describe('tempo curve', () => {
   it('does not care about the order of the points', () => {
     expect(bpmOnCurve([pts[2], pts[0], pts[1]], 46)).toBeCloseTo(114, 9);
   });
-  it('by default starts at today\'s 108 and puts drum & bass in 170 to 176', () => {
+  it('by default the drum & bass keeps the synthwave\'s tempo: nothing jumps at the switch (Ed)', () => {
     const s = defaultMusicSettings();
+    expect(s.dnbTempo).toBe('same');
+    for (const v of [40, 51.29, 60, 106.25, 200]) expect(targetBpm(s, v, 'dnb')).toBe(targetBpm(s, v, 'synth'));
+  });
+  it('starts at today\'s 108, and with its own tempo puts drum & bass in 170 to 176', () => {
+    const s = { ...defaultMusicSettings(), dnbTempo: 'own' as const };
     expect(targetBpm(s, 28, 'synth')).toBe(108);
     for (const v of [51.29, 60, 80, 130, 200]) {
       expect(targetBpm(s, v, 'dnb')).toBeGreaterThanOrEqual(170);
@@ -157,11 +162,11 @@ describe('tempo changes on beat boundaries', () => {
 });
 
 describe('settings', () => {
-  it('the defaults are Ed\'s settings from the lab (2026-12-06)', () => {
+  it('the defaults are Ed\'s settings from the lab, with the drum & bass at the synthwave\'s tempo (2026-12-06)', () => {
     const ed = {
       synth: [{ speed: 28, bpm: 108 }, { speed: 51.29, bpm: 124 }, { speed: 106.25, bpm: 132 }],
       dnb: [{ speed: 51.29, bpm: 170 }, { speed: 65, bpm: 172 }, { speed: 106.25, bpm: 175 }],
-      dnbOn: true, switchAt: 100, switchUnit: 'number', hysteresis: 0, transition: 'drop',
+      dnbOn: true, dnbTempo: 'same', switchAt: 100, switchUnit: 'number', hysteresis: 0, transition: 'drop',
       crossfadeBars: 1, style: 'liquid', bpmStep: 0.5, note: 'switch at the number 100 (51.3 m/s); Liquid',
     };
     expect(parseMusicSettings(JSON.stringify(ed))).toEqual(defaultMusicSettings());

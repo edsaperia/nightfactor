@@ -74,6 +74,11 @@ export interface MusicSettings {
   dnb: TempoPoint[];
   /** whether the drum & bass gear is in use at all */
   dnbOn: boolean;
+  /**
+   * 'same': the drum & bass keeps the synthwave's tempo, carrying on up the same curve, so nothing jumps
+   * at the switch (Ed, 2026-12-06: "can we just have slow drum and bass?"); 'own': its own curve (dnb).
+   */
+  dnbTempo: 'same' | 'own';
   /** where the gear changes up, in m/s or as a number (switchUnit) */
   switchAt: number;
   switchUnit: 'speed' | 'number';
@@ -102,6 +107,7 @@ export function defaultMusicSettings(): MusicSettings {
       { speed: 106.25, bpm: 175 },
     ],
     dnbOn: true,
+    dnbTempo: 'same',
     // Ed, 2026-12-06: "around 100" means the number on the bikes, not the speed.
     switchAt: 100,
     switchUnit: 'number',
@@ -121,7 +127,7 @@ export function switchSpeedOf(s: MusicSettings, law: SpeedLaw = GAME_SPEED_LAW):
 
 /** The tempo a gear aims for at a speed. */
 export function targetBpm(s: MusicSettings, speed: number, gear: Gear): number {
-  return bpmOnCurve(gear === 'dnb' ? s.dnb : s.synth, speed);
+  return bpmOnCurve(gear === 'dnb' && s.dnbTempo === 'own' ? s.dnb : s.synth, speed);
 }
 
 /** The gear after this moment: up at the switch, down only below it by the hysteresis. */
@@ -152,6 +158,7 @@ export function parseMusicSettings(text: string | null | undefined): MusicSettin
     synth: curve(o.synth, d.synth),
     dnb: curve(o.dnb, d.dnb),
     dnbOn: typeof o.dnbOn === 'boolean' ? o.dnbOn : d.dnbOn,
+    dnbTempo: o.dnbTempo === 'own' ? 'own' : o.dnbTempo === 'same' ? 'same' : d.dnbTempo,
     switchAt: unit === 'number' ? num(o.switchAt, 2, 9e15, numberOfSpeed(d.switchAt)) : num(o.switchAt, 28, 1000, d.switchAt),
     switchUnit: unit,
     hysteresis: num(o.hysteresis, 0, 50, d.hysteresis),

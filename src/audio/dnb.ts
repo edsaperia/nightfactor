@@ -25,21 +25,28 @@ export interface Kit {
   noise: AudioBuffer;
   /** count sources made, for the cost readout */
   made: (n: number) => void;
-  /** the soundtrack's hook for this bar, played into `out` */
-  lead: (bar: number, chord: Chord, out: AudioNode, level: number) => void;
+  /** the soundtrack's hook for this bar, played into `out`; with `half`, in half time (this bar is that half of the hook's bar) */
+  lead: (bar: number, chord: Chord, out: AudioNode, level: number, half?: 0 | 1) => void;
   /** the synthwave's own growling bass, playing these notes in this bar (the last one sliding down if `slide`) */
   bass: (chord: Chord, notes: [number, number, number][], slide: boolean) => void;
 }
 
 /**
- * Liquid's bassline (Ed, 2026-12-06: "more of a bassline, same bass instrument as the synthwave"): a
- * rolling two-bar figure on the root, its octave and fifth, with the chord's third walking back in the
- * second bar, and the synthwave's slide down at the end of every other pair.
+ * Liquid's bassline (Ed, 2026-12-06: "more of a bassline, same bass instrument as the synthwave", then
+ * "half time"): a rolling figure on the root, its octave and fifth, with the chord's third walking back
+ * in, played at half the drums' speed, so it takes four bars; the synthwave's slide down ends it.
  */
+const LIQUID_FIGURE: [number, number, number][][] = [
+  [[0, 3, 0], [3, 3, 0], [6, 2, 12], [8, 3, 0], [11, 3, 7], [14, 2, 12]],
+  // -1: the chord's third (it walks back in)
+  [[0, 4, 0], [4, 2, 0], [6, 2, 7], [8, 3, 0], [11, 1, 0], [12, 2, -1], [14, 2, 7]],
+];
 function liquidBass(chord: Chord, bar: number): [number, number, number][] {
-  return bar % 2 === 0
-    ? [[0, 3, 0], [3, 3, 0], [6, 2, 12], [8, 3, 0], [11, 3, 7], [14, 2, 12]]
-    : [[0, 4, 0], [4, 2, 0], [6, 2, 7], [8, 3, 0], [11, 1, 0], [12, 2, chord.tones[1]], [14, 2, 7]];
+  const figure = LIQUID_FIGURE[Math.floor(bar / 2) % 2];
+  const from = (bar % 2) * 16;
+  return figure
+    .map(([s, len, off]) => [s * 2 - from, len * 2, off === -1 ? chord.tones[1] : off] as [number, number, number])
+    .filter(([s]) => s >= 0 && s < 16);
 }
 
 interface Groove {
@@ -134,7 +141,8 @@ export class DnbGear {
         this.k.bass(chord, liquidBass(chord, bar), bar % 4 === 3);
         this.keys(chord, p, bar);
         this.pad(chord, at(0), p.end - at(0), 0.028, 900);
-        if (bar % 16 >= 8) this.k.lead(bar, chord, this.k.pumped, 0.8);
+        // The hook in half time, in the second half of every 32 bars.
+        if (bar % 32 >= 16) this.k.lead(Math.floor(bar / 2), chord, this.k.pumped, 0.8, (bar % 2) as 0 | 1);
         break;
       case 'neuro':
         this.reese(chord, p, [[0, 4, 0], [4, 2, 0], [7, 3, 12], [10, 2, 0], [12, 4, -2]], energy);

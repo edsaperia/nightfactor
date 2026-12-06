@@ -216,8 +216,9 @@ function drawMap(): void {
     g.fillText(`switch ${fmtN(numberOfSpeed(sw))}`, xs + (xs > W - 150 ? -12 : 12), PAD.t - 4);
   }
 
+  const own = settings.dnbOn && settings.dnbTempo === 'own';
   // The curves: the part each gear plays bold, the rest faint.
-  const curve = (pts: TempoPoint[], colour: string, from: number, to: number) => {
+  const curve = (pts: TempoPoint[], colour: string, from: number, to: number, dots = true) => {
     const sorted = [...pts].sort((a, b) => a.speed - b.speed);
     const path = () => {
       g.beginPath();
@@ -239,16 +240,24 @@ function drawMap(): void {
     path();
     g.stroke();
     g.restore();
-    g.fillStyle = colour;
+    if (!dots) return;
     for (const p of sorted) {
+      // On the one shared curve, a dot takes the colour of the gear it is heard in.
+      g.fillStyle = !own && settings.dnbOn && xOfV(p.speed) > xs + 0.5 ? '#ff4b2b' : colour;
       g.beginPath();
       g.arc(xOfV(p.speed), yOfB(p.bpm), 6.5, 0, Math.PI * 2);
       g.fill();
     }
   };
-  const dnbFrom = settings.dnbOn ? xs : W;
-  curve(settings.synth, '#8cc2ff', 0, dnbFrom);
-  if (settings.dnbOn) curve(settings.dnb, '#ff4b2b', xs, W);
+  // With the drum & bass at the synthwave's tempo there is one curve, ice blue up to the switch and
+  // vermilion past it; with its own tempo, each gear has its own curve.
+  if (own) {
+    curve(settings.synth, '#8cc2ff', 0, xs);
+    curve(settings.dnb, '#ff4b2b', xs, W);
+  } else {
+    if (settings.dnbOn) curve(settings.synth, '#ff4b2b', xs, W, false);
+    curve(settings.synth, '#8cc2ff', 0, settings.dnbOn ? xs : W);
+  }
 
   // Where you are: the number riding now and the tempo playing.
   const x = xOfV(speed);
@@ -274,7 +283,7 @@ let grab: Grab = null;
 function hit(px: number, py: number): Grab {
   let best: Grab = null;
   let bestD = 22;
-  for (const list of settings.dnbOn ? [settings.synth, settings.dnb] : [settings.synth]) {
+  for (const list of settings.dnbOn && settings.dnbTempo === 'own' ? [settings.synth, settings.dnb] : [settings.synth]) {
     list.forEach((p, i) => {
       const d = Math.hypot(xOfV(p.speed) - px, yOfB(p.bpm) - py);
       if (d < bestD) {
@@ -322,7 +331,7 @@ canvas.addEventListener('dblclick', (e) => {
     if (h.list.length > 1) h.list.splice(h.i, 1);
   } else {
     const v = speedOfNumber(nOfX(x));
-    const list = settings.dnbOn && v >= switchSpeedOf(settings) ? settings.dnb : settings.synth;
+    const list = settings.dnbOn && settings.dnbTempo === 'own' && v >= switchSpeedOf(settings) ? settings.dnb : settings.synth;
     if (list.length < 12) list.push({ speed: Math.round(v * 100) / 100, bpm: Math.round(bOfY(y)) });
   }
   save();
@@ -339,7 +348,7 @@ canvas.addEventListener('pointerup', (e) => {
 // --- The panels -------------------------------------------------------------------------------
 
 const STYLE_NOTES: Record<DnbStyle, string> = {
-  liquid: 'Rolling two-step, ghost snares, round sub, Rhodes chords, the hook on top',
+  liquid: 'Rolling two-step, ghost snares, Rhodes chords; the synthwave\'s bass and hook in half time',
   neuro: 'Tight two-step, driven reese bass, dark stabs',
   jumpup: 'Bouncy two-step, wobble bass in time, hoover stabs',
   amen: 'Chopped jungle break, ride, deep sub, wide pad and bells',
@@ -362,6 +371,7 @@ const bind = (id: string, apply: (el: HTMLInputElement & HTMLSelectElement) => v
     syncControls(id);
   });
 bind('dnbOn', (el) => (settings.dnbOn = el.checked));
+bind('dnbTempo', (el) => (settings.dnbTempo = el.value === 'own' ? 'own' : 'same'));
 bind('switchAt', (el) => {
   const v = Number(el.value);
   if (Number.isFinite(v) && v >= (settings.switchUnit === 'number' ? 2 : 28)) settings.switchAt = v;
@@ -382,6 +392,7 @@ function syncControls(except = ''): void {
     if (id !== except) ($(id) as HTMLInputElement).value = v;
   };
   ($('dnbOn') as HTMLInputElement).checked = settings.dnbOn;
+  set('dnbTempo', settings.dnbTempo);
   set('switchAt', String(settings.switchAt));
   set('switchUnit', settings.switchUnit);
   set('hyst', String(settings.hysteresis));

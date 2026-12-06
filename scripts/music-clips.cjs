@@ -54,7 +54,7 @@ async function main() {
 
   const million = 106.25;
   const clips = [
-    ...['liquid', 'neuro', 'jumpup', 'amen'].map((style) => ({ name: `dnb-${style}`, seconds: 15, speeds: [[0, million]], set: { style } })),
+    ...['liquid', 'neuro', 'jumpup', 'amen'].map((style) => ({ name: `dnb-${style}`, seconds: style === 'liquid' ? 30 : 15, speeds: [[0, million]], set: { style } })),
     { name: 'sweep-28-120-28', seconds: 72, speeds: [[0, 28], [4, 28], [34, 120], [42, 120], [67, 28], [72, 28]], set: { style: 'liquid' } },
     { name: 'sweep-crossfade-neuro', seconds: 72, speeds: [[0, 28], [4, 28], [34, 120], [42, 120], [67, 28], [72, 28]], set: { style: 'neuro', transition: 'crossfade' } },
     { name: 'synth-tempo-28-65', seconds: 40, speeds: [[0, 28], [5, 28], [25, 65], [32, 65], [40, 28]], set: { dnbOn: false } },

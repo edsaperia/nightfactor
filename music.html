@@ -48,10 +48,11 @@
       .panel h2 { font-size: 16px; margin: 0 0 10px; }
       .row { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); gap: 10px; align-items: center; margin: 8px 0; }
       .row label { color: var(--mute); }
-      .row output { color: var(--ink); white-space: nowrap; }
+      .row output { color: var(--ink); display: block; font-size: 13px; }
       .inline { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
       input[type=number] { width: 6.5em; min-height: 40px; padding: 0 8px; font-size: 16px; }
-      select { min-height: 40px; padding: 0 8px; font-size: 16px; }
+      select { min-height: 40px; padding: 0 8px; font-size: 16px; max-width: 100%; width: 100%; }
+      .inline select { width: auto; }
       .styles { display: grid; gap: 8px; }
       .styles button { text-align: left; padding: 8px 12px; display: grid; }
       .styles button b { font-weight: 600; }
@@ -109,6 +110,7 @@
         <section class="panel">
           <h2>The switch</h2>
           <div class="row"><label for="dnbOn">Drum &amp; bass</label><div class="inline"><input id="dnbOn" type="checkbox" checked /> <span>gear in use</span></div></div>
+          <div class="row"><label for="dnbTempo">Its tempo</label><select id="dnbTempo"><option value="same">Same as the synthwave (no jump)</option><option value="own">Its own curve (jumps at the switch)</option></select></div>
           <div class="row"><label for="switchAt">Changes up at</label><div class="inline"><input id="switchAt" type="number" min="2" step="any" /><select id="switchUnit" aria-label="Switch unit"><option value="number">the number</option><option value="speed">m/s</option></select></div></div>
           <div class="row"><label for="hyst">Back down</label><div><input id="hyst" type="range" min="0" max="15" step="0.5" /><output id="hystOut"></output></div></div>
           <div class="row"><label for="transition">Transition</label><select id="transition"><option value="drop">Drop: a bar of riser, then in on the downbeat</option><option value="crossfade">Crossfade</option></select></div>
