@@ -3,6 +3,7 @@
  * Browsers only allow sound after a tap or key press, so nothing exists until
  * `unlock()` is called from one.
  */
+import { APPROACH_TIME } from '../approach';
 import { speedFeel, type SimEvent, type SimState } from '../sim/sim';
 import type { Tuning } from '../sim/tuning';
 import { Music } from './music';
@@ -136,6 +137,7 @@ export class GameAudio {
       else if (e.type === 'wallCleared') sfx.wallDown(e.rest.length);
       else if (e.type === 'crash') {
         sfx.wipeout();
+        this.revving = false;
         this.music?.setMuffled(true);
       } else if (e.type === 'respawn') sfx.jump(); else if (e.type === 'hit') sfx.hit(e.lostBike);
       else if (e.type === 'transform') sfx.transform(e.to > e.from, state.score);
@@ -144,6 +146,7 @@ export class GameAudio {
       else if (e.type === 'nearMiss') sfx.nearMiss();
       else if (e.type === 'jump') sfx.jump();
       else if (e.type === 'land' && e.index === 0) sfx.land();
+      else if (e.type === 'landed') sfx.land();
     }
   }
 
@@ -152,7 +155,17 @@ export class GameAudio {
     this.music?.setMuffled(false);
   }
 
+  /** the new 2's engine is already winding up (from its approach to its landing) */
+  private revving = false;
+
   update(state: SimState, t: Tuning): void {
+    // After a wipeout: you hear the new 2 coming, its engine winding up as it rides in, peaking as it
+    // takes off over the wreck, settling as it lands.
+    if (state.alive) this.revving = false;
+    else if (!this.revving && state.respawnIn <= APPROACH_TIME) {
+      this.revving = true;
+      if (this.sfx && !this.muted) this.sfx.respawnRev(state.respawnIn, t.leapTime);
+    }
     // Full energy at 65 m/s (the number 1,000), and no more beyond: the music is already at its busiest.
     this.music?.setEnergy(Math.min(1, speedFeel(state.speed, t)));
   }
@@ -181,4 +194,19 @@ export async function measureMusic(seconds: number): Promise<{ peak: number; rms
     rms.push(Math.round(Math.sqrt(sum / rate) * 1000) / 1000);
   }
   return { peak: Math.round(peak * 1000) / 1000, rms };
+}
+
+/**
+ * Render a sound effect without playing it, for automated checks: the new 2's long rev after a wipeout
+ * (`respawn`, its approach and leap at the game's own lengths), or the score-up rev (`up`), to compare.
+ */
+export async function renderEffect(which: 'respawn' | 'up', leapTime = 0.9): Promise<{ rate: number; samples: Float32Array }> {
+  const rate = 44100;
+  const seconds = which === 'respawn' ? APPROACH_TIME + leapTime + 0.8 : 0.8;
+  const ctx = new OfflineAudioContext(1, Math.floor(rate * seconds), rate);
+  const sfx = new Sfx(ctx, ctx.destination);
+  if (which === 'respawn') sfx.respawnRev(APPROACH_TIME, leapTime);
+  else sfx.transform(true, 2);
+  const buffer = await ctx.startRendering();
+  return { rate, samples: buffer.getChannelData(0) };
 }

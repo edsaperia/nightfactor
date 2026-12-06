@@ -2,7 +2,7 @@
  * Wires the pieces together: input -> intents -> simulation -> events -> view.
  * The simulation runs on a fixed 60 Hz step; drawing runs as fast as the screen.
  */
-import { GameAudio, measureMusic } from './audio/audio';
+import { GameAudio, measureMusic, renderEffect } from './audio/audio';
 import { Hud } from './hud';
 import { attachKeyboard, attachSwipe, IntentQueue } from './input/input';
 import { bikeDetail } from './render/bike';
@@ -328,9 +328,9 @@ function frame(now: number): void {
         slow(0.7, 0.22);
       } else if (e.type === 'crash') {
         freeze = Math.max(freeze, 0.16);
-        // The wipeout shot, short now that the run goes on (Ed, 2026-12-06): about 1.6 to 1.9 s on screen
-        // before the new 2 rides in (respawnDelay of game time, stretched by this slow motion), slower
-        // and longer as the cinematic amount rises.
+        // The wipeout shot's slow motion (Ed, 2026-12-06), slower and longer as the cinematic amount rises.
+        // The new 2 rides in respawnDelay of game time after the crash (2 s), about 2.6 to 2.9 s on screen
+        // with this slow motion, and the side shot holds until it has landed.
         const amount = Math.min(1, Math.max(0, cinematic.amount));
         slow(1.0 + 0.4 * amount, 0.3 - 0.06 * amount);
       }
@@ -384,6 +384,7 @@ requestAnimationFrame(frame);
   cityLook,
   input,
   measureMusic,
+  renderEffect,
   /** the palette drift: `forceBlend('ink', 'jade', 0.5)` holds a blend, `forceBlend(null)` lets it run */
   palette: { drift, forceBlend, restart: () => restart() },
 };
@@ -500,6 +501,9 @@ async function openPanel(): Promise<void> {
   cam.add(cinematic, 'wallStop', 0, 0.3, 0.005).name('wall hit-stop');
   cam.add(cinematic, 'orbitSpeed', 0, 1, 0.01);
   cam.add(cinematic, 'letterbox', 0, 0.25, 0.01);
+  cam.add(cinematic, 'sideIn', 0.2, 6, 0.1);
+  cam.add(cinematic, 'sideAngle', 0.3, 1.6, 0.05);
+  cam.add(cinematic, 'sideOut', 0.2, 2, 0.05);
 }
 if (location.hash === '#debug') void openPanel();
 window.addEventListener('keydown', (e) => {

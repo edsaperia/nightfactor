@@ -260,12 +260,14 @@ describe('ramps need primes (Ed, 2026-12-06)', () => {
     // Re-recorded on 2026-12-06 (one-long-run) when the speed began to follow the number: every row's
     // spacing and the distance ridden follow the speed, so the old recording could no longer match.
     // Still recorded with the rule switched off, so it still pins that switching it off changes nothing
-    // else. (On 092f3de: 362:3236580166 / 326:1343555897, 373:4235873913 / 312:1320854330,
+    // else. Re-recorded again on respawn-side-view (2026-12-06): a wipeout now takes away the enemy
+    // riders behind the bikes, and these runs are forced on through their wipeouts (one-long-run had
+    // 299:943399001 / 269:3385187745, 347:14597390 / unchanged, 333:808436973 / 259:3802016616). (On 092f3de: 362:3236580166 / 326:1343555897, 373:4235873913 / 312:1320854330,
     // 381:2031129450 / 319:1224091601, each at 14459.475 m.)
     const GOLDEN: Record<number, [string, string]> = {
-      3: ['299:943399001:2:6933.688', '269:3385187745:4:7112.288'],
-      1234: ['347:14597390:2:6907.527', '271:3856153342:5:7276.358'],
-      77: ['333:808436973:2:6813.830', '259:3802016616:2:6972.417'],
+      3: ['348:476895963:2:6913.971', '255:4076957989:2:7094.053'],
+      1234: ['398:3097865968:1:7076.792', '271:3856153342:5:7276.358'],
+      77: ['296:1988282089:3:6835.283', '259:3239232722:2:6972.417'],
     };
     const crowded = { ...tuning, rampMinGap: 150, rampMaxGap: 300, forks: false, rampsNeedPrimes: false };
     for (const seed of [3, 1234, 77]) {
@@ -276,9 +278,10 @@ describe('ramps need primes (Ed, 2026-12-06)', () => {
     // within 120 m of it (ramp-wall-clearance), so these were re-recorded then: on 092f3de they were
     // 341:2201499507, 337:1544926765 and 344:1554997789, each run having had a ramp too close to a wall.
     // Re-recorded again on one-long-run (the speed follows the number): on main they were
-    // 349:1542449013, 347:885452292 and 328:2095889194, at 14459.475 m.
-    expect(fingerprint(3, crowded)).toBe('269:301504135:3:7053.627');
+    // 349:1542449013, 347:885452292 and 328:2095889194, at 14459.475 m. And on respawn-side-view (riders
+    // behind taken away at a wipeout): one-long-run had 269:301504135 and 289:4128695457 for seeds 3 and 77.
+    expect(fingerprint(3, crowded)).toBe('277:2657438055:1:6953.307');
     expect(fingerprint(1234, crowded)).toBe('277:2138718194:2:7335.419');
-    expect(fingerprint(77, crowded)).toBe('289:4128695457:1:7000.632');
+    expect(fingerprint(77, crowded)).toBe('286:1692585458:2:6989.376');
   });
 });

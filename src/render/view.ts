@@ -9,7 +9,8 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { FlarePass, makeLensPass } from './lens';
-import { roadView, speedFeel, type AuxRoad, type Obstacle, type RoadSegment, type SimEvent, type SimState } from '../sim/sim';
+import { APPROACH_TIME } from '../approach';
+import { roadView, speedFeel, STEP, type AuxRoad, type Obstacle, type RoadSegment, type SimEvent, type SimState } from '../sim/sim';
 import { Wrecks } from './wrecks';
 import type { Tuning } from '../sim/tuning';
 import { bikeDetail, generateBike, makeBikeEnvironment, setBikeEnvironment, type Bike, type RiderPose } from './bike';
@@ -233,6 +234,27 @@ const JUMP_TICK = 0.45;
 const LEAP_FROM = 9;
 const LEAP_HEIGHT = 2.6;
 const LEAP_WHEELIE = 0.55;
+/**
+ * Before the leap the new 2 is seen riding in (drawing only; the rules bring it in at the respawn):
+ * for the last APPROACH_TIME seconds of the wait it rides up from behind in the wreck's line,
+ * speeding up at APPROACH_ACCEL m/s², front wheel coming up over the last WHEELIE_RISE seconds, so
+ * that it reaches the leap's start just as the leap begins, at the leap's own speed. (APPROACH_TIME is
+ * shared with the sound: src/approach.ts.)
+ */
+const APPROACH_ACCEL = 12;
+const WHEELIE_RISE = 0.5;
+/** how far behind its middle a bike pivots up onto its back wheel, metres */
+const WHEELIE_PIVOT = 0.75;
+/**
+ * The side shot of a wipeout and the new 2's leap: how far from the action the camera stands (wide
+ * screens, tall screens), how high, how high it looks, and its angle of view (degrees), by screen shape.
+ */
+const SIDE_RANGE: [number, number] = [11, 14];
+const SIDE_HEIGHT = 2.3;
+const SIDE_LOOK_Y = 1.0;
+const SIDE_FOV: [number, number] = [50, 64];
+/** room left beyond the road's edge for the side camera (the pavement), metres */
+const SIDE_KERB = 2.5;
 
 /** One bike of the formation as drawn. */
 interface Slot {
@@ -445,6 +467,20 @@ export class View {
   private crashTime = -1;
   /** a new 2 has ridden in after a wipeout: its slot, when made, leaps over the wreck */
   private leapPending = false;
+  /** from a wipeout until the new 2 has landed: the base rig's swing holds, and the side shot plays */
+  private wipeShot = false;
+  /** seconds since the new 2 landed (the base rig's swing easing back), or -1; and the swing it eases from */
+  private swingBackT = -1;
+  private swingFrom = 0;
+  /** the new 2 riding in before its leap (drawing only), or null */
+  private incoming: { bike: Bike; root: THREE.Group; z: number; x: number } | null = null;
+  /** the side shot: which side of the road the camera is on (+1 right, -1 left), and what it looks at */
+  private sideSign = 1;
+  private sideAim = new THREE.Vector3();
+  private sideAimSet = false;
+  private sideTarget = new THREE.Vector3();
+  /** how far into the side shot the camera is, 0..1 (for the focus) */
+  private sideW = 0;
   private lastLeadX = 0;
   /** the formation is between lanes */
   private changing = false;
@@ -551,6 +587,10 @@ export class View {
     this.roadCentre = (state.corridorLeft + state.corridorRight) / 2;
     this.crashTime = -1;
     this.leapPending = false;
+    this.wipeShot = false;
+    this.swingBackT = -1;
+    this.sideAimSet = false;
+    this.dropIncoming();
     this.swing = 0;
     this.shake = 0;
     this.lean = 0;
@@ -777,17 +817,32 @@ export class View {
       } else if (e.type === 'crash') {
         this.shake = 1.5;
         this.crashTime = state.time;
-        // The end of the run goes up in one big blast.
+        this.wipeShot = true;
+        this.swingBackT = -1;
+        this.sideAimSet = false;
+        // The side shot goes to the side of the road with more room.
         const x = this.laneToX(state.leadX);
-        this.bursts.spawn(x, 1.5, state.dist, WRECKAGE, 20, 0.8);
-        this.bursts.spawn(x, 2.5, state.dist, WRECKAGE, 9, 1.0, { tall: 3 });
-        this.bursts.ring(x, state.dist, WRECKAGE, 16, 0.8);
+        const roomRight = this.laneToX(state.roadRight) - x;
+        const roomLeft = x - this.laneToX(state.roadLeft);
+        this.sideSign = roomRight >= roomLeft ? 1 : -1;
+        // One big blast, though no longer one that whites out the screen (Ed, 2026-12-06): the size of
+        // a smash's flash or smaller, with a dimmer core, so the wreck and the road stay in sight through it.
+        // (It goes off right in front of the camera, nearer than any smash, so it is smaller than a smash's.)
+        this.bursts.spawn(x, 1.5, state.dist, WRECKAGE, 8, 0.6, { core: 0.5 });
+        this.bursts.spawn(x, 2.5, state.dist, WRECKAGE, 4.5, 0.8, { tall: 3, core: 0.45 });
+        this.bursts.ring(x, state.dist, WRECKAGE, 14, 0.8);
         this.bursts.debris(x, 1.0, state.dist, WRECKAGE, 50, state.speed * 0.7, 0.2);
       } else if (e.type === 'respawn') {
         // One long run: a new 2 rides in and leaps over the wreck (its slot is made in the next frame).
         this.crashTime = -1;
         this.leapPending = true;
       } else if (e.type === 'landed') {
+        if (this.wipeShot) {
+          // The new 2 is down: the camera eases back behind it.
+          this.wipeShot = false;
+          this.swingBackT = 0;
+          this.swingFrom = this.swing;
+        }
         const slot = this.slots[0];
         this.shake = Math.max(this.shake, 0.7);
         this.fovKick = Math.max(this.fovKick, 3);
@@ -797,6 +852,102 @@ export class View {
         }
       }
     }
+  }
+
+  /**
+   * The new 2 riding in before its leap (drawing only: in the rules it arrives at the respawn). Over the
+   * last APPROACH_TIME seconds of the wait it rides up from behind in the wreck's line, speeding up, its
+   * front wheel coming up, to reach the leap's start just as the rules bring it in, at the leap's speed;
+   * then the formation's own new 2 takes over from exactly there.
+   */
+  private rideIncoming(state: SimState, alpha: number, dist: number, dt: number): void {
+    if (state.alive || !this.wipeShot || state.respawnIn > APPROACH_TIME) {
+      this.dropIncoming();
+      return;
+    }
+    if (!this.incoming) {
+      const bike = this.getBike(2);
+      const root = new THREE.Group();
+      root.add(bike.group);
+      this.scene.add(root);
+      this.incoming = { bike, root, z: 0, x: 0 };
+    }
+    const inc = this.incoming;
+    const r = Math.max(0, state.respawnIn - alpha * STEP);
+    const wreck = this.wrecks.nearest(dist);
+    // Where and how fast the leap will start (as the formation's new 2 works it out at the respawn).
+    const from = Math.max(LEAP_FROM, (wreck ? dist - wreck.d : 0) + LEAP_FROM);
+    const v0 = (2 * from) / Math.max(0.1, this.t.leapTime);
+    inc.z = from + v0 * r - 0.5 * APPROACH_ACCEL * r * r;
+    inc.x = wreck ? wreck.x : this.laneToX(state.lead);
+    const v = Math.max(0, v0 - APPROACH_ACCEL * r);
+    const pitch = LEAP_WHEELIE * THREE.MathUtils.smoothstep(WHEELIE_RISE - r, 0, WHEELIE_RISE);
+    inc.root.position.set(inc.x, this.lift(dist - inc.z) + WHEELIE_PIVOT * Math.sin(pitch), inc.z);
+    inc.root.rotation.set(pitch, 0, 0);
+    const b = inc.bike;
+    for (let w = 0; w < 2; w++) b.wheels[w].rotation.z -= ((v + state.speed) * dt) / b.wheelRadii[w];
+  }
+
+  private dropIncoming(): void {
+    if (!this.incoming) return;
+    this.putBike(this.incoming.bike);
+    this.incoming.root.removeFromParent();
+    this.incoming = null;
+  }
+
+  /**
+   * The side shot of a wipeout (Ed, 2026-12-06): the camera stands off to one side of the action, the
+   * wreck and then the new 2 riding in and leaping over it, and watches from there until the new 2 has
+   * landed. `w` (0..1) blends from the rig's camera to the side camera, round an arc, not across a
+   * straight line. Moves `camPos` and `aim`, and returns the angle of view.
+   */
+  private sideShot(state: SimState, dist: number, camPos: THREE.Vector3, aim: THREE.Vector3, fov: number,
+    w: number, orbit: number, tall: number, dt: number): number {
+    const wreck = this.wrecks.nearest(dist);
+    const wz = wreck ? -(wreck.d - dist) : 0;
+    const wx = wreck ? wreck.x : this.laneToX(state.leadX);
+    // What it looks at: the wreck; then halfway between it and the new 2 as the new 2 rides in and leaps;
+    // then the new 2.
+    const lead = this.slots[0];
+    let fx = wx;
+    let fz = wz;
+    if (this.incoming) fz = (this.incoming.z + wz) / 2;
+    else if (state.alive && lead) {
+      fx = lead.x;
+      const lz = lead.root.position.z;
+      fz = (lead.leapT ?? -1) >= 0 && wreck ? (lz + wz) / 2 : lz;
+    }
+    const goal = this.sideTarget.set(fx, SIDE_LOOK_Y + this.lift(dist - fz), fz);
+    if (!this.sideAimSet) {
+      this.sideAim.copy(goal);
+      this.sideAimSet = true;
+    } else this.sideAim.lerp(goal, Math.min(1, dt * 4));
+    // Where it stands: off to the side with more room, as far round as the road leaves room for.
+    let range = THREE.MathUtils.lerp(SIDE_RANGE[0], SIDE_RANGE[1], tall);
+    let angle = Math.max(0.3, cinematic.sideAngle + orbit);
+    const edge = this.sideSign > 0
+      ? this.laneToX(state.roadRight) + this.t.laneWidth / 2 + SIDE_KERB
+      : this.laneToX(state.roadLeft) - this.t.laneWidth / 2 - SIDE_KERB;
+    const room = Math.max(1, Math.abs(edge - this.sideAim.x));
+    // Short of room it first comes round less far (keeping its distance, so the action stays in frame,
+    // which matters most on a tall screen), and only then comes closer.
+    if (range * Math.sin(angle) > room) angle = Math.max(0.55, Math.asin(Math.min(1, room / range)));
+    if (range * Math.sin(angle) > room) range = Math.max(6, room / Math.sin(angle));
+    const height = SIDE_HEIGHT + tall * 0.8 - SIDE_LOOK_Y;
+    // Round an arc from the rig's camera to the side camera.
+    const u = w * w * (3 - 2 * w);
+    this.sideW = u;
+    const dx = camPos.x - aim.x;
+    const dy = camPos.y - aim.y;
+    const dz = camPos.z - aim.z;
+    const fromAngle = Math.atan2(dx, dz);
+    let turn = this.sideSign * angle - fromAngle;
+    turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+    const a = fromAngle + turn * u;
+    const r = THREE.MathUtils.lerp(Math.hypot(dx, dz), range, u);
+    aim.lerp(this.sideAim, u);
+    camPos.set(aim.x + r * Math.sin(a), aim.y + THREE.MathUtils.lerp(dy, height, u), aim.z + r * Math.cos(a));
+    return THREE.MathUtils.lerp(fov, THREE.MathUtils.lerp(SIDE_FOV[0], SIDE_FOV[1], tall), u);
   }
 
   /** If that obstacle was an enemy rider, turn it into a sliding wreck. */
@@ -1406,6 +1557,11 @@ export class View {
     this.camera.getWorldDirection(this.forward);
     this.leadDepth = Math.max(1, this.depthOf(leadX, 0.9, 0));
     let target = this.leadDepth;
+    // In the side shot of a wipeout: on what it looks at.
+    if (this.sideW > 0) {
+      const side = Math.max(1, this.depthOf(this.sideAim.x, this.sideAim.y, this.sideAim.z));
+      target = Math.exp(THREE.MathUtils.lerp(Math.log(target), Math.log(side), this.sideW));
+    }
     const pullK = Math.max(0, look.focusPull);
     if (this.pull) {
       const p = this.pull;
@@ -1479,9 +1635,10 @@ export class View {
     );
     this.ramps.update(state.ramps, dist, (r) => ({ x: this.laneToX(r.lane), y: this.lift(r.d) }), dt);
     this.runups.update(state.ramps, dist, state.speed, dt, look.rampRunup, look.uneven, this.laneToX, this.lift);
-    this.wrecks.update(dist, dt, this.bursts, !state.alive, this.lift);
+    this.wrecks.update(dist, dt, this.bursts, !state.alive || this.wipeShot, this.lift);
     this.bursts.update(dist, dt, this.lift);
     const rebuilt = this.syncFormation(state, leadLane);
+    this.rideIncoming(state, alpha, dist, dt);
 
     // --- Bikes --------------------------------------------------------------
     const alive = this.crashTime < 0;
@@ -1631,7 +1788,10 @@ export class View {
           air += LEAP_HEIGHT * 4 * u * (1 - u);
           const across = 1 - THREE.MathUtils.smoothstep(u, 0.35, 0.95);
           slot.x += ((slot.leapX ?? slot.x) - slot.x) * across;
-          airPitch += LEAP_WHEELIE * Math.sin(Math.PI * Math.min(1, u / 0.7)) ** 0.8 - (u > 0.7 ? 0.1 * Math.sin((Math.PI * (u - 0.7)) / 0.3) : 0);
+          // It takes off on its back wheel (the wheelie it rode in on), holds it up the climb, and levels out to land.
+          const wheelie = LEAP_WHEELIE * (1 - THREE.MathUtils.smoothstep(u, 0.3, 0.72));
+          airPitch += wheelie - (u > 0.7 ? 0.1 * Math.sin((Math.PI * (u - 0.7)) / 0.3) : 0);
+          air += WHEELIE_PIVOT * Math.sin(wheelie);
         }
       }
       // The jacket number ticks up part way through the flight.
@@ -1732,8 +1892,15 @@ export class View {
     const s = Math.min(1.6, this.shake * this.shake) * look.shake;
     const sx = (Math.random() - 0.5) * s;
     const sy = (Math.random() - 0.5) * s;
-    // After a wipeout the camera drifts up and round to look at the wreckage.
-    this.swing += ((alive ? 0 : 1) - this.swing) * Math.min(1, dt * 1.6);
+    // After a wipeout the camera drifts up and round to look at the wreckage, and stays there until the
+    // new 2 has leapt over it and landed; then it eases back behind the bikes.
+    if (this.wipeShot) this.swing += (1 - this.swing) * Math.min(1, dt * 1.6);
+    else if (this.swingBackT >= 0) {
+      this.swingBackT += dt;
+      const u = Math.min(1, this.swingBackT / Math.max(0.05, cinematic.sideOut));
+      this.swing = this.swingFrom * (1 - u * u * (3 - 2 * u));
+      if (u >= 1) this.swingBackT = -1;
+    } else this.swing += (0 - this.swing) * Math.min(1, dt * 1.6);
     const sw = this.swing;
     // Through a fall off a broken deck the camera eases into the dive and back out of it, rather than snapping on landing.
     if (drops.size) this.camSlope += (this.slope - this.camSlope) * Math.min(1, dt * 4);
@@ -1757,6 +1924,7 @@ export class View {
       goreX: fork ? (fork.boundary + 0.5 - this.roadCentre) * this.t.laneWidth : null,
     }, dt);
     const amount = THREE.MathUtils.clamp(cinematic.amount, 0, 1);
+    this.sideW = 0;
     if (amount > 0) {
       camPos.x += k.x * amount;
       camPos.y += k.y * amount;
@@ -1765,14 +1933,7 @@ export class View {
       aim.y += k.aimY * amount;
       aim.z += k.aimZ * amount;
       fov += k.fov * amount;
-      if (k.orbit) {
-        // After a wipeout, circle slowly round the wreck.
-        const a = k.orbit * amount;
-        const dx = camPos.x - aim.x;
-        const dz = camPos.z - aim.z;
-        camPos.x = aim.x + dx * Math.cos(a) - dz * Math.sin(a);
-        camPos.z = aim.z + dx * Math.sin(a) + dz * Math.cos(a);
-      }
+      if (k.side > 0) fov = this.sideShot(state, dist, camPos, aim, fov, k.side * amount, k.orbit, tall, dt);
     }
     this.camera.position.copy(camPos);
     this.camera.lookAt(aim);

@@ -519,7 +519,10 @@ export function step(
   return events;
 }
 
-/** The score has reached 1: no bikes left. The run goes on: a new 2 rides in after respawnDelay. */
+/**
+ * The score has reached 1: no bikes left. The run goes on: a new 2 rides in after respawnDelay (2 s of
+ * game time; Ed, 2026-12-06).
+ */
 function wipeOut(s: SimState, t: Tuning, events: SimEvent[], obstacle: Obstacle | null): void {
   s.score = 1;
   s.factors = [];
@@ -527,6 +530,11 @@ function wipeOut(s: SimState, t: Tuning, events: SimEvent[], obstacle: Obstacle 
   s.queued = null;
   s.respawnIn = Math.max(STEP, t.respawnDelay);
   s.leap = 0;
+  // Enemy riders behind the bikes are gone: through the wait (respawnDelay) they would ride up past the
+  // wreck, into the stretch the new 2 rides in and lands on.
+  if (s.obstacles.some((o) => o.kind === 'rider' && o.d < s.dist + t.bikeHalfLength)) {
+    s.obstacles = s.obstacles.filter((o) => o.kind !== 'rider' || o.d >= s.dist + t.bikeHalfLength);
+  }
   events.push({ type: 'crash', obstacle });
 }
 

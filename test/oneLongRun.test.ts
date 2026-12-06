@@ -248,6 +248,60 @@ describe('one long run: a wipeout no longer ends the game (Ed, 2026-12-06)', () 
     expect(s.nextRampD).toBeGreaterThan(s.dist + tuning.rampMinGap - 50);
   });
 
+  it('waits two seconds of game time before the new 2 comes in (Ed, 2026-12-06: a second longer)', () => {
+    expect(tuning.respawnDelay).toBe(2.0);
+    const s = quiet(2);
+    put(s, s.lead, s.dist + 3, 2);
+    let crashedAt = -1;
+    let cameAt = -1;
+    for (let i = 0; i < Math.round(4 / STEP) && cameAt < 0; i++) {
+      for (const e of step(s, [], FIXED)) {
+        if (e.type === 'crash') crashedAt = s.time;
+        if (e.type === 'respawn') cameAt = s.time;
+      }
+    }
+    expect(crashedAt).toBeGreaterThan(0);
+    expect(cameAt - crashedAt).toBeCloseTo(2.0, 1);
+  });
+
+  it('lets nothing ride up from behind past the wreck during the wait', () => {
+    // An enemy rider just behind, in the next lane, gaining on the bikes as they slow to a stop.
+    for (const behind of [2, 5, 8, 12]) {
+      const s = quiet(2);
+      run(s, 1);
+      put(s, s.lead + 1, s.dist - behind, 2, 'rider', 12);
+      const rider = s.obstacles[s.obstacles.length - 1].id;
+      put(s, s.lead, s.dist + 3, 2); // the lone 2 hits a 2: wipeout
+      let down = false;
+      for (let i = 0; i < Math.round((0.3 + tuning.respawnDelay) / STEP); i++) {
+        step(s, [], FIXED);
+        if (!s.alive) down = true;
+        if (!down || s.alive) continue;
+        const o = s.obstacles.find((x) => x.id === rider);
+        if (o) expect(o.d, `rider ${behind} m behind, at ${s.time.toFixed(2)} s`).toBeLessThan(s.dist - tuning.bikeHalfLength);
+      }
+      expect(down).toBe(true);
+      expect(s.alive).toBe(true);
+    }
+  });
+
+  it('keeps the road clear after the longer wait too: the new 2 lands on clear road', () => {
+    for (const seed of [5, 8, 13, 21, 34]) {
+      const s = createState(seed, tuning);
+      let events: SimEvent[] = [];
+      let crashed = -1;
+      for (let i = 0; i < 60 * 300 && !events.some((e) => e.type === 'respawn'); i++) {
+        events = step(s, i % 100 === 0 ? [UP] : [], tuning);
+        if (events.some((e) => e.type === 'crash')) crashed = s.time;
+      }
+      expect(s.respawns, `seed ${seed}`).toBe(1);
+      expect(s.time - crashed, `seed ${seed}`).toBeCloseTo(tuning.respawnDelay, 1);
+      expect(s.obstacles.filter((o) => o.d > s.dist - tuning.despawnBehind && o.d < s.dist + 28 * (tuning.leapTime + tuning.respawnClear)), `seed ${seed}`).toEqual([]);
+      const after = run(s, tuning.leapTime + tuning.respawnClear, tuning);
+      expect(after.filter((e) => e.type === 'hit' || e.type === 'crash'), `seed ${seed}`).toEqual([]);
+    }
+  });
+
   it('is deterministic through wipeouts and respawns', () => {
     const a = createState(1234);
     const b = createState(1234);
