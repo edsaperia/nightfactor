@@ -8,7 +8,7 @@ import { Dial } from './dial';
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 export class Hud {
-  /** top left: the score, the highest number reached this run */
+  /** top left: the score, the highest number reached in this one long run (a wipeout keeps it) */
   private peak = el('score').querySelector<HTMLElement>('.now')!;
   /** bottom left: the number you are on now, in the dial, and counted round it */
   private dialBox = el('dial');
@@ -19,15 +19,13 @@ export class Hud {
   private pausedCard = el('paused');
   private pausable: boolean | null = null;
   private root = el('hud');
-  /** where along the road this run began (the title screen rides for a while first) */
-  runStart = 0;
-  private dist = el('dist').querySelector('b')!;
   private banner = el('banner');
   private bannerTitle = this.banner.querySelector('h1')!;
   private bannerText = this.banner.querySelector('p')!;
   private flash = el('flash');
+  /** the best score ever reached in this browser (kept in its storage), shown on the title card */
   private best = 0;
-  private lastDist = -1;
+  private bestLine = el('title').querySelector<HTMLElement>('.best')!;
   private lastScore = -1;
   private lastNumber = -1;
 
@@ -55,6 +53,22 @@ export class Hud {
     } catch {
       /* storage unavailable: play without a saved best */
     }
+    // The title card shows the best score ever reached here, once there is one worth showing.
+    if (this.best > 2) {
+      this.bestLine.querySelector('b')!.textContent = String(this.best);
+      this.bestLine.hidden = false;
+    }
+  }
+
+  /** A new best: remember it in the browser for the title card next time (the run itself goes on). */
+  private saveBest(peak: number): void {
+    if (peak <= this.best) return;
+    this.best = peak;
+    try {
+      localStorage.setItem('battlebike.bestScore', String(peak));
+    } catch {
+      /* ignore */
+    }
   }
 
   /** A slow glow on the score in the top left and on the dial, for the tutorial's first card. */
@@ -68,7 +82,7 @@ export class Hud {
     this.root.classList.toggle('paused', on);
   }
 
-  /** The pause button is only there while there is a ride to pause (not on the title or wipeout card). */
+  /** The pause button is only there while there is a ride to pause (not on the title card, nor in the moments of a wipeout). */
   setPausable(on: boolean): void {
     if (on === this.pausable) return;
     this.pausable = on;
@@ -105,24 +119,6 @@ export class Hud {
     }, 3200);
   }
 
-  private showCrash(state: SimState): void {
-    const isBest = state.peak > this.best;
-    if (isBest) {
-      this.best = state.peak;
-      try {
-        localStorage.setItem('battlebike.bestScore', String(state.peak));
-      } catch {
-        /* ignore */
-      }
-    }
-    this.banner.classList.remove('lesson');
-    this.bannerTitle.textContent = 'WIPEOUT';
-    this.bannerText.innerHTML =
-      `Peak score ${state.peak} &middot; ${Math.floor(state.dist - this.runStart)} m<br>` +
-      `${isBest ? 'New best' : `Best ${this.best}`}<br>Tap to ride again`;
-    this.banner.classList.add('show');
-  }
-
   private flashScreen(strength: number, color: string): void {
     this.flash.style.transition = 'none';
     this.flash.style.background = color;
@@ -133,10 +129,10 @@ export class Hud {
     });
   }
 
-  handle(events: readonly SimEvent[], state: SimState): void {
+  handle(events: readonly SimEvent[], _state: SimState): void {
     for (const e of events) {
       if (e.type === 'crash') {
-        this.showCrash(state);
+        // No card: a new 2 rides in a moment later and the run goes on.
         this.flashScreen(0.7, '#ffb060');
       } else if (e.type === 'hit') {
         this.flashScreen(0.45, '#ff3050');
@@ -146,20 +142,17 @@ export class Hud {
     }
   }
 
-  update(state: SimState): void {
-    const d = Math.max(0, Math.floor(state.dist - this.runStart));
-    if (d !== this.lastDist) {
-      this.dist.textContent = `${d} m`;
-      this.lastDist = d;
-    }
+  update(state: SimState, playing = true): void {
     if (state.peak !== this.lastScore) {
       this.peak.textContent = String(state.peak);
-      // A long score steps down a size, so on a phone it never runs into the distance.
+      // A long score steps down a size, so on a phone it never runs into the pause and sound buttons' side.
       const digits = this.peak.textContent.length;
       this.peak.classList.toggle('long', digits >= 5 && digits < 7);
       this.peak.classList.toggle('longer', digits >= 7);
       if (this.lastScore >= 0 && state.peak > this.lastScore) this.pulse(this.peak);
       this.lastScore = state.peak;
+      // Only the game proper counts towards the best (not the title screen or the tutorial).
+      if (playing) this.saveBest(state.peak);
     }
     if (state.score !== this.lastNumber) {
       if (this.lastNumber >= 0) this.pulse(this.dialBox);

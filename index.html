@@ -51,7 +51,6 @@
         #score b { font-size: clamp(30px, 11vw, 46px); }
         #score .now.long { font-size: 0.8em; }
         #score .now.longer { font-size: 0.6em; }
-        #dist b { font-size: clamp(16px, 5.4vw, 24px); }
       }
       #mute {
         position: absolute; right: 14px; bottom: 16px; pointer-events: auto;
@@ -93,7 +92,6 @@
         text-shadow: 0 0 14px #01cdfe, 0 0 40px #01cdfe;
       }
       #paused p { margin: 12px 0 0; font-size: 12px; line-height: 2.1; letter-spacing: 0.22em; text-transform: uppercase; text-shadow: 0 0 8px #000, 0 0 3px #000; }
-      #dist { right: 16px; text-align: right; }
       #banner {
         position: absolute; left: 0; right: 0; top: 34%; text-align: center;
         opacity: 0; transition: opacity 0.35s; padding: 0 20px;
@@ -189,6 +187,12 @@
         box-shadow: 0 0 14px rgba(1, 205, 254, 0.4), inset 0 0 12px rgba(1, 205, 254, 0.2);
       }
       #title button:active { transform: scale(0.97); filter: brightness(1.4); }
+      /* The best score ever reached in this browser, under the buttons. */
+      #title .best {
+        position: relative; margin: 18px 0 0; font-size: 11px; letter-spacing: 0.3em; text-indent: 0.3em; text-transform: uppercase;
+        color: #cfeaff; text-shadow: 0 0 8px #000, 0 0 3px #000;
+      }
+      #title .best b { margin-left: 0.5em; font-size: 15px; font-weight: 400; letter-spacing: 0.08em; color: #fff; text-shadow: 0 0 10px #01cdfe; }
       #hud:not(.titled) #title button { pointer-events: none; }
     </style>
   </head>
@@ -199,7 +203,6 @@
       <div id="flash"></div>
       <div id="score" class="readout">Score<b><span class="now">2</span></b></div>
       <div id="dial" aria-hidden="true"><canvas width="1" height="1"></canvas></div>
-      <div id="dist" class="readout">Distance<b>0 m</b></div>
       <button id="mute" type="button" aria-label="Sound on or off">&#9835;</button>
       <button id="pause" type="button" aria-label="Pause or resume"></button>
       <div id="paused" role="dialog" aria-label="Paused"><div class="card"><h1>PAUSED</h1><p></p></div></div>
@@ -216,6 +219,7 @@
             <button id="play" type="button">Play</button>
             <button id="learn" type="button">Tutorial</button>
           </div>
+          <p class="best" hidden>Best <b></b></p>
         </div>
       </div>
     </div>
