@@ -123,9 +123,13 @@
       #paused .peak { position: relative; max-width: 100%; text-shadow: 0 0 10px #000, 0 0 3px #000; }
       #paused .peak .label { display: block; font-size: 11px; letter-spacing: 0.34em; text-indent: 0.34em; text-transform: uppercase; color: #cfeaff; }
       #paused .peak .eq {
-        /* In the palette's accent, as the score is in play (Ed, 2026-12-06). */
-        display: block; margin-top: 4px; font-weight: 400; line-height: 1.12; color: rgb(var(--accent-rgb, 255, 255, 255)); white-space: nowrap;
-        text-shadow: 0 0 14px rgba(var(--accent-rgb, 1, 205, 254), 0.8), 0 0 3px #000;
+        /* In the logo's colours (Ed, 2026-12-06): the same chrome gradient, cyan over pink to pale gold,
+           with the logo's violet drop and pink glow. */
+        display: block; margin-top: 4px; font-weight: 400; line-height: 1.12; white-space: nowrap;
+        color: #fff; text-shadow: none;
+        background: linear-gradient(180deg, #ffffff 0%, #9ff3ff 24%, #01cdfe 47%, #2b1055 50%, #ff71ce 53%, #ffb3e6 78%, #fffb96 100%);
+        -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+        filter: drop-shadow(3px 3px 0 #b967ff) drop-shadow(0 0 14px rgba(255, 113, 206, 0.75));
       }
       #paused p { margin: 10px 0 0; font-size: 12px; line-height: 2.1; letter-spacing: 0.22em; text-indent: 0.22em; text-transform: uppercase; text-shadow: 0 0 8px #000, 0 0 3px #000; }
       /* The debug line (src/debugLine.ts): where you are in the game, small text in the corner, nothing behind it. */
