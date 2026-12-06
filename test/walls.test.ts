@@ -223,11 +223,26 @@ describe('smash walls', () => {
   });
 
   it('cannot be slipped through between lanes', () => {
-    const s = quiet(2);
-    placeWall(s, s.dist + 1.4 * tuning.startSpeed * (2.5 * tuning.laneChangeTime), 2, STILL);
-    // Start a lane change so that the bike is half way across when it meets the wall.
-    const events = run(s, 1.5, STILL, (i) => (i === 0 ? [RIGHT] : []));
-    expect(events.some((e) => e.type === 'crash')).toBe(true);
+    // Meet the row half way through a lane change: a lone 2 is missed there, a wall of 2s is not.
+    // The bike is level with the row (the middle of the few steps it is in reach) half way across.
+    const ahead = tuning.startSpeed * (tuning.laneChangeTime / 2 + STEP);
+    for (const wall of [false, true]) {
+      const s = quiet(2);
+      const lane = s.lead;
+      if (wall) placeWall(s, s.dist + ahead, 2, STILL);
+      else for (const l of [lane, lane + 1]) {
+        s.obstacles.push({ id: s.nextId++, kind: 'cone', row: -1, lane: l, d: s.dist + ahead, level: 2, size: 1, passed: false, v: 0, targetV: 0, targetLane: l, signal: 0, think: 0 });
+      }
+      let hitAt = -1;
+      for (let i = 0; i < 60 && hitAt < 0; i++) {
+        const x = s.leadX;
+        if (step(s, i === 0 ? [RIGHT] : [], STILL).some((e) => e.type === 'hit')) hitAt = x;
+      }
+      if (wall) {
+        expect(hitAt - lane).toBeGreaterThan(0.25);
+        expect(hitAt - lane).toBeLessThan(0.75);
+      } else expect(hitAt).toBe(-1);
+    }
   });
 
   it('keep away from forks, merges and jump ramps, and leave ramp lanes clear', () => {
