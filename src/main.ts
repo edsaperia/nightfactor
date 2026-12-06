@@ -11,7 +11,7 @@ import { currentPalette, drift, forceBlend, setPalette } from './render/colors';
 import { PaletteChooser, PALETTES, paletteById } from './render/palettes';
 import { look, View } from './render/view';
 import { cinematic, smashWeight, type RigSettings } from './render/director';
-import { createState, placeRamp, placeWall, resetScore, step, STEP, type SimState } from './sim/sim';
+import { createState, placeRamp, placeWall, resetScore, step, STEP, type Fork, type SimState } from './sim/sim';
 import { tuning } from './sim/tuning';
 import { holdRoad, Tutorial } from './tutorial';
 import './render/titleFont';
@@ -94,9 +94,49 @@ if (params.get('ramp') === 'near') placeRamp(state, state.lead, state.dist + 150
     state.nextWallRow = Math.min(state.nextWallRow, state.rows + 2);
   }
 }
+// ?drop=near: the road ahead is up on level 1 and comes down at a fork 220 m on, the formation lined up
+// for the branch that drops, with the road clear from here to past the landing so a broken deck fits.
+// ?drops=0 (or any share) sets look.drops.
+if (params.has('drops')) look.drops = Number(params.get('drops')) || 0;
+const nearDrop = params.get('drop') === 'near' && setUpNearDrop(state);
+function setUpNearDrop(s: SimState): boolean {
+  const road = s.road[s.road.length - 1];
+  const lanes = s.factors.map((_, i) => s.lead + s.facing * i);
+  const lo = Math.min(...lanes);
+  const hi = Math.max(...lanes);
+  let ramp: 'left' | 'right' | null = null;
+  let boundary = 0;
+  for (let b = road.left + 1; b <= road.right - 2 && !ramp; b++) {
+    if (hi <= b) [ramp, boundary] = ['left', b];
+    else if (lo >= b + 1) [ramp, boundary] = ['right', b];
+  }
+  if (!ramp) {
+    console.warn('?drop=near: the road is too narrow for a fork here');
+    return false;
+  }
+  const d = s.dist + 220;
+  s.road = [{ ...road, d: Math.min(road.d, s.dist - 50), level: 1 }];
+  s.aux = [];
+  const room = (left: number, right: number): Fork['joins']['left'] => {
+    const l = left - s.corridorLeft;
+    const r = s.corridorRight - right;
+    return { side: l > r ? -1 : 1, lanes: Math.max(1, Math.min(2, Math.max(l, r))) };
+  };
+  s.fork = {
+    d, joinD: d + 420, left: road.left, right: road.right, boundary, level: 1, ramp, rampTo: 0,
+    joins: { left: room(road.left, boundary), right: room(boundary + 1, road.right) },
+  };
+  s.forkGap = 900;
+  // Clear from here to beyond the landing, so the formation arrives whole and the drop fits.
+  s.obstacles = s.obstacles.filter((o) => o.d > d + 330);
+  s.ramps = s.ramps.filter((r) => r.d > d + 330);
+  s.nextRowD = Math.max(s.nextRowD, d + 335);
+  return true;
+}
 let crashedAt = -1;
 
 const view = new View(canvas, tuning, state);
+if (nearDrop) view.forceDrop();
 const audio = new GameAudio();
 const hud = new Hud(
   audio.muted,
@@ -395,6 +435,7 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'uneven', 0, 1.5, 0.05);
   looks.add(look, 'hazard', 0, 1, 0.05).name('hazard (obstacles stand out)');
   looks.add(look, 'rampRunup', 0, 1, 0.05).name('ramp run-up (chevrons)');
+  looks.add(look, 'drops', 0, 1, 0.05).name('drops (broken decks)');
   looks.add(look, 'wet', 0, 2, 0.05);
   looks.add(look, 'rush', 0, 3, 0.1);
   looks.add(look, 'fringe', 0, 4, 0.1);

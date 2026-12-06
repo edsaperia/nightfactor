@@ -24,6 +24,9 @@ Names for the parts of the game, literal and stable, added as they are decided. 
 - **jumped bike**: a bike carrying the number a jump ramp gave it (a 6 from a 5), its jacket number ringed in the ramp's colour, until the next swipe re-factorises the score (`jumpedFrom` in the state).
 - **smash wall**: a row that fills every lane with one small prime (2, then 3, then 5), drawn as one barricade across the road; only a formation whose every bike is bigger than that prime breaks it cleanly. Placed only when a score within three swipes clears it (PR #41, rules `chooseWall`/`placeWall` in `src/sim/sim.ts`, drawing `src/render/walls.ts`, `tuning.smashWalls`, `?wall=near`).
 - **wall cleared**: breaking a whole smash wall with no hit; the rest of it comes down (`wallCleared` event, where a reward would hang).
+- **broken deck**: a road coming down a level that ends in a collapsed edge instead of a ramp (drawing only; about one in three level-downs, only where the rules' obstacles leave the edge and the fall clear; `src/render/drops.ts`, `src/render/brokenDeck.ts`, `look.drops`, `?drop=near`, PR #42).
+- **the drop**: the bikes riding off a broken deck's edge, lane by lane along its ragged line, and falling in an arc to the road below (1.0 to 1.7 s); the camera holds back up at the edge, then follows them down (`cinematic.dropFollow`, `dropHoldMax`).
+- **far side**: the broken stub where the road on the deck's level carries on beyond the gap (the other branch's joining road, which then starts beyond the landing).
 
 Camera (PR #14, `src/render/director.ts`):
 
