@@ -42,6 +42,10 @@ const ROAD_BEHIND = 30;
 const LAMP_SPACING = 34;
 const LAMP_COUNT = 10;
 const LAMP_HEIGHT = 7.5;
+/** a lamp's pole stands this far out from the edge of the lanes: against the barrier's outer face, and on a flyover's deck (which reaches 0.6 m out) */
+const LAMP_OUT = 0.55;
+/** how quickly a lamp glides to a new place when the road it stands beside changes (a fork decided, a branch bending away), seconds */
+const LAMP_GLIDE = 0.35;
 const STREET_LIGHTS = 3;
 /** The road's edges are baked into a strip of samples that shaders read. */
 const EDGE_SAMPLES = 256;
@@ -334,6 +338,9 @@ export class World {
   /** the colour of the road sheet off the road (the ground's), see the road surface's shader */
   private shoulder = { uShoulder: { value: new THREE.Color() } };
   private piers: THREE.Mesh[] = [];
+  /** per lamp: which lamp of the road it is now (its item number), and where its two posts stand across the road */
+  private lampPlace: { item: number; x: [number, number] }[] = [];
+  private lampTime = -1;
   /** the flyovers' decks (deck.ts): their shared uniforms, and the slab's thickness in metres (`look.deckThickness`, which the view copies in; 0 = none) */
   private deckLook = new DeckLook();
   deckThickness = 0;
@@ -736,6 +743,7 @@ export class World {
       {
       }
       this.lamps.push(pair);
+      this.lampPlace.push({ item: NaN, x: [-(this.roadHalfWidth + 0.7), this.roadHalfWidth + 0.7] });
       this.group.add(pair);
     }
     for (let i = 0; i < STREET_LIGHTS; i++) {
@@ -962,6 +970,41 @@ export class World {
     strip.edges.tEdges.value.needsUpdate = true;
     strip.edges.uEdgeDist.value = dist;
     return drawn;
+  }
+
+  /**
+   * Where the lamps D metres along stand across the road: just outside the barriers of the road you are on, as its
+   * samples were last baked (so as it is drawn), widened over any side road running right beside it at its height (a
+   * fork's other branch before it parts, a road coming in to merge), and never further out than the corridor's edge.
+   * Null where there is no road there (a broken deck's gap, or beyond the samples): the lamps stay where they were.
+   */
+  private lampSpan(dist: number, D: number): [number, number] | null {
+    const fromHalf = THREE.DataUtils.fromHalfFloat;
+    // Read a strip's samples at D as its shaders do (linear between texel centres).
+    const read = (strip: Strip) => {
+      const t = ((D - dist + EDGE_BEHIND) / EDGE_SPAN) * EDGE_SAMPLES - 0.5;
+      if (t < 0 || t > EDGE_SAMPLES - 1) return null;
+      const i = Math.min(EDGE_SAMPLES - 2, Math.floor(t));
+      const f = t - i;
+      const at = (n: number) => fromHalf(strip.data[i * 4 + n]) * (1 - f) + fromHalf(strip.data[i * 4 + 4 + n]) * f;
+      if (strip.data[i * 4 + 3] === 0 || strip.data[i * 4 + 7] === 0) return null;
+      return { left: at(0), right: at(1), rise: at(2) };
+    };
+    const main = read(this.strips[0]);
+    if (!main) return null;
+    let { left, right } = main;
+    for (let pass = 0; pass < 2; pass++) {
+      for (let s = 1; s < this.strips.length; s++) {
+        const strip = this.strips[s];
+        if (!strip.meshes[0].visible) continue;
+        const r = read(strip);
+        if (!r || Math.abs(r.rise - main.rise) > 1 || r.left > right + 0.8 || r.right < left - 0.8) continue;
+        left = Math.min(left, r.left);
+        right = Math.max(right, r.right);
+      }
+    }
+    const edge = this.roadHalfWidth + 0.7;
+    return [Math.max(-edge, left - LAMP_OUT), Math.min(edge, right + LAMP_OUT)];
   }
 
   /**
@@ -1270,10 +1313,24 @@ export class World {
     const uneven = this.uneven.uUneven.value;
     // How bright each lamp in view is, by its item number, for the real lights below.
     const lampBright = new Map<number, number>();
+    const glide = this.lampTime < 0 ? 1 : 1 - Math.exp(-Math.max(0, now - this.lampTime) / LAMP_GLIDE);
+    this.lampTime = now;
     for (let i = 0; i < this.lamps.length; i++) {
       // Each lamp keeps its own spacing, lean and state as the meshes are recycled: they come from its item number.
       const { z, item } = placeRecycled(i, LAMP_SPACING, LAMP_COUNT, dist, LAMP_SPACING, uneven, -LAMP_JITTER, LAMP_JITTER, 1);
       lampBright.set(item, this.dressLamp(this.lampParts[i], item, uneven, now));
+      // Beside the barriers of the road as it is drawn there (lamps stand back from the corridor's edge where the road
+      // is narrower), gliding when that changes; a lamp just brought forward along the road starts in its place.
+      const place = this.lampPlace[i];
+      const target = this.lampSpan(dist, dist - z);
+      const k = place.item === item ? glide : 1;
+      place.item = item;
+      for (const part of this.lampParts[i]) {
+        const j = part.side < 0 ? 0 : 1;
+        if (target) place.x[j] += ((part.side < 0 ? target[0] : target[1]) - place.x[j]) * k;
+        part.post.position.x = place.x[j];
+        part.pool.position.x = place.x[j] - part.side * 3.4;
+      }
       // Lamps stand on the road, wherever it goes; a pier holds it up when it is off the ground.
       this.lamps[i].position.set(0, standLift(dist - z), z);
       const height = standLift(dist - z) + here;
