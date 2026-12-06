@@ -48,7 +48,7 @@ const AHEAD = 48;
 /**
  * How much zeta is worked out in a frame, in terms times columns (a row costs termsAt(t) × TEX_W; one
  * of them takes about 2 ns on a desktop). A row far up the strip costs more than one near the start
- * (src/render/zeta.ts: 0.04 ms at t = 100, 0.3 ms at t = 5,000), so rows are worked out ahead a few
+ * (src/render/zeta.ts: 0.03 ms at t = 100, 0.45 ms at t = 5,000), so rows are worked out ahead a few
  * each frame, never more than this, and the texture is sent when the grid is about to need them.
  * Near the start this is more than a whole batch of AHEAD rows, which goes in one frame, as before.
  */

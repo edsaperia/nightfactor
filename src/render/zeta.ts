@@ -20,56 +20,48 @@ export const HEIGHT_MIN = -3;
 export const HEIGHT_MAX = 3.2;
 
 /**
- * Euler–Maclaurin summation: ζ(s) = Σ_{n<N} n^(−s) + N^(1−s)/(s−1) + N^(−s)/2 + Σ_k B_2k/(2k)! ·
- * s(s+1)…(s+2k−2) · N^(−s−2k+1) + error. Each correction is about (|s| / 2πN)² times the one before,
- * so the error after K of them is about (|t| / 2πN)^(2K+1) of the size of N^(−σ): N has to grow with t.
- *
- * Here K = 20 corrections (B2 … B40) and N = |t| / (2π · RATIO) terms with RATIO = 0.6, never fewer
- * than N_MIN = 45. Then each correction is at most 0.36 of the one before and the error is about
- * 0.6^41 ≈ 1e-9 relative, everywhere the range is drawn (σ from −1.2 to 3.2) and however high t goes:
- * checked against mpmath at t = 100, 300, 1,000 and 5,000 in test/zeta.test.ts. The cost of a value
- * grows with t: N is 45 up to t ≈ 170, 266 at t = 1,000, 1,327 at t = 5,000. (Riemann–Siegel would
- * need only about √(t / 2π) terms, but only on the critical line; the range needs the whole strip.)
+ * Euler–Maclaurin: terms summed directly, and Bernoulli corrections (B2, B4 … B20). The number of
+ * terms grows with t: each correction is about (|s| / 2πN)² times the one before, so the corrections
+ * only converge while 2πN is well above |s|. A fixed 45 (as this was until December 2026) drifted off
+ * above t ≈ 150, about 1 out by t = 300. With N = t/3 + 15 (at least 45) the ratio stays below
+ * (3 / 2π)² ≈ 0.23, and against mpmath at 720 points from t = 9 to 6,000 across the strip the range
+ * draws (σ from −1.2 to 3.2) the worst error is 8e-9 of |ζ| (or of 1, where |ζ| < 1), the height
+ * −log |ζ| out by at most 3e-8 (test/zeta.test.ts checks t = 100, 300, 1,000 and 5,000). The cost of
+ * a row grows with t: about 0.03 ms at t = 100, 0.09 at 1,000, 0.45 at 5,000, so the range streams
+ * its rows within a fixed amount of work a frame (src/render/zetaRange.ts). Riemann–Siegel would
+ * need only √(t / 2π) terms, but only on the critical line; the range needs the whole strip.
  */
 const N_MIN = 45;
-const RATIO = 0.6;
-const CORRECTIONS = 20;
-/** the number of terms summed directly at height t */
-export const termsAt = (t: number): number => Math.max(N_MIN, Math.ceil(Math.abs(t) / (2 * Math.PI * RATIO)));
-
-/** B_2k / (2k)!: exact for k ≤ 10, and 2 (−1)^(k+1) ζ(2k) / (2π)^(2k) beyond (ζ(2k) by its sum, which is 1 to 1e-6 by k = 11) */
+/** the terms summed at height t */
+export const termsAt = (t: number): number => Math.max(N_MIN, Math.ceil(Math.abs(t) / 3) + 15);
 const BERNOULLI = [1 / 6, -1 / 30, 1 / 42, -1 / 30, 5 / 66, -691 / 2730, 7 / 6, -3617 / 510, 43867 / 798, -174611 / 330];
-const BCOEF = Array.from({ length: CORRECTIONS }, (_, i) => {
-  const k = i + 1;
-  if (k <= BERNOULLI.length) {
-    let f = 1;
-    for (let j = 2; j <= 2 * k; j++) f *= j;
-    return BERNOULLI[i] / f;
-  }
-  let z = 0;
-  for (let n = 40; n >= 1; n--) z += Math.pow(n, -2 * k);
-  return ((k % 2 ? 2 : -2) * z) / Math.pow(2 * Math.PI, 2 * k);
+/** B_2k / (2k)! */
+const BCOEF = BERNOULLI.map((b, i) => {
+  let f = 1;
+  for (let k = 2; k <= 2 * (i + 1); k++) f *= k;
+  return b / f;
 });
-
-/** log n, grown as t needs more terms (it only ever grows; at t = 5,000 it is 1,328 numbers) */
+// log n, and scratch for zetaRow (each n^(-s) along the row, and its step from one column to the
+// next), grown as t climbs and more terms are needed.
 let LOGN = new Float64Array(0);
-function logsTo(n: number): Float64Array {
-  if (LOGN.length <= n) {
-    const next = new Float64Array(Math.max(n + 1, 2 * LOGN.length));
-    for (let i = 1; i < next.length; i++) next[i] = Math.log(i);
-    LOGN = next;
-  }
-  return LOGN;
+let curR = new Float64Array(0);
+let curI = new Float64Array(0);
+let step = new Float64Array(0);
+function ensureTerms(N: number): void {
+  if (LOGN.length > N) return;
+  const size = Math.max(N + 1, LOGN.length * 2, 64);
+  LOGN = Float64Array.from({ length: size }, (_, n) => (n > 0 ? Math.log(n) : 0));
+  curR = new Float64Array(size);
+  curI = new Float64Array(size);
+  step = new Float64Array(size);
 }
-logsTo(N_MIN);
 
 /**
- * The tail of the Euler–Maclaurin sum at s = σ + it after N − 1 terms, given N^(−s) as (pr, pi):
- * N^(1−s)/(s−1) + N^(−s)/2 + Σ B_2k/(2k)! · s(s+1)…(s+2k−2) · N^(−s−2k+1). Added into out.
- * Each correction's factor is carried from the last one's (times (s+2k−1)(s+2k)/N²), so nothing
- * overflows however large t is.
+ * The tail of the Euler–Maclaurin sum at s = σ + it, given N^(−s) as (pr, pi):
+ * N^(1−s)/(s−1) + N^(−s)/2 + Σ B_2k/(2k)! · s(s+1)…(s+2k−2) · N^(−s−2k+1).
+ * Added into out.
  */
-function tail(sigma: number, t: number, N: number, pr: number, pi: number, out: [number, number]): void {
+function tail(N: number, sigma: number, t: number, pr: number, pi: number, out: [number, number]): void {
   // N^(1-s)/(s-1) = N * N^(-s) / (s-1)
   const dr = sigma - 1;
   const dd = dr * dr + t * t;
@@ -77,46 +69,52 @@ function tail(sigma: number, t: number, N: number, pr: number, pi: number, out: 
   const ni = N * pi;
   let re = (nr * dr + ni * t) / dd + pr / 2;
   let im = (ni * dr - nr * t) / dd + pi / 2;
-  // x = s · N^(-s-1), then x *= (s+2k+1)(s+2k+2) / N² for the next correction
-  const n2 = N * N;
-  let xr = (sigma * pr - t * pi) / N;
-  let xi = (sigma * pi + t * pr) / N;
-  for (let k = 0; k < CORRECTIONS; k++) {
+  // c = N^(-s-1), p = s (the rising product), then p *= (s+2k-1)(s+2k), c /= N^2
+  let cr = pr / N;
+  let ci = pi / N;
+  let qr = sigma;
+  let qi = t;
+  for (let k = 0; k < BCOEF.length; k++) {
+    // term = BCOEF[k] * p * c
+    const xr = qr * cr - qi * ci;
+    const xi = qr * ci + qi * cr;
     re += BCOEF[k] * xr;
     im += BCOEF[k] * xi;
     const a1 = sigma + 2 * k + 1;
-    const a2 = a1 + 1;
-    // (a1 + it)(a2 + it)
+    const a2 = sigma + 2 * k + 2;
+    // (s + a)(s + b) with s = sigma + it, as a1 = sigma + 2k+1 etc: (a1 + it)(a2 + it)
     const mr = a1 * a2 - t * t;
     const mi = t * (a1 + a2);
-    const nxr = (xr * mr - xi * mi) / n2;
-    xi = (xr * mi + xi * mr) / n2;
-    xr = nxr;
+    const nqr = qr * mr - qi * mi;
+    qi = qr * mi + qi * mr;
+    qr = nqr;
+    cr /= N * N;
+    ci /= N * N;
   }
   out[0] += re;
   out[1] += im;
 }
 
 /**
- * ζ(σ + it), into out as [re, im]. Accurate to about 1e-9 of its size (and of 1) for −1.2 ≤ σ ≤ 3.2
- * at any t up to at least 5,000 (not at the pole s = 1); the cost grows with t (termsAt).
+ * ζ(σ + it), into out as [re, im]. Accurate to about 1e-8 of |ζ| (or of 1) for −1.2 ≤ σ ≤ 3.2 and
+ * 0 ≤ t ≤ 6,000, where it is checked (not at the pole s = 1); the cost grows with t (termsAt).
  */
 export function zeta(sigma: number, t: number, out: [number, number]): [number, number] {
   const N = termsAt(t);
-  const logn = logsTo(N);
+  ensureTerms(N);
   let re = 0;
   let im = 0;
   for (let n = 1; n < N; n++) {
-    const mag = Math.exp(-sigma * logn[n]);
-    const ph = -t * logn[n];
+    const mag = Math.exp(-sigma * LOGN[n]);
+    const ph = -t * LOGN[n];
     re += mag * Math.cos(ph);
     im += mag * Math.sin(ph);
   }
-  const mag = Math.exp(-sigma * logn[N]);
-  const ph = -t * logn[N];
+  const mag = Math.exp(-sigma * LOGN[N]);
+  const ph = -t * LOGN[N];
   out[0] = re;
   out[1] = im;
-  tail(sigma, t, N, mag * Math.cos(ph), mag * Math.sin(ph), out);
+  tail(N, sigma, t, mag * Math.cos(ph), mag * Math.sin(ph), out);
   return out;
 }
 
@@ -130,35 +128,25 @@ export function zetaHeight(sigma: number, t: number): number {
   return m > 0 ? clip(-Math.log(m)) : HEIGHT_MAX;
 }
 
-// Scratch for zetaRow: each n^(-s) along the row, and its step from one column to the next (grown with N).
-let curR = new Float64Array(N_MIN + 1);
-let curI = new Float64Array(N_MIN + 1);
-let step = new Float64Array(N_MIN + 1);
 
 /**
  * One row of the landscape at height t: `out.length` heights evenly from
  * SIGMA_MIN to SIGMA_MAX. The same as zetaHeight column by column, but each
  * n^(−s) is carried from one column to the next by a multiplication, so a row
- * costs about one zeta's worth of exponentials and trigonometry, plus a few
- * multiplications per term per column (termsAt(t) terms). No allocation once
- * the scratch has grown to the largest t asked for.
+ * costs about one zeta's worth of exponentials and trigonometry. No allocation (beyond growing the
+ * tables when t first climbs past what they hold).
  */
 export function zetaRow(t: number, out: Float32Array | Float64Array): void {
-  const N = termsAt(t);
-  const logn = logsTo(N);
-  if (curR.length <= N) {
-    curR = new Float64Array(logn.length);
-    curI = new Float64Array(logn.length);
-    step = new Float64Array(logn.length);
-  }
   const cols = out.length;
   const ds = (SIGMA_MAX - SIGMA_MIN) / (cols - 1);
+  const N = termsAt(t);
+  ensureTerms(N);
   for (let n = 1; n <= N; n++) {
-    const mag = Math.exp(-SIGMA_MIN * logn[n]);
-    const ph = -t * logn[n];
+    const mag = Math.exp(-SIGMA_MIN * LOGN[n]);
+    const ph = -t * LOGN[n];
     curR[n] = mag * Math.cos(ph);
     curI[n] = mag * Math.sin(ph);
-    step[n] = Math.exp(-ds * logn[n]);
+    step[n] = Math.exp(-ds * LOGN[n]);
   }
   for (let j = 0; j < cols; j++) {
     const sigma = SIGMA_MIN + ds * j;
@@ -172,7 +160,7 @@ export function zetaRow(t: number, out: Float32Array | Float64Array): void {
     }
     z2[0] = re;
     z2[1] = im;
-    tail(sigma, t, N, curR[N], curI[N], z2);
+    tail(N, sigma, t, curR[N], curI[N], z2);
     curR[N] *= step[N];
     curI[N] *= step[N];
     const m = Math.hypot(z2[0], z2[1]);

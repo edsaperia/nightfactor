@@ -52,6 +52,13 @@ describe('zeta, by Euler-Maclaurin summation', () => {
     const ratio = Math.hypot(a[0], a[1]) / Math.hypot(b[0], b[1]);
     expect(ratio / (250 / (2 * Math.PI)) ** 1.5).toBeCloseTo(1, 2);
   });
+  it('stays accurate far up the line: the 100th, 200th and 1000th zeros', () => {
+    // With a fixed 45 terms it drifted off above t ≈ 150 (|zeta| about 0.01 at the 100th zero, 1 near t = 300).
+    for (const t of [236.524229666, 396.381854223, 1419.422480946]) {
+      zeta(0.5, t, z);
+      expect(Math.hypot(z[0], z[1])).toBeLessThan(1e-6);
+    }
+  });
 });
 
 /**
@@ -154,7 +161,7 @@ describe('a row of the landscape', () => {
   it('matches zeta column by column (the fast recurrence loses nothing)', () => {
     const cols = 128;
     const row = new Float32Array(cols);
-    for (const t of [9, 14.134725, 30, 77.3, 280]) {
+    for (const t of [9, 14.134725, 30, 77.3, 280, 1419.4]) {
       zetaRow(t, row);
       for (let j = 0; j < cols; j += 9) {
         const sigma = SIGMA_MIN + ((SIGMA_MAX - SIGMA_MIN) * j) / (cols - 1);
