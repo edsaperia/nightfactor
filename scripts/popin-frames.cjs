@@ -70,7 +70,14 @@ async function main() {
   await ready(page);
   await page.evaluate(() => document.fonts.ready);
   const client = await context.newCDPSession(page);
-  if (o.start) await page.evaluate((k) => window.__bench.step(k), o.start);
+  // A long way in, ride drawn tiny (much quicker on the software renderer), then at full size for the last
+  // half second so the camera and the HUD have settled.
+  if (o.start > 60) {
+    await page.setViewportSize({ width: 160, height: 90 });
+    await page.evaluate((k) => window.__bench.step(k), o.start - 30);
+    await page.setViewportSize({ width: size.width, height: size.height });
+    await page.evaluate(() => window.__bench.step(30));
+  } else if (o.start) await page.evaluate((k) => window.__bench.step(k), o.start);
   const names = [];
   const crops = [];
   for (let f = 0; f < o.frames; f++) {
