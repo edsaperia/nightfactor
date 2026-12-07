@@ -96,11 +96,21 @@ const SCENES = [
     ],
   },
   {
-    name: 'vortex', group: '8 · The vortex: the terms n^−(½+it) on curved arms', query: 'hyperspace=near',
+    name: 'vortex', group: '8 · The vortex, a tunnel: the prime spiral pouring past, its outer points nearest', query: 'hyperspace=near',
     shots: [
-      ['the vortex alone, filling the view', (i) => i.toStart <= -500, true],
-      ['in play', (i) => i.toStart <= -505],
+      ['at the start of hyperspace', (i) => i.toStart <= -60],
+      ['the tunnel alone (the strip hidden)', (i) => i.toStart <= -300, true],
+      ['in play, a moment on', (i) => i.toStart <= -310],
       ['deeper in, grown', (i) => i.toStart <= -1500],
+    ],
+  },
+  {
+    // 2^52, about 238 m/s: one bike, so nothing is lost off the road
+    name: 'tunnel-fast', group: '9 · The tunnel at top speed (2⁵², about 238 m/s)', query: 'hyperspace=near', score: 4503599627370496,
+    shots: [
+      ['at top speed', (i) => i.toStart <= -400],
+      ['a moment on: the outer points sweeping past', (i) => i.toStart <= -415],
+      ['the tunnel alone at top speed', (i) => i.toStart <= -700, true],
     ],
   },
   {
@@ -312,7 +322,7 @@ async function main() {
               window.__hidden = scene.children.filter((c) => c.visible && c !== v.hyperspace.group);
               for (const c of window.__hidden) c.visible = false;
               // (The strip shows its own ribbons and poles each frame: their materials are hidden instead.)
-              window.__hiddenStrip = v.hyperspace.group.children.filter((c) => c.material).map((c) => c.material);
+              window.__hiddenStrip = v.hyperspace.group.children.filter((c) => c.material && c.name !== 'vortex').map((c) => c.material);
               for (const m of window.__hiddenStrip) m.visible = false;
               document.getElementById('hud').style.visibility = 'hidden';
               window.__bench.step(1);

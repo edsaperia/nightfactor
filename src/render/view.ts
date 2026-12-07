@@ -2790,7 +2790,7 @@ export class View {
     if (!twistOn.value) {
       this.camRoll = 0;
       strip.far.rotation.z = 0;
-      strip.pinVortex(this.camera, 0);
+      strip.pinVortex(this.camera, 0, this.renderer.domElement.width, this.renderer.domElement.height);
       return false;
     }
     const cam = this.camera;
@@ -2818,7 +2818,7 @@ export class View {
     }
     // The void wheels round instead: the vortex and the stars turned against the roll.
     strip.far.rotation.z = -this.camRoll;
-    strip.pinVortex(this.camera, this.camRoll);
+    strip.pinVortex(this.camera, this.camRoll, this.renderer.domElement.width, this.renderer.domElement.height);
     return true;
   }
 
