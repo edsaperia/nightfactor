@@ -206,17 +206,17 @@
         position: relative;
         width: min(560px, 100%); padding: 30px 18px 26px; text-align: center;
       }
-      /* A striped sun setting behind the lettering. */
+      /* A striped sun setting behind the lettering, fully opaque (Ed, 2026-12-07: no transparency on the logo). */
       #title .sun {
         position: absolute; left: 50%; top: 8px; width: min(64vw, 300px); aspect-ratio: 1; transform: translateX(-50%);
-        border-radius: 50%; opacity: 0.5;
+        border-radius: 50%;
         background: linear-gradient(180deg, #fffb96 0%, #ff9a4d 38%, #ff71ce 68%, #b967ff 100%);
         --bars: linear-gradient(180deg, #000 0 46%, transparent 46% 49%, #000 49% 57%, transparent 57% 61%, #000 61% 68%, transparent 68% 73%, #000 73% 79%, transparent 79% 85%, #000 85% 90%, transparent 90%);
         -webkit-mask-image: var(--bars); mask-image: var(--bars);
       }
       #title .kana {
         position: relative; margin: 0 0 14px; font-size: clamp(10px, 3vw, 14px); letter-spacing: 0.9em; text-indent: 0.9em;
-        color: #05ffa1; text-shadow: 0 0 8px rgba(5, 255, 161, 0.7); animation: none; opacity: 0.9;
+        color: #05ffa1; text-shadow: 0 0 8px rgba(5, 255, 161, 0.7); animation: none;
       }
       #title h1, #paused .logo h1 {
         position: relative; margin: 0; line-height: 0.9; text-transform: uppercase;
