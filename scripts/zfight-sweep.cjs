@@ -4,7 +4,7 @@
  * bench's deterministic harness (a fixed 60 Hz clock, seeded Math.random, Chromium on SwiftShader).
  *
  *   npm run zfight -- [--dist DIR] [--out DIR] [--only NAME,NAME] [--size desktop|phone|both] [--quick]
- *                     [--ulps 2] [--min 4] [--no-intra] [--list]
+ *                     [--ulps 2] [--min 4] [--no-intra] [--list] [--report-only]
  *
  * For each sample (a place in a run: a fork, a merge, a ramp, a bridge, a wall, the pause scene...), it rides
  * there drawn tiny, settles at full size, saves the frame as drawn, then draws the scene again as an
@@ -16,6 +16,12 @@
  * drawn, moved 1 mm forward, and shifted by a fraction of a pixel (the camera jiggle), and counts a pixel that
  * fights at any of them, since many fights come and go with distance.
  *
+ * Two checks keep out ties that are no fight. Where two surfaces meet at a crease (a roof on a wall, a beam through a
+ * girder) they tie along the crease's line on any graphics card: the pass also draws how the depth changes across the
+ * screen, both orders, and a pixel whose two winners do not change alike (not one plane) counts as a crease, apart.
+ * And a pair's **area** is its pixels whose four neighbours fight in the same pair too: faces in one plane that only
+ * abut tie along a line a pixel wide, area 0, a seam that shows as nothing. Pairs are ranked by area.
+ *
  * A pixel fights as the PAIR of meshes that won it either way; pairs are named by the meshes' names (with their
  * parents': "world / road (side) ✕ world / road (yours)"), and placed by their median distance from the camera
  * and where they are on the screen. See-through and glowing things (drawn blended, with no depth written) are
@@ -24,8 +30,9 @@
  *
  * Writes <out>/report.md (ranked by pixels fighting, over all samples, then sample by sample), <out>/report.json,
  * and per sample <out>/<sample>.jpg (the frame) and <out>/<sample>-pair<k>.jpg (a crop round each of the worst
- * pairs, fighting pixels in magenta, other fights in yellow). `--list` prints the samples. `--quick` takes one
- * shot per sample and desktop only.
+ * pairs by area, fighting pixels in magenta, other fights in yellow, twice the size). `--list` prints the samples.
+ * `--quick` takes one shot per sample and desktop only. `--report-only` writes report.md again from report.json.
+ * Pairs of glows (both blended, neither writing depth) are listed apart: they add up and never hide each other.
  *
  * What it cannot see: fights only in the mirror pass (the wet road's reflection); fights inside one instanced
  * draw (instances are not reordered); fights that need more than 1 mm or a sub-pixel of camera travel to show.
@@ -136,7 +143,13 @@ void main() {
   zfMain();
   float zfZ = uZfQ > 0.0 ? floor(gl_FragCoord.z * uZfQ) / uZfQ : gl_FragCoord.z;
   gl_FragDepth = zfZ;
-  if (uZfMode > 0.5) {
+  if (uZfMode > 1.5) {
+    // How the depth changes across the screen here, in 24-bit steps per pixel: its direction and size. Two surfaces
+    // in one plane change alike; two meeting at a crease do not.
+    vec2 zfG = vec2(dFdx(gl_FragCoord.z), dFdy(gl_FragCoord.z)) * 16777216.0;
+    float zfM = log2(length(zfG) + 1e-6);
+    gl_FragColor = vec4(atan(zfG.y, zfG.x) / 6.2831853 + 0.5, clamp((zfM + 8.0) / 40.0, 0.0, 1.0), 0.0, 1.0);
+  } else if (uZfMode > 0.5) {
     float zfD = gl_FragCoord.z * 16777215.0;
     gl_FragColor = vec4(floor(zfD / 65536.0) / 255.0, mod(floor(zfD / 256.0), 256.0) / 255.0, mod(floor(zfD), 256.0) / 255.0, 1.0);
   } else {
@@ -281,7 +294,7 @@ function zfRun(opts) {
   const draw = (cam, sign, m) => {
     renderer.setOpaqueSort((a, b) => sign * ((a.object.__zfId ?? 0) - (b.object.__zfId ?? 0) || a.material.id - b.material.id || (a.group ? a.group.start : 0) - (b.group ? b.group.start : 0)));
     renderer.setTransparentSort((a, b) => sign * ((a.object.__zfId ?? 0) - (b.object.__zfId ?? 0)));
-    window.__zfSet(true, m ? 0 : Q, m);
+    window.__zfSet(true, m === 1 ? 0 : Q, m);
     renderer.setRenderTarget(rt);
     renderer.render(scene, cam);
     window.__zfSet(false, 0, 0);
@@ -291,6 +304,7 @@ function zfRun(opts) {
   };
 
   const fight = new Uint32Array(W * H); // pair index + 1 (the last pair seen there)
+  const creased = new Uint8Array(W * H);
   const pairs = new Map();
   const pairList = [];
   let total = 0;
@@ -303,7 +317,16 @@ function zfRun(opts) {
       if (kind === 'base') depthPx = draw(cam, 1, 1);
       if (opts.intra) for (const g of geos) reverseTris(g);
       const rev = draw(cam, -1, 0);
+      const gRev = draw(cam, -1, 2);
       restoreTris();
+      const gFwd = draw(cam, 1, 2);
+      // Whether the two winners at pixel o lie in one plane (their depth changes alike across the screen).
+      const planar = (o) => {
+        let da = Math.abs(gFwd[o] - gRev[o]) / 255;
+        da = Math.min(da, 1 - da);
+        const dm = (Math.abs(gFwd[o + 1] - gRev[o + 1]) / 255) * 40;
+        return da < 0.03 && dm < 0.35;
+      };
       for (let i = 0; i < W * H; i++) {
         const o = i * 4;
         const a = fwd[o] | (fwd[o + 1] << 8);
@@ -317,9 +340,15 @@ function zfRun(opts) {
         if (p === undefined) {
           p = pairList.length;
           pairs.set(key, p);
-          pairList.push({ a: lo, b: hi, n: 0, x0: W, y0: H, x1: 0, y1: 0, depths: [], cams: new Set() });
+          pairList.push({ a: lo, b: hi, n: 0, crease: 0, x0: W, y0: H, x1: 0, y1: 0, depths: [], cams: new Set() });
         }
         const P = pairList[p];
+        // A crease (two surfaces meeting at an angle, a roof on a wall) ties only along its line, as it does on any
+        // graphics card, and is no fight: counted apart, once a pixel.
+        if (!a || !b || !planar(o)) {
+          if (!creased[i]) { creased[i] = 1; P.crease++; }
+          continue;
+        }
         P.cams.add(kind);
         if (fight[i] === p + 1) continue;
         if (!fight[i]) total++;
@@ -360,6 +389,22 @@ function zfRun(opts) {
   const near = cam0.near;
   const far = cam0.far;
   const lin = (z) => (near * far) / (far - z * (far - near));
+  const creases = pairList.reduce((n, P) => n + P.crease, 0);
+  // Each pair's area: its pixels with all four neighbours its own too. Two faces in one plane that only abut (a tower's
+  // tiers sharing a wall line) tie along that line alone, one pixel wide, which shows as nothing: a seam, area 0.
+  const area = new Uint32Array(pairList.length);
+  let totalArea = 0;
+  for (let y = 1; y < H - 1; y++) {
+    for (let x = 1; x < W - 1; x++) {
+      const i = y * W + x;
+      const f = fight[i];
+      if (f && fight[i - 1] === f && fight[i + 1] === f && fight[i - W] === f && fight[i + W] === f) {
+        area[f - 1]++;
+        const P = pairList[f - 1];
+        if (!(objs[P.a] && objs[P.a].blended && objs[P.b] && objs[P.b].blended)) totalArea++;
+      }
+    }
+  }
   const out = pairList.filter((P) => P.n >= opts.min).sort((p, q) => q.n - p.n).map((P) => {
     const ds = P.depths.map((i) => {
       const o = i * 4;
@@ -378,13 +423,14 @@ function zfRun(opts) {
       // Both drawn blended, without writing depth: neither ever hides the other in the game, so not a fight there.
       bothBlended: !!(A && A.blended) && !!(B && B.blended),
       self: P.a === P.b,
-      pixels: P.n, cams: [...P.cams], box: [P.x0, P.y0, P.x1, P.y1], metres: Math.round(lin(zMed) * 10) / 10,
+      pixels: P.n, area: area[pairList.indexOf(P)], crease: P.crease, cams: [...P.cams], box: [P.x0, P.y0, P.x1, P.y1], metres: Math.round(lin(zMed) * 10) / 10,
       centre: [iMed % W, H - 1 - Math.floor(iMed / W)],
       at: [Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100, Math.round(p.z * 10) / 10],
       key: pairList.indexOf(P) + 1,
     };
   });
   // Masks for the crops of the worst pairs: magenta for this pair, yellow for any other fight (top-down rows).
+  out.sort((p, q) => (q.bothBlended ? -1 : q.area) - (p.bothBlended ? -1 : p.area) || q.pixels - p.pixels);
   const masks = out.slice(0, opts.crops).map((p) => {
     const c = document.createElement('canvas');
     c.width = W;
@@ -405,7 +451,7 @@ function zfRun(opts) {
     g.putImageData(img, 0, 0);
     return c.toDataURL('image/png');
   });
-  return { W, H, total, pairs: out, masks, meshes: objs.length - 1, materials: mats.size, dist: bb.state.dist, score: bb.state.score };
+  return { W, H, total, totalArea, creases, pairs: out, masks, meshes: objs.length - 1, materials: mats.size, dist: bb.state.dist, score: bb.state.score };
 }
 
 /**
@@ -577,9 +623,9 @@ async function main() {
         // The frame itself, small, as a JPEG; the PNG is dropped.
         const frameJpg = path.join(o.out, `${label}.jpg`);
         try { execFileSync('convert', [shotPng, '-resize', '960x960>', '-quality', '80', frameJpg]); fs.rmSync(shotPng); } catch { /* keep the PNG */ }
-        const worst = r.pairs.slice(0, 3).map((p) => `${p.pixels}px ${p.a} ✕ ${p.b}`).join('; ');
-        console.log(`${label}: d ${r.dist.toFixed(0)} ${r.meshes} meshes, ${r.total} px fight${worst ? ` — ${worst}` : ''}`);
-        results.push({ sample: sample.name, size: sizeName, frame: f, dist: r.dist, score: r.score, total: r.total, W: r.W, H: r.H, meshes: r.meshes, pairs: r.pairs.map((p) => ({ ...p, crop: crops[r.pairs.indexOf(p)] })), image: path.basename(frameJpg) });
+        const worst = r.pairs.filter((p) => !p.bothBlended).slice(0, 3).map((p) => `${p.area}/${p.pixels}px ${p.a} ✕ ${p.b}`).join('; ');
+        console.log(`${label}: d ${r.dist.toFixed(0)} ${r.meshes} meshes, ${r.totalArea} px area (${r.total} in all)${worst ? ` — ${worst}` : ''}`);
+        results.push({ sample: sample.name, size: sizeName, frame: f, dist: r.dist, score: r.score, total: r.total, area: r.totalArea, creases: r.creases, W: r.W, H: r.H, meshes: r.meshes, pairs: r.pairs.map((p) => ({ ...p, crop: crops[r.pairs.indexOf(p)] })), image: path.basename(frameJpg) });
       }
       await context.close();
     }
@@ -600,16 +646,18 @@ function report(results, o) {
   for (const r of results) {
     for (const p of r.pairs ?? []) {
       const key = `${p.a} ✕ ${p.b}`;
-      const e = byPair.get(key) ?? { a: p.a, b: p.b, blended: p.blended, bothBlended: p.bothBlended ?? (BLENDED_NAMES.test(p.a) && BLENDED_NAMES.test(p.b)), pixels: 0, shots: 0, seen: new Set(), worst: null };
+      const e = byPair.get(key) ?? { a: p.a, b: p.b, blended: p.blended, bothBlended: p.bothBlended ?? (BLENDED_NAMES.test(p.a) && BLENDED_NAMES.test(p.b)), pixels: 0, area: 0, shots: 0, seen: new Set(), worst: null };
       e.pixels += p.pixels;
+      e.area += p.area ?? 0;
       e.seen.add(`${r.size}-${r.sample}-f${r.frame}`);
       e.shots = e.seen.size;
       if (!e.worst || p.pixels > e.worst.pixels) e.worst = { ...p, label: `${r.size}-${r.sample}-f${r.frame}` };
       byPair.set(key, e);
     }
   }
-  const all = [...byPair.values()].sort((a, b) => b.pixels - a.pixels);
-  const ranked = all.filter((e) => !e.bothBlended);
+  const all = [...byPair.values()].sort((a, b) => b.area - a.area || b.pixels - a.pixels);
+  const ranked = all.filter((e) => !e.bothBlended && e.area > 0);
+  const seams = all.filter((e) => !e.bothBlended && e.area === 0);
   const glows = all.filter((e) => e.bothBlended);
   const shots = results.filter((r) => !r.missing);
   const L = [];
@@ -623,11 +671,15 @@ function report(results, o) {
   L.push('');
   if (!ranked.length) L.push('No fights found.');
   else {
-    L.push('| pixels | shots | pair | blended | worst shot | at (m from camera) | crop |');
-    L.push('|---:|---:|---|---|---|---:|---|');
+    L.push('| area (px) | pixels | shots | pair | blended | worst shot | at (m from camera) | crop |');
+    L.push('|---:|---:|---:|---|---|---|---:|---|');
     for (const e of ranked) {
-      L.push(`| ${e.pixels} | ${e.shots} | ${e.a} ✕ ${e.b} | ${e.blended ? 'yes' : ''} | ${e.worst.label} (${e.worst.pixels} px) | ${e.worst.metres} | ${e.worst.crop ? `![](${e.worst.crop})` : ''} |`);
+      L.push(`| ${e.area} | ${e.pixels} | ${e.shots} | ${e.a} ✕ ${e.b} | ${e.blended ? 'yes' : ''} | ${e.worst.label} (${e.worst.pixels} px) | ${e.worst.metres} | ${e.worst.crop ? `![](${e.worst.crop})` : ''} |`);
     }
+  }
+  if (seams.length) {
+    L.push('');
+    L.push(`Seams, left out (two faces in one plane that only abut: they tie along a line one pixel wide, with no area, and show as nothing): ${seams.map((e) => `${e.a} ✕ ${e.b} (${e.pixels} px)`).join('; ')}.`);
   }
   if (glows.length) {
     L.push('');
@@ -637,11 +689,11 @@ function report(results, o) {
   L.push('## Shot by shot');
   for (const r of shots) {
     L.push('');
-    L.push(`### ${r.size} ${r.sample} frame ${r.frame} (at ${r.dist.toFixed(0)} m, score ${r.score}): ${r.total} px`);
+    L.push(`### ${r.size} ${r.sample} frame ${r.frame} (at ${r.dist.toFixed(0)} m, score ${r.score}): ${r.area ?? '?'} px of area, ${r.total} px in all, ${r.creases ?? '?'} px of creases left out`);
     L.push('');
     L.push(`![](${r.image})`);
     for (const p of r.pairs.filter((q) => !(q.bothBlended ?? (BLENDED_NAMES.test(q.a) && BLENDED_NAMES.test(q.b)))).slice(0, 12)) {
-      L.push(`- ${p.pixels} px: ${p.a} ✕ ${p.b}${p.blended ? ' (blended)' : ''}${p.self ? ' (inside one mesh)' : ''}, ${p.metres} m away, at (${p.at.join(', ')}), seen at ${p.cams.join('/')}${p.crop ? ` — ![](${p.crop})` : ''}`);
+      L.push(`- ${p.area ?? '?'} px area, ${p.pixels} px: ${p.a} ✕ ${p.b}${p.blended ? ' (blended)' : ''}${p.self ? ' (inside one mesh)' : ''}, ${p.metres} m away, at (${p.at.join(', ')}), seen at ${p.cams.join('/')}${p.crop ? ` — ![](${p.crop})` : ''}`);
     }
   }
   return L.join('\n') + '\n';
