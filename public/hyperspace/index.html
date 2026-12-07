@@ -6,11 +6,12 @@
 <title>Night Factor: hyperspace</title>
 <style>html, body { margin: 0; height: 100%; background: #0b0814; }</style>
 <script>
-  // Ed, 2026-12-07: a page that starts you on a prime near a billion, to test hyperspace. 1,000,000,007 is the first
-  // prime past a billion (one bike, about 147 m/s): hyperspace's start is placed 720 m on, about 5 s in. Anything added to
-  // this page's address (?palette=steel, say) is passed on.
+  // Ed, 2026-12-07: a page that starts you just below a billion, to test hyperspace: on 999,999,999 (3^4 · 37 · 333,667,
+  // about 147 m/s), one swipe up from 1,000,000,000, where hyperspace's start is placed 720 m on, about 5 s later. (The
+  // nearest prime below a billion, 999,999,937, is 63 swipes short.) Anything added to this page's address (?palette=steel,
+  // say) is passed on.
   var extra = location.search ? '&' + location.search.slice(1) : '';
-  location.replace('../?score=1000000007' + extra + location.hash);
+  location.replace('../?score=999999999' + extra + location.hash);
 </script>
 </head>
 <body></body>
