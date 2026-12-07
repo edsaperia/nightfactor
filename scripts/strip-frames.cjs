@@ -58,6 +58,32 @@ const SCENES = [
     ],
   },
   {
+    name: 'roll', group: '6 · A barrel roll: the strip turns over, the bikes stay in their lanes', query: 'strip=near&egtwist=0&egripple=0', clearAhead: true,
+    shots: [
+      ['the roll starts ahead', (i) => i.roll !== null && i.roll < -40],
+      ['a quarter of the way round', (i) => i.roll !== null && i.roll > 0.25],
+      ['upside down', (i) => i.roll !== null && i.roll > 0.5],
+      ['three quarters', (i) => i.roll !== null && i.roll > 0.75],
+      ['coming out of it', (i) => i.roll !== null && i.roll > 0.95],
+    ],
+  },
+  {
+    name: 'twist', group: '7 · The twist and the ripple', query: 'strip=near&egroll=0',
+    shots: [
+      ['twisting', (i) => i.toStart <= -700],
+      ['the ripple ahead', (i) => i.toStart <= -1150],
+      ['twisted the other way', (i) => i.toStart <= -1900],
+    ],
+  },
+  {
+    name: 'vortex', group: '8 · The vortex: the terms n^−(½+it) on curved arms', query: 'strip=near&egroll=0&egtwist=0',
+    shots: [
+      ['the vortex alone, filling the view', (i) => i.toStart <= -900, true],
+      ['in play', (i) => i.toStart <= -905],
+      ['deeper in, grown', (i) => i.toStart <= -2600],
+    ],
+  },
+  {
     name: 'wipeout', group: '5 · A wipeout: back to the city', query: 'strip=near', crash: true,
     shots: [
       ['riding into a pole', (i) => i.crashIn !== null && i.crashIn < 0.25],
@@ -151,7 +177,7 @@ async function main() {
         if (done) break;
         if (i < 20) await new Promise((r) => setTimeout(r, 100));
       }
-      await page.evaluate(() => { window.__bench.frame = 0; document.getElementById('banner')?.classList.remove('show'); });
+      await page.evaluate((clear) => { window.__bench.frame = 0; window.__clearAhead = clear; document.getElementById('banner')?.classList.remove('show'); }, !!scene.clearAhead);
       const client = await context.newCDPSession(page);
       let shot = 0;
       for (let f = 1; f <= MAX_FRAMES && shot < scene.shots.length; f++) {
@@ -160,6 +186,7 @@ async function main() {
           const s = bb.state;
           const w = (window.__strip ??= { crashAt: null, crashD: null, forkD: null, landed: false });
           const lanes = s.factors.map((_, k) => s.leadX + s.facing * k);
+          if (window.__clearAhead) s.obstacles = s.obstacles.filter((o) => o.kind !== 'pole');
           if (!crash || s.dist < s.strips[0]?.from + 300) {
             s.obstacles = s.obstacles.filter((o) => o.d - s.dist > 12 || o.d - s.dist < -3 || !lanes.some((l) => Math.abs(l - o.lane) < 1.6));
           }
@@ -177,6 +204,7 @@ async function main() {
           const poles = s.obstacles.filter((o) => o.kind === 'pole');
           const ahead = poles.filter((o) => o.d > s.dist).map((o) => o.d - s.dist);
           const ramp = s.ramps.find((r) => r.d > s.dist);
+          const roll = (bb.view.strip.rolls || [])[0];
           return {
             toStart: strip ? strip.from - s.dist : Infinity,
             inStrip: !!strip && s.dist >= strip.from + 100 && s.dist < strip.to,
@@ -191,19 +219,38 @@ async function main() {
             sinceCrash: w.crashAt !== null ? s.time - w.crashAt : null,
             landed: w.landed,
             target,
+            roll: roll ? (s.dist < roll.d ? s.dist - roll.d : (s.dist - roll.d) / roll.length) : null,
             score: s.score, speed: s.speed, f,
           };
         }, { crash: !!scene.crash, f });
         if (f % 100 === 0) console.log(scene.name, f, JSON.stringify({ toStart: Math.round(info.toStart), poleAhead: Math.round(info.poleAhead), score: info.score }));
         if (scene.steer && f % 45 === 0) await page.keyboard.press(f % 90 ? 'ArrowLeft' : 'ArrowRight');
         if (info.target && f % 8 === 0) await page.keyboard.press(info.target);
-        const [label, test] = scene.shots[shot];
+        const [label, test, alone] = scene.shots[shot];
         if (test(info)) {
-          await page.evaluate(() => document.getElementById('banner')?.classList.remove('show'));
+          await page.evaluate((alone) => {
+            document.getElementById('banner')?.classList.remove('show');
+            const v = window.battlebike.view;
+            const scene = v.sceneForChecks;
+            if (alone) {
+              window.__hidden = scene.children.filter((c) => c.visible && c !== v.strip.group);
+              for (const c of window.__hidden) c.visible = false;
+              // (The strip shows its own ribbons and poles each frame: their materials are hidden instead.)
+              window.__hiddenStrip = v.strip.group.children.filter((c) => c.name !== 'vortex' && c.name !== 'stars').map((c) => c.material);
+              for (const m of window.__hiddenStrip) m.visible = false;
+              document.getElementById('hud').style.visibility = 'hidden';
+              window.__bench.step(1);
+            }
+          }, !!alone);
           const png = await client.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: size.width, height: size.height, scale: size.scale } });
           const file = path.join(o.out, `${sizeName}-${scene.name}-${shot + 1}.png`);
           fs.writeFileSync(file, Buffer.from(png.data, 'base64'));
           taken.push({ file, label, group: scene.group });
+          if (alone) await page.evaluate(() => {
+            for (const c of window.__hidden) c.visible = true;
+            for (const m of window.__hiddenStrip) m.visible = true;
+            document.getElementById('hud').style.visibility = '';
+          });
           console.log(file, JSON.stringify({ f, score: info.score, speed: +info.speed.toFixed(1) }));
           shot++;
         }

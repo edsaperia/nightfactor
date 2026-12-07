@@ -22,7 +22,7 @@ import { rampColor, Ramps, RAMP_HEIGHT } from './ramps';
 import { chooseTrick, isLoneJump, JUMP, jumpArc, landingBounce, trickFrame, trickPivot, type Trick, type TrickFrame, type TrickKind } from './jumpMotion';
 import { Walls } from './walls';
 import { RunUps } from './runup';
-import { bend, BEND_START, installBend, nearFade, sinkIntoVoid, updateBend, voidCam, voidFade, voidZone } from './bend';
+import { bend, BEND_START, installBend, nearFade, sinkIntoVoid, twistAxisX, twistCam, twistOn, updateBend, voidCam, voidFade, voidZone } from './bend';
 import { CriticalStrip, THIN_IN, THIN_OUT } from './strip';
 import { makeLabel } from './labels';
 import { Trail } from './trail';
@@ -97,6 +97,13 @@ export const look = {
    * closer together and brighter as it nears, with a pulse running toward it. 0 = none.
    */
   rampRunup: 1,
+  /**
+   * The critical strip's shape (Ed, 2026-12-07; drawing only): its slow helical twist, its ripple (kept to 60% on a
+   * phone held upright), and its barrel rolls (1: at most one every 1.2 km; 0 none, as `?egroll=0`). Each 0 to 1 or so.
+   */
+  stripTwist: 1,
+  stripRipple: 1,
+  stripRolls: 1,
   /**
    * Broken decks (src/render/drops.ts): how many of the roads coming down a level end in a collapsed
    * edge the bikes fall from, as a share of the usual. 0 = none, and the picture is exactly as before them.
@@ -711,6 +718,10 @@ export class View {
     this.sky = new SkyDome();
     this.scene.add(this.sky.mesh, this.sky.light, this.sky.light.target);
     this.scene.add(this.strip.group);
+    // The twist reads the camera's own world matrix (by reference: never a frame behind); the far scenery is not twisted.
+    twistCam.value = this.camera.matrixWorld;
+    voidCam.value = this.camera.matrixWorld;
+    for (const m of [this.sky.mesh.material, this.zeta.mesh.material].flat()) (m as THREE.Material).userData.noTwist = true;
     // Names, for the perf overlay's notes (what a newly compiled shader is for).
     this.obstacles.group.name = 'obstacles';
     this.walls.group.name = 'walls';
@@ -2589,7 +2600,9 @@ export class View {
     // In the void there is no wet road to reflect anything: the reflection pass is skipped.
     if (this.strip.here < 0.6) this.renderMirror();
     pt = perfSlow(pt, 'reflection pass', 12);
+    const twisted = this.twistCamera(dt);
     this.composer.render(dt);
+    if (twisted) this.untwistCamera();
     perfSlow(pt, 'render passes', 25);
     this.adaptQuality();
   }
@@ -2608,6 +2621,15 @@ export class View {
     strip.update({
       dist, dt,
       strips: state.strips,
+      score: state.score,
+      speed: state.speed,
+      lanes: state.factors.map((_, i) => state.lead + state.facing * i),
+      ramps: state.ramps.map((r) => r.d),
+      fork: state.fork ? { d: state.fork.d, joinD: state.fork.joinD } : null,
+      twist: look.stripTwist,
+      ripple: look.stripRipple * (this.camera.aspect < 1 ? 0.6 : 1),
+      rolls: look.stripRolls,
+      poleLanes: state.obstacles.filter((o) => o.kind === 'pole'),
       road: roads.road,
       aux: roads.aux,
       laneToX: this.laneToX,
@@ -2620,7 +2642,6 @@ export class View {
     });
     voidZone.value.copy(strip.zone);
     voidFade.value = strip.fade;
-    voidCam.value.copy(this.camera.matrixWorld);
     const far = strip.group.visible ? 2400 : 900;
     if (this.camera.far !== far) {
       this.camera.far = far;
@@ -2635,6 +2656,47 @@ export class View {
     this.spaceTint.copy(live.night.color).multiplyScalar(0.16);
     fog.color.copy(live.haze.color).lerp(this.spaceTint, ss(k, 0.1, 0.9));
     if (this.scene.background instanceof THREE.Color) this.scene.background.copy(live.night.color).lerp(this.spaceTint, ss(k, 0.1, 0.9));
+  }
+
+  private readonly camSaved = { pos: new THREE.Vector3(), quat: new THREE.Quaternion() };
+  private camRoll = 0;
+  private readonly zAxis = new THREE.Vector3(0, 0, 1);
+
+  /**
+   * The camera rolls with the critical strip's twist (strip.ts `shape`), so the road and the bikes stay mostly upright
+   * on screen while the void, the stars and the vortex wheel round: it is carried about the strip's centre line as the
+   * strip is at the camera's own distance, its roll lagging the strip's a touch (a fifth of a second), never by more than
+   * 0.3 rad, so the formation stays in frame. Only for the drawing: put back straight after, so the camera rig is untouched.
+   */
+  private twistCamera(dt: number): boolean {
+    const strip = this.strip;
+    twistOn.value = strip.twisting && strip.group.visible ? 1 : 0;
+    if (!twistOn.value) {
+      this.camRoll = 0;
+      return false;
+    }
+    twistAxisX.value = this.laneToX(this.roadCentre);
+    const cam = this.camera;
+    this.camSaved.pos.copy(cam.position);
+    this.camSaved.quat.copy(cam.quaternion);
+    const a = strip.twistAt(-cam.position.z);
+    const k = 1 - Math.exp(-dt / 0.2);
+    this.camRoll += (a.x - this.camRoll) * k;
+    this.camRoll = a.x + THREE.MathUtils.clamp(this.camRoll - a.x, -0.3, 0.3);
+    const c = Math.cos(a.x), s = Math.sin(a.x);
+    const qx = cam.position.x - twistAxisX.value, qy = cam.position.y - a.y;
+    cam.position.set(twistAxisX.value + c * qx - s * qy + a.z, a.y + s * qx + c * qy + a.w, cam.position.z);
+    cam.rotateOnWorldAxis(this.zAxis, this.camRoll);
+    cam.updateMatrixWorld();
+    return true;
+  }
+
+  private untwistCamera(): void {
+    this.camera.position.copy(this.camSaved.pos);
+    this.camera.quaternion.copy(this.camSaved.quat);
+    this.camera.updateMatrixWorld();
+    // Nothing drawn after this frame (the pause screen's riders, a reflection) is twisted.
+    twistOn.value = 0;
   }
 
   /** A lightning flash lights the haze over the city and the riders, gently; put back exactly after. */

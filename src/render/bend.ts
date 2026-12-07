@@ -233,6 +233,45 @@ export function sinkIntoVoid(root: THREE.Object3D): void {
   });
 }
 
+/**
+ * The critical strip's twist (Ed, 2026-12-07: "the strip should twist and ripple and barrel-roll, with you staying in your
+ * lane and not falling off"; drawing only). Every vertex of everything (but the far scenery, marked `noTwist`: the sky,
+ * the zeta range, the vortex, the stars) is turned about the road's centre line by the angle the strip has at its
+ * distance ahead, and moved by the strip's ripple there, from a table the strip fills each frame (strip.ts): one entry
+ * every TWIST_STEP metres from TWIST_FROM ahead, (angle, height of the road's centre line, ripple across, ripple up).
+ * So whatever is on the strip stays on it, in its lane, at any angle. `twistOn` 0: nothing is done.
+ */
+export const TWIST_SAMPLES = 48;
+export const TWIST_STEP = 25;
+export const TWIST_FROM = -75;
+export const twistTable = { value: Array.from({ length: TWIST_SAMPLES }, () => new THREE.Vector4()) };
+export const twistOn = { value: 0 };
+export const twistAxisX = { value: 0 };
+/** the camera's world matrix, the very one the frame is drawn with (set by reference, so never a frame behind) */
+export const twistCam = { value: new THREE.Matrix4() };
+
+const TWIST_DECL = `uniform vec4 uTwist[${TWIST_SAMPLES}];\nuniform float uTwistOn;\nuniform float uTwistAxisX;\nuniform mat4 uTwistCam;\n`;
+const TWIST = `
+  if (uTwistOn > 0.5) {
+    vec4 twW = uTwistCam * mvPosition;
+    float twF = clamp((-twW.z - (${TWIST_FROM.toFixed(1)})) / ${TWIST_STEP.toFixed(1)}, 0.0, ${(TWIST_SAMPLES - 1.001).toFixed(3)});
+    int twI = int(twF);
+    vec4 twA = mix(uTwist[twI], uTwist[twI + 1], twF - float(twI));
+    vec2 twC = vec2(uTwistAxisX, twA.y);
+    vec2 twQ = twW.xy - twC;
+    float twCos = cos(twA.x), twSin = sin(twA.x);
+    twW.xy = twC + vec2(twCos * twQ.x - twSin * twQ.y, twSin * twQ.x + twCos * twQ.y) + twA.zw;
+    mvPosition = viewMatrix * twW;
+  }
+`;
+
+function applyTwist(shader: Shader): void {
+  if (!shader.vertexShader.includes('gl_Position = projectionMatrix * mvPosition;') || shader.vertexShader.includes('uTwistOn')) return;
+  // Before the bend (and the void's sink), on the straight road.
+  shader.vertexShader = TWIST_DECL + shader.vertexShader.replace(/\n\s*\{\s*\n\s*float bendDepth|gl_Position = projectionMatrix \* mvPosition;/, (hit) => `${TWIST}${hit}`);
+  Object.assign(shader.uniforms, { uTwist: twistTable, uTwistOn: twistOn, uTwistAxisX: twistAxisX, uTwistCam: twistCam });
+}
+
 /** How many times the near fade's distances a marked material fades over (1 unless marked with a longer reach). */
 const nearReach = (m: THREE.Material): number => (typeof m.userData.nearFade === 'number' ? m.userData.nearFade : 1);
 
@@ -267,6 +306,7 @@ export function applyBend(shader: Shader, material?: THREE.Material): void {
   if (material?.userData.nearFade) applyNearFade(shader, material);
   if (material?.userData.farMist) applyFarMist(shader, material);
   if (material?.userData.voidSink) applyVoid(shader, material);
+  if (!material?.userData.noTwist) applyTwist(shader);
   const frag = shader.fragmentShader;
   if (frag && frag.includes('#include <colorspace_fragment>') && !frag.includes('isnan(gl_FragColor)')) {
     shader.fragmentShader = frag.replace('#include <colorspace_fragment>', `#include <colorspace_fragment>${SANITISE}`);

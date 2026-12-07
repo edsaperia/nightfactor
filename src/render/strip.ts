@@ -13,17 +13,18 @@
  * - A fork splits the strip in two: each branch is a whole strip of its own.
  * - Obstacles are poles (no number, unsmashable): a funnel of light |1/(s − a)| in the hazard colour, standing in its
  *   lane, a ring of the hazard colour round its foot on the ribbon, and the ribbon's lines winding once round it.
- * - The vortex: one vast Dirichlet spiral on the horizon (the partial sums of n^−s less their Euler–Maclaurin tail, at
- *   the t of the horizon), turning as t climbs; its eye is ζ(s), on the road's axis at each zero. Stars round it.
+ * - The vortex: a vast field of glowing dots on the horizon, the terms n^−(½ + it) of the Dirichlet series on curved arms
+ *   (PTS_VERT below), turning as t climbs, its centre moved by ζ(s) so it is on the road's axis at each zero. Stars round it.
  *
  * Cost: the ribbons are one draw call each (the road you are on, and a branch you did not take while in view), the
  * poles one (instanced), the vortex one (points), the stars one; the world's hundreds are gone while in the void.
  */
 import * as THREE from 'three';
 import type { AuxRoad, RoadSegment, Strip } from '../sim/sim';
+import { bend, BEND_START, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP, twistTable } from './bend';
 import { live, primeColor } from './colors';
-import { dirichletSpiral, gramBetween, zerosBetween } from './stripMath';
-import { zetaRowComplex } from './zeta';
+import { gramBetween, zerosBetween } from './stripMath';
+import { zeta, zetaRowComplex } from './zeta';
 
 /** t at the start of every strip (the night sky's Dirichlet galaxy is drawn at the same t), and metres of road per unit of t */
 export const T0 = 1000;
@@ -223,29 +224,48 @@ void main() {
 }
 `;
 
+/**
+ * The vortex (Ed's reference picture: a field of glowing dots on curved arms, about 20 to 30 of them sweeping out from a
+ * bright, dense centre, a galaxy or a sunflower). The dots are terms of the Dirichlet series itself: dot k is the term
+ * n^−(½ + it) for n = n₀ + k, turned into the sky at the angle of its phase, −t ln n, at a radius growing as k^0.65
+ * (denser towards the middle). From one term to the next the phase steps by t/n; the vortex takes a window of 1,500 to
+ * 3,000 consecutive terms far out in the series (n₀ = 2,000,000) at the t where that step is one whole turn plus the
+ * golden angle, 2π + π(3 − √5), and stays so to within a few parts in ten thousand across the window. That is exactly
+ * the step a sunflower packs its seeds by, so the terms fall on its arms: 21, 34, 55 of them, curving one way, round a
+ * dense centre. Its t drifts by a few parts in ten thousand as the strip's t climbs, so the arms turn and re-form; the
+ * whole field turns slowly too. The phases (t ln n is about 10⁸ radians) are worked out in double precision on the CPU,
+ * a few thousand a frame; one draw call.
+ */
+const VORTEX_MAX = 3000;
+const VORTEX_N0 = 2000000;
+const GOLDEN = Math.PI * (3 - Math.sqrt(5));
 const PTS_VERT = /* glsl */ `
-attribute float aB;
-uniform float uScale;
+attribute float aTheta;
+attribute float aK;
+uniform float uCount, uRadius, uScale, uTurn;
 varying float vB;
 void main() {
-  vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-  vB = aB;
-  gl_PointSize = clamp(uScale / max(-mvPosition.z, 0.1), 1.5, 7.0);
-  gl_Position = projectionMatrix * mvPosition;
+  if (aK > uCount) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; vB = 0.0; return; }
+  float th = aTheta + uTurn;
+  float r = uRadius * pow(aK / uCount, 0.65);
+  vec4 mvPosition = modelViewMatrix * vec4(r * cos(th), r * sin(th), 0.0, 1.0);
+  // brighter towards the dense centre; a few dots in every hundred brighter still
+  vB = 0.55 + 0.6 * pow(max(aK, 1.0) / uCount, -0.3) * 0.3 + (fract(sin(aK * 12.9898) * 43758.5453) > 0.97 ? 0.8 : 0.0);
+  gl_PointSize = clamp(uScale / max(-mvPosition.z, 1.0), 2.5, 10.0);
+  // (Written so the road's bend and the strip's twist leave it alone: it is placed where the road heads, as a whole.)
+  gl_Position = projectionMatrix * vec4(mvPosition.xyz, 1.0);
 }
 `;
 
 const PTS_FRAG = /* glsl */ `
-uniform vec3 uA, uB, uHot;
+uniform vec3 uA, uHot;
 uniform float uOpacity;
 varying float vB;
 void main() {
   vec2 c = gl_PointCoord - 0.5;
-  float d = 1.0 - smoothstep(0.2, 0.5, length(c));
-  vec3 col = mix(uA, uB, smoothstep(0.0, 0.7, vB));
-  col = mix(col, uHot, smoothstep(0.7, 0.9, vB));
-  // the tail's tight coils round ζ(s) dimmed, or they pile up into a glare at the eye
-  gl_FragColor = vec4(col * d * uOpacity * (0.35 + 0.7 * vB) * (1.0 - 0.98 * smoothstep(0.62, 0.85, vB)), 1.0);
+  float d = exp(-dot(c, c) * 10.0);
+  vec3 col = mix(uA, uHot, clamp(vB * 0.6, 0.0, 1.0));
+  gl_FragColor = vec4(col * d * uOpacity * clamp(vB * 2.4, 0.6, 2.4), 1.0);
 }
 `;
 
@@ -322,6 +342,19 @@ export interface StripScene {
   lift: (d: number) => number;
   /** where a branch's road is drawn at d: its sideways shift and height, or null where it is not drawn */
   auxAt: (a: AuxRoad, d: number) => { shift: number; y: number } | null;
+  /** the number the bikes are on (the vortex grows with it) */
+  score: number;
+  /** for the twist: the speed, the formation's lanes (lead, how many, which side), the jump ramps' distances, the fork coming */
+  speed: number;
+  lanes: readonly number[];
+  ramps: readonly number[];
+  fork: { d: number; joinD: number } | null;
+  /** look.stripTwist, look.stripRipple, look.stripRolls (0 to 1 or more; 0 none) */
+  twist: number;
+  ripple: number;
+  rolls: number;
+  /** the poles' lanes and distances (the rules'), for keeping a roll off a pole close ahead */
+  poleLanes: readonly { lane: number; d: number }[];
   /** the poles, and where each is drawn */
   poles: readonly { x: number; y: number; d: number; hidden?: boolean }[];
 }
@@ -353,7 +386,12 @@ export class CriticalStrip {
   private readonly vortex: THREE.Points;
   private readonly vortexMat: THREE.ShaderMaterial;
   private readonly stars: THREE.Points;
-  private readonly spiralBuf = new Float64Array(1500 * 2);
+  private readonly zz: [number, number] = [0, 0];
+  private vortexGlow = 0.75;
+  /** barrel rolls placed along the road: where each starts, how long it is, and how far it has eased in (0 to 1) */
+  private rolls: { d: number; length: number; dir: 1 | -1; morph: number }[] = [];
+  /** whether the twist table is in use this frame */
+  twisting = false;
   private zeros: number[] = [];
   private grams: number[] = [];
   private markedTo = -Infinity;
@@ -406,17 +444,18 @@ export class CriticalStrip {
     this.group.add(this.poles);
 
     const vgeo = new THREE.BufferGeometry();
-    vgeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(12000 * 3), 3).setUsage(THREE.DynamicDrawUsage));
-    vgeo.setAttribute('aB', new THREE.BufferAttribute(new Float32Array(12000), 1).setUsage(THREE.DynamicDrawUsage));
-    vgeo.setDrawRange(0, 0);
+    vgeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(VORTEX_MAX * 3), 3));
+    vgeo.setAttribute('aK', new THREE.BufferAttribute(Float32Array.from({ length: VORTEX_MAX }, (_, i) => i + 1), 1));
+    vgeo.setAttribute('aTheta', new THREE.BufferAttribute(new Float32Array(VORTEX_MAX), 1).setUsage(THREE.DynamicDrawUsage));
     this.vortexMat = new THREE.ShaderMaterial({
       vertexShader: PTS_VERT,
       fragmentShader: PTS_FRAG,
       transparent: true,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
-      uniforms: { uScale: { value: 5000 }, uOpacity: { value: 0 }, uA: c(), uB: c(), uHot: c() },
+      uniforms: { uTurn: { value: 0 }, uCount: { value: 1500 }, uRadius: { value: 1500 }, uScale: { value: 2600 }, uOpacity: { value: 0 }, uA: c(), uHot: c() },
     });
+    this.vortexMat.userData.noTwist = true;
     this.vortex = new THREE.Points(vgeo, this.vortexMat);
     this.vortex.frustumCulled = false;
     this.vortex.renderOrder = 2;
@@ -433,6 +472,7 @@ export class CriticalStrip {
     const sgeo = new THREE.BufferGeometry();
     sgeo.setAttribute('position', new THREE.BufferAttribute(sp, 3));
     this.stars = new THREE.Points(sgeo, new THREE.PointsMaterial({ size: 1.6, sizeAttenuation: false, color: 0xbfc6ff, transparent: true, opacity: 0, fog: false, depthWrite: false }));
+    (this.stars.material as THREE.Material).userData.noTwist = true;
     this.stars.frustumCulled = false;
     this.stars.name = 'stars';
     this.group.add(this.stars);
@@ -453,6 +493,8 @@ export class CriticalStrip {
     this.markedTo = -Infinity;
     this.wipeAt = -1;
     this.wipeKey = '';
+    this.rolls = [];
+    this.twisting = false;
     this.here = 0;
     this.fade = 0;
     this.group.visible = false;
@@ -497,7 +539,10 @@ export class CriticalStrip {
     if (!cur) return;
     // ζ is worked out from the strip's start as soon as the stretch is known (720 m ahead: well before it shows).
     this.fillRows(cur, dist);
-    if (!this.group.visible) return;
+    if (!this.group.visible) {
+      this.twisting = false;
+      return;
+    }
 
     const u = this.mat.uniforms;
     const tNow = this.tAt(dist);
@@ -577,15 +622,17 @@ export class CriticalStrip {
     pu.uHot.value.copy(live.hazard.color).lerp(this.white, 0.6);
     pu.uTime.value = this.time;
 
+    this.shape(p, cur, wipe);
+
     // the vortex and the stars: only once the bikes are in the void
     const sky = this.here;
     this.vortex.visible = sky > 0.01;
-    if (this.vortex.visible) this.buildVortex(dist);
+    if (this.vortex.visible) this.placeVortex(dist, p.score);
     const vu = this.vortexMat.uniforms;
-    vu.uOpacity.value = sky;
-    vu.uA.value.copy(primeColor(3));
-    vu.uB.value.copy(primeColor(23));
-    vu.uHot.value.copy(primeColor(59)).lerp(this.white, 0.5);
+    vu.uOpacity.value = sky * this.vortexGlow;
+    // a bright colour from the palette: its accent (the jump ramps' colour), warming to near-white at the brightest dots
+    vu.uA.value.copy(live.accent.color).multiplyScalar(1.3);
+    vu.uHot.value.copy(live.accent.color).lerp(this.white, 0.65).multiplyScalar(1.4);
     (this.stars.material as THREE.PointsMaterial).opacity = sky * 0.8;
     this.stars.visible = sky > 0.01;
   }
@@ -643,39 +690,94 @@ export class CriticalStrip {
     while (this.grams.length && this.grams[0] < tMin) this.grams.shift();
   }
 
-  /** The vortex: the spiral at the t of the horizon, its eye (ζ) where the road meets the sky. 1 unit of ζ is 420 m. */
-  private buildVortex(dist: number): void {
-    const AHEAD = 1150;
-    const scale = 420;
-    const terms = 1500;
-    const t = this.tAt(dist + AHEAD);
-    const s = this.spiralBuf;
-    dirichletSpiral(t, terms, s);
-    const geo = this.vortex.geometry;
-    const pos = geo.getAttribute('position') as THREE.BufferAttribute;
-    const ab = geo.getAttribute('aB') as THREE.BufferAttribute;
-    const rot = t * 0.6;
-    const cr = Math.cos(rot), sr = Math.sin(rot);
-    const spacing = 5;
-    let n = 0;
-    let carry = 0;
-    for (let k = 1; k < terms && n < pos.count; k++) {
-      const ax = s[(k - 1) * 2], ay = s[(k - 1) * 2 + 1], bx = s[k * 2], by = s[k * 2 + 1];
-      const len = Math.hypot(bx - ax, by - ay) * scale;
-      const b = Math.min(1, Math.log(k + 1) / Math.log(terms));
-      let at = carry;
-      while (at < len && n < pos.count) {
-        const f = at / len;
-        const x = (ax + (bx - ax) * f) * scale, y = (ay + (by - ay) * f) * scale;
-        pos.setXYZ(n, x * cr - y * sr, 25 + x * sr + y * cr, -AHEAD);
-        ab.setX(n, b);
-        n++;
-        at += spacing;
-      }
-      carry = at - len;
+  /**
+   * The strip's shape (Ed, 2026-12-07; drawing only, the rules stay in lanes): a slow helical twist about its centre
+   * line along its length, gentle ripples (up and down, a little side to side), and now and then a full barrel roll, one
+   * turn over 2.2 s of riding. All of it only well inside the strip (none within 150 m of its ends, so never through the
+   * transition), eased in over 300 m. A roll is placed 150 m ahead of the bikes only while the road there is clear: no
+   * pole in the formation's lanes (or either side) from the bikes to past the roll's end, no jump ramp near it (its run-up
+   * and flight), no fork within it, the strip covering it all, and never within 1,200 m (at rolls 1) of the last. It eases
+   * in over half a second, so it never pops. The table goes to the shaders (bend.ts `twistTable`).
+   */
+  private shape(p: StripScene, cur: Strip, wipe: number): void {
+    const { dist } = p;
+    const twist = Math.max(0, p.twist);
+    const ripple = Math.max(0, p.ripple);
+    // rolls: forget those behind, ease in those placed, place a new one when it may go
+    this.rolls = this.rolls.filter((r) => r.d + r.length > dist - 100);
+    for (const r of this.rolls) r.morph = Math.min(1, r.morph + p.dt / 0.5);
+    if (p.rolls > 0 && !cur.wipe) {
+      const last = this.rolls[this.rolls.length - 1];
+      const d0 = dist + 150;
+      const length = Math.min(520, Math.max(280, p.speed * 2.2));
+      const gap = 1200 / p.rolls;
+      const clear =
+        (!last || d0 > last.d + last.length + gap) &&
+        d0 - 300 >= cur.from && d0 + length + 300 <= cur.to &&
+        !p.ramps.some((d) => d > d0 - 300 && d < d0 + length + 150) &&
+        !(p.fork && p.fork.joinD > d0 - 150 && p.fork.d < d0 + length + 200) &&
+        !p.poleLanes.some((o) => o.d > dist && o.d < d0 + length && p.lanes.some((l) => Math.abs(l - o.lane) < 1.5));
+      if (clear) this.rolls.push({ d: d0, length, dir: Math.sin(d0 * 0.013) > 0 ? 1 : -1, morph: 0 });
     }
-    geo.setDrawRange(0, n);
-    pos.needsUpdate = ab.needsUpdate = true;
+    let any = false;
+    const smooth = (a: number, b: number, v: number) => {
+      const k = Math.max(0, Math.min(1, (v - a) / (b - a)));
+      return k * k * (3 - 2 * k);
+    };
+    for (let i = 0; i < TWIST_SAMPLES; i++) {
+      const d = dist + TWIST_FROM + TWIST_STEP * i;
+      const env = wipe * smooth(cur.from + 150, cur.from + 450, d) * (cur.to === Infinity ? 1 : 1 - smooth(cur.to - 450, cur.to - 150, d));
+      let roll = 0;
+      for (const r of this.rolls) roll += r.dir * r.morph * Math.PI * 2 * smooth(r.d, r.d + r.length, d);
+      const angle = env * (twist * 0.55 * Math.sin((d / 2400) * Math.PI * 2) + roll);
+      const rx = env * ripple * 0.7 * Math.sin(d / 95 + 1.3);
+      const ry = env * ripple * 1.4 * Math.sin(d / 48);
+      any ||= Math.abs(angle) > 1e-4 || Math.abs(rx) > 1e-3 || Math.abs(ry) > 1e-3;
+      twistTable.value[i].set(angle, p.lift(d), rx, ry);
+    }
+    this.twisting = any;
+  }
+
+  /** The strip's angle, its centre line's height and its ripple at a distance ahead (the shaders' sum), for the camera. */
+  twistAt(ahead: number): THREE.Vector4 {
+    const f = Math.max(0, Math.min(TWIST_SAMPLES - 1.001, (ahead - TWIST_FROM) / TWIST_STEP));
+    const i = Math.floor(f);
+    return this.twistOut.copy(twistTable.value[i]).lerp(twistTable.value[i + 1], f - i);
+  }
+  private readonly twistOut = new THREE.Vector4();
+
+  /**
+   * Place the vortex on the horizon: 1,150 m on, its centre where the road meets the sky moved by ζ(½ + it) at the
+   * horizon's t (90 m to a unit), so it sits on the road's axis at each zero. It spreads and brightens as the bikes ride
+   * deeper into the strip (over the first 3 km) and as the number grows (more terms, a wider field).
+   */
+  private placeVortex(dist: number, score: number): void {
+    const AHEAD = 1150;
+    const t = this.tAt(dist + AHEAD);
+    zeta(0.5, t, this.zz);
+    const deep = Math.min(1, Math.max(0, dist - (this.current?.from ?? dist)) / 3000);
+    const digits = Math.max(0, Math.log10(Math.max(1, score)) - 9);
+    const u = this.vortexMat.uniforms;
+    const count = Math.min(VORTEX_MAX, Math.round(1500 + 220 * digits));
+    u.uCount.value = count;
+    // the window's t: one turn plus the golden angle per term at its middle, drifting a few parts in ten thousand as t climbs
+    const tv = (2 * Math.PI + GOLDEN) * (VORTEX_N0 + count / 2) * (1 + 0.00025 * Math.sin((t - T0) / 6));
+    const theta = this.vortex.geometry.getAttribute('aTheta') as THREE.BufferAttribute;
+    const arr = theta.array as Float32Array;
+    const TAU = Math.PI * 2;
+    for (let k = 0; k < count; k++) {
+      const ph = -tv * Math.log(VORTEX_N0 + k + 1);
+      arr[k] = ph - TAU * Math.floor(ph / TAU);
+    }
+    theta.needsUpdate = true;
+    u.uTurn.value = -(t - T0) * 0.2;
+    u.uRadius.value = 1700 * (0.7 + 0.3 * deep) * (1 + 0.04 * digits);
+    u.uScale.value = 5800 * (0.8 + 0.2 * deep);
+    // Where the road heads: the bend's offset 500 m on, carried out to the vortex's distance.
+    const far = 500 - BEND_START;
+    const k = (AHEAD / 500) * far * far;
+    this.vortex.position.set(bend.value.x * k + this.zz[0] * 90, bend.value.y * k + 30 + this.zz[1] * 90, -AHEAD);
+    this.vortexGlow = 0.75 + 0.25 * deep;
   }
 }
 
