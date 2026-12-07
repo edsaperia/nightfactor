@@ -112,13 +112,15 @@ export type Swipe = 'left' | 'right' | 'up' | 'down';
 export type Judge = 'perfect' | 'good' | 'miss';
 
 /**
- * A row of poles on a beat. A shift's gap is one lane over (`dir`) from where the formation was after the last beat
- * judged (so a gap never jumps when the formation's width changes); a choice's gap is straight ahead, wide enough for
- * n + 1 and n − 1 (`base`: n as it was on the beat, before the swipe), and so for n only when n is no wider.
+ * A row of poles on a beat, its gap fixed on the strip when it is placed (`target`, the gap's left lane): it never moves
+ * when the formation does (Ed, 2026-12-07: a swipe a little early must not push the gap ahead along with you). A
+ * shift's gap is one lane over (`dir`) from the row before; a choice's is where the last one was, wide enough for
+ * n + 1 and n − 1 (`base`: n as it was on the beat, before the swipe), and so for n only when n is no wider. Only the
+ * road's edge moves a gap (clamped so it fits), and then the formation is clamped the same way.
  */
 export type Row =
-  | { kind: 'shift'; beat: number; dir: -1 | 1; /** a jump ramp in the gap: riding over it pays the bank */ ramp?: boolean }
-  | { kind: 'choice'; beat: number; answer: -1 | 1; base?: number };
+  | { kind: 'shift'; beat: number; dir: -1 | 1; target: number; /** a jump ramp in the gap: riding over it pays the bank */ ramp?: boolean }
+  | { kind: 'choice'; beat: number; answer: -1 | 1; target: number; base?: number };
 
 export type Phase = 'countin' | 'play' | 'breather';
 
@@ -173,8 +175,6 @@ export class Gauntlet {
   private judged: number;
   /** the lane the chart expects the formation in after the last row placed */
   private pathL: number;
-  /** the formation's left lane after the last beat judged: the gaps ahead are counted from here */
-  Lref: number;
   private placedTo: number;
   private rng: Rng;
   smashes = 0;
@@ -198,7 +198,6 @@ export class Gauntlet {
     // The first count-in: four beats, the gauntlet from the downbeat after them.
     this.restartAt = Math.ceil((firstBeat + 4) / 4) * 4;
     this.pathL = this.L;
-    this.Lref = this.L;
     this.placedTo = this.restartAt - 1;
   }
 
@@ -231,14 +230,11 @@ export class Gauntlet {
     return Math.max(widthOf(n + 1), widthOf(Math.max(2, n - 1)));
   }
 
-  /** Where a row's gap starts now: from where the formation was at the last beat judged, one lane per shift on the way. */
+  /** Where a row's gap starts: where it was placed, moved only by the road's edge. `w`: the formation's width to fit. */
   gapLeft(row: Row, w = this.width): number {
-    let x = this.Lref;
-    for (const r of this.rows.values()) {
-      if (r.beat > row.beat) break;
-      if (r.beat > this.judged && r.kind === 'shift') x = this.clampLane(x + r.dir, w);
-    }
-    return this.clampLane(x, this.gapWidth(row));
+    if (row.kind === 'shift') return this.clampLane(row.target, w);
+    // A choice's gap starts where the formation, pushed by the edge as the gap would be, starts (so n ± 1 sit in it).
+    return Math.min(this.clampLane(row.target, this.gapWidth(row)), this.clampLane(row.target, w));
   }
 
   /** The lanes of a row's poles now (everything outside its gap). */
@@ -256,7 +252,7 @@ export class Gauntlet {
     const n = Math.max(2, (row.base ?? this.n) + row.answer);
     const g = this.gapLeft(row);
     const w = this.gapWidth(row);
-    return { n, left: Math.max(g, Math.min(g + w - widthOf(n), this.clampLane(this.Lref, widthOf(n)))) };
+    return { n, left: Math.max(g, Math.min(g + w - widthOf(n), this.clampLane(this.L, widthOf(n)))) };
   }
 
   /** Place rows up to beat `k` (the page calls this with the farthest beat it can show). */
@@ -270,22 +266,22 @@ export class Gauntlet {
       const lanes = this.knobs.lanes;
       // Room for the widest the formation is likely to be, so the gap is never pinned to an edge for long.
       const w = this.width;
-      if (this.pathL > Math.max(0, lanes - w)) this.pathL = Math.max(0, lanes - w);
       if (choice && rand(this.rng) < 0.85) {
-        this.rows.set(beat, { kind: 'choice', beat, answer: rand(this.rng) < 0.5 ? -1 : 1 });
+        this.rows.set(beat, { kind: 'choice', beat, answer: rand(this.rng) < 0.5 ? -1 : 1, target: this.pathL });
         continue;
       }
       let dir: -1 | 1 = rand(this.rng) < 0.5 ? -1 : 1;
       // Room for a formation up to seven wide (the widest one in twenty-odd at these numbers), so the gaps are seldom
       // pressed against the right-hand edge as the number changes.
       const hi = Math.max(0, lanes - Math.max(w, Math.min(7, lanes - 3)));
-      if (this.pathL + dir < 0 || this.pathL + dir > hi) dir = (-dir) as -1 | 1;
+      // one lane at a time, always: back towards the room there is when outside it
+      if (this.pathL + dir < 0 || this.pathL + dir > hi) dir = this.pathL + dir < 0 ? 1 : -1;
       // drift back towards the middle when far out, so it does not hug one side
       const mid = hi / 2;
       if (Math.abs(this.pathL - mid) > lanes / 3 && rand(this.rng) < 0.6) dir = this.pathL > mid ? -1 : 1;
-      this.pathL = Math.max(0, Math.min(hi, this.pathL + dir));
+      this.pathL = Math.max(0, this.pathL + dir);
       const every = Math.max(1, Math.round(this.knobs.rampEvery)) * 4;
-      this.rows.set(beat, { kind: 'shift', beat, dir, ramp: pos % every === 0 });
+      this.rows.set(beat, { kind: 'shift', beat, dir, target: this.pathL, ramp: pos % every === 0 });
     }
   }
 
@@ -311,20 +307,26 @@ export class Gauntlet {
 
   private apply(s: Swipe, snapped: boolean): BeatEvent {
     const lanes = this.knobs.lanes;
+    const before = this.L;
     if (s === 'left' || s === 'right') this.L = Math.max(0, Math.min(lanes - this.width, this.L + (s === 'left' ? -1 : 1)));
     else this.setN(this.n + (s === 'up' ? 1 : -1));
-    if (this.phase !== 'play') this.Lref = this.L;
+    // In the breather and the count-in the gauntlet ahead follows you, so it starts from wherever you are.
+    // (Not on the last beat before the restart: a swipe early for the first row must not move it.)
+    if (this.phase !== 'play' && this.ticked < this.restartAt - 1 && this.L !== before) this.follow(this.L - before);
     return { type: 'move', swipe: s, snapped };
+  }
+
+  /** Move every row not yet played, and the chart's path, by `d` lanes (only outside play). */
+  private follow(d: number): void {
+    for (const r of this.rows.values()) if (r.beat > this.judged) r.target += d;
+    this.pathL += d;
   }
 
   private setN(v: number): void {
     const w0 = this.width;
     this.n = Math.max(2, Math.min(MAX_SCORE, v));
     this.peak = Math.max(this.peak, this.n);
-    const L = this.clampLane(this.L, this.width);
-    // Pushed off the edge by growing: the gaps ahead move with the formation, so nothing is ridden into for it.
-    this.Lref += L - this.L;
-    this.L = L;
+    this.L = this.clampLane(this.L, this.width);
     if (this.width !== w0) {
       this.prevWidth = w0;
       this.widthChangedAt = this.ticked;
@@ -348,7 +350,6 @@ export class Gauntlet {
         if (k === this.restartAt) {
           this.phase = 'play';
           this.lastRestart = k;
-          this.Lref = this.L;
           ev.push({ type: 'restart', beat: k });
         }
         const strong = this.phase === 'countin' && k >= this.restartAt - 4;
@@ -366,7 +367,6 @@ export class Gauntlet {
         this.judge(k, ev);
         this.rows.delete(k);
         this.judged = k;
-        this.Lref = this.L;
         this.actions.delete(k);
       }
     }
@@ -405,7 +405,7 @@ export class Gauntlet {
       return;
     }
     // A shift the edge of the road has taken away (the formation grew against it): nothing to play.
-    if (row.kind === 'shift' && this.clampLane(this.Lref + row.dir, this.width) === this.clampLane(this.Lref, this.width) && !a) {
+    if (row.kind === 'shift' && !a && this.gapLeft(row) === this.clampLane(this.gapLeft(row) - row.dir, this.width)) {
       this.rideRamp(row, k, ev);
       return;
     }
