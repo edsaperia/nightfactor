@@ -87,7 +87,7 @@ export interface PerfSource {
   quality: () => number;
   /** where in the game we are, for the report and the hitch log (distance, number) */
   where: () => string;
-  /** the address that starts a run near here (the pause screen's debug line has the same) */
+  /** the pause screen's debug text: where, what is around, the machine, a replay code */
   near?: () => string;
   /** the build */
   build?: string;
