@@ -11,6 +11,7 @@ import { live, liveColorVersion } from './colors';
 import { addRemap } from './remap';
 import { makeLabel, setHologram } from './labels';
 import { makeGroundGlow } from './world';
+import { fadeNearCamera } from './bend';
 
 /**
  * Size of a ramp: across its lane (a share of the lane: 2.0 m on the old 2.4 m lanes, 2.5 m on 3.0 m,
@@ -152,6 +153,9 @@ export class Ramps {
     label.position.set(0, RAMP_HEIGHT + 2.2, RAMP_LENGTH / 2);
     setHologram(label, '+1', baseRampColor(), true, live.ramp.holoRemap);
     group.add(label);
+    // The camera never passes through a ramp (at hyperspace speeds it can come over one, low): like the obstacles,
+    // it dissolves in a fine stipple where it comes within the near fade of the camera.
+    fadeNearCamera(group);
     this.group.add(group);
     return { group, label };
   }

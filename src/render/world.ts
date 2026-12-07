@@ -408,7 +408,7 @@ export class World {
     tints.add(this.shoulder.uShoulder.value, live.ground.color);
     // Over a river the ground gives way to the water between the quays (river.ts); with none in view it is drawn as ever.
     (ground.material as THREE.MeshBasicMaterial).onBeforeCompile = (shader) => {
-      applyBend(shader);
+      applyBend(shader, ground.material as THREE.Material);
       Object.assign(shader.uniforms, this.riverGround);
       shader.vertexShader = shader.vertexShader
         .replace('void main() {', 'varying float vGroundZ;\nvoid main() {')
