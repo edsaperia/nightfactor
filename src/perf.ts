@@ -346,7 +346,7 @@ export function perfReport(): string {
     `draw calls ${s.calls} | triangles ${s.tris} | programs ${s.programs} | geometries ${s.geos} | textures ${s.tex} | heap ${s.heap}`,
     `where: ${src.where()}`,
   ];
-  if (src.near) lines.push(`near: ${src.near()}`);
+  if (src.near) lines.push(`debug text:\n${src.near()}`);
   lines.push(`hitches (last ${KEEP_HITCHES}, frames over ${HITCH_MS} ms and twice the usual): ${hitches.length ? '' : 'none'}`);
   for (const h of hitches) lines.push(`  ${h.at.toFixed(1)}s ${h.ms.toFixed(0)}ms (js ${h.js.toFixed(0)}) ${h.where} | ${h.what}`);
   return lines.join('\n');

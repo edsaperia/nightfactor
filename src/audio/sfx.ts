@@ -408,10 +408,42 @@ export class Sfx {
     this.tone('sine', 1318, 1318, 0.22, 0.16, 0.16);
   }
 
-  /** Touching down again: a short, soft thump. */
-  land(): void {
-    this.tone('sine', 110, 42, 0.18, 0.4);
-    this.burst(0.12, 1400, 200, 'lowpass', 0.3);
+  /**
+   * Touching down again: a thump, heavier for a bigger jump (`weight`, look.jumpHeight: 0 the old soft
+   * thump, 1 the bigger jump's, with a low body blow and the suspension's knock).
+   */
+  land(weight = 0): void {
+    const w = Math.max(0, Math.min(1.5, weight));
+    this.tone('sine', 110, 42, 0.18 + 0.1 * w, 0.4 + 0.2 * w);
+    this.burst(0.12 + 0.06 * w, 1400, 200, 'lowpass', 0.3 + 0.15 * w);
+    if (w > 0) {
+      this.tone('sine', 62, 30, 0.3, 0.35 * w);
+      this.tone('triangle', 240, 120, 0.06, 0.08 * w, 0.03);
+    }
+  }
+
+  /** A lone rider's trick in the air: a rush of air past them, rising and falling over `length` seconds (no cheer). */
+  whoosh(length = 0.5): void {
+    const L = Math.max(0.3, length);
+    const t = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noise;
+    src.loop = true;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.Q.value = 1.6;
+    filter.frequency.setValueAtTime(400, t);
+    filter.frequency.exponentialRampToValueAtTime(2600, t + L * 0.44);
+    filter.frequency.exponentialRampToValueAtTime(500, t + L);
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.linearRampToValueAtTime(0.32, t + L * 0.4);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + L * 1.04);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.out);
+    src.start(t, Math.random() * 0.4);
+    src.stop(t + L * 1.1);
   }
 
   nearMiss(): void {

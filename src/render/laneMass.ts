@@ -21,6 +21,13 @@
  * These are the pure parts; `src/render/view.ts` calls them from the slots' update.
  */
 
+/**
+ * The lane width the metre values here were tuned on (2.4 m). The lanes are 3.0 m now (Ed, 2026-12-06),
+ * and every move is kept the same in lanes: the View turns metres into lanes against this (the sweep's
+ * m/s², the lean's m/s), so a lane change looks the same, lane for lane, at any lane width.
+ */
+export const MASS_LANE = 2.4;
+
 export const MASS = {
   /** the overshoot: how stiff the spring a bike hangs from (rad/s), its damping, how strongly it swings, and its limit in lanes */
   overshoot: { omega: 17, zeta: 0.6, gain: 0.35, limit: 0.1 },
@@ -109,7 +116,7 @@ export class LaneBody {
    * jumps are not moves and are left out). It hangs from that place on a damped spring: returns
    * how far from it it is drawn (metres), `gain` (0..1) times the spring's swing, within ±`limit`.
    */
-  step(dt: number, dp: number, gain: number, limit: number): number {
+  step(dt: number, dp: number, gain: number, limit: number, laneWidth = MASS_LANE): number {
     if (dt <= 0) return this.offset;
     const { omega, zeta } = MASS.overshoot;
     const n = Math.max(1, Math.ceil(dt / SUB));
@@ -122,7 +129,7 @@ export class LaneBody {
       this.rel += this.bv * h - dp / n;
     }
     // However violent the move, the body never winds up far: it is only a sway.
-    const wind = (4 * MASS.overshoot.limit * 2.4) / MASS.overshoot.gain;
+    const wind = (4 * MASS.overshoot.limit * laneWidth) / MASS.overshoot.gain;
     if (Math.abs(this.rel) > wind) this.rel = Math.sign(this.rel) * wind;
     this.offset = gain > 0 ? softLimit(gain * MASS.overshoot.gain * this.rel, limit) : 0;
     return this.offset;

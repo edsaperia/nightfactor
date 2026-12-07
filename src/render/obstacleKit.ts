@@ -14,6 +14,7 @@
  * Built in a car's own frame: its front toward the far end of the road (-z),
  * its back toward you (+z), centred, on the ground.
  */
+import { tuning } from '../sim/tuning';
 import * as THREE from 'three';
 import { pick, range } from '../sim/rng';
 import { AMBER, C, cylGeo, D, dim, FIRE, Kit, L, type V3 } from './obstacleModels';
@@ -24,8 +25,13 @@ const TORUS = new THREE.TorusGeometry(0.16, 0.01, 4, 12);
 /** Round things come out round once drawn: the drawing stretches up (and across) 1.3 times more than along. */
 export const SQ = 1 / 1.3;
 
-/** The road's lane, in model units of a two-lane piece (2.4 m drawn at 1.25): its second column's centre is this far right. */
-export const COLUMN = 2.4 / 1.25;
+/**
+ * The road's lane, in model units of a two-lane piece (the lane drawn at 1.25: 3.0 m is 2.4 units; 1.92
+ * on the old 2.4 m lane): its second column's centre is this far right. Set from the lane width before
+ * any model is built (`setModelLane`, called by the View and the garage); a live binding, so every
+ * model built after reads the new value.
+ */
+export let COLUMN = tuning.laneWidth / 1.25;
 
 // --- Colours -----------------------------------------------------------------
 
@@ -233,8 +239,18 @@ const ARCH = new THREE.CylinderGeometry(0.5, 0.5, 1, 16, 1, false, -Math.PI / 2,
 /** The drawing's scale at the full hazard look: up and (for narrow things) across 1.625, along the road 1.25. */
 const DRAWN_Y = 1.625;
 const DRAWN_Z = 1.25;
-/** How far from its lane's centre a drawing may reach across, metres (PR #29: up to 5% out of a 2.4 m lane). */
-const DRAWN_HALF_WIDTH = 1.26;
+/** How far from its lane's centre a drawing may reach across, in lanes (PR #29: up to 5% out of its lane; 1.26 m on 2.4 m lanes). */
+export const DRAWN_REACH = 0.525;
+let DRAWN_HALF_WIDTH = DRAWN_REACH * tuning.laneWidth;
+
+/**
+ * The lane width the models are built for, metres (wider lanes, Ed 2026-12-06: models keep their size,
+ * two-lane pieces span the wider lanes, and the 5%-out-of-its-lane limit follows the lane).
+ */
+export function setModelLane(laneWidth: number): void {
+  COLUMN = laneWidth / 1.25;
+  DRAWN_HALF_WIDTH = DRAWN_REACH * laneWidth;
+}
 
 /**
  * A car turned on the road by `skew` radians: skewed across its lane, half-turned, nose-in. The turn is

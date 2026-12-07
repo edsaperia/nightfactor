@@ -53,6 +53,12 @@ export const cinematic = {
    */
   follow: 1,
   /**
+   * Wider lanes (Ed, 2026-12-06): how the camera's pull-back for a wide formation counts its width.
+   * 0 in metres (so on 3.0 m lanes it pulls back a quarter more per lane than it did on 2.4 m ones, and
+   * the bikes are drawn smaller); 1 in lanes, as on 2.4 m lanes (the bikes keep their size on screen).
+   */
+  laneFit: 1,
+  /**
    * Obstacles and walls dissolve, in a fine stipple, where they come within this many metres of the
    * camera, and are gone within 40% of it, so the camera never seems to pass through them (see
    * `nearFade` in bend.ts). 0 = off. Also part of the base rig.
@@ -236,6 +242,10 @@ export class CameraDirector {
   /** seconds since the lead bike left a jump ramp, or -1 */
   private jumpT = -1;
   private jumpAir = 0.8;
+  /** how much the camera rises with a jump, times jumpLift: the view sets it from the jump's size (1 = the old jump) */
+  jumpScale = 1;
+  /** a jump by the lead bike lifts and tilts the camera; one by another bike only tilts it, half as much (so a high one stays in frame) */
+  private jumpWho = 1;
   private bars = 0;
   /** 1 while the run is on, easing to 0.5 after a wipeout (the moods ease off for the wipeout shot) */
   private moodScale = 1;
@@ -299,11 +309,13 @@ export class CameraDirector {
           this.punchTarget = Math.max(this.punchTarget, Math.min(1, cinematic.wallPunch));
         }
       } else if (e.type === 'jump') {
-        // The camera rides up a little with the lead bike's jump (only the lead's: the others are smaller news).
-        if (e.bikes.some((b) => b.index === 0)) {
-          this.jumpT = 0;
-          this.jumpAir = state.factors[0]?.air ?? 0.8;
-        }
+        // The camera rides up a little with the jump: fully for the lead bike's, half for another's
+        // (smaller news, but the bigger jumps fly high enough to need it to stay in frame).
+        const lead = e.bikes.some((b) => b.index === 0);
+        this.jumpT = 0;
+        // (At the old jump size, jumpScale 1, another bike's jump does not move the camera, as before.)
+        this.jumpWho = lead ? 1 : 0.5;
+        this.jumpAir = state.factors[e.bikes[0]?.index ?? 0]?.air ?? 0.8;
       } else if (e.type === 'crash') {
         this.wipeT = 0;
         this.backT = -1;
@@ -490,7 +502,15 @@ export class CameraDirector {
       this.jumpT += dt;
       const u = this.jumpT / Math.max(0.1, this.jumpAir);
       if (u >= 1) this.jumpT = -1;
-      else o.y += c.jumpLift * Math.sin(Math.PI * u);
+      else {
+        // The camera itself rises only the old amount: risen with a big jump, it would put the bikes at
+        // its own eye height, on the horizon, where they read as far down the road rather than high up.
+        // Instead it tilts up to follow them (jumpScale above 1), so they climb above the horizon and stay in frame.
+        const k = Math.sin(Math.PI * u);
+        const lead = this.jumpWho >= 1 ? 1 : 0;
+        o.y += c.jumpLift * lead * k;
+        o.aimY += c.jumpLift * Math.max(0, this.jumpScale - 1) * 2.5 * this.jumpWho * k;
+      }
     }
 
     // --- Hand-held: a faint slow wander, and a fine vibration that rises with speed ---

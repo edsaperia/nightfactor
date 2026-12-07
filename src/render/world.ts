@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { makeRng, pick, range, chance } from '../sim/rng';
 import { forkBranches, type AuxRoad, type Fork, type RoadSegment } from '../sim/sim';
 import type { Tuning } from '../sim/tuning';
-import { applyBend, BEND_START } from './bend';
+import { applyBend, BEND_START, fadeNearCamera } from './bend';
 import { makeSigns, type SignSet } from './signs';
 import { live, paletteBlend, quietly, Tints } from './colors';
 import { skyLight } from './skyLight';
@@ -14,6 +14,7 @@ import { PALETTES, type Palette } from './palettes';
 import { OKLAB_GLSL } from './remap';
 import { City } from './city';
 import { Batch, meshesUnder } from './batch';
+import { fillEdgeGaps } from './edgeFill';
 import { RAMP_LENGTH, RAMP_START, roadElevation, sideRoadElevation } from './elevation';
 import { DROP, farSide, NO_DROPS, type DropPlan, type Drops } from './drops';
 import { AWAY_CLEAR, awayDistance, awayGone, awayShare, AWAY_START } from './curveAway';
@@ -42,6 +43,12 @@ const ROAD_BEHIND = 30;
 const LAMP_SPACING = 34;
 const LAMP_COUNT = 10;
 const LAMP_HEIGHT = 7.5;
+/** a lamp's pole stands this far out from the edge of the lanes: against the barrier's outer face, and on a flyover's deck (which reaches 0.6 m out) */
+const LAMP_OUT = 0.55;
+/** how quickly a lamp glides to a new place when the road it stands beside changes (a fork decided, a branch bending away), seconds */
+const LAMP_GLIDE = 0.35;
+/** the lamps fade near the camera over this many times the obstacles' distances (`cinematic.nearFade`, 3 m: so from 9 m, gone within 3.6 m) */
+const LAMP_NEAR_REACH = 3;
 const STREET_LIGHTS = 3;
 /** The road's edges are baked into a strip of samples that shaders read. */
 const EDGE_SAMPLES = 256;
@@ -347,6 +354,9 @@ export class World {
   /** the colour of the road sheet off the road (the ground's), see the road surface's shader */
   private shoulder = { uShoulder: { value: new THREE.Color() } };
   private piers: THREE.Mesh[] = [];
+  /** per lamp: which lamp of the road it is now (its item number), and where its two posts stand across the road */
+  private lampPlace: { item: number; x: [number, number] }[] = [];
+  private lampTime = -1;
   /** the flyovers' decks (deck.ts): their shared uniforms, and the slab's thickness in metres (`look.deckThickness`, which the view copies in; 0 = none) */
   private deckLook = new DeckLook();
   deckThickness = 0;
@@ -557,13 +567,13 @@ export class World {
               // Approaching a fork, the line you may not cross turns solid and grows a hatched wedge.
               float toGore = abs(x - uGore.x);
               float nearing = clamp((D - (uGore.y - 220.0)) / 220.0, 0.0, 1.0) * step(D, uGore.y) * (1.0 - uAux);
-              dash = max(dash, step(toGore, 0.6) * step(0.001, nearing));
+              dash = max(dash, step(toGore, 0.25 * uLaneWidth) * step(0.001, nearing));
               float lane = (1.0 - smoothstep(0.07, 0.07 + soft, toLine)) * dash * smoothstep(0.5, 0.9, inside);
               lane *= mkWear(D, x, line, 1.0);
               // The edge lines wear more gently, and the hatched wedge more gently still, so a fork always reads.
               float edgeLine = x - edge.x < edge.y - x ? -101.0 : -202.0;
               float border = (1.0 - smoothstep(0.07, 0.07 + soft, abs(inside - 0.22 - mkWobble(D, edgeLine)))) * mkWear(D, x, edgeLine, 0.7);
-              float wedge = step(toGore, nearing * nearing * 0.75) * step(0.001, nearing) * step(fract((D + toGore * 2.0) / 3.0), 0.55) * mkWear(D, x, 77.0, 0.45);
+              float wedge = step(toGore, nearing * nearing * 0.3125 * uLaneWidth) * step(0.001, nearing) * step(fract((D + toGore * 2.0) / 3.0), 0.55) * mkWear(D, x, 77.0, 0.45);
               // A road coming in to merge has its nearest lane hatched, and the line beyond it solid, until the
               // merge opens. (Narrower hatching would hide behind the barrier from the rider's low viewpoint.)
               // They wear as gently as the fork's wedge and the edge lines, so a closed seam always reads.
@@ -727,6 +737,10 @@ export class World {
         post.add(pole, arm, head, halo);
         // The pole and its arm are one mesh (see batch.ts).
         new Batch(post, [pole, arm]).show(true);
+        // The camera follows the bikes to the edge lanes, beside the lamps: a lamp it comes close to dissolves, as the
+        // obstacles do (nearFade in bend.ts), but from three times as far, as a pole is off the edge of the screen before it
+        // comes within the obstacles' distance. Its pool of light on the road stays.
+        fadeNearCamera(post, LAMP_NEAR_REACH);
         const pool = makeGroundGlow(this.glowTex, sodium.getHex(), 11, 18, 0.26);
         pool.position.set(x - side * 3.4, 0.04, 0);
         pair.add(post, pool);
@@ -749,6 +763,7 @@ export class World {
       {
       }
       this.lamps.push(pair);
+      this.lampPlace.push({ item: NaN, x: [-(this.roadHalfWidth + 0.7), this.roadHalfWidth + 0.7] });
       this.group.add(pair);
     }
     for (let i = 0; i < STREET_LIGHTS; i++) {
@@ -810,6 +825,8 @@ export class World {
       }
       // Its steel is one mesh (the boards come and go one by one, so they stay apart).
       new Batch(g, meshesUnder(g, boards)).show(true);
+      // Its posts and beam dissolve close to the camera too, should it pass near them (nearFade in bend.ts).
+      fadeNearCamera(g);
       this.gantryParts.push({ boards, tube: gantryTube, tubeColor: tints.add(new THREE.Color(), live.edgeLeft.color, 1.05) });
       this.gantries.push(g);
       this.group.add(g);
@@ -984,9 +1001,47 @@ export class World {
       strip.data[o + 2] = half(r ? r.rise : 0);
       strip.data[o + 3] = half(r ? OPEN_CODE[r.open ?? 0] : 0);
     }
+    // Where there is no road, hold the nearest road's edges and height, so a road starting or ending in mid-air
+    // is not dragged down to the bikes' height in the blend between samples (edgeFill.ts).
+    fillEdgeGaps(strip.data);
     strip.edges.tEdges.value.needsUpdate = true;
     strip.edges.uEdgeDist.value = dist;
     return drawn;
+  }
+
+  /**
+   * Where the lamps D metres along stand across the road: just outside the barriers of the road you are on, as its
+   * samples were last baked (so as it is drawn), widened over any side road running right beside it at its height (a
+   * fork's other branch before it parts, a road coming in to merge), and never further out than the corridor's edge.
+   * Null where there is no road there (a broken deck's gap, or beyond the samples): the lamps stay where they were.
+   */
+  private lampSpan(dist: number, D: number): [number, number] | null {
+    const fromHalf = THREE.DataUtils.fromHalfFloat;
+    // Read a strip's samples at D as its shaders do (linear between texel centres).
+    const read = (strip: Strip) => {
+      const t = ((D - dist + EDGE_BEHIND) / EDGE_SPAN) * EDGE_SAMPLES - 0.5;
+      if (t < 0 || t > EDGE_SAMPLES - 1) return null;
+      const i = Math.min(EDGE_SAMPLES - 2, Math.floor(t));
+      const f = t - i;
+      const at = (n: number) => fromHalf(strip.data[i * 4 + n]) * (1 - f) + fromHalf(strip.data[i * 4 + 4 + n]) * f;
+      if (strip.data[i * 4 + 3] === 0 || strip.data[i * 4 + 7] === 0) return null;
+      return { left: at(0), right: at(1), rise: at(2) };
+    };
+    const main = read(this.strips[0]);
+    if (!main) return null;
+    let { left, right } = main;
+    for (let pass = 0; pass < 2; pass++) {
+      for (let s = 1; s < this.strips.length; s++) {
+        const strip = this.strips[s];
+        if (!strip.meshes[0].visible) continue;
+        const r = read(strip);
+        if (!r || Math.abs(r.rise - main.rise) > 1 || r.left > right + 0.8 || r.right < left - 0.8) continue;
+        left = Math.min(left, r.left);
+        right = Math.max(right, r.right);
+      }
+    }
+    const edge = this.roadHalfWidth + 0.7;
+    return [Math.max(-edge, left - LAMP_OUT), Math.min(edge, right + LAMP_OUT)];
   }
 
   /**
@@ -994,7 +1049,7 @@ export class World {
    * every pixel away (it keeps a pixel only where the road exists and the pixel is between its edges).
    * A cell is kept if, anywhere along the stretch of edge samples its pixels can read (with two samples
    * to spare each side), the road could reach within half a metre of it. The samples where there is no
-   * road count too, at 0, because the shader's reads blend them in. So only cells whose pixels would all
+   * road count too (holding the nearest road's edges, edgeFill.ts), because the shader's reads blend them in. So only cells whose pixels would all
    * be thrown away are left out.
    */
   private trimSheet(strip: Strip, dist: number): void {
@@ -1295,10 +1350,24 @@ export class World {
     const uneven = this.uneven.uUneven.value;
     // How bright each lamp in view is, by its item number, for the real lights below.
     const lampBright = new Map<number, number>();
+    const glide = this.lampTime < 0 ? 1 : 1 - Math.exp(-Math.max(0, now - this.lampTime) / LAMP_GLIDE);
+    this.lampTime = now;
     for (let i = 0; i < this.lamps.length; i++) {
       // Each lamp keeps its own spacing, lean and state as the meshes are recycled: they come from its item number.
       const { z, item } = placeRecycled(i, LAMP_SPACING, LAMP_COUNT, dist, LAMP_SPACING, uneven, -LAMP_JITTER, LAMP_JITTER, 1);
       lampBright.set(item, this.dressLamp(this.lampParts[i], item, uneven, now));
+      // Beside the barriers of the road as it is drawn there (lamps stand back from the corridor's edge where the road
+      // is narrower), gliding when that changes; a lamp just brought forward along the road starts in its place.
+      const place = this.lampPlace[i];
+      const target = this.lampSpan(dist, dist - z);
+      const k = place.item === item ? glide : 1;
+      place.item = item;
+      for (const part of this.lampParts[i]) {
+        const j = part.side < 0 ? 0 : 1;
+        if (target) place.x[j] += ((part.side < 0 ? target[0] : target[1]) - place.x[j]) * k;
+        part.post.position.x = place.x[j];
+        part.pool.position.x = place.x[j] - part.side * 3.4;
+      }
       // Lamps stand on the road, wherever it goes; a pier holds it up when it is off the ground.
       this.lamps[i].position.set(0, standLift(dist - z), z);
       const height = standLift(dist - z) + here;

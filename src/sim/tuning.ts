@@ -20,8 +20,12 @@ export const tuning = {
   /** metres from a fork to where its branch merges with another road */
   connectorMin: 360,
   connectorMax: 540,
-  /** metres */
-  laneWidth: 2.4,
+  /**
+   * metres: 3.0 since Ed widened the lanes for the drawing's sake (2026-12-06; 2.4 before, and
+   * `?lanew=2.4` brings that back to compare). The rules compare everything across the road in
+   * lanes (hit-boxes scale with the lane, see HIT_LANE in sim.ts), so play is the same at any width.
+   */
+  laneWidth: 3.0,
 
   startScore: 2,
   /** seconds you must wait between score changes */
@@ -88,7 +92,7 @@ export const tuning = {
   /** riders only make decisions within this distance ahead of you, metres */
   riderActiveRange: 220,
 
-  /** a bike's own collision box: half length and half width, metres */
+  /** a bike's own collision box: half length, metres, and half width, metres on a 2.4 m lane (it scales with the lane: HIT_LANE in sim.ts) */
   bikeHalfLength: 0.85,
   bikeHalfWidth: 0.3,
   /** passing an obstacle closer than this (in lanes) counts as a near miss */
@@ -102,8 +106,12 @@ export const tuning = {
   rampFirstDist: 900,
   rampMinGap: 1000,
   rampMaxGap: 2000,
-  /** seconds a jumping bike is in the air, out of reach of anything in the road */
-  rampAirTime: 0.8,
+  /**
+   * seconds a jumping bike is in the air, out of reach of anything in the road. 1.5 (Ed, 2026-12-06:
+   * "air time can be longer - prioritise the jump being cool"; it was 0.8): room for a big arc and a
+   * double flip.
+   */
+  rampAirTime: 1.5,
   /** metres of the ramp's own lane kept clear of obstacles before and after it */
   rampClear: 40,
   /** no ramp this many metres before a fork, nor from the fork to this far past its merge */

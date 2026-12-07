@@ -24,6 +24,12 @@ const SCENES = [
   { name: 'jade-30030', query: 'score=30030&palette=jade' },
   { name: 'jade-2pow40', query: 'score=1099511627776&palette=jade' },
   { name: 'ink-ceiling', query: 'score=9007199254740991&palette=ink' },
+  // Few riders with one big machine (Ed's bug, 2026-12-06: peak 253 = 11 × 23 on a phone).
+  { name: 'ink-253', query: 'score=253&palette=ink' },
+  { name: 'ink-46', query: 'score=46&palette=ink' },
+  { name: 'ink-23', query: 'score=23&palette=ink' },
+  { name: 'ink-138', query: 'score=138&palette=ink' },
+  { name: 'ink-titan2', query: 'score=146&palette=ink' },
   { name: 'tutorial', query: 'tutorial&palette=ink', noSeedSkip: true, pauseAt: 700, clear: false },
   // A lone 2 rides into a smash wall of 2s: paused 20 frames into the wipeout shot.
   { name: 'wipeout', query: 'score=2&palette=ink&wall=near', clear: false, pauseWhenDown: 20, pauseAt: 9999 },

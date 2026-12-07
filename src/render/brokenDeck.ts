@@ -454,7 +454,7 @@ gl_FragColor.rgb = mix(gl_FragColor.rgb, unfogged * (1.0 + ${FAR_BOOST.toFixed(2
         lit.rod(start, end, 0.05, RUST);
       }
     }
-    const girders = Math.max(2, Math.round(width / 3.6));
+    const girders = Math.max(2, Math.round(width / (1.5 * this.laneWidth)));
     for (let i = 0; i < girders; i++) lit.box(1.1, 2.4, 20, -half + width * ((i + 0.5) / girders), -SLAB - 1.2, -10 - rnd() * 1.5, STEEL);
     // Its piers stand clear of the road below (never in its lanes, where the rules' things run), beyond its barriers,
     // as a frame straddling it: a crossbeam under the girders from one to the other.
