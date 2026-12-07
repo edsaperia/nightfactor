@@ -110,7 +110,11 @@ export class Ramps {
     // Its "+1" (a number as obstacles carry, but not faded near the camera: another shader).
     const label = makeLabel(1.6);
     label.material.map = picture;
-    return [label, ...[this.body, this.face, this.light, this.glow.material as THREE.Material].map((m) => new THREE.Mesh(stub, m))];
+    // Also on its own shapes: the sides are positions alone, and a shape's attributes are part of which shader it needs.
+    return [
+      label, new THREE.Mesh(this.sideGeo, this.body), new THREE.Mesh(this.faceGeo, this.face),
+      ...[this.body, this.face, this.light, this.glow.material as THREE.Material].map((m) => new THREE.Mesh(stub, m)),
+    ];
   }
 
   private make(): RampModel {
