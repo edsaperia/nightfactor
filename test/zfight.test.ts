@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { RAMP_LENGTH, RAMP_START, roadElevation, sideRoadElevation } from '../src/render/elevation';
 import { DECK } from '../src/render/deck';
-import { keepsClear, SURFACES, type Surface } from '../src/render/surfaces';
+import { keepsClear, SHEET_UP, SURFACES, type Surface } from '../src/render/surfaces';
 import { createState, step, type AuxRoad, type Intent, type RoadSegment } from '../src/sim/sim';
 import { tuning } from '../src/sim/tuning';
 
@@ -42,7 +42,7 @@ function surfacesAt(road: readonly RoadSegment[], aux: readonly AuxRoad[], D: nu
   const yours = roadElevation(road, D, aux);
   const [l, r] = lanes(seg.left, seg.right);
   // Your sheet spans the corridor; up on a deck, only the road and its fascias.
-  const sheet: [number, number] = yours > 1 ? [l - DECK.fasciaOut, r + DECK.fasciaOut] : [corridor[0] - 0.7, corridor[1] + 0.7];
+  const sheet: [number, number] = yours > SHEET_UP ? [l - DECK.fasciaOut, r + DECK.fasciaOut] : [corridor[0] - 0.7, corridor[1] + 0.7];
   out.push({ name: 'roadYours', s: set.roadYours, h: yours + set.roadYours.lift, x0: sheet[0], x1: sheet[1] });
   out.push({ name: 'ground', s: set.ground, h: set.ground.lift, x0: -300, x1: 300 });
   for (const name of ['edgeWash', 'glowPool', 'lampPool', 'beamPool', 'runup'] as const) {
@@ -111,6 +111,61 @@ function sweep(seed: number, metres: number, set: typeof SURFACES = SURFACES): F
   }
   return [...fights.values()];
 }
+
+/**
+ * Where your road's sheet lies over a side road that is lower (by more than 5 cm, so not in its plane), outside your
+ * road and its fascias' margin: it hides that road under a dark patch. `up` is how high your road may be off the ground
+ * with its sheet still drawn off the road (SHEET_UP; it was 1 m).
+ */
+function covers(seed: number, metres: number, up: number): string[] {
+  const t = { ...tuning, startScore: 2 };
+  const s = createState(seed, t);
+  s.nextRowD = Infinity;
+  const found = new Set<string>();
+  let sampled = -Infinity;
+  let wobble = 0;
+  while (s.dist < metres) {
+    const intents: Intent[] = [];
+    if (++wobble % 170 === 0) intents.push({ type: 'lane', dir: wobble % 340 ? 1 : -1 });
+    step(s, intents, t);
+    if (s.dist - sampled < 40) continue;
+    sampled = s.dist;
+    for (let D = s.dist - 40; D < s.dist + 400; D += STEP) {
+      let seg = s.road[0];
+      for (const r of s.road) if (r.d <= D) seg = r;
+      const yours = roadElevation(s.road, D, s.aux);
+      if (yours > up) continue; // only the road and its margin are drawn
+      const l = (seg.left - 0.5) * W - DECK.fasciaOut;
+      const r = (seg.right + 0.5) * W + DECK.fasciaOut;
+      for (const a of s.aux) {
+        const x = a.kind === 'split' ? D - a.d : a.d - D;
+        if (x < 0) continue;
+        if (a.kind === 'join' && a.fork && a.level === a.fork.level && D < a.fork.d + RAMP_START + RAMP_LENGTH / 2) continue;
+        const wide = a.kind === 'split' && a.joined && D >= a.joined.d ? a.joined : a;
+        const sl = (wide.left - 0.5) * W;
+        const sr = (wide.right + 0.5) * W;
+        // Beside your road (not under it: your road itself is solid there), and lower than your sheet.
+        const beside = sr > r || sl < l;
+        if (beside && yours - sideRoadElevation(a, D) > 0.05) found.add(`${a.kind} at ${Math.round(a.d)} m`);
+      }
+    }
+  }
+  return [...found];
+}
+
+describe("your road's sheet never hides a lower road (PR #117's dark wedge)", () => {
+  for (const seed of [7, 21, 40455]) {
+    it(`on the roads of a long run (seed ${seed})`, () => {
+      expect(covers(seed, 12000, SHEET_UP)).toEqual([]);
+    });
+  }
+
+  it('did, while the sheet was drawn off the road up to a metre up: the start of the branch staying below', () => {
+    const was = covers(40455, 12000, 1);
+    expect(was.length).toBeGreaterThan(0);
+    expect(was.every((w) => w.startsWith('split'))).toBe(true);
+  });
+});
 
 describe('no two flat surfaces at road level fight (z-fighting)', () => {
   it('keeps clear: apart, or offset differently; two glows never fight', () => {

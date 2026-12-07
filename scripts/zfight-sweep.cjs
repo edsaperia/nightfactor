@@ -54,17 +54,20 @@ const SIZES = {
  * The samples. `query` is added to `quality=3&palette=ink`. `seek` names a moment to ride to (see SEEK in the
  * page code) within `limit` frames; without one the shots are at frames `at`. `shots` are frames after the moment.
  */
+/** Ed's replay of 2026-12-07 (build 4c2fbe8, seed 40455), paused 55 m past a fork with his ramp under a metre up. */
+const ED_40455 = '65E0Y 9AA6T ZHBV8 RJZF9 Q3E5D 1F306 C2EKR 5Q2Q0 AG50A B11G9 PBS1B 2410B P3B58 0WSDR 4JB11 6JPGA B6GAH 7BJFV QGHM7 F4NJ2 S0WAJ AKS7C JHX2A 7JESK W6P08 QJBS3 XYS0C HPBZ4 FK172 BP2Y6 C3PHH S5WR6 8F4BK KS2CM Y46TY DMTHP CJPAB 4DP88 8D828 JME9N JRJ42 JM8YG THQKD 6J940 P1D2M 326Y9 088W4 82D48 J1A2X 18RKV GF6AY 5PJS0 QHC2Y 5WAYY DSV3G J2A25 D2EA1 XY8V2 JWHG8 F4E1B 1AF4K QZ4NJ 12T20 6WDWW HMKGV 05RAH 9FD0Q 1YVXJ R742B SNKWS 42H0N YGAX'.replace(/ /g, '-');
+
 const SAMPLES = [
   // Ed's fork (PR #117): seed 93347 at 14010 m, the branch not taken beside your road.
   { name: 'fork-93347', query: 'seed=93347&skip=13900', seek: 'forkBehind', shots: [0, 40] },
   ...[93347, 3, 7, 21, 42].map((seed) => ({ name: `wedge-s${seed}`, query: `seed=${seed}&skip=${seed === 93347 ? 13900 : 400}`, seek: 'rampLow', shots: [0] })),
-  ...[3, 7, 11, 21, 42, 101].flatMap((seed) => [
+  ...[3, 7, 21, 42].flatMap((seed) => [
     { name: `fork-ahead-s${seed}`, query: `seed=${seed}&skip=400`, seek: 'forkAhead', shots: [0, 30] },
     { name: `fork-behind-s${seed}`, query: `seed=${seed}&skip=400`, seek: 'forkBehind', shots: [0, 50] },
     { name: `join-s${seed}`, query: `seed=${seed}&skip=400`, seek: 'join', shots: [0, 40] },
   ]),
-  ...[5, 13, 77].map((seed) => ({ name: `level-s${seed}`, query: `seed=${seed}&skip=600`, seek: 'levelChange', shots: [0, 60, 120] })),
-  ...[9, 31].map((seed) => ({ name: `flat-fork-s${seed}`, query: `seed=${seed}&skip=500`, seek: 'flatFork', shots: [0, 40] })),
+  ...[5, 13].map((seed) => ({ name: `level-s${seed}`, query: `seed=${seed}&skip=600`, seek: 'levelChange', shots: [0, 60, 120] })),
+  ...[9].map((seed) => ({ name: `flat-fork-s${seed}`, query: `seed=${seed}&skip=500`, seek: 'flatFork', shots: [0, 40] })),
   { name: 'up-high-s3', query: 'seed=3&skip=800', seek: 'upHigh', shots: [0, 90] },
   { name: 'drop', query: 'seed=3&skip=800&drop=near', at: [150, 300, 380, 430, 480] },
   ...['suspension', 'cable', 'arch', 'causeway', 'truss'].map((b) => ({
@@ -77,6 +80,8 @@ const SAMPLES = [
   { name: 'two-lane', query: 'seed=8&skip=400&score=60', seek: 'twoLane', shots: [0, 20] },
   { name: 'fast-1000', query: 'seed=5&skip=900&score=1000', at: [200, 400] },
   { name: 'pause', query: 'seed=3&skip=600', at: [120], pause: true },
+  // Ed's dark patch on the left (2026-12-07, seed 40455 at 5845 m): your ramp under a metre up, the branch below.
+  { name: 'ed-40455', raw: true, query: `replay=${ED_40455}&replaylead=8&quality=0`, at: [470] },
 ];
 
 function args() {

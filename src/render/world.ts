@@ -8,7 +8,7 @@ import { forkBranches, type AuxRoad, type Fork, type RoadSegment } from '../sim/
 import type { Tuning } from '../sim/tuning';
 import { applyBend, BEND_START, cutWithRoad, fadeFromFarMist, fadeNearCamera, farMistHaze, roadCut } from './bend';
 import { roadCut as drawbridgeCut } from './drawbridge';
-import { applySurfaceOffset, SURFACES } from './surfaces';
+import { applySurfaceOffset, SHEET_UP, SURFACES } from './surfaces';
 import { makeSigns, type SignSet } from './signs';
 import { live, paletteBlend, quietly, Tints } from './colors';
 import { skyLight } from './skyLight';
@@ -588,7 +588,11 @@ export class World {
               onRoad = smoothstep(-soft, soft, inside) * step(0.5, edge.a);
               if (uAux > 0.5 && onRoad < 0.5) discard;
               // Up on a deck (deck.ts), your road's dark margin stops at the fascia, so you see over its edge.
-              if (uDeck > 0.0 && inside < -${DECK.fasciaOut.toFixed(2)} && edge.z - uGround > 1.0) discard;
+              // Not only up on a deck: as soon as your road leaves the ground. Off the road the sheet is drawn at your
+              // road's height, so on the first metre of a ramp it floated over the start of a branch staying below and
+              // hid it under a dark patch (PR #117's wedge; Ed, 2026-12-07, "a dark patch on the ground on the left").
+              // The ground under it is the same colour, so nothing else changes (surfaces.ts, SHEET_UP).
+              if (uDeck > 0.0 && inside < -${DECK.fasciaOut.toFixed(2)} && edge.z - uGround > ${SHEET_UP.toFixed(3)}) discard;
               // Lane lines are measured from the road's left edge, so they stay with a side road as it slides away.
               float lanePos = (x - edge.x) / uLaneWidth;
               // Which line this is, counted across the corridor, so each keeps its own wear and wobble as lanes come and go.
