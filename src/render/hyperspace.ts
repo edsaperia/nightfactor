@@ -297,22 +297,28 @@ class Ribbon {
   private readonly lanes: THREE.BufferAttribute;
   private readonly alpha: THREE.BufferAttribute;
   private readonly width: THREE.BufferAttribute;
+  /** vertices across each row (so the strip can bow into a U or a ^, not only twist as a flat sheet) */
+  private static readonly ACROSS = 13;
 
   constructor(mat: THREE.ShaderMaterial, aheads: Float32Array) {
     const n = aheads.length;
+    const k = Ribbon.ACROSS;
     const geo = new THREE.BufferGeometry();
-    this.pos = new THREE.BufferAttribute(new Float32Array(n * 2 * 3), 3);
-    this.sigma = new THREE.BufferAttribute(new Float32Array(n * 2), 1);
-    this.lanes = new THREE.BufferAttribute(new Float32Array(n * 2), 1);
-    this.alpha = new THREE.BufferAttribute(new Float32Array(n * 2), 1);
-    this.width = new THREE.BufferAttribute(new Float32Array(n * 2), 1);
-    const ah = new Float32Array(n * 2);
+    this.pos = new THREE.BufferAttribute(new Float32Array(n * k * 3), 3);
+    this.sigma = new THREE.BufferAttribute(new Float32Array(n * k), 1);
+    this.lanes = new THREE.BufferAttribute(new Float32Array(n * k), 1);
+    this.alpha = new THREE.BufferAttribute(new Float32Array(n * k), 1);
+    this.width = new THREE.BufferAttribute(new Float32Array(n * k), 1);
+    const ah = new Float32Array(n * k);
     const idx: number[] = [];
     for (let i = 0; i < n; i++) {
-      ah[i * 2] = ah[i * 2 + 1] = aheads[i];
+      for (let j = 0; j < k; j++) ah[i * k + j] = aheads[i];
       if (i > 0) {
-        const b = (i - 1) * 2;
-        idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+        for (let j = 0; j < k - 1; j++) {
+          const a = (i - 1) * k + j;
+          const b = i * k + j;
+          idx.push(a, a + 1, b, a + 1, b + 1, b);
+        }
       }
     }
     for (const a of [this.pos, this.sigma, this.lanes, this.alpha, this.width]) a.setUsage(THREE.DynamicDrawUsage);
@@ -332,17 +338,17 @@ class Ribbon {
   /** row i: from xL to xR (metres) at height y, `lanes` lanes, seen `alpha` (0 for none) */
   set(i: number, xL: number, xR: number, y: number, z: number, lanes: number, alpha: number): void {
     const margin = 3;
+    const k = Ribbon.ACROSS;
     const w = Math.max(0.5, xR - xL);
-    this.pos.setXYZ(i * 2, xL - margin, y, z);
-    this.pos.setXYZ(i * 2 + 1, xR + margin, y, z);
-    this.sigma.setX(i * 2, -margin / w);
-    this.sigma.setX(i * 2 + 1, 1 + margin / w);
-    this.lanes.setX(i * 2, lanes);
-    this.lanes.setX(i * 2 + 1, lanes);
-    this.alpha.setX(i * 2, alpha);
-    this.alpha.setX(i * 2 + 1, alpha);
-    this.width.setX(i * 2, w);
-    this.width.setX(i * 2 + 1, w);
+    for (let j = 0; j < k; j++) {
+      const f = j / (k - 1);
+      const v = i * k + j;
+      this.pos.setXYZ(v, xL - margin + (w + 2 * margin) * f, y, z);
+      this.sigma.setX(v, (-margin + (w + 2 * margin) * f) / w);
+      this.lanes.setX(v, lanes);
+      this.alpha.setX(v, alpha);
+      this.width.setX(v, w);
+    }
   }
 
   done(any: boolean): void {
@@ -783,12 +789,12 @@ export class Hyperspace {
     }
     // bows: now and then the strip curves across into a U (a half-pipe, its edges up to about 9 m above its middle on a
     // wide road) or a ^ (a ridge), over 500 to 800 m, rising and falling away smoothly; with everything else (a U can
-    // barrel-roll). Placed 400 m ahead, eased in over 0.8 s, at least 900 m apart, clear of forks and ramps.
+    // barrel-roll). Placed 450 m ahead, eased in over 0.8 s, at least 900 m apart, clear of forks and ramps.
     this.bows = this.bows.filter((v) => v.d + v.length > dist + TWIST_FROM - 50);
     for (const v of this.bows) v.morph = Math.min(1, v.morph + p.dt / 0.8);
     if (!cur.wipe) {
       const last = this.bows[this.bows.length - 1];
-      const d0 = dist + 400;
+      const d0 = dist + 450;
       const h = Math.sin(d0 * 0.0053);
       const length = 500 + 300 * Math.abs(h);
       const clear =
@@ -826,8 +832,10 @@ export class Hyperspace {
       const inside = envIn * (turned(s0) + roll);
       const angle = wipe * (inside + (level - inside) * (1 - envOut));
       // Long turns through space, side to side and up and down, and a gentle ripple on them.
-      const rx = env * (24 * Math.sin(s0 / 520 + 1) + 7 * Math.sin(s0 / 170) + 0.7 * Math.sin(s0 / 95 + 1.3));
-      const ry = env * updown * (14 * Math.sin(s0 / 430) + 4 * Math.sin(s0 / 120 + 0.5) + 1.2 * Math.sin(s0 / 48) + dive);
+      // A dive drops away beneath the bikes whichever way up the strip is: down in the strip's own frame, turned with it.
+      const fall = env * updown * dive;
+      const rx = env * (24 * Math.sin(s0 / 520 + 1) + 7 * Math.sin(s0 / 170) + 0.7 * Math.sin(s0 / 95 + 1.3)) - Math.sin(angle) * fall;
+      const ry = env * updown * (14 * Math.sin(s0 / 430) + 4 * Math.sin(s0 / 120 + 0.5) + 1.2 * Math.sin(s0 / 48)) + Math.cos(angle) * fall;
       any ||= Math.abs(this.bowTable[i]) > 1e-6 || Math.abs(angle) > 1e-4 || Math.abs(rx) > 1e-3 || Math.abs(ry) > 1e-3;
       this.shapeTable[i].set(angle, p.lift(d), rx, ry);
     }
