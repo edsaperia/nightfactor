@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { AWAY_CLEAR, AWAY_END, AWAY_START, awayDistance, awayGone, awayShare } from '../src/render/curveAway';
+import {
+  AWAY_CLEAR, AWAY_END, AWAY_START, awayDistance, awayGone, awayShare, GATE_BACK, GATE_LEN, GATE_WIDE, IN_FROM, inShare, JOIN_IN_LINE, JOIN_LEAD,
+  joinDebug, joinKind, MOUTH_FROM, MOUTH_TO, planJoin, SLOT_REACH, type JoinPlan,
+} from '../src/render/curveAway';
 import { createState, step, type Intent } from '../src/sim/sim';
 import { tuning } from '../src/sim/tuning';
 
@@ -66,5 +69,113 @@ describe('the branch you did not take curves away', () => {
     }
     expect(s.alive).toBe(true);
     expect(dropped).toBeGreaterThanOrEqual(6);
+  });
+});
+
+describe('every joining road starts out of sight (Ed, 2026-12-07: "mostly seen ones that just start from the air")', () => {
+  // A corridor 10 m either side of its centre, the near row of towers from 20 m out.
+  const base = { merge: 2000, earliest: 2000 - JOIN_LEAD, begin: -Infinity, near: 6, far: 13, halfWidth: 10, towers: 20 };
+  const noFoot = () => null;
+  /** how far outward its edges are D metres along */
+  const edges = (p: JoinPlan, D: number) => {
+    const s = inShare(D - p.start, p.length) * p.reach;
+    return { near: base.near + s, far: base.far + s };
+  };
+
+  it('picks what each road comes out of from its identity, never at random: the ground a gap, raised roads mostly a gate, about one in five crumbled', () => {
+    expect(joinKind(1234.5, 1, 0)).toBe('gap');
+    expect(joinKind(1234.5, 1, 1)).toBe(joinKind(1234.5, 1, 1));
+    let crumbled = 0;
+    const n = 4000;
+    for (let i = 0; i < n; i++) if (joinKind(700 + i * 37.3, i % 2 ? 1 : -1, 1 + (i % 2)) === 'crumbled') crumbled++;
+    expect(crumbled / n).toBeGreaterThan(0.15);
+    expect(crumbled / n).toBeLessThan(0.25);
+    joinDebug.kind = 'crumbled';
+    expect(joinKind(1234.5, 1, 2)).toBe('crumbled');
+    expect(joinKind(1234.5, 1, 0)).toBe('gap');
+    joinDebug.kind = 'gap';
+    expect(joinKind(1234.5, 1, 2)).toBe('portal');
+    joinDebug.kind = '';
+  });
+
+  it('on the ground, starts inside a podium and comes out round its far corner, the towers after it making way', () => {
+    const foot = { slot: 1580, d0: 1570, d1: 1590, x0: 22, x1: 44 };
+    const p = planJoin({ ...base, kind: 'gap', foot: (from, to, wide) => (foot.d1 >= from && foot.d1 <= to && foot.x1 - foot.x0 >= wide ? foot : null) });
+    expect(p.kind).toBe('gap');
+    expect(p.start).toBe(foot.d1 - 3);
+    const at = edges(p, p.start);
+    // Wholly inside the podium where it starts.
+    expect(at.near).toBeGreaterThan(foot.x0);
+    expect(at.far).toBeLessThan(foot.x1);
+    // The podium's own tower stays; every tower after it makes way until the road is back inside the row's inner edge.
+    expect(p.clear[0]).toBeGreaterThan(foot.slot);
+    expect(p.clear[0]).toBeLessThan(foot.slot + 30);
+    for (let D = foot.d1; D < p.clear[1] - SLOT_REACH; D += 1) expect(edges(p, D).far < base.towers || D >= p.clear[0]).toBe(true);
+    expect(edges(p, p.clear[1] - SLOT_REACH).far).toBeLessThan(base.towers);
+  });
+
+  it('with no podium to hide behind, comes out of a gate instead', () => {
+    expect(planJoin({ ...base, kind: 'gap', foot: noFoot }).kind).toBe('portal');
+  });
+
+  it('raised, starts inside a gate and has wholly come out of the tunnel mouth in its wall by the mouth\'s far end', () => {
+    for (const [near, far] of [[6, 13], [1, 14], [-3, 9], [8, 11]]) {
+      const p = planJoin({ ...base, near, far, kind: 'portal', foot: noFoot });
+      const at = (D: number) => ({ near: near + inShare(D - p.start, p.length) * p.reach, far: far + inShare(D - p.start, p.length) * p.reach });
+      expect(p.gate).not.toBeNull();
+      const g = p.gate!;
+      expect(g.wall).toBeGreaterThanOrEqual(base.towers);
+      // Starts behind the wall, inside the gate, its near face before the start.
+      expect(at(p.start).near).toBeGreaterThan(g.wall);
+      expect(at(p.start).far).toBeLessThan(g.wall + GATE_WIDE - 2);
+      expect(g.from).toBeLessThan(p.start);
+      // Comes through the wall only within the mouth, and has wholly come out by its far end.
+      expect(at(g.from + MOUTH_FROM).near).toBeGreaterThan(g.wall);
+      expect(at(g.from + MOUTH_TO).far).toBeLessThan(g.wall);
+      expect(g.from + GATE_LEN).toBeGreaterThan(g.from + MOUTH_TO);
+      // The near row makes way for the gate and the curve.
+      expect(p.clear[0]).toBeLessThanOrEqual(g.from - SLOT_REACH);
+      expect(p.clear[1]).toBeGreaterThanOrEqual(g.from + GATE_LEN + SLOT_REACH);
+    }
+  });
+
+  it('crumbled, starts in the open among the towers, which make way round it', () => {
+    const p = planJoin({ ...base, kind: 'crumbled', foot: noFoot });
+    expect(edges(p, p.start).near).toBeGreaterThan(base.towers);
+    expect(p.clear[0]).toBeLessThan(p.start - SLOT_REACH / 2);
+    expect(p.gate).toBeNull();
+  });
+
+  it('starts no nearer than it may, is in its line well before its merge, and swings in without a kink', () => {
+    for (const kind of ['gap', 'portal', 'crumbled'] as const) {
+      const foot = { slot: 1600, d0: 1590, d1: 1610, x0: 22, x1: 44 };
+      const p = planJoin({ ...base, earliest: 1580, kind, foot: () => foot });
+      expect(p.start).toBeGreaterThanOrEqual(1580);
+      expect(p.start + p.length).toBeLessThanOrEqual(base.merge - JOIN_IN_LINE);
+      let prev = edges(p, p.start).near;
+      let prevSlope = NaN;
+      for (let D = p.start + 0.5; D <= p.start + p.length; D += 0.5) {
+        const slope = (edges(p, D).near - prev) / 0.5;
+        expect(slope).toBeLessThanOrEqual(0);
+        expect(slope).toBeGreaterThan(-0.7);
+        if (!Number.isNaN(prevSlope)) expect(Math.abs(slope - prevSlope)).toBeLessThan(0.006);
+        prev = edges(p, D).near;
+        prevSlope = slope;
+      }
+    }
+  });
+
+  it('on the level its fork\'s road arrived on, is still swung clear of the corridor where it may first be in it', () => {
+    const begin = 1700;
+    for (const kind of ['portal', 'crumbled'] as const) {
+      const p = planJoin({ ...base, begin, kind, foot: noFoot });
+      expect(edges(p, begin).near).toBeGreaterThanOrEqual(base.halfWidth + 1 - 1e-6);
+    }
+  });
+
+  it('comes into reach while riding beyond the near row\'s mist, so nothing of it, and no tower making way, is seen to change', () => {
+    // The near row of towers is wholly in the mist from 520 m ahead (city.ts); the road from 260 m (bend.ts).
+    expect(IN_FROM - GATE_BACK - SLOT_REACH).toBeGreaterThanOrEqual(520);
+    expect(IN_FROM - 18).toBeGreaterThan(520);
   });
 });

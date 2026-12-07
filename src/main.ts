@@ -14,6 +14,7 @@ import { PaletteChooser, PALETTES, paletteById } from './render/palettes';
 import { jumpReview, look, View } from './render/view';
 import { trickFromParam } from './render/jumpMotion';
 import { BRIDGE_KINDS, RIVER, riverDebug, type BridgeKind } from './render/rivers';
+import { joinDebug, JOIN_KINDS, type JoinKind } from './render/curveAway';
 import { SKIES } from './render/skyLook';
 import { cinematic, smashWeight, type RigSettings } from './render/director';
 import { belowHyperspace, createState, forceCrossing, placeRamp, placeWall, resetScore, roadAt, step, STEP, type Fork, type SimState } from './sim/sim';
@@ -105,7 +106,7 @@ let state: SimState = createState(replay ? replay.seed : Number(params.get('seed
 /** The run so far, for the pause screen's replay code. */
 let recorder = new Recorder(state.seed, tuning.startScore, tuning.laneCount);
 // Switches that change the road or the rules' settings cannot be replayed from the code alone.
-for (const k of ['skip', 'ramp', 'wall', 'drop', 'river', 'trio', 'runupclear']) if (params.has(k)) recorder.spoil(`?${k}`);
+for (const k of ['skip', 'ramp', 'wall', 'drop', 'river', 'trio', 'runupclear', 'join']) if (params.has(k)) recorder.spoil(`?${k}`);
 /** A replay being played: quietly up to its last two seconds, which then play on screen before it pauses. */
 let replaying: Replayer | null = null;
 if (replay) {
@@ -193,6 +194,16 @@ const nearRiver = params.get('river') === 'near';
     riverDebug.kind = kind;
     tuning.bridgeKind = kind;
     for (const c of state.crossings) c.kind = kind;
+  }
+}
+// ?join=portal (or gap, crumbled) makes every joining road that can be come out of that (curveAway.ts: a raised road
+// cannot hide behind a podium, so gap makes it a portal; a road on the ground cannot crumble), and brings the first fork
+// to 400 m on, so its joining roads come in from the start.
+{
+  const kind = params.get('join') as JoinKind | null;
+  if (kind && (JOIN_KINDS as readonly string[]).includes(kind)) {
+    joinDebug.kind = kind;
+    if (!state.fork) state.nextForkD = Math.min(state.nextForkD, state.dist + 400);
   }
 }
 if (nearRiver) {
