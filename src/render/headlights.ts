@@ -144,6 +144,12 @@ const FRAG_APPLY = `
   }
 `;
 
+/**
+ * `?nohl`: no headlights in any shader (a switch for finding what a phone cannot take, 2026-12-07: the
+ * live game crashed on Ed's iPhone after loading; this takes the headlights' loop out of every lit shader).
+ */
+const HEADLIGHTS_OFF = typeof location !== 'undefined' && new URLSearchParams(location.search).has('nohl');
+
 type Shader = { uniforms: Record<string, unknown>; vertexShader: string; fragmentShader?: string };
 
 /**
@@ -151,6 +157,7 @@ type Shader = { uniforms: Record<string, unknown>; vertexShader: string; fragmen
  * Materials without three.js's lighting are left as they are.
  */
 export function applyHeadlights(shader: Shader): void {
+  if (HEADLIGHTS_OFF) return;
   const frag = shader.fragmentShader;
   if (!frag || !frag.includes('#include <lights_fragment_end>') || frag.includes('headlightsAt')) return;
   if (!shader.vertexShader.includes('#include <project_vertex>')) return;

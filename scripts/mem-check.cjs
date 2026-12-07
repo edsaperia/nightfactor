@@ -1,0 +1,84 @@
+#!/usr/bin/env node
+/**
+ * Load-time memory check (2026-12-07: the live game crashed on Ed's iPhone right after loading). Loads the
+ * built game in Chromium as a phone (390x844 at 3x, an iPhone's user agent, touch, so the quality ladder
+ * starts at 1.5x), taps Play once the loading screen has gone, and watches the first `--secs` seconds:
+ * the graphics memory (every texture, render target and buffer the game allocates, tallied by wrapping
+ * WebGL's allocation calls: scripts/glmem.js), the JavaScript heap, 2D canvases, WebGL contexts and
+ * shader programs. Fails (exit 1) if any goes past its budget, so growth cannot slip in silently.
+ *
+ *   npm run build && node scripts/mem-check.cjs [--dist dist] [--secs 60] [--query '?nowarm']
+ *
+ * Budgets are set well above what main measured on 2026-12-07 (peak graphics about 70 MB, heap about
+ * 100 MB, 2D canvases about 31 MB, 112 programs, one context) and well under an iPhone's per-tab limit.
+ * SwiftShader measures what is allocated, not what Safari's Metal driver adds on top (pipelines per
+ * program and buffer kind), so a pass here does not prove a phone copes; a fail means look before merging.
+ */
+'use strict';
+const { chromium } = require('playwright');
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+
+const BUDGET = { gpuMB: 160, heapMB: 220, canvas2dMB: 64, programs: 140, contexts: 1 };
+
+const arg = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : d; };
+const dir = path.resolve(arg('dist', 'dist'));
+const secs = +arg('secs', '60');
+const query = arg('query', '');
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.woff': 'font/woff', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json' };
+
+const srv = http.createServer((req, res) => {
+  let p = decodeURIComponent(req.url.split('?')[0]);
+  if (p.endsWith('/')) p += 'index.html';
+  const f = path.join(dir, p);
+  fs.readFile(f, (e, d) => {
+    if (e) { res.writeHead(404); res.end(); return; }
+    res.writeHead(200, { 'content-type': types[path.extname(f)] || 'application/octet-stream' });
+    res.end(d);
+  });
+});
+
+srv.listen(0, async () => {
+  const browser = await chromium.launch({ args: ['--enable-precise-memory-info', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const ctx = await browser.newContext({
+    viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true,
+    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.7 Mobile/15E148 Safari/604.1',
+  });
+  await ctx.addInitScript({ path: path.join(__dirname, 'glmem.js') });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  const t0 = Date.now();
+  await page.goto(`http://localhost:${srv.address().port}/${query}`);
+  let tapped = false, loadedAt = -1, heap = 0;
+  while (Date.now() - t0 < secs * 1000) {
+    const r = await page.evaluate(() => {
+      const n = window.__glmem.now();
+      const l = document.querySelector('#loader');
+      n.loading = !!l && !l.classList.contains('gone');
+      return n;
+    }).catch(() => null);
+    if (r) {
+      heap = Math.max(heap, r.heap);
+      if (!r.loading && loadedAt < 0) loadedAt = (Date.now() - t0) / 1000;
+      if (!r.loading && !tapped && (Date.now() - t0) / 1000 > loadedAt + 2) { tapped = true; await page.click('#play').catch(() => {}); }
+    }
+    await page.waitForTimeout(250);
+  }
+  const g = await page.evaluate(() => { const G = window.__glmem; const n = G.now(); return { peakGL: G.peak, peakHeap: G.peakHeap, peakC2: G.peakC2 || n.c2, programs: G.peakPrograms || 0, contexts: G.contexts, shaderKB: Math.round((G.srcBytes || 0) / 1024) }; });
+  await browser.close();
+  srv.close();
+  const MB = (x) => Math.round(x / 1048576);
+  const got = { gpuMB: MB(g.peakGL), heapMB: MB(Math.max(heap, g.peakHeap)), canvas2dMB: MB(g.peakC2), programs: g.programs, contexts: g.contexts };
+  console.log(`loaded at ${loadedAt.toFixed(1)} s; shader source compiled ${g.shaderKB} KB`);
+  let fail = false;
+  for (const k of Object.keys(BUDGET)) {
+    const over = got[k] > BUDGET[k];
+    if (over) fail = true;
+    console.log(`${over ? 'OVER' : 'ok  '} ${k.padEnd(11)} ${String(got[k]).padStart(5)}  (budget ${BUDGET[k]})`);
+  }
+  if (loadedAt < 0) { fail = true; console.log('FAIL the loading screen never went'); }
+  if (errors.length) { fail = true; console.log('FAIL page errors:', errors.slice(0, 3).join(' | ')); }
+  process.exit(fail ? 1 : 0);
+});

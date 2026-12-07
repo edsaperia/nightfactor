@@ -477,6 +477,11 @@ function nextPose(): { pose: RiderPose; hold: number } {
   return { pose: { ...REST, lean: 0.08, sway: 0.1, head: 0.35, pipe: 1 }, hold: 4 + Math.random() * 4 };
 }
 
+/** How many meshes the warm-up draws a frame behind the loading screen (View.drawOnce). */
+const WARM_DRAW_BATCH = 8;
+/** `?nodraw`: the warm-up compiles but does not draw (a switch for finding what a phone cannot take). */
+const NO_WARM_DRAW = typeof location !== 'undefined' && new URLSearchParams(location.search).has('nodraw');
+
 /** Bikes made and thrown away at the start, so the shaders of their kinds are compiled before play (View.warmUp). */
 const WARM_BIKES = [
   2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53,
@@ -866,7 +871,7 @@ export class View {
     if (!spread) {
       for (const step of steps) aside(step);
       void compile();
-      this.drawOnce(stage);
+      if (!NO_WARM_DRAW) this.drawOnce(stage, false);
       return Promise.resolve();
     }
     // Behind the loading screen: a few steps a frame, so its curve keeps drawing, then the compiling, which
@@ -878,10 +883,8 @@ export class View {
         if (steps.length) requestAnimationFrame(run);
         else compile().then(() => {
           // Once compiled, the draw (the next frame, so the curve keeps drawing).
-          requestAnimationFrame(() => {
-            this.drawOnce(stage);
-            resolve();
-          });
+          if (NO_WARM_DRAW) resolve();
+          else requestAnimationFrame(() => void this.drawOnce(stage, true).then(resolve, () => resolve()));
         }, () => resolve());
       };
       requestAnimationFrame(run);
@@ -896,10 +899,9 @@ export class View {
    * scene, seen or not, and the warm-up's samples, are drawn by shallow copies (their own shapes and
    * materials, nothing new uploaded but what play would upload anyway), all made aside and thrown away.
    */
-  private drawOnce(stage: THREE.Group): void {
-    const t0 = perfStart();
+  private drawOnce(stage: THREE.Group, spread: boolean): Promise<void> {
+    const copies: THREE.Object3D[] = [];
     aside(() => {
-      const copies = new THREE.Group();
       const add = (o: THREE.Object3D) => {
         const r = o as THREE.Mesh;
         if (!(r.isMesh || (o as THREE.Sprite).isSprite || (o as THREE.Points).isPoints || (o as THREE.Line).isLine)) return;
@@ -911,40 +913,70 @@ export class View {
         }
         c.visible = true;
         c.frustumCulled = false;
-        copies.add(c);
+        copies.push(c);
       };
       this.scene.traverse(add);
       stage.traverse(add);
-      const scene = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(16, 16) });
-      const mirror = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType });
-      const was = this.renderer.getRenderTarget();
-      const autoClear = this.renderer.autoClear;
-      // Drawn with the scene as it is (its lights decide which shaders), tiny, so it costs little.
-      this.scene.add(copies);
-      try {
-        this.renderer.setRenderTarget(scene);
-        this.renderer.render(this.scene, this.camera);
-        this.renderer.setRenderTarget(mirror);
-        this.renderer.render(this.scene, this.mirrorCam);
-      } finally {
-        this.scene.remove(copies);
-        this.renderer.setRenderTarget(was);
-        this.renderer.autoClear = autoClear;
+    });
+    const scene = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(16, 16) });
+    const mirror = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType });
+    // One batch of copies drawn, with the scene as it is (its lights decide which shaders), tiny, so it costs little.
+    const drawBatch = (batch: THREE.Object3D[]) => {
+      const t0 = perfStart();
+      aside(() => {
+        const group = new THREE.Group();
+        group.add(...batch);
+        const was = this.renderer.getRenderTarget();
+        const autoClear = this.renderer.autoClear;
+        this.scene.add(group);
+        try {
+          this.renderer.setRenderTarget(scene);
+          this.renderer.render(this.scene, this.camera);
+          this.renderer.setRenderTarget(mirror);
+          this.renderer.render(this.scene, this.mirrorCam);
+        } finally {
+          this.scene.remove(group);
+          this.renderer.setRenderTarget(was);
+          this.renderer.autoClear = autoClear;
+        }
+      });
+      perfEnd(t0, 'warm-up draw');
+    };
+    const finish = () => {
+      aside(() => {
         scene.dispose();
         mirror.dispose();
-      }
-      // The samples' own shapes (a stand-in, the thrown-away bikes) are let go again on the graphics card;
-      // their materials are kept, so their shaders stay compiled.
-      const inScene = new Set<THREE.BufferGeometry>();
-      this.scene.traverse((o) => { const g = (o as THREE.Mesh).geometry; if (g) inScene.add(g); });
-      stage.traverse((o) => { const g = (o as THREE.Mesh).geometry; if (g && !inScene.has(g)) g.dispose(); });
-      // The output pass, as the last pass to the screen (under the loading screen, or overdrawn by the next frame).
-      const toScreen = this.output.renderToScreen;
-      this.output.renderToScreen = true;
-      this.output.render(this.renderer, null as unknown as THREE.WebGLRenderTarget, this.composer.readBuffer, 0, false);
-      this.output.renderToScreen = toScreen;
+        // The samples' own shapes (a stand-in, the thrown-away bikes) are let go again on the graphics card;
+        // their materials are kept, so their shaders stay compiled.
+        const inScene = new Set<THREE.BufferGeometry>();
+        this.scene.traverse((o) => { const g = (o as THREE.Mesh).geometry; if (g) inScene.add(g); });
+        stage.traverse((o) => { const g = (o as THREE.Mesh).geometry; if (g && !inScene.has(g)) g.dispose(); });
+        // The output pass, as the last pass to the screen (under the loading screen, or overdrawn by the next frame).
+        const toScreen = this.output.renderToScreen;
+        this.output.renderToScreen = true;
+        this.output.render(this.renderer, null as unknown as THREE.WebGLRenderTarget, this.composer.readBuffer, 0, false);
+        this.output.renderToScreen = toScreen;
+      });
+    };
+    if (!spread) {
+      drawBatch(copies);
+      finish();
+      return Promise.resolve();
+    }
+    // Behind the loading screen, a few copies a frame (Ed's iPhone, 2026-12-07: the live game crashed
+    // after loading once the warm-up drew everything in one frame, every graphics pipeline made at once;
+    // spread out, no frame makes more than a handful).
+    return new Promise((resolve) => {
+      const run = () => {
+        drawBatch(copies.splice(0, WARM_DRAW_BATCH));
+        if (copies.length) requestAnimationFrame(run);
+        else {
+          finish();
+          resolve();
+        }
+      };
+      requestAnimationFrame(run);
     });
-    perfEnd(t0, 'warm-up draw');
   }
 
   /** The scene, for automated checks and the perf overlay (which says what a newly compiled shader is for). */
