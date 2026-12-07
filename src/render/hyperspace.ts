@@ -336,7 +336,7 @@ void main() {
   vec3 vd = (modelViewMatrix * vec4(d, 0.0, 0.0)).xyz;
   float floorK = mix(1.0, smoothstep(-0.8, -0.3, vd.y), smoothstep(0.35, 0.65, u));
   // (and dimmer far in, where thousands crowd together, so the centre never piles up into a glare)
-  vA = smoothstep(0.0, 0.06, u) * (1.0 - smoothstep(0.8, 0.96, u)) * floorK * mix(0.12, 1.0, smoothstep(0.04, 0.45, u));
+  vA = smoothstep(0.0, 0.06, u) * (1.0 - smoothstep(0.8, 0.96, u)) * floorK * mix(0.06, 1.0, smoothstep(0.04, 0.5, u));
 }
 `;
 
@@ -791,7 +791,9 @@ export class Hyperspace {
     this.speed = p.speed;
     if (this.vortex.visible) this.placeVortex(dist, p.score, p.dt);
     const vu = this.vortexMat.uniforms;
-    vu.uOpacity.value = sky * this.vortexGlow;
+    // (as bright overall however many primes it draws: twice as many at the top speeds would otherwise double the glare
+    // at its centre, where the road heads, and swallow the poles coming)
+    vu.uOpacity.value = sky * this.vortexGlow * Math.min(1, Math.sqrt(60000 / Math.max(60000, vu.uCount.value)));
     // a bright colour from the palette: its accent (the jump ramps' colour), warming to near-white at the brightest dots
     vu.uA.value.copy(live.accent.color).multiplyScalar(1.3);
     vu.uHot.value.copy(live.accent.color).lerp(this.white, 0.65).multiplyScalar(1.4);
