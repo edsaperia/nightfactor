@@ -293,7 +293,8 @@ describe('smash walls', () => {
   it('leave a seeded run exactly as it was when switched off', () => {
     // Recorded on main before smash walls existed (seed 3 and 1234, 150 s, forced alive, scripted swipes).
     // Re-recorded on 2026-12-06 (one-long-run), walls off, when the speed began to follow the number:
-    // rows are spaced by riding time, so every row moved.
+    // rows are spaced by riding time, so every row moved. Re-recorded on landing-clear (Ed, 2026-12-07: a
+    // ramp's lane kept clear for the whole flight): they were 196:3103103875:4:4959.359 and 233:3377528160:4:4927.160.
     expect(fingerprint(3, { ...tuning, smashWalls: false })).toBe(GOLDEN[3]);
     expect(fingerprint(1234, { ...tuning, smashWalls: false })).toBe(GOLDEN[1234]);
   });
@@ -333,6 +334,6 @@ describe('smash walls', () => {
 });
 
 const GOLDEN: Record<number, string> = {
-  3: '196:3103103875:4:4959.359',
-  1234: '233:3377528160:4:4927.160',
+  3: '195:2619352393:4:4959.359',
+  1234: '230:3075766696:3:4837.808',
 };

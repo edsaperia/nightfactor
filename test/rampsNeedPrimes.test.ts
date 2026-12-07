@@ -266,11 +266,13 @@ describe('ramps need primes (Ed, 2026-12-06)', () => {
     // else. Re-recorded again on respawn-side-view (2026-12-06): a wipeout now takes away the enemy
     // riders behind the bikes, and these runs are forced on through their wipeouts (one-long-run had
     // 299:943399001 / 269:3385187745, 347:14597390 / unchanged, 333:808436973 / 259:3802016616). (On 092f3de: 362:3236580166 / 326:1343555897, 373:4235873913 / 312:1320854330,
-    // 381:2031129450 / 319:1224091601, each at 14459.475 m.)
+    // 381:2031129450 / 319:1224091601, each at 14459.475 m.) Re-recorded on landing-clear (Ed, 2026-12-07: a
+    // ramp's lane kept clear for the whole flight, so fewer obstacles stand after a ramp): before it they were
+    // 348:476895963 / 255:4076957989, 398:3097865968 / 271:3856153342, 296:1988282089 / 259:3239232722.
     const GOLDEN: Record<number, [string, string]> = {
-      3: ['348:476895963:2:6913.971', '255:4076957989:2:7094.053'],
-      1234: ['398:3097865968:1:7076.792', '271:3856153342:5:7276.358'],
-      77: ['296:1988282089:3:6835.283', '259:3239232722:2:6972.417'],
+      3: ['351:2622697167:4:6943.098', '251:3585774769:2:7094.053'],
+      1234: ['398:3097865968:1:7076.792', '272:1387358057:2:7307.992'],
+      77: ['296:1988282089:3:6835.283', '261:3408472559:1:7034.254'],
     };
     const crowded = { ...tuning, rampMinGap: 150, rampMaxGap: 300, forks: false, rampsNeedPrimes: false };
     for (const seed of [3, 1234, 77]) {
@@ -285,8 +287,9 @@ describe('ramps need primes (Ed, 2026-12-06)', () => {
     // behind taken away at a wipeout): one-long-run had 269:301504135 and 289:4128695457 for seeds 3 and 77.
     // And on jump-tricks (Ed, 2026-12-06: longer air, rampAirTime 0.8 -> 1.5 s): seed 1234 was
     // 277:2138718194:2:7335.419 (a bike in the air longer meets different things; the other two seeds are unchanged).
-    expect(fingerprint(3, crowded)).toBe('277:2657438055:1:6953.307');
-    expect(fingerprint(1234, crowded)).toBe('282:2273070452:2:7372.116');
-    expect(fingerprint(77, crowded)).toBe('286:1692585458:2:6989.376');
+    // And on landing-clear (the whole flight kept clear): they were 277:2657438055, 282:2273070452 and 286:1692585458.
+    expect(fingerprint(3, crowded)).toBe('256:799223172:1:7037.167');
+    expect(fingerprint(1234, crowded)).toBe('278:811883135:2:7192.795');
+    expect(fingerprint(77, crowded)).toBe('289:4285052048:2:7225.999');
   });
 });

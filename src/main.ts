@@ -718,6 +718,7 @@ async function openPanel(): Promise<void> {
   rules.add(tuning, 'rampMinGap', 100, 4000, 50);
   rules.add(tuning, 'rampMaxGap', 100, 6000, 50);
   rules.add(tuning, 'rampAirTime', 0.3, 2, 0.05);
+  rules.add(tuning, 'rampLandingClear', 0, 1.5, 0.05).name('ramp lane clear past landing (s)');
   rules.add({ restart }, 'restart');
   const looks = gui.addFolder('Look');
   looks.add(look, 'bloomStrength', 0, 2, 0.05);

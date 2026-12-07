@@ -112,8 +112,14 @@ export const tuning = {
    * double flip.
    */
   rampAirTime: 1.5,
-  /** metres of the ramp's own lane kept clear of obstacles before and after it */
+  /** metres of the ramp's own lane kept clear of obstacles before and after it (after it, at least: see rampLandingClear) */
   rampClear: 40,
+  /**
+   * After a ramp its lane is kept clear for the whole flight, not just rampClear (Ed, 2026-12-07): the
+   * air time plus this many seconds of riding, at the speed a jumper would fly (rampClearAfter). 0 with
+   * rampClear alone is the old fixed stretch.
+   */
+  rampLandingClear: 0.5,
   /** no ramp this many metres before a fork, nor from the fork to this far past its merge */
   rampForkClear: 250,
   rampMergeClear: 120,

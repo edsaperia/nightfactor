@@ -5,7 +5,10 @@
  * jump ramp in the lead bike's lane (?ramp=near), keeps the rest of the road clear, and saves a frame
  * every few frames from take-off until the landing has settled.
  *
- *   node scripts/jump-frames.cjs [--dist DIR] [--out DIR] [--only name,name] [--size desktop|phone|both]
+ *   node scripts/jump-frames.cjs [--dist DIR] [--out DIR] [--only name,name] [--size desktop|phone|both] [--every N]
+ *
+ * The `fast-road` scene (a lone 1009, about 65 m/s) clears only the road before the ramp and leaves everything the rules
+ * place after it, to show the ramp's lane clear for the whole flight.
  *
  * Saves <out>/<size>-<scene>-f<frame>.png and <out>/<size>-<scene>.json (air, frame by frame).
  */
@@ -31,6 +34,7 @@ const SCENES = [
   { name: 'nohander', query: 'score=7&trick=nohander' },
   { name: 'heelclick', query: 'score=7&trick=heelclick' },
   { name: 'formation', query: 'score=30&trick=barrel' },
+  { name: 'fast-road', query: 'score=1009', keep: true },
 ];
 
 function args() {
@@ -75,17 +79,24 @@ async function main() {
       const log = [];
       let took = -1;
       let landed = -1;
-      for (let f = 1; f <= 900; f++) {
-        const row = await page.evaluate(() => {
+      for (let f = 1; f <= 2400; f++) {
+        const row = await page.evaluate((keep) => {
           const s = window.battlebike.state;
-          // Keep the road clear of everything but the ramp the scene stands on it.
-          s.obstacles.length = 0;
-          s.nextRowD = s.dist + 600;
-          s.nextForkD = Math.max(s.nextForkD, s.dist + 600);
-          s.nextRampD = Math.max(s.nextRampD, s.dist + 600);
+          s.alive = true;
+          // Keep the road clear of everything but the ramp the scene stands on it (unless the scene keeps the road).
+          if (keep) {
+            // Only the road before the ramp is cleared (so nothing stops the bike reaching it); what stands after it is the rules' own.
+            const ramp = s.ramps.find((r) => !r.passed);
+            if (ramp) for (let i = s.obstacles.length - 1; i >= 0; i--) if (s.obstacles[i].d < ramp.d - 1) s.obstacles.splice(i, 1);
+          } else {
+            s.obstacles.length = 0;
+            s.nextRowD = s.dist + 600;
+            s.nextForkD = Math.max(s.nextForkD, s.dist + 600);
+            s.nextRampD = Math.max(s.nextRampD, s.dist + 600);
+          }
           window.__bench.step(1);
           return { air: s.factors.map((b) => +(b.air ?? 0).toFixed(3)), score: s.score, speed: +s.speed.toFixed(2) };
-        });
+        }, !!scene.keep);
         log.push({ frame: f, ...row });
         const inAir = row.air.some((a) => a > 0);
         if (inAir && took < 0) took = f;

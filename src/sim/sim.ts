@@ -1185,9 +1185,26 @@ function shuffledLanes(rng: Rng, count: number): number[] {
   return lanes;
 }
 
-/** Is (lane, d) within a jump ramp's clear stretch of its own lane, widened by `margin` metres either way? */
+/**
+ * How far past a ramp its lane is kept clear (Ed, 2026-12-07: the whole distance a jumper flies, so
+ * it never comes down just in front of something): the air time plus `rampLandingClear` seconds of
+ * riding, at the faster of the speed now and the speed the number would give doubled (a jump raises the
+ * number, and with it the speed, in the air); never less than rampClear.
+ */
+export function rampClearAfter(s: SimState, t: Tuning): number {
+  if (!(t.rampLandingClear > 0)) return t.rampClear;
+  const fly = Math.max(s.speed, targetSpeed(Math.min(MAX_SCORE, s.score * 2), t));
+  return Math.max(t.rampClear, fly * (t.rampAirTime + t.rampLandingClear));
+}
+
+/**
+ * Is (lane, d) within a jump ramp's clear stretch of its own lane (rampClear before it, rampClearAfter
+ * after it), widened by `margin` metres either way?
+ */
 function nearRamp(s: SimState, t: Tuning, lane: number, d: number, margin: number): boolean {
-  return s.ramps.some((r) => Math.abs(lane - r.lane) < 0.6 && Math.abs(d - r.d) < t.rampClear + margin);
+  if (!s.ramps.length) return false;
+  const after = rampClearAfter(s, t);
+  return s.ramps.some((r) => Math.abs(lane - r.lane) < 0.6 && d > r.d - t.rampClear - margin && d < r.d + after + margin);
 }
 
 /** The score the bikes make: always the product of their numbers. */
@@ -1205,7 +1222,11 @@ export function placeRamp(s: SimState, lane: number, d: number, t: Tuning = defa
   s.ramps.push(ramp);
   s.ramps.sort((a, b) => a.d - b.d);
   // An enemy rider gets room to brake as well: one just outside the clear stretch would creep into it.
-  s.obstacles = s.obstacles.filter((o) => !(Math.abs(o.lane - lane) < 0.6 && Math.abs(o.d - d) <= t.rampClear + 2 + (o.kind === 'rider' ? 10 : 0)));
+  const after = rampClearAfter(s, t);
+  s.obstacles = s.obstacles.filter((o) => {
+    const room = 2 + (o.kind === 'rider' ? 10 : 0);
+    return !(Math.abs(o.lane - lane) < 0.6 && o.d >= d - t.rampClear - room && o.d <= d + after + room);
+  });
   return ramp;
 }
 
