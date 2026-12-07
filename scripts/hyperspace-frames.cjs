@@ -204,7 +204,13 @@ async function main() {
           let target = null;
           // In the ramp scene, steer the lead bike onto the next ramp's lane.
           const next = s.ramps.find((r) => r.d > s.dist + 20);
-          if (toRamp && next && next.d - s.dist < 400) target = next.lane > s.lead ? 'ArrowRight' : next.lane < s.lead ? 'ArrowLeft' : null;
+          // (Before hyperspace it steers clear of ramps instead: after a jump no ramp is placed until the number changes.)
+          const inside = s.hyperspace[0] && s.dist > s.hyperspace[0].from - 100;
+          const onIt = next && Math.abs(next.lane - s.lead) < 0.5 + s.factors.length;
+          if (toRamp && next && next.d - s.dist < 400) {
+            if (inside) target = next.lane > s.lead ? 'ArrowRight' : next.lane < s.lead ? 'ArrowLeft' : null;
+            else if (onIt) target = s.lead > s.roadLeft + 1 ? 'ArrowLeft' : 'ArrowRight';
+          }
           if (crash && s.alive && s.dist > (s.hyperspace[0]?.from ?? Infinity) + 300) {
             const p = s.obstacles.filter((o) => o.kind === 'pole' && o.d - s.dist > 20).sort((a, b) => a.d - b.d)[0];
             if (p) target = p.lane > s.lead ? 'ArrowRight' : p.lane < s.lead ? 'ArrowLeft' : null;
