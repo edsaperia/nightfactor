@@ -156,15 +156,17 @@ export const tuning = {
    * The big machines (Ed, 2026-12-06 and 07; with sizeClasses). Heavy industry from 67 to 97: each thing of
    * those primes is a machine `industryShare` of the time (decided by hash), otherwise the huge ladder's
    * thing as before. War machines from 101 to 139 and titans from 149 to 199, where spires used to stand
-   * (spires from 200). A titan whose both neighbours in its row are blocked becomes a three-lane titan
-   * `threeLaneChance` of the time, on a road of at least `threeLaneMinRoad` lanes, its outer lanes taking
-   * the titan primes either side of its own. Off: a seeded run is exactly as before.
+   * (spires from 200). A titan becomes a three-lane titan `threeLaneChance` of the time (Ed: 60%) when it can:
+   * on a road of at least `threeLaneMinRoad` lanes, its neighbours either side blocked or open, an open one
+   * taken only if its row still leaves `threeLaneOpen` lanes open on that road (Ed: two, one more than every
+   * row leaves; 0 = never take an open lane). Its outer lanes take the titan primes either side of its own.
+   * Off: a seeded run is exactly as before.
    */
   bigMachines: true,
   industryShare: 0.8,
-  threeLaneChance: 0.35,
+  threeLaneChance: 0.6,
   threeLaneMinRoad: 5,
-  threeLaneOpen: 0,
+  threeLaneOpen: 2,
   wallFirstRow: 15,
   wallFirstSpread: 10,
   wallGapMin: 20,

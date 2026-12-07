@@ -1547,15 +1547,15 @@ function pairUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
 }
 
 /**
- * Three-lane titans (Ed, 2026-12-06 and 07): a titan in a row whose neighbours either side are both
- * blocked (neither an enemy rider) becomes the middle of one titan across the three lanes, `threeLaneChance`
- * of the time, decided by hash so no random number is drawn. It only takes lanes the row had blocked
- * already, so every row still leaves at least one lane open. Each lane stays its own obstacle with its own
- * hit-box, its outer lanes taking the titan primes either side of the middle's (`titanFlanks`), all three
- * moved level with the middle. Only on a road (or branch) of at least `threeLaneMinRoad` lanes; never
- * across a fork's split nor within 60 m before a fork; never where the road's lanes change within its
- * reach (a merge opening, a narrowing); none of its length in a jump ramp's clear stretch, nor back in
- * the clear road after a respawn. Runs before `pairUp`, which leaves its lanes alone.
+ * Three-lane titans (Ed, 2026-12-06 and 07): a titan in a row becomes the middle of one titan across its lane
+ * and the lanes either side, `threeLaneChance` of the time (60%), decided by hash so no random number is
+ * drawn. A neighbour lane the row had blocked (not with an enemy rider) joins it; an open one is taken only
+ * if the row still leaves `threeLaneOpen` lanes open on that road (two: one more than any row leaves). Each
+ * lane stays its own obstacle with its own hit-box, its outer lanes taking the titan primes either side of
+ * the middle's (`titanFlanks`), all three level with the middle. Only on a road (or branch) of at least
+ * `threeLaneMinRoad` lanes; never across a fork's split nor within 60 m before a fork; never where the road's
+ * lanes change within its reach (a merge opening, a narrowing); none of its length in a jump ramp's clear
+ * stretch, nor back in the clear road after a respawn. Runs before `pairUp`, which leaves its lanes alone.
  */
 function trioUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]): void {
   if (!(t.threeLaneChance > 0)) return;

@@ -4,7 +4,7 @@
  * spires from 211. Titans may span three lanes.
  *
  * - Kinds and hit-boxes: each tier its own box, longer than the large class; 67 to 97 decided by hash.
- * - Three-lane titans: only lanes the row had blocked already, so every row still leaves a lane open;
+ * - Three-lane titans (60%, Ed): a blocked neighbour lane joins, an open one only while its row leaves two open;
  *   never on a road (or branch) of fewer than five lanes, never across a fork's split, never where the
  *   road's lanes change within reach; none of any machine's length in a ramp's clear stretch nor in the
  *   respawn's clear road; the outer lanes carry the titan primes either side of the middle's.
@@ -24,8 +24,8 @@ const LEFT: Intent = { type: 'lane', dir: -1 };
 const RIGHT: Intent = { type: 'lane', dir: 1 };
 const UP: Intent = { type: 'shift', delta: 1, side: 0 };
 const OFF = { ...tuning, bigMachines: false };
-/** Three-lane titans that may take open lanes, leaving two open (plenty of titans to check, whatever the default). */
-const T3 = { ...tuning, threeLaneOpen: 2 };
+/** Three-lane titans as Ed chose them (60%, an open lane taken while two stay open), whatever the default becomes. */
+const T3 = { ...tuning, threeLaneChance: 0.6, threeLaneOpen: 2 };
 
 interface Seen {
   o: Obstacle;
@@ -133,11 +133,14 @@ describe('the big machines: kinds and boxes', () => {
 });
 
 describe('three-lane titans', () => {
-  const trios = new Map<number, Seen[]>();
-  for (const x of all) if (x.o.trio) trios.set(x.o.trio[1], [...(trios.get(x.o.trio[1]) ?? []), x]);
+  // Each run numbers its own obstacles from 1: keyed by the run as well.
+  const trios = new Map<string, Seen[]>();
+  rides.forEach((r, i) => {
+    for (const x of r.seen.values()) if (x.o.trio) trios.set(`${i}:${x.o.trio[1]}`, [...(trios.get(`${i}:${x.o.trio[1]}`) ?? []), x]);
+  });
 
   it('come up', () => {
-    expect(trios.size).toBeGreaterThan(15);
+    expect(trios.size).toBeGreaterThan(30);
     for (const lanes of trios.values()) expect(lanes.length).toBe(3);
   });
 
@@ -350,9 +353,10 @@ describe('switched off, and below 67', () => {
   });
 
   it('pins the run with them on', () => {
-    expect(fingerprint(1, 200, tuning)).toBe(GOLDEN_ON[0]);
-    expect(fingerprint(3, 600, tuning)).toBe(GOLDEN_ON[1]);
-    expect(fingerprint(5, 1500, tuning)).toBe(GOLDEN_ON[2]);
+    // Recorded on this branch with Ed's settings (80% machines at 67 to 97; three-lane titans 60%, an open lane
+    // taken while two stay open). Before his last answer (three-lane only over lanes already blocked, 35%) they
+    // were 244:1864959180, 258:2691720778 and 275:2041511201.
+    expect([fingerprint(1, 200, tuning), fingerprint(3, 600, tuning), fingerprint(5, 1500, tuning)]).toEqual(GOLDEN_ON);
   });
 
   it('switches with the size classes', () => {
@@ -364,4 +368,4 @@ describe('switched off, and below 67', () => {
 });
 
 const GOLDEN_OFF = ['244:2682584635:9975.216', '258:355535847:11152.564', '275:1470587122:12134.524'];
-const GOLDEN_ON = ['244:1864959180:9975.216', '258:2691720778:11152.564', '275:2041511201:12134.524'];
+const GOLDEN_ON = ['262:2817564436:9975.216', '261:1060415966:11152.564', '276:953190671:12134.524'];

@@ -413,11 +413,15 @@ export function spiderTank(k: Kit, box: MachineBox, b: number, rng: Rng): Machin
   const body = H * 0.48;
   k.trim = 0.5;
   k.tint = 0.6;
+  // Six legs splayed along the road (a lane leaves little room across): front pair reaching forward, back pair
+  // back, knees high above the body.
   for (let i = 0; i < 3; i++) for (const s of [-1, 1]) {
-    const z = (i - 1) * hl * 0.6;
+    const z = (i - 1) * hl * 0.42;
+    const out = (i - 1) * hl * 0.32;
     const broken = b === 1 && i === 2 && s > 0;
-    const foot: V3 = broken ? [s * hw * 0.9, 0.2, z + 1.0] : [s * hw * 0.95, 0, z + (i - 1) * 0.6];
-    leg(k, paint, [s * hw * 0.55, body, z], [s * hw * 0.95, body + 1.2, z + (i - 1) * 0.3], foot, 0.26);
+    const knee: V3 = [s * hw * 0.92, body + 1.5, z + out * 0.6];
+    const foot: V3 = broken ? [s * hw * 0.9, 0.25, z + out + 0.8] : [s * hw * 0.98, 0, z + out * 1.5];
+    leg(k, paint, [s * hw * 0.5, body + 0.1, z], knee, foot, 0.24);
   }
   // The chassis and the gun house on a ring.
   k.box('paint', dim(paint, 0.85), [0, body, 0], [hw * 1.2, 0.7, hl * 1.4]);
@@ -571,7 +575,8 @@ export function artillery(k: Kit, box: MachineBox, b: number, rng: Rng): Machine
   const blen = hl * 1.5;
   const base: V3 = [cx, 3.2, hl * 0.0];
   const mid: V3 = [cx, base[1] + Math.sin(elev) * blen * 0.5, base[2] - Math.cos(elev) * blen * 0.5];
-  k.put('metal', C.gunmetal, cylGeo(12), mid, [0.34 * SQ, blen, 0.34], [Math.PI / 2 - elev, 0, 0]);
+  // A cylinder stands along y: turned back by (90 degrees - elevation) about x it points forward (-z) and up.
+  k.put('metal', C.gunmetal, cylGeo(12), mid, [0.34 * SQ, blen, 0.34], [-(Math.PI / 2 - elev), 0, 0]);
   k.box('metal', C.dark, [cx, base[1] + Math.sin(elev) * blen, base[2] - Math.cos(elev) * blen], [0.6, 0.4, 0.5], [-elev, 0, 0]);
   // The spade at the back, dug in; shell crates; lamps, chevrons, beacons.
   k.beam('metal', C.gunmetal, [cx, 1.2, hl * 0.8], [cx, 0.05, hl * 1.0], 0.12, hw * 1.6);

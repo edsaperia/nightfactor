@@ -26,6 +26,8 @@ const SCENES = [
   { name: 'titans-steel', query: 'score=200&palette=steel&lanes=7', shots: [8, 24], stand: [[1, 46, 193, 'titan', 197, 199], [-3, 66, 151, 'titan', 157], [-1, 100, 163, 'titan'], [-3, 130, 167, 'titan', 173, 179]] },
   // The formation riding past a three-lane titan: a pack of bikes in the open lanes beside it.
   { name: 'titan-pass', query: 'score=30&palette=ink&lanes=7', shots: [40, 62, 76, 86], stand: [[-3, 60, 151, 'titan', 157, 163], [-3, 130, 167, 'titan', 173, 179]] },
+  // As it comes, no staging: titans spanning three lanes whenever they can (?trio=often), riding on at 200.
+  { name: 'natural-titans', query: 'score=200&palette=dusk&trio=often', natural: true, shots: [200, 320, 440], stand: [] },
 ];
 
 function args() {
@@ -70,7 +72,7 @@ async function main() {
       // Let the first frames run (?skip rides the road on at the first one), then clear it (keeping a
       // smash wall) and stand the scene's things on it.
       await page.evaluate(() => window.__bench.step(5));
-      await page.evaluate(({ stand }) => {
+      if (!scene.natural) await page.evaluate(({ stand }) => {
         const s = window.battlebike.state;
         for (let i = s.obstacles.length - 1; i >= 0; i--) if (s.obstacles[i].wall === undefined) s.obstacles.splice(i, 1);
         const lane0 = s.lead;
@@ -93,13 +95,23 @@ async function main() {
       const client = await context.newCDPSession(page);
       const last = Math.max(...scene.shots);
       for (let f = 1; f <= last; f++) {
-        await page.evaluate(() => {
+        await page.evaluate((natural) => {
           const s = window.battlebike.state;
-          s.nextRowD = Math.max(s.nextRowD, s.dist + 600);
-          s.nextRampD = Math.max(s.nextRampD, s.dist + 600);
+          // Riding on as it comes: hits are shrugged off (the number and bikes put back), so the titans keep coming.
+          if (natural) {
+            window.__keep ??= { score: s.score, factors: JSON.stringify(s.factors), lead: s.lead };
+            if (s.score !== window.__keep.score) {
+              s.score = window.__keep.score;
+              s.factors = JSON.parse(window.__keep.factors);
+            }
+          }
+          if (!natural) {
+            s.nextRowD = Math.max(s.nextRowD, s.dist + 600);
+            s.nextRampD = Math.max(s.nextRampD, s.dist + 600);
+          }
           s.alive = true;
           window.__bench.step(1);
-        });
+        }, !!scene.natural);
         if (scene.shots.includes(f)) {
           const shot = await client.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: size.width, height: size.height, scale: size.scale } });
           const file = path.join(o.out, `${sizeName}-${scene.name}-f${f}.png`);
