@@ -614,7 +614,7 @@ export function* detailBike(bike: Bike): Generator<void, DetailStats> {
   stats.added = added.length;
   yield;
 
-  // Surfaces: a mirror visor, stitched leather, gloss on the paint.
+  // Surfaces: a mirror visor, stitched leather.
   const mats = new Set<THREE.MeshStandardMaterial>();
   const visit = (m: THREE.Mesh) => {
     if (isStd(m.material)) mats.add(m.material);
@@ -633,8 +633,6 @@ export function* detailBike(bike: Bike): Generator<void, DetailStats> {
       m.bumpScale = 1.2;
       m.needsUpdate = true;
     }
-    // paint and metal catch more of the city close up
-    m.envMapIntensity = Math.max(m.envMapIntensity, 0.45 + 1.1 * m.metalness);
   }
   yield;
 

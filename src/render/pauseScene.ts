@@ -420,7 +420,7 @@ export class PauseScene {
         }
         const lum = 0.3 * r + 0.6 * g + 0.1 * b;
         // the bright parts are lights: lift them well above white
-        const gain = (2 + 14 * lum * lum) * (lat < 0.45 ? 0.6 : 1);
+        const gain = (1.3 + 10 * lum * lum) * (lat < 0.45 ? 0.6 : 1);
         const o = (y * W + x) * 4;
         data[o] = THREE.DataUtils.toHalfFloat(r * gain);
         data[o + 1] = THREE.DataUtils.toHalfFloat(g * gain);
@@ -442,7 +442,7 @@ export class PauseScene {
       m.position.set(x, y, z);
       scene.add(m);
     };
-    strip(live.sodium.color, 4, 0, 9, 0, 3, 0.3, 26);
+    strip(live.sodium.color, 2.2, 0, 9, 0, 3, 0.3, 26);
     strip(live.neon[0].color, 3, -12, 2.5, 0, 0.4, 3, 30);
     strip(live.neon[1].color, 3, 12, 2.5, 0, 0.4, 3, 30);
     strip(live.accent.color, 1.4, 0, 4, 30, 50, 6, 0.5);
