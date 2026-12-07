@@ -98,13 +98,6 @@ export const look = {
    */
   rampRunup: 1,
   /**
-   * The critical strip's shape (Ed, 2026-12-07; drawing only): its slow helical twist, its ripple (kept to 60% on a
-   * phone held upright), and its barrel rolls (1: at most one every 1.2 km; 0 none, as `?egroll=0`). Each 0 to 1 or so.
-   */
-  stripTwist: 1,
-  stripRipple: 1,
-  stripRolls: 1,
-  /**
    * Broken decks (src/render/drops.ts): how many of the roads coming down a level end in a collapsed
    * edge the bikes fall from, as a share of the usual. 0 = none, and the picture is exactly as before them.
    */
@@ -2626,9 +2619,7 @@ export class View {
       lanes: state.factors.map((_, i) => state.lead + state.facing * i),
       ramps: state.ramps.map((r) => r.d),
       fork: state.fork ? { d: state.fork.d, joinD: state.fork.joinD } : null,
-      twist: look.stripTwist,
-      ripple: look.stripRipple * (this.camera.aspect < 1 ? 0.6 : 1),
-      rolls: look.stripRolls,
+      upright: this.camera.aspect < 1,
       poleLanes: state.obstacles.filter((o) => o.kind === 'pole'),
       road: roads.road,
       aux: roads.aux,
@@ -2664,9 +2655,9 @@ export class View {
 
   /**
    * The camera rolls with the critical strip's twist (strip.ts `shape`), so the road and the bikes stay mostly upright
-   * on screen while the void, the stars and the vortex wheel round: it is carried about the strip's centre line as the
-   * strip is at the camera's own distance, its roll lagging the strip's a touch (a fifth of a second), never by more than
-   * 0.3 rad, so the formation stays in frame. Only for the drawing: put back straight after, so the camera rig is untouched.
+   * on screen while the void, the stars and the vortex wheel round and up and down is lost: it is carried about the
+   * strip's centre line as the strip is at the camera's own distance, and rolled as the strip is at the bikes, lagging a
+   * touch (0.07 s, never more than 0.12 rad), so the near strip stays level with the bottom of the screen. Only for the drawing: put back straight after, so the camera rig is untouched.
    */
   private twistCamera(dt: number): boolean {
     const strip = this.strip;
@@ -2679,10 +2670,12 @@ export class View {
     const cam = this.camera;
     this.camSaved.pos.copy(cam.position);
     this.camSaved.quat.copy(cam.quaternion);
+    // Carried as the strip is where the camera is; rolled as the strip is at the bikes, a touch late.
     const a = strip.twistAt(-cam.position.z);
-    const k = 1 - Math.exp(-dt / 0.2);
-    this.camRoll += (a.x - this.camRoll) * k;
-    this.camRoll = a.x + THREE.MathUtils.clamp(this.camRoll - a.x, -0.3, 0.3);
+    const atBikes = strip.twistAt(0).x;
+    const k = 1 - Math.exp(-dt / 0.07);
+    this.camRoll += (atBikes - this.camRoll) * k;
+    this.camRoll = atBikes + THREE.MathUtils.clamp(this.camRoll - atBikes, -0.12, 0.12);
     const c = Math.cos(a.x), s = Math.sin(a.x);
     const qx = cam.position.x - twistAxisX.value, qy = cam.position.y - a.y;
     cam.position.set(twistAxisX.value + c * qx - s * qy + a.z, a.y + s * qx + c * qy + a.w, cam.position.z);

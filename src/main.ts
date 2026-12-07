@@ -234,11 +234,6 @@ if (replaying) drift.advance(replaying.done * STEP, palettePinned ? 0 : look.pal
 // ?zetat=1000 starts the zeta range in the sky that far up the strip (t = 1,000, about three hours' riding at 40 m/s), drawing only.
 // ?strip=near: the critical strip starts 450 m down the road (with &score=1000000005 it stays; below 1e8 its end is placed at once).
 if (params.get('strip') === 'near') state.strips = [{ from: state.dist + 450, to: Infinity }];
-if (params.has('strip') && params.get('strip') !== 'near') tuning.criticalStrip = params.get('strip') !== '0';
-// The critical strip's shape: ?egroll=0 turns its barrel rolls off; &egtwist= and &egripple= set its twist and ripple (0 none).
-if (params.has('egroll')) look.stripRolls = Number(params.get('egroll')) || 0;
-if (params.has('egtwist')) look.stripTwist = Number(params.get('egtwist')) || 0;
-if (params.has('egripple')) look.stripRipple = Number(params.get('egripple')) || 0;
 if (params.has('zetat')) view.zeta.startAt(Number(params.get('zetat')) || 0);
 if (nearDrop) view.forceDrop();
 if (nearRiver) view.forceRiver(state, 250);
@@ -791,9 +786,6 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'uneven', 0, 1.5, 0.05);
   looks.add(look, 'hazard', 0, 1, 0.05).name('hazard (obstacles stand out)');
   looks.add(look, 'rampRunup', 0, 1, 0.05).name('ramp run-up (chevrons)');
-  looks.add(look, 'stripTwist', 0, 2, 0.05).name('critical strip twist');
-  looks.add(look, 'stripRipple', 0, 2, 0.05).name('critical strip ripple');
-  looks.add(look, 'stripRolls', 0, 3, 0.1).name('critical strip barrel rolls');
   looks.add(look, 'drops', 0, 1, 0.05).name('drops (broken decks)');
   looks.add(look, 'zetaRange', 0, 1, 0.05).name('zeta range (sky)');
   looks.add(look, 'rivers', 0, 1, 0.05).name('rivers (bridge crossings)');

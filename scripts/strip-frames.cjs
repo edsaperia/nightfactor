@@ -58,7 +58,7 @@ const SCENES = [
     ],
   },
   {
-    name: 'roll', group: '6 · A barrel roll: the strip turns over, the bikes stay in their lanes', query: 'strip=near&egtwist=0&egripple=0', clearAhead: true,
+    name: 'roll', group: '6 · A barrel roll: the strip turns over, the bikes stay in their lanes', query: 'strip=near', clearAhead: true,
     shots: [
       ['the roll starts ahead', (i) => i.roll !== null && i.roll < -40],
       ['a quarter of the way round', (i) => i.roll !== null && i.roll > 0.25],
@@ -68,7 +68,7 @@ const SCENES = [
     ],
   },
   {
-    name: 'twist', group: '7 · The twist and the ripple', query: 'strip=near&egroll=0',
+    name: 'twist', group: '7 · The twist and the ripple', query: 'strip=near',
     shots: [
       ['twisting', (i) => i.toStart <= -700],
       ['the ripple ahead', (i) => i.toStart <= -1150],
@@ -76,7 +76,7 @@ const SCENES = [
     ],
   },
   {
-    name: 'vortex', group: '8 · The vortex: the terms n^−(½+it) on curved arms', query: 'strip=near&egroll=0&egtwist=0',
+    name: 'vortex', group: '8 · The vortex: the terms n^−(½+it) on curved arms', query: 'strip=near',
     shots: [
       ['the vortex alone, filling the view', (i) => i.toStart <= -900, true],
       ['in play', (i) => i.toStart <= -905],
