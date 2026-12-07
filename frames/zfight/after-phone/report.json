@@ -1,0 +1,5480 @@
+{
+ "options": {
+  "ulps": 2,
+  "min": 4,
+  "intra": true
+ },
+ "results": [
+  {
+   "sample": "fork-93347",
+   "size": "phone",
+   "missing": "forkBehind"
+  },
+  {
+   "sample": "wedge-s7",
+   "size": "phone",
+   "frame": 30,
+   "dist": 748.0666666666683,
+   "score": 2,
+   "total": 568,
+   "area": 7,
+   "creases": 1355,
+   "W": 780,
+   "H": 1688,
+   "meshes": 323,
+   "pairs": [
+    {
+     "a": "world / road (yours)",
+     "b": "world / deck structure",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 39,
+     "area": 7,
+     "crease": 0,
+     "cams": [
+      "subpx"
+     ],
+     "box": [
+      322,
+      956,
+      334,
+      965
+     ],
+     "metres": 18.2,
+     "centre": [
+      329,
+      962
+     ],
+     "at": [
+      -1.61,
+      0.4,
+      -9.5
+     ],
+     "key": 33,
+     "crop": "phone-wedge-s7-f30-pair1.jpg"
+    },
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 258,
+     "area": 0,
+     "crease": 512,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      375,
+      394,
+      637,
+      718
+     ],
+     "metres": 404.7,
+     "centre": [
+      441,
+      418
+     ],
+     "at": [
+      5.75,
+      162.1,
+      -408.2
+     ],
+     "key": 11,
+     "verts": [
+      "799-823×55",
+      "711-735×22",
+      "754-778×14",
+      "799-822×10",
+      "755-779×9"
+     ],
+     "crop": "phone-wedge-s7-f30-pair2.jpg"
+    },
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 163,
+     "area": 0,
+     "crease": 323,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      256,
+      84,
+      302,
+      317
+     ],
+     "metres": 344.7,
+     "centre": [
+      258,
+      100
+     ],
+     "at": [
+      -66.42,
+      254.48,
+      -352.3
+     ],
+     "key": 23,
+     "verts": [
+      "6367-6391×66",
+      "6367-6390×13",
+      "6455-6479×13"
+     ],
+     "crop": "phone-wedge-s7-f30-pair3.jpg"
+    },
+    {
+     "a": "headlight pool",
+     "b": "world / road (yours)",
+     "blended": true,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 50,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      222,
+      1128,
+      616,
+      1143
+     ],
+     "metres": 10.3,
+     "centre": [
+      380,
+      1134
+     ],
+     "at": [
+      -0.28,
+      0.05,
+      -1.6
+     ],
+     "key": 4
+    },
+    {
+     "a": "world / road (yours)",
+     "b": "glow under a bike",
+     "blended": true,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 31,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      326,
+      1137,
+      522,
+      1145
+     ],
+     "metres": 10.2,
+     "centre": [
+      381,
+      1139
+     ],
+     "at": [
+      -0.27,
+      0.05,
+      -1.5
+     ],
+     "key": 3
+    },
+    {
+     "a": "world / city / near towers (grid)",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 19,
+     "area": 0,
+     "crease": 24,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      378,
+      492,
+      399,
+      529
+     ],
+     "metres": 379.1,
+     "centre": [
+      395,
+      529
+     ],
+     "at": [
+      -12.04,
+      106.4,
+      -378.3
+     ],
+     "key": 22
+    },
+    {
+     "a": "world / footbridge / (unnamed BufferGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|farMist|void\")",
+     "b": "world / footbridge / (unnamed BufferGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|farMist|void\")",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 4,
+     "area": 0,
+     "crease": 13,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      384,
+      594,
+      404,
+      600
+     ],
+     "metres": 347.3,
+     "centre": [
+      404,
+      600
+     ],
+     "at": [
+      -6.89,
+      71.43,
+      -344.2
+     ],
+     "key": 21,
+     "verts": [
+      "65-257×1"
+     ]
+    }
+   ],
+   "image": "phone-wedge-s7-f30.jpg"
+  },
+  {
+   "sample": "join-s3",
+   "size": "phone",
+   "frame": 30,
+   "dist": 1328.1333333333725,
+   "score": 2,
+   "total": 216,
+   "area": 0,
+   "creases": 554,
+   "W": 780,
+   "H": 1688,
+   "meshes": 548,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 44,
+     "area": 0,
+     "crease": 77,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      0,
+      272,
+      300,
+      760
+     ],
+     "metres": 338.3,
+     "centre": [
+      0,
+      273
+     ],
+     "at": [
+      -139.01,
+      177,
+      -349.9
+     ],
+     "key": 18,
+     "verts": [
+      "4694-4742×8",
+      "8574-8598×7",
+      "799-822×4",
+      "1254-1270×2",
+      "4695-4742×2"
+     ],
+     "crop": "phone-join-s3-f30-pair1.jpg"
+    },
+    {
+     "a": "world / lamp pool",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 164,
+     "area": 11,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      297,
+      837,
+      394,
+      839
+     ],
+     "metres": 44.2,
+     "centre": [
+      351,
+      837
+     ],
+     "at": [
+      -4.25,
+      0.07,
+      -36.1
+     ],
+     "key": 8,
+     "crop": "phone-join-s3-f30-pair2.jpg"
+    }
+   ],
+   "image": "phone-join-s3-f30.jpg"
+  },
+  {
+   "sample": "join-s3",
+   "size": "phone",
+   "frame": 70,
+   "dist": 1346.8000000000404,
+   "score": 2,
+   "total": 2478,
+   "area": 0,
+   "creases": 652,
+   "W": 780,
+   "H": 1688,
+   "meshes": 610,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 22,
+     "area": 0,
+     "crease": 67,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      272,
+      492,
+      420,
+      769
+     ],
+     "metres": 400.4,
+     "centre": [
+      272,
+      526
+     ],
+     "at": [
+      -45.87,
+      101.44,
+      -404.1
+     ],
+     "key": 15,
+     "verts": [
+      "799-823×11",
+      "9354-9378×3"
+     ],
+     "crop": "phone-join-s3-f70-pair1.jpg"
+    },
+    {
+     "a": "world / lamp pool",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 2439,
+     "area": 1041,
+     "crease": 0,
+     "cams": [
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      174,
+      911,
+      410,
+      957
+     ],
+     "metres": 21.1,
+     "centre": [
+      299,
+      928
+     ],
+     "at": [
+      -4.65,
+      0.06,
+      -12.9
+     ],
+     "key": 30,
+     "crop": "phone-join-s3-f70-pair2.jpg"
+    },
+    {
+     "a": "world / edge wash left",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 9,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "subpx"
+     ],
+     "box": [
+      267,
+      819,
+      275,
+      819
+     ],
+     "metres": 60.1,
+     "centre": [
+      271,
+      819
+     ],
+     "at": [
+      -9.51,
+      -0.11,
+      -52.1
+     ],
+     "key": 40,
+     "crop": "phone-join-s3-f70-pair3.jpg"
+    }
+   ],
+   "image": "phone-join-s3-f70.jpg"
+  },
+  {
+   "sample": "fork-behind-s7",
+   "size": "phone",
+   "frame": 30,
+   "dist": 738.2666666666677,
+   "score": 2,
+   "total": 323,
+   "area": 0,
+   "creases": 989,
+   "W": 780,
+   "H": 1688,
+   "meshes": 293,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 293,
+     "area": 0,
+     "crease": 524,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      333,
+      367,
+      582,
+      676
+     ],
+     "metres": 408.3,
+     "centre": [
+      380,
+      417
+     ],
+     "at": [
+      3.93,
+      150.29,
+      -415.9
+     ],
+     "key": 12,
+     "verts": [
+      "798-822×50",
+      "799-823×33",
+      "711-735×29",
+      "9486-9510×18",
+      "799-822×17"
+     ],
+     "crop": "phone-fork-behind-s7-f30-pair1.jpg"
+    },
+    {
+     "a": "world / city / near towers (fins)",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 19,
+     "area": 0,
+     "crease": 64,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      323,
+      489,
+      341,
+      492
+     ],
+     "metres": 383.4,
+     "centre": [
+      329,
+      490
+     ],
+     "at": [
+      -17.38,
+      111.68,
+      -387.8
+     ],
+     "key": 19,
+     "crop": "phone-fork-behind-s7-f30-pair2.jpg"
+    },
+    {
+     "a": "world / city / near towers (grid)",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 6,
+     "area": 0,
+     "crease": 27,
+     "cams": [
+      "base",
+      "subpx"
+     ],
+     "box": [
+      334,
+      465,
+      348,
+      503
+     ],
+     "metres": 382.7,
+     "centre": [
+      336,
+      503
+     ],
+     "at": [
+      -14.52,
+      106.2,
+      -386.5
+     ],
+     "key": 9,
+     "crop": "phone-fork-behind-s7-f30-pair3.jpg"
+    },
+    {
+     "a": "world / lamp pool",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 5,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      372,
+      789,
+      374,
+      793
+     ],
+     "metres": 92.3,
+     "centre": [
+      374,
+      789
+     ],
+     "at": [
+      -2.1,
+      0.59,
+      -84.4
+     ],
+     "key": 6
+    }
+   ],
+   "image": "phone-fork-behind-s7-f30.jpg"
+  },
+  {
+   "sample": "fork-behind-s7",
+   "size": "phone",
+   "frame": 80,
+   "dist": 761.6000000000025,
+   "score": 2,
+   "total": 185,
+   "area": 0,
+   "creases": 954,
+   "W": 780,
+   "H": 1688,
+   "meshes": 299,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 159,
+     "area": 0,
+     "crease": 498,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      331,
+      354,
+      597,
+      685
+     ],
+     "metres": 387,
+     "centre": [
+      333,
+      426
+     ],
+     "at": [
+      -13.04,
+      138.6,
+      -393.7
+     ],
+     "key": 8,
+     "verts": [
+      "755-779×20",
+      "9486-9510×7",
+      "799-823×5",
+      "711-734×4",
+      "9487-9511×2"
+     ],
+     "crop": "phone-fork-behind-s7-f80-pair1.jpg"
+    },
+    {
+     "a": "world / city / mid towers (sparse)",
+     "b": "world / sky",
+     "blended": true,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 7,
+     "area": 0,
+     "crease": 3,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      304,
+      261,
+      309,
+      293
+     ],
+     "metres": 501.7,
+     "centre": [
+      308,
+      279
+     ],
+     "at": [
+      -29.04,
+      256.19,
+      -520.3
+     ],
+     "key": 18,
+     "crop": "phone-fork-behind-s7-f80-pair2.jpg"
+    },
+    {
+     "a": "world / lamp pool",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 14,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "subpx"
+     ],
+     "box": [
+      363,
+      812,
+      376,
+      813
+     ],
+     "metres": 62.9,
+     "centre": [
+      370,
+      812
+     ],
+     "at": [
+      -2.24,
+      0.19,
+      -54.9
+     ],
+     "key": 31,
+     "crop": "phone-fork-behind-s7-f80-pair3.jpg"
+    }
+   ],
+   "image": "phone-fork-behind-s7-f80.jpg"
+  },
+  {
+   "sample": "level-s5",
+   "size": "phone",
+   "frame": 30,
+   "dist": 1021.066666666686,
+   "score": 2,
+   "total": 2682,
+   "area": 0,
+   "creases": 329,
+   "W": 780,
+   "H": 1688,
+   "meshes": 433,
+   "pairs": [
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 29,
+     "area": 0,
+     "crease": 108,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      482,
+      229,
+      543,
+      314
+     ],
+     "metres": 425.2,
+     "centre": [
+      541,
+      278
+     ],
+     "at": [
+      47.07,
+      219.24,
+      -441.9
+     ],
+     "key": 21,
+     "verts": [
+      "3267-3291×6",
+      "3311-3335×2",
+      "3355-4666×1",
+      "4594-4627×1",
+      "4650-4667×1"
+     ],
+     "crop": "phone-level-s5-f30-pair1.jpg"
+    },
+    {
+     "a": "world / footbridge / (unnamed BufferGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|farMist|void\")",
+     "b": "world / footbridge / (unnamed BufferGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|farMist|void\")",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 16,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      459,
+      84,
+      631,
+      202
+     ],
+     "metres": 24.3,
+     "centre": [
+      513,
+      193
+     ],
+     "at": [
+      -0.85,
+      18.44,
+      -17.9
+     ],
+     "key": 26,
+     "verts": [
+      "857-881×1",
+      "833-857×1",
+      "521-545×1",
+      "305-329×1"
+     ],
+     "crop": "phone-level-s5-f30-pair2.jpg"
+    },
+    {
+     "a": "world / lamp pool",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 2539,
+     "area": 640,
+     "crease": 0,
+     "cams": [
+      "base"
+     ],
+     "box": [
+      710,
+      1231,
+      779,
+      1387
+     ],
+     "metres": 6.5,
+     "centre": [
+      779,
+      1318
+     ],
+     "at": [
+      -0.55,
+      0.05,
+      1.7
+     ],
+     "key": 1,
+     "crop": "phone-level-s5-f30-pair3.jpg"
+    },
+    {
+     "a": "world / lamp pool",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 64,
+     "area": 4,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      502,
+      804,
+      534,
+      807
+     ],
+     "metres": 73.4,
+     "centre": [
+      532,
+      805
+     ],
+     "at": [
+      5.11,
+      0.02,
+      -65.7
+     ],
+     "key": 8
+    },
+    {
+     "a": "world / lamp pool",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 26,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      500,
+      792,
+      527,
+      795
+     ],
+     "metres": 109.6,
+     "centre": [
+      508,
+      792
+     ],
+     "at": [
+      6.3,
+      -0.39,
+      -102.1
+     ],
+     "key": 10
+    }
+   ],
+   "image": "phone-level-s5-f30.jpg"
+  },
+  {
+   "sample": "level-s5",
+   "size": "phone",
+   "frame": 90,
+   "dist": 1049.0666666666878,
+   "score": 2,
+   "total": 410,
+   "area": 0,
+   "creases": 431,
+   "W": 780,
+   "H": 1688,
+   "meshes": 434,
+   "pairs": [
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 33,
+     "area": 0,
+     "crease": 128,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      438,
+      194,
+      507,
+      249
+     ],
+     "metres": 396.6,
+     "centre": [
+      488,
+      223
+     ],
+     "at": [
+      18.2,
+      227.84,
+      -412.7
+     ],
+     "key": 27,
+     "verts": [
+      "3355-3379×3",
+      "4594-4626×2"
+     ],
+     "crop": "phone-level-s5-f90-pair1.jpg"
+    },
+    {
+     "a": "obstacles / (unnamed BufferGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|remap\")",
+     "b": "obstacles / (unnamed BufferGeometry, MeshStandardMaterial)",
+     "blended": true,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 5,
+     "area": 0,
+     "crease": 7,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      527,
+      790,
+      530,
+      793
+     ],
+     "metres": 90,
+     "centre": [
+      530,
+      790
+     ],
+     "at": [
+      6.08,
+      0.69,
+      -82.7
+     ],
+     "key": 12,
+     "crop": "phone-level-s5-f90-pair2.jpg"
+    },
+    {
+     "a": "world / city / near towers (ribbon)",
+     "b": "world / city / near towers (fins)",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 5,
+     "area": 0,
+     "crease": 11,
+     "cams": [
+      "base",
+      "subpx"
+     ],
+     "box": [
+      675,
+      545,
+      692,
+      563
+     ],
+     "metres": 488,
+     "centre": [
+      675,
+      555
+     ],
+     "at": [
+      120.76,
+      107.92,
+      -498.4
+     ],
+     "key": 20,
+     "crop": "phone-level-s5-f90-pair3.jpg"
+    },
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 4,
+     "area": 0,
+     "crease": 17,
+     "cams": [
+      "subpx"
+     ],
+     "box": [
+      733,
+      413,
+      733,
+      417
+     ],
+     "metres": 277.2,
+     "centre": [
+      733,
+      414
+     ],
+     "at": [
+      84.2,
+      104.37,
+      -284.3
+     ],
+     "key": 15
+    },
+    {
+     "a": "world / lamp pool",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 343,
+     "area": 117,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      509,
+      827,
+      599,
+      848
+     ],
+     "metres": 43.4,
+     "centre": [
+      528,
+      835
+     ],
+     "at": [
+      1.3,
+      0.28,
+      -35.6
+     ],
+     "key": 6
+    },
+    {
+     "a": "world / lamp pool",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 15,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      509,
+      801,
+      533,
+      808
+     ],
+     "metres": 74.9,
+     "centre": [
+      511,
+      808
+     ],
+     "at": [
+      3.05,
+      -0.2,
+      -67.3
+     ],
+     "key": 8
+    }
+   ],
+   "image": "phone-level-s5-f90.jpg"
+  },
+  {
+   "sample": "level-s5",
+   "size": "phone",
+   "frame": 150,
+   "dist": 1076.6000000000229,
+   "score": 2,
+   "total": 164,
+   "area": 0,
+   "creases": 366,
+   "W": 780,
+   "H": 1688,
+   "meshes": 440,
+   "pairs": [
+    {
+     "a": "world / city / near towers (ribbon)",
+     "b": "world / city / near towers (fins)",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 25,
+     "area": 0,
+     "crease": 35,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      642,
+      538,
+      651,
+      561
+     ],
+     "metres": 460,
+     "centre": [
+      642,
+      560
+     ],
+     "at": [
+      97.05,
+      99.87,
+      -468.3
+     ],
+     "key": 12,
+     "crop": "phone-level-s5-f150-pair1.jpg"
+    },
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 13,
+     "area": 0,
+     "crease": 27,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      420,
+      198,
+      460,
+      376
+     ],
+     "metres": 384.9,
+     "centre": [
+      460,
+      199
+     ],
+     "at": [
+      5.75,
+      231.13,
+      -400.3
+     ],
+     "key": 18,
+     "verts": [
+      "3311-3335×7",
+      "4595-4627×1"
+     ],
+     "crop": "phone-level-s5-f150-pair2.jpg"
+    },
+    {
+     "a": "world / lamp pool",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 126,
+     "area": 3,
+     "crease": 0,
+     "cams": [
+      "mm"
+     ],
+     "box": [
+      657,
+      953,
+      779,
+      1020
+     ],
+     "metres": 15.5,
+     "centre": [
+      743,
+      991
+     ],
+     "at": [
+      2.06,
+      0.06,
+      -7.5
+     ],
+     "key": 23,
+     "crop": "phone-level-s5-f150-pair3.jpg"
+    }
+   ],
+   "image": "phone-level-s5-f150.jpg"
+  },
+  {
+   "sample": "up-high-s3",
+   "size": "phone",
+   "frame": 30,
+   "dist": 1604.4000000000572,
+   "score": 2,
+   "total": 47,
+   "area": 3,
+   "creases": 814,
+   "W": 780,
+   "H": 1688,
+   "meshes": 539,
+   "pairs": [
+    {
+     "a": "world / city / mid lights",
+     "b": "world / city / mid lights",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 15,
+     "area": 3,
+     "crease": 15,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      347,
+      112,
+      351,
+      116
+     ],
+     "metres": 354.2,
+     "centre": [
+      351,
+      114
+     ],
+     "at": [
+      16.62,
+      234.23,
+      -385.2
+     ],
+     "key": 24,
+     "verts": [
+      "851-898×5",
+      "850-898×3",
+      "851-899×1"
+     ],
+     "crop": "phone-up-high-s3-f30-pair1.jpg"
+    },
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 11,
+     "area": 0,
+     "crease": 107,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      222,
+      20,
+      610,
+      518
+     ],
+     "metres": 99.2,
+     "centre": [
+      609,
+      22
+     ],
+     "at": [
+      35.25,
+      79.37,
+      -101
+     ],
+     "key": 9,
+     "verts": [
+      "15039-15063×6",
+      "15063-15086×2",
+      "15039-15062×1"
+     ],
+     "crop": "phone-up-high-s3-f30-pair2.jpg"
+    },
+    {
+     "a": "obstacles / (unnamed BufferGeometry, MeshStandardMaterial \"r=>{r.uniforms.uRust={value:e},r.uniform\")",
+     "b": "obstacles / (unnamed BufferGeometry, MeshBasicMaterial \"e=>{e.uniforms.uBlinkA=this.blink.a,e.un\")",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 6,
+     "area": 0,
+     "crease": 3,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      195,
+      740,
+      197,
+      743
+     ],
+     "metres": 115.6,
+     "centre": [
+      197,
+      742
+     ],
+     "at": [
+      -13.17,
+      0.34,
+      -108.9
+     ],
+     "key": 8,
+     "crop": "phone-up-high-s3-f30-pair3.jpg"
+    },
+    {
+     "a": "obstacles / (unnamed BufferGeometry, MeshStandardMaterial \"r=>{r.uniforms.uRust={value:e},r.uniform\")",
+     "b": "obstacles / (unnamed BufferGeometry, SpriteMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "blended": true,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 6,
+     "area": 0,
+     "crease": 8,
+     "cams": [
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      222,
+      722,
+      224,
+      724
+     ],
+     "metres": 232.3,
+     "centre": [
+      223,
+      724
+     ],
+     "at": [
+      -22.74,
+      0.02,
+      -227.9
+     ],
+     "key": 13
+    }
+   ],
+   "image": "phone-up-high-s3-f30.jpg"
+  },
+  {
+   "sample": "up-high-s3",
+   "size": "phone",
+   "frame": 120,
+   "dist": 1646.40000000006,
+   "score": 2,
+   "total": 139,
+   "area": 0,
+   "creases": 864,
+   "W": 780,
+   "H": 1688,
+   "meshes": 586,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 21,
+     "area": 0,
+     "crease": 142,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      333,
+      405,
+      335,
+      436
+     ],
+     "metres": 257.7,
+     "centre": [
+      334,
+      417
+     ],
+     "at": [
+      4.42,
+      89.05,
+      -265.1
+     ],
+     "key": 6,
+     "verts": [
+      "11558-11607×6",
+      "11563-11611×2",
+      "11558-11606×1"
+     ],
+     "crop": "phone-up-high-s3-f120-pair1.jpg"
+    },
+    {
+     "a": "world / city / near towers (ribbon)",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 10,
+     "area": 0,
+     "crease": 40,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      249,
+      406,
+      259,
+      544
+     ],
+     "metres": 321.4,
+     "centre": [
+      257,
+      408
+     ],
+     "at": [
+      -23.15,
+      112.97,
+      -335.1
+     ],
+     "key": 27,
+     "crop": "phone-up-high-s3-f120-pair2.jpg"
+    },
+    {
+     "a": "obstacles / (unnamed BufferGeometry, MeshStandardMaterial \"r=>{r.uniforms.uRust={value:e},r.uniform\")",
+     "b": "obstacles / (unnamed BufferGeometry, MeshBasicMaterial \"e=>{e.uniforms.uBlinkA=this.blink.a,e.un\")",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 9,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      171,
+      762,
+      174,
+      766
+     ],
+     "metres": 74.4,
+     "centre": [
+      172,
+      763
+     ],
+     "at": [
+      -10.48,
+      0.63,
+      -66.7
+     ],
+     "key": 7,
+     "crop": "phone-up-high-s3-f120-pair3.jpg"
+    },
+    {
+     "a": "obstacles / (unnamed BufferGeometry, MeshStandardMaterial \"r=>{r.uniforms.uRust={value:e},r.uniform\")",
+     "b": "obstacles / (unnamed BufferGeometry, MeshBasicMaterial \"e=>{e.uniforms.uBlinkA=this.blink.a,e.un\")",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 6,
+     "area": 0,
+     "crease": 4,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      348,
+      761,
+      351,
+      765
+     ],
+     "metres": 77,
+     "centre": [
+      351,
+      765
+     ],
+     "at": [
+      4.62,
+      0.31,
+      -68.3
+     ],
+     "key": 9
+    },
+    {
+     "a": "obstacles / (unnamed BufferGeometry, MeshStandardMaterial \"r=>{r.uniforms.uRust={value:e},r.uniform\")",
+     "b": "obstacles / (unnamed BufferGeometry, SpriteMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "blended": true,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 4,
+     "area": 0,
+     "crease": 15,
+     "cams": [
+      "subpx"
+     ],
+     "box": [
+      242,
+      726,
+      243,
+      727
+     ],
+     "metres": 191.1,
+     "centre": [
+      242,
+      726
+     ],
+     "at": [
+      -16.43,
+      1.32,
+      -185.5
+     ],
+     "key": 21
+    },
+    {
+     "a": "zeta range",
+     "b": "sky",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 73,
+     "area": 34,
+     "crease": 3,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      115,
+      746,
+      132,
+      758
+     ],
+     "metres": 861.2,
+     "centre": [
+      127,
+      750
+     ],
+     "at": [
+      -196.63,
+      -35.63,
+      -870.8
+     ],
+     "key": 10
+    },
+    {
+     "a": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "b": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 4,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "mm"
+     ],
+     "box": [
+      210,
+      730,
+      213,
+      730
+     ],
+     "metres": 188.1,
+     "centre": [
+      212,
+      730
+     ],
+     "at": [
+      -22.51,
+      0.53,
+      -182.7
+     ],
+     "key": 47
+    }
+   ],
+   "image": "phone-up-high-s3-f120.jpg"
+  },
+  {
+   "sample": "drop",
+   "size": "phone",
+   "frame": 150,
+   "dist": 869.8666666666762,
+   "score": 2,
+   "total": 2123,
+   "area": 1,
+   "creases": 1863,
+   "W": 780,
+   "H": 1688,
+   "meshes": 246,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 557,
+     "area": 1,
+     "crease": 468,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      372,
+      262,
+      487,
+      731
+     ],
+     "metres": 280.2,
+     "centre": [
+      454,
+      464
+     ],
+     "at": [
+      9.88,
+      82.73,
+      -286
+     ],
+     "key": 9,
+     "verts": [
+      "798-822×59",
+      "711-735×57",
+      "799-823×38",
+      "755-779×17",
+      "711-734×14"
+     ],
+     "crop": "phone-drop-f150-pair1.jpg"
+    },
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 216,
+     "area": 0,
+     "crease": 349,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      237,
+      81,
+      276,
+      744
+     ],
+     "metres": 239.9,
+     "centre": [
+      246,
+      236
+     ],
+     "at": [
+      -48.8,
+      132.94,
+      -251.2
+     ],
+     "key": 7,
+     "verts": [
+      "6410-6434×4",
+      "6411-6435×4",
+      "6411-6434×2"
+     ],
+     "crop": "phone-drop-f150-pair2.jpg"
+    },
+    {
+     "a": "world / footbridge / (unnamed BufferGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|farMist|void\")",
+     "b": "world / footbridge / (unnamed BufferGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|farMist|void\")",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 15,
+     "area": 0,
+     "crease": 3,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      17,
+      107,
+      710,
+      241
+     ],
+     "metres": 23.1,
+     "centre": [
+      287,
+      139
+     ],
+     "at": [
+      -6.34,
+      20.13,
+      -16
+     ],
+     "key": 19,
+     "verts": [
+      "497-521×1",
+      "61-253×1",
+      "857-881×1",
+      "401-425×1"
+     ],
+     "crop": "phone-drop-f150-pair3.jpg"
+    },
+    {
+     "a": "world / city / near towers (sparse)",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 9,
+     "area": 0,
+     "crease": 59,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      519,
+      567,
+      548,
+      627
+     ],
+     "metres": 403.6,
+     "centre": [
+      538,
+      627
+     ],
+     "at": [
+      54.29,
+      43.02,
+      -406
+     ],
+     "key": 12
+    },
+    {
+     "a": "zeta range",
+     "b": "sky",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 1323,
+     "area": 939,
+     "crease": 134,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      544,
+      732,
+      616,
+      757
+     ],
+     "metres": 861.2,
+     "centre": [
+      612,
+      744
+     ],
+     "at": [
+      191.96,
+      -27.28,
+      -861.8
+     ],
+     "key": 5
+    }
+   ],
+   "image": "phone-drop-f150.jpg"
+  },
+  {
+   "sample": "drop",
+   "size": "phone",
+   "frame": 300,
+   "dist": 940.3333333333475,
+   "score": 2,
+   "total": 1198,
+   "area": 3,
+   "creases": 2285,
+   "W": 780,
+   "H": 1688,
+   "meshes": 244,
+   "pairs": [
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 45,
+     "area": 2,
+     "crease": 410,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      26,
+      87,
+      549,
+      691
+     ],
+     "metres": 152.3,
+     "centre": [
+      47,
+      259
+     ],
+     "at": [
+      -72.84,
+      82.55,
+      -157.9
+     ],
+     "key": 10,
+     "verts": [
+      "6790-6807×5",
+      "6910-6926×5",
+      "6791-6807×2",
+      "3355-3378×1",
+      "2782-2806×1"
+     ],
+     "crop": "phone-drop-f300-pair1.jpg"
+    },
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 605,
+     "area": 1,
+     "crease": 794,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      283,
+      108,
+      428,
+      710
+     ],
+     "metres": 200.3,
+     "centre": [
+      425,
+      614
+     ],
+     "at": [
+      -1.22,
+      20.76,
+      -196.2
+     ],
+     "key": 12,
+     "verts": [
+      "711-735×138",
+      "799-823×56",
+      "798-822×36",
+      "711-734×31",
+      "799-822×7"
+     ],
+     "crop": "phone-drop-f300-pair2.jpg"
+    },
+    {
+     "a": "world / city / near towers (sparse)",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 5,
+     "area": 0,
+     "crease": 36,
+     "cams": [
+      "base",
+      "subpx"
+     ],
+     "box": [
+      528,
+      591,
+      573,
+      615
+     ],
+     "metres": 331.1,
+     "centre": [
+      529,
+      597
+     ],
+     "at": [
+      42.2,
+      36.4,
+      -334.9
+     ],
+     "key": 15,
+     "crop": "phone-drop-f300-pair3.jpg"
+    },
+    {
+     "a": "zeta range",
+     "b": "sky",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 540,
+     "area": 267,
+     "crease": 62,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      67,
+      715,
+      611,
+      732
+     ],
+     "metres": 861.2,
+     "centre": [
+      594,
+      725
+     ],
+     "at": [
+      184.22,
+      -49.36,
+      -863.7
+     ],
+     "key": 11
+    }
+   ],
+   "image": "phone-drop-f300.jpg"
+  },
+  {
+   "sample": "drop",
+   "size": "phone",
+   "frame": 380,
+   "dist": 977.6666666666832,
+   "score": 2,
+   "total": 532,
+   "area": 1,
+   "creases": 1915,
+   "W": 780,
+   "H": 1688,
+   "meshes": 246,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 142,
+     "area": 1,
+     "crease": 698,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      224,
+      91,
+      586,
+      636
+     ],
+     "metres": 170,
+     "centre": [
+      357,
+      377
+     ],
+     "at": [
+      -15.76,
+      66.64,
+      -175.3
+     ],
+     "key": 8,
+     "verts": [
+      "798-822×16",
+      "1255-1271×5",
+      "1254-1271×3",
+      "4695-4743×2",
+      "1134-1151×2"
+     ],
+     "crop": "phone-drop-f380-pair1.jpg"
+    },
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 34,
+     "area": 0,
+     "crease": 193,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      437,
+      245,
+      532,
+      345
+     ],
+     "metres": 438.7,
+     "centre": [
+      478,
+      268
+     ],
+     "at": [
+      29.77,
+      218.39,
+      -486.4
+     ],
+     "key": 17,
+     "verts": [
+      "3311-3335×3",
+      "3355-3379×3",
+      "3267-3291×2",
+      "4531-4546×1",
+      "3355-3378×1"
+     ],
+     "crop": "phone-drop-f380-pair2.jpg"
+    },
+    {
+     "a": "world / city / near towers (ribbon)",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 9,
+     "area": 0,
+     "crease": 9,
+     "cams": [
+      "base",
+      "subpx"
+     ],
+     "box": [
+      583,
+      691,
+      593,
+      692
+     ],
+     "metres": 418.8,
+     "centre": [
+      583,
+      692
+     ],
+     "at": [
+      84.62,
+      -7.1,
+      -417
+     ],
+     "key": 12,
+     "crop": "phone-drop-f380-pair3.jpg"
+    },
+    {
+     "a": "zeta range",
+     "b": "sky",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 340,
+     "area": 183,
+     "crease": 26,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      548,
+      722,
+      617,
+      733
+     ],
+     "metres": 861.2,
+     "centre": [
+      597,
+      729
+     ],
+     "at": [
+      192.48,
+      -61.24,
+      -861.8
+     ],
+     "key": 7
+    }
+   ],
+   "image": "phone-drop-f380.jpg"
+  },
+  {
+   "sample": "drop",
+   "size": "phone",
+   "frame": 430,
+   "dist": 1001.0000000000181,
+   "score": 2,
+   "total": 187,
+   "area": 2,
+   "creases": 1260,
+   "W": 780,
+   "H": 1688,
+   "meshes": 244,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 44,
+     "area": 2,
+     "crease": 299,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      197,
+      0,
+      681,
+      569
+     ],
+     "metres": 144.3,
+     "centre": [
+      681,
+      455
+     ],
+     "at": [
+      44.96,
+      43.63,
+      -145.9
+     ],
+     "key": 10,
+     "verts": [
+      "11587-11610×4",
+      "1135-1151×3",
+      "455-478×3",
+      "1014-1030×2",
+      "11587-11611×2"
+     ],
+     "crop": "phone-drop-f430-pair1.jpg"
+    },
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 7,
+     "area": 0,
+     "crease": 53,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      448,
+      220,
+      508,
+      322
+     ],
+     "metres": 418.3,
+     "centre": [
+      508,
+      318
+     ],
+     "at": [
+      45.02,
+      181.91,
+      -458.9
+     ],
+     "key": 5,
+     "verts": [
+      "3355-3379×2",
+      "3311-3335×2",
+      "3355-3378×1",
+      "3267-3291×1"
+     ],
+     "crop": "phone-drop-f430-pair2.jpg"
+    },
+    {
+     "a": "world / footbridge / (unnamed BufferGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|farMist|void\")",
+     "b": "world / footbridge / (unnamed BufferGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|farMist|void\")",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 7,
+     "area": 0,
+     "crease": 1,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      263,
+      409,
+      498,
+      467
+     ],
+     "metres": 44.6,
+     "centre": [
+      465,
+      460
+     ],
+     "at": [
+      -0.24,
+      18.42,
+      -36.3
+     ],
+     "key": 19,
+     "verts": [
+      "401-425×1"
+     ],
+     "crop": "phone-drop-f430-pair3.jpg"
+    },
+    {
+     "a": "zeta range",
+     "b": "sky",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 127,
+     "area": 22,
+     "crease": 49,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      550,
+      732,
+      615,
+      735
+     ],
+     "metres": 861.2,
+     "centre": [
+      583,
+      732
+     ],
+     "at": [
+      179.9,
+      -68.2,
+      -860
+     ],
+     "key": 8
+    }
+   ],
+   "image": "phone-drop-f430.jpg"
+  },
+  {
+   "sample": "drop",
+   "size": "phone",
+   "frame": 480,
+   "dist": 1024.3333333333528,
+   "score": 2,
+   "total": 433,
+   "area": 5,
+   "creases": 1023,
+   "W": 780,
+   "H": 1688,
+   "meshes": 245,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 65,
+     "area": 5,
+     "crease": 215,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      190,
+      82,
+      665,
+      441
+     ],
+     "metres": 128.9,
+     "centre": [
+      209,
+      414
+     ],
+     "at": [
+      -33.98,
+      45.7,
+      -128.7
+     ],
+     "key": 16,
+     "verts": [
+      "1015-1031×3",
+      "1134-1151×3",
+      "1014-1031×2",
+      "5519-5543×2",
+      "1135-1150×2"
+     ],
+     "crop": "phone-drop-f480-pair1.jpg"
+    },
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 66,
+     "area": 0,
+     "crease": 120,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      367,
+      193,
+      471,
+      333
+     ],
+     "metres": 393.1,
+     "centre": [
+      467,
+      258
+     ],
+     "at": [
+      27.04,
+      199.63,
+      -434.5
+     ],
+     "key": 20,
+     "verts": [
+      "3355-3379×14",
+      "3267-3291×4",
+      "3355-3378×2",
+      "3267-3290×2",
+      "4410-4426×1"
+     ],
+     "crop": "phone-drop-f480-pair2.jpg"
+    },
+    {
+     "a": "world / deck structure",
+     "b": "world / road (side)",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 36,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      353,
+      822,
+      366,
+      832
+     ],
+     "metres": 36.8,
+     "centre": [
+      358,
+      822
+     ],
+     "at": [
+      -4.86,
+      0.21,
+      -24.4
+     ],
+     "key": 5,
+     "crop": "phone-drop-f480-pair3.jpg"
+    },
+    {
+     "a": "world / footbridge / (unnamed BufferGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|farMist|void\")",
+     "b": "world / footbridge / (unnamed BufferGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|farMist|void\")",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 12,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      203,
+      146,
+      760,
+      273
+     ],
+     "metres": 22.7,
+     "centre": [
+      552,
+      224
+     ],
+     "at": [
+      1.08,
+      19.35,
+      -14.4
+     ],
+     "key": 24,
+     "verts": [
+      "449-473×1",
+      "305-329×1",
+      "809-833×1",
+      "257-281×1",
+      "329-353×1"
+     ]
+    },
+    {
+     "a": "zeta range",
+     "b": "sky",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 230,
+     "area": 127,
+     "crease": 11,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      538,
+      737,
+      583,
+      743
+     ],
+     "metres": 861.2,
+     "centre": [
+      549,
+      739
+     ],
+     "at": [
+      156.36,
+      -70.4,
+      -855.2
+     ],
+     "key": 11
+    },
+    {
+     "a": "world / lamp pool",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 17,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      517,
+      769,
+      523,
+      775
+     ],
+     "metres": 210.9,
+     "centre": [
+      518,
+      770
+     ],
+     "at": [
+      28.02,
+      -19.69,
+      -198.8
+     ],
+     "key": 7
+    }
+   ],
+   "image": "phone-drop-f480.jpg"
+  },
+  {
+   "sample": "bridge-suspension",
+   "size": "phone",
+   "frame": 120,
+   "dist": 555.7999999999892,
+   "score": 2,
+   "total": 152,
+   "area": 0,
+   "creases": 385,
+   "W": 780,
+   "H": 1688,
+   "meshes": 268,
+   "pairs": [
+    {
+     "a": "world / river / suspension bridge structure",
+     "b": "world / river / suspension bridge lights",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 73,
+     "area": 0,
+     "crease": 207,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      383,
+      464,
+      524,
+      646
+     ],
+     "metres": 416.1,
+     "centre": [
+      522,
+      465
+     ],
+     "at": [
+      49.11,
+      132.7,
+      -422.8
+     ],
+     "key": 11,
+     "crop": "phone-bridge-suspension-f120-pair1.jpg"
+    },
+    {
+     "a": "world / river / quay walls",
+     "b": "world / river / quay lights",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 30,
+     "area": 0,
+     "crease": 51,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      0,
+      732,
+      570,
+      732
+     ],
+     "metres": 500.8,
+     "centre": [
+      412,
+      732
+     ],
+     "at": [
+      1.16,
+      16.87,
+      -496.3
+     ],
+     "key": 12,
+     "crop": "phone-bridge-suspension-f120-pair2.jpg"
+    },
+    {
+     "a": "world / river / suspension bridge structure",
+     "b": "world / river / suspension bridge structure",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 11,
+     "area": 0,
+     "crease": 34,
+     "cams": [
+      "base",
+      "mm"
+     ],
+     "box": [
+      440,
+      568,
+      528,
+      605
+     ],
+     "metres": 430.2,
+     "centre": [
+      442,
+      569
+     ],
+     "at": [
+      14.23,
+      89.53,
+      -432.3
+     ],
+     "key": 14,
+     "verts": [
+      "1873-2097×2",
+      "7905-7949×1"
+     ],
+     "crop": "phone-bridge-suspension-f120-pair3.jpg"
+    },
+    {
+     "a": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "b": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 37,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      357,
+      801,
+      418,
+      804
+     ],
+     "metres": 73.3,
+     "centre": [
+      373,
+      804
+     ],
+     "at": [
+      -5.43,
+      0.21,
+      -65.3
+     ],
+     "key": 7
+    }
+   ],
+   "image": "phone-bridge-suspension-f120.jpg"
+  },
+  {
+   "sample": "bridge-suspension",
+   "size": "phone",
+   "frame": 260,
+   "dist": 621.5999999999934,
+   "score": 1,
+   "total": 46633,
+   "area": 0,
+   "creases": 323,
+   "W": 780,
+   "H": 1688,
+   "meshes": 284,
+   "pairs": [
+    {
+     "a": "world / river / suspension bridge structure",
+     "b": "world / river / suspension bridge lights",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 105,
+     "area": 0,
+     "crease": 178,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      420,
+      526,
+      521,
+      689
+     ],
+     "metres": 336.8,
+     "centre": [
+      501,
+      685
+     ],
+     "at": [
+      23.31,
+      41.71,
+      -334.2
+     ],
+     "key": 11,
+     "crop": "phone-bridge-suspension-f260-pair1.jpg"
+    },
+    {
+     "a": "world / river / suspension bridge structure",
+     "b": "world / river / suspension bridge structure",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 13,
+     "area": 0,
+     "crease": 38,
+     "cams": [
+      "base",
+      "subpx"
+     ],
+     "box": [
+      518,
+      579,
+      523,
+      586
+     ],
+     "metres": 365.7,
+     "centre": [
+      522,
+      580
+     ],
+     "at": [
+      34.24,
+      89.48,
+      -367.1
+     ],
+     "key": 10,
+     "verts": [
+      "1969-2157×10"
+     ],
+     "crop": "phone-bridge-suspension-f260-pair2.jpg"
+    },
+    {
+     "a": "world / river / quay walls",
+     "b": "world / river / quay lights",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 6,
+     "area": 0,
+     "crease": 64,
+     "cams": [
+      "subpx"
+     ],
+     "box": [
+      738,
+      760,
+      765,
+      760
+     ],
+     "metres": 428.3,
+     "centre": [
+      757,
+      760
+     ],
+     "at": [
+      157.57,
+      14.89,
+      -431.3
+     ],
+     "key": 9,
+     "crop": "phone-bridge-suspension-f260-pair3.jpg"
+    },
+    {
+     "a": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "b": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 20176,
+     "area": 19200,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      258,
+      878,
+      451,
+      1071
+     ],
+     "metres": 8.5,
+     "centre": [
+      302,
+      1051
+     ],
+     "at": [
+      -3.52,
+      0.74,
+      -0.4
+     ],
+     "key": 2
+    },
+    {
+     "a": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "b": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 20150,
+     "area": 19380,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      324,
+      712,
+      385,
+      1036
+     ],
+     "metres": 8.5,
+     "centre": [
+      340,
+      1003
+     ],
+     "at": [
+      -3.14,
+      1.23,
+      -0.4
+     ],
+     "key": 3
+    },
+    {
+     "a": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "b": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 4103,
+     "area": 3638,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      498,
+      868,
+      516,
+      1083
+     ],
+     "metres": 9.6,
+     "centre": [
+      503,
+      977
+     ],
+     "at": [
+      -1.45,
+      1.24,
+      -1.6
+     ],
+     "key": 1
+    },
+    {
+     "a": "world / lamp pool",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 1210,
+     "area": 549,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm"
+     ],
+     "box": [
+      583,
+      942,
+      779,
+      961
+     ],
+     "metres": 17,
+     "centre": [
+      617,
+      952
+     ],
+     "at": [
+      1.39,
+      0.06,
+      -9.1
+     ],
+     "key": 5
+    },
+    {
+     "a": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "b": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 870,
+     "area": 756,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      400,
+      803,
+      429,
+      831
+     ],
+     "metres": 9.5,
+     "centre": [
+      415,
+      817
+     ],
+     "at": [
+      -2.43,
+      3.02,
+      -1.6
+     ],
+     "key": 6
+    }
+   ],
+   "image": "phone-bridge-suspension-f260.jpg"
+  },
+  {
+   "sample": "bridge-suspension",
+   "size": "phone",
+   "frame": 380,
+   "dist": 638.5149139689238,
+   "score": 1,
+   "total": 37509,
+   "area": 0,
+   "creases": 2556,
+   "W": 780,
+   "H": 1688,
+   "meshes": 318,
+   "pairs": [
+    {
+     "a": "world / river / quay walls",
+     "b": "world / river / quay lights",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 64,
+     "area": 0,
+     "crease": 146,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      415,
+      543,
+      779,
+      579
+     ],
+     "metres": 650.3,
+     "centre": [
+      581,
+      563
+     ],
+     "at": [
+      -469.66,
+      38.58,
+      -454.8
+     ],
+     "key": 9,
+     "crop": "phone-bridge-suspension-f380-pair1.jpg"
+    },
+    {
+     "a": "world / lamp pool",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 22191,
+     "area": 5522,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm"
+     ],
+     "box": [
+      178,
+      972,
+      777,
+      1281
+     ],
+     "metres": 8.6,
+     "centre": [
+      618,
+      1134
+     ],
+     "at": [
+      3.76,
+      0.04,
+      8.3
+     ],
+     "key": 1,
+     "crop": "phone-bridge-suspension-f380-pair2.jpg"
+    },
+    {
+     "a": "zeta range",
+     "b": "sky",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 15253,
+     "area": 12919,
+     "crease": 1827,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      35,
+      187,
+      779,
+      578
+     ],
+     "metres": 861.2,
+     "centre": [
+      182,
+      564
+     ],
+     "at": [
+      -779.3,
+      49.28,
+      -396.9
+     ],
+     "key": 10,
+     "crop": "phone-bridge-suspension-f380-pair3.jpg"
+    }
+   ],
+   "image": "phone-bridge-suspension-f380.jpg"
+  },
+  {
+   "sample": "bridge-suspension",
+   "size": "phone",
+   "frame": 520,
+   "dist": 666.500942373527,
+   "score": 2,
+   "total": 284,
+   "area": 0,
+   "creases": 753,
+   "W": 780,
+   "H": 1688,
+   "meshes": 323,
+   "pairs": [
+    {
+     "a": "world / river / suspension bridge structure",
+     "b": "world / river / suspension bridge lights",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 213,
+     "area": 0,
+     "crease": 491,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      471,
+      163,
+      740,
+      607
+     ],
+     "metres": 143.8,
+     "centre": [
+      662,
+      457
+     ],
+     "at": [
+      11.23,
+      41.74,
+      -147
+     ],
+     "key": 13,
+     "crop": "phone-bridge-suspension-f520-pair1.jpg"
+    },
+    {
+     "a": "world / river / quay walls",
+     "b": "world / river / quay lights",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 58,
+     "area": 0,
+     "crease": 110,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      46,
+      681,
+      771,
+      692
+     ],
+     "metres": 422.2,
+     "centre": [
+      55,
+      681
+     ],
+     "at": [
+      -224.7,
+      16.5,
+      -383.8
+     ],
+     "key": 14,
+     "crop": "phone-bridge-suspension-f520-pair2.jpg"
+    },
+    {
+     "a": "obstacles / (unnamed BufferGeometry, MeshStandardMaterial \"r=>{r.uniforms.uRust={value:e},r.uniform\")",
+     "b": "obstacles / (unnamed BufferGeometry, MeshBasicMaterial \"e=>{e.uniforms.uBlinkA=this.blink.a,e.un\")",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 6,
+     "area": 0,
+     "crease": 3,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      541,
+      729,
+      543,
+      732
+     ],
+     "metres": 132.5,
+     "centre": [
+      542,
+      729
+     ],
+     "at": [
+      -4.61,
+      1.87,
+      -126.8
+     ],
+     "key": 10,
+     "crop": "phone-bridge-suspension-f520-pair3.jpg"
+    }
+   ],
+   "image": "phone-bridge-suspension-f520.jpg"
+  },
+  {
+   "sample": "bridge-truss",
+   "size": "phone",
+   "frame": 120,
+   "dist": 555.7999999999892,
+   "score": 2,
+   "total": 104,
+   "area": 0,
+   "creases": 107,
+   "W": 780,
+   "H": 1688,
+   "meshes": 268,
+   "pairs": [
+    {
+     "a": "world / river / quay walls",
+     "b": "world / river / quay lights",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 58,
+     "area": 0,
+     "crease": 50,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      11,
+      732,
+      584,
+      732
+     ],
+     "metres": 504.4,
+     "centre": [
+      12,
+      732
+     ],
+     "at": [
+      -215.59,
+      16.96,
+      -495.9
+     ],
+     "key": 13,
+     "crop": "phone-bridge-truss-f120-pair1.jpg"
+    },
+    {
+     "a": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "b": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 42,
+     "area": 9,
+     "crease": 0,
+     "cams": [
+      "subpx"
+     ],
+     "box": [
+      402,
+      803,
+      421,
+      805
+     ],
+     "metres": 72,
+     "centre": [
+      412,
+      804
+     ],
+     "at": [
+      -2.61,
+      0.28,
+      -64
+     ],
+     "key": 20,
+     "crop": "phone-bridge-truss-f120-pair2.jpg"
+    }
+   ],
+   "image": "phone-bridge-truss-f120.jpg"
+  },
+  {
+   "sample": "bridge-truss",
+   "size": "phone",
+   "frame": 260,
+   "dist": 621.5999999999934,
+   "score": 1,
+   "total": 46563,
+   "area": 0,
+   "creases": 81,
+   "W": 780,
+   "H": 1688,
+   "meshes": 284,
+   "pairs": [
+    {
+     "a": "world / river / quay walls",
+     "b": "world / river / quay lights",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 15,
+     "area": 0,
+     "crease": 29,
+     "cams": [
+      "subpx"
+     ],
+     "box": [
+      668,
+      760,
+      774,
+      760
+     ],
+     "metres": 428.4,
+     "centre": [
+      756,
+      760
+     ],
+     "at": [
+      157.11,
+      14.89,
+      -431.4
+     ],
+     "key": 8,
+     "crop": "phone-bridge-truss-f260-pair1.jpg"
+    },
+    {
+     "a": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "b": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 20176,
+     "area": 19200,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      258,
+      878,
+      451,
+      1071
+     ],
+     "metres": 8.5,
+     "centre": [
+      302,
+      1051
+     ],
+     "at": [
+      -3.52,
+      0.74,
+      -0.4
+     ],
+     "key": 2,
+     "crop": "phone-bridge-truss-f260-pair2.jpg"
+    },
+    {
+     "a": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "b": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 20150,
+     "area": 19380,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      324,
+      712,
+      385,
+      1036
+     ],
+     "metres": 8.5,
+     "centre": [
+      340,
+      1003
+     ],
+     "at": [
+      -3.14,
+      1.23,
+      -0.4
+     ],
+     "key": 3,
+     "crop": "phone-bridge-truss-f260-pair3.jpg"
+    },
+    {
+     "a": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "b": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 4103,
+     "area": 3638,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      498,
+      868,
+      516,
+      1083
+     ],
+     "metres": 9.6,
+     "centre": [
+      503,
+      977
+     ],
+     "at": [
+      -1.45,
+      1.24,
+      -1.6
+     ],
+     "key": 1
+    },
+    {
+     "a": "world / lamp pool",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 1249,
+     "area": 614,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm"
+     ],
+     "box": [
+      583,
+      942,
+      779,
+      963
+     ],
+     "metres": 17,
+     "centre": [
+      654,
+      952
+     ],
+     "at": [
+      2.12,
+      0.06,
+      -9.1
+     ],
+     "key": 5
+    },
+    {
+     "a": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "b": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 870,
+     "area": 756,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      400,
+      803,
+      429,
+      831
+     ],
+     "metres": 9.5,
+     "centre": [
+      415,
+      817
+     ],
+     "at": [
+      -2.43,
+      3.02,
+      -1.6
+     ],
+     "key": 6
+    }
+   ],
+   "image": "phone-bridge-truss-f260.jpg"
+  },
+  {
+   "sample": "bridge-truss",
+   "size": "phone",
+   "frame": 380,
+   "dist": 638.5149139689238,
+   "score": 1,
+   "total": 47437,
+   "area": 0,
+   "creases": 2764,
+   "W": 780,
+   "H": 1688,
+   "meshes": 318,
+   "pairs": [
+    {
+     "a": "world / river / quay walls",
+     "b": "world / river / quay lights",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 66,
+     "area": 0,
+     "crease": 134,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      407,
+      542,
+      779,
+      579
+     ],
+     "metres": 631.9,
+     "centre": [
+      492,
+      553
+     ],
+     "at": [
+      -481.99,
+      42.29,
+      -407.6
+     ],
+     "key": 7,
+     "crop": "phone-bridge-truss-f380-pair1.jpg"
+    },
+    {
+     "a": "world / lamp pool",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 32165,
+     "area": 9637,
+     "crease": 0,
+     "cams": [
+      "mm"
+     ],
+     "box": [
+      182,
+      972,
+      779,
+      1282
+     ],
+     "metres": 7.9,
+     "centre": [
+      553,
+      1176
+     ],
+     "at": [
+      4.02,
+      0.05,
+      9.1
+     ],
+     "key": 12,
+     "crop": "phone-bridge-truss-f380-pair2.jpg"
+    },
+    {
+     "a": "zeta range",
+     "b": "sky",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 15204,
+     "area": 12831,
+     "crease": 1938,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      35,
+      187,
+      779,
+      578
+     ],
+     "metres": 861.2,
+     "centre": [
+      206,
+      564
+     ],
+     "at": [
+      -770.02,
+      49.28,
+      -409.5
+     ],
+     "key": 8,
+     "crop": "phone-bridge-truss-f380-pair3.jpg"
+    }
+   ],
+   "image": "phone-bridge-truss-f380.jpg"
+  },
+  {
+   "sample": "bridge-truss",
+   "size": "phone",
+   "frame": 520,
+   "dist": 666.500942373527,
+   "score": 2,
+   "total": 69,
+   "area": 0,
+   "creases": 215,
+   "W": 780,
+   "H": 1688,
+   "meshes": 323,
+   "pairs": [
+    {
+     "a": "world / river / quay walls",
+     "b": "world / river / quay lights",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 58,
+     "area": 0,
+     "crease": 116,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      46,
+      681,
+      762,
+      692
+     ],
+     "metres": 422.2,
+     "centre": [
+      46,
+      681
+     ],
+     "at": [
+      -228.55,
+      16.48,
+      -383.1
+     ],
+     "key": 14,
+     "crop": "phone-bridge-truss-f520-pair1.jpg"
+    },
+    {
+     "a": "obstacles / (unnamed BufferGeometry, MeshStandardMaterial \"r=>{r.uniforms.uRust={value:e},r.uniform\")",
+     "b": "obstacles / (unnamed BufferGeometry, MeshBasicMaterial \"e=>{e.uniforms.uBlinkA=this.blink.a,e.un\")",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 6,
+     "area": 0,
+     "crease": 3,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      541,
+      729,
+      543,
+      732
+     ],
+     "metres": 132.5,
+     "centre": [
+      542,
+      729
+     ],
+     "at": [
+      -4.61,
+      1.87,
+      -126.8
+     ],
+     "key": 10,
+     "crop": "phone-bridge-truss-f520-pair2.jpg"
+    }
+   ],
+   "image": "phone-bridge-truss-f520.jpg"
+  },
+  {
+   "sample": "wall-mixed",
+   "size": "phone",
+   "frame": 90,
+   "dist": 342.0666666666626,
+   "score": 2,
+   "total": 664,
+   "area": 5,
+   "creases": 1839,
+   "W": 780,
+   "H": 1688,
+   "meshes": 380,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 584,
+     "area": 5,
+     "crease": 956,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      214,
+      49,
+      751,
+      691
+     ],
+     "metres": 207,
+     "centre": [
+      271,
+      212
+     ],
+     "at": [
+      -33.2,
+      123.5,
+      -210.5
+     ],
+     "key": 18,
+     "verts": [
+      "799-823×79",
+      "798-822×76",
+      "799-822×14",
+      "798-823×10",
+      "14843-14891×6"
+     ],
+     "crop": "phone-wall-mixed-f90-pair1.jpg"
+    },
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 55,
+     "area": 0,
+     "crease": 161,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      382,
+      227,
+      482,
+      525
+     ],
+     "metres": 468.1,
+     "centre": [
+      465,
+      451
+     ],
+     "at": [
+      25.76,
+      155.56,
+      -476.9
+     ],
+     "key": 26,
+     "verts": [
+      "3355-3379×5",
+      "3311-3335×4",
+      "3354-3378×2",
+      "4170-4186×1",
+      "3355-3378×1"
+     ],
+     "crop": "phone-wall-mixed-f90-pair2.jpg"
+    },
+    {
+     "a": "obstacles / (unnamed BufferGeometry, MeshStandardMaterial \"r=>{r.uniforms.uRust={value:e},r.uniform\")",
+     "b": "obstacles / (unnamed BufferGeometry, MeshBasicMaterial \"e=>{e.uniforms.uBlinkA=this.blink.a,e.un\")",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 8,
+     "area": 0,
+     "crease": 2,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      409,
+      773,
+      416,
+      774
+     ],
+     "metres": 115.9,
+     "centre": [
+      410,
+      774
+     ],
+     "at": [
+      -2.6,
+      1.7,
+      -108.2
+     ],
+     "key": 15,
+     "crop": "phone-wall-mixed-f90-pair3.jpg"
+    },
+    {
+     "a": "world / city / near towers (sparse)",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 4,
+     "area": 0,
+     "crease": 123,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      477,
+      530,
+      484,
+      573
+     ],
+     "metres": 335.2,
+     "centre": [
+      477,
+      531
+     ],
+     "at": [
+      21.94,
+      84.02,
+      -336.7
+     ],
+     "key": 24
+    },
+    {
+     "a": "world / footbridge / (unnamed BufferGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|farMist|void\")",
+     "b": "world / footbridge / (unnamed BufferGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|farMist|void\")",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 4,
+     "area": 0,
+     "crease": 1,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      415,
+      480,
+      511,
+      509
+     ],
+     "metres": 47.9,
+     "centre": [
+      427,
+      500
+     ],
+     "at": [
+      -1.98,
+      16.94,
+      -41.3
+     ],
+     "key": 27,
+     "verts": [
+      "857-881×1",
+      "809-833×1"
+     ]
+    }
+   ],
+   "image": "phone-wall-mixed-f90.jpg"
+  },
+  {
+   "sample": "wall-mixed",
+   "size": "phone",
+   "frame": 170,
+   "dist": 378.9333333333272,
+   "score": 2,
+   "total": 534,
+   "area": 28,
+   "creases": 1742,
+   "W": 780,
+   "H": 1688,
+   "meshes": 388,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 189,
+     "area": 28,
+     "crease": 569,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      94,
+      1,
+      523,
+      667
+     ],
+     "metres": 169.3,
+     "centre": [
+      97,
+      386
+     ],
+     "at": [
+      -58.76,
+      70.7,
+      -167.3
+     ],
+     "key": 20,
+     "verts": [
+      "711-735×27",
+      "8670-8686×12",
+      "711-734×9",
+      "1255-1270×6",
+      "1255-1271×5"
+     ],
+     "crop": "phone-wall-mixed-f170-pair1.jpg"
+    },
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 274,
+     "area": 0,
+     "crease": 332,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      332,
+      183,
+      432,
+      510
+     ],
+     "metres": 426.3,
+     "centre": [
+      411,
+      205
+     ],
+     "at": [
+      -0.7,
+      253.98,
+      -443.2
+     ],
+     "key": 28,
+     "verts": [
+      "3355-3379×119",
+      "3311-3335×19",
+      "3267-3291×6",
+      "4651-4667×2",
+      "3354-3379×1"
+     ],
+     "crop": "phone-wall-mixed-f170-pair2.jpg"
+    },
+    {
+     "a": "obstacles / (unnamed BufferGeometry, MeshStandardMaterial \"r=>{r.uniforms.uRust={value:e},r.uniform\")",
+     "b": "obstacles / (unnamed BufferGeometry, MeshBasicMaterial \"e=>{e.uniforms.uBlinkA=this.blink.a,e.un\")",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 9,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      374,
+      785,
+      378,
+      786
+     ],
+     "metres": 78.7,
+     "centre": [
+      378,
+      785
+     ],
+     "at": [
+      -5.27,
+      1.59,
+      -70.8
+     ],
+     "key": 17,
+     "crop": "phone-wall-mixed-f170-pair3.jpg"
+    },
+    {
+     "a": "world / city / near towers (grid)",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 6,
+     "area": 0,
+     "crease": 284,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      517,
+      577,
+      565,
+      693
+     ],
+     "metres": 445.5,
+     "centre": [
+      539,
+      578
+     ],
+     "at": [
+      60.49,
+      88.73,
+      -448.3
+     ],
+     "key": 24
+    },
+    {
+     "a": "world / city / mid lights",
+     "b": "world / city / mid lights",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 5,
+     "area": 0,
+     "crease": 5,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      333,
+      172,
+      334,
+      175
+     ],
+     "metres": 360.2,
+     "centre": [
+      333,
+      172
+     ],
+     "at": [
+      -31.04,
+      227.85,
+      -373.9
+     ],
+     "key": 33,
+     "verts": [
+      "218-267×3"
+     ]
+    },
+    {
+     "a": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "b": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 20,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "subpx"
+     ],
+     "box": [
+      341,
+      802,
+      381,
+      803
+     ],
+     "metres": 77.5,
+     "centre": [
+      372,
+      802
+     ],
+     "at": [
+      -5.73,
+      0.23,
+      -69.4
+     ],
+     "key": 42
+    },
+    {
+     "a": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "b": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 10,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      390,
+      801,
+      396,
+      802
+     ],
+     "metres": 77.5,
+     "centre": [
+      392,
+      802
+     ],
+     "at": [
+      -4.08,
+      0.23,
+      -69.4
+     ],
+     "key": 12
+    },
+    {
+     "a": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "b": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 9,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "subpx"
+     ],
+     "box": [
+      382,
+      802,
+      390,
+      802
+     ],
+     "metres": 77.5,
+     "centre": [
+      386,
+      802
+     ],
+     "at": [
+      -4.58,
+      0.23,
+      -69.4
+     ],
+     "key": 43
+    },
+    {
+     "a": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "b": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 6,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      411,
+      803,
+      415,
+      805
+     ],
+     "metres": 75.9,
+     "centre": [
+      412,
+      803
+     ],
+     "at": [
+      -2.44,
+      0.22,
+      -67.9
+     ],
+     "key": 10
+    }
+   ],
+   "image": "phone-wall-mixed-f170.jpg"
+  },
+  {
+   "sample": "ramp",
+   "size": "phone",
+   "frame": 60,
+   "dist": 328.0666666666634,
+   "score": 2,
+   "total": 1185,
+   "area": 50,
+   "creases": 2266,
+   "W": 780,
+   "H": 1688,
+   "meshes": 346,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 1109,
+     "area": 50,
+     "crease": 1122,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      244,
+      92,
+      722,
+      775
+     ],
+     "metres": 226.6,
+     "centre": [
+      374,
+      159
+     ],
+     "at": [
+      -11.02,
+      147.46,
+      -232.9
+     ],
+     "key": 8,
+     "verts": [
+      "798-822×316",
+      "799-823×116",
+      "798-823×38",
+      "799-822×32",
+      "711-735×18"
+     ],
+     "crop": "phone-ramp-f60-pair1.jpg"
+    },
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 53,
+     "area": 0,
+     "crease": 107,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      235,
+      241,
+      496,
+      543
+     ],
+     "metres": 473.1,
+     "centre": [
+      471,
+      249
+     ],
+     "at": [
+      29.27,
+      258.46,
+      -491.8
+     ],
+     "key": 22,
+     "verts": [
+      "3355-3379×11",
+      "903-926×8",
+      "3310-3334×2",
+      "3311-3335×2",
+      "3267-3291×2"
+     ],
+     "crop": "phone-ramp-f60-pair2.jpg"
+    },
+    {
+     "a": "obstacles / (unnamed BufferGeometry, MeshStandardMaterial \"r=>{r.uniforms.uRust={value:e},r.uniform\")",
+     "b": "obstacles / (unnamed BufferGeometry, MeshBasicMaterial \"e=>{e.uniforms.uBlinkA=this.blink.a,e.un\")",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 4,
+     "area": 0,
+     "crease": 2,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      378,
+      799,
+      380,
+      802
+     ],
+     "metres": 70.4,
+     "centre": [
+      380,
+      802
+     ],
+     "at": [
+      -4.95,
+      0.45,
+      -62.4
+     ],
+     "key": 6,
+     "crop": "phone-ramp-f60-pair3.jpg"
+    },
+    {
+     "a": "world / edge wash right",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 7,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm"
+     ],
+     "box": [
+      526,
+      767,
+      542,
+      767
+     ],
+     "metres": 196.5,
+     "centre": [
+      542,
+      767
+     ],
+     "at": [
+      25.48,
+      1.52,
+      -189.7
+     ],
+     "key": 10
+    }
+   ],
+   "image": "phone-ramp-f60.jpg"
+  },
+  {
+   "sample": "ramp",
+   "size": "phone",
+   "frame": 150,
+   "dist": 369.5999999999944,
+   "score": 2,
+   "total": 3279,
+   "area": 8,
+   "creases": 1686,
+   "W": 780,
+   "H": 1688,
+   "meshes": 392,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 224,
+     "area": 8,
+     "crease": 539,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      161,
+      1,
+      532,
+      652
+     ],
+     "metres": 178.7,
+     "centre": [
+      216,
+      42
+     ],
+     "at": [
+      -39.16,
+      139.62,
+      -183.5
+     ],
+     "key": 20,
+     "verts": [
+      "711-735×80",
+      "711-734×23",
+      "463-486×7",
+      "1254-1270×5",
+      "1255-1270×5"
+     ],
+     "crop": "phone-ramp-f150-pair1.jpg"
+    },
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 195,
+     "area": 0,
+     "crease": 364,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      382,
+      195,
+      447,
+      509
+     ],
+     "metres": 446.1,
+     "centre": [
+      445,
+      441
+     ],
+     "at": [
+      15.98,
+      153.57,
+      -454.2
+     ],
+     "key": 27,
+     "verts": [
+      "3355-3379×32",
+      "3311-3335×23",
+      "3310-3334×8",
+      "3311-3334×7",
+      "3267-3291×3"
+     ],
+     "crop": "phone-ramp-f150-pair2.jpg"
+    },
+    {
+     "a": "world / footbridge / (unnamed BufferGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|farMist|void\")",
+     "b": "world / footbridge / (unnamed BufferGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|farMist|void\")",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 29,
+     "area": 0,
+     "crease": 3,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      139,
+      18,
+      770,
+      168
+     ],
+     "metres": 19.8,
+     "centre": [
+      633,
+      79
+     ],
+     "at": [
+      1.8,
+      18.16,
+      -13.3
+     ],
+     "key": 34,
+     "verts": [
+      "473-497×2",
+      "401-425×2",
+      "857-881×1",
+      "833-857×1",
+      "449-473×1"
+     ],
+     "crop": "phone-ramp-f150-pair3.jpg"
+    },
+    {
+     "a": "world / city / near towers (sparse)",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 6,
+     "area": 0,
+     "crease": 137,
+     "cams": [
+      "base",
+      "subpx"
+     ],
+     "box": [
+      426,
+      511,
+      448,
+      547
+     ],
+     "metres": 306.8,
+     "centre": [
+      430,
+      529
+     ],
+     "at": [
+      5.19,
+      78.17,
+      -307.2
+     ],
+     "key": 24
+    },
+    {
+     "a": "obstacles / (unnamed BufferGeometry, MeshStandardMaterial \"r=>{r.uniforms.uRust={value:e},r.uniform\")",
+     "b": "obstacles / (unnamed BufferGeometry, MeshBasicMaterial \"e=>{e.uniforms.uBlinkA=this.blink.a,e.un\")",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 4,
+     "area": 0,
+     "crease": 1,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      429,
+      775,
+      434,
+      776
+     ],
+     "metres": 141.9,
+     "centre": [
+      429,
+      776
+     ],
+     "at": [
+      0.69,
+      1.03,
+      -134.3
+     ],
+     "key": 15
+    },
+    {
+     "a": "run-ups / run-up",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 2813,
+     "area": 1280,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      169,
+      1509,
+      572,
+      1541
+     ],
+     "metres": 4.7,
+     "centre": [
+      280,
+      1515
+     ],
+     "at": [
+      -3.62,
+      0.14,
+      3.6
+     ],
+     "key": 1
+    }
+   ],
+   "image": "phone-ramp-f150.jpg"
+  },
+  {
+   "sample": "ramp",
+   "size": "phone",
+   "frame": 210,
+   "dist": 397.5999999999928,
+   "score": 2,
+   "total": 336,
+   "area": 18,
+   "creases": 1603,
+   "W": 780,
+   "H": 1688,
+   "meshes": 391,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 81,
+     "area": 18,
+     "crease": 410,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      0,
+      58,
+      656,
+      648
+     ],
+     "metres": 69.3,
+     "centre": [
+      5,
+      283
+     ],
+     "at": [
+      -32.7,
+      38.9,
+      -64.2
+     ],
+     "key": 8,
+     "verts": [
+      "8790-8807×26",
+      "8790-8806×21",
+      "8791-8806×12",
+      "8791-8807×7",
+      "4694-4742×1"
+     ],
+     "crop": "phone-ramp-f210-pair1.jpg"
+    },
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 200,
+     "area": 0,
+     "crease": 465,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      306,
+      162,
+      410,
+      507
+     ],
+     "metres": 418.5,
+     "centre": [
+      408,
+      364
+     ],
+     "at": [
+      -2.5,
+      179.26,
+      -428.2
+     ],
+     "key": 24,
+     "verts": [
+      "3311-3335×28",
+      "3355-3379×22",
+      "3311-3334×12",
+      "3267-3291×7",
+      "3355-3378×5"
+     ],
+     "crop": "phone-ramp-f210-pair2.jpg"
+    },
+    {
+     "a": "world / footbridge / (unnamed BufferGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|farMist|void\")",
+     "b": "world / footbridge / (unnamed BufferGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|farMist|void\")",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 4,
+     "area": 0,
+     "crease": 8,
+     "cams": [
+      "base",
+      "subpx"
+     ],
+     "box": [
+      416,
+      669,
+      425,
+      671
+     ],
+     "metres": 280.1,
+     "centre": [
+      420,
+      670
+     ],
+     "at": [
+      1.06,
+      30.21,
+      -275.8
+     ],
+     "key": 17,
+     "verts": [
+      "65-257×2"
+     ],
+     "crop": "phone-ramp-f210-pair3.jpg"
+    },
+    {
+     "a": "world / city / near towers (grid)",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 4,
+     "area": 0,
+     "crease": 264,
+     "cams": [
+      "base",
+      "subpx"
+     ],
+     "box": [
+      508,
+      571,
+      514,
+      571
+     ],
+     "metres": 424.1,
+     "centre": [
+      508,
+      571
+     ],
+     "at": [
+      42.88,
+      88.33,
+      -426.4
+     ],
+     "key": 19
+    },
+    {
+     "a": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "b": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 41,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      372,
+      787,
+      430,
+      789
+     ],
+     "metres": 110.2,
+     "centre": [
+      417,
+      787
+     ],
+     "at": [
+      -1.73,
+      0.56,
+      -102.5
+     ],
+     "key": 9
+    }
+   ],
+   "image": "phone-ramp-f210.jpg"
+  },
+  {
+   "sample": "big-machines",
+   "size": "phone",
+   "frame": 2094,
+   "dist": 2755.7365919973618,
+   "score": 225,
+   "total": 3866,
+   "area": 14,
+   "creases": 2105,
+   "W": 780,
+   "H": 1688,
+   "meshes": 678,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 553,
+     "area": 11,
+     "crease": 569,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      152,
+      78,
+      735,
+      707
+     ],
+     "metres": 190.6,
+     "centre": [
+      255,
+      472
+     ],
+     "at": [
+      -29.08,
+      57.32,
+      -191.6
+     ],
+     "key": 20,
+     "verts": [
+      "711-735×66",
+      "799-823×39",
+      "14843-14891×13",
+      "755-779×10",
+      "711-734×8"
+     ],
+     "crop": "phone-big-machines-f2094-pair1.jpg"
+    },
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 505,
+     "area": 3,
+     "crease": 521,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      72,
+      1,
+      162,
+      298
+     ],
+     "metres": 261.8,
+     "centre": [
+      75,
+      60
+     ],
+     "at": [
+      -89.89,
+      192.31,
+      -278.5
+     ],
+     "key": 28,
+     "verts": [
+      "6411-6435×134",
+      "6367-6391×74",
+      "6411-6434×36",
+      "6455-6478×30",
+      "6455-6479×30"
+     ],
+     "crop": "phone-big-machines-f2094-pair2.jpg"
+    },
+    {
+     "a": "bike / (unnamed BufferGeometry, MeshBasicMaterial)",
+     "b": "bike / (unnamed BufferGeometry, MeshBasicMaterial)",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 9,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm"
+     ],
+     "box": [
+      716,
+      1069,
+      725,
+      1085
+     ],
+     "metres": 5.4,
+     "centre": [
+      725,
+      1085
+     ],
+     "at": [
+      0.46,
+      1.38,
+      1
+     ],
+     "key": 13,
+     "verts": [
+      "244-268×2",
+      "292-316×1",
+      "268-292×1"
+     ],
+     "crop": "phone-big-machines-f2094-pair3.jpg"
+    },
+    {
+     "a": "world / city / near towers (sparse)",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 5,
+     "area": 0,
+     "crease": 79,
+     "cams": [
+      "base",
+      "mm"
+     ],
+     "box": [
+      305,
+      545,
+      324,
+      563
+     ],
+     "metres": 319.5,
+     "centre": [
+      305,
+      556
+     ],
+     "at": [
+      -30.64,
+      65.27,
+      -322.3
+     ],
+     "key": 26
+    },
+    {
+     "a": "glow under a bike",
+     "b": "glow under a bike",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 2780,
+     "area": 1986,
+     "crease": 0,
+     "cams": [
+      "base",
+      "subpx"
+     ],
+     "box": [
+      366,
+      1217,
+      422,
+      1316
+     ],
+     "metres": 6,
+     "centre": [
+      415,
+      1263
+     ],
+     "at": [
+      -1.31,
+      0.04,
+      0.6
+     ],
+     "key": 2
+    }
+   ],
+   "image": "phone-big-machines-f2094.jpg"
+  },
+  {
+   "sample": "big-machines",
+   "size": "phone",
+   "frame": 2119,
+   "dist": 2779.119555870096,
+   "score": 225,
+   "total": 4039,
+   "area": 75,
+   "creases": 1984,
+   "W": 780,
+   "H": 1688,
+   "meshes": 674,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 319,
+     "area": 75,
+     "crease": 240,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      136,
+      135,
+      723,
+      814
+     ],
+     "metres": 97.4,
+     "centre": [
+      227,
+      236
+     ],
+     "at": [
+      -23.94,
+      72.85,
+      -99.9
+     ],
+     "key": 9,
+     "verts": [
+      "755-779×41",
+      "14842-14867×18",
+      "755-778×16",
+      "8790-8807×12",
+      "14843-14867×12"
+     ],
+     "crop": "phone-big-machines-f2119-pair1.jpg"
+    },
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 443,
+     "area": 0,
+     "crease": 879,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      113,
+      0,
+      595,
+      466
+     ],
+     "metres": 227.6,
+     "centre": [
+      172,
+      137
+     ],
+     "at": [
+      -71.71,
+      194.62,
+      -251.2
+     ],
+     "key": 22,
+     "verts": [
+      "6455-6479×64",
+      "6367-6391×60",
+      "6455-6478×12",
+      "6411-6435×11",
+      "6367-6390×10"
+     ],
+     "crop": "phone-big-machines-f2119-pair2.jpg"
+    },
+    {
+     "a": "world / city / far lights",
+     "b": "world / city / far lights",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 7,
+     "area": 0,
+     "crease": 4,
+     "cams": [
+      "base",
+      "subpx"
+     ],
+     "box": [
+      97,
+      9,
+      97,
+      15
+     ],
+     "metres": 322.2,
+     "centre": [
+      97,
+      11
+     ],
+     "at": [
+      -135.2,
+      330.17,
+      -368.7
+     ],
+     "key": 28,
+     "verts": [
+      "74-122×6"
+     ],
+     "crop": "phone-big-machines-f2119-pair3.jpg"
+    },
+    {
+     "a": "glow under a bike",
+     "b": "glow under a bike",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 3241,
+     "area": 2440,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      375,
+      1071,
+      406,
+      1199
+     ],
+     "metres": 9.2,
+     "centre": [
+      385,
+      1074
+     ],
+     "at": [
+      -1.54,
+      0.9,
+      0.9
+     ],
+     "key": 1
+    },
+    {
+     "a": "zeta range",
+     "b": "sky",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 16,
+     "area": 2,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      460,
+      750,
+      474,
+      756
+     ],
+     "metres": 861.2,
+     "centre": [
+      465,
+      750
+     ],
+     "at": [
+      90.82,
+      -17.93,
+      -858.9
+     ],
+     "key": 14
+    },
+    {
+     "a": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "b": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 4,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      310,
+      801,
+      312,
+      802
+     ],
+     "metres": 52.6,
+     "centre": [
+      310,
+      802
+     ],
+     "at": [
+      -7.42,
+      0.08,
+      -42.9
+     ],
+     "key": 11
+    }
+   ],
+   "image": "phone-big-machines-f2119.jpg"
+  },
+  {
+   "sample": "two-lane",
+   "size": "phone",
+   "missing": "twoLane"
+  },
+  {
+   "sample": "pause",
+   "size": "phone",
+   "frame": 120,
+   "dist": 655.6666666666623,
+   "score": 2,
+   "total": 0,
+   "area": 0,
+   "creases": 0,
+   "W": 780,
+   "H": 1688,
+   "meshes": 51,
+   "pairs": [],
+   "image": "phone-pause-f120.jpg"
+  },
+  {
+   "sample": "ed-40455",
+   "size": "phone",
+   "frame": 470,
+   "dist": 5844.968658528106,
+   "score": 8,
+   "total": 390,
+   "area": 15,
+   "creases": 1208,
+   "W": 780,
+   "H": 1688,
+   "meshes": 743,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 45,
+     "area": 15,
+     "crease": 170,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      136,
+      42,
+      648,
+      488
+     ],
+     "metres": 112.2,
+     "centre": [
+      648,
+      484
+     ],
+     "at": [
+      31.22,
+      44.85,
+      -105
+     ],
+     "key": 20,
+     "verts": [
+      "1134-1150×10",
+      "1134-1151×7",
+      "1135-1151×3"
+     ],
+     "crop": "phone-ed-40455-f470-pair1.jpg"
+    },
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 167,
+     "area": 0,
+     "crease": 384,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      397,
+      280,
+      454,
+      525
+     ],
+     "metres": 401,
+     "centre": [
+      454,
+      320
+     ],
+     "at": [
+      16.54,
+      222.87,
+      -405.8
+     ],
+     "key": 32,
+     "verts": [
+      "6367-6391×70",
+      "6455-6479×23",
+      "6367-6390×13",
+      "6411-6435×9",
+      "6366-6390×2"
+     ],
+     "crop": "phone-ed-40455-f470-pair2.jpg"
+    },
+    {
+     "a": "headlight pool",
+     "b": "world / road (yours)",
+     "blended": true,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 17,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      198,
+      1060,
+      490,
+      1072
+     ],
+     "metres": 12.2,
+     "centre": [
+      221,
+      1060
+     ],
+     "at": [
+      -1.77,
+      0.06,
+      -1.6
+     ],
+     "key": 8,
+     "crop": "phone-ed-40455-f470-pair3.jpg"
+    },
+    {
+     "a": "world / road (yours)",
+     "b": "glow under a bike",
+     "blended": true,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 11,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      244,
+      1064,
+      464,
+      1074
+     ],
+     "metres": 12.1,
+     "centre": [
+      336,
+      1068
+     ],
+     "at": [
+      -0.13,
+      0.05,
+      -1.5
+     ],
+     "key": 6
+    },
+    {
+     "a": "obstacles / (unnamed BufferGeometry, MeshStandardMaterial \"r=>{r.uniforms.uRust={value:e},r.uniform\")",
+     "b": "obstacles / (unnamed BufferGeometry, MeshBasicMaterial \"e=>{e.uniforms.uBlinkA=this.blink.a,e.un\")",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 5,
+     "area": 0,
+     "crease": 4,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      447,
+      761,
+      449,
+      765
+     ],
+     "metres": 90,
+     "centre": [
+      449,
+      761
+     ],
+     "at": [
+      5.48,
+      7.05,
+      -80
+     ],
+     "key": 19
+    },
+    {
+     "a": "world / lamp pool",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 136,
+     "area": 24,
+     "crease": 0,
+     "cams": [
+      "subpx"
+     ],
+     "box": [
+      436,
+      841,
+      485,
+      849
+     ],
+     "metres": 34.2,
+     "centre": [
+      454,
+      846
+     ],
+     "at": [
+      2.81,
+      1.8,
+      -23.8
+     ],
+     "key": 55
+    }
+   ],
+   "image": "phone-ed-40455-f470.jpg"
+  }
+ ]
+}
