@@ -16,7 +16,7 @@ import { trickFromParam } from './render/jumpMotion';
 import { BRIDGE_KINDS, RIVER, riverDebug, type BridgeKind } from './render/rivers';
 import { SKIES } from './render/skyLook';
 import { cinematic, smashWeight, type RigSettings } from './render/director';
-import { createState, placeRamp, placeWall, resetScore, roadAt, step, STEP, type Fork, type SimState } from './sim/sim';
+import { belowHyperspace, createState, placeRamp, placeWall, resetScore, roadAt, step, STEP, type Fork, type SimState } from './sim/sim';
 import { tuning } from './sim/tuning';
 import { primeIndex } from './sim/primes';
 import { holdRoad, Tutorial } from './tutorial';
@@ -73,6 +73,9 @@ if (params.has('replay')) {
   }
 }
 if (Number(params.get('score')) >= 2) tuning.startScore = Number(params.get('score'));
+// ?hyperspace=below (the /hyperspace page, Ed 2026-12-07): start on the largest power of two below the number where
+// hyperspace begins (tuning.hyperspaceEnter: 2^29 = 536,870,912 below a billion), so it follows that number if it changes.
+if (params.get('hyperspace') === 'below') tuning.startScore = belowHyperspace(tuning.hyperspaceEnter);
 if (Number(params.get('lanes')) >= 1) tuning.laneCount = Math.floor(Number(params.get('lanes')));
 
 // ?plain turns off the reflections and surface texture on the bikes; ?noenv or ?notex just one of them.
@@ -286,7 +289,7 @@ attachSwipe(input, canvas);
 // Play or Tutorial is chosen, then the same ride simply carries on.
 // (The development switches in the address skip it.)
 let mode: 'title' | 'tutorial' | 'play' =
-  ['seed', 'score', 'skip', 'lanes', 'quality', 'notitle', 'slow', 'replay'].some((k) => params.has(k)) ? 'play' : 'title';
+  ['seed', 'score', 'skip', 'lanes', 'quality', 'notitle', 'slow', 'replay', 'hyperspace'].some((k) => params.has(k)) ? 'play' : 'title';
 if (params.has('tutorial')) mode = 'title';
 let tutorial: Tutorial | null = null;
 /** The game proper begins here, wherever along the road the bikes have got to. */

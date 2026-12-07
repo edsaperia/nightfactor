@@ -13,7 +13,7 @@
 import { describe, expect, it } from 'vitest';
 import { factorise } from '../src/sim/primes';
 import {
-  createState, forkBranches, inHyperspace, placeRamp, POLE_LEVEL, roadAt, step, type Intent, type Obstacle, type RoadSegment,
+  belowHyperspace, createState, forkBranches, inHyperspace, placeRamp, POLE_LEVEL, roadAt, step, type Intent, type Obstacle, type RoadSegment,
   type SimEvent, type SimState,
 } from '../src/sim/sim';
 import { tuning } from '../src/sim/tuning';
@@ -219,6 +219,14 @@ describe('in the strip', () => {
     const ramp = placeRamp(t, t.lead, t.nextRowD + 100, tuning);
     ride(t, 60 * 6);
     expect(t.obstacles.filter((o) => o.lane === ramp.lane && Math.abs(o.d - ramp.d) < tuning.rampClear)).toEqual([]);
+  });
+});
+
+describe('the /hyperspace page', () => {
+  it('starts on the largest power of two below where hyperspace begins, whatever that is', () => {
+    expect(belowHyperspace(tuning.hyperspaceEnter)).toBe(2 ** 29);
+    expect(belowHyperspace(1e6)).toBe(2 ** 19);
+    expect(belowHyperspace(1024)).toBe(512);
   });
 });
 

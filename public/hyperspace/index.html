@@ -6,11 +6,11 @@
 <title>Night Factor: hyperspace</title>
 <style>html, body { margin: 0; height: 100%; background: #0b0814; }</style>
 <script>
-  // Ed, 2026-12-07: a page that starts you on the nearest power of two below the gear change into hyperspace (a
-  // billion): 2^29 = 536,870,912, one lane carrying a pack of twenty-nine 2s, about 143 m/s. Anything added to this page's
-  // address (?palette=steel, say) is passed on.
+  // Ed, 2026-12-07: a page that starts you on the nearest power of two below the gear change into hyperspace, worked out
+  // by the game from the number where hyperspace begins (tuning.hyperspaceEnter; 2^29 = 536,870,912 below a billion), so
+  // it follows that number if it changes. Anything added to this page's address (?palette=steel, say) is passed on.
   var extra = location.search ? '&' + location.search.slice(1) : '';
-  location.replace('../?score=536870912' + extra + location.hash);
+  location.replace('../?hyperspace=below' + extra + location.hash);
 </script>
 </head>
 <body></body>

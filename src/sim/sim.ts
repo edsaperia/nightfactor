@@ -397,6 +397,13 @@ export interface Stretch {
 /** A pole's level: above any number, so nothing smashes it. */
 export const POLE_LEVEL = Infinity;
 
+/** The largest power of two below `enter` (the number where hyperspace begins): where the /hyperspace page starts you. */
+export function belowHyperspace(enter: number): number {
+  let p = 2;
+  while (p * 2 < enter) p *= 2;
+  return p;
+}
+
 /** Whether d metres along is in the critical strip. */
 export function inHyperspace(s: Pick<SimState, 'hyperspace'>, d: number): boolean {
   for (const x of s.hyperspace) if (d >= x.from && d < x.to) return true;
