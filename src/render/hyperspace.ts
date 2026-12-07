@@ -277,11 +277,11 @@ void main() {
  * arms, one for each remainder on division by 44; the primes keep only to the 20 arms whose remainder shares no factor
  * with 44 (Dirichlet's theorem: those are the ones with primes, and in equal shares), so a field of glowing dots on
  * twenty-odd arms sweeps out from a dense centre, a galaxy. As the number grows, primes further out are added (from the
- * primes to 4,000 at a billion, to 20,000 at the ceiling), the arms reach further and the field spreads past every edge.
+ * primes to 60,000 at a billion, to 120,000 near the ceiling), the arms reach further; drawn as a tunnel (placeVortex).
  * Its dots are placed once (their directions worked out in double precision; the GPU only scales and turns them), one
  * draw call.
  */
-const VORTEX_P_MAX = 20000;
+const VORTEX_P_MAX = 120000;
 // Each dot is drawn as a streak (Ed, 2026-12-07: "the dirichlet dots should streak", a jump to hyperspace): a thin quad
 // pointing straight out from the centre, its head at the dot, its tail reaching back towards the centre, longer the
 // further out it is and the faster the bikes go, brightest at the head.
@@ -299,7 +299,7 @@ varying float vA;
 // make it 3D and the further out points are closer?"). In the mesh's own frame, -z ahead along the camera's line of sight.
 vec3 tunnel(vec2 d, float u) {
   float z = uNear + (uFar - uNear) * pow(1.0 - u, TUNNEL_CURVE);
-  float r = mix(uR0, uR1, u);
+  float r = uR0 + (uR1 - uR0) * pow(u, 0.6);
   return vec3(d * r, -z);
 }
 void main() {
@@ -354,7 +354,7 @@ void main() {
   // bright at the head, fading along the tail, soft across
   float d = pow(vUv.x, 1.6) * exp(-vUv.y * vUv.y * 9.0);
   vec3 col = mix(uA, uHot, clamp(vB * 0.6, 0.0, 1.0));
-  gl_FragColor = vec4(col * d * uOpacity * vA * clamp(vB * 2.4, 0.6, 2.4), 1.0);
+  gl_FragColor = vec4(col * d * uOpacity * vA * clamp(vB * 2.4, 0.6, 2.4) * 1.6, 1.0);
 }
 `;
 
@@ -1023,7 +1023,8 @@ export class Hyperspace {
     const deep = Math.min(1, Math.max(0, dist - (this.current?.from ?? dist)) / 3000);
     const digits = Math.max(0, Math.log10(Math.max(1, score)) - 9);
     const u = this.vortexMat.uniforms;
-    u.uCount.value = Math.min(VORTEX_P_MAX, 4000 * Math.pow(5, digits / 7));
+    // (a tunnel wants many: the primes to 60,000 at a billion, about 6,000 points, to 120,000 at the ceiling; one draw call)
+    u.uCount.value = Math.min(VORTEX_P_MAX, 60000 * Math.pow(2, digits / 6.5));
     u.uTurn.value = -(t - T0) * 0.2;
     // Pouring towards the camera with the speed: half way along a point comes on at about 1.3 times the bikes' speed,
     // near the camera at about their own; the faster they go the faster it pours past.
@@ -1031,7 +1032,7 @@ export class Hyperspace {
     u.uFlow.value = (u.uFlow.value + (dt * this.speed * 1.3) / span) % 1;
     // A tight centre, widening to pass the camera beyond the screen's edges; a little wider deeper in and as the number grows.
     u.uR0.value = 4;
-    u.uR1.value = 70 * (0.9 + 0.1 * deep) * (1 + 0.04 * digits);
+    u.uR1.value = 55 * (0.9 + 0.1 * deep) * (1 + 0.04 * digits);
     // streaks a tenth of a second of the flow long at 100 m/s, longer at speed
     u.uLen.value = (this.speed * 0.1) / span + 0.03 * Math.max(0, Math.min(1, (this.speed - 100) / 140));
     // Its centre is pinned to the middle of the screen (pinVortex). The zeros, which used to swing its centre across the
