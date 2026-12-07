@@ -210,7 +210,8 @@
       #title .sun {
         position: absolute; left: 50%; top: 8px; width: min(64vw, 300px); aspect-ratio: 1; transform: translateX(-50%);
         border-radius: 50%;
-        background: linear-gradient(180deg, #fffb96 0%, #ff9a4d 38%, #ff71ce 68%, #b967ff 100%);
+        /* More saturated (Ed, 2026-12-07). */
+        background: linear-gradient(180deg, #fff35a 0%, #ff7a1a 38%, #ff2fb8 68%, #9a2cff 100%);
         --bars: linear-gradient(180deg, #000 0 46%, transparent 46% 49%, #000 49% 57%, transparent 57% 61%, #000 61% 68%, transparent 68% 73%, #000 73% 79%, transparent 79% 85%, #000 85% 90%, transparent 90%);
         -webkit-mask-image: var(--bars); mask-image: var(--bars);
       }
@@ -227,7 +228,7 @@
         background: linear-gradient(180deg, #ffffff 0%, #9ff3ff 26%, #01cdfe 48%, #2b1055 50%, #ff71ce 54%, #ffb3e6 78%, #fffb96 100%);
         -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
         -webkit-text-stroke: 1px rgba(255, 255, 255, 0.55);
-        filter: drop-shadow(3px 3px 0 #b967ff) drop-shadow(0 0 16px rgba(255, 113, 206, 0.75));
+        filter: saturate(1.6) drop-shadow(3px 3px 0 #a23cff) drop-shadow(0 0 16px rgba(255, 60, 200, 0.85));
       }
       #title h1 span, #paused .logo h1 span { display: block; }
       /* "Riemann's Revenge": a bundled brush script (Yellowtail, src/render/titleFont.ts) in a pale
@@ -237,7 +238,7 @@
         position: relative; margin: -0.1em 0 0; font-weight: 400; font-style: normal; text-transform: none;
         font-family: 'Yellowtail', 'Brush Script MT', 'Segoe Script', cursive;
         font-size: clamp(34px, 11vw, 66px); line-height: 1.15; letter-spacing: 0.01em; white-space: nowrap;
-        color: #ffe6f6; transform: rotate(-5deg);
+        color: #ffd2ef; transform: rotate(-5deg);
         --ink: #1d0838;
         text-shadow:
           0.035em 0 0 var(--ink), -0.035em 0 0 var(--ink), 0 0.035em 0 var(--ink), 0 -0.035em 0 var(--ink),
