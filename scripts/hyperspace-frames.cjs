@@ -211,6 +211,11 @@ async function main() {
             s.obstacles = s.obstacles.filter((o) => o.d - s.dist > 12 || o.d - s.dist < -3 || !lanes.some((l) => Math.abs(l - o.lane) < 1.6));
           }
           window.__bench.step(1);
+          // (and the number held, as the tests do: these scenes are about the look)
+          if (s) {
+            window.__hold ??= { score: s.score, factors: JSON.stringify(s.factors) };
+            if (s.alive && s.score !== window.__hold.score) { s.score = window.__hold.score; s.factors = JSON.parse(window.__hold.factors); }
+          }
           return false;
         });
         if (done) break;
@@ -264,6 +269,8 @@ async function main() {
             if (p) target = p.lane > s.lead ? 'ArrowRight' : p.lane < s.lead ? 'ArrowLeft' : null;
           }
           const evs = window.__bench.step(1) || [];
+          // The number held (not in the wipeout, nor once a jump has changed it on purpose): these scenes are about the look.
+          if (!crash && !toRamp && window.__hold && s.alive && s.score < window.__hold.score) { s.score = window.__hold.score; s.factors = JSON.parse(window.__hold.factors); }
           const strip = s.hyperspace[0];
           if (!s.alive && w.crashAt === null) { w.crashAt = s.time; w.crashD = s.dist; }
           if (w.crashAt !== null && s.alive && s.leap === 0 && s.respawns > 0) w.landed = true;
