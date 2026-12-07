@@ -19,9 +19,9 @@ import {
   createState, kindForLevel, OBSTACLE_SHAPE, obstacleHeight, roadAt, sizeForLevel, step, STEP, wallSolution,
   type Intent, type Obstacle, type ObstacleKind, type SimEvent, type SimState,
 } from '../src/sim/sim';
-import { classForLevel } from '../src/sim/sizeClasses';
+import { classForLevel, CLASS_SHAPE } from '../src/sim/sizeClasses';
 import { tuning } from '../src/sim/tuning';
-import { nthPrime } from '../src/sim/primes';
+import { nthPrime, primeIndex } from '../src/sim/primes';
 
 const LEFT: Intent = { type: 'lane', dir: -1 };
 const RIGHT: Intent = { type: 'lane', dir: 1 };
@@ -92,9 +92,16 @@ describe('size classes', () => {
     const expected: [number, ObstacleKind][] = [
       [2, 'cone'], [3, 'tyres'], [5, 'barrel'], [7, 'wreck'], [11, 'skip'], [13, 'skip'], [17, 'carClass'], [19, 'carClass'],
       [23, 'vanClass'], [31, 'vanClass'], [37, 'truck'], [43, 'truck'], [47, 'heavy'], [61, 'heavy'], [67, 'pillar'], [71, 'stack'],
-      [73, 'stack'], [79, 'crane'], [83, 'billboard'], [89, 'stack'], [97, 'rocket'], [101, 'spire'], [997, 'spire'],
+      [73, 'stack'], [79, 'crane'], [83, 'billboard'], [89, 'stack'], [97, 'rocket'],
+      // The big machines (2026-12-07): war machines and titans where spires stood (101 to 199), spires from 211.
+      // (67 to 97 keep the huge ladder's kinds here: which of them are machines is the rules' hash, per row and lane.)
+      [101, 'war'], [139, 'war'], [149, 'titan'], [199, 'titan'], [211, 'spire'], [997, 'spire'],
     ];
     for (const [p, kind] of expected) expect(kindForLevel(p, tuning), `prime ${p}`).toBe(kind);
+    expect(kindForLevel(101, { ...tuning, bigMachines: false })).toBe('spire');
+    expect(OBSTACLE_SHAPE.industry).toMatchObject({ halfLength: 6.5, halfWidth: 1.1 });
+    expect(OBSTACLE_SHAPE.war).toMatchObject({ halfLength: 6.0, halfWidth: 1.1 });
+    expect(OBSTACLE_SHAPE.titan).toMatchObject({ halfLength: 8.0, halfWidth: 1.1 });
     expect(OBSTACLE_SHAPE.carClass).toMatchObject({ halfLength: 1.75, halfWidth: 0.72 });
     expect(OBSTACLE_SHAPE.vanClass).toMatchObject({ halfLength: 2.5, halfWidth: 0.9 });
     expect(OBSTACLE_SHAPE.truck).toMatchObject({ halfLength: 4.25, halfWidth: 1.05 });
@@ -113,10 +120,16 @@ describe('size classes', () => {
     for (let i = 1; i < 60; i++) {
       const a = nthPrime(i - 1);
       const b = nthPrime(i);
-      const ha = obstacleHeight(a, tuning);
-      const hb = obstacleHeight(b, tuning);
+      // With the big machines, 67 to 97 is a class of machines (CLASS_SHAPE.industry) that keeps the huge
+      // ladder's things alongside; those still rise prime by prime (below), and the class is compared by its machines.
+      const height = (p: number) => (classForLevel(p) === 'industry' ? CLASS_SHAPE.industry.height : obstacleHeight(p, tuning));
+      const ha = height(a);
+      const hb = height(b);
       if (classForLevel(a) === classForLevel(b) && classForLevel(a) !== 'huge') expect(hb, `${a} and ${b}`).toBe(ha);
       else expect(hb, `${a} then ${b}`).toBeGreaterThan(ha);
+    }
+    for (let i = primeIndex(67) + 1; i <= primeIndex(97); i++) {
+      expect(obstacleHeight(nthPrime(i), tuning), `the ladder's ${nthPrime(i)}`).toBeGreaterThan(obstacleHeight(nthPrime(i - 1), tuning));
     }
   });
 });
@@ -322,10 +335,16 @@ describe('variety on the road', () => {
             if (seen.has(o.id) || o.kind === 'rider' || o.wall !== undefined) continue;
             seen.add(o.id);
             if (o.pair !== undefined && o.pairLane! < o.lane) continue;
-            const p = pickVariant(o.level, o.id, o.pair !== undefined ? 2 : 1);
-            const key = p ? `${p.variant.id}:${p.build}:${classForLevel(o.level)}:${variationOf(o.id)}` : `huge:${o.level}:${variationOf(o.id) % HUGE_VARIATIONS}`;
+            // A three-lane titan is drawn by its leftmost lane (and big machines are picked by their kind).
+            if (o.trio && o.trio[0] !== o.id) continue;
+            const p = pickVariant(o.level, o.id, o.trio ? 3 : o.pair !== undefined ? 2 : 1, o.kind);
+            const cls = o.kind === 'industry' || o.kind === 'war' || o.kind === 'titan' ? o.kind : classForLevel(o.level);
+            const key = p ? `${p.variant.id}:${p.build}:${cls}:${variationOf(o.id)}` : `huge:${o.level}:${variationOf(o.id) % HUGE_VARIATIONS}`;
             const prev = last.get(key);
-            if (!p) huge++;
+            // Counted against everything from 67 up (big machines, 2026-12-07): the huge ladder's towers are now
+            // a fifth of 67 to 97 (and spires only from 211), so it is the share of all the big things the eye
+            // meets that is a tower seen again within 30 s.
+            if (!p || o.level >= 67) huge++;
             if (prev !== undefined && now - prev < 30) {
               if (p) expect.fail(`${key} again after ${(now - prev).toFixed(1)} s at score ${score}`);
               hugeAgain++;

@@ -99,7 +99,7 @@ let state: SimState = createState(replay ? replay.seed : Number(params.get('seed
 /** The run so far, for the pause screen's replay code. */
 let recorder = new Recorder(state.seed, tuning.startScore, tuning.laneCount);
 // Switches that change the road or the rules' settings cannot be replayed from the code alone.
-for (const k of ['skip', 'ramp', 'wall', 'drop', 'river']) if (params.has(k)) recorder.spoil(`?${k}`);
+for (const k of ['skip', 'ramp', 'wall', 'drop', 'river', 'trio']) if (params.has(k)) recorder.spoil(`?${k}`);
 /** A replay being played: quietly up to its last two seconds, which then play on screen before it pauses. */
 let replaying: Replayer | null = null;
 if (replay) {
@@ -123,6 +123,13 @@ if (params.get('ramp') === 'often') {
   state.nextRampD = Math.min(state.nextRampD, state.dist + 400);
 }
 if (params.get('ramp') === 'near') placeRamp(state, state.lead, state.dist + 150, tuning);
+// ?trio=often: every titan that can span three lanes does (taking open lanes while its row leaves one open), for
+// review with a number among the titans (?score=200); ?machines=0 switches the big machines off.
+if (params.get('trio') === 'often') {
+  tuning.threeLaneChance = 1;
+  tuning.threeLaneOpen = 1;
+}
+if (params.get('machines') === '0') tuning.bigMachines = false;
 // ?trick=backflip (barrel, spin, superman, nohander, heelclick) forces the trick a lone jumper does, for review;
 // ?jump=0 draws the old, lower jump (look.jumpHeight).
 jumpReview.trick = trickFromParam(params.get('trick'));

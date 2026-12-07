@@ -1,0 +1,367 @@
+/**
+ * The big machines (Ed, 2026-12-06 and 07): heavy industry from 67 to 97 (80% of things there, the huge
+ * ladder's the rest), war machines from 101 to 139 and titans from 149 to 199, where spires used to stand;
+ * spires from 211. Titans may span three lanes.
+ *
+ * - Kinds and hit-boxes: each tier its own box, longer than the large class; 67 to 97 decided by hash.
+ * - Three-lane titans: only lanes the row had blocked already, so every row still leaves a lane open;
+ *   never on a road (or branch) of fewer than five lanes, never across a fork's split, never where the
+ *   road's lanes change within reach; none of any machine's length in a ramp's clear stretch nor in the
+ *   respawn's clear road; the outer lanes carry the titan primes either side of the middle's.
+ * - Judging: each lane of a titan on its own prime; nothing slips between its lanes.
+ * - Switched off, seeded runs are exactly as on main; runs that never reach 67 are the same either way.
+ */
+import { describe, expect, it } from 'vitest';
+import { factorise, isPrime } from '../src/sim/primes';
+import {
+  bigMachines, bikeLanes, createState, forkBranches, isMachine, kindForLevel, OBSTACLE_SCALE, OBSTACLE_SHAPE, placeRamp, reachOf, rampClearAfter,
+  roadAt, sizeForLevel, step, STEP, type Intent, type Obstacle, type SimEvent, type SimState,
+} from '../src/sim/sim';
+import { classForLevel, TITAN_PRIMES, titanFlanks } from '../src/sim/sizeClasses';
+import { tuning } from '../src/sim/tuning';
+
+const LEFT: Intent = { type: 'lane', dir: -1 };
+const RIGHT: Intent = { type: 'lane', dir: 1 };
+const UP: Intent = { type: 'shift', delta: 1, side: 0 };
+const OFF = { ...tuning, bigMachines: false };
+/** Three-lane titans that may take open lanes, leaving two open (plenty of titans to check, whatever the default). */
+const T3 = { ...tuning, threeLaneOpen: 2 };
+
+interface Seen {
+  o: Obstacle;
+  /** the road (or the fork's branch) under it, and its width at its reach either way */
+  road: { left: number; right: number };
+  narrowest: number;
+  fork: { d: number; boundary: number } | null;
+  ramps: { lane: number; d: number }[];
+  clearAfter: number;
+  clearRoadTo: number;
+}
+
+/**
+ * Ride a seeded run kept at about `score` (so the rows' primes reach the big tiers), steering now and then,
+ * and record every obstacle as the rules first place it, with the road around it.
+ */
+function ride(seed: number, score: number, seconds: number, t: typeof tuning = T3, wipe = false): { s: SimState; seen: Map<number, Seen>; events: SimEvent[] } {
+  const s = createState(seed, { ...t, startScore: score });
+  const seen = new Map<number, Seen>();
+  const events: SimEvent[] = [];
+  for (let i = 0; i < seconds / STEP; i++) {
+    if (!wipe) s.alive = true;
+    if (!wipe && s.score !== score && s.alive) {
+      s.score = score;
+      s.factors = factorise(score);
+    }
+    const intents: Intent[] = i % 97 === 0 ? [i % 2 ? RIGHT : LEFT] : [];
+    const now = step(s, intents, t);
+    events.push(...now);
+    // Wiping out: the new 2 is given the number back at once, so the rows right after the clear road carry big primes.
+    if (wipe && now.some((e) => e.type === 'respawn')) {
+      s.score = score;
+      s.factors = factorise(score);
+    }
+    for (const o of s.obstacles) {
+      if (seen.has(o.id)) continue;
+      const branch = (d: number) => {
+        if (s.fork && d >= s.fork.d) {
+          const b = forkBranches(s.fork);
+          return o.lane > s.fork.boundary ? b.right.road : b.left.road;
+        }
+        return roadAt(s, d);
+      };
+      const r = branch(o.d);
+      const reach = reachOf(o.kind) + 3;
+      const narrowest = Math.min(...[-reach, 0, reach].map((dd) => {
+        const b = branch(o.d + dd);
+        return b.right - b.left + 1;
+      }));
+      seen.set(o.id, {
+        o: { ...o }, road: { left: r.left, right: r.right }, narrowest,
+        fork: s.fork ? { d: s.fork.d, boundary: s.fork.boundary } : null,
+        ramps: s.ramps.map((x) => ({ lane: x.lane, d: x.d })), clearAfter: rampClearAfter(s, t), clearRoadTo: s.clearRoadTo,
+      });
+    }
+  }
+  return { s, seen, events };
+}
+
+/** Seeded runs across the big tiers: kept at 200, 600 and 1,500. */
+const RUNS: [number, number][] = [[1, 200], [2, 200], [3, 600], [4, 600], [5, 1500], [6, 200], [7, 600]];
+const rides = RUNS.map(([seed, score]) => ride(seed, score, 240));
+const all = rides.flatMap((r) => [...r.seen.values()]);
+
+describe('the big machines: kinds and boxes', () => {
+  it('gives each tier its class and its box', () => {
+    for (const [p, cls] of [[67, 'industry'], [97, 'industry'], [101, 'war'], [139, 'war'], [149, 'titan'], [199, 'titan'], [211, 'huge']] as const) {
+      expect(classForLevel(p, true), `prime ${p}`).toBe(cls);
+      expect(classForLevel(p, false), `prime ${p}, off`).toBe('huge');
+    }
+    // Longer than the large class (5.5), each a lane wide; the titans the longest.
+    expect(OBSTACLE_SHAPE.industry.halfLength).toBe(6.5);
+    expect(OBSTACLE_SHAPE.war.halfLength).toBe(6.0);
+    expect(OBSTACLE_SHAPE.titan.halfLength).toBe(8.0);
+    for (const k of ['industry', 'war', 'titan'] as const) expect(OBSTACLE_SHAPE[k].halfWidth).toBe(1.1);
+    expect(OBSTACLE_SHAPE.war.height).toBeGreaterThan(OBSTACLE_SHAPE.industry.height);
+    expect(OBSTACLE_SHAPE.titan.height).toBeGreaterThan(OBSTACLE_SHAPE.war.height);
+  });
+
+  it('places machines for their primes: about 80% of 67 to 97, every war machine and titan, spires from 211', () => {
+    let industry = 0;
+    let ladder = 0;
+    for (const { o } of all) {
+      if (o.kind === 'rider' || o.wall !== undefined) continue;
+      const cls = classForLevel(o.level, true);
+      if (cls === 'industry') {
+        expect(['industry', 'pillar', 'stack', 'crane', 'billboard', 'rocket']).toContain(o.kind);
+        if (o.kind === 'industry') industry++;
+        else ladder++;
+      } else if (cls === 'war') expect(o.kind).toBe('war');
+      else if (cls === 'titan') expect(o.kind).toBe('titan');
+      else if (o.level >= 200) expect(o.kind).toBe('spire');
+      else expect(isMachine(o.kind)).toBe(false);
+    }
+    expect(industry + ladder).toBeGreaterThan(100);
+    const share = industry / (industry + ladder);
+    expect(share).toBeGreaterThan(0.72);
+    expect(share).toBeLessThan(0.88);
+  });
+
+  it('keeps smash walls as they were: no machine is ever part of one', () => {
+    for (const { o } of all) if (o.wall !== undefined) expect(isMachine(o.kind)).toBe(false);
+    expect(all.some(({ o }) => o.wall !== undefined && o.level >= 67)).toBe(true);
+  });
+});
+
+describe('three-lane titans', () => {
+  const trios = new Map<number, Seen[]>();
+  for (const x of all) if (x.o.trio) trios.set(x.o.trio[1], [...(trios.get(x.o.trio[1]) ?? []), x]);
+
+  it('come up', () => {
+    expect(trios.size).toBeGreaterThan(15);
+    for (const lanes of trios.values()) expect(lanes.length).toBe(3);
+  });
+
+  it('are three neighbouring lanes, level, all titans, the outer lanes the titan primes either side of the middle', () => {
+    for (const lanes of trios.values()) {
+      const [a, m, b] = [...lanes].sort((x, y) => x.o.lane - y.o.lane).map((x) => x.o);
+      expect(m.lane - a.lane).toBe(1);
+      expect(b.lane - m.lane).toBe(1);
+      expect(a.d).toBe(m.d);
+      expect(b.d).toBe(m.d);
+      for (const o of [a, m, b]) {
+        expect(o.kind).toBe('titan');
+        expect(o.trio).toEqual([a.id, m.id, b.id]);
+        expect(o.trioLanes).toEqual([a.lane, m.lane, b.lane]);
+        expect(TITAN_PRIMES).toContain(o.level);
+        expect(o.size).toBe(sizeForLevel(o.level));
+        expect(o.pair).toBeUndefined();
+      }
+      expect([a.level, b.level]).toEqual(titanFlanks(m.level));
+      expect(new Set([a.level, m.level, b.level]).size).toBe(3);
+    }
+  });
+
+  it('never stand on a road or branch of fewer than five lanes, nor where its lanes change within reach', () => {
+    for (const lanes of trios.values()) {
+      for (const x of lanes) {
+        expect(x.road.right - x.road.left + 1).toBeGreaterThanOrEqual(tuning.threeLaneMinRoad);
+        expect(x.narrowest).toBeGreaterThanOrEqual(tuning.threeLaneMinRoad);
+        expect(x.o.lane).toBeGreaterThanOrEqual(x.road.left);
+        expect(x.o.lane).toBeLessThanOrEqual(x.road.right);
+      }
+    }
+  });
+
+  it('never span a fork\'s split', () => {
+    let nearForks = 0;
+    for (const lanes of trios.values()) {
+      const f = lanes[0].fork;
+      if (!f || lanes[0].o.d < f.d - 60) continue;
+      nearForks++;
+      const sides = new Set(lanes.map((x) => x.o.lane > f.boundary));
+      expect(sides.size).toBe(1);
+    }
+    expect(nearForks).toBeGreaterThan(0);
+  });
+
+  it('judge each lane on its own prime, and let nothing slip between its lanes', () => {
+    const t = { ...tuning, forks: false, laneCount: 7, riderChance: 0 };
+    const make = (score: number) => {
+      const s = createState(1, { ...t, startScore: score });
+      s.nextRowD = Infinity;
+      s.nextRampD = Infinity;
+      return s;
+    };
+    const titan = (s: SimState, left: number, ahead: number, levels: [number, number, number]) => {
+      const os = levels.map((level, i) => ({
+        id: s.nextId++, kind: 'titan' as const, row: -1, lane: left + i, d: s.dist + ahead, level, size: sizeForLevel(level),
+        passed: false, v: 0, targetV: 0, targetLane: left + i, signal: 0, think: 0,
+      })) as Obstacle[];
+      for (const o of os) {
+        o.trio = [os[0].id, os[1].id, os[2].id];
+        o.trioLanes = [os[0].lane, os[1].lane, os[2].lane];
+      }
+      s.obstacles.push(...os);
+      return os;
+    };
+    // A lone 163 (it smashes 149 and 151) riding into the left lane of a 151 · 157 · 163 titan: smashes that lane only.
+    let s = make(163);
+    let lane = bikeLanes(s)[0];
+    titan(s, lane, 30, [151, 157, 163]);
+    let events: SimEvent[] = [];
+    for (let i = 0; i < 2 / STEP && !events.some((e) => e.type === 'smash'); i++) events.push(...step(s, [], t));
+    expect(events.filter((e) => e.type === 'smash').length).toBe(1);
+    expect(events.some((e) => e.type === 'hit' || e.type === 'crash')).toBe(false);
+    // The other two lanes stand on.
+    expect(s.obstacles.filter((o) => o.trio).length).toBe(2);
+    // Halfway between two of its lanes, a bike meets both: a 2 between the middle and the right lane is hit.
+    s = make(2);
+    lane = bikeLanes(s)[0];
+    titan(s, lane - 1, 30, [151, 157, 163]);
+    s.leadX = s.prevLeadX = lane;
+    const o = s.obstacles;
+    // Put the bike half a lane right of the middle by moving the titan half a lane left.
+    for (const x of o) {
+      x.lane -= 0.5;
+      x.targetLane = x.lane;
+      x.trioLanes = x.trioLanes!.map((l) => l - 0.5) as [number, number, number];
+    }
+    events = [];
+    for (let i = 0; i < 2 / STEP && s.alive; i++) events.push(...step(s, [], t));
+    expect(events.some((e) => e.type === 'crash' || e.type === 'hit')).toBe(true);
+    // Just outside it, a lane clear of its right edge, nothing.
+    s = make(2);
+    lane = bikeLanes(s)[0];
+    titan(s, lane - 4, 30, [151, 157, 163]);
+    events = [];
+    for (let i = 0; i < 2 / STEP; i++) events.push(...step(s, [], t));
+    expect(events.some((e) => e.type === 'crash' || e.type === 'hit' || e.type === 'smash')).toBe(false);
+  });
+});
+
+describe('fair ways through', () => {
+  it('leaves every row at least one open lane on its road, titans or not', () => {
+    for (const r of rides) {
+      const rows = new Map<number, Seen[]>();
+      for (const x of r.seen.values()) {
+        if (x.o.kind === 'rider' || x.o.row < 0 || x.o.wall !== undefined) continue;
+        rows.set(x.o.row, [...(rows.get(x.o.row) ?? []), x]);
+      }
+      for (const things of rows.values()) {
+        // Per branch: the lanes of the road each thing stands on.
+        const byRoad = new Map<string, Set<number>>();
+        for (const x of things) {
+          const key = `${x.road.left}:${x.road.right}`;
+          byRoad.set(key, (byRoad.get(key) ?? new Set()).add(Math.round(x.o.lane)));
+        }
+        for (const [key, lanes] of byRoad) {
+          const [left, right] = key.split(':').map(Number);
+          expect(lanes.size, `row of ${things.length} on ${key}`).toBeLessThan(right - left + 1);
+        }
+      }
+    }
+  });
+
+  it('keeps every machine\'s whole length out of a jump ramp\'s clear stretch', () => {
+    const t = { ...T3, rampMinGap: 150, rampMaxGap: 300, rampsNeedPrimes: false };
+    let machines = 0;
+    let nearRamps = 0;
+    for (const seed of [11, 12, 13]) {
+      const { seen } = ride(seed, 600, 200, t);
+      for (const x of seen.values()) {
+        if (!isMachine(x.o.kind)) continue;
+        machines++;
+        const reach = reachOf(x.o.kind);
+        for (const r of x.ramps) {
+          if (Math.abs(x.o.lane - r.lane) >= 0.6) continue;
+          if (Math.abs(x.o.d - r.d) < 400) nearRamps++;
+          const overlaps = x.o.d + reach > r.d - t.rampClear && x.o.d - reach < r.d + x.clearAfter;
+          expect(overlaps, `${x.o.kind} at ${x.o.d.toFixed(1)} by the ramp at ${r.d.toFixed(1)}`).toBe(false);
+        }
+      }
+    }
+    expect(machines).toBeGreaterThan(50);
+    expect(nearRamps).toBeGreaterThan(5);
+  });
+
+  it('takes a machine away whole when a ramp is placed in its lane after it', () => {
+    const s = createState(1, { ...tuning, forks: false, startScore: 600 });
+    s.nextRowD = Infinity;
+    s.nextRampD = Infinity;
+    const o: Obstacle = { id: s.nextId++, kind: 'titan', row: -1, lane: s.lead, d: s.dist + 200, level: 151, size: 1, passed: false, v: 0, targetV: 0, targetLane: s.lead, signal: 0, think: 0 };
+    s.obstacles.push(o);
+    // The titan's centre is beyond the stretch by less than its own length: its tail is in it.
+    placeRamp(s, s.lead, o.d - rampClearAfter(s, tuning) - reachOf('titan') + 3, tuning);
+    expect(s.obstacles.includes(o)).toBe(false);
+  });
+
+  it('keeps every machine out of the clear road after a respawn', () => {
+    let respawns = 0;
+    let after = 0;
+    for (const seed of [21, 22, 23, 24]) {
+      const { seen, events } = ride(seed, 400, 240, T3, true);
+      respawns += events.filter((e) => e.type === 'respawn').length;
+      for (const x of seen.values()) {
+        if (!isMachine(x.o.kind) || x.clearRoadTo === -Infinity) continue;
+        if (x.o.d - x.clearRoadTo < 200) after++;
+        expect(x.o.d - reachOf(x.o.kind)).toBeGreaterThan(x.clearRoadTo);
+      }
+    }
+    expect(respawns).toBeGreaterThan(3);
+    expect(after).toBeGreaterThan(0);
+  });
+});
+
+describe('switched off, and below 67', () => {
+  /** A hash of every obstacle of a seeded run kept at `score`, with scripted steering and swipes. */
+  function fingerprint(seed: number, score: number, t: typeof tuning, hold = true): string {
+    const s = createState(seed, { ...t, startScore: score });
+    const seen = new Set<number>();
+    let h = 2166136261;
+    const mix = (v: string) => {
+      for (const c of v + ';') h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0;
+    };
+    for (let i = 0; i < 60 * 180; i++) {
+      s.alive = true;
+      if (hold && s.score !== score) {
+        s.score = score;
+        s.factors = factorise(score);
+      }
+      const intents: Intent[] = i % 97 === 0 ? [i % 2 ? RIGHT : LEFT] : !hold && i % 419 === 0 ? [UP] : [];
+      step(s, intents, t);
+      for (const o of s.obstacles) if (!seen.has(o.id)) {
+        seen.add(o.id);
+        mix(`${o.id},${o.kind},${o.lane},${o.d.toFixed(3)},${o.level}`);
+      }
+    }
+    return `${seen.size}:${h}:${s.dist.toFixed(3)}`;
+  }
+
+  it('leaves seeded runs exactly as on main when switched off', () => {
+    // Recorded on main at 05c8ea6 (before the big machines), with the same runs held at 200, 600 and 1,500.
+    expect(fingerprint(1, 200, OFF)).toBe(GOLDEN_OFF[0]);
+    expect(fingerprint(3, 600, OFF)).toBe(GOLDEN_OFF[1]);
+    expect(fingerprint(5, 1500, OFF)).toBe(GOLDEN_OFF[2]);
+  });
+
+  it('changes nothing in a run that never reaches 67', () => {
+    // From 2, swiping up now and then: every prime of every row stays below 67.
+    for (const seed of [1, 2, 3]) expect(fingerprint(seed, 2, tuning, false)).toBe(fingerprint(seed, 2, OFF, false));
+  });
+
+  it('pins the run with them on', () => {
+    expect(fingerprint(1, 200, tuning)).toBe(GOLDEN_ON[0]);
+    expect(fingerprint(3, 600, tuning)).toBe(GOLDEN_ON[1]);
+    expect(fingerprint(5, 1500, tuning)).toBe(GOLDEN_ON[2]);
+  });
+
+  it('switches with the size classes', () => {
+    expect(bigMachines({ ...tuning, sizeClasses: false })).toBe(false);
+    expect(kindForLevel(151, { ...tuning, sizeClasses: false })).toBe('spire');
+    expect(isPrime(151)).toBe(true);
+    expect(OBSTACLE_SCALE).toBe(1.25);
+  });
+});
+
+const GOLDEN_OFF = ['244:2682584635:9975.216', '258:355535847:11152.564', '275:1470587122:12134.524'];
+const GOLDEN_ON = ['244:1864959180:9975.216', '258:2691720778:11152.564', '275:2041511201:12134.524'];

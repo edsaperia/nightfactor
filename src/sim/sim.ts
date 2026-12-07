@@ -15,7 +15,7 @@
 import { chance, int, makeRng, rand, range, type Rng } from './rng';
 import { factorise, isPrime, MAX_SCORE, primeAbove, primeAtShare, primeIndex, type Factor } from './primes';
 import { tuning as defaultTuning, type Tuning } from './tuning';
-import { CLASS_SHAPE, classForLevel, hugeKind, hugeStackHeight, type SizeClass } from './sizeClasses';
+import { CLASS_SHAPE, classForLevel, hugeKind, hugeStackHeight, titanFlanks, type SizeClass } from './sizeClasses';
 
 export const STEP = 1 / 60;
 
@@ -90,8 +90,9 @@ const CLASS_KIND: Record<Exclude<SizeClass, 'huge'>, ObstacleKind> = {
  */
 export function kindForLevel(level: number, t: Tuning = defaultTuning): ObstacleKind {
   if (t.sizeClasses) {
-    const cls = classForLevel(level);
-    return cls === 'huge' ? hugeKind(level) : CLASS_KIND[cls];
+    const cls = classForLevel(level, bigMachines(t));
+    // 67 to 97 is the huge ladder's unless the rules make it a machine (machineKind): its shape is the default.
+    return cls === 'huge' || cls === 'industry' ? hugeKind(level) : CLASS_KIND[cls];
   }
   return OBSTACLE_LADDER[primeIndex(level)] ?? 'spire';
 }
@@ -110,8 +111,8 @@ export function stackHeight(level: number, t: Tuning = defaultTuning): number {
 export function obstacleHeight(level: number, t: Tuning = defaultTuning): number {
   const kind = kindForLevel(level, t);
   if (t.sizeClasses) {
-    const cls = classForLevel(level);
-    if (cls !== 'huge') return CLASS_SHAPE[cls].height;
+    const cls = classForLevel(level, bigMachines(t));
+    if (cls !== 'huge' && cls !== 'industry') return CLASS_SHAPE[cls].height;
   }
   if (kind === 'stack') return stackHeight(level, t) * 2.5;
   // Spires keep growing, more and more slowly, toward 55 m.
@@ -120,6 +121,32 @@ export function obstacleHeight(level: number, t: Tuning = defaultTuning): number
     return 20 + 35 * (1 - Math.exp(-(primeIndex(level) - first) / 16));
   }
   return OBSTACLE_SHAPE[kind].height;
+}
+
+/** Whether the big machines are on (they belong to the size classes). */
+export function bigMachines(t: Tuning): boolean {
+  return t.bigMachines && t.sizeClasses;
+}
+
+/** The big machines' kinds: heavy industry, war machines, titans. */
+export function isMachine(kind: ObstacleKind): boolean {
+  return kind === 'industry' || kind === 'war' || kind === 'titan';
+}
+
+/**
+ * The kind of a thing placed in a row (tuning.bigMachines): from 67 to 97 a heavy industrial machine
+ * `industryShare` of the time, decided by a hash of the seed, row and lane (no random number drawn, so the
+ * rest of a seeded run is unchanged); otherwise the kind for its prime.
+ */
+export function machineKind(s: SimState, t: Tuning, level: number, row: number, lane: number): ObstacleKind {
+  const kind = kindForLevel(level, t);
+  if (!bigMachines(t) || classForLevel(level, true) !== 'industry') return kind;
+  return hash3(s.seed, row, lane ^ 0x1d57) % 1000 < t.industryShare * 1000 ? 'industry' : kind;
+}
+
+/** How far a thing's hit-box reaches along the road from its centre, metres (as `collide` measures it). */
+export function reachOf(kind: ObstacleKind): number {
+  return OBSTACLE_SHAPE[kind].halfLength * (kind === 'rider' ? 1 : OBSTACLE_SCALE);
 }
 
 /**
@@ -348,6 +375,8 @@ export interface SimState {
   respawns: number;
   /** how much of a mixed smash wall is owed (tuning.mixedWallShare a wall; one placed pays one off) */
   mixedOwed: number;
+  /** where the clear road after the last respawn ends (no big machine's hit-box reaches back into it) */
+  clearRoadTo: number;
 }
 
 /** Move the whole formation one lane. */
@@ -456,6 +485,7 @@ export function createState(seed: number, t: Tuning = defaultTuning): SimState {
     respawnIn: 0,
     leap: 0,
     respawns: 0,
+    clearRoadTo: -Infinity,
   };
   s.speed = targetSpeed(score, t);
   fitToRoad(s);
@@ -616,6 +646,8 @@ export function respawn(s: SimState, t: Tuning, events: SimEvent[] = []): SimEve
   s.obstacles = s.obstacles.filter((o) => !cleared(o));
   for (const w of s.walls) if (w.d <= clearTo) w.done = true;
   s.nextRowD = Math.max(s.nextRowD, clearTo + t.rowJitter + 1);
+  // The clear road itself ends 10 m short of clearTo (its slack): big machines keep their whole length out of it.
+  s.clearRoadTo = clearTo - 10;
   events.push({ type: 'respawn', lane: s.lead });
   return events;
 }
@@ -821,7 +853,8 @@ export function resetScore(s: SimState, t: Tuning): SimEvent[] {
 export function placeObstacle(s: SimState, lane: number, d: number, level: number, t: Tuning = defaultTuning): void {
   s.obstacles.push({
     id: s.nextId++,
-    kind: kindForLevel(level, t),
+    // A smash wall's parts keep the shapes they always had (no big machines in walls).
+    kind: kindForLevel(level, bigMachines(t) ? { ...t, bigMachines: false } : t),
     row: s.rows,
     lane,
     d,
@@ -919,11 +952,14 @@ function collide(s: SimState, t: Tuning, events: SimEvent[]): void {
       // A bike in the air over a jump ramp passes over everything.
       // A two-lane piece: nothing slips between its halves. Toward its other column each half reaches
       // halfway (so a bike between the two meets both); away from it, as any one-lane obstacle.
+      // A three-lane titan likewise: each lane reaches halfway toward its neighbours within the titan.
       const toward = o.pairLane === undefined ? 0 : Math.sign(o.pairLane - o.lane);
+      const left = o.trioLanes ? o.lane > o.trioLanes[0] : false;
+      const right = o.trioLanes ? o.lane < o.trioLanes[2] : false;
       const bike = lanes.findIndex((lane, i) => {
         if (s.factors[i].air) return false;
         const dx = lane - o.lane;
-        return Math.abs(dx) < width || (toward !== 0 && dx * toward > 0 && dx * toward <= 0.5);
+        return Math.abs(dx) < width || (toward !== 0 && dx * toward > 0 && dx * toward <= 0.5) || (right && dx > 0 && dx <= 0.5) || (left && dx < 0 && dx >= -0.5);
       });
       if (bike >= 0) {
         gone.add(o.id);
@@ -1025,14 +1061,18 @@ function spawnRows(s: SimState, t: Tuning): void {
     for (const lane of places) {
       const level = pickLevel(s, t);
       const isRider = s.rows >= t.ridersFromRow && chance(s.rng, t.riderChance);
-      const kind: ObstacleKind = isRider ? 'rider' : kindForLevel(level, t);
+      const kind: ObstacleKind = isRider ? 'rider' : machineKind(s, t, level, s.rows, lane);
       const v = isRider ? range(s.rng, t.riderSpeed[0], t.riderSpeed[1]) : 0;
       // Staggered, but never back onto the stretch before this one began.
       const d = Math.max(branches[0].d + 2, s.nextRowD + range(s.rng, -t.rowJitter, t.rowJitter));
       const think = isRider ? range(s.rng, 0.5, 2.5) : 0;
       // Nothing stands in a jump ramp's lane just before or after it (the numbers are drawn all the same,
       // so the rest of a seeded run is unchanged). An enemy rider moves, so it gets room to brake too.
-      if (nearRamp(s, t, lane, d, isRider ? 10 : 0)) continue;
+      // A big machine counts its whole length: none of it in a ramp's clear stretch, nor back in the clear
+      // road after a respawn.
+      const big = isMachine(kind) ? reachOf(kind) : 0;
+      if (nearRamp(s, t, lane, d, isRider ? 10 : big)) continue;
+      if (big && d - big <= s.clearRoadTo) continue;
       row.push({
         id: s.nextId++,
         kind,
@@ -1055,6 +1095,7 @@ function spawnRows(s: SimState, t: Tuning): void {
       s.wallCount++;
       s.nextWallRow = s.rows + int(s.wallRng, t.wallGapMin, Math.max(t.wallGapMin, t.wallGapMax));
     } else {
+      if (bigMachines(t)) trioUp(s, t, row, branches);
       if (t.twoLane) pairUp(s, t, row, branches);
       s.obstacles.push(...row);
     }
@@ -1236,7 +1277,8 @@ export function placeRamp(s: SimState, lane: number, d: number, t: Tuning = defa
   // An enemy rider gets room to brake as well: one just outside the clear stretch would creep into it.
   const after = rampClearAfter(s, t);
   s.obstacles = s.obstacles.filter((o) => {
-    const room = 2 + (o.kind === 'rider' ? 10 : 0);
+    // A big machine's whole length is kept out of the stretch.
+    const room = 2 + (o.kind === 'rider' ? 10 : isMachine(o.kind) ? reachOf(o.kind) : 0);
     return !(Math.abs(o.lane - lane) < 0.6 && o.d >= d - t.rampClear - room && o.d <= d + after + room);
   });
   return ramp;
@@ -1473,11 +1515,13 @@ function pairUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
     const a = sorted[i];
     const b = sorted[i + 1];
     if (b.lane !== a.lane + 1 || a.pair !== undefined || b.pair !== undefined) continue;
-    if (classForLevel(a.level) !== classForLevel(b.level)) continue;
+    if (a.trio || b.trio) continue;
+    const cls = classForLevel(a.level, bigMachines(t));
+    if (cls !== classForLevel(b.level, bigMachines(t))) continue;
     if (!branches.some((r) => a.lane >= r.left && b.lane <= r.right)) continue;
     if (s.fork && a.d >= s.fork.d - 60 && a.lane <= s.fork.boundary && b.lane > s.fork.boundary) continue;
-    const shape = OBSTACLE_SHAPE[a.kind];
-    const reach = shape.halfLength * OBSTACLE_SCALE + 3;
+    const machine = cls === 'industry' || cls === 'war' || cls === 'titan';
+    const reach = reachOf(machine ? cls : a.kind) + 3;
     let steady = true;
     for (const dd of [-reach, 0, reach]) {
       const r = s.fork && a.d + dd >= s.fork.d ? null : roadAt(s, a.d + dd);
@@ -1486,12 +1530,91 @@ function pairUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
     if (!steady) continue;
     if (nearRamp(s, t, b.lane, a.d, 0) || nearRamp(s, t, a.lane, a.d, 0)) continue;
     if (hash3(s.seed, a.row, a.lane) % 1000 >= t.twoLaneChance * 1000) continue;
+    // A big machine's two lanes are one machine of its class (67 to 97: always a machine, never the ladder's
+    // tower); each keeps its own prime. Its whole length stays out of ramps' stretches and the clear road.
+    if (machine) {
+      const length = reachOf(cls);
+      if (nearRamp(s, t, a.lane, a.d, length) || nearRamp(s, t, b.lane, a.d, length) || a.d - length <= s.clearRoadTo) continue;
+      a.kind = b.kind = cls;
+    }
     b.d = a.d;
     a.pair = b.id;
     a.pairLane = b.lane;
     b.pair = a.id;
     b.pairLane = a.lane;
     i++;
+  }
+}
+
+/**
+ * Three-lane titans (Ed, 2026-12-06 and 07): a titan in a row whose neighbours either side are both
+ * blocked (neither an enemy rider) becomes the middle of one titan across the three lanes, `threeLaneChance`
+ * of the time, decided by hash so no random number is drawn. It only takes lanes the row had blocked
+ * already, so every row still leaves at least one lane open. Each lane stays its own obstacle with its own
+ * hit-box, its outer lanes taking the titan primes either side of the middle's (`titanFlanks`), all three
+ * moved level with the middle. Only on a road (or branch) of at least `threeLaneMinRoad` lanes; never
+ * across a fork's split nor within 60 m before a fork; never where the road's lanes change within its
+ * reach (a merge opening, a narrowing); none of its length in a jump ramp's clear stretch, nor back in
+ * the clear road after a respawn. Runs before `pairUp`, which leaves its lanes alone.
+ */
+function trioUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]): void {
+  if (!(t.threeLaneChance > 0)) return;
+  const byLane = new Map<number, Obstacle>();
+  const riders = new Set<number>();
+  for (const o of row) {
+    if (o.kind === 'rider') riders.add(o.lane);
+    else byLane.set(o.lane, o);
+  }
+  const sorted = [...byLane.values()].sort((x, y) => x.lane - y.lane);
+  const reach = reachOf('titan');
+  for (const m of sorted) {
+    if (m.kind !== 'titan' || m.trio) continue;
+    const L = m.lane - 1;
+    const R = m.lane + 1;
+    const road = branches.find((r) => L >= r.left && R <= r.right);
+    if (!road || road.right - road.left + 1 < t.threeLaneMinRoad) continue;
+    if (riders.has(L) || riders.has(R)) continue;
+    const a0 = byLane.get(L);
+    const b0 = byLane.get(R);
+    if (a0?.trio || b0?.trio) continue;
+    // An open neighbour lane is taken too only with threeLaneOpen, and only if the row still leaves that many
+    // lanes open on this road (counting its enemy riders as blocking).
+    const taking = (a0 ? 0 : 1) + (b0 ? 0 : 1);
+    if (taking) {
+      if (!(t.threeLaneOpen > 0)) continue;
+      let blocked = 0;
+      for (let l = road.left; l <= road.right; l++) if (byLane.has(l) || riders.has(l)) blocked++;
+      if (road.right - road.left + 1 - blocked - taking < t.threeLaneOpen) continue;
+    }
+    if (s.fork && m.d >= s.fork.d - 60 && L <= s.fork.boundary && R > s.fork.boundary) continue;
+    let steady = true;
+    for (const dd of [-reach - 3, 0, reach + 3]) {
+      const r = s.fork && m.d + dd >= s.fork.d ? null : roadAt(s, m.d + dd);
+      if (r && (L < r.left || R > r.right || r.right - r.left + 1 < t.threeLaneMinRoad)) steady = false;
+    }
+    if (!steady) continue;
+    if ([L, m.lane, R].some((lane) => nearRamp(s, t, lane, m.d, reach)) || m.d - reach <= s.clearRoadTo) continue;
+    if (hash3(s.seed, m.row, m.lane ^ 0x3a7) % 1000 >= t.threeLaneChance * 1000) continue;
+    const column = (lane: number): Obstacle => {
+      const o: Obstacle = { ...m, id: s.nextId++, lane, targetLane: lane };
+      row.push(o);
+      byLane.set(lane, o);
+      return o;
+    };
+    const a = a0 ?? column(L);
+    const b = b0 ?? column(R);
+    const [lo, hi] = titanFlanks(m.level);
+    a.level = lo;
+    b.level = hi;
+    const ids: [number, number, number] = [a.id, m.id, b.id];
+    const lanes: [number, number, number] = [L, m.lane, R];
+    for (const o of [a, m, b]) {
+      o.kind = 'titan';
+      o.size = sizeForLevel(o.level);
+      o.d = m.d;
+      o.trio = ids;
+      o.trioLanes = lanes;
+    }
   }
 }
 
