@@ -9,6 +9,9 @@ import { makeBikeEnvironment, setBikeEnvironment } from './render/bike';
  * garage.html?obstacles=close shows each of them on its own, framed to fit,
  * with its prime and name underneath.
  *
+ * garage.html?tiers shows every class of the bike ladder, from behind and three-quarters (&measure:
+ * build times and draw calls per class): see `garageTiers.ts`.
+ *
  * garage.html?faces shows bare-headed riders' face gear close up: see `garageFaces.ts`.
  *
  * garage.html?catalogue&page=tiny (small, cars, paint, large, huge, two, walls)
@@ -32,6 +35,7 @@ import { kindForLevel, obstacleHeight, OBSTACLE_SCALE, OBSTACLE_SHAPE, type Obst
 import { makeGlowTexture } from './render/world';
 import { catalogueSheet } from './garageCatalogue';
 import { facesSheet } from './garageFaces';
+import { tiersSheet } from './garageTiers';
 
 const canvas = document.getElementById('garage') as HTMLCanvasElement;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -123,7 +127,7 @@ function nextPalette(): void {
 const caption = () => {
   document.querySelector('p')!.textContent = `Prime ladder, ${currentPalette().name}: tap or press any key for the next twelve, P for the next palette`;
 };
-if (!params.has('obstacles') && !params.has('palettes') && !params.has('catalogue') && !params.has('faces')) {
+if (!params.has('obstacles') && !params.has('palettes') && !params.has('catalogue') && !params.has('faces') && !params.has('tiers')) {
   caption();
   window.addEventListener('pointerdown', next);
   window.addEventListener('keydown', (e) => (e.key === 'p' || e.key === 'P' ? nextPalette() : next()));
@@ -172,6 +176,7 @@ const showObstacles = params.has('obstacles');
 if (params.has('palettes')) paletteSheet();
 else if (params.has('catalogue')) catalogueSheet(renderer, scene, camera, params);
 else if (params.has('faces')) facesSheet(renderer, scene, params);
+else if (params.has('tiers')) tiersSheet(renderer, scene, params);
 else if (showObstacles) {
   obstacleSheet(params.get('obstacles') === 'close');
 } else {
