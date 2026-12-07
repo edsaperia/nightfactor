@@ -133,6 +133,12 @@ interface Visual {
   pairHere: boolean;
   /** its number drawn smaller: a big piece of a mixed smash wall, so the gate's number stands out */
   small: boolean;
+  /**
+   * a lane of a two- or three-lane piece drawn whole: its place across it (0 the leftmost), and whether its
+   * number is long (three digits or more), so the numbers over neighbouring lanes never overlap
+   */
+  spanIndex: number;
+  spanLong: boolean;
   /** whether its number is currently shown as a threat (null: not yet decided) */
   danger: boolean | null;
   /** riders only */
@@ -661,7 +667,7 @@ float lightLevel(float b) {
     // (No extra Object3D here: each takes random numbers for its id, which would change what the
     // seeded runs draw, and \`look.hazard\` 0 must match the look before it exactly.)
     const v: Visual = {
-      kind, group, stretch: new THREE.Vector2(1, 1), label, glow, pool, parts: {}, flame: null, model: null, phase: Math.random() * 10, level: 0, oid: -1, bareTop: 0, pairHere: false, small: false,
+      kind, group, stretch: new THREE.Vector2(1, 1), label, glow, pool, parts: {}, flame: null, model: null, phase: Math.random() * 10, level: 0, oid: -1, bareTop: 0, pairHere: false, small: false, spanIndex: -1, spanLong: false,
       danger: null, bike: null, bikeHolder: null, arrow: null, lastLane: 0, lean: 0,
     };
     if (kind === 'rider') {
@@ -728,10 +734,13 @@ float lightLevel(float b) {
     const tall = top > 4.2;
     // The group may be stretched by the hazard look; the number keeps its own size and its height above the top.
     const { x: sx, y: sy } = v.stretch;
-    v.label.position.set(0, tall ? 5.2 / sy : top + 1.8 / sy, tall ? (v.model?.front ?? OBSTACLE_SHAPE[v.kind].halfLength) + 0.5 : 0);
+    // Over a piece of two or three lanes (big machines), every second lane's number floats higher, and long
+    // numbers are drawn smaller still, so neighbours one lane apart never overlap.
+    const lift = v.spanIndex % 2 === 1 ? (tall ? 2.1 : 1.6) : 0;
+    v.label.position.set(0, (tall ? 5.2 : top + 1.8) / sy + lift / sy, tall ? (v.model?.front ?? OBSTACLE_SHAPE[v.kind].halfLength) + 0.5 : 0);
     // Every number 10% smaller than it was before the lanes widened (Ed, 2026-12-07): with the wider lanes
     // that clears most of the overlap between neighbouring lanes' numbers.
-    const k = NUMBER_SCALE * (v.small ? 0.68 : 1);
+    const k = NUMBER_SCALE * (v.small ? 0.68 : 1) * (v.spanIndex >= 0 && v.spanLong ? 0.7 : 1);
     v.label.scale.set(((tall ? 6.8 : 5) * k) / sx, ((tall ? 3.4 : 2.5) * k) / sy, 1);
   }
 
@@ -783,6 +792,7 @@ float lightLevel(float b) {
     v.oid = -1;
     v.pairHere = false;
     v.small = false;
+    v.spanIndex = -1;
     const list = this.spare.get(v.kind) ?? [];
     list.push(v);
     this.spare.set(v.kind, list);
@@ -875,6 +885,12 @@ float lightLevel(float b) {
       const wall = o.wall === undefined ? undefined : this.walls.find((w) => w.id === o.wall);
       const dress = dressFor(o, v.pairHere, wall);
       v.small = dress.block;
+      // Its place across a piece drawn whole (two-lane pieces of three-digit numbers, and three-lane titans).
+      const whole = v.pairHere && (o.trio || o.pair !== undefined);
+      v.spanIndex = !whole ? -1 : o.trio ? o.trio.indexOf(o.id) : o.pairLane! > o.lane ? 0 : 1;
+      v.spanLong = whole && o.level >= 100;
+      // Two-lane pieces of shorter numbers keep their numbers as they were.
+      if (!o.trio && !v.spanLong) v.spanIndex = -1;
       if (dress.bare) this.unclothe(v, level, dress.model.top);
       else this.wear(v, dress.model, level);
     } else this.wear(v, modelFor(v.kind as LadderKind, level), level);
@@ -937,8 +953,9 @@ float lightLevel(float b) {
         this.live.set(o.id, v);
       }
       // A two-lane column whose partner has gone (smashed, or it hit you) stands alone from now on.
-      if (this.variety && o.pair !== undefined) {
-        const here = this.present.has(o.pair);
+      // A three-lane titan likewise: drawn whole while all three lanes are on the road.
+      if (this.variety && (o.pair !== undefined || o.trio)) {
+        const here = o.trio ? this.present.has(o.trio[0]) && this.present.has(o.trio[1]) && this.present.has(o.trio[2]) : this.present.has(o.pair!);
         if (here !== v.pairHere) {
           v.pairHere = here;
           v.oid = -1;
@@ -959,7 +976,7 @@ float lightLevel(float b) {
       const hz = this.hz.uHazard.value;
       if (o.kind !== 'rider') {
         // A two-lane model spans both lanes as built: never squeezed into one, nor widened out of them.
-        const fixed = v.model?.lanes === 2 || !!v.model?.fixedWidth;
+        const fixed = (v.model?.lanes ?? 1) >= 2 || !!v.model?.fixedWidth;
         const halfWidth = fixed ? 9 : (v.model?.halfWidth ?? OBSTACLE_SHAPE[o.kind].halfWidth);
         // Its limits across follow the lane (wider lanes, Ed 2026-12-06): a model keeps its size, room allowing.
         const inLane = HAZARD.inLane * tuning.laneWidth;

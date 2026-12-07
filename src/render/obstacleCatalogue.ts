@@ -22,7 +22,7 @@ import {
   artillery, bucketWheel, crawlerCrane, crawlerTransporter, felledTitan, harvester, haulTruck, hoverTank, landship, missileCarrier, mobileFactory,
   roadTrain, spiderTank, superTank, tunnelBorer, walker, warMech, type MachineBuilt,
 } from './bigMachines';
-import type { Obstacle, Wall } from '../sim/sim';
+import type { Obstacle, ObstacleKind, Wall } from '../sim/sim';
 
 /** A class's box: half length, half width, height (model units). */
 export interface Box {
@@ -859,10 +859,17 @@ export function variantsFor(cls: SizeClass, lanes: 1 | 2 | 3): Variant[] {
   return CATALOGUE.filter((v) => v.lanes === lanes && v.classes.includes(cls));
 }
 
-/** Which variant and build an obstacle wears: from its own id, so a seeded run always looks the same. */
-export function pickVariant(level: number, id: number, lanes: 1 | 2 = 1): { variant: Variant; build: number } | null {
-  const cls = classForLevel(level);
-  if (cls === 'huge' && lanes === 1) return null;
+/** The class a big machine's kind stands for (tuning.bigMachines), or null for anything else. */
+const machineClassOf = (kind: ObstacleKind | undefined): MachineClass | null => (kind === 'industry' || kind === 'war' || kind === 'titan' ? kind : null);
+
+/**
+ * Which variant and build an obstacle wears: from its own id, so a seeded run always looks the same. A big
+ * machine's kind picks its class; a one-lane thing of 67 to 97 that the rules left as the huge ladder's
+ * (not `industry`), and anything huge, wears the ladder's model (null here).
+ */
+export function pickVariant(level: number, id: number, lanes: 1 | 2 | 3 = 1, kind?: ObstacleKind): { variant: Variant; build: number } | null {
+  const cls = machineClassOf(kind) ?? classForLevel(level);
+  if (lanes === 1 && (cls === 'huge' || (cls === 'industry' && kind !== 'industry'))) return null;
   const list = variantsFor(cls, lanes);
   if (!list.length) return null;
   const total = list.reduce((n, v) => n + v.weight, 0);
@@ -971,8 +978,8 @@ export function variantModel(variant: Variant, build: number, cls: SizeClass, va
 
 
 /** The model an obstacle wears: its variant from its id, or (from 67) the huge ladder's for its prime. */
-export function catalogueModel(level: number, id: number, lanes: 1 | 2 = 1): Model {
-  const pickd = pickVariant(level, id, lanes);
+export function catalogueModel(level: number, id: number, lanes: 1 | 2 | 3 = 1, kind?: ObstacleKind): Model {
+  const pickd = pickVariant(level, id, lanes, kind);
   if (!pickd) {
     // The huge ladder comes in 16 variations each (its own dice: pod paint, lit floors and shacks, which
     // lamps have failed, the tags), fewer than the rest because each is many times their size to build.
@@ -988,7 +995,7 @@ export function catalogueModel(level: number, id: number, lanes: 1 | 2 = 1): Mod
     }
     return m;
   }
-  return variantModel(pickd.variant, pickd.build, classForLevel(level), variationOf(id));
+  return variantModel(pickd.variant, pickd.build, machineClassOf(kind) ?? classForLevel(level), variationOf(id));
 }
 
 /** The height a huge thing stands, for the garage's framing. */
@@ -1036,11 +1043,12 @@ export function dressFor(o: Obstacle, partnerHere: boolean, wall: Wall | undefin
     const { design, i, part } = wallPart(o, wall);
     return { model: barricadeModel(design, i, part), bare: false, block: part === 'block' };
   }
+  if (o.trio && partnerHere) return { model: catalogueModel(o.level, o.trio[0], 3, o.kind), bare: o.id !== o.trio[0], block: false };
   if (o.pair !== undefined && o.pairLane !== undefined && partnerHere) {
     const leadId = o.pairLane > o.lane ? o.id : o.pair;
-    return { model: catalogueModel(o.level, leadId, 2), bare: o.pairLane < o.lane, block: false };
+    return { model: catalogueModel(o.level, leadId, 2, o.kind), bare: o.pairLane < o.lane, block: false };
   }
-  return { model: catalogueModel(o.level, o.id, 1), bare: false, block: false };
+  return { model: catalogueModel(o.level, o.id, 1, o.kind), bare: false, block: false };
 }
 
 /** Which lane of which barricade a part of a smash wall wears. */
@@ -1068,11 +1076,12 @@ export function dressReady(o: Obstacle, partnerHere: boolean, wall: Wall | undef
     const { design, i, part } = wallPart(o, wall);
     return segments.has(`${design}:${i % 6}:${part}`);
   }
-  const two = o.pair !== undefined && o.pairLane !== undefined && partnerHere;
-  const id = two ? (o.pairLane! > o.lane ? o.id : o.pair!) : o.id;
-  const pickd = pickVariant(o.level, id, two ? 2 : 1);
+  const three = !!o.trio && partnerHere;
+  const two = !three && o.pair !== undefined && o.pairLane !== undefined && partnerHere;
+  const id = three ? o.trio![0] : two ? (o.pairLane! > o.lane ? o.id : o.pair!) : o.id;
+  const pickd = pickVariant(o.level, id, three ? 3 : two ? 2 : 1, o.kind);
   if (!pickd) return models.has(hugeKey(o.level, variationOf(id) % HUGE_VARIATIONS));
-  return models.has(variantKey(pickd.variant, pickd.build, classForLevel(o.level), variationOf(id)));
+  return models.has(variantKey(pickd.variant, pickd.build, machineClassOf(o.kind) ?? classForLevel(o.level), variationOf(id)));
 }
 
 /** Whether smashing it goes "bomp": a traffic cone, or a line of them. */

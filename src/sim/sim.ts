@@ -213,6 +213,12 @@ export interface Obstacle {
   /** one column of a two-lane piece: the other column's id and lane (the lower lane draws the piece) */
   pair?: number;
   pairLane?: number;
+  /**
+   * one lane of a three-lane titan (tuning.bigMachines): the ids of its three lanes, left to right, and
+   * their lanes (the leftmost draws the piece). Each lane keeps its own prime and is judged on its own.
+   */
+  trio?: [number, number, number];
+  trioLanes?: [number, number, number];
 }
 
 /** How big a bang something of a given prime makes: 2 is slight, large primes are huge. */
