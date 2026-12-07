@@ -1406,6 +1406,7 @@ export function buildBike(spec: BikeSpec): Bike {
     const visor = (mat: THREE.Material) => {
       const m = new THREE.Mesh(track(new THREE.SphereGeometry(R + 0.002, 12, 8, -0.9, 1.8, 1.1, 0.75)), mat);
       m.rotation.y = Math.PI / 2;
+      m.userData.detail = 'visor';
       onHead(m);
     };
     if (style === 'brimmed') {
@@ -1510,6 +1511,7 @@ export function buildBike(spec: BikeSpec): Bike {
     }
     const glove = new THREE.Mesh(track(new THREE.SphereGeometry(0.058, 8, 6)), leather);
     glove.position.copy(rel(hand));
+    glove.userData.detail = 'glove';
     arm.add(glove);
     const toHand = rel(hand).normalize();
     fistTurn.push(new THREE.Quaternion().setFromUnitVectors(toHand, v(0.25, 1, side * 0.3).normalize()));
@@ -1543,6 +1545,9 @@ export function buildBike(spec: BikeSpec): Bike {
       rod(out.clone(), knee.clone().sub(hp).add(out), 0.018, neon, 4, leg);
       rod(knee.clone().sub(hp).add(out), footAt.clone().sub(hp).add(v(0, 0.02, side * 0.06)), 0.018, neon, 4, leg);
     }
+    // (read by the pause screen's detail pass, which puts a boot there: src/render/closeDetail.ts)
+    leg.userData.detail = 'leg';
+    leg.userData.foot = footAt.clone().sub(hp);
     legs.push({ g: leg, side });
   }
   const still = new THREE.Quaternion();
