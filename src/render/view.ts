@@ -37,6 +37,8 @@ import { cityOpen, NO_CROSSINGS, RiverPlanner, type Crossing } from './rivers';
 import { bascule } from '../sim/crossings';
 import { bridgeLift, drawbridgeAt, humpY } from './drawbridge';
 import { SkyDome } from './sky';
+import { HEADLIGHT_WHITE, Headlights } from './headlights';
+import { isEnergy } from './bikeLadder';
 import { joinDrift } from './world';
 import { MAX_TIMES, TimesSigns, timesPlaces, type TimesPlace, type TimesRider } from './times';
 import { CameraDirector, cinematic } from './director';
@@ -580,9 +582,10 @@ export class View {
   /** the live colours the bikes were last painted in (see liveColorVersion) */
   private painted = -1;
   private roadCentre = 0;
-  private headBeam = new THREE.SpotLight(0xfff0d8, 340, 80, 0.5, 0.75, 1.4);
+  /** the front bike of each lane lights the road ahead of itself (headlights.ts) */
+  private headlights = new Headlights();
+  private lampColor = new THREE.Color();
   private tailGlow = new THREE.PointLight(0xff1a2e, 3, 7, 1.6);
-  private beamPool: THREE.Mesh;
   private shake = 0;
   private fovKick = 0;
   private crashTime = -1;
@@ -699,9 +702,7 @@ export class View {
     this.brokenDecks = new BrokenDecks(this.t.laneWidth);
     this.scene.add(this.obstacles.group, this.ramps.group, this.walls.group, this.runups.group, this.bursts.group, this.wrecks.group);
     this.scene.add(this.brokenDecks.group);
-    this.scene.add(this.headBeam, this.headBeam.target, this.tailGlow);
-    this.beamPool = makeGroundGlow(this.glowTex, 0xfff0d8, 5, 16, 0.1);
-    this.scene.add(this.beamPool);
+    this.scene.add(this.headlights.cones, this.tailGlow);
     this.scene.add(this.times.mesh);
 
     // The composer's buffers keep their depth as a texture, for the lens's depth of field.
@@ -1906,6 +1907,28 @@ export class View {
   }
 
   /**
+   * The headlights (headlights.ts): the front bike of each lane, where it is drawn this frame, so the
+   * light follows its wander, drift, peel, lean, jumps and tricks. The bikes of light and the starships
+   * shine in their prime's colour. Nothing is allocated.
+   */
+  private placeHeadlights(alive: boolean): void {
+    const lights = this.headlights;
+    lights.begin();
+    for (const slot of this.slots) {
+      let front: Rider | null = null;
+      for (const r of slot.pack) {
+        if (r.leave >= 0) continue;
+        if (!front || r.bike.group.position.z < front.bike.group.position.z) front = r;
+      }
+      if (!front) continue;
+      const strength = (alive ? 1 : 0.35) * Math.min(slot.pop, front.pop);
+      const color = isEnergy(front.bike.spec.style) ? this.lampColor.copy(slot.color).lerp(HEADLIGHT_WHITE, 0.25) : HEADLIGHT_WHITE;
+      lights.add(slot.root, front.bike.group, front.bike.headLight, color, strength, alive ? strength : 0);
+    }
+    lights.end();
+  }
+
+  /**
    * The times signs between the riders, once the camera is placed (they face it). Nothing is allocated.
    */
   private placeTimes(alive: boolean): void {
@@ -2475,15 +2498,8 @@ export class View {
     const centre = this.slots.length ? (left + right) / 2 : leadX;
     const span = this.slots.length ? right - left : 0;
 
-    // --- Bike lights: one beam and one tail glow for the whole formation -----
-    const head = leadSlot ? leadSlot.bike.headLight : new THREE.Vector3(0, 0.8, -1);
-    this.headBeam.position.set(centre, head.y + 0.1, head.z);
-    this.headBeam.target.position.set(centre + this.lean * -6, 0, head.z - 34);
-    this.headBeam.angle = Math.min(0.9, 0.5 + span * 0.035);
-    this.headBeam.intensity = alive ? 340 + span * 40 : 110;
-    this.beamPool.position.set(centre, 0.035, head.z - 9);
-    this.beamPool.scale.x = 1 + span / 5;
-    this.beamPool.visible = alive && leadAbove < 0.4;
+    // --- Bike lights: a headlight on the front bike of each lane, and one tail glow for the formation --
+    this.placeHeadlights(alive);
     this.tailGlow.position.set(centre, 0.8, 1.6);
     if (leadSlot) this.tailGlow.color.copy(leadSlot.color);
 

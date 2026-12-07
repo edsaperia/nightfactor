@@ -636,6 +636,8 @@ export class World {
               float fresnel = 0.06 + 0.94 * pow(1.0 - facing, 2.2);
               float puddle = mix(0.35, 1.0, smoothstep(0.38, 0.62, wetNoise(roadXZ * 0.11) * 0.7 + wetNoise(roadXZ * 0.37) * 0.3));
               outgoingLight += refl * fresnel * puddle * uWet * mix(0.25, 1.0, onRoad);
+              // The headlights' glare on the wet road, stretched towards you (headlights.ts).
+              outgoingLight += hlWet * (0.6 + puddle) * uWet * onRoad * 0.5;
               // The low sun's (or moon's) streak down the wet road, under it on the screen, broadening and
               // breaking up towards you (src/render/sky.ts). Skipped while the sky is off.
               if (uSkyStreak.a > 0.0) {
