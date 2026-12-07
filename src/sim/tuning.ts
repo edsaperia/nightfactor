@@ -21,8 +21,8 @@ export const tuning = {
   connectorMin: 360,
   connectorMax: 540,
   /**
-   * metres: 3.0 since Ed widened the lanes for the drawing's sake (2026-12-06; 2.4 before, and
-   * `?lanew=2.4` brings that back to compare). The rules compare everything across the road in
+   * metres: 3.0 since Ed widened the lanes for the drawing's sake (2026-12-06; 2.4 before; the
+   * `?lanew` switch to compare was removed once he had). The rules compare everything across the road in
    * lanes (hit-boxes scale with the lane, see HIT_LANE in sim.ts), so play is the same at any width.
    */
   laneWidth: 3.0,

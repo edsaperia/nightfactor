@@ -35,6 +35,8 @@ import { SkyDome } from './sky';
 import { joinDrift } from './world';
 import { MAX_TIMES, TimesSigns, timesPlaces, type TimesPlace, type TimesRider } from './times';
 import { CameraDirector, cinematic } from './director';
+import { packPlace, rigBack } from './reach';
+import { CALM, calmBody, calmLoose, calmStep, clearDanger, sweepLimits } from './calmLane';
 import { laneDanger, ORGANIC, PEEL, peelBias, peelCap, peelEagerness, peelGap, planPeel } from './peel';
 import { LaneBody, MASS, MASS_LANE, RiderBody, type Spring, sweepStep } from './laneMass';
 import { perf, perfEnd, perfNote, perfSlow, perfStart } from '../perf';
@@ -191,6 +193,16 @@ export const look = {
   laneLean: 1,
   /** the rider's shoulders, then head, follow the bike's roll a beat late and run slightly past */
   riderLag: 1,
+  /**
+   * Calm lane changes (src/render/calmLane.ts; Ed, 2026-12-07), drawing only: with nothing close ahead
+   * in the lanes being left and entered, the bikes drift across slowly and softly, and speed up
+   * smoothly the moment something comes close. 1 as designed, 0 today's quick change always (`?calm=0`).
+   */
+  laneCalm: 1,
+  /** a calm lane change's time per lane, seconds */
+  laneCalmTime: CALM.perLane,
+  /** calm only while nothing is within this many seconds of riding ahead in those lanes */
+  laneCalmAhead: CALM.ahead,
   /**
    * Jumps (src/render/jumpMotion.ts; Ed, 2026-12-06), drawing only: the rules' air time and landing are
    * unchanged. jumpHeight 1 is the bigger arc (about 3 m above the lane at the top, more hang, a harder
@@ -457,13 +469,6 @@ function nextPose(): { pose: RiderPose; hold: number } {
   return { pose: { ...REST, lean: 0.08, sway: 0.1, head: 0.35, pipe: 1 }, hold: 4 + Math.random() * 4 };
 }
 
-/** Where the k-th of n bikes rides in its lane: two abreast, packed close, a lone last one in the middle. */
-function packPlace(k: number, n: number): { x: number; z: number } {
-  const row = Math.floor(k / 2);
-  const alone = k === n - 1 && n % 2 === 1;
-  return { x: alone ? 0 : (k % 2 ? 0.44 : -0.44), z: row * 1.75 + (alone ? 0 : (k % 2) * 0.22) };
-}
-
 /** Bikes made and thrown away at the start, so the shaders of their kinds are compiled before play (View.warmUp). */
 const WARM_BIKES = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53];
 
@@ -590,6 +595,11 @@ export class View {
   private sweep: Spring = { x: 0, v: 0 };
   private sweepLane = 0;
   private sweepGap = 0;
+  /** calm lane changes (src/render/calmLane.ts): how calm the formation's move is now (0..1), and scratch */
+  private calm = 0;
+  private sweepLim = { v: 0, accel: 0, brake: 0, gap: 0 };
+  private sweepQuick = { v: 0, accel: 0, brake: 0, gap: SWEEP_GAP };
+  private calmB = { pull: 1, stretch: 1, overshoot: 1, flick: 1, leanOmega: MASS.lean.omega, leanZeta: MASS.lean.zeta };
   /** scratch for the organic peel's plan, reused every lane change */
   private peelPlan = { riders: [] as Rider[], x: new Float64Array(64), z: new Float64Array(64), id: new Float64Array(64), start: new Float64Array(64) };
   /** seconds left of a forced shove (the road narrowing), during which the peel stays tight */
@@ -739,6 +749,7 @@ export class View {
     this.shake = 0;
     this.lean = 0;
     this.changing = false;
+    this.calm = 0;
     this.sweep.x = this.sweepLane = state.leadX;
     this.sweep.v = 0;
     this.sweepGap = 0;
@@ -1713,7 +1724,9 @@ export class View {
     const h = dt / n;
     const step = moved / n;
     // Near danger the sweep is held to the tightened cap too, and the rider matches the line's own speed.
-    const cap = peelCap(this.t.laneWidth, PEEL.loose, PEEL.tight, tight, look.peelTighten);
+    // (A calm lane change lets a rider trail further, pull more softly and wait out its turn for longer.)
+    const loose = calmLoose(this.calm, PEEL.loose);
+    const cap = peelCap(this.t.laneWidth, loose, PEEL.tight, tight, look.peelTighten);
     const k = Math.min(1, Math.max(0, tight * look.peelTighten));
     // The organic peel: each rider runs a little wide or tight while the line moves, and pulls its own way.
     const organic = look.peel > 0;
@@ -1724,8 +1737,11 @@ export class View {
     }
     rest = Math.max(-cap, Math.min(cap, rest)) * (1 - k);
     const formation = ((chase + (moved - chase) * k) / dt) * STAGGER_CARRY;
-    const pull = Math.max(1, look.staggerEase * (organic ? peelEagerness(r.head, look.peelEager) : 1));
-    const drain = 1 + TIGHTEN_HOLD * tight;
+    const pull = Math.max(1, look.staggerEase * this.calmB.pull * (organic ? peelEagerness(r.head, look.peelEager) : 1));
+    const drain = (1 + TIGHTEN_HOLD * tight) / this.calmB.stretch;
+    // In a calm change a rider still waiting its turn when the line has run its full trail ahead sets
+    // off now, rather than being dragged along and stopping again once the line stops.
+    if (r.hold > 0 && this.calm > 0 && Math.abs(r.lag) >= 0.9 * cap) r.hold = 0;
     for (let i = 0; i < n; i++) {
       if (r.hold > 0) {
         r.hold -= h * drain;
@@ -1744,7 +1760,7 @@ export class View {
       r.lagSpeed += (r.lag - was) / dt;
     }
     // Never more than a lane behind; near danger, drawn in to the tightened cap over a few frames.
-    const hard = PEEL.loose * this.t.laneWidth;
+    const hard = loose * this.t.laneWidth;
     let held = THREE.MathUtils.clamp(r.lag, -hard, hard);
     if (Math.abs(held) > cap) held = Math.sign(held) * (cap + (Math.abs(held) - cap) * Math.exp(-dt * TIGHTEN_PULL));
     if (held !== r.lag) {
@@ -2099,13 +2115,38 @@ export class View {
     const lw = this.t.laneWidth;
     if (rebuilt) this.sweep.x += leadLane - this.sweepLane;
     this.sweepLane = leadLane;
+    // Calm (src/render/calmLane.ts): is anything close ahead in the lanes the formation is leaving,
+    // entering or drawn in? Nothing: it drifts across slowly; something: today's quick change.
+    {
+      const n = this.slots.length;
+      let lo = Math.min(state.leadX, state.lead, this.sweep.x);
+      let hi = Math.max(state.leadX, state.lead, this.sweep.x);
+      let reach = 0;
+      for (let i = 0; i < n; i++) reach = Math.max(reach, Math.abs(this.slots[i].lag) / lw);
+      const end = state.facing * Math.max(0, state.factors.length - 1);
+      lo = Math.min(lo, lo + end) - reach;
+      hi = Math.max(hi, hi + end) + reach;
+      const danger = !alive || look.laneCalm <= 0 ? 1 : Math.max(
+        this.shoved > 0 ? 1 : 0,
+        clearDanger(lo, hi, state.obstacles, state.obstacles.length, state.dist, state.speed, look.laneCalmAhead, CALM.fade),
+        clearDanger(lo, hi, state.ramps, state.ramps.length, state.dist, state.speed, look.laneCalmAhead, CALM.fade),
+      );
+      const moving = this.changing || state.lead !== state.leadX;
+      this.calm = calmStep(this.calm, danger, dt, moving, Math.min(1, look.laneCalm));
+    }
+    calmBody(this.calm, MASS.lean.omega, MASS.lean.zeta, this.calmB);
     if (!alive) {
       this.sweep.x = leadLane;
       this.sweep.v = 0;
     } else {
-      sweepStep(this.sweep, state.lead, 1 / Math.max(0.01, this.t.laneChangeTime), MASS.sweep.accel / MASS_LANE, MASS.sweep.brake / MASS_LANE, dt);
+      const q = this.sweepQuick;
+      q.v = 1 / Math.max(0.01, this.t.laneChangeTime);
+      q.accel = MASS.sweep.accel / MASS_LANE;
+      q.brake = MASS.sweep.brake / MASS_LANE;
+      const lim = sweepLimits(this.calm, q, look.laneCalmTime, state.lead - this.sweep.x, this.sweepLim);
+      sweepStep(this.sweep, state.lead, lim.v, lim.accel, lim.brake, dt);
       const off = this.sweep.x - leadLane;
-      if (Math.abs(off) > SWEEP_GAP) this.sweep.x = leadLane + Math.sign(off) * SWEEP_GAP;
+      if (Math.abs(off) > lim.gap) this.sweep.x = leadLane + Math.sign(off) * lim.gap;
     }
     // How far the sweep is from the rules' line (metres), and how far it moved this frame.
     const sweepGapWas = this.sweepGap;
@@ -2172,14 +2213,15 @@ export class View {
         // spring, so it holds back as it sets off and runs a little past its lane before settling...
         const body = (slot.body ??= new LaneBody());
         const massWas = slot.mass ?? 0;
-        let mass = body.step(dt, ownMove, look.laneOvershoot, MASS.overshoot.limit * lw, lw);
+        let mass = body.step(dt, ownMove, look.laneOvershoot * this.calmB.overshoot, MASS.overshoot.limit * lw, lw);
         // ...never adding to a trail past what the danger tighten allows.
-        const cap = peelCap(lw, PEEL.loose, PEEL.tight, tight, look.peelTighten);
+        const cap = peelCap(lw, calmLoose(this.calm, PEEL.loose), PEEL.tight, tight, look.peelTighten);
         if (mass * slot.lag > 0 && Math.abs(slot.lag + mass) > cap) mass = Math.sign(mass) * Math.max(0, cap - Math.abs(slot.lag));
         slot.mass = mass;
         // It leans into its own move: a flick away first, deeper in, back past upright, a small wobble.
         // (In lanes: the lean is as it was on 2.4 m lanes, lane for lane, however wide they are.)
-        slot.lean = body.leanStep(dt, dt > 0 ? ((ownMove + mass - massWas) / dt) * (MASS_LANE / lw) : 0, look.laneLean);
+        const cb = this.calmB;
+        slot.lean = body.leanStep(dt, dt > 0 ? ((ownMove + mass - massWas) / dt) * (MASS_LANE / lw) : 0, look.laneLean, cb.flick, cb.leanOmega, cb.leanZeta);
         // ...and swings back a little as it crosses, an arc into the move rather than a slide.
         const swing = Math.min(1, Math.abs(ownSpeed) * this.t.laneChangeTime / lw);
         slot.arc = (slot.arc ?? 0) + (swing - (slot.arc ?? 0)) * Math.min(1, dt * 9);
@@ -2376,7 +2418,8 @@ export class View {
     const camY = THREE.MathUtils.lerp(2.2, 3.9, tall) + wide * 0.35;
     // Pull back when a pack trails a long way behind its front bikes, so the whole of it stays in view.
     this.packDepth += (deepest - this.packDepth) * Math.min(1, dt * 4);
-    let camZ = THREE.MathUtils.lerp(5.4, 8.0, tall) - speedK * 0.9 + wide + this.packDepth * 1.1;
+    // (The road reaches far enough behind for the longest pack the game can hold: reach.ts.)
+    let camZ = rigBack(tall, speedK, wide, this.packDepth);
     // Wider lanes (Ed, 2026-12-06): the pull-back above counts the formation in lanes, so the bikes keep
     // their size on screen, but the camera never comes so close that the formation leaves the frame (on a
     // phone held upright a wide formation of 3.0 m lanes would): it backs off only as far as that needs,

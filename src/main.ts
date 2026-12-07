@@ -73,9 +73,6 @@ if (params.has('replay')) {
 }
 if (Number(params.get('score')) >= 2) tuning.startScore = Number(params.get('score'));
 if (Number(params.get('lanes')) >= 1) tuning.laneCount = Math.floor(Number(params.get('lanes')));
-// Temporary (Ed, 2026-12-06, wider lanes): ?lanew=2.4 brings back the old lane width, rules and drawing, to
-// compare with today's 3.0 m. Play is the same at any width; only the drawing changes. Remove once settled.
-if (Number(params.get('lanew')) >= 1.5 && Number(params.get('lanew')) <= 5) tuning.laneWidth = Number(params.get('lanew'));
 
 // ?plain turns off the reflections and surface texture on the bikes; ?noenv or ?notex just one of them.
 if (params.has('plain') || params.has('noenv')) bikeDetail.reflections = false;
@@ -159,8 +156,12 @@ if (params.has('drops')) look.drops = Number(params.get('drops')) || 0;
 if (params.has('follow')) cinematic.follow = Number(params.get('follow')) || 0;
 if (params.has('lanefit')) cinematic.laneFit = Number(params.get('lanefit')) || 0;
 if (params.has('nearfade')) cinematic.nearFade = Number(params.get('nearfade')) || 0;
+// ?cityfade=0 brings the far towers in the old way, growing up out of the ground; any other number of metres sets
+// cityLook.fade, the band over which they come out of the mist.
+if (params.has('cityfade')) cityLook.fade = Number(params.get('cityfade')) || 0;
 // ?peel=0 rides the block peel from before the organic one (src/render/peel.ts), for comparison.
 if (params.has('peel')) look.peel = Number(params.get('peel')) || 0;
+if (params.has('calm')) look.laneCalm = Number(params.get('calm')) || 0;
 if (params.has('zeta')) look.zetaRange = Number(params.get('zeta')) || 0;
 // ?rivers=0 (or any share) sets look.rivers, the river crossings. ?river=near puts one just ahead (its near quay 250 m
 // on), with the next fork moved beyond it.
@@ -744,6 +745,7 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'bend', 0, 3, 0.1);
   looks.add(cityLook, 'blur', 0, 2, 0.05).name('city blur (near faces)');
   looks.add(cityLook, 'detail', 0, 1, 0.05).name('city detail (near faces)');
+  looks.add(cityLook, 'fade', 0, 360, 10).name('city out of the mist (m; 0 = grow)');
   looks.add(look, 'drift', 0, 0.3, 0.01);
   looks.add(look, 'driftSpeed', 0, 4, 0.1);
   looks.add(look, 'staggerSpread', 0, 0.6, 0.005).name('stagger spread (s)');
@@ -756,6 +758,9 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'peelFollow', 0, 0.9, 0.05).name('peel follow the rider ahead');
   looks.add(look, 'peelLines', 0, 0.1, 0.005).name('peel lines ± (lanes)');
   looks.add(look, 'laneSweep', 0, 1, 0.05).name('lane sweep');
+  looks.add(look, 'laneCalm', 0, 1, 0.05).name('calm lane changes (0 = always quick)');
+  looks.add(look, 'laneCalmTime', 0.2, 2, 0.05).name('calm change time per lane (s)');
+  looks.add(look, 'laneCalmAhead', 0.5, 4, 0.05).name('calm only if clear ahead (s)');
   looks.add(look, 'laneOvershoot', 0, 1, 0.05).name('lane overshoot');
   looks.add(look, 'laneLean', 0, 1, 0.05).name('lane lean spring');
   looks.add(look, 'riderLag', 0, 1, 0.05).name('rider lag');
