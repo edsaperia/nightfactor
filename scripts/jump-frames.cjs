@@ -26,6 +26,9 @@ const SIZES = {
 /** name and address; every scene starts on a lone 7 unless it says otherwise */
 const SCENES = [
   { name: 'plain-pack', query: 'score=4' },
+  // Packs take the ramp one rider after another (Ed, 2026-12-07): three riders, and five.
+  { name: 'pack-3', query: 'score=8' },
+  { name: 'pack-5', query: 'score=32' },
   { name: 'old-height', query: 'score=4&jump=0' },
   { name: 'backflip', query: 'score=7&trick=backflip' },
   { name: 'barrel', query: 'score=7&trick=barrel' },
