@@ -16,11 +16,12 @@ const { build, serve, harness } = require('./bench.cjs');
 const SIZES = { desktop: { width: 1280, height: 720, scale: 1 }, phone: { width: 390, height: 844, scale: 2 } };
 
 /**
- * Shots are taken as the road comes, when the rules have at least `busy` things smaller than spires (below 211, not
- * counting enemy riders) 25 to 140 m ahead, where they read, at least 50 frames apart, up to `count` of them within
- * `frames` frames. (By place among the primes there are seldom any at these numbers: those scenes take their last frame.)
+ * Each shot: the road is cleared and ridden empty for a second (so no smash's light is left), then the rules plant
+ * their own rows from 30 m ahead, as they
+ * would anyway, only nearer, so the things in reading range are the rules' own mix (primes, kinds, two- and three-lane
+ * pieces); the shot is taken `at` frames later. `count` shots a scene, each with fresh rows.
  */
-const SHOTS = { busy: 2, count: 1, frames: 500 };
+const SHOTS = { at: 3, count: 3, from: 30 };
 const SCENES = [];
 for (const [label, n, palette] of [['1e4', 10007, 'ink'], ['1e6', 1000003, 'dusk'], ['1e9', 999999937, 'steel']]) {
   SCENES.push({ name: `log-${label}`, query: `score=${n}&palette=${palette}`, natural: true, stand: [] });
@@ -91,33 +92,40 @@ async function main() {
         }
       }, { stand: scene.stand });
       const client = await context.newCDPSession(page);
-      let taken = 0;
-      let lastShot = -Infinity;
-      for (let f = 1; f <= SHOTS.frames && taken < SHOTS.count; f++) {
-        const busy = await page.evaluate(() => {
+      for (let k = 0; k < SHOTS.count; k++) {
+        const clear = () => {
           const s = window.battlebike.state;
-          // Riding on as it comes: hits are shrugged off (the number and bikes put back), so the mix keeps coming.
-          window.__keep ??= { score: s.score, factors: JSON.stringify(s.factors) };
-          if (s.score !== window.__keep.score) {
-            s.score = window.__keep.score;
-            s.factors = JSON.parse(window.__keep.factors);
-          }
-          s.alive = true;
-          window.__bench.step(1);
-          return s.obstacles.filter((o) => o.kind !== 'rider' && o.level < 211 && o.d > s.dist + 25 && o.d < s.dist + 140).length;
-        });
-        if ((busy >= SHOTS.busy || (f === SHOTS.frames && !taken)) && f - lastShot >= 50) {
-          lastShot = f;
-          taken++;
-          const shot = await client.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: size.width, height: size.height, scale: size.scale } });
-          const file = path.join(o.out, `${sizeName}-${scene.name}-f${f}.png`);
-          fs.writeFileSync(file, Buffer.from(shot.data, 'base64'));
-          const kinds = await page.evaluate(() => {
+          s.obstacles.length = 0;
+          s.walls.length = 0;
+          s.nextRowD = s.dist + 1000;
+        };
+        for (let f = 0; f < 60; f++) await page.evaluate(clear).then(() => page.evaluate(() => window.__bench.step(1)));
+        await page.evaluate((from) => {
+          const s = window.battlebike.state;
+          s.obstacles.length = 0;
+          s.walls.length = 0;
+          s.nextRowD = s.dist + from;
+        }, SHOTS.from);
+        for (let f = 1; f <= SHOTS.at; f++) {
+          await page.evaluate(() => {
             const s = window.battlebike.state;
-            return s.obstacles.filter((o) => o.kind !== 'rider' && o.d > s.dist + 30 && o.d < s.dist + 320).sort((a, b) => a.d - b.d).map((o) => `${o.kind} ${o.level}`).join(', ');
+            window.__keep ??= { score: s.score, factors: JSON.stringify(s.factors) };
+            if (s.score !== window.__keep.score) {
+              s.score = window.__keep.score;
+              s.factors = JSON.parse(window.__keep.factors);
+            }
+            s.alive = true;
+            window.__bench.step(1);
           });
-          console.log(`${file}: ${kinds}`);
         }
+        const shot = await client.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: size.width, height: size.height, scale: size.scale } });
+        const file = path.join(o.out, `${sizeName}-${scene.name}-${k + 1}.png`);
+        fs.writeFileSync(file, Buffer.from(shot.data, 'base64'));
+        const kinds = await page.evaluate(() => {
+          const s = window.battlebike.state;
+          return s.obstacles.filter((o) => o.d > s.dist && o.d < s.dist + 320).sort((a, b) => a.d - b.d).map((o) => `${o.kind} ${o.level} @${Math.round(o.d - s.dist)}m L${o.lane}`).join(', ');
+        });
+        console.log(`${file}: ${kinds}`);
       }
       await context.close();
     }
