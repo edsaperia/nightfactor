@@ -75,6 +75,8 @@ if (params.has('replay')) {
   }
 }
 if (Number(params.get('score')) >= 2) tuning.startScore = Number(params.get('score'));
+// Obstacle primes by place among the primes, as before the log scale (2026-12-07): to compare, and to replay older replay codes.
+if (params.get('levels') === 'index') tuning.levelScale = 'index';
 // ?hyperspace=below (the /hyperspace page, Ed 2026-12-07): start on the largest power of two below the number where
 // hyperspace begins (tuning.hyperspaceEnter: 2^29 = 536,870,912 below a billion), so it follows that number if it changes.
 if (params.get('hyperspace') === 'below') tuning.startScore = belowHyperspace(tuning.hyperspaceEnter);
@@ -596,7 +598,8 @@ function frame(now: number): void {
     // (src/render/view.ts, warmUp). Ready once the fonts are in too (or have taken too long).
     firstFrame = true;
     // Spread over frames behind the loading screen; all at once without one (the bench, the frame scripts).
-    const warm = skipWarmUp(params) ? Promise.resolve() : view.warmUp(loadingShowing());
+    const how = warmUpMode(params);
+    const warm = how === 'off' ? Promise.resolve() : view.warmUp(loadingShowing(), how === 'full');
     const fonts = Promise.all([numberFontLoaded, titleFontLoaded]);
     const patience = new Promise((resolve) => setTimeout(resolve, 4000));
     // (Never held up for long by either: a slow device starts with what it has compiled.)
@@ -613,18 +616,20 @@ function frame(now: number): void {
 }
 let firstFrame = false;
 /**
- * Whether to skip the warm-up (View.warmUp). Skipped with ?nowarm, and by default on iPhones, iPads and
- * Safari (2026-12-07: the live game crashed on Ed's iPhone right after the loading screen; ?nowarm loaded
- * and played): there the first sight of a thing may hitch while its shader is made. ?warm forces it back,
- * to test a safer warm-up on the phone.
+ * How much warm-up (View.warmUp) to do: 'full' compiles every shader and then draws everything once, offscreen;
+ * 'compile' only compiles; 'off' does neither. On iPhones, iPads and Safari the default is 'compile'
+ * (2026-12-07: the full warm-up's drawing crashed the live game on Ed's iPhone; compiling alone, `?warm&nodraw`,
+ * loads and plays there, and without it every first sight of a thing compiled its shader in play). Elsewhere
+ * 'full'. `?nowarm` turns it off, `?nodraw` keeps only the compiling, and `?warm` asks for all of it anywhere.
  */
-function skipWarmUp(p: URLSearchParams): boolean {
-  if (p.has('nowarm')) return true;
-  if (p.has('warm')) return false;
+function warmUpMode(p: URLSearchParams): 'off' | 'compile' | 'full' {
+  if (p.has('nowarm')) return 'off';
+  if (p.has('nodraw')) return 'compile';
+  if (p.has('warm')) return 'full';
   const ua = navigator.userAgent;
   const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
   const safari = /Safari\//.test(ua) && !/Chrome|Chromium|CriOS|FxiOS|Edg|Firefox|Android/.test(ua);
-  return ios || safari;
+  return ios || safari ? 'compile' : 'full';
 }
 /** the loading screen has been told to hand over, and the quality ladder has started judging */
 let loadReadyCalled = false;
@@ -791,6 +796,7 @@ async function openPanel(): Promise<void> {
   rules.add(tuning, 'laneCount', 1, 12, 1).name('laneCount (restart)');
   rules.add(tuning, 'startScore', 2, 500, 1).name('startScore (restart)');
   rules.add(tuning, 'transformTime', 0, 1.5, 0.05);
+  rules.add(tuning, 'levelScale', ['log', 'index']).name('level scale (log: each size band its share)');
   rules.add(tuning, 'levelBias', 0.2, 6, 0.1);
   rules.add(tuning, 'startSpeed', 5, 60, 1).name('startSpeed (on 2)');
   rules.add(tuning, 'fullSpeed', 20, 200, 1).name('fullSpeed (on fullSpeedAt)');

@@ -72,13 +72,17 @@ async function main() {
     const built = await page.evaluate(() => { const p = window.battlebike.pauseScene; return p && p.isBuilt ? p.isBuilt(window.battlebike.state.peak) : 'n/a'; });
     console.log(`${name}: play frames while building: ${stats(play)}`);
     console.log(`${name}: built before the pause: ${built}`);
-    if (log) for (const l of log) console.log(`${name}:   rider ${l.key}: ${l.ms} ms in ${l.steps} steps, worst step ${l.worstStep} ms, triangles ${l.trisBefore} -> ${l.trisAfter}${l.energy ? ' (energy)' : ''}`);
+    if (log) for (const l of log) console.log(`${name}:   rider ${l.key}: ${l.ms} ms in ${l.steps} steps, worst step ${l.worstStep} ms, triangles ${l.trisBefore} -> ${l.trisAfter}${l.bodyParts ? ` (sculpted: body ${l.bodyParts.body}, gloves ${l.bodyParts.gloves}, boots ${l.bodyParts.boots})` : ''}${l.energy ? ' (energy)' : ''}`);
+    const phases = await page.evaluate(() => (window.battlebike.pauseScene && window.battlebike.pauseScene.phaseWorst) || null);
+    if (phases) console.log(`${name}: slowest step of each phase (ms): ${JSON.stringify(phases)}`);
     await page.keyboard.press('Escape');
     // the ride-in, then the riders standing
     const ride = await page.evaluate(sample, 3);
     const still = await page.evaluate(sample, 5);
     console.log(`${name}: pause frames during the ride-in (3 s): ${stats(ride)}`);
     console.log(`${name}: pause frames, riders posed (5 s): ${stats(still)}`);
+    const st = await page.evaluate(() => window.battlebike.pauseScene && window.battlebike.pauseScene.rideState);
+    console.log(`${name}: pause screen state: ${JSON.stringify(st)}`);
     await context.close();
   }
   await browser.close();

@@ -31,8 +31,16 @@ export const tuning = {
   /** seconds you must wait between score changes */
   transformTime: 0.5,
   /**
-   * How barrel levels are picked from the primes up to your score.
-   * 1 = evenly. Higher values favour primes close to your score.
+   * How an obstacle's prime is picked from the primes up to your score (Ed, 2026-12-07, question 468):
+   * 'log' picks a value evenly on a log scale between 2 and the score (v = 2 (n / 2)^u, u even in 0 to 1)
+   * and takes the largest prime no bigger than it, so each size band (small things, cars, big machines,
+   * spires) gets about the same share at any score; 'index' picks evenly by place among the primes, as
+   * before, where the spires crowd out everything else past a few thousand.
+   */
+  levelScale: 'log' as 'log' | 'index',
+  /**
+   * The bias on that pick: u (or, for 'index', the share along the primes) is a random number to the power
+   * 1 / levelBias. 1 = evenly. Higher values favour primes close to your score.
    */
   levelBias: 1,
   /** share of obstacles whose prime is above your score, and how many primes above it they can be */

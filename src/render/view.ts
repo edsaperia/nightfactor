@@ -26,6 +26,7 @@ import { Walls } from './walls';
 import { RunUps } from './runup';
 import { bend, BEND_START, installBend, keepUntwisted, nearFade, sinkIntoVoid, twistBow, twistCam, twistOn, twistTable, updateBend, voidCam, voidFade, voidZone } from './bend';
 import { followRoll, Hyperspace, THIN_IN, THIN_OUT } from './hyperspace';
+import { SURFACES } from './surfaces';
 import { makeLabel } from './labels';
 import { Trail } from './trail';
 import { LEVEL_HEIGHT, makeGlowTexture, makeGroundGlow, NO_REFLECT, roadElevation, sideRoadElevation, World } from './world';
@@ -491,8 +492,6 @@ function nextPose(): { pose: RiderPose; hold: number } {
 
 /** How many meshes the warm-up draws a frame behind the loading screen (View.drawOnce). */
 const WARM_DRAW_BATCH = 8;
-/** `?nodraw`: the warm-up compiles but does not draw (a switch for finding what a phone cannot take). */
-const NO_WARM_DRAW = typeof location !== 'undefined' && new URLSearchParams(location.search).has('nodraw');
 
 /** Bikes made and thrown away at the start, so the shaders of their kinds are compiled before play (View.warmUp). */
 const WARM_BIKES = [
@@ -829,7 +828,7 @@ export class View {
    * quiet generator, moved on) and thrown away, never pooled, so what play makes, and when, is exactly as before: no visual change.
    * Drawn as the scene and its reflection are, into a render target, so the shaders are the very ones play uses.
    */
-  warmUp(spread: boolean): Promise<void> {
+  warmUp(spread: boolean, draw = true): Promise<void> {
     let stage!: THREE.Group;
     let stub!: THREE.BufferGeometry;
     const steps: (() => void)[] = [
@@ -883,7 +882,7 @@ export class View {
     if (!spread) {
       for (const step of steps) aside(step);
       void compile();
-      if (!NO_WARM_DRAW) this.drawOnce(stage, false);
+      if (draw) this.drawOnce(stage, false);
       return Promise.resolve();
     }
     // Behind the loading screen: a few steps a frame, so its curve keeps drawing, then the compiling, which
@@ -895,7 +894,7 @@ export class View {
         if (steps.length) requestAnimationFrame(run);
         else compile().then(() => {
           // Once compiled, the draw (the next frame, so the curve keeps drawing).
-          if (NO_WARM_DRAW) resolve();
+          if (!draw) resolve();
           else requestAnimationFrame(() => void this.drawOnce(stage, true).then(resolve, () => resolve()));
         }, () => resolve());
       };
@@ -1495,6 +1494,7 @@ export class View {
     root.name = 'bike';
     const label = makeLabel(1.05);
     const under = makeGroundGlow(this.glowTex, 0xffffff, 2.2, 4.0, 1);
+    under.name = 'glow under a bike';
     root.add(label);
     this.scene.add(root, under);
     return { root, label, under };
@@ -2535,7 +2535,7 @@ export class View {
       slot.root.position.set(slot.x, 0, back);
       slot.root.rotation.set(0, 0, 0);
       slot.label.visible = false;
-      slot.under.position.set(slot.x, 0.03, back);
+      slot.under.position.set(slot.x, SURFACES.glowPool.lift, back);
       this.ridePack(slot, state.speed * 0.7, dt, dist, back, streak * 0.5, true);
     }
 
