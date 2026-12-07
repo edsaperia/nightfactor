@@ -107,15 +107,16 @@ const SCENES = [
   {
     name: 'seen', group: '10 · Poles seen coming, just into hyperspace (147 m/s)', query: 'hyperspace=near',
     shots: [
-      ['the road ahead', (i) => i.toStart <= -450],
-      ['a moment on', (i) => i.toStart <= -480],
+      // (after a second or so of drawing: every pole fades in from when it is first drawn)
+      ['the road ahead', (i) => i.f > 60 && i.toStart <= -450],
+      ['a moment on', (i) => i.f > 90 && i.toStart <= -480],
     ],
   },
   {
     name: 'seen-fast', group: '11 · Poles seen coming at top speed (2⁵², about 238 m/s)', query: 'hyperspace=near', score: 4503599627370496,
     shots: [
-      ['the road ahead', (i) => i.toStart <= -600],
-      ['a moment on', (i) => i.toStart <= -640],
+      ['the road ahead', (i) => i.f > 60 && i.toStart <= -600],
+      ['a moment on', (i) => i.f > 90 && i.toStart <= -640],
     ],
   },
   {
