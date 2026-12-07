@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Frames of the rhythm test page (rhythm.html, src/rhythm/) in play, with its bot playing:
- * a left/right gap, an up/down choice beat with its band, the same with the ghosts on, the breather after a smash
+ * a left/right gap, a jump ramp and the jump off it, an up/down choice beat with its band, the same with the ghosts on, the breather after a smash
  * and the count-in, on a desktop and a phone held upright.
  *
  *   npm run build && npx vite preview --port 4173 &  node scripts/rhythm-frames.cjs [--url http://localhost:4173] [--out frames/rhythm]
@@ -28,7 +28,7 @@ const probe = () => {
   const next = [...g.rows.values()].find((row) => g.beatTime(row.beat) > now);
   const ahead = next ? r.speed * (g.beatTime(next.beat) - now) : null;
   return {
-    phase: g.phase, n: g.n, L: g.L, ahead, kind: next ? next.kind : null,
+    phase: g.phase, n: g.n, L: g.L, ahead, kind: next ? next.kind : null, ramp: !!(next && next.ramp), air: r.sinceRamp,
     shiftBy: next && next.kind === 'shift' ? g.gapLeft(next) - g.L : 0,
     beat: Math.floor((now - g.t0) / g.period), restartAt: g.restartAt, smashes: g.smashes, stats: r.stats,
   };
@@ -36,7 +36,9 @@ const probe = () => {
 
 const SHOTS = [
   ['gap', 'a gap a lane over: the poles ask for a move', '', (i) => i.phase === 'play' && i.kind === 'shift' && i.shiftBy !== 0 && i.ahead > 45 && i.ahead < 95],
-  ['choice', 'a choice beat: the band in the gap is shaped for n + 1 or n − 1', '', (i) => i.phase === 'play' && i.kind === 'choice' && i.ahead > 40 && i.ahead < 110],
+  ['ramp', 'a jump ramp in the gap: riding over it pays the bank', '', (i) => i.phase === 'play' && i.ramp && i.ahead > 35 && i.ahead < 60],
+  ['jump', 'off the ramp: the bank paid, the bikes in the air', '', (i) => i.phase === 'play' && i.air > 0.15 && i.air < 0.35],
+  ['choice', 'a choice beat: the gap fits n + 1 and n − 1, not n; the band is shaped for one', '', (i) => i.phase === 'play' && i.kind === 'choice' && i.ahead > 40 && i.ahead < 110],
   ['ghosts', 'the same with the ghosts on (n + 1 above the bikes, n − 1 on the road behind them)', 'ghosts', (i) => i.phase === 'play' && i.kind === 'choice' && i.ahead > 40 && i.ahead < 110],
   ['breather', 'the breather after a smash: open strip, the pulse going on', 'miss', (i) => i.phase === 'breather' && i.smashes > 0 && i.beat >= i.restartAt - 9],
   ['countin', 'the count-in: four strong pulses, the gauntlet ahead', 'miss', (i) => i.phase === 'countin' && i.smashes > 0 && i.beat >= i.restartAt - 2],

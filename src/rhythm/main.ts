@@ -130,6 +130,8 @@ let g: Gauntlet | null = null;
 let speed = speedOf(knobs.start);
 let dist = 0;
 let lastSmash = -100;
+/** when the bikes last rode over a jump ramp (heard time of its beat) */
+let lastRamp = -100;
 let lastFrame = performance.now();
 let countinScheduled = -1;
 let started = false;
@@ -144,6 +146,7 @@ function newGauntlet(): void {
   speed = speedOf(g.n);
   countinScheduled = -1;
   lastSmash = -100;
+  lastRamp = -100;
   showNumber(true);
 }
 
@@ -228,6 +231,10 @@ function handle(ev: BeatEvent[]): void {
       void f.offsetWidth;
       f.classList.add('on');
     }
+    if (e.type === 'ramp') {
+      lastRamp = g.beatTime(e.beat);
+      sfx?.jump();
+    }
     if (e.type === 'judged') stats[e.rewarded ? e.judge : e.row === 'choice' ? 'choiceMissed' : 'miss']++;
     if (e.type === 'smash') stats.smash++;
   }
@@ -290,7 +297,8 @@ function frame(): void {
       const ahead = speed * (g.beatTime(row.beat) - now);
       if (ahead > AHEAD_MAX) break;
       const band = g.bandOf(row);
-      rowsView.push({ ahead, poles: g.poleLanes(row), band: band ? { left: band.left, factors: formationOf(band.n) } : undefined });
+      const ramp = row.kind === 'shift' && row.ramp ? { left: g.gapLeft(row), width: g.gapWidth(row) } : undefined;
+      rowsView.push({ ahead, poles: g.poleLanes(row), band: band ? { left: band.left, factors: formationOf(band.n) } : undefined, ramp });
     }
     const beats: { ahead: number; down: boolean }[] = [];
     if (knobs.beatLines)
@@ -307,14 +315,14 @@ function frame(): void {
       ghosts: knobs.ghosts
         ? { up: formationOf(up), down: formationOf(down), upLeft: g.clampLane(g.L, widthOf(up)), downLeft: g.clampLane(g.L, widthOf(down)) }
         : null,
-      sinceSmash: now - lastSmash, motion: knobs.motion,
+      sinceSmash: now - lastSmash, sinceRamp: now - lastRamp, motion: knobs.motion,
     });
     hud(kNow);
   } else {
     dist += speed * dt;
     scene.render({
       time: nowPerf / 1000, dt, beatPhase: (nowPerf / 1000 / period) % 1, beatStrength: 0.6, speed, dist, lanes: knobs.lanes, L: 4,
-      factors: formationOf(knobs.start), rows: [], beats: [], ghosts: null, sinceSmash: 100, motion: knobs.motion,
+      factors: formationOf(knobs.start), rows: [], beats: [], ghosts: null, sinceSmash: 100, sinceRamp: 100, motion: knobs.motion,
     });
   }
 }
@@ -327,7 +335,7 @@ function hud(kNow: number): void {
   $('peak').innerHTML = `<span>score</span><b>${fmt(g.peak)}</b>`;
   // Banked steps waiting for the downbeat: what they will make of the number.
   const pend = $('pending');
-  if (g.pending > 0 && g.knobs.applyEach === 'bar') {
+  if (g.pending > 0) {
     const r = applyReward(g.n, g.knobs.reward, g.pending) / g.n;
     pend.textContent = g.knobs.reward.startsWith('+') ? `+${fmt(applyReward(g.n, g.knobs.reward, g.pending) - g.n)}` : `×${r.toFixed(r < 1.1 ? 3 : 2)}`;
   } else pend.textContent = '';
@@ -402,7 +410,7 @@ async function openKnobs(): Promise<void> {
   panel.add(knobs, 'reward', [...REWARDS]).name('Reward per beat').onChange(change(false));
   panel.add(knobs, 'streakAt', 2, 64, 1).name('Streak after').onChange(change(false));
   panel.add(knobs, 'streakBonus', 1, 4, 1).name('Streak bonus ×').onChange(change(false));
-  panel.add(knobs, 'applyEach', { 'Next downbeat': 'bar', 'On the beat': 'beat' }).name('Reward lands').onChange(change(false));
+  panel.add(knobs, 'rampEvery', { 'Every bar': 1, 'Every 2 bars': 2, 'Every 4 bars': 4 }).name('Jump ramps (pay out)').onChange(change(true));
   panel.add(knobs, 'breather', 0, 8, 0.5).name('Breather (s)').onChange(change(false));
   panel.add(knobs, 'smashCost', { 'Nothing': 1, '÷2': 2, '÷10': 10 }).name('A smash costs').onChange(change(false));
   panel.add(knobs, 'window', 40, 200, 5).name('Timing window (ms)').onChange(change(false));
@@ -446,6 +454,9 @@ requestAnimationFrame(frame);
   heardNow,
   knobs,
   stats,
+  get sinceRamp() {
+    return heardNow() - lastRamp;
+  },
   get rowsView() {
     return rowsView;
   },

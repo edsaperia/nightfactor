@@ -1,12 +1,12 @@
 /** The rhythm mock-up's rules (src/rhythm/chart.ts; a test page, not the game). */
 import { describe, expect, it } from 'vitest';
-import { applyReward, defaultKnobs, Gauntlet, noteAt, speedOf, widthOf, type BeatEvent, type Reward, type Row } from '../src/rhythm/chart';
+import { applyReward, closable, defaultKnobs, landing, Gauntlet, noteAt, speedOf, widthOf, type BeatEvent, type Reward, type Row } from '../src/rhythm/chart';
 import { MAX_SCORE } from '../src/sim/primes';
 
 const P = 60 / 167.5;
 
 /** Play a gauntlet with a bot that swipes `off` seconds from each beat; `chooseRight` decides choice rows. */
-function play(beats: number, opts: { off?: number; chooseRight?: boolean; skipShift?: (k: number) => boolean; seed?: number; reward?: Reward } = {}) {
+function play(beats: number, opts: { off?: number; chooseRight?: boolean; skipShift?: (k: number) => boolean; chooseNone?: boolean; seed?: number; reward?: Reward } = {}) {
   const g = new Gauntlet({ ...defaultKnobs(), reward: opts.reward ?? '×1.05' }, 0, P, opts.seed ?? 7);
   const ev: BeatEvent[] = [];
   const off = opts.off ?? 0;
@@ -22,7 +22,7 @@ function play(beats: number, opts: { off?: number; chooseRight?: boolean; skipSh
           const want = g.gapLeft(row);
           if (want !== g.L) ev.push(...g.swipe(want < g.L ? 'left' : 'right', t));
         }
-      } else ev.push(...g.swipe((row.answer > 0) === (opts.chooseRight ?? true) ? 'up' : 'down', t));
+      } else if (!opts.chooseNone) ev.push(...g.swipe((row.answer > 0) === (opts.chooseRight ?? true) ? 'up' : 'down', t));
     }
     ev.push(...g.update(t));
   }
@@ -73,6 +73,32 @@ describe('rhythm mock-up', () => {
     expect(ev.filter((e) => e.type === 'smash')).toHaveLength(0);
     expect(ev.some((e) => e.type === 'judged' && e.judge === 'perfect')).toBe(true);
     expect(g.n).toBeGreaterThan(1e9 * 1.05 ** 20);
+  });
+
+  it('rewards are paid only over jump ramps, and a multiplying payout leaves a choice that can be closed to n', () => {
+    const { ev } = play(300);
+    const ramps = ev.filter((e) => e.type === 'ramp');
+    const paid = ev.filter((e) => e.type === 'paid');
+    expect(ramps.length).toBeGreaterThan(20);
+    expect(paid.length).toBeGreaterThan(10);
+    for (const p of paid) {
+      expect(ramps.some((r) => r.type === 'ramp' && p.type === 'paid' && r.beat === p.beat)).toBe(true);
+      if (p.type === 'paid') expect(closable(p.to)).toBe(true);
+    }
+  });
+
+  it('a choice gap fits n + 1 and n − 1 but not n, where n is wider than both', () => {
+    const g = new Gauntlet(defaultKnobs(), 0, P, 1);
+    for (const v of [1e9, 3e11, 7.7e14]) {
+      const n = landing(v);
+      expect(closable(n)).toBe(true);
+      const w = g.gapWidth({ kind: 'choice', beat: 0, answer: 1, base: n });
+      expect(w).toBeLessThan(widthOf(n));
+      expect(w).toBeGreaterThanOrEqual(Math.max(widthOf(n + 1), widthOf(n - 1)));
+    }
+    // staying put on a closed choice is a smash
+    const still = play(200, { chooseNone: true });
+    expect(still.ev.some((e) => e.type === 'smash')).toBe(true);
   });
 
   it('a wrong choice costs nothing; a late swipe outside the window earns nothing', () => {
