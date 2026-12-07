@@ -158,6 +158,8 @@ if (params.has('drops')) look.drops = Number(params.get('drops')) || 0;
 if (params.has('follow')) cinematic.follow = Number(params.get('follow')) || 0;
 if (params.has('lanefit')) cinematic.laneFit = Number(params.get('lanefit')) || 0;
 if (params.has('nearfade')) cinematic.nearFade = Number(params.get('nearfade')) || 0;
+// ?peel=0 rides the block peel from before the organic one (src/render/peel.ts), for comparison.
+if (params.has('peel')) look.peel = Number(params.get('peel')) || 0;
 if (params.has('zeta')) look.zetaRange = Number(params.get('zeta')) || 0;
 // ?rivers=0 (or any share) sets look.rivers, the river crossings. ?river=near puts one just ahead (its near quay 250 m
 // on), with the next fork moved beyond it.
@@ -704,6 +706,12 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'staggerSpread', 0, 0.6, 0.005).name('stagger spread (s)');
   looks.add(look, 'staggerEase', 5, 80, 1).name('stagger ease (spring)');
   looks.add(look, 'peelTighten', 0, 1, 0.05).name('peel danger tighten');
+  looks.add(look, 'peel', 0, 1, 1).name('organic peel (0 = block)');
+  looks.add(look, 'peelSpreadMax', 0, 1.2, 0.01).name('organic spread max (s)');
+  looks.add(look, 'peelReflex', 0, 0.15, 0.005).name('peel reflexes (s)');
+  looks.add(look, 'peelEager', 0, 0.5, 0.01).name('peel eagerness ±');
+  looks.add(look, 'peelFollow', 0, 0.9, 0.05).name('peel follow the rider ahead');
+  looks.add(look, 'peelLines', 0, 0.1, 0.005).name('peel lines ± (lanes)');
   looks.add(look, 'laneSweep', 0, 1, 0.05).name('lane sweep');
   looks.add(look, 'laneOvershoot', 0, 1, 0.05).name('lane overshoot');
   looks.add(look, 'laneLean', 0, 1, 0.05).name('lane lean spring');
