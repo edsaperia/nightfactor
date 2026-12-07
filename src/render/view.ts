@@ -35,7 +35,7 @@ import { SkyDome } from './sky';
 import { joinDrift } from './world';
 import { MAX_TIMES, TimesSigns, timesPlaces, type TimesPlace, type TimesRider } from './times';
 import { CameraDirector, cinematic } from './director';
-import { laneDanger, PEEL, peelCap, peelGap } from './peel';
+import { laneDanger, ORGANIC, PEEL, peelBias, peelCap, peelEagerness, peelGap, planPeel } from './peel';
 import { LaneBody, MASS, MASS_LANE, RiderBody, type Spring, sweepStep } from './laneMass';
 
 export const look = {
@@ -161,6 +161,22 @@ export const look = {
    */
   peelTighten: 1,
   /**
+   * The organic peel (src/render/peel.ts, `ORGANIC`; Ed, 2026-12-06): 1 a wave through the formation
+   * by each rider's place, with its own reflexes, reacting to the rider ahead, on its own line,
+   * spread over longer the bigger the formation; 0 the block peel before it (`?peel=0`).
+   */
+  peel: 1,
+  /** the longest the organic wave takes from first rider to last, seconds (a big formation) */
+  peelSpreadMax: ORGANIC.spreadMax,
+  /** each rider's own reaction delay, up to this many seconds */
+  peelReflex: ORGANIC.reflex,
+  /** how much harder or softer each rider pulls across, ± share */
+  peelEager: ORGANIC.eager,
+  /** the share of the rider ahead's lateness passed on to the one behind (0 to 0.9) */
+  peelFollow: ORGANIC.follow,
+  /** how far wide or tight of the line each rider runs while it moves, ± lanes */
+  peelLines: ORGANIC.lines,
+  /**
    * Lane changes with mass (src/render/laneMass.ts; Ed, 2026-12-06), each 0 to 1, 0 exactly as
    * before. The sweep: the line the bikes chase speeds up and brakes instead of starting and stopping
    * dead, and carries its speed through a run of lane changes, staying within about a quarter of a
@@ -244,6 +260,8 @@ const CAMERA_FOLLOW_RATE = 4.5;
  */
 /** a little randomness on top, so it never looks drilled */
 const STAGGER_JITTER = 0.012;
+/** the organic peel's settings, with the look's knobs copied in at each lane change */
+const PEEL_PLAN = { ...ORGANIC };
 /** how quickly a bike's danger tighten comes on and lets go, per second */
 const TIGHTEN_ON = 10;
 const TIGHTEN_OFF = 4;
@@ -567,6 +585,8 @@ export class View {
   private sweep: Spring = { x: 0, v: 0 };
   private sweepLane = 0;
   private sweepGap = 0;
+  /** scratch for the organic peel's plan, reused every lane change */
+  private peelPlan = { riders: [] as Rider[], x: new Float64Array(64), z: new Float64Array(64), id: new Float64Array(64), start: new Float64Array(64) };
   /** seconds left of a forced shove (the road narrowing), during which the peel stays tight */
   private shoved = 0;
   private lean = 0;
@@ -1423,6 +1443,10 @@ export class View {
    * until a wide formation is squeezed into `look.staggerSpread`.
    */
   private staggerStart(dir: number): void {
+    if (look.peel > 0) {
+      this.organicStart(dir);
+      return;
+    }
     const bikes = [...this.slots].sort((a, b) => dir * (b.x - a.x));
     const turns: { r: Rider; turn: number }[] = [];
     bikes.forEach((slot, rank) => {
@@ -1432,6 +1456,33 @@ export class View {
     const last = turns.reduce((m, x) => Math.max(m, x.turn), 0);
     const gap = peelGap(last, look.staggerSpread, PEEL.step);
     for (const { r, turn } of turns) r.hold = turn * gap + (gap > 0 ? Math.random() * STAGGER_JITTER : 0);
+  }
+
+  /** The organic peel's plan (src/render/peel.ts, `planPeel`): each rider's wait from its place, reflexes and the rider ahead. */
+  private organicStart(dir: number): void {
+    const p = this.peelPlan;
+    let n = 0;
+    for (const slot of this.slots) {
+      for (const r of slot.pack) {
+        if (r.leave >= 0) continue;
+        if (n >= p.x.length) {
+          const grow = (a: Float64Array) => { const b = new Float64Array(a.length * 2); b.set(a); return b; };
+          p.x = grow(p.x); p.z = grow(p.z); p.id = grow(p.id); p.start = grow(p.start);
+        }
+        p.riders[n] = r;
+        p.x[n] = slot.x + r.ox;
+        p.z[n] = r.oz;
+        p.id[n] = r.head;
+        n++;
+      }
+    }
+    const o = PEEL_PLAN;
+    o.spreadMax = look.peelSpreadMax;
+    o.reflex = look.peelReflex;
+    o.follow = look.peelFollow;
+    planPeel(p.x, p.z, p.id, n, dir, o, p.start);
+    for (let i = 0; i < n; i++) p.riders[i].hold = p.start[i];
+    p.riders.length = 0;
   }
 
   /**
@@ -1461,9 +1512,16 @@ export class View {
     // Near danger the sweep is held to the tightened cap too, and the rider matches the line's own speed.
     const cap = peelCap(this.t.laneWidth, PEEL.loose, PEEL.tight, tight, look.peelTighten);
     const k = Math.min(1, Math.max(0, tight * look.peelTighten));
+    // The organic peel: each rider runs a little wide or tight while the line moves, and pulls its own way.
+    const organic = look.peel > 0;
+    if (organic) {
+      const lw = this.t.laneWidth;
+      const moving = (chase / dt) * this.t.laneChangeTime / lw;
+      rest -= Math.sign(chase) * peelBias(r.head, look.peelLines, moving) * lw;
+    }
     rest = Math.max(-cap, Math.min(cap, rest)) * (1 - k);
     const formation = ((chase + (moved - chase) * k) / dt) * STAGGER_CARRY;
-    const pull = Math.max(1, look.staggerEase);
+    const pull = Math.max(1, look.staggerEase * (organic ? peelEagerness(r.head, look.peelEager) : 1));
     const drain = 1 + TIGHTEN_HOLD * tight;
     for (let i = 0; i < n; i++) {
       if (r.hold > 0) {
