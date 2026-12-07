@@ -12,10 +12,20 @@
  *   sub, darker and more spacious.
  * - ambient: drumless drum & bass. The kit thins to shaker and ride at full tempo over the sub and big pads.
  *
+ * Ed found those four too close to Liquid, so four further away (2026-12-07):
+ * - sequencer: Berlin school. A sequencer bass in sixteenths through a slowly opening filter, a high
+ *   arpeggio answering it, choir swells, and only a soft kick on each beat: a pulse, not a groove.
+ * - cinematic: a synth film score. Brassy analogue swells, a slow FM bell melody, a heartbeat, a drone; no kit.
+ * - minimal: 70s minimalism. Mallet figures of twelve and sixteen sixteenths interlocking, one shifting a
+ *   step every eight bars, over a sub pulse on the beats.
+ * - spacedisco: space disco in half time. Four to the floor at half the tempo, the synthwave's bass
+ *   jumping octaves, sparkling arpeggios, string-machine stabs.
+ * Any of them can take the modal lift: A Dorian or A Lydian instead of A minor (src/audio/harmony.ts).
+ *
  * Every note is laid on a bar plan (src/audio/tempo.ts), like the other gears.
  */
 import type { Kit } from './dnb';
-import { A, B, type Chord, hz, seventh, SCALE } from './harmony';
+import { type Chord, hz, type Mode, MODE_SECTIONS, modeExtensions, modeScale, SCALE } from './harmony';
 import { type BarPlan, type HyperStyle, type MusicMix, stepTime } from './tempo';
 
 export interface HyperKit extends Omit<Kit, 'lead'> {
@@ -23,6 +33,8 @@ export interface HyperKit extends Omit<Kit, 'lead'> {
   dubDelay: DelayNode;
   /** the bass tone's sub level (Ed's 125% carries over to the sub here) */
   subLevel: () => number;
+  /** the bass tone's brightness (it scales the sequencer bass's filter) */
+  bright: () => number;
 }
 
 export const HYPER_STYLE_NOTES: Record<HyperStyle, string> = {
@@ -30,6 +42,10 @@ export const HYPER_STYLE_NOTES: Record<HyperStyle, string> = {
   intelligent: 'Rolling chopped break low in the mix, lush pads, long jazzy chords, the warm synthwave bass',
   dubtechno: 'Half-time, echoing chord stabs smeared through long delays, steady sub, dark and spacious',
   ambient: 'The kit thins to shaker and ride at full tempo, over the sub and big pads',
+  sequencer: 'Berlin school: a sequencer bass in sixteenths, an answering arpeggio, choir swells, a soft kick on the beat',
+  cinematic: 'A film score: brassy analogue swells, a slow bell melody, a heartbeat, a drone; no kit',
+  minimal: 'Interlocking mallet figures that drift against each other over a sub pulse; no drum & bass at all',
+  spacedisco: 'Half-time four to the floor, the bass jumping octaves, sparkling arpeggios, string stabs',
 };
 
 /** The synthwave's bassline figure, played in half time over two bars: [step, length, semitones]. */
@@ -38,16 +54,20 @@ const HALF_TIME_BASSLINE: [number, number, number][][] = [
   [[0, 10, 0], [12, 4, 0]],
 ];
 
-/** Ninth chords (and an eleventh or sharp eleventh for the jazzier voicing), above the root, semitones. */
-function voicing(c: Chord, jazzy: boolean): number[] {
+/** Ninth chords in the mode (and an eleventh or sharp eleventh for the jazzier voicing), above the root, semitones. */
+function voicing(c: Chord, jazzy: boolean, mode: Mode): number[] {
   const minor = c.tones[1] === 3;
-  const base = [c.tones[1], c.tones[2], seventh(c), 14];
+  const { seventh, ninth } = modeExtensions(c, mode);
+  const base = [c.tones[1], c.tones[2], seventh, ninth];
   return jazzy ? [...base, minor ? 17 : 18] : base;
 }
 
 export class HyperGear {
   /** the part levels for what is being laid now */
   private m: MusicMix = { drums: 1, bass: 1, chords: 1, lead: 1, fx: 1 };
+  /** the mode for what is being laid now, and its notes for melodies */
+  private mode: Mode = 'minor';
+  private scale: number[] = SCALE;
   /** the break's own low-pass, which keeps it low in the mix */
   private breakBus: BiquadFilterNode;
   private dubFilter: BiquadFilterNode;
@@ -77,14 +97,17 @@ export class HyperGear {
   }
 
   /** The chord for a bar: the song's sections, four bars a chord (two for the jazzier style). */
-  chordFor(bar: number, style: HyperStyle): Chord {
-    if (style === 'intelligent') return [A, B][Math.floor(bar / 16) % 2].chords[Math.floor(bar / 2) % 8];
+  chordFor(bar: number, style: HyperStyle, mode: Mode = this.mode): Chord {
+    const [A, B] = MODE_SECTIONS[mode];
+    if (style === 'intelligent' || style === 'spacedisco') return [A, B][Math.floor(bar / 16) % 2].chords[Math.floor(bar / 2) % 8];
     return [A, B][Math.floor(bar / 32) % 2].chords[(Math.floor(bar / 4) * 2) % 8];
   }
 
   /** One bar of the style. `bar` counts bars since hyperspace began. */
-  bar(p: BarPlan, bar: number, style: HyperStyle): void {
+  bar(p: BarPlan, bar: number, style: HyperStyle, mode: Mode = 'minor'): void {
     this.m = this.k.mix();
+    this.mode = mode;
+    this.scale = mode === 'minor' ? SCALE : modeScale(mode, 55, 79);
     const at = (s: number) => stepTime(p, s);
     const len = p.end - p.beats[0];
     const chord = this.chordFor(bar, style);
@@ -138,6 +161,50 @@ export class HyperGear {
           this.shimmer(chord, at(0), len * 2);
         }
         if (bar % 4 === 1) this.pluck(chord, p, [0, 6, 12], bar);
+        break;
+      }
+      case 'sequencer': {
+        // Berlin school: the sequencer bass in sixteenths, a high arpeggio answering it, choir swells,
+        // and only a soft kick on each beat to carry the pulse.
+        for (const s of [0, 4, 8, 12]) this.kick(at(s), 0.45);
+        if (bar % 4 === 3) this.hat(at(14), 0.3, true, 7500);
+        this.seqBass(chord, p, bar);
+        if (bar % 2 === 1 || bar % 16 >= 8) this.arp(chord, p, bar, 3, 0.035);
+        if (bar % 4 === 0) this.choir(chord, at(0), len * 4, 0.05);
+        this.rollingSub(chord, p, [[0, 16, 0]], 0.16, false);
+        break;
+      }
+      case 'cinematic': {
+        // No kit: a slow heartbeat, brassy swells, a bell melody, a drone underneath.
+        this.heartbeat(at(0), 1);
+        this.heartbeat(at(3), 0.55);
+        if (bar % 2 === 0) this.brass(chord, at(0), len * 2, 0.05);
+        if (bar % 2 === 1) this.bellLine(chord, p, bar);
+        this.rollingSub(chord, p, [[0, 16, 0]], 0.26, false);
+        if (bar % 4 === 0) this.choir(chord, at(0), len * 4, 0.025);
+        break;
+      }
+      case 'minimal': {
+        // Interlocking mallet figures of different lengths, one shifting a step against the others every
+        // eight bars, over a sub pulse on the beats.
+        this.mallets(chord, p, bar);
+        for (let s = 0; s < 16; s++) this.shaker(at(s), s % 4 === 2 ? 0.1 : 0.05);
+        this.subPulse(chord, p, [0, 4, 8, 12], 0.32);
+        if (bar % 4 === 0) this.pad(chord, at(0), len * 4, 0.02, 900, 1.5, false);
+        break;
+      }
+      case 'spacedisco': {
+        // Half time (four to the floor at half the tempo): kick on 0 and 8, clap on 8, open hats between,
+        // the synthwave's bass jumping octaves, sparkling arpeggios and syncopated string stabs.
+        this.kick(at(0), 0.9);
+        this.kick(at(8), 0.9);
+        this.clap(at(8));
+        for (const s of [4, 12]) this.hat(at(s), 0.45, true, 8000);
+        for (let s = 0; s < 16; s += 2) if (s % 4 !== 0) this.hat(at(s), 0.2, false);
+        this.k.bass(chord, [[0, 2, 0], [4, 2, 12], [8, 2, 0], [12, 2, 12]], false);
+        this.arp(chord, p, bar, 2, 0.03);
+        for (const s of bar % 2 === 0 ? [6, 14] : [6, 10, 14]) this.strings(chord, at(s), at(s + 2) - at(s));
+        if (bar % 2 === 0) this.pad(chord, at(0), len * 2, 0.022, 1400, 0.5, false);
         break;
       }
     }
@@ -354,7 +421,7 @@ export class HyperGear {
     lp.connect(gain);
     gain.connect(this.k.pumped);
     gain.connect(this.k.reverb);
-    const notes = voicing(chord, jazzy);
+    const notes = voicing(chord, jazzy, this.mode);
     for (const x of notes) {
       for (const detune of [-8, 7]) {
         const osc = ctx.createOscillator();
@@ -387,7 +454,7 @@ export class HyperGear {
     gain.connect(this.k.pumped);
     gain.connect(send);
     send.connect(this.k.reverb);
-    const notes = voicing(chord, false);
+    const notes = voicing(chord, false, this.mode);
     for (const x of notes) {
       for (const [type, mult, lv] of [['sine', 1, 1], ['triangle', 2, 0.12]] as const) {
         const osc = ctx.createOscillator();
@@ -423,7 +490,7 @@ export class HyperGear {
     gain.connect(dry);
     dry.connect(this.k.pumped);
     gain.connect(this.k.dubDelay);
-    const notes = [0, chord.tones[1], chord.tones[2], seventh(chord)];
+    const notes = [0, chord.tones[1], chord.tones[2], modeExtensions(chord, this.mode).seventh];
     for (const x of notes) {
       for (const detune of [-6, 6]) {
         const osc = ctx.createOscillator();
@@ -465,12 +532,12 @@ export class HyperGear {
     const l = this.m.lead * 0.05;
     if (l <= 0) return;
     const ctx = this.k.ctx;
-    const home = SCALE.findIndex((m) => m % 12 === chord.root % 12 && m >= 64);
+    const home = this.scale.findIndex((m) => m % 12 === chord.root % 12 && m >= 64);
     const start = home < 0 ? 4 : home;
     const shape = [[0, 2, 1, 3], [0, 1, 2, 4], [2, 1, 0, 1]][Math.floor(bar / 8) % 3];
     steps.forEach((s, i) => {
       const t = stepTime(p, s);
-      const midi = SCALE[Math.min(SCALE.length - 1, start + shape[i % shape.length])];
+      const midi = this.scale[Math.min(this.scale.length - 1, start + shape[i % shape.length])];
       const osc = ctx.createOscillator();
       osc.type = 'triangle';
       osc.frequency.value = hz(midi);
@@ -485,6 +552,383 @@ export class HyperGear {
       osc.stop(t + 0.62);
       this.k.made(1);
     });
+  }
+
+  // --- The new directions' instruments ------------------------------------------------------------
+
+  /**
+   * The sequencer bass: one saw and one square for the whole bar, a note every sixteenth on the chord's
+   * root, octave, fifth, third and seventh, each struck and decaying, through a resonant low-pass whose
+   * opening drifts slowly over sixteen bars (Ed's bass brightness scales it).
+   */
+  private seqBass(chord: Chord, p: BarPlan, bar: number): void {
+    const l = 0.16 * this.m.bass;
+    if (l <= 0) return;
+    const ctx = this.k.ctx;
+    const { seventh } = modeExtensions(chord, this.mode);
+    const f = chord.tones[2];
+    const t3 = chord.tones[1];
+    const seq = bar % 4 === 3
+      ? [0, 12, f, 12, 0, 12, seventh, 12, 0, 12, f, t3 + 12, f + 12, 12, seventh, f]
+      : [0, 12, f, 12, 0, 12, seventh, 12, 0, 12, f, t3 + 12, 0, 12, f, 12];
+    const t0 = p.beats[0];
+    const t1 = p.end;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.Q.value = 7;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, t0);
+    lp.connect(gain);
+    gain.connect(this.k.pumped);
+    const send = ctx.createGain();
+    send.gain.value = 0.25;
+    gain.connect(send);
+    send.connect(this.k.delay);
+    const oscs: [OscillatorType, number][] = [['sawtooth', 0], ['square', -7]];
+    const nodes = oscs.map(([type, detune]) => {
+      const o = ctx.createOscillator();
+      o.type = type;
+      o.detune.value = detune;
+      o.connect(lp);
+      return o;
+    });
+    this.k.made(2);
+    const base = (260 + 900 * (0.5 - 0.5 * Math.cos((bar / 16) * Math.PI * 2))) * this.k.bright();
+    for (let s = 0; s < 16; s++) {
+      const t = stepTime(p, s);
+      const step = stepTime(p, s + 1) - t;
+      const fr = hz(chord.root + 12 + seq[s]);
+      for (const o of nodes) o.frequency.setValueAtTime(fr, t);
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.linearRampToValueAtTime(l, t + 0.004);
+      gain.gain.exponentialRampToValueAtTime(l * 0.12, t + step * 0.92);
+      lp.frequency.setValueAtTime(base * 3, t);
+      lp.frequency.exponentialRampToValueAtTime(base, t + step * 0.8);
+    }
+    gain.gain.setValueAtTime(0.0001, t1);
+    for (const o of nodes) {
+      o.start(t0);
+      o.stop(t1 + 0.02);
+    }
+  }
+
+  /** A high arpeggio: one oscillator, a note every `every` sixteenths up and down the chord, into the echo. */
+  private arp(chord: Chord, p: BarPlan, bar: number, every: number, level: number): void {
+    const l = level * this.m.lead;
+    if (l <= 0) return;
+    const ctx = this.k.ctx;
+    const v = voicing(chord, false, this.mode);
+    const up = [0, ...v, 12 + v[0], 12 + v[1]];
+    const order = bar % 2 === 0 ? up : [...up].reverse();
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    const sq = ctx.createOscillator();
+    sq.type = 'square';
+    const sqLevel = ctx.createGain();
+    sqLevel.gain.value = 0.15;
+    this.k.made(2);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, p.beats[0]);
+    osc.connect(gain);
+    sq.connect(sqLevel);
+    sqLevel.connect(gain);
+    gain.connect(this.k.pumped);
+    gain.connect(this.k.delay);
+    let i = 0;
+    for (let s = 0; s < 16; s += every) {
+      const t = stepTime(p, s);
+      const fr = hz(chord.root + 48 + order[i++ % order.length]);
+      osc.frequency.setValueAtTime(fr, t);
+      sq.frequency.setValueAtTime(fr, t);
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.linearRampToValueAtTime(l, t + 0.003);
+      gain.gain.exponentialRampToValueAtTime(l * 0.05, t + (stepTime(p, s + every) - t) * 0.9);
+    }
+    gain.gain.setValueAtTime(0.0001, p.end);
+    for (const o of [osc, sq]) {
+      o.start(p.beats[0]);
+      o.stop(p.end + 0.02);
+    }
+  }
+
+  /** A choir: saws through two vowel-like band-passes ("ah"), slow to swell, with a gentle vibrato. */
+  private choir(chord: Chord, t: number, length: number, level: number): void {
+    const l = level * this.m.chords;
+    if (l <= 0) return;
+    const ctx = this.k.ctx;
+    const out = ctx.createGain();
+    out.gain.setValueAtTime(0.0001, t);
+    out.gain.linearRampToValueAtTime(l, t + 2);
+    out.gain.setValueAtTime(l, t + length - 0.5);
+    out.gain.linearRampToValueAtTime(0.0001, t + length + 1.5);
+    out.connect(this.k.pumped);
+    const send = ctx.createGain();
+    send.gain.value = 1.6;
+    out.connect(send);
+    send.connect(this.k.reverb);
+    const mix = ctx.createGain();
+    for (const [f, q, g] of [[700, 3, 1], [1150, 4, 0.6], [2600, 5, 0.25]] as const) {
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = f;
+      bp.Q.value = q;
+      const lv = ctx.createGain();
+      lv.gain.value = g * 2.5;
+      mix.connect(bp);
+      bp.connect(lv);
+      lv.connect(out);
+    }
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 4.8;
+    const depth = ctx.createGain();
+    depth.gain.value = 7;
+    lfo.connect(depth);
+    this.k.made(1);
+    const notes = [0, chord.tones[1], chord.tones[2], 12];
+    for (const x of notes) {
+      for (const d of [-9, 8]) {
+        const osc = ctx.createOscillator();
+        osc.type = 'sawtooth';
+        osc.frequency.value = hz(chord.root + 24 + x);
+        osc.detune.value = d;
+        depth.connect(osc.detune);
+        osc.connect(mix);
+        osc.start(t);
+        osc.stop(t + length + 1.6);
+      }
+    }
+    lfo.start(t);
+    lfo.stop(t + length + 1.6);
+    this.k.made(notes.length * 2);
+  }
+
+  /** Brassy analogue swells: saws whose filter opens slowly and settles, with a vibrato that comes in late. */
+  private brass(chord: Chord, t: number, length: number, level: number): void {
+    const l = level * this.m.chords;
+    if (l <= 0) return;
+    const ctx = this.k.ctx;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.Q.value = 2;
+    lp.frequency.setValueAtTime(250, t);
+    lp.frequency.exponentialRampToValueAtTime(2400, t + 1.3);
+    lp.frequency.exponentialRampToValueAtTime(1300, t + length);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.linearRampToValueAtTime(l, t + 0.9);
+    gain.gain.setValueAtTime(l, t + length - 0.2);
+    gain.gain.linearRampToValueAtTime(0.0001, t + length + 1.8);
+    lp.connect(gain);
+    gain.connect(this.k.pumped);
+    const send = ctx.createGain();
+    send.gain.value = 1.8;
+    gain.connect(send);
+    send.connect(this.k.reverb);
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 5.5;
+    const depth = ctx.createGain();
+    depth.gain.setValueAtTime(0, t);
+    depth.gain.linearRampToValueAtTime(9, t + 1.5);
+    lfo.connect(depth);
+    this.k.made(1);
+    const notes = [0, ...voicing(chord, false, this.mode).slice(0, 3)];
+    for (const x of notes) {
+      for (const d of [-6, 6]) {
+        const osc = ctx.createOscillator();
+        osc.type = 'sawtooth';
+        osc.frequency.value = hz(chord.root + 24 + x);
+        osc.detune.value = d;
+        depth.connect(osc.detune);
+        osc.connect(lp);
+        osc.start(t);
+        osc.stop(t + length + 1.9);
+      }
+    }
+    lfo.start(t);
+    lfo.stop(t + length + 1.9);
+    this.k.made(notes.length * 2);
+  }
+
+  /** A slow bell melody: two long FM bell notes a bar, from the mode's notes near the chord. */
+  private bellLine(chord: Chord, p: BarPlan, bar: number): void {
+    const home = this.scale.findIndex((m) => m % 12 === chord.root % 12 && m >= 64);
+    const start = home < 0 ? 4 : home;
+    const shapes = [[2, 1], [4, 2], [1, 0], [3, 4]];
+    const shape = shapes[Math.floor(bar / 4) % shapes.length];
+    shape.forEach((d, i) => this.bell(this.scale[Math.min(this.scale.length - 1, start + d)] + 12, stepTime(p, i * 8)));
+  }
+
+  private bell(midi: number, t: number): void {
+    const l = 0.06 * this.m.lead;
+    if (l <= 0) return;
+    const ctx = this.k.ctx;
+    const f = hz(midi);
+    const car = ctx.createOscillator();
+    car.frequency.value = f;
+    const mod = ctx.createOscillator();
+    mod.frequency.value = f * 3.5;
+    const idx = ctx.createGain();
+    idx.gain.setValueAtTime(f * 2.2, t);
+    idx.gain.exponentialRampToValueAtTime(f * 0.05, t + 1.6);
+    mod.connect(idx);
+    idx.connect(car.frequency);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.linearRampToValueAtTime(l, t + 0.004);
+    gain.gain.exponentialRampToValueAtTime(0.0005, t + 3.2);
+    car.connect(gain);
+    gain.connect(this.k.pumped);
+    gain.connect(this.k.delay);
+    gain.connect(this.k.reverb);
+    for (const o of [car, mod]) {
+      o.start(t);
+      o.stop(t + 3.3);
+    }
+    this.k.made(2);
+  }
+
+  /** A deep, soft thump: the heartbeat. */
+  private heartbeat(t: number, level: number): void {
+    const l = level * this.m.drums;
+    if (l <= 0) return;
+    const ctx = this.k.ctx;
+    const osc = ctx.createOscillator();
+    this.k.made(1);
+    osc.frequency.setValueAtTime(75, t);
+    osc.frequency.exponentialRampToValueAtTime(38, t + 0.18);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 300;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.linearRampToValueAtTime(0.85 * l, t + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.4);
+    osc.connect(lp);
+    lp.connect(gain);
+    gain.connect(this.k.drums);
+    osc.start(t);
+    osc.stop(t + 0.42);
+  }
+
+  /**
+   * The minimalist mallets: a marimba figure twelve sixteenths long, a vibraphone figure sixteen long
+   * that shifts one step against it every eight bars, and a glass note now and then; the figures run on
+   * across bar lines, so their meeting points keep moving.
+   */
+  private mallets(chord: Chord, p: BarPlan, bar: number): void {
+    const home = this.scale.findIndex((m) => m % 12 === chord.root % 12 && m >= 62);
+    const start = home < 0 ? 4 : home;
+    const deg = (d: number) => this.scale[Math.max(0, Math.min(this.scale.length - 1, start + d))];
+    const marimba = [0, 2, 4, 2, 5, 4, 2, 4, 0, 2, 4, 5];
+    const vibes = [0, -1, 2, -1, 4, -1, 2, -1, 5, -1, 4, -1, 7, -1, 4, -1];
+    const shift = Math.floor(bar / 8) % 16;
+    for (let s = 0; s < 16; s++) {
+      const g = bar * 16 + s;
+      const t = stepTime(p, s);
+      const m = marimba[g % marimba.length];
+      this.mallet(deg(m), t, 'marimba', s % 4 === 0 ? 1 : 0.7);
+      const v = vibes[(g + shift) % vibes.length];
+      if (v >= 0) this.mallet(deg(v) + 12, t, 'vibes', 0.6);
+      if (g % 40 === 0 || g % 40 === 26) this.mallet(deg(4) + 24, t, 'glass', 0.5);
+    }
+  }
+
+  private mallet(midi: number, t: number, kind: 'marimba' | 'vibes' | 'glass', level: number): void {
+    const l = level * this.m.lead * (kind === 'marimba' ? 0.07 : kind === 'vibes' ? 0.035 : 0.03);
+    if (l <= 0) return;
+    const ctx = this.k.ctx;
+    const f = hz(midi);
+    const decay = kind === 'marimba' ? 0.32 : kind === 'vibes' ? 1.1 : 0.9;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.linearRampToValueAtTime(l, t + 0.003);
+    gain.gain.exponentialRampToValueAtTime(0.0005, t + decay);
+    gain.connect(this.k.pumped);
+    if (kind !== 'marimba') gain.connect(this.k.reverb);
+    // Two slightly apart sines beat against each other: the vibraphone's shimmer, a marimba's woody body.
+    const parts: [number, OscillatorType][] =
+      kind === 'marimba' ? [[1, 'sine'], [4, 'sine']] : kind === 'vibes' ? [[1, 'sine'], [1.006, 'sine']] : [[1, 'triangle'], [2.01, 'sine']];
+    parts.forEach(([mult, type], i) => {
+      const osc = ctx.createOscillator();
+      osc.type = type;
+      osc.frequency.value = f * mult;
+      const v = ctx.createGain();
+      v.gain.value = i === 0 ? 1 : kind === 'marimba' ? 0.15 : 0.6;
+      if (kind === 'marimba' && i === 1) {
+        v.gain.setValueAtTime(0.25, t);
+        v.gain.exponentialRampToValueAtTime(0.001, t + 0.04);
+      }
+      osc.connect(v);
+      v.connect(gain);
+      osc.start(t);
+      osc.stop(t + decay + 0.02);
+    });
+    this.k.made(2);
+  }
+
+  /** A short sub note on each of these steps: a pulse rather than a line. */
+  private subPulse(chord: Chord, p: BarPlan, steps: number[], level: number): void {
+    const l = level * this.m.bass * this.k.subLevel();
+    if (l <= 0) return;
+    const ctx = this.k.ctx;
+    const f = hz(chord.root);
+    for (const s of steps) {
+      const t = stepTime(p, s);
+      const dur = (stepTime(p, s + 3) - t) * 0.9;
+      const osc = ctx.createOscillator();
+      osc.frequency.value = f;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.linearRampToValueAtTime(l, t + 0.01);
+      gain.gain.exponentialRampToValueAtTime(l * 0.3, t + dur);
+      gain.gain.linearRampToValueAtTime(0.0001, t + dur + 0.03);
+      osc.connect(gain);
+      gain.connect(this.k.pumped);
+      osc.start(t);
+      osc.stop(t + dur + 0.05);
+      this.k.made(1);
+    }
+  }
+
+  /** A disco clap: three quick bursts of noise and a tail into the reverb. */
+  private clap(t: number): void {
+    const l = this.m.drums;
+    if (l <= 0) return;
+    for (const [dt, lv] of [[0, 0.3], [0.011, 0.25], [0.022, 0.4]] as const) {
+      const g = this.noiseHit(t + dt, dt === 0.022 ? 0.18 : 0.012, 1250, 'bandpass', lv * l, this.k.drums, 0.9);
+      if (dt === 0.022) g.connect(this.k.reverb);
+    }
+  }
+
+  /** A short string-machine stab. */
+  private strings(chord: Chord, t: number, len: number): void {
+    const l = 0.05 * this.m.chords;
+    if (l <= 0) return;
+    const ctx = this.k.ctx;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 2600;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.linearRampToValueAtTime(l, t + 0.012);
+    gain.gain.exponentialRampToValueAtTime(l * 0.4, t + len * 0.8);
+    gain.gain.linearRampToValueAtTime(0.0001, t + len + 0.08);
+    lp.connect(gain);
+    gain.connect(this.k.pumped);
+    gain.connect(this.k.reverb);
+    const notes = [chord.tones[1], chord.tones[2], 12];
+    for (const x of notes) {
+      for (const d of [-10, 10]) {
+        const osc = ctx.createOscillator();
+        osc.type = 'sawtooth';
+        osc.frequency.value = hz(chord.root + 36 + x);
+        osc.detune.value = d;
+        osc.connect(lp);
+        osc.start(t);
+        osc.stop(t + len + 0.1);
+      }
+    }
+    this.k.made(notes.length * 2);
   }
 
   // --- Plumbing -----------------------------------------------------------------------------------

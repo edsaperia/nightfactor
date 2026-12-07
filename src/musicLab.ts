@@ -372,7 +372,9 @@ $('billion').addEventListener('click', () => {
   setWant(1e9);
   startSound();
 });
-$('hyperStyles').innerHTML = HYPER_STYLES.map(
+// The four further from Liquid first (Ed found the first four too close to it), then those first four.
+const HYPER_ORDER: HyperStyle[] = ['sequencer', 'cinematic', 'minimal', 'spacedisco', ...HYPER_STYLES.filter((x) => !['sequencer', 'cinematic', 'minimal', 'spacedisco'].includes(x))];
+$('hyperStyles').innerHTML = HYPER_ORDER.map(
   (s) => `<button data-hyper="${s}"><b>${HYPER_STYLE_NAMES[s]}</b><small>${HYPER_STYLE_NOTES[s]}</small></button>`,
 ).join('');
 $('hyperStyles').addEventListener('click', (e) => {
@@ -445,6 +447,7 @@ const bind = (id: string, apply: (el: HTMLInputElement & HTMLSelectElement) => v
   });
 bind('dnbOn', (el) => (settings.dnbOn = el.checked));
 bind('dnbTempo', (el) => (settings.dnbTempo = el.value === 'own' ? 'own' : 'same'));
+bind('hyperMode', (el) => (settings.hyperMode = el.value === 'dorian' || el.value === 'lydian' ? el.value : 'minor'));
 bind('switchAt', (el) => {
   const v = Number(el.value);
   if (Number.isFinite(v) && v >= (settings.switchUnit === 'number' ? 2 : 28)) settings.switchAt = v;
@@ -466,6 +469,7 @@ function syncControls(except = ''): void {
   };
   ($('dnbOn') as HTMLInputElement).checked = settings.dnbOn;
   set('dnbTempo', settings.dnbTempo);
+  set('hyperMode', settings.hyperMode);
   const made = defaultBassTone();
   for (const k of BASS_TONE_PARTS) {
     const v = settings.bassTone[k];

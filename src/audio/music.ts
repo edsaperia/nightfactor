@@ -300,6 +300,7 @@ export class Music {
       noise: this.noise,
       mix: () => this.settings.mix,
       subLevel: () => this.settings.bassTone.sub,
+      bright: () => this.settings.bassTone.bright,
       made: (k) => (this.cost.sources += k),
       bass: (chord, notes, slide) => this.bass(chord, slide, notes, hyperDrive, this.hyperPumped),
     });
@@ -462,7 +463,7 @@ export class Music {
     this.groundBus.gain.setValueAtTime(gFrom, t);
     this.groundBus.gain.linearRampToValueAtTime(gTo, end);
     // Each direction trimmed to sit at Liquid's loudness (measured offline).
-    const trim = st.hyperStyle === 'intelligent' ? 0.88 : 1;
+    const trim = { intelligent: 0.88, sequencer: 1.36, minimal: 1.7, spacedisco: 1.2 }[st.hyperStyle as string] ?? 1;
     this.hyperBus.gain.setValueAtTime(hFrom * trim, t);
     this.hyperBus.gain.linearRampToValueAtTime(hTo * trim, end);
     this.groundFilter.frequency.setValueAtTime(20000, t);
@@ -475,7 +476,7 @@ export class Music {
       if (hp === 'in2') this.hyper.arrive(t);
       if (hp === 'in1') this.hyper.lift(plan, this.tone);
       if (hp === 'out1') this.dnb.riser(plan, this.tone);
-      this.hyper.bar(plan, this.hyperBar++, st.hyperStyle);
+      this.hyper.bar(plan, this.hyperBar++, st.hyperStyle, st.hyperMode);
     }
     const groundHeard = gFrom > 0 || gTo > 0;
     if (hp === 'out2' && this.gear === 'dnb') this.impactNext = true;
