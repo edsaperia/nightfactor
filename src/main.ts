@@ -675,6 +675,13 @@ requestAnimationFrame(frame);
   },
   /** pause and resume, for automated checks */
   pause: () => pause(),
+  /** step the rules `n` times without drawing (`each` runs before every step), for frame scripts to fast-forward */
+  advance: (n: number, each?: (s: SimState) => void) => {
+    for (let i = 0; i < n; i++) {
+      each?.(state);
+      step(state, [], tuning);
+    }
+  },
   /** the pause screen, for automated checks */
   get pauseScene() {
     return pauseScene;
