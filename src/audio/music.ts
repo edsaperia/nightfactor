@@ -15,6 +15,7 @@
  */
 
 import { DnbGear } from './dnb';
+import { HyperGear } from './hyper';
 import { A, Am, B, type Chord, hz, type Section, SCALE } from './harmony';
 import {
   BarClock,
@@ -27,6 +28,9 @@ import {
   switchSpeedOf,
   targetBpm,
 } from './tempo';
+
+/** Where hyperspace's music is: off, coming in (two bars), on, or going out (two bars). */
+export type HyperState = 'off' | 'entering' | 'on' | 'leaving';
 
 /** The synthwave gear's tempo when the tempo does not follow the speed. */
 export const BASE_BPM = 108;
@@ -98,6 +102,22 @@ export class Music {
   private dnbPumped: GainNode;
   private dnbDelay: DelayNode;
   private dnb: DnbGear;
+  /**
+   * Hyperspace (Ed, 2026-12-07): a layer over whichever gear is playing, switched from outside
+   * (setHyperspace). The ground (the synthwave and drum & bass gears) and hyperspace each have a bus with
+   * a low-pass that closes as it fades out; going in or out takes two bars, at the same tempo.
+   */
+  private hyper: HyperGear;
+  private groundBus: GainNode;
+  private groundFilter: BiquadFilterNode;
+  private hyperBus: GainNode;
+  private hyperFilter: BiquadFilterNode;
+  private hyperPumped: GainNode;
+  private hyperDelay: DelayNode;
+  private hyperWanted = false;
+  /** off; in1 (the lift), in2 (arrived, the ground fading); on; out1 (the riser), out2 (back, hyperspace fading) */
+  private hyperPhase: 'off' | 'in1' | 'in2' | 'on' | 'out1' | 'out2' = 'off';
+  private hyperBar = 0;
   private dnbDrive: WaveShaperNode;
   /** the bass's overdrives, one for each gear, and the growl their curve was made for */
   private drives: WaveShaperNode[] = [];
@@ -153,7 +173,24 @@ export class Music {
 
     // Each gear's bus. The synthwave's is full on and the drum & bass's silent until the gear changes.
     this.synthBus = ctx.createGain();
-    this.synthBus.connect(this.tone);
+    this.groundBus = ctx.createGain();
+    this.groundFilter = ctx.createBiquadFilter();
+    this.groundFilter.type = 'lowpass';
+    this.groundFilter.frequency.value = 20000;
+    this.groundFilter.Q.value = 0.5;
+    this.groundBus.connect(this.groundFilter);
+    this.groundFilter.connect(this.tone);
+    this.hyperBus = ctx.createGain();
+    this.hyperBus.gain.value = 0;
+    this.hyperFilter = ctx.createBiquadFilter();
+    this.hyperFilter.type = 'lowpass';
+    this.hyperFilter.frequency.value = 20000;
+    this.hyperFilter.Q.value = 0.5;
+    this.hyperBus.connect(this.hyperFilter);
+    this.hyperFilter.connect(this.tone);
+    this.hyperPumped = ctx.createGain();
+    this.hyperPumped.connect(this.hyperBus);
+    this.synthBus.connect(this.groundBus);
     this.dnbBus = ctx.createGain();
     this.dnbBus.gain.value = 0;
     this.dnbFilter = ctx.createBiquadFilter();
@@ -163,7 +200,7 @@ export class Music {
     this.dnbBus.connect(this.dnbFilter);
     this.dnbTrim = ctx.createGain();
     this.dnbFilter.connect(this.dnbTrim);
-    this.dnbTrim.connect(this.tone);
+    this.dnbTrim.connect(this.groundBus);
 
     // The bus that ducks on each kick.
     this.pumped = ctx.createGain();
@@ -205,6 +242,7 @@ export class Music {
     };
     this.delay = echo(this.pumped);
     this.dnbDelay = echo(this.dnbPumped);
+    this.hyperDelay = echo(this.hyperPumped);
 
     // Bass overdrive: squash the wave so it grows harmonics, then tame the fizz. One for each gear, so
     // the drum & bass gear can play the same bass (Ed, 2026-12-06: Liquid's bassline).
@@ -231,6 +269,7 @@ export class Music {
     };
     this.drive = overdrive(this.pumped);
     this.dnbDrive = overdrive(this.dnbPumped);
+    const hyperDrive = overdrive(this.hyperPumped);
 
     // One second of white noise, reused for snares and hats.
     this.noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
@@ -248,6 +287,21 @@ export class Music {
       lead: (bar, chord, out, level, half) => this.melody(bar, chord, out, level, half),
       mix: () => this.settings.mix,
       bass: (chord, notes, slide) => this.bass(chord, slide, notes, this.dnbDrive, this.dnbPumped),
+    });
+    const dubDelay = ctx.createDelay(2);
+    dubDelay.delayTime.value = (60 / BASE_BPM / 4) * 3;
+    this.hyper = new HyperGear({
+      ctx,
+      drums: this.hyperBus,
+      pumped: this.hyperPumped,
+      reverb: this.reverb,
+      delay: this.hyperDelay,
+      dubDelay,
+      noise: this.noise,
+      mix: () => this.settings.mix,
+      subLevel: () => this.settings.bassTone.sub,
+      made: (k) => (this.cost.sources += k),
+      bass: (chord, notes, slide) => this.bass(chord, slide, notes, hyperDrive, this.hyperPumped),
     });
   }
 
@@ -289,19 +343,19 @@ export class Music {
   }
 
   /** the last few bars laid, so a readout can show what is sounding rather than what is queued */
-  private laid: { plan: BarPlan; gear: Gear; rising: boolean }[] = [];
+  private laid: { plan: BarPlan; gear: Gear; rising: boolean; hyper: HyperState }[] = [];
 
   /** The tempo and gear sounding at `time` on the context's clock (a riser bar counts as its old gear, rising). */
-  playingAt(time: number): { bpm: number; gear: Gear; rising: boolean } {
+  playingAt(time: number): { bpm: number; gear: Gear; rising: boolean; hyper: HyperState } {
     for (let i = this.laid.length - 1; i >= 0; i--) {
       const { plan, gear, rising } = this.laid[i];
       if (plan.beats[0] <= time) {
         let beat = 0;
         while (beat < 3 && plan.beats[beat + 1] <= time) beat++;
-        return { bpm: plan.bpms[beat], gear, rising };
+        return { bpm: plan.bpms[beat], gear, rising, hyper: this.laid[i].hyper };
       }
     }
-    return { bpm: this.bpm, gear: this.gear, rising: false };
+    return { bpm: this.bpm, gear: this.gear, rising: false, hyper: 'off' };
   }
 
   /** The tempo a gear aims for at the speed now. */
@@ -387,16 +441,61 @@ export class Music {
     const echo = plan.stepLen[0] * 3;
     this.delay.delayTime.setTargetAtTime(echo, t, 0.03);
     this.dnbDelay.delayTime.setTargetAtTime(echo, t, 0.03);
+    this.hyperDelay.delayTime.setTargetAtTime(echo, t, 0.03);
+    this.hyper.setTempo(plan.stepLen[0], t);
 
-    if (synthFrom > 0 || synthTo > 0) this.synthBarAt(this.synthBar++);
-    if (synthFrom < 1 || synthTo < 1) {
+    // Hyperspace: in or out over two bars, the tempo untouched.
+    if (this.bar === 0 && this.hyperWanted) this.hyperPhase = 'on';
+    if (this.hyperPhase === 'off' && this.hyperWanted) this.hyperPhase = 'in1';
+    else if (this.hyperPhase === 'on' && !this.hyperWanted) this.hyperPhase = 'out1';
+    const hp = this.hyperPhase;
+    const levels: Record<typeof hp, [number, number, number, number]> = {
+      // ground from, ground to, hyperspace from, hyperspace to
+      off: [1, 1, 0, 0],
+      in1: [1, 1, 0, 0.4],
+      in2: [1, 0, 1, 1],
+      on: [0, 0, 1, 1],
+      out1: [0, 0.35, 1, 1],
+      out2: [1, 1, 1, 0],
+    };
+    const [gFrom, gTo, hFrom, hTo] = levels[hp];
+    this.groundBus.gain.setValueAtTime(gFrom, t);
+    this.groundBus.gain.linearRampToValueAtTime(gTo, end);
+    // Each direction trimmed to sit at Liquid's loudness (measured offline).
+    const trim = st.hyperStyle === 'intelligent' ? 0.88 : 1;
+    this.hyperBus.gain.setValueAtTime(hFrom * trim, t);
+    this.hyperBus.gain.linearRampToValueAtTime(hTo * trim, end);
+    this.groundFilter.frequency.setValueAtTime(20000, t);
+    if (hp === 'in2') this.groundFilter.frequency.exponentialRampToValueAtTime(350, end);
+    this.hyperFilter.frequency.setValueAtTime(hp === 'out2' ? 3000 : 20000, t);
+    if (hp === 'out1') this.hyperFilter.frequency.exponentialRampToValueAtTime(3000, end);
+    if (hp === 'out2') this.hyperFilter.frequency.exponentialRampToValueAtTime(300, end);
+    if (hp !== 'off') {
+      if (hp === 'in1') this.hyperBar = 0;
+      if (hp === 'in2') this.hyper.arrive(t);
+      if (hp === 'in1') this.hyper.lift(plan, this.tone);
+      if (hp === 'out1') this.dnb.riser(plan, this.tone);
+      this.hyper.bar(plan, this.hyperBar++, st.hyperStyle);
+    }
+    const groundHeard = gFrom > 0 || gTo > 0;
+    if (hp === 'out2' && this.gear === 'dnb') this.impactNext = true;
+
+    if (groundHeard && (synthFrom > 0 || synthTo > 0)) this.synthBarAt(this.synthBar++);
+    if (groundHeard && (synthFrom < 1 || synthTo < 1)) {
       if (this.impactNext) this.dnb.impact(t);
       this.dnbTrim.gain.setValueAtTime(st.style === 'liquid' ? 0.88 : 1, t);
       this.dnb.bar(plan, this.dnbBar, this.dnbChord(this.dnbBar), st.style, this.energy);
       this.dnbBar++;
     }
     this.impactNext = false;
-    this.laid.push({ plan, gear: this.gear, rising: phase.kind !== 'steady' });
+    this.laid.push({
+      plan,
+      gear: this.gear,
+      rising: phase.kind !== 'steady',
+      hyper: hp === 'off' ? 'off' : hp === 'on' ? 'on' : hp.startsWith('in') ? 'entering' : 'leaving',
+    });
+    const nextHyper: Record<typeof hp, typeof hp> = { off: 'off', in1: 'in2', in2: 'on', on: 'on', out1: 'out2', out2: 'off' };
+    this.hyperPhase = nextHyper[hp];
     if (this.laid.length > 8) this.laid.shift();
 
     if (phase.kind === 'riser') {
@@ -415,6 +514,11 @@ export class Music {
       if (phase.left <= 0) this.changeGear(phase.to);
     }
     this.bar++;
+  }
+
+  /** Go into hyperspace or come out (heard from the next bar; a change already under way finishes first). */
+  setHyperspace(on: boolean): void {
+    this.hyperWanted = on;
   }
 
   private changeGear(to: Gear): void {

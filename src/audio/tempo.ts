@@ -60,6 +60,16 @@ export function bpmOnCurve(points: readonly TempoPoint[], speed: number): number
 export type Gear = 'synth' | 'dnb';
 export const DNB_STYLES = ['liquid', 'neuro', 'jumpup', 'amen'] as const;
 export type DnbStyle = (typeof DNB_STYLES)[number];
+
+/** Hyperspace's four directions (Ed, 2026-12-07), all at the clock's tempo; see src/audio/hyper.ts. */
+export const HYPER_STYLES = ['autonomic', 'intelligent', 'dubtechno', 'ambient'] as const;
+export type HyperStyle = (typeof HYPER_STYLES)[number];
+export const HYPER_STYLE_NAMES: Record<HyperStyle, string> = {
+  autonomic: 'Autonomic',
+  intelligent: 'Atmospheric',
+  dubtechno: 'Dub techno',
+  ambient: 'Drumless',
+};
 export const DNB_STYLE_NAMES: Record<DnbStyle, string> = {
   liquid: 'Liquid',
   neuro: 'Neurofunk',
@@ -134,6 +144,8 @@ export interface MusicSettings {
   transition: 'drop' | 'crossfade';
   crossfadeBars: number;
   style: DnbStyle;
+  /** hyperspace's direction (Ed has not chosen; the coordinator's pick is autonomic) */
+  hyperStyle: HyperStyle;
   /** each part's level (Ed, 2026-12-06) */
   mix: MusicMix;
   bassTone: BassTone;
@@ -166,6 +178,7 @@ export function defaultMusicSettings(): MusicSettings {
     transition: 'drop',
     crossfadeBars: 1,
     style: 'liquid',
+    hyperStyle: 'autonomic',
     bpmStep: 4.5,
     // Ed's mix and bass tone from the lab (2026-12-06, third paste); "Bass as made" in the lab is defaultBassTone().
     mix: { drums: 1, bass: 0.7, chords: 1, lead: 0.8, fx: 1 },
@@ -218,6 +231,7 @@ export function parseMusicSettings(text: string | null | undefined): MusicSettin
     transition: o.transition === 'crossfade' ? 'crossfade' : 'drop',
     crossfadeBars: Math.round(num(o.crossfadeBars, 1, 8, d.crossfadeBars)),
     style: (DNB_STYLES as readonly string[]).includes(o.style as string) ? (o.style as DnbStyle) : d.style,
+    hyperStyle: (HYPER_STYLES as readonly string[]).includes(o.hyperStyle as string) ? (o.hyperStyle as HyperStyle) : d.hyperStyle,
     bpmStep: num(o.bpmStep, 0.25, 40, d.bpmStep),
     mix: Object.fromEntries(
       MIX_PARTS.map((k) => [k, num((o.mix as Record<string, unknown> | undefined)?.[k], 0, 2, d.mix[k])]),
