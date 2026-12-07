@@ -134,8 +134,11 @@ describe('in the strip', () => {
     let due = s.nextRowD;
     let rows = s.rows;
     let width = s.factors.length;
-    ride(s, 60 * 60 * minutes, t, () => {
+    ride(s, 60 * 60 * minutes, t, (events) => {
       const single = s.rows - rows === 1;
+      // (a bike squeezed off the road in this step was gone when the row was placed, though the ride puts it back after:
+      // the row's way through is as wide as the formation was then)
+      width -= events.filter((e) => e.type === 'forcedOff').length;
       for (const o of s.obstacles) if (!seen.has(o.id)) {
         if (!single) { seen.set(o.id, { o: { ...o }, road: { d: 0, left: 0, right: -1, level: 0 }, fork: null, width: 0, strip: inHyperspace(s, o.d) }); continue; }
         const f = s.fork && due >= s.fork.d ? s.fork : null;

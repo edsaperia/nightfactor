@@ -105,6 +105,22 @@ const SCENES = [
     ],
   },
   {
+    name: 'seen', group: '10 · Poles seen coming, just into hyperspace (147 m/s)', query: 'hyperspace=near',
+    shots: [
+      // (after a second or so of drawing: every pole fades in from when it is first drawn)
+      ['the road ahead', (i) => i.f > 60 && i.toStart <= -450],
+      ['a moment on', (i) => i.f > 90 && i.toStart <= -480],
+    ],
+  },
+  {
+    // the largest prime below 2^53, about 242 m/s: one bike, one rider (2^52 is a pack of 52, and the camera backs right off to fit it)
+    name: 'seen-fast', group: '11 · Poles seen coming at top speed (9,007,199,254,740,881, about 242 m/s)', query: 'hyperspace=near', score: 9007199254740881,
+    shots: [
+      ['the road ahead', (i) => i.f > 60 && i.toStart <= -600],
+      ['a moment on', (i) => i.f > 90 && i.toStart <= -640],
+    ],
+  },
+  {
     // 2^52, about 238 m/s: one bike, so nothing is lost off the road
     name: 'tunnel-fast', group: '9 · The tunnel at top speed (2⁵², about 238 m/s)', query: 'hyperspace=near', score: 4503599627370496,
     shots: [

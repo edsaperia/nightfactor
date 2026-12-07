@@ -692,7 +692,8 @@ export function step(
 
   // Drop obstacles that are well behind the bikes, or have ridden far off ahead.
   const behind = s.dist - t.despawnBehind;
-  const ahead = s.dist + t.spawnAhead + 200;
+  // (in hyperspace as far again as scattered rows are placed sooner, or their far poles would go as soon as placed)
+  const ahead = s.dist + t.spawnAhead + 200 + (t.hyperspace && t.hyperspaceScatter && s.hyperspace.some((x) => x.to > s.dist) ? rowGapNow(s, t) : 0);
   if (s.obstacles.some((o) => o.d < behind || o.d > ahead)) {
     s.obstacles = s.obstacles.filter((o) => o.d >= behind && o.d <= ahead);
   }
@@ -1233,9 +1234,17 @@ function clearWalls(s: SimState, walls: Wall[], events: SimEvent[]): void {
  * prime decides what kind of thing it is.
  */
 function spawnRows(s: SimState, t: Tuning): void {
-  // Until a fork is taken, nobody knows what lies beyond its merge: plan rows only up to there.
-  const horizon = s.fork ? Math.min(s.dist + t.spawnAhead, s.fork.joinD - 30) : s.dist + t.spawnAhead;
-  while (s.nextRowD < horizon) {
+  // Until a fork is taken, nobody knows what lies beyond its merge: plan rows only up to there. A scattered row in
+  // hyperspace fills the stretch back to the last row's place, so it is placed that much sooner: no pole of it stands
+  // nearer than spawnAhead when it appears (Ed, 2026-12-07: "hyperspace poles ... aren't drawn far enough away"; they
+  // were appearing as close as 50 m at a billion, and on top of the bikes at top speed).
+  // (Nor, while the next fork is still to be planned, beyond where it will stand: placed further ahead, a row could
+  // otherwise come before the road there is decided.)
+  while (
+    s.nextRowD - scatterLead(s, t, s.nextRowD) < s.dist + t.spawnAhead &&
+    !(s.fork && s.nextRowD >= s.fork.joinD - 30) &&
+    !(t.forks && !s.fork && scatterLead(s, t, s.nextRowD) > 0 && s.nextRowD >= s.nextForkD - 30)
+  ) {
     // Past a fork that has not been taken yet, each branch gets its own row.
     const branches: RoadSegment[] =
       s.fork && s.nextRowD >= s.fork.d
@@ -1244,7 +1253,7 @@ function spawnRows(s: SimState, t: Tuning): void {
     const places: number[] = [];
     // Use the speed the bikes will roughly have when they get there: the number's, if they are still easing up to it.
     const speedThen = Math.max(s.speed, targetSpeed(s.score, t)) + 4;
-    const rowGap = Math.max(t.minRowGap, speedThen * t.rowGapSeconds);
+    const rowGap = rowGapNow(s, t);
     // In the critical strip everything is unsmashable: each road (each branch) leaves open a run of lanes as wide as the formation.
     const strip = t.hyperspace && inHyperspace(s, s.nextRowD);
     // Scattered (tuning.hyperspaceScatter): where each pole stands, at its own distance along this row's stretch.
@@ -1439,6 +1448,16 @@ function hyperspacePlaces(s: SimState, road: RoadSegment, laneCount: number, blo
   const gap = int(s.rng, 0, laneCount - width);
   const others = shuffledLanes(s.rng, laneCount).filter((l) => l < gap || l >= gap + width);
   return others.slice(0, Math.min(blocked, others.length)).map((l) => road.left + l);
+}
+
+/** The gap to the next row, at the speed the bikes will roughly have when they get there (the number's, if they are still easing up to it). */
+function rowGapNow(s: SimState, t: Tuning): number {
+  return Math.max(t.minRowGap, (Math.max(s.speed, targetSpeed(s.score, t)) + 4) * t.rowGapSeconds);
+}
+
+/** How much sooner a row at d is placed: a row's gap where poles are scattered (it fills the stretch behind it), else 0. */
+function scatterLead(s: SimState, t: Tuning, d: number): number {
+  return t.hyperspace && t.hyperspaceScatter && inHyperspace(s, d) ? rowGapNow(s, t) : 0;
 }
 
 /**
@@ -1653,7 +1672,8 @@ function placeRamps(s: SimState, t: Tuning): void {
   }
   // A run-up kept clear is planned before any row on it, so standing the ramp never takes away something
   // already on the road (rows are planned spawnAhead ahead).
-  const horizon = s.dist + t.spawnAhead + (t.rampRunupClear > 0 ? RUNUP_CLEAR_MAX : t.rampClear) + 20;
+  // (in hyperspace as much further as the scattered rows are placed sooner, so a ramp still comes before the poles round it)
+  const horizon = s.dist + t.spawnAhead + (t.rampRunupClear > 0 ? RUNUP_CLEAR_MAX : t.rampClear) + 20 + scatterLead(s, t, s.nextRampD);
   while (s.nextRampD < horizon) {
     const runup = runupNow(s, t);
     const from = rampAllowedFrom(s, t, s.nextRampD, runup);
