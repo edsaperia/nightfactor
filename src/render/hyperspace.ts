@@ -411,6 +411,8 @@ export class Hyperspace {
   private rolls: { d: number; length: number; dir: 1 | -1; morph: number }[] = [];
   /** dives placed along the road (Ed, 2026-12-07: "sometimes curve downwards"): where each starts, how long, how deep, eased in */
   private dives: { d: number; length: number; depth: number; morph: number }[] = [];
+  /** bows across the strip (Ed, 2026-12-07: "sometimes curve to be a U or a ^"): where, how long, how much (a U above 0), eased in */
+  private bows: { d: number; length: number; bow: number; morph: number }[] = [];
   /** whether the twist table is in use this frame */
   twisting = false;
   private zeros: number[] = [];
@@ -532,6 +534,7 @@ export class Hyperspace {
     this.wipeKey = '';
     this.rolls = [];
     this.dives = [];
+    this.bows = [];
     this.twisting = false;
     this.here = 0;
     this.fade = 0;
@@ -734,7 +737,8 @@ export class Hyperspace {
    * off"; "it should feel like it's twisting and turning freely in space; we lose all sense of up and down; the ribbon
    * still lines up with the bottom of the screen when it gets close"; drawing only, the rules stay in lanes). The strip
    * turns about its centre line all the time, its angle wandering on and on round (never rocking back to level), sweeps
-   * in long turns from side to side and up and down through space, now and then curves downwards into a dive, and now
+   * in long turns from side to side and up and down through space, now and then bows across into a U or a ^, now and
+   * then curves downwards into a dive, and now
    * and then does a full barrel roll, one turn over 2.2 s of riding. All of it only well inside the strip (none within 150 m of its ends, so never through the
    * transition), eased in over 300 m. A roll is placed 150 m ahead of the bikes only while the road there is clear: no
    * pole in the formation's lanes (or either side) from the bikes to past the roll's end, no jump ramp near it (its run-up
@@ -777,6 +781,23 @@ export class Hyperspace {
         !(p.fork && p.fork.joinD > d0 - 150 && p.fork.d < d0 + length + 200);
       if (clear) this.dives.push({ d: d0, length, depth: 50 + 40 * h, morph: 0 });
     }
+    // bows: now and then the strip curves across into a U (a half-pipe, its edges up to about 9 m above its middle on a
+    // wide road) or a ^ (a ridge), over 500 to 800 m, rising and falling away smoothly; with everything else (a U can
+    // barrel-roll). Placed 400 m ahead, eased in over 0.8 s, at least 900 m apart, clear of forks and ramps.
+    this.bows = this.bows.filter((v) => v.d + v.length > dist + TWIST_FROM - 50);
+    for (const v of this.bows) v.morph = Math.min(1, v.morph + p.dt / 0.8);
+    if (!cur.wipe) {
+      const last = this.bows[this.bows.length - 1];
+      const d0 = dist + 400;
+      const h = Math.sin(d0 * 0.0053);
+      const length = 500 + 300 * Math.abs(h);
+      const clear =
+        (!last || d0 > last.d + last.length + 900) &&
+        d0 - 300 >= cur.from && d0 + length + 300 <= cur.to &&
+        !p.ramps.some((d) => d > d0 - 300 && d < d0 + length + 150) &&
+        !(p.fork && p.fork.joinD > d0 - 150 && p.fork.d < d0 + length + 200);
+      if (clear) this.bows.push({ d: d0, length, bow: (h >= 0 ? 1 : -1) * (0.012 + 0.012 * Math.abs(h)), morph: 0 });
+    }
     let any = false;
     const smooth = (a: number, b: number, v: number) => {
       const k = Math.max(0, Math.min(1, (v - a) / (b - a)));
@@ -795,13 +816,19 @@ export class Hyperspace {
       for (const r of this.rolls) roll += r.dir * r.morph * Math.PI * 2 * smooth(r.d, r.d + r.length, d);
       let dive = 0;
       for (const v of this.dives) dive -= v.depth * v.morph * smooth(v.d, v.d + v.length, d);
+      let bow = 0;
+      for (const v of this.bows) {
+        const u = (d - v.d) / v.length;
+        if (u > 0 && u < 1) bow += v.bow * v.morph * Math.sin(Math.PI * u) ** 2;
+      }
+      this.bowTable[i] = wipe * envIn * envOut * bow;
       const s0 = d - cur.from;
       const inside = envIn * (turned(s0) + roll);
       const angle = wipe * (inside + (level - inside) * (1 - envOut));
       // Long turns through space, side to side and up and down, and a gentle ripple on them.
       const rx = env * (24 * Math.sin(s0 / 520 + 1) + 7 * Math.sin(s0 / 170) + 0.7 * Math.sin(s0 / 95 + 1.3));
       const ry = env * updown * (14 * Math.sin(s0 / 430) + 4 * Math.sin(s0 / 120 + 0.5) + 1.2 * Math.sin(s0 / 48) + dive);
-      any ||= Math.abs(angle) > 1e-4 || Math.abs(rx) > 1e-3 || Math.abs(ry) > 1e-3;
+      any ||= Math.abs(this.bowTable[i]) > 1e-6 || Math.abs(angle) > 1e-4 || Math.abs(rx) > 1e-3 || Math.abs(ry) > 1e-3;
       this.shapeTable[i].set(angle, p.lift(d), rx, ry);
     }
     this.twisting = any;
@@ -814,8 +841,16 @@ export class Hyperspace {
     return this.twistOut.copy(this.shapeTable[i]).lerp(this.shapeTable[i + 1], f - i);
   }
   private readonly twistOut = new THREE.Vector4();
+  /** The strip's bow across at a distance ahead (as twistAt). */
+  bowAt(ahead: number): number {
+    const f = Math.max(0, Math.min(TWIST_SAMPLES - 1.001, (ahead - TWIST_FROM) / TWIST_STEP));
+    const i = Math.floor(f);
+    return this.bowTable[i] + (this.bowTable[i + 1] - this.bowTable[i]) * (f - i);
+  }
   /** the strip's shape, every TWIST_STEP metres from TWIST_FROM ahead: (angle, its centre line's height, across, up) */
   readonly shapeTable = Array.from({ length: TWIST_SAMPLES }, () => new THREE.Vector4());
+  /** the strip's bow across its width at each entry (a U above 0, a ^ below) */
+  readonly bowTable = new Array<number>(TWIST_SAMPLES).fill(0);
   /** the far scenery (the vortex and the stars), turned against the camera's roll in the twist */
   readonly far = new THREE.Group();
 

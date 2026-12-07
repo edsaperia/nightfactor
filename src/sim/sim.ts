@@ -397,6 +397,33 @@ export interface Stretch {
 /** A pole's level: above any number, so nothing smashes it. */
 export const POLE_LEVEL = Infinity;
 
+/**
+ * From d on, the road goes back within the city's corridor (hyperspace may have widened it past it, to
+ * hyperspaceMaxLanes): a stretch starting at d, as the road there but no wider than the corridor, and every later stretch
+ * held within it too. Where hyperspace ends, and at a wipeout. Nothing changes if the road is within it already.
+ */
+function narrowToCity(s: SimState, d: number): void {
+  const within = (r: RoadSegment) => r.left >= s.corridorLeft && r.right <= s.corridorRight;
+  const at = roadAt(s, d);
+  const later = s.road.filter((r) => r.d > d);
+  if (within(at) && later.every(within)) return;
+  const clamp = (r: RoadSegment): RoadSegment => {
+    const left = Math.max(r.left, s.corridorLeft);
+    const right = Math.min(r.right, s.corridorRight);
+    // never narrower than two lanes: slide it in instead
+    return right - left >= 1 ? { ...r, left, right } : { ...r, left: Math.min(left, s.corridorRight - 1), right: Math.max(right, s.corridorLeft + 1) };
+  };
+  s.road = [...s.road.filter((r) => r.d < d), clamp({ ...at, d }), ...later.filter((r) => r.d > d).map(clamp)];
+  if (s.fork) {
+    const f = s.fork;
+    if (f.left < s.corridorLeft || f.right > s.corridorRight) {
+      f.left = Math.max(f.left, s.corridorLeft);
+      f.right = Math.min(f.right, s.corridorRight);
+      f.boundary = Math.max(f.left + 1, Math.min(f.right - 2, f.boundary));
+    }
+  }
+}
+
 /** The largest power of two below `enter` (the number where hyperspace begins): where the /hyperspace page starts you. */
 export function belowHyperspace(enter: number): number {
   let p = 2;
@@ -653,6 +680,7 @@ function wipeOut(s: SimState, t: Tuning, events: SimEvent[], obstacle: Obstacle 
   if (s.hyperspace.length) {
     s.hyperspace = s.hyperspace.filter((x) => x.from <= s.dist);
     for (const x of s.hyperspace) if (x.to > s.dist) { x.to = s.dist; x.wipe = true; }
+    if (t.hyperspace) narrowToCity(s, s.dist + 30);
   }
   // Enemy riders behind the bikes are gone: through the wait (respawnDelay) they would ride up past the
   // wreck, into the stretch the new 2 rides in and lands on.
@@ -756,14 +784,18 @@ function planRoad(s: SimState, t: Tuning): void {
     // Both branches need at least two lanes.
     if (road.right - road.left + 1 >= 4) {
       const boundary = road.left + 1 + Math.floor(rand(s.rng) * (road.right - road.left - 2));
+      // A merge in hyperspace may widen the road to hyperspaceMaxLanes, past the city's corridor by as much either side
+      // (the same random numbers are drawn either way, so the rest of a seeded run is as it would have been).
+      const wide = t.hyperspace && inHyperspace(s, d + t.connectorMax) && inHyperspace(s, d + t.connectorMin);
+      const extra = wide ? Math.max(0, Math.ceil((t.hyperspaceMaxLanes - (s.corridorRight - s.corridorLeft + 1)) / 2)) : 0;
       const joinFor = (left: number, right: number): RoadJoin => {
         const width = right - left + 1;
-        const roomLeft = left - s.corridorLeft;
-        const roomRight = s.corridorRight - right;
+        const roomLeft = left - (s.corridorLeft - extra);
+        const roomRight = s.corridorRight + extra - right;
         const side: -1 | 1 = roomLeft === roomRight ? (chance(s.rng, 0.5) ? -1 : 1) : roomLeft > roomRight ? -1 : 1;
         const room = side < 0 ? roomLeft : roomRight;
         const fewest = Math.max(2, t.minLanes - width);
-        const most = Math.max(fewest, t.maxLanes - width);
+        const most = Math.max(fewest, (wide ? t.hyperspaceMaxLanes : t.maxLanes) - width);
         const lanes = Math.max(1, Math.min(room, fewest + Math.floor(rand(s.rng) * (most - fewest + 1))));
         return { side, lanes };
       };
@@ -869,6 +901,8 @@ function takeFork(s: SimState, t: Tuning, events: SimEvent[]): void {
   s.fork = null;
   s.road.push(b.road, b.joined);
   s.aux.push(...forkSideRoads(f, heading));
+  // A merge widened in hyperspace still goes back within the city's corridor where hyperspace ends (once that is placed).
+  if (t.hyperspace) for (const x of s.hyperspace) if (x.to !== Infinity && x.to > s.dist) narrowToCity(s, x.to);
   s.nextForkD = f.joinD + s.forkGap;
   s.noRamp.push({ from: f.d - t.rampForkClear, to: f.joinD + t.rampMergeClear });
   s.noWall.push({ from: f.d - t.wallForkClear, to: f.joinD + t.wallMergeClear });
@@ -1289,7 +1323,10 @@ function planHyperspace(s: SimState, t: Tuning): void {
   if (!s.alive) return;
   const last = s.hyperspace[s.hyperspace.length - 1];
   if (last && last.to === Infinity) {
-    if (s.score < t.hyperspaceLeave) last.to = Math.max(last.from + t.hyperspaceMinLength, s.dist + t.hyperspaceAhead);
+    if (s.score < t.hyperspaceLeave) {
+      last.to = Math.max(last.from + t.hyperspaceMinLength, s.dist + t.hyperspaceAhead);
+      narrowToCity(s, last.to);
+    }
   } else if (s.score >= t.hyperspaceEnter) {
     s.hyperspace.push({ from: Math.max(s.dist + t.hyperspaceAhead, last ? last.to + t.hyperspaceCityGap : -Infinity), to: Infinity });
   }

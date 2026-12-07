@@ -248,11 +248,13 @@ export const TWIST_STEP = 25;
 export const TWIST_FROM = -75;
 export const twistTable = { value: Array.from({ length: TWIST_SAMPLES }, () => new THREE.Vector4()) };
 export const twistOn = { value: 0 };
+/** the strip's bow across its width at each entry (a U above 0, a ^ below): the centre line's height plus bow · across² */
+export const twistBow = { value: new Array<number>(TWIST_SAMPLES).fill(0) };
 export const twistAxisX = { value: 0 };
 /** the camera's world matrix, the very one the frame is drawn with (set by reference, so never a frame behind) */
 export const twistCam = { value: new THREE.Matrix4() };
 
-const TWIST_DECL = `uniform vec4 uTwist[${TWIST_SAMPLES}];\nuniform float uTwistOn;\nuniform float uTwistAxisX;\nuniform mat4 uTwistCam;\n`;
+const TWIST_DECL = `uniform vec4 uTwist[${TWIST_SAMPLES}];\nuniform float uTwistBow[${TWIST_SAMPLES}];\nuniform float uTwistOn;\nuniform float uTwistAxisX;\nuniform mat4 uTwistCam;\n`;
 const TWIST = `
   if (uTwistOn > 0.5) {
     vec4 twW = uTwistCam * mvPosition;
@@ -260,6 +262,7 @@ const TWIST = `
     int twI = int(twF);
     vec4 twA = mix(uTwist[twI], uTwist[twI + 1], twF - float(twI));
     vec2 twQ = twW.xy - vec2(uTwistAxisX, twA.y);
+    twQ.y += mix(uTwistBow[twI], uTwistBow[twI + 1], twF - float(twI)) * twQ.x * twQ.x;
     float twCos = cos(twA.x), twSin = sin(twA.x);
     twW.xy = twA.zw + vec2(twCos * twQ.x - twSin * twQ.y, twSin * twQ.x + twCos * twQ.y);
     mvPosition = viewMatrix * twW;
@@ -270,7 +273,7 @@ function applyTwist(shader: Shader): void {
   if (!shader.vertexShader.includes('gl_Position = projectionMatrix * mvPosition;') || shader.vertexShader.includes('uTwistOn')) return;
   // Before the bend (and the void's sink), on the straight road.
   shader.vertexShader = TWIST_DECL + shader.vertexShader.replace(/\n\s*\{\s*\n\s*float bendDepth|gl_Position = projectionMatrix \* mvPosition;/, (hit) => `${TWIST}${hit}`);
-  Object.assign(shader.uniforms, { uTwist: twistTable, uTwistOn: twistOn, uTwistAxisX: twistAxisX, uTwistCam: twistCam });
+  Object.assign(shader.uniforms, { uTwist: twistTable, uTwistBow: twistBow, uTwistOn: twistOn, uTwistAxisX: twistAxisX, uTwistCam: twistCam });
 }
 
 /**

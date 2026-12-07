@@ -206,6 +206,8 @@ export const tuning = {
   hyperspaceAhead: 720,
   hyperspaceMinLength: 600,
   hyperspaceCityGap: 400,
+  /** in hyperspace a merge may widen the road to this many lanes (Ed, 2026-12-07: 13; the city stays at minLanes to maxLanes) */
+  hyperspaceMaxLanes: 13,
 
   crashDecel: 16,
   crashDrag: 0.35,

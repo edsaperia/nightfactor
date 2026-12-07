@@ -22,7 +22,7 @@ import { rampColor, Ramps, RAMP_HEIGHT } from './ramps';
 import { chooseTrick, isLoneJump, JUMP, jumpArc, landingBounce, trickFrame, trickPivot, type Trick, type TrickFrame, type TrickKind } from './jumpMotion';
 import { Walls } from './walls';
 import { RunUps } from './runup';
-import { bend, BEND_START, installBend, keepUntwisted, nearFade, sinkIntoVoid, twistAxisX, twistCam, twistOn, twistTable, updateBend, voidCam, voidFade, voidZone } from './bend';
+import { bend, BEND_START, installBend, keepUntwisted, nearFade, sinkIntoVoid, twistAxisX, twistBow, twistCam, twistOn, twistTable, updateBend, voidCam, voidFade, voidZone } from './bend';
 import { Hyperspace, THIN_IN, THIN_OUT } from './hyperspace';
 import { makeLabel } from './labels';
 import { Trail } from './trail';
@@ -2678,7 +2678,8 @@ export class View {
     this.camRoll += (atBikes - this.camRoll) * k;
     this.camRoll = atBikes + THREE.MathUtils.clamp(this.camRoll - atBikes, -0.12, 0.12);
     const c = strip.twistAt(-cam.position.z);
-    const cy = c.y, rx = c.z, ry = c.w;
+    // (the camera rides up and down a U or a ^ with the formation, at its own place across)
+    const cy = c.y, rx = c.z, ry = c.w + strip.bowAt(-cam.position.z) * (cam.position.x - axisX) ** 2;
     // Everything relative to the camera: o = C_cam + R(-roll)(C(d) - C_cam + r(d) - r_cam); the shader adds R(angle - roll)(p - C(d)).
     const cr = Math.cos(-this.camRoll), sr = Math.sin(-this.camRoll);
     for (let i = 0; i < strip.shapeTable.length; i++) {
@@ -2686,6 +2687,7 @@ export class View {
       const vx = a.z - rx;
       const vy = a.y - cy + a.w - ry;
       twistTable.value[i].set(a.x - this.camRoll, a.y, axisX + cr * vx - sr * vy, cy + sr * vx + cr * vy);
+      twistBow.value[i] = strip.bowTable[i];
     }
     // The void wheels round instead: the vortex and the stars turned against the roll.
     strip.far.rotation.z = -this.camRoll;

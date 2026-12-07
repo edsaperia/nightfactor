@@ -222,6 +222,72 @@ describe('in the strip', () => {
   });
 });
 
+describe('lanes in hyperspace', () => {
+  it('widens at merges up to hyperspaceMaxLanes, never past it; the city stays within its corridor', () => {
+    let widest = 0;
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      const s = createState(seed, { ...tuning, startScore: BILLION });
+      const city = s.corridorRight - s.corridorLeft + 1;
+      ride(s, 60 * 60 * 3, tuning, () => {
+        for (const r of s.road) {
+          const lanes = r.right - r.left + 1;
+          expect(lanes).toBeLessThanOrEqual(tuning.hyperspaceMaxLanes);
+          if (!inHyperspace(s, r.d)) {
+            // (a stretch that began before hyperspace and runs into it was planned in the city)
+            expect(r.left).toBeGreaterThanOrEqual(s.corridorLeft - 2);
+          }
+          if (inHyperspace(s, r.d)) widest = Math.max(widest, lanes);
+        }
+      });
+      expect(city).toBe(Math.max(tuning.maxLanes, tuning.laneCount));
+    }
+    expect(widest).toBeGreaterThan(tuning.maxLanes);
+  });
+
+  it('goes back within the city corridor where hyperspace ends', () => {
+    const s = createState(2, { ...tuning, startScore: BILLION });
+    let wide = false;
+    for (let i = 0; i < 60 * 60 * 4 && !wide; i++) {
+      ride(s, 1);
+      const here = roadAt(s, s.dist);
+      wide = inHyperspace(s, s.dist) && here.right - here.left + 1 > tuning.maxLanes;
+    }
+    expect(wide).toBe(true);
+    // The number falls below 1e8: hyperspace's end is placed, and the road goes back within the corridor from there.
+    s.score = 99999989;
+    s.factors = factorise(s.score);
+    for (let i = 0; i < 60 * 10; i++) {
+      const lanes = s.factors.map((_, k) => s.leadX + s.facing * k);
+      s.obstacles = s.obstacles.filter((o) => o.d - s.dist > 12 || o.d - s.dist < -3 || !lanes.some((l) => Math.abs(l - o.lane) < 1.6));
+      step(s, [], tuning);
+    }
+    const end = s.hyperspace.find((x) => x.to !== Infinity)!;
+    expect(end).toBeDefined();
+    for (const r of [roadAt(s, end.to), ...s.road.filter((r) => r.d >= end.to)]) {
+      expect(r.left).toBeGreaterThanOrEqual(s.corridorLeft);
+      expect(r.right).toBeLessThanOrEqual(s.corridorRight);
+    }
+  });
+
+  it('goes back within the city corridor at a wipeout', () => {
+    const s = createState(2, { ...tuning, startScore: BILLION });
+    let wide = false;
+    for (let i = 0; i < 60 * 60 * 4 && !wide; i++) {
+      ride(s, 1);
+      const here = roadAt(s, s.dist);
+      wide = inHyperspace(s, s.dist) && here.right - here.left + 1 > tuning.maxLanes;
+    }
+    expect(wide).toBe(true);
+    let crashed = false;
+    for (let i = 0; i < 60 * 60 && !crashed; i++) crashed = step(s, [], tuning).some((e) => e.type === 'crash');
+    expect(crashed).toBe(true);
+    for (const r of [roadAt(s, s.dist + 30), ...s.road.filter((r) => r.d >= s.dist + 30)]) {
+      expect(r.left).toBeGreaterThanOrEqual(s.corridorLeft);
+      expect(r.right).toBeLessThanOrEqual(s.corridorRight);
+    }
+  });
+});
+
 describe('the /hyperspace page', () => {
   it('starts on the largest power of two below where hyperspace begins, whatever that is', () => {
     expect(belowHyperspace(tuning.hyperspaceEnter)).toBe(2 ** 29);
