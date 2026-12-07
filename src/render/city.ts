@@ -1138,7 +1138,8 @@ class TowerMaker {
         const over = range(r, 3, 6);
         const cxs = span(-over, thin + range(r, 0, 6));
         const cz0 = sz[0] + range(r, 0, shaftD * 0.3);
-        const cz1 = Math.min(sz[1], cz0 + range(r, 10, 18));
+        // Never quite to the slab's front: ending in its face, the two fought over it (the z-fight sweep, 2026-12-07).
+        const cz1 = Math.min(sz[1] - 0.1, cz0 + range(r, 10, 18));
         B.block(this.skin(), cxs[0], cxs[1], cy, cy + range(r, 8, 14), cz0, cz1, true);
         this.edges(cxs[0], cxs[1], cy, cy + 0.5, cz0, cz1, this.neon(1.2));
       }
