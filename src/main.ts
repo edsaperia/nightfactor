@@ -448,11 +448,15 @@ function frame(now: number): void {
       if (e.type === 'smash') {
         // A beat of stillness, then the wreckage flies in slow motion, scaled by the size of what was
         // smashed (Ed, 2026-12-06): almost nothing for a cone (a 2), the full beat from about 37 up.
-        const k = smashScale(e.obstacle.level);
+        // A piece of a smash wall counts as a big smash (Ed, 2026-12-07): the wall is one barricade
+        // across the road, not a row of cones, so it gets the same full beat as any big obstacle.
+        const inWall = e.obstacle.wall !== undefined;
+        const k = inWall ? 1 : smashScale(e.obstacle.level);
         freeze = Math.max(freeze, 0.006 + 0.124 * k ** 1.5);
         slow(0.04 + 0.6 * k, 0.3 + 0.6 * (1 - k));
         // A big smash holds still a moment longer (the camera director's hit-stop), never twice in half a second.
-        const big = smashWeight(e, state) * k;
+        // Not for a wall piece: a wall brought down whole has its own longer beat (wallCleared, below).
+        const big = inWall ? 0 : smashWeight(e, state) * k;
         const amount = Math.min(1, Math.max(0, cinematic.amount));
         if (big > 0 && amount > 0 && now - lastBigStop > 500) {
           lastBigStop = now;
