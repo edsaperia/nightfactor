@@ -3,6 +3,7 @@
  * The simulation runs on a fixed 60 Hz step; drawing runs as fast as the screen.
  */
 import { GameAudio, measureMusic, renderEffect } from './audio/audio';
+import { prepareSfxTakes } from './audio/sfx';
 import { parseMusicSettings } from './audio/tempo';
 import { Hud } from './hud';
 import { attachKeyboard, attachSwipe, IntentQueue } from './input/input';
@@ -276,6 +277,9 @@ perfSetUp({
   build: BUILD,
 }, params.has('perf'));
 const audio = new GameAudio();
+// The smash and wall sounds rendered into buffers now, behind the loading screen (no tap is needed for
+// that), so a smash in play plays one node rather than building about 150 (src/audio/sfx.ts; Ed, 2026-12-07).
+void prepareSfxTakes();
 // The soundtrack (Ed, 2026-12-06): the tempo follows the speed, and above the number 100 the Liquid drum &
 // bass gear takes over at the same tempo (Ed: "include the liquid gear"). ?music=synth keeps to the
 // synthwave alone; ?music=fixed is the old soundtrack (the synthwave at a fixed 108 beats a minute);

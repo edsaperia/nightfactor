@@ -28,6 +28,13 @@ interface Ring {
 }
 
 const SHARDS = 220;
+/**
+ * Flashes and rings made up front (more are made if ever needed). A smash uses three flashes and two rings
+ * for up to half a second, so this covers several smashes at once, a pack through a smash wall included.
+ * Made in play they were new materials in the frame of a smash, a cost no smash should carry (Ed, 2026-12-07).
+ */
+export const SPARE_BURSTS = 24;
+export const SPARE_RINGS = 32;
 
 export class Bursts {
   readonly group = new THREE.Group();
@@ -42,6 +49,7 @@ export class Bursts {
   }));
   private nextShard = 0;
   private dummy = new THREE.Object3D();
+  private shardColor = new THREE.Color();
 
   constructor(private glowTex: THREE.Texture) {
     this.ringGeo.rotateX(-Math.PI / 2);
@@ -60,6 +68,17 @@ export class Bursts {
       this.shards.setColorAt(i, black);
     }
     this.group.add(this.shards);
+    for (let i = 0; i < SPARE_BURSTS; i++) {
+      const b = this.make();
+      b.sprite.visible = b.core.visible = false;
+      this.spare.push(b);
+    }
+    for (let i = 0; i < SPARE_RINGS; i++) this.spareRings.push(this.makeRing());
+  }
+
+  /** How many flashes and rings exist, in use or spare (for tests). */
+  get made(): { bursts: number; rings: number } {
+    return { bursts: this.live.length + this.spare.length, rings: this.rings.length + this.spareRings.length };
   }
 
   private spriteMaterial(): THREE.SpriteMaterial {
@@ -110,16 +129,18 @@ export class Bursts {
     this.live.push(b);
   }
 
+  private makeRing(): Ring {
+    const mesh = new THREE.Mesh(this.ringGeo, this.ringMaterial());
+    mesh.layers.set(NO_REFLECT);
+    mesh.renderOrder = 2;
+    mesh.visible = false;
+    this.group.add(mesh);
+    return { mesh, d: 0, age: 0, life: 0.45, size: 7 };
+  }
+
   /** A ring of light racing outward across the road surface. */
   ring(x: number, d: number, color: THREE.Color, size = 7, life = 0.45): void {
-    let r = this.spareRings.pop();
-    if (!r) {
-      const mesh = new THREE.Mesh(this.ringGeo, this.ringMaterial());
-      mesh.layers.set(NO_REFLECT);
-      mesh.renderOrder = 2;
-      this.group.add(mesh);
-      r = { mesh, d, age: 0, life, size };
-    }
+    const r = this.spareRings.pop() ?? this.makeRing();
     r.d = d;
     r.age = 0;
     r.life = life;
@@ -152,7 +173,7 @@ export class Bursts {
       s.rot = Math.random() * 6;
       s.size = size * (0.5 + Math.random());
       const hot = Math.random();
-      this.shards.setColorAt(idx, new THREE.Color().copy(color).multiplyScalar(glow ? 0.6 + hot * 2.2 : 0.35 + hot * 0.5));
+      this.shards.setColorAt(idx, this.shardColor.copy(color).multiplyScalar(glow ? 0.6 + hot * 2.2 : 0.35 + hot * 0.5));
     }
     if (this.shards.instanceColor) this.shards.instanceColor.needsUpdate = true;
   }
