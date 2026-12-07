@@ -19,6 +19,9 @@ const SCENES = [
   { name: 'p77', query: 'score=77&palette=ink' },
   { name: 'p146', query: 'score=146&palette=jade' },
   { name: 'p360', query: 'score=360&palette=ink' },
+  // energy bikes (the top of the ladder): a light bike, and a light bike with a starship
+  { name: 'light', query: 'score=1000000007&palette=ink' },
+  { name: 'star', query: 'score=2000000000078&palette=jade' },
 ];
 
 function args() {
