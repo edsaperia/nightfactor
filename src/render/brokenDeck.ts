@@ -432,38 +432,9 @@ gl_FragColor.rgb = mix(gl_FragColor.rgb, unfogged * (1.0 + ${FAR_BOOST.toFixed(2
     this.swap(this.shine, glow.build());
   }
 
-  /**
-   * The far side of the span: the deck's level carrying on beyond the gap, broken off toward the bikes. Local frame: its
-   * break at z = 0, the road beyond toward -z. `belowLeft` and `belowRight`: the edges of the road below's lanes, in that frame.
-   */
+  /** The far side of the span (farStubGeometry). */
   private buildFar(width: number, seed: number, belowLeft: number, belowRight: number): void {
-    const rnd = seeded(seed + 0.5);
-    const lit = new Parts(false);
-    const half = width / 2;
-    const cols = Math.max(4, Math.round(width / 0.7));
-    const colW = width / cols;
-    for (let i = 0; i < cols; i++) {
-      const x = -half + (i + 0.5) * colW;
-      const reach = 0.3 + rnd() * 3.5;
-      const len = SLAB_BACK + reach;
-      lit.box(colW + 0.02, 0.06, len, x, 0, -SLAB_BACK + len / 2, ASPHALT);
-      lit.box(colW + 0.02, SLAB, len - 0.3 - rnd() * 0.8, x, -0.03 - SLAB / 2, -SLAB_BACK + len / 2 - 0.4, rnd() < 0.5 ? CONCRETE : CONCRETE_DARK);
-      if (rnd() < 0.7) {
-        const start = new THREE.Vector3(x + (rnd() - 0.5) * colW, -0.3 - rnd() * 1.0, reach);
-        const end = start.clone().add(new THREE.Vector3((rnd() - 0.5) * 0.4, -0.5 - rnd() * 1.4, 0.6 + rnd() * 1.6));
-        lit.rod(start, end, 0.05, RUST);
-      }
-    }
-    const girders = Math.max(2, Math.round(width / (1.5 * this.laneWidth)));
-    for (let i = 0; i < girders; i++) lit.box(1.1, 2.4, 20, -half + width * ((i + 0.5) / girders), -SLAB - 1.2, -10 - rnd() * 1.5, STEEL);
-    // Its piers stand clear of the road below (never in its lanes, where the rules' things run), beyond its barriers,
-    // as a frame straddling it: a crossbeam under the girders from one to the other.
-    const legH = LEVEL_HEIGHT - SLAB - 2.4;
-    const legL = Math.min(-half + 1.1, belowLeft - PIER_CLEAR);
-    const legR = Math.max(half - 1.1, belowRight + PIER_CLEAR);
-    for (const x of [legL, legR]) lit.box(1.6, legH, 1.6, x, -LEVEL_HEIGHT + legH / 2, -12, CONCRETE);
-    lit.box(legR - legL + 1.6, 0.9, 1.8, (legL + legR) / 2, -SLAB - 2.4 - 0.45, -12, CONCRETE_DARK);
-    this.swap(this.farMesh, lit.build());
+    this.swap(this.farMesh, farStubGeometry(this.laneWidth, width, seed, belowLeft, belowRight));
   }
 
   private swap(mesh: THREE.Mesh, g: THREE.BufferGeometry | null): void {
@@ -504,4 +475,40 @@ gl_FragColor.rgb = mix(gl_FragColor.rgb, unfogged * (1.0 + ${FAR_BOOST.toFixed(2
     this.cool.value.setRGB(1.6, 1.6, 1.7);
     this.through.value = THROUGH_FOG * p.plan.morph;
   }
+}
+
+/**
+ * The far side of a broken span: a deck broken off toward the bikes. Local frame: its break at z = 0, the road beyond
+ * toward -z, the deck's top at y = 0. `belowLeft` and `belowRight`: the edges of the lanes of the road below, in that
+ * frame (its piers stand clear of them); `height`: how far below the ground or that road is. Also the crumbled start of
+ * a joining road in the open (world.ts, curveAway.ts).
+ */
+export function farStubGeometry(laneWidth: number, width: number, seed: number, belowLeft: number, belowRight: number, height = LEVEL_HEIGHT): THREE.BufferGeometry | null {
+  const rnd = seeded(seed + 0.5);
+  const lit = new Parts(false);
+  const half = width / 2;
+  const cols = Math.max(4, Math.round(width / 0.7));
+  const colW = width / cols;
+  for (let i = 0; i < cols; i++) {
+    const x = -half + (i + 0.5) * colW;
+    const reach = 0.3 + rnd() * 3.5;
+    const len = SLAB_BACK + reach;
+    lit.box(colW + 0.02, 0.06, len, x, 0, -SLAB_BACK + len / 2, ASPHALT);
+    lit.box(colW + 0.02, SLAB, len - 0.3 - rnd() * 0.8, x, -0.03 - SLAB / 2, -SLAB_BACK + len / 2 - 0.4, rnd() < 0.5 ? CONCRETE : CONCRETE_DARK);
+    if (rnd() < 0.7) {
+      const start = new THREE.Vector3(x + (rnd() - 0.5) * colW, -0.3 - rnd() * 1.0, reach);
+      const end = start.clone().add(new THREE.Vector3((rnd() - 0.5) * 0.4, -0.5 - rnd() * 1.4, 0.6 + rnd() * 1.6));
+      lit.rod(start, end, 0.05, RUST);
+    }
+  }
+  const girders = Math.max(2, Math.round(width / (1.5 * laneWidth)));
+  for (let i = 0; i < girders; i++) lit.box(1.1, 2.4, 20, -half + width * ((i + 0.5) / girders), -SLAB - 1.2, -10 - rnd() * 1.5, STEEL);
+  // Its piers stand clear of the road below (never in its lanes, where the rules' things run), beyond its barriers,
+  // as a frame straddling it: a crossbeam under the girders from one to the other.
+  const legH = height - SLAB - 2.4;
+  const legL = Math.min(-half + 1.1, belowLeft - PIER_CLEAR);
+  const legR = Math.max(half - 1.1, belowRight + PIER_CLEAR);
+  for (const x of [legL, legR]) lit.box(1.6, legH, 1.6, x, -height + legH / 2, -12, CONCRETE);
+  lit.box(legR - legL + 1.6, 0.9, 1.8, (legL + legR) / 2, -SLAB - 2.4 - 0.45, -12, CONCRETE_DARK);
+  return lit.build();
 }
