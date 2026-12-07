@@ -39,6 +39,9 @@ function triangles(g: THREE.BufferGeometry): number {
   return (g.index ? g.index.count : g.attributes.position.count) / 3;
 }
 
+/** What the pass did in its last step (for the build log: which steps are slow). */
+export const detailPhase = { name: '' };
+
 // --- Finding a primitive's transform ------------------------------------------------------------------
 
 const A = new THREE.Matrix4();
@@ -380,7 +383,8 @@ function* bakeOcclusion(meshes: { mesh: THREE.Mesh; owner: number }[], root: THR
   // Samples of every surface, about 2,500 in all, spread evenly over the vertices.
   let total = 0;
   for (const { mesh } of meshes) total += mesh.geometry.attributes.position.count;
-  const stride = Math.max(1, Math.ceil(total / 2500));
+  const stride = Math.max(1, Math.ceil(total / 1800));
+  let sampled = 0;
   const sx: number[] = [];
   const sn: number[] = [];
   const so: number[] = [];
@@ -397,6 +401,12 @@ function* bakeOcclusion(meshes: { mesh: THREE.Mesh; owner: number }[], root: THR
       sn.push(n.x, n.y, n.z);
       so.push(owner);
     }
+    sampled += pos.count;
+    if (sampled > 2500) {
+      sampled = 0;
+      detailPhase.name = 'occlusion samples';
+      yield;
+    }
   }
   // A grid of cells R across, keyed by one integer (cells within ±512 of the bike's middle).
   const cellKey = (x: number, y: number, z: number) => ((x + 512) * 1024 + (y + 512)) * 1024 + (z + 512);
@@ -408,9 +418,10 @@ function* bakeOcclusion(meshes: { mesh: THREE.Mesh; owner: number }[], root: THR
     if (!list) grid.set(k, (list = []));
     list.push(s);
   }
+  detailPhase.name = 'occlusion grid';
   yield;
   const R2 = R * R;
-  const CHUNK = 500;
+  const CHUNK = 120;
   let since = 0;
   for (const { mesh, owner } of meshes) {
     m4.multiplyMatrices(inv, mesh.matrixWorld);
@@ -451,6 +462,7 @@ function* bakeOcclusion(meshes: { mesh: THREE.Mesh; owner: number }[], root: THR
       col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = ao;
       if (++since >= CHUNK) {
         since = 0;
+        detailPhase.name = 'occlusion';
         yield;
       }
     }
@@ -462,9 +474,10 @@ function* bakeOcclusion(meshes: { mesh: THREE.Mesh; owner: number }[], root: THR
 
 /**
  * Refine a bike for the pause screen, a step at a time (each `next()` is a few milliseconds at most on a
- * desktop). Returns its stats when done. The bike must be the pause screen's own.
+ * desktop). A step that yields `true` says the next one is a long piece of work (merging a batch), to be run
+ * when there is time to spare. Returns its stats when done. The bike must be the pause screen's own.
  */
-export function* detailBike(bike: Bike): Generator<void, DetailStats> {
+export function* detailBike(bike: Bike): Generator<boolean | void, DetailStats> {
   const root = bike.group;
   root.updateMatrixWorld(true);
   const stats: DetailStats = { trisBefore: 0, trisAfter: 0, refined: 0, added: 0, energy: false };
@@ -494,6 +507,7 @@ export function* detailBike(bike: Bike): Generator<void, DetailStats> {
   }
   // An energy bike (made of light: the top of the ladder): kept crisp and glowing, never bevelled or shaded.
   stats.energy = glowArea > solidArea * 1.2;
+  detailPhase.name = 'survey';
   yield;
 
   const wheelSet = new Set<THREE.Object3D>(bike.wheels);
@@ -550,11 +564,14 @@ export function* detailBike(bike: Bike): Generator<void, DetailStats> {
       mesh.geometry = next;
       stats.refined++;
     }
-    if (++since >= 6) {
+    since += next && triangles(next) > 1500 ? 3 : 1;
+    if (since >= 3) {
       since = 0;
+      detailPhase.name = 'refine';
       yield;
     }
   }
+  detailPhase.name = 'refine';
   yield;
 
   // Fine parts the generator marks or implies.
@@ -568,8 +585,11 @@ export function* detailBike(bike: Bike): Generator<void, DetailStats> {
   const added: THREE.Mesh[] = [];
   if (!stats.energy) {
     // Boots on the feet, soles below them.
+    const legs: THREE.Object3D[] = [];
     root.traverse((o) => {
-      if (o.userData.detail !== 'leg' || !o.userData.foot) return;
+      if (o.userData.detail === 'leg' && o.userData.foot) legs.push(o);
+    });
+    for (const o of legs) {
       let leather: THREE.Material | null = null;
       o.traverse((c) => {
         const m = c as THREE.Mesh;
@@ -579,7 +599,7 @@ export function* detailBike(bike: Bike): Generator<void, DetailStats> {
         const parts = [...batches].flatMap((b) => b.parts).filter((m) => m.parent === o);
         leather = (parts[0]?.material as THREE.Material) ?? null;
       }
-      if (!leather) return;
+      if (!leather) continue;
       const { upper, sole } = bootGeometries();
       const foot = o.userData.foot as THREE.Vector3;
       const boot = new THREE.Mesh(upper, leather);
@@ -589,7 +609,9 @@ export function* detailBike(bike: Bike): Generator<void, DetailStats> {
       o.add(boot, s);
       added.push(boot, s);
       owned.push(upper, sole);
-    });
+      detailPhase.name = 'boots';
+      yield;
+    }
     // A hub cap and its bolts on each face of a wheel.
     for (const w of bike.wheels) {
       const r = radiusOf(w);
@@ -626,9 +648,12 @@ export function* detailBike(bike: Bike): Generator<void, DetailStats> {
       w.add(hub);
       added.push(hub);
       owned.push(geo);
+      detailPhase.name = 'hubs';
+      yield;
     }
   }
   stats.added = added.length;
+  detailPhase.name = 'fine parts';
   yield;
 
   // Surfaces: a mirror visor, stitched leather.
@@ -651,6 +676,7 @@ export function* detailBike(bike: Bike): Generator<void, DetailStats> {
       m.needsUpdate = true;
     }
   }
+  detailPhase.name = 'surfaces';
   yield;
 
   // Where parts meet, darker (not on a bike of light).
@@ -665,13 +691,20 @@ export function* detailBike(bike: Bike): Generator<void, DetailStats> {
     for (const b of batches) b.parts.forEach(take);
     // A shared geometry (the spokes) gets one bake; give each user its own copy first.
     const seen = new Set<THREE.BufferGeometry>();
+    let cloned = 0;
     for (const s of subjects) {
       if (seen.has(s.mesh.geometry)) {
         s.mesh.geometry = s.mesh.geometry.clone();
         owned.push(s.mesh.geometry);
+        if (++cloned % 8 === 0) {
+          detailPhase.name = 'occlusion copies';
+          yield;
+        }
       }
       seen.add(s.mesh.geometry);
     }
+    detailPhase.name = 'occlusion copies';
+    yield;
     yield* bakeOcclusion(subjects, root, 0.09);
     for (const s of subjects) (s.mesh.material as THREE.MeshStandardMaterial).vertexColors = true;
     for (const m of mats) m.needsUpdate = true;
@@ -685,11 +718,15 @@ export function* detailBike(bike: Bike): Generator<void, DetailStats> {
     all.forEach(white);
     for (const b of batches) b.parts.forEach(white);
   }
+  detailPhase.name = 'occlusion done';
   yield;
 
   // Merge the refined parts again, as the generator had them.
   for (const b of batches) {
+    // (a merge is one piece of work, and can be long: the caller runs it when it has time to spare)
+    yield true;
     b.rebuild([...b.parts]);
+    detailPhase.name = 'merge';
     yield;
   }
   root.traverseVisible((o) => {

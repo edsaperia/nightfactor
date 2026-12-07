@@ -5,8 +5,9 @@
  * Drawing only. The bikes are the game's own machines (`bikeForPrime`: the same classes and palette colours),
  * built again for this screen and refined for close-ups (src/render/closeDetail.ts: rounded edges, tread,
  * gloves, boots, a mirror visor, stitching, occlusion where parts meet). That is done in the background during
- * play (`prebuild`, a few milliseconds in a frame with room, within the obstacles' build budget), so the
- * models are usually ready before the pause; nothing is drawn during play.
+ * play (`prebuild`: in the browser's idle time between frames, or within what the obstacles leave of the
+ * frame's build budget where there is no idle time to ask for), so the models are usually ready before the
+ * pause; nothing is drawn during play.
  *
  * On pausing, the riders ride in out of the dark, brake, skid into their poses and settle (src/render/rideIn.ts).
  * If the models are not ready yet (a slow phone, a new formation), the headlights are seen first, far off and
@@ -35,7 +36,7 @@ import { aside, live, quietly } from './colors';
 import { bikeForPrime, recolourBike } from './view';
 import { poseFormation, type PosedRider } from './posePlan';
 import { frameFormation } from './poseFrame';
-import { detailBike, type DetailStats } from './closeDetail';
+import { detailBike, detailPhase, type DetailStats } from './closeDetail';
 import { rideFrame, RIDE_FROM, RIDE_STAGGER, waitingDistance } from './rideIn';
 import { perfEnd, perfStart } from '../perf';
 
@@ -108,7 +109,9 @@ interface Entry {
   /** the head's seed: from the prime and the rider's place, so the same peak always poses the same faces */
   seed: number;
   bike: Bike | null;
-  job: Generator<void, DetailStats> | null;
+  job: Generator<boolean | void, DetailStats> | null;
+  /** the next step is a long one (building the bike, or a merge): only with time to spare */
+  heavy: boolean;
   stats: DetailStats | null;
   /** milliseconds spent building it, and in how many steps */
   ms: number;
@@ -235,6 +238,7 @@ export class PauseScene {
     const t0 = performance.now();
     const p0 = perfStart();
     aside(() => {
+      e.heavy = false;
       if (!e.bike) {
         e.bike = bikeForPrime(e.prime);
       } else if (!e.job && !e.stats) {
@@ -250,7 +254,7 @@ export class PauseScene {
         if (r.done) {
           e.stats = r.value;
           e.job = null;
-        }
+        } else e.heavy = r.value === true;
       }
     });
     const ms = performance.now() - t0;
@@ -266,15 +270,18 @@ export class PauseScene {
       });
       if (this.buildLog.length > 40) this.buildLog.shift();
     } else if (e.steps > 1) this.worst.set(e.key, Math.max(ms, this.worst.get(e.key) ?? 0));
+    if (e.steps > 2) this.phaseWorst[detailPhase.name] = Math.max(this.phaseWorst[detailPhase.name] ?? 0, Math.round(ms * 10) / 10);
     return ms;
   }
   private worst = new Map<string, number>();
   private bikeMs = new Map<string, number>();
+  /** the slowest step of each phase of the detail pass so far (ms), for the build log */
+  readonly phaseWorst: Record<string, number> = {};
 
   private entry(w: { key: string; prime: number; seed: number }): Entry {
     let e = this.cache.get(w.key);
     if (!e) {
-      e = { ...w, bike: null, job: null, stats: null, ms: 0, steps: 0, used: 0, adopted: false };
+      e = { ...w, bike: null, job: null, heavy: true, stats: null, ms: 0, steps: 0, used: 0, adopted: false };
       this.cache.set(w.key, e);
     }
     e.used = performance.now();
@@ -289,8 +296,8 @@ export class PauseScene {
       while (!e.stats) {
         const spent = performance.now() - t0;
         if (spent >= budget) return false;
-        // Starting a rider builds a whole bike in one go: only in a frame with all its room left.
-        if (!e.bike && !heavyOk) return false;
+        // A long step (a whole bike, a merge) only when allowed: idle time, or the pause itself.
+        if (e.heavy && !heavyOk) return false;
         this.step(e);
         heavyOk = false;
       }
@@ -313,8 +320,9 @@ export class PauseScene {
   }
 
   /**
-   * During play, every frame: build the detailed riders of `peak`'s formation in the background, within
-   * `room` ms (what the frame's build budget has left), and only once the peak has held for a moment.
+   * During play, every frame: build the detailed riders of `peak`'s formation in the background, once the
+   * peak has held for a moment: in the browser's idle time, or (without it) within `room` ms, what the
+   * frame's build budget has left.
    */
   prebuild(peak: number, room: number, dt: number): void {
     if (peak !== this.target) {
@@ -324,20 +332,29 @@ export class PauseScene {
     }
     this.settled += dt;
     if (this.settled < SETTLED) return;
-    // The small steps go in the frame, within what is left of its build budget. Building a whole bike
-    // (the generator's own work, one piece) waits for the browser's idle time, when it has a good stretch
-    // of it; where there is no idle callback (Safari), for a frame whose budget is untouched.
-    const idle = typeof requestIdleCallback === 'function';
-    if (room > 0.5) this.buildFor(peak, room, !idle && room >= 3.5);
-    if (idle && !this.idleAsked && !this.isBuilt(peak)) {
-      this.idleAsked = true;
-      requestIdleCallback((deadline) => {
-        this.idleAsked = false;
-        if (this.target !== peak || deadline.timeRemaining() < IDLE_NEEDED) return;
-        const next = wanted(peak).map((w) => this.entry(w)).find((e) => !e.bike);
-        if (next) this.step(next);
-      });
+    // In the browser's idle time, between frames, where it holds nothing up: small steps while the idle
+    // stretch lasts, a long one (a whole bike, the generator's work in one piece; merging a batch) only when
+    // it has a good stretch. Where there is no idle callback (Safari), in the frame, within what is left of
+    // its build budget, a long step only in a frame whose budget is untouched.
+    if (typeof requestIdleCallback !== 'function') {
+      if (room > 0.5) this.buildFor(peak, room, room >= 3.5);
+      return;
     }
+    if (this.idleAsked || this.isBuilt(peak)) return;
+    this.idleAsked = true;
+    requestIdleCallback((deadline) => {
+      this.idleAsked = false;
+      if (this.target !== peak) return;
+      for (const w of wanted(peak)) {
+        const e = this.entry(w);
+        while (!e.stats) {
+          const left = deadline.timeRemaining();
+          if (left < (e.heavy ? IDLE_NEEDED : 3)) return;
+          this.step(e);
+        }
+      }
+      this.trim(peak);
+    });
   }
   private idleAsked = false;
 
