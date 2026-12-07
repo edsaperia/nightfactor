@@ -8,6 +8,7 @@ import { forkBranches, type AuxRoad, type Fork, type RoadSegment } from '../sim/
 import type { Tuning } from '../sim/tuning';
 import { applyBend, BEND_START, cutWithRoad, fadeFromFarMist, fadeNearCamera, farMistHaze, roadCut } from './bend';
 import { roadCut as drawbridgeCut } from './drawbridge';
+import { applySurfaceOffset, SURFACES } from './surfaces';
 import { makeSigns, type SignSet } from './signs';
 import { live, paletteBlend, quietly, Tints } from './colors';
 import { skyLight } from './skyLight';
@@ -198,7 +199,7 @@ export function makeGroundGlow(tex: THREE.Texture, color: number, w: number, l: 
   });
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, l, 1, segments), mat);
   mesh.rotation.x = -Math.PI / 2;
-  mesh.position.y = 0.03;
+  mesh.position.y = SURFACES.glowPool.lift;
   mesh.renderOrder = 1;
   mesh.layers.set(NO_REFLECT);
   return mesh;
@@ -404,7 +405,7 @@ export class World {
       new THREE.MeshBasicMaterial({ color: live.ground.color.getHex() }),
     );
     ground.rotation.x = -Math.PI / 2;
-    ground.position.set(0, -0.05, roadZ);
+    ground.position.set(0, SURFACES.ground.lift, roadZ);
     ground.layers.set(NO_REFLECT);
     tints.add((ground.material as THREE.MeshBasicMaterial).color, live.ground.color);
     tints.add(this.shoulder.uShoulder.value, live.ground.color);
@@ -420,6 +421,7 @@ export class World {
         'uniform vec2 uRiverZ;\nvarying float vGroundZ;\nvoid main() {\n  if (vGroundZ < uRiverZ.x && vGroundZ > uRiverZ.y) discard;',
       );
     };
+    ground.name = 'ground';
     this.ground = ground;
     this.group.add(ground);
 
@@ -524,9 +526,8 @@ export class World {
         // fought over every pixel and the side road flickered in dark stepped bands as the samples slid (Ed,
         // 2026-12-07, the left branch after a fork). Drawn a hair nearer the camera, the side road always wins; it
         // never lies just under your lanes, so nothing else changes.
-        roadMat.polygonOffset = true;
-        roadMat.polygonOffsetFactor = -1;
-        roadMat.polygonOffsetUnits = -4;
+        // (The offset is in surfaces.ts, where test/zfight.test.ts checks that every flat surface keeps clear.)
+        applySurfaceOffset(roadMat, SURFACES.roadSide);
       }
       roadMat.onBeforeCompile = (shader) => {
         applyBend(shader, roadMat);
@@ -662,6 +663,7 @@ export class World {
       const cols = Math.ceil(roadWidth / ACROSS);
       const roadGeo = new THREE.PlaneGeometry(roadWidth, this.roadLength, cols, ALONG);
       const road = new THREE.Mesh(roadGeo, roadMat);
+      road.name = main ? 'road (yours)' : 'road (side)';
       road.layers.set(NO_REFLECT);
       road.rotation.x = -Math.PI / 2;
       road.position.z = roadZ;
@@ -689,12 +691,15 @@ export class World {
         tints.add(stripMat.color, edgeColor, 1.1);
         const strip = new THREE.Mesh(stripGeo, followEdge(stripMat, side, { dashed: true, seam: main ? 'yield' : undefined }));
         strip.position.set(side * -0.02, 0.8, roadZ);
+        barrier.name = `barrier ${side < 0 ? 'left' : 'right'}${main ? '' : ' (side)'}`;
+        strip.name = `neon strip ${side < 0 ? 'left' : 'right'}${main ? '' : ' (side)'}`;
         meshes.push(barrier, strip);
         if (main) {
           const wash = makeGroundGlow(this.glowTex, edgeColor.getHex(), 5, this.roadLength, 0.08, ALONG);
           tints.add((wash.material as THREE.MeshBasicMaterial).color, edgeColor, 0.08);
           followEdge(wash.material as THREE.Material, side, { flat: true });
-          wash.position.set(0, 0.02, roadZ);
+          wash.position.set(0, SURFACES.edgeWash.lift, roadZ);
+          wash.name = `edge wash ${side < 0 ? 'left' : 'right'}`;
           meshes.push(wash);
         } else {
           for (const m of [barrier, strip]) m.layers.set(NO_REFLECT);
@@ -708,6 +713,8 @@ export class World {
           strip: new THREE.Mesh(stripGeo, followEdge(new THREE.MeshBasicMaterial({ color: 0xffffff }), 0, { dashed: true, seam: 'end' })),
         };
         seamEnd.barrier.position.set(0, 0.5, roadZ);
+        seamEnd.barrier.name = 'seam end barrier';
+        seamEnd.strip.name = 'seam end neon strip';
         seamEnd.strip.position.set(0, 0.8, roadZ);
         meshes.push(seamEnd.barrier, seamEnd.strip);
       }
@@ -723,6 +730,8 @@ export class World {
         roadGeo, roadZ, structureGeo: deckGeo, mainEdges: main ? undefined : mainEdges,
       });
       if (main) mainEdges = edges;
+      deck.soffit.name = `deck soffit${main ? '' : ' (side)'}`;
+      deck.structure.name = `deck structure${main ? '' : ' (side)'}`;
       for (const m of [deck.soffit, deck.structure]) {
         m.layers.set(NO_REFLECT);
         this.group.add(m);
@@ -773,7 +782,9 @@ export class World {
         // comes within the obstacles' distance. Its pool of light on the road stays.
         fadeNearCamera(post, LAMP_NEAR_REACH);
         const pool = makeGroundGlow(this.glowTex, sodium.getHex(), 11, 18, 0.26);
-        pool.position.set(x - side * 3.4, 0.04, 0);
+        pool.position.set(x - side * 3.4, SURFACES.lampPool.lift, 0);
+        post.name = 'street lamp';
+        pool.name = 'lamp pool';
         pair.add(post, pool);
         const poolMat = pool.material as THREE.MeshBasicMaterial;
         parts.push({
@@ -825,6 +836,7 @@ export class World {
     const mastMat = new THREE.MeshBasicMaterial({ color: 0x0c0a12 });
     const r = makeRng(99);
     this.city = new City(this.roadHalfWidth, signs, signGeo);
+    this.city.group.name = 'city';
     this.group.add(this.city.group);
     // The crumbled starts of joining roads in the open (curveAway.ts): built when one is planned, out of the far mist as the roads are.
     const stubMat = quietly(() => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0.15 }));
@@ -873,6 +885,7 @@ export class World {
       fadeNearCamera(g);
       fadeFromFarMist(g);
       this.gantryParts.push({ boards, tube: gantryTube, tubeColor: tints.add(new THREE.Color(), live.edgeLeft.color, 1.05) });
+      g.name = 'gantry';
       this.gantries.push(g);
       this.group.add(g);
     }
@@ -927,6 +940,7 @@ export class World {
       // The deck, towers and forty cable segments: one mesh per material.
       new Batch(g, meshesUnder(g)).show(true);
       fadeFromFarMist(g);
+      g.name = 'footbridge';
       this.skybridges.push(g);
       this.group.add(g);
     }
@@ -947,6 +961,7 @@ export class World {
           if (uSkyW > 0.0) diffuseColor.rgb = mixOklab(diffuseColor.rgb, texture2D(tSkyB, vMapUv).rgb, uSkyW);`);
     };
     const sky = new THREE.Mesh(new THREE.PlaneGeometry(1600, 420), this.sky);
+    sky.name = 'sky';
     this.skyMesh = sky;
     sky.position.set(0, 190, -520);
     sky.renderOrder = -10;
@@ -955,6 +970,7 @@ export class World {
     // River crossings: made last (and quietly), hidden until one is in view.
     this.rivers = new Rivers(this.roadHalfWidth, tints, this.wet);
     for (const o of this.rivers.noReflect) o.layers.set(NO_REFLECT);
+    this.rivers.group.name = 'river';
     this.group.add(this.rivers.group);
   }
 

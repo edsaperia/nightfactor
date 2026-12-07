@@ -60,6 +60,7 @@ npm run build      # site in dist/ (game + garage)
 npm run build:single   # one self-contained file: dist-single/index.html
 node scripts/bench.cjs # performance benchmark (see *Performance* below)
 node scripts/soak.cjs  # an hour of riding on the benchmark's harness, charted (see *Performance*)
+npm run zfight         # the z-fight sweep: every place two surfaces fight over pixels, ranked (see *Z-fighting*)
 ```
 
 Useful addresses while developing:
