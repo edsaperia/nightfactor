@@ -32,6 +32,8 @@ export interface Surface {
   onYours?: boolean;
 }
 
+const GLOW_OFFSET: Offset = { factor: -1, units: -4 };
+
 export const SURFACES = {
   /**
    * Your road's sheet: as wide as the corridor; off the road it is drawn as the ground, at your road's height
@@ -46,13 +48,18 @@ export const SURFACES = {
   roadSide: { what: 'a side road', lift: 0, offset: { factor: -1, units: -4 } },
   /** The ground beyond the barriers, 5 cm under the ground level, so a road on the ground stands clear of it. */
   ground: { what: 'the ground', lift: -0.05 },
+  /**
+   * The glows lying on the road (makeGroundGlow): a few centimetres up, and drawn nearer by a polygon offset too.
+   * Far down the road a few centimetres is less than the depth buffer can tell apart, and they flickered in and out
+   * on the road there (the z-fight sweep, 2026-12-07); the offset grows with how steeply the road is seen.
+   */
   /** The neon barriers' wash of light on your road, along each edge. */
-  edgeWash: { what: "the barriers' wash of light", lift: 0.02, blended: true, onYours: true },
-  /** A pool of light on the road: a street lamp's, a jump ramp's (makeGroundGlow). */
-  glowPool: { what: 'a pool of light', lift: 0.03, blended: true, onYours: true },
-  lampPool: { what: "a street lamp's pool of light", lift: 0.04, blended: true, onYours: true },
-  /** The headlight's pool ahead of the formation, and the glow under each bike riding off. */
-  beamPool: { what: "the headlight's pool", lift: 0.035, blended: true, onYours: true },
+  edgeWash: { what: "the barriers' wash of light", lift: 0.02, offset: GLOW_OFFSET, blended: true, onYours: true },
+  /** A pool of light on the road: a jump ramp's, a wall's, a bike's (makeGroundGlow). */
+  glowPool: { what: 'a pool of light', lift: 0.03, offset: GLOW_OFFSET, blended: true, onYours: true },
+  lampPool: { what: "a street lamp's pool of light", lift: 0.04, offset: GLOW_OFFSET, blended: true, onYours: true },
+  /** The headlight's pool ahead of the formation. */
+  beamPool: { what: "the headlight's pool", lift: 0.035, offset: GLOW_OFFSET, blended: true, onYours: true },
   /** The chevrons painted along a jump ramp's lane (runup.ts). */
   runup: { what: "a ramp's run-up chevrons", lift: 0.035, offset: { factor: -2, units: -4 }, blended: true, onYours: true },
 } as const satisfies Record<string, Surface>;
