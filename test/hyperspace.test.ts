@@ -13,7 +13,7 @@
 import { describe, expect, it } from 'vitest';
 import { factorise } from '../src/sim/primes';
 import {
-  belowHyperspace, createState, forkBranches, inHyperspace, placeRamp, POLE_LEVEL, roadAt, step, type Intent, type Obstacle, type RoadSegment,
+  belowHyperspace, createState, forkBranches, inHyperspace, placeRamp, POLE_LEVEL, rampClearAfter, rampClearBefore, roadAt, step, type Intent, type Obstacle, type Ramp, type RoadSegment,
   type SimEvent, type SimState,
 } from '../src/sim/sim';
 import { tuning } from '../src/sim/tuning';
@@ -220,6 +220,28 @@ describe('in the strip', () => {
     ride(t, 60 * 6);
     expect(t.obstacles.filter((o) => o.lane === ramp.lane && Math.abs(o.d - ramp.d) < tuning.rampClear)).toEqual([]);
   });
+
+  it('keeps every ramp in hyperspace with its whole run-up clear of poles (#120), and ramps still come', () => {
+    let inside = 0;
+    for (const seed of [2, 5, 8, 11]) {
+      const s = createState(seed, { ...tuning, startScore: BILLION });
+      const poles = new Map<number, Obstacle>();
+      const ramps = new Map<number, Ramp>();
+      ride(s, 60 * 60 * 3, tuning, () => {
+        for (const o of s.obstacles) if (o.kind === 'pole' && !poles.has(o.id)) poles.set(o.id, { ...o });
+        for (const r of s.ramps) if (!ramps.has(r.id)) ramps.set(r.id, { ...r });
+      });
+      const after = rampClearAfter(s, tuning);
+      for (const r of ramps.values()) {
+        if (!inHyperspace(s, r.d)) continue;
+        inside++;
+        expect(r.runup).toBeGreaterThan(0);
+        const blocking = [...poles.values()].filter((o) => Math.abs(o.lane - r.lane) < 0.6 && o.d > r.d - rampClearBefore(r, tuning) && o.d < r.d + after);
+        expect(blocking).toEqual([]);
+      }
+    }
+    expect(inside).toBeGreaterThan(0);
+  });
 });
 
 describe('lanes in hyperspace', () => {
@@ -321,7 +343,8 @@ describe('switched off', () => {
   }
 
   it('leaves seeded runs at a billion exactly as on main', () => {
-    // Recorded on main at 3c78802 (before the strip), the same runs held at 1,000,000,005 and 4,500,000,000,001,335.
+    // Recorded on main at 839c2de (after #120's run-up clears; first recorded at 3c78802, before the strip), the same runs
+    // held at 1,000,000,005 and 4,500,000,000,001,335. Re-record on main when main changes placement.
     expect([fingerprint(1, BILLION, OFF), fingerprint(3, 4500000000001335, OFF)]).toEqual(GOLDEN_MAIN);
     const s = createState(1, { ...OFF, startScore: BILLION });
     ride(s, 600, OFF);
@@ -333,4 +356,4 @@ describe('switched off', () => {
   });
 });
 
-const GOLDEN_MAIN = ['194:2996818817:17670.432', '176:4276626709:28615.446'];
+const GOLDEN_MAIN = ['205:3382182724:17670.432', '170:3600033874:28615.446']; // main at 839c2de
