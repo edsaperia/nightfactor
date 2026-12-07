@@ -16,6 +16,8 @@ import { Wrecks } from './wrecks';
 import type { Tuning } from '../sim/tuning';
 import { bikeDetail, generateBike, makeBikeEnvironment, setBikeEnvironment, type Bike, type RiderPose } from './bike';
 import { Bursts } from './bursts';
+import { hugeColours } from './hugeColours';
+import { PALETTES } from './palettes';
 import { aside, baseColorOf, live, liveColorVersion, livePrime, primeColor, primeTier } from './colors';
 import { obstacleDebris, Obstacles } from './obstacles';
 import { rampColor, Ramps, RAMP_HEIGHT } from './ramps';
@@ -820,6 +822,8 @@ export class View {
         bike.setJacket(' ', base);
         stage.add(bike.group);
       }),
+      // Every palette's colours for huge primes, worked out now rather than the first time the drift reaches it.
+      ...PALETTES.map((p) => () => void hugeColours(p)),
     ];
     // Compiled into a render target, as the scene and its reflection are drawn, so the shaders are the very
     // ones play uses; aside too, should compiling make anything with an id of its own.
