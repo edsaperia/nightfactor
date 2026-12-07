@@ -32,10 +32,12 @@ export type ObstacleKind =
   | 'wreck' | 'carClass' | 'vanClass' | 'truck' | 'heavy' | 'pillar'
   // The big machines (tuning.bigMachines): heavy industry (67 to 97, alongside the huge ladder), war machines, titans.
   | 'industry' | 'war' | 'titan'
+  // The critical strip (tuning.criticalStrip): a singularity, unsmashable, with no number.
+  | 'pole'
   | 'rider';
 
 /** The kinds of the old ladder (each one model), as against the size classes' (many variants each). */
-export type LadderKind = Exclude<ObstacleKind, 'rider' | 'wreck' | 'carClass' | 'vanClass' | 'truck' | 'heavy' | 'pillar' | 'industry' | 'war' | 'titan'>;
+export type LadderKind = Exclude<ObstacleKind, 'pole' | 'rider' | 'wreck' | 'carClass' | 'vanClass' | 'truck' | 'heavy' | 'pillar' | 'industry' | 'war' | 'titan'>;
 
 /** Smallest prime first: 2 is a cone, 3 a stack of tyres, 5 a barrel ... 61 a rocket. */
 export const OBSTACLE_LADDER: ObstacleKind[] = [
@@ -75,6 +77,7 @@ export const OBSTACLE_SHAPE: Record<ObstacleKind, { halfLength: number; halfWidt
   war: CLASS_SHAPE.war,
   titan: CLASS_SHAPE.titan,
   rider: { halfLength: 0.95, halfWidth: 0.3, height: 1.5 },
+  pole: { halfLength: 0.6, halfWidth: 0.85, height: 9 },
 };
 
 /** The kind of each size class below the huge ones (tiny, wreck and small keep the old ladder's names and boxes). */
@@ -377,6 +380,27 @@ export interface SimState {
   mixedOwed: number;
   /** where the clear road after the last respawn ends (no big machine's hit-box reaches back into it) */
   clearRoadTo: number;
+  /**
+   * The critical strip (tuning.criticalStrip): the stretches of road it covers, in order, each from `from` to
+   * `to` metres (to is Infinity until its end is placed). `wipe`: ended by a wipeout, where the bikes crashed.
+   */
+  strips: Strip[];
+}
+
+/** A stretch of the critical strip. */
+export interface Strip {
+  from: number;
+  to: number;
+  wipe?: boolean;
+}
+
+/** A pole's level: above any number, so nothing smashes it. */
+export const POLE_LEVEL = Infinity;
+
+/** Whether d metres along is in the critical strip. */
+export function inStrip(s: Pick<SimState, 'strips'>, d: number): boolean {
+  for (const x of s.strips) if (d >= x.from && d < x.to) return true;
+  return false;
 }
 
 /** Move the whole formation one lane. */
@@ -486,6 +510,7 @@ export function createState(seed: number, t: Tuning = defaultTuning): SimState {
     leap: 0,
     respawns: 0,
     clearRoadTo: -Infinity,
+    strips: [],
   };
   s.speed = targetSpeed(score, t);
   fitToRoad(s);
@@ -592,6 +617,7 @@ export function step(
   moveRiders(s, t);
   if (s.alive) collide(s, t, events);
   passWalls(s);
+  if (t.criticalStrip) planStrip(s, t);
 
   // Drop obstacles that are well behind the bikes, or have ridden far off ahead.
   const behind = s.dist - t.despawnBehind;
@@ -616,6 +642,11 @@ function wipeOut(s: SimState, t: Tuning, events: SimEvent[], obstacle: Obstacle 
   s.queued = null;
   s.respawnIn = Math.max(STEP, t.respawnDelay);
   s.leap = 0;
+  // The critical strip ends where the bikes crashed (and any planned beyond is forgotten): the new 2 rides in the city.
+  if (s.strips.length) {
+    s.strips = s.strips.filter((x) => x.from <= s.dist);
+    for (const x of s.strips) if (x.to > s.dist) { x.to = s.dist; x.wipe = true; }
+  }
   // Enemy riders behind the bikes are gone: through the wait (respawnDelay) they would ride up past the
   // wreck, into the stretch the new 2 rides in and lands on.
   if (s.obstacles.some((o) => o.kind === 'rider' && o.d < s.dist + t.bikeHalfLength)) {
@@ -644,6 +675,14 @@ export function respawn(s: SimState, t: Tuning, events: SimEvent[] = []): SimEve
   const clearTo = s.dist + Math.max(s.speed, t.startSpeed) * t.leapTime + t.startSpeed * t.respawnClear + 10;
   const cleared = (o: Obstacle) => o.d >= s.dist - t.despawnBehind - 1 && o.d <= clearTo;
   s.obstacles = s.obstacles.filter((o) => !cleared(o));
+  // The strip's poles ahead are gone with it, and everything placed after the first of them: rows are placed
+  // afresh from there, in the city.
+  const poles = s.obstacles.filter((o) => o.kind === 'pole');
+  if (poles.length) {
+    const from = Math.min(...poles.map((o) => o.d)) - t.rowJitter;
+    s.obstacles = s.obstacles.filter((o) => o.d < from);
+    s.nextRowD = Math.max(clearTo, from);
+  }
   for (const w of s.walls) if (w.d <= clearTo) w.done = true;
   s.nextRowD = Math.max(s.nextRowD, clearTo + t.rowJitter + 1);
   // The clear road itself ends 10 m short of clearTo (its slack): big machines keep their whole length out of it.
@@ -1049,19 +1088,22 @@ function spawnRows(s: SimState, t: Tuning): void {
         ? [forkBranches(s.fork).left.road, forkBranches(s.fork).right.road]
         : [roadAt(s, s.nextRowD)];
     const places: number[] = [];
+    // In the critical strip everything is unsmashable: each road (each branch) leaves open a run of lanes as wide as the formation.
+    const strip = t.criticalStrip && inStrip(s, s.nextRowD);
     for (const road of branches) {
       const laneCount = road.right - road.left + 1;
       const blocked = pickBlockedCount(s, laneCount);
-      for (const lane of shuffledLanes(s.rng, laneCount).slice(0, blocked)) places.push(road.left + lane);
+      if (strip) places.push(...stripPlaces(s, road, laneCount, blocked));
+      else for (const lane of shuffledLanes(s.rng, laneCount).slice(0, blocked)) places.push(road.left + lane);
     }
     // Now and then the row is a smash wall instead. The ordinary row's numbers are drawn all the
     // same (and thrown away), so every other row of a seeded run is as it would have been.
-    const wallPrime = t.smashWalls && branches.length === 1 && s.rows >= s.nextWallRow ? chooseWall(s, t, Math.max(branches[0].d + 2, s.nextRowD)) : 0;
+    const wallPrime = t.smashWalls && !strip && branches.length === 1 && s.rows >= s.nextWallRow ? chooseWall(s, t, Math.max(branches[0].d + 2, s.nextRowD)) : 0;
     const row: Obstacle[] = [];
     for (const lane of places) {
-      const level = pickLevel(s, t);
-      const isRider = s.rows >= t.ridersFromRow && chance(s.rng, t.riderChance);
-      const kind: ObstacleKind = isRider ? 'rider' : machineKind(s, t, level, s.rows, lane);
+      const level = strip ? POLE_LEVEL : pickLevel(s, t);
+      const isRider = !strip && s.rows >= t.ridersFromRow && chance(s.rng, t.riderChance);
+      const kind: ObstacleKind = strip ? 'pole' : isRider ? 'rider' : machineKind(s, t, level, s.rows, lane);
       const v = isRider ? range(s.rng, t.riderSpeed[0], t.riderSpeed[1]) : 0;
       // Staggered, but never back onto the stretch before this one began.
       const d = Math.max(branches[0].d + 2, s.nextRowD + range(s.rng, -t.rowJitter, t.rowJitter));
@@ -1080,7 +1122,7 @@ function spawnRows(s: SimState, t: Tuning): void {
         lane,
         d,
         level,
-        size: sizeForLevel(level),
+        size: strip ? sizeForLevel(61) : sizeForLevel(level),
         passed: false,
         v,
         targetV: v,
@@ -1095,8 +1137,8 @@ function spawnRows(s: SimState, t: Tuning): void {
       s.wallCount++;
       s.nextWallRow = s.rows + int(s.wallRng, t.wallGapMin, Math.max(t.wallGapMin, t.wallGapMax));
     } else {
-      if (bigMachines(t)) trioUp(s, t, row, branches);
-      if (t.twoLane) pairUp(s, t, row, branches);
+      if (bigMachines(t) && !strip) trioUp(s, t, row, branches);
+      if (t.twoLane && !strip) pairUp(s, t, row, branches);
       s.obstacles.push(...row);
     }
     s.rows++;
@@ -1217,6 +1259,33 @@ export function pickLevel(s: SimState, t: Tuning): number {
   // above it, the same place found from an approximation of the count of primes (primes.ts).
   const r = Math.pow(rand(s.rng), 1 / Math.max(0.05, t.levelBias));
   return primeAtShare(n, r);
+}
+
+/**
+ * A row's blocked lanes on one road in the critical strip: an open run of lanes as wide as the formation (at
+ * most all but one of the road's lanes) at a random place, and up to `blocked` of the other lanes blocked.
+ */
+function stripPlaces(s: SimState, road: RoadSegment, laneCount: number, blocked: number): number[] {
+  const width = Math.max(1, Math.min(laneCount - 1, s.alive ? s.factors.length : 1));
+  const gap = int(s.rng, 0, laneCount - width);
+  const others = shuffledLanes(s.rng, laneCount).filter((l) => l < gap || l >= gap + width);
+  return others.slice(0, Math.min(blocked, others.length)).map((l) => road.left + l);
+}
+
+/**
+ * Place where the critical strip starts and ends (tuning.criticalStrip). The number reaching stripEnter places
+ * a start stripAhead metres on (and at least stripCityGap past the last strip's end); falling below
+ * stripLeave places the end the same way (at least stripMinLength after the start). Decided once, never moved.
+ */
+function planStrip(s: SimState, t: Tuning): void {
+  if (s.strips.length && s.strips[0].to < s.dist - 1500) s.strips.shift();
+  if (!s.alive) return;
+  const last = s.strips[s.strips.length - 1];
+  if (last && last.to === Infinity) {
+    if (s.score < t.stripLeave) last.to = Math.max(last.from + t.stripMinLength, s.dist + t.stripAhead);
+  } else if (s.score >= t.stripEnter) {
+    s.strips.push({ from: Math.max(s.dist + t.stripAhead, last ? last.to + t.stripCityGap : -Infinity), to: Infinity });
+  }
 }
 
 function pickBlockedCount(s: SimState, laneCount: number): number {

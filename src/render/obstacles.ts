@@ -41,7 +41,7 @@ const NAMES: Record<ObstacleKind, string> = {
   crane: 'abandoned crane', mech: 'derelict walker mech', billboard: 'dying holo-billboard', rocket: 'decommissioned rocket',
   spire: 'decaying mega-spire', rider: 'enemy rider',
   wreck: 'wreck', carClass: 'car', vanClass: 'van', truck: 'truck or bus', heavy: 'lorry or tanker', pillar: 'overpass pillar',
-  industry: 'heavy industrial machine', war: 'war machine', titan: 'titan',
+  industry: 'heavy industrial machine', war: 'war machine', titan: 'titan', pole: 'pole (the critical strip)',
 };
 
 /** What stands for a prime, in words (for the garage). */

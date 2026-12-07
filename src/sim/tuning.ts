@@ -190,6 +190,23 @@ export const tuning = {
    * The road ahead is kept clear for respawnClear seconds of riding at the starting speed after the
    * landing. The score (the peak) is kept.
    */
+  /**
+   * The critical strip (Ed, 2026-12-07): past a billion the city goes out and the road becomes the critical
+   * strip. When the number reaches `stripEnter` the strip's start is placed `stripAhead` metres down the road
+   * (beyond anything that can be seen; anything placed before it stays as it is); when it falls below
+   * `stripLeave` its end is placed the same way, at least `stripMinLength` after the start. A wipeout ends it
+   * where the bikes crashed: the new 2 rides in the city. A new strip starts at least `stripCityGap` after the
+   * last one ended. In the strip: every obstacle is a pole (no number, unsmashable: riding into one is a hit),
+   * each row leaves open a run of lanes as wide as the formation, there are no smash walls and no enemy
+   * riders, and jump ramps and forks go on as ever. Off: a seeded run is exactly as before.
+   */
+  criticalStrip: true,
+  stripEnter: 1e9,
+  stripLeave: 1e8,
+  stripAhead: 720,
+  stripMinLength: 600,
+  stripCityGap: 400,
+
   crashDecel: 16,
   crashDrag: 0.35,
   respawnDelay: 2.0,

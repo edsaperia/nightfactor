@@ -1,0 +1,262 @@
+/**
+ * The critical strip (Ed, 2026-12-07, questions 449 to 456): past a billion the road becomes the critical strip.
+ *
+ * - It starts at a place along the road: the number reaching 1e9 places the start stripAhead metres on, beyond
+ *   anything already placed; anything placed before it stays as it is.
+ * - It ends on a wipeout (where the bikes crashed; the new 2 rides in the city) or when the number falls below 1e8
+ *   (the end placed stripAhead on). Between 1e8 and 1e9 nothing changes either way: no flicker.
+ * - In it every obstacle is a pole: no number, unsmashable; riding into one is a hit like any too-big obstacle.
+ * - Every row leaves open a run of lanes as wide as the formation, on each road (each branch of a fork).
+ * - No smash walls and no enemy riders in it; jump ramps are still placed; forks go on.
+ * - Switched off, seeded runs are exactly as on main.
+ */
+import { describe, expect, it } from 'vitest';
+import { factorise } from '../src/sim/primes';
+import {
+  createState, forkBranches, inStrip, placeRamp, POLE_LEVEL, roadAt, step, type Intent, type Obstacle, type RoadSegment,
+  type SimEvent, type SimState,
+} from '../src/sim/sim';
+import { tuning } from '../src/sim/tuning';
+
+const BILLION = 1000000005; // 3 · 5 · 66,666,667
+const OFF = { ...tuning, criticalStrip: false };
+const LEFT: Intent = { type: 'lane', dir: -1 };
+const RIGHT: Intent = { type: 'lane', dir: 1 };
+
+/**
+ * Ride with the number held (a bike left off the road is put back), calling `each` after every step. Held, nothing is ever hit: whatever is about to meet a
+ * bike (within 12 m ahead, in a bike's lane) is taken off the road first, after it has been placed and seen.
+ */
+function ride(s: SimState, steps: number, t = tuning, each?: (events: SimEvent[], i: number) => void, hold = true): void {
+  const score = s.score;
+  for (let i = 0; i < steps; i++) {
+    if (hold) {
+      // A bike left off the road at a narrowing or a fork is put back.
+      if (s.alive && s.score !== score) {
+        s.score = score;
+        s.factors = factorise(score);
+      }
+      const lanes = s.factors.map((_, k) => s.leadX + s.facing * k);
+      s.obstacles = s.obstacles.filter((o) => o.d - s.dist > 12 || o.d - s.dist < -3 || !lanes.some((l) => Math.abs(l - o.lane) < 1.6));
+    }
+    const intents: Intent[] = i % 97 === 0 ? [i % 2 ? RIGHT : LEFT] : [];
+    const events = step(s, intents, t);
+    each?.(events, i);
+  }
+}
+
+describe('where the strip starts and ends', () => {
+  it('starts stripAhead metres on once the number reaches a billion, after everything already placed', () => {
+    const s = createState(1, { ...tuning, startScore: BILLION });
+    const placedBefore = () => Math.max(...s.obstacles.map((o) => o.d), s.nextRowD);
+    expect(s.strips).toEqual([]);
+    step(s, [], tuning);
+    expect(s.strips.length).toBe(1);
+    expect(s.strips[0].from).toBeCloseTo(s.dist + tuning.stripAhead, 6);
+    expect(s.strips[0].to).toBe(Infinity);
+    // Rows are placed spawnAhead (320 m) ahead: none yet at the strip's start.
+    expect(placedBefore()).toBeLessThan(s.strips[0].from);
+    expect(s.obstacles.every((o) => o.kind !== 'pole')).toBe(true);
+  });
+
+  it('is not planned below a billion, and a planned start never moves', () => {
+    const s = createState(2, { ...tuning, startScore: 999999937 });
+    ride(s, 600);
+    expect(s.strips).toEqual([]);
+    const t = createState(2, { ...tuning, startScore: BILLION });
+    step(t, [], tuning);
+    const from = t.strips[0].from;
+    // Fall back to just under a billion (still above 1e8): the strip comes all the same, where it was placed.
+    t.score = 500000003;
+    t.factors = factorise(t.score);
+    ride(t, 400);
+    expect(t.strips.length).toBe(1);
+    expect(t.strips[0].from).toBe(from);
+    expect(t.strips[0].to).toBe(Infinity);
+  });
+
+  it('ends stripAhead on once the number falls below 1e8, at least stripMinLength after its start', () => {
+    const s = createState(3, { ...tuning, startScore: BILLION });
+    ride(s, 60 * 10);
+    expect(inStrip(s, s.dist)).toBe(true);
+    s.score = 99999989;
+    s.factors = factorise(s.score);
+    step(s, [], tuning);
+    const end = s.strips[0].to;
+    expect(end).toBeGreaterThanOrEqual(s.dist + tuning.stripAhead - 5);
+    expect(end - s.strips[0].from).toBeGreaterThanOrEqual(tuning.stripMinLength);
+    // Rows placed beyond the end are the city's again.
+    ride(s, 60 * 12);
+    const after = s.obstacles.filter((o) => o.d >= end);
+    expect(after.length).toBeGreaterThan(0);
+    expect(after.every((o) => o.kind !== 'pole')).toBe(true);
+    // Coming back above a billion starts a new strip, at least stripCityGap past the last one's end.
+    s.score = BILLION;
+    s.factors = factorise(s.score);
+    ride(s, 5);
+    expect(s.strips.length).toBe(2);
+    expect(s.strips[s.strips.length - 1].from).toBeGreaterThanOrEqual(end + tuning.stripCityGap);
+  });
+
+  it('ends where the bikes crashed on a wipeout; the new 2 rides in the city', () => {
+    const s = createState(4, { ...tuning, startScore: BILLION });
+    ride(s, 60 * 12);
+    expect(inStrip(s, s.dist)).toBe(true);
+    // Ride into poles until wiped out.
+    let crashAt = -1;
+    for (let i = 0; i < 60 * 60 && crashAt < 0; i++) {
+      const ev = step(s, [], tuning);
+      if (ev.some((e) => e.type === 'crash')) crashAt = s.dist;
+    }
+    expect(crashAt).toBeGreaterThan(0);
+    expect(s.strips[s.strips.length - 1].to).toBeCloseTo(crashAt, 6);
+    expect(s.strips[s.strips.length - 1].wipe).toBe(true);
+    let respawned = false;
+    for (let i = 0; i < 60 * 4 && !respawned; i++) respawned = step(s, [], tuning).some((e) => e.type === 'respawn');
+    expect(respawned).toBe(true);
+    expect(s.obstacles.some((o) => o.kind === 'pole')).toBe(false);
+    expect(inStrip(s, s.dist)).toBe(false);
+    // The road ahead fills with the city's rows again.
+    ride(s, 60 * 6, tuning, undefined, false);
+    expect(s.obstacles.length).toBeGreaterThan(0);
+    expect(s.obstacles.every((o) => o.kind !== 'pole')).toBe(true);
+  });
+});
+
+describe('in the strip', () => {
+  /** Every obstacle placed in a long held ride at a billion, with the road it was placed on. */
+  function placed(seed: number, minutes = 3, t = tuning) {
+    const s = createState(seed, { ...t, startScore: BILLION });
+    const seen = new Map<number, { o: Obstacle; road: RoadSegment; fork: { d: number; boundary: number } | null; width: number; strip: boolean }>();
+    // The road a row was placed on is the one where it was due (nextRowD before the step that placed it); its
+    // things are staggered a few metres either way, sometimes onto the next stretch.
+    let due = s.nextRowD;
+    let rows = s.rows;
+    let width = s.factors.length;
+    ride(s, 60 * 60 * minutes, t, () => {
+      const single = s.rows - rows === 1;
+      for (const o of s.obstacles) if (!seen.has(o.id)) {
+        if (!single) { seen.set(o.id, { o: { ...o }, road: { d: 0, left: 0, right: -1, level: 0 }, fork: null, width: 0, strip: inStrip(s, o.d) }); continue; }
+        const f = s.fork && due >= s.fork.d ? s.fork : null;
+        const road = f ? (o.lane <= f.boundary ? forkBranches(f).left.road : forkBranches(f).right.road) : roadAt(s, due);
+        seen.set(o.id, { o: { ...o }, road, fork: f ? { d: f.d, boundary: f.boundary } : null, width, strip: inStrip(s, due) });
+      }
+      due = s.nextRowD;
+      rows = s.rows;
+      width = s.factors.length;
+    });
+    return { s, seen: [...seen.values()] };
+  }
+
+  it('places only poles: no number, unsmashable; no walls and no enemy riders', () => {
+    for (const seed of [1, 2, 3]) {
+      const { s, seen } = placed(seed);
+      const inside = seen.filter((x) => x.strip);
+      expect(inside.length).toBeGreaterThan(100);
+      for (const { o } of inside) {
+        expect(o.kind).toBe('pole');
+        expect(o.level).toBe(POLE_LEVEL);
+        expect(o.wall).toBeUndefined();
+        expect(o.pair).toBeUndefined();
+        expect(o.trio).toBeUndefined();
+      }
+      expect(s.walls.filter((w) => inStrip(s, w.d))).toEqual([]);
+    }
+  });
+
+  it('leaves every row a way through as wide as the formation, on each road and each branch', () => {
+    let forkRows = 0;
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const { s, seen } = placed(seed);
+      const rows = new Map<string, { road: RoadSegment; lanes: Set<number>; width: number }>();
+      for (const x of seen) {
+        if (!x.strip || x.road.right < x.road.left) continue;
+        const key = `${x.o.row}:${x.road.left}:${x.road.right}`;
+        if (!rows.has(key)) rows.set(key, { road: x.road, lanes: new Set(), width: x.width });
+        rows.get(key)!.lanes.add(x.o.lane);
+        if (x.fork) forkRows++;
+      }
+      for (const { road, lanes, width } of rows.values()) {
+        const count = road.right - road.left + 1;
+        const need = Math.max(1, Math.min(count - 1, width));
+        let run = 0;
+        let best = 0;
+        for (let l = road.left; l <= road.right; l++) {
+          run = lanes.has(l) ? 0 : run + 1;
+          best = Math.max(best, run);
+        }
+        expect(best).toBeGreaterThanOrEqual(need);
+      }
+    }
+    // Forks went on in the strip, each branch with its own rows.
+    expect(forkRows).toBeGreaterThan(0);
+  });
+
+  it('judges a pole as a hit, whatever the number', () => {
+    const s = createState(6, { ...tuning, startScore: 2 * 3 * 1000000007 });
+    s.obstacles = [];
+    s.nextRowD = 1e9;
+    s.strips = [{ from: 0, to: Infinity }];
+    const lane = s.lead;
+    s.obstacles.push({
+      id: 999, kind: 'pole', row: 0, lane, d: s.dist + 30, level: POLE_LEVEL, size: 2, passed: false,
+      v: 0, targetV: 0, targetLane: lane, signal: 0, think: 0,
+    });
+    const before = s.score;
+    const events: SimEvent[] = [];
+    for (let i = 0; i < 60; i++) events.push(...step(s, [], tuning));
+    expect(events.some((e) => e.type === 'smash')).toBe(false);
+    const hit = events.find((e) => e.type === 'hit');
+    expect(hit).toBeDefined();
+    expect(s.score).toBe(before / 1000000007);
+  });
+
+  it('still places jump ramps, and keeps a ramp lane clear of poles', () => {
+    const { s } = placed(2, 4);
+    expect(s.rampCount).toBeGreaterThan(0);
+    const t = createState(7, { ...tuning, startScore: BILLION });
+    ride(t, 60 * 10);
+    const ramp = placeRamp(t, t.lead, t.nextRowD + 100, tuning);
+    ride(t, 60 * 6);
+    expect(t.obstacles.filter((o) => o.lane === ramp.lane && Math.abs(o.d - ramp.d) < tuning.rampClear)).toEqual([]);
+  });
+});
+
+describe('switched off', () => {
+  function fingerprint(seed: number, score: number, t: typeof tuning): string {
+    const s = createState(seed, { ...t, startScore: score });
+    const seen = new Set<number>();
+    let h = 2166136261;
+    const mix = (v: string) => {
+      for (const c of v + ';') h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0;
+    };
+    // The same ride as recorded on main: the number put back after every step, the bikes kept alive.
+    for (let i = 0; i < 60 * 120; i++) {
+      s.alive = true;
+      if (s.score !== score) {
+        s.score = score;
+        s.factors = factorise(score);
+      }
+      step(s, i % 97 === 0 ? [i % 2 ? RIGHT : LEFT] : [], t);
+      for (const o of s.obstacles) if (!seen.has(o.id)) {
+        seen.add(o.id);
+        mix(`${o.id},${o.kind},${o.lane},${o.d.toFixed(3)},${o.level}`);
+      }
+    }
+    return `${seen.size}:${h}:${s.dist.toFixed(3)}`;
+  }
+
+  it('leaves seeded runs at a billion exactly as on main', () => {
+    // Recorded on main at 3c78802 (before the strip), the same runs held at 1,000,000,005 and 4,500,000,000,001,335.
+    expect([fingerprint(1, BILLION, OFF), fingerprint(3, 4500000000001335, OFF)]).toEqual(GOLDEN_MAIN);
+    const s = createState(1, { ...OFF, startScore: BILLION });
+    ride(s, 600, OFF);
+    expect(s.strips).toEqual([]);
+  });
+
+  it('changes nothing in a run that stays below a billion', () => {
+    expect(fingerprint(2, 999999937, tuning)).toBe(fingerprint(2, 999999937, OFF));
+  });
+});
+
+const GOLDEN_MAIN = ['194:2996818817:17670.432', '176:4276626709:28615.446'];
