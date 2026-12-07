@@ -3,7 +3,7 @@
  * Frames for the wider lanes (Ed, 2026-12-06: 2.4 m to 3.0 m, play unchanged), under the same
  * deterministic harness as bench.cjs: a fixed 60 Hz clock, seeded Math.random, SwiftShader.
  *
- *   node scripts/wider-lanes-frames.cjs [--dist DIR] [--out DIR] [--query "lanew=2.4"] [--label NAME]
+ *   node scripts/wider-lanes-frames.cjs [--dist DIR] [--out DIR] [--query "a=b"] [--label NAME]
  *                                       [--only name,name] [--size desktop|phone|both] [--png] [--measure]
  *
  * Each scene loads `?seed=3&quality=3&<scene query>&<--query>`, optionally stands chosen obstacles on a
