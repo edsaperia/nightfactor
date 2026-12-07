@@ -9,7 +9,8 @@
  *
  * The rule now (`onOtherBranch`): only what the rules have on the other branch is drawn on it. Checked here
  * on Ed's replay, and on long seeded runs with a restless bot: nothing that hits you is drawn on a branch
- * you did not take, in the frame before the hit.
+ * you did not take, in the frame before the hit, and after the roads join nothing on your road is drawn on
+ * the old branch, so nothing is hidden and then pops into view when the rules forget that branch.
  */
 import { describe, expect, it } from 'vitest';
 import { createState, roadView, step, type AuxRoad, type Intent, type Obstacle, type SimEvent, type SimState } from '../src/sim/sim';
@@ -108,5 +109,41 @@ describe('nothing that hits you is drawn on the branch you did not take', () => 
     expect(forks).toBeGreaterThan(20);
     expect(hits).toBeGreaterThan(50);
     console.log(`otherBranch soak: ${forks} forks, ${hits} hits, ${oldHidden} of them drawn on the other branch by the old rule`);
+  });
+
+  // Ed, 2026-12-07: "obstacles suddenly appear or are invisible after when the roads join". The same cause: hidden
+  // with the old branch, then popping into view, often close ahead, the moment the rules forgot it (500 m past the fork).
+  it('after the roads join, nothing on your road is drawn on the old branch, so nothing pops in', () => {
+    let oldHidden = 0;
+    let oldPops = 0;
+    let looked = 0;
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      const s = createState(seed, tuning);
+      const rand = lcg(seed);
+      let prevOld = new Set<number>();
+      for (let i = 0; i < 30000; i++) {
+        const aux = roadView(s).aux;
+        const nowOld = new Set<number>();
+        // No fork coming: every obstacle in the state's list is on your road.
+        if (!s.fork) {
+          for (const o of s.obstacles) {
+            const ahead = o.d - s.dist;
+            if (ahead < 0 || ahead > 250) continue;
+            looked++;
+            expect(otherBranchOf(s, aux, o), `seed ${seed} step ${i}: #${o.id} ${ahead.toFixed(0)} m ahead drawn on the old branch`).toBeNull();
+            if (oldRule(aux, o)) {
+              nowOld.add(o.id);
+              oldHidden++;
+            } else if (prevOld.has(o.id)) oldPops++;
+          }
+        }
+        prevOld = nowOld;
+        step(s, botIntents(rand, s), tuning);
+      }
+    }
+    expect(looked).toBeGreaterThan(100000);
+    // The old rule did it often in these runs (191 pop-ins), so the check above has something to catch.
+    expect(oldPops).toBeGreaterThan(50);
+    console.log(`otherBranch after the join: old rule hid ${oldHidden} obstacle-frames on your road, ${oldPops} popped in`);
   });
 });
