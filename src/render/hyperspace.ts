@@ -190,12 +190,20 @@ void main() {
 
 const POLE_VERT = /* glsl */ `
 uniform vec2 uSize;
+uniform float uPixel;
 varying vec2 vUv;
 varying float vDepth;
+varying float vWide;
 void main() {
   vUv = position.xy * 2.0;
   vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(0.0, uSize.y * 0.5 - 0.3, 0.0, 1.0);
-  mvPosition.xy += position.xy * uSize;
+  // Never thinner on screen than about 26 pixels across (its glowing spine a few), so a far pole still reads on a
+  // phone: far off the quad widens and the drawing inside keeps its spine a few pixels wide (vWide > 1).
+  float depth = max(1.0, -mvPosition.z);
+  float least = depth * uPixel * 26.0;
+  vWide = max(1.0, least / uSize.x);
+  mvPosition.x += position.x * uSize.x * vWide;
+  mvPosition.y += position.y * uSize.y;
   vDepth = -mvPosition.z;
   gl_Position = projectionMatrix * mvPosition;
 }
@@ -205,21 +213,38 @@ const POLE_FRAG = /* glsl */ `
 uniform vec3 uRing, uHot;
 float sq(float x) { return x * x; }
 uniform float uTime;
+uniform float uGlow;
 varying vec2 vUv;
 varying float vDepth;
+varying float vWide;
 void main() {
   // a funnel of light, |1/(s − a)| climbing to the pole: its outline, a spine, rings drawn in to the foot, a dark core
   vec2 q = vUv;
+  // far off the quad is widened (vWide): the funnel is drawn at its own width in the middle, the glow fills the rest
+  vec2 qf = vec2(q.x * vWide, q.y);
   float y = q.y * 0.5 + 0.5; // 0 at the ribbon, 1 at the top
   float rad = 0.07 / (y + 0.07) * 0.95;
-  float x = abs(q.x);
+  float x = abs(qf.x);
   float edge = exp(-sq((x - rad) / 0.03));
   float spine = exp(-x * x / 0.0008) * (1.0 - y) * 1.4;
   float rings = (1.0 - smoothstep(0.02, 0.05, abs(fract(log(rad + 0.02) * 3.0 - uTime * 0.8) - 0.5) - 0.42)) * step(x, rad);
-  float core = 1.0 - smoothstep(0.05, 0.09, length(vec2(q.x, (y - 0.03) * 3.0)));
+  float core = 1.0 - smoothstep(0.05, 0.09, length(vec2(qf.x, (y - 0.03) * 3.0)));
   vec3 col = uRing * (edge * 2.0 + rings * 0.45) + uHot * spine;
   float a = clamp(edge + spine + rings * 0.35 + core, 0.0, 1.0) * smoothstep(1.0, 0.6, y);
   col *= 1.0 - core;
+  // The glow (Ed, 2026-12-07: "poles need to be more visible; glow probably will do the trick"): a bright beam up the
+  // middle, past the bloom's threshold so it blooms, and a soft halo round it, in the hazard colour, the whole height;
+  // far off (widened) the beam keeps a few pixels' width, so a pole reads as a beacon well ahead.
+  // (q: across the drawn quad, 1 at its edge. Close up the beam is about 13 cm wide and the halo about 1.3 m; far off,
+  // where the quad is 26 pixels wide, they settle at about 1.5 and 5 pixels.)
+  float bx = abs(q.x);
+  float far = 1.0 - 1.0 / vWide;
+  float beamW = 0.03 / vWide + 0.11 * far;
+  float haloW = 0.3 / vWide + 0.38 * far;
+  float beam = exp(-bx * bx / (beamW * beamW)) * smoothstep(1.0, 0.75, y);
+  float halo = exp(-bx * bx / (haloW * haloW)) * smoothstep(1.0, 0.5, y) * (0.55 + 0.45 * smoothstep(0.0, 0.3, y));
+  col += uGlow * (uHot * beam * 2.6 + uRing * halo * 0.9);
+  a = max(a, clamp(uGlow * (beam + halo * 0.6), 0.0, 1.0));
   // nothing in the camera's face: gone within 4 m, whole from 12 m
   a *= smoothstep(4.0, 12.0, vDepth);
   gl_FragColor = vec4(col, a);
@@ -383,6 +408,13 @@ export interface HyperspaceScene {
   poleLanes: readonly { lane: number; d: number }[];
   /** the poles, and where each is drawn */
   poles: readonly { x: number; y: number; d: number; hidden?: boolean }[];
+  /** look.stripTwist, look.stripRoll, look.poleHeight, look.poleGlow (view.ts) */
+  twistRate: number;
+  rollTime: number;
+  poleHeight: number;
+  poleGlow: number;
+  /** metres a pixel covers at 1 m from the camera (2 tan(fov / 2) / the drawing's height in pixels), for the poles' least width on screen */
+  pixel: number;
 }
 
 export class Hyperspace {
@@ -463,7 +495,7 @@ export class Hyperspace {
       fragmentShader: POLE_FRAG,
       transparent: true,
       depthWrite: false,
-      uniforms: { uSize: { value: new THREE.Vector2(4.2, 11) }, uRing: c(), uHot: c(), uTime: { value: 0 } },
+      uniforms: { uSize: { value: new THREE.Vector2(4.2, 22) }, uRing: c(), uHot: c(), uTime: { value: 0 }, uGlow: { value: 1 }, uPixel: { value: 0.001 } },
     });
     this.poles = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), this.poleMat, 96);
     this.poles.count = 0;
@@ -668,6 +700,9 @@ export class Hyperspace {
     pu.uRing.value.copy(live.hazard.color);
     pu.uHot.value.copy(live.hazard.color).lerp(this.white, 0.6);
     pu.uTime.value = this.time;
+    pu.uSize.value.set(4.2, p.poleHeight);
+    pu.uGlow.value = p.poleGlow;
+    pu.uPixel.value = p.pixel;
 
     this.shape(p, cur, wipe);
 
@@ -761,7 +796,9 @@ export class Hyperspace {
     if (!cur.wipe) {
       const last = this.rolls[this.rolls.length - 1];
       const d0 = dist + 150;
-      const length = Math.min(520, Math.max(280, p.speed * 2.2));
+      // a full turn over rollTime seconds of riding (look.stripRoll; 2.2 s when first built), within the same bounds scaled
+      const scale = p.rollTime / 2.2;
+      const length = Math.min(520 * scale, Math.max(280 * scale, p.speed * p.rollTime));
       const clear =
         (!last || d0 > last.d + last.length + 700) &&
         d0 - 300 >= cur.from && d0 + length + 300 <= cur.to &&
@@ -793,7 +830,11 @@ export class Hyperspace {
       return k * k * (3 - 2 * k);
     };
     // On and on round: a third of a turn every kilometre or so, wandering faster and slower, and the rolls on top.
-    const turned = (s0: number) => s0 * 0.0021 + 1.1 * Math.sin(s0 / 640) + 0.35 * Math.sin(s0 / 190 + 2);
+    // (look.stripTwist scales how fast it turns along the road: 1 as first built, 0.5 half as fast)
+    const turned = (s0: number) => {
+      const u = s0 * p.twistRate;
+      return u * 0.0021 + 1.1 * Math.sin(u / 640) + 0.35 * Math.sin(u / 190 + 2);
+    };
     // Out of hyperspace it eases to the whole turn nearest where it is as it starts to leave, so it never unwinds.
     const level = cur.to === Infinity ? 0 : Math.PI * 2 * Math.round(turned(cur.to - 450 - cur.from) / (Math.PI * 2));
     for (let i = 0; i < TWIST_SAMPLES; i++) {
