@@ -815,7 +815,7 @@ async function openPanel(): Promise<void> {
   rules.add(tuning, 'smashWalls').name('smash walls');
   rules.add(tuning, 'sizeClasses').name('size classes');
   rules.add(tuning, 'twoLane').name('two-lane obstacles');
-  rules.add(tuning, 'twoLaneChance', 0, 1, 0.05).name('two-lane chance');
+  rules.add(tuning, 'twoLaneChance', 0, 1, 0.05).name('two-lane chance (index scale)');
   rules.add(tuning, 'mixedWalls').name('mixed walls');
   rules.add(tuning, 'mixedWallShare', 0, 1, 0.05).name('mixed wall share');
   rules.add(tuning, 'wallGapMin', 2, 100, 1);

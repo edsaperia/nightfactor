@@ -396,7 +396,11 @@ describe('switched off, and below 67', () => {
     expect([fingerprint(1, 200, RUNUP), fingerprint(3, 600, RUNUP), fingerprint(5, 1500, RUNUP)]).toEqual(GOLDEN_ON_RUNUP);
     expect([fingerprint(1, 200, IDX), fingerprint(3, 600, IDX), fingerprint(5, 1500, IDX)]).toEqual(GOLDEN_ON_DRAW);
     // On the log scale (Ed, 2026-12-07, the default): recorded then.
-    expect([fingerprint(1, 200, tuning), fingerprint(3, 600, tuning), fingerprint(5, 1500, tuning)]).toEqual(GOLDEN_ON_LOG);
+    // With two-lane pieces at the flat 35% they had then (before question 478 raised them on the log scale) it holds.
+    const FLAT = { ...tuning, twoLaneByNumber: [] as [number, number][] };
+    expect([fingerprint(1, 200, FLAT), fingerprint(3, 600, FLAT), fingerprint(5, 1500, FLAT)]).toEqual(GOLDEN_ON_LOG);
+    // Two-lane pieces by the number on the log scale (Ed, 2026-12-07, question 478): recorded then.
+    expect([fingerprint(1, 200, tuning), fingerprint(3, 600, tuning), fingerprint(5, 1500, tuning)]).toEqual(GOLDEN_ON_TWO_LANE);
   });
 
   it('switches with the size classes', () => {
@@ -416,3 +420,4 @@ const GOLDEN_ON = ['262:2817564436:9975.216', '261:1060415966:11152.564', '276:9
 
 /** On the log scale (2026-12-07, the default): far fewer titans and war machines at 200 to 1,500 than by place among the primes. */
 const GOLDEN_ON_LOG = ['250:3494981795:9975.216', '244:3606201738:11152.564', '260:1146621089:12134.524'];
+const GOLDEN_ON_TWO_LANE = ['250:3494981795:9975.216', '244:229559532:11152.564', '260:1584907319:12134.524'];

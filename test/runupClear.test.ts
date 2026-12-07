@@ -86,6 +86,18 @@ describe('nothing stands on a ramp\'s run-up', () => {
     expect(ramps).toBeGreaterThan(60);
   });
 
+  it('with every same-class pair joined into a two-lane piece (question 478 raised their chance)', () => {
+    let ramps = 0;
+    for (const score of [1000, 1e4, 1e8]) {
+      for (const seed of [3, 11]) {
+        const run = ride(seed, score, often({ twoLaneByNumber: [[1, 1]], hyperspace: false }), 150);
+        expect(run.onRunup, `seed ${seed} at ${score}`).toEqual([]);
+        ramps += run.ramps.length;
+      }
+    }
+    expect(ramps).toBeGreaterThan(20);
+  });
+
   it('with titans about (three-lane machines from 149)', () => {
     let ramps = 0;
     for (const seed of [5, 6, 7, 8]) {
