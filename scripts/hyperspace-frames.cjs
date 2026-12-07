@@ -147,7 +147,7 @@ async function sheet(browser, o, sizeName) {
   for (const t of taken) {
     let g = groups.find((x) => x.name === t.group);
     if (!g) groups.push((g = { name: t.group, items: [] }));
-    g.items.push({ ...t, src: 'data:image/png;base64,' + fs.readFileSync(t.file).toString('base64') });
+    g.items.push({ ...t, src: path.basename(t.file) }); // by file, not inlined: the phone's frames inlined took the browser down
   }
   const cols = sizeName === 'desktop' ? 3 : 6;
   const html = `<!doctype html><meta charset="utf-8"><style>
@@ -160,10 +160,12 @@ async function sheet(browser, o, sizeName) {
   </style>
   <h1>Night Factor — hyperspace in play (${sizeName === 'desktop' ? 'desktop 1280×720' : 'phone 390×844, upright'})</h1>
   <p class="sub">1,000,000,005 = 3 · 5 · 66,666,667 (about 147 m/s), <code>?hyperspace=near</code>. Heat surface (−log|ζ|), vortex, poles. SwiftShader frames under the bench's deterministic harness.</p>
-  ${groups.map((g) => `<h2>${esc(g.name)}</h2><div class="row">${g.items.map((it) => `<figure><img src="${it.src}"><figcaption>${esc(it.label)}</figcaption></figure>`).join('')}</div>`).join('')}`;
+  ${groups.map((g, n) => `<h2>${n + 1} · ${esc(g.name.replace(/^\d+ · /, ''))}</h2><div class="row">${g.items.map((it) => `<figure><img src="${it.src}"><figcaption>${esc(it.label)}</figcaption></figure>`).join('')}</div>`).join('')}`;
   const context = await browser.newContext({ viewport: { width: 800, height: 600 }, deviceScaleFactor: 1 });
   const page = await context.newPage();
-  await page.setContent(html);
+  const htmlFile = path.join(path.resolve(o.out), `hyperspace-${sizeName}.html`);
+  fs.writeFileSync(htmlFile, html);
+  await page.goto('file://' + htmlFile, { waitUntil: 'load' });
   const file = path.join(o.out, `hyperspace-${sizeName}.jpg`);
   await page.screenshot({ path: file, fullPage: true, type: 'jpeg', quality: 82 });
   await context.close();
