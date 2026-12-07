@@ -283,8 +283,10 @@ describe('ramps need primes (Ed, 2026-12-06)', () => {
     // Re-recorded again on one-long-run (the speed follows the number): on main they were
     // 349:1542449013, 347:885452292 and 328:2095889194, at 14459.475 m. And on respawn-side-view (riders
     // behind taken away at a wipeout): one-long-run had 269:301504135 and 289:4128695457 for seeds 3 and 77.
+    // And on jump-tricks (Ed, 2026-12-06: longer air, rampAirTime 0.8 -> 1.5 s): seed 1234 was
+    // 277:2138718194:2:7335.419 (a bike in the air longer meets different things; the other two seeds are unchanged).
     expect(fingerprint(3, crowded)).toBe('277:2657438055:1:6953.307');
-    expect(fingerprint(1234, crowded)).toBe('277:2138718194:2:7335.419');
+    expect(fingerprint(1234, crowded)).toBe('282:2273070452:2:7372.116');
     expect(fingerprint(77, crowded)).toBe('286:1692585458:2:6989.376');
   });
 });

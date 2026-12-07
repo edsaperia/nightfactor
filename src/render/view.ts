@@ -18,6 +18,7 @@ import { Bursts } from './bursts';
 import { baseColorOf, live, liveColorVersion, livePrime, primeColor, primeTier } from './colors';
 import { obstacleDebris, Obstacles } from './obstacles';
 import { rampColor, Ramps, RAMP_HEIGHT } from './ramps';
+import { chooseTrick, isLoneJump, JUMP, jumpArc, landingBounce, trickFrame, trickPivot, type Trick, type TrickFrame, type TrickKind } from './jumpMotion';
 import { Walls } from './walls';
 import { RunUps } from './runup';
 import { bend, BEND_START, installBend, nearFade, updateBend } from './bend';
@@ -172,6 +173,13 @@ export const look = {
   /** the rider's shoulders, then head, follow the bike's roll a beat late and run slightly past */
   riderLag: 1,
   /**
+   * Jumps (src/render/jumpMotion.ts; Ed, 2026-12-06), drawing only: the rules' air time and landing are
+   * unchanged. jumpHeight 1 is the bigger arc (about 3 m above the lane at the top, more hang, a harder
+   * landing), 0 exactly the old one. jumpTricks 0 turns off the trick a rider alone over a ramp does.
+   */
+  jumpHeight: 1,
+  jumpTricks: 1,
+  /**
    * The times signs between the bikes (src/render/times.ts): 0 puts one only between lanes, so a
    * pack reads as one factor (Ed, 2026-12-06); 1 between every two riders, packs included.
    */
@@ -262,8 +270,10 @@ const MORPH_TIME = 0.46;
 /** Smashed things burst in sparks of their own colour, not their prime's. */
 const WRECKAGE = new THREE.Color(1.0, 0.5, 0.14);
 
-/** How high a jumping bike flies above its lane at the top of the jump, metres. */
-const JUMP_HEIGHT = 1.3;
+/** ?trick=backflip (and so on) forces every lone jumper's trick, for review. */
+export const jumpReview: { trick?: TrickKind } = {};
+/** how far above the road a bike turns about in a trick, per unit of the bike's scale, metres */
+const TRICK_PIVOT = 0.75;
 /** How far into the jump (0..1) its jacket number ticks up. */
 const JUMP_TICK = 0.45;
 
@@ -309,6 +319,10 @@ interface Slot {
   /** seconds since it left a jump ramp, or -1 on the ground; and how high it is flying now (metres) */
   jumpT: number;
   air: number;
+  /** a lone jumper's trick (null: a plain jump), where it is now, and seconds since touching down (-1: not landing) */
+  trick?: Trick | null;
+  trickNow?: TrickFrame;
+  touchT?: number;
   power: number;
   /** the pack's front bike (lights and trail are taken from it) */
   bike: Bike;
@@ -352,6 +366,10 @@ interface Slot {
 /** One bike of a lane's pack. */
 interface Rider {
   bike: Bike;
+  /** how far into a trick's pose the rider is now (0..1): superman, no-hander, heel clicker */
+  fly?: number;
+  hands?: number;
+  heels?: number;
   /** where it rides within the lane: across, and back from the front */
   ox: number;
   oz: number;
@@ -522,6 +540,9 @@ export class View {
   private crashTime = -1;
   /** a new 2 has ridden in after a wipeout: its slot, when made, leaps over the wreck */
   private leapPending = false;
+  /** the lead bike's dip as it lands a jump (metres, negative), which the camera follows a little */
+  private landDip = 0;
+  private pivotScratch = { x: 0, y: 0, z: 0 };
   /** from a wipeout until the new 2 has landed: the base rig's swing holds, and the side shot plays */
   private wipeShot = false;
   /** seconds since the new 2 landed (the base rig's swing easing back), or -1; and the swing it eases from */
@@ -882,18 +903,28 @@ export class View {
       } else if (e.type === 'jump') {
         // Off the lip: each bike in the ramp's lane takes off, in a spray of the ramp's light.
         const c = rampColor();
+        const lone = isLoneJump(e.bikes) && look.jumpTricks > 0;
         for (const b of e.bikes) {
           const slot = this.slots[b.index];
           if (!slot) continue;
           slot.jumpT = 0;
+          slot.touchT = -1;
+          // One rider alone over the ramp does a trick (packs and anything else jump plain).
+          slot.trick = lone ? chooseTrick(e.ramp.id, this.t.rampAirTime, slot.pack[0]?.bike.hasLegs ?? false, jumpReview.trick) : null;
           this.bursts.spawn(slot.x, 0.6, e.ramp.d, c, 5, 0.3, { follow: true });
           this.bursts.debris(slot.x, 0.9, e.ramp.d, c, 14, state.speed * 0.9, 0.06);
         }
         this.fovKick = Math.max(this.fovKick, 3);
       } else if (e.type === 'land') {
+        // Touchdown: harder the bigger the jump, with sparks off the tyres and a kick of the camera to match.
         const slot = this.slots[e.index];
-        this.shake = Math.max(this.shake, 0.3);
-        if (slot) this.bursts.debris(slot.x, 0.1, state.dist, SPARK, 12, state.speed * 0.4, 0.05);
+        const h = Math.max(0, look.jumpHeight);
+        this.shake = Math.max(this.shake, 0.3 + 0.45 * h);
+        this.fovKick = Math.max(this.fovKick, 2.5 * h);
+        if (slot) {
+          this.bursts.debris(slot.x, 0.1, state.dist, SPARK, Math.round(12 + 18 * h), state.speed * 0.4, 0.05);
+          if (h > 0.3) this.bursts.debris(slot.x, 0.25, state.dist, WRECKAGE, Math.round(6 * h), state.speed * 0.3, 0.08);
+        }
       } else if (e.type === 'crash') {
         this.shake = 1.5;
         this.crashTime = state.time;
@@ -1497,7 +1528,8 @@ export class View {
       r.lean += (ownLean - r.lean) * Math.min(1, dt * 14);
       r.bike.group.rotation.z = loose * 0.05 * Math.sin(t * 1.3 + r.phase * 3.1) + r.lean;
       // The rider's body follows the bike's roll a beat late, shoulders then head (src/render/laneMass.ts).
-      if (r.leave < 0) (r.sway ??= new RiderBody()).step(dt, slot.root.rotation.z + r.bike.group.rotation.z, alive ? look.riderLag : 0);
+      // (A barrel roll's own turn is left out: the body rides round with the bike, and only the lean lags.)
+      if (r.leave < 0) (r.sway ??= new RiderBody()).step(dt, slot.root.rotation.z - (slot.trickNow?.roll ?? 0) + r.bike.group.rotation.z, alive ? look.riderLag : 0);
       // Changing machine on the spot: the old one shrinks away as the new one swells, with a little bounce.
       let grow = 1;
       if (r.old) {
@@ -1523,12 +1555,29 @@ export class View {
         r.shiftIn = next.hold;
       }
       const ease = Math.min(1, dt * 3.5);
-      for (const key of Object.keys(REST) as (keyof RiderPose)[]) r.pose[key] += (r.want[key] - r.pose[key]) * ease;
-      if (r.leave < 0 && r.sway && (r.sway.torso !== 0 || r.sway.head !== 0)) {
+      for (const key of Object.keys(REST) as (keyof typeof REST)[]) r.pose[key]! += (r.want[key]! - r.pose[key]!) * ease;
+      // A trick's pose (superman, no-hander, heel clicker): the body follows the trick a beat late with the
+      // rider lag on, never so late that it is not back on the bike, wheels down, for the landing.
+      const tk = slot.trickNow;
+      const follow = look.riderLag > 0 ? Math.min(1, dt * 25) : 1;
+      const onGround = slot.jumpT < 0;
+      r.fly = onGround ? 0 : (r.fly ?? 0) + ((tk?.fly ?? 0) - (r.fly ?? 0)) * follow;
+      r.hands = onGround ? 0 : (r.hands ?? 0) + ((tk?.hands ?? 0) - (r.hands ?? 0)) * follow;
+      r.heels = onGround ? 0 : (r.heels ?? 0) + ((tk?.heels ?? 0) - (r.heels ?? 0)) * follow;
+      const tricking = r.fly > 1e-4 || r.hands > 1e-4 || r.heels > 1e-4;
+      if (tricking || (r.leave < 0 && r.sway && (r.sway.torso !== 0 || r.sway.head !== 0))) {
         // (sway and tilt roll the other way to the bike's roll: the rider is built side on, then turned)
         Object.assign(LAGGED, r.pose);
-        LAGGED.sway -= r.sway.torso;
-        LAGGED.tilt -= r.sway.head;
+        if (r.leave < 0 && r.sway) {
+          LAGGED.sway -= r.sway.torso;
+          LAGGED.tilt -= r.sway.head;
+        }
+        LAGGED.fly = r.fly;
+        LAGGED.hands = r.hands;
+        LAGGED.heels = r.heels;
+        // Hands off the bars: no fist in the air and no pipe on the road at the same time.
+        if (r.hands > 0 || r.fly > 0) LAGGED.fist *= 1 - Math.max(r.hands, r.fly);
+        if (r.hands > 0 || r.fly > 0) LAGGED.pipe *= 1 - Math.max(r.hands, r.fly);
         r.bike.setPose(LAGGED);
       } else r.bike.setPose(r.pose);
       if (r.pose.pipe > 0.9 && alive) {
@@ -1806,6 +1855,7 @@ export class View {
     // The formation is changing lanes: nobody wanders while that happens.
     const shifting = Math.abs(lateralSpeed) > 0.5;
     this.driftTime += dt * look.driftSpeed;
+    this.landDip = 0;
     this.slots.forEach((slot, i) => {
       let driftLean = 0;
       if (alive) {
@@ -1910,16 +1960,34 @@ export class View {
       slot.pop = Math.min(1, slot.pop + dt / ARRIVE_TIME);
       const back = (1 - slot.pop) * (1 - slot.pop) * ARRIVE_FROM + PEEL_ARC * (slot.arc ?? 0) * (slot.arc ?? 0);
       // Over a jump ramp: up the face, a flight in an arc, nose high then dipping to land.
+      // (Drawing only, src/render/jumpMotion.ts: the rules' air time and landing are kept; a lone rider does a trick.)
       let air = 0;
       let airPitch = 0;
+      let squash = 1;
+      const trick = (slot.trickNow ??= trickFrame(null, 0));
+      trickFrame(null, 0, trick);
       if (slot.jumpT >= 0) {
         slot.jumpT += dt;
         const u = slot.jumpT / Math.max(0.1, this.t.rampAirTime);
-        if (u >= 1) slot.jumpT = -1;
-        else {
-          air = RAMP_HEIGHT * (1 - u) + JUMP_HEIGHT * 4 * u * (1 - u);
-          airPitch = 0.32 * (1 - 2 * u) * Math.sin(Math.PI * Math.min(1, u * 1.4));
+        if (u >= 1) {
+          slot.jumpT = -1;
+          slot.trick = null;
+          slot.touchT = 0;
+        } else {
+          const arc = jumpArc(u, look.jumpHeight, RAMP_HEIGHT);
+          air = arc.y;
+          airPitch = arc.pitch;
+          if (slot.trick) trickFrame(slot.trick, u, trick);
         }
+      }
+      if ((slot.touchT ?? -1) >= 0) {
+        // The landing: the suspension squashes and rebounds, the nose nods.
+        slot.touchT! += dt;
+        const land = landingBounce(slot.touchT!, look.jumpHeight);
+        if (slot.touchT! >= JUMP.landTime) slot.touchT = -1;
+        airPitch += land.pitch;
+        squash = land.squash;
+        if (i === 0) this.landDip = land.dy;
       }
       // After a wipeout, the new 2's leap: in from behind the wreck, front wheel high, over it, and down into its lane.
       let leapBack = 0;
@@ -1957,9 +2025,20 @@ export class View {
         slot.air = air;
         slot.root.position.set(slot.x, air, back + leapBack);
       }
-      slot.root.scale.setScalar(1);
+      // A trick turns the bike about its middle, not about the road under its wheels.
+      if (trick.flip || trick.roll) {
+        const off = trickPivot(trick, TRICK_PIVOT * slot.bike.spec.scale, this.pivotScratch);
+        slot.root.position.x += off.x;
+        slot.root.position.y += off.y;
+        slot.root.position.z += off.z;
+      }
+      slot.root.scale.set(1, squash, 1);
       // Nose up on a climb, down on a descent.
-      slot.root.rotation.set((drops.size ? fallPitch : pitch) + airPitch, (slot.lean + driftLean) * 0.35, slot.lean + driftLean);
+      slot.root.rotation.set(
+        (drops.size ? fallPitch : pitch) + airPitch + trick.flip,
+        (slot.lean + driftLean) * 0.35 + trick.spin,
+        slot.lean + driftLean + trick.roll,
+      );
       slot.label.visible = false;
       const depth = this.ridePack(slot, state.speed, dt, dist, back + leapBack, streak, alive);
       deepest = Math.max(deepest, depth);
@@ -2058,7 +2137,8 @@ export class View {
     else this.camSlope = this.slope;
     const camSlope = this.camSlope;
     // On a ramp the camera sits back down the slope and looks up it (or the reverse).
-    const camPos = this.camPos.set(this.camX + sx + sw * 4.5, camY + sy + sw * 1.6 - camSlope * camZ, camZ - sw * 2.5);
+    // (A jump's landing dips the camera with the lead bike's suspension, harder the bigger the jump.)
+    const camPos = this.camPos.set(this.camX + sx + sw * 4.5, camY + sy + sw * 1.6 - camSlope * camZ + this.landDip * 0.6, camZ - sw * 2.5);
     // Nearly straight down the road: turning or tilting with every lane change would swing the whole city.
     const aim = this.camAim.set(
       this.camX + this.camTurn - sw * 1.5,
@@ -2070,6 +2150,7 @@ export class View {
     // The camera director's moods and moves, added to the rig above. At 0 nothing is added.
     const fork = roads.fork;
     this.fallen = drops.size ? this.fallenNow(roads, dist, leadLane) : 0;
+    this.director.jumpScale = 1 + 1.2 * Math.max(0, look.jumpHeight);
     const k = this.director.update(state, {
       elevation: this.elevation, levelHeight: LEVEL_HEIGHT, slope: camSlope, speedK, camX: this.camX, dist, alive, fallen: this.fallen,
       open: this.crossings.length ? cityOpen(dist, this.crossings) : 0,
