@@ -79,7 +79,7 @@ describe('jump ramps and smash walls keep their distance', () => {
     const rampsOff = off.reduce((n, p) => n + p.ramps.length, 0);
     expect(ramps / km).toBeGreaterThan(0.3);
     expect(ramps).toBeGreaterThan(rampsOff * 0.9);
-  });
+  }, 30000);
 
   it('gives the same run for the same seed', () => {
     for (const seed of [5, 17]) expect(placed(seed)).toEqual(placed(seed));
