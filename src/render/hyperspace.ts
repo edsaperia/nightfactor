@@ -53,6 +53,8 @@ const ROLL_AHEAD = 700;
  * its outer points TUNNEL_NEAR from the camera, depth falling as (1 − u)^TUNNEL_CURVE (nearly evenly, so the points
  * come on at about the bikes' own speed and crowd to the centre only by perspective).
  */
+/** seconds a pole takes to fade in once drawn */
+const POLE_FADE_IN = 0.35;
 const TUNNEL_FAR = 1800;
 const TUNNEL_NEAR = 6;
 const TUNNEL_CURVE = 1.3;
@@ -148,10 +150,10 @@ void main() {
     vec2 v = vec2(vX, vAhead) - c.xy;
     v.y *= 0.5; // stretched along the road, so it reads in perspective
     float r = max(length(v), 1e-3);
-    float near = exp(-r * r / (c.z * c.z * 6.0));
+    float near = exp(-r * r / (c.z * c.z * 6.0)) * c.w;
     wind += atan(v.y, v.x) * near;
-    lift += max(0.0, -log(r / (c.z * 2.5))) * 1.5;
-    ring += exp(-sq((r - c.z) / 0.14)) + 0.35 * exp(-sq((r - c.z * 1.6) / 0.1));
+    lift += max(0.0, -log(r / (c.z * 2.5))) * 1.5 * c.w;
+    ring += (exp(-sq((r - c.z) / 0.14)) + 0.35 * exp(-sq((r - c.z * 1.6) / 0.1))) * c.w;
   }
   float row = uRowNow + vAhead * uRowsPerM;
   vec2 uv = vec2((clamp(vSigma, 0.0, 1.0) * ${COLS - 1}.0 + 0.5) / ${COLS}.0, (row + 0.5) / ${ROWS}.0);
@@ -208,11 +210,14 @@ void main() {
 const POLE_VERT = /* glsl */ `
 uniform vec2 uSize;
 uniform float uPixel;
+attribute float aFade;
 varying vec2 vUv;
 varying float vDepth;
 varying float vWide;
+varying float vFade;
 void main() {
   vUv = position.xy * 2.0;
+  vFade = aFade;
   vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(0.0, uSize.y * 0.5 - 0.3, 0.0, 1.0);
   // Never thinner on screen than about 26 pixels across (its glowing spine a few), so a far pole still reads on a
   // phone: far off the quad widens and the drawing inside keeps its spine a few pixels wide (vWide > 1).
@@ -234,6 +239,7 @@ uniform float uGlow;
 varying vec2 vUv;
 varying float vDepth;
 varying float vWide;
+varying float vFade;
 void main() {
   // a funnel of light, |1/(s − a)| climbing to the pole: its outline, a spine, rings drawn in to the foot, a dark core
   vec2 q = vUv;
@@ -262,8 +268,9 @@ void main() {
   float halo = exp(-bx * bx / (haloW * haloW)) * smoothstep(1.0, 0.5, y) * (0.55 + 0.45 * smoothstep(0.0, 0.3, y));
   col += uGlow * (uHot * beam * 2.6 + uRing * halo * 0.9);
   a = max(a, clamp(uGlow * (beam + halo * 0.6), 0.0, 1.0));
-  // nothing in the camera's face: gone within 4 m, whole from 12 m
-  a *= smoothstep(4.0, 12.0, vDepth);
+  // nothing in the camera's face: gone within 4 m, whole from 12 m; and fading in once placed
+  a *= smoothstep(4.0, 12.0, vDepth) * vFade;
+  col *= vFade;
   gl_FragColor = vec4(col, a);
   if (any(isnan(gl_FragColor)) || any(isinf(gl_FragColor))) gl_FragColor = vec4(0.0);
 }
@@ -450,7 +457,7 @@ export interface HyperspaceScene {
   /** the poles' lanes and distances (the rules'), for keeping a roll off a pole close ahead */
   poleLanes: readonly { lane: number; d: number }[];
   /** the poles, and where each is drawn */
-  poles: readonly { x: number; y: number; d: number; hidden?: boolean }[];
+  poles: readonly { x: number; y: number; d: number; hidden?: boolean; id?: number }[];
   /** look.stripTwist, look.stripRoll, look.poleHeight, look.poleGlow (view.ts) */
   twistRate: number;
   rollTime: number;
@@ -489,6 +496,9 @@ export class Hyperspace {
   private readonly stars: THREE.Points;
   private vortexGlow = 0.75;
   private readonly pinRoll = new THREE.Quaternion();
+  private readonly poleFade: THREE.InstancedBufferAttribute;
+  /** when each pole on the road (by its id) was first drawn, for its fade-in */
+  private poleSeen = new Map<number, number>();
   private readonly zAxis = new THREE.Vector3(0, 0, 1);
   private speed = 0;
   /** barrel rolls placed along the road: where each starts, how long it is, and how far it has eased in (0 to 1) */
@@ -544,7 +554,10 @@ export class Hyperspace {
       depthWrite: false,
       uniforms: { uSize: { value: new THREE.Vector2(4.2, 22) }, uRing: c(), uHot: c(), uTime: { value: 0 }, uGlow: { value: 1 }, uPixel: { value: 0.001 } },
     });
-    this.poles = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), this.poleMat, 96);
+    const pgeo = new THREE.PlaneGeometry(1, 1);
+    this.poleFade = new THREE.InstancedBufferAttribute(new Float32Array(96), 1);
+    pgeo.setAttribute('aFade', this.poleFade);
+    this.poles = new THREE.InstancedMesh(pgeo, this.poleMat, 96);
     this.poles.count = 0;
     this.poles.frustumCulled = false;
     this.poles.renderOrder = 3;
@@ -743,13 +756,22 @@ export class Hyperspace {
     const su = u.uSing.value as THREE.Vector4[];
     const near = p.poles.filter((o) => !o.hidden && o.d - dist > -15 && o.d - dist < 900);
     near.sort((x, y) => x.d - y.d);
+    // Each fades in over POLE_FADE_IN seconds from when it is first drawn (wherever that is: the rules place them from
+    // spawnAhead out to a row's gap further), so none pops in (Ed, 2026-12-07: "poles ... aren't drawn far enough away").
+    const seenNow = new Map<number, number>();
     for (const o of near) {
       if (n >= this.poles.instanceMatrix.count) break;
+      const first = o.id === undefined ? this.time - POLE_FADE_IN : this.poleSeen.get(o.id) ?? this.time;
+      if (o.id !== undefined) seenNow.set(o.id, first);
+      const fade = Math.min(1, (this.time - first) / POLE_FADE_IN);
       this.m4.makeTranslation(o.x, o.y, -(o.d - dist));
       this.poles.setMatrixAt(n, this.m4);
-      if (n < MAX_SING) su[n].set(o.x, o.d - dist, POLE_R, 1);
+      this.poleFade.setX(n, fade * fade * (3 - 2 * fade));
+      if (n < MAX_SING) su[n].set(o.x, o.d - dist, POLE_R, fade);
       n++;
     }
+    this.poleSeen = seenNow;
+    this.poleFade.needsUpdate = n > 0;
     this.poles.count = n;
     this.poles.instanceMatrix.needsUpdate = n > 0;
     u.uSingN.value = Math.min(n, MAX_SING);

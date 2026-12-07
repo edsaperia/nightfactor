@@ -164,3 +164,36 @@ describe('scattered, not in rows', () => {
     for (const ds of rows.values()) expect(Math.max(...ds) - Math.min(...ds)).toBeLessThanOrEqual(2 * tuning.rowJitter);
   });
 });
+
+describe('poles are seen coming (Ed, 2026-12-07: "hyperspace poles on the strip aren\'t drawn far enough away")', () => {
+  for (const { label, score } of CASES.filter((c, i) => i !== 1)) {
+    it(`no pole first appears nearer than spawnAhead at ${label}, and none placed is dropped before the bikes reach it`, () => {
+      for (const seed of [1, 2, 3]) {
+        const t = { ...tuning, forks: false };
+        const s = createState(seed, { ...t, startScore: score });
+        const firstAhead: number[] = [];
+        const live = new Map<number, number>();
+        let vanished = 0;
+        for (let i = 0; i < 60 * 60; i++) {
+          s.alive = true;
+          if (s.score !== score) { s.score = score; s.factors = factorise(score); }
+          step(s, [], t);
+          const now = new Set<number>();
+          for (const o of s.obstacles) {
+            if (o.kind !== 'pole') continue;
+            now.add(o.id);
+            if (!live.has(o.id)) { live.set(o.id, o.d); if (inHyperspace(s, s.dist)) firstAhead.push(o.d - s.dist); }
+          }
+          // a pole gone while still well ahead of the bikes (not ridden past, not taken by the held ride below)
+          for (const [id, d] of live) if (!now.has(id)) { if (d - s.dist > 20) vanished++; live.delete(id); }
+          s.obstacles = s.obstacles.filter((o) => !(o.d - s.dist < 12 && o.d - s.dist > -3));
+          for (const [id, d] of live) if (d - s.dist <= 12 && d - s.dist > -3) live.delete(id);
+        }
+        expect(firstAhead.length).toBeGreaterThan(30);
+        // (a pole stands at its own distance a few metres either way of its stretch: 300 m is spawnAhead less that)
+        expect(Math.min(...firstAhead)).toBeGreaterThan(tuning.spawnAhead - 20);
+        expect(vanished).toBe(0);
+      }
+    });
+  }
+});

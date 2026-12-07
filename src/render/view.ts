@@ -2749,7 +2749,7 @@ export class View {
         const shift = this.world.awayShift(a, d);
         return shift === null ? null : { shift, y: sideRoadElevation(a, d, this.drops) - this.elevation };
       },
-      poles: [...state.obstacles, ...state.offRoad].filter((o) => o.kind === 'pole').map((o) => ({ ...this.placeObstacle(o), d: o.d })),
+      poles: [...state.obstacles, ...state.offRoad].filter((o) => o.kind === 'pole').map((o) => ({ ...this.placeObstacle(o), d: o.d, id: o.id })),
       twistRate: look.stripTwist,
       rollTime: look.stripRoll,
       poleHeight: look.poleHeight,
