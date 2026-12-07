@@ -518,6 +518,7 @@ export class Rivers {
           const geo = merged(list);
           if (!geo) continue;
           const mesh = new THREE.Mesh(geo, mat);
+          mesh.name = `${kind} bridge ${list === P.structure ? 'structure' : list === P.under ? 'underside' : list === P.lights ? 'lights' : 'beacons'}`;
           if (list === P.under) this.noReflect.push(mesh);
           // Moved and squashed as one piece; its bounds would be wrong as it rises out of the haze.
           mesh.frustumCulled = false;
@@ -535,6 +536,7 @@ export class Rivers {
       waterGeo.translate(0, 0, -L / 2);
       const water = new THREE.Mesh(waterGeo, waterMaterial(wet, this.waterColors, this.time));
       water.frustumCulled = false;
+      water.name = 'water';
       water.visible = false;
 
       // The quays: a wall down to the water at each bank, a lit edge along the top, bollard lights along it.
@@ -556,6 +558,8 @@ export class Rivers {
       const lamp = new THREE.MeshBasicMaterial();
       tints.add(lamp.color, live.sodium.color, 2.2);
       quays.add(new THREE.Mesh(merged(P.structure)!, wall), new THREE.Mesh(merged(P.lights)!, lamp));
+      quays.children[0].name = 'quay walls';
+      quays.children[1].name = 'quay lights';
       for (const m of quays.children) m.frustumCulled = false;
       quays.visible = false;
       return { bridges, water, quays, beaconMat };

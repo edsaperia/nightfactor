@@ -26,6 +26,7 @@ import { Walls } from './walls';
 import { RunUps } from './runup';
 import { bend, BEND_START, installBend, keepUntwisted, nearFade, sinkIntoVoid, twistBow, twistCam, twistOn, twistTable, updateBend, voidCam, voidFade, voidZone } from './bend';
 import { Hyperspace, THIN_IN, THIN_OUT } from './hyperspace';
+import { SURFACES } from './surfaces';
 import { makeLabel } from './labels';
 import { Trail } from './trail';
 import { LEVEL_HEIGHT, makeGlowTexture, makeGroundGlow, NO_REFLECT, roadElevation, sideRoadElevation, World } from './world';
@@ -2523,7 +2524,7 @@ export class View {
       slot.root.position.set(slot.x, 0, back);
       slot.root.rotation.set(0, 0, 0);
       slot.label.visible = false;
-      slot.under.position.set(slot.x, 0.03, back);
+      slot.under.position.set(slot.x, SURFACES.glowPool.lift, back);
       this.ridePack(slot, state.speed * 0.7, dt, dist, back, streak * 0.5, true);
     }
 

@@ -287,6 +287,9 @@ gl_FragColor.rgb = mix(gl_FragColor.rgb, unfogged * (1.0 + ${FAR_BOOST.toFixed(2
       const near = new THREE.Mesh(empty, lit);
       const shine = new THREE.Mesh(empty, glow);
       const farMesh = new THREE.Mesh(empty, lit);
+      near.name = 'broken deck (near edge)';
+      shine.name = 'broken deck (glow)';
+      farMesh.name = 'broken deck (far side)';
       for (const m of [near, shine, farMesh]) {
         m.visible = false;
         m.frustumCulled = false;
