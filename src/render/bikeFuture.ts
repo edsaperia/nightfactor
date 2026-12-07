@@ -10,7 +10,7 @@
  * - **phase bike** (ten million up): half machine, half light: a slim dark core inside a translucent
  *   shell of energy, its edges traced in laser lines, the wheels dark rims around rings of light.
  * - **light bike** (a billion up, hyperspace): nothing solid but the rider. An open frame of laser lines
- *   (a diamond, a bow or twin rails), wheels as cages of light with spokes of light, a translucent
+ *   (a diamond, a bow or twin rails), wheels as rings of light with spokes of light, a translucent
  *   energy tank and tail, and streamers of light behind. Denser frames and more spokes as it climbs.
  * - **starship** (a trillion up; Ed, 2026-12-07: "at the top they can basically look like spaceships"):
  *   no wheels: a faceted hull of energy round a dark core, every facet edge lit, wings of light (a delta,
@@ -180,8 +180,8 @@ function smooth(pts: THREE.Vector3[], steps: number): THREE.Vector3[] {
 /**
  * A wheel of one of the new kinds, spun about its axle like the old ones. `armoured`: a fat tyre with
  * glowing treads behind an armoured hub cover. `none`: nothing (a hover bike). `light`: on the phase bike
- * a dark rim round a ring of light; on the light bike a cage of light (two rings joined by bars, a hub
- * ring, spokes of light).
+ * a dark rim round a ring of light; on the light bike rings of light (two side by side, a hub ring,
+ * spokes of light).
  */
 export function futureWheel(kit: FutureKit, radius: number, width: number, x: number): THREE.Group {
   const { spec, mats, track } = kit;
@@ -220,14 +220,10 @@ export function futureWheel(kit: FutureKit, radius: number, width: number, x: nu
     for (let i = 0; i < spokes; i++) put(new THREE.BoxGeometry(radius * 1.56, 0.022, 0.014), mats.neon, 0, 0, 0, 0, 0, (i / spokes) * Math.PI);
     put(new THREE.TorusGeometry(radius * 0.18, 0.018, 4, 12), mats.core);
   } else {
-    // A cage of light: two rings joined by short bars, a hub ring and spokes of light on both faces.
-    const tube = 0.022 + 0.01 * g;
+    // Rings of light: two side by side, a hub ring and spokes of light on both faces.
+    const tube = 0.014 + 0.006 * g;
     for (const side of [-1, 1]) put(new THREE.TorusGeometry(radius, tube, 4, 40), mats.neon, 0, 0, side * width / 2);
-    const bars = 12;
-    for (let i = 0; i < bars; i++) {
-      const a = (i / bars) * Math.PI * 2;
-      put(new THREE.CylinderGeometry(0.01, 0.01, width, 3), mats.neon, Math.cos(a) * radius, Math.sin(a) * radius, 0, Math.PI / 2);
-    }
+    // (No bars across between the rings: seen end-on from behind they stacked into one glaring column.)
     put(new THREE.TorusGeometry(radius * 0.22, 0.02, 4, 14), mats.core);
     const spokes = 3 + Math.floor(g * 2.99);
     for (const side of [-1, 1]) {
@@ -600,7 +596,7 @@ function light(kit: FutureKit): FutureFrame {
   geos.push(loftGeometry(tank, 2.4, 14), loftGeometry(cowl, 2.4, 14));
   polyline(kit, edgesOf(tank).top, 0.01, mats.neon);
   // Streamers: tapered wisps trailing off the tail, longer as the prime climbs.
-  const reach = 0.7 + 0.8 * g;
+  const reach = 0.5 + 0.6 * g;
   for (const z of [-halfW * 0.45, 0, halfW * 0.45]) {
     const wisp = loftGeometry([
       { x: tailTip.x + 0.25, y: tailTip.y - 0.06, h: 0.03, w: 0.03 },
@@ -621,7 +617,7 @@ function light(kit: FutureKit): FutureFrame {
     foot: v(wb * 0.38, spec.belly + 0.14),
     headForward: 0.14,
     enclosed: false,
-    tailW: bw * 1.1,
+    tailW: bw * 0.8,
     swingarm: false,
     forks: false,
     flank: false,
@@ -748,7 +744,7 @@ function starship(kit: FutureKit): FutureFrame {
     foot: v(wb * 0.3, sH - 0.2),
     headForward: 0.16,
     enclosed: true,
-    tailW: bw * 1.3,
+    tailW: bw * 0.9,
     swingarm: false,
     forks: false,
     flank: false,

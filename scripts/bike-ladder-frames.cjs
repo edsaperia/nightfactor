@@ -5,7 +5,7 @@
  * clock); and frames in play at chosen numbers, desktop and a phone held upright, under the bench's
  * deterministic harness (as machine-frames.cjs).
  *
- *   node scripts/bike-ladder-frames.cjs [--dist DIR] [--out DIR] [--skip-play] [--skip-sheet] [--pause | --pause-only]
+ *   node scripts/bike-ladder-frames.cjs [--dist DIR] [--out DIR] [--skip-play] [--skip-sheet] [--pause | --pause-only] [--numbers 2,101] [--size desktop|phone]
  *
  * --pause also saves the pause screen at two numbers mixing classes (2 × 1,009 × 100,003; 3 × a starship).
  */
@@ -17,7 +17,7 @@ const { build, serve, harness } = require('./bench.cjs');
 
 const SIZES = { desktop: { width: 1280, height: 720, scale: 1 }, phone: { width: 390, height: 844, scale: 2 } };
 /** numbers to ride: primes near 100, 10^4, 10^7, 10^10, 10^13, and 6 × a light bike's prime (a mixed pack) */
-const NUMBERS = [2, 101, 10007, 10000019, 10000000019, 10000000000037, 60000000114];
+let NUMBERS = [2, 101, 10007, 10000019, 10000000019, 10000000000037, 60000000114];
 const SHOTS = [40];
 /** numbers for the pause screen: 2 × 1,009 × 100,003 (scooter, exo, hover) and 3 × 10,000,000,000,037 (a starship) */
 const PAUSED = [201806054, 30000000000111];
@@ -33,6 +33,8 @@ function args() {
     else if (k === '--skip-sheet') o.skipSheet = true;
     else if (k === '--pause-only') { o.skipPlay = true; o.skipSheet = true; o.pause = true; }
     else if (k === '--pause') o.pause = true;
+    else if (k === '--numbers') NUMBERS = a[++i].split(',').map(Number);
+    else if (k === '--size') o.size = a[++i];
     else throw new Error(`unknown option ${k}`);
   }
   return o;
@@ -66,7 +68,7 @@ async function main() {
     await page.close();
   }
   if (!o.skipPlay) {
-    for (const sizeName of ['desktop', 'phone']) {
+    for (const sizeName of o.size ? [o.size] : ['desktop', 'phone']) {
       const size = SIZES[sizeName];
       for (const n of NUMBERS) {
         const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, deviceScaleFactor: size.scale });

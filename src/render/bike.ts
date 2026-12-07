@@ -690,8 +690,9 @@ export function buildBike(spec: BikeSpec): Bike {
   const SHADES: Look = { color: 0x07080b, metalness: 0.85, roughness: 0.16 };
   const METAL: Look = { color: 0xb8bcc6, metalness: 1, roughness: 0.28 };
   const plate = worn(0xc0cadc, 1.0, 0.42, 2);
-  const neon = tinted(glow(spec.neonColor, 2.2));
-  const tail = tinted(glow(spec.tailColor, 2.2), !!spec.hostile);
+  // On the machines of light the lines are many and overlap from behind: dimmer each, so they still read under bloom.
+  const neon = tinted(glow(spec.neonColor, isEnergy(spec.style) ? 1.3 : 2.2));
+  const tail = tinted(glow(spec.tailColor, isEnergy(spec.style) ? 1.4 : 2.2), !!spec.hostile);
   const head = glow(0xfff2d0, 3);
   const burn = glow(0xff5a1f, 1.8);
 
@@ -750,7 +751,7 @@ export function buildBike(spec: BikeSpec): Bike {
           color: new THREE.Color(spec.neonColor).multiplyScalar(0.4), transparent: true, opacity: 0.4,
           blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
         })));
-    const core = energyClass && !spec.hostile ? cityLit(track(new THREE.MeshBasicMaterial({ color: city().multiplyScalar(2.6) }))) : tinted(glow(spec.neonColor, 3.4));
+    const core = energyClass && !spec.hostile ? cityLit(track(new THREE.MeshBasicMaterial({ color: city().multiplyScalar(1.8) }))) : tinted(glow(spec.neonColor, 3.4));
     const glass = tinted(track(new THREE.MeshStandardMaterial({
       color: spec.neonColor, metalness: 0.3, roughness: 0.08, transparent: true, opacity: 0.35,
       emissive: spec.neonColor, emissiveIntensity: 0.25,
