@@ -996,8 +996,8 @@ export function buildBike(spec: BikeSpec): Bike {
     if (energyClass) {
       // A fin of light: its outline alone.
       const foot = v(tailTip.x + 0.5, tailTip.y - 0.12, z);
-      rod(v(tailTip.x + 0.04, tailTip.y - 0.02, z), top, 0.012, neon, 5);
-      rod(top, foot, 0.012, neon, 5);
+      rod(v(tailTip.x + 0.04, tailTip.y - 0.02, z), top, 0.026, neon, 5);
+      rod(top, foot, 0.026, neon, 5);
       continue;
     }
     const shape = new THREE.Shape();
@@ -1152,10 +1152,10 @@ export function buildBike(spec: BikeSpec): Bike {
   if (spec.style === 'hover' || energyClass) {
     for (const side of [-1, 1]) {
       const seam = jacketShape.slice(1, 8).map((sec) => v(sec.x, sec.y + sec.h * 0.15, side * sec.w * 1.01));
-      for (let i = 0; i < seam.length - 1; i++) rod(seam[i], seam[i + 1], 0.009, neon, 4, body_);
+      for (let i = 0; i < seam.length - 1; i++) rod(seam[i], seam[i + 1], energyClass ? 0.018 : 0.009, neon, 4, body_);
       if (spec.style === 'light' || spec.style === 'star') {
         // Over the shoulders too: the outline of the figure, seen from behind.
-        rod(v(reach * 0.7, 0.2, side * 0.2), v(reach * 0.95, 0.12, side * 0.33), 0.009, neon, 4, body_);
+        rod(v(reach * 0.7, 0.2, side * 0.2), v(reach * 0.95, 0.12, side * 0.33), 0.018, neon, 4, body_);
       }
     }
   }
@@ -1460,7 +1460,7 @@ export function buildBike(spec: BikeSpec): Bike {
   setHead(Math.floor(Math.random() * 1e9));
   if (spec.style === 'star') {
     // A halo of light over the rider's head, turning with it.
-    const halo = new THREE.Mesh(track(new THREE.TorusGeometry(0.13, 0.012, 4, 24)), neon);
+    const halo = new THREE.Mesh(track(new THREE.TorusGeometry(0.13, 0.024, 4, 24)), neon);
     halo.position.copy(headAt).sub(shoulder).add(v(-0.02, 0.27, 0));
     halo.rotation.x = Math.PI / 2;
     neck.add(halo);
@@ -1506,7 +1506,7 @@ export function buildBike(spec: BikeSpec): Bike {
       const guard = rod(rel(elbow).lerp(rel(hand), 0.2), rel(elbow).lerp(rel(hand), 0.75), 0.07, plate, 8, arm);
       guard.scale.set(1, 1, 0.8);
     } else if (energyClass) {
-      rod(rel(v(elbow.x, elbow.y + 0.06, elbow.z + side * 0.01)), rel(hand).lerp(rel(elbow), 0.2).add(v(0, 0.05, side * 0.01)), 0.009, neon, 4, arm);
+      rod(rel(v(elbow.x, elbow.y + 0.06, elbow.z + side * 0.01)), rel(hand).lerp(rel(elbow), 0.2).add(v(0, 0.05, side * 0.01)), 0.018, neon, 4, arm);
     }
     const glove = new THREE.Mesh(track(new THREE.SphereGeometry(0.058, 8, 6)), leather);
     glove.position.copy(rel(hand));
@@ -1540,8 +1540,8 @@ export function buildBike(spec: BikeSpec): Bike {
     } else if (energyClass) {
       // A line of light down each leg.
       const out = v(0, 0.02, side * 0.07);
-      rod(out.clone(), knee.clone().sub(hp).add(out), 0.009, neon, 4, leg);
-      rod(knee.clone().sub(hp).add(out), footAt.clone().sub(hp).add(v(0, 0.02, side * 0.06)), 0.009, neon, 4, leg);
+      rod(out.clone(), knee.clone().sub(hp).add(out), 0.018, neon, 4, leg);
+      rod(knee.clone().sub(hp).add(out), footAt.clone().sub(hp).add(v(0, 0.02, side * 0.06)), 0.018, neon, 4, leg);
     }
     legs.push({ g: leg, side });
   }

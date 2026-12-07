@@ -215,22 +215,22 @@ export function futureWheel(kit: FutureKit, radius: number, width: number, x: nu
     const rim = new THREE.TorusGeometry(radius * 0.94, radius * 0.06, 6, 36);
     rim.scale(1, 1, width / (radius * 0.12));
     put(rim, mats.trim);
-    for (const side of [-1, 1]) put(new THREE.TorusGeometry(radius * 0.8, 0.014, 4, 32), mats.neon, 0, 0, side * width * 0.32);
+    for (const side of [-1, 1]) put(new THREE.TorusGeometry(radius * 0.8, 0.03, 4, 32), mats.neon, 0, 0, side * width * 0.32);
     const spokes = 3;
-    for (let i = 0; i < spokes; i++) put(new THREE.BoxGeometry(radius * 1.56, 0.022, 0.014), mats.neon, 0, 0, 0, 0, 0, (i / spokes) * Math.PI);
+    for (let i = 0; i < spokes; i++) put(new THREE.BoxGeometry(radius * 1.56, 0.04, 0.03), mats.neon, 0, 0, 0, 0, 0, (i / spokes) * Math.PI);
     put(new THREE.TorusGeometry(radius * 0.18, 0.018, 4, 12), mats.core);
   } else {
     // Rings of light: two side by side, a hub ring and spokes of light on both faces.
-    const tube = 0.014 + 0.006 * g;
+    const tube = 0.032 + 0.01 * g;
     for (const side of [-1, 1]) put(new THREE.TorusGeometry(radius, tube, 4, 40), mats.neon, 0, 0, side * width / 2);
     // (No bars across between the rings: seen end-on from behind they stacked into one glaring column.)
-    put(new THREE.TorusGeometry(radius * 0.22, 0.02, 4, 14), mats.core);
+    put(new THREE.TorusGeometry(radius * 0.22, 0.04, 4, 14), mats.core);
     const spokes = 3 + Math.floor(g * 2.99);
     for (const side of [-1, 1]) {
       for (let i = 0; i < spokes; i++) {
         const a = (i / spokes) * Math.PI * 2 + (side > 0 ? Math.PI / spokes : 0);
         const len = radius * 0.78;
-        const geo = new THREE.BoxGeometry(len, 0.016, 0.012);
+        const geo = new THREE.BoxGeometry(len, 0.036, 0.03);
         geo.translate(radius * 0.22 + len / 2, 0, 0);
         put(geo, mats.neon, 0, 0, side * width * 0.36, 0, 0, a);
       }
@@ -489,19 +489,19 @@ function phase(kit: FutureKit): FutureFrame {
       geo.translate(0, 0, side * halfW * 0.55);
       geos.push(geo);
       const e = edgesOf(twin);
-      polyline(kit, e.top.map((p) => p.setZ(side * halfW * 0.55)), 0.01, mats.neon);
+      polyline(kit, e.top.map((p) => p.setZ(side * halfW * 0.55)), 0.026, mats.neon);
     }
   } else {
     geos.push(loftGeometry(shell, variant === 0 ? 2 : 2.4, 16));
     const e = edgesOf(shell);
-    polyline(kit, e.top, 0.011, mats.neon);
-    for (const line of e.sides) polyline(kit, line, 0.011, mats.neon);
+    polyline(kit, e.top, 0.026, mats.neon);
+    for (const line of e.sides) polyline(kit, line, 0.026, mats.neon);
   }
   oneMesh(kit, geos, mats.energy);
   // A bright core line down the spine, brighter as the prime climbs.
-  polyline(kit, core.slice(1, 4).map((s) => v(s.x, s.y + s.h * 0.4, 0)), 0.014 + 0.008 * g, mats.core);
+  polyline(kit, core.slice(1, 4).map((s) => v(s.x, s.y + s.h * 0.4, 0)), 0.03 + 0.012 * g, mats.core);
   if (g > 0.5) {
-    for (const side of [-1, 1]) polyline(kit, core.slice(1, 4).map((s) => v(s.x, s.y, side * s.w * 1.05)), 0.008, mats.neon);
+    for (const side of [-1, 1]) polyline(kit, core.slice(1, 4).map((s) => v(s.x, s.y, side * s.w * 1.05)), 0.02, mats.neon);
   }
   flushLasers(kit);
   // Forks of dark metal, lit along their length.
@@ -509,7 +509,7 @@ function phase(kit: FutureKit): FutureFrame {
   for (const side of [-1, 1]) {
     const z = side * (spec.frontWidth / 2 + 0.04);
     rod(v(wb, spec.frontRadius, z), v(barAt.x + 0.03, barAt.y - 0.12, z), 0.03, mats.trim, 8);
-    rod(v(wb + 0.01, spec.frontRadius + 0.08, z + side * 0.03), v(barAt.x + 0.04, barAt.y - 0.16, z + side * 0.03), 0.008, mats.neon, 4);
+    rod(v(wb + 0.01, spec.frontRadius + 0.08, z + side * 0.03), v(barAt.x + 0.04, barAt.y - 0.16, z + side * 0.03), 0.02, mats.neon, 4);
   }
   return {
     tailTip, nose, barAt,
@@ -540,7 +540,8 @@ function light(kit: FutureKit): FutureFrame {
   const head = v(wb * 0.8, tH - 0.06);
   const seat = v(wb * 0.18, sH - 0.02);
   const low = v(wb * 0.44, spec.belly + 0.1);
-  const t = 0.012 + 0.004 * g;
+  // Thick enough to read as solid lines of light (Ed, 2026-12-07: thicker than the first frames).
+  const t = 0.03 + 0.01 * g;
   // The frame: laser lines on both sides.
   for (const side of [-1, 1]) {
     const z = side * halfW * 0.42;
@@ -577,7 +578,7 @@ function light(kit: FutureKit): FutureFrame {
   // Cross-braces, and a bright core down the middle.
   rod(v(seat.x, seat.y, -halfW * 0.42), v(seat.x, seat.y, halfW * 0.42), t, mats.neon, 5);
   rod(v(head.x, head.y, -halfW * 0.42), v(head.x, head.y, halfW * 0.42), t, mats.neon, 5);
-  polyline(kit, [seat, v(wb * 0.5, sH - 0.04), head], 0.016 + 0.01 * g, mats.core);
+  polyline(kit, [seat, v(wb * 0.5, sH - 0.04), head], 0.036 + 0.014 * g, mats.core);
   // The energy body: a tank and a tail cowl, and streamers of light behind.
   const geos: THREE.BufferGeometry[] = [];
   const tank: Section[] = [
@@ -594,7 +595,7 @@ function light(kit: FutureKit): FutureFrame {
     { x: wb * 0.12, y: sH - 0.1, h: 0.05, w: halfW * 0.4 },
   ];
   geos.push(loftGeometry(tank, 2.4, 14), loftGeometry(cowl, 2.4, 14));
-  polyline(kit, edgesOf(tank).top, 0.01, mats.neon);
+  polyline(kit, edgesOf(tank).top, 0.026, mats.neon);
   // Streamers: tapered wisps trailing off the tail, longer as the prime climbs.
   const reach = 0.5 + 0.6 * g;
   for (const z of [-halfW * 0.45, 0, halfW * 0.45]) {
@@ -645,18 +646,18 @@ function starship(kit: FutureKit): FutureFrame {
   geos.push(loftGeometry(hull, 2, 6));
   for (let j = 0; j < 6; j++) {
     const a = (j / 6) * Math.PI * 2;
-    polyline(kit, hull.map((h) => v(h.x, h.y + h.h * Math.sin(a), h.w * Math.cos(a))), 0.008, mats.neon);
+    polyline(kit, hull.map((h) => v(h.x, h.y + h.h * Math.sin(a), h.w * Math.cos(a))), 0.022, mats.neon);
   }
   loft(hull.slice(0, 5).map((h) => ({ ...h, h: h.h * 0.55, w: h.w * 0.55 })), mats.trim, 2.6);
   // A core of light along the keel.
-  laser(v(-tailLen * 0.2, sH - 0.2, 0), v(wb + 0.2, sH - 0.2, 0), 0.016 + 0.01 * g, mats.core);
+  laser(v(-tailLen * 0.2, sH - 0.2, 0), v(wb + 0.2, sH - 0.2, 0), 0.034 + 0.014 * g, mats.core);
   // Wings of light, edged in laser lines.
   const span = halfW * (2 + 0.4 * g);
   const wingY = sH - 0.16;
   if (variant === 2) {
     // A ring wing round the hull, on four struts.
     const r = span * 0.62;
-    const ring = new THREE.TorusGeometry(r, 0.022, 4, 40);
+    const ring = new THREE.TorusGeometry(r, 0.04, 4, 40);
     ring.rotateY(Math.PI / 2);
     ring.translate(wb * 0.02, sH - 0.08, 0);
     add(new THREE.Mesh(track(ring), mats.neon));
@@ -666,7 +667,7 @@ function starship(kit: FutureKit): FutureFrame {
     geos.push(band);
     for (let i = 0; i < 4; i++) {
       const a = Math.PI / 4 + (i * Math.PI) / 2;
-      laser(v(wb * 0.02, sH - 0.08, 0), v(wb * 0.02, sH - 0.08 + Math.sin(a) * r, Math.cos(a) * r), 0.01, mats.neon);
+      laser(v(wb * 0.02, sH - 0.08, 0), v(wb * 0.02, sH - 0.08 + Math.sin(a) * r, Math.cos(a) * r), 0.024, mats.neon);
     }
   } else {
     const sweep = variant === 1 ? 0.5 : 0;
@@ -681,9 +682,9 @@ function starship(kit: FutureKit): FutureFrame {
       wing.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2));
       wing.setIndex([0, 1, 2, 0, 2, 3]);
       geos.push(wing);
-      polyline(kit, [root0, tip0, tip1, root1], 0.011, mats.neon);
+      polyline(kit, [root0, tip0, tip1, root1], 0.028, mats.neon);
       // Struts of light across the wing, and a light at its tip.
-      laser(root0.clone().lerp(root1, 0.5), tip0.clone().lerp(tip1, 0.5), 0.007, mats.neon);
+      laser(root0.clone().lerp(root1, 0.5), tip0.clone().lerp(tip1, 0.5), 0.018, mats.neon);
       box(mats.core, tip0.x - 0.03, tip0.y, tip0.z, 0.06, 0.03, 0.03);
     }
   }
@@ -698,7 +699,7 @@ function starship(kit: FutureKit): FutureFrame {
       { x: wb * 0.3, y, h: 0.06, w: 0.06 },
     ];
     loft(pod, mats.trim, 2.2, z);
-    const intake = new THREE.TorusGeometry(0.075, 0.014, 4, 18);
+    const intake = new THREE.TorusGeometry(0.075, 0.028, 4, 18);
     intake.rotateY(Math.PI / 2);
     const lit = add(new THREE.Mesh(track(intake), mats.neon));
     lit.position.set(wb * 0.25, y, z);
@@ -721,7 +722,7 @@ function starship(kit: FutureKit): FutureFrame {
   for (let i = 0; i < rings; i++) {
     const x = wb * (0.86 + 0.13 * i);
     const r = 0.26 - 0.03 * i;
-    const ring = new THREE.TorusGeometry(r, 0.014, 4, 30);
+    const ring = new THREE.TorusGeometry(r, 0.032, 4, 30);
     ring.rotateY(Math.PI / 2);
     const m = add(new THREE.Mesh(track(ring), i ? mats.core : mats.neon));
     m.position.set(x, sH - 0.12 - 0.01 * i, 0);

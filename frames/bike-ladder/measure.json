@@ -2,91 +2,91 @@
  {
   "class": "scooter",
   "from": 2,
-  "medianMs": 8.9,
-  "worstMs": 14.8,
+  "medianMs": 10.9,
+  "worstMs": 19.2,
   "drawCalls": 52,
-  "triangles": 11722,
+  "triangles": 12296,
   "meshes": 104
  },
  {
   "class": "street",
   "from": 5,
-  "medianMs": 7.3,
-  "worstMs": 31.1,
+  "medianMs": 8.6,
+  "worstMs": 30,
   "drawCalls": 52,
-  "triangles": 12968,
-  "meshes": 121
+  "triangles": 13144,
+  "meshes": 100
  },
  {
   "class": "cruiser",
   "from": 13,
-  "medianMs": 7.3,
-  "worstMs": 13.5,
-  "drawCalls": 41,
-  "triangles": 12720,
-  "meshes": 125
+  "medianMs": 7.2,
+  "worstMs": 11.3,
+  "drawCalls": 39,
+  "triangles": 11936,
+  "meshes": 126
  },
  {
   "class": "superbike",
   "from": 23,
-  "medianMs": 8,
-  "worstMs": 11.3,
+  "medianMs": 7.6,
+  "worstMs": 26.9,
   "drawCalls": 31,
-  "triangles": 13200,
-  "meshes": 98
+  "triangles": 14368,
+  "meshes": 107
  },
  {
   "class": "titan",
   "from": 41,
-  "medianMs": 7.3,
-  "worstMs": 14,
+  "medianMs": 7.2,
+  "worstMs": 14.9,
   "drawCalls": 31,
-  "triangles": 13608,
-  "meshes": 114
+  "triangles": 14016,
+  "meshes": 107
  },
  {
   "class": "exo-bike",
   "from": 1009,
-  "medianMs": 11.9,
-  "worstMs": 39.2,
-  "drawCalls": 40,
-  "triangles": 14048,
-  "meshes": 123
+  "medianMs": 15.7,
+  "worstMs": 51.1,
+  "drawCalls": 41,
+  "triangles": 15172,
+  "meshes": 129
  },
  {
   "class": "hover bike",
   "from": 100003,
-  "medianMs": 8.8,
-  "worstMs": 18.5,
+  "medianMs": 12.6,
+  "worstMs": 17.5,
   "drawCalls": 25,
-  "triangles": 11284,
-  "meshes": 97
+  "triangles": 10520,
+  "meshes": 121
  },
  {
   "class": "phase bike",
   "from": 10000019,
-  "medianMs": 10.6,
-  "worstMs": 22.1,
-  "drawCalls": 36,
-  "triangles": 12728,
-  "meshes": 131
+  "medianMs": 10.2,
+  "worstMs": 19.1,
+  "drawCalls": 35,
+  "triangles": 14092,
+  "meshes": 137
  },
  {
   "class": "light bike",
   "from": 1000000007,
-  "medianMs": 9.1,
-  "worstMs": 12.1,
-  "drawCalls": 32,
-  "triangles": 12230,
-  "meshes": 141
+  "medianMs": 11.3,
+  "worstMs": 16.5,
+  "drawCalls": 31,
+  "triangles": 11932,
+  "meshes": 102
  },
  {
   "class": "starship",
   "from": 1000000000039,
-  "medianMs": 9,
-  "worstMs": 18.7,
+  "medianMs": 10.7,
+  "worstMs": 17.3,
   "drawCalls": 28,
-  "triangles": 13444,
-  "meshes": 107
+  "triangles": 13780,
+  "meshes": 129
  }
 ]
