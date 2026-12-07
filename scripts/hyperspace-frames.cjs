@@ -51,7 +51,7 @@ const SCENES = [
     ],
   },
   {
-    name: 'ramp', group: '4 · A jump ramp in the strip', query: 'hyperspace=near&ramp=often', toRamp: true,
+    name: 'ramp', group: '4 · A jump ramp in the strip', query: 'hyperspace=near&ramp=often', toRamp: true, score: 1000000007,
     shots: [
       ['a ramp ahead on the strip', (i) => i.inHyperspace && i.rampAhead !== null && i.rampAhead < 120],
       ['in the air', (i) => i.inHyperspace && i.inAir],
@@ -174,7 +174,8 @@ async function main() {
       page.on('pageerror', (e) => console.error(`${scene.name}: ${e}`));
       page.on('console', (m) => { if (m.type() === 'error') console.error(`${scene.name}: ${m.text()}`); });
       await page.addInitScript(harness);
-      await page.goto(`http://127.0.0.1:${port}/index.html?seed=3&quality=3&score=1000000005&${scene.query}`);
+      // (One bike on 1,000,000,007 for the ramp: nothing to leave off the road at a fork, and a jump keeps it in hyperspace.)
+      await page.goto(`http://127.0.0.1:${port}/index.html?seed=3&quality=3&score=${scene.score || 1000000005}&${scene.query}`);
       await page.waitForFunction(() => !!window.__bench);
       for (let i = 0; i < 3000; i++) {
         const done = await page.evaluate(() => {
