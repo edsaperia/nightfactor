@@ -92,13 +92,55 @@ describe('rhythm mock-up', () => {
     for (const v of [1e9, 3e11, 7.7e14]) {
       const n = landing(v);
       expect(closable(n)).toBe(true);
-      const w = g.gapWidth({ kind: 'choice', beat: 0, answer: 1, base: n });
+      const w = g.gapWidth({ kind: 'choice', beat: 0, answer: 1, target: 0, base: n });
       expect(w).toBeLessThan(widthOf(n));
       expect(w).toBeGreaterThanOrEqual(Math.max(widthOf(n + 1), widthOf(n - 1)));
     }
     // staying put on a closed choice is a smash
     const still = play(200, { chooseNone: true });
     expect(still.ev.some((e) => e.type === 'smash')).toBe(true);
+  });
+
+  it('a gap stays put when you swipe into it early (Ed: the ramp moved a lane on him)', () => {
+    // One bike (a prime), notes every two beats: a swipe 0.31 s early falls in the window of the empty beat before.
+    for (const seed of [4, 5, 6]) {
+      const g = new Gauntlet({ ...defaultKnobs(), start: 1_000_000_007, density: 'sparse' }, 0, P, seed);
+      const ev: BeatEvent[] = [];
+      let target: Row | null = null;
+      let others: number[] = [];
+      let swiped = -1;
+      for (let t = 0; t < 60 * P; t += 1 / 240) {
+        const k = Math.round(t / P);
+        g.placeUpTo(k + 12);
+        // play the rows perfectly, until one a lane away has been picked to be swiped early
+        if (!target && g.phase === 'play') {
+          const r = g.rows.get(k + 2);
+          if (r && r.kind === 'shift' && !g.rows.has(k + 1) && t >= k * P + 0.02) {
+            target = r;
+            others = [...g.rows.values()].filter((o) => o.beat > r.beat).map((o) => g.gapLeft(o));
+          }
+        }
+        const row = g.rows.get(k);
+        if (row && row !== target && swiped !== k && t >= k * P) {
+          swiped = k;
+          if (row.kind === 'shift' && g.gapLeft(row) !== g.L) ev.push(...g.swipe(g.gapLeft(row) < g.L ? 'left' : 'right', t));
+          else if (row.kind === 'choice') ev.push(...g.swipe(row.answer > 0 ? 'up' : 'down', t));
+        }
+        if (target && swiped !== -2 && t >= g.beatTime(target.beat) - 0.31) {
+          swiped = -2;
+          const gap = g.gapLeft(target);
+          ev.push(...g.swipe(gap < g.L ? 'left' : 'right', t));
+        }
+        ev.push(...g.update(t));
+        if (target && t > g.beatTime(target.beat) + 0.2) break;
+      }
+      expect(target).not.toBeNull();
+      expect(ev.filter((e) => e.type === 'smash')).toHaveLength(0);
+      const after = [...g.rows.values()].filter((o) => o.beat > target!.beat).map((o) => g.gapLeft(o));
+      const m = Math.min(after.length, others.length);
+      expect(m).toBeGreaterThan(2);
+      expect(after.slice(0, m)).toEqual(others.slice(0, m));
+    }
   });
 
   it('a wrong choice costs nothing; a late swipe outside the window earns nothing', () => {
