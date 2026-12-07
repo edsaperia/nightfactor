@@ -8,6 +8,7 @@ import { Hud } from './hud';
 import { attachKeyboard, attachSwipe, IntentQueue } from './input/input';
 import { bikeDetail } from './render/bike';
 import { cityLook } from './render/city';
+import { farMist } from './render/bend';
 import { drift, forceBlend, paletteBlend, setPalette } from './render/colors';
 import { PaletteChooser, PALETTES, paletteById } from './render/palettes';
 import { jumpReview, look, View } from './render/view';
@@ -106,7 +107,9 @@ if (replay) {
   replaying = new Replayer(replay, tuning, state);
   recorder.title = replay.title;
   recorder.holdSteps = replay.holdSteps;
-  const quiet = Math.min(replay.steps - 1, Math.max(replay.steps - 120, replay.title ? replay.holdSteps + 1 : 0));
+  // `&replaylead=8` plays the last 8 s on screen instead of 2, to watch what led up to the pause.
+  const lead = Math.round(60 * (Number(params.get('replaylead')) || 2));
+  const quiet = Math.min(replay.steps - 1, Math.max(replay.steps - lead, replay.title ? replay.holdSteps + 1 : 0));
   while (replaying.done < quiet) recorder.step(replaying.stepOnce().intents);
 }
 const skip = Number(params.get('skip')) || 0;
@@ -685,6 +688,8 @@ requestAnimationFrame(frame);
   tuning,
   look,
   cityLook,
+  /** where roadside things come out of the mist, metres from the camera: x wholly out, y gone (render/bend.ts) */
+  farMist: farMist.value,
   input,
   measureMusic,
   renderEffect,

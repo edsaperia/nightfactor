@@ -93,7 +93,79 @@ function applyNearFade(shader: Shader, m: THREE.Material): void {
 
 /** `customProgramCacheKey` for a marked material: its hook's own key (as three.js uses), told apart from the unmarked. */
 function nearCacheKey(this: THREE.Material): string {
-  return `${this.onBeforeCompile.toString()}|nearFade${softFade(this) ? (this.blending === THREE.AdditiveBlending ? '+' : '~') : ''}${nearReach(this) === 1 ? '' : `x${nearReach(this)}`}`;
+  const near = this.userData.nearFade
+    ? `|nearFade${softFade(this) ? (this.blending === THREE.AdditiveBlending ? '+' : '~') : ''}${nearReach(this) === 1 ? '' : `x${nearReach(this)}`}`
+    : '';
+  return `${this.onBeforeCompile.toString()}${near}${this.userData.farMist ? '|farMist' : ''}`;
+}
+
+/**
+ * The far mist (Ed, 2026-12-07: "overpass popped in"). The street furniture, the footbridges and the other roads
+ * are recycled along the road and come into being a little beyond the fog's far edge, where the fog has painted
+ * them the haze's flat colour; against the sky that is a silhouette, and a glow sprite there adds the haze's colour
+ * outright, so they popped in. Whatever is marked with `fadeFromFarMist` comes out of the mist as the far towers do
+ * (`fadeFromMist` in city.ts): gone beyond `farMist.value.y` metres from the camera (its depth, as the fog
+ * measures), in a fine stipple from the haze's colour between there and `farMist.value.x`, wholly itself nearer.
+ * See-through and glowing things fade smoothly instead (a stipple would bloom). By each pixel's own depth, so a
+ * long thing comes out of the mist along its length. x 0 and y 0: off.
+ */
+export const farMist = { value: new THREE.Vector2(160, 260) };
+/** The haze's colour, which the view keeps up with the palette. */
+export const farMistHaze = { value: new THREE.Color() };
+
+const FAR_VERT_DECL = `varying float vFarDepth;\n`;
+const FAR_FRAG_DECL = `uniform vec2 uFarMist;\nuniform vec3 uFarHaze;\nvarying float vFarDepth;
+float farMistK() { return uFarMist.y <= 0.0 ? 1.0 : 1.0 - smoothstep(uFarMist.x, uFarMist.y, vFarDepth); }\n`;
+/** solid things: the towers' stipple (interleaved gradient noise, as above), so they keep writing depth */
+const FAR_STIPPLE = `
+  if (vFarDepth > uFarMist.x) {
+    float farDither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    float farK = farMistK();
+    if (farK < 0.999 && farK <= farDither) discard;
+  }
+`;
+/** ...coloured from the haze's to their own as they come out, as the towers are */
+const FAR_TINT = `
+  if (vFarDepth > uFarMist.x) { float farT = farMistK(); gl_FragColor.rgb = mix(uFarHaze, gl_FragColor.rgb, farT * farT); }
+`;
+const farSoft = (additive: boolean): string => `
+  if (vFarDepth > uFarMist.x) gl_FragColor${additive ? '.rgb' : '.a'} *= farMistK();
+`;
+
+function applyFarMist(shader: Shader, m: THREE.Material): void {
+  const frag = shader.fragmentShader;
+  const line = 'gl_Position = projectionMatrix * mvPosition;';
+  if (!frag || !shader.vertexShader.includes(line) || shader.vertexShader.includes('vFarDepth')) return;
+  // After the fog (it would paint the haze back over a faded glow), or after the colour space where there is none.
+  const end = frag.includes('#include <fog_fragment>') ? '#include <fog_fragment>' : '#include <colorspace_fragment>';
+  if (!frag.includes(end)) return;
+  const soft = softFade(m);
+  if (!soft && !frag.includes('#include <clipping_planes_fragment>')) return;
+  shader.vertexShader = FAR_VERT_DECL + shader.vertexShader.replace(line, `vFarDepth = -mvPosition.z;\n  ${line}`);
+  let f = FAR_FRAG_DECL + frag;
+  if (soft) f = f.replace(end, `${end}${farSoft(m.blending === THREE.AdditiveBlending)}`);
+  else f = f.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>${FAR_STIPPLE}`).replace(end, `${end}${FAR_TINT}`);
+  shader.fragmentShader = f;
+  shader.uniforms.uFarMist = farMist;
+  shader.uniforms.uFarHaze = farMistHaze;
+}
+
+/** Mark every material under `root` (meshes and sprites) to come out of the far mist. Marking twice does nothing. */
+export function fadeFromFarMist(root: THREE.Object3D): void {
+  root.traverse((o) => {
+    const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+    if (!m) return;
+    if (Array.isArray(m)) m.forEach(markFarMist);
+    else markFarMist(m);
+  });
+}
+
+/** Mark one material to come out of the far mist. */
+export function markFarMist(m: THREE.Material): void {
+  if (m.userData.farMist) return;
+  m.userData.farMist = true;
+  m.customProgramCacheKey = nearCacheKey;
+  m.needsUpdate = true;
 }
 
 /** How many times the near fade's distances a marked material fades over (1 unless marked with a longer reach). */
@@ -128,6 +200,7 @@ export function applyBend(shader: Shader, material?: THREE.Material): void {
     shader.uniforms.uBend = bend;
   }
   if (material?.userData.nearFade) applyNearFade(shader, material);
+  if (material?.userData.farMist) applyFarMist(shader, material);
   const frag = shader.fragmentShader;
   if (frag && frag.includes('#include <colorspace_fragment>') && !frag.includes('isnan(gl_FragColor)')) {
     shader.fragmentShader = frag.replace('#include <colorspace_fragment>', `#include <colorspace_fragment>${SANITISE}`);
