@@ -26,6 +26,6 @@ export default defineConfig(({ mode }) => ({
     outDir: mode === 'single' ? 'dist-single' : mode === 'lab' ? 'dist-lab' : 'dist',
     chunkSizeWarningLimit: 1500,
     // The single-file build is just the game; the site also gets the garage.
-    rollupOptions: mode === 'single' ? {} : mode === 'lab' ? { input: 'music.html' } : { input: ['index.html', 'garage.html'] },
+    rollupOptions: mode === 'single' ? {} : mode === 'lab' ? { input: 'music.html' } : { input: ['index.html', 'garage.html', 'rhythm.html'] },
   },
 }));
