@@ -16,10 +16,11 @@ const { build, serve, harness } = require('./bench.cjs');
 const SIZES = { desktop: { width: 1280, height: 720, scale: 1 }, phone: { width: 390, height: 844, scale: 2 } };
 
 /**
- * Shots are taken as the road comes, when the rules have at least `busy` things (not counting enemy riders) from
- * 30 to 260 m ahead, at least 50 frames apart, up to `count` of them within `frames` frames.
+ * Shots are taken as the road comes, when the rules have at least `busy` things smaller than spires (below 211, not
+ * counting enemy riders) 25 to 140 m ahead, where they read, at least 50 frames apart, up to `count` of them within
+ * `frames` frames. (By place among the primes there are seldom any at these numbers: those scenes take their last frame.)
  */
-const SHOTS = { busy: 5, count: 3, frames: 900 };
+const SHOTS = { busy: 2, count: 1, frames: 500 };
 const SCENES = [];
 for (const [label, n, palette] of [['1e4', 10007, 'ink'], ['1e6', 1000003, 'dusk'], ['1e9', 999999937, 'steel']]) {
   SCENES.push({ name: `log-${label}`, query: `score=${n}&palette=${palette}`, natural: true, stand: [] });
@@ -103,9 +104,9 @@ async function main() {
           }
           s.alive = true;
           window.__bench.step(1);
-          return s.obstacles.filter((o) => o.kind !== 'rider' && o.d > s.dist + 30 && o.d < s.dist + 260).length;
+          return s.obstacles.filter((o) => o.kind !== 'rider' && o.level < 211 && o.d > s.dist + 25 && o.d < s.dist + 140).length;
         });
-        if (busy >= SHOTS.busy && f - lastShot >= 50) {
+        if ((busy >= SHOTS.busy || (f === SHOTS.frames && !taken)) && f - lastShot >= 50) {
           lastShot = f;
           taken++;
           const shot = await client.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: size.width, height: size.height, scale: size.scale } });
@@ -113,7 +114,7 @@ async function main() {
           fs.writeFileSync(file, Buffer.from(shot.data, 'base64'));
           const kinds = await page.evaluate(() => {
             const s = window.battlebike.state;
-            return s.obstacles.filter((o) => o.kind !== 'rider' && o.d > s.dist + 30 && o.d < s.dist + 260).sort((a, b) => a.d - b.d).map((o) => `${o.kind} ${o.level}`).join(', ');
+            return s.obstacles.filter((o) => o.kind !== 'rider' && o.d > s.dist + 30 && o.d < s.dist + 320).sort((a, b) => a.d - b.d).map((o) => `${o.kind} ${o.level}`).join(', ');
           });
           console.log(`${file}: ${kinds}`);
         }
