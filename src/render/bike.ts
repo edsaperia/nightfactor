@@ -1100,6 +1100,16 @@ export function buildBike(spec: BikeSpec): Bike {
   const body_ = new THREE.Group();
   body_.rotation.z = lean;
   upper.add(body_);
+  // (read by the pause screen's sculpted riders, src/render/riderBody.ts: the joints the body is skinned to,
+  // and where the skeleton's landmarks are, in profile space; drawing only, nothing in play reads them)
+  rig.userData.bone = 'pelvis';
+  body_.userData.bone = 'torso';
+  const bodyInfo = {
+    hip: hip.clone(), shoulder: shoulder.clone(), reach, lean, barAt: barAt.clone(), headForward,
+    sections: [] as Section[], arms: [] as { side: number; sh: THREE.Vector3; elbow: THREE.Vector3; hand: THREE.Vector3 }[],
+    legs: [] as { side: number; hp: THREE.Vector3; knee: THREE.Vector3; foot: THREE.Vector3 }[], enclosed,
+  };
+  rig.userData.body = bodyInfo;
   // The jacket hangs like leather on a hunched rider: flared hem, narrow waist, a rounded back that
   // swells over the shoulder blades, sloping shoulders and a neck. (+y here is the rider's back.)
   const ROUND = 2.5;
@@ -1115,26 +1125,31 @@ export function buildBike(spec: BikeSpec): Bike {
     { x: reach + 0.05, y: 0, h: 0.08, w: 0.13 },
     { x: reach + 0.09, y: -0.005, h: 0.07, w: 0.095 },
   ];
-  body_.add(new THREE.Mesh(track(loftGeometry(jacketShape, ROUND, 22)), jacket));
+  bodyInfo.sections = jacketShape.map((sec) => ({ ...sec }));
+  const skin = <T extends THREE.Object3D>(o: T, role = true): T => {
+    o.userData.skin = role;
+    return o;
+  };
+  body_.add(skin(new THREE.Mesh(track(loftGeometry(jacketShape, ROUND, 22)), jacket)));
   // A waistband and a stand-up collar in plain black leather, each a soft ring rather than a block.
-  body_.add(new THREE.Mesh(track(loftGeometry([
+  body_.add(skin(new THREE.Mesh(track(loftGeometry([
     { x: -0.05, y: 0, h: 0.118, w: 0.208 },
     { x: -0.02, y: 0.002, h: 0.127, w: 0.215 },
     { x: 0.02, y: 0.004, h: 0.124, w: 0.203 },
     { x: 0.045, y: 0.005, h: 0.114, w: 0.193 },
-  ], ROUND, 22)), leather));
-  body_.add(new THREE.Mesh(track(loftGeometry([
+  ], ROUND, 22)), leather)));
+  body_.add(skin(new THREE.Mesh(track(loftGeometry([
     { x: reach + 0.045, y: 0, h: 0.086, w: 0.125 },
     { x: reach + 0.08, y: -0.002, h: 0.094, w: 0.122 },
     { x: reach + 0.135, y: -0.012, h: 0.092, w: 0.112 },
     { x: reach + 0.15, y: -0.014, h: 0.08, w: 0.1 },
-  ], 2.2, 18)), leather));
+  ], 2.2, 18)), leather)));
   for (const side of [-1, 1]) {
     // Shoulders: the jacket bunches into a rounded cap where the sleeve is set in.
     const cap = new THREE.Mesh(track(new THREE.SphereGeometry(0.1, 14, 10)), jacket);
     cap.scale.set(1.25, 0.95, 1.05);
     cap.position.set(reach * 0.9, 0.02, side * 0.275);
-    body_.add(cap);
+    body_.add(skin(cap));
   }
   // The riders evolve with their machines: armoured shoulders on the exo-bikes (dark glass on the phase
   // bikes), seams of light down the suit from the hover bikes up, and on the starships an aura round the
@@ -1213,12 +1228,14 @@ export function buildBike(spec: BikeSpec): Bike {
   }));
   addRemap(backMat, jacketRemap);
   const back = new THREE.Mesh(backGeo, backMat);
+  back.userData.detail = 'number';
   back.visible = false;
   back.renderOrder = 2;
   body_.add(back);
   const headAt = v(shoulder.x + headForward, shoulder.y + 0.17, 0);
   // The head turns on the neck.
   const neck = new THREE.Group();
+  neck.userData.bone = 'neck';
   neck.position.copy(shoulder).sub(hip);
   upper.add(neck);
   // --- The head: a helmet of some kind, or a bare head with a punk haircut, decided by a seed. A rider
@@ -1353,7 +1370,7 @@ export function buildBike(spec: BikeSpec): Bike {
   let openFace = false;
   if (bare) {
     const skin = std(pick(hr, SKIN), 0, 0.65);
-    onHead(ball(HEAD_RADIUS, skin, ...HEAD_STRETCH));
+    onHead(ball(HEAD_RADIUS, skin, ...HEAD_STRETCH)).userData.detail = 'skin';
     for (const side of [-1, 1]) onHead(ball(0.03, skin, 0.6, 1, 0.5), -0.01, -0.01, side * R * 0.9);
     // This draw once chose a goggle strap; it is still made, so each seed keeps the haircut it had. The face gear is below.
     chance(hr, 0.6);
@@ -1419,7 +1436,7 @@ export function buildBike(spec: BikeSpec): Bike {
       goggleStrap();
     } else if (style === 'open') {
       // An open-face helmet: the face under it wears face gear too (no visible eyes or mouths).
-      onHead(ball(HEAD_RADIUS * 0.9, std(pick(hr, SKIN), 0, 0.65), ...HEAD_STRETCH), 0.03, -0.03, 0);
+      onHead(ball(HEAD_RADIUS * 0.9, std(pick(hr, SKIN), 0, 0.65), ...HEAD_STRETCH), 0.03, -0.03, 0).userData.detail = 'skin';
       openFace = true;
     } else visor(chance(hr, 0.3) ? tinted(glow(pick(hr, PUNK), 0.5), painted) : std(0x05060a, 0.9, 0.1));
     if (style === 'striped' || chance(hr, 0.25)) {
@@ -1472,7 +1489,7 @@ export function buildBike(spec: BikeSpec): Bike {
     m.position.copy(a).add(b).multiplyScalar(0.5);
     m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
     parent.add(m);
-    return m;
+    return skin(m);
   };
   const arms: THREE.Group[] = [];
   /** where each arm points when its fist is in the air, and when both are up and out (a no-hander) */
@@ -1488,6 +1505,8 @@ export function buildBike(spec: BikeSpec): Bike {
     const hand = v(barAt.x, barAt.y, side * (barHalf - 0.04));
     const elbow = v((sh.x + hand.x) / 2, (sh.y + hand.y) / 2 - 0.07, side * (barHalf + 0.03));
     const arm = new THREE.Group();
+    arm.userData.bone = side < 0 ? 'armL' : 'armR';
+    bodyInfo.arms.push({ side, sh: sh.clone(), elbow: elbow.clone(), hand: hand.clone() });
     arm.position.copy(sh).sub(hip);
     upper.add(arm);
     arms.push(arm);
@@ -1497,7 +1516,7 @@ export function buildBike(spec: BikeSpec): Bike {
     sleeve(rel(elbow), rel(hand), 0.064, 0.048, arm);
     const joint = new THREE.Mesh(track(new THREE.SphereGeometry(0.067, 10, 8)), jacket);
     joint.position.copy(rel(elbow));
-    arm.add(joint);
+    arm.add(skin(joint));
     const cuffAt = rel(hand).lerp(rel(elbow), 0.16);
     sleeve(cuffAt, rel(hand).lerp(rel(elbow), 0.06), 0.056, 0.054, arm, leather);
     // A stripe down the outside of each sleeve, and a glove.
@@ -1512,6 +1531,7 @@ export function buildBike(spec: BikeSpec): Bike {
     const glove = new THREE.Mesh(track(new THREE.SphereGeometry(0.058, 8, 6)), leather);
     glove.position.copy(rel(hand));
     glove.userData.detail = 'glove';
+    skin(glove);
     arm.add(glove);
     const toHand = rel(hand).normalize();
     fistTurn.push(new THREE.Quaternion().setFromUnitVectors(toHand, v(0.25, 1, side * 0.3).normalize()));
@@ -1534,8 +1554,10 @@ export function buildBike(spec: BikeSpec): Bike {
     const knee = v((hp.x + footAt.x) / 2 + 0.14, Math.max(hp.y, footAt.y) + 0.12, side * (halfW + 0.07));
     const leg = add(new THREE.Group(), rig);
     leg.position.copy(hp).sub(barAt);
-    rod(v(0, 0, 0), knee.clone().sub(hp), 0.075, leather, 6, leg);
-    rod(knee.clone().sub(hp), footAt.clone().sub(hp), 0.06, leather, 6, leg);
+    leg.userData.bone = side < 0 ? 'legL' : 'legR';
+    bodyInfo.legs.push({ side, hp: hp.clone(), knee: knee.clone(), foot: footAt.clone() });
+    skin(rod(v(0, 0, 0), knee.clone().sub(hp), 0.075, leather, 6, leg));
+    skin(rod(knee.clone().sub(hp), footAt.clone().sub(hp), 0.06, leather, 6, leg));
     if (spec.style === 'exo') {
       const pad = box(plate, knee.x - hp.x + 0.03, knee.y - hp.y + 0.02, knee.z - hp.z, 0.12, 0.14, 0.12, leg);
       pad.rotation.z = -0.4;

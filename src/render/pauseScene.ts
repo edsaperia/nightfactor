@@ -108,6 +108,8 @@ interface Entry {
   prime: number;
   /** the head's seed: from the prime and the rider's place, so the same peak always poses the same faces */
   seed: number;
+  /** how many ride in its formation (a small formation is seen bigger: its riders are sculpted finer) */
+  count: number;
   bike: Bike | null;
   job: Generator<boolean | void, DetailStats> | null;
   /** the next step is a long one (building the bike, or a merge): only with time to spare */
@@ -141,8 +143,20 @@ const IDLE_NEEDED = 12;
 const STARVED = 2;
 
 /** The formation's riders for a peak, with their keys in the cache. */
-function wanted(peak: number): { key: string; prime: number; seed: number }[] {
-  return poseFormation(peak, 99).map((r, i) => ({ key: `${r.prime}/${i}`, prime: r.prime, seed: r.prime * 7919 + i * 104729 }));
+function wanted(peak: number): Want[] {
+  const riders = poseFormation(peak, 99);
+  return riders.map((r, i) => ({ key: `${r.prime}/${i}`, prime: r.prime, seed: r.prime * 7919 + i * 104729, count: riders.length }));
+}
+type Want = { key: string; prime: number; seed: number; count: number };
+
+/**
+ * The sculpted riders' grids for a formation of `count` riders (metres; src/render/riderBody.ts): finer
+ * when they are seen bigger, coarser when there are many on the screen at once.
+ */
+export function sculptCells(count: number): { bodyCell: number; gloveCell: number; bootCell: number } {
+  if (count <= 2) return { bodyCell: 0.012, gloveCell: 0.0056, bootCell: 0.0095 };
+  if (count <= 5) return { bodyCell: 0.014, gloveCell: 0.0066, bootCell: 0.011 };
+  return { bodyCell: 0.017, gloveCell: 0.008, bootCell: 0.013 };
 }
 
 /** A soft round glow, for headlights seen far off through the dark. */
@@ -217,7 +231,7 @@ export class PauseScene {
   private headlights: THREE.Sprite[] = [];
   private glowTex: THREE.Texture | null = null;
   /** what the background building has done: per rider, ms and steps (for the build log, `?perf`) */
-  readonly buildLog: { key: string; ms: number; steps: number; bikeMs: number; worstStep: number; trisBefore: number; trisAfter: number; energy: boolean }[] = [];
+  readonly buildLog: { key: string; ms: number; steps: number; bikeMs: number; worstStep: number; trisBefore: number; trisAfter: number; energy: boolean; bodyTris: number; bodyParts?: { body: number; gloves: number; boots: number } }[] = [];
 
   constructor(private canvas: HTMLCanvasElement) {
     this.scene.add(this.hemi, this.key, this.key.target, this.rimL, this.rimR, this.sweep);
@@ -251,7 +265,7 @@ export class PauseScene {
           o.castShadow = true;
           o.receiveShadow = true;
         });
-        e.job = detailBike(e.bike);
+        e.job = detailBike(e.bike, sculptCells(e.count));
       } else if (e.job) {
         const r = e.job.next();
         if (r.done) {
@@ -269,7 +283,7 @@ export class PauseScene {
       this.buildLog.push({
         key: e.key, ms: Math.round(e.ms * 10) / 10, steps: e.steps, bikeMs: Math.round((this.bikeMs.get(e.key) ?? 0) * 10) / 10,
         worstStep: Math.round(Math.max(ms, this.worst.get(e.key) ?? 0) * 10) / 10,
-        trisBefore: e.stats.trisBefore, trisAfter: e.stats.trisAfter, energy: e.stats.energy,
+        trisBefore: e.stats.trisBefore, trisAfter: e.stats.trisAfter, energy: e.stats.energy, bodyTris: e.stats.bodyTris, bodyParts: e.stats.bodyParts,
       });
       if (this.buildLog.length > 40) this.buildLog.shift();
     } else if (e.steps > 1) this.worst.set(e.key, Math.max(ms, this.worst.get(e.key) ?? 0));
@@ -281,7 +295,7 @@ export class PauseScene {
   /** the slowest step of each phase of the detail pass so far (ms), for the build log */
   readonly phaseWorst: Record<string, number> = {};
 
-  private entry(w: { key: string; prime: number; seed: number }): Entry {
+  private entry(w: Want): Entry {
     let e = this.cache.get(w.key);
     if (!e) {
       e = { ...w, bike: null, job: null, heavy: true, stats: null, ms: 0, steps: 0, used: 0, adopted: false };
