@@ -487,10 +487,10 @@ function frame(now: number): void {
       if (e.type === 'smash') {
         // A beat of stillness, then the wreckage flies in slow motion, scaled by the size of what was
         // smashed (Ed, 2026-12-06): almost nothing for a cone (a 2), the full beat from about 37 up.
-        // A piece of a smash wall counts as a big smash (Ed, 2026-12-07): the wall is one barricade
-        // across the road, not a row of cones, so it gets the same full beat as any big obstacle.
+        // A piece of a smash wall scales by its own prime like anything else, so smashing parts of a wall
+        // pauses according to the largest part smashed (Ed, 2026-12-07, question 465).
         const inWall = e.obstacle.wall !== undefined;
-        const k = inWall ? 1 : smashScale(e.obstacle.level);
+        const k = smashScale(e.obstacle.level);
         freeze = Math.max(freeze, 0.006 + 0.124 * k ** 1.5);
         slow(0.04 + 0.6 * k, 0.3 + 0.6 * (1 - k));
         // A big smash holds still a moment longer (the camera director's hit-stop), never twice in half a second.
@@ -504,10 +504,14 @@ function frame(now: number): void {
       } else if (e.type === 'wallCleared') {
         // A whole smash wall down: hold still longer than any single smash, then a long slow-motion beat.
         // It comes in the same step as the bikes' own smashes, so the stillness is one beat, not two.
+        // Scaled by the largest part smashed in bringing it down (Ed, 2026-12-07, question 465): a wall of 2s
+        // barely pauses; a mixed wall's big pieces give the full beat.
+        let kw = smashScale(e.prime);
+        for (const o of events) if (o.type === 'smash' && o.obstacle.wall === e.wall.id) kw = Math.max(kw, smashScale(o.obstacle.level));
         const amount = Math.min(1, Math.max(0, cinematic.amount));
-        freeze = Math.max(freeze, 0.08) + amount * cinematic.wallStop;
+        freeze = Math.max(freeze, 0.08 * kw) + amount * cinematic.wallStop * kw;
         lastBigStop = now;
-        slow(0.55, 0.28);
+        slow(0.04 + 0.51 * kw, 0.3 + 0.6 * (1 - kw) - 0.02 * kw);
       } else if (e.type === 'hit') {
         freeze = Math.max(freeze, 0.12);
         slow(0.7, 0.22);
