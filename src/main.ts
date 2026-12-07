@@ -270,6 +270,8 @@ const hud = new Hud(
   },
   () => togglePause(),
 );
+// The score's glow at your peak beats with the music heard (src/hud.ts, peakEffect).
+hud.beat = audio;
 // Sound can only begin from a finished tap, a click or a key press (a finger
 // merely touching down does not count on iPhones), so listen for all of them.
 for (const type of ['pointerup', 'touchend', 'click', 'keydown'] as const) {

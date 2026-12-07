@@ -37,6 +37,24 @@
       #score b { font-size: 37px; line-height: 1.05; white-space: nowrap; color: rgb(var(--accent-rgb, 255, 255, 255)); }
       #score .now { display: inline-block; transition: transform 0.18s ease-out; transform-origin: left bottom; }
       #score .now.pulse { transform: scale(1.25); transition: none; }
+      /* At your peak (Ed, 2026-12-07): while the number you are on is your score, above 20, the score's digits
+         cycle slowly through the logo's neon (cyan, pink, gold) and glow on each beat of the music. Two copies
+         of the digits over the score: the neon, faded in and out by src/hud.ts, and behind it a soft halo
+         whose strength src/hud.ts beats in time with the music (both by opacity, so nothing is laid out again). */
+      #score .now { position: relative; }
+      #score .pfx { position: absolute; left: 0; top: 0; display: none; pointer-events: none; animation: peak-neon 10s linear infinite; }
+      #score.peakfx .pfx { display: block; }
+      #score .pfx > span { position: absolute; left: 0; top: 0; opacity: 0; }
+      /* the neon itself, with a thin dark edge so the pale gold still reads over a bright sky */
+      #score .pfx .neon { color: currentColor; text-shadow: 0 0 1px rgba(0, 0, 0, 0.9), 0 0 3px rgba(0, 0, 0, 0.55), 0 0 9px currentColor; }
+      /* the beat: a white-hot core and a wide halo in the colour of the moment */
+      #score .pfx .glow { -webkit-text-fill-color: rgba(255, 255, 255, 0.5); text-shadow: 0 0 6px currentColor, 0 0 16px currentColor, 0 0 30px currentColor; }
+      @keyframes peak-neon {
+        0%, 100% { color: #01cdfe; }
+        33.3% { color: #ff71ce; }
+        66.6% { color: #fffb96; }
+      }
+      #hud.titled #score .pfx, #hud.paused #score .pfx { visibility: hidden; }
       /* The dial (src/dial.ts): top centre (Ed, 2026-12-06). A half ring of ticks and the number you are on,
          with no background of its own. src/hud.ts places it across the screen (centred, or slid left for a
          long number, eased here) and glows it when the number changes. It stays below a notch and below the
@@ -539,7 +557,7 @@
     <div id="letterbox" style="display: none"><i></i><i></i></div>
     <div id="hud" class="titled">
       <div id="flash"></div>
-      <div id="score" class="readout">Score<b><span class="now">2</span></b></div>
+      <div id="score" class="readout">Score<b><span class="now"><span class="n">2</span><span class="pfx" aria-hidden="true"><span class="glow">2</span><span class="neon">2</span></span></span></b></div>
       <div id="dial" aria-hidden="true"><canvas width="1" height="1"></canvas></div>
       <button id="mute" type="button" aria-label="Sound on or off">&#9835;</button>
       <button id="pause" type="button" aria-label="Pause or resume"></button>

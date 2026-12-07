@@ -359,6 +359,29 @@ export class Music {
     return { bpm: this.bpm, gear: this.gear, rising: false, hyper: 'off' };
   }
 
+  /**
+   * Where in its beat the music is at `time` on the context's clock: 0 on the beat, rising to 1 just
+   * before the next; -1 when no bar laid covers `time`. Read-only and allocation-free, for the HUD's
+   * beat (the score's glow at your peak).
+   */
+  beatAt(time: number): number {
+    for (let i = this.laid.length - 1; i >= 0; i--) {
+      const plan = this.laid[i].plan;
+      if (plan.beats[0] > time) continue;
+      if (time >= plan.end) return -1;
+      let beat = 0;
+      while (beat < 3 && plan.beats[beat + 1] <= time) beat++;
+      const next = beat < 3 ? plan.beats[beat + 1] : plan.end;
+      return (time - plan.beats[beat]) / Math.max(1e-6, next - plan.beats[beat]);
+    }
+    return -1;
+  }
+
+  /** The beats laid in the last few bars, on the context's clock (for checks: ?peakfx=log). */
+  recentBeats(): number[] {
+    return this.laid.flatMap((b) => b.plan.beats);
+  }
+
   /** The tempo a gear aims for at the speed now. */
   targetFor(gear: Gear): number {
     if (gear === 'synth' && !this.tempoFollowsSpeed) return BASE_BPM;
