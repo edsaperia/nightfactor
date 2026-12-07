@@ -831,6 +831,17 @@ export class Hyperspace {
       any ||= Math.abs(this.bowTable[i]) > 1e-6 || Math.abs(angle) > 1e-4 || Math.abs(rx) > 1e-3 || Math.abs(ry) > 1e-3;
       this.shapeTable[i].set(angle, p.lift(d), rx, ry);
     }
+    // The centre line across: the road's middle at each entry, smoothed (a fork or a merge moves it over a few entries).
+    const raw = Array.from({ length: TWIST_SAMPLES }, (_, i) => {
+      const seg = segmentAt(p.road, dist + TWIST_FROM + TWIST_STEP * i);
+      return p.laneToX((seg.left + seg.right) / 2);
+    });
+    for (let i = 0; i < TWIST_SAMPLES; i++) {
+      let sum = 0;
+      let n = 0;
+      for (let j = Math.max(0, i - 2); j <= Math.min(TWIST_SAMPLES - 1, i + 2); j++, n++) sum += raw[j];
+      this.axisTable[i] = sum / n;
+    }
     this.twisting = any;
   }
 
@@ -843,14 +854,19 @@ export class Hyperspace {
   private readonly twistOut = new THREE.Vector4();
   /** The strip's bow across at a distance ahead (as twistAt). */
   bowAt(ahead: number): number {
-    const f = Math.max(0, Math.min(TWIST_SAMPLES - 1.001, (ahead - TWIST_FROM) / TWIST_STEP));
-    const i = Math.floor(f);
-    return this.bowTable[i] + (this.bowTable[i + 1] - this.bowTable[i]) * (f - i);
+    return lerpTable(this.bowTable, ahead);
+  }
+
+  /** Where the strip's centre line is across at a distance ahead (as twistAt). */
+  axisAt(ahead: number): number {
+    return lerpTable(this.axisTable, ahead);
   }
   /** the strip's shape, every TWIST_STEP metres from TWIST_FROM ahead: (angle, its centre line's height, across, up) */
   readonly shapeTable = Array.from({ length: TWIST_SAMPLES }, () => new THREE.Vector4());
   /** the strip's bow across its width at each entry (a U above 0, a ^ below) */
   readonly bowTable = new Array<number>(TWIST_SAMPLES).fill(0);
+  /** where the strip's centre line is across at each entry: the road's own middle there, smoothed over about 50 m either way */
+  readonly axisTable = new Array<number>(TWIST_SAMPLES).fill(0);
   /** the far scenery (the vortex and the stars), turned against the camera's roll in the twist */
   readonly far = new THREE.Group();
 
@@ -879,6 +895,13 @@ export class Hyperspace {
     this.vortex.position.set(bend.value.x * k + this.zz[0] * 90, bend.value.y * k + 30 + this.zz[1] * 90, -AHEAD);
     this.vortexGlow = 0.75 + 0.25 * deep;
   }
+}
+
+/** A table's value at a distance ahead, between its entries (every TWIST_STEP metres from TWIST_FROM). */
+function lerpTable(table: readonly number[], ahead: number): number {
+  const f = Math.max(0, Math.min(TWIST_SAMPLES - 1.001, (ahead - TWIST_FROM) / TWIST_STEP));
+  const i = Math.floor(f);
+  return table[i] + (table[i + 1] - table[i]) * (f - i);
 }
 
 /** The stretch of road at d (as roadAt in the rules, over a road view's stretches). */
