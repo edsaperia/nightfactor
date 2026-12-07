@@ -528,9 +528,9 @@ function frame(now: number): void {
   pt = perfSlow(pt, 'rules and events');
   hud.update(state, mode === 'play');
   audio.update(state, tuning);
-  // The hyperspace music (Ed's Berlin-school sequencer; GameAudio.setHyperspace, from the music-hyperspace branch): in
-  // as the city starts to sink ahead, out on riding back into the city or at a wipeout. Called only once it exists.
-  (audio as unknown as { setHyperspace?: (on: boolean) => void }).setHyperspace?.(view.hyperspace.musicOn(state.dist));
+  // The hyperspace music (Ed's Berlin-school sequencer, PR #113): in as the city starts to sink ahead, out on riding back
+  // into the city or at a wipeout; it goes over two bars at the same tempo.
+  audio.setHyperspace(view.hyperspace.musicOn(state.dist));
   perfSlow(pt, 'HUD and sound');
   // The palette drifts with play (a pinned palette stays put).
   drift.advance(gameDt, palettePinned ? 0 : look.paletteDrift, look.paletteStep);
