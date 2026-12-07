@@ -5,6 +5,7 @@
  *
  *   npm run zfight -- [--dist DIR] [--out DIR] [--only NAME,NAME] [--size desktop|phone|both] [--quick]
  *                     [--ulps 2] [--min 4] [--no-intra] [--list] [--report-only]
+ *   npm run zfight -- --replay "CODE" [--lead 8] [--quality 0] [--at 120,240]   (a player's run)
  *
  * For each sample (a place in a run: a fork, a merge, a ramp, a bridge, a wall, the pause scene...), it rides
  * there drawn tiny, settles at full size, saves the frame as drawn, then draws the scene again as an
@@ -95,6 +96,10 @@ function args() {
     else if (k === '--quick') o.quick = true;
     else if (k === '--list') o.list = true;
     else if (k === '--report-only') o.reportOnly = true;
+    else if (k === '--replay') o.replay = v().trim().replace(/\s+/g, '-');
+    else if (k === '--lead') o.lead = Number(v());
+    else if (k === '--quality') o.quality = Number(v());
+    else if (k === '--at') o.at = v().split(',').map(Number);
     else throw new Error(`unknown option ${k}`);
   }
   return o;
@@ -501,7 +506,11 @@ const log = (m) => { if (process.env.ZF_VERBOSE) console.log(`  [${((Date.now() 
 
 async function main() {
   const o = args();
-  let samples = SAMPLES;
+  // A replayed run (a player's replay code): its last `--lead` seconds on screen, shots at `--at` frames into them,
+  // at the player's quality (`--quality`), the palette as the run had it.
+  let samples = o.replay
+    ? [{ name: 'replay', raw: true, query: `replay=${o.replay}&replaylead=${o.lead ?? 8}&quality=${o.quality ?? 3}`, at: o.at ?? [120, 240, 360, 470] }]
+    : SAMPLES;
   if (o.only) samples = samples.filter((s) => o.only.some((n) => s.name === n || s.name.startsWith(n)));
   if (o.list) { for (const s of samples) console.log(`${s.name}\t${s.query}\t${s.seek ?? s.at.join(',')}`); return; }
   if (o.reportOnly) {
@@ -533,7 +542,7 @@ async function main() {
       const full = () => page.setViewportSize({ width: size.width, height: size.height });
       const load = async (skip) => {
         const q = skip === undefined ? sample.query : `${sample.query.replace(/(^|&)skip=\d+/, '')}&skip=${skip}`;
-        await page.goto(`http://127.0.0.1:${port}/index.html?quality=3&palette=ink&${q}`);
+        await page.goto(`http://127.0.0.1:${port}/index.html?${sample.raw ? q : `quality=3&palette=ink&${q}`}`);
         await ready(page);
         await page.evaluate(() => document.fonts.ready);
         await page.evaluate(`window.__zfSeek = ${seekAt.toString()}; window.__zfPlan = ${planAt.toString()}`);
