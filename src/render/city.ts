@@ -1,6 +1,10 @@
 /**
  * The city beside the road: three layers of towers (a near row that rises out
  * of the top of the frame, a hazy middle row behind it, and the far skyline).
+ * Far off, each tower stands at its full height from the start and comes out of
+ * the mist: it dissolves in, in a fine stipple, from the haze's colour to its
+ * own look (`cityLook.fade`, and `?cityfade=0` for the old towers growing out of
+ * the ground).
  *
  * Each tower is put together from a small library of shapes (set-back towers,
  * tapering spires, twin towers joined by sky-bridges, stacked offset modules,
@@ -18,7 +22,7 @@
  */
 import * as THREE from 'three';
 import { makeRng, pick, rand, range, chance, int, type Rng } from '../sim/rng';
-import { applyBend } from './bend';
+import { applyBend, withBend } from './bend';
 import { skyLight } from './skyLight';
 import type { SignSet } from './signs';
 import { basePalette, hexNum, live, paletteMoved, quietly } from './colors';
@@ -36,7 +40,22 @@ const TEX_PX = 8;
  * blur: how much the nearest faces smear as they rush past (0 = never).
  * detail: the fine detail on near faces, mullions, seams, bands and ledges (0 = none).
  */
-export const cityLook = { blur: 1, detail: 1 };
+export const cityLook = {
+  blur: 1,
+  detail: 1,
+  /**
+   * fade: metres over which a far tower comes out of the mist, from nothing (where its layer comes into
+   * view) to its full look. Its colour starts as the haze's and its lights come up last. 0 = the old towers
+   * growing up out of the ground over each layer's `rise` instead (`?cityfade=0`, for comparison).
+   */
+  fade: 180,
+};
+
+/**
+ * Shared by every layer: 1 while towers grow out of the ground as they used to (`cityLook.fade` 0), 0 while
+ * they fade in from the mist.
+ */
+const growOld = { value: 0 };
 
 /** Shared by every layer: how far the near faces are smeared this frame (speed times `cityLook.blur`). */
 const blurNow = { value: 0 };
@@ -48,6 +67,28 @@ const blurNow = { value: 0 };
  */
 const NO_RIVER = new THREE.Vector4(1e6, 1e6 + 10, 1e6 + 20, 1e6 + 30);
 const riverOpen = { value: NO_RIVER.clone() };
+
+/** A fine, even stipple that does not crawl as a thing moves (interleaved gradient noise, as the near fade in bend.ts). */
+const MIST_DITHER = 'fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))';
+
+/**
+ * Make a material come out of the mist as the towers do: `fade` 0 is wholly in it (nothing drawn), 1 wholly out
+ * (drawn as usual); between, a stipple of it in a colour from the haze's to its own. For a single thing far off
+ * that used to grow out of the ground (the river bridges, rivers.ts). Keeps the bend; no extra draw call.
+ */
+export function fadeFromMist(mat: THREE.Material, fade: { value: number }): void {
+  const haze = { value: live.haze.color };
+  mat.onBeforeCompile = withBend((shader: THREE.WebGLProgramParametersWithUniforms) => {
+    Object.assign(shader.uniforms, { uMistFade: fade, uMistHaze: haze });
+    shader.fragmentShader = shader.fragmentShader
+      .replace('void main() {', 'uniform float uMistFade;\nuniform vec3 uMistHaze;\nvoid main() {')
+      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+        if (uMistFade < 0.999 && uMistFade <= ${MIST_DITHER}) discard;`)
+      .replace('#include <fog_fragment>', `#include <fog_fragment>
+        if (uMistFade < 0.999) gl_FragColor.rgb = mix(uMistHaze, gl_FragColor.rgb, uMistFade * uMistFade);`);
+  });
+  mat.needsUpdate = true;
+}
 
 /** The city's own seed: the same city every run. */
 const CITY_SEED = 99;
@@ -316,7 +357,10 @@ interface LayerSpec {
   count: number;
   /** how far behind the camera a slot goes before it wraps to the far end */
   behind: number;
-  /** towers rise out of the ground between these distances ahead, so none pops in */
+  /**
+   * the old way in (`cityLook.fade` 0): towers rise out of the ground between these distances ahead. The
+   * far end is also where a tower starts to come out of the mist now.
+   */
   rise: [number, number];
   fog: boolean;
   /** fine detail on faces near the camera (only the near row is close enough to need it) */
@@ -356,6 +400,10 @@ class Layer {
     uCityBehind: { value: 0 },
     uCityLift: { value: 0 },
     uCityRise: { value: new THREE.Vector2() },
+    /** where this layer's towers are wholly out of the mist, and where they are wholly in it (metres ahead) */
+    uCityFade: { value: new THREE.Vector2() },
+    uCityGrowOld: growOld,
+    uCityHaze: { value: live.haze.color },
     uCityDetail: { value: 0 },
     uCityBlur: blurNow,
     uCityScale: { value: new THREE.Vector2(1, 1) },
@@ -380,8 +428,28 @@ class Layer {
     return this.spec.behind - ((((slot - dist) % span) + span) % span);
   }
 
+  /** where a tower is wholly in the mist: the far end of the old rise, kept inside the slot's wrap so none pops */
+  private get mistEdge(): number {
+    return Math.min(this.spec.rise[1], this.spec.spacing * this.spec.count - this.spec.behind - 10);
+  }
+
+  /** Set where this layer's towers come out of the mist, from `cityLook.fade`. */
+  setFade(band: number): void {
+    const edge = this.mistEdge;
+    this.uniforms.uCityFade.value.set(edge - Math.max(1, band), edge);
+  }
+
+  /** How tall a tower at z stands (the shader's sum): 1 unless towers grow out of the ground the old way. */
   grow(z: number): number {
+    if (growOld.value < 0.5) return 1;
     return 1 - THREE.MathUtils.smoothstep(-z, this.spec.rise[0], this.spec.rise[1]);
+  }
+
+  /** How far a tower at z is out of the mist (the shader's sum): 0 wholly in it, 1 wholly out. */
+  fade(z: number): number {
+    if (growOld.value > 0.5) return 1;
+    const f = this.uniforms.uCityFade.value;
+    return 1 - THREE.MathUtils.smoothstep(-z, f.x, f.y);
   }
 
   /** Make a material slide this layer's towers along the road (and follow the live palette; `cells`: a facade's window colours). */
@@ -411,10 +479,13 @@ class Layer {
           uniform float uCityBehind;
           uniform float uCityLift;
           uniform vec2 uCityRise;
+          uniform vec2 uCityFade;
+          uniform float uCityGrowOld;
           uniform vec2 uCityScale;
           varying vec2 vCityCell;
           varying float vCityDepth;
           varying vec3 vCityView;
+          varying float vCityFade;
           ${CITY_RIVER_GLSL}
           void main() {
             vCityCell = uv * uCityScale * vec2(${TEX_COLS.toFixed(1)}, ${TEX_ROWS.toFixed(1)});`,
@@ -425,7 +496,10 @@ class Layer {
           {
             // Slide the tower's slot along the road and wrap it round, as wrapZ (uneven.ts) does for single meshes.
             float cityZ = uCityBehind - mod(aSlot - uCityDist, uCitySpan);
-            float grow = 1.0 - smoothstep(uCityRise.x, uCityRise.y, -cityZ);
+            // Far off a tower stands at its full height and comes out of the mist (the fragment shader), the same
+            // for the whole tower, so no line moves up or along it. The old way it grew out of the ground instead.
+            float grow = mix(1.0, 1.0 - smoothstep(uCityRise.x, uCityRise.y, -cityZ), uCityGrowOld);
+            vCityFade = mix(1.0 - smoothstep(uCityFade.x, uCityFade.y, -cityZ), 1.0, uCityGrowOld);
             // Towers near a river crossing stand lower or are gone, each by its own share (rivers.ts); 1 with none in view.
             grow *= riverTowerScale(-cityZ, aSlot, position.x);
             transformed.y = transformed.y * max(grow, 0.001) + uCityLift;
@@ -442,6 +516,8 @@ class Layer {
           varying vec2 vCityCell;
           varying float vCityDepth;
           varying vec3 vCityView;
+          varying float vCityFade;
+          uniform vec3 uCityHaze;
           float cityHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
           uniform float uCityLive;
           uniform float uHasCells;
@@ -460,7 +536,12 @@ class Layer {
             return t;
           }
           #endif
-          void main() {`,
+          void main() {
+            // Out of the mist: a fine stipple (interleaved gradient noise, as the near fade in bend.ts), so a tower
+            // half out of it shows the sky through it and never stands as a hard silhouette against it.
+            if (vCityFade < 0.999) {
+              if (vCityFade <= ${MIST_DITHER}) discard;
+            }`,
         )
         .replace(
           '#include <map_fragment>',
@@ -528,6 +609,12 @@ class Layer {
             outgoingLight += uSkyRim.rgb * uSkyRim.a * (graze * high * 0.16 + roof * 0.22);
           }
           #include <opaque_fragment>`,
+        )
+        .replace(
+          '#include <fog_fragment>',
+          `#include <fog_fragment>
+          // And its colour comes from the haze's: the walls first, the lit windows and neon last.
+          if (vCityFade < 0.999) gl_FragColor.rgb = mix(uCityHaze, gl_FragColor.rgb, vCityFade * vCityFade);`,
         );
     };
     return mat;
@@ -538,13 +625,15 @@ class Layer {
     // Kept small on the CPU, so the shader's sum stays exact on long runs.
     this.uniforms.uCityDist.value = ((dist % span) + span) % span;
     this.uniforms.uCityLift.value = -here;
+    // Signs and screens on a tower show once it is wholly out of the mist (by then, with the usual band, the fog
+    // has them in the haze's colour too, so they come in unseen), and stand lower with it by a river.
     for (const a of this.attachments) {
       const z = this.slotZ(a.slot, dist);
       let g = this.grow(z);
       if (river) g *= towerScale(openFromStops(-z, river), towerHash(a.slot, a.mesh.position.x));
       a.mesh.position.z = z + a.z;
       a.mesh.position.y = a.y * g - here;
-      a.mesh.visible = g > 0.98;
+      a.mesh.visible = g > 0.98 && this.fade(z) > 0.98;
     }
   }
 }
@@ -1223,8 +1312,10 @@ export class City {
     cityPalette.uCityLive.value = paletteMoved() ? 1 : 0;
     if (river) riverOpen.value.set(river[0], river[1], river[2], river[3]);
     else riverOpen.value.copy(NO_RIVER);
+    growOld.value = cityLook.fade > 0 ? 0 : 1;
     for (const layer of this.layers) {
       layer.setDetail(cityLook.detail);
+      layer.setFade(cityLook.fade);
       layer.update(dist, here, river);
     }
     const blink = 0.35 + 0.65 * Math.max(0, Math.sin(dist * 0.02 + performance.now() * 0.004));
