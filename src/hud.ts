@@ -80,9 +80,14 @@ export class Hud {
       target.addEventListener('pointerdown', (e) => e.stopPropagation());
       target.addEventListener('click', () => onPause());
     }
-    // The debug text can be selected to copy it: a click that ends a selection does not resume.
-    this.pausedCard.querySelector('.debug')!.addEventListener('click', (e) => {
-      if (String(window.getSelection?.() ?? '').length > 0) e.stopPropagation();
+    // The debug button copies the debug text; the tap neither resumes nor reaches the game.
+    const copy = this.pausedCard.querySelector<HTMLButtonElement>('.copydebug')!;
+    copy.addEventListener('pointerdown', (e) => e.stopPropagation());
+    copy.addEventListener('click', (e) => {
+      e.stopPropagation();
+      // Space and Esc must still resume, not press the button again.
+      copy.blur();
+      this.copyDebug(copy);
     });
     // Touch screens have no Esc key: tell them to tap.
     const touch = window.matchMedia?.('(pointer: coarse)').matches;
@@ -135,12 +140,36 @@ export class Hud {
     if (on && posed) this.writePausedScore(peak);
   }
 
-  /** The pause screen's debug text, small in the corner: where you are in the game and a replay code (src/debugLine.ts). */
-  setWhere(text: string, long = false): void {
-    const debug = this.pausedCard.querySelector('.debug')!;
-    debug.textContent = text;
-    // A long replay code: a size smaller, so it still fits beside the riders.
-    debug.classList.toggle('long', long);
+  /** The pause screen's debug text (src/debugLine.ts), kept for the debug button to copy; not shown. */
+  setWhere(text: string): void {
+    this.debugText = text;
+  }
+  private debugText = '';
+  private copiedTimer = 0;
+
+  /**
+   * Copy the debug text to the clipboard (Ed, 2026-12-07: "a small copy button that says 'debug'"). The
+   * clipboard is written within the tap itself, which iPhone Safari requires; where the browser refuses
+   * (an old one, or an insecure page), a hidden text box is selected and copied the old way.
+   */
+  private copyDebug(button: HTMLElement): void {
+    const text = this.debugText;
+    const done = (ok: boolean) => {
+      button.textContent = ok ? 'copied \u2713' : 'not copied';
+      button.classList.toggle('done', ok);
+      clearTimeout(this.copiedTimer);
+      this.copiedTimer = window.setTimeout(() => {
+        button.textContent = 'debug';
+        button.classList.remove('done');
+      }, 1600);
+    };
+    const fallback = () => done(copyBySelection(text));
+    try {
+      if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(() => done(true), fallback);
+      else fallback();
+    } catch {
+      fallback();
+    }
   }
 
   /** The part of the screen the pause screen's riders stand in, between the logo and the score (0 top, 1 bottom). */
@@ -401,4 +430,26 @@ export class Hud {
     }
   }
 
+}
+
+/** Copy text the old way: select it in a hidden text box and ask the browser to copy (true if it did). */
+function copyBySelection(text: string): boolean {
+  const box = document.createElement('textarea');
+  box.value = text;
+  box.readOnly = true;
+  // 16px, so iPhone Safari does not zoom in to it; off screen, so nothing flickers.
+  box.style.cssText = 'position:fixed;left:-9999px;top:0;font-size:16px;opacity:0;';
+  document.body.appendChild(box);
+  let ok = false;
+  try {
+    box.focus();
+    box.select();
+    box.setSelectionRange(0, text.length);
+    ok = document.execCommand('copy');
+  } catch {
+    ok = false;
+  }
+  box.remove();
+  window.getSelection?.()?.removeAllRanges();
+  return ok;
 }

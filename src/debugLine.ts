@@ -1,8 +1,8 @@
 /**
  * The pause screen's debug text (Ed, 2026-12-06: "put enough debug information on the pause page such that
- * you can debug things"): small grey lines in the corner, nothing behind them, so a screenshot of the pause
- * screen says where it was taken, what was around, how the machine was coping, and carries a replay code
- * that recreates the exact spot (src/replay.ts).
+ * you can debug things"), copied by the pause screen's small "debug" button (Ed, 2026-12-07; not shown on
+ * the screen) to paste into a message: where it was paused, what was around, how the machine was coping,
+ * and a replay code that recreates the exact spot (src/replay.ts).
  *
  * What is shown, and why:
  * - the run: build, seed, distance, step, number, peak, the bikes (a jumped bike starred), speed, riding or
