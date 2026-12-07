@@ -24,6 +24,9 @@ const DT = 0.04;
 const MAX_BEATS = 24;
 const MAX_POLES = 320;
 const MAX_CHIPS = 160;
+/** a jump off a ramp: seconds in the air, and how high */
+const JUMP_TIME = 0.5;
+const JUMP_HEIGHT = 3;
 
 export interface RowView {
   /** metres ahead of the bikes */
@@ -32,6 +35,8 @@ export interface RowView {
   poles: readonly number[];
   /** a choice row's band: the formation it is shaped for, from this lane */
   band?: { left: number; factors: readonly Factor[] };
+  /** a jump ramp across the gap, from this lane, this many lanes wide */
+  ramp?: { left: number; width: number };
 }
 
 export interface FrameView {
@@ -55,6 +60,8 @@ export interface FrameView {
   ghosts: { up: readonly Factor[]; down: readonly Factor[]; upLeft: number; downLeft: number } | null;
   /** seconds since the last smash (large when none) */
   sinceSmash: number;
+  /** seconds since the bikes rode over a jump ramp (large when none) */
+  sinceRamp: number;
   /** how much the strip bends and twists in the distance, 0 to 1 */
   motion: number;
 }
@@ -237,6 +244,37 @@ void main() {
 }
 `;
 
+// A jump ramp: one lane-wide kicker per instance, rising from the strip to its lip on the beat, chevrons running up it.
+const RAMP_VERT = /* glsl */ `
+${BEND}
+attribute vec2 aRamp; // lane x, metres ahead of the lip
+uniform float uPulse;
+varying vec2 vUv;
+varying float vAhead;
+void main() {
+  vUv = position.xy + 0.5; // x across, y from the foot (0) to the lip (1)
+  vAhead = aRamp.y;
+  float len = 7.0;
+  vec3 p = vec3(aRamp.x + position.x * ${LANE_W * 0.92}, vUv.y * 1.5, -(aRamp.y - len * (1.0 - vUv.y)));
+  gl_Position = projectionMatrix * viewMatrix * vec4(bendP(p), 1.0);
+}
+`;
+
+const RAMP_FRAG = /* glsl */ `
+uniform vec3 uColor;
+uniform float uPulse, uTime;
+varying vec2 vUv;
+varying float vAhead;
+void main() {
+  vec2 q = vUv;
+  float chev = step(0.5, fract(q.y * 3.0 - abs(q.x - 0.5) * 1.6 - uTime * 2.0));
+  float edge = smoothstep(0.08, 0.0, min(q.x, 1.0 - q.x)) + smoothstep(0.93, 1.0, q.y) * 1.5;
+  vec3 col = uColor * (0.35 + 0.65 * chev + edge) * (1.2 + 0.8 * uPulse);
+  float a = (0.55 + 0.45 * chev + edge) * (1.0 - smoothstep(550.0, ${AHEAD_MAX}.0, vAhead)) * smoothstep(-4.0, 1.0, vAhead);
+  gl_FragColor = vec4(col, clamp(a, 0.0, 1.0));
+}
+`;
+
 const VORTEX_VERT = /* glsl */ `
 attribute float aP;
 attribute vec2 aDir;
@@ -361,6 +399,9 @@ export class RhythmScene {
     geo: THREE.InstancedBufferGeometry; mesh: THREE.Mesh;
     chip: THREE.InstancedBufferAttribute; color: THREE.InstancedBufferAttribute; alpha: THREE.InstancedBufferAttribute; scale: THREE.InstancedBufferAttribute;
   }[];
+  private rampGeo: THREE.InstancedBufferGeometry;
+  private rampAttr: THREE.InstancedBufferAttribute;
+  private rampMat: THREE.ShaderMaterial;
   private vortex: THREE.Mesh;
   private vortexMat: THREE.ShaderMaterial;
   private stars: THREE.Points;
@@ -465,6 +506,27 @@ export class RhythmScene {
       this.scene.add(mesh);
       return { geo, mesh, chip, color, alpha, scale };
     });
+
+    // Jump ramps, in the game's ramp colour.
+    this.rampGeo = new THREE.InstancedBufferGeometry();
+    this.rampGeo.copy(new THREE.PlaneGeometry(1, 1) as unknown as THREE.InstancedBufferGeometry);
+    this.rampAttr = new THREE.InstancedBufferAttribute(new Float32Array(64 * 2), 2);
+    this.rampAttr.setUsage(THREE.DynamicDrawUsage);
+    this.rampGeo.setAttribute('aRamp', this.rampAttr);
+    this.rampGeo.instanceCount = 0;
+    this.rampMat = new THREE.ShaderMaterial({
+      vertexShader: RAMP_VERT,
+      fragmentShader: RAMP_FRAG,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      uniforms: { uBend: u(this.bend), uPulse: u(0), uTime: u(0), uColor: u(live.ramp.color.clone()) },
+    });
+    const ramps = new THREE.Mesh(this.rampGeo, this.rampMat);
+    ramps.frustumCulled = false;
+    ramps.renderOrder = 2;
+    this.scene.add(ramps);
 
     // The vortex on the horizon: every prime p at polar (p, p), streaking out.
     const ps = primesTo(4000);
@@ -620,6 +682,21 @@ export class RhythmScene {
     this.poleGeo.instanceCount = np;
     this.poleAttr.needsUpdate = true;
 
+    // Ramps.
+    let nr = 0;
+    const ra = this.rampAttr.array as Float32Array;
+    for (const r of f.rows) {
+      if (!r.ramp || r.ahead > AHEAD_MAX || r.ahead < -4) continue;
+      for (let i = 0; i < r.ramp.width && nr < 64; i++, nr++) {
+        ra[nr * 2] = this.laneX(r.ramp.left + i, f.lanes);
+        ra[nr * 2 + 1] = r.ahead;
+      }
+    }
+    this.rampGeo.instanceCount = nr;
+    this.rampAttr.needsUpdate = true;
+    this.rampMat.uniforms.uPulse.value = pulse;
+    this.rampMat.uniforms.uTime.value = t;
+
     // Chips: the bands (curtain and floor), then the ghosts.
     const counts = [0, 0];
     const chip = (flat: 0 | 1, x: number, ahead: number, h: number, pack: number, c: THREE.Color, alpha: number, scale = 1) => {
@@ -674,8 +751,12 @@ export class RhythmScene {
         this.xs.set(key, x);
         obj.visible = !flicker;
         obj.position.set(x, 0, Math.floor(j / 2) * 2.1 + (j % 2) * 0.9);
-        obj.rotation.set(0, 0, THREE.MathUtils.clamp((was - x) / Math.max(1e-3, f.dt) * 0.012, -0.5, 0.5));
-        obj.position.y = 0.02 * Math.sin(t * 9 + j);
+        // off a ramp: an arc through the air, nose up then down
+        const u = f.sinceRamp / JUMP_TIME;
+        const air = u >= 0 && u < 1 ? 4 * JUMP_HEIGHT * u * (1 - u) : 0;
+        const pitch = u >= 0 && u < 1 ? 0.35 * (1 - 2 * u) : 0;
+        obj.rotation.set(pitch, 0, THREE.MathUtils.clamp((was - x) / Math.max(1e-3, f.dt) * 0.012, -0.5, 0.5));
+        obj.position.y = 0.02 * Math.sin(t * 9 + j) + air;
       }
     });
     if (this.xs.size > 600) this.xs.clear();

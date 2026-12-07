@@ -8,13 +8,17 @@
  *
  * - Survival: left and right. A row of poles on a beat leaves a gap as wide as the formation; it may be a lane over.
  *   Riding into a pole is a smash.
- * - Mastery: up and down. On a choice beat the gap is straight ahead and wide enough for both n + 1 and n − 1, and a
- *   band of light in it is shaped for one of them (its lanes, in its primes' colours). Swiping that way on the beat
- *   earns the reward; the other way, or none, earns nothing and costs nothing.
+ * - Mastery: up and down. On a choice beat the gap is straight ahead and wide enough for n + 1 and n − 1 but, where
+ *   that can be, not for n (Ed, 2026-12-07: "shouldn't fit n, only n+1 and n-1"), so staying put is a smash; a band
+ *   of light in the gap is shaped for one of the two (its lanes, in its primes' colours). Swiping that way on the beat
+ *   earns the reward; the other way earns nothing and costs nothing.
  * - Timing: a swipe within `window` of a beat is snapped onto it (applied on the beat if early), perfect or good; a
  *   swipe further off still moves you at once, but earns nothing.
- * - Reward: each beat played right banks a step; the steps are paid on the next downbeat (or at once, `applyEach`),
- *   multiplying the number (or adding to it); after `streakAt` in a row each step counts `streakBonus` times.
+ * - Reward: each beat played right banks a step; the bank is paid when the formation rides over a jump ramp placed on
+ *   the strip (Ed, 2026-12-07: "the reward should come from ramps placed on the strip, not arbitrary"), on a
+ *   downbeat every `rampEvery` bars, in the gap; it multiplies the number (or adds to it); after `streakAt` in a row
+ *   each step counts `streakBonus` times. A multiplying payout lands on the nearest whole number with more primes
+ *   than both its neighbours, so the next choice can be closed to n.
  * - After a smash: a breather of open strip, then a count-in of four strong pulses, and the gauntlet starts again on
  *   the downbeat.
  */
@@ -47,8 +51,8 @@ export interface Knobs {
   density: Density;
   /** the starting number */
   start: number;
-  /** when the banked reward is paid: on the next downbeat, or on the beat itself */
-  applyEach: 'bar' | 'beat';
+  /** a jump ramp (which pays the bank) on the downbeat every this many bars */
+  rampEvery: number;
   /** a smash divides the number by this (1: costs nothing but the streak) */
   smashCost: number;
   /** lanes across the strip */
@@ -64,7 +68,7 @@ export const defaultKnobs = (): Knobs => ({
   perfect: 45,
   density: 'phrased',
   start: 1_000_000_000,
-  applyEach: 'bar',
+  rampEvery: 1,
   smashCost: 2,
   lanes: 11,
 });
@@ -90,15 +94,31 @@ export function formationOf(n: number): Factor[] {
 /** How many lanes n's formation takes. */
 export const widthOf = (n: number): number => Math.max(1, formationOf(n).length);
 
+/** Whether n's formation is wider than both n + 1's and n − 1's (so a gap can fit both of those and not n). */
+export const closable = (n: number): boolean => widthOf(n) > Math.max(widthOf(n + 1), widthOf(Math.max(2, n - 1)));
+
+/**
+ * Where a multiplying payout lands: the nearest whole number to `v` (within 40) that is closable, or `v` itself. At these
+ * sizes the step is far below the reward's own rounding (a few parts in ten million at a billion).
+ */
+export function landing(v: number): number {
+  for (let d = 0; d <= 40; d++) {
+    for (const c of d === 0 ? [v] : [v - d, v + d]) if (c > 3 && c < MAX_SCORE && closable(c)) return c;
+  }
+  return v;
+}
+
 export type Swipe = 'left' | 'right' | 'up' | 'down';
 export type Judge = 'perfect' | 'good' | 'miss';
 
 /**
  * A row of poles on a beat. A shift's gap is one lane over (`dir`) from where the formation was after the last beat
  * judged (so a gap never jumps when the formation's width changes); a choice's gap is straight ahead, wide enough for
- * n, n + 1 and n − 1 (`base`: n as it was on the beat, before the swipe).
+ * n + 1 and n − 1 (`base`: n as it was on the beat, before the swipe), and so for n only when n is no wider.
  */
-export type Row = { kind: 'shift'; beat: number; dir: -1 | 1 } | { kind: 'choice'; beat: number; answer: -1 | 1; base?: number };
+export type Row =
+  | { kind: 'shift'; beat: number; dir: -1 | 1; /** a jump ramp in the gap: riding over it pays the bank */ ramp?: boolean }
+  | { kind: 'choice'; beat: number; answer: -1 | 1; base?: number };
 
 export type Phase = 'countin' | 'play' | 'breather';
 
@@ -107,6 +127,7 @@ export type BeatEvent =
   | { type: 'judged'; beat: number; row: Row['kind']; judge: Judge; rewarded: boolean; streak: boolean }
   | { type: 'smash'; beat: number; lanes: number[] }
   | { type: 'paid'; beat: number; from: number; to: number; steps: number }
+  | { type: 'ramp'; beat: number; paid: boolean }
   | { type: 'restart'; beat: number }
   | { type: 'move'; swipe: Swipe; snapped: boolean };
 
@@ -138,7 +159,7 @@ export class Gauntlet {
   L: number;
   combo = 0;
   bestCombo = 0;
-  /** banked steps, paid on the next downbeat */
+  /** banked steps, paid at the next jump ramp */
   pending = 0;
   phase: Phase = 'countin';
   /** the downbeat the gauntlet (re)starts on */
@@ -203,11 +224,11 @@ export class Gauntlet {
     return Math.max(0, Math.min(this.knobs.lanes - w, x));
   }
 
-  /** How wide a row's gap is now: the formation, or (on a choice) the widest of n, n + 1 and n − 1. */
+  /** How wide a row's gap is now: the formation, or (on a choice) the wider of n + 1 and n − 1 (n fits only if no wider). */
   gapWidth(row: Row): number {
     if (row.kind === 'shift') return this.width;
     const n = row.base ?? this.n;
-    return Math.max(widthOf(n), widthOf(n + 1), widthOf(Math.max(2, n - 1)));
+    return Math.max(widthOf(n + 1), widthOf(Math.max(2, n - 1)));
   }
 
   /** Where a row's gap starts now: from where the formation was at the last beat judged, one lane per shift on the way. */
@@ -263,7 +284,8 @@ export class Gauntlet {
       const mid = hi / 2;
       if (Math.abs(this.pathL - mid) > lanes / 3 && rand(this.rng) < 0.6) dir = this.pathL > mid ? -1 : 1;
       this.pathL = Math.max(0, Math.min(hi, this.pathL + dir));
-      this.rows.set(beat, { kind: 'shift', beat, dir });
+      const every = Math.max(1, Math.round(this.knobs.rampEvery)) * 4;
+      this.rows.set(beat, { kind: 'shift', beat, dir, ramp: pos % every === 0 });
     }
   }
 
@@ -331,7 +353,6 @@ export class Gauntlet {
         }
         const strong = this.phase === 'countin' && k >= this.restartAt - 4;
         ev.push({ type: 'beat', beat: k, downbeat, strong });
-        if (downbeat && this.pending > 0 && this.knobs.applyEach === 'bar') ev.push(this.pay(k));
         const row = this.rows.get(k);
         if (row?.kind === 'choice') row.base = this.n;
         const a = this.actions.get(k);
@@ -356,7 +377,8 @@ export class Gauntlet {
     const from = this.n;
     const steps = this.pending;
     this.pending = 0;
-    this.setN(applyReward(from, this.knobs.reward, steps));
+    const v = applyReward(from, this.knobs.reward, steps);
+    this.setN(this.knobs.reward.startsWith('×') ? landing(v) : v);
     return { type: 'paid', beat: k, from, to: this.n, steps };
   }
 
@@ -383,7 +405,10 @@ export class Gauntlet {
       return;
     }
     // A shift the edge of the road has taken away (the formation grew against it): nothing to play.
-    if (row.kind === 'shift' && this.clampLane(this.Lref + row.dir, this.width) === this.clampLane(this.Lref, this.width) && !a) return;
+    if (row.kind === 'shift' && this.clampLane(this.Lref + row.dir, this.width) === this.clampLane(this.Lref, this.width) && !a) {
+      this.rideRamp(row, k, ev);
+      return;
+    }
     const right = row.kind === 'shift' ? a?.swipe === (row.dir < 0 ? 'left' : 'right') : a?.swipe === (row.answer > 0 ? 'up' : 'down');
     const rewarded = right && timing !== 'miss';
     let streak = false;
@@ -392,9 +417,17 @@ export class Gauntlet {
       this.bestCombo = Math.max(this.bestCombo, this.combo);
       streak = this.combo > this.knobs.streakAt;
       this.pending += streak ? this.knobs.streakBonus : 1;
-      if (this.knobs.applyEach === 'beat') ev.push(this.pay(k));
-    } else if (row.kind === 'shift') this.combo = 0; // a choice missed costs nothing, not even the streak
+    } else if (row.kind === 'shift') this.combo = 0; // the wrong way on a choice costs nothing, not even the streak
     ev.push({ type: 'judged', beat: k, row: row.kind, judge: rewarded ? timing : 'miss', rewarded, streak });
+    this.rideRamp(row, k, ev);
+  }
+
+  /** Over a jump ramp (the bikes made the gap it stands in): the bank is paid. */
+  private rideRamp(row: Row, k: number, ev: BeatEvent[]): void {
+    if (row.kind !== 'shift' || !row.ramp) return;
+    const paid = this.pending > 0;
+    ev.push({ type: 'ramp', beat: k, paid });
+    if (paid) ev.push(this.pay(k));
   }
 
   private smash(k: number, lanes: number[], ev: BeatEvent[]): void {
