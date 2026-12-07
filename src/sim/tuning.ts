@@ -120,6 +120,15 @@ export const tuning = {
    * rampClear alone is the old fixed stretch.
    */
   rampLandingClear: 0.5,
+  /**
+   * No obstacles on a ramp's run-up (Ed, 2026-12-07): 1 keeps the ramp's lane clear for its whole run-up,
+   * the chevrons painted before it (2.5 s of riding at the speed when the ramp is stood, 100 to 200 m,
+   * src/sim/rampRunup.ts), and the rules fix the run-up's length so the paint matches; no smash wall stands
+   * on it or within rampClear of its far end (and never within wallRampClear of the ramp); the run-up never reaches back into a fork's no-ramp
+   * stretch. 0 is the old rampClear (40 m) alone, the drawing fixing the length as before: a seeded run is
+   * then exactly as before.
+   */
+  rampRunupClear: 1,
   /** no ramp this many metres before a fork, nor from the fork to this far past its merge */
   rampForkClear: 250,
   rampMergeClear: 120,

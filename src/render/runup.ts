@@ -208,8 +208,9 @@ export class RunUps {
       const foot = r.d - RAMP_LENGTH;
       let k = this.ids.indexOf(r.id);
       if (k < 0) {
-        // Not drawn until its far end comes into view; then its length is fixed, from the speed at that moment.
-        const length = runupFix(0, foot - dist, speed);
+        // Not drawn until its far end comes into view; then its length is fixed: the rules' own (kept clear of
+        // obstacles), or, with that switched off, from the speed at that moment.
+        const length = runupFix(0, foot - dist, speed, r.runup ?? 0);
         if (!length) continue;
         const m = this.spare.pop() ?? quietly(() => this.make());
         m.length = length;

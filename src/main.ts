@@ -74,6 +74,8 @@ if (params.has('replay')) {
 }
 if (Number(params.get('score')) >= 2) tuning.startScore = Number(params.get('score'));
 if (Number(params.get('lanes')) >= 1) tuning.laneCount = Math.floor(Number(params.get('lanes')));
+// ?runupclear=0 keeps only the old 40 m before each jump ramp, not its whole run-up (tuning.rampRunupClear), to compare.
+if (params.has('runupclear')) tuning.rampRunupClear = Number(params.get('runupclear')) || 0;
 
 // ?plain turns off the reflections and surface texture on the bikes; ?noenv or ?notex just one of them.
 if (params.has('plain') || params.has('noenv')) bikeDetail.reflections = false;
@@ -100,7 +102,7 @@ let state: SimState = createState(replay ? replay.seed : Number(params.get('seed
 /** The run so far, for the pause screen's replay code. */
 let recorder = new Recorder(state.seed, tuning.startScore, tuning.laneCount);
 // Switches that change the road or the rules' settings cannot be replayed from the code alone.
-for (const k of ['skip', 'ramp', 'wall', 'drop', 'river', 'trio']) if (params.has(k)) recorder.spoil(`?${k}`);
+for (const k of ['skip', 'ramp', 'wall', 'drop', 'river', 'trio', 'runupclear']) if (params.has(k)) recorder.spoil(`?${k}`);
 /** A replay being played: quietly up to its last two seconds, which then play on screen before it pauses. */
 let replaying: Replayer | null = null;
 if (replay) {
@@ -673,6 +675,13 @@ requestAnimationFrame(frame);
   },
   /** pause and resume, for automated checks */
   pause: () => pause(),
+  /** step the rules `n` times without drawing (`each` runs before every step), for frame scripts to fast-forward */
+  advance: (n: number, each?: (s: SimState) => void) => {
+    for (let i = 0; i < n; i++) {
+      each?.(state);
+      step(state, [], tuning);
+    }
+  },
   /** the pause screen, for automated checks */
   get pauseScene() {
     return pauseScene;
@@ -748,6 +757,7 @@ async function openPanel(): Promise<void> {
   rules.add(tuning, 'rampMaxGap', 100, 6000, 50);
   rules.add(tuning, 'rampAirTime', 0.3, 2, 0.05);
   rules.add(tuning, 'rampLandingClear', 0, 1.5, 0.05).name('ramp lane clear past landing (s)');
+  rules.add(tuning, 'rampRunupClear', 0, 1, 1).name('ramp run-up kept clear (0 = old 40 m)');
   rules.add({ restart }, 'restart');
   const looks = gui.addFolder('Look');
   looks.add(look, 'bloomStrength', 0, 2, 0.05);

@@ -18,7 +18,9 @@ import { makeGroundGlow } from './world';
  * height of its lip.
  */
 export const RAMP_WIDTH = 2.0 / 2.4;
-export const RAMP_LENGTH = 4.2;
+/** Foot to lip: the rules' (src/sim/rampRunup.ts), since the run-up's clear stretch ends at the foot. */
+import { RAMP_LENGTH } from '../sim/rampRunup';
+export { RAMP_LENGTH };
 export const RAMP_HEIGHT = 0.95;
 
 /** The ramp's colour now: the palette's accent if it has one, otherwise its second neon. A fresh copy. */
