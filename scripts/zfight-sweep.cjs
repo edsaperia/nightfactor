@@ -153,7 +153,11 @@ void main() {
   zfMain();
   float zfZ = uZfQ > 0.0 ? floor(gl_FragCoord.z * uZfQ) / uZfQ : gl_FragCoord.z;
   gl_FragDepth = zfZ;
-  if (uZfMode > 1.5) {
+  if (uZfMode > 2.5) {
+    // Which vertex leads this triangle (24 bits): for a mesh fighting itself, which of its parts these are.
+    float zfV = float(vZfSub);
+    gl_FragColor = vec4(floor(zfV / 65536.0) / 255.0, mod(floor(zfV / 256.0), 256.0) / 255.0, mod(zfV, 256.0) / 255.0, 1.0);
+  } else if (uZfMode > 1.5) {
     // How the depth changes across the screen here, in 24-bit steps per pixel: its direction and size. Two surfaces
     // in one plane change alike; two meeting at a crease do not.
     vec2 zfG = vec2(dFdx(gl_FragCoord.z), dFdy(gl_FragCoord.z)) * 16777216.0;
@@ -328,8 +332,11 @@ function zfRun(opts) {
       if (opts.intra) for (const g of geos) reverseTris(g);
       const rev = draw(cam, -1, 0);
       const gRev = draw(cam, -1, 2);
+      const vRev = kind === 'base' ? draw(cam, -1, 3) : null;
       restoreTris();
       const gFwd = draw(cam, 1, 2);
+      const vFwd = kind === 'base' ? draw(cam, 1, 3) : null;
+      const vid = (px, o) => px[o] * 65536 + px[o + 1] * 256 + px[o + 2];
       // Whether the two winners at pixel o lie in one plane (their depth changes alike across the screen).
       const planar = (o) => {
         let da = Math.abs(gFwd[o] - gRev[o]) / 255;
@@ -360,6 +367,14 @@ function zfRun(opts) {
           continue;
         }
         P.cams.add(kind);
+        if (vFwd && a === b) {
+          // A mesh fighting itself: tally which two triangles (by their leading vertex), to tell its parts apart.
+          const u = vid(vFwd, o);
+          const w = vid(vRev, o);
+          const k2 = `${Math.min(u, w)}-${Math.max(u, w)}`;
+          P.verts ||= new Map();
+          P.verts.set(k2, (P.verts.get(k2) || 0) + 1);
+        }
         if (fight[i] === p + 1) continue;
         if (!fight[i]) total++;
         fight[i] = p + 1;
@@ -437,6 +452,7 @@ function zfRun(opts) {
       centre: [iMed % W, H - 1 - Math.floor(iMed / W)],
       at: [Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100, Math.round(p.z * 10) / 10],
       key: pairList.indexOf(P) + 1,
+      verts: P.verts ? [...P.verts.entries()].sort((x, y) => y[1] - x[1]).slice(0, 5).map(([k2, n]) => `${k2}×${n}`) : undefined,
     };
   });
   // Masks for the crops of the worst pairs: magenta for this pair, yellow for any other fight (top-down rows).
@@ -733,7 +749,7 @@ function report(results, o) {
     L.push('');
     L.push(`![](${r.image})`);
     for (const p of r.pairs.filter((q) => !(q.bothBlended ?? (BLENDED_NAMES.test(q.a) && BLENDED_NAMES.test(q.b)))).slice(0, 12)) {
-      L.push(`- ${p.area ?? '?'} px area, ${p.pixels} px: ${p.a} ✕ ${p.b}${p.blended ? ' (blended)' : ''}${p.self ? ' (inside one mesh)' : ''}, ${p.metres} m away, at (${p.at.join(', ')}), seen at ${p.cams.join('/')}${p.crop ? ` — ![](${p.crop})` : ''}`);
+      L.push(`- ${p.area ?? '?'} px area, ${p.pixels} px: ${p.a} ✕ ${p.b}${p.blended ? ' (blended)' : ''}${p.self ? ` (inside one mesh${p.verts && p.verts.length ? `; triangles led by vertices ${p.verts.join(', ')}` : ''})` : ''}, ${p.metres} m away, at (${p.at.join(', ')}), seen at ${p.cams.join('/')}${p.crop ? ` — ![](${p.crop})` : ''}`);
     }
   }
   return L.join('\n') + '\n';
