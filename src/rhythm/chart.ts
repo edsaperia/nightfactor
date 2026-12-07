@@ -12,8 +12,10 @@
  *   that can be, not for n (Ed, 2026-12-07: "shouldn't fit n, only n+1 and n-1"), so staying put is a smash; a band
  *   of light in the gap is shaped for one of the two (its lanes, in its primes' colours). Swiping that way on the beat
  *   earns the reward; the other way earns nothing and costs nothing.
- * - Timing: a swipe within `window` of a beat is snapped onto it (applied on the beat if early), perfect or good; a
- *   swipe further off still moves you at once, but earns nothing.
+ * - Timing: a swipe belongs to the next row not yet played (or one whose beat is less than `window` gone). Within
+ *   `window` of its beat it counts, perfect or good; up to `early` before it, it counts as good if it is the move the
+ *   row wants. Any other swipe still moves you at once, but earns nothing. A lane change moves the bikes at once; an
+ *   up or down for a choice is held to its beat.
  * - Reward: each beat played right banks a step; the bank is paid when the formation rides over a jump ramp placed on
  *   the strip (Ed, 2026-12-07: "the reward should come from ramps placed on the strip, not arbitrary"), on a
  *   downbeat every `rampEvery` bars, in the gap; it multiplies the number (or adds to it); after `streakAt` in a row
@@ -47,6 +49,11 @@ export interface Knobs {
   window: number;
   /** how far off (ms) still counts as perfect */
   perfect: number;
+  /**
+   * how early (ms) a swipe still counts for the next row when it is the move that row wants (Ed, 2026-12-07: "I moved
+   * left just before I got to the ramp"): judged good, the bikes moving at once; at most 70% of a beat
+   */
+  early: number;
   /** how often notes come: every two beats, the phrases (sparse, building to every beat, breakdowns), or every beat */
   density: Density;
   /** the starting number */
@@ -66,6 +73,7 @@ export const defaultKnobs = (): Knobs => ({
   breather: 3,
   window: 110,
   perfect: 45,
+  early: 220,
   density: 'phrased',
   start: 1_000_000_000,
   rampEvery: 1,
@@ -285,22 +293,38 @@ export class Gauntlet {
     }
   }
 
+  /** the early allowance in seconds, never more than 70% of a beat */
+  get earlyS(): number {
+    return Math.min(this.knobs.early / 1000, this.period * 0.7);
+  }
+
   /**
-   * A swipe at time t (the music's clock, as heard). Snapped onto the nearest beat if within the window and that beat
-   * has no swipe yet (applied on the beat if early); otherwise applied now and earns nothing.
+   * A swipe at time t (the music's clock, as heard). It belongs to the next row not yet played (or one whose beat is
+   * less than the window gone): within the window of that row's beat it counts, perfect or good; earlier, up to the
+   * early allowance, it counts (good) if it is the move the row wants. Otherwise it moves you at once and earns nothing.
    */
   swipe(s: Swipe, t: number): BeatEvent[] {
-    const k = this.beatAt(t);
-    const off = t - this.beatTime(k);
-    if (Math.abs(off) <= this.windowS && k > this.judged && !this.actions.has(k)) {
-      const a: Action = { swipe: s, off, applied: false };
-      this.actions.set(k, a);
-      // A late swipe moves you at once, unless its beat has not ticked yet (the clock catches up in this frame).
-      if (off >= 0 && this.ticked >= k) {
-        a.applied = true;
-        return [this.apply(s, true)];
+    const win = this.windowS;
+    let row: Row | undefined;
+    for (const r of this.rows.values())
+      if (r.beat > this.judged && this.beatTime(r.beat) >= t - win) {
+        row = r;
+        break;
       }
-      return [];
+    if (row && !this.actions.has(row.beat)) {
+      const off = t - this.beatTime(row.beat);
+      const wants = row.kind === 'choice' ? s === 'up' || s === 'down' : s === (row.dir < 0 ? 'left' : 'right');
+      if (Math.abs(off) <= win || (wants && off < 0 && off >= -this.earlyS)) {
+        const a: Action = { swipe: s, off, applied: false };
+        this.actions.set(row.beat, a);
+        // A lane change moves the bikes at once (the gaps are fixed, so nothing ahead moves); up or down on a choice
+        // is held until its beat has ticked, so the gap is shaped for n as it was.
+        if (row.kind === 'shift' || this.ticked >= row.beat) {
+          a.applied = true;
+          return [this.apply(s, true)];
+        }
+        return [];
+      }
     }
     return [this.apply(s, false)];
   }

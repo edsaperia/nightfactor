@@ -1,13 +1,13 @@
 /** The rhythm mock-up's rules (src/rhythm/chart.ts; a test page, not the game). */
 import { describe, expect, it } from 'vitest';
-import { applyReward, closable, defaultKnobs, landing, Gauntlet, noteAt, speedOf, widthOf, type BeatEvent, type Reward, type Row } from '../src/rhythm/chart';
+import { applyReward, closable, defaultKnobs, landing, Gauntlet, noteAt, speedOf, widthOf, type BeatEvent, type Knobs, type Reward, type Row } from '../src/rhythm/chart';
 import { MAX_SCORE } from '../src/sim/primes';
 
 const P = 60 / 167.5;
 
 /** Play a gauntlet with a bot that swipes `off` seconds from each beat; `chooseRight` decides choice rows. */
-function play(beats: number, opts: { off?: number; chooseRight?: boolean; skipShift?: (k: number) => boolean; chooseNone?: boolean; seed?: number; reward?: Reward } = {}) {
-  const g = new Gauntlet({ ...defaultKnobs(), reward: opts.reward ?? '×1.05' }, 0, P, opts.seed ?? 7);
+function play(beats: number, opts: { off?: number; chooseRight?: boolean; skipShift?: (k: number) => boolean; chooseNone?: boolean; seed?: number; reward?: Reward; knobs?: Partial<Knobs> } = {}) {
+  const g = new Gauntlet({ ...defaultKnobs(), reward: opts.reward ?? '×1.05', ...opts.knobs }, 0, P, opts.seed ?? 7);
   const ev: BeatEvent[] = [];
   const off = opts.off ?? 0;
   let swiped = -1;
@@ -143,14 +143,25 @@ describe('rhythm mock-up', () => {
     }
   });
 
+  it('the right move a little early (just before the ramp) counts, good; the wrong one early does not', () => {
+    const early = play(200, { off: -0.2 });
+    expect(early.ev.filter((e) => e.type === 'smash')).toHaveLength(0);
+    const judged = early.ev.filter((e) => e.type === 'judged' && e.row === 'shift');
+    expect(judged.length).toBeGreaterThan(30);
+    expect(judged.every((e) => e.type === 'judged' && e.rewarded && e.judge === 'good')).toBe(true);
+    // past the allowance it is a plain move: you get through but earn nothing
+    const tooEarly = play(120, { off: -0.2, knobs: { early: 150 } });
+    expect(tooEarly.ev.filter((e) => e.type === 'judged' && e.rewarded && e.row === 'shift')).toHaveLength(0);
+  });
+
   it('a wrong choice costs nothing; a late swipe outside the window earns nothing', () => {
     const wrong = play(200, { chooseRight: false });
     expect(wrong.ev.filter((e) => e.type === 'smash')).toHaveLength(0);
     const choices = wrong.ev.filter((e) => e.type === 'judged' && e.row === 'choice');
     expect(choices.length).toBeGreaterThan(0);
     expect(choices.every((e) => e.type === 'judged' && !e.rewarded)).toBe(true);
-    // early by 0.15 s (outside the 110 ms window): you still get through, but no reward
-    const early = play(120, { off: -0.15 });
+    // early by 0.15 s (outside the 110 ms window) with no early allowance: you still get through, but no reward
+    const early = play(120, { off: -0.15, knobs: { early: 0 } });
     expect(early.ev.filter((e) => e.type === 'judged' && e.rewarded)).toHaveLength(0);
   });
 

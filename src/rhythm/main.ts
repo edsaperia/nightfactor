@@ -415,6 +415,7 @@ async function openKnobs(): Promise<void> {
   panel.add(knobs, 'smashCost', { 'Nothing': 1, '÷2': 2, '÷10': 10 }).name('A smash costs').onChange(change(false));
   panel.add(knobs, 'window', 40, 200, 5).name('Timing window (ms)').onChange(change(false));
   panel.add(knobs, 'perfect', 15, 100, 5).name('Perfect within (ms)').onChange(change(false));
+  panel.add(knobs, 'early', 0, 250, 10).name('Early allowance (ms)').onChange(change(false));
   panel.add(knobs, 'density', { 'Every two beats': 'sparse', 'Phrases': 'phrased', 'Every beat': 'dense' }).name('Note density').onChange(change(true));
   panel.add(knobs, 'ghosts').name('Ghosts (n ± 1)').onChange(change(false));
   panel.add(knobs, 'start', { 'A billion': 1e9, 'Ten billion': 1e10, 'A trillion': 1e12, '10¹⁴': 1e14, 'A thousand': 1000 }).name('Starting number').onChange(change(true));
