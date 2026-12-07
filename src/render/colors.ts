@@ -13,6 +13,7 @@ import * as THREE from 'three';
 import { perfEnd, perfStart } from '../perf';
 import { makeRng, rand } from '../sim/rng';
 import { primeIndex } from '../sim/primes';
+import { tierOf } from './bikeLadder';
 import { DriftSchedule, hexToOklab, mixOklabToLinear, remapMatrix, type DriftAt } from './drift';
 import type { Oklab, RGB } from './colorMath';
 import { FIRST_PALETTE, paletteById, primeHex, type Palette } from './palettes';
@@ -20,9 +21,13 @@ import { FIRST_PALETTE, paletteById, primeHex, type Palette } from './palettes';
 /** A colour from the palette, as a number for Three.js. */
 export const hexNum = (hex: string): number => parseInt(hex.slice(1), 16);
 
-/** 0 for the humblest prime, rising toward 1: how impressive a bike should be. */
+/**
+ * 0 for the humblest prime, rising with the prime all the way to the ceiling: how impressive a bike
+ * should be (the bike ladder, `bikeLadder.ts`). Up to 41 it is what it always was; 1 at 1,000, 4 at a
+ * billion, about 7.5 at the ceiling.
+ */
 export function primeTier(p: number): number {
-  return Math.min(1, primeIndex(p) / 14);
+  return tierOf(p, () => primeIndex(p));
 }
 
 /** hologram colour: the hue at full saturation (as setHologram shows a dangerous number), linear */
