@@ -463,6 +463,11 @@ function planAt(name) {
   const f = s.fork;
   if (!f) return null;
   const T = { forkAhead: f.d - 120, forkBehind: f.d + 20, rampLow: f.d + 8, join: f.joinD - 140, levelChange: f.d + 100, flatFork: f.d + 10, upHigh: f.joinD + 150 };
+  // The wedge and the decks need your road to be the ramp: skip to before the fork and steer onto that branch.
+  if (name === 'rampLow' || name === 'upHigh') {
+    const lane = f.ramp === 'left' ? f.boundary : f.boundary + 1;
+    return { target: Math.round(f.d - 110), steer: lane, rideTo: Math.round(T[name] - 15), next: Math.round(f.joinD + 60) };
+  }
   return { target: Math.round(T[name]), next: Math.round(f.joinD + 60) };
 }
 
@@ -544,6 +549,19 @@ async function main() {
           const plan = await page.evaluate((k) => window.__zfPlan(k), sample.seek);
           if (!plan) break;
           await load(plan.target);
+          if (plan.steer !== undefined) {
+            // Steer onto the branch wanted, then ride (drawn tiny, the way just ahead kept clear) to the moment.
+            await tiny();
+            await page.evaluate(([lane, to]) => {
+              const bb = window.battlebike;
+              for (let f = 0; f < 4000 && bb.state.dist < to; f += 6) {
+                const s = bb.state;
+                if (f % 18 === 0 && s.lead !== lane) bb.input.push({ type: 'lane', dir: lane > s.lead ? 1 : -1 });
+                window.__bench.step(6);
+                s.obstacles = s.obstacles.filter((ob) => ob.d - s.dist > 15 || ob.d < s.dist - 5);
+              }
+            }, [plan.steer, plan.rideTo]);
+          }
           await full();
           await step(30);
           if (await page.evaluate((k) => window.__zfSeek(k), sample.seek)) foundSkip = plan.target;
