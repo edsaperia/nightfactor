@@ -43,3 +43,23 @@ export function awayDistance(left: number, right: number, side: -1 | 1, halfWidt
 export function awayGone(x: number): boolean {
   return x >= AWAY_END;
 }
+
+/**
+ * A joining road that first comes into reach while the bikes ride (its fork has just been planned, a
+ * road on another level that would otherwise appear whole, overhead, in one frame) comes in the other
+ * way: from behind the near row of towers, starting this far ahead of where the bikes were when it
+ * first came into reach (beyond the mist), and swinging in over IN_LENGTH metres.
+ */
+export const IN_FROM = 300;
+export const IN_LENGTH = AWAY_END - AWAY_START;
+
+/**
+ * Share of its whole sideways move a joining road still has to make x metres past where it starts
+ * (1 at its start, out of sight; 0 once it runs in its own line, reached without a kink).
+ * @param length the metres it takes (IN_LENGTH, or less where it must be in line sooner)
+ */
+export function inShare(x: number, length = IN_LENGTH): number {
+  if (x <= 0) return 1;
+  const u = Math.min(1, x / Math.max(1, length));
+  return (1 - u) * (1 - u);
+}

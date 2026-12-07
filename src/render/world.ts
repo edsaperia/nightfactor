@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { makeRng, pick, range, chance } from '../sim/rng';
 import { forkBranches, type AuxRoad, type Fork, type RoadSegment } from '../sim/sim';
 import type { Tuning } from '../sim/tuning';
-import { applyBend, BEND_START, fadeNearCamera } from './bend';
+import { applyBend, BEND_START, fadeFromFarMist, fadeNearCamera, farMistHaze } from './bend';
 import { makeSigns, type SignSet } from './signs';
 import { live, paletteBlend, quietly, Tints } from './colors';
 import { skyLight } from './skyLight';
@@ -17,7 +17,7 @@ import { Batch, meshesUnder } from './batch';
 import { fillEdgeGaps } from './edgeFill';
 import { RAMP_LENGTH, RAMP_START, roadElevation, sideRoadElevation } from './elevation';
 import { DROP, farSide, NO_DROPS, type DropPlan, type Drops } from './drops';
-import { AWAY_CLEAR, awayDistance, awayGone, awayShare, AWAY_START } from './curveAway';
+import { AWAY_CLEAR, awayDistance, awayGone, awayShare, AWAY_START, IN_FROM, IN_LENGTH, inShare } from './curveAway';
 import { Rivers } from './river';
 import { buildDeck, DECK, DeckLook, structureGeometry, type Deck } from './deck';
 import { NO_CROSSINGS, openStops, RIVER, type Crossing } from './rivers';
@@ -149,6 +149,17 @@ const GANTRY_HEIGHT = 9.5;
 const LAMP_JITTER = 0.28;
 const GANTRY_JITTER = 0.2;
 const BRIDGE_HEIGHT = 24;
+/**
+ * The recycled street furniture: how each kind is laid along the road (spacing, how many meshes, how far behind
+ * the bikes one wraps to the far end, and how much nearer than its regular place it may stand, as a share of the
+ * spacing). Each comes into being about `spacing * count - behind` metres ahead: beyond the far mist (bend.ts),
+ * which the tests check.
+ */
+export const RECYCLED = {
+  lamps: { spacing: LAMP_SPACING, count: LAMP_COUNT, behind: LAMP_SPACING, nearer: LAMP_JITTER },
+  gantries: { spacing: GANTRY_SPACING, count: GANTRY_COUNT, behind: 40, nearer: GANTRY_JITTER },
+  footbridges: { spacing: GANTRY_SPACING, count: GANTRY_COUNT, behind: 40, nearer: GANTRY_JITTER },
+} as const;
 /** Side roads drawn at once: at a fork, the other branch and both branches' joining roads. */
 const SIDE_ROADS = 3;
 /** seconds the street furniture beyond a fork takes to move to the other branch's level when the bikes line up for it */
@@ -442,9 +453,11 @@ export class World {
       const followEdge = (mat: THREE.Material, side: number, options: { dashed?: boolean; flat?: boolean; seam?: 'yield' | 'end' } = {}) => {
         const end = options.seam === 'end';
         // Three.js shares compiled shaders between materials whose onBeforeCompile reads the same: tell the variants apart.
-        mat.customProgramCacheKey = () => `edge:${options.dashed ? 'd' : ''}${options.flat ? 'f' : ''}:${options.seam ?? ''}`;
+        // A side road comes out of the far mist (bend.ts), as the street furniture does.
+        if (!main) mat.userData.farMist = true;
+        mat.customProgramCacheKey = () => `edge:${options.dashed ? 'd' : ''}${options.flat ? 'f' : ''}:${options.seam ?? ''}${main ? '' : ':mist'}`;
         mat.onBeforeCompile = (shader) => {
-          applyBend(shader);
+          applyBend(shader, mat);
           Object.assign(shader.uniforms, edges, seam, { uSide: { value: side } });
           shader.vertexShader = shader.vertexShader
             .replace('void main() {', `${EDGE_GLSL}\nuniform float uSide;\nuniform vec2 uSeam;\nvarying float vEdgeD;\nvarying float vEdgeOn;\nvoid main() {`)
@@ -499,8 +512,12 @@ export class World {
         map: this.roadTex, color: live.road.color.getHex(), bumpMap: this.roadTex, bumpScale: 5, roughness: 0.62, metalness: 0.1, side: main ? THREE.FrontSide : THREE.DoubleSide,
       });
       tints.add(roadMat.color, live.road.color);
+      if (!main) {
+        roadMat.userData.farMist = true;
+        roadMat.customProgramCacheKey = () => 'road:aux:mist';
+      }
       roadMat.onBeforeCompile = (shader) => {
-        applyBend(shader);
+        applyBend(shader, roadMat);
         Object.assign(shader.uniforms, this.wet, edges, this.gore, seam, skyLight, this.shoulder, {
           uLaneWidth: { value: t.laneWidth },
           uAux: { value: main ? 0 : 1 },
@@ -762,6 +779,8 @@ export class World {
       this.piers.push(pier);
       {
       }
+      // Recycled a little beyond the fog's far edge: it comes out of the mist instead of popping in (bend.ts).
+      fadeFromFarMist(pair);
       this.lamps.push(pair);
       this.lampPlace.push({ item: NaN, x: [-(this.roadHalfWidth + 0.7), this.roadHalfWidth + 0.7] });
       this.group.add(pair);
@@ -827,6 +846,7 @@ export class World {
       new Batch(g, meshesUnder(g, boards)).show(true);
       // Its posts and beam dissolve close to the camera too, should it pass near them (nearFade in bend.ts).
       fadeNearCamera(g);
+      fadeFromFarMist(g);
       this.gantryParts.push({ boards, tube: gantryTube, tubeColor: tints.add(new THREE.Color(), live.edgeLeft.color, 1.05) });
       this.gantries.push(g);
       this.group.add(g);
@@ -854,7 +874,8 @@ export class World {
         g.add(tower);
       }
       const sign = pick(r, signs.wide);
-      const board = new THREE.Mesh(signGeo, sign.material);
+      // Its own copy of the sign's material (the same picture), as it comes out of the far mist and the towers' signs do not.
+      const board = new THREE.Mesh(signGeo, sign.material.clone());
       board.scale.set(4.2 * sign.aspect, 4.2, 1);
       board.position.set(range(r, -4, 4), BRIDGE_HEIGHT + 3.3, 1.9);
       g.add(board);
@@ -880,6 +901,7 @@ export class World {
       }
       // The deck, towers and forty cable segments: one mesh per material.
       new Batch(g, meshesUnder(g)).show(true);
+      fadeFromFarMist(g);
       this.skybridges.push(g);
       this.group.add(g);
     }
@@ -1154,6 +1176,55 @@ export class World {
     this.leaving = { d: split.d, mine, share: { left: w, right: 1 - w }, reach, road: view.road };
   }
 
+  /**
+   * Where each joining road starts, by its identity (see `joinKey`): -Infinity for one that was in reach from
+   * the start (drawn as ever, all the way back), or, for one that first came into reach while the bikes rode,
+   * the distance IN_FROM ahead of them then: it comes in from behind the towers there (`inShift`).
+   */
+  private joinStart = new Map<string, number>();
+  private joinSeenAt = NaN;
+
+  /** A joining road's identity, the same before and after its fork is taken and whichever branch is lined up for. */
+  private static joinKey(a: AuxRoad): string {
+    return `${a.d}|${a.side}|${a.level}|${a.left}`;
+  }
+
+  /**
+   * Note which joining roads are new this frame. On the first frame (or after a jump along the road) every one is
+   * old: it is drawn as ever. A new one would otherwise appear whole in one frame, from far behind the camera to its
+   * merge (a road on another level, overhead: Ed, 2026-12-07, "overpass popped in").
+   */
+  private noteJoins(aux: readonly AuxRoad[], dist: number): void {
+    const fresh = Number.isNaN(this.joinSeenAt) || Math.abs(dist - this.joinSeenAt) > 60;
+    this.joinSeenAt = dist;
+    const keep = new Set<string>();
+    for (const a of aux) {
+      if (a.kind !== 'join') continue;
+      const key = World.joinKey(a);
+      keep.add(key);
+      if (!this.joinStart.has(key)) this.joinStart.set(key, fresh ? -Infinity : dist + IN_FROM);
+    }
+    for (const key of this.joinStart.keys()) if (!keep.has(key)) this.joinStart.delete(key);
+  }
+
+  /**
+   * How far sideways a joining road that came into reach while riding is drawn D metres along as it swings in from
+   * behind the towers, or null before its start (not drawn). 0 once it runs in its own line.
+   */
+  private inShift(a: AuxRoad, D: number): number | null {
+    const start = this.joinStart.get(World.joinKey(a)) ?? -Infinity;
+    if (start === -Infinity) return 0;
+    const x = D - start;
+    if (x < 0) return null;
+    // In its own line well before it slides in to merge (joinDrift), however close its merge.
+    const length = Math.min(IN_LENGTH, a.d - start - 200);
+    const share = inShare(x, length);
+    if (share <= 0) return 0;
+    const centre = (this.laneCount - 1) / 2 + this.laneOrigin;
+    const reach = awayDistance((a.left - 0.5 - centre) * this.t.laneWidth, (a.right + 0.5 - centre) * this.t.laneWidth, a.side, this.roadHalfWidth);
+    return share * reach * a.side;
+  }
+
   /** Whether a joining road is the one that merges into your road (the other merges into the branch you did not take). */
   private joinsYours(a: AuxRoad, road: readonly RoadSegment[]): boolean {
     const wide = road.find((r) => r.d === a.d);
@@ -1234,6 +1305,7 @@ export class World {
   ): void {
     // The palette: colours that follow it, and the sky blending from one palette's into the next.
     this.tints.update();
+    farMistHaze.value.copy(live.haze.color);
     const blend = paletteBlend();
     const skies = skyTextures();
     const blending = blend.from !== blend.to && blend.w > 0;
@@ -1290,6 +1362,7 @@ export class World {
     const from = dist - EDGE_BEHIND;
     const to = dist + EDGE_SPAN;
     const inView = view.aux.filter((a) => (a.kind === 'split' ? a.d < to && a.d + EDGE_SPAN > from : a.d > from && a.d - EDGE_SPAN < to));
+    this.noteJoins(inView, dist);
     for (let i = 0; i < SIDE_ROADS; i++) {
       const a = inView[i];
       const strip = this.strips[i + 1];
@@ -1314,7 +1387,10 @@ export class World {
         // joining road goes with it. A road merging into yours slides in from the side on your level.
         const away = this.awayShift(a, D);
         if (away === null) return null;
-        const drift = (a.kind === 'join' ? joinDrift(x) * a.side : 0) + away;
+        // A joining road that came into reach while riding comes in from behind the towers, out in the mist.
+        const swing = a.kind === 'join' ? this.inShift(a, D) : 0;
+        if (swing === null) return null;
+        const drift = (a.kind === 'join' ? joinDrift(x) * a.side : 0) + away + swing;
         // Its barrier on the side nearest your road is left off while the two run together.
         const beside = a.kind === 'split' ? x < OPEN_AFTER_FORK : x < JOIN_OPEN;
         const open = beside ? (a.side < 0 ? 2 : 1) : 0;

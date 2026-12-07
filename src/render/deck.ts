@@ -215,9 +215,12 @@ export function buildDeck(opts: {
 
   // --- The soffit: the road's own grid, seen from below, pushed down by the slab.
   const soffitMat = new THREE.MeshStandardMaterial({ color: 0x55525c, roughness: 0.96, metalness: 0, side: THREE.BackSide });
-  soffitMat.customProgramCacheKey = () => 'deck-soffit';
+  // A side road's deck comes out of the far mist (bend.ts), as its road does.
+  const mist = !!opts.mainEdges;
+  soffitMat.userData.farMist = mist;
+  soffitMat.customProgramCacheKey = () => `deck-soffit${mist ? ':mist' : ''}`;
   soffitMat.onBeforeCompile = (shader) => {
-    applyBend(shader);
+    applyBend(shader, soffitMat);
     Object.assign(shader.uniforms, common);
     shader.vertexShader = shader.vertexShader
       .replace('void main() {', `${edgeGlsl}${DECK_GLSL}\nvarying vec3 vDeckWorld;\nvarying float vDeckK;\nvoid main() {`)
@@ -278,9 +281,10 @@ export function buildDeck(opts: {
   // --- The structure: fascias, girders, cross-beams and piers, one mesh.
   const side = !!opts.mainEdges;
   const structMat = new THREE.MeshStandardMaterial({ color: 0x5a5760, roughness: 0.9, metalness: 0.05 });
+  structMat.userData.farMist = side;
   structMat.customProgramCacheKey = () => `deck-structure:${side ? 's' : 'm'}`;
   structMat.onBeforeCompile = (shader) => {
-    applyBend(shader);
+    applyBend(shader, structMat);
     Object.assign(shader.uniforms, common, side ? { tMain: opts.mainEdges!.tEdges } : {});
     shader.vertexShader = shader.vertexShader
       .replace('void main() {', `${edgeGlsl}${DECK_GLSL}
