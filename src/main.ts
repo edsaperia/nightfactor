@@ -11,6 +11,7 @@ import { cityLook } from './render/city';
 import { drift, forceBlend, paletteBlend, setPalette } from './render/colors';
 import { PaletteChooser, PALETTES, paletteById } from './render/palettes';
 import { jumpReview, look, View } from './render/view';
+import { parseEndgame } from './render/endgame';
 import { trickFromParam } from './render/jumpMotion';
 import { BRIDGE_KINDS, RIVER, riverDebug, type BridgeKind } from './render/rivers';
 import { SKIES } from './render/skyLook';
@@ -219,6 +220,13 @@ const view = new View(canvas, tuning, state);
 // A replay's palette drift: as far on as the steps replayed quietly (a pinned palette stays put).
 if (replaying) drift.advance(replaying.done * STEP, palettePinned ? 0 : look.paletteDrift, look.paletteStep);
 // ?zetat=1000 starts the zeta range in the sky that far up the strip (t = 1,000, about three hours' riding at 40 m/s), drawing only.
+// The endgame prototype (look only): ?endgame=proto, or variants (src/render/endgame.ts). &egfade=0.4
+// holds the transition there (0 the city, 1 the void); &egstart=200 starts it 200 m down the road.
+const endgameConfig = parseEndgame(params.get('endgame'));
+if (endgameConfig) {
+  const eg = view.enableEndgame(endgameConfig, state.dist + (Number(params.get('egstart')) || 0));
+  if (params.has('egfade')) eg.manualFade = Number(params.get('egfade'));
+}
 if (params.has('zetat')) view.zeta.startAt(Number(params.get('zetat')) || 0);
 if (nearDrop) view.forceDrop();
 if (nearRiver) view.forceRiver(state, 250);

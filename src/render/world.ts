@@ -343,7 +343,8 @@ export class World {
     uWet: { value: 0 },
     uRoadDist: { value: 0 },
   };
-  private city!: City;
+  /** public for the endgame prototype (it sinks the towers) */
+  city!: City;
   private signs!: SignSet;
   private skybridges: THREE.Group[] = [];
   private gantries: THREE.Group[] = [];
