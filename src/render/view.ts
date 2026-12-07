@@ -45,6 +45,7 @@ import { laneDanger, ORGANIC, PEEL, peelBias, peelCap, peelEagerness, peelGap, p
 import { LaneBody, MASS, MASS_LANE, RiderBody, type Spring, sweepStep } from './laneMass';
 import { perf, perfEnd, perfNote, perfSlow, perfStart } from '../perf';
 import { describeLevel, ladderFor, QualityLadder, startLevel } from './qualityLadder';
+import { otherBranchOf } from './otherBranch';
 
 export const look = {
   bloomStrength: 0.42,
@@ -537,6 +538,8 @@ export class View {
   private lostPrimes = new Set<number>();
   private wrecks = new Wrecks();
   private sideRoads: readonly AuxRoad[] = [];
+  /** the state being drawn this frame, for where its obstacles stand (placeObstacle) */
+  private branchState: Pick<SimState, 'offRoad' | 'fork'> = { offRoad: [], fork: null };
   /** how high above the ground the bikes are, and the road's height elsewhere relative to that */
   private elevation = 0;
   private lift: (d: number) => number = () => 0;
@@ -1412,8 +1415,8 @@ export class View {
    */
   private placeObstacle = (o: Obstacle): { x: number; y: number; hidden?: boolean } => {
     const x = this.laneToX(o.lane);
-    for (const a of this.sideRoads) {
-      if (a.kind !== 'split' || o.d < a.d - 1 || o.lane < a.left - 0.5 || o.lane > a.right + 0.5) continue;
+    const a = otherBranchOf(this.branchState, this.sideRoads, o);
+    if (a) {
       const away = this.world.awayShift(a, o.d);
       return { x: x + (away ?? 0), y: sideRoadElevation(a, o.d, this.drops) - this.elevation, hidden: away === null };
     }
@@ -2120,6 +2123,7 @@ export class View {
     this.lightFlash(this.sky.flash);
     pt = perfSlow(pt, 'sky update');
     this.obstacles.walls = state.walls;
+    this.branchState = state;
     this.obstacles.update(
       state.offRoad.length ? [...state.obstacles, ...state.offRoad] : state.obstacles,
       dist, this.placeObstacle, dt,
