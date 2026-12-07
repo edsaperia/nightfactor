@@ -106,6 +106,7 @@ function args() {
     else if (k === '--only') o.only = v().split(',');
     else if (k === '--size') o.size = v();
     else if (k === '--no-sheet') o.sheet = false;
+    else if (k === '--sheet-only') o.sheetOnly = true;
     else throw new Error(`unknown option ${k}`);
   }
   return o;
@@ -113,7 +114,16 @@ function args() {
 
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
-async function sheet(browser, o, sizeName, taken) {
+async function sheet(browser, o, sizeName) {
+  // Every frame of every scene found in the out folder, in the scenes' order (so scenes can be run a few at a time).
+  const taken = [];
+  for (const scene of SCENES) {
+    scene.shots.forEach(([label], i) => {
+      const file = path.join(o.out, `${sizeName}-${scene.name}-${i + 1}.png`);
+      if (fs.existsSync(file)) taken.push({ file, label, group: scene.group });
+    });
+  }
+  if (!taken.length) return;
   const size = SIZES[sizeName];
   const cellW = sizeName === 'desktop' ? 420 : 210;
   const cellH = Math.round((cellW * size.height) / size.width);
@@ -146,7 +156,7 @@ async function sheet(browser, o, sizeName, taken) {
 
 async function main() {
   const o = args();
-  const dist = path.resolve(o.dist || build());
+  const dist = path.resolve(o.dist || (o.sheetOnly ? '.' : build()));
   fs.mkdirSync(o.out, { recursive: true });
   const server = await serve(dist);
   const port = server.address().port;
@@ -158,7 +168,7 @@ async function main() {
     const size = SIZES[sizeName];
     const taken = [];
     for (const scene of SCENES) {
-      if (o.only && !o.only.includes(scene.name)) continue;
+      if (o.sheetOnly || (o.only && !o.only.includes(scene.name))) continue;
       const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, deviceScaleFactor: size.scale });
       const page = await context.newPage();
       page.on('pageerror', (e) => console.error(`${scene.name}: ${e}`));
@@ -239,7 +249,7 @@ async function main() {
               window.__hidden = scene.children.filter((c) => c.visible && c !== v.hyperspace.group);
               for (const c of window.__hidden) c.visible = false;
               // (The strip shows its own ribbons and poles each frame: their materials are hidden instead.)
-              window.__hiddenStrip = v.hyperspace.group.children.filter((c) => c.name !== 'vortex' && c.name !== 'stars').map((c) => c.material);
+              window.__hiddenStrip = v.hyperspace.group.children.filter((c) => c.material).map((c) => c.material);
               for (const m of window.__hiddenStrip) m.visible = false;
               document.getElementById('hud').style.visibility = 'hidden';
               window.__bench.step(1);
@@ -261,7 +271,7 @@ async function main() {
       if (shot < scene.shots.length) console.error(`${sizeName} ${scene.name}: only ${shot} of ${scene.shots.length} shots (next: ${scene.shots[shot][0]})`);
       await context.close();
     }
-    if (o.sheet && taken.length) await sheet(browser, o, sizeName, taken);
+    if (o.sheet) await sheet(browser, o, sizeName);
   }
   await browser.close();
   server.close();
