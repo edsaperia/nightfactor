@@ -7,11 +7,12 @@
  *
  *   node scripts/popin-frames.cjs [--dist DIR] [--out DIR] [--label NAME] [--size phone|desktop]
  *     [--replay CODE --lead 8] [--query "seed=3&score=30&skip=800&palette=ink"]
- *     [--start 0] [--frames 40] [--every 6] [--crop x,y,w,h] [--report]
+ *     [--start 0] [--frames 40] [--every 6] [--crop x,y,w,h] [--report] [--clear]
  *
  * Saves <out>/<label>-f<frame>.png (and -crop- frames with --crop, in page pixels) and, with ImageMagick,
  * strips <out>/<label>-strip.png. `--report` prints, per frame, the distance and what stands ahead: each
- * lamp, gantry and footbridge, and each side road, with its distance and depth from the camera.
+ * lamp, gantry and footbridge, and each side road, with its distance and depth from the camera. `--clear`
+ * takes away whatever comes within 60 m ahead every 0.1 s, so no wipeout changes where the run goes.
  */
 'use strict';
 const { chromium } = require('playwright');
@@ -43,6 +44,7 @@ function args() {
     else if (k === '--every') o.every = Number(v());
     else if (k === '--crop') { const [x, y, width, height] = v().split(',').map(Number); o.crop = { x, y, width, height }; }
     else if (k === '--report') o.report = true;
+    else if (k === '--clear') o.clear = true;
     else throw new Error(`unknown option ${k}`);
   }
   return o;
@@ -70,18 +72,26 @@ async function main() {
   await ready(page);
   await page.evaluate(() => document.fonts.ready);
   const client = await context.newCDPSession(page);
+  const step = (n) => page.evaluate(([k, clear]) => {
+    for (let done = 0; done < k; done += 6) {
+      window.__bench.step(Math.min(6, k - done));
+      if (!clear) continue;
+      const s = window.battlebike.state;
+      s.obstacles = s.obstacles.filter((ob) => ob.d - s.dist > 60 || ob.d < s.dist);
+    }
+  }, [n, !!o.clear]);
   // A long way in, ride drawn tiny (much quicker on the software renderer), then at full size for the last
   // half second so the camera and the HUD have settled.
   if (o.start > 60) {
     await page.setViewportSize({ width: 160, height: 90 });
-    await page.evaluate((k) => window.__bench.step(k), o.start - 30);
+    await step(o.start - 30);
     await page.setViewportSize({ width: size.width, height: size.height });
-    await page.evaluate(() => window.__bench.step(30));
-  } else if (o.start) await page.evaluate((k) => window.__bench.step(k), o.start);
+    await step(30);
+  } else if (o.start) await step(o.start);
   const names = [];
   const crops = [];
   for (let f = 0; f < o.frames; f++) {
-    if (f > 0) await page.evaluate((k) => window.__bench.step(k), o.every);
+    if (f > 0) await step(o.every);
     const n = o.start + f * o.every;
     const name = path.join(o.out, `${o.label}-f${String(n).padStart(4, '0')}.png`);
     const shot = await client.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: size.width, height: size.height, scale: size.scale } });
