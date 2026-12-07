@@ -43,7 +43,7 @@ const SCENES = [
     ],
   },
   {
-    name: 'fork', group: '3 · A fork splits the strip in two', query: 'hyperspace=near',
+    name: 'fork', group: '3 · A fork splits the strip in two', query: 'hyperspace=near', noHold: true,
     shots: [
       ['the approach', (i) => i.inHyperspace && i.forkAhead !== null && i.forkAhead < 420],
       ['a fork ahead', (i) => i.inHyperspace && i.forkAhead !== null && i.forkAhead < 220],
@@ -225,7 +225,7 @@ async function main() {
       const client = await context.newCDPSession(page);
       let shot = 0;
       for (let f = 1; f <= MAX_FRAMES && shot < scene.shots.length; f++) {
-        const info = await page.evaluate(({ crash, toRamp, avoidRamps, steer, f }) => {
+        const info = await page.evaluate(({ crash, toRamp, avoidRamps, steer, noHold, f }) => {
           const bb = window.battlebike;
           const s = bb.state;
           const w = (window.__strip ??= { crashAt: null, crashD: null, forkD: null, landed: false });
@@ -270,7 +270,7 @@ async function main() {
           }
           const evs = window.__bench.step(1) || [];
           // The number held (not in the wipeout, nor once a jump has changed it on purpose): these scenes are about the look.
-          if (!crash && !toRamp && window.__hold && s.alive && s.score < window.__hold.score) { s.score = window.__hold.score; s.factors = JSON.parse(window.__hold.factors); }
+          if (!crash && !toRamp && !noHold && window.__hold && s.alive && s.score < window.__hold.score) { s.score = window.__hold.score; s.factors = JSON.parse(window.__hold.factors); }
           const strip = s.hyperspace[0];
           if (!s.alive && w.crashAt === null) { w.crashAt = s.time; w.crashD = s.dist; }
           if (w.crashAt !== null && s.alive && s.leap === 0 && s.respawns > 0) w.landed = true;
@@ -299,7 +299,7 @@ async function main() {
             bow: bb.view.hyperspace.bowAt(60),
             score: s.score, speed: s.speed, f,
           };
-        }, { crash: !!scene.crash, toRamp: !!scene.toRamp, avoidRamps: !!scene.avoidRamps, steer: !!scene.steer, f });
+        }, { crash: !!scene.crash, toRamp: !!scene.toRamp, avoidRamps: !!scene.avoidRamps, steer: !!scene.steer, noHold: !!scene.noHold, f });
         if (f % 100 === 0) console.log(scene.name, f, JSON.stringify({ toStart: Math.round(info.toStart), poleAhead: Math.round(info.poleAhead), score: info.score }));
         if (info.target && f % (scene.steer ? 12 : 8) === 0) await page.keyboard.press(info.target);
         const [label, test, alone] = scene.shots[shot];
