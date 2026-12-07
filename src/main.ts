@@ -23,7 +23,8 @@ import { titleFontLoaded } from './render/titleFont';
 import { numberFontLoaded } from './render/font';
 import { loadingShowing, loadReady } from './loading';
 import { PauseScene } from './render/pauseScene';
-import { changedSettings, debugLines, snapshotSettings } from './debugLine';
+import { BUILD, changedSettings, debugLines, snapshotSettings } from './debugLine';
+import { perf, perfData, perfFrameEnd, perfFrameStart, perfLast, perfSetUp, perfSlow, perfStart, setPerf } from './perf';
 import { decodeReplay, encodeReplay, Recorder, Replayer, startPlay, stateCheck, type Replay } from './replay';
 
 // Let the loading screen paint before the heavy work (building the city, compiling the shaders) holds the page.
@@ -225,6 +226,16 @@ if (nearDrop) view.forceDrop();
 if (nearRiver) view.forceRiver(state, 250);
 if (skyParam in SKIES) view.sky.preset = skyParam;
 if (params.has('strike')) setTimeout(() => view.sky.strike(), Number(params.get('strike')) * 1000 || 0);
+// ?perf (or the debug panel's Look folder) shows the performance overlay and keeps the hitch log (src/perf.ts).
+perfSetUp({
+  renderer: view.renderer,
+  scene: view.sceneForChecks,
+  quality: () => look.quality,
+  where: () => `${Math.floor(state.dist)} m on ${state.score}${state.alive ? '' : ' (wipeout)'}`,
+  // The pause screen's debug text: where, what was around, and a replay code for the spot.
+  near: () => whereText(),
+  build: BUILD,
+}, params.has('perf'));
 const audio = new GameAudio();
 // The soundtrack (Ed, 2026-12-06): the tempo follows the speed, and above the number 100 the Liquid drum &
 // bass gear takes over at the same tempo (Ed: "include the liquid gear"). ?music=synth keeps to the
@@ -408,12 +419,14 @@ function slow(seconds: number, floor: number): void {
   slowRamp = seconds * 0.7;
 }
 function frame(now: number): void {
+  perfFrameStart();
   hud.setPausable(canPause());
   if (paused) {
     // The pause screen: the posed riders over the frozen game (or the last picture, dimmed by the card).
     if (posedPause && pauseScene) pauseScene.render(Math.min(0.1, (now - last) / 1000), hud.pausedStage());
     last = now;
     input.drain();
+    perfFrameEnd();
     requestAnimationFrame(frame);
     return;
   }
@@ -430,6 +443,7 @@ function frame(now: number): void {
   }
   gameDt *= timeScale;
   acc += gameDt;
+  let pt = perfStart();
   while (acc >= STEP) {
     if (mode !== 'play') holdRoad(state, tuning);
     if (mode === 'title') input.drain();
@@ -494,8 +508,10 @@ function frame(now: number): void {
     }
     if (freeze > 0) break;
   }
+  pt = perfSlow(pt, 'rules and events');
   hud.update(state, mode === 'play');
   audio.update(state, tuning);
+  perfSlow(pt, 'HUD and sound');
   // The palette drifts with play (a pinned palette stays put).
   drift.advance(gameDt, palettePinned ? 0 : look.paletteDrift, look.paletteStep);
   // Behind the loading screen, draw the first frame (it compiles the shaders) and then nothing more
@@ -508,14 +524,20 @@ function frame(now: number): void {
     pause();
   }
   if (!firstFrame) {
-    // The first frame has compiled the shaders. Ready once the fonts are in too (or have taken too long).
+    // The first frame has compiled the shaders of what it drew; now every other shader the game can need
+    // (src/render/view.ts, warmUp). Ready once the fonts are in too (or have taken too long).
     firstFrame = true;
+    // Spread over frames behind the loading screen; all at once without one (the bench, the frame scripts).
+    const warm = params.has('nowarm') ? Promise.resolve() : view.warmUp(loadingShowing());
     const fonts = Promise.all([numberFontLoaded, titleFontLoaded]);
     const patience = new Promise((resolve) => setTimeout(resolve, 4000));
-    void Promise.race([fonts, patience]).then(() =>
+    // (Never held up for long by either: a slow device starts with what it has compiled.)
+    const warmed = Promise.race([warm, new Promise((resolve) => setTimeout(resolve, 8000))]);
+    void Promise.all([warmed, Promise.race([fonts, patience])]).then(() =>
       requestAnimationFrame(() => loadReady(mode !== 'title' || tutorial !== null)),
     );
   }
+  perfFrameEnd();
   requestAnimationFrame(frame);
 }
 let firstFrame = false;
@@ -655,6 +677,8 @@ requestAnimationFrame(frame);
   musicStatus: () => audio.musicStatus(),
   /** the palette drift: `forceBlend('ink', 'jade', 0.5)` holds a blend, `forceBlend(null)` lets it run */
   palette: { drift, forceBlend, restart: () => restart() },
+  /** the performance overlay: on/off, and its hitch log and report */
+  perf: { set: setPerf, data: perfData, last: perfLast },
 };
 
 // Debug panel: add #debug to the address, or press the backquote key.
@@ -745,6 +769,7 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'focusPull', 0, 1, 0.05).name('focus pulls');
   looks.add(look, 'flare', 0, 3, 0.05).name('flares');
   looks.add(look, 'quality', 0, 3, 1).listen();
+  looks.add({ get on() { return perf.on; }, set on(v: boolean) { setPerf(v); } }, 'on').name('perf overlay (?perf)');
   looks.add(look, 'paletteDrift', 0, 1, 0.05).name('paletteDrift (0 = never during a run)');
   looks.add(look, 'paletteStep', 15, 600, 5).name('palette step (s): hold a third, blend the rest');
   // Choosing a palette pins it (as ?palette= does) and starts a fresh run in it.

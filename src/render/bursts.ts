@@ -62,17 +62,28 @@ export class Bursts {
     this.group.add(this.shards);
   }
 
+  private spriteMaterial(): THREE.SpriteMaterial {
+    return new THREE.SpriteMaterial({
+      map: this.glowTex,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      transparent: true,
+      fog: false,
+    });
+  }
+
+  private ringMaterial(): THREE.MeshBasicMaterial {
+    return new THREE.MeshBasicMaterial({ blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false });
+  }
+
+  /** A flash and a ring as made in play, handed back (not kept), for compiling their shaders early (View.warmUp). */
+  warmUpSamples(stub: THREE.BufferGeometry): THREE.Object3D[] {
+    return [new THREE.Sprite(this.spriteMaterial()), new THREE.Mesh(stub, this.ringMaterial())];
+  }
+
   private make(): Burst {
-    const mat = () =>
-      new THREE.SpriteMaterial({
-        map: this.glowTex,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        transparent: true,
-        fog: false,
-      });
-    const sprite = new THREE.Sprite(mat());
-    const core = new THREE.Sprite(mat());
+    const sprite = new THREE.Sprite(this.spriteMaterial());
+    const core = new THREE.Sprite(this.spriteMaterial());
     this.group.add(sprite, core);
     return { sprite, core, d: 0, y: 0, follow: false, age: 0, life: 0.35, size: 6, tall: 1 };
   }
@@ -103,10 +114,7 @@ export class Bursts {
   ring(x: number, d: number, color: THREE.Color, size = 7, life = 0.45): void {
     let r = this.spareRings.pop();
     if (!r) {
-      const mesh = new THREE.Mesh(
-        this.ringGeo,
-        new THREE.MeshBasicMaterial({ blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false }),
-      );
+      const mesh = new THREE.Mesh(this.ringGeo, this.ringMaterial());
       mesh.layers.set(NO_REFLECT);
       mesh.renderOrder = 2;
       this.group.add(mesh);

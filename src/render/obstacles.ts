@@ -16,7 +16,8 @@
 import * as THREE from 'three';
 import { kindForLevel, OBSTACLE_SCALE, OBSTACLE_SHAPE, stackHeight, type LadderKind, type Obstacle, type ObstacleKind, type Wall } from '../sim/sim';
 import { tuning } from '../sim/tuning';
-import { dressFor } from './obstacleCatalogue';
+import { dressFor, dressReady } from './obstacleCatalogue';
+import { perfNote } from '../perf';
 import { makeRng, range } from '../sim/rng';
 import { bikeDetail, bikeEnvironment, generateBike, wornTexture, type Bike } from './bike';
 import { basePalette, live, liveColorVersion, livePrime, paletteMoved, primeTier, SHARED_COLOUR_FROM } from './colors';
@@ -28,6 +29,8 @@ import { cjkWorks } from './signs';
 import { makeGroundGlow } from './world';
 
 const REAL_LIGHTS = 3;
+/** How long a frame may spend building obstacle models and enemy bikes (ms); see `setLevel`. */
+const BUILD_BUDGET = 4;
 /** How brightly the prime-coloured accents burn (above 1, so the bloom catches them). */
 const ACCENT = 3;
 
@@ -578,13 +581,70 @@ float lightLevel(float b) {
     const level = Math.min(SHARED_COLOUR_FROM, prime);
     let m = this.accents.get(level);
     if (!m) {
-      m = new THREE.MeshBasicMaterial({ color: livePrime(level).color.clone().multiplyScalar(ACCENT) });
-      m.onBeforeCompile = withBend(this.lightsShader);
-      markNearFade(m);
+      m = this.makeAccent(level);
       this.accents.set(level, m);
       this.accentList.push({ level, m });
     }
     return m;
+  }
+
+  private makeAccent(level: number): THREE.MeshBasicMaterial {
+    const m = new THREE.MeshBasicMaterial({ color: livePrime(level).color.clone().multiplyScalar(ACCENT) });
+    m.onBeforeCompile = withBend(this.lightsShader);
+    markNearFade(m);
+    return m;
+  }
+
+  /** The fire on a burning model (its own seed, so no two burn alike). */
+  private flameMaterial(light: THREE.Color): THREE.ShaderMaterial {
+    return new THREE.ShaderMaterial({
+      vertexShader: flameVertex,
+      fragmentShader: flameFragment,
+      uniforms: { uTime: this.time, uSeed: { value: Math.random() * 50 }, uColor: { value: light.clone() }, uNearFade: nearFade },
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+  }
+
+  /**
+   * Things made only once they are first needed, made now and handed back (not kept), so the shaders they
+   * need can be compiled while the loading screen is up (View.warmUp): a model's parts, its number, glow,
+   * pool and fire, an accent, the graffiti as it is drawn once the palette moves, and an enemy rider's
+   * bike. Made quietly (no Math.random) by the caller; none of it goes in the pools, so what is made in
+   * play, and when, is exactly as before.
+   */
+  warmUpSamples(stub: THREE.BufferGeometry): THREE.Object3D[] {
+    const v = this.make('car');
+    this.group.remove(v.group);
+    for (const slot of SLOTS) {
+      const mesh = v.parts[slot]!;
+      mesh.geometry = stub;
+      mesh.visible = true;
+    }
+    v.parts.accent!.material = this.makeAccent(2);
+    // The number over it, with a picture on it as it always has in play (a material with a map is another shader).
+    (v.label.material as THREE.SpriteMaterial).map = this.glowTex;
+    const flame = new THREE.Mesh(stub, this.flameMaterial(new THREE.Color(1, 0.5, 0.1)));
+    v.group.add(flame);
+    const out: THREE.Object3D[] = [v.group];
+    // The graffiti once the palette has moved (installed then; see repaint).
+    if (this.tagsShader) {
+      const tags = this.tags.clone();
+      tags.onBeforeCompile = withBend(this.tagsShader);
+      tags.userData.nearFade = this.tags.userData.nearFade;
+      tags.customProgramCacheKey = this.tags.customProgramCacheKey;
+      out.push(new THREE.Mesh(stub, tags));
+    }
+    const rider = this.make('rider');
+    this.group.remove(rider.group);
+    const bike = generateBike(3, { tier: primeTier(3), neonColor: livePrime(3).baseColor.getHex(), hostile: true });
+    // A blank jacket (a number's would go in the jackets' cache, which play then finds).
+    bike.setJacket(' ', livePrime(3).baseColor);
+    rider.bikeHolder!.add(bike.group);
+    out.push(rider.group);
+    return out;
   }
 
   private make(kind: ObstacleKind): Visual {
@@ -640,15 +700,7 @@ float lightLevel(float b) {
       }
       if (model.flames) {
         if (!v.flame) {
-          v.flame = new THREE.Mesh(model.flames, new THREE.ShaderMaterial({
-            vertexShader: flameVertex,
-            fragmentShader: flameFragment,
-            uniforms: { uTime: this.time, uSeed: { value: Math.random() * 50 }, uColor: { value: model.light.clone() }, uNearFade: nearFade },
-            transparent: true,
-            blending: THREE.AdditiveBlending,
-            depthWrite: false,
-            side: THREE.DoubleSide,
-          }));
+          v.flame = new THREE.Mesh(model.flames, this.flameMaterial(model.light));
           v.flame.renderOrder = 2;
           v.group.add(v.flame);
         }
@@ -746,11 +798,58 @@ float lightLevel(float b) {
   walls: readonly Wall[] = [];
   /** the ids on the road this frame (reused) */
   private present = new Set<number>();
+  /** the lit things nearest the bikes this frame (reused) */
+  private nearest: Visual[] = [];
+
+  /**
+   * Models are built when first needed, in the frame an obstacle comes onto the road, 320 m ahead and
+   * beyond the haze (it is first seen at about 290 m). A row can bring several new ones at once (a smash
+   * wall's barricade, four or more), too much for one frame on a slow phone. So a frame builds models
+   * (and enemy riders' bikes) for at most `BUILD_BUDGET` ms; past it, an obstacle waits for the next
+   * frame with only its number showing, still out in the haze. (Not in another model of its kind: a pooled
+   * model may since have been let go by the catalogue, and drawing it would upload it again.) A frame always
+   * builds one (the first), so nothing waits long. Timed on `performance.now`, which the bench's harness
+   * holds still within a frame: there every model is built when it always was, so the frames are as before.
+   */
+  private buildSpent = 0;
+
+  /** Whether this frame may build another model. */
+  private canBuild(): boolean {
+    return this.buildSpent < BUILD_BUDGET;
+  }
+
+  /** Count what building took (since `t0`) against this frame's budget. */
+  private built(t0: number): void {
+    this.buildSpent += performance.now() - t0;
+  }
 
   /** Set an obstacle's number, and anything about it that depends on the number. */
   private setLevel(v: Visual, o: Obstacle): void {
     const level = o.level;
     if (v.level === level && ((!this.models && !this.variety) || v.oid === o.id)) return;
+    if (v.kind === 'rider' ? v.bikeHolder && !this.spareBikes.get(level)?.length : !this.models && (this.variety || !(v.kind in BUILDERS))) {
+      const wall = o.wall === undefined ? undefined : this.walls.find((w) => w.id === o.wall);
+      const ready = v.kind === 'rider' ? false : dressReady(o, v.pairHere, wall);
+      if (!ready) {
+        if (!this.canBuild()) {
+          // Over this frame's budget: next frame, and only its number until then.
+          perfNote('obstacle model waits a frame');
+          if (v.kind !== 'rider' && (v.model || v.oid !== -2)) {
+            this.unclothe(v, level, OBSTACLE_SHAPE[v.kind].height);
+            v.oid = -2;
+          }
+          return;
+        }
+        const t0 = performance.now();
+        this.dress(v, o, level);
+        this.built(t0);
+        return;
+      }
+    }
+    this.dress(v, o, level);
+  }
+
+  private dress(v: Visual, o: Obstacle, level: number): void {
     v.level = level;
     v.oid = o.id;
     v.danger = null;
@@ -812,6 +911,7 @@ float lightLevel(float b) {
   ): void {
     this.time.value += dt;
     const t = this.time.value;
+    this.buildSpent = 0;
     this.repaint();
 
     // Hazard lamps flash in turn.
@@ -819,11 +919,9 @@ float lightLevel(float b) {
     this.blink.a.value = on ? 3 : 0.25;
     this.blink.b.value = on ? 0.25 : 3;
 
-    const seen = new Set<number>();
     this.present.clear();
     for (let i = 0; i < obstacles.length; i++) this.present.add(obstacles[i].id);
     for (const o of obstacles) {
-      seen.add(o.id);
       let v = this.live.get(o.id);
       if (!v) {
         v = this.spare.get(o.kind)?.pop() ?? this.make(o.kind);
@@ -904,16 +1002,25 @@ float lightLevel(float b) {
       }
     }
     for (const [id, v] of this.live) {
-      if (!seen.has(id)) {
+      if (!this.present.has(id)) {
         this.release(v);
         this.live.delete(id);
       }
     }
 
-    // Real lights go to whatever lit thing is nearest the bikes.
-    const nearest = [...this.live.values()]
-      .filter((v) => v.model && v.group.visible && v.group.position.z < 8 && v.group.position.z > -90)
-      .sort((a, b) => Math.abs(a.group.position.z) - Math.abs(b.group.position.z));
+    // Real lights go to whatever lit thing is nearest the bikes (the nearest few, ties to the first met,
+    // as a stable sort would have them, without making a list each frame).
+    const nearest = this.nearest;
+    nearest.length = 0;
+    for (const v of this.live.values()) {
+      const z = v.group.position.z;
+      if (!v.model || !v.group.visible || !(z < 8 && z > -90)) continue;
+      let k = nearest.length;
+      while (k > 0 && Math.abs(nearest[k - 1].group.position.z) > Math.abs(z)) k--;
+      if (k >= this.lights.length) continue;
+      nearest.splice(k, 0, v);
+      if (nearest.length > this.lights.length) nearest.length = this.lights.length;
+    }
     for (let i = 0; i < this.lights.length; i++) {
       const light = this.lights[i];
       const v = nearest[i];
