@@ -8,7 +8,7 @@
  *   node scripts/headlight-frames.cjs [--dist DIR] [--out DIR] [--label before|after] [--only one,three]
  *     [--screens desktop,phone] [--palettes ink,moon] [--query a=b] [--keep (the full-size frames too)]
  *
- * Scenes: one (a lone 2), three (30 = 2·3·5), wide (255255, six lanes), packs (2⁴·3⁴·5⁴·7⁴, sixteen riders).
+ * Scenes: one (a lone 2), three (30 = 2·3·5), wide (30030, six lanes), packs (453600 = 2⁵·3⁴·5²·7, twelve riders).
  * Screens: desktop 1280x720, phone 390x844 (held upright). Palettes: ink, moon.
  */
 'use strict';
@@ -21,8 +21,9 @@ const { build, serve, harness, ready } = require('./bench.cjs');
 const SCENES = [
   { name: 'one', query: 'score=2&lanes=5' },
   { name: 'three', query: 'score=30&lanes=6' },
-  { name: 'wide', query: 'score=255255&lanes=9' },
-  { name: 'packs', query: 'score=1944810000&lanes=8' },
+  { name: 'wide', query: 'score=30030&lanes=9' },
+  // (past a billion is hyperspace, whose strip takes no lighting)
+  { name: 'packs', query: 'score=453600&lanes=7' },
 ];
 const SCREENS = [
   { name: 'desktop', w: 1280, h: 720 },
