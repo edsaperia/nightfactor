@@ -373,33 +373,45 @@ function stitchTexture(): THREE.Texture {
 function* bakeOcclusion(meshes: { mesh: THREE.Mesh; owner: number }[], root: THREE.Object3D, R: number): Generator<void> {
   root.updateMatrixWorld(true);
   const inv = root.matrixWorld.clone().invert();
-  const cell = R;
-  const grid = new Map<string, number[]>();
-  const sp: number[] = []; // x, y, z, nx, ny, nz, owner
-  const key = (x: number, y: number, z: number) => `${Math.floor(x / cell)},${Math.floor(y / cell)},${Math.floor(z / cell)}`;
   const m4 = new THREE.Matrix4();
   const nm = new THREE.Matrix3();
   const v = new THREE.Vector3();
   const n = new THREE.Vector3();
+  // Samples of every surface, about 2,500 in all, spread evenly over the vertices.
+  let total = 0;
+  for (const { mesh } of meshes) total += mesh.geometry.attributes.position.count;
+  const stride = Math.max(1, Math.ceil(total / 2500));
+  const sx: number[] = [];
+  const sn: number[] = [];
+  const so: number[] = [];
   for (const { mesh, owner } of meshes) {
     m4.multiplyMatrices(inv, mesh.matrixWorld);
     nm.getNormalMatrix(m4);
     const pos = mesh.geometry.attributes.position;
     const nor = mesh.geometry.attributes.normal;
-    const step = Math.max(1, Math.floor(pos.count / 400));
-    for (let i = 0; i < pos.count; i += step) {
+    for (let i = (owner * 7) % stride; i < pos.count; i += stride) {
       v.fromBufferAttribute(pos, i).applyMatrix4(m4);
       if (nor) n.fromBufferAttribute(nor, i).applyMatrix3(nm).normalize();
       else n.set(0, 0, 0);
-      const at = sp.length / 7;
-      sp.push(v.x, v.y, v.z, n.x, n.y, n.z, owner);
-      const k = key(v.x, v.y, v.z);
-      let list = grid.get(k);
-      if (!list) grid.set(k, (list = []));
-      list.push(at);
+      sx.push(v.x, v.y, v.z);
+      sn.push(n.x, n.y, n.z);
+      so.push(owner);
     }
   }
+  // A grid of cells R across, keyed by one integer (cells within ±512 of the bike's middle).
+  const cellKey = (x: number, y: number, z: number) => ((x + 512) * 1024 + (y + 512)) * 1024 + (z + 512);
+  const grid = new Map<number, number[]>();
+  const count = so.length;
+  for (let s = 0; s < count; s++) {
+    const k = cellKey(Math.floor(sx[s * 3] / R), Math.floor(sx[s * 3 + 1] / R), Math.floor(sx[s * 3 + 2] / R));
+    let list = grid.get(k);
+    if (!list) grid.set(k, (list = []));
+    list.push(s);
+  }
   yield;
+  const R2 = R * R;
+  const CHUNK = 500;
+  let since = 0;
   for (const { mesh, owner } of meshes) {
     m4.multiplyMatrices(inv, mesh.matrixWorld);
     nm.getNormalMatrix(m4);
@@ -409,35 +421,40 @@ function* bakeOcclusion(meshes: { mesh: THREE.Mesh; owner: number }[], root: THR
     for (let i = 0; i < pos.count; i++) {
       v.fromBufferAttribute(pos, i).applyMatrix4(m4);
       if (nor) n.fromBufferAttribute(nor, i).applyMatrix3(nm).normalize();
-      const cx = Math.floor(v.x / cell);
-      const cy = Math.floor(v.y / cell);
-      const cz = Math.floor(v.z / cell);
+      const cx = Math.floor(v.x / R);
+      const cy = Math.floor(v.y / R);
+      const cz = Math.floor(v.z / R);
       let occ = 0;
       for (let dx = -1; dx <= 1; dx++) {
         for (let dy = -1; dy <= 1; dy++) {
           for (let dz = -1; dz <= 1; dz++) {
-            const list = grid.get(`${cx + dx},${cy + dy},${cz + dz}`);
+            const list = grid.get(cellKey(cx + dx, cy + dy, cz + dz));
             if (!list) continue;
-            for (const s of list) {
-              const o = s * 7;
-              if (sp[o + 6] === owner) continue;
-              const ex = sp[o] - v.x;
-              const ey = sp[o + 1] - v.y;
-              const ez = sp[o + 2] - v.z;
-              const d = Math.sqrt(ex * ex + ey * ey + ez * ez);
-              if (d > R || d < 1e-5) continue;
+            for (let j = 0; j < list.length; j++) {
+              const s = list[j];
+              if (so[s] === owner) continue;
+              const ex = sx[s * 3] - v.x;
+              const ey = sx[s * 3 + 1] - v.y;
+              const ez = sx[s * 3 + 2] - v.z;
+              const d2 = ex * ex + ey * ey + ez * ez;
+              if (d2 > R2 || d2 < 1e-10) continue;
+              const d = Math.sqrt(d2);
               const facing = nor ? (ex * n.x + ey * n.y + ez * n.z) / d : 0.5;
               if (facing <= 0) continue;
-              occ += facing * (1 - d / R) * (1 - d / R);
+              const f = 1 - d / R;
+              occ += facing * f * f;
             }
           }
         }
       }
-      const ao = 1 - Math.min(0.5, occ * 0.06);
+      const ao = 1 - Math.min(0.5, occ * 0.06 * stride);
       col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = ao;
+      if (++since >= CHUNK) {
+        since = 0;
+        yield;
+      }
     }
     mesh.geometry.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    yield;
   }
 }
 
@@ -533,7 +550,7 @@ export function* detailBike(bike: Bike): Generator<void, DetailStats> {
       mesh.geometry = next;
       stats.refined++;
     }
-    if (++since >= 12) {
+    if (++since >= 6) {
       since = 0;
       yield;
     }

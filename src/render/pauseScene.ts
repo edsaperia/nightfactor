@@ -132,6 +132,8 @@ const KEEP = 18;
 const SETTLED = 0.6;
 /** the building a paused frame may do while the riders are still coming (ms) */
 const PAUSED_BUDGET = 12;
+/** the idle time a whole bike's building waits for (ms) */
+const IDLE_NEEDED = 12;
 
 /** The formation's riders for a peak, with their keys in the cache. */
 function wanted(peak: number): { key: string; prime: number; seed: number }[] {
@@ -210,7 +212,7 @@ export class PauseScene {
   private headlights: THREE.Sprite[] = [];
   private glowTex: THREE.Texture | null = null;
   /** what the background building has done: per rider, ms and steps (for the build log, `?perf`) */
-  readonly buildLog: { key: string; ms: number; steps: number; worstStep: number; trisBefore: number; trisAfter: number; energy: boolean }[] = [];
+  readonly buildLog: { key: string; ms: number; steps: number; bikeMs: number; worstStep: number; trisBefore: number; trisAfter: number; energy: boolean }[] = [];
 
   constructor(private canvas: HTMLCanvasElement) {
     this.scene.add(this.hemi, this.key, this.key.target, this.rimL, this.rimR, this.sweep);
@@ -234,15 +236,15 @@ export class PauseScene {
     const p0 = perfStart();
     aside(() => {
       if (!e.bike) {
-        const bike = bikeForPrime(e.prime);
+        e.bike = bikeForPrime(e.prime);
+      } else if (!e.job && !e.stats) {
         // A head for each rider, in full close-up detail (every part in its own colours, the face gear).
-        bike.setHead(e.seed, true);
-        bike.group.traverse((o) => {
+        e.bike.setHead(e.seed, true);
+        e.bike.group.traverse((o) => {
           o.castShadow = true;
           o.receiveShadow = true;
         });
-        e.bike = bike;
-        e.job = detailBike(bike);
+        e.job = detailBike(e.bike);
       } else if (e.job) {
         const r = e.job.next();
         if (r.done) {
@@ -252,19 +254,22 @@ export class PauseScene {
       }
     });
     const ms = performance.now() - t0;
-    perfEnd(p0, 'pause rider detail');
+    perfEnd(p0, e.steps === 0 ? 'pause rider bike' : 'pause rider detail');
+    if (e.steps === 0) this.bikeMs.set(e.key, ms);
     e.ms += ms;
     e.steps++;
     if (e.stats && !this.buildLog.some((l) => l.key === e.key)) {
       this.buildLog.push({
-        key: e.key, ms: Math.round(e.ms * 10) / 10, steps: e.steps, worstStep: Math.round(Math.max(ms, this.worst.get(e.key) ?? 0) * 10) / 10,
+        key: e.key, ms: Math.round(e.ms * 10) / 10, steps: e.steps, bikeMs: Math.round((this.bikeMs.get(e.key) ?? 0) * 10) / 10,
+        worstStep: Math.round(Math.max(ms, this.worst.get(e.key) ?? 0) * 10) / 10,
         trisBefore: e.stats.trisBefore, trisAfter: e.stats.trisAfter, energy: e.stats.energy,
       });
       if (this.buildLog.length > 40) this.buildLog.shift();
-    } else this.worst.set(e.key, Math.max(ms, this.worst.get(e.key) ?? 0));
+    } else if (e.steps > 1) this.worst.set(e.key, Math.max(ms, this.worst.get(e.key) ?? 0));
     return ms;
   }
   private worst = new Map<string, number>();
+  private bikeMs = new Map<string, number>();
 
   private entry(w: { key: string; prime: number; seed: number }): Entry {
     let e = this.cache.get(w.key);
@@ -285,7 +290,7 @@ export class PauseScene {
         const spent = performance.now() - t0;
         if (spent >= budget) return false;
         // Starting a rider builds a whole bike in one go: only in a frame with all its room left.
-        if (!e.bike && !heavyOk && spent > 0) return false;
+        if (!e.bike && !heavyOk) return false;
         this.step(e);
         heavyOk = false;
       }
@@ -318,9 +323,23 @@ export class PauseScene {
       return;
     }
     this.settled += dt;
-    if (this.settled < SETTLED || room <= 0.5) return;
-    this.buildFor(peak, room, room >= 3.5);
+    if (this.settled < SETTLED) return;
+    // The small steps go in the frame, within what is left of its build budget. Building a whole bike
+    // (the generator's own work, one piece) waits for the browser's idle time, when it has a good stretch
+    // of it; where there is no idle callback (Safari), for a frame whose budget is untouched.
+    const idle = typeof requestIdleCallback === 'function';
+    if (room > 0.5) this.buildFor(peak, room, !idle && room >= 3.5);
+    if (idle && !this.idleAsked && !this.isBuilt(peak)) {
+      this.idleAsked = true;
+      requestIdleCallback((deadline) => {
+        this.idleAsked = false;
+        if (this.target !== peak || deadline.timeRemaining() < IDLE_NEEDED) return;
+        const next = wanted(peak).map((w) => this.entry(w)).find((e) => !e.bike);
+        if (next) this.step(next);
+      });
+    }
   }
+  private idleAsked = false;
 
   /** Whether the riders for `peak` are all built (for the checks). */
   isBuilt(peak: number): boolean {
