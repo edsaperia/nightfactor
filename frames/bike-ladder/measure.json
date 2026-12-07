@@ -1,0 +1,92 @@
+[
+ {
+  "class": "scooter",
+  "from": 2,
+  "medianMs": 8.9,
+  "worstMs": 14.8,
+  "drawCalls": 52,
+  "triangles": 11722,
+  "meshes": 104
+ },
+ {
+  "class": "street",
+  "from": 5,
+  "medianMs": 7.3,
+  "worstMs": 31.1,
+  "drawCalls": 52,
+  "triangles": 12968,
+  "meshes": 121
+ },
+ {
+  "class": "cruiser",
+  "from": 13,
+  "medianMs": 7.3,
+  "worstMs": 13.5,
+  "drawCalls": 41,
+  "triangles": 12720,
+  "meshes": 125
+ },
+ {
+  "class": "superbike",
+  "from": 23,
+  "medianMs": 8,
+  "worstMs": 11.3,
+  "drawCalls": 31,
+  "triangles": 13200,
+  "meshes": 98
+ },
+ {
+  "class": "titan",
+  "from": 41,
+  "medianMs": 7.3,
+  "worstMs": 14,
+  "drawCalls": 31,
+  "triangles": 13608,
+  "meshes": 114
+ },
+ {
+  "class": "exo-bike",
+  "from": 1009,
+  "medianMs": 11.9,
+  "worstMs": 39.2,
+  "drawCalls": 40,
+  "triangles": 14048,
+  "meshes": 123
+ },
+ {
+  "class": "hover bike",
+  "from": 100003,
+  "medianMs": 8.8,
+  "worstMs": 18.5,
+  "drawCalls": 25,
+  "triangles": 11284,
+  "meshes": 97
+ },
+ {
+  "class": "phase bike",
+  "from": 10000019,
+  "medianMs": 10.6,
+  "worstMs": 22.1,
+  "drawCalls": 36,
+  "triangles": 12728,
+  "meshes": 131
+ },
+ {
+  "class": "light bike",
+  "from": 1000000007,
+  "medianMs": 9.1,
+  "worstMs": 12.1,
+  "drawCalls": 32,
+  "triangles": 12230,
+  "meshes": 141
+ },
+ {
+  "class": "starship",
+  "from": 1000000000039,
+  "medianMs": 9,
+  "worstMs": 18.7,
+  "drawCalls": 28,
+  "triangles": 13444,
+  "meshes": 107
+ }
+]
