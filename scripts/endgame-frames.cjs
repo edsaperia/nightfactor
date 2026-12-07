@@ -22,7 +22,7 @@ const SIZES = {
   phone: { width: 390, height: 844, scale: 2 },
 };
 
-// 3 · 5 · 66,666,667 (about a billion, 147 m/s) and 3 · 5 · 300,000,000,000,089 (4.5 quadrillion, 214 m/s)
+// 3 · 5 · 66,666,667 (about a billion, 147 m/s) and 3 · 5 · 300,000,000,000,089 (4.5 quadrillion, 238 m/s)
 const BILLION = 'score=1000000005';
 const QUAD = 'score=4500000000001335';
 // a dodge: singularities in the free lanes and, further on, across the formation's own lanes
@@ -47,7 +47,7 @@ const SCENES = [
   { group: '4 · Singularities (formation dodging)', name: 'g-lens', query: `${QUAD}&endgame=phase,curtains,lens&egfade=1`, obstacles: DODGE, keys: { 52: 'ArrowLeft' }, caption: 'A · lens: dark core, photon ring in the hazard colour; the ribbon’s lines bend round it (recommended)' },
   { group: '4 · Singularities (formation dodging)', name: 'g-pole', query: `${QUAD}&endgame=phase,curtains,pole&egfade=1`, obstacles: DODGE, keys: { 52: 'ArrowLeft' }, caption: 'B · pole: a funnel of light |1/(s−a)|; the ribbon’s colours wind once round it' },
   { group: '4 · Singularities (formation dodging)', name: 'g-orb', query: `${QUAD}&endgame=phase,curtains,orb&egfade=1`, obstacles: DODGE, keys: { 52: 'ArrowLeft' }, caption: 'C · orb: a dark sphere with a hazard rim, nothing bent (cheapest)' },
-  { group: '5 · Hero', name: 'hero', query: `${QUAD}&endgame=proto&egfade=1&palette=ink`, obstacles: DODGE, keys: { 50: 'ArrowLeft' }, caption: 'Everything at 4.5 quadrillion (214 m/s): phase ribbon, curtains, lens singularities — Ink and vermilion' },
+  { group: '5 · Hero', name: 'hero', query: `${QUAD}&endgame=proto&egfade=1&palette=ink`, obstacles: DODGE, keys: { 50: 'ArrowLeft' }, caption: 'Everything at 4.5 quadrillion (238 m/s): phase ribbon, curtains, lens singularities — Ink and vermilion' },
   { group: '5 · Hero', name: 'hero-steel', query: `${QUAD}&endgame=proto&egfade=1&palette=steel`, obstacles: DODGE, keys: { 50: 'ArrowLeft' }, caption: 'The same in Steel to ember (the palette drift carries through the void)' },
 ];
 const SHOT_AT = 58;

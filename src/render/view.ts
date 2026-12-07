@@ -648,7 +648,7 @@ export class View {
     const endgame = this.endgame!;
     const ss = THREE.MathUtils.smoothstep;
     this.world.group.visible = eg < 0.55;
-    this.world.city.group.position.y = -110 * Math.pow(ss(eg, 0.05, 0.55), 1.6);
+    this.world.city.group.position.y = -300 * Math.pow(ss(eg, 0.05, 0.55), 1.3);
     const sing = endgame.config.singular !== 'none' && eg >= 0.5;
     this.obstacles.group.visible = !sing;
     this.walls.group.visible = !sing;

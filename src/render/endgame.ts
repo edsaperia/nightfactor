@@ -267,7 +267,7 @@ void main() {
   float depth = max(-mvPosition.z, 0.1);
   vB = aB;
   // nothing in your face as you fly through a curtain; fading out in the distance
-  vFade = uOpacity * smoothstep(8.0, 40.0, depth) * (1.0 - smoothstep(150.0, 600.0, depth * (1.0 - float(uVortex))));
+  vFade = uOpacity * smoothstep(20.0, 90.0, depth) * (1.0 - smoothstep(150.0, 600.0, depth * (1.0 - float(uVortex))));
   gl_PointSize = clamp(uScale / depth, 1.5, 9.0);
   gl_Position = projectionMatrix * mvPosition;
 }
