@@ -121,7 +121,8 @@ export type Judge = 'perfect' | 'good' | 'miss';
 
 /**
  * A row of poles on a beat, its gap fixed on the strip when it is placed (`target`, the gap's left lane): it never moves
- * when the formation does (Ed, 2026-12-07: a swipe a little early must not push the gap ahead along with you). A
+ * when the formation does (Ed, 2026-12-07: a swipe a little early must not push the gap ahead along with you; nor the first row after a
+ * count-in). A
  * shift's gap is one lane over (`dir`) from the row before; a choice's is where the last one was, wide enough for
  * n + 1 and n − 1 (`base`: n as it was on the beat, before the swipe), and so for n only when n is no wider. Only the
  * road's edge moves a gap (clamped so it fits), and then the formation is clamped the same way.
@@ -331,20 +332,11 @@ export class Gauntlet {
 
   private apply(s: Swipe, snapped: boolean): BeatEvent {
     const lanes = this.knobs.lanes;
-    const before = this.L;
     if (s === 'left' || s === 'right') this.L = Math.max(0, Math.min(lanes - this.width, this.L + (s === 'left' ? -1 : 1)));
     else this.setN(this.n + (s === 'up' ? 1 : -1));
-    // In the breather and the count-in the gauntlet ahead follows you, so it starts from wherever you are.
-    // (Not on the last beat before the restart: a swipe early for the first row must not move it.)
-    if (this.phase !== 'play' && this.ticked < this.restartAt - 1 && this.L !== before) this.follow(this.L - before);
     return { type: 'move', swipe: s, snapped };
   }
 
-  /** Move every row not yet played, and the chart's path, by `d` lanes (only outside play). */
-  private follow(d: number): void {
-    for (const r of this.rows.values()) if (r.beat > this.judged) r.target += d;
-    this.pathL += d;
-  }
 
   private setN(v: number): void {
     const w0 = this.width;
