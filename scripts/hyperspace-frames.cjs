@@ -51,7 +51,7 @@ const SCENES = [
     ],
   },
   {
-    name: 'ramp', group: '4 · A jump ramp in the strip', query: 'hyperspace=near&ramp=often',
+    name: 'ramp', group: '4 · A jump ramp in the strip', query: 'hyperspace=near&ramp=often', toRamp: true,
     shots: [
       ['a ramp ahead on the strip', (i) => i.inHyperspace && i.rampAhead !== null && i.rampAhead < 120],
       ['in the air', (i) => i.inHyperspace && i.inAir],
@@ -181,7 +181,7 @@ async function main() {
       const client = await context.newCDPSession(page);
       let shot = 0;
       for (let f = 1; f <= MAX_FRAMES && shot < scene.shots.length; f++) {
-        const info = await page.evaluate(({ crash, f }) => {
+        const info = await page.evaluate(({ crash, toRamp, f }) => {
           const bb = window.battlebike;
           const s = bb.state;
           const w = (window.__strip ??= { crashAt: null, crashD: null, forkD: null, landed: false });
@@ -192,6 +192,9 @@ async function main() {
           }
           // In the wipeout, steer into the nearest pole ahead.
           let target = null;
+          // In the ramp scene, steer the lead bike onto the next ramp's lane.
+          const next = s.ramps.find((r) => r.d > s.dist + 20);
+          if (toRamp && next && next.d - s.dist < 400) target = next.lane > s.lead ? 'ArrowRight' : next.lane < s.lead ? 'ArrowLeft' : null;
           if (crash && s.alive && s.dist > (s.hyperspace[0]?.from ?? Infinity) + 300) {
             const p = s.obstacles.filter((o) => o.kind === 'pole' && o.d - s.dist > 20).sort((a, b) => a.d - b.d)[0];
             if (p) target = p.lane > s.lead ? 'ArrowRight' : p.lane < s.lead ? 'ArrowLeft' : null;
@@ -222,7 +225,7 @@ async function main() {
             roll: roll ? (s.dist < roll.d ? s.dist - roll.d : (s.dist - roll.d) / roll.length) : null,
             score: s.score, speed: s.speed, f,
           };
-        }, { crash: !!scene.crash, f });
+        }, { crash: !!scene.crash, toRamp: !!scene.toRamp, f });
         if (f % 100 === 0) console.log(scene.name, f, JSON.stringify({ toStart: Math.round(info.toStart), poleAhead: Math.round(info.poleAhead), score: info.score }));
         if (scene.steer && f % 45 === 0) await page.keyboard.press(f % 90 ? 'ArrowLeft' : 'ArrowRight');
         if (info.target && f % 8 === 0) await page.keyboard.press(info.target);
