@@ -68,6 +68,14 @@ const SCENES = [
     ],
   },
   {
+    name: 'dive', group: '7 · A dive: the strip curves downwards', query: 'hyperspace=near', clearAhead: true,
+    shots: [
+      ['a dive ahead', (i) => i.dive !== null && i.dive < -150],
+      ['going over the edge', (i) => i.dive !== null && i.dive > -20],
+      ['halfway down', (i) => i.dive !== null && i.dive > 0.5],
+    ],
+  },
+  {
     name: 'twist', group: '7 · The twist and the ripple', query: 'hyperspace=near',
     shots: [
       ['twisting', (i) => i.toStart <= -600],
@@ -225,6 +233,7 @@ async function main() {
           const ahead = poles.filter((o) => o.d > s.dist).map((o) => o.d - s.dist);
           const ramp = s.ramps.find((r) => r.d > s.dist);
           const roll = (bb.view.hyperspace.rolls || [])[0];
+          const dv = (bb.view.hyperspace.dives || [])[0];
           return {
             toStart: strip ? strip.from - s.dist : Infinity,
             inHyperspace: !!strip && s.dist >= strip.from + 100 && s.dist < strip.to,
@@ -240,6 +249,7 @@ async function main() {
             landed: w.landed,
             target,
             roll: roll ? (s.dist < roll.d ? s.dist - roll.d : (s.dist - roll.d) / roll.length) : null,
+            dive: dv ? (s.dist < dv.d ? s.dist - dv.d : (s.dist - dv.d) / dv.length) : null,
             score: s.score, speed: s.speed, f,
           };
         }, { crash: !!scene.crash, toRamp: !!scene.toRamp, f });

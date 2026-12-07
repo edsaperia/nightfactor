@@ -2672,6 +2672,9 @@ export class View {
     // The camera rolls as the strip is at the bikes, a touch late; it is carried as the strip is where the camera is.
     const atBikes = strip.twistAt(0).x;
     const k = 1 - Math.exp(-dt / 0.07);
+    // (The shortest way round: a finished roll, dropped from the strip's list, leaves the angle a whole turn less.)
+    const TAU = Math.PI * 2;
+    this.camRoll += TAU * Math.round((atBikes - this.camRoll) / TAU);
     this.camRoll += (atBikes - this.camRoll) * k;
     this.camRoll = atBikes + THREE.MathUtils.clamp(this.camRoll - atBikes, -0.12, 0.12);
     const c = strip.twistAt(-cam.position.z);

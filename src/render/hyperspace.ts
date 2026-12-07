@@ -409,6 +409,8 @@ export class Hyperspace {
   private speed = 0;
   /** barrel rolls placed along the road: where each starts, how long it is, and how far it has eased in (0 to 1) */
   private rolls: { d: number; length: number; dir: 1 | -1; morph: number }[] = [];
+  /** dives placed along the road (Ed, 2026-12-07: "sometimes curve downwards"): where each starts, how long, how deep, eased in */
+  private dives: { d: number; length: number; depth: number; morph: number }[] = [];
   /** whether the twist table is in use this frame */
   twisting = false;
   private zeros: number[] = [];
@@ -529,6 +531,7 @@ export class Hyperspace {
     this.wipeAt = -1;
     this.wipeKey = '';
     this.rolls = [];
+    this.dives = [];
     this.twisting = false;
     this.here = 0;
     this.fade = 0;
@@ -731,8 +734,8 @@ export class Hyperspace {
    * off"; "it should feel like it's twisting and turning freely in space; we lose all sense of up and down; the ribbon
    * still lines up with the bottom of the screen when it gets close"; drawing only, the rules stay in lanes). The strip
    * turns about its centre line all the time, its angle wandering on and on round (never rocking back to level), sweeps
-   * in long turns from side to side and up and down through space, and now and then does a full barrel roll, one turn
-   * over 2.2 s of riding. All of it only well inside the strip (none within 150 m of its ends, so never through the
+   * in long turns from side to side and up and down through space, now and then curves downwards into a dive, and now
+   * and then does a full barrel roll, one turn over 2.2 s of riding. All of it only well inside the strip (none within 150 m of its ends, so never through the
    * transition), eased in over 300 m. A roll is placed 150 m ahead of the bikes only while the road there is clear: no
    * pole in the formation's lanes (or either side) from the bikes to past the roll's end, no jump ramp near it (its run-up
    * and flight), no fork within it, the strip covering it all, and none within 700 m of the last. It eases in over half
@@ -757,22 +760,47 @@ export class Hyperspace {
         !p.poleLanes.some((o) => o.d > dist && o.d < d0 + length && p.lanes.some((l) => Math.abs(l - o.lane) < 1.5));
       if (clear) this.rolls.push({ d: d0, length, dir: Math.sin(d0 * 0.013) > 0 ? 1 : -1, morph: 0 });
     }
+    // dives: now and then the strip curves downwards and plunges, 50 to 90 m over 350 to 550 m, and goes on lower down.
+    // Placed 400 m ahead (eased in over 0.8 s), well inside hyperspace, clear of forks and ramps, at least 1,100 m apart.
+    // One wholly behind the camera is a constant drop everywhere, which the camera-relative table cancels: dropped freely.
+    this.dives = this.dives.filter((v) => v.d + v.length > dist + TWIST_FROM - 50);
+    for (const v of this.dives) v.morph = Math.min(1, v.morph + p.dt / 0.8);
+    if (!cur.wipe) {
+      const last = this.dives[this.dives.length - 1];
+      const d0 = dist + 400;
+      const h = Math.abs(Math.sin(d0 * 0.0071));
+      const length = 350 + 200 * h;
+      const clear =
+        (!last || d0 > last.d + last.length + 1100) &&
+        d0 - 300 >= cur.from && d0 + length + 300 <= cur.to &&
+        !p.ramps.some((d) => d > d0 - 300 && d < d0 + length + 150) &&
+        !(p.fork && p.fork.joinD > d0 - 150 && p.fork.d < d0 + length + 200);
+      if (clear) this.dives.push({ d: d0, length, depth: 50 + 40 * h, morph: 0 });
+    }
     let any = false;
     const smooth = (a: number, b: number, v: number) => {
       const k = Math.max(0, Math.min(1, (v - a) / (b - a)));
       return k * k * (3 - 2 * k);
     };
+    // On and on round: a third of a turn every kilometre or so, wandering faster and slower, and the rolls on top.
+    const turned = (s0: number) => s0 * 0.0021 + 1.1 * Math.sin(s0 / 640) + 0.35 * Math.sin(s0 / 190 + 2);
+    // Out of hyperspace it eases to the whole turn nearest where it is as it starts to leave, so it never unwinds.
+    const level = cur.to === Infinity ? 0 : Math.PI * 2 * Math.round(turned(cur.to - 450 - cur.from) / (Math.PI * 2));
     for (let i = 0; i < TWIST_SAMPLES; i++) {
       const d = dist + TWIST_FROM + TWIST_STEP * i;
-      const env = wipe * smooth(cur.from + 150, cur.from + 450, d) * (cur.to === Infinity ? 1 : 1 - smooth(cur.to - 450, cur.to - 150, d));
+      const envIn = smooth(cur.from + 150, cur.from + 450, d);
+      const envOut = cur.to === Infinity ? 1 : 1 - smooth(cur.to - 450, cur.to - 150, d);
+      const env = wipe * envIn * envOut;
       let roll = 0;
       for (const r of this.rolls) roll += r.dir * r.morph * Math.PI * 2 * smooth(r.d, r.d + r.length, d);
-      // On and on round: a third of a turn every kilometre or so, wandering faster and slower, and the rolls on top.
+      let dive = 0;
+      for (const v of this.dives) dive -= v.depth * v.morph * smooth(v.d, v.d + v.length, d);
       const s0 = d - cur.from;
-      const angle = env * (s0 * 0.0021 + 1.1 * Math.sin(s0 / 640) + 0.35 * Math.sin(s0 / 190 + 2) + roll);
+      const inside = envIn * (turned(s0) + roll);
+      const angle = wipe * (inside + (level - inside) * (1 - envOut));
       // Long turns through space, side to side and up and down, and a gentle ripple on them.
       const rx = env * (24 * Math.sin(s0 / 520 + 1) + 7 * Math.sin(s0 / 170) + 0.7 * Math.sin(s0 / 95 + 1.3));
-      const ry = env * updown * (14 * Math.sin(s0 / 430) + 4 * Math.sin(s0 / 120 + 0.5) + 1.2 * Math.sin(s0 / 48));
+      const ry = env * updown * (14 * Math.sin(s0 / 430) + 4 * Math.sin(s0 / 120 + 0.5) + 1.2 * Math.sin(s0 / 48) + dive);
       any ||= Math.abs(angle) > 1e-4 || Math.abs(rx) > 1e-3 || Math.abs(ry) > 1e-3;
       this.shapeTable[i].set(angle, p.lift(d), rx, ry);
     }
