@@ -312,9 +312,10 @@ describe('lanes in hyperspace', () => {
     }
     expect(wide).toBe(true);
     // a pole straight ahead of the lead bike, so the wipeout comes now
-    const pole = s.obstacles.find((o) => o.kind === 'pole');
-    expect(pole).toBeDefined();
-    s.obstacles.push({ ...pole!, id: s.nextId++, lane: s.lead, d: s.dist + 15 });
+    s.obstacles.push({
+      id: s.nextId++, kind: 'pole', row: s.rows, lane: s.lead, d: s.dist + 15, level: POLE_LEVEL, size: 1, passed: false,
+      v: 0, targetV: 0, targetLane: s.lead, signal: 0, think: 0,
+    });
     let crashed = false;
     for (let i = 0; i < 60 * 60 && !crashed; i++) crashed = step(s, [], tuning).some((e) => e.type === 'crash');
     expect(crashed).toBe(true);
