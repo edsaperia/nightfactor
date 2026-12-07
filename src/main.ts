@@ -596,7 +596,7 @@ function frame(now: number): void {
     // (src/render/view.ts, warmUp). Ready once the fonts are in too (or have taken too long).
     firstFrame = true;
     // Spread over frames behind the loading screen; all at once without one (the bench, the frame scripts).
-    const warm = params.has('nowarm') ? Promise.resolve() : view.warmUp(loadingShowing());
+    const warm = skipWarmUp(params) ? Promise.resolve() : view.warmUp(loadingShowing());
     const fonts = Promise.all([numberFontLoaded, titleFontLoaded]);
     const patience = new Promise((resolve) => setTimeout(resolve, 4000));
     // (Never held up for long by either: a slow device starts with what it has compiled.)
@@ -612,6 +612,20 @@ function frame(now: number): void {
   requestAnimationFrame(frame);
 }
 let firstFrame = false;
+/**
+ * Whether to skip the warm-up (View.warmUp). Skipped with ?nowarm, and by default on iPhones, iPads and
+ * Safari (2026-12-07: the live game crashed on Ed's iPhone right after the loading screen; ?nowarm loaded
+ * and played): there the first sight of a thing may hitch while its shader is made. ?warm forces it back,
+ * to test a safer warm-up on the phone.
+ */
+function skipWarmUp(p: URLSearchParams): boolean {
+  if (p.has('nowarm')) return true;
+  if (p.has('warm')) return false;
+  const ua = navigator.userAgent;
+  const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  const safari = /Safari\//.test(ua) && !/Chrome|Chromium|CriOS|FxiOS|Edg|Firefox|Android/.test(ua);
+  return ios || safari;
+}
 /** the loading screen has been told to hand over, and the quality ladder has started judging */
 let loadReadyCalled = false;
 let judging = false;
