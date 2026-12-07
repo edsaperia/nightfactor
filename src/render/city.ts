@@ -453,9 +453,9 @@ class Layer {
   }
 
   /** Make a material slide this layer's towers along the road (and follow the live palette; `cells`: a facade's window colours). */
-  material<M extends THREE.Material>(mat: M, cells?: THREE.Texture): M {
+  material<M extends THREE.Material>(mat: M, cells?: THREE.Texture, lightsLag = false): M {
     const uniforms = this.uniforms;
-    const own = { tCells: { value: cells ?? null }, uHasCells: { value: cells ? 1 : 0 } };
+    const own = { tCells: { value: cells ?? null }, uHasCells: { value: cells ? 1 : 0 }, uMistLag: { value: lightsLag ? 1 : 0 } };
     mat.onBeforeCompile = (shader) => {
       applyBend(shader as never);
       Object.assign(shader.uniforms, uniforms, cityPalette, own, skyLight);
@@ -518,6 +518,9 @@ class Layer {
           varying vec3 vCityView;
           varying float vCityFade;
           uniform vec3 uCityHaze;
+          uniform float uMistLag;
+          /** how far out of the mist: the beacons only start once their tower is half out, so none floats ahead of it */
+          float cityMist() { return uMistLag > 0.5 ? clamp(vCityFade * 2.0 - 1.0, 0.0, 1.0) : vCityFade; }
           float cityHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
           uniform float uCityLive;
           uniform float uHasCells;
@@ -540,7 +543,7 @@ class Layer {
             // Out of the mist: a fine stipple (interleaved gradient noise, as the near fade in bend.ts), so a tower
             // half out of it shows the sky through it and never stands as a hard silhouette against it.
             if (vCityFade < 0.999) {
-              if (vCityFade <= ${MIST_DITHER}) discard;
+              if (cityMist() <= ${MIST_DITHER}) discard;
             }`,
         )
         .replace(
@@ -614,7 +617,7 @@ class Layer {
           '#include <fog_fragment>',
           `#include <fog_fragment>
           // And its colour comes from the haze's: the walls first, the lit windows and neon last.
-          if (vCityFade < 0.999) gl_FragColor.rgb = mix(uCityHaze, gl_FragColor.rgb, vCityFade * vCityFade);`,
+          if (vCityFade < 0.999) gl_FragColor.rgb = mix(uCityHaze, gl_FragColor.rgb, cityMist() * cityMist());`,
         );
     };
     return mat;
@@ -1175,7 +1178,7 @@ export class City {
       }
       if (!B.solid.empty) this.add(B.solid, layer.material(new THREE.MeshBasicMaterial({ vertexColors: true, fog: spec.fog })));
       if (!B.blink.empty) {
-        const mat = layer.material(new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }));
+        const mat = layer.material(new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }), undefined, true);
         this.blinkMats.push(mat);
         this.add(B.blink, mat);
       }
