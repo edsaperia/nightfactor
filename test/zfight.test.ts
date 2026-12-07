@@ -45,7 +45,7 @@ function surfacesAt(road: readonly RoadSegment[], aux: readonly AuxRoad[], D: nu
   const sheet: [number, number] = yours > SHEET_UP ? [l - DECK.fasciaOut, r + DECK.fasciaOut] : [corridor[0] - 0.7, corridor[1] + 0.7];
   out.push({ name: 'roadYours', s: set.roadYours, h: yours + set.roadYours.lift, x0: sheet[0], x1: sheet[1] });
   out.push({ name: 'ground', s: set.ground, h: set.ground.lift, x0: -300, x1: 300 });
-  for (const name of ['edgeWash', 'glowPool', 'lampPool', 'beamPool', 'runup'] as const) {
+  for (const name of ['edgeWash', 'glowPool', 'lampPool', 'runup'] as const) {
     out.push({ name, s: set[name], h: yours + set[name].lift, x0: l, x1: r });
   }
   for (const a of aux) {
@@ -172,7 +172,7 @@ describe('no two flat surfaces at road level fight (z-fighting)', () => {
     expect(keepsClear(SURFACES.roadYours, 0, SURFACES.ground, SURFACES.ground.lift)).toBe(true);
     expect(keepsClear(SURFACES.roadYours, 0, SURFACES.roadSide, 0)).toBe(true);
     expect(keepsClear(SURFACES.roadYours, 0, SURFACES.roadYours, 0.002)).toBe(false);
-    expect(keepsClear(SURFACES.glowPool, 0.03, SURFACES.beamPool, 0.03)).toBe(true);
+    expect(keepsClear(SURFACES.glowPool, 0.03, SURFACES.lampPool, 0.03)).toBe(true);
   });
 
   it('every surface drawn on the road stands clear of it, and the ground clear of a road on the ground', () => {

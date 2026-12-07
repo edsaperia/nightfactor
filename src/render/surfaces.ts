@@ -58,8 +58,6 @@ export const SURFACES = {
   /** A pool of light on the road: a jump ramp's, a wall's, a bike's (makeGroundGlow). */
   glowPool: { what: 'a pool of light', lift: 0.03, offset: GLOW_OFFSET, blended: true, onYours: true },
   lampPool: { what: "a street lamp's pool of light", lift: 0.04, offset: GLOW_OFFSET, blended: true, onYours: true },
-  /** The headlight's pool ahead of the formation. */
-  beamPool: { what: "the headlight's pool", lift: 0.035, offset: GLOW_OFFSET, blended: true, onYours: true },
   /** The chevrons painted along a jump ramp's lane (runup.ts). */
   runup: { what: "a ramp's run-up chevrons", lift: 0.035, offset: { factor: -2, units: -4 }, blended: true, onYours: true },
 } as const satisfies Record<string, Surface>;
