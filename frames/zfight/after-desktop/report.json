@@ -1,0 +1,9525 @@
+{
+ "options": {
+  "ulps": 2,
+  "min": 4,
+  "intra": true
+ },
+ "results": [
+  {
+   "sample": "fork-93347",
+   "size": "desktop",
+   "missing": "forkBehind"
+  },
+  {
+   "sample": "wedge-s93347",
+   "size": "desktop",
+   "missing": "rampLow"
+  },
+  {
+   "sample": "wedge-s3",
+   "size": "desktop",
+   "frame": 30,
+   "dist": 960.4000000000154,
+   "score": 2,
+   "total": 150,
+   "area": 0,
+   "creases": 770,
+   "W": 1280,
+   "H": 720,
+   "meshes": 348,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 105,
+     "area": 0,
+     "crease": 208,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      585,
+      0,
+      770,
+      182
+     ],
+     "metres": 209.6,
+     "centre": [
+      626,
+      90
+     ],
+     "at": [
+      -6.08,
+      104.46,
+      -206
+     ],
+     "key": 9,
+     "crop": "desktop-wedge-s3-f30-pair1.jpg"
+    },
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 30,
+     "area": 0,
+     "crease": 143,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      359,
+      3,
+      749,
+      189
+     ],
+     "metres": 153.6,
+     "centre": [
+      360,
+      171
+     ],
+     "at": [
+      -80.33,
+      51.49,
+      -148.6
+     ],
+     "key": 13,
+     "crop": "desktop-wedge-s3-f30-pair2.jpg"
+    },
+    {
+     "a": "headlight pool",
+     "b": "world / road (yours)",
+     "blended": true,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 11,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      501,
+      505,
+      774,
+      513
+     ],
+     "metres": 7.6,
+     "centre": [
+      537,
+      506
+     ],
+     "at": [
+      1.57,
+      0.05,
+      -1.7
+     ],
+     "key": 2,
+     "crop": "desktop-wedge-s3-f30-pair3.jpg"
+    }
+   ],
+   "image": "desktop-wedge-s3-f30.jpg"
+  },
+  {
+   "sample": "wedge-s7",
+   "size": "desktop",
+   "frame": 30,
+   "dist": 748.0666666666683,
+   "score": 2,
+   "total": 109,
+   "area": 0,
+   "creases": 416,
+   "W": 1280,
+   "H": 720,
+   "meshes": 323,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 42,
+     "area": 0,
+     "crease": 151,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      635,
+      129,
+      771,
+      286
+     ],
+     "metres": 409,
+     "centre": [
+      663,
+      208
+     ],
+     "at": [
+      9.46,
+      111.33,
+      -405.8
+     ],
+     "key": 9,
+     "crop": "desktop-wedge-s7-f30-pair1.jpg"
+    },
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 17,
+     "area": 0,
+     "crease": 66,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      558,
+      6,
+      559,
+      59
+     ],
+     "metres": 352.2,
+     "centre": [
+      558,
+      55
+     ],
+     "at": [
+      -64.62,
+      196.16,
+      -349.7
+     ],
+     "key": 22,
+     "crop": "desktop-wedge-s7-f30-pair2.jpg"
+    },
+    {
+     "a": "world / road (yours)",
+     "b": "world / deck structure",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 16,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "subpx"
+     ],
+     "box": [
+      580,
+      410,
+      595,
+      416
+     ],
+     "metres": 15.6,
+     "centre": [
+      589,
+      413
+     ],
+     "at": [
+      -1.65,
+      0.41,
+      -9.7
+     ],
+     "key": 29,
+     "crop": "desktop-wedge-s7-f30-pair3.jpg"
+    },
+    {
+     "a": "headlight pool",
+     "b": "world / road (yours)",
+     "blended": true,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 15,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      510,
+      505,
+      805,
+      515
+     ],
+     "metres": 7.6,
+     "centre": [
+      737,
+      512
+     ],
+     "at": [
+      1.37,
+      0.05,
+      -1.7
+     ],
+     "key": 2
+    },
+    {
+     "a": "world / city / near towers (fins)",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 4,
+     "area": 0,
+     "crease": 17,
+     "cams": [
+      "mm"
+     ],
+     "box": [
+      624,
+      196,
+      638,
+      198
+     ],
+     "metres": 381.9,
+     "centre": [
+      625,
+      196
+     ],
+     "at": [
+      -18.85,
+      112.02,
+      -378.3
+     ],
+     "key": 20
+    },
+    {
+     "a": "obstacles / (unnamed BufferGeometry, SpriteMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "b": "obstacles / (unnamed BufferGeometry, SpriteMaterial \"(i,a)=>{r.call(e,i,a),i.uniforms.uRemap=\")",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 13,
+     "area": 3,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      694,
+      301,
+      697,
+      304
+     ],
+     "metres": 286.3,
+     "centre": [
+      697,
+      302
+     ],
+     "at": [
+      26.45,
+      28.26,
+      -281.5
+     ],
+     "key": 10
+    }
+   ],
+   "image": "desktop-wedge-s7-f30.jpg"
+  },
+  {
+   "sample": "wedge-s21",
+   "size": "desktop",
+   "frame": 30,
+   "dist": 874.0666666666765,
+   "score": 2,
+   "total": 238,
+   "area": 0,
+   "creases": 1121,
+   "W": 1280,
+   "H": 720,
+   "meshes": 581,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 125,
+     "area": 0,
+     "crease": 381,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      555,
+      57,
+      649,
+      289
+     ],
+     "metres": 282.3,
+     "centre": [
+      555,
+      222
+     ],
+     "at": [
+      -37.73,
+      71.13,
+      -278.9
+     ],
+     "key": 14,
+     "crop": "desktop-wedge-s21-f30-pair1.jpg"
+    },
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 96,
+     "area": 0,
+     "crease": 402,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      458,
+      6,
+      533,
+      327
+     ],
+     "metres": 226.9,
+     "centre": [
+      527,
+      186
+     ],
+     "at": [
+      -42,
+      73.57,
+      -223.6
+     ],
+     "key": 13,
+     "crop": "desktop-wedge-s21-f30-pair2.jpg"
+    },
+    {
+     "a": "world / road (yours)",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 7,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      299,
+      446,
+      489,
+      452
+     ],
+     "metres": 12.1,
+     "centre": [
+      321,
+      451
+     ],
+     "at": [
+      -7.15,
+      0.24,
+      -6.3
+     ],
+     "key": 8,
+     "crop": "desktop-wedge-s21-f30-pair3.jpg"
+    }
+   ],
+   "image": "desktop-wedge-s21-f30.jpg"
+  },
+  {
+   "sample": "wedge-s42",
+   "size": "desktop",
+   "frame": 30,
+   "dist": 924.0000000000131,
+   "score": 2,
+   "total": 733,
+   "area": 45,
+   "creases": 1070,
+   "W": 1280,
+   "H": 720,
+   "meshes": 512,
+   "pairs": [
+    {
+     "a": "world / city / gate solid",
+     "b": "world / city / gate solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 580,
+     "area": 45,
+     "crease": 556,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      832,
+      0,
+      1138,
+      254
+     ],
+     "metres": 64,
+     "centre": [
+      976,
+      199
+     ],
+     "at": [
+      39.39,
+      21.53,
+      -59.2
+     ],
+     "key": 7,
+     "crop": "desktop-wedge-s42-f30-pair1.jpg"
+    },
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 100,
+     "area": 0,
+     "crease": 293,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      560,
+      0,
+      662,
+      311
+     ],
+     "metres": 240.1,
+     "centre": [
+      653,
+      19
+     ],
+     "at": [
+      -1.54,
+      151.69,
+      -237.8
+     ],
+     "key": 8,
+     "crop": "desktop-wedge-s42-f30-pair2.jpg"
+    },
+    {
+     "a": "world / road (yours)",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 35,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      764,
+      641,
+      1236,
+      658
+     ],
+     "metres": 4.5,
+     "centre": [
+      968,
+      647
+     ],
+     "at": [
+      2.8,
+      -0.06,
+      1.4
+     ],
+     "key": 1,
+     "crop": "desktop-wedge-s42-f30-pair3.jpg"
+    },
+    {
+     "a": "headlight pool",
+     "b": "world / road (yours)",
+     "blended": true,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 13,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      522,
+      504,
+      790,
+      513
+     ],
+     "metres": 7.7,
+     "centre": [
+      677,
+      509
+     ],
+     "at": [
+      0.52,
+      0.05,
+      -1.8
+     ],
+     "key": 2
+    },
+    {
+     "a": "world / lamp pool",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 5,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm"
+     ],
+     "box": [
+      684,
+      359,
+      688,
+      359
+     ],
+     "metres": 35.2,
+     "centre": [
+      687,
+      359
+     ],
+     "at": [
+      2.71,
+      1.69,
+      -29.3
+     ],
+     "key": 5
+    }
+   ],
+   "image": "desktop-wedge-s42-f30.jpg"
+  },
+  {
+   "sample": "fork-ahead-s3",
+   "size": "desktop",
+   "frame": 30,
+   "dist": 810.133333333339,
+   "score": 2,
+   "total": 258,
+   "area": 0,
+   "creases": 558,
+   "W": 1280,
+   "H": 720,
+   "meshes": 376,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 231,
+     "area": 0,
+     "crease": 253,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      613,
+      65,
+      653,
+      286
+     ],
+     "metres": 344.6,
+     "centre": [
+      613,
+      65
+     ],
+     "at": [
+      -11.26,
+      168.94,
+      -356.3
+     ],
+     "key": 8,
+     "crop": "desktop-fork-ahead-s3-f30-pair1.jpg"
+    },
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 24,
+     "area": 0,
+     "crease": 19,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      508,
+      0,
+      511,
+      64
+     ],
+     "metres": 275.4,
+     "centre": [
+      510,
+      29
+     ],
+     "at": [
+      -65.67,
+      155.23,
+      -286.9
+     ],
+     "key": 18,
+     "crop": "desktop-fork-ahead-s3-f30-pair2.jpg"
+    }
+   ],
+   "image": "desktop-fork-ahead-s3-f30.jpg"
+  },
+  {
+   "sample": "fork-ahead-s3",
+   "size": "desktop",
+   "frame": 60,
+   "dist": 824.1333333333399,
+   "score": 2,
+   "total": 136,
+   "area": 0,
+   "creases": 655,
+   "W": 1280,
+   "H": 720,
+   "meshes": 392,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 129,
+     "area": 0,
+     "crease": 380,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      602,
+      47,
+      645,
+      260
+     ],
+     "metres": 318.4,
+     "centre": [
+      607,
+      175
+     ],
+     "at": [
+      -10.03,
+      82.99,
+      -323.8
+     ],
+     "key": 10,
+     "crop": "desktop-fork-ahead-s3-f60-pair1.jpg"
+    },
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 5,
+     "area": 0,
+     "crease": 26,
+     "cams": [
+      "base",
+      "mm"
+     ],
+     "box": [
+      550,
+      174,
+      551,
+      207
+     ],
+     "metres": 290.6,
+     "centre": [
+      550,
+      180
+     ],
+     "at": [
+      -43.13,
+      73.16,
+      -295.9
+     ],
+     "key": 16,
+     "crop": "desktop-fork-ahead-s3-f60-pair2.jpg"
+    }
+   ],
+   "image": "desktop-fork-ahead-s3-f60.jpg"
+  },
+  {
+   "sample": "fork-behind-s3",
+   "size": "desktop",
+   "frame": 30,
+   "dist": 950.1333333333481,
+   "score": 2,
+   "total": 290,
+   "area": 11,
+   "creases": 742,
+   "W": 1280,
+   "H": 720,
+   "meshes": 347,
+   "pairs": [
+    {
+     "a": "world / deck structure (side)",
+     "b": "world / crumbled start",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 240,
+     "area": 10,
+     "crease": 21,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      220,
+      205,
+      426,
+      244
+     ],
+     "metres": 55.4,
+     "centre": [
+      356,
+      223
+     ],
+     "at": [
+      -32.12,
+      13.88,
+      -50.7
+     ],
+     "key": 17,
+     "crop": "desktop-fork-behind-s3-f30-pair1.jpg"
+    },
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 9,
+     "area": 1,
+     "crease": 61,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      390,
+      59,
+      457,
+      270
+     ],
+     "metres": 151.7,
+     "centre": [
+      392,
+      268
+     ],
+     "at": [
+      -72.52,
+      21.38,
+      -147.6
+     ],
+     "key": 11,
+     "crop": "desktop-fork-behind-s3-f30-pair2.jpg"
+    },
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 30,
+     "area": 0,
+     "crease": 273,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      571,
+      0,
+      634,
+      219
+     ],
+     "metres": 215.1,
+     "centre": [
+      573,
+      184
+     ],
+     "at": [
+      -28.69,
+      63.2,
+      -212.8
+     ],
+     "key": 6,
+     "crop": "desktop-fork-behind-s3-f30-pair3.jpg"
+    }
+   ],
+   "image": "desktop-fork-behind-s3-f30.jpg"
+  },
+  {
+   "sample": "fork-behind-s3",
+   "size": "desktop",
+   "frame": 80,
+   "dist": 973.466666666683,
+   "score": 2,
+   "total": 18740,
+   "area": 0,
+   "creases": 348,
+   "W": 1280,
+   "H": 720,
+   "meshes": 348,
+   "pairs": [
+    {
+     "a": "world / deck structure (side)",
+     "b": "world / crumbled start",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 90,
+     "area": 0,
+     "crease": 9,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      0,
+      98,
+      232,
+      198
+     ],
+     "metres": 30.6,
+     "centre": [
+      7,
+      123
+     ],
+     "at": [
+      -38.9,
+      14.38,
+      -26.1
+     ],
+     "key": 17,
+     "crop": "desktop-fork-behind-s3-f80-pair1.jpg"
+    },
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 15,
+     "area": 0,
+     "crease": 127,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      574,
+      19,
+      749,
+      288
+     ],
+     "metres": 180.3,
+     "centre": [
+      575,
+      157
+     ],
+     "at": [
+      -23.27,
+      62.52,
+      -177.9
+     ],
+     "key": 10,
+     "crop": "desktop-fork-behind-s3-f80-pair2.jpg"
+    },
+    {
+     "a": "world / lamp pool",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 18624,
+     "area": 8886,
+     "crease": 0,
+     "cams": [
+      "base",
+      "subpx"
+     ],
+     "box": [
+      519,
+      434,
+      782,
+      719
+     ],
+     "metres": 3.2,
+     "centre": [
+      755,
+      716
+     ],
+     "at": [
+      -2.26,
+      -0.09,
+      2.2
+     ],
+     "key": 1,
+     "crop": "desktop-fork-behind-s3-f80-pair3.jpg"
+    }
+   ],
+   "image": "desktop-fork-behind-s3-f80.jpg"
+  },
+  {
+   "sample": "join-s3",
+   "size": "desktop",
+   "frame": 30,
+   "dist": 1328.1333333333725,
+   "score": 2,
+   "total": 7489,
+   "area": 0,
+   "creases": 426,
+   "W": 1280,
+   "H": 720,
+   "meshes": 548,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 48,
+     "area": 0,
+     "crease": 15,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      388,
+      4,
+      592,
+      329
+     ],
+     "metres": 337.8,
+     "centre": [
+      592,
+      329
+     ],
+     "at": [
+      -31.35,
+      6.33,
+      -333.1
+     ],
+     "key": 18,
+     "crop": "desktop-join-s3-f30-pair1.jpg"
+    },
+    {
+     "a": "world / city / far solid",
+     "b": "world / city / far solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 22,
+     "area": 0,
+     "crease": 165,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      103,
+      49,
+      109,
+      193
+     ],
+     "metres": 254,
+     "centre": [
+      104,
+      60
+     ],
+     "at": [
+      -256.41,
+      133.14,
+      -256
+     ],
+     "key": 16,
+     "crop": "desktop-join-s3-f30-pair2.jpg"
+    },
+    {
+     "a": "world / lamp pool",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 7384,
+     "area": 2582,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      30,
+      568,
+      606,
+      719
+     ],
+     "metres": 4.1,
+     "centre": [
+      168,
+      628
+     ],
+     "at": [
+      -6.6,
+      -0.04,
+      1.4
+     ],
+     "key": 1,
+     "crop": "desktop-join-s3-f30-pair3.jpg"
+    },
+    {
+     "a": "world / lamp pool",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 16,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      610,
+      364,
+      641,
+      364
+     ],
+     "metres": 40.3,
+     "centre": [
+      641,
+      364
+     ],
+     "at": [
+      -2.67,
+      0.07,
+      -34.9
+     ],
+     "key": 4
+    },
+    {
+     "a": "world / edge wash left",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 16,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm"
+     ],
+     "box": [
+      579,
+      354,
+      594,
+      354
+     ],
+     "metres": 69.2,
+     "centre": [
+      582,
+      354
+     ],
+     "at": [
+      -10.09,
+      -0.18,
+      -63.8
+     ],
+     "key": 5
+    }
+   ],
+   "image": "desktop-join-s3-f30.jpg"
+  },
+  {
+   "sample": "join-s3",
+   "size": "desktop",
+   "frame": 70,
+   "dist": 1346.8000000000404,
+   "score": 2,
+   "total": 104,
+   "area": 0,
+   "creases": 224,
+   "W": 1280,
+   "H": 720,
+   "meshes": 610,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 12,
+     "area": 0,
+     "crease": 37,
+     "cams": [
+      "base",
+      "mm"
+     ],
+     "box": [
+      578,
+      171,
+      584,
+      321
+     ],
+     "metres": 404.7,
+     "centre": [
+      578,
+      183
+     ],
+     "at": [
+      -46.39,
+      117.9,
+      -405.1
+     ],
+     "key": 12,
+     "crop": "desktop-join-s3-f70-pair1.jpg"
+    },
+    {
+     "a": "world / lamp pool",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 88,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "mm"
+     ],
+     "box": [
+      513,
+      388,
+      655,
+      405
+     ],
+     "metres": 19.1,
+     "centre": [
+      588,
+      396
+     ],
+     "at": [
+      -4.68,
+      0.08,
+      -13.6
+     ],
+     "key": 28,
+     "crop": "desktop-join-s3-f70-pair2.jpg"
+    }
+   ],
+   "image": "desktop-join-s3-f70.jpg"
+  },
+  {
+   "sample": "fork-ahead-s7",
+   "size": "desktop",
+   "frame": 30,
+   "dist": 598.2666666666586,
+   "score": 2,
+   "total": 121,
+   "area": 1,
+   "creases": 170,
+   "W": 1280,
+   "H": 720,
+   "meshes": 304,
+   "pairs": [
+    {
+     "a": "world / city / near towers (ribbon)",
+     "b": "world / city / near towers (fins)",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 66,
+     "area": 1,
+     "crease": 33,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      607,
+      97,
+      622,
+      115
+     ],
+     "metres": 336,
+     "centre": [
+      613,
+      105
+     ],
+     "at": [
+      -19,
+      138.31,
+      -344.4
+     ],
+     "key": 24,
+     "crop": "desktop-fork-ahead-s7-f30-pair1.jpg"
+    },
+    {
+     "a": "world / city / near towers (ribbon)",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 8,
+     "area": 0,
+     "crease": 27,
+     "cams": [
+      "base",
+      "mm"
+     ],
+     "box": [
+      608,
+      127,
+      719,
+      158
+     ],
+     "metres": 339.4,
+     "centre": [
+      612,
+      158
+     ],
+     "at": [
+      -19.85,
+      104.22,
+      -344.4
+     ],
+     "key": 18,
+     "crop": "desktop-fork-ahead-s7-f30-pair2.jpg"
+    },
+    {
+     "a": "world / lamp pool",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 23,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm"
+     ],
+     "box": [
+      665,
+      351,
+      699,
+      351
+     ],
+     "metres": 39.4,
+     "centre": [
+      667,
+      351
+     ],
+     "at": [
+      -0.66,
+      0.13,
+      -32.4
+     ],
+     "key": 4,
+     "crop": "desktop-fork-ahead-s7-f30-pair3.jpg"
+    },
+    {
+     "a": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "b": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 9,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm"
+     ],
+     "box": [
+      630,
+      325,
+      639,
+      325
+     ],
+     "metres": 89,
+     "centre": [
+      634,
+      325
+     ],
+     "at": [
+      -3.54,
+      0.57,
+      -82.3
+     ],
+     "key": 8
+    }
+   ],
+   "image": "desktop-fork-ahead-s7-f30.jpg"
+  },
+  {
+   "sample": "fork-ahead-s7",
+   "size": "desktop",
+   "frame": 60,
+   "dist": 612.2666666666595,
+   "score": 2,
+   "total": 268,
+   "area": 18,
+   "creases": 288,
+   "W": 1280,
+   "H": 720,
+   "meshes": 303,
+   "pairs": [
+    {
+     "a": "world / city / near towers (ribbon)",
+     "b": "world / city / near towers (fins)",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 116,
+     "area": 18,
+     "crease": 156,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      601,
+      80,
+      615,
+      100
+     ],
+     "metres": 318.7,
+     "centre": [
+      610,
+      89
+     ],
+     "at": [
+      -19.04,
+      138.4,
+      -330.7
+     ],
+     "key": 23,
+     "crop": "desktop-fork-ahead-s7-f60-pair1.jpg"
+    },
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 7,
+     "area": 0,
+     "crease": 3,
+     "cams": [
+      "base",
+      "subpx"
+     ],
+     "box": [
+      637,
+      226,
+      639,
+      270
+     ],
+     "metres": 452.5,
+     "centre": [
+      639,
+      246
+     ],
+     "at": [
+      0.79,
+      51.2,
+      -454.3
+     ],
+     "key": 16,
+     "crop": "desktop-fork-ahead-s7-f60-pair2.jpg"
+    },
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 5,
+     "area": 0,
+     "crease": 4,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      583,
+      19,
+      584,
+      53
+     ],
+     "metres": 459.9,
+     "centre": [
+      584,
+      53
+     ],
+     "at": [
+      -50.47,
+      231.38,
+      -485
+     ],
+     "key": 24,
+     "crop": "desktop-fork-ahead-s7-f60-pair3.jpg"
+    },
+    {
+     "a": "world / lamp pool",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 62,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "subpx"
+     ],
+     "box": [
+      679,
+      372,
+      826,
+      374
+     ],
+     "metres": 25.8,
+     "centre": [
+      746,
+      373
+     ],
+     "at": [
+      2.85,
+      0.09,
+      -17.8
+     ],
+     "key": 36
+    },
+    {
+     "a": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 25,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      585,
+      322,
+      622,
+      324
+     ],
+     "metres": 71.2,
+     "centre": [
+      597,
+      323
+     ],
+     "at": [
+      -8.5,
+      0.37,
+      -63.7
+     ],
+     "key": 10
+    },
+    {
+     "a": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 15,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      623,
+      324,
+      642,
+      324
+     ],
+     "metres": 69,
+     "centre": [
+      632,
+      324
+     ],
+     "at": [
+      -3.4,
+      0.35,
+      -61.4
+     ],
+     "key": 8
+    },
+    {
+     "a": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "b": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 12,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "subpx"
+     ],
+     "box": [
+      665,
+      323,
+      683,
+      324
+     ],
+     "metres": 71.2,
+     "centre": [
+      683,
+      324
+     ],
+     "at": [
+      3.98,
+      0.23,
+      -63.6
+     ],
+     "key": 9
+    },
+    {
+     "a": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 10,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base"
+     ],
+     "box": [
+      605,
+      322,
+      624,
+      322
+     ],
+     "metres": 73.7,
+     "centre": [
+      610,
+      322
+     ],
+     "at": [
+      -6.73,
+      0.39,
+      -66.2
+     ],
+     "key": 11
+    },
+    {
+     "a": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "b": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 4,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm"
+     ],
+     "box": [
+      659,
+      322,
+      662,
+      322
+     ],
+     "metres": 73.6,
+     "centre": [
+      661,
+      322
+     ],
+     "at": [
+      0.92,
+      0.4,
+      -66.1
+     ],
+     "key": 12
+    },
+    {
+     "a": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "b": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 4,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      624,
+      322,
+      630,
+      323
+     ],
+     "metres": 73.6,
+     "centre": [
+      629,
+      322
+     ],
+     "at": [
+      -3.88,
+      0.4,
+      -66.1
+     ],
+     "key": 32
+    }
+   ],
+   "image": "desktop-fork-ahead-s7-f60.jpg"
+  },
+  {
+   "sample": "fork-behind-s7",
+   "size": "desktop",
+   "frame": 30,
+   "dist": 738.2666666666677,
+   "score": 2,
+   "total": 112,
+   "area": 0,
+   "creases": 292,
+   "W": 1280,
+   "H": 720,
+   "meshes": 293,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 105,
+     "area": 0,
+     "crease": 149,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      618,
+      116,
+      757,
+      293
+     ],
+     "metres": 412.8,
+     "centre": [
+      618,
+      120
+     ],
+     "at": [
+      -14.94,
+      168.56,
+      -415.5
+     ],
+     "key": 4,
+     "crop": "desktop-fork-behind-s7-f30-pair1.jpg"
+    }
+   ],
+   "image": "desktop-fork-behind-s7-f30.jpg"
+  },
+  {
+   "sample": "fork-behind-s7",
+   "size": "desktop",
+   "frame": 80,
+   "dist": 761.6000000000025,
+   "score": 2,
+   "total": 28,
+   "area": 0,
+   "creases": 300,
+   "W": 1280,
+   "H": 720,
+   "meshes": 299,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 25,
+     "area": 0,
+     "crease": 136,
+     "cams": [
+      "base",
+      "subpx"
+     ],
+     "box": [
+      618,
+      110,
+      646,
+      193
+     ],
+     "metres": 390.5,
+     "centre": [
+      646,
+      145
+     ],
+     "at": [
+      8.09,
+      141.12,
+      -391.3
+     ],
+     "key": 4,
+     "crop": "desktop-fork-behind-s7-f80-pair1.jpg"
+    }
+   ],
+   "image": "desktop-fork-behind-s7-f80.jpg"
+  },
+  {
+   "sample": "join-s7",
+   "size": "desktop",
+   "frame": 30,
+   "dist": 962.2666666666822,
+   "score": 2,
+   "total": 3107,
+   "area": 0,
+   "creases": 306,
+   "W": 1280,
+   "H": 720,
+   "meshes": 299,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 5,
+     "area": 0,
+     "crease": 110,
+     "cams": [
+      "base",
+      "mm"
+     ],
+     "box": [
+      496,
+      141,
+      611,
+      148
+     ],
+     "metres": 103.3,
+     "centre": [
+      611,
+      141
+     ],
+     "at": [
+      -7.33,
+      39.78,
+      -99.8
+     ],
+     "key": 6,
+     "crop": "desktop-join-s7-f30-pair1.jpg"
+    },
+    {
+     "a": "world / lamp pool",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 2334,
+     "area": 772,
+     "crease": 0,
+     "cams": [
+      "subpx"
+     ],
+     "box": [
+      0,
+      579,
+      341,
+      623
+     ],
+     "metres": 4.4,
+     "centre": [
+      136,
+      597
+     ],
+     "at": [
+      -7.1,
+      0.05,
+      1
+     ],
+     "key": 27,
+     "crop": "desktop-join-s7-f30-pair2.jpg"
+    },
+    {
+     "a": "world / lamp pool",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 763,
+     "area": 322,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      391,
+      374,
+      624,
+      419
+     ],
+     "metres": 15.2,
+     "centre": [
+      419,
+      418
+     ],
+     "at": [
+      -9.08,
+      -0.13,
+      -9.8
+     ],
+     "key": 3,
+     "crop": "desktop-join-s7-f30-pair3.jpg"
+    }
+   ],
+   "image": "desktop-join-s7-f30.jpg"
+  },
+  {
+   "sample": "join-s7",
+   "size": "desktop",
+   "frame": 70,
+   "dist": 980.9333333333501,
+   "score": 2,
+   "total": 6046,
+   "area": 0,
+   "creases": 265,
+   "W": 1280,
+   "H": 720,
+   "meshes": 299,
+   "pairs": [
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 5,
+     "area": 0,
+     "crease": 15,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      716,
+      68,
+      726,
+      90
+     ],
+     "metres": 471.1,
+     "centre": [
+      726,
+      86
+     ],
+     "at": [
+      80.3,
+      221.57,
+      -474.4
+     ],
+     "key": 15,
+     "crop": "desktop-join-s7-f70-pair1.jpg"
+    },
+    {
+     "a": "world / lamp pool",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 6035,
+     "area": 2639,
+     "crease": 0,
+     "cams": [
+      "base",
+      "subpx"
+     ],
+     "box": [
+      0,
+      433,
+      535,
+      719
+     ],
+     "metres": 3.6,
+     "centre": [
+      12,
+      655
+     ],
+     "at": [
+      -7.12,
+      0.05,
+      1.7
+     ],
+     "key": 1,
+     "crop": "desktop-join-s7-f70-pair2.jpg"
+    }
+   ],
+   "image": "desktop-join-s7-f70.jpg"
+  },
+  {
+   "sample": "fork-ahead-s21",
+   "size": "desktop",
+   "frame": 30,
+   "dist": 724.2666666666668,
+   "score": 2,
+   "total": 297,
+   "area": 7,
+   "creases": 488,
+   "W": 1280,
+   "H": 720,
+   "meshes": 477,
+   "pairs": [
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 149,
+     "area": 7,
+     "crease": 202,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      123,
+      0,
+      567,
+      175
+     ],
+     "metres": 364.3,
+     "centre": [
+      563,
+      17
+     ],
+     "at": [
+      -47.63,
+      212.8,
+      -381.5
+     ],
+     "key": 20,
+     "crop": "desktop-fork-ahead-s21-f30-pair1.jpg"
+    },
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 137,
+     "area": 0,
+     "crease": 118,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      395,
+      0,
+      737,
+      281
+     ],
+     "metres": 338.7,
+     "centre": [
+      624,
+      280
+     ],
+     "at": [
+      -4.1,
+      22.66,
+      -335.6
+     ],
+     "key": 14,
+     "crop": "desktop-fork-ahead-s21-f30-pair2.jpg"
+    },
+    {
+     "a": "world / road (yours)",
+     "b": "world / deck structure",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 7,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      652,
+      307,
+      654,
+      310
+     ],
+     "metres": 170.6,
+     "centre": [
+      654,
+      307
+     ],
+     "at": [
+      6.56,
+      4.03,
+      -164.5
+     ],
+     "key": 11,
+     "crop": "desktop-fork-ahead-s21-f30-pair3.jpg"
+    }
+   ],
+   "image": "desktop-fork-ahead-s21-f30.jpg"
+  },
+  {
+   "sample": "fork-ahead-s21",
+   "size": "desktop",
+   "frame": 60,
+   "dist": 738.2666666666677,
+   "score": 2,
+   "total": 246,
+   "area": 0,
+   "creases": 589,
+   "W": 1280,
+   "H": 720,
+   "meshes": 478,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 156,
+     "area": 0,
+     "crease": 193,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      591,
+      90,
+      732,
+      270
+     ],
+     "metres": 401.6,
+     "centre": [
+      591,
+      217
+     ],
+     "at": [
+      -25.08,
+      69.49,
+      -406.7
+     ],
+     "key": 8,
+     "crop": "desktop-fork-ahead-s21-f60-pair1.jpg"
+    },
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 80,
+     "area": 0,
+     "crease": 239,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      535,
+      2,
+      559,
+      148
+     ],
+     "metres": 359.3,
+     "centre": [
+      557,
+      89
+     ],
+     "at": [
+      -47.12,
+      155.54,
+      -375.8
+     ],
+     "key": 10,
+     "crop": "desktop-fork-ahead-s21-f60-pair2.jpg"
+    }
+   ],
+   "image": "desktop-fork-ahead-s21-f60.jpg"
+  },
+  {
+   "sample": "fork-behind-s21",
+   "size": "desktop",
+   "frame": 30,
+   "dist": 864.2666666666759,
+   "score": 2,
+   "total": 345,
+   "area": 0,
+   "creases": 949,
+   "W": 1280,
+   "H": 720,
+   "meshes": 484,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 201,
+     "area": 0,
+     "crease": 355,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      582,
+      58,
+      666,
+      324
+     ],
+     "metres": 291.2,
+     "centre": [
+      623,
+      65
+     ],
+     "at": [
+      -10.52,
+      156.3,
+      -289.3
+     ],
+     "key": 7,
+     "crop": "desktop-fork-behind-s21-f30-pair1.jpg"
+    },
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 143,
+     "area": 0,
+     "crease": 271,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      491,
+      4,
+      553,
+      327
+     ],
+     "metres": 258.4,
+     "centre": [
+      492,
+      94
+     ],
+     "at": [
+      -73.05,
+      124.87,
+      -256.1
+     ],
+     "key": 6,
+     "crop": "desktop-fork-behind-s21-f30-pair2.jpg"
+    }
+   ],
+   "image": "desktop-fork-behind-s21-f30.jpg"
+  },
+  {
+   "sample": "fork-behind-s21",
+   "size": "desktop",
+   "frame": 80,
+   "dist": 887.6000000000107,
+   "score": 2,
+   "total": 377,
+   "area": 0,
+   "creases": 1043,
+   "W": 1280,
+   "H": 720,
+   "meshes": 486,
+   "pairs": [
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 317,
+     "area": 0,
+     "crease": 430,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      489,
+      6,
+      537,
+      345
+     ],
+     "metres": 238.7,
+     "centre": [
+      536,
+      204
+     ],
+     "at": [
+      -47.27,
+      73.98,
+      -232.9
+     ],
+     "key": 6,
+     "crop": "desktop-fork-behind-s21-f80-pair1.jpg"
+    },
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 50,
+     "area": 0,
+     "crease": 243,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      589,
+      98,
+      662,
+      258
+     ],
+     "metres": 284.9,
+     "centre": [
+      662,
+      195
+     ],
+     "at": [
+      11.22,
+      92.71,
+      -278.4
+     ],
+     "key": 9,
+     "crop": "desktop-fork-behind-s21-f80-pair2.jpg"
+    },
+    {
+     "a": "world / road (yours)",
+     "b": "glow under a bike",
+     "blended": true,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 6,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base"
+     ],
+     "box": [
+      568,
+      518,
+      573,
+      518
+     ],
+     "metres": 6.6,
+     "centre": [
+      571,
+      518
+     ],
+     "at": [
+      -3.78,
+      0.04,
+      -1.2
+     ],
+     "key": 2,
+     "crop": "desktop-fork-behind-s21-f80-pair3.jpg"
+    },
+    {
+     "a": "obstacles / (unnamed BufferGeometry, MeshStandardMaterial \"r=>{r.uniforms.uRust={value:e},r.uniform\")",
+     "b": "obstacles / (unnamed BufferGeometry, MeshBasicMaterial \"e=>{e.uniforms.uBlinkA=this.blink.a,e.un\")",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 4,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      606,
+      330,
+      607,
+      332
+     ],
+     "metres": 80,
+     "centre": [
+      606,
+      331
+     ],
+     "at": [
+      -7.36,
+      7.09,
+      -74.6
+     ],
+     "key": 7
+    }
+   ],
+   "image": "desktop-fork-behind-s21-f80.jpg"
+  },
+  {
+   "sample": "join-s21",
+   "size": "desktop",
+   "frame": 30,
+   "dist": 1138.2000000000269,
+   "score": 2,
+   "total": 147,
+   "area": 0,
+   "creases": 323,
+   "W": 1280,
+   "H": 720,
+   "meshes": 389,
+   "pairs": [
+    {
+     "a": "world / city / near towers (ribbon)",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 4,
+     "area": 0,
+     "crease": 26,
+     "cams": [
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      715,
+      333,
+      718,
+      341
+     ],
+     "metres": 467.1,
+     "centre": [
+      716,
+      333
+     ],
+     "at": [
+      66.34,
+      3.56,
+      -461.9
+     ],
+     "key": 15,
+     "crop": "desktop-join-s21-f30-pair1.jpg"
+    },
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 4,
+     "area": 0,
+     "crease": 14,
+     "cams": [
+      "base",
+      "subpx"
+     ],
+     "box": [
+      560,
+      25,
+      562,
+      105
+     ],
+     "metres": 317.6,
+     "centre": [
+      560,
+      25
+     ],
+     "at": [
+      -48.7,
+      186.37,
+      -321.4
+     ],
+     "key": 22,
+     "crop": "desktop-join-s21-f30-pair2.jpg"
+    },
+    {
+     "a": "world / lamp pool",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 135,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "subpx"
+     ],
+     "box": [
+      506,
+      392,
+      657,
+      410
+     ],
+     "metres": 16.8,
+     "centre": [
+      558,
+      404
+     ],
+     "at": [
+      -5.46,
+      0.07,
+      -11.3
+     ],
+     "key": 25,
+     "crop": "desktop-join-s21-f30-pair3.jpg"
+    }
+   ],
+   "image": "desktop-join-s21-f30.jpg"
+  },
+  {
+   "sample": "join-s21",
+   "size": "desktop",
+   "frame": 70,
+   "dist": 1156.8666666666948,
+   "score": 2,
+   "total": 115,
+   "area": 3,
+   "creases": 488,
+   "W": 1280,
+   "H": 720,
+   "meshes": 388,
+   "pairs": [
+    {
+     "a": "world / city / near towers (ribbon)",
+     "b": "world / city / near towers (fins)",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 78,
+     "area": 3,
+     "crease": 142,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      670,
+      205,
+      684,
+      222
+     ],
+     "metres": 384.1,
+     "centre": [
+      684,
+      212
+     ],
+     "at": [
+      32.11,
+      88.79,
+      -383.4
+     ],
+     "key": 13,
+     "crop": "desktop-join-s21-f70-pair1.jpg"
+    },
+    {
+     "a": "world / city / near towers (ribbon)",
+     "b": "world / city / near towers (ribbon)",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 19,
+     "area": 0,
+     "crease": 9,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      664,
+      221,
+      670,
+      233
+     ],
+     "metres": 413,
+     "centre": [
+      669,
+      228
+     ],
+     "at": [
+      23.09,
+      82.88,
+      -412.1
+     ],
+     "key": 12,
+     "crop": "desktop-join-s21-f70-pair2.jpg"
+    },
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 8,
+     "area": 0,
+     "crease": 11,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      536,
+      1,
+      538,
+      87
+     ],
+     "metres": 296.7,
+     "centre": [
+      537,
+      43
+     ],
+     "at": [
+      -57.93,
+      163.39,
+      -300.5
+     ],
+     "key": 19,
+     "crop": "desktop-join-s21-f70-pair3.jpg"
+    },
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 7,
+     "area": 0,
+     "crease": 39,
+     "cams": [
+      "base",
+      "subpx"
+     ],
+     "box": [
+      224,
+      177,
+      226,
+      181
+     ],
+     "metres": 42.9,
+     "centre": [
+      226,
+      181
+     ],
+     "at": [
+      -36.04,
+      14.51,
+      -38.3
+     ],
+     "key": 16
+    }
+   ],
+   "image": "desktop-join-s21-f70.jpg"
+  },
+  {
+   "sample": "fork-ahead-s42",
+   "size": "desktop",
+   "frame": 30,
+   "dist": 774.2000000000033,
+   "score": 2,
+   "total": 284,
+   "area": 0,
+   "creases": 656,
+   "W": 1280,
+   "H": 720,
+   "meshes": 416,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 148,
+     "area": 0,
+     "crease": 205,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      624,
+      85,
+      658,
+      291
+     ],
+     "metres": 372,
+     "centre": [
+      638,
+      110
+     ],
+     "at": [
+      -2.34,
+      149.15,
+      -381.6
+     ],
+     "key": 7,
+     "crop": "desktop-fork-ahead-s42-f30-pair1.jpg"
+    },
+    {
+     "a": "world / city / gate solid",
+     "b": "world / city / gate solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 116,
+     "area": 0,
+     "crease": 76,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      742,
+      176,
+      808,
+      261
+     ],
+     "metres": 213.1,
+     "centre": [
+      768,
+      176
+     ],
+     "at": [
+      52.19,
+      59.2,
+      -212.6
+     ],
+     "key": 11,
+     "crop": "desktop-fork-ahead-s42-f30-pair2.jpg"
+    },
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 13,
+     "area": 0,
+     "crease": 23,
+     "cams": [
+      "subpx"
+     ],
+     "box": [
+      536,
+      39,
+      537,
+      69
+     ],
+     "metres": 313.3,
+     "centre": [
+      536,
+      51
+     ],
+     "at": [
+      -65.65,
+      162.52,
+      -324.1
+     ],
+     "key": 26,
+     "crop": "desktop-fork-ahead-s42-f30-pair3.jpg"
+    },
+    {
+     "a": "world / lamp pool",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 5,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "subpx"
+     ],
+     "box": [
+      646,
+      312,
+      650,
+      312
+     ],
+     "metres": 170.6,
+     "centre": [
+      648,
+      312
+     ],
+     "at": [
+      0.66,
+      2.38,
+      -164.5
+     ],
+     "key": 32
+    }
+   ],
+   "image": "desktop-fork-ahead-s42-f30.jpg"
+  },
+  {
+   "sample": "fork-ahead-s42",
+   "size": "desktop",
+   "frame": 60,
+   "dist": 788.2000000000043,
+   "score": 2,
+   "total": 218,
+   "area": 0,
+   "creases": 529,
+   "W": 1280,
+   "H": 720,
+   "meshes": 415,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 119,
+     "area": 0,
+     "crease": 198,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      611,
+      69,
+      658,
+      293
+     ],
+     "metres": 355.3,
+     "centre": [
+      654,
+      116
+     ],
+     "at": [
+      10.91,
+      134.48,
+      -366.8
+     ],
+     "key": 8,
+     "crop": "desktop-fork-ahead-s42-f60-pair1.jpg"
+    },
+    {
+     "a": "world / city / gate solid",
+     "b": "world / city / gate solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 87,
+     "area": 0,
+     "crease": 41,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      753,
+      162,
+      812,
+      247
+     ],
+     "metres": 199.2,
+     "centre": [
+      788,
+      162
+     ],
+     "at": [
+      59.15,
+      58.66,
+      -199.5
+     ],
+     "key": 14,
+     "crop": "desktop-fork-ahead-s42-f60-pair2.jpg"
+    },
+    {
+     "a": "world / footbridge / (unnamed BufferGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|farMist|void\")",
+     "b": "world / footbridge / (unnamed BufferGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|farMist|void\")",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 4,
+     "area": 0,
+     "crease": 3,
+     "cams": [
+      "base",
+      "mm"
+     ],
+     "box": [
+      627,
+      227,
+      642,
+      228
+     ],
+     "metres": 103.6,
+     "centre": [
+      642,
+      228
+     ],
+     "at": [
+      -1.49,
+      18.61,
+      -98.6
+     ],
+     "key": 19,
+     "crop": "desktop-fork-ahead-s42-f60-pair3.jpg"
+    },
+    {
+     "a": "world / lamp pool",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 4,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      640,
+      303,
+      658,
+      304
+     ],
+     "metres": 167.9,
+     "centre": [
+      640,
+      304
+     ],
+     "at": [
+      -1.28,
+      1.89,
+      -161.3
+     ],
+     "key": 29
+    }
+   ],
+   "image": "desktop-fork-ahead-s42-f60.jpg"
+  },
+  {
+   "sample": "fork-behind-s42",
+   "size": "desktop",
+   "frame": 30,
+   "dist": 914.2000000000124,
+   "score": 2,
+   "total": 284,
+   "area": 0,
+   "creases": 507,
+   "W": 1280,
+   "H": 720,
+   "meshes": 498,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 118,
+     "area": 0,
+     "crease": 320,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      593,
+      2,
+      649,
+      226
+     ],
+     "metres": 239.7,
+     "centre": [
+      641,
+      195
+     ],
+     "at": [
+      0.37,
+      65.19,
+      -237.3
+     ],
+     "key": 7,
+     "crop": "desktop-fork-behind-s42-f30-pair1.jpg"
+    },
+    {
+     "a": "world / city / gate solid",
+     "b": "world / city / gate solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 104,
+     "area": 0,
+     "crease": 22,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      822,
+      1,
+      1084,
+      242
+     ],
+     "metres": 91,
+     "centre": [
+      911,
+      1
+     ],
+     "at": [
+      44.26,
+      59.11,
+      -87.7
+     ],
+     "key": 11,
+     "crop": "desktop-fork-behind-s42-f30-pair2.jpg"
+    },
+    {
+     "a": "world / lamp pool",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 62,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm"
+     ],
+     "box": [
+      564,
+      359,
+      628,
+      359
+     ],
+     "metres": 47.5,
+     "centre": [
+      611,
+      359
+     ],
+     "at": [
+      -4.99,
+      0.14,
+      -42.1
+     ],
+     "key": 2,
+     "crop": "desktop-fork-behind-s42-f30-pair3.jpg"
+    }
+   ],
+   "image": "desktop-fork-behind-s42-f30.jpg"
+  },
+  {
+   "sample": "fork-behind-s42",
+   "size": "desktop",
+   "frame": 80,
+   "dist": 937.5333333333473,
+   "score": 2,
+   "total": 2310,
+   "area": 577,
+   "creases": 573,
+   "W": 1280,
+   "H": 720,
+   "meshes": 503,
+   "pairs": [
+    {
+     "a": "world / city / gate solid",
+     "b": "world / city / gate solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 1442,
+     "area": 577,
+     "crease": 365,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      855,
+      123,
+      1262,
+      219
+     ],
+     "metres": 50.9,
+     "centre": [
+      1084,
+      124
+     ],
+     "at": [
+      39.84,
+      22.25,
+      -45.8
+     ],
+     "key": 9,
+     "crop": "desktop-fork-behind-s42-f80-pair1.jpg"
+    },
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 12,
+     "area": 0,
+     "crease": 73,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      533,
+      98,
+      631,
+      294
+     ],
+     "metres": 129,
+     "centre": [
+      631,
+      99
+     ],
+     "at": [
+      -2.91,
+      59.04,
+      -126.2
+     ],
+     "key": 10,
+     "crop": "desktop-fork-behind-s42-f80-pair2.jpg"
+    },
+    {
+     "a": "world / lamp pool",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 842,
+     "area": 342,
+     "crease": 0,
+     "cams": [
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      422,
+      377,
+      655,
+      432
+     ],
+     "metres": 15.2,
+     "centre": [
+      611,
+      411
+     ],
+     "at": [
+      -3.55,
+      0.07,
+      -9.9
+     ],
+     "key": 19,
+     "crop": "desktop-fork-behind-s42-f80-pair3.jpg"
+    },
+    {
+     "a": "world / lamp pool",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 13,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "subpx"
+     ],
+     "box": [
+      549,
+      365,
+      567,
+      365
+     ],
+     "metres": 39.2,
+     "centre": [
+      555,
+      365
+     ],
+     "at": [
+      -8.51,
+      0.11,
+      -34
+     ],
+     "key": 22
+    }
+   ],
+   "image": "desktop-fork-behind-s42-f80.jpg"
+  },
+  {
+   "sample": "join-s42",
+   "size": "desktop",
+   "frame": 30,
+   "dist": 1132.1333333333598,
+   "score": 2,
+   "total": 753,
+   "area": 129,
+   "creases": 217,
+   "W": 1280,
+   "H": 720,
+   "meshes": 474,
+   "pairs": [
+    {
+     "a": "world / deck structure (side)",
+     "b": "world / deck structure (side)",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 398,
+     "area": 129,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      815,
+      69,
+      859,
+      235
+     ],
+     "metres": 50.5,
+     "centre": [
+      826,
+      168
+     ],
+     "at": [
+      15.19,
+      18.02,
+      -45.6
+     ],
+     "key": 10,
+     "crop": "desktop-join-s42-f30-pair1.jpg"
+    },
+    {
+     "a": "world / city / near towers (ribbon)",
+     "b": "world / city / near towers (ribbon)",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 8,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      688,
+      218,
+      692,
+      222
+     ],
+     "metres": 437.8,
+     "centre": [
+      689,
+      219
+     ],
+     "at": [
+      42.44,
+      97.63,
+      -436.7
+     ],
+     "key": 12,
+     "crop": "desktop-join-s42-f30-pair2.jpg"
+    },
+    {
+     "a": "world / city / near towers (ribbon)",
+     "b": "world / city / near towers (fins)",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 7,
+     "area": 0,
+     "crease": 5,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      693,
+      202,
+      696,
+      205
+     ],
+     "metres": 408.8,
+     "centre": [
+      694,
+      202
+     ],
+     "at": [
+      43.26,
+      104.29,
+      -407.9
+     ],
+     "key": 15,
+     "crop": "desktop-join-s42-f30-pair3.jpg"
+    },
+    {
+     "a": "world / city / near towers (ribbon)",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 4,
+     "area": 0,
+     "crease": 32,
+     "cams": [
+      "mm"
+     ],
+     "box": [
+      705,
+      247,
+      723,
+      323
+     ],
+     "metres": 411,
+     "centre": [
+      705,
+      247
+     ],
+     "at": [
+      51.95,
+      70.28,
+      -408.5
+     ],
+     "key": 6
+    },
+    {
+     "a": "world / lamp pool",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 330,
+     "area": 34,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      485,
+      382,
+      655,
+      394
+     ],
+     "metres": 21.8,
+     "centre": [
+      500,
+      382
+     ],
+     "at": [
+      -8.42,
+      0.32,
+      -16.4
+     ],
+     "key": 2
+    }
+   ],
+   "image": "desktop-join-s42-f30.jpg"
+  },
+  {
+   "sample": "join-s42",
+   "size": "desktop",
+   "frame": 70,
+   "dist": 1150.8000000000277,
+   "score": 2,
+   "total": 638,
+   "area": 128,
+   "creases": 259,
+   "W": 1280,
+   "H": 720,
+   "meshes": 431,
+   "pairs": [
+    {
+     "a": "world / deck structure (side)",
+     "b": "world / deck structure (side)",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 500,
+     "area": 124,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      873,
+      0,
+      989,
+      196
+     ],
+     "metres": 32.1,
+     "centre": [
+      981,
+      10
+     ],
+     "at": [
+      17.92,
+      21.66,
+      -27.3
+     ],
+     "key": 18,
+     "crop": "desktop-join-s42-f70-pair1.jpg"
+    },
+    {
+     "a": "world / city / near towers (ribbon)",
+     "b": "world / city / near towers (fins)",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 109,
+     "area": 4,
+     "crease": 108,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      672,
+      186,
+      685,
+      203
+     ],
+     "metres": 390.4,
+     "centre": [
+      674,
+      188
+     ],
+     "at": [
+      28.23,
+      109.97,
+      -389.6
+     ],
+     "key": 17,
+     "crop": "desktop-join-s42-f70-pair2.jpg"
+    },
+    {
+     "a": "world / city / near towers (ribbon)",
+     "b": "world / city / near towers (ribbon)",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 19,
+     "area": 0,
+     "crease": 16,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      666,
+      202,
+      672,
+      215
+     ],
+     "metres": 419,
+     "centre": [
+      667,
+      206
+     ],
+     "at": [
+      25.06,
+      103.87,
+      -418
+     ],
+     "key": 15,
+     "crop": "desktop-join-s42-f70-pair3.jpg"
+    },
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 5,
+     "area": 0,
+     "crease": 2,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      611,
+      261,
+      613,
+      263
+     ],
+     "metres": 248.6,
+     "centre": [
+      613,
+      263
+     ],
+     "at": [
+      -11.33,
+      36.18,
+      -245.1
+     ],
+     "key": 9
+    }
+   ],
+   "image": "desktop-join-s42-f70.jpg"
+  },
+  {
+   "sample": "level-s5",
+   "size": "desktop",
+   "frame": 30,
+   "dist": 1021.066666666686,
+   "score": 2,
+   "total": 448,
+   "area": 0,
+   "creases": 70,
+   "W": 1280,
+   "H": 720,
+   "meshes": 433,
+   "pairs": [
+    {
+     "a": "zeta range",
+     "b": "sky",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 440,
+     "area": 348,
+     "crease": 21,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      22,
+      286,
+      57,
+      298
+     ],
+     "metres": 861.2,
+     "centre": [
+      50,
+      291
+     ],
+     "at": [
+      -970.3,
+      73.96,
+      -841.4
+     ],
+     "key": 8,
+     "crop": "desktop-level-s5-f30-pair1.jpg"
+    },
+    {
+     "a": "world / lamp pool",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 4,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm"
+     ],
+     "box": [
+      705,
+      352,
+      710,
+      352
+     ],
+     "metres": 71.5,
+     "centre": [
+      708,
+      352
+     ],
+     "at": [
+      4.81,
+      0.01,
+      -66.2
+     ],
+     "key": 3,
+     "crop": "desktop-level-s5-f30-pair2.jpg"
+    }
+   ],
+   "image": "desktop-level-s5-f30.jpg"
+  },
+  {
+   "sample": "level-s5",
+   "size": "desktop",
+   "frame": 90,
+   "dist": 1049.0666666666878,
+   "score": 2,
+   "total": 58,
+   "area": 0,
+   "creases": 91,
+   "W": 1280,
+   "H": 720,
+   "meshes": 434,
+   "pairs": [
+    {
+     "a": "world / lamp pool",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 47,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      697,
+      361,
+      744,
+      367
+     ],
+     "metres": 44.3,
+     "centre": [
+      717,
+      362
+     ],
+     "at": [
+      2.32,
+      0.09,
+      -39.1
+     ],
+     "key": 4,
+     "crop": "desktop-level-s5-f90-pair1.jpg"
+    },
+    {
+     "a": "world / edge wash right",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 6,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "subpx"
+     ],
+     "box": [
+      721,
+      354,
+      729,
+      354
+     ],
+     "metres": 66.9,
+     "centre": [
+      725,
+      354
+     ],
+     "at": [
+      6.01,
+      0.01,
+      -61.7
+     ],
+     "key": 20,
+     "crop": "desktop-level-s5-f90-pair2.jpg"
+    }
+   ],
+   "image": "desktop-level-s5-f90.jpg"
+  },
+  {
+   "sample": "level-s5",
+   "size": "desktop",
+   "frame": 150,
+   "dist": 1076.6000000000229,
+   "score": 2,
+   "total": 5614,
+   "area": 0,
+   "creases": 857,
+   "W": 1280,
+   "H": 720,
+   "meshes": 440,
+   "pairs": [
+    {
+     "a": "zeta range",
+     "b": "sky",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 4574,
+     "area": 4057,
+     "crease": 662,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      0,
+      243,
+      48,
+      352
+     ],
+     "metres": 861.2,
+     "centre": [
+      3,
+      308
+     ],
+     "at": [
+      -1046.83,
+      48.8,
+      -832.2
+     ],
+     "key": 4,
+     "crop": "desktop-level-s5-f150-pair1.jpg"
+    },
+    {
+     "a": "world / lamp pool",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 1037,
+     "area": 284,
+     "crease": 0,
+     "cams": [
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      974,
+      475,
+      1237,
+      558
+     ],
+     "metres": 5.7,
+     "centre": [
+      1137,
+      537
+     ],
+     "at": [
+      2.17,
+      0.05,
+      -0.4
+     ],
+     "key": 15,
+     "crop": "desktop-level-s5-f150-pair2.jpg"
+    }
+   ],
+   "image": "desktop-level-s5-f150.jpg"
+  },
+  {
+   "sample": "level-s13",
+   "size": "desktop",
+   "frame": 30,
+   "dist": 984.200000000017,
+   "score": 2,
+   "total": 8663,
+   "area": 0,
+   "creases": 246,
+   "W": 1280,
+   "H": 720,
+   "meshes": 552,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 24,
+     "area": 0,
+     "crease": 100,
+     "cams": [
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      620,
+      16,
+      623,
+      184
+     ],
+     "metres": 185,
+     "centre": [
+      622,
+      165
+     ],
+     "at": [
+      -12.67,
+      61.24,
+      -182.3
+     ],
+     "key": 9,
+     "crop": "desktop-level-s13-f30-pair1.jpg"
+    },
+    {
+     "a": "world / lamp pool",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 8621,
+     "area": 2327,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      781,
+      469,
+      1279,
+      719
+     ],
+     "metres": 4,
+     "centre": [
+      1030,
+      624
+     ],
+     "at": [
+      -0.12,
+      0.05,
+      1.4
+     ],
+     "key": 1,
+     "crop": "desktop-level-s13-f30-pair2.jpg"
+    },
+    {
+     "a": "world / lamp pool",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 15,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm"
+     ],
+     "box": [
+      706,
+      357,
+      721,
+      358
+     ],
+     "metres": 52.5,
+     "centre": [
+      719,
+      357
+     ],
+     "at": [
+      3.82,
+      0.11,
+      -47.2
+     ],
+     "key": 4,
+     "crop": "desktop-level-s13-f30-pair3.jpg"
+    }
+   ],
+   "image": "desktop-level-s13-f30.jpg"
+  },
+  {
+   "sample": "level-s13",
+   "size": "desktop",
+   "frame": 90,
+   "dist": 1012.2000000000188,
+   "score": 2,
+   "total": 697,
+   "area": 1,
+   "creases": 244,
+   "W": 1280,
+   "H": 720,
+   "meshes": 552,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 27,
+     "area": 1,
+     "crease": 82,
+     "cams": [
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      360,
+      227,
+      749,
+      290
+     ],
+     "metres": 55.7,
+     "centre": [
+      363,
+      228
+     ],
+     "at": [
+      -33.15,
+      13.47,
+      -50.1
+     ],
+     "key": 7,
+     "crop": "desktop-level-s13-f90-pair1.jpg"
+    },
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 23,
+     "area": 0,
+     "crease": 84,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      196,
+      65,
+      729,
+      230
+     ],
+     "metres": 92.1,
+     "centre": [
+      198,
+      226
+     ],
+     "at": [
+      -81.28,
+      21.18,
+      -85.7
+     ],
+     "key": 6,
+     "crop": "desktop-level-s13-f90-pair2.jpg"
+    },
+    {
+     "a": "world / lamp pool",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 645,
+     "area": 107,
+     "crease": 0,
+     "cams": [
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      731,
+      410,
+      913,
+      425
+     ],
+     "metres": 14.6,
+     "centre": [
+      821,
+      412
+     ],
+     "at": [
+      1.59,
+      0.15,
+      -9.2
+     ],
+     "key": 15,
+     "crop": "desktop-level-s13-f90-pair3.jpg"
+    }
+   ],
+   "image": "desktop-level-s13-f90.jpg"
+  },
+  {
+   "sample": "level-s13",
+   "size": "desktop",
+   "frame": 150,
+   "dist": 1029.395416837669,
+   "score": 1,
+   "total": 92287,
+   "area": 0,
+   "creases": 283,
+   "W": 1280,
+   "H": 720,
+   "meshes": 562,
+   "pairs": [
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 13,
+     "area": 0,
+     "crease": 36,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      739,
+      24,
+      765,
+      60
+     ],
+     "metres": 416.9,
+     "centre": [
+      759,
+      28
+     ],
+     "at": [
+      31.43,
+      238.23,
+      -446.1
+     ],
+     "key": 10,
+     "crop": "desktop-level-s13-f150-pair1.jpg"
+    },
+    {
+     "a": "world / barrier left (side)",
+     "b": "world / footbridge / (unnamed BufferGeometry, MeshStandardMaterial \"function(e){FC(e,this)}|nearFade|farMist\")",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 5,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      82,
+      374,
+      84,
+      393
+     ],
+     "metres": 17,
+     "centre": [
+      82,
+      374
+     ],
+     "at": [
+      -22.07,
+      0.92,
+      -8.7
+     ],
+     "key": 4,
+     "crop": "desktop-level-s13-f150-pair2.jpg"
+    },
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 4,
+     "area": 0,
+     "crease": 15,
+     "cams": [
+      "base",
+      "mm"
+     ],
+     "box": [
+      876,
+      127,
+      876,
+      134
+     ],
+     "metres": 264.6,
+     "centre": [
+      876,
+      129
+     ],
+     "at": [
+      81.56,
+      99.12,
+      -285.4
+     ],
+     "key": 8,
+     "crop": "desktop-level-s13-f150-pair3.jpg"
+    },
+    {
+     "a": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "b": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 47025,
+     "area": 45849,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      375,
+      135,
+      469,
+      629
+     ],
+     "metres": 3.8,
+     "centre": [
+      380,
+      608
+     ],
+     "at": [
+      -3.29,
+      0.8,
+      1.9
+     ],
+     "key": 2
+    },
+    {
+     "a": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "b": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 40601,
+     "area": 39130,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      276,
+      359,
+      578,
+      661
+     ],
+     "metres": 3.9,
+     "centre": [
+      282,
+      645
+     ],
+     "at": [
+      -4.1,
+      0.46,
+      2
+     ],
+     "key": 1
+    },
+    {
+     "a": "world / lamp pool",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 4318,
+     "area": 1229,
+     "crease": 0,
+     "cams": [
+      "mm"
+     ],
+     "box": [
+      847,
+      456,
+      976,
+      719
+     ],
+     "metres": 4.8,
+     "centre": [
+      915,
+      623
+     ],
+     "at": [
+      1.12,
+      0.05,
+      0.3
+     ],
+     "key": 18
+    },
+    {
+     "a": "zeta range",
+     "b": "sky",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 318,
+     "area": 146,
+     "crease": 117,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      93,
+      135,
+      107,
+      211
+     ],
+     "metres": 861.2,
+     "centre": [
+      94,
+      147
+     ],
+     "at": [
+      -1062.68,
+      284.98,
+      -736.1
+     ],
+     "key": 7
+    }
+   ],
+   "image": "desktop-level-s13-f150.jpg"
+  },
+  {
+   "sample": "flat-fork-s9",
+   "size": "desktop",
+   "missing": "flatFork"
+  },
+  {
+   "sample": "up-high-s3",
+   "size": "desktop",
+   "frame": 30,
+   "dist": 1604.4000000000572,
+   "score": 2,
+   "total": 157,
+   "area": 58,
+   "creases": 243,
+   "W": 1280,
+   "H": 720,
+   "meshes": 539,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 153,
+     "area": 58,
+     "crease": 60,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      303,
+      86,
+      950,
+      159
+     ],
+     "metres": 49.1,
+     "centre": [
+      305,
+      156
+     ],
+     "at": [
+      -27.41,
+      17.26,
+      -45.8
+     ],
+     "key": 11,
+     "crop": "desktop-up-high-s3-f30-pair1.jpg"
+    }
+   ],
+   "image": "desktop-up-high-s3-f30.jpg"
+  },
+  {
+   "sample": "up-high-s3",
+   "size": "desktop",
+   "frame": 120,
+   "dist": 1646.40000000006,
+   "score": 2,
+   "total": 16,
+   "area": 0,
+   "creases": 367,
+   "W": 1280,
+   "H": 720,
+   "meshes": 586,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 5,
+     "area": 0,
+     "crease": 42,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      567,
+      129,
+      623,
+      187
+     ],
+     "metres": 258.7,
+     "centre": [
+      623,
+      135
+     ],
+     "at": [
+      4.11,
+      89.31,
+      -264
+     ],
+     "key": 22,
+     "crop": "desktop-up-high-s3-f120-pair1.jpg"
+    }
+   ],
+   "image": "desktop-up-high-s3-f120.jpg"
+  },
+  {
+   "sample": "drop",
+   "size": "desktop",
+   "frame": 150,
+   "dist": 869.8666666666762,
+   "score": 2,
+   "total": 401,
+   "area": 0,
+   "creases": 890,
+   "W": 1280,
+   "H": 720,
+   "meshes": 246,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 124,
+     "area": 0,
+     "crease": 343,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      627,
+      51,
+      675,
+      281
+     ],
+     "metres": 287.9,
+     "centre": [
+      668,
+      258
+     ],
+     "at": [
+      8.44,
+      29.77,
+      -285.9
+     ],
+     "key": 13,
+     "crop": "desktop-drop-f150-pair1.jpg"
+    },
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 6,
+     "area": 0,
+     "crease": 137,
+     "cams": [
+      "base",
+      "mm"
+     ],
+     "box": [
+      546,
+      11,
+      566,
+      299
+     ],
+     "metres": 251.6,
+     "centre": [
+      563,
+      204
+     ],
+     "at": [
+      -45.89,
+      53.48,
+      -251.1
+     ],
+     "key": 11,
+     "crop": "desktop-drop-f150-pair2.jpg"
+    },
+    {
+     "a": "zeta range",
+     "b": "sky",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 265,
+     "area": 118,
+     "crease": 71,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      724,
+      315,
+      763,
+      328
+     ],
+     "metres": 861.2,
+     "centre": [
+      762,
+      320
+     ],
+     "at": [
+      193.33,
+      -24.33,
+      -860
+     ],
+     "key": 9,
+     "crop": "desktop-drop-f150-pair3.jpg"
+    }
+   ],
+   "image": "desktop-drop-f150.jpg"
+  },
+  {
+   "sample": "drop",
+   "size": "desktop",
+   "frame": 300,
+   "dist": 940.3333333333475,
+   "score": 2,
+   "total": 306,
+   "area": 1,
+   "creases": 612,
+   "W": 1280,
+   "H": 720,
+   "meshes": 244,
+   "pairs": [
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 62,
+     "area": 1,
+     "crease": 113,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      442,
+      2,
+      523,
+      299
+     ],
+     "metres": 172.3,
+     "centre": [
+      452,
+      123
+     ],
+     "at": [
+      -78.6,
+      61.57,
+      -174.3
+     ],
+     "key": 12,
+     "crop": "desktop-drop-f300-pair1.jpg"
+    },
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 65,
+     "area": 0,
+     "crease": 179,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      575,
+      3,
+      657,
+      290
+     ],
+     "metres": 216,
+     "centre": [
+      657,
+      246
+     ],
+     "at": [
+      -1.24,
+      18.95,
+      -213.3
+     ],
+     "key": 13,
+     "crop": "desktop-drop-f300-pair2.jpg"
+    },
+    {
+     "a": "zeta range",
+     "b": "sky",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 176,
+     "area": 77,
+     "crease": 39,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      451,
+      299,
+      767,
+      308
+     ],
+     "metres": 861.2,
+     "centre": [
+      754,
+      303
+     ],
+     "at": [
+      186.13,
+      -45.8,
+      -863.1
+     ],
+     "key": 11,
+     "crop": "desktop-drop-f300-pair3.jpg"
+    }
+   ],
+   "image": "desktop-drop-f300.jpg"
+  },
+  {
+   "sample": "drop",
+   "size": "desktop",
+   "frame": 380,
+   "dist": 977.6666666666832,
+   "score": 2,
+   "total": 196,
+   "area": 4,
+   "creases": 509,
+   "W": 1280,
+   "H": 720,
+   "meshes": 246,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 73,
+     "area": 2,
+     "crease": 98,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      525,
+      8,
+      888,
+      295
+     ],
+     "metres": 167.4,
+     "centre": [
+      596,
+      167
+     ],
+     "at": [
+      -23.81,
+      43.21,
+      -168.2
+     ],
+     "key": 14,
+     "crop": "desktop-drop-f380-pair1.jpg"
+    },
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 18,
+     "area": 2,
+     "crease": 64,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      367,
+      57,
+      720,
+      88
+     ],
+     "metres": 119.4,
+     "centre": [
+      367,
+      76
+     ],
+     "at": [
+      -78.26,
+      55.98,
+      -120.3
+     ],
+     "key": 21,
+     "crop": "desktop-drop-f380-pair2.jpg"
+    },
+    {
+     "a": "zeta range",
+     "b": "sky",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 100,
+     "area": 40,
+     "crease": 11,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      735,
+      302,
+      766,
+      307
+     ],
+     "metres": 861.2,
+     "centre": [
+      763,
+      305
+     ],
+     "at": [
+      208.46,
+      -58.78,
+      -861.6
+     ],
+     "key": 13,
+     "crop": "desktop-drop-f380-pair3.jpg"
+    }
+   ],
+   "image": "desktop-drop-f380.jpg"
+  },
+  {
+   "sample": "drop",
+   "size": "desktop",
+   "frame": 430,
+   "dist": 1001.0000000000181,
+   "score": 2,
+   "total": 401,
+   "area": 40,
+   "creases": 489,
+   "W": 1280,
+   "H": 720,
+   "meshes": 244,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 102,
+     "area": 28,
+     "crease": 63,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      563,
+      25,
+      985,
+      149
+     ],
+     "metres": 52,
+     "centre": [
+      610,
+      98
+     ],
+     "at": [
+      -7.8,
+      25.06,
+      -47.5
+     ],
+     "key": 8,
+     "crop": "desktop-drop-f430-pair1.jpg"
+    },
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 53,
+     "area": 12,
+     "crease": 123,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      284,
+      23,
+      703,
+      282
+     ],
+     "metres": 101.2,
+     "centre": [
+      286,
+      26
+     ],
+     "at": [
+      -85.02,
+      59,
+      -102.7
+     ],
+     "key": 5,
+     "crop": "desktop-drop-f430-pair2.jpg"
+    },
+    {
+     "a": "zeta range",
+     "b": "sky",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 245,
+     "area": 129,
+     "crease": 17,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      275,
+      304,
+      764,
+      312
+     ],
+     "metres": 861.2,
+     "centre": [
+      277,
+      304
+     ],
+     "at": [
+      -715.07,
+      -61.71,
+      -838.7
+     ],
+     "key": 6,
+     "crop": "desktop-drop-f430-pair3.jpg"
+    }
+   ],
+   "image": "desktop-drop-f430.jpg"
+  },
+  {
+   "sample": "drop",
+   "size": "desktop",
+   "frame": 480,
+   "dist": 1024.3333333333528,
+   "score": 2,
+   "total": 2273,
+   "area": 0,
+   "creases": 772,
+   "W": 1280,
+   "H": 720,
+   "meshes": 245,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 21,
+     "area": 0,
+     "crease": 69,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      532,
+      121,
+      791,
+      239
+     ],
+     "metres": 145.4,
+     "centre": [
+      791,
+      138
+     ],
+     "at": [
+      44.05,
+      47.38,
+      -147.4
+     ],
+     "key": 9,
+     "crop": "desktop-drop-f480-pair1.jpg"
+    },
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 13,
+     "area": 0,
+     "crease": 68,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      650,
+      23,
+      683,
+      60
+     ],
+     "metres": 395.9,
+     "centre": [
+      650,
+      23
+     ],
+     "at": [
+      2.04,
+      216,
+      -435.3
+     ],
+     "key": 17,
+     "crop": "desktop-drop-f480-pair2.jpg"
+    },
+    {
+     "a": "world / city / near towers (grid)",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 4,
+     "area": 0,
+     "crease": 50,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      704,
+      249,
+      765,
+      263
+     ],
+     "metres": 480.7,
+     "centre": [
+      731,
+      263
+     ],
+     "at": [
+      90.88,
+      14.16,
+      -482.7
+     ],
+     "key": 4,
+     "crop": "desktop-drop-f480-pair3.jpg"
+    },
+    {
+     "a": "zeta range",
+     "b": "sky",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 2230,
+     "area": 1743,
+     "crease": 341,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      68,
+      173,
+      745,
+      320
+     ],
+     "metres": 861.2,
+     "centre": [
+      106,
+      283
+     ],
+     "at": [
+      -1011.95,
+      -27.22,
+      -859.2
+     ],
+     "key": 7
+    }
+   ],
+   "image": "desktop-drop-f480.jpg"
+  },
+  {
+   "sample": "bridge-suspension",
+   "size": "desktop",
+   "frame": 120,
+   "dist": 555.7999999999892,
+   "score": 2,
+   "total": 58,
+   "area": 0,
+   "creases": 267,
+   "W": 1280,
+   "H": 720,
+   "meshes": 268,
+   "pairs": [
+    {
+     "a": "world / river / suspension bridge structure",
+     "b": "world / river / suspension bridge lights",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 42,
+     "area": 0,
+     "crease": 110,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      632,
+      174,
+      712,
+      296
+     ],
+     "metres": 257.5,
+     "centre": [
+      689,
+      212
+     ],
+     "at": [
+      18.7,
+      62.13,
+      -255.2
+     ],
+     "key": 6,
+     "crop": "desktop-bridge-suspension-f120-pair1.jpg"
+    },
+    {
+     "a": "world / river / quay walls",
+     "b": "world / river / quay lights",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 13,
+     "area": 0,
+     "crease": 53,
+     "cams": [
+      "subpx"
+     ],
+     "box": [
+      273,
+      321,
+      287,
+      321
+     ],
+     "metres": 502.8,
+     "centre": [
+      279,
+      321
+     ],
+     "at": [
+      -346.82,
+      16.6,
+      -495.6
+     ],
+     "key": 18,
+     "crop": "desktop-bridge-suspension-f120-pair2.jpg"
+    }
+   ],
+   "image": "desktop-bridge-suspension-f120.jpg"
+  },
+  {
+   "sample": "bridge-suspension",
+   "size": "desktop",
+   "frame": 260,
+   "dist": 621.5999999999934,
+   "score": 1,
+   "total": 30598,
+   "area": 0,
+   "creases": 218,
+   "W": 1280,
+   "H": 720,
+   "meshes": 284,
+   "pairs": [
+    {
+     "a": "world / river / quay walls",
+     "b": "world / river / quay lights",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 15,
+     "area": 0,
+     "crease": 115,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      60,
+      334,
+      991,
+      337
+     ],
+     "metres": 425.8,
+     "centre": [
+      962,
+      337
+     ],
+     "at": [
+      257.76,
+      14.16,
+      -434.3
+     ],
+     "key": 7,
+     "crop": "desktop-bridge-suspension-f260-pair1.jpg"
+    },
+    {
+     "a": "world / river / suspension bridge structure",
+     "b": "world / river / suspension bridge lights",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 13,
+     "area": 0,
+     "crease": 27,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      648,
+      152,
+      727,
+      202
+     ],
+     "metres": 192.7,
+     "centre": [
+      726,
+      152
+     ],
+     "at": [
+      22.24,
+      80.43,
+      -190.2
+     ],
+     "key": 10,
+     "crop": "desktop-bridge-suspension-f260-pair2.jpg"
+    },
+    {
+     "a": "world / river / suspension bridge structure",
+     "b": "world / river / suspension bridge structure",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 5,
+     "area": 0,
+     "crease": 8,
+     "cams": [
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      710,
+      219,
+      740,
+      235
+     ],
+     "metres": 367.9,
+     "centre": [
+      711,
+      234
+     ],
+     "at": [
+      33.22,
+      90.14,
+      -366.4
+     ],
+     "key": 11,
+     "crop": "desktop-bridge-suspension-f260-pair3.jpg"
+    },
+    {
+     "a": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "b": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 13919,
+     "area": 13113,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      518,
+      288,
+      678,
+      447
+     ],
+     "metres": 5.8,
+     "centre": [
+      540,
+      424
+     ],
+     "at": [
+      -3.69,
+      0.82,
+      -0.4
+     ],
+     "key": 2
+    },
+    {
+     "a": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "b": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 13910,
+     "area": 13254,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      572,
+      150,
+      623,
+      417
+     ],
+     "metres": 5.8,
+     "centre": [
+      584,
+      378
+     ],
+     "at": [
+      -3.17,
+      1.37,
+      -0.4
+     ],
+     "key": 3
+    },
+    {
+     "a": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "b": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 2052,
+     "area": 1690,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      717,
+      297,
+      728,
+      467
+     ],
+     "metres": 6.9,
+     "centre": [
+      723,
+      382
+     ],
+     "at": [
+      -1.38,
+      1.26,
+      -1.6
+     ],
+     "key": 1
+    },
+    {
+     "a": "zeta range",
+     "b": "sky",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 482,
+     "area": 303,
+     "crease": 39,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      0,
+      247,
+      6,
+      333
+     ],
+     "metres": 861.2,
+     "centre": [
+      4,
+      280
+     ],
+     "at": [
+      -1166.03,
+      127.38,
+      -801.1
+     ],
+     "key": 8
+    },
+    {
+     "a": "world / lamp pool",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 102,
+     "area": 19,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm"
+     ],
+     "box": [
+      932,
+      405,
+      964,
+      412
+     ],
+     "metres": 14,
+     "centre": [
+      951,
+      411
+     ],
+     "at": [
+      5.99,
+      -0.02,
+      -9
+     ],
+     "key": 4
+    },
+    {
+     "a": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "b": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 100,
+     "area": 46,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      635,
+      246,
+      659,
+      249
+     ],
+     "metres": 6.8,
+     "centre": [
+      638,
+      246
+     ],
+     "at": [
+      -2.58,
+      3.17,
+      -1.5
+     ],
+     "key": 9
+    }
+   ],
+   "image": "desktop-bridge-suspension-f260.jpg"
+  },
+  {
+   "sample": "bridge-suspension",
+   "size": "desktop",
+   "frame": 380,
+   "dist": 638.5149139689238,
+   "score": 1,
+   "total": 21587,
+   "area": 0,
+   "creases": 3282,
+   "W": 1280,
+   "H": 720,
+   "meshes": 318,
+   "pairs": [
+    {
+     "a": "world / river / quay walls",
+     "b": "world / river / quay lights",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 41,
+     "area": 0,
+     "crease": 90,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      869,
+      214,
+      1250,
+      246
+     ],
+     "metres": 584.2,
+     "centre": [
+      949,
+      225
+     ],
+     "at": [
+      -463.78,
+      33.96,
+      -421.1
+     ],
+     "key": 9,
+     "crop": "desktop-bridge-suspension-f380-pair1.jpg"
+    },
+    {
+     "a": "zeta range",
+     "b": "sky",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 21545,
+     "area": 19269,
+     "crease": 2877,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      659,
+      48,
+      1279,
+      246
+     ],
+     "metres": 861.2,
+     "centre": [
+      1143,
+      231
+     ],
+     "at": [
+      -609.91,
+      42.23,
+      -833.4
+     ],
+     "key": 10,
+     "crop": "desktop-bridge-suspension-f380-pair2.jpg"
+    }
+   ],
+   "image": "desktop-bridge-suspension-f380.jpg"
+  },
+  {
+   "sample": "bridge-suspension",
+   "size": "desktop",
+   "frame": 520,
+   "dist": 666.500942373527,
+   "score": 2,
+   "total": 10256,
+   "area": 0,
+   "creases": 1860,
+   "W": 1280,
+   "H": 720,
+   "meshes": 323,
+   "pairs": [
+    {
+     "a": "world / river / suspension bridge structure",
+     "b": "world / river / suspension bridge lights",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 92,
+     "area": 0,
+     "crease": 134,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      690,
+      13,
+      827,
+      231
+     ],
+     "metres": 143.5,
+     "centre": [
+      806,
+      196
+     ],
+     "at": [
+      13.73,
+      33.12,
+      -146.7
+     ],
+     "key": 13,
+     "crop": "desktop-bridge-suspension-f520-pair1.jpg"
+    },
+    {
+     "a": "world / river / quay walls",
+     "b": "world / river / quay lights",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 22,
+     "area": 0,
+     "crease": 195,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      84,
+      288,
+      1236,
+      304
+     ],
+     "metres": 360.5,
+     "centre": [
+      1016,
+      302
+     ],
+     "at": [
+      170.36,
+      10.52,
+      -398.3
+     ],
+     "key": 14,
+     "crop": "desktop-bridge-suspension-f520-pair2.jpg"
+    },
+    {
+     "a": "zeta range",
+     "b": "sky",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 10139,
+     "area": 9162,
+     "crease": 1436,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      0,
+      178,
+      129,
+      299
+     ],
+     "metres": 861.2,
+     "centre": [
+      85,
+      272
+     ],
+     "at": [
+      -1021.69,
+      62.79,
+      -676
+     ],
+     "key": 16,
+     "crop": "desktop-bridge-suspension-f520-pair3.jpg"
+    }
+   ],
+   "image": "desktop-bridge-suspension-f520.jpg"
+  },
+  {
+   "sample": "bridge-cable",
+   "size": "desktop",
+   "frame": 120,
+   "dist": 555.7999999999892,
+   "score": 2,
+   "total": 81,
+   "area": 6,
+   "creases": 226,
+   "W": 1280,
+   "H": 720,
+   "meshes": 268,
+   "pairs": [
+    {
+     "a": "world / river / cableStayed bridge structure",
+     "b": "world / river / cableStayed bridge structure",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 37,
+     "area": 6,
+     "crease": 47,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      651,
+      153,
+      709,
+      252
+     ],
+     "metres": 342.5,
+     "centre": [
+      705,
+      154
+     ],
+     "at": [
+      36.11,
+      119.1,
+      -342.9
+     ],
+     "key": 7,
+     "crop": "desktop-bridge-cable-f120-pair1.jpg"
+    },
+    {
+     "a": "world / river / cableStayed bridge structure",
+     "b": "world / river / cableStayed bridge lights",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 28,
+     "area": 0,
+     "crease": 34,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      645,
+      219,
+      697,
+      306
+     ],
+     "metres": 349.5,
+     "centre": [
+      680,
+      257
+     ],
+     "at": [
+      20.56,
+      54.09,
+      -346.9
+     ],
+     "key": 5,
+     "crop": "desktop-bridge-cable-f120-pair2.jpg"
+    },
+    {
+     "a": "world / river / quay walls",
+     "b": "world / river / quay lights",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 13,
+     "area": 0,
+     "crease": 53,
+     "cams": [
+      "subpx"
+     ],
+     "box": [
+      273,
+      321,
+      287,
+      321
+     ],
+     "metres": 502.8,
+     "centre": [
+      279,
+      321
+     ],
+     "at": [
+      -346.82,
+      16.6,
+      -495.6
+     ],
+     "key": 18,
+     "crop": "desktop-bridge-cable-f120-pair3.jpg"
+    }
+   ],
+   "image": "desktop-bridge-cable-f120.jpg"
+  },
+  {
+   "sample": "bridge-cable",
+   "size": "desktop",
+   "frame": 260,
+   "dist": 621.5999999999934,
+   "score": 1,
+   "total": 30589,
+   "area": 0,
+   "creases": 211,
+   "W": 1280,
+   "H": 720,
+   "meshes": 284,
+   "pairs": [
+    {
+     "a": "world / river / quay walls",
+     "b": "world / river / quay lights",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 15,
+     "area": 0,
+     "crease": 115,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      60,
+      334,
+      991,
+      337
+     ],
+     "metres": 425.8,
+     "centre": [
+      962,
+      337
+     ],
+     "at": [
+      257.76,
+      14.16,
+      -434.3
+     ],
+     "key": 7,
+     "crop": "desktop-bridge-cable-f260-pair1.jpg"
+    },
+    {
+     "a": "world / river / cableStayed bridge structure",
+     "b": "world / river / cableStayed bridge structure",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 8,
+     "area": 0,
+     "crease": 17,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      651,
+      149,
+      712,
+      154
+     ],
+     "metres": 280.9,
+     "centre": [
+      712,
+      153
+     ],
+     "at": [
+      25.38,
+      115.88,
+      -279.3
+     ],
+     "key": 13,
+     "crop": "desktop-bridge-cable-f260-pair2.jpg"
+    },
+    {
+     "a": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "b": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 13919,
+     "area": 13113,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      518,
+      288,
+      678,
+      447
+     ],
+     "metres": 5.8,
+     "centre": [
+      540,
+      424
+     ],
+     "at": [
+      -3.69,
+      0.82,
+      -0.4
+     ],
+     "key": 2,
+     "crop": "desktop-bridge-cable-f260-pair3.jpg"
+    },
+    {
+     "a": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "b": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 13910,
+     "area": 13254,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      572,
+      150,
+      623,
+      417
+     ],
+     "metres": 5.8,
+     "centre": [
+      584,
+      378
+     ],
+     "at": [
+      -3.17,
+      1.37,
+      -0.4
+     ],
+     "key": 3
+    },
+    {
+     "a": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "b": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 2052,
+     "area": 1690,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      717,
+      297,
+      728,
+      467
+     ],
+     "metres": 6.9,
+     "centre": [
+      723,
+      382
+     ],
+     "at": [
+      -1.38,
+      1.26,
+      -1.6
+     ],
+     "key": 1
+    },
+    {
+     "a": "zeta range",
+     "b": "sky",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 482,
+     "area": 303,
+     "crease": 39,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      0,
+      247,
+      6,
+      333
+     ],
+     "metres": 861.2,
+     "centre": [
+      4,
+      280
+     ],
+     "at": [
+      -1166.03,
+      127.38,
+      -801.1
+     ],
+     "key": 8
+    },
+    {
+     "a": "world / lamp pool",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 102,
+     "area": 19,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm"
+     ],
+     "box": [
+      932,
+      405,
+      964,
+      412
+     ],
+     "metres": 14,
+     "centre": [
+      951,
+      411
+     ],
+     "at": [
+      5.99,
+      -0.02,
+      -9
+     ],
+     "key": 4
+    },
+    {
+     "a": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "b": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 100,
+     "area": 46,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      635,
+      246,
+      659,
+      249
+     ],
+     "metres": 6.8,
+     "centre": [
+      638,
+      246
+     ],
+     "at": [
+      -2.58,
+      3.17,
+      -1.5
+     ],
+     "key": 9
+    }
+   ],
+   "image": "desktop-bridge-cable-f260.jpg"
+  },
+  {
+   "sample": "bridge-cable",
+   "size": "desktop",
+   "frame": 380,
+   "dist": 638.5149139689238,
+   "score": 1,
+   "total": 21587,
+   "area": 0,
+   "creases": 3282,
+   "W": 1280,
+   "H": 720,
+   "meshes": 318,
+   "pairs": [
+    {
+     "a": "world / river / quay walls",
+     "b": "world / river / quay lights",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 41,
+     "area": 0,
+     "crease": 90,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      869,
+      214,
+      1250,
+      246
+     ],
+     "metres": 584.2,
+     "centre": [
+      949,
+      225
+     ],
+     "at": [
+      -463.78,
+      33.96,
+      -421.1
+     ],
+     "key": 9,
+     "crop": "desktop-bridge-cable-f380-pair1.jpg"
+    },
+    {
+     "a": "zeta range",
+     "b": "sky",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 21545,
+     "area": 19269,
+     "crease": 2877,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      659,
+      48,
+      1279,
+      246
+     ],
+     "metres": 861.2,
+     "centre": [
+      1143,
+      231
+     ],
+     "at": [
+      -609.91,
+      42.23,
+      -833.4
+     ],
+     "key": 10,
+     "crop": "desktop-bridge-cable-f380-pair2.jpg"
+    }
+   ],
+   "image": "desktop-bridge-cable-f380.jpg"
+  },
+  {
+   "sample": "bridge-cable",
+   "size": "desktop",
+   "frame": 520,
+   "dist": 666.500942373527,
+   "score": 2,
+   "total": 10205,
+   "area": 0,
+   "creases": 1853,
+   "W": 1280,
+   "H": 720,
+   "meshes": 323,
+   "pairs": [
+    {
+     "a": "world / river / cableStayed bridge structure",
+     "b": "world / river / cableStayed bridge lights",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 36,
+     "area": 0,
+     "crease": 113,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      713,
+      150,
+      811,
+      305
+     ],
+     "metres": 211.2,
+     "centre": [
+      713,
+      299
+     ],
+     "at": [
+      -14.05,
+      7.99,
+      -208.2
+     ],
+     "key": 13,
+     "crop": "desktop-bridge-cable-f520-pair1.jpg"
+    },
+    {
+     "a": "world / river / quay walls",
+     "b": "world / river / quay lights",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 27,
+     "area": 0,
+     "crease": 206,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      84,
+      288,
+      1236,
+      304
+     ],
+     "metres": 354.4,
+     "centre": [
+      1158,
+      303
+     ],
+     "at": [
+      257.09,
+      10.08,
+      -409.5
+     ],
+     "key": 14,
+     "crop": "desktop-bridge-cable-f520-pair2.jpg"
+    },
+    {
+     "a": "zeta range",
+     "b": "sky",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 10139,
+     "area": 9162,
+     "crease": 1436,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      0,
+      178,
+      129,
+      299
+     ],
+     "metres": 861.2,
+     "centre": [
+      85,
+      272
+     ],
+     "at": [
+      -1021.69,
+      62.79,
+      -676
+     ],
+     "key": 16,
+     "crop": "desktop-bridge-cable-f520-pair3.jpg"
+    }
+   ],
+   "image": "desktop-bridge-cable-f520.jpg"
+  },
+  {
+   "sample": "bridge-arch",
+   "size": "desktop",
+   "frame": 120,
+   "dist": 555.7999999999892,
+   "score": 2,
+   "total": 31,
+   "area": 0,
+   "creases": 169,
+   "W": 1280,
+   "H": 720,
+   "meshes": 268,
+   "pairs": [
+    {
+     "a": "world / river / arch bridge structure",
+     "b": "world / river / arch bridge lights",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 15,
+     "area": 0,
+     "crease": 5,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      647,
+      294,
+      665,
+      317
+     ],
+     "metres": 319,
+     "centre": [
+      648,
+      295
+     ],
+     "at": [
+      -0.61,
+      26.87,
+      -315
+     ],
+     "key": 5,
+     "crop": "desktop-bridge-arch-f120-pair1.jpg"
+    },
+    {
+     "a": "world / river / quay walls",
+     "b": "world / river / quay lights",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 13,
+     "area": 0,
+     "crease": 53,
+     "cams": [
+      "subpx"
+     ],
+     "box": [
+      273,
+      321,
+      287,
+      321
+     ],
+     "metres": 502.8,
+     "centre": [
+      279,
+      321
+     ],
+     "at": [
+      -346.82,
+      16.6,
+      -495.6
+     ],
+     "key": 18,
+     "crop": "desktop-bridge-arch-f120-pair2.jpg"
+    }
+   ],
+   "image": "desktop-bridge-arch-f120.jpg"
+  },
+  {
+   "sample": "bridge-arch",
+   "size": "desktop",
+   "frame": 260,
+   "dist": 621.5999999999934,
+   "score": 1,
+   "total": 30580,
+   "area": 0,
+   "creases": 183,
+   "W": 1280,
+   "H": 720,
+   "meshes": 284,
+   "pairs": [
+    {
+     "a": "world / river / quay walls",
+     "b": "world / river / quay lights",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 15,
+     "area": 0,
+     "crease": 115,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      60,
+      334,
+      991,
+      337
+     ],
+     "metres": 425.8,
+     "centre": [
+      962,
+      337
+     ],
+     "at": [
+      257.76,
+      14.16,
+      -434.3
+     ],
+     "key": 7,
+     "crop": "desktop-bridge-arch-f260-pair1.jpg"
+    },
+    {
+     "a": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "b": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 13919,
+     "area": 13113,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      518,
+      288,
+      678,
+      447
+     ],
+     "metres": 5.8,
+     "centre": [
+      540,
+      424
+     ],
+     "at": [
+      -3.69,
+      0.82,
+      -0.4
+     ],
+     "key": 2,
+     "crop": "desktop-bridge-arch-f260-pair2.jpg"
+    },
+    {
+     "a": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "b": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 13910,
+     "area": 13254,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      572,
+      150,
+      623,
+      417
+     ],
+     "metres": 5.8,
+     "centre": [
+      584,
+      378
+     ],
+     "at": [
+      -3.17,
+      1.37,
+      -0.4
+     ],
+     "key": 3,
+     "crop": "desktop-bridge-arch-f260-pair3.jpg"
+    },
+    {
+     "a": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "b": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 2052,
+     "area": 1690,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      717,
+      297,
+      728,
+      467
+     ],
+     "metres": 6.9,
+     "centre": [
+      723,
+      382
+     ],
+     "at": [
+      -1.38,
+      1.26,
+      -1.6
+     ],
+     "key": 1
+    },
+    {
+     "a": "zeta range",
+     "b": "sky",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 482,
+     "area": 303,
+     "crease": 39,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      0,
+      247,
+      6,
+      333
+     ],
+     "metres": 861.2,
+     "centre": [
+      4,
+      280
+     ],
+     "at": [
+      -1166.03,
+      127.38,
+      -801.1
+     ],
+     "key": 8
+    },
+    {
+     "a": "world / lamp pool",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 102,
+     "area": 19,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm"
+     ],
+     "box": [
+      932,
+      405,
+      964,
+      412
+     ],
+     "metres": 14,
+     "centre": [
+      951,
+      411
+     ],
+     "at": [
+      5.99,
+      -0.02,
+      -9
+     ],
+     "key": 4
+    },
+    {
+     "a": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "b": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 100,
+     "area": 46,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      635,
+      246,
+      659,
+      249
+     ],
+     "metres": 6.8,
+     "centre": [
+      638,
+      246
+     ],
+     "at": [
+      -2.58,
+      3.17,
+      -1.5
+     ],
+     "key": 9
+    }
+   ],
+   "image": "desktop-bridge-arch-f260.jpg"
+  },
+  {
+   "sample": "bridge-arch",
+   "size": "desktop",
+   "frame": 380,
+   "dist": 638.5149139689238,
+   "score": 1,
+   "total": 21587,
+   "area": 0,
+   "creases": 3282,
+   "W": 1280,
+   "H": 720,
+   "meshes": 318,
+   "pairs": [
+    {
+     "a": "world / river / quay walls",
+     "b": "world / river / quay lights",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 41,
+     "area": 0,
+     "crease": 90,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      869,
+      214,
+      1250,
+      246
+     ],
+     "metres": 584.2,
+     "centre": [
+      949,
+      225
+     ],
+     "at": [
+      -463.78,
+      33.96,
+      -421.1
+     ],
+     "key": 9,
+     "crop": "desktop-bridge-arch-f380-pair1.jpg"
+    },
+    {
+     "a": "zeta range",
+     "b": "sky",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 21545,
+     "area": 19269,
+     "crease": 2877,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      659,
+      48,
+      1279,
+      246
+     ],
+     "metres": 861.2,
+     "centre": [
+      1143,
+      231
+     ],
+     "at": [
+      -609.91,
+      42.23,
+      -833.4
+     ],
+     "key": 10,
+     "crop": "desktop-bridge-arch-f380-pair2.jpg"
+    }
+   ],
+   "image": "desktop-bridge-arch-f380.jpg"
+  },
+  {
+   "sample": "bridge-arch",
+   "size": "desktop",
+   "frame": 520,
+   "dist": 666.500942373527,
+   "score": 2,
+   "total": 10211,
+   "area": 0,
+   "creases": 1773,
+   "W": 1280,
+   "H": 720,
+   "meshes": 323,
+   "pairs": [
+    {
+     "a": "world / river / quay walls",
+     "b": "world / river / quay lights",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 27,
+     "area": 0,
+     "crease": 205,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      84,
+      288,
+      1236,
+      304
+     ],
+     "metres": 354.4,
+     "centre": [
+      1158,
+      303
+     ],
+     "at": [
+      257.09,
+      10.08,
+      -409.5
+     ],
+     "key": 13,
+     "crop": "desktop-bridge-arch-f520-pair1.jpg"
+    },
+    {
+     "a": "world / river / arch bridge structure",
+     "b": "world / river / arch bridge structure",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 22,
+     "area": 0,
+     "crease": 38,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      695,
+      211,
+      831,
+      269
+     ],
+     "metres": 151.1,
+     "centre": [
+      823,
+      228
+     ],
+     "at": [
+      19.21,
+      26.01,
+      -155
+     ],
+     "key": 17,
+     "crop": "desktop-bridge-arch-f520-pair2.jpg"
+    },
+    {
+     "a": "world / river / arch bridge structure",
+     "b": "world / river / arch bridge lights",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 21,
+     "area": 0,
+     "crease": 6,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      664,
+      212,
+      854,
+      272
+     ],
+     "metres": 203.8,
+     "centre": [
+      714,
+      261
+     ],
+     "at": [
+      -13.48,
+      21.82,
+      -202
+     ],
+     "key": 16,
+     "crop": "desktop-bridge-arch-f520-pair3.jpg"
+    },
+    {
+     "a": "zeta range",
+     "b": "sky",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 10139,
+     "area": 9162,
+     "crease": 1436,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      0,
+      178,
+      129,
+      299
+     ],
+     "metres": 861.2,
+     "centre": [
+      85,
+      272
+     ],
+     "at": [
+      -1021.69,
+      62.79,
+      -676
+     ],
+     "key": 15
+    }
+   ],
+   "image": "desktop-bridge-arch-f520.jpg"
+  },
+  {
+   "sample": "bridge-causeway",
+   "size": "desktop",
+   "frame": 120,
+   "dist": 555.7999999999892,
+   "score": 2,
+   "total": 16,
+   "area": 0,
+   "creases": 145,
+   "W": 1280,
+   "H": 720,
+   "meshes": 268,
+   "pairs": [
+    {
+     "a": "world / river / quay walls",
+     "b": "world / river / quay lights",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 13,
+     "area": 0,
+     "crease": 53,
+     "cams": [
+      "subpx"
+     ],
+     "box": [
+      273,
+      321,
+      287,
+      321
+     ],
+     "metres": 502.8,
+     "centre": [
+      279,
+      321
+     ],
+     "at": [
+      -346.82,
+      16.6,
+      -495.6
+     ],
+     "key": 16,
+     "crop": "desktop-bridge-causeway-f120-pair1.jpg"
+    }
+   ],
+   "image": "desktop-bridge-causeway-f120.jpg"
+  },
+  {
+   "sample": "bridge-causeway",
+   "size": "desktop",
+   "frame": 260,
+   "dist": 621.5999999999934,
+   "score": 1,
+   "total": 30580,
+   "area": 0,
+   "creases": 183,
+   "W": 1280,
+   "H": 720,
+   "meshes": 284,
+   "pairs": [
+    {
+     "a": "world / river / quay walls",
+     "b": "world / river / quay lights",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 15,
+     "area": 0,
+     "crease": 115,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      60,
+      334,
+      991,
+      337
+     ],
+     "metres": 425.8,
+     "centre": [
+      962,
+      337
+     ],
+     "at": [
+      257.76,
+      14.16,
+      -434.3
+     ],
+     "key": 7,
+     "crop": "desktop-bridge-causeway-f260-pair1.jpg"
+    },
+    {
+     "a": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "b": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 13919,
+     "area": 13113,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      518,
+      288,
+      678,
+      447
+     ],
+     "metres": 5.8,
+     "centre": [
+      540,
+      424
+     ],
+     "at": [
+      -3.69,
+      0.82,
+      -0.4
+     ],
+     "key": 2,
+     "crop": "desktop-bridge-causeway-f260-pair2.jpg"
+    },
+    {
+     "a": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "b": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 13910,
+     "area": 13254,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      572,
+      150,
+      623,
+      417
+     ],
+     "metres": 5.8,
+     "centre": [
+      584,
+      378
+     ],
+     "at": [
+      -3.17,
+      1.37,
+      -0.4
+     ],
+     "key": 3,
+     "crop": "desktop-bridge-causeway-f260-pair3.jpg"
+    },
+    {
+     "a": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "b": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 2052,
+     "area": 1690,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      717,
+      297,
+      728,
+      467
+     ],
+     "metres": 6.9,
+     "centre": [
+      723,
+      382
+     ],
+     "at": [
+      -1.38,
+      1.26,
+      -1.6
+     ],
+     "key": 1
+    },
+    {
+     "a": "zeta range",
+     "b": "sky",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 482,
+     "area": 303,
+     "crease": 39,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      0,
+      247,
+      6,
+      333
+     ],
+     "metres": 861.2,
+     "centre": [
+      4,
+      280
+     ],
+     "at": [
+      -1166.03,
+      127.38,
+      -801.1
+     ],
+     "key": 8
+    },
+    {
+     "a": "world / lamp pool",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 102,
+     "area": 19,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm"
+     ],
+     "box": [
+      932,
+      405,
+      964,
+      412
+     ],
+     "metres": 14,
+     "centre": [
+      951,
+      411
+     ],
+     "at": [
+      5.99,
+      -0.02,
+      -9
+     ],
+     "key": 4
+    },
+    {
+     "a": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "b": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 100,
+     "area": 46,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      635,
+      246,
+      659,
+      249
+     ],
+     "metres": 6.8,
+     "centre": [
+      638,
+      246
+     ],
+     "at": [
+      -2.58,
+      3.17,
+      -1.5
+     ],
+     "key": 9
+    }
+   ],
+   "image": "desktop-bridge-causeway-f260.jpg"
+  },
+  {
+   "sample": "bridge-causeway",
+   "size": "desktop",
+   "frame": 380,
+   "dist": 638.5149139689238,
+   "score": 1,
+   "total": 21587,
+   "area": 0,
+   "creases": 3282,
+   "W": 1280,
+   "H": 720,
+   "meshes": 318,
+   "pairs": [
+    {
+     "a": "world / river / quay walls",
+     "b": "world / river / quay lights",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 41,
+     "area": 0,
+     "crease": 90,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      869,
+      214,
+      1250,
+      246
+     ],
+     "metres": 584.2,
+     "centre": [
+      949,
+      225
+     ],
+     "at": [
+      -463.78,
+      33.96,
+      -421.1
+     ],
+     "key": 9,
+     "crop": "desktop-bridge-causeway-f380-pair1.jpg"
+    },
+    {
+     "a": "zeta range",
+     "b": "sky",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 21545,
+     "area": 19269,
+     "crease": 2877,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      659,
+      48,
+      1279,
+      246
+     ],
+     "metres": 861.2,
+     "centre": [
+      1143,
+      231
+     ],
+     "at": [
+      -609.91,
+      42.23,
+      -833.4
+     ],
+     "key": 10,
+     "crop": "desktop-bridge-causeway-f380-pair2.jpg"
+    }
+   ],
+   "image": "desktop-bridge-causeway-f380.jpg"
+  },
+  {
+   "sample": "bridge-causeway",
+   "size": "desktop",
+   "frame": 520,
+   "dist": 666.500942373527,
+   "score": 2,
+   "total": 10169,
+   "area": 0,
+   "creases": 1732,
+   "W": 1280,
+   "H": 720,
+   "meshes": 323,
+   "pairs": [
+    {
+     "a": "world / river / quay walls",
+     "b": "world / river / quay lights",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 27,
+     "area": 0,
+     "crease": 208,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      84,
+      288,
+      1236,
+      304
+     ],
+     "metres": 354.4,
+     "centre": [
+      1158,
+      303
+     ],
+     "at": [
+      257.09,
+      10.08,
+      -409.5
+     ],
+     "key": 13,
+     "crop": "desktop-bridge-causeway-f520-pair1.jpg"
+    },
+    {
+     "a": "zeta range",
+     "b": "sky",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 10139,
+     "area": 9162,
+     "crease": 1436,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      0,
+      178,
+      129,
+      299
+     ],
+     "metres": 861.2,
+     "centre": [
+      85,
+      272
+     ],
+     "at": [
+      -1021.69,
+      62.79,
+      -676
+     ],
+     "key": 15,
+     "crop": "desktop-bridge-causeway-f520-pair2.jpg"
+    }
+   ],
+   "image": "desktop-bridge-causeway-f520.jpg"
+  },
+  {
+   "sample": "bridge-truss",
+   "size": "desktop",
+   "frame": 120,
+   "dist": 555.7999999999892,
+   "score": 2,
+   "total": 16,
+   "area": 0,
+   "creases": 147,
+   "W": 1280,
+   "H": 720,
+   "meshes": 268,
+   "pairs": [
+    {
+     "a": "world / river / quay walls",
+     "b": "world / river / quay lights",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 13,
+     "area": 0,
+     "crease": 53,
+     "cams": [
+      "subpx"
+     ],
+     "box": [
+      273,
+      321,
+      287,
+      321
+     ],
+     "metres": 502.8,
+     "centre": [
+      279,
+      321
+     ],
+     "at": [
+      -346.82,
+      16.6,
+      -495.6
+     ],
+     "key": 17,
+     "crop": "desktop-bridge-truss-f120-pair1.jpg"
+    }
+   ],
+   "image": "desktop-bridge-truss-f120.jpg"
+  },
+  {
+   "sample": "bridge-truss",
+   "size": "desktop",
+   "frame": 260,
+   "dist": 621.5999999999934,
+   "score": 1,
+   "total": 30580,
+   "area": 0,
+   "creases": 183,
+   "W": 1280,
+   "H": 720,
+   "meshes": 284,
+   "pairs": [
+    {
+     "a": "world / river / quay walls",
+     "b": "world / river / quay lights",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 15,
+     "area": 0,
+     "crease": 115,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      60,
+      334,
+      991,
+      337
+     ],
+     "metres": 425.8,
+     "centre": [
+      962,
+      337
+     ],
+     "at": [
+      257.76,
+      14.16,
+      -434.3
+     ],
+     "key": 7,
+     "crop": "desktop-bridge-truss-f260-pair1.jpg"
+    },
+    {
+     "a": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "b": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 13919,
+     "area": 13113,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      518,
+      288,
+      678,
+      447
+     ],
+     "metres": 5.8,
+     "centre": [
+      540,
+      424
+     ],
+     "at": [
+      -3.69,
+      0.82,
+      -0.4
+     ],
+     "key": 2,
+     "crop": "desktop-bridge-truss-f260-pair2.jpg"
+    },
+    {
+     "a": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "b": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 13910,
+     "area": 13254,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      572,
+      150,
+      623,
+      417
+     ],
+     "metres": 5.8,
+     "centre": [
+      584,
+      378
+     ],
+     "at": [
+      -3.17,
+      1.37,
+      -0.4
+     ],
+     "key": 3,
+     "crop": "desktop-bridge-truss-f260-pair3.jpg"
+    },
+    {
+     "a": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "b": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 2052,
+     "area": 1690,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      717,
+      297,
+      728,
+      467
+     ],
+     "metres": 6.9,
+     "centre": [
+      723,
+      382
+     ],
+     "at": [
+      -1.38,
+      1.26,
+      -1.6
+     ],
+     "key": 1
+    },
+    {
+     "a": "zeta range",
+     "b": "sky",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 482,
+     "area": 303,
+     "crease": 39,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      0,
+      247,
+      6,
+      333
+     ],
+     "metres": 861.2,
+     "centre": [
+      4,
+      280
+     ],
+     "at": [
+      -1166.03,
+      127.38,
+      -801.1
+     ],
+     "key": 8
+    },
+    {
+     "a": "world / lamp pool",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 102,
+     "area": 19,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm"
+     ],
+     "box": [
+      932,
+      405,
+      964,
+      412
+     ],
+     "metres": 14,
+     "centre": [
+      951,
+      411
+     ],
+     "at": [
+      5.99,
+      -0.02,
+      -9
+     ],
+     "key": 4
+    },
+    {
+     "a": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "b": "bursts / (unnamed BufferGeometry, SpriteMaterial)",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 100,
+     "area": 46,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      635,
+      246,
+      659,
+      249
+     ],
+     "metres": 6.8,
+     "centre": [
+      638,
+      246
+     ],
+     "at": [
+      -2.58,
+      3.17,
+      -1.5
+     ],
+     "key": 9
+    }
+   ],
+   "image": "desktop-bridge-truss-f260.jpg"
+  },
+  {
+   "sample": "bridge-truss",
+   "size": "desktop",
+   "frame": 380,
+   "dist": 638.5149139689238,
+   "score": 1,
+   "total": 21587,
+   "area": 0,
+   "creases": 3282,
+   "W": 1280,
+   "H": 720,
+   "meshes": 318,
+   "pairs": [
+    {
+     "a": "world / river / quay walls",
+     "b": "world / river / quay lights",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 41,
+     "area": 0,
+     "crease": 90,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      869,
+      214,
+      1250,
+      246
+     ],
+     "metres": 584.2,
+     "centre": [
+      949,
+      225
+     ],
+     "at": [
+      -463.78,
+      33.96,
+      -421.1
+     ],
+     "key": 9,
+     "crop": "desktop-bridge-truss-f380-pair1.jpg"
+    },
+    {
+     "a": "zeta range",
+     "b": "sky",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 21545,
+     "area": 19269,
+     "crease": 2877,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      659,
+      48,
+      1279,
+      246
+     ],
+     "metres": 861.2,
+     "centre": [
+      1143,
+      231
+     ],
+     "at": [
+      -609.91,
+      42.23,
+      -833.4
+     ],
+     "key": 10,
+     "crop": "desktop-bridge-truss-f380-pair2.jpg"
+    }
+   ],
+   "image": "desktop-bridge-truss-f380.jpg"
+  },
+  {
+   "sample": "bridge-truss",
+   "size": "desktop",
+   "frame": 520,
+   "dist": 666.500942373527,
+   "score": 2,
+   "total": 10168,
+   "area": 0,
+   "creases": 1727,
+   "W": 1280,
+   "H": 720,
+   "meshes": 323,
+   "pairs": [
+    {
+     "a": "world / river / quay walls",
+     "b": "world / river / quay lights",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 27,
+     "area": 0,
+     "crease": 202,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      84,
+      288,
+      1236,
+      304
+     ],
+     "metres": 354.4,
+     "centre": [
+      1158,
+      303
+     ],
+     "at": [
+      257.09,
+      10.08,
+      -409.5
+     ],
+     "key": 13,
+     "crop": "desktop-bridge-truss-f520-pair1.jpg"
+    },
+    {
+     "a": "zeta range",
+     "b": "sky",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 10139,
+     "area": 9162,
+     "crease": 1436,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      0,
+      178,
+      129,
+      299
+     ],
+     "metres": 861.2,
+     "centre": [
+      85,
+      272
+     ],
+     "at": [
+      -1021.69,
+      62.79,
+      -676
+     ],
+     "key": 15,
+     "crop": "desktop-bridge-truss-f520-pair2.jpg"
+    }
+   ],
+   "image": "desktop-bridge-truss-f520.jpg"
+  },
+  {
+   "sample": "wall-2",
+   "size": "desktop",
+   "frame": 90,
+   "dist": 342.0666666666626,
+   "score": 2,
+   "total": 192,
+   "area": 0,
+   "creases": 661,
+   "W": 1280,
+   "H": 720,
+   "meshes": 419,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 104,
+     "area": 0,
+     "crease": 373,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      533,
+      2,
+      840,
+      289
+     ],
+     "metres": 213.9,
+     "centre": [
+      630,
+      251
+     ],
+     "at": [
+      -8.61,
+      36.28,
+      -210.2
+     ],
+     "key": 32,
+     "crop": "desktop-wall-2-f90-pair1.jpg"
+    },
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 16,
+     "area": 0,
+     "crease": 46,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      537,
+      81,
+      687,
+      203
+     ],
+     "metres": 471.8,
+     "centre": [
+      680,
+      203
+     ],
+     "at": [
+      28.79,
+      119.73,
+      -472.3
+     ],
+     "key": 35,
+     "crop": "desktop-wall-2-f90-pair2.jpg"
+    },
+    {
+     "a": "obstacles / (unnamed BufferGeometry, MeshStandardMaterial \"r=>{r.uniforms.uRust={value:e},r.uniform\")",
+     "b": "obstacles / (unnamed BufferGeometry, MeshStandardMaterial \"r=>{r.uniforms.uRust={value:e},r.uniform\")",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 4,
+     "area": 0,
+     "crease": 3,
+     "cams": [
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      664,
+      340,
+      665,
+      341
+     ],
+     "metres": 113.7,
+     "centre": [
+      665,
+      341
+     ],
+     "at": [
+      1.49,
+      1.17,
+      -108.4
+     ],
+     "key": 26,
+     "crop": "desktop-wall-2-f90-pair3.jpg"
+    },
+    {
+     "a": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "b": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 15,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      687,
+      345,
+      701,
+      345
+     ],
+     "metres": 103.9,
+     "centre": [
+      696,
+      345
+     ],
+     "at": [
+      7.14,
+      0.49,
+      -98.6
+     ],
+     "key": 11
+    },
+    {
+     "a": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "b": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 15,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      667,
+      345,
+      682,
+      346
+     ],
+     "metres": 103.9,
+     "centre": [
+      676,
+      345
+     ],
+     "at": [
+      3.24,
+      0.49,
+      -98.6
+     ],
+     "key": 46
+    },
+    {
+     "a": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "b": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 12,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      656,
+      345,
+      681,
+      345
+     ],
+     "metres": 104,
+     "centre": [
+      656,
+      345
+     ],
+     "at": [
+      -0.65,
+      0.49,
+      -98.6
+     ],
+     "key": 9
+    },
+    {
+     "a": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "b": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 12,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      690,
+      345,
+      713,
+      345
+     ],
+     "metres": 103.9,
+     "centre": [
+      711,
+      345
+     ],
+     "at": [
+      10.05,
+      0.49,
+      -98.6
+     ],
+     "key": 12
+    },
+    {
+     "a": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "b": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 6,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base"
+     ],
+     "box": [
+      652,
+      345,
+      668,
+      345
+     ],
+     "metres": 104,
+     "centre": [
+      661,
+      345
+     ],
+     "at": [
+      0.32,
+      0.49,
+      -98.6
+     ],
+     "key": 6
+    },
+    {
+     "a": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "b": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 6,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      649,
+      345,
+      654,
+      345
+     ],
+     "metres": 104,
+     "centre": [
+      652,
+      345
+     ],
+     "at": [
+      -1.43,
+      0.48,
+      -98.6
+     ],
+     "key": 44
+    },
+    {
+     "a": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "b": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 5,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base"
+     ],
+     "box": [
+      655,
+      345,
+      671,
+      345
+     ],
+     "metres": 103.9,
+     "centre": [
+      669,
+      345
+     ],
+     "at": [
+      1.88,
+      0.49,
+      -98.6
+     ],
+     "key": 7
+    },
+    {
+     "a": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "b": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 4,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      683,
+      345,
+      686,
+      345
+     ],
+     "metres": 103.9,
+     "centre": [
+      685,
+      345
+     ],
+     "at": [
+      5,
+      0.49,
+      -98.6
+     ],
+     "key": 10
+    }
+   ],
+   "image": "desktop-wall-2-f90.jpg"
+  },
+  {
+   "sample": "wall-2",
+   "size": "desktop",
+   "frame": 170,
+   "dist": 378.9333333333272,
+   "score": 2,
+   "total": 257,
+   "area": 0,
+   "creases": 621,
+   "W": 1280,
+   "H": 720,
+   "meshes": 465,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 48,
+     "area": 0,
+     "crease": 180,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      468,
+      29,
+      925,
+      192
+     ],
+     "metres": 72.6,
+     "centre": [
+      920,
+      46
+     ],
+     "at": [
+      34.49,
+      41.74,
+      -69.3
+     ],
+     "key": 31,
+     "crop": "desktop-wall-2-f170-pair1.jpg"
+    },
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 33,
+     "area": 0,
+     "crease": 151,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      608,
+      28,
+      663,
+      177
+     ],
+     "metres": 434.7,
+     "centre": [
+      630,
+      28
+     ],
+     "at": [
+      -14.76,
+      253.48,
+      -440.3
+     ],
+     "key": 33,
+     "crop": "desktop-wall-2-f170-pair2.jpg"
+    },
+    {
+     "a": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "b": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 89,
+     "area": 4,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      689,
+      351,
+      732,
+      353
+     ],
+     "metres": 69.3,
+     "centre": [
+      704,
+      351
+     ],
+     "at": [
+      4.75,
+      0.38,
+      -63.9
+     ],
+     "key": 10,
+     "crop": "desktop-wall-2-f170-pair3.jpg"
+    },
+    {
+     "a": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "b": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 29,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      687,
+      351,
+      707,
+      352
+     ],
+     "metres": 73.3,
+     "centre": [
+      691,
+      352
+     ],
+     "at": [
+      3.41,
+      0.13,
+      -67.9
+     ],
+     "key": 11
+    },
+    {
+     "a": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "b": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 24,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm"
+     ],
+     "box": [
+      667,
+      351,
+      684,
+      352
+     ],
+     "metres": 69.3,
+     "centre": [
+      674,
+      351
+     ],
+     "at": [
+      0.85,
+      0.38,
+      -64
+     ],
+     "key": 8
+    },
+    {
+     "a": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "b": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 16,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm"
+     ],
+     "box": [
+      651,
+      351,
+      665,
+      352
+     ],
+     "metres": 69.3,
+     "centre": [
+      658,
+      351
+     ],
+     "at": [
+      -1.22,
+      0.37,
+      -64
+     ],
+     "key": 6
+    },
+    {
+     "a": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "b": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 13,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm"
+     ],
+     "box": [
+      681,
+      351,
+      688,
+      352
+     ],
+     "metres": 73.3,
+     "centre": [
+      682,
+      351
+     ],
+     "at": [
+      2.17,
+      0.27,
+      -67.9
+     ],
+     "key": 9
+    },
+    {
+     "a": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "b": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 13,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      649,
+      351,
+      667,
+      352
+     ],
+     "metres": 73.3,
+     "centre": [
+      650,
+      351
+     ],
+     "at": [
+      -2.22,
+      0.27,
+      -67.9
+     ],
+     "key": 13
+    },
+    {
+     "a": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "b": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 12,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm"
+     ],
+     "box": [
+      660,
+      351,
+      667,
+      352
+     ],
+     "metres": 73.3,
+     "centre": [
+      661,
+      352
+     ],
+     "at": [
+      -0.71,
+      0.13,
+      -67.9
+     ],
+     "key": 7
+    },
+    {
+     "a": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "b": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 8,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm"
+     ],
+     "box": [
+      651,
+      352,
+      672,
+      352
+     ],
+     "metres": 69.3,
+     "centre": [
+      668,
+      352
+     ],
+     "at": [
+      0.08,
+      0.25,
+      -63.9
+     ],
+     "key": 5
+    }
+   ],
+   "image": "desktop-wall-2-f170.jpg"
+  },
+  {
+   "sample": "wall-mixed",
+   "size": "desktop",
+   "frame": 90,
+   "dist": 342.0666666666626,
+   "score": 2,
+   "total": 138,
+   "area": 0,
+   "creases": 602,
+   "W": 1280,
+   "H": 720,
+   "meshes": 380,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 104,
+     "area": 0,
+     "crease": 373,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      533,
+      2,
+      840,
+      289
+     ],
+     "metres": 213.9,
+     "centre": [
+      630,
+      251
+     ],
+     "at": [
+      -8.61,
+      36.28,
+      -210.2
+     ],
+     "key": 13,
+     "crop": "desktop-wall-mixed-f90-pair1.jpg"
+    },
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 16,
+     "area": 0,
+     "crease": 46,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      537,
+      81,
+      687,
+      203
+     ],
+     "metres": 471.8,
+     "centre": [
+      680,
+      203
+     ],
+     "at": [
+      28.79,
+      119.73,
+      -472.3
+     ],
+     "key": 16,
+     "crop": "desktop-wall-mixed-f90-pair2.jpg"
+    },
+    {
+     "a": "obstacles / (unnamed BufferGeometry, SpriteMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "b": "obstacles / (unnamed BufferGeometry, SpriteMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 10,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      651,
+      340,
+      652,
+      344
+     ],
+     "metres": 113.8,
+     "centre": [
+      651,
+      340
+     ],
+     "at": [
+      -1.49,
+      1.39,
+      -108.5
+     ],
+     "key": 3,
+     "crop": "desktop-wall-mixed-f90-pair3.jpg"
+    }
+   ],
+   "image": "desktop-wall-mixed-f90.jpg"
+  },
+  {
+   "sample": "wall-mixed",
+   "size": "desktop",
+   "frame": 170,
+   "dist": 378.9333333333272,
+   "score": 2,
+   "total": 108,
+   "area": 1,
+   "creases": 593,
+   "W": 1280,
+   "H": 720,
+   "meshes": 388,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 55,
+     "area": 1,
+     "crease": 185,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      468,
+      29,
+      925,
+      270
+     ],
+     "metres": 72.6,
+     "centre": [
+      601,
+      64
+     ],
+     "at": [
+      -8.91,
+      39.3,
+      -68.8
+     ],
+     "key": 10,
+     "crop": "desktop-wall-mixed-f170-pair1.jpg"
+    },
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 33,
+     "area": 0,
+     "crease": 151,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      608,
+      28,
+      663,
+      177
+     ],
+     "metres": 434.7,
+     "centre": [
+      630,
+      28
+     ],
+     "at": [
+      -14.76,
+      253.48,
+      -440.3
+     ],
+     "key": 15,
+     "crop": "desktop-wall-mixed-f170-pair2.jpg"
+    },
+    {
+     "a": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "b": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 9,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "subpx"
+     ],
+     "box": [
+      601,
+      420,
+      605,
+      421
+     ],
+     "metres": 13.6,
+     "centre": [
+      605,
+      421
+     ],
+     "at": [
+      -4,
+      0.07,
+      -8.1
+     ],
+     "key": 30,
+     "crop": "desktop-wall-mixed-f170-pair3.jpg"
+    },
+    {
+     "a": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "b": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 7,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm"
+     ],
+     "box": [
+      647,
+      352,
+      660,
+      352
+     ],
+     "metres": 69.3,
+     "centre": [
+      654,
+      352
+     ],
+     "at": [
+      -1.74,
+      0.25,
+      -63.9
+     ],
+     "key": 5
+    }
+   ],
+   "image": "desktop-wall-mixed-f170.jpg"
+  },
+  {
+   "sample": "ramp",
+   "size": "desktop",
+   "frame": 60,
+   "dist": 328.0666666666634,
+   "score": 2,
+   "total": 93,
+   "area": 1,
+   "creases": 475,
+   "W": 1280,
+   "H": 720,
+   "meshes": 346,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 75,
+     "area": 1,
+     "crease": 209,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      552,
+      6,
+      824,
+      295
+     ],
+     "metres": 238.8,
+     "centre": [
+      637,
+      175
+     ],
+     "at": [
+      -6.12,
+      74.11,
+      -236.8
+     ],
+     "key": 5,
+     "crop": "desktop-ramp-f60-pair1.jpg"
+    },
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 8,
+     "area": 0,
+     "crease": 36,
+     "cams": [
+      "base",
+      "subpx"
+     ],
+     "box": [
+      549,
+      51,
+      692,
+      190
+     ],
+     "metres": 418.9,
+     "centre": [
+      678,
+      190
+     ],
+     "at": [
+      23.7,
+      116.54,
+      -419.2
+     ],
+     "key": 16,
+     "crop": "desktop-ramp-f60-pair2.jpg"
+    },
+    {
+     "a": "obstacles / (unnamed BufferGeometry, MeshStandardMaterial \"r=>{r.uniforms.uRust={value:e},r.uniform\")",
+     "b": "obstacles / (unnamed BufferGeometry, MeshBasicMaterial \"e=>{e.uniforms.uBlinkA=this.blink.a,e.un\")",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 4,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      626,
+      348,
+      627,
+      350
+     ],
+     "metres": 67.8,
+     "centre": [
+      627,
+      348
+     ],
+     "at": [
+      -5.14,
+      0.68,
+      -62.4
+     ],
+     "key": 4,
+     "crop": "desktop-ramp-f60-pair3.jpg"
+    }
+   ],
+   "image": "desktop-ramp-f60.jpg"
+  },
+  {
+   "sample": "ramp",
+   "size": "desktop",
+   "frame": 150,
+   "dist": 369.5999999999944,
+   "score": 2,
+   "total": 248,
+   "area": 0,
+   "creases": 475,
+   "W": 1280,
+   "H": 720,
+   "meshes": 392,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 178,
+     "area": 0,
+     "crease": 212,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      489,
+      0,
+      895,
+      281
+     ],
+     "metres": 184.3,
+     "centre": [
+      599,
+      60
+     ],
+     "at": [
+      -18.62,
+      97.65,
+      -183.1
+     ],
+     "key": 7,
+     "crop": "desktop-ramp-f150-pair1.jpg"
+    },
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 64,
+     "area": 0,
+     "crease": 110,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      648,
+      23,
+      670,
+      195
+     ],
+     "metres": 443.5,
+     "centre": [
+      660,
+      61
+     ],
+     "at": [
+      10.1,
+      230.98,
+      -448.5
+     ],
+     "key": 12,
+     "crop": "desktop-ramp-f150-pair2.jpg"
+    },
+    {
+     "a": "obstacles / (unnamed PlaneGeometry, MeshBasicMaterial \"function(e){FC(e,this)}|nearFade+\")",
+     "b": "world / edge wash left",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 4,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "mm"
+     ],
+     "box": [
+      647,
+      343,
+      650,
+      343
+     ],
+     "metres": 128.1,
+     "centre": [
+      649,
+      343
+     ],
+     "at": [
+      -1.83,
+      0.68,
+      -122.8
+     ],
+     "key": 23,
+     "crop": "desktop-ramp-f150-pair3.jpg"
+    }
+   ],
+   "image": "desktop-ramp-f150.jpg"
+  },
+  {
+   "sample": "ramp",
+   "size": "desktop",
+   "frame": 210,
+   "dist": 397.5999999999928,
+   "score": 2,
+   "total": 59,
+   "area": 0,
+   "creases": 481,
+   "W": 1280,
+   "H": 720,
+   "meshes": 391,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 42,
+     "area": 0,
+     "crease": 135,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      410,
+      14,
+      791,
+      259
+     ],
+     "metres": 163.8,
+     "centre": [
+      583,
+      14
+     ],
+     "at": [
+      -22.02,
+      101.42,
+      -162.5
+     ],
+     "key": 8,
+     "crop": "desktop-ramp-f210-pair1.jpg"
+    },
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 13,
+     "area": 0,
+     "crease": 139,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      615,
+      8,
+      648,
+      188
+     ],
+     "metres": 417,
+     "centre": [
+      615,
+      8
+     ],
+     "at": [
+      -26.41,
+      259.46,
+      -422.4
+     ],
+     "key": 12,
+     "crop": "desktop-ramp-f210-pair2.jpg"
+    }
+   ],
+   "image": "desktop-ramp-f210.jpg"
+  },
+  {
+   "sample": "big-machines",
+   "size": "desktop",
+   "frame": 2094,
+   "dist": 2755.7365919973618,
+   "score": 225,
+   "total": 128,
+   "area": 0,
+   "creases": 726,
+   "W": 1280,
+   "H": 720,
+   "meshes": 678,
+   "pairs": [
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 91,
+     "area": 0,
+     "crease": 131,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      504,
+      1,
+      542,
+      109
+     ],
+     "metres": 261.3,
+     "centre": [
+      539,
+      3
+     ],
+     "at": [
+      -67.64,
+      206.47,
+      -279.6
+     ],
+     "key": 15,
+     "crop": "desktop-big-machines-f2094-pair1.jpg"
+    },
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 34,
+     "area": 0,
+     "crease": 174,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      539,
+      62,
+      786,
+      245
+     ],
+     "metres": 191.3,
+     "centre": [
+      582,
+      176
+     ],
+     "at": [
+      -29.24,
+      69.47,
+      -193.7
+     ],
+     "key": 8,
+     "crop": "desktop-big-machines-f2094-pair2.jpg"
+    }
+   ],
+   "image": "desktop-big-machines-f2094.jpg"
+  },
+  {
+   "sample": "big-machines",
+   "size": "desktop",
+   "frame": 2119,
+   "dist": 2779.119555870096,
+   "score": 225,
+   "total": 2665,
+   "area": 1,
+   "creases": 376,
+   "W": 1280,
+   "H": 720,
+   "meshes": 674,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 40,
+     "area": 1,
+     "crease": 56,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      493,
+      36,
+      834,
+      238
+     ],
+     "metres": 87.2,
+     "centre": [
+      830,
+      203
+     ],
+     "at": [
+      40.28,
+      27.61,
+      -84.3
+     ],
+     "key": 14,
+     "crop": "desktop-big-machines-f2119-pair1.jpg"
+    },
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 16,
+     "area": 0,
+     "crease": 61,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      494,
+      6,
+      523,
+      112
+     ],
+     "metres": 237.8,
+     "centre": [
+      494,
+      9
+     ],
+     "at": [
+      -88.46,
+      184.59,
+      -253.7
+     ],
+     "key": 18,
+     "crop": "desktop-big-machines-f2119-pair2.jpg"
+    },
+    {
+     "a": "glow under a bike",
+     "b": "glow under a bike",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 2607,
+     "area": 1829,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      625,
+      493,
+      655,
+      620
+     ],
+     "metres": 5.5,
+     "centre": [
+      634,
+      546
+     ],
+     "at": [
+      -1.56,
+      0.18,
+      1
+     ],
+     "key": 1,
+     "crop": "desktop-big-machines-f2119-pair3.jpg"
+    }
+   ],
+   "image": "desktop-big-machines-f2119.jpg"
+  },
+  {
+   "sample": "two-lane",
+   "size": "desktop",
+   "missing": "twoLane"
+  },
+  {
+   "sample": "fast-1000",
+   "size": "desktop",
+   "frame": 200,
+   "dist": 1051.8004029788517,
+   "score": 25,
+   "total": 128,
+   "area": 0,
+   "creases": 266,
+   "W": 1280,
+   "H": 720,
+   "meshes": 438,
+   "pairs": [
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 32,
+     "area": 0,
+     "crease": 25,
+     "cams": [
+      "base",
+      "mm"
+     ],
+     "box": [
+      180,
+      119,
+      535,
+      240
+     ],
+     "metres": 23,
+     "centre": [
+      183,
+      126
+     ],
+     "at": [
+      -25.02,
+      12.77,
+      -18.6
+     ],
+     "key": 8,
+     "crop": "desktop-fast-1000-f200-pair1.jpg"
+    },
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 13,
+     "area": 0,
+     "crease": 30,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      636,
+      66,
+      658,
+      86
+     ],
+     "metres": 400.7,
+     "centre": [
+      636,
+      75
+     ],
+     "at": [
+      1.5,
+      230.64,
+      -404.4
+     ],
+     "key": 20,
+     "crop": "desktop-fast-1000-f200-pair2.jpg"
+    },
+    {
+     "a": "world / lamp pool",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 76,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      548,
+      364,
+      644,
+      373
+     ],
+     "metres": 34,
+     "centre": [
+      631,
+      365
+     ],
+     "at": [
+      -3.09,
+      0.38,
+      -28.8
+     ],
+     "key": 5,
+     "crop": "desktop-fast-1000-f200-pair3.jpg"
+    }
+   ],
+   "image": "desktop-fast-1000-f200.jpg"
+  },
+  {
+   "sample": "fast-1000",
+   "size": "desktop",
+   "frame": 400,
+   "dist": 1195.6169057391646,
+   "score": 25,
+   "total": 51,
+   "area": 0,
+   "creases": 176,
+   "W": 1280,
+   "H": 720,
+   "meshes": 505,
+   "pairs": [
+    {
+     "a": "world / city / near towers (ribbon)",
+     "b": "world / city / near towers (fins)",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 17,
+     "area": 0,
+     "crease": 65,
+     "cams": [
+      "base",
+      "subpx"
+     ],
+     "box": [
+      631,
+      187,
+      645,
+      203
+     ],
+     "metres": 347.5,
+     "centre": [
+      644,
+      203
+     ],
+     "at": [
+      6.53,
+      103.9,
+      -345.2
+     ],
+     "key": 16,
+     "crop": "desktop-fast-1000-f400-pair1.jpg"
+    },
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 4,
+     "area": 0,
+     "crease": 2,
+     "cams": [
+      "base",
+      "subpx"
+     ],
+     "box": [
+      676,
+      345,
+      680,
+      358
+     ],
+     "metres": 469.7,
+     "centre": [
+      676,
+      348
+     ],
+     "at": [
+      40.15,
+      2.45,
+      -464.6
+     ],
+     "key": 9,
+     "crop": "desktop-fast-1000-f400-pair2.jpg"
+    },
+    {
+     "a": "world / city / near towers (ribbon)",
+     "b": "world / city / near towers (ribbon)",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 4,
+     "area": 0,
+     "crease": 17,
+     "cams": [
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      628,
+      218,
+      629,
+      220
+     ],
+     "metres": 376.5,
+     "centre": [
+      628,
+      219
+     ],
+     "at": [
+      -4.83,
+      100.28,
+      -374.4
+     ],
+     "key": 15,
+     "crop": "desktop-fast-1000-f400-pair3.jpg"
+    },
+    {
+     "a": "world / lamp pool",
+     "b": "world / lamp pool",
+     "blended": true,
+     "bothBlended": true,
+     "self": false,
+     "pixels": 25,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      599,
+      374,
+      631,
+      379
+     ],
+     "metres": 31.2,
+     "centre": [
+      604,
+      374
+     ],
+     "at": [
+      -4.67,
+      0.09,
+      -26.7
+     ],
+     "key": 8
+    }
+   ],
+   "image": "desktop-fast-1000-f400.jpg"
+  },
+  {
+   "sample": "pause",
+   "size": "desktop",
+   "frame": 120,
+   "dist": 655.6666666666623,
+   "score": 2,
+   "total": 0,
+   "area": 0,
+   "creases": 0,
+   "W": 1280,
+   "H": 720,
+   "meshes": 51,
+   "pairs": [],
+   "image": "desktop-pause-f120.jpg"
+  },
+  {
+   "sample": "ed-40455",
+   "size": "desktop",
+   "frame": 470,
+   "dist": 5844.968658528106,
+   "score": 8,
+   "total": 107,
+   "area": 0,
+   "creases": 355,
+   "W": 1280,
+   "H": 720,
+   "meshes": 743,
+   "pairs": [
+    {
+     "a": "world / city / mid solid",
+     "b": "world / city / mid solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 81,
+     "area": 0,
+     "crease": 100,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      640,
+      66,
+      674,
+      202
+     ],
+     "metres": 407.6,
+     "centre": [
+      663,
+      81
+     ],
+     "at": [
+      10.45,
+      227.26,
+      -404.8
+     ],
+     "key": 21,
+     "crop": "desktop-ed-40455-f470-pair1.jpg"
+    },
+    {
+     "a": "world / road (yours)",
+     "b": "world / deck structure",
+     "blended": false,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 12,
+     "area": 0,
+     "crease": 1,
+     "cams": [
+      "base"
+     ],
+     "box": [
+      548,
+      410,
+      557,
+      423
+     ],
+     "metres": 14.7,
+     "centre": [
+      557,
+      416
+     ],
+     "at": [
+      -1.81,
+      0.3,
+      -6.8
+     ],
+     "key": 6,
+     "crop": "desktop-ed-40455-f470-pair2.jpg"
+    },
+    {
+     "a": "world / city / near solid",
+     "b": "world / city / near solid",
+     "blended": false,
+     "bothBlended": false,
+     "self": true,
+     "pixels": 8,
+     "area": 0,
+     "crease": 32,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      538,
+      142,
+      818,
+      304
+     ],
+     "metres": 122,
+     "centre": [
+      697,
+      147
+     ],
+     "at": [
+      12.72,
+      53.49,
+      -115.3
+     ],
+     "key": 11,
+     "crop": "desktop-ed-40455-f470-pair3.jpg"
+    },
+    {
+     "a": "headlight pool",
+     "b": "world / road (yours)",
+     "blended": true,
+     "bothBlended": false,
+     "self": false,
+     "pixels": 4,
+     "area": 0,
+     "crease": 0,
+     "cams": [
+      "base",
+      "mm",
+      "subpx"
+     ],
+     "box": [
+      497,
+      464,
+      575,
+      467
+     ],
+     "metres": 9.5,
+     "centre": [
+      525,
+      465
+     ],
+     "at": [
+      -1.55,
+      0.06,
+      -1.7
+     ],
+     "key": 3
+    }
+   ],
+   "image": "desktop-ed-40455-f470.jpg"
+  }
+ ]
+}
