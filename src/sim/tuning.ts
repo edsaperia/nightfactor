@@ -160,13 +160,23 @@ export const tuning = {
    * Obstacle variety (Ed, 2026-12-06). `sizeClasses`: each prime belongs to a size class that sets its
    * hit-box (2 to 11 as before, cars from 17, vans 23 to 31, large 37 to 61, huge from 67; see
    * src/sim/sizeClasses.ts). `twoLane`: two neighbouring blocked lanes of a row, of one class, become
-   * one piece `twoLaneChance` of the time (each column keeps its own prime). `mixedWalls`: about
+   * one piece `twoLaneChance` of the time (each column keeps its own prime); on the log scale of levels (the
+   * default) the chance follows the number instead, `twoLaneByNumber` (see `twoLaneChanceAt`). `mixedWalls`: about
    * `mixedWallShare` of smash walls are big pieces round a gate of one or two lanes that carries the
    * wall's prime, the big lanes carrying ordinary primes. All three off: a seeded run is exactly as before.
    */
   sizeClasses: true,
   twoLane: true,
   twoLaneChance: 0.35,
+  /**
+   * Two-lane pieces on the log scale (Ed, 2026-12-07, question 478: "raise their chance so two-lane pieces come
+   * about as often as before"). Same-class neighbours are rarer on the log scale than by place among the primes
+   * (which paired spire with spire), so the chance is raised to bring the rate per minute back to the old one:
+   * [number, chance] points, eased between on a log scale of the number, held beyond both ends. From about 1,000
+   * to 10,000 even every same-class pair joined falls short of the old rate (about 75%, 70% and 87% of it at 1,000,
+   * 3,000 and 10,000).
+   */
+  twoLaneByNumber: [[20, 0.35], [100, 0.6], [300, 0.55], [1000, 1], [30000, 1], [1e5, 0.9], [1e6, 0.7], [1e7, 0.7], [1e8, 0.58], [1e9, 0.5]] as [number, number][],
   mixedWalls: true,
   mixedWallShare: 0.25,
   /**

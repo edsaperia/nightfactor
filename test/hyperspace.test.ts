@@ -408,7 +408,10 @@ describe('switched off', () => {
     // (Ed, 2026-12-07, the default) the rows' primes differ: GOLDEN_LOG, recorded then.
     const OFF_IDX = { ...OFF, levelScale: 'index' as const };
     expect([fingerprint(1, BILLION, OFF_IDX), fingerprint(3, 4500000000001335, OFF_IDX)]).toEqual(GOLDEN_MAIN);
-    expect([fingerprint(1, BILLION, OFF), fingerprint(3, 4500000000001335, OFF)]).toEqual(GOLDEN_LOG);
+    // GOLDEN_LOG with two-lane pieces at the flat 35% they had then; by the number (question 478) GOLDEN_TWO_LANE.
+    const FLAT = { ...OFF, twoLaneByNumber: [] as [number, number][] };
+    expect([fingerprint(1, BILLION, FLAT), fingerprint(3, 4500000000001335, FLAT)]).toEqual(GOLDEN_LOG);
+    expect([fingerprint(1, BILLION, OFF), fingerprint(3, 4500000000001335, OFF)]).toEqual(GOLDEN_TWO_LANE);
     const s = createState(1, { ...OFF, startScore: BILLION });
     ride(s, 600, OFF);
     expect(s.hyperspace).toEqual([]);
@@ -423,3 +426,4 @@ const GOLDEN_MAIN = ['205:3382182724:17670.432', '170:3600033874:28615.446']; //
 
 /** On the log scale (2026-12-07, the default): a billion's rows carry small and middling primes as well as spires. */
 const GOLDEN_LOG = ['148:2671908256:17670.432', '169:3685287242:28615.446'];
+const GOLDEN_TWO_LANE = ['148:2759726199:17670.432', '169:352842333:28615.446'];

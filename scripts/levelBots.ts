@@ -281,3 +281,34 @@ export function report(minutes: number, seeds: number[]): string {
   }
   return out.join('\n');
 }
+
+/** Per minute with the number held at `score`: smash walls, mixed walls, two-lane pieces and three-lane titans placed. */
+export function pieces(score: number, t: Tuning, seconds = 600, seed = 1): { walls: number; mixed: number; twoLane: number; threeLane: number } {
+  const s = createState(seed, { ...t, startScore: score });
+  const seen = new Set<number>();
+  const walls = new Set<number>();
+  let mixed = 0;
+  let twoLane = 0;
+  let threeLane = 0;
+  for (let i = 0; i < seconds / STEP; i++) {
+    s.alive = true;
+    if (s.score !== score) {
+      s.score = score;
+      s.factors = factorise(score);
+    }
+    step(s, i % 97 === 0 ? [{ type: 'lane', dir: i % 2 ? 1 : -1 }] : [], t);
+    for (const w of s.walls) {
+      if (walls.has(w.id)) continue;
+      walls.add(w.id);
+      if (w.gate) mixed++;
+    }
+    for (const o of s.obstacles) {
+      if (seen.has(o.id)) continue;
+      seen.add(o.id);
+      if (o.pair !== undefined && o.pairLane! > o.lane) twoLane++;
+      if (o.trio && o.trio[1] === o.id) threeLane++;
+    }
+  }
+  const per = seconds / 60;
+  return { walls: walls.size / per, mixed: mixed / per, twoLane: twoLane / per, threeLane: threeLane / per };
+}

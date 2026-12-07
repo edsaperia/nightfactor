@@ -1857,8 +1857,32 @@ export function hash3(a: number, b: number, c: number): number {
 }
 
 /**
+ * The chance that two same-class neighbours become one piece with the number at `n`: `twoLaneChance` picking by
+ * place among the primes ('index'); on the log scale (the default) `twoLaneByNumber`, eased between its points on
+ * a log scale of the number, held beyond its ends, never above 1 (Ed, 2026-12-07, question 478: two-lane pieces
+ * about as often as before the log scale).
+ */
+export function twoLaneChanceAt(n: number, t: Tuning): number {
+  const pts = t.twoLaneByNumber;
+  if (t.levelScale === 'index' || !pts?.length) return t.twoLaneChance;
+  const x = Math.log(Math.max(1, n));
+  let c = pts[pts.length - 1][1];
+  if (x <= Math.log(pts[0][0])) c = pts[0][1];
+  else
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const a = Math.log(pts[i][0]);
+      const b = Math.log(pts[i + 1][0]);
+      if (x <= b) {
+        c = pts[i][1] + ((x - a) / (b - a)) * (pts[i + 1][1] - pts[i][1]);
+        break;
+      }
+    }
+  return Math.min(1, Math.max(0, c));
+}
+
+/**
  * Two-lane pieces (Ed, 2026-12-06): two neighbouring blocked lanes of a row whose things are of the same
- * size class (neither an enemy rider) become one piece `twoLaneChance` of the time, decided by hash so
+ * size class (neither an enemy rider) become one piece `twoLaneChanceAt` the number of the time, decided by hash so
  * no random number is drawn. Each column keeps its own prime and its own judging; the second column is
  * moved level with the first. Never across a fork's split (each branch's lanes pair only among
  * themselves, and nothing pairs across the split near the fork), nor where the road's lanes change
@@ -1884,7 +1908,7 @@ function pairUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
     }
     if (!steady) continue;
     if (nearRamp(s, t, b.lane, a.d, 0) || nearRamp(s, t, a.lane, a.d, 0)) continue;
-    if (hash3(s.seed, a.row, a.lane) % 1000 >= t.twoLaneChance * 1000) continue;
+    if (hash3(s.seed, a.row, a.lane) % 1000 >= twoLaneChanceAt(s.score, t) * 1000) continue;
     // A big machine's two lanes are one machine of its class (67 to 97: always a machine, never the ladder's
     // tower); each keeps its own prime. Its whole length stays out of ramps' stretches and the clear road.
     if (machine) {
