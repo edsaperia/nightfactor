@@ -504,6 +504,16 @@ export class Hyperspace {
     this.group.visible = false;
   }
 
+  /**
+   * Whether the music should be in hyperspace now: from the moment the city starts to sink ahead (THIN_IN before the
+   * start) until the bikes have ridden back out past the end, or, after a wipeout, the moment of the crash.
+   */
+  musicOn(dist: number): boolean {
+    const cur = this.current;
+    if (!cur || cur.wipe) return false;
+    return dist >= cur.from - THIN_IN && dist < cur.to;
+  }
+
   /** t on the strip d metres along (from the current stretch's start) */
   tAt(d: number): number {
     return T0 + (d - (this.current?.from ?? d)) / METRES_PER_T;
