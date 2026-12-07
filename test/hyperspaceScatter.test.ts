@@ -166,7 +166,7 @@ describe('scattered, not in rows', () => {
 });
 
 describe('poles are seen coming (Ed, 2026-12-07: "hyperspace poles on the strip aren\'t drawn far enough away")', () => {
-  for (const { label, score } of CASES.filter((c, i) => i !== 1)) {
+  for (const { label, score } of CASES.filter((_, i) => i !== 1)) {
     it(`no pole first appears nearer than spawnAhead at ${label}, and none placed is dropped before the bikes reach it`, () => {
       for (const seed of [1, 2, 3]) {
         const t = { ...tuning, forks: false };
