@@ -204,6 +204,12 @@ async function main() {
           window.__bench.sync = () => {};
           const bb = window.battlebike;
           if (bb && bb.view && !(window.nfLoad && window.nfLoad.showing())) return true;
+          // (the warm-up can step the game a while: nothing is hit before the scene starts)
+          const s = bb && bb.state;
+          if (s) {
+            const lanes = s.factors.flatMap((_, k) => [s.leadX + s.facing * k, s.lead + s.facing * k]);
+            s.obstacles = s.obstacles.filter((o) => o.d - s.dist > 12 || o.d - s.dist < -3 || !lanes.some((l) => Math.abs(l - o.lane) < 1.6));
+          }
           window.__bench.step(1);
           return false;
         });
