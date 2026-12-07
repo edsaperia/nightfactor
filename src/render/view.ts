@@ -11,7 +11,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { FlarePass, makeLensPass } from './lens';
 import { APPROACH_TIME } from '../approach';
-import { roadView, speedFeel, STEP, type AuxRoad, type Obstacle, type RoadSegment, type SimEvent, type SimState, type Strip } from '../sim/sim';
+import { roadView, speedFeel, STEP, type AuxRoad, type Obstacle, type RoadSegment, type SimEvent, type SimState, type Stretch } from '../sim/sim';
 import { Wrecks } from './wrecks';
 import type { Tuning } from '../sim/tuning';
 import { bikeDetail, generateBike, makeBikeEnvironment, setBikeEnvironment, type Bike, type RiderPose } from './bike';
@@ -23,7 +23,7 @@ import { chooseTrick, isLoneJump, JUMP, jumpArc, landingBounce, trickFrame, tric
 import { Walls } from './walls';
 import { RunUps } from './runup';
 import { bend, BEND_START, installBend, nearFade, sinkIntoVoid, twistAxisX, twistCam, twistOn, updateBend, voidCam, voidFade, voidZone } from './bend';
-import { CriticalStrip, THIN_IN, THIN_OUT } from './strip';
+import { Hyperspace, THIN_IN, THIN_OUT } from './hyperspace';
 import { makeLabel } from './labels';
 import { Trail } from './trail';
 import { LEVEL_HEIGHT, makeGlowTexture, makeGroundGlow, NO_REFLECT, roadElevation, sideRoadElevation, World } from './world';
@@ -87,7 +87,7 @@ export const look = {
    */
   uneven: 1,
   /**
-   * How much obstacles stand out: edge strips, chevrons and a rim in the palette's hazard colour,
+   * How much obstacles stand out: edge hyperspace, chevrons and a rim in the palette's hazard colour,
    * brighter bodies, and drawn taller and a little wider (the rules' sizes do not change).
    * 0 = the look before it.
    */
@@ -541,8 +541,8 @@ export class View {
   private dropPlanner = new DropPlanner();
   private riverPlanner = new RiverPlanner();
   private crossings: readonly Crossing[] = NO_CROSSINGS;
-  /** the critical strip, drawn (strip.ts) */
-  readonly strip = new CriticalStrip();
+  /** the critical strip, drawn (hyperspace.ts) */
+  readonly hyperspace = new Hyperspace();
   private voidMarked = 0;
   private readonly spaceTint = new THREE.Color();
   private readonly noPoles = (o: Obstacle) => o.kind !== 'pole';
@@ -710,7 +710,7 @@ export class View {
     this.scene.add(this.zeta.mesh);
     this.sky = new SkyDome();
     this.scene.add(this.sky.mesh, this.sky.light, this.sky.light.target);
-    this.scene.add(this.strip.group);
+    this.scene.add(this.hyperspace.group);
     // The twist reads the camera's own world matrix (by reference: never a frame behind); the far scenery is not twisted.
     twistCam.value = this.camera.matrixWorld;
     voidCam.value = this.camera.matrixWorld;
@@ -778,7 +778,7 @@ export class View {
     this.dropPlanner.reset();
     this.drops = NO_DROPS;
     this.riverPlanner.reset();
-    this.strip.reset();
+    this.hyperspace.reset();
     voidFade.value = 0;
     this.crossings = NO_CROSSINGS;
     this.fallen = 0;
@@ -2072,10 +2072,10 @@ export class View {
     this.obstacles.hazard = look.hazard;
     this.paintScene();
     let pt = perfStart();
-    // The critical strip: no river crossing and no broken deck anywhere near it (Ed, 2026-12-07).
-    const crossings = (this.crossings = clearOfStrips(this.riverPlanner.update(state, this.t, look.rivers), state.strips, (c) => [c.start - 260, c.end + 320]));
-    if (state.strips.length && drops.size) {
-      const kept = new Map([...drops].filter(([, p]) => !nearStrip(state.strips, p.edge - 200, p.edge + p.length + 100)));
+    // Hyperspace: no river crossing and no broken deck anywhere near it (Ed, 2026-12-07).
+    const crossings = (this.crossings = clearOfStrips(this.riverPlanner.update(state, this.t, look.rivers), state.hyperspace, (c) => [c.start - 260, c.end + 320]));
+    if (state.hyperspace.length && drops.size) {
+      const kept = new Map([...drops].filter(([, p]) => !nearStrip(state.hyperspace, p.edge - 200, p.edge + p.length + 100)));
       if (kept.size !== drops.size) this.drops = kept;
     }
     if (perf.on && crossings.length !== this.perfRivers) {
@@ -2088,18 +2088,18 @@ export class View {
     pt = perfSlow(pt, 'world update');
     updateBend(dist, look.bend);
     this.drawStrip(state, roads, dist, dt);
-    const strip = this.strip.here;
-    pt = perfSlow(pt, 'critical strip update');
+    const strip = this.hyperspace.here;
+    pt = perfSlow(pt, 'hyperspace update');
     this.zeta.update(dist, look.zetaRange * (1 - strip));
     pt = perfSlow(pt, 'zeta update');
     this.sky.update(dt, look.sky * (1 - strip), this.camera, this.renderer.domElement.height);
     this.lightFlash(this.sky.flash);
     pt = perfSlow(pt, 'sky update');
     this.obstacles.walls = state.walls;
-    // The strip's poles are drawn by the strip (strip.ts), not as obstacle models.
+    // The strip's poles are drawn by the strip (hyperspace.ts), not as obstacle models.
     const things = state.offRoad.length ? [...state.obstacles, ...state.offRoad] : state.obstacles;
     this.obstacles.update(
-      state.strips.length ? things.filter(this.noPoles) : things,
+      state.hyperspace.length ? things.filter(this.noPoles) : things,
       dist, this.placeObstacle, dt,
       // Bright only if there is a pack of yours in its lane right now, and it would hurt that pack.
       // Every part of a smash wall is bright if the wall would hurt any of your packs: the whole
@@ -2591,7 +2591,7 @@ export class View {
     this.sky.aim(this.camera);
     pt = perfSlow(pt, 'bikes and camera');
     // In the void there is no wet road to reflect anything: the reflection pass is skipped.
-    if (this.strip.here < 0.6) this.renderMirror();
+    if (this.hyperspace.here < 0.6) this.renderMirror();
     pt = perfSlow(pt, 'reflection pass', 12);
     const twisted = this.twistCamera(dt);
     this.composer.render(dt);
@@ -2601,19 +2601,19 @@ export class View {
   }
 
   /**
-   * The critical strip (strip.ts): the world sinks into the void where the rules' strip covers the road; the
+   * Hyperspace (hyperspace.ts): the world sinks into the void where the rules' strip covers the road; the
    * ribbon, the poles, the vortex and the stars; the fog opens and the background deepens to space while the bikes
    * are in it.
    */
   private drawStrip(state: SimState, roads: ReturnType<typeof roadView>, dist: number, dt: number): void {
-    const strip = this.strip;
-    if (!state.strips.length && !strip.current) return;
+    const strip = this.hyperspace;
+    if (!state.hyperspace.length && !strip.current) return;
     // Every material of the world sinks into the void (marked again whenever the world gains things).
     // (Checked a few times a second: the towers' signs and the side roads come and go deep in the world's tree.)
     if (++this.voidMarked % 30 === 0) sinkIntoVoid(this.world.group);
     strip.update({
       dist, dt,
-      strips: state.strips,
+      hyperspace: state.hyperspace,
       score: state.score,
       speed: state.speed,
       lanes: state.factors.map((_, i) => state.lead + state.facing * i),
@@ -2654,13 +2654,13 @@ export class View {
   private readonly zAxis = new THREE.Vector3(0, 0, 1);
 
   /**
-   * The camera rolls with the critical strip's twist (strip.ts `shape`), so the road and the bikes stay mostly upright
+   * The camera rolls with the critical strip's twist (hyperspace.ts `shape`), so the road and the bikes stay mostly upright
    * on screen while the void, the stars and the vortex wheel round and up and down is lost: it is carried about the
    * strip's centre line as the strip is at the camera's own distance, and rolled as the strip is at the bikes, lagging a
    * touch (0.07 s, never more than 0.12 rad), so the near strip stays level with the bottom of the screen. Only for the drawing: put back straight after, so the camera rig is untouched.
    */
   private twistCamera(dt: number): boolean {
-    const strip = this.strip;
+    const strip = this.hyperspace;
     twistOn.value = strip.twisting && strip.group.visible ? 1 : 0;
     if (!twistOn.value) {
       this.camRoll = 0;
@@ -2706,13 +2706,13 @@ export class View {
 }
 
 /** Whether anything from d0 to d1 comes near a stretch of the critical strip (its thinning city included). */
-function nearStrip(strips: readonly Strip[], d0: number, d1: number): boolean {
-  return strips.some((x) => d1 > x.from - THIN_IN && d0 < x.to + THIN_OUT);
+function nearStrip(hyperspace: readonly Stretch[], d0: number, d1: number): boolean {
+  return hyperspace.some((x) => d1 > x.from - THIN_IN && d0 < x.to + THIN_OUT);
 }
 
 /** The river crossings that keep clear of every stretch of the strip (`span` is each one's whole reach, its thinning city included). */
-function clearOfStrips<T>(list: readonly T[], strips: readonly Strip[], span: (c: T) => [number, number]): readonly T[] {
-  if (!strips.length || !list.length) return list;
-  const kept = list.filter((c) => !nearStrip(strips, ...span(c)));
+function clearOfStrips<T>(list: readonly T[], hyperspace: readonly Stretch[], span: (c: T) => [number, number]): readonly T[] {
+  if (!hyperspace.length || !list.length) return list;
+  const kept = list.filter((c) => !nearStrip(hyperspace, ...span(c)));
   return kept.length === list.length ? list : kept;
 }

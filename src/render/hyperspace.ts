@@ -1,5 +1,5 @@
 /**
- * The critical strip, drawn (Ed, 2026-12-07, questions 449 to 456; rules in src/sim/sim.ts, `inStrip`). Where the
+ * Hyperspace (Ed's name for the phase past a billion), drawn (Ed, 2026-12-07, questions 449 to 456; rules in src/sim/sim.ts, `inHyperspace`). Where the
  * rules' strip covers the road the city sinks into the void (the world's materials, `sinkIntoVoid` in bend.ts) and
  * the road is a ribbon of light over it: the critical strip 0 < Re s < 1 itself. Across each road σ runs from 0 (the
  * left rail) to 1 (the right rail), the critical line σ = ½ glows down its middle, and riding on climbs the strip in
@@ -21,7 +21,7 @@
  * poles one (instanced), the vortex one (points), the stars one; the world's hundreds are gone while in the void.
  */
 import * as THREE from 'three';
-import type { AuxRoad, RoadSegment, Strip } from '../sim/sim';
+import type { AuxRoad, RoadSegment, Stretch } from '../sim/sim';
 import { bend, BEND_START, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP, twistTable } from './bend';
 import { live, primeColor } from './colors';
 import { gramBetween, zerosBetween } from './stripMath';
@@ -54,9 +54,9 @@ const POLE_R = 1.6;
  * falling over THIN_OUT after its end. A strip a wipeout ended has no fall (it ends where the bikes crashed) and is
  * scaled by `wipe` (1 to 0 as the city comes back).
  */
-export function voidAt(strips: readonly Strip[], d: number, wipe = 1): number {
+export function voidAt(hyperspace: readonly Stretch[], d: number, wipe = 1): number {
   let k = 0;
-  for (const x of strips) {
+  for (const x of hyperspace) {
     const smooth = (a: number, b: number, v: number) => {
       const u = Math.max(0, Math.min(1, (v - a) / (b - a)));
       return u * u * (3 - 2 * u);
@@ -352,10 +352,10 @@ class Ribbon {
   }
 }
 
-export interface StripScene {
+export interface HyperspaceScene {
   dist: number;
   dt: number;
-  strips: readonly Strip[];
+  hyperspace: readonly Stretch[];
   road: readonly RoadSegment[];
   aux: readonly AuxRoad[];
   laneToX: (lane: number) => number;
@@ -377,12 +377,12 @@ export interface StripScene {
   poles: readonly { x: number; y: number; d: number; hidden?: boolean }[];
 }
 
-export class CriticalStrip {
+export class Hyperspace {
   readonly group = new THREE.Group();
   /** how far into the void the bikes are now: 0 in the city, 1 in the void */
   here = 0;
   /** the stretch of the strip being drawn (the nearest not yet left behind), or null */
-  current: Strip | null = null;
+  current: Stretch | null = null;
   /** the voidZone and voidFade the world sinks by (bend.ts), relative to the bikes */
   readonly zone = new THREE.Vector4(1e9, 1e9, THIN_IN, THIN_OUT);
   fade = 0;
@@ -421,7 +421,7 @@ export class CriticalStrip {
   private readonly white = new THREE.Color(1, 1, 1);
 
   constructor() {
-    this.group.name = 'critical strip';
+    this.group.name = 'hyperspace';
     this.tex = new THREE.DataTexture(this.texData, COLS, ROWS, THREE.RGBAFormat, THREE.UnsignedByteType);
     this.tex.magFilter = THREE.LinearFilter;
     this.tex.minFilter = THREE.LinearFilter;
@@ -524,12 +524,12 @@ export class CriticalStrip {
     this.group.visible = false;
   }
 
-  update(p: StripScene): void {
+  update(p: HyperspaceScene): void {
     const { dist } = p;
     this.time += p.dt;
     // The stretch to draw: the first not yet wholly behind (a wipeout's, until the city is back).
-    let cur: Strip | null = null;
-    for (const x of p.strips) {
+    let cur: Stretch | null = null;
+    for (const x of p.hyperspace) {
       const keep = x.wipe ? x === this.current && this.wipeLeft() > 0 : x.to + THIN_OUT > dist - 60;
       if (keep) {
         cur = x;
@@ -667,7 +667,7 @@ export class CriticalStrip {
   }
 
   /** Stream rows of ζ into the ring: from the strip's start, ROWS of them ahead of the bikes, at most ROW_BUDGET a frame. */
-  private fillRows(cur: Strip, dist: number): void {
+  private fillRows(cur: Stretch, dist: number): void {
     if (this.texStart !== cur.from) {
       this.texStart = cur.from;
       this.rowBase = 0;
@@ -728,7 +728,7 @@ export class CriticalStrip {
    * a second, so it never pops. The table goes to the shaders (bend.ts `twistTable`); the camera rolls with the strip at
    * the bikes (View.twistCamera), so the near strip stays level with the bottom of the screen while the void wheels round.
    */
-  private shape(p: StripScene, cur: Strip, wipe: number): void {
+  private shape(p: HyperspaceScene, cur: Stretch, wipe: number): void {
     const { dist } = p;
     const updown = p.upright ? 0.6 : 1;
     // rolls: forget those behind, ease in those placed, place a new one when it may go

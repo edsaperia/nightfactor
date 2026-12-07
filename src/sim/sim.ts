@@ -32,7 +32,7 @@ export type ObstacleKind =
   | 'wreck' | 'carClass' | 'vanClass' | 'truck' | 'heavy' | 'pillar'
   // The big machines (tuning.bigMachines): heavy industry (67 to 97, alongside the huge ladder), war machines, titans.
   | 'industry' | 'war' | 'titan'
-  // The critical strip (tuning.criticalStrip): a singularity, unsmashable, with no number.
+  // Hyperspace (tuning.hyperspace): a singularity, unsmashable, with no number.
   | 'pole'
   | 'rider';
 
@@ -381,14 +381,14 @@ export interface SimState {
   /** where the clear road after the last respawn ends (no big machine's hit-box reaches back into it) */
   clearRoadTo: number;
   /**
-   * The critical strip (tuning.criticalStrip): the stretches of road it covers, in order, each from `from` to
+   * Hyperspace (tuning.hyperspace): the stretches of road it covers, in order, each from `from` to
    * `to` metres (to is Infinity until its end is placed). `wipe`: ended by a wipeout, where the bikes crashed.
    */
-  strips: Strip[];
+  hyperspace: Stretch[];
 }
 
 /** A stretch of the critical strip. */
-export interface Strip {
+export interface Stretch {
   from: number;
   to: number;
   wipe?: boolean;
@@ -398,8 +398,8 @@ export interface Strip {
 export const POLE_LEVEL = Infinity;
 
 /** Whether d metres along is in the critical strip. */
-export function inStrip(s: Pick<SimState, 'strips'>, d: number): boolean {
-  for (const x of s.strips) if (d >= x.from && d < x.to) return true;
+export function inHyperspace(s: Pick<SimState, 'hyperspace'>, d: number): boolean {
+  for (const x of s.hyperspace) if (d >= x.from && d < x.to) return true;
   return false;
 }
 
@@ -510,7 +510,7 @@ export function createState(seed: number, t: Tuning = defaultTuning): SimState {
     leap: 0,
     respawns: 0,
     clearRoadTo: -Infinity,
-    strips: [],
+    hyperspace: [],
   };
   s.speed = targetSpeed(score, t);
   fitToRoad(s);
@@ -617,7 +617,7 @@ export function step(
   moveRiders(s, t);
   if (s.alive) collide(s, t, events);
   passWalls(s);
-  if (t.criticalStrip) planStrip(s, t);
+  if (t.hyperspace) planHyperspace(s, t);
 
   // Drop obstacles that are well behind the bikes, or have ridden far off ahead.
   const behind = s.dist - t.despawnBehind;
@@ -642,10 +642,10 @@ function wipeOut(s: SimState, t: Tuning, events: SimEvent[], obstacle: Obstacle 
   s.queued = null;
   s.respawnIn = Math.max(STEP, t.respawnDelay);
   s.leap = 0;
-  // The critical strip ends where the bikes crashed (and any planned beyond is forgotten): the new 2 rides in the city.
-  if (s.strips.length) {
-    s.strips = s.strips.filter((x) => x.from <= s.dist);
-    for (const x of s.strips) if (x.to > s.dist) { x.to = s.dist; x.wipe = true; }
+  // Hyperspace ends where the bikes crashed (and any planned beyond is forgotten): the new 2 rides in the city.
+  if (s.hyperspace.length) {
+    s.hyperspace = s.hyperspace.filter((x) => x.from <= s.dist);
+    for (const x of s.hyperspace) if (x.to > s.dist) { x.to = s.dist; x.wipe = true; }
   }
   // Enemy riders behind the bikes are gone: through the wait (respawnDelay) they would ride up past the
   // wreck, into the stretch the new 2 rides in and lands on.
@@ -1089,11 +1089,11 @@ function spawnRows(s: SimState, t: Tuning): void {
         : [roadAt(s, s.nextRowD)];
     const places: number[] = [];
     // In the critical strip everything is unsmashable: each road (each branch) leaves open a run of lanes as wide as the formation.
-    const strip = t.criticalStrip && inStrip(s, s.nextRowD);
+    const strip = t.hyperspace && inHyperspace(s, s.nextRowD);
     for (const road of branches) {
       const laneCount = road.right - road.left + 1;
       const blocked = pickBlockedCount(s, laneCount);
-      if (strip) places.push(...stripPlaces(s, road, laneCount, blocked));
+      if (strip) places.push(...hyperspacePlaces(s, road, laneCount, blocked));
       else for (const lane of shuffledLanes(s.rng, laneCount).slice(0, blocked)) places.push(road.left + lane);
     }
     // Now and then the row is a smash wall instead. The ordinary row's numbers are drawn all the
@@ -1265,7 +1265,7 @@ export function pickLevel(s: SimState, t: Tuning): number {
  * A row's blocked lanes on one road in the critical strip: an open run of lanes as wide as the formation (at
  * most all but one of the road's lanes) at a random place, and up to `blocked` of the other lanes blocked.
  */
-function stripPlaces(s: SimState, road: RoadSegment, laneCount: number, blocked: number): number[] {
+function hyperspacePlaces(s: SimState, road: RoadSegment, laneCount: number, blocked: number): number[] {
   const width = Math.max(1, Math.min(laneCount - 1, s.alive ? s.factors.length : 1));
   const gap = int(s.rng, 0, laneCount - width);
   const others = shuffledLanes(s.rng, laneCount).filter((l) => l < gap || l >= gap + width);
@@ -1273,18 +1273,18 @@ function stripPlaces(s: SimState, road: RoadSegment, laneCount: number, blocked:
 }
 
 /**
- * Place where the critical strip starts and ends (tuning.criticalStrip). The number reaching stripEnter places
- * a start stripAhead metres on (and at least stripCityGap past the last strip's end); falling below
- * stripLeave places the end the same way (at least stripMinLength after the start). Decided once, never moved.
+ * Place where the critical strip starts and ends (tuning.hyperspace). The number reaching hyperspaceEnter places
+ * a start hyperspaceAhead metres on (and at least hyperspaceCityGap past the last strip's end); falling below
+ * hyperspaceLeave places the end the same way (at least hyperspaceMinLength after the start). Decided once, never moved.
  */
-function planStrip(s: SimState, t: Tuning): void {
-  if (s.strips.length && s.strips[0].to < s.dist - 1500) s.strips.shift();
+function planHyperspace(s: SimState, t: Tuning): void {
+  if (s.hyperspace.length && s.hyperspace[0].to < s.dist - 1500) s.hyperspace.shift();
   if (!s.alive) return;
-  const last = s.strips[s.strips.length - 1];
+  const last = s.hyperspace[s.hyperspace.length - 1];
   if (last && last.to === Infinity) {
-    if (s.score < t.stripLeave) last.to = Math.max(last.from + t.stripMinLength, s.dist + t.stripAhead);
-  } else if (s.score >= t.stripEnter) {
-    s.strips.push({ from: Math.max(s.dist + t.stripAhead, last ? last.to + t.stripCityGap : -Infinity), to: Infinity });
+    if (s.score < t.hyperspaceLeave) last.to = Math.max(last.from + t.hyperspaceMinLength, s.dist + t.hyperspaceAhead);
+  } else if (s.score >= t.hyperspaceEnter) {
+    s.hyperspace.push({ from: Math.max(s.dist + t.hyperspaceAhead, last ? last.to + t.hyperspaceCityGap : -Infinity), to: Infinity });
   }
 }
 

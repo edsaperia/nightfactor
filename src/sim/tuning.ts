@@ -191,21 +191,21 @@ export const tuning = {
    * landing. The score (the peak) is kept.
    */
   /**
-   * The critical strip (Ed, 2026-12-07): past a billion the city goes out and the road becomes the critical
-   * strip. When the number reaches `stripEnter` the strip's start is placed `stripAhead` metres down the road
+   * Hyperspace (Ed, 2026-12-07; his name for it): past a billion the city goes out and the road becomes the critical
+   * strip. When the number reaches `hyperspaceEnter` the strip's start is placed `hyperspaceAhead` metres down the road
    * (beyond anything that can be seen; anything placed before it stays as it is); when it falls below
-   * `stripLeave` its end is placed the same way, at least `stripMinLength` after the start. A wipeout ends it
-   * where the bikes crashed: the new 2 rides in the city. A new strip starts at least `stripCityGap` after the
+   * `hyperspaceLeave` its end is placed the same way, at least `hyperspaceMinLength` after the start. A wipeout ends it
+   * where the bikes crashed: the new 2 rides in the city. A new strip starts at least `hyperspaceCityGap` after the
    * last one ended. In the strip: every obstacle is a pole (no number, unsmashable: riding into one is a hit),
    * each row leaves open a run of lanes as wide as the formation, there are no smash walls and no enemy
    * riders, and jump ramps and forks go on as ever. Off: a seeded run is exactly as before.
    */
-  criticalStrip: true,
-  stripEnter: 1e9,
-  stripLeave: 1e8,
-  stripAhead: 720,
-  stripMinLength: 600,
-  stripCityGap: 400,
+  hyperspace: true,
+  hyperspaceEnter: 1e9,
+  hyperspaceLeave: 1e8,
+  hyperspaceAhead: 720,
+  hyperspaceMinLength: 600,
+  hyperspaceCityGap: 400,
 
   crashDecel: 16,
   crashDrag: 0.35,

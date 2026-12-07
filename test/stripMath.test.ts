@@ -39,7 +39,7 @@ describe('endgame prototype maths', () => {
   });
 });
 
-import { voidAt, THIN_IN, THIN_OUT } from '../src/render/strip';
+import { voidAt, THIN_IN, THIN_OUT } from '../src/render/hyperspace';
 describe('the void, along the road', () => {
   it('rises before a stretch of the strip and falls after it, never NaN on an open one', () => {
     const open = [{ from: 1000, to: Infinity }];

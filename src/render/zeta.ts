@@ -171,7 +171,7 @@ export function zetaRow(t: number, out: Float32Array | Float64Array): void {
 /**
  * One row of ζ itself (not the height) at height t: `re.length` values evenly from σ = s0 to s1, by
  * the same Euler–Maclaurin sum and carried products as zetaRow, so as accurate (about 1e-8 of |ζ|).
- * For the critical strip's surface (src/render/strip.ts).
+ * For the critical strip's surface (src/render/hyperspace.ts).
  */
 export function zetaRowComplex(t: number, s0: number, s1: number, re: Float32Array | Float64Array, im: Float32Array | Float64Array): void {
   const cols = re.length;

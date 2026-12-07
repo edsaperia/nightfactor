@@ -169,7 +169,7 @@ export function markFarMist(m: THREE.Material): void {
 }
 
 /**
- * The critical strip's void (src/render/strip.ts). Whatever is marked with `sinkIntoVoid` (the whole world: towers,
+ * Hyperspace's void (src/render/hyperspace.ts). Whatever is marked with `sinkIntoVoid` (the whole world: towers,
  * road, barriers, lamps, ground) sinks and dissolves where the road is the critical strip: by each vertex's
  * distance along the road (metres ahead of the bikes, from the camera's world matrix), it is gone over `thinIn`
  * metres before the strip's start (`voidZone.value.x` ahead) and back over `thinOut` after its end (`.y`); `.z` and
@@ -234,10 +234,10 @@ export function sinkIntoVoid(root: THREE.Object3D): void {
 }
 
 /**
- * The critical strip's twist (Ed, 2026-12-07: "the strip should twist and ripple and barrel-roll, with you staying in your
+ * Hyperspace's twist (Ed, 2026-12-07: "the strip should twist and ripple and barrel-roll, with you staying in your
  * lane and not falling off"; drawing only). Every vertex of everything (but the far scenery, marked `noTwist`: the sky,
  * the zeta range, the vortex, the stars) is turned about the road's centre line by the angle the strip has at its
- * distance ahead, and moved by the strip's ripple there, from a table the strip fills each frame (strip.ts): one entry
+ * distance ahead, and moved by the strip's ripple there, from a table the strip fills each frame (hyperspace.ts): one entry
  * every TWIST_STEP metres from TWIST_FROM ahead, (angle, height of the road's centre line, ripple across, ripple up).
  * So whatever is on the strip stays on it, in its lane, at any angle. `twistOn` 0: nothing is done.
  */
