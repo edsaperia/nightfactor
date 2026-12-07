@@ -16,6 +16,7 @@ import { chance, int, makeRng, rand, range, type Rng } from './rng';
 import { factorise, isPrime, MAX_SCORE, primeAbove, primeAtShare, primeIndex, type Factor } from './primes';
 import { tuning as defaultTuning, type Tuning } from './tuning';
 import { CLASS_SHAPE, classForLevel, hugeKind, hugeStackHeight, titanFlanks, type SizeClass } from './sizeClasses';
+import { RUNUP_CLEAR_MAX, runupClearBefore, runupLength } from './rampRunup';
 
 export const STEP = 1 / 60;
 
@@ -269,7 +270,13 @@ export interface Bike extends Factor {
 export interface Ramp {
   id: number;
   lane: number;
+  /** where its lip is, metres along the road (its foot is RAMP_LENGTH before) */
   d: number;
+  /**
+   * metres of run-up painted before its foot, fixed by the rules when the ramp is stood and kept clear of
+   * obstacles (tuning.rampRunupClear); 0 with that off, when the drawing fixes it as it comes into view
+   */
+  runup: number;
   /** the bikes have gone past it */
   passed: boolean;
 }
@@ -1257,7 +1264,20 @@ export function rampClearAfter(s: SimState, t: Tuning): number {
 function nearRamp(s: SimState, t: Tuning, lane: number, d: number, margin: number): boolean {
   if (!s.ramps.length) return false;
   const after = rampClearAfter(s, t);
-  return s.ramps.some((r) => Math.abs(lane - r.lane) < 0.6 && d > r.d - t.rampClear - margin && d < r.d + after + margin);
+  return s.ramps.some((r) => Math.abs(lane - r.lane) < 0.6 && d > r.d - rampClearBefore(r, t) - margin && d < r.d + after + margin);
+}
+
+/**
+ * How far before a ramp's lip its lane is kept clear: its whole run-up and a margin (Ed, 2026-12-07: no
+ * obstacles on the run-up), or rampClear (40 m) for a ramp stood with rampRunupClear off.
+ */
+export function rampClearBefore(r: Ramp, t: Tuning): number {
+  return r.runup > 0 ? Math.max(t.rampClear, runupClearBefore(r.runup)) : t.rampClear;
+}
+
+/** The run-up a ramp stood now gets: 2.5 s of riding at the speed the bikes have or are easing to; 0 with rampRunupClear off. */
+function runupNow(s: SimState, t: Tuning): number {
+  return t.rampRunupClear > 0 ? runupLength(Math.max(s.speed, targetSpeed(s.score, t))) : 0;
 }
 
 /** The score the bikes make: always the product of their numbers. */
@@ -1270,16 +1290,17 @@ export function formationScore(bikes: readonly Factor[]): number {
  * standing just before or after it. Used by placeRamps, by tests and by the
  * ?ramp=near switch.
  */
-export function placeRamp(s: SimState, lane: number, d: number, t: Tuning = defaultTuning): Ramp {
-  const ramp: Ramp = { id: ++s.rampCount, lane, d, passed: false };
+export function placeRamp(s: SimState, lane: number, d: number, t: Tuning = defaultTuning, runup = runupNow(s, t)): Ramp {
+  const ramp: Ramp = { id: ++s.rampCount, lane, d, runup, passed: false };
   s.ramps.push(ramp);
   s.ramps.sort((a, b) => a.d - b.d);
   // An enemy rider gets room to brake as well: one just outside the clear stretch would creep into it.
   const after = rampClearAfter(s, t);
+  const before = rampClearBefore(ramp, t);
   s.obstacles = s.obstacles.filter((o) => {
     // A big machine's whole length is kept out of the stretch.
     const room = 2 + (o.kind === 'rider' ? 10 : isMachine(o.kind) ? reachOf(o.kind) : 0);
-    return !(Math.abs(o.lane - lane) < 0.6 && o.d >= d - t.rampClear - room && o.d <= d + after + room);
+    return !(Math.abs(o.lane - lane) < 0.6 && o.d >= d - before - room && o.d <= d + after + room);
   });
   return ramp;
 }
@@ -1290,9 +1311,13 @@ export function placeRamp(s: SimState, lane: number, d: number, t: Tuning = defa
  * its merge, and more than wallRampClear from every smash wall. Infinity while
  * the next fork is still to come and could be close.
  */
-function rampAllowedFrom(s: SimState, t: Tuning, d: number): number {
-  for (const z of s.noRamp) if (d >= z.from && d <= z.to) return z.to + 1;
-  for (const w of s.walls) if (Math.abs(d - w.d) <= t.wallRampClear) return w.d + t.wallRampClear + 1;
+function rampAllowedFrom(s: SimState, t: Tuning, d: number, runup: number): number {
+  // A run-up kept clear never reaches back into a fork's stretch either (it would lie on a branch).
+  const back = runup > 0 ? runupClearBefore(runup) : 0;
+  for (const z of s.noRamp) if (d >= z.from && d - back <= z.to) return z.to + back + 1;
+  // And no wall on that run-up, nor within rampClear of its far end.
+  const wallBack = Math.max(t.wallRampClear, back > 0 ? back + t.rampClear : 0);
+  for (const w of s.walls) if (w.d >= d - wallBack && w.d <= d + t.wallRampClear) return w.d + wallBack + 1;
   if (s.fork) return d < s.fork.d - t.rampForkClear ? d : Infinity;
   if (t.forks && d >= s.nextForkD - t.rampForkClear) return Infinity;
   return d;
@@ -1313,6 +1338,13 @@ function placeRamps(s: SimState, t: Tuning): void {
   if (!t.ramps) return;
   if (t.rampsNeedPrimes) {
     if (rampsHeld(s)) {
+      // A run-up kept clear has its ramp stood further ahead (see the horizon below). A ramp the old horizon
+      // would not yet have stood is out of sight still: it is taken back, so a hold still leaves only the
+      // ramps the old rules would have had on the road (its run-up stays clear: no harm).
+      if (!s.rampHold && t.rampRunupClear > 0) {
+        const old = s.dist + t.spawnAhead + t.rampClear + 20;
+        s.ramps = s.ramps.filter((r) => r.passed || r.d <= old);
+      }
       s.rampHold = true;
       return;
     }
@@ -1322,9 +1354,12 @@ function placeRamps(s: SimState, t: Tuning): void {
       s.nextRampD = Math.max(s.dist, last) + range(s.rampRng, t.rampMinGap, t.rampMaxGap);
     }
   }
-  const horizon = s.dist + t.spawnAhead + t.rampClear + 20;
+  // A run-up kept clear is planned before any row on it, so standing the ramp never takes away something
+  // already on the road (rows are planned spawnAhead ahead).
+  const horizon = s.dist + t.spawnAhead + (t.rampRunupClear > 0 ? RUNUP_CLEAR_MAX : t.rampClear) + 20;
   while (s.nextRampD < horizon) {
-    const from = rampAllowedFrom(s, t, s.nextRampD);
+    const runup = runupNow(s, t);
+    const from = rampAllowedFrom(s, t, s.nextRampD, runup);
     if (from === Infinity) return; // wait until the fork ahead is planned and taken
     if (from > s.nextRampD) {
       s.nextRampD = from;
@@ -1332,7 +1367,7 @@ function placeRamps(s: SimState, t: Tuning): void {
     }
     const road = roadAt(s, s.nextRampD);
     const lane = road.left + Math.floor(rand(s.rampRng) * (road.right - road.left + 1));
-    placeRamp(s, lane, s.nextRampD, t);
+    placeRamp(s, lane, s.nextRampD, t, runup);
     s.nextRampD += range(s.rampRng, t.rampMinGap, t.rampMaxGap);
   }
 }
@@ -1399,7 +1434,8 @@ export function wallSolution(score: number, prime: number, lanes: number, maxSwi
 function wallAllowedAt(s: SimState, t: Tuning, d: number): boolean {
   for (const z of s.noWall) if (d >= z.from && d <= z.to) return false;
   if (s.fork ? d >= s.fork.d - t.wallForkClear : t.forks && d >= s.nextForkD - t.wallForkClear) return false;
-  return !s.ramps.some((r) => Math.abs(d - r.d) <= t.wallRampClear);
+  // Nor on a ramp's run-up kept clear, nor within rampClear of its far end.
+  return !s.ramps.some((r) => d >= r.d - Math.max(t.wallRampClear, r.runup > 0 ? rampClearBefore(r, t) + t.rampClear : 0) && d <= r.d + t.wallRampClear);
 }
 
 /**

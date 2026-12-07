@@ -10,11 +10,14 @@
  * toward the rider). `length` is the run-up's length, metres.
  */
 
-/** Seconds of warning the run-up gives, at the speed the bikes have when it comes into view. */
-export const RUNUP_WARNING = 2.5;
-/** The shortest run-up (slow speeds still get a clear one) and the longest (inside the fog, and still readable). */
-export const RUNUP_MIN_LENGTH = 100;
-export const RUNUP_MAX_LENGTH = 200;
+import { RUNUP_MIN_LENGTH, runupLength } from '../sim/rampRunup';
+
+/**
+ * The warning, the shortest and longest run-ups and the length for a speed are the rules' (src/sim/rampRunup.ts):
+ * since run-ups are kept clear of obstacles (Ed, 2026-12-07) the rules fix each ramp's length and the
+ * drawing paints it (Ramp.runup); with that switched off (tuning.rampRunupClear 0) the drawing fixes it as before.
+ */
+export { RUNUP_WARNING, RUNUP_MIN_LENGTH, RUNUP_MAX_LENGTH, runupLength } from '../sim/rampRunup';
 /** How far ahead the road can be seen: the fog's far edge in view.ts. A run-up whose far end is beyond it is out of view. */
 export const RUNUP_VIEW = 290;
 /** Metres from one chevron to the next at the ramp's foot, and RUNUP_MIN_LENGTH before it. Further out they keep opening up. */
@@ -27,21 +30,17 @@ export const RUNUP_FAR_LEVEL = 0.5;
 /** Metres between pulses of light along a shortest run-up (a longer one in proportion). */
 export const RUNUP_CHASE_GAP = 42;
 
-/** How long a run-up is, for bikes riding at `speed` m/s. */
-export function runupLength(speed: number): number {
-  return Math.max(RUNUP_MIN_LENGTH, Math.min(RUNUP_MAX_LENGTH, RUNUP_WARNING * speed));
-}
-
 /**
  * A ramp's run-up length, fixed once: `fixed` is what it was (0 for not yet),
  * `footAhead` how far the ramp's foot is ahead of the bikes. It is fixed, from
  * the speed then, the moment its far end comes into view; until then it is 0
  * (nothing to draw), and after it never changes, so it doesn't stretch or
- * shrink while you are looking at it.
+ * shrink while you are looking at it. `preset` is the length the rules fixed
+ * (Ramp.runup), used instead of the speed's when given.
  */
-export function runupFix(fixed: number, footAhead: number, speed: number): number {
+export function runupFix(fixed: number, footAhead: number, speed: number, preset = 0): number {
   if (fixed > 0) return fixed;
-  const length = runupLength(speed);
+  const length = preset > 0 ? preset : runupLength(speed);
   return footAhead - length <= RUNUP_VIEW ? length : 0;
 }
 
