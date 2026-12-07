@@ -408,7 +408,7 @@ export class PauseScene {
         this.glowTex = glowTexture();
       }
       this.riders.toneMappingExposure = renderer.toneMappingExposure;
-      this.riders.setPixelRatio(renderer.getPixelRatio());
+      this.riders.setPixelRatio(this.lighter >= 2 ? 1 : renderer.getPixelRatio());
       this.riders.setSize(window.innerWidth, window.innerHeight, false);
       this.makeEnvironment(pixels);
       this.ensureComposer(this.riders);
@@ -834,14 +834,39 @@ export class PauseScene {
     this.sweep.position.set(sw * span * 0.6, 2.4, 1.2);
     this.sweep.intensity = 6 * Math.sin(Math.PI * (sw * 0.5 + 0.5));
     if (this.bloom) this.bloom.strength = 0.2 + this.bloomBoost;
+    this.govern(dt);
 
     const u = (this.composite!.material as THREE.ShaderMaterial).uniforms;
     u.uFade.value = this.fade * this.fade * (3 - 2 * this.fade);
     this.composer.render(dt);
   }
 
+  /**
+   * Keeping the pause screen smooth on a device that struggles with it: once the riders are drawn, if the
+   * frames run slower than about 40 a second (the median over 45 frames), the shadows go; if still slow, the
+   * pixel ratio drops to 1. Kept for later pauses (it is the device).
+   */
+  private govern(dt: number): void {
+    if (!this.ready || this.lighter >= 2 || dt <= 0 || dt >= 0.5) return;
+    this.frameTimes.push(dt);
+    if (this.frameTimes.length < 45) return;
+    const median = [...this.frameTimes].sort((a, b) => a - b)[22];
+    this.frameTimes.length = 0;
+    if (median < 0.025) return;
+    this.lighter++;
+    if (this.lighter === 1) this.key.castShadow = false;
+    else if (this.riders) {
+      this.riders.setPixelRatio(1);
+      this.riders.setSize(window.innerWidth, window.innerHeight, false);
+      this.ensureComposer(this.riders);
+    }
+  }
+  private frameTimes: number[] = [];
+  /** how far the pause screen has been lightened on this device (0 not at all, 1 no shadows, 2 also 1x) */
+  private lighter = 0;
+
   /** For the checks: the ride's state. */
-  get rideState(): { ready: boolean; waiting: number; riding: number; riders: number } {
-    return { ready: this.ready, waiting: this.waitT, riding: this.rideT, riders: this.posed.length };
+  get rideState(): { ready: boolean; waiting: number; riding: number; riders: number; lighter: number } {
+    return { ready: this.ready, waiting: this.waitT, riding: this.rideT, riders: this.posed.length, lighter: this.lighter };
   }
 }

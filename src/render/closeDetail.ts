@@ -18,6 +18,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Bike } from './bike';
 import type { Batch } from './batch';
+import { isEnergy } from './bikeLadder';
 
 /** what the pass did to one bike, for the build log and the PR's numbers */
 export interface DetailStats {
@@ -41,6 +42,18 @@ function triangles(g: THREE.BufferGeometry): number {
 
 /** What the pass did in its last step (for the build log: which steps are slow). */
 export const detailPhase = { name: '' };
+
+/** The triangles drawn under `root` when it is shown (its own visibility aside). */
+function drawnTriangles(root: THREE.Object3D): number {
+  let n = 0;
+  const visit = (o: THREE.Object3D) => {
+    const m = o as THREE.Mesh;
+    if (m.isMesh) n += triangles(m.geometry);
+    for (const c of o.children) if (c.visible) visit(c);
+  };
+  visit(root);
+  return n;
+}
 
 // --- Finding a primitive's transform ------------------------------------------------------------------
 
@@ -492,11 +505,8 @@ export function* detailBike(bike: Bike): Generator<boolean | void, DetailStats> 
     if (b) batches.add(b);
     else all.push(m);
   });
-  // (what is drawn now, for the count: merged meshes and visible unmerged parts)
-  root.traverseVisible((o) => {
-    const m = o as THREE.Mesh;
-    if (m.isMesh) stats.trisBefore += triangles(m.geometry);
-  });
+  // (what is drawn now, for the count: merged meshes and visible unmerged parts; the bike itself may be hidden)
+  stats.trisBefore = drawnTriangles(root);
   let glowArea = 0;
   let solidArea = 0;
   for (const m of all) {
@@ -506,7 +516,7 @@ export function* detailBike(bike: Bike): Generator<boolean | void, DetailStats> 
     else solidArea += area;
   }
   // An energy bike (made of light: the top of the ladder): kept crisp and glowing, never bevelled or shaded.
-  stats.energy = glowArea > solidArea * 1.2;
+  stats.energy = isEnergy(bike.spec.style) || glowArea > solidArea * 1.2;
   detailPhase.name = 'survey';
   yield;
 
@@ -729,10 +739,7 @@ export function* detailBike(bike: Bike): Generator<boolean | void, DetailStats> 
     detailPhase.name = 'merge';
     yield;
   }
-  root.traverseVisible((o) => {
-    const m = o as THREE.Mesh;
-    if (m.isMesh) stats.trisAfter += triangles(m.geometry);
-  });
+  stats.trisAfter = drawnTriangles(root);
   // The refined geometry is freed with the bike.
   const dispose = bike.dispose;
   bike.dispose = () => {
