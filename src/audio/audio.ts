@@ -190,6 +190,15 @@ export class GameAudio {
     if (this.sfx && !this.muted) this.sfx.thunder(level);
   }
 
+  /** The bikes leap an open drawbridge's gap (the view calls it): a jump's sound and a rush of air going off, a big thump landing. */
+  bridgeLeap(phase: 'off' | 'land'): void {
+    if (!this.sfx || this.muted) return;
+    if (phase === 'off') {
+      this.sfx.jump();
+      this.sfx.whoosh(0.9);
+    } else this.sfx.land(1);
+  }
+
   /** A fresh run from the debug panel (players only ever ride one long run). */
   restart(): void {
     this.music?.setMuffled(false);

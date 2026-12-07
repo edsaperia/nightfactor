@@ -34,6 +34,8 @@ import { DROP, DropPlanner, farSide, laneJag, NO_DROPS, type DropPlan, type Drop
 import { BrokenDecks, type DropPlace } from './brokenDeck';
 import { ZetaRange } from './zetaRange';
 import { cityOpen, NO_CROSSINGS, RiverPlanner, type Crossing } from './rivers';
+import { bascule } from '../sim/crossings';
+import { bridgeLift, drawbridgeAt, humpY } from './drawbridge';
 import { SkyDome } from './sky';
 import { joinDrift } from './world';
 import { MAX_TIMES, TimesSigns, timesPlaces, type TimesPlace, type TimesRider } from './times';
@@ -585,6 +587,10 @@ export class View {
   private leapPending = false;
   /** the lead bike's dip as it lands a jump (metres, negative), which the camera follows a little */
   private landDip = 0;
+  /** over an open drawbridge's gap last frame (the bikes leap it: drawbridge.ts) */
+  private bridgeAir = false;
+  /** called as the bikes leave an open drawbridge's near leaf ('off') and come down on the far one ('land'), for the sound */
+  onBridgeLeap: ((phase: 'off' | 'land') => void) | null = null;
   private pivotScratch = { x: 0, y: 0, z: 0 };
   /** from a wipeout until the new 2 has landed: the base rig's swing holds, and the side shot plays */
   private wipeShot = false;
@@ -947,10 +953,6 @@ export class View {
     this.dropPlanner.forceNext = true;
   }
 
-  /** ?river=near: a river crossing starting `ahead` metres down the road. */
-  forceRiver(state: SimState, ahead: number): void {
-    this.riverPlanner.force(state.dist + ahead, state);
-  }
 
   /** The river crossings planned this run (debug readout and the frame scripts). */
   get riverCrossings(): readonly Crossing[] {
@@ -2049,6 +2051,33 @@ export class View {
     this.focus = Math.exp(THREE.MathUtils.lerp(Math.log(this.focus), Math.log(target), Math.min(1, dt * 14)));
   }
 
+  /**
+   * Over an open drawbridge every bike leaves the near leaf's tip together and comes down on the far one: a
+   * kick of the lens as they go, and on landing the suspension squashing (as off a jump ramp), sparks off the
+   * tyres and a jolt of the camera. The leap itself is the hump (drawbridge.ts), drawn as part of the road.
+   */
+  private bridgeLeap(state: SimState, dist: number, crossings: readonly Crossing[]): void {
+    const c = crossings.length ? drawbridgeAt(dist, crossings) : null;
+    const b = c ? bascule(c) : null;
+    const inAir = !!b && dist > b.nearTip && dist < b.farTip;
+    if (state.alive && !this.wipeShot) {
+      if (inAir && !this.bridgeAir) {
+        this.fovKick = Math.max(this.fovKick, 3);
+        this.onBridgeLeap?.('off');
+      } else if (!inAir && this.bridgeAir && b && dist >= b.farTip) {
+        this.shake = Math.max(this.shake, 0.75);
+        this.fovKick = Math.max(this.fovKick, 3.5);
+        for (const slot of this.slots) {
+          slot.touchT = 0;
+          this.bursts.debris(slot.x, 0.1, dist, SPARK, 26, state.speed * 0.4, 0.05);
+          this.bursts.debris(slot.x, 0.25, dist, WRECKAGE, 6, state.speed * 0.3, 0.08);
+        }
+        this.onBridgeLeap?.('land');
+      }
+    }
+    this.bridgeAir = inAir;
+  }
+
   /** @param alpha how far we are between the last two simulation steps, 0..1 */
   render(state: SimState, alpha: number, dt: number): void {
     const dist = state.prevDist + (state.dist - state.prevDist) * alpha;
@@ -2062,26 +2091,35 @@ export class View {
     const roads = roadView(state);
     this.sideRoads = roads.aux;
     const drops = (this.drops = this.dropPlanner.update(state, this.t, look.drops, dt));
+    const crossings = (this.crossings = this.riverPlanner.update(state, this.t, look.rivers));
+    // Over an open drawbridge everything on the road rides the invisible hump (drawbridge.ts): up the near leaf,
+    // over the gap, down the far leaf. It is drawn as part of the road's height, so the bikes, the camera and
+    // anything else on the road follow it; the road itself is cut away there (the leaves are the bridge's own).
+    const humpAt = (d: number) => humpY(d, crossings);
     if (drops.size) {
       // Off a broken deck the bikes fall in an arc: everything is drawn relative to the lead bike's height.
-      const ride = (d: number) => rideElevation(roads.road, d, roads.aux, drops, (f) => laneJag(leadLane, f));
+      const ride = (d: number) => rideElevation(roads.road, d, roads.aux, drops, (f) => laneJag(leadLane, f)) + humpAt(d);
       this.elevation = ride(dist);
-      this.lift = (d) => roadElevation(roads.road, d, roads.aux, drops) - this.elevation;
+      this.lift = (d) => roadElevation(roads.road, d, roads.aux, drops) + humpAt(d) - this.elevation;
       this.slope = (ride(dist + 3) - ride(dist - 3)) / 6;
-      this.mirrorY = this.lift(dist);
+      this.mirrorY = roadElevation(roads.road, dist, roads.aux, drops) - this.elevation;
     } else {
-      this.elevation = roadElevation(roads.road, dist, roads.aux);
-      this.lift = (d) => roadElevation(roads.road, d, roads.aux) - this.elevation;
+      const deck = roadElevation(roads.road, dist, roads.aux);
+      const up = humpAt(dist);
+      this.elevation = deck + up;
+      this.lift = drawbridgeAt(dist, crossings, 500)
+        ? (d) => roadElevation(roads.road, d, roads.aux) + humpAt(d) - this.elevation
+        : (d) => roadElevation(roads.road, d, roads.aux) - this.elevation;
       this.slope = (this.lift(dist + 3) - this.lift(dist - 3)) / 6;
-      this.mirrorY = 0;
+      // The wet road's reflection mirrors the road's own plane, the deck below the hump.
+      this.mirrorY = -up;
     }
     this.world.uneven.uUneven.value = look.uneven;
     this.world.deckThickness = look.deckThickness;
     this.obstacles.hazard = look.hazard;
     this.paintScene();
     let pt = perfStart();
-    // Hyperspace: no river crossing and no broken deck anywhere near it (Ed, 2026-12-07).
-    const crossings = (this.crossings = clearOfStrips(this.riverPlanner.update(state, this.t, look.rivers), state.hyperspace, (c) => [c.start - 260, c.end + 320]));
+    // Hyperspace: no broken deck anywhere near it (Ed, 2026-12-07; the rules keep river crossings away, planCrossings).
     if (state.hyperspace.length && drops.size) {
       const kept = new Map([...drops].filter(([, p]) => !nearStrip(state.hyperspace, p.edge - 200, p.edge + p.length + 100)));
       if (kept.size !== drops.size) this.drops = kept;
@@ -2091,7 +2129,8 @@ export class View {
       this.perfRivers = crossings.length;
     }
     if (drops.size) this.world.update(dist, roads, drops, this.elevation, crossings);
-    else this.world.update(dist, roads, NO_DROPS, undefined, crossings);
+    else this.world.update(dist, roads, NO_DROPS, this.mirrorY !== 0 ? this.elevation : undefined, crossings);
+    this.bridgeLeap(state, dist, crossings);
     this.brokenDecks.update(drops.size ? this.placeDrop(roads, dist) : null, dt);
     pt = perfSlow(pt, 'world update');
     updateBend(dist, look.bend);
@@ -2209,6 +2248,7 @@ export class View {
     const shifting = Math.abs(lateralSpeed) > 0.5 * (this.t.laneWidth / MASS_LANE);
     this.driftTime += dt * look.driftSpeed;
     this.landDip = 0;
+    this.bridgeAir = false;
     this.slots.forEach((slot, i) => {
       let driftLean = 0;
       if (alive) {
@@ -2503,7 +2543,8 @@ export class View {
     } else this.swing += (0 - this.swing) * Math.min(1, dt * 1.6);
     const sw = this.swing;
     // Through a fall off a broken deck the camera eases into the dive and back out of it, rather than snapping on landing.
-    if (drops.size) this.camSlope += (this.slope - this.camSlope) * Math.min(1, dt * 4);
+    // Off a broken deck, and over an open drawbridge's hump, the camera's pitch follows the slope gently.
+    if (drops.size || drawbridgeAt(dist, this.crossings, 20)) this.camSlope += (this.slope - this.camSlope) * Math.min(1, dt * 4);
     else this.camSlope = this.slope;
     const camSlope = this.camSlope;
     // On a ramp the camera sits back down the slope and looks up it (or the reverse).
@@ -2524,6 +2565,8 @@ export class View {
     const k = this.director.update(state, {
       elevation: this.elevation, levelHeight: LEVEL_HEIGHT, slope: camSlope, speedK, camX: this.camX, dist, alive, fallen: this.fallen,
       open: this.crossings.length ? cityOpen(dist, this.crossings) : 0,
+      drawbridge: this.crossings.length && drawbridgeAt(dist, this.crossings, 160) ? 1 : 0,
+      drawbridgeLift: this.crossings.length ? bridgeLift(dist, this.crossings) : 0,
       goreX: fork ? (fork.boundary + 0.5 - this.roadCentre) * this.t.laneWidth : null,
     }, dt);
     const amount = THREE.MathUtils.clamp(cinematic.amount, 0, 1);
@@ -2726,11 +2769,4 @@ export class View {
 /** Whether anything from d0 to d1 comes near a stretch of the critical strip (its thinning city included). */
 function nearStrip(hyperspace: readonly Stretch[], d0: number, d1: number): boolean {
   return hyperspace.some((x) => d1 > x.from - THIN_IN && d0 < x.to + THIN_OUT);
-}
-
-/** The river crossings that keep clear of every stretch of the strip (`span` is each one's whole reach, its thinning city included). */
-function clearOfStrips<T>(list: readonly T[], hyperspace: readonly Stretch[], span: (c: T) => [number, number]): readonly T[] {
-  if (!hyperspace.length || !list.length) return list;
-  const kept = list.filter((c) => !nearStrip(hyperspace, ...span(c)));
-  return kept.length === list.length ? list : kept;
 }

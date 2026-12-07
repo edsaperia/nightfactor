@@ -503,6 +503,9 @@ class Layer {
             // Towers near a river crossing stand lower or are gone, each by its own share (rivers.ts); 1 with none in view.
             grow *= riverTowerScale(-cityZ, aSlot, position.x);
             transformed.y = transformed.y * max(grow, 0.001) + uCityLift;
+            // A tower wholly gone is sunk out of sight under the water, not left as a flat roof on the ground (seen
+            // from high over an open drawbridge's gap, where the camera rises: drawbridge.ts).
+            if (grow < 0.002) transformed.y -= 400.0;
             transformed.z += cityZ;
           }`,
         )

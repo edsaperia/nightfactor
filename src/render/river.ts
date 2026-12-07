@@ -20,8 +20,10 @@ import { makeRng, range, chance, type Rng } from '../sim/rng';
 import { applyBend } from './bend';
 import { live, quietly, type Tints } from './colors';
 import { cityLook, fadeFromMist } from './city';
-import { bridgeKind, BRIDGE_KINDS, RIVER, type BridgeKind, type Crossing } from './rivers';
+import { bascule, bridgeKind, BRIDGE_KINDS, DRAWBRIDGE, RIVER, type BridgeKind, type Crossing } from './rivers';
 
+/** A lane's width, metres (tuning.laneWidth): the lane paint on the drawbridge's leaves. */
+const LANE = 3.0;
 /** How far below the deck the legs, piers and quay walls reach: below the water, however high the road crosses. */
 const DEEP = 70;
 /** The quays run this far either side of the road (into the haze). */
@@ -42,6 +44,9 @@ class Parts {
   under: THREE.BufferGeometry[] = [];
   lights: THREE.BufferGeometry[] = [];
   beacons: THREE.BufferGeometry[] = [];
+  /** a running surface like the road's (the drawbridge's leaves, which carry the road), and the lane paint on it */
+  surface: THREE.BufferGeometry[] = [];
+  paint: THREE.BufferGeometry[] = [];
 
   /**
    * An axis-aligned box. Long boxes are cut along their length (and wide ones across) as finely as the
@@ -93,14 +98,103 @@ function merged(list: THREE.BufferGeometry[]): THREE.BufferGeometry | null {
  * The deck every kind shares: a slab across the whole corridor (the road slides about on it), its
  * lit edges, and a parapet. `W` is half the corridor; the deck runs from z = 0 to z = -L.
  */
-function deck(P: Parts, W: number, L: number, r: Rng): void {
+function deck(P: Parts, W: number, L: number, r: Rng, z0 = 0, z1 = -L): void {
   const x = W + 2.4;
-  P.box(P.under, -x, x, -2.8, -0.12, 0, -L);
+  P.box(P.under, -x, x, -2.8, -0.12, z0, z1);
   for (const s of [-1, 1]) {
     // Fascia and its light strip, a few segments dead.
-    P.box(P.under, s * x - 0.3, s * x + 0.3, -2.8, 0, 0, -L);
-    P.box(P.structure, s * x - 0.3, s * x + 0.3, 0, 0.9, 0, -L);
-    for (let z = 0; z > -L; z -= 20) if (!chance(r, 0.1)) P.box(P.lights, s * (x + 0.32) - 0.04, s * (x + 0.32) + 0.04, -1.2, -1.0, z, Math.max(-L, z - 20));
+    P.box(P.under, s * x - 0.3, s * x + 0.3, -2.8, 0, z0, z1);
+    P.box(P.structure, s * x - 0.3, s * x + 0.3, 0, 0.9, z0, z1);
+    for (let z = z0; z > z1; z -= 20) if (!chance(r, 0.1)) P.box(P.lights, s * (x + 0.32) - 0.04, s * (x + 0.32) + 0.04, -1.2, -1.0, z, Math.max(z1, z - 20));
+  }
+}
+
+/** Build some parts in their own frame, then move them into place with `m` (the drawbridge's leaves, raised about their hinges). */
+function placed(P: Parts, m: THREE.Matrix4, build: (Q: Parts) => void): void {
+  const Q = new Parts();
+  build(Q);
+  for (const key of ['structure', 'under', 'lights', 'beacons', 'surface', 'paint'] as const) {
+    for (const g of Q[key]) P[key].push(g.applyMatrix4(m));
+  }
+}
+
+/**
+ * An open drawbridge (Ed, 2026-12-07: "let's have those open drawbridge jumps"): an old double-leaf bascule in
+ * the middle of a low viaduct, left open, its two steel leaves raised part-way with their tips towards each other
+ * over the channel. The road climbs the near leaf, the bikes leap the gap over an invisible hump of road
+ * (drawbridge.ts) and land on the far leaf. Each leaf swings on a massive pier that holds its counterweight
+ * (swung down into the pit), with an operator's tower on either side, its cabin lit and a beacon on top; red
+ * warning lamps blink along each tip, and the traffic gates on the approaches stand open, one arm snapped.
+ * The road is cut away from hinge to hinge (roadCut in bend.ts); the viaduct carries its own deck either side.
+ */
+function drawbridge(P: Parts, W: number, L: number, r: Rng): void {
+  const b = bascule({ start: 0, end: L });
+  const nearZ = -b.nearHinge;
+  const farZ = -b.farHinge;
+  const x = W + 2.4;
+  const theta = (DRAWBRIDGE.angle * Math.PI) / 180;
+  // The viaduct either side of the bascule: the shared deck, on low piers every 25 m, a lit rail along each parapet.
+  deck(P, W, L, r, 0, nearZ + 6);
+  deck(P, W, L, r, farZ - 6, -L);
+  for (let z = -12.5; z > -L; z -= 25) {
+    if (z < nearZ + 18 && z > farZ - 18) continue;
+    P.box(P.under, -x + 1, x - 1, -DEEP, -2.8, z + 1.4, z - 1.4);
+    for (const s of [-1, 1]) if (!chance(r, 0.2)) P.box(P.lights, s * (x + 0.35) - 0.05, s * (x + 0.35) + 0.05, -4.4, -3.4, z + 0.3, z - 0.3);
+  }
+  // A leaf, in its own frame: hinged at the origin, reaching along -z, its running surface at y = 0.
+  const leaf = (Q: Parts) => {
+    const len = DRAWBRIDGE.leaf;
+    // The road carries on up the leaf: its surface, worn lane paint (dashes on every lane line of the corridor, a
+    // few gone) and a bright neon edge either side, so the leaf reads as road climbing into the air.
+    Q.box(Q.structure, -x, x, -1.5, -0.08, 0, -len);
+    Q.box(Q.surface, -x + 0.3, x - 0.3, -0.08, 0, 0, -len);
+    // (The corridor's lanes span W less the 0.7 m margin either side: world.ts.)
+    for (let lx = -(W - 0.7) + LANE; lx < W - 0.7 - 0.5; lx += LANE) {
+      for (let z = -1; z > -len + 3; z -= 7.5) if (!chance(r, 0.12)) Q.box(Q.paint, lx - 0.08, lx + 0.08, 0, 0.03, z, z - 3);
+    }
+    for (const s of [-1, 1]) Q.box(Q.lights, s * (W + 0.2) - 0.1, s * (W + 0.2) + 0.1, 0, 0.12, 0, -len);
+    // Four girders under it, deepest at the hinge, and cross ribs between.
+    for (const gx of [-0.75, -0.25, 0.25, 0.75]) Q.box(Q.structure, gx * x - 0.35, gx * x + 0.35, -3.4, -1.5, -0.5, -len + 0.5);
+    for (let z = -4; z > -len; z -= 4) Q.box(Q.structure, -x + 0.6, x - 0.6, -2.6, -1.5, z + 0.25, z - 0.25);
+    // Parapets, with a neon strip along each (a few lengths dead), and the counterweight's tail behind the hinge.
+    for (const s of [-1, 1]) {
+      Q.box(Q.structure, s * x - 0.3, s * x + 0.3, 0, 1.0, 0, -len);
+      for (let z = 0; z > -len; z -= 8) if (!chance(r, 0.15)) Q.box(Q.lights, s * (x - 0.32) - 0.05, s * (x - 0.32) + 0.05, 1.0, 1.12, z, Math.max(-len, z - 8));
+    }
+    Q.box(Q.under, -x + 1.5, x - 1.5, -11, -1.5, 9, 1.2);
+    // The steel lip at the tip, with red lamps blinking along it and a neon band across its face.
+    Q.box(Q.structure, -x, x, -1.5, 0.08, -len + 1.2, -len);
+    for (let lx = -x + 0.8; lx < x; lx += 1.6) Q.box(Q.beacons, lx - 0.22, lx + 0.22, 0.08, 0.36, -len + 0.5, -len + 0.1);
+    Q.box(Q.lights, -x + 0.4, x - 0.4, -1.1, -0.5, -len - 0.02, -len - 0.1);
+  };
+  placed(P, new THREE.Matrix4().makeTranslation(0, 0, nearZ).multiply(new THREE.Matrix4().makeRotationX(theta)), leaf);
+  placed(P, new THREE.Matrix4().makeTranslation(0, 0, farZ).multiply(new THREE.Matrix4().makeRotationY(Math.PI)).multiply(new THREE.Matrix4().makeRotationX(theta)), leaf);
+  // The bascule piers: a massive block under each hinge, down into the water, holding the leaf's pit.
+  for (const [hz, out] of [[nearZ, 1], [farZ, -1]] as const) {
+    P.box(P.under, -x - 5, x + 5, -DEEP, -0.2, hz + out * 14, hz - out * 3);
+    P.box(P.structure, -x - 5, x + 5, -0.2, 0.6, hz + out * 14, hz + out * 6);
+    // Fenders along the channel face, lit at the waterline.
+    for (const s of [-1, 1]) if (!chance(r, 0.2)) P.box(P.lights, s * (x + 3) - 1.5, s * (x + 3) + 1.5, -RIVER.depth + 0.4, -RIVER.depth + 0.6, hz - out * 3.05, hz - out * 3.15);
+    // An operator's tower either side: a shaft, a cabin with a lit band of windows (some dark), a beacon on top.
+    for (const s of [-1, 1]) {
+      const tx = s * (x + 4.2);
+      const tz = hz + out * 8;
+      P.box(P.structure, tx - 1.6, tx + 1.6, 0, 13, tz + 1.6, tz - 1.6);
+      P.box(P.structure, tx - 2.6, tx + 2.6, 13, 17.5, tz + 2.4, tz - 2.4);
+      P.box(P.structure, tx - 3, tx + 3, 17.5, 18.1, tz + 2.8, tz - 2.8);
+      if (!chance(r, 0.25)) P.box(P.lights, tx - 2.65, tx + 2.65, 14.6, 15.8, tz + 2.45, tz - 2.45);
+      P.box(P.beacons, tx - 0.4, tx + 0.4, 18.1, 18.9, tz + 0.4, tz - 0.4);
+    }
+  }
+  // The traffic gates on each approach stand open: posts either side, their arms up (one snapped off short).
+  for (const [gz, k] of [[nearZ + 34, 0], [farZ - 34, 1]] as const) {
+    for (const s of [-1, 1]) {
+      const gx = s * (x - 1.0);
+      P.box(P.structure, gx - 0.35, gx + 0.35, 0, 1.5, gz + 0.35, gz - 0.35);
+      const arm = s < 0 && k === 1 ? 1.6 : 5.5;
+      P.box(P.structure, gx - 0.12, gx + 0.12, 1.5, 1.5 + arm, gz + 0.12, gz - 0.12);
+      for (let y = 2; y < 1.5 + arm; y += 1.4) P.box(P.beacons, gx - 0.14, gx + 0.14, y, y + 0.5, gz + 0.14, gz - 0.14);
+    }
   }
 }
 
@@ -321,9 +415,9 @@ function truss(P: Parts, W: number, L: number, r: Rng): void {
   }
 }
 
-const BUILDERS: Record<BridgeKind, (P: Parts, W: number, L: number, r: Rng) => void> = { suspension, cableStayed, arch: arches, causeway, truss };
+const BUILDERS: Record<BridgeKind, (P: Parts, W: number, L: number, r: Rng) => void> = { suspension, cableStayed, arch: arches, causeway, truss, drawbridge };
 /** each kind's lights in one of the palette's neons */
-const NEON_OF: Record<BridgeKind, number> = { suspension: 0, cableStayed: 2, arch: 4, causeway: 1, truss: 3 };
+const NEON_OF: Record<BridgeKind, number> = { suspension: 0, cableStayed: 2, arch: 4, causeway: 1, truss: 3, drawbridge: 2 };
 
 /** The water's shader: dark, lifting towards the haze at a glancing angle, rippling, and mirroring the scene where the wet-road reflection is drawn. */
 function waterMaterial(wet: { tMirror: { value: THREE.Texture | null }; uMirrorView: { value: THREE.Matrix4 }; uWet: { value: number } }, colors: { deep: THREE.Color; sky: THREE.Color }, time: { value: number }): THREE.MeshBasicMaterial {
@@ -399,6 +493,13 @@ export class Rivers {
     const made = quietly(() => {
       const steel = new THREE.MeshStandardMaterial({ color: 0x2c2a35, roughness: 0.55, metalness: 0.65 });
       const beaconMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 0.25, 0.2) });
+      // The drawbridge's leaves carry the road: its colour, and lane paint.
+      const asphalt = new THREE.MeshStandardMaterial({ color: live.road.color.getHex(), roughness: 0.92, metalness: 0 });
+      // Darker than the road: a leaf faces the headlights nearly square on, and at the road's own shade it glared white.
+      tints.add(asphalt.color, live.road.color, 0.45);
+      const paint = new THREE.MeshBasicMaterial({ color: 0x8a8a92 });
+      fadeFromMist(asphalt, this.bridgeFade);
+      fadeFromMist(paint, this.bridgeFade);
       // Far off a bridge comes out of the mist as the towers do (city.ts), standing at its full height.
       fadeFromMist(steel, this.bridgeFade);
       fadeFromMist(beaconMat, this.bridgeFade);
@@ -406,13 +507,14 @@ export class Rivers {
       BRIDGE_KINDS.forEach((kind, i) => {
         const P = new Parts();
         const r = makeRng(7001 + i * 31);
-        deck(P, W, L, r);
+        // (The drawbridge lays its own deck, open over the bascule.)
+        if (kind !== 'drawbridge') deck(P, W, L, r);
         BUILDERS[kind](P, W, L, r);
         const lightMat = new THREE.MeshBasicMaterial();
         fadeFromMist(lightMat, this.bridgeFade);
         tints.add(lightMat.color, live.neon[NEON_OF[kind]].color, 1.15);
         const g = new THREE.Group();
-        for (const [list, mat] of [[P.structure, steel], [P.under, steel], [P.lights, lightMat], [P.beacons, beaconMat]] as const) {
+        for (const [list, mat] of [[P.structure, steel], [P.under, steel], [P.lights, lightMat], [P.beacons, beaconMat], [P.surface, asphalt], [P.paint, paint]] as const) {
           const geo = merged(list);
           if (!geo) continue;
           const mesh = new THREE.Mesh(geo, mat);

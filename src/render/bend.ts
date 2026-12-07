@@ -325,6 +325,7 @@ export function applyBend(shader: Shader, material?: THREE.Material): void {
     shader.vertexShader = patched;
     shader.uniforms.uBend = bend;
   }
+  if (material?.userData.roadCut) applyRoadCut(shader);
   if (material?.userData.nearFade) applyNearFade(shader, material);
   if (material?.userData.farMist) applyFarMist(shader, material);
   if (material?.userData.voidSink) applyVoid(shader, material);
@@ -333,6 +334,33 @@ export function applyBend(shader: Shader, material?: THREE.Material): void {
   if (frag && frag.includes('#include <colorspace_fragment>') && !frag.includes('isnan(gl_FragColor)')) {
     shader.fragmentShader = frag.replace('#include <colorspace_fragment>', `#include <colorspace_fragment>${SANITISE}`);
   }
+}
+
+/**
+ * The road cut away over an open drawbridge's bascule (drawbridge.ts): the leaves are the bridge's own, and the
+ * gap between them is open water. Whatever is marked with `cutWithRoad` (your road's surface, its barriers and
+ * their glow) is not drawn between `roadCut.value.x` and `.y`, in the world's z (the bikes at 0, ahead negative;
+ * x the nearer). Both 1e6: nothing cut, as before.
+ */
+export const roadCut = { value: new THREE.Vector2(1e6, 1e6) };
+
+function applyRoadCut(shader: Shader): void {
+  const frag = shader.fragmentShader;
+  const line = 'gl_Position = projectionMatrix * mvPosition;';
+  if (!frag || !shader.vertexShader.includes(line) || shader.vertexShader.includes('vRoadCutZ') || !frag.includes('void main() {')) return;
+  shader.vertexShader = 'varying float vRoadCutZ;\n' + shader.vertexShader.replace(line, `vRoadCutZ = (modelMatrix * vec4(transformed, 1.0)).z;\n  ${line}`);
+  shader.fragmentShader = 'uniform vec2 uRoadCut;\nvarying float vRoadCutZ;\n' + frag.replace('void main() {', 'void main() {\n  if (vRoadCutZ < uRoadCut.x && vRoadCutZ > uRoadCut.y) discard;');
+  shader.uniforms.uRoadCut = roadCut;
+}
+
+/** Mark a material to be cut away over an open drawbridge (see roadCut). Its programs are told apart from the unmarked. */
+export function cutWithRoad(m: THREE.Material): void {
+  if (m.userData.roadCut) return;
+  m.userData.roadCut = true;
+  const key = m.customProgramCacheKey;
+  m.customProgramCacheKey = function (this: THREE.Material) {
+    return `${key.call(this)}|roadCut`;
+  };
 }
 
 type Hook = (shader: never, renderer: never) => void;

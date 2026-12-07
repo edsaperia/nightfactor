@@ -16,7 +16,7 @@ import { trickFromParam } from './render/jumpMotion';
 import { BRIDGE_KINDS, RIVER, riverDebug, type BridgeKind } from './render/rivers';
 import { SKIES } from './render/skyLook';
 import { cinematic, smashWeight, type RigSettings } from './render/director';
-import { belowHyperspace, createState, placeRamp, placeWall, resetScore, roadAt, step, STEP, type Fork, type SimState } from './sim/sim';
+import { belowHyperspace, createState, forceCrossing, placeRamp, placeWall, resetScore, roadAt, step, STEP, type Fork, type SimState } from './sim/sim';
 import { tuning } from './sim/tuning';
 import { primeIndex } from './sim/primes';
 import { holdRoad, Tutorial } from './tutorial';
@@ -184,15 +184,22 @@ if (params.has('rivers')) look.rivers = Number(params.get('rivers')) || 0;
 // ?deck=0 (or any thickness in metres) sets look.deckThickness, the flyovers' decks.
 if (params.has('deck')) look.deckThickness = Number(params.get('deck')) || 0;
 const nearRiver = params.get('river') === 'near';
-// ?bridge=suspension (or cableStayed, arch, causeway, truss) makes every crossing that kind of bridge.
+// ?bridge=suspension (or cableStayed, arch, causeway, truss, drawbridge) makes every crossing that kind of bridge.
+// The rules are told too (tuning.bridgeKind): nothing is placed on an open drawbridge. (Crossings already planned
+// keep their kind, so it is best given with ?river=near or from the start of a run.)
 {
   const kind = params.get('bridge') as BridgeKind | null;
-  if (kind && (BRIDGE_KINDS as readonly string[]).includes(kind)) riverDebug.kind = kind;
+  if (kind && (BRIDGE_KINDS as readonly string[]).includes(kind)) {
+    riverDebug.kind = kind;
+    tuning.bridgeKind = kind;
+    for (const c of state.crossings) c.kind = kind;
+  }
 }
 if (nearRiver) {
   const end = state.dist + 250 + RIVER.length + RIVER.bank + RIVER.exit + 200;
   if (state.fork) console.warn('?river=near: a fork is already coming; the crossing may run into it');
   else state.nextForkD = Math.max(state.nextForkD, end);
+  forceCrossing(state, state.dist + 250, tuning);
 }
 // ?sky=sunset (or night, storm, afterglow, aurora, lantern, crescent) shows that sky whatever the palette;
 // ?sky=0 (or any strength) sets look.sky, how strongly the sky is drawn. &strike=2 strikes lightning 2 s in.
@@ -241,7 +248,6 @@ if (replaying) drift.advance(replaying.done * STEP, palettePinned ? 0 : look.pal
 if (params.get('hyperspace') === 'near') state.hyperspace = [{ from: state.dist + 450, to: Infinity }];
 if (params.has('zetat')) view.zeta.startAt(Number(params.get('zetat')) || 0);
 if (nearDrop) view.forceDrop();
-if (nearRiver) view.forceRiver(state, 250);
 if (skyParam in SKIES) view.sky.preset = skyParam;
 if (params.has('strike')) setTimeout(() => view.sky.strike(), Number(params.get('strike')) * 1000 || 0);
 // ?perf (or the debug panel's Look folder) shows the performance overlay and keeps the hitch log (src/perf.ts).
@@ -269,6 +275,7 @@ const audio = new GameAudio();
   };
 }
 view.sky.onThunder = (level) => audio.thunder(level);
+view.onBridgeLeap = (phase) => audio.bridgeLeap(phase);
 const hud = new Hud(
   audio.muted,
   (muted) => {

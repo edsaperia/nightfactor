@@ -191,6 +191,16 @@ export const tuning = {
   wallRampClear: 120,
 
   /**
+   * Open drawbridges (Ed, 2026-12-07): one river crossing in six is an open drawbridge whose bikes leap the
+   * gap over an invisible hump of road (drawing only; in the rules the road stays continuous). Nothing is
+   * placed on its bascule or within a margin of it (src/sim/crossings.ts, drawbridgeClear): no obstacle,
+   * wall, ramp (nor its run-up or landing) or machine. Off: no drawbridges, and a seeded run is exactly as before.
+   * `bridgeKind` (?bridge=) makes every crossing that kind ('' = chosen per crossing).
+   */
+  drawbridges: true,
+  bridgeKind: '' as string,
+
+  /**
    * A wipeout no longer ends the game (Ed, 2026-12-06): one long run. After a wipeout the bikes' point
    * of view scrubs speed like the sliding wreck does (crashDecel plus crashDrag times the speed, m/s per
    * second, the wreck's own friction, so the camera stays with it at any speed); respawnDelay seconds

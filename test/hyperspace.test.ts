@@ -13,10 +13,11 @@
 import { describe, expect, it } from 'vitest';
 import { factorise } from '../src/sim/primes';
 import {
-  belowHyperspace, createState, forkBranches, inHyperspace, placeRamp, POLE_LEVEL, rampClearAfter, rampClearBefore, roadAt, step, type Intent, type Obstacle, type Ramp, type RoadSegment,
+  belowHyperspace, createState, crossingReach, forceCrossing, forkBranches, HYPERSPACE_VOID, inHyperspace, nearHyperspace, placeRamp, POLE_LEVEL, rampClearAfter, rampClearBefore, roadAt, step, type Intent, type Obstacle, type Ramp, type RoadSegment, type Stretch,
   type SimEvent, type SimState,
 } from '../src/sim/sim';
 import { tuning } from '../src/sim/tuning';
+import type { Crossing } from '../src/sim/crossings';
 
 const BILLION = 1000000005; // 3 · 5 · 66,666,667
 const OFF = { ...tuning, hyperspace: false };
@@ -267,12 +268,17 @@ describe('lanes in hyperspace', () => {
   });
 
   it('goes back within the city corridor where hyperspace ends', () => {
-    const s = createState(2, { ...tuning, startScore: BILLION });
+    // (the first of a few seeds whose road widens past the city's in hyperspace within four minutes)
+    let s = createState(2, { ...tuning, startScore: BILLION });
     let wide = false;
-    for (let i = 0; i < 60 * 60 * 4 && !wide; i++) {
-      ride(s, 1);
-      const here = roadAt(s, s.dist);
-      wide = inHyperspace(s, s.dist) && here.right - here.left + 1 > tuning.maxLanes;
+    for (const seed of [2, 3, 4, 5, 6, 7, 8, 9]) {
+      s = createState(seed, { ...tuning, startScore: BILLION });
+      for (let i = 0; i < 60 * 60 * 4 && !wide; i++) {
+        ride(s, 1);
+        const here = roadAt(s, s.dist);
+        wide = inHyperspace(s, s.dist) && here.right - here.left + 1 > tuning.maxLanes;
+      }
+      if (wide) break;
     }
     expect(wide).toBe(true);
     // The number falls below 1e8: hyperspace's end is placed, and the road goes back within the corridor from there.
@@ -292,14 +298,23 @@ describe('lanes in hyperspace', () => {
   });
 
   it('goes back within the city corridor at a wipeout', () => {
-    const s = createState(2, { ...tuning, startScore: BILLION });
+    // (the first of a few seeds whose road widens past the city's in hyperspace within four minutes)
+    let s = createState(2, { ...tuning, startScore: BILLION });
     let wide = false;
-    for (let i = 0; i < 60 * 60 * 4 && !wide; i++) {
-      ride(s, 1);
-      const here = roadAt(s, s.dist);
-      wide = inHyperspace(s, s.dist) && here.right - here.left + 1 > tuning.maxLanes;
+    for (const seed of [2, 3, 4, 5, 6, 7, 8, 9]) {
+      s = createState(seed, { ...tuning, startScore: BILLION });
+      for (let i = 0; i < 60 * 60 * 4 && !wide; i++) {
+        ride(s, 1);
+        const here = roadAt(s, s.dist);
+        wide = inHyperspace(s, s.dist) && here.right - here.left + 1 > tuning.maxLanes;
+      }
+      if (wide) break;
     }
     expect(wide).toBe(true);
+    // a pole straight ahead of the lead bike, so the wipeout comes now
+    const pole = s.obstacles.find((o) => o.kind === 'pole');
+    expect(pole).toBeDefined();
+    s.obstacles.push({ ...pole!, id: s.nextId++, lane: s.lead, d: s.dist + 15 });
     let crashed = false;
     for (let i = 0; i < 60 * 60 && !crashed; i++) crashed = step(s, [], tuning).some((e) => e.type === 'crash');
     expect(crashed).toBe(true);
@@ -307,6 +322,46 @@ describe('lanes in hyperspace', () => {
       expect(r.left).toBeGreaterThanOrEqual(s.corridorLeft);
       expect(r.right).toBeLessThanOrEqual(s.corridorRight);
     }
+  });
+});
+
+describe('rivers and hyperspace (#121 planned crossings in the rules)', () => {
+  it('plans no river crossing whose reach comes near a stretch of hyperspace, in or out of it', () => {
+    let seenCrossings = 0;
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      // From just under the start, through a long stay, out below 100 million, and on in the city.
+      const s = createState(seed, { ...tuning, startScore: 999999937 });
+      const crossings = new Map<number, Crossing>();
+      const stretches = new Map<number, Stretch>();
+      const note = () => {
+        for (const c of s.crossings) crossings.set(c.start, c);
+        for (const x of s.hyperspace) stretches.set(x.from, { ...x });
+      };
+      ride(s, 60 * 30, tuning, note);
+      s.score = BILLION; s.factors = factorise(BILLION);
+      ride(s, 60 * 60 * 2, tuning, note);
+      s.score = 66666667; s.factors = factorise(66666667);
+      ride(s, 60 * 60 * 2, tuning, note);
+      const all = { hyperspace: [...stretches.values()] };
+      expect(all.hyperspace.length).toBeGreaterThan(0);
+      for (const c of crossings.values()) {
+        seenCrossings++;
+        expect(nearHyperspace(all, ...crossingReach(c))).toBe(false);
+      }
+    }
+    expect(seenCrossings).toBeGreaterThan(0);
+  });
+
+  it('leaves a crossing planned before the start as it is, and starts hyperspace beyond it', () => {
+    const s = createState(4, { ...tuning, startScore: 999999937 });
+    ride(s, 60 * 5);
+    const c = forceCrossing(s, s.dist + 500);
+    const before = { ...c };
+    s.score = BILLION; s.factors = factorise(BILLION);
+    ride(s, 60);
+    expect(s.hyperspace.length).toBe(1);
+    expect(s.hyperspace[0].from).toBeGreaterThanOrEqual(crossingReach(before)[1] + HYPERSPACE_VOID);
+    expect(s.crossings.find((x) => x.start === before.start)).toEqual(expect.objectContaining({ start: before.start, end: before.end, kind: before.kind }));
   });
 });
 
@@ -343,7 +398,7 @@ describe('switched off', () => {
   }
 
   it('leaves seeded runs at a billion exactly as on main', () => {
-    // Recorded on main at 839c2de (after #120's run-up clears; first recorded at 3c78802, before the strip), the same runs
+    // Recorded on main at 4c2fbe8 (after #120's run-up clears and #121's drawbridges, the same as at 839c2de; first recorded at 3c78802, before the strip), the same runs
     // held at 1,000,000,005 and 4,500,000,000,001,335. Re-record on main when main changes placement.
     expect([fingerprint(1, BILLION, OFF), fingerprint(3, 4500000000001335, OFF)]).toEqual(GOLDEN_MAIN);
     const s = createState(1, { ...OFF, startScore: BILLION });
@@ -356,4 +411,4 @@ describe('switched off', () => {
   });
 });
 
-const GOLDEN_MAIN = ['205:3382182724:17670.432', '170:3600033874:28615.446']; // main at 839c2de
+const GOLDEN_MAIN = ['205:3382182724:17670.432', '170:3600033874:28615.446']; // main at 4c2fbe8

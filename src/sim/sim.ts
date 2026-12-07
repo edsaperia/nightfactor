@@ -17,6 +17,7 @@ import { factorise, isPrime, MAX_SCORE, primeAbove, primeAtShare, primeIndex, ty
 import { tuning as defaultTuning, type Tuning } from './tuning';
 import { CLASS_SHAPE, classForLevel, hugeKind, hugeStackHeight, titanFlanks, type SizeClass } from './sizeClasses';
 import { RUNUP_CLEAR_MAX, runupClearBefore, runupLength } from './rampRunup';
+import { drawbridgeClear, kindAt, planCrossing, RIVER, type Crossing } from './crossings';
 
 export const STEP = 1 / 60;
 
@@ -392,6 +393,13 @@ export interface SimState {
    * `to` metres (to is Infinity until its end is placed). `wipe`: ended by a wipeout, where the bikes crashed.
    */
   hyperspace: Stretch[];
+  /**
+   * River crossings ahead (and a little behind), planned from the road as each stretch between a merge and the
+   * next fork becomes known (planCrossings; src/sim/crossings.ts). The drawing draws them; the rules place
+   * nothing on an open drawbridge's bascule. `crossingSeen`: the stretches already planned (by their start).
+   */
+  crossings: Crossing[];
+  crossingSeen: number[];
 }
 
 /** A stretch of the critical strip. */
@@ -436,6 +444,22 @@ export function belowHyperspace(enter: number): number {
   let p = 2;
   while (p * 2 < enter) p *= 2;
   return p;
+}
+
+/**
+ * Metres either side of hyperspace kept free of river crossings: beyond the 320 m over which the city sinks before
+ * its start and the 260 m it takes to come back after its end (src/render/hyperspace.ts THIN_IN, THIN_OUT).
+ */
+export const HYPERSPACE_VOID = 400;
+
+/** Whether anything from d0 to d1 metres along comes within HYPERSPACE_VOID of a stretch of hyperspace. */
+export function nearHyperspace(s: Pick<SimState, 'hyperspace'>, d0: number, d1: number): boolean {
+  return s.hyperspace.some((x) => d1 > x.from - HYPERSPACE_VOID && d0 < x.to + HYPERSPACE_VOID);
+}
+
+/** A river crossing's whole reach along the road: its approach and thinning city, the water, and the city building up again. */
+export function crossingReach(c: Crossing): [number, number] {
+  return [c.start - RIVER.bank - RIVER.approach, c.end + RIVER.bank + RIVER.exit];
 }
 
 /** Whether d metres along is in the critical strip. */
@@ -552,6 +576,8 @@ export function createState(seed: number, t: Tuning = defaultTuning): SimState {
     respawns: 0,
     clearRoadTo: -Infinity,
     hyperspace: [],
+    crossings: [],
+    crossingSeen: [],
   };
   s.speed = targetSpeed(score, t);
   fitToRoad(s);
@@ -653,6 +679,7 @@ export function step(
     if (s.alive) squeeze(s, t, events);
   }
 
+  planCrossings(s, t);
   placeRamps(s, t);
   spawnRows(s, t);
   moveRiders(s, t);
@@ -936,6 +963,81 @@ export function resetScore(s: SimState, t: Tuning): SimEvent[] {
   return from === s.score ? [] : [{ type: 'transform', from, to: s.score }];
 }
 
+/** For forks switched off (a debug setting): the road is cut into stretches this long, each planned like the one between a merge and a fork. */
+const NO_FORK_STRETCH = RIVER.window;
+
+/**
+ * Plan the river crossings as the road becomes known: one decision per stretch between a merge and the next
+ * fork, from that stretch alone (planCrossing in crossings.ts), never changed. A stretch is known in full once
+ * the fork before it is placed (planRoad): its merge, and the gap from there to the next fork, are set then,
+ * when that fork is spawnAhead + 300 m ahead at the most. So its merge is known at least that much plus
+ * connectorMin ahead (less a step's riding, to be safe), before any row or ramp can be placed beyond it.
+ * Every crossing the drawing could show is planned (the drawing's share, look.rivers, only leaves some out).
+ */
+function planCrossings(s: SimState, t: Tuning): void {
+  if (s.crossings.length && s.crossings[0].end + 1500 < s.dist) s.crossings.shift();
+  const plan = (from: number, to: number, knownBefore: number) => {
+    if (s.crossingSeen.includes(from)) return;
+    s.crossingSeen.push(from);
+    if (s.crossingSeen[0] < s.dist - 5000) s.crossingSeen = s.crossingSeen.filter((k) => k >= s.dist - 5000);
+    const c = planCrossing(from, to, RIVER.share, knownBefore);
+    if (!c) return;
+    // No river in hyperspace (Ed, 2026-12-07): none whose reach, its thinning city included, comes near a stretch of it.
+    if (nearHyperspace(s, ...crossingReach(c))) return;
+    c.kind = kindAt(c.start, t.drawbridges, t.bridgeKind);
+    c.from = from;
+    s.crossings.push(c);
+    s.crossings.sort((a, b) => a.start - b.start);
+  };
+  if (t.forks) {
+    const knownBefore = t.connectorMin + t.spawnAhead + 300 - 10;
+    // The stretch since the last merge (none before the first fork: the run's opening stretch has no crossing),
+    // and the one after the coming fork's merge. Either way the same two numbers decide it.
+    const last = s.road[s.road.length - 1];
+    if (last.d > 0) plan(last.d, s.nextForkD, knownBefore);
+    if (s.fork) plan(s.fork.joinD, s.fork.joinD + s.forkGap, knownBefore);
+  } else {
+    // No forks: fixed stretches, each known well ahead.
+    for (let k = Math.max(1, Math.floor(s.dist / NO_FORK_STRETCH)); k * NO_FORK_STRETCH < s.dist + 2 * RIVER.look; k++) {
+      plan(k * NO_FORK_STRETCH, k * NO_FORK_STRETCH + NO_FORK_STRETCH * 0.999, RIVER.look);
+    }
+  }
+}
+
+/**
+ * A crossing starting `start` metres along, whatever the plan (?river=near), and none planned on the stretch it is
+ * on. Anything already placed on a drawbridge's bascule is taken away. Returns it.
+ */
+export function forceCrossing(s: SimState, start: number, t: Tuning = defaultTuning): Crossing {
+  const c: Crossing = { start, end: start + RIVER.length, kind: kindAt(start, t.drawbridges, t.bridgeKind) };
+  s.crossingSeen.push(s.road[s.road.length - 1].d);
+  // One crossing at a time: any planned close to it gives way.
+  s.crossings = s.crossings.filter((x) => x.end + RIVER.bank + RIVER.exit < c.start - RIVER.bank - RIVER.approach || x.start - RIVER.bank - RIVER.approach > c.end + RIVER.bank + RIVER.exit);
+  s.crossings.push(c);
+  s.crossings.sort((a, b) => a.start - b.start);
+  if (c.kind === 'drawbridge') {
+    const z = drawbridgeClear(c);
+    s.obstacles = s.obstacles.filter((o) => o.d + reachOf(o.kind) < z.from || o.d - reachOf(o.kind) > z.to);
+    s.ramps = s.ramps.filter((r) => r.d < z.from - rampClearAfter(s, t) || r.d - rampClearBefore(r, t) > z.to);
+    for (const w of s.walls) if (w.d >= z.from && w.d <= z.to) w.done = true;
+  }
+  return c;
+}
+
+/**
+ * Does [d - back, d + ahead] meet an open drawbridge's clear stretch (its bascule and the margins either side)?
+ * Nothing is placed there (Ed, 2026-12-07: "just make sure no obstacles are placed on the bridges").
+ */
+export function onDrawbridge(s: SimState, t: Tuning, d: number, back: number, ahead = back): boolean {
+  if (!t.drawbridges) return false;
+  for (const c of s.crossings) {
+    if (c.kind !== 'drawbridge') continue;
+    const z = drawbridgeClear(c);
+    if (d + ahead >= z.from && d - back <= z.to) return true;
+  }
+  return false;
+}
+
 /** Stand one obstacle of a given level on the road, d metres along (used by the tutorial). */
 export function placeObstacle(s: SimState, lane: number, d: number, level: number, t: Tuning = defaultTuning): void {
   s.obstacles.push({
@@ -1163,6 +1265,8 @@ function spawnRows(s: SimState, t: Tuning): void {
       const big = isMachine(kind) ? reachOf(kind) : 0;
       if (nearRamp(s, t, lane, d, isRider ? 10 : big)) continue;
       if (big && d - big <= s.clearRoadTo) continue;
+      // Nothing on an open drawbridge's bascule, whatever its length (an enemy rider may still ride on to it).
+      if (onDrawbridge(s, t, d, reachOf(kind))) continue;
       row.push({
         id: s.nextId++,
         kind,
@@ -1335,7 +1439,14 @@ function planHyperspace(s: SimState, t: Tuning): void {
       narrowToCity(s, last.to);
     }
   } else if (s.score >= t.hyperspaceEnter) {
-    s.hyperspace.push({ from: Math.max(s.dist + t.hyperspaceAhead, last ? last.to + t.hyperspaceCityGap : -Infinity), to: Infinity });
+    let from = Math.max(s.dist + t.hyperspaceAhead, last ? last.to + t.hyperspaceCityGap : -Infinity);
+    // A river crossing already planned stays as it is (anything placed before the start does): hyperspace starts beyond
+    // it, its city built up again first.
+    for (const c of s.crossings) {
+      const b = crossingReach(c)[1];
+      if (b > from - HYPERSPACE_VOID) from = b + HYPERSPACE_VOID;
+    }
+    s.hyperspace.push({ from, to: Infinity });
   }
 }
 
@@ -1431,6 +1542,16 @@ function rampAllowedFrom(s: SimState, t: Tuning, d: number, runup: number): numb
   // And no wall on that run-up, nor within rampClear of its far end.
   const wallBack = Math.max(t.wallRampClear, back > 0 ? back + t.rampClear : 0);
   for (const w of s.walls) if (w.d >= d - wallBack && w.d <= d + t.wallRampClear) return w.d + wallBack + 1;
+  // Nor on an open drawbridge: not the ramp, its run-up, nor where a jumper lands.
+  if (t.drawbridges) {
+    const before = back > 0 ? back : t.rampClear;
+    const after = rampClearAfter(s, t);
+    for (const c of s.crossings) {
+      if (c.kind !== 'drawbridge') continue;
+      const z = drawbridgeClear(c);
+      if (d + after >= z.from && d - before <= z.to) return z.to + before + 1;
+    }
+  }
   if (s.fork) return d < s.fork.d - t.rampForkClear ? d : Infinity;
   if (t.forks && d >= s.nextForkD - t.rampForkClear) return Infinity;
   return d;
@@ -1546,6 +1667,8 @@ export function wallSolution(score: number, prime: number, lanes: number, maxSwi
 /** Is d far enough from every fork, merge and jump ramp for a smash wall? */
 function wallAllowedAt(s: SimState, t: Tuning, d: number): boolean {
   for (const z of s.noWall) if (d >= z.from && d <= z.to) return false;
+  // Not on an open drawbridge (its biggest pieces reach 10 m either side).
+  if (onDrawbridge(s, t, d, 12)) return false;
   if (s.fork ? d >= s.fork.d - t.wallForkClear : t.forks && d >= s.nextForkD - t.wallForkClear) return false;
   // Nor on a ramp's run-up kept clear, nor within rampClear of its far end.
   return !s.ramps.some((r) => d >= r.d - Math.max(t.wallRampClear, r.runup > 0 ? rampClearBefore(r, t) + t.rampClear : 0) && d <= r.d + t.wallRampClear);
@@ -1684,6 +1807,7 @@ function pairUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
     if (machine) {
       const length = reachOf(cls);
       if (nearRamp(s, t, a.lane, a.d, length) || nearRamp(s, t, b.lane, a.d, length) || a.d - length <= s.clearRoadTo) continue;
+      if (onDrawbridge(s, t, a.d, length)) continue;
       a.kind = b.kind = cls;
     }
     b.d = a.d;
@@ -1742,7 +1866,7 @@ function trioUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
       if (r && (L < r.left || R > r.right || r.right - r.left + 1 < t.threeLaneMinRoad)) steady = false;
     }
     if (!steady) continue;
-    if ([L, m.lane, R].some((lane) => nearRamp(s, t, lane, m.d, reach)) || m.d - reach <= s.clearRoadTo) continue;
+    if ([L, m.lane, R].some((lane) => nearRamp(s, t, lane, m.d, reach)) || m.d - reach <= s.clearRoadTo || onDrawbridge(s, t, m.d, reach)) continue;
     if (hash3(s.seed, m.row, m.lane ^ 0x3a7) % 1000 >= t.threeLaneChance * 1000) continue;
     const column = (lane: number): Obstacle => {
       const o: Obstacle = { ...m, id: s.nextId++, lane, targetLane: lane };

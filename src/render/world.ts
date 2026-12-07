@@ -6,7 +6,8 @@ import * as THREE from 'three';
 import { makeRng, pick, range, chance } from '../sim/rng';
 import { forkBranches, type AuxRoad, type Fork, type RoadSegment } from '../sim/sim';
 import type { Tuning } from '../sim/tuning';
-import { applyBend, BEND_START, fadeFromFarMist, fadeNearCamera, farMistHaze } from './bend';
+import { applyBend, BEND_START, cutWithRoad, fadeFromFarMist, fadeNearCamera, farMistHaze, roadCut } from './bend';
+import { roadCut as drawbridgeCut } from './drawbridge';
 import { makeSigns, type SignSet } from './signs';
 import { live, paletteBlend, quietly, Tints } from './colors';
 import { skyLight } from './skyLight';
@@ -710,6 +711,8 @@ export class World {
       }
       for (const m of meshes) {
         m.frustumCulled = false;
+        // Your road, its barriers and their glow are cut away over an open drawbridge's bascule (roadCut in bend.ts).
+        if (main) cutWithRoad(m.material as THREE.Material);
         this.group.add(m);
       }
       // Its deck: hidden until a stretch of it is off the ground. Below the road, so left out of the reflection.
@@ -1340,6 +1343,9 @@ export class World {
     // footbridges stand back from it (the bridge has its own overhead steel, and the footbridges have no towers to join).
     const river = Rivers.inView(dist, crossings);
     const onRiver = (D: number, before: number, after: number) => !!river && D > river.start - before && D < river.end + after;
+    // An open drawbridge: the road is cut away over its bascule, and no lamp stands there (the leaves carry their own lights).
+    const cut = river ? drawbridgeCut(river) : null;
+    const onCut = (D: number, margin: number) => !!cut && D > cut.from - margin && D < cut.to + margin;
     this.planAway(view, now);
     const leaving = this.leaving;
     // The road you are on, changing width where it forks and merges, and climbing or dropping on ramps.
@@ -1458,7 +1464,7 @@ export class World {
       const height = standLift(dist - z) + here;
       const pier = this.piers[i];
       // None near a broken deck's edge: they went down with it.
-      const gone = edges.length > 0 && inGap(dist - z, 26, 10);
+      const gone = (edges.length > 0 && inGap(dist - z, 26, 10)) || onCut(dist - z, 3);
       if (gone) lampBright.set(item, 0);
       this.lamps[i].visible = !gone;
       // (The decks bring their own piers.)
@@ -1503,5 +1509,7 @@ export class World {
     const shown = this.rivers.update(dist, crossings, lift, -here);
     if (shown) this.riverGround.uRiverZ.value.set(-(shown.start - dist), -(shown.end - dist));
     else this.riverGround.uRiverZ.value.set(1e6, 1e6);
+    if (cut) roadCut.value.set(-(cut.from - dist), -(cut.to - dist));
+    else roadCut.value.set(1e6, 1e6);
   }
 }
