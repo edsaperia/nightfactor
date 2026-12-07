@@ -87,3 +87,30 @@ describe('the close-up detail pass', () => {
     expect(r.boundingBox!.max.x).toBeCloseTo(0.05, 3);
   });
 });
+
+describe('an energy bike on the pause screen', () => {
+  it('keeps lines of light crisp: no bevels, no occlusion, nothing added', async () => {
+    const { detailBike } = await import('../src/render/closeDetail');
+    const group = new THREE.Group();
+    const light = new THREE.MeshBasicMaterial({ color: 0x00ffff });
+    const wheels: [THREE.Object3D, THREE.Object3D] = [new THREE.Group(), new THREE.Group()];
+    for (const w of wheels) {
+      w.add(new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.02, 6, 30), light));
+      group.add(w);
+    }
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.03, 0.03), light);
+    group.add(beam);
+    const bike = { group, wheels, wheelRadii: [0.3, 0.3], spec: { scale: 1 }, dispose() {} } as unknown as Parameters<typeof detailBike>[0];
+    const job = detailBike(bike);
+    let r = job.next();
+    while (!r.done) r = job.next();
+    expect(r.value.energy).toBe(true);
+    expect(r.value.added).toBe(0);
+    // the beam is still a plain box (8 corners' worth of a box, not a rounded one), with no baked occlusion
+    expect(beam.geometry.attributes.position.count).toBe(24);
+    expect(beam.geometry.attributes.color).toBeUndefined();
+    // the rings of light are rounder
+    const ring = wheels[0].children[0] as THREE.Mesh;
+    expect(ring.geometry.attributes.position.count).toBeGreaterThan(7 * 31);
+  });
+});

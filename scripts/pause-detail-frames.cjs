@@ -64,7 +64,6 @@ async function main() {
       await ready(page);
       await page.evaluate(() => document.fonts.ready);
       await page.evaluate(() => { window.__bench.sync = () => {}; });
-      const client = await context.newCDPSession(page);
       const pauseAt = o.cold ? 3 : o.pauseAt;
       const last = pauseAt + Math.max(...o.frames);
       for (let f = 1; f <= last; f++) {
@@ -86,9 +85,8 @@ async function main() {
         }
         const k = f - pauseAt;
         if (o.frames.includes(k)) {
-          const img = await client.send('Page.captureScreenshot', { format: 'jpeg', quality: 80, clip: { x: 0, y: 0, width: size.width, height: size.height, scale: 1 } });
           const file = path.join(o.out, `${sizeName}-${scene.name}-f${String(k).padStart(3, '0')}.jpg`);
-          fs.writeFileSync(file, Buffer.from(img.data, 'base64'));
+          await page.screenshot({ path: file, type: 'jpeg', quality: 82 });
           const st = await page.evaluate(() => window.battlebike.pauseScene && window.battlebike.pauseScene.rideState || null);
           console.log(file, JSON.stringify(st));
         }
