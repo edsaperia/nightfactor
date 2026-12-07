@@ -263,7 +263,7 @@ export class Hud {
    * At your peak (Ed, 2026-12-07; question 459: cycling neon that pulses on the beat): while the number you
    * are on is your score and above 20, the score cycles slowly through the logo's cyan, pink and gold (CSS)
    * and its halo swells on each beat of the music heard, read from the music engine's own clock. It eases in
-   * over about a second and out a little slower; it is off during the wipeout shot (letterbox), on the
+   * within about a third of a second and out a little slower; it is off during the wipeout shot (letterbox), on the
    * title card and on the pause screen. With the sound muted it still follows the (silent) music's beat,
    * more gently; with no music running at all it keeps a gentle beat of its own at the tempo the music
    * would have at this speed.
@@ -276,8 +276,8 @@ export class Hud {
     const hidden =
       this.root.classList.contains('titled') || this.root.classList.contains('paused') || document.documentElement.classList.contains('letterboxed');
     const want = peakFxParam === 'off' ? 0 : (peakFxParam === 'on' || atPeak) && !hidden ? 1 : 0;
-    // Eased both ways, never snapping: in with a time constant of 0.3 s, out with 0.45 s.
-    this.fxK += (want - this.fxK) * (1 - Math.exp(-dt / (want > this.fxK ? 0.3 : 0.45)));
+    // Eased both ways, never snapping, but quick (Ed, 2026-12-07: faster): in with a time constant of 0.12 s, out with 0.18 s.
+    this.fxK += (want - this.fxK) * (1 - Math.exp(-dt / (want > this.fxK ? 0.12 : 0.18)));
     if (want === 0 && this.fxK < 0.003) this.fxK = 0;
     const on = this.fxK > 0;
     if (on !== this.fxOn) {
