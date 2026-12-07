@@ -679,7 +679,15 @@ function report(results, o) {
   }
   if (seams.length) {
     L.push('');
-    L.push(`Seams, left out (two faces in one plane that only abut: they tie along a line one pixel wide, with no area, and show as nothing): ${seams.map((e) => `${e.a} ✕ ${e.b} (${e.pixels} px)`).join('; ')}.`);
+    L.push('## Lines only, over all shots');
+    L.push('');
+    L.push('Pairs that fight along lines with no area: a seam (two faces in one plane that only abut, which shows as nothing) or a thin strip of real overlap seen from far off (which flickers). Judged one by one.');
+    L.push('');
+    L.push('| pixels | shots | pair | worst shot | at (m from camera) | crop |');
+    L.push('|---:|---:|---|---|---:|---|');
+    for (const e of seams.sort((x, y) => y.pixels - x.pixels)) {
+      L.push(`| ${e.pixels} | ${e.shots} | ${e.a} ✕ ${e.b} | ${e.worst.label} (${e.worst.pixels} px) | ${e.worst.metres} | ${e.worst.crop ? `![](${e.worst.crop})` : ''} |`);
+    }
   }
   if (glows.length) {
     L.push('');
