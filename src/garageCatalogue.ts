@@ -19,13 +19,14 @@ import * as THREE from 'three';
 import { currentPalette, live } from './render/colors';
 import { HAZARD, Obstacles } from './render/obstacles';
 import type { Model } from './render/obstacleModels';
-import { barricadeModel, catalogueModel, CATALOGUE, variantModel, type Variant } from './render/obstacleCatalogue';
+import { barricadeModel, catalogueModel, CATALOGUE, MACHINES, variantModel, type Variant } from './render/obstacleCatalogue';
 import { BARRICADES, BARRICADE_NAMES, CAR_PAINTS, posed, POLICE, TAXI, type Barricade, type Gate } from './render/obstacleKit';
 import { Kit } from './render/obstacleModels';
 import { CLASS_NAMES, CLASS_SHAPE, classForLevel, type SizeClass } from './sim/sizeClasses';
 import { OBSTACLE_SCALE, type Obstacle } from './sim/sim';
 import { nthPrime, primeIndex } from './sim/primes';
 import { makeGlowTexture } from './render/world';
+import { tuning } from './sim/tuning';
 
 interface Piece {
   model: Model;
@@ -39,8 +40,11 @@ interface Cell {
   pieces: Piece[];
 }
 
+/** Where the camera looks from in a cell (&view=): from behind a little to one side, the side, the front, high. */
+const VIEWS: Record<string, [number, number, number]> = { back: [6, 4, 10], side: [12, 3, 1.5], front: [-6, 4, -10], high: [5, 13, 7] };
+
 /** A prime that stands for a class (its first). */
-const PRIME: Record<SizeClass, number> = { cone: 2, tyres: 3, barrel: 5, wreck: 7, skip: 11, car: 17, van: 23, truck: 37, heavy: 47, huge: 67 };
+const PRIME: Record<SizeClass, number> = { cone: 2, tyres: 3, barrel: 5, wreck: 7, skip: 11, car: 17, van: 23, truck: 37, heavy: 47, huge: 67, industry: 67, war: 101, titan: 149 };
 
 function variantCells(classes: SizeClass[], lanes: 1 | 2): Cell[] {
   const cells: Cell[] = [];
@@ -82,6 +86,31 @@ function paintCells(): Cell[] {
   CAR_PAINTS.forEach((c, i) => make(c, 'plain', names[i]));
   make(TAXI, 'taxi', 'taxi ochre');
   make(POLICE, 'police', 'police');
+  return cells;
+}
+
+/**
+ * The big machines (tuning.bigMachines): every variant, each column of a two- or three-lane piece with its
+ * own prime of the class. &builds=all shows every build (as found, another pose, burning).
+ */
+function machineCells(params: URLSearchParams): Cell[] {
+  const cells: Cell[] = [];
+  const all = params.get('builds') === 'all';
+  const tier = params.get('tier');
+  for (const v of MACHINES) {
+    const cls = v.classes[0];
+    if (tier && cls !== tier) continue;
+    for (let b = 0; b < (all ? v.builds : 1); b++) {
+      const model = variantModel(v, b, cls);
+      const p = PRIME[cls];
+      const pieces: Piece[] = [];
+      for (let lane = 0; lane < v.lanes; lane++) {
+        const q = nthPrime(primeIndex(p) + lane + (cls === 'industry' ? 2 : 1));
+        pieces.push({ model, level: q, x: lane * tuning.laneWidth, bare: lane > 0 });
+      }
+      cells.push({ caption: `${model.name} · ${CLASS_NAMES[cls]}`, pieces });
+    }
+  }
   return cells;
 }
 
@@ -159,6 +188,7 @@ export function catalogueSheet(renderer: THREE.WebGLRenderer, scene: THREE.Scene
             : page === 'large' ? variantCells(['van', 'truck', 'heavy'], 1)
               : page === 'angles' ? angleCells()
               : page === 'huge' ? hugeCells()
+              : page === 'machines' ? machineCells(params)
                 : page === 'two' ? variantCells(['cone', 'tyres', 'barrel', 'wreck', 'skip', 'car', 'van', 'truck', 'heavy', 'huge'], 2)
                   : wallCells();
   // &only=3 (or 3,5,9): just those cells, large.
@@ -172,6 +202,7 @@ export function catalogueSheet(renderer: THREE.WebGLRenderer, scene: THREE.Scene
     paint: 'Faded paints and liveries (tinted toward the palette)', large: 'Vans (23 to 31), large (37 to 61), one lane', huge: 'Huge, one lane (67 and up)',
     two: 'Two-lane pieces: a number over each column', walls: 'Smash walls: each barricade all small primes, then mixed around a gate',
     angles: 'Cars and vans at many angles (turn picked from the id; shrunk to stay in the lane)',
+    machines: 'Big machines: heavy industry (67 to 97), war machines (101 to 139), titans (149 to 199); a number over each lane',
   };
   document.querySelector('p')!.textContent = `${titles[page] ?? page} · ${currentPalette().name}`;
 
@@ -239,7 +270,7 @@ export function catalogueSheet(renderer: THREE.WebGLRenderer, scene: THREE.Scene
       const tall = tallest <= 5.25 ? tallest + 1.1 : tallest;
       const len = (cell.pieces[0].model.front ?? 2) * 2 * OBSTACLE_SCALE;
       const aspect = cw / (ch - 18);
-      const r = Math.max((0.5 * (x1 - x0 + len * 0.35)) / aspect, 0.5 * tall * 1.15) + 0.2;
+      const r = Math.max((0.5 * (x1 - x0 + len * (page === 'machines' ? 0.8 : 0.35))) / aspect, 0.5 * tall * 1.15) + 0.2;
       camera.left = -r * aspect;
       camera.right = r * aspect;
       camera.top = r * 1.06;
@@ -247,9 +278,11 @@ export function catalogueSheet(renderer: THREE.WebGLRenderer, scene: THREE.Scene
       camera.near = -300;
       camera.far = 300;
       const cx = i * SPACING + (x0 + x1) / 2;
-      camera.position.set(cx + 6, tall / 2 + 4, 10);
+      // &view=side, front or high: the same cell from another angle (default: from behind, a little to one side).
+      const [ox, oy, oz] = VIEWS[params.get('view') ?? ''] ?? VIEWS.back;
+      camera.position.set(cx + ox, tall / 2 + oy, oz);
       camera.lookAt(cx, tall / 2, 0);
-      camera.position.y = tall / 2 + 3;
+      camera.position.y = tall / 2 + oy - 1;
       camera.updateProjectionMatrix();
       renderer.render(scene, camera);
       const c = captions[i];

@@ -30,10 +30,12 @@ export type ObstacleKind =
   | 'tanker' | 'transporter' | 'stack' | 'crane' | 'mech' | 'billboard' | 'rocket' | 'spire'
   // The size classes (tuning.sizeClasses): what stands for a prime is one of many variants of its class.
   | 'wreck' | 'carClass' | 'vanClass' | 'truck' | 'heavy' | 'pillar'
+  // The big machines (tuning.bigMachines): heavy industry (67 to 97, alongside the huge ladder), war machines, titans.
+  | 'industry' | 'war' | 'titan'
   | 'rider';
 
 /** The kinds of the old ladder (each one model), as against the size classes' (many variants each). */
-export type LadderKind = Exclude<ObstacleKind, 'rider' | 'wreck' | 'carClass' | 'vanClass' | 'truck' | 'heavy' | 'pillar'>;
+export type LadderKind = Exclude<ObstacleKind, 'rider' | 'wreck' | 'carClass' | 'vanClass' | 'truck' | 'heavy' | 'pillar' | 'industry' | 'war' | 'titan'>;
 
 /** Smallest prime first: 2 is a cone, 3 a stack of tyres, 5 a barrel ... 61 a rocket. */
 export const OBSTACLE_LADDER: ObstacleKind[] = [
@@ -69,12 +71,16 @@ export const OBSTACLE_SHAPE: Record<ObstacleKind, { halfLength: number; halfWidt
   truck: CLASS_SHAPE.truck,
   heavy: CLASS_SHAPE.heavy,
   pillar: { halfLength: 1.0, halfWidth: 1.1, height: 4.0 },
+  industry: CLASS_SHAPE.industry,
+  war: CLASS_SHAPE.war,
+  titan: CLASS_SHAPE.titan,
   rider: { halfLength: 0.95, halfWidth: 0.3, height: 1.5 },
 };
 
 /** The kind of each size class below the huge ones (tiny, wreck and small keep the old ladder's names and boxes). */
 const CLASS_KIND: Record<Exclude<SizeClass, 'huge'>, ObstacleKind> = {
   cone: 'cone', tyres: 'tyres', barrel: 'barrel', wreck: 'wreck', skip: 'skip', car: 'carClass', van: 'vanClass', truck: 'truck', heavy: 'heavy',
+  industry: 'industry', war: 'war', titan: 'titan',
 };
 
 /**

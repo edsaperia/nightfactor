@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import { perfEnd, perfStart } from '../perf';
 import { makeRng, pick, range, type Rng } from '../sim/rng';
-import { CLASS_SHAPE, classForLevel, hugeKind, hugeStackHeight, PILLAR_DECK, type SizeClass } from '../sim/sizeClasses';
+import { CLASS_SHAPE, classForLevel, hugeKind, hugeStackHeight, PILLAR_DECK, type MachineClass, type SizeClass } from '../sim/sizeClasses';
 import { AMBER, BUILDERS, buildSpire, buildStack, C, Kit, type Model } from './obstacleModels';
 import {
   apc, armouredCar, arrowBoard, jerseyBlock, trike, barricadeBlock, barricadeSegment, bikeWreck, CAR_PAINTS, collapsedScaffold, COLUMN, cone, drum, fallenGantry, FADED, fire,
@@ -18,6 +18,10 @@ import {
   trolley, truck, tyreStack, vending, skewed, type Barricade, type Body, type Gate, type CarSpec, type Pose,
 } from './obstacleKit';
 import { primeIndex } from '../sim/primes';
+import {
+  artillery, bucketWheel, crawlerCrane, crawlerTransporter, felledTitan, harvester, haulTruck, hoverTank, landship, missileCarrier, mobileFactory,
+  roadTrain, spiderTank, superTank, tunnelBorer, walker, warMech, type MachineBuilt,
+} from './bigMachines';
 import type { Obstacle, Wall } from '../sim/sim';
 
 /** A class's box: half length, half width, height (model units). */
@@ -39,7 +43,7 @@ export interface Variant {
   name: string;
   /** the size classes it stands for */
   classes: SizeClass[];
-  lanes: 1 | 2;
+  lanes: 1 | 2 | 3;
   /** how often, against the others of its class and lanes */
   weight: number;
   /** how many different builds it has (body, pose, paint, damage) */
@@ -56,7 +60,7 @@ export interface Variant {
   build(k: Kit, box: Box, b: number, rng: Rng, skew: number): Built;
 }
 
-const boxOf = (cls: Exclude<SizeClass, 'huge'>): Box => {
+export const boxOf = (cls: Exclude<SizeClass, 'huge'>): Box => {
   const s = CLASS_SHAPE[cls];
   return { L: s.halfLength, W: s.halfWidth, H: s.height };
 };
@@ -89,6 +93,46 @@ function carSpec(box: Box, body: Body, rng: Rng, over: Partial<CarSpec> = {}): C
 /** The light a thing without fire gives off: a neutral warm white, so its paint reads true. */
 const NEUTRAL = new THREE.Color(1.0, 0.84, 0.66);
 const lightOf = (s: CarSpec): THREE.Color => (s.damage?.burnt ? new THREE.Color(1, 0.42, 0.06) : s.livery === 'police' ? new THREE.Color(0.9, 0.5, 0.9) : NEUTRAL.clone());
+
+// --- The big machines (tuning.bigMachines; models in bigMachines.ts) ---------------------
+
+const BURN = (b: number): string => ['', ', other pose', ', burning'][b] ?? '';
+/** A big machine as a variant: its builder, its class, its lanes; three builds (as found, another pose, burning). */
+function machine(id: string, name: string, cls: MachineClass, lanes: 1 | 2 | 3, weight: number, build: (k: Kit, box: Box, b: number, rng: Rng) => MachineBuilt): Variant {
+  return { id, name, classes: [cls], lanes, weight, builds: 3, buildName: (b) => BURN(b).replace(/^, /, '') || 'as found', build: (k, box, b, rng) => build(k, box, b, rng) };
+}
+
+export const MACHINES: Variant[] = [
+  // Heavy industry, 67 to 97 (one lane alongside the huge ladder; two-lane pieces with the scaffolding and the gantry).
+  machine('haul-truck', 'mining haul truck', 'industry', 1, 2, haulTruck),
+  machine('crawler-crane', 'crawler crane, boom down', 'industry', 1, 2, crawlerCrane),
+  machine('road-train', 'road-train', 'industry', 1, 2, roadTrain),
+  machine('harvester', 'recycling harvester', 'industry', 1, 2, harvester),
+  machine('bucket-wheel', 'bucket-wheel excavator', 'industry', 2, 1, bucketWheel),
+  machine('tunnel-borer', 'tunnel borer on its transporter', 'industry', 2, 1, tunnelBorer),
+  // War machines, 101 to 139.
+  machine('hover-tank', 'hover tank', 'war', 1, 1, hoverTank),
+  machine('spider-tank', 'spider tank', 'war', 1, 1, spiderTank),
+  machine('walker', 'two-legged walker', 'war', 1, 1, walker),
+  machine('missile-carrier', 'missile carrier', 'war', 1, 1, missileCarrier),
+  machine('super-tank', 'super-heavy tank', 'war', 2, 1, superTank),
+  machine('artillery', 'self-propelled artillery', 'war', 2, 1, artillery),
+  // Titans, 149 to 199: one lane, two, or three.
+  machine('war-mech', 'war mech', 'titan', 1, 1, (k, box, b, rng) => {
+    // In one lane: built narrow across (0.62), so it stands in its lane; arms and legs still reach a little out.
+    let out: MachineBuilt = { top: 0, debris: 0 };
+    k.frameMatrix(new THREE.Matrix4().makeScale(0.62, 1, 1), () => {
+      out = warMech(k, box.H * 1.7, b, rng, 0);
+    });
+    return out;
+  }),
+  machine('war-mech-striding', 'war mech striding over two lanes', 'titan', 2, 1, (k, box, b, rng) => warMech(k, box.H * 2.1, b, rng, Math.max(0, COLUMN / 2 - (box.H * 2.1) / 12), COLUMN / 2)),
+  machine('felled-titan-2', 'felled titan', 'titan', 2, 1, (k, box, b, rng) => felledTitan(k, box, 2, b, rng)),
+  machine('landship', 'landship', 'titan', 3, 1, landship),
+  machine('crawler-transporter', 'crawler transporter', 'titan', 3, 1, crawlerTransporter),
+  machine('mobile-factory', 'mobile factory', 'titan', 3, 1, mobileFactory),
+  machine('felled-titan-3', 'felled titan across three lanes', 'titan', 3, 1, (k, box, b, rng) => felledTitan(k, box, 3, b, rng)),
+];
 
 // --- The catalogue -------------------------------------------------------------------
 
@@ -717,19 +761,20 @@ export const CATALOGUE: Variant[] = [
   },
   // Huge: two-lane.
   {
-    id: 'scaffold', name: 'collapsed scaffolding', classes: ['huge'], lanes: 2, weight: 1, builds: 1,
+    id: 'scaffold', name: 'collapsed scaffolding', classes: ['huge', 'industry'], lanes: 2, weight: 1, builds: 1,
     build(k) {
       collapsedScaffold(k, -1.1, COLUMN + 1.1, 6.0, 6.0);
       return { top: 6.0, debris: C.steel, lightPower: 40 };
     },
   },
   {
-    id: 'gantry', name: 'fallen gantry', classes: ['huge'], lanes: 2, weight: 1, builds: 1,
+    id: 'gantry', name: 'fallen gantry', classes: ['huge', 'industry'], lanes: 2, weight: 1, builds: 1,
     build(k) {
       fallenGantry(k, -1.0, COLUMN + 1.0, 5.0, 4.5);
       return { top: 4.5, debris: C.steel, lightPower: 40 };
     },
   },
+  ...MACHINES,
 ];
 
 /** The ladder's cylinder, reused. */
@@ -810,7 +855,7 @@ export function hashId(n: number, salt = 0): number {
 }
 
 /** The variants that can stand for a class, one-lane or two-lane. */
-export function variantsFor(cls: SizeClass, lanes: 1 | 2): Variant[] {
+export function variantsFor(cls: SizeClass, lanes: 1 | 2 | 3): Variant[] {
   return CATALOGUE.filter((v) => v.lanes === lanes && v.classes.includes(cls));
 }
 
@@ -913,7 +958,7 @@ export function variantModel(variant: Variant, build: number, cls: SizeClass, va
     flickers: !!k.flameColor,
     debris: new THREE.Color(built.debris),
     lanes: variant.lanes,
-    fixedWidth: variant.lanes === 2,
+    fixedWidth: variant.lanes >= 2,
     front: box.L,
     halfWidth: box.W,
     name: variant.name + (variant.buildName ? `, ${variant.buildName(base)}` : '') + (skew ? `, turned ${Math.round((skew * 180) / Math.PI)}°` : ''),

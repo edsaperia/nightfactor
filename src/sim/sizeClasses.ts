@@ -12,12 +12,16 @@
  */
 import { primeIndex } from './primes';
 
-export type SizeClass = 'cone' | 'tyres' | 'barrel' | 'wreck' | 'skip' | 'car' | 'van' | 'truck' | 'heavy' | 'huge';
+export type SizeClass = 'cone' | 'tyres' | 'barrel' | 'wreck' | 'skip' | 'car' | 'van' | 'truck' | 'heavy' | 'industry' | 'war' | 'titan' | 'huge';
+
+/** The big machines' classes (tuning.bigMachines): heavy industry 67 to 97, war machines 101 to 139, titans 149 to 199. */
+export type MachineClass = 'industry' | 'war' | 'titan';
 
 /** What each class is called, in plain words. */
 export const CLASS_NAMES: Record<SizeClass, string> = {
   cone: 'tiny (2)', tyres: 'tiny (3)', barrel: 'tiny (5)', wreck: 'wrecks (7)', skip: 'small (11, 13)', car: 'cars (17, 19)',
   van: 'vans (23 to 31)', truck: 'large (37 to 43)', heavy: 'large (47 to 61)', huge: 'huge (67 and up)',
+  industry: 'heavy industry (67 to 97)', war: 'war machines (101 to 139)', titan: 'titans (149 to 199)',
 };
 
 /**
@@ -36,6 +40,10 @@ export const CLASS_SHAPE: Record<Exclude<SizeClass, 'huge'>, { halfLength: numbe
   van: { halfLength: 2.5, halfWidth: 0.9, height: 1.55 },
   truck: { halfLength: 4.25, halfWidth: 1.05, height: 2.05 },
   heavy: { halfLength: 5.5, halfWidth: 1.1, height: 2.5 },
+  // The big machines (tuning.bigMachines): longer than the large class, taller tier by tier.
+  industry: { halfLength: 6.5, halfWidth: 1.1, height: 4.0 },
+  war: { halfLength: 6.0, halfWidth: 1.1, height: 4.5 },
+  titan: { halfLength: 8.0, halfWidth: 1.1, height: 7.0 },
 };
 
 /** The huge things in order, one per prime from 67, then spires for ever. */
