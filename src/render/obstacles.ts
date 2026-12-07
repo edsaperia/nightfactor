@@ -415,6 +415,9 @@ interface HazardUniforms {
   uStripeYellow: { value: number };
 }
 
+/** The floating numbers' size against what it was on 2.4 m lanes (Ed, 2026-12-07: about 10% smaller). */
+export const NUMBER_SCALE = 0.9;
+
 /** The hazard look, at \`look.hazard\` 1. */
 export const HAZARD = {
   /** bodies this much brighter (1 = twice as bright) */
@@ -725,7 +728,9 @@ float lightLevel(float b) {
     // The group may be stretched by the hazard look; the number keeps its own size and its height above the top.
     const { x: sx, y: sy } = v.stretch;
     v.label.position.set(0, tall ? 5.2 / sy : top + 1.8 / sy, tall ? (v.model?.front ?? OBSTACLE_SHAPE[v.kind].halfLength) + 0.5 : 0);
-    const k = v.small ? 0.68 : 1;
+    // Every number 10% smaller than it was before the lanes widened (Ed, 2026-12-07): with the wider lanes
+    // that clears most of the overlap between neighbouring lanes' numbers.
+    const k = NUMBER_SCALE * (v.small ? 0.68 : 1);
     v.label.scale.set(((tall ? 6.8 : 5) * k) / sx, ((tall ? 3.4 : 2.5) * k) / sy, 1);
   }
 
