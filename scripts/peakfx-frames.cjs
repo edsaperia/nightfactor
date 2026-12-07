@@ -57,7 +57,7 @@ async function main() {
             const step = () => {
               const fx = window.nightfactorPeakFx;
               const last = fx.samples[fx.samples.length - 1];
-              out.push({ heard: last[1], glow: Number(getComputedStyle(glow).opacity), neon: Number(getComputedStyle(neon).opacity), color: getComputedStyle(neon).color, fromMusic: last[4] });
+              out.push({ heard: last[1], phase: last[2], glow: Number(getComputedStyle(glow).opacity), neon: Number(getComputedStyle(neon).opacity), color: getComputedStyle(neon).color, fromMusic: last[4] });
               if (performance.now() - t0 < 4000) requestAnimationFrame(step);
               else resolve({ out, beats: fx.beats(), status: window.battlebike.musicStatus() });
             };
@@ -90,10 +90,26 @@ async function main() {
         for (const x of s) if (x.heard >= b - 0.15 && x.heard <= b + 0.25 && (!best || x.glow > best.glow)) best = x;
         if (best) offsets.push(Math.round((best.heard - b) * 1000));
       }
+      // At this frame rate (SwiftShader draws a few frames a second) the brightest sample need not fall on the
+      // beat, so also: the phase each drawn frame used against the phase worked out here from the beats the music
+      // laid, and the glow drawn against the glow that phase should give (the envelope in src/hud.ts, fully in).
+      const sorted = [...new Set(beats.beats)].sort((x, y) => x - y);
+      const env = (p) => Math.max(p > 0.93 ? ((p - 0.93) / 0.07) ** 2 : 0, Math.exp(-5 * p));
+      let phaseErr = 0;
+      let glowErr = 0;
+      let n = 0;
+      for (const x of s) {
+        const i = sorted.findIndex((b, j) => b <= x.heard && (sorted[j + 1] ?? Infinity) > x.heard);
+        if (i < 0 || i + 1 >= sorted.length) continue;
+        const p = (x.heard - sorted[i]) / (sorted[i + 1] - sorted[i]);
+        phaseErr = Math.max(phaseErr, Math.abs(p - x.phase) * (sorted[i + 1] - sorted[i]) * 1000);
+        glowErr = Math.max(glowErr, Math.abs(0.15 + 0.85 * env(x.phase) - x.glow));
+        n++;
+      }
       const gaps = s.slice(1).map((x, i) => x.heard - s[i].heard).filter((g) => g > 0);
       const frame = Math.round((1000 * gaps.reduce((p, q) => p + q, 0)) / Math.max(1, gaps.length));
       const glows = s.map((x) => x.glow);
-      const row = { tag, bpm: status && Math.round(status.bpm * 10) / 10, fromMusic: s.every((x) => x.fromMusic === 1), frameMs: frame, beatOffsetsMs: offsets, glowMin: Math.min(...glows).toFixed(2), glowMax: Math.max(...glows).toFixed(2), colours: [...new Set(s.filter((_, i) => i % 15 === 0).map((x) => x.color))].slice(0, 6), easeOut: out };
+      const row = { tag, bpm: status && Math.round(status.bpm * 10) / 10, fromMusic: s.every((x) => x.fromMusic === 1), frameMs: frame, beatOffsetsMs: offsets, frames: n, maxPhaseErrMs: Math.round(phaseErr), maxGlowErr: glowErr.toFixed(3), glowMin: Math.min(...glows).toFixed(2), glowMax: Math.max(...glows).toFixed(2), colours: [...new Set(s.filter((_, i) => i % 15 === 0).map((x) => x.color))].slice(0, 6), easeOut: out };
       report.push(row);
       console.log(JSON.stringify(row));
       await context.close();
