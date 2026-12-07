@@ -180,7 +180,7 @@ src/main.ts    Wires it together.
 src/musicLab.ts, music.html  The music lab: a fader for the number, the tempo curves to drag, the switch, the styles,
                a level for each part (drums, bass, chords and pads, lead, riser and hits), the bass's tone, and a settings export, on the game's own engine. Not part of the site: `npm run build:lab` makes
                one self-contained file in dist-lab/, opened in the coordinator's session (Ed, 2026-12-06).
-scripts/       bench.cjs, the performance benchmark; soak.cjs, an hour's automated ride charted, for leaks and decay; variety-frames.cjs, the obstacle catalogue in play (turned cars, two-lane pieces, a mixed wall); pixdiff.cjs, which compares two frames pixel by pixel;
+scripts/       bench.cjs, the performance benchmark; soak.cjs, an hour's automated ride charted, for leaks and decay; replay-hitches.cjs, a replay code played on the bench's harness with every slow frame listed and what happened in it; variety-frames.cjs, the obstacle catalogue in play (turned cars, two-lane pieces, a mixed wall); pixdiff.cjs, which compares two frames pixel by pixel;
                equation-frames.cjs, frames of the dial and the times signs; hud-frames.cjs, the HUD layout; one-long-run-frames.cjs, the wipeout,
                the leap and the landing, the bikes at 30 and 150 m/s, the score kept across two wipeouts; sky-frames.cjs, every sky;
                machine-frames.cjs, the big machines in play (each tier, and the formation riding past a three-lane titan);
