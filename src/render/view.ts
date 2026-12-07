@@ -25,7 +25,7 @@ import { chooseTrick, isLoneJump, JUMP, jumpArc, landingBounce, trickFrame, tric
 import { Walls } from './walls';
 import { RunUps } from './runup';
 import { bend, BEND_START, installBend, keepUntwisted, nearFade, sinkIntoVoid, twistBow, twistCam, twistOn, twistTable, updateBend, voidCam, voidFade, voidZone } from './bend';
-import { Hyperspace, THIN_IN, THIN_OUT } from './hyperspace';
+import { followRoll, Hyperspace, THIN_IN, THIN_OUT } from './hyperspace';
 import { makeLabel } from './labels';
 import { Trail } from './trail';
 import { LEVEL_HEIGHT, makeGlowTexture, makeGroundGlow, NO_REFLECT, roadElevation, sideRoadElevation, World } from './world';
@@ -2790,19 +2790,14 @@ export class View {
     if (!twistOn.value) {
       this.camRoll = 0;
       strip.far.rotation.z = 0;
+      strip.pinVortex(this.camera, 0);
       return false;
     }
     const cam = this.camera;
     // the strip's centre line across where the camera is (the road's own middle, smoothed)
     const axisX = strip.axisAt(-cam.position.z * 0.5);
     // The camera rolls as the strip is at the bikes, a touch late; it is carried as the strip is where the camera is.
-    const atBikes = strip.twistAt(0).x;
-    const k = 1 - Math.exp(-dt / 0.07);
-    // (The shortest way round: a finished roll, dropped from the strip's list, leaves the angle a whole turn less.)
-    const TAU = Math.PI * 2;
-    this.camRoll += TAU * Math.round((atBikes - this.camRoll) / TAU);
-    this.camRoll += (atBikes - this.camRoll) * k;
-    this.camRoll = atBikes + THREE.MathUtils.clamp(this.camRoll - atBikes, -0.12, 0.12);
+    this.camRoll = followRoll(this.camRoll, strip.twistAt(0).x, dt);
     // Carried as the strip is halfway from the camera to the bikes (it was where the camera is): through a roll the
     // strip turns between the two, and carried at the camera the bikes, rolled into view, were thrown across the
     // screen by the turn between; halfway halves that, and keeps the strip under the camera close to how it lies.
@@ -2823,6 +2818,7 @@ export class View {
     }
     // The void wheels round instead: the vortex and the stars turned against the roll.
     strip.far.rotation.z = -this.camRoll;
+    strip.pinVortex(this.camera, this.camRoll);
     return true;
   }
 
