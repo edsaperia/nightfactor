@@ -22,9 +22,10 @@ describe("hyperspace's modal lift", () => {
   it('a mode\'s scale has seven notes an octave', () => {
     for (const mode of modes) expect(modeScale(mode, 57, 68)).toHaveLength(7);
   });
-  it('reads the mode and the direction from settings, defaulting to minor and autonomic', () => {
+  it('reads the mode and the direction from settings, defaulting to minor and the sequencer (Ed)', () => {
     expect(defaultMusicSettings().hyperMode).toBe('minor');
+    expect(defaultMusicSettings().hyperStyle).toBe('sequencer');
     expect(parseMusicSettings(JSON.stringify({ hyperMode: 'lydian', hyperStyle: 'sequencer' }))).toMatchObject({ hyperMode: 'lydian', hyperStyle: 'sequencer' });
-    expect(parseMusicSettings(JSON.stringify({ hyperMode: 'phrygian', hyperStyle: 'polka' }))).toMatchObject({ hyperMode: 'minor', hyperStyle: 'autonomic' });
+    expect(parseMusicSettings(JSON.stringify({ hyperMode: 'phrygian', hyperStyle: 'polka' }))).toMatchObject({ hyperMode: 'minor', hyperStyle: 'sequencer' });
   });
 });

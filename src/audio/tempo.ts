@@ -148,7 +148,7 @@ export interface MusicSettings {
   transition: 'drop' | 'crossfade';
   crossfadeBars: number;
   style: DnbStyle;
-  /** hyperspace's direction (Ed has not chosen; the coordinator's pick is autonomic) */
+  /** hyperspace's direction: Ed chose the sequencer (Berlin school), 2026-12-07 */
   hyperStyle: HyperStyle;
   /** hyperspace's mode: the soundtrack's minor, or a modal lift to A Dorian or A Lydian (Ed, 2026-12-07) */
   hyperMode: 'minor' | 'dorian' | 'lydian';
@@ -184,7 +184,7 @@ export function defaultMusicSettings(): MusicSettings {
     transition: 'drop',
     crossfadeBars: 1,
     style: 'liquid',
-    hyperStyle: 'autonomic',
+    hyperStyle: 'sequencer',
     hyperMode: 'minor',
     bpmStep: 4.5,
     // Ed's mix and bass tone from the lab (2026-12-06, third paste); "Bass as made" in the lab is defaultBassTone().
