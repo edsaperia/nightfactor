@@ -112,7 +112,7 @@ function roadLine(s: SimState, crossings: readonly Crossing[]): string {
     parts.push(`fork in ${m(f.d - s.dist)}: left ${f.left}–${f.boundary}, right ${f.boundary + 1}–${f.right}, ${f.ramp} ramps to level ${f.rampTo}, merge ${m(f.joinD - f.d)} after`);
   } else parts.push(`next fork planned at ${m(s.nextForkD)}`);
   const c = crossings.find((x) => x.end > s.dist - 20);
-  if (c) parts.push(c.start <= s.dist ? `on a ${bridgeKind(c)} bridge, ${m(c.end - s.dist)} to the far quay` : `river (${bridgeKind(c)}) in ${m(c.start - s.dist)}`);
+  if (c) parts.push(c.start <= s.dist ? `on ${bridgeKind(c) === 'drawbridge' ? 'an open drawbridge' : `a ${bridgeKind(c)} bridge`}, ${m(c.end - s.dist)} to the far quay` : `river (${bridgeKind(c)}) in ${m(c.start - s.dist)}`);
   return parts.join(' · ');
 }
 

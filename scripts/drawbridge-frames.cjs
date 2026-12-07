@@ -25,6 +25,7 @@ const SCENES = [
   { name: 'pack-44', query: 'seed=3&score=30', score: 30, from: 160, to: 40 },
   { name: 'lone-65', query: 'seed=5&score=1009', score: 1009, from: 160, to: 40 },
   { name: 'lone-65-near', query: 'seed=5&score=1009', score: 1009, from: 50, to: 30 },
+  { name: 'pack-44-near', query: 'seed=3&score=30', score: 30, from: 30, to: 0 },
 ];
 
 function args() {

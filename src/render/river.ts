@@ -494,8 +494,9 @@ export class Rivers {
       const steel = new THREE.MeshStandardMaterial({ color: 0x2c2a35, roughness: 0.55, metalness: 0.65 });
       const beaconMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 0.25, 0.2) });
       // The drawbridge's leaves carry the road: its colour, and lane paint.
-      const asphalt = new THREE.MeshStandardMaterial({ color: live.road.color.getHex(), roughness: 0.62, metalness: 0.1 });
-      tints.add(asphalt.color, live.road.color);
+      const asphalt = new THREE.MeshStandardMaterial({ color: live.road.color.getHex(), roughness: 0.92, metalness: 0 });
+      // Darker than the road: a leaf faces the headlights nearly square on, and at the road's own shade it glared white.
+      tints.add(asphalt.color, live.road.color, 0.45);
       const paint = new THREE.MeshBasicMaterial({ color: 0x8a8a92 });
       fadeFromMist(asphalt, this.bridgeFade);
       fadeFromMist(paint, this.bridgeFade);
