@@ -433,19 +433,21 @@ export class PauseScene {
     tex.colorSpace = THREE.LinearSRGBColorSpace;
     tex.magFilter = tex.minFilter = THREE.LinearFilter;
     tex.needsUpdate = true;
-    // Over it, the street's own lights in the palette's colours, as the game's reflections have them:
-    // lamps overhead, neon either side, so paint and chrome still carry the colour of the city.
+    // Over it, the same street lights the game's reflections are made of (makeBikeEnvironment): lamps
+    // overhead, cyan and magenta neon either side, a pink glow ahead. They carry the paint's colour.
     const scene = new THREE.Scene();
     scene.background = tex;
-    const strip = (color: THREE.Color, power: number, x: number, y: number, z: number, sx: number, sy: number, sz: number) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), new THREE.MeshBasicMaterial({ color: color.clone().multiplyScalar(power) }));
+    const strip = (color: number, power: number, x: number, y: number, z: number, sx: number, sy: number, sz: number) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(power) }));
       m.position.set(x, y, z);
       scene.add(m);
     };
-    strip(live.sodium.color, 2.2, 0, 9, 0, 3, 0.3, 26);
-    strip(live.neon[0].color, 3, -12, 2.5, 0, 0.4, 3, 30);
-    strip(live.neon[1].color, 3, 12, 2.5, 0, 0.4, 3, 30);
-    strip(live.accent.color, 1.4, 0, 4, 30, 50, 6, 0.5);
+    strip(0xffb060, 5, 0, 9, 0, 3, 0.3, 26);
+    strip(0xffb060, 3.5, 0, 9, -14, 14, 0.3, 2);
+    strip(0x00e5ff, 3, -12, 2.5, 0, 0.4, 3, 30);
+    strip(0xff2bd6, 3, 12, 2.5, 0, 0.4, 3, 30);
+    strip(0xff5a8a, 1.6, 0, 4, -30, 50, 9, 0.5);
+    strip(0x6a4a8a, 0.6, 0, 6, 30, 50, 12, 0.5);
     const pmrem = new THREE.PMREMGenerator(this.riders);
     const rt = pmrem.fromScene(scene, 0.03);
     pmrem.dispose();
