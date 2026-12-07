@@ -21,7 +21,7 @@ const SIZES = { desktop: { width: 1280, height: 720, scale: 1 }, phone: { width:
  * would anyway, only nearer, so the things in reading range are the rules' own mix (primes, kinds, two- and three-lane
  * pieces); the shot is taken `at` frames later. `count` shots a scene, each with fresh rows.
  */
-const SHOTS = { at: 3, count: 3, from: 30 };
+const SHOTS = { at: 3, count: Number(process.env.SHOTS) || 3, from: 30 };
 const SCENES = [];
 for (const [label, n, palette] of [['1e4', 10007, 'ink'], ['1e6', 1000003, 'dusk'], ['1e9', 999999937, 'steel']]) {
   SCENES.push({ name: `log-${label}`, query: `score=${n}&palette=${palette}`, natural: true, stand: [] });
