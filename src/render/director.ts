@@ -87,6 +87,14 @@ export const cinematic = {
   wallStop: 0.09,
   /** how much of the grand mood a river crossing brings, out over the water with the sky open (0 = none) */
   bridgeGrand: 0.7,
+  /** how much of the grand mood an open drawbridge brings, from its approach until the bikes have landed on the far leaf */
+  drawbridgeGrand: 1,
+  /**
+   * The camera over an open drawbridge, at its height (from the climb up the near leaf until the bikes are down): up and
+   * back, looking down, so the far leaf (which falls away from the bikes, so is out of sight from a camera at the usual
+   * height until they are over it) shows as they leap.
+   */
+  drawbridge: rig(7, 5, 0, -3.2, 4, 5, 0),
   /** show one mood fully, for looking at it: 'raised', 'narrow', 'speed', 'grand', or 'all' at once ('' = follow the situation) */
   forceMood: '',
   moods: {
@@ -208,6 +216,10 @@ export interface Situation {
   fallen?: number;
   /** how open the city is where the bikes are, 0..1: 1 out over a river crossing (rivers.ts) */
   open?: number;
+  /** on an open drawbridge (the bikes leap its gap: drawbridge.ts): 1 from its approach until the bikes are down, else 0 */
+  drawbridge?: number;
+  /** how far up the camera's rise over an open drawbridge is, 0..1 (the view's shape of it along the bascule) */
+  drawbridgeLift?: number;
 }
 
 export class CameraDirector {
@@ -216,6 +228,8 @@ export class CameraDirector {
   private moodB = rig(0, 0, 0, 0, 0, 0, 0);
   /** the big moves' strengths, eased */
   private forkK = 0;
+  /** the camera's rise over an open drawbridge, eased */
+  private bridgeK = 0;
   private bank = 0;
   private bankTarget = 0;
   private bankHold = 0;
@@ -271,6 +285,7 @@ export class CameraDirector {
       this.moodB[k] = 0;
     }
     this.forkK = 0;
+    this.bridgeK = 0;
     this.bank = 0;
     this.bankTarget = 0;
     this.bankHold = 0;
@@ -384,6 +399,9 @@ export class CameraDirector {
     w.grand = clamp01(Math.log(lead / 13) / Math.log(67 / 13));
     // Out over a river the city falls away and the sky opens: the camera grows grander with it (blended in slowly, as every mood is).
     if (s.open) w.grand = Math.max(w.grand, s.open * c.bridgeGrand);
+    // An open drawbridge is a big moment: the full grand mood from its approach until the bikes are down (the crane-up
+    // comes of itself at the top of the near leaf's climb, as at the top of any climb). No side shot.
+    if (s.drawbridge) w.grand = Math.max(w.grand, s.drawbridge * c.drawbridgeGrand);
     if (c.forceMood in c.moods || c.forceMood === 'all') for (const m of MOODS) w[m] = m === c.forceMood || c.forceMood === 'all' ? 1 : 0;
     // Hold the blend while something is close in the lead bike's lane (a forced mood never holds).
     this.holding = s.alive && !c.forceMood && this.secondsAhead(state, true) < c.holdSeconds;
@@ -476,8 +494,10 @@ export class CameraDirector {
     // --- Add it all up -------------------------------------------------------------------
     const mood = this.moodB;
     this.moodScale += ((s.alive && !wiped ? 1 : 0.5) - this.moodScale) * Math.min(1, dt * 1.5);
+    // Over an open drawbridge the camera rises and looks down, so the far leaf the bikes come down on shows from the air.
+    this.bridgeK += ((s.alive && !wiped ? s.drawbridgeLift ?? 0 : 0) - this.bridgeK) * Math.min(1, dt * 3);
     const sum = (k: keyof RigSettings) =>
-      mood[k] * this.moodScale + this.forkK * c.fork[k] + crane * c.crane[k] + this.punchK * c.punch[k];
+      mood[k] * this.moodScale + this.forkK * c.fork[k] + crane * c.crane[k] + this.punchK * c.punch[k] + this.bridgeK * c.drawbridge[k];
     const back = sum('back');
     o.x = sum('side');
     // Stay on the ramp's slope when moving back, as the base rig does.

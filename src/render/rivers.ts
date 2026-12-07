@@ -15,74 +15,13 @@
  * Pure functions and one small planner, no Three.js, so the tests can reach them.
  */
 import type { SimState } from '../sim/sim';
-import type { Tuning } from '../sim/tuning';
+import { bascule, BRIDGE_KINDS, DRAWBRIDGE, inShare, inWindow, kindAt, planCrossing, RIVER, type BridgeKind, type Crossing } from '../sim/crossings';
 
-export const RIVER = {
-  /**
-   * How often: a stretch may have a crossing only if its merge falls in the first `window` metres of
-   * each `every` (counted from `phase`), so they come round about evenly: one every 6 km or so on average
-   * (a couple of minutes at 50 m/s), never closer than 2 km. The window is shorter than the least distance
-   * between two merges (700 + 360 m), so it never holds two. Where one may fall, `share` of them do
-   * (look.rivers scales it; 1 takes every one with room).
-   */
-  every: 3000,
-  window: 1000,
-  phase: 3000,
-  share: 1,
-  /** metres of bridge, bank to bank: 7.5 s at 40 m/s, 5 s at 60, 11 s on 2 (28 m/s) */
-  length: 300,
-  /** metres of bare quay either side of the water, where the city is wholly gone */
-  bank: 40,
-  /** metres before the near quay over which the city thins out, and after the far quay over which it builds up again (longer, so the far bank falls back) */
-  approach: 160,
-  exit: 260,
-  /** the farthest ahead any tower rises into view, metres (the end of the middle row's rise in city.ts) */
-  look: 560,
-  /** metres kept between a merge and the city starting to thin */
-  mergeClear: 60,
-  /** metres kept between the city having built up again and the next fork */
-  forkClear: 80,
-  /** metres from the ground down to the water */
-  depth: 11,
-};
-
-/** A planned crossing: where the bridge deck leaves the near quay and reaches the far one. */
-export interface Crossing {
-  start: number;
-  end: number;
-}
+// Where crossings fall, and their kinds, are the rules' (src/sim/crossings.ts): the rules keep the plan and
+// place nothing on an open drawbridge. Re-exported here for the drawing and its tests.
+export { bascule, BRIDGE_KINDS, DRAWBRIDGE, inWindow, planCrossing, RIVER, type BridgeKind, type Crossing };
 
 export const NO_CROSSINGS: readonly Crossing[] = [];
-
-/** A number in 0..1 from a road distance, the same every time. */
-function hash01(x: number, salt: number): number {
-  let h = (Math.floor(x * 16) ^ Math.imul(salt, 0x9e3779b1)) >>> 0;
-  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b) >>> 0;
-  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
-
-/** Whether a stretch starting (at its merge) at `from` may have a crossing at all: see RIVER.every. */
-export function inWindow(from: number): boolean {
-  const k = (from - RIVER.phase) % RIVER.every;
-  return (k < 0 ? k + RIVER.every : k) < RIVER.window;
-}
-
-/**
- * The crossing on the stretch from a merge at `from` to the next fork at `to`, or null for none.
- * `knownBefore`: how far before `from` the stretch is known at the latest (the least distance from
- * a fork to its merge). The crossing, its thinning city included, lies wholly inside the stretch, and
- * begins where no tower it touches could have risen into view when the stretch became known.
- * Where it falls in the room there is comes from the merge alone; a bigger share keeps every crossing of a smaller one.
- */
-export function planCrossing(from: number, to: number, share: number, knownBefore: number): Crossing | null {
-  if (!inWindow(from) || !(hash01(from, 41) < share)) return null;
-  const earliest = Math.max(from - knownBefore + RIVER.look, from + RIVER.mergeClear) + RIVER.approach + RIVER.bank;
-  const latest = to - RIVER.forkClear - RIVER.exit - RIVER.bank - RIVER.length;
-  if (latest < earliest) return null;
-  const start = earliest + hash01(from, 42) * (latest - earliest);
-  return { start, end: start + RIVER.length };
-}
 
 const smooth = (a: number, b: number, v: number) => {
   const k = Math.max(0, Math.min(1, (v - a) / (b - a)));
@@ -159,17 +98,14 @@ export function crossingAt(D: number, crossings: readonly Crossing[], margin = 0
   return null;
 }
 
-/** For forks switched off (a debug setting): the road is cut into stretches this long, each planned like the one between a merge and a fork. */
-const NO_FORK_STRETCH = RIVER.window;
-
 /**
- * Plans the crossings as the road becomes known: one decision per stretch between a merge and the
- * next fork, from that stretch alone. Decided once, never changed.
+ * The crossings to draw: the rules' plan (SimState.crossings, src/sim/crossings.ts), of which `look.rivers` keeps
+ * a share, each decided from its stretch alone. Kept from when it is planned until well behind.
  */
 export class RiverPlanner {
   private crossings: Crossing[] = [];
   private seen = new Set<number>();
-  /** every crossing planned this run (for the tests and the debug readout) */
+  /** every crossing taken this run (for the tests and the debug readout) */
   private planned: Crossing[] = [];
 
   reset(): void {
@@ -182,25 +118,8 @@ export class RiverPlanner {
     return this.planned;
   }
 
-  /** ?river=near: a crossing starting at `start` (and none planned on the stretch it is on). */
-  force(start: number, s: Pick<SimState, 'road'>): void {
-    const c = { start, end: start + RIVER.length };
-    this.seen.add(s.road[s.road.length - 1].d);
-    this.add(c);
-  }
-
-  private add(c: Crossing): void {
-    this.crossings.push(c);
-    this.crossings.sort((a, b) => a.start - b.start);
-    this.planned.push(c);
-  }
-
   /** @param amount look.rivers: 0 = none at all (the picture as before rivers), 1 = the usual share */
-  update(
-    s: Pick<SimState, 'road' | 'nextForkD' | 'dist' | 'fork' | 'forkGap'>,
-    t: Pick<Tuning, 'forks' | 'connectorMin' | 'spawnAhead'>,
-    amount: number,
-  ): readonly Crossing[] {
+  update(s: Pick<SimState, 'dist' | 'crossings'>, _t?: unknown, amount = 1): readonly Crossing[] {
     if (amount <= 0) {
       if (this.planned.length || this.seen.size) this.reset();
       return NO_CROSSINGS;
@@ -209,49 +128,28 @@ export class RiverPlanner {
     if (this.crossings.length && this.crossings[0].end + RIVER.bank + RIVER.exit < s.dist - 400) {
       this.crossings = this.crossings.filter((c) => c.end + RIVER.bank + RIVER.exit >= s.dist - 400);
     }
-    if (t.forks) {
-      // A stretch is known in full once the fork before it is placed (planRoad in sim.ts): its merge, and the gap
-      // from there to the next fork, are set then, when that fork is spawnAhead + 300 m ahead at the most. So
-      // its merge is known at least that much plus connectorMin ahead (less a step's riding, to be safe).
-      const knownBefore = t.connectorMin + t.spawnAhead + 300 - 10;
-      // The stretch since the last merge (none before the first fork: the run's opening stretch has no
-      // crossing), and the one after the coming fork's merge. Either way the same two numbers decide it.
-      const last = s.road[s.road.length - 1];
-      if (last.d > 0) this.plan(last.d, s.nextForkD, share, knownBefore, s.dist);
-      if (s.fork) this.plan(s.fork.joinD, s.fork.joinD + s.forkGap, share, knownBefore, s.dist);
-    } else {
-      // No forks: fixed stretches, each known well ahead.
-      for (let k = Math.max(1, Math.floor(s.dist / NO_FORK_STRETCH)); k * NO_FORK_STRETCH < s.dist + 2 * RIVER.look; k++) {
-        const from = k * NO_FORK_STRETCH;
-        if (this.seen.has(from)) continue;
-        this.seen.add(from);
-        const c = planCrossing(from, from + NO_FORK_STRETCH * 0.999, share, RIVER.look);
-        if (c) this.add(c);
-      }
+    for (const c of s.crossings) {
+      if (this.seen.has(c.start)) continue;
+      this.seen.add(c.start);
+      for (const k of this.seen) if (k < s.dist - 5000) this.seen.delete(k);
+      // A forced crossing (?river=near) has no stretch, and is always drawn.
+      if (c.from !== undefined && !inShare(c.from, share)) continue;
+      this.crossings.push(c);
+      this.crossings.sort((a, b) => a.start - b.start);
+      this.planned.push(c);
     }
     return this.crossings;
   }
-
-  private plan(from: number, to: number, share: number, knownBefore: number, dist: number): void {
-    if (this.seen.has(from)) return;
-    this.seen.add(from);
-    for (const k of this.seen) if (k < dist - 5000) this.seen.delete(k);
-    const c = planCrossing(from, to, share, knownBefore);
-    if (c) this.add(c);
-  }
 }
 
-/** The kinds of bridge a crossing can be (Ed, 2026-12-06: "feel free to design several kinds of bridges"). */
-export const BRIDGE_KINDS = ['suspension', 'cableStayed', 'arch', 'causeway', 'truss'] as const;
-export type BridgeKind = (typeof BRIDGE_KINDS)[number];
-
-/** Debug (?bridge=arch): every crossing is this kind ('' = chosen per crossing). */
+/** Debug (?bridge=arch): every crossing is this kind ('' = chosen per crossing). The rules are told too (tuning.bridgeKind). */
 export const riverDebug = { kind: '' as BridgeKind | '' };
 
-/** Which kind of bridge a crossing is, from where it starts: the same every time for a seeded run. */
+/** Which kind of bridge a crossing is: the rules chose it when they planned it; from where it starts otherwise. */
 export function bridgeKind(c: Crossing): BridgeKind {
+  if (c.kind) return c.kind;
   if (riverDebug.kind) return riverDebug.kind;
-  return BRIDGE_KINDS[Math.min(BRIDGE_KINDS.length - 1, Math.floor(hash01(c.start, 43) * BRIDGE_KINDS.length))];
+  return kindAt(c.start, true);
 }
 
 /**
