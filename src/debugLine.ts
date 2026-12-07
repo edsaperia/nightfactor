@@ -119,19 +119,22 @@ function roadLine(s: SimState, crossings: readonly Crossing[]): string {
 /** The nearest few things ahead: distance, lane, prime, size class, drawn kind. */
 function aheadLine(s: SimState): string {
   const ahead = s.obstacles
-    .filter((o) => o.d > s.dist - 4 && !(o.pair !== undefined && o.pairLane !== undefined && o.pairLane < o.lane))
+    .filter((o) => o.d > s.dist - 4 && !(o.pair !== undefined && o.pairLane !== undefined && o.pairLane < o.lane) && !(o.trio && o.trio[0] !== o.id))
     .sort((a, b) => a.d - b.d)
     .slice(0, 4)
     .map((o) => {
       const two = o.pair !== undefined;
-      const cls = classForLevel(o.level);
-      const lane = two ? `lanes ${o.lane}–${o.pairLane}` : `lane ${Math.round(o.lane * 10) / 10}`;
+      const three = !!o.trio;
+      const machine = o.kind === 'industry' || o.kind === 'war' || o.kind === 'titan';
+      const cls = machine ? o.kind : classForLevel(o.level);
+      const lane = three ? `lanes ${o.trioLanes![0]}–${o.trioLanes![2]}` : two ? `lanes ${o.lane}–${o.pairLane}` : `lane ${Math.round(o.lane * 10) / 10}`;
       let what: string;
       if (o.kind === 'rider') what = `rider ${o.level}`;
       else if (o.wall !== undefined) what = `wall #${o.wall} of ${o.level}`;
       else {
-        const kind = cls === 'huge' && !two ? hugeKind(o.level) : pickVariant(o.level, o.id, two ? 2 : 1)?.variant.id ?? o.kind;
-        what = `${o.level} ${cls}${kind === cls ? '' : ` ${kind}`}`;
+        const p = pickVariant(o.level, o.id, three ? 3 : two ? 2 : 1, o.kind);
+        const kind = p ? p.variant.id : (cls === 'huge' || cls === 'industry') && !two && !three ? hugeKind(o.level) : o.kind;
+        what = `${three ? `${o.level}·${s.obstacles.find((x) => x.id === o.trio![1])?.level ?? '?'}·${s.obstacles.find((x) => x.id === o.trio![2])?.level ?? '?'}` : o.level} ${cls}${kind === cls ? '' : ` ${kind}`}`;
       }
       return `${m(o.d - s.dist)} ${lane} ${what} #${o.id}`;
     });

@@ -11,13 +11,18 @@
  * the rules still use `OBSTACLE_LADDER` in `sim.ts`; the garage shows this one.
  */
 import { primeIndex } from './primes';
+import { tuning } from './tuning';
 
-export type SizeClass = 'cone' | 'tyres' | 'barrel' | 'wreck' | 'skip' | 'car' | 'van' | 'truck' | 'heavy' | 'huge';
+export type SizeClass = 'cone' | 'tyres' | 'barrel' | 'wreck' | 'skip' | 'car' | 'van' | 'truck' | 'heavy' | 'industry' | 'war' | 'titan' | 'huge';
+
+/** The big machines' classes (tuning.bigMachines): heavy industry 67 to 97, war machines 101 to 139, titans 149 to 199. */
+export type MachineClass = 'industry' | 'war' | 'titan';
 
 /** What each class is called, in plain words. */
 export const CLASS_NAMES: Record<SizeClass, string> = {
   cone: 'tiny (2)', tyres: 'tiny (3)', barrel: 'tiny (5)', wreck: 'wrecks (7)', skip: 'small (11, 13)', car: 'cars (17, 19)',
   van: 'vans (23 to 31)', truck: 'large (37 to 43)', heavy: 'large (47 to 61)', huge: 'huge (67 and up)',
+  industry: 'heavy industry (67 to 97)', war: 'war machines (101 to 139)', titan: 'titans (149 to 199)',
 };
 
 /**
@@ -36,6 +41,10 @@ export const CLASS_SHAPE: Record<Exclude<SizeClass, 'huge'>, { halfLength: numbe
   van: { halfLength: 2.5, halfWidth: 0.9, height: 1.55 },
   truck: { halfLength: 4.25, halfWidth: 1.05, height: 2.05 },
   heavy: { halfLength: 5.5, halfWidth: 1.1, height: 2.5 },
+  // The big machines (tuning.bigMachines): longer than the large class, taller tier by tier.
+  industry: { halfLength: 6.5, halfWidth: 1.1, height: 4.0 },
+  war: { halfLength: 6.0, halfWidth: 1.1, height: 4.5 },
+  titan: { halfLength: 8.0, halfWidth: 1.1, height: 7.0 },
 };
 
 /** The huge things in order, one per prime from 67, then spires for ever. */
@@ -47,7 +56,13 @@ const FROM: [number, SizeClass][] = [
   [67, 'huge'], [47, 'heavy'], [37, 'truck'], [23, 'van'], [17, 'car'], [11, 'skip'], [7, 'wreck'], [5, 'barrel'], [3, 'tyres'], [2, 'cone'],
 ];
 
-export function classForLevel(level: number): SizeClass {
+/**
+ * The class of a prime. With the big machines (`big`, the game's tuning.bigMachines; the rules pass their
+ * own), 67 to 97 is heavy industry, 101 to 139 war machines and 149 to 199 titans; huge is from 200 (the
+ * spires). Without them, huge is everything from 67.
+ */
+export function classForLevel(level: number, big: boolean = tuning.bigMachines && tuning.sizeClasses): SizeClass {
+  if (big && level >= 67 && level < 200) return level >= 149 ? 'titan' : level >= 101 ? 'war' : 'industry';
   for (const [p, c] of FROM) if (level >= p) return c;
   return 'cone';
 }
@@ -65,3 +80,18 @@ export function hugeStackHeight(level: number): number {
 
 /** The overpass pillar's deck: its underside this high, metres before scale (bikes ride beneath it). */
 export const PILLAR_DECK = 4.4;
+
+/** The titans' primes (149 to 199). */
+export const TITAN_PRIMES = [149, 151, 157, 163, 167, 173, 179, 181, 191, 193, 197, 199] as const;
+
+/**
+ * The primes of a three-lane titan's outer lanes, left and right, for the prime of its middle lane (Ed,
+ * 2026-12-07: the titan primes either side of the middle's, so every number on it is a titan's): 151 has
+ * 149 and 157. At the ends of the titans' range the other neighbour stands in: 149 has 157 and 151, 199
+ * has 197 and 193, so the three are always different.
+ */
+export function titanFlanks(middle: number): [number, number] {
+  const T = TITAN_PRIMES;
+  const i = Math.max(0, (T as readonly number[]).indexOf(middle));
+  return [T[i - 1] ?? T[i + 2], T[i + 1] ?? T[i - 2]];
+}

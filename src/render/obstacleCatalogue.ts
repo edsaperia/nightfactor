@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import { perfEnd, perfStart } from '../perf';
 import { makeRng, pick, range, type Rng } from '../sim/rng';
-import { CLASS_SHAPE, classForLevel, hugeKind, hugeStackHeight, PILLAR_DECK, type SizeClass } from '../sim/sizeClasses';
+import { CLASS_SHAPE, classForLevel, hugeKind, hugeStackHeight, PILLAR_DECK, type MachineClass, type SizeClass } from '../sim/sizeClasses';
 import { AMBER, BUILDERS, buildSpire, buildStack, C, Kit, type Model } from './obstacleModels';
 import {
   apc, armouredCar, arrowBoard, jerseyBlock, trike, barricadeBlock, barricadeSegment, bikeWreck, CAR_PAINTS, collapsedScaffold, COLUMN, cone, drum, fallenGantry, FADED, fire,
@@ -18,7 +18,11 @@ import {
   trolley, truck, tyreStack, vending, skewed, type Barricade, type Body, type Gate, type CarSpec, type Pose,
 } from './obstacleKit';
 import { primeIndex } from '../sim/primes';
-import type { Obstacle, Wall } from '../sim/sim';
+import {
+  artillery, bucketWheel, crawlerCrane, crawlerTransporter, felledTitan, harvester, haulTruck, hoverTank, landship, missileCarrier, mobileFactory,
+  roadTrain, spiderTank, superTank, tunnelBorer, walker, warMech, type MachineBuilt,
+} from './bigMachines';
+import type { Obstacle, ObstacleKind, Wall } from '../sim/sim';
 
 /** A class's box: half length, half width, height (model units). */
 export interface Box {
@@ -39,7 +43,7 @@ export interface Variant {
   name: string;
   /** the size classes it stands for */
   classes: SizeClass[];
-  lanes: 1 | 2;
+  lanes: 1 | 2 | 3;
   /** how often, against the others of its class and lanes */
   weight: number;
   /** how many different builds it has (body, pose, paint, damage) */
@@ -56,7 +60,7 @@ export interface Variant {
   build(k: Kit, box: Box, b: number, rng: Rng, skew: number): Built;
 }
 
-const boxOf = (cls: Exclude<SizeClass, 'huge'>): Box => {
+export const boxOf = (cls: Exclude<SizeClass, 'huge'>): Box => {
   const s = CLASS_SHAPE[cls];
   return { L: s.halfLength, W: s.halfWidth, H: s.height };
 };
@@ -89,6 +93,46 @@ function carSpec(box: Box, body: Body, rng: Rng, over: Partial<CarSpec> = {}): C
 /** The light a thing without fire gives off: a neutral warm white, so its paint reads true. */
 const NEUTRAL = new THREE.Color(1.0, 0.84, 0.66);
 const lightOf = (s: CarSpec): THREE.Color => (s.damage?.burnt ? new THREE.Color(1, 0.42, 0.06) : s.livery === 'police' ? new THREE.Color(0.9, 0.5, 0.9) : NEUTRAL.clone());
+
+// --- The big machines (tuning.bigMachines; models in bigMachines.ts) ---------------------
+
+const BURN = (b: number): string => ['', ', other pose', ', burning'][b] ?? '';
+/** A big machine as a variant: its builder, its class, its lanes; three builds (as found, another pose, burning). */
+function machine(id: string, name: string, cls: MachineClass, lanes: 1 | 2 | 3, weight: number, build: (k: Kit, box: Box, b: number, rng: Rng) => MachineBuilt): Variant {
+  return { id, name, classes: [cls], lanes, weight, builds: 3, buildName: (b) => BURN(b).replace(/^, /, '') || 'as found', build: (k, box, b, rng) => build(k, box, b, rng) };
+}
+
+export const MACHINES: Variant[] = [
+  // Heavy industry, 67 to 97 (one lane alongside the huge ladder; two-lane pieces with the scaffolding and the gantry).
+  machine('haul-truck', 'mining haul truck', 'industry', 1, 2, haulTruck),
+  machine('crawler-crane', 'crawler crane, boom down', 'industry', 1, 2, crawlerCrane),
+  machine('road-train', 'road-train', 'industry', 1, 2, roadTrain),
+  machine('harvester', 'recycling harvester', 'industry', 1, 2, harvester),
+  machine('bucket-wheel', 'bucket-wheel excavator', 'industry', 2, 1, bucketWheel),
+  machine('tunnel-borer', 'tunnel borer on its transporter', 'industry', 2, 1, tunnelBorer),
+  // War machines, 101 to 139.
+  machine('hover-tank', 'hover tank', 'war', 1, 1, hoverTank),
+  machine('spider-tank', 'spider tank', 'war', 1, 1, spiderTank),
+  machine('walker', 'two-legged walker', 'war', 1, 1, walker),
+  machine('missile-carrier', 'missile carrier', 'war', 1, 1, missileCarrier),
+  machine('super-tank', 'super-heavy tank', 'war', 2, 1, superTank),
+  machine('artillery', 'self-propelled artillery', 'war', 2, 1, artillery),
+  // Titans, 149 to 199: one lane, two, or three.
+  machine('war-mech', 'war mech', 'titan', 1, 1, (k, box, b, rng) => {
+    // In one lane: built narrow across (0.62), so it stands in its lane; arms and legs still reach a little out.
+    let out: MachineBuilt = { top: 0, debris: 0 };
+    k.frameMatrix(new THREE.Matrix4().makeScale(0.62, 1, 1), () => {
+      out = warMech(k, box.H * 1.7, b, rng, 0);
+    });
+    return out;
+  }),
+  machine('war-mech-striding', 'war mech striding over two lanes', 'titan', 2, 1, (k, box, b, rng) => warMech(k, box.H * 2.1, b, rng, Math.max(0, COLUMN / 2 - (box.H * 2.1) / 12), COLUMN / 2)),
+  machine('felled-titan-2', 'felled titan', 'titan', 2, 1, (k, box, b, rng) => felledTitan(k, box, 2, b, rng)),
+  machine('landship', 'landship', 'titan', 3, 1, landship),
+  machine('crawler-transporter', 'crawler transporter', 'titan', 3, 1, crawlerTransporter),
+  machine('mobile-factory', 'mobile factory', 'titan', 3, 1, mobileFactory),
+  machine('felled-titan-3', 'felled titan across three lanes', 'titan', 3, 1, (k, box, b, rng) => felledTitan(k, box, 3, b, rng)),
+];
 
 // --- The catalogue -------------------------------------------------------------------
 
@@ -717,19 +761,20 @@ export const CATALOGUE: Variant[] = [
   },
   // Huge: two-lane.
   {
-    id: 'scaffold', name: 'collapsed scaffolding', classes: ['huge'], lanes: 2, weight: 1, builds: 1,
+    id: 'scaffold', name: 'collapsed scaffolding', classes: ['huge', 'industry'], lanes: 2, weight: 1, builds: 1,
     build(k) {
       collapsedScaffold(k, -1.1, COLUMN + 1.1, 6.0, 6.0);
       return { top: 6.0, debris: C.steel, lightPower: 40 };
     },
   },
   {
-    id: 'gantry', name: 'fallen gantry', classes: ['huge'], lanes: 2, weight: 1, builds: 1,
+    id: 'gantry', name: 'fallen gantry', classes: ['huge', 'industry'], lanes: 2, weight: 1, builds: 1,
     build(k) {
       fallenGantry(k, -1.0, COLUMN + 1.0, 5.0, 4.5);
       return { top: 4.5, debris: C.steel, lightPower: 40 };
     },
   },
+  ...MACHINES,
 ];
 
 /** The ladder's cylinder, reused. */
@@ -810,14 +855,21 @@ export function hashId(n: number, salt = 0): number {
 }
 
 /** The variants that can stand for a class, one-lane or two-lane. */
-export function variantsFor(cls: SizeClass, lanes: 1 | 2): Variant[] {
+export function variantsFor(cls: SizeClass, lanes: 1 | 2 | 3): Variant[] {
   return CATALOGUE.filter((v) => v.lanes === lanes && v.classes.includes(cls));
 }
 
-/** Which variant and build an obstacle wears: from its own id, so a seeded run always looks the same. */
-export function pickVariant(level: number, id: number, lanes: 1 | 2 = 1): { variant: Variant; build: number } | null {
-  const cls = classForLevel(level);
-  if (cls === 'huge' && lanes === 1) return null;
+/** The class a big machine's kind stands for (tuning.bigMachines), or null for anything else. */
+const machineClassOf = (kind: ObstacleKind | undefined): MachineClass | null => (kind === 'industry' || kind === 'war' || kind === 'titan' ? kind : null);
+
+/**
+ * Which variant and build an obstacle wears: from its own id, so a seeded run always looks the same. A big
+ * machine's kind picks its class; a one-lane thing of 67 to 97 that the rules left as the huge ladder's
+ * (not `industry`), and anything huge, wears the ladder's model (null here).
+ */
+export function pickVariant(level: number, id: number, lanes: 1 | 2 | 3 = 1, kind?: ObstacleKind): { variant: Variant; build: number } | null {
+  const cls = machineClassOf(kind) ?? classForLevel(level);
+  if (lanes === 1 && (cls === 'huge' || (cls === 'industry' && kind !== 'industry'))) return null;
   const list = variantsFor(cls, lanes);
   if (!list.length) return null;
   const total = list.reduce((n, v) => n + v.weight, 0);
@@ -913,7 +965,7 @@ export function variantModel(variant: Variant, build: number, cls: SizeClass, va
     flickers: !!k.flameColor,
     debris: new THREE.Color(built.debris),
     lanes: variant.lanes,
-    fixedWidth: variant.lanes === 2,
+    fixedWidth: variant.lanes >= 2,
     front: box.L,
     halfWidth: box.W,
     name: variant.name + (variant.buildName ? `, ${variant.buildName(base)}` : '') + (skew ? `, turned ${Math.round((skew * 180) / Math.PI)}°` : ''),
@@ -926,8 +978,8 @@ export function variantModel(variant: Variant, build: number, cls: SizeClass, va
 
 
 /** The model an obstacle wears: its variant from its id, or (from 67) the huge ladder's for its prime. */
-export function catalogueModel(level: number, id: number, lanes: 1 | 2 = 1): Model {
-  const pickd = pickVariant(level, id, lanes);
+export function catalogueModel(level: number, id: number, lanes: 1 | 2 | 3 = 1, kind?: ObstacleKind): Model {
+  const pickd = pickVariant(level, id, lanes, kind);
   if (!pickd) {
     // The huge ladder comes in 16 variations each (its own dice: pod paint, lit floors and shacks, which
     // lamps have failed, the tags), fewer than the rest because each is many times their size to build.
@@ -943,7 +995,7 @@ export function catalogueModel(level: number, id: number, lanes: 1 | 2 = 1): Mod
     }
     return m;
   }
-  return variantModel(pickd.variant, pickd.build, classForLevel(level), variationOf(id));
+  return variantModel(pickd.variant, pickd.build, machineClassOf(kind) ?? classForLevel(level), variationOf(id));
 }
 
 /** The height a huge thing stands, for the garage's framing. */
@@ -991,11 +1043,12 @@ export function dressFor(o: Obstacle, partnerHere: boolean, wall: Wall | undefin
     const { design, i, part } = wallPart(o, wall);
     return { model: barricadeModel(design, i, part), bare: false, block: part === 'block' };
   }
+  if (o.trio && partnerHere) return { model: catalogueModel(o.level, o.trio[0], 3, o.kind), bare: o.id !== o.trio[0], block: false };
   if (o.pair !== undefined && o.pairLane !== undefined && partnerHere) {
     const leadId = o.pairLane > o.lane ? o.id : o.pair;
-    return { model: catalogueModel(o.level, leadId, 2), bare: o.pairLane < o.lane, block: false };
+    return { model: catalogueModel(o.level, leadId, 2, o.kind), bare: o.pairLane < o.lane, block: false };
   }
-  return { model: catalogueModel(o.level, o.id, 1), bare: false, block: false };
+  return { model: catalogueModel(o.level, o.id, 1, o.kind), bare: false, block: false };
 }
 
 /** Which lane of which barricade a part of a smash wall wears. */
@@ -1023,11 +1076,12 @@ export function dressReady(o: Obstacle, partnerHere: boolean, wall: Wall | undef
     const { design, i, part } = wallPart(o, wall);
     return segments.has(`${design}:${i % 6}:${part}`);
   }
-  const two = o.pair !== undefined && o.pairLane !== undefined && partnerHere;
-  const id = two ? (o.pairLane! > o.lane ? o.id : o.pair!) : o.id;
-  const pickd = pickVariant(o.level, id, two ? 2 : 1);
+  const three = !!o.trio && partnerHere;
+  const two = !three && o.pair !== undefined && o.pairLane !== undefined && partnerHere;
+  const id = three ? o.trio![0] : two ? (o.pairLane! > o.lane ? o.id : o.pair!) : o.id;
+  const pickd = pickVariant(o.level, id, three ? 3 : two ? 2 : 1, o.kind);
   if (!pickd) return models.has(hugeKey(o.level, variationOf(id) % HUGE_VARIATIONS));
-  return models.has(variantKey(pickd.variant, pickd.build, classForLevel(o.level), variationOf(id)));
+  return models.has(variantKey(pickd.variant, pickd.build, machineClassOf(o.kind) ?? classForLevel(o.level), variationOf(id)));
 }
 
 /** Whether smashing it goes "bomp": a traffic cone, or a line of them. */

@@ -44,8 +44,8 @@ export interface Model {
   flickers: boolean;
   /** the colour of the chunks it breaks into */
   debris: THREE.Color;
-  /** how many lanes it spans: a two-lane model is built from its left column's centre, the other column `COLUMN` to the right */
-  lanes?: 1 | 2;
+  /** how many lanes it spans: a two-lane model is built from its left column's centre, the other column `COLUMN` to the right (a three-lane one, the third `2 * COLUMN`) */
+  lanes?: 1 | 2 | 3;
   /** a catalogue model: how far its end facing you reaches (the number hangs there on tall things), and its class's half width */
   front?: number;
   halfWidth?: number;

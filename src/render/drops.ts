@@ -11,7 +11,7 @@
  *
  * Pure functions and one small planner, no Three.js, so the tests can reach them.
  */
-import { forkBranches, OBSTACLE_SCALE, OBSTACLE_SHAPE, targetSpeed, type Fork, type ObstacleKind, type SimState } from '../sim/sim';
+import { bigMachines, forkBranches, OBSTACLE_SCALE, OBSTACLE_SHAPE, reachOf, targetSpeed, type Fork, type ObstacleKind, type SimState } from '../sim/sim';
 import type { Tuning } from '../sim/tuning';
 
 export const DROP = {
@@ -225,7 +225,9 @@ export class DropPlanner {
       forkD: f.d, left: branch.left, right: branch.right,
       dist: s.dist, speed: s.speed, speedThen: targetSpeed(s.score, t),
       obstacles: s.obstacles,
-      known: s.nextRowD - t.rowJitter,
+      // A thing not placed yet stands at nextRowD - rowJitter or beyond, but its hit-box (and the fall's
+      // margin) reach back from there: by the longest the rules can place (a titan's, with the big machines).
+      known: s.nextRowD - t.rowJitter - (bigMachines(t) ? 0.85 + reachOf('titan') + 0.5 + DROP.after : 0),
       riderMax: Math.max(t.riderSpeed[1], t.riderFastSpeed[1]),
       final: f.d + DROP.edgeMin - s.dist <= DROP.decideBy,
     });
