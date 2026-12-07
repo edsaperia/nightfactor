@@ -251,7 +251,7 @@ async function main() {
             forkAhead: s.fork ? s.fork.d - s.dist : null,
             sinceFork: !s.fork && w.forkD !== null ? s.dist - w.forkD : null,
             rampAhead: ramp ? ramp.d - s.dist : null,
-            inAir: s.factors.some((b) => b.air > 0.3) && s.leap === 0,
+            inAir: s.factors.some((b) => b.air > 0.2 && b.air < 0.9) && s.leap === 0,
             crashIn: crash && s.alive ? (ahead.length ? Math.min(...ahead) / s.speed : null) : null,
             sinceCrash: w.crashAt !== null ? s.time - w.crashAt : null,
             landed: w.landed,
