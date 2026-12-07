@@ -39,7 +39,8 @@ import { packPlace, rigBack } from './reach';
 import { CALM, calmBody, calmLoose, calmStep, clearDanger, sweepLimits } from './calmLane';
 import { laneDanger, ORGANIC, PEEL, peelBias, peelCap, peelEagerness, peelGap, planPeel } from './peel';
 import { LaneBody, MASS, MASS_LANE, RiderBody, type Spring, sweepStep } from './laneMass';
-import { perf, perfNote, perfSlow, perfStart } from '../perf';
+import { perf, perfEnd, perfNote, perfSlow, perfStart } from '../perf';
+import { describeLevel, ladderFor, QualityLadder, startLevel } from './qualityLadder';
 
 export const look = {
   bloomStrength: 0.42,
@@ -622,18 +623,32 @@ export class View {
   /** moves the camera with the situation and reacts to events (src/render/director.ts) */
   readonly director = new CameraDirector();
   private letterbox = document.getElementById('letterbox');
-  private frameCount = 0;
-  private frameTime = 0;
   /** river crossings planned at the last frame (for the perf overlay's notes) */
   private perfRivers = 0;
   private lastFrameAt = 0;
+  /** the graphics quality, stepping down and back up (src/render/qualityLadder.ts) */
+  private ladder!: QualityLadder;
+  /** frames are judged for the ladder from this time on (ms; main sets it once loading and the warm-up are over) */
+  private judgeFrom = Infinity;
+  /** set by main each frame: slow motion or a hit-stop, whose frames say nothing about the device */
+  qualityHold = false;
+  /** a change was made last frame: time the next one, as the cost of the change */
+  private timeNextFrame = false;
 
   constructor(canvas: HTMLCanvasElement, private t: Tuning, state: SimState) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     // Phones and tablets (a coarse pointer) start at 1.5x: much cheaper, and hard to tell apart on a
     // small screen (Ed, 2026-12-05). Desktops keep up to 2x.
     const touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, touch ? 1.5 : 2));
+    const startRatio = Math.min(window.devicePixelRatio || 1, touch ? 1.5 : 2);
+    this.renderer.setPixelRatio(startRatio);
+    // The ladder it steps down and back up (2x only after a long smooth stretch on a phone).
+    const levels = ladderFor(window.devicePixelRatio || 1);
+    this.ladder = new QualityLadder(levels, startLevel(levels, startRatio, look.quality));
+    if (look.autoQuality) {
+      look.quality = levels[this.ladder.level].quality;
+      this.renderer.setPixelRatio(levels[this.ladder.level].ratio);
+    }
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     try {
       if (bikeDetail.reflections) setBikeEnvironment(makeBikeEnvironment(this.renderer));
@@ -818,6 +833,7 @@ export class View {
     if (!spread) {
       for (const step of steps) aside(step);
       void compile();
+      this.drawOnce(stage);
       return Promise.resolve();
     }
     // Behind the loading screen: a few steps a frame, so its curve keeps drawing, then the compiling, which
@@ -827,10 +843,75 @@ export class View {
         const t0 = performance.now();
         while (steps.length && performance.now() - t0 < 12) aside(steps.shift()!);
         if (steps.length) requestAnimationFrame(run);
-        else compile().then(() => resolve(), () => resolve());
+        else compile().then(() => {
+          // Once compiled, the draw (the next frame, so the curve keeps drawing).
+          requestAnimationFrame(() => {
+            this.drawOnce(stage);
+            resolve();
+          });
+        }, () => resolve());
       };
       requestAnimationFrame(run);
     });
+  }
+
+  /**
+   * Draw everything once, offscreen and tiny, into buffers made like the scene's and the reflection's, and
+   * the plain output pass once (used only when the lens is off). Some graphics drivers (Metal, on iPhones
+   * and Macs) finish a shader only at its first real draw, and for each kind of buffer and blending it is
+   * drawn with, so compiling alone leaves a stutter for the first sight of each thing. Every mesh in the
+   * scene, seen or not, and the warm-up's samples, are drawn by shallow copies (their own shapes and
+   * materials, nothing new uploaded but what play would upload anyway), all made aside and thrown away.
+   */
+  private drawOnce(stage: THREE.Group): void {
+    const t0 = perfStart();
+    aside(() => {
+      const copies = new THREE.Group();
+      const add = (o: THREE.Object3D) => {
+        const r = o as THREE.Mesh;
+        if (!(r.isMesh || (o as THREE.Sprite).isSprite || (o as THREE.Points).isPoints || (o as THREE.Line).isLine)) return;
+        let c: THREE.Object3D;
+        try {
+          c = o.clone(false);
+        } catch {
+          return; // something that cannot be copied this way: it is compiled, only not drawn ahead
+        }
+        c.visible = true;
+        c.frustumCulled = false;
+        copies.add(c);
+      };
+      this.scene.traverse(add);
+      stage.traverse(add);
+      const scene = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(16, 16) });
+      const mirror = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType });
+      const was = this.renderer.getRenderTarget();
+      const autoClear = this.renderer.autoClear;
+      // Drawn with the scene as it is (its lights decide which shaders), tiny, so it costs little.
+      this.scene.add(copies);
+      try {
+        this.renderer.setRenderTarget(scene);
+        this.renderer.render(this.scene, this.camera);
+        this.renderer.setRenderTarget(mirror);
+        this.renderer.render(this.scene, this.mirrorCam);
+      } finally {
+        this.scene.remove(copies);
+        this.renderer.setRenderTarget(was);
+        this.renderer.autoClear = autoClear;
+        scene.dispose();
+        mirror.dispose();
+      }
+      // The samples' own shapes (a stand-in, the thrown-away bikes) are let go again on the graphics card;
+      // their materials are kept, so their shaders stay compiled.
+      const inScene = new Set<THREE.BufferGeometry>();
+      this.scene.traverse((o) => { const g = (o as THREE.Mesh).geometry; if (g) inScene.add(g); });
+      stage.traverse((o) => { const g = (o as THREE.Mesh).geometry; if (g && !inScene.has(g)) g.dispose(); });
+      // The output pass, as the last pass to the screen (under the loading screen, or overdrawn by the next frame).
+      const toScreen = this.output.renderToScreen;
+      this.output.renderToScreen = true;
+      this.output.render(this.renderer, null as unknown as THREE.WebGLRenderTarget, this.composer.readBuffer, 0, false);
+      this.output.renderToScreen = toScreen;
+    });
+    perfEnd(t0, 'warm-up draw');
   }
 
   /** The scene, for automated checks and the perf overlay (which says what a newly compiled shader is for). */
@@ -928,34 +1009,54 @@ export class View {
     this.renderer.setRenderTarget(null);
   }
 
-  /** If the device can't hold a smooth frame rate, render at a lower resolution. */
+  /** Judge frames for the quality ladder from `at` (ms) on: main calls it once loading and the warm-up are over. */
+  startJudging(at: number): void {
+    this.judgeFrom = at;
+  }
+
+  /**
+   * The quality ladder (src/render/qualityLadder.ts): down a level when the device cannot keep up, back up
+   * after a long smooth stretch. Judged on the real time between frames, not the game's clock, which stands
+   * still in a hit-stop and slows in slow motion (Ed, 2026-12-05); a gap of half a second or more (a pause, a
+   * hidden tab) says nothing about the device and is skipped, as are slow motion and hit-stops, and
+   * everything before `judgeFrom`.
+   */
   private adaptQuality(): void {
-    // Judged on the real time between frames, not the game's clock, which stands still in a
-    // hit-stop and slows in slow motion and would make a struggling device look fast (Ed, 2026-12-05).
-    // A gap of half a second or more (a pause, a hidden tab) says nothing about the device: skipped.
     const now = performance.now();
-    const real = this.lastFrameAt ? (now - this.lastFrameAt) / 1000 : 0;
+    const real = this.lastFrameAt ? now - this.lastFrameAt : 0;
     this.lastFrameAt = now;
-    if (real <= 0 || real >= 0.5) return;
-    this.frameCount++;
-    this.frameTime += real;
-    if (this.frameCount < 90) return;
-    const average = this.frameTime / this.frameCount;
-    this.frameCount = 0;
-    this.frameTime = 0;
-    if (average <= 1 / 45 || !look.autoQuality) return;
-    // Too slow: shed the most expensive thing still switched on.
-    const ratio = this.renderer.getPixelRatio();
-    if (ratio > 1.5) {
-      this.renderer.setPixelRatio(1.5);
-      this.resize();
-    } else if (look.quality > 0) {
-      look.quality--;
-      if (look.quality === 0 && ratio > 1) {
-        this.renderer.setPixelRatio(1);
-        this.resize();
-      }
+    if (real <= 0 || real >= 500) return;
+    if (this.timeNextFrame) {
+      this.timeNextFrame = false;
+      this.ladder.noteNextFrame(real);
+      if (real > 50) perfNote(`after the quality change: a ${real.toFixed(0)} ms frame`);
     }
+    if (!look.autoQuality || now < this.judgeFrom || this.qualityHold) return;
+    const change = this.ladder.sample(now, real);
+    if (!change) return;
+    const level = this.ladder.levels[change.to];
+    perfNote(`quality ${change.to > change.from ? 'up' : 'down'} to ${describeLevel(level)} (${change.why}: mean ${change.meanMs.toFixed(1)} ms, p95 ${change.p95Ms.toFixed(1)} ms)`);
+    look.quality = level.quality;
+    if (level.ratio !== this.renderer.getPixelRatio()) {
+      this.renderer.setPixelRatio(level.ratio);
+      this.resize();
+    }
+    this.timeNextFrame = true;
+  }
+
+  /** The ladder for the perf report: its levels, where it is, the best it has held, and the last changes. */
+  qualityReport(): string[] {
+    const l = this.ladder;
+    const name = (i: number) => (i >= 0 ? describeLevel(l.levels[i]) : 'none yet');
+    const t = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
+    const lines = [
+      `quality ladder: ${l.levels.map(describeLevel).join(' < ')}; now ${name(l.level)}${look.autoQuality ? '' : ' (pinned)'}; highest held ${name(l.highestHeld)}${l.level < l.levels.length - 1 && l.retryTime(l.level + 1) > performance.now() ? `; next level up backed off for ${t(l.retryTime(l.level + 1) - performance.now())}` : ''}`,
+    ];
+    if (l.log.length) lines.push('quality changes:');
+    for (const c of l.log) {
+      lines.push(`  ${t(c.at)} ${c.to > c.from ? 'up' : 'down'} ${name(c.from)} -> ${name(c.to)}: ${c.why} (mean ${c.meanMs.toFixed(1)} ms, p95 ${c.p95Ms.toFixed(1)} ms; next frame ${c.nextMs < 0 ? '?' : `${c.nextMs.toFixed(0)} ms`})`);
+    }
+    return lines;
   }
 
   private laneToX = (lane: number): number => (lane - this.roadCentre) * this.t.laneWidth;

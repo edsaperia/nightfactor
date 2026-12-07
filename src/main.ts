@@ -232,6 +232,7 @@ perfSetUp({
   renderer: view.renderer,
   scene: view.sceneForChecks,
   quality: () => look.quality,
+  qualityReport: () => view.qualityReport(),
   where: () => `${Math.floor(state.dist)} m on ${state.score}${state.alive ? '' : ' (wipeout)'}`,
   // The pause screen's debug text: where, what was around, and a replay code for the spot.
   near: () => whereText(),
@@ -517,6 +518,13 @@ function frame(now: number): void {
   drift.advance(gameDt, palettePinned ? 0 : look.paletteDrift, look.paletteStep);
   // Behind the loading screen, draw the first frame (it compiles the shaders) and then nothing more
   // until the screen starts to fade, so the curve has the whole machine to itself.
+  // The quality ladder judges real frames only: none in slow motion or a hit-stop, and none until the
+  // loading screen has gone and two more seconds have passed (the first draws of things are slow).
+  view.qualityHold = freeze > 0 || slowMo > 0;
+  if (loadReadyCalled && !judging && !loadingShowing()) {
+    judging = true;
+    view.startJudging(performance.now() + 2000);
+  }
   if (!firstFrame || !loadingShowing()) view.render(state, acc / STEP, gameDt);
   hud.updateDial(state);
   frames.note(now);
@@ -535,13 +543,19 @@ function frame(now: number): void {
     // (Never held up for long by either: a slow device starts with what it has compiled.)
     const warmed = Promise.race([warm, new Promise((resolve) => setTimeout(resolve, 8000))]);
     void Promise.all([warmed, Promise.race([fonts, patience])]).then(() =>
-      requestAnimationFrame(() => loadReady(mode !== 'title' || tutorial !== null)),
+      requestAnimationFrame(() => {
+        loadReady(mode !== 'title' || tutorial !== null);
+        loadReadyCalled = true;
+      }),
     );
   }
   perfFrameEnd();
   requestAnimationFrame(frame);
 }
 let firstFrame = false;
+/** the loading screen has been told to hand over, and the quality ladder has started judging */
+let loadReadyCalled = false;
+let judging = false;
 /** After a ?replay=: whether the state it arrived at matched the recorded one (null: no replay). */
 let replayCheck: boolean | null = null;
 let replayArrived = false;
