@@ -173,8 +173,15 @@ async function main() {
   await page.evaluate(hook);
   // A real click as well (WebKit starts sound only from a trusted gesture).
   await page.mouse.click(5, 5);
-  // Past the first frames (which build what is in view).
+  // Past the first frames (which build what is in view), and until the smash sounds' takes are ready
+  // (src/audio/sfx.ts renders them at load; they are not there on a build from before that).
   await page.evaluate(run, { n: 120, bot: true });
+  for (let i = 0; i < 60; i++) {
+    const st = await page.evaluate(() => window.battlebike.musicStatus());
+    if (!st || st.sfxTakes === undefined || st.sfxTakes >= 35) break;
+    await page.waitForTimeout(500);
+    await page.evaluate(run, { n: 10, bot: true });
+  }
   if (o.throttle > 1) {
     const cdp = await context.newCDPSession(page);
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: o.throttle });
