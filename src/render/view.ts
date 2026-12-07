@@ -4,6 +4,7 @@
  */
 import { setModelLane } from './obstacleKit';
 import * as THREE from 'three';
+import { Endgame, type EndgameConfig } from './endgame';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
@@ -634,6 +635,47 @@ export class View {
   qualityHold = false;
   /** a change was made last frame: time the next one, as the cost of the change */
   private timeNextFrame = false;
+
+  /** the endgame prototype (`?endgame=`, look only), or null */
+  endgame: Endgame | null = null;
+
+  /** Turn on the endgame prototype: from distance `startD` the city goes out over TRANSITION metres. */
+  enableEndgame(config: EndgameConfig, startD: number): Endgame {
+    this.endgame = new Endgame(config, startD);
+    this.scene.add(this.endgame.group);
+    this.camera.far = 2400;
+    this.camera.updateProjectionMatrix();
+    return this.endgame;
+  }
+
+  private readonly spaceTint = new THREE.Color();
+
+  /** The endgame prototype's frame: the city sinks into the mist and goes out, the void, the ribbon. */
+  private drawEndgame(state: SimState, dist: number, dt: number, eg: number): void {
+    const endgame = this.endgame!;
+    const ss = THREE.MathUtils.smoothstep;
+    this.world.group.visible = eg < 0.55;
+    this.world.city.group.position.y = -300 * Math.pow(ss(eg, 0.05, 0.55), 1.3);
+    const sing = endgame.config.singular !== 'none' && eg >= 0.5;
+    this.obstacles.group.visible = !sing;
+    this.walls.group.visible = !sing;
+    const fog = this.scene.fog as THREE.Fog;
+    const mist = Math.sin(Math.PI * Math.min(eg / 0.6, 1));
+    const open = ss(eg, 0.5, 1);
+    fog.near = THREE.MathUtils.lerp(THREE.MathUtils.lerp(45, 18, mist), 320, open);
+    fog.far = THREE.MathUtils.lerp(THREE.MathUtils.lerp(290, 150, mist), 1500, open);
+    this.spaceTint.copy(live.night.color).multiplyScalar(0.16);
+    fog.color.copy(live.haze.color).lerp(this.spaceTint, ss(eg, 0.25, 0.9));
+    (this.scene.background as THREE.Color).copy(live.night.color).lerp(this.spaceTint, ss(eg, 0.2, 0.9));
+    endgame.update({
+      dist, dt,
+      edges: [this.laneToX(state.corridorLeft - 0.5), this.laneToX(state.corridorRight + 0.5)],
+      lanes: state.corridorRight - state.corridorLeft + 1,
+      lift: this.lift,
+      obstacles: state.obstacles,
+      laneToX: this.laneToX,
+    });
+  }
 
   constructor(canvas: HTMLCanvasElement, private t: Tuning, state: SimState) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
@@ -2038,6 +2080,7 @@ export class View {
 
     const roads = roadView(state);
     this.sideRoads = roads.aux;
+    const eg = this.endgame ? this.endgame.fadeAt(dist) : 0;
     const drops = (this.drops = this.dropPlanner.update(state, this.t, look.drops, dt));
     if (drops.size) {
       // Off a broken deck the bikes fall in an arc: everything is drawn relative to the lead bike's height.
@@ -2067,9 +2110,9 @@ export class View {
     this.brokenDecks.update(drops.size ? this.placeDrop(roads, dist) : null, dt);
     pt = perfSlow(pt, 'world update');
     updateBend(dist, look.bend);
-    this.zeta.update(dist, look.zetaRange);
+    this.zeta.update(dist, look.zetaRange * (1 - THREE.MathUtils.smoothstep(eg, 0.3, 0.8)));
     pt = perfSlow(pt, 'zeta update');
-    this.sky.update(dt, look.sky, this.camera, this.renderer.domElement.height);
+    this.sky.update(dt, look.sky * (1 - THREE.MathUtils.smoothstep(eg, 0.2, 0.8)), this.camera, this.renderer.domElement.height);
     this.lightFlash(this.sky.flash);
     pt = perfSlow(pt, 'sky update');
     this.obstacles.walls = state.walls;
@@ -2564,8 +2607,10 @@ export class View {
     this.placeTimes(alive);
 
     this.sky.aim(this.camera);
+    if (this.endgame) this.drawEndgame(state, dist, dt, eg);
     pt = perfSlow(pt, 'bikes and camera');
-    this.renderMirror();
+    // In the void there is no wet road to reflect anything: the reflection pass is skipped.
+    if (eg < 0.55) this.renderMirror();
     pt = perfSlow(pt, 'reflection pass', 12);
     this.composer.render(dt);
     perfSlow(pt, 'render passes', 25);
