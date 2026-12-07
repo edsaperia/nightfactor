@@ -16,6 +16,8 @@ import { Wrecks } from './wrecks';
 import type { Tuning } from '../sim/tuning';
 import { bikeDetail, generateBike, makeBikeEnvironment, setBikeEnvironment, type Bike, type RiderPose } from './bike';
 import { Bursts } from './bursts';
+import { hugeColours } from './hugeColours';
+import { PALETTES } from './palettes';
 import { aside, baseColorOf, live, liveColorVersion, livePrime, primeColor, primeTier } from './colors';
 import { obstacleDebris, Obstacles } from './obstacles';
 import { rampColor, Ramps, RAMP_HEIGHT } from './ramps';
@@ -471,7 +473,11 @@ function nextPose(): { pose: RiderPose; hold: number } {
 }
 
 /** Bikes made and thrown away at the start, so the shaders of their kinds are compiled before play (View.warmUp). */
-const WARM_BIKES = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53];
+const WARM_BIKES = [
+  2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53,
+  // the bike ladder's new classes (exo, hover, phase, light, starship): their energy and glass are shaders of their own
+  1009, 100003, 10000019, 1000000007, 1000000000039,
+];
 
 /** The bike for a prime is always the same: the prime is its seed. */
 export function bikeForPrime(prime: number): Bike {
@@ -831,6 +837,8 @@ export class View {
         bike.setJacket(' ', base);
         stage.add(bike.group);
       }),
+      // Every palette's colours for huge primes, worked out now rather than the first time the drift reaches it.
+      ...PALETTES.map((p) => () => void hugeColours(p)),
     ];
     // Compiled into a render target, as the scene and its reflection are drawn, so the shaders are the very
     // ones play uses; aside too, should compiling make anything with an id of its own.

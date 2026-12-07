@@ -46,20 +46,44 @@ function drawJacket(c: HTMLCanvasElement, text: string, color: THREE.Color, mark
     g.stroke();
   }
   const font = numberFont;
+  const room = mark ? W - 70 : W - 26;
+  g.textAlign = 'center';
+  g.textBaseline = 'alphabetic';
+  g.lineJoin = 'round';
+  // A long number (from seven digits; the bike ladder reaches sixteen) is printed in two or three rows,
+  // as even as they come, so each digit is drawn several times larger than squeezed onto one line.
+  const rowsOf = /^\d{7,}$/.test(text) ? Math.ceil(text.length / 6) : 1;
+  const lines: string[] = [];
+  const per = Math.ceil(text.length / rowsOf);
+  for (let i = 0; i < text.length; i += per) lines.push(text.slice(i, i + per));
+  if (lines.length > 1) {
+    const band = (mark ? H - 90 : H - 30) / lines.length;
+    const px = Math.floor(band * 1.05);
+    g.font = font(px);
+    lines.forEach((line, i) => {
+      const m = g.measureText(line);
+      const mid = (H - band * lines.length) / 2 + band * (i + 0.5);
+      const y = mid + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2;
+      g.setTransform(Math.min(1, room / m.width), 0, 0, 1, W / 2, 0);
+      g.lineWidth = 10;
+      g.strokeStyle = `#${color.getHexString()}`;
+      g.strokeText(line, 0, y);
+      g.fillStyle = '#ffffff';
+      g.fillText(line, 0, y);
+    });
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    return;
+  }
   let px = mark ? 210 : 290;
   g.font = font(px);
-  while (g.measureText(text).width > (mark ? W - 70 : W - 26) && px > 60) {
+  while (g.measureText(text).width > room && px > 60) {
     px -= 6;
     g.font = font(px);
   }
-  g.textAlign = 'center';
-  g.textBaseline = 'alphabetic';
   const m = g.measureText(text);
   const y = H / 2 + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2;
-  // A number too long even at the smallest size (a bot's sixteen digits) is narrowed to fit.
-  const room = mark ? W - 70 : W - 26;
+  // A number too long even at the smallest size is narrowed to fit.
   g.setTransform(Math.min(1, room / m.width), 0, 0, 1, W / 2, 0);
-  g.lineJoin = 'round';
   g.lineWidth = 14;
   g.strokeStyle = `#${color.getHexString()}`;
   g.strokeText(text, 0, y);

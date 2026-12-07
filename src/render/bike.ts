@@ -17,15 +17,22 @@ import { buildFaceGear, faceGearFor, HEAD_RADIUS, HEAD_STRETCH, type GlowFrom } 
 import { buildHelmet, helmetFor } from './helmets';
 import { dress, roleOf, type Look, type Role } from './headParts';
 import { basePalette, hexNum, live, quietly } from './colors';
+import { gradeOf, isEnergy, isFuture, styleForTier, type BikeStyle } from './bikeLadder';
+import { buildFutureBody, futureWheel, type FutureKit } from './bikeFuture';
 
-export type BikeStyle = 'scooter' | 'street' | 'cruiser' | 'super' | 'titan';
+export { styleForTier, type BikeStyle };
 export type TailLightStyle = 'bar' | 'twin' | 'slit';
-export type WheelStyle = 'spoked' | 'disc' | 'hubless';
+/** spoked, disc and hubless up to the titans; then armoured (exo), none (hover) and light (phase and up) */
+export type WheelStyle = 'spoked' | 'disc' | 'hubless' | 'armoured' | 'none' | 'light';
 
 export interface BikeSpec {
   seed: number;
   tier: number;
   style: BikeStyle;
+  /** how far through its class the bike's tier is, 0 to 1 (the classes keep changing as the prime climbs) */
+  grade: number;
+  /** which build of its class (0, 1 or 2; the new classes from the exo-bike up each have three) */
+  variant: number;
   /** overall size */
   scale: number;
   wheelbase: number;
@@ -172,14 +179,6 @@ function hsl(h: number, s: number, l: number): number {
   return new THREE.Color().setHSL(((h % 1) + 1) % 1, s, l).getHex();
 }
 
-export function styleForTier(tier: number): BikeStyle {
-  if (tier < 0.1) return 'scooter';
-  if (tier < 0.33) return 'street';
-  if (tier < 0.55) return 'cruiser';
-  if (tier < 0.82) return 'super';
-  return 'titan';
-}
-
 type Span = [number, number];
 /** Proportions for each class: ranges the generator picks within. */
 const CLASSES: Record<BikeStyle, {
@@ -211,6 +210,32 @@ const CLASSES: Record<BikeStyle, {
     frontRadius: [0.4, 0.44], frontWidth: [0.26, 0.3], bodyWidth: [0.6, 0.68], seatHeight: [0.64, 0.7],
     tail: [0.5, 0.7], wheels: ['hubless'], exhausts: [3], fins: [2],
   },
+  // The new rungs (bikeFuture.ts). Sizes stop growing at about the titan's, so packs still fit a lane.
+  exo: {
+    scale: [1.26, 1.32], wheelbase: [2.0, 2.25], rearRadius: [0.46, 0.5], rearWidth: [0.5, 0.6],
+    frontRadius: [0.44, 0.48], frontWidth: [0.36, 0.44], bodyWidth: [0.64, 0.72], seatHeight: [0.7, 0.76],
+    tail: [0.4, 0.6], wheels: ['armoured'], exhausts: [1, 2], fins: [0, 2],
+  },
+  hover: {
+    scale: [1.24, 1.3], wheelbase: [2.1, 2.35], rearRadius: [0.34, 0.38], rearWidth: [0.6, 0.7],
+    frontRadius: [0.3, 0.34], frontWidth: [0.5, 0.6], bodyWidth: [0.54, 0.62], seatHeight: [0.76, 0.82],
+    tail: [0.5, 0.7], wheels: ['none'], exhausts: [0], fins: [2],
+  },
+  phase: {
+    scale: [1.26, 1.32], wheelbase: [2.05, 2.3], rearRadius: [0.44, 0.48], rearWidth: [0.22, 0.28],
+    frontRadius: [0.42, 0.46], frontWidth: [0.16, 0.2], bodyWidth: [0.52, 0.6], seatHeight: [0.64, 0.7],
+    tail: [0.5, 0.7], wheels: ['light'], exhausts: [0], fins: [0, 2],
+  },
+  light: {
+    scale: [1.26, 1.32], wheelbase: [2.1, 2.4], rearRadius: [0.48, 0.53], rearWidth: [0.14, 0.18],
+    frontRadius: [0.46, 0.51], frontWidth: [0.12, 0.15], bodyWidth: [0.48, 0.56], seatHeight: [0.64, 0.7],
+    tail: [0.6, 0.85], wheels: ['light'], exhausts: [0], fins: [0, 2],
+  },
+  star: {
+    scale: [1.28, 1.34], wheelbase: [2.2, 2.5], rearRadius: [0.36, 0.4], rearWidth: [0.5, 0.6],
+    frontRadius: [0.32, 0.36], frontWidth: [0.4, 0.5], bodyWidth: [0.5, 0.58], seatHeight: [0.78, 0.84],
+    tail: [0.7, 0.95], wheels: ['none'], exhausts: [0], fins: [2],
+  },
 };
 
 export function randomBikeSpec(seed: number, options: BikeOptions = {}): BikeSpec {
@@ -226,6 +251,8 @@ export function randomBikeSpec(seed: number, options: BikeOptions = {}): BikeSpe
     seed,
     tier,
     style,
+    grade: gradeOf(tier),
+    variant: 0,
     scale: within(c.scale),
     wheelbase: within(c.wheelbase),
     rearRadius: within(c.rearRadius),
@@ -245,7 +272,7 @@ export function randomBikeSpec(seed: number, options: BikeOptions = {}): BikeSpe
     fins: pick(r, c.fins),
     spokes: pick(r, [3, 5, 6]),
     tailLight: pick(r, ['bar', 'twin', 'slit'] as const),
-    underglow: style !== 'scooter' && chance(r, 0.5 + tier * 0.5),
+    underglow: style !== 'scooter' && chance(r, 0.5 + Math.min(1, tier) * 0.5),
     bodyColor: dark ? hsl(hue, 0.3, 0.14) : hsl(hue, range(r, 0.7, 0.95), range(r, 0.34, 0.5)),
     trimColor: hsl(hue + range(r, 0.4, 0.6), 0.2, range(r, 0.1, 0.2)),
     neonColor: options.neonColor ?? pick(r, NEONS),
@@ -253,6 +280,8 @@ export function randomBikeSpec(seed: number, options: BikeOptions = {}): BikeSpe
     jacketColor: hsl(range(r, 0, 1), range(r, 0.4, 0.9), range(r, 0.25, 0.45)),
     helmetColor: hsl(range(r, 0, 1), range(r, 0.2, 0.9), range(r, 0.3, 0.6)),
   };
+  // Drawn after everything else, so the bikes up to the titans keep every number they had.
+  spec.variant = Math.min(2, Math.floor(range(r, 0, 3)));
   if (options.paint !== undefined) paintInHue(spec, options.paint);
   return spec;
 }
@@ -651,14 +680,19 @@ export function buildBike(spec: BikeSpec): Bike {
   jacket.bumpScale = 4;
   jacket.roughnessMap = jacket.map;
   jacket.roughness = 0.75;
+  if (isEnergy(spec.style)) {
+    // Riders of light wear a dark suit, its seams lit (below), so the number reads on the back.
+    jacket.color.multiplyScalar(0.4);
+  }
   const helmet = tinted(std(spec.helmetColor, 0.4, 0.25), painted);
   const leather = std(0x121218, 0.1, 0.6);
   /** looks for the parts' black and their bright metal, when a head does not choose its own */
   const SHADES: Look = { color: 0x07080b, metalness: 0.85, roughness: 0.16 };
   const METAL: Look = { color: 0xb8bcc6, metalness: 1, roughness: 0.28 };
   const plate = worn(0xc0cadc, 1.0, 0.42, 2);
-  const neon = tinted(glow(spec.neonColor, 2.2));
-  const tail = tinted(glow(spec.tailColor, 2.2), !!spec.hostile);
+  // On the machines of light the lines are many and overlap from behind: dimmer each, so they still read under bloom.
+  const neon = tinted(glow(spec.neonColor, isEnergy(spec.style) ? 1.3 : 2.2));
+  const tail = tinted(glow(spec.tailColor, isEnergy(spec.style) ? 1.4 : 2.2), !!spec.hostile);
   const head = glow(0xfff2d0, 3);
   const burn = glow(0xff5a1f, 1.8);
 
@@ -693,8 +727,45 @@ export function buildBike(spec: BikeSpec): Bike {
     return add(m, parent);
   };
 
+  // --- The new rungs' kit (bikeFuture.ts) -------------------------------------
+  const future = isFuture(style);
+  const energyClass = isEnergy(style);
+  let kit: FutureKit | null = null;
+  if (future) {
+    // See-through energy: added light; on an enemy, smoked glass instead. On the bikes of light the energy
+    // and the bright core are in the city's first neon (through the live palette), as every prime past
+    // the palette's scale is the same pale colour: the laser edges keep the prime's own.
+    const city = () => new THREE.Color(hexNum(live.neon[0].read(basePalette())));
+    const cityLit = (m: THREE.MeshBasicMaterial) => {
+      addRemap(m, { value: live.neon[0].remap });
+      return m;
+    };
+    const energy = spec.hostile
+      ? track(new THREE.MeshBasicMaterial({ color: 0x07070c, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide }))
+      : energyClass
+        ? cityLit(track(new THREE.MeshBasicMaterial({
+          color: city().multiplyScalar(0.5), transparent: true, opacity: 0.4,
+          blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+        })))
+        : tinted(track(new THREE.MeshBasicMaterial({
+          color: new THREE.Color(spec.neonColor).multiplyScalar(0.4), transparent: true, opacity: 0.4,
+          blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+        })));
+    const core = energyClass && !spec.hostile ? cityLit(track(new THREE.MeshBasicMaterial({ color: city().multiplyScalar(1.8) }))) : tinted(glow(spec.neonColor, 3.4));
+    const glass = tinted(track(new THREE.MeshStandardMaterial({
+      color: spec.neonColor, metalness: 0.3, roughness: 0.08, transparent: true, opacity: 0.35,
+      emissive: spec.neonColor, emissiveIntensity: 0.25,
+    })));
+    kit = {
+      spec,
+      mats: { body, trim, metal, rubber, plate, neon, core, head, burn, energy, glass },
+      track, add, loftGeometry, loft, box, rod,
+    };
+  }
+
   // --- Wheels ---------------------------------------------------------------
   const makeWheel = (radius: number, width: number, x: number) => {
+    if (kit) return futureWheel(kit, radius, width, x);
     const spin = new THREE.Group();
     spin.position.set(x, radius, 0);
     if (spec.wheels === 'hubless') {
@@ -751,9 +822,18 @@ export function buildBike(spec: BikeSpec): Bike {
   let foot = v(wb * 0.34, spec.belly + 0.06);
   let headForward = 0.1;
   const halfW = bw / 2;
-  const enclosed = style === 'super' || style === 'titan';
+  let enclosed = style === 'super' || style === 'titan';
+  /** which of the shared parts the class wants (the new rungs choose; the old five have them all) */
+  let wants = { swingarm: true, forks: true, flank: style !== 'scooter' };
+  let bars: THREE.Material = metal;
+  let tailWidth = bw * (style === 'cruiser' || style === 'titan' ? 0.95 : 0.7);
 
-  if (style === 'scooter') {
+  if (kit) {
+    const f = buildFutureBody(kit);
+    ({ tailTip, nose, barAt, hip, shoulder, foot, headForward, enclosed, bars } = f);
+    wants = { swingarm: f.swingarm, forks: f.forks, flank: f.flank };
+    tailWidth = f.tailW;
+  } else if (style === 'scooter') {
     // Step-through: a bulb of bodywork under the seat, a flat floor, an upright leg shield.
     loft([
       { x: -0.24, y: 0.5, h: 0.05, w: 0.06 },
@@ -885,6 +965,22 @@ export function buildBike(spec: BikeSpec): Bike {
         box(burn, wb * 0.045, sH - 0.14, z, 0.02, 0.13, 0.1);
         rod(v(wb * 0.2, sH - 0.14, z + side * 0.135), v(wb * 0.7, sH - 0.12, z + side * 0.145), 0.012, neon, 5);
       }
+      // Higher up the titans' range (from about 130), a second, smaller pair of pods above the first;
+      // from about 450, a lit spine along the shell. (41 and the primes just above it are as they were.)
+      if (spec.grade > 0.5) {
+        for (const side of [-1, 1]) {
+          const z = side * (halfW * 0.95 + 0.1);
+          loft([
+            { x: wb * 0.12, y: sH + 0.08, h: 0.05, w: 0.05 },
+            { x: wb * 0.3, y: sH + 0.08, h: 0.09, w: 0.08 },
+            { x: wb * 0.52, y: sH + 0.09, h: 0.09, w: 0.08 },
+            { x: wb * 0.66, y: sH + 0.09, h: 0.05, w: 0.05 },
+          ], trim, 3, z);
+          box(burn, wb * 0.115, sH + 0.08, z, 0.02, 0.07, 0.06);
+          box(neon, wb * 0.665, sH + 0.09, z, 0.02, 0.06, 0.06);
+        }
+      }
+      if (spec.grade > 0.8) rod(v(wb * 0.4, sH + 0.24, 0), v(wb * 0.92, sH + 0.12, 0), 0.016, neon, 5);
     }
     barAt = v(wb * 0.72, sH + 0.3);
     hip = v(wb * 0.22, sH + 0.16);
@@ -896,7 +992,14 @@ export function buildBike(spec: BikeSpec): Bike {
   // Tail fins on the grander machines.
   for (let i = 0; i < spec.fins; i++) {
     const z = spec.fins === 1 ? 0 : (i === 0 ? -1 : 1) * bw * 0.34;
-    const top = v(tailTip.x - 0.1, tailTip.y + 0.3 + spec.tier * 0.22, z);
+    const top = v(tailTip.x - 0.1, tailTip.y + 0.3 + Math.min(1, spec.tier) * 0.22, z);
+    if (energyClass) {
+      // A fin of light: its outline alone.
+      const foot = v(tailTip.x + 0.5, tailTip.y - 0.12, z);
+      rod(v(tailTip.x + 0.04, tailTip.y - 0.02, z), top, 0.026, neon, 5);
+      rod(top, foot, 0.026, neon, 5);
+      continue;
+    }
     const shape = new THREE.Shape();
     shape.moveTo(tailTip.x + 0.04, tailTip.y - 0.02);
     shape.lineTo(top.x, top.y);
@@ -911,8 +1014,8 @@ export function buildBike(spec: BikeSpec): Bike {
   // Swingarm and forks.
   for (const side of [-1, 1]) {
     const zr = side * (spec.rearWidth / 2 + 0.04);
-    rod(v(0, spec.rearRadius, zr), v(wb * 0.34, spec.belly + 0.14, zr * 0.8), 0.035, metal);
-    if (!enclosed) {
+    if (wants.swingarm) rod(v(0, spec.rearRadius, zr), v(wb * 0.34, spec.belly + 0.14, zr * 0.8), 0.035, metal);
+    if (!enclosed && wants.forks) {
       const zf = side * (spec.frontWidth / 2 + 0.035);
       rod(v(wb, spec.frontRadius, zf), v(barAt.x + 0.04, barAt.y - 0.12, zf), 0.03, metal);
     }
@@ -920,7 +1023,7 @@ export function buildBike(spec: BikeSpec): Bike {
 
   // Handlebars.
   const barHalf = halfW + (style === 'cruiser' ? 0.2 : 0.12);
-  rod(v(barAt.x, barAt.y, -barHalf), v(barAt.x, barAt.y, barHalf), 0.018, metal, 6);
+  rod(v(barAt.x, barAt.y, -barHalf), v(barAt.x, barAt.y, barHalf), 0.018, bars, 6);
 
   // Exhausts, with a glow at the tips.
   if (style === 'scooter') {
@@ -928,7 +1031,7 @@ export function buildBike(spec: BikeSpec): Bike {
   } else {
     for (let i = 0; i < spec.exhausts; i++) {
       for (const side of [-1, 1]) {
-        const z = side * (halfW + 0.06 + (style === 'titan' ? 0.3 : 0));
+        const z = side * (halfW + 0.06 + (style === 'titan' ? 0.3 : style === 'exo' ? 0.1 : 0));
         const y = spec.belly + 0.1 + i * 0.09;
         const end = v(-spec.rearRadius * 0.5 - i * 0.08, y + 0.08 + kick * 0.4, z);
         rod(v(wb * 0.4, y, z * 0.9), end, 0.036, metal, 10);
@@ -938,7 +1041,7 @@ export function buildBike(spec: BikeSpec): Bike {
   }
 
   // --- Lights ---------------------------------------------------------------
-  const tailW = bw * (style === 'cruiser' || style === 'titan' ? 0.95 : 0.7);
+  const tailW = tailWidth;
   const tailPos = v(tailTip.x - 0.012, tailTip.y - 0.06, 0);
   if (spec.tailLight === 'twin') {
     for (const side of [-1, 1]) {
@@ -952,7 +1055,7 @@ export function buildBike(spec: BikeSpec): Bike {
     for (const side of [-1, 1]) box(neon, wb * 0.5, spec.belly - 0.03, side * bw * 0.34, wb * 0.5, 0.02, 0.03);
   }
   // A line of neon along each flank.
-  if (style !== 'scooter') {
+  if (wants.flank) {
     for (const side of [-1, 1]) {
       const z = side * (halfW * (enclosed ? 1.08 : 0.86) + 0.012);
       rod(v(tailTip.x + 0.1, tailTip.y - 0.04, z * 0.7), v(wb * 0.3, sH - 0.1, z), 0.011, neon, 5);
@@ -1032,6 +1135,34 @@ export function buildBike(spec: BikeSpec): Bike {
     cap.scale.set(1.25, 0.95, 1.05);
     cap.position.set(reach * 0.9, 0.02, side * 0.275);
     body_.add(cap);
+  }
+  // The riders evolve with their machines: armoured shoulders on the exo-bikes (dark glass on the phase
+  // bikes), seams of light down the suit from the hover bikes up, and on the starships an aura round the
+  // body and a halo: a figure of energy, still dark across the back where the number is.
+  if (spec.style === 'exo' || spec.style === 'phase') {
+    for (const side of [-1, 1]) {
+      const pad = new THREE.Mesh(track(new THREE.SphereGeometry(0.12, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2)), spec.style === 'exo' ? plate : trim);
+      pad.scale.set(1.35, 0.7, 1.05);
+      pad.position.set(reach * 0.88, 0.05, side * 0.29);
+      pad.rotation.x = side * 0.5;
+      body_.add(pad);
+      if (spec.style === 'phase') rod(v(reach * 0.74, 0.06, side * 0.35), v(reach * 1.02, 0.06, side * 0.34), 0.008, neon, 4, body_);
+    }
+  }
+  if (spec.style === 'hover' || energyClass) {
+    for (const side of [-1, 1]) {
+      const seam = jacketShape.slice(1, 8).map((sec) => v(sec.x, sec.y + sec.h * 0.15, side * sec.w * 1.01));
+      for (let i = 0; i < seam.length - 1; i++) rod(seam[i], seam[i + 1], energyClass ? 0.018 : 0.009, neon, 4, body_);
+      if (spec.style === 'light' || spec.style === 'star') {
+        // Over the shoulders too: the outline of the figure, seen from behind.
+        rod(v(reach * 0.7, 0.2, side * 0.2), v(reach * 0.95, 0.12, side * 0.33), 0.018, neon, 4, body_);
+      }
+    }
+  }
+  if (spec.style === 'star' && kit) {
+    const aura = new THREE.Mesh(track(loftGeometry(jacketShape.map((sec) => ({ ...sec, h: sec.h * 1.22, w: sec.w * 1.16 })), ROUND, 14)), kit.mats.energy);
+    aura.renderOrder = 1;
+    body_.add(aura);
   }
   // The number is printed on the back and follows its curve.
   const dense = refine(jacketShape, 4);
@@ -1327,6 +1458,13 @@ export function buildBike(spec: BikeSpec): Bike {
     quietly(() => buildHead(seed, close));
   };
   setHead(Math.floor(Math.random() * 1e9));
+  if (spec.style === 'star') {
+    // A halo of light over the rider's head, turning with it.
+    const halo = new THREE.Mesh(track(new THREE.TorusGeometry(0.13, 0.024, 4, 24)), neon);
+    halo.position.copy(headAt).sub(shoulder).add(v(-0.02, 0.27, 0));
+    halo.rotation.x = Math.PI / 2;
+    neck.add(halo);
+  }
   // Each arm swings from its shoulder. [left, right] as seen from behind.
   const sleeve = (a: THREE.Vector3, b: THREE.Vector3, ra: number, rb: number, parent: THREE.Object3D, mat: THREE.Material = jacket) => {
     const m = new THREE.Mesh(track(new THREE.CylinderGeometry(rb, ra, a.distanceTo(b), 12)), mat);
@@ -1363,6 +1501,13 @@ export function buildBike(spec: BikeSpec): Bike {
     sleeve(cuffAt, rel(hand).lerp(rel(elbow), 0.06), 0.056, 0.054, arm, leather);
     // A stripe down the outside of each sleeve, and a glove.
     rod(rel(v(sh.x, sh.y + 0.08, sh.z + side * 0.012)), rel(v(elbow.x, elbow.y + 0.068, elbow.z + side * 0.012)), 0.011, neon, 4, arm);
+    if (spec.style === 'exo') {
+      // A forearm guard.
+      const guard = rod(rel(elbow).lerp(rel(hand), 0.2), rel(elbow).lerp(rel(hand), 0.75), 0.07, plate, 8, arm);
+      guard.scale.set(1, 1, 0.8);
+    } else if (energyClass) {
+      rod(rel(v(elbow.x, elbow.y + 0.06, elbow.z + side * 0.01)), rel(hand).lerp(rel(elbow), 0.2).add(v(0, 0.05, side * 0.01)), 0.018, neon, 4, arm);
+    }
     const glove = new THREE.Mesh(track(new THREE.SphereGeometry(0.058, 8, 6)), leather);
     glove.position.copy(rel(hand));
     arm.add(glove);
@@ -1389,6 +1534,15 @@ export function buildBike(spec: BikeSpec): Bike {
     leg.position.copy(hp).sub(barAt);
     rod(v(0, 0, 0), knee.clone().sub(hp), 0.075, leather, 6, leg);
     rod(knee.clone().sub(hp), footAt.clone().sub(hp), 0.06, leather, 6, leg);
+    if (spec.style === 'exo') {
+      const pad = box(plate, knee.x - hp.x + 0.03, knee.y - hp.y + 0.02, knee.z - hp.z, 0.12, 0.14, 0.12, leg);
+      pad.rotation.z = -0.4;
+    } else if (energyClass) {
+      // A line of light down each leg.
+      const out = v(0, 0.02, side * 0.07);
+      rod(out.clone(), knee.clone().sub(hp).add(out), 0.018, neon, 4, leg);
+      rod(knee.clone().sub(hp).add(out), footAt.clone().sub(hp).add(v(0, 0.02, side * 0.06)), 0.018, neon, 4, leg);
+    }
     legs.push({ g: leg, side });
   }
   const still = new THREE.Quaternion();

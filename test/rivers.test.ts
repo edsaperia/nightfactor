@@ -180,7 +180,10 @@ describe('river crossings over seeded runs', () => {
   it('never crosses a fork or a merge, and keeps the thinning city clear of both', () => {
     let total = 0;
     let metres = 0;
-    for (const seed of [1, 2, 3, 4, 5, 6]) {
+    // Twelve seeds (six until no-obstacles-on-the-run-up, 2026-12-07): crossings follow the merges, which follow
+    // the run's random numbers, so six 40 km runs swung between about 6 and 10 km a crossing as other rules moved
+    // those numbers (34 crossings on main, 25 with run-ups kept clear); twelve give 64 and 65.
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) {
       const { crossings, forks, plannedAt } = ride(seed, 40000);
       metres += 40000;
       total += crossings.length;

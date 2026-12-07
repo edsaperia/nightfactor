@@ -212,6 +212,27 @@ export class GameAudio {
     this.music?.setSpeed(state.speed);
   }
 
+  /**
+   * The context's clock as heard now: its time less the delay to the speakers (so a picture timed by it
+   * meets the sound), or -1 while sound is not running.
+   */
+  heardTime(): number {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return -1;
+    return Math.max(0, ctx.currentTime - (ctx.baseLatency || 0) - (ctx.outputLatency || 0));
+  }
+
+  /** Where in its beat the music heard now is (0 on the beat, to 1), or -1 with no music running. */
+  beatPhase(): number {
+    const t = this.heardTime();
+    return t < 0 || !this.music ? -1 : this.music.beatAt(t);
+  }
+
+  /** The beats laid lately and the clock as heard now, for checks (?peakfx=log). */
+  beatLog(): { heard: number; beats: number[] } | null {
+    return this.music ? { heard: this.heardTime(), beats: this.music.recentBeats() } : null;
+  }
+
   /** The soundtrack's tempo, gear and main-thread cost, for the debug readout and checks. */
   musicStatus(): { bpm: number; gear: string; msPerSec: number; sourcesPerSec: number } | null {
     if (!this.music || !this.ctx) return null;

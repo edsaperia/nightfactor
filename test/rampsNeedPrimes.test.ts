@@ -275,9 +275,17 @@ describe('ramps need primes (Ed, 2026-12-06)', () => {
       77: ['296:1988282089:3:6835.283', '261:3408472559:1:7034.254'],
     };
     const crowded = { ...tuning, rampMinGap: 150, rampMaxGap: 300, forks: false, rampsNeedPrimes: false };
+    // GOLDEN still holds with the run-up clear off as well (no-obstacles-on-the-run-up, 2026-12-07); with it on,
+    // every ramp's run-up is clear and its ramp stood further ahead, recorded then in GOLDEN_RUNUP.
+    const GOLDEN_RUNUP: Record<number, [string, string]> = {
+      3: ['336:3491767552:3:6932.323', '234:3094922213:2:7444.842'],
+      1234: ['374:2318151797:2:6951.129', '253:1298508152:6:7288.374'],
+      77: ['362:3176921890:3:6818.809', '270:2834684728:3:6874.338'],
+    };
     for (const seed of [3, 1234, 77]) {
-      expect(fingerprint(seed, { ...tuning, rampsNeedPrimes: false })).toBe(GOLDEN[seed][0]);
-      expect(fingerprint(seed, { ...crowded, smashWalls: false })).toBe(GOLDEN[seed][1]);
+      expect(fingerprint(seed, { ...tuning, rampsNeedPrimes: false, rampRunupClear: 0 })).toBe(GOLDEN[seed][0]);
+      expect(fingerprint(seed, { ...crowded, smashWalls: false, rampRunupClear: 0 })).toBe(GOLDEN[seed][1]);
+      expect([fingerprint(seed, { ...tuning, rampsNeedPrimes: false }), fingerprint(seed, { ...crowded, smashWalls: false })]).toEqual(GOLDEN_RUNUP[seed]);
     }
     // With smash walls as well, ramps that close together now move on past a wall rather than stand
     // within 120 m of it (ramp-wall-clearance), so these were re-recorded then: on 092f3de they were
@@ -288,8 +296,15 @@ describe('ramps need primes (Ed, 2026-12-06)', () => {
     // And on jump-tricks (Ed, 2026-12-06: longer air, rampAirTime 0.8 -> 1.5 s): seed 1234 was
     // 277:2138718194:2:7335.419 (a bike in the air longer meets different things; the other two seeds are unchanged).
     // And on landing-clear (the whole flight kept clear): they were 277:2657438055, 282:2273070452 and 286:1692585458.
-    expect(fingerprint(3, crowded)).toBe('256:799223172:1:7037.167');
-    expect(fingerprint(1234, crowded)).toBe('278:811883135:2:7192.795');
-    expect(fingerprint(77, crowded)).toBe('289:4285052048:2:7225.999');
+    // And on no-obstacles-on-the-run-up (2026-12-07): these three still hold with the run-up clear off.
+    const old = { ...crowded, rampRunupClear: 0 };
+    expect(fingerprint(3, old)).toBe('256:799223172:1:7037.167');
+    expect(fingerprint(1234, old)).toBe('278:811883135:2:7192.795');
+    expect(fingerprint(77, old)).toBe('289:4285052048:2:7225.999');
+    // With it on, ramps 150 to 300 m apart leave no room for a wall off their run-ups (up to 252 m before each),
+    // so seed 1234 meets none and matches its run without walls above.
+    expect([fingerprint(3, crowded), fingerprint(1234, crowded), fingerprint(77, crowded)]).toEqual([
+      '231:3921573494:2:7469.969', '253:1298508152:6:7288.374', '270:4192557184:2:7014.966',
+    ]);
   });
 });

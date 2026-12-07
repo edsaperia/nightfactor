@@ -9,6 +9,9 @@ import { makeBikeEnvironment, setBikeEnvironment } from './render/bike';
  * garage.html?obstacles=close shows each of them on its own, framed to fit,
  * with its prime and name underneath.
  *
+ * garage.html?tiers shows every class of the bike ladder, from behind and three-quarters (&measure:
+ * build times and draw calls per class): see `garageTiers.ts`.
+ *
  * garage.html?faces shows bare-headed riders' face gear close up: see `garageFaces.ts`.
  *
  * garage.html?catalogue&page=tiny (small, cars, paint, large, huge, two, walls)
@@ -32,6 +35,7 @@ import { kindForLevel, obstacleHeight, OBSTACLE_SCALE, OBSTACLE_SHAPE, type Obst
 import { makeGlowTexture } from './render/world';
 import { catalogueSheet } from './garageCatalogue';
 import { facesSheet } from './garageFaces';
+import { tiersSheet } from './garageTiers';
 
 const canvas = document.getElementById('garage') as HTMLCanvasElement;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -123,7 +127,7 @@ function nextPalette(): void {
 const caption = () => {
   document.querySelector('p')!.textContent = `Prime ladder, ${currentPalette().name}: tap or press any key for the next twelve, P for the next palette`;
 };
-if (!params.has('obstacles') && !params.has('palettes') && !params.has('catalogue') && !params.has('faces')) {
+if (!params.has('obstacles') && !params.has('palettes') && !params.has('catalogue') && !params.has('faces') && !params.has('tiers')) {
   caption();
   window.addEventListener('pointerdown', next);
   window.addEventListener('keydown', (e) => (e.key === 'p' || e.key === 'P' ? nextPalette() : next()));
@@ -137,7 +141,9 @@ function paletteSheet(): void {
   document.body.style.overflow = 'auto';
   document.body.style.height = 'auto';
   const primes = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37];
-  const beyond = [41, 43, 47, 53, 59, 61];
+  const beyond = [41, 43, 47, 53, 59];
+  /** huge primes, each its own colour from the prime (hugeColours.ts) */
+  const huge = [61, 67, 71, 10007, 10009, 10037, 1000003, 1000033, 1000037, 1000000007, 1000000009, 1000000021];
   const sheet = document.createElement('div');
   sheet.style.cssText = 'padding:40px 16px 24px;display:grid;gap:22px;max-width:1100px';
   const swatch = (c: string, label: string, small = false) =>
@@ -158,20 +164,23 @@ function paletteSheet(): void {
       `<div style="font-size:10px;opacity:.5;margin:6px 0 2px">as deuteranopia sees it</div>` +
       row(scale.map(deuteranopiaHex), primes, true) +
       `<div style="display:flex;gap:16px;margin-top:8px"><div style="flex:1">` +
-      `<div style="font-size:10px;opacity:.5;margin-bottom:2px">beyond 37</div>${row(beyond.map((p) => primeHex(pal, p)), beyond, true)}</div>` +
+      `<div style="font-size:10px;opacity:.5;margin-bottom:2px">41 to 59</div>${row(beyond.map((p) => primeHex(pal, p)), beyond, true)}</div>` +
       `<div style="flex:1"><div style="font-size:10px;opacity:.5;margin-bottom:2px">city: sky, haze, neon, windows, streetlight</div>` +
       row([`linear-gradient(${pal.sky.join(',')})`, pal.haze, ...new Set(pal.neon), ...pal.windows.slice(0, 3), pal.sodium], ['sky', 'haze', ...new Set(pal.neon), 'win', 'win', 'win', 'lamp'].map(() => ''), true) +
-      `</div></div>`;
+      `</div></div>` +
+      `<div style="font-size:10px;opacity:.5;margin:6px 0 2px">huge primes: each its own colour, from the prime</div>` +
+      row(huge.map((p) => primeHex(pal, p)), huge.map((p) => (p < 1e6 ? String(p) : `${(p / 1e6).toFixed(0)}M+${p % 1e6}`)), true);
     sheet.appendChild(block);
   }
   document.body.appendChild(sheet);
-  document.querySelector('p')!.textContent = 'Palettes: each prime scale 2 to 37, as deuteranopia sees it, beyond 37, and the city light';
+  document.querySelector('p')!.textContent = 'Palettes: each prime scale 2 to 37, as deuteranopia sees it, 41 to 59, the city light, and huge primes';
 }
 
 const showObstacles = params.has('obstacles');
 if (params.has('palettes')) paletteSheet();
 else if (params.has('catalogue')) catalogueSheet(renderer, scene, camera, params);
 else if (params.has('faces')) facesSheet(renderer, scene, params);
+else if (params.has('tiers')) tiersSheet(renderer, scene, params);
 else if (showObstacles) {
   obstacleSheet(params.get('obstacles') === 'close');
 } else {

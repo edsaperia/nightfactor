@@ -20,7 +20,7 @@ import { dressFor, dressReady } from './obstacleCatalogue';
 import { perfNote } from '../perf';
 import { makeRng, range } from '../sim/rng';
 import { bikeDetail, bikeEnvironment, generateBike, wornTexture, type Bike } from './bike';
-import { basePalette, live, liveColorVersion, livePrime, paletteMoved, primeTier, SHARED_COLOUR_FROM } from './colors';
+import { basePalette, live, liveColorVersion, livePrime, paletteMoved, primeTier, colourKey } from './colors';
 import { fadeNearCamera, markNearFade, nearFade, withBend } from './bend';
 import { addRemap } from './remap';
 import { makeLabel, setHologram } from './labels';
@@ -587,13 +587,13 @@ float lightLevel(float b) {
 
   /** The glowing accent for a prime: its palette colour, bright enough to bloom. */
   private accent(prime: number): THREE.MeshBasicMaterial {
-    // Big numbers all share one colour, so one material (nothing grows with the number).
-    const level = Math.min(SHARED_COLOUR_FROM, prime);
-    let m = this.accents.get(level);
+    // One material per live colour: huge primes share a few (colourKey), so nothing grows with the number.
+    const key = colourKey(prime);
+    let m = this.accents.get(key);
     if (!m) {
-      m = this.makeAccent(level);
-      this.accents.set(level, m);
-      this.accentList.push({ level, m });
+      m = this.makeAccent(prime);
+      this.accents.set(key, m);
+      this.accentList.push({ level: prime, m });
     }
     return m;
   }

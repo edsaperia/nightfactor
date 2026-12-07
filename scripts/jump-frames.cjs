@@ -35,6 +35,12 @@ const SCENES = [
   { name: 'heelclick', query: 'score=7&trick=heelclick' },
   { name: 'formation', query: 'score=30&trick=barrel' },
   { name: 'fast-road', query: 'score=1009', keep: true },
+  // The bike ladder's new classes (Ed, 2026-12-07): a trick on each.
+  { name: 'exo-heelclick', query: 'score=1009&trick=heelclick' },
+  { name: 'hover-superman', query: 'score=100003&trick=superman' },
+  { name: 'phase-spin', query: 'score=10000019&trick=spin' },
+  { name: 'light-backflip', query: 'score=10000000019&trick=backflip' },
+  { name: 'star-barrel', query: 'score=10000000000037&trick=barrel' },
 ];
 
 function args() {

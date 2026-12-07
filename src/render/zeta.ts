@@ -253,7 +253,7 @@ export function tAtDistance(d: number): number {
 /**
  * The terrain's colour ramp, low to high (0 is the valley floor, 1 the spire
  * tops), from the palette: its haze for the floor, then its prime scale (the top, prime 59, a little way on towards the near-white that
- * primes beyond 37 brighten to), which
+ * primes 41 to 59 brighten to), which
  * every palette orders from dark and cool to bright and warm. In Ink and
  * vermilion that is close to magma. Never the hazard colour.
  */

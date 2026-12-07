@@ -50,7 +50,9 @@ describe('jump ramps and smash walls keep their distance', () => {
   });
 
   it('holds with ramps and walls crowded together, ramps-need-primes off too', () => {
-    const crowded = { ...tuning, rampMinGap: 200, rampMaxGap: 400, wallGapMin: 6, wallGapMax: 8 };
+    // Ramps every 300 to 600 m (200 to 400 until no-obstacles-on-the-run-up, 2026-12-07): a wall now keeps off a
+    // ramp's run-up too, up to 252 m before it, so ramps closer than that crowded the walls out.
+    const crowded = { ...tuning, rampMinGap: 300, rampMaxGap: 600, wallGapMin: 6, wallGapMax: 8 };
     for (const t of [crowded, { ...crowded, rampsNeedPrimes: false }, { ...crowded, forks: false }]) {
       for (const seed of [3, 11, 77, 1234]) {
         // 360 s (it was 240): the speed follows the number since one-long-run, and these small numbers

@@ -342,9 +342,14 @@ describe('switched off, and below 67', () => {
 
   it('leaves seeded runs exactly as on main when switched off', () => {
     // Recorded on main at 05c8ea6 (before the big machines), with the same runs held at 200, 600 and 1,500.
-    expect(fingerprint(1, 200, OFF)).toBe(GOLDEN_OFF[0]);
-    expect(fingerprint(3, 600, OFF)).toBe(GOLDEN_OFF[1]);
-    expect(fingerprint(5, 1500, OFF)).toBe(GOLDEN_OFF[2]);
+    // With the run-up clear switched off too, since no-obstacles-on-the-run-up (2026-12-07): those recordings
+    // are the old ramps' (40 m kept clear before each). With it on, every ramp's run-up is clear as well, and
+    // fewer things stand in ramp lanes: GOLDEN_OFF_RUNUP, recorded then.
+    const OLD = { ...OFF, rampRunupClear: 0 };
+    expect(fingerprint(1, 200, OLD)).toBe(GOLDEN_OFF[0]);
+    expect(fingerprint(3, 600, OLD)).toBe(GOLDEN_OFF[1]);
+    expect(fingerprint(5, 1500, OLD)).toBe(GOLDEN_OFF[2]);
+    expect([fingerprint(1, 200, OFF), fingerprint(3, 600, OFF), fingerprint(5, 1500, OFF)]).toEqual(GOLDEN_OFF_RUNUP);
   });
 
   it('changes nothing in a run that never reaches 67', () => {
@@ -356,7 +361,10 @@ describe('switched off, and below 67', () => {
     // Recorded on this branch with Ed's settings (80% machines at 67 to 97; three-lane titans 60%, an open lane
     // taken while two stay open). Before his last answer (three-lane only over lanes already blocked, 35%) they
     // were 244:1864959180, 258:2691720778 and 275:2041511201.
-    expect([fingerprint(1, 200, tuning), fingerprint(3, 600, tuning), fingerprint(5, 1500, tuning)]).toEqual(GOLDEN_ON);
+    // Re-recorded on no-obstacles-on-the-run-up (2026-12-07); GOLDEN_ON, from before it, still holds with that off.
+    const OLD = { ...tuning, rampRunupClear: 0 };
+    expect([fingerprint(1, 200, OLD), fingerprint(3, 600, OLD), fingerprint(5, 1500, OLD)]).toEqual(GOLDEN_ON);
+    expect([fingerprint(1, 200, tuning), fingerprint(3, 600, tuning), fingerprint(5, 1500, tuning)]).toEqual(GOLDEN_ON_RUNUP);
   });
 
   it('switches with the size classes', () => {
@@ -368,4 +376,6 @@ describe('switched off, and below 67', () => {
 });
 
 const GOLDEN_OFF = ['244:2682584635:9975.216', '258:355535847:11152.564', '275:1470587122:12134.524'];
+const GOLDEN_OFF_RUNUP = ['249:3460276304:9975.216', '242:1078934228:11152.564', '260:1226505615:12134.524'];
+const GOLDEN_ON_RUNUP = ['267:3142573273:9975.216', '245:1676017765:11152.564', '261:2067668832:12134.524'];
 const GOLDEN_ON = ['262:2817564436:9975.216', '261:1060415966:11152.564', '276:953190671:12134.524'];
