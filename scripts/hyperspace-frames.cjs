@@ -218,7 +218,8 @@ async function main() {
           const bb = window.battlebike;
           const s = bb.state;
           const w = (window.__strip ??= { crashAt: null, crashD: null, forkD: null, landed: false });
-          const lanes = s.factors.map((_, k) => s.leadX + s.facing * k);
+          // where the bikes are drawn and the lanes they are moving into (the rules count both)
+          const lanes = s.factors.flatMap((_, k) => [s.leadX + s.facing * k, s.lead + s.facing * k]);
           if (window.__clearAhead) s.obstacles = s.obstacles.filter((o) => o.kind !== 'pole');
           if (!crash || s.dist < s.hyperspace[0]?.from + 300) {
             s.obstacles = s.obstacles.filter((o) => o.d - s.dist > 12 || o.d - s.dist < -3 || !lanes.some((l) => Math.abs(l - o.lane) < 1.6));
@@ -287,7 +288,7 @@ async function main() {
           };
         }, { crash: !!scene.crash, toRamp: !!scene.toRamp, avoidRamps: !!scene.avoidRamps, steer: !!scene.steer, f });
         if (f % 100 === 0) console.log(scene.name, f, JSON.stringify({ toStart: Math.round(info.toStart), poleAhead: Math.round(info.poleAhead), score: info.score }));
-        if (info.target && f % (scene.steer ? 4 : 8) === 0) await page.keyboard.press(info.target);
+        if (info.target && f % (scene.steer ? 12 : 8) === 0) await page.keyboard.press(info.target);
         const [label, test, alone] = scene.shots[shot];
         if (test(info)) {
           await page.evaluate((alone) => {
