@@ -11,6 +11,7 @@
  * it shares the same geometry.
  */
 import * as THREE from 'three';
+import { perfEnd, perfStart } from '../perf';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { obstacleHeight, OBSTACLE_SHAPE, stackHeight, type LadderKind } from '../sim/sim';
 import { makeRng, pick, range, type Rng } from '../sim/rng';
@@ -1060,6 +1061,7 @@ export function modelFor(kind: LadderKind, level: number): Model {
   const key = kind === 'stack' ? `stack${stackHeight(level)}` : kind === 'spire' ? `spire${level}` : kind;
   let model = models.get(key);
   if (model) return model;
+  const t0 = perfStart();
   const k = new Kit();
   const rng = makeRng(kind === 'spire' ? level : 1009);
   const built = BUILDERS[kind](k, level, rng);
@@ -1078,6 +1080,7 @@ export function modelFor(kind: LadderKind, level: number): Model {
     debris: new THREE.Color(built.debris),
   };
   models.set(key, model);
+  perfEnd(t0, 'ladder model built');
   return model;
 }
 

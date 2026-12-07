@@ -52,6 +52,19 @@ const LAMP_NEAR_REACH = 3;
 const STREET_LIGHTS = 3;
 /** The road's edges are baked into a strip of samples that shaders read. */
 const EDGE_SAMPLES = 256;
+/** What a road is doing D metres along (one sample of a ribbon), reused for every sample: `edgeSample` fills it. */
+interface EdgeSample { left: number; right: number; rise: number; drift: number; open?: number }
+const SAMPLE: EdgeSample = { left: 0, right: 0, rise: 0, drift: 0, open: 0 };
+function edgeSample(left: number, right: number, rise: number, drift: number, open: number): EdgeSample {
+  SAMPLE.left = left;
+  SAMPLE.right = right;
+  SAMPLE.rise = rise;
+  SAMPLE.drift = drift;
+  SAMPLE.open = open;
+  return SAMPLE;
+}
+/** 1 = road with both barriers; 0.9 = none on the left; 0.8 = none on the right; 0.7 = neither. */
+const OPEN_CODE = [1, 0.9, 0.8, 0.7];
 const EDGE_BEHIND = 40;
 const EDGE_SPAN = 440;
 
@@ -899,6 +912,19 @@ export class World {
   }
 
   /**
+   * What is swapped in only now and then, for compiling and uploading early (View.warmUp): the sky's blend,
+   * drawn while the palette drifts from one sky to the next, and every palette's sky picture.
+   */
+  warmUpSamples(): THREE.Object3D[] {
+    return [new THREE.Mesh(this.skyMesh.geometry, this.skyBlend)];
+  }
+
+  /** Every palette's sky picture (see warmUpSamples). */
+  warmUpTextures(): THREE.Texture[] {
+    return [...skyTextures().values()];
+  }
+
+  /**
    * Set one pair of streetlights up as item `item` along the road: each lamp's
    * lean, height and glow, or gone altogether. Returns how bright the pair is
    * overall (0 to 1), for the real light that visits it.
@@ -960,7 +986,7 @@ export class World {
   private bake(
     strip: Strip,
     dist: number,
-    at: (D: number) => { left: number; right: number; rise: number; drift: number; open?: number } | null,
+    at: (D: number) => EdgeSample | null,
   ): number {
     const centre = (this.laneCount - 1) / 2 + this.laneOrigin;
     const half = THREE.DataUtils.toHalfFloat;
@@ -973,8 +999,7 @@ export class World {
       strip.data[o] = half(r ? (r.left - 0.5 - centre) * this.t.laneWidth + r.drift : 0);
       strip.data[o + 1] = half(r ? (r.right + 0.5 - centre) * this.t.laneWidth + r.drift : 0);
       strip.data[o + 2] = half(r ? r.rise : 0);
-      // 1 = road with both barriers; 0.9 = none on the left; 0.8 = none on the right; 0.7 = neither.
-      strip.data[o + 3] = half(r ? [1, 0.9, 0.8, 0.7][r.open ?? 0] : 0);
+      strip.data[o + 3] = half(r ? OPEN_CODE[r.open ?? 0] : 0);
     }
     // Where there is no road, hold the nearest road's edges and height, so a road starting or ending in mid-air
     // is not dragged down to the bikes' height in the blend between samples (edgeFill.ts).
@@ -1249,7 +1274,7 @@ export class World {
       }
       // Your own branch bends only for a moment: while the bend glides across after lining up for the other one.
       const drift = leaving && D > leaving.d ? this.branchShift(leaving.mine, D) ?? 0 : 0;
-      return { left: seg.left, right: seg.right, rise: lift(D), drift, open };
+      return edgeSample(seg.left, seg.right, lift(D), drift, open);
     });
     const main = this.strips[0];
     // The road that merges into yours (at a fork both branches' joining roads are drawn): it ends where your road widens over it.
@@ -1293,7 +1318,7 @@ export class World {
         // Its barrier on the side nearest your road is left off while the two run together.
         const beside = a.kind === 'split' ? x < OPEN_AFTER_FORK : x < JOIN_OPEN;
         const open = beside ? (a.side < 0 ? 2 : 1) : 0;
-        return { left: wide.left, right: wide.right, rise: sideRoadElevation(a, D, drops) - here, drift, open };
+        return edgeSample(wide.left, wide.right, sideRoadElevation(a, D, drops) - here, drift, open);
       });
       // Nothing of it left in view (it has bent away behind the towers): not drawn at all.
       if (!drawn) for (const m of strip.meshes) m.visible = false;

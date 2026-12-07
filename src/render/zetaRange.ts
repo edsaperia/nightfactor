@@ -24,6 +24,7 @@
  * follows the drift with nothing rebuilt. Made quietly (no Math.random).
  */
 import * as THREE from 'three';
+import { perfEnd, perfNote, perfStart } from '../perf';
 import { live, livePrime, quietly } from './colors';
 import { bend, BEND_START } from './bend';
 import { NO_REFLECT } from './world';
@@ -293,6 +294,12 @@ export class ZetaRange {
 
   /** Fill texture rows [from, to] (rows from t = 0) with the landscape (into the data; the caller sends it). */
   private fill(from: number, to: number): void {
+    const t0 = perfStart();
+    this.fillRows(from, to);
+    perfEnd(t0, 'zeta rows');
+  }
+
+  private fillRows(from: number, to: number): void {
     for (let r = from; r <= to; r++) {
       zetaRow(r / TEX_PER_T, this.row);
       const o = ring(r);
@@ -390,6 +397,7 @@ export class ZetaRange {
     this.filledTo = this.computedTo = to;
     this.filledFrom = Math.max(from, to - TEX_H + 1);
     this.texture.needsUpdate = true;
+    perfNote('zeta texture sent');
   }
 
   dispose(): void {

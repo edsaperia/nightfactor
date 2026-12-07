@@ -16,7 +16,7 @@ import { Wrecks } from './wrecks';
 import type { Tuning } from '../sim/tuning';
 import { bikeDetail, generateBike, makeBikeEnvironment, setBikeEnvironment, type Bike, type RiderPose } from './bike';
 import { Bursts } from './bursts';
-import { baseColorOf, live, liveColorVersion, livePrime, primeColor, primeTier } from './colors';
+import { aside, baseColorOf, live, liveColorVersion, livePrime, primeColor, primeTier } from './colors';
 import { obstacleDebris, Obstacles } from './obstacles';
 import { rampColor, Ramps, RAMP_HEIGHT } from './ramps';
 import { chooseTrick, isLoneJump, JUMP, jumpArc, landingBounce, trickFrame, trickPivot, type Trick, type TrickFrame, type TrickKind } from './jumpMotion';
@@ -35,8 +35,9 @@ import { SkyDome } from './sky';
 import { joinDrift } from './world';
 import { MAX_TIMES, TimesSigns, timesPlaces, type TimesPlace, type TimesRider } from './times';
 import { CameraDirector, cinematic } from './director';
-import { laneDanger, PEEL, peelCap, peelGap } from './peel';
+import { laneDanger, ORGANIC, PEEL, peelBias, peelCap, peelEagerness, peelGap, planPeel } from './peel';
 import { LaneBody, MASS, MASS_LANE, RiderBody, type Spring, sweepStep } from './laneMass';
+import { perf, perfNote, perfSlow, perfStart } from '../perf';
 
 export const look = {
   bloomStrength: 0.42,
@@ -161,6 +162,22 @@ export const look = {
    */
   peelTighten: 1,
   /**
+   * The organic peel (src/render/peel.ts, `ORGANIC`; Ed, 2026-12-06): 1 a wave through the formation
+   * by each rider's place, with its own reflexes, reacting to the rider ahead, on its own line,
+   * spread over longer the bigger the formation; 0 the block peel before it (`?peel=0`).
+   */
+  peel: 1,
+  /** the longest the organic wave takes from first rider to last, seconds (a big formation) */
+  peelSpreadMax: ORGANIC.spreadMax,
+  /** each rider's own reaction delay, up to this many seconds */
+  peelReflex: ORGANIC.reflex,
+  /** how much harder or softer each rider pulls across, ± share */
+  peelEager: ORGANIC.eager,
+  /** the share of the rider ahead's lateness passed on to the one behind (0 to 0.9) */
+  peelFollow: ORGANIC.follow,
+  /** how far wide or tight of the line each rider runs while it moves, ± lanes */
+  peelLines: ORGANIC.lines,
+  /**
    * Lane changes with mass (src/render/laneMass.ts; Ed, 2026-12-06), each 0 to 1, 0 exactly as
    * before. The sweep: the line the bikes chase speeds up and brakes instead of starting and stopping
    * dead, and carries its speed through a run of lane changes, staying within about a quarter of a
@@ -244,6 +261,8 @@ const CAMERA_FOLLOW_RATE = 4.5;
  */
 /** a little randomness on top, so it never looks drilled */
 const STAGGER_JITTER = 0.012;
+/** the organic peel's settings, with the look's knobs copied in at each lane change */
+const PEEL_PLAN = { ...ORGANIC };
 /** how quickly a bike's danger tighten comes on and lets go, per second */
 const TIGHTEN_ON = 10;
 const TIGHTEN_OFF = 4;
@@ -444,6 +463,9 @@ function packPlace(k: number, n: number): { x: number; z: number } {
   return { x: alone ? 0 : (k % 2 ? 0.44 : -0.44), z: row * 1.75 + (alone ? 0 : (k % 2) * 0.22) };
 }
 
+/** Bikes made and thrown away at the start, so the shaders of their kinds are compiled before play (View.warmUp). */
+const WARM_BIKES = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53];
+
 /** The bike for a prime is always the same: the prime is its seed. */
 export function bikeForPrime(prime: number): Bike {
   // Built in the prime's colour in the page's first palette; Bike.recolour carries it onto the live one.
@@ -567,6 +589,8 @@ export class View {
   private sweep: Spring = { x: 0, v: 0 };
   private sweepLane = 0;
   private sweepGap = 0;
+  /** scratch for the organic peel's plan, reused every lane change */
+  private peelPlan = { riders: [] as Rider[], x: new Float64Array(64), z: new Float64Array(64), id: new Float64Array(64), start: new Float64Array(64) };
   /** seconds left of a forced shove (the road narrowing), during which the peel stays tight */
   private shoved = 0;
   private lean = 0;
@@ -590,6 +614,8 @@ export class View {
   private letterbox = document.getElementById('letterbox');
   private frameCount = 0;
   private frameTime = 0;
+  /** river crossings planned at the last frame (for the perf overlay's notes) */
+  private perfRivers = 0;
   private lastFrameAt = 0;
 
   constructor(canvas: HTMLCanvasElement, private t: Tuning, state: SimState) {
@@ -653,6 +679,18 @@ export class View {
     this.scene.add(this.zeta.mesh);
     this.sky = new SkyDome();
     this.scene.add(this.sky.mesh, this.sky.light, this.sky.light.target);
+    // Names, for the perf overlay's notes (what a newly compiled shader is for).
+    this.obstacles.group.name = 'obstacles';
+    this.walls.group.name = 'walls';
+    this.ramps.group.name = 'ramps';
+    this.runups.group.name = 'run-ups';
+    this.bursts.group.name = 'bursts';
+    this.wrecks.group.name = 'wrecks';
+    this.brokenDecks.group.name = 'broken decks';
+    this.world.group.name = 'world';
+    this.zeta.mesh.name = 'zeta range';
+    this.sky.mesh.name = 'sky';
+    this.times.mesh.name = 'times signs';
     this.resize();
     window.addEventListener('resize', () => this.resize());
   }
@@ -705,6 +743,88 @@ export class View {
     this.fallen = 0;
     this.mirrorY = 0;
     this.sky?.reset();
+  }
+
+  /**
+   * Compile every shader the game can need, now, while the loading screen is up, so none is compiled in
+   * play (a first sight of a smash wall, a fire, a wreck or a new kind of bike used to hold a frame for up
+   * to a tenth of a second while its shader was made). Everything already in the scene is compiled, seen
+   * or not (the bridges, the broken decks, the wreck's parts), and so are samples of what is made only when
+   * first needed: an obstacle's parts, its number and fire, an enemy rider, the walls, the ramps, the
+   * run-ups, the bursts, and bikes of several kinds. The samples are made aside (no Math.random, nor the
+   * quiet generator, moved on) and thrown away, never pooled, so what play makes, and when, is exactly as before: no visual change.
+   * Drawn as the scene and its reflection are, into a render target, so the shaders are the very ones play uses.
+   */
+  warmUp(spread: boolean): Promise<void> {
+    let stage!: THREE.Group;
+    let stub!: THREE.BufferGeometry;
+    const steps: (() => void)[] = [
+      () => {
+        stage = new THREE.Group();
+        stub = new THREE.BufferGeometry();
+        stub.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 0, 1, 0], 3));
+        stub.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1], 3));
+        stub.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1], 2));
+        stub.setAttribute('color', new THREE.Float32BufferAttribute([1, 1, 1, 1, 1, 1, 1, 1, 1], 3));
+        stage.add(
+          ...this.obstacles.warmUpSamples(stub),
+          ...this.walls.warmUpSamples(stub),
+          ...this.ramps.warmUpSamples(stub, this.glowTex),
+          // The run-ups' strip has positions alone (a geometry without normals is another shader).
+          this.runups.warmUpSample(new THREE.BufferGeometry().setAttribute('position', stub.getAttribute('position'))),
+          ...this.bursts.warmUpSamples(stub),
+          ...this.world.warmUpSamples(),
+        );
+        // Anything in the scene still waiting for its shape (a broken deck is built when one is planned):
+        // its material on the stand-in, as a shape's attributes are part of which shader it needs.
+        this.scene.traverse((o) => {
+          const mesh = o as THREE.Mesh;
+          if (mesh.isMesh && !mesh.geometry.getAttribute('position')) stage.add(new THREE.Mesh(stub, mesh.material));
+        });
+      },
+      // Bikes come in many kinds (helmets, face gear, frames), each kind its own set of shaders. Each with a
+      // blank jacket: a jacket of a number would go in the jackets' cache, which play would then find.
+      ...WARM_BIKES.map((prime) => () => {
+        const base = livePrime(prime).baseColor;
+        const bike = generateBike(prime, { tier: primeTier(prime), neonColor: base.getHex(), paint: base.getHex() });
+        bike.setJacket(' ', base);
+        stage.add(bike.group);
+      }),
+    ];
+    // Compiled into a render target, as the scene and its reflection are drawn, so the shaders are the very
+    // ones play uses; aside too, should compiling make anything with an id of its own.
+    const compile = (): Promise<unknown> => {
+      const was = this.renderer.getRenderTarget();
+      this.renderer.setRenderTarget(this.mirrorTarget);
+      for (const texture of this.world.warmUpTextures()) this.renderer.initTexture(texture);
+      const done = aside(() => Promise.all([
+        this.renderer.compileAsync(stage, this.camera, this.scene),
+        this.renderer.compileAsync(this.scene, this.camera),
+      ]));
+      this.renderer.setRenderTarget(was);
+      return done;
+    };
+    if (!spread) {
+      for (const step of steps) aside(step);
+      void compile();
+      return Promise.resolve();
+    }
+    // Behind the loading screen: a few steps a frame, so its curve keeps drawing, then the compiling, which
+    // a browser with parallel shader compiling does without holding the page.
+    return new Promise((resolve) => {
+      const run = () => {
+        const t0 = performance.now();
+        while (steps.length && performance.now() - t0 < 12) aside(steps.shift()!);
+        if (steps.length) requestAnimationFrame(run);
+        else compile().then(() => resolve(), () => resolve());
+      };
+      requestAnimationFrame(run);
+    });
+  }
+
+  /** The scene, for automated checks and the perf overlay (which says what a newly compiled shader is for). */
+  get sceneForChecks(): THREE.Scene {
+    return this.scene;
   }
 
   /** ?drop=near: the next road coming down a level is a broken deck if a fair one fits at all. */
@@ -1187,6 +1307,7 @@ export class View {
       return spare;
     }
     const root = new THREE.Group();
+    root.name = 'bike';
     const label = makeLabel(1.05);
     const under = makeGroundGlow(this.glowTex, 0xffffff, 2.2, 4.0, 1);
     root.add(label);
@@ -1240,6 +1361,7 @@ export class View {
     let trail = this.spareTrails.pop();
     if (!trail) {
       trail = new Trail(0xffffff);
+      trail.mesh.name = 'trail';
       this.scene.add(trail.mesh);
     }
     trail.reset();
@@ -1423,6 +1545,10 @@ export class View {
    * until a wide formation is squeezed into `look.staggerSpread`.
    */
   private staggerStart(dir: number): void {
+    if (look.peel > 0) {
+      this.organicStart(dir);
+      return;
+    }
     const bikes = [...this.slots].sort((a, b) => dir * (b.x - a.x));
     const turns: { r: Rider; turn: number }[] = [];
     bikes.forEach((slot, rank) => {
@@ -1432,6 +1558,33 @@ export class View {
     const last = turns.reduce((m, x) => Math.max(m, x.turn), 0);
     const gap = peelGap(last, look.staggerSpread, PEEL.step);
     for (const { r, turn } of turns) r.hold = turn * gap + (gap > 0 ? Math.random() * STAGGER_JITTER : 0);
+  }
+
+  /** The organic peel's plan (src/render/peel.ts, `planPeel`): each rider's wait from its place, reflexes and the rider ahead. */
+  private organicStart(dir: number): void {
+    const p = this.peelPlan;
+    let n = 0;
+    for (const slot of this.slots) {
+      for (const r of slot.pack) {
+        if (r.leave >= 0) continue;
+        if (n >= p.x.length) {
+          const grow = (a: Float64Array) => { const b = new Float64Array(a.length * 2); b.set(a); return b; };
+          p.x = grow(p.x); p.z = grow(p.z); p.id = grow(p.id); p.start = grow(p.start);
+        }
+        p.riders[n] = r;
+        p.x[n] = slot.x + r.ox;
+        p.z[n] = r.oz;
+        p.id[n] = r.head;
+        n++;
+      }
+    }
+    const o = PEEL_PLAN;
+    o.spreadMax = look.peelSpreadMax;
+    o.reflex = look.peelReflex;
+    o.follow = look.peelFollow;
+    planPeel(p.x, p.z, p.id, n, dir, o, p.start);
+    for (let i = 0; i < n; i++) p.riders[i].hold = p.start[i];
+    p.riders.length = 0;
   }
 
   /**
@@ -1461,9 +1614,16 @@ export class View {
     // Near danger the sweep is held to the tightened cap too, and the rider matches the line's own speed.
     const cap = peelCap(this.t.laneWidth, PEEL.loose, PEEL.tight, tight, look.peelTighten);
     const k = Math.min(1, Math.max(0, tight * look.peelTighten));
+    // The organic peel: each rider runs a little wide or tight while the line moves, and pulls its own way.
+    const organic = look.peel > 0;
+    if (organic) {
+      const lw = this.t.laneWidth;
+      const moving = (chase / dt) * this.t.laneChangeTime / lw;
+      rest -= Math.sign(chase) * peelBias(r.head, look.peelLines, moving) * lw;
+    }
     rest = Math.max(-cap, Math.min(cap, rest)) * (1 - k);
     const formation = ((chase + (moved - chase) * k) / dt) * STAGGER_CARRY;
-    const pull = Math.max(1, look.staggerEase);
+    const pull = Math.max(1, look.staggerEase * (organic ? peelEagerness(r.head, look.peelEager) : 1));
     const drain = 1 + TIGHTEN_HOLD * tight;
     for (let i = 0; i < n; i++) {
       if (r.hold > 0) {
@@ -1779,14 +1939,22 @@ export class View {
     this.world.deckThickness = look.deckThickness;
     this.obstacles.hazard = look.hazard;
     this.paintScene();
+    let pt = perfStart();
     const crossings = (this.crossings = this.riverPlanner.update(state, this.t, look.rivers));
+    if (perf.on && crossings.length !== this.perfRivers) {
+      perfNote(crossings.length > this.perfRivers ? 'river planned' : 'river passed');
+      this.perfRivers = crossings.length;
+    }
     if (drops.size) this.world.update(dist, roads, drops, this.elevation, crossings);
     else this.world.update(dist, roads, NO_DROPS, undefined, crossings);
     this.brokenDecks.update(drops.size ? this.placeDrop(roads, dist) : null, dt);
+    pt = perfSlow(pt, 'world update');
     updateBend(dist, look.bend);
     this.zeta.update(dist, look.zetaRange);
+    pt = perfSlow(pt, 'zeta update');
     this.sky.update(dt, look.sky, this.camera, this.renderer.domElement.height);
     this.lightFlash(this.sky.flash);
+    pt = perfSlow(pt, 'sky update');
     this.obstacles.walls = state.walls;
     this.obstacles.update(
       state.offRoad.length ? [...state.obstacles, ...state.offRoad] : state.obstacles,
@@ -1798,6 +1966,7 @@ export class View {
         ? state.factors.some((f) => o.level >= f.p)
         : state.factors.some((f, i) => Math.abs(o.lane - (state.lead + state.facing * i)) < 0.5 && o.level >= f.p),
     );
+    pt = perfSlow(pt, 'obstacles update');
     this.walls.update(
       state.walls, state.obstacles, dist,
       (lane, d) => ({ x: this.laneToX(lane), y: this.lift(d) }),
@@ -1808,8 +1977,10 @@ export class View {
     this.runups.update(state.ramps, dist, state.speed, dt, look.rampRunup, look.uneven, this.laneToX, this.lift);
     this.wrecks.update(dist, dt, this.bursts, !state.alive || this.wipeShot, this.lift);
     this.bursts.update(dist, dt, this.lift);
+    pt = perfSlow(pt, 'walls, ramps, wrecks update');
     const rebuilt = this.syncFormation(state, leadLane);
     this.rideIncoming(state, alpha, dist, dt);
+    pt = perfSlow(pt, 'formation update');
 
     // --- Bikes --------------------------------------------------------------
     const alive = this.crashTime < 0;
@@ -2249,8 +2420,11 @@ export class View {
     this.placeTimes(alive);
 
     this.sky.aim(this.camera);
+    pt = perfSlow(pt, 'bikes and camera');
     this.renderMirror();
+    pt = perfSlow(pt, 'reflection pass', 12);
     this.composer.render(dt);
+    perfSlow(pt, 'render passes', 25);
     this.adaptQuality();
   }
 

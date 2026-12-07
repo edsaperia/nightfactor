@@ -73,8 +73,26 @@ export class RunUps {
     return geo;
   }
 
+  /** A run-up's material on a stand-in shape, handed back (not kept), for compiling its shader early (View.warmUp). */
+  warmUpSample(stub: THREE.BufferGeometry): THREE.Object3D {
+    return new THREE.Mesh(stub, this.material(this.uniforms()).mat);
+  }
+
+  private uniforms() {
+    return { uLift: { value: new Float32Array(SEGMENTS + 1) }, uRunAhead: { value: 0 }, uRunLength: { value: 100 }, uRunChase: { value: 0 } };
+  }
+
   private make(): RunUpModel {
-    const uniforms = { uLift: { value: new Float32Array(SEGMENTS + 1) }, uRunAhead: { value: 0 }, uRunLength: { value: 100 }, uRunChase: { value: 0 } };
+    const uniforms = this.uniforms();
+    const { mat } = this.material(uniforms);
+    const mesh = new THREE.Mesh(this.geometry(), mat);
+    mesh.frustumCulled = false; // lifted and bent in its shader
+    mesh.layers.set(NO_REFLECT); // paint on the road, not something standing on it
+    this.group.add(mesh);
+    return { mesh, uniforms, length: 0 };
+  }
+
+  private material(uniforms: ReturnType<RunUps['uniforms']>): { mat: THREE.MeshBasicMaterial } {
     const mat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
       transparent: true,
@@ -149,11 +167,7 @@ export class RunUps {
             diffuseColor = vec4(col, clamp(a, 0.0, 1.0) * uRunAmount);
           }`);
     };
-    const mesh = new THREE.Mesh(this.geometry(), mat);
-    mesh.frustumCulled = false; // lifted and bent in its shader
-    mesh.layers.set(NO_REFLECT); // paint on the road, not something standing on it
-    this.group.add(mesh);
-    return { mesh, uniforms, length: 0 };
+    return { mat };
   }
 
   /**

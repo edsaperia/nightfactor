@@ -24,7 +24,7 @@ import { pickVariant } from './render/obstacleCatalogue';
 import { bridgeKind, type Crossing } from './render/rivers';
 
 declare const __BUILD__: string;
-const BUILD = typeof __BUILD__ === 'string' ? __BUILD__ : 'dev';
+export const BUILD = typeof __BUILD__ === 'string' ? __BUILD__ : 'dev';
 
 /** Everything the debug text reads that is not in the rules' state. */
 export interface DebugContext {

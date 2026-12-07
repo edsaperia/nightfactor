@@ -8,6 +8,7 @@
  * reads as danger.
  */
 import * as THREE from 'three';
+import { perfEnd, perfStart } from '../perf';
 import { makeRng, pick, range, type Rng } from '../sim/rng';
 import { CLASS_SHAPE, classForLevel, hugeKind, hugeStackHeight, PILLAR_DECK, type SizeClass } from '../sim/sizeClasses';
 import { AMBER, BUILDERS, buildSpire, buildStack, C, Kit, type Model } from './obstacleModels';
@@ -883,12 +884,19 @@ function evict(): void {
 }
 
 /** The model of a variant's build for a class, built once and shared (and let go once long unused). */
+const variantKey = (variant: Variant, build: number, cls: SizeClass, variation: number): string => `${variant.id}:${build}:${cls}:${variation}`;
+const hugeKey = (level: number, v: number): string => {
+  const kind = hugeKind(level);
+  return `huge:${kind === 'spire' ? level : kind === 'stack' ? 1000 + hugeStackHeight(level) : 2000 + primeIndex(level)}:${v}`;
+};
+
 export function variantModel(variant: Variant, build: number, cls: SizeClass, variation = 0): Model {
-  const key = `${variant.id}:${build}:${cls}:${variation}`;
+  const key = variantKey(variant, build, cls, variation);
   lastAsked.set(key, ++asks);
   let model = models.get(key);
   if (model) return model;
   evict();
+  const t0 = perfStart();
   let seed = 0;
   for (const ch of key) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
   const k = new Kit(seed);
@@ -912,6 +920,7 @@ export function variantModel(variant: Variant, build: number, cls: SizeClass, va
     bomp: variant.bomp,
   };
   models.set(key, model);
+  perfEnd(t0, 'obstacle model built');
   return model;
 }
 
@@ -922,14 +931,15 @@ export function catalogueModel(level: number, id: number, lanes: 1 | 2 = 1): Mod
   if (!pickd) {
     // The huge ladder comes in 16 variations each (its own dice: pod paint, lit floors and shacks, which
     // lamps have failed, the tags), fewer than the rest because each is many times their size to build.
-    const kind = hugeKind(level);
     const v = variationOf(id) % HUGE_VARIATIONS;
-    const key = `huge:${kind === 'spire' ? level : kind === 'stack' ? 1000 + hugeStackHeight(level) : 2000 + primeIndex(level)}:${v}`;
+    const key = hugeKey(level, v);
     lastAsked.set(key, ++asks);
     let m = models.get(key);
     if (!m) {
       evict();
+      const t0 = perfStart();
       models.set(key, (m = buildHuge(level, v)));
+      perfEnd(t0, 'huge model built');
     }
     return m;
   }
@@ -952,11 +962,13 @@ export function barricadeModel(design: Barricade, lane: number, part: Gate | 'bl
   const key = `${design}:${lane % 6}:${part}`;
   let m = segments.get(key);
   if (m) return m;
+  const t0 = perfStart();
   const k = new Kit(hashId(lane, 9));
   const top = part === 'block' ? barricadeBlock(k, design, COLUMN, lane % 6) : barricadeSegment(k, design, COLUMN, lane % 6, part);
   const geo = k.build();
   m = { ...geo, top, light: k.flameColor ?? AMBER.clone(), lightPower: k.flameColor ? 50 : 24, flickers: !!k.flameColor, debris: new THREE.Color(C.concrete), name: design, fixedWidth: true };
   segments.set(key, m);
+  perfEnd(t0, 'barricade model built');
   return m;
 }
 
@@ -976,17 +988,7 @@ export function barricadeFor(wallId: number): Barricade {
  */
 export function dressFor(o: Obstacle, partnerHere: boolean, wall: Wall | undefined): { model: Model; bare: boolean; block: boolean } {
   if (o.wall !== undefined) {
-    const design = barricadeFor(o.wall);
-    const left = wall?.left ?? 0;
-    const i = Math.round(o.lane - left);
-    let part: Gate | 'block' = 'one';
-    if (wall?.gate) {
-      if (o.lane < wall.gate.left || o.lane > wall.gate.right) part = 'block';
-      else if (design === 'police' && wall.gate.right > wall.gate.left) part = o.lane === wall.gate.left ? 'left' : 'right';
-    } else if (design === 'police') {
-      const last = wall ? wall.right - left : Infinity;
-      part = i % 2 === 0 ? (i === last ? 'one' : 'left') : 'right';
-    }
+    const { design, i, part } = wallPart(o, wall);
     return { model: barricadeModel(design, i, part), bare: false, block: part === 'block' };
   }
   if (o.pair !== undefined && o.pairLane !== undefined && partnerHere) {
@@ -994,6 +996,38 @@ export function dressFor(o: Obstacle, partnerHere: boolean, wall: Wall | undefin
     return { model: catalogueModel(o.level, leadId, 2), bare: o.pairLane < o.lane, block: false };
   }
   return { model: catalogueModel(o.level, o.id, 1), bare: false, block: false };
+}
+
+/** Which lane of which barricade a part of a smash wall wears. */
+function wallPart(o: Obstacle, wall: Wall | undefined): { design: Barricade; i: number; part: Gate | 'block' } {
+  const design = barricadeFor(o.wall!);
+  const left = wall?.left ?? 0;
+  const i = Math.round(o.lane - left);
+  let part: Gate | 'block' = 'one';
+  if (wall?.gate) {
+    if (o.lane < wall.gate.left || o.lane > wall.gate.right) part = 'block';
+    else if (design === 'police' && wall.gate.right > wall.gate.left) part = o.lane === wall.gate.left ? 'left' : 'right';
+  } else if (design === 'police') {
+    const last = wall ? wall.right - left : Infinity;
+    part = i % 2 === 0 ? (i === last ? 'one' : 'left') : 'right';
+  }
+  return { design, i, part };
+}
+
+/**
+ * Whether the model `dressFor` would give this obstacle is built already, so wearing it costs nothing
+ * (it asks for nothing and builds nothing: the cache's bookkeeping is left as it is).
+ */
+export function dressReady(o: Obstacle, partnerHere: boolean, wall: Wall | undefined): boolean {
+  if (o.wall !== undefined) {
+    const { design, i, part } = wallPart(o, wall);
+    return segments.has(`${design}:${i % 6}:${part}`);
+  }
+  const two = o.pair !== undefined && o.pairLane !== undefined && partnerHere;
+  const id = two ? (o.pairLane! > o.lane ? o.id : o.pair!) : o.id;
+  const pickd = pickVariant(o.level, id, two ? 2 : 1);
+  if (!pickd) return models.has(hugeKey(o.level, variationOf(id) % HUGE_VARIATIONS));
+  return models.has(variantKey(pickd.variant, pickd.build, classForLevel(o.level), variationOf(id)));
 }
 
 /** Whether smashing it goes "bomp": a traffic cone, or a line of them. */
