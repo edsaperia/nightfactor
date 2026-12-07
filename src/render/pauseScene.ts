@@ -137,6 +137,8 @@ const SETTLED = 0.6;
 const PAUSED_BUDGET = 12;
 /** the idle time a whole bike's building waits for (ms) */
 const IDLE_NEEDED = 12;
+/** seconds without idle time before the background uses the frame's build budget instead */
+const STARVED = 2;
 
 /** The formation's riders for a peak, with their keys in the cache. */
 function wanted(peak: number): { key: string; prime: number; seed: number }[] {
@@ -238,6 +240,7 @@ export class PauseScene {
     const t0 = performance.now();
     const p0 = perfStart();
     aside(() => {
+      if (e.heavy) this.heavySteps++;
       e.heavy = false;
       if (!e.bike) {
         e.bike = bikeForPrime(e.prime);
@@ -336,11 +339,19 @@ export class PauseScene {
     // stretch lasts, a long one (a whole bike, the generator's work in one piece; merging a batch) only when
     // it has a good stretch. Where there is no idle callback (Safari), in the frame, within what is left of
     // its build budget, a long step only in a frame whose budget is untouched.
-    if (typeof requestIdleCallback !== 'function') {
-      if (room > 0.5) this.buildFor(peak, room, room >= 3.5);
-      return;
+    this.starved += dt;
+    this.sinceHeavy += dt;
+    // (a busy device may never be idle: after 2 s without idle time, the frame's budget is used after all,
+    // a long step at most every half second)
+    if (typeof requestIdleCallback !== 'function' || this.starved > STARVED) {
+      if (room > 0.5) {
+        const heavyOk = room >= 3.5 && this.sinceHeavy > 0.5;
+        const before = this.heavySteps;
+        this.buildFor(peak, room, heavyOk);
+        if (this.heavySteps !== before) this.sinceHeavy = 0;
+      }
     }
-    if (this.idleAsked || this.isBuilt(peak)) return;
+    if (typeof requestIdleCallback !== 'function' || this.idleAsked || this.isBuilt(peak)) return;
     this.idleAsked = true;
     requestIdleCallback((deadline) => {
       this.idleAsked = false;
@@ -351,11 +362,16 @@ export class PauseScene {
           const left = deadline.timeRemaining();
           if (left < (e.heavy ? IDLE_NEEDED : 3)) return;
           this.step(e);
+          this.starved = 0;
         }
       }
       this.trim(peak);
     });
   }
+  /** seconds of play without idle time to build in, and since the last long step in a frame */
+  private starved = 0;
+  private sinceHeavy = 0;
+  private heavySteps = 0;
   private idleAsked = false;
 
   /** Whether the riders for `peak` are all built (for the checks). */
