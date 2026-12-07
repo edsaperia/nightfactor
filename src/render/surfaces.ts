@@ -66,6 +66,14 @@ export const SURFACES = {
 
 export type SurfaceName = keyof typeof SURFACES;
 
+/**
+ * Your road's sheet is drawn off the road (as the ground, at your road's height) only while your road is within this
+ * many metres of the ground; higher, only the road and its fascias' margin are drawn, and the ground shows beyond.
+ * It was a metre, and on the first metre of a ramp the sheet floated over the start of a branch staying below and hid
+ * it under a dark patch (PR #117's wedge; Ed, 2026-12-07). Under 2 cm up, the branch's polygon offset still wins.
+ */
+export const SHEET_UP = 0.02;
+
 /** Give a material a surface's polygon offset (none: left as it is). */
 export function applySurfaceOffset(
   mat: { polygonOffset: boolean; polygonOffsetFactor: number; polygonOffsetUnits: number },
