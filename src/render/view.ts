@@ -35,6 +35,7 @@ import { SkyDome } from './sky';
 import { joinDrift } from './world';
 import { MAX_TIMES, TimesSigns, timesPlaces, type TimesPlace, type TimesRider } from './times';
 import { CameraDirector, cinematic } from './director';
+import { packPlace, rigBack } from './reach';
 import { CALM, calmBody, calmLoose, calmStep, clearDanger, sweepLimits } from './calmLane';
 import { laneDanger, ORGANIC, PEEL, peelBias, peelCap, peelEagerness, peelGap, planPeel } from './peel';
 import { LaneBody, MASS, MASS_LANE, RiderBody, type Spring, sweepStep } from './laneMass';
@@ -465,13 +466,6 @@ function nextPose(): { pose: RiderPose; hold: number } {
   if (roll < 0.98) return { pose: { ...small, lean: 0.16, fist: 1 }, hold: 1 + Math.random() * 0.8 };
   // Trailing a steel pipe along the road in a shower of sparks.
   return { pose: { ...REST, lean: 0.08, sway: 0.1, head: 0.35, pipe: 1 }, hold: 4 + Math.random() * 4 };
-}
-
-/** Where the k-th of n bikes rides in its lane: two abreast, packed close, a lone last one in the middle. */
-function packPlace(k: number, n: number): { x: number; z: number } {
-  const row = Math.floor(k / 2);
-  const alone = k === n - 1 && n % 2 === 1;
-  return { x: alone ? 0 : (k % 2 ? 0.44 : -0.44), z: row * 1.75 + (alone ? 0 : (k % 2) * 0.22) };
 }
 
 /** Bikes made and thrown away at the start, so the shaders of their kinds are compiled before play (View.warmUp). */
@@ -2323,7 +2317,8 @@ export class View {
     const camY = THREE.MathUtils.lerp(2.2, 3.9, tall) + wide * 0.35;
     // Pull back when a pack trails a long way behind its front bikes, so the whole of it stays in view.
     this.packDepth += (deepest - this.packDepth) * Math.min(1, dt * 4);
-    let camZ = THREE.MathUtils.lerp(5.4, 8.0, tall) - speedK * 0.9 + wide + this.packDepth * 1.1;
+    // (The road reaches far enough behind for the longest pack the game can hold: reach.ts.)
+    let camZ = rigBack(tall, speedK, wide, this.packDepth);
     // Wider lanes (Ed, 2026-12-06): the pull-back above counts the formation in lanes, so the bikes keep
     // their size on screen, but the camera never comes so close that the formation leaves the frame (on a
     // phone held upright a wide formation of 3.0 m lanes would): it backs off only as far as that needs,

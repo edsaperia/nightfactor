@@ -21,12 +21,13 @@ import { AWAY_CLEAR, awayDistance, awayGone, awayShare, AWAY_START } from './cur
 import { Rivers } from './river';
 import { buildDeck, DECK, DeckLook, structureGeometry, type Deck } from './deck';
 import { NO_CROSSINGS, openStops, RIVER, type Crossing } from './rivers';
+import { EDGE_BEHIND, ROAD_BEHIND } from './reach';
 import { itemHash, itemSigned, lampGlow, lampLook, MARKING_GLSL, NEON_GLSL, placeRecycled } from './uneven';
 
 /** Things on this layer are left out of the wet-road reflection (the road itself, light patches, labels). */
 export const NO_REFLECT = 1;
 /** How finely long things are cut up along the road, so they can follow its curve. */
-const ALONG = 110;
+const ALONG = 129;
 /**
  * How finely wide flat things are cut up across the road, in metres. The bend is
  * worked out at each corner and stretched straight between them, and when the
@@ -39,7 +40,6 @@ const ACROSS = 8;
 
 const ROAD_TILE = 16; // metres of road covered by one texture repeat
 const ROAD_AHEAD = 340;
-const ROAD_BEHIND = 30;
 const LAMP_SPACING = 34;
 const LAMP_COUNT = 10;
 const LAMP_HEIGHT = 7.5;
@@ -51,7 +51,7 @@ const LAMP_GLIDE = 0.35;
 const LAMP_NEAR_REACH = 3;
 const STREET_LIGHTS = 3;
 /** The road's edges are baked into a strip of samples that shaders read. */
-const EDGE_SAMPLES = 256;
+const EDGE_SAMPLES = 293;
 /** What a road is doing D metres along (one sample of a ribbon), reused for every sample: `edgeSample` fills it. */
 interface EdgeSample { left: number; right: number; rise: number; drift: number; open?: number }
 const SAMPLE: EdgeSample = { left: 0, right: 0, rise: 0, drift: 0, open: 0 };
@@ -65,8 +65,8 @@ function edgeSample(left: number, right: number, rise: number, drift: number, op
 }
 /** 1 = road with both barriers; 0.9 = none on the left; 0.8 = none on the right; 0.7 = neither. */
 const OPEN_CODE = [1, 0.9, 0.8, 0.7];
-const EDGE_BEHIND = 40;
-const EDGE_SPAN = 440;
+/** the edges reach 400 m ahead, as ever, and a sample every 1.72 m, as ever */
+const EDGE_SPAN = EDGE_BEHIND + 400;
 
 const EDGE_GLSL = /* glsl */ `
   uniform sampler2D tEdges;
