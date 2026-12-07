@@ -198,6 +198,7 @@ export function makeGroundGlow(tex: THREE.Texture, color: number, w: number, l: 
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, l, 1, segments), mat);
   mesh.rotation.x = -Math.PI / 2;
   mesh.position.y = SURFACES.glowPool.lift;
+  applySurfaceOffset(mat, SURFACES.glowPool);
   mesh.renderOrder = 1;
   mesh.layers.set(NO_REFLECT);
   return mesh;

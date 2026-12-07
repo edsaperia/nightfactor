@@ -693,6 +693,7 @@ export class View {
     this.scene.add(this.brokenDecks.group);
     this.scene.add(this.headBeam, this.headBeam.target, this.tailGlow);
     this.beamPool = makeGroundGlow(this.glowTex, 0xfff0d8, 5, 16, 0.1);
+    this.beamPool.name = 'headlight pool';
     this.scene.add(this.beamPool);
     this.scene.add(this.times.mesh);
 
@@ -1433,6 +1434,7 @@ export class View {
     root.name = 'bike';
     const label = makeLabel(1.05);
     const under = makeGroundGlow(this.glowTex, 0xffffff, 2.2, 4.0, 1);
+    under.name = 'glow under a bike';
     root.add(label);
     this.scene.add(root, under);
     return { root, label, under };
