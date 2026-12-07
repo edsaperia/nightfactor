@@ -13,7 +13,7 @@
  * number you are on, on a log scale.
  */
 import { chance, int, makeRng, rand, range, type Rng } from './rng';
-import { factorise, isPrime, MAX_SCORE, primeAbove, primeAtShare, primeIndex, type Factor } from './primes';
+import { factorise, isPrime, MAX_SCORE, primeAbove, primeAtLogShare, primeAtShare, primeIndex, type Factor } from './primes';
 import { tuning as defaultTuning, type Tuning } from './tuning';
 import { CLASS_SHAPE, classForLevel, hugeKind, hugeStackHeight, titanFlanks, type SizeClass } from './sizeClasses';
 import { RUNUP_CLEAR_MAX, runupClearBefore, runupLength } from './rampRunup';
@@ -1421,9 +1421,12 @@ export function pickLevel(s: SimState, t: Tuning): number {
   if (chance(s.rng, t.overLevelChance)) {
     return primeAbove(n, Math.floor(rand(s.rng) * Math.max(1, t.overLevelReach)));
   }
+  const r = Math.pow(rand(s.rng), 1 / Math.max(0.05, t.levelBias));
+  // On a log scale (the default): a value evenly placed between log 2 and log n, then the largest prime
+  // no bigger than it. Exact at every size, and cheap: the prime gaps are short even near the ceiling.
+  if (t.levelScale !== 'index') return primeAtLogShare(n, r);
   // Exactly the prime at this share of the primes up to the score up to a million (EXACT_LEVELS);
   // above it, the same place found from an approximation of the count of primes (primes.ts).
-  const r = Math.pow(rand(s.rng), 1 / Math.max(0.05, t.levelBias));
   return primeAtShare(n, r);
 }
 

@@ -23,9 +23,15 @@ import { tuning } from '../src/sim/tuning';
 const LEFT: Intent = { type: 'lane', dir: -1 };
 const RIGHT: Intent = { type: 'lane', dir: 1 };
 const UP: Intent = { type: 'shift', delta: 1, side: 0 };
-const OFF = { ...tuning, bigMachines: false };
+/**
+ * Obstacle primes picked by place among the primes, as before the log scale (Ed, 2026-12-07): at 200 to 1,500 that
+ * crowds the big tiers, which is what these tests want; the recordings below were made so. The log scale (the
+ * default) has its own runs at high numbers further down.
+ */
+const IDX = { ...tuning, levelScale: 'index' as const };
+const OFF = { ...IDX, bigMachines: false };
 /** Three-lane titans as Ed chose them (60%, an open lane taken while two stay open), whatever the default becomes. */
-const T3 = { ...tuning, threeLaneChance: 0.6, threeLaneOpen: 2 };
+const T3 = { ...IDX, threeLaneChance: 0.6, threeLaneOpen: 2 };
 
 interface Seen {
   o: Obstacle;
@@ -132,15 +138,17 @@ describe('the big machines: kinds and boxes', () => {
   });
 });
 
-describe('three-lane titans', () => {
+/** The three-lane titans' rules, over a set of seeded runs, with at least `fewest` titans among them. */
+function titanRules(name: string, set: typeof rides, fewest: number): void {
+ describe(name, () => {
   // Each run numbers its own obstacles from 1: keyed by the run as well.
   const trios = new Map<string, Seen[]>();
-  rides.forEach((r, i) => {
+  set.forEach((r, i) => {
     for (const x of r.seen.values()) if (x.o.trio) trios.set(`${i}:${x.o.trio[1]}`, [...(trios.get(`${i}:${x.o.trio[1]}`) ?? []), x]);
   });
 
   it('come up', () => {
-    expect(trios.size).toBeGreaterThan(30);
+    expect(trios.size).toBeGreaterThan(fewest);
     for (const lanes of trios.values()) expect(lanes.length).toBe(3);
   });
 
@@ -186,7 +194,22 @@ describe('three-lane titans', () => {
     }
     expect(nearForks).toBeGreaterThan(0);
   });
+ });
+}
 
+/**
+ * On the log scale (Ed, 2026-12-07, the default): runs held at 10^4, 10^6 and 10^8, where picking by place among the
+ * primes gave almost nothing but spires. Now about one prime in fifty to a hundred is a titan's, so they come up now and then
+ * all through the game; every rule holds as at 200 to 1,500.
+ */
+const LOG_T3 = { ...tuning, threeLaneChance: 0.6, threeLaneOpen: 2 };
+const LOG_RUNS: [number, number][] = [[31, 10000], [32, 10000], [33, 1000000], [34, 1000000], [35, 100000000], [36, 100000000]];
+const logRides = LOG_RUNS.map(([seed, score]) => ride(seed, score, 480, LOG_T3));
+
+titanRules('three-lane titans', rides, 30);
+titanRules('three-lane titans on the log scale, at 10^4 to 10^8', logRides, 8);
+
+describe('three-lane titans: judging', () => {
   it('judge each lane on its own prime, and let nothing slip between its lanes', () => {
     const t = { ...tuning, forks: false, laneCount: 7, riderChance: 0 };
     const make = (score: number) => {
@@ -243,8 +266,8 @@ describe('three-lane titans', () => {
 });
 
 describe('fair ways through', () => {
-  it('leaves every row at least one open lane on its road, titans or not', () => {
-    for (const r of rides) {
+  it('leaves every row at least one open lane on its road, titans or not (log scale at 10^4 to 10^8 too)', () => {
+    for (const r of [...rides, ...logRides]) {
       const rows = new Map<number, Seen[]>();
       for (const x of r.seen.values()) {
         if (x.o.kind === 'rider' || x.o.row < 0 || x.o.wall !== undefined) continue;
@@ -358,7 +381,7 @@ describe('switched off, and below 67', () => {
 
   it('changes nothing in a run that never reaches 67', () => {
     // From 2, swiping up now and then: every prime of every row stays below 67.
-    for (const seed of [1, 2, 3]) expect(fingerprint(seed, 2, tuning, false)).toBe(fingerprint(seed, 2, OFF, false));
+    for (const seed of [1, 2, 3]) expect(fingerprint(seed, 2, tuning, false)).toBe(fingerprint(seed, 2, { ...tuning, bigMachines: false }, false));
   });
 
   it('pins the run with them on', () => {
@@ -367,11 +390,13 @@ describe('switched off, and below 67', () => {
     // were 244:1864959180, 258:2691720778 and 275:2041511201.
     // Re-recorded on no-obstacles-on-the-run-up (2026-12-07); GOLDEN_ON, from before it, still holds with that off.
     // And again on open-drawbridges (2026-12-07): the earlier recordings hold with drawbridges off.
-    const OLD = { ...tuning, rampRunupClear: 0, drawbridges: false };
+    const OLD = { ...IDX, rampRunupClear: 0, drawbridges: false };
     expect([fingerprint(1, 200, OLD), fingerprint(3, 600, OLD), fingerprint(5, 1500, OLD)]).toEqual(GOLDEN_ON);
-    const RUNUP = { ...tuning, drawbridges: false };
+    const RUNUP = { ...IDX, drawbridges: false };
     expect([fingerprint(1, 200, RUNUP), fingerprint(3, 600, RUNUP), fingerprint(5, 1500, RUNUP)]).toEqual(GOLDEN_ON_RUNUP);
-    expect([fingerprint(1, 200, tuning), fingerprint(3, 600, tuning), fingerprint(5, 1500, tuning)]).toEqual(GOLDEN_ON_DRAW);
+    expect([fingerprint(1, 200, IDX), fingerprint(3, 600, IDX), fingerprint(5, 1500, IDX)]).toEqual(GOLDEN_ON_DRAW);
+    // On the log scale (Ed, 2026-12-07, the default): recorded then.
+    expect([fingerprint(1, 200, tuning), fingerprint(3, 600, tuning), fingerprint(5, 1500, tuning)]).toEqual(GOLDEN_ON_LOG);
   });
 
   it('switches with the size classes', () => {
@@ -388,3 +413,6 @@ const GOLDEN_ON_RUNUP = ['267:3142573273:9975.216', '245:1676017765:11152.564', 
 const GOLDEN_OFF_DRAW = ['245:3594041752:9975.216', '242:1078934228:11152.564', '260:1226505615:12134.524'];
 const GOLDEN_ON_DRAW = ['263:2579425358:9975.216', '245:1676017765:11152.564', '261:2067668832:12134.524'];
 const GOLDEN_ON = ['262:2817564436:9975.216', '261:1060415966:11152.564', '276:953190671:12134.524'];
+
+/** On the log scale (2026-12-07, the default): far fewer titans and war machines at 200 to 1,500 than by place among the primes. */
+const GOLDEN_ON_LOG = ['250:3494981795:9975.216', '244:3606201738:11152.564', '260:1146621089:12134.524'];

@@ -75,6 +75,8 @@ if (params.has('replay')) {
   }
 }
 if (Number(params.get('score')) >= 2) tuning.startScore = Number(params.get('score'));
+// Obstacle primes by place among the primes, as before the log scale (2026-12-07): to compare, and to replay older replay codes.
+if (params.get('levels') === 'index') tuning.levelScale = 'index';
 // ?hyperspace=below (the /hyperspace page, Ed 2026-12-07): start on the largest power of two below the number where
 // hyperspace begins (tuning.hyperspaceEnter: 2^29 = 536,870,912 below a billion), so it follows that number if it changes.
 if (params.get('hyperspace') === 'below') tuning.startScore = belowHyperspace(tuning.hyperspaceEnter);
@@ -794,6 +796,7 @@ async function openPanel(): Promise<void> {
   rules.add(tuning, 'laneCount', 1, 12, 1).name('laneCount (restart)');
   rules.add(tuning, 'startScore', 2, 500, 1).name('startScore (restart)');
   rules.add(tuning, 'transformTime', 0, 1.5, 0.05);
+  rules.add(tuning, 'levelScale', ['log', 'index']).name('level scale (log: each size band its share)');
   rules.add(tuning, 'levelBias', 0.2, 6, 0.1);
   rules.add(tuning, 'startSpeed', 5, 60, 1).name('startSpeed (on 2)');
   rules.add(tuning, 'fullSpeed', 20, 200, 1).name('fullSpeed (on fullSpeedAt)');

@@ -1,0 +1,283 @@
+/**
+ * Obstacle primes on a log scale (Ed, 2026-12-07, question 468): the difficulty, measured with seeded bots, picking
+ * by place among the primes ('index', as before) against the log scale ('log', the default). Run with
+ * `node scripts/level-bots.cjs [minutes] [seeds]`; prints a report in Markdown.
+ *
+ * The bots see what a player sees: what stands ahead on the road, from a reaction time on. Three of them:
+ * - beginner: reacts late (0.55 s), sometimes misses things, swipes up now and then at random (every ~5 s), never steers for ramps;
+ * - prime-seeker: reacts in 0.3 s; climbs to the next prime whenever the road ahead is clear enough for the swipes
+ *   (a prime rider smashes everything below it), and otherwise holds;
+ * - power-of-two jumper: reacts in 0.3 s; keeps the number a power of two (one lane), steers into every jump ramp
+ *   (2^k becomes 3^k, then 4^k) and swipes up and down to re-factorise a jumped 4^k into 2^2k.
+ *
+ * Also the mix of size bands placed at a held number, both ways.
+ */
+import { factorise, isPrime, nextPrime } from '../src/sim/primes';
+import { createState, roadAt, step, STEP, wallSolution, type Intent, type SimEvent, type SimState } from '../src/sim/sim';
+import { tuning, type Tuning } from '../src/sim/tuning';
+
+let TRACE = false;
+export function trace(v: boolean): void {
+  TRACE = v;
+}
+
+type BotName = 'beginner' | 'prime-seeker' | 'jumper';
+
+function lcg(seed: number): () => number {
+  let x = (seed * 2654435761) >>> 0 || 1;
+  return () => {
+    x = (Math.imul(x, 1664525) + 1013904223) >>> 0;
+    return x / 4294967296;
+  };
+}
+
+const MILESTONES = [100, 1e4, 1e6, 1e9];
+
+interface Result {
+  minutes: number;
+  hits: number;
+  smashes: number;
+  wipeouts: number;
+  jumps: number;
+  peak: number;
+  reached: (number | null)[];
+  /** minutes until the number first fell below a tenth of where it started (null: never) */
+  fell: number | null;
+}
+
+/** The lanes a formation led from `lead` would take, and whether all of them are on the road just ahead. */
+function lanesOf(s: SimState, lead: number): number[] {
+  return s.factors.map((_, i) => lead + s.facing * i);
+}
+
+/**
+ * How bad it is to be at `lead` over the stretch from `near` to `far` metres ahead: each thing in a bike's lane
+ * that bike would not smash costs 1 (a smash wall's pieces too), weighted nearer first. Off the road costs a lot.
+ */
+function danger(s: SimState, lead: number, near: number, far: number, miss: () => boolean): number {
+  const lanes = lanesOf(s, lead);
+  let cost = 0;
+  for (const dd of [near, (near + far) / 2, far]) {
+    const r = roadAt(s, s.dist + dd);
+    for (const l of lanes) if (l < r.left || l > r.right) cost += 50;
+  }
+  for (const o of s.obstacles) {
+    const ahead = o.d - s.dist;
+    if (ahead < near || ahead > far) continue;
+    if (miss()) continue;
+    lanes.forEach((l, i) => {
+      if (Math.abs(o.lane - l) >= 0.75 && Math.abs(o.targetLane - l) >= 0.75) return;
+      if (o.level < s.factors[i].p) return; // smashed
+      cost += 10 / (1 + ahead / 20);
+    });
+  }
+  return cost;
+}
+
+function rampBonus(s: SimState, lead: number, far: number): number {
+  let b = 0;
+  for (const r of s.ramps) {
+    const ahead = r.d - s.dist;
+    if (ahead < 5 || ahead > far || r.passed) continue;
+    if (lanesOf(s, lead).some((l) => Math.abs(l - r.lane) < 0.5)) b += 3;
+  }
+  return b;
+}
+
+function isPowerOf2(n: number): boolean {
+  return n >= 2 && Number.isInteger(Math.log2(n)) && 2 ** Math.round(Math.log2(n)) === n;
+}
+
+export function runBot(bot: BotName, seed: number, minutes: number, t: Tuning, start = 2): Result {
+  const s = createState(seed, { ...t, startScore: start });
+  const rnd = lcg(seed * 7919 + bot.length);
+  const react = bot === 'beginner' ? 0.55 : 0.3;
+  const missChance = bot === 'beginner' ? 0.15 : 0;
+  const res: Result = { minutes, hits: 0, smashes: 0, wipeouts: 0, jumps: 0, peak: start, reached: MILESTONES.map(() => null), fell: null };
+  let blocked = false;
+  let wallSeen = -1;
+  /** holding the number until this wall is passed */
+  let wallHold = 0;
+  let laneWait = 0;
+  let plan: Intent[] = [];
+  const steps = Math.round((minutes * 60) / STEP);
+  for (let i = 0; i < steps; i++) {
+    const intents: Intent[] = [];
+    laneWait -= STEP;
+    if (s.alive && s.leap <= 0) {
+      const near = Math.max(4, s.speed * react);
+      const far = near + Math.max(25, s.speed * 0.9);
+      // Steer: one lane at a time.
+      if (laneWait <= 0) {
+        const lead = Math.round(s.leadX);
+        let best = lead;
+        let bestCost = Infinity;
+        const miss = () => missChance > 0 && rnd() < missChance;
+        // Every lane the formation fits on: the cost there, plus each lane on the way (crossed soon), plus a little per lane moved.
+        const r = roadAt(s, s.dist + near);
+        const width = s.factors.length - 1;
+        const lo = s.facing > 0 ? r.left : r.left + width;
+        const hi = s.facing > 0 ? r.right - width : r.right;
+        const at = new Map<number, number>();
+        const cost = (c: number) => {
+          if (!at.has(c)) at.set(c, danger(s, c, c === lead ? near * 0.5 : 1, far, miss));
+          return at.get(c)!;
+        };
+        for (let c = Math.min(lo, lead - 1); c <= Math.max(hi, lead + 1); c++) {
+          let total = cost(c) + 0.3 * Math.abs(c - lead);
+          for (let k = lead; k !== c; k += c > lead ? 1 : -1) if (k !== lead) total += 0.5 * cost(k);
+          if (bot === 'jumper' && cost(c) === 0) total -= rampBonus(s, c, far + 40);
+          if (total < bestCost) {
+            bestCost = total;
+            best = c;
+          }
+        }
+        if (best !== lead) {
+          intents.push({ type: 'lane', dir: best < lead ? -1 : 1 });
+          laneWait = t.laneChangeTime + 0.02;
+        }
+      }
+      // Swipe.
+      // A smash wall coming: swipe to the nearest number that breaks it (the beginner sees only every other one).
+      const wall = s.walls.find((w) => !w.done && w.d - s.dist > near && w.d - s.dist < s.speed * 6);
+      if (wall && wall.id !== wallSeen) {
+        wallSeen = wall.id;
+        plan = [];
+        const lanes = roadAt(s, wall.d).right - roadAt(s, wall.d).left + 1;
+        const n = bot === 'beginner' && rnd() < 0.5 ? null : wallSolution(s.score, wall.prime, Math.min(lanes, wall.gate ? wall.gate.right - wall.gate.left + 1 : lanes), t.wallMaxSwipes);
+        if (n !== null && n !== s.score) for (let k = 0; k < Math.abs(n - s.score); k++) plan.push({ type: 'shift', delta: n < s.score ? -1 : 1, side: 0 });
+        wallHold = n !== null ? wall.d : 0;
+      }
+      if (wallHold && s.dist > wallHold + 2) wallHold = 0;
+      if (s.cooldown <= 0 && !plan.length && !wallHold) {
+        const calm = danger(s, Math.round(s.leadX), 0, far * 1.5, () => false) === 0;
+        if (bot === 'beginner') {
+          if (rnd() < STEP / 5) plan.push({ type: 'shift', delta: rnd() < 0.8 ? 1 : -1, side: 0 });
+        } else if (bot === 'prime-seeker') {
+          if (calm && s.score < 1e15) {
+            const target = nextPrime(s.score);
+            const swipes = target - s.score;
+            if (swipes <= 6) for (let k = 0; k < swipes; k++) plan.push({ type: 'shift', delta: 1, side: 0 });
+          }
+        } else {
+          const f = s.factors;
+          const jumped = f.some((b) => b.jumpedFrom !== undefined);
+          // A jumped 4^k (one bike carrying 4): up and back down re-factorises it to 2^2k, one lane again.
+          // If the formation one up would be too wide, down and back up instead.
+          if (jumped && f.length === 1 && !isPrime(f[0].p) && danger(s, Math.round(s.leadX), 0, near + s.speed, () => false) === 0) {
+            plan.push(...(blocked ? [-1, 1] : [1, -1]).map((delta) => ({ type: 'shift', delta, side: 0 }) as Intent));
+          } else if (!jumped && !isPowerOf2(s.score) && calm) {
+            // Back to the nearest power of two within a few swipes.
+            const lo = 2 ** Math.floor(Math.log2(s.score));
+            const hi = lo * 2;
+            const d = s.score - lo <= hi - s.score ? lo - s.score : hi - s.score;
+            if (Math.abs(d) <= 8) for (let k = 0; k < Math.abs(d); k++) plan.push({ type: 'shift', delta: d < 0 ? -1 : 1, side: 0 });
+          } else if (isPowerOf2(s.score) && s.score < 8 && calm && rnd() < STEP / 2) {
+            // Low down, build the stack of 2s by doubling (2 to 4 is two swipes, 4 to 8 four...): up to the next power while it is short.
+            const swipes = s.score;
+            if (swipes <= 8) for (let k = 0; k < swipes; k++) plan.push({ type: 'shift', delta: 1, side: 0 });
+          }
+        }
+      }
+      if (s.cooldown <= 0 && plan.length) intents.push(plan.shift()!);
+    } else plan = [];
+    const events: SimEvent[] = step(s, intents, t);
+    if (TRACE) for (const e of events) if (['jump', 'hit', 'crash', 'blocked'].includes(e.type)) console.log((i * STEP).toFixed(1), e.type, e.type === 'hit' ? `${e.obstacle.kind} L${e.obstacle.level} wall${e.obstacle.wall ?? '-'} lane${e.obstacle.lane.toFixed(1)} lead${s.leadX.toFixed(1)}` : '', s.score, s.factors.map((b) => `${b.p}^${b.e}${b.jumpedFrom ? 'j' : ''}`).join(','), s.ramps.map((r) => Math.round(r.d - s.dist)).join('/'));
+    for (const e of events) {
+      if (e.type === 'blocked') {
+        blocked = !blocked;
+        plan = [];
+      }
+      if (e.type === 'hit') res.hits++;
+      else if (e.type === 'smash') res.smashes++;
+      else if (e.type === 'crash') res.wipeouts++;
+      else if (e.type === 'jump') res.jumps++;
+    }
+    if (s.peak > res.peak) res.peak = s.peak;
+    if (res.fell === null && s.score < start / 10) res.fell = (i * STEP) / 60;
+    MILESTONES.forEach((m, k) => {
+      if (res.reached[k] === null && s.peak >= m) res.reached[k] = (i * STEP) / 60;
+    });
+  }
+  return res;
+}
+
+/** The share of each size band among the things placed (no walls, no enemy riders) with the number held at `score`. */
+export function mix(score: number, t: Tuning, seconds = 300, seed = 5): Record<string, number> {
+  const s = createState(seed, { ...t, startScore: score });
+  const seen = new Set<number>();
+  const count: Record<string, number> = { small: 0, cars: 0, machines: 0, spires: 0, over: 0 };
+  let total = 0;
+  for (let i = 0; i < seconds / STEP; i++) {
+    s.alive = true;
+    if (s.score !== score) {
+      s.score = score;
+      s.factors = factorise(score);
+    }
+    step(s, i % 97 === 0 ? [{ type: 'lane', dir: i % 2 ? 1 : -1 }] : [], t);
+    for (const o of s.obstacles) {
+      if (seen.has(o.id)) continue;
+      seen.add(o.id);
+      if (o.kind === 'rider' || o.wall !== undefined || o.kind === 'pole') continue;
+      total++;
+      const p = o.level;
+      count[p > score ? 'over' : p <= 13 ? 'small' : p <= 61 ? 'cars' : p < 200 ? 'machines' : 'spires']++;
+    }
+  }
+  for (const k of Object.keys(count)) count[k] = count[k] / Math.max(1, total);
+  return count;
+}
+
+const pct = (x: number) => `${Math.round(x * 100)}%`;
+const fmtMin = (x: number | null) => (x === null ? '–' : x < 1 ? `${Math.round(x * 60)} s` : `${x.toFixed(1)} min`);
+
+export function report(minutes: number, seeds: number[]): string {
+  const out: string[] = [];
+  const schemes: [string, Tuning][] = [['index', { ...tuning, levelScale: 'index' }], ['log', { ...tuning, levelScale: 'log' }]];
+  out.push('### Mix placed, number held (no walls or enemy riders; "over" is the 12% above the number)\n');
+  out.push('| number | scale | small 2–13 | cars 17–61 | machines 67–199 | spires 211+ | over |');
+  out.push('|---|---|---|---|---|---|---|');
+  for (const n of [100, 1000, 10000, 1000000, 1000000005]) {
+    for (const [name, t] of schemes) {
+      // At a billion, hyperspace is off so the city's things are counted.
+      const m = mix(n, { ...t, hyperspace: false });
+      out.push(`| ${n.toLocaleString('en-GB')} | ${name} | ${pct(m.small)} | ${pct(m.cars)} | ${pct(m.machines)} | ${pct(m.spires)} | ${pct(m.over)} |`);
+    }
+  }
+  out.push(`\n### Bots: ${minutes} min each, seeds ${seeds.join(', ')} (per minute: means over the seeds; time to reach: median of the seeds that did, and how many did)\n`);
+  out.push('| bot | scale | hits/min | smashes/min | wipeouts/min | jumps/min | peak (median) | to 100 | to 10⁴ | to 10⁶ | to 10⁹ |');
+  out.push('|---|---|---|---|---|---|---|---|---|---|---|');
+  for (const bot of ['beginner', 'prime-seeker', 'jumper'] as BotName[]) {
+    for (const [name, t] of schemes) {
+      const rs = seeds.map((sd) => runBot(bot, sd, minutes, t));
+      const per = (f: (r: Result) => number) => (rs.reduce((a, r) => a + f(r), 0) / rs.length / minutes).toFixed(1);
+      const med = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor((xs.length - 1) / 2)];
+      const peaks = med(rs.map((r) => r.peak));
+      const reach = MILESTONES.map((_, k) => {
+        const ts = rs.map((r) => r.reached[k]).filter((x): x is number => x !== null);
+        return ts.length ? `${fmtMin(med(ts))} (${ts.length}/${rs.length})` : `– (0/${rs.length})`;
+      });
+      out.push(`| ${bot} | ${name} | ${per((r) => r.hits)} | ${per((r) => r.smashes)} | ${per((r) => r.wipeouts)} | ${per((r) => r.jumps)} | ${peaks.toExponential(1)} | ${reach.join(' | ')} |`);
+    }
+  }
+  out.push(`\n### Holding on high: bots started at a number (hyperspace off, so the city's obstacles are met), ${minutes} min each, the same seeds\n`);
+  out.push('Per minute, means over the seeds; "held" is the median minutes until the number first fell below a tenth of its start (– if it never did in most runs), with how many runs fell.\n');
+  out.push('| bot | start | scale | hits/min | smashes/min | wipeouts/min | held |');
+  out.push('|---|---|---|---|---|---|---|');
+  const starts: [BotName, number][] = [
+    ['beginner', 10000], ['beginner', 1000000], ['beginner', 1000000000],
+    ['prime-seeker', 10007], ['prime-seeker', 1000003], ['prime-seeker', 1000000007],
+    ['jumper', 2 ** 14], ['jumper', 2 ** 20], ['jumper', 2 ** 30],
+  ];
+  for (const [bot, start] of starts) {
+    for (const [name, t0] of schemes) {
+      const t = { ...t0, hyperspace: false };
+      const rs = seeds.map((sd) => runBot(bot, sd, minutes, t, start));
+      const per = (f: (r: Result) => number) => (rs.reduce((a, r) => a + f(r), 0) / rs.length / minutes).toFixed(1);
+      const fell = rs.map((r) => r.fell).filter((x): x is number => x !== null).sort((a, b) => a - b);
+      const held = fell.length * 2 > rs.length ? fmtMin(fell[Math.floor((rs.length - 1) / 2)]) : '–';
+      out.push(`| ${bot} | ${start.toLocaleString('en-GB')} | ${name} | ${per((r) => r.hits)} | ${per((r) => r.smashes)} | ${per((r) => r.wipeouts)} | ${held} (${fell.length}/${rs.length}) |`);
+    }
+  }
+  return out.join('\n');
+}
