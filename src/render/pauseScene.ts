@@ -135,6 +135,8 @@ const KEEP = 18;
 const SETTLED = 0.6;
 /** the building a paused frame may do while the riders are still coming (ms) */
 const PAUSED_BUDGET = 12;
+/** at most this many steps of building in one call, whatever the clock says (a step is usually well under a millisecond) */
+const MAX_STEPS = 48;
 /** the idle time a whole bike's building waits for (ms) */
 const IDLE_NEEDED = 12;
 /** seconds without idle time before the background uses the frame's build budget instead */
@@ -294,11 +296,13 @@ export class PauseScene {
   /** Build for `peak`'s formation for up to `budget` ms; true once every rider is done. */
   private buildFor(peak: number, budget: number, heavyOk: boolean): boolean {
     const t0 = performance.now();
+    // Also a cap on the steps, should the clock not move (a coarse one, or the bench's, held still within a frame).
+    let steps = 0;
     for (const w of wanted(peak)) {
       const e = this.entry(w);
       while (!e.stats) {
         const spent = performance.now() - t0;
-        if (spent >= budget) return false;
+        if (spent >= budget || steps++ >= MAX_STEPS) return false;
         // A long step (a whole bike, a merge) only when allowed: idle time, or the pause itself.
         if (e.heavy && !heavyOk) return false;
         this.step(e);
