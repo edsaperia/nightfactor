@@ -515,6 +515,15 @@ export class World {
       if (!main) {
         roadMat.userData.farMist = true;
         roadMat.customProgramCacheKey = () => 'road:aux:mist';
+        // Your road's sheet is as wide as the corridor, and off the road it is drawn as the ground, at your road's
+        // height. A side road on your level (the branch you did not take, from the fork until your ramp has climbed
+        // away; a road coming in to merge) lies in exactly that plane, cut into different triangles, so the two
+        // fought over every pixel and the side road flickered in dark stepped bands as the samples slid (Ed,
+        // 2026-12-07, the left branch after a fork). Drawn a hair nearer the camera, the side road always wins; it
+        // never lies just under your lanes, so nothing else changes.
+        roadMat.polygonOffset = true;
+        roadMat.polygonOffsetFactor = -1;
+        roadMat.polygonOffsetUnits = -4;
       }
       roadMat.onBeforeCompile = (shader) => {
         applyBend(shader, roadMat);
