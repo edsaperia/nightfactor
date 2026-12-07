@@ -795,9 +795,10 @@ export class Hyperspace {
     const u = this.vortexMat.uniforms;
     u.uCount.value = Math.min(VORTEX_P_MAX, 4000 * Math.pow(5, digits / 7));
     u.uTurn.value = -(t - T0) * 0.2;
-    u.uRadius.value = 1900 * (0.75 + 0.25 * deep) * (1 + 0.05 * digits);
+    // past every edge of the screen: well over the view's half-width at the vortex's distance
+    u.uRadius.value = 3200 * (0.8 + 0.2 * deep) * (1 + 0.05 * digits);
     // about 3 pixels wide at the vortex's distance on a desktop; the streaks lengthen with the speed (60% of the radius at 240 m/s)
-    u.uWidth.value = 4.5;
+    u.uWidth.value = 5;
     u.uStreak.value = Math.min(0.6, 0.1 + 0.5 * Math.max(0, (this.speed - 100) / 140));
     // Where the road heads: the bend's offset 500 m on, carried out to the vortex's distance.
     const far = 500 - BEND_START;
