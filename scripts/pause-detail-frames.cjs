@@ -34,6 +34,7 @@ function args() {
     else if (k === '--frames') o.frames = v().split(',').map(Number);
     else if (k === '--cold') o.cold = true;
     else if (k === '--pause') o.pauseAt = Number(v());
+    else if (k === '--scale') o.scale = Number(v());
     else throw new Error(`unknown option ${k}`);
   }
   return o;
@@ -53,7 +54,7 @@ async function main() {
     const size = SIZES[sizeName];
     for (const scene of SCENES) {
       if (o.only && !o.only.includes(scene.name)) continue;
-      const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, deviceScaleFactor: size.scale });
+      const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, deviceScaleFactor: o.scale || size.scale });
       const page = await context.newPage();
       page.on('pageerror', (e) => console.error(`${scene.name}: ${e}`));
       page.on('console', (m) => (m.type() === 'warning' || m.type() === 'error' ? console.error(`${scene.name}: ${m.text()}`) : null));

@@ -420,7 +420,7 @@ export class PauseScene {
         }
         const lum = 0.3 * r + 0.6 * g + 0.1 * b;
         // the bright parts are lights: lift them well above white
-        const gain = (1.3 + 14 * lum * lum) * (lat < 0.45 ? 0.6 : 1);
+        const gain = (2 + 14 * lum * lum) * (lat < 0.45 ? 0.6 : 1);
         const o = (y * W + x) * 4;
         data[o] = THREE.DataUtils.toHalfFloat(r * gain);
         data[o + 1] = THREE.DataUtils.toHalfFloat(g * gain);
@@ -433,9 +433,29 @@ export class PauseScene {
     tex.colorSpace = THREE.LinearSRGBColorSpace;
     tex.magFilter = tex.minFilter = THREE.LinearFilter;
     tex.needsUpdate = true;
+    // Over it, the street's own lights in the palette's colours, as the game's reflections have them:
+    // lamps overhead, neon either side, so paint and chrome still carry the colour of the city.
+    const scene = new THREE.Scene();
+    scene.background = tex;
+    const strip = (color: THREE.Color, power: number, x: number, y: number, z: number, sx: number, sy: number, sz: number) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), new THREE.MeshBasicMaterial({ color: color.clone().multiplyScalar(power) }));
+      m.position.set(x, y, z);
+      scene.add(m);
+    };
+    strip(live.sodium.color, 4, 0, 9, 0, 3, 0.3, 26);
+    strip(live.neon[0].color, 3, -12, 2.5, 0, 0.4, 3, 30);
+    strip(live.neon[1].color, 3, 12, 2.5, 0, 0.4, 3, 30);
+    strip(live.accent.color, 1.4, 0, 4, 30, 50, 6, 0.5);
     const pmrem = new THREE.PMREMGenerator(this.riders);
-    const rt = pmrem.fromEquirectangular(tex);
+    const rt = pmrem.fromScene(scene, 0.03);
     pmrem.dispose();
+    scene.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh) {
+        m.geometry.dispose();
+        (m.material as THREE.Material).dispose();
+      }
+    });
     tex.dispose();
     this.envRT?.dispose();
     this.envRT = rt;

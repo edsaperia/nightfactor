@@ -433,7 +433,7 @@ function* bakeOcclusion(meshes: { mesh: THREE.Mesh; owner: number }[], root: THR
           }
         }
       }
-      const ao = 1 - Math.min(0.62, occ * 0.09);
+      const ao = 1 - Math.min(0.5, occ * 0.06);
       col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = ao;
     }
     mesh.geometry.setAttribute('color', new THREE.BufferAttribute(col, 3));
