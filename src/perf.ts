@@ -85,6 +85,8 @@ export interface PerfSource {
   scene?: THREE.Object3D;
   /** the graphics quality step (3 is all of it) */
   quality: () => number;
+  /** the quality ladder: its levels, where it is, the best held, and its changes with their reasons */
+  qualityReport?: () => string[];
   /** where in the game we are, for the report and the hitch log (distance, number) */
   where: () => string;
   /** the pause screen's debug text: where, what is around, the machine, a replay code */
@@ -149,8 +151,10 @@ export function setPerf(on: boolean): void {
     panel?.remove();
     panel = null;
     happened.clear();
+    unwatchDraws();
     return;
   }
+  watchDraws(src.renderer);
   gpuName ||= rendererName(src.renderer);
   startedAt = clock();
   lastStart = 0;
@@ -256,6 +260,45 @@ export function perfLast(): { js: number; what: string } {
   return lastFrame;
 }
 
+// --- First draws ---------------------------------------------------------------------------------------
+// Some graphics drivers (Metal, on iPhones) finish a shader only when it is first drawn, once for each kind
+// of buffer and blending it is drawn with. So with the overlay on, each draw is checked: the first of its
+// kind is noted ("first draw: MeshStandard in walls to the scene"), and a slow frame with nothing else
+// noted can be put down to it.
+const drawn = new Set<string>();
+let unwatch: (() => void) | null = null;
+
+function watchDraws(r: THREE.WebGLRenderer): void {
+  if (unwatch) return;
+  const orig = r.renderBufferDirect;
+  r.renderBufferDirect = function (camera, scene, geometry, material, object, group) {
+    const out = orig.call(this, camera, scene, geometry, material, object, group);
+    const prog = (r.properties.get(material) as { currentProgram?: { id: number } }).currentProgram;
+    if (prog) {
+      const target = r.getRenderTarget();
+      const into = !target ? 'the screen' : target.depthTexture ? 'the scene' : 'a buffer';
+      const key = `${prog.id}|${into}|${material.blending}|${material.side}|${material.transparent}|${material.depthWrite}|${material.depthTest}`;
+      if (!drawn.has(key)) {
+        drawn.add(key);
+        if (frameStart) {
+          let named: THREE.Object3D | null = object;
+          while (named && !named.name) named = named.parent;
+          perfNote(`first draw: ${material.type.replace('Material', '')}${named ? ` in ${named.name}` : ''} to ${into}`);
+        }
+      }
+    }
+    return out;
+  };
+  unwatch = () => {
+    r.renderBufferDirect = orig;
+    unwatch = null;
+  };
+}
+
+function unwatchDraws(): void {
+  unwatch?.();
+}
+
 /** What in the scene uses these new shader programs: material type, and the name of the thing (or its parent). */
 function whatUses(fresh: Set<object>): string[] {
   const out = new Set<string>();
@@ -345,6 +388,7 @@ export function perfReport(): string {
     `fps ${s.fps.toFixed(1)} | median ${s.med.toFixed(1)} ms (3 s) | worst ${s.worst.toFixed(0)} ms (10 s) | over 33 ms ${s.over33}/${s.n10}, over 50 ms ${s.over50}/${s.n10} (10 s)`,
     `draw calls ${s.calls} | triangles ${s.tris} | programs ${s.programs} | geometries ${s.geos} | textures ${s.tex} | heap ${s.heap}`,
     `where: ${src.where()}`,
+    ...(src.qualityReport ? src.qualityReport() : []),
   ];
   if (src.near) lines.push(`debug text:\n${src.near()}`);
   lines.push(`hitches (last ${KEEP_HITCHES}, frames over ${HITCH_MS} ms and twice the usual): ${hitches.length ? '' : 'none'}`);

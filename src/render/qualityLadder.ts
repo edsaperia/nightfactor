@@ -1,0 +1,210 @@
+/**
+ * The quality ladder (Ed, 2026-12-07, 441-1: "the quality steps back up"). The graphics quality is a
+ * ladder of levels, cheapest first. A device that cannot hold the frame rate steps down one level at a
+ * time; once it has been smooth for a long stretch it tries the level above, and if that proves too much it
+ * steps straight back down and leaves that level alone for a while (a back-off that doubles each time it
+ * fails). Before, it only ever stepped down: one slow stretch early on (the first draws after loading) left
+ * a phone at the bottom for good, though it held 58 frames a second there.
+ *
+ * The levels, cheapest first, and why in this order (each step down gives up what shows least for what
+ * it saves):
+ *   1x, no reflection or lens   - the bottom: everything at the screen's lowest sharpness
+ *   1.5x, no reflection or lens - the lens pass (grain, fringe, edge streak, flares) is subtle; 1x on a
+ *                                  phone's sharp screen is the most visible loss of all, so it goes last
+ *   1.5x, no reflection         - the lens back
+ *   1.5x, everything            - the wet-road reflection: the costliest effect (it draws the scene a
+ *                                  second time), so it is the first effect to go
+ *   2x, everything              - 2x over 1.5x is hard to see on a small screen, so it goes first
+ * A screen with fewer pixels to the inch than a level asks for (a desktop at 1x) has that level capped,
+ * and levels that come out the same are dropped.
+ *
+ * Only real frame times are judged (the caller leaves out loading and the warm-up, pauses, hidden tabs,
+ * slow motion and hit-stops). This module is only the decisions, so it can be tested on its own.
+ */
+
+export interface Level {
+  /** the renderer's pixel ratio */
+  ratio: number;
+  /** look.quality: 3 everything, 2 no wet-road reflection, 1 no lens pass either, 0 the same at 1x */
+  quality: number;
+}
+
+/** Cheapest first. */
+export const LADDER: readonly Level[] = [
+  { ratio: 1, quality: 0 },
+  { ratio: 1.5, quality: 1 },
+  { ratio: 1.5, quality: 2 },
+  { ratio: 1.5, quality: 3 },
+  { ratio: 2, quality: 3 },
+];
+
+/** A level in words, for the perf report. */
+export function describeLevel(l: Level): string {
+  const what = l.quality >= 3 ? 'everything' : l.quality === 2 ? 'no reflection' : 'no reflection or lens';
+  return `${l.ratio}x ${what}`;
+}
+
+/** The ladder for a screen of this device pixel ratio: no level sharper than the screen, none twice. */
+export function ladderFor(dpr: number): Level[] {
+  const out: Level[] = [];
+  for (const l of LADDER) {
+    const ratio = Math.min(l.ratio, Math.max(1, dpr));
+    // Quality 0 and 1 differ only in the ratio, so at the same ratio they are the same level.
+    const quality = l.quality === 0 && ratio > 1 ? 1 : l.quality;
+    const last = out[out.length - 1];
+    if (last && last.ratio === ratio && Math.max(1, last.quality) === Math.max(1, quality)) continue;
+    out.push({ ratio, quality });
+  }
+  return out;
+}
+
+/** The level a ladder starts on: the best one no sharper than `ratio` and no better than `quality`. */
+export function startLevel(levels: readonly Level[], ratio: number, quality: number): number {
+  let best = 0;
+  levels.forEach((l, i) => {
+    if (l.ratio <= ratio + 1e-9 && l.quality <= quality) best = i;
+  });
+  return best;
+}
+
+export interface Change {
+  /** ms on the caller's clock */
+  at: number;
+  from: number;
+  to: number;
+  why: string;
+  /** the frames that decided it: mean and 95th percentile (ms) */
+  meanMs: number;
+  p95Ms: number;
+  /** how long the frame after the change took (ms): the cost of the change itself; -1 until known */
+  nextMs: number;
+}
+
+export const LADDER_TIMING = {
+  /** too slow: a block of this many frames averaging over 1/45 s steps down */
+  block: 90,
+  slowMs: 1000 / 45,
+  /** just after stepping up, the first blocks are shorter, so a level that proves too much goes quickly */
+  trialBlock: 45,
+  trialMs: 5000,
+  /** far too slow: this many frames averaging over 1/30 s steps down at once */
+  heavyBlock: 30,
+  heavyMs: 1000 / 30,
+  /** smooth: this long (ms of judged frames) with the mean, the 95th percentile and the long frames all comfortable */
+  smoothFor: 10000,
+  smoothMeanMs: 1000 / 55,
+  smoothP95Ms: 25,
+  /** at most this share of the frames over 50 ms */
+  smoothLongShare: 0.01,
+  /** frames left unjudged after a change (the resize, new buffers) */
+  settleMs: 1000,
+  /** a level that failed is not tried again for this long, doubled each time it fails, up to the cap */
+  backOffMs: 20000,
+  backOffCapMs: 600000,
+  /** a level held this long (ms of judged frames) counts as held */
+  heldFor: 10000,
+};
+
+const mean = (xs: readonly number[]): number => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
+function p95(xs: readonly number[]): number {
+  if (!xs.length) return 0;
+  const s = [...xs].sort((a, b) => a - b);
+  return s[Math.min(s.length - 1, Math.floor(s.length * 0.95))];
+}
+
+export class QualityLadder {
+  level: number;
+  /** the best level that has run smoothly for `heldFor` (-1: none yet) */
+  highestHeld = -1;
+  /** the last 20 changes, oldest first */
+  readonly log: Change[] = [];
+  private block: number[] = [];
+  /** the frames of the last `smoothFor` ms (for stepping up) */
+  private recent: number[] = [];
+  private recentMs = 0;
+  /** judged time at this level since it was reached */
+  private here = 0;
+  private settleUntil = -Infinity;
+  private trialUntil = -Infinity;
+  private lastUpCheck = -Infinity;
+  private fails: number[];
+  private retryAt: number[];
+
+  constructor(readonly levels: readonly Level[], start: number, private t = LADDER_TIMING) {
+    this.level = Math.max(0, Math.min(levels.length - 1, start));
+    this.fails = levels.map(() => 0);
+    this.retryAt = levels.map(() => -Infinity);
+  }
+
+  /** When a level that failed may be tried again (ms on the caller's clock; -Infinity: any time). */
+  retryTime(level: number): number {
+    return this.retryAt[level] ?? -Infinity;
+  }
+
+  /** The length of the frame just after a change, once known (the caller times it). */
+  noteNextFrame(ms: number): void {
+    const last = this.log[this.log.length - 1];
+    if (last && last.nextMs < 0) last.nextMs = ms;
+  }
+
+  /**
+   * One judged frame: `ms` long, ending at `now` (ms). Returns the change to make, if any (already applied
+   * to `level`).
+   */
+  sample(now: number, ms: number): Change | null {
+    const t = this.t;
+    if (now < this.settleUntil) return null;
+    this.block.push(ms);
+    this.recent.push(ms);
+    this.recentMs += ms;
+    while (this.recent.length > 1 && this.recentMs - this.recent[0] >= t.smoothFor) this.recentMs -= this.recent.shift()!;
+    this.here += ms;
+    if (this.here >= t.heldFor && this.level > this.highestHeld) this.highestHeld = this.level;
+
+    // Down: far too slow at once; too slow over a block (a shorter one just after stepping up).
+    const heavy = this.block.slice(-t.heavyBlock);
+    if (heavy.length >= t.heavyBlock && mean(heavy) > t.heavyMs) return this.down(now, 'far too slow', heavy);
+    const size = now < this.trialUntil ? t.trialBlock : t.block;
+    if (this.block.length >= size) {
+      const block = this.block;
+      this.block = [];
+      if (mean(block) > t.slowMs) return this.down(now, now < this.trialUntil ? 'too slow after stepping up' : 'too slow', block);
+    }
+
+    // Up: a long smooth stretch, the level above not backed off. Looked at once a second.
+    if (this.level < this.levels.length - 1 && this.recentMs >= t.smoothFor && now - this.lastUpCheck >= 1000) {
+      this.lastUpCheck = now;
+      const r = this.recent;
+      const long = r.filter((x) => x > 50).length / r.length;
+      if (mean(r) <= t.smoothMeanMs && p95(r) <= t.smoothP95Ms && long <= t.smoothLongShare && now >= this.retryAt[this.level + 1]) {
+        return this.change(now, this.level + 1, `smooth for ${Math.round(t.smoothFor / 1000)} s`, r);
+      }
+    }
+    return null;
+  }
+
+  private down(now: number, why: string, frames: readonly number[]): Change | null {
+    if (this.level <= 0) {
+      this.block = [];
+      return null;
+    }
+    const failed = this.level;
+    this.fails[failed]++;
+    this.retryAt[failed] = now + Math.min(this.t.backOffCapMs, this.t.backOffMs * 2 ** (this.fails[failed] - 1));
+    return this.change(now, failed - 1, why, frames);
+  }
+
+  private change(now: number, to: number, why: string, frames: readonly number[]): Change {
+    const c: Change = { at: now, from: this.level, to, why, meanMs: mean(frames), p95Ms: p95(frames), nextMs: -1 };
+    this.trialUntil = to > this.level ? now + this.t.settleMs + this.t.trialMs : -Infinity;
+    this.level = to;
+    this.block = [];
+    this.recent = [];
+    this.recentMs = 0;
+    this.here = 0;
+    this.settleUntil = now + this.t.settleMs;
+    this.log.push(c);
+    if (this.log.length > 20) this.log.shift();
+    return c;
+  }
+}

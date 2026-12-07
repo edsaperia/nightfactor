@@ -525,9 +525,8 @@ async function main() {
   await page.addInitScript(harness);
   // The loading screen waits on frames and a worker the harness cannot hold: skip it (index.html honours this).
   await page.addInitScript(() => { window.__noLoader = true; });
-  // A --query that gives its own skip= replaces the usual 800 m (the first value of a parameter wins).
+  // A --query that gives its own skip= or score= replaces the usual 800 m or 30 (the first value of a parameter wins).
   const skip = /(^|&)skip=/.test(o.query) ? '' : '&skip=800';
-  // A score in --query replaces the usual 30 (the address's first score is the one read).
   const score = /(^|&)score=/.test(o.query) ? '' : '&score=30';
   const q = `seed=3${score}${skip}${o.auto ? '' : '&quality=3'}${o.hitches ? '&perf' : ''}${o.query ? `&${o.query}` : ''}`;
   await page.goto(`http://127.0.0.1:${port}/index.html?${q}`);

@@ -163,6 +163,9 @@ if (params.has('drops')) look.drops = Number(params.get('drops')) || 0;
 if (params.has('follow')) cinematic.follow = Number(params.get('follow')) || 0;
 if (params.has('lanefit')) cinematic.laneFit = Number(params.get('lanefit')) || 0;
 if (params.has('nearfade')) cinematic.nearFade = Number(params.get('nearfade')) || 0;
+// ?cityfade=0 brings the far towers in the old way, growing up out of the ground; any other number of metres sets
+// cityLook.fade, the band over which they come out of the mist.
+if (params.has('cityfade')) cityLook.fade = Number(params.get('cityfade')) || 0;
 // ?peel=0 rides the block peel from before the organic one (src/render/peel.ts), for comparison.
 if (params.has('peel')) look.peel = Number(params.get('peel')) || 0;
 if (params.has('calm')) look.laneCalm = Number(params.get('calm')) || 0;
@@ -236,6 +239,7 @@ perfSetUp({
   renderer: view.renderer,
   scene: view.sceneForChecks,
   quality: () => look.quality,
+  qualityReport: () => view.qualityReport(),
   where: () => `${Math.floor(state.dist)} m on ${state.score}${state.alive ? '' : ' (wipeout)'}`,
   // The pause screen's debug text: where, what was around, and a replay code for the spot.
   near: () => whereText(),
@@ -521,6 +525,13 @@ function frame(now: number): void {
   drift.advance(gameDt, palettePinned ? 0 : look.paletteDrift, look.paletteStep);
   // Behind the loading screen, draw the first frame (it compiles the shaders) and then nothing more
   // until the screen starts to fade, so the curve has the whole machine to itself.
+  // The quality ladder judges real frames only: none in slow motion or a hit-stop, and none until the
+  // loading screen has gone and two more seconds have passed (the first draws of things are slow).
+  view.qualityHold = freeze > 0 || slowMo > 0;
+  if (loadReadyCalled && !judging && !loadingShowing()) {
+    judging = true;
+    view.startJudging(performance.now() + 2000);
+  }
   if (!firstFrame || !loadingShowing()) view.render(state, acc / STEP, gameDt);
   hud.updateDial(state);
   frames.note(now);
@@ -539,13 +550,19 @@ function frame(now: number): void {
     // (Never held up for long by either: a slow device starts with what it has compiled.)
     const warmed = Promise.race([warm, new Promise((resolve) => setTimeout(resolve, 8000))]);
     void Promise.all([warmed, Promise.race([fonts, patience])]).then(() =>
-      requestAnimationFrame(() => loadReady(mode !== 'title' || tutorial !== null)),
+      requestAnimationFrame(() => {
+        loadReady(mode !== 'title' || tutorial !== null);
+        loadReadyCalled = true;
+      }),
     );
   }
   perfFrameEnd();
   requestAnimationFrame(frame);
 }
 let firstFrame = false;
+/** the loading screen has been told to hand over, and the quality ladder has started judging */
+let loadReadyCalled = false;
+let judging = false;
 /** After a ?replay=: whether the state it arrived at matched the recorded one (null: no replay). */
 let replayCheck: boolean | null = null;
 let replayArrived = false;
@@ -735,6 +752,7 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'bend', 0, 3, 0.1);
   looks.add(cityLook, 'blur', 0, 2, 0.05).name('city blur (near faces)');
   looks.add(cityLook, 'detail', 0, 1, 0.05).name('city detail (near faces)');
+  looks.add(cityLook, 'fade', 0, 360, 10).name('city out of the mist (m; 0 = grow)');
   looks.add(look, 'drift', 0, 0.3, 0.01);
   looks.add(look, 'driftSpeed', 0, 4, 0.1);
   looks.add(look, 'staggerSpread', 0, 0.6, 0.005).name('stagger spread (s)');
