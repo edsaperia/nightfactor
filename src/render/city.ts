@@ -1227,7 +1227,9 @@ class TowerMaker {
       for (const x of [sx[0], sx[1] - col]) {
         for (const z of [sz[0], sz[1] - col]) {
           B.box(B.solid, x, x + col, base, H + 2, z, z + col, STEEL);
-          B.box(B.solid, x + col * 0.3, x + col * 0.7, base, H + 2, z - 0.05, z + col + 0.05, glow, false);
+          // The strip stands 12 cm proud: at 5 cm, from a couple of hundred metres the depth buffer could no longer tell it from
+          // the column's face and it broke up against it (the z-fight sweep, 2026-12-07).
+          B.box(B.solid, x + col * 0.3, x + col * 0.7, base, H + 2, z - 0.12, z + col + 0.12, glow, false);
         }
       }
       // X braces on the road face and the front face, a storey band at each node.
