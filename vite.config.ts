@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { defineConfig } from 'vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
 // @ts-ignore: no Node types in this project; the config runs in Node all the same
@@ -17,6 +18,8 @@ try {
 // a tool to tune the music in the coordinator's session, not a page on the site).
 export default defineConfig(({ mode }) => ({
   base: './',
+  // The rules tests ride long seeded runs; CI's machines are slower than ours (several sat just past 5 s).
+  test: { testTimeout: 30000 },
   define: { __BUILD__: JSON.stringify(build) },
   plugins: mode === 'single' || mode === 'lab' ? [viteSingleFile()] : [],
   build: {
