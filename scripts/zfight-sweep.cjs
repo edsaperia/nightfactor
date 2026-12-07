@@ -462,7 +462,7 @@ function planAt(name) {
   const s = window.battlebike.state;
   const f = s.fork;
   if (!f) return null;
-  const T = { forkAhead: f.d - 120, forkBehind: f.d + 20, rampLow: f.d + 8, join: f.joinD - 140, levelChange: f.d + 100, flatFork: f.d + 10, upHigh: f.joinD + 150 };
+  const T = { forkAhead: f.d - 120, forkBehind: f.d + 20, rampLow: f.d + 45, join: f.joinD - 140, levelChange: f.d + 100, flatFork: f.d + 10, upHigh: f.joinD + 150 };
   // The wedge and the decks need your road to be the ramp: skip to before the fork and steer onto that branch.
   if (name === 'rampLow' || name === 'upHigh') {
     const lane = f.ramp === 'left' ? f.boundary : f.boundary + 1;
@@ -483,7 +483,7 @@ function seekAt(name) {
     forkAhead: () => s.fork && ahead(s.fork.d, 40, 160),
     forkBehind: () => splits.some((a) => ahead(a.d, -120, 0)),
     // Your ramp under a metre up, just past a fork whose branches part on levels (PR #117's dark wedge).
-    rampLow: () => splits.some((a) => mine.level !== a.fromLevel && ahead(a.d, -80, -5)),
+    rampLow: () => splits.some((a) => mine.level !== a.fromLevel && ahead(a.d, -90, -20)),
     join: () => joins.some((a) => ahead(a.d, 30, 200)),
     levelChange: () => splits.some((a) => (a.level !== a.fromLevel || mine.level !== a.fromLevel) && ahead(a.d, -300, -30)),
     flatFork: () => splits.some((a) => a.level === a.fromLevel && mine.level === a.fromLevel && ahead(a.d, -80, 0)),
