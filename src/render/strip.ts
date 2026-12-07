@@ -238,20 +238,27 @@ void main() {
  * draw call.
  */
 const VORTEX_P_MAX = 20000;
+// Each dot is drawn as a streak (Ed, 2026-12-07: "the dirichlet dots should streak", a jump to hyperspace): a thin quad
+// pointing straight out from the centre, its head at the dot, its tail reaching back towards the centre, longer the
+// further out it is and the faster the bikes go, brightest at the head.
 const PTS_VERT = /* glsl */ `
 attribute float aP;
 attribute vec2 aDir;
-uniform float uCount, uRadius, uScale, uTurn;
+uniform float uCount, uRadius, uWidth, uStreak, uTurn;
 varying float vB;
+varying vec2 vUv;
 void main() {
-  if (aP > uCount) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; vB = 0.0; return; }
+  vUv = position.xy;
+  if (aP > uCount) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vB = 0.0; return; }
   float c = cos(uTurn), s = sin(uTurn);
   vec2 d = vec2(c * aDir.x - s * aDir.y, s * aDir.x + c * aDir.y);
   float r = uRadius * aP / uCount;
-  vec4 mvPosition = modelViewMatrix * vec4(d * r, 0.0, 1.0);
-  // brighter towards the dense centre; a few dots in every hundred brighter still
+  // each its own length, so they do not march in step
+  float len = r * uStreak * (0.55 + 0.9 * fract(sin(aP * 78.233) * 12345.678));
+  vec2 at = d * (r - len * (1.0 - position.x)) + vec2(-d.y, d.x) * position.y * uWidth;
+  vec4 mvPosition = modelViewMatrix * vec4(at, 0.0, 1.0);
+  // brighter towards the dense centre; a few in every hundred brighter still
   vB = 0.6 + 0.6 * (1.0 - aP / uCount) + (fract(sin(aP * 12.9898) * 43758.5453) > 0.96 ? 0.8 : 0.0);
-  gl_PointSize = clamp(uScale / max(-mvPosition.z, 1.0), 2.5, 10.0);
   // (Written so the road's bend and the strip's twist leave it alone: it is placed where the road heads, as a whole.)
   gl_Position = projectionMatrix * vec4(mvPosition.xyz, 1.0);
 }
@@ -273,9 +280,10 @@ const PTS_FRAG = /* glsl */ `
 uniform vec3 uA, uHot;
 uniform float uOpacity;
 varying float vB;
+varying vec2 vUv;
 void main() {
-  vec2 c = gl_PointCoord - 0.5;
-  float d = exp(-dot(c, c) * 10.0);
+  // bright at the head, fading along the tail, soft across
+  float d = pow(vUv.x, 1.6) * exp(-vUv.y * vUv.y * 9.0);
   vec3 col = mix(uA, uHot, clamp(vB * 0.6, 0.0, 1.0));
   gl_FragColor = vec4(col * d * uOpacity * clamp(vB * 2.4, 0.6, 2.4), 1.0);
 }
@@ -393,11 +401,12 @@ export class CriticalStrip {
   private readonly branches: Ribbon[];
   private readonly poles: THREE.InstancedMesh;
   private readonly poleMat: THREE.ShaderMaterial;
-  private readonly vortex: THREE.Points;
+  private readonly vortex: THREE.Mesh;
   private readonly vortexMat: THREE.ShaderMaterial;
   private readonly stars: THREE.Points;
   private readonly zz: [number, number] = [0, 0];
   private vortexGlow = 0.75;
+  private speed = 0;
   /** barrel rolls placed along the road: where each starts, how long it is, and how far it has eased in (0 to 1) */
   private rolls: { d: number; length: number; dir: 1 | -1; morph: number }[] = [];
   /** whether the twist table is in use this frame */
@@ -453,21 +462,25 @@ export class CriticalStrip {
     this.poles.name = 'poles';
     this.group.add(this.poles);
 
-    const vgeo = new THREE.BufferGeometry();
     const primes = primesTo(VORTEX_P_MAX);
-    vgeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(primes.length * 3), 3));
-    vgeo.setAttribute('aP', new THREE.BufferAttribute(Float32Array.from(primes), 1));
-    vgeo.setAttribute('aDir', new THREE.BufferAttribute(Float32Array.from(primes.flatMap((p) => [Math.cos(p), Math.sin(p)])), 2));
+    // one quad, x along the streak (0 tail, 1 head), y across; one instance a prime
+    const vgeo = new THREE.InstancedBufferGeometry();
+    vgeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, -0.5, 0, 1, -0.5, 0, 1, 0.5, 0, 0, 0.5, 0]), 3));
+    vgeo.setIndex([0, 1, 2, 0, 2, 3]);
+    vgeo.setAttribute('aP', new THREE.InstancedBufferAttribute(Float32Array.from(primes), 1));
+    vgeo.setAttribute('aDir', new THREE.InstancedBufferAttribute(Float32Array.from(primes.flatMap((p) => [Math.cos(p), Math.sin(p)])), 2));
+    vgeo.instanceCount = primes.length;
     this.vortexMat = new THREE.ShaderMaterial({
       vertexShader: PTS_VERT,
       fragmentShader: PTS_FRAG,
+      side: THREE.DoubleSide,
       transparent: true,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
-      uniforms: { uTurn: { value: 0 }, uCount: { value: 1500 }, uRadius: { value: 1500 }, uScale: { value: 2600 }, uOpacity: { value: 0 }, uA: c(), uHot: c() },
+      uniforms: { uTurn: { value: 0 }, uCount: { value: 1500 }, uRadius: { value: 1500 }, uWidth: { value: 5 }, uStreak: { value: 0.2 }, uOpacity: { value: 0 }, uA: c(), uHot: c() },
     });
     this.vortexMat.userData.noTwist = true;
-    this.vortex = new THREE.Points(vgeo, this.vortexMat);
+    this.vortex = new THREE.Mesh(vgeo, this.vortexMat);
     this.vortex.frustumCulled = false;
     this.vortex.renderOrder = 2;
     this.vortex.name = 'vortex';
@@ -638,6 +651,7 @@ export class CriticalStrip {
     // the vortex and the stars: only once the bikes are in the void
     const sky = this.here;
     this.vortex.visible = sky > 0.01;
+    this.speed = p.speed;
     if (this.vortex.visible) this.placeVortex(dist, p.score);
     const vu = this.vortexMat.uniforms;
     vu.uOpacity.value = sky * this.vortexGlow;
@@ -777,7 +791,9 @@ export class CriticalStrip {
     u.uCount.value = Math.min(VORTEX_P_MAX, 4000 * Math.pow(5, digits / 7));
     u.uTurn.value = -(t - T0) * 0.2;
     u.uRadius.value = 1900 * (0.75 + 0.25 * deep) * (1 + 0.05 * digits);
-    u.uScale.value = 5800 * (0.8 + 0.2 * deep);
+    // about 3 pixels wide at the vortex's distance on a desktop; the streaks lengthen with the speed (60% of the radius at 240 m/s)
+    u.uWidth.value = 4.5;
+    u.uStreak.value = Math.min(0.6, 0.1 + 0.5 * Math.max(0, (this.speed - 100) / 140));
     // Where the road heads: the bend's offset 500 m on, carried out to the vortex's distance.
     const far = 500 - BEND_START;
     const k = (AHEAD / 500) * far * far;
