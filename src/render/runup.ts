@@ -15,6 +15,7 @@
 import * as THREE from 'three';
 import type { Ramp } from '../sim/sim';
 import { applyBend } from './bend';
+import { applySurfaceOffset, SURFACES } from './surfaces';
 import { live, quietly } from './colors';
 import { RAMP_LENGTH } from './ramps';
 import { RUNUP_GLSL, runupChaseGap, runupFix } from './runupPattern';
@@ -86,6 +87,7 @@ export class RunUps {
     const uniforms = this.uniforms();
     const { mat } = this.material(uniforms);
     const mesh = new THREE.Mesh(this.geometry(), mat);
+    mesh.name = 'run-up';
     mesh.frustumCulled = false; // lifted and bent in its shader
     mesh.layers.set(NO_REFLECT); // paint on the road, not something standing on it
     this.group.add(mesh);
@@ -98,10 +100,8 @@ export class RunUps {
       transparent: true,
       depthWrite: false,
       fog: true,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -4,
     });
+    applySurfaceOffset(mat, SURFACES.runup);
     mat.customProgramCacheKey = () => 'runup';
     mat.onBeforeCompile = (shader) => {
       applyBend(shader as never);
@@ -110,7 +110,7 @@ export class RunUps {
         .replace('void main() {', `uniform float uLift[${SEGMENTS + 1}];\nuniform float uRunWidth;\nuniform float uRunLength;\nvarying vec2 vRun;\nvoid main() {`)
         .replace('#include <begin_vertex>', `#include <begin_vertex>
           // Across the lane, and up to the road's height at this cut.
-          transformed.y = uLift[int(transformed.z * ${SEGMENTS.toFixed(1)} + 0.5)] + 0.035;
+          transformed.y = uLift[int(transformed.z * ${SEGMENTS.toFixed(1)} + 0.5)] + ${SURFACES.runup.lift.toFixed(3)};
           transformed.x *= uRunWidth;
           transformed.z *= uRunLength;
           vRun = transformed.xz;`);

@@ -1,0 +1,146 @@
+import { describe, expect, it } from 'vitest';
+import { RAMP_LENGTH, RAMP_START, roadElevation, sideRoadElevation } from '../src/render/elevation';
+import { DECK } from '../src/render/deck';
+import { keepsClear, SURFACES, type Surface } from '../src/render/surfaces';
+import { createState, step, type AuxRoad, type Intent, type RoadSegment } from '../src/sim/sim';
+import { tuning } from '../src/sim/tuning';
+
+/**
+ * The guard against z-fighting among the flat surfaces at road level (Ed, 2026-12-07: "a systematic way to find
+ * z-fighting"; PR #117 was one: a side road on your level lay in exactly the plane of your road's sheet and the two
+ * fought over every pixel). Without a browser: it rides long runs, and every few metres samples the roads the
+ * rules lay down as the drawing places them (your road's sheet, each side road, the ground, the glows and paint on
+ * your road, with their lifts and offsets from surfaces.ts, which the drawing reads too). Wherever two of them
+ * overlap and lie within a few millimetres of each other over a stretch of road, neither keeping clear (a lift, or
+ * a polygon offset the other does not share), that is a fight.
+ *
+ * `npm run zfight` (scripts/zfight-sweep.cjs) is the sweep over the drawn picture, for everything else.
+ */
+
+interface Placed {
+  name: string;
+  s: Surface;
+  /** metres above the ground */
+  h: number;
+  /** across the road, metres from the corridor's middle */
+  x0: number;
+  x1: number;
+}
+
+const W = tuning.laneWidth;
+/** a stretch of road this long within `GAP` of each other is a fight; a crossing (a ramp passing another level) is not */
+const RUN = 1;
+const STEP = 0.5;
+const GAP = 0.005;
+
+/** Every flat surface D metres along, as the drawing places it (world.ts), for the road and side roads the rules hold. */
+function surfacesAt(road: readonly RoadSegment[], aux: readonly AuxRoad[], D: number, corridor: [number, number], set: typeof SURFACES): Placed[] {
+  const out: Placed[] = [];
+  const lanes = (l: number, r: number): [number, number] => [(l - 0.5) * W, (r + 0.5) * W];
+  let seg = road[0];
+  for (const r of road) if (r.d <= D) seg = r;
+  const yours = roadElevation(road, D, aux);
+  const [l, r] = lanes(seg.left, seg.right);
+  // Your sheet spans the corridor; up on a deck, only the road and its fascias.
+  const sheet: [number, number] = yours > 1 ? [l - DECK.fasciaOut, r + DECK.fasciaOut] : [corridor[0] - 0.7, corridor[1] + 0.7];
+  out.push({ name: 'roadYours', s: set.roadYours, h: yours + set.roadYours.lift, x0: sheet[0], x1: sheet[1] });
+  out.push({ name: 'ground', s: set.ground, h: set.ground.lift, x0: -300, x1: 300 });
+  for (const name of ['edgeWash', 'glowPool', 'lampPool', 'beamPool', 'runup'] as const) {
+    out.push({ name, s: set[name], h: yours + set[name].lift, x0: l, x1: r });
+  }
+  for (const a of aux) {
+    // Where a side road is drawn (World.update's bake): from its fork on, or up to its merge.
+    const x = a.kind === 'split' ? D - a.d : a.d - D;
+    if (x < 0) continue;
+    if (a.kind === 'join' && a.fork && a.level === a.fork.level && D < a.fork.d + RAMP_START + RAMP_LENGTH / 2) continue;
+    const wide = a.kind === 'split' && a.joined && D >= a.joined.d ? a.joined : a;
+    const [sl, sr] = lanes(wide.left, wide.right);
+    out.push({ name: `roadSide (${a.kind} at ${Math.round(a.d)} m)`, s: set.roadSide, h: sideRoadElevation(a, D) + set.roadSide.lift, x0: sl, x1: sr });
+  }
+  return out;
+}
+
+interface Fight {
+  a: string;
+  b: string;
+  from: number;
+  to: number;
+}
+
+/** Ride a long run and list every fight among the flat surfaces (merged into stretches). */
+function sweep(seed: number, metres: number, set: typeof SURFACES = SURFACES): Fight[] {
+  const t = { ...tuning, startScore: 2 };
+  const s = createState(seed, t);
+  s.nextRowD = Infinity; // nothing in the road: only the roads matter here
+  const fights = new Map<string, Fight>();
+  let sampled = -Infinity;
+  let wobble = 0;
+  while (s.dist < metres) {
+    // Wander across the lanes, so both branches of the forks get taken.
+    const intents: Intent[] = [];
+    if (++wobble % 170 === 0) intents.push({ type: 'lane', dir: wobble % 340 ? 1 : -1 });
+    step(s, intents, t);
+    if (s.dist - sampled < 40) continue;
+    sampled = s.dist;
+    const corridor: [number, number] = [(s.corridorLeft - 0.5) * W, (s.corridorRight + 0.5) * W];
+    // What is in view: from just behind the bikes to 400 m ahead.
+    const run = new Map<string, number>();
+    for (let D = s.dist - 40; D < s.dist + 400; D += STEP) {
+      const here = surfacesAt(s.road, s.aux, D, corridor, set);
+      const now = new Set<string>();
+      for (let i = 0; i < here.length; i++) {
+        for (let j = i + 1; j < here.length; j++) {
+          const A = here[i];
+          const B = here[j];
+          if (Math.min(A.x1, B.x1) - Math.max(A.x0, B.x0) <= 0) continue;
+          if (keepsClear(A.s, A.h, B.s, B.h, GAP)) continue;
+          const key = `${A.name} ✕ ${B.name}`;
+          now.add(key);
+          const since = run.get(key) ?? D;
+          run.set(key, since);
+          if (D - since >= RUN) {
+            const f = fights.get(key) ?? { a: A.name, b: B.name, from: since, to: D };
+            f.from = Math.min(f.from, since);
+            f.to = Math.max(f.to, D);
+            fights.set(key, f);
+          }
+        }
+      }
+      for (const key of [...run.keys()]) if (!now.has(key)) run.delete(key);
+    }
+  }
+  return [...fights.values()];
+}
+
+describe('no two flat surfaces at road level fight (z-fighting)', () => {
+  it('keeps clear: apart, or offset differently; two glows never fight', () => {
+    expect(keepsClear(SURFACES.roadYours, 0, SURFACES.ground, SURFACES.ground.lift)).toBe(true);
+    expect(keepsClear(SURFACES.roadYours, 0, SURFACES.roadSide, 0)).toBe(true);
+    expect(keepsClear(SURFACES.roadYours, 0, SURFACES.roadYours, 0.002)).toBe(false);
+    expect(keepsClear(SURFACES.glowPool, 0.03, SURFACES.beamPool, 0.03)).toBe(true);
+  });
+
+  it('every surface drawn on the road stands clear of it, and the ground clear of a road on the ground', () => {
+    for (const [name, s] of Object.entries(SURFACES)) {
+      if (name === 'roadYours' || name === 'roadSide') continue;
+      expect(keepsClear(SURFACES.roadYours, 0, s, s.lift), name).toBe(true);
+    }
+  });
+
+  for (const seed of [7, 21, 93347]) {
+    it(`on the roads of a long run (seed ${seed}): forks, ramps, levels, merges`, () => {
+      const fights = sweep(seed, 12000);
+      expect(fights.map((f) => `${f.a} ✕ ${f.b} from ${f.from.toFixed(0)} to ${f.to.toFixed(0)} m`)).toEqual([]);
+    });
+  }
+
+  it("finds PR #117's fight: a side road on your level, without its polygon offset, in your sheet's plane", () => {
+    const before = { ...SURFACES, roadSide: { ...SURFACES.roadSide, offset: undefined } } as unknown as typeof SURFACES;
+    const fights = sweep(7, 12000, before);
+    expect(fights.length).toBeGreaterThan(0);
+    expect(fights.every((f) => f.a === 'roadYours' && f.b.startsWith('roadSide'))).toBe(true);
+    // Both a branch you did not take (from its fork) and a road coming in to merge, which lie on your level.
+    expect(fights.some((f) => f.b.includes('split'))).toBe(true);
+    expect(fights.some((f) => f.b.includes('join'))).toBe(true);
+  });
+});

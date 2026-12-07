@@ -1169,7 +1169,7 @@ export class City {
     const textures = new Map(STYLES.map((s, i) => [s, makeFacadeTexture(s, 11 + i * 13, cellMaps.get(s)!)]));
     const cellTextures = quietly(() => new Map(STYLES.map((s) => [s, makeCellTexture(cellMaps.get(s)!)])));
 
-    const build = (spec: LayerSpec, fill: (B: Builder, layer: Layer) => void) => {
+    const build = (spec: LayerSpec, name: string, fill: (B: Builder, layer: Layer) => void) => {
       const layer = new Layer(spec);
       const B = new Builder();
       fill(B, layer);
@@ -1177,15 +1177,18 @@ export class City {
         const bucket = B.facades.get(style)!;
         if (bucket.empty) continue;
         const mat = layer.material(new THREE.MeshBasicMaterial({ map: textures.get(style)!, vertexColors: true, fog: spec.fog }), cellTextures.get(style));
-        this.add(bucket, mat);
+        this.add(bucket, mat, `${name} towers (${style})`);
       }
-      if (!B.solid.empty) this.add(B.solid, layer.material(new THREE.MeshBasicMaterial({ vertexColors: true, fog: spec.fog })));
+      if (!B.solid.empty) this.add(B.solid, layer.material(new THREE.MeshBasicMaterial({ vertexColors: true, fog: spec.fog })), `${name} solid`);
       if (!B.blink.empty) {
         const mat = layer.material(new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }), undefined, true);
         this.blinkMats.push(mat);
-        this.add(B.blink, mat);
+        this.add(B.blink, mat, `${name} lights`);
       }
-      for (const a of layer.attachments) this.group.add(a.mesh);
+      for (const a of layer.attachments) {
+        a.mesh.name ||= `${name} sign`;
+        this.group.add(a.mesh);
+      }
       this.layers.push(layer);
     };
 
@@ -1195,7 +1198,7 @@ export class City {
     const NEAR_DEPTH_MAX = 25;
     const NEAR: LayerSpec = { spacing: 30, count: 20, behind: 70, rise: [400, 520], fog: true, detail: true, windowScale: [2, 1.25] };
     let screenIndex = 0;
-    build(NEAR, (B, layer) => {
+    build(NEAR, 'near', (B, layer) => {
       const maker = new TowerMaker(B, r, { facade: 0.8, neon: 0.85, beacon: 1.4, line: 0.25, rich: true });
       for (const side of [-1, 1]) {
         let last: Built | null = null;
@@ -1264,7 +1267,7 @@ export class City {
 
     // Middle: taller towers behind the first row, hazy in the fog.
     const MID: LayerSpec = { spacing: 46, count: 14, behind: 90, rise: [440, 560], fog: true, detail: false, windowScale: [1, 1] };
-    build(MID, (B) => {
+    build(MID, 'mid', (B) => {
       const maker = new TowerMaker(B, r, { facade: 0.5, neon: 0.9, beacon: 2.2, line: 0.7, rich: false });
       for (const side of [-1, 1]) {
         for (let i = 0; i < MID.count; i++) {
@@ -1277,7 +1280,7 @@ export class City {
 
     // Far: huge towers far behind, beyond the fog, rising over the horizon as they come into range.
     const FAR: LayerSpec = { spacing: 70, count: 9, behind: 80, rise: [70 * 9 - 80 - 160, 70 * 9 - 80], fog: false, detail: false, windowScale: [1, 1] };
-    build(FAR, (B) => {
+    build(FAR, 'far', (B) => {
       const maker = new TowerMaker(B, r, { facade: 0.32, neon: 0.55, beacon: 5, line: 1.6, rich: false });
       for (const side of [-1, 1]) {
         for (let i = 0; i < FAR.count; i++) {
@@ -1290,8 +1293,9 @@ export class City {
     });
   }
 
-  private add(bucket: Bucket, mat: THREE.Material): void {
+  private add(bucket: Bucket, mat: THREE.Material, name: string): void {
     const mesh = new THREE.Mesh(bucket.geometry(), mat);
+    mesh.name = name;
     // The shader moves the towers, so the mesh's own bounds mean nothing.
     mesh.frustumCulled = false;
     this.group.add(mesh);
