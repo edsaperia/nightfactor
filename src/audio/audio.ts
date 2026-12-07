@@ -176,6 +176,15 @@ export class GameAudio {
     }
   }
 
+  /**
+   * Hyperspace's music (Ed chose the sequencer, 2026-12-07): in over two bars at the same tempo while
+   * `on`, out again when it goes false. For the hyperspace switch (`tuning.hyperspace`) to call each frame;
+   * nothing calls it yet.
+   */
+  setHyperspace(on: boolean): void {
+    this.music?.setHyperspace(on);
+  }
+
   /** Thunder after a lightning flash in the sky (src/render/sky.ts), as loud as `level` (0 to 1). */
   thunder(level: number): void {
     if (this.sfx && !this.muted) this.sfx.thunder(level);

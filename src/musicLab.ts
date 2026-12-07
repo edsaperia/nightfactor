@@ -6,6 +6,7 @@
  * `window.musicLab.render(...)` renders a clip offline, for the evidence script (scripts/music-clips.cjs).
  */
 import '@fontsource/zen-dots/400.css';
+import { HYPER_STYLE_NOTES } from './audio/hyper';
 import { Music } from './audio/music';
 import {
   defaultMusicSettings,
@@ -22,6 +23,9 @@ import {
   defaultBassTone,
   MIX_NAMES,
   MIX_PARTS,
+  HYPER_STYLE_NAMES,
+  HYPER_STYLES,
+  type HyperStyle,
   targetBpm,
   type TempoPoint,
 } from './audio/tempo';
@@ -48,7 +52,7 @@ let music: Music | null = null;
 let sweepAt: number | null = null;
 
 const LOG_MIN = Math.log10(2);
-const LOG_MAX = 8;
+const LOG_MAX = 10;
 const BPM_MIN = 80;
 const BPM_MAX = 190;
 
@@ -125,6 +129,7 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
     nudge(k);
   } else if (e.key === 's' || e.key === 'S') toggleSweep();
+  else if (e.key === 'h' || e.key === 'H') toggleHyper();
 });
 
 /** The sweep: from 2 to well past the switch and back, on the number's log scale, over 48 s. */
@@ -175,7 +180,7 @@ function drawMap(): void {
   // The number, each power of ten, with its speed under it.
   g.textAlign = 'center';
   g.textBaseline = 'top';
-  const names = ['', '10', '100', '1k', '10k', '100k', '1M', '10M', '100M'];
+  const names = ['', '10', '100', '1k', '10k', '100k', '1M', '10M', '100M', '1B', '10B'];
   for (let p = 1; p <= LOG_MAX; p++) {
     const x = xOfN(10 ** p);
     g.beginPath();
@@ -352,6 +357,34 @@ canvas.addEventListener('pointerup', (e) => {
 
 // --- The panels -------------------------------------------------------------------------------
 
+// Hyperspace: in and out at any moment, and its four directions.
+let hyperOn = false;
+function toggleHyper(): void {
+  hyperOn = !hyperOn;
+  startSound();
+  music?.setHyperspace(hyperOn);
+  $('hyperGo').setAttribute('aria-pressed', String(hyperOn));
+  $('hyperGo').textContent = hyperOn ? 'Out of hyperspace' : 'Into hyperspace';
+}
+$('hyperGo').addEventListener('click', toggleHyper);
+$('billion').addEventListener('click', () => {
+  sweepOff();
+  setWant(1e9);
+  startSound();
+});
+// The four further from Liquid first (Ed found the first four too close to it), then those first four.
+const HYPER_ORDER: HyperStyle[] = ['sequencer', 'cinematic', 'minimal', 'spacedisco', ...HYPER_STYLES.filter((x) => !['sequencer', 'cinematic', 'minimal', 'spacedisco'].includes(x))];
+$('hyperStyles').innerHTML = HYPER_ORDER.map(
+  (s) => `<button data-hyper="${s}"><b>${HYPER_STYLE_NAMES[s]}</b><small>${HYPER_STYLE_NOTES[s]}</small></button>`,
+).join('');
+$('hyperStyles').addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest('button');
+  if (!b) return;
+  settings.hyperStyle = b.dataset.hyper as HyperStyle;
+  save();
+  syncControls();
+});
+
 const STYLE_NOTES: Record<DnbStyle, string> = {
   liquid: 'Rolling two-step, ghost snares, Rhodes chords; the synthwave\'s bassline, its hook in half time',
   neuro: 'Tight two-step, driven reese bass, dark stabs',
@@ -414,6 +447,7 @@ const bind = (id: string, apply: (el: HTMLInputElement & HTMLSelectElement) => v
   });
 bind('dnbOn', (el) => (settings.dnbOn = el.checked));
 bind('dnbTempo', (el) => (settings.dnbTempo = el.value === 'own' ? 'own' : 'same'));
+bind('hyperMode', (el) => (settings.hyperMode = el.value === 'dorian' || el.value === 'lydian' ? el.value : 'minor'));
 bind('switchAt', (el) => {
   const v = Number(el.value);
   if (Number.isFinite(v) && v >= (settings.switchUnit === 'number' ? 2 : 28)) settings.switchAt = v;
@@ -435,6 +469,7 @@ function syncControls(except = ''): void {
   };
   ($('dnbOn') as HTMLInputElement).checked = settings.dnbOn;
   set('dnbTempo', settings.dnbTempo);
+  set('hyperMode', settings.hyperMode);
   const made = defaultBassTone();
   for (const k of BASS_TONE_PARTS) {
     const v = settings.bassTone[k];
@@ -463,6 +498,7 @@ function syncControls(except = ''): void {
   const secs = (beats * 60) / ((from + to) / 2);
   $('stepOut').textContent = ` ${settings.bpmStep} beats a minute each beat: ${Math.round(from)} → ${Math.round(to)} takes ${Math.round(beats)} beats, about ${Math.round(secs)} s. (A drop lands straight on its tempo.)`;
   for (const b of $('styles').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.style === settings.style));
+  for (const b of $('hyperStyles').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.hyper === settings.hyperStyle));
   const json = exportJson();
   if (except !== 'json') ($('json') as HTMLTextAreaElement).value = json;
   ($('play') as HTMLAnchorElement).href = `${GAME_URL}?musicset=${encodeURIComponent(JSON.stringify(settings))}`;
@@ -518,6 +554,8 @@ export interface RenderOptions {
   /** [time, speed m/s] points, straight lines between */
   speeds: [number, number][];
   settings?: MusicSettings;
+  /** [enter, leave] hyperspace at these times, seconds (leave may be past the end) */
+  hyper?: [number, number];
   /** ease the speed like the throttle (default true) */
   ease?: boolean;
   rate?: number;
@@ -545,8 +583,9 @@ export async function render(o: RenderOptions): Promise<{ rate: number; left: Fl
     v = o.ease === false ? want : v + (want - v) * (1 - Math.exp(-dt / (want > v ? 0.5 : 0.3)));
     m.setSpeed(v);
     m.setEnergy(Math.min(1, speedFeel(v)));
+    if (o.hyper) m.setHyperspace(t >= o.hyper[0] && t < o.hyper[1]);
     m.scheduleUntil(t + 0.35);
-    if (Math.abs(t * 2 - Math.round(t * 2)) < 1e-6) bpm.push([Math.round(t * 10) / 10, Math.round(m.bpm * 10) / 10, m.gear]);
+    if (Math.abs(t * 2 - Math.round(t * 2)) < 1e-6) bpm.push([Math.round(t * 10) / 10, Math.round(m.bpm * 10) / 10, m.playingAt(t).hyper === 'off' ? m.gear : m.playingAt(t).hyper]);
   }
   const buf = await off.startRendering();
   return { rate, left: buf.getChannelData(0), right: buf.getChannelData(1), bpm };
@@ -569,11 +608,14 @@ function frame(): void {
     music.setSpeed(speed);
     music.setEnergy(Math.min(1, speedFeel(speed)));
   }
-  const playing = music && ctx ? music.playingAt(ctx.currentTime) : { bpm: 108, gear: 'synth' as const, rising: false };
+  const playing = music && ctx ? music.playingAt(ctx.currentTime) : { bpm: 108, gear: 'synth' as const, rising: false, hyper: 'off' as const };
   $('bpm').textContent = String(Math.round(playing.bpm));
   const gear = playing.gear;
-  $('gear').textContent = (gear === 'dnb' ? DNB_STYLE_NAMES[settings.style] : 'Synthwave') + (playing.rising ? ' ↗' : '');
-  $('gear').className = `val ${gear}`;
+  const groundName = (gear === 'dnb' ? DNB_STYLE_NAMES[settings.style] : 'Synthwave') + (playing.rising ? ' ↗' : '');
+  const hyperName = HYPER_STYLE_NAMES[settings.hyperStyle];
+  $('gear').textContent =
+    playing.hyper === 'on' ? hyperName : playing.hyper === 'entering' ? `${hyperName} ↗` : playing.hyper === 'leaving' ? `${groundName} ↘` : groundName;
+  $('gear').className = `val ${playing.hyper === 'on' || playing.hyper === 'entering' ? 'hyper' : gear}`;
   $('num').textContent = fmtN(numberOfSpeed(speed));
   $('mps').textContent = `${speed.toFixed(1)} m/s`;
   if (music && now - costAt > 2) {

@@ -57,6 +57,13 @@
       .styles button { text-align: left; padding: 8px 12px; display: grid; }
       .styles button b { font-weight: 600; }
       .styles button small { color: var(--mute); font-size: 13px; }
+      .hyper { margin-top: 14px; border-color: #3a2f5c; background: linear-gradient(180deg, #1a1426, var(--panel)); }
+      .hyperHead { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center; }
+      .hyperHead h2 { margin: 0; }
+      .hyperStyles { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 10px; }
+      #hyperGo[aria-pressed=true] { background: #3a2f5c; border-color: #b9a7ff; }
+      #gear.hyper { color: #b9a7ff; }
+      @media (max-width: 900px) { .hyperStyles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
       textarea { width: 100%; min-height: 96px; padding: 8px; font: 13px/1.4 ui-monospace, Menlo, monospace; }
       .cost { font-variant-numeric: tabular-nums; color: var(--mute); font-size: 13px; margin-top: 8px; }
       .cost b { color: var(--ink); font-weight: 500; }
@@ -104,7 +111,20 @@
           <button id="sweep" aria-pressed="false">Sweep</button>
         </div>
       </div>
-      <p class="hint">Keys: ↑ ↓ double or halve the number, Page Up / Page Down ×10 / ÷10, S sweeps from 2 past the switch and back. The speed eases like the bikes' throttle.</p>
+      <p class="hint">Keys: ↑ ↓ double or halve the number, Page Up / Page Down ×10 / ÷10, S sweeps from 2 past the switch and back, H goes into or out of hyperspace. The speed eases like the bikes' throttle.</p>
+
+      <section class="panel hyper" aria-labelledby="hyperTitle">
+        <div class="hyperHead">
+          <h2 id="hyperTitle">Hyperspace</h2>
+          <div class="inline">
+            <button id="billion">Go to a billion</button>
+            <button id="hyperGo" aria-pressed="false">Into hyperspace</button>
+          </div>
+        </div>
+        <p class="hint" id="hyperState">In the game this comes past the number one billion (about 147 m/s, 167.5 beats a minute). Here you can go in or out at any moment: two bars each way, at the same tempo.</p>
+        <div class="styles hyperStyles" id="hyperStyles"></div>
+        <div class="row" style="margin-top:12px"><label for="hyperMode">Modal lift</label><select id="hyperMode"><option value="minor">Off: A minor, as Liquid</option><option value="dorian">A Dorian: the raised sixth, warmer</option><option value="lydian">A Lydian: the raised fourth, bright and floating</option></select></div>
+      </section>
 
       <div class="panels">
         <section class="panel">

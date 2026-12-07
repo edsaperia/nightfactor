@@ -160,6 +160,9 @@ src/audio/     Sound, driven by the same events.
                  &musicset= takes the music lab's copied settings
   tempo.ts       the tempo curves, speed and number, the gear switch with hysteresis, the bar clock (pure, tested)
   dnb.ts         the drum & bass gear: liquid, neurofunk, jump-up and breakbeat, in the soundtrack's key and chords
+  hyper.ts       hyperspace's music, four directions to choose from (autonomic, atmospheric, dub techno, drumless), a
+                 layer over the gears with a two-bar way in and out at the same tempo; in the music lab only, not yet
+                 wired to the game (Ed, 2026-12-07)
   harmony.ts     the key, chords and scale both gears share
   sfx.ts         smashes, hits, score blips, thunder
 src/hud.ts     The score (the peak), banners, the best score on the title card, the pause screen's logo, score and debug line; sizes, places and glows the dial.
