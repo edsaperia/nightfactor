@@ -138,19 +138,21 @@ export class LaneBody {
   /**
    * The lean (radians, about the direction of travel, as `rotation.z`) for a bike moving across at
    * `v` m/s. `amount` 0 is the lean as it was: easing towards `perSpeed` times the speed; 1 is the
-   * springier lean, flick and all.
+   * springier lean, flick and all. `flick` scales the counter-steer flick and `omega`, `zeta` set the
+   * lean's spring (a calm lane change, src/render/calmLane.ts, passes a smaller flick and a softer,
+   * critically damped spring; the defaults are today's).
    */
-  leanStep(dt: number, v: number, amount: number): number {
+  leanStep(dt: number, v: number, amount: number, flick = 1, omega = MASS.lean.omega, zeta = MASS.lean.zeta): number {
     const L = MASS.lean;
     const target = Math.min(L.max, Math.max(-L.max, -v * L.perSpeed));
     this.plain += (target - this.plain) * Math.min(1, dt * 14);
     if (Math.abs(v) < L.still) this.still += dt;
     else if (Math.abs(v) > L.moving) {
       // Setting off after a moment still: a tiny counter-steer flick away from the move first.
-      if (this.still >= L.rest) this.lean.v += Math.sign(v) * L.flick;
+      if (this.still >= L.rest) this.lean.v += Math.sign(v) * L.flick * flick;
       this.still = 0;
     }
-    springTo(this.lean, target, 0, L.omega, L.zeta, dt);
+    springTo(this.lean, target, 0, omega, zeta, dt);
     if (amount <= 0) return this.plain;
     return this.plain + amount * (this.lean.x - this.plain);
   }
