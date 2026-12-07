@@ -388,6 +388,8 @@ export interface SimState {
   mixedOwed: number;
   /** where the clear road after the last respawn ends (no big machine's hit-box reaches back into it) */
   clearRoadTo: number;
+  /** in hyperspace (scattered poles): the open corridor's left lane on the road the last stretch filled, and that road's lanes; null when unknown */
+  poleGap: { lane: number; left: number; right: number } | null;
   /**
    * Hyperspace (tuning.hyperspace): the stretches of road it covers, in order, each from `from` to
    * `to` metres (to is Infinity until its end is placed). `wipe`: ended by a wipeout, where the bikes crashed.
@@ -575,6 +577,7 @@ export function createState(seed: number, t: Tuning = defaultTuning): SimState {
     leap: 0,
     respawns: 0,
     clearRoadTo: -Infinity,
+    poleGap: null,
     hyperspace: [],
     crossings: [],
     crossingSeen: [],
@@ -734,6 +737,7 @@ export function respawn(s: SimState, t: Tuning, events: SimEvent[] = []): SimEve
   s.alive = true;
   s.respawnIn = 0;
   s.respawns++;
+  s.poleGap = null;
   s.score = 2;
   s.factors = [{ p: 2, e: 1, air: t.leapTime }];
   s.leap = t.leapTime;
@@ -1238,25 +1242,37 @@ function spawnRows(s: SimState, t: Tuning): void {
         ? [forkBranches(s.fork).left.road, forkBranches(s.fork).right.road]
         : [roadAt(s, s.nextRowD)];
     const places: number[] = [];
+    // Use the speed the bikes will roughly have when they get there: the number's, if they are still easing up to it.
+    const speedThen = Math.max(s.speed, targetSpeed(s.score, t)) + 4;
+    const rowGap = Math.max(t.minRowGap, speedThen * t.rowGapSeconds);
     // In the critical strip everything is unsmashable: each road (each branch) leaves open a run of lanes as wide as the formation.
     const strip = t.hyperspace && inHyperspace(s, s.nextRowD);
+    // Scattered (tuning.hyperspaceScatter): where each pole stands, at its own distance along this row's stretch.
+    const spots: number[] = [];
+    const scatter = strip && t.hyperspaceScatter;
+    if (!strip) s.poleGap = null;
     for (const road of branches) {
       const laneCount = road.right - road.left + 1;
       const blocked = pickBlockedCount(s, laneCount);
-      if (strip) places.push(...hyperspacePlaces(s, road, laneCount, blocked));
+      if (scatter) {
+        for (const p of scatterPoles(s, t, road, laneCount, blocked, s.nextRowD - rowGap, s.nextRowD, speedThen, branches.length > 1)) {
+          places.push(p.lane);
+          spots.push(p.d);
+        }
+      } else if (strip) places.push(...hyperspacePlaces(s, road, laneCount, blocked));
       else for (const lane of shuffledLanes(s.rng, laneCount).slice(0, blocked)) places.push(road.left + lane);
     }
     // Now and then the row is a smash wall instead. The ordinary row's numbers are drawn all the
     // same (and thrown away), so every other row of a seeded run is as it would have been.
     const wallPrime = t.smashWalls && !strip && branches.length === 1 && s.rows >= s.nextWallRow ? chooseWall(s, t, Math.max(branches[0].d + 2, s.nextRowD)) : 0;
     const row: Obstacle[] = [];
-    for (const lane of places) {
+    for (const [k, lane] of places.entries()) {
       const level = strip ? POLE_LEVEL : pickLevel(s, t);
       const isRider = !strip && s.rows >= t.ridersFromRow && chance(s.rng, t.riderChance);
       const kind: ObstacleKind = strip ? 'pole' : isRider ? 'rider' : machineKind(s, t, level, s.rows, lane);
       const v = isRider ? range(s.rng, t.riderSpeed[0], t.riderSpeed[1]) : 0;
       // Staggered, but never back onto the stretch before this one began.
-      const d = Math.max(branches[0].d + 2, s.nextRowD + range(s.rng, -t.rowJitter, t.rowJitter));
+      const d = scatter ? spots[k] : Math.max(branches[0].d + 2, s.nextRowD + range(s.rng, -t.rowJitter, t.rowJitter));
       const think = isRider ? range(s.rng, 0.5, 2.5) : 0;
       // Nothing stands in a jump ramp's lane just before or after it (the numbers are drawn all the same,
       // so the rest of a seeded run is unchanged). An enemy rider moves, so it gets room to brake too.
@@ -1294,9 +1310,7 @@ function spawnRows(s: SimState, t: Tuning): void {
       s.obstacles.push(...row);
     }
     s.rows++;
-    // Use the speed the bikes will roughly have when they get there: the number's, if they are still easing up to it.
-    const speedThen = Math.max(s.speed, targetSpeed(s.score, t)) + 4;
-    s.nextRowD += Math.max(t.minRowGap, speedThen * t.rowGapSeconds);
+    s.nextRowD += rowGap;
   }
 }
 
@@ -1422,6 +1436,52 @@ function hyperspacePlaces(s: SimState, road: RoadSegment, laneCount: number, blo
   const gap = int(s.rng, 0, laneCount - width);
   const others = shuffledLanes(s.rng, laneCount).filter((l) => l < gap || l >= gap + width);
   return others.slice(0, Math.min(blocked, others.length)).map((l) => road.left + l);
+}
+
+/**
+ * Scattered poles on one road in the critical strip (Ed, 2026-12-07: "rather than in rows, they should be scattered
+ * more evenly"): this row's stretch, from `d0` for `length` metres (but never past the next change of road, nor into
+ * a fork or beyond its merge), filled with up to `blocked` poles, each at its own distance, spread evenly (one in each
+ * equal share of the stretch, at a random place in it), in the lanes outside an open corridor as wide as the
+ * formation (at most all but one of the road's lanes). Where the corridor moves from the last stretch's, every lane
+ * from the old corridor to the new one is kept clear for the first part of the stretch: long enough to slide across at
+ * `speed` (hyperspaceReact seconds to see it, then laneChangeTime a lane). With no corridor before on this road (the
+ * strip's first stretch, a fork's branches, a road that changed), that first part is clear in every lane.
+ */
+function scatterPoles(s: SimState, t: Tuning, road: RoadSegment, laneCount: number, blocked: number, d0: number, d1: number, speed: number,
+  forked: boolean): { lane: number; d: number }[] {
+  const width = Math.max(1, Math.min(laneCount - 1, s.alive ? s.factors.length : 1));
+  const prev = s.poleGap;
+  const known = !forked && prev !== null && prev.left === road.left && prev.right === road.right;
+  // The corridor drifts at most hyperspaceDrift lanes from one stretch to the next (anywhere on a new road).
+  const pick = int(s.rng, 0, laneCount - width);
+  const gap = known
+    ? Math.max(road.left, Math.min(road.right - width + 1, prev.lane + (pick % (2 * t.hyperspaceDrift + 1)) - t.hyperspaceDrift))
+    : road.left + pick;
+  const move = known ? Math.abs(gap - prev.lane) : laneCount - width;
+  const lo = known ? Math.min(gap, prev.lane) : road.left;
+  const hi = known ? Math.max(gap, prev.lane) + width - 1 : road.right;
+  const slide = move === 0 ? 0 : speed * (t.hyperspaceReact + t.laneChangeTime * move) + 2 * OBSTACLE_SHAPE.pole.halfLength;
+  s.poleGap = forked ? null : { lane: gap, left: road.left, right: road.right };
+  // The stretch is the one since the last row's place, up to this row's (so nothing stands further ahead than a row
+  // would have, and a ramp is always stood before the poles round it): never before this road began, the strip's
+  // start, a fork's start (on a branch), or into the clear road after a respawn.
+  const strip = s.hyperspace.find((x) => d1 >= x.from && d1 < x.to);
+  const start = Math.max(d0, road.d + 2, strip ? strip.from : d0, s.clearRoadTo + 10, forked && s.fork ? s.fork.d + 2 : -Infinity);
+  const end = d1;
+  const others = shuffledLanes(s.rng, laneCount).map((l) => road.left + l).filter((l) => l < gap || l >= gap + width);
+  const n = Math.max(1, Math.round(Math.min(blocked, others.length) * t.hyperspacePoleDensity));
+  const out: { lane: number; d: number }[] = [];
+  if (!(end > start) || !others.length) return out;
+  const share = (end - start) / n;
+  for (let i = 0; i < n; i++) {
+    const lane = others[i % others.length];
+    const d = start + share * (i + rand(s.rng));
+    // the slide from the last corridor to this one stays open
+    if (d < start + slide && lane >= lo && lane <= hi) continue;
+    out.push({ lane, d });
+  }
+  return out;
 }
 
 /**

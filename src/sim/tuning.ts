@@ -227,6 +227,19 @@ export const tuning = {
   hyperspaceCityGap: 400,
   /** in hyperspace a merge may widen the road to this many lanes (Ed, 2026-12-07: 13; the city stays at minLanes to maxLanes) */
   hyperspaceMaxLanes: 13,
+  /**
+   * Poles scattered, not in rows (Ed, 2026-12-07: "rather than in rows, they should be scattered more evenly"): each
+   * row's stretch of road is filled with its poles, each at its own distance, spread evenly, in the lanes outside an
+   * open corridor as wide as the formation; where the corridor moves from one stretch to the next, the lanes between
+   * the two are kept clear for long enough to slide across (a lane per laneChangeTime, after hyperspaceReact seconds
+   * to see it), at the speed the bikes will have there. Off: poles in rows, as first built.
+   */
+  hyperspaceScatter: true,
+  hyperspaceReact: 0.4,
+  /** poles in a scattered stretch, as a share of the poles a row would have had: 2.5 gives about the rows' 11 a kilometre at a billion, some being left out where the corridor moves */
+  hyperspacePoleDensity: 2.5,
+  /** lanes the open corridor may move from one scattered stretch to the next */
+  hyperspaceDrift: 2,
 
   crashDecel: 16,
   crashDrag: 0.35,
