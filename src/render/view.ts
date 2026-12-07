@@ -2082,6 +2082,11 @@ export class View {
   }
 
   /** @param alpha how far we are between the last two simulation steps, 0..1 */
+  /** What is left of this frame's model-building budget (ms), after the obstacles have had theirs. */
+  buildRoom(): number {
+    return this.obstacles.buildRoom();
+  }
+
   render(state: SimState, alpha: number, dt: number): void {
     const dist = state.prevDist + (state.dist - state.prevDist) * alpha;
     const leadLane = state.prevLeadX + (state.leadX - state.prevLeadX) * alpha;

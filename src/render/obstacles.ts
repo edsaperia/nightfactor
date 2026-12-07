@@ -829,6 +829,11 @@ float lightLevel(float b) {
    */
   private buildSpent = 0;
 
+  /** What is left of this frame's build budget (ms), for building in the background (the pause screen's riders). */
+  buildRoom(): number {
+    return Math.max(0, BUILD_BUDGET - this.buildSpent);
+  }
+
   /** Whether this frame may build another model. */
   private canBuild(): boolean {
     return this.buildSpent < BUILD_BUDGET;

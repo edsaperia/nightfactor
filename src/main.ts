@@ -9,7 +9,7 @@ import { attachKeyboard, attachSwipe, IntentQueue } from './input/input';
 import { bikeDetail } from './render/bike';
 import { cityLook } from './render/city';
 import { farMist } from './render/bend';
-import { drift, forceBlend, paletteBlend, setPalette } from './render/colors';
+import { drift, forceBlend, paletteBlend, quietly, setPalette } from './render/colors';
 import { PaletteChooser, PALETTES, paletteById } from './render/palettes';
 import { jumpReview, look, View } from './render/view';
 import { trickFromParam } from './render/jumpMotion';
@@ -348,6 +348,7 @@ let paused = false;
 const canPause = () => mode !== 'title';
 /** The pause screen's picture: your high score's riders posed in front of the frozen, blurred game. Made at the first pause. */
 let pauseScene: PauseScene | null = null;
+const makePauseScene = () => quietly(() => new PauseScene(document.getElementById('posed') as HTMLCanvasElement));
 function pause(): void {
   if (paused || !canPause()) return;
   paused = true;
@@ -358,7 +359,7 @@ function pause(): void {
   if (!params.has('plainpause')) {
     try {
       view.render(state, acc / STEP, 0);
-      pauseScene ??= new PauseScene(document.getElementById('posed') as HTMLCanvasElement);
+      pauseScene ??= makePauseScene();
       pauseScene.open(view.renderer, state.peak);
       posed = true;
     } catch (err) {
@@ -559,6 +560,15 @@ function frame(now: number): void {
     view.startJudging(performance.now() + 2000);
   }
   if (!firstFrame || !loadingShowing()) view.render(state, acc / STEP, gameDt);
+  // The pause screen's detailed riders, built in the background with what is left of the frame's build
+  // budget, so they are usually ready before a pause (src/render/pauseScene.ts). Not on the title card or in a
+  // replay's quiet catch-up, and not with ?plainpause.
+  if (mode !== 'title' && !params.has('plainpause') && loadReadyCalled) {
+    pauseScene ??= makePauseScene();
+    const pb = perfStart();
+    pauseScene.prebuild(state.peak, view.buildRoom(), dt);
+    perfSlow(pb, 'pause riders (background)', 1);
+  }
   hud.updateDial(state);
   frames.note(now);
   if (replayArrived) {
