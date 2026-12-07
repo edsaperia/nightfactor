@@ -11,7 +11,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { FlarePass, makeLensPass } from './lens';
 import { APPROACH_TIME } from '../approach';
-import { roadView, speedFeel, STEP, type AuxRoad, type Obstacle, type RoadSegment, type SimEvent, type SimState } from '../sim/sim';
+import { roadView, speedFeel, STEP, type AuxRoad, type Obstacle, type RoadSegment, type SimEvent, type SimState, type Strip } from '../sim/sim';
 import { Wrecks } from './wrecks';
 import type { Tuning } from '../sim/tuning';
 import { bikeDetail, generateBike, makeBikeEnvironment, setBikeEnvironment, type Bike, type RiderPose } from './bike';
@@ -22,7 +22,8 @@ import { rampColor, Ramps, RAMP_HEIGHT } from './ramps';
 import { chooseTrick, isLoneJump, JUMP, jumpArc, landingBounce, trickFrame, trickPivot, type Trick, type TrickFrame, type TrickKind } from './jumpMotion';
 import { Walls } from './walls';
 import { RunUps } from './runup';
-import { bend, BEND_START, installBend, nearFade, updateBend } from './bend';
+import { bend, BEND_START, installBend, nearFade, sinkIntoVoid, updateBend, voidCam, voidFade, voidZone } from './bend';
+import { CriticalStrip, THIN_IN, THIN_OUT } from './strip';
 import { makeLabel } from './labels';
 import { Trail } from './trail';
 import { LEVEL_HEIGHT, makeGlowTexture, makeGroundGlow, NO_REFLECT, roadElevation, sideRoadElevation, World } from './world';
@@ -540,6 +541,11 @@ export class View {
   private dropPlanner = new DropPlanner();
   private riverPlanner = new RiverPlanner();
   private crossings: readonly Crossing[] = NO_CROSSINGS;
+  /** the critical strip, drawn (strip.ts) */
+  readonly strip = new CriticalStrip();
+  private voidMarked = 0;
+  private readonly spaceTint = new THREE.Color();
+  private readonly noPoles = (o: Obstacle) => o.kind !== 'pole';
   private drops: Drops = NO_DROPS;
   private brokenDecks: BrokenDecks;
   /** the zeta range in the sky; made last, so everything else is made exactly as before it */
@@ -704,6 +710,7 @@ export class View {
     this.scene.add(this.zeta.mesh);
     this.sky = new SkyDome();
     this.scene.add(this.sky.mesh, this.sky.light, this.sky.light.target);
+    this.scene.add(this.strip.group);
     // Names, for the perf overlay's notes (what a newly compiled shader is for).
     this.obstacles.group.name = 'obstacles';
     this.walls.group.name = 'walls';
@@ -729,6 +736,8 @@ export class View {
       this.world?.dispose();
       this.world = new World(lanes, this.t, this.glowTex);
       this.scene.add(this.world.group);
+      // Marked from the start, so the void's variant of every shader is compiled with the rest while loading.
+      sinkIntoVoid(this.world.group);
     }
     for (const slot of this.slots) this.releaseSlot(slot);
     for (const l of this.leavers) this.releaseSlot(l.slot);
@@ -765,6 +774,7 @@ export class View {
     this.dropPlanner.reset();
     this.drops = NO_DROPS;
     this.riverPlanner.reset();
+    this.strip.reset();
     this.crossings = NO_CROSSINGS;
     this.fallen = 0;
     this.mirrorY = 0;
@@ -2057,7 +2067,12 @@ export class View {
     this.obstacles.hazard = look.hazard;
     this.paintScene();
     let pt = perfStart();
-    const crossings = (this.crossings = this.riverPlanner.update(state, this.t, look.rivers));
+    // The critical strip: no river crossing and no broken deck anywhere near it (Ed, 2026-12-07).
+    const crossings = (this.crossings = clearOfStrips(this.riverPlanner.update(state, this.t, look.rivers), state.strips, (c) => [c.start - 260, c.end + 320]));
+    if (state.strips.length && drops.size) {
+      const kept = new Map([...drops].filter(([, p]) => !nearStrip(state.strips, p.edge - 200, p.edge + p.length + 100)));
+      if (kept.size !== drops.size) this.drops = kept;
+    }
     if (perf.on && crossings.length !== this.perfRivers) {
       perfNote(crossings.length > this.perfRivers ? 'river planned' : 'river passed');
       this.perfRivers = crossings.length;
@@ -2067,14 +2082,19 @@ export class View {
     this.brokenDecks.update(drops.size ? this.placeDrop(roads, dist) : null, dt);
     pt = perfSlow(pt, 'world update');
     updateBend(dist, look.bend);
-    this.zeta.update(dist, look.zetaRange);
+    this.drawStrip(state, roads, dist, dt);
+    const strip = this.strip.here;
+    pt = perfSlow(pt, 'critical strip update');
+    this.zeta.update(dist, look.zetaRange * (1 - strip));
     pt = perfSlow(pt, 'zeta update');
-    this.sky.update(dt, look.sky, this.camera, this.renderer.domElement.height);
+    this.sky.update(dt, look.sky * (1 - strip), this.camera, this.renderer.domElement.height);
     this.lightFlash(this.sky.flash);
     pt = perfSlow(pt, 'sky update');
     this.obstacles.walls = state.walls;
+    // The strip's poles are drawn by the strip (strip.ts), not as obstacle models.
+    const things = state.offRoad.length ? [...state.obstacles, ...state.offRoad] : state.obstacles;
     this.obstacles.update(
-      state.offRoad.length ? [...state.obstacles, ...state.offRoad] : state.obstacles,
+      state.strips.length ? things.filter(this.noPoles) : things,
       dist, this.placeObstacle, dt,
       // Bright only if there is a pack of yours in its lane right now, and it would hurt that pack.
       // Every part of a smash wall is bright if the wall would hurt any of your packs: the whole
@@ -2565,11 +2585,55 @@ export class View {
 
     this.sky.aim(this.camera);
     pt = perfSlow(pt, 'bikes and camera');
-    this.renderMirror();
+    // In the void there is no wet road to reflect anything: the reflection pass is skipped.
+    if (this.strip.here < 0.6) this.renderMirror();
     pt = perfSlow(pt, 'reflection pass', 12);
     this.composer.render(dt);
     perfSlow(pt, 'render passes', 25);
     this.adaptQuality();
+  }
+
+  /**
+   * The critical strip (strip.ts): the world sinks into the void where the rules' strip covers the road; the
+   * ribbon, the poles, the vortex and the stars; the fog opens and the background deepens to space while the bikes
+   * are in it.
+   */
+  private drawStrip(state: SimState, roads: ReturnType<typeof roadView>, dist: number, dt: number): void {
+    const strip = this.strip;
+    if (!state.strips.length && !strip.current) return;
+    // Every material of the world sinks into the void (marked again whenever the world gains things).
+    // (Checked a few times a second: the towers' signs and the side roads come and go deep in the world's tree.)
+    if (++this.voidMarked % 30 === 0) sinkIntoVoid(this.world.group);
+    strip.update({
+      dist, dt,
+      strips: state.strips,
+      road: roads.road,
+      aux: roads.aux,
+      laneToX: this.laneToX,
+      lift: this.lift,
+      auxAt: (a, d) => {
+        const shift = this.world.awayShift(a, d);
+        return shift === null ? null : { shift, y: sideRoadElevation(a, d, this.drops) - this.elevation };
+      },
+      poles: [...state.obstacles, ...state.offRoad].filter((o) => o.kind === 'pole').map((o) => ({ ...this.placeObstacle(o), d: o.d })),
+    });
+    voidZone.value.copy(strip.zone);
+    voidFade.value = strip.fade;
+    voidCam.value.copy(this.camera.matrixWorld);
+    const far = strip.group.visible ? 2400 : 900;
+    if (this.camera.far !== far) {
+      this.camera.far = far;
+      this.camera.updateProjectionMatrix();
+    }
+    const k = strip.here;
+    const fog = this.scene.fog as THREE.Fog;
+    if (k <= 0 && fog.far === 290) return;
+    const ss = THREE.MathUtils.smoothstep;
+    fog.near = THREE.MathUtils.lerp(45, 320, ss(k, 0.2, 1));
+    fog.far = k <= 0 ? 290 : THREE.MathUtils.lerp(290, 1500, ss(k, 0.2, 1));
+    this.spaceTint.copy(live.night.color).multiplyScalar(0.16);
+    fog.color.copy(live.haze.color).lerp(this.spaceTint, ss(k, 0.1, 0.9));
+    if (this.scene.background instanceof THREE.Color) this.scene.background.copy(live.night.color).lerp(this.spaceTint, ss(k, 0.1, 0.9));
   }
 
   /** A lightning flash lights the haze over the city and the riders, gently; put back exactly after. */
@@ -2583,4 +2647,16 @@ export class View {
     fog.color.lerp(this.flashTint, flash * 0.16);
     this.hemi.intensity = 1.5 * (1 + 0.6 * flash);
   }
+}
+
+/** Whether anything from d0 to d1 comes near a stretch of the critical strip (its thinning city included). */
+function nearStrip(strips: readonly Strip[], d0: number, d1: number): boolean {
+  return strips.some((x) => d1 > x.from - THIN_IN && d0 < x.to + THIN_OUT);
+}
+
+/** The river crossings that keep clear of every stretch of the strip (`span` is each one's whole reach, its thinning city included). */
+function clearOfStrips<T>(list: readonly T[], strips: readonly Strip[], span: (c: T) => [number, number]): readonly T[] {
+  if (!strips.length || !list.length) return list;
+  const kept = list.filter((c) => !nearStrip(strips, ...span(c)));
+  return kept.length === list.length ? list : kept;
 }

@@ -1,0 +1,223 @@
+#!/usr/bin/env node
+/**
+ * Frames of the critical strip (src/render/strip.ts; rules `inStrip` in src/sim/sim.ts) in play, under the bench's
+ * deterministic harness (fixed 60 Hz clock, seeded Math.random, SwiftShader), laid out as one labelled sheet per size.
+ *
+ *   node scripts/strip-frames.cjs [--dist DIR] [--out DIR] [--only name,name] [--size desktop|phone|both] [--no-sheet]
+ *
+ * Every scene starts at 1,000,000,005 (3 · 5 · 66,666,667, about 147 m/s) with `?strip=near` (the strip 250 m on).
+ * The bikes are kept from harm (whatever is about to meet one is taken off the road) except in the wipeout. Each
+ * scene saves its frames when its own condition first holds, as <out>/<size>-<scene>-<n>.png, and the sheet
+ * <out>/strip-<size>.jpg.
+ */
+'use strict';
+const { chromium } = require('playwright');
+const fs = require('fs');
+const path = require('path');
+const { build, serve, harness } = require('./bench.cjs');
+
+const SIZES = {
+  desktop: { width: 1280, height: 720, scale: 1 },
+  phone: { width: 390, height: 844, scale: 2 },
+};
+
+/** shots: [label, test(info) => boolean], taken in order, each once its test first holds */
+const SCENES = [
+  {
+    name: 'transition', group: '1 · City to strip, along the road', query: 'strip=near',
+    shots: [
+      ['300 m before the strip: the city', (i) => i.toStart <= 330],
+      ['200 m before: the towers ahead sink into the mist', (i) => i.toStart <= 200],
+      ['100 m before: the road ahead falls away; the ribbon', (i) => i.toStart <= 100],
+      ['at the start: the ribbon is the road', (i) => i.toStart <= 0],
+      ['100 m in: the fog opens, the vortex rises', (i) => i.toStart <= -100],
+      ['in the void: the critical strip', (i) => i.toStart <= -400],
+    ],
+  },
+  {
+    name: 'poles', group: '2 · The strip in play: poles, the formation dodging', query: 'strip=near', steer: true,
+    shots: [
+      ['poles ahead in the hazard colour', (i) => i.toStart <= -500 && i.poleAhead < 80],
+      ['dodging: a lane change between poles', (i) => i.toStart <= -500 && i.moving && i.poleAhead < 60],
+      ['a pole passing beside the formation', (i) => i.toStart <= -500 && i.poleBeside],
+    ],
+  },
+  {
+    name: 'fork', group: '3 · A fork splits the strip in two', query: 'strip=near',
+    shots: [
+      ['a fork ahead', (i) => i.inStrip && i.forkAhead !== null && i.forkAhead < 220],
+      ['at the fork', (i) => i.inStrip && i.forkAhead !== null && i.forkAhead < 70],
+      ['the other branch climbing away', (i) => i.inStrip && i.sinceFork !== null && i.sinceFork > 40],
+    ],
+  },
+  {
+    name: 'ramp', group: '4 · A jump ramp in the strip', query: 'strip=near&ramp=often',
+    shots: [
+      ['a ramp ahead on the strip', (i) => i.inStrip && i.rampAhead !== null && i.rampAhead < 120],
+      ['in the air', (i) => i.inStrip && i.inAir],
+    ],
+  },
+  {
+    name: 'wipeout', group: '5 · A wipeout: back to the city', query: 'strip=near', crash: true,
+    shots: [
+      ['riding into a pole', (i) => i.crashIn !== null && i.crashIn < 0.25],
+      ['the wipeout shot: the void gives way', (i) => i.sinceCrash !== null && i.sinceCrash > 0.5],
+      ['the city back round the wreck', (i) => i.sinceCrash !== null && i.sinceCrash > 1.5],
+      ['the new 2 rides in the city', (i) => i.landed],
+    ],
+  },
+];
+const MAX_FRAMES = 60 * 40;
+
+function args() {
+  const a = process.argv.slice(2);
+  const o = { out: 'frames/critical-strip', only: null, size: 'both', sheet: true };
+  for (let i = 0; i < a.length; i++) {
+    const k = a[i];
+    const v = () => a[++i];
+    if (k === '--dist') o.dist = v();
+    else if (k === '--out') o.out = v();
+    else if (k === '--only') o.only = v().split(',');
+    else if (k === '--size') o.size = v();
+    else if (k === '--no-sheet') o.sheet = false;
+    else throw new Error(`unknown option ${k}`);
+  }
+  return o;
+}
+
+const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+
+async function sheet(browser, o, sizeName, taken) {
+  const size = SIZES[sizeName];
+  const cellW = sizeName === 'desktop' ? 420 : 210;
+  const cellH = Math.round((cellW * size.height) / size.width);
+  const groups = [];
+  for (const t of taken) {
+    let g = groups.find((x) => x.name === t.group);
+    if (!g) groups.push((g = { name: t.group, items: [] }));
+    g.items.push({ ...t, src: 'data:image/png;base64,' + fs.readFileSync(t.file).toString('base64') });
+  }
+  const cols = sizeName === 'desktop' ? 3 : 6;
+  const html = `<!doctype html><meta charset="utf-8"><style>
+    body { margin: 0; padding: 24px 28px 32px; background: #0b0814; color: #e8e2f0; font: 14px/1.35 system-ui, sans-serif; width: ${cols * (cellW + 14) + 40}px; }
+    h1 { font-size: 22px; margin: 0 0 4px; } .sub { color: #b9b0c8; margin: 0 0 14px; }
+    h2 { font-size: 16px; margin: 18px 0 8px; color: #f6d474; }
+    .row { display: flex; flex-wrap: wrap; gap: 14px; }
+    figure { margin: 0; width: ${cellW}px; } img { width: ${cellW}px; height: ${cellH}px; display: block; border-radius: 4px; }
+    figcaption { margin-top: 5px; font-size: 12.5px; color: #d8d0e4; }
+  </style>
+  <h1>Night Factor — the critical strip in play (${sizeName === 'desktop' ? 'desktop 1280×720' : 'phone 390×844, upright'})</h1>
+  <p class="sub">1,000,000,005 = 3 · 5 · 66,666,667 (about 147 m/s), <code>?strip=near</code>. Heat surface (−log|ζ|), vortex, poles. SwiftShader frames under the bench's deterministic harness.</p>
+  ${groups.map((g) => `<h2>${esc(g.name)}</h2><div class="row">${g.items.map((it) => `<figure><img src="${it.src}"><figcaption>${esc(it.label)}</figcaption></figure>`).join('')}</div>`).join('')}`;
+  const context = await browser.newContext({ viewport: { width: 800, height: 600 }, deviceScaleFactor: 1 });
+  const page = await context.newPage();
+  await page.setContent(html);
+  const file = path.join(o.out, `strip-${sizeName}.jpg`);
+  await page.screenshot({ path: file, fullPage: true, type: 'jpeg', quality: 82 });
+  await context.close();
+  console.log(file);
+}
+
+async function main() {
+  const o = args();
+  const dist = path.resolve(o.dist || build());
+  fs.mkdirSync(o.out, { recursive: true });
+  const server = await serve(dist);
+  const port = server.address().port;
+  const browser = await chromium.launch({
+    args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--disable-gpu-vsync'],
+  });
+  const sizes = o.size === 'both' ? ['desktop', 'phone'] : [o.size];
+  for (const sizeName of sizes) {
+    const size = SIZES[sizeName];
+    const taken = [];
+    for (const scene of SCENES) {
+      if (o.only && !o.only.includes(scene.name)) continue;
+      const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, deviceScaleFactor: size.scale });
+      const page = await context.newPage();
+      page.on('pageerror', (e) => console.error(`${scene.name}: ${e}`));
+      page.on('console', (m) => { if (m.type() === 'error') console.error(`${scene.name}: ${m.text()}`); });
+      await page.addInitScript(harness);
+      await page.goto(`http://127.0.0.1:${port}/index.html?seed=3&quality=3&score=1000000005&${scene.query}`);
+      await page.waitForFunction(() => !!window.__bench);
+      for (let i = 0; i < 3000; i++) {
+        const done = await page.evaluate(() => {
+          window.__bench.sync = () => {};
+          const bb = window.battlebike;
+          if (bb && bb.view && !(window.nfLoad && window.nfLoad.showing())) return true;
+          window.__bench.step(1);
+          return false;
+        });
+        if (done) break;
+        if (i < 20) await new Promise((r) => setTimeout(r, 100));
+      }
+      await page.evaluate(() => { window.__bench.frame = 0; document.getElementById('banner')?.classList.remove('show'); });
+      const client = await context.newCDPSession(page);
+      let shot = 0;
+      for (let f = 1; f <= MAX_FRAMES && shot < scene.shots.length; f++) {
+        const info = await page.evaluate(({ crash, f }) => {
+          const bb = window.battlebike;
+          const s = bb.state;
+          const w = (window.__strip ??= { crashAt: null, crashD: null, forkD: null, landed: false });
+          const lanes = s.factors.map((_, k) => s.leadX + s.facing * k);
+          if (!crash || s.dist < s.strips[0]?.from + 300) {
+            s.obstacles = s.obstacles.filter((o) => o.d - s.dist > 12 || o.d - s.dist < -3 || !lanes.some((l) => Math.abs(l - o.lane) < 1.6));
+          }
+          // In the wipeout, steer into the nearest pole ahead.
+          let target = null;
+          if (crash && s.alive && s.dist > (s.strips[0]?.from ?? Infinity) + 300) {
+            const p = s.obstacles.filter((o) => o.kind === 'pole' && o.d - s.dist > 20).sort((a, b) => a.d - b.d)[0];
+            if (p) target = p.lane > s.lead ? 'ArrowRight' : p.lane < s.lead ? 'ArrowLeft' : null;
+          }
+          const evs = window.__bench.step(1) || [];
+          const strip = s.strips[0];
+          if (!s.alive && w.crashAt === null) { w.crashAt = s.time; w.crashD = s.dist; }
+          if (w.crashAt !== null && s.alive && s.leap === 0 && s.respawns > 0) w.landed = true;
+          if (s.fork) w.forkD = s.fork.d;
+          const poles = s.obstacles.filter((o) => o.kind === 'pole');
+          const ahead = poles.filter((o) => o.d > s.dist).map((o) => o.d - s.dist);
+          const ramp = s.ramps.find((r) => r.d > s.dist);
+          return {
+            toStart: strip ? strip.from - s.dist : Infinity,
+            inStrip: !!strip && s.dist >= strip.from + 100 && s.dist < strip.to,
+            poleAhead: ahead.length ? Math.min(...ahead) : Infinity,
+            poleBeside: poles.some((o) => Math.abs(o.d - s.dist) < 6 && !lanes.some((l) => Math.abs(l - o.lane) < 0.6)),
+            moving: Math.abs(s.lead - s.leadX) > 0.2,
+            forkAhead: s.fork ? s.fork.d - s.dist : null,
+            sinceFork: !s.fork && w.forkD !== null ? s.dist - w.forkD : null,
+            rampAhead: ramp ? ramp.d - s.dist : null,
+            inAir: s.factors.some((b) => b.air > 0.3) && s.leap === 0,
+            crashIn: crash && s.alive ? (ahead.length ? Math.min(...ahead) / s.speed : null) : null,
+            sinceCrash: w.crashAt !== null ? s.time - w.crashAt : null,
+            landed: w.landed,
+            target,
+            score: s.score, speed: s.speed, f,
+          };
+        }, { crash: !!scene.crash, f });
+        if (f % 100 === 0) console.log(scene.name, f, JSON.stringify({ toStart: Math.round(info.toStart), poleAhead: Math.round(info.poleAhead), score: info.score }));
+        if (scene.steer && f % 45 === 0) await page.keyboard.press(f % 90 ? 'ArrowLeft' : 'ArrowRight');
+        if (info.target && f % 8 === 0) await page.keyboard.press(info.target);
+        const [label, test] = scene.shots[shot];
+        if (test(info)) {
+          await page.evaluate(() => document.getElementById('banner')?.classList.remove('show'));
+          const png = await client.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: size.width, height: size.height, scale: size.scale } });
+          const file = path.join(o.out, `${sizeName}-${scene.name}-${shot + 1}.png`);
+          fs.writeFileSync(file, Buffer.from(png.data, 'base64'));
+          taken.push({ file, label, group: scene.group });
+          console.log(file, JSON.stringify({ f, score: info.score, speed: +info.speed.toFixed(1) }));
+          shot++;
+        }
+      }
+      if (shot < scene.shots.length) console.error(`${sizeName} ${scene.name}: only ${shot} of ${scene.shots.length} shots (next: ${scene.shots[shot][0]})`);
+      await context.close();
+    }
+    if (o.sheet && taken.length) await sheet(browser, o, sizeName, taken);
+  }
+  await browser.close();
+  server.close();
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

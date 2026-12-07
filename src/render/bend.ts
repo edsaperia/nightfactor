@@ -168,6 +168,71 @@ export function markFarMist(m: THREE.Material): void {
   m.needsUpdate = true;
 }
 
+/**
+ * The critical strip's void (src/render/strip.ts). Whatever is marked with `sinkIntoVoid` (the whole world: towers,
+ * road, barriers, lamps, ground) sinks and dissolves where the road is the critical strip: by each vertex's
+ * distance along the road (metres ahead of the bikes, from the camera's world matrix), it is gone over `thinIn`
+ * metres before the strip's start (`voidZone.value.x` ahead) and back over `thinOut` after its end (`.y`); `.z` and
+ * `.w` are those two lengths. `voidFade` (0 to 1) scales it all (a wipeout's return to the city). Off: voidFade 0.
+ */
+export const voidZone = { value: new THREE.Vector4(1e9, 1e9, 320, 260) };
+export const voidFade = { value: 0 };
+export const voidCam = { value: new THREE.Matrix4() };
+/** how far a thing sinks, metres, where it is wholly in the void */
+const VOID_SINK = 80;
+
+const VOID_VERT_DECL = `uniform vec4 uVoidZone;\nuniform float uVoidFade;\nuniform mat4 uVoidCam;\nvarying float vVoidK;\n`;
+const VOID_VERT = `
+  if (uVoidFade > 0.0) {
+    float voidAhead = -(uVoidCam * mvPosition).z;
+    vVoidK = uVoidFade * smoothstep(uVoidZone.x - uVoidZone.z, uVoidZone.x, voidAhead) * (1.0 - smoothstep(uVoidZone.y, uVoidZone.y + uVoidZone.w, voidAhead));
+    mvPosition.xyz -= (viewMatrix * vec4(0.0, vVoidK * vVoidK * ${VOID_SINK.toFixed(1)}, 0.0, 0.0)).xyz;
+  } else vVoidK = 0.0;
+`;
+const VOID_FRAG_DECL = `varying float vVoidK;\n`;
+const VOID_STIPPLE = `
+  if (vVoidK > 0.0) {
+    float voidDither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    if (vVoidK >= 0.999 || vVoidK > voidDither) discard;
+  }
+`;
+const voidSoft = (additive: boolean): string => `
+  if (vVoidK > 0.0) gl_FragColor${additive ? '.rgb' : '.a'} *= 1.0 - vVoidK;
+`;
+
+function applyVoid(shader: Shader, m: THREE.Material): void {
+  const frag = shader.fragmentShader;
+  const line = 'gl_Position = projectionMatrix * mvPosition;';
+  if (!frag || !shader.vertexShader.includes(line) || shader.vertexShader.includes('vVoidK')) return;
+  const soft = softFade(m);
+  // A material of its own (a screen on a tower) has neither: it is dissolved at the start of its fragment shader instead.
+  const own = !frag.includes('#include <colorspace_fragment>') && !frag.includes('#include <clipping_planes_fragment>');
+  const at = own ? 'void main() {' : soft ? '#include <colorspace_fragment>' : '#include <clipping_planes_fragment>';
+  if (!frag.includes(at)) return;
+  // Before the bend: the distance ahead is the straight road's.
+  shader.vertexShader = VOID_VERT_DECL + shader.vertexShader.replace(/\n\s*\{\s*\n\s*float bendDepth|gl_Position = projectionMatrix \* mvPosition;/, (hit) => `${VOID_VERT}${hit}`);
+  shader.fragmentShader = VOID_FRAG_DECL + frag.replace(at, `${at}${soft && !own ? voidSoft(m.blending === THREE.AdditiveBlending) : VOID_STIPPLE}`);
+  Object.assign(shader.uniforms, { uVoidZone: voidZone, uVoidFade: voidFade, uVoidCam: voidCam });
+}
+
+/** Mark every material under `root` to sink into the critical strip's void. Marking twice does nothing. */
+export function sinkIntoVoid(root: THREE.Object3D): void {
+  root.traverse((o) => {
+    const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+    if (!m) return;
+    for (const x of Array.isArray(m) ? m : [m]) {
+      if (x.userData.voidSink) continue;
+      x.userData.voidSink = true;
+      // Keep whatever told its programs apart before (a material's own key, or the near fade's), told apart from the unmarked.
+      const own = x.customProgramCacheKey === THREE.Material.prototype.customProgramCacheKey ? nearCacheKey : x.customProgramCacheKey;
+      x.customProgramCacheKey = function (this: THREE.Material) {
+        return `${own.call(this)}|void`;
+      };
+      x.needsUpdate = true;
+    }
+  });
+}
+
 /** How many times the near fade's distances a marked material fades over (1 unless marked with a longer reach). */
 const nearReach = (m: THREE.Material): number => (typeof m.userData.nearFade === 'number' ? m.userData.nearFade : 1);
 
@@ -201,6 +266,7 @@ export function applyBend(shader: Shader, material?: THREE.Material): void {
   }
   if (material?.userData.nearFade) applyNearFade(shader, material);
   if (material?.userData.farMist) applyFarMist(shader, material);
+  if (material?.userData.voidSink) applyVoid(shader, material);
   const frag = shader.fragmentShader;
   if (frag && frag.includes('#include <colorspace_fragment>') && !frag.includes('isnan(gl_FragColor)')) {
     shader.fragmentShader = frag.replace('#include <colorspace_fragment>', `#include <colorspace_fragment>${SANITISE}`);

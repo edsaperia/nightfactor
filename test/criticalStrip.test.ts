@@ -167,7 +167,7 @@ describe('in the strip', () => {
   it('leaves every row a way through as wide as the formation, on each road and each branch', () => {
     let forkRows = 0;
     for (const seed of [1, 2, 3, 4, 5]) {
-      const { s, seen } = placed(seed);
+      const { seen } = placed(seed);
       const rows = new Map<string, { road: RoadSegment; lanes: Set<number>; width: number }>();
       for (const x of seen) {
         if (!x.strip || x.road.right < x.road.left) continue;

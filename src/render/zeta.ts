@@ -168,6 +168,42 @@ export function zetaRow(t: number, out: Float32Array | Float64Array): void {
   }
 }
 
+/**
+ * One row of ζ itself (not the height) at height t: `re.length` values evenly from σ = s0 to s1, by
+ * the same Euler–Maclaurin sum and carried products as zetaRow, so as accurate (about 1e-8 of |ζ|).
+ * For the critical strip's surface (src/render/strip.ts).
+ */
+export function zetaRowComplex(t: number, s0: number, s1: number, re: Float32Array | Float64Array, im: Float32Array | Float64Array): void {
+  const cols = re.length;
+  const ds = cols > 1 ? (s1 - s0) / (cols - 1) : 0;
+  const N = termsAt(t);
+  ensureTerms(N);
+  for (let n = 1; n <= N; n++) {
+    const mag = Math.exp(-s0 * LOGN[n]);
+    const ph = -t * LOGN[n];
+    curR[n] = mag * Math.cos(ph);
+    curI[n] = mag * Math.sin(ph);
+    step[n] = Math.exp(-ds * LOGN[n]);
+  }
+  for (let j = 0; j < cols; j++) {
+    let a = 0;
+    let b = 0;
+    for (let n = 1; n < N; n++) {
+      a += curR[n];
+      b += curI[n];
+      curR[n] *= step[n];
+      curI[n] *= step[n];
+    }
+    z2[0] = a;
+    z2[1] = b;
+    tail(N, s0 + ds * j, t, curR[N], curI[N], z2);
+    curR[N] *= step[N];
+    curI[N] *= step[N];
+    re[j] = z2[0];
+    im[j] = z2[1];
+  }
+}
+
 // --- Scrolling: t from the distance ridden ------------------------------------
 
 /** where the range starts at the start of a run: just below the first zero (14.13), so it marches in */

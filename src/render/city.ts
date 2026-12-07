@@ -457,7 +457,7 @@ class Layer {
     const uniforms = this.uniforms;
     const own = { tCells: { value: cells ?? null }, uHasCells: { value: cells ? 1 : 0 }, uMistLag: { value: lightsLag ? 1 : 0 } };
     mat.onBeforeCompile = (shader) => {
-      applyBend(shader as never);
+      applyBend(shader as never, mat);
       Object.assign(shader.uniforms, uniforms, cityPalette, own, skyLight);
       shader.vertexShader = shader.vertexShader
         .replace(
