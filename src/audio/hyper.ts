@@ -26,7 +26,7 @@
  */
 import type { Kit } from './dnb';
 import { type Chord, hz, type Mode, MODE_SECTIONS, modeExtensions, modeScale, SCALE } from './harmony';
-import { type BarPlan, type HyperStyle, type MusicMix, stepTime } from './tempo';
+import { type BarPlan, type HyperStyle, type MusicMix, type SeqMix, stepTime } from './tempo';
 
 export interface HyperKit extends Omit<Kit, 'lead'> {
   /** a second, long echo with a filter in its loop, for the dub stabs */
@@ -35,6 +35,8 @@ export interface HyperKit extends Omit<Kit, 'lead'> {
   subLevel: () => number;
   /** the bass tone's brightness (it scales the sequencer bass's filter) */
   bright: () => number;
+  /** the Sequencer's own mix and controls */
+  seq: () => SeqMix;
 }
 
 export const HYPER_STYLE_NOTES: Record<HyperStyle, string> = {
@@ -166,12 +168,13 @@ export class HyperGear {
       case 'sequencer': {
         // Berlin school: the sequencer bass in sixteenths, a high arpeggio answering it, choir swells,
         // and only a soft kick on each beat to carry the pulse.
-        for (const s of [0, 4, 8, 12]) this.kick(at(s), 0.45);
-        if (bar % 4 === 3) this.hat(at(14), 0.3, true, 7500);
-        this.seqBass(chord, p, bar);
-        if (bar % 2 === 1 || bar % 16 >= 8) this.arp(chord, p, bar, 3, 0.035);
-        if (bar % 4 === 0) this.choir(chord, at(0), len * 4, 0.05);
-        this.rollingSub(chord, p, [[0, 16, 0]], 0.16, false);
+        const q = this.k.seq();
+        for (const s of [0, 4, 8, 12]) this.kick(at(s), 0.45 * q.kick);
+        if (bar % 4 === 3) this.hat(at(14), 0.3 * q.hat, true, 7500);
+        this.seqBass(chord, p, bar, q);
+        if (q.arpAlways >= 0.5 || bar % 2 === 1 || bar % 16 >= 8) this.arp(chord, p, bar, Math.round(q.arpRate), 0.035 * q.arp, 48 + 12 * q.arpOctave, 1 * q.echo);
+        if (bar % 4 === 0) this.choir(chord, at(0), len * 4, 0.05 * q.choir, q.choirSwell, q.choirSpace);
+        this.rollingSub(chord, p, [[0, 16, 0]], 0.16 * q.sub, false);
         break;
       }
       case 'cinematic': {
@@ -561,8 +564,8 @@ export class HyperGear {
    * root, octave, fifth, third and seventh, each struck and decaying, through a resonant low-pass whose
    * opening drifts slowly over sixteen bars (Ed's bass brightness scales it).
    */
-  private seqBass(chord: Chord, p: BarPlan, bar: number): void {
-    const l = 0.16 * this.m.bass;
+  private seqBass(chord: Chord, p: BarPlan, bar: number, q: SeqMix): void {
+    const l = 0.16 * this.m.bass * q.bass;
     if (l <= 0) return;
     const ctx = this.k.ctx;
     const { seventh } = modeExtensions(chord, this.mode);
@@ -575,13 +578,13 @@ export class HyperGear {
     const t1 = p.end;
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.Q.value = 7;
+    lp.Q.value = q.resonance;
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, t0);
     lp.connect(gain);
     gain.connect(this.k.pumped);
     const send = ctx.createGain();
-    send.gain.value = 0.25;
+    send.gain.value = 0.25 * q.echo;
     gain.connect(send);
     send.connect(this.k.delay);
     const oscs: [OscillatorType, number][] = [['sawtooth', 0], ['square', -7]];
@@ -593,16 +596,16 @@ export class HyperGear {
       return o;
     });
     this.k.made(2);
-    const base = (260 + 900 * (0.5 - 0.5 * Math.cos((bar / 16) * Math.PI * 2))) * this.k.bright();
+    const base = (260 + 900 * q.sweep * (0.5 - 0.5 * Math.cos((bar / 16) * Math.PI * 2))) * this.k.bright() * q.cutoff;
     for (let s = 0; s < 16; s++) {
       const t = stepTime(p, s);
       const step = stepTime(p, s + 1) - t;
-      const fr = hz(chord.root + 12 + seq[s]);
+      const fr = hz(chord.root + 12 + 12 * q.octave + seq[s]);
       for (const o of nodes) o.frequency.setValueAtTime(fr, t);
       gain.gain.setValueAtTime(0.0001, t);
       gain.gain.linearRampToValueAtTime(l, t + 0.004);
-      gain.gain.exponentialRampToValueAtTime(l * 0.12, t + step * 0.92);
-      lp.frequency.setValueAtTime(base * 3, t);
+      gain.gain.exponentialRampToValueAtTime(l * 0.12, t + step * q.decay);
+      lp.frequency.setValueAtTime(Math.min(18000, base * (1 + 2 * q.envelope)), t);
       lp.frequency.exponentialRampToValueAtTime(base, t + step * 0.8);
     }
     gain.gain.setValueAtTime(0.0001, t1);
@@ -613,7 +616,7 @@ export class HyperGear {
   }
 
   /** A high arpeggio: one oscillator, a note every `every` sixteenths up and down the chord, into the echo. */
-  private arp(chord: Chord, p: BarPlan, bar: number, every: number, level: number): void {
+  private arp(chord: Chord, p: BarPlan, bar: number, every: number, level: number, octave = 48, echo = 1): void {
     const l = level * this.m.lead;
     if (l <= 0) return;
     const ctx = this.k.ctx;
@@ -633,11 +636,14 @@ export class HyperGear {
     sq.connect(sqLevel);
     sqLevel.connect(gain);
     gain.connect(this.k.pumped);
-    gain.connect(this.k.delay);
+    const send = ctx.createGain();
+    send.gain.value = echo;
+    gain.connect(send);
+    send.connect(this.k.delay);
     let i = 0;
     for (let s = 0; s < 16; s += every) {
       const t = stepTime(p, s);
-      const fr = hz(chord.root + 48 + order[i++ % order.length]);
+      const fr = hz(chord.root + octave + order[i++ % order.length]);
       osc.frequency.setValueAtTime(fr, t);
       sq.frequency.setValueAtTime(fr, t);
       gain.gain.setValueAtTime(0.0001, t);
@@ -652,18 +658,18 @@ export class HyperGear {
   }
 
   /** A choir: saws through two vowel-like band-passes ("ah"), slow to swell, with a gentle vibrato. */
-  private choir(chord: Chord, t: number, length: number, level: number): void {
+  private choir(chord: Chord, t: number, length: number, level: number, swell = 2, space = 1): void {
     const l = level * this.m.chords;
     if (l <= 0) return;
     const ctx = this.k.ctx;
     const out = ctx.createGain();
     out.gain.setValueAtTime(0.0001, t);
-    out.gain.linearRampToValueAtTime(l, t + 2);
+    out.gain.linearRampToValueAtTime(l, t + swell);
     out.gain.setValueAtTime(l, t + length - 0.5);
     out.gain.linearRampToValueAtTime(0.0001, t + length + 1.5);
     out.connect(this.k.pumped);
     const send = ctx.createGain();
-    send.gain.value = 1.6;
+    send.gain.value = 1.6 * space * space;
     out.connect(send);
     send.connect(this.k.reverb);
     const mix = ctx.createGain();

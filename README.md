@@ -168,6 +168,9 @@ src/audio/     Sound, driven by the same events.
 src/hud.ts     The score (the peak), banners, the best score on the title card, the pause screen's logo, score and debug line; sizes, places and glows the dial.
 src/dial.ts    The dial: ticks counting the number you are on, and the number in segment digits.
 src/main.ts    Wires it together.
+src/seqMix.ts, seqmix.html  The sequencer mixer: hyperspace's Sequencer playing non-stop, a level for each of its parts
+               and controls for its bass, arpeggio and choir, with Copy settings (`seq` in the music settings).
+               Not part of the site: `npm run build:mixer` makes one file in dist-mixer/ (Ed, 2026-12-07).
 src/musicLab.ts, music.html  The music lab: a fader for the number, the tempo curves to drag, the switch, the styles,
                a level for each part (drums, bass, chords and pads, lead, riser and hits), the bass's tone, and a settings export, on the game's own engine. Not part of the site: `npm run build:lab` makes
                one self-contained file in dist-lab/, opened in the coordinator's session (Ed, 2026-12-06).

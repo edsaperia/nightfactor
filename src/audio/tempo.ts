@@ -127,6 +127,35 @@ export const BASS_TONE_RANGES: Record<keyof BassTone, [number, number, number, s
 };
 export const defaultBassTone = (): BassTone => ({ bright: 1, resonance: 9, drive: 5, sub: 1, width: 16 });
 
+/**
+ * The Sequencer's own mix and controls (Ed, 2026-12-07: "I want to mix the sequencer music"), for the
+ * sequencer mixer page. Each entry: [min, max, step, label, group, as made].
+ */
+export const SEQ_CONTROLS = {
+  kick: [0, 2, 0.05, 'Kick', 'Levels', 1],
+  hat: [0, 2, 0.05, 'Open hat', 'Levels', 1],
+  bass: [0, 2, 0.05, 'Sequencer bass', 'Levels', 1],
+  arp: [0, 2, 0.05, 'Arpeggio', 'Levels', 1],
+  choir: [0, 2, 0.05, 'Choir', 'Levels', 1],
+  sub: [0, 2, 0.05, 'Sub', 'Levels', 1],
+  echo: [0, 2, 0.05, 'Echo', 'Levels', 1],
+  cutoff: [0.25, 4, 0.05, 'Filter', 'Sequencer bass', 1],
+  resonance: [1, 20, 0.5, 'Resonance', 'Sequencer bass', 7],
+  sweep: [0, 2, 0.05, 'Filter sweep', 'Sequencer bass', 1],
+  envelope: [0, 2, 0.05, 'Filter snap', 'Sequencer bass', 1],
+  decay: [0.15, 1, 0.05, 'Note length', 'Sequencer bass', 0.92],
+  octave: [-1, 1, 1, 'Octave', 'Sequencer bass', 0],
+  arpRate: [2, 4, 1, 'Rate', 'Arpeggio', 3],
+  arpOctave: [-1, 1, 1, 'Octave', 'Arpeggio', 0],
+  arpAlways: [0, 1, 1, 'Every bar', 'Arpeggio', 0],
+  choirSwell: [0.3, 4, 0.1, 'Swell (seconds)', 'Choir', 2],
+  choirSpace: [0, 2, 0.05, 'Reverb', 'Choir', 1],
+} as const;
+export type SeqKey = keyof typeof SEQ_CONTROLS;
+export type SeqMix = Record<SeqKey, number>;
+export const SEQ_KEYS = Object.keys(SEQ_CONTROLS) as SeqKey[];
+export const defaultSeqMix = (): SeqMix => Object.fromEntries(SEQ_KEYS.map((k) => [k, SEQ_CONTROLS[k][5]])) as SeqMix;
+
 export interface MusicSettings {
   /** the synthwave gear's tempo curve */
   synth: TempoPoint[];
@@ -155,6 +184,8 @@ export interface MusicSettings {
   /** each part's level (Ed, 2026-12-06) */
   mix: MusicMix;
   bassTone: BassTone;
+  /** the Sequencer's own mix and controls; the defaults are the Sequencer as made */
+  seq: SeqMix;
   /** the tempo glide: most the tempo moves in one beat, beats a minute (not at a drop, which lands on the new tempo) */
   bpmStep: number;
 }
@@ -190,6 +221,7 @@ export function defaultMusicSettings(): MusicSettings {
     // Ed's mix and bass tone from the lab (2026-12-06, third paste); "Bass as made" in the lab is defaultBassTone().
     mix: { drums: 1, bass: 0.7, chords: 1, lead: 0.8, fx: 1 },
     bassTone: { bright: 0.8, resonance: 6, drive: 4, sub: 1.25, width: 20 },
+    seq: defaultSeqMix(),
   };
 }
 
@@ -250,6 +282,12 @@ export function parseMusicSettings(text: string | null | undefined): MusicSettin
         return [k, num((o.bassTone as Record<string, unknown> | undefined)?.[k], lo, hi, d.bassTone[k])];
       }),
     ) as unknown as BassTone,
+    seq: Object.fromEntries(
+      SEQ_KEYS.map((k) => {
+        const [lo, hi] = SEQ_CONTROLS[k];
+        return [k, num((o.seq as Record<string, unknown> | undefined)?.[k], lo, hi, d.seq[k])];
+      }),
+    ) as unknown as SeqMix,
   };
 }
 

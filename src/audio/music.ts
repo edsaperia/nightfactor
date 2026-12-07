@@ -301,6 +301,7 @@ export class Music {
       mix: () => this.settings.mix,
       subLevel: () => this.settings.bassTone.sub,
       bright: () => this.settings.bassTone.bright,
+      seq: () => this.settings.seq,
       made: (k) => (this.cost.sources += k),
       bass: (chord, notes, slide) => this.bass(chord, slide, notes, hyperDrive, this.hyperPumped),
     });

@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "build:single": "vite build --mode single",
     "build:lab": "vite build --mode lab",
+    "build:mixer": "vite build --mode mixer",
     "preview": "vite preview --host",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
