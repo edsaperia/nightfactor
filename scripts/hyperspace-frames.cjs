@@ -80,7 +80,7 @@ const SCENES = [
     shots: [
       // always bowed (Ed, 2026-12-07): a deep U and a deep ^ at the bikes, well inside hyperspace
       ['a U', (i) => i.toStart < -400 && i.bow > 0.032],
-      ['a ^', (i) => i.toStart < -400 && i.bow < -0.032],
+      ['a ^', (i) => i.toStart < -400 && i.bow < -0.016],
     ],
   },
   {
