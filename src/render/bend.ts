@@ -237,9 +237,11 @@ export function sinkIntoVoid(root: THREE.Object3D): void {
  * Hyperspace's twist (Ed, 2026-12-07: "the strip should twist and ripple and barrel-roll, with you staying in your
  * lane and not falling off"; drawing only). Every vertex of everything (but the far scenery, marked `noTwist`: the sky,
  * the zeta range, the vortex, the stars) is turned about the road's centre line by the angle the strip has at its
- * distance ahead, and moved by the strip's ripple there, from a table the strip fills each frame (hyperspace.ts): one entry
- * every TWIST_STEP metres from TWIST_FROM ahead, (angle, height of the road's centre line, ripple across, ripple up).
- * So whatever is on the strip stays on it, in its lane, at any angle. `twistOn` 0: nothing is done.
+ * distance ahead, and carried where the strip goes there, all relative to the camera: the camera itself never moves (so
+ * nothing near it is culled by where it would be untwisted), and the far scenery is turned the other way instead. The
+ * table is filled each frame (View.twistCamera, from the strip's shape in hyperspace.ts): one entry every TWIST_STEP metres
+ * from TWIST_FROM ahead, (angle, height of the road's centre line there, where that point of the centre line goes, across
+ * and up). So whatever is on the strip stays on it, in its lane, at any angle. `twistOn` 0: nothing is done.
  */
 export const TWIST_SAMPLES = 48;
 export const TWIST_STEP = 25;
@@ -257,10 +259,9 @@ const TWIST = `
     float twF = clamp((-twW.z - (${TWIST_FROM.toFixed(1)})) / ${TWIST_STEP.toFixed(1)}, 0.0, ${(TWIST_SAMPLES - 1.001).toFixed(3)});
     int twI = int(twF);
     vec4 twA = mix(uTwist[twI], uTwist[twI + 1], twF - float(twI));
-    vec2 twC = vec2(uTwistAxisX, twA.y);
-    vec2 twQ = twW.xy - twC;
+    vec2 twQ = twW.xy - vec2(uTwistAxisX, twA.y);
     float twCos = cos(twA.x), twSin = sin(twA.x);
-    twW.xy = twC + vec2(twCos * twQ.x - twSin * twQ.y, twSin * twQ.x + twCos * twQ.y) + twA.zw;
+    twW.xy = twA.zw + vec2(twCos * twQ.x - twSin * twQ.y, twSin * twQ.x + twCos * twQ.y);
     mvPosition = viewMatrix * twW;
   }
 `;
@@ -270,6 +271,21 @@ function applyTwist(shader: Shader): void {
   // Before the bend (and the void's sink), on the straight road.
   shader.vertexShader = TWIST_DECL + shader.vertexShader.replace(/\n\s*\{\s*\n\s*float bendDepth|gl_Position = projectionMatrix \* mvPosition;/, (hit) => `${TWIST}${hit}`);
   Object.assign(shader.uniforms, { uTwist: twistTable, uTwistOn: twistOn, uTwistAxisX: twistAxisX, uTwistCam: twistCam });
+}
+
+/**
+ * Leave a material out of hyperspace's twist (the far scenery: the sky, the zeta range, the vortex, the stars). Its
+ * program is told apart from the twisted ones, or three.js would share one compiled program between it and, say, a
+ * bike's material of the same kind, and the bike would be left untwisted.
+ */
+export function keepUntwisted(m: THREE.Material): void {
+  if (m.userData.noTwist) return;
+  m.userData.noTwist = true;
+  const own = m.customProgramCacheKey;
+  m.customProgramCacheKey = function (this: THREE.Material) {
+    return `${own.call(this)}|noTwist`;
+  };
+  m.needsUpdate = true;
 }
 
 /** How many times the near fade's distances a marked material fades over (1 unless marked with a longer reach). */

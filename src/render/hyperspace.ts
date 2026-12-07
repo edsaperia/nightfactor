@@ -22,7 +22,7 @@
  */
 import * as THREE from 'three';
 import type { AuxRoad, RoadSegment, Stretch } from '../sim/sim';
-import { bend, BEND_START, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP, twistTable } from './bend';
+import { bend, BEND_START, keepUntwisted, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP } from './bend';
 import { live, primeColor } from './colors';
 import { gramBetween, zerosBetween } from './stripMath';
 import { zeta, zetaRowComplex } from './zeta';
@@ -479,12 +479,13 @@ export class Hyperspace {
       blending: THREE.AdditiveBlending,
       uniforms: { uTurn: { value: 0 }, uCount: { value: 1500 }, uRadius: { value: 1500 }, uWidth: { value: 5 }, uStreak: { value: 0.2 }, uOpacity: { value: 0 }, uA: c(), uHot: c() },
     });
-    this.vortexMat.userData.noTwist = true;
+    keepUntwisted(this.vortexMat);
     this.vortex = new THREE.Mesh(vgeo, this.vortexMat);
     this.vortex.frustumCulled = false;
     this.vortex.renderOrder = 2;
     this.vortex.name = 'vortex';
-    this.group.add(this.vortex);
+    this.far.add(this.vortex);
+    this.group.add(this.far);
 
     const sp = new Float32Array(2500 * 3);
     let seed = 7;
@@ -496,10 +497,10 @@ export class Hyperspace {
     const sgeo = new THREE.BufferGeometry();
     sgeo.setAttribute('position', new THREE.BufferAttribute(sp, 3));
     this.stars = new THREE.Points(sgeo, new THREE.PointsMaterial({ size: 1.6, sizeAttenuation: false, color: 0xbfc6ff, transparent: true, opacity: 0, fog: false, depthWrite: false }));
-    (this.stars.material as THREE.Material).userData.noTwist = true;
+    keepUntwisted(this.stars.material as THREE.Material);
     this.stars.frustumCulled = false;
     this.stars.name = 'stars';
-    this.group.add(this.stars);
+    this.far.add(this.stars);
     this.group.visible = false;
   }
 
@@ -763,7 +764,7 @@ export class Hyperspace {
       const rx = env * (24 * Math.sin(s0 / 520 + 1) + 7 * Math.sin(s0 / 170) + 0.7 * Math.sin(s0 / 95 + 1.3));
       const ry = env * updown * (14 * Math.sin(s0 / 430) + 4 * Math.sin(s0 / 120 + 0.5) + 1.2 * Math.sin(s0 / 48));
       any ||= Math.abs(angle) > 1e-4 || Math.abs(rx) > 1e-3 || Math.abs(ry) > 1e-3;
-      twistTable.value[i].set(angle, p.lift(d), rx, ry);
+      this.shapeTable[i].set(angle, p.lift(d), rx, ry);
     }
     this.twisting = any;
   }
@@ -772,9 +773,13 @@ export class Hyperspace {
   twistAt(ahead: number): THREE.Vector4 {
     const f = Math.max(0, Math.min(TWIST_SAMPLES - 1.001, (ahead - TWIST_FROM) / TWIST_STEP));
     const i = Math.floor(f);
-    return this.twistOut.copy(twistTable.value[i]).lerp(twistTable.value[i + 1], f - i);
+    return this.twistOut.copy(this.shapeTable[i]).lerp(this.shapeTable[i + 1], f - i);
   }
   private readonly twistOut = new THREE.Vector4();
+  /** the strip's shape, every TWIST_STEP metres from TWIST_FROM ahead: (angle, its centre line's height, across, up) */
+  readonly shapeTable = Array.from({ length: TWIST_SAMPLES }, () => new THREE.Vector4());
+  /** the far scenery (the vortex and the stars), turned against the camera's roll in the twist */
+  readonly far = new THREE.Group();
 
   /**
    * Place the vortex on the horizon: 1,150 m on, its centre where the road heads, moved by ζ(½ + it) at the horizon's t

@@ -22,7 +22,7 @@ import { rampColor, Ramps, RAMP_HEIGHT } from './ramps';
 import { chooseTrick, isLoneJump, JUMP, jumpArc, landingBounce, trickFrame, trickPivot, type Trick, type TrickFrame, type TrickKind } from './jumpMotion';
 import { Walls } from './walls';
 import { RunUps } from './runup';
-import { bend, BEND_START, installBend, nearFade, sinkIntoVoid, twistAxisX, twistCam, twistOn, updateBend, voidCam, voidFade, voidZone } from './bend';
+import { bend, BEND_START, installBend, keepUntwisted, nearFade, sinkIntoVoid, twistAxisX, twistCam, twistOn, twistTable, updateBend, voidCam, voidFade, voidZone } from './bend';
 import { Hyperspace, THIN_IN, THIN_OUT } from './hyperspace';
 import { makeLabel } from './labels';
 import { Trail } from './trail';
@@ -714,7 +714,7 @@ export class View {
     // The twist reads the camera's own world matrix (by reference: never a frame behind); the far scenery is not twisted.
     twistCam.value = this.camera.matrixWorld;
     voidCam.value = this.camera.matrixWorld;
-    for (const m of [this.sky.mesh.material, this.zeta.mesh.material].flat()) (m as THREE.Material).userData.noTwist = true;
+    for (const m of [this.sky.mesh.material, this.zeta.mesh.material].flat()) keepUntwisted(m as THREE.Material);
     // Names, for the perf overlay's notes (what a newly compiled shader is for).
     this.obstacles.group.name = 'obstacles';
     this.walls.group.name = 'walls';
@@ -2649,45 +2649,47 @@ export class View {
     if (this.scene.background instanceof THREE.Color) this.scene.background.copy(live.night.color).lerp(this.spaceTint, ss(k, 0.1, 0.9));
   }
 
-  private readonly camSaved = { pos: new THREE.Vector3(), quat: new THREE.Quaternion() };
   private camRoll = 0;
-  private readonly zAxis = new THREE.Vector3(0, 0, 1);
 
   /**
    * The camera rolls with the critical strip's twist (hyperspace.ts `shape`), so the road and the bikes stay mostly upright
-   * on screen while the void, the stars and the vortex wheel round and up and down is lost: it is carried about the
-   * strip's centre line as the strip is at the camera's own distance, and rolled as the strip is at the bikes, lagging a
-   * touch (0.07 s, never more than 0.12 rad), so the near strip stays level with the bottom of the screen. Only for the drawing: put back straight after, so the camera rig is untouched.
+   * on screen while the void, the stars and the vortex wheel round and up and down is lost: in effect it is carried about
+   * the strip's centre line as the strip is at the camera's own distance, and rolled as the strip is at the bikes, lagging
+   * a touch (0.07 s, never more than 0.12 rad), so the near strip stays level with the bottom of the screen. The camera
+   * itself never moves: the twist table is made relative to it (so nothing near it is culled by where it would be
+   * untwisted, and the camera rig is untouched), and the far scenery is turned against the roll instead.
    */
   private twistCamera(dt: number): boolean {
     const strip = this.hyperspace;
     twistOn.value = strip.twisting && strip.group.visible ? 1 : 0;
     if (!twistOn.value) {
       this.camRoll = 0;
+      strip.far.rotation.z = 0;
       return false;
     }
-    twistAxisX.value = this.laneToX(this.roadCentre);
+    const axisX = (twistAxisX.value = this.laneToX(this.roadCentre));
     const cam = this.camera;
-    this.camSaved.pos.copy(cam.position);
-    this.camSaved.quat.copy(cam.quaternion);
-    // Carried as the strip is where the camera is; rolled as the strip is at the bikes, a touch late.
-    const a = strip.twistAt(-cam.position.z);
+    // The camera rolls as the strip is at the bikes, a touch late; it is carried as the strip is where the camera is.
     const atBikes = strip.twistAt(0).x;
     const k = 1 - Math.exp(-dt / 0.07);
     this.camRoll += (atBikes - this.camRoll) * k;
     this.camRoll = atBikes + THREE.MathUtils.clamp(this.camRoll - atBikes, -0.12, 0.12);
-    const c = Math.cos(a.x), s = Math.sin(a.x);
-    const qx = cam.position.x - twistAxisX.value, qy = cam.position.y - a.y;
-    cam.position.set(twistAxisX.value + c * qx - s * qy + a.z, a.y + s * qx + c * qy + a.w, cam.position.z);
-    cam.rotateOnWorldAxis(this.zAxis, this.camRoll);
-    cam.updateMatrixWorld();
+    const c = strip.twistAt(-cam.position.z);
+    const cy = c.y, rx = c.z, ry = c.w;
+    // Everything relative to the camera: o = C_cam + R(-roll)(C(d) - C_cam + r(d) - r_cam); the shader adds R(angle - roll)(p - C(d)).
+    const cr = Math.cos(-this.camRoll), sr = Math.sin(-this.camRoll);
+    for (let i = 0; i < strip.shapeTable.length; i++) {
+      const a = strip.shapeTable[i];
+      const vx = a.z - rx;
+      const vy = a.y - cy + a.w - ry;
+      twistTable.value[i].set(a.x - this.camRoll, a.y, axisX + cr * vx - sr * vy, cy + sr * vx + cr * vy);
+    }
+    // The void wheels round instead: the vortex and the stars turned against the roll.
+    strip.far.rotation.z = -this.camRoll;
     return true;
   }
 
   private untwistCamera(): void {
-    this.camera.position.copy(this.camSaved.pos);
-    this.camera.quaternion.copy(this.camSaved.quat);
-    this.camera.updateMatrixWorld();
     // Nothing drawn after this frame (the pause screen's riders, a reflection) is twisted.
     twistOn.value = 0;
   }
