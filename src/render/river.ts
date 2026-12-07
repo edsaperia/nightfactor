@@ -19,12 +19,15 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { makeRng, range, chance, type Rng } from '../sim/rng';
 import { applyBend } from './bend';
 import { live, quietly, type Tints } from './colors';
+import { cityLook, fadeFromMist } from './city';
 import { bridgeKind, BRIDGE_KINDS, RIVER, type BridgeKind, type Crossing } from './rivers';
 
 /** How far below the deck the legs, piers and quay walls reach: below the water, however high the road crosses. */
 const DEEP = 70;
 /** The quays run this far either side of the road (into the haze). */
 const QUAY_REACH = 700;
+/** metres ahead where a bridge is wholly in the mist: where it began to rise out of the haze before (city.ts's near row) */
+const BRIDGE_MIST = 520;
 
 type V3 = [number, number, number];
 
@@ -376,6 +379,8 @@ export class Rivers {
   private quays: THREE.Group;
   private beaconMat: THREE.MeshBasicMaterial;
   private time = { value: 0 };
+  /** how far the bridge in view is out of the mist (fadeFromMist in city.ts): 0 wholly in it, 1 wholly out */
+  private bridgeFade = { value: 1 };
   private waterColors = { deep: new THREE.Color(), sky: new THREE.Color() };
   /**
    * What must stay out of the wet-road reflection (the world puts these on its NO_REFLECT layer): the water,
@@ -394,6 +399,9 @@ export class Rivers {
     const made = quietly(() => {
       const steel = new THREE.MeshStandardMaterial({ color: 0x2c2a35, roughness: 0.55, metalness: 0.65 });
       const beaconMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 0.25, 0.2) });
+      // Far off a bridge comes out of the mist as the towers do (city.ts), standing at its full height.
+      fadeFromMist(steel, this.bridgeFade);
+      fadeFromMist(beaconMat, this.bridgeFade);
       const bridges = new Map<BridgeKind, THREE.Group>();
       BRIDGE_KINDS.forEach((kind, i) => {
         const P = new Parts();
@@ -401,6 +409,7 @@ export class Rivers {
         deck(P, W, L, r);
         BUILDERS[kind](P, W, L, r);
         const lightMat = new THREE.MeshBasicMaterial();
+        fadeFromMist(lightMat, this.bridgeFade);
         tints.add(lightMat.color, live.neon[NEON_OF[kind]].color, 1.15);
         const g = new THREE.Group();
         for (const [list, mat] of [[P.structure, steel], [P.under, steel], [P.lights, lightMat], [P.beacons, beaconMat]] as const) {
@@ -476,9 +485,12 @@ export class Rivers {
     const z = -(c.start - dist);
     const bridge = this.bridges.get(bridgeKind(c))!;
     bridge.visible = true;
-    // Rises out of the haze far off, as the towers do (city.ts), so nothing pops in.
+    // Comes out of the mist far off, standing at its full height, as the towers do (city.ts), so nothing pops in;
+    // with cityLook.fade 0 it rises out of the haze as it used to.
     const ahead = c.start - dist;
-    const grow = 1 - THREE.MathUtils.smoothstep(ahead, 400, 520);
+    const old = cityLook.fade <= 0;
+    const grow = old ? 1 - THREE.MathUtils.smoothstep(ahead, 400, 520) : 1;
+    this.bridgeFade.value = old ? 1 : 1 - THREE.MathUtils.smoothstep(ahead, BRIDGE_MIST - Math.max(1, cityLook.fade), BRIDGE_MIST);
     bridge.position.set(0, deckY(c.start + 1), z);
     bridge.scale.set(1, Math.max(0.001, grow), 1);
     const waterY = groundY - RIVER.depth;

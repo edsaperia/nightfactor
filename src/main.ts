@@ -156,6 +156,9 @@ if (params.has('drops')) look.drops = Number(params.get('drops')) || 0;
 if (params.has('follow')) cinematic.follow = Number(params.get('follow')) || 0;
 if (params.has('lanefit')) cinematic.laneFit = Number(params.get('lanefit')) || 0;
 if (params.has('nearfade')) cinematic.nearFade = Number(params.get('nearfade')) || 0;
+// ?cityfade=0 brings the far towers in the old way, growing up out of the ground; any other number of metres sets
+// cityLook.fade, the band over which they come out of the mist.
+if (params.has('cityfade')) cityLook.fade = Number(params.get('cityfade')) || 0;
 // ?peel=0 rides the block peel from before the organic one (src/render/peel.ts), for comparison.
 if (params.has('peel')) look.peel = Number(params.get('peel')) || 0;
 if (params.has('calm')) look.laneCalm = Number(params.get('calm')) || 0;
@@ -728,6 +731,7 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'bend', 0, 3, 0.1);
   looks.add(cityLook, 'blur', 0, 2, 0.05).name('city blur (near faces)');
   looks.add(cityLook, 'detail', 0, 1, 0.05).name('city detail (near faces)');
+  looks.add(cityLook, 'fade', 0, 360, 10).name('city out of the mist (m; 0 = grow)');
   looks.add(look, 'drift', 0, 0.3, 0.01);
   looks.add(look, 'driftSpeed', 0, 4, 0.1);
   looks.add(look, 'staggerSpread', 0, 0.6, 0.005).name('stagger spread (s)');
