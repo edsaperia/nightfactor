@@ -430,8 +430,11 @@ export const HAZARD = {
   farRim: 0.6, farWash: 0.18,
   /** this much taller (the garage frames by it too), and wider where the lane allows */
   taller: 0.3,
-  /** drawn half-width at most this far from the lane's centre (main: 1.14; Ed: up to 5% out of a 2.4 m lane) */
-  halfWidth: 1.26,
+  /**
+   * drawn half-width at most this far from the lane's centre, in lanes: without the hazard look `inLane`
+   * (1.14 m on the old 2.4 m lane), with it `halfWidth` (Ed: up to 5% out of its lane; 1.26 m on 2.4 m)
+   */
+  inLane: 0.475, halfWidth: 0.525,
   /** vehicles (a lighter hand): the chevron patch's half width and top (model metres), and how bright their edge strips are */
   patchHalfWidth: 0.32, patchTop: 0.4, lightEdges: 0.6,
   /** concrete road barriers: diagonal stripes per metre, and their own faint glow */
@@ -854,11 +857,14 @@ float lightLevel(float b) {
         // A two-lane model spans both lanes as built: never squeezed into one, nor widened out of them.
         const fixed = v.model?.lanes === 2 || !!v.model?.fixedWidth;
         const halfWidth = fixed ? 9 : (v.model?.halfWidth ?? OBSTACLE_SHAPE[o.kind].halfWidth);
-        const across = Math.min(OBSTACLE_SCALE, 1.14 / halfWidth);
+        // Its limits across follow the lane (wider lanes, Ed 2026-12-06): a model keeps its size, room allowing.
+        const inLane = HAZARD.inLane * tuning.laneWidth;
+        const outLane = HAZARD.halfWidth * tuning.laneWidth;
+        const across = Math.min(OBSTACLE_SCALE, inLane / halfWidth);
         // The hazard look: taller, and wider up to a little out of its lane. Only the drawing grows;
         // the rules' box (and so what hits what) stays the same.
         const k = Math.min(1, hz);
-        const wide = Math.min(OBSTACLE_SCALE * (1 + HAZARD.taller * k), (1.14 + (HAZARD.halfWidth - 1.14) * k) / halfWidth);
+        const wide = Math.min(OBSTACLE_SCALE * (1 + HAZARD.taller * k), (inLane + (outLane - inLane) * k) / halfWidth);
         if (hz > 0) v.stretch.set(wide / across, 1 + HAZARD.taller * k);
         else v.stretch.set(1, 1);
         const sy = v.stretch.y;

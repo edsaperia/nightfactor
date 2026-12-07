@@ -72,6 +72,9 @@ if (params.has('replay')) {
 }
 if (Number(params.get('score')) >= 2) tuning.startScore = Number(params.get('score'));
 if (Number(params.get('lanes')) >= 1) tuning.laneCount = Math.floor(Number(params.get('lanes')));
+// Temporary (Ed, 2026-12-06, wider lanes): ?lanew=2.4 brings back the old lane width, rules and drawing, to
+// compare with today's 3.0 m. Play is the same at any width; only the drawing changes. Remove once settled.
+if (Number(params.get('lanew')) >= 1.5 && Number(params.get('lanew')) <= 5) tuning.laneWidth = Number(params.get('lanew'));
 
 // ?plain turns off the reflections and surface texture on the bikes; ?noenv or ?notex just one of them.
 if (params.has('plain') || params.has('noenv')) bikeDetail.reflections = false;
@@ -153,6 +156,7 @@ if (params.has('drops')) look.drops = Number(params.get('drops')) || 0;
 // ?zeta=0 (or any strength) sets look.zetaRange, the mountain range in the sky.
 // ?follow=0.5 sets how far the camera follows the bikes across the road; ?nearfade=0 turns the near fade off.
 if (params.has('follow')) cinematic.follow = Number(params.get('follow')) || 0;
+if (params.has('lanefit')) cinematic.laneFit = Number(params.get('lanefit')) || 0;
 if (params.has('nearfade')) cinematic.nearFade = Number(params.get('nearfade')) || 0;
 if (params.has('zeta')) look.zetaRange = Number(params.get('zeta')) || 0;
 // ?rivers=0 (or any share) sets look.rivers, the river crossings. ?river=near puts one just ahead (its near quay 250 m

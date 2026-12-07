@@ -12,8 +12,12 @@ import { addRemap } from './remap';
 import { makeLabel, setHologram } from './labels';
 import { makeGroundGlow } from './world';
 
-/** Size of a ramp, metres: across its lane, along the road, and the height of its lip. */
-export const RAMP_WIDTH = 2.0;
+/**
+ * Size of a ramp: across its lane (a share of the lane: 2.0 m on the old 2.4 m lanes, 2.5 m on 3.0 m,
+ * so the run-up chevrons, 0.78 of a lane, still sit just inside it), metres along the road, and the
+ * height of its lip.
+ */
+export const RAMP_WIDTH = 2.0 / 2.4;
 export const RAMP_LENGTH = 4.2;
 export const RAMP_HEIGHT = 0.95;
 
@@ -69,10 +73,15 @@ export class Ramps {
   private faceGeo: THREE.PlaneGeometry;
   private sideGeo: THREE.BufferGeometry;
 
-  constructor(glowTex: THREE.Texture) {
-    this.glow = makeGroundGlow(glowTex, 0xffffff, 3.2, 7, 1);
+  /** across, metres */
+  private rampW: number;
+
+  constructor(glowTex: THREE.Texture, laneWidth = 2.4) {
+    this.rampW = RAMP_WIDTH * laneWidth;
+    const RAMP_W = this.rampW;
+    this.glow = makeGroundGlow(glowTex, 0xffffff, 3.2 * (laneWidth / 2.4), 7, 1);
     const slope = Math.hypot(RAMP_LENGTH, RAMP_HEIGHT);
-    this.faceGeo = new THREE.PlaneGeometry(RAMP_WIDTH, slope);
+    this.faceGeo = new THREE.PlaneGeometry(RAMP_W, slope);
     // A side of the ramp: a right triangle, lip at z = 0, foot at z = +RAMP_LENGTH.
     this.sideGeo = new THREE.BufferGeometry();
     this.sideGeo.setAttribute('position', new THREE.Float32BufferAttribute([
@@ -104,10 +113,10 @@ export class Ramps {
     // The sides and the back, in dark steel.
     for (const side of [-1, 1]) {
       const s = new THREE.Mesh(this.sideGeo, this.body);
-      s.position.x = (side * RAMP_WIDTH) / 2;
+      s.position.x = (side * this.rampW) / 2;
       group.add(s);
     }
-    const back = new THREE.Mesh(new THREE.PlaneGeometry(RAMP_WIDTH, RAMP_HEIGHT), this.body);
+    const back = new THREE.Mesh(new THREE.PlaneGeometry(this.rampW, RAMP_HEIGHT), this.body);
     back.position.set(0, RAMP_HEIGHT / 2, -0.001);
     back.rotation.y = Math.PI;
     group.add(back);
@@ -116,10 +125,10 @@ export class Ramps {
     for (const side of [-1, 1]) {
       const r = new THREE.Mesh(rail, this.light);
       r.rotation.x = slope;
-      r.position.set((side * (RAMP_WIDTH - 0.09)) / 2, RAMP_HEIGHT / 2 + 0.04, RAMP_LENGTH / 2);
+      r.position.set((side * (this.rampW - 0.09)) / 2, RAMP_HEIGHT / 2 + 0.04, RAMP_LENGTH / 2);
       group.add(r);
     }
-    const lip = new THREE.Mesh(new THREE.BoxGeometry(RAMP_WIDTH, 0.12, 0.12), this.light);
+    const lip = new THREE.Mesh(new THREE.BoxGeometry(this.rampW, 0.12, 0.12), this.light);
     lip.position.set(0, RAMP_HEIGHT, 0);
     group.add(lip);
     // A pool of the accent light on the road around it.
