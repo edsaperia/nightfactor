@@ -19,6 +19,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { Bike } from './bike';
 import type { Batch } from './batch';
 import { isEnergy } from './bikeLadder';
+import { sculptRider, sculptStage } from './riderBody';
+import { Clock } from './sdfBody';
 
 /** what the pass did to one bike, for the build log and the PR's numbers */
 export interface DetailStats {
@@ -30,6 +32,20 @@ export interface DetailStats {
   added: number;
   /** most of it is light (an energy bike): no occlusion, no bevels */
   energy: boolean;
+  /** the sculpted rider (src/render/riderBody.ts): its triangles and vertices, 0 when there is none */
+  bodyTris: number;
+  bodyVerts: number;
+  /** the sculpted triangles in the body, the gloves and the boots */
+  bodyParts?: { body: number; gloves: number; boots: number };
+}
+
+/** How the rider is sculpted: the body's grid in metres (finer for a small formation, seen bigger). */
+export interface DetailOptions {
+  bodyCell?: number;
+  gloveCell?: number;
+  bootCell?: number;
+  /** each step's budget for the sculpting (ms) */
+  stepMs?: number;
 }
 
 const isGlow = (m: THREE.Material | THREE.Material[]): boolean => !Array.isArray(m) && (m as THREE.MeshBasicMaterial).isMeshBasicMaterial === true;
@@ -479,6 +495,8 @@ function* bakeOcclusion(meshes: { mesh: THREE.Mesh; owner: number }[], root: THR
         yield;
       }
     }
+    const had = mesh.geometry.attributes.color;
+    if (had && had.count === pos.count) for (let i = 0; i < pos.count; i++) for (let c = 0; c < 3; c++) col[i * 3 + c] *= had.getComponent(i, c);
     mesh.geometry.setAttribute('color', new THREE.BufferAttribute(col, 3));
   }
 }
@@ -490,10 +508,10 @@ function* bakeOcclusion(meshes: { mesh: THREE.Mesh; owner: number }[], root: THR
  * desktop). A step that yields `true` says the next one is a long piece of work (merging a batch), to be run
  * when there is time to spare. Returns its stats when done. The bike must be the pause screen's own.
  */
-export function* detailBike(bike: Bike): Generator<boolean | void, DetailStats> {
+export function* detailBike(bike: Bike, opts: DetailOptions = {}): Generator<boolean | void, DetailStats> {
   const root = bike.group;
   root.updateMatrixWorld(true);
-  const stats: DetailStats = { trisBefore: 0, trisAfter: 0, refined: 0, added: 0, energy: false };
+  const stats: DetailStats = { trisBefore: 0, trisAfter: 0, refined: 0, added: 0, energy: false, bodyTris: 0, bodyVerts: 0 };
 
   // Every mesh, the parts behind merged meshes included (they are what gets refined; merged again after).
   const batches = new Set<Batch>();
@@ -520,13 +538,40 @@ export function* detailBike(bike: Bike): Generator<boolean | void, DetailStats> 
   detailPhase.name = 'survey';
   yield;
 
+  // The rider's body as one sculpted surface, with gloves and boots (src/render/riderBody.ts). The parts it
+  // replaces are hidden and left out of everything below.
+  const owned: THREE.BufferGeometry[] = [];
+  const findRubber = (): THREE.Material | null => {
+    for (const m of all) if (isStd(m.material) && m.material.roughness > 0.9 && m.material.metalness < 0.1) return m.material;
+    return null;
+  };
+  const sculpted = bike.group.userData.noSculpt ? null : yield* (function* () {
+    const clock = new Clock(opts.stepMs ?? 2);
+    const job = sculptRider(bike, { cell: opts.bodyCell ?? 0.011, gloveCell: opts.gloveCell ?? 0.005, bootCell: opts.bootCell ?? 0.008, energy: stats.energy, rubber: findRubber(), clock });
+    for (;;) {
+      detailPhase.name = 'sculpt';
+      const r = job.next();
+      detailPhase.name = `sculpt ${sculptStage.name}`;
+      if (r.done) return r.value;
+      yield;
+      clock.reset();
+    }
+  })();
+  const replaced = sculpted?.replaced ?? new Set<THREE.Mesh>();
+  if (sculpted) {
+    owned.push(...sculpted.geometries);
+    stats.bodyTris = sculpted.tris;
+    stats.bodyVerts = sculpted.vertices;
+    stats.bodyParts = sculpted.parts;
+    for (let i = all.length - 1; i >= 0; i--) if (replaced.has(all[i])) all.splice(i, 1);
+  }
+
   const wheelSet = new Set<THREE.Object3D>(bike.wheels);
   const inWheel = (m: THREE.Object3D): THREE.Object3D | null => {
     for (let o: THREE.Object3D | null = m.parent; o; o = o.parent) if (wheelSet.has(o)) return o;
     return null;
   };
   const refinedOf = new Map<THREE.BufferGeometry, THREE.BufferGeometry | null>();
-  const owned: THREE.BufferGeometry[] = [];
   let since = 0;
   const radiusOf = (w: THREE.Object3D) => bike.wheelRadii[bike.wheels.indexOf(w)];
 
@@ -593,11 +638,13 @@ export function* detailBike(bike: Bike): Generator<boolean | void, DetailStats> 
   const rubber = findMat((m) => m.roughness > 0.9 && m.metalness < 0.1);
   const metal = findMat((m) => m.metalness > 0.9 && m.roughness > 0.3);
   const added: THREE.Mesh[] = [];
+  // the sculpted gloves and boots take the bike's occlusion (a glove on a grip, a boot on a peg)
+  if (sculpted) added.push(...sculpted.rigid);
   if (!stats.energy) {
-    // Boots on the feet, soles below them.
+    // Boots on the feet, soles below them (the sculpted rider has its own).
     const legs: THREE.Object3D[] = [];
     root.traverse((o) => {
-      if (o.userData.detail === 'leg' && o.userData.foot) legs.push(o);
+      if (o.userData.detail === 'leg' && o.userData.foot && !sculpted) legs.push(o);
     });
     for (const o of legs) {
       let leather: THREE.Material | null = null;
@@ -677,7 +724,7 @@ export function* detailBike(bike: Bike): Generator<boolean | void, DetailStats> 
     }
   };
   all.forEach(visit);
-  for (const b of batches) b.parts.forEach(visit);
+  for (const b of batches) b.parts.forEach((m) => !replaced.has(m) && visit(m));
   for (const m of mats) {
     // leather and cloth: dark, soft, not metal
     if (m.metalness <= 0.3 && m.roughness >= 0.45 && m.roughness < 0.9 && !m.bumpMap) {
@@ -698,7 +745,7 @@ export function* detailBike(bike: Bike): Generator<boolean | void, DetailStats> 
     };
     all.forEach(take);
     added.forEach(take);
-    for (const b of batches) b.parts.forEach(take);
+    for (const b of batches) b.parts.forEach((m) => !replaced.has(m) && take(m));
     // A shared geometry (the spokes) gets one bake; give each user its own copy first.
     const seen = new Set<THREE.BufferGeometry>();
     let cloned = 0;
@@ -725,6 +772,18 @@ export function* detailBike(bike: Bike): Generator<boolean | void, DetailStats> 
         m.geometry.setAttribute('color', new THREE.BufferAttribute(c, 3));
       }
     };
+    // The sculpted body carries its own occlusion (from its field) in its colours.
+    if (sculpted) {
+      const bm = sculpted.body.material as THREE.Material[];
+      for (const m of bm) if (isStd(m) && !m.vertexColors) {
+        m.vertexColors = true;
+        m.needsUpdate = true;
+      }
+      root.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.isMesh && !Array.isArray(m.material)) white(m);
+      });
+    }
     all.forEach(white);
     for (const b of batches) b.parts.forEach(white);
   }
@@ -735,7 +794,7 @@ export function* detailBike(bike: Bike): Generator<boolean | void, DetailStats> 
   for (const b of batches) {
     // (a merge is one piece of work, and can be long: the caller runs it when it has time to spare)
     yield true;
-    b.rebuild([...b.parts]);
+    b.rebuild(b.parts.filter((m) => !replaced.has(m)));
     detailPhase.name = 'merge';
     yield;
   }

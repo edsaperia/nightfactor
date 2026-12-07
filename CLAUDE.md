@@ -64,6 +64,7 @@ Names for the parts of the game, literal and stable, added as they are decided. 
 - **vortex**: the field of glowing streaks on the horizon in hyperspace: every prime p at polar coordinates (p, p), on twenty-odd curved arms (Dirichlet's theorem); its centre pinned to the middle of the screen, turning as the camera rolls, brightening as each zero passes (Ed, 2026-12-07).
 - **bow**: the critical strip curving across its width, a U (a half-pipe) or a ^ (a ridge); always on in hyperspace, sliding smoothly between the two and varying in strength along the strip (drawing only; `bowAlong` in `src/render/hyperspace.ts`).
 - **barrel roll**: one full turn of the critical strip about its centre line over 4.4 s of riding (`look.stripRoll`; 2.2 s when first built), everything on it staying in its lane (drawing only).
+- **sculpted rider**: on the pause screen only, a rider's body as one smooth surface (a signed-distance body on the rider's own skeleton, skinned to its joints), with sculpted gloves and boots; heads and face gear are the rider's own (Ed, 2026-12-07; `src/render/riderBody.ts`).
 - **the void**: what the city sinks into in hyperspace (`sinkIntoVoid`, `voidZone` in `src/render/bend.ts`).
 
 Camera (PR #14, `src/render/director.ts`):
