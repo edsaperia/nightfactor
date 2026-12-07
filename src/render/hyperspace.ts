@@ -62,7 +62,9 @@ export function voidAt(hyperspace: readonly Stretch[], d: number, wipe = 1): num
       return u * u * (3 - 2 * u);
     };
     const inK = smooth(x.from - THIN_IN, x.from, d);
-    const outK = x.wipe ? (d < x.to ? 1 : 0) * wipe : x.to === Infinity ? 1 : 1 - smooth(x.to, x.to + THIN_OUT, d);
+    // After a wipeout the whole stretch, ahead of the crash as well as behind it, gives way to the city together, over
+    // WIPE_FADE (it ended at the crash, so everything ahead of the camera would otherwise be back at once).
+    const outK = x.wipe ? wipe : x.to === Infinity ? 1 : 1 - smooth(x.to, x.to + THIN_OUT, d);
     k = Math.max(k, inK * outK);
   }
   return k;
@@ -575,7 +577,8 @@ export class Hyperspace {
     const wipe = cur?.wipe ? this.wipeLeft() : 1;
     this.fade = cur ? wipe : 0;
     // (An open stretch ends at Infinity, which a shader must never see.)
-    if (cur) this.zone.set(cur.from - dist, Math.min(1e7, cur.to - dist), THIN_IN, cur.wipe ? 0.01 : THIN_OUT);
+    // (A wipeout's stretch is drawn as if open: all of it fades back to the city together, by `fade`.)
+    if (cur) this.zone.set(cur.from - dist, cur.wipe ? 1e7 : Math.min(1e7, cur.to - dist), THIN_IN, THIN_OUT);
     const only = cur ? [cur] : [];
     this.here = voidAt(only, dist, wipe);
     const ahead = voidAt(only, dist + AHEAD_MAX, wipe);

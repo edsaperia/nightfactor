@@ -51,7 +51,10 @@ describe('the void, along the road', () => {
     expect(voidAt(closed, 2000)).toBe(1);
     const wiped = [{ from: 1000, to: 3000, wipe: true }];
     expect(voidAt(wiped, 2999, 0.5)).toBe(0.5);
-    expect(voidAt(wiped, 3001, 1)).toBe(0);
+    // ahead of the crash too: the whole stretch fades back together, never snapping back at once
+    expect(voidAt(wiped, 3001, 1)).toBe(1);
+    expect(voidAt(wiped, 3200, 0.25)).toBe(0.25);
+    expect(voidAt(wiped, 3200, 0)).toBe(0);
   });
 });
 
