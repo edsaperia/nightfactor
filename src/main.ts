@@ -361,7 +361,7 @@ function pause(): void {
     }
   }
   hud.showPaused(true, state.peak, posed);
-  hud.setWhere(whereText(), recorder.inputs.length > 250);
+  hud.setWhere(whereText());
   audio.setPaused(true);
   posedPause = posed;
 }
