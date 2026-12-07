@@ -113,6 +113,11 @@ function roadLine(s: SimState, crossings: readonly Crossing[]): string {
   } else parts.push(`next fork planned at ${m(s.nextForkD)}`);
   const c = crossings.find((x) => x.end > s.dist - 20);
   if (c) parts.push(c.start <= s.dist ? `on a ${bridgeKind(c)} bridge, ${m(c.end - s.dist)} to the far quay` : `river (${bridgeKind(c)}) in ${m(c.start - s.dist)}`);
+  const strip = s.strips.find((x) => x.to > s.dist);
+  if (strip) {
+    const end = strip.to === Infinity ? 'its end not placed' : `ends in ${m(strip.to - s.dist)}`;
+    parts.push(strip.from <= s.dist ? `in the critical strip, ${end}` : `critical strip in ${m(strip.from - s.dist)}`);
+  }
   return parts.join(' · ');
 }
 
@@ -129,7 +134,8 @@ function aheadLine(s: SimState): string {
       const cls = machine ? o.kind : classForLevel(o.level);
       const lane = three ? `lanes ${o.trioLanes![0]}–${o.trioLanes![2]}` : two ? `lanes ${o.lane}–${o.pairLane}` : `lane ${Math.round(o.lane * 10) / 10}`;
       let what: string;
-      if (o.kind === 'rider') what = `rider ${o.level}`;
+      if (o.kind === 'pole') what = 'pole (the critical strip)';
+      else if (o.kind === 'rider') what = `rider ${o.level}`;
       else if (o.wall !== undefined) what = `wall #${o.wall} of ${o.level}`;
       else {
         const p = pickVariant(o.level, o.id, three ? 3 : two ? 2 : 1, o.kind);

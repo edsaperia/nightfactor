@@ -775,6 +775,7 @@ export class View {
     this.drops = NO_DROPS;
     this.riverPlanner.reset();
     this.strip.reset();
+    voidFade.value = 0;
     this.crossings = NO_CROSSINGS;
     this.fallen = 0;
     this.mirrorY = 0;
