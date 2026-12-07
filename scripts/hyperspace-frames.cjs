@@ -76,6 +76,13 @@ const SCENES = [
     ],
   },
   {
+    name: 'bow', group: '7 · A U or a ^ across the strip', query: 'hyperspace=near', clearAhead: true,
+    shots: [
+      ['a bow ahead', (i) => i.bow !== null && i.bow < -100],
+      ['in it', (i) => i.bow !== null && i.bow > 0.4],
+    ],
+  },
+  {
     name: 'twist', group: '7 · The twist and the ripple', query: 'hyperspace=near',
     shots: [
       ['twisting', (i) => i.toStart <= -600],
@@ -234,6 +241,7 @@ async function main() {
           const ramp = s.ramps.find((r) => r.d > s.dist);
           const roll = (bb.view.hyperspace.rolls || [])[0];
           const dv = (bb.view.hyperspace.dives || [])[0];
+          const bw = (bb.view.hyperspace.bows || [])[0];
           return {
             toStart: strip ? strip.from - s.dist : Infinity,
             inHyperspace: !!strip && s.dist >= strip.from + 100 && s.dist < strip.to,
@@ -250,6 +258,7 @@ async function main() {
             target,
             roll: roll ? (s.dist < roll.d ? s.dist - roll.d : (s.dist - roll.d) / roll.length) : null,
             dive: dv ? (s.dist < dv.d ? s.dist - dv.d : (s.dist - dv.d) / dv.length) : null,
+            bow: bw ? (s.dist < bw.d ? s.dist - bw.d : (s.dist - bw.d) / bw.length) : null,
             score: s.score, speed: s.speed, f,
           };
         }, { crash: !!scene.crash, toRamp: !!scene.toRamp, f });
