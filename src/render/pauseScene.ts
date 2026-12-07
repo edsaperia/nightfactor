@@ -666,7 +666,7 @@ export class PauseScene {
       if (p.entry.stats?.energy) energy = true;
     }
     // Bikes of light glow a little more on this screen.
-    this.bloomBoost = energy ? 0.3 : 0;
+    this.bloomBoost = energy ? 0.45 : 0;
     this.paint();
     this.layoutKey = '';
     this.compiling = true;
@@ -833,7 +833,12 @@ export class PauseScene {
     const sw = ((t / 7) % 1) * 2 - 1;
     this.sweep.position.set(sw * span * 0.6, 2.4, 1.2);
     this.sweep.intensity = 6 * Math.sin(Math.PI * (sw * 0.5 + 0.5));
-    if (this.bloom) this.bloom.strength = 0.2 + this.bloomBoost;
+    if (this.bloom) {
+      // Bikes of light: their lines of light bloom (a lower threshold, a little more strength).
+      this.bloom.strength = 0.2 + this.bloomBoost;
+      this.bloom.threshold = this.bloomBoost > 0 ? 0.8 : 1.25;
+      this.bloom.radius = this.bloomBoost > 0 ? 0.55 : 0.35;
+    }
     this.govern(dt);
 
     const u = (this.composite!.material as THREE.ShaderMaterial).uniforms;
