@@ -1484,6 +1484,7 @@ export class View {
     root.name = 'bike';
     const label = makeLabel(1.05);
     const under = makeGroundGlow(this.glowTex, 0xffffff, 2.2, 4.0, 1);
+    under.name = 'glow under a bike';
     root.add(label);
     this.scene.add(root, under);
     return { root, label, under };
