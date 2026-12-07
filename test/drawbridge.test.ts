@@ -11,7 +11,7 @@ import {
 } from '../src/sim/crossings';
 import { createState, forceCrossing, rampClearAfter, rampClearBefore, reachOf, step, type Intent, type SimState } from '../src/sim/sim';
 import { tuning, type Tuning } from '../src/sim/tuning';
-import { HINGE_ROUND, hump, HUMP_TOP, roadCut, TIP_HEIGHT } from '../src/render/drawbridge';
+import { bridgeLift, HINGE_ROUND, hump, HUMP_TOP, roadCut, TIP_HEIGHT } from '../src/render/drawbridge';
 import { RiverPlanner } from '../src/render/rivers';
 
 const LEFT: Intent = { type: 'lane', dir: -1 };
@@ -84,6 +84,18 @@ describe('the invisible hump', () => {
     expect(at((b.nearTip + b.farTip) / 2).y).toBeCloseTo(HUMP_TOP, 6);
     expect(at((b.nearTip + b.farTip) / 2).slope).toBeCloseTo(0, 6);
     expect(HUMP_TOP).toBeGreaterThan(10);
+  });
+
+  it('raises the camera smoothly: from the climb, held over the gap, gone well past the far leaf', () => {
+    expect(bridgeLift(b.nearHinge - 120, [c])).toBe(0);
+    expect(bridgeLift((b.nearTip + b.farTip) / 2, [c])).toBe(1);
+    expect(bridgeLift(b.farHinge + 80, [c])).toBe(0);
+    let prev = bridgeLift(b.nearHinge - 120, [c]);
+    for (let D = b.nearHinge - 120; D < b.farHinge + 120; D += 0.1) {
+      const k = bridgeLift(D, [c]);
+      expect(Math.abs(k - prev)).toBeLessThan(0.01);
+      prev = k;
+    }
   });
 
   it('is nothing on any other kind of bridge', () => {

@@ -913,6 +913,8 @@ function planCrossings(s: SimState, t: Tuning): void {
 export function forceCrossing(s: SimState, start: number, t: Tuning = defaultTuning): Crossing {
   const c: Crossing = { start, end: start + RIVER.length, kind: kindAt(start, t.drawbridges, t.bridgeKind) };
   s.crossingSeen.push(s.road[s.road.length - 1].d);
+  // One crossing at a time: any planned close to it gives way.
+  s.crossings = s.crossings.filter((x) => x.end + RIVER.bank + RIVER.exit < c.start - RIVER.bank - RIVER.approach || x.start - RIVER.bank - RIVER.approach > c.end + RIVER.bank + RIVER.exit);
   s.crossings.push(c);
   s.crossings.sort((a, b) => a.start - b.start);
   if (c.kind === 'drawbridge') {

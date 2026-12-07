@@ -94,7 +94,7 @@ export const cinematic = {
    * back, looking down, so the far leaf (which falls away from the bikes, so is out of sight from a camera at the usual
    * height until they are over it) shows as they leap.
    */
-  drawbridge: rig(7, 5, 0, -3.2, 4, 5, 0),
+  drawbridge: rig(6, 4, 0, -2.8, 4, 4, 0),
   /** show one mood fully, for looking at it: 'raised', 'narrow', 'speed', 'grand', or 'all' at once ('' = follow the situation) */
   forceMood: '',
   moods: {
