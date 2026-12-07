@@ -70,17 +70,17 @@ const SCENES = [
   {
     name: 'twist', group: '7 · The twist and the ripple', query: 'hyperspace=near',
     shots: [
-      ['twisting', (i) => i.toStart <= -700],
-      ['the ripple ahead', (i) => i.toStart <= -1150],
-      ['twisted the other way', (i) => i.toStart <= -1900],
+      ['twisting', (i) => i.toStart <= -600],
+      ['turning through space', (i) => i.toStart <= -850],
+      ['further round', (i) => i.toStart <= -1100],
     ],
   },
   {
     name: 'vortex', group: '8 · The vortex: the terms n^−(½+it) on curved arms', query: 'hyperspace=near',
     shots: [
-      ['the vortex alone, filling the view', (i) => i.toStart <= -900, true],
-      ['in play', (i) => i.toStart <= -905],
-      ['deeper in, grown', (i) => i.toStart <= -2600],
+      ['the vortex alone, filling the view', (i) => i.toStart <= -500, true],
+      ['in play', (i) => i.toStart <= -505],
+      ['deeper in, grown', (i) => i.toStart <= -1500],
     ],
   },
   {
