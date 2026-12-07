@@ -18,8 +18,8 @@ import { bikeDetail, generateBike, makeBikeEnvironment, setBikeEnvironment, type
 import { Bursts } from './bursts';
 import { aside, baseColorOf, live, liveColorVersion, livePrime, primeColor, primeTier } from './colors';
 import { obstacleDebris, Obstacles } from './obstacles';
-import { rampColor, Ramps, RAMP_HEIGHT } from './ramps';
-import { chooseTrick, isLoneJump, JUMP, jumpArc, landingBounce, trickFrame, trickPivot, type Trick, type TrickFrame, type TrickKind } from './jumpMotion';
+import { rampColor, Ramps, RAMP_HEIGHT, RAMP_LENGTH } from './ramps';
+import { chooseTrick, isLoneJump, JUMP, jumpArc, landingBounce, packJump, packJumpDone, trickFrame, trickPivot, type PackJumpPoint, type Trick, type TrickFrame, type TrickKind } from './jumpMotion';
 import { Walls } from './walls';
 import { RunUps } from './runup';
 import { bend, BEND_START, installBend, nearFade, updateBend } from './bend';
@@ -354,6 +354,11 @@ interface Slot {
   /** seconds since it left a jump ramp, or -1 on the ground; and how high it is flying now (metres) */
   jumpT: number;
   air: number;
+  /**
+   * A pack over a jump ramp (Ed, 2026-12-07): seconds since its front left the lip, until its last rider
+   * has landed (-1 or unset: not jumping as a pack). Each rider then takes the ramp in its own turn (packJump).
+   */
+  packT?: number;
   /** a lone jumper's trick (null: a plain jump), where it is now, and seconds since touching down (-1: not landing) */
   trick?: Trick | null;
   trickNow?: TrickFrame;
@@ -439,6 +444,9 @@ interface Rider {
   jacket: string;
   /** their body following the bike's roll a beat late (src/render/laneMass.ts) */
   sway?: RiderBody;
+  /** over a jump ramp in a pack: where this rider is in its own jump, and its height above the pack's root (metres) */
+  hop?: PackJumpPoint;
+  airY?: number;
 }
 
 const REST: RiderPose = { lean: 0, sway: 0, twist: 0, head: 0, tilt: 0, nod: 0, fist: 0, pipe: 0 };
@@ -1148,6 +1156,8 @@ export class View {
           if (!slot) continue;
           slot.jumpT = 0;
           slot.touchT = -1;
+          // A pack takes the ramp one rider after another, each as it reaches the lip (packs jump plain).
+          slot.packT = b.riders > 1 ? 0 : -1;
           // One rider alone over the ramp does a trick (packs and anything else jump plain).
           slot.trick = lone ? chooseTrick(e.ramp.id, this.t.rampAirTime, slot.pack[0]?.bike.hasLegs ?? false, jumpReview.trick) : null;
           this.bursts.spawn(slot.x, 0.6, e.ramp.d, c, 5, 0.3, { follow: true });
@@ -1316,6 +1326,7 @@ export class View {
     const bike = rider.bike;
     bike.group.removeFromParent();
     bike.group.position.set(0, 0, 0);
+    bike.group.rotation.x = 0;
     bike.setAssembly(1);
     bike.group.scale.setScalar(bike.spec.scale);
     if (rider.old) this.putBike(rider.old);
@@ -1323,7 +1334,7 @@ export class View {
     // The model is the wreck's now: a fresh one is built if that prime comes back.
     // It goes over from wherever it was: on the road, in the air over a ramp, or falling off a broken deck.
     const d = state.dist - rider.oz;
-    this.wrecks.add(bike, slot.x + rider.ox, slot.air - this.lift(d), d, state.speed, side);
+    this.wrecks.add(bike, slot.x + rider.ox, slot.air + (rider.airY ?? 0) - this.lift(d), d, state.speed, side);
   }
 
   /** Turn every bike in a lane into sliding wrecks. */
@@ -1448,7 +1459,7 @@ export class View {
     bike.group.position.set(0, 0, 0);
     bike.setAssembly(1);
     bike.setPose(REST);
-    bike.group.rotation.z = 0;
+    bike.group.rotation.set(0, 0, 0);
     bike.group.scale.setScalar(bike.spec.scale);
     // A jumped bike's number comes off its jacket before the model is used again.
     const own = this.primeOfBike.get(bike) ?? 0;
@@ -1769,6 +1780,14 @@ export class View {
     }
   }
 
+  /** Put `shown` on a rider's jacket ("6*", ringed in the ramp's colour, for a jumped bike's own number), if it is not there already. */
+  private putJacket(slot: Slot, r: Rider, shown: number): void {
+    const jacket = `${shown}${slot.jumped && shown === slot.number ? '*' : ''}`;
+    if (r.jacket === jacket) return;
+    r.jacket = jacket;
+    r.bike.setJacket(String(shown), baseColorOf(slot.color), jacket.endsWith('*') ? new THREE.Color(...live.ramp.base) : undefined);
+  }
+
   /**
    * Move the bikes of one lane's pack to their places, turn their wheels and lay their trails.
    * @returns how far back the pack reaches, in metres
@@ -1777,6 +1796,9 @@ export class View {
     const n = slot.pack.reduce((c, r) => c + (r.leave < 0 ? 1 : 0), 0);
     let k = 0;
     let depth = 0;
+    const rippling = (slot.packT ?? -1) >= 0;
+    const air = this.t.rampAirTime;
+    let packBack = 0;
     for (let i = slot.pack.length - 1; i >= 0; i--) {
       const r = slot.pack[i];
       if (r.leave < 0) continue;
@@ -1805,7 +1827,28 @@ export class View {
       const apart = r.leave < 0 ? r.lag - slot.lag : 0;
       const x = r.ox + apart + loose * (0.05 * Math.sin(r.phase * 7) + 0.07 * Math.sin(t * 0.9 + r.phase) + 0.04 * Math.sin(t * 2.3 + r.phase * 1.7));
       const z = r.oz + back + loose * (0.3 * Math.sin(r.phase * 13) + 0.32 * Math.sin(t * 0.6 + r.phase * 2.1) + 0.14 * Math.sin(t * 1.7 + r.phase * 0.6));
-      r.bike.group.position.set(x, 0, z);
+      // Over a jump ramp in a pack, each rider takes it as it reaches it: up the face, its own flight and
+      // landing, the same arc through space as the front's, so the pack ripples over (src/render/jumpMotion.ts).
+      let hopY = 0;
+      let hopPitch = 0;
+      let hopSquash = 1;
+      if (rippling) {
+        const was = r.hop?.phase;
+        const hop = (r.hop = packJump(slot.packT!, rootBack + z, speed, air, look.jumpHeight, RAMP_HEIGHT, RAMP_LENGTH, r.hop));
+        hopY = hop.y;
+        hopPitch = hop.pitch;
+        hopSquash = hop.squash;
+        packBack = Math.max(packBack, rootBack + z);
+        // Each rider's own touchdown throws its own sparks (the front's come with the rules' landing).
+        if (hop.phase === 'land' && was === 'air' && rootBack + z > 0.5 && alive) {
+          this.bursts.debris(slot.x + x, 0.1, dist - (rootBack + z), SPARK, Math.round(6 + 8 * Math.max(0, look.jumpHeight)), speed * 0.4, 0.05);
+        }
+        // The jacket number ticks up part way through its own flight.
+        this.putJacket(slot, r, hop.t >= JUMP_TICK * air ? slot.number : slot.shown);
+      } else if (r.hop) r.hop = undefined;
+      r.airY = hopY;
+      r.bike.group.position.set(x, hopY, z);
+      r.bike.group.rotation.x = hopPitch;
       // ...and leans into their own move on top of the pack's lean.
       const ownLean = n > 1 && dt > 0 ? THREE.MathUtils.clamp(-((apart - r.apart) / dt) * 0.022, -0.3, 0.3) : 0;
       r.apart = apart;
@@ -1831,6 +1874,7 @@ export class View {
         }
       }
       r.bike.group.scale.setScalar(r.bike.spec.scale * grow);
+      r.bike.group.scale.y *= hopSquash;
       // The rider shifts about, easing from one way of sitting to the next.
       r.shiftIn -= dt;
       if (r.shiftIn <= 0) {
@@ -1872,7 +1916,19 @@ export class View {
       for (let w = 0; w < 2; w++) r.bike.wheels[w].rotation.z -= (speed * dt) / r.bike.wheelRadii[w];
       const tail = r.bike.tailLight;
       r.trail.mesh.visible = alive;
-      r.trail.update(dist, slot.x + x, tail.y + (slot.air ?? 0), tail.z + 0.05 + rootBack + z, r.bike.tailWidth * 1.15, streak);
+      r.trail.update(dist, slot.x + x, tail.y + (slot.air ?? 0) + hopY, tail.z + 0.05 + rootBack + z, r.bike.tailWidth * 1.15, streak);
+    }
+    // The pack's jump is over once its last rider has landed and settled: every jacket shows the new number.
+    if (rippling && slot.packT! >= packJumpDone(packBack, speed, air)) {
+      slot.packT = -1;
+      slot.shown = slot.number;
+      for (const r of slot.pack) {
+        r.hop = undefined;
+        r.airY = 0;
+        r.bike.group.position.y = 0;
+        r.bike.group.rotation.x = 0;
+        this.putJacket(slot, r, slot.number);
+      }
     }
     return depth;
   }
@@ -1890,7 +1946,7 @@ export class View {
         if (count >= riders.length) break;
         const r = riders[count++];
         r.x = slot.x;
-        r.y = root.y;
+        r.y = root.y + (slot.pack[0]?.airY ?? 0);
         r.z = root.z;
         r.w = slot.pop;
         r.lane = i;
@@ -1902,7 +1958,7 @@ export class View {
         if (look.timesPerRider >= 0.5 && count < riders.length) {
           const r = riders[count++];
           r.x = x;
-          r.y = root.y;
+          r.y = root.y + (rider.airY ?? 0);
           r.z = root.z + at.z;
           r.w = Math.min(slot.pop, rider.pop);
           r.lane = i;
@@ -2311,6 +2367,15 @@ export class View {
         squash = land.squash;
         if (i === 0) this.landDip = land.dy;
       }
+      // A pack is not one rigid block: each of its riders climbs, flies and lands in its own turn (in
+      // ridePack), so the lane's root carries none of the jump. (The camera still dips with the front's landing.)
+      const rippling = (slot.packT ?? -1) >= 0;
+      if (rippling) {
+        slot.packT! += dt;
+        air = 0;
+        airPitch = 0;
+        squash = 1;
+      }
       // After a wipeout, the new 2's leap: in from behind the wreck, front wheel high, over it, and down into its lane.
       let leapBack = 0;
       if ((slot.leapT ?? -1) >= 0) {
@@ -2328,13 +2393,10 @@ export class View {
           air += WHEELIE_PIVOT * Math.sin(wheelie);
         }
       }
-      // The jacket number ticks up part way through the flight.
-      if (slot.jumpT < 0 || slot.jumpT >= JUMP_TICK * this.t.rampAirTime) slot.shown = slot.number;
-      const jacket = `${slot.shown}${slot.jumped && slot.shown === slot.number ? '*' : ''}`;
-      for (const r of slot.pack) {
-        if (r.jacket === jacket) continue;
-        r.jacket = jacket;
-        r.bike.setJacket(String(slot.shown), baseColorOf(slot.color), jacket.endsWith('*') ? new THREE.Color(...live.ramp.base) : undefined);
+      // The jacket number ticks up part way through the flight (in a pack, each rider's part way through its own: ridePack).
+      if (!rippling) {
+        if (slot.jumpT < 0 || slot.jumpT >= JUMP_TICK * this.t.rampAirTime) slot.shown = slot.number;
+        for (const r of slot.pack) this.putJacket(slot, r, slot.shown);
       }
       // A jumped bike rides in a ring of the ramp's light until a swipe makes it primes again.
       const underMat = slot.under.material as THREE.MeshBasicMaterial;
@@ -2387,6 +2449,7 @@ export class View {
       slot.root.rotation.set(0, 0, 0);
       slot.label.visible = false;
       slot.under.position.set(slot.x, 0.03, back);
+      if ((slot.packT ?? -1) >= 0) slot.packT! += dt;
       this.ridePack(slot, state.speed * 0.7, dt, dist, back, streak * 0.5, true);
     }
 

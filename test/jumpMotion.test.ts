@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  JUMP, TRICKS, TRICK_END, chooseTrick, isLoneJump, jumpArc, landingBounce, trickFrame, trickFromParam,
+  JUMP, TRICKS, TRICK_END, chooseTrick, isLoneJump, jumpArc, landingBounce, packDelay, packJump, packJumpDone, trickFrame, trickFromParam,
   type TrickKind,
 } from '../src/render/jumpMotion';
 
@@ -167,6 +167,80 @@ describe('a trick in the air', () => {
         for (const key of ['flip', 'roll', 'spin', 'fly', 'hands', 'heels'] as const) expect(Math.abs(f[key] - prev[key])).toBeLessThan(0.05);
         prev = f;
       }
+    }
+  });
+});
+
+describe('a pack over a jump ramp: one rider after another (drawing only)', () => {
+  const FACE = 4.2;
+  const AIR15 = 1.5;
+  const SPEED = 30;
+
+  it('the front takes off at once; a rider further back takes off later, by its distance over the speed', () => {
+    expect(packDelay(0, SPEED)).toBe(0);
+    expect(packDelay(1.75, SPEED)).toBeCloseTo(1.75 / SPEED, 9);
+    expect(packDelay(5.25, SPEED)).toBeGreaterThan(packDelay(1.75, SPEED));
+    // Riding a little ahead of the front's line never puts a rider in the air early.
+    expect(packDelay(-0.5, SPEED)).toBe(0);
+    expect(packJump(0, 0, SPEED, AIR15, 1, LIP, FACE).phase).toBe('air');
+  });
+
+  it('a rider back in the pack climbs the face, then flies, then lands, in that order', () => {
+    const behind = 3.5;
+    const delay = behind / SPEED;
+    const order: string[] = [];
+    for (let t = 0; t <= delay + AIR15 + JUMP.landTime + 0.1; t += 1 / 240) {
+      const ph = packJump(t, behind, SPEED, AIR15, 1, LIP, FACE).phase;
+      if (order[order.length - 1] !== ph) order.push(ph);
+    }
+    expect(order).toEqual(['face', 'air', 'land', 'ground']);
+  });
+
+  it('every rider flies the same arc through space as the front, so the pack ripples rather than lifting as a block', () => {
+    // Just after the front leaves the lip, a rider further back is still on the face, lower and not yet flying: not a rigid block.
+    const front = packJump(0.1, 0, SPEED, AIR15, 1, LIP, FACE);
+    const back = packJump(0.1, 5.25, SPEED, AIR15, 1, LIP, FACE);
+    expect(back.phase).toBe('face');
+    expect(back.y).toBeLessThan(front.y);
+    // Over the same spot on the road, every rider is at the same height.
+    for (const behind of [0.22, 1.75, 3.5, 5.47]) {
+      for (const u of [0.1, 0.3, 0.5, 0.8]) {
+        const tFront = u * AIR15;
+        const p = packJump(tFront + behind / SPEED, behind, SPEED, AIR15, 1, LIP, FACE);
+        expect(p.y).toBeCloseTo(jumpArc(u, 1, LIP).y, 6);
+      }
+    }
+  });
+
+  it('the face runs from the road at its foot to the lip, continuous with the flight', () => {
+    const behind = 4;
+    // Just reaching the foot: on the road.
+    const foot = packJump(behind / SPEED - FACE / SPEED + 1e-6, behind, SPEED, AIR15, 1, LIP, FACE);
+    expect(foot.y).toBeCloseTo(0, 3);
+    // Just before and just after the lip: the same height.
+    const before = packJump(behind / SPEED - 1e-6, behind, SPEED, AIR15, 1, LIP, FACE);
+    const after = packJump(behind / SPEED + 1e-6, behind, SPEED, AIR15, 1, LIP, FACE);
+    expect(before.y).toBeCloseTo(LIP, 3);
+    expect(after.y).toBeCloseTo(LIP, 3);
+  });
+
+  it('each rider lands after exactly the rules\' air time of its own, and the whole pack has settled by packJumpDone', () => {
+    const behind = 5.25;
+    const delay = behind / SPEED;
+    expect(packJump(delay + AIR15 - 1e-3, behind, SPEED, AIR15, 1, LIP, FACE).phase).toBe('air');
+    expect(packJump(delay + AIR15 + 1e-3, behind, SPEED, AIR15, 1, LIP, FACE).phase).toBe('land');
+    const done = packJumpDone(behind, SPEED, AIR15);
+    const p = packJump(done + 1e-6, behind, SPEED, AIR15, 1, LIP, FACE);
+    expect(p).toMatchObject({ y: 0, pitch: 0, squash: 1, phase: 'ground' });
+  });
+
+  it('a rider lands later than the rules by less than the lane is kept clear past the landing (half a second of riding)', () => {
+    // A pack of e riders (rows 1.75 m apart, plus up to about 1 m of jostling) rides a number of at least 2^e,
+    // so at least 28 + 5.95 ln(2^e / 2) m/s (the glossary's speed): the last rider is never 0.5 s behind.
+    for (let e = 2; e <= 53; e++) {
+      const deepest = Math.floor((e - 1) / 2) * 1.75 + 0.22 + 1;
+      const speed = 28 + (37 / Math.log(500)) * Math.log(2 ** e / 2);
+      expect(packDelay(deepest, speed)).toBeLessThan(0.5);
     }
   });
 });

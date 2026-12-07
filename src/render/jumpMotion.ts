@@ -200,3 +200,71 @@ export function trickPivot(f: TrickFrame, c: number, out = { x: 0, y: 0, z: 0 })
   out.z = -c * Math.sin(f.flip);
   return out;
 }
+
+// --- Packs: one after another ---------------------------------------------------
+
+/**
+ * One rider of a pack over a jump ramp (Ed, 2026-12-07: "bike groups jump as a block instead of one by
+ * one"). Each rider takes the ramp when it reaches it, like riders in a column: one `behind` metres back
+ * from the pack's front reaches the lip `behind / speed` seconds after the front left it, so every rider
+ * climbs the same face, flies the same arc through space and lands on the same spot, one after another.
+ * Drawing only: in the rules the whole bike leaves at once and lands after `rampAirTime`.
+ */
+export interface PackJumpPoint {
+  /** height above the lane (metres), nose-up pitch (radians), suspension squash (1 = none) */
+  y: number;
+  pitch: number;
+  squash: number;
+  /** seconds since this rider left the lip (negative: still coming up to it) */
+  t: number;
+  /** 'face' climbing the ramp, 'air' flying, 'land' in its touchdown, 'ground' before the ramp or done */
+  phase: 'ground' | 'face' | 'air' | 'land';
+}
+
+/**
+ * Where a rider of a pack is `t` seconds after the pack's front left the lip.
+ * @param behind how far behind the front it rides (metres)
+ * @param speed the bikes' speed (metres per second)
+ * @param air the rules' air time (seconds)
+ * @param height look.jumpHeight, as for jumpArc
+ * @param lip the ramp's lip height, and `face` its length (metres)
+ */
+export function packJump(t: number, behind: number, speed: number, air: number, height: number, lip: number, face: number, out?: PackJumpPoint): PackJumpPoint {
+  const p = out ?? { y: 0, pitch: 0, squash: 1, t: 0, phase: 'ground' };
+  const own = t - packDelay(behind, speed);
+  p.t = own;
+  p.y = 0;
+  p.pitch = 0;
+  p.squash = 1;
+  p.phase = 'ground';
+  if (own < 0) {
+    // Still riding up to the lip: up the ramp's face (nothing changes before its foot).
+    const toLip = -own * Math.max(1, speed);
+    if (toLip < face) {
+      p.phase = 'face';
+      p.y = lip * (1 - toLip / face);
+      p.pitch = Math.atan2(lip, face);
+    }
+  } else if (own < air) {
+    const arc = jumpArc(own / Math.max(0.1, air), height, lip);
+    p.phase = 'air';
+    p.y = arc.y;
+    p.pitch = arc.pitch;
+  } else if (own - air < JUMP.landTime) {
+    const land = landingBounce(own - air, height);
+    p.phase = 'land';
+    p.pitch = land.pitch;
+    p.squash = land.squash;
+  }
+  return p;
+}
+
+/** How long after the pack's front a rider `behind` metres back reaches the lip (seconds). */
+export function packDelay(behind: number, speed: number): number {
+  return Math.max(0, behind) / Math.max(1, speed);
+}
+
+/** Seconds after the front left the lip until the pack's last rider, `deepest` metres back, has landed and settled. */
+export function packJumpDone(deepest: number, speed: number, air: number): number {
+  return packDelay(deepest, speed) + air + JUMP.landTime;
+}
