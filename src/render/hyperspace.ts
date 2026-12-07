@@ -25,7 +25,7 @@ import type { AuxRoad, RoadSegment, Stretch } from '../sim/sim';
 import { keepUntwisted, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP } from './bend';
 import { live, primeColor } from './colors';
 import { gramBetween, zerosBetween } from './stripMath';
-import { zeta, zetaRowComplex } from './zeta';
+import { zetaRowComplex } from './zeta';
 
 /** t at the start of every strip (the night sky's Dirichlet galaxy is drawn at the same t), and metres of road per unit of t */
 export const T0 = 1000;
@@ -48,8 +48,14 @@ const MAX_SING = 12;
 const MAX_MARKS = 24;
 /** metres down the road a barrel roll is placed, seen coming */
 const ROLL_AHEAD = 700;
-/** metres from the camera the vortex is drawn, on its line of sight */
-const VORTEX_AHEAD = 1150;
+/**
+ * The vortex as a tunnel (Ed, 2026-12-07): its far centre TUNNEL_FAR metres ahead along the camera's line of sight,
+ * its outer points TUNNEL_NEAR from the camera, depth falling as (1 − u)^TUNNEL_CURVE (nearly evenly, so the points
+ * come on at about the bikes' own speed and crowd to the centre only by perspective).
+ */
+const TUNNEL_FAR = 1800;
+const TUNNEL_NEAR = 6;
+const TUNNEL_CURVE = 1.3;
 
 /** a pole on the ribbon: radius of its ring, metres */
 const POLE_R = 1.6;
@@ -280,25 +286,49 @@ const VORTEX_P_MAX = 20000;
 // pointing straight out from the centre, its head at the dot, its tail reaching back towards the centre, longer the
 // further out it is and the faster the bikes go, brightest at the head.
 const PTS_VERT = /* glsl */ `
+#define TUNNEL_CURVE ${TUNNEL_CURVE.toFixed(2)}
 attribute float aP;
 attribute vec2 aDir;
-uniform float uCount, uRadius, uWidth, uStreak, uTurn;
+uniform float uCount, uTurn, uFlow, uLen, uNear, uFar, uR0, uR1, uWidthPx;
+uniform vec2 uViewport;
 varying float vB;
 varying vec2 vUv;
+varying float vA;
+// Where a prime stands in the tunnel, u from 0 (its far centre) to 1 (beside the camera): depth falls and the radius
+// widens as u grows, so the further a point is from the spiral's centre, the nearer it is (Ed, 2026-12-07: "can we
+// make it 3D and the further out points are closer?"). In the mesh's own frame, -z ahead along the camera's line of sight.
+vec3 tunnel(vec2 d, float u) {
+  float z = uNear + (uFar - uNear) * pow(1.0 - u, TUNNEL_CURVE);
+  float r = mix(uR0, uR1, u);
+  return vec3(d * r, -z);
+}
 void main() {
   vUv = position.xy;
+  vA = 0.0;
   if (aP > uCount) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vB = 0.0; return; }
   float c = cos(uTurn), s = sin(uTurn);
   vec2 d = vec2(c * aDir.x - s * aDir.y, s * aDir.x + c * aDir.y);
-  float r = uRadius * aP / uCount;
+  // streaming towards the camera along its arm, coming round again at the far centre
+  float u = fract(aP / uCount + uFlow);
   // each its own length, so they do not march in step
-  float len = r * uStreak * (0.55 + 0.9 * fract(sin(aP * 78.233) * 12345.678));
-  vec2 at = d * (r - len * (1.0 - position.x)) + vec2(-d.y, d.x) * position.y * uWidth;
-  vec4 mvPosition = modelViewMatrix * vec4(at, 0.0, 1.0);
+  float len = uLen * (0.55 + 0.9 * fract(sin(aP * 78.233) * 12345.678));
+  vec4 head = projectionMatrix * modelViewMatrix * vec4(tunnel(d, u), 1.0);
+  vec4 tail = projectionMatrix * modelViewMatrix * vec4(tunnel(d, max(0.0, u - len)), 1.0);
+  vec2 hs = head.xy / max(head.w, 1e-3);
+  vec2 ts = tail.xy / max(tail.w, 1e-3);
+  vec2 along = (hs - ts) * uViewport;
+  vec2 dir = length(along) > 1e-4 ? normalize(along) : vec2(1.0, 0.0);
+  vec2 across = vec2(-dir.y, dir.x) / uViewport * 2.0;
+  vec4 at = mix(tail, head, position.x);
+  at.xy += across * position.y * uWidthPx * at.w;
+  gl_Position = at;
   // brighter towards the dense centre; a few in every hundred brighter still
   vB = 0.6 + 0.6 * (1.0 - aP / uCount) + (fract(sin(aP * 12.9898) * 43758.5453) > 0.96 ? 0.8 : 0.0);
-  // (Written so the road's bend and the strip's twist leave it alone: it is placed where the road heads, as a whole.)
-  gl_Position = projectionMatrix * vec4(mvPosition.xyz, 1.0);
+  // fading in at the far centre and out before it reaches the camera, so nothing pops; and thinner where the road is
+  // (below the middle of the screen, close by), so the floor of the tunnel is the strip
+  vec3 vd = (modelViewMatrix * vec4(d, 0.0, 0.0)).xyz;
+  float floorK = mix(1.0, smoothstep(-0.8, -0.3, vd.y), smoothstep(0.35, 0.65, u));
+  vA = smoothstep(0.0, 0.06, u) * (1.0 - smoothstep(0.8, 0.96, u)) * floorK;
 }
 `;
 
@@ -319,11 +349,12 @@ uniform vec3 uA, uHot;
 uniform float uOpacity;
 varying float vB;
 varying vec2 vUv;
+varying float vA;
 void main() {
   // bright at the head, fading along the tail, soft across
   float d = pow(vUv.x, 1.6) * exp(-vUv.y * vUv.y * 9.0);
   vec3 col = mix(uA, uHot, clamp(vB * 0.6, 0.0, 1.0));
-  gl_FragColor = vec4(col * d * uOpacity * clamp(vB * 2.4, 0.6, 2.4), 1.0);
+  gl_FragColor = vec4(col * d * uOpacity * vA * clamp(vB * 2.4, 0.6, 2.4), 1.0);
 }
 `;
 
@@ -455,9 +486,7 @@ export class Hyperspace {
   private readonly vortex: THREE.Mesh;
   private readonly vortexMat: THREE.ShaderMaterial;
   private readonly stars: THREE.Points;
-  private readonly zz: [number, number] = [0, 0];
   private vortexGlow = 0.75;
-  private readonly pinDir = new THREE.Vector3();
   private readonly pinRoll = new THREE.Quaternion();
   private readonly zAxis = new THREE.Vector3(0, 0, 1);
   private speed = 0;
@@ -536,7 +565,11 @@ export class Hyperspace {
       transparent: true,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
-      uniforms: { uTurn: { value: 0 }, uCount: { value: 1500 }, uRadius: { value: 1500 }, uWidth: { value: 5 }, uStreak: { value: 0.2 }, uOpacity: { value: 0 }, uA: c(), uHot: c() },
+      uniforms: {
+        uTurn: { value: 0 }, uCount: { value: 1500 }, uFlow: { value: 0 }, uLen: { value: 0.02 }, uNear: { value: TUNNEL_NEAR },
+        uFar: { value: TUNNEL_FAR }, uR0: { value: 30 }, uR1: { value: 70 }, uWidthPx: { value: 2.5 }, uViewport: { value: new THREE.Vector2(1280, 720) },
+        uOpacity: { value: 0 }, uA: c(), uHot: c(),
+      },
     });
     keepUntwisted(this.vortexMat);
     this.vortex = new THREE.Mesh(vgeo, this.vortexMat);
@@ -733,7 +766,7 @@ export class Hyperspace {
     const sky = this.here;
     this.vortex.visible = sky > 0.01;
     this.speed = p.speed;
-    if (this.vortex.visible) this.placeVortex(dist, p.score);
+    if (this.vortex.visible) this.placeVortex(dist, p.score, p.dt);
     const vu = this.vortexMat.uniforms;
     vu.uOpacity.value = sky * this.vortexGlow;
     // a bright colour from the palette: its accent (the jump ramps' colour), warming to near-white at the brightest dots
@@ -979,24 +1012,28 @@ export class Hyperspace {
   readonly far = new THREE.Group();
 
   /**
-   * Place the vortex on the horizon: 1,150 m on, its centre where the road heads, moved by ζ(½ + it) at the horizon's t
-   * (90 m to a unit), so it sits on the road's axis at each zero. It turns as t climbs, and spreads and brightens as the
-   * bikes ride deeper into the strip (over the first 3 km) and as the number grows (primes further out, a wider field).
+   * The vortex as a tunnel (Ed, 2026-12-07: "I'd like the dirichlet spiral to feel more tunnel-like ... can we make it
+   * 3D and the further out points are closer?"): each prime, at its place on the spiral, stands in a funnel round the
+   * road, its centre far ahead at the vanishing point and its outer arms coming round past the camera; the points pour
+   * towards you with the bikes' speed (each fading out before it reaches the camera and in again at the far centre).
+   * It turns as t climbs, widens a little as the bikes ride deeper in and as the number grows (primes further out).
    */
-  private placeVortex(dist: number, score: number): void {
-    const AHEAD = 1150;
-    const t = this.tAt(dist + AHEAD);
-    zeta(0.5, t, this.zz);
+  private placeVortex(dist: number, score: number, dt: number): void {
+    const t = this.tAt(dist + 1150);
     const deep = Math.min(1, Math.max(0, dist - (this.current?.from ?? dist)) / 3000);
     const digits = Math.max(0, Math.log10(Math.max(1, score)) - 9);
     const u = this.vortexMat.uniforms;
     u.uCount.value = Math.min(VORTEX_P_MAX, 4000 * Math.pow(5, digits / 7));
     u.uTurn.value = -(t - T0) * 0.2;
-    // past every edge of the screen: well over the view's half-width at the vortex's distance
-    u.uRadius.value = 3200 * (0.8 + 0.2 * deep) * (1 + 0.05 * digits);
-    // about 3 pixels wide at the vortex's distance on a desktop; the streaks lengthen with the speed (60% of the radius at 240 m/s)
-    u.uWidth.value = 5;
-    u.uStreak.value = Math.min(0.6, 0.1 + 0.5 * Math.max(0, (this.speed - 100) / 140));
+    // Pouring towards the camera with the speed: half way along a point comes on at about 1.3 times the bikes' speed,
+    // near the camera at about their own; the faster they go the faster it pours past.
+    const span = (TUNNEL_FAR - TUNNEL_NEAR) * TUNNEL_CURVE * Math.pow(0.5, TUNNEL_CURVE - 1);
+    u.uFlow.value = (u.uFlow.value + (dt * this.speed * 1.3) / span) % 1;
+    // A tight centre, widening to pass the camera beyond the screen's edges; a little wider deeper in and as the number grows.
+    u.uR0.value = 4;
+    u.uR1.value = 70 * (0.9 + 0.1 * deep) * (1 + 0.04 * digits);
+    // streaks a tenth of a second of the flow long at 100 m/s, longer at speed
+    u.uLen.value = (this.speed * 0.1) / span + 0.03 * Math.max(0, Math.min(1, (this.speed - 100) / 140));
     // Its centre is pinned to the middle of the screen (pinVortex). The zeros, which used to swing its centre across the
     // road, now brighten it instead: a pulse as each zero passes under the bikes.
     const tNow = this.tAt(dist);
@@ -1007,16 +1044,20 @@ export class Hyperspace {
   }
 
   /**
-   * The vortex's centre pinned to the middle of the screen, VORTEX_AHEAD on along the camera's own line of sight,
-   * facing it, and turned as the camera rolls with the strip (Ed, 2026-12-07: "the spiral in the background moves around
+   * The vortex's centre pinned to the middle of the screen, the tunnel set in the camera's own frame (its far centre on
+   * the line of sight), and turned as the camera rolls with the strip (Ed, 2026-12-07: "the spiral in the background moves around
    * a lot; I think the center should be pinned to the middle of the screen and it rotates as you rotate"). Each frame,
    * once the camera is placed.
    */
-  pinVortex(camera: THREE.Camera, roll: number): void {
+  pinVortex(camera: THREE.Camera, roll: number, width: number, height: number): void {
     if (!this.vortex.visible) return;
     camera.updateMatrixWorld();
-    camera.getWorldDirection(this.pinDir);
-    this.vortex.position.copy(camera.position).addScaledVector(this.pinDir, VORTEX_AHEAD);
+    // the tunnel's frame is the camera's own: its far centre on the line of sight, its points coming round past it
+    this.vortex.position.copy(camera.position);
+    const u = this.vortexMat.uniforms;
+    u.uViewport.value.set(width, height);
+    // about 2.5 pixels wide on a 720-line screen, as wide for its size on any other
+    u.uWidthPx.value = 2.5 * Math.max(0.75, height / 720);
     this.pinRoll.setFromAxisAngle(this.zAxis, -roll);
     this.vortex.quaternion.copy(camera.quaternion).multiply(this.pinRoll);
     if (this.vortex.parent) this.vortex.parent.worldToLocal(this.vortex.position);
