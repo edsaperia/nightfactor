@@ -47,7 +47,8 @@ function drive(speed: number, seconds: number, extra: (dist: number) => Partial<
 
 describe('rolls, seen far off and ridden gently, never jump', () => {
   for (const speed of [147, 200, 240]) {
-    it(`at ${speed} m/s: the strip's roll and the camera's are continuous in angle and in angular speed, and the strip ahead never jumps`, () => {
+    // (90 s of frames, each one updating the whole strip: a few seconds here, longer on a slow runner)
+    it(`at ${speed} m/s: the strip's roll and the camera's are continuous in angle and in angular speed, and the strip ahead never jumps`, { timeout: 60000 }, () => {
       const s = drive(speed, 90);
       // several rolls and dives came and went
       const rolls = new Set(s.flatMap((x) => x.rolls.split(',').filter(Boolean))).size;
