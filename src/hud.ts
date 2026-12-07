@@ -3,13 +3,46 @@ import * as THREE from 'three';
 import type { SimEvent, SimState } from './sim/sim';
 import { live } from './render/colors';
 import { Dial } from './dial';
+import { defaultMusicSettings, targetBpm } from './audio/tempo';
+
+/** The music's beat, read for the score's glow at your peak (src/audio/audio.ts, GameAudio). */
+export interface BeatSource {
+  /** 0 on the beat heard now, rising to 1 just before the next; -1 with no music running */
+  beatPhase(): number;
+  /** the context's clock as heard now, or -1 */
+  heardTime(): number;
+  beatLog(): { heard: number; beats: number[] } | null;
+  readonly muted: boolean;
+}
+
+/** ?peakfx=on forces the peak effect on, off keeps it off; log records the beat against the glow (window.nightfactorPeakFx). */
+const peakFxParam = new URLSearchParams(window.location.search).get('peakfx');
 
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 export class Hud {
   /** bottom left: the score, the highest number reached in this one long run (a wipeout keeps it) */
-  private peak = el('score').querySelector<HTMLElement>('.now')!;
+  private scoreBox = el('score');
+  private peak = this.scoreBox.querySelector<HTMLElement>('.now')!;
+  private peakText = this.peak.querySelector<HTMLElement>('.n')!;
+  /**
+   * At your peak (Ed, 2026-12-07): the score's neon copy (faded in and out) and its halo (beating with the
+   * music), each driven by a held opacity animation whose time is set each frame (no styles written).
+   */
+  private fxCopies = [...this.peak.querySelectorAll<HTMLElement>('.pfx > span')];
+  private fxGlow = this.holdOpacity(this.peak.querySelector<HTMLElement>('.pfx .glow')!);
+  private fxNeon = this.holdOpacity(this.peak.querySelector<HTMLElement>('.pfx .neon')!);
+  /** how far the effect is in (0 to 1), eased; the glow last set; the beat when there is no music to follow */
+  private fxK = 0;
+  private fxGlowSet = -1;
+  private fxNeonSet = -1;
+  private fxOn = false;
+  private fxPhase = 0;
+  private fxLast = -1;
+  private fxTempo = defaultMusicSettings();
+  /** the music's beat (set by main.ts once the sound exists) */
+  beat: BeatSource | null = null;
   /** top centre (left middle in landscape): the number you are on now, in the dial, and counted round it */
   private dialBox = el('dial');
   private dialCanvas = this.dialBox.querySelector('canvas')!;
@@ -195,9 +228,11 @@ export class Hud {
 
   update(state: SimState, playing = true): void {
     if (state.peak !== this.lastScore) {
-      this.peak.textContent = String(state.peak);
+      const text = String(state.peak);
+      this.peakText.textContent = text;
+      for (const copy of this.fxCopies) copy.textContent = text;
       // A long score steps down a size, so on a phone it never runs into the pause and sound buttons beside it.
-      const digits = this.peak.textContent.length;
+      const digits = text.length;
       this.peak.classList.toggle('long', digits >= 5 && digits < 7);
       this.peak.classList.toggle('longer', digits >= 7 && digits < 11);
       this.peak.classList.toggle('longest', digits >= 11);
@@ -212,6 +247,76 @@ export class Hud {
       this.lastNumber = state.score;
     }
     this.dialBox.classList.toggle('down', !state.alive);
+    this.peakEffect(state);
+  }
+
+  /** A paused animation of an element's opacity from 0 to 1 over 1000 ms: its currentTime sets the opacity. */
+  private holdOpacity(target: HTMLElement): Animation | null {
+    if (typeof target.animate !== 'function') return null;
+    const a = target.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 1000, fill: 'both' });
+    a.pause();
+    a.currentTime = 0;
+    return a;
+  }
+
+  /**
+   * At your peak (Ed, 2026-12-07; question 459: cycling neon that pulses on the beat): while the number you
+   * are on is your score and above 20, the score cycles slowly through the logo's cyan, pink and gold (CSS)
+   * and its halo swells on each beat of the music heard, read from the music engine's own clock. It eases in
+   * over about a second and out a little slower; it is off during the wipeout shot (letterbox), on the
+   * title card and on the pause screen. With the sound muted it still follows the (silent) music's beat,
+   * more gently; with no music running at all it keeps a gentle beat of its own at the tempo the music
+   * would have at this speed.
+   */
+  private peakEffect(state: SimState): void {
+    const now = performance.now();
+    const dt = this.fxLast < 0 ? 0 : Math.min(0.1, (now - this.fxLast) / 1000);
+    this.fxLast = now;
+    const atPeak = state.alive && state.score === state.peak && state.peak > 20;
+    const hidden =
+      this.root.classList.contains('titled') || this.root.classList.contains('paused') || document.documentElement.classList.contains('letterboxed');
+    const want = peakFxParam === 'off' ? 0 : (peakFxParam === 'on' || atPeak) && !hidden ? 1 : 0;
+    // Eased both ways, never snapping: in with a time constant of 0.3 s, out with 0.45 s.
+    this.fxK += (want - this.fxK) * (1 - Math.exp(-dt / (want > this.fxK ? 0.3 : 0.45)));
+    if (want === 0 && this.fxK < 0.003) this.fxK = 0;
+    const on = this.fxK > 0;
+    if (on !== this.fxOn) {
+      this.fxOn = on;
+      this.scoreBox.classList.toggle('peakfx', on);
+    }
+    if (!on) return;
+
+    // The beat: from the music heard when it is running, else a beat of our own at the tempo it would have.
+    let phase = this.beat ? this.beat.beatPhase() : -1;
+    const fromMusic = phase >= 0;
+    if (fromMusic) this.fxPhase = phase;
+    else {
+      this.fxPhase = (this.fxPhase + (dt * targetBpm(this.fxTempo, state.speed, 'synth')) / 60) % 1;
+      phase = this.fxPhase;
+    }
+    // A quick swell into the beat (the last 7% of the one before) and a decay through it: brightest on the beat.
+    const lead = phase > 0.93 ? ((phase - 0.93) / 0.07) ** 2 : 0;
+    const env = Math.max(lead, Math.exp(-5 * phase));
+    const gentle = !fromMusic || this.beat!.muted;
+    const glow = this.fxK * (gentle ? 0.25 + 0.35 * env : 0.15 + 0.85 * env);
+    if (this.fxNeon && Math.abs(this.fxK - this.fxNeonSet) > 0.002) {
+      this.fxNeonSet = this.fxK;
+      this.fxNeon.currentTime = this.fxK * 1000;
+    }
+    if (this.fxGlow && Math.abs(glow - this.fxGlowSet) > 0.002) {
+      this.fxGlowSet = glow;
+      this.fxGlow.currentTime = glow * 1000;
+    }
+    if (peakFxParam === 'log') this.logBeat(now, phase, glow, fromMusic);
+  }
+
+  /** ?peakfx=log: each frame's time, the clock heard, the beat phase and the glow, for checks (window.nightfactorPeakFx). */
+  private logBeat(now: number, phase: number, glow: number, fromMusic: boolean): void {
+    const w = window as unknown as { nightfactorPeakFx?: { samples: number[][]; beats: () => unknown } };
+    if (!w.nightfactorPeakFx) w.nightfactorPeakFx = { samples: [], beats: () => this.beat?.beatLog() ?? null };
+    const samples = w.nightfactorPeakFx.samples;
+    samples.push([now, this.beat ? this.beat.heardTime() : -1, phase, glow, fromMusic ? 1 : 0]);
+    if (samples.length > 4000) samples.splice(0, 1000);
   }
 
   private pulse(target: HTMLElement): void {
