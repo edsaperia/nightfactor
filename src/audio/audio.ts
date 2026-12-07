@@ -178,8 +178,8 @@ export class GameAudio {
 
   /**
    * Hyperspace's music (Ed chose the sequencer, 2026-12-07): in over two bars at the same tempo while
-   * `on`, out again when it goes false. For the hyperspace switch (`tuning.hyperspace`) to call each frame;
-   * nothing calls it yet.
+   * `on`, out again when it goes false. Called each frame from main.ts: on from the moment the city starts to sink
+   * ahead of hyperspace, off on riding back into the city or at a wipeout (Hyperspace.musicOn in src/render/hyperspace.ts).
    */
   setHyperspace(on: boolean): void {
     this.music?.setHyperspace(on);

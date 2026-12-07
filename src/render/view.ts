@@ -11,7 +11,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { FlarePass, makeLensPass } from './lens';
 import { APPROACH_TIME } from '../approach';
-import { roadView, speedFeel, STEP, type AuxRoad, type Obstacle, type RoadSegment, type SimEvent, type SimState } from '../sim/sim';
+import { roadView, speedFeel, STEP, type AuxRoad, type Obstacle, type RoadSegment, type SimEvent, type SimState, type Stretch } from '../sim/sim';
 import { Wrecks } from './wrecks';
 import type { Tuning } from '../sim/tuning';
 import { bikeDetail, generateBike, makeBikeEnvironment, setBikeEnvironment, type Bike, type RiderPose } from './bike';
@@ -24,7 +24,8 @@ import { rampColor, Ramps, RAMP_HEIGHT } from './ramps';
 import { chooseTrick, isLoneJump, JUMP, jumpArc, landingBounce, trickFrame, trickPivot, type Trick, type TrickFrame, type TrickKind } from './jumpMotion';
 import { Walls } from './walls';
 import { RunUps } from './runup';
-import { bend, BEND_START, installBend, nearFade, updateBend } from './bend';
+import { bend, BEND_START, installBend, keepUntwisted, nearFade, sinkIntoVoid, twistBow, twistCam, twistOn, twistTable, updateBend, voidCam, voidFade, voidZone } from './bend';
+import { Hyperspace, THIN_IN, THIN_OUT } from './hyperspace';
 import { makeLabel } from './labels';
 import { Trail } from './trail';
 import { LEVEL_HEIGHT, makeGlowTexture, makeGroundGlow, NO_REFLECT, roadElevation, sideRoadElevation, World } from './world';
@@ -91,7 +92,7 @@ export const look = {
    */
   uneven: 1,
   /**
-   * How much obstacles stand out: edge strips, chevrons and a rim in the palette's hazard colour,
+   * How much obstacles stand out: edge hyperspace, chevrons and a rim in the palette's hazard colour,
    * brighter bodies, and drawn taller and a little wider (the rules' sizes do not change).
    * 0 = the look before it.
    */
@@ -551,6 +552,11 @@ export class View {
   private dropPlanner = new DropPlanner();
   private riverPlanner = new RiverPlanner();
   private crossings: readonly Crossing[] = NO_CROSSINGS;
+  /** the critical strip, drawn (hyperspace.ts) */
+  readonly hyperspace = new Hyperspace();
+  private voidMarked = 0;
+  private readonly spaceTint = new THREE.Color();
+  private readonly noPoles = (o: Obstacle) => o.kind !== 'pole';
   private drops: Drops = NO_DROPS;
   private brokenDecks: BrokenDecks;
   /** the zeta range in the sky; made last, so everything else is made exactly as before it */
@@ -719,6 +725,11 @@ export class View {
     this.scene.add(this.zeta.mesh);
     this.sky = new SkyDome();
     this.scene.add(this.sky.mesh, this.sky.light, this.sky.light.target);
+    this.scene.add(this.hyperspace.group);
+    // The twist reads the camera's own world matrix (by reference: never a frame behind); the far scenery is not twisted.
+    twistCam.value = this.camera.matrixWorld;
+    voidCam.value = this.camera.matrixWorld;
+    for (const m of [this.sky.mesh.material, this.zeta.mesh.material].flat()) keepUntwisted(m as THREE.Material);
     // Names, for the perf overlay's notes (what a newly compiled shader is for).
     this.obstacles.group.name = 'obstacles';
     this.walls.group.name = 'walls';
@@ -744,6 +755,8 @@ export class View {
       this.world?.dispose();
       this.world = new World(lanes, this.t, this.glowTex);
       this.scene.add(this.world.group);
+      // Marked from the start, so the void's variant of every shader is compiled with the rest while loading.
+      sinkIntoVoid(this.world.group);
     }
     for (const slot of this.slots) this.releaseSlot(slot);
     for (const l of this.leavers) this.releaseSlot(l.slot);
@@ -780,6 +793,8 @@ export class View {
     this.dropPlanner.reset();
     this.drops = NO_DROPS;
     this.riverPlanner.reset();
+    this.hyperspace.reset();
+    voidFade.value = 0;
     this.crossings = NO_CROSSINGS;
     this.fallen = 0;
     this.mirrorY = 0;
@@ -2107,6 +2122,11 @@ export class View {
     this.obstacles.hazard = look.hazard;
     this.paintScene();
     let pt = perfStart();
+    // Hyperspace: no broken deck anywhere near it (Ed, 2026-12-07; the rules keep river crossings away, planCrossings).
+    if (state.hyperspace.length && drops.size) {
+      const kept = new Map([...drops].filter(([, p]) => !nearStrip(state.hyperspace, p.edge - 200, p.edge + p.length + 100)));
+      if (kept.size !== drops.size) this.drops = kept;
+    }
     if (perf.on && crossings.length !== this.perfRivers) {
       perfNote(crossings.length > this.perfRivers ? 'river planned' : 'river passed');
       this.perfRivers = crossings.length;
@@ -2117,15 +2137,20 @@ export class View {
     this.brokenDecks.update(drops.size ? this.placeDrop(roads, dist) : null, dt);
     pt = perfSlow(pt, 'world update');
     updateBend(dist, look.bend);
-    this.zeta.update(dist, look.zetaRange);
+    this.drawStrip(state, roads, dist, dt);
+    const strip = this.hyperspace.here;
+    pt = perfSlow(pt, 'hyperspace update');
+    this.zeta.update(dist, look.zetaRange * (1 - strip));
     pt = perfSlow(pt, 'zeta update');
-    this.sky.update(dt, look.sky, this.camera, this.renderer.domElement.height);
+    this.sky.update(dt, look.sky * (1 - strip), this.camera, this.renderer.domElement.height);
     this.lightFlash(this.sky.flash);
     pt = perfSlow(pt, 'sky update');
     this.obstacles.walls = state.walls;
     this.branchState = state;
+    // The strip's poles are drawn by the strip (hyperspace.ts), not as obstacle models.
+    const things = state.offRoad.length ? [...state.obstacles, ...state.offRoad] : state.obstacles;
     this.obstacles.update(
-      state.offRoad.length ? [...state.obstacles, ...state.offRoad] : state.obstacles,
+      state.hyperspace.length ? things.filter(this.noPoles) : things,
       dist, this.placeObstacle, dt,
       // Bright only if there is a pack of yours in its lane right now, and it would hurt that pack.
       // Every part of a smash wall is bright if the wall would hurt any of your packs: the whole
@@ -2620,11 +2645,116 @@ export class View {
 
     this.sky.aim(this.camera);
     pt = perfSlow(pt, 'bikes and camera');
-    this.renderMirror();
+    // In the void there is no wet road to reflect anything: the reflection pass is skipped.
+    if (this.hyperspace.here < 0.6) this.renderMirror();
     pt = perfSlow(pt, 'reflection pass', 12);
+    const twisted = this.twistCamera(dt);
     this.composer.render(dt);
+    if (twisted) this.untwistCamera();
     perfSlow(pt, 'render passes', 25);
     this.adaptQuality();
+  }
+
+  /**
+   * Hyperspace (hyperspace.ts): the world sinks into the void where the rules' strip covers the road; the
+   * ribbon, the poles, the vortex and the stars; the fog opens and the background deepens to space while the bikes
+   * are in it.
+   */
+  private drawStrip(state: SimState, roads: ReturnType<typeof roadView>, dist: number, dt: number): void {
+    const strip = this.hyperspace;
+    if (!state.hyperspace.length && !strip.current) return;
+    // Every material of the world sinks into the void (marked again whenever the world gains things).
+    // (Checked a few times a second: the towers' signs and the side roads come and go deep in the world's tree.)
+    if (++this.voidMarked % 30 === 0) sinkIntoVoid(this.world.group);
+    strip.update({
+      dist, dt,
+      hyperspace: state.hyperspace,
+      score: state.score,
+      speed: state.speed,
+      lanes: state.factors.map((_, i) => state.lead + state.facing * i),
+      ramps: state.ramps.map((r) => r.d),
+      fork: state.fork ? { d: state.fork.d, joinD: state.fork.joinD } : null,
+      upright: this.camera.aspect < 1,
+      poleLanes: state.obstacles.filter((o) => o.kind === 'pole'),
+      road: roads.road,
+      aux: roads.aux,
+      laneToX: this.laneToX,
+      lift: this.lift,
+      auxAt: (a, d) => {
+        const shift = this.world.awayShift(a, d);
+        return shift === null ? null : { shift, y: sideRoadElevation(a, d, this.drops) - this.elevation };
+      },
+      poles: [...state.obstacles, ...state.offRoad].filter((o) => o.kind === 'pole').map((o) => ({ ...this.placeObstacle(o), d: o.d })),
+    });
+    voidZone.value.copy(strip.zone);
+    voidFade.value = strip.fade;
+    const far = strip.group.visible ? 2400 : 900;
+    if (this.camera.far !== far) {
+      this.camera.far = far;
+      this.camera.updateProjectionMatrix();
+    }
+    const k = strip.here;
+    const fog = this.scene.fog as THREE.Fog;
+    if (k <= 0 && fog.far === 290) return;
+    const ss = THREE.MathUtils.smoothstep;
+    fog.near = THREE.MathUtils.lerp(45, 320, ss(k, 0.2, 1));
+    fog.far = k <= 0 ? 290 : THREE.MathUtils.lerp(290, 1500, ss(k, 0.2, 1));
+    this.spaceTint.copy(live.night.color).multiplyScalar(0.16);
+    fog.color.copy(live.haze.color).lerp(this.spaceTint, ss(k, 0.1, 0.9));
+    if (this.scene.background instanceof THREE.Color) this.scene.background.copy(live.night.color).lerp(this.spaceTint, ss(k, 0.1, 0.9));
+  }
+
+  private camRoll = 0;
+
+  /**
+   * The camera rolls with the critical strip's twist (hyperspace.ts `shape`), so the road and the bikes stay mostly upright
+   * on screen while the void, the stars and the vortex wheel round and up and down is lost: in effect it is carried about
+   * the strip's centre line as the strip is at the camera's own distance, and rolled as the strip is at the bikes, lagging
+   * a touch (0.07 s, never more than 0.12 rad), so the near strip stays level with the bottom of the screen. The camera
+   * itself never moves: the twist table is made relative to it (so nothing near it is culled by where it would be
+   * untwisted, and the camera rig is untouched), and the far scenery is turned against the roll instead.
+   */
+  private twistCamera(dt: number): boolean {
+    const strip = this.hyperspace;
+    twistOn.value = strip.twisting && strip.group.visible ? 1 : 0;
+    if (!twistOn.value) {
+      this.camRoll = 0;
+      strip.far.rotation.z = 0;
+      return false;
+    }
+    const cam = this.camera;
+    // the strip's centre line across where the camera is (the road's own middle, smoothed)
+    const axisX = strip.axisAt(-cam.position.z);
+    // The camera rolls as the strip is at the bikes, a touch late; it is carried as the strip is where the camera is.
+    const atBikes = strip.twistAt(0).x;
+    const k = 1 - Math.exp(-dt / 0.07);
+    // (The shortest way round: a finished roll, dropped from the strip's list, leaves the angle a whole turn less.)
+    const TAU = Math.PI * 2;
+    this.camRoll += TAU * Math.round((atBikes - this.camRoll) / TAU);
+    this.camRoll += (atBikes - this.camRoll) * k;
+    this.camRoll = atBikes + THREE.MathUtils.clamp(this.camRoll - atBikes, -0.12, 0.12);
+    const c = strip.twistAt(-cam.position.z);
+    const cy = c.y, rx = c.z, ry = c.w;
+    // (the camera rides up and down a U or a ^ with the formation, at its own place across)
+    const lift = strip.bowAt(-cam.position.z) * (cam.position.x - axisX) ** 2;
+    // Everything relative to the camera: o = C_cam + R(-roll)(C(d) - C_cam + r(d) - r_cam) - lift_cam; the shader adds
+    // R(angle - roll)(p - C(d) + bow · across²), C(d) the strip's centre line there.
+    const cr = Math.cos(-this.camRoll), sr = Math.sin(-this.camRoll);
+    for (let i = 0; i < strip.shapeTable.length; i++) {
+      const a = strip.shapeTable[i];
+      const vx = a.z - rx + strip.axisTable[i] - axisX;
+      const vy = a.y - cy + a.w - ry;
+      twistTable.value[i].set(a.x - this.camRoll, a.y, axisX + cr * vx - sr * vy, cy + sr * vx + cr * vy - lift);
+      twistBow.value[i].set(strip.bowTable[i], strip.axisTable[i]);
+    }
+    // The void wheels round instead: the vortex and the stars turned against the roll.
+    strip.far.rotation.z = -this.camRoll;
+    return true;
+  }
+
+  private untwistCamera(): void {
+    // Nothing drawn after this frame (the pause screen's riders, a reflection) is twisted.
+    twistOn.value = 0;
   }
 
   /** A lightning flash lights the haze over the city and the riders, gently; put back exactly after. */
@@ -2638,4 +2768,9 @@ export class View {
     fog.color.lerp(this.flashTint, flash * 0.16);
     this.hemi.intensity = 1.5 * (1 + 0.6 * flash);
   }
+}
+
+/** Whether anything from d0 to d1 comes near a stretch of the critical strip (its thinning city included). */
+function nearStrip(hyperspace: readonly Stretch[], d0: number, d1: number): boolean {
+  return hyperspace.some((x) => d1 > x.from - THIN_IN && d0 < x.to + THIN_OUT);
 }
