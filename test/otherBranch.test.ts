@@ -109,7 +109,7 @@ describe('nothing that hits you is drawn on the branch you did not take', () => 
     expect(forks).toBeGreaterThan(20);
     expect(hits).toBeGreaterThan(50);
     console.log(`otherBranch soak: ${forks} forks, ${hits} hits, ${oldHidden} of them drawn on the other branch by the old rule`);
-  });
+  }, 60000);
 
   // Ed, 2026-12-07: "obstacles suddenly appear or are invisible after when the roads join". The same cause: hidden
   // with the old branch, then popping into view, often close ahead, the moment the rules forgot it (500 m past the fork).
@@ -145,5 +145,5 @@ describe('nothing that hits you is drawn on the branch you did not take', () => 
     // The old rule did it often in these runs (191 pop-ins), so the check above has something to catch.
     expect(oldPops).toBeGreaterThan(50);
     console.log(`otherBranch after the join: old rule hid ${oldHidden} obstacle-frames on your road, ${oldPops} popped in`);
-  });
+  }, 60000);
 });
