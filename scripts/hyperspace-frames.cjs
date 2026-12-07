@@ -76,7 +76,7 @@ const SCENES = [
     ],
   },
   {
-    name: 'bow', group: '7 · A U or a ^ across the strip', query: 'hyperspace=near', clearAhead: true,
+    name: 'bow', group: '7 · A U or a ^ across the strip', query: 'hyperspace=near', clearAhead: true, avoidRamps: true,
     shots: [
       ['a bow ahead', (i) => i.bow !== null && i.bow < -100],
       ['in it', (i) => i.bow !== null && i.bow > 0.4],
@@ -207,7 +207,7 @@ async function main() {
       const client = await context.newCDPSession(page);
       let shot = 0;
       for (let f = 1; f <= MAX_FRAMES && shot < scene.shots.length; f++) {
-        const info = await page.evaluate(({ crash, toRamp, f }) => {
+        const info = await page.evaluate(({ crash, toRamp, avoidRamps, f }) => {
           const bb = window.battlebike;
           const s = bb.state;
           const w = (window.__strip ??= { crashAt: null, crashD: null, forkD: null, landed: false });
@@ -227,6 +227,8 @@ async function main() {
             if (inside) target = next.lane > s.lead ? 'ArrowRight' : next.lane < s.lead ? 'ArrowLeft' : null;
             else if (onIt) target = s.lead > s.roadLeft + 1 ? 'ArrowLeft' : 'ArrowRight';
           }
+          // Steering round ramps altogether (a jump would hide what the scene is for).
+          if (avoidRamps && next && next.d - s.dist < 400 && onIt) target = s.lead > s.roadLeft + 1 ? 'ArrowLeft' : 'ArrowRight';
           if (crash && s.alive && s.dist > (s.hyperspace[0]?.from ?? Infinity) + 300) {
             const p = s.obstacles.filter((o) => o.kind === 'pole' && o.d - s.dist > 20).sort((a, b) => a.d - b.d)[0];
             if (p) target = p.lane > s.lead ? 'ArrowRight' : p.lane < s.lead ? 'ArrowLeft' : null;
@@ -261,7 +263,7 @@ async function main() {
             bow: bw ? (s.dist < bw.d ? s.dist - bw.d : (s.dist - bw.d) / bw.length) : null,
             score: s.score, speed: s.speed, f,
           };
-        }, { crash: !!scene.crash, toRamp: !!scene.toRamp, f });
+        }, { crash: !!scene.crash, toRamp: !!scene.toRamp, avoidRamps: !!scene.avoidRamps, f });
         if (f % 100 === 0) console.log(scene.name, f, JSON.stringify({ toStart: Math.round(info.toStart), poleAhead: Math.round(info.poleAhead), score: info.score }));
         if (scene.steer && f % 45 === 0) await page.keyboard.press(f % 90 ? 'ArrowLeft' : 'ArrowRight');
         if (info.target && f % 8 === 0) await page.keyboard.press(info.target);
