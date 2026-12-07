@@ -87,6 +87,7 @@ function args() {
     else if (k === '--no-intra') o.intra = false;
     else if (k === '--quick') o.quick = true;
     else if (k === '--list') o.list = true;
+    else if (k === '--report-only') o.reportOnly = true;
     else throw new Error(`unknown option ${k}`);
   }
   return o;
@@ -374,6 +375,8 @@ function zfRun(opts) {
     return {
       a: A ? A.name : '(background)', b: B ? B.name : '(background)',
       blended: !!(A && A.blended) || !!(B && B.blended),
+      // Both drawn blended, without writing depth: neither ever hides the other in the game, so not a fight there.
+      bothBlended: !!(A && A.blended) && !!(B && B.blended),
       self: P.a === P.b,
       pixels: P.n, cams: [...P.cams], box: [P.x0, P.y0, P.x1, P.y1], metres: Math.round(lin(zMed) * 10) / 10,
       centre: [iMed % W, H - 1 - Math.floor(iMed / W)],
@@ -450,6 +453,11 @@ async function main() {
   let samples = SAMPLES;
   if (o.only) samples = samples.filter((s) => o.only.some((n) => s.name === n || s.name.startsWith(n)));
   if (o.list) { for (const s of samples) console.log(`${s.name}\t${s.query}\t${s.seek ?? s.at.join(',')}`); return; }
+  if (o.reportOnly) {
+    const { results } = JSON.parse(fs.readFileSync(path.join(o.out, 'report.json'), 'utf8'));
+    fs.writeFileSync(path.join(o.out, 'report.md'), report(results, o));
+    return;
+  }
   const sizes = o.quick ? ['desktop'] : o.size === 'both' ? ['desktop', 'phone'] : [o.size];
   const dist = path.resolve(o.dist || build());
   fs.mkdirSync(o.out, { recursive: true });
@@ -583,13 +591,16 @@ async function main() {
   console.log(`report: ${path.join(o.out, 'report.md')}`);
 }
 
+/** Glows named in reports written before pairs carried `bothBlended`. */
+const BLENDED_NAMES = /lamp pool|edge wash|pool$/;
+
 /** The markdown report: pairs ranked over every sample, then each sample's pairs. */
 function report(results, o) {
   const byPair = new Map();
   for (const r of results) {
     for (const p of r.pairs ?? []) {
       const key = `${p.a} ✕ ${p.b}`;
-      const e = byPair.get(key) ?? { a: p.a, b: p.b, blended: p.blended, pixels: 0, shots: 0, seen: new Set(), worst: null };
+      const e = byPair.get(key) ?? { a: p.a, b: p.b, blended: p.blended, bothBlended: p.bothBlended ?? (BLENDED_NAMES.test(p.a) && BLENDED_NAMES.test(p.b)), pixels: 0, shots: 0, seen: new Set(), worst: null };
       e.pixels += p.pixels;
       e.seen.add(`${r.size}-${r.sample}-f${r.frame}`);
       e.shots = e.seen.size;
@@ -597,7 +608,9 @@ function report(results, o) {
       byPair.set(key, e);
     }
   }
-  const ranked = [...byPair.values()].sort((a, b) => b.pixels - a.pixels);
+  const all = [...byPair.values()].sort((a, b) => b.pixels - a.pixels);
+  const ranked = all.filter((e) => !e.bothBlended);
+  const glows = all.filter((e) => e.bothBlended);
   const shots = results.filter((r) => !r.missing);
   const L = [];
   L.push('# Z-fight sweep');
@@ -616,6 +629,10 @@ function report(results, o) {
       L.push(`| ${e.pixels} | ${e.shots} | ${e.a} ✕ ${e.b} | ${e.blended ? 'yes' : ''} | ${e.worst.label} (${e.worst.pixels} px) | ${e.worst.metres} | ${e.worst.crop ? `![](${e.worst.crop})` : ''} |`);
     }
   }
+  if (glows.length) {
+    L.push('');
+    L.push(`Left out, as both are drawn blended without writing depth (they add up and never hide each other in the game): ${glows.map((e) => `${e.a} ✕ ${e.b} (${e.pixels} px)`).join('; ')}.`);
+  }
   L.push('');
   L.push('## Shot by shot');
   for (const r of shots) {
@@ -623,7 +640,7 @@ function report(results, o) {
     L.push(`### ${r.size} ${r.sample} frame ${r.frame} (at ${r.dist.toFixed(0)} m, score ${r.score}): ${r.total} px`);
     L.push('');
     L.push(`![](${r.image})`);
-    for (const p of r.pairs.slice(0, 12)) {
+    for (const p of r.pairs.filter((q) => !(q.bothBlended ?? (BLENDED_NAMES.test(q.a) && BLENDED_NAMES.test(q.b)))).slice(0, 12)) {
       L.push(`- ${p.pixels} px: ${p.a} ✕ ${p.b}${p.blended ? ' (blended)' : ''}${p.self ? ' (inside one mesh)' : ''}, ${p.metres} m away, at (${p.at.join(', ')}), seen at ${p.cams.join('/')}${p.crop ? ` — ![](${p.crop})` : ''}`);
     }
   }
