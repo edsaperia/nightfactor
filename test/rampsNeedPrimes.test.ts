@@ -274,7 +274,10 @@ describe('ramps need primes (Ed, 2026-12-06)', () => {
       1234: ['398:3097865968:1:7076.792', '272:1387358057:2:7307.992'],
       77: ['296:1988282089:3:6835.283', '261:3408472559:1:7034.254'],
     };
-    const crowded = { ...tuning, rampMinGap: 150, rampMaxGap: 300, forks: false, rampsNeedPrimes: false };
+    // All recorded with the obstacle primes picked by place among the primes (levelScale 'index'); on the log
+    // scale (Ed, 2026-12-07, the default) the rows differ: GOLDEN_LOG, recorded then.
+    const IDX = { ...tuning, levelScale: 'index' as const };
+    const crowded = { ...IDX, rampMinGap: 150, rampMaxGap: 300, forks: false, rampsNeedPrimes: false };
     // GOLDEN still holds with the run-up clear off as well (no-obstacles-on-the-run-up, 2026-12-07); with it on,
     // every ramp's run-up is clear and its ramp stood further ahead, recorded then in GOLDEN_RUNUP.
     const GOLDEN_RUNUP: Record<number, [string, string]> = {
@@ -282,10 +285,12 @@ describe('ramps need primes (Ed, 2026-12-06)', () => {
       1234: ['374:2318151797:2:6951.129', '253:1298508152:6:7288.374'],
       77: ['362:3176921890:3:6818.809', '270:2834684728:3:6874.338'],
     };
+    const GOLDEN_LOG: Record<number, string> = { 3: '346:2572610952:2:6975.611', 1234: '358:3641835360:1:7040.249', 77: '362:3073917874:3:6818.809' };
     for (const seed of [3, 1234, 77]) {
-      expect(fingerprint(seed, { ...tuning, rampsNeedPrimes: false, rampRunupClear: 0 })).toBe(GOLDEN[seed][0]);
+      expect(fingerprint(seed, { ...IDX, rampsNeedPrimes: false, rampRunupClear: 0 })).toBe(GOLDEN[seed][0]);
       expect(fingerprint(seed, { ...crowded, smashWalls: false, rampRunupClear: 0 })).toBe(GOLDEN[seed][1]);
-      expect([fingerprint(seed, { ...tuning, rampsNeedPrimes: false }), fingerprint(seed, { ...crowded, smashWalls: false })]).toEqual(GOLDEN_RUNUP[seed]);
+      expect([fingerprint(seed, { ...IDX, rampsNeedPrimes: false }), fingerprint(seed, { ...crowded, smashWalls: false })]).toEqual(GOLDEN_RUNUP[seed]);
+      expect(fingerprint(seed, { ...tuning, rampsNeedPrimes: false })).toBe(GOLDEN_LOG[seed]);
     }
     // With smash walls as well, ramps that close together now move on past a wall rather than stand
     // within 120 m of it (ramp-wall-clearance), so these were re-recorded then: on 092f3de they were

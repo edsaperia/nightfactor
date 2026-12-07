@@ -301,9 +301,13 @@ describe('smash walls', () => {
     // ramp's lane kept clear for the whole flight): they were 196:3103103875:4:4959.359 and 233:3377528160:4:4927.160.
     // GOLDEN still holds with the run-up clear off too (no-obstacles-on-the-run-up, 2026-12-07); with it on, each
     // ramp's whole run-up is clear, so a few obstacles in ramp lanes are gone: recorded then.
-    expect(fingerprint(3, { ...tuning, smashWalls: false, rampRunupClear: 0 })).toBe(GOLDEN[3]);
-    expect(fingerprint(1234, { ...tuning, smashWalls: false, rampRunupClear: 0 })).toBe(GOLDEN[1234]);
-    expect([fingerprint(3, { ...tuning, smashWalls: false }), fingerprint(1234, { ...tuning, smashWalls: false })]).toEqual(['194:1288653101:4:4959.359', '231:1174308339:3:4822.362']);
+    // All of these with the obstacle primes picked by place among the primes (levelScale 'index'), as they were
+    // recorded; on the log scale (Ed, 2026-12-07, the default) the rows' primes differ, recorded then below.
+    const IDX = { ...tuning, levelScale: 'index' as const };
+    expect(fingerprint(3, { ...IDX, smashWalls: false, rampRunupClear: 0 })).toBe(GOLDEN[3]);
+    expect(fingerprint(1234, { ...IDX, smashWalls: false, rampRunupClear: 0 })).toBe(GOLDEN[1234]);
+    expect([fingerprint(3, { ...tuning, smashWalls: false }), fingerprint(1234, { ...tuning, smashWalls: false })]).toEqual(GOLDEN_LOG);
+    expect([fingerprint(3, { ...IDX, smashWalls: false }), fingerprint(1234, { ...IDX, smashWalls: false })]).toEqual(['194:1288653101:4:4959.359', '231:1174308339:3:4822.362']);
   });
 
   it('change only the wall rows of a seeded run when switched on', () => {
@@ -344,3 +348,6 @@ const GOLDEN: Record<number, string> = {
   3: '195:2619352393:4:4959.359',
   1234: '230:3075766696:3:4837.808',
 };
+
+/** Walls off, on the log scale (2026-12-07, the default). */
+const GOLDEN_LOG = ['209:2132060543:4:5057.274', '225:3257775501:1:4914.049'];

@@ -401,7 +401,11 @@ describe('switched off', () => {
   it('leaves seeded runs at a billion exactly as on main', () => {
     // Recorded on main at 4c2fbe8 (after #120's run-up clears and #121's drawbridges, the same as at 839c2de; first recorded at 3c78802, before the strip), the same runs
     // held at 1,000,000,005 and 4,500,000,000,001,335. Re-record on main when main changes placement.
-    expect([fingerprint(1, BILLION, OFF), fingerprint(3, 4500000000001335, OFF)]).toEqual(GOLDEN_MAIN);
+    // With the obstacle primes picked by place among the primes (levelScale 'index'), as recorded; on the log scale
+    // (Ed, 2026-12-07, the default) the rows' primes differ: GOLDEN_LOG, recorded then.
+    const OFF_IDX = { ...OFF, levelScale: 'index' as const };
+    expect([fingerprint(1, BILLION, OFF_IDX), fingerprint(3, 4500000000001335, OFF_IDX)]).toEqual(GOLDEN_MAIN);
+    expect([fingerprint(1, BILLION, OFF), fingerprint(3, 4500000000001335, OFF)]).toEqual(GOLDEN_LOG);
     const s = createState(1, { ...OFF, startScore: BILLION });
     ride(s, 600, OFF);
     expect(s.hyperspace).toEqual([]);
@@ -413,3 +417,6 @@ describe('switched off', () => {
 });
 
 const GOLDEN_MAIN = ['205:3382182724:17670.432', '170:3600033874:28615.446']; // main at 4c2fbe8
+
+/** On the log scale (2026-12-07, the default): a billion's rows carry small and middling primes as well as spires. */
+const GOLDEN_LOG = ['148:2671908256:17670.432', '169:3685287242:28615.446'];

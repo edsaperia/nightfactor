@@ -327,7 +327,8 @@ describe('obstacles', () => {
 
   it('are staggered within a row, and come in several kinds', () => {
     // (The old ladder's kinds, one-lane only: two-lane pieces stand level, their columns side by side.)
-    const t = { ...tuning, overLevelChance: 0, sizeClasses: false, twoLane: false };
+    // (Primes by place among the primes, as before the log scale: at 30 that brings every kind up to 29 within the run.)
+    const t = { ...tuning, levelScale: 'index' as const, overLevelChance: 0, sizeClasses: false, twoLane: false };
     const s = createState(8, t);
     const kinds = new Set<string>();
     let staggered = false;
