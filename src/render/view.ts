@@ -25,7 +25,7 @@ import { chooseTrick, isLoneJump, JUMP, jumpArc, landingBounce, trickFrame, tric
 import { Walls } from './walls';
 import { RunUps } from './runup';
 import { bend, BEND_START, installBend, keepUntwisted, nearFade, sinkIntoVoid, twistBow, twistCam, twistOn, twistTable, updateBend, voidCam, voidFade, voidZone } from './bend';
-import { Hyperspace, THIN_IN, THIN_OUT } from './hyperspace';
+import { followRoll, Hyperspace, THIN_IN, THIN_OUT } from './hyperspace';
 import { makeLabel } from './labels';
 import { Trail } from './trail';
 import { LEVEL_HEIGHT, makeGlowTexture, makeGroundGlow, NO_REFLECT, roadElevation, sideRoadElevation, World } from './world';
@@ -114,6 +114,18 @@ export const look = {
    * behind the city, its zeros standing as spires. 0 = none, and the picture is exactly as before it.
    */
   zetaRange: 1,
+  /**
+   * Hyperspace (src/render/hyperspace.ts). `stripTwist`: how fast the strip's wandering twist turns, as a share of
+   * the first build's (Ed, 2026-12-07: "the twisting or barrel rolling speed is too high ... turn them down a bit"):
+   * 0.5 turns it half as fast (at most 0.0028 rad a metre, 0.42 rad/s at 147 m/s; it was 0.0057, 0.83 rad/s).
+   * `stripRoll`: seconds of riding a barrel roll takes (4.4; it was 2.2, so its fastest is about 2.1 rad/s, was 4.3).
+   * `poleHeight`: metres a pole stands (22; it was 11). `poleGlow`: how bright a pole glows (1; 0 is the first build's,
+   * with no glow).
+   */
+  stripTwist: 0.5,
+  stripRoll: 4.4,
+  poleHeight: 22,
+  poleGlow: 1,
   /**
    * River crossings (src/render/rivers.ts, river.ts): now and then the towers end and the road crosses a
    * river on a bridge, the sky and the zeta range open over the water. The share of the usual crossings:
@@ -2736,6 +2748,11 @@ export class View {
         return shift === null ? null : { shift, y: sideRoadElevation(a, d, this.drops) - this.elevation };
       },
       poles: [...state.obstacles, ...state.offRoad].filter((o) => o.kind === 'pole').map((o) => ({ ...this.placeObstacle(o), d: o.d })),
+      twistRate: look.stripTwist,
+      rollTime: look.stripRoll,
+      poleHeight: look.poleHeight,
+      poleGlow: look.poleGlow,
+      pixel: (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)) / Math.max(1, this.renderer.domElement.height),
     });
     voidZone.value.copy(strip.zone);
     voidFade.value = strip.fade;
@@ -2771,23 +2788,22 @@ export class View {
     if (!twistOn.value) {
       this.camRoll = 0;
       strip.far.rotation.z = 0;
+      strip.pinVortex(this.camera, 0);
       return false;
     }
     const cam = this.camera;
     // the strip's centre line across where the camera is (the road's own middle, smoothed)
-    const axisX = strip.axisAt(-cam.position.z);
+    const axisX = strip.axisAt(-cam.position.z * 0.5);
     // The camera rolls as the strip is at the bikes, a touch late; it is carried as the strip is where the camera is.
-    const atBikes = strip.twistAt(0).x;
-    const k = 1 - Math.exp(-dt / 0.07);
-    // (The shortest way round: a finished roll, dropped from the strip's list, leaves the angle a whole turn less.)
-    const TAU = Math.PI * 2;
-    this.camRoll += TAU * Math.round((atBikes - this.camRoll) / TAU);
-    this.camRoll += (atBikes - this.camRoll) * k;
-    this.camRoll = atBikes + THREE.MathUtils.clamp(this.camRoll - atBikes, -0.12, 0.12);
-    const c = strip.twistAt(-cam.position.z);
+    this.camRoll = followRoll(this.camRoll, strip.twistAt(0).x, dt);
+    // Carried as the strip is halfway from the camera to the bikes (it was where the camera is): through a roll the
+    // strip turns between the two, and carried at the camera the bikes, rolled into view, were thrown across the
+    // screen by the turn between; halfway halves that, and keeps the strip under the camera close to how it lies.
+    const carry = -cam.position.z * 0.5;
+    const c = strip.twistAt(carry);
     const cy = c.y, rx = c.z, ry = c.w;
     // (the camera rides up and down a U or a ^ with the formation, at its own place across)
-    const lift = strip.bowAt(-cam.position.z) * (cam.position.x - axisX) ** 2;
+    const lift = strip.bowAt(carry) * (cam.position.x - axisX) ** 2;
     // Everything relative to the camera: o = C_cam + R(-roll)(C(d) - C_cam + r(d) - r_cam) - lift_cam; the shader adds
     // R(angle - roll)(p - C(d) + bow · across²), C(d) the strip's centre line there.
     const cr = Math.cos(-this.camRoll), sr = Math.sin(-this.camRoll);
@@ -2800,6 +2816,7 @@ export class View {
     }
     // The void wheels round instead: the vortex and the stars turned against the roll.
     strip.far.rotation.z = -this.camRoll;
+    strip.pinVortex(this.camera, this.camRoll);
     return true;
   }
 

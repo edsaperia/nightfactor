@@ -22,7 +22,7 @@
  */
 import * as THREE from 'three';
 import type { AuxRoad, RoadSegment, Stretch } from '../sim/sim';
-import { bend, BEND_START, keepUntwisted, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP } from './bend';
+import { keepUntwisted, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP } from './bend';
 import { live, primeColor } from './colors';
 import { gramBetween, zerosBetween } from './stripMath';
 import { zeta, zetaRowComplex } from './zeta';
@@ -46,6 +46,11 @@ const AHEAD_MAX = 1000;
 const ALONG = 160;
 const MAX_SING = 12;
 const MAX_MARKS = 24;
+/** metres down the road a barrel roll is placed, seen coming */
+const ROLL_AHEAD = 700;
+/** metres from the camera the vortex is drawn, on its line of sight */
+const VORTEX_AHEAD = 1150;
+
 /** a pole on the ribbon: radius of its ring, metres */
 const POLE_R = 1.6;
 
@@ -165,7 +170,13 @@ void main() {
   float dm = vSigma * W;
   float dr = (1.0 - vSigma) * W;
   float dc = abs(vSigma - 0.5) * W;
-  col += uLine * aline(vSigma * vLanes, 0.7) * inside * 0.1 * farK;
+  // A line of light down the middle of each lane, which the bikes ride along (Ed, 2026-12-07: "rather than driving between
+  // the lines, you should drive along lines"); it used to mark the edges between lanes. The critical line stays at
+  // σ = ½: on an odd number of lanes it is the middle lane's own line, on an even number it runs between the two middle
+  // lanes. The zeros stay on it.
+  float lc = vSigma * vLanes - 0.5;
+  float ld = min(fract(lc), 1.0 - fract(lc)) * W / max(vLanes, 1.0);
+  col += uLine * (aline(lc, 1.1) * 0.32 + exp(-ld * ld * 4.0) * 0.08) * inside * farK;
   col += uLine * (exp(-dc * dc * 60.0) * 0.65 + exp(-dc * dc * 1.5) * 0.05) * inside * farK;
   col += uRailL * (exp(-dm * dm * 18.0) * 1.8 + exp(-abs(dm) * 1.1) * 0.2) * farK;
   col += uRailR * (exp(-dr * dr * 18.0) * 1.8 + exp(-abs(dr) * 1.1) * 0.2) * farK;
@@ -190,12 +201,20 @@ void main() {
 
 const POLE_VERT = /* glsl */ `
 uniform vec2 uSize;
+uniform float uPixel;
 varying vec2 vUv;
 varying float vDepth;
+varying float vWide;
 void main() {
   vUv = position.xy * 2.0;
   vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(0.0, uSize.y * 0.5 - 0.3, 0.0, 1.0);
-  mvPosition.xy += position.xy * uSize;
+  // Never thinner on screen than about 26 pixels across (its glowing spine a few), so a far pole still reads on a
+  // phone: far off the quad widens and the drawing inside keeps its spine a few pixels wide (vWide > 1).
+  float depth = max(1.0, -mvPosition.z);
+  float least = depth * uPixel * 26.0;
+  vWide = max(1.0, least / uSize.x);
+  mvPosition.x += position.x * uSize.x * vWide;
+  mvPosition.y += position.y * uSize.y;
   vDepth = -mvPosition.z;
   gl_Position = projectionMatrix * mvPosition;
 }
@@ -205,21 +224,38 @@ const POLE_FRAG = /* glsl */ `
 uniform vec3 uRing, uHot;
 float sq(float x) { return x * x; }
 uniform float uTime;
+uniform float uGlow;
 varying vec2 vUv;
 varying float vDepth;
+varying float vWide;
 void main() {
   // a funnel of light, |1/(s − a)| climbing to the pole: its outline, a spine, rings drawn in to the foot, a dark core
   vec2 q = vUv;
+  // far off the quad is widened (vWide): the funnel is drawn at its own width in the middle, the glow fills the rest
+  vec2 qf = vec2(q.x * vWide, q.y);
   float y = q.y * 0.5 + 0.5; // 0 at the ribbon, 1 at the top
   float rad = 0.07 / (y + 0.07) * 0.95;
-  float x = abs(q.x);
+  float x = abs(qf.x);
   float edge = exp(-sq((x - rad) / 0.03));
   float spine = exp(-x * x / 0.0008) * (1.0 - y) * 1.4;
   float rings = (1.0 - smoothstep(0.02, 0.05, abs(fract(log(rad + 0.02) * 3.0 - uTime * 0.8) - 0.5) - 0.42)) * step(x, rad);
-  float core = 1.0 - smoothstep(0.05, 0.09, length(vec2(q.x, (y - 0.03) * 3.0)));
+  float core = 1.0 - smoothstep(0.05, 0.09, length(vec2(qf.x, (y - 0.03) * 3.0)));
   vec3 col = uRing * (edge * 2.0 + rings * 0.45) + uHot * spine;
   float a = clamp(edge + spine + rings * 0.35 + core, 0.0, 1.0) * smoothstep(1.0, 0.6, y);
   col *= 1.0 - core;
+  // The glow (Ed, 2026-12-07: "poles need to be more visible; glow probably will do the trick"): a bright beam up the
+  // middle, past the bloom's threshold so it blooms, and a soft halo round it, in the hazard colour, the whole height;
+  // far off (widened) the beam keeps a few pixels' width, so a pole reads as a beacon well ahead.
+  // (q: across the drawn quad, 1 at its edge. Close up the beam is about 13 cm wide and the halo about 1.3 m; far off,
+  // where the quad is 26 pixels wide, they settle at about 1.5 and 5 pixels.)
+  float bx = abs(q.x);
+  float far = 1.0 - 1.0 / vWide;
+  float beamW = 0.03 / vWide + 0.11 * far;
+  float haloW = 0.3 / vWide + 0.38 * far;
+  float beam = exp(-bx * bx / (beamW * beamW)) * smoothstep(1.0, 0.75, y);
+  float halo = exp(-bx * bx / (haloW * haloW)) * smoothstep(1.0, 0.5, y) * (0.55 + 0.45 * smoothstep(0.0, 0.3, y));
+  col += uGlow * (uHot * beam * 2.6 + uRing * halo * 0.9);
+  a = max(a, clamp(uGlow * (beam + halo * 0.6), 0.0, 1.0));
   // nothing in the camera's face: gone within 4 m, whole from 12 m
   a *= smoothstep(4.0, 12.0, vDepth);
   gl_FragColor = vec4(col, a);
@@ -383,6 +419,13 @@ export interface HyperspaceScene {
   poleLanes: readonly { lane: number; d: number }[];
   /** the poles, and where each is drawn */
   poles: readonly { x: number; y: number; d: number; hidden?: boolean }[];
+  /** look.stripTwist, look.stripRoll, look.poleHeight, look.poleGlow (view.ts) */
+  twistRate: number;
+  rollTime: number;
+  poleHeight: number;
+  poleGlow: number;
+  /** metres a pixel covers at 1 m from the camera (2 tan(fov / 2) / the drawing's height in pixels), for the poles' least width on screen */
+  pixel: number;
 }
 
 export class Hyperspace {
@@ -414,9 +457,15 @@ export class Hyperspace {
   private readonly stars: THREE.Points;
   private readonly zz: [number, number] = [0, 0];
   private vortexGlow = 0.75;
+  private readonly pinDir = new THREE.Vector3();
+  private readonly pinRoll = new THREE.Quaternion();
+  private readonly zAxis = new THREE.Vector3(0, 0, 1);
   private speed = 0;
   /** barrel rolls placed along the road: where each starts, how long it is, and how far it has eased in (0 to 1) */
-  private rolls: { d: number; length: number; dir: 1 | -1; morph: number }[] = [];
+  private rolls: { d: number; full: number; length: number; dir: 1 | -1; morph: number; cancel?: boolean }[] = [];
+  /** the stretches round forks where the twist holds still, and how much twist distance is held behind them */
+  private holds: { fork: number; a: number; b: number; morph: number }[] = [];
+  private heldBehind = 0;
   /** dives placed along the road (Ed, 2026-12-07: "sometimes curve downwards"): where each starts, how long, how deep, eased in */
   private dives: { d: number; length: number; depth: number; morph: number }[] = [];
   /** whether the twist table is in use this frame */
@@ -463,7 +512,7 @@ export class Hyperspace {
       fragmentShader: POLE_FRAG,
       transparent: true,
       depthWrite: false,
-      uniforms: { uSize: { value: new THREE.Vector2(4.2, 11) }, uRing: c(), uHot: c(), uTime: { value: 0 } },
+      uniforms: { uSize: { value: new THREE.Vector2(4.2, 22) }, uRing: c(), uHot: c(), uTime: { value: 0 }, uGlow: { value: 1 }, uPixel: { value: 0.001 } },
     });
     this.poles = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), this.poleMat, 96);
     this.poles.count = 0;
@@ -494,7 +543,8 @@ export class Hyperspace {
     this.vortex.frustumCulled = false;
     this.vortex.renderOrder = 2;
     this.vortex.name = 'vortex';
-    this.far.add(this.vortex);
+    // (pinned to the middle of the screen each frame by pinVortex, not turned with the far group)
+    this.group.add(this.vortex);
     this.group.add(this.far);
 
     const sp = new Float32Array(2500 * 3);
@@ -540,6 +590,8 @@ export class Hyperspace {
     this.wipeKey = '';
     this.rolls = [];
     this.dives = [];
+    this.holds = [];
+    this.heldBehind = 0;
     this.twisting = false;
     this.here = 0;
     this.fade = 0;
@@ -619,7 +671,10 @@ export class Hyperspace {
           continue;
         }
         const lanes = a.joined && d >= a.joined.d ? a.joined : a;
-        const alpha = voidAt(only, d, wipe);
+        // The branch not taken fades as it curves away (from one road's width aside to three), so it never crosses the view.
+        const across = p.laneToX(lanes.right + 0.5) - p.laneToX(lanes.left - 0.5);
+        const away = Math.abs(at.shift) / Math.max(1, across);
+        const alpha = voidAt(only, d, wipe) * (1 - Math.min(1, Math.max(0, (away - 1) / 2)) ** 2);
         any ||= alpha > 0;
         b.set(i, p.laneToX(lanes.left - 0.5) + at.shift, p.laneToX(lanes.right + 0.5) + at.shift, at.y - 0.02, -ah, lanes.right - lanes.left + 1, alpha);
       }
@@ -668,6 +723,9 @@ export class Hyperspace {
     pu.uRing.value.copy(live.hazard.color);
     pu.uHot.value.copy(live.hazard.color).lerp(this.white, 0.6);
     pu.uTime.value = this.time;
+    pu.uSize.value.set(4.2, p.poleHeight);
+    pu.uGlow.value = p.poleGlow;
+    pu.uPixel.value = p.pixel;
 
     this.shape(p, cur, wipe);
 
@@ -755,24 +813,40 @@ export class Hyperspace {
   private shape(p: HyperspaceScene, cur: Stretch, wipe: number): void {
     const { dist } = p;
     const updown = p.upright ? 0.6 : 1;
-    // rolls: forget those behind, ease in those placed, place a new one when it may go
-    this.rolls = this.rolls.filter((r) => r.d + r.length > dist - 100);
-    for (const r of this.rolls) r.morph = Math.min(1, r.morph + p.dt / 0.5);
+    const smooth = (a: number, b: number, v: number) => {
+      const k = Math.max(0, Math.min(1, (v - a) / (b - a)));
+      return k * k * (3 - 2 * k);
+    };
+    // Rolls (Ed, 2026-12-07: "barrel rolls need to be drawn further away"; "transitions into barrel rolls aren't
+    // smooth"): a roll is placed ROLL_AHEAD (700 m) down the road, eased in, and seen coming as a tight corkscrew a third
+    // of its length; as it comes within 650 m to 200 m it draws out to its full length, a turn over rollTime seconds of
+    // riding (look.stripRoll), so the turn the bikes and the camera ride through is the gentle one. Only where no ramp
+    // or fork is near it and well inside the strip; never within 700 m of the last. A ramp or fork that turns up near
+    // one still far off (more than 250 m) eases it away again.
+    this.rolls = this.rolls.filter((r) => r.d + r.length > dist - 100 && !(r.cancel && r.morph <= 0));
+    const scale = p.rollTime / 2.2;
+    const full = Math.min(520 * scale, Math.max(280 * scale, p.speed * p.rollTime));
+    for (const r of this.rolls) {
+      const ahead = r.d - dist;
+      const blocked =
+        p.ramps.some((d) => d > r.d - 300 && d < r.d + r.full + 150) || (!!p.fork && p.fork.joinD > r.d - 150 && p.fork.d < r.d + r.full + 400);
+      if (blocked && ahead > 250) r.cancel = true;
+      r.morph = r.cancel ? Math.max(0, r.morph - p.dt / 0.5) : Math.min(1, r.morph + p.dt / 0.5);
+      r.length = r.full * (1 / 3 + (2 / 3) * smooth(650, 200, ahead));
+    }
     if (!cur.wipe) {
       const last = this.rolls[this.rolls.length - 1];
-      const d0 = dist + 150;
-      const length = Math.min(520, Math.max(280, p.speed * 2.2));
+      const d0 = dist + ROLL_AHEAD;
       const clear =
-        (!last || d0 > last.d + last.length + 700) &&
-        d0 - 300 >= cur.from && d0 + length + 300 <= cur.to &&
-        !p.ramps.some((d) => d > d0 - 300 && d < d0 + length + 150) &&
-        !(p.fork && p.fork.joinD > d0 - 150 && p.fork.d < d0 + length + 200) &&
-        !p.poleLanes.some((o) => o.d > dist && o.d < d0 + length && p.lanes.some((l) => Math.abs(l - o.lane) < 1.5));
-      if (clear) this.rolls.push({ d: d0, length, dir: Math.sin(d0 * 0.013) > 0 ? 1 : -1, morph: 0 });
+        (!last || d0 > last.d + last.full + 700) &&
+        d0 - 300 >= cur.from && d0 + full + 300 <= cur.to &&
+        !p.ramps.some((d) => d > d0 - 300 && d < d0 + full + 150) &&
+        // (clear of the stretch where the twist holds still round a fork, which begins 350 m before it)
+        !(p.fork && p.fork.joinD > d0 - 150 && p.fork.d < d0 + full + 400);
+      if (clear) this.rolls.push({ d: d0, full, length: full / 3, dir: Math.sin(d0 * 0.013) > 0 ? 1 : -1, morph: 0 });
     }
     // dives: now and then the strip curves downwards and plunges, 50 to 90 m over 350 to 550 m, and goes on lower down.
     // Placed 400 m ahead (eased in over 0.8 s), well inside hyperspace, clear of forks and ramps, at least 1,100 m apart.
-    // One wholly behind the camera is a constant drop everywhere, which the camera-relative table cancels: dropped freely.
     this.dives = this.dives.filter((v) => v.d + v.length > dist + TWIST_FROM - 50);
     for (const v of this.dives) v.morph = Math.min(1, v.morph + p.dt / 0.8);
     if (!cur.wipe) {
@@ -787,33 +861,81 @@ export class Hyperspace {
         !(p.fork && p.fork.joinD > d0 - 150 && p.fork.d < d0 + length + 200);
       if (clear) this.dives.push({ d: d0, length, depth: 50 + 40 * h, morph: 0 });
     }
+    // Forks (Ed, 2026-12-07: "when the ribbon splits, the two sides sometimes collide, or at least don't separate
+    // cleanly"): from 250 m before a fork to 450 m past it the twist holds still and the bow eases away, so both branches
+    // are turned as one rigid piece while they part. The held stretch is remembered (and its length carried on once it
+    // is behind), so the twist beyond it never jumps; one seen late eases in.
+    if (p.fork && !this.holds.some((z) => z.fork === p.fork!.d)) this.holds.push({ fork: p.fork.d, a: p.fork.d - 250, b: p.fork.d + 450, morph: 0 });
+    for (const z of this.holds) z.morph = Math.min(1, z.morph + p.dt / 1.0);
+    const RAMP = 100;
+    const F = (u: number) => { const k = Math.max(0, Math.min(1, u)); return k * k * k - (k * k * k * k) / 2; };
+    const heldBy = (z: { a: number; b: number }, d: number) =>
+      RAMP * F((d - z.a + RAMP) / RAMP) + Math.max(0, Math.min(d, z.b) - z.a) + (d > z.b ? Math.min(d - z.b, RAMP) - RAMP * F((d - z.b) / RAMP) : 0);
+    const holdFull = (z: { a: number; b: number }) => RAMP + (z.b - z.a);
+    this.holds = this.holds.filter((z) => {
+      if (z.b + RAMP >= dist + TWIST_FROM - 10) return true;
+      this.heldBehind += z.morph * holdFull(z);
+      return false;
+    });
+    const held = (d: number) => this.heldBehind + this.holds.reduce((sum, z) => sum + z.morph * heldBy(z, d), 0);
+    const holding = (d: number) => Math.min(1, this.holds.reduce((w, z) => w + z.morph * smooth(z.a - RAMP, z.a, d) * (1 - smooth(z.b, z.b + RAMP, d)), 0));
+
     let any = false;
-    const smooth = (a: number, b: number, v: number) => {
-      const k = Math.max(0, Math.min(1, (v - a) / (b - a)));
-      return k * k * (3 - 2 * k);
+    // On and on round: a sixth of a turn every kilometre or so, wandering faster and slower, and the rolls on top.
+    // (look.stripTwist scales how fast it turns along the road: 1 as first built, 0.5 half as fast)
+    const turned = (s0: number) => {
+      const u = s0 * p.twistRate;
+      return u * 0.0021 + 1.1 * Math.sin(u / 640) + 0.35 * Math.sin(u / 190 + 2);
     };
-    // On and on round: a third of a turn every kilometre or so, wandering faster and slower, and the rolls on top.
-    const turned = (s0: number) => s0 * 0.0021 + 1.1 * Math.sin(s0 / 640) + 0.35 * Math.sin(s0 / 190 + 2);
+    const twistS = (d: number) => d - cur.from - held(d);
     // Out of hyperspace it eases to the whole turn nearest where it is as it starts to leave, so it never unwinds.
-    const level = cur.to === Infinity ? 0 : Math.PI * 2 * Math.round(turned(cur.to - 450 - cur.from) / (Math.PI * 2));
-    for (let i = 0; i < TWIST_SAMPLES; i++) {
-      const d = dist + TWIST_FROM + TWIST_STEP * i;
+    const level = cur.to === Infinity ? 0 : Math.PI * 2 * Math.round(turned(twistS(cur.to - 450)) / (Math.PI * 2));
+    const envAt = (d: number) => {
       const envIn = smooth(cur.from + 150, cur.from + 450, d);
       const envOut = cur.to === Infinity ? 1 : 1 - smooth(cur.to - 450, cur.to - 150, d);
-      const env = wipe * envIn * envOut;
+      return { envIn, envOut, env: wipe * envIn * envOut };
+    };
+    const angleAt = (d: number) => {
+      const { envIn, envOut } = envAt(d);
       let roll = 0;
       for (const r of this.rolls) roll += r.dir * r.morph * Math.PI * 2 * smooth(r.d, r.d + r.length, d);
-      let dive = 0;
-      for (const v of this.dives) dive -= v.depth * v.morph * smooth(v.d, v.d + v.length, d);
+      const inside = envIn * (turned(twistS(d)) + roll);
+      return wipe * (inside + (level - inside) * (1 - envOut));
+    };
+    // A dive drops away beneath the bikes whichever way up the strip is: down in the strip's own frame where it falls,
+    // added up along the dive, so once it is behind it is the same drop everywhere (the camera-relative table cancels
+    // it, and forgetting it changes nothing). (It used to be turned by the strip's angle at every point ahead, so after
+    // a dive the road ahead swung round in loops through a roll, and jumped when the dive was forgotten.)
+    const SUB = 16;
+    const diveAt = (d: number): [number, number] => {
+      let fx = 0;
+      let fy = 0;
+      for (const v of this.dives) {
+        const end = v.d + v.length;
+        for (let k = 0; k < SUB; k++) {
+          const x0 = v.d + (v.length * k) / SUB;
+          if (x0 >= d) break;
+          const x1 = Math.min(v.d + (v.length * (k + 1)) / SUB, d);
+          const drop = v.depth * v.morph * (smooth(v.d, end, x1) - smooth(v.d, end, x0));
+          const mid = (x0 + x1) / 2;
+          const e = envAt(mid).env * updown;
+          const A = angleAt(mid);
+          fx += drop * e * Math.sin(A);
+          fy -= drop * e * Math.cos(A);
+        }
+      }
+      return [fx, fy];
+    };
+    for (let i = 0; i < TWIST_SAMPLES; i++) {
+      const d = dist + TWIST_FROM + TWIST_STEP * i;
+      const { env } = envAt(d);
       const s0 = d - cur.from;
-      this.bowTable[i] = env * bowAlong(s0);
-      const inside = envIn * (turned(s0) + roll);
-      const angle = wipe * (inside + (level - inside) * (1 - envOut));
-      // Long turns through space, side to side and up and down, and a gentle ripple on them.
-      // A dive drops away beneath the bikes whichever way up the strip is: down in the strip's own frame, turned with it.
-      const fall = env * updown * dive;
-      const rx = env * (24 * Math.sin(s0 / 520 + 1) + 7 * Math.sin(s0 / 170) + 0.7 * Math.sin(s0 / 95 + 1.3)) - Math.sin(angle) * fall;
-      const ry = env * updown * (14 * Math.sin(s0 / 430) + 4 * Math.sin(s0 / 120 + 0.5) + 1.2 * Math.sin(s0 / 48)) + Math.cos(angle) * fall;
+      this.bowTable[i] = env * bowAlong(s0) * (1 - holding(d));
+      const angle = angleAt(d);
+      // Long turns through space, side to side and up and down, and a gentle ripple on them; and the dives.
+      const [fx, fy] = diveAt(d);
+      const rx = env * (24 * Math.sin(s0 / 520 + 1) + 7 * Math.sin(s0 / 170) + 0.7 * Math.sin(s0 / 95 + 1.3)) + fx;
+      const ry = env * updown * (14 * Math.sin(s0 / 430) + 4 * Math.sin(s0 / 120 + 0.5) + 1.2 * Math.sin(s0 / 48)) + fy;
       any ||= Math.abs(this.bowTable[i]) > 1e-6 || Math.abs(angle) > 1e-4 || Math.abs(rx) > 1e-3 || Math.abs(ry) > 1e-3;
       this.shapeTable[i].set(angle, p.lift(d), rx, ry);
     }
@@ -875,11 +997,29 @@ export class Hyperspace {
     // about 3 pixels wide at the vortex's distance on a desktop; the streaks lengthen with the speed (60% of the radius at 240 m/s)
     u.uWidth.value = 5;
     u.uStreak.value = Math.min(0.6, 0.1 + 0.5 * Math.max(0, (this.speed - 100) / 140));
-    // Where the road heads: the bend's offset 500 m on, carried out to the vortex's distance.
-    const far = 500 - BEND_START;
-    const k = (AHEAD / 500) * far * far;
-    this.vortex.position.set(bend.value.x * k + this.zz[0] * 90, bend.value.y * k + 30 + this.zz[1] * 90, -AHEAD);
-    this.vortexGlow = 0.75 + 0.25 * deep;
+    // Its centre is pinned to the middle of the screen (pinVortex). The zeros, which used to swing its centre across the
+    // road, now brighten it instead: a pulse as each zero passes under the bikes.
+    const tNow = this.tAt(dist);
+    let near = Infinity;
+    for (const z of this.zeros) near = Math.min(near, Math.abs(z - tNow) * METRES_PER_T);
+    const pulse = Math.exp(-((near / 14) ** 2));
+    this.vortexGlow = (0.75 + 0.25 * deep) * (1 + 0.45 * pulse);
+  }
+
+  /**
+   * The vortex's centre pinned to the middle of the screen, VORTEX_AHEAD on along the camera's own line of sight,
+   * facing it, and turned as the camera rolls with the strip (Ed, 2026-12-07: "the spiral in the background moves around
+   * a lot; I think the center should be pinned to the middle of the screen and it rotates as you rotate"). Each frame,
+   * once the camera is placed.
+   */
+  pinVortex(camera: THREE.Camera, roll: number): void {
+    if (!this.vortex.visible) return;
+    camera.updateMatrixWorld();
+    camera.getWorldDirection(this.pinDir);
+    this.vortex.position.copy(camera.position).addScaledVector(this.pinDir, VORTEX_AHEAD);
+    this.pinRoll.setFromAxisAngle(this.zAxis, -roll);
+    this.vortex.quaternion.copy(camera.quaternion).multiply(this.pinRoll);
+    if (this.vortex.parent) this.vortex.parent.worldToLocal(this.vortex.position);
   }
 }
 
@@ -891,6 +1031,17 @@ export class Hyperspace {
  * the middle. It wanders smoothly between the two, never resting flat for long, its strength itself wandering, up to
  * 0.048 (twice the earlier bows' most: the edges of a nine-lane road about 18 m above or below its middle).
  */
+/**
+ * The camera's roll, following the strip's angle under the bikes a touch late (0.07 s), never more than 0.12 rad behind,
+ * and the shortest way round (a finished roll, forgotten, leaves the strip's angle a whole turn less).
+ */
+export function followRoll(camRoll: number, atBikes: number, dt: number): number {
+  const TAU = Math.PI * 2;
+  let r = camRoll + TAU * Math.round((atBikes - camRoll) / TAU);
+  r += (atBikes - r) * (1 - Math.exp(-dt / 0.07));
+  return atBikes + Math.max(-0.12, Math.min(0.12, r - atBikes));
+}
+
 export function bowAlong(s0: number): number {
   const side = 0.7 * Math.sin(s0 / 610 + 0.4) + 0.3 * Math.sin(s0 / 233 + 1.7);
   // pushed away from 0, so the strip spends its time curved, crossing flat only on its way from one to the other

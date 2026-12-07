@@ -43,11 +43,13 @@ const SCENES = [
     ],
   },
   {
-    name: 'fork', group: '3 · A fork splits the strip in two', query: 'hyperspace=near',
+    name: 'fork', group: '3 · A fork splits the strip in two', query: 'hyperspace=near', noHold: true,
     shots: [
+      ['the approach', (i) => i.inHyperspace && i.forkAhead !== null && i.forkAhead < 420],
       ['a fork ahead', (i) => i.inHyperspace && i.forkAhead !== null && i.forkAhead < 220],
       ['at the fork', (i) => i.inHyperspace && i.forkAhead !== null && i.forkAhead < 70],
-      ['the other branch climbing away', (i) => i.inHyperspace && i.sinceFork !== null && i.sinceFork > 40],
+      ['just past the split', (i) => i.inHyperspace && i.sinceFork !== null && i.sinceFork > 40],
+      ['the other branch well apart', (i) => i.inHyperspace && i.sinceFork !== null && i.sinceFork > 260],
     ],
   },
   {
@@ -60,7 +62,9 @@ const SCENES = [
   {
     name: 'roll', group: '6 · A barrel roll: the strip turns over, the bikes stay in their lanes', query: 'hyperspace=near', clearAhead: true,
     shots: [
-      ['the roll starts ahead', (i) => i.roll !== null && i.roll < -40],
+      ['seen coming: a tight corkscrew far ahead', (i) => i.roll !== null && i.roll < -520],
+      ['drawing out as it nears', (i) => i.roll !== null && i.roll > -300 && i.roll < -200],
+      ['the roll starts ahead', (i) => i.roll !== null && i.roll > -60 && i.roll < 0],
       ['a quarter of the way round', (i) => i.roll !== null && i.roll > 0.25],
       ['upside down', (i) => i.roll !== null && i.roll > 0.5],
       ['three quarters', (i) => i.roll !== null && i.roll > 0.75],
@@ -200,7 +204,18 @@ async function main() {
           window.__bench.sync = () => {};
           const bb = window.battlebike;
           if (bb && bb.view && !(window.nfLoad && window.nfLoad.showing())) return true;
+          // (the warm-up can step the game a while: nothing is hit before the scene starts)
+          const s = bb && bb.state;
+          if (s) {
+            const lanes = s.factors.flatMap((_, k) => [s.leadX + s.facing * k, s.lead + s.facing * k]);
+            s.obstacles = s.obstacles.filter((o) => o.d - s.dist > 12 || o.d - s.dist < -3 || !lanes.some((l) => Math.abs(l - o.lane) < 1.6));
+          }
           window.__bench.step(1);
+          // (and the number held, as the tests do: these scenes are about the look)
+          if (s) {
+            window.__hold ??= { score: s.score, factors: JSON.stringify(s.factors) };
+            if (s.alive && s.score !== window.__hold.score) { s.score = window.__hold.score; s.factors = JSON.parse(window.__hold.factors); }
+          }
           return false;
         });
         if (done) break;
@@ -210,11 +225,12 @@ async function main() {
       const client = await context.newCDPSession(page);
       let shot = 0;
       for (let f = 1; f <= MAX_FRAMES && shot < scene.shots.length; f++) {
-        const info = await page.evaluate(({ crash, toRamp, avoidRamps, f }) => {
+        const info = await page.evaluate(({ crash, toRamp, avoidRamps, steer, noHold, f }) => {
           const bb = window.battlebike;
           const s = bb.state;
           const w = (window.__strip ??= { crashAt: null, crashD: null, forkD: null, landed: false });
-          const lanes = s.factors.map((_, k) => s.leadX + s.facing * k);
+          // where the bikes are drawn and the lanes they are moving into (the rules count both)
+          const lanes = s.factors.flatMap((_, k) => [s.leadX + s.facing * k, s.lead + s.facing * k]);
           if (window.__clearAhead) s.obstacles = s.obstacles.filter((o) => o.kind !== 'pole');
           if (!crash || s.dist < s.hyperspace[0]?.from + 300) {
             s.obstacles = s.obstacles.filter((o) => o.d - s.dist > 12 || o.d - s.dist < -3 || !lanes.some((l) => Math.abs(l - o.lane) < 1.6));
@@ -232,11 +248,29 @@ async function main() {
           }
           // Steering round ramps altogether (a jump would hide what the scene is for).
           if (avoidRamps && next && next.d - s.dist < 400 && onIt) target = s.lead > s.roadLeft + 1 ? 'ArrowLeft' : 'ArrowRight';
+          // Dodging (the poles scene): if a pole stands in the formation's lanes within 200 m, steer for the nearest lanes
+          // that are clear that far (the scattered poles always leave a corridor as wide as the formation).
+          if (steer && s.alive) {
+            const n = s.factors.length;
+            const clear = (lead) => {
+              for (let k = 0; k < n; k++) {
+                const l = lead + s.facing * k;
+                if (l < s.roadLeft || l > s.roadRight) return false;
+                if (s.obstacles.some((o) => o.kind === 'pole' && Math.round(o.lane) === l && o.d > s.dist - 2 && o.d < s.dist + 200)) return false;
+              }
+              return true;
+            };
+            if (!clear(s.lead)) {
+              for (const dl of [-1, 1, -2, 2, -3, 3, -4, 4]) if (clear(s.lead + dl)) { target = dl < 0 ? 'ArrowLeft' : 'ArrowRight'; break; }
+            }
+          }
           if (crash && s.alive && s.dist > (s.hyperspace[0]?.from ?? Infinity) + 300) {
             const p = s.obstacles.filter((o) => o.kind === 'pole' && o.d - s.dist > 20).sort((a, b) => a.d - b.d)[0];
             if (p) target = p.lane > s.lead ? 'ArrowRight' : p.lane < s.lead ? 'ArrowLeft' : null;
           }
           const evs = window.__bench.step(1) || [];
+          // The number held (not in the wipeout, nor once a jump has changed it on purpose): these scenes are about the look.
+          if (!crash && !toRamp && !noHold && window.__hold && s.alive && s.score < window.__hold.score) { s.score = window.__hold.score; s.factors = JSON.parse(window.__hold.factors); }
           const strip = s.hyperspace[0];
           if (!s.alive && w.crashAt === null) { w.crashAt = s.time; w.crashD = s.dist; }
           if (w.crashAt !== null && s.alive && s.leap === 0 && s.respawns > 0) w.landed = true;
@@ -265,10 +299,9 @@ async function main() {
             bow: bb.view.hyperspace.bowAt(60),
             score: s.score, speed: s.speed, f,
           };
-        }, { crash: !!scene.crash, toRamp: !!scene.toRamp, avoidRamps: !!scene.avoidRamps, f });
+        }, { crash: !!scene.crash, toRamp: !!scene.toRamp, avoidRamps: !!scene.avoidRamps, steer: !!scene.steer, noHold: !!scene.noHold, f });
         if (f % 100 === 0) console.log(scene.name, f, JSON.stringify({ toStart: Math.round(info.toStart), poleAhead: Math.round(info.poleAhead), score: info.score }));
-        if (scene.steer && f % 45 === 0) await page.keyboard.press(f % 90 ? 'ArrowLeft' : 'ArrowRight');
-        if (info.target && f % 8 === 0) await page.keyboard.press(info.target);
+        if (info.target && f % (scene.steer ? 12 : 8) === 0) await page.keyboard.press(info.target);
         const [label, test, alone] = scene.shots[shot];
         if (test(info)) {
           await page.evaluate((alone) => {
