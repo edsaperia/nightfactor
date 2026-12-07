@@ -16,6 +16,7 @@ import { trickFromParam } from './render/jumpMotion';
 import { BRIDGE_KINDS, RIVER, riverDebug, type BridgeKind } from './render/rivers';
 import { SKIES } from './render/skyLook';
 import { cinematic, smashWeight, type RigSettings } from './render/director';
+import { headlightLook, withoutHeadlights } from './render/headlights';
 import { belowHyperspace, createState, forceCrossing, placeRamp, placeWall, resetScore, roadAt, step, STEP, type Fork, type SimState } from './sim/sim';
 import { tuning } from './sim/tuning';
 import { primeIndex } from './sim/primes';
@@ -452,7 +453,11 @@ function frame(now: number): void {
   hud.setPausable(canPause());
   if (paused) {
     // The pause screen: the posed riders over the frozen game (or the last picture, dimmed by the card).
-    if (posedPause && pauseScene) pauseScene.render(Math.min(0.1, (now - last) / 1000), hud.pausedStage());
+    // (Its riders have their own lighting: the game's headlights are left off them.)
+    if (posedPause && pauseScene) {
+      const posed = pauseScene;
+      withoutHeadlights(() => posed.render(Math.min(0.1, (now - last) / 1000), hud.pausedStage()));
+    }
     last = now;
     input.drain();
     perfFrameEnd();
@@ -735,6 +740,8 @@ requestAnimationFrame(frame);
   tuning,
   look,
   cityLook,
+  /** the headlights' beam: shape and strength (render/headlights.ts) */
+  headlightLook,
   /** where roadside things come out of the mist, metres from the camera: x wholly out, y gone (render/bend.ts) */
   farMist: farMist.value,
   input,

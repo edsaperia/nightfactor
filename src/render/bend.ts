@@ -7,6 +7,7 @@
  * It works by patching every material's vertex shader as it is compiled.
  */
 import * as THREE from 'three';
+import { applyHeadlights } from './headlights';
 
 /** x: sideways curve, y: rise or fall, in metres per metre-squared of distance. */
 export const bend = { value: new THREE.Vector2(0, 0) };
@@ -330,6 +331,8 @@ export function applyBend(shader: Shader, material?: THREE.Material): void {
   if (material?.userData.farMist) applyFarMist(shader, material);
   if (material?.userData.voidSink) applyVoid(shader, material);
   if (!material?.userData.noTwist) applyTwist(shader);
+  // The bikes' headlights, on everything lit (headlights.ts).
+  applyHeadlights(shader);
   const frag = shader.fragmentShader;
   if (frag && frag.includes('#include <colorspace_fragment>') && !frag.includes('isnan(gl_FragColor)')) {
     shader.fragmentShader = frag.replace('#include <colorspace_fragment>', `#include <colorspace_fragment>${SANITISE}`);
