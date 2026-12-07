@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Night Factor: hyperspace</title>
+<style>html, body { margin: 0; height: 100%; background: #0b0814; }</style>
+<script>
+  // Ed, 2026-12-07: a page that starts you on a prime near a billion, to test hyperspace. 1,000,000,007 is the first
+  // prime past a billion (one bike, about 147 m/s): hyperspace's start is placed 720 m on, about 5 s in. Anything added to
+  // this page's address (?palette=steel, say) is passed on.
+  var extra = location.search ? '&' + location.search.slice(1) : '';
+  location.replace('../?score=1000000007' + extra + location.hash);
+</script>
+</head>
+<body></body>
+</html>
