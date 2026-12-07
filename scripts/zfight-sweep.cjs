@@ -498,8 +498,8 @@ function seekAt(name) {
     levelChange: () => splits.some((a) => (a.level !== a.fromLevel || mine.level !== a.fromLevel) && ahead(a.d, -300, -30)),
     flatFork: () => splits.some((a) => a.level === a.fromLevel && mine.level === a.fromLevel && ahead(a.d, -80, 0)),
     upHigh: () => mine.level > 0,
-    bigPiece: () => s.obstacles.some((ob) => ahead(ob.d, 25, 70) && ((ob.lanes ?? ob.width ?? 1) >= 2 || ob.machine)),
-    twoLane: () => s.obstacles.some((ob) => ahead(ob.d, 20, 60) && (ob.lanes ?? ob.width ?? 1) >= 2),
+    bigPiece: () => s.obstacles.some((ob) => ahead(ob.d, 25, 70) && !!ob.trio),
+    twoLane: () => s.obstacles.some((ob) => ahead(ob.d, 20, 60) && ob.pair !== undefined),
   };
   return !!SEEK[name]();
 }
