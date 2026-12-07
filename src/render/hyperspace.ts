@@ -329,7 +329,7 @@ void main() {
   vec3 vd = (modelViewMatrix * vec4(d, 0.0, 0.0)).xyz;
   float floorK = mix(1.0, smoothstep(-0.8, -0.3, vd.y), smoothstep(0.35, 0.65, u));
   // (and dimmer far in, where thousands crowd together, so the centre never piles up into a glare)
-  vA = smoothstep(0.0, 0.06, u) * (1.0 - smoothstep(0.8, 0.96, u)) * floorK * mix(0.3, 1.0, smoothstep(0.03, 0.35, u));
+  vA = smoothstep(0.0, 0.06, u) * (1.0 - smoothstep(0.8, 0.96, u)) * floorK * mix(0.12, 1.0, smoothstep(0.04, 0.45, u));
 }
 `;
 
