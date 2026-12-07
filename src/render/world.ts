@@ -6,18 +6,22 @@ import * as THREE from 'three';
 import { makeRng, pick, range, chance } from '../sim/rng';
 import { forkBranches, type AuxRoad, type Fork, type RoadSegment } from '../sim/sim';
 import type { Tuning } from '../sim/tuning';
-import { applyBend, BEND_START, fadeFromFarMist, fadeNearCamera, farMistHaze } from './bend';
+import { applyBend, BEND_START, cutWithRoad, fadeFromFarMist, fadeNearCamera, farMistHaze, roadCut } from './bend';
+import { roadCut as drawbridgeCut } from './drawbridge';
+import { applySurfaceOffset, SHEET_UP, SURFACES } from './surfaces';
 import { makeSigns, type SignSet } from './signs';
 import { live, paletteBlend, quietly, Tints } from './colors';
 import { skyLight } from './skyLight';
 import { PALETTES, type Palette } from './palettes';
 import { OKLAB_GLSL } from './remap';
-import { City } from './city';
+import { City, gateIndex } from './city';
 import { Batch, meshesUnder } from './batch';
 import { fillEdgeGaps } from './edgeFill';
 import { RAMP_LENGTH, RAMP_START, roadElevation, sideRoadElevation } from './elevation';
 import { DROP, farSide, NO_DROPS, type DropPlan, type Drops } from './drops';
-import { AWAY_CLEAR, awayDistance, awayGone, awayShare, AWAY_START, IN_FROM, IN_LENGTH, inShare } from './curveAway';
+import { AWAY_CLEAR, awayDistance, awayGone, awayShare, AWAY_START, IN_FROM, inShare, JOIN_LEAD, joinKind, planJoin, type JoinPlan } from './curveAway';
+import { farStubGeometry } from './brokenDeck';
+import { LEVEL_HEIGHT } from './elevation';
 import { Rivers } from './river';
 import { buildDeck, DECK, DeckLook, structureGeometry, type Deck } from './deck';
 import { NO_CROSSINGS, openStops, RIVER, type Crossing } from './rivers';
@@ -195,7 +199,8 @@ export function makeGroundGlow(tex: THREE.Texture, color: number, w: number, l: 
   });
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, l, 1, segments), mat);
   mesh.rotation.x = -Math.PI / 2;
-  mesh.position.y = 0.03;
+  mesh.position.y = SURFACES.glowPool.lift;
+  applySurfaceOffset(mat, SURFACES.glowPool);
   mesh.renderOrder = 1;
   mesh.layers.set(NO_REFLECT);
   return mesh;
@@ -401,13 +406,13 @@ export class World {
       new THREE.MeshBasicMaterial({ color: live.ground.color.getHex() }),
     );
     ground.rotation.x = -Math.PI / 2;
-    ground.position.set(0, -0.05, roadZ);
+    ground.position.set(0, SURFACES.ground.lift, roadZ);
     ground.layers.set(NO_REFLECT);
     tints.add((ground.material as THREE.MeshBasicMaterial).color, live.ground.color);
     tints.add(this.shoulder.uShoulder.value, live.ground.color);
     // Over a river the ground gives way to the water between the quays (river.ts); with none in view it is drawn as ever.
     (ground.material as THREE.MeshBasicMaterial).onBeforeCompile = (shader) => {
-      applyBend(shader);
+      applyBend(shader, ground.material as THREE.Material);
       Object.assign(shader.uniforms, this.riverGround);
       shader.vertexShader = shader.vertexShader
         .replace('void main() {', 'varying float vGroundZ;\nvoid main() {')
@@ -417,6 +422,7 @@ export class World {
         'uniform vec2 uRiverZ;\nvarying float vGroundZ;\nvoid main() {\n  if (vGroundZ < uRiverZ.x && vGroundZ > uRiverZ.y) discard;',
       );
     };
+    ground.name = 'ground';
     this.ground = ground;
     this.group.add(ground);
 
@@ -515,6 +521,14 @@ export class World {
       if (!main) {
         roadMat.userData.farMist = true;
         roadMat.customProgramCacheKey = () => 'road:aux:mist';
+        // Your road's sheet is as wide as the corridor, and off the road it is drawn as the ground, at your road's
+        // height. A side road on your level (the branch you did not take, from the fork until your ramp has climbed
+        // away; a road coming in to merge) lies in exactly that plane, cut into different triangles, so the two
+        // fought over every pixel and the side road flickered in dark stepped bands as the samples slid (Ed,
+        // 2026-12-07, the left branch after a fork). Drawn a hair nearer the camera, the side road always wins; it
+        // never lies just under your lanes, so nothing else changes.
+        // (The offset is in surfaces.ts, where test/zfight.test.ts checks that every flat surface keeps clear.)
+        applySurfaceOffset(roadMat, SURFACES.roadSide);
       }
       roadMat.onBeforeCompile = (shader) => {
         applyBend(shader, roadMat);
@@ -574,7 +588,11 @@ export class World {
               onRoad = smoothstep(-soft, soft, inside) * step(0.5, edge.a);
               if (uAux > 0.5 && onRoad < 0.5) discard;
               // Up on a deck (deck.ts), your road's dark margin stops at the fascia, so you see over its edge.
-              if (uDeck > 0.0 && inside < -${DECK.fasciaOut.toFixed(2)} && edge.z - uGround > 1.0) discard;
+              // Not only up on a deck: as soon as your road leaves the ground. Off the road the sheet is drawn at your
+              // road's height, so on the first metre of a ramp it floated over the start of a branch staying below and
+              // hid it under a dark patch (PR #117's wedge; Ed, 2026-12-07, "a dark patch on the ground on the left").
+              // The ground under it is the same colour, so nothing else changes (surfaces.ts, SHEET_UP).
+              if (uDeck > 0.0 && inside < -${DECK.fasciaOut.toFixed(2)} && edge.z - uGround > ${SHEET_UP.toFixed(3)}) discard;
               // Lane lines are measured from the road's left edge, so they stay with a side road as it slides away.
               float lanePos = (x - edge.x) / uLaneWidth;
               // Which line this is, counted across the corridor, so each keeps its own wear and wobble as lanes come and go.
@@ -624,6 +642,8 @@ export class World {
               float fresnel = 0.06 + 0.94 * pow(1.0 - facing, 2.2);
               float puddle = mix(0.35, 1.0, smoothstep(0.38, 0.62, wetNoise(roadXZ * 0.11) * 0.7 + wetNoise(roadXZ * 0.37) * 0.3));
               outgoingLight += refl * fresnel * puddle * uWet * mix(0.25, 1.0, onRoad);
+              // The headlights' glare on the wet road, stretched towards you (headlights.ts).
+              outgoingLight += hlWet * (0.6 + puddle) * uWet * onRoad * 0.5;
               // The low sun's (or moon's) streak down the wet road, under it on the screen, broadening and
               // breaking up towards you (src/render/sky.ts). Skipped while the sky is off.
               if (uSkyStreak.a > 0.0) {
@@ -650,6 +670,7 @@ export class World {
       const cols = Math.ceil(roadWidth / ACROSS);
       const roadGeo = new THREE.PlaneGeometry(roadWidth, this.roadLength, cols, ALONG);
       const road = new THREE.Mesh(roadGeo, roadMat);
+      road.name = main ? 'road (yours)' : 'road (side)';
       road.layers.set(NO_REFLECT);
       road.rotation.x = -Math.PI / 2;
       road.position.z = roadZ;
@@ -677,12 +698,15 @@ export class World {
         tints.add(stripMat.color, edgeColor, 1.1);
         const strip = new THREE.Mesh(stripGeo, followEdge(stripMat, side, { dashed: true, seam: main ? 'yield' : undefined }));
         strip.position.set(side * -0.02, 0.8, roadZ);
+        barrier.name = `barrier ${side < 0 ? 'left' : 'right'}${main ? '' : ' (side)'}`;
+        strip.name = `neon strip ${side < 0 ? 'left' : 'right'}${main ? '' : ' (side)'}`;
         meshes.push(barrier, strip);
         if (main) {
           const wash = makeGroundGlow(this.glowTex, edgeColor.getHex(), 5, this.roadLength, 0.08, ALONG);
           tints.add((wash.material as THREE.MeshBasicMaterial).color, edgeColor, 0.08);
           followEdge(wash.material as THREE.Material, side, { flat: true });
-          wash.position.set(0, 0.02, roadZ);
+          wash.position.set(0, SURFACES.edgeWash.lift, roadZ);
+          wash.name = `edge wash ${side < 0 ? 'left' : 'right'}`;
           meshes.push(wash);
         } else {
           for (const m of [barrier, strip]) m.layers.set(NO_REFLECT);
@@ -696,11 +720,15 @@ export class World {
           strip: new THREE.Mesh(stripGeo, followEdge(new THREE.MeshBasicMaterial({ color: 0xffffff }), 0, { dashed: true, seam: 'end' })),
         };
         seamEnd.barrier.position.set(0, 0.5, roadZ);
+        seamEnd.barrier.name = 'seam end barrier';
+        seamEnd.strip.name = 'seam end neon strip';
         seamEnd.strip.position.set(0, 0.8, roadZ);
         meshes.push(seamEnd.barrier, seamEnd.strip);
       }
       for (const m of meshes) {
         m.frustumCulled = false;
+        // Your road, its barriers and their glow are cut away over an open drawbridge's bascule (roadCut in bend.ts).
+        if (main) cutWithRoad(m.material as THREE.Material);
         this.group.add(m);
       }
       // Its deck: hidden until a stretch of it is off the ground. Below the road, so left out of the reflection.
@@ -709,6 +737,8 @@ export class World {
         roadGeo, roadZ, structureGeo: deckGeo, mainEdges: main ? undefined : mainEdges,
       });
       if (main) mainEdges = edges;
+      deck.soffit.name = `deck soffit${main ? '' : ' (side)'}`;
+      deck.structure.name = `deck structure${main ? '' : ' (side)'}`;
       for (const m of [deck.soffit, deck.structure]) {
         m.layers.set(NO_REFLECT);
         this.group.add(m);
@@ -759,7 +789,9 @@ export class World {
         // comes within the obstacles' distance. Its pool of light on the road stays.
         fadeNearCamera(post, LAMP_NEAR_REACH);
         const pool = makeGroundGlow(this.glowTex, sodium.getHex(), 11, 18, 0.26);
-        pool.position.set(x - side * 3.4, 0.04, 0);
+        pool.position.set(x - side * 3.4, SURFACES.lampPool.lift, 0);
+        post.name = 'street lamp';
+        pool.name = 'lamp pool';
         pair.add(post, pool);
         const poolMat = pool.material as THREE.MeshBasicMaterial;
         parts.push({
@@ -811,7 +843,19 @@ export class World {
     const mastMat = new THREE.MeshBasicMaterial({ color: 0x0c0a12 });
     const r = makeRng(99);
     this.city = new City(this.roadHalfWidth, signs, signGeo);
+    this.city.group.name = 'city';
     this.group.add(this.city.group);
+    // The crumbled starts of joining roads in the open (curveAway.ts): built when one is planned, out of the far mist as the roads are.
+    const stubMat = quietly(() => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0.15 }));
+    for (let i = 0; i < 2; i++) {
+      const mesh = new THREE.Mesh(new THREE.BufferGeometry(), stubMat);
+      mesh.visible = false;
+      mesh.frustumCulled = false;
+      mesh.name = 'crumbled start';
+      fadeFromFarMist(mesh);
+      this.group.add(mesh);
+      this.stubs.push({ mesh, key: '' });
+    }
 
     // Overhead sign gantries.
     const steel = new THREE.MeshStandardMaterial({ color: 0x23232b, roughness: 0.5, metalness: 0.7 });
@@ -848,6 +892,7 @@ export class World {
       fadeNearCamera(g);
       fadeFromFarMist(g);
       this.gantryParts.push({ boards, tube: gantryTube, tubeColor: tints.add(new THREE.Color(), live.edgeLeft.color, 1.05) });
+      g.name = 'gantry';
       this.gantries.push(g);
       this.group.add(g);
     }
@@ -902,6 +947,7 @@ export class World {
       // The deck, towers and forty cable segments: one mesh per material.
       new Batch(g, meshesUnder(g)).show(true);
       fadeFromFarMist(g);
+      g.name = 'footbridge';
       this.skybridges.push(g);
       this.group.add(g);
     }
@@ -922,6 +968,7 @@ export class World {
           if (uSkyW > 0.0) diffuseColor.rgb = mixOklab(diffuseColor.rgb, texture2D(tSkyB, vMapUv).rgb, uSkyW);`);
     };
     const sky = new THREE.Mesh(new THREE.PlaneGeometry(1600, 420), this.sky);
+    sky.name = 'sky';
     this.skyMesh = sky;
     sky.position.set(0, 190, -520);
     sky.renderOrder = -10;
@@ -930,6 +977,7 @@ export class World {
     // River crossings: made last (and quietly), hidden until one is in view.
     this.rivers = new Rivers(this.roadHalfWidth, tints, this.wet);
     for (const o of this.rivers.noReflect) o.layers.set(NO_REFLECT);
+    this.rivers.group.name = 'river';
     this.group.add(this.rivers.group);
   }
 
@@ -938,7 +986,7 @@ export class World {
    * drawn while the palette drifts from one sky to the next, and every palette's sky picture.
    */
   warmUpSamples(): THREE.Object3D[] {
-    return [new THREE.Mesh(this.skyMesh.geometry, this.skyBlend)];
+    return [new THREE.Mesh(this.skyMesh.geometry, this.skyBlend), ...this.city.warmUpSamples()];
   }
 
   /** Every palette's sky picture (see warmUpSamples). */
@@ -1177,12 +1225,13 @@ export class World {
   }
 
   /**
-   * Where each joining road starts, by its identity (see `joinKey`): -Infinity for one that was in reach from
-   * the start (drawn as ever, all the way back), or, for one that first came into reach while the bikes rode,
-   * the distance IN_FROM ahead of them then: it comes in from behind the towers there (`inShift`).
+   * Where each joining road comes from, by its identity (see `joinKey`), planned once when it first comes into reach
+   * (curveAway.ts): its start out of sight, behind a tower's podium, inside a gate or (now and then, raised) a crumbled
+   * end in the open, and its swing in from there. `near`: how far it must swing out to be clear of the corridor.
    */
-  private joinStart = new Map<string, number>();
+  private joinPlans = new Map<string, JoinPlan & { near: number }>();
   private joinSeenAt = NaN;
+  private joinKeep = new Set<string>();
 
   /** A joining road's identity, the same before and after its fork is taken and whichever branch is lined up for. */
   private static joinKey(a: AuxRoad): string {
@@ -1190,39 +1239,130 @@ export class World {
   }
 
   /**
-   * Note which joining roads are new this frame. On the first frame (or after a jump along the road) every one is
-   * old: it is drawn as ever. A new one would otherwise appear whole in one frame, from far behind the camera to its
-   * merge (a road on another level, overhead: Ed, 2026-12-07, "overpass popped in").
+   * Plan the joining roads new this frame. On the first frame (or after a jump along the road) every one starts JOIN_LEAD
+   * before its merge, wherever that is; one that comes into reach while riding starts no nearer than IN_FROM ahead,
+   * beyond the mist, so nothing of it, and none of the towers making way for it, appears in view (a road on another
+   * level appearing whole, overhead: Ed, 2026-12-07, "overpass popped in"; one starting in the air: the same day).
    */
   private noteJoins(aux: readonly AuxRoad[], dist: number): void {
     const fresh = Number.isNaN(this.joinSeenAt) || Math.abs(dist - this.joinSeenAt) > 60;
     this.joinSeenAt = dist;
-    const keep = new Set<string>();
+    const keep = this.joinKeep;
+    keep.clear();
     for (const a of aux) {
       if (a.kind !== 'join') continue;
       const key = World.joinKey(a);
       keep.add(key);
-      if (!this.joinStart.has(key)) this.joinStart.set(key, fresh ? -Infinity : dist + IN_FROM);
+      if (!this.joinPlans.has(key)) this.joinPlans.set(key, this.planJoinOf(a, fresh ? -Infinity : dist + IN_FROM));
     }
-    for (const key of this.joinStart.keys()) if (!keep.has(key)) this.joinStart.delete(key);
+    for (const key of this.joinPlans.keys()) if (!keep.has(key)) this.joinPlans.delete(key);
+  }
+
+  /** A joining road's nearest and furthest edge (with its barriers) in its own line, outward from the corridor's centre. */
+  private joinLine(a: AuxRoad): { near: number; far: number } {
+    const centre = (this.laneCount - 1) / 2 + this.laneOrigin;
+    // Out in its line it runs joinDrift's most beside where it merges.
+    const out = joinDrift(1e4) * a.side;
+    const left = (a.left - 0.5 - centre) * this.t.laneWidth + out - 1;
+    const right = (a.right + 0.5 - centre) * this.t.laneWidth + out + 1;
+    return a.side > 0 ? { near: left, far: right } : { near: -right, far: -left };
+  }
+
+  private planJoinOf(a: AuxRoad, notBefore: number): JoinPlan & { near: number } {
+    const { near, far } = this.joinLine(a);
+    // A road on the level its fork's road arrived on is in that road's lanes until the ramp branch has left them.
+    const begin = a.fork && a.level === a.fork.level ? a.fork.d + RAMP_START + RAMP_LENGTH / 2 : -Infinity;
+    const plan = planJoin({
+      kind: joinKind(a.d, a.side, a.level),
+      merge: a.d,
+      earliest: Math.max(a.d - JOIN_LEAD, notBefore),
+      begin,
+      near,
+      far,
+      halfWidth: this.roadHalfWidth,
+      towers: this.roadHalfWidth + 10,
+      foot: (from, to, wide) => this.city.nearFoot(a.side, from, to, wide),
+    });
+    return { ...plan, near: this.roadHalfWidth + 1 - near };
+  }
+
+  /** Whether a joining road is the far side of a broken deck (it then starts beyond the landing, as ever: drops.ts). */
+  private farSideOf(a: AuxRoad, drops: Drops): boolean {
+    if (!a.fork || a.level !== a.fork.level) return false;
+    const p = drops.get(a.fork.d);
+    return !!p && p.morph > 0 && overDrop(a, p);
   }
 
   /**
-   * How far sideways a joining road that came into reach while riding is drawn D metres along as it swings in from
-   * behind the towers, or null before its start (not drawn). 0 once it runs in its own line.
+   * How far sideways a joining road is drawn D metres along as it swings in from where it starts (its plan), or null
+   * before its start (not drawn). 0 once it runs in its own line.
    */
-  private inShift(a: AuxRoad, D: number): number | null {
-    const start = this.joinStart.get(World.joinKey(a)) ?? -Infinity;
-    if (start === -Infinity) return 0;
-    const x = D - start;
+  private inShift(a: AuxRoad, D: number, drops: Drops): number | null {
+    const plan = this.joinPlans.get(World.joinKey(a));
+    if (!plan || this.farSideOf(a, drops)) return 0;
+    const x = D - plan.start;
     if (x < 0) return null;
-    // In its own line well before it slides in to merge (joinDrift), however close its merge.
-    const length = Math.min(IN_LENGTH, a.d - start - 200);
-    const share = inShare(x, length);
-    if (share <= 0) return 0;
+    return inShare(x, plan.length) * plan.reach * a.side;
+  }
+
+  /** The city making room for the joining roads in view, reused each frame (City.setJoins). */
+  private joinGaps = Array.from({ length: 4 }, () => ({ side: 0, from: 0, to: 0 }));
+  private joinGates = Array.from({ length: 6 }, () => ({ index: 0, from: 0, wall: 0 }));
+  private gapsNow: { side: number; from: number; to: number }[] = [];
+  private gatesNow: { index: number; from: number; wall: number }[] = [];
+  /** The crumbled starts: one mesh for each joining road that may need one at once, and which road it was built for. */
+  private stubs: { mesh: THREE.Mesh; key: string }[] = [];
+
+  /** Tell the city where the joining roads in view need room, and place their crumbled starts. */
+  private placeJoins(inView: readonly AuxRoad[], dist: number, here: number, drops: Drops): void {
+    this.gapsNow.length = 0;
+    this.gatesNow.length = 0;
+    let stub = 0;
     const centre = (this.laneCount - 1) / 2 + this.laneOrigin;
-    const reach = awayDistance((a.left - 0.5 - centre) * this.t.laneWidth, (a.right + 0.5 - centre) * this.t.laneWidth, a.side, this.roadHalfWidth);
-    return share * reach * a.side;
+    for (const a of inView) {
+      if (a.kind !== 'join') continue;
+      const key = World.joinKey(a);
+      const plan = this.joinPlans.get(key);
+      if (!plan || this.farSideOf(a, drops)) continue;
+      // Its start bent away with the branch you did not take: long out of sight.
+      const away = this.awayShift(a, plan.start);
+      if (away === null) continue;
+      if (this.gapsNow.length < this.joinGaps.length) {
+        const g = this.joinGaps[this.gapsNow.length];
+        g.side = a.side;
+        g.from = plan.clear[0];
+        g.to = plan.clear[1];
+        this.gapsNow.push(g);
+      }
+      if (plan.gate) {
+        const index = gateIndex(a.side, a.level);
+        if (!this.gatesNow.some((g) => g.index === index)) {
+          const g = this.joinGates[this.gatesNow.length];
+          g.index = index;
+          g.from = plan.gate.from;
+          g.wall = plan.gate.wall;
+          this.gatesNow.push(g);
+        }
+      }
+      if (plan.kind === 'crumbled' && stub < this.stubs.length) {
+        const s = this.stubs[stub++];
+        if (s.key !== key) {
+          const width = (a.right - a.left + 1) * this.t.laneWidth + 1.4;
+          const height = a.level * LEVEL_HEIGHT;
+          const g = quietly(() => farStubGeometry(this.t.laneWidth, width, a.d, -width / 2, width / 2, height));
+          if (s.mesh.geometry.getAttribute('position')) s.mesh.geometry.dispose();
+          s.mesh.geometry = g ?? new THREE.BufferGeometry();
+          s.key = key;
+        }
+        const x = ((a.left + a.right) / 2 - centre) * this.t.laneWidth + joinDrift(a.d - plan.start) * a.side + plan.reach * a.side + away;
+        s.mesh.position.set(x, sideRoadElevation(a, plan.start, drops) - here, -(plan.start - dist));
+        // Turned to the way the road heads as it leaves its start.
+        s.mesh.rotation.y = Math.atan((2 * plan.reach * a.side) / plan.length);
+        s.mesh.visible = true;
+      }
+    }
+    for (let i = stub; i < this.stubs.length; i++) this.stubs[i].mesh.visible = false;
+    this.city.setJoins(this.gapsNow, this.gatesNow);
   }
 
   /** Whether a joining road is the one that merges into your road (the other merges into the branch you did not take). */
@@ -1331,6 +1471,9 @@ export class World {
     // footbridges stand back from it (the bridge has its own overhead steel, and the footbridges have no towers to join).
     const river = Rivers.inView(dist, crossings);
     const onRiver = (D: number, before: number, after: number) => !!river && D > river.start - before && D < river.end + after;
+    // An open drawbridge: the road is cut away over its bascule, and no lamp stands there (the leaves carry their own lights).
+    const cut = river ? drawbridgeCut(river) : null;
+    const onCut = (D: number, margin: number) => !!cut && D > cut.from - margin && D < cut.to + margin;
     this.planAway(view, now);
     const leaving = this.leaving;
     // The road you are on, changing width where it forks and merges, and climbing or dropping on ramps.
@@ -1363,6 +1506,7 @@ export class World {
     const to = dist + EDGE_SPAN;
     const inView = view.aux.filter((a) => (a.kind === 'split' ? a.d < to && a.d + EDGE_SPAN > from : a.d > from && a.d - EDGE_SPAN < to));
     this.noteJoins(inView, dist);
+    this.placeJoins(inView, dist, here, drops);
     for (let i = 0; i < SIDE_ROADS; i++) {
       const a = inView[i];
       const strip = this.strips[i + 1];
@@ -1373,9 +1517,16 @@ export class World {
       const drawn = this.bake(strip, dist, (D) => {
         const x = a.kind === 'split' ? D - a.d : a.d - D;
         if (x < 0) return null;
+        // A joining road swings in from where it starts (curveAway.ts); before its start it is not drawn.
+        const swing = a.kind === 'join' ? this.inShift(a, D, drops) : 0;
+        if (swing === null) return null;
         // A joining road on the level the road arrived at its fork begins only where the ramp branch has left
-        // that level: before then that level is taken by your road, and its barrier would stand in your lanes.
-        if (a.kind === 'join' && a.fork && a.level === a.fork.level && D < a.fork.d + RAMP_START + RAMP_LENGTH / 2) return null;
+        // that level: before then that level is taken by your road, and its barrier would stand in your lanes
+        // (unless it is still swung out clear of them).
+        if (a.kind === 'join' && a.fork && a.level === a.fork.level && D < a.fork.d + RAMP_START + RAMP_LENGTH / 2) {
+          const plan = this.joinPlans.get(World.joinKey(a));
+          if (!plan || Math.abs(swing) < plan.near) return null;
+        }
         // Over a broken deck it begins only beyond the landing, as the far side of the collapsed span.
         if (a.kind === 'join' && a.fork && a.level === a.fork.level) {
           const p = drops.get(a.fork.d);
@@ -1387,9 +1538,6 @@ export class World {
         // joining road goes with it. A road merging into yours slides in from the side on your level.
         const away = this.awayShift(a, D);
         if (away === null) return null;
-        // A joining road that came into reach while riding comes in from behind the towers, out in the mist.
-        const swing = a.kind === 'join' ? this.inShift(a, D) : 0;
-        if (swing === null) return null;
         const drift = (a.kind === 'join' ? joinDrift(x) * a.side : 0) + away + swing;
         // Its barrier on the side nearest your road is left off while the two run together.
         const beside = a.kind === 'split' ? x < OPEN_AFTER_FORK : x < JOIN_OPEN;
@@ -1449,7 +1597,7 @@ export class World {
       const height = standLift(dist - z) + here;
       const pier = this.piers[i];
       // None near a broken deck's edge: they went down with it.
-      const gone = edges.length > 0 && inGap(dist - z, 26, 10);
+      const gone = (edges.length > 0 && inGap(dist - z, 26, 10)) || onCut(dist - z, 3);
       if (gone) lampBright.set(item, 0);
       this.lamps[i].visible = !gone;
       // (The decks bring their own piers.)
@@ -1494,5 +1642,7 @@ export class World {
     const shown = this.rivers.update(dist, crossings, lift, -here);
     if (shown) this.riverGround.uRiverZ.value.set(-(shown.start - dist), -(shown.end - dist));
     else this.riverGround.uRiverZ.value.set(1e6, 1e6);
+    if (cut) roadCut.value.set(-(cut.from - dist), -(cut.to - dist));
+    else roadCut.value.set(1e6, 1e6);
   }
 }

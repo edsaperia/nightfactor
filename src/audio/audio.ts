@@ -178,8 +178,8 @@ export class GameAudio {
 
   /**
    * Hyperspace's music (Ed chose the sequencer, 2026-12-07): in over two bars at the same tempo while
-   * `on`, out again when it goes false. For the hyperspace switch (`tuning.hyperspace`) to call each frame;
-   * nothing calls it yet.
+   * `on`, out again when it goes false. Called each frame from main.ts: on from the moment the city starts to sink
+   * ahead of hyperspace, off on riding back into the city or at a wipeout (Hyperspace.musicOn in src/render/hyperspace.ts).
    */
   setHyperspace(on: boolean): void {
     this.music?.setHyperspace(on);
@@ -188,6 +188,15 @@ export class GameAudio {
   /** Thunder after a lightning flash in the sky (src/render/sky.ts), as loud as `level` (0 to 1). */
   thunder(level: number): void {
     if (this.sfx && !this.muted) this.sfx.thunder(level);
+  }
+
+  /** The bikes leap an open drawbridge's gap (the view calls it): a jump's sound and a rush of air going off, a big thump landing. */
+  bridgeLeap(phase: 'off' | 'land'): void {
+    if (!this.sfx || this.muted) return;
+    if (phase === 'off') {
+      this.sfx.jump();
+      this.sfx.whoosh(0.9);
+    } else this.sfx.land(1);
   }
 
   /** A fresh run from the debug panel (players only ever ride one long run). */
@@ -210,6 +219,27 @@ export class GameAudio {
     this.music?.setEnergy(Math.min(1, speedFeel(state.speed, t)));
     // The tempo follows the speed, and the gear changes up at the switch point.
     this.music?.setSpeed(state.speed);
+  }
+
+  /**
+   * The context's clock as heard now: its time less the delay to the speakers (so a picture timed by it
+   * meets the sound), or -1 while sound is not running.
+   */
+  heardTime(): number {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return -1;
+    return Math.max(0, ctx.currentTime - (ctx.baseLatency || 0) - (ctx.outputLatency || 0));
+  }
+
+  /** Where in its beat the music heard now is (0 on the beat, to 1), or -1 with no music running. */
+  beatPhase(): number {
+    const t = this.heardTime();
+    return t < 0 || !this.music ? -1 : this.music.beatAt(t);
+  }
+
+  /** The beats laid lately and the clock as heard now, for checks (?peakfx=log). */
+  beatLog(): { heard: number; beats: number[] } | null {
+    return this.music ? { heard: this.heardTime(), beats: this.music.recentBeats() } : null;
   }
 
   /** The soundtrack's tempo, gear and main-thread cost, for the debug readout and checks. */

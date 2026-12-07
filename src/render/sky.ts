@@ -433,8 +433,10 @@ export class SkyDome {
         uniforms.uInvProj.value.copy((camera as THREE.PerspectiveCamera).projectionMatrixInverse);
         uniforms.uCamWorld.value.copy(camera.matrixWorld);
       };
+      // Always in the scene, at no intensity when the sky is off or faded out (hyperspace): a light coming or
+      // going changes the shader of everything lit, and every one of them would be compiled again in one
+      // frame (a freeze of seconds on an iPhone, Ed 2026-12-07, on the way into hyperspace).
       const light = new THREE.DirectionalLight(0xffffff, 0);
-      light.visible = false;
       return { mesh, uniforms, light };
     });
     this.mesh = made.mesh;
@@ -507,7 +509,6 @@ export class SkyDome {
   update(dt: number, amount: number, camera: THREE.PerspectiveCamera, heightPx: number): void {
     const show = amount > 0;
     this.mesh.visible = show;
-    this.light.visible = show;
     if (!show) {
       skyLight.uSkyRim.value.set(0, 0, 0, 0);
       skyLight.uSkyStreak.value.set(0, 0, 0, 0);

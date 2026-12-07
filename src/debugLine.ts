@@ -1,8 +1,8 @@
 /**
  * The pause screen's debug text (Ed, 2026-12-06: "put enough debug information on the pause page such that
- * you can debug things"): small grey lines in the corner, nothing behind them, so a screenshot of the pause
- * screen says where it was taken, what was around, how the machine was coping, and carries a replay code
- * that recreates the exact spot (src/replay.ts).
+ * you can debug things"), copied by the pause screen's small "debug" button (Ed, 2026-12-07; not shown on
+ * the screen) to paste into a message: where it was paused, what was around, how the machine was coping,
+ * and a replay code that recreates the exact spot (src/replay.ts).
  *
  * What is shown, and why:
  * - the run: build, seed, distance, step, number, peak, the bikes (a jumped bike starred), speed, riding or
@@ -112,7 +112,12 @@ function roadLine(s: SimState, crossings: readonly Crossing[]): string {
     parts.push(`fork in ${m(f.d - s.dist)}: left ${f.left}–${f.boundary}, right ${f.boundary + 1}–${f.right}, ${f.ramp} ramps to level ${f.rampTo}, merge ${m(f.joinD - f.d)} after`);
   } else parts.push(`next fork planned at ${m(s.nextForkD)}`);
   const c = crossings.find((x) => x.end > s.dist - 20);
-  if (c) parts.push(c.start <= s.dist ? `on a ${bridgeKind(c)} bridge, ${m(c.end - s.dist)} to the far quay` : `river (${bridgeKind(c)}) in ${m(c.start - s.dist)}`);
+  if (c) parts.push(c.start <= s.dist ? `on ${bridgeKind(c) === 'drawbridge' ? 'an open drawbridge' : `a ${bridgeKind(c)} bridge`}, ${m(c.end - s.dist)} to the far quay` : `river (${bridgeKind(c)}) in ${m(c.start - s.dist)}`);
+  const strip = s.hyperspace.find((x) => x.to > s.dist);
+  if (strip) {
+    const end = strip.to === Infinity ? 'its end not placed' : `ends in ${m(strip.to - s.dist)}`;
+    parts.push(strip.from <= s.dist ? `in hyperspace, ${end}` : `hyperspace in ${m(strip.from - s.dist)}`);
+  }
   return parts.join(' · ');
 }
 
@@ -129,7 +134,8 @@ function aheadLine(s: SimState): string {
       const cls = machine ? o.kind : classForLevel(o.level);
       const lane = three ? `lanes ${o.trioLanes![0]}–${o.trioLanes![2]}` : two ? `lanes ${o.lane}–${o.pairLane}` : `lane ${Math.round(o.lane * 10) / 10}`;
       let what: string;
-      if (o.kind === 'rider') what = `rider ${o.level}`;
+      if (o.kind === 'pole') what = 'pole (hyperspace)';
+      else if (o.kind === 'rider') what = `rider ${o.level}`;
       else if (o.wall !== undefined) what = `wall #${o.wall} of ${o.level}`;
       else {
         const p = pickVariant(o.level, o.id, three ? 3 : two ? 2 : 1, o.kind);

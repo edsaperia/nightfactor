@@ -11,6 +11,8 @@ import { live, liveColorVersion } from './colors';
 import { addRemap } from './remap';
 import { makeLabel, setHologram } from './labels';
 import { makeGroundGlow } from './world';
+import { fadeNearCamera } from './bend';
+import { SURFACES } from './surfaces';
 
 /**
  * Size of a ramp: across its lane (a share of the lane: 2.0 m on the old 2.4 m lanes, 2.5 m on 3.0 m,
@@ -18,7 +20,9 @@ import { makeGroundGlow } from './world';
  * height of its lip.
  */
 export const RAMP_WIDTH = 2.0 / 2.4;
-export const RAMP_LENGTH = 4.2;
+/** Foot to lip: the rules' (src/sim/rampRunup.ts), since the run-up's clear stretch ends at the foot. */
+import { RAMP_LENGTH } from '../sim/rampRunup';
+export { RAMP_LENGTH };
 export const RAMP_HEIGHT = 0.95;
 
 /** The ramp's colour now: the palette's accent if it has one, otherwise its second neon. A fresh copy. */
@@ -107,7 +111,11 @@ export class Ramps {
     // Its "+1" (a number as obstacles carry, but not faded near the camera: another shader).
     const label = makeLabel(1.6);
     label.material.map = picture;
-    return [label, ...[this.body, this.face, this.light, this.glow.material as THREE.Material].map((m) => new THREE.Mesh(stub, m))];
+    // Also on its own shapes: the sides are positions alone, and a shape's attributes are part of which shader it needs.
+    return [
+      label, new THREE.Mesh(this.sideGeo, this.body), new THREE.Mesh(this.faceGeo, this.face),
+      ...[this.body, this.face, this.light, this.glow.material as THREE.Material].map((m) => new THREE.Mesh(stub, m)),
+    ];
   }
 
   private make(): RampModel {
@@ -115,6 +123,7 @@ export class Ramps {
     const slope = Math.atan2(RAMP_HEIGHT, RAMP_LENGTH);
     // The face, tilted up toward the lip.
     const face = new THREE.Mesh(this.faceGeo, this.face);
+    face.name = 'ramp face';
     face.rotation.x = -Math.PI / 2 + slope;
     face.position.set(0, RAMP_HEIGHT / 2, RAMP_LENGTH / 2);
     group.add(face);
@@ -138,11 +147,12 @@ export class Ramps {
     }
     const lip = new THREE.Mesh(new THREE.BoxGeometry(this.rampW, 0.12, 0.12), this.light);
     lip.position.set(0, RAMP_HEIGHT, 0);
+    lip.name = 'ramp lip';
     group.add(lip);
     // A pool of the accent light on the road around it.
     const pool = this.glow.clone();
     pool.material = (this.glow.material as THREE.MeshBasicMaterial).clone();
-    pool.position.set(0, 0.03, RAMP_LENGTH / 2);
+    pool.position.set(0, SURFACES.glowPool.lift, RAMP_LENGTH / 2);
     pool.name = 'pool';
     group.add(pool);
     // "+1" above it, as every obstacle carries its number.
@@ -150,6 +160,9 @@ export class Ramps {
     label.position.set(0, RAMP_HEIGHT + 2.2, RAMP_LENGTH / 2);
     setHologram(label, '+1', baseRampColor(), true, live.ramp.holoRemap);
     group.add(label);
+    // The camera never passes through a ramp (at hyperspace speeds it can come over one, low): like the obstacles,
+    // it dissolves in a fine stipple where it comes within the near fade of the camera.
+    fadeNearCamera(group);
     this.group.add(group);
     return { group, label };
   }

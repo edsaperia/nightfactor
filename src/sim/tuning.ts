@@ -31,8 +31,16 @@ export const tuning = {
   /** seconds you must wait between score changes */
   transformTime: 0.5,
   /**
-   * How barrel levels are picked from the primes up to your score.
-   * 1 = evenly. Higher values favour primes close to your score.
+   * How an obstacle's prime is picked from the primes up to your score (Ed, 2026-12-07, question 468):
+   * 'log' picks a value evenly on a log scale between 2 and the score (v = 2 (n / 2)^u, u even in 0 to 1)
+   * and takes the largest prime no bigger than it, so each size band (small things, cars, big machines,
+   * spires) gets about the same share at any score; 'index' picks evenly by place among the primes, as
+   * before, where the spires crowd out everything else past a few thousand.
+   */
+  levelScale: 'log' as 'log' | 'index',
+  /**
+   * The bias on that pick: u (or, for 'index', the share along the primes) is a random number to the power
+   * 1 / levelBias. 1 = evenly. Higher values favour primes close to your score.
    */
   levelBias: 1,
   /** share of obstacles whose prime is above your score, and how many primes above it they can be */
@@ -120,6 +128,15 @@ export const tuning = {
    * rampClear alone is the old fixed stretch.
    */
   rampLandingClear: 0.5,
+  /**
+   * No obstacles on a ramp's run-up (Ed, 2026-12-07): 1 keeps the ramp's lane clear for its whole run-up,
+   * the chevrons painted before it (2.5 s of riding at the speed when the ramp is stood, 100 to 200 m,
+   * src/sim/rampRunup.ts), and the rules fix the run-up's length so the paint matches; no smash wall stands
+   * on it or within rampClear of its far end (and never within wallRampClear of the ramp); the run-up never reaches back into a fork's no-ramp
+   * stretch. 0 is the old rampClear (40 m) alone, the drawing fixing the length as before: a seeded run is
+   * then exactly as before.
+   */
+  rampRunupClear: 1,
   /** no ramp this many metres before a fork, nor from the fork to this far past its merge */
   rampForkClear: 250,
   rampMergeClear: 120,
@@ -182,6 +199,16 @@ export const tuning = {
   wallRampClear: 120,
 
   /**
+   * Open drawbridges (Ed, 2026-12-07): one river crossing in six is an open drawbridge whose bikes leap the
+   * gap over an invisible hump of road (drawing only; in the rules the road stays continuous). Nothing is
+   * placed on its bascule or within a margin of it (src/sim/crossings.ts, drawbridgeClear): no obstacle,
+   * wall, ramp (nor its run-up or landing) or machine. Off: no drawbridges, and a seeded run is exactly as before.
+   * `bridgeKind` (?bridge=) makes every crossing that kind ('' = chosen per crossing).
+   */
+  drawbridges: true,
+  bridgeKind: '' as string,
+
+  /**
    * A wipeout no longer ends the game (Ed, 2026-12-06): one long run. After a wipeout the bikes' point
    * of view scrubs speed like the sliding wreck does (crashDecel plus crashDrag times the speed, m/s per
    * second, the wreck's own friction, so the camera stays with it at any speed); respawnDelay seconds
@@ -190,6 +217,38 @@ export const tuning = {
    * The road ahead is kept clear for respawnClear seconds of riding at the starting speed after the
    * landing. The score (the peak) is kept.
    */
+  /**
+   * Hyperspace (Ed, 2026-12-07; his name for it): past a billion the city goes out and the road becomes the critical
+   * strip. When the number reaches `hyperspaceEnter` the strip's start is placed `hyperspaceAhead` metres down the road
+   * (beyond anything that can be seen; anything placed before it stays as it is); when it falls below
+   * `hyperspaceLeave` its end is placed the same way, at least `hyperspaceMinLength` after the start. A wipeout ends it
+   * where the bikes crashed: the new 2 rides in the city. A new strip starts at least `hyperspaceCityGap` after the
+   * last one ended. In the strip: every obstacle is a pole (no number, unsmashable: riding into one is a hit),
+   * each row leaves open a run of lanes as wide as the formation, there are no smash walls and no enemy
+   * riders, and jump ramps and forks go on as ever. Off: a seeded run is exactly as before.
+   */
+  hyperspace: true,
+  hyperspaceEnter: 1e9,
+  hyperspaceLeave: 1e8,
+  hyperspaceAhead: 720,
+  hyperspaceMinLength: 600,
+  hyperspaceCityGap: 400,
+  /** in hyperspace a merge may widen the road to this many lanes (Ed, 2026-12-07: 13; the city stays at minLanes to maxLanes) */
+  hyperspaceMaxLanes: 13,
+  /**
+   * Poles scattered, not in rows (Ed, 2026-12-07: "rather than in rows, they should be scattered more evenly"): each
+   * row's stretch of road is filled with its poles, each at its own distance, spread evenly, in the lanes outside an
+   * open corridor as wide as the formation; where the corridor moves from one stretch to the next, the lanes between
+   * the two are kept clear for long enough to slide across (a lane per laneChangeTime, after hyperspaceReact seconds
+   * to see it), at the speed the bikes will have there. Off: poles in rows, as first built.
+   */
+  hyperspaceScatter: true,
+  hyperspaceReact: 0.4,
+  /** poles in a scattered stretch, as a share of the poles a row would have had: 2.5 gives about the rows' 11 a kilometre at a billion, some being left out where the corridor moves */
+  hyperspacePoleDensity: 2.5,
+  /** lanes the open corridor may move from one scattered stretch to the next */
+  hyperspaceDrift: 2,
+
   crashDecel: 16,
   crashDrag: 0.35,
   respawnDelay: 2.0,

@@ -8,6 +8,7 @@
  * palette's scale (see test/palettes.test.ts).
  */
 import { primeIndex } from '../sim/primes';
+import { HUGE_FROM, hugeHex } from './hugeColours';
 
 export interface Palette {
   /** for `?palette=` and the debug panel */
@@ -15,7 +16,7 @@ export interface Palette {
   name: string;
   /** the primes 2, 3, 5 … 37, in order: each brighter or warmer than the one before */
   primes: readonly string[];
-  /** what primes beyond 37 brighten towards, a step closer with each further prime */
+  /** what the primes 41 to 59 brighten towards, a step closer with each (from 61 up each prime has its own colour: hugeColours.ts) */
   beyond: string;
   /** the sky, from overhead down to the glow on the horizon (six stops) */
   sky: readonly string[];
@@ -209,11 +210,14 @@ const hex = (c: number[]) => `#${c.map((v) => Math.round(v).toString(16).padStar
 
 /**
  * A prime's colour in a palette, as '#rrggbb'. Primes 2 to 37 take the scale in
- * order; each prime beyond takes the top colour a step closer to `beyond`
+ * order; the next five (41 to 59) take the top colour a step closer to `beyond`
  * (a fifth of the remaining way per prime), so it keeps getting brighter.
- * Anything that is not a prime takes the colour of the prime just below it.
+ * Below 61, anything that is not a prime takes the colour of the prime just below it.
+ * From 61 up, every number takes a colour of its own from the palette's family,
+ * worked out from the number itself (hugeColours.ts).
  */
 export function primeHex(palette: Palette, p: number): string {
+  if (p >= HUGE_FROM) return hugeHex(palette, p);
   const idx = primeIndex(Math.max(2, p));
   const scale = palette.primes;
   if (idx < scale.length) return scale[idx];

@@ -264,6 +264,17 @@ export function primeAtShare(n: number, r: number): number {
   return p > n ? prevPrime(n) : p;
 }
 
+/**
+ * The prime at share r (0 to 1) of the way from 2 to n on a log scale: the largest prime no bigger than
+ * 2 (n / 2)^r. With r even in 0 to 1, each prime p comes up in proportion to log(next prime / p), so
+ * every stretch from x to 2x (or x to 10x) up to n gets about the same share. Never above n's largest prime.
+ */
+export function primeAtLogShare(n: number, r: number): number {
+  n = Math.max(2, Math.floor(n));
+  const v = Math.min(n, 2 * Math.pow(n / 2, Math.max(0, Math.min(1, r))));
+  return prevPrime(v);
+}
+
 // ---------------------------------------------------------------------------------------------
 // Factorising.
 

@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { factorise } from '../src/sim/primes';
 import {
-  bikeLanes, clearsWall, createState, placeWall, roadAt, roadLaneCount, step, STEP, targetSpeed, wallSolution,
+  bikeLanes, clearsWall, createState, placeWall, rampClearBefore, roadAt, roadLaneCount, step, STEP, targetSpeed, wallSolution,
   type Intent, type SimEvent, type SimState,
 } from '../src/sim/sim';
 import { tuning as gameTuning } from '../src/sim/tuning';
@@ -250,16 +250,18 @@ describe('smash walls', () => {
   });
 
   it('keep away from forks, merges and jump ramps, and leave ramp lanes clear', () => {
-    const t = { ...tuning, rampMinGap: 200, rampMaxGap: 400, wallGapMin: 6, wallGapMax: 8 };
+    // Ramps every 400 to 700 m (200 to 400 until no-obstacles-on-the-run-up, 2026-12-07): a wall now keeps off
+    // each ramp's run-up as well, up to 252 m before it, and ramps that close left almost no room for a wall.
+    const t = { ...tuning, rampMinGap: 400, rampMaxGap: 700, wallGapMin: 6, wallGapMax: 8 };
     const s = createState(11, t);
-    const ramps = new Map<number, { lane: number; d: number }>();
+    const ramps = new Map<number, { lane: number; d: number; before: number }>();
     const forks: { d: number; joinD: number }[] = [];
     const wallDs = new Set<number>();
     for (let i = 0; i < 60 * 240; i++) {
       s.alive = true;
       if (s.fork && !forks.some((f) => f.d === s.fork!.d)) forks.push({ d: s.fork.d, joinD: s.fork.joinD });
       step(s, [], t);
-      for (const r of s.ramps) ramps.set(r.id, { lane: r.lane, d: r.d });
+      for (const r of s.ramps) ramps.set(r.id, { lane: r.lane, d: r.d, before: rampClearBefore(r, t) });
       for (const o of s.obstacles) if (o.wall !== undefined) wallDs.add(o.d);
     }
     expect(wallDs.size).toBeGreaterThan(5);
@@ -268,6 +270,8 @@ describe('smash walls', () => {
       for (const f of forks) expect(d < f.d - t.wallForkClear || d > f.joinD + t.wallMergeClear, `wall at ${d}, fork ${f.d}-${f.joinD}`).toBe(true);
       for (const r of ramps.values()) expect(Math.abs(d - r.d)).toBeGreaterThan(t.rampClear);
       for (const r of ramps.values()) expect(Math.abs(d - r.d), `wall at ${d}, ramp at ${r.d}`).toBeGreaterThan(t.wallRampClear);
+      // Never on a ramp's run-up, nor within rampClear of its far end.
+      for (const r of ramps.values()) expect(d < r.d - r.before - t.rampClear || d > r.d, `wall at ${d}, run-up from ${r.d - r.before}`).toBe(true);
     }
   });
 
@@ -295,8 +299,15 @@ describe('smash walls', () => {
     // Re-recorded on 2026-12-06 (one-long-run), walls off, when the speed began to follow the number:
     // rows are spaced by riding time, so every row moved. Re-recorded on landing-clear (Ed, 2026-12-07: a
     // ramp's lane kept clear for the whole flight): they were 196:3103103875:4:4959.359 and 233:3377528160:4:4927.160.
-    expect(fingerprint(3, { ...tuning, smashWalls: false })).toBe(GOLDEN[3]);
-    expect(fingerprint(1234, { ...tuning, smashWalls: false })).toBe(GOLDEN[1234]);
+    // GOLDEN still holds with the run-up clear off too (no-obstacles-on-the-run-up, 2026-12-07); with it on, each
+    // ramp's whole run-up is clear, so a few obstacles in ramp lanes are gone: recorded then.
+    // All of these with the obstacle primes picked by place among the primes (levelScale 'index'), as they were
+    // recorded; on the log scale (Ed, 2026-12-07, the default) the rows' primes differ, recorded then below.
+    const IDX = { ...tuning, levelScale: 'index' as const };
+    expect(fingerprint(3, { ...IDX, smashWalls: false, rampRunupClear: 0 })).toBe(GOLDEN[3]);
+    expect(fingerprint(1234, { ...IDX, smashWalls: false, rampRunupClear: 0 })).toBe(GOLDEN[1234]);
+    expect([fingerprint(3, { ...tuning, smashWalls: false }), fingerprint(1234, { ...tuning, smashWalls: false })]).toEqual(GOLDEN_LOG);
+    expect([fingerprint(3, { ...IDX, smashWalls: false }), fingerprint(1234, { ...IDX, smashWalls: false })]).toEqual(['194:1288653101:4:4959.359', '231:1174308339:3:4822.362']);
   });
 
   it('change only the wall rows of a seeded run when switched on', () => {
@@ -337,3 +348,6 @@ const GOLDEN: Record<number, string> = {
   3: '195:2619352393:4:4959.359',
   1234: '230:3075766696:3:4837.808',
 };
+
+/** Walls off, on the log scale (2026-12-07, the default). */
+const GOLDEN_LOG = ['209:2132060543:4:5057.274', '225:3257775501:1:4914.049'];

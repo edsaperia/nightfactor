@@ -105,6 +105,8 @@ let ringCount = 0;
 let frameStart = 0;
 let lastStart = 0;
 let lastJs = 0;
+/** the scene's visible lights at the last frame, one letter each (see perfFrameEnd) */
+let lastLights = '';
 /** the usual frame time lately (ms), for telling a hitch from a slow device */
 let usual = 0;
 let startedAt = 0;
@@ -235,6 +237,16 @@ export function perfFrameStart(): void {
 export function perfFrameEnd(): void {
   if (!perf.on || !src) return;
   lastJs = clock() - frameStart;
+  // The lights the scene draws with: a light coming or going changes the shader of everything lit, and
+  // each is compiled again (Ed's freeze of 2026-12-07, the sky's light leaving on the way into hyperspace).
+  if (src.scene) {
+    let lights = '';
+    src.scene.traverseVisible((o) => {
+      if ((o as THREE.Light).isLight) lights += `${o.type[0]}`;
+    });
+    if (lastLights && lights !== lastLights) perfNote(`lights changed (${lastLights.length} -> ${lights.length}): every lit shader compiles again`);
+    lastLights = lights;
+  }
   const info = src.renderer.info;
   const geos = info.memory.geometries;
   const tex = info.memory.textures;

@@ -13,16 +13,22 @@ import * as THREE from 'three';
 import { perfEnd, perfStart } from '../perf';
 import { makeRng, rand } from '../sim/rng';
 import { primeIndex } from '../sim/primes';
+import { tierOf } from './bikeLadder';
 import { DriftSchedule, hexToOklab, mixOklabToLinear, remapMatrix, type DriftAt } from './drift';
 import type { Oklab, RGB } from './colorMath';
+import { HUGE_FROM, hugeSlot } from './hugeColours';
 import { FIRST_PALETTE, paletteById, primeHex, type Palette } from './palettes';
 
 /** A colour from the palette, as a number for Three.js. */
 export const hexNum = (hex: string): number => parseInt(hex.slice(1), 16);
 
-/** 0 for the humblest prime, rising toward 1: how impressive a bike should be. */
+/**
+ * 0 for the humblest prime, rising with the prime all the way to the ceiling: how impressive a bike
+ * should be (the bike ladder, `bikeLadder.ts`). Up to 41 it is what it always was; 1 at 1,000, 4 at a
+ * billion, about 7.5 at the ceiling.
+ */
 export function primeTier(p: number): number {
-  return Math.min(1, primeIndex(p) / 14);
+  return tierOf(p, () => primeIndex(p));
 }
 
 /** hologram colour: the hue at full saturation (as setHologram shows a dangerous number), linear */
@@ -186,22 +192,27 @@ function refreshPrime(e: PrimeEntry): void {
 }
 
 /**
- * From this number up, every number has the same colour in every palette (the top of the scale has
- * closed on `beyond` to within rounding), so they share one entry: at huge numbers nearly every
- * obstacle carries a prime never seen before, and an entry each would grow without end.
+ * Which live colour a number takes: below HUGE_FROM the number itself (a number of its own, as it
+ * always was), and from there up one of the HUGE_SLOTS colours each palette keeps for huge primes
+ * (as a negative key). So the entries stay few however big the numbers get: at huge numbers nearly
+ * every obstacle carries a prime never seen before, and an entry each would grow without end.
  */
-export const SHARED_COLOUR_FROM = 313;
+export function colourKey(p: number): number {
+  return p >= HUGE_FROM ? -1 - hugeSlot(p) : Math.max(2, p);
+}
 
 /** A prime's live colours (made the first time it is asked for). Shared: never change them. */
 export function livePrime(p: number): LivePrime {
-  const key = Math.min(SHARED_COLOUR_FROM, Math.max(2, p));
+  const key = colourKey(p);
   let e = primes.get(key);
   if (!e) {
-    const l = new Live((pal) => primeHex(pal, key));
+    // Any number with this key has the same colour in every palette: this one stands for them all.
+    const stand = key > 0 ? key : Math.max(HUGE_FROM, p);
+    const l = new Live((pal) => primeHex(pal, stand));
     l.setBase(base);
-    const baseColor = new THREE.Color(hexNum(primeHex(base, key)));
+    const baseColor = new THREE.Color(hexNum(primeHex(base, stand)));
     e = {
-      prime: key, live: l, color: l.color, baseColor, remap: l.remap, holoRemap: new THREE.Matrix3(), identity: true,
+      prime: stand, live: l, color: l.color, baseColor, remap: l.remap, holoRemap: new THREE.Matrix3(), identity: true,
       holoBase: holoOf(baseColor, [0, 0, 0]),
     };
     refreshPrime(e);

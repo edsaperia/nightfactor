@@ -13,9 +13,11 @@
  * number you are on, on a log scale.
  */
 import { chance, int, makeRng, rand, range, type Rng } from './rng';
-import { factorise, isPrime, MAX_SCORE, primeAbove, primeAtShare, primeIndex, type Factor } from './primes';
+import { factorise, isPrime, MAX_SCORE, primeAbove, primeAtLogShare, primeAtShare, primeIndex, type Factor } from './primes';
 import { tuning as defaultTuning, type Tuning } from './tuning';
 import { CLASS_SHAPE, classForLevel, hugeKind, hugeStackHeight, titanFlanks, type SizeClass } from './sizeClasses';
+import { RUNUP_CLEAR_MAX, runupClearBefore, runupLength } from './rampRunup';
+import { drawbridgeClear, kindAt, planCrossing, RIVER, type Crossing } from './crossings';
 
 export const STEP = 1 / 60;
 
@@ -32,10 +34,12 @@ export type ObstacleKind =
   | 'wreck' | 'carClass' | 'vanClass' | 'truck' | 'heavy' | 'pillar'
   // The big machines (tuning.bigMachines): heavy industry (67 to 97, alongside the huge ladder), war machines, titans.
   | 'industry' | 'war' | 'titan'
+  // Hyperspace (tuning.hyperspace): a singularity, unsmashable, with no number.
+  | 'pole'
   | 'rider';
 
 /** The kinds of the old ladder (each one model), as against the size classes' (many variants each). */
-export type LadderKind = Exclude<ObstacleKind, 'rider' | 'wreck' | 'carClass' | 'vanClass' | 'truck' | 'heavy' | 'pillar' | 'industry' | 'war' | 'titan'>;
+export type LadderKind = Exclude<ObstacleKind, 'pole' | 'rider' | 'wreck' | 'carClass' | 'vanClass' | 'truck' | 'heavy' | 'pillar' | 'industry' | 'war' | 'titan'>;
 
 /** Smallest prime first: 2 is a cone, 3 a stack of tyres, 5 a barrel ... 61 a rocket. */
 export const OBSTACLE_LADDER: ObstacleKind[] = [
@@ -75,6 +79,7 @@ export const OBSTACLE_SHAPE: Record<ObstacleKind, { halfLength: number; halfWidt
   war: CLASS_SHAPE.war,
   titan: CLASS_SHAPE.titan,
   rider: { halfLength: 0.95, halfWidth: 0.3, height: 1.5 },
+  pole: { halfLength: 0.6, halfWidth: 0.85, height: 9 },
 };
 
 /** The kind of each size class below the huge ones (tiny, wreck and small keep the old ladder's names and boxes). */
@@ -269,7 +274,13 @@ export interface Bike extends Factor {
 export interface Ramp {
   id: number;
   lane: number;
+  /** where its lip is, metres along the road (its foot is RAMP_LENGTH before) */
   d: number;
+  /**
+   * metres of run-up painted before its foot, fixed by the rules when the ramp is stood and kept clear of
+   * obstacles (tuning.rampRunupClear); 0 with that off, when the drawing fixes it as it comes into view
+   */
+  runup: number;
   /** the bikes have gone past it */
   passed: boolean;
 }
@@ -377,6 +388,86 @@ export interface SimState {
   mixedOwed: number;
   /** where the clear road after the last respawn ends (no big machine's hit-box reaches back into it) */
   clearRoadTo: number;
+  /** in hyperspace (scattered poles): the open corridor's left lane on the road the last stretch filled, and that road's lanes; null when unknown */
+  poleGap: { lane: number; left: number; right: number } | null;
+  /**
+   * Hyperspace (tuning.hyperspace): the stretches of road it covers, in order, each from `from` to
+   * `to` metres (to is Infinity until its end is placed). `wipe`: ended by a wipeout, where the bikes crashed.
+   */
+  hyperspace: Stretch[];
+  /**
+   * River crossings ahead (and a little behind), planned from the road as each stretch between a merge and the
+   * next fork becomes known (planCrossings; src/sim/crossings.ts). The drawing draws them; the rules place
+   * nothing on an open drawbridge's bascule. `crossingSeen`: the stretches already planned (by their start).
+   */
+  crossings: Crossing[];
+  crossingSeen: number[];
+}
+
+/** A stretch of the critical strip. */
+export interface Stretch {
+  from: number;
+  to: number;
+  wipe?: boolean;
+}
+
+/** A pole's level: above any number, so nothing smashes it. */
+export const POLE_LEVEL = Infinity;
+
+/**
+ * From d on, the road goes back within the city's corridor (hyperspace may have widened it past it, to
+ * hyperspaceMaxLanes): a stretch starting at d, as the road there but no wider than the corridor, and every later stretch
+ * held within it too. Where hyperspace ends, and at a wipeout. Nothing changes if the road is within it already.
+ */
+function narrowToCity(s: SimState, d: number): void {
+  const within = (r: RoadSegment) => r.left >= s.corridorLeft && r.right <= s.corridorRight;
+  const at = roadAt(s, d);
+  const later = s.road.filter((r) => r.d > d);
+  if (within(at) && later.every(within)) return;
+  const clamp = (r: RoadSegment): RoadSegment => {
+    const left = Math.max(r.left, s.corridorLeft);
+    const right = Math.min(r.right, s.corridorRight);
+    // never narrower than two lanes: slide it in instead
+    return right - left >= 1 ? { ...r, left, right } : { ...r, left: Math.min(left, s.corridorRight - 1), right: Math.max(right, s.corridorLeft + 1) };
+  };
+  s.road = [...s.road.filter((r) => r.d < d), clamp({ ...at, d }), ...later.filter((r) => r.d > d).map(clamp)];
+  if (s.fork) {
+    const f = s.fork;
+    if (f.left < s.corridorLeft || f.right > s.corridorRight) {
+      f.left = Math.max(f.left, s.corridorLeft);
+      f.right = Math.min(f.right, s.corridorRight);
+      f.boundary = Math.max(f.left + 1, Math.min(f.right - 2, f.boundary));
+    }
+  }
+}
+
+/** The largest power of two below `enter` (the number where hyperspace begins): where the /hyperspace page starts you. */
+export function belowHyperspace(enter: number): number {
+  let p = 2;
+  while (p * 2 < enter) p *= 2;
+  return p;
+}
+
+/**
+ * Metres either side of hyperspace kept free of river crossings: beyond the 320 m over which the city sinks before
+ * its start and the 260 m it takes to come back after its end (src/render/hyperspace.ts THIN_IN, THIN_OUT).
+ */
+export const HYPERSPACE_VOID = 400;
+
+/** Whether anything from d0 to d1 metres along comes within HYPERSPACE_VOID of a stretch of hyperspace. */
+export function nearHyperspace(s: Pick<SimState, 'hyperspace'>, d0: number, d1: number): boolean {
+  return s.hyperspace.some((x) => d1 > x.from - HYPERSPACE_VOID && d0 < x.to + HYPERSPACE_VOID);
+}
+
+/** A river crossing's whole reach along the road: its approach and thinning city, the water, and the city building up again. */
+export function crossingReach(c: Crossing): [number, number] {
+  return [c.start - RIVER.bank - RIVER.approach, c.end + RIVER.bank + RIVER.exit];
+}
+
+/** Whether d metres along is in the critical strip. */
+export function inHyperspace(s: Pick<SimState, 'hyperspace'>, d: number): boolean {
+  for (const x of s.hyperspace) if (d >= x.from && d < x.to) return true;
+  return false;
 }
 
 /** Move the whole formation one lane. */
@@ -486,6 +577,10 @@ export function createState(seed: number, t: Tuning = defaultTuning): SimState {
     leap: 0,
     respawns: 0,
     clearRoadTo: -Infinity,
+    poleGap: null,
+    hyperspace: [],
+    crossings: [],
+    crossingSeen: [],
   };
   s.speed = targetSpeed(score, t);
   fitToRoad(s);
@@ -587,15 +682,18 @@ export function step(
     if (s.alive) squeeze(s, t, events);
   }
 
+  planCrossings(s, t);
   placeRamps(s, t);
   spawnRows(s, t);
   moveRiders(s, t);
   if (s.alive) collide(s, t, events);
   passWalls(s);
+  if (t.hyperspace) planHyperspace(s, t);
 
   // Drop obstacles that are well behind the bikes, or have ridden far off ahead.
   const behind = s.dist - t.despawnBehind;
-  const ahead = s.dist + t.spawnAhead + 200;
+  // (in hyperspace as far again as scattered rows are placed sooner, or their far poles would go as soon as placed)
+  const ahead = s.dist + t.spawnAhead + 200 + (t.hyperspace && t.hyperspaceScatter && s.hyperspace.some((x) => x.to > s.dist) ? rowGapNow(s, t) : 0);
   if (s.obstacles.some((o) => o.d < behind || o.d > ahead)) {
     s.obstacles = s.obstacles.filter((o) => o.d >= behind && o.d <= ahead);
   }
@@ -616,6 +714,12 @@ function wipeOut(s: SimState, t: Tuning, events: SimEvent[], obstacle: Obstacle 
   s.queued = null;
   s.respawnIn = Math.max(STEP, t.respawnDelay);
   s.leap = 0;
+  // Hyperspace ends where the bikes crashed (and any planned beyond is forgotten): the new 2 rides in the city.
+  if (s.hyperspace.length) {
+    s.hyperspace = s.hyperspace.filter((x) => x.from <= s.dist);
+    for (const x of s.hyperspace) if (x.to > s.dist) { x.to = s.dist; x.wipe = true; }
+    if (t.hyperspace) narrowToCity(s, s.dist + 30);
+  }
   // Enemy riders behind the bikes are gone: through the wait (respawnDelay) they would ride up past the
   // wreck, into the stretch the new 2 rides in and lands on.
   if (s.obstacles.some((o) => o.kind === 'rider' && o.d < s.dist + t.bikeHalfLength)) {
@@ -634,6 +738,7 @@ export function respawn(s: SimState, t: Tuning, events: SimEvent[] = []): SimEve
   s.alive = true;
   s.respawnIn = 0;
   s.respawns++;
+  s.poleGap = null;
   s.score = 2;
   s.factors = [{ p: 2, e: 1, air: t.leapTime }];
   s.leap = t.leapTime;
@@ -644,6 +749,14 @@ export function respawn(s: SimState, t: Tuning, events: SimEvent[] = []): SimEve
   const clearTo = s.dist + Math.max(s.speed, t.startSpeed) * t.leapTime + t.startSpeed * t.respawnClear + 10;
   const cleared = (o: Obstacle) => o.d >= s.dist - t.despawnBehind - 1 && o.d <= clearTo;
   s.obstacles = s.obstacles.filter((o) => !cleared(o));
+  // The strip's poles ahead are gone with it, and everything placed after the first of them: rows are placed
+  // afresh from there, in the city.
+  const poles = s.obstacles.filter((o) => o.kind === 'pole');
+  if (poles.length) {
+    const from = Math.min(...poles.map((o) => o.d)) - t.rowJitter;
+    s.obstacles = s.obstacles.filter((o) => o.d < from);
+    s.nextRowD = Math.max(clearTo, from);
+  }
   for (const w of s.walls) if (w.d <= clearTo) w.done = true;
   s.nextRowD = Math.max(s.nextRowD, clearTo + t.rowJitter + 1);
   // The clear road itself ends 10 m short of clearTo (its slack): big machines keep their whole length out of it.
@@ -710,14 +823,18 @@ function planRoad(s: SimState, t: Tuning): void {
     // Both branches need at least two lanes.
     if (road.right - road.left + 1 >= 4) {
       const boundary = road.left + 1 + Math.floor(rand(s.rng) * (road.right - road.left - 2));
+      // A merge in hyperspace may widen the road to hyperspaceMaxLanes, past the city's corridor by as much either side
+      // (the same random numbers are drawn either way, so the rest of a seeded run is as it would have been).
+      const wide = t.hyperspace && inHyperspace(s, d + t.connectorMax) && inHyperspace(s, d + t.connectorMin);
+      const extra = wide ? Math.max(0, Math.ceil((t.hyperspaceMaxLanes - (s.corridorRight - s.corridorLeft + 1)) / 2)) : 0;
       const joinFor = (left: number, right: number): RoadJoin => {
         const width = right - left + 1;
-        const roomLeft = left - s.corridorLeft;
-        const roomRight = s.corridorRight - right;
+        const roomLeft = left - (s.corridorLeft - extra);
+        const roomRight = s.corridorRight + extra - right;
         const side: -1 | 1 = roomLeft === roomRight ? (chance(s.rng, 0.5) ? -1 : 1) : roomLeft > roomRight ? -1 : 1;
         const room = side < 0 ? roomLeft : roomRight;
         const fewest = Math.max(2, t.minLanes - width);
-        const most = Math.max(fewest, t.maxLanes - width);
+        const most = Math.max(fewest, (wide ? t.hyperspaceMaxLanes : t.maxLanes) - width);
         const lanes = Math.max(1, Math.min(room, fewest + Math.floor(rand(s.rng) * (most - fewest + 1))));
         return { side, lanes };
       };
@@ -823,6 +940,8 @@ function takeFork(s: SimState, t: Tuning, events: SimEvent[]): void {
   s.fork = null;
   s.road.push(b.road, b.joined);
   s.aux.push(...forkSideRoads(f, heading));
+  // A merge widened in hyperspace still goes back within the city's corridor where hyperspace ends (once that is placed).
+  if (t.hyperspace) for (const x of s.hyperspace) if (x.to !== Infinity && x.to > s.dist) narrowToCity(s, x.to);
   s.nextForkD = f.joinD + s.forkGap;
   s.noRamp.push({ from: f.d - t.rampForkClear, to: f.joinD + t.rampMergeClear });
   s.noWall.push({ from: f.d - t.wallForkClear, to: f.joinD + t.wallMergeClear });
@@ -847,6 +966,81 @@ export function resetScore(s: SimState, t: Tuning): SimEvent[] {
   s.leap = 0;
   fitToRoad(s);
   return from === s.score ? [] : [{ type: 'transform', from, to: s.score }];
+}
+
+/** For forks switched off (a debug setting): the road is cut into stretches this long, each planned like the one between a merge and a fork. */
+const NO_FORK_STRETCH = RIVER.window;
+
+/**
+ * Plan the river crossings as the road becomes known: one decision per stretch between a merge and the next
+ * fork, from that stretch alone (planCrossing in crossings.ts), never changed. A stretch is known in full once
+ * the fork before it is placed (planRoad): its merge, and the gap from there to the next fork, are set then,
+ * when that fork is spawnAhead + 300 m ahead at the most. So its merge is known at least that much plus
+ * connectorMin ahead (less a step's riding, to be safe), before any row or ramp can be placed beyond it.
+ * Every crossing the drawing could show is planned (the drawing's share, look.rivers, only leaves some out).
+ */
+function planCrossings(s: SimState, t: Tuning): void {
+  if (s.crossings.length && s.crossings[0].end + 1500 < s.dist) s.crossings.shift();
+  const plan = (from: number, to: number, knownBefore: number) => {
+    if (s.crossingSeen.includes(from)) return;
+    s.crossingSeen.push(from);
+    if (s.crossingSeen[0] < s.dist - 5000) s.crossingSeen = s.crossingSeen.filter((k) => k >= s.dist - 5000);
+    const c = planCrossing(from, to, RIVER.share, knownBefore);
+    if (!c) return;
+    // No river in hyperspace (Ed, 2026-12-07): none whose reach, its thinning city included, comes near a stretch of it.
+    if (nearHyperspace(s, ...crossingReach(c))) return;
+    c.kind = kindAt(c.start, t.drawbridges, t.bridgeKind);
+    c.from = from;
+    s.crossings.push(c);
+    s.crossings.sort((a, b) => a.start - b.start);
+  };
+  if (t.forks) {
+    const knownBefore = t.connectorMin + t.spawnAhead + 300 - 10;
+    // The stretch since the last merge (none before the first fork: the run's opening stretch has no crossing),
+    // and the one after the coming fork's merge. Either way the same two numbers decide it.
+    const last = s.road[s.road.length - 1];
+    if (last.d > 0) plan(last.d, s.nextForkD, knownBefore);
+    if (s.fork) plan(s.fork.joinD, s.fork.joinD + s.forkGap, knownBefore);
+  } else {
+    // No forks: fixed stretches, each known well ahead.
+    for (let k = Math.max(1, Math.floor(s.dist / NO_FORK_STRETCH)); k * NO_FORK_STRETCH < s.dist + 2 * RIVER.look; k++) {
+      plan(k * NO_FORK_STRETCH, k * NO_FORK_STRETCH + NO_FORK_STRETCH * 0.999, RIVER.look);
+    }
+  }
+}
+
+/**
+ * A crossing starting `start` metres along, whatever the plan (?river=near), and none planned on the stretch it is
+ * on. Anything already placed on a drawbridge's bascule is taken away. Returns it.
+ */
+export function forceCrossing(s: SimState, start: number, t: Tuning = defaultTuning): Crossing {
+  const c: Crossing = { start, end: start + RIVER.length, kind: kindAt(start, t.drawbridges, t.bridgeKind) };
+  s.crossingSeen.push(s.road[s.road.length - 1].d);
+  // One crossing at a time: any planned close to it gives way.
+  s.crossings = s.crossings.filter((x) => x.end + RIVER.bank + RIVER.exit < c.start - RIVER.bank - RIVER.approach || x.start - RIVER.bank - RIVER.approach > c.end + RIVER.bank + RIVER.exit);
+  s.crossings.push(c);
+  s.crossings.sort((a, b) => a.start - b.start);
+  if (c.kind === 'drawbridge') {
+    const z = drawbridgeClear(c);
+    s.obstacles = s.obstacles.filter((o) => o.d + reachOf(o.kind) < z.from || o.d - reachOf(o.kind) > z.to);
+    s.ramps = s.ramps.filter((r) => r.d < z.from - rampClearAfter(s, t) || r.d - rampClearBefore(r, t) > z.to);
+    for (const w of s.walls) if (w.d >= z.from && w.d <= z.to) w.done = true;
+  }
+  return c;
+}
+
+/**
+ * Does [d - back, d + ahead] meet an open drawbridge's clear stretch (its bascule and the margins either side)?
+ * Nothing is placed there (Ed, 2026-12-07: "just make sure no obstacles are placed on the bridges").
+ */
+export function onDrawbridge(s: SimState, t: Tuning, d: number, back: number, ahead = back): boolean {
+  if (!t.drawbridges) return false;
+  for (const c of s.crossings) {
+    if (c.kind !== 'drawbridge') continue;
+    const z = drawbridgeClear(c);
+    if (d + ahead >= z.from && d - back <= z.to) return true;
+  }
+  return false;
 }
 
 /** Stand one obstacle of a given level on the road, d metres along (used by the tutorial). */
@@ -1040,31 +1234,54 @@ function clearWalls(s: SimState, walls: Wall[], events: SimEvent[]): void {
  * prime decides what kind of thing it is.
  */
 function spawnRows(s: SimState, t: Tuning): void {
-  // Until a fork is taken, nobody knows what lies beyond its merge: plan rows only up to there.
-  const horizon = s.fork ? Math.min(s.dist + t.spawnAhead, s.fork.joinD - 30) : s.dist + t.spawnAhead;
-  while (s.nextRowD < horizon) {
+  // Until a fork is taken, nobody knows what lies beyond its merge: plan rows only up to there. A scattered row in
+  // hyperspace fills the stretch back to the last row's place, so it is placed that much sooner: no pole of it stands
+  // nearer than spawnAhead when it appears (Ed, 2026-12-07: "hyperspace poles ... aren't drawn far enough away"; they
+  // were appearing as close as 50 m at a billion, and on top of the bikes at top speed).
+  // (Nor, while the next fork is still to be planned, beyond where it will stand: placed further ahead, a row could
+  // otherwise come before the road there is decided.)
+  while (
+    s.nextRowD - scatterLead(s, t, s.nextRowD) < s.dist + t.spawnAhead &&
+    !(s.fork && s.nextRowD >= s.fork.joinD - 30) &&
+    !(t.forks && !s.fork && scatterLead(s, t, s.nextRowD) > 0 && s.nextRowD >= s.nextForkD - 30)
+  ) {
     // Past a fork that has not been taken yet, each branch gets its own row.
     const branches: RoadSegment[] =
       s.fork && s.nextRowD >= s.fork.d
         ? [forkBranches(s.fork).left.road, forkBranches(s.fork).right.road]
         : [roadAt(s, s.nextRowD)];
     const places: number[] = [];
+    // Use the speed the bikes will roughly have when they get there: the number's, if they are still easing up to it.
+    const speedThen = Math.max(s.speed, targetSpeed(s.score, t)) + 4;
+    const rowGap = rowGapNow(s, t);
+    // In the critical strip everything is unsmashable: each road (each branch) leaves open a run of lanes as wide as the formation.
+    const strip = t.hyperspace && inHyperspace(s, s.nextRowD);
+    // Scattered (tuning.hyperspaceScatter): where each pole stands, at its own distance along this row's stretch.
+    const spots: number[] = [];
+    const scatter = strip && t.hyperspaceScatter;
+    if (!strip) s.poleGap = null;
     for (const road of branches) {
       const laneCount = road.right - road.left + 1;
       const blocked = pickBlockedCount(s, laneCount);
-      for (const lane of shuffledLanes(s.rng, laneCount).slice(0, blocked)) places.push(road.left + lane);
+      if (scatter) {
+        for (const p of scatterPoles(s, t, road, laneCount, blocked, s.nextRowD - rowGap, s.nextRowD, speedThen, branches.length > 1)) {
+          places.push(p.lane);
+          spots.push(p.d);
+        }
+      } else if (strip) places.push(...hyperspacePlaces(s, road, laneCount, blocked));
+      else for (const lane of shuffledLanes(s.rng, laneCount).slice(0, blocked)) places.push(road.left + lane);
     }
     // Now and then the row is a smash wall instead. The ordinary row's numbers are drawn all the
     // same (and thrown away), so every other row of a seeded run is as it would have been.
-    const wallPrime = t.smashWalls && branches.length === 1 && s.rows >= s.nextWallRow ? chooseWall(s, t, Math.max(branches[0].d + 2, s.nextRowD)) : 0;
+    const wallPrime = t.smashWalls && !strip && branches.length === 1 && s.rows >= s.nextWallRow ? chooseWall(s, t, Math.max(branches[0].d + 2, s.nextRowD)) : 0;
     const row: Obstacle[] = [];
-    for (const lane of places) {
-      const level = pickLevel(s, t);
-      const isRider = s.rows >= t.ridersFromRow && chance(s.rng, t.riderChance);
-      const kind: ObstacleKind = isRider ? 'rider' : machineKind(s, t, level, s.rows, lane);
+    for (const [k, lane] of places.entries()) {
+      const level = strip ? POLE_LEVEL : pickLevel(s, t);
+      const isRider = !strip && s.rows >= t.ridersFromRow && chance(s.rng, t.riderChance);
+      const kind: ObstacleKind = strip ? 'pole' : isRider ? 'rider' : machineKind(s, t, level, s.rows, lane);
       const v = isRider ? range(s.rng, t.riderSpeed[0], t.riderSpeed[1]) : 0;
       // Staggered, but never back onto the stretch before this one began.
-      const d = Math.max(branches[0].d + 2, s.nextRowD + range(s.rng, -t.rowJitter, t.rowJitter));
+      const d = scatter ? spots[k] : Math.max(branches[0].d + 2, s.nextRowD + range(s.rng, -t.rowJitter, t.rowJitter));
       const think = isRider ? range(s.rng, 0.5, 2.5) : 0;
       // Nothing stands in a jump ramp's lane just before or after it (the numbers are drawn all the same,
       // so the rest of a seeded run is unchanged). An enemy rider moves, so it gets room to brake too.
@@ -1073,6 +1290,8 @@ function spawnRows(s: SimState, t: Tuning): void {
       const big = isMachine(kind) ? reachOf(kind) : 0;
       if (nearRamp(s, t, lane, d, isRider ? 10 : big)) continue;
       if (big && d - big <= s.clearRoadTo) continue;
+      // Nothing on an open drawbridge's bascule, whatever its length (an enemy rider may still ride on to it).
+      if (onDrawbridge(s, t, d, reachOf(kind))) continue;
       row.push({
         id: s.nextId++,
         kind,
@@ -1080,7 +1299,7 @@ function spawnRows(s: SimState, t: Tuning): void {
         lane,
         d,
         level,
-        size: sizeForLevel(level),
+        size: strip ? sizeForLevel(61) : sizeForLevel(level),
         passed: false,
         v,
         targetV: v,
@@ -1095,14 +1314,12 @@ function spawnRows(s: SimState, t: Tuning): void {
       s.wallCount++;
       s.nextWallRow = s.rows + int(s.wallRng, t.wallGapMin, Math.max(t.wallGapMin, t.wallGapMax));
     } else {
-      if (bigMachines(t)) trioUp(s, t, row, branches);
-      if (t.twoLane) pairUp(s, t, row, branches);
+      if (bigMachines(t) && !strip) trioUp(s, t, row, branches);
+      if (t.twoLane && !strip) pairUp(s, t, row, branches);
       s.obstacles.push(...row);
     }
     s.rows++;
-    // Use the speed the bikes will roughly have when they get there: the number's, if they are still easing up to it.
-    const speedThen = Math.max(s.speed, targetSpeed(s.score, t)) + 4;
-    s.nextRowD += Math.max(t.minRowGap, speedThen * t.rowGapSeconds);
+    s.nextRowD += rowGap;
   }
 }
 
@@ -1213,10 +1430,106 @@ export function pickLevel(s: SimState, t: Tuning): number {
   if (chance(s.rng, t.overLevelChance)) {
     return primeAbove(n, Math.floor(rand(s.rng) * Math.max(1, t.overLevelReach)));
   }
+  const r = Math.pow(rand(s.rng), 1 / Math.max(0.05, t.levelBias));
+  // On a log scale (the default): a value evenly placed between log 2 and log n, then the largest prime
+  // no bigger than it. Exact at every size, and cheap: the prime gaps are short even near the ceiling.
+  if (t.levelScale !== 'index') return primeAtLogShare(n, r);
   // Exactly the prime at this share of the primes up to the score up to a million (EXACT_LEVELS);
   // above it, the same place found from an approximation of the count of primes (primes.ts).
-  const r = Math.pow(rand(s.rng), 1 / Math.max(0.05, t.levelBias));
   return primeAtShare(n, r);
+}
+
+/**
+ * A row's blocked lanes on one road in the critical strip: an open run of lanes as wide as the formation (at
+ * most all but one of the road's lanes) at a random place, and up to `blocked` of the other lanes blocked.
+ */
+function hyperspacePlaces(s: SimState, road: RoadSegment, laneCount: number, blocked: number): number[] {
+  const width = Math.max(1, Math.min(laneCount - 1, s.alive ? s.factors.length : 1));
+  const gap = int(s.rng, 0, laneCount - width);
+  const others = shuffledLanes(s.rng, laneCount).filter((l) => l < gap || l >= gap + width);
+  return others.slice(0, Math.min(blocked, others.length)).map((l) => road.left + l);
+}
+
+/** The gap to the next row, at the speed the bikes will roughly have when they get there (the number's, if they are still easing up to it). */
+function rowGapNow(s: SimState, t: Tuning): number {
+  return Math.max(t.minRowGap, (Math.max(s.speed, targetSpeed(s.score, t)) + 4) * t.rowGapSeconds);
+}
+
+/** How much sooner a row at d is placed: a row's gap where poles are scattered (it fills the stretch behind it), else 0. */
+function scatterLead(s: SimState, t: Tuning, d: number): number {
+  return t.hyperspace && t.hyperspaceScatter && inHyperspace(s, d) ? rowGapNow(s, t) : 0;
+}
+
+/**
+ * Scattered poles on one road in the critical strip (Ed, 2026-12-07: "rather than in rows, they should be scattered
+ * more evenly"): this row's stretch, from `d0` for `length` metres (but never past the next change of road, nor into
+ * a fork or beyond its merge), filled with up to `blocked` poles, each at its own distance, spread evenly (one in each
+ * equal share of the stretch, at a random place in it), in the lanes outside an open corridor as wide as the
+ * formation (at most all but one of the road's lanes). Where the corridor moves from the last stretch's, every lane
+ * from the old corridor to the new one is kept clear for the first part of the stretch: long enough to slide across at
+ * `speed` (hyperspaceReact seconds to see it, then laneChangeTime a lane). With no corridor before on this road (the
+ * strip's first stretch, a fork's branches, a road that changed), that first part is clear in every lane.
+ */
+function scatterPoles(s: SimState, t: Tuning, road: RoadSegment, laneCount: number, blocked: number, d0: number, d1: number, speed: number,
+  forked: boolean): { lane: number; d: number }[] {
+  const width = Math.max(1, Math.min(laneCount - 1, s.alive ? s.factors.length : 1));
+  const prev = s.poleGap;
+  const known = !forked && prev !== null && prev.left === road.left && prev.right === road.right;
+  // The corridor drifts at most hyperspaceDrift lanes from one stretch to the next (anywhere on a new road).
+  const pick = int(s.rng, 0, laneCount - width);
+  const gap = known
+    ? Math.max(road.left, Math.min(road.right - width + 1, prev.lane + (pick % (2 * t.hyperspaceDrift + 1)) - t.hyperspaceDrift))
+    : road.left + pick;
+  const move = known ? Math.abs(gap - prev.lane) : laneCount - width;
+  const lo = known ? Math.min(gap, prev.lane) : road.left;
+  const hi = known ? Math.max(gap, prev.lane) + width - 1 : road.right;
+  const slide = move === 0 ? 0 : speed * (t.hyperspaceReact + t.laneChangeTime * move) + 2 * OBSTACLE_SHAPE.pole.halfLength;
+  s.poleGap = forked ? null : { lane: gap, left: road.left, right: road.right };
+  // The stretch is the one since the last row's place, up to this row's (so nothing stands further ahead than a row
+  // would have, and a ramp is always stood before the poles round it): never before this road began, the strip's
+  // start, a fork's start (on a branch), or into the clear road after a respawn.
+  const strip = s.hyperspace.find((x) => d1 >= x.from && d1 < x.to);
+  const start = Math.max(d0, road.d + 2, strip ? strip.from : d0, s.clearRoadTo + 10, forked && s.fork ? s.fork.d + 2 : -Infinity);
+  const end = d1;
+  const others = shuffledLanes(s.rng, laneCount).map((l) => road.left + l).filter((l) => l < gap || l >= gap + width);
+  const n = Math.max(1, Math.round(Math.min(blocked, others.length) * t.hyperspacePoleDensity));
+  const out: { lane: number; d: number }[] = [];
+  if (!(end > start) || !others.length) return out;
+  const share = (end - start) / n;
+  for (let i = 0; i < n; i++) {
+    const lane = others[i % others.length];
+    const d = start + share * (i + rand(s.rng));
+    // the slide from the last corridor to this one stays open
+    if (d < start + slide && lane >= lo && lane <= hi) continue;
+    out.push({ lane, d });
+  }
+  return out;
+}
+
+/**
+ * Place where the critical strip starts and ends (tuning.hyperspace). The number reaching hyperspaceEnter places
+ * a start hyperspaceAhead metres on (and at least hyperspaceCityGap past the last strip's end); falling below
+ * hyperspaceLeave places the end the same way (at least hyperspaceMinLength after the start). Decided once, never moved.
+ */
+function planHyperspace(s: SimState, t: Tuning): void {
+  if (s.hyperspace.length && s.hyperspace[0].to < s.dist - 1500) s.hyperspace.shift();
+  if (!s.alive) return;
+  const last = s.hyperspace[s.hyperspace.length - 1];
+  if (last && last.to === Infinity) {
+    if (s.score < t.hyperspaceLeave) {
+      last.to = Math.max(last.from + t.hyperspaceMinLength, s.dist + t.hyperspaceAhead);
+      narrowToCity(s, last.to);
+    }
+  } else if (s.score >= t.hyperspaceEnter) {
+    let from = Math.max(s.dist + t.hyperspaceAhead, last ? last.to + t.hyperspaceCityGap : -Infinity);
+    // A river crossing already planned stays as it is (anything placed before the start does): hyperspace starts beyond
+    // it, its city built up again first.
+    for (const c of s.crossings) {
+      const b = crossingReach(c)[1];
+      if (b > from - HYPERSPACE_VOID) from = b + HYPERSPACE_VOID;
+    }
+    s.hyperspace.push({ from, to: Infinity });
+  }
 }
 
 function pickBlockedCount(s: SimState, laneCount: number): number {
@@ -1257,7 +1570,20 @@ export function rampClearAfter(s: SimState, t: Tuning): number {
 function nearRamp(s: SimState, t: Tuning, lane: number, d: number, margin: number): boolean {
   if (!s.ramps.length) return false;
   const after = rampClearAfter(s, t);
-  return s.ramps.some((r) => Math.abs(lane - r.lane) < 0.6 && d > r.d - t.rampClear - margin && d < r.d + after + margin);
+  return s.ramps.some((r) => Math.abs(lane - r.lane) < 0.6 && d > r.d - rampClearBefore(r, t) - margin && d < r.d + after + margin);
+}
+
+/**
+ * How far before a ramp's lip its lane is kept clear: its whole run-up and a margin (Ed, 2026-12-07: no
+ * obstacles on the run-up), or rampClear (40 m) for a ramp stood with rampRunupClear off.
+ */
+export function rampClearBefore(r: Ramp, t: Tuning): number {
+  return r.runup > 0 ? Math.max(t.rampClear, runupClearBefore(r.runup)) : t.rampClear;
+}
+
+/** The run-up a ramp stood now gets: 2.5 s of riding at the speed the bikes have or are easing to; 0 with rampRunupClear off. */
+function runupNow(s: SimState, t: Tuning): number {
+  return t.rampRunupClear > 0 ? runupLength(Math.max(s.speed, targetSpeed(s.score, t))) : 0;
 }
 
 /** The score the bikes make: always the product of their numbers. */
@@ -1270,16 +1596,17 @@ export function formationScore(bikes: readonly Factor[]): number {
  * standing just before or after it. Used by placeRamps, by tests and by the
  * ?ramp=near switch.
  */
-export function placeRamp(s: SimState, lane: number, d: number, t: Tuning = defaultTuning): Ramp {
-  const ramp: Ramp = { id: ++s.rampCount, lane, d, passed: false };
+export function placeRamp(s: SimState, lane: number, d: number, t: Tuning = defaultTuning, runup = runupNow(s, t)): Ramp {
+  const ramp: Ramp = { id: ++s.rampCount, lane, d, runup, passed: false };
   s.ramps.push(ramp);
   s.ramps.sort((a, b) => a.d - b.d);
   // An enemy rider gets room to brake as well: one just outside the clear stretch would creep into it.
   const after = rampClearAfter(s, t);
+  const before = rampClearBefore(ramp, t);
   s.obstacles = s.obstacles.filter((o) => {
     // A big machine's whole length is kept out of the stretch.
     const room = 2 + (o.kind === 'rider' ? 10 : isMachine(o.kind) ? reachOf(o.kind) : 0);
-    return !(Math.abs(o.lane - lane) < 0.6 && o.d >= d - t.rampClear - room && o.d <= d + after + room);
+    return !(Math.abs(o.lane - lane) < 0.6 && o.d >= d - before - room && o.d <= d + after + room);
   });
   return ramp;
 }
@@ -1290,9 +1617,23 @@ export function placeRamp(s: SimState, lane: number, d: number, t: Tuning = defa
  * its merge, and more than wallRampClear from every smash wall. Infinity while
  * the next fork is still to come and could be close.
  */
-function rampAllowedFrom(s: SimState, t: Tuning, d: number): number {
-  for (const z of s.noRamp) if (d >= z.from && d <= z.to) return z.to + 1;
-  for (const w of s.walls) if (Math.abs(d - w.d) <= t.wallRampClear) return w.d + t.wallRampClear + 1;
+function rampAllowedFrom(s: SimState, t: Tuning, d: number, runup: number): number {
+  // A run-up kept clear never reaches back into a fork's stretch either (it would lie on a branch).
+  const back = runup > 0 ? runupClearBefore(runup) : 0;
+  for (const z of s.noRamp) if (d >= z.from && d - back <= z.to) return z.to + back + 1;
+  // And no wall on that run-up, nor within rampClear of its far end.
+  const wallBack = Math.max(t.wallRampClear, back > 0 ? back + t.rampClear : 0);
+  for (const w of s.walls) if (w.d >= d - wallBack && w.d <= d + t.wallRampClear) return w.d + wallBack + 1;
+  // Nor on an open drawbridge: not the ramp, its run-up, nor where a jumper lands.
+  if (t.drawbridges) {
+    const before = back > 0 ? back : t.rampClear;
+    const after = rampClearAfter(s, t);
+    for (const c of s.crossings) {
+      if (c.kind !== 'drawbridge') continue;
+      const z = drawbridgeClear(c);
+      if (d + after >= z.from && d - before <= z.to) return z.to + before + 1;
+    }
+  }
   if (s.fork) return d < s.fork.d - t.rampForkClear ? d : Infinity;
   if (t.forks && d >= s.nextForkD - t.rampForkClear) return Infinity;
   return d;
@@ -1313,6 +1654,13 @@ function placeRamps(s: SimState, t: Tuning): void {
   if (!t.ramps) return;
   if (t.rampsNeedPrimes) {
     if (rampsHeld(s)) {
+      // A run-up kept clear has its ramp stood further ahead (see the horizon below). A ramp the old horizon
+      // would not yet have stood is out of sight still: it is taken back, so a hold still leaves only the
+      // ramps the old rules would have had on the road (its run-up stays clear: no harm).
+      if (!s.rampHold && t.rampRunupClear > 0) {
+        const old = s.dist + t.spawnAhead + t.rampClear + 20;
+        s.ramps = s.ramps.filter((r) => r.passed || r.d <= old);
+      }
       s.rampHold = true;
       return;
     }
@@ -1322,9 +1670,13 @@ function placeRamps(s: SimState, t: Tuning): void {
       s.nextRampD = Math.max(s.dist, last) + range(s.rampRng, t.rampMinGap, t.rampMaxGap);
     }
   }
-  const horizon = s.dist + t.spawnAhead + t.rampClear + 20;
+  // A run-up kept clear is planned before any row on it, so standing the ramp never takes away something
+  // already on the road (rows are planned spawnAhead ahead).
+  // (in hyperspace as much further as the scattered rows are placed sooner, so a ramp still comes before the poles round it)
+  const horizon = s.dist + t.spawnAhead + (t.rampRunupClear > 0 ? RUNUP_CLEAR_MAX : t.rampClear) + 20 + scatterLead(s, t, s.nextRampD);
   while (s.nextRampD < horizon) {
-    const from = rampAllowedFrom(s, t, s.nextRampD);
+    const runup = runupNow(s, t);
+    const from = rampAllowedFrom(s, t, s.nextRampD, runup);
     if (from === Infinity) return; // wait until the fork ahead is planned and taken
     if (from > s.nextRampD) {
       s.nextRampD = from;
@@ -1332,7 +1684,7 @@ function placeRamps(s: SimState, t: Tuning): void {
     }
     const road = roadAt(s, s.nextRampD);
     const lane = road.left + Math.floor(rand(s.rampRng) * (road.right - road.left + 1));
-    placeRamp(s, lane, s.nextRampD, t);
+    placeRamp(s, lane, s.nextRampD, t, runup);
     s.nextRampD += range(s.rampRng, t.rampMinGap, t.rampMaxGap);
   }
 }
@@ -1398,8 +1750,11 @@ export function wallSolution(score: number, prime: number, lanes: number, maxSwi
 /** Is d far enough from every fork, merge and jump ramp for a smash wall? */
 function wallAllowedAt(s: SimState, t: Tuning, d: number): boolean {
   for (const z of s.noWall) if (d >= z.from && d <= z.to) return false;
+  // Not on an open drawbridge (its biggest pieces reach 10 m either side).
+  if (onDrawbridge(s, t, d, 12)) return false;
   if (s.fork ? d >= s.fork.d - t.wallForkClear : t.forks && d >= s.nextForkD - t.wallForkClear) return false;
-  return !s.ramps.some((r) => Math.abs(d - r.d) <= t.wallRampClear);
+  // Nor on a ramp's run-up kept clear, nor within rampClear of its far end.
+  return !s.ramps.some((r) => d >= r.d - Math.max(t.wallRampClear, r.runup > 0 ? rampClearBefore(r, t) + t.rampClear : 0) && d <= r.d + t.wallRampClear);
 }
 
 /**
@@ -1535,6 +1890,7 @@ function pairUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
     if (machine) {
       const length = reachOf(cls);
       if (nearRamp(s, t, a.lane, a.d, length) || nearRamp(s, t, b.lane, a.d, length) || a.d - length <= s.clearRoadTo) continue;
+      if (onDrawbridge(s, t, a.d, length)) continue;
       a.kind = b.kind = cls;
     }
     b.d = a.d;
@@ -1593,7 +1949,7 @@ function trioUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
       if (r && (L < r.left || R > r.right || r.right - r.left + 1 < t.threeLaneMinRoad)) steady = false;
     }
     if (!steady) continue;
-    if ([L, m.lane, R].some((lane) => nearRamp(s, t, lane, m.d, reach)) || m.d - reach <= s.clearRoadTo) continue;
+    if ([L, m.lane, R].some((lane) => nearRamp(s, t, lane, m.d, reach)) || m.d - reach <= s.clearRoadTo || onDrawbridge(s, t, m.d, reach)) continue;
     if (hash3(s.seed, m.row, m.lane ^ 0x3a7) % 1000 >= t.threeLaneChance * 1000) continue;
     const column = (lane: number): Obstacle => {
       const o: Obstacle = { ...m, id: s.nextId++, lane, targetLane: lane };

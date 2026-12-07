@@ -61,7 +61,9 @@ describe('a ramp\'s lane is clear for the whole flight', () => {
         }
       }
     }
-    expect(ramps).toBeGreaterThan(60);
+    // 50 (it was 60): with each run-up kept clear too (2026-12-07) no wall stands on it, so ramps this close
+    // together move on past a wall a little more often (57 of them here).
+    expect(ramps).toBeGreaterThan(50);
   });
 
   it('the old fixed 40 m did let things stand where a fast jumper lands (the test can fail)', () => {

@@ -99,6 +99,8 @@ export class Batch {
         const mesh = new THREE.Mesh(geo, material);
         mesh.matrixAutoUpdate = false;
         mesh.visible = this.on;
+        // (so the pause screen's detail pass can find the parts behind a merged mesh: src/render/closeDetail.ts)
+        mesh.userData.batch = this;
         this.parent.add(mesh);
         this.merged.push(mesh);
       }
@@ -110,6 +112,11 @@ export class Batch {
     this.on = merged;
     for (const m of this.merged) m.visible = merged;
     if (merged) for (const m of this.members) m.visible = false;
+  }
+
+  /** The parts merged (read only; the pause screen's detail pass refines them, then calls `rebuild`). */
+  get parts(): readonly THREE.Mesh[] {
+    return this.members;
   }
 
   get showing(): boolean {

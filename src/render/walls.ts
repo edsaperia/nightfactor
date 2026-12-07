@@ -121,8 +121,10 @@ export class Walls {
   private make(): Segment {
     const group = new THREE.Group();
     const panel = new THREE.Mesh(this.panelGeo, this.hot.panel);
+    panel.name = 'wall panel';
     panel.position.set(0, (PANEL_FOOT + PANEL_TOP) / 2, -PANEL_BACK);
     const strip = new THREE.Mesh(this.stripGeo, this.hot.strip);
+    strip.name = 'wall strip';
     strip.position.set(0, STRIP_Y, -PANEL_BACK);
     // Struts holding the strip up off the panel, at the lane's edges.
     const strutGeo = new THREE.BoxGeometry(0.06, STRIP_Y - PANEL_TOP, 0.06);

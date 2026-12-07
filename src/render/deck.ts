@@ -31,6 +31,8 @@ export const DECK = {
   girders: 1.6,
   /** the fascia stands this far out past the road's edge, under the barrier (0.5 m wide) */
   fasciaOut: 0.6,
+  /** its inner face this far out from the road's edge, clear of the barrier's inner face (which is at the edge) */
+  fasciaInset: 0.02,
   /** cross-beams this far apart; a pier every `pierEvery` of them */
   slot: 8.5,
   pierEvery: 4,
@@ -142,9 +144,12 @@ function box(x0: number, x1: number, y0: number, y1: number, len: number, z: num
 export function structureGeometry(length: number, z: number, along: number): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   const never = () => false;
-  // Fascias, standing a little proud of the barrier; the outer face carries the strip light.
+  // Fascias, standing a little proud of the barrier; the outer face carries the strip light. The inner face starts
+  // 2 cm out from the road's edge: there the barrier's own inner face stands, and the fascia's top reaches a little
+  // above the road, so the two fought in a thin line along the barrier's foot (the z-fight sweep, 2026-12-07). From
+  // there it lies inside the barrier above the road and under the road below it, so nothing is seen differently.
   for (const side of [-1, 1]) {
-    const g = box(side < 0 ? -DECK.fasciaOut : 0, side < 0 ? 0 : DECK.fasciaOut, 0.03, -1.06, length, z, along);
+    const g = box(side < 0 ? -DECK.fasciaOut : DECK.fasciaInset, side < 0 ? -DECK.fasciaInset : DECK.fasciaOut, 0.03, -1.06, length, z, along);
     parts.push(tag(g, side < 0 ? 0 : 1, never, -1, (n) => (n.x * side > 0.5 ? 1 : 0)));
   }
   // Box girders along the length, under the slab.

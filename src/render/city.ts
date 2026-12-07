@@ -27,6 +27,8 @@ import { skyLight } from './skyLight';
 import type { SignSet } from './signs';
 import { basePalette, hexNum, live, paletteMoved, quietly } from './colors';
 import { CITY_RIVER_GLSL, openFromStops, towerHash, towerScale } from './rivers';
+import { GATE_LEN, GATE_WIDE, MOUTH_FROM, MOUTH_TO, type Foot } from './curveAway';
+import { LEVEL_HEIGHT } from './elevation';
 
 /** Window cells: one column is this wide and one floor this tall, in metres. */
 const CELL = 2.0;
@@ -167,6 +169,8 @@ const neonColour = (r: Rng): SlotColor => {
 const STEEL = new SlotColor(0x14121c);
 const ROOF = new SlotColor(0x0a0810);
 const BEACON = new SlotColor(3, 0.25, 0.2);
+/** inside a gate's tunnel mouth */
+const MOUTH_DARK = new SlotColor(0x030206);
 
 type V3 = [number, number, number];
 
@@ -177,6 +181,8 @@ class Bucket {
   col: number[] = [];
   pal: number[] = [];
   slot: number[] = [];
+  /** 1 for a sky-bridge reaching back to the slot before its own: it goes if either tower makes way (`City.setJoins`) */
+  link: number[] = [];
   idx: number[] = [];
   get empty() {
     return this.idx.length === 0;
@@ -188,6 +194,7 @@ class Bucket {
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
     g.setAttribute('aPal', new THREE.Float32BufferAttribute(this.pal, 3));
     g.setAttribute('aSlot', new THREE.Float32BufferAttribute(this.slot, 1));
+    g.setAttribute('aLink', new THREE.Float32BufferAttribute(this.link, 1));
     g.setIndex(this.idx);
     return g;
   }
@@ -216,6 +223,8 @@ class Builder {
   blink = new Bucket();
   /** where along the road the tower being built stands (index × spacing) */
   slot = 0;
+  /** 1 while building a sky-bridge back to the slot before */
+  link = 0;
 
   /**
    * One quad, corners in order bottom-left, bottom-right, top-right, top-left
@@ -234,6 +243,7 @@ class Builder {
       const sc = colour as SlotColor;
       b.pal.push(sc.slot ?? -1, sc.times ?? 1, sc.plus ?? 0);
       b.slot.push(this.slot);
+      b.link.push(this.link);
     }
     b.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
   }
@@ -367,7 +377,20 @@ interface LayerSpec {
   detail: boolean;
   /** windows per texture cell across and up: above 1 makes this layer's windows smaller */
   windowScale: [number, number];
+  /** the near row: its towers make way for the joining roads (`City.setJoins`) */
+  gaps?: boolean;
+  /** the gates the joining roads come out of: placed one by one (`City.setJoins`), not slid along by slot */
+  gate?: boolean;
 }
+
+/** Up to this many stretches of the near row make way for joining roads at once (each fork has two joining roads). */
+const GAPS = 4;
+/** The gates: one for each side of the road and each level (0, 1, 2) a road comes out at. */
+const GATES = 6;
+/** Which of the gates a road on this side at this level comes out of. */
+export const gateIndex = (side: number, level: number): number => (side < 0 ? 0 : 3) + Math.max(0, Math.min(2, level));
+/** A vertex sent here is drawn nowhere (a tower making way, a gate not in use). */
+const GONE = 'transformed = vec3(0.0, -1.0e4, 0.0);';
 
 /**
  * The live palette, for every layer's shaders: the colour of each slot, whether
@@ -408,6 +431,10 @@ class Layer {
     uCityBlur: blurNow,
     uCityScale: { value: new THREE.Vector2(1, 1) },
     uRiverOpen: riverOpen,
+    /** gaps layer: the stretches making way, each (side, from, to, 0) in metres ahead of the bikes (side 0: none) */
+    uCityGaps: { value: Array.from({ length: GAPS }, () => new THREE.Vector4()) },
+    /** gate layer: each gate's (z of its near face, x of its wall, 1 if in use, 0) */
+    uGate: { value: Array.from({ length: GATES }, () => new THREE.Vector4()) },
   };
   readonly attachments: Attachment[] = [];
   constructor(readonly spec: LayerSpec) {
@@ -452,12 +479,25 @@ class Layer {
     return 1 - THREE.MathUtils.smoothstep(-z, f.x, f.y);
   }
 
+  /** Whether a tower in a slot `ahead` metres ahead on the side of x makes way for a joining road (the shader's sum). */
+  makesWay(ahead: number, x: number, link = false): boolean {
+    if (!this.spec.gaps) return false;
+    for (const g of this.uniforms.uCityGaps.value) {
+      if (g.x * x <= 0) continue;
+      if (ahead >= g.y && ahead <= g.z) return true;
+      if (link && ahead - this.spec.spacing >= g.y && ahead - this.spec.spacing <= g.z) return true;
+    }
+    return false;
+  }
+
   /** Make a material slide this layer's towers along the road (and follow the live palette; `cells`: a facade's window colours). */
   material<M extends THREE.Material>(mat: M, cells?: THREE.Texture, lightsLag = false): M {
     const uniforms = this.uniforms;
+    if (this.spec.gaps) mat.defines = { ...mat.defines, CITY_GAPS: '' };
+    if (this.spec.gate) mat.defines = { ...mat.defines, CITY_GATE: '' };
     const own = { tCells: { value: cells ?? null }, uHasCells: { value: cells ? 1 : 0 }, uMistLag: { value: lightsLag ? 1 : 0 } };
     mat.onBeforeCompile = (shader) => {
-      applyBend(shader as never);
+      applyBend(shader as never, mat);
       Object.assign(shader.uniforms, uniforms, cityPalette, own, skyLight);
       shader.vertexShader = shader.vertexShader
         .replace(
@@ -487,6 +527,24 @@ class Layer {
           varying vec3 vCityView;
           varying float vCityFade;
           ${CITY_RIVER_GLSL}
+          #ifdef CITY_GATE
+          uniform vec4 uGate[${GATES}];
+          #endif
+          #ifdef CITY_GAPS
+          attribute float aLink;
+          uniform vec4 uCityGaps[${GAPS}];
+          /** whether the tower whose slot is this far ahead, on the side of x, makes way for a joining road (Layer.makesWay) */
+          bool cityMakesWay(float ahead, float x) {
+            for (int i = 0; i < ${GAPS}; i++) {
+              vec4 g = uCityGaps[i];
+              if (g.x * x <= 0.0) continue;
+              if (ahead >= g.y && ahead <= g.z) return true;
+              float before = ahead - ${this.spec.spacing.toFixed(1)};
+              if (aLink > 0.5 && before >= g.y && before <= g.z) return true;
+            }
+            return false;
+          }
+          #endif
           void main() {
             vCityCell = uv * uCityScale * vec2(${TEX_COLS.toFixed(1)}, ${TEX_ROWS.toFixed(1)});`,
         )
@@ -494,8 +552,15 @@ class Layer {
           '#include <begin_vertex>',
           `#include <begin_vertex>
           {
+            #ifdef CITY_GATE
+            // A gate stands where its joining road needs it (City.setJoins), its wall facing the road at x = 0 as built.
+            vec4 cityGate = uGate[int(aSlot + 0.5)];
+            float cityZ = cityGate.x;
+            transformed.x += cityGate.y;
+            #else
             // Slide the tower's slot along the road and wrap it round, as wrapZ (uneven.ts) does for single meshes.
             float cityZ = uCityBehind - mod(aSlot - uCityDist, uCitySpan);
+            #endif
             // Far off a tower stands at its full height and comes out of the mist (the fragment shader), the same
             // for the whole tower, so no line moves up or along it. The old way it grew out of the ground instead.
             float grow = mix(1.0, 1.0 - smoothstep(uCityRise.x, uCityRise.y, -cityZ), uCityGrowOld);
@@ -503,7 +568,16 @@ class Layer {
             // Towers near a river crossing stand lower or are gone, each by its own share (rivers.ts); 1 with none in view.
             grow *= riverTowerScale(-cityZ, aSlot, position.x);
             transformed.y = transformed.y * max(grow, 0.001) + uCityLift;
+            // A tower wholly gone is sunk out of sight under the water, not left as a flat roof on the ground (seen
+            // from high over an open drawbridge's gap, where the camera rises: drawbridge.ts).
+            if (grow < 0.002) transformed.y -= 400.0;
             transformed.z += cityZ;
+            #ifdef CITY_GATE
+            if (cityGate.z < 0.5) ${GONE}
+            #endif
+            #ifdef CITY_GAPS
+            if (cityMakesWay(-cityZ, position.x)) ${GONE}
+            #endif
           }`,
         )
         .replace('#include <project_vertex>', '#include <project_vertex>\n          vCityDepth = -mvPosition.z;\n          vCityView = mvPosition.xyz;');
@@ -636,7 +710,7 @@ class Layer {
       if (river) g *= towerScale(openFromStops(-z, river), towerHash(a.slot, a.mesh.position.x));
       a.mesh.position.z = z + a.z;
       a.mesh.position.y = a.y * g - here;
-      a.mesh.visible = g > 0.98 && this.fade(z) > 0.98;
+      a.mesh.visible = g > 0.98 && this.fade(z) > 0.98 && !this.makesWay(-z, a.mesh.position.x);
     }
   }
 }
@@ -782,6 +856,8 @@ interface Built {
   front: { x0: number; x1: number; z: number; y0: number; y1: number } | null;
   /** the main shaft, for sky-bridges to the next slot */
   shaft: { x0: number; x1: number; z0: number; z1: number; top: number };
+  /** its podium, a solid block from the ground up (for a joining road to start behind), or null */
+  foot: { x0: number; x1: number; z0: number; z1: number } | null;
 }
 
 /** Builds towers into one layer. */
@@ -917,6 +993,48 @@ class TowerMaker {
     }
   }
 
+  /**
+   * A gate for a joining road (curveAway.ts): a block GATE_LEN long, its wall facing the road at x = 0 and its near face
+   * at z = 0, reaching GATE_WIDE away from the road, with a tower set back on it; in that wall the tunnel mouth a road at
+   * height y comes out of, dark inside with a row of tunnel lamps, framed in the tower's neon.
+   */
+  gate(s: number, y: number): void {
+    const r = this.r;
+    const B = this.B;
+    const span = (u0: number, u1: number): [number, number] => (s > 0 ? [u0, u1] : [-u1, -u0]);
+    this.accent.copy(neonColour(r));
+    this.second.copy(neonColour(r));
+    const top = y + 7.2;
+    const lowH = Math.max(top + range(r, 8, 16), range(r, 26, 38));
+    const body = span(0, GATE_WIDE);
+    B.block(this.skin(), body[0], body[1], 0, lowH, -GATE_LEN, 0);
+    this.dress(body[0], body[1], 0, lowH, -GATE_LEN, 0, s);
+    this.band(body[0], body[1], -GATE_LEN, 0, lowH - 0.6, this.d.line * 1.6, this.neon());
+    // A tower on it, set back from the road.
+    const H = range(r, 80, 170);
+    const t = span(range(r, 3, 7), GATE_WIDE - range(r, 0, 3));
+    const tz: [number, number] = [-GATE_LEN + range(r, 2, 7), -range(r, 2, 7)];
+    B.block(this.skin(), t[0], t[1], lowH, H, tz[0], tz[1]);
+    this.dress(t[0], t[1], lowH, H, tz[0], tz[1], s);
+    this.crown((t[0] + t[1]) / 2, (tz[0] + tz[1]) / 2, t[1] - t[0], tz[1] - tz[0], H);
+    // The mouth: dark, a hair proud of the wall (so the road behind the wall's plane is hidden, the road out of it seen).
+    const bottom = y > 0 ? y - 4.6 : 0;
+    const z0 = -MOUTH_TO;
+    const z1 = -MOUTH_FROM;
+    const panel = span(-0.16, -0.04);
+    B.box(B.solid, panel[0], panel[1], bottom, top, z0, z1, MOUTH_DARK, false);
+    const frame = this.neon(1.3);
+    const f = span(-0.4, -0.12);
+    const w = 0.45;
+    B.box(B.solid, f[0], f[1], top, top + w, z0 - w, z1 + w, frame);
+    B.box(B.solid, f[0], f[1], bottom, top, z0 - w, z0, frame);
+    B.box(B.solid, f[0], f[1], bottom, top, z1, z1 + w, frame);
+    // Tunnel lamps along the top inside, in the streetlights' colour.
+    const lamp = SlotColor.of(SLOT_SODIUM, basePalette().sodium).multiplyScalar(1.4);
+    const l = span(-0.24, -0.1);
+    for (let z = z0 + 1.6; z < z1 - 1; z += 3.2) B.box(B.solid, l[0], l[1], top - 1.1, top - 0.8, z - 0.55, z + 0.55, lamp);
+  }
+
   /** Builds one tower on a plot, from the library of shapes. Returns what it offers to signs and bridges. */
   tower(p: Plot, low = false): Built {
     const r = this.r;
@@ -961,6 +1079,7 @@ class TowerMaker {
       roadWall: { x: hasPodium ? X(0) : X(setIn), z0: hasPodium ? pod.z0 : sz[0], z1: hasPodium ? pod.z1 : sz[1], top: hasPodium ? podiumH : H },
       front: null,
       shaft: { x0: sx[0], x1: sx[1], z0: sz[0], z1: sz[1], top: H },
+      foot: hasPodium ? { x0: pod.x[0], x1: pod.x[1], z0: pod.z0, z1: pod.z1 } : null,
     };
     const centre = (a: [number, number]) => (a[0] + a[1]) / 2;
 
@@ -1108,7 +1227,9 @@ class TowerMaker {
       for (const x of [sx[0], sx[1] - col]) {
         for (const z of [sz[0], sz[1] - col]) {
           B.box(B.solid, x, x + col, base, H + 2, z, z + col, STEEL);
-          B.box(B.solid, x + col * 0.3, x + col * 0.7, base, H + 2, z - 0.05, z + col + 0.05, glow, false);
+          // The strip stands 12 cm proud: at 5 cm, from a couple of hundred metres the depth buffer could no longer tell it from
+          // the column's face and it broke up against it (the z-fight sweep, 2026-12-07).
+          B.box(B.solid, x + col * 0.3, x + col * 0.7, base, H + 2, z - 0.12, z + col + 0.12, glow, false);
         }
       }
       // X braces on the road face and the front face, a storey band at each node.
@@ -1138,7 +1259,8 @@ class TowerMaker {
         const over = range(r, 3, 6);
         const cxs = span(-over, thin + range(r, 0, 6));
         const cz0 = sz[0] + range(r, 0, shaftD * 0.3);
-        const cz1 = Math.min(sz[1], cz0 + range(r, 10, 18));
+        // Never quite to the slab's front: ending in its face, the two fought over it (the z-fight sweep, 2026-12-07).
+        const cz1 = Math.min(sz[1] - 0.1, cz0 + range(r, 10, 18));
         B.block(this.skin(), cxs[0], cxs[1], cy, cy + range(r, 8, 14), cz0, cz1, true);
         this.edges(cxs[0], cxs[1], cy, cy + 0.5, cz0, cz1, this.neon(1.2));
       }
@@ -1166,7 +1288,7 @@ export class City {
     const textures = new Map(STYLES.map((s, i) => [s, makeFacadeTexture(s, 11 + i * 13, cellMaps.get(s)!)]));
     const cellTextures = quietly(() => new Map(STYLES.map((s) => [s, makeCellTexture(cellMaps.get(s)!)])));
 
-    const build = (spec: LayerSpec, fill: (B: Builder, layer: Layer) => void) => {
+    const build = (spec: LayerSpec, name: string, fill: (B: Builder, layer: Layer) => void) => {
       const layer = new Layer(spec);
       const B = new Builder();
       fill(B, layer);
@@ -1174,25 +1296,30 @@ export class City {
         const bucket = B.facades.get(style)!;
         if (bucket.empty) continue;
         const mat = layer.material(new THREE.MeshBasicMaterial({ map: textures.get(style)!, vertexColors: true, fog: spec.fog }), cellTextures.get(style));
-        this.add(bucket, mat);
+        this.add(bucket, mat, `${name} towers (${style})`);
       }
-      if (!B.solid.empty) this.add(B.solid, layer.material(new THREE.MeshBasicMaterial({ vertexColors: true, fog: spec.fog })));
+      if (!B.solid.empty) this.add(B.solid, layer.material(new THREE.MeshBasicMaterial({ vertexColors: true, fog: spec.fog })), `${name} solid`);
       if (!B.blink.empty) {
         const mat = layer.material(new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }), undefined, true);
         this.blinkMats.push(mat);
-        this.add(B.blink, mat);
+        this.add(B.blink, mat, `${name} lights`);
       }
-      for (const a of layer.attachments) this.group.add(a.mesh);
+      for (const a of layer.attachments) {
+        a.mesh.name ||= `${name} sign`;
+        this.group.add(a.mesh);
+      }
       this.layers.push(layer);
+      return layer;
     };
 
     // Near: the wall of towers along the road. The nearest walls stand just behind the lamp posts.
     const inner = roadHalfWidth + 10;
     /** Near towers are at most this long along the road, which leaves gaps between them. */
     const NEAR_DEPTH_MAX = 25;
-    const NEAR: LayerSpec = { spacing: 30, count: 20, behind: 70, rise: [400, 520], fog: true, detail: true, windowScale: [2, 1.25] };
+    const NEAR: LayerSpec = { spacing: 30, count: 20, behind: 70, rise: [400, 520], fog: true, detail: true, windowScale: [2, 1.25], gaps: true };
+    this.near = NEAR;
     let screenIndex = 0;
-    build(NEAR, (B, layer) => {
+    this.nearLayer = build(NEAR, 'near', (B, layer) => {
       const maker = new TowerMaker(B, r, { facade: 0.8, neon: 0.85, beacon: 1.4, line: 0.25, rich: true });
       for (const side of [-1, 1]) {
         let last: Built | null = null;
@@ -1203,6 +1330,10 @@ export class City {
           const height = chance(r, 0.18) ? range(r, 210, 320) : 45 + 150 * Math.pow(range(r, 0, 1), 1.4);
           const plot: Plot = { side, inner: inner + range(r, 0, 7), outer: inner + range(r, 32, 40), depth: range(r, 15, NEAR_DEPTH_MAX), height };
           const built = maker.tower(plot, low);
+          if (built.foot) {
+            const fx = [Math.abs(built.foot.x0), Math.abs(built.foot.x1)];
+            this.feet.push({ side, slot: B.slot, x0: Math.min(fx[0], fx[1]), x1: Math.max(fx[0], fx[1]), z0: built.foot.z0, z1: built.foot.z1 });
+          }
 
           // A shop sign sticking out from the wall that faces the road, facing down the road so you can read it.
           if (chance(r, 0.5)) {
@@ -1248,9 +1379,11 @@ export class City {
               const zFrom = built.shaft.z1;
               const zTo = last.shaft.z0 + NEAR.spacing;
               if (zTo > zFrom + 1) {
+                B.link = 1;
                 B.box(B.solid, bx - bw / 2, bx + bw / 2, y, y + 3.4, zFrom, zTo, STEEL);
                 B.box(B.solid, bx - bw / 2 - 0.05, bx + bw / 2 + 0.05, y - 0.1, y + 0.4, zFrom, zTo, maker.neon(1.1));
                 B.box(B.solid, bx - bw / 2 - 0.05, bx + bw / 2 + 0.05, y + 3.2, y + 3.5, zFrom, zTo, maker.neon(0.8));
+                B.link = 0;
               }
             }
           }
@@ -1261,7 +1394,7 @@ export class City {
 
     // Middle: taller towers behind the first row, hazy in the fog.
     const MID: LayerSpec = { spacing: 46, count: 14, behind: 90, rise: [440, 560], fog: true, detail: false, windowScale: [1, 1] };
-    build(MID, (B) => {
+    build(MID, 'mid', (B) => {
       const maker = new TowerMaker(B, r, { facade: 0.5, neon: 0.9, beacon: 2.2, line: 0.7, rich: false });
       for (const side of [-1, 1]) {
         for (let i = 0; i < MID.count; i++) {
@@ -1274,7 +1407,7 @@ export class City {
 
     // Far: huge towers far behind, beyond the fog, rising over the horizon as they come into range.
     const FAR: LayerSpec = { spacing: 70, count: 9, behind: 80, rise: [70 * 9 - 80 - 160, 70 * 9 - 80], fog: false, detail: false, windowScale: [1, 1] };
-    build(FAR, (B) => {
+    build(FAR, 'far', (B) => {
       const maker = new TowerMaker(B, r, { facade: 0.32, neon: 0.55, beacon: 5, line: 1.6, rich: false });
       for (const side of [-1, 1]) {
         for (let i = 0; i < FAR.count; i++) {
@@ -1285,10 +1418,97 @@ export class City {
         }
       }
     });
+
+    // The gates the joining roads come out of (curveAway.ts): one for each side and level, each drawn only where a road
+    // needs it. Their own seed, so the city is exactly as it was.
+    const GATE: LayerSpec = { ...NEAR, gaps: false, gate: true };
+    this.added = [];
+    this.gateLayer = build(GATE, 'gate', (B) => {
+      const maker = new TowerMaker(B, makeRng(CITY_SEED + 17), { facade: 0.8, neon: 0.85, beacon: 1.4, line: 0.25, rich: true });
+      for (const side of [-1, 1]) {
+        for (let level = 0; level <= 2; level++) {
+          B.slot = gateIndex(side, level);
+          maker.gate(side, level * LEVEL_HEIGHT);
+        }
+      }
+    });
+    this.gateMeshes = this.added;
   }
 
-  private add(bucket: Bucket, mat: THREE.Material): void {
+  /** Stand-ins for the gates, hidden while none is in use, so their shaders are compiled with the rest (view.ts warm-up). */
+  warmUpSamples(): THREE.Object3D[] {
+    return this.gateMeshes.map((m) => {
+      const o = new THREE.Mesh(m.geometry, m.material);
+      o.frustumCulled = false;
+      return o;
+    });
+  }
+
+  /** The near row's podiums, for the joining roads to start behind (world.ts): x outward from the centre, z as built. */
+  private feet: { side: number; slot: number; x0: number; x1: number; z0: number; z1: number }[] = [];
+  private near!: LayerSpec;
+  private nearLayer!: Layer;
+  private gateLayer!: Layer;
+  private gaps: readonly { side: number; from: number; to: number }[] = [];
+  private gates: readonly { index: number; from: number; wall: number }[] = [];
+
+  /**
+   * The first near-row podium on `side` whose far end lies between `from` and `to` (metres along the road) and that
+   * is at least `wide` across, as a Foot (curveAway.ts), or null.
+   */
+  nearFoot(side: number, from: number, to: number, wide: number): Foot | null {
+    const { spacing, count, behind } = this.near;
+    const span = spacing * count;
+    let best: Foot | null = null;
+    for (const f of this.feet) {
+      if (f.side !== side || f.x1 - f.x0 < wide) continue;
+      // A tower in slot s stands at s - behind (plus any number of spans) along the road; its z runs toward you.
+      const base = f.slot - behind;
+      for (let n = Math.floor((from - base) / span) - 1; n <= Math.floor((to - base) / span) + 1; n++) {
+        const slot = base + n * span;
+        const d1 = slot - f.z0;
+        if (d1 < from || d1 > to || (best && d1 >= best.d1)) continue;
+        best = { slot, d0: slot - f.z1, d1, x0: f.x0, x1: f.x1 };
+      }
+    }
+    return best;
+  }
+
+  /**
+   * Where the joining roads in view need the city to make room (world.ts): stretches of the near row on one side whose
+   * towers (by their slots' centres, metres along the road) give way, and the gates the roads come out of, each at its
+   * near face along the road with its wall facing the road `wall` metres out from the centre. Applied in `update`.
+   */
+  setJoins(gaps: readonly { side: number; from: number; to: number }[], gates: readonly { index: number; from: number; wall: number }[]): void {
+    this.gaps = gaps;
+    this.gates = gates;
+  }
+
+  private placeJoins(dist: number): void {
+    const gaps = this.nearLayer.uniforms.uCityGaps.value;
+    for (let i = 0; i < GAPS; i++) {
+      const g = this.gaps[i];
+      if (g) gaps[i].set(g.side, g.from - dist, g.to - dist, 0);
+      else gaps[i].set(0, 1, 0, 0);
+    }
+    const gates = this.gateLayer.uniforms.uGate.value;
+    for (const g of gates) g.z = 0;
+    // No draw calls at all while no joining road needs a gate.
+    for (const m of this.gateMeshes) m.visible = this.gates.length > 0;
+    for (const g of this.gates) {
+      const side = g.index < 3 ? -1 : 1;
+      gates[g.index].set(dist - g.from, side * g.wall, 1, 0);
+    }
+  }
+
+  /** the meshes added since this was last emptied (the gate layer's, kept to hide them while no gate is in use) */
+  private added: THREE.Mesh[] = [];
+  private gateMeshes: THREE.Mesh[] = [];
+
+  private add(bucket: Bucket, mat: THREE.Material, name: string): void {
     const mesh = new THREE.Mesh(bucket.geometry(), mat);
+    mesh.name = name;
+    this.added.push(mesh);
     // The shader moves the towers, so the mesh's own bounds mean nothing.
     mesh.frustumCulled = false;
     this.group.add(mesh);
@@ -1316,6 +1536,7 @@ export class City {
     if (river) riverOpen.value.set(river[0], river[1], river[2], river[3]);
     else riverOpen.value.copy(NO_RIVER);
     growOld.value = cityLook.fade > 0 ? 0 : 1;
+    this.placeJoins(dist);
     for (const layer of this.layers) {
       layer.setDetail(cityLook.detail);
       layer.setFade(cityLook.fade);

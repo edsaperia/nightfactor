@@ -20,7 +20,7 @@ import { dressFor, dressReady } from './obstacleCatalogue';
 import { perfNote } from '../perf';
 import { makeRng, range } from '../sim/rng';
 import { bikeDetail, bikeEnvironment, generateBike, wornTexture, type Bike } from './bike';
-import { basePalette, live, liveColorVersion, livePrime, paletteMoved, primeTier, SHARED_COLOUR_FROM } from './colors';
+import { basePalette, live, liveColorVersion, livePrime, paletteMoved, primeTier, colourKey } from './colors';
 import { fadeNearCamera, markNearFade, nearFade, withBend } from './bend';
 import { addRemap } from './remap';
 import { makeLabel, setHologram } from './labels';
@@ -41,7 +41,7 @@ const NAMES: Record<ObstacleKind, string> = {
   crane: 'abandoned crane', mech: 'derelict walker mech', billboard: 'dying holo-billboard', rocket: 'decommissioned rocket',
   spire: 'decaying mega-spire', rider: 'enemy rider',
   wreck: 'wreck', carClass: 'car', vanClass: 'van', truck: 'truck or bus', heavy: 'lorry or tanker', pillar: 'overpass pillar',
-  industry: 'heavy industrial machine', war: 'war machine', titan: 'titan',
+  industry: 'heavy industrial machine', war: 'war machine', titan: 'titan', pole: 'pole (hyperspace)',
 };
 
 /** What stands for a prime, in words (for the garage). */
@@ -388,7 +388,7 @@ float hzLine = 0.0;
 float hzRim = 0.0;
 totalEmissiveRadiance += hzStrCol * hzStr * ${HAZARD.barrierGlow.toFixed(2)};
 if (uHazard > 0.0) {
-  // Glowing strips along the creases and outlines, a fixed width close up and never thinner than a
+  // Glowing hyperspace along the creases and outlines, a fixed width close up and never thinner than a
   // pixel or so far off; a rim where the surface turns away from you.
   float eD = min(min(vEdge.x, vEdge.y), vEdge.z);
   float eW = max(${HAZARD.edgeWidth.toFixed(3)}, ${HAZARD.edgePixels.toFixed(2)} * fwidth(eD));
@@ -398,7 +398,7 @@ if (uHazard > 0.0) {
 }`)
       .replace('#include <fog_fragment>', `#include <fog_fragment>
 #ifdef USE_FOG
-// The strips and rim keep some of their light through the haze, so the shape still reads far off.
+// The hyperspace and rim keep some of their light through the haze, so the shape still reads far off.
 // Far off, where an obstacle is a few pixels, a faint wash of the colour over the whole body as well.
 if (uHazard > 0.0) {
   float hzFar = smoothstep(0.03, 0.3, fogFactor);
@@ -433,11 +433,11 @@ export const HAZARD = {
   groundFloor: 0.85,
   /** the chevron band on the end facing you, metres above the ground (model units), and chevrons per metre */
   bandLow: 0.12, bandHigh: 0.5, chevrons: 2.4,
-  /** edge strips: width close up (model metres), least width far off (pixels), how brightly they glow */
+  /** edge hyperspace: width close up (model metres), least width far off (pixels), how brightly they glow */
   edgeWidth: 0.045, edgePixels: 1.8, edgeGlow: 1.5,
   /** the rim where a surface turns away, and the chevrons' own glow */
   rim: 0.12, stripeGlow: 0.6,
-  /** how much of the strips' and rim's light survives the fog */
+  /** how much of the hyperspace' and rim's light survives the fog */
   throughFog: 0.9,
   /** far off: a stronger rim, and a faint wash of the colour over the whole body */
   farRim: 0.6, farWash: 0.18,
@@ -448,7 +448,7 @@ export const HAZARD = {
    * (1.14 m on the old 2.4 m lane), with it `halfWidth` (Ed: up to 5% out of its lane; 1.26 m on 2.4 m)
    */
   inLane: 0.475, halfWidth: 0.525,
-  /** vehicles (a lighter hand): the chevron patch's half width and top (model metres), and how bright their edge strips are */
+  /** vehicles (a lighter hand): the chevron patch's half width and top (model metres), and how bright their edge hyperspace are */
   patchHalfWidth: 0.32, patchTop: 0.4, lightEdges: 0.6,
   /** concrete road barriers: diagonal stripes per metre, and their own faint glow */
   barrierStripes: 2.2, barrierGlow: 0.25,
@@ -587,13 +587,13 @@ float lightLevel(float b) {
 
   /** The glowing accent for a prime: its palette colour, bright enough to bloom. */
   private accent(prime: number): THREE.MeshBasicMaterial {
-    // Big numbers all share one colour, so one material (nothing grows with the number).
-    const level = Math.min(SHARED_COLOUR_FROM, prime);
-    let m = this.accents.get(level);
+    // One material per live colour: huge primes share a few (colourKey), so nothing grows with the number.
+    const key = colourKey(prime);
+    let m = this.accents.get(key);
     if (!m) {
-      m = this.makeAccent(level);
-      this.accents.set(level, m);
-      this.accentList.push({ level, m });
+      m = this.makeAccent(prime);
+      this.accents.set(key, m);
+      this.accentList.push({ level: prime, m });
     }
     return m;
   }
@@ -828,6 +828,11 @@ float lightLevel(float b) {
    * holds still within a frame: there every model is built when it always was, so the frames are as before.
    */
   private buildSpent = 0;
+
+  /** What is left of this frame's build budget (ms), for building in the background (the pause screen's riders). */
+  buildRoom(): number {
+    return Math.max(0, BUILD_BUDGET - this.buildSpent);
+  }
 
   /** Whether this frame may build another model. */
   private canBuild(): boolean {

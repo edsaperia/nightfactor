@@ -1,0 +1,22 @@
+#!/usr/bin/env node
+/**
+ * Obstacle primes on a log scale: the bots' report (scripts/levelBots.ts), loaded through Vite so the rules'
+ * TypeScript runs as it is.
+ *
+ *   node scripts/level-bots.cjs [minutes=10] [seeds=1,2,3,4,5]
+ */
+'use strict';
+const path = require('path');
+
+(async () => {
+  const { createServer } = await import('vite');
+  const server = await createServer({ root: path.resolve(__dirname, '..'), server: { middlewareMode: true }, appType: 'custom', logLevel: 'error' });
+  try {
+    const m = await server.ssrLoadModule('/scripts/levelBots.ts');
+    const minutes = Number(process.argv[2] ?? 10);
+    const seeds = (process.argv[3] ?? '1,2,3,4,5').split(',').map(Number);
+    console.log(m.report(minutes, seeds));
+  } finally {
+    await server.close();
+  }
+})();

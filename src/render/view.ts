@@ -11,18 +11,22 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { FlarePass, makeLensPass } from './lens';
 import { APPROACH_TIME } from '../approach';
-import { roadView, speedFeel, STEP, type AuxRoad, type Obstacle, type RoadSegment, type SimEvent, type SimState } from '../sim/sim';
+import { roadView, speedFeel, STEP, type AuxRoad, type Obstacle, type RoadSegment, type SimEvent, type SimState, type Stretch } from '../sim/sim';
 import { Wrecks } from './wrecks';
 import type { Tuning } from '../sim/tuning';
 import { bikeDetail, generateBike, makeBikeEnvironment, setBikeEnvironment, type Bike, type RiderPose } from './bike';
 import { Bursts } from './bursts';
+import { hugeColours } from './hugeColours';
+import { PALETTES } from './palettes';
 import { aside, baseColorOf, live, liveColorVersion, livePrime, primeColor, primeTier } from './colors';
 import { obstacleDebris, Obstacles } from './obstacles';
 import { rampColor, Ramps, RAMP_HEIGHT, RAMP_LENGTH } from './ramps';
 import { chooseTrick, isLoneJump, JUMP, jumpArc, landingBounce, packJump, packJumpDone, trickFrame, trickPivot, type PackJumpPoint, type Trick, type TrickFrame, type TrickKind } from './jumpMotion';
 import { Walls } from './walls';
 import { RunUps } from './runup';
-import { bend, BEND_START, installBend, nearFade, updateBend } from './bend';
+import { bend, BEND_START, installBend, keepUntwisted, nearFade, sinkIntoVoid, twistBow, twistCam, twistOn, twistTable, updateBend, voidCam, voidFade, voidZone } from './bend';
+import { followRoll, Hyperspace, THIN_IN, THIN_OUT } from './hyperspace';
+import { SURFACES } from './surfaces';
 import { makeLabel } from './labels';
 import { Trail } from './trail';
 import { LEVEL_HEIGHT, makeGlowTexture, makeGroundGlow, NO_REFLECT, roadElevation, sideRoadElevation, World } from './world';
@@ -31,7 +35,11 @@ import { DROP, DropPlanner, farSide, laneJag, NO_DROPS, type DropPlan, type Drop
 import { BrokenDecks, type DropPlace } from './brokenDeck';
 import { ZetaRange } from './zetaRange';
 import { cityOpen, NO_CROSSINGS, RiverPlanner, type Crossing } from './rivers';
+import { bascule } from '../sim/crossings';
+import { bridgeLift, drawbridgeAt, humpY } from './drawbridge';
 import { SkyDome } from './sky';
+import { HEADLIGHT_WHITE, Headlights } from './headlights';
+import { isEnergy } from './bikeLadder';
 import { joinDrift } from './world';
 import { MAX_TIMES, TimesSigns, timesPlaces, type TimesPlace, type TimesRider } from './times';
 import { CameraDirector, cinematic } from './director';
@@ -41,6 +49,7 @@ import { laneDanger, ORGANIC, PEEL, peelBias, peelCap, peelEagerness, peelGap, p
 import { LaneBody, MASS, MASS_LANE, RiderBody, type Spring, sweepStep } from './laneMass';
 import { perf, perfEnd, perfNote, perfSlow, perfStart } from '../perf';
 import { describeLevel, ladderFor, QualityLadder, startLevel } from './qualityLadder';
+import { otherBranchOf } from './otherBranch';
 
 export const look = {
   bloomStrength: 0.42,
@@ -86,7 +95,7 @@ export const look = {
    */
   uneven: 1,
   /**
-   * How much obstacles stand out: edge strips, chevrons and a rim in the palette's hazard colour,
+   * How much obstacles stand out: edge hyperspace, chevrons and a rim in the palette's hazard colour,
    * brighter bodies, and drawn taller and a little wider (the rules' sizes do not change).
    * 0 = the look before it.
    */
@@ -106,6 +115,18 @@ export const look = {
    * behind the city, its zeros standing as spires. 0 = none, and the picture is exactly as before it.
    */
   zetaRange: 1,
+  /**
+   * Hyperspace (src/render/hyperspace.ts). `stripTwist`: how fast the strip's wandering twist turns, as a share of
+   * the first build's (Ed, 2026-12-07: "the twisting or barrel rolling speed is too high ... turn them down a bit"):
+   * 0.5 turns it half as fast (at most 0.0028 rad a metre, 0.42 rad/s at 147 m/s; it was 0.0057, 0.83 rad/s).
+   * `stripRoll`: seconds of riding a barrel roll takes (4.4; it was 2.2, so its fastest is about 2.1 rad/s, was 4.3).
+   * `poleHeight`: metres a pole stands (22; it was 11). `poleGlow`: how bright a pole glows (1; 0 is the first build's,
+   * with no glow).
+   */
+  stripTwist: 0.5,
+  stripRoll: 4.4,
+  poleHeight: 22,
+  poleGlow: 1,
   /**
    * River crossings (src/render/rivers.ts, river.ts): now and then the towers end and the road crosses a
    * river on a bridge, the sky and the zeta range open over the water. The share of the usual crossings:
@@ -477,8 +498,15 @@ function nextPose(): { pose: RiderPose; hold: number } {
   return { pose: { ...REST, lean: 0.08, sway: 0.1, head: 0.35, pipe: 1 }, hold: 4 + Math.random() * 4 };
 }
 
+/** How many meshes the warm-up draws a frame behind the loading screen (View.drawOnce). */
+const WARM_DRAW_BATCH = 8;
+
 /** Bikes made and thrown away at the start, so the shaders of their kinds are compiled before play (View.warmUp). */
-const WARM_BIKES = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53];
+const WARM_BIKES = [
+  2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53,
+  // the bike ladder's new classes (exo, hover, phase, light, starship): their energy and glass are shaders of their own
+  1009, 100003, 10000019, 1000000007, 1000000000039,
+];
 
 /** The bike for a prime is always the same: the prime is its seed. */
 export function bikeForPrime(prime: number): Bike {
@@ -537,6 +565,8 @@ export class View {
   private lostPrimes = new Set<number>();
   private wrecks = new Wrecks();
   private sideRoads: readonly AuxRoad[] = [];
+  /** the state being drawn this frame, for where its obstacles stand (placeObstacle) */
+  private branchState: Pick<SimState, 'offRoad' | 'fork'> = { offRoad: [], fork: null };
   /** how high above the ground the bikes are, and the road's height elsewhere relative to that */
   private elevation = 0;
   private lift: (d: number) => number = () => 0;
@@ -548,6 +578,11 @@ export class View {
   private dropPlanner = new DropPlanner();
   private riverPlanner = new RiverPlanner();
   private crossings: readonly Crossing[] = NO_CROSSINGS;
+  /** the critical strip, drawn (hyperspace.ts) */
+  readonly hyperspace = new Hyperspace();
+  private voidMarked = 0;
+  private readonly spaceTint = new THREE.Color();
+  private readonly noPoles = (o: Obstacle) => o.kind !== 'pole';
   private drops: Drops = NO_DROPS;
   private brokenDecks: BrokenDecks;
   /** the zeta range in the sky; made last, so everything else is made exactly as before it */
@@ -571,9 +606,10 @@ export class View {
   /** the live colours the bikes were last painted in (see liveColorVersion) */
   private painted = -1;
   private roadCentre = 0;
-  private headBeam = new THREE.SpotLight(0xfff0d8, 340, 80, 0.5, 0.75, 1.4);
+  /** the front bike of each lane lights the road ahead of itself (headlights.ts) */
+  private headlights = new Headlights();
+  private lampColor = new THREE.Color();
   private tailGlow = new THREE.PointLight(0xff1a2e, 3, 7, 1.6);
-  private beamPool: THREE.Mesh;
   private shake = 0;
   private fovKick = 0;
   private crashTime = -1;
@@ -581,6 +617,10 @@ export class View {
   private leapPending = false;
   /** the lead bike's dip as it lands a jump (metres, negative), which the camera follows a little */
   private landDip = 0;
+  /** over an open drawbridge's gap last frame (the bikes leap it: drawbridge.ts) */
+  private bridgeAir = false;
+  /** called as the bikes leave an open drawbridge's near leaf ('off') and come down on the far one ('land'), for the sound */
+  onBridgeLeap: ((phase: 'off' | 'land') => void) | null = null;
   private pivotScratch = { x: 0, y: 0, z: 0 };
   /** from a wipeout until the new 2 has landed: the base rig's swing holds, and the side shot plays */
   private wipeShot = false;
@@ -686,9 +726,7 @@ export class View {
     this.brokenDecks = new BrokenDecks(this.t.laneWidth);
     this.scene.add(this.obstacles.group, this.ramps.group, this.walls.group, this.runups.group, this.bursts.group, this.wrecks.group);
     this.scene.add(this.brokenDecks.group);
-    this.scene.add(this.headBeam, this.headBeam.target, this.tailGlow);
-    this.beamPool = makeGroundGlow(this.glowTex, 0xfff0d8, 5, 16, 0.1);
-    this.scene.add(this.beamPool);
+    this.scene.add(this.headlights.cones, this.tailGlow);
     this.scene.add(this.times.mesh);
 
     // The composer's buffers keep their depth as a texture, for the lens's depth of field.
@@ -712,6 +750,11 @@ export class View {
     this.scene.add(this.zeta.mesh);
     this.sky = new SkyDome();
     this.scene.add(this.sky.mesh, this.sky.light, this.sky.light.target);
+    this.scene.add(this.hyperspace.group);
+    // The twist reads the camera's own world matrix (by reference: never a frame behind); the far scenery is not twisted.
+    twistCam.value = this.camera.matrixWorld;
+    voidCam.value = this.camera.matrixWorld;
+    for (const m of [this.sky.mesh.material, this.zeta.mesh.material].flat()) keepUntwisted(m as THREE.Material);
     // Names, for the perf overlay's notes (what a newly compiled shader is for).
     this.obstacles.group.name = 'obstacles';
     this.walls.group.name = 'walls';
@@ -737,6 +780,8 @@ export class View {
       this.world?.dispose();
       this.world = new World(lanes, this.t, this.glowTex);
       this.scene.add(this.world.group);
+      // Marked from the start, so the void's variant of every shader is compiled with the rest while loading.
+      sinkIntoVoid(this.world.group);
     }
     for (const slot of this.slots) this.releaseSlot(slot);
     for (const l of this.leavers) this.releaseSlot(l.slot);
@@ -773,6 +818,8 @@ export class View {
     this.dropPlanner.reset();
     this.drops = NO_DROPS;
     this.riverPlanner.reset();
+    this.hyperspace.reset();
+    voidFade.value = 0;
     this.crossings = NO_CROSSINGS;
     this.fallen = 0;
     this.mirrorY = 0;
@@ -789,7 +836,7 @@ export class View {
    * quiet generator, moved on) and thrown away, never pooled, so what play makes, and when, is exactly as before: no visual change.
    * Drawn as the scene and its reflection are, into a render target, so the shaders are the very ones play uses.
    */
-  warmUp(spread: boolean): Promise<void> {
+  warmUp(spread: boolean, draw = true): Promise<void> {
     let stage!: THREE.Group;
     let stub!: THREE.BufferGeometry;
     const steps: (() => void)[] = [
@@ -824,6 +871,8 @@ export class View {
         bike.setJacket(' ', base);
         stage.add(bike.group);
       }),
+      // Every palette's colours for huge primes, worked out now rather than the first time the drift reaches it.
+      ...PALETTES.map((p) => () => void hugeColours(p)),
     ];
     // Compiled into a render target, as the scene and its reflection are drawn, so the shaders are the very
     // ones play uses; aside too, should compiling make anything with an id of its own.
@@ -841,7 +890,7 @@ export class View {
     if (!spread) {
       for (const step of steps) aside(step);
       void compile();
-      this.drawOnce(stage);
+      if (draw) this.drawOnce(stage, false);
       return Promise.resolve();
     }
     // Behind the loading screen: a few steps a frame, so its curve keeps drawing, then the compiling, which
@@ -853,10 +902,8 @@ export class View {
         if (steps.length) requestAnimationFrame(run);
         else compile().then(() => {
           // Once compiled, the draw (the next frame, so the curve keeps drawing).
-          requestAnimationFrame(() => {
-            this.drawOnce(stage);
-            resolve();
-          });
+          if (!draw) resolve();
+          else requestAnimationFrame(() => void this.drawOnce(stage, true).then(resolve, () => resolve()));
         }, () => resolve());
       };
       requestAnimationFrame(run);
@@ -871,10 +918,9 @@ export class View {
    * scene, seen or not, and the warm-up's samples, are drawn by shallow copies (their own shapes and
    * materials, nothing new uploaded but what play would upload anyway), all made aside and thrown away.
    */
-  private drawOnce(stage: THREE.Group): void {
-    const t0 = perfStart();
+  private drawOnce(stage: THREE.Group, spread: boolean): Promise<void> {
+    const copies: THREE.Object3D[] = [];
     aside(() => {
-      const copies = new THREE.Group();
       const add = (o: THREE.Object3D) => {
         const r = o as THREE.Mesh;
         if (!(r.isMesh || (o as THREE.Sprite).isSprite || (o as THREE.Points).isPoints || (o as THREE.Line).isLine)) return;
@@ -886,40 +932,70 @@ export class View {
         }
         c.visible = true;
         c.frustumCulled = false;
-        copies.add(c);
+        copies.push(c);
       };
       this.scene.traverse(add);
       stage.traverse(add);
-      const scene = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(16, 16) });
-      const mirror = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType });
-      const was = this.renderer.getRenderTarget();
-      const autoClear = this.renderer.autoClear;
-      // Drawn with the scene as it is (its lights decide which shaders), tiny, so it costs little.
-      this.scene.add(copies);
-      try {
-        this.renderer.setRenderTarget(scene);
-        this.renderer.render(this.scene, this.camera);
-        this.renderer.setRenderTarget(mirror);
-        this.renderer.render(this.scene, this.mirrorCam);
-      } finally {
-        this.scene.remove(copies);
-        this.renderer.setRenderTarget(was);
-        this.renderer.autoClear = autoClear;
+    });
+    const scene = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(16, 16) });
+    const mirror = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType });
+    // One batch of copies drawn, with the scene as it is (its lights decide which shaders), tiny, so it costs little.
+    const drawBatch = (batch: THREE.Object3D[]) => {
+      const t0 = perfStart();
+      aside(() => {
+        const group = new THREE.Group();
+        group.add(...batch);
+        const was = this.renderer.getRenderTarget();
+        const autoClear = this.renderer.autoClear;
+        this.scene.add(group);
+        try {
+          this.renderer.setRenderTarget(scene);
+          this.renderer.render(this.scene, this.camera);
+          this.renderer.setRenderTarget(mirror);
+          this.renderer.render(this.scene, this.mirrorCam);
+        } finally {
+          this.scene.remove(group);
+          this.renderer.setRenderTarget(was);
+          this.renderer.autoClear = autoClear;
+        }
+      });
+      perfEnd(t0, 'warm-up draw');
+    };
+    const finish = () => {
+      aside(() => {
         scene.dispose();
         mirror.dispose();
-      }
-      // The samples' own shapes (a stand-in, the thrown-away bikes) are let go again on the graphics card;
-      // their materials are kept, so their shaders stay compiled.
-      const inScene = new Set<THREE.BufferGeometry>();
-      this.scene.traverse((o) => { const g = (o as THREE.Mesh).geometry; if (g) inScene.add(g); });
-      stage.traverse((o) => { const g = (o as THREE.Mesh).geometry; if (g && !inScene.has(g)) g.dispose(); });
-      // The output pass, as the last pass to the screen (under the loading screen, or overdrawn by the next frame).
-      const toScreen = this.output.renderToScreen;
-      this.output.renderToScreen = true;
-      this.output.render(this.renderer, null as unknown as THREE.WebGLRenderTarget, this.composer.readBuffer, 0, false);
-      this.output.renderToScreen = toScreen;
+        // The samples' own shapes (a stand-in, the thrown-away bikes) are let go again on the graphics card;
+        // their materials are kept, so their shaders stay compiled.
+        const inScene = new Set<THREE.BufferGeometry>();
+        this.scene.traverse((o) => { const g = (o as THREE.Mesh).geometry; if (g) inScene.add(g); });
+        stage.traverse((o) => { const g = (o as THREE.Mesh).geometry; if (g && !inScene.has(g)) g.dispose(); });
+        // The output pass, as the last pass to the screen (under the loading screen, or overdrawn by the next frame).
+        const toScreen = this.output.renderToScreen;
+        this.output.renderToScreen = true;
+        this.output.render(this.renderer, null as unknown as THREE.WebGLRenderTarget, this.composer.readBuffer, 0, false);
+        this.output.renderToScreen = toScreen;
+      });
+    };
+    if (!spread) {
+      drawBatch(copies);
+      finish();
+      return Promise.resolve();
+    }
+    // Behind the loading screen, a few copies a frame (Ed's iPhone, 2026-12-07: the live game crashed
+    // after loading once the warm-up drew everything in one frame, every graphics pipeline made at once;
+    // spread out, no frame makes more than a handful).
+    return new Promise((resolve) => {
+      const run = () => {
+        drawBatch(copies.splice(0, WARM_DRAW_BATCH));
+        if (copies.length) requestAnimationFrame(run);
+        else {
+          finish();
+          resolve();
+        }
+      };
+      requestAnimationFrame(run);
     });
-    perfEnd(t0, 'warm-up draw');
   }
 
   /** The scene, for automated checks and the perf overlay (which says what a newly compiled shader is for). */
@@ -932,10 +1008,6 @@ export class View {
     this.dropPlanner.forceNext = true;
   }
 
-  /** ?river=near: a river crossing starting `ahead` metres down the road. */
-  forceRiver(state: SimState, ahead: number): void {
-    this.riverPlanner.force(state.dist + ahead, state);
-  }
 
   /** The river crossings planned this run (debug readout and the frame scripts). */
   get riverCrossings(): readonly Crossing[] {
@@ -1413,8 +1485,8 @@ export class View {
    */
   private placeObstacle = (o: Obstacle): { x: number; y: number; hidden?: boolean } => {
     const x = this.laneToX(o.lane);
-    for (const a of this.sideRoads) {
-      if (a.kind !== 'split' || o.d < a.d - 1 || o.lane < a.left - 0.5 || o.lane > a.right + 0.5) continue;
+    const a = otherBranchOf(this.branchState, this.sideRoads, o);
+    if (a) {
       const away = this.world.awayShift(a, o.d);
       return { x: x + (away ?? 0), y: sideRoadElevation(a, o.d, this.drops) - this.elevation, hidden: away === null };
     }
@@ -1433,6 +1505,7 @@ export class View {
     root.name = 'bike';
     const label = makeLabel(1.05);
     const under = makeGroundGlow(this.glowTex, 0xffffff, 2.2, 4.0, 1);
+    under.name = 'glow under a bike';
     root.add(label);
     this.scene.add(root, under);
     return { root, label, under };
@@ -1934,6 +2007,28 @@ export class View {
   }
 
   /**
+   * The headlights (headlights.ts): the front bike of each lane, where it is drawn this frame, so the
+   * light follows its wander, drift, peel, lean, jumps and tricks. The bikes of light and the starships
+   * shine in their prime's colour. Nothing is allocated.
+   */
+  private placeHeadlights(alive: boolean): void {
+    const lights = this.headlights;
+    lights.begin();
+    for (const slot of this.slots) {
+      let front: Rider | null = null;
+      for (const r of slot.pack) {
+        if (r.leave >= 0) continue;
+        if (!front || r.bike.group.position.z < front.bike.group.position.z) front = r;
+      }
+      if (!front) continue;
+      const strength = (alive ? 1 : 0.35) * Math.min(slot.pop, front.pop);
+      const color = isEnergy(front.bike.spec.style) ? this.lampColor.copy(slot.color).lerp(HEADLIGHT_WHITE, 0.25) : HEADLIGHT_WHITE;
+      lights.add(slot.root, front.bike.group, front.bike.headLight, color, strength, alive ? strength : 0);
+    }
+    lights.end();
+  }
+
+  /**
    * The times signs between the riders, once the camera is placed (they face it). Nothing is allocated.
    */
   private placeTimes(alive: boolean): void {
@@ -2082,7 +2177,39 @@ export class View {
     this.focus = Math.exp(THREE.MathUtils.lerp(Math.log(this.focus), Math.log(target), Math.min(1, dt * 14)));
   }
 
+  /**
+   * Over an open drawbridge every bike leaves the near leaf's tip together and comes down on the far one: a
+   * kick of the lens as they go, and on landing the suspension squashing (as off a jump ramp), sparks off the
+   * tyres and a jolt of the camera. The leap itself is the hump (drawbridge.ts), drawn as part of the road.
+   */
+  private bridgeLeap(state: SimState, dist: number, crossings: readonly Crossing[]): void {
+    const c = crossings.length ? drawbridgeAt(dist, crossings) : null;
+    const b = c ? bascule(c) : null;
+    const inAir = !!b && dist > b.nearTip && dist < b.farTip;
+    if (state.alive && !this.wipeShot) {
+      if (inAir && !this.bridgeAir) {
+        this.fovKick = Math.max(this.fovKick, 3);
+        this.onBridgeLeap?.('off');
+      } else if (!inAir && this.bridgeAir && b && dist >= b.farTip) {
+        this.shake = Math.max(this.shake, 0.75);
+        this.fovKick = Math.max(this.fovKick, 3.5);
+        for (const slot of this.slots) {
+          slot.touchT = 0;
+          this.bursts.debris(slot.x, 0.1, dist, SPARK, 26, state.speed * 0.4, 0.05);
+          this.bursts.debris(slot.x, 0.25, dist, WRECKAGE, 6, state.speed * 0.3, 0.08);
+        }
+        this.onBridgeLeap?.('land');
+      }
+    }
+    this.bridgeAir = inAir;
+  }
+
   /** @param alpha how far we are between the last two simulation steps, 0..1 */
+  /** What is left of this frame's model-building budget (ms), after the obstacles have had theirs. */
+  buildRoom(): number {
+    return this.obstacles.buildRoom();
+  }
+
   render(state: SimState, alpha: number, dt: number): void {
     const dist = state.prevDist + (state.dist - state.prevDist) * alpha;
     const leadLane = state.prevLeadX + (state.leadX - state.prevLeadX) * alpha;
@@ -2095,42 +2222,63 @@ export class View {
     const roads = roadView(state);
     this.sideRoads = roads.aux;
     const drops = (this.drops = this.dropPlanner.update(state, this.t, look.drops, dt));
+    const crossings = (this.crossings = this.riverPlanner.update(state, this.t, look.rivers));
+    // Over an open drawbridge everything on the road rides the invisible hump (drawbridge.ts): up the near leaf,
+    // over the gap, down the far leaf. It is drawn as part of the road's height, so the bikes, the camera and
+    // anything else on the road follow it; the road itself is cut away there (the leaves are the bridge's own).
+    const humpAt = (d: number) => humpY(d, crossings);
     if (drops.size) {
       // Off a broken deck the bikes fall in an arc: everything is drawn relative to the lead bike's height.
-      const ride = (d: number) => rideElevation(roads.road, d, roads.aux, drops, (f) => laneJag(leadLane, f));
+      const ride = (d: number) => rideElevation(roads.road, d, roads.aux, drops, (f) => laneJag(leadLane, f)) + humpAt(d);
       this.elevation = ride(dist);
-      this.lift = (d) => roadElevation(roads.road, d, roads.aux, drops) - this.elevation;
+      this.lift = (d) => roadElevation(roads.road, d, roads.aux, drops) + humpAt(d) - this.elevation;
       this.slope = (ride(dist + 3) - ride(dist - 3)) / 6;
-      this.mirrorY = this.lift(dist);
+      this.mirrorY = roadElevation(roads.road, dist, roads.aux, drops) - this.elevation;
     } else {
-      this.elevation = roadElevation(roads.road, dist, roads.aux);
-      this.lift = (d) => roadElevation(roads.road, d, roads.aux) - this.elevation;
+      const deck = roadElevation(roads.road, dist, roads.aux);
+      const up = humpAt(dist);
+      this.elevation = deck + up;
+      this.lift = drawbridgeAt(dist, crossings, 500)
+        ? (d) => roadElevation(roads.road, d, roads.aux) + humpAt(d) - this.elevation
+        : (d) => roadElevation(roads.road, d, roads.aux) - this.elevation;
       this.slope = (this.lift(dist + 3) - this.lift(dist - 3)) / 6;
-      this.mirrorY = 0;
+      // The wet road's reflection mirrors the road's own plane, the deck below the hump.
+      this.mirrorY = -up;
     }
     this.world.uneven.uUneven.value = look.uneven;
     this.world.deckThickness = look.deckThickness;
     this.obstacles.hazard = look.hazard;
     this.paintScene();
     let pt = perfStart();
-    const crossings = (this.crossings = this.riverPlanner.update(state, this.t, look.rivers));
+    // Hyperspace: no broken deck anywhere near it (Ed, 2026-12-07; the rules keep river crossings away, planCrossings).
+    if (state.hyperspace.length && drops.size) {
+      const kept = new Map([...drops].filter(([, p]) => !nearStrip(state.hyperspace, p.edge - 200, p.edge + p.length + 100)));
+      if (kept.size !== drops.size) this.drops = kept;
+    }
     if (perf.on && crossings.length !== this.perfRivers) {
       perfNote(crossings.length > this.perfRivers ? 'river planned' : 'river passed');
       this.perfRivers = crossings.length;
     }
     if (drops.size) this.world.update(dist, roads, drops, this.elevation, crossings);
-    else this.world.update(dist, roads, NO_DROPS, undefined, crossings);
+    else this.world.update(dist, roads, NO_DROPS, this.mirrorY !== 0 ? this.elevation : undefined, crossings);
+    this.bridgeLeap(state, dist, crossings);
     this.brokenDecks.update(drops.size ? this.placeDrop(roads, dist) : null, dt);
     pt = perfSlow(pt, 'world update');
     updateBend(dist, look.bend);
-    this.zeta.update(dist, look.zetaRange);
+    this.drawStrip(state, roads, dist, dt);
+    const strip = this.hyperspace.here;
+    pt = perfSlow(pt, 'hyperspace update');
+    this.zeta.update(dist, look.zetaRange * (1 - strip));
     pt = perfSlow(pt, 'zeta update');
-    this.sky.update(dt, look.sky, this.camera, this.renderer.domElement.height);
+    this.sky.update(dt, look.sky * (1 - strip), this.camera, this.renderer.domElement.height);
     this.lightFlash(this.sky.flash);
     pt = perfSlow(pt, 'sky update');
     this.obstacles.walls = state.walls;
+    this.branchState = state;
+    // The strip's poles are drawn by the strip (hyperspace.ts), not as obstacle models.
+    const things = state.offRoad.length ? [...state.obstacles, ...state.offRoad] : state.obstacles;
     this.obstacles.update(
-      state.offRoad.length ? [...state.obstacles, ...state.offRoad] : state.obstacles,
+      state.hyperspace.length ? things.filter(this.noPoles) : things,
       dist, this.placeObstacle, dt,
       // Bright only if there is a pack of yours in its lane right now, and it would hurt that pack.
       // Every part of a smash wall is bright if the wall would hurt any of your packs: the whole
@@ -2232,6 +2380,7 @@ export class View {
     const shifting = Math.abs(lateralSpeed) > 0.5 * (this.t.laneWidth / MASS_LANE);
     this.driftTime += dt * look.driftSpeed;
     this.landDip = 0;
+    this.bridgeAir = false;
     this.slots.forEach((slot, i) => {
       let driftLean = 0;
       if (alive) {
@@ -2448,7 +2597,7 @@ export class View {
       slot.root.position.set(slot.x, 0, back);
       slot.root.rotation.set(0, 0, 0);
       slot.label.visible = false;
-      slot.under.position.set(slot.x, 0.03, back);
+      slot.under.position.set(slot.x, SURFACES.glowPool.lift, back);
       if ((slot.packT ?? -1) >= 0) slot.packT! += dt;
       this.ridePack(slot, state.speed * 0.7, dt, dist, back, streak * 0.5, true);
     }
@@ -2456,15 +2605,8 @@ export class View {
     const centre = this.slots.length ? (left + right) / 2 : leadX;
     const span = this.slots.length ? right - left : 0;
 
-    // --- Bike lights: one beam and one tail glow for the whole formation -----
-    const head = leadSlot ? leadSlot.bike.headLight : new THREE.Vector3(0, 0.8, -1);
-    this.headBeam.position.set(centre, head.y + 0.1, head.z);
-    this.headBeam.target.position.set(centre + this.lean * -6, 0, head.z - 34);
-    this.headBeam.angle = Math.min(0.9, 0.5 + span * 0.035);
-    this.headBeam.intensity = alive ? 340 + span * 40 : 110;
-    this.beamPool.position.set(centre, 0.035, head.z - 9);
-    this.beamPool.scale.x = 1 + span / 5;
-    this.beamPool.visible = alive && leadAbove < 0.4;
+    // --- Bike lights: a headlight on the front bike of each lane, and one tail glow for the formation --
+    this.placeHeadlights(alive);
     this.tailGlow.position.set(centre, 0.8, 1.6);
     if (leadSlot) this.tailGlow.color.copy(leadSlot.color);
 
@@ -2533,7 +2675,8 @@ export class View {
     } else this.swing += (0 - this.swing) * Math.min(1, dt * 1.6);
     const sw = this.swing;
     // Through a fall off a broken deck the camera eases into the dive and back out of it, rather than snapping on landing.
-    if (drops.size) this.camSlope += (this.slope - this.camSlope) * Math.min(1, dt * 4);
+    // Off a broken deck, and over an open drawbridge's hump, the camera's pitch follows the slope gently.
+    if (drops.size || drawbridgeAt(dist, this.crossings, 20)) this.camSlope += (this.slope - this.camSlope) * Math.min(1, dt * 4);
     else this.camSlope = this.slope;
     const camSlope = this.camSlope;
     // On a ramp the camera sits back down the slope and looks up it (or the reverse).
@@ -2554,6 +2697,8 @@ export class View {
     const k = this.director.update(state, {
       elevation: this.elevation, levelHeight: LEVEL_HEIGHT, slope: camSlope, speedK, camX: this.camX, dist, alive, fallen: this.fallen,
       open: this.crossings.length ? cityOpen(dist, this.crossings) : 0,
+      drawbridge: this.crossings.length && drawbridgeAt(dist, this.crossings, 160) ? 1 : 0,
+      drawbridgeLift: this.crossings.length ? bridgeLift(dist, this.crossings) : 0,
       goreX: fork ? (fork.boundary + 0.5 - this.roadCentre) * this.t.laneWidth : null,
     }, dt);
     const amount = THREE.MathUtils.clamp(cinematic.amount, 0, 1);
@@ -2628,11 +2773,121 @@ export class View {
 
     this.sky.aim(this.camera);
     pt = perfSlow(pt, 'bikes and camera');
-    this.renderMirror();
+    // In the void there is no wet road to reflect anything: the reflection pass is skipped.
+    if (this.hyperspace.here < 0.6) this.renderMirror();
     pt = perfSlow(pt, 'reflection pass', 12);
+    const twisted = this.twistCamera(dt);
     this.composer.render(dt);
+    if (twisted) this.untwistCamera();
     perfSlow(pt, 'render passes', 25);
     this.adaptQuality();
+  }
+
+  /**
+   * Hyperspace (hyperspace.ts): the world sinks into the void where the rules' strip covers the road; the
+   * ribbon, the poles, the vortex and the stars; the fog opens and the background deepens to space while the bikes
+   * are in it.
+   */
+  private drawStrip(state: SimState, roads: ReturnType<typeof roadView>, dist: number, dt: number): void {
+    const strip = this.hyperspace;
+    if (!state.hyperspace.length && !strip.current) return;
+    // Every material of the world sinks into the void (marked again whenever the world gains things).
+    // (Checked a few times a second: the towers' signs and the side roads come and go deep in the world's tree.)
+    if (++this.voidMarked % 30 === 0) sinkIntoVoid(this.world.group);
+    strip.update({
+      dist, dt,
+      hyperspace: state.hyperspace,
+      score: state.score,
+      speed: state.speed,
+      lanes: state.factors.map((_, i) => state.lead + state.facing * i),
+      ramps: state.ramps.map((r) => r.d),
+      fork: state.fork ? { d: state.fork.d, joinD: state.fork.joinD } : null,
+      upright: this.camera.aspect < 1,
+      poleLanes: state.obstacles.filter((o) => o.kind === 'pole'),
+      road: roads.road,
+      aux: roads.aux,
+      laneToX: this.laneToX,
+      lift: this.lift,
+      auxAt: (a, d) => {
+        const shift = this.world.awayShift(a, d);
+        return shift === null ? null : { shift, y: sideRoadElevation(a, d, this.drops) - this.elevation };
+      },
+      poles: [...state.obstacles, ...state.offRoad].filter((o) => o.kind === 'pole').map((o) => ({ ...this.placeObstacle(o), d: o.d, id: o.id })),
+      twistRate: look.stripTwist,
+      rollTime: look.stripRoll,
+      poleHeight: look.poleHeight,
+      poleGlow: look.poleGlow,
+      pixel: (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)) / Math.max(1, this.renderer.domElement.height),
+    });
+    voidZone.value.copy(strip.zone);
+    voidFade.value = strip.fade;
+    const far = strip.group.visible ? 2400 : 900;
+    if (this.camera.far !== far) {
+      this.camera.far = far;
+      this.camera.updateProjectionMatrix();
+    }
+    const k = strip.here;
+    const fog = this.scene.fog as THREE.Fog;
+    if (k <= 0 && fog.far === 290) return;
+    const ss = THREE.MathUtils.smoothstep;
+    fog.near = THREE.MathUtils.lerp(45, 320, ss(k, 0.2, 1));
+    fog.far = k <= 0 ? 290 : THREE.MathUtils.lerp(290, 1500, ss(k, 0.2, 1));
+    this.spaceTint.copy(live.night.color).multiplyScalar(0.16);
+    fog.color.copy(live.haze.color).lerp(this.spaceTint, ss(k, 0.1, 0.9));
+    if (this.scene.background instanceof THREE.Color) this.scene.background.copy(live.night.color).lerp(this.spaceTint, ss(k, 0.1, 0.9));
+  }
+
+  private camRoll = 0;
+
+  /**
+   * The camera rolls with the critical strip's twist (hyperspace.ts `shape`), so the road and the bikes stay mostly upright
+   * on screen while the void, the stars and the vortex wheel round and up and down is lost: in effect it is carried about
+   * the strip's centre line as the strip is at the camera's own distance, and rolled as the strip is at the bikes, lagging
+   * a touch (0.07 s, never more than 0.12 rad), so the near strip stays level with the bottom of the screen. The camera
+   * itself never moves: the twist table is made relative to it (so nothing near it is culled by where it would be
+   * untwisted, and the camera rig is untouched), and the far scenery is turned against the roll instead.
+   */
+  private twistCamera(dt: number): boolean {
+    const strip = this.hyperspace;
+    twistOn.value = strip.twisting && strip.group.visible ? 1 : 0;
+    if (!twistOn.value) {
+      this.camRoll = 0;
+      strip.far.rotation.z = 0;
+      strip.pinVortex(this.camera, 0, this.renderer.domElement.width, this.renderer.domElement.height);
+      return false;
+    }
+    const cam = this.camera;
+    // the strip's centre line across where the camera is (the road's own middle, smoothed)
+    const axisX = strip.axisAt(-cam.position.z * 0.5);
+    // The camera rolls as the strip is at the bikes, a touch late; it is carried as the strip is where the camera is.
+    this.camRoll = followRoll(this.camRoll, strip.twistAt(0).x, dt);
+    // Carried as the strip is halfway from the camera to the bikes (it was where the camera is): through a roll the
+    // strip turns between the two, and carried at the camera the bikes, rolled into view, were thrown across the
+    // screen by the turn between; halfway halves that, and keeps the strip under the camera close to how it lies.
+    const carry = -cam.position.z * 0.5;
+    const c = strip.twistAt(carry);
+    const cy = c.y, rx = c.z, ry = c.w;
+    // (the camera rides up and down a U or a ^ with the formation, at its own place across)
+    const lift = strip.bowAt(carry) * (cam.position.x - axisX) ** 2;
+    // Everything relative to the camera: o = C_cam + R(-roll)(C(d) - C_cam + r(d) - r_cam) - lift_cam; the shader adds
+    // R(angle - roll)(p - C(d) + bow · across²), C(d) the strip's centre line there.
+    const cr = Math.cos(-this.camRoll), sr = Math.sin(-this.camRoll);
+    for (let i = 0; i < strip.shapeTable.length; i++) {
+      const a = strip.shapeTable[i];
+      const vx = a.z - rx + strip.axisTable[i] - axisX;
+      const vy = a.y - cy + a.w - ry;
+      twistTable.value[i].set(a.x - this.camRoll, a.y, axisX + cr * vx - sr * vy, cy + sr * vx + cr * vy - lift);
+      twistBow.value[i].set(strip.bowTable[i], strip.axisTable[i]);
+    }
+    // The void wheels round instead: the vortex and the stars turned against the roll.
+    strip.far.rotation.z = -this.camRoll;
+    strip.pinVortex(this.camera, this.camRoll, this.renderer.domElement.width, this.renderer.domElement.height);
+    return true;
+  }
+
+  private untwistCamera(): void {
+    // Nothing drawn after this frame (the pause screen's riders, a reflection) is twisted.
+    twistOn.value = 0;
   }
 
   /** A lightning flash lights the haze over the city and the riders, gently; put back exactly after. */
@@ -2646,4 +2901,9 @@ export class View {
     fog.color.lerp(this.flashTint, flash * 0.16);
     this.hemi.intensity = 1.5 * (1 + 0.6 * flash);
   }
+}
+
+/** Whether anything from d0 to d1 comes near a stretch of the critical strip (its thinning city included). */
+function nearStrip(hyperspace: readonly Stretch[], d0: number, d1: number): boolean {
+  return hyperspace.some((x) => d1 > x.from - THIN_IN && d0 < x.to + THIN_OUT);
 }

@@ -9,14 +9,16 @@ import { attachKeyboard, attachSwipe, IntentQueue } from './input/input';
 import { bikeDetail } from './render/bike';
 import { cityLook } from './render/city';
 import { farMist } from './render/bend';
-import { drift, forceBlend, paletteBlend, setPalette } from './render/colors';
+import { drift, forceBlend, paletteBlend, quietly, setPalette } from './render/colors';
 import { PaletteChooser, PALETTES, paletteById } from './render/palettes';
 import { jumpReview, look, View } from './render/view';
 import { trickFromParam } from './render/jumpMotion';
 import { BRIDGE_KINDS, RIVER, riverDebug, type BridgeKind } from './render/rivers';
+import { joinDebug, JOIN_KINDS, type JoinKind } from './render/curveAway';
 import { SKIES } from './render/skyLook';
 import { cinematic, smashWeight, type RigSettings } from './render/director';
-import { createState, placeRamp, placeWall, resetScore, roadAt, step, STEP, type Fork, type SimState } from './sim/sim';
+import { headlightLook, withoutHeadlights } from './render/headlights';
+import { belowHyperspace, createState, forceCrossing, placeRamp, placeWall, resetScore, roadAt, step, STEP, type Fork, type SimState } from './sim/sim';
 import { tuning } from './sim/tuning';
 import { primeIndex } from './sim/primes';
 import { holdRoad, Tutorial } from './tutorial';
@@ -73,7 +75,14 @@ if (params.has('replay')) {
   }
 }
 if (Number(params.get('score')) >= 2) tuning.startScore = Number(params.get('score'));
+// Obstacle primes by place among the primes, as before the log scale (2026-12-07): to compare, and to replay older replay codes.
+if (params.get('levels') === 'index') tuning.levelScale = 'index';
+// ?hyperspace=below (the /hyperspace page, Ed 2026-12-07): start on the largest power of two below the number where
+// hyperspace begins (tuning.hyperspaceEnter: 2^29 = 536,870,912 below a billion), so it follows that number if it changes.
+if (params.get('hyperspace') === 'below') tuning.startScore = belowHyperspace(tuning.hyperspaceEnter);
 if (Number(params.get('lanes')) >= 1) tuning.laneCount = Math.floor(Number(params.get('lanes')));
+// ?runupclear=0 keeps only the old 40 m before each jump ramp, not its whole run-up (tuning.rampRunupClear), to compare.
+if (params.has('runupclear')) tuning.rampRunupClear = Number(params.get('runupclear')) || 0;
 
 // ?plain turns off the reflections and surface texture on the bikes; ?noenv or ?notex just one of them.
 if (params.has('plain') || params.has('noenv')) bikeDetail.reflections = false;
@@ -100,7 +109,7 @@ let state: SimState = createState(replay ? replay.seed : Number(params.get('seed
 /** The run so far, for the pause screen's replay code. */
 let recorder = new Recorder(state.seed, tuning.startScore, tuning.laneCount);
 // Switches that change the road or the rules' settings cannot be replayed from the code alone.
-for (const k of ['skip', 'ramp', 'wall', 'drop', 'river', 'trio']) if (params.has(k)) recorder.spoil(`?${k}`);
+for (const k of ['skip', 'ramp', 'wall', 'drop', 'river', 'trio', 'runupclear', 'join']) if (params.has(k)) recorder.spoil(`?${k}`);
 /** A replay being played: quietly up to its last two seconds, which then play on screen before it pauses. */
 let replaying: Replayer | null = null;
 if (replay) {
@@ -179,15 +188,32 @@ if (params.has('rivers')) look.rivers = Number(params.get('rivers')) || 0;
 // ?deck=0 (or any thickness in metres) sets look.deckThickness, the flyovers' decks.
 if (params.has('deck')) look.deckThickness = Number(params.get('deck')) || 0;
 const nearRiver = params.get('river') === 'near';
-// ?bridge=suspension (or cableStayed, arch, causeway, truss) makes every crossing that kind of bridge.
+// ?bridge=suspension (or cableStayed, arch, causeway, truss, drawbridge) makes every crossing that kind of bridge.
+// The rules are told too (tuning.bridgeKind): nothing is placed on an open drawbridge. (Crossings already planned
+// keep their kind, so it is best given with ?river=near or from the start of a run.)
 {
   const kind = params.get('bridge') as BridgeKind | null;
-  if (kind && (BRIDGE_KINDS as readonly string[]).includes(kind)) riverDebug.kind = kind;
+  if (kind && (BRIDGE_KINDS as readonly string[]).includes(kind)) {
+    riverDebug.kind = kind;
+    tuning.bridgeKind = kind;
+    for (const c of state.crossings) c.kind = kind;
+  }
+}
+// ?join=portal (or gap, crumbled) makes every joining road that can be come out of that (curveAway.ts: a raised road
+// cannot hide behind a podium, so gap makes it a portal; a road on the ground cannot crumble), and brings the first fork
+// to 400 m on, so its joining roads come in from the start.
+{
+  const kind = params.get('join') as JoinKind | null;
+  if (kind && (JOIN_KINDS as readonly string[]).includes(kind)) {
+    joinDebug.kind = kind;
+    if (!state.fork) state.nextForkD = Math.min(state.nextForkD, state.dist + 400);
+  }
 }
 if (nearRiver) {
   const end = state.dist + 250 + RIVER.length + RIVER.bank + RIVER.exit + 200;
   if (state.fork) console.warn('?river=near: a fork is already coming; the crossing may run into it');
   else state.nextForkD = Math.max(state.nextForkD, end);
+  forceCrossing(state, state.dist + 250, tuning);
 }
 // ?sky=sunset (or night, storm, afterglow, aurora, lantern, crescent) shows that sky whatever the palette;
 // ?sky=0 (or any strength) sets look.sky, how strongly the sky is drawn. &strike=2 strikes lightning 2 s in.
@@ -232,9 +258,10 @@ const view = new View(canvas, tuning, state);
 // A replay's palette drift: as far on as the steps replayed quietly (a pinned palette stays put).
 if (replaying) drift.advance(replaying.done * STEP, palettePinned ? 0 : look.paletteDrift, look.paletteStep);
 // ?zetat=1000 starts the zeta range in the sky that far up the strip (t = 1,000, about three hours' riding at 40 m/s), drawing only.
+// ?hyperspace=near: hyperspace starts 450 m down the road (with &score=1000000005 it stays; below 1e8 its end is placed at once).
+if (params.get('hyperspace') === 'near') state.hyperspace = [{ from: state.dist + 450, to: Infinity }];
 if (params.has('zetat')) view.zeta.startAt(Number(params.get('zetat')) || 0);
 if (nearDrop) view.forceDrop();
-if (nearRiver) view.forceRiver(state, 250);
 if (skyParam in SKIES) view.sky.preset = skyParam;
 if (params.has('strike')) setTimeout(() => view.sky.strike(), Number(params.get('strike')) * 1000 || 0);
 // ?perf (or the debug panel's Look folder) shows the performance overlay and keeps the hitch log (src/perf.ts).
@@ -262,6 +289,7 @@ const audio = new GameAudio();
   };
 }
 view.sky.onThunder = (level) => audio.thunder(level);
+view.onBridgeLeap = (phase) => audio.bridgeLeap(phase);
 const hud = new Hud(
   audio.muted,
   (muted) => {
@@ -270,6 +298,8 @@ const hud = new Hud(
   },
   () => togglePause(),
 );
+// The score's glow at your peak beats with the music heard (src/hud.ts, peakEffect).
+hud.beat = audio;
 // Sound can only begin from a finished tap, a click or a key press (a finger
 // merely touching down does not count on iPhones), so listen for all of them.
 for (const type of ['pointerup', 'touchend', 'click', 'keydown'] as const) {
@@ -284,7 +314,7 @@ attachSwipe(input, canvas);
 // Play or Tutorial is chosen, then the same ride simply carries on.
 // (The development switches in the address skip it.)
 let mode: 'title' | 'tutorial' | 'play' =
-  ['seed', 'score', 'skip', 'lanes', 'quality', 'notitle', 'slow', 'replay'].some((k) => params.has(k)) ? 'play' : 'title';
+  ['seed', 'score', 'skip', 'lanes', 'quality', 'notitle', 'slow', 'replay', 'hyperspace'].some((k) => params.has(k)) ? 'play' : 'title';
 if (params.has('tutorial')) mode = 'title';
 let tutorial: Tutorial | null = null;
 /** The game proper begins here, wherever along the road the bikes have got to. */
@@ -332,6 +362,7 @@ let paused = false;
 const canPause = () => mode !== 'title';
 /** The pause screen's picture: your high score's riders posed in front of the frozen, blurred game. Made at the first pause. */
 let pauseScene: PauseScene | null = null;
+const makePauseScene = () => quietly(() => new PauseScene(document.getElementById('posed') as HTMLCanvasElement));
 function pause(): void {
   if (paused || !canPause()) return;
   paused = true;
@@ -342,7 +373,7 @@ function pause(): void {
   if (!params.has('plainpause')) {
     try {
       view.render(state, acc / STEP, 0);
-      pauseScene ??= new PauseScene(document.getElementById('posed') as HTMLCanvasElement);
+      pauseScene ??= makePauseScene();
       pauseScene.open(view.renderer, state.peak);
       posed = true;
     } catch (err) {
@@ -350,7 +381,7 @@ function pause(): void {
     }
   }
   hud.showPaused(true, state.peak, posed);
-  hud.setWhere(whereText(), recorder.inputs.length > 250);
+  hud.setWhere(whereText());
   audio.setPaused(true);
   posedPause = posed;
 }
@@ -435,7 +466,11 @@ function frame(now: number): void {
   hud.setPausable(canPause());
   if (paused) {
     // The pause screen: the posed riders over the frozen game (or the last picture, dimmed by the card).
-    if (posedPause && pauseScene) pauseScene.render(Math.min(0.1, (now - last) / 1000), hud.pausedStage());
+    // (Its riders have their own lighting: the game's headlights are left off them.)
+    if (posedPause && pauseScene) {
+      const posed = pauseScene;
+      withoutHeadlights(() => posed.render(Math.min(0.1, (now - last) / 1000), hud.pausedStage()));
+    }
     last = now;
     input.drain();
     perfFrameEnd();
@@ -476,10 +511,10 @@ function frame(now: number): void {
       if (e.type === 'smash') {
         // A beat of stillness, then the wreckage flies in slow motion, scaled by the size of what was
         // smashed (Ed, 2026-12-06): almost nothing for a cone (a 2), the full beat from about 37 up.
-        // A piece of a smash wall counts as a big smash (Ed, 2026-12-07): the wall is one barricade
-        // across the road, not a row of cones, so it gets the same full beat as any big obstacle.
+        // A piece of a smash wall scales by its own prime like anything else, so smashing parts of a wall
+        // pauses according to the largest part smashed (Ed, 2026-12-07, question 465).
         const inWall = e.obstacle.wall !== undefined;
-        const k = inWall ? 1 : smashScale(e.obstacle.level);
+        const k = smashScale(e.obstacle.level);
         freeze = Math.max(freeze, 0.006 + 0.124 * k ** 1.5);
         slow(0.04 + 0.6 * k, 0.3 + 0.6 * (1 - k));
         // A big smash holds still a moment longer (the camera director's hit-stop), never twice in half a second.
@@ -493,10 +528,14 @@ function frame(now: number): void {
       } else if (e.type === 'wallCleared') {
         // A whole smash wall down: hold still longer than any single smash, then a long slow-motion beat.
         // It comes in the same step as the bikes' own smashes, so the stillness is one beat, not two.
+        // Scaled by the largest part smashed in bringing it down (Ed, 2026-12-07, question 465): a wall of 2s
+        // barely pauses; a mixed wall's big pieces give the full beat.
+        let kw = smashScale(e.prime);
+        for (const o of events) if (o.type === 'smash' && o.obstacle.wall === e.wall.id) kw = Math.max(kw, smashScale(o.obstacle.level));
         const amount = Math.min(1, Math.max(0, cinematic.amount));
-        freeze = Math.max(freeze, 0.08) + amount * cinematic.wallStop;
+        freeze = Math.max(freeze, 0.08 * kw) + amount * cinematic.wallStop * kw;
         lastBigStop = now;
-        slow(0.55, 0.28);
+        slow(0.04 + 0.51 * kw, 0.3 + 0.6 * (1 - kw) - 0.02 * kw);
       } else if (e.type === 'hit') {
         freeze = Math.max(freeze, 0.12);
         slow(0.7, 0.22);
@@ -523,6 +562,9 @@ function frame(now: number): void {
   pt = perfSlow(pt, 'rules and events');
   hud.update(state, mode === 'play');
   audio.update(state, tuning);
+  // The hyperspace music (Ed's Berlin-school sequencer, PR #113): in as the city starts to sink ahead, out on riding back
+  // into the city or at a wipeout; it goes over two bars at the same tempo.
+  audio.setHyperspace(view.hyperspace.musicOn(state.dist));
   perfSlow(pt, 'HUD and sound');
   // The palette drifts with play (a pinned palette stays put).
   drift.advance(gameDt, palettePinned ? 0 : look.paletteDrift, look.paletteStep);
@@ -536,6 +578,15 @@ function frame(now: number): void {
     view.startJudging(performance.now() + 2000);
   }
   if (!firstFrame || !loadingShowing()) view.render(state, acc / STEP, gameDt);
+  // The pause screen's detailed riders, built in the background with what is left of the frame's build
+  // budget, so they are usually ready before a pause (src/render/pauseScene.ts). Not on the title card or in a
+  // replay's quiet catch-up, and not with ?plainpause.
+  if (mode !== 'title' && !params.has('plainpause') && loadReadyCalled) {
+    pauseScene ??= makePauseScene();
+    const pb = perfStart();
+    pauseScene.prebuild(state.peak, view.buildRoom(), dt);
+    perfSlow(pb, 'pause riders (background)', 1);
+  }
   hud.updateDial(state);
   frames.note(now);
   if (replayArrived) {
@@ -547,7 +598,8 @@ function frame(now: number): void {
     // (src/render/view.ts, warmUp). Ready once the fonts are in too (or have taken too long).
     firstFrame = true;
     // Spread over frames behind the loading screen; all at once without one (the bench, the frame scripts).
-    const warm = params.has('nowarm') ? Promise.resolve() : view.warmUp(loadingShowing());
+    const how = warmUpMode(params);
+    const warm = how === 'off' ? Promise.resolve() : view.warmUp(loadingShowing(), how === 'full');
     const fonts = Promise.all([numberFontLoaded, titleFontLoaded]);
     const patience = new Promise((resolve) => setTimeout(resolve, 4000));
     // (Never held up for long by either: a slow device starts with what it has compiled.)
@@ -563,6 +615,22 @@ function frame(now: number): void {
   requestAnimationFrame(frame);
 }
 let firstFrame = false;
+/**
+ * How much warm-up (View.warmUp) to do: 'full' compiles every shader and then draws everything once, offscreen;
+ * 'compile' only compiles; 'off' does neither. On iPhones, iPads and Safari the default is 'compile'
+ * (2026-12-07: the full warm-up's drawing crashed the live game on Ed's iPhone; compiling alone, `?warm&nodraw`,
+ * loads and plays there, and without it every first sight of a thing compiled its shader in play). Elsewhere
+ * 'full'. `?nowarm` turns it off, `?nodraw` keeps only the compiling, and `?warm` asks for all of it anywhere.
+ */
+function warmUpMode(p: URLSearchParams): 'off' | 'compile' | 'full' {
+  if (p.has('nowarm')) return 'off';
+  if (p.has('nodraw')) return 'compile';
+  if (p.has('warm')) return 'full';
+  const ua = navigator.userAgent;
+  const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  const safari = /Safari\//.test(ua) && !/Chrome|Chromium|CriOS|FxiOS|Edg|Firefox|Android/.test(ua);
+  return ios || safari ? 'compile' : 'full';
+}
 /** the loading screen has been told to hand over, and the quality ladder has started judging */
 let loadReadyCalled = false;
 let judging = false;
@@ -671,6 +739,13 @@ requestAnimationFrame(frame);
   },
   /** pause and resume, for automated checks */
   pause: () => pause(),
+  /** step the rules `n` times without drawing (`each` runs before every step), for frame scripts to fast-forward */
+  advance: (n: number, each?: (s: SimState) => void) => {
+    for (let i = 0; i < n; i++) {
+      each?.(state);
+      step(state, [], tuning);
+    }
+  },
   /** the pause screen, for automated checks */
   get pauseScene() {
     return pauseScene;
@@ -695,6 +770,8 @@ requestAnimationFrame(frame);
   tuning,
   look,
   cityLook,
+  /** the headlights' beam: shape and strength (render/headlights.ts) */
+  headlightLook,
   /** where roadside things come out of the mist, metres from the camera: x wholly out, y gone (render/bend.ts) */
   farMist: farMist.value,
   input,
@@ -719,6 +796,7 @@ async function openPanel(): Promise<void> {
   rules.add(tuning, 'laneCount', 1, 12, 1).name('laneCount (restart)');
   rules.add(tuning, 'startScore', 2, 500, 1).name('startScore (restart)');
   rules.add(tuning, 'transformTime', 0, 1.5, 0.05);
+  rules.add(tuning, 'levelScale', ['log', 'index']).name('level scale (log: each size band its share)');
   rules.add(tuning, 'levelBias', 0.2, 6, 0.1);
   rules.add(tuning, 'startSpeed', 5, 60, 1).name('startSpeed (on 2)');
   rules.add(tuning, 'fullSpeed', 20, 200, 1).name('fullSpeed (on fullSpeedAt)');
@@ -746,6 +824,7 @@ async function openPanel(): Promise<void> {
   rules.add(tuning, 'rampMaxGap', 100, 6000, 50);
   rules.add(tuning, 'rampAirTime', 0.3, 2, 0.05);
   rules.add(tuning, 'rampLandingClear', 0, 1.5, 0.05).name('ramp lane clear past landing (s)');
+  rules.add(tuning, 'rampRunupClear', 0, 1, 1).name('ramp run-up kept clear (0 = old 40 m)');
   rules.add({ restart }, 'restart');
   const looks = gui.addFolder('Look');
   looks.add(look, 'bloomStrength', 0, 2, 0.05);

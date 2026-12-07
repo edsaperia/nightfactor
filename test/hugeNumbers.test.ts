@@ -357,14 +357,25 @@ describe('the ceiling at 2^53 - 1', () => {
 });
 
 describe('the drawing keeps nothing per prime past a point', () => {
-  it('every number from SHARED_COLOUR_FROM up has the same colour in every palette', async () => {
+  it('every number from HUGE_FROM up takes one of a few shared live colours, the same for the same slot in every palette', async () => {
     const { PALETTES, primeHex } = await import('../src/render/palettes');
-    const { SHARED_COLOUR_FROM } = await import('../src/render/colors');
-    for (const pal of PALETTES) {
-      const top = primeHex(pal, SHARED_COLOUR_FROM);
-      for (const p of [317, 1009, 999983, 1000000000039, LARGEST_PRIME, MAX_SCORE]) {
-        expect(primeHex(pal, p), `${pal.id} ${p}`).toBe(top);
+    const { colourKey } = await import('../src/render/colors');
+    const { HUGE_FROM, HUGE_SLOTS, hugeSlot } = await import('../src/render/hugeColours');
+    const keys = new Set<number>();
+    const all = [HUGE_FROM, 1009, 999983, 1000000000039, LARGEST_PRIME, MAX_SCORE];
+    for (let p = 10007; p < 12000; p += 2) all.push(p);
+    const bySlot = new Map<string, string>();
+    for (const p of all) {
+      const k = colourKey(p);
+      expect(k).toBeLessThan(0);
+      keys.add(k);
+      for (const pal of PALETTES) {
+        const id = `${pal.id} ${hugeSlot(p)}`;
+        const seen = bySlot.get(id);
+        if (seen) expect(primeHex(pal, p), `${pal.id} ${p}`).toBe(seen);
+        else bySlot.set(id, primeHex(pal, p));
       }
     }
+    expect(keys.size).toBeLessThanOrEqual(HUGE_SLOTS);
   });
 });
