@@ -154,6 +154,19 @@ describe('rhythm mock-up', () => {
     expect(tooEarly.ev.filter((e) => e.type === 'judged' && e.rewarded && e.row === 'shift')).toHaveLength(0);
   });
 
+  it('the first row after a count-in stays put when you move during the count-in', () => {
+    const g = new Gauntlet(defaultKnobs(), 0, P, 9);
+    g.placeUpTo(g.restartAt + 12);
+    const gaps = () => [...g.rows.values()].map((r) => `${r.beat}:${g.gapLeft(r)}`);
+    const before = gaps();
+    expect(before.length).toBeGreaterThan(3);
+    let t = 0;
+    for (; t < g.beatTime(g.restartAt - 2); t += 1 / 240) g.update(t);
+    g.swipe('left', t); // during the count-in, off any row's window
+    g.swipe('left', g.beatTime(g.restartAt) - 0.15); // early for the first row
+    expect(gaps()).toEqual(before);
+  });
+
   it('a wrong choice costs nothing; a late swipe outside the window earns nothing', () => {
     const wrong = play(200, { chooseRight: false });
     expect(wrong.ev.filter((e) => e.type === 'smash')).toHaveLength(0);
