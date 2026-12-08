@@ -121,17 +121,11 @@ export class DnbGear {
   }
 
   /** One bar of the style. `bar` counts bars since the gear came in. */
-  bar(p: BarPlan, bar: number, chord: Chord, style: DnbStyle, energy: number): void {
+  bar(p: BarPlan, bar: number, chord: Chord, style: DnbStyle, energy: number, withDrums = true): void {
     const at = (s: number) => stepTime(p, s);
     this.m = this.k.mix();
     this.driveOut.gain.setValueAtTime(0.38 * this.m.bass, at(0));
-    const g = groove(style, bar);
-    for (const s of g.kick) this.kick(at(s), at(s + 2.5));
-    for (const s of g.snare) this.snare(at(s), style === 'amen' && s !== 4 && s !== 12 ? 0.7 : 1);
-    for (const s of g.ghost) this.ghost(at(s));
-    const hatLevel = 0.75 + 0.25 * energy;
-    for (const [s, level, open] of g.hats) this.hat(at(s), level * hatLevel, open);
-    if (g.ride) for (const s of g.ride) this.ride(at(s), s % 4 === 2 ? 1 : 0.6);
+    if (withDrums) this.drums(p, bar, style, energy);
 
     switch (style) {
       case 'liquid':
@@ -159,6 +153,22 @@ export class DnbGear {
         if (bar % 16 >= 8) this.k.lead(bar, chord, this.k.pumped, 0.6);
         break;
     }
+  }
+
+  /**
+   * One bar of the style's drums alone: its kit, its pattern and its roll at the end of each eight bars.
+   * The gear plays them under its own bars; hyperspace's Sequencer plays Liquid's (Ed, 2026-12-08).
+   */
+  drums(p: BarPlan, bar: number, style: DnbStyle, energy: number): void {
+    const at = (s: number) => stepTime(p, s);
+    this.m = this.k.mix();
+    const g = groove(style, bar);
+    for (const s of g.kick) this.kick(at(s), at(s + 2.5));
+    for (const s of g.snare) this.snare(at(s), style === 'amen' && s !== 4 && s !== 12 ? 0.7 : 1);
+    for (const s of g.ghost) this.ghost(at(s));
+    const hatLevel = 0.75 + 0.25 * energy;
+    for (const [s, level, open] of g.hats) this.hat(at(s), level * hatLevel, open);
+    if (g.ride) for (const s of g.ride) this.ride(at(s), s % 4 === 2 ? 1 : 0.6);
     if (bar % 8 === 7 && style !== 'amen') this.roll(p);
   }
 

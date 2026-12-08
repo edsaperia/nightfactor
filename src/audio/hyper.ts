@@ -35,6 +35,8 @@ export interface HyperKit extends Omit<Kit, 'lead'> {
   subLevel: () => number;
   /** the bass tone's brightness (it scales the sequencer bass's filter) */
   bright: () => number;
+  /** Liquid's drums (kit and pattern) for this bar, into hyperspace's bus at their city level */
+  liquidDrums: (p: BarPlan, bar: number) => void;
 }
 
 export const HYPER_STYLE_NOTES: Record<HyperStyle, string> = {
@@ -165,9 +167,9 @@ export class HyperGear {
       }
       case 'sequencer': {
         // Berlin school: the sequencer bass in sixteenths, a high arpeggio answering it, choir swells,
-        // and only a soft kick on each beat to carry the pulse.
-        for (const s of [0, 4, 8, 12]) this.kick(at(s), 0.45);
-        if (bar % 4 === 3) this.hat(at(14), 0.3, true, 7500);
+        // over Liquid's drums (Ed, 2026-12-08: "change to the liquid drums, otherwise no change"; they
+        // replaced the soft kick on each beat and the open hat).
+        this.k.liquidDrums(p, bar);
         this.seqBass(chord, p, bar);
         if (bar % 2 === 1 || bar % 16 >= 8) this.arp(chord, p, bar, 3, 0.035);
         if (bar % 4 === 0) this.choir(chord, at(0), len * 4, 0.05);
