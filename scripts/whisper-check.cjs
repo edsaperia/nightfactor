@@ -62,7 +62,8 @@ const status = (page) => page.evaluate(() => window.battlebike.whisper.status())
 /** Watch for `ms`, logging each line as it starts; returns the starts [{id, t}]. */
 async function watch(page, ms, label) {
   const starts = [];
-  let last = null;
+  // (a line already playing when the watch begins is not a start: pausing mid-line holds it)
+  let last = (await status(page))?.playing ?? null;
   const t0 = Date.now();
   while (Date.now() - t0 < ms) {
     const s = await status(page);
