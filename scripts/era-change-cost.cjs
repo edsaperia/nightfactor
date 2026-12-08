@@ -56,7 +56,7 @@ async function main() {
     page.on('pageerror', (e) => console.error(`${c.from}: ${e}`));
     await page.addInitScript(harness);
     await page.addInitScript(() => { window.__noLoader = true; });
-    await page.goto(`http://127.0.0.1:${port}/index.html?seed=3&skip=600&quality=3&forks=0&palette=ink&score=${c.from}`);
+    await page.goto(`http://127.0.0.1:${port}/index.html?seed=5&skip=600&quality=3&forks=0&palette=ink&score=${c.from}`);
     await page.waitForFunction(() => window.battlebike && window.battlebike.view);
     await page.evaluate(() => document.fonts.ready);
     await page.evaluate(instrument, false);
@@ -68,6 +68,9 @@ async function main() {
       s.obstacles.length = 0;
       s.nextRowD = Math.max(s.nextRowD, s.dist + 600);
       s.nextRampD = Math.max(s.nextRampD, s.dist + 600);
+      // (no new forks or narrowings: one that squeezes bikes off would change the number before the swipe)
+      s.nextForkD = Math.max(s.nextForkD, s.dist + 600);
+      s.nextLaneD = Math.max(s.nextLaneD, s.dist + 600);
       const v = window.battlebike.view;
       const info = v.renderer.info;
       // Every pass of the frame counted (the reflection, the scene, the bloom...), not just the last.
@@ -77,11 +80,16 @@ async function main() {
       return { ms: window.__bench.renderMs, score: s.score, era: v.era ?? '', programs: info.programs.length, calls: info.render.calls, tris: info.render.triangles };
     });
     // Ride a while (the next era's bikes are built ahead in this time, unless --no-ahead).
-    const settle = o.noAhead ? 20 : 240;
+    const settle = o.noAhead ? 20 : 120;
     let last;
     for (let f = 0; f < settle; f++) last = await frame();
     const before = [];
-    for (let f = 0; f < 120; f++) before.push(await frame());
+    for (let f = 0; f < 60; f++) before.push(await frame());
+    if (before[before.length - 1].score !== c.from) {
+      console.log(JSON.stringify({ from: c.from, skipped: `the number fell to ${before[before.length - 1].score} before the swipe` }));
+      await context.close();
+      continue;
+    }
     // (A key press can go unseen under the slowed clock: press again until the number moves, up to three times.)
     const after = [];
     for (let tries = 0; tries < 3 && !after.some((x) => x.score > c.from); tries++) {
