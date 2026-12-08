@@ -56,6 +56,12 @@ export function marginAlpha(dm: number, bright: number): number {
 /** metres down the road a barrel roll is placed, seen coming */
 const ROLL_AHEAD = 700;
 /**
+ * The shortest a barrel roll is drawn, in metres: its turn, eased in and out, peaks at 1.5 × 2π over its length, so at
+ * most 0.010 rad a metre (with the twist's wander on top, at most about 0.013), wherever on the screen it is seen.
+ * (Ed, 2026-12-08: "hyperspace twists get too tight".) A roll takes rollTime seconds of riding where that is longer.
+ */
+export const ROLL_MIN = (1.5 * Math.PI * 2) / 0.01;
+/**
  * The vortex as a tunnel (Ed, 2026-12-07): its far centre TUNNEL_FAR metres ahead along the camera's line of sight,
  * its outer points TUNNEL_NEAR from the camera, depth falling as (1 − u)^TUNNEL_CURVE (nearly evenly, so the points
  * come on at about the bikes' own speed and crowd to the centre only by perspective).
@@ -932,21 +938,21 @@ export class Hyperspace {
       return k * k * (3 - 2 * k);
     };
     // Rolls (Ed, 2026-12-07: "barrel rolls need to be drawn further away"; "transitions into barrel rolls aren't
-    // smooth"): a roll is placed ROLL_AHEAD (700 m) down the road, eased in, and seen coming as a tight corkscrew a third
-    // of its length; as it comes within 650 m to 200 m it draws out to its full length, a turn over rollTime seconds of
-    // riding (look.stripRoll), so the turn the bikes and the camera ride through is the gentle one. Only where no ramp
-    // or fork is near it and well inside the strip; never within 700 m of the last. A ramp or fork that turns up near
-    // one still far off (more than 250 m) eases it away again.
+    // smooth"): a roll is placed ROLL_AHEAD (700 m) down the road, eased in, a turn over rollTime seconds of riding
+    // (look.stripRoll) and never over less than ROLL_MIN metres, so it is gentle wherever it is seen (Ed, 2026-12-08:
+    // "hyperspace twists get too tight": it used to be seen coming as a corkscrew a third of its length, three times as
+    // tight, drawn out only from 650 m to 200 m ahead). Only where no ramp or fork is near it and well inside the strip;
+    // never within 700 m of the last. A ramp or fork that turns up near one still far off (more than 250 m) eases it away.
     this.rolls = this.rolls.filter((r) => r.d + r.length > dist - 100 && !(r.cancel && r.morph <= 0));
     const scale = p.rollTime / 2.2;
-    const full = Math.min(520 * scale, Math.max(280 * scale, p.speed * p.rollTime));
+    const full = Math.max(ROLL_MIN, Math.min(520 * scale, p.speed * p.rollTime));
     for (const r of this.rolls) {
       const ahead = r.d - dist;
       const blocked =
         p.ramps.some((d) => d > r.d - 300 && d < r.d + r.full + 150) || (!!p.fork && p.fork.joinD > r.d - 150 && p.fork.d < r.d + r.full + 400);
       if (blocked && ahead > 250) r.cancel = true;
       r.morph = r.cancel ? Math.max(0, r.morph - p.dt / 0.5) : Math.min(1, r.morph + p.dt / 0.5);
-      r.length = r.full * (1 / 3 + (2 / 3) * smooth(650, 200, ahead));
+      r.length = r.full;
     }
     if (!cur.wipe) {
       const last = this.rolls[this.rolls.length - 1];
@@ -957,7 +963,7 @@ export class Hyperspace {
         !p.ramps.some((d) => d > d0 - 300 && d < d0 + full + 150) &&
         // (clear of the stretch where the twist holds still round a fork, which begins 350 m before it)
         !(p.fork && p.fork.joinD > d0 - 150 && p.fork.d < d0 + full + 400);
-      if (clear) this.rolls.push({ d: d0, full, length: full / 3, dir: Math.sin(d0 * 0.013) > 0 ? 1 : -1, morph: 0 });
+      if (clear) this.rolls.push({ d: d0, full, length: full, dir: Math.sin(d0 * 0.013) > 0 ? 1 : -1, morph: 0 });
     }
     // dives: now and then the strip curves downwards and plunges, 50 to 90 m over 350 to 550 m, and goes on lower down.
     // Placed 400 m ahead (eased in over 0.8 s), well inside hyperspace, clear of forks and ramps, at least 1,100 m apart.

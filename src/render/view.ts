@@ -2,6 +2,7 @@
  * Draws the simulation. It reads the state and listens to events; it never
  * changes the rules. Swap anything in here without touching src/sim.
  */
+import { GameBodies, type BodyCandidate } from './gameBodies';
 import { setModelLane } from './obstacleKit';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -53,6 +54,8 @@ import { describeLevel, ladderFor, QualityLadder, startLevel } from './qualityLa
 import { otherBranchOf } from './otherBranch';
 
 export const look = {
+  /** the nearest riders in the sculpted bodies, as rigid pieces (Ed, 2026-12-08, question 487; ?bodies=0 off; src/render/gameBodies.ts) */
+  riderBodies: true,
   bloomStrength: 0.42,
   bloomRadius: 0.5,
   bloomThreshold: 1.0,
@@ -551,6 +554,10 @@ export class View {
   private bursts: Bursts;
   /** spare bike models, by prime */
   private bikePool = new Map<number, Bike[]>();
+  /** the sculpted bodies of the nearest riders (src/render/gameBodies.ts) */
+  readonly gameBodies = new GameBodies();
+  private bodyCandidates: BodyCandidate[] = [];
+  private bodyProbe = new THREE.Vector3();
   private primeOfBike = new WeakMap<Bike, number>();
   /** primes that took a hit since the formation was last matched up */
   private hitPrimes = new Set<number>();
@@ -2217,7 +2224,7 @@ export class View {
   /** @param alpha how far we are between the last two simulation steps, 0..1 */
   /** What is left of this frame's model-building budget (ms), after the obstacles have had theirs. */
   buildRoom(): number {
-    return this.obstacles.buildRoom();
+    return Math.max(0, this.obstacles.buildRoom() - this.gameBodies.spent);
   }
 
   render(state: SimState, alpha: number, dt: number): void {
@@ -2318,6 +2325,18 @@ export class View {
     const rebuilt = this.syncFormation(state, leadLane);
     this.rideIncoming(state, alpha, dist, dt);
     pt = perfSlow(pt, 'formation update');
+    // The nearest riders' sculpted bodies, in what is left of the frame's build budget, before they are posed.
+    this.gameBodies.enabled = look.riderBodies;
+    this.bodyCandidates.length = 0;
+    for (const slot of this.slots) {
+      for (const r of slot.pack) {
+        if (r.leave >= 0 || !r.bike.group.parent) continue;
+        r.bike.group.getWorldPosition(this.bodyProbe);
+        this.bodyCandidates.push({ bike: r.bike, prime: slot.prime, dist: this.bodyProbe.distanceTo(this.camera.position) });
+      }
+    }
+    this.gameBodies.update(this.bodyCandidates, (prime) => this.bikePool.get(prime) ?? [], this.obstacles.buildRoom());
+    pt = perfSlow(pt, 'rider bodies');
 
     // --- Bikes --------------------------------------------------------------
     const alive = this.crashTime < 0;
