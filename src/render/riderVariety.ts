@@ -6,9 +6,9 @@
  * apart. With `look.riderVariety` at 1 each rider has, from its identity (`riderHash`, the same every
  * frame and every run):
  *
- * - its own **swing size**, ±`swing` of `look.laneSwing` (45 to 95 cm asked), never past a quarter of a
- *   lane as drawn: on 3 m lanes that is 75 cm, which today's 70 cm nearly reaches, so in practice the
- *   swings run from about 45 cm to about 72 cm (`riderSwingLanes`);
+ * - its own **swing size**, ±`swing` of `look.laneSwing`: on 3 m lanes about 45 to 95 cm about the gang's
+ *   70 cm, past the quarter lane for the swing only (Ed, question 535) and never more than a third of a
+ *   lane as drawn (`riderSwingLanes`);
  * - its own **swing timing**: the stiffness of the spring it swings back on, ±`omega`;
  * - its own **reaction delay**, up to `reflex` seconds (in place of the organic peel's 0.05);
  * - in a **pack**, its riders set off `packGap` of a full bike's gap apart, one after another as if each
@@ -37,10 +37,13 @@ export const VARIETY = {
   /** the shared swing is kept within this share of a lane (as it was) */
   quarter: 0.25,
   /**
-   * a rider's swing bigger than the shared one is squashed into the room below this share of a lane: with
-   * the bikes' own carry past the line they chase, that keeps every rider within a quarter lane as drawn
+   * a rider's own swing may go past the quarter lane (Ed, 2026-12-08, question 535: "Allow past the limit"),
+   * for the swing only, up to this share of a lane as the line it chases has it: with the bikes' own carry
+   * past that line, no rider as drawn swings more than a third of a lane past the centre (1 m on 3 m lanes)
    */
-  reach: 0.236,
+  reach: 0.315,
+  /** the most any rider, as drawn, swings past the centre: a third of a lane */
+  third: 1 / 3,
   /** how much a stiffer rider's swing is trimmed for the extra its bike carries past the line (a power of its `omega`) */
   stiffCarry: 0.15,
 };
@@ -83,22 +86,17 @@ export function riderTraits(id: number, amount: number, out: RiderTraits, v = VA
 
 /**
  * The swing (lanes) the line a rider chases carries past the centre: `line` of the rider's own swing
- * (`laneSwing` metres × its `swing` trait), gentler in a calm drift (`calmShare`, 1 quick). A smaller swing
- * is simply smaller; a bigger one is squashed smoothly into the room left below `VARIETY.reach` of a lane,
- * so no rider, as drawn, swings further than a quarter of a lane past the centre. (On 3 m lanes today's
- * 70 cm is already close to that: the bigger swings come out only a centimetre or so bigger.)
- * A rider on a stiffer spring (`omega` trait above 1) carries a little further past the line it chases, so
- * its swing is trimmed by `omega`^`VARIETY.stiffCarry` to stay within the quarter lane all the same.
+ * (`laneSwing` metres × its `swing` trait), gentler in a calm drift (`calmShare`, 1 quick). The shared swing
+ * keeps within the quarter lane as before; a rider's own may go past it (Ed, question 535), up to
+ * `VARIETY.reach` of a lane, so on 3 m lanes the gang's 70 cm runs from about 45 to 95 cm, rider by rider,
+ * never more than a third of a lane as drawn. A rider on a stiffer spring (`omega` trait above 1) carries a
+ * little further past the line it chases, so its swing is trimmed by `omega`^`VARIETY.stiffCarry`.
  * With the traits at 1 this is exactly the shared swing.
  */
 export function riderSwingLanes(laneSwing: number, trait: number, laneWidth: number, line: number, calmShare: number, omega = 1): number {
   if (laneSwing <= 0) return 0;
   const shared = Math.min(VARIETY.quarter, laneSwing / laneWidth);
-  let own = shared * trait;
-  if (trait > 1) {
-    const room = Math.max(0, VARIETY.reach - shared);
-    own = shared + (room > 0 ? room * Math.tanh((own - shared) / room) : 0);
-  }
+  let own = trait === 1 ? shared : Math.min(Math.max(shared, VARIETY.reach), shared * trait);
   // A stiffer rider whips round harder and its bike carries further past the line: a touch less swing for it.
   if (omega > 1) own /= Math.pow(omega, VARIETY.stiffCarry);
   return line * own * calmShare;

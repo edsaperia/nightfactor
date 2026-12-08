@@ -168,10 +168,15 @@ describe('each rider\'s own swing (as the View runs it, on 3 m lanes)', () => {
     const times = peaks.map((p) => p.t);
     expect(Math.max(...sizes) - Math.min(...sizes)).toBeGreaterThan(0.2);
     expect(Math.max(...times) - Math.min(...times)).toBeGreaterThan(0.06);
+    // about 45 to 95 cm about the gang's 70 (question 535): past the quarter lane for the biggest
     expect(Math.min(...sizes)).toBeGreaterThan(0.35);
+    expect(Math.min(...sizes)).toBeLessThan(0.55);
+    expect(Math.max(...sizes)).toBeGreaterThan(0.75); // the line the rider chases: as drawn it carries about 15% further
+    expect(Math.max(...sizes)).toBeLessThan(VARIETY.third * LANE);
   });
 
-  it('no rider, drawn, ever leaves the quarter lane of the rules\' line, nor crosses back past the centre', () => {
+  it('no rider, drawn, swings more than a third of a lane past the centre (question 535), nor crosses back past it', () => {
+    let most = 0;
     for (const tr of extremes) {
       for (const pull of [24 * (1 - ORGANIC.eager), 24, 24 * (1 + ORGANIC.eager)]) {
         for (const presses of [[0], [0, 0.2, 0.4]]) {
@@ -179,13 +184,16 @@ describe('each rider\'s own swing (as the View runs it, on 3 m lanes)', () => {
           const d = drawn(rows.map((r) => r.x * LANE), pull);
           // (On the way across a bike may trail the line, as the peel lets it; past it, only the swing.)
           const end = presses.length * LANE;
-          expect(Math.max(...d) - end).toBeLessThanOrEqual(0.25 * LANE);
-          expect(Math.max(...rows.map((r) => Math.abs(r.x - r.line)))).toBeLessThan(0.25);
+          expect(Math.max(...d) - end).toBeLessThanOrEqual(VARIETY.third * LANE);
+          if (tr.swing > 1 && presses.length === 1) most = Math.max(most, Math.max(...d) - end);
+          expect(Math.max(...rows.map((r) => Math.abs(r.x - r.line)))).toBeLessThan(VARIETY.third);
           const peakAt = d.indexOf(Math.max(...d));
           expect(Math.min(...d.slice(peakAt))).toBeGreaterThan(end - 0.03);
         }
       }
     }
+    // the biggest swinger, as drawn, goes well past the quarter lane (75 cm): about 95 cm
+    expect(most).toBeGreaterThan(0.88);
   });
 
   it('a run of presses is still one sweep for every rider: it never stops between lanes', () => {
@@ -193,8 +201,8 @@ describe('each rider\'s own swing (as the View runs it, on 3 m lanes)', () => {
       const rows = run(tr, [0, 0.2, 0.4]);
       const end = rows.findIndex((r) => r.x >= 3);
       for (let i = 1; i <= end; i++) expect(rows[i].x).toBeGreaterThan(rows[i - 1].x);
-      // no swing past lane 1 or 2 while the run goes on (a few centimetres at most, the frame the next press lands)
-      expect(Math.max(...rows.filter((r) => r.t < 0.4).map((r) => (r.x - r.goal) * LANE))).toBeLessThan(0.06);
+      // no swing past lane 1 or 2 while the run goes on (under 8 cm, the biggest swinger, the frame the next press lands)
+      expect(Math.max(...rows.filter((r) => r.t < 0.4).map((r) => (r.x - r.goal) * LANE))).toBeLessThan(0.08);
       expect(rows[rows.length - 1].x).toBeCloseTo(3, 2);
     }
   });
