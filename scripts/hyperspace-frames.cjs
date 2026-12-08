@@ -105,6 +105,16 @@ const SCENES = [
     ],
   },
   {
+    // a big fall (to 6) once well inside: the end placed about 5 s on, the city building back
+    name: 'fall', group: '12 · A big fall: out of hyperspace in about 5 s (the end placed in time)', query: 'hyperspace=near', fallAt: -500, noHold: true,
+    shots: [
+      ['just before the fall', (i) => i.toStart <= -480 && !i.fallen],
+      ['the number falls to 6: the end placed ahead', (i) => i.sinceFall !== null && i.sinceFall > 0.5],
+      ['the city building back', (i) => i.sinceFall !== null && i.sinceFall > 4.5],
+      ['back in the city', (i) => i.sinceFall !== null && i.sinceFall > 7.5],
+    ],
+  },
+  {
     name: 'seen', group: '10 · Poles seen coming, just into hyperspace (147 m/s)', query: 'hyperspace=near',
     shots: [
       // (after a second or so of drawing: every pole fades in from when it is first drawn)
@@ -251,7 +261,7 @@ async function main() {
       const client = await context.newCDPSession(page);
       let shot = 0;
       for (let f = 1; f <= MAX_FRAMES && shot < scene.shots.length; f++) {
-        const info = await page.evaluate(({ crash, toRamp, avoidRamps, steer, noHold, f }) => {
+        const info = await page.evaluate(({ crash, toRamp, avoidRamps, steer, noHold, fallAt, f }) => {
           const bb = window.battlebike;
           const s = bb.state;
           const w = (window.__strip ??= { crashAt: null, crashD: null, forkD: null, landed: false });
@@ -294,6 +304,10 @@ async function main() {
             const p = s.obstacles.filter((o) => o.kind === 'pole' && o.d - s.dist > 20).sort((a, b) => a.d - b.d)[0];
             if (p) target = p.lane > s.lead ? 'ArrowRight' : p.lane < s.lead ? 'ArrowLeft' : null;
           }
+          // The fall scene: once that far into hyperspace, the number drops to 6 (a hit on a big bike, say).
+          if (fallAt !== null && w.fallT === undefined && s.hyperspace[0] && s.dist - s.hyperspace[0].from >= -fallAt) {
+            s.score = 6; s.factors = [{ p: 2, e: 1 }, { p: 3, e: 1 }]; w.fallT = s.time;
+          }
           const evs = window.__bench.step(1) || [];
           // The number held (not in the wipeout, nor once a jump has changed it on purpose): these scenes are about the look.
           if (!crash && !toRamp && !noHold && window.__hold && s.alive && s.score < window.__hold.score) { s.score = window.__hold.score; s.factors = JSON.parse(window.__hold.factors); }
@@ -323,9 +337,10 @@ async function main() {
             roll: roll ? (s.dist < roll.d ? s.dist - roll.d : (s.dist - roll.d) / roll.length) : null,
             dive: dv ? (s.dist < dv.d ? s.dist - dv.d : (s.dist - dv.d) / dv.length) : null,
             bow: bb.view.hyperspace.bowAt(60),
+            fallen: w.fallT !== undefined, sinceFall: w.fallT !== undefined ? s.time - w.fallT : null,
             score: s.score, speed: s.speed, f,
           };
-        }, { crash: !!scene.crash, toRamp: !!scene.toRamp, avoidRamps: !!scene.avoidRamps, steer: !!scene.steer, noHold: !!scene.noHold, f });
+        }, { crash: !!scene.crash, toRamp: !!scene.toRamp, avoidRamps: !!scene.avoidRamps, steer: !!scene.steer, noHold: !!scene.noHold, fallAt: scene.fallAt ?? null, f });
         if (f % 100 === 0) console.log(scene.name, f, JSON.stringify({ toStart: Math.round(info.toStart), poleAhead: Math.round(info.poleAhead), score: info.score }));
         if (info.target && f % (scene.steer ? 12 : 8) === 0) await page.keyboard.press(info.target);
         const [label, test, alone] = scene.shots[shot];

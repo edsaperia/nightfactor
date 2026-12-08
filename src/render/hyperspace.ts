@@ -499,6 +499,9 @@ export class Hyperspace {
   private readonly poleFade: THREE.InstancedBufferAttribute;
   /** when each pole on the road (by its id) was first drawn, for its fade-in */
   private poleSeen = new Map<number, number>();
+  /** where each pole was last drawn, and poles taken away while ahead, fading out where they stood */
+  private poleLast = new Map<number, { x: number; y: number; d: number; fade: number }>();
+  private poleGhosts: { x: number; y: number; d: number; fade: number; at: number }[] = [];
   private readonly zAxis = new THREE.Vector3(0, 0, 1);
   private speed = 0;
   /** barrel rolls placed along the road: where each starts, how long it is, and how far it has eased in (0 to 1) */
@@ -768,6 +771,24 @@ export class Hyperspace {
       this.poles.setMatrixAt(n, this.m4);
       this.poleFade.setX(n, fade * fade * (3 - 2 * fade));
       if (n < MAX_SING) su[n].set(o.x, o.d - dist, POLE_R, fade);
+      if (o.id !== undefined) this.poleLast.set(o.id, { x: o.x, y: o.y, d: o.d, fade });
+      n++;
+    }
+    // A pole the rules take away while still ahead (those beyond hyperspace's end, once it is placed) fades out where it
+    // stood instead of vanishing.
+    for (const [id, last] of this.poleLast) {
+      if (seenNow.has(id)) continue;
+      this.poleLast.delete(id);
+      if (last.d - dist > 3) this.poleGhosts.push({ ...last, at: this.time });
+    }
+    this.poleGhosts = this.poleGhosts.filter((g) => g.d - dist > -15 && this.time - g.at < POLE_FADE_IN);
+    for (const g of this.poleGhosts) {
+      if (n >= this.poles.instanceMatrix.count) break;
+      const left = g.fade * (1 - (this.time - g.at) / POLE_FADE_IN);
+      this.m4.makeTranslation(g.x, g.y, -(g.d - dist));
+      this.poles.setMatrixAt(n, this.m4);
+      this.poleFade.setX(n, left * left * (3 - 2 * left));
+      if (n < MAX_SING) su[n].set(g.x, g.d - dist, POLE_R, left);
       n++;
     }
     this.poleSeen = seenNow;
