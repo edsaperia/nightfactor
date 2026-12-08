@@ -446,30 +446,82 @@ describe('changing road', () => {
     }
   }, 30000);
 
-  it('takes the branch the lead bike is on, and loses bikes on the other side', () => {
-    const s = quiet(30); // 5-3-2 in lanes 2,3,4
-    putBarrel(s, 4, 2);
-    s.obstacles[0].d = s.dist + 60;
+  /** A fork 20 m ahead across lanes 0-4, its divide after `boundary`; the left branch ramps up a level. */
+  const forkAhead = (s: SimState, boundary: number): void => {
     s.fork = {
-      d: s.dist + 20, joinD: s.dist + 400, left: 0, right: 4, boundary: 2, level: 0, ramp: 'left', rampTo: 1,
+      d: s.dist + 20, joinD: s.dist + 400, left: 0, right: 4, boundary, level: 0, ramp: 'left', rampTo: 1,
       joins: { left: { side: -1, lanes: 1 }, right: { side: 1, lanes: 2 } },
     };
-    // Before the fork, the road is drawn as the branch you are lined up for.
-    expect(roadView(s).road.at(-2)).toMatchObject({ left: 0, right: 2 });
-    expect(roadView(s).aux[0]).toMatchObject({ kind: 'split', left: 3, right: 4, side: 1, fromLevel: 0, level: 0 });
+  };
+
+  it('takes the branch most of the riders are on, even when the lead bike is on the other side (Ed, question 523)', () => {
+    const s = quiet(30); // 5-3-2 in lanes 2,3,4
+    expect(s.lead).toBe(2);
+    putBarrel(s, 0, 2);
+    s.obstacles[0].d = s.dist + 60;
+    forkAhead(s, 2); // the 5 alone on the left, the 3 and the 2 on the right
+    // Before the fork, the road is drawn as the branch the majority is lined up for.
+    expect(roadView(s).road.at(-2)).toMatchObject({ left: 3, right: 4, level: 0 });
+    expect(roadView(s).aux[0]).toMatchObject({ kind: 'split', left: 0, right: 2, side: -1, fromLevel: 0, level: 1 });
     const events = wait(s, 1);
-    expect(events).toContainEqual({ type: 'fork', side: -1 });
-    expect(s.score).toBe(5);
-    expect(events.filter((e) => e.type === 'forcedOff').length).toBe(2);
-    expect([s.roadLeft, s.roadRight]).toEqual([0, 2]);
+    expect(events).toContainEqual({ type: 'fork', side: 1 });
+    // The lead bike is lost with its branch: 30 / 5. It rides on up that branch (the event says so).
+    expect(events.filter((e) => e.type === 'forcedOff')).toEqual([{ type: 'forcedOff', prime: 5, fork: true }]);
+    expect(s.score).toBe(6);
+    // The new lead is the formation's lead bike among the survivors, in its own lane.
+    expect(s.factors.map((f) => f.p)).toEqual([3, 2]);
+    expect(s.lead).toBe(3);
+    expect([s.roadLeft, s.roadRight]).toEqual([3, 4]);
     // The barrel on the other branch is out of reach now.
     expect(s.obstacles.length).toBe(0);
     expect(s.offRoad.length).toBe(1);
-    // And the merge is planned: one lane joins from the left.
-    expect(s.road.at(-1)).toMatchObject({ left: -1, right: 2, level: 1 });
-    // Having taken the ramp, the bikes are on the level above.
-    expect(roadAt(s, s.dist).level).toBe(1);
+    // The merge is planned: two lanes join from the right, on the level the branch stayed on.
+    expect(s.road.at(-1)).toMatchObject({ left: 3, right: 6, level: 0 });
+    expect(roadAt(s, s.dist).level).toBe(0);
     expect(s.aux.map((a) => a.kind)).toEqual(['split', 'join', 'join']);
+  });
+
+  it('takes the lead bike\'s branch when it has the majority, and loses the rest', () => {
+    const s = quiet(30); // 5-3-2 in lanes 2,3,4
+    forkAhead(s, 3); // the 5 and the 3 on the left, the 2 on the right
+    expect(roadView(s).road.at(-2)).toMatchObject({ left: 0, right: 3 });
+    const events = wait(s, 1);
+    expect(events).toContainEqual({ type: 'fork', side: -1 });
+    expect(s.score).toBe(15);
+    expect(s.factors.map((f) => f.p)).toEqual([5, 3]);
+    expect(s.lead).toBe(2);
+    expect(roadAt(s, s.dist).level).toBe(1);
+  });
+
+  it('counts riders, not bikes: a stacked power outweighs two single bikes', () => {
+    const s = quiet(2 * 2 * 2 * 3 * 5); // 120 = 2^3, 3, 5: three bikes, the 2 carrying three riders
+    const lanes = s.factors.map((f, i) => [f.p, f.e, s.lead + s.facing * i]);
+    const two = lanes.find(([p]) => p === 2)!;
+    // Put the divide so that the 2's three riders are alone on their side.
+    const boundary = s.facing > 0 ? (two[2] === s.lead ? s.lead : two[2] - 1) : two[2];
+    forkAhead(s, Math.min(Math.max(boundary, 0), 3));
+    const twoSide = two[2] > s.fork!.boundary ? 'right' : 'left';
+    const others = lanes.filter(([p]) => p !== 2);
+    // (The other two bikes are both on the other side.)
+    expect(others.every(([, , lane]) => (lane > s.fork!.boundary ? 'right' : 'left') !== twoSide)).toBe(true);
+    wait(s, 1);
+    expect(s.score).toBe(8);
+    expect(s.factors).toEqual([expect.objectContaining({ p: 2, e: 3 })]);
+  });
+
+  it('on a tie, takes the lead bike\'s branch', () => {
+    const s = quiet(2 * 3 * 5 * 7); // 210: four bikes in lanes 1-4 (or 2-5 squeezed to the road), two each side
+    const lanes = s.factors.map((_, i) => s.lead + s.facing * i);
+    const lo = Math.min(...lanes);
+    forkAhead(s, lo + 1);
+    const leadSide = s.lead > s.fork!.boundary ? 'right' : 'left';
+    const leadPrime = s.factors[0].p;
+    const kept = s.factors.filter((_, i) => (lanes[i] > s.fork!.boundary ? 'right' : 'left') === leadSide).map((f) => f.p);
+    expect(kept.length).toBe(2);
+    wait(s, 1);
+    expect(s.factors[0].p).toBe(leadPrime);
+    expect(s.factors.map((f) => f.p)).toEqual(kept);
+    expect(s.score).toBe(kept.reduce((a, b) => a * b, 1));
   });
 
   it('draws the same roads beyond a fork whichever branch the bikes are lined up for', () => {

@@ -35,8 +35,8 @@ const SCENES = [
   { name: 'slide', query: 'score=999999999999999&palette=ink', keys: { 90: 'ArrowUp' }, shots: [{ f: 89 }, { f: 91, hold: 150 }, { f: 130 }], noSkip: true },
   { name: 'tutorial', query: 'tutorial&palette=ink', shots: [{ f: 60 }, { f: 400 }], raw: true, keepRoad: true },
   { name: 'title', query: 'palette=ink', shots: [{ f: 30 }], raw: true, keepRoad: true },
-  // Play from the title card: the opening hint, with the dial above it.
-  { name: 'hint', query: 'palette=ink', keys: { 20: 'Enter' }, shots: [{ f: 70 }], raw: true, keepRoad: true },
+  // Play from the title card: the road and the dial as the run starts (the opening hint is gone, Ed 2026-12-08).
+  { name: 'play', query: 'palette=ink', keys: { 20: 'Enter' }, shots: [{ f: 70 }], raw: true, keepRoad: true },
   { name: 'wipeout', query: 'score=30&palette=ink', crash: 40, shots: [{ f: 90 }, { f: 200 }, { f: 250 }, { f: 300 }] },
 ];
 
@@ -133,8 +133,7 @@ async function main() {
             if (hold !== undefined) { a.pause(); a.currentTime = hold; } else a.finish();
           }
           const r = (id) => { const b = document.getElementById(id).getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom].map(Math.round); };
-          const banner = document.getElementById('banner');
-          return { dial: r('dial'), score: r('score'), banner: banner.classList.contains('show') ? r('banner') : null, number: window.battlebike.state.score };
+          return { dial: r('dial'), score: r('score'), number: window.battlebike.state.score };
         }, shot.hold);
         await page.waitForTimeout(50);
         const png = await client.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: size.width, height: size.height, scale: size.scale } });

@@ -123,8 +123,8 @@ describe('the big machines: kinds and boxes', () => {
         else ladder++;
       } else if (cls === 'war') expect(o.kind).toBe('war');
       else if (cls === 'titan') expect(o.kind).toBe('titan');
-      // From 211 a spire, or a colossus (tuning.hugeVehicles, Ed 2026-12-08, question 491).
-      else if (o.level >= 200) expect(['spire', 'colossus']).toContain(o.kind);
+      // From 211 a colossus (tuning.hugeVehicles, Ed 2026-12-08, question 491; no spires since the same day).
+      else if (o.level >= 200) expect(o.kind).toBe('colossus');
       else expect(isMachine(o.kind)).toBe(false);
     }
     expect(industry + ladder).toBeGreaterThan(100);
@@ -344,6 +344,8 @@ describe('fair ways through', () => {
 });
 
 describe('switched off, and below 67', () => {
+  /** The rule at a fork before majority rules (question 523): the lead bike's side decides. */
+  const lead = <T extends object>(t: T): T & { forkMajority: boolean } => ({ ...t, forkMajority: false });
   /** A hash of every obstacle of a seeded run kept at `score`, with scripted steering and swipes. */
   function fingerprint(seed: number, score: number, t: typeof tuning, hold = true): string {
     const s = createState(seed, { ...t, startScore: score });
@@ -376,12 +378,15 @@ describe('switched off, and below 67', () => {
     // And with drawbridges off as well since open-drawbridges (2026-12-07): seed 1's run crosses a drawbridge, which
     // keeps its bascule clear; GOLDEN_OFF_DRAW, recorded then, has them on.
     const OLD = { ...OFF, rampRunupClear: 0, drawbridges: false };
-    expect(fingerprint(1, 200, OLD)).toBe(GOLDEN_OFF[0]);
-    expect(fingerprint(3, 600, OLD)).toBe(GOLDEN_OFF[1]);
-    expect(fingerprint(5, 1500, OLD)).toBe(GOLDEN_OFF[2]);
+    expect(fingerprint(1, 200, lead(OLD))).toBe(GOLDEN_OFF[0]);
+    expect(fingerprint(3, 600, lead(OLD))).toBe(GOLDEN_OFF[1]);
+    expect(fingerprint(5, 1500, lead(OLD))).toBe(GOLDEN_OFF[2]);
     const RUNUP = { ...OFF, drawbridges: false };
-    expect([fingerprint(1, 200, RUNUP), fingerprint(3, 600, RUNUP), fingerprint(5, 1500, RUNUP)]).toEqual(GOLDEN_OFF_RUNUP);
-    expect([fingerprint(1, 200, OFF), fingerprint(3, 600, OFF), fingerprint(5, 1500, OFF)]).toEqual(GOLDEN_OFF_DRAW);
+    expect([fingerprint(1, 200, lead(RUNUP)), fingerprint(3, 600, lead(RUNUP)), fingerprint(5, 1500, lead(RUNUP))]).toEqual(GOLDEN_OFF_RUNUP);
+    expect([fingerprint(1, 200, lead(OFF)), fingerprint(3, 600, lead(OFF)), fingerprint(5, 1500, lead(OFF))]).toEqual(GOLDEN_OFF_DRAW);
+    // Majority rules at a fork (Ed, 2026-12-08, question 523): every recording above holds with the lead bike's side
+    // deciding (lead); with the majority's, the game's rule, recorded then.
+    expect([fingerprint(1, 200, OFF), fingerprint(3, 600, OFF), fingerprint(5, 1500, OFF)]).toEqual(GOLDEN_OFF_MAJORITY);
   });
 
   it('changes nothing in a run that never reaches 67', () => {
@@ -401,23 +406,29 @@ describe('switched off, and below 67', () => {
     // with them off (BEFORE).
     const BEFORE = { titanArches: 0, hugeVehicles: 0 };
     const OLD = { ...IDX, ...BEFORE, rampRunupClear: 0, drawbridges: false };
-    expect([fingerprint(1, 200, OLD), fingerprint(3, 600, OLD), fingerprint(5, 1500, OLD)]).toEqual(GOLDEN_ON);
+    expect([fingerprint(1, 200, lead(OLD)), fingerprint(3, 600, lead(OLD)), fingerprint(5, 1500, lead(OLD))]).toEqual(GOLDEN_ON);
     const RUNUP = { ...IDX, ...BEFORE, drawbridges: false };
-    expect([fingerprint(1, 200, RUNUP), fingerprint(3, 600, RUNUP), fingerprint(5, 1500, RUNUP)]).toEqual(GOLDEN_ON_RUNUP);
+    expect([fingerprint(1, 200, lead(RUNUP)), fingerprint(3, 600, lead(RUNUP)), fingerprint(5, 1500, lead(RUNUP))]).toEqual(GOLDEN_ON_RUNUP);
     const DRAW = { ...IDX, ...BEFORE };
-    expect([fingerprint(1, 200, DRAW), fingerprint(3, 600, DRAW), fingerprint(5, 1500, DRAW)]).toEqual(GOLDEN_ON_DRAW);
+    expect([fingerprint(1, 200, lead(DRAW)), fingerprint(3, 600, lead(DRAW)), fingerprint(5, 1500, lead(DRAW))]).toEqual(GOLDEN_ON_DRAW);
     // On the log scale (Ed, 2026-12-07, the default): recorded then.
     // With two-lane pieces at the flat 35% they had then (before question 478 raised them on the log scale) it holds.
     const FLAT = { ...tuning, ...BEFORE, twoLaneByNumber: [] as [number, number][] };
-    expect([fingerprint(1, 200, FLAT), fingerprint(3, 600, FLAT), fingerprint(5, 1500, FLAT)]).toEqual(GOLDEN_ON_LOG);
+    expect([fingerprint(1, 200, lead(FLAT)), fingerprint(3, 600, lead(FLAT)), fingerprint(5, 1500, lead(FLAT))]).toEqual(GOLDEN_ON_LOG);
     // Two-lane pieces by the number on the log scale (Ed, 2026-12-07, question 478): recorded then.
     const TWO = { ...tuning, ...BEFORE };
-    expect([fingerprint(1, 200, TWO), fingerprint(3, 600, TWO), fingerprint(5, 1500, TWO)]).toEqual(GOLDEN_ON_TWO_LANE);
+    expect([fingerprint(1, 200, lead(TWO)), fingerprint(3, 600, lead(TWO)), fingerprint(5, 1500, lead(TWO))]).toEqual(GOLDEN_ON_TWO_LANE);
     // Titan arches (Ed, 2026-12-08, question 490): recorded then. And with the huge band's vehicles too (question 491),
     // the game's tuning.
     const ARCHES = { ...tuning, hugeVehicles: 0 };
-    expect([fingerprint(1, 200, ARCHES), fingerprint(3, 600, ARCHES), fingerprint(5, 1500, ARCHES)]).toEqual(GOLDEN_ON_ARCHES);
-    expect([fingerprint(1, 200, tuning), fingerprint(3, 600, tuning), fingerprint(5, 1500, tuning)]).toEqual(GOLDEN_ON_COLOSSI);
+    expect([fingerprint(1, 200, lead(ARCHES)), fingerprint(3, 600, lead(ARCHES)), fingerprint(5, 1500, lead(ARCHES))]).toEqual(GOLDEN_ON_ARCHES);
+    // With two in three huge things a colossus (0.65, as question 491 had it): recorded then.
+    const COLOSSI = { ...tuning, hugeVehicles: 0.65 };
+    expect([fingerprint(1, 200, lead(COLOSSI)), fingerprint(3, 600, lead(COLOSSI)), fingerprint(5, 1500, lead(COLOSSI))]).toEqual(GOLDEN_ON_COLOSSI);
+    // Majority rules at a fork (question 523): the recordings above hold with the lead bike's side deciding; with the majority's, recorded then.
+    expect([fingerprint(1, 200, COLOSSI), fingerprint(3, 600, COLOSSI), fingerprint(5, 1500, COLOSSI)]).toEqual(GOLDEN_ON_MAJORITY);
+    // No spires (Ed, 2026-12-08: every huge thing a colossus) with majority rules, the game's tuning: recorded then.
+    expect([fingerprint(1, 200, tuning), fingerprint(3, 600, tuning), fingerprint(5, 1500, tuning)]).toEqual(GOLDEN_ON_NO_SPIRES);
   });
 
   it('switches with the size classes', () => {
@@ -452,3 +463,7 @@ const GOLDEN_ON_TWO_LANE = ['250:3494981795:9975.216', '244:229559532:11152.564'
 const GOLDEN_ON_ARCHES = ['248:3864334192:9975.216', '244:229559532:11152.564', '279:3449026261:12134.524'];
 /** The huge band's vehicles (Ed, 2026-12-08, question 491): from 211 two in three huge things are colossi, the length of a titan. */
 const GOLDEN_ON_COLOSSI = ['247:1331003140:9975.216', '244:4045470238:11152.564', '279:1769126569:12134.524'];
+/** Majority rules at a fork (Ed, 2026-12-08, question 523): the branch with more riders on it is taken. */
+const GOLDEN_OFF_MAJORITY = ['281:4174334208:9975.216', '242:1078934228:11152.564', '278:311522721:12134.524'];
+const GOLDEN_ON_MAJORITY = ['282:272509726:9975.216', '244:4045470238:11152.564', '279:1769126569:12134.524'];
+const GOLDEN_ON_NO_SPIRES = ['282:3327478674:9975.216', '244:1682635442:11152.564', '279:89734387:12134.524'];

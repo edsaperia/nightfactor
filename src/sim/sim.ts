@@ -150,7 +150,8 @@ export function machineKind(s: SimState, t: Tuning, level: number, row: number, 
   const kind = kindForLevel(level, t);
   if (!bigMachines(t)) return kind;
   const cls = classForLevel(level, true);
-  // From 211 (Ed, 2026-12-08, question 491): a vehicle or machine `hugeVehicles` of the time, a spire the rest.
+  // From 211 (Ed, 2026-12-08, question 491): a vehicle or machine `hugeVehicles` of the time (every time since Ed ditched
+  // the spires the same day), a spire the rest.
   if (cls === 'huge') return t.hugeVehicles > 0 && hash3(s.seed, row, lane ^ 0x6b2d) % 1000 < t.hugeVehicles * 1000 ? 'colossus' : kind;
   if (cls !== 'industry') return kind;
   return hash3(s.seed, row, lane ^ 0x1d57) % 1000 < t.industryShare * 1000 ? 'industry' : kind;
@@ -198,6 +199,8 @@ export interface Fork {
   rampTo: number;
   /** for each branch: which side the other road joins from, and how many lanes it brings */
   joins: { left: RoadJoin; right: RoadJoin };
+  /** the branch taken is the lead bike's, not the majority's (tuning.forkMajority off: the rule before question 523) */
+  byLead?: boolean;
 }
 export interface RoadJoin {
   side: -1 | 1;
@@ -544,8 +547,8 @@ export type SimEvent =
   | { type: 'nearMiss'; obstacle: Obstacle }
   /** the road narrowed and pushed the formation sideways */
   | { type: 'squeeze'; dir: -1 | 1 }
-  /** the road narrowed, or forked, and this bike was left off it */
-  | { type: 'forcedOff'; prime: number }
+  /** the road narrowed, or forked, and this bike was left off it (at a fork, `fork`: it rides on up the branch not taken) */
+  | { type: 'forcedOff'; prime: number; fork?: boolean }
   /**
    * bikes went over a jump ramp: each one's index in the formation (lead first) and its number before
    * and after; `score` is the new score. Through a ring row (`ramp.ring`, hyperspace) the same, with no flight (no 'land' follows)
@@ -929,6 +932,7 @@ function planRoad(s: SimState, t: Tuning): void {
         rampTo: road.level + (up ? 1 : -1),
         joins: { left: joinFor(road.left, boundary), right: joinFor(boundary + 1, road.right) },
       };
+      if (!t.forkMajority) s.fork.byLead = true;
       // In hyperspace a fork changes no level (Ed, 2026-12-08: "a broken ribbon 'overpass' falling to a lower level ...
       // shouldn't be in there"): the strip floats in the void, so its branches part sideways only. The numbers are drawn
       // all the same, so the rest of a seeded run is as it would have been.
@@ -986,9 +990,24 @@ export function forkBranches(f: Fork): Record<'left' | 'right', { road: RoadSegm
   };
 }
 
-/** Which branch of the coming fork the bikes are lined up for. */
+/**
+ * Which branch of the coming fork the bikes are lined up for: majority rules (Ed, 2026-12-08, question 523).
+ * The side of the divide with more riders on it (a stacked bike counts each of its riders) is the branch
+ * taken; on a tie, the lead bike's side. Read from the lanes the bikes are steering for, so the branch
+ * drawn ahead, the camera and the branch taken at the fork all agree.
+ */
 export function headingFor(s: SimState): 'left' | 'right' {
-  return s.fork && s.lead > s.fork.boundary ? 'right' : 'left';
+  if (!s.fork) return 'left';
+  if (s.fork.byLead) return s.lead > s.fork.boundary ? 'right' : 'left';
+  const boundary = s.fork.boundary;
+  let right = 0;
+  let left = 0;
+  s.factors.forEach((f, i) => {
+    if (s.lead + s.facing * i > boundary) right += f.e;
+    else left += f.e;
+  });
+  if (right !== left) return right > left ? 'right' : 'left';
+  return s.lead > boundary ? 'right' : 'left';
 }
 
 /**
@@ -1013,7 +1032,7 @@ export function roadView(s: SimState): { road: RoadSegment[]; aux: AuxRoad[]; fo
   return { road: [...s.road, b.road, b.joined], aux: [...s.aux, ...forkSideRoads(s.fork, heading)], fork: s.fork };
 }
 
-/** The bikes have reached the fork: the branch the lead bike is on becomes the road. */
+/** The bikes have reached the fork: the branch most of the riders are on becomes the road (headingFor). */
 function takeFork(s: SimState, t: Tuning, events: SimEvent[]): void {
   const f = s.fork!;
   const heading = headingFor(s);
@@ -1162,7 +1181,7 @@ function squeeze(s: SimState, t: Tuning, events: SimEvent[], divided = false): v
     s.factors.forEach((f, i) => {
       if (onRoad(i)) return;
       s.score /= Math.pow(f.p, f.e);
-      events.push({ type: 'forcedOff', prime: f.p });
+      events.push(divided ? { type: 'forcedOff', prime: f.p, fork: true } : { type: 'forcedOff', prime: f.p });
     });
     s.score = Math.round(s.score);
     if (firstKept < 0 || s.score <= 1) {

@@ -13,6 +13,11 @@ export const tuning = {
   maxLanes: 9,
   /** switch forks off altogether (the road keeps its starting width) */
   forks: true,
+  /**
+   * At a fork, the branch taken is the side of the divide with more riders on it, the lead bike's side on a tie (Ed,
+   * 2026-12-08, question 523). Off, the lead bike's side, as before it: kept so the seeded runs recorded before stay checkable.
+   */
+  forkMajority: true,
   /** metres to the first fork, and from each merge to the next fork: at least, and at most */
   firstForkDist: 700,
   forkMinGap: 700,
@@ -228,11 +233,12 @@ export const tuning = {
    * Vehicles in the huge band (Ed, 2026-12-08, question 491): from 211 up, this share of things (decided by hash, no
    * random number drawn) is a colossus, a heavy vehicle or machine on the titans' box (trucks, tanks on transporters,
    * war machines, titans and the huge band's own: launch crawler, drill rig, siege tower, radar crawler), the rest a
-   * spire as before: spires about a third of the big things at high numbers. A colossus counts its whole length like
-   * every machine; two neighbours of the huge band with a colossus among them pair as one colossus across both
-   * lanes. 0: spires all the way up, and a seeded run is exactly as before.
+   * spire. Since Ed, 2026-12-08 ("ditch the spires and just use the other big things - it just doesn't make sense for
+   * permanent structures to be on roads"), every one: 1, no spires. A colossus counts its whole length like every
+   * machine; two neighbours of the huge band pair as one colossus across both lanes. 0.65 was two in three (spires
+   * about a third of the big things); 0: spires all the way up, and a seeded run is exactly as before them.
    */
-  hugeVehicles: 0.65,
+  hugeVehicles: 1,
   wallFirstRow: 15,
   wallFirstSpread: 10,
   wallGapMin: 20,

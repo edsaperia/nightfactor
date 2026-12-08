@@ -279,6 +279,30 @@ function setUpNearDrop(s: SimState): boolean {
   s.nextRowD = Math.max(s.nextRowD, d + 335);
   return true;
 }
+// ?fork=split: a fork 220 m ahead whose divide cuts through the formation, the lead bike alone on its side, so the
+// majority takes the other branch and the lead bike is lost there (Ed, question 523); for checking the split's drawing.
+// (?fork=splitup: the same, the lead bike's branch climbing a level.)
+if (params.get('fork') === 'split' || params.get('fork') === 'splitup') setUpSplitFork(state, params.get('fork') === 'splitup');
+function setUpSplitFork(s: SimState, up: boolean): void {
+  const road = s.road[s.road.length - 1];
+  if (s.factors.length < 2) return console.warn('?fork=split: needs two bikes or more');
+  // The divide just past the lead bike, on the side the formation runs.
+  const boundary = s.facing > 0 ? s.lead : s.lead - 1;
+  const d = s.dist + 220;
+  const room = (left: number, right: number): Fork['joins']['left'] => {
+    const l = left - s.corridorLeft;
+    const r = s.corridorRight - right;
+    return { side: l > r ? -1 : 1, lanes: Math.max(1, Math.min(2, Math.max(l, r))) };
+  };
+  s.fork = {
+    d, joinD: d + 420, left: road.left, right: road.right, boundary, level: road.level, ramp: s.facing > 0 ? 'left' : 'right', rampTo: road.level + (up ? 1 : 0),
+    joins: { left: room(road.left, boundary), right: room(boundary + 1, road.right) },
+  };
+  s.forkGap = 900;
+  s.obstacles = s.obstacles.filter((o) => o.d > d + 200);
+  s.ramps = s.ramps.filter((r) => r.d > d + 200);
+  s.nextRowD = Math.max(s.nextRowD, d + 205);
+}
 const view = new View(canvas, tuning, state);
 // A replay's palette drift: as far on as the steps replayed quietly (a pinned palette stays put).
 if (replaying) drift.advance(replaying.done * STEP, palettePinned ? 0 : look.paletteDrift, look.paletteStep);
@@ -363,13 +387,12 @@ let tutorial: Tutorial | null = null;
 // Swipes on the tutorial's card, and taps on its < and >, move between its cards (src/hud.ts).
 hud.onCardNav = (dir) => tutorial?.nav(dir);
 /** The game proper begins here, wherever along the road the bikes have got to. */
-function beginRun(announce: boolean): void {
+function beginRun(): void {
   mode = 'play';
   tutorial = null;
   // The first obstacles appear out of the haze, well ahead.
   startPlay(state, tuning);
   recorder.beginPlay();
-  if (announce) hud.showStart();
 }
 function leaveTitle(withTutorial: boolean): void {
   if (mode !== 'title') return;
@@ -382,7 +405,7 @@ function leaveTitle(withTutorial: boolean): void {
     recorder.spoil('tutorial');
     mode = 'tutorial';
     tutorial = new Tutorial(hud, state, tuning);
-  } else beginRun(true);
+  } else beginRun();
 }
 for (const [id, withTutorial] of [['play', false], ['learn', true]] as const) {
   const button = document.getElementById(id)!;
@@ -396,7 +419,11 @@ window.addEventListener('keydown', (e) => {
     leaveTitle(false);
     // Taken: the same Space must not also pause the ride it has just started.
     e.preventDefault();
-  } else if (e.key === 't' || e.key === 'T') leaveTitle(true);
+  } else if (e.key === 't' || e.key === 'T') {
+    // On the pause screen T asks first, as its tutorial button does (Ed, 2026-12-08, question 526).
+    if (paused) hud.askTutorial();
+    else leaveTitle(true);
+  }
 });
 if (params.has('tutorial')) leaveTitle(true);
 
@@ -455,6 +482,18 @@ function togglePause(): void {
 window.addEventListener('keydown', (e) => {
   // A Space the title card took to start the ride; and nothing while the loading screen covers the game.
   if (e.defaultPrevented || loadingShowing()) return;
+  if (hud.confirming) {
+    // The tutorial's confirm: Esc or N is No, Y is Yes; Enter and Space press the button with the focus (No at first).
+    if (e.key === 'Escape' || e.key === 'n' || e.key === 'N') {
+      hud.closeConfirm();
+      e.preventDefault();
+    } else if (e.key === 'y' || e.key === 'Y') {
+      hud.closeConfirm();
+      tutorialAgain();
+      e.preventDefault();
+    }
+    return;
+  }
   if (e.key === 'Escape' || e.key === ' ') {
     if (!e.repeat) togglePause();
     e.preventDefault();
@@ -465,6 +504,33 @@ window.addEventListener('keydown', (e) => {
 });
 // Leaving the tab or the window pauses, and coming back waits for the player.
 window.addEventListener('blur', pause);
+
+/**
+ * The pause screen's tutorial button, after its confirm (Ed, 2026-12-08, question 526): this run ends and the tutorial
+ * starts exactly as from the title card's Tutorial button (a fresh road, the first bike leaping in), and a fresh run
+ * follows it as usual. The best kept in the browser's storage is untouched.
+ */
+function tutorialAgain(): void {
+  if (!paused || ending.running) return;
+  resume();
+  state = createState(newSeed(), tuning);
+  recorder = new Recorder(state.seed, tuning.startScore, tuning.laneCount);
+  replaying = null;
+  view.reset(state);
+  slowMo = 0;
+  freeze = 0;
+  input.drain();
+  hud.clear();
+  // Hidden for a frame, so the first bike leaps in from out of sight as it does from the title card.
+  view.bikesHidden = true;
+  revealBikes = true;
+  recorder.spoil('tutorial');
+  mode = 'tutorial';
+  tutorial = new Tutorial(hud, state, tuning);
+}
+/** the bikes come back on the next frame drawn (tutorialAgain) */
+let revealBikes = false;
+hud.tutorialButton(() => tutorialAgain());
 
 /**
  * A fresh run, for the debug panel only (a changed lane count or starting score, a pinned palette).
@@ -484,7 +550,6 @@ function restart(): void {
   mode = 'play';
   view.bikesHidden = false;
   tutorial = null;
-  hud.showStart();
 }
 
 /**
@@ -635,7 +700,7 @@ function frame(now: number): void {
     if (endingArmed) state.obstacles = state.obstacles.filter((o) => o.d - state.dist > 40);
     const events = step(state, intents, tuning);
     // The tutorial's last card has already put the number back to the start, nothing banked (src/tutorial.ts).
-    if (tutorial && tutorial.update(state, events) && state.alive) beginRun(false);
+    if (tutorial && tutorial.update(state, events) && state.alive) beginRun();
     if (events.some((e) => e.type === 'proved')) beginEnding();
     view.handle(events, state);
     hud.handle(events, state);
@@ -718,6 +783,10 @@ function frame(now: number): void {
     view.startJudging(performance.now() + 2000);
   }
   if (!firstFrame || loadReadyCalled || !loadingShowing()) view.render(state, acc / STEP, gameDt);
+  if (revealBikes) {
+    revealBikes = false;
+    view.bikesHidden = false;
+  }
   if (loadReadyCalled && loadingShowing()) loadFrameDrawn(performance.now());
   // The pause screen's detailed riders, built in the background with what is left of the frame's build
   // budget, so they are usually ready before a pause (src/render/pauseScene.ts). Not on the title card or in a
@@ -874,10 +943,7 @@ document.addEventListener('visibilitychange', () => {
   acc = 0;
 });
 
-if (mode === 'play') {
-  hud.hideTitle();
-  if (!replaying) hud.showStart();
-}
+if (mode === 'play') hud.hideTitle();
 requestAnimationFrame(frame);
 
 // Handy in the browser console, and for automated checks.

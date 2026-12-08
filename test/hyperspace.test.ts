@@ -455,6 +455,7 @@ describe('switched off', () => {
   }
 
   it('leaves seeded runs at a billion exactly as on main', () => {
+    const lead = <T extends object>(t: T): T & { forkMajority: boolean } => ({ ...t, forkMajority: false });
     // Recorded on main at 4c2fbe8 (after #120's run-up clears and #121's drawbridges, the same as at 839c2de; first recorded at 3c78802, before the strip), the same runs
     // held at 1,000,000,005 and 4,500,000,000,001,335. Re-record on main when main changes placement.
     // With the obstacle primes picked by place among the primes (levelScale 'index'), as recorded; on the log scale
@@ -463,12 +464,18 @@ describe('switched off', () => {
     // hold with those off; with them, as the game has them, GOLDEN_COLOSSI, recorded then.)
     const BEFORE = { ...OFF, titanArches: 0, hugeVehicles: 0 };
     const OFF_IDX = { ...BEFORE, levelScale: 'index' as const };
-    expect([fingerprint(1, BILLION, OFF_IDX), fingerprint(3, 4500000000001335, OFF_IDX)]).toEqual(GOLDEN_MAIN);
+    expect([fingerprint(1, BILLION, lead(OFF_IDX)), fingerprint(3, 4500000000001335, lead(OFF_IDX))]).toEqual(GOLDEN_MAIN);
     // GOLDEN_LOG with two-lane pieces at the flat 35% they had then; by the number (question 478) GOLDEN_TWO_LANE.
     const FLAT = { ...BEFORE, twoLaneByNumber: [] as [number, number][] };
-    expect([fingerprint(1, BILLION, FLAT), fingerprint(3, 4500000000001335, FLAT)]).toEqual(GOLDEN_LOG);
-    expect([fingerprint(1, BILLION, BEFORE), fingerprint(3, 4500000000001335, BEFORE)]).toEqual(GOLDEN_TWO_LANE);
-    expect([fingerprint(1, BILLION, OFF), fingerprint(3, 4500000000001335, OFF)]).toEqual(GOLDEN_COLOSSI);
+    expect([fingerprint(1, BILLION, lead(FLAT)), fingerprint(3, 4500000000001335, lead(FLAT))]).toEqual(GOLDEN_LOG);
+    expect([fingerprint(1, BILLION, lead(BEFORE)), fingerprint(3, 4500000000001335, lead(BEFORE))]).toEqual(GOLDEN_TWO_LANE);
+    const COLOSSI = { ...OFF, hugeVehicles: 0.65 };
+    expect([fingerprint(1, BILLION, lead(COLOSSI)), fingerprint(3, 4500000000001335, lead(COLOSSI))]).toEqual(GOLDEN_COLOSSI);
+    // Majority rules at a fork (Ed, 2026-12-08, question 523): the recordings above hold with the lead bike's side
+    // deciding (lead); with the majority's, recorded then.
+    expect([fingerprint(1, BILLION, COLOSSI), fingerprint(3, 4500000000001335, COLOSSI)]).toEqual(GOLDEN_MAJORITY);
+    // No spires (Ed, 2026-12-08: every huge thing a colossus), as the game has it: GOLDEN_NO_SPIRES, recorded then.
+    expect([fingerprint(1, BILLION, OFF), fingerprint(3, 4500000000001335, OFF)]).toEqual(GOLDEN_NO_SPIRES);
     const s = createState(1, { ...OFF, startScore: BILLION });
     ride(s, 600, OFF);
     expect(s.hyperspace).toEqual([]);
@@ -490,6 +497,7 @@ const GOLDEN_LOG = ['162:751197068:17670.432', '158:4159216641:28615.446'];
 const GOLDEN_TWO_LANE = ['162:4018483316:17670.432', '158:2423881542:28615.446'];
 /** The huge band's vehicles (Ed, 2026-12-08, question 491): two in three huge things a colossus, the length of a titan. */
 const GOLDEN_COLOSSI = ['162:1125252706:17670.432', '158:615463366:28615.446'];
+const GOLDEN_NO_SPIRES = ['219:2453706510:17670.432', '173:3979197658:28615.446'];
 
 describe('no forks or merges in hyperspace; lanes grow and leave at the edges (Ed, 2026-12-08, question 485)', () => {
   it('plans no fork in or near hyperspace; the road changes there one edge lane at a time, a leaving lane ending at a pole', () => {
@@ -533,3 +541,5 @@ describe('no forks or merges in hyperspace; lanes grow and leave at the edges (E
     expect((grows + leaves) / km).toBeLessThan(1.9);
   });
 });
+/** Majority rules at a fork (Ed, 2026-12-08, question 523): the branch with more riders on it is taken. */
+const GOLDEN_MAJORITY = ['219:2446671202:17670.432', '173:745146334:28615.446'];
