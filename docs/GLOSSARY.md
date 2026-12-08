@@ -7,6 +7,7 @@ Names for the parts of the game, literal and stable, added as they are decided. 
 - **drift**: each bike's slow wander within its own lane (drawing only; `look.drift`).
 - **stagger**: bikes setting off on a lane change one after another, side of travel first (drawing only).
 - **pause button**: the round button beside the sound button; Esc does the same.
+- **the whisper**: the whispered voice reading Olga Holtz's *The Riemann Hypothesis for humans* during play, one **line** (a sentence, or part of one) at a time with a gap of 20 to 60 s; **the reading** is the script of lines (`src/audio/reading/lines.json`). The pause screen's **whisper switch** turns it on and off. **The phone line** is the lo-fi phone-call filter the whisper plays through. **The tape** is the cassette and answering-machine sounds at the start and end of each section of the reading.
 - **sweep**: the line the bikes chase in a lane change, drawn: it speeds up and brakes rather than starting and stopping dead, and carries its speed through a run of presses, within about a quarter of a lane of the rules' line (drawing only; `look.laneSweep`, `src/render/laneMass.ts`).
 - **overshoot and settle**: a bike running a few centimetres past its new lane's centre and springing back at the end of a lane change or sweep, never more than a tenth of a lane (`look.laneOvershoot`).
 - **counter-steer flick**: the tiny lean away from the move as a bike sets off, before it leans in (`look.laneLean`, with the lean back past upright as it brakes).

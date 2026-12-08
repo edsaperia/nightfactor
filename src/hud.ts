@@ -127,6 +127,30 @@ export class Hud {
   }
 
   /**
+   * The pause screen's whisper switch (src/audio/whisper.ts): a pill like the debug button, reading
+   * "whisper on" or "whisper off". Its tap neither resumes nor reaches the game.
+   */
+  whisperSwitch(on: boolean, onChange: (on: boolean) => void): void {
+    const button = this.pausedCard.querySelector<HTMLButtonElement>('.whisper');
+    if (!button) return;
+    const show = (v: boolean) => {
+      // On a phone only "whisper" shows (the state by its brightness): the top corner is narrow.
+      button.innerHTML = `whisper<span class="state">${v ? ' on' : ' off'}</span>`;
+      button.classList.toggle('off', !v);
+      button.setAttribute('aria-pressed', v ? 'true' : 'false');
+    };
+    show(on);
+    button.addEventListener('pointerdown', (e) => e.stopPropagation());
+    button.addEventListener('click', (e) => {
+      e.stopPropagation();
+      button.blur();
+      on = !on;
+      show(on);
+      onChange(on);
+    });
+  }
+
+  /**
    * Show or take away the paused card (and switch the pause button to a play triangle).
    * @param posed the pause screen's picture is drawn under the card (src/render/pauseScene.ts): the card
    *              then shows the logo and the score (the peak) over it; otherwise it blurs the frame itself

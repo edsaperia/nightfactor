@@ -91,7 +91,18 @@ src/audio/     Sound, driven by the same events.
                  wired to the game (Ed, 2026-12-07)
   harmony.ts     the key, chords and scale both gears share
   sfx.ts         smashes, hits, score blips, thunder (the smash and wall sounds rendered into buffers ahead of time)
-src/hud.ts     The score (the peak), banners, the best score on the title card, the pause screen's logo, score and debug button; sizes, places and glows the dial.
+  whisper.ts     the whisper: the reading's lines in order, one file each (public/whisper/<id>.m4a), fetched three lines ahead
+                 from the first moment of play (never on the loading path); a line may start 20 s after the last, is cued
+                 by the next dramatic moment (a wipeout, a ramp jump, a drawbridge leap, a wall cleared, riding into
+                 hyperspace, a smash after a quiet spell; audio.ts calls `cue`), and comes anyway 44 to 60 s on; low in
+                 the mix, no ducking, louder and closer in hyperspace; through the phone line (live: 300-3,400 Hz
+                 biquads, a waveshaper's saturation and bit-crush, a faint hiss, the odd dropout and crackle, mixed with
+                 the clean voice by its strength); the tape (cassette keys, motor, the answering machine's beeps, a
+                 rewind) synthesised at each section's start and end; the place in the reading and the switch saved in
+                 localStorage; on the game's AudioContext, so the sound button and pausing stop it too
+  reading/lines.json  the reading: every line with its id and text, in order, equations said in words, with flags for repeated,
+                 added and moved lines, where each section starts and ends (the tape), and how to say Riemann
+src/hud.ts     The score (the peak), banners, the best score on the title card, the pause screen's logo, score, debug button and whisper switch; sizes, places and glows the dial.
 src/scoreDots.ts  The High Score drawn as a dot matrix on a small canvas, its "HI SCORE" label in a 5-dot font, and the digits burning at your peak (fire bands; a block glitch in hyperspace). The flame simulation, the bands, the glitch and the label font are pure and tested.
 src/dial.ts    The dial: ticks counting the number you are on, and the number in segment digits; the pop, roll and sweep on each change.
 src/main.ts    Wires it together.
@@ -107,7 +118,11 @@ scripts/       bench.cjs, the performance benchmark; soak.cjs, an hour's automat
                solid-frames.cjs, the machines closed at ride height, a titan arch ridden through, the colossi and the huge band's mix at 10^4, 10^6 and 10^9;
                music-clips.cjs, the music's clips rendered offline as MP3 and measured; level-bots.cjs (levelBots.ts), difficulty measured with seeded bots
                (a beginner, a prime-seeker and a power-of-two jumper; `node scripts/level-bots.cjs 12 1,2,3,4,5,6,7,8 rows` the mixed smash rows before and after);
-               mixed-row-frames.cjs, a mixed smash row ahead and a pack of 3s breaking it in the lanes of 2s, desktop and phone.
+               mixed-row-frames.cjs, a mixed smash row ahead and a pack of 3s breaking it in the lanes of 2s, desktop and phone;
+               whisper-render.py, the whisper's lines rendered offline (Kokoro's voice, whispered by noise resynthesis, AAC) into public/whisper/;
+               whisper-check.cjs, the whisper checked headless by its state (order, gaps, a cue, mute, pause, the switch, nothing on the title card or in
+               the tutorial, carrying on next visit); whisper-samples.cjs, listening samples rendered offline on the game's own code (dry, in game, in the mix).
+public/whisper/  The whisper's sound, one file per line (<id>.m4a, AAC); a real recording replaces them file for file.
 test/          Rules tests (factorising, formations, smashing, armour, jump ramps (and that they come whatever the bikes carry), smash walls, determinism;
                the size classes, two-lane obstacles (a lane always open, each column judged by its own number, nothing slipping between, never across a fork or a merge; on the log scale about as often as before it, by the number, `test/twoLaneRate.test.ts`) and mixed walls and their gates; mixed smash rows (`test/mixedRows.test.ts`: every lane filled from 2, 3 and 5, all three present, fair within three swipes in lanes reachable in time with the old fairness rule and coming where it held them back without it, ridden through cleanly by a bot that follows the way through, about half the one-prime walls with the walls where they were, only 2, 3 and 5 at any number); the big machines (their tiers and boxes, three-lane titans: a lane always open, never on narrow roads, across forks, in a ramp's stretch or the respawn's clear road; off exactly as main); titan arches (`test/titanArches.test.ts`: about a third of three-lane titans, the middle lane open with nothing under it, no ramp, no rider steering in, a bike through the passage untouched and one in either outer lane hit); the huge band's colossi (`test/hugeVehicles.test.ts`: two thirds of the huge band at 10^4, 10^6 and just under a billion, spires about a third of the big things, the titans' box and its length kept out of ramps' stretches and the clear road, military two-lane only, every colossus taller the bigger its number); every blocked lane drawn solid at ride height and every arch's passage clear (`test/solidLanes.test.ts`);
                the speed from the number, nothing ridden through at 200 m/s, the respawn after a wipeout and the clear road after it;

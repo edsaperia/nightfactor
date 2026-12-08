@@ -40,6 +40,10 @@ node scripts/soak.cjs  # an hour of riding on the benchmark's harness, charted (
 npm run zfight         # the z-fight sweep: every place two surfaces fight over pixels, ranked (see docs/PERFORMANCE.md, Z-fighting)
 ```
 
+## Credits
+
+The whisper heard during play reads *The Riemann Hypothesis for humans* by Olga Holtz (arXiv:2612.03144, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), with each change from the original noted in `src/audio/reading/lines.json`. Text: Olga Holtz, The Riemann Hypothesis for humans, arXiv:2612.03144, CC BY 4.0. It opens with an added line ("It's a proof of the Riemann Hypothesis..."), starts from the introduction's "All sums over j use positive integers", reads every equation aloud in words, says some critical phrases twice, and keeps the acknowledgements for the end. On the pause screen the credit is in Japanese: ささやきの原文：オルガ・ホルツ「The Riemann Hypothesis for humans」（人間のためのリーマン予想）arXiv:2612.03144・CC BY 4.0. The test voice is [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (Apache-2.0), whispered offline (`scripts/whisper-render.py`).
+
 ## Documentation
 
 - [docs/RULES.md](docs/RULES.md): the rules of play in full: numbers and bikes, speed, obstacles and size classes, two- and three-lane pieces, forks, broken decks, enemy riders, wipeouts and the respawn, jump ramps, smash walls, mixed walls and rows, the zeta range, the sky, huge numbers, the lead bike.

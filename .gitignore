@@ -10,3 +10,4 @@ zfight-out/
 # Screenshots and frames never go on main: scripts/push-frames.sh puts a
 # folder on the frames-store branch (see CLAUDE.md).
 frames/
+__pycache__/

@@ -158,6 +158,33 @@
       #paused .copydebug:hover, #paused .copydebug:focus-visible, #paused .copydebug.done { opacity: 1; box-shadow: 0 0 12px rgba(var(--accent-rgb, 0, 220, 255), 0.45); }
       #paused .copydebug:active { transform: scale(0.96); }
       #hud:not(.posed) #paused .copydebug { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 66px); }
+      /* The whisper switch (src/audio/whisper.ts): the debug button's twin, just above it. Dimmer when off. */
+      #paused .whisper {
+        position: absolute; left: max(16px, env(safe-area-inset-left)); bottom: calc(max(16px, env(safe-area-inset-bottom)) + 43px);
+        height: 26px; min-width: 76px; padding: 0 12px; box-sizing: border-box; border-radius: 13px; cursor: pointer;
+        font: inherit; font-size: 10px; line-height: 24px; letter-spacing: 0.22em; text-indent: 0.22em; text-transform: uppercase; white-space: nowrap;
+        color: rgba(var(--accent-rgb, 207, 234, 255), 0.85); background: rgba(10, 6, 20, 0.55);
+        border: 1px solid rgba(var(--accent-rgb, 0, 220, 255), 0.45); box-shadow: 0 0 8px rgba(var(--accent-rgb, 0, 220, 255), 0.2);
+        text-shadow: 0 0 6px rgba(var(--accent-rgb, 0, 220, 255), 0.6);
+        -webkit-tap-highlight-color: transparent; outline: none; opacity: 0.75; transition: opacity 0.2s, box-shadow 0.2s;
+      }
+      #paused .whisper:hover, #paused .whisper:focus-visible { opacity: 1; }
+      #paused .whisper.off, #paused .whisper.off:hover { opacity: 0.4; box-shadow: none; text-decoration: line-through; }
+      #paused .whisper:active { transform: scale(0.96); }
+      #hud:not(.posed) #paused .whisper { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 100px); }
+      /* The whisper's credit (CC BY asks for it): small and quiet along the bottom, clear of the corner buttons. */
+      #hud #paused p.credit.credit {
+        position: absolute; left: 0; right: 0; bottom: max(2px, env(safe-area-inset-bottom)); margin: 0; padding: 0 110px;
+        display: block; font-size: 8.5px; line-height: 1.5; letter-spacing: 0.08em; text-indent: 0; text-transform: none;
+        color: rgba(207, 234, 255, 0.45); pointer-events: none;
+      }
+      /* On a phone the bottom corners are taken: the credit sits under the hint (above the buttons' row) and the
+         switch moves to the top left corner. */
+      @media (max-width: 560px) {
+        #hud #paused p.credit.credit { position: relative; bottom: auto; padding: 4px 16px 0; font-size: 8px; }
+        #hud.posed #paused .whisper { bottom: auto; top: max(16px, env(safe-area-inset-top)); min-width: 0; }
+        #hud.posed #paused .whisper .state { display: none; }
+      }
       #paused .card { display: none; }
       #hud:not(.posed) #paused .card { display: block; position: absolute; left: 0; right: 0; top: 34%; padding: 0 20px; }
       #hud:not(.posed) #paused .logo, #hud:not(.posed) #paused .peak, #hud:not(.posed) #paused > p { display: none; }
@@ -598,6 +625,8 @@
         <div class="peak"><span class="label">High Score</span><b class="eq"></b></div>
         <p class="hint"></p>
         <button class="copydebug" type="button" aria-label="Copy the debug text">debug</button>
+        <button class="whisper" type="button" aria-label="The whispered reading, on or off" aria-pressed="true">whisper<span class="state"> on</span></button>
+        <p class="credit" lang="ja">ささやきの原文：オルガ・ホルツ「<i lang="en">The Riemann Hypothesis for humans</i>」（人間のためのリーマン予想）arXiv:2612.03144・CC&nbsp;BY&nbsp;4.0　仮の声：Kokoro（Apache-2.0）</p>
       </div>
       <div id="banner"><h1></h1><p></p></div>
       <div id="lesson" aria-live="polite">
