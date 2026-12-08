@@ -2607,6 +2607,8 @@ export class View {
       else this.beamColor(underMat.color, slot.color).multiplyScalar(0.4);
       // Over a pole's skirt (hyperspace; drawing only): the rider rises smoothly over the swell and back down.
       air += this.hyperspace.skirtAt(slot.x, -(back + leapBack));
+      // ...and hops each zero's small jump
+      air += this.hyperspace.hopAt(-(back + leapBack), state.speed);
       if (drops.size) {
         slot.air = air + fallY;
         slot.root.position.set(slot.x, air + fallY, back + leapBack);

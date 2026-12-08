@@ -134,3 +134,47 @@ describe('near poles\' skirts merge into one surface', () => {
     expect(Math.abs(slope(3.05) - slope(2.95))).toBeLessThan(0.1);
   });
 });
+
+// The ribbon's lines restyled (Ed, 2026-12-08, questions 500 to 503).
+import { zeroHop, HOP_HEIGHT, HOP_TIME, ZERO_GAP, ZERO_LIP, METRES_PER_T } from '../src/render/hyperspace';
+describe('the restyled strip', () => {
+  it('zeros come about 8 s apart at a billion (147 m/s) and about 5 s at top speed', () => {
+    const z = zerosBetween(1000, 1040);
+    const gap = (z[z.length - 1] - z[0]) / (z.length - 1);
+    expect((gap * METRES_PER_T) / 147).toBeGreaterThan(7);
+    expect((gap * METRES_PER_T) / 147).toBeLessThan(9);
+    expect((gap * METRES_PER_T) / 242).toBeGreaterThan(4);
+    expect((gap * METRES_PER_T) / 242).toBeLessThan(6);
+  });
+  it('each zero is a small hop: highest over the gap, HOP_TIME seconds in the air at any speed, a lip either side', () => {
+    for (const speed of [147, 200, 242]) {
+      expect(zeroHop(0, speed)).toBeCloseTo(HOP_HEIGHT, 6);
+      const half = (speed * HOP_TIME) / 2;
+      expect(zeroHop(half + 0.01, speed)).toBe(0);
+      expect(zeroHop(-half + 1, speed)).toBeGreaterThan(0);
+      // over the gap the rider is clear above the lips
+      expect(zeroHop(ZERO_GAP, speed)).toBeGreaterThan(ZERO_LIP);
+    }
+    // shut (k = 0, a pole near it): no hop at all
+    expect(zeroHop(0, 147, 0)).toBe(0);
+  });
+  it('a close pair of zeros is a double hop: down between them, up again', () => {
+    const speed = 147;
+    const half = (speed * HOP_TIME) / 2;
+    const pair = (x: number) => Math.max(zeroHop(x, speed), zeroHop(x - 1.6 * half, speed));
+    const mid = pair(0.8 * half);
+    expect(mid).toBeLessThan(pair(0) * 0.6);
+    expect(pair(1.6 * half)).toBeCloseTo(HOP_HEIGHT, 6);
+  });
+  it('on an even road σ = ½ lies on the lane just right of the middle; on an odd road on the middle lane', () => {
+    const slide = (lanes: number) => (0.25 * (1 + Math.cos(Math.PI * lanes))) / Math.max(1, lanes);
+    for (const n of [6, 8, 10, 12]) expect(0.5 + 0.5 / n - slide(n)).toBeCloseTo(0.5, 9);
+    for (const n of [5, 7, 9, 13]) expect(slide(n)).toBeCloseTo(0, 9);
+    // and it eases smoothly as a lane tapers in (no jump)
+    let prev = slide(7);
+    for (let n = 7; n <= 8; n += 0.02) {
+      expect(Math.abs(slide(n) - prev)).toBeLessThan(0.004);
+      prev = slide(n);
+    }
+  });
+});
