@@ -328,18 +328,41 @@
         position: relative;
         width: min(560px, 100%); padding: 30px 18px 26px; text-align: center;
       }
-      /* A striped sun setting behind the lettering, fully opaque (Ed, 2026-12-07: no transparency on the logo). */
+      /* A striped sun setting behind the lettering, fully opaque (Ed, 2026-12-07: no transparency on the logo).
+         It sits in .mark with NIGHT FACTOR and is sized and placed in the lettering's own em (.mark's font size
+         is the h1's), so its bars land at the same place on the letters at every screen size. Ed, 2026-12-08:
+         no bar edge may touch the top or bottom of NIGHT or FACTOR. With line-height 0.9 the cap tops and
+         baselines fall, across the fonts the stack can pick (Arial Black, Impact, Helvetica Neue, Roboto,
+         DejaVu, Inter), at about 0.06-0.13em and 0.79-0.85em (NIGHT) and 0.96-1.03em and 1.69-1.75em (FACTOR)
+         below the h1's top. So the solid top of the sun runs to 1.16em (NIGHT whole and FACTOR's top inside
+         it), and FACTOR's baseline sits well inside the bar from 1.58em to 1.92em; every bar edge is at least
+         0.11em from every top and bottom. The stops are in those h1 coordinates (--lift: the sun's top is
+         0.75em above the h1's). scripts/title-sun.cjs measures the real glyphs against the bars. */
+      /* Capped by the height too, so the card fits a phone on its side (the sun follows, in em). */
+      #title .mark { position: relative; font-size: clamp(40px, min(14.5vw, 15vh), 92px); }
+      #title .mark h1 { font-size: 1em; }
       #title .sun {
-        position: absolute; left: 50%; top: 8px; width: min(64vw, 300px); aspect-ratio: 1; transform: translateX(-50%);
+        --lift: 0.75em;
+        position: absolute; left: 50%; top: calc(-1 * var(--lift)); width: 3.6em; aspect-ratio: 1; transform: translateX(-50%);
         border-radius: 50%;
         /* More saturated (Ed, 2026-12-07). */
         background: linear-gradient(180deg, #fff35a 0%, #ff7a1a 38%, #ff2fb8 68%, #9a2cff 100%);
-        --bars: linear-gradient(180deg, #000 0 46%, transparent 46% 49%, #000 49% 57%, transparent 57% 61%, #000 61% 68%, transparent 68% 73%, #000 73% 79%, transparent 79% 85%, #000 85% 90%, transparent 90%);
+        --bars: linear-gradient(180deg,
+          #000 0 calc(var(--lift) + 1.16em),
+          transparent calc(var(--lift) + 1.16em) calc(var(--lift) + 1.24em),
+          #000 calc(var(--lift) + 1.24em) calc(var(--lift) + 1.49em),
+          transparent calc(var(--lift) + 1.49em) calc(var(--lift) + 1.58em),
+          #000 calc(var(--lift) + 1.58em) calc(var(--lift) + 1.92em),
+          transparent calc(var(--lift) + 1.92em) calc(var(--lift) + 2.06em),
+          #000 calc(var(--lift) + 2.06em) calc(var(--lift) + 2.25em),
+          transparent calc(var(--lift) + 2.25em) calc(var(--lift) + 2.43em),
+          #000 calc(var(--lift) + 2.43em) calc(var(--lift) + 2.58em),
+          transparent calc(var(--lift) + 2.58em));
         -webkit-mask-image: var(--bars); mask-image: var(--bars);
       }
       #title .kana {
         position: relative; margin: 0 0 14px; font-size: clamp(10px, 3vw, 14px); letter-spacing: 0.9em; text-indent: 0.9em;
-        color: #05ffa1; text-shadow: 0 0 8px rgba(5, 255, 161, 0.7); animation: none;
+        color: #05ffa1; text-shadow: 0 0 8px rgba(5, 255, 161, 0.7); animation: none; z-index: 1;
       }
       #title h1, #paused .logo h1 {
         position: relative; margin: 0; line-height: 0.9; text-transform: uppercase;
@@ -353,13 +376,13 @@
         filter: saturate(1.6) drop-shadow(3px 3px 0 #a23cff) drop-shadow(0 0 16px rgba(255, 60, 200, 0.85));
       }
       #title h1 span, #paused .logo h1 span { display: block; }
-      /* "Riemann's Revenge": a bundled brush script (Yellowtail, src/render/titleFont.ts) in a pale
+      /* "Riemann's Revenge": a bundled brush script (Mr Dafoe, src/render/titleFont.ts) in a pale
          pink fill, ringed with deep indigo and dropped onto an indigo shadow so it reads against the
          striped sun; the pink glow sits outside the ring. Sized in em so the ring scales with it. */
       #title h2, #paused .logo h2 {
         position: relative; margin: -0.1em 0 0; font-weight: 400; font-style: normal; text-transform: none;
-        font-family: 'Yellowtail', 'Brush Script MT', 'Segoe Script', cursive;
-        font-size: clamp(34px, 11vw, 66px); line-height: 1.15; letter-spacing: 0.01em; white-space: nowrap;
+        font-family: 'Mr Dafoe', 'Brush Script MT', 'Segoe Script', cursive;
+        font-size: clamp(34px, min(11vw, 11.5vh), 66px); line-height: 1.15; letter-spacing: 0.01em; white-space: nowrap;
         color: #ffd2ef; transform: rotate(-5deg);
         --ink: #1d0838;
         text-shadow:
@@ -779,9 +802,8 @@
       <pre id="problem"></pre>
       <div id="title">
         <div class="card">
-          <div class="sun"></div>
           <p class="kana">ナイトファクター</p>
-          <h1><span>Night</span><span>Factor</span></h1>
+          <div class="mark"><div class="sun"></div><h1><span>Night</span><span>Factor</span></h1></div>
           <h2>Riemann&rsquo;s Revenge</h2>
           <div class="rule"></div>
           <div class="buttons">
