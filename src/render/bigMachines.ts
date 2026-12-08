@@ -22,6 +22,7 @@
 import * as THREE from 'three';
 import { pick, range, type Rng } from '../sim/rng';
 import { AMBER, C, cylGeo, dim, Kit, L, PLASMA, type V3 } from './obstacleModels';
+import type { MotionKind } from './motion';
 import { axles, belly, chevrons, COLUMN, FADED, fire, lamp, LX, OLIVE, post, rearEnd, SQ, truckCab, wheel } from './obstacleKit';
 
 /** A tier's box: half length, half width, height (model units), as the catalogue's `Box`. */
@@ -50,6 +51,12 @@ const TITAN_PAINTS = [MACHINE.warGrey, MACHINE.navy, MACHINE.bone, MACHINE.ox, O
 /** The centre and the half span across of a piece `lanes` wide, from its first lane's centre. */
 export function spanOf(lanes: 1 | 2 | 3, W: number): { cx: number; hw: number } {
   return { cx: ((lanes - 1) * COLUMN) / 2, hw: ((lanes - 1) * COLUMN) / 2 + W };
+}
+
+/** Build some parts moving (idle motion, motion.ts) when `on`, or still. */
+export function idle(k: Kit, on: boolean, kind: MotionKind, pivot: V3, axis: V3 | null, build: () => void, offset?: number): void {
+  if (on) k.moving(kind, pivot, axis, build, offset);
+  else build();
 }
 
 /** A wheel rim of radius 1, reused. */
@@ -196,8 +203,11 @@ export function crawlerCrane(k: Kit, box: MachineBox, b: number, rng: Rng): Mach
   k.lamp([0, tip[1] + 0.5, tip[2]], 1, 0.22);
   // The hook block hangs at the back on slack ropes.
   k.cable([0, 3.4, 0.6], [0.3, 1.6, hl * 0.8], 0.6, 0.03);
-  k.box('paint', MACHINE.safety, [0.3, 1.3, hl * 0.8], [0.5, 0.6, 0.35]);
-  chevrons(k, 0.08, 0.52, 1.3, hl * 0.8 + 0.18, 0.3, 3);
+  // (Idle motion: the hook block swings a little on its ropes.)
+  idle(k, true, 'sway', [0.3, 1.6, hl * 0.8], [0, 0, 1], () => {
+    k.box('paint', MACHINE.safety, [0.3, 1.3, hl * 0.8], [0.5, 0.6, 0.35]);
+    chevrons(k, 0.08, 0.52, 1.3, hl * 0.8 + 0.18, 0.3, 3);
+  });
   k.trim = 1;
   return { top: H * 0.95, debris: paint, lightPower: 36 };
 }
@@ -306,7 +316,7 @@ export function bucketWheel(k: Kit, box: MachineBox, b: number, rng: Rng): Machi
   k.tint = 0;
   // The wheel: a rim and its buckets, turned across the road, slightly tilted.
   const R = H * 0.42;
-  k.frame(hub, [0, 0.25, 0], 1, () => {
+  k.frame(hub, [0, 0.25, 0], 1, () => idle(k, b !== 2, 'wheel', [0, 0, 0], [1, 0, 0], () => {
     k.put('metal', C.gunmetal, RIM, [0, 0, 0], [R, R, R], [0, Math.PI / 2, 0]);
     k.cyl('metal', C.dark, [0, 0, 0], 0.4, 0.6, 'x', 10);
     for (let i = 0; i < 10; i++) {
@@ -315,7 +325,7 @@ export function bucketWheel(k: Kit, box: MachineBox, b: number, rng: Rng): Machi
       for (let j = 0; j < 3; j++) k.box('metal', C.steel, [(j - 1) * 0.22, Math.sin(a) * (R + 0.32), Math.cos(a) * (R + 0.32)], [0.08, 0.2, 0.08], [a, 0, 0]);
       k.beam('metal', C.graphite, [0, 0, 0], [0, Math.sin(a) * R, Math.cos(a) * R], 0.06);
     }
-  });
+  }));
   // Counterweight arm out over the back, cables to a mast.
   k.beam('paint', paint, [cx + 0.3, 3.4, hl * 0.4], [cx + 0.5, 4.2, hl * 0.95], 0.3, 0.4);
   k.box('paint', C.concrete, [cx + 0.5, 3.7, hl * 0.95], [1.4, 1.0, 0.8]);
@@ -392,10 +402,13 @@ export function hoverTank(k: Kit, box: MachineBox, b: number, rng: Rng): Machine
     k.put('glow', PLASMA, cylGeo(14), [s * hw * 0.5, lift + 1.3, z], [0.7 * SQ * 1.3, 0.04, 0.7], [0, 0, 0], k.failing());
   }
   // The turret, a low wedge set back, the gun short and thick.
-  k.side('paint', dim(paint, 0.85), [[-1.2, lift + 1.3], [-0.6, lift + 1.95], [1.0, lift + 1.95], [1.3, lift + 1.3]], hw * 1.2);
-  k.tint = 0;
-  k.put('metal', C.gunmetal, cylGeo(10), [0, lift + 1.65, -2.6], [0.32 * SQ, 2.8, 0.32], [Math.PI / 2, 0, 0]);
-  k.put('metal', C.dark, cylGeo(10), [0, lift + 1.65, -4.0], [0.4 * SQ, 0.5, 0.4], [Math.PI / 2, 0, 0]);
+  // (Idle motion: the turret traverses unless it burns.)
+  idle(k, b !== 2, 'traverse', [0, lift + 1.3, 0], null, () => {
+    k.side('paint', dim(paint, 0.85), [[-1.2, lift + 1.3], [-0.6, lift + 1.95], [1.0, lift + 1.95], [1.3, lift + 1.3]], hw * 1.2);
+    k.tint = 0;
+    k.put('metal', C.gunmetal, cylGeo(10), [0, lift + 1.65, -2.6], [0.32 * SQ, 2.8, 0.32], [Math.PI / 2, 0, 0]);
+    k.put('metal', C.dark, cylGeo(10), [0, lift + 1.65, -4.0], [0.4 * SQ, 0.5, 0.4], [Math.PI / 2, 0, 0]);
+  });
   // Patches, a reflective band all round, beacons, a sensor mast.
   k.box('glow', LX.reflect, [hw * 0.96, lift + 0.85, 0], [0.01, 0.07, hl * 1.4]);
   k.box('glow', LX.reflect, [-hw * 0.96, lift + 0.85, 0], [0.01, 0.07, hl * 1.4]);
@@ -437,18 +450,22 @@ export function spiderTank(k: Kit, box: MachineBox, b: number, rng: Rng): Machin
     const broken = b === 1 && i === 2 && s > 0;
     const knee: V3 = [s * hw * 0.92, body + 1.5, z + out * 0.6];
     const foot: V3 = broken ? [s * hw * 0.9, 0.25, z + out + 0.8] : [s * hw * 0.98, 0, z + out * 1.5];
-    leg(k, paint, [s * hw * 0.5, body + 0.1, z], knee, foot, 0.24);
+    // (Idle motion: each leg shifts its weight in turn, unless it is the broken one or the machine burns.)
+    idle(k, !broken && b !== 2, 'stride', [s * hw * 0.5, body + 0.1, z], [1, 0, 0], () => leg(k, paint, [s * hw * 0.5, body + 0.1, z], knee, foot, 0.24), ((i + (s > 0 ? 1 : 0)) % 2) * 0.5 + i * 0.08);
   }
   // The chassis and the gun house on a ring; slung under the chassis to the road, its armoured ammunition
   // pod and the dozer blade it digs in with, so the lane reads blocked between the legs.
   k.box('paint', dim(paint, 0.85), [0, body, 0], [hw * 1.2, 0.7, hl * 1.4]);
   belly(k, -hw * 0.62, hw * 0.62, -hl * 0.52, hl * 0.58, body - 0.2, dim(paint, 0.6).getHex());
   k.box('metal', C.gunmetal, [0, 0.45, -hl * 0.56], [hw * 1.5, 0.8, 0.18], [0.2, 0, 0]);
-  k.box('paint', paint, [0, body + 0.9, 0.2], [hw * 1.3, 0.9, 2.8]);
-  k.tint = 0;
   k.cyl('metal', C.gunmetal, [0, body + 0.4, 0.2], 1.0, 0.2, 'y', 14);
-  for (const s of [-1, 1]) k.put('metal', C.gunmetal, cylGeo(10), [s * 0.3, body + 1.0, -2.4], [0.18 * SQ, 2.6, 0.18], [Math.PI / 2, 0, 0]);
-  k.box('metal', C.glass, [0, body + 1.05, -1.21], [hw * 0.9, 0.25, 0.02]);
+  // (Idle motion: the gun house traverses on its ring.)
+  idle(k, b !== 2, 'traverse', [0, body + 0.4, 0.2], null, () => {
+    k.box('paint', paint, [0, body + 0.9, 0.2], [hw * 1.3, 0.9, 2.8]);
+    k.tint = 0;
+    for (const s of [-1, 1]) k.put('metal', C.gunmetal, cylGeo(10), [s * 0.3, body + 1.0, -2.4], [0.18 * SQ, 2.6, 0.18], [Math.PI / 2, 0, 0]);
+    k.box('metal', C.glass, [0, body + 1.05, -1.21], [hw * 0.9, 0.25, 0.02]);
+  });
   // Floods on the house, beacons, chevrons on its back, reflective tape round the legs' knees.
   flood(k, [-hw * 0.4, body + 1.5, -1.0], k.roll(0.4));
   beacons(k, [0, body + 1.45, 1.2], 0.9);
@@ -478,13 +495,16 @@ export function walker(k: Kit, box: MachineBox, b: number, rng: Rng): MachineBui
     const hip: V3 = [s * hw * 0.62, deck - 0.3, 0];
     const knee: V3 = [s * hw * 0.78, deck * 0.5, z - 0.9];
     const foot: V3 = [s * hw * 0.72, 0.15, z];
-    k.beam('paint', paint, hip, knee, 0.5, 0.6);
-    k.beam('paint', dim(paint, 0.8), knee, foot, 0.42, 0.5);
-    k.cyl('metal', C.gunmetal, knee, 0.36, 0.62, 'x', 12);
-    k.cyl('metal', C.gunmetal, hip, 0.4, 0.62, 'x', 12);
-    k.side('paint', C.dark, [[z - 1.0, 0], [z - 0.8, 0.3], [z + 0.6, 0.3], [z + 0.8, 0]], 0.7, foot[0]);
-    k.beam('metal', C.chrome, [hip[0] + s * 0.32, hip[1] - 0.4, 0.2], [knee[0] + s * 0.32, knee[1] + 0.3, knee[2] + 0.3], 0.12);
-    k.box('glow', LX.reflect, [knee[0] + s * 0.32, knee[1], knee[2]], [0.01, 0.4, 0.4]);
+    // (Idle motion: the legs shift its weight from one to the other.)
+    idle(k, b !== 2, 'stride', hip, [1, 0, 0], () => {
+      k.beam('paint', paint, hip, knee, 0.5, 0.6);
+      k.beam('paint', dim(paint, 0.8), knee, foot, 0.42, 0.5);
+      k.cyl('metal', C.gunmetal, knee, 0.36, 0.62, 'x', 12);
+      k.cyl('metal', C.gunmetal, hip, 0.4, 0.62, 'x', 12);
+      k.side('paint', C.dark, [[z - 1.0, 0], [z - 0.8, 0.3], [z + 0.6, 0.3], [z + 0.8, 0]], 0.7, foot[0]);
+      k.beam('metal', C.chrome, [hip[0] + s * 0.32, hip[1] - 0.4, 0.2], [knee[0] + s * 0.32, knee[1] + 0.3, knee[2] + 0.3], 0.12);
+      k.box('glow', LX.reflect, [knee[0] + s * 0.32, knee[1], knee[2]], [0.01, 0.4, 0.4]);
+    }, s > 0 ? 0.5 : 0);
   }
   // Hung under the deck between the legs, down to the road: its armoured cargo pod (Ed: nothing to ride between).
   belly(k, -hw * 0.46, hw * 0.46, -hl * 0.42, hl * 0.42, deck - 0.15, dim(paint, 0.65).getHex());
@@ -496,8 +516,10 @@ export function walker(k: Kit, box: MachineBox, b: number, rng: Rng): MachineBui
   k.box('paint', C.olive, [-hw * 0.3, deck + 1.2, 0.4], [hw * 1.0, 1.0, 2.0]);
   for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) k.cyl('metal', C.dark, [-hw * 0.3 + (i - 1) * 0.3, deck + 1.0 + j * 0.4, -0.61], 0.11, 0.02, 'z', 8);
   k.beam('metal', C.steel, [hw * 0.5, deck + 0.7, 1.0], [hw * 0.5, H, 1.0], 0.08);
-  k.box('metal', C.dark, [hw * 0.5, H, 1.0], [0.4, 0.2, 0.3]);
-  lamp(k, L.red, [hw * 0.5, H + 0.12, 1.0], [0.1, 0.1, 0.1], k.failing());
+  idle(k, b !== 2, 'spin', [hw * 0.5, H, 1.0], null, () => {
+    k.box('metal', C.dark, [hw * 0.5, H, 1.0], [0.4, 0.2, 0.3]);
+    lamp(k, L.red, [hw * 0.5, H + 0.12, 1.0], [0.1, 0.1, 0.1], k.failing());
+  });
   k.put('metal', C.gunmetal, cylGeo(10), [0, deck - 0.4, -hl * 0.6], [0.2 * SQ, 1.8, 0.2], [Math.PI / 2, 0, 0]);
   for (const s of [-1, 1]) lamp(k, LX.white, [s * hw * 0.6, deck - 0.22, -hl * 0.5], [0.3, 0.06, 0.3], k.failing());
   warnPanel(k, -hw * 0.9, hw * 0.9, deck + 0.25, hl * 0.56, 0.36);
@@ -560,16 +582,19 @@ export function superTank(k: Kit, box: MachineBox, b: number, rng: Rng): Machine
   k.side('paint', paint, [[-hl, 1.2], [-hl * 0.8, H * 0.52], [hl * 0.9, H * 0.55], [hl, H * 0.4], [hl, 1.0], [-hl * 0.9, 1.0]], hw * 1.5, cx);
   for (const s of [-1, 1]) k.box('paint', dim(paint, 0.8), [cx + s * hw * 0.8, H * 0.38, 0], [0.12, 0.7, hl * 1.7]);
   // The turret, set back, its gun reaching beyond the bow.
-  k.frame([cx, H * 0.55, hl * 0.3], [0, b === 1 ? 0.3 : 0, 0], 1, () => {
+  // (Idle motion: the turret traverses and the gun lifts, unless it burns.)
+  idle(k, b !== 2, 'traverse', [cx, H * 0.55, hl * 0.3], null, () => k.frame([cx, H * 0.55, hl * 0.3], [0, b === 1 ? 0.3 : 0, 0], 1, () => {
     k.side('paint', dim(paint, 0.9), [[-2.2, 0], [-1.6, 1.1], [2.0, 1.1], [2.4, 0]], hw * 1.0);
     k.tint = 0;
-    k.put('metal', C.gunmetal, cylGeo(12), [0, 0.6, -2.2 - hl * 0.55], [0.36 * SQ, hl * 1.1, 0.36], [Math.PI / 2 - 0.04, 0, 0]);
-    k.put('metal', C.dark, cylGeo(12), [0, 0.6 + 0.04 * hl * 0.55, -2.2 - hl * 1.1], [0.5 * SQ, 0.8, 0.5], [Math.PI / 2 - 0.04, 0, 0]);
+    idle(k, b !== 2, 'lift', [0, 0.6, -2.2], [1, 0, 0], () => {
+      k.put('metal', C.gunmetal, cylGeo(12), [0, 0.6, -2.2 - hl * 0.55], [0.36 * SQ, hl * 1.1, 0.36], [Math.PI / 2 - 0.04, 0, 0]);
+      k.put('metal', C.dark, cylGeo(12), [0, 0.6 + 0.04 * hl * 0.55, -2.2 - hl * 1.1], [0.5 * SQ, 0.8, 0.5], [Math.PI / 2 - 0.04, 0, 0]);
+    });
     k.box('metal', C.gunmetal, [hw * 0.3, 1.25, 0.8], [0.6, 0.3, 0.6]);
     beacons(k, [0, 1.25, 1.6], hw * 0.8);
     flood(k, [-hw * 0.35, 1.3, -1.0], k.roll(0.4));
     k.tint = 0.6;
-  });
+  }));
   k.tint = 0;
   // Spare track links on the skirts, chevrons and lamps across the back, stencils.
   for (const s of [-1, 1]) for (let i = 0; i < 5; i++) k.box('paint', C.graphite, [cx + s * (hw * 0.8 + 0.08), H * 0.36, -hl * 0.6 + i * 0.6], [0.06, 0.5, 0.5]);
@@ -602,8 +627,11 @@ export function artillery(k: Kit, box: MachineBox, b: number, rng: Rng): Machine
   const base: V3 = [cx, 3.2, hl * 0.0];
   const mid: V3 = [cx, base[1] + Math.sin(elev) * blen * 0.5, base[2] - Math.cos(elev) * blen * 0.5];
   // A cylinder stands along y: turned back by (90 degrees - elevation) about x it points forward (-z) and up.
-  k.put('metal', C.gunmetal, cylGeo(12), mid, [0.34 * SQ, blen, 0.34], [-(Math.PI / 2 - elev), 0, 0]);
-  k.box('metal', C.dark, [cx, base[1] + Math.sin(elev) * blen, base[2] - Math.cos(elev) * blen], [0.6, 0.4, 0.5], [-elev, 0, 0]);
+  // (Idle motion: the barrel works up and down a little.)
+  idle(k, b !== 2, 'lift', base, [1, 0, 0], () => {
+    k.put('metal', C.gunmetal, cylGeo(12), mid, [0.34 * SQ, blen, 0.34], [-(Math.PI / 2 - elev), 0, 0]);
+    k.box('metal', C.dark, [cx, base[1] + Math.sin(elev) * blen, base[2] - Math.cos(elev) * blen], [0.6, 0.4, 0.5], [-elev, 0, 0]);
+  });
   // The spade at the back, dug in; shell crates; lamps, chevrons, beacons.
   k.beam('metal', C.gunmetal, [cx, 1.2, hl * 0.8], [cx, 0.05, hl * 1.0], 0.12, hw * 1.6);
   for (let i = 0; i < 4; i++) k.box('paint', C.olive, [cx + hw * 0.55 - (i % 2) * 0.6, 2.25 + Math.floor(i / 2) * 0.3, -hl * 0.4], [0.5, 0.28, 0.8]);
@@ -637,12 +665,15 @@ export function warMech(k: Kit, H: number, b: number, rng: Rng, stride = 0.5, cx
     const foot: V3 = [x, 0.3 * s0, z - 0.4 * s0];
     const knee: V3 = [x + s * 0.2 * s0, hip * 0.5, z - 1.4 * s0];
     const hp: V3 = [cx + s * 1.0 * s0, hip, 0];
-    k.beam('paint', paint, hp, knee, 0.9 * s0, 1.1 * s0);
-    k.beam('paint', dim(paint, 0.8), knee, foot, 0.8 * s0, 1.0 * s0);
-    k.cyl('metal', C.gunmetal, knee, 0.6 * s0, 1.1 * s0, 'x', 12);
-    k.side('paint', C.dark, [[z - 1.8 * s0, 0], [z - 1.4 * s0, 0.6 * s0], [z + 0.8 * s0, 0.6 * s0], [z + 1.2 * s0, 0]], 1.3 * s0, x);
-    k.beam('metal', C.chrome, [hp[0] + s * 0.5 * s0, hip - 0.6 * s0, 0.3 * s0], [knee[0] + s * 0.5 * s0, knee[1] + 0.4 * s0, knee[2] + 0.4 * s0], 0.18 * s0);
-    k.box('glow', LX.reflect, [knee[0] + s * 0.56 * s0, knee[1], knee[2]], [0.01, 0.6 * s0, 0.6 * s0]);
+    // (Idle motion: its legs shift its weight, one then the other.)
+    idle(k, b !== 2, 'stride', hp, [1, 0, 0], () => {
+      k.beam('paint', paint, hp, knee, 0.9 * s0, 1.1 * s0);
+      k.beam('paint', dim(paint, 0.8), knee, foot, 0.8 * s0, 1.0 * s0);
+      k.cyl('metal', C.gunmetal, knee, 0.6 * s0, 1.1 * s0, 'x', 12);
+      k.side('paint', C.dark, [[z - 1.8 * s0, 0], [z - 1.4 * s0, 0.6 * s0], [z + 0.8 * s0, 0.6 * s0], [z + 1.2 * s0, 0]], 1.3 * s0, x);
+      k.beam('metal', C.chrome, [hp[0] + s * 0.5 * s0, hip - 0.6 * s0, 0.3 * s0], [knee[0] + s * 0.5 * s0, knee[1] + 0.4 * s0, knee[2] + 0.4 * s0], 0.18 * s0);
+      k.box('glow', LX.reflect, [knee[0] + s * 0.56 * s0, knee[1], knee[2]], [0.01, 0.6 * s0, 0.6 * s0]);
+    }, s > 0 ? 0.5 : 0);
   }
   // The pelvis and a hunched torso, leaning forward. From the pelvis to the road between the legs hangs its
   // armoured apron, over a heap of the rubble it stands in, so there is no way between its legs.
@@ -650,7 +681,8 @@ export function warMech(k: Kit, H: number, b: number, rng: Rng, stride = 0.5, cx
   k.box('paint', dim(paint, 0.7), [cx, hip * 0.5, 0.75 * s0], [(2.0 * s0 + stride * 2) * 1.05, hip, 0.35 * s0]);
   k.box('glow', LX.reflect, [cx, hip * 0.25, 0.93 * s0 + 0.01], [(2.0 * s0 + stride * 2) * 0.8, 0.07, 0.01]);
   k.side('paint', C.concrete, [[-1.6 * s0, 0], [-0.9 * s0, 0.9 * s0], [0.4 * s0, 1.1 * s0], [1.4 * s0, 0]], (2.0 * s0 + stride * 2) * 1.1, cx);
-  k.frame([cx, hip + 0.6 * s0, 0], [-0.25, 0, 0], 1, () => {
+  // (Idle motion: the torso twists on its pelvis, unless it burns.)
+  idle(k, b !== 2, 'twist', [cx, hip + 0.6 * s0, 0], null, () => k.frame([cx, hip + 0.6 * s0, 0], [-0.25, 0, 0], 1, () => {
     k.side('paint', paint, [[1.3 * s0, 0], [1.6 * s0, 2.2 * s0], [1.1 * s0, 4.2 * s0], [-1.4 * s0, 4.4 * s0], [-1.8 * s0, 2.4 * s0], [-1.2 * s0, 0]], 3.4 * s0, 0);
     k.side('paint', dim(paint, 0.7), [[1.0 * s0, 3.6 * s0], [0.8 * s0, 4.5 * s0], [-1.2 * s0, 4.6 * s0], [-1.3 * s0, 3.6 * s0]], 2.4 * s0, 0);
     k.tint = 0;
@@ -678,7 +710,7 @@ export function warMech(k: Kit, H: number, b: number, rng: Rng, stride = 0.5, cx
         for (const dz of [-1, 1]) k.beam('metal', C.steel, [el[0], el[1] - 1.0 * s0, el[2] - 0.6 * s0], [el[0] + 0.2 * s0, el[1] - 1.9 * s0, el[2] - 0.6 * s0 + dz * 0.5 * s0], 0.18 * s0, 0.25 * s0);
       }
     }
-  });
+  }));
   k.tint = 0;
   beacons(k, [cx, hip + 0.85 * s0, 0.82 * s0], 2.0 * s0, 0.24);
   k.trim = 1;
