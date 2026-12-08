@@ -21,7 +21,8 @@ export interface MusicOptions {
   settings?: MusicSettings;
 }
 import { preparedTakes, Sfx } from './sfx';
-import { Whisper, whisperSaved, type WhisperStatus } from './whisper';
+import { BUFFER, bufferHint, learnBuffer, learntBuffer, nextBuffer } from './buffer';
+import { DEFAULT_VOICE, Whisper, whisperSaved, type WhisperStatus } from './whisper';
 
 export class GameAudio {
   private ctx: AudioContext | null = null;
@@ -30,6 +31,8 @@ export class GameAudio {
   private musicBus: GainNode | null = null;
   /** the ending's riser (setEnding): a rising chord over swelling air, made when the ending starts */
   private riser: { gain: GainNode; oscs: OscillatorNode[]; noise: AudioBufferSourceNode; filter: BiquadFilterNode } | null = null;
+  /** the master limiter, the last node before the speakers (masterLimiter) */
+  private limiter: AudioNode | null = null;
   private music: Music | null = null;
   private sfx: Sfx | null = null;
   /** the whisper (src/audio/whisper.ts): made with the sound, told what the game is doing every frame */
@@ -113,10 +116,27 @@ export class GameAudio {
       if (!this.ctx) {
         const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
         if (!Ctor) return;
-        this.ctx = new Ctor();
+        // A 60 ms output buffer, not Chrome's 10 ms (src/audio/buffer.ts: Ed's crackle, the fix from Witch).
+        let query: string | null = null;
+        try {
+          query = new URLSearchParams(location.search).get('latency');
+        } catch {
+          /* no address */
+        }
+        try {
+          this.ctx = new Ctor({ latencyHint: bufferHint(BUFFER, query, learntBuffer()) });
+        } catch {
+          this.ctx = new Ctor(); // (an old browser that takes no options)
+        }
         this.master = this.ctx.createGain();
         this.master.gain.value = this.muted ? 0 : 1;
-        this.master.connect(this.ctx.destination);
+        // A gentle limiter on everything (Ed, 2026-12-08: "the audio is crackling"): the smashes alone peaked at
+        // +2.6 dBFS straight into the speakers, and the music, the effects and the voice summed past full scale.
+        const limiter = masterLimiter(this.ctx);
+        this.limiter = limiter.output;
+        this.master.connect(limiter.input);
+        limiter.output.connect(this.ctx.destination);
+        // (the music through its own level, which the ending fades)
         this.musicBus = this.ctx.createGain();
         this.musicBus.connect(this.master);
         this.music = new Music(this.ctx, this.musicBus);
@@ -237,6 +257,8 @@ export class GameAudio {
     w.setHyperspace(want.hyper);
     w.setPhoneStrength(this.whisperPhone);
     w.setLevel(this.whisperLevel);
+    w.pitch = this.whisperPitch;
+    w.setDistance(this.whisperDistance);
     if (want.now) {
       // ?whisper=now: the first line straight away, then short gaps, to hear the reading quickly.
       w.firstGap = 1;
@@ -262,17 +284,31 @@ export class GameAudio {
   }
 
   /** The whisper's phone-line filter, 0 (clean) to 1 (full, the default): the debug panel's slider. */
-  whisperPhone = 1;
+  whisperPhone = DEFAULT_VOICE.phone;
   setWhisperPhone(s: number): void {
     this.whisperPhone = s;
     this.whisper?.setPhoneStrength(s);
   }
 
-  /** The whisper's level in the mix (the debug panel's slider; low under the music, Ed 2026-12-08). */
-  whisperLevel = 0.5;
+  /** The whisper's level in the mix (the debug panel's slider; low under the music, Ed 2026-12-08; 0.35 since Ed's "lower it in the mix", the same day). */
+  whisperLevel = DEFAULT_VOICE.level;
   setWhisperLevel(level: number): void {
     this.whisperLevel = level;
     this.whisper?.setLevel(level);
+  }
+
+  /** How far away the whisper sounds, 0 to 1 (Ed, 2026-12-08; the debug panel's slider, ?whisperdistance=). */
+  whisperDistance = DEFAULT_VOICE.distance;
+  setWhisperDistance(k: number): void {
+    this.whisperDistance = k;
+    this.whisper?.setDistance(k);
+  }
+
+  /** The whisper's pitch, cents up (Ed, 2026-12-08: higher; the debug panel's slider, ?whisperpitch=). */
+  whisperPitch = DEFAULT_VOICE.pitch;
+  setWhisperPitch(cents: number): void {
+    this.whisperPitch = cents;
+    if (this.whisper) this.whisper.pitch = cents;
   }
 
   /** The pause screen's switch. */
@@ -301,6 +337,12 @@ export class GameAudio {
   /** The whisper's state, for checks; null before sound has started. */
   whisperStatus(): WhisperStatus | null {
     return this.whisper?.status() ?? null;
+  }
+
+  /** For the audio check (?audiocheck, src/audio/audioCheck.ts): the context and the nodes it measures, or null before sound. */
+  debugTaps(): { ctx: AudioContext; out: AudioNode; music: AudioNode | null; sfx: AudioNode | null; voice: AudioNode | null } | null {
+    if (!this.ctx || !this.limiter) return null;
+    return { ctx: this.ctx, out: this.limiter, music: this.music?.out ?? null, sfx: this.sfx?.out ?? null, voice: this.whisper?.voiceOut ?? null };
   }
 
   /** For checks: the whisper itself (hurry, jumpTo). */
@@ -395,7 +437,28 @@ export class GameAudio {
   /** the new 2's engine is already winding up (from its approach to its landing) */
   private revving = false;
 
+  /** the under-run watch (src/audio/buffer.ts): when it last looked, and whether this load has asked for more already */
+  private underrunCheckAt = 0;
+  private bufferBumped = false;
+  /** under-runs the browser has counted since sound started, or null where it doesn't say (Chrome's playbackStats) */
+  underruns: number | null = null;
+
+  private watchUnderruns(): void {
+    const ctx = this.ctx as (AudioContext & { playbackStats?: { underrunEvents?: number } }) | null;
+    if (!ctx || this.bufferBumped || ctx.currentTime - this.underrunCheckAt < 1) return;
+    this.underrunCheckAt = ctx.currentTime;
+    const n = ctx.playbackStats?.underrunEvents;
+    if (typeof n !== 'number') return;
+    this.underruns = n;
+    const next = nextBuffer(n, ctx.baseLatency ?? 0, learntBuffer());
+    if (next !== null) {
+      learnBuffer(next);
+      this.bufferBumped = true;
+    }
+  }
+
   update(state: SimState, t: Tuning): void {
+    this.watchUnderruns();
     // After a wipeout: you hear the new 2 coming, its engine winding up as it rides in, peaking as it
     // takes off over the wreck, settling as it lands.
     if (state.alive) this.revving = false;
@@ -435,6 +498,25 @@ export class GameAudio {
     if (!this.music || !this.ctx) return null;
     return { bpm: this.music.bpm, gear: this.music.gear, ...this.music.readCost(performance.now() / 1000), sfxTakes: preparedTakes() };
   }
+}
+
+/**
+ * The master limiter: everything passes through it on its way to the speakers. A fast compressor just under
+ * full scale, so ordinary play is untouched and only the summed peaks (a smash over a loud bar) are held down.
+ * A trim in front of it pays back the make-up gain the browser's compressor adds (about +1 dB at these settings),
+ * so the mix is as loud as before.
+ */
+export function masterLimiter(ctx: BaseAudioContext): { input: AudioNode; output: AudioNode } {
+  const trim = ctx.createGain();
+  trim.gain.value = 0.89;
+  const c = ctx.createDynamicsCompressor();
+  c.threshold.value = -3;
+  c.knee.value = 2;
+  c.ratio.value = 20;
+  c.attack.value = 0.001;
+  c.release.value = 0.12;
+  trim.connect(c);
+  return { input: trim, output: c };
 }
 
 /**
