@@ -16,6 +16,7 @@
 
 import { DnbGear } from './dnb';
 import { HyperGear } from './hyper';
+import { MusicAhead } from './ahead';
 import { Lookahead } from './scheduler';
 import { A, Am, B, type Chord, hz, type Section, SCALE } from './harmony';
 import {
@@ -87,31 +88,75 @@ const BASS_RHYTHM: BassNote[] = [[0, 6, 0], [6, 2, 0], [8, 5, 0], [14, 2, 0]];
 /** A bass note: [step, length in steps, semitones above the chord's root]. */
 export type BassNote = [number, number, number];
 
+/** Where a bar drawn ahead sends its sound (src/audio/ahead.ts): the dry mix, and the reverb's send. */
+export interface Stems {
+  dry: AudioNode;
+  wet: AudioNode;
+}
+
+/** Where the song is (Music.snapshot), to lay a bar drawn ahead again. */
+export interface MusicSnapshot {
+  clock: { time: number; bpm: number; index: number };
+  bar: number;
+  gear: Gear;
+  phase: Music['phase'];
+  jumpNext: boolean;
+  impactNext: boolean;
+  synthBar: number;
+  dnbBar: number;
+  hyperPhase: Music['hyperPhase'];
+  hyperBar: number;
+  drumBar: number;
+  hyperDrumsNow: boolean;
+  hook: Hook | null;
+  seed: number;
+}
+
+/** What the bars to come hang on from outside (Music.inputs). */
+export interface MusicInputs {
+  synthBpm: number;
+  dnbBpm: number;
+  fast: boolean;
+  energy: number;
+  hyper: boolean;
+  settings: MusicSettings;
+  flags: string;
+}
+
+/** The fields that make up a graph (Music.build), swapped out while a bar is laid into an offline one. */
+const GRAPH_KEYS = [
+  'ctx', 'pumped', 'tone', 'reverb', 'delay', 'drive', 'synthBus', 'dnbBus', 'dnbFilter', 'dnbPumped', 'dnbDelay', 'dnb',
+  'hyperDrums', 'hyper', 'groundBus', 'groundFilter', 'hyperBus', 'hyperFilter', 'hyperPumped', 'hyperDelay', 'dnbDrive',
+  'drives', 'driveMadeFor', 'bassLevels', 'dnbTrim',
+] as const;
+
 export class Music {
-  readonly out: GainNode;
-  private pumped: GainNode;
-  private tone: BiquadFilterNode;
-  private reverb: ConvolverNode;
-  private delay: DelayNode;
-  private noise: AudioBuffer;
+  /** the music's output, after its tone filter and limiter (always the live graph's) */
+  out!: GainNode;
+  private pumped!: GainNode;
+  private tone!: BiquadFilterNode;
+  /** the reverb's input: the convolver live, or the reverb stem when a bar is drawn ahead */
+  private reverb!: AudioNode;
+  private delay!: DelayNode;
+  private noise!: AudioBuffer;
   /** overdrive for the bass: this is where the growl comes from */
-  private drive: WaveShaperNode;
+  private drive!: WaveShaperNode;
   private timer: ReturnType<typeof setInterval> | null = null;
   private energy = 0.5;
 
   /** each gear's own bus, faded between them at a change */
-  private synthBus: GainNode;
-  private dnbBus: GainNode;
+  private synthBus!: GainNode;
+  private dnbBus!: GainNode;
   /** closes on the way out of the drum & bass gear */
-  private dnbFilter: BiquadFilterNode;
-  private dnbPumped: GainNode;
-  private dnbDelay: DelayNode;
-  private dnb: DnbGear;
+  private dnbFilter!: BiquadFilterNode;
+  private dnbPumped!: GainNode;
+  private dnbDelay!: DelayNode;
+  private dnb!: DnbGear;
   /**
    * Hyperspace's kit: Liquid's drums, played bigger, broken and funkier over a steady sub-kick
    * (Ed, 2026-12-08), into hyperspace's bus
    */
-  private hyperDrums: DnbGear;
+  private hyperDrums!: DnbGear;
   /** whether hyperspace plays Liquid's drums this bar, and the bar of their pattern (carried on from the city's) */
   private hyperDrumsNow = true;
   private drumBar = 0;
@@ -120,18 +165,18 @@ export class Music {
    * (setHyperspace). The ground (the synthwave and drum & bass gears) and hyperspace each have a bus with
    * a low-pass that closes as it fades out; going in or out takes two bars, at the same tempo.
    */
-  private hyper: HyperGear;
-  private groundBus: GainNode;
-  private groundFilter: BiquadFilterNode;
-  private hyperBus: GainNode;
-  private hyperFilter: BiquadFilterNode;
-  private hyperPumped: GainNode;
-  private hyperDelay: DelayNode;
+  private hyper!: HyperGear;
+  private groundBus!: GainNode;
+  private groundFilter!: BiquadFilterNode;
+  private hyperBus!: GainNode;
+  private hyperFilter!: BiquadFilterNode;
+  private hyperPumped!: GainNode;
+  private hyperDelay!: DelayNode;
   private hyperWanted = false;
   /** off; in1 (the lift), in2 (arrived, the ground fading); on; out1 (the riser), out2 (back, hyperspace fading) */
   private hyperPhase: 'off' | 'in1' | 'in2' | 'on' | 'out1' | 'out2' = 'off';
   private hyperBar = 0;
-  private dnbDrive: WaveShaperNode;
+  private dnbDrive!: WaveShaperNode;
   /** the bass's overdrives, one for each gear, and the growl their curve was made for */
   private drives: WaveShaperNode[] = [];
   private driveMadeFor = 5;
@@ -142,7 +187,7 @@ export class Music {
     return this.settings.mix;
   }
   /** each style's level, so every style sits at the synthwave's loudness */
-  private dnbTrim: GainNode;
+  private dnbTrim!: GainNode;
 
   /** tempo, gear and switch settings (src/audio/tempo.ts) */
   settings: MusicSettings = defaultMusicSettings();
@@ -165,24 +210,45 @@ export class Music {
   /** main-thread cost: milliseconds spent scheduling, and sources made, since the last reading */
   private cost = { ms: 0, sources: 0, since: 0 };
 
-  constructor(private ctx: BaseAudioContext, destination: AudioNode) {
-    // Everything goes through one low-pass "tone" filter (closed down after a
-    // wipeout, so the music sounds as if heard through a wall), then a limiter.
-    const limiter = ctx.createDynamicsCompressor();
-    limiter.threshold.value = -10;
-    limiter.knee.value = 6;
-    limiter.ratio.value = 8;
-    limiter.attack.value = 0.003;
-    limiter.release.value = 0.2;
-    this.out = ctx.createGain();
-    this.out.gain.value = 0.62;
+  constructor(
+    private ctx: BaseAudioContext,
+    destination: AudioNode,
+  ) {
+    this.build(ctx, destination, null);
+  }
+
+  /**
+   * Make the graph the bars are laid into: live (the tone filter, limiter and output, to `destination`), or, with
+   * `stems`, a bar's own on an OfflineAudioContext (src/audio/ahead.ts), the tone filter open into the dry stem and the
+   * reverb's input the reverb stem, both played later through the live graph's tone filter, reverb and limiter.
+   * Only the graph: the song, the gear, the bar counts and the tempo are the Music's and carry on across graphs.
+   */
+  private build(ctx: BaseAudioContext, destination: AudioNode, stems: Stems | null): void {
+    this.drives = [];
+    this.bassLevels = [];
+    this.driveMadeFor = 5;
     this.tone = ctx.createBiquadFilter();
     this.tone.type = 'lowpass';
-    this.tone.frequency.value = 18000;
-    this.tone.Q.value = 0.4;
-    this.tone.connect(limiter);
-    limiter.connect(this.out);
-    this.out.connect(destination);
+    if (stems) {
+      this.tone.frequency.value = ctx.sampleRate / 2;
+      this.tone.connect(stems.dry);
+    } else {
+      // Everything goes through one low-pass "tone" filter (closed down after a
+      // wipeout, so the music sounds as if heard through a wall), then a limiter.
+      const limiter = ctx.createDynamicsCompressor();
+      limiter.threshold.value = -10;
+      limiter.knee.value = 6;
+      limiter.ratio.value = 8;
+      limiter.attack.value = 0.003;
+      limiter.release.value = 0.2;
+      this.out = ctx.createGain();
+      this.out.gain.value = 0.62;
+      this.tone.frequency.value = 18000;
+      this.tone.Q.value = 0.4;
+      this.tone.connect(limiter);
+      limiter.connect(this.out);
+      this.out.connect(destination);
+    }
 
     // Each gear's bus. The synthwave's is full on and the drum & bass's silent until the gear changes.
     this.synthBus = ctx.createGain();
@@ -221,19 +287,23 @@ export class Music {
     this.dnbPumped = ctx.createGain();
     this.dnbPumped.connect(this.dnbBus);
 
-    // Reverb from a burst of fading noise.
-    const len = Math.floor(ctx.sampleRate * 2.4);
-    const impulse = ctx.createBuffer(2, len, ctx.sampleRate);
-    for (let ch = 0; ch < 2; ch++) {
-      const data = impulse.getChannelData(ch);
-      for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6);
+    // Reverb from a burst of fading noise (live only: a bar drawn ahead sends to the live one through its stem).
+    if (stems) this.reverb = stems.wet;
+    else {
+      const len = Math.floor(ctx.sampleRate * 2.4);
+      const impulse = ctx.createBuffer(2, len, ctx.sampleRate);
+      for (let ch = 0; ch < 2; ch++) {
+        const data = impulse.getChannelData(ch);
+        for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6);
+      }
+      const reverb = ctx.createConvolver();
+      reverb.buffer = impulse;
+      const wet = ctx.createGain();
+      wet.gain.value = 0.32;
+      reverb.connect(wet);
+      wet.connect(this.tone);
+      this.reverb = reverb;
     }
-    this.reverb = ctx.createConvolver();
-    this.reverb.buffer = impulse;
-    const wet = ctx.createGain();
-    wet.gain.value = 0.32;
-    this.reverb.connect(wet);
-    wet.connect(this.tone);
 
     // Dotted-eighth echo for the arpeggio and lead, one for each gear.
     const echo = (to: AudioNode) => {
@@ -284,10 +354,12 @@ export class Music {
     this.dnbDrive = overdrive(this.dnbPumped);
     const hyperDrive = overdrive(this.hyperPumped);
 
-    // One second of white noise, reused for snares and hats.
-    this.noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
-    const n = this.noise.getChannelData(0);
-    for (let i = 0; i < n.length; i++) n[i] = Math.random() * 2 - 1;
+    // One second of white noise, reused for snares and hats (made once: a buffer plays on any context).
+    if (!this.noise || this.noise.sampleRate !== ctx.sampleRate) {
+      this.noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+      const n = this.noise.getChannelData(0);
+      for (let i = 0; i < n.length; i++) n[i] = Math.random() * 2 - 1;
+    }
 
     this.dnb = new DnbGear({
       ctx,
@@ -347,10 +419,22 @@ export class Music {
    */
   readonly lookahead = new Lookahead();
 
-  /** Begin playing, in real time. */
-  start(): void {
+  /**
+   * The bars drawn ahead (src/audio/ahead.ts: rendered off the main thread and queued on the audio clock), or null
+   * when the music is played live (the default everywhere but the game; ?ahead=0 in the game).
+   */
+  ahead: MusicAhead | null = null;
+
+  /**
+   * Begin playing, in real time. `drawAhead`: each bar rendered on an OfflineAudioContext and queued (src/audio/ahead.ts)
+   * rather than played by oscillators on the audio thread; live where the browser has no OfflineAudioContext.
+   */
+  start(drawAhead = false): void {
     if (this.timer !== null) return;
-    this.begin(this.ctx.currentTime + 0.08);
+    const live = this.ctx as AudioContext;
+    if (drawAhead && typeof OfflineAudioContext !== 'undefined' && !this.ahead) this.ahead = new MusicAhead(this, live, this.tone, this.reverb);
+    // (drawn ahead, the first bar needs a moment to render)
+    this.begin(this.ctx.currentTime + (this.ahead ? 0.3 : 0.08));
     this.timer = setInterval(() => this.pump(), 60);
     this.pump();
   }
@@ -363,6 +447,12 @@ export class Music {
     const ahead = this.lookahead.tick(performance.now() / 1000);
     const now = ctx.currentTime;
     if (!this.clock) this.begin(now + 0.08);
+    if (this.ahead) {
+      const t0 = performance.now();
+      this.ahead.pump(now, ahead);
+      this.cost.ms += performance.now() - t0;
+      return;
+    }
     const { shift, resync } = this.lookahead.lateness(this.clock!.nextStart, now);
     if (shift > 0) {
       this.clock!.shift(shift);
@@ -374,6 +464,111 @@ export class Music {
   stop(): void {
     if (this.timer !== null) clearInterval(this.timer);
     this.timer = null;
+    this.ahead?.stopAll();
+  }
+
+  // --- Drawing bars ahead (src/audio/ahead.ts) ----------------------------------------------------
+
+  /** Where a bar drawn ahead plays: the live graph's tone filter (dry) and reverb (wet). */
+  get stemInputs(): Stems {
+    return { dry: this.tone, wet: this.reverb };
+  }
+
+  /** When the next bar to be laid starts (s, the audio clock). */
+  get nextStart(): number {
+    return this.clock?.nextStart ?? 0;
+  }
+
+  /** Move the next bar on (a bar that could not be drawn in time, held: src/audio/scheduler.ts). */
+  shiftNext(dt: number, resync: boolean): void {
+    this.clock?.shift(dt);
+    if (resync) this.jumpNext = true;
+  }
+
+  /** The longest the next bar can be (s): four beats at the slowest tempo it can glide from or to. */
+  maxNextBar(): number {
+    const slowest = Math.min(this.clock?.bpm ?? BASE_BPM, this.targetFor('synth'), this.targetFor('dnb'));
+    return (4 * 60) / Math.max(20, slowest * 0.95);
+  }
+
+  /** The length of a bar at the tempo now (s). */
+  barLength(): number {
+    return (4 * 60) / (this.clock?.bpm ?? BASE_BPM);
+  }
+
+  /**
+   * Lay the next bar into `oc`, an OfflineAudioContext whose time 0 is the bar's downbeat on the live clock, its sound
+   * into `stems`. Everything about the song carries on as if it were laid live; the bar is remembered on the live clock.
+   */
+  layBarInto(oc: BaseAudioContext, stems: Stems): BarPlan {
+    const self = this as unknown as Record<string, unknown>;
+    const saved = GRAPH_KEYS.map((k) => self[k]);
+    const at = this.clock!.nextStart;
+    try {
+      this.ctx = oc;
+      this.build(oc, oc.destination, stems);
+      this.clock!.shift(-at);
+      this.scheduleBar();
+    } finally {
+      this.clock!.shift(at);
+      GRAPH_KEYS.forEach((k, i) => (self[k] = saved[i]));
+    }
+    const plan = this.plan;
+    for (let b = 0; b < 4; b++) plan.beats[b] += at;
+    plan.end += at;
+    return plan;
+  }
+
+  /** Where the song is, before a bar is laid (to lay it again if what it hangs on changes before it is heard). */
+  snapshot(): MusicSnapshot {
+    return {
+      clock: this.clock!.save(),
+      bar: this.bar,
+      gear: this.gear,
+      phase: { ...this.phase },
+      jumpNext: this.jumpNext,
+      impactNext: this.impactNext,
+      synthBar: this.synthBar,
+      dnbBar: this.dnbBar,
+      hyperPhase: this.hyperPhase,
+      hyperBar: this.hyperBar,
+      drumBar: this.drumBar,
+      hyperDrumsNow: this.hyperDrumsNow,
+      hook: this.hook,
+      seed: this.seed,
+    };
+  }
+
+  /** Back to a snapshot: the bars laid from it forgotten. */
+  restore(s: MusicSnapshot): void {
+    this.clock!.restore(s.clock);
+    this.bar = s.bar;
+    this.gear = s.gear;
+    this.phase = { ...s.phase };
+    this.jumpNext = s.jumpNext;
+    this.impactNext = s.impactNext;
+    this.synthBar = s.synthBar;
+    this.dnbBar = s.dnbBar;
+    this.hyperPhase = s.hyperPhase;
+    this.hyperBar = s.hyperBar;
+    this.drumBar = s.drumBar;
+    this.hyperDrumsNow = s.hyperDrumsNow;
+    this.hook = s.hook;
+    this.seed = s.seed;
+    this.laid = this.laid.filter((l) => l.plan.beats[0] < s.clock.time - 1e-6);
+  }
+
+  /** What the bars to come hang on from outside: the speed's tempo in each gear and which side of the switch, the energy, hyperspace and the settings. */
+  inputs(): MusicInputs {
+    return {
+      synthBpm: this.targetFor('synth'),
+      dnbBpm: this.targetFor('dnb'),
+      fast: this.speed >= switchSpeedOf(this.settings),
+      energy: this.energy,
+      hyper: this.hyperWanted,
+      settings: this.settings,
+      flags: `${this.tempoFollowsSpeed}${this.dnbEnabled}`,
+    };
   }
 
   /** Set the clock going from `time` (used directly when rendering offline). */
