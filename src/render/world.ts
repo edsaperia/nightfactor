@@ -23,7 +23,7 @@ import { AWAY_CLEAR, awayDistance, awayGone, awayShare, AWAY_START, IN_FROM, inS
 import { farStubGeometry } from './brokenDeck';
 import { LEVEL_HEIGHT } from './elevation';
 import { Rivers } from './river';
-import { buildDeck, DECK, DeckLook, structureGeometry, type Deck } from './deck';
+import { buildDeck, DeckLook, structureGeometry, type Deck } from './deck';
 import { NO_CROSSINGS, openStops, RIVER, type Crossing } from './rivers';
 import { EDGE_BEHIND, ROAD_BEHIND } from './reach';
 import { itemHash, itemSigned, lampGlow, lampLook, MARKING_GLSL, NEON_GLSL, placeRecycled } from './uneven';
