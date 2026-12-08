@@ -421,7 +421,7 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
   } else if (e.key === 't' || e.key === 'T') {
     // On the pause screen T asks first, as its tutorial button does (Ed, 2026-12-08, question 526).
-    if (paused) hud.askTutorial();
+    if (paused && !hud.sharing) hud.askTutorial();
     else leaveTitle(true);
   }
 });
@@ -482,6 +482,14 @@ function togglePause(): void {
 window.addEventListener('keydown', (e) => {
   // A Space the title card took to start the ride; and nothing while the loading screen covers the game.
   if (e.defaultPrevented || loadingShowing()) return;
+  if (hud.sharing) {
+    // The QR card: Esc closes it (back to the pause screen); nothing else is taken while it is up.
+    if (e.key === 'Escape') {
+      hud.closeQr();
+      e.preventDefault();
+    }
+    return;
+  }
   if (hud.confirming) {
     // The tutorial's confirm: Esc or N is No, Y is Yes; Enter and Space press the button with the focus (No at first).
     if (e.key === 'Escape' || e.key === 'n' || e.key === 'N') {

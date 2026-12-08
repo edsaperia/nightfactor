@@ -23,7 +23,7 @@ describe('the opening hint and the pause screen’s tutorial button (Ed, 2026-12
   });
 
   it('goes through the confirm from T on the pause screen, and Esc closes the confirm rather than resuming', () => {
-    expect(main).toMatch(/if \(paused\) hud\.askTutorial\(\);/);
+    expect(main).toMatch(/if \(paused && !hud\.sharing\) hud\.askTutorial\(\);/);
     const handler = main.slice(main.indexOf('if (hud.confirming) {'));
     expect(handler.indexOf("e.key === 'Escape'")).toBeLessThan(handler.indexOf('togglePause()'));
     expect(handler.slice(0, handler.indexOf('return;'))).toContain('hud.closeConfirm()');
