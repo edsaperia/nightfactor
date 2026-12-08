@@ -28,6 +28,7 @@ import { numberFontLoaded } from './render/font';
 import { loadingShowing, loadReady } from './loading';
 import { PauseScene } from './render/pauseScene';
 import { BUILD, changedSettings, debugLines, snapshotSettings } from './debugLine';
+import { deviceNow } from './deviceInfo';
 import { perf, perfData, perfFrameEnd, perfFrameStart, perfLast, perfSetUp, perfSlow, perfStart, setPerf } from './perf';
 import { decodeReplay, encodeReplay, Recorder, Replayer, startPlay, stateCheck, type Replay } from './replay';
 
@@ -723,7 +724,7 @@ function whereText(): string {
 function debugLinesNow(camera: ReturnType<typeof view.cameraReport> | undefined, near: string): string {
   return debugLines(state, {
     mode, tutorialStage: tutorial?.stage ?? null, camera, follow: cinematic.follow, quality: look.quality,
-    pixelRatio: view.renderer.getPixelRatio(), gpu: gpu(), ...frames.read(), crossings: view.riverCrossings,
+    pixelRatio: view.renderer.getPixelRatio(), gpu: gpu(), device: deviceNow(), ...frames.read(), crossings: view.riverCrossings,
     changed: [
       ...changedSettings('look', defaults.look, look, ['quality', 'palette']),
       ...changedSettings('cinematic', defaults.cinematic, cinematic),

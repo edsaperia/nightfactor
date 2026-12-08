@@ -12,7 +12,8 @@
  * - the nearest things ahead: distance, lane, prime, size class and the drawn kind: so a glitch on an
  *   obstacle can be named;
  * - the camera: follow, moods and big moves, angle of view: camera bugs are the next most common;
- * - the machine: quality step, pixel ratio, screen size, graphics chip, frame rate and the worst frame of
+ * - the machine: quality step, pixel ratio, screen size, graphics chip, browser, system and kind of device
+ *   (touch or mouse), frame rate and the worst frame of
  *   the last few seconds: so a slow or broken phone can be told from a bug in the game;
  * - the palette and mode, and any slider or setting changed from its default (look, cinematic, tuning);
  * - the replay code, its length and whether it can recreate the run, or why not.
@@ -36,6 +37,8 @@ export interface DebugContext {
   quality: number;
   pixelRatio: number;
   gpu: string;
+  /** the browser, system and kind of device (src/deviceInfo.ts) */
+  device?: string;
   /** frames a second over the last few seconds, and the longest frame in that time (ms) */
   fps: number;
   worstMs: number;
@@ -78,7 +81,7 @@ export function debugLines(s: SimState, c: DebugContext): string[] {
     [
       `camera follow ${f2(c.follow)}`, moods.length ? `mood ${moods.join(' ')}` : 'mood none', ...(moves.length ? [`moves ${moves.join(' ')}`] : []),
       cam ? `fov ${cam.fov.toFixed(1)}` : '',
-      `quality ${c.quality}`, `px ${f2(c.pixelRatio)}`, `${innerWidth}×${innerHeight}`, c.gpu,
+      `quality ${c.quality}`, `px ${f2(c.pixelRatio)}`, `${innerWidth}×${innerHeight}`, c.gpu, c.device ?? '',
       `${c.fps.toFixed(0)} fps, worst ${c.worstMs.toFixed(0)} ms`,
     ].filter(Boolean).join(' · '),
   );
