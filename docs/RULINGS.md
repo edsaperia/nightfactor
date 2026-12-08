@@ -102,5 +102,5 @@ Ed's name for it (Ed, 2026-12-07, questions 449 to 456; mock-ups in draft PR #11
 - **Primes keep distinct colours**, from a sophisticated scheme rather than a rainbow (the colour pass, after the skyline).
 - **Palette drift** (#30): the palette blends slowly into the next during the run and never jumps (Ed, 2026-12-06: no palette jump, not even at a wipeout); the first game is always Ink and vermilion; the drift uses only the 11 readable pairs; a step is 180 s, a third holding and the rest blending.
 - **Skies** (Ed, 2026-12-06, PR #59): each palette its own sky as listed in the glossary, Steel to ember the storm and Sodium and jade the crescent.
-- **Jacket number:** follows the back's taper only halfway (Ed, 2026-12-06).
+- **Jacket number:** follows the back's taper only halfway (Ed, 2026-12-06). **Long numbers tiled** (Ed, 2026-12-08, question 514, and in the builder's session): 4 digits 2×2, 5 to 9 digits 3×3 (the last row centred), and from 10 digits overloaded: nine digits at a time in 3×3 pages, blinking and glitching as it steps through ("Higher than 3x3 should be a kind of blinking, glitchy effect, like the numbers are overloaded"; "Glitch while stepping through"), on every rider, enemy, pause-screen rider and figure of light.
 - **No depth-of-field blur** in the distance (Ed, 2026-12-06).
