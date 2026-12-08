@@ -198,7 +198,32 @@ describe('no two flat surfaces at road level fight (z-fighting)', () => {
     }
   });
 
-  for (const seed of [7, 21, 93347]) {
+  const SEEDS = [7, 21, 93347, 3, 42, 5258, 77578, 101, 202];
+
+  it('the long runs pass roads coming in to merge up on level 2, on both sides of yours (Ed, seed 5258, 2026-12-08)', () => {
+    const seen = new Set<string>();
+    for (const seed of SEEDS) {
+      const t = { ...tuning, startScore: 2 };
+      const s = createState(seed, t);
+      s.nextRowD = Infinity;
+      let wobble = 0;
+      while (s.dist < 12000) {
+        const intents: Intent[] = [];
+        if (++wobble % 170 === 0) intents.push({ type: 'lane', dir: wobble % 340 ? 1 : -1 });
+        step(s, intents, t);
+        let seg = s.road[0];
+        for (const r of s.road) if (r.d <= s.dist) seg = r;
+        for (const a of s.aux) {
+          if (a.kind !== 'join' || a.level !== seg.level || a.d < s.dist || a.d - s.dist > 400) continue;
+          seen.add(`level ${a.level} ${a.right < seg.left ? 'left' : a.left > seg.right ? 'right' : 'across'}`);
+        }
+      }
+    }
+    expect(seen).toContain('level 2 left');
+    expect(seen).toContain('level 2 right');
+  });
+
+  for (const seed of SEEDS) {
     it(`on the roads of a long run (seed ${seed}): forks, ramps, levels, merges`, () => {
       const fights = sweep(seed, 12000);
       expect(fights.map((f) => `${f.a} ✕ ${f.b} from ${f.from.toFixed(0)} to ${f.to.toFixed(0)} m`)).toEqual([]);
