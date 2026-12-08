@@ -83,7 +83,7 @@ const SCENES = [
     // The ripple: waves of light running along the row towards its last ring, ahead of the bikes. Frames 4 apart (1/15 s).
     name: 'ripple', group: '4 · The ripple along a ring row (frames 1/15 s apart)', query: 'hyperspace=near&ramp=often', toRamp: true, score: 1000000007,
     shots: [0, 1, 2, 3, 4, 5].map((k) => [`+${k}/15 s`, (i) => {
-      ripple.f0 ??= i.inHyperspace && i.ring && i.rampAhead < 330 ? i.f : null;
+      ripple.f0 ??= i.inHyperspace && i.ring && i.rampAhead < 160 ? i.f : null;
       return ripple.f0 !== null && i.f >= ripple.f0 + 4 * k;
     }]),
   },

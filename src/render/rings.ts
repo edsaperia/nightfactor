@@ -102,7 +102,7 @@ void main() {
   float wave = ripple(vS, uChase);
   float level = 0.55 + 0.45 * smoothstep(${RUNUP_MAX_LENGTH.toFixed(1)}, 0.0, vS);
   // (far off, brighter: a beacon of the row's light down the road, as the poles' are)
-  float lit = (level + 1.3 * wave + 2.2 * vFlare + 0.5 * vLast) * (1.0 + 1.2 * vFar);
+  float lit = (level + 1.3 * wave + 2.2 * vFlare + 0.5 * vLast) * (1.0 + 0.5 * vFar);
   vec3 col = uColor * (line * 1.8 + halo) * lit;
   col = mix(col, vec3(1.0) * lit * line, clamp(0.35 * wave + 0.6 * vFlare, 0.0, 0.8));
   // a faint disc of light inside the last ring: the +1's gate
