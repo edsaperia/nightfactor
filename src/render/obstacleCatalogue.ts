@@ -12,16 +12,17 @@ import { perfEnd, perfStart } from '../perf';
 import { makeRng, pick, range, type Rng } from '../sim/rng';
 import { CLASS_SHAPE, classForLevel, colossusTier, hugeKind, hugeStackHeight, PILLAR_DECK, type MachineClass, type SizeClass } from '../sim/sizeClasses';
 import { drillRig, launchCrawler, militaryTransporter, radarCrawler, siegeTower } from './hugeVehicles';
+import { aim, tankBody, TANK_PAINTS, type TankSpec, type TankState, type TankStyle } from './tanks';
 import { AMBER, BUILDERS, buildSpire, buildStack, C, Kit, type Model } from './obstacleModels';
 import {
-  apc, armouredCar, arrowBoard, belly, jerseyBlock, trike, barricadeBlock, barricadeSegment, bikeWreck, CAR_PAINTS, collapsedScaffold, COLUMN, cone, drum, fallenGantry, FADED, fire,
+  apc, armouredCar, arrowBoard, CHAR, LX, OLIVE, belly, jerseyBlock, trike, barricadeBlock, barricadeSegment, bikeWreck, CAR_PAINTS, collapsedScaffold, COLUMN, cone, drum, fallenGantry, FADED, fire,
   generator, kiosk, launcher, marketStall, overpassPillar, POLICE, posed, roadSign, scooterPile, skipBin, tank, TAXI, trestle,
-  trolley, truck, tyreStack, vending, skewed, type Barricade, type Body, type Gate, type CarSpec, type Pose,
+  trolley, truck, turned, tyreStack, vending, skewed, type Barricade, type Body, type Gate, type CarSpec, type Pose,
 } from './obstacleKit';
 import { primeIndex } from '../sim/primes';
 import {
   artillery, bridgeLayer, bucketWheel, crawlerCrane, crawlerTransporter, felledTitan, gatehouseCrawler, harvester, haulTruck, hoverTank, landship, missileCarrier, mobileFactory,
-  roadTrain, spiderTank, straddleCrane, superTank, tunnelBorer, walker, warMech, type MachineBuilt,
+  MACHINE, roadTrain, spanOf, spiderTank, straddleCrane, superTank, tunnelBorer, walker, warMech, type MachineBuilt,
 } from './bigMachines';
 import type { Obstacle, ObstacleKind, Wall } from '../sim/sim';
 
@@ -59,6 +60,8 @@ export interface Variant {
    * a big machine drawn as a colossus is 1.6 times its own class's height, 8% taller a decade.
    */
   colossus?: { base: number; grow: number };
+  /** one of the tank family (tanks.ts; Ed, 2026-12-08): shown together on the garage's tanks page */
+  tank?: boolean;
   /** a build's name, for the garage */
   buildName?: (b: number) => string;
   /**
@@ -171,6 +174,174 @@ export function colossusBox(v: Variant, tier: number): Box {
   const own = v.classes[0] === 'colossus' ? 7 : CLASS_SHAPE[v.classes[0] as Exclude<SizeClass, 'huge'>].height * 1.6;
   const { base, grow } = v.colossus ?? { base: own, grow: 0.08 };
   return { ...boxOf('colossus'), H: base * (1 + grow * tier) };
+}
+
+// --- Tanks (tanks.ts; Ed, 2026-12-08: "more kinds of tank ... 1, 2, and 3 lane") --------------------
+
+/** How far a one-lane tank's turret may swing (its gun stays near its lane): the drone's short gun may turn right round. */
+const REACH: Record<TankStyle, number> = { drone: Math.PI, scout: 0.75, battle: 0.75, heavy: 1.4, fortress: Math.PI };
+
+/** A tank's spec for a box: its style and state, its paint and its aim from the build's dice. */
+function tankSpec(k: Kit, rng: Rng, style: TankStyle, state: TankState, len: number, width: number, height: number, reach = Math.PI, over: Partial<TankSpec> = {}): TankSpec {
+  return { style, state, len, width, height, paint: pick(rng, TANK_PAINTS), ...aim(k, reach), ...over };
+}
+
+/**
+ * A one-lane tank: in its lane, facing away (`toward` false) or toward you, turned by the variant's angle class as a
+ * turned car is (`turned`: full size across, so it may reach into the next lane in the drawing only; inside its box
+ * along the road). The guns are shorter than on the bigger pieces, so they stay near the box.
+ */
+function laneTank(k: Kit, rng: Rng, box: Box, style: TankStyle, state: TankState, toward: boolean, skew: number, over: Partial<TankSpec> = {}): number {
+  // In the long boxes (the large class, the war machines) a tank filling the length would be a stretched box: it
+  // takes about two thirds of it, and stands lower than the lorries (a tank is low), its gun reaching on.
+  const long = box.L / box.W > 3;
+  const len = box.L * 2 * (style === 'drone' ? 0.86 : long ? 0.62 : 0.76);
+  const height = box.H * (over.height ?? (long ? 0.72 : 1));
+  const s = tankSpec(k, rng, style, state, len, box.W * 2 * 0.92, height, REACH[style], { gunScale: long ? 0.95 : 0.8, ...over, height });
+  let top = 0;
+  const f = turned(k, s.len, s.width, (toward ? Math.PI : 0) + skew, box, () => {
+    top = tankBody(k, s);
+  });
+  return top * f;
+}
+
+const TANK_NAMES = (names: string[]) => (b: number): string => names[b] ?? '';
+
+export const TANKS: Variant[] = [
+  // One lane, among the cars (17, 19): a low autonomous drone tank.
+  {
+    id: 'drone-tank', name: 'autonomous drone tank', classes: ['car'], lanes: 1, angles: 3, weight: 1.5, builds: 4, tank: true,
+    buildName: TANK_NAMES(['away', 'toward', 'burnt out, away', 'abandoned, toward']),
+    build(k, box, b, rng, skew) {
+      const top = laneTank(k, rng, box, 'drone', (['sound', 'sound', 'burnt', 'abandoned'] as TankState[])[b], b % 2 === 1, skew, { height: 0.9 });
+      return { top, debris: OLIVE, light: new THREE.Color(1, 0.3, 0.25), lightPower: 20 };
+    },
+  },
+  // One lane, among the vans (23 to 31): a light scout tank.
+  {
+    id: 'scout-tank', name: 'light scout tank', classes: ['van'], lanes: 1, angles: 2, weight: 1.5, builds: 4, tank: true,
+    buildName: TANK_NAMES(['away', 'toward', 'abandoned, away', 'burning, toward']),
+    build(k, box, b, rng, skew) {
+      const top = laneTank(k, rng, box, 'scout', (['sound', 'sound', 'abandoned', 'burning'] as TankState[])[b], b % 2 === 1, skew);
+      return { top, debris: OLIVE, light: b === 3 ? new THREE.Color(1, 0.42, 0.06) : NEUTRAL.clone(), lightPower: 22 };
+    },
+  },
+  // One lane, among the large (37 to 61): a main battle tank, and a wreck of one.
+  {
+    id: 'battle-tank', name: 'main battle tank', classes: ['truck', 'heavy'], lanes: 1, angles: 2, weight: 1, builds: 4, tank: true,
+    buildName: TANK_NAMES(['away', 'toward', 'abandoned, away', 'burning, toward']),
+    build(k, box, b, rng, skew) {
+      const top = laneTank(k, rng, box, 'battle', (['sound', 'sound', 'abandoned', 'burning'] as TankState[])[b], b % 2 === 1, skew);
+      return { top, debris: OLIVE, light: b === 3 ? new THREE.Color(1, 0.42, 0.06) : NEUTRAL.clone(), lightPower: 26 };
+    },
+  },
+  {
+    id: 'tank-wreck', name: 'wrecked tank', classes: ['truck', 'heavy'], lanes: 1, angles: 2, weight: 0.5, builds: 2, tank: true,
+    buildName: TANK_NAMES(['turret blown off, away', 'burnt out, toward']),
+    build(k, box, b, rng, skew) {
+      const top = laneTank(k, rng, box, 'battle', b ? 'burnt' : 'blown', b === 1, skew);
+      return { top, debris: CHAR, light: new THREE.Color(1, 0.42, 0.06), lightPower: 30 };
+    },
+  },
+  // One lane, among the war machines (101 to 139): a heavy siege tank.
+  {
+    id: 'siege-tank', name: 'heavy siege tank', classes: ['war'], lanes: 1, angles: 2, weight: 1, builds: 3, tank: true,
+    buildName: TANK_NAMES(['away', 'toward', 'burning, away']),
+    build(k, box, b, rng, skew) {
+      const top = laneTank(k, rng, box, 'heavy', b === 2 ? 'burning' : 'sound', b === 1, skew, { height: 0.55 });
+      return { top, debris: MACHINE.warGrey, lightPower: 32 };
+    },
+  },
+  // Two lanes, among the large: a battle tank across both, broadside or half-turned.
+  {
+    id: 'tank-across', name: 'battle tank across two lanes', classes: ['truck', 'heavy'], lanes: 2, weight: 1, builds: 4, tank: true,
+    buildName: TANK_NAMES(['across, nose left', 'across, nose right', 'half-turned', 'across, turret blown off']),
+    build(k, box, b, rng) {
+      const across = b !== 2;
+      const len = across ? COLUMN + box.W * 2 * 1.45 : box.L * 2 * 0.85;
+      const s = tankSpec(k, rng, 'battle', b === 3 ? 'blown' : 'sound', len, across ? Math.min(box.L * 2 * 0.85, len * 0.5) : COLUMN * 1.05, box.H * 0.95);
+      const heading = b === 0 ? Math.PI / 2 : b === 1 ? -Math.PI / 2 : b === 3 ? Math.PI / 2 + 0.15 : 0.6 * (k.roll(0.5) ? 1 : -1);
+      let top = 0;
+      // Half-turned, it sits a little nearer you, so both lanes are closed within the hit-box's nearer half.
+      k.frame([COLUMN / 2, 0, across ? 0 : 0.8], [0, heading, 0], 1, () => {
+        top = tankBody(k, s);
+      });
+      return { top, debris: s.paint, light: b === 3 ? new THREE.Color(1, 0.42, 0.06) : NEUTRAL.clone(), lightPower: 30 };
+    },
+  },
+  // Two lanes, among the vans: two scout tanks, one each way, tank traps and wire between.
+  {
+    id: 'scout-pair', name: 'two scout tanks', classes: ['van'], lanes: 2, weight: 1, builds: 2, tank: true,
+    buildName: TANK_NAMES(['one away, one toward', 'one toward, one burning']),
+    build(k, box, b, rng) {
+      const len = box.L * 2 * 0.78;
+      const w = box.W * 2 * 0.95;
+      const a = tankSpec(k, rng, 'scout', 'sound', len, w, box.H, Math.PI);
+      const c = tankSpec(k, rng, 'scout', b ? 'burning' : 'abandoned', len, w, box.H, Math.PI);
+      k.frame([0, 0, -0.2], [0, b ? Math.PI - 0.25 : 0.22, 0], 1, () => tankBody(k, a));
+      k.frame([COLUMN, 0, 0.3], [0, b ? 0.3 : Math.PI + 0.28, 0], 1, () => tankBody(k, c));
+      // Tank traps (three crossed girders) and coils of wire in the gap (nothing to slip between).
+      for (const z of [-box.L * 0.5, box.L * 0.15]) hedgehog(k, [COLUMN / 2, 0, z], 0.9);
+      k.cable([0.2, 0.5, box.L * 0.75], [COLUMN - 0.2, 0.5, box.L * 0.7], 0.15, 0.03, C.steel);
+      return { top: box.H * 1.05, debris: OLIVE, light: b ? new THREE.Color(1, 0.42, 0.06) : NEUTRAL.clone(), lightPower: 30 };
+    },
+  },
+  // Two lanes, among the war machines: a twin-gun heavy tank.
+  {
+    id: 'twin-heavy', name: 'twin-gun heavy tank', classes: ['war'], lanes: 2, weight: 1, builds: 3, tank: true,
+    buildName: TANK_NAMES(['away', 'toward', 'across, burning']),
+    build(k, box, b, rng) {
+      const { cx, hw } = spanOf(2, box.W);
+      const across = b === 2;
+      const len = across ? hw * 2 + 0.6 : box.L * 2 * 0.86;
+      const s = tankSpec(k, rng, 'heavy', across ? 'burning' : 'sound', len, across ? Math.min(box.L * 1.4, 4.6) : hw * 2 * 0.96, box.H * 0.8);
+      let top = 0;
+      k.frame([cx, 0, 0], [0, b === 0 ? 0 : b === 1 ? Math.PI : Math.PI / 2, 0], 1, () => {
+        top = tankBody(k, s);
+      });
+      return { top, debris: s.paint, lightPower: 36 };
+    },
+  },
+  // Three lanes, among the titans (149 to 199): a fortress tank, and a graveyard of wrecks.
+  {
+    id: 'fortress-tank', name: 'fortress tank', classes: ['titan'], lanes: 3, weight: 1, builds: 4, tank: true,
+    buildName: TANK_NAMES(['away', 'toward', 'across', 'half-turned, burning']),
+    build(k, box, b, rng) {
+      const { cx, hw } = spanOf(3, box.W);
+      const len = b === 2 ? hw * 2 + 1.0 : b === 3 ? box.L * 2 * 0.75 : box.L * 2 * 0.9;
+      const s = tankSpec(k, rng, 'fortress', b === 3 ? 'burning' : 'sound', len, b === 2 ? Math.min(box.L * 1.4, 6) : b === 3 ? hw * 2 * 0.86 : hw * 2 * 0.98, box.H * 0.72);
+      let top = 0;
+      k.frame([cx, 0, 0], [0, [0, Math.PI, Math.PI / 2, 0.25 * (k.roll(0.5) ? 1 : -1)][b], 0], 1, () => {
+        top = tankBody(k, s);
+      });
+      return { top, debris: s.paint, light: b === 3 ? new THREE.Color(1, 0.42, 0.06) : NEUTRAL.clone(), lightPower: 44 };
+    },
+  },
+  {
+    id: 'tank-graveyard', name: 'tank graveyard', classes: ['titan'], lanes: 3, weight: 0.5, builds: 2, tank: true,
+    buildName: TANK_NAMES(['three wrecks', 'three wrecks, burning']),
+    build(k, box, b, rng) {
+      const len = box.L * 0.8;
+      const w = 2.2;
+      const h = box.H * 0.36;
+      // Two wrecks in the outer lanes, further off; one across the middle nearer you, turret blown off.
+      k.frame([0, 0, -2.6], [0, 0.2, 0], 1, () => tankBody(k, tankSpec(k, rng, 'battle', 'burnt', len, w, h)));
+      k.frame([2 * COLUMN, 0, -2.4], [0, Math.PI - 0.25, 0], 1, () => tankBody(k, tankSpec(k, rng, 'battle', b ? 'burning' : 'abandoned', len, w, h)));
+      k.frame([COLUMN, 0, 2.3], [0, Math.PI / 2 + 0.12, 0], 1, () => tankBody(k, tankSpec(k, rng, 'battle', 'blown', COLUMN * 1.7, 2.4, h)));
+      for (const [x, z] of [[COLUMN * 0.5, 4.5], [COLUMN * 1.5, 4.8], [-0.4, 3.0], [2 * COLUMN + 0.4, 3.2]]) hedgehog(k, [x, 0, z], 1.0);
+      return { top: h * 1.1, debris: CHAR, light: new THREE.Color(1, 0.42, 0.06), lightPower: 44 };
+    },
+  },
+];
+
+/** A tank trap: three steel girders crossed, rusted, a reflective band on one. */
+function hedgehog(k: Kit, at: [number, number, number], size: number): void {
+  k.frame(at, [0, range(k.seeds, 0, 3), 0], 1, () => {
+    for (const [rx, rz] of [[0.6, 0], [-0.6, 0.0], [0, 0.6]] as const) {
+      k.frame([0, size * 0.42, 0], [rx, rz ? 1.2 : 0, rz], 1, () => k.box('metal', C.rust, [0, 0, 0], [0.1, size * 1.1, 0.1]));
+    }
+    k.box('glow', LX.reflect, [0, size * 0.42, 0.06], [0.12, 0.08, 0.01]);
+  });
 }
 
 // --- The catalogue -------------------------------------------------------------------
@@ -833,6 +1004,7 @@ export const CATALOGUE: Variant[] = [
       return { top: 4.5, debris: C.steel, lightPower: 40 };
     },
   },
+  ...TANKS,
   ...MACHINES,
 ];
 

@@ -23,7 +23,9 @@
 import * as THREE from 'three';
 import type { AuxRoad, RoadSegment, Stretch } from '../sim/sim';
 import { keepUntwisted, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP } from './bend';
-import { live, primeColor } from './colors';
+import { live, livePrime, primeColor } from './colors';
+import { RING_CAP } from './rings';
+import { ROAD_BEHIND } from './reach';
 import { gramBetween, zerosBetween } from './stripMath';
 import { zetaRowComplex } from './zeta';
 
@@ -43,18 +45,31 @@ export const WIPE_FADE = 1.2;
  * wider, so it looks like part of an infinite surface rather than a ribbon"): the strip itself is 0 to 1, and about a
  * road's width on each side the surface carries on with ζ's real values there, fading out. 64 columns to each unit of σ.
  */
-const SIGMA_LO = -1;
-const SIGMA_HI = 2;
+// (Ed, 2026-12-08: "increase the 'ribbon is part of an infinite surface' effect": a road and a half each side, brighter
+// and fading out more slowly; it was a road's width, from σ = −1 to 2)
+const SIGMA_LO = -1.5;
+const SIGMA_HI = 2.5;
+/** how far the surface carries on beyond each rail, in road widths */
+const MARGIN = -SIGMA_LO;
 const COLS = 64 * (SIGMA_HI - SIGMA_LO);
 /** the texture column (fractional) for σ */
 const colAt = (sigma: number) => ((Math.min(SIGMA_HI, Math.max(SIGMA_LO, sigma)) - SIGMA_LO) / (SIGMA_HI - SIGMA_LO)) * (COLS - 1);
 const ROWS = 2048;
 const DT = 0.02;
 /** rows of ζ worked out at most each frame (a few more than top speed uses) */
-const ROW_BUDGET = 24;
-const AHEAD_MIN = -30;
+// (18: about as much work a frame as the 24 it was when each row was three quarters as wide)
+const ROW_BUDGET = 18;
+/**
+ * The strip reaches STRIP_BEHIND metres behind the bikes (Ed, 2026-12-08: "I'm still seeing the close end of the ribbon /
+ * underneath the ribbon"): past the furthest the camera ever backs off, as the city's road does (reach.ts). It reached
+ * 30 m, and behind a long pack (2⁴³'s forty-three 2s put the camera about 45 m back) the camera sat behind the
+ * ribbon's cut end, looking at its edge and under it.
+ */
+export const STRIP_BEHIND = ROAD_BEHIND + 30;
+const AHEAD_MIN = -STRIP_BEHIND;
 const AHEAD_MAX = 1000;
-const ALONG = 160;
+// (rows packed towards the bikes, 1.7 power: about 1.5 m apart round the bikes, as before the strip reached further back)
+const ALONG = 180;
 const MAX_SING = 12;
 const MAX_MARKS = 24;
 /** outside the rails, the strip's margin is not drawn (and writes no depth) where its glow's opacity is below this */
@@ -68,10 +83,12 @@ export function marginAlpha(dm: number, bright: number): number {
 const ROLL_AHEAD = 700;
 /**
  * The shortest a barrel roll is drawn, in metres: its turn, eased in and out, peaks at 1.5 × 2π over its length, so at
- * most 0.010 rad a metre (with the twist's wander on top, at most about 0.013), wherever on the screen it is seen.
- * (Ed, 2026-12-08: "hyperspace twists get too tight".) A roll takes rollTime seconds of riding where that is longer.
+ * most ROLL_RATE rad a metre (with the twist's wander on top, at most about 0.009), wherever on the screen it is seen.
+ * (Ed, 2026-12-08: "hyperspace twists get too tight"; then "lower max twist": 0.007, it was 0.010, 0.013 with the
+ * wander.) A roll takes rollTime seconds of riding where that is longer.
  */
-export const ROLL_MIN = (1.5 * Math.PI * 2) / 0.01;
+export const ROLL_RATE = 0.007;
+export const ROLL_MIN = (1.5 * Math.PI * 2) / ROLL_RATE;
 /**
  * The vortex as a tunnel (Ed, 2026-12-07): its far centre TUNNEL_FAR metres ahead along the camera's line of sight,
  * its outer points TUNNEL_NEAR from the camera, depth falling as (1 − u)^TUNNEL_CURVE (nearly evenly, so the points
@@ -86,28 +103,30 @@ const TUNNEL_CURVE = 1.3;
 /** a pole on the ribbon: radius of its ring, metres */
 const POLE_R = 1.6;
 /**
- * Each zero a small jump (Ed, 2026-12-08: "like the drawbridge but smaller"; drawing only, the rules' road is
- * continuous): a gap ZERO_GAP metres either side of the zero across the whole strip, a low lip ZERO_LIP high rising over
- * ZERO_RAMP metres to each edge, and every bike hops over it on an arc HOP_HEIGHT high lasting HOP_TIME seconds at any
- * speed (a close pair of zeros, a double hop). Under a pole standing at the gap a short bridge stays, in its own lane
- * (ZERO_BRIDGE), so no pole floats over the void.
+ * Each zero a gate of light (Ed, 2026-12-08, question 519: "a gate of light: a shimmering circle that goes around the
+ * whole ribbon that flashes when you go through it"; it replaced a small jump, a gap across the strip each bike hopped,
+ * which "look like bugs"). Drawing only, as the jump was: the road is whole, nobody leaves it. The ring stands across
+ * the road at the zero, centred on the strip's middle, GATE_OVER metres wider than the rails on each side, and follows
+ * the strip's twist and bow like the ribbon itself (bend.ts, as a surface), so the road runs through its middle and
+ * its lower half is under the ribbon. Far off it is a faint thin line (like the ring rows: dim far off, no stacking,
+ * always under the poles); it comes up as the bikes near it, shimmers, and flashes as they go through, a ring of its
+ * light bursting outward round them.
  */
-export const ZERO_GAP = 2.5;
-export const ZERO_LIP = 0.7;
-export const ZERO_RAMP = 16;
-export const HOP_HEIGHT = 1.6;
-export const HOP_TIME = 0.6;
-/** half the width of the bridge left under a pole standing at a zero's gap, in its own lane (metres) */
-export const ZERO_BRIDGE = 2.2;
-/** how high a rider is lifted `dz` metres past a zero (negative before it) whose gap is open by `k`, at `speed` m/s */
-export function zeroHop(dz: number, speed: number, k = 1): number {
-  if (k <= 0) return 0;
-  const a = Math.abs(dz);
-  const half = Math.max(ZERO_GAP + ZERO_RAMP * 0.5, (speed * HOP_TIME) / 2);
-  const lipT = Math.max(0, Math.min(1, (ZERO_GAP + ZERO_RAMP - a) / ZERO_RAMP));
-  const lip = a < ZERO_GAP ? 0 : ZERO_LIP * lipT * lipT * (3 - 2 * lipT);
-  const arc = a < half ? HOP_HEIGHT * (1 - (a / half) * (a / half)) : 0;
-  return k * Math.max(lip, arc);
+export const GATE_OVER = 2.5;
+/** most gates drawn at once (zeros come over a kilometre apart; a close pair at most a few) and the bursts round the bikes */
+const MAX_GATES = 8;
+const GATE_BURSTS = 2;
+/** seconds a gate's burst lasts as the bikes go through, and how far it grows (times the gate's radius) */
+export const GATE_BURST_TIME = 0.5;
+export const GATE_BURST_GROW = 1.9;
+/** metres ahead a gate is first drawn, and over how many nearer it fades in */
+export const GATE_SHOW = 980;
+const GATE_SHOW_FADE = 220;
+/** how much a gate flashes `ahead` metres in front of the bikes (negative once through): up as they reach it, dying away after */
+export function gateFlash(ahead: number): number {
+  if (ahead > 6) return 0;
+  if (ahead > 0) return 1 - ahead / 6;
+  return Math.exp(ahead / 10);
 }
 /**
  * A pole's skirt (Ed, 2026-12-08: "the base of the poles should be larger, going across a few lanes (you drive straight
@@ -117,10 +136,70 @@ export function zeroHop(dz: number, speed: number, k = 1): number {
  * times along the road, so riding over it takes a fraction of a second, a smooth hump rather than a jolt. Drawing only:
  * the pole's own lane is still the only one blocked; the riders in the lanes beside it rise over the swell and down.
  */
-export const SKIRT_HEIGHT = 4;
-export const SKIRT_WIDTH = 2.6;
+// (Ed, 2026-12-08: "increase the amount of skirt": higher and wider, 5.5 m at the pole, about 3.2 m in the next lane,
+// 1.5 m two lanes over, under a metre three lanes out, gone by four; it was 4 m, 1.7 m, 0.7 m and nothing three out)
+export const SKIRT_HEIGHT = 5.5;
+export const SKIRT_WIDTH = 3.6;
 export const SKIRT_STRETCH = 10;
-export const SKIRT_REACH = 9;
+export const SKIRT_REACH = 12;
+/**
+ * How far a pole's foot is sunk into the top of its skirt, metres (Ed, 2026-12-08: "I can see a gap at their base"): the
+ * pole's lowest half metre fades out to nothing, so standing on the skirt's top it showed a band of the ribbon under it.
+ * Sunk this far its fading foot is inside the swell and the pole comes out of the surface whole.
+ */
+export const POLE_SINK = 1.1;
+
+/**
+ * A pole's top colour by how far ahead it is (Ed, 2026-12-08: "top colour of poles should cycle along the palette as they
+ * get closer to you, finishing as their current colour when they get to you (this makes it easier to tell how far away
+ * they are)"): bands POLE_BAND metres deep, each its own colour from the palette's scale (`POLE_SCALE`, far to near), and
+ * the hazard colour from POLE_NEAR in, so whatever is about to reach the bikes is in the hazard colour, as before. Each
+ * colour blends into the next over POLE_BLEND metres as a pole crosses into a nearer band, so none snaps. The step: 0 the
+ * hazard colour, 1 to POLE_SCALE.length further bands out (fractional while blending).
+ */
+export const POLE_NEAR = 70;
+export const POLE_BAND = 130;
+export const POLE_BLEND = 45;
+/** the palette's prime-scale colours a pole's top passes through, far (last) to near (first): its scale's 11th, 8th, 5th and 2nd */
+export const POLE_SCALE = [31, 19, 11, 3];
+export function poleTopStep(ahead: number): number {
+  let step = 0;
+  for (let j = 0; j < POLE_SCALE.length; j++) {
+    const u = Math.max(0, Math.min(1, (ahead - (POLE_NEAR + j * POLE_BAND)) / POLE_BLEND));
+    step += u * u * (3 - 2 * u);
+  }
+  return step;
+}
+/** seconds a pole sears after a bike rides into it */
+export const POLE_SEAR = 0.6;
+/**
+ * Riding over the swells at speed (Ed, 2026-12-08: "to smooth out going over bumps in the ribbon at high speed, the bikes
+ * can raise off the surface"; drawing only): a rider never traces the skirts' bumps; it lifts off ahead of a swell and
+ * glides down past it, as though falling under RIDE_FALL m/s². Its height is the least that keeps it on or above the
+ * surface everywhere along that fall either way: the highest of h(a) − RIDE_FALL (a / v)² / 2 over the road a metres
+ * ahead and behind, `h` the surface's height there and `v` the speed. At low speed it hugs the surface; at top speed it
+ * floats over a lone swell in one long smooth arc.
+ */
+export const RIDE_FALL = 24;
+/** metres between the points along the road the glide is worked out from (fixed on the road, so it never shimmers) */
+export const RIDE_GRID = 8;
+/**
+ * @param h the surface's height `a` metres ahead of the point (negative behind)
+ * @param at where the point is along the road (metres): the glide's points are fixed on the road, every RIDE_GRID metres,
+ *   so each is a fall of the same shape whichever frame it is seen in, and the height never steps or shimmers
+ */
+export function rideOver(h: (a: number) => number, speed: number, at = 0): number {
+  const v = Math.max(20, speed);
+  const reach = v * Math.sqrt((2 * SKIRT_HEIGHT) / RIDE_FALL);
+  const c = RIDE_FALL / (2 * v * v);
+  let top = h(0);
+  for (let y = Math.ceil((at - reach) / RIDE_GRID) * RIDE_GRID; y <= at + reach; y += RIDE_GRID) {
+    const a = y - at;
+    top = Math.max(top, h(a) - c * a * a);
+  }
+  return Math.max(0, top);
+}
+
 /** near poles' skirts merged smoothly into one surface: H (1 − Π (1 − h / H)), never above one skirt, with no crease */
 export function skirtUnion(heights: readonly number[]): number {
   let keep = 1;
@@ -161,9 +240,6 @@ const RIBBON_VERT = /* glsl */ `
 #define TWIST_SURFACE
 uniform vec4 uSing[${MAX_SING}];
 uniform int uSingN;
-uniform float uZeros[${MAX_MARKS}];
-uniform float uZeroK[${MAX_MARKS}];
-uniform int uZeroN;
 attribute float aShift;
 varying float vLaneS;
 attribute float aAhead;
@@ -206,13 +282,6 @@ void main() {
     keep *= 1.0 - h;
   }
   p.y += ${SKIRT_HEIGHT.toFixed(1)} * (1.0 - keep);
-  // each zero's low lips either side of its gap (the small jump)
-  for (int i = 0; i < ${MAX_MARKS}; i++) {
-    if (i >= uZeroN) break;
-    float a = abs(aAhead - uZeros[i]);
-    float lt = clamp((${(ZERO_GAP + ZERO_RAMP).toFixed(1)} - a) / ${ZERO_RAMP.toFixed(1)}, 0.0, 1.0);
-    p.y += uZeroK[i] * ${ZERO_LIP.toFixed(2)} * lt * lt * (3.0 - 2.0 * lt) * step(${ZERO_GAP.toFixed(1)}, a);
-  }
   vec4 mvPosition = modelViewMatrix * vec4(p, 1.0);
   gl_Position = projectionMatrix * mvPosition;
 }
@@ -237,7 +306,7 @@ void main() {
   if (vAlpha <= 0.001) discard;
   // how far out past the nearer rail, in road widths (0 at the rail)
   float out1 = max(-vSigma, vSigma - 1.0);
-  if (out1 <= 0.0 || out1 >= 0.9) discard;
+  if (out1 <= 0.0 || out1 >= ${(MARGIN - 0.02).toFixed(2)}) discard;
   float row = uRowNow + vAhead * uRowsPerM;
   vec2 uv = vec2(((vSigma - (${SIGMA_LO.toFixed(1)})) / ${(SIGMA_HI - SIGMA_LO).toFixed(1)} * ${COLS - 1}.0 + 0.5) / ${COLS}.0, (row + 0.5) / ${ROWS}.0);
   vec2 w = texture2D(uZeta, uv).rg * 2.0 - 1.0;
@@ -247,11 +316,11 @@ void main() {
   vec3 col = mix(uNight * 0.6, uC0 * 0.7, smoothstep(0.0, 0.35, k));
   col = mix(col, uC2 * 0.85, smoothstep(0.35, 0.72, k));
   col = mix(col, uHot * 0.9, smoothstep(0.78, 1.0, k));
-  // dimmer than the strip, fading out over a road's width (and into the distance, as the strip does)
-  col *= 0.55 * (1.0 - 0.6 * smoothstep(200.0, 700.0, vAhead));
-  float fade = 1.0 - smoothstep(0.0, 0.9, out1);
+  // a little dimmer than the strip, fading out over a road and a half (and into the distance, as the strip does)
+  col *= 0.72 * (1.0 - 0.6 * smoothstep(200.0, 700.0, vAhead));
+  float fade = 1.0 - smoothstep(0.0, ${(MARGIN - 0.02).toFixed(2)}, out1);
   // (from just past the rails, so the rails stay the strip's own bright edges)
-  float a = fade * fade * smoothstep(0.0, 0.04, out1) * vAlpha * (1.0 - smoothstep(350.0, ${AHEAD_MAX - 20}.0, vAhead));
+  float a = fade * sqrt(fade) * smoothstep(0.0, 0.04, out1) * vAlpha * (1.0 - smoothstep(350.0, ${AHEAD_MAX - 20}.0, vAhead));
   gl_FragColor = vec4(col, a);
   if (any(isnan(gl_FragColor)) || any(isinf(gl_FragColor))) gl_FragColor = vec4(0.0);
 }
@@ -261,10 +330,9 @@ const RIBBON_FRAG = /* glsl */ `
 uniform sampler2D uZeta;
 uniform float uRowNow, uRowsPerM;
 uniform int uSingN, uZeroN, uGramN;
-uniform vec3 uC0, uC1, uC2, uC3, uRailL, uRailR, uLine, uNight, uHot, uHazard;
+uniform vec3 uC0, uC1, uC2, uC3, uRailL, uRailR, uNight, uHot, uHazard;
 uniform vec4 uSing[${MAX_SING}];
 uniform float uZeros[${MAX_MARKS}];
-uniform float uZeroK[${MAX_MARKS}];
 varying float vEdge;
 varying float vLaneS;
 varying float vAhead;
@@ -284,30 +352,12 @@ vec3 cyc(float h) {
   return mix(uC3, uC0, f);
 }
 float sq(float x) { return x * x; }
-float aline(float x, float width) {
-  float d = min(fract(x), 1.0 - fract(x));
-  float w = max(fwidth(x), 1e-4);
-  return 1.0 - smoothstep(width * 0.5, width * 0.5 + 1.0, d / w);
-}
 
 void main() {
   if (vAlpha <= 0.001) discard;
   // (the wide surface beyond the rails is RIBBON_OUTER_FRAG's: this, the costly one, stops 2 m past them)
   if (vSigma * vWidth < -2.0 || (1.0 - vSigma) * vWidth < -2.0) discard;
-  // each zero's gap, across the whole strip (the small jump), but for a short bridge under a pole standing at it, in its
-  // own lane, so a pole never floats over the void (the riders in every other lane still hop)
-  for (int i = 0; i < ${MAX_MARKS}; i++) {
-    if (i >= uZeroN) break;
-    if (abs(vAhead - uZeros[i]) < ${ZERO_GAP.toFixed(1)} * uZeroK[i]) {
-      bool bridged = false;
-      for (int j = 0; j < ${MAX_SING}; j++) {
-        if (j >= uSingN) break;
-        vec4 c = uSing[j];
-        if (abs(vAhead - c.y) < ${(ZERO_GAP + 3).toFixed(1)} && abs(vX - c.x) < ${ZERO_BRIDGE.toFixed(1)}) bridged = true;
-      }
-      if (!bridged) discard;
-    }
-  }
+  // (no gap at the zeros any more: each is a gate of light standing round the strip, GATE_VERT; Ed, question 519)
   // Poles: ζ/(s − a) near each, so the lines wind once round it and the modulus climbs; a ring of the hazard colour at its foot.
   float wind = 0.0;
   float lift = 0.0;
@@ -352,30 +402,22 @@ void main() {
   float dm = vSigma * W;
   float dr = (1.0 - vSigma) * W;
   float dc = abs(vSigma - 0.5) * W;
-  // A line of light down the middle of each lane, which the bikes ride along (Ed, 2026-12-07: "rather than driving between
-  // the lines, you should drive along lines"); it used to mark the edges between lanes. The critical line stays at
-  // σ = ½: on an odd number of lanes it is the middle lane's own line, on an even number it runs between the two middle
-  // lanes. The zeros stay on it.
-  // (counted from lane 0, so the lines stay put while an edge lane grows in or leaves; a lane's line grows in from
-  // nothing as its lane widens, and fades as a leaving lane narrows)
-  float lc = vEdge + vLaneS * vLanes;
-  float ld = min(fract(lc), 1.0 - fract(lc)) * W / max(vLanes, 1.0);
-  float fromEdge = min(lc - vEdge, vEdge + vLanes - lc);
-  float grownIn = smoothstep(0.15, 0.5, fromEdge);
+  // No lane lines (Ed, 2026-12-08: "remove the lane lines"; they ran down the middle of each lane, and before that
+  // between lanes): the lanes read from the poles standing in them and the riders. The critical line stays, the one line.
   float onRoad = step(0.0, vLaneS) * step(vLaneS, 1.0);
-  col += uLine * (aline(lc, 1.1) * 0.32 + exp(-ld * ld * 4.0) * 0.08) * onRoad * farK * grownIn;
-  // The critical line (Ed, 2026-12-08): always a lane's own line (on an even road the surface is slid half a lane), made
-  // special, a double line in the zeros' colour either side of it, with a soft glow.
-  float dcl = abs(dc - 0.17);
-  col += uHot * exp(-dcl * dcl * 900.0) * 0.8 * onRoad * farK;
-  col += uLine * exp(-dc * dc * 1.5) * 0.05 * onRoad * farK;
+  // The critical line: always a lane's own line (on an even road the surface is slid half a lane); one thin silvery line
+  // (Ed, 2026-12-08: "critical line should be single, not double, and it should be thin and silvery"; it was a double
+  // line in the zeros' colour), silver tinted a little with the zeros' colour, so it still drifts with the palette.
+  // About 5 cm wide, never under a pixel and a bit, so it stays a fine thread far off.
+  float clW = max(fwidth(dc), 1e-4);
+  float cl = clamp(1.0 - (dc - 0.025) / (clW * 1.2), 0.0, 1.0) * min(1.0, 0.05 / clW + 0.35);
+  col += mix(vec3(0.82, 0.86, 0.94), uHot, 0.22) * cl * 0.6 * onRoad * farK;
   col += uRailL * (exp(-dm * dm * 18.0) * 1.8 + exp(-abs(dm) * 1.1) * 0.2) * farK;
   col += uRailR * (exp(-dr * dr * 18.0) * 1.8 + exp(-abs(dr) * 1.1) * 0.2) * farK;
-  // each zero's hot spot, on the critical line at the lips of its gap (the old gate across the strip and the Gram ticks
-  // are gone: Ed, 2026-12-08)
+  // each zero's hot spot on the critical line, under its gate (the Gram ticks are gone: Ed, 2026-12-08)
   for (int i = 0; i < ${MAX_MARKS}; i++) {
     if (i >= uZeroN) break;
-    float dz = abs(vAhead - uZeros[i]) - ${ZERO_GAP.toFixed(1)} * uZeroK[i];
+    float dz = vAhead - uZeros[i];
     col += farK * farK * uHot * exp(-(dz * dz * 0.6 + dc * dc * 8.0)) * 0.9;
   }
   col = mix(col, col + uHazard * 1.1, clamp(ring * 0.4, 0.0, 1.0));
@@ -399,15 +441,21 @@ uniform vec2 uSize;
 uniform float uPixel;
 attribute float aFade;
 attribute vec3 aFoot;
+attribute vec3 aTop;
+attribute float aHit;
 varying vec2 vUv;
 varying float vDepth;
 varying float vWide;
 varying float vFade;
 varying vec3 vFoot;
+varying vec3 vTop;
+varying float vHit;
 void main() {
   vUv = position.xy * 2.0;
   vFade = aFade;
   vFoot = aFoot;
+  vTop = aTop;
+  vHit = aHit;
   vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(0.0, uSize.y * 0.5 - 0.3, 0.0, 1.0);
   // Never thinner on screen than about 26 pixels across (its glowing spine a few), so a far pole still reads on a
   // phone: far off the quad widens and the drawing inside keeps its spine a few pixels wide (vWide > 1).
@@ -422,7 +470,6 @@ void main() {
 `;
 
 const POLE_FRAG = /* glsl */ `
-uniform vec3 uRing, uHot;
 float sq(float x) { return x * x; }
 uniform float uTime;
 uniform float uGlow;
@@ -432,7 +479,12 @@ varying float vDepth;
 varying float vWide;
 varying float vFade;
 varying vec3 vFoot;
+varying vec3 vTop;
+varying float vHit;
 void main() {
+  // its top colour (by how far ahead it is: poleTopStep), the hazard colour once it is close; whiter in its hot core
+  vec3 uRing = vTop;
+  vec3 uHot = mix(vTop, vec3(1.0), 0.6);
   // a funnel of light, |1/(s − a)| climbing to the pole: its outline, a spine, rings drawn in to the foot, a dark core
   vec2 q = vUv;
   // far off the quad is widened (vWide): the funnel is drawn at its own width in the middle, the glow fills the rest
@@ -469,6 +521,12 @@ void main() {
   float halo = exp(-bx * bx / (haloW * haloW)) * smoothstep(1.0, 0.5, y) * (0.55 + 0.45 * smoothstep(0.0, 0.3, y));
   col += uGlow * (hotC * beam * 2.6 + ringC * halo * 0.9);
   a = max(a, clamp(uGlow * (beam + halo * 0.6), 0.0, 1.0));
+  // A bike ridden into it (Ed, 2026-12-08: "more 'laser beam' like"): the whole pole sears, a white-hot beam its full
+  // height in a wide flare of its colour, dying away over POLE_SEAR seconds.
+  float searW = 0.05 + 0.1 * vHit;
+  float sear = vHit * exp(-bx * bx / (searW * searW)) * smoothstep(1.0, 0.85, y);
+  col += vec3(1.0) * sear * 4.0 + uHot * vHit * exp(-bx * bx / 0.25) * 1.5;
+  a = max(a, clamp(sear + vHit * exp(-bx * bx / 0.25) * 0.7, 0.0, 1.0));
   // The foot melts into the ribbon (Ed, 2026-12-08: "the bottom of poles should merge more smoothly into the ribbon,
   // colour-wise; they look very stuck on"): the funnel fades out over its lowest two metres or so, down to nothing at the
   // ribbon (the quad's foot is 0.3 m under it), so no edge shows where they meet; the ribbon pools the hazard colour
@@ -481,6 +539,75 @@ void main() {
   a *= smoothstep(4.0, 12.0, vDepth) * vFade;
   col *= vFade;
   gl_FragColor = vec4(col, a);
+  if (any(isnan(gl_FragColor)) || any(isinf(gl_FragColor))) gl_FragColor = vec4(0.0);
+}
+`;
+
+/**
+ * A zero's gate of light (GATE_OVER): a thin band round a circle across the road, made as a ring of quads (only the band
+ * is drawn, never the circle's inside, so it costs a few pixels however near), its centre on the strip's middle at the
+ * ribbon. Always a circle (Ed, 2026-12-08: "the zero gate arch should be a circle"): turned rigidly with the strip (bend.ts
+ * TWIST_RIGID), never bent by its bow, wide enough that the bowed strip's rails lie inside it; the part of it under the
+ * surface is not drawn (Ed: "you shouldn't see the parts of the circle that are below the ribbon"), cut off along the
+ * bowed surface itself, beyond the rails too, so the circle stands round the road and goes down into the surface each
+ * side. (It was bent with the bow as a surface, and read as an arch.) The band's half-width keeps a few pixels far off, its line about a pixel and a bit.
+ */
+const GATE_VERT = /* glsl */ `
+#define TWIST_RIGID
+uniform float uPixel;
+attribute vec2 aG; // angle round the circle (radians), across the band (-1 inside to 1 outside)
+attribute vec4 aGate; // radius (m), flash, fade, 1 for a burst
+attribute float aBow; // the strip's bow there (its surface stands bow · x² above its middle, x metres across)
+varying float vAcross, vAng, vFlash, vFade, vDepth, vFar, vLine, vBurst, vAbove;
+void main() {
+  vec4 c = modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+  float depth = max(1.0, -c.z);
+  float px = depth * uPixel;
+  // the band: a glow about 0.9 m either side close up, never under 4 pixels far off; its line a fifth of a metre or 1.2 pixels
+  float hw = max(0.9, px * 4.0) * (1.0 + 2.0 * aGate.w);
+  vLine = max(0.1, px * 1.2) * (1.0 + 3.0 * aGate.w) / hw;
+  vAcross = aG.y;
+  vAng = aG.x;
+  vFlash = aGate.y;
+  vFade = aGate.z;
+  vBurst = aGate.w;
+  vFar = smoothstep(80.0, 450.0, depth);
+  float r = aGate.x + aG.y * hw;
+  vec2 q = vec2(cos(aG.x), sin(aG.x)) * r;
+  // how far above the bowed surface (the ribbon and the surface beyond its rails) this point of the circle is
+  vAbove = q.y - aBow * q.x * q.x;
+  vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(q, 0.0, 1.0);
+  vDepth = -mvPosition.z;
+  gl_Position = projectionMatrix * mvPosition;
+}
+`;
+
+const GATE_FRAG = /* glsl */ `
+uniform vec3 uColor;
+uniform float uTime;
+varying float vAcross, vAng, vFlash, vFade, vDepth, vFar, vLine, vBurst, vAbove;
+void main() {
+  // none of it below the surface (Ed, 2026-12-08: "you shouldn't see the parts of the circle that are below the ribbon")
+  if (vAbove < 0.0) discard;
+  float a = abs(vAcross);
+  float line = exp(-a * a / (vLine * vLine));
+  float halo = exp(-a * a * 4.0) * 0.3;
+  // the shimmer: sparkles running round the ring, two patterns against each other
+  float sh = 0.55 + 0.45 * sin(vAng * 13.0 + uTime * 7.0) * sin(vAng * 5.0 - uTime * 3.1);
+  float near = 1.0 - vFar;
+  // dim far off, a thin outline (like the ring rows), up as the bikes near it, flashing as they go through
+  float lit = mix(0.3, 0.9, near) * mix(0.6, 1.0, sh) + 3.0 * vFlash;
+  vec3 col = uColor * (line * 1.7 + halo) * lit;
+  col = mix(col, vec3(lit * line), clamp(0.25 * sh * near + 0.7 * vFlash, 0.0, 0.85));
+  // fading out over its last 4 m down to the surface, rather than stopping at it (Ed, 2026-12-08: "the circular arc gate
+  // should fade out when it meets the ribbon instead of just stop")
+  float meet = smoothstep(0.0, 4.0, vAbove);
+  col *= vFade * smoothstep(2.0, 7.0, vDepth) * meet * meet;
+  // never brighter than a ring row's cap far off (so never over a pole), but for the flash as the bikes go through
+  float cap = mix(${(RING_CAP * 0.8).toFixed(3)}, 3.0, clamp(vFlash, 0.0, 1.0));
+  float peak = max(col.r, max(col.g, col.b));
+  if (peak > cap) col *= cap / peak;
+  gl_FragColor = vec4(col, 1.0);
   if (any(isnan(gl_FragColor)) || any(isinf(gl_FragColor))) gl_FragColor = vec4(0.0);
 }
 `;
@@ -511,6 +638,7 @@ varying float vB;
 varying vec2 vUv;
 varying float vA;
 varying float vEdge;
+varying float vSpark;
 // Where a prime stands in the tunnel, u from 0 (its far centre) to 1 (beside the camera): depth falls and the radius
 // widens as u grows, so the further a point is from the spiral's centre, the nearer it is (Ed, 2026-12-07: "can we
 // make it 3D and the further out points are closer?"). In the mesh's own frame, -z ahead along the camera's line of sight.
@@ -556,8 +684,15 @@ void main() {
   // screen, and be bright towards the edges"): the points reach the screen's edges about 0.95 of the way along, where they
   // used to have faded out (by 0.96); now they carry on whole until they are past the edges and beside the camera, and
   // brighten towards the edges, the faint middle kept so the poles ahead stand out.
-  vEdge = smoothstep(0.55, 1.15, rs);
-  vA = smoothstep(0.0, 0.06, u) * (1.0 - smoothstep(0.988, 0.999, u)) * floorK * mix(0.03, 1.0, smoothstep(0.04, 0.5, u)) * clearMiddle * clearRoad * (1.0 + 1.6 * vEdge);
+  // Harder still towards the screen's long edges (Ed, 2026-12-08: "dirichlet dots glow and bloom harder as they get nearer
+  // the edges of the screen (i.e. left and right of the screen on wide, top and bottom on narrow)"): measured across the
+  // screen's long way (x on a wide screen, y on one held upright; 1 at its edge), so the glow gathers at those two edges.
+  float longWay = uViewport.x >= uViewport.y ? abs(hs.x) : abs(hs.y);
+  // (one streak in five a spark that goes on past the bloom's threshold there; all of them past the rest would add up to
+  // a wash of light along the edge, on a phone held upright most of all)
+  vEdge = max(smoothstep(0.55, 1.15, rs) * 0.6, smoothstep(0.6, 1.05, longWay));
+  vSpark = fract(sin(aP * 3.7) * 9431.3) > 0.8 ? 1.0 : 0.0;
+  vA = smoothstep(0.0, 0.06, u) * (1.0 - smoothstep(0.988, 0.999, u)) * floorK * mix(0.03, 1.0, smoothstep(0.04, 0.5, u)) * clearMiddle * clearRoad * (1.0 + vEdge * (1.6 + 2.4 * vSpark));
   // (a streak too faint to see is not drawn at all: moved off the screen, so none of its pixels are shaded; all four corners
   // share the head's fade, so a streak goes whole. Many in the faint middle and over the strip go this way, which keeps
   // the vortex cheap now it is drawn before the strip, where the strip cannot hide them from the GPU)
@@ -584,13 +719,14 @@ varying float vB;
 varying vec2 vUv;
 varying float vA;
 varying float vEdge;
+varying float vSpark;
 void main() {
   // bright at the head, fading along the tail, soft across
   float d = pow(vUv.x, 1.6) * exp(-vUv.y * vUv.y * 9.0);
   vec3 col = mix(uA, uHot, clamp(vB * 0.6, 0.0, 1.0));
   // capped well under the bloom's threshold even where several streaks cross: the poles and ramps stay the brightest
-  // (towards the screen's edges, beside the camera where no pole stands, they may go brighter)
-  gl_FragColor = vec4(min(col * d * uOpacity * vA * clamp(vB * 1.2, 0.5, 1.2), vec3(mix(0.22, 0.6, vEdge))), 1.0);
+  // (towards the screen's long edges, beside the camera where no pole stands, they go brighter, 0.6 as before, and the sparks to 1.6, past it, so they bloom)
+  gl_FragColor = vec4(min(col * d * uOpacity * vA * clamp(vB * 1.2, 0.5, 1.2), vec3(mix(0.22, mix(0.6, 1.6, vSpark), vEdge))), 1.0);
 }
 `;
 
@@ -609,8 +745,9 @@ class Ribbon {
   /** how far σ is slid (a fraction of the road's width): half a lane on an even road */
   private readonly shift: THREE.BufferAttribute;
   /** vertices across each row (so the strip can bow into a U or a ^, not only twist as a flat sheet) */
-  // (61: enough across, with the surface a road's width past each rail, that a pole's skirt swells up round)
-  private static readonly ACROSS = 61;
+  // (73: enough across, with the surface a road and a half past each rail, that a pole's skirt swells up round; it was 61
+  // over a road's width each side)
+  private static readonly ACROSS = 73;
 
   constructor(mat: THREE.ShaderMaterial, aheads: Float32Array, outerMat: THREE.ShaderMaterial) {
     const n = aheads.length;
@@ -660,8 +797,8 @@ class Ribbon {
   set(i: number, xL: number, xR: number, y: number, z: number, lanes: number, alpha: number, edge = 0): void {
     const k = Ribbon.ACROSS;
     const w = Math.max(0.5, xR - xL);
-    // a road's width beyond each rail (σ from −1 to 2), where the surface carries on and fades out (it was 3 m)
-    const margin = w;
+    // MARGIN road widths beyond each rail, where the surface carries on and fades out (it was a road's width, and 3 m first)
+    const margin = w * MARGIN;
     // on an even number of lanes σ slides half a lane (eased with the lane count as an edge lane tapers in or out)
     const slide = (0.25 * (1 + Math.cos(Math.PI * lanes))) / Math.max(1, lanes);
     for (let j = 0; j < k; j++) {
@@ -730,8 +867,23 @@ export class Hyperspace {
   private readonly tex: THREE.DataTexture;
   private readonly texData = new Uint8Array(COLS * ROWS * 4);
   private readonly outerMat: THREE.ShaderMaterial;
-  /** each zero's gap, how open (by its t): shut near a pole */
-  private zeroK = new Map<number, number>();
+  /** the zeros' gates of light (GATE_VERT), and the bursts as the bikes go through one: the t of each zero burst, when */
+  private readonly gates: THREE.InstancedMesh;
+  private readonly gateMat: THREE.ShaderMaterial;
+  private readonly gateInfo: THREE.InstancedBufferAttribute;
+  private readonly gateBow: THREE.InstancedBufferAttribute;
+  private gateBursts: { t: number; at: number; r: number }[] = [];
+  /** zeros the bikes have gone through (by t), so each bursts once */
+  private gatesPassed = new Set<number>();
+  /** how many gates the bikes went through this frame (for a flash round them: View) */
+  gatesNow = 0;
+  /** when each pole (by its id) was ridden into, for its sear */
+  private poleHits = new Map<number, number>();
+  private readonly poleTop: THREE.InstancedBufferAttribute;
+  private readonly poleHit: THREE.InstancedBufferAttribute;
+  /** the pole tops' colours this frame: the hazard colour, then the palette's scale (POLE_SCALE), far last */
+  private readonly topCols = Array.from({ length: POLE_SCALE.length + 1 }, () => new THREE.Color());
+  private readonly topOut = new THREE.Color();
   private rowBase = 0;
   private rowFrom = 0;
   private rowTo = 0;
@@ -796,10 +948,9 @@ export class Hyperspace {
       uniforms: {
         uZeta: { value: this.tex }, uRowNow: { value: 0 }, uRowsPerM: { value: 1 / (METRES_PER_T * DT) },
         uSingN: { value: 0 }, uZeroN: { value: 0 }, uGramN: { value: 0 },
-        uC0: c(), uC1: c(), uC2: c(), uC3: c(), uRailL: c(), uRailR: c(), uLine: c(), uNight: c(), uHot: c(), uHazard: c(),
+        uC0: c(), uC1: c(), uC2: c(), uC3: c(), uRailL: c(), uRailR: c(), uNight: c(), uHot: c(), uHazard: c(),
         uSing: { value: Array.from({ length: MAX_SING }, () => new THREE.Vector4()) },
         uZeros: { value: new Array(MAX_MARKS).fill(0) },
-        uZeroK: { value: new Array(MAX_MARKS).fill(0) },
         uGram: { value: new Array(MAX_MARKS).fill(0) },
       },
     });
@@ -821,19 +972,68 @@ export class Hyperspace {
       fragmentShader: POLE_FRAG,
       transparent: true,
       depthWrite: false,
-      uniforms: { uSize: { value: new THREE.Vector2(4.2, 22) }, uRing: c(), uHot: c(), uTime: { value: 0 }, uGlow: { value: 1 }, uPixel: { value: 0.001 }, uSizeY: { value: 22 } },
+      uniforms: { uSize: { value: new THREE.Vector2(4.2, 22) }, uTime: { value: 0 }, uGlow: { value: 1 }, uPixel: { value: 0.001 }, uSizeY: { value: 22 } },
     });
     const pgeo = new THREE.PlaneGeometry(1, 1);
     this.poleFade = new THREE.InstancedBufferAttribute(new Float32Array(96), 1);
     pgeo.setAttribute('aFade', this.poleFade);
     this.poleFoot = new THREE.InstancedBufferAttribute(new Float32Array(96 * 3), 3);
     pgeo.setAttribute('aFoot', this.poleFoot);
+    this.poleTop = new THREE.InstancedBufferAttribute(new Float32Array(96 * 3), 3);
+    pgeo.setAttribute('aTop', this.poleTop);
+    this.poleHit = new THREE.InstancedBufferAttribute(new Float32Array(96), 1);
+    pgeo.setAttribute('aHit', this.poleHit);
     this.poles = new THREE.InstancedMesh(pgeo, this.poleMat, 96);
     this.poles.count = 0;
     this.poles.frustumCulled = false;
     this.poles.renderOrder = 3;
     this.poles.name = 'poles';
     this.group.add(this.poles);
+
+    // the zeros' gates: one band of 160 quads round, three rows across (inside edge, line, outside edge)
+    const SEG = 160;
+    const gpos: number[] = [];
+    const gg: number[] = [];
+    const gidx: number[] = [];
+    for (let i = 0; i <= SEG; i++) {
+      for (const side of [-1, 0, 1]) {
+        gpos.push(0, 0, 0);
+        gg.push((i / SEG) * Math.PI * 2, side);
+      }
+      if (i > 0) {
+        const a = (i - 1) * 3;
+        const b = i * 3;
+        for (let k = 0; k < 2; k++) gidx.push(a + k, b + k, a + k + 1, a + k + 1, b + k, b + k + 1);
+      }
+    }
+    const ggeo = new THREE.BufferGeometry();
+    ggeo.setAttribute('position', new THREE.Float32BufferAttribute(gpos, 3));
+    ggeo.setAttribute('aG', new THREE.Float32BufferAttribute(gg, 2));
+    ggeo.setIndex(gidx);
+    this.gateInfo = new THREE.InstancedBufferAttribute(new Float32Array((MAX_GATES + GATE_BURSTS) * 4), 4);
+    ggeo.setAttribute('aGate', this.gateInfo);
+    this.gateBow = new THREE.InstancedBufferAttribute(new Float32Array(MAX_GATES + GATE_BURSTS), 1);
+    ggeo.setAttribute('aBow', this.gateBow);
+    this.gateMat = new THREE.ShaderMaterial({
+      vertexShader: GATE_VERT,
+      fragmentShader: GATE_FRAG,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      // no stacking (as the ring rows): where gates overlap the brightest is kept, not the sum
+      blending: THREE.CustomBlending,
+      blendEquation: THREE.MaxEquation,
+      blendSrc: THREE.OneFactor,
+      blendDst: THREE.OneFactor,
+      uniforms: { uColor: c(), uTime: { value: 0 }, uPixel: { value: 0.001 } },
+    });
+    this.gates = new THREE.InstancedMesh(ggeo, this.gateMat, MAX_GATES + GATE_BURSTS);
+    this.gates.count = 0;
+    this.gates.frustumCulled = false;
+    // after the strip and the surface beyond the rails (2.5), with the poles
+    this.gates.renderOrder = 2.8;
+    this.gates.name = 'zero gates';
+    this.group.add(this.gates);
 
     const primes = primesTo(VORTEX_P_MAX);
     // one quad, x along the streak (0 tail, 1 head), y across; one instance a prime
@@ -888,15 +1088,15 @@ export class Hyperspace {
    * How high the poles' skirts lift the ribbon at x (metres across) and `ahead` metres in front of the bikes, as drawn
    * (the highest of any pole near), for the riders to ride over them. 0 out of the void.
    */
-  /** how high the small jump at each zero lifts a rider `ahead` metres in front of the bikes, at `speed` (0 out of the void) */
-  hopAt(ahead: number, speed: number): number {
-    if (!this.group.visible) return 0;
-    const u = this.mat.uniforms;
-    const zs = u.uZeros.value as number[];
-    const zk = u.uZeroK.value as number[];
-    let h = 0;
-    for (let i = 0; i < (u.uZeroN.value as number); i++) h = Math.max(h, zeroHop(ahead - zs[i], speed, zk[i]));
-    return h;
+  /** A bike rode into a pole (by its id): it sears (POLE_SEAR). */
+  poleHitBy(id: number): void {
+    this.poleHits.set(id, this.time);
+  }
+
+  /** How high a rider rides at x, `ahead` metres in front of the bikes, at `speed`: over the skirts, lifting off them (rideOver). */
+  rideAt(x: number, ahead: number, speed: number): number {
+    if (!this.group.visible || !(this.mat.uniforms.uSingN.value as number)) return 0;
+    return rideOver((a) => this.skirtAt(x, ahead + a), speed, this.distNow + ahead);
   }
 
   skirtAt(x: number, ahead: number): number {
@@ -920,6 +1120,9 @@ export class Hyperspace {
     this.zeros = [];
     this.grams = [];
     this.markedTo = -Infinity;
+    this.gatesPassed.clear();
+    this.gateBursts = [];
+    this.poleHits.clear();
     this.wipeAt = -1;
     this.wipeKey = '';
     this.rolls = [];
@@ -932,8 +1135,12 @@ export class Hyperspace {
     this.group.visible = false;
   }
 
+  /** where the bikes are along the road (for the glide's points fixed on the road: rideAt) */
+  private distNow = 0;
+
   update(p: HyperspaceScene): void {
     const { dist } = p;
+    this.distNow = dist;
     this.time += p.dt;
     // The stretch to draw: the first not yet wholly behind (a wipeout's, until the city is back).
     let cur: Stretch | null = null;
@@ -1022,7 +1229,6 @@ export class Hyperspace {
     u.uC3.value.copy(primeColor(31));
     u.uRailL.value.copy(live.edgeLeft.color);
     u.uRailR.value.copy(live.edgeRight.color);
-    u.uLine.value.copy(primeColor(41)).lerp(this.white, 0.3);
     u.uNight.value.copy(live.night.color);
     u.uHot.value.copy(primeColor(59)).lerp(this.white, 0.4);
     u.uHazard.value.copy(live.hazard.color);
@@ -1030,23 +1236,14 @@ export class Hyperspace {
     // the zeros and Gram points ahead
     this.markZeros(tNow);
     const zs = u.uZeros.value as number[];
-    const zk = u.uZeroK.value as number[];
     let zn = 0;
-    const zeroKNow = new Map<number, number>();
     for (const z of this.zeros) {
       if (zn >= MAX_MARKS) break;
-      const ahead = (z - tNow) * METRES_PER_T;
-      // (open from the moment it is first drawn; a pole at it keeps a bridge in its own lane, RIBBON_FRAG)
-      const was = this.zeroK.get(z) ?? 1;
-      const k = Math.min(1, was + p.dt / 0.4);
-      zeroKNow.set(z, k);
-      zs[zn] = ahead;
-      zk[zn] = k;
-      zn++;
+      zs[zn++] = (z - tNow) * METRES_PER_T;
     }
-    this.zeroK = zeroKNow;
     u.uZeroN.value = zn;
     u.uGramN.value = 0;
+    this.placeGates(p, only, wipe, tNow);
 
     // the poles
     let n = 0;
@@ -1056,13 +1253,31 @@ export class Hyperspace {
     // Each fades in over POLE_FADE_IN seconds from when it is first drawn (wherever that is: the rules place them from
     // spawnAhead out to a row's gap further), so none pops in (Ed, 2026-12-07: "poles ... aren't drawn far enough away").
     const seenNow = new Map<number, number>();
+    // the pole tops' colours: the hazard colour, then the palette's scale far out, each as bright as the hazard colour
+    const hz = live.hazard.color;
+    const peak = Math.max(hz.r, hz.g, hz.b, 1e-3);
+    this.topCols[0].copy(hz);
+    POLE_SCALE.forEach((q, j) => {
+      const c = this.topCols[j + 1].copy(livePrime(q).color);
+      c.multiplyScalar(peak / Math.max(c.r, c.g, c.b, 1e-3));
+    });
+    for (const [id, at] of this.poleHits) if (this.time - at > POLE_SEAR) this.poleHits.delete(id);
+    const top = (ahead: number, id: number | undefined, i: number) => {
+      const step = poleTopStep(ahead);
+      const k = Math.min(POLE_SCALE.length - 1, Math.floor(step));
+      this.topOut.copy(this.topCols[k]).lerp(this.topCols[k + 1], step - k);
+      this.poleTop.setXYZ(i, this.topOut.r, this.topOut.g, this.topOut.b);
+      const hit = id === undefined ? undefined : this.poleHits.get(id);
+      this.poleHit.setX(i, hit === undefined ? 0 : Math.exp(-(this.time - hit) / (POLE_SEAR * 0.35)));
+    };
     for (const o of near) {
       if (n >= this.poles.instanceMatrix.count) break;
       const first = o.id === undefined ? this.time - POLE_FADE_IN : this.poleSeen.get(o.id) ?? this.time;
       if (o.id !== undefined) seenNow.set(o.id, first);
       const fade = Math.min(1, (this.time - first) / POLE_FADE_IN);
-      // (standing on top of its own skirt)
-      this.m4.makeTranslation(o.x, o.y + SKIRT_HEIGHT * fade, -(o.d - dist));
+      // (standing on top of its own skirt, its foot sunk into it)
+      this.m4.makeTranslation(o.x, o.y + (SKIRT_HEIGHT - POLE_SINK) * fade, -(o.d - dist));
+      top(o.d - dist, o.id, n);
       this.poles.setMatrixAt(n, this.m4);
       this.poleFade.setX(n, fade * fade * (3 - 2 * fade));
       this.heatAt(p, o.x, o.d, this.footCol);
@@ -1082,7 +1297,8 @@ export class Hyperspace {
     for (const g of this.poleGhosts) {
       if (n >= this.poles.instanceMatrix.count) break;
       const left = g.fade * (1 - (this.time - g.at) / POLE_FADE_IN);
-      this.m4.makeTranslation(g.x, g.y + SKIRT_HEIGHT * left, -(g.d - dist));
+      this.m4.makeTranslation(g.x, g.y + (SKIRT_HEIGHT - POLE_SINK) * left, -(g.d - dist));
+      top(g.d - dist, undefined, n);
       this.poles.setMatrixAt(n, this.m4);
       this.poleFade.setX(n, left * left * (3 - 2 * left));
       this.heatAt(p, g.x, g.d, this.footCol);
@@ -1093,12 +1309,12 @@ export class Hyperspace {
     this.poleSeen = seenNow;
     this.poleFade.needsUpdate = n > 0;
     this.poleFoot.needsUpdate = n > 0;
+    this.poleTop.needsUpdate = n > 0;
+    this.poleHit.needsUpdate = n > 0;
     this.poles.count = n;
     this.poles.instanceMatrix.needsUpdate = n > 0;
     u.uSingN.value = Math.min(n, MAX_SING);
     const pu = this.poleMat.uniforms;
-    pu.uRing.value.copy(live.hazard.color);
-    pu.uHot.value.copy(live.hazard.color).lerp(this.white, 0.6);
     pu.uTime.value = this.time;
     pu.uSize.value.set(4.2, p.poleHeight);
     pu.uSizeY.value = p.poleHeight;
@@ -1119,6 +1335,66 @@ export class Hyperspace {
     // a bright colour from the palette: its accent (the jump ramps' colour), warming to near-white at the brightest dots
     vu.uA.value.copy(live.accent.color).multiplyScalar(1.3);
     vu.uHot.value.copy(live.accent.color).lerp(this.white, 0.65).multiplyScalar(1.4);
+  }
+
+  /**
+   * The zeros' gates of light (GATE_VERT): one round the strip at each zero ahead, and a burst round the bikes as they go
+   * through one (each zero once).
+   */
+  private placeGates(p: HyperspaceScene, only: Stretch[], wipe: number, tNow: number): void {
+    const info = this.gateInfo.array as Float32Array;
+    this.gatesNow = 0;
+    let n = 0;
+    const radiusAt = (d: number) => {
+      const e = edgesAt(p.road, d);
+      const xl = p.laneToX(e.left - 0.5);
+      const xr = p.laneToX(e.right + 0.5);
+      // (the rails inside it however the strip is bowed there: they stand bow · half² above or below its middle)
+      const half = (xr - xl) / 2;
+      const bow = this.bowAt(d - p.dist);
+      return { x: (xl + xr) / 2, r: Math.hypot(half, bow * half * half) + GATE_OVER, bow };
+    };
+    for (const z of this.zeros) {
+      const ahead = (z - tNow) * METRES_PER_T;
+      if (ahead <= 0 && !this.gatesPassed.has(z) && ahead > -40) {
+        this.gatesPassed.add(z);
+        this.gateBursts.push({ t: z, at: this.time, r: radiusAt(p.dist).r });
+        this.gatesNow++;
+      }
+      if (n >= MAX_GATES || ahead > GATE_SHOW || ahead < -60) continue;
+      const d = p.dist + ahead;
+      const g = radiusAt(d);
+      const far = Math.max(0, Math.min(1, (GATE_SHOW - ahead) / GATE_SHOW_FADE));
+      const fade = far * far * (3 - 2 * far) * voidAt(only, d, wipe);
+      if (fade <= 0) continue;
+      this.m4.makeTranslation(g.x, p.lift(d), -ahead);
+      this.gates.setMatrixAt(n, this.m4);
+      info.set([g.r, gateFlash(ahead), fade, 0], n * 4);
+      this.gateBow.setX(n, g.bow);
+      n++;
+    }
+    // Through a gate: a ring of its light bursting outward round the bikes, carried with them as it grows and fades.
+    this.gateBursts = this.gateBursts.filter((b) => this.time - b.at < GATE_BURST_TIME);
+    for (const b of this.gateBursts) {
+      const k = (this.time - b.at) / GATE_BURST_TIME;
+      const g = radiusAt(p.dist);
+      this.m4.makeTranslation(g.x, p.lift(p.dist), -2);
+      this.gates.setMatrixAt(n, this.m4);
+      const grow = 1 + (GATE_BURST_GROW - 1) * (1 - (1 - k) * (1 - k));
+      info.set([b.r * grow, (1 - k) * (1 - k), wipe, 1], n * 4);
+      this.gateBow.setX(n, g.bow);
+      n++;
+    }
+    // (forget zeros long behind)
+    if (this.gatesPassed.size > 64) for (const z of this.gatesPassed) if (z < tNow - 1) this.gatesPassed.delete(z);
+    this.gates.count = n;
+    this.gates.instanceMatrix.needsUpdate = n > 0;
+    this.gateInfo.needsUpdate = n > 0;
+    this.gateBow.needsUpdate = n > 0;
+    const gu = this.gateMat.uniforms;
+    gu.uColor.value.copy(this.mat.uniforms.uHot.value);
+    gu.uTime.value = this.time;
+    gu.uPixel.value = p.pixel;
   }
 
   private wipeLeft(): number {

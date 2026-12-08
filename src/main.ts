@@ -342,7 +342,7 @@ attachSwipe(input, canvas);
 // Play or Tutorial is chosen, then the same ride simply carries on.
 // (The development switches in the address skip it.)
 let mode: 'title' | 'tutorial' | 'play' =
-  ['seed', 'score', 'skip', 'lanes', 'quality', 'notitle', 'slow', 'replay', 'hyperspace'].some((k) => params.has(k)) ? 'play' : 'title';
+  ['seed', 'score', 'skip', 'lanes', 'quality', 'notitle', 'slow', 'replay', 'hyperspace', 'harness'].some((k) => params.has(k)) ? 'play' : 'title';
 if (params.has('tutorial')) mode = 'title';
 // No bikes on the street under the title card (Ed, 2026-12-08): the first leaps in when Play or Tutorial is chosen.
 view.bikesHidden = mode === 'title';
@@ -620,7 +620,6 @@ function frame(now: number): void {
   if (mode !== 'title' && !params.has('plainpause') && loadReadyCalled) {
     pauseScene ??= makePauseScene();
     const pb = perfStart();
-    pauseScene.figures = view.era === 'figure';
     pauseScene.prebuild(state.peak, view.buildRoom(), dt);
     perfSlow(pb, 'pause riders (background)', 1);
   }
@@ -789,6 +788,12 @@ requestAnimationFrame(frame);
   },
   /** pause and resume, for automated checks */
   pause: () => pause(),
+  /** move the tutorial's card on (1) or back (-1), as a swipe on it or a tap on > or < does, for automated checks */
+  nav: (dir: 1 | -1) => hud.onCardNav?.(dir),
+  /** whether the game is paused */
+  get paused() {
+    return paused;
+  },
   /** step the rules `n` times without drawing (`each` runs before every step), for frame scripts to fast-forward */
   advance: (n: number, each?: (s: SimState) => void) => {
     for (let i = 0; i < n; i++) {
