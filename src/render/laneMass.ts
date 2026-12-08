@@ -40,6 +40,16 @@ export const MASS = {
    */
   sweep: { accel: 180, brake: 70 },
   /**
+   * The glide into the lane (Ed, 2026-12-08: "the bikes can take longer to centre in the lane"): the
+   * sweep crosses most of the way as fast as the rules' line, then eases the last `reach` of a lane into
+   * the lane's centre, no faster than the distance left over `tail` seconds (about `tail` × 3 to
+   * settle), with a `crawl` (lanes per second) so it arrives. Before the glide it brakes at up to
+   * `brake` m/s² (firmer than the sweep's own), so the glide begins close behind the rules' line.
+   * With it, a heavier settle: the overshoot's swing cut to `overshoot` of today's and damped to `zeta`,
+   * and the lean-out as it brakes into the lane read from `leanOut` of the braking. Off in a calm change, whose own ease is already slow.
+   */
+  glide: { tail: 0.22, reach: 0.25, brake: 140, crawl: 0.03, overshoot: 0.45, zeta: 0.8, leanOut: 0.5 },
+  /**
    * the lean: radians per m/s of sideways speed and the most it leans (as before), how stiff and
    * damped its spring is, and the counter-steer flick (rad/s, kicked away from the move as a bike
    * sets off after at least `rest` seconds still; it counts as moving above `moving` m/s)
@@ -103,17 +113,31 @@ export function softLimit(x: number, limit: number): number {
  * slowing by at most `brake` m/s², braking in time to stop exactly on it. When the goal moves on
  * before it arrives (another press), it simply speeds up again: one continuous sweep.
  */
-export function sweepStep(s: Spring, goal: number, vmax: number, accel: number, brake: number, dt: number): void {
+export function sweepStep(s: Spring, goal: number, vmax: number, accel: number, brake: number, dt: number, tail = 0, tailBrake = brake): void {
   if (dt <= 0) return;
   const n = Math.max(1, Math.ceil(dt / SUB));
   const h = dt / n;
+  const G = MASS.glide;
+  const gliding = tail > 0;
+  const stop = gliding ? Math.max(brake, tailBrake) : brake;
   for (let i = 0; i < n; i++) {
     const d = goal - s.x;
     if (d === 0 && s.v === 0) return;
+    const ad = Math.abs(d);
     // Planned on a little less than the brakes can do, so they always keep up.
-    const want = Math.sign(d) * Math.min(vmax, Math.sqrt(2 * brake * 0.9 * Math.abs(d)));
+    let speed: number;
+    if (!gliding) speed = Math.min(vmax, Math.sqrt(2 * brake * 0.9 * ad));
+    else if (ad <= G.reach) {
+      // The glide: the last of the way it eases into the lane's centre, no faster than the distance left
+      // over `tail`, plus a crawl so it arrives rather than creeping for ever.
+      speed = Math.min(vmax, ad / tail + G.crawl);
+    } else {
+      // Before it: braking (firmly, `tailBrake`) down to the glide's speed by the time it is `reach` from the centre.
+      speed = Math.min(vmax, Math.sqrt(2 * stop * 0.9 * (ad - G.reach)) + G.reach / tail + G.crawl);
+    }
+    const want = Math.sign(d) * speed;
     const dv = want - s.v;
-    const lim = (s.v === 0 || Math.sign(dv) === Math.sign(s.v) ? accel : brake) * h;
+    const lim = (s.v === 0 || Math.sign(dv) === Math.sign(s.v) ? accel : stop) * h;
     s.v += Math.max(-lim, Math.min(lim, dv));
     s.x += s.v * h;
     // Arrived: stop on the goal.
@@ -150,9 +174,9 @@ export class LaneBody {
    * jumps are not moves and are left out). It hangs from that place on a damped spring: returns
    * how far from it it is drawn (metres), `gain` (0..1) times the spring's swing, within ±`limit`.
    */
-  step(dt: number, dp: number, gain: number, limit: number, laneWidth = MASS_LANE): number {
+  step(dt: number, dp: number, gain: number, limit: number, laneWidth = MASS_LANE, zeta = MASS.overshoot.zeta): number {
     if (dt <= 0) return this.offset;
-    const { omega, zeta } = MASS.overshoot;
+    const { omega } = MASS.overshoot;
     const n = Math.max(1, Math.ceil(dt / SUB));
     const h = dt / n;
     const pv = dp / dt;
@@ -180,9 +204,10 @@ export class LaneBody {
    * lean from the sideways acceleration (`MASS.real`): the counter-steer flick away, then deep into the
    * move as it sets off, through upright at the middle of the move (its fastest), out the other way as
    * it brakes into the new lane, and upright again once there: an S. `calm` (0..1) is how calm the
-   * change is: a calm drift leans nearer the real amount for its gentle acceleration.
+   * change is: a calm drift leans nearer the real amount for its gentle acceleration. `out` scales the
+   * lean-out as it brakes into the lane (the glide's `leanOut`; 1 as before).
    */
-  leanStep(dt: number, v: number, amount: number, flick = 1, omega = MASS.lean.omega, zeta = MASS.lean.zeta, model = 0, calm = 0): number {
+  leanStep(dt: number, v: number, amount: number, flick = 1, omega = MASS.lean.omega, zeta = MASS.lean.zeta, model = 0, calm = 0, out = 1): number {
     const L = MASS.lean;
     const target = Math.min(L.max, Math.max(-L.max, -v * L.perSpeed));
     this.plain += (target - this.plain) * Math.min(1, dt * 14);
@@ -197,19 +222,21 @@ export class LaneBody {
     springTo(this.lean, target, 0, omega, zeta, dt);
     const was = amount <= 0 ? this.plain : this.plain + amount * (this.lean.x - this.plain);
     if (model <= 0 || dt <= 0) {
-      if (dt > 0) this.realStep(dt, v, flick, calm);
+      if (dt > 0) this.realStep(dt, v, flick, calm, 1, out);
       return was;
     }
-    const now = this.realStep(dt, v, flick, calm, amount);
+    const now = this.realStep(dt, v, flick, calm, amount, out);
     return was + Math.min(1, model) * (now - was);
   }
 
   /** The real shape's lean (see `leanStep`), kept up to date whether it is drawn or not, so the knob blends smoothly. */
-  private realStep(dt: number, v: number, flick: number, calm: number, amount = 1): number {
+  private realStep(dt: number, v: number, flick: number, calm: number, amount = 1, out = 1): number {
     const R = MASS.real;
     const c = Math.max(0, Math.min(1, calm));
     // The acceleration, read from the speed through a short filter (exact for a steady acceleration).
-    const a = (v - this.vf) * R.rate;
+    let a = (v - this.vf) * R.rate;
+    // Braking into the lane (the acceleration against the motion) leans `out` as far: a weighty bike's lean-out.
+    if (a * this.vf < 0) a *= out;
     this.vf += (v - this.vf) * Math.min(1, dt * R.rate);
     // Leaning into the acceleration, as tan θ = a / g would, within the cap.
     const per = R.perAccel + (R.calmPerAccel - R.perAccel) * c;
