@@ -92,6 +92,7 @@ src/audio/     Sound, driven by the same events.
   harmony.ts     the key, chords and scale both gears share
   sfx.ts         smashes, hits, score blips, thunder (the smash and wall sounds rendered into buffers ahead of time)
 src/hud.ts     The score (the peak), banners, the best score on the title card, the pause screen's logo, score and debug button; sizes, places and glows the dial.
+src/scoreDots.ts  The High Score drawn as a dot matrix on a small canvas, its "HI SCORE" label in a 5-dot font, and the digits burning at your peak (fire bands; a block glitch in hyperspace). The flame simulation, the bands, the glitch and the label font are pure and tested.
 src/dial.ts    The dial: ticks counting the number you are on, and the number in segment digits; the pop, roll and sweep on each change.
 src/main.ts    Wires it together.
 src/musicLab.ts, music.html  The music lab: a fader for the number, the tempo curves to drag, the switch, the styles,
