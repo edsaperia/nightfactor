@@ -623,38 +623,68 @@ export class Hud {
 
   /** the dial is (partly) in its equation place: its transform is set here each frame, not eased by CSS */
   private dialInEquation = false;
+  /** the equation place, eased (screen CSS pixels and scale; NaN before the first) */
+  private eqX = NaN;
+  private eqY = NaN;
+  private eqS = NaN;
+  private eqLast = -1;
 
   /**
    * The tutorial's equation (Ed, 2026-12-08, question 518): on the factorisation cards the dial stands at
    * the left of the screen, its number level with the "=" and just left of it, so the line reads
-   * [number] = 5 × 3 × 2. It is drawn at 72% of its size ("a little smaller"); if even that does not fit
-   * between the screen's edge and the "=" (a formation far to the left, a narrow phone), it shrinks to fit,
-   * down to 30% (a phone with the formation in the far left lane leaves about 90 pixels), and past that it is held at the edge. Kept inside the screen top and bottom. Its place is
-   * blended from the usual one by `k` (the "=" fading in, eased), so it slides there and back smoothly and
-   * follows the formation frame by frame as it changes lanes or gains and loses bikes.
+   * [number] = 5 × 3 × 2. It is drawn at 72% of its size ("a little smaller"), shrinking to fit between the
+   * screen's edge and the "=" down to 45%. Where even that does not fit (on a phone, a formation of three
+   * in the far left lanes puts the "=" about 30 pixels from the edge), it stands just above the "=", its
+   * number over it, at 45%, rather than cover it. Kept inside the screen. The place is eased (so a change
+   * between beside and above, or a lane change, glides) and blended from the usual one by `k` (the "="
+   * fading in), so the dial slides there and back smoothly.
    */
   private equationPlace(eq: { x: number; y: number; size: number }, homeLeft: number, homeTop: number, k: number, margin: number, w: number, h: number): void {
     if (!this.dialInEquation) {
       this.dialInEquation = true;
       this.dialBox.classList.remove('placed');
+      this.eqX = NaN;
     }
     const width = Math.max(1, this.dial.width);
+    const c = this.dial.centre;
     const right = eq.x - Math.max(10, eq.size * 0.7);
-    let s = 0.72;
-    if (width * s > right - margin) s = THREE.MathUtils.clamp((right - margin) / width, 0.3, 0.72);
-    const x = THREE.MathUtils.clamp(right - width * s, margin, w - margin - width * s);
-    // The number sits about the ring's middle: put that on the "=".
-    const y = THREE.MathUtils.clamp(eq.y - this.dial.centre * s, margin, h - margin - this.dial.height * s);
+    let s = Math.min(0.72, (right - margin) / width);
+    let x: number;
+    let y: number;
+    if (s >= 0.45) {
+      // Beside the "=": the number (about the ring's middle) level with it.
+      x = right - width * s;
+      y = eq.y - c * s;
+    } else {
+      // Above it: the ring's middle over the "=", its lowest ticks just clear of it.
+      s = 0.45;
+      x = eq.x - c * s;
+      y = eq.y - Math.max(10, eq.size * 0.7) - this.dial.height * s;
+    }
+    x = THREE.MathUtils.clamp(x, margin, w - margin - width * s);
+    y = THREE.MathUtils.clamp(y, margin, h - margin - this.dial.height * s);
+    const now = performance.now();
+    const dt = this.eqLast < 0 ? 0 : Math.min(0.1, (now - this.eqLast) / 1000);
+    this.eqLast = now;
+    if (Number.isNaN(this.eqX)) {
+      this.eqX = x;
+      this.eqY = y;
+      this.eqS = s;
+    } else {
+      const f = 1 - Math.exp(-dt / 0.15);
+      this.eqX += (x - this.eqX) * f;
+      this.eqY += (y - this.eqY) * f;
+      this.eqS += (s - this.eqS) * f;
+    }
     // The box's own place (CSS top and left, before the transform).
-    const bx = x - this.dialBox.offsetLeft;
-    const by = y - this.dialBox.offsetTop;
+    const bx = this.eqX - this.dialBox.offsetLeft;
+    const by = this.eqY - this.dialBox.offsetTop;
     const lx = homeLeft + (bx - homeLeft) * k;
     const ly = homeTop + (by - homeTop) * k;
-    const ls = 1 + (s - 1) * k;
+    const ls = 1 + (this.eqS - 1) * k;
     this.dialBox.style.transformOrigin = '0 0';
     this.dialBox.style.transform = `translate(${lx.toFixed(1)}px, ${ly.toFixed(1)}px) scale(${ls.toFixed(3)})`;
   }
-
 }
 
 /** Copy text the old way: select it in a hidden text box and ask the browser to copy (true if it did). */
