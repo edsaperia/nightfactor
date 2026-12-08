@@ -178,34 +178,10 @@ export class GameAudio {
     }
   }
 
-  /** when the last smash was (audio clock), for "a smash after a quiet spell" */
-  private lastSmash = -Infinity;
-
-  /**
-   * The whisper's lines come mostly just after something dramatic (Ed, 2026-12-08): a wipeout (once the wreck has
-   * slid), a ramp jump, a wall cleared, or a smash after 12 s without one. (A drawbridge leap and riding into
-   * hyperspace cue it from bridgeLeap and setHyperspace.)
-   */
-  private cueWhisper(events: readonly SimEvent[]): void {
-    const w = this.whisper;
-    if (!w || !this.ctx) return;
-    const now = this.ctx.currentTime;
-    for (const e of events) {
-      if (e.type === 'crash') w.cue('wipeout', 2.5);
-      else if (e.type === 'jump') w.cue('jump', 1.6);
-      else if (e.type === 'wallCleared') w.cue('wall', 1.2);
-      else if (e.type === 'smash') {
-        if (now - this.lastSmash > 12) w.cue('smash', 1.2);
-        this.lastSmash = now;
-      }
-    }
-  }
-
   handle(events: readonly SimEvent[], state: SimState): void {
     const sfx = this.sfx;
     // The new 2 rides in: the music opens back up under its leap (muted or not, so it is never left muffled).
     if (events.some((e) => e.type === 'respawn')) this.music?.setMuffled(false);
-    this.cueWhisper(events);
     if (!sfx || this.muted) return;
     for (const e of events) {
       if (e.type === 'smash') {
@@ -215,13 +191,13 @@ export class GameAudio {
       }
       else if (e.type === 'wallCleared') sfx.wallDown(e.rest.length);
       else if (e.type === 'crash') {
-        // (into a pole in hyperspace, a laser's zap, not an explosion: Ed, 2026-12-08)
-        if (e.obstacle?.kind === 'pole') sfx.zap(1.5);
+        // (into a pole in hyperspace, the riders of light obliterated, not an explosion: Ed, 2026-12-08)
+        if (e.obstacle?.kind === 'pole') sfx.obliterate(1.5);
         else sfx.wipeout();
         this.revving = false;
         this.music?.setMuffled(true);
       } else if (e.type === 'respawn') sfx.jump(); else if (e.type === 'hit') {
-        if (e.obstacle.kind === 'pole') sfx.zap(e.lostBike ? 1 : 0.7);
+        if (e.obstacle.kind === 'pole') sfx.obliterate(e.lostBike ? 1 : 0.7);
         else sfx.hit(e.lostBike);
       }
       else if (e.type === 'transform') sfx.transform(e.to > e.from, state.score);
@@ -248,7 +224,6 @@ export class GameAudio {
    */
   setHyperspace(on: boolean): void {
     this.music?.setHyperspace(on);
-    if (on && !this.whisperWanted.hyper) this.whisper?.cue('hyperspace', 2.5);
     this.whisperWanted.hyper = on;
     this.whisper?.setHyperspace(on);
   }
@@ -267,10 +242,8 @@ export class GameAudio {
     w.pitch = this.whisperPitch;
     w.setDistance(this.whisperDistance);
     if (want.now) {
-      // ?whisper=now: the first line straight away, then short gaps, to hear the reading quickly.
+      // ?whisper=now: the first line straight away.
       w.firstGap = 1;
-      w.gapMin = 3;
-      w.gapMax = 6;
     }
   }
 
@@ -371,7 +344,6 @@ export class GameAudio {
   }
 
   bridgeLeap(phase: 'off' | 'land'): void {
-    if (phase === 'land') this.whisper?.cue('bridge', 1.0);
     if (!this.sfx || this.muted) return;
     if (phase === 'off') {
       this.sfx.jump();

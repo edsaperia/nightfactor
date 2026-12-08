@@ -97,9 +97,8 @@ src/audio/     Sound, driven by the same events.
   outputMeter.ts the audio check's measuring parts, ported from Witch: the mic judge, the clock watch, the click counter (pure)
   audioCheck.ts  ?audiocheck: the audio check's panel over the game, with the mic test (question 520)
   whisper.ts     the whisper: the reading's lines in order, one file each (public/whisper/<id>.m4a), fetched three lines ahead
-                 from the first moment of play (never on the loading path); a line may start 20 s after the last, is cued
-                 by the next dramatic moment (a wipeout, a ramp jump, a drawbridge leap, a wall cleared, riding into
-                 hyperspace, a smash after a quiet spell; audio.ts calls `cue`), and comes anyway 44 to 60 s on; low in
+                 from the first moment of play (never on the loading path); more or less continuously, a break of 3 to 10 s
+                 between lines (from the run's seed; nothing in play cues it); low in
                  the mix, no ducking, louder and closer in hyperspace; through the phone line (live: 300-3,400 Hz
                  biquads, a waveshaper's saturation and bit-crush, a faint hiss, the odd dropout and crackle, mixed with
                  the clean voice by its strength); the tape (cassette keys, motor, the answering machine's beeps, a
@@ -120,7 +119,7 @@ src/musicLab.ts, music.html  The music lab: a fader for the number, the tempo cu
 src/whisperLab.ts, whisper.html  The whisper lab: a slider for every knob on the voice (VoiceSettings in whisper.ts), the music under it, the settings to copy (see [DEVELOPING](DEVELOPING.md#the-audio-check-and-the-whisper-lab)); on the site, not linked; `npm run build:whisperlab` makes it one file.
 src/rhythm/, rhythm.html  The rhythm test page (see [Hyperspace as a rhythm game: the test page](HYPERSPACE.md#hyperspace-as-a-rhythm-game-the-test-page)): chart.ts its rules (pure,
                tested in test/rhythm.test.ts), scene.ts its picture, main.ts the clock, input, HUD and knobs. Not used by the game.
-scripts/       scene.cjs, the fast scene harness (jump to a scene, step it on a fixed clock undrawn, draw and shoot only the frames wanted: docs/DEVELOPING.md); bench.cjs, the performance benchmark; soak.cjs, an hour's automated ride charted, for leaks and decay; replay-hitches.cjs, a replay code played on the bench's harness with every slow frame listed and what happened in it; variety-frames.cjs, the obstacle catalogue in play (turned cars, two-lane pieces, a mixed wall); pixdiff.cjs, which compares two frames pixel by pixel;
+scripts/       scene.cjs, the fast scene harness (jump to a scene, step it on a fixed clock undrawn, draw and shoot only the frames wanted: docs/DEVELOPING.md); picture-check.cjs, fixed scenes compared with reference pictures on frames-store; speed-check.cjs, the draw cost of a busy city and a busy hyperspace against speed-baseline.json; bench.cjs, the performance benchmark; soak.cjs, an hour's automated ride charted, for leaks and decay; replay-hitches.cjs, a replay code played on the bench's harness with every slow frame listed and what happened in it; variety-frames.cjs, the obstacle catalogue in play (turned cars, two-lane pieces, a mixed wall); pixdiff.cjs, which compares two frames pixel by pixel;
                equation-frames.cjs, frames of the dial and the times signs; hud-frames.cjs, the HUD layout; dial-change-frames.cjs, the dial through changes (a strip per scene); one-long-run-frames.cjs, the wipeout,
                the leap and the landing, the bikes at 30 and 150 m/s, the score kept across two wipeouts; sky-frames.cjs, every sky;
                machine-frames.cjs, the big machines in play (each tier, and the formation riding past a three-lane titan);
@@ -129,7 +128,7 @@ scripts/       scene.cjs, the fast scene harness (jump to a scene, step it on a 
                (a beginner, a prime-seeker and a power-of-two jumper; `node scripts/level-bots.cjs 12 1,2,3,4,5,6,7,8 rows` the mixed smash rows before and after, `variety` the extra big obstacles below 200);
                mixed-row-frames.cjs, a mixed smash row ahead and a pack of 3s breaking it in the lanes of 2s, desktop and phone;
                whisper-render.py, the whisper's lines rendered offline (Kokoro's voice, whispered by noise resynthesis, AAC) into public/whisper/;
-               whisper-check.cjs, the whisper checked headless by its state (order, gaps, a cue, mute, pause, the switch, nothing on the title card or in
+               whisper-check.cjs, the whisper checked headless by its state (order, breaks, mute, pause, the switch, nothing on the title card or in
                the tutorial, carrying on next visit); whisper-samples.cjs, listening samples rendered offline on the game's own code (dry, in game, in the mix).
 public/whisper/  The whisper's sound, one file per line (<id>.m4a, AAC); a real recording replaces them file for file.
 test/          Rules tests (factorising, formations, smashing, armour, jump ramps (and that they come whatever the bikes carry), smash walls, determinism;
