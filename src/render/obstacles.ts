@@ -19,7 +19,7 @@ import { tuning } from '../sim/tuning';
 import { dressFor, dressReady } from './obstacleCatalogue';
 import { perfNote } from '../perf';
 import { makeRng, range } from '../sim/rng';
-import { bikeDetail, bikeEnvironment, generateBike, wornTexture, type Bike } from './bike';
+import { bikeDetail, bikeEnvironment, generateBike, wornTexture, type Bike, type Era } from './bike';
 import { basePalette, live, liveColorVersion, livePrime, paletteMoved, primeTier, colourKey } from './colors';
 import { fadeNearCamera, markNearFade, nearFade, withBend } from './bend';
 import { addRemap } from './remap';
@@ -465,7 +465,10 @@ function recolourRider(bike: Bike, level: number): void {
 export class Obstacles {
   readonly group = new THREE.Group();
   private spare = new Map<ObstacleKind, Visual[]>();
-  private spareBikes = new Map<number, Bike[]>();
+  private spareBikes = new Map<string, Bike[]>();
+  /** the era enemy riders are built in: the formation's (View.followEra), so they ride the same machines as you */
+  era: Era = 'today';
+  private bikeKey = (prime: number) => `${prime}/${this.era}`;
   private live = new Map<number, Visual>();
   private lights: THREE.PointLight[] = [];
   private time = { value: 0 };
@@ -745,11 +748,11 @@ float lightLevel(float b) {
   }
 
   private takeBike(prime: number): Bike {
-    const spare = this.spareBikes.get(prime);
+    const spare = this.spareBikes.get(this.bikeKey(prime));
     if (spare?.length) return spare.pop()!;
     // The same machine you would ride for this prime, blacked out.
     // Built in its prime's colour in the page's first palette, and recoloured to the live one (see repaint).
-    return generateBike(prime, { tier: primeTier(prime), neonColor: livePrime(prime).baseColor.getHex(), hostile: true });
+    return generateBike(prime, { tier: primeTier(prime), era: this.era, neonColor: livePrime(prime).baseColor.getHex(), hostile: true });
   }
 
   private recolourVisual = (vis: Visual): void => {
@@ -777,13 +780,14 @@ float lightLevel(float b) {
     v.group.visible = false;
     if (v.bike && v.bikeHolder) {
       v.bikeHolder.remove(v.bike.group);
-      const list = this.spareBikes.get(v.level) ?? [];
+      const key = `${v.level}/${v.bike.spec.era}`;
+      const list = this.spareBikes.get(key) ?? [];
       list.push(v.bike);
-      this.spareBikes.set(v.level, list);
+      this.spareBikes.set(key, list);
       v.bike = null;
       // Keep the spares few: at huge numbers nearly every rider carries a prime never seen before.
       while (this.spareBikes.size > 24) {
-        const [oldest, bikes] = this.spareBikes.entries().next().value as [number, Bike[]];
+        const [oldest, bikes] = this.spareBikes.entries().next().value as [string, Bike[]];
         bikes.forEach((b) => b.dispose());
         this.spareBikes.delete(oldest);
       }
@@ -848,7 +852,7 @@ float lightLevel(float b) {
   private setLevel(v: Visual, o: Obstacle): void {
     const level = o.level;
     if (v.level === level && ((!this.models && !this.variety) || v.oid === o.id)) return;
-    if (v.kind === 'rider' ? v.bikeHolder && !this.spareBikes.get(level)?.length : !this.models && (this.variety || !(v.kind in BUILDERS))) {
+    if (v.kind === 'rider' ? v.bikeHolder && !this.spareBikes.get(this.bikeKey(level))?.length : !this.models && (this.variety || !(v.kind in BUILDERS))) {
       const wall = o.wall === undefined ? undefined : this.walls.find((w) => w.id === o.wall);
       const ready = v.kind === 'rider' ? false : dressReady(o, v.pairHere, wall);
       if (!ready) {

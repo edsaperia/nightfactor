@@ -123,9 +123,20 @@ function plain(g: THREE.BufferGeometry): THREE.BufferGeometry {
   return g;
 }
 
+/**
+ * While a bike is being built (buildFutureBike), its lines of light and its energy are held back and merged
+ * once at the end, so the size family's own parts join the era's body in the same meshes (no extra draws).
+ */
+let holding = false;
+const heldEnergy = new Map<THREE.Material, THREE.BufferGeometry[]>();
+
 /** Merge geometries already placed in profile space into one mesh (the energy of a bike: one draw). */
 function oneMesh(kit: FutureKit, geos: THREE.BufferGeometry[], mat: THREE.Material): THREE.Mesh | null {
   if (!geos.length) return null;
+  if (holding) {
+    heldEnergy.set(mat, [...(heldEnergy.get(mat) ?? []), ...geos]);
+    return null;
+  }
   const merged = mergeGeometries(geos.map(plain));
   for (const g of geos) g.dispose();
   if (!merged) return null;
@@ -156,6 +167,7 @@ function laser(a: THREE.Vector3, b: THREE.Vector3, radius: number, mat: THREE.Ma
 }
 /** Add the gathered lines to the bike, one mesh per material. */
 function flushLasers(kit: FutureKit): void {
+  if (holding) return;
   for (const [mat, geos] of pending) {
     const merged = mergeGeometries(geos);
     for (const g of geos) g.dispose();
@@ -242,6 +254,26 @@ export function futureWheel(kit: FutureKit, radius: number, width: number, x: nu
 
 // ---------------------------------------------------------------------------------------------------
 // Bodywork
+
+/**
+ * A bike of the new eras: the era's bodywork with its size family's own parts (familyTouches), their lines
+ * of light and their energy each merged into one mesh per material at the end. Returns where the rider and
+ * the lights go. (The era's look is all here and in futureWheel: another look for an era replaces these.)
+ */
+export function buildFutureBike(kit: FutureKit): FutureFrame {
+  holding = true;
+  let f: FutureFrame;
+  try {
+    f = buildFutureBody(kit);
+    familyTouches(kit, f);
+  } finally {
+    holding = false;
+  }
+  flushLasers(kit);
+  for (const [mat, geos] of heldEnergy) oneMesh(kit, geos, mat);
+  heldEnergy.clear();
+  return f;
+}
 
 /** Build the class's bodywork; returns where the rider and the lights go. */
 export function buildFutureBody(kit: FutureKit): FutureFrame {
@@ -751,4 +783,140 @@ function starship(kit: FutureKit): FutureFrame {
     flank: false,
     bars: mats.neon,
   };
+}
+
+// ---------------------------------------------------------------------------------------------------
+// The size families in the new eras (Ed, 2026-12-08, question 496: every size in every era)
+
+/** The tier from which a titan carries a second pair of pods (about 130), a lit spine (about 450) and a third pair (a million). */
+const TITAN_SECOND = 12 / 14 + 0.5 * (2 / 14);
+const TITAN_SPINE = 12 / 14 + 0.8 * (2 / 14);
+const TITAN_THIRD = 2.5;
+
+/**
+ * What makes each size family itself in an era that is not today's, on top of its proportions (eraClass in
+ * bike.ts): a scooter's box behind the seat, a cruiser's backrest and feet forward, a superbike's canopy,
+ * a titan's engine pods (a second pair from about 130, a lit spine from about 450, a third pair from a
+ * million), each made in the era's own way: plate on the exo-bikes, thrust rings on the hover bikes,
+ * energy edged in light from the phase bikes up.
+ */
+export function familyTouches(kit: FutureKit, f: FutureFrame): void {
+  const { spec, mats } = kit;
+  const { wheelbase: wb, bodyWidth: bw, seatHeight: sH } = spec;
+  const halfW = bw / 2;
+  const era = spec.style;
+  const energy = era === 'phase' || era === 'light' || era === 'star';
+  const shell = era === 'exo' ? mats.plate : mats.trim;
+  // Everything here is gathered into one mesh per material (its lines and energy join the body's own, held
+  // back by buildFutureBike), and the bike's frame batching (batch.ts) merges those with the body's parts.
+  const gathered = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  const gather = (g: THREE.BufferGeometry, mat: THREE.Material) => {
+    const list = gathered.get(mat) ?? [];
+    list.push(g);
+    gathered.set(mat, list);
+  };
+  const energyGeos: THREE.BufferGeometry[] = [];
+  /** a closed shape: solid on the exo and hover bikes, energy with a line of light along its top from the phase bikes up */
+  const body = (secs: Section[], z = 0, square = 3) => {
+    const g = kit.loftGeometry(secs, square, 8);
+    g.translate(0, 0, z);
+    if (energy) {
+      energyGeos.push(g);
+      for (let i = 0; i < secs.length - 1; i++) {
+        const a = secs[i];
+        const b = secs[i + 1];
+        laser(v(a.x, a.y + a.h, z), v(b.x, b.y + b.h, z), 0.02, mats.neon);
+      }
+    } else gather(g, shell);
+  };
+  const block = (mat: THREE.Material, x: number, y: number, z: number, sx: number, sy: number, sz: number) => {
+    const g = new THREE.BoxGeometry(sx, sy, sz);
+    g.translate(x, y, z);
+    gather(g, mat);
+  };
+  if (spec.family === 'scooter') {
+    // A box behind the seat, lit along its back.
+    const x = f.tailTip.x + 0.18;
+    const y = sH + 0.1;
+    body([
+      { x: x - 0.14, y, h: 0.08, w: halfW * 0.55 },
+      { x: x - 0.1, y, h: 0.13, w: halfW * 0.8 },
+      { x: x + 0.1, y, h: 0.13, w: halfW * 0.8 },
+      { x: x + 0.14, y, h: 0.08, w: halfW * 0.55 },
+    ], 0, 5);
+    block(mats.neon, x - 0.15, y, 0, 0.012, 0.02, bw * 0.6);
+    // Sitting up, feet on a floor.
+    f.shoulder = v(f.hip.x + 0.06, f.hip.y + 0.54);
+    f.headForward = Math.min(f.headForward, 0.05);
+  } else if (spec.family === 'cruiser') {
+    // A backrest behind the rider, feet forward, and the bars pulled back to meet the hands.
+    body([
+      { x: f.hip.x - 0.16, y: f.hip.y + 0.02, h: 0.035, w: halfW * 0.5 },
+      { x: f.hip.x - 0.12, y: f.hip.y + 0.2, h: 0.09, w: halfW * 0.6 },
+      { x: f.hip.x - 0.07, y: f.hip.y + 0.34, h: 0.03, w: halfW * 0.45 },
+    ], 0, 3);
+    f.foot = v(wb * 0.62, f.foot.y + 0.06);
+    f.shoulder = v(f.hip.x + 0.12, f.hip.y + 0.58);
+    f.barAt = v(f.barAt.x - wb * 0.06, f.barAt.y + 0.1);
+    f.headForward = Math.min(f.headForward, 0.05);
+  } else if (spec.family === 'super' && !f.enclosed) {
+    // A canopy over the front, and the rider tucked in behind it.
+    const g = kit.loftGeometry([
+      { x: wb * 0.42, y: sH + 0.18, h: 0.04, w: halfW * 0.5 },
+      { x: wb * 0.58, y: sH + 0.3, h: 0.12, w: halfW * 0.62 },
+      { x: wb * 0.78, y: sH + 0.24, h: 0.1, w: halfW * 0.58 },
+      { x: wb * 0.95, y: sH + 0.1, h: 0.03, w: halfW * 0.34 },
+    ], 2.4, 12);
+    gather(g, mats.glass);
+  } else if (spec.family === 'titan') {
+    const pods = (row: number, z: number, y: number, size: number) => {
+      const secs: Section[] = [
+        { x: wb * (0.05 + row * 0.05), y, h: 0.09 * size, w: 0.07 * size },
+        { x: wb * (0.25 + row * 0.03), y, h: 0.17 * size, w: 0.13 * size },
+        { x: wb * (0.62 - row * 0.04), y: y + 0.02, h: 0.18 * size, w: 0.14 * size },
+        { x: wb * (0.86 - row * 0.08), y: y + 0.02, h: 0.1 * size, w: 0.08 * size },
+      ];
+      // A tapered cylinder of eight sides (32 triangles) rather than a loft: six of them on the biggest titans.
+      const len = secs[3].x - secs[0].x;
+      const pod = new THREE.CylinderGeometry(0.62 * size, size, len, 8, 1);
+      pod.rotateZ(-Math.PI / 2);
+      pod.scale(1, 0.17, 0.13);
+      pod.translate(secs[0].x + len / 2, y + 0.01, z);
+      if (energy) {
+        energyGeos.push(pod);
+        laser(v(secs[0].x, y + 0.15 * size, z), v(secs[3].x, y + 0.12 * size, z), 0.02, mats.neon);
+      } else gather(pod, shell);
+      const back = secs[0];
+      const front = secs[secs.length - 1];
+      if (era === 'hover') {
+        // A disc of thrust glowing under each pod.
+        const disc = new THREE.CircleGeometry(0.11 * size, 12);
+        disc.rotateX(Math.PI / 2);
+        disc.translate(wb * 0.42, y - 0.175 * size, z);
+        gather(disc, mats.core);
+      }
+      if (energy) {
+        // Lit at both ends in the bright core, as short thick lines (merged with the body's own).
+        laser(v(front.x - 0.01, front.y, z), v(front.x + 0.012, front.y, z), 0.05 * size, mats.core);
+        laser(v(back.x - 0.012, back.y, z), v(back.x + 0.01, back.y, z), 0.055 * size, mats.core);
+      } else {
+        block(mats.neon, front.x + 0.005, front.y, z, 0.02, 0.12 * size, 0.1 * size);
+        block(mats.burn, back.x - 0.005, back.y, z, 0.02, 0.13 * size, 0.1 * size);
+      }
+    };
+    for (const side of [-1, 1]) {
+      pods(0, side * (halfW * 1.05 + 0.13), sH - 0.16, 1);
+      if (spec.tier >= TITAN_SECOND) pods(1, side * (halfW * 0.95 + 0.1), sH + 0.08, 0.55);
+      if (spec.tier >= TITAN_THIRD) pods(2, side * (halfW * 1.3 + 0.3), sH - 0.3, 0.7);
+    }
+    if (spec.tier >= TITAN_SPINE) laser(v(wb * 0.4, sH + 0.26, 0), v(wb * 0.92, sH + 0.14, 0), 0.016, mats.neon);
+  }
+  // One mesh per material: the lines of light join the bike's own (flushLasers); boxes, rings and lofts here.
+  for (const [mat, geos] of gathered) {
+    const merged = mergeGeometries(geos.map(plain));
+    for (const g of geos) g.dispose();
+    if (merged) kit.add(new THREE.Mesh(kit.track(merged), mat));
+  }
+  flushLasers(kit);
+  oneMesh(kit, energyGeos, mats.energy);
 }

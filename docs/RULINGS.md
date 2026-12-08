@@ -81,6 +81,7 @@ Ed's name for it (Ed, 2026-12-07, questions 449 to 456; mock-ups in draft PR #11
 
 ## Look and palettes
 
+- **Bikes in two dimensions** (Ed, 2026-12-08, question 496: "smashing power is the size of the bike, and speed is how futuristic it is"): a bike's size family and size come from its own prime (log scale, growing gently to the ceiling), the era from the whole number, shared by the whole formation, which changes era together with the fly-together effect and a 10% hysteresis; every size in every era; riders grow far less than their machines; drawing only; hyperspace riders are being decided separately (the light-bike era is the a-billion-plus era for now, its drawing kept in one place to be replaced).
 - **Primes keep distinct colours**, from a sophisticated scheme rather than a rainbow (the colour pass, after the skyline).
 - **Palette drift** (#30): the palette blends slowly into the next during the run and never jumps (Ed, 2026-12-06: no palette jump, not even at a wipeout); the first game is always Ink and vermilion; the drift uses only the 11 readable pairs; a step is 180 s, a third holding and the rest blending.
 - **Skies** (Ed, 2026-12-06, PR #59): each palette its own sky as listed in the glossary, Steel to ember the storm and Sodium and jade the crescent.

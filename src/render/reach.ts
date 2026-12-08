@@ -13,11 +13,26 @@ export const ROAD_BEHIND = 94;
 /** metres of road edges baked behind the bikes for the shaders to read: more than the road, as before (it was 40 behind 30) */
 export const EDGE_BEHIND = 104;
 
+/**
+ * The camera backs off for machines bigger than SIZE_CAMERA_FROM (41's, a titan's size before bikes grew with their primes, so the camera is as it was below that; the size is the prime's,
+ * Ed, 2026-12-08, question 496), by SIZE_CAMERA_BACK metres back and SIZE_CAMERA_UP up per unit of size past it
+ * (1.75 m back for a 997, about 6.3 m at the ceiling's 2.15).
+ */
+export const SIZE_CAMERA_FROM = 1.25;
+export const SIZE_CAMERA_BACK = 7.0;
+export const SIZE_CAMERA_UP = 2.4;
+
 /** Where the k-th of n bikes rides in its lane: two abreast, packed close, a lone last one in the middle. */
-export function packPlace(k: number, n: number): { x: number; z: number } {
+export function packPlace(k: number, n: number, size = 0.9): { x: number; z: number } {
+  // Bigger machines (Ed, 2026-12-08, question 496: the size is the prime's) ride further apart: up to
+  // superbike size the pack is as it always was, two abreast; bigger ones spread out, and from a titan's
+  // size they ride in a staggered single file, a machine's length apart, so they never overlap.
+  const g = Math.max(1, size / 0.95);
+  if (size > 1.22 && n > 1) return { x: (k % 2 ? 0.32 : -0.32) * Math.min(1.6, g), z: k * 2.3 * size };
   const row = Math.floor(k / 2);
   const alone = k === n - 1 && n % 2 === 1;
-  return { x: alone ? 0 : (k % 2 ? 0.44 : -0.44), z: row * 1.75 + (alone ? 0 : (k % 2) * 0.22) };
+  const across = Math.min(0.75, 0.44 * g);
+  return { x: alone ? 0 : (k % 2 ? across : -across), z: row * 1.75 * g + (alone ? 0 : (k % 2) * 0.22 * g) };
 }
 
 /**
