@@ -171,7 +171,7 @@ function movingCells(): Cell[] {
 
 /**
  * The huge band's colossi (tuning.hugeVehicles; Ed, 2026-12-08, question 491) as drawn at a number (&n=, 1,009 by
- * default; &n=1000003 or &n=999999937 to see them grown), each lane its number; then a spire of that number for scale.
+ * default; &n=1000003 or &n=999999937 to see them grown), each lane its number.
  */
 function colossusCells(params: URLSearchParams): Cell[] {
   const n = Math.max(211, Number(params.get('n')) || 1009);
@@ -184,8 +184,7 @@ function colossusCells(params: URLSearchParams): Cell[] {
     for (let lane = 0; lane < v.lanes; lane++) pieces.push({ model, level: n, x: lane * tuning.laneWidth, bare: lane > 0 });
     cells.push({ caption: `${model.name} · colossus at ${n}`, pieces });
   }
-  const spire = catalogueModel(n, 0);
-  cells.push({ caption: `${n} · ${spire.name}, for scale`, pieces: [{ model: spire, level: n, x: 0 }] });
+  // (No spire for scale: since Ed, 2026-12-08, every huge thing is a colossus.)
   return cells;
 }
 

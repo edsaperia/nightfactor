@@ -1,10 +1,11 @@
 /**
  * Vehicles and machines share the huge band (Ed, 2026-12-08, question 491): above 211 everything used to be drawn as
- * a decaying mega-spire, 55 to 68% of the road at high numbers. Now two in three huge things are colossi: heavy
+ * a decaying mega-spire, 55 to 68% of the road at high numbers. Then two in three huge things were colossi: heavy
  * vehicles and machines on the titans' box (trucks, tanks on transporters, war machines, titans, and the band's own
- * tall machines), the rest spires, so spires are about a third of the big things (67 and up) at high numbers.
+ * tall machines), the rest spires. Now (Ed, 2026-12-08: "ditch the spires ... it just doesn't make sense for
+ * permanent structures to be on roads") every huge thing is a colossus.
  *
- * - The share, at 10^4, 10^6 and just under a billion; spires about a third of the big things.
+ * - At 10^4, 10^6 and just under a billion: every huge thing a colossus, no spires.
  * - A colossus has the titans' box and counts its whole length like every machine (ramps' stretches, the clear road).
  * - Military hardware stays two-lane only; every colossus is taller the bigger its number.
  * - Off, no colossus ever (and the old recordings hold: test/bigMachines.test.ts, test/hyperspace.test.ts).
@@ -40,23 +41,19 @@ const runs = AT.map(([name, score]) => {
   return { name, score, bySeed, seen: bySeed.flat() };
 });
 
-describe('the huge band: vehicles and spires', () => {
+describe('the huge band: vehicles and machines, no spires', () => {
   for (const r of runs) {
-    it(`at ${r.name}: about two in three huge things a colossus, spires about a third of the big things`, () => {
+    it(`at ${r.name}: every huge thing a colossus, no spires`, () => {
       const things = r.seen.map((x) => x.o).filter((o) => o.kind !== 'rider' && o.wall === undefined);
       const huge = things.filter((o) => classForLevel(o.level, true) === 'huge');
       const colossi = huge.filter((o) => o.kind === 'colossus');
       const spires = huge.filter((o) => o.kind === 'spire');
       expect(colossi.length + spires.length).toBe(huge.length);
       expect(huge.length).toBeGreaterThan(150);
-      const share = colossi.length / huge.length;
-      // 65% decided lane by lane, a few more where a spire pairs with a colossus and joins it.
-      expect(share).toBeGreaterThan(0.58);
-      expect(share).toBeLessThan(0.78);
-      const big = things.filter((o) => o.level >= 67);
-      const spireShare = spires.length / big.length;
-      expect(spireShare).toBeGreaterThan(0.2);
-      expect(spireShare).toBeLessThan(0.42);
+      expect(spires.length).toBe(0);
+      expect(colossi.length).toBe(huge.length);
+      // Nor anywhere else on the road.
+      expect(things.some((o) => o.kind === 'spire')).toBe(false);
     });
   }
 
@@ -82,7 +79,7 @@ describe('the huge band: vehicles and spires', () => {
     expect(checked).toBeGreaterThan(300);
   });
 
-  it('pairs a colossus with its huge neighbour as one colossus across both lanes, never two spires into one', () => {
+  it('pairs a colossus with its huge neighbour as one colossus across both lanes', () => {
     let pairs = 0;
     // (each seeded run on its own: ids start afresh in each)
     for (const seen of runs.flatMap((r) => r.bySeed)) {
@@ -98,7 +95,7 @@ describe('the huge band: vehicles and spires', () => {
     expect(pairs).toBeGreaterThan(20);
   });
 
-  it('switched off, the huge band is spires as before', () => {
+  it('switched off (hugeVehicles 0), the huge band is spires as before', () => {
     const off = { ...T, hugeVehicles: 0 };
     const { seen } = ride(1, 1000003, 120, off);
     expect(seen.some((x) => x.o.kind === 'colossus')).toBe(false);

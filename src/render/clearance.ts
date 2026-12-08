@@ -1,0 +1,94 @@
+/**
+ * Footbridges and sign gantries stand aside (Ed, 2026-12-08, question 525): none is drawn over a stretch of road
+ * where something taller than it passes (a colossus, a titan, the huge ladder's crane, billboard or rocket), so
+ * nothing clips through one. Drawing only: the rules place the obstacles as ever, and the world leaves out the
+ * gantry or footbridge that would stand over a tall one (`World.update`).
+ *
+ * The obstacles are the rules' own, known from 320 m ahead (`spawnAhead`), before any gantry or footbridge over them
+ * comes out of the far mist, so one is never seen to vanish. How tall each is drawn comes from its kind (and for a
+ * colossus its number), never from building its model, so this costs nothing to work out.
+ */
+import { CLASS_SHAPE, colossusTier, hugeStackHeight, PILLAR_DECK } from '../sim/sizeClasses';
+import { OBSTACLE_SHAPE, reachOf, type Obstacle } from '../sim/sim';
+import { CATALOGUE, colossusBox } from './obstacleCatalogue';
+import { CONTAINER_H } from './obstacleModels';
+
+/** A stretch of road something tall stands over: from and to (road distance, metres), and how tall it is drawn. */
+export interface TallSpan {
+  from: number;
+  to: number;
+  top: number;
+}
+
+/** The tallest colossus at a tier, model units (each is built to its box's height, a little more at most). */
+const colossusTops = new Map<number, number>();
+function colossusTop(tier: number): number {
+  let top = colossusTops.get(tier);
+  if (top === undefined) {
+    top = 0;
+    for (const v of CATALOGUE) if (v.classes.includes('colossus')) top = Math.max(top, colossusBox(v, tier).H * (v.tallness ?? 1.15));
+    colossusTops.set(tier, top);
+  }
+  return top;
+}
+
+/** The tallest of a machine class's kinds, model units (the war mechs stand well over their box). */
+const classTops = new Map<string, number>();
+function classTop(cls: 'titan' | 'industry' | 'war'): number {
+  let top = classTops.get(cls);
+  if (top === undefined) {
+    top = 0;
+    for (const v of CATALOGUE) if (v.classes.includes(cls)) top = Math.max(top, CLASS_SHAPE[cls].height * (v.tallness ?? 1.15));
+    classTops.set(cls, top);
+  }
+  return top;
+}
+
+/** How tall a thing in the road is drawn at most, model units (before the drawing's scale). */
+export function modelTop(o: Obstacle): number {
+  switch (o.kind) {
+    case 'colossus':
+      return colossusTop(colossusTier(o.level));
+    case 'titan':
+    case 'industry':
+    case 'war':
+      return classTop(o.kind);
+    case 'pillar':
+      return PILLAR_DECK + 1.5;
+    case 'stack':
+      return hugeStackHeight(o.level) * CONTAINER_H + 1.5;
+    case 'crane':
+      return 8.5;
+    case 'billboard':
+      return 11.5;
+    case 'rocket':
+      return 16;
+    case 'spire':
+      return 55;
+    default:
+      return OBSTACLE_SHAPE[o.kind].height * 1.15;
+  }
+}
+
+/**
+ * The stretches of road where something stands taller than `least` metres as drawn (`scale`: metres drawn per model
+ * unit, the drawing's 1.25 and the hazard look's 30% taller), into `out` (cleared first). Each reaches as far along
+ * the road as its hit-box and 3 m more (guns, booms and arms reach past it).
+ */
+export function tallSpans(obstacles: readonly Obstacle[], scale: number, least: number, out: TallSpan[] = []): TallSpan[] {
+  out.length = 0;
+  for (const o of obstacles) {
+    if (o.kind === 'rider') continue;
+    const top = modelTop(o) * scale;
+    if (top < least) continue;
+    const reach = reachOf(o.kind) + 3;
+    out.push({ from: o.d - reach, to: o.d + reach, top });
+  }
+  return out;
+}
+
+/** Whether a crossing `half` metres deep at road distance `d`, its underside `height` metres up, is clear of them all. */
+export function clearOver(spans: readonly TallSpan[], d: number, half: number, height: number): boolean {
+  for (const s of spans) if (s.top > height && s.to > d - half && s.from < d + half) return false;
+  return true;
+}
