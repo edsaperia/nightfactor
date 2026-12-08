@@ -22,7 +22,7 @@ import type { Model } from './render/obstacleModels';
 import { barricadeModel, catalogueModel, CATALOGUE, MACHINES, variantModel, type Variant } from './render/obstacleCatalogue';
 import { BARRICADES, BARRICADE_NAMES, CAR_PAINTS, posed, POLICE, TAXI, type Barricade, type Gate } from './render/obstacleKit';
 import { Kit } from './render/obstacleModels';
-import { CLASS_NAMES, CLASS_SHAPE, classForLevel, type SizeClass } from './sim/sizeClasses';
+import { CLASS_NAMES, CLASS_SHAPE, classForLevel, colossusTier, type SizeClass } from './sim/sizeClasses';
 import { OBSTACLE_SCALE, type Obstacle } from './sim/sim';
 import { nthPrime, primeIndex } from './sim/primes';
 import { makeGlowTexture } from './render/world';
@@ -44,7 +44,7 @@ interface Cell {
 const VIEWS: Record<string, [number, number, number]> = { back: [6, 4, 10], side: [12, 3, 1.5], front: [-6, 4, -10], high: [5, 13, 7] };
 
 /** A prime that stands for a class (its first). */
-const PRIME: Record<SizeClass, number> = { cone: 2, tyres: 3, barrel: 5, wreck: 7, skip: 11, car: 17, van: 23, truck: 37, heavy: 47, huge: 67, industry: 67, war: 101, titan: 149 };
+const PRIME: Record<SizeClass, number> = { cone: 2, tyres: 3, barrel: 5, wreck: 7, skip: 11, car: 17, van: 23, truck: 37, heavy: 47, huge: 67, industry: 67, war: 101, titan: 149, colossus: 1009 };
 
 function variantCells(classes: SizeClass[], lanes: 1 | 2): Cell[] {
   const cells: Cell[] = [];
@@ -111,6 +111,26 @@ function machineCells(params: URLSearchParams): Cell[] {
       cells.push({ caption: `${model.name} · ${CLASS_NAMES[cls]}`, pieces });
     }
   }
+  return cells;
+}
+
+/**
+ * The huge band's colossi (tuning.hugeVehicles; Ed, 2026-12-08, question 491) as drawn at a number (&n=, 1,009 by
+ * default; &n=1000003 or &n=999999937 to see them grown), each lane its number; then a spire of that number for scale.
+ */
+function colossusCells(params: URLSearchParams): Cell[] {
+  const n = Math.max(211, Number(params.get('n')) || 1009);
+  const tier = colossusTier(n);
+  const cells: Cell[] = [];
+  for (const v of CATALOGUE) {
+    if (!v.classes.includes('colossus')) continue;
+    const model = variantModel(v, 0, 'colossus', 0, tier);
+    const pieces: Piece[] = [];
+    for (let lane = 0; lane < v.lanes; lane++) pieces.push({ model, level: n, x: lane * tuning.laneWidth, bare: lane > 0 });
+    cells.push({ caption: `${model.name} · colossus at ${n}`, pieces });
+  }
+  const spire = catalogueModel(n, 0);
+  cells.push({ caption: `${n} · ${spire.name}, for scale`, pieces: [{ model: spire, level: n, x: 0 }] });
   return cells;
 }
 
@@ -189,6 +209,7 @@ export function catalogueSheet(renderer: THREE.WebGLRenderer, scene: THREE.Scene
               : page === 'angles' ? angleCells()
               : page === 'huge' ? hugeCells()
               : page === 'machines' ? machineCells(params)
+              : page === 'colossi' ? colossusCells(params)
                 : page === 'two' ? variantCells(['cone', 'tyres', 'barrel', 'wreck', 'skip', 'car', 'van', 'truck', 'heavy', 'huge'], 2)
                   : wallCells();
   // &only=3 (or 3,5,9): just those cells, large.
@@ -202,7 +223,8 @@ export function catalogueSheet(renderer: THREE.WebGLRenderer, scene: THREE.Scene
     paint: 'Faded paints and liveries (tinted toward the palette)', large: 'Vans (23 to 31), large (37 to 61), one lane', huge: 'Huge, one lane (67 and up)',
     two: 'Two-lane pieces: a number over each column', walls: 'Smash walls: each barricade all small primes, then mixed around a gate',
     angles: 'Cars and vans at many angles (turn picked from the id; shrunk to stay in the lane)',
-    machines: 'Big machines: heavy industry (67 to 97), war machines (101 to 139), titans (149 to 199); a number over each lane',
+    machines: 'Big machines: heavy industry (67 to 97), war machines (101 to 139), titans (149 to 199, and their arches); a number over each lane',
+    colossi: 'Colossi: the huge band\'s vehicles and machines (211 up, with the spires), grown for the number',
   };
   document.querySelector('p')!.textContent = `${titles[page] ?? page} · ${currentPalette().name}`;
 

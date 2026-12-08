@@ -459,12 +459,16 @@ describe('switched off', () => {
     // held at 1,000,000,005 and 4,500,000,000,001,335. Re-record on main when main changes placement.
     // With the obstacle primes picked by place among the primes (levelScale 'index'), as recorded; on the log scale
     // (Ed, 2026-12-07, the default) the rows' primes differ: GOLDEN_LOG, recorded then.
-    const OFF_IDX = { ...OFF, levelScale: 'index' as const };
+    // (All of them from before titan arches and the huge band's vehicles, Ed 2026-12-08, questions 490 and 491: they
+    // hold with those off; with them, as the game has them, GOLDEN_COLOSSI, recorded then.)
+    const BEFORE = { ...OFF, titanArches: 0, hugeVehicles: 0 };
+    const OFF_IDX = { ...BEFORE, levelScale: 'index' as const };
     expect([fingerprint(1, BILLION, OFF_IDX), fingerprint(3, 4500000000001335, OFF_IDX)]).toEqual(GOLDEN_MAIN);
     // GOLDEN_LOG with two-lane pieces at the flat 35% they had then; by the number (question 478) GOLDEN_TWO_LANE.
-    const FLAT = { ...OFF, twoLaneByNumber: [] as [number, number][] };
+    const FLAT = { ...BEFORE, twoLaneByNumber: [] as [number, number][] };
     expect([fingerprint(1, BILLION, FLAT), fingerprint(3, 4500000000001335, FLAT)]).toEqual(GOLDEN_LOG);
-    expect([fingerprint(1, BILLION, OFF), fingerprint(3, 4500000000001335, OFF)]).toEqual(GOLDEN_TWO_LANE);
+    expect([fingerprint(1, BILLION, BEFORE), fingerprint(3, 4500000000001335, BEFORE)]).toEqual(GOLDEN_TWO_LANE);
+    expect([fingerprint(1, BILLION, OFF), fingerprint(3, 4500000000001335, OFF)]).toEqual(GOLDEN_COLOSSI);
     const s = createState(1, { ...OFF, startScore: BILLION });
     ride(s, 600, OFF);
     expect(s.hyperspace).toEqual([]);
@@ -484,6 +488,8 @@ const GOLDEN_MAIN = ['187:1278205393:17670.432', '165:4079461929:28615.446'];
 /** On the log scale (2026-12-07, the default): a billion's rows carry small and middling primes as well as spires. */
 const GOLDEN_LOG = ['162:751197068:17670.432', '158:4159216641:28615.446'];
 const GOLDEN_TWO_LANE = ['162:4018483316:17670.432', '158:2423881542:28615.446'];
+/** The huge band's vehicles (Ed, 2026-12-08, question 491): two in three huge things a colossus, the length of a titan. */
+const GOLDEN_COLOSSI = ['162:1125252706:17670.432', '158:615463366:28615.446'];
 
 describe('no forks or merges in hyperspace; lanes grow and leave at the edges (Ed, 2026-12-08, question 485)', () => {
   it('plans no fork in or near hyperspace; the road changes there one edge lane at a time, a leaving lane ending at a pole', () => {

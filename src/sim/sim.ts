@@ -34,12 +34,14 @@ export type ObstacleKind =
   | 'wreck' | 'carClass' | 'vanClass' | 'truck' | 'heavy' | 'pillar'
   // The big machines (tuning.bigMachines): heavy industry (67 to 97, alongside the huge ladder), war machines, titans.
   | 'industry' | 'war' | 'titan'
+  // From 211, sharing the huge band with the spires (tuning.hugeVehicles): the colossi, vehicles and machines on the titans' box.
+  | 'colossus'
   // Hyperspace (tuning.hyperspace): a singularity, unsmashable, with no number.
   | 'pole'
   | 'rider';
 
 /** The kinds of the old ladder (each one model), as against the size classes' (many variants each). */
-export type LadderKind = Exclude<ObstacleKind, 'pole' | 'rider' | 'wreck' | 'carClass' | 'vanClass' | 'truck' | 'heavy' | 'pillar' | 'industry' | 'war' | 'titan'>;
+export type LadderKind = Exclude<ObstacleKind, 'pole' | 'rider' | 'wreck' | 'carClass' | 'vanClass' | 'truck' | 'heavy' | 'pillar' | 'industry' | 'war' | 'titan' | 'colossus'>;
 
 /** Smallest prime first: 2 is a cone, 3 a stack of tyres, 5 a barrel ... 61 a rocket. */
 export const OBSTACLE_LADDER: ObstacleKind[] = [
@@ -78,6 +80,7 @@ export const OBSTACLE_SHAPE: Record<ObstacleKind, { halfLength: number; halfWidt
   industry: CLASS_SHAPE.industry,
   war: CLASS_SHAPE.war,
   titan: CLASS_SHAPE.titan,
+  colossus: CLASS_SHAPE.colossus,
   rider: { halfLength: 0.95, halfWidth: 0.3, height: 1.5 },
   pole: { halfLength: 0.6, halfWidth: 0.85, height: 9 },
 };
@@ -85,7 +88,7 @@ export const OBSTACLE_SHAPE: Record<ObstacleKind, { halfLength: number; halfWidt
 /** The kind of each size class below the huge ones (tiny, wreck and small keep the old ladder's names and boxes). */
 const CLASS_KIND: Record<Exclude<SizeClass, 'huge'>, ObstacleKind> = {
   cone: 'cone', tyres: 'tyres', barrel: 'barrel', wreck: 'wreck', skip: 'skip', car: 'carClass', van: 'vanClass', truck: 'truck', heavy: 'heavy',
-  industry: 'industry', war: 'war', titan: 'titan',
+  industry: 'industry', war: 'war', titan: 'titan', colossus: 'colossus',
 };
 
 /**
@@ -133,9 +136,9 @@ export function bigMachines(t: Tuning): boolean {
   return t.bigMachines && t.sizeClasses;
 }
 
-/** The big machines' kinds: heavy industry, war machines, titans. */
+/** The big machines' kinds: heavy industry, war machines, titans, and the huge band's colossi. */
 export function isMachine(kind: ObstacleKind): boolean {
-  return kind === 'industry' || kind === 'war' || kind === 'titan';
+  return kind === 'industry' || kind === 'war' || kind === 'titan' || kind === 'colossus';
 }
 
 /**
@@ -145,7 +148,11 @@ export function isMachine(kind: ObstacleKind): boolean {
  */
 export function machineKind(s: SimState, t: Tuning, level: number, row: number, lane: number): ObstacleKind {
   const kind = kindForLevel(level, t);
-  if (!bigMachines(t) || classForLevel(level, true) !== 'industry') return kind;
+  if (!bigMachines(t)) return kind;
+  const cls = classForLevel(level, true);
+  // From 211 (Ed, 2026-12-08, question 491): a vehicle or machine `hugeVehicles` of the time, a spire the rest.
+  if (cls === 'huge') return t.hugeVehicles > 0 && hash3(s.seed, row, lane ^ 0x6b2d) % 1000 < t.hugeVehicles * 1000 ? 'colossus' : kind;
+  if (cls !== 'industry') return kind;
   return hash3(s.seed, row, lane ^ 0x1d57) % 1000 < t.industryShare * 1000 ? 'industry' : kind;
 }
 
@@ -251,6 +258,17 @@ export interface Obstacle {
    */
   trio?: [number, number, number];
   trioLanes?: [number, number, number];
+  /**
+   * one of the two outer lanes of a titan arch (tuning.titanArches): its middle lane (`trioLanes[1]`) is the
+   * passage, open in the rules; the middle's id in `trio` is never an obstacle. Each outer lane is judged as a
+   * one-lane obstacle, reaching no further toward the passage.
+   */
+  arch?: true;
+}
+
+/** The ids of a three-lane titan's lanes that stand on the road: all three, or an arch's outer two. */
+export function trioParts(o: Obstacle): number[] {
+  return !o.trio ? [] : o.arch ? [o.trio[0], o.trio[2]] : [...o.trio];
 }
 
 /** How big a bang something of a given prime makes: 2 is slight, large primes are huge. */
@@ -1169,8 +1187,9 @@ function collide(s: SimState, t: Tuning, events: SimEvent[]): void {
       // halfway (so a bike between the two meets both); away from it, as any one-lane obstacle.
       // A three-lane titan likewise: each lane reaches halfway toward its neighbours within the titan.
       const toward = o.pairLane === undefined ? 0 : Math.sign(o.pairLane - o.lane);
-      const left = o.trioLanes ? o.lane > o.trioLanes[0] : false;
-      const right = o.trioLanes ? o.lane < o.trioLanes[2] : false;
+      // (A titan arch's outer lanes do not: its middle lane is the passage.)
+      const left = o.trioLanes && !o.arch ? o.lane > o.trioLanes[0] : false;
+      const right = o.trioLanes && !o.arch ? o.lane < o.trioLanes[2] : false;
       const bike = lanes.findIndex((lane, i) => {
         if (s.factors[i].air) return false;
         const dx = lane - o.lane;
@@ -1432,6 +1451,12 @@ function lanesFor(s: SimState, o: Obstacle, ahead: number): RoadSegment {
   return roadAt(s, d);
 }
 
+/** Whether a lane is a titan arch's passage within reach of `d` (an enemy rider never steers into one there). */
+function underArch(s: SimState, lane: number, d: number): boolean {
+  const reach = reachOf('titan') + 30;
+  return s.obstacles.some((b) => b.arch && b.trioLanes && b.trioLanes[1] === lane && Math.abs(b.d - d) < reach);
+}
+
 /** A neighbouring lane on the road with nothing close by in it, or null. */
 function freeLaneBeside(s: SimState, o: Obstacle, t: Tuning): number | null {
   const options = shuffledLanes(s.rng, 2).map((i) => o.targetLane + (i === 0 ? -1 : 1));
@@ -1442,7 +1467,7 @@ function freeLaneBeside(s: SimState, o: Obstacle, t: Tuning): number | null {
     if (nearRamp(s, t, lane, o.d + 20, 30)) continue;
     const busy = s.obstacles.some(
       (b) => b !== o && Math.abs(b.d - o.d) < 14 && (Math.abs(b.lane - lane) < 0.6 || Math.abs(b.targetLane - lane) < 0.6),
-    );
+    ) || underArch(s, lane, o.d);
     if (!busy) return lane;
   }
   return null;
@@ -1709,7 +1734,9 @@ export function placeRamp(s: SimState, lane: number, d: number, t: Tuning = defa
   s.obstacles = s.obstacles.filter((o) => {
     // A big machine's whole length is kept out of the stretch.
     const room = 2 + (o.kind === 'rider' ? 10 : isMachine(o.kind) ? reachOf(o.kind) : 0);
-    return !(Math.abs(o.lane - lane) < 0.6 && o.d >= d - before - room && o.d <= d + after + room);
+    // A titan arch whose passage is the ramp's lane goes whole: no ramp, run-up or jumper under an arch.
+    const inLane = Math.abs(o.lane - lane) < 0.6 || (!!o.arch && !!o.trioLanes && Math.abs(o.trioLanes[1] - lane) < 0.6);
+    return !(inLane && o.d >= d - before - room && o.d <= d + after + room);
   });
   return ramp;
 }
@@ -2145,8 +2172,10 @@ function pairUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
     if (cls !== classForLevel(b.level, bigMachines(t))) continue;
     if (!branches.some((r) => a.lane >= r.left && b.lane <= r.right)) continue;
     if (s.fork && a.d >= s.fork.d - 60 && a.lane <= s.fork.boundary && b.lane > s.fork.boundary) continue;
-    const machine = cls === 'industry' || cls === 'war' || cls === 'titan';
-    const reach = reachOf(machine ? cls : a.kind) + 3;
+    // In the huge band a pair with a colossus in it is one colossus across both lanes (two spires stay as they were).
+    const colossus = cls === 'huge' && (a.kind === 'colossus' || b.kind === 'colossus');
+    const machine = cls === 'industry' || cls === 'war' || cls === 'titan' || colossus;
+    const reach = reachOf(colossus ? 'colossus' : machine ? (cls as 'industry' | 'war' | 'titan') : a.kind) + 3;
     let steady = true;
     for (const dd of [-reach, 0, reach]) {
       const r = s.fork && a.d + dd >= s.fork.d ? null : roadAt(s, a.d + dd);
@@ -2158,10 +2187,11 @@ function pairUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
     // A big machine's two lanes are one machine of its class (67 to 97: always a machine, never the ladder's
     // tower); each keeps its own prime. Its whole length stays out of ramps' stretches and the clear road.
     if (machine) {
-      const length = reachOf(cls);
+      const kind = colossus ? 'colossus' : (cls as 'industry' | 'war' | 'titan');
+      const length = reachOf(kind);
       if (nearRamp(s, t, a.lane, a.d, length) || nearRamp(s, t, b.lane, a.d, length) || a.d - length <= s.clearRoadTo) continue;
       if (onDrawbridge(s, t, a.d, length)) continue;
-      a.kind = b.kind = cls;
+      a.kind = b.kind = kind;
     }
     b.d = a.d;
     a.pair = b.id;
@@ -2182,6 +2212,7 @@ function pairUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
  * `threeLaneMinRoad` lanes; never across a fork's split nor within 60 m before a fork; never where the road's
  * lanes change within its reach (a merge opening, a narrowing); none of its length in a jump ramp's clear
  * stretch, nor back in the clear road after a respawn. Runs before `pairUp`, which leaves its lanes alone.
+ * `titanArches` of them (a third) are archways over their middle lane, which is then open (Ed, 2026-12-08).
  */
 function trioUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]): void {
   if (!(t.threeLaneChance > 0)) return;
@@ -2240,6 +2271,12 @@ function trioUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
       o.d = m.d;
       o.trio = ids;
       o.trioLanes = lanes;
+    }
+    // A titan arch (tuning.titanArches): its middle lane is the passage, so the middle is no obstacle at all.
+    if (t.titanArches > 0 && hash3(s.seed, m.row, m.lane ^ 0x5a1c) % 1000 < t.titanArches * 1000) {
+      row.splice(row.indexOf(m), 1);
+      byLane.delete(m.lane);
+      a.arch = b.arch = true;
     }
   }
 }

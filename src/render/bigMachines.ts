@@ -22,7 +22,7 @@
 import * as THREE from 'three';
 import { pick, range, type Rng } from '../sim/rng';
 import { AMBER, C, cylGeo, dim, Kit, L, PLASMA, type V3 } from './obstacleModels';
-import { axles, chevrons, COLUMN, FADED, fire, lamp, LX, OLIVE, post, rearEnd, SQ, truckCab, wheel } from './obstacleKit';
+import { axles, belly, chevrons, COLUMN, FADED, fire, lamp, LX, OLIVE, post, rearEnd, SQ, truckCab, wheel } from './obstacleKit';
 
 /** A tier's box: half length, half width, height (model units), as the catalogue's `Box`. */
 export interface MachineBox {
@@ -72,19 +72,19 @@ export function track(k: Kit, x: number, z0: number, z1: number, h: number, w: n
 }
 
 /** Two hazard lamps flashing in turn either side of a point, `gap` apart. */
-function beacons(k: Kit, at: V3, gap: number, size = 0.2): void {
+export function beacons(k: Kit, at: V3, gap: number, size = 0.2): void {
   k.lamp([at[0] - gap / 2, at[1], at[2]], 1, size);
   k.lamp([at[0] + gap / 2, at[1], at[2]], 2, size);
 }
 
 /** A floodlight on a stalk, aimed back toward you, lit or failing. */
-function flood(k: Kit, at: V3, failing: boolean): void {
+export function flood(k: Kit, at: V3, failing: boolean): void {
   k.box('metal', C.dark, at, [0.5, 0.32, 0.18]);
   lamp(k, LX.flood, [at[0], at[1], at[2] + 0.1], [0.42, 0.24, 0.02], failing ? k.failing() : 0);
 }
 
 /** A row of lit or dark windows on a face pointing toward you (+z) or along x. */
-function windows(k: Kit, x0: number, x1: number, y: number, z: number, n: number, h = 0.3): void {
+export function windows(k: Kit, x0: number, x1: number, y: number, z: number, n: number, h = 0.3): void {
   const w = (x1 - x0) / n;
   for (let i = 0; i < n; i++) {
     const lit = k.roll(0.45);
@@ -93,7 +93,7 @@ function windows(k: Kit, x0: number, x1: number, y: number, z: number, n: number
 }
 
 /** A smoke stack, scorched at the lip, with a fire inside now and then. */
-function stack(k: Kit, at: V3, r: number, h: number, burning: boolean): void {
+export function stack(k: Kit, at: V3, r: number, h: number, burning: boolean): void {
   post(k, 'paint', MACHINE.grime, [at[0], at[1] + h / 2, at[2]], r, h, 12);
   post(k, 'metal', C.dark, [at[0], at[1] + h + 0.05, at[2]], r * 1.12, 0.12, 12);
   k.box('glow', LX.reflectRed, [at[0], at[1] + h * 0.8, at[2] + r + 0.01], [r * 1.4, 0.1, 0.01]);
@@ -101,7 +101,7 @@ function stack(k: Kit, at: V3, r: number, h: number, burning: boolean): void {
 }
 
 /** A big warning panel facing you: chevrons over a dark plate, lamps at its corners. */
-function warnPanel(k: Kit, x0: number, x1: number, y: number, z: number, h = 0.5): void {
+export function warnPanel(k: Kit, x0: number, x1: number, y: number, z: number, h = 0.5): void {
   k.box('paint', C.dark, [(x0 + x1) / 2, y, z], [x1 - x0, h + 0.1, 0.06]);
   chevrons(k, x0 + 0.05, x1 - 0.05, y, z + 0.035, h * 0.8, Math.max(4, Math.round((x1 - x0) / 0.3)));
 }
@@ -141,6 +141,8 @@ export function haulTruck(k: Kit, box: MachineBox, b: number, rng: Rng): Machine
     wheel(k, s * (hw - 0.22), hl * 0.5, r, 0.5, C.gunmetal);
     wheel(k, s * (hw - 0.75), hl * 0.5, r, 0.45, C.gunmetal);
   }
+  // Its axle casings and a scrap-packed under-guard between the tyres, down to the road.
+  belly(k, -hw + 0.98, hw - 0.98, -hl * 0.78, hl * 0.82, r * 1.45, MACHINE.grime);
   // Seen from behind: tail lamps, a lit number board, chevrons on the tub's lip, floods on the canopy.
   rearEnd(k, hl * 0.95, hw * 0.9, r * 1.1);
   warnPanel(k, -hw * 0.95, hw * 0.95, y0 + H * 0.3, hl * 0.25 + hl * 0.82, 0.32);
@@ -162,6 +164,11 @@ export function crawlerCrane(k: Kit, box: MachineBox, b: number, rng: Rng): Mach
   k.trim = 0.5;
   for (const s of [-1, 1]) track(k, s * (hw - 0.3), -hl * 0.35, hl * 0.35, 0.9, 0.6, 6);
   k.box('paint', MACHINE.grime, [0, 1.05, 0], [hw * 1.2, 0.3, hl * 0.6]);
+  // Ballast slabs packed between the tracks under the carbody, and the boom dolly it was being moved on:
+  // a low trailer under the boom with counterweights stacked on it up to the lattice.
+  belly(k, -hw + 0.62, hw - 0.62, -hl * 0.35, hl * 0.35, 1.0, MACHINE.grime);
+  belly(k, -hw * 0.8, hw * 0.8, -hl * 0.92, -hl * 0.35, 0.7, C.graphite);
+  for (let i = 0; i < 3; i++) k.box('paint', dim(C.concrete, 0.85 - i * 0.06), [0, 0.95 + i * 0.4, -hl * 0.62 + (i - 1) * 0.2], [hw * 1.4, 0.36, hl * 0.32 - i * 0.3]);
   k.tint = 0.6;
   // The house, turned a little, its counterweight slabs at the back.
   k.frame([0, 1.2, 0], [0, b === 1 ? 0.25 : -0.08, 0], 1, () => {
@@ -229,6 +236,8 @@ export function roadTrain(k: Kit, box: MachineBox, b: number, rng: Rng): Machine
     k.box('glow', LX.hazardSign, [0, H * 0.55, z0 + tlen - 0.12], [0.4, 0.4, 0.02], [0, 0, Math.PI / 4]);
     if (burnt) fire(k, [hw * 0.3, H * 0.75, zc + tlen * 0.2], 1.3);
   }
+  // Under-run guards and spill skirts along the whole train, down to the road between the wheels.
+  belly(k, -hw * 0.72, hw * 0.72, -hl * 0.92, hl * 0.97, H * 0.34, C.graphite);
   rearEnd(k, hl, hw * 0.9, 0.9);
   k.trim = 1;
   return { top: H * 0.86, debris: paint, lightPower: 40 };
@@ -243,6 +252,10 @@ export function harvester(k: Kit, box: MachineBox, b: number, rng: Rng): Machine
   const paint = pick(rng, [FADED.sage, FADED.teal, MACHINE.mineYellow, FADED.mustard]);
   k.trim = 0.5;
   for (const s of [-1, 1]) track(k, s * (hw - 0.3), -hl * 0.7, hl * 0.6, 1.0, 0.6, 7);
+  // Between the tracks, down to the road: the scrap hopper's belly and its chain curtain (Ed crashed into a 97
+  // that looked as if a bike could ride between its tracks).
+  belly(k, -hw + 0.58, hw - 0.58, -hl * 0.7, hl * 0.62, 1.04, MACHINE.grime);
+  for (let i = 0; i < 7; i++) k.box('metal', C.gunmetal, [-hw + 0.7 + i * ((hw * 2 - 1.4) / 6), 0.55, hl * 0.62 + 0.03], [0.05, 0.9, 0.05]);
   k.tint = 0.6;
   // The body: a stepped hull, high at the front, a hopper mouth over the drum.
   k.side('paint', paint, [[-hl * 0.75, 1.0], [-hl * 0.75, H * 0.85], [-hl * 0.3, H], [hl * 0.2, H], [hl * 0.35, H * 0.62], [hl * 0.65, H * 0.55], [hl * 0.65, 1.0]], hw * 1.75);
@@ -278,6 +291,9 @@ export function bucketWheel(k: Kit, box: MachineBox, b: number, rng: Rng): Machi
   const paint = pick(rng, [MACHINE.mineYellow, MACHINE.safety, FADED.offWhite]);
   k.trim = 0.5;
   for (const s of [-1, 1]) track(k, cx + s * (hw - 0.5), -hl * 0.25, hl * 0.55, 1.2, 0.9, 6);
+  // The lower carbody down to the road between the tracks, ballast blocks under the boom's foot.
+  belly(k, cx - hw + 0.92, cx + hw - 0.92, -hl * 0.25, hl * 0.6, 1.65, MACHINE.grime);
+  belly(k, cx - hw * 0.7, cx + hw * 0.7, -hl * 0.55, -hl * 0.25, 1.2, C.concrete);
   k.tint = 0.6;
   k.box('paint', MACHINE.grime, [cx, 1.4, hl * 0.15], [hw * 1.6, 0.5, hl * 0.7]);
   k.box('paint', paint, [cx, 2.6, hl * 0.2], [hw * 1.3, 1.9, hl * 0.6]);
@@ -423,8 +439,11 @@ export function spiderTank(k: Kit, box: MachineBox, b: number, rng: Rng): Machin
     const foot: V3 = broken ? [s * hw * 0.9, 0.25, z + out + 0.8] : [s * hw * 0.98, 0, z + out * 1.5];
     leg(k, paint, [s * hw * 0.5, body + 0.1, z], knee, foot, 0.24);
   }
-  // The chassis and the gun house on a ring.
+  // The chassis and the gun house on a ring; slung under the chassis to the road, its armoured ammunition
+  // pod and the dozer blade it digs in with, so the lane reads blocked between the legs.
   k.box('paint', dim(paint, 0.85), [0, body, 0], [hw * 1.2, 0.7, hl * 1.4]);
+  belly(k, -hw * 0.62, hw * 0.62, -hl * 0.52, hl * 0.58, body - 0.2, dim(paint, 0.6).getHex());
+  k.box('metal', C.gunmetal, [0, 0.45, -hl * 0.56], [hw * 1.5, 0.8, 0.18], [0.2, 0, 0]);
   k.box('paint', paint, [0, body + 0.9, 0.2], [hw * 1.3, 0.9, 2.8]);
   k.tint = 0;
   k.cyl('metal', C.gunmetal, [0, body + 0.4, 0.2], 1.0, 0.2, 'y', 14);
@@ -467,6 +486,9 @@ export function walker(k: Kit, box: MachineBox, b: number, rng: Rng): MachineBui
     k.beam('metal', C.chrome, [hip[0] + s * 0.32, hip[1] - 0.4, 0.2], [knee[0] + s * 0.32, knee[1] + 0.3, knee[2] + 0.3], 0.12);
     k.box('glow', LX.reflect, [knee[0] + s * 0.32, knee[1], knee[2]], [0.01, 0.4, 0.4]);
   }
+  // Hung under the deck between the legs, down to the road: its armoured cargo pod (Ed: nothing to ride between).
+  belly(k, -hw * 0.46, hw * 0.46, -hl * 0.42, hl * 0.42, deck - 0.15, dim(paint, 0.65).getHex());
+  k.box('paint', C.olive, [0, deck * 0.5, hl * 0.43], [hw * 0.7, deck * 0.5, 0.05]);
   // The deck: a wide shallow slab with skirts, lamps under it.
   k.side('paint', paint, [[-hl * 0.55, deck], [-hl * 0.45, deck + 0.7], [hl * 0.55, deck + 0.7], [hl * 0.6, deck + 0.2], [hl * 0.5, deck - 0.2], [-hl * 0.5, deck - 0.2]], hw * 1.9);
   k.tint = 0;
@@ -499,6 +521,7 @@ export function missileCarrier(k: Kit, box: MachineBox, b: number, rng: Rng): Ma
   truckCab(k, -hl, 2.0, hw * 1.9, H * 0.42, paint, { hazards: true });
   k.box('paint', C.graphite, [0, 0.6, 0.6], [hw * 1.5, 0.35, hl * 1.7]);
   axles(k, hw, [-hl + 0.9, -hl + 2.1, hl - 2.4, hl - 1.2], 0.48, 0.34);
+  belly(k, -hw + 0.38, hw - 0.38, -hl * 0.95, hl * 0.97, 0.6);
   // The erector: a canister raised at an angle over the back, pivoting near the tail.
   const raise = b === 1 ? 0.12 : 0.42;
   k.frame([0, 1.0, hl * 0.85], [raise, 0, 0], 1, () => {
@@ -531,6 +554,8 @@ export function superTank(k: Kit, box: MachineBox, b: number, rng: Rng): Machine
   const paint = pick(rng, WAR_PAINTS);
   k.trim = 0.5;
   for (const s of [-1, 1]) for (const zz of [[-hl * 0.95, -hl * 0.05], [hl * 0.05, hl * 0.95]]) track(k, cx + s * (hw - 0.45), zz[0], zz[1], 1.1, 0.8, 5);
+  // Belly armour down to the road between the track units, across both lanes.
+  belly(k, cx - hw + 0.84, cx + hw - 0.84, -hl * 0.95, hl * 0.97, 1.1);
   k.tint = 0.6;
   k.side('paint', paint, [[-hl, 1.2], [-hl * 0.8, H * 0.52], [hl * 0.9, H * 0.55], [hl, H * 0.4], [hl, 1.0], [-hl * 0.9, 1.0]], hw * 1.5, cx);
   for (const s of [-1, 1]) k.box('paint', dim(paint, 0.8), [cx + s * hw * 0.8, H * 0.38, 0], [0.12, 0.7, hl * 1.7]);
@@ -566,6 +591,7 @@ export function artillery(k: Kit, box: MachineBox, b: number, rng: Rng): Machine
   const paint = pick(rng, WAR_PAINTS);
   k.trim = 0.5;
   for (const s of [-1, 1]) track(k, cx + s * (hw - 0.6), -hl * 0.9, hl * 0.8, 1.1, 0.9, 7);
+  belly(k, cx - hw + 1.04, cx + hw - 1.04, -hl * 0.9, hl * 0.82, 1.1);
   k.tint = 0.6;
   k.side('paint', paint, [[-hl * 0.95, 1.1], [-hl * 0.75, 2.0], [hl * 0.8, 2.0], [hl * 0.8, 1.0], [-hl * 0.85, 1.0]], hw * 1.5, cx);
   k.box('paint', dim(paint, 0.9), [cx, 3.1, hl * 0.35], [hw * 1.3, 2.2, hl * 0.8]);
@@ -618,8 +644,12 @@ export function warMech(k: Kit, H: number, b: number, rng: Rng, stride = 0.5, cx
     k.beam('metal', C.chrome, [hp[0] + s * 0.5 * s0, hip - 0.6 * s0, 0.3 * s0], [knee[0] + s * 0.5 * s0, knee[1] + 0.4 * s0, knee[2] + 0.4 * s0], 0.18 * s0);
     k.box('glow', LX.reflect, [knee[0] + s * 0.56 * s0, knee[1], knee[2]], [0.01, 0.6 * s0, 0.6 * s0]);
   }
-  // The pelvis and a hunched torso, leaning forward.
+  // The pelvis and a hunched torso, leaning forward. From the pelvis to the road between the legs hangs its
+  // armoured apron, over a heap of the rubble it stands in, so there is no way between its legs.
   k.box('paint', C.gunmetal, [cx, hip + 0.3 * s0, 0], [2.6 * s0, 1.0 * s0, 1.6 * s0]);
+  k.box('paint', dim(paint, 0.7), [cx, hip * 0.5, 0.75 * s0], [(2.0 * s0 + stride * 2) * 1.05, hip, 0.35 * s0]);
+  k.box('glow', LX.reflect, [cx, hip * 0.25, 0.93 * s0 + 0.01], [(2.0 * s0 + stride * 2) * 0.8, 0.07, 0.01]);
+  k.side('paint', C.concrete, [[-1.6 * s0, 0], [-0.9 * s0, 0.9 * s0], [0.4 * s0, 1.1 * s0], [1.4 * s0, 0]], (2.0 * s0 + stride * 2) * 1.1, cx);
   k.frame([cx, hip + 0.6 * s0, 0], [-0.25, 0, 0], 1, () => {
     k.side('paint', paint, [[1.3 * s0, 0], [1.6 * s0, 2.2 * s0], [1.1 * s0, 4.2 * s0], [-1.4 * s0, 4.4 * s0], [-1.8 * s0, 2.4 * s0], [-1.2 * s0, 0]], 3.4 * s0, 0);
     k.side('paint', dim(paint, 0.7), [[1.0 * s0, 3.6 * s0], [0.8 * s0, 4.5 * s0], [-1.2 * s0, 4.6 * s0], [-1.3 * s0, 3.6 * s0]], 2.4 * s0, 0);
@@ -690,10 +720,17 @@ export function felledTitan(k: Kit, box: MachineBox, lanes: 2 | 3, b: number, rn
   k.beam('paint', paint, sh(1), [X(0.75), t * 0.3, -hl * 0.92], t * 0.5, t * 0.55);
   k.beam('paint', dim(paint, 0.8), [X(0.75), t * 0.3, -hl * 0.92], [X(0.55), t * 0.2, -hl * 1.0], t * 0.4, t * 0.45);
   for (const s of [-1, 1]) k.cyl('metal', C.gunmetal, [X(s * 0.6), t * 0.5, -hl * 0.6], t * 0.35, hw * 0.2, 'x', 12);
-  // Hips and legs trailing toward you, one knee drawn up.
-  k.box('paint', C.gunmetal, [cx, t * 0.45, hl * 0.05], [hw * 0.75, t * 0.8, hl * 0.2]);
+  // Hips and legs trailing toward you, one knee drawn up (across three lanes, splayed into the outer lanes,
+  // its spine between them), and the rubble it ploughed up heaped along both flanks, so every lane it blocks
+  // shows something solid at ride height all along its length.
+  k.box('paint', C.gunmetal, [cx, t * 0.45, hl * 0.05], [hw * (lanes === 3 ? 1.5 : 0.75), t * 0.8, hl * 0.2]);
+  if (lanes === 3) k.box('paint', dim(paint, 0.6), [cx, t * 0.35, hl * 0.5], [hw * 0.45, t * 0.7, hl * 0.9]);
   for (const s of [-1, 1]) {
-    const x = X(s * 0.32);
+    k.side('paint', C.concrete, [[-hl * 0.9, 0], [-hl * 0.7, t * 0.5], [hl * 0.2, t * 0.45], [hl * 0.95, 0]], hw * 0.4, X(s * 0.8));
+    for (let i = 0; i < 3; i++) k.box('metal', pick(k.seeds, [C.rust, C.gunmetal, FADED.rustBrown]), [X(s * range(k.seeds, 0.78, 0.95)), t * 0.35, -hl * 0.6 + i * hl * 0.55], [hw * 0.12, t * 0.3, hl * 0.25], [range(k.seeds, -0.5, 0.5), range(k.seeds, 0, 3), 0]);
+  }
+  for (const s of [-1, 1]) {
+    const x = X(s * (lanes === 3 ? 0.62 : 0.32));
     const up = s > 0;
     const knee: V3 = [x + s * hw * 0.1, up ? t * 1.15 : t * 0.35, up ? hl * 0.4 : hl * 0.5];
     const foot: V3 = [x + s * hw * 0.16, t * 0.3, hl * 0.88];
@@ -731,6 +768,8 @@ export function landship(k: Kit, box: MachineBox, b: number, rng: Rng): MachineB
   const deck = H * 0.42;
   k.trim = 0.5;
   for (const s of [-1, 0, 1]) track(k, cx + s * (hw - 0.6), -hl * 0.7, hl * 0.8, 1.3, 1.1, 6);
+  // The hull's keel plating, down to the road between the bogies across all three lanes.
+  belly(k, cx - hw * 0.9, cx + hw * 0.9, -hl * 0.55, hl * 0.9, 1.3, dim(paint, 0.55).getHex());
   k.tint = 0.6;
   // The hull: a bow at the far end, a flat stern toward you.
   const prof: [number, number][] = [[-hw * 0.88, 1.2], [-hw, deck * 0.6], [-hw * 0.96, deck], [hw * 0.96, deck], [hw, deck * 0.6], [hw * 0.88, 1.2]];
@@ -778,8 +817,13 @@ export function crawlerTransporter(k: Kit, box: MachineBox, b: number, rng: Rng)
   k.trim = 0.5;
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) for (const dx of [-0.55, 0.55]) track(k, cx + sx * (hw - 1.2) + dx, sz * hl * 0.65 - 1.7, sz * hl * 0.65 + 1.7, 1.3, 0.9, 4);
   k.tint = 0.6;
-  // The deck, with its girder skirt; jacking columns over each truck.
+  // The deck, with its girder skirt; jacking columns over each truck. Corrugated ballast skirts hang from the
+  // deck's edges to the road on every side, so no lane under it looks open (an open one is an arch's alone).
   k.box('paint', paint, [cx, deck, 0], [hw * 2, 0.9, hl * 2]);
+  belly(k, cx - hw * 0.98, cx + hw * 0.98, hl * 0.86, hl * 0.95, deck - 0.4, dim(paint, 0.6).getHex());
+  belly(k, cx - hw * 0.98, cx + hw * 0.98, -hl * 0.95, -hl * 0.86, deck - 0.4, dim(paint, 0.6).getHex());
+  for (const sx of [-1, 1]) k.box('paint', dim(paint, 0.6), [cx + sx * hw * 0.97, deck / 2, 0], [0.1, deck, hl * 1.8]);
+  for (let i = 0; i < 9; i++) k.box('paint', dim(paint, 0.5), [cx - hw * 0.9 + i * hw * 0.225, (deck - 0.4) / 2, hl * 0.95 + 0.03], [0.06, deck - 0.5, 0.04]);
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) k.box('paint', dim(paint, 0.8), [cx + sx * (hw - 1.2), 1.7, sz * hl * 0.65], [1.6, 1.0, 1.6]);
   // Control cabs at the corners toward you.
   for (const sx of [-1, 1]) {
@@ -823,6 +867,8 @@ export function mobileFactory(k: Kit, box: MachineBox, b: number, rng: Rng): Mac
   for (const s of [-1, 0, 1]) for (const zz of [[-hl * 0.9, -hl * 0.1], [hl * 0.1, hl * 0.9]]) track(k, cx + s * (hw - 0.7), zz[0], zz[1], 1.2, 1.0, 4);
   k.tint = 0.6;
   k.box('paint', C.graphite, [cx, base - 0.1, 0], [hw * 2, 0.5, hl * 2]);
+  // The chassis' skirt down to the road between the track blocks, all along.
+  belly(k, cx - hw * 0.95, cx + hw * 0.95, -hl * 0.92, hl * 0.95, base - 0.2, MACHINE.grime);
   // The hall, its sawtooth roof.
   const hallH = H * 0.42;
   k.box('paint', paint, [cx, base + hallH / 2, 0], [hw * 1.9, hallH, hl * 1.8]);
@@ -853,4 +899,187 @@ export function mobileFactory(k: Kit, box: MachineBox, b: number, rng: Rng): Mac
   k.tag([cx + hw * 0.96, base + hallH * 0.25, 0], 3.0, 1.0, 'x', Math.floor(range(k.seeds, 0, 8)));
   k.trim = 1;
   return { top: H, debris: paint, light: AMBER.clone(), lightPower: 60 };
+}
+
+// --- Titan arches (tuning.titanArches; Ed, 2026-12-08, question 490) -----------------------------
+
+/**
+ * The light lining a titan arch's passage: a road tunnel's warm white, which no palette's hazard colour
+ * ever is, so the way through reads as a way through and never as something to dodge.
+ */
+export const TUNNEL = new THREE.Color(1.9, 1.75, 1.35);
+/** How high a titan arch's passage is, model units (6.3 m drawn: a bike, the camera behind it, and room over both). */
+export const ARCH_CLEAR = 3.9;
+
+/**
+ * The passage through a titan arch's middle lane, from `x0` to `x1` (its inner walls, at the lane's edges) and
+ * `z0` to `z1` along the road, `top` high: walls faced in dark panels, a soffit over it, rows of tunnel lamps
+ * across the ceiling, lines of light along both walls, a lit portal at each end with green lamps at its
+ * feet, and a pale pool of light on the road all the way through. Nothing of it reaches into the lane.
+ */
+export function passage(k: Kit, x0: number, x1: number, top: number, z0: number, z1: number): void {
+  const cx = (x0 + x1) / 2;
+  const w = x1 - x0;
+  const zm = (z0 + z1) / 2;
+  const len = z1 - z0;
+  const t = k.trim;
+  k.trim = 0;
+  // The walls (the outer hulls' inner faces) and the soffit.
+  for (const x of [x0 - 0.06, x1 + 0.06]) k.box('paint', C.graphite, [x, top / 2, zm], [0.12, top, len]);
+  k.box('metal', C.dark, [cx, top + 0.12, zm], [w + 0.24, 0.24, len]);
+  // Tunnel lamps across the ceiling, every 1.5 units; lines of light low and high along each wall.
+  const n = Math.max(3, Math.round(len / 1.5));
+  for (let i = 0; i < n; i++) lamp(k, TUNNEL, [cx, top - 0.03, z0 + ((i + 0.5) / n) * len], [w * 0.62, 0.06, 0.34], i % 7 === 3 ? k.failing() : 0);
+  for (const x of [x0 + 0.015, x1 - 0.015]) for (const y of [0.32, top * 0.66]) lamp(k, TUNNEL, [x, y, zm], [0.02, 0.07, len * 0.98]);
+  // The portals: a lit frame round each mouth, green lamps at its feet (the way is open).
+  for (const z of [z1 + 0.02, z0 - 0.02]) {
+    for (const x of [x0 + 0.04, x1 - 0.04]) lamp(k, TUNNEL, [x, top / 2, z], [0.12, top, 0.04]);
+    lamp(k, TUNNEL, [cx, top - 0.06, z], [w, 0.12, 0.04]);
+    for (const x of [x0 + 0.18, x1 - 0.18]) lamp(k, L.green, [x, 0.22, z], [0.18, 0.18, 0.05]);
+  }
+  // A pale pool on the road through it.
+  lamp(k, TUNNEL.clone().multiplyScalar(0.28), [cx, 0.025, zm], [w * 0.9, 0.02, len + 1.2]);
+  k.trim = t;
+}
+
+/** A solid tracked hull filling one outer lane of an arch, from the road up to `h`: tracks, a full skirt, a hull. */
+function archHull(k: Kit, x: number, hw: number, hl: number, h: number, paint: number, shade = 1): void {
+  track(k, x, -hl * 0.92, hl * 0.92, 1.3, hw * 1.7, 7);
+  // An armoured skirt down to the road over the whole length, so nothing shows beneath.
+  k.box('paint', dim(paint, 0.7 * shade), [x, 0.75, 0], [hw * 1.95, 1.3, hl * 1.7]);
+  k.box('paint', dim(paint, shade), [x, 1.3 + (h - 1.3) / 2, 0], [hw * 2, h - 1.3, hl * 1.8]);
+  for (const s of [-1, 1]) k.box('glow', LX.reflect, [x + s * (hw + 0.01), 1.0, 0], [0.01, 0.08, hl * 1.5]);
+}
+
+/**
+ * A gatehouse crawler across three lanes (invented): two armoured towers on tracks, one in each outer lane,
+ * joined over the middle lane by a gatehouse block with a raised portcullis and crenellations: a siege gate
+ * gone mobile, its gate left open. The middle lane is a lit tunnel (`passage`), high enough for any bike.
+ */
+export function gatehouseCrawler(k: Kit, box: MachineBox, b: number, rng: Rng): MachineBuilt {
+  const { L: hl, W, H } = box;
+  const { cx, hw } = spanOf(3, W);
+  const paint = pick(rng, TITAN_PAINTS);
+  const xl = cx - COLUMN;
+  const xr = cx + COLUMN;
+  const x0 = cx - COLUMN / 2;
+  const x1 = cx + COLUMN / 2;
+  const top = ARCH_CLEAR;
+  const tower = H * 1.05;
+  k.trim = 0.5;
+  k.tint = 0.6;
+  for (const x of [xl, xr]) archHull(k, x, W, hl, tower, paint);
+  // The gatehouse over the passage, the full width, with battlements.
+  const gh = tower - top + 0.8;
+  k.box('paint', dim(paint, 0.9), [cx, top + gh / 2 + 0.24, 0], [hw * 2, gh, hl * 1.3]);
+  for (let i = 0; i < 9; i++) k.box('paint', dim(paint, 0.8), [cx - hw + (i + 0.5) * (hw * 2) / 9, top + gh + 0.6, hl * 0.6], [hw * 0.12, 0.7, 0.6]);
+  k.tint = 0;
+  // The portcullis, raised: its teeth hang just inside the mouth, well above the passage.
+  for (let i = 0; i < 6; i++) k.box('metal', C.gunmetal, [x0 + (i + 0.5) * ((x1 - x0) / 6), top + 0.55, hl * 0.62], [0.08, 0.7, 0.08]);
+  k.box('metal', C.gunmetal, [cx, top + 0.85, hl * 0.62], [x1 - x0, 0.1, 0.1]);
+  passage(k, x0, x1, top, -hl * 0.9, hl * 0.9);
+  // Arrow slits lit on the towers, floods, a warning panel low on each tower's end, stacks burning on top.
+  for (const x of [xl, xr]) {
+    windows(k, x - W * 0.6, x + W * 0.6, tower * 0.72, hl * 0.9 + 0.01, 3, 0.5);
+    warnPanel(k, x - W * 0.85, x + W * 0.85, 0.75, hl * 0.86 + 0.04, 0.6);
+    flood(k, [x, tower + 0.25, hl * 0.6], k.roll(0.35));
+  }
+  stack(k, [xl, tower, -hl * 0.4], 0.5, 2.4, true);
+  stack(k, [xr, tower, -hl * 0.3], 0.45, 2.0, b !== 1);
+  beacons(k, [cx, top + gh + 1.1, hl * 0.6], hw * 1.4, 0.28);
+  k.tag([xr + W + 0.02, tower * 0.45, -hl * 0.2], 3.0, 1.2, 'x', Math.floor(range(k.seeds, 0, 8)));
+  if (b === 2) fire(k, [xl, tower, hl * 0.2], 1.3);
+  k.trim = 1;
+  return { top: top + gh + 1.4, debris: paint, lightPower: 64, light: TUNNEL.clone() };
+}
+
+/**
+ * A bridge-layer across three lanes (a real kind of military engineering machine, scaled to a titan):
+ * two tracked hulls, one in each outer lane, carrying the folded steel span they were built to lay, now
+ * across both their backs over the middle lane: its deck is the roof of a lit tunnel (`passage`).
+ */
+export function bridgeLayer(k: Kit, box: MachineBox, b: number, rng: Rng): MachineBuilt {
+  const { L: hl, W, H } = box;
+  const { cx, hw } = spanOf(3, W);
+  const paint = pick(rng, [OLIVE, MACHINE.sand, MACHINE.warGrey, FADED.slate]);
+  const xl = cx - COLUMN;
+  const xr = cx + COLUMN;
+  const x0 = cx - COLUMN / 2;
+  const x1 = cx + COLUMN / 2;
+  const top = ARCH_CLEAR;
+  k.trim = 0.5;
+  k.tint = 0.6;
+  for (const x of [xl, xr]) archHull(k, x, W, hl, top + 0.24, paint);
+  // The span: a deck the full width, its two trusses along the road over the hulls, cross girders between.
+  k.box('paint', C.graphite, [cx, top + 0.45, 0], [hw * 2, 0.42, hl * 1.9]);
+  for (const x of [xl, xr]) {
+    k.box('paint', dim(paint, 0.85), [x, top + 0.8 + 0.6, 0], [0.18, 0.12, hl * 1.9]);
+    k.box('paint', dim(paint, 0.85), [x, top + 0.7, 0], [0.18, 0.12, hl * 1.9]);
+    for (let i = 0; i < 8; i++) {
+      const z = -hl * 0.95 + (i / 8) * hl * 1.9;
+      k.beam('paint', dim(paint, 0.85), [x, top + 0.7, z], [x, top + 1.4, z + (hl * 1.9) / 8], 0.1);
+    }
+  }
+  k.tint = 0;
+  passage(k, x0, x1, top, -hl * 0.95, hl * 0.95);
+  // Its hydraulic launch arm, folded on the right hull; cabs at the back of each hull, lit.
+  k.beam('metal', C.steel, [xr, top + 0.4, hl * 0.6], [xr, top + 2.6, -hl * 0.2], 0.3, 0.35);
+  for (const x of [xl, xr]) {
+    k.box('paint', paint, [x, top + 1.0, hl * 0.82], [W * 1.4, 1.2, 1.4]);
+    windows(k, x - W * 0.55, x + W * 0.55, top + 1.1, hl * 0.82 + 0.71, 3, 0.4);
+    warnPanel(k, x - W * 0.85, x + W * 0.85, 0.75, hl * 0.86 + 0.04, 0.6);
+    k.lamp([x, top + 1.8, hl * 0.82], x < cx ? 1 : 2, 0.26);
+  }
+  for (const x of [xl, xr]) flood(k, [x, top + 1.9, hl * 0.5], k.roll(0.4));
+  k.tag([xl - W - 0.02, top * 0.5, 0], 3.0, 1.2, '-x', Math.floor(range(k.seeds, 0, 8)));
+  if (b === 2) fire(k, [xl, top + 0.7, -hl * 0.3], 1.2);
+  k.trim = 1;
+  return { top: Math.max(H, top + 2.8), debris: paint, lightPower: 60, light: TUNNEL.clone() };
+}
+
+/**
+ * A straddle crane across three lanes (the container port's carrier, grown to a titan): in each outer lane
+ * a crawler stacked solid with containers, joined high over the middle lane by a gantry beam whose trolley
+ * still holds one container up under it, well over the lit tunnel (`passage`) through the middle.
+ */
+export function straddleCrane(k: Kit, box: MachineBox, b: number, rng: Rng): MachineBuilt {
+  const { L: hl, W, H } = box;
+  const { cx, hw } = spanOf(3, W);
+  const paint = pick(rng, [MACHINE.mineYellow, MACHINE.safety, FADED.bleachedBlue]);
+  const xl = cx - COLUMN;
+  const xr = cx + COLUMN;
+  const x0 = cx - COLUMN / 2;
+  const x1 = cx + COLUMN / 2;
+  const top = ARCH_CLEAR;
+  const legTop = H * 1.15;
+  const box3 = [0x7a2a1c, 0x1f5a5a, 0x244a7a, 0x8a5a16, 0x4a4a52];
+  k.trim = 0.5;
+  k.tint = 0.6;
+  for (const x of [xl, xr]) {
+    archHull(k, x, W, hl, 1.6, paint, 0.8);
+    // Containers stacked solid on each crawler, up to the gantry.
+    for (let j = 0; j < 3; j++) for (let i = 0; i < 2; i++) k.box('paint', pick(k.seeds, box3), [x, 1.6 + 0.62 + j * 1.24, -hl * 0.45 + i * hl * 0.9], [W * 1.95, 1.2, hl * 0.86]);
+    // The legs either end, up to the beam.
+    for (const z of [-hl * 0.92, hl * 0.92]) k.box('paint', paint, [x, legTop / 2, z], [W * 1.6, legTop, 0.5]);
+  }
+  // The gantry beams across the top at each end, and a trolley holding a container high over the passage.
+  for (const z of [-hl * 0.92, hl * 0.92]) k.box('paint', paint, [cx, legTop + 0.35, z], [hw * 2, 0.7, 0.7]);
+  for (const x of [xl, xr]) k.box('paint', dim(paint, 0.85), [x, legTop + 0.35, 0], [0.6, 0.6, hl * 1.84]);
+  k.box('paint', C.graphite, [cx, legTop - 0.1, 0], [COLUMN * 1.2, 0.5, 1.6]);
+  const cTop = legTop - 0.35;
+  const cBot = Math.max(top + 0.5, cTop - 1.2);
+  for (const dz of [-0.5, 0.5]) k.cable([cx - 0.4, cTop, dz], [cx - 0.4, cBot + 1.1, dz], 0, 0.05);
+  k.box('paint', pick(k.seeds, box3), [cx, (cTop + cBot) / 2, 0], [COLUMN * 0.95, cTop - cBot, hl * 0.7]);
+  k.tint = 0;
+  passage(k, x0, x1, top, -hl * 0.9, hl * 0.9);
+  // The operator's cab under the beam at the back, lit; beacons on the beam; warning panels low on the crawlers.
+  k.box('paint', paint, [xr - W * 0.2, legTop - 0.7, hl * 0.92 + 0.6], [1.2, 1.0, 0.9]);
+  windows(k, xr - W * 0.2 - 0.5, xr - W * 0.2 + 0.5, legTop - 0.7, hl * 0.92 + 1.06, 2, 0.5);
+  beacons(k, [cx, legTop + 0.85, hl * 0.92], hw * 1.6, 0.28);
+  for (const x of [xl, xr]) warnPanel(k, x - W * 0.85, x + W * 0.85, 0.75, hl * 0.86 + 0.04, 0.6);
+  for (const x of [xl, xr]) flood(k, [x, legTop + 0.9, hl * 0.6], k.roll(0.4));
+  k.tag([xl - W - 0.02, 3.0, 0], 3.0, 1.2, '-x', Math.floor(range(k.seeds, 0, 8)));
+  if (b === 2) fire(k, [xr, 1.6 + 3.7, -hl * 0.3], 1.2);
+  k.trim = 1;
+  return { top: legTop + 1.2, debris: paint, lightPower: 60, light: TUNNEL.clone() };
 }

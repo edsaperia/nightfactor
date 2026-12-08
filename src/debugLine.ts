@@ -130,7 +130,7 @@ function aheadLine(s: SimState): string {
     .map((o) => {
       const two = o.pair !== undefined;
       const three = !!o.trio;
-      const machine = o.kind === 'industry' || o.kind === 'war' || o.kind === 'titan';
+      const machine = o.kind === 'industry' || o.kind === 'war' || o.kind === 'titan' || o.kind === 'colossus';
       const cls = machine ? o.kind : classForLevel(o.level);
       const lane = three ? `lanes ${o.trioLanes![0]}–${o.trioLanes![2]}` : two ? `lanes ${o.lane}–${o.pairLane}` : `lane ${Math.round(o.lane * 10) / 10}`;
       let what: string;
@@ -138,9 +138,10 @@ function aheadLine(s: SimState): string {
       else if (o.kind === 'rider') what = `rider ${o.level}`;
       else if (o.wall !== undefined) what = `wall #${o.wall} of ${o.level}`;
       else {
-        const p = pickVariant(o.level, o.id, three ? 3 : two ? 2 : 1, o.kind);
+        const p = pickVariant(o.level, o.id, three ? 3 : two ? 2 : 1, o.kind, three && !!o.arch);
         const kind = p ? p.variant.id : (cls === 'huge' || cls === 'industry') && !two && !three ? hugeKind(o.level) : o.kind;
-        what = `${three ? `${o.level}·${s.obstacles.find((x) => x.id === o.trio![1])?.level ?? '?'}·${s.obstacles.find((x) => x.id === o.trio![2])?.level ?? '?'}` : o.level} ${cls}${kind === cls ? '' : ` ${kind}`}`;
+        const mid = o.arch ? 'arch' : s.obstacles.find((x) => x.id === o.trio![1])?.level ?? '?';
+        what = `${three ? `${o.level}·${mid}·${s.obstacles.find((x) => x.id === o.trio![2])?.level ?? '?'}` : o.level} ${cls}${kind === cls ? '' : ` ${kind}`}`;
       }
       return `${m(o.d - s.dist)} ${lane} ${what} #${o.id}`;
     });
