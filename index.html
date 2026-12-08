@@ -310,7 +310,8 @@
          it), and FACTOR's baseline sits well inside the bar from 1.58em to 1.92em; every bar edge is at least
          0.11em from every top and bottom. The stops are in those h1 coordinates (--lift: the sun's top is
          0.75em above the h1's). scripts/title-sun.cjs measures the real glyphs against the bars. */
-      #title .mark { position: relative; font-size: clamp(40px, 14.5vw, 92px); }
+      /* Capped by the height too, so the card fits a phone on its side (the sun follows, in em). */
+      #title .mark { position: relative; font-size: clamp(40px, min(14.5vw, 15vh), 92px); }
       #title .mark h1 { font-size: 1em; }
       #title .sun {
         --lift: 0.75em;
@@ -353,7 +354,7 @@
       #title h2, #paused .logo h2 {
         position: relative; margin: -0.1em 0 0; font-weight: 400; font-style: normal; text-transform: none;
         font-family: 'Mr Dafoe', 'Brush Script MT', 'Segoe Script', cursive;
-        font-size: clamp(34px, 11vw, 66px); line-height: 1.15; letter-spacing: 0.01em; white-space: nowrap;
+        font-size: clamp(34px, min(11vw, 11.5vh), 66px); line-height: 1.15; letter-spacing: 0.01em; white-space: nowrap;
         color: #ffd2ef; transform: rotate(-5deg);
         --ink: #1d0838;
         text-shadow:
