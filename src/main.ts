@@ -25,7 +25,9 @@ import { primeIndex } from './sim/primes';
 import { holdRoad, Tutorial } from './tutorial';
 import { titleFontLoaded } from './render/titleFont';
 import { numberFontLoaded } from './render/font';
-import { loadFrameDrawn, loadingShowing, loadReady } from './loading';
+import { loadAgain, loadFrameDrawn, loadingShowing, loadReady } from './loading';
+import { Ending, HANDOVER_AT, PROVED_SHOW_S, PROVED_WORD, rememberProved, SHRINK_S } from './ending';
+import { MAX_SCORE } from './sim/primes';
 import { PauseScene } from './render/pauseScene';
 import { BUILD, changedSettings, debugLines, snapshotSettings } from './debugLine';
 import { deviceNow } from './deviceInfo';
@@ -62,6 +64,8 @@ const newSeed = () => Math.floor(Math.random() * 100000);
 // score, ?lanes=7 sets the road width, ?skip=200 starts 200 m down the road,
 // ?quality=3 pins the graphics quality (0-3) and stops it adjusting itself.
 const params = new URLSearchParams(location.search);
+/** The starting number as the build has it (2): a fresh run after the ending starts there, whatever the address set. */
+const firstStart = tuning.startScore;
 // The settings as the build has them, before the address changes any: the pause screen lists what differs.
 const defaults = { tuning: snapshotSettings(tuning), look: snapshotSettings(look), cinematic: snapshotSettings(cinematic) };
 // ?replay=CODE (from the pause screen's debug text, src/replay.ts) replays a run to the step it was paused on,
@@ -77,6 +81,13 @@ if (params.has('replay')) {
   }
 }
 if (Number(params.get('score')) >= 2) tuning.startScore = Number(params.get('score'));
+// ?ending=now (the ending, src/ending.ts): start at the ceiling, 2^53 - 1, and once the bikes are in hyperspace the game
+// swipes up once by itself; the rules refuse it at the ceiling, which (provedOn 'pushed', the default) is the trigger, so
+// the whole ending plays through the rules. ?ending=exact sets provedOn 'exact' (only reaching it exactly) for play.
+const endingNow = params.get('ending') === 'now';
+if (endingNow) tuning.startScore = MAX_SCORE;
+if (endingNow) tuning.provedOn = 'pushed';
+else if (params.get('ending') === 'exact') tuning.provedOn = 'exact';
 // Obstacle primes by place among the primes, as before the log scale (2026-12-07): to compare, and to replay older replay codes.
 if (params.get('levels') === 'index') tuning.levelScale = 'index';
 // ?hyperspace=below (the /hyperspace page, Ed 2026-12-07): start on the largest power of two below the number where
@@ -97,7 +108,7 @@ if (params.has('quality')) {
 
 // The palette is always Ink and vermilion at first, and drifts slowly from one to the next for the whole
 // long run; it never jumps (Ed, 2026-12-06), not even at a wipeout. ?palette=steel (or the debug panel) pins one.
-const chooser = new PaletteChooser();
+let chooser = new PaletteChooser();
 let palettePinned = paletteById(params.get('palette') ?? '') !== undefined;
 look.palette = palettePinned ? params.get('palette')! : chooser.next();
 setPalette(look.palette);
@@ -342,7 +353,7 @@ attachSwipe(input, canvas);
 // Play or Tutorial is chosen, then the same ride simply carries on.
 // (The development switches in the address skip it.)
 let mode: 'title' | 'tutorial' | 'play' =
-  ['seed', 'score', 'skip', 'lanes', 'quality', 'notitle', 'slow', 'replay', 'hyperspace', 'harness'].some((k) => params.has(k)) ? 'play' : 'title';
+  ['seed', 'score', 'skip', 'lanes', 'quality', 'notitle', 'slow', 'replay', 'hyperspace', 'harness', 'ending'].some((k) => params.has(k)) ? 'play' : 'title';
 if (params.has('tutorial')) mode = 'title';
 // No bikes on the street under the title card (Ed, 2026-12-08): the first leaps in when Play or Tutorial is chosen.
 view.bikesHidden = mode === 'title';
@@ -362,6 +373,8 @@ function leaveTitle(withTutorial: boolean): void {
   if (mode !== 'title') return;
   input.drain();
   hud.hideTitle();
+  // After the ending the high score read QED until now: from here it counts this run's peak.
+  hud.setQed(false);
   view.bikesHidden = false;
   if (withTutorial) {
     recorder.spoil('tutorial');
@@ -392,7 +405,7 @@ let paused = false;
  * Only a ride can be paused, not the title card. The wipeout shot can be paused too, until the new 2 lands
  * (it is one long run now: the moments after a crash are part of the ride).
  */
-const canPause = () => mode !== 'title';
+const canPause = () => mode !== 'title' && !ending.running;
 /** The pause screen's picture: your high score's riders posed in front of the frozen, blurred game. Made at the first pause. */
 let pauseScene: PauseScene | null = null;
 const makePauseScene = () => quietly(() => new PauseScene(document.getElementById('posed') as HTMLCanvasElement));
@@ -472,6 +485,83 @@ function restart(): void {
   hud.showStart();
 }
 
+/**
+ * The ending (src/ending.ts): from the rules' 'proved' the run is over; the ribbon, poles, rings, riders and HUD fade,
+ * the vortex brightens until the screen is white, then the loading screen takes over from the white (shrinking to the
+ * dot that traces ζ(½ + it)), saying RIEMANN HYPOTHESIS: PROVED!, and behind it the game starts again as at a first load.
+ */
+const ending = new Ending();
+const whiteout = document.getElementById('whiteout') as HTMLElement;
+/** ?ending=now: when the game swipes up by itself (performance.now(), once in the void), or -1 */
+let endingSwipeAt = -1;
+let endingArmed = endingNow;
+/** after the ending: the HUD is kept faded (all but QED) while the PROVED loading screen shows */
+let endingHud = false;
+function beginEnding(): void {
+  ending.begin();
+  hud.setQed(true);
+  hud.setEnding(true);
+  input.drain();
+  // This browser has proved it (kept for future use: nothing reads it yet).
+  rememberProved();
+}
+/** The ending's frame, in screen time (a hit-stop or slow motion never holds it). */
+function runEnding(dt: number): void {
+  if (endingHud && !loadingShowing()) {
+    endingHud = false;
+    hud.setEnding(false);
+  }
+  if (!ending.running) return;
+  // (the dots make the white in the void; in the city, where there are none, a wash does)
+  const f = ending.advance(dt, view.hyperspace.here > 0.5);
+  if (f.handover) startAgain();
+  // (after the hand-over the game behind is the new run's: drawn and heard as usual, the white wash kept a moment)
+  if (f.phase === 'handover') return finishEnding();
+  view.setEnding(f.fade, f.glow, f.widen);
+  audio.setEnding(f.music, f.riser);
+  whiteout.style.display = f.white > 0 ? 'block' : 'none';
+  whiteout.style.opacity = String(f.white);
+}
+function finishEnding(): void {
+  // The loading screen covers it all by now (its first frames drawn): the white wash goes, the ending's clock stops.
+  if (ending.t >= HANDOVER_AT + 0.4) {
+    whiteout.style.display = 'none';
+    ending.finish();
+  }
+}
+/**
+ * After the ending: a fresh run from 2, as at a first load (no page reload): the run, the peak, the palette from its
+ * start, the title card; the whisper carries on where it was. The high score reads QED until Play or Tutorial.
+ */
+function startAgain(): void {
+  const shown = loadAgain(PROVED_WORD, SHRINK_S, PROVED_SHOW_S);
+  tuning.startScore = firstStart;
+  if (!palettePinned) {
+    chooser = new PaletteChooser();
+    look.palette = chooser.next();
+    setPalette(look.palette);
+  }
+  state = createState(newSeed(), tuning);
+  recorder = new Recorder(state.seed, tuning.startScore, tuning.laneCount);
+  replaying = null;
+  view.reset(state);
+  view.setEnding(0, 1);
+  audio.restart();
+  slowMo = 0;
+  freeze = 0;
+  input.drain();
+  mode = 'title';
+  view.bikesHidden = true;
+  tutorial = null;
+  // (the HUD stays faded, all but the high score, until the loading screen has gone: endingHud)
+  endingHud = shown;
+  if (!shown) hud.setEnding(false);
+  hud.showTitle();
+  endingSwipeAt = -1;
+  // The loading screen hands over to the title card as at the first load, once the city draws smoothly behind it.
+  if (shown) loadReady(false);
+}
+
 // ?slow=0.1 runs everything at a tenth of the speed, for looking closely at animations.
 const timeScale = Number(params.get('slow')) || 1;
 let last = performance.now();
@@ -529,12 +619,22 @@ function frame(now: number): void {
     if (mode !== 'play') holdRoad(state, tuning);
     if (mode === 'title') input.drain();
     // A replay feeds its own inputs (the player's wait until it pauses); either way the run is recorded.
-    const intents = replaying ? replaying.take() : input.drain();
+    let intents = replaying ? replaying.take() : input.drain();
+    // The ending: input has stopped.
+    if (ending.running) intents = [];
+    else if (endingArmed && endingSwipeAt >= 0 && now >= endingSwipeAt && !state.proved) {
+      endingSwipeAt = -1;
+      endingArmed = false;
+      intents = [{ type: 'shift', delta: 1, side: 0 }];
+    }
     if (replaying) input.drain();
     recorder.step(intents);
+    // ?ending=now rides in untouched: nothing stays on the road within 40 m of the bikes until the ending is set off.
+    if (endingArmed) state.obstacles = state.obstacles.filter((o) => o.d - state.dist > 40);
     const events = step(state, intents, tuning);
     // The tutorial's last card has already put the number back to the start, nothing banked (src/tutorial.ts).
     if (tutorial && tutorial.update(state, events) && state.alive) beginRun(false);
+    if (events.some((e) => e.type === 'proved')) beginEnding();
     view.handle(events, state);
     hud.handle(events, state);
     audio.handle(events, state);
@@ -591,6 +691,9 @@ function frame(now: number): void {
     if (freeze > 0) break;
   }
   pt = perfSlow(pt, 'rules and events');
+  runEnding(dt);
+  // ?ending=now: a second and a half after the bikes are wholly in the void, the swipe up that sets it off.
+  if (endingArmed && endingSwipeAt < 0 && !state.proved && !ending.running && mode === 'play' && view.hyperspace.here >= 0.99) endingSwipeAt = now + 1500;
   hud.voidK = view.hyperspace.here;
   hud.update(state, mode === 'play');
   audio.update(state, tuning);
@@ -598,7 +701,7 @@ function frame(now: number): void {
   // into the city or at a wipeout; it goes over two bars at the same tempo.
   audio.setHyperspace(view.hyperspace.musicOn(state.dist));
   // The whisper (src/audio/whisper.ts): in play only, never on the title card or in the tutorial.
-  audio.setWhisper(mode === 'play', state.seed);
+  audio.setWhisper(mode === 'play' && !ending.running && !state.proved, state.seed);
   perfSlow(pt, 'HUD and sound');
   // The palette drifts with play (a pinned palette stays put).
   drift.advance(gameDt, palettePinned ? 0 : look.paletteDrift, look.paletteStep);
@@ -786,6 +889,10 @@ requestAnimationFrame(frame);
   get camera() {
     return view.cameraReport(state);
   },
+  /** the ending (src/ending.ts): seconds since it began (-1 when none), and how far into the void the bikes are */
+  get ending() {
+    return { t: ending.t, void: view.hyperspace.here, proved: state.proved, mode };
+  },
   /** pause and resume, for automated checks */
   pause: () => pause(),
   /** move the tutorial's card on (1) or back (-1), as a swipe on it or a tap on > or < does, for automated checks */
@@ -851,7 +958,6 @@ requestAnimationFrame(frame);
     status: () => audio.whisperStatus(),
     hurry: () => audio.whisperForChecks?.hurry(),
     jumpTo: (i: number) => audio.whisperForChecks?.jumpTo(i),
-    cue: (kind: string, delay?: number) => audio.whisperForChecks?.cue(kind, delay),
     /** for checks: the gap range, seconds (the earliest a line may come after the last, and the latest) */
     gaps: (min: number, max: number) => {
       const w = audio.whisperForChecks;

@@ -406,7 +406,7 @@ export function startAudioCheck(audio: GameAudio): void {
     if (!w) lines.push('whisper  not started (no sound yet)');
     else {
       lines.push(`whisper  ${w.on ? 'on' : 'OFF (pause screen switch)'}  ${w.active ? 'in play' : 'not in play (title or tutorial)'}  ${w.playing ? `PLAYING ${w.playing}` : w.nextIn !== null ? `next in ${w.nextIn.toFixed(0)} s` : 'waiting'}`);
-      lines.push(`         line ${w.at + 1} of ${w.lines}  played this visit ${w.played.length}  ready ${w.ready.length}  last cue ${w.cue ?? 'none'}${audio.muted ? '  SOUND MUTED' : ''}`);
+      lines.push(`         line ${w.at + 1} of ${w.lines}  played this visit ${w.played.length}  ready ${w.ready.length}${audio.muted ? '  SOUND MUTED' : ''}`);
       lines.push(`speech   band 300-3400 Hz while lines play: voice ${f1(voiceBand.db)} dB, music ${f1(musicBandLine.db)} dB (voice ${voiceBand.db !== null && musicBandLine.db !== null ? `${(voiceBand.db - musicBandLine.db).toFixed(1)} dB over` : '?'}); music overall ${f1(musicBandAll.db)} dB`);
     }
     if (!judge) lines.push(`mic      ${st.micStatus}`);

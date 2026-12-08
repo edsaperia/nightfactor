@@ -5,6 +5,7 @@ import { live } from './render/colors';
 import { Dial } from './dial';
 import { defaultMusicSettings, targetBpm } from './audio/tempo';
 import { ScoreDots } from './scoreDots';
+import { QED } from './ending';
 import type { CardView } from './tutorial';
 
 /** The music's beat, read for the score's flames at your peak (src/audio/audio.ts, GameAudio). */
@@ -221,6 +222,29 @@ export class Hud {
   /** Take the title card away and bring up the readouts. */
   hideTitle(): void {
     this.root.classList.remove('titled');
+  }
+
+  /** Bring the title card back (after the ending, as at a first load). */
+  showTitle(): void {
+    this.root.classList.add('titled');
+  }
+
+  /**
+   * The ending (src/ending.ts; Ed, question 521: "your high score becomes QED"): the high score reads QED, in the
+   * same dots, instead of a number, over everything (the white, the PROVED loading screen and the title card),
+   * until the next run begins.
+   */
+  private qed = false;
+  setQed(on: boolean): void {
+    if (on === this.qed) return;
+    this.qed = on;
+    this.root.classList.toggle('qed', on);
+    this.lastScore = -1;
+  }
+
+  /** The ending's fade: the HUD goes, all but the high score (index.html, #hud.ending). */
+  setEnding(on: boolean): void {
+    this.root.classList.toggle('ending', on);
   }
 
   /** The tutorial's card (src/tutorial.ts): a swipe or a tap on < or > (+1 the next card, -1 the one before). Set by main.ts. */
@@ -470,7 +494,7 @@ export class Hud {
 
   update(state: SimState, playing = true): void {
     if (state.peak !== this.lastScore) {
-      const text = String(state.peak);
+      const text = this.qed ? QED : String(state.peak);
       this.peakText.textContent = text;
       this.dots.setText(text);
       // A long score steps down a size, so on a phone it never runs into the pause and sound buttons beside it.
@@ -480,6 +504,7 @@ export class Hud {
       this.peak.classList.toggle('longest', digits >= 11);
       this.peak.classList.toggle('most', digits >= 14);
       if (this.lastScore >= 0 && state.peak > this.lastScore) this.pulse(this.peak);
+      // (QED is shown until setQed(false), which asks for the number again)
       this.lastScore = state.peak;
       // Only the game proper counts towards the best (not the title screen or the tutorial).
       if (playing) this.saveBest(state.peak);
@@ -503,7 +528,7 @@ export class Hud {
     this.fxLast = now;
     const atPeak = state.alive && state.score === state.peak && state.peak > 20;
     const hidden =
-      this.root.classList.contains('titled') || this.root.classList.contains('paused') || document.documentElement.classList.contains('letterboxed');
+      this.qed || this.root.classList.contains('titled') || this.root.classList.contains('paused') || document.documentElement.classList.contains('letterboxed');
     const want = peakFxParam === 'off' ? false : (peakFxParam === 'on' || atPeak) && !hidden;
     // The beat: from the music heard when it is running, else a beat of our own at the tempo it would have.
     let phase = this.beat ? this.beat.beatPhase() : -1;
