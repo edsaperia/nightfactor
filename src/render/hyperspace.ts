@@ -74,6 +74,26 @@ const TUNNEL_CURVE = 1.3;
 
 /** a pole on the ribbon: radius of its ring, metres */
 const POLE_R = 1.6;
+/**
+ * A pole's skirt (Ed, 2026-12-08: "the base of the poles should be larger, going across a few lanes (you drive straight
+ * through it) ... they look more like part of the surface"; then "you can make the skirt a bit higher and the riders fly
+ * over it smoothly"): the ribbon itself swells up round each pole's foot, |1/(s − a)| spreading wide, SKIRT_HEIGHT at the
+ * pole, about 1.7 m in the next lane, under 0.7 m two lanes over and nothing three lanes out; stretched SKIRT_STRETCH
+ * times along the road, so riding over it takes a fraction of a second, a smooth hump rather than a jolt. Drawing only:
+ * the pole's own lane is still the only one blocked; the riders in the lanes beside it rise over the swell and down.
+ */
+export const SKIRT_HEIGHT = 4;
+export const SKIRT_WIDTH = 2.6;
+export const SKIRT_STRETCH = 10;
+export const SKIRT_REACH = 9;
+/** the skirt's height dx metres across and dz metres along the road from a pole's foot (`fade` its own fade in) */
+export function skirtHeight(dx: number, dz: number, fade = 1): number {
+  const zz = dz / SKIRT_STRETCH;
+  const r = Math.sqrt(dx * dx + zz * zz);
+  if (r >= SKIRT_REACH) return 0;
+  const t = Math.max(0, Math.min(1, (r - (SKIRT_REACH - 3)) / 3));
+  return (fade * SKIRT_HEIGHT * (1 - t * t * (3 - 2 * t))) / (1 + (r * r) / (SKIRT_WIDTH * SKIRT_WIDTH));
+}
 
 /**
  * How far into the void d metres along is (0 the city, 1 the void): rising over THIN_IN before a strip's start,
@@ -97,6 +117,9 @@ export function voidAt(hyperspace: readonly Stretch[], d: number, wipe = 1): num
 }
 
 const RIBBON_VERT = /* glsl */ `
+#define TWIST_SURFACE
+uniform vec4 uSing[${MAX_SING}];
+uniform int uSingN;
 attribute float aAhead;
 attribute float aSigma;
 attribute float aLanes;
@@ -118,7 +141,20 @@ void main() {
   vWidth = aWidth;
   vEdge = aEdge;
   vX = position.x;
-  vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+  // the poles' skirts: the ribbon swells up round each pole's foot (skirtHeight, the highest of any near)
+  vec3 p = position;
+  float sk = 0.0;
+  for (int i = 0; i < ${MAX_SING}; i++) {
+    if (i >= uSingN) break;
+    vec4 c = uSing[i];
+    float dx = p.x - c.x;
+    float dz = (aAhead - c.y) / ${SKIRT_STRETCH.toFixed(1)};
+    float r = sqrt(dx * dx + dz * dz);
+    float t = clamp((r - ${(SKIRT_REACH - 3).toFixed(1)}) / 3.0, 0.0, 1.0);
+    sk = max(sk, c.w * ${SKIRT_HEIGHT.toFixed(1)} * (1.0 - t * t * (3.0 - 2.0 * t)) / (1.0 + r * r / ${(SKIRT_WIDTH * SKIRT_WIDTH).toFixed(2)}));
+  }
+  p.y += sk;
+  vec4 mvPosition = modelViewMatrix * vec4(p, 1.0);
   gl_Position = projectionMatrix * mvPosition;
 }
 `;
@@ -667,7 +703,11 @@ export class Hyperspace {
     keepUntwisted(this.vortexMat);
     this.vortex = new THREE.Mesh(vgeo, this.vortexMat);
     this.vortex.frustumCulled = false;
-    this.vortex.renderOrder = 2;
+    // Drawn before the strip (Ed, 2026-12-08: "sometimes I see the front edge of the ribbon"): the strip fades out far
+    // ahead but writes depth, so drawn after it the vortex was cut away wherever the faded strip lay, even where it was
+    // nearly transparent, leaving the strip's far end as a dark edge against the streaks. Drawn first, the strip blends
+    // over it as it fades (and still covers it wholly where it is solid).
+    this.vortex.renderOrder = 0.5;
     this.vortex.name = 'vortex';
     // (pinned to the middle of the screen each frame by pinVortex, not turned with the far group)
     this.group.add(this.vortex);
@@ -686,6 +726,19 @@ export class Hyperspace {
     const cur = this.current;
     if (!cur || cur.wipe) return false;
     return dist >= cur.from - THIN_IN && dist < cur.to;
+  }
+
+  /**
+   * How high the poles' skirts lift the ribbon at x (metres across) and `ahead` metres in front of the bikes, as drawn
+   * (the highest of any pole near), for the riders to ride over them. 0 out of the void.
+   */
+  skirtAt(x: number, ahead: number): number {
+    if (!this.group.visible) return 0;
+    const su = this.mat.uniforms.uSing.value as THREE.Vector4[];
+    const n = this.mat.uniforms.uSingN.value as number;
+    let h = 0;
+    for (let i = 0; i < n; i++) h = Math.max(h, skirtHeight(x - su[i].x, ahead - su[i].y, su[i].w));
+    return h;
   }
 
   /** t on the strip d metres along (from the current stretch's start) */
@@ -831,7 +884,8 @@ export class Hyperspace {
       const first = o.id === undefined ? this.time - POLE_FADE_IN : this.poleSeen.get(o.id) ?? this.time;
       if (o.id !== undefined) seenNow.set(o.id, first);
       const fade = Math.min(1, (this.time - first) / POLE_FADE_IN);
-      this.m4.makeTranslation(o.x, o.y, -(o.d - dist));
+      // (standing on top of its own skirt)
+      this.m4.makeTranslation(o.x, o.y + SKIRT_HEIGHT * fade, -(o.d - dist));
       this.poles.setMatrixAt(n, this.m4);
       this.poleFade.setX(n, fade * fade * (3 - 2 * fade));
       this.heatAt(p, o.x, o.d, this.footCol);
@@ -851,7 +905,7 @@ export class Hyperspace {
     for (const g of this.poleGhosts) {
       if (n >= this.poles.instanceMatrix.count) break;
       const left = g.fade * (1 - (this.time - g.at) / POLE_FADE_IN);
-      this.m4.makeTranslation(g.x, g.y, -(g.d - dist));
+      this.m4.makeTranslation(g.x, g.y + SKIRT_HEIGHT * left, -(g.d - dist));
       this.poles.setMatrixAt(n, this.m4);
       this.poleFade.setX(n, left * left * (3 - 2 * left));
       this.heatAt(p, g.x, g.d, this.footCol);

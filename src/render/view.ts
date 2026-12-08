@@ -2605,6 +2605,8 @@ export class View {
       const underMat = slot.under.material as THREE.MeshBasicMaterial;
       if (slot.jumped) underMat.color.copy(live.ramp.color).multiplyScalar(0.55 + 0.25 * Math.sin(this.time * 6 + slot.phase));
       else this.beamColor(underMat.color, slot.color).multiplyScalar(0.4);
+      // Over a pole's skirt (hyperspace; drawing only): the rider rises smoothly over the swell and back down.
+      air += this.hyperspace.skirtAt(slot.x, -(back + leapBack));
       if (drops.size) {
         slot.air = air + fallY;
         slot.root.position.set(slot.x, air + fallY, back + leapBack);

@@ -23,3 +23,9 @@ describe("the strip's margin never hides what lies beside it", () => {
     expect(src).toContain('if (inside < 0.5 && edgeA < ${MARGIN_CUT}) discard;');
   });
 });
+
+describe('the far end of the strip never reads as an edge', () => {
+  it('the vortex is drawn before the strip, so the strip fades over it rather than cutting it away', () => {
+    expect(src).toContain('this.vortex.renderOrder = 0.5;');
+  });
+});
