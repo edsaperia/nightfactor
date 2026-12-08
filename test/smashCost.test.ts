@@ -1,0 +1,147 @@
+/**
+ * A smash costs no more than an ordinary frame (Ed, 2026-12-07, question 479: a friend's iPhone froze
+ * before every smash). Two things a smash used to build in its own frame, every time:
+ *  - its sound: about 150 Web Audio nodes synthesised on the spot (a smash wall several times that);
+ *    now rendered ahead of time into buffers, so a smash plays one node;
+ *  - its flashes and rings: new materials whenever the pool ran short; now made up front.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as THREE from 'three';
+import { clearSfxTakes, prepareSfxTakes, preparedTakes, Sfx, SMASH_SIZES, SMASH_TAKES, WALL_PARTS, smashSizeIndex } from '../src/audio/sfx';
+import { Bursts, SPARE_BURSTS, SPARE_RINGS } from '../src/render/bursts';
+import { sizeForLevel } from '../src/sim/sim';
+
+// --- A stand-in for Web Audio that counts the nodes made ------------------------------------------
+class Param {
+  value = 0;
+  setValueAtTime(): this { return this; }
+  linearRampToValueAtTime(): this { return this; }
+  exponentialRampToValueAtTime(): this { return this; }
+  setTargetAtTime(): this { return this; }
+}
+class Node {
+  gain = new Param();
+  frequency = new Param();
+  detune = new Param();
+  Q = new Param();
+  playbackRate = new Param();
+  type = '';
+  buffer: unknown = null;
+  connect(): void {}
+  disconnect(): void {}
+  start(): void {}
+  stop(): void {}
+}
+class FakeBuffer {
+  constructor(readonly length: number) {}
+  getChannelData(): Float32Array { return new Float32Array(this.length); }
+}
+class FakeContext {
+  sampleRate = 8000;
+  currentTime = 0;
+  destination = new Node();
+  nodes = 0;
+  private node(): Node { this.nodes++; return new Node(); }
+  createGain(): Node { return this.node(); }
+  createOscillator(): Node { return this.node(); }
+  createBiquadFilter(): Node { return this.node(); }
+  createBufferSource(): Node { return this.node(); }
+  createBuffer(_c: number, length: number): FakeBuffer { return new FakeBuffer(length); }
+}
+class FakeOffline extends FakeContext {
+  constructor(_c: number, readonly length: number, rate: number) {
+    super();
+    this.sampleRate = rate;
+  }
+  startRendering(): Promise<FakeBuffer> { return Promise.resolve(new FakeBuffer(this.length)); }
+}
+
+const g = globalThis as Record<string, unknown>;
+let saved: unknown;
+beforeEach(() => {
+  saved = g.OfflineAudioContext;
+  g.OfflineAudioContext = FakeOffline;
+  clearSfxTakes();
+});
+afterEach(() => {
+  g.OfflineAudioContext = saved;
+  vi.restoreAllMocks();
+});
+
+const make = (): { ctx: FakeContext; sfx: Sfx } => {
+  const ctx = new FakeContext();
+  const sfx = new Sfx(ctx as unknown as BaseAudioContext, ctx.destination as unknown as AudioNode);
+  return { ctx, sfx };
+};
+
+describe('the smash sound', () => {
+  it('every obstacle size has a take of its own', () => {
+    const seen = new Set<number>();
+    for (const level of [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 101, 9973]) seen.add(smashSizeIndex(sizeForLevel(level)));
+    expect([...seen].sort((a, b) => a - b)).toEqual(Array.from({ length: SMASH_SIZES }, (_, i) => i));
+  });
+
+  it('was about 150 nodes built in the frame of the smash (and still is until the takes are ready)', () => {
+    const { ctx, sfx } = make();
+    const before = ctx.nodes;
+    sfx.smash(sizeForLevel(37));
+    expect(ctx.nodes - before).toBeGreaterThan(100);
+  });
+
+  it('is one node per smash, and per wall, once the takes are rendered', async () => {
+    const { ctx, sfx } = make();
+    await prepareSfxTakes(0);
+    expect(preparedTakes()).toBe(SMASH_SIZES * SMASH_TAKES + WALL_PARTS);
+    for (const level of [2, 3, 7, 13, 37, 41, 9973]) {
+      const before = ctx.nodes;
+      sfx.smash(sizeForLevel(level));
+      expect(ctx.nodes - before).toBe(1);
+    }
+    for (let parts = 0; parts <= WALL_PARTS + 2; parts++) {
+      const before = ctx.nodes;
+      sfx.wallDown(parts);
+      expect(ctx.nodes - before).toBe(1);
+    }
+  });
+
+  it('renders its takes with dice of its own, before any tap (Math.random is not moved on, no live context needed)', async () => {
+    const spy = vi.spyOn(Math, 'random');
+    await prepareSfxTakes(0);
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('renders each take into a buffer long enough for the whole sound', async () => {
+    const lengths: number[] = [];
+    g.OfflineAudioContext = class extends FakeOffline {
+      constructor(c: number, length: number, rate: number) {
+        super(c, length, rate);
+        lengths.push(length / rate);
+      }
+    };
+    await prepareSfxTakes(0);
+    // The longest smash (size 2.64): its boom ends by 0.84 s, its last clatter by 0.71 s.
+    expect(Math.min(...lengths)).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe('the smash flashes and rings', () => {
+  it('are made up front: a run of smashes makes no new ones', () => {
+    const bursts = new Bursts(new THREE.Texture());
+    const made = bursts.made;
+    expect(made).toEqual({ bursts: SPARE_BURSTS, rings: SPARE_RINGS });
+    const children = bursts.group.children.length;
+    const c = new THREE.Color(1, 0.5, 0.2);
+    // Six smashes inside half a second (a pack of bikes through a smash wall): each three flashes, two rings and debris.
+    for (let i = 0; i < 6; i++) {
+      bursts.spawn(0, 1.2, 100, c, 11, 0.4);
+      bursts.spawn(0, 1.0, 100, c, 7, 0.3, { follow: true });
+      bursts.spawn(0, 2.0, 100, c, 5, 0.55, { tall: 2.4 });
+      bursts.ring(0, 100, c, 9);
+      bursts.ring(0, 100, c, 5, 0.3);
+      bursts.debris(0, 0.8, 100, c, 26, 40, 0.16);
+      bursts.update(100, 0.05);
+    }
+    expect(bursts.made).toEqual(made);
+    expect(bursts.group.children.length).toBe(children);
+  });
+});

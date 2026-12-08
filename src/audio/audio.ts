@@ -20,7 +20,7 @@ export interface MusicOptions {
   dnb: boolean;
   settings?: MusicSettings;
 }
-import { Sfx } from './sfx';
+import { preparedTakes, Sfx } from './sfx';
 
 export class GameAudio {
   private ctx: AudioContext | null = null;
@@ -243,9 +243,9 @@ export class GameAudio {
   }
 
   /** The soundtrack's tempo, gear and main-thread cost, for the debug readout and checks. */
-  musicStatus(): { bpm: number; gear: string; msPerSec: number; sourcesPerSec: number } | null {
+  musicStatus(): { bpm: number; gear: string; msPerSec: number; sourcesPerSec: number; sfxTakes: number } | null {
     if (!this.music || !this.ctx) return null;
-    return { bpm: this.music.bpm, gear: this.music.gear, ...this.music.readCost(performance.now() / 1000) };
+    return { bpm: this.music.bpm, gear: this.music.gear, ...this.music.readCost(performance.now() / 1000), sfxTakes: preparedTakes() };
   }
 }
 

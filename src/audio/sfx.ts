@@ -1,16 +1,140 @@
-/** Sound effects, synthesised on the spot. */
+/**
+ * Sound effects, synthesised on the spot, except the smash and the smash wall coming down, which are
+ * synthesised once, ahead of time, into buffers (`prepareSfxTakes`, behind the loading screen) and then
+ * played back.
+ *
+ * Why (Ed, 2026-12-07, question 479: a friend's iPhone froze before every smash): a smash's sound was
+ * about 150 Web Audio nodes (oscillators, filters, gains, each with its envelope scheduled) built and
+ * wired into the live audio graph in the frame of the smash, a wall coming down several of those at once,
+ * every time. It was the costliest thing a smash did on the main thread (about 12 ms of a frame in
+ * Chromium slowed 4x). Played from a buffer it is one node. Each size of smash has two takes, rendered
+ * with different dice, so smashes still differ from one another; until they are ready a smash is
+ * synthesised on the spot as before. The takes are rendered on OfflineAudioContexts, which need no tap
+ * to start and render off the main thread, and whose graphs are built before their rendering starts.
+ */
+
+import { perfNote } from '../perf';
+
+/** The smash sound's sizes: an obstacle's `size` is 0.6 + 0.17 × (its prime's place, at most 12). */
+export const SMASH_SIZES = 13;
+/** takes of each smash size */
+export const SMASH_TAKES = 2;
+/** walls are heard by how many parts were left standing, 1 to this */
+export const WALL_PARTS = 9;
+/** the takes' sample rate (an iPhone's own; played at another rate, a buffer is resampled) */
+const TAKE_RATE = 48000;
+
+/** The smash size step for an obstacle's size (0 for a 2, 12 from the 13th prime on). */
+export function smashSizeIndex(size: number): number {
+  return Math.min(SMASH_SIZES - 1, Math.max(0, Math.round((size - 0.6) / 0.17)));
+}
+
+/** A small seeded generator, so the takes rendered ahead of time draw nothing from Math.random. */
+function dice(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** The rendered takes: `smash:<size index>` and `wall:<parts>`. */
+const takes = new Map<string, AudioBuffer[]>();
+let preparing: Promise<void> | null = null;
+
+/** How many takes are ready (for tests and the debug report). */
+export function preparedTakes(): number {
+  let n = 0;
+  for (const list of takes.values()) n += list.length;
+  return n;
+}
+
+/** Forget the takes (for tests). */
+export function clearSfxTakes(): void {
+  takes.clear();
+  preparing = null;
+}
+
+/**
+ * Render the smash and wall sounds into buffers, one at a time, each on its own OfflineAudioContext, with
+ * a pause between them so no frame carries more than one take's building. Safe to call more than once.
+ * @param pause the wait between takes (ms)
+ */
+export function prepareSfxTakes(pause = 30): Promise<void> {
+  if (preparing) return preparing;
+  const Offline = (globalThis as { OfflineAudioContext?: typeof OfflineAudioContext }).OfflineAudioContext;
+  if (!Offline) return Promise.resolve();
+  const jobs: { key: string; seconds: number; play: (s: Sfx) => void }[] = [];
+  // Every size once before any second take, so all of them are covered soonest.
+  for (let take = 0; take < SMASH_TAKES; take++) {
+    for (let i = 0; i < SMASH_SIZES; i++) {
+      const size = 0.6 + 0.17 * i;
+      jobs.push({ key: `smash:${i}`, seconds: 1 + 0.2 * size, play: (s) => s.smashNow(size) });
+    }
+  }
+  for (let parts = 1; parts <= WALL_PARTS; parts++) jobs.push({ key: `wall:${parts}`, seconds: 1.6, play: (s) => s.wallDownNow(parts) });
+  const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+  const run = async (): Promise<void> => {
+    let noise: AudioBuffer | undefined;
+    let seed = 1;
+    for (const job of jobs) {
+      try {
+        const off = new Offline(1, Math.ceil(TAKE_RATE * job.seconds), TAKE_RATE);
+        const s = new Sfx(off, off.destination, noise, dice(seed++ * 7919));
+        noise ??= s.noiseBuffer;
+        // Unity gain here: a take is played through the live Sfx's own output, which has the 0.7.
+        s.out.gain.value = 1;
+        job.play(s);
+        const buffer = await off.startRendering();
+        const list = takes.get(job.key) ?? [];
+        list.push(buffer);
+        takes.set(job.key, list);
+      } catch {
+        // Rendering refused: that sound stays synthesised on the spot.
+      }
+      await wait(pause);
+    }
+  };
+  preparing = run();
+  return preparing;
+}
 
 export class Sfx {
   readonly out: GainNode;
   private noise: AudioBuffer;
+  /** the dice: Math.random in play, a seeded generator for the takes rendered ahead of time */
+  private rand: () => number = Math.random;
 
-  constructor(private ctx: BaseAudioContext, destination: AudioNode) {
+  constructor(private ctx: BaseAudioContext, destination: AudioNode, noise?: AudioBuffer, rand?: () => number) {
+    if (rand) this.rand = rand;
     this.out = ctx.createGain();
     this.out.gain.value = 0.7;
     this.out.connect(destination);
-    this.noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
-    const n = this.noise.getChannelData(0);
-    for (let i = 0; i < n.length; i++) n[i] = Math.random() * 2 - 1;
+    if (noise) this.noise = noise;
+    else {
+      this.noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+      const n = this.noise.getChannelData(0);
+      for (let i = 0; i < n.length; i++) n[i] = this.rand() * 2 - 1;
+    }
+  }
+
+  /** the second of white noise the bursts are cut from */
+  get noiseBuffer(): AudioBuffer {
+    return this.noise;
+  }
+
+  /** Play a rendered take of `key`, if there is one; false if not (then synthesise it). */
+  private playTake(key: string): boolean {
+    const list = takes.get(key);
+    if (!list || !list.length) return false;
+    const src = this.ctx.createBufferSource();
+    src.buffer = list[Math.floor(this.rand() * list.length)];
+    src.connect(this.out);
+    src.start(this.ctx.currentTime);
+    return true;
   }
 
   private tone(type: OscillatorType, from: number, to: number, length: number, level: number, delay = 0): void {
@@ -44,7 +168,7 @@ export class Sfx {
     src.connect(filter);
     filter.connect(gain);
     gain.connect(this.out);
-    src.start(t, Math.random() * 0.4);
+    src.start(t, this.rand() * 0.4);
     src.stop(t + length + 0.02);
   }
 
@@ -58,15 +182,15 @@ export class Sfx {
   /** Bits of metal ringing as they land: a few short, high, resonant pings. */
   private clatter(count: number, spread: number, level: number): void {
     for (let i = 0; i < count; i++) {
-      const f = 1400 + Math.random() * 3800;
-      this.tone('triangle', f, f * 0.82, 0.05 + Math.random() * 0.09, level * (0.5 + Math.random() * 0.5), 0.05 + Math.random() * spread);
+      const f = 1400 + this.rand() * 3800;
+      this.tone('triangle', f, f * 0.82, 0.05 + this.rand() * 0.09, level * (0.5 + this.rand() * 0.5), 0.05 + this.rand() * spread);
     }
   }
 
   /** Struck metal: a handful of out-of-tune partials that ring and die. */
   private clang(base: number, length: number, level: number, delay = 0): void {
     for (const [ratio, gain, decay] of [[1, 1, 1], [2.32, 0.7, 0.8], [3.86, 0.55, 0.6], [5.19, 0.4, 0.45], [7.4, 0.3, 0.3]]) {
-      const f = base * ratio * (0.97 + Math.random() * 0.06);
+      const f = base * ratio * (0.97 + this.rand() * 0.06);
       this.tone('sine', f, f * 0.985, length * decay, level * gain, delay);
     }
   }
@@ -75,10 +199,10 @@ export class Sfx {
   private shatter(count: number, spread: number, level: number, delay = 0): void {
     this.burst(spread * 0.9, 7000, 4200, 'highpass', level * 1.6, 0.7, delay);
     for (let i = 0; i < count; i++) {
-      const f = 3200 + Math.random() * 6200;
+      const f = 3200 + this.rand() * 6200;
       // Most of them early, a few stragglers.
-      const when = delay + Math.pow(Math.random(), 2.2) * spread;
-      this.tone('sine', f, f * 0.96, 0.03 + Math.random() * 0.07, level * (0.4 + Math.random() * 0.6), when);
+      const when = delay + Math.pow(this.rand(), 2.2) * spread;
+      this.tone('sine', f, f * 0.96, 0.03 + this.rand() * 0.07, level * (0.4 + this.rand() * 0.6), when);
     }
   }
 
@@ -88,7 +212,7 @@ export class Sfx {
    * little rattle as the cone skids off. Nothing of the crack and crunch of a smash.
    */
   bomp(): void {
-    const f = 190 + Math.random() * 30;
+    const f = 190 + this.rand() * 30;
     this.tone('sine', f, f * 0.55, 0.22, 0.9);
     this.tone('sine', f * 1.62, f * 0.95, 0.09, 0.35, 0.004);
     this.tone('triangle', f * 0.5, f * 0.4, 0.14, 0.4);
@@ -102,14 +226,21 @@ export class Sfx {
    * glass going everywhere, and a boom underneath. Bigger things are lower and longer.
    */
   smash(size: number): void {
+    if (this.playTake(`smash:${smashSizeIndex(size)}`)) return;
+    perfNote('smash sound synthesised (takes not ready)');
+    this.smashNow(size);
+  }
+
+  /** The smash synthesised on the spot (about 150 nodes): for the takes, and until they are ready. */
+  smashNow(size: number): void {
     // The crack of first contact.
     this.burst(0.035, 11000, 3000, 'highpass', 1.0);
     this.tone('square', 1500, 140, 0.05, 0.3);
     // The crunch: several short, gritty tears one after another, not one smooth whoosh.
     const stages = Math.round(4 + 2 * size);
     for (let i = 0; i < stages; i++) {
-      const centre = 600 + Math.random() * 2600;
-      this.burst(0.04 + Math.random() * 0.07, centre * 1.6, centre * 0.5, 'bandpass', 0.95 - i * 0.08, 2.5, i * (0.022 + Math.random() * 0.02));
+      const centre = 600 + this.rand() * 2600;
+      this.burst(0.04 + this.rand() * 0.07, centre * 1.6, centre * 0.5, 'bandpass', 0.95 - i * 0.08, 2.5, i * (0.022 + this.rand() * 0.02));
     }
     // The body of it breaking up.
     this.burst(0.3 + 0.16 * size, 5200, 240, 'lowpass', 0.8, 0.8, 0.01);
@@ -128,12 +259,20 @@ export class Sfx {
    * ringing, and a long low boom rolling under it all. `parts` is how many parts were left standing.
    */
   wallDown(parts: number): void {
-    const n = Math.min(9, Math.max(1, parts));
+    const n = Math.min(WALL_PARTS, Math.max(1, parts));
+    if (this.playTake(`wall:${n}`)) return;
+    perfNote('wall sound synthesised (takes not ready)');
+    this.wallDownNow(n);
+  }
+
+  /** The wall coming down, synthesised on the spot (for the takes, and until they are ready). */
+  wallDownNow(parts: number): void {
+    const n = Math.min(WALL_PARTS, Math.max(1, parts));
     for (let i = 0; i < n; i++) {
       const at = 0.04 + i * 0.045;
-      const centre = 500 + Math.random() * 1800;
+      const centre = 500 + this.rand() * 1800;
       this.burst(0.12, centre * 1.8, centre * 0.4, 'bandpass', 0.8, 2.2, at);
-      this.clang(240 + Math.random() * 120, 0.35, 0.08, at);
+      this.clang(240 + this.rand() * 120, 0.35, 0.08, at);
     }
     this.shatter(24, 0.6, 0.09, 0.05);
     this.burst(1.1, 2400, 90, 'lowpass', 0.9, 0.7, 0.02);
@@ -442,7 +581,7 @@ export class Sfx {
     src.connect(filter);
     filter.connect(gain);
     gain.connect(this.out);
-    src.start(t, Math.random() * 0.4);
+    src.start(t, this.rand() * 0.4);
     src.stop(t + L * 1.1);
   }
 
