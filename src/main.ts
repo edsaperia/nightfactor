@@ -613,7 +613,9 @@ function frame(now: number): void {
     pauseScene.prebuild(state.peak, view.buildRoom(), dt);
     perfSlow(pb, 'pause riders (background)', 1);
   }
-  hud.updateDial(state);
+  // The tutorial's equation on the factorisation cards (Ed, question 518): the "=" and the dial beside it.
+  view.setEquation(tutorial?.equation ?? false);
+  hud.updateDial(state, view.equalsAnchor);
   frames.note(now);
   if (replayArrived) {
     replayArrived = false;
