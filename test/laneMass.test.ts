@@ -204,6 +204,94 @@ describe('sweepStep with the glide into the lane (Ed: "the bikes can take longer
   });
 });
 
+describe('sweepStep with the swing past the centre (Ed, 2026-12-08, question 531: about 70 cm)', () => {
+  // In lanes, as the View runs it on 3 m lanes: a lane in 0.18 s, the sweep's accel and brake, the glide's firmer brake.
+  const vmax = 1 / CHANGE;
+  const accel = MASS.sweep.accel / LW;
+  const brake = MASS.sweep.brake / LW;
+  const firm = MASS.glide.brake / LW;
+  const LANE = 3;
+  const SWING = 0.7 / LANE;
+
+  function run(swing: number, presses = [0], seconds = 2) {
+    const s = { x: 0, v: 0 };
+    let line = 0;
+    let goal = 0;
+    let next = 0;
+    const out: { t: number; line: number; goal: number; x: number }[] = [];
+    for (let f = 0; f * DT <= seconds; f++) {
+      const t = f * DT;
+      while (next < presses.length && presses[next] <= t + 1e-9) {
+        goal += 1;
+        next++;
+      }
+      line = Math.min(goal, line + vmax * DT);
+      sweepStep(s, goal, vmax, accel, brake, DT, MASS.glide.tail, firm, swing);
+      out.push({ t, line, goal, x: s.x });
+    }
+    return out;
+  }
+  const at = (rows: { t: number; x: number }[], t: number) => rows[Math.round(t / DT)].x;
+
+  it('carries on about 70 cm past the new centre, then curves back once, settled by about 1.2 s', () => {
+    const rows = run(SWING);
+    const peak = Math.max(...rows.map((r) => r.x));
+    expect((peak - 1) * LANE).toBeGreaterThan(0.6);
+    expect((peak - 1) * LANE).toBeLessThan(0.75);
+    // the peak soon after the rules' line has stopped (0.18 s): one swing out, not a long drift
+    const tPeak = rows.find((r) => r.x === peak)!.t;
+    expect(tPeak).toBeGreaterThan(0.25);
+    expect(tPeak).toBeLessThan(0.45);
+    // a single arc back: after the peak it only comes back, and never crosses the centre again
+    const after = rows.filter((r) => r.t >= tPeak);
+    for (let i = 1; i < after.length; i++) expect(after[i].x).toBeLessThanOrEqual(after[i - 1].x + 1e-12);
+    expect(Math.min(...after.map((r) => r.x))).toBeGreaterThanOrEqual(1 - 0.02 / LANE);
+    // slow, not a snap: still well out at 0.6 s; back to within a few centimetres by 1.2 s
+    expect((at(rows, 0.6) - 1) * LANE).toBeGreaterThan(0.25);
+    expect(Math.abs(at(rows, 1.2) - 1) * LANE).toBeLessThan(0.03);
+    expect(rows[rows.length - 1].x).toBeCloseTo(1, 3);
+  });
+
+  it('keeps within a quarter of a lane of the rules\' line all the way', () => {
+    for (const presses of [[0], [0, 0.2, 0.4]]) {
+      const rows = run(SWING, presses);
+      expect(Math.max(...rows.map((r) => Math.abs(r.x - r.line)))).toBeLessThan(0.25);
+    }
+  });
+
+  it('a run of presses 0.2 s apart is one sweep: it never stops between lanes, and swings only at the end', () => {
+    const rows = run(SWING, [0, 0.2, 0.4]);
+    const end = rows.findIndex((r) => r.x >= 3);
+    for (let i = 1; i <= end; i++) expect(rows[i].x).toBeGreaterThan(rows[i - 1].x);
+    // no swing past lane 1 or 2 while the run goes on (at most a centimetre or so, the frame the next press lands)
+    expect(Math.max(...rows.filter((r) => r.t < 0.4).map((r) => (r.x - r.goal) * LANE))).toBeLessThan(0.02);
+    expect((Math.max(...rows.map((r) => r.x)) - 3) * LANE).toBeGreaterThan(0.6);
+  });
+
+  it('as drawn (the line the View swings, the peel chasing it, the bike\'s own mass) about 70 cm past, once', () => {
+    const line = run(MASS.swing.line * SWING).map((r) => r.x * LANE);
+    const peel = peelPath(line);
+    const body = new LaneBody();
+    const drawn = peel.map((p, i) => p + body.step(DT, i ? p - peel[i - 1] : 0, MASS.glide.overshoot, MASS.overshoot.limit * LANE, LANE, MASS.glide.zeta));
+    const peak = Math.max(...drawn);
+    expect(peak - LANE).toBeGreaterThan(0.6);
+    expect(peak - LANE).toBeLessThan(0.75);
+    const after = drawn.slice(drawn.indexOf(peak));
+    expect(Math.min(...after)).toBeGreaterThan(LANE - 0.02);
+  });
+
+  it('with the swing at 0 it is the glide exactly', () => {
+    const a = run(0);
+    const s = { x: 0, v: 0 };
+    let goal = 0;
+    a.forEach((r, f) => {
+      if (f === 0) goal = 1;
+      sweepStep(s, goal, vmax, accel, brake, DT, MASS.glide.tail, firm);
+      expect(r.x).toBe(s.x);
+    });
+  });
+});
+
 describe('LaneBody: the overshoot and settle', () => {
   const limit = MASS.overshoot.limit * LW;
 

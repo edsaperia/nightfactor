@@ -53,7 +53,7 @@ import { CameraDirector, cinematic } from './director';
 import { packPlace, rigBack, SIZE_CAMERA_BACK, SIZE_CAMERA_FROM, SIZE_CAMERA_UP } from './reach';
 import { CALM, calmBody, calmLoose, calmStep, clearDanger, sweepLimits } from './calmLane';
 import { laneDanger, ORGANIC, PEEL, peelBias, peelCap, peelEagerness, peelGap, planPeel } from './peel';
-import { LaneBody, MASS, MASS_LANE, RiderBody, type Spring, sweepStep } from './laneMass';
+import { LaneBody, MASS, MASS_LANE, RiderBody, type Sweep, sweepStep } from './laneMass';
 import { perf, perfEnd, perfNote, perfSlow, perfStart } from '../perf';
 import { describeLevel, ladderFor, QualityLadder, startLevel } from './qualityLadder';
 import { otherBranchOf } from './otherBranch';
@@ -256,6 +256,12 @@ export const look = {
    * that to settle), with a heavier, less springy settle. 0 is the snap into the lane before (`?glide=0`).
    */
   laneGlide: MASS.glide.tail,
+  /**
+   * The swing past the new lane's centre, metres (src/render/laneMass.ts `MASS.swing`; Ed, 2026-12-08, question
+   * 531: about 70 cm): the bikes carry their momentum through the centre and curve back to it in one arc, in
+   * place of the glide's brake-and-creep ending. Within a quarter of a lane; 0 is the glide exactly (`?swing=0`).
+   */
+  laneSwing: 0.7,
   /**
    * Jumps (src/render/jumpMotion.ts; Ed, 2026-12-06), drawing only: the rules' air time and landing are
    * unchanged. jumpHeight 1 is the bigger arc (about 3 m above the lane at the top, more hang, a harder
@@ -800,7 +806,7 @@ export class View {
   /** the formation is between lanes */
   private changing = false;
   /** the sweep (src/render/laneMass.ts): the line the bikes chase in a lane change, in lanes, and its speed */
-  private sweep: Spring = { x: 0, v: 0 };
+  private sweep: Sweep = { x: 0, v: 0 };
   private sweepLane = 0;
   private sweepGap = 0;
   /** calm lane changes (src/render/calmLane.ts): how calm the formation's move is now (0..1), and scratch */
@@ -2848,7 +2854,10 @@ export class View {
     // lane no faster than they move, but speeds up and brakes rather than starting and stopping dead,
     // and carries its speed through a run of presses. Closing ranks moves it with the line.
     const lw = this.t.laneWidth;
-    if (rebuilt) this.sweep.x += leadLane - this.sweepLane;
+    if (rebuilt) {
+      this.sweep.x += leadLane - this.sweepLane;
+      if (this.sweep.past !== undefined) this.sweep.past += leadLane - this.sweepLane;
+    }
     this.sweepLane = leadLane;
     // Calm (src/render/calmLane.ts): is anything close ahead in the lanes the formation is leaving,
     // entering or drawn in? Nothing: it drifts across slowly; something: today's quick change.
@@ -2873,6 +2882,7 @@ export class View {
     if (!alive) {
       this.sweep.x = leadLane;
       this.sweep.v = 0;
+      this.sweep.past = undefined;
     } else {
       const q = this.sweepQuick;
       q.v = 1 / Math.max(0.01, this.t.laneChangeTime);
@@ -2881,7 +2891,11 @@ export class View {
       const lim = sweepLimits(this.calm, q, look.laneCalmTime, state.lead - this.sweep.x, this.sweepLim);
       // The glide into the lane, for a quick change (a calm one's own ease is already slow).
       const glide = look.laneGlide > 0 ? look.laneGlide * (1 - this.calm) : 0;
-      sweepStep(this.sweep, state.lead, lim.v, lim.accel, lim.brake, dt, glide, MASS.glide.brake / MASS_LANE);
+      // Or, in its place, the swing past the centre and back (question 531): in lanes, within a quarter of a
+      // lane, gentler in a calm drift, whose brake is its own.
+      const swing = look.laneSwing > 0 ? MASS.swing.line * Math.min(0.25, look.laneSwing / lw) * (1 + (MASS.swing.calm - 1) * this.calm) : 0;
+      const firm = MASS.glide.brake / MASS_LANE;
+      sweepStep(this.sweep, state.lead, lim.v, lim.accel, lim.brake, dt, glide, swing > 0 ? firm + (lim.brake - firm) * this.calm : firm, swing);
       const off = this.sweep.x - leadLane;
       if (Math.abs(off) > lim.gap) this.sweep.x = leadLane + Math.sign(off) * lim.gap;
     }
@@ -2962,7 +2976,7 @@ export class View {
         // (In lanes: the lean is as it was on 2.4 m lanes, lane for lane, however wide they are.)
         const cb = this.calmB;
         const pathV = dt > 0 ? (ownMove + mass - massWas) / dt : 0;
-        slot.lean = body.leanStep(dt, pathV * (MASS_LANE / lw), look.laneLean, cb.flick, cb.leanOmega, cb.leanZeta, look.laneLeanModel, this.calm, look.laneGlide > 0 ? 1 + (MASS.glide.leanOut - 1) * (1 - this.calm) : 1);
+        slot.lean = body.leanStep(dt, pathV * (MASS_LANE / lw), look.laneLean, cb.flick, cb.leanOmega, cb.leanZeta, look.laneLeanModel, this.calm, look.laneGlide > 0 && look.laneSwing <= 0 ? 1 + (MASS.glide.leanOut - 1) * (1 - this.calm) : 1);
         // ...and turns its nose along its drawn path (the real shape, question 529), in real metres per second.
         slot.yaw = body.yawStep(dt, pathV, state.speed, Math.min(1, look.laneLeanModel));
         // ...and in a fast change falls a little behind its place, then catches up (held in near anything being judged).

@@ -18,6 +18,9 @@
  * - **the real shape** (Ed, 2026-12-08, question 529): the lean from the sideways acceleration rather
  *   than the speed, an S through the change, and the nose turned along the path (`look.laneLeanModel`,
  *   `MASS.real`).
+ * - **the swing past the centre** (Ed, 2026-12-08, question 531): the line carries its momentum about 70 cm
+ *   past the new lane's centre and curves back to it once, slowly, in place of the glide's brake-and-creep
+ *   ending (`look.laneSwing`, `MASS.swing`).
  * - **the rider lags the bike**: the shoulders follow the bike's roll a beat late, the head a beat
  *   after them, and both catch up and run slightly past (`look.riderLag`).
  *
@@ -52,6 +55,18 @@ export const MASS = {
    * and the lean-out as it brakes into the lane read from `leanOut` of the braking. Off in a calm change, whose own ease is already slow.
    */
   glide: { tail: 0.22, reach: 0.25, brake: 140, crawl: 0.03, overshoot: 0.45, zeta: 0.8, leanOut: 0.5 },
+  /**
+   * The swing past the centre (Ed, 2026-12-08, question 531: "they can swing past and curve back to the
+   * middle"; `look.laneSwing`, metres): in place of the glide's brake-and-creep ending, the line the bikes
+   * chase carries its momentum through the new lane's centre and curves back to it in one arc. It brakes
+   * (at the glide's `brake`) only down to the speed that carries it `look.laneSwing` past, crosses the centre
+   * at that speed, and from there hangs from the centre on a critically damped spring of stiffness `omega`
+   * (rad/s): out to the peak in 1/`omega` seconds, then back in, slowly, without crossing again (settled to
+   * a couple of centimetres in about 1 s). A calm drift swings `calm` as far. The line swings `line` of
+   * `look.laneSwing`: the bikes chasing it on their own springs carry on the last few centimetres, so the
+   * bikes as drawn swing the full `look.laneSwing`.
+   */
+  swing: { omega: 6.5, calm: 0.4, line: 0.85 },
   /**
    * the lean: radians per m/s of sideways speed and the most it leans (as before), how stiff and
    * damped its spring is, and the counter-steer flick (rad/s, kicked away from the move as a bike
@@ -89,6 +104,9 @@ const SUB = 0.004;
 
 export interface Spring { x: number; v: number }
 
+/** The sweep's state: a spring, and the goal it has swung past and is curving back to (`MASS.swing`), if any. */
+export interface Sweep extends Spring { past?: number }
+
 /**
  * Move `s` towards `target` (itself moving at `targetV`) on a damped spring of stiffness `omega`
  * (rad/s) and damping ratio `zeta` (1 critical, below 1 runs past and springs back), over `dt`.
@@ -116,17 +134,50 @@ export function softLimit(x: number, limit: number): number {
  * slowing by at most `brake` m/s², braking in time to stop exactly on it. When the goal moves on
  * before it arrives (another press), it simply speeds up again: one continuous sweep.
  */
-export function sweepStep(s: Spring, goal: number, vmax: number, accel: number, brake: number, dt: number, tail = 0, tailBrake = brake): void {
+export function sweepStep(s: Sweep, goal: number, vmax: number, accel: number, brake: number, dt: number, tail = 0, tailBrake = brake, swing = 0): void {
   if (dt <= 0) return;
   const n = Math.max(1, Math.ceil(dt / SUB));
   const h = dt / n;
   const G = MASS.glide;
-  const gliding = tail > 0;
-  const stop = gliding ? Math.max(brake, tailBrake) : brake;
+  const swinging = swing > 0;
+  const gliding = tail > 0 && !swinging;
+  const stop = gliding || swinging ? Math.max(brake, tailBrake) : brake;
+  const w = MASS.swing.omega;
+  // The speed through the centre that carries it `swing` past on the spring (its peak is v / (ω e)).
+  const through = swing * Math.E * w;
   for (let i = 0; i < n; i++) {
     const d = goal - s.x;
-    if (d === 0 && s.v === 0) return;
+    if (d === 0 && s.v === 0) {
+      s.past = undefined;
+      return;
+    }
     const ad = Math.abs(d);
+    if (swinging && s.past === goal) {
+      // Past the centre: hanging from it on a critically damped spring, out to the peak and back in once.
+      s.v += (w * w * d - 2 * w * s.v) * h;
+      s.x += s.v * h;
+      if (Math.abs(goal - s.x) < 1e-4 && Math.abs(s.v) < 2e-3) {
+        s.x = goal;
+        s.v = 0;
+        s.past = undefined;
+        return;
+      }
+      continue;
+    }
+    // (A new press while it swings: the goal has moved on, and it chases that as before.)
+    s.past = undefined;
+    if (swinging) {
+      // Braking only down to the speed that carries it the swing past the centre.
+      const speed = Math.min(vmax, Math.sqrt(through * through + 2 * stop * 0.9 * ad));
+      const want = Math.sign(d) * speed;
+      const dv = want - s.v;
+      const lim = (s.v === 0 || Math.sign(dv) === Math.sign(s.v) ? accel : stop) * h;
+      s.v += Math.max(-lim, Math.min(lim, dv));
+      s.x += s.v * h;
+      // Through the centre: from here the swing.
+      if ((goal - s.x) * d <= 0) s.past = goal;
+      continue;
+    }
     // Planned on a little less than the brakes can do, so they always keep up.
     let speed: number;
     if (!gliding) speed = Math.min(vmax, Math.sqrt(2 * brake * 0.9 * ad));
