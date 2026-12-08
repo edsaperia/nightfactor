@@ -64,7 +64,10 @@ async function main() {
       const em = parseFloat(getComputedStyle(sun).fontSize);
       const lengths = [...mask.matchAll(/(-?[\d.]+)(px|em)/g)].map((x) => +x[1] * (x[2] === 'em' ? em : 1));
       const edges = [...new Set(lengths.filter((v) => v > 0 && v < r.height).map((v) => Math.round(v * 100) / 100))].map((v) => r.top + v);
-      const h2 = document.querySelector('#title h2').getBoundingClientRect();
+      // The script's own glyphs (a range over its text, rotation included), not its block's full width.
+      const range = document.createRange();
+      range.selectNodeContents(document.querySelector('#title h2'));
+      const h2 = range.getBoundingClientRect();
       return { font: cs.fontFamily, size: cs.fontSize, lines, edges, mask, sun: { top: r.top, height: r.height }, h2: { left: h2.left, right: h2.right }, vw: innerWidth };
     });
     if (!m.edges.length) throw new Error(`could not read the sun's mask: ${m.mask}`);
