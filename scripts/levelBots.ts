@@ -13,7 +13,7 @@
  * Also the mix of size bands placed at a held number, both ways.
  */
 import { factorise, isPrime, nextPrime } from '../src/sim/primes';
-import { createState, roadAt, roadLaneCount, rowSolution, step, STEP, wallSolution, type Intent, type SimEvent, type SimState } from '../src/sim/sim';
+import { createState, roadAt, roadLaneCount, rowFairAt, rowSolution, step, STEP, wallFairAt, wallSolution, type Intent, type SimEvent, type SimState } from '../src/sim/sim';
 import { tuning, type Tuning } from '../src/sim/tuning';
 
 let TRACE = false;
@@ -32,6 +32,11 @@ function lcg(seed: number): () => number {
 }
 
 const MILESTONES = [100, 1e4, 1e6, 1e9];
+/**
+ * How many swipes a bot will make for a wall or a mixed row: the nearest way through, up to six away (a player is
+ * not held to the rules' three; the nearest is the same whenever three would do).
+ */
+const BOT_WALL_SWIPES = 6;
 
 interface Result {
   minutes: number;
@@ -50,6 +55,13 @@ interface Result {
   gates: number;
   rows: number;
   cleared: number;
+  /** walls the old fairness rule would have held back, hits and wipeouts from walls, and those from walls the rule would have held back */
+  unfair: number;
+  wallHits: number;
+  wallWipeouts: number;
+  unfairWipeouts: number;
+  /** each wipeout from a wall the old rule would have held back: the number and the wall's prime(s) when it appeared, how far off it was (seconds) */
+  unfairCases: { score: number; prime: string; seconds: number; kind: string }[];
 }
 
 /** The lanes a formation led from `lead` would take, and whether all of them are on the road just ahead. */
@@ -100,7 +112,8 @@ export function runBot(bot: BotName, seed: number, minutes: number, t: Tuning, s
   const rnd = lcg(seed * 7919 + bot.length);
   const react = bot === 'beginner' ? 0.55 : 0.3;
   const missChance = bot === 'beginner' ? 0.15 : 0;
-  const res: Result = { minutes, hits: 0, smashes: 0, wipeouts: 0, jumps: 0, ramps: 0, peak: start, reached: MILESTONES.map(() => null), fell: null, plain: 0, gates: 0, rows: 0, cleared: 0 };
+  const res: Result = { minutes, hits: 0, smashes: 0, wipeouts: 0, jumps: 0, ramps: 0, peak: start, reached: MILESTONES.map(() => null), fell: null, plain: 0, gates: 0, rows: 0, cleared: 0, unfair: 0, wallHits: 0, wallWipeouts: 0, unfairWipeouts: 0, unfairCases: [] };
+  const unfairWalls = new Map<number, Result['unfairCases'][number]>();
   const wallsSeen = new Set<number>();
   let blocked = false;
   let wallSeen = -1;
@@ -155,8 +168,8 @@ export function runBot(bot: BotName, seed: number, minutes: number, t: Tuning, s
         const sees = !(bot === 'beginner' && rnd() < 0.5);
         // A mixed row: the quickest formation within the swipes that breaks every lane it meets, facing the way it
         // needs to (the steering then finds the lanes, since those are the ones with nothing to fear).
-        const sol = sees && wall.primes ? rowSolution(s, wall.primes, wall.left, t.wallMaxSwipes, t, roadLaneCount(s)) : null;
-        const n = !sees ? null : wall.primes ? (sol ? sol.score : null) : wallSolution(s.score, wall.prime, Math.min(lanes, wall.gate ? wall.gate.right - wall.gate.left + 1 : lanes), t.wallMaxSwipes);
+        const sol = sees && wall.primes ? rowSolution(s, wall.primes, wall.left, BOT_WALL_SWIPES, t, roadLaneCount(s)) : null;
+        const n = !sees ? null : wall.primes ? (sol ? sol.score : null) : wallSolution(s.score, wall.prime, Math.min(lanes, wall.gate ? wall.gate.right - wall.gate.left + 1 : lanes), BOT_WALL_SWIPES);
         if (n !== null && n !== s.score) for (let k = 0; k < Math.abs(n - s.score); k++) plan.push({ type: 'shift', delta: n < s.score ? -1 : 1, side: sol ? sol.facing : 0 });
         wallHold = n !== null ? wall.d : 0;
       }
@@ -205,6 +218,15 @@ export function runBot(bot: BotName, seed: number, minutes: number, t: Tuning, s
       else if (e.type === 'crash') res.wipeouts++;
       else if (e.type === 'jump') res.jumps++;
       else if (e.type === 'wallCleared') res.cleared++;
+      if (e.type === 'hit' && e.obstacle.wall !== undefined) res.wallHits++;
+      if (e.type === 'crash' && e.obstacle?.wall !== undefined) {
+        res.wallWipeouts++;
+        const c = unfairWalls.get(e.obstacle.wall);
+        if (c) {
+          res.unfairWipeouts++;
+          res.unfairCases.push(c);
+        }
+      }
     }
     for (const w of s.walls) {
       if (wallsSeen.has(w.id)) continue;
@@ -212,6 +234,12 @@ export function runBot(bot: BotName, seed: number, minutes: number, t: Tuning, s
       if (w.primes) res.rows++;
       else if (w.gate) res.gates++;
       else res.plain++;
+      // Would the old fairness rule have placed it? (Judged from the step it appeared in.)
+      const fair = w.primes ? rowFairAt(s, t, w.d, w.primes, w.left) : wallFairAt(s, t, w.d, w.prime, w.gate ? w.gate.right - w.gate.left + 1 : w.right - w.left + 1);
+      if (!fair) {
+        res.unfair++;
+        unfairWalls.set(w.id, { score: s.score, prime: w.primes ? w.primes.join('') : String(w.prime), seconds: (w.d - s.dist) / Math.max(1, s.speed), kind: w.primes ? 'mixed row' : w.gate ? 'gate wall' : 'wall' });
+      }
     }
     if (s.peak > res.peak) res.peak = s.peak;
     if (res.fell === null && s.score < start / 10) res.fell = (i * STEP) / 60;
@@ -365,4 +393,52 @@ export function rowsReport(minutes: number, seeds: number[]): string {
     }
   }
   return out.join('\n');
+}
+
+/**
+ * The wall fairness rule removed (Ed, 2026-12-08): the bots with the old rule on (before) and off (after), from 2
+ * and from high starts (hyperspace off there, so the city's walls are met). Run with
+ * `node scripts/level-bots.cjs [minutes] [seeds] fairness` (`cases` lists the wipeouts from walls the rule would
+ * have held back).
+ */
+const FAIRNESS_STARTS: [BotName, number][] = [
+  ['beginner', 2], ['prime-seeker', 2], ['jumper', 2],
+  ['jumper', 2 ** 14], ['jumper', 2 ** 20], ['jumper', 2 ** 30],
+  ['beginner', 10000], ['prime-seeker', 1000003],
+];
+export function fairnessReport(minutes: number, seeds: number[]): string {
+  const out: string[] = [];
+  const schemes: [string, Tuning][] = [['before', { ...tuning, wallFairness: true }], ['after', { ...tuning, wallFairness: false }]];
+  const med = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor((xs.length - 1) / 2)];
+  out.push(`### Wall fairness removed: ${minutes} min each, seeds ${seeds.join(', ')} (per minute: means over the seeds; time to reach: median of the seeds that did, and how many did)\n`);
+  out.push('Walls a minute as one-prime · gate · mixed row; "unfair" walls are those the old rule would have held back (judged as each appears); "wall wipeouts" are wipeouts whose last hit was a wall, "unfair" those from such a wall (totals over all runs).\n');
+  out.push('| bot | start | rule | walls/min | unfair walls/min | hits/min | wall hits/min | wipeouts/min | wall wipeouts (unfair) | peak (median) | to 10⁴ | to 10⁶ | to 10⁹ |');
+  out.push('|---|---|---|---|---|---|---|---|---|---|---|---|---|');
+  for (const [bot, start] of FAIRNESS_STARTS) {
+    for (const [name, t0] of schemes) {
+      const t = start > 2 ? { ...t0, hyperspace: false } : t0;
+      const rs = seeds.map((sd) => runBot(bot, sd, minutes, t, start));
+      const per = (f: (r: Result) => number) => (rs.reduce((a, r) => a + f(r), 0) / rs.length / minutes).toFixed(2);
+      const sum = (f: (r: Result) => number) => rs.reduce((a, r) => a + f(r), 0);
+      const reach = MILESTONES.slice(1).map((m, j) => {
+        if (start >= m) return 'start';
+        const ts = rs.map((r) => r.reached[j + 1]).filter((x): x is number => x !== null);
+        return ts.length ? `${fmtMin(med(ts))} (${ts.length}/${rs.length})` : `– (0/${rs.length})`;
+      });
+      out.push(`| ${bot} | ${start.toLocaleString('en-GB')} | ${name} | ${per((r) => r.plain)} · ${per((r) => r.gates)} · ${per((r) => r.rows)} | ${per((r) => r.unfair)} | ${per((r) => r.hits)} | ${per((r) => r.wallHits)} | ${per((r) => r.wipeouts)} | ${sum((r) => r.wallWipeouts)} (${sum((r) => r.unfairWipeouts)}) | ${med(rs.map((r) => r.peak)).toExponential(1)} | ${reach.join(' | ')} |`);
+    }
+  }
+  return out.join('\n');
+}
+
+/** Every wipeout from a wall the old rule would have held back, in the fairness report's runs (rule off). */
+export function unfairCases(minutes: number, seeds: number[]): string {
+  const lines: string[] = [];
+  for (const [bot, start] of FAIRNESS_STARTS) {
+    for (const sd of seeds) {
+      const t = start > 2 ? { ...tuning, hyperspace: false } : tuning;
+      for (const c of runBot(bot, sd, minutes, t, start).unfairCases) lines.push(`${bot} from ${start}, seed ${sd}: on ${c.score}, a ${c.kind} of ${c.prime} ${c.seconds.toFixed(1)} s away`);
+    }
+  }
+  return lines.join('\n');
 }

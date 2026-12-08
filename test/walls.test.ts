@@ -128,9 +128,10 @@ describe('smash walls', () => {
     expect(all).toContain(5);
   });
 
-  it('are placed only when a score within three swipes clears them, with time to get there', () => {
+  it('with the old fairness rule on, are placed only when a score within three swipes clears them, with time to get there', () => {
+    const fair = { ...tuning, wallFairness: true };
     for (const seed of [7, 8, 9]) {
-      const { walls } = ride(seed, tuning, 60 * 8);
+      const { walls } = ride(seed, fair, 60 * 8);
       for (const w of walls) {
         const sol = wallSolution(w.score, w.level, w.road.right - w.road.left + 1, tuning.wallMaxSwipes);
         expect(sol, `score ${w.score} against ${w.level}s`).not.toBeNull();
@@ -139,6 +140,98 @@ describe('smash walls', () => {
         expect(seconds).toBeGreaterThan(tuning.wallReactTime + Math.max(0, Math.abs(sol! - w.score) - 1) * tuning.transformTime);
       }
     }
+  });
+
+  it('come when due whatever the formation can clear, now the fairness rule is gone (Ed, 2026-12-08)', () => {
+    expect(tuning.wallFairness).toBe(false);
+    // Held at 2: a lone 2 breaks no wall, and no score within three swipes (3, 4 or 5) breaks a wall of 5s, so
+    // the old rule never placed one; now they come.
+    const P = 2;
+    let unfair = 0;
+    let total = 0;
+    for (const seed of [1, 2, 3]) {
+      const on = ride(seed, STILL, 60 * 6, P, true).walls;
+      const old = ride(seed, { ...STILL, wallFairness: true }, 60 * 6, P, true).walls;
+      // As many walls as their schedule brings, on the same rows; the old rule could only hold some back.
+      expect(on.length).toBeGreaterThanOrEqual(old.length);
+      expect(on.length).toBeGreaterThan(5);
+      for (const w of on) {
+        total++;
+        const sol = wallSolution(P, w.level, w.road.right - w.road.left + 1, tuning.wallMaxSwipes);
+        if (sol === null || (w.d - w.dist) / Math.max(w.speed, targetSpeed(Math.max(sol, P))) < tuning.wallReactTime + (Math.abs(sol - P) - 1) * tuning.transformTime) unfair++;
+      }
+    }
+    expect(unfair).toBeGreaterThan(0);
+    expect(total).toBeGreaterThan(unfair);
+  });
+
+  it('keep their prime schedule without the fairness rule: 2s, then 2s or 3s, then 5s too, even where none can be broken', () => {
+    // A lone 2 held: it breaks nothing, so the old rule stepped down to 2s whenever 3s or 5s were out of reach.
+    const all: number[] = [];
+    for (const seed of [1, 2, 3, 4]) {
+      const l = ride(seed, STILL, 60 * 10, 2, true).walls.sort((a, b) => a.row - b.row).map((w) => w.level);
+      expect(l.slice(0, 2).every((p) => p === 2)).toBe(true);
+      expect(l.slice(0, 4).every((p) => p <= 3)).toBe(true);
+      all.push(...l.slice(4));
+    }
+    expect(all).toContain(5);
+    expect(all.filter((p) => p === 5).length / all.length).toBeGreaterThan(0.2);
+  });
+
+  it('can never force a wipeout: every formation a wall could wipe out has time to swipe clear of it', () => {
+    // A wipeout needs every bike hit with its last rider: all single riders, none bigger than the wall's prime (at
+    // most 5). Those are the numbers up to 30 (a jumped lone 4 too), ridden at 28 to 38 m/s, and a wall appears
+    // spawnAhead (320 m) away; even after a respawn it stands beyond the clear road. Without the fairness rule a
+    // wall may need more than three swipes, but five at most (2 to 7), well inside the time.
+    for (let n = 2; n <= 30; n++) {
+      const bikes = factorise(n);
+      for (const prime of [2, 3, 5]) {
+        if (!bikes.every((b) => b.e === 1 && b.p <= prime)) continue;
+        const sol = wallSolution(n, prime, 4, 10);
+        expect(sol, `${n} against ${prime}s`).not.toBeNull();
+        const swipes = Math.abs(sol! - n);
+        expect(swipes).toBeLessThanOrEqual(5);
+        // The nearest a wall can be: just past the clear road after a respawn (respawn() in sim.ts), ridden at the
+        // speed of the faster number all the way (the bikes ease up to it, so this is the least time there is).
+        const clear = tuning.startSpeed * tuning.leapTime + tuning.startSpeed * tuning.respawnClear + 10;
+        const nearest = clear / targetSpeed(Math.max(n, sol!));
+        expect(nearest, `${n} against ${prime}s`).toBeGreaterThan(tuning.wallReactTime + (swipes - 1) * tuning.transformTime);
+      }
+    }
+    // A jumped lone 4 (from a 3) against 5s: three swipes to 7.
+    expect(wallSolution(4, 5, 4, 10)).toBe(7);
+  });
+
+  it('leave a seeded run exactly as on main with the old fairness rule on, and change it without', () => {
+    // The game's own tuning (mixed walls, mixed rows, size classes and all), the number held (so the high runs stay
+    // high), hyperspace off so the city's walls are met at speed. MAIN recorded on main at 36c8c62, before the
+    // fairness rule was removed (Ed, 2026-12-08): with wallFairness: true the runs must match it exactly. UNFAIR,
+    // the default, recorded then: it differs from the first wall the rule would have held back.
+    const RUNS: [number, number][] = [[3, 2], [77, 2 ** 20], [9, 2 ** 40]];
+    const MAIN = ['344:2538209966:0:6720.000', '325:3165848678:0:25538.209', '351:4155743547:0:45346.849'];
+    // From 2 and 2^20 every wall these runs meet is one the rule would have placed too; at 2^40 (185 m/s) it is not.
+    const UNFAIR = ['344:2538209966:0:6720.000', '325:3165848678:0:25538.209', '376:219706485:0:45346.849'];
+    const held = (seed: number, t: typeof gameTuning, hold: number): string => {
+      const s = createState(seed, { ...t, startScore: hold });
+      const seen = new Map<number, string>();
+      for (let i = 0; i < 60 * 240; i++) {
+        s.alive = true;
+        if (s.score !== hold) {
+          s.score = hold;
+          s.factors = factorise(hold);
+        }
+        step(s, i % 97 === 0 ? [i % 2 ? RIGHT : LEFT] : [], t);
+        for (const o of s.obstacles) if (!seen.has(o.id)) seen.set(o.id, `${o.id},${o.row},${o.lane},${o.d.toFixed(3)},${o.level},${o.kind}`);
+      }
+      let h = 2166136261;
+      for (const v of seen.values()) for (const c of v + ';') h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0;
+      return `${seen.size}:${h}:${s.walls.length}:${s.dist.toFixed(3)}`;
+    };
+    RUNS.forEach(([seed, start], k) => {
+      const t = { ...gameTuning, hyperspace: false };
+      expect(held(seed, { ...t, wallFairness: true }, start), `main ${seed}`).toBe(MAIN[k]);
+      expect(held(seed, t, start), `unfair ${seed}`).toBe(UNFAIR[k]);
+    });
   });
 
   it('knows which scores clear a wall, and the nearest one that does', () => {
