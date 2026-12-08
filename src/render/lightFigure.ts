@@ -181,7 +181,7 @@ export function buildLightFigure(spec: BikeSpec): Bike {
       const nz = n.getZ(i);
       const lit = Math.max(0, nx * key.x + ny * key.y + nz * key.z);
       const rim = Math.pow(Math.abs(nx), 2.5);
-      const k = 0.42 + 0.4 * lit + 0.5 * rim;
+      const k = 0.62 + 0.35 * lit + 0.7 * rim;
       shade[i * 3] = shade[i * 3 + 1] = shade[i * 3 + 2] = k;
     }
     merged.setAttribute('color', new THREE.BufferAttribute(shade, 3));
@@ -190,7 +190,7 @@ export function buildLightFigure(spec: BikeSpec): Bike {
   // Filled with light in the prime's colour (through the live palette: recolour), lifted towards white so a
   // dark prime still glows against the strip.
   const prime = new THREE.Color(spec.neonColor);
-  const glow = track(new THREE.MeshBasicMaterial({ color: prime.clone().lerp(new THREE.Color(1, 1, 1), 0.1).multiplyScalar(2.4), vertexColors: true }));
+  const glow = track(new THREE.MeshBasicMaterial({ color: prime.clone().lerp(new THREE.Color(1, 1, 1), 0.1).multiplyScalar(3.6), vertexColors: true }));
   const built = [glow.color.clone()];
   const figure = new THREE.Group();
   figure.add(new THREE.Mesh(track(merged), glow));
@@ -202,7 +202,7 @@ export function buildLightFigure(spec: BikeSpec): Bike {
     transparent: true, side: THREE.DoubleSide, depthWrite: false, color: new THREE.Color(0.02, 0.02, 0.035),
   }));
   addRemap(backMat, jacketRemap);
-  const backGeo = new THREE.PlaneGeometry(0.27, 0.34, 8, 1);
+  const backGeo = new THREE.PlaneGeometry(0.3, 0.38, 8, 1);
   {
     // Bent round the back (its section is a rounded box: flat across the middle, curving away at the sides).
     const pos = backGeo.getAttribute('position');
