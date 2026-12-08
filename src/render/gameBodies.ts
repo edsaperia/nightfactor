@@ -7,7 +7,7 @@
  * so no new shaders are compiled (src/render/riderBody.ts, `sculptGameBody`). Their gloves are their own,
  * with plain boots on the end of the legs. The rest ride as they were.
  *
- * A body is sculpted once per prime (a prime's bike is always the same), in steps of a couple of
+ * A body is sculpted once per prime and era (a prime's bike in an era is always the same), in steps of a couple of
  * milliseconds within what the frame's build budget has left, and kept for the primes most recently wanted.
  * It goes onto a bike only where the rider cannot be seen: while the bike is still flying together as it
  * changes machine (the rider comes together last), or while the bike waits in the pool off the road. So a
@@ -27,7 +27,8 @@ const KEEP = 8;
 
 export interface BodyCandidate {
   bike: Bike;
-  prime: number;
+  /** which bike it is: its prime and era (a prime's bike in an era is always the same) */
+  key: string;
   /** distance from the camera (metres) */
   dist: number;
 }
@@ -45,10 +46,10 @@ function riderHidden(bike: Bike): boolean {
 export class GameBodies {
   /** off with ?bodies=0 */
   enabled = true;
-  private cache = new Map<number, GameBody>();
-  private job: { prime: number; run: Generator<void, GameBody | null> } | null = null;
+  private cache = new Map<string, GameBody>();
+  private job: { key: string; run: Generator<void, GameBody | null> } | null = null;
   /** primes whose bike has no rider to sculpt */
-  private none = new Set<number>();
+  private none = new Set<string>();
   /** bikes with a body whose merged meshes are still to be merged again */
   private remerge: Bike[] = [];
   /** time spent this frame (ms), and in all, for the checks */
@@ -59,7 +60,7 @@ export class GameBodies {
    * Once a frame, before the riders are posed: work towards bodies for the nearest riders, within `room` ms.
    * `spare` gives the bikes of a prime waiting in the pool (they can take a body unseen).
    */
-  update(riders: BodyCandidate[], spare: (prime: number) => readonly Bike[], room: number): void {
+  update(riders: BodyCandidate[], spare: (key: string) => readonly Bike[], room: number): void {
     this.spent = 0;
     if (!this.enabled) return;
     const t0 = performance.now();
@@ -67,8 +68,8 @@ export class GameBodies {
     aside(() => {
       // Sculpting the next one wanted.
       if (!this.job) {
-        const want = nearest.find((c) => !this.cache.has(c.prime) && !this.none.has(c.prime) && !c.bike.group.userData.gameBody);
-        if (want) this.job = { prime: want.prime, run: sculptGameBody(want.bike, { cell: BODY_CELL, clock: new Clock(2) }) };
+        const want = nearest.find((c) => !this.cache.has(c.key) && !this.none.has(c.key) && !c.bike.group.userData.gameBody);
+        if (want) this.job = { key: want.key, run: sculptGameBody(want.bike, { cell: BODY_CELL, clock: new Clock(2) }) };
       }
       let guard = 0;
       while (this.job && room - (performance.now() - t0) > 1 && guard++ < 400) {
@@ -80,7 +81,7 @@ export class GameBodies {
         this.stats.worstStep = Math.max(this.stats.worstStep, ms);
         if (r.done) {
           if (r.value) {
-            this.cache.set(this.job.prime, r.value);
+            this.cache.set(this.job.key, r.value);
             this.stats.built++;
             this.stats.tris = r.value.tris;
             this.stats.bytes = r.value.bytes;
@@ -89,17 +90,17 @@ export class GameBodies {
               for (const p of this.cache.get(old)!.pieces) p.geometry.dispose();
               this.cache.delete(old);
             }
-          } else this.none.add(this.job.prime);
+          } else this.none.add(this.job.key);
           this.job = null;
         }
       }
       // Bodies ready: onto the nearest riders that cannot be seen just now, and onto their primes' spare bikes.
       for (const c of nearest) {
-        const body = this.cache.get(c.prime);
+        const body = this.cache.get(c.key);
         if (!body) continue;
-        this.cache.delete(c.prime);
-        this.cache.set(c.prime, body);
-        const targets = [c.bike, ...spare(c.prime)];
+        this.cache.delete(c.key);
+        this.cache.set(c.key, body);
+        const targets = [c.bike, ...spare(c.key)];
         for (const bike of targets) {
           // (a bike not drawn yet, new on the road this frame, has never been seen either)
           if (bike.group.userData.gameBody || !(riderHidden(bike) || !this.seen.has(bike))) continue;

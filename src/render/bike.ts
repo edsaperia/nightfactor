@@ -17,10 +17,13 @@ import { buildFaceGear, faceGearFor, HEAD_RADIUS, HEAD_STRETCH, type GlowFrom } 
 import { buildHelmet, helmetFor } from './helmets';
 import { dress, roleOf, type Look, type Role } from './headParts';
 import { basePalette, hexNum, live, quietly } from './colors';
-import { gradeOf, isEnergy, isFuture, styleForTier, type BikeStyle } from './bikeLadder';
-import { buildFutureBody, futureWheel, type FutureKit } from './bikeFuture';
+import {
+  eraForTier, eraGradeForTier, familyForTier, gradeOf, isEnergy, isFuture, riderSizeForTier, sizeForTier, styleFor, styleForTier,
+  type BikeStyle, type Era, type Family,
+} from './bikeLadder';
+import { buildFutureBike, futureWheel, type FutureKit } from './bikeFuture';
 
-export { styleForTier, type BikeStyle };
+export { styleForTier, type BikeStyle, type Era, type Family };
 export type TailLightStyle = 'bar' | 'twin' | 'slit';
 /** spoked, disc and hubless up to the titans; then armoured (exo), none (hover) and light (phase and up) */
 export type WheelStyle = 'spoked' | 'disc' | 'hubless' | 'armoured' | 'none' | 'light';
@@ -28,7 +31,17 @@ export type WheelStyle = 'spoked' | 'disc' | 'hubless' | 'armoured' | 'none' | '
 export interface BikeSpec {
   seed: number;
   tier: number;
+  /**
+   * the body built: the family itself in today's era, the era's own body after (exo, hover, phase, light,
+   * star); the family and era below say which size of it
+   */
   style: BikeStyle;
+  /** the size family, from the prime (its smashing power): scooter, street, cruiser, superbike or titan */
+  family: Family;
+  /** the era, from the whole number (its speed), shared by the whole formation */
+  era: Era;
+  /** the rider's own scale relative to the machine's (riders grow far less than their machines) */
+  riderScale: number;
   /** how far through its class the bike's tier is, 0 to 1 (the classes keep changing as the prime climbs) */
   grade: number;
   /** which build of its class (0, 1 or 2; the new classes from the exo-bike up each have three) */
@@ -141,8 +154,10 @@ export interface Bike {
 }
 
 export interface BikeOptions {
-  /** 0 = humble runabout, 1 = the most elaborate machine */
+  /** 0 = humble runabout, 1 = the most elaborate machine (from the prime: `primeTier`) */
   tier?: number;
+  /** the era to draw it in (from the whole number); left out, the era the old ladder gave the tier */
+  era?: Era;
   /** override the generated neon colour */
   neonColor?: number;
   /**
@@ -237,22 +252,55 @@ const CLASSES: Record<BikeStyle, {
   },
 };
 
+/** The middle of a span. */
+const mid = ([lo, hi]: Span) => (lo + hi) / 2;
+/** How strongly a family's proportions carry into the new eras' bodies (1: all the way). */
+const FAMILY_PULL = 0.8;
+
+/**
+ * A family's proportions in one of the new eras: the era's own ranges, each scaled by how the family's
+ * differs from the titan's (the size the new eras' bodies were first drawn at), so a scooter of light has
+ * small wheels close together and a cruiser of light is long and low.
+ */
+function eraClass(family: Family, era: Era): typeof CLASSES[BikeStyle] {
+  const e = CLASSES[era as BikeStyle];
+  const f = CLASSES[family];
+  const t = CLASSES.titan;
+  const by = (key: 'wheelbase' | 'rearRadius' | 'rearWidth' | 'frontRadius' | 'frontWidth' | 'bodyWidth' | 'seatHeight' | 'tail', pull = FAMILY_PULL): Span => {
+    const k = Math.pow(mid(f[key]) / mid(t[key]), pull);
+    return [e[key][0] * k, e[key][1] * k];
+  };
+  return {
+    ...e,
+    wheelbase: by('wheelbase'), rearRadius: by('rearRadius'), rearWidth: by('rearWidth'), frontRadius: by('frontRadius'),
+    frontWidth: by('frontWidth'), bodyWidth: by('bodyWidth'), seatHeight: by('seatHeight', 0.5), tail: by('tail'),
+  };
+}
+
 export function randomBikeSpec(seed: number, options: BikeOptions = {}): BikeSpec {
   const r = makeRng(seed * 2654435761);
   const tier = options.tier ?? range(r, 0.05, 0.95);
-  const style = styleForTier(tier);
-  const c = CLASSES[style];
+  const family = familyForTier(tier);
+  const era = options.era ?? eraForTier(tier);
+  const style = styleFor(family, era);
+  const c = era === 'today' ? CLASSES[family] : eraClass(family, era);
   const within = ([lo, hi]: Span) => range(r, lo, hi);
   const hue = range(r, 0, 1);
   const dark = chance(r, 0.25);
   const seatHeight = within(c.seatHeight);
+  // (The scale is still drawn, so every number after it is what it was; the size is the prime's.)
+  within(c.scale);
+  const scale = sizeForTier(tier);
   const spec: BikeSpec = {
     seed,
     tier,
     style,
-    grade: gradeOf(tier),
+    family,
+    era,
+    riderScale: Math.min(1.08, riderSizeForTier(tier) / scale),
+    grade: era === 'today' ? gradeOf(tier) : eraGradeForTier(tier),
     variant: 0,
-    scale: within(c.scale),
+    scale,
     wheelbase: within(c.wheelbase),
     rearRadius: within(c.rearRadius),
     rearWidth: within(c.rearWidth),
@@ -271,7 +319,7 @@ export function randomBikeSpec(seed: number, options: BikeOptions = {}): BikeSpe
     fins: pick(r, c.fins),
     spokes: pick(r, [3, 5, 6]),
     tailLight: pick(r, ['bar', 'twin', 'slit'] as const),
-    underglow: style !== 'scooter' && chance(r, 0.5 + Math.min(1, tier) * 0.5),
+    underglow: family !== 'scooter' && chance(r, 0.5 + Math.min(1, tier) * 0.5),
     bodyColor: dark ? hsl(hue, 0.3, 0.14) : hsl(hue, range(r, 0.7, 0.95), range(r, 0.34, 0.5)),
     trimColor: hsl(hue + range(r, 0.4, 0.6), 0.2, range(r, 0.1, 0.2)),
     neonColor: options.neonColor ?? pick(r, NEONS),
@@ -828,7 +876,7 @@ export function buildBike(spec: BikeSpec): Bike {
   let tailWidth = bw * (style === 'cruiser' || style === 'titan' ? 0.95 : 0.7);
 
   if (kit) {
-    const f = buildFutureBody(kit);
+    const f = buildFutureBike(kit);
     ({ tailTip, nose, barAt, hip, shoulder, foot, headForward, enclosed, bars } = f);
     wants = { swingarm: f.swingarm, forks: f.forks, flank: f.flank };
     tailWidth = f.tailW;
@@ -1020,9 +1068,16 @@ export function buildBike(spec: BikeSpec): Bike {
     }
   }
 
-  // Handlebars.
-  const barHalf = halfW + (style === 'cruiser' ? 0.2 : 0.12);
-  rod(v(barAt.x, barAt.y, -barHalf), v(barAt.x, barAt.y, barHalf), 0.018, bars, 6);
+  // Handlebars, where the rider's hands are: a rider scaled apart from the machine (spec.riderScale) sits
+  // on the same seat, so the grips come back (or forward) to meet the hands on short risers.
+  const barHalf = halfW + (style === 'cruiser' || spec.family === 'cruiser' ? 0.2 : 0.12);
+  const rs = spec.riderScale;
+  const gripAt = hip.clone().lerp(barAt, rs);
+  const gripHalf = (barHalf - 0.04) * rs + 0.04;
+  rod(v(gripAt.x, gripAt.y, -gripHalf), v(gripAt.x, gripAt.y, gripHalf), 0.018, bars, 6);
+  if (gripAt.distanceTo(barAt) > 0.03) {
+    for (const side of [-1, 1]) rod(v(barAt.x, barAt.y - 0.04, side * gripHalf * 0.6), v(gripAt.x, gripAt.y, side * gripHalf * 0.6), 0.018, bars, 6);
+  }
 
   // Exhausts, with a glow at the tips.
   if (style === 'scooter') {
@@ -1093,7 +1148,12 @@ export function buildBike(spec: BikeSpec): Bike {
   // The whole rider hangs off the grips, so a superman can swing the body up and back about the hands;
   // everything above the saddle hangs off one pivot at the hips, so the rider can shift about.
   const rig = add(new THREE.Group());
-  rig.position.copy(barAt);
+  // The rider is built at the grips (barAt) and then scaled apart from the machine about the seat, so the
+  // hips stay where they sit and the hands meet the grips drawn above (riders grow less than their machines).
+  rig.position.copy(gripAt);
+  rig.scale.setScalar(rs);
+  /** where a point of the rider, built at full size, ends up once the rider is scaled */
+  const riderAt = (p: THREE.Vector3) => hip.clone().lerp(p, rs);
   const upper = add(new THREE.Group(), rig);
   upper.position.copy(hip).sub(barAt);
   const body_ = new THREE.Group();
@@ -1668,14 +1728,14 @@ export function buildBike(spec: BikeSpec): Bike {
     setPose,
     setHead,
     faceAnchor,
-    pipeTip: toBikeSpace(pipeEnd),
+    pipeTip: toBikeSpace(riderAt(pipeEnd)),
     group,
     wheels: [rearWheel, frontWheel],
     wheelRadii: [spec.rearRadius, spec.frontRadius],
     tailLight: toBikeSpace(tailPos),
     headLight: toBikeSpace(nose),
     tailWidth: tailW * spec.scale,
-    height: (headAt.y + 0.17) * spec.scale,
+    height: riderAt(v(0, headAt.y + 0.17)).y * spec.scale,
     hasLegs: !enclosed,
     setArmour(layers: number) {
       armour.forEach((g, i) => (g.visible = i < layers));

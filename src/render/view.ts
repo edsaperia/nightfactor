@@ -42,11 +42,11 @@ import { bascule } from '../sim/crossings';
 import { bridgeLift, drawbridgeAt, humpY } from './drawbridge';
 import { SkyDome } from './sky';
 import { HEADLIGHT_WHITE, Headlights } from './headlights';
-import { isEnergy } from './bikeLadder';
+import { eraAhead, eraOf, ERAS, isEnergy, nextEra, type Era } from './bikeLadder';
 import { joinDrift } from './world';
 import { MAX_TIMES, TimesSigns, timesPlaces, type TimesPlace, type TimesRider } from './times';
 import { CameraDirector, cinematic } from './director';
-import { packPlace, rigBack } from './reach';
+import { packPlace, rigBack, SIZE_CAMERA_BACK, SIZE_CAMERA_FROM, SIZE_CAMERA_UP } from './reach';
 import { CALM, calmBody, calmLoose, calmStep, clearDanger, sweepLimits } from './calmLane';
 import { laneDanger, ORGANIC, PEEL, peelBias, peelCap, peelEagerness, peelGap, planPeel } from './peel';
 import { LaneBody, MASS, MASS_LANE, RiderBody, type Spring, sweepStep } from './laneMass';
@@ -327,6 +327,10 @@ const STAGGER_CARRY = 0.8;
 
 /** A bike changing into another in the same lane takes this long. */
 const MORPH_TIME = 0.46;
+/** the most bikes of one prime built ahead of a change of era (a longer pack builds the rest at the change) */
+const PREBUILD_MOST = 12;
+/** in a change of era, how long each rider waits after the one before (seconds) */
+const ERA_RIPPLE = 0.07;
 
 /** Smashed things burst in sparks of their own colour, not their prime's. */
 const WRECKAGE = new THREE.Color(1.0, 0.5, 0.14);
@@ -507,17 +511,24 @@ function nextPose(): { pose: RiderPose; hold: number } {
 const WARM_DRAW_BATCH = 8;
 
 /** Bikes made and thrown away at the start, so the shaders of their kinds are compiled before play (View.warmUp). */
-const WARM_BIKES = [
-  2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53,
-  // the bike ladder's new classes (exo, hover, phase, light, starship): their energy and glass are shaders of their own
-  1009, 100003, 10000019, 1000000007, 1000000000039,
+const WARM_BIKES: [number, Era][] = [
+  ...[2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53].map((p): [number, Era] => [p, 'today']),
+  // the new eras (exo, hover, phase, light, starship): their energy and glass are shaders of their own; in
+  // each era a scooter, a cruiser, a superbike and a titan (the families add a box, a backrest, a canopy, pods)
+  ...ERAS.slice(1).flatMap(({ era }) => [3, 17, 29, 1009].map((p): [number, Era] => [p, era])),
 ];
 
-/** The bike for a prime is always the same: the prime is its seed. */
-export function bikeForPrime(prime: number): Bike {
+/** Where a bike is kept in the pools: its prime (its size) and its era. */
+export const bikeKey = (prime: number, era: Era): string => `${prime}/${era}`;
+
+/**
+ * The bike for a prime in an era is always the same: the prime is its seed and sets its size, the era (from
+ * the whole number) how futuristic it is (Ed, 2026-12-08, question 496).
+ */
+export function bikeForPrime(prime: number, era: Era = 'today'): Bike {
   // Built in the prime's colour in the page's first palette; Bike.recolour carries it onto the live one.
   const base = livePrime(prime).baseColor;
-  const bike = generateBike(prime, { tier: primeTier(prime), neonColor: base.getHex(), paint: base.getHex() });
+  const bike = generateBike(prime, { tier: primeTier(prime), era, neonColor: base.getHex(), paint: base.getHex() });
   bike.setJacket(String(prime), base);
   return bike;
 }
@@ -556,7 +567,12 @@ export class View {
   private rings: RingRows;
   private bursts: Bursts;
   /** spare bike models, by prime */
-  private bikePool = new Map<number, Bike[]>();
+  private bikePool = new Map<string, Bike[]>();
+  /** the era the formation rides in (from the number, with a little hysteresis: bikeLadder.ts nextEra) */
+  era: Era = 'today';
+  /** the era the number is about to bring (its bikes are built ahead, into the pool), and the time spent on that this frame (ms) */
+  private eraNext: Era | null = null;
+  private prebuildSpent = 0;
   /** the sculpted bodies of the nearest riders (src/render/gameBodies.ts) */
   readonly gameBodies = new GameBodies();
   private bodyCandidates: BodyCandidate[] = [];
@@ -566,6 +582,8 @@ export class View {
   private hitPrimes = new Set<number>();
   /** how far back the longest pack reaches, eased (the camera gives it room) */
   private packDepth = 0;
+  /** how far the biggest machine in the formation is past a titan's size, eased (the camera backs off for it) */
+  private camSize = 0;
   private slots: Slot[] = [];
   private spareRoots: { root: THREE.Group; label: THREE.Sprite; under: THREE.Mesh }[] = [];
   private spareTrails: Trail[] = [];
@@ -879,9 +897,9 @@ export class View {
       },
       // Bikes come in many kinds (helmets, face gear, frames), each kind its own set of shaders. Each with a
       // blank jacket: a jacket of a number would go in the jackets' cache, which play would then find.
-      ...WARM_BIKES.map((prime) => () => {
+      ...WARM_BIKES.map(([prime, era]) => () => {
         const base = livePrime(prime).baseColor;
-        const bike = generateBike(prime, { tier: primeTier(prime), neonColor: base.getHex(), paint: base.getHex() });
+        const bike = generateBike(prime, { tier: primeTier(prime), era, neonColor: base.getHex(), paint: base.getHex() });
         bike.setJacket(' ', base);
         stage.add(bike.group);
       }),
@@ -1322,7 +1340,7 @@ export class View {
       return;
     }
     if (!this.incoming) {
-      const bike = this.getBike(2);
+      const bike = this.getBike(2, eraOf(2));
       const root = new THREE.Group();
       root.add(bike.group);
       this.scene.add(root);
@@ -1543,8 +1561,8 @@ export class View {
     this.spareRoots.push({ root: slot.root, label: slot.label, under: slot.under });
   }
 
-  private getBike(prime: number): Bike {
-    const bike = this.bikePool.get(prime)?.pop() ?? bikeForPrime(prime);
+  private getBike(prime: number, era: Era = this.era): Bike {
+    const bike = this.bikePool.get(bikeKey(prime, era))?.pop() ?? bikeForPrime(prime, era);
     this.primeOfBike.set(bike, prime);
     recolourBike(bike, prime);
     return bike;
@@ -1562,13 +1580,14 @@ export class View {
     const own = this.primeOfBike.get(bike) ?? 0;
     if (own) bike.setJacket(String(own), livePrime(own).baseColor);
     const prime = this.primeOfBike.get(bike) ?? 0;
-    const spare = this.bikePool.get(prime) ?? [];
+    const key = bikeKey(prime, bike.spec.era);
+    const spare = this.bikePool.get(key) ?? [];
     if (spare.length >= 4) bike.dispose();
     else spare.push(bike);
-    this.bikePool.set(prime, spare);
-    // Keep the pool small: forget primes that are not on the road.
+    this.bikePool.set(key, spare);
+    // Keep the pool small: forget primes that are not on the road, and eras the formation is not in.
     if (this.bikePool.size > 30) {
-      const inUse = new Set(this.slots.map((sl) => sl.prime));
+      const inUse = new Set(this.slots.flatMap((sl) => [bikeKey(sl.prime, this.era), ...(this.eraNext ? [bikeKey(sl.prime, this.eraNext)] : [])]));
       for (const [p, list] of this.bikePool) {
         if (inUse.has(p)) continue;
         list.forEach((b) => b.dispose());
@@ -1607,7 +1626,7 @@ export class View {
     const bike = this.getBike(prime);
     const head = Math.floor(Math.random() * 1e9);
     bike.setHead(head);
-    const at = packPlace(k, n);
+    const at = packPlace(k, n, bike.spec.scale);
     slot.root.add(bike.group);
     return {
       bike, ox: at.x, oz: at.z, pop, leave: -1, old: null, morph: 1,
@@ -1650,6 +1669,71 @@ export class View {
     slot.prime = prime;
     slot.power = n;
     slot.bike = slot.pack.find((r) => r.leave < 0)!.bike;
+  }
+
+  /**
+   * The era follows the whole number (Ed, 2026-12-08, question 496): when it changes, every bike of the
+   * formation changes machine together where it rides, the old one flying apart as the new one flies
+   * together (the change of machine on a swipe), each rider a beat after the one nearer the middle so the
+   * change ripples across rather than popping. A number hovering at a boundary never flickers (nextEra).
+   */
+  private followEra(state: SimState): void {
+    const era = nextEra(state.score, this.era);
+    if (era === this.era) return;
+    this.era = era;
+    this.obstacles.era = era;
+  }
+
+  /**
+   * As the number nears an era's boundary (bikeLadder.ts eraAhead), build that era's bikes for the
+   * formation's primes ahead of time, one a frame and only with room in the frame's build budget, so the
+   * change itself takes them from the pool rather than building the whole formation in one frame.
+   */
+  private prebuildEra(state: SimState): void {
+    this.prebuildSpent = 0;
+    const era = eraAhead(state.score, this.era);
+    this.eraNext = era;
+    if (!era || !state.alive || this.buildRoom() < 1) return;
+    for (const slot of this.slots) {
+      const key = bikeKey(slot.prime, era);
+      const pool = this.bikePool.get(key) ?? [];
+      if (pool.length >= Math.min(PREBUILD_MOST, slot.power)) continue;
+      const t0 = performance.now();
+      const bike = aside(() => bikeForPrime(slot.prime, era));
+      this.primeOfBike.set(bike, slot.prime);
+      pool.push(bike);
+      this.bikePool.set(key, pool);
+      this.prebuildSpent = performance.now() - t0;
+      return;
+    }
+  }
+
+  /**
+   * Every rider still on a machine of another era changes into this era's, where it rides (a rider whose
+   * prime changed at the same swipe already has: syncFormation builds new bikes in the new era).
+   */
+  private restyle(): void {
+    let k = 0;
+    for (const slot of this.slots) {
+      for (const r of slot.pack) {
+        if (r.leave >= 0 || r.bike.spec.era === this.era) continue;
+        if (r.old) this.putBike(r.old);
+        r.old = r.bike;
+        r.old.setAssembly(1);
+        // (negative: waiting its turn, ERA_RIPPLE apart)
+        r.morph = (-ERA_RIPPLE * k++) / MORPH_TIME;
+        r.bike = this.getBike(slot.prime);
+        r.bike.setHead(r.head);
+        r.bike.setAssembly(0);
+        // (a new bike wears its own prime: a jumped bike's number goes back on)
+        const wore = r.jacket;
+        r.jacket = String(slot.prime);
+        if (wore !== r.jacket) this.putJacket(slot, r, slot.shown);
+        slot.root.add(r.bike.group);
+      }
+      const front = slot.pack.find((r) => r.leave < 0);
+      if (front) slot.bike = front.bike;
+    }
   }
 
   /**
@@ -1912,7 +1996,7 @@ export class View {
       let back = 0;
       if (r.leave < 0) {
         // Close up or spread out as the pack changes size.
-        const at = packPlace(k++, n);
+        const at = packPlace(k++, n, r.bike.spec.scale);
         const ease = Math.min(1, dt * 12);
         r.ox += (at.x - r.ox) * ease;
         r.oz += (at.z - r.oz) * ease;
@@ -1961,7 +2045,7 @@ export class View {
       let grow = 1;
       if (r.old) {
         r.morph += dt / MORPH_TIME;
-        const m = Math.min(1, r.morph);
+        const m = Math.max(0, Math.min(1, r.morph));
         // The old machine flies apart, part by part, as the new one's parts fly in and lock together.
         r.old.group.position.set(x, 0, z);
         r.old.setAssembly(Math.max(0, 1 - m / 0.6));
@@ -2238,7 +2322,7 @@ export class View {
   /** @param alpha how far we are between the last two simulation steps, 0..1 */
   /** What is left of this frame's model-building budget (ms), after the obstacles have had theirs. */
   buildRoom(): number {
-    return Math.max(0, this.obstacles.buildRoom() - this.gameBodies.spent);
+    return Math.max(0, this.obstacles.buildRoom() - this.gameBodies.spent - this.prebuildSpent);
   }
 
   render(state: SimState, alpha: number, dt: number): void {
@@ -2341,7 +2425,10 @@ export class View {
     );
     this.bursts.update(dist, dt, this.lift, this.floor, this.elevation);
     pt = perfSlow(pt, 'walls, ramps, wrecks update');
+    // The era first, so bikes new to the formation come in it; then whoever still rides the old era changes.
+    this.followEra(state);
     const rebuilt = this.syncFormation(state, leadLane);
+    this.restyle();
     this.rideIncoming(state, alpha, dist, dt);
     pt = perfSlow(pt, 'formation update');
     // The nearest riders' sculpted bodies, in what is left of the frame's build budget, before they are posed.
@@ -2351,10 +2438,11 @@ export class View {
       for (const r of slot.pack) {
         if (r.leave >= 0 || !r.bike.group.parent) continue;
         r.bike.group.getWorldPosition(this.bodyProbe);
-        this.bodyCandidates.push({ bike: r.bike, prime: slot.prime, dist: this.bodyProbe.distanceTo(this.camera.position) });
+        this.bodyCandidates.push({ bike: r.bike, key: bikeKey(slot.prime, r.bike.spec.era), dist: this.bodyProbe.distanceTo(this.camera.position) });
       }
     }
-    this.gameBodies.update(this.bodyCandidates, (prime) => this.bikePool.get(prime) ?? [], this.obstacles.buildRoom());
+    this.gameBodies.update(this.bodyCandidates, (key) => this.bikePool.get(key) ?? [], this.obstacles.buildRoom());
+    this.prebuildEra(state);
     pt = perfSlow(pt, 'rider bodies');
 
     // --- Bikes --------------------------------------------------------------
@@ -2678,11 +2766,16 @@ export class View {
     const spanFit = span * THREE.MathUtils.lerp(1, MASS_LANE / this.t.laneWidth, THREE.MathUtils.clamp(cinematic.laneFit, 0, 1));
     const wide = spanFit * THREE.MathUtils.lerp(0.25, 0.55, tall);
     // Low and close behind the bikes: the nearer the road, the faster it feels.
-    const camY = THREE.MathUtils.lerp(2.2, 3.9, tall) + wide * 0.35;
+    // Back and up for big machines (the size is the prime's: Ed, 2026-12-08, question 496), so a hulking
+    // titan is seen whole rather than filling the screen: nothing up to 41's size, eased.
+    let biggest = 0;
+    for (const slot of this.slots) biggest = Math.max(biggest, slot.bike.spec.scale);
+    this.camSize += (Math.max(0, biggest - SIZE_CAMERA_FROM) - this.camSize) * Math.min(1, dt * 2);
+    const camY = THREE.MathUtils.lerp(2.2, 3.9, tall) + wide * 0.35 + this.camSize * SIZE_CAMERA_UP;
     // Pull back when a pack trails a long way behind its front bikes, so the whole of it stays in view.
     this.packDepth += (deepest - this.packDepth) * Math.min(1, dt * 4);
     // (The road reaches far enough behind for the longest pack the game can hold: reach.ts.)
-    let camZ = rigBack(tall, speedK, wide, this.packDepth);
+    let camZ = rigBack(tall, speedK, wide, this.packDepth) + this.camSize * SIZE_CAMERA_BACK;
     // Wider lanes (Ed, 2026-12-06): the pull-back above counts the formation in lanes, so the bikes keep
     // their size on screen, but the camera never comes so close that the formation leaves the frame (on a
     // phone held upright a wide formation of 3.0 m lanes would): it backs off only as far as that needs,

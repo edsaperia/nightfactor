@@ -34,6 +34,7 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { bikeEnvironment, type Bike } from './bike';
 import { aside, live, quietly } from './colors';
 import { bikeForPrime, recolourBike } from './view';
+import { eraOf, type Era } from './bikeLadder';
 import { poseFormation, type PosedRider } from './posePlan';
 import { frameFormation } from './poseFrame';
 import { detailBike, detailPhase, type DetailStats } from './closeDetail';
@@ -106,6 +107,8 @@ const SHOW = {
 interface Entry {
   key: string;
   prime: number;
+  /** the era it is drawn in: the peak's */
+  era: Era;
   /** the head's seed: from the prime and the rider's place, so the same peak always poses the same faces */
   seed: number;
   /** how many ride in its formation (a small formation is seen bigger: its riders are sculpted finer) */
@@ -147,9 +150,11 @@ const STARVED = 2;
 /** The formation's riders for a peak, with their keys in the cache. */
 function wanted(peak: number): Want[] {
   const riders = poseFormation(peak, 99);
-  return riders.map((r, i) => ({ key: `${r.prime}/${i}`, prime: r.prime, seed: r.prime * 7919 + i * 104729, count: riders.length }));
+  // Every bike in the era of the number shown, each its own prime's size (the same rule as in play).
+  const era = eraOf(peak);
+  return riders.map((r, i) => ({ key: `${r.prime}/${era}/${i}`, prime: r.prime, era, seed: r.prime * 7919 + i * 104729, count: riders.length }));
 }
-type Want = { key: string; prime: number; seed: number; count: number };
+type Want = { key: string; prime: number; era: Era; seed: number; count: number };
 
 /**
  * The sculpted riders' grids for a formation of `count` riders (metres; src/render/riderBody.ts): finer
@@ -259,7 +264,7 @@ export class PauseScene {
       if (e.heavy) this.heavySteps++;
       e.heavy = false;
       if (!e.bike) {
-        e.bike = bikeForPrime(e.prime);
+        e.bike = bikeForPrime(e.prime, e.era);
       } else if (!e.job && !e.stats) {
         // A head for each rider, in full close-up detail (every part in its own colours, the face gear).
         e.bike.setHead(e.seed, true);
