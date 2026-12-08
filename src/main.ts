@@ -19,7 +19,7 @@ import { joinDebug, JOIN_KINDS, type JoinKind } from './render/curveAway';
 import { SKIES } from './render/skyLook';
 import { cinematic, smashWeight, type RigSettings } from './render/director';
 import { headlightLook, withoutHeadlights } from './render/headlights';
-import { belowHyperspace, createState, forceCrossing, MIXED_ROW_PRIMES, mixedRowPrimes, placeMixedRow, placeRamp, placeWall, roadAt, step, STEP, type Fork, type SimState } from './sim/sim';
+import { belowHyperspace, createState, forceCrossing, handOverOf, handOverState, MIXED_ROW_PRIMES, mixedRowPrimes, placeMixedRow, placeRamp, placeWall, roadAt, step, STEP, type Fork, type SimState } from './sim/sim';
 import { tuning } from './sim/tuning';
 import { primeIndex } from './sim/primes';
 import { holdRoad, Tutorial } from './tutorial';
@@ -129,6 +129,7 @@ if (replay) {
   replaying = new Replayer(replay, tuning, state);
   recorder.title = replay.title;
   recorder.holdSteps = replay.holdSteps;
+  recorder.from = replay.from;
   // `&replaylead=8` plays the last 8 s on screen instead of 2, to watch what led up to the pause.
   const lead = Math.round(60 * (Number(params.get('replaylead')) || 2));
   const quiet = Math.min(replay.steps - 1, Math.max(replay.steps - lead, replay.title ? replay.holdSteps + 1 : 0));
@@ -401,6 +402,20 @@ function beginRun(): void {
   // The first obstacles appear out of the haze, well ahead.
   startPlay(state, tuning);
   recorder.beginPlay();
+}
+/**
+ * The tutorial's last card has reset the run (Ed, 2026-12-08, question 536): from here it is a run like any other, and is
+ * recorded, so its debug text has a replay code. The rules' state becomes a fresh run of the same seed where the rider
+ * is (handOverState: what the tutorial placed goes, the random numbers start afresh), which a replay rebuilds exactly.
+ */
+function handOver(): void {
+  const from = handOverOf(state);
+  Object.assign(state, handOverState(state.seed, tuning, from));
+  const spoilt = recorder.spoilt;
+  recorder = new Recorder(state.seed, tuning.startScore, tuning.laneCount);
+  recorder.from = from;
+  // A switch in the address that changed the road still spoils it.
+  if (spoilt && spoilt !== 'tutorial') recorder.spoil(spoilt);
 }
 function leaveTitle(withTutorial: boolean): void {
   if (mode !== 'title') return;
@@ -717,7 +732,9 @@ function frame(now: number): void {
     if (endingArmed) state.obstacles = state.obstacles.filter((o) => o.d - state.dist > 40);
     const events = step(state, intents, tuning);
     // The tutorial's last card has already put the number back to the start, nothing banked (src/tutorial.ts).
-    if (tutorial && tutorial.update(state, events) && state.alive) beginRun();
+    const over = tutorial ? tutorial.update(state, events) : false;
+    if (tutorial?.takeHandOver()) handOver();
+    if (over && state.alive) beginRun();
     if (events.some((e) => e.type === 'proved')) beginEnding();
     view.handle(events, state);
     hud.handle(events, state);

@@ -649,6 +649,43 @@ export function createState(seed: number, t: Tuning = defaultTuning): SimState {
   return s;
 }
 
+/** Where a run handed over from the tutorial starts (handOverState): enough to rebuild it exactly. */
+export interface HandOver {
+  /** distance along the road, millimetres */
+  distMm: number;
+  lead: number;
+  facing: -1 | 1;
+  /** the next id to give a thing on the road (carried on, so nothing new shares an id the drawing has seen) */
+  nextId: number;
+}
+
+/** What to carry from the tutorial into the run: the state must be settled (alive, not leaping, no lane change under way). */
+export function handOverOf(s: SimState): HandOver {
+  return { distMm: Math.round(s.dist * 1000), lead: s.lead, facing: s.facing, nextId: s.nextId };
+}
+
+/** Whether the tutorial can hand over now: the rider alive and riding, not leaping, no lane change or swipe under way. */
+export function canHandOver(s: SimState): boolean {
+  return s.alive && s.leap <= 0 && s.respawnIn <= 0 && s.cooldown <= 0 && s.queued === null && s.leadX === s.lead;
+}
+
+/**
+ * The run as the tutorial hands it over (Ed, 2026-12-08, question 536): a fresh run of the same seed (the starting
+ * number, nothing banked, no respawns, the random numbers from the start), standing where the tutorial left the
+ * rider. The tutorial holds the road (no forks, ramps or rows of its own), so the road there is the one a fresh run
+ * has; everything it placed is gone. A replay rebuilds exactly this from the HandOver.
+ */
+export function handOverState(seed: number, t: Tuning, h: HandOver): SimState {
+  const s = createState(seed, t);
+  s.dist = s.prevDist = h.distMm / 1000;
+  s.lead = s.leadX = s.prevLeadX = h.lead;
+  s.facing = h.facing;
+  s.nextId = h.nextId;
+  fitToRoad(s);
+  s.leadX = s.prevLeadX = s.lead;
+  return s;
+}
+
 /**
  * The speed the bikes aim for on the number n (Ed, 2026-12-06): startSpeed + k ln(n / 2), with k such
  * that fullSpeedAt rides at fullSpeed (k = 37 / ln 500, about 5.95). No cap. Below 2 (no bikes, after a

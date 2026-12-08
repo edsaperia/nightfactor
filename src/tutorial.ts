@@ -6,7 +6,7 @@
  * purpose (the speed follows the number).
  */
 import { factorise, nextPrime } from './sim/primes';
-import { placeObstacle, resetScore, roadAt, type SimEvent, type SimState } from './sim/sim';
+import { canHandOver, placeObstacle, resetScore, roadAt, type SimEvent, type SimState } from './sim/sim';
 import { tuning as defaultTuning, type Tuning } from './sim/tuning';
 
 /** One card as the HUD should show it (src/hud.ts draws it, with < and > and a tick). */
@@ -113,6 +113,8 @@ export class Tutorial {
   private crashed = false;
   /** the last card has put the number back to the start */
   private reset = false;
+  /** Set when the last card has reset the run: the game hands it over and starts recording (takeHandOver). */
+  private handOver = false;
   /** the rider can move on now (alive, and the task done): read for the > */
   private canGo = false;
 
@@ -147,6 +149,13 @@ export class Tutorial {
   /** The furthest card's task is done and it waits to be swiped on. */
   get ready(): boolean {
     return this.done;
+  }
+
+  /** Whether the run was handed over in the last update (once): the game then rebuilds it and records from there. */
+  takeHandOver(): boolean {
+    const h = this.handOver;
+    this.handOver = false;
+    return h;
   }
 
   /** A swipe on the card or a tap on < or >: +1 on to the next card, -1 back. Taken at the next step. */
@@ -277,12 +286,16 @@ export class Tutorial {
   /** The last card: back to the starting number with nothing banked, then over once the number passes 7. */
   private luckStage(state: SimState, events: SimEvent[]): boolean {
     if (!this.reset) {
-      // Not mid-leap (resetting then would cut a respawn's leap short).
-      if (!state.alive || state.leap > 0) return false;
+      // Not mid-leap (resetting then would cut a respawn's leap short), nor mid-way through a lane change: the run is
+      // handed over here, and must start where a replay can start it (canHandOver).
+      if (!canHandOver(state)) return false;
       // The run proper starts from scratch: back to the starting number, nothing banked (the peak too),
       // so "your speed is your score" holds from here.
       events.push(...resetScore(state, this.t));
       this.reset = true;
+      // The game hands the run over now (main.ts: handOverState), and records it from here, so it has a replay code
+      // (Ed, 2026-12-08, question 536).
+      this.handOver = true;
       return false;
     }
     if (state.score <= LUCK_PAST) return false;

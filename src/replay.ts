@@ -13,12 +13,14 @@
  *
  * Recording costs one array push per input; nothing draws on Math.random.
  */
-import { createState, step, type Intent, type SimEvent, type SimState } from './sim/sim';
+import { createState, handOverState, step, type HandOver, type Intent, type SimEvent, type SimState } from './sim/sim';
 import type { Tuning } from './sim/tuning';
 import { holdRoad } from './tutorial';
 
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+/** 1: a run from the title card or an address; 2: a run handed over from the tutorial (`from`). Both are read. */
 const VERSION = 1;
+const VERSION_FROM = 2;
 
 /** What starts a run, and what the player did. Steps count every call of `step` since the run was made. */
 export interface Replay {
@@ -35,6 +37,11 @@ export interface Replay {
   inputs: { at: number; intent: Intent }[];
   /** a check of the state after `steps` steps (12 bits), if known */
   check?: number;
+  /**
+   * A run handed over from the tutorial (Ed, 2026-12-08, question 536): where it starts (handOverState), instead of a
+   * fresh run at the start of the road; then, as after the title card, `holdSteps` held while the last card is up.
+   */
+  from?: HandOver;
 }
 
 /** Records a run as it is played. `spoilt` says why it cannot be replayed (null when it can). */
@@ -45,6 +52,8 @@ export class Recorder {
   /** steps so far */
   steps = 0;
   spoilt: string | null = null;
+  /** where a run handed over from the tutorial starts */
+  from?: HandOver;
   constructor(readonly seed: number, readonly startScore: number, readonly laneCount: number) {
     if (!Number.isInteger(seed) || seed < 0 || seed >= 2 ** 32) this.spoilt = 'seed';
   }
@@ -70,6 +79,7 @@ export class Recorder {
     return {
       seed: this.seed, startScore: this.startScore, laneCount: this.laneCount, title: this.title,
       holdSteps: this.holdSteps, steps: this.steps, inputs: this.inputs.slice(), check: stateCheck(state),
+      ...(this.from ? { from: { ...this.from } } : {}),
     };
   }
 }
@@ -148,15 +158,23 @@ function codeCheck(values: number[]): number {
 /** The replay as a code: groups of five characters joined by `sep`. */
 export function encodeReplay(r: Replay, sep = '-'): string {
   const w = new BitWriter();
-  w.put(VERSION, 3);
+  w.put(r.from ? VERSION_FROM : VERSION, 3);
   w.put(r.title ? 1 : 0, 1);
   w.golomb(r.seed, 12);
   w.golomb(r.startScore - 2, 1);
   w.golomb(r.laneCount - 1, 2);
   if (r.title) w.golomb(r.holdSteps, 8);
+  if (r.from) {
+    w.golomb(r.from.distMm, 20);
+    w.golomb(r.from.lead + 16, 3);
+    w.put(r.from.facing > 0 ? 1 : 0, 1);
+    w.golomb(r.from.nextId, 6);
+  }
   w.golomb(r.steps, 12);
   w.golomb(r.inputs.length, 4);
-  let at = r.holdSteps;
+  // Gaps between inputs, from the end of the title card's hold (nothing is taken during it); a handed-over run is
+  // played during its hold (the last card: up past 7), so from its first step.
+  let at = r.from ? 0 : r.holdSteps;
   for (const { at: a, intent } of r.inputs) {
     w.golomb(a - at, 5);
     w.put(intentCode(intent), 3);
@@ -189,22 +207,29 @@ export function decodeReplay(code: string): Replay {
   for (const v of body) for (let i = 4; i >= 0; i--) bits.push((v >> i) & 1);
   const r = new BitReader(bits);
   const version = r.get(3);
-  if (version !== VERSION) throw new Error(`a version ${version} code; this build reads version ${VERSION}`);
+  if (version !== VERSION && version !== VERSION_FROM) throw new Error(`a version ${version} code; this build reads versions ${VERSION} and ${VERSION_FROM}`);
   const title = r.get(1) === 1;
   const seed = r.golomb(12);
   const startScore = r.golomb(1) + 2;
   const laneCount = r.golomb(2) + 1;
   const holdSteps = title ? r.golomb(8) : 0;
+  let from: HandOver | undefined;
+  if (version === VERSION_FROM) {
+    const distMm = r.golomb(20);
+    const lead = r.golomb(3) - 16;
+    const facing = r.get(1) ? 1 : -1;
+    from = { distMm, lead, facing, nextId: r.golomb(6) };
+  }
   const steps = r.golomb(12);
   const n = r.golomb(4);
   const inputs: Replay['inputs'] = [];
-  let at = holdSteps;
+  let at = from ? 0 : holdSteps;
   for (let i = 0; i < n; i++) {
     at += r.golomb(5);
     inputs.push({ at, intent: codeIntent(r.get(3)) });
   }
   const stateChk = r.get(12);
-  return { seed, startScore, laneCount, title, holdSteps, steps, inputs, check: stateChk };
+  return { seed, startScore, laneCount, title, holdSteps, steps, inputs, check: stateChk, ...(from ? { from } : {}) };
 }
 
 /** What the game does to the state when play proper begins (after the title card): the first things appear out of the haze. */
@@ -225,7 +250,9 @@ export class Replayer {
   done = 0;
   private next = 0;
   constructor(readonly replay: Replay, readonly tuning: Tuning, state?: SimState) {
-    this.state = state ?? createState(replay.seed, tuning);
+    const start = replay.from ? handOverState(replay.seed, tuning, replay.from) : createState(replay.seed, tuning);
+    // Into the state given (the game's own), so everything holding it sees the replay.
+    this.state = state ? Object.assign(state, start) : start;
   }
 
   /** The inputs for the step about to run (step index `done`). */
