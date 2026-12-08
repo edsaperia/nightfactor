@@ -89,14 +89,16 @@ const POLE_R = 1.6;
  * Each zero a small jump (Ed, 2026-12-08: "like the drawbridge but smaller"; drawing only, the rules' road is
  * continuous): a gap ZERO_GAP metres either side of the zero across the whole strip, a low lip ZERO_LIP high rising over
  * ZERO_RAMP metres to each edge, and every bike hops over it on an arc HOP_HEIGHT high lasting HOP_TIME seconds at any
- * speed (a close pair of zeros, a double hop). The gap stays shut where a pole stands within ZERO_POLE_CLEAR of it.
+ * speed (a close pair of zeros, a double hop). Under a pole standing at the gap a short bridge stays, in its own lane
+ * (ZERO_BRIDGE), so no pole floats over the void.
  */
 export const ZERO_GAP = 2.5;
 export const ZERO_LIP = 0.7;
 export const ZERO_RAMP = 16;
 export const HOP_HEIGHT = 1.6;
 export const HOP_TIME = 0.6;
-export const ZERO_POLE_CLEAR = 14;
+/** half the width of the bridge left under a pole standing at a zero's gap, in its own lane (metres) */
+export const ZERO_BRIDGE = 2.2;
 /** how high a rider is lifted `dz` metres past a zero (negative before it) whose gap is open by `k`, at `speed` m/s */
 export function zeroHop(dz: number, speed: number, k = 1): number {
   if (k <= 0) return 0;
@@ -292,10 +294,19 @@ void main() {
   if (vAlpha <= 0.001) discard;
   // (the wide surface beyond the rails is RIBBON_OUTER_FRAG's: this, the costly one, stops 2 m past them)
   if (vSigma * vWidth < -2.0 || (1.0 - vSigma) * vWidth < -2.0) discard;
-  // each zero's gap, across the whole strip (the small jump; shut where a pole stands near it)
+  // each zero's gap, across the whole strip (the small jump), but for a short bridge under a pole standing at it, in its
+  // own lane, so a pole never floats over the void (the riders in every other lane still hop)
   for (int i = 0; i < ${MAX_MARKS}; i++) {
     if (i >= uZeroN) break;
-    if (abs(vAhead - uZeros[i]) < ${ZERO_GAP.toFixed(1)} * uZeroK[i]) discard;
+    if (abs(vAhead - uZeros[i]) < ${ZERO_GAP.toFixed(1)} * uZeroK[i]) {
+      bool bridged = false;
+      for (int j = 0; j < ${MAX_SING}; j++) {
+        if (j >= uSingN) break;
+        vec4 c = uSing[j];
+        if (abs(vAhead - c.y) < ${(ZERO_GAP + 3).toFixed(1)} && abs(vX - c.x) < ${ZERO_BRIDGE.toFixed(1)}) bridged = true;
+      }
+      if (!bridged) discard;
+    }
   }
   // Poles: ζ/(s − a) near each, so the lines wind once round it and the modulus climbs; a ring of the hazard colour at its foot.
   float wind = 0.0;
@@ -1018,10 +1029,9 @@ export class Hyperspace {
     for (const z of this.zeros) {
       if (zn >= MAX_MARKS) break;
       const ahead = (z - tNow) * METRES_PER_T;
-      // the gap is shut where a pole stands near it (eased, so it never snaps shut when a pole appears near one)
-      const blocked = p.poles.some((o) => Math.abs(o.d - (dist + ahead)) < ZERO_POLE_CLEAR);
-      const was = this.zeroK.get(z) ?? (blocked ? 0 : 1);
-      const k = blocked ? Math.max(0, was - p.dt / 0.4) : Math.min(1, was + p.dt / 0.4);
+      // (open from the moment it is first drawn; a pole at it keeps a bridge in its own lane, RIBBON_FRAG)
+      const was = this.zeroK.get(z) ?? 1;
+      const k = Math.min(1, was + p.dt / 0.4);
       zeroKNow.set(z, k);
       zs[zn] = ahead;
       zk[zn] = k;

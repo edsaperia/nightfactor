@@ -88,6 +88,23 @@ const SCENES = [
     }]),
   },
   {
+    // Each zero a small jump (Ed, 2026-12-08): the gap across the strip, the hop, the landing.
+    name: 'zero', group: '15 · A zero: a small jump across the strip, every bike hops it', query: 'hyperspace=near', steer: true,
+    shots: [
+      ['a zero\'s gap ahead', (i) => i.inHyperspace && i.zeroAhead !== null && i.zeroAhead < 130 && i.zeroAhead > 90],
+      ['at the lip', (i) => i.inHyperspace && i.zeroAhead !== null && i.zeroAhead < 30 && i.zeroAhead > 10],
+      ['over the gap', (i) => i.inHyperspace && i.zeroAhead !== null && Math.abs(i.zeroAhead) < 4],
+      ['landed', (i) => i.inHyperspace && i.zeroAhead !== null && i.zeroAhead < -50],
+    ],
+  },
+  {
+    name: 'even', group: '16 · An even road: the critical line (doubled) on the lane right of the middle; ζ\'s colouring', query: 'hyperspace=near', steer: true,
+    shots: [
+      ['an even number of lanes', (i) => i.inHyperspace && i.roadEven],
+      ['an odd number of lanes', (i) => i.inHyperspace && !i.roadEven],
+    ],
+  },
+  {
     name: 'roll', group: '6 · A barrel roll: the strip turns over, the bikes stay in their lanes', query: 'hyperspace=near', clearAhead: true,
     shots: [
       ['seen coming, far ahead: at its full, gentle length', (i) => i.roll !== null && i.roll < -520],
@@ -388,6 +405,8 @@ async function main() {
             inHyperspace: !!strip && s.dist >= strip.from + 100 && s.dist < strip.to,
             poleAhead: ahead.length ? Math.min(...ahead) : Infinity,
             poleSide: (() => { const q = poles.filter((o) => o.d > s.dist && lanes.every((l) => Math.abs(l - o.lane) >= 2)).map((o) => o.d - s.dist); return q.length ? Math.min(...q) : null; })(),
+            zeroAhead: (() => { const u = bb.view.hyperspace.mat.uniforms; let best = null; for (let k = 0; k < u.uZeroN.value; k++) { const z = u.uZeros.value[k]; if (z > -60 && (best === null || Math.abs(z) < Math.abs(best) || (best < -55 && z > best))) best = z; } return best; })(),
+            roadEven: (s.roadRight - s.roadLeft + 1) % 2 === 0,
             poleBeside: poles.some((o) => Math.abs(o.d - s.dist) < 6 && !lanes.some((l) => Math.abs(l - o.lane) < 0.6)),
             moving: Math.abs(s.lead - s.leadX) > 0.2,
             forkAhead: s.fork ? s.fork.d - s.dist : null,
