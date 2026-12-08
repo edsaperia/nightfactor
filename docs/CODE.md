@@ -39,7 +39,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   bike.ts        bike generator: seed + tier + era -> BikeSpec (data) -> model
   bikeLadder.ts  bikes in two dimensions: each prime's size family and size (tier, grade), the era from the number (with hysteresis), plain numbers
   bikeFuture.ts  the eras from the exo-bike up: their bodywork and wheels, and each size family drawn in them
-  lightFigure.ts the riders in hyperspace: figures of light in the ski-jump pose, leaning by the number, the number held upright on the back
+  lightFigure.ts the riders in hyperspace: figures of light: human bodies filled with glow in the ski-jump pose, leaning by the number, the dark number held upright on the back
   colors.ts      the live palette: every palette colour, one per prime shared by bikes and obstacles, updated as it drifts
   hugeColours.ts the colours of primes from 61 up: 31 per palette from its own scale, picked by the prime
   palettes.ts    the palettes: each one's prime scale and city light, and the choice of palette for each run

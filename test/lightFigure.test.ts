@@ -36,7 +36,7 @@ describe('the riders in hyperspace: figures of light (Ed, 2026-12-08, question 4
     expect(top / s2).toBeLessThan(sizeForTier(tier(9_007_199_254_740_881)) / sizeForTier(tier(2)));
   });
 
-  it('are drawn in the light bike\'s style, cheaply: a few meshes, under 1,500 triangles', () => {
+  it('are drawn in the light bike\'s style, cheaply: a few meshes, under 4,000 triangles (a light bike is about 12,000)', () => {
     const p = 1_000_000_007;
     const spec = randomBikeSpec(p, { tier: tierOf(p, () => primeIndex(p)), era: 'figure' });
     expect(spec.style).toBe(styleFor('titan', 'figure'));
@@ -50,7 +50,7 @@ describe('the riders in hyperspace: figures of light (Ed, 2026-12-08, question 4
       tris += (m.geometry.index ? m.geometry.index.count : m.geometry.getAttribute('position').count) / 3;
     });
     expect(meshes).toBeLessThanOrEqual(4);
-    expect(tris).toBeLessThan(1500);
+    expect(tris).toBeLessThan(4000);
     fig.setTilt!(figureTilt(MAX_SCORE));
     fig.setAssembly(0.5);
     fig.dispose();
