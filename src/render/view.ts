@@ -249,6 +249,14 @@ export const look = {
   /** calm only while nothing is within this many seconds of riding ahead in those lanes */
   laneCalmAhead: CALM.ahead,
   /**
+   * The glide into the lane (src/render/laneMass.ts `MASS.glide`; Ed, 2026-12-08: "Lane changing is a bit too
+   * floppy right now because they're going for the lane center very fast; the bikes can take longer to
+   * centre in the lane"), drawing only: a quick change crosses most of the way at the rules' pace, then
+   * eases the last quarter lane into the centre, its time constant this many seconds (about three times
+   * that to settle), with a heavier, less springy settle. 0 is the snap into the lane before (`?glide=0`).
+   */
+  laneGlide: MASS.glide.tail,
+  /**
    * Jumps (src/render/jumpMotion.ts; Ed, 2026-12-06), drawing only: the rules' air time and landing are
    * unchanged. jumpHeight 1 is the bigger arc (about 3 m above the lane at the top, more hang, a harder
    * landing), 0 exactly the old one. jumpTricks 0 turns off the trick a rider alone over a ramp does.
@@ -2871,7 +2879,9 @@ export class View {
       q.accel = MASS.sweep.accel / MASS_LANE;
       q.brake = MASS.sweep.brake / MASS_LANE;
       const lim = sweepLimits(this.calm, q, look.laneCalmTime, state.lead - this.sweep.x, this.sweepLim);
-      sweepStep(this.sweep, state.lead, lim.v, lim.accel, lim.brake, dt);
+      // The glide into the lane, for a quick change (a calm one's own ease is already slow).
+      const glide = look.laneGlide > 0 ? look.laneGlide * (1 - this.calm) : 0;
+      sweepStep(this.sweep, state.lead, lim.v, lim.accel, lim.brake, dt, glide, MASS.glide.brake / MASS_LANE);
       const off = this.sweep.x - leadLane;
       if (Math.abs(off) > lim.gap) this.sweep.x = leadLane + Math.sign(off) * lim.gap;
     }
@@ -2941,7 +2951,9 @@ export class View {
         // spring, so it holds back as it sets off and runs a little past its lane before settling...
         const body = (slot.body ??= new LaneBody());
         const massWas = slot.mass ?? 0;
-        let mass = body.step(dt, ownMove, look.laneOvershoot * this.calmB.overshoot, MASS.overshoot.limit * lw, lw);
+        // (With the glide on, a heavier settle: less swing, more damping.)
+        const heavy = look.laneGlide > 0;
+        let mass = body.step(dt, ownMove, look.laneOvershoot * this.calmB.overshoot * (heavy ? MASS.glide.overshoot : 1), MASS.overshoot.limit * lw, lw, heavy ? MASS.glide.zeta : MASS.overshoot.zeta);
         // ...never adding to a trail past what the danger tighten allows.
         const cap = peelCap(lw, calmLoose(this.calm, PEEL.loose), PEEL.tight, tight, look.peelTighten);
         if (mass * slot.lag > 0 && Math.abs(slot.lag + mass) > cap) mass = Math.sign(mass) * Math.max(0, cap - Math.abs(slot.lag));
@@ -2950,7 +2962,7 @@ export class View {
         // (In lanes: the lean is as it was on 2.4 m lanes, lane for lane, however wide they are.)
         const cb = this.calmB;
         const pathV = dt > 0 ? (ownMove + mass - massWas) / dt : 0;
-        slot.lean = body.leanStep(dt, pathV * (MASS_LANE / lw), look.laneLean, cb.flick, cb.leanOmega, cb.leanZeta, look.laneLeanModel, this.calm);
+        slot.lean = body.leanStep(dt, pathV * (MASS_LANE / lw), look.laneLean, cb.flick, cb.leanOmega, cb.leanZeta, look.laneLeanModel, this.calm, look.laneGlide > 0 ? 1 + (MASS.glide.leanOut - 1) * (1 - this.calm) : 1);
         // ...and turns its nose along its drawn path (the real shape, question 529), in real metres per second.
         slot.yaw = body.yawStep(dt, pathV, state.speed, Math.min(1, look.laneLeanModel));
         // ...and in a fast change falls a little behind its place, then catches up (held in near anything being judged).

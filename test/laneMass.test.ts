@@ -149,6 +149,61 @@ function peelPath(line: number[], omega = 24): number[] {
   });
 }
 
+describe('sweepStep with the glide into the lane (Ed: "the bikes can take longer to centre in the lane")', () => {
+  // In lanes, as the View runs it: a lane in 0.18 s, the sweep's accel and brake, the glide's firmer brake.
+  const vmax = 1 / CHANGE;
+  const accel = MASS.sweep.accel / LW;
+  const brake = MASS.sweep.brake / LW;
+  const firm = MASS.glide.brake / LW;
+
+  function run(tail: number, presses = [0], seconds = 1.5) {
+    const s = { x: 0, v: 0 };
+    let line = 0;
+    let goal = 0;
+    let next = 0;
+    const out: { t: number; line: number; x: number }[] = [];
+    for (let f = 0; f * DT <= seconds; f++) {
+      const t = f * DT;
+      while (next < presses.length && presses[next] <= t + 1e-9) {
+        goal += 1;
+        next++;
+      }
+      line = Math.min(goal, line + vmax * DT);
+      sweepStep(s, goal, vmax, accel, brake, DT, tail, firm);
+      out.push({ t, line, x: s.x });
+    }
+    return out;
+  }
+  const at = (rows: { t: number; x: number }[], t: number) => rows[Math.round(t / DT)].x;
+
+  it('gets most of the way across as fast as the rules, then glides the last part into the centre', () => {
+    const rows = run(MASS.glide.tail);
+    // within a quarter of a lane of the rules' line all the way
+    expect(Math.max(...rows.map((r) => r.line - r.x))).toBeLessThan(0.25);
+    // most of the way across by the time the rules have finished (0.18 s) and just after
+    expect(at(rows, 0.25)).toBeGreaterThan(0.75);
+    // but not yet centred at 0.4 s: it takes its time over the last part...
+    expect(1 - at(rows, 0.4)).toBeGreaterThan(0.03);
+    // ...settled within about 0.8 s, never past the centre, stopped on it at the end
+    expect(1 - at(rows, 0.8)).toBeLessThan(0.02);
+    expect(Math.max(...rows.map((r) => r.x))).toBeLessThanOrEqual(1);
+    expect(rows[rows.length - 1].x).toBe(1);
+  });
+
+  it('without the glide it snaps into the centre much sooner', () => {
+    const snap = run(0);
+    const glide = run(MASS.glide.tail);
+    expect(1 - at(snap, 0.4)).toBeLessThan(0.005);
+    expect(1 - at(glide, 0.4)).toBeGreaterThan(5 * (1 - at(snap, 0.4)));
+  });
+
+  it('a run of presses 0.2 s apart is still one sweep: it never stops between lanes', () => {
+    const rows = run(MASS.glide.tail, [0, 0.2, 0.4], 0.6);
+    for (let i = 1; i < rows.length; i++) expect(rows[i].x).toBeGreaterThan(rows[i - 1].x);
+    expect(Math.max(...rows.map((r) => r.line - r.x))).toBeLessThan(0.3);
+  });
+});
+
 describe('LaneBody: the overshoot and settle', () => {
   const limit = MASS.overshoot.limit * LW;
 
