@@ -2,7 +2,7 @@
  * The High Score as a dot matrix (Ed, 2026-12-08, question 512: "change it to a dot matrix and have a dot
  * matrix style red and yellow flames over the high score when it's equal to the speed. Same font rendered
  * in dots"). The Zen Dots digits are sampled onto a grid of round dots: lit dots in the palette's accent,
- * a faint ghost of the unlit dots behind them. While the number you are on equals the peak, flames on the
+ * nothing behind them (Ed, 2026-12-08: "Remove the dim background dots"). While the number you are on equals the peak, flames on the
  * same grid burn up from the digits, red and yellow, over and above their tops: a small heat simulation
  * on the grid (each lit dot feeds heat, the tops of the strokes most; heat rises a row each step, drifting
  * sideways and cooling at random), stepped 30 times a second. They flare up as you reach the peak and die
@@ -108,7 +108,7 @@ const reducedMotion = typeof window !== 'undefined' ? window.matchMedia?.('(pref
 
 export class ScoreDots {
   private g: CanvasRenderingContext2D;
-  /** the digits and their ghost, drawn when the number, size or colour changes; copied in under each flame step */
+  /** the digits' dots, drawn when the number, size or colour changes; copied in under each flame step */
   private still = document.createElement('canvas');
   private text = '';
   private fontPx = 0;
@@ -278,40 +278,31 @@ export class ScoreDots {
         this.cover[cy * cols + cx] = sum / (255 * S * S);
       }
     }
-    // The ghost: the unlit dots of the band the digits stand in, from their tops to the baseline.
-    this.ghostTop = Math.max(0, Math.floor((baseline - capTop) / p));
-    this.ghostBottom = Math.min(rows - 1, Math.ceil(baseline / p) - 1);
+    // The band the digits stand in, from their tops to the baseline.
+    this.bandTop = Math.max(0, Math.floor((baseline - capTop) / p));
+    this.bandBottom = Math.min(rows - 1, Math.ceil(baseline / p) - 1);
     // The fuel: the tops of the strokes (a lit dot with none lit above), the highest most, so the flames
     // burn up off the digits and over their tops while the digits below still read.
-    const band = Math.max(1, this.ghostBottom - this.ghostTop);
+    const band = Math.max(1, this.bandBottom - this.bandTop);
     for (let i = 0; i < n; i++) {
       if (this.cover[i] < 0.3) continue;
       const above = i >= cols ? this.cover[i - cols] : 0;
       if (above >= 0.3) continue;
-      const rel = Math.min(1, Math.max(0, (Math.floor(i / cols) - this.ghostTop) / band));
+      const rel = Math.min(1, Math.max(0, (Math.floor(i / cols) - this.bandTop) / band));
       this.fuel[i] = 1.05 - 0.7 * rel;
     }
     this.drawStill();
     this.draw();
   }
-  private ghostTop = 0;
-  private ghostBottom = 0;
+  private bandTop = 0;
+  private bandBottom = 0;
 
-  /** The digits and their ghost dots, into the still layer. */
+  /** The digits' lit dots, into the still layer (no unlit dots behind them: Ed, 2026-12-08). */
   private drawStill(): void {
     const g = this.still.getContext('2d')!;
     const { cols, pitch } = this;
     g.clearRect(0, 0, this.still.width, this.still.height);
     const r = pitch * 0.42;
-    g.fillStyle = `rgba(${this.colour}, 0.13)`;
-    g.beginPath();
-    for (let y = this.ghostTop; y <= this.ghostBottom; y++) {
-      for (let x = PAD_COLS; x < cols - PAD_COLS; x++) {
-        if (this.cover[y * cols + x] >= 0.3) continue;
-        this.dot(g, x, y, r * 0.8);
-      }
-    }
-    g.fill();
     // Lit dots: full size where the stroke covers the dot, a little smaller at its edges.
     g.fillStyle = `rgb(${this.colour})`;
     g.beginPath();
