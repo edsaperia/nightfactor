@@ -56,9 +56,6 @@ export class Hud {
   private pausedCard = el('paused');
   private pausable: boolean | null = null;
   private root = el('hud');
-  private banner = el('banner');
-  private bannerTitle = this.banner.querySelector('h1')!;
-  private bannerText = this.banner.querySelector('p')!;
   private flash = el('flash');
   /** the best score ever reached in this browser (kept in its storage), shown on the title card */
   private best = 0;
@@ -152,11 +149,58 @@ export class Hud {
   }
 
   /**
+   * The pause screen's tutorial button (Ed, 2026-12-08, question 526): it asks "End this run and start the tutorial?"
+   * in the pause screen's style; Yes calls onYes, No (or Esc, or a tap beside the box) goes back to the pause screen.
+   * Its taps neither resume nor reach the game.
+   */
+  tutorialButton(onYes: () => void): void {
+    const button = this.pausedCard.querySelector<HTMLButtonElement>('.learn');
+    const confirm = this.pausedCard.querySelector<HTMLElement>('.confirm');
+    if (!button || !confirm) return;
+    const keep = (target: HTMLElement, act: () => void) => {
+      target.addEventListener('pointerdown', (e) => e.stopPropagation());
+      target.addEventListener('click', (e) => {
+        e.stopPropagation();
+        act();
+      });
+    };
+    keep(button, () => this.askTutorial());
+    keep(confirm, () => this.closeConfirm());
+    keep(confirm.querySelector<HTMLElement>('.box')!, () => {});
+    keep(confirm.querySelector<HTMLElement>('.no')!, () => this.closeConfirm());
+    keep(confirm.querySelector<HTMLElement>('.yes')!, () => {
+      this.closeConfirm();
+      onYes();
+    });
+  }
+
+  /** The tutorial's confirm is up over the pause screen. */
+  get confirming(): boolean {
+    return this.pausedCard.classList.contains('confirming');
+  }
+
+  /** Ask "End this run and start the tutorial?" (the tutorial button, or T on the pause screen). */
+  askTutorial(): void {
+    if (!this.root.classList.contains('paused') || this.confirming) return;
+    this.pausedCard.classList.add('confirming');
+    // No has the focus, so Enter or Space on its own never ends the run.
+    this.pausedCard.querySelector<HTMLButtonElement>('.confirm .no')?.focus();
+  }
+
+  /** Back to the pause screen. */
+  closeConfirm(): void {
+    if (!this.confirming) return;
+    this.pausedCard.classList.remove('confirming');
+    (document.activeElement as HTMLElement | null)?.blur?.();
+  }
+
+  /**
    * Show or take away the paused card (and switch the pause button to a play triangle).
    * @param posed the pause screen's picture is drawn under the card (src/render/pauseScene.ts): the card
    *              then shows the logo and the score (the peak) over it; otherwise it blurs the frame itself
    */
   showPaused(on: boolean, peak = 0, posed = false): void {
+    if (!on) this.closeConfirm();
     this.root.classList.toggle('posed', on && posed);
     document.documentElement.classList.toggle('nf-posed', on && posed);
     this.root.classList.toggle('paused', on);
@@ -460,18 +504,6 @@ export class Hud {
     this.cardView = null;
   }
 
-  showStart(): void {
-    this.bannerTitle.textContent = '';
-    const touch = window.matchMedia?.('(pointer: coarse)').matches;
-    this.bannerText.innerHTML = touch
-      ? 'Swipe up +1 &middot; down &minus;1<br>Swipe sideways to steer'
-      : 'Up arrow +1 &middot; down arrow &minus;1<br>Left and right arrows to steer';
-    this.banner.classList.add('show');
-    window.setTimeout(() => {
-      if (this.bannerTitle.textContent === '') this.banner.classList.remove('show');
-    }, 3200);
-  }
-
   private flashScreen(strength: number, color: string): void {
     this.flash.style.transition = 'none';
     this.flash.style.background = color;
@@ -598,8 +630,8 @@ export class Hud {
       this.root.style.setProperty('--accent-rgb', accentCss);
       this.dots.setColour(accentCss);
     }
-    // In landscape the number runs at most about a third of the way across, short of the bikes and the
-    // opening hint even at the ceiling's 16 digits on a phone on its side (the digits narrow to fit).
+    // In landscape the number runs at most about a third of the way across, short of the bikes, even at
+    // the ceiling's 16 digits on a phone on its side (the digits narrow to fit).
     const room = side ? Math.round(w * 0.36) - margin : w - 2 * margin;
     // The flash on a change: warm (the street lights' sodium) going up, cool (the sky's light) going down.
     live.sodium.color.getRGB(this.warm, THREE.SRGBColorSpace);
