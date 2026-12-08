@@ -598,7 +598,7 @@ const whiteout = document.getElementById('whiteout') as HTMLElement;
 /** ?ending=now: when the game swipes up by itself (performance.now(), once in the void), or -1 */
 let endingSwipeAt = -1;
 let endingArmed = endingNow;
-/** after the ending: the HUD is kept faded (all but QED) while the PROVED loading screen shows */
+/** after the ending: the HUD is kept faded, the high score too, while the PROVED loading screen shows */
 let endingHud = false;
 function beginEnding(): void {
   ending.begin();
@@ -656,7 +656,7 @@ function startAgain(): void {
   mode = 'title';
   view.bikesHidden = true;
   tutorial = null;
-  // (the HUD stays faded, all but the high score, until the loading screen has gone: endingHud)
+  // (the HUD stays faded, the high score too, until the loading screen has gone: endingHud)
   endingHud = shown;
   if (!shown) hud.setEnding(false);
   hud.showTitle();
@@ -840,8 +840,9 @@ function frame(now: number): void {
   }
   // The tutorial's equation on the factorisation cards (Ed, question 518): the "=" and the dial beside it.
   view.setEquation(tutorial?.equation ?? false);
-  // No High Score in the bottom left during the tutorial (Ed, 2026-12-08).
-  hud.hideScore(tutorial !== null);
+  // No High Score in the bottom left during the tutorial (Ed, 2026-12-08), nor after the ending's whiteout until the
+  // street fades back in (Ed, 2026-12-08: endingHud is set at the hand-over and cleared once the loading screen has gone).
+  hud.hideScore(tutorial !== null || endingHud);
   hud.updateDial(state, view.equalsAnchor);
   view.equationRoom = hud.equationRoom;
   frames.note(now);
