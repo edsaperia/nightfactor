@@ -25,7 +25,7 @@ const SIZES = {
   phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
 };
 // seconds of the ending's own clock (it runs on frames, so a slow software renderer stretches it in real time)
-const AT = [0.1, 0.8, 1.6, 3, 4.5, 5.6, 6.5];
+const AT = [0.1, 0.8, 1.2, 1.6, 2.2, 3, 4.5, 5.6, 6.5];
 // then real seconds after the loading screen takes over (it draws at its own pace)
 const AFTER = [0.2, 0.7, 1.3, 2.0, 3.5, 6, 9, 11, 12.5, 14];
 (async () => {
