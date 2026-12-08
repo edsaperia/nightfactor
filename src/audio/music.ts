@@ -106,7 +106,10 @@ export class Music {
   private dnbPumped: GainNode;
   private dnbDelay: DelayNode;
   private dnb: DnbGear;
-  /** Liquid's drums as hyperspace's Sequencer plays them, into hyperspace's bus (Ed, 2026-12-08) */
+  /**
+   * Hyperspace's kit: Liquid's drums, played bigger, broken and funkier over a steady sub-kick
+   * (Ed, 2026-12-08), into hyperspace's bus
+   */
   private hyperDrums: DnbGear;
   /** whether hyperspace plays Liquid's drums this bar, and the bar of their pattern (carried on from the city's) */
   private hyperDrumsNow = true;
@@ -298,9 +301,11 @@ export class Music {
       bass: (chord, notes, slide) => this.bass(chord, slide, notes, this.dnbDrive, this.dnbPumped),
     });
     // Hyperspace's bus is trimmed for the Sequencer (×1.36, below); Liquid's drums are trimmed ×0.88 in
-    // the city. This gain undoes the one and applies the other, so they sit exactly as they do in the city.
+    // the city. This gain undoes the one and applies the other, as the drums sit in the city.
     const hyperDrumLevel = ctx.createGain();
-    hyperDrumLevel.gain.value = LIQUID_TRIM / SEQUENCER_TRIM;
+    // The kit itself is played bigger (Ed, 2026-12-08), so ×0.55 more brings it to about 2 dB over the city's
+    // drums (measured offline, drums alone): the bigger kick heard, the Sequencer not swamped.
+    hyperDrumLevel.gain.value = (LIQUID_TRIM / SEQUENCER_TRIM) * 0.55;
     hyperDrumLevel.connect(this.hyperBus);
     this.hyperDrums = new DnbGear({
       ctx,
@@ -328,7 +333,7 @@ export class Music {
       subLevel: () => this.settings.bassTone.sub,
       bright: () => this.settings.bassTone.bright,
       liquidDrums: (p) => {
-        if (this.hyperDrumsNow) this.hyperDrums.drums(p, this.drumBar++, 'liquid', this.energy);
+        if (this.hyperDrumsNow) this.hyperDrums.idmDrums(p, this.drumBar++, this.energy);
       },
       made: (k) => (this.cost.sources += k),
       bass: (chord, notes, slide) => this.bass(chord, slide, notes, hyperDrive, this.hyperPumped),

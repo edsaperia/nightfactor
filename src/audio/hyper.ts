@@ -167,8 +167,8 @@ export class HyperGear {
       }
       case 'sequencer': {
         // Berlin school: the sequencer bass in sixteenths, a high arpeggio answering it, choir swells,
-        // over Liquid's drums (Ed, 2026-12-08: "change to the liquid drums, otherwise no change"; they
-        // replaced the soft kick on each beat and the open hat).
+        // over Liquid's kit (Ed, 2026-12-08: "change to the liquid drums", then "a bigger kick and a bit
+        // more IDM-y and funky, but maybe with a steady sub-kick"); it replaced the soft kick and open hat.
         this.k.liquidDrums(p, bar);
         this.seqBass(chord, p, bar);
         if (bar % 2 === 1 || bar % 16 >= 8) this.arp(chord, p, bar, 3, 0.035);
