@@ -82,7 +82,7 @@ It builds the checkout (under a second; `--dist DIR` uses a build you made), sta
 
 When a change to the look is meant, the check fails on the scenes it touches: look at the differences, then `node scripts/picture-check.cjs --update` draws new references and pushes them to `frames-store` (with `scripts/push-frames.sh`), and say so in the PR. `--only city,wall` runs some of the checks; `--refs DIR` compares with a folder of references instead (`--update --no-push` makes one in `frames/picture-check/ref`). The references record the Chromium that drew them; a different Chromium may draw a few pixels differently.
 
-It also runs on every pull request as the optional `picture-check` workflow (`.github/workflows/picture-check.yml`), apart from the required `checks`, with its pictures and differences kept as the run's artifact.
+It is not in CI. Tried on a GitHub runner (PR #190), whose Playwright Chromium was 153 against 158 here, every scene differed from the references by 0.01% to 2.7% of its pixels, scattered over the whole picture; three of the six failed. A tolerance loose enough to pass there would come close to missing a real regression (the city hidden changes 4.6% of the pause screen). Run it locally, on the machine and Chromium that drew the references; running it in CI would need references drawn by the runner itself.
 
 The speed check, `node scripts/speed-check.cjs`, is described in [PERFORMANCE](PERFORMANCE.md).
 
