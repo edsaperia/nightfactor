@@ -215,7 +215,8 @@ describe('collisions', () => {
   });
 
   it('gives obstacles a prime no bigger than the score, with the occasional bigger one', () => {
-    const none = { ...tuning, startScore: 20, overLevelChance: 0 };
+    // (The extra big obstacles below 200, tuning.bigVariety, are their own test: test/bigVariety.test.ts.)
+    const none = { ...tuning, startScore: 20, overLevelChance: 0, bigVariety: 0 };
     const s = createState(11, none);
     for (let i = 0; i < 60 * 20; i++) {
       s.alive = true;
@@ -230,7 +231,7 @@ describe('collisions', () => {
       some.alive = true;
       some.score = 20;
       step(some, []);
-      for (const o of some.obstacles) seen.set(o.id, o.level);
+      for (const o of some.obstacles) if (!o.variety) seen.set(o.id, o.level);
     }
     const levels = [...seen.values()];
     const above = levels.filter((l) => l > 20);
@@ -328,7 +329,7 @@ describe('obstacles', () => {
   it('are staggered within a row, and come in several kinds', () => {
     // (The old ladder's kinds, one-lane only: two-lane pieces stand level, their columns side by side.)
     // (Primes by place among the primes, as before the log scale: at 30 that brings every kind up to 29 within the run.)
-    const t = { ...tuning, levelScale: 'index' as const, overLevelChance: 0, sizeClasses: false, twoLane: false };
+    const t = { ...tuning, levelScale: 'index' as const, overLevelChance: 0, sizeClasses: false, twoLane: false, bigVariety: 0 };
     const s = createState(8, t);
     const kinds = new Set<string>();
     let staggered = false;
