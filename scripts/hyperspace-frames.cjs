@@ -105,6 +105,13 @@ const SCENES = [
     ],
   },
   {
+    name: 'foot', group: '13 · A pole\'s foot on the ribbon, close', query: 'hyperspace=near', steer: true,
+    shots: [
+      ['a pole close ahead', (i) => i.toStart <= -450 && i.poleAhead > 28 && i.poleAhead < 40],
+      ['another, closer', (i) => i.toStart <= -700 && i.poleAhead > 18 && i.poleAhead < 28],
+    ],
+  },
+  {
     // a big fall (to 6) once well inside: the end placed about 5 s on, the city building back
     name: 'fall', group: '12 · A big fall: out of hyperspace in about 5 s (the end placed in time)', query: 'hyperspace=near', fallAt: -500, noHold: true,
     shots: [

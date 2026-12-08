@@ -153,7 +153,8 @@ void main() {
     float near = exp(-r * r / (c.z * c.z * 6.0)) * c.w;
     wind += atan(v.y, v.x) * near;
     lift += max(0.0, -log(r / (c.z * 2.5))) * 1.5 * c.w;
-    ring += (exp(-sq((r - c.z) / 0.14)) + 0.35 * exp(-sq((r - c.z * 1.6) / 0.1))) * c.w;
+    // a soft pool of the hazard colour round the foot, fading out into the ribbon's own heat (it was two hard rings)
+    ring += (0.55 * exp(-r * r / (c.z * c.z * 1.2)) + 0.3 * exp(-sq((r - c.z) / 0.45))) * c.w;
   }
   float row = uRowNow + vAhead * uRowsPerM;
   vec2 uv = vec2((clamp(vSigma, 0.0, 1.0) * ${COLS - 1}.0 + 0.5) / ${COLS}.0, (row + 0.5) / ${ROWS}.0);
@@ -198,7 +199,7 @@ void main() {
     float dz = vAhead - uGram[i];
     col += uLine * exp(-dz * dz * 12.0) * (1.0 - smoothstep(0.5, 0.8, dc)) * farK;
   }
-  col += uHazard * ring * 1.3;
+  col = mix(col, col + uHazard * 1.1, clamp(ring, 0.0, 1.0));
   col *= 1.0 - 0.6 * smoothstep(200.0, 700.0, vAhead);
   float edgeA = max(inside, max(exp(-abs(dm) * 0.9), exp(-abs(dr) * 0.9)));
   gl_FragColor = vec4(col, edgeA * vAlpha * (1.0 - smoothstep(350.0, ${AHEAD_MAX - 20}.0, vAhead)));
@@ -236,6 +237,7 @@ uniform vec3 uRing, uHot;
 float sq(float x) { return x * x; }
 uniform float uTime;
 uniform float uGlow;
+uniform float uSizeY;
 varying vec2 vUv;
 varying float vDepth;
 varying float vWide;
@@ -251,10 +253,8 @@ void main() {
   float edge = exp(-sq((x - rad) / 0.03));
   float spine = exp(-x * x / 0.0008) * (1.0 - y) * 1.4;
   float rings = (1.0 - smoothstep(0.02, 0.05, abs(fract(log(rad + 0.02) * 3.0 - uTime * 0.8) - 0.5) - 0.42)) * step(x, rad);
-  float core = 1.0 - smoothstep(0.05, 0.09, length(vec2(qf.x, (y - 0.03) * 3.0)));
   vec3 col = uRing * (edge * 2.0 + rings * 0.45) + uHot * spine;
-  float a = clamp(edge + spine + rings * 0.35 + core, 0.0, 1.0) * smoothstep(1.0, 0.6, y);
-  col *= 1.0 - core;
+  float a = clamp(edge + spine + rings * 0.35, 0.0, 1.0) * smoothstep(1.0, 0.6, y);
   // The glow (Ed, 2026-12-07: "poles need to be more visible; glow probably will do the trick"): a bright beam up the
   // middle, past the bloom's threshold so it blooms, and a soft halo round it, in the hazard colour, the whole height;
   // far off (widened) the beam keeps a few pixels' width, so a pole reads as a beacon well ahead.
@@ -268,6 +268,13 @@ void main() {
   float halo = exp(-bx * bx / (haloW * haloW)) * smoothstep(1.0, 0.5, y) * (0.55 + 0.45 * smoothstep(0.0, 0.3, y));
   col += uGlow * (uHot * beam * 2.6 + uRing * halo * 0.9);
   a = max(a, clamp(uGlow * (beam + halo * 0.6), 0.0, 1.0));
+  // The foot melts into the ribbon (Ed, 2026-12-08: "the bottom of poles should merge more smoothly into the ribbon,
+  // colour-wise; they look very stuck on"): the funnel fades out over its lowest two metres or so, down to nothing at the
+  // ribbon (the quad's foot is 0.3 m under it), so no edge shows where they meet; the ribbon pools the hazard colour
+  // softly round it instead (RIBBON_FRAG). It was a hard, flared outline with a dark disc at the foot.
+  float foot = smoothstep(0.3 / uSizeY, 0.3 / uSizeY + 0.09, y);
+  a *= foot * foot;
+  col *= foot;
   // nothing in the camera's face: gone within 4 m, whole from 12 m; and fading in once placed
   a *= smoothstep(4.0, 12.0, vDepth) * vFade;
   col *= vFade;
@@ -562,7 +569,7 @@ export class Hyperspace {
       fragmentShader: POLE_FRAG,
       transparent: true,
       depthWrite: false,
-      uniforms: { uSize: { value: new THREE.Vector2(4.2, 22) }, uRing: c(), uHot: c(), uTime: { value: 0 }, uGlow: { value: 1 }, uPixel: { value: 0.001 } },
+      uniforms: { uSize: { value: new THREE.Vector2(4.2, 22) }, uRing: c(), uHot: c(), uTime: { value: 0 }, uGlow: { value: 1 }, uPixel: { value: 0.001 }, uSizeY: { value: 22 } },
     });
     const pgeo = new THREE.PlaneGeometry(1, 1);
     this.poleFade = new THREE.InstancedBufferAttribute(new Float32Array(96), 1);
@@ -808,6 +815,7 @@ export class Hyperspace {
     pu.uHot.value.copy(live.hazard.color).lerp(this.white, 0.6);
     pu.uTime.value = this.time;
     pu.uSize.value.set(4.2, p.poleHeight);
+    pu.uSizeY.value = p.poleHeight;
     pu.uGlow.value = p.poleGlow;
     pu.uPixel.value = p.pixel;
 
