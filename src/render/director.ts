@@ -64,6 +64,11 @@ export const cinematic = {
    * `nearFade` in bend.ts). 0 = off. Also part of the base rig.
    */
   nearFade: 3,
+  /**
+   * In hyperspace the camera sits this many metres higher than in the city (Ed, 2026-12-08, question 506: "Raise it
+   * about 1 m"), eased in and out with the city's sinking into the void, so it never jumps. Base rig. 0 = as before.
+   */
+  hyperLift: 1,
   /** 0 = the plain camera, exactly as before the director; 1 = everything. Also for players who get motion-sick. */
   amount: 1,
   /** the hand-held wander and the speed vibration; 0 = steady as a rock */

@@ -603,6 +603,8 @@ export class View {
   /** how high above the ground the bikes are, and the road's height elsewhere relative to that */
   private elevation = 0;
   private lift: (d: number) => number = () => 0;
+  /** how far the camera has risen over a pole's skirt (hyperspace), eased */
+  private camSkirt = 0;
   /** the drawn surface the sparks and debris land on (sparkFloor.ts), relative to the bikes */
   private floor: Floor = (_x, d) => this.lift(d);
   /** how steeply the road is climbing under the bikes (rise over run) */
@@ -2858,7 +2860,14 @@ export class View {
     const camSlope = this.camSlope;
     // On a ramp the camera sits back down the slope and looks up it (or the reverse).
     // (A jump's landing dips the camera with the lead bike's suspension, harder the bigger the jump.)
-    const camPos = this.camPos.set(this.camX + sx + sw * 4.5, camY + sy + sw * 1.6 - camSlope * camZ + this.landDip * 0.6, camZ - sw * 2.5);
+    // Over a pole's skirt (hyperspace) the camera rides up with the surface as the riders do, so the swell never rises
+    // over its eye (Ed, 2026-12-08: "seeing the underneath of a ribbon here": the skirts lifted the ribbon up to 4 m and
+    // the camera stayed put). The highest of the swell under it and between it and the bikes, eased in quickly.
+    // In hyperspace it also sits higher (cinematic.hyperLift, Ed: "Raise it about 1 m"), by how far the city has sunk.
+    const skX = this.camX + sx;
+    const skirt = Math.max(this.hyperspace.skirtAt(skX, -camZ), this.hyperspace.skirtAt(skX, -camZ * 0.5), this.hyperspace.skirtAt(skX, 0));
+    this.camSkirt += (skirt - this.camSkirt) * Math.min(1, dt * (skirt > this.camSkirt ? 12 : 4));
+    const camPos = this.camPos.set(this.camX + sx + sw * 4.5, camY + sy + sw * 1.6 - camSlope * camZ + this.landDip * 0.6 + this.camSkirt + cinematic.hyperLift * strip, camZ - sw * 2.5);
     // Nearly straight down the road: turning or tilting with every lane change would swing the whole city.
     const aim = this.camAim.set(
       this.camX + this.camTurn - sw * 1.5,
