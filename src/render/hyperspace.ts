@@ -18,7 +18,7 @@
  *   zero. Stars round it.
  *
  * Cost: the ribbons are one draw call each (the road you are on, and a branch you did not take while in view), the
- * poles one (instanced), the vortex one (points), the stars one; the world's hundreds are gone while in the void.
+ * poles one (instanced), the vortex one (points); the world's hundreds are gone while in the void.
  */
 import * as THREE from 'three';
 import type { AuxRoad, RoadSegment, Stretch } from '../sim/sim';
@@ -348,6 +348,7 @@ uniform vec2 uViewport;
 varying float vB;
 varying vec2 vUv;
 varying float vA;
+varying float vEdge;
 // Where a prime stands in the tunnel, u from 0 (its far centre) to 1 (beside the camera): depth falls and the radius
 // widens as u grows, so the further a point is from the spiral's centre, the nearer it is (Ed, 2026-12-07: "can we
 // make it 3D and the further out points are closer?"). In the mesh's own frame, -z ahead along the camera's line of sight.
@@ -389,7 +390,12 @@ void main() {
   float rs = length(hs * vec2(uViewport.x / uViewport.y, 1.0));
   float clearMiddle = smoothstep(0.12, 0.75, rs);
   float clearRoad = mix(0.35, 1.0, smoothstep(-0.55, 0.05, hs.y));
-  vA = smoothstep(0.0, 0.06, u) * (1.0 - smoothstep(0.8, 0.96, u)) * floorK * mix(0.03, 1.0, smoothstep(0.04, 0.5, u)) * clearMiddle * clearRoad;
+  // Off every edge of the screen, and bright towards the edges (Ed, 2026-12-08: "the spiral should go off the edge of the
+  // screen, and be bright towards the edges"): the points reach the screen's edges about 0.95 of the way along, where they
+  // used to have faded out (by 0.96); now they carry on whole until they are past the edges and beside the camera, and
+  // brighten towards the edges, the faint middle kept so the poles ahead stand out.
+  vEdge = smoothstep(0.55, 1.15, rs);
+  vA = smoothstep(0.0, 0.06, u) * (1.0 - smoothstep(0.988, 0.999, u)) * floorK * mix(0.03, 1.0, smoothstep(0.04, 0.5, u)) * clearMiddle * clearRoad * (1.0 + 1.6 * vEdge);
 }
 `;
 
@@ -411,12 +417,14 @@ uniform float uOpacity;
 varying float vB;
 varying vec2 vUv;
 varying float vA;
+varying float vEdge;
 void main() {
   // bright at the head, fading along the tail, soft across
   float d = pow(vUv.x, 1.6) * exp(-vUv.y * vUv.y * 9.0);
   vec3 col = mix(uA, uHot, clamp(vB * 0.6, 0.0, 1.0));
   // capped well under the bloom's threshold even where several streaks cross: the poles and ramps stay the brightest
-  gl_FragColor = vec4(min(col * d * uOpacity * vA * clamp(vB * 1.2, 0.5, 1.2), vec3(0.22)), 1.0);
+  // (towards the screen's edges, beside the camera where no pole stands, they may go brighter)
+  gl_FragColor = vec4(min(col * d * uOpacity * vA * clamp(vB * 1.2, 0.5, 1.2), vec3(mix(0.22, 0.6, vEdge))), 1.0);
 }
 `;
 
@@ -552,7 +560,6 @@ export class Hyperspace {
   private readonly poleMat: THREE.ShaderMaterial;
   private readonly vortex: THREE.Mesh;
   private readonly vortexMat: THREE.ShaderMaterial;
-  private readonly stars: THREE.Points;
   private vortexGlow = 0.75;
   private readonly pinRoll = new THREE.Quaternion();
   private readonly poleFade: THREE.InstancedBufferAttribute;
@@ -662,20 +669,8 @@ export class Hyperspace {
     this.group.add(this.vortex);
     this.group.add(this.far);
 
-    const sp = new Float32Array(2500 * 3);
-    let seed = 7;
-    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-    for (let i = 0; i < 2500; i++) {
-      const u = rnd() * 2 - 1, th = rnd() * Math.PI * 2, r = Math.sqrt(1 - u * u);
-      sp.set([r * Math.cos(th) * 1800, Math.abs(u) * 1800, r * Math.sin(th) * 1800], i * 3);
-    }
-    const sgeo = new THREE.BufferGeometry();
-    sgeo.setAttribute('position', new THREE.BufferAttribute(sp, 3));
-    this.stars = new THREE.Points(sgeo, new THREE.PointsMaterial({ size: 1.6, sizeAttenuation: false, color: 0xbfc6ff, transparent: true, opacity: 0, fog: false, depthWrite: false }));
-    keepUntwisted(this.stars.material as THREE.Material);
-    this.stars.frustumCulled = false;
-    this.stars.name = 'stars';
-    this.far.add(this.stars);
+    // (No separate stars: Ed, 2026-12-08, "there seem to be stars that aren't part of the spiral; remove these". The
+    // vortex is the only field of points in the void.)
     this.group.visible = false;
   }
 
@@ -877,7 +872,7 @@ export class Hyperspace {
 
     this.shape(p, cur, wipe);
 
-    // the vortex and the stars: only once the bikes are in the void
+    // the vortex: only once the bikes are in the void
     const sky = this.here;
     this.vortex.visible = sky > 0.01;
     this.speed = p.speed;
@@ -889,8 +884,6 @@ export class Hyperspace {
     // a bright colour from the palette: its accent (the jump ramps' colour), warming to near-white at the brightest dots
     vu.uA.value.copy(live.accent.color).multiplyScalar(1.3);
     vu.uHot.value.copy(live.accent.color).lerp(this.white, 0.65).multiplyScalar(1.4);
-    (this.stars.material as THREE.PointsMaterial).opacity = sky * 0.8;
-    this.stars.visible = sky > 0.01;
   }
 
   private wipeLeft(): number {
@@ -1148,7 +1141,7 @@ export class Hyperspace {
   readonly bowTable = new Array<number>(TWIST_SAMPLES).fill(0);
   /** where the strip's centre line is across at each entry: the road's own middle there, smoothed over about 50 m either way */
   readonly axisTable = new Array<number>(TWIST_SAMPLES).fill(0);
-  /** the far scenery (the vortex and the stars), turned against the camera's roll in the twist */
+  /** the far scenery (the vortex), turned against the camera's roll in the twist */
   readonly far = new THREE.Group();
 
   /**
