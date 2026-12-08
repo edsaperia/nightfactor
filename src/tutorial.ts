@@ -165,8 +165,6 @@ export class Tutorial {
         this.crashed = false;
         return this.crashStage(state);
       case 'luck':
-        // The crash card's numbers go: the last card starts the run again from 2.
-        this.dropCrash(state);
         this.reset = false;
         this.luckStage(state, events);
         return;
@@ -177,6 +175,7 @@ export class Tutorial {
   private takeNavs(state: SimState, events: SimEvent[]): void {
     for (const dir of this.navs) {
       if (dir < 0) {
+        if (this.view === this.at) this.clearAhead(state);
         if (this.view > 0) this.view--;
       } else if (this.view < this.at) this.view++;
       else if (this.canGo && this._stage === 'luck') {
@@ -184,6 +183,7 @@ export class Tutorial {
         this.finish(true);
         return;
       } else if (this.canGo) {
+        this.clearAhead(state);
         this.view++;
         this.go(STAGES[this.view], state, events);
         this.canGo = false;
@@ -231,9 +231,11 @@ export class Tutorial {
     if ((this._stage as TutorialStage) === 'done') return true; // the last card swiped on
     // Done but not yet swiped on: the smash card keeps sending rows and the crash card keeps sending bigger
     // numbers for as long as it is up (Ed, 2026-12-08), so there is more to try while reading it.
-    if (state.alive && this.done && this._stage === 'smash') this.sendRow(state);
-    if (state.alive && this.done && this._stage === 'crash') this.sendCrashes(state);
-    if (state.alive && !this.done) {
+    // Only while the card itself is shown: an earlier card being read again sends nothing (Ed, 2026-12-08).
+    const here = this.view === this.at;
+    if (here && state.alive && this.done && this._stage === 'smash') this.sendRow(state);
+    if (here && state.alive && this.done && this._stage === 'crash') this.sendCrashes(state);
+    if (state.alive && !this.done && (here || (this._stage !== 'smash' && this._stage !== 'crash'))) {
       switch (this._stage) {
         case 'goal':
           if (state.score >= 6) this.tick();
@@ -332,6 +334,19 @@ export class Tutorial {
         this.wall.push(state.obstacles[state.obstacles.length - 1].id);
       }
     }
+  }
+
+  /**
+   * Leaving the smash or crash card (on, or back to an earlier one): what it sent that is still ahead is
+   * taken off the road, so nothing is left to block the way while another card is read (Ed, 2026-12-08).
+   * Coming back to it, it sends afresh.
+   */
+  private clearAhead(state: SimState): void {
+    if (this._stage === 'smash') {
+      state.obstacles = state.obstacles.filter((o) => !this.wall.includes(o.id) || o.d <= state.dist);
+      this.wall = [];
+      this.wallD = -1;
+    } else if (this._stage === 'crash') this.dropCrash(state);
   }
 
   /** The formation's lanes (where each bike is heading), lead bike first. */

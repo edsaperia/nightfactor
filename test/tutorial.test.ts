@@ -276,16 +276,19 @@ describe('tutorial (Ed’s script, 2026-12-08)', () => {
     expect(second.d - s.dist).toBeGreaterThan(80);
   });
 
-  it('swipes back to earlier cards and forward again up to the furthest, changing nothing on the road', () => {
+  it('swipes back to earlier cards and forward again up to the furthest; the smash row goes while it is not shown (Ed)', () => {
     const { s, tut, hud, walkTo, ride, goTo } = setup();
     walkTo('smash');
-    const road = s.obstacles.map((o) => o.id).join();
+    const ahead = () => s.obstacles.filter((o) => o.d > s.dist).length;
+    expect(ahead()).toBe(s.roadRight - s.roadLeft + 1);
     for (let i = 0; i < 3; i++) tut.nav(-1);
     ride(0.05);
     expect(tut.viewing).toBe('steer');
-    expect(tut.stage).toBe('smash'); // the furthest card's task still counts
+    expect(tut.stage).toBe('smash'); // still the furthest card
     expect(hud.view).toMatchObject({ html: CARDS.steer, index: 1, reached: 4, done: true, back: true, forward: true });
-    expect(s.obstacles.map((o) => o.id).join()).toBe(road);
+    expect(ahead()).toBe(0); // the row ahead is taken away while another card is read
+    ride(8);
+    expect(ahead()).toBe(0); // and none is sent
     tut.nav(-1);
     tut.nav(-1); // nothing before the first
     ride(0.05);
@@ -294,20 +297,39 @@ describe('tutorial (Ed’s script, 2026-12-08)', () => {
     for (let i = 0; i < 4; i++) tut.nav(1);
     ride(0.05);
     expect(tut.viewing).toBe('smash');
+    expect(ahead()).toBe(s.roadRight - s.roadLeft + 1); // back on it: a fresh row
     tut.nav(1); // the smash is not done: no further
     ride(0.05);
     expect(tut.viewing).toBe('smash');
-    expect(tut.stage).toBe('smash');
     expect(hud.view).toMatchObject({ index: 4, done: false, forward: false });
-    // The task counts while an old card is shown: leaving the lone prime takes the row away even then.
+    // Off the lone prime while reading back: back on the smash card it steers to 19 and sends nothing.
     tut.nav(-1);
     goTo(20);
     expect(tut.viewing).toBe('thirty');
-    expect(hud.shown).toBe(CARDS.thirty);
-    expect(s.obstacles.length).toBe(0);
+    expect(ahead()).toBe(0);
     tut.nav(1);
     ride(0.05);
     expect(hud.shown).toContain('Go back to <b>19</b>');
+    expect(ahead()).toBe(0);
+  });
+
+  it('takes the crash card’s numbers away when it is left, back or on, and sends again on return (Ed)', () => {
+    const { s, tut, walkTo, ride, until } = setup();
+    walkTo('crash');
+    const bigger = () => s.obstacles.filter((o) => o.level > s.score && o.d > s.dist).length;
+    expect(bigger()).toBe(s.factors.length);
+    tut.nav(-1);
+    ride(0.05);
+    expect(bigger()).toBe(0);
+    ride(5);
+    expect(bigger()).toBe(0);
+    tut.nav(1);
+    ride(0.05);
+    expect(bigger()).toBe(s.factors.length);
+    until(() => tut.ready, () => [], 20);
+    tut.nav(1);
+    until(() => tut.stage === 'luck', () => [], 0.2);
+    expect(bigger()).toBe(0);
   });
 
   it('ticks the furthest card while an earlier one is shown, and lights the > on the way back to it', () => {
