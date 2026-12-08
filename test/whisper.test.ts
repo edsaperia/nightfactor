@@ -68,6 +68,12 @@ describe('the whisper', () => {
     expect(entries.some((e) => /R d of y equal to the sum/.test(e.text ?? ''))).toBe(true);
   });
 
+  it('has a sound file for every line, and none left over', () => {
+    // Vite lists the files without loading them.
+    const files = Object.keys(import.meta.glob('../public/whisper/*.m4a')).map((f) => f.split('/').pop()!.replace('.m4a', ''));
+    expect(files.sort()).toEqual(lineIds(entries).sort());
+  });
+
   it('carries the credit the licence asks for', () => {
     expect((doc as { credit: string }).credit).toBe('Text: Olga Holtz, The Riemann Hypothesis for humans, arXiv:2612.03144, CC BY 4.0');
   });

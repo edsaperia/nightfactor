@@ -10,7 +10,7 @@ The test voice (Ed, question 510: an open-source voice for testing, a real recor
 Then each line is made a whisper:
   1. spoken slowly, measured and low (Ed, 2026-12-08: "slow and measured, sultry"): Kokoro's speed 0.78, slowed
      10% more by the whisper itself (no pitch, so no chipmunk), its formants lowered 6% for a deeper, closer voice;
-     "..." in a line is a pause; names said as SAY gives them (Riemann is "REE-mun", Ed), then
+     "..." in a line is a pause; words the TTS gets wrong said as SAY gives them (Riemann is already "REE-mun"), then
   2. whispered by resynthesis: a short-time spectrum every 5 ms; its smooth envelope (cepstrally liftered, so the
      harmonics of the voiced pitch are gone, only the formants are left) shapes fresh white noise; overlap-add.
      A whisper has no voiced pitch at all, only breath through the shapes of the mouth, and so has this.
@@ -29,6 +29,7 @@ https://huggingface.co/hexgrad/Kokoro-82M. Requirements: pip install kokoro-onnx
 A real recording needs none of this: put its file at public/whisper/<id>.m4a (docs/DEVELOPING.md).
 """
 import argparse
+import re
 import json
 import os
 import subprocess
@@ -43,15 +44,21 @@ ROOT = os.path.dirname(HERE)
 SR = 24000
 
 
-# How the TTS should say words it gets wrong: Riemann is "REE-mun", the stress on the first syllable (Ed, 2026-12-08).
-SAY = {
-    'Riemann': 'Reemun',
-}
+# How the TTS should say words its front end gets wrong (checked word by word with the tokenizer's phonemes,
+# Kokoro's en-gb). Riemann needs nothing: it already says "REE-mun", /ɹˈiːmən/, stressed on the first syllable,
+# as Ed asked (2026-12-08); a respelling such as "Reemun" moved the stress to the end.
+SAY = [
+    (re.compile(r"\bxi\b"), 'zai'),          # otherwise read as the Roman numeral eleven
+    (re.compile(r"\bn-th\b"), 'enth'),       # otherwise "en tee aitch"
+    (re.compile(r"Alpöge"), 'Alpurgay'),      # AL-puh-gay, not "alperj"
+    # the variable a ("ay"), not the article ("uh"): before punctuation or maths words, or after "phi"
+    (re.compile(r"\ba\b(?=\s*(?:[,.;]|up to|minus|equal|over|to the|B\b|n of|h\b|k\b|onto|for the fibre|which|and h|times))|(?<=phi )a\b"), 'eh'),
+]
 
 
 def say(text: str) -> str:
-    for word, sound in SAY.items():
-        text = text.replace(word, sound)
+    for pattern, sound in SAY:
+        text = pattern.sub(sound, text)
     return text
 
 

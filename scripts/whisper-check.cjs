@@ -5,7 +5,7 @@
  *   - the sound button mutes it (no line plays while muted),
  *   - pausing stops it (the context is suspended, so no line starts while paused),
  *   - the pause screen's switch turns it off and on, and is saved,
- *   - it never plays on the title card,
+ *   - it never plays on the title card or in the tutorial,
  *   - the place in the reading is saved and carried on after a reload.
  *
  *   node scripts/whisper-check.cjs [--dist DIR] [--fixture FILE.m4a]
@@ -96,11 +96,22 @@ const fetched = [];
       check('nothing fetched on the title card (never on the loading path)', fetched.length === 0, fetched.join(','));
       await context.close();
     }
+    // 1b. The tutorial: nothing until it is over (Ed, 2026-12-08).
+    {
+      fetched.length = 0;
+      const { context, page } = await open(browser, base, 'tutorial&whisper=now', { 'battlebike.whisperAt': '0' });
+      await sleep(8000);
+      const s = await status(page);
+      const stage = await page.evaluate(() => window.battlebike.tutorial);
+      check('no line in the tutorial', stage !== null && !!s && !s.active && s.played.length === 0 && fetched.length === 0, `tutorial stage ${stage}, played ${s && s.played.length}, fetched ${fetched.length}`);
+      await context.close();
+    }
     // 2. In play: in order, with gaps; mute; pause; the switch.
     {
       fetched.length = 0;
       const { context, page } = await open(browser, base, 'notitle&seed=3&whisper=now', { 'battlebike.whisperAt': '0', 'battlebike.whisper': '1', 'battlebike.muted': '0' });
-      const starts = await watch(page, 22000, 'play');
+      // Long enough for three real lines (up to about 10 s each) and their gaps.
+      const starts = await watch(page, 40000, 'play');
       const ids = starts.map((s) => s.id);
       check('lines play in order from the first', ids.length >= 3 && ids.every((id, i) => id === `l${String(i + 1).padStart(3, '0')}`), ids.join(' '));
       const gaps = starts.slice(1).map((s, i) => s.t - starts[i].t);
@@ -139,11 +150,13 @@ const fetched = [];
       check('switched on again: the reading carries on', back.length > 0 && Number(back[0].id.slice(1)) >= lastHeard, back.map((b) => b.id).join(' '));
       // A dramatic moment cues the next line: with the latest put 25 to 30 s off, a cue brings it in a few seconds.
       await page.evaluate(() => window.battlebike.whisper.gaps(3, 30));
-      for (let i = 0; i < 200 && (await status(page)).playing; i++) await sleep(100);
+      // The new window applies from the next line's end: wait for a line to start, then to finish.
+      for (let i = 0; i < 300 && !(await status(page)).playing; i++) await sleep(100);
+      for (let i = 0; i < 400 && (await status(page)).playing; i++) await sleep(100);
       await sleep(3500);
       const waiting = await status(page);
       await page.evaluate(() => window.battlebike.whisper.cue('test', 0.5));
-      const cued = await watch(page, 6000, 'cued');
+      const cued = await watch(page, 8000, 'cued');
       check('a dramatic moment cues the next line', waiting.nextIn > 15 && cued.length === 1 && (await status(page)).cue === 'test',
         `${waiting.nextIn && waiting.nextIn.toFixed(1)} s to go before the cue; ${cued.map((c) => `${c.id} at ${c.t.toFixed(1)} s`).join(' ')}`);
       await page.evaluate(() => window.battlebike.whisper.gaps(3, 6));
