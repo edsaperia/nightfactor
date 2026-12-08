@@ -39,6 +39,10 @@ describe('the High Score dot matrix', () => {
       expect(b - last === 0 || b - last === 1).toBe(true);
       last = b;
     }
+    // compacted: the hot bands (yellow up) take most of the rows
+    let hot = 0;
+    for (let y = bottom; y >= 0; y--) if (bandOf(y, bottom, FIRE_BANDS.length) >= 3) hot++;
+    expect(hot / (bottom + 1)).toBeGreaterThan(0.6);
     const rgb = (i: number) => bandColour(i).split(', ').map(Number);
     // blue at the bottom (blue the strongest channel), red at the top (red the strongest)
     expect(rgb(0)[2]).toBeGreaterThan(rgb(0)[0]);

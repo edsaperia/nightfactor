@@ -114,6 +114,9 @@ export function throwBlocks(cols: number, rows: number, rand: () => number): Blo
 /** the least heat a flame dot is drawn at */
 export const FLAME_MIN = 0.1;
 
+/** how the bands are compacted: below 1 thins the low (cool) bands and widens the high (hot) ones */
+export const BAND_CURVE = 0.55;
+
 /**
  * Which band (0 at the bottom, `n - 1` at the top) dot row `y` is in, for a fire whose digits' bottom row
  * is `bottom` and which reaches up to row `top` (the flames' tip in that column, so the boundaries jiggle
@@ -121,8 +124,10 @@ export const FLAME_MIN = 0.1;
  */
 export function bandOf(y: number, bottom: number, n: number, top = 0): number {
   if (bottom <= top) return n - 1;
-  const t = (bottom - y) / (bottom - top + 1);
-  return Math.max(0, Math.min(n - 1, Math.floor(t * n)));
+  const t = Math.max(0, (bottom - y) / (bottom - top + 1));
+  // Compacted toward the bottom (Ed, 2026-12-08: "Compact the gradient so more of the fire is hot colours"):
+  // the cool bands are thin, the hot ones wide.
+  return Math.max(0, Math.min(n - 1, Math.floor(Math.pow(t, BAND_CURVE) * n)));
 }
 
 const hex = (c: string): number[] => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
