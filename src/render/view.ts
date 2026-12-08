@@ -355,6 +355,8 @@ const JUMP_TICK = 0.45;
  * across from the wreck's line into its lane.
  */
 const LEAP_FROM = 9;
+/** the furthest back a leap takes off to be out of sight (metres) */
+const UNSEEN_MAX = 160;
 const LEAP_HEIGHT = 2.6;
 const LEAP_WHEELIE = 0.55;
 /**
@@ -365,6 +367,8 @@ const LEAP_WHEELIE = 0.55;
  * shared with the sound: src/approach.ts.)
  */
 const APPROACH_ACCEL = 12;
+/** whether the ride-up before a leap is drawn (no: the take-off is never seen, Ed 2026-12-08) */
+const RIDE_UP_SHOWN: boolean = false;
 const WHEELIE_RISE = 0.5;
 /** how far behind its middle a bike pivots up onto its back wheel, metres */
 const WHEELIE_PIVOT = 0.75;
@@ -694,6 +698,16 @@ export class View {
   private crashTime = -1;
   /** a new 2 has ridden in after a wipeout: its slot, when made, leaps over the wreck */
   private leapPending = false;
+  /**
+   * No bikes on the road (the title card, until Play or Tutorial; Ed, 2026-12-08): the formation is drawn as
+   * empty. Drawing only; the rules' bikes ride on. Set it false and the first bike leaps in, as after a wipeout.
+   */
+  bikesHidden = false;
+  private wasHidden = false;
+  /** the first bike's leap onto the road as play begins: when it lands (sparks, a jolt, onEntry('land')) */
+  private entryLeap = false;
+  /** the first bike leaps onto the road as play begins ('off') and lands ('land'), for the sound */
+  onEntry: ((phase: 'off' | 'land') => void) | null = null;
   /** the lead bike's dip as it lands a jump (metres, negative), which the camera follows a little */
   private landDip = 0;
   /** over an open drawbridge's gap last frame (the bikes leap it: drawbridge.ts) */
@@ -877,6 +891,7 @@ export class View {
     this.roadCentre = (state.corridorLeft + state.corridorRight) / 2;
     this.crashTime = -1;
     this.leapPending = false;
+    this.entryLeap = false;
     this.wipeShot = false;
     this.swingBackT = -1;
     this.sideAimSet = false;
@@ -1386,7 +1401,9 @@ export class View {
    * then the formation's own new 2 takes over from exactly there.
    */
   private rideIncoming(state: SimState, alpha: number, dist: number, dt: number): void {
-    if (state.alive || !this.wipeShot || state.respawnIn > APPROACH_TIME) {
+    // The ride-up before the leap is no longer drawn (Ed, 2026-12-08): the take-off is never seen, the new 2
+    // comes into the picture already in the air (unseenFrom). Kept off rather than taken out, for its sound's timing.
+    if (RIDE_UP_SHOWN === false || state.alive || !this.wipeShot || state.respawnIn > APPROACH_TIME) {
       this.dropIncoming();
       return;
     }
@@ -1412,6 +1429,28 @@ export class View {
     const b = inc.bike;
     for (let w = 0; w < 2; w++) b.wheels[w].rotation.z -= ((v + state.speed) * dt) / b.wheelRadii[w];
   }
+
+  /**
+   * How far behind (metres, at least `from`) a leap must take off for the camera not to see the take-off:
+   * the first distance back, in steps of 4 m up to UNSEEN_MAX, where the bike's place on the road is outside
+   * the camera's view (as last placed).
+   */
+  private unseenFrom(slot: Slot, x: number, from: number): number {
+    const parent = slot.root.parent ?? this.scene;
+    parent.updateMatrixWorld();
+    this.camera.updateMatrixWorld();
+    this.unseenMat.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
+    this.unseenFrustum.setFromProjectionMatrix(this.unseenMat);
+    for (let z = from; z < UNSEEN_MAX; z += 4) {
+      this.unseenSphere.center.set(x, 0.8, z).applyMatrix4(parent.matrixWorld);
+      this.unseenSphere.radius = 1.6;
+      if (!this.unseenFrustum.intersectsSphere(this.unseenSphere)) return z;
+    }
+    return UNSEEN_MAX;
+  }
+  private unseenMat = new THREE.Matrix4();
+  private unseenFrustum = new THREE.Frustum();
+  private unseenSphere = new THREE.Sphere();
 
   private dropIncoming(): void {
     if (!this.incoming) return;
@@ -1440,7 +1479,8 @@ export class View {
     else if (state.alive && lead) {
       fx = lead.x;
       const lz = lead.root.position.z;
-      fz = (lead.leapT ?? -1) >= 0 && wreck ? (lz + wz) / 2 : lz;
+      // (The leap now takes off out of sight, far back: the aim does not follow it there, or it would be seen.)
+      fz = (lead.leapT ?? -1) >= 0 && wreck ? (Math.min(lz, wz + LEAP_FROM) + wz) / 2 : lz;
     }
     const goal = this.sideTarget.set(fx, SIDE_LOOK_Y + this.lift(dist - fz), fz);
     if (!this.sideAimSet) {
@@ -1829,6 +1869,20 @@ export class View {
    * - a destroyed bike wipes out.
    */
   private syncFormation(state: SimState, leadX: number): boolean {
+    // On the title card no bikes are drawn; when they come back, the first leaps in (below).
+    if (this.wasHidden && !this.bikesHidden) {
+      this.leapPending = true;
+      this.entryLeap = true;
+      this.onEntry?.('off');
+    }
+    this.wasHidden = this.bikesHidden;
+    if (this.bikesHidden) {
+      const had = this.slots.length > 0;
+      for (const slot of this.slots) this.releaseSlot(slot);
+      this.slots = [];
+      this.formationKey = 'hidden';
+      return had;
+    }
     const key = state.factors.map((f) => `${f.p}^${f.e}${f.jumpedFrom ? `j${f.jumpedFrom}` : ''}`).join('.') + (state.facing > 0 ? '>' : '<');
     /** the machine a bike rides: a jumped bike keeps the one it had before the jump */
     const machine = (f: { p: number; jumpedFrom?: number }) => f.jumpedFrom ?? f.p;
@@ -1904,7 +1958,9 @@ export class View {
         slot.pop = 1;
         slot.leapT = 0;
         slot.leapX = wreck ? wreck.x : targets[i];
-        slot.leapFrom = Math.max(LEAP_FROM, (wreck ? state.dist - wreck.d : 0) + LEAP_FROM);
+        // It takes off out of sight (Ed, 2026-12-08): never closer than its usual start, and further back until
+        // the camera cannot see the take-off, so it comes into the picture already in the air.
+        slot.leapFrom = this.unseenFrom(slot, slot.leapX, Math.max(LEAP_FROM, (wreck ? state.dist - wreck.d : 0) + LEAP_FROM));
       }
       next[i] = slot;
     });
@@ -2825,8 +2881,17 @@ export class View {
       if ((slot.leapT ?? -1) >= 0) {
         slot.leapT! += dt;
         const u = slot.leapT! / Math.max(0.1, this.t.leapTime);
-        if (u >= 1) slot.leapT = -1;
-        else {
+        if (u >= 1) {
+          slot.leapT = -1;
+          if (this.entryLeap) {
+            // Play has begun: the first bike is down (as the 'landed' event does after a wipeout).
+            this.entryLeap = false;
+            this.shake = Math.max(this.shake, 0.7);
+            this.fovKick = Math.max(this.fovKick, 3);
+            this.bursts.debris(slot.x, 0.15, state.dist, SPARK, 24, state.speed * 0.5, 0.06);
+            this.onEntry?.('land');
+          }
+        } else {
           leapBack = (slot.leapFrom ?? LEAP_FROM) * (1 - u) * (1 - u);
           air += LEAP_HEIGHT * 4 * u * (1 - u);
           const across = 1 - THREE.MathUtils.smoothstep(u, 0.35, 0.95);
