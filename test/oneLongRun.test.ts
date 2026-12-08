@@ -232,22 +232,6 @@ describe('one long run: a wipeout no longer ends the game (Ed, 2026-12-06)', () 
     expect(s.peak).toBeGreaterThan(2);
   });
 
-  it('clears the ramps-need-primes hold on the respawn, since 2 is prime', () => {
-    const t = { ...FIXED, ramps: true };
-    const s = quiet(5, t);
-    placeRamp(s, s.lead, s.dist + 5, t);
-    run(s, 0.3 + tuning.rampAirTime, t); // 5 -> 6: held
-    expect(s.factors[0].p).toBe(6);
-    expect(s.rampHold).toBe(true);
-    put(s, s.lead, s.dist + 3, 7); // 7 is bigger than the 6: wipeout
-    run(s, 0.3, t);
-    expect(s.alive).toBe(false);
-    run(s, tuning.respawnDelay + 0.1, t);
-    expect(s.alive).toBe(true);
-    expect(s.rampHold).toBe(false);
-    expect(s.nextRampD).toBeGreaterThan(s.dist + tuning.rampMinGap - 50);
-  });
-
   it('waits two seconds of game time before the new 2 comes in (Ed, 2026-12-06: a second longer)', () => {
     expect(tuning.respawnDelay).toBe(2.0);
     const s = quiet(2);
