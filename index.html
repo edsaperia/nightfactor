@@ -146,7 +146,6 @@
        * The pause screen's controls (Ed, 2026-12-08, after #216: "Have another go at this, you can rename and rearrange
        * buttons"). One button system in the palette's accent, in three weights: Resume filled (the primary), the actions
        * and switches outlined, the footer's links plain text. One centre line; margins of 16 px inside the safe areas.
-       * Mock-ups: ?pauselayout=a|b|c.
        */
       #paused { --a: var(--accent-rgb, 0, 220, 255); }
       /* The pause screen has its own Resume and Sound: the corner buttons step aside while it is up. */
@@ -189,82 +188,19 @@
       #paused .foot a { color: inherit; text-decoration: none; cursor: pointer; }
       #paused .foot a:hover, #paused .foot a:focus-visible, #paused .foot button:hover, #paused .foot button:focus-visible,
       #paused .foot button.done { color: rgb(var(--a)); outline: none; }
-      #paused .foot .credit { max-width: 100%; margin: 0 auto !important; }
-      #paused .foot .credit .l { display: block; }
-      #hud:not(.posed) #paused .foot .credit { display: none; }
 
-      /* A: one column. Resume across the top, then the actions and the switches two by two, all one width;
-         the credit behind Credits. Wider than tall: the four in one row under Resume. */
-      #paused[data-layout='a'] .menu { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: min(304px, 100%); margin-top: 16px; }
-      #paused[data-layout='a'] .menu .row { display: contents; }
-      #paused[data-layout='a'] .menu .resume { grid-column: 1 / -1; }
-      #paused[data-layout='a'] .menu button { width: 100%; }
-      #paused[data-layout='a'] .foot { margin-top: 16px; }
-      #paused[data-layout='a'] .foot .credit { display: none; }
+      /* One column (Ed, 2026-12-08, question 528, layout A): Resume across the top, then the actions and the switches
+         two by two, all one width, on a 304 px grid; the credit behind Credits. Wider than tall: the four in one row
+         under Resume. */
+      #paused .menu { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: min(304px, 100%); margin-top: 16px; }
+      #paused .menu .row { display: contents; }
+      #paused .menu .resume { grid-column: 1 / -1; }
+      #paused .menu button { width: 100%; }
+      #paused .foot { margin-top: 16px; }
       @media (min-aspect-ratio: 1/1) {
-        #paused[data-layout='a'] .menu { grid-template-columns: repeat(4, 1fr); width: min(640px, 100%); }
-        #paused[data-layout='a'] .menu .resume { grid-column: 2 / 4; }
-        #paused[data-layout='a'] .menu .row button { grid-row: 2; }
-      }
-
-      /* B: a dock. Round buttons with their names under them: Resume large and filled in the middle, the four
-         small ones in a row; the credit behind Credits. */
-      #paused[data-layout='b'] .menu { display: grid; grid-template-columns: repeat(4, 82px); justify-content: center; align-items: start; row-gap: 14px; margin-top: 12px; }
-      #paused[data-layout='b'] .menu .row { display: contents; }
-      #paused[data-layout='b'] .menu .resume { grid-column: 1 / -1; justify-self: center; }
-      #paused[data-layout='b'] .menu button {
-        flex-direction: column; height: auto; padding: 0; gap: 7px; background: none; border: none; box-shadow: none; border-radius: 0;
-        font-size: 9px; letter-spacing: 0.12em; color: rgba(207, 234, 255, 0.85); text-shadow: 0 0 8px #000, 0 0 3px #000;
-      }
-      #paused[data-layout='b'] .menu .ic {
-        box-sizing: content-box; width: 16px; height: 16px; padding: 13px; border-radius: 50%; color: rgb(var(--a));
-        background: rgba(10, 6, 20, 0.62); border: 1px solid rgba(var(--a), 0.6); box-shadow: 0 0 8px rgba(var(--a), 0.18);
-      }
-      #paused[data-layout='b'] .menu .ic.note { width: 16px; height: 16px; line-height: 16px; font-size: 18px; text-align: center; display: block; }
-      #paused[data-layout='b'] .menu .resume .ic { width: 22px; height: 24px; padding: 19px 18px 19px 22px; background: rgba(var(--a), 0.92); color: #0a0614; box-shadow: 0 0 18px rgba(var(--a), 0.45); }
-      #paused[data-layout='b'] .menu .resume { color: #fff; font-size: 10.5px; }
-      #paused[data-layout='b'] .menu button:hover .ic, #paused[data-layout='b'] .menu button:focus-visible .ic { box-shadow: 0 0 14px rgba(var(--a), 0.5); }
-      #paused[data-layout='b'] .menu .toggle .state { display: none; }
-      #paused[data-layout='b'] .menu .toggle .ic { position: relative; }
-      #paused[data-layout='b'] .menu .toggle.off .ic { border-style: dashed; color: rgba(207, 234, 255, 0.6); }
-      #paused[data-layout='b'] .menu .toggle.off .name::after { content: ' off'; }
-      #paused[data-layout='b'] .foot { margin-top: 14px; }
-      #paused[data-layout='b'] .foot .credit { display: none; }
-      @media (max-height: 460px) {
-        #paused[data-layout='b'] .menu { grid-template-columns: repeat(5, 82px); align-items: end; }
-        #paused[data-layout='b'] .menu .resume { grid-column: auto; grid-row: 1; order: 0; }
-      }
-
-      /* C: three tiers. Resume, then Tutorial and QR code, outlined, one width; then the switches as quiet text;
-         the credit itself in a small balanced block, the copyright and debug under it. */
-      #paused[data-layout='c'] .menu { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-top: 16px; width: min(304px, 100%); }
-      #paused[data-layout='c'] .menu .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 100%; }
-      #paused[data-layout='c'] .menu .resume { width: 100%; }
-      #paused[data-layout='c'] .menu .row button { width: 100%; }
-      #paused[data-layout='c'] .menu .row.toggles { display: flex; justify-content: center; gap: 24px; margin-top: 2px; }
-      #paused[data-layout='c'] .menu .toggles button {
-        width: auto; height: 28px; padding: 0 4px; background: none; border: none; box-shadow: none; font-size: 10px;
-        color: rgba(207, 234, 255, 0.8); text-shadow: 0 0 8px #000, 0 0 3px #000;
-      }
-      #paused[data-layout='c'] .menu .toggles .ic { display: none; }
-      #paused[data-layout='c'] .menu .toggles .state { color: rgb(var(--a)); }
-      #paused[data-layout='c'] .foot { margin-top: 12px; }
-      #paused[data-layout='c'] .foot .credits, #paused[data-layout='c'] .foot .sep:first-of-type { display: none; }
-      @media (min-aspect-ratio: 1/1) {
-        #paused[data-layout='c'] .menu { width: min(540px, 100%); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-        #paused[data-layout='c'] .menu .row { display: contents; }
-        #paused[data-layout='c'] .menu .resume { grid-column: 2; grid-row: 1; }
-        #paused[data-layout='c'] .menu .learn { grid-column: 1; grid-row: 1; }
-        #paused[data-layout='c'] .menu .qr { grid-column: 3; grid-row: 1; }
-        #paused[data-layout='c'] .menu .toggles button { grid-row: 2; justify-self: center; }
-        #paused[data-layout='c'] .menu .whisper { grid-column: 1 / 3; justify-self: end !important; margin-right: 12px; }
-        #paused[data-layout='c'] .menu .sound { grid-column: 2 / 4; justify-self: start !important; margin-left: 12px; }
-      }
-
-      /* C on a low screen: no room for the credit's three lines, so it goes behind Credits as in A and B. */
-      @media (max-height: 460px) {
-        #paused[data-layout='c'] .foot .credit { display: none; }
-        #paused[data-layout='c'] .foot .credits, #paused[data-layout='c'] .foot .sep:first-of-type { display: inline; }
+        #paused .menu { grid-template-columns: repeat(4, 1fr); width: min(640px, 100%); }
+        #paused .menu .resume { grid-column: 2 / 4; }
+        #paused .menu .row button { grid-row: 2; }
       }
       /* Low screens: the logo a size smaller, the gaps a step smaller. */
       @media (max-height: 460px) {
@@ -301,6 +237,8 @@
       #paused .qrcard canvas { display: block; width: min(333px, 70vw, 52vh); height: min(333px, 70vw, 52vh); border-radius: 10px; margin: 0 auto; }
       #hud #paused .qrcard p.addr { margin: 12px 0 0; font-size: 15px; letter-spacing: 0.18em; text-indent: 0.18em; text-transform: lowercase; color: #fff; text-shadow: 0 0 10px #01cdfe, 0 0 3px #000; }
       #hud #paused .creditcard p { margin: 0; font-size: 12px; line-height: 1.9; letter-spacing: 0.06em; text-indent: 0; text-transform: none; color: #e8f6ff; }
+      #hud #paused .creditcard p.credit { font-size: 11px; }
+      #paused .creditcard p.credit span { display: block; text-wrap: balance; }
       #hud #paused .creditcard p.copyright { margin-top: 12px; font-size: 11px; letter-spacing: 0.22em; text-transform: uppercase; color: rgba(207, 234, 255, 0.75); }
       #paused .creditcard a { color: inherit; }
       #paused .qrcard .plain[aria-pressed='true'] { color: #fff; border-color: #fff; }
@@ -870,7 +808,6 @@
           </div>
         </div>
         <div class="foot">
-          <p class="credit" lang="ja"><span class="l">ささやきの原文：オルガ・ホルツ「<i lang="en">The Riemann Hypothesis for humans</i>」</span><span class="l">（人間のためのリーマン予想）arXiv:2612.03144・CC&nbsp;BY&nbsp;4.0</span><span class="l">仮の声：Kokoro（Apache-2.0）</span></p>
           <p class="links"><button class="credits" type="button">Credits</button><span class="sep" aria-hidden="true">&middot;</span><span class="copyright">&copy; <a href="https://edsaperia.com" target="_blank" rel="noopener">Edward Saperia</a></span><span class="sep" aria-hidden="true">&middot;</span><button class="copydebug" type="button" aria-label="Copy the debug text" data-label="debug">debug</button></p>
         </div>
         <div class="confirm" role="alertdialog" aria-modal="true" aria-labelledby="confirm-q">
@@ -888,7 +825,7 @@
         </div>
         <div class="creditcard" role="dialog" aria-modal="true" aria-label="Credits">
           <div class="box">
-            <p class="credit" lang="ja">ささやきの原文：オルガ・ホルツ「<i lang="en">The Riemann Hypothesis for humans</i>」（人間のためのリーマン予想）<br>arXiv:2612.03144・CC&nbsp;BY&nbsp;4.0<br>仮の声：Kokoro（Apache-2.0）</p>
+            <p class="credit" lang="ja"><span>ささやきの原文：オルガ・ホルツ</span><span>「<i lang="en">The Riemann Hypothesis for humans</i>」</span><span>（人間のためのリーマン予想）</span><span>arXiv:2612.03144・CC&nbsp;BY&nbsp;4.0</span><span>仮の声：Kokoro（Apache-2.0）</span></p>
             <p class="copyright">&copy; <a href="https://edsaperia.com" target="_blank" rel="noopener">Edward Saperia</a></p>
             <div class="choices"><button class="close" type="button">close</button></div>
           </div>

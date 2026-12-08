@@ -21,8 +21,6 @@ export interface BeatSource {
 
 /** ?peakfx=on forces the flames on, off keeps them off; log records the beat against the flames' level (window.nightfactorPeakFx). */
 const peakFxParam = new URLSearchParams(window.location.search).get('peakfx');
-/** ?pauselayout=a|b|c: the pause screen's three mock-up layouts (2026-12-08). */
-const pauseLayoutParam = new URLSearchParams(window.location.search).get('pauselayout');
 
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -91,7 +89,6 @@ export class Hud {
     this.pausedCard.querySelector('.card p')!.textContent = touch ? 'Tap to resume' : 'Space or Esc to resume';
     // Resume is a button of its own now: the hint says only that the game is paused (and the keys, on a keyboard).
     this.pausedCard.querySelector('.hint')!.textContent = touch ? 'Paused' : 'Paused \u00b7 Space or Esc to resume';
-    this.pausedCard.dataset.layout = /^[abc]$/.test(pauseLayoutParam ?? '') ? pauseLayoutParam! : 'a';
     this.mute.classList.toggle('off', muted);
     this.mute.addEventListener('pointerdown', (e) => e.stopPropagation());
     this.mute.addEventListener('click', () => {
@@ -192,8 +189,8 @@ export class Hud {
   }
 
   /**
-   * The pause screen's whisper switch (src/audio/whisper.ts): a pill like the debug button, reading
-   * "whisper on" or "whisper off". Its tap neither resumes nor reaches the game.
+   * The pause screen's Voice switch (the whisper, src/audio/whisper.ts): reads "Voice on" or "Voice off", its lamp lit
+   * when on. Its tap neither resumes nor reaches the game.
    */
   whisperSwitch(on: boolean, onChange: (on: boolean) => void): void {
     const button = this.pausedCard.querySelector<HTMLButtonElement>('.whisper');
