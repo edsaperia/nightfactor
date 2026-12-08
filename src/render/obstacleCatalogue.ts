@@ -60,6 +60,11 @@ export interface Variant {
    * a big machine drawn as a colossus is 1.6 times its own class's height, 8% taller a decade.
    */
   colossus?: { base: number; grow: number };
+  /**
+   * How tall it is drawn at most against its box's height (1.15 if not given): for clearance.ts, so gantries and
+   * footbridges stand aside without building the model (the war mechs stand 1.7 and 2.1 times their box).
+   */
+  tallness?: number;
   /** one of the tank family (tanks.ts; Ed, 2026-12-08): shown together on the garage's tanks page */
   tank?: boolean;
   /** a build's name, for the garage */
@@ -126,23 +131,23 @@ export const MACHINES: Variant[] = [
   machine('hover-tank', 'hover tank', 'war', 1, 1, hoverTank),
   machine('spider-tank', 'spider tank', 'war', 1, 1, spiderTank),
   machine('walker', 'two-legged walker', 'war', 1, 1, walker),
-  machine('missile-carrier', 'missile carrier', 'war', 1, 1, missileCarrier),
+  { ...machine('missile-carrier', 'missile carrier', 'war', 1, 1, missileCarrier), tallness: 1.35 },
   machine('super-tank', 'super-heavy tank', 'war', 2, 1, superTank),
-  machine('artillery', 'self-propelled artillery', 'war', 2, 1, artillery),
+  { ...machine('artillery', 'self-propelled artillery', 'war', 2, 1, artillery), tallness: 2.1 },
   // Titans, 149 to 199: one lane, two, or three.
   // In one lane (Ed, 2026-12-08: "above the ground, mechs etc don't have to be constrained to their lane"): full size,
   // its feet one ahead of the other in its lane, its torso and arms reaching out over the lanes beside it.
-  machine('war-mech', 'war mech', 'titan', 1, 1, (k, box, b, rng) => warMech(k, box.H * 1.7, b, rng, 0, 0, true)),
-  machine('war-mech-striding', 'war mech striding over two lanes', 'titan', 2, 1, (k, box, b, rng) => warMech(k, box.H * 2.1, b, rng, Math.max(0, COLUMN / 2 - (box.H * 2.1) / 12), COLUMN / 2)),
+  { ...machine('war-mech', 'war mech', 'titan', 1, 1, (k, box, b, rng) => warMech(k, box.H * 1.7, b, rng, 0, 0, true)), tallness: 1.75 },
+  { ...machine('war-mech-striding', 'war mech striding over two lanes', 'titan', 2, 1, (k, box, b, rng) => warMech(k, box.H * 2.1, b, rng, Math.max(0, COLUMN / 2 - (box.H * 2.1) / 12), COLUMN / 2)), tallness: 2.15 },
   machine('felled-titan-2', 'felled titan', 'titan', 2, 1, (k, box, b, rng) => felledTitan(k, box, 2, b, rng)),
   machine('landship', 'landship', 'titan', 3, 1, landship),
-  machine('crawler-transporter', 'crawler transporter', 'titan', 3, 1, crawlerTransporter),
+  { ...machine('crawler-transporter', 'crawler transporter', 'titan', 3, 1, crawlerTransporter), tallness: 1.2 },
   machine('mobile-factory', 'mobile factory', 'titan', 3, 1, mobileFactory),
   machine('felled-titan-3', 'felled titan across three lanes', 'titan', 3, 1, (k, box, b, rng) => felledTitan(k, box, 3, b, rng)),
   // Titan arches (tuning.titanArches): three lanes, the middle a lit passage, open in the rules.
-  { ...machine('gatehouse-crawler', 'gatehouse crawler (arch)', 'titan', 3, 1, gatehouseCrawler), arch: true },
+  { ...machine('gatehouse-crawler', 'gatehouse crawler (arch)', 'titan', 3, 1, gatehouseCrawler), arch: true, tallness: 1.4 },
   { ...machine('bridge-layer', 'bridge-layer (arch)', 'titan', 3, 1, bridgeLayer), arch: true },
-  { ...machine('straddle-crane', 'straddle crane (arch)', 'titan', 3, 1, straddleCrane), arch: true },
+  { ...machine('straddle-crane', 'straddle crane (arch)', 'titan', 3, 1, straddleCrane), arch: true, tallness: 1.35 },
   // The huge band's own colossi (tuning.hugeVehicles; Ed, 2026-12-08, question 491), taller decade by decade.
   { ...machine('launch-crawler', 'launch crawler', 'colossus', 1, 2.5, launchCrawler), colossus: { base: 9, grow: 0.22 } },
   { ...machine('drill-rig', 'drill rig crawler', 'colossus', 1, 2.5, drillRig), colossus: { base: 9, grow: 0.22 } },
@@ -986,7 +991,7 @@ export const CATALOGUE: Variant[] = [
   },
   // Huge: two-lane.
   {
-    id: 'scaffold', name: 'collapsed scaffolding', classes: ['huge', 'industry'], lanes: 2, weight: 1, builds: 1,
+    id: 'scaffold', name: 'collapsed scaffolding', classes: ['huge', 'industry'], lanes: 2, weight: 1, builds: 1, tallness: 1.55,
     build(k) {
       collapsedScaffold(k, -1.1, COLUMN + 1.1, 6.0, 6.0);
       return { top: 6.0, debris: C.steel, lightPower: 40 };
