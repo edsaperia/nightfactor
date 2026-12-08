@@ -1,7 +1,7 @@
 {
- "commit": "625a0ee",
+ "commit": "f6d9379",
  "chromium": "158.0.8127.88",
- "made": "2026-12-08T16:21:05.578Z",
+ "made": "2026-12-08T17:10:02.225Z",
  "checks": [
   {
    "name": "city-phone",
