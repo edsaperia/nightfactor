@@ -26,6 +26,10 @@ import { Whisper, whisperSaved, type WhisperStatus } from './whisper';
 export class GameAudio {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
+  /** the music's own level, between it and the master (the ending fades it out) */
+  private musicBus: GainNode | null = null;
+  /** the ending's riser (setEnding): a rising chord over swelling air, made when the ending starts */
+  private riser: { gain: GainNode; oscs: OscillatorNode[]; noise: AudioBufferSourceNode; filter: BiquadFilterNode } | null = null;
   private music: Music | null = null;
   private sfx: Sfx | null = null;
   /** the whisper (src/audio/whisper.ts): made with the sound, told what the game is doing every frame */
@@ -113,7 +117,9 @@ export class GameAudio {
         this.master = this.ctx.createGain();
         this.master.gain.value = this.muted ? 0 : 1;
         this.master.connect(this.ctx.destination);
-        this.music = new Music(this.ctx, this.master);
+        this.musicBus = this.ctx.createGain();
+        this.musicBus.connect(this.master);
+        this.music = new Music(this.ctx, this.musicBus);
         this.whisper = new Whisper(this.ctx, this.master);
         this.applyWhisper();
         this.music.tempoFollowsSpeed = this.musicOptions.tempoFollowsSpeed;
@@ -324,9 +330,66 @@ export class GameAudio {
     } else this.sfx.land(1);
   }
 
-  /** A fresh run from the debug panel (players only ever ride one long run). */
+  /** A fresh run from the debug panel (players only ever ride one long run), or after the ending. */
   restart(): void {
     this.music?.setMuffled(false);
+    this.setEnding(1, 0);
+  }
+
+  /**
+   * The ending (src/ending.ts), each frame while it runs: `music` the music's level (1 to 0), `riser` the riser's (0 to
+   * 1): a chord of the vortex's light, rising an octave as the screen brightens to white, over swelling air, cut off at
+   * full white. setEnding(1, 0) puts the music back and silences the riser.
+   */
+  setEnding(music: number, riser: number): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.musicBus || !this.master) return;
+    const now = ctx.currentTime;
+    // (back up gently after the ending, over a few seconds; down promptly)
+    const level = Math.max(0, Math.min(1, music));
+    this.musicBus.gain.setTargetAtTime(level, now, level > this.musicBus.gain.value + 0.01 ? 1.2 : 0.08);
+    if (riser > 0 && !this.riser) {
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 300;
+      filter.Q.value = 2;
+      filter.connect(gain);
+      gain.connect(this.master);
+      // A major chord with an added ninth, sawtooths a little detuned, low at first.
+      const oscs = [1, 1.25, 1.5, 2, 2.25, 3].map((r, i) => {
+        const o = ctx.createOscillator();
+        o.type = i % 2 ? 'sawtooth' : 'triangle';
+        o.frequency.value = 110 * r;
+        o.detune.value = (i - 2.5) * 4;
+        o.connect(filter);
+        o.start();
+        return o;
+      });
+      const buffer = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+      const noise = ctx.createBufferSource();
+      noise.buffer = buffer;
+      noise.loop = true;
+      noise.connect(filter);
+      noise.start();
+      this.riser = { gain, oscs, noise, filter };
+    }
+    const r = this.riser;
+    if (!r) return;
+    const k = Math.max(0, Math.min(1, riser));
+    // Up an octave and open, louder as it climbs; cut quickly when it ends.
+    r.oscs.forEach((o, i) => o.frequency.setTargetAtTime(110 * [1, 1.25, 1.5, 2, 2.25, 3][i] * Math.pow(2, k), now, 0.05));
+    r.filter.frequency.setTargetAtTime(300 + 7000 * k * k, now, 0.05);
+    r.gain.gain.setTargetAtTime(this.muted ? 0 : 0.1 * k * k, now, k > 0 ? 0.05 : 0.02);
+    if (k <= 0) {
+      this.riser = null;
+      const stopAt = now + 0.3;
+      for (const o of r.oscs) o.stop(stopAt);
+      r.noise.stop(stopAt);
+    }
   }
 
   /** the new 2's engine is already winding up (from its approach to its landing) */

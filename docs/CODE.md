@@ -106,6 +106,9 @@ src/audio/     Sound, driven by the same events.
 src/hud.ts     The score (the peak), banners, the best score (saved in the browser, shown nowhere), the pause screen's logo, score, debug button and whisper switch; sizes, places and glows the dial.
 src/scoreDots.ts  The High Score drawn as a dot matrix on a small canvas, its "HI SCORE" label in a 5-dot font, and the digits burning at your peak (fire bands; a block glitch in hyperspace). The flame simulation, the bands, the glitch and the label font are pure and tested.
 src/dial.ts    The dial: ticks counting the number you are on, and the number in segment digits; the pop, roll and sweep on each change.
+src/ending.ts  The ending (Ed, 2026-12-08): its clock (the world's fade, the vortex's glow, the white wash, the music and riser, the
+               hand-over to the PROVED loading screen), its words (RIEMANN HYPOTHESIS: PROVED!, QED) and the browser's record of its
+               proofs (localStorage nightfactor.proved). Pure, tested in test/ending.test.ts; main.ts runs it on the rules' 'proved'.
 src/main.ts    Wires it together.
 src/musicLab.ts, music.html  The music lab: a fader for the number, the tempo curves to drag, the switch, the styles,
                a level for each part (drums, bass, chords and pads, lead, riser and hits), the bass's tone, and a settings export, on the game's own engine. Not part of the site: `npm run build:lab` makes

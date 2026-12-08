@@ -505,7 +505,7 @@ const PTS_VERT = /* glsl */ `
 #define TUNNEL_CURVE ${TUNNEL_CURVE.toFixed(2)}
 attribute float aP;
 attribute vec2 aDir;
-uniform float uCount, uTurn, uFlow, uLen, uNear, uFar, uR0, uR1, uWidthPx;
+uniform float uCount, uTurn, uFlow, uLen, uNear, uFar, uR0, uR1, uWidthPx, uOpen;
 uniform vec2 uViewport;
 varying float vB;
 varying vec2 vUv;
@@ -557,7 +557,9 @@ void main() {
   // used to have faded out (by 0.96); now they carry on whole until they are past the edges and beside the camera, and
   // brighten towards the edges, the faint middle kept so the poles ahead stand out.
   vEdge = smoothstep(0.55, 1.15, rs);
-  vA = smoothstep(0.0, 0.06, u) * (1.0 - smoothstep(0.988, 0.999, u)) * floorK * mix(0.03, 1.0, smoothstep(0.04, 0.5, u)) * clearMiddle * clearRoad * (1.0 + 1.6 * vEdge);
+  // (the ending, uOpen 1: no strip left to keep clear, so the floor, the middle and the lower half fill in)
+  float open = uOpen;
+  vA = smoothstep(0.0, 0.06, u) * (1.0 - smoothstep(0.988, 0.999, u)) * mix(floorK, 1.0, open) * mix(0.03, 1.0, smoothstep(0.04, 0.5, u)) * mix(clearMiddle * clearRoad, 1.0, open) * (1.0 + 1.6 * vEdge);
   // (a streak too faint to see is not drawn at all: moved off the screen, so none of its pixels are shaded; all four corners
   // share the head's fade, so a streak goes whole. Many in the faint middle and over the strip go this way, which keeps
   // the vortex cheap now it is drawn before the strip, where the strip cannot hide them from the GPU)
@@ -747,6 +749,23 @@ export class Hyperspace {
   private readonly vortex: THREE.Mesh;
   private readonly vortexMat: THREE.ShaderMaterial;
   private vortexGlow = 0.75;
+  /** the ending (src/ending.ts): the vortex's glow, times its usual, as it brightens to white, and its streaks' width, times their usual */
+  endGlow = 1;
+  endWiden = 1;
+  /**
+   * The ending: the vortex drawn over everything (after the view's veil over the rest of the scene, which writes no
+   * depth), so it alone is left as the ribbon, poles, rings and riders fade out. Off: as usual, before the strip.
+   */
+  /** the ending: how far the vortex fills in where it is kept thin for the strip (the floor, the middle, the lower half), 0 to 1 */
+  set endOpen(k: number) {
+    this.vortexMat.uniforms.uOpen.value = k;
+  }
+
+  endOnTop(on: boolean): void {
+    this.vortex.renderOrder = on ? 1001 : 0.5;
+    if (this.vortexMat.depthTest === !on) return;
+    this.vortexMat.depthTest = !on;
+  }
   private readonly pinRoll = new THREE.Quaternion();
   private readonly poleFade: THREE.InstancedBufferAttribute;
   /** each pole's foot colour: the ribbon's heat colour where it stands */
@@ -853,7 +872,7 @@ export class Hyperspace {
       uniforms: {
         uTurn: { value: 0 }, uCount: { value: 1500 }, uFlow: { value: 0 }, uLen: { value: 0.02 }, uNear: { value: TUNNEL_NEAR },
         uFar: { value: TUNNEL_FAR }, uR0: { value: 30 }, uR1: { value: 70 }, uWidthPx: { value: 2.5 }, uViewport: { value: new THREE.Vector2(1280, 720) },
-        uOpacity: { value: 0 }, uA: c(), uHot: c(),
+        uOpacity: { value: 0 }, uA: c(), uHot: c(), uOpen: { value: 0 },
       },
     });
     keepUntwisted(this.vortexMat);
@@ -1115,10 +1134,16 @@ export class Hyperspace {
     const vu = this.vortexMat.uniforms;
     // (as bright overall however many primes it draws: twice as many at the top speeds would otherwise double the glare
     // at its centre, where the road heads, and swallow the poles coming)
-    vu.uOpacity.value = 0.55 * sky * this.vortexGlow * Math.min(1, Math.sqrt(60000 / Math.max(60000, vu.uCount.value)));
+    vu.uOpacity.value = 0.55 * sky * this.vortexGlow * this.endGlow * Math.min(1, Math.sqrt(60000 / Math.max(60000, vu.uCount.value)));
     // a bright colour from the palette: its accent (the jump ramps' colour), warming to near-white at the brightest dots
     vu.uA.value.copy(live.accent.color).multiplyScalar(1.3);
     vu.uHot.value.copy(live.accent.color).lerp(this.white, 0.65).multiplyScalar(1.4);
+    // The ending: the dots themselves whiten as they brighten, so their light adds up to white (not to the accent's hue).
+    if (this.endGlow > 1) {
+      const k = Math.min(1, (this.endGlow - 1) / 4);
+      vu.uA.value.lerp(this.white, k);
+      vu.uHot.value.lerp(this.white, k);
+    }
   }
 
   private wipeLeft(): number {
@@ -1427,7 +1452,8 @@ export class Hyperspace {
     const u = this.vortexMat.uniforms;
     u.uViewport.value.set(width, height);
     // about 2.5 pixels wide on a 720-line screen, as wide for its size on any other
-    u.uWidthPx.value = 2.5 * Math.max(0.75, height / 720);
+    // (the ending: the streaks widen as they brighten, until they overlap and fill the screen with their light)
+    u.uWidthPx.value = 2.5 * Math.max(0.75, height / 720) * this.endWiden;
     this.pinRoll.setFromAxisAngle(this.zAxis, -roll);
     this.vortex.quaternion.copy(camera.quaternion).multiply(this.pinRoll);
     if (this.vortex.parent) this.vortex.parent.worldToLocal(this.vortex.position);

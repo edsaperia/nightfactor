@@ -382,6 +382,21 @@
         100% { opacity: 0.85; transform: scale(1); }
       }
       #loader.city .word { opacity: 0; transition-duration: 0.6s; }
+      /* RIEMANN HYPOTHESIS: PROVED! (the ending, src/ending.ts) in LOADING's place: the same face, spacing and pulse,
+         narrowed to fit a phone's width on one line. */
+      #loader .word.proved { font-size: min(12px, calc((100vw - 32px) / 32)); white-space: nowrap; }
+      /* Through the ending, the PROVED loading screen and the title card the high score reads QED, over everything: the
+         HUD (fixed, so a layer of its own) is lifted over the white and the loading screen, all of it but the score faded
+         out (#hud.ending) until the loading screen has gone; the title card waits unseen under nf-loading, its buttons
+         untouchable. */
+      #hud.qed { z-index: 11; }
+      #hud.titled.qed #score { opacity: 1; }
+      html.nf-loading #title button { pointer-events: none; }
+      /* The ending's fade: the HUD goes (all but the high score, which reads QED); the white wash over the game. */
+      #hud.ending #dial, #hud.ending #mute, #hud.ending #pause, #hud.ending #banner, #hud.ending #lesson, #hud.ending #flash {
+        opacity: 0 !important; transition: opacity 1.5s ease-in !important; pointer-events: none !important;
+      }
+      #whiteout { position: fixed; inset: 0; z-index: 9; background: #fff; opacity: 0; pointer-events: none; display: none; }
     </style>
   </head>
   <body>
@@ -443,7 +458,10 @@
         // keeps moving while the game's start-up holds the page; otherwise here. Talks by messages:
         // in, {size}, {ready, quick}, {city} (the game is drawing smoothly behind: hand over), {stop};
         // out, {zero} as the head passes through the origin, {city} as the city starts to show, {title} when the curve is nearly gone, {end}.
-        function core(cv, send) {
+        // opts (the ending, src/ending.ts): intro, seconds over which the screen starts fully white and the white shrinks
+        // to the dot the curve starts from; minShow, the least the curve draws (after the intro) before the city fades in.
+        function core(cv, send, opts) {
+          opts = opts || {};
           var g = cv.getContext('2d');
           var raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : function (f) { return setTimeout(function () { f(performance.now()); }, 16); };
           var DT = 0.02; // the curve is sampled every 0.02 in t
@@ -477,11 +495,11 @@
           var SPEED = len[zeros[0]] / 3.2, TAIL = len[zeros[0]] * 2.5;
           // Once the game is drawing smoothly behind, the city fades in, but never before the curve has drawn
           // for this long (so a fast load still sees most of the first loop).
-          var MIN_SHOW = 1.8;
+          var MIN_SHOW = opts.minShow || 1.8, INTRO = opts.intro || 0;
           // Ink and vermilion, the first game's palette: its prime scale, cool to warm, from the oldest
           // stretch of the curve to its head.
           var INK = ['#2c3aa8', '#6640b3', '#9345b6', '#b0439d', '#c94285', '#dd426d', '#e4555d', '#ea654d', '#f07537', '#f6923d', '#f7b358', '#f6d474'];
-          var t0 = performance.now(), last = t0, s = 0, hi = 0, lo = 0, zi = 0, quick = false, cityAsked = 0, cityAt = 0, said = {}, stopped = false;
+          var t0 = performance.now() + INTRO * 1000, last = t0, s = 0, hi = 0, lo = 0, zi = 0, quick = false, cityAsked = 0, cityAt = 0, said = {}, stopped = false;
           var W = 1, H = 1, dpr = 1, sc = 1, ox = 0, oy = 0;
           // The part of the plane in view: at least this, widened (or narrowed) smoothly to take in the visible
           // tail and the next three seconds of curve, always centred across the screen on the origin.
@@ -528,8 +546,23 @@
             g.globalAlpha = 1;
           }
           function say(what) { if (!said[what]) { said[what] = true; var m = {}; m[what] = true; send(m); } }
+          // The ending's intro: the night with a white disc over it, the whole screen at first, shrinking (eased) to the
+          // curve's head dot at the origin, where the curve then starts.
+          function intro(now) {
+            var k = 1 - Math.max(0, (t0 - now) / 1000) / INTRO, e = k * k * (3 - 2 * k);
+            fit();
+            g.setTransform(dpr, 0, 0, dpr, 0, 0);
+            g.globalAlpha = 1; g.fillStyle = '#07040d'; g.fillRect(0, 0, W, H); vignette();
+            var cx = X(0), cy = Y(0), far = Math.hypot(Math.max(cx, W - cx), Math.max(cy, H - cy)) + 2;
+            var r = 3 + (far - 3) * Math.pow(1 - e, 1.6);
+            var hc = INK[INK.length - 1];
+            // a glow round it as it nears the dot, which becomes the head's own
+            dot(cx, cy, r * 3, mix(hc, '#ffffff', 0.5), 0.18 * e);
+            dot(cx, cy, r, mix(mix(hc, '#ffffff', 0.5), '#ffffff', 1 - e), 1);
+          }
           function draw(now) {
             if (stopped) return;
+            if (now < t0) { intro(now); raf(draw); return; }
             var dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
             last = Math.max(last, now);
             s += dt * SPEED;
@@ -628,7 +661,8 @@
         try {
           if (!window.Worker || !cv.transferControlToOffscreen || typeof OffscreenCanvas === 'undefined' || !OffscreenCanvas.prototype.getContext) throw 0;
           var src = zetaHalf + ';' + hardyZ + ';var HANDOVER=' + JSON.stringify(HANDOVER) + ';' + handoverAt + ';' + core +
-            ';var h;onmessage=function(e){if(e.data.canvas)h=core(e.data.canvas,function(m){postMessage(m)});h(e.data)}';
+            ';var h,cvs;onmessage=function(e){if(e.data.canvas)cvs=e.data.canvas;if(e.data.again&&h)h({stop:true});' +
+            'if(e.data.canvas||e.data.again)h=core(cvs,function(m){postMessage(m)},e.data.again);h(e.data)}';
           var worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
           var off = cv.transferControlToOffscreen();
           worker.postMessage({ canvas: off }, [off]);
@@ -638,6 +672,7 @@
           // No worker canvas here (or it failed): draw on the page itself.
           if (!cv.getContext || !cv.getContext('2d')) { root.style.display = 'none'; html.classList.remove('nf-loading'); gone = true; return; }
           post = core(cv, hear);
+          post.again = function (opts) { post({ stop: true }); var p = core(cv, hear, opts); p.again = post.again; post = p; };
         }
         function layout() { post({ size: [window.innerWidth, window.innerHeight, Math.min(window.devicePixelRatio || 1, 2)] }); }
         layout();
@@ -648,6 +683,29 @@
           /** The game is drawing smoothly behind: fade the city in, then the curve out. */
           city: function () { post({ city: true }); },
           showing: function () { return !gone; },
+          /**
+           * The ending (src/ending.ts): the loading screen again, from fully white (the white shrinking to the dot over
+           * opts.intro seconds), saying `word` where it says LOADING, drawing at least opts.minShow seconds before the city
+           * fades in; then the hand-over as at the first load (ready and city as before).
+           */
+          again: function (text, opts) {
+            gone = false; ended = false; quick = false;
+            word.textContent = text;
+            word.classList.add('proved');
+            // (at once, fully there: no fade in from the last hand-over's)
+            root.style.transition = 'none';
+            root.classList.remove('city', 'gone', 'quick');
+            root.classList.add('font');
+            root.style.display = '';
+            void root.offsetWidth;
+            root.style.transition = '';
+            html.classList.remove('nf-titling');
+            html.classList.add('nf-loading');
+            var size = [window.innerWidth, window.innerHeight, Math.min(window.devicePixelRatio || 1, 2)];
+            if (post.again) post.again(opts);
+            else post({ again: opts, size: size });
+            layout();
+          },
           probe: function () { post({ probe: true }); },
         };
         // If the game fails to start, step aside so its problem report can be read.
@@ -699,6 +757,7 @@
         </div>
       </div>
     </div>
+    <div id="whiteout"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

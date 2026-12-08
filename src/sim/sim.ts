@@ -434,6 +434,13 @@ export interface SimState {
    */
   crossings: Crossing[];
   crossingSeen: number[];
+  /**
+   * The ending (Ed, 2026-12-08): the number has reached the ceiling, MAX_SCORE (or, with tuning.provedOn 'pushed', has
+   * pushed against it), and the Riemann hypothesis is proved. From that step on the run is over: no input is taken and
+   * nothing more happens to the bikes (no hit, no jump, no squeeze); they ride on while the ending plays, and the game
+   * starts a fresh run after it (src/ending.ts, src/main.ts).
+   */
+  proved: boolean;
 }
 
 /** A stretch of the critical strip. */
@@ -554,7 +561,12 @@ export type SimEvent =
   /** after a wipeout, a new lone 2 rides in, in this lane, and leaps over the wreck (in the air, out of reach) */
   | { type: 'respawn'; lane: number }
   /** the new 2 has landed: the run goes on */
-  | { type: 'landed' };
+  | { type: 'landed' }
+  /**
+   * The ending (Ed, 2026-12-08): the number has reached the ceiling, MAX_SCORE = 2^53 - 1 (`how` 'reached'), or, with
+   * tuning.provedOn 'pushed', a rise has been refused at it (`how` 'pushed'). Sent once; the run is over from here.
+   */
+  | { type: 'proved'; score: number; how: 'reached' | 'pushed' };
 
 export function createState(seed: number, t: Tuning = defaultTuning): SimState {
   const mid = Math.floor((t.laneCount - 1) / 2);
@@ -618,6 +630,7 @@ export function createState(seed: number, t: Tuning = defaultTuning): SimState {
     hyperspace: [],
     crossings: [],
     crossingSeen: [],
+    proved: false,
   };
   s.speed = targetSpeed(score, t);
   fitToRoad(s);
@@ -676,14 +689,16 @@ export function step(
   s.prevLeadX = s.leadX;
   s.time += STEP;
 
+  // After the ending's trigger the run is over: the bikes ride on as they were, and nothing more happens to them.
+  const live = s.alive && !s.proved;
   if (s.alive) {
     s.cooldown = Math.max(0, s.cooldown - STEP);
-    for (const intent of intents) {
+    for (const intent of live ? intents : []) {
       if (intent.type === 'lane') moveLane(s, intent, events);
       else if (s.cooldown > 0) s.queued = intent;
       else shiftScore(s, intent, t, events);
     }
-    if (s.queued && s.cooldown <= 0) {
+    if (s.queued && s.cooldown <= 0 && live) {
       const queued = s.queued;
       s.queued = null;
       shiftScore(s, queued, t, events);
@@ -716,14 +731,14 @@ export function step(
   if (here.left !== s.roadLeft || here.right !== s.roadRight) {
     s.roadLeft = here.left;
     s.roadRight = here.right;
-    if (s.alive) squeeze(s, t, events);
+    if (live) squeeze(s, t, events);
   }
 
   planCrossings(s, t);
   placeRamps(s, t);
   spawnRows(s, t);
   moveRiders(s, t);
-  if (s.alive) collide(s, t, events);
+  if (live) collide(s, t, events);
   passWalls(s);
   if (t.hyperspace) planHyperspace(s, t);
 
@@ -825,6 +840,7 @@ function shiftScore(s: SimState, intent: ShiftIntent, t: Tuning, events: SimEven
   // The ceiling: past 2^53 - 1 JavaScript can no longer hold every whole number exactly.
   if (target > MAX_SCORE) {
     events.push({ type: 'blocked', reason: 'ceiling' });
+    if (t.provedOn === 'pushed') prove(s, events, 'pushed');
     return;
   }
   const factors = factorise(target);
@@ -848,6 +864,15 @@ function shiftScore(s: SimState, intent: ShiftIntent, t: Tuning, events: SimEven
   });
   s.cooldown = t.transformTime;
   events.push({ type: 'transform', from, to: target });
+  if (s.score === MAX_SCORE) prove(s, events, 'reached');
+}
+
+/** The ending's trigger: sent once, and the run is over from this step (SimState.proved). */
+function prove(s: SimState, events: SimEvent[], how: 'reached' | 'pushed'): void {
+  if (s.proved) return;
+  s.proved = true;
+  s.queued = null;
+  events.push({ type: 'proved', score: s.score, how });
 }
 
 /**
@@ -999,7 +1024,7 @@ function takeFork(s: SimState, t: Tuning, events: SimEvent[]): void {
   events.push({ type: 'fork', side: b.other.side > 0 ? -1 : 1 });
   s.roadLeft = b.road.left;
   s.roadRight = b.road.right;
-  if (s.alive) squeeze(s, t, events, true);
+  if (s.alive && !s.proved) squeeze(s, t, events, true);
 }
 
 /** Put the score (and the best so far) back to the starting number, as at the end of the tutorial. */
@@ -1874,26 +1899,36 @@ function jumpRamps(s: SimState, t: Tuning, events: SimEvent[]): void {
       events.push({ type: 'land', index });
     }
   });
+  // (After the ending's trigger a bike in the air still lands, but nothing more is jumped.)
+  if (s.proved) return;
   for (const ramp of s.ramps) {
     if (ramp.passed || ramp.d > s.dist) continue;
     ramp.passed = true;
     if (ramp.d < s.prevDist) continue;
     const lanes = bikeLanes(s);
     const jumped: { index: number; from: number; to: number; riders: number }[] = [];
+    let pushed = false;
     s.factors.forEach((b, index) => {
       if (Math.abs(lanes[index] - ramp.lane) >= 0.5 || b.air) return;
       // At the ceiling: a bike whose +1 would take the score past MAX_SCORE rides over the ramp.
-      if (formationScore(s.factors) / Math.pow(b.p, b.e) * Math.pow(b.p + 1, b.e) > MAX_SCORE) return;
+      if (formationScore(s.factors) / Math.pow(b.p, b.e) * Math.pow(b.p + 1, b.e) > MAX_SCORE) {
+        pushed = true;
+        return;
+      }
       jumped.push({ index, from: b.p, to: b.p + 1, riders: b.e });
       b.jumpedFrom ??= b.p;
       b.p += 1;
       // A ring row gives the +1 with no flight: the bike stays on the ribbon.
       if (!ramp.ring) b.air = t.rampAirTime;
     });
-    if (!jumped.length) continue;
-    s.score = formationScore(s.factors);
-    s.peak = Math.max(s.peak, s.score);
-    events.push({ type: 'jump', ramp, bikes: jumped, score: s.score });
+    if (jumped.length) {
+      s.score = formationScore(s.factors);
+      s.peak = Math.max(s.peak, s.score);
+      events.push({ type: 'jump', ramp, bikes: jumped, score: s.score });
+      if (s.score === MAX_SCORE) prove(s, events, 'reached');
+    }
+    if (pushed && t.provedOn === 'pushed') prove(s, events, 'pushed');
+    if (s.proved) return;
   }
 }
 
