@@ -261,6 +261,26 @@ describe('tutorial (Ed’s script, 2026-12-08)', () => {
     expect(s.score).toBe(2);
   });
 
+  it('leaves the crash card’s numbers where they were placed, whatever the player does (Ed, 2026-12-08)', () => {
+    const { s, tut, walkTo, tick, until, ride } = setup();
+    walkTo('crash');
+    const sent = s.obstacles.filter((o) => o.level > s.score);
+    const placed = sent.map((o) => ({ id: o.id, lane: o.lane, target: o.targetLane, d: o.d, level: o.level }));
+    expect(sent[0].d - s.dist).toBeGreaterThan(80);
+    // Steer away while they are far off, and change the number (more bikes, more lanes): they stay put.
+    const away = s.lead > s.roadLeft ? -1 : 1;
+    tick([{ type: 'lane', dir: away }]);
+    ride(0.5);
+    expect(s.lead).not.toBe(placed[0].lane);
+    tick([UP]);
+    ride(0.3);
+    expect(s.factors.length).toBe(2); // 19 to 20 = 2² × 5: two lanes now
+    until(() => sent[0].d - s.dist < 40, () => [], 10);
+    expect(tut.stage).toBe('crash');
+    const now = s.obstacles.filter((o) => placed.some((p) => p.id === o.id));
+    expect(now.map((o) => ({ id: o.id, lane: o.lane, target: o.targetLane, d: o.d, level: o.level }))).toEqual(placed);
+  });
+
   it('sends another when the player dodges', () => {
     const { s, tut, walkTo, until, tick, away } = setup();
     walkTo('crash');

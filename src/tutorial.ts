@@ -57,8 +57,6 @@ export function holdRoad(state: SimState, t: Tuning): void {
 
 /** How far ahead the tutorial places things: about five seconds at the starting speed. */
 const AHEAD = 150;
-/** What the tutorial sends follows the formation's lanes until it is this close, metres. */
-const FOLLOW = 30;
 
 /** Touch screens swipe; keyboards press the arrow keys (Ed, 2026-12-06). In words: Zen Dots has no arrows, and a fallback font's are tiny. */
 const TOUCH = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
@@ -390,22 +388,16 @@ export class Tutorial {
     this.sendCrashes(state);
   }
 
-  /** Numbers bigger than the rider's in the formation's lanes: another set once these are hit or dodged, followed while far off. */
+  /**
+   * Numbers bigger than the rider's in the formation's lanes: another set once these are hit or dodged. Each set is
+   * put in the formation's lanes when placed and never moves afterwards (Ed, 2026-12-08).
+   */
   private sendCrashes(state: SimState): void {
     const sent = state.obstacles.filter((o) => this.crashIds.includes(o.id));
     if (!this.crashIds.length || !sent.length || sent.every((o) => o.passed)) {
       // None yet, or dodged: another.
       this.dropCrash(state);
       this.sendCrash(state);
-      return;
-    }
-    if (sent[0].d - state.dist > FOLLOW) {
-      // While still far off, keep them in the formation's lanes and bigger than the rider's number.
-      const lanes = this.lanes(state);
-      if (lanes.length !== sent.length || sent[0].level <= state.score) {
-        this.dropCrash(state);
-        this.sendCrash(state);
-      } else sent.forEach((o, i) => (o.lane = o.targetLane = lanes[i]));
     }
   }
 }
