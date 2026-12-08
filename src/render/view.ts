@@ -837,6 +837,8 @@ export class View {
     this.sky.mesh.name = 'sky';
     this.times.mesh.name = 'times signs';
     this.equals.mesh.name = 'equals sign';
+    // Half a lane left of the far-left lane is the roadside barrier: the "=" is drawn over it, never hidden.
+    (this.equals.mesh.material as THREE.Material).depthTest = false;
     this.resize();
     window.addEventListener('resize', () => this.resize());
   }
