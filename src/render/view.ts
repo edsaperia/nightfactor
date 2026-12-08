@@ -54,6 +54,7 @@ import { packPlace, rigBack, SIZE_CAMERA_BACK, SIZE_CAMERA_FROM, SIZE_CAMERA_UP 
 import { CALM, calmBody, calmLoose, calmStep, clearDanger, sweepLimits } from './calmLane';
 import { laneDanger, ORGANIC, PEEL, peelBias, peelCap, peelEagerness, peelGap, planPeel } from './peel';
 import { LaneBody, LEAN_CAP, MASS, MASS_LANE, RiderBody, type Sweep, sweepStep } from './laneMass';
+import { keepApart, looseOffset, looseWander } from './packLoose';
 import { riderLean, riderSwingLanes, type RiderTraits, riderTraits, spreadPacks, varietyAmount, varietyReflex } from './riderVariety';
 import { perf, perfEnd, perfNote, perfSlow, perfStart } from '../perf';
 import { describeLevel, ladderFor, QualityLadder, startLevel } from './qualityLadder';
@@ -270,6 +271,13 @@ export const look = {
    * to the shared tight line near anything about to be judged. 0 is exactly as before (`?individual=0`).
    */
   riderVariety: 1,
+  /**
+   * Loose packs (src/render/packLoose.ts; Ed, 2026-12-08: "Columns of riders line up too neatly"), drawing only:
+   * 1 gives each rider of a pack, from its identity, its own place off the grid (about ±18 cm across, row gaps
+   * ±30%, a pair's two not exactly abreast) and a slow wander of its own on top, never overlapping and keeping
+   * to about the pack's room. 0 is exactly the grid as before (`?loose=0`).
+   */
+  packLoose: 1,
   /**
    * Jumps (src/render/jumpMotion.ts; Ed, 2026-12-06), drawing only: the rules' air time and landing are
    * unchanged. jumpHeight 1 is the bigger arc (about 3 m above the lane at the top, more hang, a harder
@@ -555,6 +563,8 @@ interface Rider {
 const REST: RiderPose = { lean: 0, sway: 0, twist: 0, head: 0, tilt: 0, nod: 0, fist: 0, pipe: 0 };
 /** the pose handed to a bike, with the rider's lag added (reused, so nothing is allocated per frame) */
 const LAGGED: RiderPose = { ...REST };
+/** scratch for a rider's loose offset (src/render/packLoose.ts) */
+const LOOSE_OFF = { x: 0, z: 0 };
 const SPARK = new THREE.Color(2.2, 1.5, 0.6);
 
 /**
@@ -830,6 +840,11 @@ export class View {
   private sweepQuick = { v: 0, accel: 0, brake: 0, gap: SWEEP_GAP };
   private calmB = { pull: 1, stretch: 1, overshoot: 1, flick: 1, leanOmega: MASS.lean.omega, leanZeta: MASS.lean.zeta };
   /** scratch for the organic peel's plan, reused every lane change */
+  /** scratch for a pack's drawn places, and those of its riders still in it (loose packs, src/render/packLoose.ts) */
+  private packX = new Float64Array(64);
+  private packZ = new Float64Array(64);
+  private liveX = new Float64Array(64);
+  private liveZ = new Float64Array(64);
   private peelPlan = { riders: [] as Rider[], x: new Float64Array(64), z: new Float64Array(64), id: new Float64Array(64), start: new Float64Array(64), lane: new Float64Array(64), at: new Float64Array(64) };
   /** scratch for one rider's traits (src/render/riderVariety.ts) */
   private traits: RiderTraits = { swing: 1, omega: 1, lean: 1, drop: 1 };
@@ -2341,24 +2356,66 @@ export class View {
         this.retire(r);
       }
     }
-    for (const r of slot.pack) {
+    // Where each rider is drawn, before the convoy and its own lane-change move: its place (loose, below), how far
+    // it has still to ride up or has dropped back, and its jockeying. Worked out for the whole pack first, so
+    // loose packs can be kept apart (src/render/packLoose.ts).
+    const loosen = look.packLoose;
+    const m = slot.pack.length;
+    if (this.packX.length < m) {
+      this.packX = new Float64Array(m * 2);
+      this.packZ = new Float64Array(m * 2);
+      this.liveX = new Float64Array(m * 2);
+      this.liveZ = new Float64Array(m * 2);
+    }
+    let live = 0;
+    for (let i = 0; i < m; i++) {
+      const r = slot.pack[i];
       let back = 0;
       if (r.leave < 0) {
         // Close up or spread out as the pack changes size.
         const at = packPlace(k++, n, r.bike.spec.scale);
+        // Loose packs (Ed, 2026-12-08: "Columns of riders line up too neatly"): each rider a little off its place, its own way.
+        const off = loosen > 0 ? looseOffset(r.head, at.x, r.bike.spec.scale, loosen, LOOSE_OFF) : null;
+        const ax = at.x + (off ? off.x : 0);
+        const az = at.z + (off ? off.z : 0);
         const ease = Math.min(1, dt * 12);
-        r.ox += (at.x - r.ox) * ease;
-        r.oz += (at.z - r.oz) * ease;
+        r.ox += (ax - r.ox) * ease;
+        r.oz += (az - r.oz) * ease;
         r.pop = Math.min(1, r.pop + dt / ARRIVE_TIME);
         back = (1 - r.pop) * (1 - r.pop) * ARRIVE_FROM;
-        depth = Math.max(depth, at.z);
+        depth = Math.max(depth, az);
       } else back = r.leave * r.leave * ARRIVE_FROM;
       // In a pack nobody holds a perfect line: each rider drifts about its place, jockeying a little.
       const loose = n > 1 || r.leave >= 0 ? 1 : 0;
       const t = this.time;
+      let z = r.oz + back + loose * (0.3 * Math.sin(r.phase * 13) + 0.32 * Math.sin(t * 0.6 + r.phase * 2.1) + 0.14 * Math.sin(t * 1.7 + r.phase * 0.6));
+      let x = r.ox + loose * (0.05 * Math.sin(r.phase * 7) + 0.07 * Math.sin(t * 0.9 + r.phase) + 0.04 * Math.sin(t * 2.3 + r.phase * 1.7));
+      if (loosen > 0 && loose > 0) {
+        // ...and a slow wander of its own on top, so the loose shape breathes.
+        const w = looseWander(r.head, r.bike.spec.scale, t, loosen, LOOSE_OFF);
+        x += w.x;
+        z += w.z;
+      }
+      this.packX[i] = x;
+      this.packZ[i] = z;
+      if (r.leave < 0) {
+        this.liveX[live] = x;
+        this.liveZ[live] = z;
+        live++;
+      }
+    }
+    // Loose, but never on top of one another nor exactly abreast (the riders still in the pack; one dropping back is left be).
+    if (loosen > 0 && live > 1) {
+      keepApart(this.liveX, this.liveZ, live, slot.bike.spec.scale);
+      for (let i = 0, j = 0; i < m; i++) if (slot.pack[i].leave < 0) this.packZ[i] = this.liveZ[j++];
+    }
+    for (let i = 0; i < m; i++) {
+      const r = slot.pack[i];
+      const loose = n > 1 || r.leave >= 0 ? 1 : 0;
+      const t = this.time;
       // In a lane change each rider of a pack sets off in their own turn, a little apart from the pack's middle.
       const apart = r.leave < 0 ? r.lag - slot.lag : 0;
-      const z = r.oz + back + loose * (0.3 * Math.sin(r.phase * 13) + 0.32 * Math.sin(t * 0.6 + r.phase * 2.1) + 0.14 * Math.sin(t * 1.7 + r.phase * 0.6));
+      const z = this.packZ[i];
       // The convoy: where the front was, across the road, turned and leaning, when it stood where this rider is now.
       let convoyX = 0;
       let yaw = 0;
@@ -2368,7 +2425,7 @@ export class View {
         yaw = this.trailPoint.yaw;
         roll = this.trailPoint.roll - (slot.rollNow ?? 0);
       }
-      const x = r.ox + apart + convoyX + loose * (0.05 * Math.sin(r.phase * 7) + 0.07 * Math.sin(t * 0.9 + r.phase) + 0.04 * Math.sin(t * 2.3 + r.phase * 1.7));
+      const x = this.packX[i] + apart + convoyX;
       // Over a jump ramp in a pack, each rider takes it as it reaches it: up the face, its own flight and
       // landing, the same arc through space as the front's, so the pack ripples over (src/render/jumpMotion.ts).
       let hopY = 0;
