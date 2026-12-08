@@ -27,6 +27,7 @@ Names for the parts of the game, literal and stable, added as they are decided. 
 - **dial glow**: the dial's soft bloom, 0.45 s, each time the number you are on changes (`glowDial` in `src/hud.ts`).
 - **equals sign**: removed (Ed, 2026-12-06); the dial shows the number alone.
 - **times signs**: the glowing "×" floating between each two neighbouring lanes (not within a pack), in the palette's accent; they replaced the beams between the bikes (`src/render/times.ts`, `look.timesPerRider`, `timesSize`, `timesGlow`).
+- **peak flames**: the dot-matrix flames that burn over the High Score while the number you are on equals it (Ed, 2026-12-08, question 512; `src/scoreDots.ts`); they replaced the cycling neon.
 - **score (on screen)**: bottom left (Ed, 2026-12-06), the peak, labelled "High Score" (Ed, 2026-12-08; the pause screen's too); the number you are on is in the dial (top centre, or left middle in landscape).
 - **far side**: the broken stub where the road on the deck's level carries on beyond the gap (the other branch's joining road, which then starts beyond the landing).
 - **respawn**: after a wipeout, a new lone 2 riding in where the formation was, `respawnDelay` (2.0 s of game time, about 2.6 to 2.9 s on screen) after the crash; the score (the peak) is kept (`respawn()` in `src/sim/sim.ts`, events `respawn` and `landed`, `state.respawns`).

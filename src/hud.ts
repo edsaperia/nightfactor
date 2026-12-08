@@ -4,8 +4,9 @@ import type { SimEvent, SimState } from './sim/sim';
 import { live } from './render/colors';
 import { Dial } from './dial';
 import { defaultMusicSettings, targetBpm } from './audio/tempo';
+import { ScoreDots } from './scoreDots';
 
-/** The music's beat, read for the score's glow at your peak (src/audio/audio.ts, GameAudio). */
+/** The music's beat, read for the score's flames at your peak (src/audio/audio.ts, GameAudio). */
 export interface BeatSource {
   /** 0 on the beat heard now, rising to 1 just before the next; -1 with no music running */
   beatPhase(): number;
@@ -15,7 +16,7 @@ export interface BeatSource {
   readonly muted: boolean;
 }
 
-/** ?peakfx=on forces the peak effect on, off keeps it off; log records the beat against the glow (window.nightfactorPeakFx). */
+/** ?peakfx=on forces the flames on, off keeps them off; log records the beat against the flames' level (window.nightfactorPeakFx). */
 const peakFxParam = new URLSearchParams(window.location.search).get('peakfx');
 
 
@@ -26,18 +27,10 @@ export class Hud {
   private scoreBox = el('score');
   private peak = this.scoreBox.querySelector<HTMLElement>('.now')!;
   private peakText = this.peak.querySelector<HTMLElement>('.n')!;
-  /**
-   * At your peak (Ed, 2026-12-07): the score's neon copy (faded in and out) and its halo (beating with the
-   * music), each driven by a held opacity animation whose time is set each frame (no styles written).
-   */
-  private fxCopies = [...this.peak.querySelectorAll<HTMLElement>('.pfx > span')];
-  private fxGlow = this.holdOpacity(this.peak.querySelector<HTMLElement>('.pfx .glow')!);
-  private fxNeon = this.holdOpacity(this.peak.querySelector<HTMLElement>('.pfx .neon')!);
-  /** how far the effect is in (0 to 1), eased; the glow last set; the beat when there is no music to follow */
-  private fxK = 0;
-  private fxGlowSet = -1;
-  private fxNeonSet = -1;
-  private fxOn = false;
+  /** the score drawn as a dot matrix, with flames at your peak (src/scoreDots.ts) */
+  private dots = new ScoreDots(this.peak.querySelector('canvas')!, this.peakText);
+  dotsInfo = () => this.dots.info();
+  /** the beat when there is no music to follow, and the last frame's time */
   private fxPhase = 0;
   private fxLast = -1;
   private fxTempo = defaultMusicSettings();
@@ -139,6 +132,7 @@ export class Hud {
     document.documentElement.classList.toggle('nf-posed', on && posed);
     this.root.classList.toggle('paused', on);
     if (on && posed) this.writePausedScore(peak);
+    if (on) this.dots.quench();
   }
 
   /** The pause screen's debug text (src/debugLine.ts), kept for the debug button to copy; not shown. */
@@ -260,7 +254,7 @@ export class Hud {
     if (state.peak !== this.lastScore) {
       const text = String(state.peak);
       this.peakText.textContent = text;
-      for (const copy of this.fxCopies) copy.textContent = text;
+      this.dots.setText(text);
       // A long score steps down a size, so on a phone it never runs into the pause and sound buttons beside it.
       const digits = text.length;
       this.peak.classList.toggle('long', digits >= 5 && digits < 7);
@@ -276,23 +270,14 @@ export class Hud {
     this.peakEffect(state);
   }
 
-  /** A paused animation of an element's opacity from 0 to 1 over 1000 ms: its currentTime sets the opacity. */
-  private holdOpacity(target: HTMLElement): Animation | null {
-    if (typeof target.animate !== 'function') return null;
-    const a = target.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 1000, fill: 'both' });
-    a.pause();
-    a.currentTime = 0;
-    return a;
-  }
-
   /**
-   * At your peak (Ed, 2026-12-07; question 459: cycling neon that pulses on the beat): while the number you
-   * are on is your score and above 20, the score cycles slowly through the logo's cyan, pink and gold (CSS)
-   * and its halo swells on each beat of the music heard, read from the music engine's own clock. It eases in
-   * within about a third of a second and out a little slower; it is off during the wipeout shot (letterbox), on the
-   * title card and on the pause screen. With the sound muted it still follows the (silent) music's beat,
-   * more gently; with no music running at all it keeps a gentle beat of its own at the tempo the music
-   * would have at this speed.
+   * At your peak (Ed, 2026-12-08, question 512, replacing the cycling neon of 2026-12-07): while the number
+   * you are on is your score and above 20, dot-matrix flames in red and yellow burn up from the score's
+   * digits (src/scoreDots.ts), flaring as you reach it and dying down over about half a second when you
+   * leave it. They are off during the wipeout shot (letterbox), on the title card and on the pause screen.
+   * The music's beat, read from the music engine's own clock, feeds them a little more on each beat (more
+   * gently with the sound muted); with no music running at all they keep a gentle beat of their own at the
+   * tempo the music would have at this speed.
    */
   private peakEffect(state: SimState): void {
     const now = performance.now();
@@ -301,17 +286,7 @@ export class Hud {
     const atPeak = state.alive && state.score === state.peak && state.peak > 20;
     const hidden =
       this.root.classList.contains('titled') || this.root.classList.contains('paused') || document.documentElement.classList.contains('letterboxed');
-    const want = peakFxParam === 'off' ? 0 : (peakFxParam === 'on' || atPeak) && !hidden ? 1 : 0;
-    // Eased both ways, never snapping, but quick (Ed, 2026-12-07: faster): in with a time constant of 0.12 s, out with 0.18 s.
-    this.fxK += (want - this.fxK) * (1 - Math.exp(-dt / (want > this.fxK ? 0.12 : 0.18)));
-    if (want === 0 && this.fxK < 0.003) this.fxK = 0;
-    const on = this.fxK > 0;
-    if (on !== this.fxOn) {
-      this.fxOn = on;
-      this.scoreBox.classList.toggle('peakfx', on);
-    }
-    if (!on) return;
-
+    const want = peakFxParam === 'off' ? false : (peakFxParam === 'on' || atPeak) && !hidden;
     // The beat: from the music heard when it is running, else a beat of our own at the tempo it would have.
     let phase = this.beat ? this.beat.beatPhase() : -1;
     const fromMusic = phase >= 0;
@@ -320,28 +295,20 @@ export class Hud {
       this.fxPhase = (this.fxPhase + (dt * targetBpm(this.fxTempo, state.speed, 'synth')) / 60) % 1;
       phase = this.fxPhase;
     }
-    // A quick swell into the beat (the last 7% of the one before) and a decay through it: brightest on the beat.
+    // A quick swell into the beat (the last 7% of the one before) and a decay through it: strongest on the beat.
     const lead = phase > 0.93 ? ((phase - 0.93) / 0.07) ** 2 : 0;
     const env = Math.max(lead, Math.exp(-5 * phase));
     const gentle = !fromMusic || this.beat!.muted;
-    const glow = this.fxK * (gentle ? 0.25 + 0.35 * env : 0.15 + 0.85 * env);
-    if (this.fxNeon && Math.abs(this.fxK - this.fxNeonSet) > 0.002) {
-      this.fxNeonSet = this.fxK;
-      this.fxNeon.currentTime = this.fxK * 1000;
-    }
-    if (this.fxGlow && Math.abs(glow - this.fxGlowSet) > 0.002) {
-      this.fxGlowSet = glow;
-      this.fxGlow.currentTime = glow * 1000;
-    }
-    if (peakFxParam === 'log') this.logBeat(now, phase, glow, fromMusic);
+    const level = this.dots.update(want, now, gentle ? 0.9 + 0.15 * env : 0.8 + 0.4 * env);
+    if (peakFxParam === 'log' && level > 0) this.logBeat(now, phase, level, fromMusic);
   }
 
-  /** ?peakfx=log: each frame's time, the clock heard, the beat phase and the glow, for checks (window.nightfactorPeakFx). */
-  private logBeat(now: number, phase: number, glow: number, fromMusic: boolean): void {
+  /** ?peakfx=log: each frame's time, the clock heard, the beat phase and the flames' level, for checks (window.nightfactorPeakFx). */
+  private logBeat(now: number, phase: number, level: number, fromMusic: boolean): void {
     const w = window as unknown as { nightfactorPeakFx?: { samples: number[][]; beats: () => unknown } };
     if (!w.nightfactorPeakFx) w.nightfactorPeakFx = { samples: [], beats: () => this.beat?.beatLog() ?? null };
     const samples = w.nightfactorPeakFx.samples;
-    samples.push([now, this.beat ? this.beat.heardTime() : -1, phase, glow, fromMusic ? 1 : 0]);
+    samples.push([now, this.beat ? this.beat.heardTime() : -1, phase, level, fromMusic ? 1 : 0]);
     if (samples.length > 4000) samples.splice(0, 1000);
   }
 
@@ -377,6 +344,7 @@ export class Hud {
     if (accentCss !== this.accentCss) {
       this.accentCss = accentCss;
       this.root.style.setProperty('--accent-rgb', accentCss);
+      this.dots.setColour(accentCss);
     }
     // In landscape the number runs at most about a third of the way across, short of the bikes and the
     // opening hint even at the ceiling's 16 digits on a phone on its side (the digits narrow to fit).

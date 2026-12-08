@@ -313,7 +313,7 @@ const hud = new Hud(
   },
   () => togglePause(),
 );
-// The score's glow at your peak beats with the music heard (src/hud.ts, peakEffect).
+// The score's flames at your peak are fed on the beat of the music heard (src/hud.ts, peakEffect).
 hud.beat = audio;
 // Sound can only begin from a finished tap, a click or a key press (a finger
 // merely touching down does not count on iPhones), so listen for all of them.
@@ -767,6 +767,10 @@ requestAnimationFrame(frame);
       each?.(state);
       step(state, [], tuning);
     }
+  },
+  /** the High Score's dot grid and flames (src/scoreDots.ts), for the frame scripts */
+  get scoreDots() {
+    return hud.dotsInfo();
   },
   /** the pause screen, for automated checks */
   get pauseScene() {
