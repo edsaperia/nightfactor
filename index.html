@@ -186,9 +186,9 @@
       .readout { transition: opacity 0.6s; }
       /*
        * The tutorial's card (src/hud.ts, Ed 2026-12-08): just under the dial at the top centre (--dial-h from
-       * src/hud.ts). It slides in from the left and leaves to the right (back the other way round), and can be
-       * swiped: right for the next card, left for the one before. < and > sit on it; the one that cannot be
-       * used is dimmed, and > turns gold and breathes once the card's task is done (ticked).
+       * src/hud.ts). Swiped left (or >) it leaves to the left and the next comes in from the right; swiped right
+       * (or <) the other way round, back to the one before (Ed, 2026-12-08). < and > sit either side of it; the
+       * one that cannot be used is dimmed, and > turns gold and pulses once the card's task is done (no tick).
        */
       #lesson {
         position: absolute; left: 0; right: 0; top: max(22%, calc(max(8px, env(safe-area-inset-top)) + var(--dial-h, 0px) + 14px));
@@ -204,7 +204,6 @@
       #lesson .slide.out { pointer-events: none; }
       #lesson .card, #lesson .nav { background: rgba(8, 4, 20, 0.55); border: 1px solid rgba(0, 229, 255, 0.45); border-radius: 4px; }
       #lesson .card { position: relative; min-width: 0; display: flex; align-items: center; justify-content: center; transition: border-color 0.3s; }
-      #lesson .card.done { border-color: rgba(255, 225, 77, 0.6); }
       #lesson .card p {
         margin: 0; padding: 12px 16px; text-align: center; font-size: 13px; line-height: 1.9; letter-spacing: 0.1em;
         text-transform: uppercase; text-shadow: 0 0 8px #000, 0 0 3px #000;
@@ -226,12 +225,6 @@
       }
       #lesson .nav.ready svg { filter: drop-shadow(0 0 5px rgba(255, 225, 77, 0.9)); animation: lesson-ready 1.4s ease-in-out infinite; }
       @keyframes lesson-ready { 0%, 100% { transform: translateX(-1px); } 50% { transform: translateX(2px); } }
-      #lesson .tick {
-        position: absolute; right: -9px; top: -9px; width: 18px; height: 18px; border-radius: 50%; display: none;
-        background: #ffe14d; color: #140a20; box-shadow: 0 0 8px rgba(255, 225, 77, 0.8);
-      }
-      #lesson .tick svg { display: block; width: 18px; height: 18px; }
-      #lesson .card.done .tick { display: block; }
       #lesson .dots { display: flex; gap: 7px; margin-top: 9px; }
       #lesson .dots i { width: 5px; height: 5px; border-radius: 50%; background: rgba(0, 229, 255, 0.18); transition: background 0.3s, box-shadow 0.3s; }
       #lesson .dots i.reached { background: rgba(0, 229, 255, 0.5); }
@@ -611,7 +604,7 @@
         <div class="row">
           <div class="slide">
             <button class="nav prev" type="button" aria-label="Previous card"><svg viewBox="0 0 12 20" aria-hidden="true"><polyline points="9,2 2,10 9,18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-            <div class="card"><p></p><span class="tick" aria-hidden="true"><svg viewBox="0 0 18 18"><polyline points="4.5,9.5 7.8,12.6 13.5,5.8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>
+            <div class="card"><p></p></div>
             <button class="nav next" type="button" aria-label="Next card"><svg viewBox="0 0 12 20" aria-hidden="true"><polyline points="3,2 10,10 3,18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
           </div>
         </div>
