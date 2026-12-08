@@ -103,7 +103,7 @@ describe('the ribbon\'s edge where a lane grows or leaves (Ed, 2026-12-08: "the 
 
 // Ed, 2026-12-08: the poles' skirts ("the base of the poles should be larger, going across a few lanes ... the riders fly
 // over it smoothly").
-import { skirtHeight, SKIRT_HEIGHT, SKIRT_REACH } from '../src/render/hyperspace';
+import { skirtHeight, SKIRT_HEIGHT, SKIRT_REACH, skirtUnion } from '../src/render/hyperspace';
 describe('a pole\'s skirt', () => {
   it('is highest at the pole, above a bike\'s height in the next lane, low two lanes over, gone three lanes out', () => {
     expect(skirtHeight(0, 0)).toBeCloseTo(SKIRT_HEIGHT, 6);
@@ -119,5 +119,18 @@ describe('a pole\'s skirt', () => {
       expect(Math.abs(h - prev)).toBeLessThan(0.07);
       prev = h;
     }
+  });
+});
+
+describe('near poles\' skirts merge into one surface', () => {
+  it('two poles a lane apart: no dip to the ribbon between them, never higher than one skirt, and no crease', () => {
+    const at = (x: number) => skirtUnion([skirtHeight(x - 0, 0), skirtHeight(x - 6, 0)]);
+    // between them the surface stays well up
+    expect(at(3)).toBeGreaterThan(skirtHeight(3, 0));
+    expect(at(3)).toBeGreaterThan(2);
+    for (let x = -10; x <= 16; x += 0.25) expect(at(x)).toBeLessThanOrEqual(SKIRT_HEIGHT + 1e-9);
+    // smooth: the slope changes gradually across the middle (a max would kink there)
+    const slope = (x: number) => (at(x + 0.05) - at(x - 0.05)) / 0.1;
+    expect(Math.abs(slope(3.05) - slope(2.95))).toBeLessThan(0.1);
   });
 });

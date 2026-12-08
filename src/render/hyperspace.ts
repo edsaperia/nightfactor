@@ -86,6 +86,12 @@ export const SKIRT_HEIGHT = 4;
 export const SKIRT_WIDTH = 2.6;
 export const SKIRT_STRETCH = 10;
 export const SKIRT_REACH = 9;
+/** near poles' skirts merged smoothly into one surface: H (1 − Π (1 − h / H)), never above one skirt, with no crease */
+export function skirtUnion(heights: readonly number[]): number {
+  let keep = 1;
+  for (const h of heights) keep *= 1 - Math.min(1, h / SKIRT_HEIGHT);
+  return SKIRT_HEIGHT * (1 - keep);
+}
 /** the skirt's height dx metres across and dz metres along the road from a pole's foot (`fade` its own fade in) */
 export function skirtHeight(dx: number, dz: number, fade = 1): number {
   const zz = dz / SKIRT_STRETCH;
@@ -141,9 +147,11 @@ void main() {
   vWidth = aWidth;
   vEdge = aEdge;
   vX = position.x;
-  // the poles' skirts: the ribbon swells up round each pole's foot (skirtHeight, the highest of any near)
+  // the poles' skirts: the ribbon swells up round each pole's foot (skirtHeight); near poles' swells merge smoothly into
+  // one raised surface (Ed, 2026-12-08: "poles that are nearby, their skirts merge as part of the surface"): a soft union,
+  // H (1 − Π (1 − h / H)), with no crease between them and never higher than one skirt (skirtUnion)
   vec3 p = position;
-  float sk = 0.0;
+  float keep = 1.0;
   for (int i = 0; i < ${MAX_SING}; i++) {
     if (i >= uSingN) break;
     vec4 c = uSing[i];
@@ -151,9 +159,10 @@ void main() {
     float dz = (aAhead - c.y) / ${SKIRT_STRETCH.toFixed(1)};
     float r = sqrt(dx * dx + dz * dz);
     float t = clamp((r - ${(SKIRT_REACH - 3).toFixed(1)}) / 3.0, 0.0, 1.0);
-    sk = max(sk, c.w * ${SKIRT_HEIGHT.toFixed(1)} * (1.0 - t * t * (3.0 - 2.0 * t)) / (1.0 + r * r / ${(SKIRT_WIDTH * SKIRT_WIDTH).toFixed(2)}));
+    float h = c.w * (1.0 - t * t * (3.0 - 2.0 * t)) / (1.0 + r * r / ${(SKIRT_WIDTH * SKIRT_WIDTH).toFixed(2)});
+    keep *= 1.0 - h;
   }
-  p.y += sk;
+  p.y += ${SKIRT_HEIGHT.toFixed(1)} * (1.0 - keep);
   vec4 mvPosition = modelViewMatrix * vec4(p, 1.0);
   gl_Position = projectionMatrix * mvPosition;
 }
@@ -479,7 +488,8 @@ class Ribbon {
   /** the left edge, in lanes from lane 0 (so the lane lines stay put while an edge lane grows or leaves) */
   private readonly edge: THREE.BufferAttribute;
   /** vertices across each row (so the strip can bow into a U or a ^, not only twist as a flat sheet) */
-  private static readonly ACROSS = 13;
+  // (41: enough across that a pole's skirt swells up round, not faceted; it was 13)
+  private static readonly ACROSS = 41;
 
   constructor(mat: THREE.ShaderMaterial, aheads: Float32Array) {
     const n = aheads.length;
@@ -736,9 +746,9 @@ export class Hyperspace {
     if (!this.group.visible) return 0;
     const su = this.mat.uniforms.uSing.value as THREE.Vector4[];
     const n = this.mat.uniforms.uSingN.value as number;
-    let h = 0;
-    for (let i = 0; i < n; i++) h = Math.max(h, skirtHeight(x - su[i].x, ahead - su[i].y, su[i].w));
-    return h;
+    const hs: number[] = [];
+    for (let i = 0; i < n; i++) hs.push(skirtHeight(x - su[i].x, ahead - su[i].y, su[i].w));
+    return skirtUnion(hs);
   }
 
   /** t on the strip d metres along (from the current stretch's start) */
