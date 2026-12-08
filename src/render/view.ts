@@ -15,6 +15,7 @@ import { APPROACH_TIME } from '../approach';
 import { roadView, speedFeel, STEP, type AuxRoad, type Obstacle, type RoadSegment, type SimEvent, type SimState, type Stretch } from '../sim/sim';
 import { Wrecks } from './wrecks';
 import type { Tuning } from '../sim/tuning';
+import { factorise, MAX_SCORE } from '../sim/primes';
 import { bikeDetail, generateBike, makeBikeEnvironment, setBikeEnvironment, type Bike, type RiderPose } from './bike';
 import { Bursts } from './bursts';
 import { hugeColours } from './hugeColours';
@@ -573,6 +574,9 @@ export class View {
   /** the era the number is about to bring (its bikes are built ahead, into the pool), and the time spent on that this frame (ms) */
   private eraNext: Era | null = null;
   private prebuildSpent = 0;
+  /** the bikes wanted ready for it (worked out once per number) */
+  private prebuildWant: { prime: number; era: Era; n: number }[] = [];
+  private prebuildKey = '';
   /** the sculpted bodies of the nearest riders (src/render/gameBodies.ts) */
   readonly gameBodies = new GameBodies();
   private bodyCandidates: BodyCandidate[] = [];
@@ -1587,7 +1591,10 @@ export class View {
     this.bikePool.set(key, spare);
     // Keep the pool small: forget primes that are not on the road, and eras the formation is not in.
     if (this.bikePool.size > 30) {
-      const inUse = new Set(this.slots.flatMap((sl) => [bikeKey(sl.prime, this.era), ...(this.eraNext ? [bikeKey(sl.prime, this.eraNext)] : [])]));
+      const inUse = new Set([
+        ...this.slots.map((sl) => bikeKey(sl.prime, this.era)),
+        ...(this.eraNext ? this.prebuildWant.map((w) => bikeKey(w.prime, w.era)) : []),
+      ]);
       for (const [p, list] of this.bikePool) {
         if (inUse.has(p)) continue;
         list.forEach((b) => b.dispose());
@@ -1693,14 +1700,33 @@ export class View {
     this.prebuildSpent = 0;
     const era = eraAhead(state.score, this.era);
     this.eraNext = era;
-    if (!era || !state.alive || this.buildRoom() < 1) return;
-    for (const slot of this.slots) {
-      const key = bikeKey(slot.prime, era);
+    if (!era || !state.alive) return;
+    // What to have ready: the formation's own primes in the coming era, and the bikes of the numbers one
+    // swipe either way in the era each would bring (across a boundary every prime changes: 999 to 1,000).
+    if (this.prebuildKey !== `${state.score}/${this.era}`) {
+      this.prebuildKey = `${state.score}/${this.era}`;
+      const want = new Map<string, { prime: number; era: Era; n: number }>();
+      const add = (prime: number, e: Era, n: number) => {
+        const key = bikeKey(prime, e);
+        want.set(key, { prime, era: e, n: Math.max(n, want.get(key)?.n ?? 0) });
+      };
+      for (const slot of this.slots) add(slot.prime, era, slot.power);
+      for (const next of [state.score + 1, state.score - 1]) {
+        const e = nextEra(next, this.era);
+        if (e === this.era || next < 2 || next > MAX_SCORE) continue;
+        for (const f of factorise(next)) add(f.p, e, f.e);
+      }
+      this.prebuildWant = [...want.values()];
+    }
+    if (this.buildRoom() < 1) return;
+    for (const w of this.prebuildWant) {
+      const key = bikeKey(w.prime, w.era);
       const pool = this.bikePool.get(key) ?? [];
-      if (pool.length >= Math.min(PREBUILD_MOST, slot.power)) continue;
+      if (pool.length >= Math.min(PREBUILD_MOST, w.n)) continue;
       const t0 = performance.now();
-      const bike = aside(() => bikeForPrime(slot.prime, era));
-      this.primeOfBike.set(bike, slot.prime);
+      const bike = aside(() => bikeForPrime(w.prime, w.era));
+      this.primeOfBike.set(bike, w.prime);
+      recolourBike(bike, w.prime);
       pool.push(bike);
       this.bikePool.set(key, pool);
       this.prebuildSpent = performance.now() - t0;
