@@ -48,6 +48,8 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   colorMath.ts   colour difference (CIEDE2000), OKLab and simulated colour blindness, for checking palettes
   labels.ts      floating numbers
   font.ts        Zen Dots, the typeface of the numbers and the HUD: bundled with the game (SIL Open Font License), never fetched from Google
+  titleFont.ts   Mr Dafoe, the script of "Riemann's Revenge" on the title card and the pause screen's logo: bundled (SIL Open Font License,
+                 @fontsource/mr-dafoe), never fetched from Google; it replaced Yellowtail (Ed, 2026-12-08)
   obstacles.ts   everything in the road: pooling, enemy riders, hologram numbers, the lights that follow them
   obstacleKit.ts     the kit of parts the catalogue builds from: the car kit (body styles, poses, liveries, damage, turns),
                      trucks and buses, street clutter, military hardware, the huge pieces, the barricades' gates and big pieces
@@ -118,7 +120,7 @@ src/whisperLab.ts, whisper.html  The whisper lab: a slider for every knob on the
 src/rhythm/, rhythm.html  The rhythm test page (see [Hyperspace as a rhythm game: the test page](HYPERSPACE.md#hyperspace-as-a-rhythm-game-the-test-page)): chart.ts its rules (pure,
                tested in test/rhythm.test.ts), scene.ts its picture, main.ts the clock, input, HUD and knobs. Not used by the game.
 scripts/       scene.cjs, the fast scene harness (jump to a scene, step it on a fixed clock undrawn, draw and shoot only the frames wanted: docs/DEVELOPING.md); bench.cjs, the performance benchmark; soak.cjs, an hour's automated ride charted, for leaks and decay; replay-hitches.cjs, a replay code played on the bench's harness with every slow frame listed and what happened in it; variety-frames.cjs, the obstacle catalogue in play (turned cars, two-lane pieces, a mixed wall); pixdiff.cjs, which compares two frames pixel by pixel;
-               equation-frames.cjs, frames of the dial and the times signs; hud-frames.cjs, the HUD layout; dial-change-frames.cjs, the dial through changes (a strip per scene); one-long-run-frames.cjs, the wipeout,
+               equation-frames.cjs, frames of the dial and the times signs; hud-frames.cjs, the HUD layout; title-sun.cjs, the title card's striped sun measured against the real glyphs of NIGHT FACTOR at ten screen sizes (no bar edge near a letter's top or bottom; the script inside the screen), with `--shots` frames; dial-change-frames.cjs, the dial through changes (a strip per scene); one-long-run-frames.cjs, the wipeout,
                the leap and the landing, the bikes at 30 and 150 m/s, the score kept across two wipeouts; sky-frames.cjs, every sky;
                machine-frames.cjs, the big machines in play (each tier, and the formation riding past a three-lane titan);
                solid-frames.cjs, the machines closed at ride height, a titan arch ridden through, the colossi and the huge band's mix at 10^4, 10^6 and 10^9;
