@@ -270,9 +270,23 @@ export function setModelLane(laneWidth: number): void {
  * Returns its top.
  */
 export function skewed(k: Kit, s: CarSpec, pose: Pose, skew: number, box: { L: number; W: number }): number {
+  let top = 0;
+  const f = turned(k, s.len, pose === 'side' ? s.height : s.width, skew, box, () => {
+    top = posed(k, s, pose);
+  });
+  return top * f;
+}
+
+/**
+ * Build a vehicle `len` long and `width` wide (model units, centred, along the road) turned by `skew` radians,
+ * as a turned car is (`skewed`): the turn a true one once drawn, its size kept across the road (it may reach into
+ * the next lane, in the drawing only) and shrunk only as far as it must be to stay inside its box along the road.
+ * Returns that shrink (1: none).
+ */
+export function turned(k: Kit, len: number, width: number, skew: number, box: { L: number; W: number }, build: () => void): number {
   const sx = Math.min(DRAWN_Y, DRAWN_HALF_WIDTH / box.W);
-  const ld = s.len * DRAWN_Z;
-  const wd = (pose === 'side' ? s.height : s.width) * sx;
+  const ld = len * DRAWN_Z;
+  const wd = width * sx;
   const c = Math.abs(Math.cos(skew));
   const n = Math.abs(Math.sin(skew));
   // Across, a turned car keeps its size and may reach into the next lane (Ed, 2026-12-06: drawing only, the
@@ -280,11 +294,8 @@ export function skewed(k: Kit, s: CarSpec, pose: Pose, skew: number, box: { L: n
   const f = Math.min(1, (2 * box.L * DRAWN_Z) / (ld * c + wd * n));
   const S = new THREE.Matrix4().makeScale(sx, DRAWN_Y, DRAWN_Z);
   const m = new THREE.Matrix4().copy(S).invert().multiply(new THREE.Matrix4().makeRotationY(skew)).multiply(new THREE.Matrix4().makeScale(f, f, f)).multiply(S);
-  let top = 0;
-  k.frameMatrix(m, () => {
-    top = posed(k, s, pose);
-  });
-  return top * f;
+  k.frameMatrix(m, build);
+  return f;
 }
 
 /** A point of a profile in the car's frame: (z, y). */
