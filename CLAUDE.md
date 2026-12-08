@@ -65,6 +65,7 @@ Names for the parts of the game, literal and stable, added as they are decided. 
 - **bow**: the critical strip curving across its width, a U (a half-pipe) or a ^ (a ridge); always on in hyperspace, sliding smoothly between the two and varying in strength along the strip (drawing only; `bowAlong` in `src/render/hyperspace.ts`).
 - **barrel roll**: one full turn of the critical strip about its centre line over 4.4 s of riding (`look.stripRoll`; 2.2 s when first built), everything on it staying in its lane (drawing only).
 - **sculpted rider**: on the pause screen only, a rider's body as one smooth surface (a signed-distance body on the rider's own skeleton, skinned to its joints), with sculpted gloves and boots; heads and face gear are the rider's own (Ed, 2026-12-07; `src/render/riderBody.ts`).
+- **spark floor**: the surface as drawn that sparks, debris, flashes and rings land on: the road's levels and ramps, a broken deck, the drawbridge's leaves (nothing over its channel), a jump ramp's face and the barriers; shards bounce and skid on it by their lowest corner, bounce back off a barrier, die running into a ramp's lip, and a flash near it rests on it rather than being cut by it; the pipe throws no sparks with its bike in the air (Ed, 2026-12-07: "sparks ... clip into the floor"; drawing only; `src/render/sparkFloor.ts`, `src/render/bursts.ts`).
 - **the void**: what the city sinks into in hyperspace (`sinkIntoVoid`, `voidZone` in `src/render/bend.ts`).
 
 Camera (PR #14, `src/render/director.ts`):
