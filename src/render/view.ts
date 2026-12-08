@@ -1856,12 +1856,15 @@ export class View {
     }
   }
 
-  /** Put `shown` on a rider's jacket ("6*", ringed in the ramp's colour, for a jumped bike's own number), if it is not there already. */
+  /**
+   * Put `shown` on a rider's jacket, if it is not there already. A jumped bike's number is plain like any other (Ed,
+   * 2026-12-07: its ring in the ramp's colour taken out); `jacket` still reads "6*" for it, for the debug text.
+   */
   private putJacket(slot: Slot, r: Rider, shown: number): void {
     const jacket = `${shown}${slot.jumped && shown === slot.number ? '*' : ''}`;
     if (r.jacket === jacket) return;
     r.jacket = jacket;
-    r.bike.setJacket(String(shown), baseColorOf(slot.color), jacket.endsWith('*') ? new THREE.Color(...live.ramp.base) : undefined);
+    r.bike.setJacket(String(shown), baseColorOf(slot.color));
   }
 
   /**
