@@ -719,6 +719,24 @@ export class View {
    */
   bikesHidden = false;
   private wasHidden = false;
+  /**
+   * The ending (src/ending.ts): a veil in the void's own colour over the whole scene (drawn last, writing no depth),
+   * as opaque as the ending's fade, with the vortex drawn over it; so the ribbon, poles, rings and riders fade out
+   * entirely and the vortex alone is left, brightening (Hyperspace.endGlow). In the city, where there is no vortex, the
+   * scene fades to the night's colour. Hidden when not fading.
+   */
+  private veil = new THREE.Mesh(
+    new THREE.PlaneGeometry(2, 2),
+    new THREE.ShaderMaterial({
+      vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: 'uniform vec3 uColor; uniform float uAlpha; void main() { gl_FragColor = vec4(uColor, uAlpha); }',
+      uniforms: { uColor: { value: new THREE.Color() }, uAlpha: { value: 0 } },
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: false,
+    }),
+  );
   /** the first bike's leap onto the road as play begins: when it lands (sparks, a jolt, onEntry('land')) */
   private entryLeap = false;
   /** the first bike leaps onto the road as play begins ('off') and lands ('land'), for the sound */
@@ -866,6 +884,11 @@ export class View {
     this.sky = new SkyDome();
     this.scene.add(this.sky.mesh, this.sky.light, this.sky.light.target);
     this.scene.add(this.hyperspace.group);
+    this.veil.frustumCulled = false;
+    this.veil.renderOrder = 1000;
+    this.veil.visible = false;
+    keepUntwisted(this.veil.material);
+    this.scene.add(this.veil);
     // The twist reads the camera's own world matrix (by reference: never a frame behind); the far scenery is not twisted.
     twistCam.value = this.camera.matrixWorld;
     voidCam.value = this.camera.matrixWorld;
@@ -890,6 +913,23 @@ export class View {
   }
 
   /** Start drawing a fresh run. Rebuilds the road if the lane count changed. */
+  /**
+   * The ending (src/ending.ts), each frame while it runs: `fade` how far the ribbon, poles, rings and riders have faded
+   * out (0 to 1), `glow` the vortex's glow and `widen` its streaks' width (times their usual). setEnding(0, 1) puts
+   * everything back as usual.
+   */
+  setEnding(fade: number, glow: number, widen = 1): void {
+    const on = fade > 0;
+    this.veil.visible = on;
+    const m = this.veil.material as THREE.ShaderMaterial;
+    m.uniforms.uAlpha.value = Math.min(1, Math.max(0, fade));
+    if (this.scene.background instanceof THREE.Color) (m.uniforms.uColor.value as THREE.Color).copy(this.scene.background);
+    this.hyperspace.endOnTop(on);
+    this.hyperspace.endGlow = glow;
+    this.hyperspace.endOpen = Math.min(1, Math.max(0, fade));
+    this.hyperspace.endWiden = widen;
+  }
+
   reset(state: SimState): void {
     // The scenery is built round the widest the road can get this run.
     const lanes = state.corridorRight - state.corridorLeft + 1;
@@ -2237,7 +2277,8 @@ export class View {
         // The old machine flies apart, part by part, as the new one's parts fly in and lock together
         // (or, going into hyperspace, streams away tail first as the figure of light gathers).
         r.old.group.position.set(x, 0, z);
-        if (r.stream) r.old.streamAway!(1 - m);
+        // (the machine may have been swapped since the stream began, for one that cannot stream: it flies apart instead)
+        if (r.stream && r.old.streamAway) r.old.streamAway(1 - m);
         else r.old.setAssembly(Math.max(0, 1 - m / 0.6));
         r.bike.setAssembly(Math.min(1, m / 0.92));
         grow = r.stream ? 1 : 1 + Math.sin(m * Math.PI) * 0.06;
