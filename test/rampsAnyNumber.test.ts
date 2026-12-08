@@ -8,7 +8,7 @@ import { createState, placeRamp, step, STEP, type Intent, type SimEvent, type Si
 import { tuning as gameTuning } from '../src/sim/tuning';
 
 // Obstacle variety (size classes, two-lane pieces, mixed walls) off: these runs pin what was on main.
-const tuning = { ...gameTuning, sizeClasses: false, twoLane: false, mixedWalls: false };
+const tuning = { ...gameTuning, sizeClasses: false, twoLane: false, mixedWalls: false, bigVariety: 0 };
 
 const UP: Intent = { type: 'shift', delta: 1, side: 0 };
 const LEFT: Intent = { type: 'lane', dir: -1 };

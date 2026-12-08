@@ -62,6 +62,10 @@ interface Result {
   unfairWipeouts: number;
   /** each wipeout from a wall the old rule would have held back: the number and the wall's prime(s) when it appeared, how far off it was (seconds) */
   unfairCases: { score: number; prime: string; seconds: number; kind: string }[];
+  /** minutes until the number first reached 200 (null: never), and hits and wipeouts before then */
+  to200: number | null;
+  hits200: number;
+  wipeouts200: number;
 }
 
 /** The lanes a formation led from `lead` would take, and whether all of them are on the road just ahead. */
@@ -112,7 +116,7 @@ export function runBot(bot: BotName, seed: number, minutes: number, t: Tuning, s
   const rnd = lcg(seed * 7919 + bot.length);
   const react = bot === 'beginner' ? 0.55 : 0.3;
   const missChance = bot === 'beginner' ? 0.15 : 0;
-  const res: Result = { minutes, hits: 0, smashes: 0, wipeouts: 0, jumps: 0, ramps: 0, peak: start, reached: MILESTONES.map(() => null), fell: null, plain: 0, gates: 0, rows: 0, cleared: 0, unfair: 0, wallHits: 0, wallWipeouts: 0, unfairWipeouts: 0, unfairCases: [] };
+  const res: Result = { minutes, hits: 0, smashes: 0, wipeouts: 0, jumps: 0, ramps: 0, peak: start, reached: MILESTONES.map(() => null), fell: null, plain: 0, gates: 0, rows: 0, cleared: 0, unfair: 0, wallHits: 0, wallWipeouts: 0, unfairWipeouts: 0, unfairCases: [], to200: null, hits200: 0, wipeouts200: 0 };
   const unfairWalls = new Map<number, Result['unfairCases'][number]>();
   const wallsSeen = new Set<number>();
   let blocked = false;
@@ -242,6 +246,11 @@ export function runBot(bot: BotName, seed: number, minutes: number, t: Tuning, s
       }
     }
     if (s.peak > res.peak) res.peak = s.peak;
+    if (res.to200 === null && s.peak >= 200) res.to200 = (i * STEP) / 60;
+    if (res.to200 === null) {
+      res.hits200 = res.hits;
+      res.wipeouts200 = res.wipeouts;
+    }
     if (res.fell === null && s.score < start / 10) res.fell = (i * STEP) / 60;
     MILESTONES.forEach((m, k) => {
       if (res.reached[k] === null && s.peak >= m) res.reached[k] = (i * STEP) / 60;
@@ -441,4 +450,62 @@ export function unfairCases(minutes: number, seeds: number[]): string {
     }
   }
   return lines.join('\n');
+}
+
+/**
+ * Big variety below 200 (Ed, 2026-12-08, question 522): how often each big tier (heavy industry 67–97, war machines
+ * 101–139, titans 149–199) is placed with the number held at 5, 20, 50, 100 and 199, and the bots from 2 to 200, with
+ * the extra big obstacles off (before) and on (after). Run with `node scripts/level-bots.cjs [minutes] [seeds] variety`.
+ */
+export function varietyReport(minutes: number, seeds: number[]): string {
+  const out: string[] = [];
+  const schemes: [string, Tuning][] = [['before', { ...tuning, bigVariety: 0 }], ['after', tuning]];
+  const med = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor((xs.length - 1) / 2)];
+  out.push('### Big tiers placed, number held (per minute, means over the seeds; share of all things placed, walls and enemy riders left out)\n');
+  out.push('| number | before/after | heavy industry 67–97 | war machines 101–139 | titans 149–199 | all three |');
+  out.push('|---|---|---|---|---|---|');
+  for (const n of [5, 20, 50, 100, 199]) {
+    for (const [name, t] of schemes) {
+      const c = { industry: 0, war: 0, titan: 0, all: 0 };
+      for (const seed of seeds) {
+        const s = createState(seed, { ...t, startScore: n });
+        const seen = new Set<number>();
+        for (let i = 0; i < (minutes * 60) / STEP; i++) {
+          s.alive = true;
+          if (s.score !== n) {
+            s.score = n;
+            s.factors = factorise(n);
+          }
+          step(s, i % 97 === 0 ? [{ type: 'lane', dir: i % 2 ? 1 : -1 }] : [], t);
+          for (const o of s.obstacles) {
+            if (seen.has(o.id)) continue;
+            seen.add(o.id);
+            if (o.kind === 'rider' || o.wall !== undefined) continue;
+            // A two- or three-lane piece counts once.
+            if (o.trio && o.trio[1] !== o.id) continue;
+            if (o.pair !== undefined && o.pairLane! < o.lane) continue;
+            c.all++;
+            if (o.level >= 67 && o.level <= 97) c.industry++;
+            else if (o.level >= 101 && o.level <= 139) c.war++;
+            else if (o.level >= 149 && o.level <= 199) c.titan++;
+          }
+        }
+      }
+      const per = (x: number) => `${(x / seeds.length / minutes).toFixed(2)} (${((x / Math.max(1, c.all)) * 100).toFixed(1)}%)`;
+      out.push(`| ${n} | ${name} | ${per(c.industry)} | ${per(c.war)} | ${per(c.titan)} | ${per(c.industry + c.war + c.titan)} |`);
+    }
+  }
+  out.push(`\n### Bots from 2 to 200: ${minutes} min each, seeds ${seeds.join(', ')} (time to 200: median of the seeds that did, and how many did; hits and wipeouts a minute before 200)\n`);
+  out.push('| bot | before/after | to 200 | hits/min before 200 | wipeouts/min before 200 | peak (median) |');
+  out.push('|---|---|---|---|---|---|');
+  for (const bot of ['beginner', 'prime-seeker', 'jumper'] as BotName[]) {
+    for (const [name, t] of schemes) {
+      const rs = seeds.map((sd) => runBot(bot, sd, minutes, t, 2));
+      const ts = rs.map((r) => r.to200).filter((x): x is number => x !== null);
+      const span = (r: Result) => Math.max(1 / 60, r.to200 ?? minutes);
+      const rate = (f: (r: Result) => number) => (rs.reduce((a, r) => a + f(r) / span(r), 0) / rs.length).toFixed(2);
+      out.push(`| ${bot} | ${name} | ${ts.length ? `${fmtMin(med(ts))} (${ts.length}/${rs.length})` : `– (0/${rs.length})`} | ${rate((r) => r.hits200)} | ${rate((r) => r.wipeouts200)} | ${med(rs.map((r) => r.peak)).toExponential(1)} |`);
+    }
+  }
+  return out.join('\n');
 }

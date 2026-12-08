@@ -107,6 +107,11 @@ export function drillRig(k: Kit, box: MachineBox, b: number, rng: Rng): MachineB
   }
   k.box('metal', C.gunmetal, [0, H + 0.2, z], [hw * 0.8, 0.5, 0.9]);
   aviation(k, 0, z + 0.5, floor, H + 0.55, 3.0);
+  // (Idle motion: the drill string turning in the derrick, a square kelly bar over the rotary table.)
+  k.moving('rotor', [0, floor, z], null, () => {
+    k.box('metal', C.steel, [0, floor + (H - floor) * 0.3, z], [0.32, (H - floor) * 0.6, 0.32]);
+    k.box('paint', MACHINE.safety, [0, floor + 0.35, z], [1.0, 0.25, 0.5]);
+  });
   // The doghouse at the drill floor's foot, toward you, lit; the flare boom out to one side, burning (or not).
   k.box('paint', FADED.offWhite, [0, base + 1.0, hl * 0.72], [hw * 1.8, 1.4, 1.8]);
   windows(k, -hw * 0.7, hw * 0.7, base + 1.1, hl * 0.72 + 0.91, 3, 0.45);
@@ -188,11 +193,12 @@ export function radarCrawler(k: Kit, box: MachineBox, b: number, rng: Rng): Mach
   const arrays = H > 14 ? 3 : 2;
   for (let i = 0; i < arrays; i++) {
     const y = H - 0.8 - i * Math.min(3.5, (H - base) / (arrays + 1));
-    k.frame([0, y, z], [0, (b + i) * 0.9, 0], 1, () => {
+    // (Idle motion: each array goes round on the mast, each at its own phase.)
+    k.moving('spin', [0, y, z], null, () => k.frame([0, y, z], [0, (b + i) * 0.9, 0], 1, () => {
       k.box('metal', C.steel, [0, 0, 0], [0.12, 0.12, 2.2]);
       k.box('paint', pick(k.seeds, [FADED.offWhite, MACHINE.bone, C.graphite]), [0, 0.1, -1.1], [hw * 1.7, 1.0, 0.14], [0.3, 0, 0]);
       lamp(k, L.screen, [0, 0.1, -1.03], [hw * 1.4, 0.06, 0.02], k.failing());
-    });
+    }), i * 0.29);
   }
   aviation(k, 0.5, z, base, H + 0.2, 2.8);
   // Guy cables from high on the mast to the hull's corners.
