@@ -197,15 +197,12 @@ describe('mixed smash rows', () => {
     }
   });
 
-  it('bring in 7s from the threshold only when the switch is on (off by default)', () => {
-    expect(tuning.mixedRowSevens).toBe(false);
-    const sevens = { ...OFTEN, mixedRowSevens: true, mixedRowSevensFrom: 1000 };
-    const high = ride(31, sevens, 300, 1009, true).placed.filter((w) => w.wall.primes);
-    const low = ride(31, sevens, 300, 997, true).placed.filter((w) => w.wall.primes);
-    const off = ride(31, OFTEN, 300, 1009, true).placed.filter((w) => w.wall.primes);
-    expect(high.length).toBeGreaterThan(2);
-    for (const w of high) for (const p of [2, 3, 5, 7]) expect(w.parts).toContain(p);
-    for (const w of [...low, ...off]) expect(w.parts).not.toContain(7);
+  it('mix only 2, 3 and 5, at any number (Ed, question 484: no 7s)', () => {
+    for (const start of [45, 1009, 1_000_003, 2 ** 30]) {
+      const rows = ride(31, { ...OFTEN, hyperspace: false }, 300, start, true).placed.filter((w) => w.wall.primes);
+      expect(rows.length, `from ${start}`).toBeGreaterThan(2);
+      for (const w of rows) for (const p of w.parts) expect([2, 3, 5]).toContain(p);
+    }
   });
 
   it('never come with walls off, in hyperspace or before the third wall', () => {

@@ -19,7 +19,7 @@ import { joinDebug, JOIN_KINDS, type JoinKind } from './render/curveAway';
 import { SKIES } from './render/skyLook';
 import { cinematic, smashWeight, type RigSettings } from './render/director';
 import { headlightLook, withoutHeadlights } from './render/headlights';
-import { belowHyperspace, createState, forceCrossing, mixedRowPrimes, mixedRowSet, placeMixedRow, placeRamp, placeWall, resetScore, roadAt, step, STEP, type Fork, type SimState } from './sim/sim';
+import { belowHyperspace, createState, forceCrossing, MIXED_ROW_PRIMES, mixedRowPrimes, placeMixedRow, placeRamp, placeWall, resetScore, roadAt, step, STEP, type Fork, type SimState } from './sim/sim';
 import { tuning } from './sim/tuning';
 import { primeIndex } from './sim/primes';
 import { holdRoad, Tutorial } from './tutorial';
@@ -165,7 +165,7 @@ if (params.has('jump')) look.jumpHeight = Number(params.get('jump')) || 0;
     const road = roadAt(state, state.dist + 150);
     const digits = wall.slice(3).split('').map(Number).filter((p) => p >= 2);
     const lanes = road.right - road.left + 1;
-    placeMixedRow(state, state.dist + 150, digits.length ? digits : mixedRowPrimes(state.seed, 1, lanes, mixedRowSet(state.score, tuning)), tuning);
+    placeMixedRow(state, state.dist + 150, digits.length ? digits : mixedRowPrimes(state.seed, 1, lanes, MIXED_ROW_PRIMES), tuning);
   }
   if (wall === 'often') {
     tuning.wallFirstRow = 2;

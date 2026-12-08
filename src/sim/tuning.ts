@@ -186,14 +186,12 @@ export const tuning = {
    * Fair as walls are: placed only where a formation within wallMaxSwipes swipes, in lanes it can reach in
    * time, breaks every lane it meets; otherwise the wall stays a one-prime wall and the mixed row is owed.
    * From the `mixedRowFrom`-th wall on (counting from 0: the first walls teach the one-prime wall).
-   * `mixedRowSevens`: 7s join the mix once the number is `mixedRowSevensFrom` or more (off: Ed is asked).
+   * Always 2, 3 and 5, at any number (Ed, 2026-12-08, question 484: no 7s).
    * Off: a seeded run is exactly as before.
    */
   mixedRows: true,
   mixedRowShare: 0.5,
   mixedRowFrom: 2,
-  mixedRowSevens: false,
-  mixedRowSevensFrom: 1000,
   /**
    * The big machines (Ed, 2026-12-06 and 07; with sizeClasses). Heavy industry from 67 to 97: each thing of
    * those primes is a machine `industryShare` of the time (decided by hash), otherwise the huge ladder's

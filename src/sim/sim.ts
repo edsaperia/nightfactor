@@ -1940,10 +1940,8 @@ export function mixedRowPrimes(seed: number, key: number, lanes: number, set: re
   return out;
 }
 
-/** The small primes a mixed row mixes: 2, 3 and 5, and 7 too from mixedRowSevensFrom if mixedRowSevens is on. */
-export function mixedRowSet(score: number, t: Tuning = defaultTuning): number[] {
-  return t.mixedRowSevens && score >= t.mixedRowSevensFrom ? [2, 3, 5, 7] : [2, 3, 5];
-}
+/** The small primes a mixed row mixes, at any number: 2, 3 and 5 (Ed, 2026-12-08, question 484: no 7s). */
+export const MIXED_ROW_PRIMES: readonly number[] = [2, 3, 5];
 
 /**
  * Whether a one-prime smash wall about to be placed (fair, and not a gate wall) is a mixed row instead, and if
@@ -1961,7 +1959,7 @@ function chooseMixedRow(s: SimState, t: Tuning, d: number): number[] | null {
   const road = roadAt(s, d);
   const lanes = road.right - road.left + 1;
   if (lanes < 3) return null;
-  const set = mixedRowSet(s.score, t);
+  const set = MIXED_ROW_PRIMES;
   for (let attempt = 0; attempt < 6; attempt++) {
     const primes = mixedRowPrimes(s.seed, s.wallCount * 8 + attempt, lanes, set);
     const sol = rowSolution(s, primes, road.left, t.wallMaxSwipes, t, roadLaneCount(s));
