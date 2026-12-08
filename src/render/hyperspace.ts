@@ -36,7 +36,16 @@ export const THIN_OUT = 260;
 /** seconds over which the void gives way to the city after a wipeout */
 export const WIPE_FADE = 1.2;
 
-const COLS = 64;
+/**
+ * The heat of ζ is worked out from σ = SIGMA_LO to SIGMA_HI (Ed, 2026-12-08: "the edges of the ribbon should fade out
+ * wider, so it looks like part of an infinite surface rather than a ribbon"): the strip itself is 0 to 1, and about a
+ * road's width on each side the surface carries on with ζ's real values there, fading out. 64 columns to each unit of σ.
+ */
+const SIGMA_LO = -1;
+const SIGMA_HI = 2;
+const COLS = 64 * (SIGMA_HI - SIGMA_LO);
+/** the texture column (fractional) for σ */
+const colAt = (sigma: number) => ((Math.min(SIGMA_HI, Math.max(SIGMA_LO, sigma)) - SIGMA_LO) / (SIGMA_HI - SIGMA_LO)) * (COLS - 1);
 const ROWS = 2048;
 const DT = 0.02;
 /** rows of ζ worked out at most each frame (a few more than top speed uses) */
@@ -123,6 +132,45 @@ void main() {
 }
 `;
 
+/**
+ * The surface beyond the rails (Ed, 2026-12-08: "the edges of the ribbon should fade out wider, so it looks like part of
+ * an infinite surface rather than a ribbon"): the heat of ζ carried on at its real values past σ = 0 and σ = 1 for
+ * about a road's width each side, dimmer than the strip and with none of its lines, fading smoothly to nothing, so it
+ * never reads as road. Cheap: one texture read, no poles' winding, no marks. Drawn after the vortex, writing no depth,
+ * so the vortex shows through where it fades.
+ */
+const RIBBON_OUTER_FRAG = /* glsl */ `
+uniform sampler2D uZeta;
+uniform float uRowNow, uRowsPerM;
+uniform vec3 uC0, uC2, uNight, uHot;
+varying float vAhead;
+varying float vSigma;
+varying float vAlpha;
+varying float vWidth;
+void main() {
+  if (vAlpha <= 0.001) discard;
+  // how far out past the nearer rail, in road widths (0 at the rail)
+  float out1 = max(-vSigma, vSigma - 1.0);
+  if (out1 <= 0.0 || out1 >= 1.0) discard;
+  float row = uRowNow + vAhead * uRowsPerM;
+  vec2 uv = vec2(((vSigma - (${SIGMA_LO.toFixed(1)})) / ${(SIGMA_HI - SIGMA_LO).toFixed(1)} * ${COLS - 1}.0 + 0.5) / ${COLS}.0, (row + 0.5) / ${ROWS}.0);
+  vec2 w = texture2D(uZeta, uv).rg * 2.0 - 1.0;
+  float lw = min(length(w), 0.995);
+  float logm = log(max(lw / (1.0 - lw), 1e-4));
+  float k = clamp((-logm + 2.2) / 5.0, 0.0, 1.0);
+  vec3 col = mix(uNight * 0.6, uC0 * 0.7, smoothstep(0.0, 0.35, k));
+  col = mix(col, uC2 * 0.85, smoothstep(0.35, 0.72, k));
+  col = mix(col, uHot * 0.9, smoothstep(0.78, 1.0, k));
+  // dimmer than the strip, fading out over a road's width (and into the distance, as the strip does)
+  col *= 0.55 * (1.0 - 0.6 * smoothstep(200.0, 700.0, vAhead));
+  float fade = 1.0 - smoothstep(0.0, 1.0, out1);
+  // (from just past the rails, so the rails stay the strip's own bright edges)
+  float a = fade * fade * smoothstep(0.0, 0.04, out1) * vAlpha * (1.0 - smoothstep(350.0, ${AHEAD_MAX - 20}.0, vAhead));
+  gl_FragColor = vec4(col, a);
+  if (any(isnan(gl_FragColor)) || any(isinf(gl_FragColor))) gl_FragColor = vec4(0.0);
+}
+`;
+
 const RIBBON_FRAG = /* glsl */ `
 uniform sampler2D uZeta;
 uniform float uRowNow, uRowsPerM;
@@ -157,6 +205,8 @@ float aline(float x, float width) {
 
 void main() {
   if (vAlpha <= 0.001) discard;
+  // (the wide surface beyond the rails is RIBBON_OUTER_FRAG's: this, the costly one, stops 2 m past them)
+  if (vSigma * vWidth < -2.0 || (1.0 - vSigma) * vWidth < -2.0) discard;
   // Poles: ζ/(s − a) near each, so the lines wind once round it and the modulus climbs; a ring of the hazard colour at its foot.
   float wind = 0.0;
   float lift = 0.0;
@@ -174,7 +224,7 @@ void main() {
     ring += (0.55 * exp(-r * r / (c.z * c.z * 1.2)) + 0.3 * exp(-sq((r - c.z) / 0.45))) * c.w;
   }
   float row = uRowNow + vAhead * uRowsPerM;
-  vec2 uv = vec2((clamp(vSigma, 0.0, 1.0) * ${COLS - 1}.0 + 0.5) / ${COLS}.0, (row + 0.5) / ${ROWS}.0);
+  vec2 uv = vec2(((clamp(vSigma, 0.0, 1.0) - (${SIGMA_LO.toFixed(1)})) / ${(SIGMA_HI - SIGMA_LO).toFixed(1)} * ${COLS - 1}.0 + 0.5) / ${COLS}.0, (row + 0.5) / ${ROWS}.0);
   vec2 w = texture2D(uZeta, uv).rg * 2.0 - 1.0;
   float lw = min(length(w), 0.995);
   float m = lw / (1.0 - lw);
@@ -431,6 +481,8 @@ void main() {
 /** One ribbon: the road you are on, or a branch of a fork. */
 class Ribbon {
   readonly mesh: THREE.Mesh;
+  /** the surface beyond the rails, on the same geometry (RIBBON_OUTER_FRAG) */
+  readonly outer: THREE.Mesh;
   private readonly pos: THREE.BufferAttribute;
   private readonly sigma: THREE.BufferAttribute;
   private readonly lanes: THREE.BufferAttribute;
@@ -439,9 +491,9 @@ class Ribbon {
   /** the left edge, in lanes from lane 0 (so the lane lines stay put while an edge lane grows or leaves) */
   private readonly edge: THREE.BufferAttribute;
   /** vertices across each row (so the strip can bow into a U or a ^, not only twist as a flat sheet) */
-  private static readonly ACROSS = 13;
+  private static readonly ACROSS = 31;
 
-  constructor(mat: THREE.ShaderMaterial, aheads: Float32Array) {
+  constructor(mat: THREE.ShaderMaterial, aheads: Float32Array, outerMat: THREE.ShaderMaterial) {
     const n = aheads.length;
     const k = Ribbon.ACROSS;
     const geo = new THREE.BufferGeometry();
@@ -476,13 +528,19 @@ class Ribbon {
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 1;
     this.mesh.name = 'critical strip';
+    this.outer = new THREE.Mesh(geo, outerMat);
+    this.outer.frustumCulled = false;
+    // after the vortex (2), before the poles (3)
+    this.outer.renderOrder = 2.5;
+    this.outer.name = 'critical strip, beyond the rails';
   }
 
   /** row i: from xL to xR (metres) at height y, `lanes` lanes, seen `alpha` (0 for none) */
   set(i: number, xL: number, xR: number, y: number, z: number, lanes: number, alpha: number, edge = 0): void {
-    const margin = 3;
     const k = Ribbon.ACROSS;
     const w = Math.max(0.5, xR - xL);
+    // a road's width beyond each rail (σ from −1 to 2), where the surface carries on and fades out (it was 3 m)
+    const margin = w;
     for (let j = 0; j < k; j++) {
       const f = j / (k - 1);
       const v = i * k + j;
@@ -497,6 +555,7 @@ class Ribbon {
 
   done(any: boolean): void {
     this.mesh.visible = any;
+    this.outer.visible = any;
     if (!any) return;
     this.pos.needsUpdate = this.sigma.needsUpdate = this.lanes.needsUpdate = this.alpha.needsUpdate = this.width.needsUpdate = this.edge.needsUpdate = true;
   }
@@ -546,6 +605,7 @@ export class Hyperspace {
 
   private readonly tex: THREE.DataTexture;
   private readonly texData = new Uint8Array(COLS * ROWS * 4);
+  private readonly outerMat: THREE.ShaderMaterial;
   private rowBase = 0;
   private rowFrom = 0;
   private rowTo = 0;
@@ -616,9 +676,18 @@ export class Hyperspace {
         uGram: { value: new Array(MAX_MARKS).fill(0) },
       },
     });
-    this.main = new Ribbon(this.mat, this.aheads);
-    this.branches = [new Ribbon(this.mat, this.aheads), new Ribbon(this.mat, this.aheads)];
-    this.group.add(this.main.mesh, ...this.branches.map((b) => b.mesh));
+    this.outerMat = new THREE.ShaderMaterial({
+      vertexShader: RIBBON_VERT,
+      fragmentShader: RIBBON_OUTER_FRAG,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      // the very uniforms of the strip's own material (the same ζ ring, rows and palette)
+      uniforms: this.mat.uniforms,
+    });
+    this.main = new Ribbon(this.mat, this.aheads, this.outerMat);
+    this.branches = [new Ribbon(this.mat, this.aheads, this.outerMat), new Ribbon(this.mat, this.aheads, this.outerMat)];
+    this.group.add(this.main.mesh, ...this.branches.map((b) => b.mesh), this.main.outer, ...this.branches.map((b) => b.outer));
 
     this.poleMat = new THREE.ShaderMaterial({
       vertexShader: POLE_VERT,
@@ -921,7 +990,7 @@ export class Hyperspace {
     const l = p.laneToX(e.left - 0.5);
     const sigma = Math.min(1, Math.max(0, (x - l) / Math.max(1e-3, p.laneToX(e.right + 0.5) - l)));
     const k = Math.floor((this.tAt(d) - T0) / DT);
-    const base = (((k - this.rowBase) % ROWS) + ROWS) % ROWS * COLS * 4 + Math.round(sigma * (COLS - 1)) * 4;
+    const base = (((k - this.rowBase) % ROWS) + ROWS) % ROWS * COLS * 4 + Math.round(colAt(sigma)) * 4;
     const wr = this.texData[base] / 127.5 - 1, wi = this.texData[base + 1] / 127.5 - 1;
     const lw = Math.min(Math.hypot(wr, wi), 0.995);
     const logm = Math.log(Math.max(lw / (1 - lw), 1e-4));
@@ -935,7 +1004,7 @@ export class Hyperspace {
   }
 
   private writeRow(k: number): void {
-    zetaRowComplex(T0 + k * DT, 0, 1, this.reRow, this.imRow);
+    zetaRowComplex(T0 + k * DT, SIGMA_LO, SIGMA_HI, this.reRow, this.imRow);
     const base = (((k - this.rowBase) % ROWS) + ROWS) % ROWS * COLS * 4;
     for (let j = 0; j < COLS; j++) {
       const re = this.reRow[j], im = this.imRow[j];
