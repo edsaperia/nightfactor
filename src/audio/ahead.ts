@@ -62,8 +62,12 @@ export function inputsDiffer(a: MusicInputs, b: MusicInputs): boolean {
   );
 }
 
+/** OfflineAudioContexts made for bars drawn ahead since the page opened (for the crash report, src/crashLog.ts). */
+export const aheadCounts = { contexts: 0 };
+
 /** An OfflineAudioContext for one bar drawn ahead (`seconds` long) and its stems: dry on channels 0-1, the reverb's send on 2-3. */
 export function stemContext(sampleRate: number, seconds: number): { oc: OfflineAudioContext; stems: Stems } {
+  aheadCounts.contexts++;
   const oc = new OfflineAudioContext(4, Math.ceil(sampleRate * seconds), sampleRate);
   const merge = oc.createChannelMerger(4);
   merge.connect(oc.destination);
@@ -215,6 +219,11 @@ export class MusicAhead {
     } catch {
       /* not started */
     }
+  }
+
+  /** Bars held now: rendering or queued, and dropped ones still playing until their replacement arrives. */
+  get held(): number {
+    return this.bars.length + this.superseded.length + this.bars.reduce((n, b) => n + (b.replaces?.length ?? 0), 0);
   }
 
   /** Everything queued stopped (the music stopped or rebuilt). */

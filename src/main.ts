@@ -31,6 +31,8 @@ import { MAX_SCORE } from './sim/primes';
 import { PauseScene } from './render/pauseScene';
 import { BUILD, changedSettings, debugLines, snapshotSettings } from './debugLine';
 import { deviceNow } from './deviceInfo';
+import { endedText, startCrashLog, type Ended } from './crashLog';
+import { aheadCounts } from './audio/ahead';
 import { perf, perfData, perfFrameEnd, perfFrameStart, perfLast, perfSetUp, perfSlow, perfStart, setPerf } from './perf';
 import { decodeReplay, encodeReplay, Recorder, Replayer, startPlay, stateCheck, type Replay } from './replay';
 
@@ -974,7 +976,7 @@ function debugLinesNow(camera: ReturnType<typeof view.cameraReport> | undefined,
       ...changedSettings('tuning', defaults.tuning, tuning),
     ],
     replay: replayCode(), near, replayCheck,
-  }).join('\n');
+  }).concat(endedText(crashes)).join('\n');
 }
 
 document.addEventListener('visibilitychange', () => {
@@ -985,6 +987,28 @@ document.addEventListener('visibilitychange', () => {
 
 if (mode === 'play') hud.hideTitle();
 requestAnimationFrame(frame);
+
+// The crash report (src/crashLog.ts): a breadcrumb every few seconds of play, a clean exit marked when the page is
+// hidden or closed, and a session that ended otherwise (iOS killing the page for memory) shown in the debug text.
+let crashes: Ended[] = [];
+crashes = startCrashLog(
+  () => !paused && mode !== 'title',
+  () => {
+    const info = view.renderer.info;
+    const heap = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory;
+    const r = replayCode();
+    const held = audio.aheadHeld();
+    return {
+      lines: whereText().split('\n').slice(0, 3).join('\n'),
+      replay: r.code ?? (r as { off: string }).off,
+      heapMb: heap ? heap.usedJSHeapSize / 1048576 : undefined,
+      geometries: info.memory.geometries,
+      textures: info.memory.textures,
+      programs: info.programs?.length ?? 0,
+      audio: held === null ? undefined : `bars held ${held}, contexts made ${aheadCounts.contexts}`,
+    };
+  },
+);
 
 // Handy in the browser console, and for automated checks.
 (window as unknown as Record<string, unknown>).battlebike = {
@@ -1039,6 +1063,10 @@ requestAnimationFrame(frame);
   get replay() {
     const r = replayCode();
     return r.code ? `${location.origin}${location.pathname}?replay=${r.code.replace(/ /g, '-')}` : (r as { off: string }).off;
+  },
+  /** the past sessions that ended unexpectedly (src/crashLog.ts) */
+  get crashes() {
+    return crashes;
   },
   /** the pause screen's debug text */
   get where() {

@@ -131,6 +131,9 @@ src/ending.ts  The ending (Ed, 2026-12-08): its clock (the world's fade, the vor
                hand-over to the PROVED loading screen), its words (RIEMANN HYPOTHESIS: PROVED!, QED) and the browser's record of its
                proofs (localStorage nightfactor.proved). Pure, tested in test/ending.test.ts; main.ts runs it on the rules' 'proved'.
 src/main.ts    Wires it together.
+src/crashLog.ts  The crash report: a breadcrumb in localStorage every few seconds of play, a clean exit marked when the page is
+               hidden or closed, and the last 3 sessions that ended otherwise (iOS killing the page) in the debug text. Pure
+               but for `startCrashLog`; tested in test/crashLog.test.ts.
 src/musicLab.ts, music.html  The music lab: a fader for the number, the tempo curves to drag, the switch, the styles,
                a level for each part (drums, bass, chords and pads, lead, riser and hits), the bass's tone, and a settings export, on the game's own engine. Not part of the site: `npm run build:lab` makes
                one self-contained file in dist-lab/, opened in the coordinator's session (Ed, 2026-12-06).

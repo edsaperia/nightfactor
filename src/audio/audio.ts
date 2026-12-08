@@ -555,6 +555,11 @@ export class GameAudio {
    * stalls (src/audio/scheduler.ts: bars held late, re-syncs, seconds left unlaid, the look-ahead now, the longest
    * tick) and what the watchdog has mended (src/audio/watchdog.ts).
    */
+  /** The music drawn ahead's bars held now (src/audio/ahead.ts), or null when it plays live or has not started. */
+  aheadHeld(): number | null {
+    return this.music?.ahead ? this.music.ahead.held : null;
+  }
+
   musicStatus(): {
     bpm: number;
     gear: string;
