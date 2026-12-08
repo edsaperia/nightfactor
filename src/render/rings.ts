@@ -82,11 +82,12 @@ void main() {
   vLast = aRing.w;
   vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(0.0, uR * uRise, 0.0, 1.0);
   float depth = max(1.0, -mvPosition.z);
-  // a far ring keeps a thin line, about two pixels wide (Ed, 2026-12-08: thinner; it was four), and grows so it still
-  // reads as a ring (at least 44 pixels across)
+  // A far ring shrinks with distance like everything else (Ed, 2026-12-08: "the circles seem to get larger when they're
+  // far away": it used to be grown to stay at least 44 pixels across, so past about 100 m it stopped shrinking and
+  // read as bigger than the road under it). Its line keeps about a pixel and a bit, so it stays faintly visible.
   float px = depth * uPixel;
-  float grow = max(1.0, px * 22.0 / uR);
-  vLine = max(0.06, px * 1.1) / (uR * grow);
+  float grow = 1.0;
+  vLine = min(0.45, max(0.06, px * 1.1) / uR);
   vFar = smoothstep(80.0, 400.0, depth);
   vQ = position.xy * 2.0 * 1.25;
   vec4 local = vec4(position.x * 2.0 * 1.25 * uR * grow, uR * uRise + position.y * 2.0 * 1.25 * uR * grow, 0.0, 1.0);

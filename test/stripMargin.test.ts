@@ -24,6 +24,12 @@ describe("the strip's margin never hides what lies beside it", () => {
   });
 });
 
+describe('the far end of the strip never reads as an edge', () => {
+  it('the vortex is drawn before the strip, so the strip fades over it rather than cutting it away', () => {
+    expect(src).toContain('this.vortex.renderOrder = 0.5;');
+  });
+});
+
 // Ed, 2026-12-08 (question 499): "the edges of the ribbon should fade out wider, so it looks like part of an infinite
 // surface rather than a ribbon".
 describe('the surface carries on past the rails', () => {

@@ -283,7 +283,12 @@ const TWIST = `
     float twH = twQ.y;
     vec2 twFlat = vec2(twQ.x, twQ.y + twB.x * twQ.x * twQ.x);
     vec2 twRigid = vec2(twAx + twDx * twNc - twH * twNs, twB.x * twAx * twAx + twDx * twNs + twH * twNc);
-    twQ = mix(twFlat, twRigid, smoothstep(0.0, 0.3, twH));
+    // (a surface, the critical strip, follows the bow point by point even where it rises: the poles' skirts)
+    #ifdef TWIST_SURFACE
+      twQ = twFlat;
+    #else
+      twQ = mix(twFlat, twRigid, smoothstep(0.0, 0.3, twH));
+    #endif
     float twCos = cos(twA.x), twSin = sin(twA.x);
     twW.xy = twA.zw + vec2(twCos * twQ.x - twSin * twQ.y, twSin * twQ.x + twCos * twQ.y);
     mvPosition = viewMatrix * twW;

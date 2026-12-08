@@ -199,6 +199,11 @@ describe('ring rows never hide what is ahead', () => {
       prev = v;
     }
   });
+  it('a far ring shrinks with distance like everything else (no least size on screen)', () => {
+    // Ed, 2026-12-08: "the circles seem to get larger when they're far away"; they were grown to stay 44 pixels across
+    expect(ringsSrc).not.toContain('px * 22.0 / uR');
+    expect(ringsSrc).toContain('float grow = 1.0;');
+  });
   it('a ring is never brighter than a pole: capped well under a pole\'s glowing beam but for the flare by the bikes', () => {
     // a pole's beam is its hot colour (the hazard colour towards white) times 2.6, past the bloom's threshold
     expect(RING_CAP).toBeLessThan(1);
