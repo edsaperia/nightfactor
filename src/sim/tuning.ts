@@ -46,6 +46,21 @@ export const tuning = {
   /** share of obstacles whose prime is above your score, and how many primes above it they can be */
   overLevelChance: 0.12,
   overLevelReach: 3,
+  /**
+   * Big variety below 200 (Ed, 2026-12-08, question 522): on top of the usual row, now and then one extra obstacle
+   * from the big tiers, bigVarietyMin to bigVarietyMax (67 to 199: heavy industry, war machines, titans), picked on a
+   * log scale within that range. The chance a row gets one is bigVarietyShare (6%) times the row's ordinary
+   * obstacles at 2, falling linearly in log n to nothing at bigVarietyUntil (see `bigVarietyRate`), times
+   * bigVariety: 0 = off (a seeded run exactly as before), 1 = as Ed asked, more for review (?variety=often is 5).
+   * Never in the first bigVarietyFromRow rows (about 15 s of riding), and only where the row still leaves an open
+   * run of lanes as wide as the formation. Drawn from its own random numbers.
+   */
+  bigVariety: 1,
+  bigVarietyShare: 0.06,
+  bigVarietyUntil: 200,
+  bigVarietyMin: 67,
+  bigVarietyMax: 199,
+  bigVarietyFromRow: 6,
 
   /**
    * Speed follows the number you are on, on a log scale, with no cap (Ed, 2026-12-06; it used to

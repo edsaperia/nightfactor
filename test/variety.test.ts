@@ -244,7 +244,8 @@ describe('two-lane obstacles', () => {
 });
 
 describe('mixed smash walls', () => {
-  const WALLS = { ...tuning, wallGapMin: 6, wallGapMax: 8, wallFirstRow: 4, wallFirstSpread: 2 };
+  // (Without the extra big obstacles below 200, tuning.bigVariety: they came after this was measured.)
+  const WALLS = { ...tuning, wallGapMin: 6, wallGapMax: 8, wallFirstRow: 4, wallFirstSpread: 2, bigVariety: 0 };
 
   it.each([
     ['with the old fairness rule, keeps it fair', true],

@@ -145,6 +145,8 @@ if (params.get('trio') === 'often') {
 // ?arch=often (with ?trio=often): every three-lane titan is an arch over its middle lane; ?arch=0 none.
 if (params.has('arch')) tuning.titanArches = params.get('arch') === 'often' ? 1 : Number(params.get('arch')) || 0;
 if (params.get('machines') === '0') tuning.bigMachines = false;
+// ?variety=often: the extra big obstacles below 200 five times as often (tuning.bigVariety, 30% of rows' obstacles at 2); ?variety=0 none, or a number.
+if (params.has('variety')) tuning.bigVariety = params.get('variety') === 'often' ? 5 : Number(params.get('variety')) || 0;
 // ?trick=backflip (barrel, spin, superman, nohander, heelclick) forces the trick a lone jumper does, for review;
 // ?jump=0 draws the old, lower jump (look.jumpHeight).
 jumpReview.trick = trickFromParam(params.get('trick'));
