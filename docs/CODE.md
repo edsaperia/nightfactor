@@ -1,0 +1,124 @@
+# How it's organised
+
+The rules and the drawing are kept apart, so either can change without disturbing the other.
+
+```
+src/sim/       The rules. Plain data, fixed 60 Hz step, seeded randomness. No Three.js, no DOM.
+  sim.ts         state, step(), intents in, events out
+  primes.ts      factorising, primality and counting primes, fast at any number up to the ceiling (2⁵³ − 1)
+  tuning.ts      every gameplay number
+  sizeClasses.ts the size classes: which class each prime is, each class's box, the huge ladder from 67, the big machines' tiers and the titans' primes
+  rng.ts         seeded random numbers
+src/input/     Keyboard and touch, turned into intents ("change lane left").
+src/render/    Everything you see. Reads the state, listens to events, never changes the rules.
+  view.ts        camera, bike lights, bloom, shake
+  director.ts    the camera director: moods that follow the situation, fork pull-back, crane-up,
+                 punch-in, the wipeout shot, the hand-held feel
+  world.ts       road ribbons, barriers, streetlights, footbridges, lantern strings
+  elevation.ts   how high the roads are along their length, ramps and broken decks included, and the bikes' path off a broken deck (pure functions, tested)
+  edgeFill.ts    where a road ribbon's strip of edge samples has no road, holds the nearest road's edges and height, so a road starting in mid-air is not dragged down to the bikes' height between samples (pure function, tested)
+  drops.ts       broken decks: which roads coming down a level end in one, where the edge is and how far the fall carries,
+                 kept clear of everything the rules will judge (pure functions and a small planner, tested)
+  brokenDeck.ts  the broken deck as drawn: the ragged edge, the warnings on the approach, the far side of the span
+  deck.ts        the flyovers' decks: the slab, its fascia and strip light, the underside's girders, cross-beams and lamps,
+                 and the piers, under every road off the ground, shaped on the graphics card from the road's edge samples
+  zeta.ts        the zeta range's pure parts: zeta by Euler–Maclaurin, the landscape's height (−log |ζ|, clipped) a row at a time,
+                 how far up the strip the range has scrolled for the distance ridden, its colour ramp from the palette (tested)
+  zetaRange.ts   the zeta range as drawn: one heightfield mesh behind the city, its heights streamed into a ring texture
+  rivers.ts      river crossings' drawing parts: the rules' plan (src/sim/crossings.ts: where they fall, which kind of bridge,
+                 where a drawbridge's bascule is) re-exported, how the city thins towards the water tower by tower (tested)
+  river.ts       river crossings as drawn: the water, the quays, and six kinds of bridge, each merged by material
+  drawbridge.ts  the open drawbridge's invisible hump: how high the road is drawn over the bascule, and where it is cut away (tested)
+  skyLook.ts     the skies' pure parts: what each palette's sky holds, the blend between two, the Dirichlet sums the galaxy is
+                 drawn from, the lightning (when it strikes, each bolt's shape, the flash, the thunder) (tested)
+  sky.ts         the sky as drawn: one full-screen shader at the far plane, behind the range; its light on the rest (skyLight.ts)
+  curveAway.ts   how the branch you did not take bends away behind the towers, and where each joining road comes from (pure functions, tested)
+  otherBranch.ts which obstacles are drawn on the branch you did not take (pure, tested)
+  city.ts        the towers beside the road, in three layers, built from a library of shapes and merged
+  signs.ts       neon signs, road signs and advertising screens, lettered in Chinese
+  bike.ts        bike generator: seed + tier -> BikeSpec (data) -> model
+  bikeLadder.ts  the bike ladder: which class each prime rides (tier, class, grade), plain numbers
+  bikeFuture.ts  the classes from the exo-bike up: their bodywork and wheels
+  colors.ts      the live palette: every palette colour, one per prime shared by bikes and obstacles, updated as it drifts
+  hugeColours.ts the colours of primes from 61 up: 31 per palette from its own scale, picked by the prime
+  palettes.ts    the palettes: each one's prime scale and city light, and the choice of palette for each run
+  drift.ts       the palette drift: the blend in OKLab, the schedule, the colour remap, the pairs it avoids
+  remap.ts       the drift's shader pieces: OKLab on the graphics card, and the colour remap
+  colorMath.ts   colour difference (CIEDE2000), OKLab and simulated colour blindness, for checking palettes
+  labels.ts      floating numbers
+  font.ts        Zen Dots, the typeface of the numbers and the HUD: bundled with the game (SIL Open Font License), never fetched from Google
+  obstacles.ts   everything in the road: pooling, enemy riders, hologram numbers, the lights that follow them
+  obstacleKit.ts     the kit of parts the catalogue builds from: the car kit (body styles, poses, liveries, damage, turns),
+                     trucks and buses, street clutter, military hardware, the huge pieces, the barricades' gates and big pieces
+  bigMachines.ts the big machines' models: heavy industry, war machines and titans, the titan arches and their lit passage (original designs, a note on each)
+  hugeVehicles.ts the huge band's own colossi: launch crawler, drill rig, siege tower, radar crawler, the military hardware on a modular transporter
+  obstacleCatalogue.ts  every variant of every size class, one-lane, two-lane and three-lane; which one an obstacle wears (from its id),
+                     built once per build and cached (the long unused let go); what a wall's lane or a two-lane column wears
+  obstacleModels.ts  the obstacle ladder's models (holo-cone to mega-spire), each merged by material and shared; rust, graffiti and failing lights are in the shared materials
+  hazardEdges.ts     where the hazard edge strips run: each vertex's distance to its model's real edges (pure, tested)
+  ramps.ts       jump ramps: the lit kicker, its chevrons and its "+1"
+  jumpMotion.ts  the jump drawn: the bigger arc, the landing's squash, and the lone jumper's tricks over time (pure functions, tested)
+  walls.ts       smash walls: the striped panels, light strip, lamp posts and road light behind each lane's part
+  runup.ts       the ramp run-up: the chevrons painted along a ramp's lane for the 2.5 s before it, at least 100 m (one draw each, painted in its shader)
+  rings.ts       ring rows: in hyperspace a jump ramp is a row of glowing rings round its lane (one instanced draw, the ring in its shader)
+  runupPattern.ts  where the run-up's chevrons fall and how bright they are (pure functions, tested; its length is the rules', src/sim/rampRunup.ts)
+  pauseScene.ts  the pause screen's picture: the frozen game blurred, and the peak's riders posed in front of it (only while paused)
+  posePlan.ts    who stands where on the pause screen (pure, tested)
+  closeDetail.ts the pause screen's close-up detail pass over any bike the generator builds (rounded edges, tread, gloves, boots, visor, stitching, occlusion)
+  riderBody.ts   the pause screen's sculpted riders: each body one smooth surface on the rider's own skeleton, skinned to its joints, with sculpted gloves and boots
+  sdfBody.ts     signed-distance shapes and a surface-nets mesher in small steps, for riderBody.ts
+  gameBodies.ts  the nearest riders in play in the sculpted bodies, as rigid pieces, built in the background and put on unseen
+  rideIn.ts      the pause screen's ride-in: the approach, the braking skid and the settle (pure, tested)
+  times.ts       the times signs: the glowing "×" between neighbouring riders (one instanced draw)
+  headlights.ts  the headlights: the front bike of each lane lights the road ahead of itself (in every lit material's shader) and a soft beam in the air (one instanced draw)
+  bursts.ts      flashes, shockwave rings, debris
+  trail.ts       tail-light streaks
+  wrecks.ts      wipeouts: destroyed bikes going down and sliding
+  bend.ts        curves the road in the distance (drawing only; the rules stay straight)
+  batch.ts       merges the meshes that never move relative to each other into one per material (bikes, lamps, footbridges)
+  lens.ts        edge streaking at speed, colour fringing, vignette, grain, depth of field,
+                 widescreen flares
+src/audio/     Sound, driven by the same events.
+  music.ts       the soundtrack, synthesised live (no audio files), laid bar by bar on a clock whose tempo follows the
+                 speed (Ed's curve: 108 beats a minute on 2, 141 just past 100, 167.5 at about a million), changing only
+                 on beat boundaries; above the number 100 the Liquid drum & bass gear takes over at the same tempo, after
+                 a bar of riser; ?music=synth keeps to the synthwave alone, ?music=fixed is the old fixed-108 soundtrack,
+                 &musicset= takes the music lab's copied settings
+  tempo.ts       the tempo curves, speed and number, the gear switch with hysteresis, the bar clock (pure, tested)
+  dnb.ts         the drum & bass gear: liquid, neurofunk, jump-up and breakbeat, in the soundtrack's key and chords
+  hyper.ts       hyperspace's music, four directions to choose from (autonomic, atmospheric, dub techno, drumless), a
+                 layer over the gears with a two-bar way in and out at the same tempo; in the music lab only, not yet
+                 wired to the game (Ed, 2026-12-07)
+  harmony.ts     the key, chords and scale both gears share
+  sfx.ts         smashes, hits, score blips, thunder (the smash and wall sounds rendered into buffers ahead of time)
+src/hud.ts     The score (the peak), banners, the best score on the title card, the pause screen's logo, score and debug button; sizes, places and glows the dial.
+src/dial.ts    The dial: ticks counting the number you are on, and the number in segment digits.
+src/main.ts    Wires it together.
+src/musicLab.ts, music.html  The music lab: a fader for the number, the tempo curves to drag, the switch, the styles,
+               a level for each part (drums, bass, chords and pads, lead, riser and hits), the bass's tone, and a settings export, on the game's own engine. Not part of the site: `npm run build:lab` makes
+               one self-contained file in dist-lab/, opened in the coordinator's session (Ed, 2026-12-06).
+src/rhythm/, rhythm.html  The rhythm test page (see [Hyperspace as a rhythm game: the test page](HYPERSPACE.md#hyperspace-as-a-rhythm-game-the-test-page)): chart.ts its rules (pure,
+               tested in test/rhythm.test.ts), scene.ts its picture, main.ts the clock, input, HUD and knobs. Not used by the game.
+scripts/       bench.cjs, the performance benchmark; soak.cjs, an hour's automated ride charted, for leaks and decay; replay-hitches.cjs, a replay code played on the bench's harness with every slow frame listed and what happened in it; variety-frames.cjs, the obstacle catalogue in play (turned cars, two-lane pieces, a mixed wall); pixdiff.cjs, which compares two frames pixel by pixel;
+               equation-frames.cjs, frames of the dial and the times signs; hud-frames.cjs, the HUD layout; one-long-run-frames.cjs, the wipeout,
+               the leap and the landing, the bikes at 30 and 150 m/s, the score kept across two wipeouts; sky-frames.cjs, every sky;
+               machine-frames.cjs, the big machines in play (each tier, and the formation riding past a three-lane titan);
+               solid-frames.cjs, the machines closed at ride height, a titan arch ridden through, the colossi and the huge band's mix at 10^4, 10^6 and 10^9;
+               music-clips.cjs, the music's clips rendered offline as MP3 and measured; level-bots.cjs (levelBots.ts), difficulty measured with seeded bots
+               (a beginner, a prime-seeker and a power-of-two jumper; `node scripts/level-bots.cjs 12 1,2,3,4,5,6,7,8 rows` the mixed smash rows before and after);
+               mixed-row-frames.cjs, a mixed smash row ahead and a pack of 3s breaking it in the lanes of 2s, desktop and phone.
+test/          Rules tests (factorising, formations, smashing, armour, jump ramps (and that they come whatever the bikes carry), smash walls, determinism;
+               the size classes, two-lane obstacles (a lane always open, each column judged by its own number, nothing slipping between, never across a fork or a merge; on the log scale about as often as before it, by the number, `test/twoLaneRate.test.ts`) and mixed walls and their gates; mixed smash rows (`test/mixedRows.test.ts`: every lane filled from 2, 3 and 5, all three present, fair within three swipes in lanes reachable in time with the old fairness rule and coming where it held them back without it, ridden through cleanly by a bot that follows the way through, about half the one-prime walls with the walls where they were, only 2, 3 and 5 at any number); the big machines (their tiers and boxes, three-lane titans: a lane always open, never on narrow roads, across forks, in a ramp's stretch or the respawn's clear road; off exactly as main); titan arches (`test/titanArches.test.ts`: about a third of three-lane titans, the middle lane open with nothing under it, no ramp, no rider steering in, a bike through the passage untouched and one in either outer lane hit); the huge band's colossi (`test/hugeVehicles.test.ts`: two thirds of the huge band at 10^4, 10^6 and just under a billion, spires about a third of the big things, the titans' box and its length kept out of ramps' stretches and the clear road, military two-lane only, every colossus taller the bigger its number); every blocked lane drawn solid at ride height and every arch's passage clear (`test/solidLanes.test.ts`);
+               the speed from the number, nothing ridden through at 200 m/s, the respawn after a wipeout and the clear road after it;
+               huge numbers: obstacle levels, primality and factorising fast up to the ceiling, no step stalls, the ceiling itself), the road height and the broken decks
+               (which become drops, the fall, nothing met in the air over 40 seeded runs), the ramp run-up's pattern,
+               the palettes (prime scales, hazard colours), the palette drift, the hazard edge strips, the zeta range
+               (zeta against known values and zeros, the heights, the scroll, the colour ramp) and the skies (the Dirichlet sums
+               against zeta, the low sun, no hazard colour in any sky, the blend, the lightning's timing and bolts).
+```
+
+Adding a mechanic usually means: a new intent in `src/input`, a rule and an event in `src/sim`, numbers in `tuning.ts`, and something in `src/render` that reacts to the event.
+
+## The road in the rules
+
+The road is a list of stretches, each with a left and right edge given as lane numbers (`state.road`), plus the next fork (`state.fork`) until you reach it. `roadView()` gives the road as it should be drawn, including side roads: the other branch, and both branches' roads about to merge. They are the same whichever branch your lead bike is lined up for, so changing lane before a fork never makes a road appear or vanish; the lamps, gantries and footbridges beyond the fork glide to the level of the branch you line up for. After the fork, the branch you did not take runs on beside you for 170 m, then bends away sideways along a widening arc and ends behind the near row of towers 420 m past the fork, well before the rules forget it at 500 m, so it never vanishes in view; its own joining road and anything on it go with it. Only what the rules have on that branch goes with it (what was stranded there when you took the fork, `state.offRoad`, and before the fork, what lies beyond it in its lanes): lane numbers carry on across the corridor, so once your own joining road has merged in on that side its lanes share the old branch's numbers, and what stands in them is on your road and drawn there (`onOtherBranch` in `src/render/otherBranch.ts`; Ed, 2026-12-07, "I just hit an invisible obstacle": it used to be hidden with the old branch). `laneCount`, `minLanes`, `maxLanes` and the fork distances in `tuning.ts` control it (`forks: false` switches forks off). The scenery is built round the widest the road can get. The road surface, markings and barriers are ribbons drawn by shaders that read each ribbon's edges and height from a small texture. Everything is drawn relative to the bikes, which stay at height zero: when your road climbs a ramp, the ground, the buildings and the other roads sink away beneath it.
