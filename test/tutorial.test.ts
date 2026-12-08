@@ -10,10 +10,13 @@ const DOWN: Intent = { type: 'shift', delta: -1, side: 0 };
 class FakeHud implements TutorialHud {
   views: (CardView | null)[] = [];
   glow = false;
+  /** the last clear() slid the card away (closed) rather than fading it */
+  closed = false;
   card(view: CardView): void {
     this.views.push(view);
   }
-  clear(): void {
+  clear(closed = false): void {
+    this.closed = closed;
     this.views.push(null);
   }
   highlightScore(on: boolean): void {
@@ -336,6 +339,27 @@ describe('tutorial (Ed’s script, 2026-12-08)', () => {
     expect(isOver()).toBe(true);
     expect(tut.stage).toBe('done');
     expect(hud.shown).toBe('');
+  });
+
+  it('closes at once when the last card is swiped on (question 516), and fades as before if the player just rides', () => {
+    const { s, tut, hud, walkTo, isOver, ride, until } = setup();
+    walkTo('luck');
+    until(() => s.score === 2 && s.peak === 2, () => [], 2); // the run reset to 2
+    expect(hud.view).toMatchObject({ index: 6, done: false, forward: true });
+    ride(1);
+    expect(isOver()).toBe(false);
+    tut.nav(1);
+    ride(0.05);
+    expect(isOver()).toBe(true);
+    expect(tut.stage).toBe('done');
+    expect(hud.shown).toBe('');
+    expect(hud.closed).toBe(true); // slid away, not faded
+    expect(s.score).toBe(2);
+    const other = setup();
+    other.walkTo('luck');
+    other.goTo(8);
+    expect(other.isOver()).toBe(true);
+    expect(other.hud.closed).toBe(false); // faded once the number passed 7
   });
 
   it('keeps the road clear of everything it did not place', () => {
