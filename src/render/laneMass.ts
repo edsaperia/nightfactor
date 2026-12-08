@@ -132,9 +132,11 @@ export function softLimit(x: number, limit: number): number {
 /**
  * The sweep: move `s` towards `goal` no faster than `vmax`, speeding up by at most `accel` and
  * slowing by at most `brake` m/s², braking in time to stop exactly on it. When the goal moves on
- * before it arrives (another press), it simply speeds up again: one continuous sweep.
+ * before it arrives (another press), it simply speeds up again: one continuous sweep. `swing` (lanes)
+ * carries it that far past the goal and back on a critically damped spring of stiffness `omega`
+ * (`MASS.swing`; a rider's own, src/render/riderVariety.ts, may be softer or stiffer).
  */
-export function sweepStep(s: Sweep, goal: number, vmax: number, accel: number, brake: number, dt: number, tail = 0, tailBrake = brake, swing = 0): void {
+export function sweepStep(s: Sweep, goal: number, vmax: number, accel: number, brake: number, dt: number, tail = 0, tailBrake = brake, swing = 0, omega = MASS.swing.omega): void {
   if (dt <= 0) return;
   const n = Math.max(1, Math.ceil(dt / SUB));
   const h = dt / n;
@@ -142,7 +144,7 @@ export function sweepStep(s: Sweep, goal: number, vmax: number, accel: number, b
   const swinging = swing > 0;
   const gliding = tail > 0 && !swinging;
   const stop = gliding || swinging ? Math.max(brake, tailBrake) : brake;
-  const w = MASS.swing.omega;
+  const w = omega;
   // The speed through the centre that carries it `swing` past on the spring (its peak is v / (ω e)).
   const through = swing * Math.E * w;
   for (let i = 0; i < n; i++) {

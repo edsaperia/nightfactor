@@ -53,7 +53,8 @@ import { CameraDirector, cinematic } from './director';
 import { packPlace, rigBack, SIZE_CAMERA_BACK, SIZE_CAMERA_FROM, SIZE_CAMERA_UP } from './reach';
 import { CALM, calmBody, calmLoose, calmStep, clearDanger, sweepLimits } from './calmLane';
 import { laneDanger, ORGANIC, PEEL, peelBias, peelCap, peelEagerness, peelGap, planPeel } from './peel';
-import { LaneBody, MASS, MASS_LANE, RiderBody, type Sweep, sweepStep } from './laneMass';
+import { LaneBody, LEAN_CAP, MASS, MASS_LANE, RiderBody, type Sweep, sweepStep } from './laneMass';
+import { riderLean, riderSwingLanes, type RiderTraits, riderTraits, spreadPacks, varietyAmount, varietyReflex } from './riderVariety';
 import { perf, perfEnd, perfNote, perfSlow, perfStart } from '../perf';
 import { describeLevel, ladderFor, QualityLadder, startLevel } from './qualityLadder';
 import { otherBranchOf } from './otherBranch';
@@ -262,6 +263,13 @@ export const look = {
    * place of the glide's brake-and-creep ending. Within a quarter of a lane; 0 is the glide exactly (`?swing=0`).
    */
   laneSwing: 0.7,
+  /**
+   * Clearly individual riders (src/render/riderVariety.ts; Ed, 2026-12-08, question 534), drawing only: 1 gives
+   * each rider, from its identity, its own swing size (±35%) and timing (±25%), reaction delay (up to 0.15 s),
+   * lean (±20%) and drop back, and the riders of a pack set off a full bike's gap apart; all of it shrinks back
+   * to the shared tight line near anything about to be judged. 0 is exactly as before (`?individual=0`).
+   */
+  riderVariety: 1,
   /**
    * Jumps (src/render/jumpMotion.ts; Ed, 2026-12-06), drawing only: the rules' air time and landing are
    * unchanged. jumpHeight 1 is the bigger arc (about 3 m above the lane at the top, more hang, a harder
@@ -528,6 +536,13 @@ interface Rider {
   lean: number;
   /** how far apart from the pack's middle that put them last frame (metres) */
   apart: number;
+  /**
+   * Their own sweep (src/render/riderVariety.ts): the line this rider chases in a lane change, in lanes, with
+   * their own swing size and timing, and how far it was from the rules' line last frame (metres). Unset with
+   * `look.riderVariety` at 0, when every rider chases the formation's one sweep.
+   */
+  sweep?: Sweep;
+  sweepGap?: number;
   /** what is on the back of their jacket now ("6*" for a jumped bike's number) */
   jacket: string;
   /** their body following the bike's roll a beat late (src/render/laneMass.ts) */
@@ -815,7 +830,9 @@ export class View {
   private sweepQuick = { v: 0, accel: 0, brake: 0, gap: SWEEP_GAP };
   private calmB = { pull: 1, stretch: 1, overshoot: 1, flick: 1, leanOmega: MASS.lean.omega, leanZeta: MASS.lean.zeta };
   /** scratch for the organic peel's plan, reused every lane change */
-  private peelPlan = { riders: [] as Rider[], x: new Float64Array(64), z: new Float64Array(64), id: new Float64Array(64), start: new Float64Array(64) };
+  private peelPlan = { riders: [] as Rider[], x: new Float64Array(64), z: new Float64Array(64), id: new Float64Array(64), start: new Float64Array(64), lane: new Float64Array(64), at: new Float64Array(64) };
+  /** scratch for one rider's traits (src/render/riderVariety.ts) */
+  private traits: RiderTraits = { swing: 1, omega: 1, lean: 1, drop: 1 };
   /** seconds left of a forced shove (the road narrowing), during which the peel stays tight */
   private shoved = 0;
   private lean = 0;
@@ -2165,27 +2182,68 @@ export class View {
   private organicStart(dir: number): void {
     const p = this.peelPlan;
     let n = 0;
+    let lane = 0;
     for (const slot of this.slots) {
       for (const r of slot.pack) {
         if (r.leave >= 0) continue;
         if (n >= p.x.length) {
           const grow = (a: Float64Array) => { const b = new Float64Array(a.length * 2); b.set(a); return b; };
-          p.x = grow(p.x); p.z = grow(p.z); p.id = grow(p.id); p.start = grow(p.start);
+          p.x = grow(p.x); p.z = grow(p.z); p.id = grow(p.id); p.start = grow(p.start); p.lane = grow(p.lane); p.at = grow(p.at);
         }
         p.riders[n] = r;
         p.x[n] = slot.x + r.ox;
         p.z[n] = r.oz;
         p.id[n] = r.head;
+        p.lane[n] = lane;
         n++;
       }
+      lane++;
     }
+    // Clearly individual riders (question 534): longer reflexes, and a pack's riders a bike's gap apart,
+    // shrunk back near anything about to be judged.
+    let tight = 0;
+    for (const slot of this.slots) tight = Math.max(tight, slot.tight ?? 0);
+    const vary = varietyAmount(look.riderVariety, this.shoved > 0 ? 1 : tight);
     const o = PEEL_PLAN;
     o.spreadMax = look.peelSpreadMax;
-    o.reflex = look.peelReflex;
+    o.reflex = varietyReflex(look.peelReflex, vary);
     o.follow = look.peelFollow;
-    planPeel(p.x, p.z, p.id, n, dir, o, p.start);
+    spreadPacks(p.x, p.z, p.lane, n, dir, this.t.laneWidth, vary, p.at);
+    planPeel(p.at, p.z, p.id, n, dir, o, p.start);
     for (let i = 0; i < n; i++) p.riders[i].hold = p.start[i];
     p.riders.length = 0;
+  }
+
+  /** A bike's identity for its own lean and drop back: its front rider's (0 for an empty pack). */
+  private slotId(slot: Slot): number {
+    for (const r of slot.pack) if (r.leave < 0) return r.head;
+    return 0;
+  }
+
+  /**
+   * One rider's own sweep (clearly individual riders, src/render/riderVariety.ts; question 534): the line it
+   * chases, stepped as the formation's sweep is (same limits, glide and brake) but with its own swing size and
+   * timing at `vary` (0..1), and waiting while the rider waits its turn. Started from the formation's sweep. Returns how far it is from the rules' line, metres.
+   */
+  private riderSweep(r: Rider, lead: number, leadLane: number, shift: number, vary: number, dt: number, glide: number, firm: number, swingCalm: number): number {
+    const lw = this.t.laneWidth;
+    let s = r.sweep;
+    if (!s) s = r.sweep = { x: this.sweep.x, v: this.sweep.v, past: this.sweep.past };
+    else {
+      if (shift !== 0) {
+        s.x += shift;
+        if (s.past !== undefined) s.past += shift;
+      }
+      const tr = riderTraits(r.head, vary, this.traits);
+      const lim = this.sweepLim;
+      const swing = riderSwingLanes(look.laneSwing, tr.swing, lw, MASS.swing.line, swingCalm, tr.omega);
+      // While the rider still waits its turn its sweep waits too (held within its gap of the line), so the
+      // swing comes at the rider's own time: a late rider swings as far as an early one, just later.
+      if (r.hold <= 0) sweepStep(s, lead, lim.v, lim.accel, lim.brake, dt, glide, firm, swing, MASS.swing.omega * tr.omega);
+      const off = s.x - leadLane;
+      if (Math.abs(off) > lim.gap) s.x = leadLane + Math.sign(off) * lim.gap;
+    }
+    return look.laneSweep * (s.x - leadLane) * lw;
   }
 
   /**
@@ -2861,6 +2919,8 @@ export class View {
     // lane no faster than they move, but speeds up and brakes rather than starting and stopping dead,
     // and carries its speed through a run of presses. Closing ranks moves it with the line.
     const lw = this.t.laneWidth;
+    // (Closing ranks moves each rider's own sweep with the line too: src/render/riderVariety.ts.)
+    const ranksShift = rebuilt ? leadLane - this.sweepLane : 0;
     if (rebuilt) {
       this.sweep.x += leadLane - this.sweepLane;
       if (this.sweep.past !== undefined) this.sweep.past += leadLane - this.sweepLane;
@@ -2886,6 +2946,10 @@ export class View {
       this.calm = calmStep(this.calm, danger, dt, moving, Math.min(1, look.laneCalm));
     }
     calmBody(this.calm, MASS.lean.omega, MASS.lean.zeta, this.calmB);
+    // The sweep's settings, kept for each rider's own sweep (clearly individual riders, question 534).
+    let sweepGlide = 0;
+    let sweepFirm = 0;
+    let swingCalm = 1;
     if (!alive) {
       this.sweep.x = leadLane;
       this.sweep.v = 0;
@@ -2900,9 +2964,12 @@ export class View {
       const glide = look.laneGlide > 0 ? look.laneGlide * (1 - this.calm) : 0;
       // Or, in its place, the swing past the centre and back (question 531): in lanes, within a quarter of a
       // lane, gentler in a calm drift, whose brake is its own.
-      const swing = look.laneSwing > 0 ? MASS.swing.line * Math.min(0.25, look.laneSwing / lw) * (1 + (MASS.swing.calm - 1) * this.calm) : 0;
+      swingCalm = 1 + (MASS.swing.calm - 1) * this.calm;
+      const swing = riderSwingLanes(look.laneSwing, 1, lw, MASS.swing.line, swingCalm);
       const firm = MASS.glide.brake / MASS_LANE;
-      sweepStep(this.sweep, state.lead, lim.v, lim.accel, lim.brake, dt, glide, swing > 0 ? firm + (lim.brake - firm) * this.calm : firm, swing);
+      sweepGlide = glide;
+      sweepFirm = swing > 0 ? firm + (lim.brake - firm) * this.calm : firm;
+      sweepStep(this.sweep, state.lead, lim.v, lim.accel, lim.brake, dt, glide, sweepFirm, swing);
       const off = this.sweep.x - leadLane;
       if (Math.abs(off) > lim.gap) this.sweep.x = leadLane + Math.sign(off) * lim.gap;
     }
@@ -2959,9 +3026,20 @@ export class View {
         const tight = (slot.tight = tightWas + (danger - tightWas) * Math.min(1, dt * (danger > tightWas ? TIGHTEN_ON : TIGHTEN_OFF)));
         let sum = 0;
         let count = 0;
+        // Clearly individual riders (src/render/riderVariety.ts): each chases a sweep of its own, its swing
+        // its own size and timing, all of it shrinking back to the shared one near anything about to be judged.
+        const vary = look.laneSweep > 0 ? varietyAmount(look.riderVariety, tight) : 0;
         for (const r of slot.pack) {
           if (r.leave >= 0) continue;
-          this.trail(r, moved, togo, dt, tight, this.sweepGap, chase);
+          if (look.riderVariety > 0 && look.laneSweep > 0) {
+            const gap = this.riderSweep(r, state.lead, leadLane, ranksShift, vary, dt, sweepGlide, sweepFirm, swingCalm);
+            const was = r.sweepGap ?? gap;
+            r.sweepGap = gap;
+            this.trail(r, moved, togo, dt, tight, gap, moved + gap - was);
+          } else {
+            r.sweep = r.sweepGap = undefined;
+            this.trail(r, moved, togo, dt, tight, this.sweepGap, chase);
+          }
           sum += r.lag;
           count++;
         }
@@ -2983,11 +3061,13 @@ export class View {
         // (In lanes: the lean is as it was on 2.4 m lanes, lane for lane, however wide they are.)
         const cb = this.calmB;
         const pathV = dt > 0 ? (ownMove + mass - massWas) / dt : 0;
-        slot.lean = body.leanStep(dt, pathV * (MASS_LANE / lw), look.laneLean, cb.flick, cb.leanOmega, cb.leanZeta, look.laneLeanModel, this.calm, look.laneGlide > 0 && look.laneSwing <= 0 ? 1 + (MASS.glide.leanOut - 1) * (1 - this.calm) : 1);
+        // (Each bike its own lean and drop back, clearly individual riders: its front rider's traits.)
+        const tr = riderTraits(this.slotId(slot), vary, this.traits);
+        slot.lean = riderLean(body.leanStep(dt, pathV * (MASS_LANE / lw), look.laneLean, cb.flick, cb.leanOmega, cb.leanZeta, look.laneLeanModel, this.calm, look.laneGlide > 0 && look.laneSwing <= 0 ? 1 + (MASS.glide.leanOut - 1) * (1 - this.calm) : 1), tr.lean, LEAN_CAP);
         // ...and turns its nose along its drawn path (the real shape, question 529), in real metres per second.
         slot.yaw = body.yawStep(dt, pathV, state.speed, Math.min(1, look.laneLeanModel));
         // ...and in a fast change falls a little behind its place, then catches up (held in near anything being judged).
-        slot.drop = body.dropStep(dt, pathV, state.speed, Math.max(0, look.laneDropBack) * (1 - tight));
+        slot.drop = body.dropStep(dt, pathV, state.speed, Math.max(0, look.laneDropBack) * (1 - tight) * tr.drop);
         // ...and swings back a little as it crosses, an arc into the move rather than a slide.
         const swing = Math.min(1, Math.abs(ownSpeed) * this.t.laneChangeTime / lw);
         slot.arc = (slot.arc ?? 0) + (swing - (slot.arc ?? 0)) * Math.min(1, dt * 9);
@@ -3007,6 +3087,7 @@ export class View {
         slot.x = leadX + state.facing * i * this.t.laneWidth + slot.settle + drift + slot.lag + mass;
       } else {
         slot.lean += (0 - slot.lean) * Math.min(1, dt * 14);
+        for (const r of slot.pack) r.sweep = r.sweepGap = undefined;
         slot.yaw = slot.body ? slot.body.yawStep(dt, 0, state.speed, 0) : 0;
         slot.drop = slot.body ? slot.body.dropStep(dt, 0, state.speed, 0) : 0;
         slot.arc = 0;

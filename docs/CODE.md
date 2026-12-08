@@ -64,6 +64,8 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   hazardEdges.ts     where the hazard edge strips run: each vertex's distance to its model's real edges (pure, tested)
   ramps.ts       jump ramps: the lit kicker, its chevrons and its "+1"
   jumpMotion.ts  the jump drawn: the bigger arc, the landing's squash, the lone jumper's tricks over time, a pack's riders taking the ramp one after another, and a machine changing in the air riding the rider's hop (pure functions, tested)
+  riderVariety.ts  clearly individual riders in a lane change: each rider's own swing size and timing, reflex, lean and drop back
+                 from its identity, a pack's riders a bike's gap apart, shrinking near danger (pure, tested; Ed, question 534)
   walls.ts       smash walls: the striped panels, light strip, lamp posts and road light behind each lane's part
   runup.ts       the ramp run-up: the chevrons painted along a ramp's lane for the 2.5 s before it, at least 100 m (one draw each, painted in its shader)
   rings.ts       ring rows: in hyperspace a jump ramp is a row of glowing rings round its lane (one instanced draw, the ring in its shader)
