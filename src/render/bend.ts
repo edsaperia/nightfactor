@@ -244,9 +244,11 @@ export function sinkIntoVoid(root: THREE.Object3D): void {
  * from TWIST_FROM ahead, (angle, height of the road's centre line there, where that point of the centre line goes, across
  * and up). So whatever is on the strip stays on it, in its lane, at any angle. `twistOn` 0: nothing is done.
  */
-export const TWIST_SAMPLES = 48;
+// (from 125 m behind the bikes: the camera backs off up to about 85 m for the longest pack, and the strip reaches past
+// it; Ed, 2026-12-08: "I'm still seeing the close end of the ribbon". It was 48 entries from 75 m behind.)
+export const TWIST_SAMPLES = 50;
 export const TWIST_STEP = 25;
-export const TWIST_FROM = -75;
+export const TWIST_FROM = -125;
 export const twistTable = { value: Array.from({ length: TWIST_SAMPLES }, () => new THREE.Vector4()) };
 export const twistOn = { value: 0 };
 /**
@@ -283,9 +285,18 @@ const TWIST = `
     float twH = twQ.y;
     vec2 twFlat = vec2(twQ.x, twQ.y + twB.x * twQ.x * twQ.x);
     vec2 twRigid = vec2(twAx + twDx * twNc - twH * twNs, twB.x * twAx * twAx + twDx * twNs + twH * twNc);
-    // (a surface, the critical strip, follows the bow point by point even where it rises: the poles' skirts)
+    // (a surface, the critical strip, follows the bow point by point; where it rises off it (the poles' skirts) it rises
+    // along the bowed surface's own normal there, as a pole standing on it does, so a pole's foot sits on the top of its
+    // skirt at any slope (Ed, 2026-12-08: "I can see a gap at their base": the skirt rose straight up while the pole
+    // leaned with the normal, so on a steep bow in an outer lane the pole stood metres off its skirt's top))
     #ifdef TWIST_SURFACE
-      twQ = twFlat;
+      float twSs = 2.0 * twB.x * twQ.x;
+      float twSc = inversesqrt(1.0 + twSs * twSs);
+      twQ = vec2(twQ.x - twH * twSs * twSc, twB.x * twQ.x * twQ.x + twH * twSc);
+    #elif defined(TWIST_RIGID)
+      // (rigid, above and below alike: turned with the strip and its normal at the origin, never bent by the bow; the
+      // zeros' gates, circles round the strip)
+      twQ = twRigid;
     #else
       twQ = mix(twFlat, twRigid, smoothstep(0.0, 0.3, twH));
     #endif

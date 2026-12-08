@@ -12,6 +12,7 @@
  *   two      every two-lane piece, a number over each column
  *   walls    the six barricades for smash walls: all small primes, then mixed sizes round a gate
  *   angles   cars and vans at many angles
+ *   tanks    every tank (one, two and three lanes), each build, turned ones too, turrets aimed their own way
  *
  * &palette=steel (any palette id) paints it in another palette.
  */
@@ -115,6 +116,38 @@ function machineCells(params: URLSearchParams): Cell[] {
 }
 
 /**
+ * The tanks (tanks.ts; Ed, 2026-12-08): every tank kind in every build, each column with its own prime of the class,
+ * a different variation per cell so the turrets and guns aim their own ways; then each one-lane kind turned as far
+ * as it turns. &class=van (or car, truck, heavy, war, titan) shows one class.
+ */
+function tankCells(params: URLSearchParams): Cell[] {
+  const cells: Cell[] = [];
+  const only = params.get('class');
+  for (const v of CATALOGUE) {
+    if (!v.tank) continue;
+    for (const cls of v.classes) {
+      if (only && cls !== only) continue;
+      const angles = v.angles ?? 1;
+      const builds: number[] = [];
+      for (let b = 0; b < v.builds; b++) builds.push(b);
+      // Turned: each angle class beyond straight, on the first two builds (away and toward).
+      for (let a = 1; a < angles; a++) for (let b = 0; b < Math.min(2, v.builds); b++) builds.push(a * v.builds + b);
+      for (const b of builds) {
+        const model = variantModel(v, b, cls, (b * 7 + 3) % 128);
+        const p = PRIME[cls];
+        const pieces: Piece[] = [];
+        for (let lane = 0; lane < v.lanes; lane++) {
+          const q = lane ? nthPrime(primeIndex(p) + lane) : p;
+          pieces.push({ model, level: classForLevel(q) === cls || v.lanes === 3 ? q : p, x: lane * tuning.laneWidth, bare: lane > 0 });
+        }
+        cells.push({ caption: `${model.name} · ${CLASS_NAMES[cls]}`, pieces });
+      }
+    }
+  }
+  return cells;
+}
+
+/**
  * The huge band's colossi (tuning.hugeVehicles; Ed, 2026-12-08, question 491) as drawn at a number (&n=, 1,009 by
  * default; &n=1000003 or &n=999999937 to see them grown), each lane its number; then a spire of that number for scale.
  */
@@ -210,6 +243,7 @@ export function catalogueSheet(renderer: THREE.WebGLRenderer, scene: THREE.Scene
               : page === 'huge' ? hugeCells()
               : page === 'machines' ? machineCells(params)
               : page === 'colossi' ? colossusCells(params)
+              : page === 'tanks' ? tankCells(params)
                 : page === 'two' ? variantCells(['cone', 'tyres', 'barrel', 'wreck', 'skip', 'car', 'van', 'truck', 'heavy', 'huge'], 2)
                   : wallCells();
   // &only=3 (or 3,5,9): just those cells, large.
@@ -224,6 +258,7 @@ export function catalogueSheet(renderer: THREE.WebGLRenderer, scene: THREE.Scene
     two: 'Two-lane pieces: a number over each column', walls: 'Smash walls: each barricade all small primes, then mixed around a gate',
     angles: 'Cars and vans at many angles (turn picked from the id; shrunk to stay in the lane)',
     machines: 'Big machines: heavy industry (67 to 97), war machines (101 to 139), titans (149 to 199, and their arches); a number over each lane',
+    tanks: 'Tanks: one lane (cars, vans, large, war machines), two lanes, three lanes (titans); turrets and guns aimed their own ways',
     colossi: 'Colossi: the huge band\'s vehicles and machines (211 up, with the spires), grown for the number',
   };
   document.querySelector('p')!.textContent = `${titles[page] ?? page} · ${currentPalette().name}`;

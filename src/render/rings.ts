@@ -5,9 +5,13 @@
  * whole of its run-up (the stretch the rules keep clear), the last ring at the ramp's own place, where the +1 is given.
  *
  * - In the ramp's live colour (the palette's accent, never the hazard colour), past the bloom's threshold.
- * - Ripples run along the row towards its end ahead of the bikes at any speed, the very waves the run-up chevrons carry
- *   (`rampRipple`, runupPattern.ts `runupRipple`), so a ring flares as each wave goes through it.
- * - Each ring flares as the bikes pass through it, the last (the +1) the most.
+ * - Pulses of light run along the row towards its last ring, ahead of the bikes at any speed, as the run-up chevrons'
+ *   waves do (Ed, 2026-12-08: "I don't see circles ripple"): one pulse every RING_PULSE seconds, a sharp bright front and a
+ *   tail a couple of rings long, so each ring lights up in turn about twice a second, like a runway's sequenced lights.
+ *   (They used to be the chevrons' own waves, ten a second through each ring at top speed: a flicker at the
+ *   frame rate, and the rings were so near their brightest cap already that a wave hardly showed.)
+ * - Each ring flares as the bikes pass through it, the last (the +1) the most; through the last a ring of its light
+ *   bursts outward round the bikes (RING_BURST_TIME), carried with them as it grows and fades.
  * - Seen from far: a row comes in from RING_SHOW metres (beyond the poles' 320 m), fading in, and a far ring keeps a
  *   few pixels of line so the row reads as a tunnel of light well ahead.
  * - They follow the ribbon's twist, bow and roll like everything on it (bend.ts twists every material).
@@ -18,11 +22,21 @@
 import * as THREE from 'three';
 import type { Ramp } from '../sim/sim';
 import { live, quietly } from './colors';
-import { rampRipple, RAMP_LENGTH } from './ramps';
-import { RUNUP_RIPPLE_GAP, runupLength, RUNUP_MAX_LENGTH, RUNUP_MIN_LENGTH } from './runupPattern';
+import { RAMP_LENGTH } from './ramps';
+import { RUNUP_RIPPLE_GAP, rippleLead, runupLength, RUNUP_MAX_LENGTH, RUNUP_MIN_LENGTH } from './runupPattern';
 
 /** metres between rings (half a ripple's gap, so each wave lights every other ring in turn) */
 export const RING_SPACING = RUNUP_RIPPLE_GAP / 2;
+/** seconds between the pulses running along a row; each runs at the bikes' speed and the chevrons' lead over them */
+export const RING_PULSE = 0.45;
+/** the through-the-last-ring burst: how long it lasts (seconds) and how far it grows (times a ring's radius) */
+export const RING_BURST_TIME = 0.55;
+export const RING_BURST_GROW = 7;
+/** how lit a ring `s` metres before the row's end is by the pulses, at `phase` (pulses run, 1 a pulse), `wavelength` metres apart */
+export function ringPulse(s: number, phase: number, wavelength: number): number {
+  const f = (((phase + s / wavelength) % 1) + 1) % 1;
+  return Math.exp(-4.5 * f) * Math.min(1, (1 - f) / 0.04);
+}
 /** a ring's radius, as a share of the lane's width (a little wider than the lane: 1.9 m on 3 m lanes) */
 export const RING_RADIUS = 0.63;
 /** how high its centre stands over the ribbon, as a share of its radius (its foot just clear of it) */
@@ -99,41 +113,44 @@ void main() {
 
 const FRAG = /* glsl */ `
 uniform vec3 uColor;
-uniform float uChase, uGap, uTime, uR, uRise;
+uniform float uPhase, uWave, uTime, uR, uRise;
 varying vec2 vQ;
 varying float vS, vFlare, vFade, vLast, vLine, vDepth, vFar;
-float ripple(float s, float chase) {
-  float f = fract((s + chase) / uGap);
+float pulse(float s) {
+  float f = fract(uPhase + s / uWave);
   return exp(-4.5 * f) * min(1.0, (1.0 - f) / 0.04);
 }
 void main() {
   float r = length(vQ);
-  // the ring's line, and a soft halo round it
+  // the last ring (1) and a burst through it (2)
+  float last = step(0.5, vLast) * (1.0 - step(1.5, vLast));
+  float burst = step(1.5, vLast);
+  float wave = pulse(vS) * (1.0 - burst);
+  // the ring's line, and a soft halo round it (wider as a pulse goes through it, and in a burst)
   float d = abs(r - 1.0);
-  float w = vLine * (1.0 + 0.6 * vLast);
+  float w = vLine * (1.0 + 0.6 * last + 0.8 * wave + 2.0 * burst);
   float line = exp(-d * d / (w * w));
   float halo = exp(-d * d / (0.02 + 4.0 * w * w)) * 0.25;
   // nothing under the ribbon (the ring's foot is just clear of it, but the bow can lift the ribbon a little)
-  float under = smoothstep(-uRise + 0.02, -uRise + 0.12, vQ.y);
-  float wave = ripple(vS, uChase);
+  float under = max(burst, smoothstep(-uRise + 0.02, -uRise + 0.12, vQ.y));
   float level = 0.55 + 0.45 * smoothstep(${RUNUP_MAX_LENGTH.toFixed(1)}, 0.0, vS);
   // Dimmer far off, brighter near (Ed, 2026-12-08: "when there's a row of rings in the distance on the ribbon, they are
-  // so bright you can't see what's ahead"): far off a ring is a faint outline and the ripple carries the row's signal;
-  // it comes up to full as the bikes near it. (It used to be half as bright again far off, as a beacon.)
+  // so bright you can't see what's ahead"): far off a ring is a faint outline and the pulses carry the row's signal;
+  // it comes up as the bikes near it. The rings rest well under their cap, so a pulse shows clearly against them.
   float near = 1.0 - vFar;
-  float lit = (level * mix(0.25, 1.0, near) + 1.3 * wave * mix(0.55, 1.0, near) + 2.2 * vFlare + 0.5 * vLast * near);
+  float lit = (level * mix(0.15, 0.35, near) + wave * mix(0.9, 2.2, near) + 2.2 * vFlare + 0.4 * last * near);
   vec3 col = uColor * (line * 1.8 + halo) * lit;
-  col = mix(col, vec3(1.0) * lit * line, clamp(0.35 * wave + 0.6 * vFlare, 0.0, 0.8));
+  col = mix(col, vec3(1.0) * lit * line, clamp(0.45 * wave * near + 0.6 * vFlare, 0.0, 0.85));
   // a faint disc of light inside the last ring: the +1's gate
-  float disc = vLast * (1.0 - smoothstep(0.6, 1.0, r)) * (0.08 + 0.25 * vFlare);
+  float disc = last * (1.0 - smoothstep(0.6, 1.0, r)) * (0.08 + 0.25 * vFlare);
   col += uColor * disc;
   // nothing in the camera's face: gone within 3 m, whole from 9 m (added to what is behind: the colour carries the shape)
   float k = under * smoothstep(3.0, 9.0, vDepth) * vFade;
   col *= k;
   // Always below the poles: never brighter than RING_CAP in any channel (a pole's glowing beam is well over 1.5, past the
-  // bloom's threshold), so a hazard is never lost behind a ring row; only the flare as the bikes go through a ring, by
-  // the bikes, goes above it.
-  float cap = mix(${RING_CAP.toFixed(2)}, 3.0, clamp(vFlare, 0.0, 1.0));
+  // bloom's threshold), so a hazard is never lost behind a ring row; a pulse close by goes a little over it, still under
+  // a pole's beam, and only the flare as the bikes go through a ring, by the bikes, goes far above it.
+  float cap = mix(mix(${RING_CAP.toFixed(2)}, 1.3, wave * near), 3.0, clamp(vFlare, 0.0, 1.0));
   float peak = max(col.r, max(col.g, col.b));
   if (peak > cap) col *= cap / peak;
   gl_FragColor = vec4(col, 1.0);
@@ -152,6 +169,13 @@ export class RingRows {
   /** when each row (by its ramp's id) was first drawn, for its fade-in */
   private seen = new Map<number, number>();
   private time = 0;
+  /** the bursts through a last ring: its lane's x, when */
+  private bursts: { x: number; at: number }[] = [];
+
+  /** The bikes went through a ring row's last ring (the +1), in the lane at x: a ring of its light bursts round them. */
+  burst(x: number): void {
+    this.bursts.push({ x, at: this.time });
+  }
 
   constructor(private laneWidth: number) {
     const geo = quietly(() => new THREE.PlaneGeometry(1, 1, 4, 4));
@@ -172,8 +196,8 @@ export class RingRows {
       blendDst: THREE.OneFactor,
       uniforms: {
         uColor: { value: new THREE.Color() },
-        uChase: rampRipple,
-        uGap: { value: RUNUP_RIPPLE_GAP },
+        uPhase: { value: 0 },
+        uWave: { value: RUNUP_RIPPLE_GAP * 4 },
         uTime: { value: 0 },
         uR: { value: RING_RADIUS * laneWidth },
         uRise: { value: RING_RISE },
@@ -203,6 +227,9 @@ export class RingRows {
     u.uTime.value = this.time;
     u.uPixel.value = pixel;
     u.uR.value = RING_RADIUS * this.laneWidth;
+    // the pulses: one every RING_PULSE seconds, running towards the row's end at the speed and the chevrons' lead over it
+    u.uPhase.value = (u.uPhase.value + dt / RING_PULSE) % 1;
+    u.uWave.value = Math.max(20, (speed + rippleLead(speed)) * RING_PULSE);
     const info = this.info.array as Float32Array;
     const seenNow = new Map<number, number>();
     let n = 0;
@@ -235,6 +262,21 @@ export class RingRows {
       }
     }
     this.seen = seenNow;
+    // through the last ring: its light bursts outward round the bikes, carried with them (its centre kept where it was)
+    this.bursts = this.bursts.filter((b) => this.time - b.at < RING_BURST_TIME);
+    for (const b of this.bursts) {
+      if (n >= MAX_RINGS) break;
+      const k = (this.time - b.at) / RING_BURST_TIME;
+      const g = 1 + (RING_BURST_GROW - 1) * (1 - (1 - k) * (1 - k) * (1 - k));
+      const R = RING_RADIUS * this.laneWidth;
+      this.m4.makeScale(g, g, 1).setPosition(b.x, lift(dist) - (g - 1) * R * RING_RISE, 1);
+      this.mesh.setMatrixAt(n, this.m4);
+      info[n * 4] = 0;
+      info[n * 4 + 1] = (1 - k) * (1 - k);
+      info[n * 4 + 2] = 1;
+      info[n * 4 + 3] = 2;
+      n++;
+    }
     this.mesh.count = n;
     this.mesh.instanceMatrix.needsUpdate = n > 0;
     this.info.needsUpdate = n > 0;

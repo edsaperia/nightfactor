@@ -623,8 +623,8 @@
         }
 
         var root = document.getElementById('loader'), cv = root.querySelector('canvas'), word = root.querySelector('.word');
-        // Scripts that drive the game on their own clock (scripts/bench.cjs) skip the loading screen entirely.
-        if (window.__noLoader) { root.style.display = 'none'; return; }
+        // Scripts that drive the game on their own clock (scripts/bench.cjs, and ?harness: scripts/scene.cjs) skip the loading screen entirely.
+        if (window.__noLoader || /[?&]harness(=|&|$)/.test(location.search)) { root.style.display = 'none'; return; }
         var html = document.documentElement, gone = false, ended = false, quick = false, post;
         html.classList.add('nf-loading'); // holds the title card unseen (the CSS above)
         // LOADING shows once the HUD's face (Zen Dots, registered by the game's script) is in, or after 3 s.
