@@ -730,6 +730,8 @@ function frame(now: number): void {
   }
   // The tutorial's equation on the factorisation cards (Ed, question 518): the "=" and the dial beside it.
   view.setEquation(tutorial?.equation ?? false);
+  // No High Score in the bottom left during the tutorial (Ed, 2026-12-08).
+  hud.hideScore(tutorial !== null);
   hud.updateDial(state, view.equalsAnchor);
   view.equationRoom = hud.equationRoom;
   frames.note(now);
