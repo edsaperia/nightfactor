@@ -22,7 +22,7 @@ export interface MusicOptions {
 }
 import { preparedTakes, Sfx } from './sfx';
 import { BUFFER, bufferHint, learnBuffer, learntBuffer, nextBuffer } from './buffer';
-import { Whisper, whisperSaved, type WhisperStatus } from './whisper';
+import { DEFAULT_VOICE, Whisper, whisperSaved, type WhisperStatus } from './whisper';
 
 export class GameAudio {
   private ctx: AudioContext | null = null;
@@ -277,28 +277,28 @@ export class GameAudio {
   }
 
   /** The whisper's phone-line filter, 0 (clean) to 1 (full, the default): the debug panel's slider. */
-  whisperPhone = 1;
+  whisperPhone = DEFAULT_VOICE.phone;
   setWhisperPhone(s: number): void {
     this.whisperPhone = s;
     this.whisper?.setPhoneStrength(s);
   }
 
   /** The whisper's level in the mix (the debug panel's slider; low under the music, Ed 2026-12-08; 0.35 since Ed's "lower it in the mix", the same day). */
-  whisperLevel = 0.35;
+  whisperLevel = DEFAULT_VOICE.level;
   setWhisperLevel(level: number): void {
     this.whisperLevel = level;
     this.whisper?.setLevel(level);
   }
 
   /** How far away the whisper sounds, 0 to 1 (Ed, 2026-12-08; the debug panel's slider, ?whisperdistance=). */
-  whisperDistance = 0;
+  whisperDistance = DEFAULT_VOICE.distance;
   setWhisperDistance(k: number): void {
     this.whisperDistance = k;
     this.whisper?.setDistance(k);
   }
 
   /** The whisper's pitch, cents up (Ed, 2026-12-08: higher; the debug panel's slider, ?whisperpitch=). */
-  whisperPitch = 0;
+  whisperPitch = DEFAULT_VOICE.pitch;
   setWhisperPitch(cents: number): void {
     this.whisperPitch = cents;
     if (this.whisper) this.whisper.pitch = cents;

@@ -106,28 +106,29 @@ export interface VoiceSettings {
   roomTone: number;
 }
 
+/** Ed's settings from the whisper lab (2026-12-08). */
 export const DEFAULT_VOICE: VoiceSettings = {
-  level: 0.35,
-  hyperBoost: 1.43,
-  pitch: 0,
+  level: 0.06,
+  hyperBoost: 1,
+  pitch: 70,
   phone: 1,
-  lowCut: 300,
-  highCut: 3400,
-  nasalFreq: 1600,
-  nasalGain: 4,
-  shaperIn: 0.5,
-  drive: 2.2,
-  bits: 8,
-  hiss: 0.008,
+  lowCut: 1200,
+  highCut: 8500,
+  nasalFreq: 2670,
+  nasalGain: -6,
+  shaperIn: 0.71,
+  drive: 5.4,
+  bits: 5,
+  hiss: 0.031,
   crackleChance: 0.4,
   crackleLevel: 0.02,
-  dropoutChance: 0.3,
+  dropoutChance: 0.6,
   dropoutDepth: 0.4,
-  presence: -1.5,
+  presence: 9,
   distance: 0,
-  roomSize: 1,
-  roomDecay: 0.42,
-  roomTone: 2200,
+  roomSize: 1.2,
+  roomDecay: 0.58,
+  roomTone: 6450,
 };
 
 /** Each knob's range and step, for the lab's sliders. */
@@ -257,7 +258,7 @@ export interface WhisperStatus {
 export class Whisper {
   /** where the line files are, relative to the page */
   base = 'whisper/';
-  /** the voice's sound (VoiceSettings; the lab's knobs). Pitch 0 since Ed found +200 and +400 "chipmunky". */
+  /** the voice's sound (VoiceSettings; the lab's knobs; Ed's from the lab, 2026-12-08). */
   private v: VoiceSettings = { ...DEFAULT_VOICE };
   /** gap range, seconds (?whisper=now shortens it to hear the reading quickly) */
   gapMin = GAP_MIN;
