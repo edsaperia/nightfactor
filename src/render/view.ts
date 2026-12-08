@@ -788,6 +788,12 @@ export class View {
   private judgeFrom = Infinity;
   /** set by main each frame: slow motion or a hit-stop, whose frames say nothing about the device */
   qualityHold = false;
+  /**
+   * Draw the picture (the GPU passes) as well as updating everything. Only the scene harness (`?harness`,
+   * scripts/scene.cjs) turns it off, to step many frames fast and draw just the ones it shoots: every update
+   * (camera, peel, city, hyperspace) still runs each frame, so the frame it draws is the same either way.
+   */
+  drawFrames = true;
   /** a change was made last frame: time the next one, as the cost of the change */
   private timeNextFrame = false;
 
@@ -3208,10 +3214,10 @@ export class View {
     this.sky.aim(this.camera);
     pt = perfSlow(pt, 'bikes and camera');
     // In the void there is no wet road to reflect anything: the reflection pass is skipped.
-    if (this.hyperspace.here < 0.6) this.renderMirror();
+    if (this.hyperspace.here < 0.6 && this.drawFrames) this.renderMirror();
     pt = perfSlow(pt, 'reflection pass', 12);
     const twisted = this.twistCamera(dt);
-    this.composer.render(dt);
+    if (this.drawFrames) this.composer.render(dt);
     if (twisted) this.untwistCamera();
     perfSlow(pt, 'render passes', 25);
     this.adaptQuality();
