@@ -269,6 +269,16 @@ export const tuning = {
   /** in hyperspace a merge may widen the road to this many lanes (Ed, 2026-12-07: 13; the city stays at minLanes to maxLanes) */
   hyperspaceMaxLanes: 13,
   /**
+   * No forks or merges in hyperspace (Ed, 2026-12-08, question 485): lanes grow and leave at the edges instead, one at a
+   * time, every hyperspaceLaneMinGap to hyperspaceLaneMaxGap metres (about every 6 s at a billion, as often as forks and
+   * merges changed the width there before: two changes a fork), between hyperspaceMinLanes and hyperspaceMaxLanes.
+   * Off: forks and merges as before.
+   */
+  hyperspaceLanes: true,
+  hyperspaceLaneMinGap: 550,
+  hyperspaceLaneMaxGap: 1100,
+  hyperspaceMinLanes: 5,
+  /**
    * Poles scattered, not in rows (Ed, 2026-12-07: "rather than in rows, they should be scattered more evenly"): each
    * row's stretch of road is filled with its poles, each at its own distance, spread evenly, in the lanes outside an
    * open corridor as wide as the formation; where the corridor moves from one stretch to the next, the lanes between
@@ -281,6 +291,15 @@ export const tuning = {
   hyperspacePoleDensity: 2.5,
   /** lanes the open corridor may move from one scattered stretch to the next */
   hyperspaceDrift: 2,
+  /**
+   * Fewer poles, and no empty gaps (Ed, 2026-12-08: "poles should be less dense but not have empty gaps"; a rules change
+   * he asked for): two thirds as many (hyperspaceEvenDensity in place of hyperspacePoleDensity), each kept to the middle
+   * half of its own equal share of the stretch rather than anywhere in it, and a pole that would stand in the slide
+   * between two corridors moved to a lane outside it rather than left out; so the poles come at an even beat, never in
+   * clumps with long empty stretches between. Off: as before (a seeded run exactly as it was).
+   */
+  hyperspaceEvenPoles: true,
+  hyperspaceEvenDensity: 0.65,
 
   crashDecel: 16,
   crashDrag: 0.35,
