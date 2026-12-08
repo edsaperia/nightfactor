@@ -277,6 +277,30 @@ function setUpNearDrop(s: SimState): boolean {
   s.nextRowD = Math.max(s.nextRowD, d + 335);
   return true;
 }
+// ?fork=split: a fork 220 m ahead whose divide cuts through the formation, the lead bike alone on its side, so the
+// majority takes the other branch and the lead bike is lost there (Ed, question 523); for checking the split's drawing.
+// (?fork=splitup: the same, the lead bike's branch climbing a level.)
+if (params.get('fork') === 'split' || params.get('fork') === 'splitup') setUpSplitFork(state, params.get('fork') === 'splitup');
+function setUpSplitFork(s: SimState, up: boolean): void {
+  const road = s.road[s.road.length - 1];
+  if (s.factors.length < 2) return console.warn('?fork=split: needs two bikes or more');
+  // The divide just past the lead bike, on the side the formation runs.
+  const boundary = s.facing > 0 ? s.lead : s.lead - 1;
+  const d = s.dist + 220;
+  const room = (left: number, right: number): Fork['joins']['left'] => {
+    const l = left - s.corridorLeft;
+    const r = s.corridorRight - right;
+    return { side: l > r ? -1 : 1, lanes: Math.max(1, Math.min(2, Math.max(l, r))) };
+  };
+  s.fork = {
+    d, joinD: d + 420, left: road.left, right: road.right, boundary, level: road.level, ramp: s.facing > 0 ? 'left' : 'right', rampTo: road.level + (up ? 1 : 0),
+    joins: { left: room(road.left, boundary), right: room(boundary + 1, road.right) },
+  };
+  s.forkGap = 900;
+  s.obstacles = s.obstacles.filter((o) => o.d > d + 200);
+  s.ramps = s.ramps.filter((r) => r.d > d + 200);
+  s.nextRowD = Math.max(s.nextRowD, d + 205);
+}
 const view = new View(canvas, tuning, state);
 // A replay's palette drift: as far on as the steps replayed quietly (a pinned palette stays put).
 if (replaying) drift.advance(replaying.done * STEP, palettePinned ? 0 : look.paletteDrift, look.paletteStep);

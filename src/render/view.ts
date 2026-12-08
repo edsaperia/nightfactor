@@ -269,6 +269,8 @@ function wander(t: number, phase: number): number {
 const ARRIVE_FROM = 15;
 const ARRIVE_TIME = 0.34;
 const LEAVE_TIME = 0.36;
+/** A bike left on the branch not taken is let go once it is this far ahead, metres (by then it is a speck in the mist, if not already out of sight behind the towers). */
+const DEPART_GONE = 600;
 /** How far in from the edge of the picture (metres, at the bikes) the outermost bike is kept. */
 const CAMERA_MARGIN = 1.4;
 /** wider lanes: the camera backs off to keep the outermost bikes' centres this far inside the frame's sides (at the bikes' depth), metres */
@@ -629,6 +631,12 @@ export class View {
   private leavers: { slot: Slot; t: number }[] = [];
   /** primes whose bikes were destroyed since the formation was last matched up */
   private lostPrimes = new Set<number>();
+  /**
+   * Bikes left on the other side of a fork's divide (Ed, 2026-12-08, question 523: "they should drive off, not crash"),
+   * by prime, with the branch not taken: when their lane goes, they ride on up that branch, out of sight with it.
+   */
+  private forkLost = new Map<number, AuxRoad>();
+  private departing: { slot: Slot; d: number; v: number; branch: AuxRoad }[] = [];
   private wrecks = new Wrecks();
   private sideRoads: readonly AuxRoad[] = [];
   /** the state being drawn this frame, for where its obstacles stand (placeObstacle) */
@@ -1308,6 +1316,12 @@ export class View {
         this.shake = Math.max(this.shake, 0.35);
         // The road is closing on the lane the bikes are in: no lingering in it.
         this.shoved = SHOVE_TIGHT;
+      }
+      else if (e.type === 'forcedOff' && e.fork) {
+        // Left on the branch not taken: no wreck, it rides on up that branch (placeDeparting).
+        const branch = [...state.aux].reverse().find((a) => a.kind === 'split');
+        if (branch) this.forkLost.set(e.prime, branch);
+        else this.lostPrimes.add(e.prime);
       }
       else if (e.type === 'forcedOff') {
         this.shake = Math.max(this.shake, 0.6);
@@ -2045,10 +2059,13 @@ export class View {
     // Whatever is left has no lane any more.
     let n = 0;
     for (const gone of free) {
-      if (this.lostPrimes.has(gone.number) || !state.alive) this.wipeOutSlot(gone, state, n++ % 2 ? -1 : 1);
+      const branch = this.forkLost.get(gone.number);
+      if (branch && state.alive) this.departing.push({ slot: gone, d: state.dist, v: state.speed, branch });
+      else if (this.lostPrimes.has(gone.number) || !state.alive) this.wipeOutSlot(gone, state, n++ % 2 ? -1 : 1);
       else this.leavers.push({ slot: gone, t: 0 });
     }
     this.lostPrimes.clear();
+    this.forkLost.clear();
     this.hitPrimes.clear();
     this.slots = next as Slot[];
     return true;
@@ -3064,6 +3081,31 @@ export class View {
       slot.under.position.set(slot.x, SURFACES.glowPool.lift, back);
       if ((slot.packT ?? -1) >= 0) slot.packT! += dt;
       this.ridePack(slot, state.speed * 0.7, dt, dist, back, streak * 0.5, true);
+    }
+
+    // Bikes left on the branch not taken ride on up it, bending away and out of sight with it.
+    for (let i = this.departing.length - 1; i >= 0; i--) {
+      const g = this.departing[i];
+      g.d += g.v * dt;
+      const away = this.world.awayShift(g.branch, g.d);
+      const back = dist - g.d;
+      if (away === null || back < -DEPART_GONE || back > ARRIVE_FROM) {
+        this.releaseSlot(g.slot);
+        this.departing.splice(i, 1);
+        continue;
+      }
+      const slot = g.slot;
+      const ahead = this.world.awayShift(g.branch, g.d + 2) ?? away;
+      const y = sideRoadElevation(g.branch, g.d, this.drops) - this.elevation;
+      slot.root.position.set(slot.x + away, y, back);
+      // Turned to follow the branch's bend (and leaning into it).
+      const yaw = Math.atan2(ahead - away, 2);
+      slot.root.rotation.set(0, -yaw, -yaw * 0.6);
+      slot.convoy = false;
+      slot.label.visible = false;
+      slot.under.visible = true;
+      slot.under.position.set(slot.x + away, y + SURFACES.glowPool.lift, back);
+      this.ridePack(slot, g.v, dt, dist, back, streak, true);
     }
 
     const centre = this.slots.length ? (left + right) / 2 : leadX;

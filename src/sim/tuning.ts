@@ -13,6 +13,11 @@ export const tuning = {
   maxLanes: 9,
   /** switch forks off altogether (the road keeps its starting width) */
   forks: true,
+  /**
+   * At a fork, the branch taken is the side of the divide with more riders on it, the lead bike's side on a tie (Ed,
+   * 2026-12-08, question 523). Off, the lead bike's side, as before it: kept so the seeded runs recorded before stay checkable.
+   */
+  forkMajority: true,
   /** metres to the first fork, and from each merge to the next fork: at least, and at most */
   firstForkDist: 700,
   forkMinGap: 700,
