@@ -5,8 +5,9 @@
  *
  *   node scripts/hud-frames.cjs [--dist DIR] [--out DIR] [--only name,name] [--size desktop|phone|landscape|both|all]
  *
- * The dial's glow and its slide are CSS and Web Animations, which run on the browser's own clock, not
- * the harness's: a shot can hold them at a given time (`hold`, ms), or finish them (`rest`).
+ * The dial's slide is a CSS transition, which runs on the browser's own clock, not the harness's: a
+ * shot can hold it at a given time (`hold`, ms), or finish it. The dial's change (pop, roll, sweep)
+ * is drawn on the harness's clock, so it steps with the frames (scripts/dial-change-frames.cjs).
  * Saves <out>/<size>-<scene>-f<frame>.png, and prints where the dial and the score stand.
  */
 'use strict';
@@ -28,8 +29,8 @@ const SCENES = [
   { name: 'six-360360', query: 'score=360360&palette=ink', shots: [{ f: 100 }], noSkip: true },
   // No skip for the huge ones: a hit while skipping would leave the number below the ceiling.
   { name: 'ceiling', query: 'score=9007199254740991&palette=ink', shots: [{ f: 100 }], noSkip: true },
-  // The glow: a swipe up on frame 90, held 120 ms in, and at rest.
-  { name: 'pulse', query: 'score=30&palette=ink', keys: { 90: 'ArrowUp' }, shots: [{ f: 91, hold: 120 }, { f: 130 }] },
+  // The change: a swipe up on frame 90, five frames in (about 0.1 s), and at rest.
+  { name: 'pulse', query: 'score=30&palette=ink', keys: { 90: 'ArrowUp' }, shots: [{ f: 95 }, { f: 130 }] },
   // The slide: 15 digits up to 16, held part way and at rest.
   { name: 'slide', query: 'score=999999999999999&palette=ink', keys: { 90: 'ArrowUp' }, shots: [{ f: 89 }, { f: 91, hold: 150 }, { f: 130 }], noSkip: true },
   { name: 'tutorial', query: 'tutorial&palette=ink', shots: [{ f: 60 }, { f: 400 }], raw: true, keepRoad: true },

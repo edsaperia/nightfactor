@@ -319,7 +319,7 @@ const hud = new Hud(
 );
 // The pause screen's whisper switch (saved).
 hud.whisperSwitch(audio.whisperOn, (on) => audio.setWhisperOn(on));
-// The score's glow at your peak beats with the music heard (src/hud.ts, peakEffect).
+// The score's flames at your peak are fed on the beat of the music heard (src/hud.ts, peakEffect).
 hud.beat = audio;
 // Sound can only begin from a finished tap, a click or a key press (a finger
 // merely touching down does not count on iPhones), so listen for all of them.
@@ -338,6 +338,8 @@ let mode: 'title' | 'tutorial' | 'play' =
   ['seed', 'score', 'skip', 'lanes', 'quality', 'notitle', 'slow', 'replay', 'hyperspace'].some((k) => params.has(k)) ? 'play' : 'title';
 if (params.has('tutorial')) mode = 'title';
 let tutorial: Tutorial | null = null;
+// Swipes on the tutorial's card, and taps on its < and >, move between its cards (src/hud.ts).
+hud.onCardNav = (dir) => tutorial?.nav(dir);
 /** The game proper begins here, wherever along the road the bikes have got to. */
 function beginRun(announce: boolean): void {
   mode = 'play';
@@ -578,6 +580,7 @@ function frame(now: number): void {
     if (freeze > 0) break;
   }
   pt = perfSlow(pt, 'rules and events');
+  hud.voidK = view.hyperspace.here;
   hud.update(state, mode === 'play');
   audio.update(state, tuning);
   // The hyperspace music (Ed's Berlin-school sequencer, PR #113): in as the city starts to sink ahead, out on riding back
@@ -775,6 +778,10 @@ requestAnimationFrame(frame);
       each?.(state);
       step(state, [], tuning);
     }
+  },
+  /** the High Score's dot grid and flames (src/scoreDots.ts), for the frame scripts */
+  get scoreDots() {
+    return hud.dotsInfo();
   },
   /** the pause screen, for automated checks */
   get pauseScene() {

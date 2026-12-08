@@ -4,8 +4,10 @@ import type { SimEvent, SimState } from './sim/sim';
 import { live } from './render/colors';
 import { Dial } from './dial';
 import { defaultMusicSettings, targetBpm } from './audio/tempo';
+import { ScoreDots } from './scoreDots';
+import type { CardView } from './tutorial';
 
-/** The music's beat, read for the score's glow at your peak (src/audio/audio.ts, GameAudio). */
+/** The music's beat, read for the score's flames at your peak (src/audio/audio.ts, GameAudio). */
 export interface BeatSource {
   /** 0 on the beat heard now, rising to 1 just before the next; -1 with no music running */
   beatPhase(): number;
@@ -15,7 +17,7 @@ export interface BeatSource {
   readonly muted: boolean;
 }
 
-/** ?peakfx=on forces the peak effect on, off keeps it off; log records the beat against the glow (window.nightfactorPeakFx). */
+/** ?peakfx=on forces the flames on, off keeps them off; log records the beat against the flames' level (window.nightfactorPeakFx). */
 const peakFxParam = new URLSearchParams(window.location.search).get('peakfx');
 
 
@@ -26,18 +28,12 @@ export class Hud {
   private scoreBox = el('score');
   private peak = this.scoreBox.querySelector<HTMLElement>('.now')!;
   private peakText = this.peak.querySelector<HTMLElement>('.n')!;
-  /**
-   * At your peak (Ed, 2026-12-07): the score's neon copy (faded in and out) and its halo (beating with the
-   * music), each driven by a held opacity animation whose time is set each frame (no styles written).
-   */
-  private fxCopies = [...this.peak.querySelectorAll<HTMLElement>('.pfx > span')];
-  private fxGlow = this.holdOpacity(this.peak.querySelector<HTMLElement>('.pfx .glow')!);
-  private fxNeon = this.holdOpacity(this.peak.querySelector<HTMLElement>('.pfx .neon')!);
-  /** how far the effect is in (0 to 1), eased; the glow last set; the beat when there is no music to follow */
-  private fxK = 0;
-  private fxGlowSet = -1;
-  private fxNeonSet = -1;
-  private fxOn = false;
+  /** the score drawn as a dot matrix, with flames at your peak (src/scoreDots.ts) */
+  private dots = new ScoreDots(this.peak.querySelector('canvas')!, this.peakText);
+  /** how far into hyperspace (0 to 1, the void's own blend; set by main.ts each frame), for the flames' neon */
+  voidK = 0;
+  dotsInfo = () => this.dots.info();
+  /** the beat when there is no music to follow, and the last frame's time */
   private fxPhase = 0;
   private fxLast = -1;
   private fxTempo = defaultMusicSettings();
@@ -49,12 +45,11 @@ export class Hud {
   private dial = new Dial(this.dialCanvas);
   private accent = { r: 0, g: 0, b: 0 };
   private accentCss = '';
-  /** where the dial stands across the screen (CSS pixels from the left), and the glow running on it */
+  /** where the dial stands across the screen (CSS pixels from the left) */
   private dialLeft = NaN;
   private dialTop = 0;
   private dialSide: boolean | null = null;
   private dialBottom = -1;
-  private glow: Animation | null = null;
   private mute = el<HTMLButtonElement>('mute');
   private pauseButton = el<HTMLButtonElement>('pause');
   private pausedCard = el('paused');
@@ -68,7 +63,9 @@ export class Hud {
   private best = 0;
   private bestLine = el('title').querySelector<HTMLElement>('.best')!;
   private lastScore = -1;
-  private lastNumber = -1;
+  /** the flash's warm and cool tints, read from the palette */
+  private warm = { r: 0, g: 0, b: 0 };
+  private cool = { r: 0, g: 0, b: 0 };
 
   /**
    * onPause is called when the pause button or the paused card is tapped;
@@ -99,6 +96,7 @@ export class Hud {
       const off = this.mute.classList.toggle('off');
       onMute(off);
     });
+    this.attachCardSwipe();
     try {
       this.best = Number(localStorage.getItem('battlebike.bestScore')) || 0;
     } catch {
@@ -162,6 +160,7 @@ export class Hud {
     document.documentElement.classList.toggle('nf-posed', on && posed);
     this.root.classList.toggle('paused', on);
     if (on && posed) this.writePausedScore(peak);
+    if (on) this.dots.quench();
   }
 
   /** The pause screen's debug text (src/debugLine.ts), kept for the debug button to copy; not shown. */
@@ -229,20 +228,209 @@ export class Hud {
     this.root.classList.remove('titled');
   }
 
-  /** Put a message in the middle of the screen until it is replaced or cleared (the tutorial's prompts). */
-  say(title: string, html: string): void {
-    this.bannerTitle.textContent = title;
-    this.bannerText.innerHTML = html;
-    this.banner.classList.toggle('lesson', title === '');
-    this.banner.classList.add('show');
+  /** The tutorial's card (src/tutorial.ts): a swipe or a tap on < or > (+1 the next card, -1 the one before). Set by main.ts. */
+  onCardNav: ((dir: 1 | -1) => void) | null = null;
+  private lesson = el('lesson');
+  /** <, the card and > together: what slides and is dragged */
+  private lessonSlide = this.lesson.querySelector<HTMLElement>('.slide')!;
+  private lessonCard = this.lesson.querySelector<HTMLElement>('.card')!;
+  private lessonText = this.lessonCard.querySelector('p')!;
+  private lessonRow = this.lesson.querySelector<HTMLElement>('.row')!;
+  private prevButton = this.lesson.querySelector<HTMLButtonElement>('.prev')!;
+  private nextButton = this.lesson.querySelector<HTMLButtonElement>('.next')!;
+  private cardDots = this.lesson.querySelector<HTMLElement>('.dots')!;
+  /** the card shown (-1 none yet), what it allows, and where a swipe has left it (CSS pixels across) */
+  private cardIndex = -1;
+  private cardView: CardView | null = null;
+  private dragOff = 0;
+  private slide: Animation | null = null;
+  private snapTimer = 0;
+
+  /**
+   * The tutorial's card (Ed, 2026-12-08): a new card slides in from the left and the old one leaves to the
+   * right (going back, the other way round), eased; a change on the same card (the steer-back line, the tick)
+   * is made in place. < is dimmed on the first card, > until the card's task is done (then gold) or on the last.
+   */
+  card(view: CardView): void {
+    const step = this.cardIndex < 0 ? 1 : Math.sign(view.index - this.cardIndex);
+    const wasShown = this.lesson.classList.contains('show');
+    // The task just done on the card in view: the whole card pulses once (Ed, 2026-12-08).
+    const justDone = step === 0 && wasShown && view.done && !this.cardView?.done && view.index === view.reached;
+    if (step !== 0 && wasShown && this.cardIndex >= 0) this.slideOut(step);
+    this.cardIndex = view.index;
+    this.cardView = view;
+    this.lessonText.innerHTML = view.html;
+    this.lessonCard.classList.toggle('done', view.done);
+    this.prevButton.disabled = !view.back;
+    this.nextButton.disabled = !view.forward;
+    this.nextButton.classList.toggle('ready', view.forward && view.index === view.reached);
+    if (this.cardDots.children.length !== view.count) this.cardDots.innerHTML = '<i></i>'.repeat(view.count);
+    [...this.cardDots.children].forEach((d, i) => {
+      d.classList.toggle('reached', i <= view.reached);
+      d.classList.toggle('here', i === view.index);
+    });
+    this.lesson.classList.add('show');
+    if (step !== 0) this.slideIn(step);
+    else if (this.dragOff !== 0 && !this.dragging) this.springBack();
+    if (justDone) this.pulseCard();
+  }
+
+  /** One gold pulse of the whole card: a swell and a glow that fades, as its task is done. */
+  private pulseCard(): void {
+    const card = this.lessonCard;
+    if (typeof card.animate !== 'function' || this.dragging) return;
+    card.animate(
+      [
+        { transform: 'scale(1)', boxShadow: '0 0 0 rgba(255, 225, 77, 0)' },
+        { transform: 'scale(1.07)', boxShadow: '0 0 26px 6px rgba(255, 225, 77, 0.65)', offset: 0.35 },
+        { transform: 'scale(1)', boxShadow: '0 0 0 rgba(255, 225, 77, 0)' },
+      ],
+      { duration: 650, easing: 'cubic-bezier(0.3, 0.7, 0.4, 1)', composite: 'add' },
+    );
+  }
+
+  /** How far a card travels to leave the screen, CSS pixels. */
+  private get offscreen(): number {
+    return window.innerWidth / 2 + this.lessonSlide.offsetWidth / 2 + 24;
+  }
+
+  /** A copy of the card on screen, with its < and >, leaves to the right (step 1) or the left (step -1), from wherever a swipe left it. */
+  private slideOut(step: number): void {
+    const out = this.lessonSlide.cloneNode(true) as HTMLElement;
+    out.classList.add('out');
+    out.setAttribute('aria-hidden', 'true');
+    out.querySelectorAll('button').forEach((b) => (b.tabIndex = -1));
+    this.lessonRow.appendChild(out);
+    const from = this.dragOff;
+    if (typeof out.animate !== 'function') return out.remove();
+    out
+      .animate(
+        [
+          { transform: `translateX(${from}px)`, opacity: 1 },
+          { transform: `translateX(${step * this.offscreen}px)`, opacity: 0.2 },
+        ],
+        { duration: 380, easing: 'cubic-bezier(0.4, 0, 0.7, 0.6)', fill: 'forwards' },
+      )
+      .finished.then(() => out.remove(), () => out.remove());
+  }
+
+  /** The card, with its < and >, comes in from the left (step 1) or the right (step -1) and eases to a stop. */
+  private slideIn(step: number): void {
+    clearTimeout(this.snapTimer);
+    this.dragOff = 0;
+    this.lessonSlide.style.transform = '';
+    this.slide?.cancel();
+    if (typeof this.lessonSlide.animate !== 'function') return;
+    this.slide = this.lessonSlide.animate(
+      [
+        { transform: `translateX(${-step * this.offscreen}px)`, opacity: 0.2 },
+        { transform: 'translateX(0)', opacity: 1 },
+      ],
+      { duration: 460, delay: 60, easing: 'cubic-bezier(0.16, 0.84, 0.3, 1)', fill: 'backwards' },
+    );
+  }
+
+  /** A swipe that did not move to another card: the card eases back to the middle. */
+  private springBack(): void {
+    clearTimeout(this.snapTimer);
+    const from = this.dragOff;
+    this.dragOff = 0;
+    this.lessonSlide.style.transform = '';
+    if (from === 0 || typeof this.lessonSlide.animate !== 'function') return;
+    this.slide?.cancel();
+    this.slide = this.lessonSlide.animate([{ transform: `translateX(${from}px)` }, { transform: 'translateX(0)' }], {
+      duration: 260,
+      easing: 'cubic-bezier(0.2, 0.8, 0.3, 1)',
+    });
+  }
+
+  private dragging = false;
+
+  /**
+   * Swipes on the card (they never reach the game underneath, so they neither steer nor change the number):
+   * the card follows the finger across; let go past a third of its width, or flicked, it moves on (right)
+   * or back (left) if that way is open, and otherwise eases back. A way that is closed drags stiffly.
+   * Taps on < and > do the same; on a keyboard, comma and full stop (the < and > keys).
+   */
+  private attachCardSwipe(): void {
+    const card = this.lessonSlide;
+    // The row takes the swipe; the card and its < and > move together.
+    const row = this.lessonRow;
+    let id: number | null = null;
+    let x0 = 0;
+    let y0 = 0;
+    let t0 = 0;
+    let dx = 0;
+    row.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      if (id !== null) return;
+      id = e.pointerId;
+      x0 = e.clientX;
+      y0 = e.clientY;
+      t0 = performance.now();
+      dx = 0;
+      this.dragging = false;
+    });
+    row.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== id) return;
+      dx = e.clientX - x0;
+      const dy = e.clientY - y0;
+      if (!this.dragging) {
+        if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(dy)) return;
+        this.dragging = true;
+        this.slide?.cancel();
+        clearTimeout(this.snapTimer);
+        try {
+          row.setPointerCapture(e.pointerId);
+        } catch {
+          /* the drag still works while the pointer stays over the card */
+        }
+      }
+      const open = dx > 0 ? this.cardView?.forward : this.cardView?.back;
+      this.dragOff = open ? dx : dx * 0.25;
+      card.style.transform = `translateX(${this.dragOff}px)`;
+    });
+    const end = (e: PointerEvent) => {
+      if (e.pointerId !== id) return;
+      id = null;
+      if (!this.dragging) return;
+      this.dragging = false;
+      const dir = dx > 0 ? 1 : -1;
+      const open = dir > 0 ? this.cardView?.forward : this.cardView?.back;
+      const speed = Math.abs(dx) / Math.max(1, performance.now() - t0);
+      const far = Math.abs(dx) > Math.min(90, card.offsetWidth / 3) || (speed > 0.5 && Math.abs(dx) > 30);
+      if (open && far && e.type === 'pointerup') {
+        this.onCardNav?.(dir);
+        // The tutorial takes it at its next step; if nothing comes (paused), ease back.
+        this.snapTimer = window.setTimeout(() => this.springBack(), 300);
+      } else this.springBack();
+    };
+    row.addEventListener('pointerup', end);
+    row.addEventListener('pointercancel', end);
+    // A drag that ends over a button is not a tap on it.
+    const tap = (button: HTMLButtonElement, dir: 1 | -1) => {
+      button.addEventListener('click', (e) => {
+        e.stopPropagation();
+        button.blur();
+        if (Math.abs(dx) < 8 && !button.disabled) this.onCardNav?.(dir);
+      });
+    };
+    tap(this.prevButton, -1);
+    tap(this.nextButton, 1);
+    window.addEventListener('keydown', (e) => {
+      if (!this.lesson.classList.contains('show') || e.repeat) return;
+      if ((e.key === ',' || e.key === '<') && this.cardView?.back) this.onCardNav?.(-1);
+      else if ((e.key === '.' || e.key === '>') && this.cardView?.forward) this.onCardNav?.(1);
+    });
   }
 
   clear(): void {
-    this.banner.classList.remove('show');
+    this.lesson.classList.remove('show');
+    this.cardIndex = -1;
+    this.cardView = null;
   }
 
   showStart(): void {
-    this.banner.classList.remove('lesson');
     this.bannerTitle.textContent = '';
     const touch = window.matchMedia?.('(pointer: coarse)').matches;
     this.bannerText.innerHTML = touch
@@ -283,7 +471,7 @@ export class Hud {
     if (state.peak !== this.lastScore) {
       const text = String(state.peak);
       this.peakText.textContent = text;
-      for (const copy of this.fxCopies) copy.textContent = text;
+      this.dots.setText(text);
       // A long score steps down a size, so on a phone it never runs into the pause and sound buttons beside it.
       const digits = text.length;
       this.peak.classList.toggle('long', digits >= 5 && digits < 7);
@@ -295,31 +483,18 @@ export class Hud {
       // Only the game proper counts towards the best (not the title screen or the tutorial).
       if (playing) this.saveBest(state.peak);
     }
-    if (state.score !== this.lastNumber) {
-      if (this.lastNumber >= 0 && state.alive) this.glowDial();
-      this.lastNumber = state.score;
-    }
     this.dialBox.classList.toggle('down', !state.alive);
     this.peakEffect(state);
   }
 
-  /** A paused animation of an element's opacity from 0 to 1 over 1000 ms: its currentTime sets the opacity. */
-  private holdOpacity(target: HTMLElement): Animation | null {
-    if (typeof target.animate !== 'function') return null;
-    const a = target.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 1000, fill: 'both' });
-    a.pause();
-    a.currentTime = 0;
-    return a;
-  }
-
   /**
-   * At your peak (Ed, 2026-12-07; question 459: cycling neon that pulses on the beat): while the number you
-   * are on is your score and above 20, the score cycles slowly through the logo's cyan, pink and gold (CSS)
-   * and its halo swells on each beat of the music heard, read from the music engine's own clock. It eases in
-   * within about a third of a second and out a little slower; it is off during the wipeout shot (letterbox), on the
-   * title card and on the pause screen. With the sound muted it still follows the (silent) music's beat,
-   * more gently; with no music running at all it keeps a gentle beat of its own at the tempo the music
-   * would have at this speed.
+   * At your peak (Ed, 2026-12-08, question 512, replacing the cycling neon of 2026-12-07): while the number
+   * you are on is your score and above 20, the score's digits burn (src/scoreDots.ts: flames off their tops,
+   * a stepped blue-to-red gradient via yellow; a block glitch in hyperspace), flaring as you reach it and dying down over about half a second when you
+   * leave it. They are off during the wipeout shot (letterbox), on the title card and on the pause screen.
+   * The music's beat, read from the music engine's own clock, feeds them a little more on each beat (more
+   * gently with the sound muted); with no music running at all they keep a gentle beat of their own at the
+   * tempo the music would have at this speed.
    */
   private peakEffect(state: SimState): void {
     const now = performance.now();
@@ -328,17 +503,7 @@ export class Hud {
     const atPeak = state.alive && state.score === state.peak && state.peak > 20;
     const hidden =
       this.root.classList.contains('titled') || this.root.classList.contains('paused') || document.documentElement.classList.contains('letterboxed');
-    const want = peakFxParam === 'off' ? 0 : (peakFxParam === 'on' || atPeak) && !hidden ? 1 : 0;
-    // Eased both ways, never snapping, but quick (Ed, 2026-12-07: faster): in with a time constant of 0.12 s, out with 0.18 s.
-    this.fxK += (want - this.fxK) * (1 - Math.exp(-dt / (want > this.fxK ? 0.12 : 0.18)));
-    if (want === 0 && this.fxK < 0.003) this.fxK = 0;
-    const on = this.fxK > 0;
-    if (on !== this.fxOn) {
-      this.fxOn = on;
-      this.scoreBox.classList.toggle('peakfx', on);
-    }
-    if (!on) return;
-
+    const want = peakFxParam === 'off' ? false : (peakFxParam === 'on' || atPeak) && !hidden;
     // The beat: from the music heard when it is running, else a beat of our own at the tempo it would have.
     let phase = this.beat ? this.beat.beatPhase() : -1;
     const fromMusic = phase >= 0;
@@ -347,28 +512,20 @@ export class Hud {
       this.fxPhase = (this.fxPhase + (dt * targetBpm(this.fxTempo, state.speed, 'synth')) / 60) % 1;
       phase = this.fxPhase;
     }
-    // A quick swell into the beat (the last 7% of the one before) and a decay through it: brightest on the beat.
+    // A quick swell into the beat (the last 7% of the one before) and a decay through it: strongest on the beat.
     const lead = phase > 0.93 ? ((phase - 0.93) / 0.07) ** 2 : 0;
     const env = Math.max(lead, Math.exp(-5 * phase));
     const gentle = !fromMusic || this.beat!.muted;
-    const glow = this.fxK * (gentle ? 0.25 + 0.35 * env : 0.15 + 0.85 * env);
-    if (this.fxNeon && Math.abs(this.fxK - this.fxNeonSet) > 0.002) {
-      this.fxNeonSet = this.fxK;
-      this.fxNeon.currentTime = this.fxK * 1000;
-    }
-    if (this.fxGlow && Math.abs(glow - this.fxGlowSet) > 0.002) {
-      this.fxGlowSet = glow;
-      this.fxGlow.currentTime = glow * 1000;
-    }
-    if (peakFxParam === 'log') this.logBeat(now, phase, glow, fromMusic);
+    const level = this.dots.update(want, now, gentle ? 0.9 + 0.15 * env : 0.8 + 0.4 * env, this.voidK);
+    if (peakFxParam === 'log' && level > 0) this.logBeat(now, phase, level, fromMusic);
   }
 
-  /** ?peakfx=log: each frame's time, the clock heard, the beat phase and the glow, for checks (window.nightfactorPeakFx). */
-  private logBeat(now: number, phase: number, glow: number, fromMusic: boolean): void {
+  /** ?peakfx=log: each frame's time, the clock heard, the beat phase and the flames' level, for checks (window.nightfactorPeakFx). */
+  private logBeat(now: number, phase: number, level: number, fromMusic: boolean): void {
     const w = window as unknown as { nightfactorPeakFx?: { samples: number[][]; beats: () => unknown } };
     if (!w.nightfactorPeakFx) w.nightfactorPeakFx = { samples: [], beats: () => this.beat?.beatLog() ?? null };
     const samples = w.nightfactorPeakFx.samples;
-    samples.push([now, this.beat ? this.beat.heardTime() : -1, phase, glow, fromMusic ? 1 : 0]);
+    samples.push([now, this.beat ? this.beat.heardTime() : -1, phase, level, fromMusic ? 1 : 0]);
     if (samples.length > 4000) samples.splice(0, 1000);
   }
 
@@ -378,39 +535,15 @@ export class Hud {
   }
 
   /**
-   * The pulse: each time the number you are on changes (and with it the speed), the dial blooms
-   * softly and fades back over 0.45 s (Ed, 2026-12-06). It brightens the accent at most as far as
-   * the hazard colour's own lightness (and by no more than a third), so it never outshines what
-   * stands in the road; a soft halo in the accent does the rest. A new change restarts it.
-   */
-  private glowDial(): void {
-    // A real flash on each change (Ed, 2026-12-06: "needs to flash more"): a bright pop with a wide
-    // halo in the accent and a small swell, fading over 0.6 s.
-    if (typeof this.dialCanvas.animate !== 'function') return;
-    const c = (v: number) => Math.round(THREE.MathUtils.clamp(v, 0, 1) * 255);
-    const rgb = `${c(this.accent.r)},${c(this.accent.g)},${c(this.accent.b)}`;
-    const blur = Math.round(this.dial.width > 0 ? Math.max(10, this.dial.centre * 0.22) : 14);
-    const edge = 'drop-shadow(0 0 2px rgba(0, 0, 0, 0.85))';
-    // Swell about the ring's middle, not the canvas's (the number runs out to the right).
-    this.dialCanvas.style.transformOrigin = `${Math.round(this.dial.centre)}px ${Math.round(this.dial.centre)}px`;
-    this.glow?.cancel();
-    this.glow = this.dialCanvas.animate(
-      [
-        { filter: `${edge} brightness(2.1) drop-shadow(0 0 ${blur}px rgba(${rgb},0.95)) drop-shadow(0 0 ${Math.round(blur * 0.4)}px rgba(255,255,255,0.8))`, transform: 'scale(1.06)' },
-        { filter: `${edge} brightness(1.4) drop-shadow(0 0 ${Math.round(blur * 0.7)}px rgba(${rgb},0.6)) drop-shadow(0 0 0px transparent)`, transform: 'scale(1.02)', offset: 0.35 },
-        { filter: `${edge} brightness(1) drop-shadow(0 0 0px transparent) drop-shadow(0 0 0px transparent)`, transform: 'scale(1)' },
-      ],
-      { duration: 600, easing: 'cubic-bezier(0.2, 0.6, 0.35, 1)' },
-    );
-  }
-
-  /**
    * The dial (Ed, 2026-12-06): its number, the ticks counting it, and its size, smaller on a narrow
-   * screen. On a portrait screen it stands at the top centre: the ring stays in the middle while
+   * screen. On a portrait screen it stands at the top centre, a little way down from the top (Ed,
+   * 2026-12-08: "move the dial down a bit on narrow screens"): the ring stays in the middle while
    * the number fits; a long number runs out of the ring to the right, and once it would pass the
    * screen's edge the whole dial slides left (CSS eases it), shrinking the digits only when even the
    * full width is not enough. On a landscape screen (a desktop, a phone on its side) it stands at
-   * the left middle instead, the number running out to the right, at most about a third of the way across. It tells
+   * the top left instead (Ed, 2026-12-08: "maybe to the top left on wide screens"; it was the left
+   * middle), the number running out to the right, at most about a third of the way across. Each
+   * change of the number pops, rolls and sweeps (src/dial.ts), unless the dial is hidden. It tells
    * the tutorial's cards where it ends (--dial-h; nothing in landscape).
    */
   updateDial(state: SimState): void {
@@ -428,14 +561,26 @@ export class Hud {
     if (accentCss !== this.accentCss) {
       this.accentCss = accentCss;
       this.root.style.setProperty('--accent-rgb', accentCss);
+      this.dots.setColour(accentCss);
     }
     // In landscape the number runs at most about a third of the way across, short of the bikes and the
     // opening hint even at the ceiling's 16 digits on a phone on its side (the digits narrow to fit).
     const room = side ? Math.round(w * 0.36) - margin : w - 2 * margin;
-    this.dial.update(state.score, this.accent.r, this.accent.g, this.accent.b, radius, room);
-    // Across (CSS pixels from the left) and, in landscape, down: the ring's middle at the screen's middle.
+    // The flash on a change: warm (the street lights' sodium) going up, cool (the sky's light) going down.
+    live.sodium.color.getRGB(this.warm, THREE.SRGBColorSpace);
+    live.hemiSky.color.getRGB(this.cool, THREE.SRGBColorSpace);
+    this.dial.tints(this.warm, this.cool);
+    // Played only while it can be seen: not during a wipeout, the wipeout shot, the title card or the pause screen.
+    const shown =
+      state.alive &&
+      !this.root.classList.contains('titled') &&
+      !this.root.classList.contains('paused') &&
+      !document.documentElement.classList.contains('letterboxed');
+    this.dial.update(state.score, this.accent.r, this.accent.g, this.accent.b, radius, room, performance.now(), shown);
+    // Across (CSS pixels from the left; at the top left, the ticks' glow just off the edge) and down: in
+    // portrait 3.5% of the height below the top (under a notch and the wipeout shot's bars, by CSS).
     const left = side ? margin - Math.round(radius * 0.12) : Math.round(Math.max(margin, Math.min(w / 2 - this.dial.centre, w - margin - this.dial.width)));
-    const top = side ? Math.round(h / 2 - this.dial.centre) : 0;
+    const top = side ? 0 : Math.round(h * 0.035);
     if (left !== this.dialLeft || top !== this.dialTop) {
       // The first placing is not eased (it would slide in from the corner).
       if (Number.isNaN(this.dialLeft)) requestAnimationFrame(() => this.dialBox.classList.add('placed'));
@@ -447,7 +592,7 @@ export class Hud {
       this.dialSide = side;
       this.dialBox.classList.toggle('side', side);
     }
-    const bottom = side ? 0 : this.dial.height;
+    const bottom = side ? 0 : top + this.dial.height;
     if (bottom !== this.dialBottom) {
       this.dialBottom = bottom;
       this.root.style.setProperty('--dial-h', `${bottom}px`);

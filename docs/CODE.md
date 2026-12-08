@@ -103,7 +103,8 @@ src/audio/     Sound, driven by the same events.
   reading/lines.json  the reading: every line with its id and text, in order, equations said in words, with flags for repeated,
                  added and moved lines, where each section starts and ends (the tape), and how to say Riemann
 src/hud.ts     The score (the peak), banners, the best score on the title card, the pause screen's logo, score, debug button and whisper switch; sizes, places and glows the dial.
-src/dial.ts    The dial: ticks counting the number you are on, and the number in segment digits.
+src/scoreDots.ts  The High Score drawn as a dot matrix on a small canvas, its "HI SCORE" label in a 5-dot font, and the digits burning at your peak (fire bands; a block glitch in hyperspace). The flame simulation, the bands, the glitch and the label font are pure and tested.
+src/dial.ts    The dial: ticks counting the number you are on, and the number in segment digits; the pop, roll and sweep on each change.
 src/main.ts    Wires it together.
 src/musicLab.ts, music.html  The music lab: a fader for the number, the tempo curves to drag, the switch, the styles,
                a level for each part (drums, bass, chords and pads, lead, riser and hits), the bass's tone, and a settings export, on the game's own engine. Not part of the site: `npm run build:lab` makes
@@ -111,7 +112,7 @@ src/musicLab.ts, music.html  The music lab: a fader for the number, the tempo cu
 src/rhythm/, rhythm.html  The rhythm test page (see [Hyperspace as a rhythm game: the test page](HYPERSPACE.md#hyperspace-as-a-rhythm-game-the-test-page)): chart.ts its rules (pure,
                tested in test/rhythm.test.ts), scene.ts its picture, main.ts the clock, input, HUD and knobs. Not used by the game.
 scripts/       bench.cjs, the performance benchmark; soak.cjs, an hour's automated ride charted, for leaks and decay; replay-hitches.cjs, a replay code played on the bench's harness with every slow frame listed and what happened in it; variety-frames.cjs, the obstacle catalogue in play (turned cars, two-lane pieces, a mixed wall); pixdiff.cjs, which compares two frames pixel by pixel;
-               equation-frames.cjs, frames of the dial and the times signs; hud-frames.cjs, the HUD layout; one-long-run-frames.cjs, the wipeout,
+               equation-frames.cjs, frames of the dial and the times signs; hud-frames.cjs, the HUD layout; dial-change-frames.cjs, the dial through changes (a strip per scene); one-long-run-frames.cjs, the wipeout,
                the leap and the landing, the bikes at 30 and 150 m/s, the score kept across two wipeouts; sky-frames.cjs, every sky;
                machine-frames.cjs, the big machines in play (each tier, and the formation riding past a three-lane titan);
                solid-frames.cjs, the machines closed at ride height, a titan arch ridden through, the colossi and the huge band's mix at 10^4, 10^6 and 10^9;
