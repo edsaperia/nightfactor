@@ -49,12 +49,11 @@ export class Hud {
   private dial = new Dial(this.dialCanvas);
   private accent = { r: 0, g: 0, b: 0 };
   private accentCss = '';
-  /** where the dial stands across the screen (CSS pixels from the left), and the glow running on it */
+  /** where the dial stands across the screen (CSS pixels from the left) */
   private dialLeft = NaN;
   private dialTop = 0;
   private dialSide: boolean | null = null;
   private dialBottom = -1;
-  private glow: Animation | null = null;
   private mute = el<HTMLButtonElement>('mute');
   private pauseButton = el<HTMLButtonElement>('pause');
   private pausedCard = el('paused');
@@ -68,7 +67,9 @@ export class Hud {
   private best = 0;
   private bestLine = el('title').querySelector<HTMLElement>('.best')!;
   private lastScore = -1;
-  private lastNumber = -1;
+  /** the flash's warm and cool tints, read from the palette */
+  private warm = { r: 0, g: 0, b: 0 };
+  private cool = { r: 0, g: 0, b: 0 };
 
   /**
    * onPause is called when the pause button or the paused card is tapped;
@@ -271,10 +272,6 @@ export class Hud {
       // Only the game proper counts towards the best (not the title screen or the tutorial).
       if (playing) this.saveBest(state.peak);
     }
-    if (state.score !== this.lastNumber) {
-      if (this.lastNumber >= 0 && state.alive) this.glowDial();
-      this.lastNumber = state.score;
-    }
     this.dialBox.classList.toggle('down', !state.alive);
     this.peakEffect(state);
   }
@@ -354,39 +351,15 @@ export class Hud {
   }
 
   /**
-   * The pulse: each time the number you are on changes (and with it the speed), the dial blooms
-   * softly and fades back over 0.45 s (Ed, 2026-12-06). It brightens the accent at most as far as
-   * the hazard colour's own lightness (and by no more than a third), so it never outshines what
-   * stands in the road; a soft halo in the accent does the rest. A new change restarts it.
-   */
-  private glowDial(): void {
-    // A real flash on each change (Ed, 2026-12-06: "needs to flash more"): a bright pop with a wide
-    // halo in the accent and a small swell, fading over 0.6 s.
-    if (typeof this.dialCanvas.animate !== 'function') return;
-    const c = (v: number) => Math.round(THREE.MathUtils.clamp(v, 0, 1) * 255);
-    const rgb = `${c(this.accent.r)},${c(this.accent.g)},${c(this.accent.b)}`;
-    const blur = Math.round(this.dial.width > 0 ? Math.max(10, this.dial.centre * 0.22) : 14);
-    const edge = 'drop-shadow(0 0 2px rgba(0, 0, 0, 0.85))';
-    // Swell about the ring's middle, not the canvas's (the number runs out to the right).
-    this.dialCanvas.style.transformOrigin = `${Math.round(this.dial.centre)}px ${Math.round(this.dial.centre)}px`;
-    this.glow?.cancel();
-    this.glow = this.dialCanvas.animate(
-      [
-        { filter: `${edge} brightness(2.1) drop-shadow(0 0 ${blur}px rgba(${rgb},0.95)) drop-shadow(0 0 ${Math.round(blur * 0.4)}px rgba(255,255,255,0.8))`, transform: 'scale(1.06)' },
-        { filter: `${edge} brightness(1.4) drop-shadow(0 0 ${Math.round(blur * 0.7)}px rgba(${rgb},0.6)) drop-shadow(0 0 0px transparent)`, transform: 'scale(1.02)', offset: 0.35 },
-        { filter: `${edge} brightness(1) drop-shadow(0 0 0px transparent) drop-shadow(0 0 0px transparent)`, transform: 'scale(1)' },
-      ],
-      { duration: 600, easing: 'cubic-bezier(0.2, 0.6, 0.35, 1)' },
-    );
-  }
-
-  /**
    * The dial (Ed, 2026-12-06): its number, the ticks counting it, and its size, smaller on a narrow
-   * screen. On a portrait screen it stands at the top centre: the ring stays in the middle while
+   * screen. On a portrait screen it stands at the top centre, a little way down from the top (Ed,
+   * 2026-12-08: "move the dial down a bit on narrow screens"): the ring stays in the middle while
    * the number fits; a long number runs out of the ring to the right, and once it would pass the
    * screen's edge the whole dial slides left (CSS eases it), shrinking the digits only when even the
    * full width is not enough. On a landscape screen (a desktop, a phone on its side) it stands at
-   * the left middle instead, the number running out to the right, at most about a third of the way across. It tells
+   * the top left instead (Ed, 2026-12-08: "maybe to the top left on wide screens"; it was the left
+   * middle), the number running out to the right, at most about a third of the way across. Each
+   * change of the number pops, rolls and sweeps (src/dial.ts), unless the dial is hidden. It tells
    * the tutorial's cards where it ends (--dial-h; nothing in landscape).
    */
   updateDial(state: SimState): void {
@@ -408,10 +381,21 @@ export class Hud {
     // In landscape the number runs at most about a third of the way across, short of the bikes and the
     // opening hint even at the ceiling's 16 digits on a phone on its side (the digits narrow to fit).
     const room = side ? Math.round(w * 0.36) - margin : w - 2 * margin;
-    this.dial.update(state.score, this.accent.r, this.accent.g, this.accent.b, radius, room);
-    // Across (CSS pixels from the left) and, in landscape, down: the ring's middle at the screen's middle.
+    // The flash on a change: warm (the street lights' sodium) going up, cool (the sky's light) going down.
+    live.sodium.color.getRGB(this.warm, THREE.SRGBColorSpace);
+    live.hemiSky.color.getRGB(this.cool, THREE.SRGBColorSpace);
+    this.dial.tints(this.warm, this.cool);
+    // Played only while it can be seen: not during a wipeout, the wipeout shot, the title card or the pause screen.
+    const shown =
+      state.alive &&
+      !this.root.classList.contains('titled') &&
+      !this.root.classList.contains('paused') &&
+      !document.documentElement.classList.contains('letterboxed');
+    this.dial.update(state.score, this.accent.r, this.accent.g, this.accent.b, radius, room, performance.now(), shown);
+    // Across (CSS pixels from the left; at the top left, the ticks' glow just off the edge) and down: in
+    // portrait 3.5% of the height below the top (under a notch and the wipeout shot's bars, by CSS).
     const left = side ? margin - Math.round(radius * 0.12) : Math.round(Math.max(margin, Math.min(w / 2 - this.dial.centre, w - margin - this.dial.width)));
-    const top = side ? Math.round(h / 2 - this.dial.centre) : 0;
+    const top = side ? 0 : Math.round(h * 0.035);
     if (left !== this.dialLeft || top !== this.dialTop) {
       // The first placing is not eased (it would slide in from the corner).
       if (Number.isNaN(this.dialLeft)) requestAnimationFrame(() => this.dialBox.classList.add('placed'));
@@ -423,7 +407,7 @@ export class Hud {
       this.dialSide = side;
       this.dialBox.classList.toggle('side', side);
     }
-    const bottom = side ? 0 : this.dial.height;
+    const bottom = side ? 0 : top + this.dial.height;
     if (bottom !== this.dialBottom) {
       this.dialBottom = bottom;
       this.root.style.setProperty('--dial-h', `${bottom}px`);
