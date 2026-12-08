@@ -216,3 +216,58 @@ describe('the sculpted riders: anatomy', () => {
     expect(calf).toBeGreaterThan(low * 1.2);
   });
 });
+
+describe('the sculpted riders in the game: rigid pieces', () => {
+  it('cuts the body at the joints into pieces with no skinning, every triangle kept, each in its joint\'s own space', () => {
+    const v = (x: number, y: number, z = 0) => new THREE.Vector3(x, y, z);
+    const barAt = v(1.0, 1.0);
+    const hip = v(0.3, 0.85);
+    const shoulder = hip.clone().add(v(0.66, 1.45).sub(hip).multiplyScalar(1.2));
+    const arms = [-1, 1].map((side) => {
+      const sh = v(shoulder.x - 0.04, shoulder.y - 0.06, side * 0.27);
+      const hand = v(barAt.x, barAt.y, side * 0.4);
+      return { side, sh, hand, elbow: v((sh.x + hand.x) / 2, (sh.y + hand.y) / 2 - 0.07, side * 0.47) };
+    });
+    const legs = [-1, 1].map((side) => {
+      const hp = v(hip.x + 0.04, hip.y - 0.06, side * 0.12);
+      const foot = v(0.5, 0.35, side * 0.33);
+      return { side, hp, foot, knee: v((hp.x + foot.x) / 2 + 0.14, Math.max(hp.y, foot.y) + 0.12, side * 0.31) };
+    });
+    const info = { hip, shoulder, reach: hip.distanceTo(shoulder), lean: Math.atan2(shoulder.y - hip.y, shoulder.x - hip.x), barAt, headForward: 0.1, sections: [], arms, legs, enclosed: false };
+    const p2r = new THREE.Matrix4().makeTranslation(-barAt.x, -barAt.y, 0);
+    const T = new THREE.Matrix4().makeTranslation(hip.x - barAt.x, hip.y - barAt.y, 0).multiply(new THREE.Matrix4().makeRotationZ(info.lean));
+    // each arm and leg its own joint, somewhere of its own (the pieces must come out in their joints' spaces)
+    const rel = [new THREE.Matrix4(), T, new THREE.Matrix4().makeTranslation(shoulder.x - barAt.x, shoulder.y - barAt.y, 0),
+      new THREE.Matrix4().makeTranslation(-0.3, 0.4, -0.27), new THREE.Matrix4().makeTranslation(-0.3, 0.4, 0.27),
+      new THREE.Matrix4().makeTranslation(-0.66, -0.21, -0.12), new THREE.Matrix4().makeTranslation(-0.66, -0.21, 0.12)];
+    const field = __test.bodyField(info as never, rel, p2r, 1, undefined, true);
+    const { charts, pick } = __test.chartsFor(info as never, rel, p2r);
+    const geo = run(__test.sculpt(field, 0.036, false, new Clock(1e9), charts, pick, true, true)).value;
+    const pieces = __test.cutAtJoints(geo, rel);
+    // a piece for the pelvis, the torso and each arm and leg at least
+    expect(pieces.length).toBeGreaterThanOrEqual(6);
+    let tris = 0;
+    const off: number[] = [];
+    for (const { bone, geometry } of pieces) {
+      tris += geometry.index!.count / 3;
+      expect(geometry.attributes.skinIndex).toBeUndefined();
+      expect(geometry.attributes.skinWeight).toBeUndefined();
+      // back in the rig's space, the vertices lie on the body's surface
+      const back = rel[bone];
+      const p = new THREE.Vector3();
+      for (let i = 0; i < geometry.attributes.position.count; i++) {
+        p.fromBufferAttribute(geometry.attributes.position, i).applyMatrix4(back);
+        off.push(Math.abs(field.at(p.x, p.y, p.z)));
+      }
+    }
+    // (on the coarse grid, all but a few within a fifth of a cell; the few are where a triangle was cut between
+    // two materials, on its flat face across a curve)
+    off.sort((a, b) => a - b);
+    expect(off[Math.floor(off.length * 0.95)]).toBeLessThan(0.036 * 0.2);
+    expect(off[off.length - 1]).toBeLessThan(0.036 * 0.35);
+    expect(tris).toBe(geo.index!.count / 3);
+    // a game body is a few thousand triangles
+    expect(tris).toBeGreaterThan(2500);
+    expect(tris).toBeLessThan(8000);
+  });
+});

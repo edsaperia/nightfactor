@@ -22,6 +22,7 @@
  */
 import * as THREE from 'three';
 import type { Bike } from './bike';
+import type { Batch } from './batch';
 import { Clock, Field, ellipsoid, frame, loft, roundBox, roundCone, surfaceNets, type Prim, type RawMesh, type Section } from './sdfBody';
 
 /** The joints, in the order of the skeleton. */
@@ -125,7 +126,7 @@ const USUAL: Build = { breadth: 1, muscle: 1, kneeArmour: false, elbowArmour: fa
  * the front, a seam down each thigh's panel, and, by rider, armour bulges at the knees and elbows with a
  * slider on each knee.
  */
-function bodyField(info: BodyInfo, rel: THREE.Matrix4[], p2r: THREE.Matrix4, neckLabel: number, build: Build = USUAL): Field {
+function bodyField(info: BodyInfo, rel: THREE.Matrix4[], p2r: THREE.Matrix4, neckLabel: number, build: Build = USUAL, feet = false): Field {
   const R = info.reach;
   const T = rel[TORSO];
   const tl = (x: number, y: number, z: number) => v3(x, y, z).applyMatrix4(T);
@@ -264,6 +265,14 @@ function bodyField(info: BodyInfo, rel: THREE.Matrix4[], p2r: THREE.Matrix4, nec
       ps.push(ellipsoid(knee.clone().lerp(ankle, 0.3).addScaledVector(back, 0.026).addScaledVector(inward, 0.012), v3(L2 * 0.22, 0.032 + 0.008 * M, 0.03 * B), cf, { k: 0.024, label: LEATHER, bone }));
       ps.push(ellipsoid(knee.clone().lerp(ankle, 0.27).addScaledVector(back, 0.022).addScaledVector(inward, -0.014), v3(L2 * 0.2, 0.028 + 0.006 * M, 0.026 * B), cf, { k: 0.022, label: LEATHER, bone }));
       ps.push(ellipsoid(knee.clone().lerp(ankle, 0.52).addScaledVector(back, 0.012), v3(L2 * 0.24, 0.026, 0.032 * B), cf, { k: 0.026, label: LEATHER, bone }));
+      if (feet) {
+        // (in the game, which has no sculpted boots: a plain boot on the end of the leg, its sole in rubber)
+        const F = foot;
+        ps.push(roundCone(ankle, F.clone().add(v3(-0.012, 0.02, 0)), 0.03, 0.04, { k: 0.02, label: LEATHER, bone }));
+        ps.push(ellipsoid(F.clone().add(v3(-0.045, 0.004, 0)), v3(0.05, 0.052, 0.046), undefined, { k: 0.022, label: LEATHER, bone }));
+        ps.push(ellipsoid(F.clone().add(v3(0.045, -0.012, 0)), v3(0.12, 0.044, 0.048), undefined, { k: 0.022, label: LEATHER, bone }));
+        ps.push(roundBox(F.clone().add(v3(0.035, -0.06, 0)), v3(0.15, 0.011, 0.052), 0.008, undefined, { k: 0.004, label: RUBBER, bone }));
+      }
     }
   }
   const field = new Field(ps);
@@ -447,6 +456,14 @@ function* finishVertices(field: Field, raw: RawMesh, cell: number, ao: boolean, 
     const move = Math.max(-cell, Math.min(cell, f));
     // (the normal is the gradient where the vertex was: within a cell of it, where the field is smooth)
     x -= g[0] * move; y -= g[1] * move; z -= g[2] * move;
+    // a second step where the first left it visibly off (a coarse grid round a tight curve)
+    const f2 = field.at(x, y, z, list, m);
+    if (Math.abs(f2) > cell * 0.04) {
+      const g2 = [0, 0, 0];
+      grad(x, y, z, g2);
+      const m2 = Math.max(-cell * 0.5, Math.min(cell * 0.5, f2));
+      x -= g2[0] * m2; y -= g2[1] * m2; z -= g2[2] * m2;
+    }
     out.pos[v * 3] = x; out.pos[v * 3 + 1] = y; out.pos[v * 3 + 2] = z;
     out.nor[v * 3] = g[0]; out.nor[v * 3 + 1] = g[1]; out.nor[v * 3 + 2] = g[2];
     // occlusion from the field itself: creases and where limbs meet the trunk
@@ -815,6 +832,228 @@ function segDist(p: THREE.Vector3, a: THREE.Vector3, b: THREE.Vector3): number {
   return Math.hypot(apx - abx * t, apy - aby * t, apz - abz * t);
 }
 
+/** The texture's charts round each limb, and which a triangle takes (by its strongest joint, then the nearer stretch). */
+function chartsFor(info: BodyInfo, rel: THREE.Matrix4[], p2r: THREE.Matrix4): { charts: Chart[]; pick: (c: THREE.Vector3, w: (b: number) => number) => number } {
+  const P = (v: THREE.Vector3) => v.clone().applyMatrix4(p2r);
+  const T = rel[TORSO];
+  const torsoA = v3(0, 0, 0).applyMatrix4(T);
+  const torsoB = v3(info.reach, 0, 0).applyMatrix4(T);
+  const back = v3(0, 1, 0).transformDirection(T);
+  const neckA = torsoB.clone();
+  const neckB = v3(info.headForward, 0.17, 0).applyMatrix4(rel[NECK]);
+  const charts: Chart[] = [chart(torsoA, torsoB, back, 0.2), chart(neckA, neckB, back, 0.06)];
+  /** each joint's charts: [chart index, from, to] */
+  const segs: [number, THREE.Vector3, THREE.Vector3][][] = Array.from({ length: NB }, () => []);
+  segs[PELVIS].push([0, torsoA, torsoB]);
+  segs[TORSO].push([0, torsoA, torsoB]);
+  segs[NECK].push([1, neckA, neckB]);
+  for (const arm of info.arms) {
+    const bone = arm.side < 0 ? ARM_L : ARM_R;
+    const sh = P(arm.sh), el = P(arm.elbow), ha = P(arm.hand);
+    segs[bone].push([charts.length, sh, el]);
+    charts.push(chart(sh, el, v3(0, 1, 0), 0.07));
+    segs[bone].push([charts.length, el, ha]);
+    charts.push(chart(el, ha, v3(0, 1, 0), 0.06, sh.distanceTo(el)));
+  }
+  if (!info.enclosed) {
+    for (const leg of info.legs) {
+      const bone = leg.side < 0 ? LEG_L : LEG_R;
+      const hp = P(leg.hp), kn = P(leg.knee), ft = P(leg.foot);
+      segs[bone].push([charts.length, hp, kn]);
+      charts.push(chart(hp, kn, v3(0, 1, 0), 0.075));
+      segs[bone].push([charts.length, kn, ft]);
+      charts.push(chart(kn, ft, v3(1, 0, 0), 0.06, hp.distanceTo(kn)));
+    }
+  }
+  const pickBody = (c: THREE.Vector3, w: (b: number) => number) => {
+    let bone = 0;
+    let best = -1;
+    for (let b = 0; b < NB; b++) {
+      const x = w(b);
+      if (x > best && segs[b].length) [best, bone] = [x, b];
+    }
+    let pick = segs[bone][0][0];
+    let near = Infinity;
+    for (const [ci, a, b] of segs[bone]) {
+      const dd = segDist(c, a, b);
+      if (dd < near) [near, pick] = [dd, ci];
+    }
+    return pick;
+  };
+  return { charts, pick: pickBody };
+}
+
+/** Where the number on the back and the stripes of light go on a new body: the same for every bike of a prime. */
+export interface Laying {
+  /** the number's vertices, laid across the new back (its own frame), or null if it has none */
+  plate: Float32Array | null;
+  /** each stripe or seam of light that moves, by its place among them, with its new place on its parent */
+  rods: { i: number; position: THREE.Vector3; quaternion: THREE.Quaternion; scale: THREE.Vector3 }[];
+}
+
+/** The stripes and seams of light a body lays onto itself, in a fixed order (the same on every bike of a prime). */
+function rodsOf(r: THREE.Object3D, bones: THREE.Object3D[], replaced: Set<THREE.Mesh>): THREE.Mesh[] {
+  const limbs = new Set([bones[TORSO], bones[NECK], bones[ARM_L], bones[ARM_R], bones[LEG_L], bones[LEG_R]]);
+  const out: THREE.Mesh[] = [];
+  r.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || m.userData.batch || replaced.has(m) || !m.parent || !limbs.has(m.parent) || !isGlow(m.material)) return;
+    const par = (m.geometry as unknown as { parameters?: Record<string, number> }).parameters;
+    if (m.geometry.type !== 'CylinderGeometry' || !par || par.radiusTop > 0.03) return;
+    out.push(m);
+  });
+  return out;
+}
+
+/**
+ * Work out where the number on the back goes across a new back, and the seams and stripes of light on a new
+ * surface, in steps (a row of the number, a stripe at a time). The rider at rest is measured at the start (a
+ * bike in play moves between steps); nothing is changed: `applyLaying` puts it on.
+ */
+function* layoutFor(bike: Bike, r: THREE.Object3D, bones: THREE.Object3D[], replaced: Set<THREE.Mesh>, field: Field): Generator<void, Laying> {
+  bike.setPose(ZERO_POSE);
+  bike.group.updateMatrixWorld(true);
+  const rigInv = r.matrixWorld.clone().invert();
+  let plateMesh: THREE.Mesh | null = null;
+  r.traverse((o) => {
+    if (!plateMesh && (o as THREE.Mesh).isMesh && o.userData.detail === 'number') plateMesh = o as THREE.Mesh;
+  });
+  const rods = rodsOf(r, bones, replaced);
+  const rodMats = rods.map((m) => ({ toRig: new THREE.Matrix4().multiplyMatrices(rigInv, m.matrixWorld), fromRig: new THREE.Matrix4().multiplyMatrices(rigInv, m.parent!.matrixWorld).invert() }));
+  const plateToRig = plateMesh ? new THREE.Matrix4().multiplyMatrices(rigInv, (plateMesh as THREE.Mesh).matrixWorld) : null;
+  const out: Laying = { plate: null, rods: [] };
+  const p = new THREE.Vector3();
+  // The number on the back, laid onto the new back.
+  if (plateMesh && plateToRig) {
+    const m = plateMesh as THREE.Mesh;
+    const toRig = plateToRig;
+    const f = (x: number, y: number, z: number) => {
+      p.set(x, y, z).applyMatrix4(toRig);
+      return field.at(p.x, p.y, p.z);
+    };
+    /** the back's height at (x, z), in the number's own frame (+y is the rider's back), or null off the back */
+    const backAt = (x: number, z: number): number | null => {
+      let hi = 0.45, lo = -0.05;
+      if (f(x, hi, z) < 0 || f(x, lo, z) > 0) return null;
+      for (let k = 0; k < 22; k++) {
+        const mid = (hi + lo) / 2;
+        if (f(x, mid, z) > 0) hi = mid;
+        else lo = mid;
+      }
+      return hi;
+    };
+    // how far across the back reaches at each row: the trunk's own sections (the number's frame is the torso's)
+    const halfWidth = backWidth.get(field) ?? (() => 0.2);
+    // The print as the generator laid it out (rows up the back, columns across, by its uv), re-spread across
+    // the new back: each row's width halfway between the back's own (tapered) and the widest row's, as the
+    // generator's rule (Ed, 2026-12-06), then laid onto the surface.
+    const pos = m.geometry.attributes.position;
+    const uv = m.geometry.attributes.uv;
+    const plate = new Float32Array(pos.array as ArrayLike<number>);
+    const rows = new Map<number, number[]>();
+    for (let i = 0; i < pos.count; i++) {
+      const key = Math.round(uv.getY(i) * 1000);
+      if (!rows.has(key)) rows.set(key, []);
+      rows.get(key)!.push(i);
+    }
+    const tapered = new Map<number, number>();
+    let widest = 0;
+    for (const [key, idx] of rows) {
+      const t = Math.min(0.25, halfWidth(pos.getX(idx[0])) * 0.84);
+      tapered.set(key, t);
+      widest = Math.max(widest, t);
+    }
+    for (const [key, idx] of rows) {
+      const half = widest + (tapered.get(key)! - widest) * 0.5;
+      for (const i of idx) {
+        const x = pos.getX(i);
+        const z = (uv.getX(i) * 2 - 1) * half;
+        const y = backAt(x, z);
+        plate[i * 3] = x;
+        plate[i * 3 + 1] = y === null ? pos.getY(i) : y + 0.008;
+        plate[i * 3 + 2] = z;
+      }
+      yield;
+    }
+    out.plate = plate;
+  }
+  // The seams and stripes of light onto the new surface.
+  const a = new THREE.Vector3();
+  const b = new THREE.Vector3();
+  const grad = (q: THREE.Vector3) => {
+    const e = 0.002;
+    return v3(
+      field.at(q.x + e, q.y, q.z) - field.at(q.x - e, q.y, q.z),
+      field.at(q.x, q.y + e, q.z) - field.at(q.x, q.y - e, q.z),
+      field.at(q.x, q.y, q.z + e) - field.at(q.x, q.y, q.z - e),
+    ).normalize();
+  };
+  for (let i = 0; i < rods.length; i++) {
+    const m = rods[i];
+    const par = (m.geometry as unknown as { parameters: Record<string, number> }).parameters;
+    const { toRig, fromRig } = rodMats[i];
+    a.set(0, -par.height / 2, 0).applyMatrix4(toRig);
+    b.set(0, par.height / 2, 0).applyMatrix4(toRig);
+    const da = field.at(a.x, a.y, a.z);
+    const db = field.at(b.x, b.y, b.z);
+    if (Math.abs(da) > 0.1 || Math.abs(db) > 0.1) continue;
+    // half sunk into the surface, like piping
+    const rest = par.radiusTop * 0.3;
+    a.addScaledVector(grad(a), rest - da);
+    b.addScaledVector(grad(b), rest - db);
+    // and its middle, where a straight rod lifts off a tapering limb (its ends sink in a little instead)
+    const mid = a.clone().add(b).multiplyScalar(0.5);
+    const dm = field.at(mid.x, mid.y, mid.z);
+    if (dm > rest) {
+      const n = grad(mid).multiplyScalar(rest - dm);
+      a.add(n);
+      b.add(n);
+    }
+    a.applyMatrix4(fromRig);
+    b.applyMatrix4(fromRig);
+    out.rods.push({
+      i,
+      position: a.clone().add(b).multiplyScalar(0.5),
+      quaternion: new THREE.Quaternion().setFromUnitVectors(v3(0, 1, 0), b.clone().sub(a).normalize()),
+      scale: v3(1, a.distanceTo(b) / par.height, 1),
+    });
+    yield;
+  }
+  return out;
+}
+
+/** Put a laying on a bike of the prime it was worked out for. */
+function applyLaying(r: THREE.Object3D, bones: THREE.Object3D[], replaced: Set<THREE.Mesh>, laying: Laying): void {
+  if (laying.plate) {
+    r.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || m.userData.detail !== 'number') return;
+      const pos = m.geometry.attributes.position;
+      if (pos.array.length !== laying.plate!.length) return;
+      (pos.array as Float32Array).set(laying.plate!);
+      pos.needsUpdate = true;
+      m.geometry.computeBoundingSphere();
+    });
+  }
+  const rods = rodsOf(r, bones, replaced);
+  for (const l of laying.rods) {
+    const m = rods[l.i];
+    if (!m) continue;
+    m.position.copy(l.position);
+    m.quaternion.copy(l.quaternion);
+    m.scale.copy(l.scale);
+    m.updateMatrix();
+  }
+}
+
+/** Lay the number and the stripes onto a new body at once (the pause screen's riders, built off the road). */
+function layOnto(bike: Bike, r: THREE.Object3D, bones: THREE.Object3D[], replaced: Set<THREE.Mesh>, field: Field): void {
+  const job = layoutFor(bike, r, bones, replaced, field);
+  let step = job.next();
+  while (!step.done) step = job.next();
+  applyLaying(r, bones, replaced, step.value);
+}
+
 /**
  * Sculpt the rider of a bike the pause screen built for itself, a step at a time; null when the bike has no
  * rider the generator described (nothing is changed then).
@@ -862,57 +1101,14 @@ export function* sculptRider(bike: Bike, opt: SculptOptions): Generator<void, Sc
   bike.group.updateMatrixWorld(true);
   const rigInv = r.matrixWorld.clone().invert();
   const rel = bones.map((b) => rigInv.clone().multiply(b.matrixWorld));
-  const p2r = rigInv.clone().multiply(r.parent!.matrixWorld);
+  // (profile space to the rig's at rest: the rig hangs at the grips, unturned; a bike in play may be mid-assembly)
+  const p2r = new THREE.Matrix4().makeTranslation(-info.barAt.x, -info.barAt.y, -info.barAt.z);
   const P = (v: THREE.Vector3) => v.clone().applyMatrix4(p2r);
   const clock = opt.clock;
 
   // The body.
   const field = bodyField(info, rel, p2r, skinMat ? SKIN : LEATHER, opt.seed === undefined ? USUAL : buildFor(opt.seed));
-  const T = rel[TORSO];
-  const torsoA = v3(0, 0, 0).applyMatrix4(T);
-  const torsoB = v3(info.reach, 0, 0).applyMatrix4(T);
-  const back = v3(0, 1, 0).transformDirection(T);
-  const neckA = torsoB.clone();
-  const neckB = v3(info.headForward, 0.17, 0).applyMatrix4(rel[NECK]);
-  const charts: Chart[] = [chart(torsoA, torsoB, back, 0.2), chart(neckA, neckB, back, 0.06)];
-  /** each joint's charts: [chart index, from, to] */
-  const segs: [number, THREE.Vector3, THREE.Vector3][][] = Array.from({ length: NB }, () => []);
-  segs[PELVIS].push([0, torsoA, torsoB]);
-  segs[TORSO].push([0, torsoA, torsoB]);
-  segs[NECK].push([1, neckA, neckB]);
-  for (const arm of info.arms) {
-    const bone = arm.side < 0 ? ARM_L : ARM_R;
-    const sh = P(arm.sh), el = P(arm.elbow), ha = P(arm.hand);
-    segs[bone].push([charts.length, sh, el]);
-    charts.push(chart(sh, el, v3(0, 1, 0), 0.07));
-    segs[bone].push([charts.length, el, ha]);
-    charts.push(chart(el, ha, v3(0, 1, 0), 0.06, sh.distanceTo(el)));
-  }
-  if (!info.enclosed) {
-    for (const leg of info.legs) {
-      const bone = leg.side < 0 ? LEG_L : LEG_R;
-      const hp = P(leg.hp), kn = P(leg.knee), ft = P(leg.foot);
-      segs[bone].push([charts.length, hp, kn]);
-      charts.push(chart(hp, kn, v3(0, 1, 0), 0.075));
-      segs[bone].push([charts.length, kn, ft]);
-      charts.push(chart(kn, ft, v3(1, 0, 0), 0.06, hp.distanceTo(kn)));
-    }
-  }
-  const pickBody = (c: THREE.Vector3, w: (b: number) => number) => {
-    let bone = 0;
-    let best = -1;
-    for (let b = 0; b < NB; b++) {
-      const x = w(b);
-      if (x > best && segs[b].length) [best, bone] = [x, b];
-    }
-    let pick = segs[bone][0][0];
-    let near = Infinity;
-    for (const [ci, a, b] of segs[bone]) {
-      const dd = segDist(c, a, b);
-      if (dd < near) [near, pick] = [dd, ci];
-    }
-    return pick;
-  };
+  const { charts, pick: pickBody } = chartsFor(info, rel, p2r);
   // At rest the rider is its own mirror image across the middle of the bike (checked): half the work.
   const sym = symmetric(info, rel);
   const geo = yield* sculpt(field, opt.cell, !opt.energy, clock, charts, pickBody, true, sym);
@@ -966,103 +1162,7 @@ export function* sculptRider(bike: Bike, opt: SculptOptions): Generator<void, Sc
     made?.dispose();
   }
 
-  // The number on the back, laid onto the new back; the seams and stripes of light onto the new surface.
-  const toRig = new THREE.Matrix4();
-  const fromRig = new THREE.Matrix4();
-  const p = new THREE.Vector3();
-  r.traverse((o) => {
-    const m = o as THREE.Mesh;
-    if (!m.isMesh || m.userData.detail !== 'number') return;
-    toRig.multiplyMatrices(rigInv, m.matrixWorld);
-    const f = (x: number, y: number, z: number) => {
-      p.set(x, y, z).applyMatrix4(toRig);
-      return field.at(p.x, p.y, p.z);
-    };
-    /** the back's height at (x, z), in the number's own frame (+y is the rider's back), or null off the back */
-    const backAt = (x: number, z: number): number | null => {
-      let hi = 0.45, lo = -0.05;
-      if (f(x, hi, z) < 0 || f(x, lo, z) > 0) return null;
-      for (let k = 0; k < 22; k++) {
-        const mid = (hi + lo) / 2;
-        if (f(x, mid, z) > 0) hi = mid;
-        else lo = mid;
-      }
-      return hi;
-    };
-    // how far across the back reaches at each row: the trunk's own sections (the number's frame is the torso's)
-    const halfWidth = backWidth.get(field) ?? (() => 0.2);
-    // The print as the generator laid it out (rows up the back, columns across, by its uv), re-spread across
-    // the new back: each row's width halfway between the back's own (tapered) and the widest row's, as the
-    // generator's rule (Ed, 2026-12-06), then laid onto the surface.
-    const pos = m.geometry.attributes.position;
-    const uv = m.geometry.attributes.uv;
-    const rows = new Map<number, number[]>();
-    for (let i = 0; i < pos.count; i++) {
-      const key = Math.round(uv.getY(i) * 1000);
-      if (!rows.has(key)) rows.set(key, []);
-      rows.get(key)!.push(i);
-    }
-    const tapered = new Map<number, number>();
-    let widest = 0;
-    for (const [key, idx] of rows) {
-      const t = Math.min(0.25, halfWidth(pos.getX(idx[0])) * 0.84);
-      tapered.set(key, t);
-      widest = Math.max(widest, t);
-    }
-    for (const [key, idx] of rows) {
-      const half = widest + (tapered.get(key)! - widest) * 0.5;
-      for (const i of idx) {
-        const x = pos.getX(i);
-        const z = (uv.getX(i) * 2 - 1) * half;
-        const y = backAt(x, z);
-        pos.setXYZ(i, x, y === null ? pos.getY(i) : y + 0.008, z);
-      }
-    }
-    pos.needsUpdate = true;
-    m.geometry.computeBoundingSphere();
-  });
-  const limbs = new Set([bones[TORSO], bones[NECK], bones[ARM_L], bones[ARM_R], bones[LEG_L], bones[LEG_R]]);
-  const a = new THREE.Vector3();
-  const b = new THREE.Vector3();
-  const grad = (q: THREE.Vector3) => {
-    const e = 0.002;
-    return v3(
-      field.at(q.x + e, q.y, q.z) - field.at(q.x - e, q.y, q.z),
-      field.at(q.x, q.y + e, q.z) - field.at(q.x, q.y - e, q.z),
-      field.at(q.x, q.y, q.z + e) - field.at(q.x, q.y, q.z - e),
-    ).normalize();
-  };
-  r.traverse((o) => {
-    const m = o as THREE.Mesh;
-    if (!m.isMesh || replaced.has(m) || !m.parent || !limbs.has(m.parent) || !isGlow(m.material)) return;
-    const par = (m.geometry as unknown as { parameters?: Record<string, number> }).parameters;
-    if (m.geometry.type !== 'CylinderGeometry' || !par || par.radiusTop > 0.03) return;
-    toRig.multiplyMatrices(rigInv, m.matrixWorld);
-    a.set(0, -par.height / 2, 0).applyMatrix4(toRig);
-    b.set(0, par.height / 2, 0).applyMatrix4(toRig);
-    const da = field.at(a.x, a.y, a.z);
-    const db = field.at(b.x, b.y, b.z);
-    if (Math.abs(da) > 0.1 || Math.abs(db) > 0.1) return;
-    // half sunk into the surface, like piping
-    const rest = par.radiusTop * 0.3;
-    a.addScaledVector(grad(a), rest - da);
-    b.addScaledVector(grad(b), rest - db);
-    // and its middle, where a straight rod lifts off a tapering limb (its ends sink in a little instead)
-    const mid = a.clone().add(b).multiplyScalar(0.5);
-    const dm = field.at(mid.x, mid.y, mid.z);
-    if (dm > rest) {
-      const n = grad(mid).multiplyScalar(rest - dm);
-      a.add(n);
-      b.add(n);
-    }
-    fromRig.multiplyMatrices(rigInv, m.parent.matrixWorld).invert();
-    a.applyMatrix4(fromRig);
-    b.applyMatrix4(fromRig);
-    m.position.copy(a).add(b).multiplyScalar(0.5);
-    m.quaternion.setFromUnitVectors(v3(0, 1, 0), b.clone().sub(a).normalize());
-    m.scale.set(1, a.distanceTo(b) / par.height, 1);
-    m.updateMatrix();
-  });
+  layOnto(bike, r, bones, replaced, field);
   if (clock.due()) {
     yield;
     clock.reset();
@@ -1072,4 +1172,217 @@ export function* sculptRider(bike: Bike, opt: SculptOptions): Generator<void, Sc
   return { replaced, body, rigid, geometries, tris, vertices, parts };
 }
 
-export const __test = { bodyField, gloveField, bootField, splitByLabel, triangulate, finish: finishVertices, sculpt, chart, Verts, NB, NL };
+export const __test = { bodyField, gloveField, bootField, splitByLabel, triangulate, finish: finishVertices, sculpt, chart, chartsFor, cutAtJoints, Verts, NB, NL };
+
+// --- In the game itself (Ed, 2026-12-08, question 487: rigid pieces) -------------------------------------
+
+/**
+ * A rider's body for the game itself: the same body, coarser, cut at the joints into one rigid piece per
+ * joint (no skinning, so no new shaders), each piece's geometry in its joint's own space, ready to be copied
+ * onto any bike of the same prime; and the field, for laying the number and the stripes onto it.
+ */
+export interface GameBody {
+  field: Field;
+  /** where the number and the stripes go */
+  laying: Laying;
+  pieces: { bone: number; geometry: THREE.BufferGeometry }[];
+  tris: number;
+  bytes: number;
+}
+
+/** A game rider's joints, materials and the parts a body replaces (its gloves are kept), at rest. */
+function gameRider(bike: Bike, rest = true): {
+  r: THREE.Object3D; info: BodyInfo; bones: THREE.Object3D[]; replaced: Set<THREE.Mesh>; mats: THREE.Material[]; rel: THREE.Matrix4[];
+} | null {
+  let rig: THREE.Object3D | null = null;
+  bike.group.traverse((o) => {
+    if (!rig && o.userData.body) rig = o;
+  });
+  if (!rig) return null;
+  const r: THREE.Object3D = rig;
+  const info = r.userData.body as BodyInfo;
+  const bones: THREE.Object3D[] = [];
+  r.traverse((o) => {
+    const i = BONE_NAMES.indexOf(o.userData.bone);
+    if (i >= 0) bones[i] = o;
+  });
+  for (let i = 0; i < NB; i++) if (!bones[i]) bones[i] = i === LEG_L || i === LEG_R ? r : bones[TORSO] ?? r;
+  if (!bones[TORSO] || !bones[NECK] || !bones[ARM_L] || !bones[ARM_R]) return null;
+  const replaced = new Set<THREE.Mesh>();
+  let jacket: THREE.Material | null = null;
+  let leather: THREE.Material | null = null;
+  let rubber: THREE.Material | null = null;
+  bike.group.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || m.userData.batch) return;
+    if (m.userData.skin && m.userData.detail !== 'glove') {
+      replaced.add(m);
+      if (isStd(m.material)) {
+        if (m.material.map && !jacket) jacket = m.material;
+        else if (!m.material.map && !leather && m.parent === bones[TORSO]) leather = m.material;
+      }
+    }
+    // the tyres' rubber, for the soles
+    if (!rubber && isStd(m.material) && m.material.roughness > 0.9 && m.material.metalness < 0.1) rubber = m.material;
+  });
+  if (!jacket) return null;
+  leather ??= jacket;
+  // (at rest, for sculpting: the joints' places relative to the rider; putting a finished body on needs none)
+  let rel: THREE.Matrix4[] = [];
+  if (rest) {
+    bike.setPose(ZERO_POSE);
+    bike.group.updateMatrixWorld(true);
+    const rigInv = r.matrixWorld.clone().invert();
+    rel = bones.map((b) => rigInv.clone().multiply(b.matrixWorld));
+  }
+  return { r, info, bones, replaced, mats: [jacket, leather, leather, rubber ?? leather], rel };
+}
+
+/** Cut a skinned body at the joints: each triangle to the joint that holds it most, in that joint's own space. */
+function cutAtJoints(geo: THREE.BufferGeometry, rel: THREE.Matrix4[]): { bone: number; geometry: THREE.BufferGeometry }[] {
+  const pos = geo.attributes.position;
+  const nor = geo.attributes.normal;
+  const uv = geo.attributes.uv;
+  const si = geo.attributes.skinIndex;
+  const sw = geo.attributes.skinWeight;
+  const idx = geo.index!;
+  // each triangle's material, from the groups
+  const labelOf = new Uint8Array(idx.count / 3);
+  for (const g of geo.groups) for (let t = g.start / 3; t < (g.start + g.count) / 3; t++) labelOf[t] = g.materialIndex ?? 0;
+  const tri: number[][][] = Array.from({ length: NB }, () => Array.from({ length: NL }, () => []));
+  const w = new Float64Array(NB);
+  for (let t = 0; t < idx.count / 3; t++) {
+    w.fill(0);
+    for (let k = 0; k < 3; k++) {
+      const v = idx.getX(t * 3 + k);
+      for (let j = 0; j < 4; j++) w[si.getComponent(v, j)] += sw.getComponent(v, j);
+    }
+    let bone = 0;
+    for (let b = 1; b < NB; b++) if (w[b] > w[bone]) bone = b;
+    tri[bone][labelOf[t]].push(t);
+  }
+  const out: { bone: number; geometry: THREE.BufferGeometry }[] = [];
+  const p = new THREE.Vector3();
+  const n = new THREE.Vector3();
+  for (let bone = 0; bone < NB; bone++) {
+    if (tri[bone].every((l) => !l.length)) continue;
+    const toBone = rel[bone].clone().invert();
+    const nm = new THREE.Matrix3().getNormalMatrix(toBone);
+    const remap = new Map<number, number>();
+    const P: number[] = [], N: number[] = [], U: number[] = [], I: number[] = [];
+    const g = new THREE.BufferGeometry();
+    for (let label = 0; label < NL; label++) {
+      const list = tri[bone][label];
+      if (!list.length) continue;
+      const start = I.length;
+      for (const t of list) {
+        for (let k = 0; k < 3; k++) {
+          const v = idx.getX(t * 3 + k);
+          let ni = remap.get(v);
+          if (ni === undefined) {
+            ni = P.length / 3;
+            remap.set(v, ni);
+            p.fromBufferAttribute(pos, v).applyMatrix4(toBone);
+            n.fromBufferAttribute(nor, v).applyMatrix3(nm).normalize();
+            P.push(p.x, p.y, p.z);
+            N.push(n.x, n.y, n.z);
+            U.push(uv.getX(v), uv.getY(v));
+          }
+          I.push(ni);
+        }
+      }
+      g.addGroup(start, I.length - start, label);
+    }
+    g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+    g.setIndex(P.length / 3 > 65535 ? new THREE.Uint32BufferAttribute(I, 1) : new THREE.Uint16BufferAttribute(I, 1));
+    g.computeBoundingSphere();
+    out.push({ bone, geometry: g });
+  }
+  return out;
+}
+
+/**
+ * Sculpt a game rider's body (a bike's rider in play, which keeps its own gloves; with plain boots on the
+ * legs), in steps; null when the bike has no rider the generator described. The bike is not changed:
+ * `applyGameBody` puts the result on it, or on any other bike of the same prime.
+ */
+export function* sculptGameBody(bike: Bike, opt: { cell: number; clock: Clock }): Generator<void, GameBody | null> {
+  const c = gameRider(bike);
+  if (!c) return null;
+  yield;
+  const p2r = new THREE.Matrix4().makeTranslation(-c.info.barAt.x, -c.info.barAt.y, -c.info.barAt.z);
+  const field = bodyField(c.info, c.rel, p2r, LEATHER, buildFor(bike.spec.seed), true);
+  const { charts, pick } = chartsFor(c.info, c.rel, p2r);
+  yield;
+  const geo = yield* sculpt(field, opt.cell, false, opt.clock, charts, pick, true, symmetric(c.info, c.rel));
+  const pieces = cutAtJoints(geo, c.rel);
+  geo.dispose();
+  yield;
+  const laying = yield* layoutFor(bike, c.r, c.bones, c.replaced, field);
+  let tris = 0;
+  let bytes = 0;
+  for (const { geometry } of pieces) {
+    tris += geometry.index!.count / 3;
+    bytes += geometry.index!.array.byteLength;
+    for (const k of Object.keys(geometry.attributes)) bytes += (geometry.attributes[k].array as ArrayBufferView).byteLength;
+  }
+  return { field, laying, pieces, tris, bytes };
+}
+
+/**
+ * Put a game body on a bike, at once (do it where the rider cannot be seen: while it is still flying
+ * together, or off the road): copies of the pieces on its joints in its own materials, the number and the
+ * stripes laid onto them, the parts they replace hidden, and the merged meshes those parts were in drawn as
+ * their remaining parts until `remergeGameBody` merges them again. Returns false if it could not.
+ */
+export function applyGameBody(bike: Bike, body: GameBody): boolean {
+  if (bike.group.userData.gameBody) return true;
+  const c = gameRider(bike, false);
+  if (!c) return false;
+  const made: THREE.BufferGeometry[] = [];
+  for (const { bone, geometry } of body.pieces) {
+    const g = geometry.clone();
+    made.push(g);
+    const mesh = new THREE.Mesh(g, c.mats);
+    mesh.name = 'game body';
+    c.bones[bone].add(mesh);
+  }
+  applyLaying(c.r, c.bones, c.replaced, body.laying);
+  for (const m of c.replaced) m.visible = false;
+  // The merged meshes still hold the replaced parts: draw the rest of their parts instead, for now.
+  const batches = new Set<Batch>();
+  bike.group.traverse((o) => {
+    const b = o.userData.batch as Batch | undefined;
+    if (b && (o as THREE.Mesh).isMesh) batches.add(b);
+  });
+  const stale: Batch[] = [];
+  for (const b of batches) {
+    if (!b.parts.some((m) => c.replaced.has(m))) continue;
+    bike.group.traverse((o) => {
+      if (o.userData.batch === b) o.visible = false;
+    });
+    for (const m of b.parts) if (!c.replaced.has(m)) m.visible = true;
+    stale.push(b);
+  }
+  const gb = { stale, replaced: c.replaced };
+  bike.group.userData.gameBody = gb;
+  const dispose = bike.dispose;
+  bike.dispose = () => {
+    // (nothing left to merge again once it is gone)
+    gb.stale.length = 0;
+    dispose();
+    for (const g of made) g.dispose();
+  };
+  return true;
+}
+
+/** Merge again one of the meshes a game body left drawn as parts (true while any are left). Same picture. */
+export function remergeGameBody(bike: Bike): boolean {
+  const gb = bike.group.userData.gameBody as { stale: Batch[]; replaced: Set<THREE.Mesh> } | undefined;
+  if (!gb || !gb.stale.length) return false;
+  const b = gb.stale.pop()!;
+  b.rebuild(b.parts.filter((m) => !gb.replaced.has(m)));
+  return gb.stale.length > 0;
+}
