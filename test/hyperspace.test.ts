@@ -484,3 +484,34 @@ const GOLDEN_MAIN = ['187:1278205393:17670.432', '165:4079461929:28615.446'];
 /** On the log scale (2026-12-07, the default): a billion's rows carry small and middling primes as well as spires. */
 const GOLDEN_LOG = ['162:751197068:17670.432', '158:4159216641:28615.446'];
 const GOLDEN_TWO_LANE = ['162:4018483316:17670.432', '158:2423881542:28615.446'];
+
+describe('no level change in hyperspace (Ed, 2026-12-08: a broken ribbon "overpass" falling to a lower level)', () => {
+  it('forks near or in hyperspace keep their level; forks in the city still change it', () => {
+    let inside = 0;
+    let city = 0;
+    for (const seed of [1, 2, 3, 4, 35147]) {
+      const s = createState(seed, { ...tuning, startScore: BILLION });
+      const seen = new Set<number>();
+      ride(s, 60 * 60 * 2, tuning, () => {
+        const f = s.fork;
+        if (!f || seen.has(f.d)) return;
+        seen.add(f.d);
+        if (s.hyperspace.some((x) => f.joinD + 300 > x.from - 400 && f.d - 300 < x.to + 400)) {
+          inside++;
+          expect(f.rampTo).toBe(f.level);
+        }
+      });
+      const c = createState(seed, { ...tuning, startScore: 1000 });
+      const seenC = new Set<number>();
+      ride(c, 60 * 60, tuning, () => {
+        const f = c.fork;
+        if (!f || seenC.has(f.d)) return;
+        seenC.add(f.d);
+        city++;
+        expect(Math.abs(f.rampTo - f.level)).toBe(1);
+      });
+    }
+    expect(inside).toBeGreaterThan(5);
+    expect(city).toBeGreaterThan(5);
+  });
+});
