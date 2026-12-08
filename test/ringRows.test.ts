@@ -10,7 +10,8 @@ import {
   type Intent, type Obstacle, type Ramp, type SimEvent, type SimState,
 } from '../src/sim/sim';
 import { tuning } from '../src/sim/tuning';
-import { ringFlare, ringOffsets, RING_SPACING } from '../src/render/rings';
+import { ringFlare, ringOffsets, RING_CAP, RING_SPACING, ringSparse, RING_SPARSE_FAR, RING_SPARSE_NEAR } from '../src/render/rings';
+import ringsSrc from '../src/render/rings.ts?raw';
 import { RAMP_LENGTH } from '../src/sim/rampRunup';
 
 type T = typeof tuning;
@@ -174,5 +175,35 @@ describe('ring rows, drawn (rings.ts)', () => {
     expect(ringFlare(0)).toBe(1);
     expect(ringFlare(-5)).toBeGreaterThan(ringFlare(-20));
     expect(ringFlare(-40)).toBeLessThan(0.02);
+  });
+});
+
+// Ed, 2026-12-08: "when there's a row of rings in the distance on the ribbon, they are so bright you can't see what's
+// ahead" (question 494: no stacking, dimmer far off, thinner and sparser far ahead, always below the poles).
+describe('ring rows never hide what is ahead', () => {
+  it('overlapping rings take the brightest, not the sum (max blending, not additive)', () => {
+    expect(ringsSrc).toContain('blendEquation: THREE.MaxEquation');
+    expect(ringsSrc).not.toContain('blending: THREE.AdditiveBlending');
+  });
+  it('far ahead only every other ring is drawn, the others fading in as they near, never popping', () => {
+    for (const ahead of [RING_SPARSE_FAR + 1, 500, 600]) {
+      expect(ringSparse(1, ahead)).toBe(0);
+      expect(ringSparse(0, ahead)).toBe(1);
+    }
+    expect(ringSparse(1, RING_SPARSE_NEAR - 1)).toBe(1);
+    let prev = 0;
+    for (let a = RING_SPARSE_FAR + 20; a >= RING_SPARSE_NEAR - 20; a -= 2) {
+      const v = ringSparse(3, a);
+      expect(v).toBeGreaterThanOrEqual(prev);
+      expect(v - prev).toBeLessThan(0.05);
+      prev = v;
+    }
+  });
+  it('a ring is never brighter than a pole: capped well under a pole\'s glowing beam but for the flare by the bikes', () => {
+    // a pole's beam is its hot colour (the hazard colour towards white) times 2.6, past the bloom's threshold
+    expect(RING_CAP).toBeLessThan(1);
+    expect(ringsSrc).toContain('if (peak > cap) col *= cap / peak;');
+    // and the far boost is gone: far off a ring is dimmer, not brighter
+    expect(ringsSrc).not.toContain('(1.0 + 0.5 * vFar)');
   });
 });
