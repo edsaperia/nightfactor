@@ -54,6 +54,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   obstacleKit.ts     the kit of parts the catalogue builds from: the car kit (body styles, poses, liveries, damage, turns),
                      trucks and buses, street clutter, military hardware, the huge pieces, the barricades' gates and big pieces
   bigMachines.ts the big machines' models: heavy industry, war machines and titans, the titan arches and their lit passage (original designs, a note on each)
+  mechs.ts       the heavy mechs (six designs: Bulwark, Longbow, Stevedore, Warden, Brute, Hailstorm), standing in one lane, striding over two or felled across two or three
   clearance.ts   footbridges and gantries stand aside: the stretches of road where something taller than them passes, from the rules' obstacles and each kind's drawn height
   motion.ts      idle motion for obstacles: the kinds of motion, how a part's pivot, axis and phase pack into two vertex attributes, and the vertex-shader chunk that turns them by time
   tanks.ts       the tank family (drone, scout, battle, heavy and fortress tanks, wrecks): one tank in its own frame, turret and gun aimed on their own
