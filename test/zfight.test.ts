@@ -41,8 +41,8 @@ function surfacesAt(road: readonly RoadSegment[], aux: readonly AuxRoad[], D: nu
   for (const r of road) if (r.d <= D) seg = r;
   const yours = roadElevation(road, D, aux);
   const [l, r] = lanes(seg.left, seg.right);
-  // Your sheet spans the corridor; up on a deck, only the road and its fascias.
-  const sheet: [number, number] = yours > SHEET_UP ? [l - DECK.fasciaOut, r + DECK.fasciaOut] : [corridor[0] - 0.7, corridor[1] + 0.7];
+  // Your sheet spans the corridor; off the ground, only the road.
+  const sheet: [number, number] = yours > SHEET_UP ? [l, r] : [corridor[0] - 0.7, corridor[1] + 0.7];
   out.push({ name: 'roadYours', s: set.roadYours, h: yours + set.roadYours.lift, x0: sheet[0], x1: sheet[1] });
   out.push({ name: 'ground', s: set.ground, h: set.ground.lift, x0: -300, x1: 300 });
   for (const name of ['edgeWash', 'glowPool', 'runup'] as const) {
@@ -145,9 +145,9 @@ function covers(seed: number, metres: number, up: number): string[] {
       let seg = s.road[0];
       for (const r of s.road) if (r.d <= D) seg = r;
       const yours = roadElevation(s.road, D, s.aux);
-      if (yours > up) continue; // only the road and its margin are drawn
-      const l = (seg.left - 0.5) * W - DECK.fasciaOut;
-      const r = (seg.right + 0.5) * W + DECK.fasciaOut;
+      if (yours > up) continue; // only the road is drawn
+      const l = (seg.left - 0.5) * W;
+      const r = (seg.right + 0.5) * W;
       for (const a of s.aux) {
         const x = a.kind === 'split' ? D - a.d : a.d - D;
         if (x < 0) continue;
@@ -184,7 +184,9 @@ describe('no two flat surfaces at road level fight (z-fighting)', () => {
     expect(keepsClear(SURFACES.roadYours, 0, SURFACES.roadSide, 0)).toBe(true);
     expect(keepsClear(SURFACES.roadYours, 0, SURFACES.roadYours, 0.002)).toBe(false);
     expect(keepsClear(SURFACES.glowPool, 0.03, SURFACES.lampPool, 0.03)).toBe(true);
-    // an offset keeps a surface clear only from one it is not under
+    // an offset keeps a surface clear only from one it is not under (a branch 3 mm under your road's climbing sheet)
+    expect(keepsClear(SURFACES.roadSide, 0, SURFACES.roadYours, 0.003)).toBe(false);
+    expect(keepsClear(SURFACES.roadSide, 0, SURFACES.roadYours, SHEET_UP / 2)).toBe(true);
     expect(keepsClear(SURFACES.lampPool, 0.04, SURFACES.fasciaTop, 0.045)).toBe(false);
     expect(keepsClear(SURFACES.lampPool, 0.04, SURFACES.fasciaTop, 0.06)).toBe(true);
   });
@@ -219,6 +221,9 @@ describe('no two flat surfaces at road level fight (z-fighting)', () => {
     expect(fights.every((f) => f.a === 'roadYours' && f.b.startsWith('roadSide'))).toBe(true);
     // Both a branch you did not take (from its fork) and a road coming in to merge, which lie on your level.
     expect(fights.some((f) => f.b.includes('split'))).toBe(true);
-    expect(fights.some((f) => f.b.includes('join'))).toBe(true);
+    // (Seed 7's roads come in to merge only up on decks, where your sheet is now only the road: seed 21's on the ground.)
+    const joins = sweep(21, 12000, before);
+    expect(joins.every((f) => f.a === 'roadYours' && f.b.startsWith('roadSide'))).toBe(true);
+    expect(joins.some((f) => f.b.includes('join'))).toBe(true);
   });
 });
