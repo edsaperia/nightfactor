@@ -18,7 +18,7 @@
  *   zero. Stars round it.
  *
  * Cost: the ribbons are one draw call each (the road you are on, and a branch you did not take while in view), the
- * poles one (instanced), the vortex one (points), the stars one; the world's hundreds are gone while in the void.
+ * poles one (instanced), the vortex one (points); the world's hundreds are gone while in the void.
  */
 import * as THREE from 'three';
 import type { AuxRoad, RoadSegment, Stretch } from '../sim/sim';
@@ -55,6 +55,12 @@ export function marginAlpha(dm: number, bright: number): number {
 }
 /** metres down the road a barrel roll is placed, seen coming */
 const ROLL_AHEAD = 700;
+/**
+ * The shortest a barrel roll is drawn, in metres: its turn, eased in and out, peaks at 1.5 × 2π over its length, so at
+ * most 0.010 rad a metre (with the twist's wander on top, at most about 0.013), wherever on the screen it is seen.
+ * (Ed, 2026-12-08: "hyperspace twists get too tight".) A roll takes rollTime seconds of riding where that is longer.
+ */
+export const ROLL_MIN = (1.5 * Math.PI * 2) / 0.01;
 /**
  * The vortex as a tunnel (Ed, 2026-12-07): its far centre TUNNEL_FAR metres ahead along the camera's line of sight,
  * its outer points TUNNEL_NEAR from the camera, depth falling as (1 − u)^TUNNEL_CURVE (nearly evenly, so the points
@@ -214,7 +220,7 @@ void main() {
     float dz = vAhead - uGram[i];
     col += uLine * exp(-dz * dz * 12.0) * (1.0 - smoothstep(0.5, 0.8, dc)) * farK;
   }
-  col = mix(col, col + uHazard * 1.1, clamp(ring, 0.0, 1.0));
+  col = mix(col, col + uHazard * 1.1, clamp(ring * 0.4, 0.0, 1.0));
   col *= 1.0 - 0.6 * smoothstep(200.0, 700.0, vAhead);
   // Outside the rails the strip is only the rails' glow: there it is as opaque as it is bright, and where that is faint it
   // is not drawn at all, so it writes no depth. (Its margin was drawn dark and wrote depth for metres beyond the rail:
@@ -234,13 +240,16 @@ const POLE_VERT = /* glsl */ `
 uniform vec2 uSize;
 uniform float uPixel;
 attribute float aFade;
+attribute vec3 aFoot;
 varying vec2 vUv;
 varying float vDepth;
 varying float vWide;
 varying float vFade;
+varying vec3 vFoot;
 void main() {
   vUv = position.xy * 2.0;
   vFade = aFade;
+  vFoot = aFoot;
   vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(0.0, uSize.y * 0.5 - 0.3, 0.0, 1.0);
   // Never thinner on screen than about 26 pixels across (its glowing spine a few), so a far pole still reads on a
   // phone: far off the quad widens and the drawing inside keeps its spine a few pixels wide (vWide > 1).
@@ -264,18 +273,26 @@ varying vec2 vUv;
 varying float vDepth;
 varying float vWide;
 varying float vFade;
+varying vec3 vFoot;
 void main() {
   // a funnel of light, |1/(s − a)| climbing to the pole: its outline, a spine, rings drawn in to the foot, a dark core
   vec2 q = vUv;
   // far off the quad is widened (vWide): the funnel is drawn at its own width in the middle, the glow fills the rest
   vec2 qf = vec2(q.x * vWide, q.y);
   float y = q.y * 0.5 + 0.5; // 0 at the ribbon, 1 at the top
+  // The base is the ribbon's own colour (Ed, 2026-12-08: "poles should be much more ribbon coloured at the base, up to
+  // about the height of a bike, then fade to hazard"): its heat colour where the pole stands (vFoot, worked out from the
+  // same ζ and palette as the ribbon) up to about a metre, blending to the hazard colour by about 1.8 m.
+  float ym = y * uSizeY - 0.3;
+  float haz = smoothstep(0.9, 1.8, ym);
+  vec3 ringC = mix(vFoot * 1.6, uRing, haz);
+  vec3 hotC = mix(vFoot * 2.2 + 0.08, uHot, haz);
   float rad = 0.07 / (y + 0.07) * 0.95;
   float x = abs(qf.x);
   float edge = exp(-sq((x - rad) / 0.03));
   float spine = exp(-x * x / 0.0008) * (1.0 - y) * 1.4;
   float rings = (1.0 - smoothstep(0.02, 0.05, abs(fract(log(rad + 0.02) * 3.0 - uTime * 0.8) - 0.5) - 0.42)) * step(x, rad);
-  vec3 col = uRing * (edge * 2.0 + rings * 0.45) + uHot * spine;
+  vec3 col = ringC * (edge * 2.0 + rings * 0.45) + hotC * spine;
   float a = clamp(edge + spine + rings * 0.35, 0.0, 1.0) * smoothstep(1.0, 0.6, y);
   // The glow (Ed, 2026-12-07: "poles need to be more visible; glow probably will do the trick"): a bright beam up the
   // middle, past the bloom's threshold so it blooms, and a soft halo round it, in the hazard colour, the whole height;
@@ -288,13 +305,14 @@ void main() {
   float haloW = 0.3 / vWide + 0.38 * far;
   float beam = exp(-bx * bx / (beamW * beamW)) * smoothstep(1.0, 0.75, y);
   float halo = exp(-bx * bx / (haloW * haloW)) * smoothstep(1.0, 0.5, y) * (0.55 + 0.45 * smoothstep(0.0, 0.3, y));
-  col += uGlow * (uHot * beam * 2.6 + uRing * halo * 0.9);
+  col += uGlow * (hotC * beam * 2.6 + ringC * halo * 0.9);
   a = max(a, clamp(uGlow * (beam + halo * 0.6), 0.0, 1.0));
   // The foot melts into the ribbon (Ed, 2026-12-08: "the bottom of poles should merge more smoothly into the ribbon,
   // colour-wise; they look very stuck on"): the funnel fades out over its lowest two metres or so, down to nothing at the
   // ribbon (the quad's foot is 0.3 m under it), so no edge shows where they meet; the ribbon pools the hazard colour
   // softly round it instead (RIBBON_FRAG). It was a hard, flared outline with a dark disc at the foot.
-  float foot = smoothstep(0.3 / uSizeY, 0.3 / uSizeY + 0.09, y);
+  // (Now over its lowest 0.4 m only, so the ribbon-coloured base shows; it was about two metres.)
+  float foot = smoothstep(0.3 / uSizeY, 0.7 / uSizeY, y);
   a *= foot * foot;
   col *= foot;
   // nothing in the camera's face: gone within 4 m, whole from 12 m; and fading in once placed
@@ -330,6 +348,7 @@ uniform vec2 uViewport;
 varying float vB;
 varying vec2 vUv;
 varying float vA;
+varying float vEdge;
 // Where a prime stands in the tunnel, u from 0 (its far centre) to 1 (beside the camera): depth falls and the radius
 // widens as u grows, so the further a point is from the spiral's centre, the nearer it is (Ed, 2026-12-07: "can we
 // make it 3D and the further out points are closer?"). In the mesh's own frame, -z ahead along the camera's line of sight.
@@ -371,7 +390,12 @@ void main() {
   float rs = length(hs * vec2(uViewport.x / uViewport.y, 1.0));
   float clearMiddle = smoothstep(0.12, 0.75, rs);
   float clearRoad = mix(0.35, 1.0, smoothstep(-0.55, 0.05, hs.y));
-  vA = smoothstep(0.0, 0.06, u) * (1.0 - smoothstep(0.8, 0.96, u)) * floorK * mix(0.03, 1.0, smoothstep(0.04, 0.5, u)) * clearMiddle * clearRoad;
+  // Off every edge of the screen, and bright towards the edges (Ed, 2026-12-08: "the spiral should go off the edge of the
+  // screen, and be bright towards the edges"): the points reach the screen's edges about 0.95 of the way along, where they
+  // used to have faded out (by 0.96); now they carry on whole until they are past the edges and beside the camera, and
+  // brighten towards the edges, the faint middle kept so the poles ahead stand out.
+  vEdge = smoothstep(0.55, 1.15, rs);
+  vA = smoothstep(0.0, 0.06, u) * (1.0 - smoothstep(0.988, 0.999, u)) * floorK * mix(0.03, 1.0, smoothstep(0.04, 0.5, u)) * clearMiddle * clearRoad * (1.0 + 1.6 * vEdge);
 }
 `;
 
@@ -393,12 +417,14 @@ uniform float uOpacity;
 varying float vB;
 varying vec2 vUv;
 varying float vA;
+varying float vEdge;
 void main() {
   // bright at the head, fading along the tail, soft across
   float d = pow(vUv.x, 1.6) * exp(-vUv.y * vUv.y * 9.0);
   vec3 col = mix(uA, uHot, clamp(vB * 0.6, 0.0, 1.0));
   // capped well under the bloom's threshold even where several streaks cross: the poles and ramps stay the brightest
-  gl_FragColor = vec4(min(col * d * uOpacity * vA * clamp(vB * 1.2, 0.5, 1.2), vec3(0.22)), 1.0);
+  // (towards the screen's edges, beside the camera where no pole stands, they may go brighter)
+  gl_FragColor = vec4(min(col * d * uOpacity * vA * clamp(vB * 1.2, 0.5, 1.2), vec3(mix(0.22, 0.6, vEdge))), 1.0);
 }
 `;
 
@@ -534,10 +560,13 @@ export class Hyperspace {
   private readonly poleMat: THREE.ShaderMaterial;
   private readonly vortex: THREE.Mesh;
   private readonly vortexMat: THREE.ShaderMaterial;
-  private readonly stars: THREE.Points;
   private vortexGlow = 0.75;
   private readonly pinRoll = new THREE.Quaternion();
   private readonly poleFade: THREE.InstancedBufferAttribute;
+  /** each pole's foot colour: the ribbon's heat colour where it stands */
+  private readonly poleFoot: THREE.InstancedBufferAttribute;
+  private readonly footCol = new THREE.Color();
+  private readonly footMix = new THREE.Color();
   /** when each pole on the road (by its id) was first drawn, for its fade-in */
   private poleSeen = new Map<number, number>();
   /** where each pole was last drawn, and poles taken away while ahead, fading out where they stood */
@@ -601,6 +630,8 @@ export class Hyperspace {
     const pgeo = new THREE.PlaneGeometry(1, 1);
     this.poleFade = new THREE.InstancedBufferAttribute(new Float32Array(96), 1);
     pgeo.setAttribute('aFade', this.poleFade);
+    this.poleFoot = new THREE.InstancedBufferAttribute(new Float32Array(96 * 3), 3);
+    pgeo.setAttribute('aFoot', this.poleFoot);
     this.poles = new THREE.InstancedMesh(pgeo, this.poleMat, 96);
     this.poles.count = 0;
     this.poles.frustumCulled = false;
@@ -638,20 +669,8 @@ export class Hyperspace {
     this.group.add(this.vortex);
     this.group.add(this.far);
 
-    const sp = new Float32Array(2500 * 3);
-    let seed = 7;
-    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-    for (let i = 0; i < 2500; i++) {
-      const u = rnd() * 2 - 1, th = rnd() * Math.PI * 2, r = Math.sqrt(1 - u * u);
-      sp.set([r * Math.cos(th) * 1800, Math.abs(u) * 1800, r * Math.sin(th) * 1800], i * 3);
-    }
-    const sgeo = new THREE.BufferGeometry();
-    sgeo.setAttribute('position', new THREE.BufferAttribute(sp, 3));
-    this.stars = new THREE.Points(sgeo, new THREE.PointsMaterial({ size: 1.6, sizeAttenuation: false, color: 0xbfc6ff, transparent: true, opacity: 0, fog: false, depthWrite: false }));
-    keepUntwisted(this.stars.material as THREE.Material);
-    this.stars.frustumCulled = false;
-    this.stars.name = 'stars';
-    this.far.add(this.stars);
+    // (No separate stars: Ed, 2026-12-08, "there seem to be stars that aren't part of the spiral; remove these". The
+    // vortex is the only field of points in the void.)
     this.group.visible = false;
   }
 
@@ -811,6 +830,8 @@ export class Hyperspace {
       this.m4.makeTranslation(o.x, o.y, -(o.d - dist));
       this.poles.setMatrixAt(n, this.m4);
       this.poleFade.setX(n, fade * fade * (3 - 2 * fade));
+      this.heatAt(p, o.x, o.d, this.footCol);
+      this.poleFoot.setXYZ(n, this.footCol.r, this.footCol.g, this.footCol.b);
       if (n < MAX_SING) su[n].set(o.x, o.d - dist, POLE_R, fade);
       if (o.id !== undefined) this.poleLast.set(o.id, { x: o.x, y: o.y, d: o.d, fade });
       n++;
@@ -829,11 +850,14 @@ export class Hyperspace {
       this.m4.makeTranslation(g.x, g.y, -(g.d - dist));
       this.poles.setMatrixAt(n, this.m4);
       this.poleFade.setX(n, left * left * (3 - 2 * left));
+      this.heatAt(p, g.x, g.d, this.footCol);
+      this.poleFoot.setXYZ(n, this.footCol.r, this.footCol.g, this.footCol.b);
       if (n < MAX_SING) su[n].set(g.x, g.d - dist, POLE_R, left);
       n++;
     }
     this.poleSeen = seenNow;
     this.poleFade.needsUpdate = n > 0;
+    this.poleFoot.needsUpdate = n > 0;
     this.poles.count = n;
     this.poles.instanceMatrix.needsUpdate = n > 0;
     u.uSingN.value = Math.min(n, MAX_SING);
@@ -848,7 +872,7 @@ export class Hyperspace {
 
     this.shape(p, cur, wipe);
 
-    // the vortex and the stars: only once the bikes are in the void
+    // the vortex: only once the bikes are in the void
     const sky = this.here;
     this.vortex.visible = sky > 0.01;
     this.speed = p.speed;
@@ -860,8 +884,6 @@ export class Hyperspace {
     // a bright colour from the palette: its accent (the jump ramps' colour), warming to near-white at the brightest dots
     vu.uA.value.copy(live.accent.color).multiplyScalar(1.3);
     vu.uHot.value.copy(live.accent.color).lerp(this.white, 0.65).multiplyScalar(1.4);
-    (this.stars.material as THREE.PointsMaterial).opacity = sky * 0.8;
-    this.stars.visible = sky > 0.01;
   }
 
   private wipeLeft(): number {
@@ -887,6 +909,29 @@ export class Hyperspace {
       changed = true;
     }
     if (changed) this.tex.needsUpdate = true;
+  }
+
+  /**
+   * The ribbon's heat colour at (x, d), as RIBBON_FRAG works it out from the ζ ring and the palette (without the poles'
+   * own wind and lift, the lane lines or the distance dimming): the colour a pole's base takes there.
+   */
+  private heatAt(p: HyperspaceScene, x: number, d: number, out: THREE.Color): THREE.Color {
+    const u = this.mat.uniforms;
+    const e = edgesAt(p.road, d);
+    const l = p.laneToX(e.left - 0.5);
+    const sigma = Math.min(1, Math.max(0, (x - l) / Math.max(1e-3, p.laneToX(e.right + 0.5) - l)));
+    const k = Math.floor((this.tAt(d) - T0) / DT);
+    const base = (((k - this.rowBase) % ROWS) + ROWS) % ROWS * COLS * 4 + Math.round(sigma * (COLS - 1)) * 4;
+    const wr = this.texData[base] / 127.5 - 1, wi = this.texData[base + 1] / 127.5 - 1;
+    const lw = Math.min(Math.hypot(wr, wi), 0.995);
+    const logm = Math.log(Math.max(lw / (1 - lw), 1e-4));
+    const h = Math.min(1, Math.max(0, (-logm + 2.2) / 5));
+    const ss = (a: number, b: number, v: number) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+    out.copy(u.uNight.value).multiplyScalar(0.6);
+    out.lerp(this.footMix.copy(u.uC0.value).multiplyScalar(0.7), ss(0, 0.35, h));
+    out.lerp(this.footMix.copy(u.uC2.value).multiplyScalar(0.85), ss(0.35, 0.72, h));
+    out.lerp(this.footMix.copy(u.uHot.value).multiplyScalar(0.9), ss(0.78, 1, h));
+    return out;
   }
 
   private writeRow(k: number): void {
@@ -939,21 +984,21 @@ export class Hyperspace {
       return k * k * (3 - 2 * k);
     };
     // Rolls (Ed, 2026-12-07: "barrel rolls need to be drawn further away"; "transitions into barrel rolls aren't
-    // smooth"): a roll is placed ROLL_AHEAD (700 m) down the road, eased in, and seen coming as a tight corkscrew a third
-    // of its length; as it comes within 650 m to 200 m it draws out to its full length, a turn over rollTime seconds of
-    // riding (look.stripRoll), so the turn the bikes and the camera ride through is the gentle one. Only where no ramp
-    // or fork is near it and well inside the strip; never within 700 m of the last. A ramp or fork that turns up near
-    // one still far off (more than 250 m) eases it away again.
+    // smooth"): a roll is placed ROLL_AHEAD (700 m) down the road, eased in, a turn over rollTime seconds of riding
+    // (look.stripRoll) and never over less than ROLL_MIN metres, so it is gentle wherever it is seen (Ed, 2026-12-08:
+    // "hyperspace twists get too tight": it used to be seen coming as a corkscrew a third of its length, three times as
+    // tight, drawn out only from 650 m to 200 m ahead). Only where no ramp or fork is near it and well inside the strip;
+    // never within 700 m of the last. A ramp or fork that turns up near one still far off (more than 250 m) eases it away.
     this.rolls = this.rolls.filter((r) => r.d + r.length > dist - 100 && !(r.cancel && r.morph <= 0));
     const scale = p.rollTime / 2.2;
-    const full = Math.min(520 * scale, Math.max(280 * scale, p.speed * p.rollTime));
+    const full = Math.max(ROLL_MIN, Math.min(520 * scale, p.speed * p.rollTime));
     for (const r of this.rolls) {
       const ahead = r.d - dist;
       const blocked =
         p.ramps.some((d) => d > r.d - 300 && d < r.d + r.full + 150) || (!!p.fork && p.fork.joinD > r.d - 150 && p.fork.d < r.d + r.full + 400);
       if (blocked && ahead > 250) r.cancel = true;
       r.morph = r.cancel ? Math.max(0, r.morph - p.dt / 0.5) : Math.min(1, r.morph + p.dt / 0.5);
-      r.length = r.full * (1 / 3 + (2 / 3) * smooth(650, 200, ahead));
+      r.length = r.full;
     }
     if (!cur.wipe) {
       const last = this.rolls[this.rolls.length - 1];
@@ -964,7 +1009,7 @@ export class Hyperspace {
         !p.ramps.some((d) => d > d0 - 300 && d < d0 + full + 150) &&
         // (clear of the stretch where the twist holds still round a fork, which begins 350 m before it)
         !(p.fork && p.fork.joinD > d0 - 150 && p.fork.d < d0 + full + 400);
-      if (clear) this.rolls.push({ d: d0, full, length: full / 3, dir: Math.sin(d0 * 0.013) > 0 ? 1 : -1, morph: 0 });
+      if (clear) this.rolls.push({ d: d0, full, length: full, dir: Math.sin(d0 * 0.013) > 0 ? 1 : -1, morph: 0 });
     }
     // dives: now and then the strip curves downwards and plunges, 50 to 90 m over 350 to 550 m, and goes on lower down.
     // Placed 400 m ahead (eased in over 0.8 s), well inside hyperspace, clear of forks and ramps, at least 1,100 m apart.
@@ -1096,7 +1141,7 @@ export class Hyperspace {
   readonly bowTable = new Array<number>(TWIST_SAMPLES).fill(0);
   /** where the strip's centre line is across at each entry: the road's own middle there, smoothed over about 50 m either way */
   readonly axisTable = new Array<number>(TWIST_SAMPLES).fill(0);
-  /** the far scenery (the vortex and the stars), turned against the camera's roll in the twist */
+  /** the far scenery (the vortex), turned against the camera's roll in the twist */
   readonly far = new THREE.Group();
 
   /**

@@ -91,6 +91,16 @@ export function lamp(k: Kit, colour: THREE.Color, at: V3, size: V3, blink = 0): 
   k.box('glow', colour, at, size, [0, 0, 0], blink);
 }
 
+/**
+ * Armour hung low (Ed, 2026-12-08, question 490): a belly plate, skirt, ballast or slung load filling a
+ * machine's underside from the road up to `y1`, from x0 to x1 across and z0 to z1 along, so that where its
+ * hit-box blocks a lane no daylight shows through at ride height. A reflective strip along its end facing you.
+ */
+export function belly(k: Kit, x0: number, x1: number, z0: number, z1: number, y1: number, colour: number = C.graphite): void {
+  k.box('paint', colour, [(x0 + x1) / 2, (0.05 + y1) / 2, (z0 + z1) / 2], [x1 - x0, y1 - 0.05, z1 - z0]);
+  k.box('glow', LX.reflect, [(x0 + x1) / 2, Math.min(0.32, y1 * 0.5), z1 + 0.01], [(x1 - x0) * 0.8, 0.06, 0.01]);
+}
+
 /** A light bar on a roof: red and blue (or red and white) flashing in turn. */
 export function lightBar(k: Kit, y: number, z: number, width: number, second: THREE.Color = LX.blue): void {
   k.box('paint', C.dark, [0, y + 0.03, z], [width, 0.06, 0.22]);
@@ -1017,6 +1027,10 @@ export function marketStall(k: Kit, at: V3, len: number, w: number, h: number, f
       k.sphere(k.roll(0.75) ? 'glow' : 'paint', k.roll(0.5) ? LX.lantern : LX.festoon, [x, h - 0.32, hl], [0.18 * SQ, 0.2, 0.18], k.roll(0.4) ? k.failing() : 0);
     }
   });
+  // Crates stacked under its counter, down to the road (nothing to ride under), and what fell out of it in the road.
+  k.frame(at, [0, 0, fall * 0.5], 1, () => {
+    for (let i = 0; i < 4; i++) k.box('paint', pick(k.seeds, [0x8a5a2a, 0x6a4a2a, 0x7a6a3a]), [-w * 0.375 + i * w * 0.25, h * 0.2, range(k.seeds, -0.1, 0.1)], [w * 0.24, h * 0.4, len * 0.8]);
+  });
   // What fell out of it: crates and fruit in the road.
   for (let i = 0; i < 5; i++) k.box('paint', pick(k.seeds, [0x8a5a2a, 0x9a3a1a, 0x6a7a2a]), [at[0] + range(k.seeds, -w, w), 0.08, at[2] + range(k.seeds, -len / 2, len / 2)], [0.3, 0.16, 0.25], [0, range(k.seeds, 0, 3), 0]);
 }
@@ -1035,6 +1049,8 @@ export function tank(k: Kit, at: V3, len: number, w: number, h: number, turn: nu
       for (let i = 0; i < 6; i++) wheel(k, x * (hw - w * 0.12 + 0.02), -hl + 0.6 + i * (len - 1.2) / 5, 0.24, w * 0.2, C.gunmetal);
     }
     k.side('paint', OLIVE, [[-hl - 0.1, h * 0.36], [-hl + 0.5, h * 0.55], [hl - 0.3, h * 0.55], [hl, h * 0.4], [hl, h * 0.3], [-hl, h * 0.3]], w * 0.98);
+    // Belly armour down to the road between the tracks (nothing to ride under).
+    belly(k, -hw + w * 0.23, hw - w * 0.23, -hl + 0.3, hl - 0.25, h * 0.34);
     k.frame([0, h * 0.55, 0.2], [0, 0.6, 0], 1, () => {
       k.side('paint', OLIVE, [[-1.1, 0], [-0.7, h * 0.3], [1.0, h * 0.3], [1.3, 0]], w * 0.6);
       k.put('metal', C.gunmetal, cylGeo(10), [0, h * 0.16, -2.4], [0.18 * SQ, 2.6, 0.18], [Math.PI / 2 - 0.12, 0, 0]);
@@ -1060,6 +1076,7 @@ export function apc(k: Kit, at: V3, len: number, w: number, h: number, turn: num
     k.side('paint', OLIVE, [[-hl, h * 0.3], [-hl + 0.7, h * 0.9], [hl - 0.2, h * 0.9], [hl, h * 0.75], [hl, h * 0.3], [hl - 0.4, h * 0.18], [-hl + 0.4, h * 0.18]], w);
     k.tint = 0;
     axles(k, w / 2, [-hl + 0.8, -hl + 1.9, hl - 1.9, hl - 0.8], 0.42, 0.34);
+    belly(k, -w / 2 + 0.36, w / 2 - 0.36, -hl + 0.4, hl - 0.4, h * 0.22);
     k.box('metal', C.glass, [0, h * 0.78, -hl + 0.5], [w * 0.6, 0.12, 0.02], [0.8, 0, 0]);
     k.box('paint', OLIVE, [0, h * 0.95, 0.4], [0.9, 0.12, 0.9]);
     k.put('metal', C.gunmetal, cylGeo(8), [0, h * 1.05, -0.4], [0.08 * SQ, 1.4, 0.08], [Math.PI / 2, 0, 0]);
@@ -1410,6 +1427,7 @@ export function armouredCar(k: Kit, at: V3, len: number, w: number, h: number, t
     });
     k.tint = 0;
     axles(k, hw, [-hl + 0.85, 0, hl - 0.85], 0.46, 0.32);
+    belly(k, -hw + 0.34, hw - 0.34, -hl + 0.35, hl - 0.3, h * 0.25);
     // Vision slits lit faintly, hatches, stowage, a beacon and hazard lamps.
     for (const x of [-0.25, 0.25]) lamp(k, LX.amber.clone().multiplyScalar(0.5), [x * w, h * 0.66, -hl + 0.35], [0.22, 0.03, 0.02], k.dying());
     k.box('paint', OLIVE, [0.25 * w, h * 0.84, hl - 0.8], [0.45, 0.05, 0.45], [0, 0, 0.6]);

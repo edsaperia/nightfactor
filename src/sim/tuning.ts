@@ -201,6 +201,23 @@ export const tuning = {
   threeLaneChance: 0.6,
   threeLaneMinRoad: 5,
   threeLaneOpen: 2,
+  /**
+   * Titan arches (Ed, 2026-12-08, question 490, a rules change he asked for): this share of three-lane titans
+   * (decided by hash, apart from the three-lane decision, so no random number is drawn) is an archway over its
+   * middle lane: that lane is open (nothing of the titan in it, nothing else placed under it, no enemy rider
+   * steering into it near the titan), its outer lanes are hit-boxes of their own that no longer reach toward
+   * the middle. 0: every three-lane titan solid, and a seeded run is exactly as before.
+   */
+  titanArches: 1 / 3,
+  /**
+   * Vehicles in the huge band (Ed, 2026-12-08, question 491): from 211 up, this share of things (decided by hash, no
+   * random number drawn) is a colossus, a heavy vehicle or machine on the titans' box (trucks, tanks on transporters,
+   * war machines, titans and the huge band's own: launch crawler, drill rig, siege tower, radar crawler), the rest a
+   * spire as before: spires about a third of the big things at high numbers. A colossus counts its whole length like
+   * every machine; two neighbours of the huge band with a colossus among them pair as one colossus across both
+   * lanes. 0: spires all the way up, and a seeded run is exactly as before.
+   */
+  hugeVehicles: 0.65,
   wallFirstRow: 15,
   wallFirstSpread: 10,
   wallGapMin: 20,
@@ -299,6 +316,15 @@ export const tuning = {
    * is a ring row, one outside it a ramp. Off: jump ramps in hyperspace, as before.
    */
   hyperspaceRings: true,
+  /**
+   * Fewer poles, and no empty gaps (Ed, 2026-12-08: "poles should be less dense but not have empty gaps"; a rules change
+   * he asked for): two thirds as many (hyperspaceEvenDensity in place of hyperspacePoleDensity), each kept to the middle
+   * half of its own equal share of the stretch rather than anywhere in it, and a pole that would stand in the slide
+   * between two corridors moved to a lane outside it rather than left out; so the poles come at an even beat, never in
+   * clumps with long empty stretches between. Off: as before (a seeded run exactly as it was).
+   */
+  hyperspaceEvenPoles: true,
+  hyperspaceEvenDensity: 0.65,
 
   crashDecel: 16,
   crashDrag: 0.35,

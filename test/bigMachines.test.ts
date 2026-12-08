@@ -31,7 +31,7 @@ const UP: Intent = { type: 'shift', delta: 1, side: 0 };
 const IDX = { ...tuning, levelScale: 'index' as const };
 const OFF = { ...IDX, bigMachines: false };
 /** Three-lane titans as Ed chose them (60%, an open lane taken while two stay open), whatever the default becomes. */
-const T3 = { ...IDX, threeLaneChance: 0.6, threeLaneOpen: 2 };
+const T3 = { ...IDX, threeLaneChance: 0.6, threeLaneOpen: 2, titanArches: 0 };
 
 interface Seen {
   o: Obstacle;
@@ -123,7 +123,8 @@ describe('the big machines: kinds and boxes', () => {
         else ladder++;
       } else if (cls === 'war') expect(o.kind).toBe('war');
       else if (cls === 'titan') expect(o.kind).toBe('titan');
-      else if (o.level >= 200) expect(o.kind).toBe('spire');
+      // From 211 a spire, or a colossus (tuning.hugeVehicles, Ed 2026-12-08, question 491).
+      else if (o.level >= 200) expect(['spire', 'colossus']).toContain(o.kind);
       else expect(isMachine(o.kind)).toBe(false);
     }
     expect(industry + ladder).toBeGreaterThan(100);
@@ -204,7 +205,7 @@ function titanRules(name: string, set: typeof rides, fewest: number): void {
  */
 // (city machines only: a jump at 10^8 can carry these held rides past a billion for a moment, into hyperspace, whose
 // layout is its own business; kept out of it so the city's rules are what is measured)
-const LOG_T3 = { ...tuning, threeLaneChance: 0.6, threeLaneOpen: 2, hyperspace: false };
+const LOG_T3 = { ...tuning, threeLaneChance: 0.6, threeLaneOpen: 2, hyperspace: false, titanArches: 0 };
 // Seeds 37 and 38 added when ramps-need-primes was taken out (2026-12-07): with the ramps placed differently, the six
 // seeds before had no titan near a fork left to check the fork rule on.
 const LOG_RUNS: [number, number][] = [[31, 10000], [32, 10000], [37, 10000], [33, 1000000], [34, 1000000], [38, 1000000], [35, 100000000], [36, 100000000]];
@@ -394,17 +395,27 @@ describe('switched off, and below 67', () => {
     // were 244:1864959180, 258:2691720778 and 275:2041511201.
     // Re-recorded on no-obstacles-on-the-run-up (2026-12-07); GOLDEN_ON, from before it, still holds with that off.
     // And again on open-drawbridges (2026-12-07): the earlier recordings hold with drawbridges off.
-    const OLD = { ...IDX, rampRunupClear: 0, drawbridges: false };
+    // Every recording before titan arches and the huge band's vehicles (Ed, 2026-12-08, questions 490 and 491) holds
+    // with them off (BEFORE).
+    const BEFORE = { titanArches: 0, hugeVehicles: 0 };
+    const OLD = { ...IDX, ...BEFORE, rampRunupClear: 0, drawbridges: false };
     expect([fingerprint(1, 200, OLD), fingerprint(3, 600, OLD), fingerprint(5, 1500, OLD)]).toEqual(GOLDEN_ON);
-    const RUNUP = { ...IDX, drawbridges: false };
+    const RUNUP = { ...IDX, ...BEFORE, drawbridges: false };
     expect([fingerprint(1, 200, RUNUP), fingerprint(3, 600, RUNUP), fingerprint(5, 1500, RUNUP)]).toEqual(GOLDEN_ON_RUNUP);
-    expect([fingerprint(1, 200, IDX), fingerprint(3, 600, IDX), fingerprint(5, 1500, IDX)]).toEqual(GOLDEN_ON_DRAW);
+    const DRAW = { ...IDX, ...BEFORE };
+    expect([fingerprint(1, 200, DRAW), fingerprint(3, 600, DRAW), fingerprint(5, 1500, DRAW)]).toEqual(GOLDEN_ON_DRAW);
     // On the log scale (Ed, 2026-12-07, the default): recorded then.
     // With two-lane pieces at the flat 35% they had then (before question 478 raised them on the log scale) it holds.
-    const FLAT = { ...tuning, twoLaneByNumber: [] as [number, number][] };
+    const FLAT = { ...tuning, ...BEFORE, twoLaneByNumber: [] as [number, number][] };
     expect([fingerprint(1, 200, FLAT), fingerprint(3, 600, FLAT), fingerprint(5, 1500, FLAT)]).toEqual(GOLDEN_ON_LOG);
     // Two-lane pieces by the number on the log scale (Ed, 2026-12-07, question 478): recorded then.
-    expect([fingerprint(1, 200, tuning), fingerprint(3, 600, tuning), fingerprint(5, 1500, tuning)]).toEqual(GOLDEN_ON_TWO_LANE);
+    const TWO = { ...tuning, ...BEFORE };
+    expect([fingerprint(1, 200, TWO), fingerprint(3, 600, TWO), fingerprint(5, 1500, TWO)]).toEqual(GOLDEN_ON_TWO_LANE);
+    // Titan arches (Ed, 2026-12-08, question 490): recorded then. And with the huge band's vehicles too (question 491),
+    // the game's tuning.
+    const ARCHES = { ...tuning, hugeVehicles: 0 };
+    expect([fingerprint(1, 200, ARCHES), fingerprint(3, 600, ARCHES), fingerprint(5, 1500, ARCHES)]).toEqual(GOLDEN_ON_ARCHES);
+    expect([fingerprint(1, 200, tuning), fingerprint(3, 600, tuning), fingerprint(5, 1500, tuning)]).toEqual(GOLDEN_ON_COLOSSI);
   });
 
   it('switches with the size classes', () => {
@@ -435,3 +446,7 @@ const GOLDEN_ON = ['262:2817564436:9975.216', '248:724682333:11152.564', '276:14
 /** On the log scale (2026-12-07, the default): far fewer titans and war machines at 200 to 1,500 than by place among the primes. */
 const GOLDEN_ON_LOG = ['250:3494981795:9975.216', '244:3606201738:11152.564', '280:196736241:12134.524'];
 const GOLDEN_ON_TWO_LANE = ['250:3494981795:9975.216', '244:229559532:11152.564', '280:122590835:12134.524'];
+/** Titan arches (Ed, 2026-12-08, question 490): a third of three-lane titans are arches over their open middle lane. */
+const GOLDEN_ON_ARCHES = ['248:3864334192:9975.216', '244:229559532:11152.564', '279:3449026261:12134.524'];
+/** The huge band's vehicles (Ed, 2026-12-08, question 491): from 211 two in three huge things are colossi, the length of a titan. */
+const GOLDEN_ON_COLOSSI = ['247:1331003140:9975.216', '244:4045470238:11152.564', '279:1769126569:12134.524'];

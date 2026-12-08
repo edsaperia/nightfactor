@@ -1,0 +1,150 @@
+/**
+ * Vehicles and machines share the huge band (Ed, 2026-12-08, question 491): above 211 everything used to be drawn as
+ * a decaying mega-spire, 55 to 68% of the road at high numbers. Now two in three huge things are colossi: heavy
+ * vehicles and machines on the titans' box (trucks, tanks on transporters, war machines, titans, and the band's own
+ * tall machines), the rest spires, so spires are about a third of the big things (67 and up) at high numbers.
+ *
+ * - The share, at 10^4, 10^6 and just under a billion; spires about a third of the big things.
+ * - A colossus has the titans' box and counts its whole length like every machine (ramps' stretches, the clear road).
+ * - Military hardware stays two-lane only; every colossus is taller the bigger its number.
+ * - Off, no colossus ever (and the old recordings hold: test/bigMachines.test.ts, test/hyperspace.test.ts).
+ */
+import { describe, expect, it } from 'vitest';
+import { factorise } from '../src/sim/primes';
+import { createState, isMachine, OBSTACLE_SHAPE, reachOf, rampClearAfter, step, STEP, type Obstacle } from '../src/sim/sim';
+import { classForLevel, colossusTier } from '../src/sim/sizeClasses';
+import { tuning } from '../src/sim/tuning';
+import { CATALOGUE, colossusBox, variantModel, variantsFor } from '../src/render/obstacleCatalogue';
+
+/** The game's tuning, held out of hyperspace so a run just under a billion stays in the city. */
+const T = { ...tuning, hyperspace: false };
+
+function ride(seed: number, score: number, seconds: number, t = T) {
+  const s = createState(seed, { ...t, startScore: score });
+  const seen = new Map<number, { o: Obstacle; ramps: { lane: number; d: number }[]; clearAfter: number; clearRoadTo: number }>();
+  for (let i = 0; i < seconds / STEP; i++) {
+    s.alive = true;
+    if (s.score !== score) {
+      s.score = score;
+      s.factors = factorise(score);
+    }
+    step(s, i % 97 === 0 ? [{ type: 'lane', dir: i % 2 ? 1 : -1 }] : [], t);
+    for (const o of s.obstacles) if (!seen.has(o.id)) seen.set(o.id, { o: { ...o }, ramps: s.ramps.map((r) => ({ lane: r.lane, d: r.d })), clearAfter: rampClearAfter(s, t), clearRoadTo: s.clearRoadTo });
+  }
+  return { s, seen: [...seen.values()] };
+}
+
+const AT: [string, number][] = [['10^4', 10007], ['10^6', 1000003], ['just under a billion', 999999937]];
+const runs = AT.map(([name, score]) => {
+  const bySeed = [1, 2, 3].map((seed) => ride(seed, score, 300).seen);
+  return { name, score, bySeed, seen: bySeed.flat() };
+});
+
+describe('the huge band: vehicles and spires', () => {
+  for (const r of runs) {
+    it(`at ${r.name}: about two in three huge things a colossus, spires about a third of the big things`, () => {
+      const things = r.seen.map((x) => x.o).filter((o) => o.kind !== 'rider' && o.wall === undefined);
+      const huge = things.filter((o) => classForLevel(o.level, true) === 'huge');
+      const colossi = huge.filter((o) => o.kind === 'colossus');
+      const spires = huge.filter((o) => o.kind === 'spire');
+      expect(colossi.length + spires.length).toBe(huge.length);
+      expect(huge.length).toBeGreaterThan(150);
+      const share = colossi.length / huge.length;
+      // 65% decided lane by lane, a few more where a spire pairs with a colossus and joins it.
+      expect(share).toBeGreaterThan(0.58);
+      expect(share).toBeLessThan(0.78);
+      const big = things.filter((o) => o.level >= 67);
+      const spireShare = spires.length / big.length;
+      expect(spireShare).toBeGreaterThan(0.2);
+      expect(spireShare).toBeLessThan(0.42);
+    });
+  }
+
+  it('gives a colossus the titans\' box, and counts it as a machine', () => {
+    expect(OBSTACLE_SHAPE.colossus).toEqual(OBSTACLE_SHAPE.titan);
+    expect(reachOf('colossus')).toBe(reachOf('titan'));
+    expect(isMachine('colossus')).toBe(true);
+  });
+
+  it('keeps every colossus\'s whole length out of a jump ramp\'s clear stretch and the clear road after a respawn', () => {
+    let checked = 0;
+    for (const r of runs) for (const x of r.seen) {
+      if (x.o.kind !== 'colossus') continue;
+      checked++;
+      const reach = reachOf('colossus');
+      for (const ramp of x.ramps) {
+        if (Math.abs(ramp.lane - x.o.lane) >= 0.6) continue;
+        // Nothing of it between the ramp's run-up and where its jumpers land (the rules' own margins, generously).
+        expect(x.o.d + reach < ramp.d - 20 || x.o.d - reach > ramp.d + x.clearAfter).toBe(true);
+      }
+      expect(x.o.d - reach).toBeGreaterThan(x.clearRoadTo);
+    }
+    expect(checked).toBeGreaterThan(300);
+  });
+
+  it('pairs a colossus with its huge neighbour as one colossus across both lanes, never two spires into one', () => {
+    let pairs = 0;
+    // (each seeded run on its own: ids start afresh in each)
+    for (const seen of runs.flatMap((r) => r.bySeed)) {
+      const byId = new Map(seen.map((x) => [x.o.id, x.o]));
+      for (const { o } of seen) {
+        if (o.pair === undefined || classForLevel(o.level, true) !== 'huge') continue;
+        const p = byId.get(o.pair);
+        if (!p) continue;
+        expect(o.kind === 'colossus').toBe(p.kind === 'colossus');
+        if (o.kind === 'colossus') pairs++;
+      }
+    }
+    expect(pairs).toBeGreaterThan(20);
+  });
+
+  it('switched off, the huge band is spires as before', () => {
+    const off = { ...T, hugeVehicles: 0 };
+    const { seen } = ride(1, 1000003, 120, off);
+    expect(seen.some((x) => x.o.kind === 'colossus')).toBe(false);
+    expect(seen.some((x) => x.o.kind === 'spire')).toBe(true);
+  });
+});
+
+describe('the colossi as drawn', () => {
+  it('keeps the military hardware two-lane only', () => {
+    const military = ['tank', 'apc', 'armoured-car', 'launcher', 'military-transporter'];
+    for (const v of variantsFor('colossus', 1)) expect(military).not.toContain(v.id);
+    expect(variantsFor('colossus', 2).map((v) => v.id)).toContain('military-transporter');
+  });
+
+  it('mixes trucks, tanks, war machines and titans with the band\'s own machines, one lane and two', () => {
+    const one = variantsFor('colossus', 1).map((v) => v.id);
+    for (const id of ['haul-truck', 'road-train', 'hover-tank', 'spider-tank', 'walker', 'war-mech', 'launch-crawler', 'drill-rig', 'siege-tower', 'radar-crawler']) expect(one).toContain(id);
+    const two = variantsFor('colossus', 2).map((v) => v.id);
+    for (const id of ['bucket-wheel', 'super-tank', 'war-mech-striding', 'military-transporter']) expect(two).toContain(id);
+  });
+
+  it('draws every colossus taller the bigger its number, decade by decade, as long as its box', () => {
+    const colossi = CATALOGUE.filter((v) => v.classes.includes('colossus'));
+    expect(colossi.length).toBeGreaterThanOrEqual(16);
+    for (const v of colossi) {
+      let last = 0;
+      for (const level of [211, 10007, 1000003, 999999937, 9007199254740881]) {
+        const box = colossusBox(v, colossusTier(level));
+        expect(box.L).toBe(OBSTACLE_SHAPE.colossus.halfLength);
+        expect(box.H, `${v.id} at ${level}`).toBeGreaterThan(last);
+        last = box.H;
+      }
+      // And the models' tops follow (built at the bottom and near the top of the band).
+      const low = variantModel(v, 0, 'colossus', 0, colossusTier(211)).top;
+      const high = variantModel(v, 0, 'colossus', 0, colossusTier(999999937)).top;
+      expect(high, v.id).toBeGreaterThan(low);
+    }
+  });
+
+  it('keeps the colossi below the spires they stand among, and above the titans of 149 to 199', () => {
+    for (const v of variantsFor('colossus', 1)) {
+      const top = variantModel(v, 0, 'colossus', 0, colossusTier(999999937)).top;
+      expect(top, v.id).toBeLessThan(46);
+    }
+    const own = variantsFor('colossus', 1).filter((v) => v.classes[0] === 'colossus');
+    for (const v of own) expect(variantModel(v, 0, 'colossus', 0, 0).top, v.id).toBeGreaterThan(7);
+  });
+});
+

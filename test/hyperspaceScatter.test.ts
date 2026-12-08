@@ -119,11 +119,12 @@ describe('scattered poles leave a way through over any stretch', () => {
         const road = (d: number) => roads.filter((r) => r.d <= d).pop() ?? roadAt(s, d);
         const from = s.hyperspace[0].from;
         const to = Math.max(...poles.map((o) => o.d));
-        expect(poles.length).toBeGreaterThan(50);
+        // (enough poles to have been put to the test: fewer since the poles were thinned, Ed 2026-12-08)
+        expect(poles.length).toBeGreaterThan(35);
         expect(blockedAt(poles, road, factorise(score).length, speed, from, to)).toBeNull();
         checked += poles.length;
       }
-      expect(checked).toBeGreaterThan(300);
+      expect(checked).toBeGreaterThan(220);
     });
   }
 
@@ -203,7 +204,7 @@ describe('poles are seen coming (Ed, 2026-12-07: "hyperspace poles on the strip 
           s.obstacles = s.obstacles.filter((o) => !(o.d - s.dist < 12 && o.d - s.dist > -3));
           for (const [id, d] of live) if (d - s.dist <= 12 && d - s.dist > -3) live.delete(id);
         }
-        expect(firstAhead.length).toBeGreaterThan(30);
+        expect(firstAhead.length).toBeGreaterThan(20);
         // (a pole stands at its own distance a few metres either way of its stretch: 300 m is spawnAhead less that)
         expect(Math.min(...firstAhead)).toBeGreaterThan(tuning.spawnAhead - 20);
         expect(vanished).toBe(0);
