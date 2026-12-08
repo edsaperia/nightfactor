@@ -918,9 +918,9 @@ export class Hyperspace {
    */
   private heatAt(p: HyperspaceScene, x: number, d: number, out: THREE.Color): THREE.Color {
     const u = this.mat.uniforms;
-    const seg = segmentAt(p.road, d);
-    const l = p.laneToX(seg.left - 0.5);
-    const sigma = Math.min(1, Math.max(0, (x - l) / Math.max(1e-3, p.laneToX(seg.right + 0.5) - l)));
+    const e = edgesAt(p.road, d);
+    const l = p.laneToX(e.left - 0.5);
+    const sigma = Math.min(1, Math.max(0, (x - l) / Math.max(1e-3, p.laneToX(e.right + 0.5) - l)));
     const k = Math.floor((this.tAt(d) - T0) / DT);
     const base = (((k - this.rowBase) % ROWS) + ROWS) % ROWS * COLS * 4 + Math.round(sigma * (COLS - 1)) * 4;
     const wr = this.texData[base] / 127.5 - 1, wi = this.texData[base + 1] / 127.5 - 1;
