@@ -1,26 +1,34 @@
 import { describe, expect, it } from 'vitest';
 import { createState, placeObstacle, step, STEP, type Intent, type SimEvent, type SimState } from '../src/sim/sim';
 import { tuning } from '../src/sim/tuning';
-import { holdRoad, Tutorial, type TutorialHud, type TutorialStage } from '../src/tutorial';
+import { CARDS, holdRoad, Tutorial, type CardView, type TutorialHud, type TutorialStage } from '../src/tutorial';
 
 const UP: Intent = { type: 'shift', delta: 1, side: 0 };
 const DOWN: Intent = { type: 'shift', delta: -1, side: 0 };
 
 /** Records what the tutorial puts on screen. */
 class FakeHud implements TutorialHud {
-  cards: string[] = [];
+  views: (CardView | null)[] = [];
   glow = false;
-  say(title: string, html: string): void {
-    this.cards.push(`${title} ${html}`.trim());
+  /** the last clear() slid the card away (closed) rather than fading it */
+  closed = false;
+  card(view: CardView): void {
+    this.views.push(view);
   }
-  clear(): void {
-    this.cards.push('');
+  clear(closed = false): void {
+    this.closed = closed;
+    this.views.push(null);
   }
   highlightScore(on: boolean): void {
     this.glow = on;
   }
-  get card(): string {
-    return this.cards[this.cards.length - 1] ?? '';
+  /** the card on screen now */
+  get view(): CardView | null {
+    return this.views[this.views.length - 1] ?? null;
+  }
+  /** its words ('' once cleared) */
+  get shown(): string {
+    return this.view?.html ?? '';
   }
 }
 
@@ -45,7 +53,7 @@ function setup(seed = 1) {
       if (done()) return;
       tick(act());
     }
-    throw new Error(`timed out in stage ${tut.stage} at score ${s.score}: ${hud.card}`);
+    throw new Error(`timed out in stage ${tut.stage} at score ${s.score}: ${hud.shown}`);
   };
   const ride = (seconds: number, act: () => Intent[] = () => []): void => {
     for (let i = 0; i < seconds / STEP; i++) tick(act());
@@ -56,6 +64,7 @@ function setup(seed = 1) {
   let lastSteer = -1;
   /** What a good pupil does in each stage. */
   const pupil = (): Intent[] => {
+    if (tut.ready) tut.nav(1); // swipes the ticked card on
     switch (tut.stage) {
       case 'goal':
         return toward(6)();
@@ -66,7 +75,6 @@ function setup(seed = 1) {
       case 'factors':
         return toward(30)();
       case 'thirty':
-      case 'nineteen':
         return toward(19)();
       case 'luck':
         return toward(8)();
@@ -85,132 +93,171 @@ function setup(seed = 1) {
 }
 
 describe('tutorial (Ed’s script, 2026-12-08)', () => {
-  it('opens with the goal, lights up the score and the dial, and moves on at 6', () => {
+  it('opens with the goal, lights up the score and the dial, ticks it at 6 and waits for a swipe', () => {
     const { s, tut, hud, ride, goTo } = setup();
     expect(tut.stage).toBe('goal');
     expect(hud.glow).toBe(true);
-    expect(hud.card).toContain('Go as fast as you can');
-    expect(hud.card).toContain('to go faster');
+    expect(hud.shown).toBe(CARDS.goal);
+    expect(hud.shown).not.toContain('as fast as you can'); // moved to the last card (Ed, 2026-12-08)
+    expect(hud.shown).toContain('<b>up</b> to go faster');
+    expect(hud.view).toMatchObject({ index: 0, count: 7, done: false, back: false, forward: false });
+    tut.nav(1); // too soon: nothing to move on to
     ride(8);
     expect(tut.stage).toBe('goal'); // it waits for the number
     goTo(5);
     expect(tut.stage).toBe('goal');
     goTo(6);
+    expect(tut.ready).toBe(true);
+    expect(hud.view).toMatchObject({ index: 0, done: true, forward: true });
+    ride(10);
+    expect(tut.stage).toBe('goal'); // ticked, but it waits to be swiped on
+    tut.nav(1);
+    ride(0.05);
     expect(tut.stage).toBe('steer');
     expect(s.score).toBe(6);
     expect(hud.glow).toBe(false);
-    expect(hud.card).toContain('change lanes');
+    expect(hud.shown).toContain('change lanes');
+    expect(hud.view).toMatchObject({ index: 1, reached: 1, done: false, back: true, forward: false });
   });
 
   it('asks for 30 after two lane changes, with Ed’s card', () => {
     const { hud, walkTo } = setup();
     walkTo('factors');
-    expect(hud.card).toBe('Your gang is the<br>prime factorisation<br>of your speed<br>Go up to <b>30</b>');
+    expect(hud.shown).toBe('Your gang is the<br>prime factorisation<br>of your speed<br>Go up to <b>30</b>');
   });
 
-  it('steers back to 30 when the player has gone past it', () => {
-    const { s, tut, hud, walkTo, goTo, until } = setup();
+  it('steers back to 30 when the player has gone past it, and ticks the card at 30', () => {
+    const { s, tut, hud, walkTo, goTo } = setup();
     walkTo('steer');
     goTo(32); // swiping up while still learning to steer
     walkTo('factors');
     expect(s.score).toBe(32);
-    expect(hud.card).toContain('to take 1 away<br>Go back to <b>30</b>');
+    expect(hud.shown).toContain('to take 1 away<br>Go back to <b>30</b>');
     goTo(30);
-    until(() => tut.stage === 'thirty', () => [], 0.1);
+    expect(tut.ready).toBe(true);
+    expect(hud.shown).toBe(CARDS.factors); // back to Ed's words, ticked
     expect(s.factors.map((b) => b.p).sort((a, b) => b - a)).toEqual([5, 3, 2]);
   });
 
-  it('shows 30 = 5 × 3 × 2 for 6.5 s, then waits for 19', () => {
-    const { tut, hud, walkTo, ride } = setup();
+  it('keeps 30 = 5 × 3 × 2 up with no time limit, ticks it at 19 and waits for a swipe', () => {
+    const { tut, hud, walkTo, ride, goTo } = setup();
     walkTo('thirty');
-    expect(hud.card).toBe('30 = 5 × 3 × 2<br>One prime per lane<br>Now go down to <b>19</b>');
-    ride(6.4);
+    expect(hud.shown).toBe('30 = 5 × 3 × 2<br>One prime per lane<br>Now go down to <b>19</b>');
+    ride(20);
     expect(tut.stage).toBe('thirty');
-    ride(0.2);
-    expect(tut.stage).toBe('nineteen');
-    expect(hud.card).toContain('Go down to <b>19</b>');
+    expect(hud.shown).toBe(CARDS.thirty);
+    goTo(19);
+    expect(tut.ready).toBe(true);
+    ride(5);
+    expect(tut.stage).toBe('thirty');
+    expect(hud.view).toMatchObject({ done: true, forward: true });
   });
 
-  it('goes straight to the smash once 19 is reached during the 30 card’s wait', () => {
-    const { s, tut, hud, walkTo, goTo, until } = setup();
+  it('asks to go up to 19 when the player is below it (after a wipeout on the 30 card)', () => {
+    const { s, tut, hud, walkTo, until } = setup();
+    walkTo('thirty');
+    until(() => s.cooldown <= 0, () => [], 2);
+    for (let lane = s.roadLeft; lane <= s.roadRight; lane++) placeObstacle(s, lane, s.dist + 3, 37);
+    until(() => !s.alive, () => [], 1);
+    until(() => s.alive && s.leap <= 0, () => [], 5);
+    tut.update(s, []);
+    expect(s.score).toBeLessThan(19);
+    expect(tut.stage).toBe('thirty');
+    expect(tut.ready).toBe(false);
+    expect(hud.shown).toContain('Go up to <b>19</b>');
+  });
+
+  it('places nothing of the next card until the player moves on to it', () => {
+    const { s, tut, walkTo, goTo, ride, until } = setup();
     walkTo('thirty');
     goTo(19);
-    expect(tut.stage).toBe('thirty');
-    until(() => tut.stage === 'smash', () => [], 7);
-    expect(s.score).toBe(19);
-    expect(hud.card).toBe('Big numbers beat small numbers');
+    ride(8);
+    expect(s.obstacles.length).toBe(0); // no row yet
+    tut.nav(1);
+    ride(0.05);
+    expect(tut.stage).toBe('smash');
+    expect(s.obstacles.length).toBe(s.roadRight - s.roadLeft + 1);
+    until(() => tut.ready);
+    const before = s.obstacles.filter((o) => o.level > s.score && !o.passed).length;
+    ride(8);
+    expect(tut.stage).toBe('smash');
+    expect(s.obstacles.filter((o) => o.level > s.score && !o.passed).length).toBe(before); // no crash numbers
+    tut.nav(1);
+    ride(0.05);
+    expect(tut.stage).toBe('crash');
+    expect(s.obstacles.filter((o) => o.level > s.score && !o.passed).length).toBe(s.factors.length);
   });
 
-  it('asks to go up to 19 when the player has gone below it', () => {
-    const { tut, hud, walkTo, goTo, ride } = setup();
-    walkTo('thirty');
-    goTo(17);
-    ride(7);
-    expect(tut.stage).toBe('nineteen');
-    expect(hud.card).toContain('Go up to <b>19</b>');
-  });
-
-  it('sends a row of 2s and 3s at 19, and moves on when one is smashed', () => {
+  it('sends a row of 2s and 3s at 19, and ticks the card when one is smashed', () => {
     const { s, tut, hud, walkTo, until, log } = setup();
     walkTo('smash');
-    expect(hud.card).toBe('Big numbers beat small numbers');
+    expect(hud.shown).toBe('Big numbers beat small numbers');
     const row = s.obstacles.filter((o) => o.level === 2 || o.level === 3);
     expect(row.length).toBe(s.roadRight - s.roadLeft + 1);
-    until(() => tut.stage !== 'smash');
+    until(() => tut.ready);
     expect(log.some((e) => e.type === 'smash')).toBe(true);
-    expect(tut.stage).toBe('crash');
-    expect(hud.card).toBe('Try crashing');
+    expect(tut.stage).toBe('smash');
+    expect(hud.shown).toBe('Big numbers beat small numbers');
+    tut.nav(1);
+    until(() => tut.stage === 'crash', () => [], 0.1);
+    expect(hud.shown).toBe('Try crashing');
   });
 
   it('takes the row away and steers back to 19 if the player leaves a lone prime first', () => {
-    const { s, tut, hud, walkTo, goTo } = setup();
+    const { s, tut, hud, walkTo, goTo, until } = setup();
     walkTo('smash');
     goTo(20);
-    expect(tut.stage).toBe('nineteen');
-    expect(hud.card).toContain('Go back to <b>19</b>');
+    expect(tut.stage).toBe('smash');
+    expect(hud.shown).toContain('Go back to <b>19</b>');
     expect(s.obstacles.length).toBe(0);
-    walkTo('smash');
-    expect(s.obstacles.length).toBeGreaterThan(2);
+    goTo(19);
+    until(() => s.obstacles.length > 2, () => [], 0.1);
+    expect(hud.shown).toBe(CARDS.smash);
   });
 
   it('keeps the row for another lone prime of 5 or more', () => {
-    const { s, tut, walkTo, goTo } = setup();
+    const { s, tut, hud, walkTo, goTo } = setup();
     walkTo('smash');
     goTo(23); // 20, 21 and 22 on the way take it away
-    expect(tut.stage).toBe('nineteen');
+    expect(hud.shown).toContain('Go back to <b>19</b>');
     goTo(19);
-    walkTo('smash');
     const n = s.obstacles.length;
-    goTo(19);
+    expect(n).toBeGreaterThan(2);
     expect(tut.stage).toBe('smash');
-    expect(s.obstacles.length).toBe(n);
   });
 
-  it('sends numbers bigger than the player’s in the formation’s lanes, and the last card once one hits', () => {
+  it('sends numbers bigger than the player’s in the formation’s lanes, and ticks the card once one hits', () => {
     const { s, tut, hud, walkTo, until, log } = setup();
     walkTo('crash');
     const sent = s.obstacles.filter((o) => o.level > s.score);
     expect(sent.length).toBe(s.factors.length);
     expect(sent.map((o) => o.lane)).toEqual(s.factors.map((_, i) => s.lead + s.facing * i));
     expect(sent[0].d - s.dist).toBeGreaterThan(80);
-    until(() => tut.stage !== 'crash');
+    until(() => tut.ready);
     expect(log.some((e) => e.type === 'hit')).toBe(true);
-    expect(tut.stage).toBe('luck');
-    expect(hud.card).toBe('Your speed is your score<br>Good luck!');
+    expect(tut.stage).toBe('crash');
+    tut.nav(1);
+    until(() => tut.stage === 'luck', () => [], 0.1);
+    expect(hud.shown).toBe('Your speed is your score<br>Go as fast as you can<br>Good luck!');
   });
 
-  it('waits through the wipeout a crash on a lone 19 brings, then shows the last card on the new 2', () => {
-    const { s, tut, walkTo, until, log } = setup();
+  it('waits through the wipeout a crash on a lone 19 brings, and ticks the card on the new 2', () => {
+    const { s, tut, hud, walkTo, until, log } = setup();
     walkTo('crash');
     expect(s.score).toBe(19);
     until(() => !s.alive, () => [], 10);
-    expect(tut.stage).toBe('crash');
+    expect(tut.ready).toBe(false);
+    tut.nav(1); // swiped during the wipeout: not taken
     until(() => s.alive, () => [], 4);
-    expect(tut.stage).toBe('crash'); // still in the air
-    until(() => tut.stage === 'luck', () => [], 1.5);
-    expect(log.some((e) => e.type === 'respawn')).toBe(true);
+    expect(tut.ready).toBe(false); // still in the air
+    expect(hud.view?.forward).toBe(false);
+    until(() => tut.ready, () => [], 1.5);
+    expect(tut.stage).toBe('crash');
     // The leap is not cut short: the new 2 lands, so the wipeout shot ends.
+    expect(log.some((e) => e.type === 'respawn')).toBe(true);
     expect(log.some((e) => e.type === 'landed')).toBe(true);
+    tut.nav(1);
+    until(() => tut.stage === 'luck', () => [], 0.1);
     expect(s.score).toBe(2);
   });
 
@@ -229,6 +276,56 @@ describe('tutorial (Ed’s script, 2026-12-08)', () => {
     expect(second.d - s.dist).toBeGreaterThan(80);
   });
 
+  it('swipes back to earlier cards and forward again up to the furthest, changing nothing on the road', () => {
+    const { s, tut, hud, walkTo, ride, goTo } = setup();
+    walkTo('smash');
+    const road = s.obstacles.map((o) => o.id).join();
+    for (let i = 0; i < 3; i++) tut.nav(-1);
+    ride(0.05);
+    expect(tut.viewing).toBe('steer');
+    expect(tut.stage).toBe('smash'); // the furthest card's task still counts
+    expect(hud.view).toMatchObject({ html: CARDS.steer, index: 1, reached: 4, done: true, back: true, forward: true });
+    expect(s.obstacles.map((o) => o.id).join()).toBe(road);
+    tut.nav(-1);
+    tut.nav(-1); // nothing before the first
+    ride(0.05);
+    expect(hud.view).toMatchObject({ html: CARDS.goal, index: 0, back: false, forward: true });
+    expect(hud.glow).toBe(false); // looking back does not light the score again
+    for (let i = 0; i < 4; i++) tut.nav(1);
+    ride(0.05);
+    expect(tut.viewing).toBe('smash');
+    tut.nav(1); // the smash is not done: no further
+    ride(0.05);
+    expect(tut.viewing).toBe('smash');
+    expect(tut.stage).toBe('smash');
+    expect(hud.view).toMatchObject({ index: 4, done: false, forward: false });
+    // The task counts while an old card is shown: leaving the lone prime takes the row away even then.
+    tut.nav(-1);
+    goTo(20);
+    expect(tut.viewing).toBe('thirty');
+    expect(hud.shown).toBe(CARDS.thirty);
+    expect(s.obstacles.length).toBe(0);
+    tut.nav(1);
+    ride(0.05);
+    expect(hud.shown).toContain('Go back to <b>19</b>');
+  });
+
+  it('ticks the furthest card while an earlier one is shown, and lights the > on the way back to it', () => {
+    const { tut, hud, walkTo, goTo, ride } = setup();
+    walkTo('factors');
+    tut.nav(-1);
+    ride(0.05);
+    goTo(30);
+    expect(tut.viewing).toBe('steer');
+    expect(tut.ready).toBe(true);
+    tut.nav(1);
+    ride(0.05);
+    expect(hud.view).toMatchObject({ html: CARDS.factors, index: 2, done: true, forward: true });
+    tut.nav(1);
+    ride(0.05);
+    expect(tut.stage).toBe('thirty');
+  });
+
   it('starts the run from 2 with nothing banked, and ends when the number goes above 7', () => {
     const { s, tut, hud, walkTo, goTo, isOver, ride } = setup();
     walkTo('luck');
@@ -241,7 +338,28 @@ describe('tutorial (Ed’s script, 2026-12-08)', () => {
     goTo(8);
     expect(isOver()).toBe(true);
     expect(tut.stage).toBe('done');
-    expect(hud.card).toBe('');
+    expect(hud.shown).toBe('');
+  });
+
+  it('closes at once when the last card is swiped on (question 516), and fades as before if the player just rides', () => {
+    const { s, tut, hud, walkTo, isOver, ride, until } = setup();
+    walkTo('luck');
+    until(() => s.score === 2 && s.peak === 2, () => [], 2); // the run reset to 2
+    expect(hud.view).toMatchObject({ index: 6, done: false, forward: true });
+    ride(1);
+    expect(isOver()).toBe(false);
+    tut.nav(1);
+    ride(0.05);
+    expect(isOver()).toBe(true);
+    expect(tut.stage).toBe('done');
+    expect(hud.shown).toBe('');
+    expect(hud.closed).toBe(true); // slid away, not faded
+    expect(s.score).toBe(2);
+    const other = setup();
+    other.walkTo('luck');
+    other.goTo(8);
+    expect(other.isOver()).toBe(true);
+    expect(other.hud.closed).toBe(false); // faded once the number passed 7
   });
 
   it('keeps the road clear of everything it did not place', () => {
@@ -264,7 +382,7 @@ describe('tutorial (Ed’s script, 2026-12-08)', () => {
     expect(log.some((e) => e.type === 'respawn')).toBe(true);
     expect(s.score).toBe(2);
     expect(tut.stage).toBe('factors');
-    until(() => hud.card.includes('<b>30</b>'), () => [], 1);
+    until(() => hud.shown.includes('<b>30</b>'), () => [], 1);
     walkTo('luck');
     until(isOver, () => (s.cooldown <= 0 && !s.queued ? [UP] : []), 10);
     expect(tut.stage).toBe('done');

@@ -2,7 +2,7 @@
 
 Names for the parts of the game, literal and stable, added as they are decided. The terms of the rules ([RULES.md](RULES.md)) hold: score, peak, lead bike, formation, fork, wipeout, the garage. A new term goes here, in the same PR that introduces it.
 
-- **number**: the whole number you are riding now; the bikes are its prime factors. Shown in the dial. Not the score, and not the speed. The tutorial's cards call the number "speed" (Ed, 2026-12-08: "Go as fast as you can", "Your speed is your score"), on purpose.
+- **number**: the whole number you are riding now; the bikes are its prime factors. Shown in the dial. Not the score, and not the speed. The tutorial's cards call the number "speed" (Ed, 2026-12-08: "Your speed is your score", "Go as fast as you can"), on purpose.
 - **speed**: how fast the bikes travel, in metres per second: 28 + 5.95 ln(number ÷ 2), so 28 m/s on 2, 65 m/s on 1,000, 100 m/s about 360,000, about 242 m/s at the ceiling; doubling the number always adds about 4.1 m/s. Not shown on screen. The dial, which Ed calls the speedometer, counts the number, not the speed. (Ed asked for these to be kept apart, 2026-12-06: number, score, speed and speed feel are four different things.) (The tutorial's cards say "speed" for the number, on purpose: Ed, 2026-12-08.)
 - **drift**: each bike's slow wander within its own lane (drawing only; `look.drift`).
 - **stagger**: bikes setting off on a lane change one after another, side of travel first (drawing only).
@@ -27,7 +27,8 @@ Names for the parts of the game, literal and stable, added as they are decided. 
 - **dial glow**: the dial's soft bloom, 0.45 s, each time the number you are on changes (`glowDial` in `src/hud.ts`).
 - **equals sign**: removed (Ed, 2026-12-06); the dial shows the number alone.
 - **times signs**: the glowing "×" floating between each two neighbouring lanes (not within a pack), in the palette's accent; they replaced the beams between the bikes (`src/render/times.ts`, `look.timesPerRider`, `timesSize`, `timesGlow`).
-- **score (on screen)**: bottom left (Ed, 2026-12-06), the peak, labelled "High Score" (Ed, 2026-12-08; the pause screen's too); the number you are on is in the dial (top centre, or left middle in landscape).
+- **peak flames**: at your peak, the High Score's digits burning: dot flames licking up off their tops, digits and flames in a stepped gradient of dot rows, blue at the bottom to red at the top via yellow, glitching in blocks of saturated colour in hyperspace (Ed, 2026-12-08, question 512 and after; `src/scoreDots.ts`); they replaced the cycling neon.
+- **score (on screen)**: bottom left (Ed, 2026-12-06), the peak, in dots, labelled "HI SCORE" above it in a 5-dot font (Ed, 2026-12-08: "high score becomes HI SCORE in a 5 line dot font"; it was "High Score", and "Score" before that). The pause screen's score keeps its "High Score" label and plain text (Ed, 2026-12-08). The number you are on is in the dial (top centre, or top left in landscape).
 - **far side**: the broken stub where the road on the deck's level carries on beyond the gap (the other branch's joining road, which then starts beyond the landing).
 - **respawn**: after a wipeout, a new lone 2 riding in where the formation was, `respawnDelay` (2.0 s of game time, about 2.6 to 2.9 s on screen) after the crash; the score (the peak) is kept (`respawn()` in `src/sim/sim.ts`, events `respawn` and `landed`, `state.respawns`).
 - **the leap**: the new 2's jump over the wreck: in from about 9 m behind it, front wheel high (a wheelie), over it at about 2.5 m, and down into its lane 0.9 s later (`leapTime`), out of reach in the air (drawing in `src/render/view.ts`, `LEAP_FROM`, `LEAP_HEIGHT`, `LEAP_WHEELIE`).
