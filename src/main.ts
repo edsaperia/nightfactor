@@ -309,6 +309,7 @@ if (params.get('whisper') === 'now') audio.whisperNow();
 if (params.has('whisperphone')) audio.setWhisperPhone(Math.max(0, Math.min(1, Number(params.get('whisperphone')) || 0)));
 view.sky.onThunder = (level) => audio.thunder(level);
 view.onBridgeLeap = (phase) => audio.bridgeLeap(phase);
+view.onEntry = (phase) => audio.entryLeap(phase);
 const hud = new Hud(
   audio.muted,
   (muted) => {
@@ -337,6 +338,8 @@ attachSwipe(input, canvas);
 let mode: 'title' | 'tutorial' | 'play' =
   ['seed', 'score', 'skip', 'lanes', 'quality', 'notitle', 'slow', 'replay', 'hyperspace'].some((k) => params.has(k)) ? 'play' : 'title';
 if (params.has('tutorial')) mode = 'title';
+// No bikes on the street under the title card (Ed, 2026-12-08): the first leaps in when Play or Tutorial is chosen.
+view.bikesHidden = mode === 'title';
 let tutorial: Tutorial | null = null;
 // Swipes on the tutorial's card, and taps on its < and >, move between its cards (src/hud.ts).
 hud.onCardNav = (dir) => tutorial?.nav(dir);
@@ -353,6 +356,7 @@ function leaveTitle(withTutorial: boolean): void {
   if (mode !== 'title') return;
   input.drain();
   hud.hideTitle();
+  view.bikesHidden = false;
   if (withTutorial) {
     recorder.spoil('tutorial');
     mode = 'tutorial';
@@ -457,6 +461,7 @@ function restart(): void {
   freeze = 0;
   input.drain();
   mode = 'play';
+  view.bikesHidden = false;
   tutorial = null;
   hud.showStart();
 }

@@ -81,7 +81,8 @@ Camera (PR #14, `src/render/director.ts`):
 - **big moves**: the **fork pull-back**, the **crane-up** (top of a climb) and the **punch-in** (big smash). They only start or grow while the road ahead of the formation is **clear**.
 - **hit-stop**: the game holding still for an instant. Every smash and hit already had one; a **big smash** adds a little more.
 - **wipeout shot**: the slow motion, the **side shot** and **letterbox** bars after a wipeout, from the crash until the new 2 has landed; then the camera eases back behind it (`cinematic.sideIn`, `sideAngle`, `sideOut`; the view's `sideShot`).
-- **the approach** (after a wipeout): the new 2 seen and heard riding in from behind, in the wreck's line, for the last 1.1 s of the wait, front wheel coming up, before the leap (drawing and sound only; `APPROACH_TIME` in `src/approach.ts`, `rideIncoming` in the view, `respawnRev` in `src/audio/sfx.ts`).
+- **the approach** (after a wipeout): the new 2 heard (no longer seen: Ed, 2026-12-08, the take-off is never seen) riding in from behind, in the wreck's line, for the last 1.1 s of the wait, front wheel coming up, before the leap (drawing and sound only; `APPROACH_TIME` in `src/approach.ts`, `rideIncoming` in the view, `respawnRev` in `src/audio/sfx.ts`).
 - **follow**: how far the camera follows the bikes across the road, 0 (the road's middle) to 1 (right behind the formation; `cinematic.follow`, `?follow=`).
 - **near fade**: obstacles and walls dissolving where they come close to the camera (`cinematic.nearFade` metres, `?nearfade=0` off).
 - **hand-held**: the faint slow wander of the camera and the fine vibration that rises with speed.
+- **convoy**: how a long train of bikes (a prime's power, ridden in a line in its lane) changes lane: each bike takes the path the front took, crossing where it crossed, rather than the line swinging as one rigid piece (`src/render/convoy.ts`, Ed 2026-12-08).
