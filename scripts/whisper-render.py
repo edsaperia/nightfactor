@@ -8,8 +8,9 @@ The test voice (Ed, question 510: an open-source voice for testing, a real recor
   the words into phonemes; the voice is Kokoro's neural voice, not espeak's.
 
 Then each line is made a whisper:
-  1. spoken a little slowly (Kokoro's speed 0.86) and slowed a touch more by the whisper itself (no pitch, so
-     no chipmunk), then
+  1. spoken slowly, measured and low (Ed, 2026-12-08: "slow and measured, sultry"): Kokoro's speed 0.78, slowed
+     10% more by the whisper itself (no pitch, so no chipmunk), its formants lowered 6% for a deeper, closer voice;
+     "..." in a line is a pause; names said as SAY gives them (Riemann is "REE-mun", Ed), then
   2. whispered by resynthesis: a short-time spectrum every 5 ms; its smooth envelope (cepstrally liftered, so the
      harmonics of the voiced pitch are gone, only the formants are left) shapes fresh white noise; overlap-add.
      A whisper has no voiced pitch at all, only breath through the shapes of the mouth, and so has this.
@@ -42,8 +43,21 @@ ROOT = os.path.dirname(HERE)
 SR = 24000
 
 
-def stft_whisper(x: np.ndarray, sr: int = SR, stretch: float = 1.06, lifter_ms: float = 1.6, seed: int = 0) -> np.ndarray:
-    """Whisper `x`: noise shaped by the voice's spectral envelope (no pitch), `stretch` times as long."""
+# How the TTS should say words it gets wrong: Riemann is "REE-mun", the stress on the first syllable (Ed, 2026-12-08).
+SAY = {
+    'Riemann': 'Reemun',
+}
+
+
+def say(text: str) -> str:
+    for word, sound in SAY.items():
+        text = text.replace(word, sound)
+    return text
+
+
+def stft_whisper(x: np.ndarray, sr: int = SR, stretch: float = 1.10, lifter_ms: float = 1.6, seed: int = 0, formant: float = 0.94) -> np.ndarray:
+    """Whisper `x`: noise shaped by the voice's spectral envelope (no pitch), `stretch` times as long, its formants
+    moved by `formant` (below 1: lower, a deeper and more intimate voice)."""
     n = 1024
     hop_a = n // 8
     hop_s = int(round(hop_a * stretch))
@@ -69,6 +83,9 @@ def stft_whisper(x: np.ndarray, sr: int = SR, stretch: float = 1.06, lifter_ms: 
         cep = np.fft.irfft(np.log(mag + 1e-9))
         cep[keep:-keep] = 0
         env = np.exp(np.fft.rfft(cep).real)
+        if formant != 1:
+            bins = np.arange(len(env))
+            env = np.interp(bins / formant, bins, env, right=env[-1] * 0.1)
         noise = rng.standard_normal(n) * win
         nspec = np.fft.rfft(noise)
         nspec /= np.sqrt(np.mean(np.abs(nspec) ** 2)) + 1e-12
@@ -137,7 +154,7 @@ def main() -> None:
     ap.add_argument('--model')
     ap.add_argument('--voices')
     ap.add_argument('--voice', default='bf_emma')
-    ap.add_argument('--speed', type=float, default=0.86)
+    ap.add_argument('--speed', type=float, default=0.78)
     ap.add_argument('--only', default='')
     ap.add_argument('--lines', default=os.path.join(ROOT, 'src/audio/reading/lines.json'))
     ap.add_argument('--out', default=os.path.join(ROOT, 'public/whisper'))
@@ -164,7 +181,7 @@ def main() -> None:
     for k, e in enumerate(lines):
         if only and e['id'] not in only:
             continue
-        samples, sr = tts.create(e['text'], voice=a.voice, speed=a.speed, lang='en-gb' if a.voice.startswith('b') else 'en-us')
+        samples, sr = tts.create(say(e['text']), voice=a.voice, speed=a.speed, lang='en-gb' if a.voice.startswith('b') else 'en-us')
         y = level(stft_whisper(resample(np.asarray(samples, dtype=np.float64), sr), seed=k))
         with tempfile.TemporaryDirectory() as tmp:
             w = os.path.join(a.keep_wav or tmp, f"{e['id']}.wav")

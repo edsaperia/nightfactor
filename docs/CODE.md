@@ -95,11 +95,12 @@ src/audio/     Sound, driven by the same events.
                  from the first moment of play (never on the loading path), a gap of 20 to 60 s between lines from the
                  run's seed, the music ducked under each line through its own gain, louder and closer in hyperspace, through
                  the phone line (live: 300-3,400 Hz biquads, a waveshaper's saturation and bit-crush, a faint hiss, the odd
-                 dropout and crackle, mixed with the clean voice by its strength); the
+                 dropout and crackle, mixed with the clean voice by its strength); the tape (cassette keys, motor, the
+                 answering machine's beeps, a rewind) synthesised at each section's start and end; the
                  place in the reading and the switch saved in localStorage; on the game's AudioContext, so the sound
                  button and pausing stop it too
-  reading/lines.json  the reading: every line with its id and text, in order, with notes of what was skipped (displayed
-                 equations, symbol-heavy steps) and which lines were adapted (maths said in words or shortened)
+  reading/lines.json  the reading: every line with its id and text, in order, equations said in words, with flags for repeated,
+                 added and moved lines, where each section starts and ends (the tape), and how to say Riemann
 src/hud.ts     The score (the peak), banners, the best score on the title card, the pause screen's logo, score, debug button and whisper switch; sizes, places and glows the dial.
 src/dial.ts    The dial: ticks counting the number you are on, and the number in segment digits.
 src/main.ts    Wires it together.

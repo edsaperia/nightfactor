@@ -26,7 +26,13 @@ describe('the whisper', () => {
     const ids = lineIds(entries);
     expect(ids.length).toBeGreaterThan(150);
     ids.forEach((id, i) => expect(id).toBe(`l${String(i + 1).padStart(3, '0')}`));
-    expect(entries.find((e) => e.id === 'l001')?.text).toMatch(/Riemann Hypothesis for humans/);
+    // It opens with Ed's line, then the paper from "All sums over j use positive integers" (Ed, 2026-12-08).
+    expect(entries.find((e) => e.id === 'l001')?.text).toBe("It's a proof of the Riemann Hypothesis...");
+    expect(entries.find((e) => e.id === 'l002')?.text).toBe('All sums over j use positive integers.');
+    // The acknowledgements come last.
+    const last = entries.filter((e) => e.id).slice(-6);
+    expect(last.every((e) => e.section === 'Acknowledgements')).toBe(true);
+    expect(last.at(-1)?.text).toMatch(/Olga Holtz/);
   });
 
   it('says every line in words: no LaTeX, no symbols left to read aloud', () => {
@@ -38,8 +44,22 @@ describe('the whisper', () => {
       expect(e.text!.trim().length).toBeGreaterThan(0);
       expect(e.text).not.toMatch(/[\\^_{}=<>≤≥∑∫]/);
       // short enough to be one breath or two
-      expect(e.text!.split(/\s+/).length).toBeLessThanOrEqual(30);
+      expect(e.text!.split(/\s+/).length).toBeLessThanOrEqual(34);
     }
+  });
+
+  it('marks where each section starts and ends, for the cassette sounds', () => {
+    const lines = entries.filter((e) => e.id);
+    const sections = new Set(lines.map((e) => e.section));
+    expect(lines.filter((e) => e.sectionStart).length).toBe(sections.size);
+    expect(lines.filter((e) => e.sectionEnd).length).toBe(sections.size);
+    expect(lines[0].sectionStart && lines.at(-1)!.sectionEnd).toBe(true);
+  });
+
+  it('reads the equations rather than skipping them', () => {
+    const skips = entries.filter((e) => e.skip);
+    expect(skips.every((e) => !/displayed|equation \(/i.test(e.skip!))).toBe(true);
+    expect(entries.some((e) => /R d of y equal to the sum/.test(e.text ?? ''))).toBe(true);
   });
 
   it('carries the credit the licence asks for', () => {

@@ -51,6 +51,15 @@ export interface WhisperEntry {
   section?: string;
   skip?: string;
   adapted?: boolean;
+  /** a critical phrase said twice */
+  repeat?: boolean;
+  /** not in the paper (the opening line, the closing credit) */
+  added?: boolean;
+  /** moved from earlier in the paper (the acknowledgements, to the end) */
+  moved?: boolean;
+  /** the first or last line of a section: the cassette and answering-machine sounds play before or after it */
+  sectionStart?: boolean;
+  sectionEnd?: boolean;
 }
 
 /** the gap between lines, seconds (Ed, question 511) */
@@ -143,6 +152,8 @@ export class Whisper {
   private hyper = false;
   private seed = 1;
   private ids: string[] | null = null;
+  /** which lines open or close a section */
+  private marks = new Map<string, { start: boolean; end: boolean }>();
   private loading: Promise<void> | null = null;
   private at = loadAt();
   /** audio-clock time the next line may start, or null until play first begins */
@@ -341,6 +352,7 @@ export class Whisper {
       .then((m) => {
         const doc = (m as unknown as { default: { entries: WhisperEntry[] } }).default;
         this.ids = lineIds(doc.entries);
+        for (const e of doc.entries) if (e.id && (e.sectionStart || e.sectionEnd)) this.marks.set(e.id, { start: !!e.sectionStart, end: !!e.sectionEnd });
         if (this.at >= this.ids.length) this.at = 0;
       })
       .catch(() => {
@@ -384,19 +396,101 @@ export class Whisper {
       this.musicBus.gain.cancelScheduledValues(now);
       this.musicBus.gain.setTargetAtTime(this.hyper ? this.hyperDuck : this.duck, now, 0.4);
     }
-    src.onended = () => {
+    const mark = this.marks.get(id);
+    const finish = () => {
       if (this.source !== src) return;
       this.source = null;
       this.playingId = null;
       this.unduck();
       this.advance(true);
     };
+    src.onended = () => {
+      if (this.source !== src) return;
+      if (!mark?.end) return finish();
+      // The end of a section: the answering machine's beeps, the stop key, a rewind. Timed on the audio clock
+      // (a silent buffer as long as the sounds), so pausing holds it too.
+      const tail = this.tapeOut(ctx.currentTime);
+      const wait = ctx.createBufferSource();
+      wait.buffer = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * tail), ctx.sampleRate);
+      wait.connect(this.voice);
+      wait.onended = finish;
+      wait.start();
+    };
     this.source = src;
     this.playingId = id;
     this.played.push(id);
-    // A little lead-in so the duck has begun before the first word.
-    src.start(now + 0.35);
-    this.lineNoise(now + 0.35, buffer.duration);
+    // A little lead-in so the duck has begun before the first word; at the start of a section, the cassette's
+    // play key and the answering machine's beep first.
+    const lead = mark?.start ? 0.25 + this.tapeIn(now + 0.25) : 0.35;
+    src.start(now + lead);
+    this.lineNoise(now + lead, buffer.duration);
+  }
+
+  /**
+   * The cassette and answering machine (Ed, 2026-12-08: "answering machine and cassette sounds at the start and end
+   * of each section"), synthesised here: no files. The keys' clunks and the tape's motor go in clean; the beeps go
+   * through the phone line. Each returns how long it lasts.
+   */
+  private noise(at: number, dur: number, type: BiquadFilterType, f: number, q: number, level: number, to = this.presence as AudioNode, fTo?: number): void {
+    const ctx = this.ctx;
+    const n = ctx.createBufferSource();
+    n.buffer = this.hissBuf;
+    n.loop = true;
+    const bq = ctx.createBiquadFilter();
+    bq.type = type;
+    bq.frequency.setValueAtTime(f, at);
+    if (fTo) bq.frequency.exponentialRampToValueAtTime(fTo, at + dur);
+    bq.Q.value = q;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, at);
+    g.gain.linearRampToValueAtTime(level, at + Math.min(0.01, dur / 4));
+    g.gain.setValueAtTime(level, at + dur * 0.6);
+    g.gain.linearRampToValueAtTime(0, at + dur);
+    n.connect(bq);
+    bq.connect(g);
+    g.connect(to);
+    n.start(at, Math.random() * 1.5);
+    n.stop(at + dur + 0.05);
+  }
+
+  private tone(at: number, dur: number, freq: number, level: number, to: AudioNode, slide?: number): void {
+    const ctx = this.ctx;
+    const o = ctx.createOscillator();
+    o.frequency.setValueAtTime(freq, at);
+    if (slide) o.frequency.exponentialRampToValueAtTime(slide, at + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, at);
+    g.gain.linearRampToValueAtTime(level, at + 0.006);
+    g.gain.setValueAtTime(level, at + dur - 0.012);
+    g.gain.linearRampToValueAtTime(0, at + dur);
+    o.connect(g);
+    g.connect(to);
+    o.start(at);
+    o.stop(at + dur + 0.02);
+  }
+
+  /** a cassette key going down: a plastic click and a small thump */
+  private clunk(at: number, level = 1): void {
+    this.noise(at, 0.03, 'bandpass', 2400, 1.5, 0.25 * level);
+    this.tone(at + 0.005, 0.07, 110, 0.18 * level, this.presence, 60);
+  }
+
+  /** play: the key, the motor and tape coming up to speed, then the answering machine's long beep */
+  private tapeIn(at: number): number {
+    this.clunk(at);
+    this.noise(at + 0.04, 1.3, 'bandpass', 180, 3, 0.03);
+    this.noise(at + 0.04, 1.3, 'highpass', 5000, 0.7, 0.012);
+    this.tone(at + 0.6, 0.5, 1000, 0.1, this.input);
+    return 1.35;
+  }
+
+  /** the end of a section: three short beeps, the stop key, a short rewind whirr, the key springing back */
+  private tapeOut(at: number): number {
+    for (let k = 0; k < 3; k++) this.tone(at + 0.25 + k * 0.2, 0.11, 1400, 0.08, this.input);
+    this.clunk(at + 1.0);
+    this.noise(at + 1.05, 0.8, 'bandpass', 500, 4, 0.05, this.presence, 2600);
+    this.clunk(at + 1.9, 0.6);
+    return 2.1;
   }
 
   private unduck(): void {

@@ -123,7 +123,7 @@ const fetched = [];
       const label = await page.textContent('#paused .whisper');
       check('the pause screen shows the switch, on', /whisper on/i.test(label || ''), label);
       const credit = await page.textContent('#paused .credit');
-      check('the pause screen shows the credit', /Olga Holtz/.test(credit || '') && /CC\s*BY\s*4\.0/.test((credit || '').replace(/ /g, ' ')), credit);
+      check('the pause screen shows the credit', /オルガ・ホルツ/.test(credit || '') && /The Riemann Hypothesis for humans/.test(credit || '') && /CC\s*BY\s*4\.0/.test((credit || '').replace(/ /g, ' ')), credit);
       await page.click('#paused .whisper');
       check('the switch turns it off (and stays paused)', /whisper off/i.test((await page.textContent('#paused .whisper')) || '') && (await page.evaluate(() => document.getElementById('hud').classList.contains('paused'))));
       check('the switch is saved', (await page.evaluate(() => localStorage.getItem('battlebike.whisper'))) === '0');
