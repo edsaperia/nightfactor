@@ -70,12 +70,12 @@
       #hud.titled #score .pfx, #hud.paused #score .pfx { visibility: hidden; }
       /* The dial (src/dial.ts): top centre (Ed, 2026-12-06). A half ring of ticks and the number you are on,
          with no background of its own. src/hud.ts places it across the screen (centred, or slid left for a
-         long number, eased here) and glows it when the number changes. It stays below a notch and below the
-         wipeout shot's top letterbox bar. */
+         long number, eased here) and a little way down. Each change pops, rolls and sweeps (drawn in its canvas).
+         It stays below a notch and below the wipeout shot's top letterbox bar. */
       #dial { position: absolute; left: 0; top: calc(max(8px, env(safe-area-inset-top)) + var(--bars, 0px)); transition: opacity 0.6s; }
-      /* In landscape (a desktop, a phone on its side) it stands at the left middle instead (Ed, 2026-12-06);
-         src/hud.ts centres it down the screen. Clear of a side notch. */
-      #dial.side { top: 0; left: env(safe-area-inset-left, 0px); }
+      /* In landscape (a desktop, a phone on its side) it stands at the top left instead (Ed, 2026-12-08; it was
+         the left middle). Clear of a side notch. */
+      #dial.side { left: env(safe-area-inset-left, 0px); }
       #dial.placed { transition: opacity 0.6s, transform 0.5s cubic-bezier(0.3, 0.7, 0.3, 1); }
       /* A faint dark edge hugging the ticks and digits (not a panel), so they read against a bright city. */
       #dial canvas { display: block; filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.85)); }
