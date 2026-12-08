@@ -386,7 +386,9 @@ describe('switched off, and below 67', () => {
 
   it('changes nothing in a run that never reaches 67', () => {
     // From 2, swiping up now and then: every prime of every row stays below 67.
-    for (const seed of [1, 2, 3]) expect(fingerprint(seed, 2, tuning, false)).toBe(fingerprint(seed, 2, { ...tuning, bigMachines: false }, false));
+    // (Without the extra big obstacles below 200, tuning.bigVariety, which bring 67 to 199 to low numbers on purpose.)
+    const t = { ...tuning, bigVariety: 0 };
+    for (const seed of [1, 2, 3]) expect(fingerprint(seed, 2, t, false)).toBe(fingerprint(seed, 2, { ...t, bigMachines: false }, false));
   });
 
   it('pins the run with them on', () => {
