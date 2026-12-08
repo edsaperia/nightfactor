@@ -76,6 +76,16 @@ It builds the checkout (under a second; `--dist DIR` uses a build you made), sta
 
 `?harness` on its own only skips the title card and the loading screen; it is not shown to players.
 
+## The picture check
+
+`node scripts/picture-check.cjs` draws six fixed scenes on the scene harness (the city, a smash wall about to be hit, a river crossing, hyperspace with its poles on a phone and on a desktop, the pause screen) and compares each with its reference picture, fetched from the `frames-store` branch (`frames/picture-check/`; never on `main`). A pixel differs when a channel differs by more than 40 of 255 (`--tol`); a scene fails when more than 0.5% of its pixels differ (`--max`). It takes about a minute here. A failure leaves the new picture and `<name>-diff.png` (the differing pixels in red over the darkened reference) in `frames/picture-check/`, with `report.json`. The same build draws the same pixels every run (checked: 0 pixels differ), and a deliberate regression is caught (the city hidden: 16% of the city's pixels differ, 4.6% of the pause screen's).
+
+When a change to the look is meant, the check fails on the scenes it touches: look at the differences, then `node scripts/picture-check.cjs --update` draws new references and pushes them to `frames-store` (with `scripts/push-frames.sh`), and say so in the PR. `--only city,wall` runs some of the checks; `--refs DIR` compares with a folder of references instead (`--update --no-push` makes one in `frames/picture-check/ref`). The references record the Chromium that drew them; a different Chromium may draw a few pixels differently.
+
+It also runs on every pull request as the optional `picture-check` workflow (`.github/workflows/picture-check.yml`), apart from the required `checks`, with its pictures and differences kept as the run's artifact.
+
+The speed check, `node scripts/speed-check.cjs`, is described in [PERFORMANCE](PERFORMANCE.md).
+
 ## Running only the tests a change touches
 
 While iterating, run only the tests related to the change; run the whole suite once before the FINAL (`npm test`, with `npm run typecheck` and `npm run build`).
