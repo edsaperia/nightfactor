@@ -769,10 +769,13 @@ function frame(now: number): void {
         lastBigStop = now;
         slow(0.04 + 0.51 * kw, 0.3 + 0.6 * (1 - kw) - 0.02 * kw);
       } else if (e.type === 'hit') {
+        // A hyperspace pole sears and the rider of light is obliterated without a beat of stillness (Ed, 2026-12-08:
+        // "Hitting a pole shouldn't cause a freeze").
+        if (e.obstacle.kind === 'pole') continue;
         freeze = Math.max(freeze, 0.12);
         slow(0.7, 0.22);
       } else if (e.type === 'crash') {
-        freeze = Math.max(freeze, 0.16);
+        if (e.obstacle?.kind !== 'pole') freeze = Math.max(freeze, 0.16);
         // The wipeout shot's slow motion (Ed, 2026-12-06), slower and longer as the cinematic amount rises.
         // The new 2 rides in respawnDelay of game time after the crash (2 s), about 2.6 to 2.9 s on screen
         // with this slow motion, and the side shot holds until it has landed.
