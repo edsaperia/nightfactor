@@ -88,6 +88,13 @@ const SCENES = [
     ],
   },
   {
+    name: 'lean', group: '7 · On the bow, poles and bikes standing to the surface (its normal)', query: 'hyperspace=near', steer: true, avoidRamps: true,
+    shots: [
+      ['a U: the outer poles and bikes lean in with the slope', (i) => i.toStart < -400 && i.bow > 0.02 && i.poleAhead < 260],
+      ['a ^: they lean out', (i) => i.toStart < -400 && i.bow < -0.01 && i.poleAhead < 260],
+    ],
+  },
+  {
     name: 'twist', group: '7 · The twist and the ripple', query: 'hyperspace=near',
     shots: [
       ['twisting', (i) => i.toStart <= -600],
