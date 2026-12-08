@@ -926,6 +926,7 @@ async function openPanel(): Promise<void> {
   cam.add(cinematic, 'amount', 0, 1, 0.05).name('cinematic');
   cam.add(cinematic, 'follow', 0, 1, 0.05).name('follow the bikes');
   cam.add(cinematic, 'nearFade', 0, 6, 0.1).name('near fade (m)');
+  cam.add(cinematic, 'hyperLift', 0, 4, 0.1).name('hyperspace camera lift (m)');
   cam.add(cinematic, 'handheld', 0, 3, 0.05);
   cam.add(cinematic, 'bridgeGrand', 0, 1, 0.05).name('bridge grand (mood over a river)');
   cam.add(cinematic, 'wanderMetres', 0, 0.2, 0.005);

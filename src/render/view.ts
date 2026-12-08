@@ -2744,10 +2744,11 @@ export class View {
     // Over a pole's skirt (hyperspace) the camera rides up with the surface as the riders do, so the swell never rises
     // over its eye (Ed, 2026-12-08: "seeing the underneath of a ribbon here": the skirts lifted the ribbon up to 4 m and
     // the camera stayed put). The highest of the swell under it and between it and the bikes, eased in quickly.
+    // In hyperspace it also sits higher (cinematic.hyperLift, Ed: "Raise it about 1 m"), by how far the city has sunk.
     const skX = this.camX + sx;
     const skirt = Math.max(this.hyperspace.skirtAt(skX, -camZ), this.hyperspace.skirtAt(skX, -camZ * 0.5), this.hyperspace.skirtAt(skX, 0));
     this.camSkirt += (skirt - this.camSkirt) * Math.min(1, dt * (skirt > this.camSkirt ? 12 : 4));
-    const camPos = this.camPos.set(this.camX + sx + sw * 4.5, camY + sy + sw * 1.6 - camSlope * camZ + this.landDip * 0.6 + this.camSkirt, camZ - sw * 2.5);
+    const camPos = this.camPos.set(this.camX + sx + sw * 4.5, camY + sy + sw * 1.6 - camSlope * camZ + this.landDip * 0.6 + this.camSkirt + cinematic.hyperLift * strip, camZ - sw * 2.5);
     // Nearly straight down the road: turning or tilting with every lane change would swing the whole city.
     const aim = this.camAim.set(
       this.camX + this.camTurn - sw * 1.5,
