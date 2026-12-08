@@ -24,7 +24,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { addRemap } from './remap';
-import { jacketBackTexture } from './jacket';
+import { JacketShow } from './jacket';
 import type { Bike, BikeSpec, RiderPose } from './bike';
 
 /** the lean for a number (radians): 0 at 100 million and below, about 28° at a billion, 90° at the ceiling */
@@ -234,6 +234,8 @@ export function buildLightFigure(spec: BikeSpec): Bike {
   back.renderOrder = 2;
   back.userData.detail = 'number';
   figure.add(back);
+  // (plain digits, no edge: stroke 0)
+  const jacketShow = new JacketShow(back, backMat, 0);
 
   // The glitter: sparks of light streaming back from where the figure was, in its colour, twinkling.
   const SPARKS = 100;
@@ -355,6 +357,7 @@ export function buildLightFigure(spec: BikeSpec): Bike {
       if (glitter.visible) stepGlitter();
     },
     tick(dt: number) {
+      jacketShow.tick(dt);
       if (!glitter.visible) return;
       clock += dt;
       stepGlitter();
@@ -367,9 +370,7 @@ export function buildLightFigure(spec: BikeSpec): Bike {
     setJacket(text: string, color: THREE.Color) {
       // Plain dark digits, no edge (Ed: "don't give the digits an outline"); the bloom is kept off them in the
       // lens (Ed: "can you make it so the bloom doesn't bloom over them?").
-      backMat.map = jacketBackTexture(text, color, 0);
-      backMat.needsUpdate = true;
-      back.visible = true;
+      jacketShow.set(text, color);
     },
     recolour(m: THREE.Matrix3 | null) {
       remap = m && !m.equals(IDENTITY) ? m : null;
