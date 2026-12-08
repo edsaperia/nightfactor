@@ -13,6 +13,7 @@ import { makeRng, pick, range, type Rng } from '../sim/rng';
 import { CLASS_SHAPE, classForLevel, colossusTier, hugeKind, hugeStackHeight, PILLAR_DECK, type MachineClass, type SizeClass } from '../sim/sizeClasses';
 import { drillRig, launchCrawler, militaryTransporter, radarCrawler, siegeTower } from './hugeVehicles';
 import { aim, tankBody, TANK_PAINTS, type TankSpec, type TankState, type TankStyle } from './tanks';
+import { felledMech, heavyMech, MECH_DESIGNS, MECH_NAMES, type MechDesign } from './mechs';
 import { AMBER, BUILDERS, buildSpire, buildStack, C, Kit, type Model } from './obstacleModels';
 import {
   apc, armouredCar, arrowBoard, CHAR, LX, OLIVE, belly, jerseyBlock, trike, barricadeBlock, barricadeSegment, bikeWreck, CAR_PAINTS, collapsedScaffold, COLUMN, cone, drum, fallenGantry, FADED, fire,
@@ -21,8 +22,8 @@ import {
 } from './obstacleKit';
 import { primeIndex } from '../sim/primes';
 import {
-  artillery, bridgeLayer, bucketWheel, crawlerCrane, crawlerTransporter, felledTitan, gatehouseCrawler, harvester, haulTruck, hoverTank, landship, missileCarrier, mobileFactory,
-  MACHINE, roadTrain, spanOf, spiderTank, straddleCrane, superTank, tunnelBorer, walker, warMech, type MachineBuilt,
+  artillery, bridgeLayer, bucketWheel, crawlerCrane, crawlerTransporter, gatehouseCrawler, harvester, haulTruck, hoverTank, landship, missileCarrier, mobileFactory,
+  MACHINE, roadTrain, spanOf, spiderTank, straddleCrane, superTank, tunnelBorer, walker, type MachineBuilt,
 } from './bigMachines';
 import type { Obstacle, ObstacleKind, Wall } from '../sim/sim';
 
@@ -62,7 +63,7 @@ export interface Variant {
   colossus?: { base: number; grow: number };
   /**
    * How tall it is drawn at most against its box's height (1.15 if not given): for clearance.ts, so gantries and
-   * footbridges stand aside without building the model (the war mechs stand 1.7 and 2.1 times their box).
+   * footbridges stand aside without building the model (the heavy mechs stand 2.0 and 2.45 times their box, masts and stacks included).
    */
   tallness?: number;
   /** one of the tank family (tanks.ts; Ed, 2026-12-08): shown together on the garage's tanks page */
@@ -119,6 +120,33 @@ function machine(id: string, name: string, cls: MachineClass, lanes: 1 | 2 | 3, 
   return { id, name, classes: [cls], lanes, weight, builds: 3, buildName: (b) => BURN(b).replace(/^, /, '') || 'as found', build: (k, box, b, rng) => build(k, box, b, rng) };
 }
 
+/**
+ * Which heavy mech stands for an obstacle (mechs.ts): a design picked by its id (the build's dice), facing away or toward
+ * you. `?mech=bulwark` (or any design) draws every mech as that design, `&mechface=toward|away` turns them all, for review.
+ */
+const PREVIEW_PARAMS = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null;
+const MECH_ONLY = PREVIEW_PARAMS?.get('mech') ?? null;
+const MECH_FACE = PREVIEW_PARAMS?.get('mechface') ?? null;
+function designOf(rng: Rng): MechDesign {
+  const d = pick(rng, MECH_DESIGNS);
+  return (MECH_DESIGNS as string[]).includes(MECH_ONLY ?? '') ? (MECH_ONLY as MechDesign) : d;
+}
+function mechOf(k: Kit, H: number, b: number, rng: Rng, cx = 0, wide = 0): MachineBuilt {
+  const d = designOf(rng);
+  const toward = range(rng, 0, 1) < 0.5;
+  return heavyMech(k, H, b, rng, d, cx, MECH_FACE ? MECH_FACE === 'toward' : toward, wide);
+}
+function felledOf(k: Kit, box: Box, lanes: 2 | 3, b: number, rng: Rng): MachineBuilt {
+  const { cx, hw } = spanOf(lanes, box.W);
+  return felledMech(k, box, lanes, cx, hw, b, rng, designOf(rng));
+}
+
+/** Each heavy mech design as a one-lane titan, for the garage (garage.html?catalogue&page=mechs). */
+export const MECH_VARIANTS: Variant[] = MECH_DESIGNS.map((d) => ({
+  ...machine(`mech-${d}`, MECH_NAMES[d], 'titan', 1, 0, (k, box, b, rng) => heavyMech(k, box.H * 1.7, b % 3, rng, d, 0, b >= 3)),
+  builds: 6, buildName: (b: number) => ['as found', 'other pose', 'burning', 'facing you', 'facing you, other pose', 'facing you, burning'][b], tallness: 2.0,
+}));
+
 export const MACHINES: Variant[] = [
   // Heavy industry, 67 to 97 (one lane alongside the huge ladder; two-lane pieces with the scaffolding and the gantry).
   machine('haul-truck', 'mining haul truck', 'industry', 1, 2, haulTruck),
@@ -137,13 +165,16 @@ export const MACHINES: Variant[] = [
   // Titans, 149 to 199: one lane, two, or three.
   // In one lane (Ed, 2026-12-08: "above the ground, mechs etc don't have to be constrained to their lane"): full size,
   // its feet one ahead of the other in its lane, its torso and arms reaching out over the lanes beside it.
-  { ...machine('war-mech', 'war mech', 'titan', 1, 1, (k, box, b, rng) => warMech(k, box.H * 1.7, b, rng, 0, 0, true)), tallness: 1.75 },
-  { ...machine('war-mech-striding', 'war mech striding over two lanes', 'titan', 2, 1, (k, box, b, rng) => warMech(k, box.H * 2.1, b, rng, Math.max(0, COLUMN / 2 - (box.H * 2.1) / 12), COLUMN / 2)), tallness: 2.15 },
-  machine('felled-titan-2', 'felled titan', 'titan', 2, 1, (k, box, b, rng) => felledTitan(k, box, 2, b, rng)),
+  // The heavy mechs (mechs.ts; Ed, 2026-12-08, question 537: "All of them!"): six designs, one picked by the obstacle's
+  // id, facing away (thrusters lit) or toward you. In one lane full size, its feet one ahead of the other in its lane,
+  // its shoulders and arms reaching out over the lanes beside it above a bike; striding over two, a foot in each lane.
+  { ...machine('war-mech', 'heavy mech', 'titan', 1, 1, (k, box, b, rng) => mechOf(k, box.H * 1.7, b, rng)), tallness: 2.0 },
+  { ...machine('war-mech-striding', 'heavy mech striding over two lanes', 'titan', 2, 1, (k, box, b, rng) => mechOf(k, box.H * 2.1, b, rng, COLUMN / 2, COLUMN / 2)), tallness: 2.45 },
+  machine('felled-titan-2', 'felled mech', 'titan', 2, 1, (k, box, b, rng) => felledOf(k, box, 2, b, rng)),
   machine('landship', 'landship', 'titan', 3, 1, landship),
   { ...machine('crawler-transporter', 'crawler transporter', 'titan', 3, 1, crawlerTransporter), tallness: 1.2 },
   machine('mobile-factory', 'mobile factory', 'titan', 3, 1, mobileFactory),
-  machine('felled-titan-3', 'felled titan across three lanes', 'titan', 3, 1, (k, box, b, rng) => felledTitan(k, box, 3, b, rng)),
+  machine('felled-titan-3', 'felled mech across three lanes', 'titan', 3, 1, (k, box, b, rng) => felledOf(k, box, 3, b, rng)),
   // Titan arches (tuning.titanArches): three lanes, the middle a lit passage, open in the rules.
   { ...machine('gatehouse-crawler', 'gatehouse crawler (arch)', 'titan', 3, 1, gatehouseCrawler), arch: true, tallness: 1.4 },
   { ...machine('bridge-layer', 'bridge-layer (arch)', 'titan', 3, 1, bridgeLayer), arch: true },
