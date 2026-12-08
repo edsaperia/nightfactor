@@ -27,3 +27,15 @@ Useful addresses while developing:
 - `/garage.html?catalogue&page=tiny` shows the obstacle catalogue, every variant and build of a page (`tiny`, `small`, `cars`, `paint`, `angles`, `large`, `huge`, `two`, `walls`, `machines`, `colossi` with `&n=` the number; `&palette=steel` for another palette, `&only=3,5` for a few cells large). The big machines' page takes `&tier=industry|war|titan`, `&builds=all` (as found, another pose, burning) and `&view=side|front|high`.
 - `/garage.html?obstacles` shows what stands for each prime in the road. `?obstacles=close` shows each on its own, framed to fit and named (`&cols=3&from=6&count=6` for larger cells, a few at a time).
 - `/garage.html?palettes` shows every palette's prime scale side by side, as deuteranopia sees it too, with the colour difference between neighbours. On the prime ladder, P steps through the palettes; `?palette=` works there as well.
+
+## Screenshots
+
+The frame scripts in `scripts/` write their pictures into local folders (`frames/<topic>/`, or a `<topic>-out/` folder). `frames/` is git-ignored: screenshots never go on `main`. To show them in a PR:
+
+```
+scripts/push-frames.sh frames/hyperspace            # lands as frames/hyperspace/ on the frames-store branch
+scripts/push-frames.sh hud-out hud-landscape-after  # any folder, under a name you choose
+```
+
+The script commits the folder to the `frames-store` branch (an orphan branch holding `frames/` only) without checking it out or downloading the pictures already there, pushes it, and prints each file's raw URL. A second push of the same name replaces that folder. Put the raw URLs in the PR body as images: `![what it shows](https://raw.githubusercontent.com/edsaperia/nightfactor/frames-store/frames/<name>/<file>)`. The frames that used to be on `main` are on `frames-store` under their old paths.
+
