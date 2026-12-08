@@ -150,7 +150,8 @@ export function machineKind(s: SimState, t: Tuning, level: number, row: number, 
   const kind = kindForLevel(level, t);
   if (!bigMachines(t)) return kind;
   const cls = classForLevel(level, true);
-  // From 211 (Ed, 2026-12-08, question 491): a vehicle or machine `hugeVehicles` of the time, a spire the rest.
+  // From 211 (Ed, 2026-12-08, question 491): a vehicle or machine `hugeVehicles` of the time (every time since Ed ditched
+  // the spires the same day), a spire the rest.
   if (cls === 'huge') return t.hugeVehicles > 0 && hash3(s.seed, row, lane ^ 0x6b2d) % 1000 < t.hugeVehicles * 1000 ? 'colossus' : kind;
   if (cls !== 'industry') return kind;
   return hash3(s.seed, row, lane ^ 0x1d57) % 1000 < t.industryShare * 1000 ? 'industry' : kind;

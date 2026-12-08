@@ -469,10 +469,13 @@ describe('switched off', () => {
     const FLAT = { ...BEFORE, twoLaneByNumber: [] as [number, number][] };
     expect([fingerprint(1, BILLION, lead(FLAT)), fingerprint(3, 4500000000001335, lead(FLAT))]).toEqual(GOLDEN_LOG);
     expect([fingerprint(1, BILLION, lead(BEFORE)), fingerprint(3, 4500000000001335, lead(BEFORE))]).toEqual(GOLDEN_TWO_LANE);
-    expect([fingerprint(1, BILLION, lead(OFF)), fingerprint(3, 4500000000001335, lead(OFF))]).toEqual(GOLDEN_COLOSSI);
+    const COLOSSI = { ...OFF, hugeVehicles: 0.65 };
+    expect([fingerprint(1, BILLION, lead(COLOSSI)), fingerprint(3, 4500000000001335, lead(COLOSSI))]).toEqual(GOLDEN_COLOSSI);
     // Majority rules at a fork (Ed, 2026-12-08, question 523): the recordings above hold with the lead bike's side
-    // deciding (lead); with the majority's, the game's rule, recorded then.
-    expect([fingerprint(1, BILLION, OFF), fingerprint(3, 4500000000001335, OFF)]).toEqual(GOLDEN_MAJORITY);
+    // deciding (lead); with the majority's, recorded then.
+    expect([fingerprint(1, BILLION, COLOSSI), fingerprint(3, 4500000000001335, COLOSSI)]).toEqual(GOLDEN_MAJORITY);
+    // No spires (Ed, 2026-12-08: every huge thing a colossus), as the game has it: GOLDEN_NO_SPIRES, recorded then.
+    expect([fingerprint(1, BILLION, OFF), fingerprint(3, 4500000000001335, OFF)]).toEqual(GOLDEN_NO_SPIRES);
     const s = createState(1, { ...OFF, startScore: BILLION });
     ride(s, 600, OFF);
     expect(s.hyperspace).toEqual([]);
@@ -494,6 +497,7 @@ const GOLDEN_LOG = ['162:751197068:17670.432', '158:4159216641:28615.446'];
 const GOLDEN_TWO_LANE = ['162:4018483316:17670.432', '158:2423881542:28615.446'];
 /** The huge band's vehicles (Ed, 2026-12-08, question 491): two in three huge things a colossus, the length of a titan. */
 const GOLDEN_COLOSSI = ['162:1125252706:17670.432', '158:615463366:28615.446'];
+const GOLDEN_NO_SPIRES = ['219:2453706510:17670.432', '173:3979197658:28615.446'];
 
 describe('no forks or merges in hyperspace; lanes grow and leave at the edges (Ed, 2026-12-08, question 485)', () => {
   it('plans no fork in or near hyperspace; the road changes there one edge lane at a time, a leaving lane ending at a pole', () => {
