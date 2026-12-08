@@ -1,0 +1,267 @@
+/**
+ * Replays (Ed, 2026-12-06: "put enough debug information on the pause page such that you can debug
+ * things"). The rules are deterministic: a run is its seed, its starting number and lanes, how long the
+ * title card held the road, and the player's inputs with the step each reached the rules on. That is
+ * recorded here as the run goes, written as a short code that can be read off a screenshot of the pause
+ * screen, and `?replay=` plays it back to the same step and pauses there.
+ *
+ * The code: Crockford's base 32 (digits and capital letters without I, L, O and U), so nothing is
+ * ambiguous; reading it back, O is taken as 0 and I or L as 1, lower case as upper, and anything else
+ * (spaces, dashes, dots) is ignored. It carries a check of its own (a typo is caught) and a check of the
+ * state it should arrive at (a replay that drifts from the run is caught: say, a browser whose Math.log
+ * differs in the last bit). Grouped in fives for reading.
+ *
+ * Recording costs one array push per input; nothing draws on Math.random.
+ */
+import { createState, step, type Intent, type SimEvent, type SimState } from './sim/sim';
+import type { Tuning } from './sim/tuning';
+import { holdRoad } from './tutorial';
+
+const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+const VERSION = 1;
+
+/** What starts a run, and what the player did. Steps count every call of `step` since the run was made. */
+export interface Replay {
+  seed: number;
+  startScore: number;
+  laneCount: number;
+  /** whether the run began on the title card (and play proper began after `holdSteps` steps of it) */
+  title: boolean;
+  /** steps the road was held (title card) before play began */
+  holdSteps: number;
+  /** the step count at the pause: the replay stops after this many steps */
+  steps: number;
+  /** inputs in order: the step index (0-based) each reached the rules on, and the intent */
+  inputs: { at: number; intent: Intent }[];
+  /** a check of the state after `steps` steps (12 bits), if known */
+  check?: number;
+}
+
+/** Records a run as it is played. `spoilt` says why it cannot be replayed (null when it can). */
+export class Recorder {
+  readonly inputs: { at: number; intent: Intent }[] = [];
+  holdSteps = 0;
+  title = false;
+  /** steps so far */
+  steps = 0;
+  spoilt: string | null = null;
+  constructor(readonly seed: number, readonly startScore: number, readonly laneCount: number) {
+    if (!Number.isInteger(seed) || seed < 0 || seed >= 2 ** 32) this.spoilt = 'seed';
+  }
+
+  /** Play proper begins after the steps so far (the title card's hold ends). */
+  beginPlay(): void {
+    this.title = true;
+    this.holdSteps = this.steps;
+  }
+
+  /** One step is about to run with these intents. */
+  step(intents: readonly Intent[]): void {
+    for (const intent of intents) this.inputs.push({ at: this.steps, intent });
+    this.steps++;
+  }
+
+  spoil(why: string): void {
+    this.spoilt ??= why;
+  }
+
+  /** The replay of the run so far, checked against `state`. */
+  replay(state: SimState): Replay {
+    return {
+      seed: this.seed, startScore: this.startScore, laneCount: this.laneCount, title: this.title,
+      holdSteps: this.holdSteps, steps: this.steps, inputs: this.inputs.slice(), check: stateCheck(state),
+    };
+  }
+}
+
+/**
+ * A 12-bit check of the state: the decisions the rules have made (the score, peak, lanes, the random
+ * number generators, how many things have been made, respawns) and the distance to a tenth of a metre.
+ */
+export function stateCheck(s: SimState): number {
+  const parts = [
+    s.score % 2 ** 32, Math.floor(s.score / 2 ** 32), s.peak % 2 ** 32, Math.floor(s.peak / 2 ** 32),
+    s.lead + 1000, s.facing + 2, s.rng.s, s.rampRng.s, s.wallRng.s, s.nextId, s.respawns, s.rows,
+    Math.round(s.dist * 10) % 2 ** 32, s.alive ? 1 : 0,
+  ];
+  let h = 0x811c9dc5;
+  for (const p of parts) {
+    h = Math.imul(h ^ (p >>> 0), 0x01000193) >>> 0;
+    h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d) >>> 0;
+  }
+  return (h ^ (h >>> 12) ^ (h >>> 24)) & 0xfff;
+}
+
+// Intents as 3 bits: 0 left, 1 right, then score down (side left, keep, right), then score up.
+function intentCode(i: Intent): number {
+  if (i.type === 'lane') return i.dir < 0 ? 0 : 1;
+  return 2 + (i.delta > 0 ? 3 : 0) + (i.side + 1);
+}
+function codeIntent(c: number): Intent {
+  if (c === 0) return { type: 'lane', dir: -1 };
+  if (c === 1) return { type: 'lane', dir: 1 };
+  const k = c - 2;
+  return { type: 'shift', delta: k >= 3 ? 1 : -1, side: ((k % 3) - 1) as -1 | 0 | 1 };
+}
+
+class BitWriter {
+  bits: number[] = [];
+  put(value: number, n: number): void {
+    for (let i = n - 1; i >= 0; i--) this.bits.push(Math.floor(value / 2 ** i) % 2);
+  }
+  /** Exponential-Golomb of order k: short for values below about 2^k, any size up to 2^53. */
+  golomb(value: number, k: number): void {
+    const w = value + 2 ** k;
+    let len = 1;
+    while (2 ** len <= w) len++;
+    for (let i = 0; i < len - k - 1; i++) this.bits.push(0);
+    this.put(w, len);
+  }
+}
+class BitReader {
+  i = 0;
+  constructor(private bits: number[]) {}
+  get(n: number): number {
+    if (this.i + n > this.bits.length) throw new Error('the code is too short');
+    let v = 0;
+    for (let j = 0; j < n; j++) v = v * 2 + this.bits[this.i++];
+    return v;
+  }
+  golomb(k: number): number {
+    let zeros = 0;
+    while (this.i < this.bits.length && this.bits[this.i] === 0) {
+      zeros++;
+      this.i++;
+      if (zeros > 60) throw new Error('the code is garbled');
+    }
+    return this.get(zeros + k + 1) - 2 ** k;
+  }
+}
+
+/** A 10-bit check of the code's own characters, so a mistyped character is caught. */
+function codeCheck(values: number[]): number {
+  let h = 0x2f1;
+  for (const v of values) h = (Math.imul(h, 31) + v + 7) % 1048573;
+  return h % 1024;
+}
+
+/** The replay as a code: groups of five characters joined by `sep`. */
+export function encodeReplay(r: Replay, sep = '-'): string {
+  const w = new BitWriter();
+  w.put(VERSION, 3);
+  w.put(r.title ? 1 : 0, 1);
+  w.golomb(r.seed, 12);
+  w.golomb(r.startScore - 2, 1);
+  w.golomb(r.laneCount - 1, 2);
+  if (r.title) w.golomb(r.holdSteps, 8);
+  w.golomb(r.steps, 12);
+  w.golomb(r.inputs.length, 4);
+  let at = r.holdSteps;
+  for (const { at: a, intent } of r.inputs) {
+    w.golomb(a - at, 5);
+    w.put(intentCode(intent), 3);
+    at = a;
+  }
+  w.put(r.check ?? 0, 12);
+  while (w.bits.length % 5) w.bits.push(0);
+  const values: number[] = [];
+  for (let i = 0; i < w.bits.length; i += 5) values.push(w.bits.slice(i, i + 5).reduce((v, b) => v * 2 + b, 0));
+  const check = codeCheck(values);
+  values.push(check >> 5, check & 31);
+  const text = values.map((v) => ALPHABET[v]).join('');
+  return text.match(/.{1,5}/g)!.join(sep);
+}
+
+/** Read a code back (forgiving about case, O for 0, I or L for 1, and separators). Throws if it is wrong. */
+export function decodeReplay(code: string): Replay {
+  const values: number[] = [];
+  for (const ch of code.toUpperCase()) {
+    const c = ch === 'O' ? '0' : ch === 'I' || ch === 'L' ? '1' : ch;
+    const v = ALPHABET.indexOf(c);
+    if (v >= 0) values.push(v);
+    else if (/[A-Z0-9]/.test(c)) throw new Error(`"${ch}" is not in the code's alphabet`);
+  }
+  if (values.length < 4) throw new Error('the code is too short');
+  const body = values.slice(0, -2);
+  const check = values[values.length - 2] * 32 + values[values.length - 1];
+  if (codeCheck(body) !== check) throw new Error('the code does not check: a character is wrong or missing');
+  const bits: number[] = [];
+  for (const v of body) for (let i = 4; i >= 0; i--) bits.push((v >> i) & 1);
+  const r = new BitReader(bits);
+  const version = r.get(3);
+  if (version !== VERSION) throw new Error(`a version ${version} code; this build reads version ${VERSION}`);
+  const title = r.get(1) === 1;
+  const seed = r.golomb(12);
+  const startScore = r.golomb(1) + 2;
+  const laneCount = r.golomb(2) + 1;
+  const holdSteps = title ? r.golomb(8) : 0;
+  const steps = r.golomb(12);
+  const n = r.golomb(4);
+  const inputs: Replay['inputs'] = [];
+  let at = holdSteps;
+  for (let i = 0; i < n; i++) {
+    at += r.golomb(5);
+    inputs.push({ at, intent: codeIntent(r.get(3)) });
+  }
+  const stateChk = r.get(12);
+  return { seed, startScore, laneCount, title, holdSteps, steps, inputs, check: stateChk };
+}
+
+/** What the game does to the state when play proper begins (after the title card): the first things appear out of the haze. */
+export function startPlay(s: SimState, t: Tuning): void {
+  s.nextRowD = s.dist + 250;
+  s.nextForkD = s.dist + t.firstForkDist;
+  s.nextRampD = s.dist + t.rampFirstDist;
+}
+
+/**
+ * Plays a replay into a state, as the game loop does: the title card's hold, the start of play, and the
+ * inputs at their steps, into the state given (or a new one from the replay's seed). `advance(n)` runs on
+ * quietly to step n; `take()` hands the next step's inputs to a game loop that runs the step itself.
+ */
+export class Replayer {
+  readonly state: SimState;
+  /** steps run so far */
+  done = 0;
+  private next = 0;
+  constructor(readonly replay: Replay, readonly tuning: Tuning, state?: SimState) {
+    this.state = state ?? createState(replay.seed, tuning);
+  }
+
+  /** The inputs for the step about to run (step index `done`). */
+  intentsNow(): Intent[] {
+    const out: Intent[] = [];
+    while (this.next < this.replay.inputs.length && this.replay.inputs[this.next].at === this.done) {
+      out.push(this.replay.inputs[this.next++].intent);
+    }
+    return out;
+  }
+
+  /** The inputs for the next step, counting it as run (the game loop runs the step itself). */
+  take(): Intent[] {
+    const intents = this.intentsNow();
+    this.done++;
+    return intents;
+  }
+
+  /** Run steps (quietly, no drawing) until `upTo` steps have run. */
+  advance(upTo: number): SimState {
+    while (this.done < upTo) this.stepOnce();
+    return this.state;
+  }
+
+  /** Run the next step as the game loop did: the title card's hold, the start of play, the inputs. */
+  stepOnce(): { intents: Intent[]; events: SimEvent[] } {
+    if (this.replay.title && this.done === this.replay.holdSteps) startPlay(this.state, this.tuning);
+    if (this.replay.title && this.done < this.replay.holdSteps) holdRoad(this.state, this.tuning);
+    const intents = this.intentsNow();
+    const events = step(this.state, intents, this.tuning);
+    this.done++;
+    return { intents, events };
+  }
+
+  /** Whether it has reached the pause. */
+  get finished(): boolean {
+    return this.done >= this.replay.steps;
+  }
+}

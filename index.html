@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="theme-color" content="#07040d" />
+    <link rel="icon" href="data:," />
+    <title>Night Factor: Riemann's Revenge</title>
+    <style>
+      /* The veil: the game darkened and blurred behind the title card and the pause screen, one family (Ed, 2026-12-06).
+         The pause screen's picture (src/render/pauseScene.ts) blurs and dims its frozen frame by the same amounts. */
+      :root { --veil-dim: rgba(7, 4, 13, 0.55); --veil-blur: 3px; }
+      html, body { margin: 0; height: 100%; background: #07040d; overflow: hidden; }
+      body {
+        /* Zen Dots is bundled and registered by src/render/font.ts; it has one weight, so no faux bold. */
+        font-family: 'Zen Dots', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+        font-synthesis: none; color: #cfeaff; -webkit-user-select: none; user-select: none;
+        touch-action: none; overscroll-behavior: none;
+      }
+      #game { position: fixed; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; }
+      #hud { position: fixed; inset: 0; pointer-events: none; }
+      /* Letterbox bars for the wipeout shot; the camera director sets --bars. */
+      #letterbox { position: fixed; inset: 0; pointer-events: none; }
+      #letterbox i { position: absolute; left: 0; right: 0; height: var(--bars, 0); background: #000; }
+      #letterbox i:first-child { top: 0; }
+      #letterbox i:last-child { bottom: 0; }
+      .readout {
+        position: absolute; top: 14px; letter-spacing: 0.12em; text-transform: uppercase;
+        text-shadow: 0 0 8px rgba(0, 220, 255, 0.8); font-size: 12px; line-height: 1.5;
+      }
+      .readout b { display: block; font-size: 24px; font-weight: 400; color: #fff; letter-spacing: 0.04em; }
+      /* The score (the peak): bottom left (Ed, 2026-12-06), clear of a notch's safe area and above the
+         wipeout shot's letterbox bar. */
+      #score { left: max(16px, env(safe-area-inset-left)); top: auto; bottom: calc(max(14px, env(safe-area-inset-bottom)) + var(--bars, 0px)); }
+      /* 20% smaller than before, in the palette's accent rather than white (Ed, 2026-12-06). */
+      #score { text-shadow: 0 0 8px rgba(var(--accent-rgb, 0, 220, 255), 0.75); color: rgb(var(--accent-rgb, 255, 255, 255)); }
+      #score b { font-size: 37px; line-height: 1.05; white-space: nowrap; color: rgb(var(--accent-rgb, 255, 255, 255)); }
+      #score .now { display: inline-block; transition: transform 0.18s ease-out; transform-origin: left bottom; }
+      #score .now.pulse { transform: scale(1.25); transition: none; }
+      /* At your peak (Ed, 2026-12-07): while the number you are on is your score, above 20, the score's digits
+         cycle slowly through the logo's neon (cyan, pink, gold) and glow on each beat of the music. Two copies
+         of the digits over the score: the neon, faded in and out by src/hud.ts, and behind it a soft halo
+         whose strength src/hud.ts beats in time with the music (both by opacity, so nothing is laid out again). */
+      #score .now { position: relative; }
+      #score .pfx { position: absolute; left: 0; top: 0; display: none; pointer-events: none; animation: peak-neon 10s linear infinite; }
+      #score.peakfx .pfx { display: block; }
+      #score .pfx > span { position: absolute; left: 0; top: 0; opacity: 0; }
+      /* the neon itself, with a thin dark edge so the pale gold still reads over a bright sky */
+      #score .pfx .neon { color: currentColor; text-shadow: 0 0 1px rgba(0, 0, 0, 0.9), 0 0 3px rgba(0, 0, 0, 0.55), 0 0 9px currentColor; }
+      /* A diagonal gradient through the three, sliding along the digits (Ed, 2026-12-07). One period is 3 em
+         along the 135° line, 3√2 em across: the image is a period wider than the digits and slides one period
+         every 6 s, so the loop has no seam. The edge is a drop-shadow, which a clipped fill keeps (a
+         text-shadow would show through it). */
+      @supports ((-webkit-background-clip: text) or (background-clip: text)) {
+        #score .pfx .neon {
+          background: repeating-linear-gradient(135deg, #01cdfe 0, #ff71ce 1em, #fffb96 2em, #01cdfe 3em) 0 0 / calc(100% + 4.2426em) 100% no-repeat;
+          -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+          text-shadow: none; filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.9)) drop-shadow(0 0 3px rgba(0, 0, 0, 0.45));
+          animation: peak-slide 6s linear infinite;
+        }
+      }
+      @keyframes peak-slide { from { background-position: -4.2426em 0; } to { background-position: 0 0; } }
+      /* the beat: a white-hot core and a wide halo in the colour of the moment */
+      #score .pfx .glow { -webkit-text-fill-color: rgba(255, 255, 255, 0.5); text-shadow: 0 0 6px currentColor, 0 0 16px currentColor, 0 0 30px currentColor; }
+      @keyframes peak-neon {
+        0%, 100% { color: #01cdfe; }
+        33.3% { color: #ff71ce; }
+        66.6% { color: #fffb96; }
+      }
+      #hud.titled #score .pfx, #hud.paused #score .pfx { visibility: hidden; }
+      /* The dial (src/dial.ts): top centre (Ed, 2026-12-06). A half ring of ticks and the number you are on,
+         with no background of its own. src/hud.ts places it across the screen (centred, or slid left for a
+         long number, eased here) and glows it when the number changes. It stays below a notch and below the
+         wipeout shot's top letterbox bar. */
+      #dial { position: absolute; left: 0; top: calc(max(8px, env(safe-area-inset-top)) + var(--bars, 0px)); transition: opacity 0.6s; }
+      /* In landscape (a desktop, a phone on its side) it stands at the left middle instead (Ed, 2026-12-06);
+         src/hud.ts centres it down the screen. Clear of a side notch. */
+      #dial.side { top: 0; left: env(safe-area-inset-left, 0px); }
+      #dial.placed { transition: opacity 0.6s, transform 0.5s cubic-bezier(0.3, 0.7, 0.3, 1); }
+      /* A faint dark edge hugging the ticks and digits (not a panel), so they read against a bright city. */
+      #dial canvas { display: block; filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.85)); }
+      #dial.down, .letterboxed #dial { opacity: 0; }
+      #hud.titled #dial { opacity: 0; }
+      #dial.glow canvas { animation: dial-glow 1.6s ease-in-out infinite; }
+      @keyframes dial-glow { 0%, 100% { filter: none; } 50% { filter: brightness(1.6) drop-shadow(0 0 10px rgba(255, 225, 77, 0.8)); } }
+      /* The tutorial's first card points at the score with a slow glow. */
+      #score.glow b { animation: score-glow 1.6s ease-in-out infinite; }
+      @keyframes score-glow {
+        0%, 100% { text-shadow: 0 0 8px rgba(0, 220, 255, 0.8); color: #fff; }
+        50% { text-shadow: 0 0 18px #ffe14d, 0 0 36px rgba(255, 225, 77, 0.75); color: #ffe14d; }
+      }
+      /* Zen Dots is wide: on a phone the numbers size to the screen. */
+      @media (max-width: 560px) {
+        #score b { font-size: clamp(24px, 8.8vw, 37px); }
+        #score .now.long { font-size: 0.8em; }
+        #score .now.longer { font-size: 0.6em; }
+        #score .now.longest { font-size: 0.42em; }
+        #score .now.longest.most { font-size: 0.36em; }
+      }
+      #mute {
+        position: absolute; right: 14px; bottom: 16px; pointer-events: auto;
+        width: 44px; height: 44px; border-radius: 50%; font: inherit; font-size: 18px;
+        color: #cfeaff; background: rgba(10, 6, 20, 0.55); border: 1px solid rgba(0, 220, 255, 0.5);
+        box-shadow: 0 0 10px rgba(0, 220, 255, 0.25);
+      }
+      #mute.off { opacity: 0.5; text-decoration: line-through; }
+      /* The pause button: the sound button's twin, just to its left. Two bars; a triangle while paused. */
+      #pause {
+        position: absolute; right: 68px; bottom: 16px; pointer-events: auto; z-index: 3;
+        width: 44px; height: 44px; border-radius: 50%; padding: 0; cursor: pointer;
+        background: rgba(10, 6, 20, 0.55); border: 1px solid rgba(0, 220, 255, 0.5);
+        box-shadow: 0 0 10px rgba(0, 220, 255, 0.25); transition: opacity 0.3s;
+        -webkit-tap-highlight-color: transparent; outline: none;
+      }
+      #pause::before, #pause::after {
+        content: ''; position: absolute; top: 14px; width: 4px; height: 14px; background: #cfeaff; border-radius: 1px;
+      }
+      #pause::before { left: 15px; }
+      #pause::after { right: 15px; }
+      #hud.paused #pause::after { display: none; }
+      #hud.paused #pause::before {
+        left: 17px; width: 0; height: 0; background: none; border-radius: 0;
+        border-style: solid; border-width: 7px 0 7px 12px; border-color: transparent transparent transparent #cfeaff;
+      }
+      #hud.titled #pause, #hud.unpausable #pause { opacity: 0; pointer-events: none; }
+      #mute { z-index: 3; }
+      /* The paused card: the frame stops, dims, and waits. A tap anywhere on it resumes. Without the pause
+         screen's picture (no graphics to draw it with) it blurs and dims the frame itself, as it always did. */
+      #paused {
+        position: absolute; inset: 0; z-index: 2; display: none; pointer-events: auto; cursor: pointer;
+        background: var(--veil-dim); -webkit-backdrop-filter: blur(var(--veil-blur)); backdrop-filter: blur(var(--veil-blur));
+        text-align: center; box-sizing: border-box;
+        padding: max(14px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+        flex-direction: column; align-items: center;
+      }
+      #hud.paused #paused { display: flex; }
+      /* On a phone the hint stays clear of the pause and sound buttons in the bottom corner. */
+      @media (max-width: 560px) { #paused { padding-bottom: max(70px, env(safe-area-inset-bottom)); } }
+      /* The pause screen (src/render/pauseScene.ts) draws the blurred game and the posed formation itself,
+         under this card: the card only adds the logo, the score and the hint. */
+      #hud.posed #paused { background: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+      #hud.posed.paused .readout, #hud.posed.paused #dial, #hud.posed.paused #banner, #hud.posed.paused #flash { visibility: hidden; }
+      html.nf-posed #letterbox { visibility: hidden; }
+      /* The logo, as on the title card (the same rules, below), smaller. */
+      #paused .logo { position: relative; margin-top: 1.5vh; pointer-events: none; }
+      #hud #paused .logo h1 { font-size: clamp(30px, min(9vw, 9.5vh), 70px); }
+      #hud #paused .logo h2 { font-size: clamp(26px, min(7vw, 7.5vh), 50px); }
+      #paused .stage { flex: 1; min-height: 0; }
+      /* The riders' own layer: above the logo (their heads may run into it), below the score and the hint. */
+      #posed { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+      #hud:not(.posed) #posed { display: none; }
+      #paused .hint { position: relative; }
+      /* The score: the peak, large, the number alone. */
+      #paused .peak { position: relative; max-width: 100%; text-shadow: 0 0 10px #000, 0 0 3px #000; }
+      #paused .peak .label { display: block; font-size: 11px; letter-spacing: 0.34em; text-indent: 0.34em; text-transform: uppercase; color: #cfeaff; }
+      #paused .peak .eq {
+        /* In the logo's colours (Ed, 2026-12-06): the same chrome gradient, cyan over pink to pale gold,
+           with the logo's violet drop and pink glow. */
+        display: block; margin-top: 4px; font-weight: 400; line-height: 1.12; white-space: nowrap;
+        color: #fff; text-shadow: none;
+        background: linear-gradient(180deg, #ffffff 0%, #9ff3ff 24%, #01cdfe 47%, #2b1055 50%, #ff71ce 53%, #ffb3e6 78%, #fffb96 100%);
+        -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+        filter: drop-shadow(3px 3px 0 #b967ff) drop-shadow(0 0 14px rgba(255, 113, 206, 0.75));
+      }
+      #paused p { margin: 10px 0 0; font-size: 12px; line-height: 2.1; letter-spacing: 0.22em; text-indent: 0.22em; text-transform: uppercase; text-shadow: 0 0 8px #000, 0 0 3px #000; }
+      /* The debug button (Ed, 2026-12-07): a small pill in the bottom left, in line with the pause and sound
+         buttons and in their style, in the palette's accent (drifting with it). One tap copies the debug text
+         (src/debugLine.ts, replay code and all) to paste into a message; the text itself is not on the screen.
+         The score's corner is free while paused on the pause screen's picture; on the plain card the score
+         stays there, so the button sits above it. */
+      #paused .copydebug {
+        position: absolute; left: max(16px, env(safe-area-inset-left)); bottom: calc(max(16px, env(safe-area-inset-bottom)) + 9px);
+        height: 26px; min-width: 76px; padding: 0 12px; box-sizing: border-box; border-radius: 13px; cursor: pointer;
+        font: inherit; font-size: 10px; line-height: 24px; letter-spacing: 0.22em; text-indent: 0.22em; text-transform: uppercase; white-space: nowrap;
+        color: rgba(var(--accent-rgb, 207, 234, 255), 0.85); background: rgba(10, 6, 20, 0.55);
+        border: 1px solid rgba(var(--accent-rgb, 0, 220, 255), 0.45); box-shadow: 0 0 8px rgba(var(--accent-rgb, 0, 220, 255), 0.2);
+        text-shadow: 0 0 6px rgba(var(--accent-rgb, 0, 220, 255), 0.6);
+        -webkit-tap-highlight-color: transparent; outline: none; opacity: 0.75; transition: opacity 0.2s, box-shadow 0.2s;
+      }
+      #paused .copydebug:hover, #paused .copydebug:focus-visible, #paused .copydebug.done { opacity: 1; box-shadow: 0 0 12px rgba(var(--accent-rgb, 0, 220, 255), 0.45); }
+      #paused .copydebug:active { transform: scale(0.96); }
+      #hud:not(.posed) #paused .copydebug { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 66px); }
+      #paused .card { display: none; }
+      #hud:not(.posed) #paused .card { display: block; position: absolute; left: 0; right: 0; top: 34%; padding: 0 20px; }
+      #hud:not(.posed) #paused .logo, #hud:not(.posed) #paused .peak, #hud:not(.posed) #paused > p { display: none; }
+      #paused h1.word {
+        margin: 0; font-size: 38px; letter-spacing: 0.2em; text-indent: 0.2em; color: #fff; font-weight: 400;
+        text-shadow: 0 0 14px #01cdfe, 0 0 40px #01cdfe;
+      }
+      #banner {
+        position: absolute; left: 0; right: 0; top: 34%; text-align: center;
+        opacity: 0; transition: opacity 0.35s; padding: 0 20px;
+      }
+      #banner.show { opacity: 1; }
+      #banner h1 {
+        margin: 0; font-size: 38px; letter-spacing: 0.2em; color: #fff; font-weight: 400;
+        text-shadow: 0 0 14px #ff2a6d, 0 0 40px #ff2a6d;
+      }
+      #banner p { margin: 12px 0 0; font-size: 12px; line-height: 2.1; letter-spacing: 0.22em; text-transform: uppercase; text-shadow: 0 0 8px #000, 0 0 3px #000; }
+      #flash { position: absolute; inset: 0; background: #ffb060; opacity: 0; }
+      #problem {
+        display: none; position: absolute; left: 8px; right: 8px; bottom: 70px; margin: 0; padding: 8px 10px;
+        font: 11px/1.4 ui-monospace, Menlo, monospace; white-space: pre-wrap; word-break: break-word;
+        color: #ffd0d0; background: rgba(60, 0, 10, 0.85); border: 1px solid #ff5a6a; border-radius: 4px; z-index: 5;
+      }
+      /* Readouts stay hidden until the title card has gone. */
+      #hud.titled .readout, #hud.titled #banner { opacity: 0; }
+      .readout { transition: opacity 0.6s; }
+      /* The tutorial's cards stand just under the dial at the top centre (--dial-h from src/hud.ts). */
+      #banner.lesson { top: max(22%, calc(max(8px, env(safe-area-inset-top)) + var(--dial-h, 0px) + 14px)); }
+      #banner.lesson p {
+        display: inline-block; padding: 12px 18px; font-size: 13px; line-height: 1.9; letter-spacing: 0.1em;
+        background: rgba(8, 4, 20, 0.55); border: 1px solid rgba(0, 229, 255, 0.45); border-radius: 4px; margin: 0;
+      }
+      #banner.lesson b { color: #ffe14d; font-weight: 400; }
+      #banner h1:empty { display: none; }
+
+      /* --- Title card: chrome-and-sunset lettering --- */
+      #title {
+        position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+        padding: 20px; pointer-events: none; opacity: 0; visibility: hidden;
+        transition: opacity 0.55s ease-out, transform 0.55s ease-out, visibility 0s 0.55s;
+        transform: scale(1.06);
+      }
+      #hud.titled #title { opacity: 1; visibility: visible; transform: none; transition: none; }
+      /* No panel (Ed, 2026-12-06): the logo and the buttons float over the live game, darkened and blurred
+         behind them by the veil, as on the pause screen. */
+      #title::before {
+        content: ''; position: absolute; inset: 0;
+        background: var(--veil-dim); -webkit-backdrop-filter: blur(var(--veil-blur)); backdrop-filter: blur(var(--veil-blur));
+        transition: opacity 0.7s ease-in-out;
+      }
+      /* During the loading handover the card slides up over the curve unveiled; the veil fades in as the loading
+         screen fades out, so the curve is never dimmed or blurred. */
+      html.nf-loading #title::before, html.nf-card #loader:not(.gone) ~ #hud #title::before { opacity: 0; }
+      #title .card {
+        position: relative;
+        width: min(560px, 100%); padding: 30px 18px 26px; text-align: center;
+      }
+      /* A striped sun setting behind the lettering, fully opaque (Ed, 2026-12-07: no transparency on the logo). */
+      #title .sun {
+        position: absolute; left: 50%; top: 8px; width: min(64vw, 300px); aspect-ratio: 1; transform: translateX(-50%);
+        border-radius: 50%;
+        /* More saturated (Ed, 2026-12-07). */
+        background: linear-gradient(180deg, #fff35a 0%, #ff7a1a 38%, #ff2fb8 68%, #9a2cff 100%);
+        --bars: linear-gradient(180deg, #000 0 46%, transparent 46% 49%, #000 49% 57%, transparent 57% 61%, #000 61% 68%, transparent 68% 73%, #000 73% 79%, transparent 79% 85%, #000 85% 90%, transparent 90%);
+        -webkit-mask-image: var(--bars); mask-image: var(--bars);
+      }
+      #title .kana {
+        position: relative; margin: 0 0 14px; font-size: clamp(10px, 3vw, 14px); letter-spacing: 0.9em; text-indent: 0.9em;
+        color: #05ffa1; text-shadow: 0 0 8px rgba(5, 255, 161, 0.7); animation: none;
+      }
+      #title h1, #paused .logo h1 {
+        position: relative; margin: 0; line-height: 0.9; text-transform: uppercase;
+        font-family: 'Arial Black', 'Helvetica Neue', Impact, 'Segoe UI Black', system-ui, sans-serif;
+        font-weight: 900; font-style: italic; font-size: clamp(40px, 14.5vw, 92px); letter-spacing: -0.02em;
+        transform: skewX(-6deg);
+        color: #fff;
+        background: linear-gradient(180deg, #ffffff 0%, #9ff3ff 26%, #01cdfe 48%, #2b1055 50%, #ff71ce 54%, #ffb3e6 78%, #fffb96 100%);
+        -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+        -webkit-text-stroke: 1px rgba(255, 255, 255, 0.55);
+        filter: saturate(1.6) drop-shadow(3px 3px 0 #a23cff) drop-shadow(0 0 16px rgba(255, 60, 200, 0.85));
+      }
+      #title h1 span, #paused .logo h1 span { display: block; }
+      /* "Riemann's Revenge": a bundled brush script (Yellowtail, src/render/titleFont.ts) in a pale
+         pink fill, ringed with deep indigo and dropped onto an indigo shadow so it reads against the
+         striped sun; the pink glow sits outside the ring. Sized in em so the ring scales with it. */
+      #title h2, #paused .logo h2 {
+        position: relative; margin: -0.1em 0 0; font-weight: 400; font-style: normal; text-transform: none;
+        font-family: 'Yellowtail', 'Brush Script MT', 'Segoe Script', cursive;
+        font-size: clamp(34px, 11vw, 66px); line-height: 1.15; letter-spacing: 0.01em; white-space: nowrap;
+        color: #ffd2ef; transform: rotate(-5deg);
+        --ink: #1d0838;
+        text-shadow:
+          0.035em 0 0 var(--ink), -0.035em 0 0 var(--ink), 0 0.035em 0 var(--ink), 0 -0.035em 0 var(--ink),
+          0.025em 0.025em 0 var(--ink), -0.025em 0.025em 0 var(--ink), 0.025em -0.025em 0 var(--ink), -0.025em -0.025em 0 var(--ink),
+          0.06em 0.07em 0 var(--ink), 0 0 0.25em rgba(255, 43, 214, 0.55);
+      }
+      #title .rule { position: relative; height: 1px; margin: 22px auto 20px; width: 78%; background: linear-gradient(90deg, transparent, #01cdfe, #ff71ce, transparent); }
+      #title .buttons { position: relative; display: flex; gap: 12px; justify-content: center; }
+      #title button {
+        pointer-events: auto; flex: 1; max-width: 200px; padding: 14px 6px; cursor: pointer;
+        font: inherit; font-size: 14px; font-weight: 700; letter-spacing: 0.34em; text-indent: 0.34em; text-transform: uppercase;
+        color: #fff; background: rgba(255, 113, 206, 0.16); border: 1px solid #ff71ce; border-radius: 2px;
+        box-shadow: 0 0 14px rgba(255, 113, 206, 0.45), inset 0 0 12px rgba(255, 113, 206, 0.25);
+        text-shadow: 0 0 8px #ff71ce;
+      }
+      #title button#learn {
+        background: rgba(1, 205, 254, 0.12); border-color: #01cdfe; text-shadow: 0 0 8px #01cdfe;
+        box-shadow: 0 0 14px rgba(1, 205, 254, 0.4), inset 0 0 12px rgba(1, 205, 254, 0.2);
+      }
+      #title button:active { transform: scale(0.97); filter: brightness(1.4); }
+      /* The best score ever reached in this browser, under the buttons. */
+      #title .best {
+        position: relative; margin: 18px 0 0; font-size: 11px; letter-spacing: 0.3em; text-indent: 0.3em; text-transform: uppercase;
+        color: #cfeaff; text-shadow: 0 0 8px #000, 0 0 3px #000;
+      }
+      #title .best b { margin-left: 0.5em; font-size: 15px; font-weight: 400; letter-spacing: 0.08em; color: #fff; text-shadow: 0 0 10px #01cdfe; }
+      #hud:not(.titled) #title button { pointer-events: none; }
+
+      /* --- The loading screen: ζ(½ + it) drawing itself through the zeros (the script at the top of the body) --- */
+      #loader {
+        position: fixed; inset: 0; z-index: 10; background: #07040d; color: #cfeaff; pointer-events: auto;
+        transition: opacity 0.7s ease-in-out;
+      }
+      #loader.gone { opacity: 0; pointer-events: none; }
+      #loader.quick { transition-duration: 0.3s; }
+      #loader canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+      /* The handover: the title card waits below the screen while loading, then slides up over the
+         curve (the HUD above the loading screen for that moment) before the background fades. */
+      #title .card { transition: transform 0.9s cubic-bezier(0.2, 0.8, 0.2, 1); }
+      html.nf-loading #title .card { transform: translateY(calc(50vh + 100%)); transition: none; }
+      html.nf-card #hud { z-index: 11; }
+    </style>
+  </head>
+  <body>
+    <!-- The loading screen: the critical line mapped through zeta, ζ(½ + it), turned a quarter turn
+         anticlockwise, drawing itself at a steady pace from the origin (t = −14.134725…, the first zero's
+         mirror image), through ζ(½) ≈ −1.46 and the origin again at each zero. Once the game is ready it
+         stops at the next zero (on a fast load, the first, t = 14.134725…), pulses, the title card slides
+         up from the bottom and the background fades into the game.
+         Inline and tiny, so it is the first thing painted; it draws in a worker where it can. The game
+         says when it is ready through window.nfLoad (src/loading.ts). -->
+    <div id="loader" role="progressbar" aria-label="Loading"><canvas></canvas></div>
+    <script>
+      (function () {
+        /* zeta */
+        // ζ(½ + it) by Euler–Maclaurin: N = t/2 + 10 terms and 6 Bernoulli corrections, accurate to
+        // about 1e-8 however far up the line it goes. Checked in test/loader.test.ts against the game's
+        // zeta (src/render/zeta.ts) up to t = 120 and against known zeros beyond.
+        function zetaHalf(t) {
+          var B = [1 / 12, -1 / 720, 1 / 30240, -1 / 1209600, 1 / 47900160, -691 / 1307674368000];
+          var N = Math.ceil(t / 2) + 10, re = 0, im = 0, i, m, a;
+          for (i = 1; i < N; i++) { m = 1 / Math.sqrt(i); a = -t * Math.log(i); re += m * Math.cos(a); im += m * Math.sin(a); }
+          m = 1 / Math.sqrt(N); a = -t * Math.log(N);
+          var pr = m * Math.cos(a), pi = m * Math.sin(a); // N^-s
+          var dr = -0.5, dd = dr * dr + t * t; // N^(1-s)/(s-1) + N^-s/2
+          re += (N * pr * dr + N * pi * t) / dd + pr / 2;
+          im += (N * pi * dr - N * pr * t) / dd + pi / 2;
+          var cr = pr / N, ci = pi / N, qr = 0.5, qi = t, xr, xi, a1, a2, mr, mi;
+          for (i = 0; i < B.length; i++) {
+            xr = qr * cr - qi * ci; xi = qr * ci + qi * cr;
+            re += B[i] * xr; im += B[i] * xi;
+            a1 = 0.5 + 2 * i + 1; a2 = a1 + 1; mr = a1 * a2 - t * t; mi = t * (a1 + a2);
+            xr = qr * mr - qi * mi; qi = qr * mi + qi * mr; qr = xr;
+            cr /= N * N; ci /= N * N;
+          }
+          return [re, im];
+        }
+        // Hardy's Z(t) = e^(iθ(t)) ζ(½ + it), which is real and changes sign at each zero on the line.
+        function hardyZ(t, z) {
+          var th = (t / 2) * Math.log(t / (2 * Math.PI)) - t / 2 - Math.PI / 8 + 1 / (48 * t) + 7 / (5760 * t * t * t);
+          z = z || zetaHalf(t);
+          return Math.cos(th) * z[0] - Math.sin(th) * z[1];
+        }
+        /* /zeta */
+        // The drawing and the pacing. Runs in a worker on an OffscreenCanvas where it can, so the curve
+        // keeps moving while the game's start-up holds the page; otherwise here. Talks by messages:
+        // in, {size}, {ready, quick}, {stop}; out, {arrived} at the zero where it hands over.
+        function core(cv, send) {
+          var g = cv.getContext('2d');
+          var raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : function (f) { return setTimeout(function () { f(performance.now()); }, 16); };
+          var DT = 0.02; // the curve is sampled every 0.02 in t
+          // The samples so far: t, the point ζ(½ + it), and the length of the curve up to it. A zero
+          // found between two samples (Z changes sign) is pinned down and put in as a sample of its own.
+          // It starts at the origin, at the first zero's mirror image below the real axis
+          // (ζ(½ − it) is the conjugate of ζ(½ + it)), so it starts and ends at a zero.
+          var T1 = 14.134725141734694, ts = [-T1], xs = [0], ys = [0], len = [0], zeros = [];
+          function zetaAt(t) { if (t >= 0) return zetaHalf(t); var z = zetaHalf(-t); return [z[0], -z[1]]; }
+          function extend() {
+            var k = ts.length - 1, t = ts[k] + DT, z = zetaAt(t);
+            if (t > 10) {
+              var a = ts[k], b = t, za = hardyZ(a), zb = hardyZ(b, z);
+              if (za * zb < 0) {
+                for (var j = 0; j < 40; j++) { var c = (a + b) / 2, zc = hardyZ(c); if (zc * za <= 0) b = c; else { a = c; za = zc; } }
+                push((a + b) / 2, [0, 0]); // ζ is zero there (to within 1e-9)
+                zeros.push(ts.length - 1);
+              }
+            }
+            push(t, z);
+          }
+          // Stored turned a quarter turn anticlockwise, the real axis upright: (re, im) → (−im, re).
+          function push(t, z) {
+            var k = xs.length - 1, x = -z[1], y = z[0];
+            ts.push(t); xs.push(x); ys.push(y);
+            len.push(len[k] + Math.hypot(x - xs[k], y - ys[k]));
+          }
+          while (!zeros.length) extend();
+          // A steady pace along the curve: the first zero above the axis is reached in 3.2 s.
+          var L1 = len[zeros[0]] / 2, SPEED = len[zeros[0]] / 3.2;
+          // Ink and vermilion, the first game's palette: its prime scale, cool to warm, from the oldest
+          // stretch of the curve to its head.
+          var INK = ['#2c3aa8', '#6640b3', '#9345b6', '#b0439d', '#c94285', '#dd426d', '#e4555d', '#ea654d', '#f07537', '#f6923d', '#f7b358', '#f6d474'];
+          var t0 = performance.now(), last = t0, s = 0, hi = 0, ready = false, quick = false, arrivedAt = 0, arrivedK = -1, stopped = false;
+          var W = 1, H = 1, dpr = 1, sc = 1, ox = 0, oy = 0;
+          // The part of the plane in view: at least this, widened smoothly to take in the curve so far
+          // and the next three seconds of it, always centred across the screen on the origin.
+          var BASE = [-1.1, 1.1, -1.7, 1.8], box = BASE.slice(), seen = BASE.slice(), seenUpto = 0, boxV = [0, 0, 0, 0], ZOOM = 1.2;
+          function fit() {
+            var m = Math.max(16, Math.min(W, H) * 0.08);
+            sc = Math.min((W - 2 * m) / (box[1] - box[0]), (H - 2 * m) / (box[3] - box[2]));
+            ox = W / 2 - ((box[0] + box[1]) / 2) * sc; oy = H / 2 + ((box[2] + box[3]) / 2) * sc;
+          }
+          function X(x) { return ox + x * sc; }
+          function Y(y) { return oy - y * sc; }
+          function mix(a, b, f) {
+            var p = parseInt(a.slice(1), 16), q = parseInt(b.slice(1), 16), o = '#';
+            for (var i = 16; i >= 0; i -= 8) o += (256 | Math.round(((p >> i) & 255) * (1 - f) + ((q >> i) & 255) * f)).toString(16).slice(1);
+            return o;
+          }
+          function hue(f) { var x = Math.max(0, Math.min(0.9999, f)) * (INK.length - 1), i = Math.floor(x); return mix(INK[i], INK[i + 1], x - i); }
+          function dot(x, y, r, color, a) { g.globalAlpha = a; g.fillStyle = color; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.globalAlpha = 1; }
+          function vignette() {
+            // the edges fade into the night
+            var r = g.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.75);
+            r.addColorStop(0, 'rgba(7,4,13,0)'); r.addColorStop(1, 'rgba(7,4,13,0.92)');
+            g.fillStyle = r; g.fillRect(0, 0, W, H);
+          }
+          // The curve up to sample k and the head: its newest stretch warm and bright, older loops
+          // cooling and dimming (over one first-zero's length of curve), so later loops stay calm.
+          function curve(k, head, glow) {
+            var CH = 24, pass, a, e, j, f;
+            g.lineJoin = 'round';
+            for (pass = 0; pass < 3; pass++) {
+              g.lineCap = pass < 2 ? 'butt' : 'round'; // the translucent glow must not double up where pieces meet
+              g.lineWidth = [9, 4, 1.6][pass] * (1 + glow * [0.6, 0.3, 0.2][pass]);
+              for (a = 0; a < k || (a === 0 && k === 0); a += CH) {
+                e = Math.min(k, a + CH);
+                f = 1 - (s - len[a]) / (L1 * 1.6);
+                g.globalAlpha = Math.min(1, [0.07, 0.18, 1][pass] * (pass < 2 ? 1 + glow : 1)) * (0.45 + 0.55 * Math.max(0, f));
+                g.strokeStyle = pass === 2 ? mix(hue(f), '#ffffff', 0.25) : hue(f);
+                g.beginPath(); g.moveTo(X(xs[a]), Y(ys[a]));
+                for (j = a + 1; j <= e; j++) g.lineTo(X(xs[j]), Y(ys[j]));
+                if (e === k) g.lineTo(X(head[0]), Y(head[1]));
+                g.stroke();
+              }
+            }
+            g.globalAlpha = 1;
+          }
+          function draw(now) {
+            if (stopped) return;
+            var dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
+            last = Math.max(last, now);
+            if (!arrivedAt) {
+              s += dt * SPEED * (quick ? 6 : 1);
+              while (len[len.length - 1] < s + SPEED * 3.2) extend();
+              // Once the game is ready, stop at the next zero along.
+              if (ready) {
+                for (var z = 0; z < zeros.length; z++) {
+                  if (len[zeros[z]] >= s - SPEED * dt * (quick ? 6 : 1) - 1e-9) {
+                    if (s >= len[zeros[z]]) { s = len[zeros[z]]; arrivedK = zeros[z]; arrivedAt = now; send({ arrived: true }); }
+                    break;
+                  }
+                }
+              }
+            }
+            while (hi < len.length - 2 && len[hi + 1] <= s) hi++;
+            var span = len[hi + 1] - len[hi], f = span > 0 ? Math.min(1, (s - len[hi]) / span) : 0;
+            var head = arrivedAt ? [0, 0] : [xs[hi] + (xs[hi + 1] - xs[hi]) * f, ys[hi] + (ys[hi + 1] - ys[hi]) * f];
+            var k = arrivedAt ? arrivedK : hi;
+            // Widen the view, smoothly, to take in everything drawn and the next second of curve.
+            for (var q = seenUpto; q < len.length && len[q] <= s + SPEED * 3; q++, seenUpto++) {
+              if (xs[q] < seen[0]) seen[0] = xs[q]; if (xs[q] > seen[1]) seen[1] = xs[q];
+              if (ys[q] < seen[2]) seen[2] = ys[q]; if (ys[q] > seen[3]) seen[3] = ys[q];
+            }
+            // The origin stays in the middle across the screen: the view widens equally both ways.
+            var half = Math.max(-seen[0], seen[1]), want = [-half, half, seen[2], seen[3]];
+            // A slow, smooth zoom: each edge of the view follows like a critically damped spring
+            // (it eases in and out, never overshoots), looking three seconds of curve ahead.
+            for (q = 0; q < 4; q++) {
+              var to = want[q] + (q % 2 ? 0.15 : -0.15) * (want[q] !== BASE[q]);
+              boxV[q] += ((to - box[q]) * ZOOM * ZOOM - 2 * ZOOM * boxV[q]) * dt;
+              box[q] += boxV[q] * dt;
+            }
+            fit();
+            var since = arrivedAt ? (now - arrivedAt) / 1000 : 0, glow = arrivedAt ? Math.max(0, 1 - since / 0.9) : 0;
+            g.setTransform(dpr, 0, 0, dpr, 0, 0);
+            g.fillStyle = '#07040d'; g.fillRect(0, 0, W, H);
+            vignette();
+            curve(k, head, glow);
+            // the origin, where the zeros are
+            g.strokeStyle = 'rgba(255,255,255,' + (0.7 + 0.3 * glow) + ')'; g.lineWidth = 1.2;
+            g.beginPath(); g.arc(X(0), Y(0), 5, 0, 7); g.stroke();
+            if (arrivedAt) {
+              // the pulse: two rings spreading from the origin, and a glow there
+              for (var r = 0; r < 2; r++) {
+                var p = Math.max(0, since - r * 0.18) / 1.1;
+                if (p > 0 && p < 1) {
+                  g.strokeStyle = r ? '#f6d474' : '#ffffff'; g.globalAlpha = (1 - p) * (1 - p); g.lineWidth = 2 * (1 - p) + 0.5;
+                  g.beginPath(); g.arc(X(0), Y(0), 6 + p * Math.min(W, H) * 0.18, 0, 7); g.stroke(); g.globalAlpha = 1;
+                }
+              }
+              dot(X(0), Y(0), 12 + 10 * glow, '#f6d474', 0.25 * glow);
+            }
+            var hc = arrivedAt ? '#ffffff' : INK[INK.length - 1];
+            dot(X(head[0]), Y(head[1]), 9, hc, 0.18);
+            dot(X(head[0]), Y(head[1]), 3, mix(hc, '#ffffff', 0.5), 1);
+            if (arrivedAt && since > 3) stopped = true;
+            else raf(draw);
+          }
+          raf(draw);
+          return function (m) {
+            if (m.size) {
+              W = m.size[0]; H = m.size[1]; dpr = m.size[2];
+              cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+            }
+            if (m.ready) { ready = true; quick = m.quick; }
+            if (m.stop) stopped = true;
+            if (m.probe) send({ probe: { t: ts[hi], zeros: zeros.map(function (i) { return ts[i]; }), arrivedT: arrivedK >= 0 ? ts[arrivedK] : null, box: box, head: [xs[hi], ys[hi]] } });
+          };
+        }
+
+        var root = document.getElementById('loader'), cv = root.querySelector('canvas');
+        // Scripts that drive the game on their own clock (scripts/bench.cjs) skip the loading screen entirely.
+        if (window.__noLoader) { root.style.display = 'none'; return; }
+        var html = document.documentElement, done = false, gone = false, quick = false, post;
+        html.classList.add('nf-loading'); // holds the title card below the screen (the CSS above)
+        // The handover: the title card slides up from the bottom over the curve (cardFirst), then the
+        // background fades into the game. A debug address that skips the title only fades, quickly.
+        function leave(after, cardFirst) {
+          if (done) return;
+          done = true;
+          setTimeout(function () {
+            html.classList.remove('nf-loading');
+            if (cardFirst) html.classList.add('nf-card');
+            // the game draws again from here, behind the screen, so it is live when the background fades
+            setTimeout(function () { gone = true; }, cardFirst ? 600 : 0);
+            setTimeout(function () {
+              root.classList.toggle('quick', quick);
+              root.classList.add('gone');
+              setTimeout(function () {
+                root.style.display = 'none'; html.classList.remove('nf-card');
+                if (post) post({ stop: true });
+              }, quick ? 350 : 750);
+            }, cardFirst ? 900 : 0);
+          }, after);
+        }
+        function hear(m) {
+          if (m.arrived) leave(quick ? 120 : 500, !quick);
+          if (m.probe) window.nfLoadProbe = m.probe; // for scripts/loader-frames.cjs
+        }
+        try {
+          if (!window.Worker || !cv.transferControlToOffscreen || typeof OffscreenCanvas === 'undefined' || !OffscreenCanvas.prototype.getContext) throw 0;
+          var src = zetaHalf + ';' + hardyZ + ';' + core +
+            ';var h;onmessage=function(e){if(e.data.canvas)h=core(e.data.canvas,function(m){postMessage(m)});h(e.data)}';
+          var worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+          var off = cv.transferControlToOffscreen();
+          worker.postMessage({ canvas: off }, [off]);
+          worker.onmessage = function (e) { hear(e.data); };
+          post = function (m) { worker.postMessage(m); };
+        } catch (err) {
+          // No worker canvas here (or it failed): draw on the page itself.
+          if (!cv.getContext || !cv.getContext('2d')) { root.style.display = 'none'; return; }
+          post = core(cv, hear);
+        }
+        function layout() { post({ size: [window.innerWidth, window.innerHeight, Math.min(window.devicePixelRatio || 1, 2)] }); }
+        layout();
+        window.addEventListener('resize', layout);
+        window.nfLoad = {
+          /** The game is ready: hand over at the next zero. q: straight into play (a debug address). */
+          ready: function (q) { quick = !!q; post({ ready: true, quick: quick }); },
+          showing: function () { return !gone; },
+          probe: function () { post({ probe: true }); },
+        };
+        // If the game fails to start, step aside so its problem report can be read.
+        window.addEventListener('error', function () { leave(0, false); });
+      })();
+    </script>
+    <canvas id="game"></canvas>
+    <div id="letterbox" style="display: none"><i></i><i></i></div>
+    <div id="hud" class="titled">
+      <div id="flash"></div>
+      <div id="score" class="readout">Score<b><span class="now"><span class="n">2</span><span class="pfx" aria-hidden="true"><span class="glow">2</span><span class="neon">2</span></span></span></b></div>
+      <div id="dial" aria-hidden="true"><canvas width="1" height="1"></canvas></div>
+      <button id="mute" type="button" aria-label="Sound on or off">&#9835;</button>
+      <button id="pause" type="button" aria-label="Pause or resume"></button>
+      <div id="paused" role="dialog" aria-label="Paused">
+        <div class="card"><h1 class="word">PAUSED</h1><p></p></div>
+        <div class="logo"><h1><span>Night</span><span>Factor</span></h1><h2>Riemann&rsquo;s Revenge</h2></div>
+        <canvas id="posed"></canvas>
+        <div class="stage"></div>
+        <div class="peak"><span class="label">Score</span><b class="eq"></b></div>
+        <p class="hint"></p>
+        <button class="copydebug" type="button" aria-label="Copy the debug text">debug</button>
+      </div>
+      <div id="banner"><h1></h1><p></p></div>
+      <pre id="problem"></pre>
+      <div id="title">
+        <div class="card">
+          <div class="sun"></div>
+          <p class="kana">ナイトファクター</p>
+          <h1><span>Night</span><span>Factor</span></h1>
+          <h2>Riemann&rsquo;s Revenge</h2>
+          <div class="rule"></div>
+          <div class="buttons">
+            <button id="play" type="button">Play</button>
+            <button id="learn" type="button">Tutorial</button>
+          </div>
+          <p class="best" hidden>Best <b></b></p>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

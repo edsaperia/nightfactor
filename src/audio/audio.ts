@@ -1,0 +1,291 @@
+/**
+ * Sound for the game. Listens to the same events as the drawing does.
+ * Browsers only allow sound after a tap or key press, so nothing exists until
+ * `unlock()` is called from one.
+ */
+import { APPROACH_TIME } from '../approach';
+import { speedFeel, type SimEvent, type SimState } from '../sim/sim';
+import { tuning, type Tuning } from '../sim/tuning';
+import { bomps } from '../render/obstacleCatalogue';
+import { isLoneJump } from '../render/jumpMotion';
+import { look } from '../render/view';
+import { Music } from './music';
+import { type MusicSettings } from './tempo';
+
+/** How the soundtrack follows the speed (from the address: ?music=synth, ?music=fixed, &musicset=). */
+export interface MusicOptions {
+  /** the tempo rises with the speed (default on); off is the old fixed 108 */
+  tempoFollowsSpeed: boolean;
+  /** the drum & bass gear comes in above the switch point (on: Ed, 2026-12-06) */
+  dnb: boolean;
+  settings?: MusicSettings;
+}
+import { preparedTakes, Sfx } from './sfx';
+
+export class GameAudio {
+  private ctx: AudioContext | null = null;
+  private master: GainNode | null = null;
+  private music: Music | null = null;
+  private sfx: Sfx | null = null;
+  muted = false;
+  /** While the game is paused the whole sound engine is suspended, music clock and all. */
+  private paused = false;
+  musicOptions: MusicOptions = { tempoFollowsSpeed: true, dnb: true };
+
+  constructor() {
+    try {
+      this.muted = localStorage.getItem('battlebike.muted') === '1';
+    } catch {
+      /* no storage: start unmuted */
+    }
+  }
+
+  private silence: HTMLAudioElement | null = null;
+
+  /**
+   * iPhones mute web-page sound while the ring/silent switch is on silent,
+   * unless the page is also playing ordinary media. So: ask for the "playback"
+   * audio session where the browser offers it, and loop a silent clip.
+   */
+  private beatSilentSwitch(): void {
+    try {
+      const session = (navigator as unknown as { audioSession?: { type: string } }).audioSession;
+      if (session) session.type = 'playback';
+    } catch {
+      /* not offered here */
+    }
+    if (this.silence) return;
+    try {
+      // A tenth of a second of silence as a WAV file.
+      const rate = 8000;
+      const samples = 800;
+      const bytes = new Uint8Array(44 + samples);
+      const view = new DataView(bytes.buffer);
+      const text = (at: number, s: string) => [...s].forEach((ch, i) => view.setUint8(at + i, ch.charCodeAt(0)));
+      text(0, 'RIFF');
+      view.setUint32(4, 36 + samples, true);
+      text(8, 'WAVEfmt ');
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);
+      view.setUint16(22, 1, true);
+      view.setUint32(24, rate, true);
+      view.setUint32(28, rate, true);
+      view.setUint16(32, 1, true);
+      view.setUint16(34, 8, true);
+      text(36, 'data');
+      view.setUint32(40, samples, true);
+      bytes.fill(128, 44);
+      let binary = '';
+      for (const b of bytes) binary += String.fromCharCode(b);
+      const el = new Audio(`data:audio/wav;base64,${btoa(binary)}`);
+      el.loop = true;
+      el.setAttribute('playsinline', '');
+      this.silence = el;
+      void el.play().catch(() => {
+        this.silence = null; // refused: try again on the next tap
+      });
+    } catch {
+      /* no audio element: carry on with Web Audio alone */
+    }
+  }
+
+  /** True once sound is actually running. */
+  get running(): boolean {
+    return this.ctx?.state === 'running';
+  }
+
+  /**
+   * Call from a finished tap, a click or a key press: browsers only start
+   * sound from those. Safe to call every time.
+   */
+  unlock(): void {
+    this.beatSilentSwitch();
+    try {
+      if (!this.ctx) {
+        const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        if (!Ctor) return;
+        this.ctx = new Ctor();
+        this.master = this.ctx.createGain();
+        this.master.gain.value = this.muted ? 0 : 1;
+        this.master.connect(this.ctx.destination);
+        this.music = new Music(this.ctx, this.master);
+        this.music.tempoFollowsSpeed = this.musicOptions.tempoFollowsSpeed;
+        this.music.dnbEnabled = this.musicOptions.dnb;
+        if (this.musicOptions.settings) this.music.settings = this.musicOptions.settings;
+        this.sfx = new Sfx(this.ctx, this.master);
+        this.music.start();
+      }
+      if (this.paused) {
+        if (this.ctx.state === 'running') void this.ctx.suspend().catch(() => {});
+      } else if (this.ctx.state !== 'running') void this.ctx.resume().catch(() => {});
+    } catch {
+      /* sound refused: the game plays on in silence */
+    }
+  }
+
+  /**
+   * Pause or resume all sound. Suspending the context stops its clock, so the
+   * music's scheduler waits too and picks up on the same beat on resume.
+   */
+  setPaused(paused: boolean): void {
+    this.paused = paused;
+    if (!this.ctx) return;
+    if (paused) void this.ctx.suspend().catch(() => {});
+    else void this.ctx.resume().catch(() => {});
+  }
+
+  setMuted(muted: boolean): void {
+    this.muted = muted;
+    if (this.master && this.ctx) this.master.gain.setTargetAtTime(muted ? 0 : 1, this.ctx.currentTime, 0.03);
+    try {
+      localStorage.setItem('battlebike.muted', muted ? '1' : '0');
+    } catch {
+      /* ignore */
+    }
+  }
+
+  handle(events: readonly SimEvent[], state: SimState): void {
+    const sfx = this.sfx;
+    // The new 2 rides in: the music opens back up under its leap (muted or not, so it is never left muffled).
+    if (events.some((e) => e.type === 'respawn')) this.music?.setMuffled(false);
+    if (!sfx || this.muted) return;
+    for (const e of events) {
+      if (e.type === 'smash') {
+        // A traffic cone goes "bomp" (Ed): soft and hollow, not the crunch of everything else.
+        if (tuning.sizeClasses && bomps(e.obstacle)) sfx.bomp();
+        else sfx.smash(e.obstacle.size);
+      }
+      else if (e.type === 'wallCleared') sfx.wallDown(e.rest.length);
+      else if (e.type === 'crash') {
+        sfx.wipeout();
+        this.revving = false;
+        this.music?.setMuffled(true);
+      } else if (e.type === 'respawn') sfx.jump(); else if (e.type === 'hit') sfx.hit(e.lostBike);
+      else if (e.type === 'transform') sfx.transform(e.to > e.from, state.score);
+      else if (e.type === 'blocked' || e.type === 'edgeBump') sfx.blocked();
+      else if (e.type === 'laneChange') sfx.lane();
+      else if (e.type === 'nearMiss') sfx.nearMiss();
+      else if (e.type === 'jump') {
+        sfx.jump();
+        // A lone rider's trick (src/render/jumpMotion.ts): a rush of air as they go over.
+        if (isLoneJump(e.bikes) && look.jumpTricks > 0) sfx.whoosh(Math.min(1.2, tuning.rampAirTime * 0.75));
+      }
+      // Every touchdown off a ramp thumps (only one lane jumps a ramp), harder for the bigger jump.
+      else if (e.type === 'land') sfx.land(look.jumpHeight);
+      else if (e.type === 'landed') sfx.land();
+    }
+  }
+
+  /**
+   * Hyperspace's music (Ed chose the sequencer, 2026-12-07): in over two bars at the same tempo while
+   * `on`, out again when it goes false. Called each frame from main.ts: on from the moment the city starts to sink
+   * ahead of hyperspace, off on riding back into the city or at a wipeout (Hyperspace.musicOn in src/render/hyperspace.ts).
+   */
+  setHyperspace(on: boolean): void {
+    this.music?.setHyperspace(on);
+  }
+
+  /** Thunder after a lightning flash in the sky (src/render/sky.ts), as loud as `level` (0 to 1). */
+  thunder(level: number): void {
+    if (this.sfx && !this.muted) this.sfx.thunder(level);
+  }
+
+  /** The bikes leap an open drawbridge's gap (the view calls it): a jump's sound and a rush of air going off, a big thump landing. */
+  bridgeLeap(phase: 'off' | 'land'): void {
+    if (!this.sfx || this.muted) return;
+    if (phase === 'off') {
+      this.sfx.jump();
+      this.sfx.whoosh(0.9);
+    } else this.sfx.land(1);
+  }
+
+  /** A fresh run from the debug panel (players only ever ride one long run). */
+  restart(): void {
+    this.music?.setMuffled(false);
+  }
+
+  /** the new 2's engine is already winding up (from its approach to its landing) */
+  private revving = false;
+
+  update(state: SimState, t: Tuning): void {
+    // After a wipeout: you hear the new 2 coming, its engine winding up as it rides in, peaking as it
+    // takes off over the wreck, settling as it lands.
+    if (state.alive) this.revving = false;
+    else if (!this.revving && state.respawnIn <= APPROACH_TIME) {
+      this.revving = true;
+      if (this.sfx && !this.muted) this.sfx.respawnRev(state.respawnIn, t.leapTime);
+    }
+    // Full energy at 65 m/s (the number 1,000), and no more beyond: the music is already at its busiest.
+    this.music?.setEnergy(Math.min(1, speedFeel(state.speed, t)));
+    // The tempo follows the speed, and the gear changes up at the switch point.
+    this.music?.setSpeed(state.speed);
+  }
+
+  /**
+   * The context's clock as heard now: its time less the delay to the speakers (so a picture timed by it
+   * meets the sound), or -1 while sound is not running.
+   */
+  heardTime(): number {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return -1;
+    return Math.max(0, ctx.currentTime - (ctx.baseLatency || 0) - (ctx.outputLatency || 0));
+  }
+
+  /** Where in its beat the music heard now is (0 on the beat, to 1), or -1 with no music running. */
+  beatPhase(): number {
+    const t = this.heardTime();
+    return t < 0 || !this.music ? -1 : this.music.beatAt(t);
+  }
+
+  /** The beats laid lately and the clock as heard now, for checks (?peakfx=log). */
+  beatLog(): { heard: number; beats: number[] } | null {
+    return this.music ? { heard: this.heardTime(), beats: this.music.recentBeats() } : null;
+  }
+
+  /** The soundtrack's tempo, gear and main-thread cost, for the debug readout and checks. */
+  musicStatus(): { bpm: number; gear: string; msPerSec: number; sourcesPerSec: number; sfxTakes: number } | null {
+    if (!this.music || !this.ctx) return null;
+    return { bpm: this.music.bpm, gear: this.music.gear, ...this.music.readCost(performance.now() / 1000), sfxTakes: preparedTakes() };
+  }
+}
+
+/**
+ * Render the first `seconds` of the soundtrack without playing it and report
+ * how loud it is, second by second. Used by automated checks.
+ */
+export async function measureMusic(seconds: number): Promise<{ peak: number; rms: number[] }> {
+  const rate = 44100;
+  const ctx = new OfflineAudioContext(2, Math.floor(rate * seconds), rate);
+  const music = new Music(ctx, ctx.destination);
+  music.tempoFollowsSpeed = false;
+  music.setEnergy(0.6);
+  music.scheduleUntil(seconds);
+  const buffer = await ctx.startRendering();
+  const data = buffer.getChannelData(0);
+  let peak = 0;
+  const rms: number[] = [];
+  for (let s = 0; s < seconds; s++) {
+    let sum = 0;
+    for (let i = s * rate; i < (s + 1) * rate && i < data.length; i++) {
+      peak = Math.max(peak, Math.abs(data[i]));
+      sum += data[i] * data[i];
+    }
+    rms.push(Math.round(Math.sqrt(sum / rate) * 1000) / 1000);
+  }
+  return { peak: Math.round(peak * 1000) / 1000, rms };
+}
+
+/**
+ * Render a sound effect without playing it, for automated checks: the new 2's long rev after a wipeout
+ * (`respawn`, its approach and leap at the game's own lengths), or the score-up rev (`up`), to compare.
+ */
+export async function renderEffect(which: 'respawn' | 'up', leapTime = 0.9): Promise<{ rate: number; samples: Float32Array }> {
+  const rate = 44100;
+  const seconds = which === 'respawn' ? APPROACH_TIME + leapTime + 0.8 : 0.8;
+  const ctx = new OfflineAudioContext(1, Math.floor(rate * seconds), rate);
+  const sfx = new Sfx(ctx, ctx.destination);
+  if (which === 'respawn') sfx.respawnRev(APPROACH_TIME, leapTime);
+  else sfx.transform(true, 2);
+  const buffer = await ctx.startRendering();
+  return { rate, samples: buffer.getChannelData(0) };
+}

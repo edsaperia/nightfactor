@@ -1,0 +1,311 @@
+/**
+ * Every gameplay number lives here, so mechanics can be tuned (and exposed in
+ * the debug panel) without touching the rules.
+ */
+export const tuning = {
+  /** lanes on the road at the start of a run; any number works */
+  laneCount: 6,
+  /**
+   * The road forks now and then. You take one branch, and it merges with
+   * another road. After a merge the road has between this many lanes:
+   */
+  minLanes: 4,
+  maxLanes: 9,
+  /** switch forks off altogether (the road keeps its starting width) */
+  forks: true,
+  /** metres to the first fork, and from each merge to the next fork: at least, and at most */
+  firstForkDist: 700,
+  forkMinGap: 700,
+  forkMaxGap: 1400,
+  /** metres from a fork to where its branch merges with another road */
+  connectorMin: 360,
+  connectorMax: 540,
+  /**
+   * metres: 3.0 since Ed widened the lanes for the drawing's sake (2026-12-06; 2.4 before; the
+   * `?lanew` switch to compare was removed once he had). The rules compare everything across the road in
+   * lanes (hit-boxes scale with the lane, see HIT_LANE in sim.ts), so play is the same at any width.
+   */
+  laneWidth: 3.0,
+
+  startScore: 2,
+  /** seconds you must wait between score changes */
+  transformTime: 0.5,
+  /**
+   * How an obstacle's prime is picked from the primes up to your score (Ed, 2026-12-07, question 468):
+   * 'log' picks a value evenly on a log scale between 2 and the score (v = 2 (n / 2)^u, u even in 0 to 1)
+   * and takes the largest prime no bigger than it, so each size band (small things, cars, big machines,
+   * spires) gets about the same share at any score; 'index' picks evenly by place among the primes, as
+   * before, where the spires crowd out everything else past a few thousand.
+   */
+  levelScale: 'log' as 'log' | 'index',
+  /**
+   * The bias on that pick: u (or, for 'index', the share along the primes) is a random number to the power
+   * 1 / levelBias. 1 = evenly. Higher values favour primes close to your score.
+   */
+  levelBias: 1,
+  /** share of obstacles whose prime is above your score, and how many primes above it they can be */
+  overLevelChance: 0.12,
+  overLevelReach: 3,
+
+  /**
+   * Speed follows the number you are on, on a log scale, with no cap (Ed, 2026-12-06; it used to
+   * build with time, 28 to 65 m/s over about a minute): the bikes aim for
+   * startSpeed + k ln(n / 2), where k makes the number fullSpeedAt ride at fullSpeed. So 2 rides at
+   * 28 m/s, 30 at about 44, 360 at 59, 1,000 at 65, a million at 106 and 10^12 at about 190.
+   * fullSpeed is also where the drawing's speed effects (camera, streaks, music) reach full.
+   */
+  startSpeed: 28,
+  fullSpeed: 65,
+  fullSpeedAt: 1000,
+  /**
+   * The bikes ease towards that speed, like a throttle: seconds to close about two thirds of the gap
+   * when speeding up (a swipe up, a jump ramp's kick), and more quickly when slowing down (a hit is
+   * a jolt; slowing never shortens the time to react).
+   */
+  speedRiseTime: 0.5,
+  speedFallTime: 0.3,
+
+  /** seconds to cross one lane (was 0.11 before the slower pace) */
+  laneChangeTime: 0.18,
+
+  /** distance to the first row of obstacles, metres */
+  firstRowDist: 160,
+  /** rows are spaced by this much riding time, but never closer than minRowGap */
+  rowGapSeconds: 1.8,
+  minRowGap: 44,
+  /** obstacles are created this far ahead and removed this far behind */
+  spawnAhead: 320,
+  despawnBehind: 14,
+
+  /** rows are staggered: each obstacle sits up to this far before or behind its row, metres */
+  rowJitter: 5,
+
+  /** share of obstacles that are enemy riders, once a few rows have gone by */
+  riderChance: 0.25,
+  ridersFromRow: 3,
+  /** seconds a rider indicates before changing lane, and how long the move takes */
+  riderSignalTime: 0.7,
+  riderLaneChangeTime: 0.4,
+  /**
+   * Riders' speeds, m/s, as [slowest, fastest]: when they appear, when one speeds up, and when one
+   * drops back. Scaled with the bikes' speed for the slower pace (they were 7-15, 15-23 and 2-8 at
+   * 38 to 95 m/s), so you catch them up at the same rate relative to your own speed.
+   */
+  riderSpeed: [5, 11] as [number, number],
+  riderFastSpeed: [11, 16] as [number, number],
+  riderSlowSpeed: [1.5, 6] as [number, number],
+  /** a rider never rides faster than this many m/s below you; after a wipeout they ride on at riderAfterCrash */
+  riderBelow: 4.5,
+  riderAfterCrash: 21,
+  /** riders only make decisions within this distance ahead of you, metres */
+  riderActiveRange: 220,
+
+  /** a bike's own collision box: half length, metres, and half width, metres on a 2.4 m lane (it scales with the lane: HIT_LANE in sim.ts) */
+  bikeHalfLength: 0.85,
+  bikeHalfWidth: 0.3,
+  /** passing an obstacle closer than this (in lanes) counts as a near miss */
+  nearMissLanes: 1.2,
+
+  /**
+   * Jump ramps (Ed, 2026-12-05): a ramp stands in one lane, and the bikes in that lane jump and land
+   * one number higher. Switch them off altogether, or set how far apart they are, metres.
+   */
+  ramps: true,
+  rampFirstDist: 900,
+  rampMinGap: 1000,
+  rampMaxGap: 2000,
+  /**
+   * seconds a jumping bike is in the air, out of reach of anything in the road. 1.5 (Ed, 2026-12-06:
+   * "air time can be longer - prioritise the jump being cool"; it was 0.8): room for a big arc and a
+   * double flip.
+   */
+  rampAirTime: 1.5,
+  /** metres of the ramp's own lane kept clear of obstacles before and after it (after it, at least: see rampLandingClear) */
+  rampClear: 40,
+  /**
+   * After a ramp its lane is kept clear for the whole flight, not just rampClear (Ed, 2026-12-07): the
+   * air time plus this many seconds of riding, at the speed a jumper would fly (rampClearAfter). 0 with
+   * rampClear alone is the old fixed stretch.
+   */
+  rampLandingClear: 0.5,
+  /**
+   * No obstacles on a ramp's run-up (Ed, 2026-12-07): 1 keeps the ramp's lane clear for its whole run-up,
+   * the chevrons painted before it (2.5 s of riding at the speed when the ramp is stood, 100 to 200 m,
+   * src/sim/rampRunup.ts), and the rules fix the run-up's length so the paint matches; no smash wall stands
+   * on it or within rampClear of its far end (and never within wallRampClear of the ramp); the run-up never reaches back into a fork's no-ramp
+   * stretch. 0 is the old rampClear (40 m) alone, the drawing fixing the length as before: a seeded run is
+   * then exactly as before.
+   */
+  rampRunupClear: 1,
+  /** no ramp this many metres before a fork, nor from the fork to this far past its merge */
+  rampForkClear: 250,
+  rampMergeClear: 120,
+
+  /**
+   * Smash walls (Ed, 2026-12-06): now and then a row fills every lane with one small prime. Only a
+   * formation whose every bike is bigger than that prime breaks it cleanly. Switch them off
+   * altogether (a seeded run is then exactly as before walls), or set when they come, in rows:
+   * the first no earlier than wallFirstRow (plus up to wallFirstSpread more), then every
+   * wallGapMin to wallGapMax rows. Rows are 1.8 s apart: the first wall after 30 to 50 s, then
+   * one every 36 to 54 s.
+   */
+  smashWalls: true,
+  /**
+   * Obstacle variety (Ed, 2026-12-06). `sizeClasses`: each prime belongs to a size class that sets its
+   * hit-box (2 to 11 as before, cars from 17, vans 23 to 31, large 37 to 61, huge from 67; see
+   * src/sim/sizeClasses.ts). `twoLane`: two neighbouring blocked lanes of a row, of one class, become
+   * one piece `twoLaneChance` of the time (each column keeps its own prime); on the log scale of levels (the
+   * default) the chance follows the number instead, `twoLaneByNumber` (see `twoLaneChanceAt`). `mixedWalls`: about
+   * `mixedWallShare` of smash walls are big pieces round a gate of one or two lanes that carries the
+   * wall's prime, the big lanes carrying ordinary primes. All three off: a seeded run is exactly as before.
+   */
+  sizeClasses: true,
+  twoLane: true,
+  twoLaneChance: 0.35,
+  /**
+   * Two-lane pieces on the log scale (Ed, 2026-12-07, question 478: "raise their chance so two-lane pieces come
+   * about as often as before"). Same-class neighbours are rarer on the log scale than by place among the primes
+   * (which paired spire with spire), so the chance is raised to bring the rate per minute back to the old one:
+   * [number, chance] points, eased between on a log scale of the number, held beyond both ends. From about 1,000
+   * to 10,000 even every same-class pair joined falls short of the old rate (about 75%, 70% and 87% of it at 1,000,
+   * 3,000 and 10,000).
+   */
+  twoLaneByNumber: [[20, 0.35], [100, 0.6], [300, 0.55], [1000, 1], [30000, 1], [1e5, 0.9], [1e6, 0.7], [1e7, 0.7], [1e8, 0.58], [1e9, 0.5]] as [number, number][],
+  mixedWalls: true,
+  mixedWallShare: 0.25,
+  /**
+   * Mixed smash rows (Ed, 2026-12-08, question 483): a smash wall that is not a gate wall is, about
+   * `mixedRowShare` of the time, a **mixed row** instead: every lane its own small prime, 2, 3 and 5 all
+   * present (so a pack of 3s finds a 2, a 5 or bigger breaks anything, a power of two must reshape first).
+   * Fair as walls are: placed only where a formation within wallMaxSwipes swipes, in lanes it can reach in
+   * time, breaks every lane it meets; otherwise the wall stays a one-prime wall and the mixed row is owed.
+   * From the `mixedRowFrom`-th wall on (counting from 0: the first walls teach the one-prime wall).
+   * Always 2, 3 and 5, at any number (Ed, 2026-12-08, question 484: no 7s).
+   * Off: a seeded run is exactly as before.
+   */
+  mixedRows: true,
+  mixedRowShare: 0.5,
+  mixedRowFrom: 2,
+  /**
+   * The big machines (Ed, 2026-12-06 and 07; with sizeClasses). Heavy industry from 67 to 97: each thing of
+   * those primes is a machine `industryShare` of the time (decided by hash), otherwise the huge ladder's
+   * thing as before. War machines from 101 to 139 and titans from 149 to 199, where spires used to stand
+   * (spires from 200). A titan becomes a three-lane titan `threeLaneChance` of the time (Ed: 60%) when it can:
+   * on a road of at least `threeLaneMinRoad` lanes, its neighbours either side blocked or open, an open one
+   * taken only if its row still leaves `threeLaneOpen` lanes open on that road (Ed: two, one more than every
+   * row leaves; 0 = never take an open lane). Its outer lanes take the titan primes either side of its own.
+   * Off: a seeded run is exactly as before.
+   */
+  bigMachines: true,
+  industryShare: 0.8,
+  threeLaneChance: 0.6,
+  threeLaneMinRoad: 5,
+  threeLaneOpen: 2,
+  wallFirstRow: 15,
+  wallFirstSpread: 10,
+  wallGapMin: 20,
+  wallGapMax: 30,
+  /**
+   * The wall fairness rule, removed (Ed, 2026-12-08, a rules change he asked for: "The fairness rule only places
+   * walls that some move within three swipes can clear — let's remove this rule"). Off (the default), a smash wall
+   * is placed when it falls due, of the prime its schedule draws (2s, then 2s or 3s, then 2s, 3s or 5s), whatever
+   * the formation can clear, and a gate wall whenever one is owed. On, the old rule: a wall only if the formation
+   * breaks it or a score within wallMaxSwipes swipes does in time (wallReactTime to see it), a smaller prime tried
+   * if not, and a gate only if a formation that fits through it does; a seeded run is then exactly as before.
+   */
+  wallFairness: false,
+  /** with wallFairness, a wall is only placed if a score this many swipes away (or fewer) breaks it cleanly */
+  wallMaxSwipes: 3,
+  /** with wallFairness, seconds to see a wall and start swiping, on top of the swipes themselves */
+  wallReactTime: 2,
+  /** no wall this many metres before a fork, nor from the fork to this far past its merge */
+  wallForkClear: 200,
+  wallMergeClear: 150,
+  /** no wall this close to a jump ramp, before it or after it, metres */
+  wallRampClear: 120,
+
+  /**
+   * Open drawbridges (Ed, 2026-12-07): one river crossing in six is an open drawbridge whose bikes leap the
+   * gap over an invisible hump of road (drawing only; in the rules the road stays continuous). Nothing is
+   * placed on its bascule or within a margin of it (src/sim/crossings.ts, drawbridgeClear): no obstacle,
+   * wall, ramp (nor its run-up or landing) or machine. Off: no drawbridges, and a seeded run is exactly as before.
+   * `bridgeKind` (?bridge=) makes every crossing that kind ('' = chosen per crossing).
+   */
+  drawbridges: true,
+  bridgeKind: '' as string,
+
+  /**
+   * A wipeout no longer ends the game (Ed, 2026-12-06): one long run. After a wipeout the bikes' point
+   * of view scrubs speed like the sliding wreck does (crashDecel plus crashDrag times the speed, m/s per
+   * second, the wreck's own friction, so the camera stays with it at any speed); respawnDelay seconds
+   * of game time later (2 s, Ed 2026-12-06; the slow motion of the wipeout shot stretches that to about 3 s on screen)
+   * a new lone 2 rides in and leaps over the wreck, in the air (out of reach) for leapTime seconds.
+   * The road ahead is kept clear for respawnClear seconds of riding at the starting speed after the
+   * landing. The score (the peak) is kept.
+   */
+  /**
+   * Hyperspace (Ed, 2026-12-07; his name for it): past a billion the city goes out and the road becomes the critical
+   * strip. When the number reaches `hyperspaceEnter` the strip's start is placed `hyperspaceAhead` metres down the road
+   * (beyond anything that can be seen; anything placed before it stays as it is); when it falls below
+   * `hyperspaceLeave` its end is placed `hyperspaceEndSeconds` of riding on (never under `hyperspaceEndMin`), at least `hyperspaceMinLength` after the start. A wipeout ends it
+   * where the bikes crashed: the new 2 rides in the city. A new strip starts at least `hyperspaceCityGap` after the
+   * last one ended. In the strip: every obstacle is a pole (no number, unsmashable: riding into one is a hit),
+   * each row leaves open a run of lanes as wide as the formation, there are no smash walls and no enemy
+   * riders, and jump ramps and forks go on as ever. Off: a seeded run is exactly as before.
+   */
+  hyperspace: true,
+  hyperspaceEnter: 1e9,
+  hyperspaceLeave: 1e8,
+  hyperspaceAhead: 720,
+  hyperspaceMinLength: 600,
+  /**
+   * The end, once the number falls below hyperspaceLeave, is placed this many seconds of riding on at the new number's
+   * speed, never under hyperspaceEndMin metres (Ed, 2026-12-07, question 480: in time, not metres; it was placed
+   * hyperspaceAhead, 720 m, on, which at a fallen number's 35 m/s took twenty seconds to reach).
+   */
+  hyperspaceEndSeconds: 5,
+  hyperspaceEndMin: 200,
+  hyperspaceCityGap: 400,
+  /** in hyperspace a merge may widen the road to this many lanes (Ed, 2026-12-07: 13; the city stays at minLanes to maxLanes) */
+  hyperspaceMaxLanes: 13,
+  /**
+   * No forks or merges in hyperspace (Ed, 2026-12-08, question 485): lanes grow and leave at the edges instead, one at a
+   * time, every hyperspaceLaneMinGap to hyperspaceLaneMaxGap metres (about every 6 s at a billion, as often as forks and
+   * merges changed the width there before: two changes a fork), between hyperspaceMinLanes and hyperspaceMaxLanes.
+   * Off: forks and merges as before.
+   */
+  hyperspaceLanes: true,
+  hyperspaceLaneMinGap: 550,
+  hyperspaceLaneMaxGap: 1100,
+  hyperspaceMinLanes: 5,
+  /**
+   * Poles scattered, not in rows (Ed, 2026-12-07: "rather than in rows, they should be scattered more evenly"): each
+   * row's stretch of road is filled with its poles, each at its own distance, spread evenly, in the lanes outside an
+   * open corridor as wide as the formation; where the corridor moves from one stretch to the next, the lanes between
+   * the two are kept clear for long enough to slide across (a lane per laneChangeTime, after hyperspaceReact seconds
+   * to see it), at the speed the bikes will have there. Off: poles in rows, as first built.
+   */
+  hyperspaceScatter: true,
+  hyperspaceReact: 0.4,
+  /** poles in a scattered stretch, as a share of the poles a row would have had: 2.5 gives about the rows' 11 a kilometre at a billion, some being left out where the corridor moves */
+  hyperspacePoleDensity: 2.5,
+  /** lanes the open corridor may move from one scattered stretch to the next */
+  hyperspaceDrift: 2,
+  /**
+   * Fewer poles, and no empty gaps (Ed, 2026-12-08: "poles should be less dense but not have empty gaps"; a rules change
+   * he asked for): two thirds as many (hyperspaceEvenDensity in place of hyperspacePoleDensity), each kept to the middle
+   * half of its own equal share of the stretch rather than anywhere in it, and a pole that would stand in the slide
+   * between two corridors moved to a lane outside it rather than left out; so the poles come at an even beat, never in
+   * clumps with long empty stretches between. Off: as before (a seeded run exactly as it was).
+   */
+  hyperspaceEvenPoles: true,
+  hyperspaceEvenDensity: 0.65,
+
+  crashDecel: 16,
+  crashDrag: 0.35,
+  respawnDelay: 2.0,
+  leapTime: 0.9,
+  respawnClear: 4,
+};
+
+export type Tuning = typeof tuning;

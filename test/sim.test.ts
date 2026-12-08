@@ -1,0 +1,749 @@
+import { describe, expect, it } from 'vitest';
+import { swipeToIntent } from '../src/input/input';
+import { factorise, nthPrime, primeCountUpTo, primeIndex } from '../src/sim/primes';
+import {
+  bikeLanes, createState, forkBranches, placeRamp, TOP_LEVEL, kindForLevel, OBSTACLE_LADDER, obstacleHeight, roadAt, roadLaneCount, roadView,
+  sizeForLevel, stackHeight, step, STEP,
+  type Intent, type SimEvent, type SimState,
+} from '../src/sim/sim';
+import { tuning } from '../src/sim/tuning';
+
+const UP: Intent = { type: 'shift', delta: 1, side: 0 };
+const DOWN: Intent = { type: 'shift', delta: -1, side: 0 };
+const LEFT: Intent = { type: 'lane', dir: -1 };
+const RIGHT: Intent = { type: 'lane', dir: 1 };
+
+/** Run until the transform cooldown has passed. */
+function wait(s: SimState, seconds = tuning.transformTime + 0.05): SimEvent[] {
+  const events: SimEvent[] = [];
+  for (let i = 0; i < seconds / STEP; i++) events.push(...step(s, [], FIXED));
+  return events;
+}
+
+/** Tuning with a road that never changes width. */
+const FIXED = { ...tuning, forks: false, laneCount: 5 };
+
+/** A state with no obstacles coming and a fixed road, at a chosen score. */
+function quiet(score: number): SimState {
+  const s = createState(1, { ...FIXED, startScore: score });
+  s.nextRowD = Infinity;
+  return s;
+}
+
+function putBarrel(s: SimState, lane: number, level: number): void {
+  s.obstacles.push({
+    id: s.nextId++, kind: kindForLevel(level), row: -1, lane, d: s.dist + 3, level, size: sizeForLevel(level),
+    passed: false, v: 0, targetV: 0, targetLane: lane, signal: 0, think: 0,
+  });
+}
+
+/** Tuning with no enemy riders: only things that stay where they are put. */
+const STILL = { ...FIXED, riderChance: 0 };
+
+/** A scripted rider on a single bike: steers to the nearest open lane. */
+function autopilot(s: SimState): Intent[] {
+  const next = s.obstacles.filter((o) => o.d > s.dist - 4).sort((a, b) => a.row - b.row || a.d - b.d)[0];
+  if (!next) return [];
+  const blocked = new Set(s.obstacles.filter((o) => o.row === next.row).map((o) => o.lane));
+  if (!blocked.has(s.lead)) return [];
+  let best = -1;
+  for (let lane = s.roadLeft; lane <= s.roadRight; lane++) {
+    if (blocked.has(lane)) continue;
+    if (best < 0 || Math.abs(lane - s.lead) < Math.abs(best - s.lead)) best = lane;
+  }
+  return [{ type: 'lane', dir: best > s.lead ? 1 : -1 }];
+}
+
+describe('primes', () => {
+  it('factorises, largest prime first', () => {
+    expect(factorise(2)).toEqual([{ p: 2, e: 1 }]);
+    expect(factorise(9)).toEqual([{ p: 3, e: 2 }]);
+    expect(factorise(30)).toEqual([{ p: 5, e: 1 }, { p: 3, e: 1 }, { p: 2, e: 1 }]);
+    expect(factorise(360)).toEqual([{ p: 5, e: 1 }, { p: 3, e: 2 }, { p: 2, e: 3 }]);
+    expect(factorise(91)).toEqual([{ p: 13, e: 1 }, { p: 7, e: 1 }]);
+    expect(factorise(97)).toEqual([{ p: 97, e: 1 }]);
+  });
+
+  it('counts and indexes primes', () => {
+    expect(primeCountUpTo(1)).toBe(0);
+    expect(primeCountUpTo(2)).toBe(1);
+    expect(primeCountUpTo(30)).toBe(10);
+    expect(primeCountUpTo(100)).toBe(25);
+    expect(nthPrime(0)).toBe(2);
+    expect(nthPrime(24)).toBe(97);
+    expect(primeIndex(13)).toBe(5);
+  });
+});
+
+describe('score and formation', () => {
+  it('starts at 2 with one bike', () => {
+    const s = createState(1);
+    expect(s.score).toBe(2);
+    expect(s.factors).toEqual([{ p: 2, e: 1 }]);
+  });
+
+  it('changes the score by one per swipe, rate limited', () => {
+    const s = quiet(2);
+    step(s, [UP]);
+    expect(s.score).toBe(3);
+    step(s, [UP]); // too soon: remembered, not applied yet
+    expect(s.score).toBe(3);
+    wait(s);
+    expect(s.score).toBe(4);
+    wait(s);
+    expect(s.score).toBe(4); // nothing left in the queue
+    expect(s.peak).toBe(4);
+  });
+
+  it('cannot go below 2', () => {
+    const s = quiet(2);
+    const events = step(s, [DOWN]);
+    expect(s.score).toBe(2);
+    expect(events).toContainEqual({ type: 'blocked', reason: 'floor' });
+  });
+
+  it('takes one lane per different prime', () => {
+    expect(bikeLanes(quiet(7)).length).toBe(1);
+    expect(bikeLanes(quiet(9)).length).toBe(1);
+    expect(bikeLanes(quiet(10)).length).toBe(2);
+    expect(bikeLanes(quiet(30)).length).toBe(3);
+  });
+
+  it('lines new bikes up on the side you swipe toward', () => {
+    const right = quiet(29);
+    step(right, [{ type: 'shift', delta: 1, side: 1 }]);
+    expect(right.factors.map((f) => f.p)).toEqual([5, 3, 2]);
+    expect(bikeLanes(right)).toEqual([2, 3, 4]);
+
+    const left = quiet(29);
+    step(left, [{ type: 'shift', delta: 1, side: -1 }]);
+    expect(bikeLanes(left)).toEqual([2, 1, 0]);
+  });
+
+  it('keeps the formation on the road', () => {
+    const s = quiet(29);
+    for (let i = 0; i < 4; i++) step(s, [RIGHT]);
+    wait(s, 1);
+    expect(s.lead).toBe(4);
+    step(s, [{ type: 'shift', delta: 1, side: 1 }]); // 30 needs three lanes
+    wait(s, 1);
+    expect(bikeLanes(s)).toEqual([2, 3, 4]);
+    const events = step(s, [RIGHT]);
+    expect(events).toContainEqual({ type: 'edgeBump', dir: 1 });
+  });
+
+  it('refuses a score with more primes than lanes', () => {
+    const s = createState(1, { ...tuning, laneCount: 2, startScore: 29 });
+    s.nextRowD = Infinity;
+    const events = step(s, [UP]);
+    expect(s.score).toBe(29);
+    expect(events).toContainEqual({ type: 'blocked', reason: 'tooWide' });
+  });
+
+  it('moves one lane per lane intent', () => {
+    const s = quiet(2);
+    step(s, [LEFT]);
+    wait(s, 1);
+    expect(s.lead).toBe(1);
+    expect(s.leadX).toBe(1);
+  });
+
+  it('works on any number of lanes', () => {
+    for (const laneCount of [1, 2, 3, 8, 12]) {
+      const t = { ...tuning, laneCount };
+      const s = createState(3, t);
+      for (let i = 0; i < 60 * 30; i++) {
+        s.alive = true;
+        step(s, [], t);
+        for (const o of s.obstacles) {
+          expect(o.lane).toBeGreaterThanOrEqual(s.corridorLeft);
+          expect(o.lane).toBeLessThanOrEqual(s.corridorRight);
+        }
+      }
+    }
+  });
+});
+
+describe('collisions', () => {
+  it('smashes barrels below the bike’s prime', () => {
+    const s = quiet(7);
+    putBarrel(s, s.lead, 5);
+    const events = wait(s, 0.5);
+    expect(s.score).toBe(7);
+    expect(events.some((e) => e.type === 'smash')).toBe(true);
+    expect(s.obstacles.length).toBe(0);
+  });
+
+  it('is wiped out by a barrel of its own level', () => {
+    const s = quiet(7);
+    putBarrel(s, s.lead, 7);
+    const events = wait(s, 0.5);
+    expect(s.score).toBe(1);
+    expect(s.alive).toBe(false);
+    expect(events.some((e) => e.type === 'crash')).toBe(true);
+  });
+
+  it('divides the score when one bike of several is hit', () => {
+    const s = quiet(30); // 5-3-2 in lanes 2,3,4
+    putBarrel(s, 3, 3);
+    wait(s, 0.5);
+    expect(s.score).toBe(10);
+    expect(s.factors.map((f) => f.p)).toEqual([5, 2]);
+    expect(bikeLanes(s)).toEqual([2, 3]); // the 2 closes up beside the 5
+    expect(s.alive).toBe(true);
+  });
+
+  it('keeps the new lead bike in its own lane when the lead is lost', () => {
+    const s = quiet(30);
+    putBarrel(s, 2, 5); // hits the 5
+    putBarrel(s, 3, 2); // smashed by the 3
+    const events = wait(s, 0.5);
+    expect(s.score).toBe(6);
+    expect(bikeLanes(s)).toEqual([3, 4]);
+    expect(events.filter((e) => e.type === 'smash').length).toBe(1);
+  });
+
+  it('treats powers as armour: one power lost per hit', () => {
+    const s = quiet(9);
+    putBarrel(s, s.lead, 3);
+    wait(s, 0.5);
+    expect(s.score).toBe(3);
+    expect(s.alive).toBe(true);
+    putBarrel(s, s.lead, 5);
+    wait(s, 0.5);
+    expect(s.alive).toBe(false);
+  });
+
+  it('gives obstacles a prime no bigger than the score, with the occasional bigger one', () => {
+    const none = { ...tuning, startScore: 20, overLevelChance: 0 };
+    const s = createState(11, none);
+    for (let i = 0; i < 60 * 20; i++) {
+      s.alive = true;
+      s.score = 20;
+      step(s, [], none);
+      for (const o of s.obstacles) expect([2, 3, 5, 7, 11, 13, 17, 19]).toContain(o.level);
+    }
+
+    const some = createState(11, { ...tuning, startScore: 20 });
+    const seen = new Map<number, number>();
+    for (let i = 0; i < 60 * 120; i++) {
+      some.alive = true;
+      some.score = 20;
+      step(some, []);
+      for (const o of some.obstacles) seen.set(o.id, o.level);
+    }
+    const levels = [...seen.values()];
+    const above = levels.filter((l) => l > 20);
+    // Only the next three primes above 20, and only a minority of obstacles.
+    for (const l of above) expect([23, 29, 31]).toContain(l);
+    expect(above.length).toBeGreaterThan(0);
+    expect(above.length / levels.length).toBeLessThan(0.25);
+  });
+});
+
+describe('runs', () => {
+  it('is deterministic for a given seed and inputs', () => {
+    const a = createState(1234);
+    const b = createState(1234);
+    for (let i = 0; i < 3000; i++) {
+      const intents: Intent[] = i % 97 === 0 ? [i % 2 ? RIGHT : LEFT] : i % 131 === 0 ? [UP] : [];
+      step(a, intents);
+      step(b, intents);
+    }
+    expect(a).toEqual(b);
+  });
+
+  it('never blocks every lane in a row, smash walls aside', () => {
+    const s = createState(42, STILL);
+    const rows = new Map<number, Set<number>>();
+    const wallRows = new Set<number>();
+    for (let i = 0; i < 60 * 240; i++) {
+      s.alive = true; // ride through everything
+      s.score = 2;
+      step(s, [], STILL);
+      for (const o of s.obstacles) {
+        if (o.wall !== undefined) wallRows.add(o.row);
+        if (!rows.has(o.row)) rows.set(o.row, new Set());
+        rows.get(o.row)!.add(o.lane);
+      }
+    }
+    expect(rows.size).toBeGreaterThan(100);
+    expect(wallRows.size).toBeGreaterThan(0);
+    for (const [row, lanes] of rows) {
+      if (wallRows.has(row)) expect(lanes.size).toBe(STILL.laneCount);
+      else expect(lanes.size).toBeLessThan(STILL.laneCount);
+    }
+  });
+
+  it('wipes out a rider who never steers; a new 2 rides in after a moment and the run goes on', () => {
+    // Was: '... then coasts to a stop'. A wipeout no longer ends the run (Ed, 2026-12-06): the bikes'
+    // point of view slows with the wreck, and a new 2 rides in respawnDelay later (test/oneLongRun.test.ts).
+    const s = createState(7);
+    for (let i = 0; i < 60 * 120 && s.alive; i++) step(s, []);
+    expect(s.alive).toBe(false);
+    const crashSpeed = s.speed;
+    for (let i = 0; i < 0.5 / STEP; i++) step(s, []);
+    expect(s.alive).toBe(false);
+    expect(s.speed).toBeLessThan(crashSpeed - 5);
+    for (let i = 0; i < tuning.respawnDelay / STEP; i++) step(s, []);
+    expect(s.alive).toBe(true);
+    expect(s.score).toBe(2);
+    expect(s.respawns).toBe(1);
+  });
+
+  it('can always be survived on one bike by dodging, when nothing moves (smash walls cannot be dodged: see walls.test.ts)', () => {
+    const t = { ...STILL, smashWalls: false };
+    for (const seed of [1, 2, 3, 99, 2026]) {
+      const s = createState(seed, t);
+      for (let i = 0; i < 60 * 180; i++) step(s, autopilot(s), t);
+      expect(s.alive, `seed ${seed}`).toBe(true);
+    }
+  });
+});
+
+describe('obstacles', () => {
+  it('each prime has its own kind of object, bigger each time (the old ladder, with the size classes off)', () => {
+    // With the size classes (the game's) see test/variety.test.ts.
+    const L = { ...tuning, sizeClasses: false };
+    expect(kindForLevel(2, L)).toBe('cone');
+    expect(kindForLevel(3, L)).toBe('tyres');
+    expect(kindForLevel(5, L)).toBe('barrel');
+    expect(kindForLevel(13, L)).toBe('car');
+    expect(kindForLevel(29, L)).toBe('tanker');
+    expect(kindForLevel(37, L)).toBe('stack');
+    expect(kindForLevel(97, L)).toBe('spire');
+    expect(kindForLevel(61, L)).toBe('rocket');
+    expect(kindForLevel(67, L)).toBe('spire');
+    // Every prime's object stands taller than the one before, for the first fifty primes.
+    for (let i = 1; i < 50; i++) {
+      expect(obstacleHeight(nthPrime(i), L), `prime ${nthPrime(i)}`).toBeGreaterThan(obstacleHeight(nthPrime(i - 1), L));
+    }
+    expect(stackHeight(37, L)).toBe(2);
+    expect(stackHeight(41, L)).toBe(3);
+    expect(stackHeight(59, L)).toBe(5);
+    expect(sizeForLevel(2)).toBeLessThan(sizeForLevel(7));
+    expect(sizeForLevel(7)).toBeLessThan(sizeForLevel(43));
+  });
+
+  it('are staggered within a row, and come in several kinds', () => {
+    // (The old ladder's kinds, one-lane only: two-lane pieces stand level, their columns side by side.)
+    // (Primes by place among the primes, as before the log scale: at 30 that brings every kind up to 29 within the run.)
+    const t = { ...tuning, levelScale: 'index' as const, overLevelChance: 0, sizeClasses: false, twoLane: false };
+    const s = createState(8, t);
+    const kinds = new Set<string>();
+    let staggered = false;
+    const rowD = new Map<number, number>();
+    for (let i = 0; i < 60 * 120; i++) {
+      s.alive = true;
+      s.score = 30;
+      step(s, [], t);
+      for (const o of s.obstacles) {
+        kinds.add(o.kind);
+        if (o.kind === 'rider') continue;
+        if (rowD.has(o.row) && rowD.get(o.row) !== o.d) staggered = true;
+        rowD.set(o.row, o.d);
+      }
+    }
+    expect([...kinds].sort()).toEqual([...new Set(OBSTACLE_LADDER.slice(0, 10)), 'rider'].sort());
+    expect(staggered).toBe(true);
+  });
+
+  it('riders move, change lane, and stay on the road', () => {
+    const s = createState(21);
+    const startLane = new Map<number, number>();
+    let changedLane = false;
+    let changedSpeed = false;
+    for (let i = 0; i < 60 * 180; i++) {
+      s.alive = true;
+      s.score = 30;
+      step(s, []);
+      for (const o of s.obstacles) {
+        if (o.kind !== 'rider') continue;
+        expect(o.lane).toBeGreaterThanOrEqual(s.corridorLeft - 0.6);
+        expect(o.lane).toBeLessThanOrEqual(s.corridorRight + 0.6);
+        expect(o.v).toBeGreaterThanOrEqual(0);
+        if (!startLane.has(o.id)) startLane.set(o.id, o.lane);
+        if (Math.abs(o.lane - startLane.get(o.id)!) >= 1) changedLane = true;
+        if (o.targetV !== o.v && o.v > tuning.riderSpeed[1] + 0.5) changedSpeed = true; // sped up past any starting speed (was 16 at the old pace)
+      }
+    }
+    expect(startLane.size).toBeGreaterThan(10);
+    expect(changedLane).toBe(true);
+    expect(changedSpeed).toBe(true);
+  });
+
+  it('a rider signals before it moves across', () => {
+    const s = createState(21);
+    let sawSignal = false;
+    for (let i = 0; i < 60 * 180; i++) {
+      s.alive = true;
+      step(s, []);
+      for (const o of s.obstacles) {
+        if (o.kind === 'rider' && o.signal > 0) {
+          sawSignal = true;
+          expect(o.lane).not.toBe(o.targetLane);
+          expect(Number.isInteger(o.lane)).toBe(true); // not moving yet
+        }
+      }
+    }
+    expect(sawSignal).toBe(true);
+  });
+});
+
+describe('changing road', () => {
+  it('forks now and then, and every branch merges back to a full-width road', () => {
+    for (const seed of [77, 901]) {
+      const s = createState(seed);
+      const widths: number[] = [roadLaneCount(s)];
+      const levels = new Set<number>();
+      let forks = 0;
+      for (let i = 0; i < 60 * 400; i++) {
+        s.alive = true;
+        s.score = 2;
+        const events = step(s, []);
+        if (events.some((e) => e.type === 'fork')) forks++;
+        const w = roadLaneCount(s);
+        if (w !== widths[widths.length - 1]) widths.push(w);
+        expect(w).toBeGreaterThanOrEqual(2);
+        expect(w).toBeLessThanOrEqual(tuning.maxLanes);
+        expect(s.roadLeft).toBeGreaterThanOrEqual(s.corridorLeft);
+        expect(s.roadRight).toBeLessThanOrEqual(s.corridorRight);
+        // Roads run on the ground or up to two levels above it, and every fork has a ramp one level up or down.
+        const level = roadAt(s, s.dist).level;
+        levels.add(level);
+        expect(level).toBeGreaterThanOrEqual(0);
+        expect(level).toBeLessThanOrEqual(TOP_LEVEL);
+        if (s.fork) expect(Math.abs(s.fork.rampTo - s.fork.level)).toBe(1);
+        // The bike is always on the road.
+        expect(s.lead).toBeGreaterThanOrEqual(s.roadLeft);
+        expect(s.lead).toBeLessThanOrEqual(s.roadRight);
+        // So is everything that can hit it, apart from riders mid-move.
+        for (const o of s.obstacles) {
+          if (o.kind === 'rider') continue;
+          expect(o.lane).toBeGreaterThanOrEqual(s.corridorLeft);
+          expect(o.lane).toBeLessThanOrEqual(s.corridorRight);
+          if (!s.fork || o.d < s.fork.d) {
+            const road = roadAt(s, o.d);
+            expect(o.lane).toBeGreaterThanOrEqual(road.left);
+            expect(o.lane).toBeLessThanOrEqual(road.right);
+          }
+        }
+      }
+      // The lead bike sits in the middle lane, so it takes some ramps and not others.
+      expect(levels.size).toBeGreaterThan(1);
+      // Several forks in seven minutes, but not one every few seconds.
+      expect(forks).toBeGreaterThan(4);
+      expect(forks).toBeLessThan(40);
+      // Widths go: road, branch (narrower), merged road (4 to 7), branch, merged road...
+      for (let i = 1; i < widths.length; i++) {
+        if (i % 2 === 1) expect(widths[i]).toBeLessThan(widths[i - 1]);
+        else {
+          expect(widths[i]).toBeGreaterThan(widths[i - 1]);
+          expect(widths[i]).toBeGreaterThanOrEqual(4);
+        }
+      }
+    }
+  }, 30000);
+
+  it('takes the branch the lead bike is on, and loses bikes on the other side', () => {
+    const s = quiet(30); // 5-3-2 in lanes 2,3,4
+    putBarrel(s, 4, 2);
+    s.obstacles[0].d = s.dist + 60;
+    s.fork = {
+      d: s.dist + 20, joinD: s.dist + 400, left: 0, right: 4, boundary: 2, level: 0, ramp: 'left', rampTo: 1,
+      joins: { left: { side: -1, lanes: 1 }, right: { side: 1, lanes: 2 } },
+    };
+    // Before the fork, the road is drawn as the branch you are lined up for.
+    expect(roadView(s).road.at(-2)).toMatchObject({ left: 0, right: 2 });
+    expect(roadView(s).aux[0]).toMatchObject({ kind: 'split', left: 3, right: 4, side: 1, fromLevel: 0, level: 0 });
+    const events = wait(s, 1);
+    expect(events).toContainEqual({ type: 'fork', side: -1 });
+    expect(s.score).toBe(5);
+    expect(events.filter((e) => e.type === 'forcedOff').length).toBe(2);
+    expect([s.roadLeft, s.roadRight]).toEqual([0, 2]);
+    // The barrel on the other branch is out of reach now.
+    expect(s.obstacles.length).toBe(0);
+    expect(s.offRoad.length).toBe(1);
+    // And the merge is planned: one lane joins from the left.
+    expect(s.road.at(-1)).toMatchObject({ left: -1, right: 2, level: 1 });
+    // Having taken the ramp, the bikes are on the level above.
+    expect(roadAt(s, s.dist).level).toBe(1);
+    expect(s.aux.map((a) => a.kind)).toEqual(['split', 'join', 'join']);
+  });
+
+  it('draws the same roads beyond a fork whichever branch the bikes are lined up for', () => {
+    // Ed, 2026-12-05: overpasses appeared and vanished on a lane change before a fork, because only
+    // the lined-up branch's joining road (one of them up on the ramp's level) was drawn.
+    const s = quiet(2);
+    s.fork = {
+      d: s.dist + 200, joinD: s.dist + 600, left: 0, right: 5, boundary: 2, level: 0, ramp: 'left', rampTo: 1,
+      joins: { left: { side: 1, lanes: 5 }, right: { side: -1, lanes: 4 } },
+    };
+    const f = s.fork;
+    // Every road beyond the fork, in one form whether it is drawn as yours or as a side road.
+    const drawn = (lead: number): string[] => {
+      s.lead = s.leadX = lead;
+      const v = roadView(s);
+      const mine = v.road.filter((r) => r.d >= f.d);
+      const out = [`branch ${mine[0].left}-${mine[0].right} L${mine[0].level} joined ${mine[1].left}-${mine[1].right}`];
+      for (const a of v.aux) {
+        if (a.kind === 'split') out.push(`branch ${a.left}-${a.right} L${a.level} joined ${a.joined?.left}-${a.joined?.right}`);
+        else out.push(`join ${a.left}-${a.right} L${a.level} at ${a.d} from ${a.side}`);
+      }
+      return out.sort();
+    };
+    const left = drawn(f.boundary);
+    const right = drawn(f.boundary + 1);
+    expect(left).toEqual(right);
+    // Both joining roads, one on each level.
+    expect(left.filter((r) => r.startsWith('join')).length).toBe(2);
+    // And once the fork is taken, the other branch's joining road stays drawn until it is out of sight.
+    s.lead = s.leadX = f.boundary + 1;
+    // Long enough to ride past the fork, 200 m ahead, at the starting speed (was 6 s at the old 38 m/s).
+    wait(s, 220 / tuning.startSpeed);
+    expect(s.fork).not.toBe(f);
+    expect(s.aux.filter((a) => a.kind === 'join' && a.d === f.joinD).map((a) => a.level).sort()).toEqual([0, 1]);
+  });
+
+  it('works out both branches of a fork', () => {
+    const b = forkBranches({
+      d: 100, joinD: 500, left: 0, right: 5, boundary: 1, level: 1, ramp: 'right', rampTo: 0,
+      joins: { left: { side: -1, lanes: 2 }, right: { side: 1, lanes: 1 } },
+    });
+    // The left branch carries straight on at level 1; the right is a ramp down to the ground.
+    expect(b.left.road).toEqual({ d: 100, left: 0, right: 1, level: 1 });
+    expect(b.left.joined).toEqual({ d: 500, left: -2, right: 1, level: 1 });
+    expect(b.left.joining).toMatchObject({ kind: 'join', left: -2, right: -1, side: -1, level: 1 });
+    expect(b.left.other).toMatchObject({ kind: 'split', fromLevel: 1, level: 0 });
+    expect(b.right.road).toEqual({ d: 100, left: 2, right: 5, level: 0 });
+    expect(b.right.joined).toEqual({ d: 500, left: 2, right: 6, level: 0 });
+    expect(b.right.other).toMatchObject({ kind: 'split', left: 0, right: 1, side: -1, fromLevel: 1, level: 1 });
+  });
+
+  it('pushes the formation inward when its lane ends', () => {
+    const s = quiet(2);
+    s.lead = s.leadX = 4;
+    s.road.push({ d: s.dist + 20, left: 0, right: 3, level: 0 });
+    const events = wait(s, 1.5);
+    expect(s.roadRight).toBe(3);
+    expect(s.lead).toBe(3);
+    expect(events).toContainEqual({ type: 'squeeze', dir: -1 });
+    expect(s.alive).toBe(true);
+  });
+
+  it('loses the bikes that no longer fit when the road gets too narrow', () => {
+    const s = quiet(30); // 5-3-2 in lanes 2,3,4
+    s.road.push(
+      { d: s.dist + 20, left: 0, right: 3, level: 0 },
+      { d: s.dist + 40, left: 0, right: 2, level: 0 },
+      { d: s.dist + 60, left: 1, right: 2, level: 0 },
+    );
+    const events = wait(s, 2.5);
+    // Three bikes, two lanes: one had to go.
+    expect(s.factors.length).toBe(2);
+    expect(events.some((e) => e.type === 'forcedOff')).toBe(true);
+    expect(s.alive).toBe(true);
+    expect([6, 10, 15]).toContain(s.score);
+  });
+});
+
+describe('swipes', () => {
+  it('reads eight directions', () => {
+    expect(swipeToIntent(40, 0)).toEqual(RIGHT);
+    expect(swipeToIntent(-40, 8)).toEqual(LEFT);
+    expect(swipeToIntent(0, -40)).toEqual(UP);
+    expect(swipeToIntent(5, 40)).toEqual(DOWN);
+    expect(swipeToIntent(30, -30)).toEqual({ type: 'shift', delta: 1, side: 1 });
+    expect(swipeToIntent(-30, -30)).toEqual({ type: 'shift', delta: 1, side: -1 });
+    expect(swipeToIntent(30, 30)).toEqual({ type: 'shift', delta: -1, side: 1 });
+    expect(swipeToIntent(-30, 30)).toEqual({ type: 'shift', delta: -1, side: -1 });
+  });
+});
+
+/** Ed's jump ramps (2026-12-05): bikes in the ramp's lane land one number higher. */
+describe('jump ramps', () => {
+  /** The bikes as [number, riders], lead first. */
+  const bikes = (s: SimState) => s.factors.map((f) => [f.p, f.e]);
+  /** Ride until the bikes have passed the ramp and come down again. */
+  const overRamp = (s: SimState) => wait(s, 0.3 + tuning.rampAirTime + 0.2);
+
+  it('changes only the bikes in the ramp lane', () => {
+    const s = quiet(30); // 5-3-2 in lanes 2, 3, 4
+    placeRamp(s, 3, s.dist + 5);
+    const events = overRamp(s);
+    expect(bikes(s)).toEqual([[5, 1], [4, 1], [2, 1]]);
+    expect(s.score).toBe(40);
+    expect(events.filter((e) => e.type === 'jump').length).toBe(1);
+  });
+
+  it('makes 5-3-2 into 6-3-2 = 36 at once when the 5 jumps, and the peak follows', () => {
+    const s = quiet(30);
+    placeRamp(s, 2, s.dist + 5);
+    wait(s, 0.3); // just past the ramp, still in the air
+    expect(s.score).toBe(36);
+    expect(s.peak).toBe(36);
+    expect(bikes(s)).toEqual([[6, 1], [3, 1], [2, 1]]);
+  });
+
+  it('keeps the jumped bike through steps and lane changes, and re-factorises only on a swipe', () => {
+    const s = quiet(30);
+    placeRamp(s, 2, s.dist + 5);
+    overRamp(s);
+    wait(s, 2);
+    step(s, [LEFT], FIXED);
+    wait(s, 0.5);
+    step(s, [RIGHT], FIXED);
+    wait(s, 0.5);
+    expect(bikes(s)).toEqual([[6, 1], [3, 1], [2, 1]]);
+    expect(s.score).toBe(36);
+    step(s, [DOWN], FIXED); // 35 = 7 x 5
+    expect(s.score).toBe(35);
+    expect(bikes(s)).toEqual([[7, 1], [5, 1]]);
+    expect(s.factors.some((f) => f.jumpedFrom !== undefined)).toBe(false);
+  });
+
+  it('lets a 6 smash a 5, and a 7 hit the 6, dividing the score by 6', () => {
+    const s = quiet(30);
+    placeRamp(s, 2, s.dist + 5);
+    overRamp(s);
+    putBarrel(s, 2, 5);
+    let events = wait(s, 0.5);
+    expect(events.some((e) => e.type === 'smash' && e.prime === 6)).toBe(true);
+    expect(s.score).toBe(36);
+    putBarrel(s, 2, 7);
+    events = wait(s, 0.5);
+    const hit = events.find((e) => e.type === 'hit');
+    expect(hit).toMatchObject({ type: 'hit', prime: 6, score: 6, lostBike: true });
+    expect(s.score).toBe(6);
+    expect(bikes(s)).toEqual([[3, 1], [2, 1]]);
+  });
+
+  it('lifts every rider of a pack by one, and a hit still takes one rider', () => {
+    const s = quiet(8); // three 2s in one lane
+    placeRamp(s, s.lead, s.dist + 5);
+    overRamp(s);
+    expect(bikes(s)).toEqual([[3, 3]]);
+    expect(s.score).toBe(27);
+    putBarrel(s, s.lead, 3);
+    wait(s, 0.5);
+    expect(bikes(s)).toEqual([[3, 2]]);
+    expect(s.score).toBe(9);
+  });
+
+  it('adds 1 again on a second jump before any swipe', () => {
+    const s = quiet(30);
+    placeRamp(s, 2, s.dist + 5);
+    overRamp(s);
+    placeRamp(s, 2, s.dist + 5);
+    overRamp(s);
+    expect(bikes(s)).toEqual([[7, 1], [3, 1], [2, 1]]);
+    expect(s.score).toBe(42);
+  });
+
+  it('keeps jumping bikes safe in the air', () => {
+    const s = quiet(30);
+    placeRamp(s, 2, s.dist + 5);
+    wait(s, 0.2);
+    putBarrel(s, 2, 11);
+    const events = wait(s, 0.3);
+    expect(events.some((e) => e.type === 'hit')).toBe(false);
+    expect(s.score).toBe(36);
+  });
+
+  it('puts ramps only away from forks, ramps between levels and merges, with the ramp lane clear', () => {
+    const t = { ...tuning, riderChance: 0.3 };
+    const s = createState(7, t);
+    const forks = new Map<number, { d: number; joinD: number }>();
+    const ramps = new Map<number, { lane: number; d: number }>();
+    for (let i = 0; i < 60 * 600; i++) {
+      s.alive = true; // ride through everything
+      step(s, [], t);
+      if (s.fork) forks.set(s.fork.d, { d: s.fork.d, joinD: s.fork.joinD });
+      for (const r of s.ramps) ramps.set(r.id, r);
+      // Nothing stands in a ramp's lane from 40 m before it to 40 m after it.
+      for (const r of s.ramps) {
+        for (const o of s.obstacles) {
+          if (Math.abs(o.lane - r.lane) < 0.5) expect(o.d < r.d - 40 || o.d > r.d + 40).toBe(true);
+        }
+      }
+    }
+    // About one every 1 to 2 km: a run of several tens of kilometres has plenty, but not one every few hundred metres.
+    const km = s.dist / 1000;
+    expect(ramps.size).toBeGreaterThan(km / 2.5);
+    expect(ramps.size).toBeLessThan(km / 0.9);
+    expect(forks.size).toBeGreaterThan(10);
+    for (const r of ramps.values()) {
+      for (const f of forks.values()) {
+        // Not on the 250 m approach to a fork, nor anywhere from the fork to 120 m past its merge.
+        expect(r.d < f.d - 250 || r.d > f.joinD + 120).toBe(true);
+      }
+    }
+  });
+
+  it('has no ramps when they are switched off', () => {
+    const t = { ...FIXED, ramps: false };
+    const s = createState(7, t);
+    for (let i = 0; i < 60 * 120; i++) {
+      s.alive = true;
+      step(s, [], t);
+    }
+    expect(s.ramps.length).toBe(0);
+  });
+
+  it('gives the same run, ramps and jumps included, for the same seed', () => {
+    const t = { ...tuning, rampMinGap: 150, rampMaxGap: 300, forks: false };
+    const a = createState(99, t);
+    const b = createState(99, t);
+    let jumps = 0;
+    for (let i = 0; i < 60 * 90; i++) {
+      const intents: Intent[] = i % 61 === 0 ? [i % 2 ? RIGHT : LEFT] : i % 173 === 0 ? [UP] : [];
+      a.alive = b.alive = true;
+      jumps += step(a, intents, t).filter((e) => e.type === 'jump').length;
+      step(b, intents, t);
+    }
+    expect(jumps).toBeGreaterThan(0);
+    expect(a).toEqual(b);
+  });
+});
+
+describe('pace (Ed, 2026-12-05: slower, for the puzzle)', () => {
+  it('starts at 28 m/s on 2, and stays there however long you ride: the speed follows the number', () => {
+    // Was: 28 m/s building to a top speed of 65 m/s after about a minute. Since 2026-12-06 the speed
+    // follows the number (65 m/s is now the speed at 1,000; see test/oneLongRun.test.ts).
+    const s = quiet(2);
+    expect(s.speed).toBe(28);
+    for (let i = 0; i < 60 * 90; i++) step(s, [], { ...FIXED, ramps: false });
+    expect(s.speed).toBeCloseTo(28, 9);
+  });
+
+  it('takes 0.18 s to cross a lane', () => {
+    const s = quiet(2);
+    const from = s.leadX;
+    step(s, [RIGHT], FIXED);
+    let frames = 1;
+    while (s.leadX < from + 1) {
+      step(s, [], FIXED);
+      frames++;
+    }
+    expect(frames * STEP).toBeCloseTo(0.18, 2);
+  });
+
+  it('spaces rows at least 1.8 s of riding apart', () => {
+    const s = createState(5, FIXED);
+    let rows = s.rows;
+    let planned = s.nextRowD;
+    let gaps = 0;
+    for (let i = 0; i < 60 * 90; i++) {
+      s.alive = true;
+      step(s, [], FIXED);
+      if (s.rows !== rows) {
+        // The next row is planned at least 1.8 s ahead of the last, at the speed the bikes have now.
+        expect((s.nextRowD - planned) / s.speed).toBeGreaterThanOrEqual(1.8);
+        gaps++;
+      }
+      rows = s.rows;
+      planned = s.nextRowD;
+    }
+    expect(gaps).toBeGreaterThan(30);
+  });
+});

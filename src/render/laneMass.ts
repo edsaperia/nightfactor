@@ -1,0 +1,194 @@
+/**
+ * Lane changes with mass (drawing only; Ed, 2026-12-06). The rules move the formation a lane in
+ * `laneChangeTime` (0.18 s) at a steady rate and judge hits on that; that timing and the hit-boxes
+ * are untouched. On top of the lane peel (src/render/peel.ts) the bikes are drawn as heavy things:
+ *
+ * - **the sweep**: the line the bikes chase speeds up and slows down instead of starting and stopping
+ *   dead, and carries its speed through a run of lane changes (presses up to about a quarter second
+ *   apart), so three lanes in a row are one continuous sweep, not stop-start-stop. It never goes
+ *   faster than the rules' line and stays within about a quarter of a lane of it (`look.laneSweep`).
+ * - **overshoot and settle**: each bike hangs off where the peel puts it on a damped spring, so it
+ *   holds back a little as it sets off and runs a few centimetres past its new lane's centre before
+ *   springing back, settled in about 0.3 s. It is never more than `MASS.overshoot.limit` of a lane
+ *   (24 cm) off, no further than a bike already wanders within its lane, so a bike never looks as if
+ *   it is in a lane it is not (`look.laneOvershoot`).
+ * - **a springier lean**: a tiny counter-steer flick away as it sets off, a deeper lean into the
+ *   move, a lean back past upright as it brakes into the new lane, and a small wobble as it settles
+ *   (`look.laneLean`).
+ * - **the rider lags the bike**: the shoulders follow the bike's roll a beat late, the head a beat
+ *   after them, and both catch up and run slightly past (`look.riderLag`).
+ *
+ * These are the pure parts; `src/render/view.ts` calls them from the slots' update.
+ */
+
+/**
+ * The lane width the metre values here were tuned on (2.4 m). The lanes are 3.0 m now (Ed, 2026-12-06),
+ * and every move is kept the same in lanes: the View turns metres into lanes against this (the sweep's
+ * m/s², the lean's m/s), so a lane change looks the same, lane for lane, at any lane width.
+ */
+export const MASS_LANE = 2.4;
+
+export const MASS = {
+  /** the overshoot: how stiff the spring a bike hangs from (rad/s), its damping, how strongly it swings, and its limit in lanes */
+  overshoot: { omega: 17, zeta: 0.6, gain: 0.35, limit: 0.1 },
+  /**
+   * the sweep: how hard the drawn line may speed up, and slow down, m/s² (0.07 s from rest to a lane
+   * change's speed, 0.19 s to stop from it: it brakes gently, so a press soon after finds it still moving)
+   */
+  sweep: { accel: 180, brake: 70 },
+  /**
+   * the lean: radians per m/s of sideways speed and the most it leans (as before), how stiff and
+   * damped its spring is, and the counter-steer flick (rad/s, kicked away from the move as a bike
+   * sets off after at least `rest` seconds still; it counts as moving above `moving` m/s)
+   */
+  lean: { perSpeed: 0.022, max: 0.6, omega: 15, zeta: 0.4, flick: 1.6, rest: 0.1, moving: 1.5, still: 0.5 },
+  /** the rider: how stiff and damped the shoulders follow the bike's roll, and the head the shoulders */
+  rider: { torsoOmega: 13, torsoZeta: 0.55, headOmega: 11, headZeta: 0.5 },
+};
+
+/** the longest step the springs take at once, seconds: small, so the stiff ones stay steady however long the frame */
+const SUB = 0.004;
+
+export interface Spring { x: number; v: number }
+
+/**
+ * Move `s` towards `target` (itself moving at `targetV`) on a damped spring of stiffness `omega`
+ * (rad/s) and damping ratio `zeta` (1 critical, below 1 runs past and springs back), over `dt`.
+ */
+export function springTo(s: Spring, target: number, targetV: number, omega: number, zeta: number, dt: number): void {
+  if (dt <= 0) return;
+  const n = Math.max(1, Math.ceil(dt / SUB));
+  const h = dt / n;
+  const k = omega * omega;
+  const c = 2 * zeta * omega;
+  for (let i = 0; i < n; i++) {
+    s.v += (k * (target - s.x) + c * (targetV - s.v)) * h;
+    s.x += s.v * h;
+  }
+}
+
+/** `x`, smoothly kept within ±`limit`: unchanged when small, never past the limit. */
+export function softLimit(x: number, limit: number): number {
+  if (limit <= 0) return 0;
+  return limit * Math.tanh(x / limit);
+}
+
+/**
+ * The sweep: move `s` towards `goal` no faster than `vmax`, speeding up by at most `accel` and
+ * slowing by at most `brake` m/s², braking in time to stop exactly on it. When the goal moves on
+ * before it arrives (another press), it simply speeds up again: one continuous sweep.
+ */
+export function sweepStep(s: Spring, goal: number, vmax: number, accel: number, brake: number, dt: number): void {
+  if (dt <= 0) return;
+  const n = Math.max(1, Math.ceil(dt / SUB));
+  const h = dt / n;
+  for (let i = 0; i < n; i++) {
+    const d = goal - s.x;
+    if (d === 0 && s.v === 0) return;
+    // Planned on a little less than the brakes can do, so they always keep up.
+    const want = Math.sign(d) * Math.min(vmax, Math.sqrt(2 * brake * 0.9 * Math.abs(d)));
+    const dv = want - s.v;
+    const lim = (s.v === 0 || Math.sign(dv) === Math.sign(s.v) ? accel : brake) * h;
+    s.v += Math.max(-lim, Math.min(lim, dv));
+    s.x += s.v * h;
+    // Arrived: stop on the goal.
+    if ((goal - s.x) * d <= 0) {
+      s.x = goal;
+      s.v = 0;
+    }
+  }
+}
+
+/** One bike's mass in a lane change: the overshoot and settle, and its lean. */
+export class LaneBody {
+  /** where the bike's body is relative to where the peel has it (metres), and its own sideways speed (m/s) */
+  private rel = 0;
+  private bv = 0;
+  /** the offset drawn now, metres */
+  offset = 0;
+  /** the lean as it was (eased towards the speed), the springier lean, and how long it has been still */
+  private plain = 0;
+  private lean: Spring = { x: 0, v: 0 };
+  private still = 1;
+
+  /**
+   * The bike, as placed by the peel, moved `dp` metres across this frame (closing ranks and other
+   * jumps are not moves and are left out). It hangs from that place on a damped spring: returns
+   * how far from it it is drawn (metres), `gain` (0..1) times the spring's swing, within ±`limit`.
+   */
+  step(dt: number, dp: number, gain: number, limit: number, laneWidth = MASS_LANE): number {
+    if (dt <= 0) return this.offset;
+    const { omega, zeta } = MASS.overshoot;
+    const n = Math.max(1, Math.ceil(dt / SUB));
+    const h = dt / n;
+    const pv = dp / dt;
+    const k = omega * omega;
+    const c = 2 * zeta * omega;
+    for (let i = 0; i < n; i++) {
+      this.bv += (-k * this.rel + c * (pv - this.bv)) * h;
+      this.rel += this.bv * h - dp / n;
+    }
+    // However violent the move, the body never winds up far: it is only a sway.
+    const wind = (4 * MASS.overshoot.limit * laneWidth) / MASS.overshoot.gain;
+    if (Math.abs(this.rel) > wind) this.rel = Math.sign(this.rel) * wind;
+    this.offset = gain > 0 ? softLimit(gain * MASS.overshoot.gain * this.rel, limit) : 0;
+    return this.offset;
+  }
+
+  /**
+   * The lean (radians, about the direction of travel, as `rotation.z`) for a bike moving across at
+   * `v` m/s. `amount` 0 is the lean as it was: easing towards `perSpeed` times the speed; 1 is the
+   * springier lean, flick and all. `flick` scales the counter-steer flick and `omega`, `zeta` set the
+   * lean's spring (a calm lane change, src/render/calmLane.ts, passes a smaller flick and a softer,
+   * critically damped spring; the defaults are today's).
+   */
+  leanStep(dt: number, v: number, amount: number, flick = 1, omega = MASS.lean.omega, zeta = MASS.lean.zeta): number {
+    const L = MASS.lean;
+    const target = Math.min(L.max, Math.max(-L.max, -v * L.perSpeed));
+    this.plain += (target - this.plain) * Math.min(1, dt * 14);
+    if (Math.abs(v) < L.still) this.still += dt;
+    else if (Math.abs(v) > L.moving) {
+      // Setting off after a moment still: a tiny counter-steer flick away from the move first.
+      if (this.still >= L.rest) this.lean.v += Math.sign(v) * L.flick * flick;
+      this.still = 0;
+    }
+    springTo(this.lean, target, 0, omega, zeta, dt);
+    if (amount <= 0) return this.plain;
+    return this.plain + amount * (this.lean.x - this.plain);
+  }
+
+  /** Back to rest, upright, where the peel has it. */
+  reset(): void {
+    this.rel = this.bv = this.offset = this.plain = 0;
+    this.lean.x = this.lean.v = 0;
+    this.still = 1;
+  }
+}
+
+/** A rider's body following their bike's roll: the shoulders a beat late, the head a beat after them. */
+export class RiderBody {
+  private t: Spring = { x: 0, v: 0 };
+  private h: Spring = { x: 0, v: 0 };
+  private fresh = true;
+  /** the shoulders' roll and the head's, relative to the bike and to the shoulders (radians, as `rotation.z`) */
+  torso = 0;
+  head = 0;
+
+  step(dt: number, roll: number, amount: number): void {
+    if (this.fresh) {
+      this.t.x = this.h.x = roll;
+      this.fresh = false;
+    }
+    const R = MASS.rider;
+    springTo(this.t, roll, 0, R.torsoOmega, R.torsoZeta, dt);
+    springTo(this.h, this.t.x, 0, R.headOmega, R.headZeta, dt);
+    this.torso = amount > 0 ? amount * (this.t.x - roll) : 0;
+    this.head = amount > 0 ? amount * (this.h.x - this.t.x) : 0;
+  }
+
+  reset(): void {
+    this.fresh = true;
+    this.t.v = this.h.v = 0;
+    this.torso = this.head = 0;
+  }
+}

@@ -1,0 +1,439 @@
+/**
+ * The performance overlay (`?perf`, or *perf overlay* in the debug panel's Look folder): a small panel in
+ * the top right corner that says how smoothly the game is running on this device, and a hitch log of every
+ * frame over 50 ms with what happened in it. A tap on the panel (or its "copy report" button) puts a
+ * compact text report in the clipboard, to paste to whoever is looking into it.
+ *
+ * It costs nothing while off: every hook below is one test of `perf.on`, and nothing is measured, kept
+ * or drawn. The rest of the game tells it what it is doing with `perfNote` (something happened this
+ * frame) and `perfStart`/`perfEnd` (something took this long), so a slow frame can be put down to an
+ * obstacle model being built, a shader compiled, a zeta batch, a new sky, a palette step and so on.
+ */
+import type * as THREE from 'three';
+
+/** Whether the overlay is on. Hooks test this and nothing else while it is off. */
+export const perf = { on: false };
+
+/** A frame longer than this goes in the hitch log (ms). */
+const HITCH_MS = 50;
+/** How many hitches are kept. */
+const KEEP_HITCHES = 20;
+/** How many frame times are kept (enough for 10 s at 120 frames a second). */
+const RING = 1200;
+
+interface Hitch {
+  /** seconds since the overlay started */
+  at: number;
+  /** the frame's length, start to start (ms) */
+  ms: number;
+  /** the JavaScript part of it: the frame callback, start to end (ms) */
+  js: number;
+  what: string;
+  where: string;
+}
+
+/** The real clock (the bench's harness stands `performance.now` still between its frames; it lends the real one). */
+const clock: () => number = (() => {
+  const w = typeof window === 'undefined' ? undefined : (window as unknown as { __bench?: { realNow?: () => number } });
+  const real = w?.__bench?.realNow;
+  return real ? () => real() : () => performance.now();
+})();
+
+// --- What happened this frame ------------------------------------------------------------------------
+/** what happened in the frame under way: label → [count, ms] */
+const happened = new Map<string, [number, number]>();
+
+/** Something happened this frame (an obstacle model built, a new sky...). */
+export function perfNote(what: string, ms = 0): void {
+  if (!perf.on) return;
+  const n = happened.get(what);
+  if (n) {
+    n[0]++;
+    n[1] += ms;
+  } else happened.set(what, [1, ms]);
+}
+
+/** Start timing something; hand the result to `perfEnd`. 0 while off. */
+export function perfStart(): number {
+  return perf.on ? clock() : 0;
+}
+
+/** Something started at `t0` (from `perfStart`) is done: note it with how long it took. */
+export function perfEnd(t0: number, what: string): void {
+  if (!perf.on || t0 === 0) return;
+  perfNote(what, clock() - t0);
+}
+
+/** Like `perfEnd`, but only noted when it took longer than `over` ms (a part of the frame that is usually quick). */
+export function perfSlow(t0: number, what: string, over = 4): number {
+  if (!perf.on || t0 === 0) return 0;
+  const now = clock();
+  if (now - t0 > over) perfNote(what, now - t0);
+  return now;
+}
+
+function describe(): string {
+  const parts: string[] = [];
+  for (const [what, [n, ms]] of happened) parts.push(`${n > 1 ? `${n}× ` : ''}${what}${ms >= 0.5 ? ` ${ms.toFixed(0)}ms` : ''}`);
+  return parts.join(', ');
+}
+
+// --- The overlay -------------------------------------------------------------------------------------
+export interface PerfSource {
+  renderer: THREE.WebGLRenderer;
+  /** the scene, to say what a newly compiled shader is for */
+  scene?: THREE.Object3D;
+  /** the graphics quality step (3 is all of it) */
+  quality: () => number;
+  /** the quality ladder: its levels, where it is, the best held, and its changes with their reasons */
+  qualityReport?: () => string[];
+  /** where in the game we are, for the report and the hitch log (distance, number) */
+  where: () => string;
+  /** the pause screen's debug text: where, what is around, the machine, a replay code */
+  near?: () => string;
+  /** the build */
+  build?: string;
+}
+
+let src: PerfSource | null = null;
+let panel: HTMLDivElement | null = null;
+let text: HTMLPreElement | null = null;
+const times = new Float32Array(RING);
+const stamps = new Float64Array(RING);
+let ringAt = 0;
+let ringCount = 0;
+let frameStart = 0;
+let lastStart = 0;
+let lastJs = 0;
+/** the scene's visible lights at the last frame, one letter each (see perfFrameEnd) */
+let lastLights = '';
+/** the usual frame time lately (ms), for telling a hitch from a slow device */
+let usual = 0;
+let startedAt = 0;
+let lastShown = 0;
+const hitches: Hitch[] = [];
+let lastHeap = 0;
+let lastGeos = -1;
+let lastTex = -1;
+let lastPrograms = -1;
+const seenPrograms = new WeakSet<object>();
+let gpuName = '';
+/** the last frame's draw calls, triangles and programs used (from renderer.info) */
+let calls = 0;
+let tris = 0;
+
+interface Memory { usedJSHeapSize: number; totalJSHeapSize: number; jsHeapSizeLimit: number }
+const memory = (): Memory | undefined => (performance as unknown as { memory?: Memory }).memory;
+
+function rendererName(r: THREE.WebGLRenderer): string {
+  try {
+    const gl = r.getContext();
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const name = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+    return String(name || 'unknown');
+  } catch {
+    return 'unknown';
+  }
+}
+
+/** Hand the overlay what it reads. Called once by main; the overlay starts if `?perf` is in the address. */
+export function perfSetUp(source: PerfSource, start: boolean): void {
+  src = source;
+  if (start) setPerf(true);
+}
+
+/** Turn the overlay on or off (the debug panel's toggle). */
+export function setPerf(on: boolean): void {
+  if (on === perf.on || !src) return;
+  perf.on = on;
+  const info = src.renderer.info;
+  // The composer draws in several passes; count them all, not only the last.
+  info.autoReset = !on;
+  if (!on) {
+    panel?.remove();
+    panel = null;
+    happened.clear();
+    unwatchDraws();
+    return;
+  }
+  watchDraws(src.renderer);
+  gpuName ||= rendererName(src.renderer);
+  startedAt = clock();
+  lastStart = 0;
+  ringCount = 0;
+  lastGeos = lastTex = lastPrograms = -1;
+  makePanel();
+}
+
+function makePanel(): void {
+  panel = document.createElement('div');
+  panel.id = 'perf';
+  panel.style.cssText = [
+    'position:fixed', 'top:max(6px, env(safe-area-inset-top))', 'right:max(6px, env(safe-area-inset-right))', 'z-index:20',
+    'background:rgba(0,0,0,0.55)', 'color:#d8f0ff', 'font:10px/1.3 ui-monospace,Menlo,Consolas,monospace',
+    'padding:5px 7px', 'border-radius:4px', 'pointer-events:auto', 'cursor:pointer', 'max-width:46vw',
+    'user-select:none', '-webkit-user-select:none', 'touch-action:manipulation',
+  ].join(';');
+  text = document.createElement('pre');
+  text.style.cssText = 'margin:0;font:inherit;white-space:pre-wrap;word-break:break-all';
+  const button = document.createElement('div');
+  button.textContent = 'tap: copy report';
+  button.style.cssText = 'margin-top:3px;color:#7fd6ff;text-decoration:underline';
+  panel.append(text, button);
+  // A tap anywhere on the panel copies the report; it never reaches the game as a swipe or a pause.
+  for (const type of ['pointerdown', 'pointerup', 'touchstart', 'touchend', 'mousedown'] as const) {
+    panel.addEventListener(type, (e) => e.stopPropagation(), { passive: true });
+  }
+  panel.addEventListener('click', (e) => {
+    e.stopPropagation();
+    void copyReport().then((ok) => {
+      button.textContent = ok ? 'copied ✓' : 'copy failed: report shown in console';
+      setTimeout(() => (button.textContent = 'tap: copy report'), 1800);
+    });
+  });
+  document.body.appendChild(panel);
+}
+
+/** The start of a frame (the first thing the frame callback does). */
+export function perfFrameStart(): void {
+  if (!perf.on || !src) return;
+  const now = clock();
+  frameStart = now;
+  // A drop in the heap since the last frame: the garbage collector ran in the gap (noted with that frame).
+  const mem = memory();
+  if (mem) {
+    const heap = mem.usedJSHeapSize;
+    if (lastHeap && heap < lastHeap - 1e6) perfNote(`GC guess (−${((lastHeap - heap) / 1e6).toFixed(1)} MB)`);
+    lastHeap = heap;
+  }
+  if (lastStart) {
+    const ms = now - lastStart;
+    times[ringAt] = ms;
+    stamps[ringAt] = now;
+    ringAt = (ringAt + 1) % RING;
+    ringCount = Math.min(RING, ringCount + 1);
+    // The usual frame: the median of the last 64, worked out every 16 frames (cheap enough to leave on).
+    if (ringCount % 16 === 0 || usual === 0) usual = median(recentN(64));
+    // A gap of a second or more is a pause or a hidden tab, not a hitch. On a device too slow for 20 frames
+    // a second every frame is over 50 ms: there a hitch is a frame more than twice as long as usual.
+    if (ms > HITCH_MS && ms < 1000 && ms > 2 * usual) {
+      hitches.push({ at: (now - startedAt) / 1000, ms, js: lastJs, what: describe() || 'nothing noted', where: src.where() });
+      if (hitches.length > KEEP_HITCHES) hitches.shift();
+    }
+  }
+  lastStart = now;
+  happened.clear();
+  const info = src.renderer.info;
+  calls = info.render.calls;
+  tris = info.render.triangles;
+  info.reset();
+  if (now - lastShown > 250) {
+    lastShown = now;
+    show();
+  }
+}
+
+/** The end of a frame (the last thing the frame callback does): what it built, compiled and uploaded. */
+export function perfFrameEnd(): void {
+  if (!perf.on || !src) return;
+  lastJs = clock() - frameStart;
+  // The lights the scene draws with: a light coming or going changes the shader of everything lit, and
+  // each is compiled again (Ed's freeze of 2026-12-07, the sky's light leaving on the way into hyperspace).
+  if (src.scene) {
+    let lights = '';
+    src.scene.traverseVisible((o) => {
+      if ((o as THREE.Light).isLight) lights += `${o.type[0]}`;
+    });
+    if (lastLights && lights !== lastLights) perfNote(`lights changed (${lastLights.length} -> ${lights.length}): every lit shader compiles again`);
+    lastLights = lights;
+  }
+  const info = src.renderer.info;
+  const geos = info.memory.geometries;
+  const tex = info.memory.textures;
+  const programs = info.programs ?? [];
+  if (lastGeos >= 0 && geos > lastGeos) perfNote(`+${geos - lastGeos} geometries`);
+  if (lastTex >= 0 && tex > lastTex) perfNote(`+${tex - lastTex} textures`);
+  if (lastPrograms >= 0 && programs.length > lastPrograms) {
+    const fresh = new Set<object>();
+    for (const p of programs) if (!seenPrograms.has(p)) fresh.add(p);
+    perfNote(`shader compiled (${whatUses(fresh).join(', ')})`);
+  }
+  for (const p of programs) seenPrograms.add(p);
+  lastGeos = geos;
+  lastTex = tex;
+  lastPrograms = programs.length;
+  lastFrame.js = lastJs;
+  lastFrame.what = describe();
+}
+
+/** The last whole frame: its JavaScript time and what happened in it (for the bench). */
+const lastFrame = { js: 0, what: '' };
+export function perfLast(): { js: number; what: string } {
+  return lastFrame;
+}
+
+// --- First draws ---------------------------------------------------------------------------------------
+// Some graphics drivers (Metal, on iPhones) finish a shader only when it is first drawn, once for each kind
+// of buffer and blending it is drawn with. So with the overlay on, each draw is checked: the first of its
+// kind is noted ("first draw: MeshStandard in walls to the scene"), and a slow frame with nothing else
+// noted can be put down to it.
+const drawn = new Set<string>();
+let unwatch: (() => void) | null = null;
+
+function watchDraws(r: THREE.WebGLRenderer): void {
+  if (unwatch) return;
+  const orig = r.renderBufferDirect;
+  r.renderBufferDirect = function (camera, scene, geometry, material, object, group) {
+    const out = orig.call(this, camera, scene, geometry, material, object, group);
+    const prog = (r.properties.get(material) as { currentProgram?: { id: number } }).currentProgram;
+    if (prog) {
+      const target = r.getRenderTarget();
+      const into = !target ? 'the screen' : target.depthTexture ? 'the scene' : 'a buffer';
+      const key = `${prog.id}|${into}|${material.blending}|${material.side}|${material.transparent}|${material.depthWrite}|${material.depthTest}`;
+      if (!drawn.has(key)) {
+        drawn.add(key);
+        if (frameStart) {
+          let named: THREE.Object3D | null = object;
+          while (named && !named.name) named = named.parent;
+          perfNote(`first draw: ${material.type.replace('Material', '')}${named ? ` in ${named.name}` : ''} to ${into}`);
+        }
+      }
+    }
+    return out;
+  };
+  unwatch = () => {
+    r.renderBufferDirect = orig;
+    unwatch = null;
+  };
+}
+
+function unwatchDraws(): void {
+  unwatch?.();
+}
+
+/** What in the scene uses these new shader programs: material type, and the name of the thing (or its parent). */
+function whatUses(fresh: Set<object>): string[] {
+  const out = new Set<string>();
+  const props = src!.renderer.properties;
+  src!.scene?.traverse((o) => {
+    const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+    if (!m) return;
+    for (const mat of Array.isArray(m) ? m : [m]) {
+      const prog = (props.get(mat) as { currentProgram?: object }).currentProgram;
+      if (!prog || !fresh.has(prog)) continue;
+      let named: THREE.Object3D | null = o;
+      while (named && !named.name) named = named.parent;
+      out.add(`${mat.type.replace('Material', '')}${mat.name ? ` ${mat.name}` : ''}${named ? ` in ${named.name}` : ''}`);
+    }
+  });
+  if (!out.size) out.add(`${fresh.size} not in the scene`);
+  return [...out];
+}
+
+/** The last `n` frame times. */
+function recentN(n: number): number[] {
+  const out: number[] = [];
+  for (let i = 1; i <= Math.min(n, ringCount); i++) out.push(times[(ringAt + RING - i) % RING]);
+  return out;
+}
+
+/** The frame times of the last `seconds`, newest last. */
+function recent(seconds: number): number[] {
+  const out: number[] = [];
+  const now = stamps[(ringAt + RING - 1) % RING];
+  for (let i = 1; i <= ringCount; i++) {
+    const k = (ringAt + RING - i) % RING;
+    if (now - stamps[k] > seconds * 1000) break;
+    out.push(times[k]);
+  }
+  return out.reverse();
+}
+
+function median(xs: number[]): number {
+  if (!xs.length) return 0;
+  const s = [...xs].sort((a, b) => a - b);
+  return s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
+}
+
+function stats() {
+  const last3 = recent(3);
+  const last10 = recent(10);
+  const med = median(last3);
+  const mean = last3.length ? last3.reduce((a, b) => a + b, 0) / last3.length : 0;
+  const worst = last10.length ? Math.max(...last10) : 0;
+  const over = (ms: number) => last10.filter((t) => t > ms).length;
+  const r = src!.renderer;
+  const info = r.info;
+  const mem = memory();
+  return {
+    fps: mean > 0 ? 1000 / mean : 0, med, worst, over33: over(33.4), over50: over(HITCH_MS), n10: last10.length,
+    calls, tris, programs: info.programs?.length ?? 0, geos: info.memory.geometries, tex: info.memory.textures,
+    quality: src!.quality(), ratio: r.getPixelRatio(),
+    heap: mem ? `${(mem.usedJSHeapSize / 1e6).toFixed(0)}/${(mem.jsHeapSizeLimit / 1e6).toFixed(0)} MB` : 'n/a',
+    size: `${r.domElement.width}x${r.domElement.height}`,
+  };
+}
+
+function show(): void {
+  if (!text) return;
+  const s = stats();
+  const last = hitches[hitches.length - 1];
+  text.textContent = [
+    `${s.fps.toFixed(0)} fps  med ${s.med.toFixed(1)}ms`,
+    `worst 10s ${s.worst.toFixed(0)}ms  >50ms ${s.over50}`,
+    `calls ${s.calls}  tris ${(s.tris / 1000).toFixed(0)}k  prog ${s.programs}`,
+    `quality ${s.quality}  ratio ${s.ratio}  ${s.size}`,
+    `heap ${s.heap}  geo ${s.geos}  tex ${s.tex}`,
+    `${gpuName.replace(/^ANGLE \(/, '').slice(0, 44)}`,
+    `hitches ${hitches.length}${last ? `: ${last.ms.toFixed(0)}ms ${last.what.slice(0, 40)}` : ''}`,
+  ].join('\n');
+}
+
+/** The compact text report: device, the frame rate, the counts, and the last hitches with what happened in them. */
+export function perfReport(): string {
+  if (!src) return 'perf: not set up';
+  const s = stats();
+  const lines = [
+    `Night Factor perf report ${src.build ?? ''} at ${((clock() - startedAt) / 1000).toFixed(0)} s`,
+    `device: ${gpuName} | ${navigator.userAgent}`,
+    `screen ${screen.width}x${screen.height} dpr ${window.devicePixelRatio} canvas ${s.size} ratio ${s.ratio} quality ${s.quality}`,
+    `fps ${s.fps.toFixed(1)} | median ${s.med.toFixed(1)} ms (3 s) | worst ${s.worst.toFixed(0)} ms (10 s) | over 33 ms ${s.over33}/${s.n10}, over 50 ms ${s.over50}/${s.n10} (10 s)`,
+    `draw calls ${s.calls} | triangles ${s.tris} | programs ${s.programs} | geometries ${s.geos} | textures ${s.tex} | heap ${s.heap}`,
+    `where: ${src.where()}`,
+    ...(src.qualityReport ? src.qualityReport() : []),
+  ];
+  if (src.near) lines.push(`debug text:\n${src.near()}`);
+  lines.push(`hitches (last ${KEEP_HITCHES}, frames over ${HITCH_MS} ms and twice the usual): ${hitches.length ? '' : 'none'}`);
+  for (const h of hitches) lines.push(`  ${h.at.toFixed(1)}s ${h.ms.toFixed(0)}ms (js ${h.js.toFixed(0)}) ${h.where} | ${h.what}`);
+  return lines.join('\n');
+}
+
+/** Put the report in the clipboard (with a fallback for browsers without the clipboard API). */
+async function copyReport(): Promise<boolean> {
+  const report = perfReport();
+  console.info(report);
+  try {
+    await navigator.clipboard.writeText(report);
+    return true;
+  } catch {
+    try {
+      const area = document.createElement('textarea');
+      area.value = report;
+      area.setAttribute('readonly', '');
+      area.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+      document.body.appendChild(area);
+      area.select();
+      area.setSelectionRange(0, report.length);
+      const ok = document.execCommand('copy');
+      area.remove();
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+}
+
+/** For automated checks: the hitch log as data, and the report. */
+export function perfData(): { hitches: readonly Hitch[]; report: string; last: { js: number; what: string } } {
+  return { hitches, report: perfReport(), last: lastFrame };
+}

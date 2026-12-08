@@ -1,0 +1,1068 @@
+/**
+ * Everything in the road, the debris of a cyberpunk city in decline. What a
+ * thing is tells you its prime: a battered holo-cone is 2, a dead drone on a
+ * rubbish heap 3, a leaking power cell 5, and so on up through a street-food
+ * cart, wrecked taxis, rusting freight pods and a derelict robo-bus to an
+ * abandoned crane, a derelict walker mech, a decommissioned rocket and the
+ * decaying mega-spires. Enemy riders are the exception: they ride the bike
+ * that belongs to their prime.
+ *
+ * The models are in `obstacleModels.ts`, built once per kind and shared. They
+ * keep their natural materials, rusting and tagged with graffiti; their accent
+ * lights, like the hologram number above each, take the prime's colour from
+ * the current palette, and many of their lights are failing or dying. Visuals are pooled and reused, and a handful of real
+ * lights follow whatever is nearest.
+ */
+import * as THREE from 'three';
+import { kindForLevel, OBSTACLE_SCALE, OBSTACLE_SHAPE, stackHeight, type LadderKind, type Obstacle, type ObstacleKind, type Wall } from '../sim/sim';
+import { tuning } from '../sim/tuning';
+import { dressFor, dressReady } from './obstacleCatalogue';
+import { perfNote } from '../perf';
+import { makeRng, range } from '../sim/rng';
+import { bikeDetail, bikeEnvironment, generateBike, wornTexture, type Bike } from './bike';
+import { basePalette, live, liveColorVersion, livePrime, paletteMoved, primeTier, colourKey } from './colors';
+import { fadeNearCamera, markNearFade, nearFade, withBend } from './bend';
+import { addRemap } from './remap';
+import { makeLabel, setHologram } from './labels';
+import { BUILDERS, modelFor, SLOTS, TAG_COLS, TAG_ROWS, type Model, type Slot } from './obstacleModels';
+import { cjkWorks } from './signs';
+import { makeGroundGlow } from './world';
+
+const REAL_LIGHTS = 3;
+/** How long a frame may spend building obstacle models and enemy bikes (ms); see `setLevel`. */
+const BUILD_BUDGET = 4;
+/** How brightly the prime-coloured accents burn (above 1, so the bloom catches them). */
+const ACCENT = 3;
+
+const NAMES: Record<ObstacleKind, string> = {
+  cone: 'battered holo-cone', tyres: 'dead drone on a rubbish heap', barrel: 'leaking power cell', barrier: 'scrap barricade',
+  skip: 'street-food cart', car: 'burning hover-taxi', van: 'stripped delivery pod', container: 'rusting freight pod',
+  bus: 'derelict robo-bus', tanker: 'leaking tanker', transporter: 'scrap transporter', stack: 'squatted freight pods',
+  crane: 'abandoned crane', mech: 'derelict walker mech', billboard: 'dying holo-billboard', rocket: 'decommissioned rocket',
+  spire: 'decaying mega-spire', rider: 'enemy rider',
+  wreck: 'wreck', carClass: 'car', vanClass: 'van', truck: 'truck or bus', heavy: 'lorry or tanker', pillar: 'overpass pillar',
+  industry: 'heavy industrial machine', war: 'war machine', titan: 'titan', pole: 'pole (hyperspace)',
+};
+
+/** What stands for a prime, in words (for the garage). */
+export function obstacleName(level: number): string {
+  const kind = kindForLevel(level);
+  return kind === 'stack' ? `${stackHeight(level)} ${NAMES.stack}` : NAMES[kind];
+}
+
+/** The colour a smashed obstacle breaks into: chunks of whatever it was made of. */
+export function obstacleDebris(o: Obstacle): THREE.Color | null {
+  if (o.kind === 'rider') return null;
+  return tuning.sizeClasses ? dressFor(o, true, undefined).model.debris : modelFor(o.kind as LadderKind, o.level).debris;
+}
+
+const flameVertex = /* glsl */ `
+  attribute float aSeed;
+  varying vec2 vUv;
+  varying float vSeed;
+  varying float vNearDist;
+  void main() {
+    vUv = uv;
+    vSeed = aSeed;
+    vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+    vNearDist = length(mvPosition.xyz);
+    gl_Position = projectionMatrix * mvPosition;
+  }
+`;
+
+const flameFragment = /* glsl */ `
+  uniform float uTime;
+  uniform float uSeed;
+  uniform vec3 uColor;
+  uniform vec2 uNearFade;
+  varying vec2 vUv;
+  varying float vSeed;
+  varying float vNearDist;
+
+  float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float noise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+               mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+  }
+  float fbm(vec2 p) {
+    float v = 0.0, a = 0.5;
+    for (int i = 0; i < 3; i++) { v += a * noise(p); p *= 2.03; a *= 0.5; }
+    return v;
+  }
+
+  void main() {
+    float seed = uSeed + vSeed;
+    float y = vUv.y;
+    float x = (vUv.x - 0.5) * 2.0;
+    float n = fbm(vec2(vUv.x * 3.0 + seed, y * 2.6 - uTime * 2.4));
+    float sway = (fbm(vec2(seed * 3.1, y * 1.5 - uTime * 1.3)) - 0.5) * 0.9 * y;
+    float width = mix(0.95, 0.1, pow(y, 1.1));
+    float body = 1.0 - smoothstep(width * 0.35, width, abs(x + sway));
+    float heat = body * (n * 1.5 + 0.25) * (1.0 - y * 0.85);
+    heat = smoothstep(0.1, 0.75, heat * 1.5);
+    vec3 col = mix(uColor * 0.5, mix(uColor, vec3(1.0), 0.12), heat);
+    col += vec3(0.2) * smoothstep(0.85, 1.0, heat) * (1.0 - y);
+    // Fades out close to the camera, like the rest of the obstacle (nearFade in bend.ts), over twice the
+    // distance: a fire column is tall and bright, and blooms across the screen as it rushes past.
+    heat *= clamp((vNearDist - 2.0 * uNearFade.x) / max(0.001, 2.0 * (uNearFade.y - uNearFade.x)), 0.0, 1.0);
+    gl_FragColor = vec4(col * heat * 0.8, heat);
+  }
+`;
+
+interface Visual {
+  kind: ObstacleKind;
+  group: THREE.Group;
+  /** how much the hazard look stretches the model across and up (1, 1 without it) */
+  stretch: THREE.Vector2;
+  label: THREE.Sprite;
+  glow: THREE.Sprite;
+  pool: THREE.Mesh;
+  /** the model's parts, one mesh per material; stacks and spires swap geometry with their number */
+  parts: Partial<Record<Slot, THREE.Mesh>>;
+  flame: THREE.Mesh | null;
+  model: Model | null;
+  phase: number;
+  level: number;
+  /** the obstacle it is dressed for (a catalogue model depends on the id as well as the number) */
+  oid: number;
+  /** a number with no model under it: how tall the model it stands over is */
+  bareTop: number;
+  /** a two-lane column: whether its partner was on the road when it was dressed */
+  pairHere: boolean;
+  /** its number drawn smaller: a big piece of a mixed smash wall, so the gate's number stands out */
+  small: boolean;
+  /**
+   * a lane of a two- or three-lane piece drawn whole: its place across it (0 the leftmost), and whether its
+   * number is long (three digits or more), so the numbers over neighbouring lanes never overlap
+   */
+  spanIndex: number;
+  spanLong: boolean;
+  /** whether its number is currently shown as a threat (null: not yet decided) */
+  danger: boolean | null;
+  /** riders only */
+  bike: Bike | null;
+  bikeHolder: THREE.Group | null;
+  arrow: THREE.Sprite | null;
+  lastLane: number;
+  lean: number;
+}
+
+function makeArrowTexture(): THREE.Texture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#ffb020';
+  g.shadowColor = '#ff8000';
+  g.shadowBlur = 12;
+  for (const x of [20, 56]) {
+    g.beginPath();
+    g.moveTo(x, 24);
+    g.lineTo(x + 44, 64);
+    g.lineTo(x, 104);
+    g.lineTo(x + 14, 64);
+    g.closePath();
+    g.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+const SIGN_FONT = `'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'Heiti SC', sans-serif`;
+
+/**
+ * The billboard tower's sign: "Riemann's revenge" in Chinese, top to bottom, in
+ * the palette's neon. Where the device has no Chinese font, made-up glyphs.
+ */
+function makeSignTexture(): THREE.Texture {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 576;
+  const g = c.getContext('2d')!;
+  // In the page's first palette, carried onto the live one by a remap (its first neon's).
+  const neon = basePalette().neon;
+  g.fillStyle = '#07050d';
+  g.fillRect(0, 0, 128, 576);
+  g.strokeStyle = neon[0];
+  g.shadowColor = neon[0];
+  g.shadowBlur = 14;
+  g.lineWidth = 6;
+  g.strokeRect(9, 9, 110, 558);
+  g.shadowColor = neon[neon.length - 1];
+  g.fillStyle = '#fff6ee';
+  g.strokeStyle = '#fff6ee';
+  const chars = ['黎', '曼', '复', '仇'];
+  if (cjkWorks()) {
+    g.font = `700 96px ${SIGN_FONT}`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    chars.forEach((ch, i) => g.fillText(ch, 64, 82 + i * 136));
+  } else {
+    const r = makeRng(31337);
+    g.lineWidth = 10;
+    g.lineCap = 'square';
+    for (let i = 0; i < 4; i++) {
+      const top = 40 + i * 136;
+      for (let k = 0; k < 5; k++) {
+        const x1 = Math.floor(range(r, 0, 3));
+        const y1 = Math.floor(range(r, 0, 3));
+        const across = range(r, 0, 1) < 0.5;
+        g.beginPath();
+        g.moveTo(26 + x1 * 38, top + y1 * 36);
+        g.lineTo(26 + (across ? Math.floor(range(r, 0, 3)) : x1) * 38, top + (across ? y1 : Math.floor(range(r, 0, 3))) * 36);
+        g.stroke();
+      }
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Graffiti: tags sprayed in the palette's neon, outlined, dripping, a few in
+ * Chinese. One atlas, `TAG_COLS` by `TAG_ROWS`, shared by every model.
+ */
+function makeTagTexture(inksUsed: number[]): THREE.Texture {
+  const cell = 128;
+  const c = document.createElement('canvas');
+  c.width = cell * TAG_COLS;
+  c.height = cell * TAG_ROWS;
+  const g = c.getContext('2d')!;
+  const r = makeRng(5150);
+  // In the page's first palette; `inksUsed` notes each tag's ink (0 to 4 the neons, 5 and 6 greys) for the remap.
+  const neon = basePalette().neon;
+  const inks = [...neon, '#e8e4dc', '#d0d0c8'];
+  const words = ['反', '乱', '黑', '死'];
+  for (let i = 0; i < TAG_COLS * TAG_ROWS; i++) {
+    const x0 = (i % TAG_COLS) * cell;
+    const y0 = Math.floor(i / TAG_COLS) * cell;
+    const inkIndex = Math.floor(range(r, 0, inks.length));
+    inksUsed[i] = inkIndex;
+    const ink = inks[inkIndex];
+    g.save();
+    g.beginPath();
+    g.rect(x0, y0, cell, cell);
+    g.clip();
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    if ((i === 2 || i === 6) && cjkWorks()) {
+      g.font = `900 ${cell * 0.78}px ${SIGN_FONT}`;
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      const ch = words[i === 2 ? 0 : 1];
+      g.lineWidth = 12;
+      g.strokeStyle = '#08070a';
+      g.strokeText(ch, x0 + cell / 2, y0 + cell / 2);
+      g.fillStyle = ink;
+      g.fillText(ch, x0 + cell / 2, y0 + cell / 2);
+    } else {
+      // A looping scrawl: the same path stroked dark and wide, then in colour, then a pale highlight.
+      const pts: [number, number][] = [];
+      let x = x0 + range(r, 10, 30);
+      let y = y0 + cell * range(r, 0.35, 0.65);
+      for (let k = 0; k < 8; k++) {
+        pts.push([x, y]);
+        x += range(r, 8, 15);
+        y = y0 + cell * range(r, 0.22, 0.78);
+      }
+      const path = () => {
+        g.beginPath();
+        g.moveTo(pts[0][0], pts[0][1]);
+        for (let k = 1; k < pts.length - 1; k++) {
+          g.quadraticCurveTo(pts[k][0], pts[k][1], (pts[k][0] + pts[k + 1][0]) / 2, (pts[k][1] + pts[k + 1][1]) / 2);
+        }
+      };
+      path();
+      g.lineWidth = 30;
+      g.strokeStyle = '#08070a';
+      g.stroke();
+      path();
+      g.lineWidth = 19;
+      g.strokeStyle = ink;
+      g.stroke();
+      path();
+      g.lineWidth = 2.5;
+      g.strokeStyle = 'rgba(255,255,255,0.55)';
+      g.stroke();
+      // Drips.
+      g.strokeStyle = ink;
+      g.lineWidth = 3;
+      for (let k = 0; k < 4; k++) {
+        const [px, py] = pts[1 + Math.floor(range(r, 0, pts.length - 2))];
+        g.beginPath();
+        g.moveTo(px, py);
+        g.lineTo(px, Math.min(y0 + cell - 4, py + range(r, 12, 40)));
+        g.stroke();
+      }
+    }
+    g.restore();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Paint and metal left to the weather: rust blooming in patches and running
+ * in streaks, heavier low down; grime toward the ground. Rust spares the
+ * darkest parts (glass, rubber) and makes what it covers rough and dull.
+ */
+function decay(amount: number, hazard: HazardUniforms, stripes: boolean): (shader: THREE.WebGLProgramParametersWithUniforms) => void {
+  return (shader) => {
+    shader.uniforms.uRust = { value: amount };
+    shader.uniforms.uHazard = hazard.uHazard;
+    shader.uniforms.uHazardColor = hazard.uHazardColor;
+    shader.uniforms.uTintColor = TINT;
+    shader.uniforms.uStripeYellow = hazard.uStripeYellow;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vObj;\nattribute vec3 aEdge;\nvarying vec3 vEdge;\nvarying vec3 vObjN;\nattribute float aTint;\nvarying float vTint;\nattribute float aTrim;\nvarying float vTrim;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObj = position;\nvEdge = aEdge;\nvObjN = normal;\nvTint = aTint;\nvTrim = aTrim;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+varying vec3 vObj;
+varying vec3 vEdge;
+varying vec3 vObjN;
+varying float vTint;
+varying float vTrim;
+uniform vec3 uTintColor;
+uniform float uStripeYellow;
+uniform float uRust;
+uniform float uHazard;
+uniform vec3 uHazardColor;
+float dHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float dNoise(vec3 x) {
+  vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(dHash(i), dHash(i + vec3(1, 0, 0)), f.x), mix(dHash(i + vec3(0, 1, 0)), dHash(i + vec3(1, 1, 0)), f.x), f.y),
+             mix(mix(dHash(i + vec3(0, 0, 1)), dHash(i + vec3(1, 0, 1)), f.x), mix(dHash(i + vec3(0, 1, 1)), dHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+// Faded paint (the catalogue's) takes some of the palette's light, its brightness kept.
+if (vTint > 0.0) {
+  float tLum = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+  vec3 tDir = uTintColor / max(1e-4, dot(uTintColor, vec3(0.2126, 0.7152, 0.0722)));
+  diffuseColor.rgb = mix(diffuseColor.rgb, tLum * tDir, vTint * ${TINT_AMOUNT.toFixed(2)});
+}
+// Concrete road barriers (a trim of 2): bold diagonal stripes, in the hazard colour or (as a call) always yellow.
+float hzStr = 0.0;
+vec3 hzStrCol = uStripeYellow > 0.5 ? vec3(0.95, 0.66, 0.04) : uHazardColor;
+if (vTrim > 1.5) {
+  float sCoord = abs(vObjN.x) > 0.5 ? (vObj.z + vObj.y) : (vObj.x + vObj.y);
+  hzStr = step(0.5, fract(sCoord * ${HAZARD.barrierStripes.toFixed(2)})) * step(0.06, vObj.y) * (1.0 - step(0.6, abs(vObjN.y)));
+  // Dimmed here: the hazard look brightens every body twice over below, and the stripes must stay coloured, not white.
+  diffuseColor.rgb = mix(diffuseColor.rgb, hzStrCol * 0.32, hzStr);
+}
+float dN = dNoise(vObj * 1.3) * 0.65 + dNoise(vObj * 4.1) * 0.35;
+float dS = dNoise(vec3(vObj.x * 7.0 + vObj.z * 7.0, vObj.y * 0.4, 3.0));
+float dLow = 1.0 - smoothstep(0.0, 1.6, vObj.y);
+float rust = smoothstep(0.66, 0.84, dN * 0.8 + dS * 0.25 + dLow * 0.32) * uRust * (1.0 - 0.8 * vTint);
+#ifdef USE_COLOR
+rust *= smoothstep(0.015, 0.06, max(vColor.r, max(vColor.g, vColor.b)));
+#endif
+vec3 rustCol = mix(vec3(0.16, 0.06, 0.025), vec3(0.36, 0.15, 0.05), dNoise(vObj * 9.0));
+float hzStripe = 0.0;
+float dFloor = 0.45;
+if (uHazard > 0.0) {
+  // Brighter bodies: the paint lifted, the grime toward the ground kept as a tint rather than darkness.
+  diffuseColor.rgb *= 1.0 + ${HAZARD.body.toFixed(2)} * uHazard;
+  dFloor = mix(0.45, ${HAZARD.groundFloor.toFixed(2)}, uHazard);
+  ${stripes ? `// Hazard chevrons in a band low across the end facing you, worn by the rust like everything else.
+  float hzFacing = smoothstep(0.55, 0.8, vObjN.z);
+  float hzBand = step(${HAZARD.bandLow.toFixed(2)}, vObj.y) * step(vObj.y, ${HAZARD.bandHigh.toFixed(2)});
+  // A lighter hand on vehicles: the chevrons only a small patch in the middle of the end facing you.
+  // (A trim under a quarter, the UK cones, has no chevrons at all: its own white sleeves are its stripes.)
+  hzBand *= vTrim > 0.999 ? 1.0 : vTrim >= 0.25 ? step(abs(vObj.x), ${HAZARD.patchHalfWidth.toFixed(2)}) * step(vObj.y, ${HAZARD.patchTop.toFixed(2)}) : 0.0;
+  float hzChev = step(0.5, fract((abs(vObj.x) - vObj.y) * ${HAZARD.chevrons.toFixed(2)}));
+  hzStripe = hzFacing * hzBand * hzChev * uHazard;
+  diffuseColor.rgb = mix(diffuseColor.rgb, uHazardColor, hzStripe);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.04), hzFacing * hzBand * (1.0 - hzChev) * uHazard);` : ''}
+}
+diffuseColor.rgb = mix(diffuseColor.rgb, rustCol, rust);
+hzStripe *= 1.0 - rust;
+diffuseColor.rgb *= 1.0 - 0.3 * smoothstep(0.6, 0.95, dS) * uRust;
+diffuseColor.rgb *= mix(dFloor, 1.0, smoothstep(0.0, 1.1, vObj.y));`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+float hzLine = 0.0;
+float hzRim = 0.0;
+totalEmissiveRadiance += hzStrCol * hzStr * ${HAZARD.barrierGlow.toFixed(2)};
+if (uHazard > 0.0) {
+  // Glowing hyperspace along the creases and outlines, a fixed width close up and never thinner than a
+  // pixel or so far off; a rim where the surface turns away from you.
+  float eD = min(min(vEdge.x, vEdge.y), vEdge.z);
+  float eW = max(${HAZARD.edgeWidth.toFixed(3)}, ${HAZARD.edgePixels.toFixed(2)} * fwidth(eD));
+  hzLine = (1.0 - smoothstep(eW * 0.5, eW, eD)) * (1.0 - rust * 0.7) * uHazard * mix(${HAZARD.lightEdges.toFixed(2)}, 1.0, step(0.999, vTrim));
+  hzRim = pow(1.0 - saturate(abs(dot(normal, normalize(vViewPosition)))), 4.0) * uHazard;
+  totalEmissiveRadiance += uHazardColor * (hzLine * ${HAZARD.edgeGlow.toFixed(2)} + hzRim * ${HAZARD.rim.toFixed(2)} + hzStripe * ${HAZARD.stripeGlow.toFixed(2)});
+}`)
+      .replace('#include <fog_fragment>', `#include <fog_fragment>
+#ifdef USE_FOG
+// The hyperspace and rim keep some of their light through the haze, so the shape still reads far off.
+// Far off, where an obstacle is a few pixels, a faint wash of the colour over the whole body as well.
+if (uHazard > 0.0) {
+  float hzFar = smoothstep(0.03, 0.3, fogFactor);
+  gl_FragColor.rgb += uHazardColor * ((hzLine * ${HAZARD.edgeGlow.toFixed(2)} + hzRim * ${HAZARD.farRim.toFixed(2)}) * ${HAZARD.throughFog.toFixed(2)} + ${HAZARD.farWash.toFixed(2)} * uHazard) * hzFar;
+}
+#endif`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 1.0, rust);')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= 1.0 - rust;');
+  };
+}
+
+/** The palette light that faded paint is tinted toward (the live haze), and how far at most. */
+const TINT = { value: live.haze.color };
+const TINT_AMOUNT = 0.3;
+
+/** The hazard look's shared uniforms: how much of it (\`look.hazard\`) and the palette's hazard colour. */
+interface HazardUniforms {
+  uHazard: { value: number };
+  uHazardColor: { value: THREE.Color };
+  /** concrete road barriers' stripes: 0 in the hazard colour, 1 always yellow (a call for Ed) */
+  uStripeYellow: { value: number };
+}
+
+/** The floating numbers' size against what it was on 2.4 m lanes (Ed, 2026-12-07: about 10% smaller). */
+export const NUMBER_SCALE = 0.9;
+
+/** The hazard look, at \`look.hazard\` 1. */
+export const HAZARD = {
+  /** bodies this much brighter (1 = twice as bright) */
+  body: 1.0,
+  /** the darkening toward the ground goes down to this, not 0.45 */
+  groundFloor: 0.85,
+  /** the chevron band on the end facing you, metres above the ground (model units), and chevrons per metre */
+  bandLow: 0.12, bandHigh: 0.5, chevrons: 2.4,
+  /** edge hyperspace: width close up (model metres), least width far off (pixels), how brightly they glow */
+  edgeWidth: 0.045, edgePixels: 1.8, edgeGlow: 1.5,
+  /** the rim where a surface turns away, and the chevrons' own glow */
+  rim: 0.12, stripeGlow: 0.6,
+  /** how much of the hyperspace' and rim's light survives the fog */
+  throughFog: 0.9,
+  /** far off: a stronger rim, and a faint wash of the colour over the whole body */
+  farRim: 0.6, farWash: 0.18,
+  /** this much taller (the garage frames by it too), and wider where the lane allows */
+  taller: 0.3,
+  /**
+   * drawn half-width at most this far from the lane's centre, in lanes: without the hazard look `inLane`
+   * (1.14 m on the old 2.4 m lane), with it `halfWidth` (Ed: up to 5% out of its lane; 1.26 m on 2.4 m)
+   */
+  inLane: 0.475, halfWidth: 0.525,
+  /** vehicles (a lighter hand): the chevron patch's half width and top (model metres), and how bright their edge hyperspace are */
+  patchHalfWidth: 0.32, patchTop: 0.4, lightEdges: 0.6,
+  /** concrete road barriers: diagonal stripes per metre, and their own faint glow */
+  barrierStripes: 2.2, barrierGlow: 0.25,
+  /** the glow under an enemy rider, in the hazard colour */
+  riderPool: 0.35,
+};
+
+/** An enemy rider's bike in its prime's live colours. */
+function recolourRider(bike: Bike, level: number): void {
+  const lp = livePrime(level);
+  bike.recolour(lp.identity ? null : lp.remap);
+}
+
+export class Obstacles {
+  readonly group = new THREE.Group();
+  private spare = new Map<ObstacleKind, Visual[]>();
+  private spareBikes = new Map<number, Bike[]>();
+  private live = new Map<number, Visual>();
+  private lights: THREE.PointLight[] = [];
+  private time = { value: 0 };
+  private arrowTex = makeArrowTexture();
+  /** hazard lamps: two sets that flash in turn */
+  private blink = { a: { value: 1 }, b: { value: 1 } };
+  /** the hazard look (\`look.hazard\`, which the view copies in) and the palette's hazard colour */
+  private hz: HazardUniforms = { uHazard: { value: 1 }, uHazardColor: { value: live.hazard.color }, uStripeYellow: { value: 0 } };
+
+  /** Concrete road barriers' stripes always yellow (true) or in the palette's hazard colour (false). */
+  set stripeYellow(on: boolean) {
+    this.hz.uStripeYellow.value = on ? 1 : 0;
+  }
+  /** the live colours this was last painted in (see liveColorVersion) */
+  private painted = -1;
+
+  /** How much of the hazard look to draw: 0 is the look before it, 1 is all of it. */
+  set hazard(amount: number) {
+    this.hz.uHazard.value = Math.max(0, amount);
+  }
+  get hazard(): number {
+    return this.hz.uHazard.value;
+  }
+
+  // Shared materials, one per slot; the accents one per prime.
+  private materials: Record<Exclude<Slot, 'accent'>, THREE.Material>;
+  private accents = new Map<number, THREE.MeshBasicMaterial>();
+  /** the same, as a list (walked without allocating) */
+  private accentList: { level: number; m: THREE.MeshBasicMaterial }[] = [];
+  private sign: THREE.MeshBasicMaterial;
+  private tags: THREE.MeshStandardMaterial;
+  private tagsShader: ((shader: THREE.WebGLProgramParametersWithUniforms) => void) | null = null;
+
+  /**
+   * Lights in a city in decline (see \`LIGHT_KINDS\`): steady, hazard lamps
+   * flashing in turn, failing (stuttering, with bad spells), or dying (dark
+   * with the odd sputter). Used by the lights, the accents and the signs.
+   */
+  private lightsShader = (shader: THREE.WebGLProgramParametersWithUniforms): void => {
+    shader.uniforms.uBlinkA = this.blink.a;
+    shader.uniforms.uBlinkB = this.blink.b;
+    shader.uniforms.uTime = this.time;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aBlink;\nvarying float vBlink;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBlink = aBlink;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+uniform float uBlinkA;
+uniform float uBlinkB;
+uniform float uTime;
+varying float vBlink;
+float lHash(float n) { return fract(sin(n) * 43758.5453); }
+float lightLevel(float b) {
+  float kind = floor(b + 0.001);
+  float seed = fract(b) * 97.0;
+  if (kind < 0.5) return 1.0;
+  if (kind < 1.5) return uBlinkA;
+  if (kind < 2.5) return uBlinkB;
+  float tick = floor(uTime * 14.0 + seed);
+  if (kind < 3.5) {
+    float spell = step(0.8, lHash(seed + floor(uTime * 1.7 + seed)));
+    float h = lHash(seed * 3.1 + tick);
+    return spell > 0.5 ? (h > 0.5 ? 1.0 : 0.05) : (h > 0.06 ? 1.0 : 0.3);
+  }
+  return lHash(seed * 7.3 + tick) > 0.93 ? 0.8 : 0.03;
+}`)
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= lightLevel(vBlink);');
+  };
+
+  constructor(private glowTex: THREE.Texture) {
+    const worn = bikeDetail.texture ? wornTexture() : null;
+    const env = bikeEnvironment();
+    const paint = new THREE.MeshStandardMaterial({
+      vertexColors: true, roughness: 0.82, metalness: 0.3, map: worn, roughnessMap: worn, bumpMap: worn, bumpScale: 1.5,
+      envMap: env, envMapIntensity: 0.45,
+    });
+    const metal = new THREE.MeshStandardMaterial({
+      vertexColors: true, roughness: 0.5, metalness: 0.85, map: worn, roughnessMap: worn, envMap: env, envMapIntensity: 1.0,
+    });
+    paint.onBeforeCompile = withBend(decay(0.9, this.hz, true));
+    metal.onBeforeCompile = withBend(decay(0.6, this.hz, false));
+    const glow = new THREE.MeshBasicMaterial({ vertexColors: true });
+    glow.onBeforeCompile = withBend(this.lightsShader);
+    this.sign = new THREE.MeshBasicMaterial({ map: makeSignTexture(), color: new THREE.Color(1.5, 1.5, 1.5) });
+    this.sign.onBeforeCompile = withBend(this.lightsShader);
+    addRemap(this.sign, { value: live.neon[0].remap });
+    const inksUsed: number[] = [];
+    const tags = makeTagTexture(inksUsed);
+    this.tags = new THREE.MeshStandardMaterial({
+      map: tags, emissiveMap: tags, emissive: 0xffffff, emissiveIntensity: 0.3, alphaTest: 0.5, roughness: 0.85, metalness: 0,
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+    });
+    // Each tag follows its neon ink in the live palette (the greys stay as they are).
+    const tagUniforms = { uTagInk: { value: inksUsed }, uNeonRemap: { value: live.neon.map((l) => l.remap) } };
+    const cells = TAG_COLS * TAG_ROWS;
+    const tagRemap = `{
+      vec2 tagCell = floor(vec2(vMapUv.x * ${TAG_COLS.toFixed(1)}, (1.0 - vMapUv.y) * ${TAG_ROWS.toFixed(1)}));
+      int tagInk = int(uTagInk[int(clamp(tagCell.x + tagCell.y * ${TAG_COLS.toFixed(1)}, 0.0, ${(cells - 1).toFixed(1)}))] + 0.5);
+      if (tagInk < 5) TAG_TARGET = uNeonRemap[tagInk] * TAG_TARGET;
+    }`;
+    // Installed only once the palette first moves (see repaint): until then the graffiti draws with its
+    // plain shader, exactly as before the drift (the extra shader alone changed which of two touching
+    // surfaces wins at a few edge pixels).
+    this.tagsShader = (shader) => {
+      Object.assign(shader.uniforms, tagUniforms);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>\nuniform float uTagInk[${cells}];\nuniform mat3 uNeonRemap[5];`)
+        .replace('#include <map_fragment>', `#include <map_fragment>\n${tagRemap.replace(/TAG_TARGET/g, 'diffuseColor.rgb')}`)
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${tagRemap.replace(/TAG_TARGET/g, 'totalEmissiveRadiance')}`);
+    };
+    this.materials = { paint, metal, glow, sign: this.sign, decal: this.tags };
+
+    for (let i = 0; i < REAL_LIGHTS; i++) {
+      const light = new THREE.PointLight(0xffffff, 0, 30, 1.7);
+      this.lights.push(light);
+      this.group.add(light);
+    }
+  }
+
+  /** The glowing accent for a prime: its palette colour, bright enough to bloom. */
+  private accent(prime: number): THREE.MeshBasicMaterial {
+    // One material per live colour: huge primes share a few (colourKey), so nothing grows with the number.
+    const key = colourKey(prime);
+    let m = this.accents.get(key);
+    if (!m) {
+      m = this.makeAccent(prime);
+      this.accents.set(key, m);
+      this.accentList.push({ level: prime, m });
+    }
+    return m;
+  }
+
+  private makeAccent(level: number): THREE.MeshBasicMaterial {
+    const m = new THREE.MeshBasicMaterial({ color: livePrime(level).color.clone().multiplyScalar(ACCENT) });
+    m.onBeforeCompile = withBend(this.lightsShader);
+    markNearFade(m);
+    return m;
+  }
+
+  /** The fire on a burning model (its own seed, so no two burn alike). */
+  private flameMaterial(light: THREE.Color): THREE.ShaderMaterial {
+    return new THREE.ShaderMaterial({
+      vertexShader: flameVertex,
+      fragmentShader: flameFragment,
+      uniforms: { uTime: this.time, uSeed: { value: Math.random() * 50 }, uColor: { value: light.clone() }, uNearFade: nearFade },
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+  }
+
+  /**
+   * Things made only once they are first needed, made now and handed back (not kept), so the shaders they
+   * need can be compiled while the loading screen is up (View.warmUp): a model's parts, its number, glow,
+   * pool and fire, an accent, the graffiti as it is drawn once the palette moves, and an enemy rider's
+   * bike. Made quietly (no Math.random) by the caller; none of it goes in the pools, so what is made in
+   * play, and when, is exactly as before.
+   */
+  warmUpSamples(stub: THREE.BufferGeometry): THREE.Object3D[] {
+    const v = this.make('car');
+    this.group.remove(v.group);
+    for (const slot of SLOTS) {
+      const mesh = v.parts[slot]!;
+      mesh.geometry = stub;
+      mesh.visible = true;
+    }
+    v.parts.accent!.material = this.makeAccent(2);
+    // The number over it, with a picture on it as it always has in play (a material with a map is another shader).
+    (v.label.material as THREE.SpriteMaterial).map = this.glowTex;
+    const flame = new THREE.Mesh(stub, this.flameMaterial(new THREE.Color(1, 0.5, 0.1)));
+    v.group.add(flame);
+    const out: THREE.Object3D[] = [v.group];
+    // The graffiti once the palette has moved (installed then; see repaint).
+    if (this.tagsShader) {
+      const tags = this.tags.clone();
+      tags.onBeforeCompile = withBend(this.tagsShader);
+      tags.userData.nearFade = this.tags.userData.nearFade;
+      tags.customProgramCacheKey = this.tags.customProgramCacheKey;
+      out.push(new THREE.Mesh(stub, tags));
+    }
+    const rider = this.make('rider');
+    this.group.remove(rider.group);
+    const bike = generateBike(3, { tier: primeTier(3), neonColor: livePrime(3).baseColor.getHex(), hostile: true });
+    // A blank jacket (a number's would go in the jackets' cache, which play then finds).
+    bike.setJacket(' ', livePrime(3).baseColor);
+    rider.bikeHolder!.add(bike.group);
+    out.push(rider.group);
+    return out;
+  }
+
+  private make(kind: ObstacleKind): Visual {
+    const group = new THREE.Group();
+    const glow = new THREE.Sprite(
+      new THREE.SpriteMaterial({ map: this.glowTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }),
+    );
+    const pool = makeGroundGlow(this.glowTex, 0xffffff, 8, 8, 1);
+    const label = makeLabel(1.9);
+    // (No extra Object3D here: each takes random numbers for its id, which would change what the
+    // seeded runs draw, and \`look.hazard\` 0 must match the look before it exactly.)
+    const v: Visual = {
+      kind, group, stretch: new THREE.Vector2(1, 1), label, glow, pool, parts: {}, flame: null, model: null, phase: Math.random() * 10, level: 0, oid: -1, bareTop: 0, pairHere: false, small: false, spanIndex: -1, spanLong: false,
+      danger: null, bike: null, bikeHolder: null, arrow: null, lastLane: 0, lean: 0,
+    };
+    if (kind === 'rider') {
+      v.bikeHolder = new THREE.Group();
+      group.add(v.bikeHolder);
+      v.arrow = new THREE.Sprite(
+        new THREE.SpriteMaterial({ map: this.arrowTex, transparent: true, depthWrite: false, fog: false, color: new THREE.Color(1.5, 1.5, 0.6) }),
+      );
+      v.arrow.scale.setScalar(1.3);
+      v.arrow.visible = false;
+      v.arrow.renderOrder = 6;
+      group.add(v.arrow);
+      glow.visible = pool.visible = false;
+    } else {
+      for (const slot of SLOTS) {
+        const mesh = new THREE.Mesh(undefined, slot === 'accent' ? undefined : this.materials[slot]);
+        mesh.visible = false;
+        v.parts[slot] = mesh;
+        group.add(mesh);
+      }
+    }
+    group.add(glow, pool, label);
+    // Dissolves where it comes close to the camera, which rides behind and above the bikes (see bend.ts).
+    fadeNearCamera(group);
+    this.group.add(group);
+    return v;
+  }
+
+  /** Dress a visual in the model for its number. */
+  private wear(v: Visual, model: Model, level: number): void {
+    v.glow.visible = v.pool.visible = true;
+    v.bareTop = 0;
+    if (v.model !== model) {
+      v.model = model;
+      for (const slot of SLOTS) {
+        const mesh = v.parts[slot]!;
+        const geo = model.geos[slot];
+        mesh.visible = !!geo;
+        if (geo) mesh.geometry = geo;
+      }
+      if (model.flames) {
+        if (!v.flame) {
+          v.flame = new THREE.Mesh(model.flames, this.flameMaterial(model.light));
+          v.flame.renderOrder = 2;
+          v.group.add(v.flame);
+        }
+        v.flame.geometry = model.flames;
+        (v.flame.material as THREE.ShaderMaterial).uniforms.uColor.value.copy(model.light);
+      }
+      if (v.flame) v.flame.visible = !!model.flames;
+      const light = model.light;
+      v.glow.position.y = Math.min(model.top, 2.2) * 0.7;
+      v.glow.material.color.copy(light).multiplyScalar(0.16);
+      (v.pool.material as THREE.MeshBasicMaterial).color.copy(light).multiplyScalar(0.28);
+    }
+    v.parts.accent!.material = this.accent(level);
+  }
+
+  /**
+   * Float the number above something `top` metres tall. Tall things carry it
+   * on the end facing you instead, low enough to stay in view as you close in.
+   */
+  private placeLabel(v: Visual, top: number): void {
+    const tall = top > 4.2;
+    // The group may be stretched by the hazard look; the number keeps its own size and its height above the top.
+    const { x: sx, y: sy } = v.stretch;
+    // Over a piece of two or three lanes (big machines), every second lane's number floats higher, and long
+    // numbers are drawn smaller still, so neighbours one lane apart never overlap.
+    const lift = v.spanIndex % 2 === 1 ? (tall ? 2.1 : 1.6) : 0;
+    v.label.position.set(0, (tall ? 5.2 : top + 1.8) / sy + lift / sy, tall ? (v.model?.front ?? OBSTACLE_SHAPE[v.kind].halfLength) + 0.5 : 0);
+    // Every number 10% smaller than it was before the lanes widened (Ed, 2026-12-07): with the wider lanes
+    // that clears most of the overlap between neighbouring lanes' numbers.
+    const k = NUMBER_SCALE * (v.small ? 0.68 : 1) * (v.spanIndex >= 0 && v.spanLong ? 0.7 : 1);
+    v.label.scale.set(((tall ? 6.8 : 5) * k) / sx, ((tall ? 3.4 : 2.5) * k) / sy, 1);
+  }
+
+  private takeBike(prime: number): Bike {
+    const spare = this.spareBikes.get(prime);
+    if (spare?.length) return spare.pop()!;
+    // The same machine you would ride for this prime, blacked out.
+    // Built in its prime's colour in the page's first palette, and recoloured to the live one (see repaint).
+    return generateBike(prime, { tier: primeTier(prime), neonColor: livePrime(prime).baseColor.getHex(), hostile: true });
+  }
+
+  private recolourVisual = (vis: Visual): void => {
+    if (vis.bike) recolourRider(vis.bike, vis.level);
+  };
+
+  /** Follow the live palette: the accents in their primes' colours, and the enemy riders' bikes. */
+  private repaint(): void {
+    const v = liveColorVersion();
+    if (v === this.painted) return;
+    this.painted = v;
+    if (this.tagsShader && paletteMoved()) {
+      this.tags.onBeforeCompile = withBend(this.tagsShader);
+      this.tags.needsUpdate = true;
+      this.tagsShader = null;
+    }
+    for (let i = 0; i < this.accentList.length; i++) {
+      const a = this.accentList[i];
+      a.m.color.copy(livePrime(a.level).color).multiplyScalar(ACCENT);
+    }
+    this.live.forEach(this.recolourVisual);
+  }
+
+  private release(v: Visual): void {
+    v.group.visible = false;
+    if (v.bike && v.bikeHolder) {
+      v.bikeHolder.remove(v.bike.group);
+      const list = this.spareBikes.get(v.level) ?? [];
+      list.push(v.bike);
+      this.spareBikes.set(v.level, list);
+      v.bike = null;
+      // Keep the spares few: at huge numbers nearly every rider carries a prime never seen before.
+      while (this.spareBikes.size > 24) {
+        const [oldest, bikes] = this.spareBikes.entries().next().value as [number, Bike[]];
+        bikes.forEach((b) => b.dispose());
+        this.spareBikes.delete(oldest);
+      }
+    }
+    v.level = 0;
+    v.oid = -1;
+    v.pairHere = false;
+    v.small = false;
+    v.spanIndex = -1;
+    const list = this.spare.get(v.kind) ?? [];
+    list.push(v);
+    this.spare.set(v.kind, list);
+  }
+
+  /**
+   * Which model each obstacle wears, if not the ladder's for its kind and number (the catalogue's,
+   * picked from its id). Null from it: no model at all, only the number (the second column of a
+   * two-lane obstacle, whose first column draws the whole thing).
+   */
+  models: ((o: Obstacle) => Model) | null = null;
+  /** Whether an obstacle shows only its number, its model drawn by its other column (with `models`). */
+  bare: (o: Obstacle) => boolean = () => false;
+  /** The catalogue on the road (tuning.sizeClasses): each obstacle wears its variant, walls their barricades. */
+  get variety(): boolean {
+    return tuning.sizeClasses;
+  }
+  /** The smash walls on the road (the view hands the state's list over each frame), for their barricades' gates. */
+  walls: readonly Wall[] = [];
+  /** the ids on the road this frame (reused) */
+  private present = new Set<number>();
+  /** the lit things nearest the bikes this frame (reused) */
+  private nearest: Visual[] = [];
+
+  /**
+   * Models are built when first needed, in the frame an obstacle comes onto the road, 320 m ahead and
+   * beyond the haze (it is first seen at about 290 m). A row can bring several new ones at once (a smash
+   * wall's barricade, four or more), too much for one frame on a slow phone. So a frame builds models
+   * (and enemy riders' bikes) for at most `BUILD_BUDGET` ms; past it, an obstacle waits for the next
+   * frame with only its number showing, still out in the haze. (Not in another model of its kind: a pooled
+   * model may since have been let go by the catalogue, and drawing it would upload it again.) A frame always
+   * builds one (the first), so nothing waits long. Timed on `performance.now`, which the bench's harness
+   * holds still within a frame: there every model is built when it always was, so the frames are as before.
+   */
+  private buildSpent = 0;
+
+  /** What is left of this frame's build budget (ms), for building in the background (the pause screen's riders). */
+  buildRoom(): number {
+    return Math.max(0, BUILD_BUDGET - this.buildSpent);
+  }
+
+  /** Whether this frame may build another model. */
+  private canBuild(): boolean {
+    return this.buildSpent < BUILD_BUDGET;
+  }
+
+  /** Count what building took (since `t0`) against this frame's budget. */
+  private built(t0: number): void {
+    this.buildSpent += performance.now() - t0;
+  }
+
+  /** Set an obstacle's number, and anything about it that depends on the number. */
+  private setLevel(v: Visual, o: Obstacle): void {
+    const level = o.level;
+    if (v.level === level && ((!this.models && !this.variety) || v.oid === o.id)) return;
+    if (v.kind === 'rider' ? v.bikeHolder && !this.spareBikes.get(level)?.length : !this.models && (this.variety || !(v.kind in BUILDERS))) {
+      const wall = o.wall === undefined ? undefined : this.walls.find((w) => w.id === o.wall);
+      const ready = v.kind === 'rider' ? false : dressReady(o, v.pairHere, wall);
+      if (!ready) {
+        if (!this.canBuild()) {
+          // Over this frame's budget: next frame, and only its number until then.
+          perfNote('obstacle model waits a frame');
+          if (v.kind !== 'rider' && (v.model || v.oid !== -2)) {
+            this.unclothe(v, level, OBSTACLE_SHAPE[v.kind].height);
+            v.oid = -2;
+          }
+          return;
+        }
+        const t0 = performance.now();
+        this.dress(v, o, level);
+        this.built(t0);
+        return;
+      }
+    }
+    this.dress(v, o, level);
+  }
+
+  private dress(v: Visual, o: Obstacle, level: number): void {
+    v.level = level;
+    v.oid = o.id;
+    v.danger = null;
+    if (v.kind === 'rider') {
+      if (!v.bikeHolder) return;
+      v.bike = this.takeBike(level);
+      // Enemy riders wear their number as well as showing it overhead.
+      v.bike.setJacket(String(level), livePrime(level).baseColor);
+      recolourRider(v.bike, level);
+      v.bikeHolder.add(v.bike.group);
+      this.placeLabel(v, v.bike.height);
+    } else if (this.models) {
+      const model = this.models(o);
+      if (this.bare(o)) this.unclothe(v, level, model.top);
+      else this.wear(v, model, level);
+    } else if (this.variety || !(v.kind in BUILDERS)) {
+      const wall = o.wall === undefined ? undefined : this.walls.find((w) => w.id === o.wall);
+      const dress = dressFor(o, v.pairHere, wall);
+      v.small = dress.block;
+      // Its place across a piece drawn whole (two-lane pieces of three-digit numbers, and three-lane titans).
+      const whole = v.pairHere && (o.trio || o.pair !== undefined);
+      v.spanIndex = !whole ? -1 : o.trio ? o.trio.indexOf(o.id) : o.pairLane! > o.lane ? 0 : 1;
+      v.spanLong = whole && o.level >= 100;
+      // Two-lane pieces of shorter numbers keep their numbers as they were.
+      if (!o.trio && !v.spanLong) v.spanIndex = -1;
+      if (dress.bare) this.unclothe(v, level, dress.model.top);
+      else this.wear(v, dress.model, level);
+    } else this.wear(v, modelFor(v.kind as LadderKind, level), level);
+  }
+
+  /** No model, only the number (over the second column of a two-lane obstacle). */
+  private unclothe(v: Visual, level: number, top: number): void {
+    v.model = null;
+    v.bareTop = top;
+    for (const slot of SLOTS) v.parts[slot]!.visible = false;
+    if (v.flame) v.flame.visible = false;
+    v.glow.visible = false;
+    v.pool.visible = false;
+    v.parts.accent!.material = this.accent(level);
+  }
+
+  /**
+   * Hand over an enemy rider's bike, for a wipeout. Returns the model and
+   * where it is, or null if that obstacle is not a rider on screen.
+   */
+  surrenderRider(id: number): { bike: Bike; x: number; y: number } | null {
+    const v = this.live.get(id);
+    if (!v || !v.bike || !v.bikeHolder) return null;
+    const bike = v.bike;
+    v.bikeHolder.remove(bike.group);
+    v.bike = null;
+    return { bike, x: v.group.position.x, y: v.group.position.y };
+  }
+
+  /**
+   * Match the drawn obstacles to the ones the simulation currently has.
+   * @param place where an obstacle sits: across the road, and how high (side roads climb), or hidden (on a road that has gone out of sight)
+   */
+  update(
+    obstacles: readonly Obstacle[],
+    dist: number,
+    place: (o: Obstacle) => { x: number; y: number; hidden?: boolean },
+    dt: number,
+    danger: (o: Obstacle) => boolean = () => true,
+  ): void {
+    this.time.value += dt;
+    const t = this.time.value;
+    this.buildSpent = 0;
+    this.repaint();
+
+    // Hazard lamps flash in turn.
+    const on = Math.sin(t * 9) > 0;
+    this.blink.a.value = on ? 3 : 0.25;
+    this.blink.b.value = on ? 0.25 : 3;
+
+    this.present.clear();
+    for (let i = 0; i < obstacles.length; i++) this.present.add(obstacles[i].id);
+    for (const o of obstacles) {
+      let v = this.live.get(o.id);
+      if (!v) {
+        v = this.spare.get(o.kind)?.pop() ?? this.make(o.kind);
+        v.group.visible = true;
+        v.lastLane = o.lane;
+        v.lean = 0;
+        this.live.set(o.id, v);
+      }
+      // A two-lane column whose partner has gone (smashed, or it hit you) stands alone from now on.
+      // A three-lane titan likewise: drawn whole while all three lanes are on the road.
+      if (this.variety && (o.pair !== undefined || o.trio)) {
+        const here = o.trio ? this.present.has(o.trio[0]) && this.present.has(o.trio[1]) && this.present.has(o.trio[2]) : this.present.has(o.pair!);
+        if (here !== v.pairHere) {
+          v.pairHere = here;
+          v.oid = -1;
+        }
+      }
+      this.setLevel(v, o);
+      // A number that would hurt you burns in full colour; one you can ride through is dim and grey.
+      const threat = danger(o);
+      if (threat !== v.danger) {
+        v.danger = threat;
+        const lp = livePrime(o.level);
+        setHologram(v.label, String(o.level), lp.baseColor, threat, lp.holoRemap);
+      }
+      const at = place(o);
+      v.group.position.set(at.x, at.y, -(o.d - dist));
+      v.group.visible = !at.hidden;
+      // Built large, but never wider than its lane.
+      const hz = this.hz.uHazard.value;
+      if (o.kind !== 'rider') {
+        // A two-lane model spans both lanes as built: never squeezed into one, nor widened out of them.
+        const fixed = (v.model?.lanes ?? 1) >= 2 || !!v.model?.fixedWidth;
+        const halfWidth = fixed ? 9 : (v.model?.halfWidth ?? OBSTACLE_SHAPE[o.kind].halfWidth);
+        // Its limits across follow the lane (wider lanes, Ed 2026-12-06): a model keeps its size, room allowing.
+        const inLane = HAZARD.inLane * tuning.laneWidth;
+        const outLane = HAZARD.halfWidth * tuning.laneWidth;
+        const across = Math.min(OBSTACLE_SCALE, inLane / halfWidth);
+        // The hazard look: taller, and wider up to a little out of its lane. Only the drawing grows;
+        // the rules' box (and so what hits what) stays the same.
+        const k = Math.min(1, hz);
+        const wide = Math.min(OBSTACLE_SCALE * (1 + HAZARD.taller * k), (inLane + (outLane - inLane) * k) / halfWidth);
+        if (hz > 0) v.stretch.set(wide / across, 1 + HAZARD.taller * k);
+        else v.stretch.set(1, 1);
+        const sy = v.stretch.y;
+        v.group.scale.set(fixed ? OBSTACLE_SCALE : hz > 0 ? wide : across, OBSTACLE_SCALE * sy, OBSTACLE_SCALE);
+        if (fixed) v.stretch.x = 1;
+        // The number keeps its size; so do the glow over the model and the pool under it (below).
+        if (v.model) this.placeLabel(v, v.model.top);
+        else if (v.bareTop) this.placeLabel(v, v.bareTop);
+      } else {
+        // An enemy rider sits in a faint pool of the hazard colour, which none of your bikes ever wear.
+        v.pool.visible = hz > 0;
+        if (hz > 0) {
+          (v.pool.material as THREE.MeshBasicMaterial).color.copy(this.hz.uHazardColor.value).multiplyScalar(HAZARD.riderPool * Math.min(1, hz));
+          v.pool.scale.setScalar(0.42);
+        }
+      }
+      const flicker = v.model?.flickers ? 0.85 + 0.15 * Math.sin(t * 13 + v.phase) * Math.sin(t * 7.3 + v.phase * 2) : 1;
+      v.glow.scale.set((5 * flicker) / v.stretch.x, (5 * flicker) / v.stretch.y, 5 * flicker);
+      if (o.kind !== 'rider') v.pool.scale.set(flicker / v.stretch.x, flicker, flicker);
+      // Holograms shimmer, and now and then glitch.
+      const glitch = Math.sin(t * 3.1 + v.phase * 7) > 0.985 ? 0.35 : 1;
+      v.label.material.opacity = (0.86 + 0.14 * Math.sin(t * 31 + v.phase)) * glitch;
+
+      if (o.kind === 'rider' && v.bike && v.bikeHolder) {
+        const lateral = dt > 0 ? (o.lane - v.lastLane) / dt : 0;
+        v.lastLane = o.lane;
+        v.lean += (THREE.MathUtils.clamp(-lateral * 0.25, -0.5, 0.5) - v.lean) * Math.min(1, dt * 10);
+        v.bikeHolder.rotation.set(0, v.lean * 0.4, v.lean);
+        for (let w = 0; w < 2; w++) v.bike.wheels[w].rotation.z -= (o.v * dt) / v.bike.wheelRadii[w];
+        if (v.arrow) {
+          const dir = Math.sign(o.targetLane - o.lane);
+          const blinking = o.signal > 0 && Math.sin(t * 22) > -0.2;
+          v.arrow.visible = dir !== 0 && (blinking || o.signal <= 0);
+          v.arrow.position.set(dir * 1.25, 1.1, 0);
+          v.arrow.material.rotation = dir < 0 ? Math.PI : 0;
+        }
+      }
+    }
+    for (const [id, v] of this.live) {
+      if (!this.present.has(id)) {
+        this.release(v);
+        this.live.delete(id);
+      }
+    }
+
+    // Real lights go to whatever lit thing is nearest the bikes (the nearest few, ties to the first met,
+    // as a stable sort would have them, without making a list each frame).
+    const nearest = this.nearest;
+    nearest.length = 0;
+    for (const v of this.live.values()) {
+      const z = v.group.position.z;
+      if (!v.model || !v.group.visible || !(z < 8 && z > -90)) continue;
+      let k = nearest.length;
+      while (k > 0 && Math.abs(nearest[k - 1].group.position.z) > Math.abs(z)) k--;
+      if (k >= this.lights.length) continue;
+      nearest.splice(k, 0, v);
+      if (nearest.length > this.lights.length) nearest.length = this.lights.length;
+    }
+    for (let i = 0; i < this.lights.length; i++) {
+      const light = this.lights[i];
+      const v = nearest[i];
+      if (!v) {
+        light.intensity = 0;
+        continue;
+      }
+      const z = v.group.position.z;
+      light.position.set(v.group.position.x, 2.6, z + 1.5);
+      const model = v.model!;
+      light.color.copy(model.light);
+      const near = 1 - THREE.MathUtils.smoothstep(Math.abs(z), 45, 90);
+      const flicker = model.flickers ? 0.8 + 0.2 * Math.sin(t * 17 + v.phase) * Math.sin(t * 9.1 + v.phase) : 0.9;
+      light.intensity = model.lightPower * near * flicker;
+    }
+  }
+}

@@ -1,0 +1,271 @@
+/**
+ * The palettes: one per run. Each gives the primes their colours (an ordered
+ * scale, so a bigger prime is always brighter or warmer) and gives the city its
+ * light (sky, haze, windows, neon, streetlights). The first run of a page load
+ * is always Ink and vermilion; each restart after a wipeout picks another.
+ *
+ * Plain data and plain functions, no Three.js, so the tests can check every
+ * palette's scale (see test/palettes.test.ts).
+ */
+import { primeIndex } from '../sim/primes';
+import { HUGE_FROM, hugeHex } from './hugeColours';
+
+export interface Palette {
+  /** for `?palette=` and the debug panel */
+  id: string;
+  name: string;
+  /** the primes 2, 3, 5 … 37, in order: each brighter or warmer than the one before */
+  primes: readonly string[];
+  /** what the primes 41 to 59 brighten towards, a step closer with each (from 61 up each prime has its own colour: hugeColours.ts) */
+  beyond: string;
+  /** the sky, from overhead down to the glow on the horizon (six stops) */
+  sky: readonly string[];
+  /** the background and the fog */
+  night: string;
+  haze: string;
+  /** the ground beyond the barriers */
+  ground: string;
+  /** tower structure and roofs */
+  steel: string;
+  roof: string;
+  /** lit windows, the commonest first */
+  windows: readonly string[];
+  /** neon: tower edges and bands, the strips on the masts, the signs */
+  neon: readonly string[];
+  /** the light strips along the left and right barriers */
+  edge: readonly [string, string];
+  /** the streetlights */
+  sodium: string;
+  /** the sky light and ground bounce that light the bikes and obstacles */
+  hemi: readonly [string, string];
+  /** multiplies the road surface: white leaves it as it is */
+  road: string;
+  /** if set, the beams between your bikes and the glow under them use this rather than the prime colours */
+  accent?: string;
+  /**
+   * The hazard colour: what obstacles carry so they stand out (glowing edge strips, hazard
+   * chevrons, a rim that reads through the haze). It sits opposite the palette's own hues, so no
+   * prime, building, sign or road light is that colour (checked in test/palettes.test.ts).
+   */
+  hazard: string;
+}
+
+export const PALETTES: readonly Palette[] = [
+  {
+    id: 'ink',
+    name: 'Ink and vermilion',
+    primes: ['#2c3aa8', '#6640b3', '#9345b6', '#b0439d', '#c94285', '#dd426d', '#e4555d', '#ea654d', '#f07537', '#f6923d', '#f7b358', '#f6d474'],
+    beyond: '#fff6e0',
+    sky: ['#04030a', '#0b0814', '#150f22', '#1e1428', '#4e1c2c', '#b4442a'],
+    night: '#0b0814',
+    haze: '#221630',
+    ground: '#06040a',
+    steel: '#100c1a',
+    roof: '#08060e',
+    windows: ['#ffcf8a', '#ffb070', '#ff7a5a', '#fff0d0', '#b8a0ff'],
+    neon: ['#ff4b2b', '#e8b04a', '#ff4b2b', '#e8b04a', '#b898ff'],
+    edge: ['#ff4b2b', '#e8b04a'],
+    sodium: '#ffb050',
+    hemi: ['#4a3a78', '#1a0e14'],
+    road: '#f4eef0',
+    hazard: '#00ffe0', // cold acid aqua against ink and vermilion
+  },
+  {
+    id: 'steel',
+    name: 'Steel to ember',
+    primes: ['#2b4a7a', '#416593', '#537da9', '#6797c1', '#90afc7', '#aeb9bd', '#c1bcb2', '#cdb29f', '#dda281', '#ec8953', '#e96537', '#e03c22'],
+    beyond: '#fff0e0',
+    sky: ['#04070f', '#0a1020', '#111a2c', '#1a2438', '#2c3448', '#6a5040'],
+    night: '#0a1020',
+    haze: '#1c2840',
+    ground: '#05070c',
+    steel: '#0d1424',
+    roof: '#080c16',
+    windows: ['#ffc27a', '#bfe0ff', '#ffe0b0', '#8fc4ff', '#ff9a60'],
+    neon: ['#6fb8ff', '#ff7a45', '#6fb8ff', '#ffb070', '#a8d4ff'],
+    edge: ['#6fb8ff', '#ff7a45'],
+    sodium: '#ff9a3a',
+    hemi: ['#3a5a90', '#10141c'],
+    road: '#e8eef8',
+    hazard: '#40ff60', // acid green between steel blue and ember
+  },
+  {
+    id: 'jade',
+    name: 'Sodium and jade',
+    primes: ['#1a447c', '#1b567a', '#166479', '#0e7178', '#17817a', '#1c937b', '#25a87c', '#5cbb7c', '#85d27c', '#b9e184', '#e6ee8f', '#fff4c0'],
+    beyond: '#fffbe8',
+    sky: ['#030a08', '#07130f', '#0c1c16', '#14261f', '#2a3424', '#7a5a2a'],
+    night: '#07130f',
+    haze: '#16261e',
+    ground: '#040806',
+    steel: '#0c1612',
+    roof: '#060c0a',
+    windows: ['#ffc870', '#ffdc96', '#8ff0c8', '#fff0c8', '#ffb050'],
+    neon: ['#2fe0b0', '#ffcf7a', '#2fe0b0', '#ffb050', '#7af0d0'],
+    edge: ['#2fe0b0', '#ffcf7a'],
+    sodium: '#ffa838',
+    hemi: ['#3a6a5a', '#141a10'],
+    road: '#f0eee0',
+    hazard: '#ff6ab8', // hot pink against jade and sodium
+  },
+  {
+    id: 'dusk',
+    name: 'Dusk to dawn',
+    primes: ['#3a2ab8', '#7024b2', '#9727aa', '#b82fa2', '#d33f9c', '#e95496', '#ff6890', '#ff8a95', '#ffa99a', '#ffc9a4', '#ffe8bd', '#fffcd8'],
+    beyond: '#fffaf4',
+    sky: ['#06030c', '#0d0716', '#170b22', '#24112e', '#5a1e4a', '#c45a7a'],
+    night: '#0d0716',
+    haze: '#2a1236',
+    ground: '#08040c',
+    steel: '#140a1c',
+    roof: '#0a0612',
+    windows: ['#ffb0d8', '#ff8ac0', '#ffd0e8', '#ffc0a0', '#d0a0ff'],
+    neon: ['#ff5fc8', '#ff8ad8', '#ff5fc8', '#ffb0e0', '#c070ff'],
+    edge: ['#ff5fc8', '#ffb0e0'],
+    sodium: '#ffb0a0',
+    hemi: ['#6a3a8a', '#1a0a18'],
+    road: '#f4e8f0',
+    hazard: '#39e639', // acid green against dusk violet and pink
+    accent: '#5fe8ff',
+  },
+  {
+    id: 'acid',
+    name: 'Acid on graphite',
+    primes: ['#34465f', '#34525d', '#325c5a', '#306a56', '#39794c', '#408c40', '#60a13a', '#82b930', '#acd635', '#dff649', '#f3fc9d', '#fbffd0'],
+    beyond: '#ffffff',
+    sky: ['#050606', '#0b0d0e', '#121518', '#1a1e22', '#262c26', '#3e4a2a'],
+    night: '#0b0d0e',
+    haze: '#1c2022',
+    ground: '#050606',
+    steel: '#14171a',
+    roof: '#0a0c0e',
+    windows: ['#e8f0d8', '#c8ff70', '#d8e0e8', '#f0f8c0', '#a0b0b8'],
+    neon: ['#b6ff3a', '#e8ff60', '#b6ff3a', '#ff9a2a', '#d0d8e0'],
+    edge: ['#b6ff3a', '#ff9a2a'],
+    sodium: '#e8f0c0',
+    hemi: ['#4a5450', '#121410'],
+    road: '#e8ece8',
+    hazard: '#ff44ba', // hot magenta against acid green
+  },
+  {
+    id: 'moon',
+    name: 'Moonlight and ice',
+    primes: ['#4a2cb0', '#3c4ac4', '#2b62d2', '#2a79d6', '#218fdb', '#35a8e1', '#47c0e6', '#79daed', '#b8eef3', '#d7f1e7', '#ebf1d8', '#fff0c8'],
+    beyond: '#ffffff',
+    sky: ['#020308', '#060a16', '#0c1426', '#152036', '#2a3a5a', '#7a90b8'],
+    night: '#060a16',
+    haze: '#18243a',
+    ground: '#03050a',
+    steel: '#0e1422',
+    roof: '#080c16',
+    windows: ['#d8ecff', '#a8d8ff', '#f0f6ff', '#c0c8ff', '#8ab8e8'],
+    neon: ['#9fdcff', '#e8f4ff', '#7ab8ff', '#c8d8ff', '#9fdcff'],
+    edge: ['#9fdcff', '#e8f4ff'],
+    sodium: '#d8e8ff',
+    hemi: ['#4a5a90', '#0a0e18'],
+    road: '#e0e8f4',
+    hazard: '#ff5c71', // hot coral against moonlight and ice
+  },
+  {
+    id: 'lantern',
+    name: 'Paper lantern',
+    primes: ['#841a4e', '#961a3e', '#af2135', '#cd2a2e', '#df452c', '#e96330', '#f37f37', '#fa9d4e', '#feb964', '#ffd397', '#ffe8c4', '#fff8e8'],
+    beyond: '#ffffff',
+    sky: ['#060302', '#0e0806', '#18100a', '#22140e', '#4a2010', '#a8401c'],
+    night: '#0e0806',
+    haze: '#28160e',
+    ground: '#070403',
+    steel: '#160e0a',
+    roof: '#0c0806',
+    windows: ['#ffe8c0', '#ffd090', '#ff6a40', '#fff4e0', '#ffb070'],
+    neon: ['#e8382c', '#fff1d6', '#e8382c', '#ffb060', '#ff6040'],
+    edge: ['#e8382c', '#fff1d6'],
+    sodium: '#ffc070',
+    hemi: ['#6a4030', '#1a0c08'],
+    road: '#f8eee4',
+    hazard: '#20a8ff', // electric blue against lantern red and gold
+  },
+];
+
+/** The colours of the city's light: windows, neon, barrier strips, streetlights, the sky's glow, and the accent if any. */
+export function cityLights(palette: Palette): string[] {
+  return [
+    ...palette.windows, ...palette.neon, ...palette.edge, palette.sodium, palette.sky[palette.sky.length - 1],
+    ...(palette.accent ? [palette.accent] : []),
+  ];
+}
+
+/** The first run of every page load. */
+export const FIRST_PALETTE = 'ink';
+
+export function paletteById(id: string): Palette | undefined {
+  return PALETTES.find((p) => p.id === id);
+}
+
+const parse = (hex: string) => {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+};
+const hex = (c: number[]) => `#${c.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')}`;
+
+/**
+ * A prime's colour in a palette, as '#rrggbb'. Primes 2 to 37 take the scale in
+ * order; the next five (41 to 59) take the top colour a step closer to `beyond`
+ * (a fifth of the remaining way per prime), so it keeps getting brighter.
+ * Below 61, anything that is not a prime takes the colour of the prime just below it.
+ * From 61 up, every number takes a colour of its own from the palette's family,
+ * worked out from the number itself (hugeColours.ts).
+ */
+export function primeHex(palette: Palette, p: number): string {
+  if (p >= HUGE_FROM) return hugeHex(palette, p);
+  const idx = primeIndex(Math.max(2, p));
+  const scale = palette.primes;
+  if (idx < scale.length) return scale[idx];
+  const k = 1 - 0.8 ** (idx - scale.length + 1);
+  const a = parse(scale[scale.length - 1]);
+  const b = parse(palette.beyond);
+  return hex(a.map((v, i) => v + (b[i] - v) * k));
+}
+
+/**
+ * Chooses each run's palette: the first is always Ink and vermilion; after that,
+ * each restart draws from a shuffled bag of the others, so every palette comes
+ * round before any repeats, and never the one just used.
+ */
+export class PaletteChooser {
+  private bag: string[] = [];
+  private last: string | null = null;
+
+  /** @param random 0..1, Math.random in the game, seeded in the tests */
+  constructor(private random: () => number = Math.random, private ids: readonly string[] = PALETTES.map((p) => p.id)) {}
+
+  /**
+   * @param showing the palette on screen now, if the drift has moved on from the one this
+   *   chooser last gave: never picked, so a restart always visibly changes palette
+   */
+  next(showing?: string): string {
+    if (this.last === null) return (this.last = FIRST_PALETTE);
+    if (!this.bag.length) this.refill();
+    let id = this.bag.pop()!;
+    if (id === showing) {
+      // Put it back for later and take the next one (from a fresh round if this one is used up).
+      if (!this.bag.length) this.refill(showing);
+      const other = this.bag.pop();
+      if (other !== undefined) {
+        this.bag.unshift(id);
+        id = other;
+      }
+    }
+    this.last = id;
+    return id;
+  }
+
+  private refill(skip?: string): void {
+    this.bag = this.ids.filter((id) => id !== this.last && id !== skip);
+    // Fisher-Yates
+    for (let i = this.bag.length - 1; i > 0; i--) {
+      const j = Math.floor(this.random() * (i + 1));
+      [this.bag[i], this.bag[j]] = [this.bag[j], this.bag[i]];
+    }
+  }
+}
