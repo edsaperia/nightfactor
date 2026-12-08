@@ -845,7 +845,6 @@ requestAnimationFrame(frame);
     status: () => audio.whisperStatus(),
     hurry: () => audio.whisperForChecks?.hurry(),
     jumpTo: (i: number) => audio.whisperForChecks?.jumpTo(i),
-    cue: (kind: string, delay?: number) => audio.whisperForChecks?.cue(kind, delay),
     /** for checks: the gap range, seconds (the earliest a line may come after the last, and the latest) */
     gaps: (min: number, max: number) => {
       const w = audio.whisperForChecks;
