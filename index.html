@@ -143,89 +143,151 @@
       }
       #paused p { margin: 10px 0 0; font-size: 12px; line-height: 2.1; letter-spacing: 0.22em; text-indent: 0.22em; text-transform: uppercase; text-shadow: 0 0 8px #000, 0 0 3px #000; }
       /*
-       * The pause screen's grid (Ed, 2026-12-08: "look at it on different screens and tidy it up; grids, spacing, etc."):
-       * margins of 16 px inside the safe areas, one spacing scale (8, 12, 16, 24 px), and three groups along the bottom
-       * band, centred on the play and sound buttons' line (16 px up, 44 px tall): the settings (whisper, debug) on the
-       * left, the actions (tutorial, QR) centred under the hint, play and sound on the right. The credit and the
-       * copyright are the footer: in the band between the corner groups on a wide screen, in the column above the band
-       * on a narrower one. --band is the band's top, 16 + 44 + 12 px above the bottom inset.
+       * The pause screen's controls (Ed, 2026-12-08, after #216: "Have another go at this, you can rename and rearrange
+       * buttons"). One button system in the palette's accent, in three weights: Resume filled (the primary), the actions
+       * and switches outlined, the footer's links plain text. One centre line; margins of 16 px inside the safe areas.
+       * Mock-ups: ?pauselayout=a|b|c.
        */
-      #paused { --pill: 26px; --band: calc(max(16px, env(safe-area-inset-bottom)) + 72px); }
-      #paused .settings {
-        position: absolute; left: max(16px, env(safe-area-inset-left)); bottom: calc(max(16px, env(safe-area-inset-bottom)) + 9px);
-        display: flex; gap: 8px; align-items: center;
+      #paused { --a: var(--accent-rgb, 0, 220, 255); }
+      /* The pause screen has its own Resume and Sound: the corner buttons step aside while it is up. */
+      #hud.paused #pause, #hud.paused #mute { visibility: hidden; }
+      #paused .menu, #paused .foot { position: relative; flex: none; }
+      #paused .menu button {
+        font: inherit; cursor: pointer; box-sizing: border-box; white-space: nowrap; margin: 0;
+        display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+        height: 36px; padding: 0 14px; border-radius: 18px; font-size: 11px; letter-spacing: 0.2em; text-transform: uppercase;
+        color: rgb(var(--a)); background: rgba(10, 6, 20, 0.62); border: 1px solid rgba(var(--a), 0.6);
+        box-shadow: 0 0 8px rgba(var(--a), 0.18); text-shadow: 0 0 6px rgba(var(--a), 0.55);
+        -webkit-tap-highlight-color: transparent; outline: none; transition: opacity 0.2s, box-shadow 0.2s, background 0.2s;
       }
-      #hud:not(.posed) #paused .settings { bottom: calc(max(16px, env(safe-area-inset-bottom)) + 74px); }
-      /* The pills: the debug button (Ed, 2026-12-07; one tap copies the debug text, src/debugLine.ts, replay code and
-         all, to paste into a message) and the whisper switch (src/audio/whisper.ts; dimmer and struck through when off),
-         in the palette's accent (drifting with it), and the actions' pills, a little larger. */
-      #paused .copydebug, #paused .whisper, #paused .actions button {
-        height: var(--pill); min-width: 76px; padding: 0 12px; box-sizing: border-box; border-radius: 13px; cursor: pointer;
-        font: inherit; font-size: 10px; line-height: 24px; letter-spacing: 0.22em; text-indent: 0.22em; text-transform: uppercase; white-space: nowrap;
-        color: rgba(var(--accent-rgb, 207, 234, 255), 0.85); background: rgba(10, 6, 20, 0.55);
-        border: 1px solid rgba(var(--accent-rgb, 0, 220, 255), 0.45); box-shadow: 0 0 8px rgba(var(--accent-rgb, 0, 220, 255), 0.2);
-        text-shadow: 0 0 6px rgba(var(--accent-rgb, 0, 220, 255), 0.6);
-        -webkit-tap-highlight-color: transparent; outline: none; opacity: 0.8; transition: opacity 0.2s, box-shadow 0.2s;
+      #paused .menu button .name { margin-right: -0.2em; }
+      #paused .menu button:hover, #paused .menu button:focus-visible { box-shadow: 0 0 14px rgba(var(--a), 0.5); }
+      #paused .menu button:active { transform: scale(0.96); }
+      #paused .menu .ic { width: 13px; height: 13px; flex: none; display: block; }
+      #paused .menu .ic.note { width: auto; height: auto; font-size: 15px; line-height: 13px; text-shadow: inherit; }
+      #paused .menu .resume {
+        height: 44px; border-radius: 22px; font-size: 13px; color: #0a0614; text-shadow: none; border-color: rgb(var(--a));
+        background: rgba(var(--a), 0.92); box-shadow: 0 0 18px rgba(var(--a), 0.45);
       }
-      #paused .copydebug:hover, #paused .copydebug:focus-visible, #paused .copydebug.done, #paused .whisper:hover, #paused .whisper:focus-visible,
-      #paused .actions button:hover, #paused .actions button:focus-visible { opacity: 1; box-shadow: 0 0 12px rgba(var(--accent-rgb, 0, 220, 255), 0.45); }
-      #paused .whisper.off, #paused .whisper.off:hover { opacity: 0.4; box-shadow: none; text-decoration: line-through; }
-      #paused .copydebug:active, #paused .whisper:active, #paused .actions button:active { transform: scale(0.96); }
-      /* The actions (Ed, 2026-12-08, question 526 and the QR card): centred under the hint. */
-      #paused .actions { position: relative; display: flex; gap: 12px; justify-content: center; margin-top: 16px; flex: none; }
-      #paused .actions button { height: 30px; min-width: 112px; border-radius: 15px; font-size: 11px; line-height: 28px; opacity: 0.9; }
-      #paused .actions .qr { min-width: 0; display: inline-flex; align-items: center; gap: 8px; }
-      #paused .actions .qr svg { width: 13px; height: 13px; display: block; }
-      /* The footer: the whisper's credit (CC BY asks for it) and the copyright, small and quiet. */
-      #paused .foot { position: relative; margin-top: 16px; flex: none; max-width: 640px; }
+      #paused .menu .resume .ic { width: 12px; height: 14px; }
+      /* A switch: its state written out, with a lamp, lit when on; dim when off. */
+      #paused .menu .toggle .state { display: inline-flex; align-items: center; gap: 6px; min-width: 3.2em; justify-content: flex-start; opacity: 0.9; }
+      #paused .menu .toggle .state::before {
+        content: ''; width: 7px; height: 7px; border-radius: 50%; background: rgb(var(--a)); box-shadow: 0 0 6px rgb(var(--a)); flex: none;
+      }
+      #paused .menu .toggle.off { opacity: 0.55; box-shadow: none; }
+      #paused .menu .toggle.off .state::before { background: none; box-shadow: none; border: 1px solid currentColor; width: 5px; height: 5px; }
+      /* The footer: quiet text. */
       #hud #paused .foot p {
-        margin: 0; padding: 0; font-size: 8.5px; line-height: 1.5; letter-spacing: 0.08em; text-indent: 0; text-transform: none; color: rgba(207, 234, 255, 0.45);
+        margin: 0; padding: 0; font-size: 8.5px; line-height: 1.6; letter-spacing: 0.08em; text-indent: 0; text-transform: none; color: rgba(207, 234, 255, 0.5);
       }
-      #hud #paused .foot p.copyright { margin-top: 4px; font-size: 9px; letter-spacing: 0.22em; text-indent: 0.22em; text-transform: uppercase; color: rgba(207, 234, 255, 0.55); }
+      #hud #paused .foot p.links { display: flex; justify-content: center; align-items: center; gap: 10px; margin-top: 4px; font-size: 9px; letter-spacing: 0.22em; text-transform: uppercase; color: rgba(207, 234, 255, 0.6); }
+      #paused .foot button {
+        font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; background: none; border: none; padding: 6px 0; margin: 0; cursor: pointer;
+        -webkit-tap-highlight-color: transparent; outline: none;
+      }
       #paused .foot a { color: inherit; text-decoration: none; cursor: pointer; }
-      #paused .foot a:hover, #paused .foot a:focus-visible { color: rgba(var(--accent-rgb, 207, 234, 255), 1); text-decoration: underline; outline: none; }
-      #hud:not(.posed) #paused .foot { display: none; }
-      /* The column ends above the bottom band. */
-      #hud.posed #paused { padding-bottom: var(--band); }
-      /* Wide enough: the footer sits in the band, between the corner groups, and the column ends at the actions. */
-      @media (min-width: 900px) {
-        #hud.posed #paused { padding-bottom: max(16px, env(safe-area-inset-bottom)); }
-        #paused .actions { margin-bottom: 72px; }
-        #paused .foot { position: absolute; left: 272px; right: 272px; bottom: max(8px, env(safe-area-inset-bottom)); margin: 0 auto; max-width: none; }
+      #paused .foot a:hover, #paused .foot a:focus-visible, #paused .foot button:hover, #paused .foot button:focus-visible,
+      #paused .foot button.done { color: rgb(var(--a)); outline: none; }
+      #paused .foot .credit { max-width: 100%; margin: 0 auto !important; }
+      #paused .foot .credit .l { display: block; }
+      #hud:not(.posed) #paused .foot .credit { display: none; }
+
+      /* A: one column. Resume across the top, then the actions and the switches two by two, all one width;
+         the credit behind Credits. Wider than tall: the four in one row under Resume. */
+      #paused[data-layout='a'] .menu { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: min(304px, 100%); margin-top: 16px; }
+      #paused[data-layout='a'] .menu .row { display: contents; }
+      #paused[data-layout='a'] .menu .resume { grid-column: 1 / -1; }
+      #paused[data-layout='a'] .menu button { width: 100%; }
+      #paused[data-layout='a'] .foot { margin-top: 16px; }
+      #paused[data-layout='a'] .foot .credit { display: none; }
+      @media (min-aspect-ratio: 1/1) {
+        #paused[data-layout='a'] .menu { grid-template-columns: repeat(4, 1fr); width: min(640px, 100%); }
+        #paused[data-layout='a'] .menu .resume { grid-column: 2 / 4; }
+        #paused[data-layout='a'] .menu .row button { grid-row: 2; }
       }
-      /* A phone held upright: the whisper pill reads just "whisper" (its state by its brightness), so the settings
-         stay clear of the play and sound buttons at 360 px. */
-      @media (max-width: 560px) {
-        #paused .whisper .state { display: none; }
-        #paused .settings .whisper { min-width: 0; }
+
+      /* B: a dock. Round buttons with their names under them: Resume large and filled in the middle, the four
+         small ones in a row; the credit behind Credits. */
+      #paused[data-layout='b'] .menu { display: grid; grid-template-columns: repeat(4, 82px); justify-content: center; align-items: start; row-gap: 14px; margin-top: 12px; }
+      #paused[data-layout='b'] .menu .row { display: contents; }
+      #paused[data-layout='b'] .menu .resume { grid-column: 1 / -1; justify-self: center; }
+      #paused[data-layout='b'] .menu button {
+        flex-direction: column; height: auto; padding: 0; gap: 7px; background: none; border: none; box-shadow: none; border-radius: 0;
+        font-size: 9px; letter-spacing: 0.12em; color: rgba(207, 234, 255, 0.85); text-shadow: 0 0 8px #000, 0 0 3px #000;
       }
-      /* Low and wide (a phone on its side): the column has little height, so the settings stack in their corner and
-         the footer moves into the band between the corner groups, as on a wide screen. */
-      @media (max-height: 460px) and (min-width: 600px) and (max-width: 899px) {
-        #paused .settings { flex-direction: column; align-items: flex-start; }
-        #paused .foot { position: absolute; left: 166px; right: 166px; bottom: max(8px, env(safe-area-inset-bottom)); margin: 0 auto; max-width: none; }
+      #paused[data-layout='b'] .menu .ic {
+        box-sizing: content-box; width: 16px; height: 16px; padding: 13px; border-radius: 50%; color: rgb(var(--a));
+        background: rgba(10, 6, 20, 0.62); border: 1px solid rgba(var(--a), 0.6); box-shadow: 0 0 8px rgba(var(--a), 0.18);
       }
-      /* Low screens: the logo and the score a size smaller, the gaps a step smaller. */
+      #paused[data-layout='b'] .menu .ic.note { width: 16px; height: 16px; line-height: 16px; font-size: 18px; text-align: center; display: block; }
+      #paused[data-layout='b'] .menu .resume .ic { width: 22px; height: 24px; padding: 19px 18px 19px 22px; background: rgba(var(--a), 0.92); color: #0a0614; box-shadow: 0 0 18px rgba(var(--a), 0.45); }
+      #paused[data-layout='b'] .menu .resume { color: #fff; font-size: 10.5px; }
+      #paused[data-layout='b'] .menu button:hover .ic, #paused[data-layout='b'] .menu button:focus-visible .ic { box-shadow: 0 0 14px rgba(var(--a), 0.5); }
+      #paused[data-layout='b'] .menu .toggle .state { display: none; }
+      #paused[data-layout='b'] .menu .toggle .ic { position: relative; }
+      #paused[data-layout='b'] .menu .toggle.off .ic { border-style: dashed; color: rgba(207, 234, 255, 0.6); }
+      #paused[data-layout='b'] .menu .toggle.off .name::after { content: ' off'; }
+      #paused[data-layout='b'] .foot { margin-top: 14px; }
+      #paused[data-layout='b'] .foot .credit { display: none; }
+      @media (max-height: 460px) {
+        #paused[data-layout='b'] .menu { grid-template-columns: repeat(5, 82px); align-items: end; }
+        #paused[data-layout='b'] .menu .resume { grid-column: auto; grid-row: 1; order: 0; }
+      }
+
+      /* C: three tiers. Resume, then Tutorial and QR code, outlined, one width; then the switches as quiet text;
+         the credit itself in a small balanced block, the copyright and debug under it. */
+      #paused[data-layout='c'] .menu { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-top: 16px; width: min(304px, 100%); }
+      #paused[data-layout='c'] .menu .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 100%; }
+      #paused[data-layout='c'] .menu .resume { width: 100%; }
+      #paused[data-layout='c'] .menu .row button { width: 100%; }
+      #paused[data-layout='c'] .menu .row.toggles { display: flex; justify-content: center; gap: 24px; margin-top: 2px; }
+      #paused[data-layout='c'] .menu .toggles button {
+        width: auto; height: 28px; padding: 0 4px; background: none; border: none; box-shadow: none; font-size: 10px;
+        color: rgba(207, 234, 255, 0.8); text-shadow: 0 0 8px #000, 0 0 3px #000;
+      }
+      #paused[data-layout='c'] .menu .toggles .ic { display: none; }
+      #paused[data-layout='c'] .menu .toggles .state { color: rgb(var(--a)); }
+      #paused[data-layout='c'] .foot { margin-top: 12px; }
+      #paused[data-layout='c'] .foot .credits, #paused[data-layout='c'] .foot .sep:first-of-type { display: none; }
+      @media (min-aspect-ratio: 1/1) {
+        #paused[data-layout='c'] .menu { width: min(540px, 100%); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        #paused[data-layout='c'] .menu .row { display: contents; }
+        #paused[data-layout='c'] .menu .resume { grid-column: 2; grid-row: 1; }
+        #paused[data-layout='c'] .menu .learn { grid-column: 1; grid-row: 1; }
+        #paused[data-layout='c'] .menu .qr { grid-column: 3; grid-row: 1; }
+        #paused[data-layout='c'] .menu .toggles button { grid-row: 2; justify-self: center; }
+        #paused[data-layout='c'] .menu .whisper { grid-column: 1 / 3; justify-self: end !important; margin-right: 12px; }
+        #paused[data-layout='c'] .menu .sound { grid-column: 2 / 4; justify-self: start !important; margin-left: 12px; }
+      }
+
+      /* C on a low screen: no room for the credit's three lines, so it goes behind Credits as in A and B. */
+      @media (max-height: 460px) {
+        #paused[data-layout='c'] .foot .credit { display: none; }
+        #paused[data-layout='c'] .foot .credits, #paused[data-layout='c'] .foot .sep:first-of-type { display: inline; }
+      }
+      /* Low screens: the logo a size smaller, the gaps a step smaller. */
       @media (max-height: 460px) {
         #hud #paused .logo h1 { font-size: clamp(24px, 8vh, 40px); }
         #hud #paused .logo h2 { font-size: clamp(18px, 6vh, 30px); }
-        #paused .actions, #paused .foot { margin-top: 8px; }
+        #paused .menu { margin-top: 8px !important; }
+        #paused .foot { margin-top: 6px !important; }
         #paused .hint { margin-top: 4px; }
       }
       /* Over the pause screen, in its style: the tutorial's confirm and the QR card. */
-      #paused .confirm, #paused .qrcard {
+      #paused .confirm, #paused .qrcard, #paused .creditcard {
         position: absolute; inset: 0; z-index: 4; display: none; align-items: center; justify-content: center; cursor: default;
         background: rgba(6, 3, 14, 0.6); padding: 0 16px;
       }
-      #paused.confirming .confirm, #paused.sharing .qrcard { display: flex; }
-      #paused.confirming .actions, #paused.confirming .settings, #paused.sharing .actions, #paused.sharing .settings { visibility: hidden; }
-      #paused .confirm .box, #paused .qrcard .box {
+      #paused.confirming .confirm, #paused.sharing .qrcard, #paused.crediting .creditcard { display: flex; }
+      #paused.confirming .menu, #paused.sharing .menu, #paused.crediting .menu, #paused.crediting .foot { visibility: hidden; }
+      #paused .confirm .box, #paused .qrcard .box, #paused .creditcard .box {
         max-width: 420px; padding: 24px; box-sizing: border-box; border-radius: 16px; background: rgba(10, 6, 20, 0.86);
         border: 1px solid rgba(var(--accent-rgb, 0, 220, 255), 0.5); box-shadow: 0 0 24px rgba(var(--accent-rgb, 0, 220, 255), 0.25);
       }
       #hud #paused .confirm p { display: block; margin: 0; font-size: 13px; color: #fff; text-shadow: 0 0 10px #01cdfe, 0 0 3px #000; }
-      #paused .confirm .choices, #paused .qrcard .choices { display: flex; gap: 12px; justify-content: center; margin-top: 16px; }
-      #paused .confirm button, #paused .qrcard .choices button {
+      #paused .confirm .choices, #paused .qrcard .choices, #paused .creditcard .choices { display: flex; gap: 12px; justify-content: center; margin-top: 16px; }
+      #paused .confirm button, #paused .qrcard .choices button, #paused .creditcard .choices button {
         height: 34px; min-width: 92px; padding: 0 16px; border-radius: 17px; cursor: pointer;
         font: inherit; font-size: 12px; letter-spacing: 0.22em; text-indent: 0.22em; text-transform: uppercase;
         color: #cfeaff; background: rgba(10, 6, 20, 0.6); border: 1px solid rgba(var(--accent-rgb, 0, 220, 255), 0.55);
@@ -238,6 +300,9 @@
       #paused .qrcard .box { padding: 16px 16px 20px; }
       #paused .qrcard canvas { display: block; width: min(333px, 70vw, 52vh); height: min(333px, 70vw, 52vh); border-radius: 10px; margin: 0 auto; }
       #hud #paused .qrcard p.addr { margin: 12px 0 0; font-size: 15px; letter-spacing: 0.18em; text-indent: 0.18em; text-transform: lowercase; color: #fff; text-shadow: 0 0 10px #01cdfe, 0 0 3px #000; }
+      #hud #paused .creditcard p { margin: 0; font-size: 12px; line-height: 1.9; letter-spacing: 0.06em; text-indent: 0; text-transform: none; color: #e8f6ff; }
+      #hud #paused .creditcard p.copyright { margin-top: 12px; font-size: 11px; letter-spacing: 0.22em; text-transform: uppercase; color: rgba(207, 234, 255, 0.75); }
+      #paused .creditcard a { color: inherit; }
       #paused .qrcard .plain[aria-pressed='true'] { color: #fff; border-color: #fff; }
       #paused .card { display: none; }
       #hud:not(.posed) #paused .card { display: block; position: absolute; left: 0; right: 0; top: 34%; padding: 0 20px; }
@@ -793,17 +858,20 @@
         <div class="stage"></div>
         <div class="peak"><span class="label">High Score</span><b class="eq"></b></div>
         <p class="hint"></p>
-        <div class="actions">
-          <button class="learn" type="button">tutorial</button>
-          <button class="qr" type="button" aria-label="A QR code for nightf.actor"><svg viewBox="0 0 13 13" aria-hidden="true"><path fill="currentColor" d="M0 0h5v5H0zM1 1v3h3V1zM8 0h5v5H8zM9 1v3h3V1zM0 8h5v5H0zM1 9v3h3V9zM2 2h1v1H2zM10 2h1v1h-1zM2 10h1v1H2zM6 0h1v2H6zM6 3h1v3H6zM8 6h2v1H8zM11 6h2v1h-2zM6 8h2v1H6zM9 8h1v2H9zM11 8h2v2h-2zM6 10h2v3H6zM9 11h4v2H9z"/></svg>qr</button>
+        <div class="menu">
+          <button class="resume" type="button" aria-label="Resume"><svg class="ic" viewBox="0 0 12 14" aria-hidden="true"><path fill="currentColor" d="M1 0.5 11.5 7 1 13.5z"/></svg><span class="name">Resume</span></button>
+          <div class="row">
+            <button class="learn" type="button"><svg class="ic" viewBox="0 0 14 14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M4.6 4.8a2.4 2.4 0 1 1 3.4 2.2c-.7.3-1 .8-1 1.5v.6"/><circle cx="7" cy="11.6" r="1" fill="currentColor"/></svg><span class="name">Tutorial</span></button>
+            <button class="qr" type="button" aria-label="A QR code for nightf.actor"><svg class="ic" viewBox="0 0 13 13" aria-hidden="true"><path fill="currentColor" d="M0 0h5v5H0zM1 1v3h3V1zM8 0h5v5H8zM9 1v3h3V1zM0 8h5v5H0zM1 9v3h3V9zM2 2h1v1H2zM10 2h1v1h-1zM2 10h1v1H2zM6 0h1v2H6zM6 3h1v3H6zM8 6h2v1H8zM11 6h2v1h-2zM6 8h2v1H6zM9 8h1v2H9zM11 8h2v2h-2zM6 10h2v3H6zM9 11h4v2H9z"/></svg><span class="name">QR code</span></button>
+          </div>
+          <div class="row toggles">
+            <button class="whisper toggle" type="button" aria-label="The whispered voice, on or off" aria-pressed="true"><svg class="ic" viewBox="0 0 14 14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M2 6v2M4.7 4v6M7.4 2v10M10.1 4.5v5M12.6 6v2"/></svg><span class="name">Voice</span><span class="state">on</span></button>
+            <button class="sound toggle" type="button" aria-label="Sound, on or off" aria-pressed="true"><span class="ic note" aria-hidden="true">&#9835;</span><span class="name">Sound</span><span class="state">on</span></button>
+          </div>
         </div>
         <div class="foot">
-          <p class="credit" lang="ja">ささやきの原文：オルガ・ホルツ「<i lang="en">The Riemann Hypothesis for humans</i>」（人間のためのリーマン予想）arXiv:2612.03144・CC&nbsp;BY&nbsp;4.0　仮の声：Kokoro（Apache-2.0）</p>
-          <p class="copyright">&copy; <a href="https://edsaperia.com" target="_blank" rel="noopener">Edward Saperia</a></p>
-        </div>
-        <div class="settings">
-          <button class="whisper" type="button" aria-label="The whispered reading, on or off" aria-pressed="true">whisper<span class="state"> on</span></button>
-          <button class="copydebug" type="button" aria-label="Copy the debug text">debug</button>
+          <p class="credit" lang="ja"><span class="l">ささやきの原文：オルガ・ホルツ「<i lang="en">The Riemann Hypothesis for humans</i>」</span><span class="l">（人間のためのリーマン予想）arXiv:2612.03144・CC&nbsp;BY&nbsp;4.0</span><span class="l">仮の声：Kokoro（Apache-2.0）</span></p>
+          <p class="links"><button class="credits" type="button">Credits</button><span class="sep" aria-hidden="true">&middot;</span><span class="copyright">&copy; <a href="https://edsaperia.com" target="_blank" rel="noopener">Edward Saperia</a></span><span class="sep" aria-hidden="true">&middot;</span><button class="copydebug" type="button" aria-label="Copy the debug text" data-label="debug">debug</button></p>
         </div>
         <div class="confirm" role="alertdialog" aria-modal="true" aria-labelledby="confirm-q">
           <div class="box">
@@ -816,6 +884,13 @@
             <canvas width="333" height="333" role="img" aria-label="QR code: https://nightf.actor/"></canvas>
             <p class="addr">nightf.actor</p>
             <div class="choices"><button class="plain" type="button" aria-pressed="false">plain</button><button class="close" type="button">close</button></div>
+          </div>
+        </div>
+        <div class="creditcard" role="dialog" aria-modal="true" aria-label="Credits">
+          <div class="box">
+            <p class="credit" lang="ja">ささやきの原文：オルガ・ホルツ「<i lang="en">The Riemann Hypothesis for humans</i>」（人間のためのリーマン予想）<br>arXiv:2612.03144・CC&nbsp;BY&nbsp;4.0<br>仮の声：Kokoro（Apache-2.0）</p>
+            <p class="copyright">&copy; <a href="https://edsaperia.com" target="_blank" rel="noopener">Edward Saperia</a></p>
+            <div class="choices"><button class="close" type="button">close</button></div>
           </div>
         </div>
       </div>

@@ -21,6 +21,8 @@ export interface BeatSource {
 
 /** ?peakfx=on forces the flames on, off keeps them off; log records the beat against the flames' level (window.nightfactorPeakFx). */
 const peakFxParam = new URLSearchParams(window.location.search).get('peakfx');
+/** ?pauselayout=a|b|c: the pause screen's three mock-up layouts (2026-12-08). */
+const pauseLayoutParam = new URLSearchParams(window.location.search).get('pauselayout');
 
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -87,13 +89,33 @@ export class Hud {
     // Touch screens have no Esc key: tell them to tap.
     const touch = window.matchMedia?.('(pointer: coarse)').matches;
     this.pausedCard.querySelector('.card p')!.textContent = touch ? 'Tap to resume' : 'Space or Esc to resume';
-    this.pausedCard.querySelector('.hint')!.textContent = touch ? 'Paused \u00b7 tap to resume' : 'Paused \u00b7 Space or Esc to resume';
+    // Resume is a button of its own now: the hint says only that the game is paused (and the keys, on a keyboard).
+    this.pausedCard.querySelector('.hint')!.textContent = touch ? 'Paused' : 'Paused \u00b7 Space or Esc to resume';
+    this.pausedCard.dataset.layout = /^[abc]$/.test(pauseLayoutParam ?? '') ? pauseLayoutParam! : 'a';
     this.mute.classList.toggle('off', muted);
     this.mute.addEventListener('pointerdown', (e) => e.stopPropagation());
     this.mute.addEventListener('click', () => {
       const off = this.mute.classList.toggle('off');
+      this.showSound();
       onMute(off);
     });
+    // The pause screen's own Resume button and Sound switch: the same as the pause and sound buttons.
+    const resume = this.pausedCard.querySelector<HTMLButtonElement>('.resume');
+    resume?.addEventListener('pointerdown', (e) => e.stopPropagation());
+    resume?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      resume.blur();
+      onPause();
+    });
+    const sound = this.pausedCard.querySelector<HTMLButtonElement>('.sound');
+    sound?.addEventListener('pointerdown', (e) => e.stopPropagation());
+    sound?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      sound.blur();
+      this.mute.click();
+    });
+    this.showSound();
+    this.wireCredits();
     this.attachCardSwipe();
     this.wireQr();
     try {
@@ -102,6 +124,49 @@ export class Hud {
       /* storage unavailable: play without a saved best */
     }
     // The best is no longer shown on the title card (Ed, 2026-12-08); it is still kept, though nothing reads it now.
+  }
+
+  /** The pause screen's Sound switch shows the sound button's state. */
+  private showSound(): void {
+    const sound = this.pausedCard.querySelector<HTMLButtonElement>('.sound');
+    if (!sound) return;
+    const on = !this.mute.classList.contains('off');
+    sound.classList.toggle('off', !on);
+    sound.setAttribute('aria-pressed', String(on));
+    sound.querySelector('.state')!.textContent = on ? 'on' : 'off';
+  }
+
+  /** The credits card (the whisper's CC BY credit and the copyright), over the pause screen like the QR card. */
+  private wireCredits(): void {
+    const button = this.pausedCard.querySelector<HTMLElement>('.credits');
+    const card = this.pausedCard.querySelector<HTMLElement>('.creditcard');
+    if (!button || !card) return;
+    const keep = (target: HTMLElement, act: () => void) => {
+      target.addEventListener('pointerdown', (e) => e.stopPropagation());
+      target.addEventListener('click', (e) => {
+        e.stopPropagation();
+        act();
+      });
+    };
+    keep(button, () => {
+      if (!this.root.classList.contains('paused') || this.sharing || this.confirming) return;
+      this.pausedCard.classList.add('crediting');
+      card.querySelector<HTMLButtonElement>('.close')?.focus();
+    });
+    keep(card, () => this.closeCredits());
+    keep(card.querySelector<HTMLElement>('.box')!, () => {});
+    keep(card.querySelector<HTMLElement>('.close')!, () => this.closeCredits());
+  }
+
+  /** The credits card is up over the pause screen. */
+  get crediting(): boolean {
+    return this.pausedCard.classList.contains('crediting');
+  }
+
+  closeCredits(): void {
+    if (!this.crediting) return;
+    this.pausedCard.classList.remove('crediting');
+    (document.activeElement as HTMLElement | null)?.blur?.();
   }
 
   /** A new best: remember it in the browser (shown nowhere since Ed, 2026-12-08; kept so it is not lost). */
@@ -134,8 +199,7 @@ export class Hud {
     const button = this.pausedCard.querySelector<HTMLButtonElement>('.whisper');
     if (!button) return;
     const show = (v: boolean) => {
-      // On a phone held upright only "whisper" shows (the state by its brightness), to keep the bottom row clear.
-      button.innerHTML = `whisper<span class="state">${v ? ' on' : ' off'}</span>`;
+      button.querySelector('.state')!.textContent = v ? 'on' : 'off';
       button.classList.toggle('off', !v);
       button.setAttribute('aria-pressed', v ? 'true' : 'false');
     };
@@ -186,8 +250,7 @@ export class Hud {
   private wireQr(): void {
     const button = this.pausedCard.querySelector<HTMLElement>('.qr');
     const card = this.pausedCard.querySelector<HTMLElement>('.qrcard');
-    const link = this.pausedCard.querySelector<HTMLElement>('.copyright a');
-    if (link) {
+    for (const link of this.pausedCard.querySelectorAll<HTMLElement>('.copyright a')) {
       link.addEventListener('pointerdown', (e) => e.stopPropagation());
       link.addEventListener('click', (e) => e.stopPropagation());
     }
@@ -341,6 +404,7 @@ export class Hud {
     if (!on) {
       this.closeConfirm();
       this.closeQr();
+      this.closeCredits();
     }
     this.root.classList.toggle('posed', on && posed);
     document.documentElement.classList.toggle('nf-posed', on && posed);
@@ -368,7 +432,7 @@ export class Hud {
       button.classList.toggle('done', ok);
       clearTimeout(this.copiedTimer);
       this.copiedTimer = window.setTimeout(() => {
-        button.textContent = 'debug';
+        button.textContent = button.dataset.label ?? 'debug';
         button.classList.remove('done');
       }, 1600);
     };

@@ -421,7 +421,7 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
   } else if (e.key === 't' || e.key === 'T') {
     // On the pause screen T asks first, as its tutorial button does (Ed, 2026-12-08, question 526).
-    if (paused && !hud.sharing) hud.askTutorial();
+    if (paused && !hud.sharing && !hud.crediting) hud.askTutorial();
     else leaveTitle(true);
   }
 });
@@ -482,10 +482,11 @@ function togglePause(): void {
 window.addEventListener('keydown', (e) => {
   // A Space the title card took to start the ride; and nothing while the loading screen covers the game.
   if (e.defaultPrevented || loadingShowing()) return;
-  if (hud.sharing) {
-    // The QR card: Esc closes it (back to the pause screen); nothing else is taken while it is up.
+  if (hud.sharing || hud.crediting) {
+    // The QR card or the credits: Esc closes it (back to the pause screen); nothing else is taken while it is up.
     if (e.key === 'Escape') {
       hud.closeQr();
+      hud.closeCredits();
       e.preventDefault();
     }
     return;
