@@ -406,6 +406,8 @@ export function startAudioCheck(audio: GameAudio): void {
     if (m) lines.push(`music    ${m.bpm.toFixed(0)} bpm ${m.gear}  scheduling ${m.msPerSec.toFixed(1)} ms/s  ${m.sourcesPerSec.toFixed(0)} sources/s`);
     if (m) {
       lines.push(`         stalls: bars held late ${m.late}  re-syncs ${m.resyncs}  unlaid ${m.gap.toFixed(2)} s  look-ahead ${m.ahead.toFixed(2)} s  longest tick ${Math.round(m.worstTick * 1000)} ms`);
+      const d = m.drawnAhead;
+      lines.push(d ? `         drawn ahead: bars ${d.rendered}  redrawn ${d.dropped}  late ${d.late}  stale ${d.stale}  render ${d.rendered ? (d.renderMs / d.rendered).toFixed(0) : '?'} ms a bar off the main thread  queued ${d.queuedAhead.toFixed(2)} s` : '         played live (?ahead=0)');
       lines.push(`         watchdog: music rebuilt ${m.rebuilds}${m.mends.length ? `  mends ${m.mends.slice(-4).join(', ')}` : '  no mends'}`);
     }
     if (!w) lines.push('whisper  not started (no sound yet)');

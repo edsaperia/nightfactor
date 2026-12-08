@@ -317,6 +317,17 @@ export class BarClock {
     return this.time;
   }
 
+  /** Where it is, to come back to (a bar drawn ahead dropped and laid again: src/audio/ahead.ts). */
+  save(): { time: number; bpm: number; index: number } {
+    return { time: this.time, bpm: this.bpm, index: this.index };
+  }
+
+  restore(s: { time: number; bpm: number; index: number }): void {
+    this.time = s.time;
+    this.bpm = s.bpm;
+    this.index = s.index;
+  }
+
   /** Move the next bar on by `dt` seconds (a bar held late after a stall: src/audio/scheduler.ts). */
   shift(dt: number): void {
     this.time += dt;

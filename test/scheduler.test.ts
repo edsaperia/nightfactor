@@ -138,3 +138,34 @@ describe('the audio watchdog (src/audio/watchdog.ts)', () => {
     expect(mends).toEqual(['resumed', 'resumed']);
   });
 });
+
+describe('the music drawn ahead (src/audio/ahead.ts)', async () => {
+  const { inputsDiffer } = await import('../src/audio/ahead');
+  const { defaultMusicSettings } = await import('../src/audio/tempo');
+  const settings = defaultMusicSettings();
+  const base = { synthBpm: 120, dnbBpm: 160, fast: false, energy: 0.5, hyper: false, settings, flags: 'truetrue' };
+
+  it('keeps a queued bar while what it hangs on is about the same', () => {
+    expect(inputsDiffer(base, { ...base, synthBpm: 121.5, energy: 0.6 })).toBe(false);
+    expect(inputsDiffer(base, { ...base, settings: JSON.parse(JSON.stringify(settings)) })).toBe(false);
+  });
+
+  it('draws it again for a new tempo, the switch, the energy, hyperspace or new settings', () => {
+    expect(inputsDiffer(base, { ...base, synthBpm: 122 })).toBe(true);
+    expect(inputsDiffer(base, { ...base, dnbBpm: 157 })).toBe(true);
+    expect(inputsDiffer(base, { ...base, fast: true })).toBe(true);
+    expect(inputsDiffer(base, { ...base, energy: 0.7 })).toBe(true);
+    expect(inputsDiffer(base, { ...base, hyper: true })).toBe(true);
+    expect(inputsDiffer(base, { ...base, settings: { ...settings, style: 'neuro' } })).toBe(true);
+  });
+
+  it('a bar clock taken back to where it was lays the same bars again', () => {
+    const clock = new BarClock(1, 120);
+    clock.next(130, 4);
+    const saved = clock.save();
+    const a = clock.next(140, 4);
+    clock.restore(saved);
+    const b = clock.next(140, 4);
+    expect(b).toEqual(a);
+  });
+});

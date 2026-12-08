@@ -20,6 +20,8 @@ export interface MusicOptions {
   /** the drum & bass gear comes in above the switch point (on: Ed, 2026-12-06) */
   dnb: boolean;
   settings?: MusicSettings;
+  /** each bar rendered ahead off the main thread and queued (src/audio/ahead.ts; default on); false: played live (?ahead=0) */
+  ahead?: boolean;
 }
 import { preparedTakes, Sfx } from './sfx';
 import { BUFFER, bufferHint, learnBuffer, learntBuffer, nextBuffer } from './buffer';
@@ -186,7 +188,7 @@ export class GameAudio {
     m.setHyperspace(told.hyper);
     if (told.muffled) m.setMuffled(true);
     this.music = m;
-    m.start();
+    m.start(this.musicOptions.ahead !== false);
   }
 
   private startWatchdog(): void {
@@ -566,6 +568,7 @@ export class GameAudio {
     worstTick: number;
     rebuilds: number;
     mends: string[];
+    drawnAhead: { rendered: number; dropped: number; late: number; stale: number; renderMs: number; layMs: number; queuedAhead: number } | null;
   } | null {
     if (!this.music || !this.ctx) return null;
     return {
@@ -575,6 +578,7 @@ export class GameAudio {
       sfxTakes: preparedTakes(),
       ...this.music.lookahead.stats,
       rebuilds: this.musicRebuilds,
+      drawnAhead: this.music.ahead ? { ...this.music.ahead.stats } : null,
       mends: (this.watchdog?.mends ?? []).map((m) => `${m.what} at ${m.at.toFixed(1)} s`),
     };
   }

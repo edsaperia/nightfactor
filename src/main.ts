@@ -342,6 +342,8 @@ void prepareSfxTakes();
     tempoFollowsSpeed: m !== 'fixed',
     dnb: m !== 'synth' && m !== 'fixed',
     settings: params.has('musicset') ? parseMusicSettings(params.get('musicset')) : undefined,
+    // each bar drawn ahead off the main thread and queued (src/audio/ahead.ts; question 532); ?ahead=0 plays it live
+    ahead: params.get('ahead') !== '0',
   };
 }
 // The whisper (Ed, 2026-12-08): ?whisper=now reads the first line at once, then every few seconds, to hear it quickly.
