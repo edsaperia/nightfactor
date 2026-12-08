@@ -148,6 +148,7 @@ if (params.get('machines') === '0') tuning.bigMachines = false;
 // ?jump=0 draws the old, lower jump (look.jumpHeight).
 jumpReview.trick = trickFromParam(params.get('trick'));
 if (params.has('jump')) look.jumpHeight = Number(params.get('jump')) || 0;
+if (params.get('bodies') === '0') look.riderBodies = false;
 // ?wall=near stands a smash wall of 2s across the road 150 m ahead (?wall=near3 or near5 for 3s or 5s;
 // ?wall=mixed a mixed one, round a gate; ?wall=row a mixed row, each lane its own small prime);
 // ?wall=often brings one every 4 to 6 rows.
@@ -762,6 +763,14 @@ requestAnimationFrame(frame);
   /** the pause screen, for automated checks */
   get pauseScene() {
     return pauseScene;
+  },
+  /** the nearest riders' sculpted bodies in play, for the checks (src/render/gameBodies.ts) */
+  get gameBodies() {
+    return view.gameBodies.stats;
+  },
+  /** the renderer, for the checks (its counts: programs, triangles and draw calls in a frame) */
+  get renderer() {
+    return view.renderer;
   },
   resume: () => resume(),
   /** the replay code of the run so far (src/replay.ts), and the address that replays it */

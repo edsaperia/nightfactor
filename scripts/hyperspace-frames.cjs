@@ -68,8 +68,8 @@ const SCENES = [
   {
     name: 'roll', group: '6 · A barrel roll: the strip turns over, the bikes stay in their lanes', query: 'hyperspace=near', clearAhead: true,
     shots: [
-      ['seen coming: a tight corkscrew far ahead', (i) => i.roll !== null && i.roll < -520],
-      ['drawing out as it nears', (i) => i.roll !== null && i.roll > -300 && i.roll < -200],
+      ['seen coming, far ahead: at its full, gentle length', (i) => i.roll !== null && i.roll < -520],
+      ['nearer', (i) => i.roll !== null && i.roll > -300 && i.roll < -200],
       ['the roll starts ahead', (i) => i.roll !== null && i.roll > -60 && i.roll < 0],
       ['a quarter of the way round', (i) => i.roll !== null && i.roll > 0.25],
       ['upside down', (i) => i.roll !== null && i.roll > 0.5],
@@ -94,6 +94,13 @@ const SCENES = [
     ],
   },
   {
+    name: 'lean', group: '7 · On the bow, poles and bikes standing to the surface (its normal)', query: 'hyperspace=near', steer: true, avoidRamps: true,
+    shots: [
+      ['a U: the outer poles and bikes lean in with the slope', (i) => i.toStart < -400 && i.bow > 0.02 && i.poleAhead < 260],
+      ['a ^: they lean out', (i) => i.toStart < -400 && i.bow < -0.01 && i.poleAhead < 260],
+    ],
+  },
+  {
     name: 'twist', group: '7 · The twist and the ripple', query: 'hyperspace=near',
     shots: [
       ['twisting', (i) => i.toStart <= -600],
@@ -115,6 +122,13 @@ const SCENES = [
     shots: [
       ['a pole close ahead', (i) => i.toStart <= -450 && i.poleAhead > 28 && i.poleAhead < 40],
       ['another, closer', (i) => i.toStart <= -700 && i.poleAhead > 18 && i.poleAhead < 28],
+    ],
+  },
+  {
+    name: 'base', group: '14 · A pole\'s base, close: the ribbon\'s colour up to about a bike\'s height, then the hazard colour', query: 'hyperspace=near', steer: true,
+    shots: [
+      ['a pole two lanes or more aside, about 40 m ahead', (i) => i.toStart <= -450 && i.poleSide !== null && i.poleSide > 32 && i.poleSide < 48],
+      ['another, about 25 m ahead', (i) => i.toStart <= -700 && i.poleSide !== null && i.poleSide > 20 && i.poleSide < 30],
     ],
   },
   {
@@ -348,6 +362,7 @@ async function main() {
             toStart: strip ? strip.from - s.dist : Infinity,
             inHyperspace: !!strip && s.dist >= strip.from + 100 && s.dist < strip.to,
             poleAhead: ahead.length ? Math.min(...ahead) : Infinity,
+            poleSide: (() => { const q = poles.filter((o) => o.d > s.dist && lanes.every((l) => Math.abs(l - o.lane) >= 2)).map((o) => o.d - s.dist); return q.length ? Math.min(...q) : null; })(),
             poleBeside: poles.some((o) => Math.abs(o.d - s.dist) < 6 && !lanes.some((l) => Math.abs(l - o.lane) < 0.6)),
             moving: Math.abs(s.lead - s.leadX) > 0.2,
             forkAhead: s.fork ? s.fork.d - s.dist : null,

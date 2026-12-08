@@ -1581,7 +1581,11 @@ function scatterPoles(s: SimState, t: Tuning, road: RoadSegment, laneCount: numb
   forked: boolean): { lane: number; d: number }[] {
   const width = Math.max(1, Math.min(laneCount - 1, s.alive ? s.factors.length : 1));
   const prev = s.poleGap;
-  const known = !forked && prev !== null && prev.left === road.left && prev.right === road.right;
+  const even = t.hyperspaceEvenPoles;
+  // (even: the corridor is still known where the road only grew or lost a lane at an edge and the old corridor fits)
+  const known =
+    !forked && prev !== null &&
+    ((prev.left === road.left && prev.right === road.right) || (even && prev.lane >= road.left && prev.lane + width - 1 <= road.right));
   // The corridor keeps to lanes that are still there over this stretch and the next (a lane leaving at the edge
   // ends at a pole: Ed, 2026-12-08, question 485), so it is off a leaving lane at least a stretch before its pole.
   let okL = road.left;
@@ -1602,18 +1606,45 @@ function scatterPoles(s: SimState, t: Tuning, road: RoadSegment, laneCount: numb
   // would have, and a ramp is always stood before the poles round it): never before this road began, the strip's
   // start, a fork's start (on a branch), or into the clear road after a respawn.
   const strip = s.hyperspace.find((x) => d1 >= x.from && d1 < x.to);
-  const start = Math.max(d0, road.d + 2, strip ? strip.from : d0, s.clearRoadTo + 10, forked && s.fork ? s.fork.d + 2 : -Infinity);
+  // (even, in the strip where the road changes only at its edges: from the stretch's start even where the road changed
+  // part-way, each pole in a lane that is there where it stands, so the part before the change is not left empty)
+  const edgeOnly = even && !forked && t.hyperspaceLanes;
+  const start = Math.max(d0, edgeOnly ? -Infinity : road.d + 2, strip ? strip.from : d0, s.clearRoadTo + 10, forked && s.fork ? s.fork.d + 2 : -Infinity);
   const end = d1;
   const others = shuffledLanes(s.rng, laneCount).map((l) => road.left + l).filter((l) => l < gap || l >= gap + width);
-  const n = Math.max(1, Math.round(Math.min(blocked, others.length) * t.hyperspacePoleDensity));
+  // (even: as many in every stretch, by the lanes outside the corridor, not by the row's random count, which left some
+  // stretches with one or two poles and long empty runs)
+  const n = even
+    ? Math.max(1, Math.round(others.length * t.hyperspaceEvenDensity * Math.min(1, targetSpeed(t.hyperspaceEnter, t) / Math.max(1, speed))))
+    : Math.max(1, Math.round(Math.min(blocked, others.length) * t.hyperspacePoleDensity));
   const out: { lane: number; d: number }[] = [];
   if (!(end > start) || !others.length) return out;
   const share = (end - start) / n;
+  // (even: lanes outside the slide, for a pole that would stand in it)
+  const outside = even ? others.filter((l) => l < lo || l > hi) : [];
+  // (the slide is kept open from where this road begins: a corridor moving onto a lane the road has just gained cannot
+  // start across before it is there)
+  const slideFrom = edgeOnly ? Math.max(start, road.d + 2) : start;
   for (let i = 0; i < n; i++) {
-    const lane = others[i % others.length];
-    const d = start + share * (i + rand(s.rng));
+    let lane = others[i % others.length];
+    const d = start + share * (i + (even ? 0.25 + 0.5 * rand(s.rng) : rand(s.rng)));
     // the slide from the last corridor to this one stays open
-    if (d < start + slide && lane >= lo && lane <= hi) continue;
+    if (d < slideFrom + slide && lane >= lo && lane <= hi) {
+      if (!outside.length) continue;
+      lane = outside[i % outside.length];
+    }
+    if (edgeOnly && d < road.d + 2) {
+      // before the road's change: a lane that is there (and outside the slide, if in it)
+      const there = roadAt(s, d);
+      // (only where this stretch's corridor is wholly on the road there too, else that part stays clear as before)
+      if (gap < there.left || gap + width - 1 > there.right) continue;
+      const fits = (l: number) => l >= there.left && l <= there.right && !(d < slideFrom + slide && l >= lo && l <= hi);
+      if (!fits(lane)) {
+        const alt = others.find(fits);
+        if (alt === undefined) continue;
+        lane = alt;
+      }
+    }
     out.push({ lane, d });
   }
   return out;

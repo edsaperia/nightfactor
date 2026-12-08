@@ -8,7 +8,7 @@
  * (what the camera sees). A jump is a step much bigger than the motion itself; whole turns are the same picture.
  */
 import { describe, expect, it } from 'vitest';
-import { followRoll, Hyperspace, type HyperspaceScene } from '../src/render/hyperspace';
+import { followRoll, Hyperspace, ROLL_MIN, type HyperspaceScene } from '../src/render/hyperspace';
 import { look } from '../src/render/view';
 
 const TAU = Math.PI * 2;
@@ -83,7 +83,7 @@ describe('rolls, seen far off and ridden gently, never jump', () => {
     });
   }
 
-  it('a roll is seen coming: placed far ahead as a tight corkscrew, drawn out to its full length before the bikes reach it', () => {
+  it('a roll is gentle wherever it is seen: placed far ahead at its full length, never shorter than ROLL_MIN', () => {
     const h = new Hyperspace();
     let dist = 100;
     const seen: { ahead: number; length: number; full: number }[] = [];
@@ -93,14 +93,36 @@ describe('rolls, seen far off and ridden gently, never jump', () => {
       for (const r of (h as unknown as { rolls: { d: number; length: number; full: number }[] }).rolls) seen.push({ ahead: r.d - dist, length: r.length, full: r.full });
     }
     const first = seen.filter((x) => x.ahead > 650);
-    const near = seen.filter((x) => x.ahead < 200);
     expect(first.length).toBeGreaterThan(0);
     expect(Math.max(...first.map((x) => x.ahead))).toBeGreaterThan(600);
-    for (const x of first) expect(x.length).toBeCloseTo(x.full / 3, 3);
-    for (const x of near) expect(x.length).toBeCloseTo(x.full, 3);
-    // 4.4 s of riding at 147 m/s
-    expect(near[0].full).toBeCloseTo(147 * look.stripRoll, 0);
+    for (const x of seen) expect(x.length).toBeCloseTo(x.full, 6);
+    // 4.4 s of riding at 147 m/s would be 647 m: never under ROLL_MIN (942 m)
+    expect(Math.min(...seen.map((x) => x.full))).toBeCloseTo(ROLL_MIN, 3);
   });
+
+  // Ed, 2026-12-08, on his phone at 181 m/s: "hyperspace twists get too tight". Wherever on the drawn road (to 900 m
+  // ahead), however the twist's wander, the rolls and the dives combine, the strip never turns faster than about 0.013 rad
+  // a metre (it was 0.036 where a roll was first seen, as a tight corkscrew).
+  for (const speed of [147, 181, 240]) {
+    it(`at ${speed} m/s the strip never twists tighter than 0.0135 rad a metre anywhere ahead`, { timeout: 60000 }, () => {
+      const h = new Hyperspace();
+      let dist = 100;
+      let worst = 0;
+      for (let f = 0; f < 60 * 60; f++) {
+        dist += speed / 60;
+        h.update(scene(dist, speed));
+        if (f % 15) continue;
+        let prev = h.twistAt(0).x;
+        for (let a = 10; a <= 900; a += 10) {
+          const x = h.twistAt(a).x;
+          worst = Math.max(worst, Math.abs(x - prev) / 10);
+          prev = x;
+        }
+      }
+      expect(worst).toBeGreaterThan(0.004);
+      expect(worst).toBeLessThan(0.0135);
+    });
+  }
 });
 
 describe('a fork splits the strip cleanly', () => {
