@@ -13,6 +13,7 @@ import { makeRng, pick, range, type Rng } from '../sim/rng';
 import { CLASS_SHAPE, classForLevel, colossusTier, hugeKind, hugeStackHeight, PILLAR_DECK, type MachineClass, type SizeClass } from '../sim/sizeClasses';
 import { drillRig, launchCrawler, militaryTransporter, radarCrawler, siegeTower } from './hugeVehicles';
 import { aim, tankBody, TANK_PAINTS, type TankSpec, type TankState, type TankStyle } from './tanks';
+import { heavyMech, MECH_DESIGNS, MECH_NAMES, type MechDesign } from './mechs';
 import { AMBER, BUILDERS, buildSpire, buildStack, C, Kit, type Model } from './obstacleModels';
 import {
   apc, armouredCar, arrowBoard, CHAR, LX, OLIVE, belly, jerseyBlock, trike, barricadeBlock, barricadeSegment, bikeWreck, CAR_PAINTS, collapsedScaffold, COLUMN, cone, drum, fallenGantry, FADED, fire,
@@ -119,6 +120,24 @@ function machine(id: string, name: string, cls: MachineClass, lanes: 1 | 2 | 3, 
   return { id, name, classes: [cls], lanes, weight, builds: 3, buildName: (b) => BURN(b).replace(/^, /, '') || 'as found', build: (k, box, b, rng) => build(k, box, b, rng) };
 }
 
+/**
+ * Preview of the heavy mechs (mechs.ts; Ed, 2026-12-08: "Show me some proper mechs"): `?mech=bulwark` (or any design,
+ * or `mix`) draws the one-lane war mech as that design; `&mechface=toward` turns it to face you.
+ */
+const PREVIEW_PARAMS = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null;
+const MECH_PREVIEW = PREVIEW_PARAMS?.get('mech') ?? null;
+const MECH_TOWARD = PREVIEW_PARAMS?.get('mechface') === 'toward';
+function previewMech(k: Kit, H: number, b: number, rng: Rng): MachineBuilt {
+  const d = (MECH_DESIGNS as string[]).includes(MECH_PREVIEW ?? '') ? (MECH_PREVIEW as MechDesign) : pick(rng, MECH_DESIGNS);
+  return heavyMech(k, H, b, rng, d, 0, MECH_TOWARD);
+}
+
+/** The heavy mechs as one-lane titans, for the garage (garage.html?catalogue&page=mechs); not picked on the road yet. */
+export const MECH_VARIANTS: Variant[] = MECH_DESIGNS.map((d) => ({
+  ...machine(`mech-${d}`, MECH_NAMES[d], 'titan', 1, 0, (k, box, b, rng) => heavyMech(k, box.H * 1.7, b % 3, rng, d, 0, b >= 3)),
+  builds: 6, buildName: (b: number) => ['as found', 'other pose', 'burning', 'facing you', 'facing you, other pose', 'facing you, burning'][b], tallness: 1.75,
+}));
+
 export const MACHINES: Variant[] = [
   // Heavy industry, 67 to 97 (one lane alongside the huge ladder; two-lane pieces with the scaffolding and the gantry).
   machine('haul-truck', 'mining haul truck', 'industry', 1, 2, haulTruck),
@@ -137,7 +156,7 @@ export const MACHINES: Variant[] = [
   // Titans, 149 to 199: one lane, two, or three.
   // In one lane (Ed, 2026-12-08: "above the ground, mechs etc don't have to be constrained to their lane"): full size,
   // its feet one ahead of the other in its lane, its torso and arms reaching out over the lanes beside it.
-  { ...machine('war-mech', 'war mech', 'titan', 1, 1, (k, box, b, rng) => warMech(k, box.H * 1.7, b, rng, 0, 0, true)), tallness: 1.75 },
+  { ...machine('war-mech', 'war mech', 'titan', 1, 1, (k, box, b, rng) => (MECH_PREVIEW ? previewMech(k, box.H * 1.7, b, rng) : warMech(k, box.H * 1.7, b, rng, 0, 0, true))), tallness: 1.75 },
   { ...machine('war-mech-striding', 'war mech striding over two lanes', 'titan', 2, 1, (k, box, b, rng) => warMech(k, box.H * 2.1, b, rng, Math.max(0, COLUMN / 2 - (box.H * 2.1) / 12), COLUMN / 2)), tallness: 2.15 },
   machine('felled-titan-2', 'felled titan', 'titan', 2, 1, (k, box, b, rng) => felledTitan(k, box, 2, b, rng)),
   machine('landship', 'landship', 'titan', 3, 1, landship),

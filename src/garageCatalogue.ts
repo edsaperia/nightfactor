@@ -21,7 +21,7 @@ import * as THREE from 'three';
 import { currentPalette, live } from './render/colors';
 import { HAZARD, Obstacles } from './render/obstacles';
 import type { Model } from './render/obstacleModels';
-import { barricadeModel, catalogueModel, CATALOGUE, MACHINES, variantModel, type Variant } from './render/obstacleCatalogue';
+import { barricadeModel, catalogueModel, CATALOGUE, MACHINES, MECH_VARIANTS, variantModel, type Variant } from './render/obstacleCatalogue';
 import { BARRICADES, BARRICADE_NAMES, CAR_PAINTS, posed, POLICE, TAXI, type Barricade, type Gate } from './render/obstacleKit';
 import { Kit } from './render/obstacleModels';
 import { CLASS_NAMES, CLASS_SHAPE, classForLevel, colossusTier, type SizeClass } from './sim/sizeClasses';
@@ -111,6 +111,23 @@ function machineCells(params: URLSearchParams): Cell[] {
         pieces.push({ model, level: q, x: lane * tuning.laneWidth, bare: lane > 0 });
       }
       cells.push({ caption: `${model.name} · ${CLASS_NAMES[cls]}`, pieces });
+    }
+  }
+  return cells;
+}
+
+/**
+ * The heavy mechs (mechs.ts; Ed, 2026-12-08: "Show me some proper mechs"): each design as a one-lane titan.
+ * &builds=all shows every build; &face=toward faces you.
+ */
+function mechCells(params: URLSearchParams): Cell[] {
+  const cells: Cell[] = [];
+  const all = params.get('builds') === 'all';
+  const toward = params.get('face') === 'toward' ? 3 : 0;
+  for (const v of MECH_VARIANTS) {
+    for (let b = 0; b < (all ? v.builds : 1); b++) {
+      const model = variantModel(v, all ? b : b + toward, 'titan');
+      cells.push({ caption: model.name ?? v.name, pieces: [{ model, level: 151, x: 0 }] });
     }
   }
   return cells;
@@ -264,6 +281,7 @@ export function catalogueSheet(renderer: THREE.WebGLRenderer, scene: THREE.Scene
               : page === 'huge' ? hugeCells()
               : page === 'machines' ? machineCells(params)
               : page === 'colossi' ? colossusCells(params)
+              : page === 'mechs' ? mechCells(params)
               : page === 'tanks' ? tankCells(params)
               : page === 'moving' ? movingCells()
                 : page === 'two' ? variantCells(['cone', 'tyres', 'barrel', 'wreck', 'skip', 'car', 'van', 'truck', 'heavy', 'huge'], 2)
@@ -282,6 +300,7 @@ export function catalogueSheet(renderer: THREE.WebGLRenderer, scene: THREE.Scene
     machines: 'Big machines: heavy industry (67 to 97), war machines (101 to 139), titans (149 to 199, and their arches); a number over each lane',
     moving: 'Idle motion: turrets traversing, guns lifting, legs and torsos shifting, radar, drills, washing (drawing only)',
     tanks: 'Tanks: one lane (cars, vans, large, war machines), two lanes, three lanes (titans); turrets and guns aimed their own ways',
+    mechs: 'Heavy mechs: one lane, feet in it, shoulders and arms over the lanes beside it',
     colossi: 'Colossi: the huge band\'s vehicles and machines (211 up, with the spires), grown for the number',
   };
   document.querySelector('p')!.textContent = `${titles[page] ?? page} · ${currentPalette().name}`;
@@ -350,7 +369,7 @@ export function catalogueSheet(renderer: THREE.WebGLRenderer, scene: THREE.Scene
       const tall = tallest <= 5.25 ? tallest + 1.1 : tallest;
       const len = (cell.pieces[0].model.front ?? 2) * 2 * OBSTACLE_SCALE;
       const aspect = cw / (ch - 18);
-      const r = Math.max((0.5 * (x1 - x0 + len * (page === 'machines' ? 0.8 : 0.35))) / aspect, 0.5 * tall * 1.15) + 0.2;
+      const r = Math.max((0.5 * (x1 - x0 + len * (page === 'machines' || page === 'mechs' ? 0.8 : 0.35))) / aspect, 0.5 * tall * 1.15) + 0.2;
       camera.left = -r * aspect;
       camera.right = r * aspect;
       camera.top = r * 1.06;
