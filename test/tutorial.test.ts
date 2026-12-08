@@ -95,7 +95,7 @@ describe('tutorial (Ed’s script, 2026-12-08)', () => {
     expect(tut.stage).toBe('goal');
     expect(hud.glow).toBe(true);
     expect(hud.shown).toBe(CARDS.goal);
-    expect(hud.shown).not.toContain('as fast as you can'); // taken off (Ed, 2026-12-08)
+    expect(hud.shown).not.toContain('as fast as you can'); // moved to the last card (Ed, 2026-12-08)
     expect(hud.shown).toContain('<b>up</b> to go faster');
     expect(hud.view).toMatchObject({ index: 0, count: 7, done: false, back: false, forward: false });
     tut.nav(1); // too soon: nothing to move on to
@@ -235,7 +235,7 @@ describe('tutorial (Ed’s script, 2026-12-08)', () => {
     expect(tut.stage).toBe('crash');
     tut.nav(1);
     until(() => tut.stage === 'luck', () => [], 0.1);
-    expect(hud.shown).toBe('Your speed is your score<br>Good luck!');
+    expect(hud.shown).toBe('Your speed is your score<br>Go as fast as you can<br>Good luck!');
   });
 
   it('waits through the wipeout a crash on a lone 19 brings, and ticks the card on the new 2', () => {

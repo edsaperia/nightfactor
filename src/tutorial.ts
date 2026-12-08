@@ -66,14 +66,15 @@ const DOWN = TOUCH ? 'Swipe <b>down</b>' : 'Press the <b>down</b> arrow';
 
 /** Ed's words (2026-12-08); "<br>" is his "/". */
 export const CARDS = {
-  // "Go as fast as you can" taken off (Ed, 2026-12-08).
+  // "Go as fast as you can" moved to the last card (Ed, 2026-12-08).
   goal: `${TOUCH ? 'Swipe' : 'Press'} <b>up</b> to go faster`,
   steer: TOUCH ? 'Swipe <b>left</b> and <b>right</b><br>to change lanes' : 'Press the <b>left</b> and <b>right</b><br>arrows to change lanes',
   factors: 'Your gang is the<br>prime factorisation<br>of your speed<br>Go up to <b>30</b>',
   thirty: '30 = 5 × 3 × 2<br>One prime per lane<br>Now go down to <b>19</b>',
   smash: 'Big numbers beat small numbers',
   crash: 'Try crashing',
-  luck: 'Your speed is your score<br>Good luck!',
+  // "Go as fast as you can" moved here from the first card (Ed, 2026-12-08).
+  luck: 'Your speed is your score<br>Go as fast as you can<br>Good luck!',
 };
 
 const up = (n: number) => `${UP} to add 1<br>Go up to <b>${n}</b>`;
