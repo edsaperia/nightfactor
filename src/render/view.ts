@@ -2221,7 +2221,13 @@ export class View {
 
     const roads = roadView(state);
     this.sideRoads = roads.aux;
-    const drops = (this.drops = this.dropPlanner.update(state, this.t, look.drops, dt));
+    let drops = (this.drops = this.dropPlanner.update(state, this.t, look.drops, dt));
+    // Hyperspace: no broken deck anywhere near it (Ed, 2026-12-07; the rules keep river crossings away, planCrossings,
+    // and make no level change there at all). Taken out before anything is drawn from them.
+    if (state.hyperspace.length && drops.size) {
+      const kept = new Map([...drops].filter(([, p]) => !nearStrip(state.hyperspace, p.edge - 200, p.edge + p.length + 100)));
+      if (kept.size !== drops.size) drops = this.drops = kept;
+    }
     const crossings = (this.crossings = this.riverPlanner.update(state, this.t, look.rivers));
     // Over an open drawbridge everything on the road rides the invisible hump (drawbridge.ts): up the near leaf,
     // over the gap, down the far leaf. It is drawn as part of the road's height, so the bikes, the camera and
@@ -2250,11 +2256,6 @@ export class View {
     this.obstacles.hazard = look.hazard;
     this.paintScene();
     let pt = perfStart();
-    // Hyperspace: no broken deck anywhere near it (Ed, 2026-12-07; the rules keep river crossings away, planCrossings).
-    if (state.hyperspace.length && drops.size) {
-      const kept = new Map([...drops].filter(([, p]) => !nearStrip(state.hyperspace, p.edge - 200, p.edge + p.length + 100)));
-      if (kept.size !== drops.size) this.drops = kept;
-    }
     if (perf.on && crossings.length !== this.perfRivers) {
       perfNote(crossings.length > this.perfRivers ? 'river planned' : 'river passed');
       this.perfRivers = crossings.length;

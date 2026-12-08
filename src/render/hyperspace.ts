@@ -336,7 +336,13 @@ void main() {
   vec3 vd = (modelViewMatrix * vec4(d, 0.0, 0.0)).xyz;
   float floorK = mix(1.0, smoothstep(-0.8, -0.3, vd.y), smoothstep(0.35, 0.65, u));
   // (and dimmer far in, where thousands crowd together, so the centre never piles up into a glare)
-  vA = smoothstep(0.0, 0.06, u) * (1.0 - smoothstep(0.8, 0.96, u)) * floorK * mix(0.06, 1.0, smoothstep(0.04, 0.5, u));
+  // Never competing with the strip (Ed, 2026-12-08: "the dirichlet spiral is so bright you can't see anything coming
+  // up"): almost nothing round the middle of the screen, where the road heads and the poles and ramps appear, and
+  // dimmer in the lower half, where the strip ahead lies; the tunnel's light is its walls at the screen's edges.
+  float rs = length(hs * vec2(uViewport.x / uViewport.y, 1.0));
+  float clearMiddle = smoothstep(0.12, 0.75, rs);
+  float clearRoad = mix(0.35, 1.0, smoothstep(-0.55, 0.05, hs.y));
+  vA = smoothstep(0.0, 0.06, u) * (1.0 - smoothstep(0.8, 0.96, u)) * floorK * mix(0.03, 1.0, smoothstep(0.04, 0.5, u)) * clearMiddle * clearRoad;
 }
 `;
 
@@ -362,7 +368,8 @@ void main() {
   // bright at the head, fading along the tail, soft across
   float d = pow(vUv.x, 1.6) * exp(-vUv.y * vUv.y * 9.0);
   vec3 col = mix(uA, uHot, clamp(vB * 0.6, 0.0, 1.0));
-  gl_FragColor = vec4(col * d * uOpacity * vA * clamp(vB * 2.4, 0.6, 2.4) * 1.6, 1.0);
+  // capped well under the bloom's threshold even where several streaks cross: the poles and ramps stay the brightest
+  gl_FragColor = vec4(min(col * d * uOpacity * vA * clamp(vB * 1.2, 0.5, 1.2), vec3(0.22)), 1.0);
 }
 `;
 
@@ -814,7 +821,7 @@ export class Hyperspace {
     const vu = this.vortexMat.uniforms;
     // (as bright overall however many primes it draws: twice as many at the top speeds would otherwise double the glare
     // at its centre, where the road heads, and swallow the poles coming)
-    vu.uOpacity.value = sky * this.vortexGlow * Math.min(1, Math.sqrt(60000 / Math.max(60000, vu.uCount.value)));
+    vu.uOpacity.value = 0.55 * sky * this.vortexGlow * Math.min(1, Math.sqrt(60000 / Math.max(60000, vu.uCount.value)));
     // a bright colour from the palette: its accent (the jump ramps' colour), warming to near-white at the brightest dots
     vu.uA.value.copy(live.accent.color).multiplyScalar(1.3);
     vu.uHot.value.copy(live.accent.color).lerp(this.white, 0.65).multiplyScalar(1.4);

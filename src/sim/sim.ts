@@ -852,6 +852,10 @@ function planRoad(s: SimState, t: Tuning): void {
         rampTo: road.level + (up ? 1 : -1),
         joins: { left: joinFor(road.left, boundary), right: joinFor(boundary + 1, road.right) },
       };
+      // In hyperspace a fork changes no level (Ed, 2026-12-08: "a broken ribbon 'overpass' falling to a lower level ...
+      // shouldn't be in there"): the strip floats in the void, so its branches part sideways only. The numbers are drawn
+      // all the same, so the rest of a seeded run is as it would have been.
+      if (t.hyperspace && nearHyperspace(s, d - 300, s.fork.joinD + 300)) s.fork.rampTo = road.level;
     } else {
       s.nextForkD = d + t.forkMaxGap;
     }
