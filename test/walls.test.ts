@@ -228,7 +228,8 @@ describe('smash walls', () => {
       return `${seen.size}:${h}:${s.walls.length}:${s.dist.toFixed(3)}`;
     };
     RUNS.forEach(([seed, start], k) => {
-      const t = { ...gameTuning, hyperspace: false };
+      // (titan arches and the huge band's vehicles off: they came after these recordings, Ed 2026-12-08, questions 490 and 491)
+      const t = { ...gameTuning, hyperspace: false, titanArches: 0, hugeVehicles: 0 };
       expect(held(seed, { ...t, wallFairness: true }, start), `main ${seed}`).toBe(MAIN[k]);
       expect(held(seed, t, start), `unfair ${seed}`).toBe(UNFAIR[k]);
     });

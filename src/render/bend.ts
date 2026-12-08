@@ -266,7 +266,24 @@ const TWIST = `
     vec4 twA = mix(uTwist[twI], uTwist[twI + 1], twF - float(twI));
     vec2 twB = mix(uTwistBow[twI], uTwistBow[twI + 1], twF - float(twI));
     vec2 twQ = twW.xy - vec2(twB.y, twA.y);
-    twQ.y += twB.x * twQ.x * twQ.x;
+    // Standing on the bow (Ed, 2026-12-08: "objects on it should point according to the normal vector"): the surface
+    // there is y = bow · x², and what stands on it turns rigidly with the surface's normal at its own origin (each mesh's,
+    // or each instance's), so a pole or a bike in an outer lane leans with the slope; flat things on the surface (glows,
+    // chevrons, sparks at rest) follow the surface point by point, blending to the rigid turn over their lowest 0.3 m.
+    #ifdef USE_INSTANCING
+      vec4 twO = uTwistCam * (modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0));
+    #else
+      vec4 twO = uTwistCam * (modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0));
+    #endif
+    float twAx = twO.x - twB.y;
+    float twSl = 2.0 * twB.x * twAx;
+    float twNc = inversesqrt(1.0 + twSl * twSl);
+    float twNs = twSl * twNc;
+    float twDx = twQ.x - twAx;
+    float twH = twQ.y;
+    vec2 twFlat = vec2(twQ.x, twQ.y + twB.x * twQ.x * twQ.x);
+    vec2 twRigid = vec2(twAx + twDx * twNc - twH * twNs, twB.x * twAx * twAx + twDx * twNs + twH * twNc);
+    twQ = mix(twFlat, twRigid, smoothstep(0.0, 0.3, twH));
     float twCos = cos(twA.x), twSin = sin(twA.x);
     twW.xy = twA.zw + vec2(twCos * twQ.x - twSin * twQ.y, twSin * twQ.x + twCos * twQ.y);
     mvPosition = viewMatrix * twW;

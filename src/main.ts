@@ -110,7 +110,7 @@ let state: SimState = createState(replay ? replay.seed : Number(params.get('seed
 /** The run so far, for the pause screen's replay code. */
 let recorder = new Recorder(state.seed, tuning.startScore, tuning.laneCount);
 // Switches that change the road or the rules' settings cannot be replayed from the code alone.
-for (const k of ['skip', 'ramp', 'wall', 'drop', 'river', 'trio', 'runupclear', 'join']) if (params.has(k)) recorder.spoil(`?${k}`);
+for (const k of ['skip', 'ramp', 'wall', 'drop', 'river', 'trio', 'arch', 'runupclear', 'join']) if (params.has(k)) recorder.spoil(`?${k}`);
 /** A replay being played: quietly up to its last two seconds, which then play on screen before it pauses. */
 let replaying: Replayer | null = null;
 if (replay) {
@@ -141,11 +141,14 @@ if (params.get('trio') === 'often') {
   tuning.threeLaneChance = 1;
   tuning.threeLaneOpen = 1;
 }
+// ?arch=often (with ?trio=often): every three-lane titan is an arch over its middle lane; ?arch=0 none.
+if (params.has('arch')) tuning.titanArches = params.get('arch') === 'often' ? 1 : Number(params.get('arch')) || 0;
 if (params.get('machines') === '0') tuning.bigMachines = false;
 // ?trick=backflip (barrel, spin, superman, nohander, heelclick) forces the trick a lone jumper does, for review;
 // ?jump=0 draws the old, lower jump (look.jumpHeight).
 jumpReview.trick = trickFromParam(params.get('trick'));
 if (params.has('jump')) look.jumpHeight = Number(params.get('jump')) || 0;
+if (params.get('bodies') === '0') look.riderBodies = false;
 // ?wall=near stands a smash wall of 2s across the road 150 m ahead (?wall=near3 or near5 for 3s or 5s;
 // ?wall=mixed a mixed one, round a gate; ?wall=row a mixed row, each lane its own small prime);
 // ?wall=often brings one every 4 to 6 rows.
@@ -757,6 +760,14 @@ requestAnimationFrame(frame);
   /** the pause screen, for automated checks */
   get pauseScene() {
     return pauseScene;
+  },
+  /** the nearest riders' sculpted bodies in play, for the checks (src/render/gameBodies.ts) */
+  get gameBodies() {
+    return view.gameBodies.stats;
+  },
+  /** the renderer, for the checks (its counts: programs, triangles and draw calls in a frame) */
+  get renderer() {
+    return view.renderer;
   },
   resume: () => resume(),
   /** the replay code of the run so far (src/replay.ts), and the address that replays it */
