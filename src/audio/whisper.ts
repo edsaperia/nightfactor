@@ -69,6 +69,10 @@ export interface WhisperEntry {
 /** the gap between lines, seconds (Ed, question 511) */
 export const GAP_MIN = 20;
 export const GAP_MAX = 60;
+/** lines come in twos (Ed, 2026-12-08: "it should say two lines at once, not just one ... with a gap of 3-5 seconds
+ *  between"): the second follows the first after this gap, seconds; then the long gap */
+export const PAIR_GAP_MIN = 3;
+export const PAIR_GAP_MAX = 5;
 /** after the last line the reading starts again from the title, after a longer rest */
 const REST_AFTER_END = 120;
 /** lines fetched and decoded ahead of the one playing */
@@ -146,8 +150,10 @@ export class Whisper {
   /** where the line files are, relative to the page */
   base = 'whisper/';
   /** the voice's level in the city, and in hyperspace (louder and closer) */
-  level = 0.5;
-  hyperLevel = 0.7;
+  level = 0.35;
+  hyperLevel = 0.5;
+  /** how much higher the voice plays, cents (100 a semitone; +200 is 12% higher and 12% faster) */
+  pitch = 200;
   /** gap range, seconds (?whisper=now shortens it to hear the reading quickly) */
   gapMin = GAP_MIN;
   gapMax = GAP_MAX;
@@ -177,6 +183,8 @@ export class Whisper {
   private played: string[] = [];
   /** files that failed in a row: after a few the whisper gives up for this visit (no files deployed, offline) */
   private failures = 0;
+  /** the line just heard was the first of a pair: the next follows after PAIR_GAP */
+  private secondDue = false;
 
   private readonly voice: GainNode;
   private readonly presence: BiquadFilterNode;
@@ -186,7 +194,7 @@ export class Whisper {
   private readonly wet: GainNode;
   /** the phone line's own level, dipped for a dropout */
   private readonly line: GainNode;
-  /** where the hiss and crackles go in: through the band-limit, as if on the line */
+  /** where the hiss and crackles go in: after the bit-crush (crushed, a faint hiss became a train of clicks), through the top of the band-limit */
   private readonly lineIn: AudioNode;
   private readonly hissBuf: AudioBuffer;
   private readonly crackleBuf: AudioBuffer;
@@ -230,7 +238,10 @@ export class Whisper {
     ];
     // Into the shaper at half level: its curve is steep (2.3x for small signals), so this keeps the saturation light.
     (chain[3] as GainNode).gain.value = 0.5;
-    (chain[4] as WaveShaperNode).curve = phoneCurve(6, 2.2);
+    // 8 bits, oversampled (Ed, 2026-12-08, "the audio is crackling"): at 6 bits the quiet ends of words and the hiss
+    // fell into a coarse staircase that clicked.
+    (chain[4] as WaveShaperNode).curve = phoneCurve(8, 2.2);
+    (chain[4] as WaveShaperNode).oversample = '2x';
     this.input.connect(this.dry);
     this.input.connect(chain[0]);
     for (let i = 0; i < chain.length - 1; i++) chain[i].connect(chain[i + 1]);
@@ -238,10 +249,15 @@ export class Whisper {
     this.line.connect(this.wet);
     this.dry.connect(this.presence);
     this.wet.connect(this.presence);
-    this.lineIn = chain[0];
+    this.lineIn = chain[5];
     this.hissBuf = noiseBuffer(ctx, 2, false);
     this.crackleBuf = noiseBuffer(ctx, 0.05, true);
     this.setPhoneStrength(1);
+  }
+
+  /** The voice's output (after its level), for the audio check's meter. */
+  get voiceOut(): AudioNode {
+    return this.voice;
   }
 
   /** The phone line's strength, 0 (clean) to 1 (full), for the debug panel. */
@@ -266,7 +282,7 @@ export class Whisper {
     hiss.buffer = this.hissBuf;
     hiss.loop = true;
     const hissLevel = ctx.createGain();
-    hissLevel.gain.value = 0.012;
+    hissLevel.gain.value = 0.008;
     hiss.connect(hissLevel);
     hissLevel.connect(this.lineIn);
     hiss.start(at - 0.2);
@@ -276,20 +292,21 @@ export class Whisper {
     const g = this.line.gain;
     g.cancelScheduledValues(at);
     g.setValueAtTime(1, at);
-    if (Math.random() < 0.5 && seconds > 1.5) {
+    // (subtle: the line dips, it never quite goes; Ed heard the old ones as the game crackling)
+    if (Math.random() < 0.3 && seconds > 1.5) {
       const t = at + 0.4 + Math.random() * (seconds - 0.9);
       const len = 0.04 + Math.random() * 0.05;
       g.setValueAtTime(1, t);
-      g.linearRampToValueAtTime(0.12, t + 0.008);
-      g.setValueAtTime(0.12, t + len);
-      g.linearRampToValueAtTime(1, t + len + 0.01);
+      g.linearRampToValueAtTime(0.4, t + 0.015);
+      g.setValueAtTime(0.4, t + len);
+      g.linearRampToValueAtTime(1, t + len + 0.02);
     }
-    const crackles = Math.random() < 0.6 ? 1 + Math.floor(Math.random() * 2) : 0;
+    const crackles = Math.random() < 0.4 ? 1 : 0;
     for (let k = 0; k < crackles; k++) {
       const c = ctx.createBufferSource();
       c.buffer = this.crackleBuf;
       const level = ctx.createGain();
-      level.gain.value = 0.05 + Math.random() * 0.05;
+      level.gain.value = 0.015 + Math.random() * 0.015;
       c.connect(level);
       level.connect(this.lineIn);
       c.start(at + Math.random() * seconds);
@@ -409,6 +426,9 @@ export class Whisper {
     const ctx = this.ctx;
     const src = ctx.createBufferSource();
     src.buffer = buffer;
+    // Higher (Ed, 2026-12-08: "can we make it higher pitched somehow?"): detuned up, which lifts the whisper's
+    // formants (it has no voiced pitch) and plays it a little faster with them.
+    src.detune.value = this.pitch;
     src.connect(this.input);
     const now = ctx.currentTime;
     const mark = this.marks.get(id);
@@ -437,7 +457,7 @@ export class Whisper {
     // play key and the answering machine's beep first.
     const lead = mark?.start ? 0.25 + this.tapeIn(now + 0.25) : 0.35;
     src.start(now + lead);
-    this.lineNoise(now + lead, buffer.duration);
+    this.lineNoise(now + lead, buffer.duration / 2 ** (this.pitch / 1200));
   }
 
   /**
@@ -536,6 +556,10 @@ export class Whisper {
     // With no dramatic moment, the line comes anyway late in the window (44 to 60 s).
     let gap = gapFor(this.seed, this.at, this.gapMin + (this.gapMax - this.gapMin) * 0.6, this.gapMax);
     let earliest = this.gapMin;
+    // The first of a pair heard: its second follows in 3 to 5 s. A section's end breaks the pair (the tape stops).
+    const pairNext = heard && !this.secondDue && !this.marks.get(id)?.end && this.at < ids.length;
+    this.secondDue = pairNext;
+    if (pairNext) gap = earliest = gapFor(this.seed + 7919, this.at, PAIR_GAP_MIN, PAIR_GAP_MAX);
     if (this.at >= ids.length) {
       this.at = 0;
       gap = Math.max(gap, REST_AFTER_END * (this.gapMax / GAP_MAX));
@@ -560,6 +584,7 @@ export class Whisper {
       /* already stopped */
     }
     this.hiss = null;
+    this.secondDue = false;
     // The interrupted line is heard again, a gap after the whisper comes back on.
     this.dueAt = null;
     this.cueAt = null;

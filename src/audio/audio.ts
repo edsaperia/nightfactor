@@ -26,6 +26,8 @@ import { Whisper, whisperSaved, type WhisperStatus } from './whisper';
 export class GameAudio {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
+  /** the master limiter, the last node before the speakers (masterLimiter) */
+  private limiter: AudioNode | null = null;
   private music: Music | null = null;
   private sfx: Sfx | null = null;
   /** the whisper (src/audio/whisper.ts): made with the sound, told what the game is doing every frame */
@@ -112,7 +114,12 @@ export class GameAudio {
         this.ctx = new Ctor();
         this.master = this.ctx.createGain();
         this.master.gain.value = this.muted ? 0 : 1;
-        this.master.connect(this.ctx.destination);
+        // A gentle limiter on everything (Ed, 2026-12-08: "the audio is crackling"): the smashes alone peaked at
+        // +2.6 dBFS straight into the speakers, and the music, the effects and the voice summed past full scale.
+        const limiter = masterLimiter(this.ctx);
+        this.limiter = limiter.output;
+        this.master.connect(limiter.input);
+        limiter.output.connect(this.ctx.destination);
         this.music = new Music(this.ctx, this.master);
         this.whisper = new Whisper(this.ctx, this.master);
         this.applyWhisper();
@@ -231,6 +238,7 @@ export class GameAudio {
     w.setHyperspace(want.hyper);
     w.setPhoneStrength(this.whisperPhone);
     w.setLevel(this.whisperLevel);
+    w.pitch = this.whisperPitch;
     if (want.now) {
       // ?whisper=now: the first line straight away, then short gaps, to hear the reading quickly.
       w.firstGap = 1;
@@ -262,11 +270,18 @@ export class GameAudio {
     this.whisper?.setPhoneStrength(s);
   }
 
-  /** The whisper's level in the mix (the debug panel's slider; low under the music, Ed 2026-12-08). */
-  whisperLevel = 0.5;
+  /** The whisper's level in the mix (the debug panel's slider; low under the music, Ed 2026-12-08; 0.35 since Ed's "lower it in the mix", the same day). */
+  whisperLevel = 0.35;
   setWhisperLevel(level: number): void {
     this.whisperLevel = level;
     this.whisper?.setLevel(level);
+  }
+
+  /** The whisper's pitch, cents up (Ed, 2026-12-08: higher; the debug panel's slider, ?whisperpitch=). */
+  whisperPitch = 200;
+  setWhisperPitch(cents: number): void {
+    this.whisperPitch = cents;
+    if (this.whisper) this.whisper.pitch = cents;
   }
 
   /** The pause screen's switch. */
@@ -295,6 +310,12 @@ export class GameAudio {
   /** The whisper's state, for checks; null before sound has started. */
   whisperStatus(): WhisperStatus | null {
     return this.whisper?.status() ?? null;
+  }
+
+  /** For the audio check (?audiocheck, src/audio/audioCheck.ts): the context and the nodes it measures, or null before sound. */
+  debugTaps(): { ctx: AudioContext; out: AudioNode; music: AudioNode | null; sfx: AudioNode | null; voice: AudioNode | null } | null {
+    if (!this.ctx || !this.limiter) return null;
+    return { ctx: this.ctx, out: this.limiter, music: this.music?.out ?? null, sfx: this.sfx?.out ?? null, voice: this.whisper?.voiceOut ?? null };
   }
 
   /** For checks: the whisper itself (hurry, jumpTo). */
@@ -372,6 +393,25 @@ export class GameAudio {
     if (!this.music || !this.ctx) return null;
     return { bpm: this.music.bpm, gear: this.music.gear, ...this.music.readCost(performance.now() / 1000), sfxTakes: preparedTakes() };
   }
+}
+
+/**
+ * The master limiter: everything passes through it on its way to the speakers. A fast compressor just under
+ * full scale, so ordinary play is untouched and only the summed peaks (a smash over a loud bar) are held down.
+ * A trim in front of it pays back the make-up gain the browser's compressor adds (about +1 dB at these settings),
+ * so the mix is as loud as before.
+ */
+export function masterLimiter(ctx: BaseAudioContext): { input: AudioNode; output: AudioNode } {
+  const trim = ctx.createGain();
+  trim.gain.value = 0.89;
+  const c = ctx.createDynamicsCompressor();
+  c.threshold.value = -3;
+  c.knee.value = 2;
+  c.ratio.value = 20;
+  c.attack.value = 0.001;
+  c.release.value = 0.12;
+  trim.connect(c);
+  return { input: trim, output: c };
 }
 
 /**
