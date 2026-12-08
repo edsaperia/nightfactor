@@ -123,8 +123,8 @@ describe('the big machines: kinds and boxes', () => {
         else ladder++;
       } else if (cls === 'war') expect(o.kind).toBe('war');
       else if (cls === 'titan') expect(o.kind).toBe('titan');
-      // From 211 a spire, or a colossus (tuning.hugeVehicles, Ed 2026-12-08, question 491).
-      else if (o.level >= 200) expect(['spire', 'colossus']).toContain(o.kind);
+      // From 211 a colossus (tuning.hugeVehicles, Ed 2026-12-08, question 491; no spires since the same day).
+      else if (o.level >= 200) expect(o.kind).toBe('colossus');
       else expect(isMachine(o.kind)).toBe(false);
     }
     expect(industry + ladder).toBeGreaterThan(100);
@@ -415,7 +415,11 @@ describe('switched off, and below 67', () => {
     // the game's tuning.
     const ARCHES = { ...tuning, hugeVehicles: 0 };
     expect([fingerprint(1, 200, ARCHES), fingerprint(3, 600, ARCHES), fingerprint(5, 1500, ARCHES)]).toEqual(GOLDEN_ON_ARCHES);
-    expect([fingerprint(1, 200, tuning), fingerprint(3, 600, tuning), fingerprint(5, 1500, tuning)]).toEqual(GOLDEN_ON_COLOSSI);
+    // With two in three huge things a colossus (0.65, as question 491 had it): recorded then.
+    const COLOSSI = { ...tuning, hugeVehicles: 0.65 };
+    expect([fingerprint(1, 200, COLOSSI), fingerprint(3, 600, COLOSSI), fingerprint(5, 1500, COLOSSI)]).toEqual(GOLDEN_ON_COLOSSI);
+    // No spires (Ed, 2026-12-08: every huge thing a colossus), the game's tuning: recorded then.
+    expect([fingerprint(1, 200, tuning), fingerprint(3, 600, tuning), fingerprint(5, 1500, tuning)]).toEqual(GOLDEN_ON_NO_SPIRES);
   });
 
   it('switches with the size classes', () => {
@@ -450,3 +454,4 @@ const GOLDEN_ON_TWO_LANE = ['250:3494981795:9975.216', '244:229559532:11152.564'
 const GOLDEN_ON_ARCHES = ['248:3864334192:9975.216', '244:229559532:11152.564', '279:3449026261:12134.524'];
 /** The huge band's vehicles (Ed, 2026-12-08, question 491): from 211 two in three huge things are colossi, the length of a titan. */
 const GOLDEN_ON_COLOSSI = ['247:1331003140:9975.216', '244:4045470238:11152.564', '279:1769126569:12134.524'];
+const GOLDEN_ON_NO_SPIRES = ['247:1532383940:9975.216', '244:1682635442:11152.564', '279:89734387:12134.524'];
