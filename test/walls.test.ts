@@ -13,7 +13,7 @@ import { tuning as gameTuning } from '../src/sim/tuning';
 
 // Smash walls of one prime (mixed walls, mixed rows, two-lane pieces and the size classes off: see test/variety.test.ts
 // and test/mixedRows.test.ts for them).
-const tuning = { ...gameTuning, sizeClasses: false, twoLane: false, mixedWalls: false, mixedRows: false };
+const tuning = { ...gameTuning, sizeClasses: false, twoLane: false, mixedWalls: false, mixedRows: false, bigVariety: 0 };
 
 const UP: Intent = { type: 'shift', delta: 1, side: 0 };
 const LEFT: Intent = { type: 'lane', dir: -1 };
@@ -228,8 +228,9 @@ describe('smash walls', () => {
       return `${seen.size}:${h}:${s.walls.length}:${s.dist.toFixed(3)}`;
     };
     RUNS.forEach(([seed, start], k) => {
-      // (titan arches and the huge band's vehicles off: they came after these recordings, Ed 2026-12-08, questions 490 and 491)
-      const t = { ...gameTuning, hyperspace: false, titanArches: 0, hugeVehicles: 0 };
+      // (titan arches and the huge band's vehicles off: they came after these recordings, Ed 2026-12-08, questions 490 and 491;
+      // the extra big obstacles below 200 (question 522) off; the ending only when the ceiling is reached exactly: held at 2^40, 2s ringing to 3s would pass it and end the run)
+      const t = { ...gameTuning, hyperspace: false, titanArches: 0, hugeVehicles: 0, provedOn: 'exact' as const, bigVariety: 0 };
       expect(held(seed, { ...t, wallFairness: true }, start), `main ${seed}`).toBe(MAIN[k]);
       expect(held(seed, t, start), `unfair ${seed}`).toBe(UNFAIR[k]);
     });

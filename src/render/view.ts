@@ -719,6 +719,24 @@ export class View {
    */
   bikesHidden = false;
   private wasHidden = false;
+  /**
+   * The ending (src/ending.ts): a veil in the void's own colour over the whole scene (drawn last, writing no depth),
+   * as opaque as the ending's fade, with the vortex drawn over it; so the ribbon, poles, rings and riders fade out
+   * entirely and the vortex alone is left, brightening (Hyperspace.endGlow). In the city, where there is no vortex, the
+   * scene fades to the night's colour. Hidden when not fading.
+   */
+  private veil = new THREE.Mesh(
+    new THREE.PlaneGeometry(2, 2),
+    new THREE.ShaderMaterial({
+      vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: 'uniform vec3 uColor; uniform float uAlpha; void main() { gl_FragColor = vec4(uColor, uAlpha); }',
+      uniforms: { uColor: { value: new THREE.Color() }, uAlpha: { value: 0 } },
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: false,
+    }),
+  );
   /** the first bike's leap onto the road as play begins: when it lands (sparks, a jolt, onEntry('land')) */
   private entryLeap = false;
   /** the first bike leaps onto the road as play begins ('off') and lands ('land'), for the sound */
@@ -866,6 +884,11 @@ export class View {
     this.sky = new SkyDome();
     this.scene.add(this.sky.mesh, this.sky.light, this.sky.light.target);
     this.scene.add(this.hyperspace.group);
+    this.veil.frustumCulled = false;
+    this.veil.renderOrder = 1000;
+    this.veil.visible = false;
+    keepUntwisted(this.veil.material);
+    this.scene.add(this.veil);
     // The twist reads the camera's own world matrix (by reference: never a frame behind); the far scenery is not twisted.
     twistCam.value = this.camera.matrixWorld;
     voidCam.value = this.camera.matrixWorld;
@@ -890,6 +913,23 @@ export class View {
   }
 
   /** Start drawing a fresh run. Rebuilds the road if the lane count changed. */
+  /**
+   * The ending (src/ending.ts), each frame while it runs: `fade` how far the ribbon, poles, rings and riders have faded
+   * out (0 to 1), `glow` the vortex's glow and `widen` its streaks' width (times their usual). setEnding(0, 1) puts
+   * everything back as usual.
+   */
+  setEnding(fade: number, glow: number, widen = 1): void {
+    const on = fade > 0;
+    this.veil.visible = on;
+    const m = this.veil.material as THREE.ShaderMaterial;
+    m.uniforms.uAlpha.value = Math.min(1, Math.max(0, fade));
+    if (this.scene.background instanceof THREE.Color) (m.uniforms.uColor.value as THREE.Color).copy(this.scene.background);
+    this.hyperspace.endOnTop(on);
+    this.hyperspace.endGlow = glow;
+    this.hyperspace.endOpen = Math.min(1, Math.max(0, fade));
+    this.hyperspace.endWiden = widen;
+  }
+
   reset(state: SimState): void {
     // The scenery is built round the widest the road can get this run.
     const lanes = state.corridorRight - state.corridorLeft + 1;
@@ -1329,7 +1369,7 @@ export class View {
         this.hitPrimes.add(e.prime);
         if (e.lostBike) this.lostPrimes.add(e.prime);
         const slot = this.slots.find((s) => s.number === e.prime);
-        this.poleSear(slot ? slot.x : this.laneToX(e.obstacle.lane), e.obstacle, primeColor(e.prime), state.speed, e.lostBike ? 1 : 0.7);
+        this.poleSear(slot ? slot.x : this.laneToX(e.obstacle.lane), e.obstacle, state.speed, e.lostBike ? 1 : 0.7);
       } else if (e.type === 'hit') {
         this.shake = Math.max(this.shake, 1.0);
         this.fovKick = Math.max(this.fovKick, 5);
@@ -1399,7 +1439,7 @@ export class View {
         this.sideSign = roomRight >= roomLeft ? 1 : -1;
         if (e.obstacle?.kind === 'pole') {
           // Into a pole (hyperspace): the laser's sear, bigger, and no wreckage thrown (poleSear).
-          this.poleSear(x, e.obstacle, primeColor(state.factors[0]?.p ?? 2), state.speed, 1.5);
+          this.poleSear(x, e.obstacle, state.speed, 1.5);
           continue;
         }
         // One big blast, though no longer one that whites out the screen (Ed, 2026-12-06): the size of
@@ -1565,6 +1605,11 @@ export class View {
 
   /** Turn one bike of a pack into a sliding wreck. */
   private wreckRider(slot: Slot, rider: Rider, state: SimState, side: number): void {
+    // A figure of light (hyperspace) is no machine to wreck: it is obliterated, in a glittering flash of pure energy.
+    if (rider.bike.spec.era === 'figure') {
+      this.obliterate(slot, rider, state);
+      return;
+    }
     const bike = rider.bike;
     bike.group.removeFromParent();
     bike.group.position.set(0, 0, 0);
@@ -1577,6 +1622,29 @@ export class View {
     // It goes over from wherever it was: on the road, in the air over a ramp, or falling off a broken deck.
     const d = state.dist - rider.oz;
     this.wrecks.add(bike, slot.x + rider.ox, slot.air + (rider.airY ?? 0) - this.lift(d), d, state.speed, side);
+  }
+
+  private readonly glitterCol = new THREE.Color();
+
+  /**
+   * A figure of light lost (Ed, 2026-12-08: "light riders hitting poles should be obliterated in a 'pure energy' kind of way
+   * instead of a physical collision; a glittering flash and a new sound"): no wreck, nothing tumbling or sliding; the
+   * figure is gone at once in a white-hot flash in its own colour, and bursts into a cloud of glittering motes of its
+   * light, thrown out all round and carried on with the bikes' speed, streaming past and falling behind as they fade.
+   * (The sound: Sfx.obliterate, from the audio's own events.)
+   */
+  private obliterate(slot: Slot, rider: Rider, state: SimState): void {
+    const c = this.glitterCol.copy(livePrime(slot.number).color);
+    const x = slot.x + rider.ox;
+    const y = slot.air + (rider.airY ?? 0) + 1.0;
+    const d = state.dist - rider.oz;
+    this.retire(rider);
+    // the flash, carried with the bikes so it is seen at any speed: its colour round a white-hot core
+    this.bursts.spawn(x, y, d, c, 6, 0.32, { follow: rider.oz < 3, core: 2.6 });
+    this.bursts.spawn(x, y, d, WHITE_LIGHT, 2.5, 0.16, { follow: rider.oz < 3, core: 3 });
+    // the glitter: tiny glowing motes of its colour and of white, thrown out round it at about the bikes' own speed
+    this.bursts.debris(x, y - 0.4, d, c, 64, state.speed * 1.15, 0.07, true);
+    this.bursts.debris(x, y - 0.2, d, WHITE_LIGHT, 30, state.speed * 1.1, 0.05, true);
   }
 
   /** Turn every bike in a lane into sliding wrecks. */
@@ -2237,7 +2305,8 @@ export class View {
         // The old machine flies apart, part by part, as the new one's parts fly in and lock together
         // (or, going into hyperspace, streams away tail first as the figure of light gathers).
         r.old.group.position.set(x, 0, z);
-        if (r.stream) r.old.streamAway!(1 - m);
+        // (the machine may have been swapped since the stream began, for one that cannot stream: it flies apart instead)
+        if (r.stream && r.old.streamAway) r.old.streamAway(1 - m);
         else r.old.setAssembly(Math.max(0, 1 - m / 0.6));
         r.bike.setAssembly(Math.min(1, m / 0.92));
         grow = r.stream ? 1 : 1 + Math.sin(m * Math.PI) * 0.06;
@@ -3343,10 +3412,10 @@ export class View {
   /**
    * A bike ridden into a pole in hyperspace (Ed, 2026-12-08: "more 'laser beam' like"; `size` 0.7 a pack's rider, 1 a
    * lost bike, 1.5 the wipeout): the pole sears white-hot its whole height (hyperspace.ts, POLE_SEAR), a beam of its light
-   * the pole's height flares up where the bike was, a hard white flash at the contact, and the rider's light scatters in
-   * glowing sparks of its own colour. No wreckage, no fireball: nothing of a city crash.
+   * the pole's height flares up where the bike was and a hard white flash at the contact (no ring across the road); the rider of light is
+   * obliterated in a glittering flash of its own (obliterate). No wreckage, no fireball: nothing of a city crash.
    */
-  private poleSear(x: number, pole: Obstacle, rider: THREE.Color, speed: number, size: number): void {
+  private poleSear(x: number, pole: Obstacle, speed: number, size: number): void {
     this.hyperspace.poleHitBy(pole.id);
     const hot = this.searHot.copy(live.hazard.color).lerp(WHITE_LIGHT, 0.55);
     const H = look.poleHeight;
@@ -3354,9 +3423,9 @@ export class View {
     // (carried with the bikes: at these speeds the pole itself is behind the camera in a tenth of a second)
     this.bursts.spawn(x, H * 0.45, pole.d, hot, w, 0.45, { follow: true, tall: H / (1.3 * w), core: 2.2 });
     this.bursts.spawn(x, 1.4, pole.d, hot, 5 * size, 0.22, { follow: true, core: 2.4 });
-    this.bursts.debris(x, 1.2, pole.d, rider, Math.round(34 * size), speed * 0.9, 0.08, true);
+    // (the rider itself is obliterated in its own glittering flash: obliterate)
     this.bursts.debris(x, 1.6, pole.d, live.hazard.color, Math.round(12 * size), speed * 0.7, 0.06, true);
-    this.bursts.ring(x, pole.d, hot, 6 * size, 0.35);
+    // (no ring of light across the road: Ed, 2026-12-06, at the city's crash; it read as a thick white hoop on the ribbon)
     this.shake = Math.max(this.shake, 0.5 * size);
     this.fovKick = Math.max(this.fovKick, 6 * size);
   }

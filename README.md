@@ -1,8 +1,8 @@
 # Night Factor: Riemann's Revenge
 
-A lane-runner where you ride a whole number and your bikes are its prime factors. Your score is the highest number you reach. It is one long run: a wipeout does not end the game, a new 2 rides in and you carry on, your score kept.
+A lane-runner where you ride a whole number and your bikes are its prime factors. Your score is the highest number you reach. It is one long run: a wipeout does not end the game, a new 2 rides in and you carry on, your score kept. The run ends only at the top: reach 2⁵³ − 1, the largest number the game holds, and the Riemann hypothesis is proved (the ending: everything fades into the vortex's white, and a fresh run begins).
 
-Play it at <https://edsaperia.github.io/nightfactor/>.
+Play it at <https://nightf.actor/> (the old address, edsaperia.github.io/nightfactor, redirects there).
 
 ## How to play
 
