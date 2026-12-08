@@ -365,9 +365,9 @@ export function buildLightFigure(spec: BikeSpec): Bike {
       place();
     },
     setJacket(text: string, color: THREE.Color) {
-      // A bold dark edge round the digits; the glow is taken off them in the lens (Ed: "can the dark number cut
-      // through the glow somehow?").
-      backMat.map = jacketBackTexture(text, color, 1.6);
+      // Plain dark digits, no edge (Ed: "don't give the digits an outline"); the bloom is kept off them in the
+      // lens (Ed: "can you make it so the bloom doesn't bloom over them?").
+      backMat.map = jacketBackTexture(text, color, 0);
       backMat.needsUpdate = true;
       back.visible = true;
     },

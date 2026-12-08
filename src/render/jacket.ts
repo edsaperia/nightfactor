@@ -10,7 +10,7 @@ import { TextureCache } from './textureCache';
 /** the most recently used jackets (a bot at huge numbers meets a new prime with nearly every rider) */
 const cache = new TextureCache(160);
 
-/** @param stroke how thick the edge round the digits is, times the usual (the figures of light take a fat one) */
+/** @param stroke how thick the edge round the digits is, times the usual (0: none, the figures of light's plain digits) */
 export function jacketBackTexture(text: string, color: THREE.Color, stroke = 1): THREE.Texture {
   const key = `${text}|${color.getHexString()}|${stroke}`;
   const hit = cache.get(key);
@@ -60,7 +60,7 @@ function drawJacket(c: HTMLCanvasElement, text: string, color: THREE.Color, stro
       g.setTransform(Math.min(1, room / m.width), 0, 0, 1, W / 2, 0);
       g.lineWidth = 10 * stroke;
       g.strokeStyle = `#${color.getHexString()}`;
-      g.strokeText(line, 0, y);
+      if (stroke > 0) g.strokeText(line, 0, y);
       g.fillStyle = '#ffffff';
       g.fillText(line, 0, y);
     });
@@ -79,7 +79,7 @@ function drawJacket(c: HTMLCanvasElement, text: string, color: THREE.Color, stro
   g.setTransform(Math.min(1, room / m.width), 0, 0, 1, W / 2, 0);
   g.lineWidth = 14 * stroke;
   g.strokeStyle = `#${color.getHexString()}`;
-  g.strokeText(text, 0, y);
+  if (stroke > 0) g.strokeText(text, 0, y);
   g.fillStyle = '#ffffff';
   g.fillText(text, 0, y);
   g.setTransform(1, 0, 0, 1, 0, 0);
