@@ -17,6 +17,7 @@ import {
   type SimEvent, type SimState,
 } from '../src/sim/sim';
 import { tuning } from '../src/sim/tuning';
+import { targetSpeed } from '../src/sim/sim';
 import type { Crossing } from '../src/sim/crossings';
 
 const BILLION = 1000000005; // 3 · 5 · 66,666,667
@@ -76,16 +77,21 @@ describe('where the strip starts and ends', () => {
     expect(t.hyperspace[0].to).toBe(Infinity);
   });
 
-  it('ends hyperspaceAhead on once the number falls below 1e8, at least hyperspaceMinLength after its start', () => {
+  it('ends about hyperspaceEndSeconds of riding on once the number falls below 1e8 (never under hyperspaceEndMin), at least hyperspaceMinLength after its start', () => {
     const s = createState(3, { ...tuning, startScore: BILLION });
     ride(s, 60 * 10);
     expect(inHyperspace(s, s.dist)).toBe(true);
     s.score = 99999989;
     s.factors = factorise(s.score);
+    const at = s.dist;
     step(s, [], tuning);
     const end = s.hyperspace[0].to;
-    expect(end).toBeGreaterThanOrEqual(s.dist + tuning.hyperspaceAhead - 5);
+    // 5 s at the new number's speed (about 133 m/s on 99,999,989: some 660 m), not the old fixed 720 m
+    // (from where the bikes were before the step that placed it: within a step's riding)
+    expect(Math.abs(end - at - Math.max(tuning.hyperspaceEndMin, targetSpeed(99999989, tuning) * tuning.hyperspaceEndSeconds))).toBeLessThan(4);
     expect(end - s.hyperspace[0].from).toBeGreaterThanOrEqual(tuning.hyperspaceMinLength);
+    // nothing of the strip stands beyond its end: no pole there, then or after
+    expect(s.obstacles.filter((o) => o.kind === 'pole' && o.d >= end)).toEqual([]);
     // Rows placed beyond the end are the city's again.
     ride(s, 60 * 12);
     const after = s.obstacles.filter((o) => o.d >= end);
@@ -248,6 +254,48 @@ describe('in the strip', () => {
   });
 });
 
+describe('the end placed in time (Ed, 2026-12-07, question 480)', () => {
+  it('after a big fall the bikes are out of hyperspace about 5 s later, not twenty; the city rows fill in from the end', () => {
+    const s = createState(3, { ...tuning, startScore: BILLION });
+    ride(s, 60 * 10);
+    expect(inHyperspace(s, s.dist)).toBe(true);
+    s.score = 400000002;
+    s.factors = factorise(s.score);
+    ride(s, 60 * 2);
+    // a big fall: 400,000,002 to 6 (the speed eases down from about 141 to 37 m/s over the next fraction of a second)
+    s.score = 6;
+    s.factors = factorise(6);
+    const t0 = s.time;
+    step(s, [], tuning);
+    const end = s.hyperspace[0].to;
+    expect(end - s.dist).toBeGreaterThanOrEqual(tuning.hyperspaceEndMin - 5);
+    expect(s.obstacles.some((o) => o.kind === 'pole' && o.d >= end)).toBe(false);
+    let out = -1;
+    for (let i = 0; i < 60 * 30 && out < 0; i++) {
+      s.obstacles = s.obstacles.filter((o) => !(o.d - s.dist < 12 && o.d - s.dist > -3));
+      step(s, [], tuning);
+      if (!inHyperspace(s, s.dist)) out = s.time - t0;
+    }
+    expect(out).toBeGreaterThan(3);
+    expect(out).toBeLessThan(7);
+    // the city's rows again from the end on
+    for (let i = 0; i < 60 * 6; i++) { s.obstacles = s.obstacles.filter((o) => !(o.d - s.dist < 12 && o.d - s.dist > -3)); step(s, [], tuning); }
+    expect(s.obstacles.length).toBeGreaterThan(0);
+    expect(s.obstacles.every((o) => o.kind !== 'pole')).toBe(true);
+  });
+
+  it('a small fall from top speed still gives about 5 s: the end is never placed for the old speed', () => {
+    const s = createState(5, { ...tuning, startScore: 9007199254740881 });
+    ride(s, 60 * 10);
+    s.score = 99999989;
+    s.factors = factorise(s.score);
+    const at = s.dist;
+    step(s, [], tuning);
+    // placed for the new number's speed (about 133 m/s), not the 242 m/s still being ridden
+    expect(s.hyperspace[0].to - at).toBeLessThan(targetSpeed(99999989, tuning) * tuning.hyperspaceEndSeconds + 5);
+  });
+});
+
 describe('lanes in hyperspace', () => {
   it('widens at merges up to hyperspaceMaxLanes, never past it; the city stays within its corridor', () => {
     let widest = 0;
@@ -314,7 +362,10 @@ describe('lanes in hyperspace', () => {
       if (wide) break;
     }
     expect(wide).toBe(true);
-    // a pole straight ahead of the lead bike, so the wipeout comes now
+    // one bike, and a pole straight ahead of it, so the wipeout comes now (with several bikes a hit takes one, the number
+    // falls below 1e8, and the end placed in time clears the poles beyond it before the rest are hit)
+    s.score = 1000000007;
+    s.factors = factorise(s.score);
     s.obstacles.push({
       id: s.nextId++, kind: 'pole', row: s.rows, lane: s.lead, d: s.dist + 15, level: POLE_LEVEL, size: 1, passed: false,
       v: 0, targetV: 0, targetLane: s.lead, signal: 0, think: 0,

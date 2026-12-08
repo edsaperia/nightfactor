@@ -1520,7 +1520,8 @@ function scatterPoles(s: SimState, t: Tuning, road: RoadSegment, laneCount: numb
 /**
  * Place where the critical strip starts and ends (tuning.hyperspace). The number reaching hyperspaceEnter places
  * a start hyperspaceAhead metres on (and at least hyperspaceCityGap past the last strip's end); falling below
- * hyperspaceLeave places the end the same way (at least hyperspaceMinLength after the start). Decided once, never moved.
+ * hyperspaceLeave places the end hyperspaceEndSeconds of riding on at the new number's speed, never under hyperspaceEndMin
+ * (and at least hyperspaceMinLength after the start). Decided once, never moved.
  */
 function planHyperspace(s: SimState, t: Tuning): void {
   if (s.hyperspace.length && s.hyperspace[0].to < s.dist - 1500) s.hyperspace.shift();
@@ -1528,8 +1529,20 @@ function planHyperspace(s: SimState, t: Tuning): void {
   const last = s.hyperspace[s.hyperspace.length - 1];
   if (last && last.to === Infinity) {
     if (s.score < t.hyperspaceLeave) {
-      last.to = Math.max(last.from + t.hyperspaceMinLength, s.dist + t.hyperspaceAhead);
+      // In time, not metres (Ed, 2026-12-07, question 480): about hyperspaceEndSeconds of riding on at the speed the
+      // new number gives (the bikes ease down to it in a fraction of a second), never under hyperspaceEndMin; so a big fall
+      // no longer leaves twenty seconds of hyperspace at a crawl. (At least hyperspaceMinLength after the start, as ever.)
+      const end = s.dist + Math.max(t.hyperspaceEndMin, targetSpeed(s.score, t) * t.hyperspaceEndSeconds);
+      last.to = Math.max(last.from + t.hyperspaceMinLength, end);
       narrowToCity(s, last.to);
+      // Poles already placed beyond the end would stand in the city, where nothing draws them: they are taken away (the
+      // drawing fades them out), the corridor is forgotten, and the city's rows are placed afresh from the end on.
+      // Jump ramps beyond it stay, as in the city.
+      const beyond = (o: Obstacle) => o.kind === 'pole' && o.d >= last.to;
+      if (s.obstacles.some(beyond)) s.obstacles = s.obstacles.filter((o) => !beyond(o));
+      if (s.offRoad.some(beyond)) s.offRoad = s.offRoad.filter((o) => !beyond(o));
+      if (s.nextRowD > last.to) s.nextRowD = last.to + t.rowJitter + 1;
+      s.poleGap = null;
     }
   } else if (s.score >= t.hyperspaceEnter) {
     let from = Math.max(s.dist + t.hyperspaceAhead, last ? last.to + t.hyperspaceCityGap : -Infinity);

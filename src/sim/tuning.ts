@@ -244,7 +244,7 @@ export const tuning = {
    * Hyperspace (Ed, 2026-12-07; his name for it): past a billion the city goes out and the road becomes the critical
    * strip. When the number reaches `hyperspaceEnter` the strip's start is placed `hyperspaceAhead` metres down the road
    * (beyond anything that can be seen; anything placed before it stays as it is); when it falls below
-   * `hyperspaceLeave` its end is placed the same way, at least `hyperspaceMinLength` after the start. A wipeout ends it
+   * `hyperspaceLeave` its end is placed `hyperspaceEndSeconds` of riding on (never under `hyperspaceEndMin`), at least `hyperspaceMinLength` after the start. A wipeout ends it
    * where the bikes crashed: the new 2 rides in the city. A new strip starts at least `hyperspaceCityGap` after the
    * last one ended. In the strip: every obstacle is a pole (no number, unsmashable: riding into one is a hit),
    * each row leaves open a run of lanes as wide as the formation, there are no smash walls and no enemy
@@ -255,6 +255,13 @@ export const tuning = {
   hyperspaceLeave: 1e8,
   hyperspaceAhead: 720,
   hyperspaceMinLength: 600,
+  /**
+   * The end, once the number falls below hyperspaceLeave, is placed this many seconds of riding on at the new number's
+   * speed, never under hyperspaceEndMin metres (Ed, 2026-12-07, question 480: in time, not metres; it was placed
+   * hyperspaceAhead, 720 m, on, which at a fallen number's 35 m/s took twenty seconds to reach).
+   */
+  hyperspaceEndSeconds: 5,
+  hyperspaceEndMin: 200,
   hyperspaceCityGap: 400,
   /** in hyperspace a merge may widen the road to this many lanes (Ed, 2026-12-07: 13; the city stays at minLanes to maxLanes) */
   hyperspaceMaxLanes: 13,
