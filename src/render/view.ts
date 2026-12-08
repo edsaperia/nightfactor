@@ -46,6 +46,7 @@ import { HEADLIGHT_WHITE, Headlights } from './headlights';
 import { eraAhead, eraOf, ERAS, isEnergy, nextEra, type Era } from './bikeLadder';
 import { figureGlitter, figureTilt } from './lightFigure';
 import { joinDrift } from './world';
+import { PathTrail, type TrailPoint } from './convoy';
 import { MAX_TIMES, TIMES_HEIGHT, TimesSigns, timesPlaces, type TimesPlace, type TimesRider } from './times';
 import { CameraDirector, cinematic } from './director';
 import { packPlace, rigBack, SIZE_CAMERA_BACK, SIZE_CAMERA_FROM, SIZE_CAMERA_UP } from './reach';
@@ -399,6 +400,14 @@ interface Slot {
    * has landed (-1 or unset: not jumping as a pack). Each rider then takes the ramp in its own turn (packJump).
    */
   packT?: number;
+  /**
+   * The convoy (src/render/convoy.ts): the path the lane's front has taken, so each rider behind follows
+   * it rather than swinging with the lane as a rigid line; whether it was recorded this frame (a bike
+   * leaving the formation is not), and the lean recorded now (each rider's own lean is the difference).
+   */
+  trail?: PathTrail;
+  convoy?: boolean;
+  rollNow?: number;
   /** a lone jumper's trick (null: a plain jump), where it is now, and seconds since touching down (-1: not landing) */
   trick?: Trick | null;
   trickNow?: TrickFrame;
@@ -673,6 +682,8 @@ export class View {
   private equationLast = -1;
   private equationAt = new THREE.Vector3();
   readonly equalsAnchor = { x: 0, y: 0, size: 0, w: 0 };
+  /** scratch for the convoy's look-ups */
+  private trailPoint: TrailPoint = { x: 0, yaw: 0, roll: 0 };
   /** the sky light and ground bounce, in the palette's colours */
   private hemi = new THREE.HemisphereLight(0x5a58b8, 0x1a0e18, 1.5);
   /** the live colours the bikes were last painted in (see liveColorVersion) */
@@ -2139,8 +2150,17 @@ export class View {
       const t = this.time;
       // In a lane change each rider of a pack sets off in their own turn, a little apart from the pack's middle.
       const apart = r.leave < 0 ? r.lag - slot.lag : 0;
-      const x = r.ox + apart + loose * (0.05 * Math.sin(r.phase * 7) + 0.07 * Math.sin(t * 0.9 + r.phase) + 0.04 * Math.sin(t * 2.3 + r.phase * 1.7));
       const z = r.oz + back + loose * (0.3 * Math.sin(r.phase * 13) + 0.32 * Math.sin(t * 0.6 + r.phase * 2.1) + 0.14 * Math.sin(t * 1.7 + r.phase * 0.6));
+      // The convoy: where the front was, across the road, turned and leaning, when it stood where this rider is now.
+      let convoyX = 0;
+      let yaw = 0;
+      let roll = 0;
+      if (slot.convoy && slot.trail && slot.trail.at(dist - z, this.trailPoint)) {
+        convoyX = this.trailPoint.x - slot.x;
+        yaw = this.trailPoint.yaw;
+        roll = this.trailPoint.roll - (slot.rollNow ?? 0);
+      }
+      const x = r.ox + apart + convoyX + loose * (0.05 * Math.sin(r.phase * 7) + 0.07 * Math.sin(t * 0.9 + r.phase) + 0.04 * Math.sin(t * 2.3 + r.phase * 1.7));
       // Over a jump ramp in a pack, each rider takes it as it reaches it: up the face, its own flight and
       // landing, the same arc through space as the front's, so the pack ripples over (src/render/jumpMotion.ts).
       let hopY = 0;
@@ -2163,11 +2183,12 @@ export class View {
       r.airY = hopY;
       r.bike.group.position.set(x, hopY, z);
       r.bike.group.rotation.x = hopPitch;
+      r.bike.group.rotation.y = yaw;
       // ...and leans into their own move on top of the pack's lean.
       const ownLean = n > 1 && dt > 0 ? THREE.MathUtils.clamp(-((apart - r.apart) / dt) * 0.022, -0.3, 0.3) : 0;
       r.apart = apart;
       r.lean += (ownLean - r.lean) * Math.min(1, dt * 14);
-      r.bike.group.rotation.z = loose * 0.05 * Math.sin(t * 1.3 + r.phase * 3.1) + r.lean;
+      r.bike.group.rotation.z = loose * 0.05 * Math.sin(t * 1.3 + r.phase * 3.1) + r.lean + roll;
       // The rider's body follows the bike's roll a beat late, shoulders then head (src/render/laneMass.ts).
       // (A barrel roll's own turn is left out: the body rides round with the bike, and only the lean lags.)
       if (r.leave < 0) (r.sway ??= new RiderBody()).step(dt, slot.root.rotation.z - (slot.trickNow?.roll ?? 0) + r.bike.group.rotation.z, alive ? look.riderLag : 0);
@@ -2909,12 +2930,13 @@ export class View {
         slot.root.position.z += off.z;
       }
       slot.root.scale.set(1, squash, 1);
-      // Nose up on a climb, down on a descent.
-      slot.root.rotation.set(
-        (drops.size ? fallPitch : pitch) + airPitch + trick.flip,
-        (slot.lean + driftLean) * 0.35 + trick.spin,
-        slot.lean + driftLean + trick.roll,
-      );
+      // Nose up on a climb, down on a descent. The turn into a lane change is each rider's own (ridePack),
+      // not the lane's: turned as one, a long train swung about its front like a rod (Ed, 2026-12-08).
+      const roll = slot.lean + driftLean;
+      (slot.trail ??= new PathTrail()).record(dist, slot.x, roll * 0.35, roll);
+      slot.convoy = true;
+      slot.rollNow = roll;
+      slot.root.rotation.set((drops.size ? fallPitch : pitch) + airPitch + trick.flip, trick.spin, roll + trick.roll);
       slot.label.visible = false;
       const depth = this.ridePack(slot, state.speed, dt, dist, back + leapBack, streak, alive);
       deepest = Math.max(deepest, depth);
@@ -2939,6 +2961,7 @@ export class View {
       const back = l.t * l.t * ARRIVE_FROM;
       slot.root.position.set(slot.x, 0, back);
       slot.root.rotation.set(0, 0, 0);
+      slot.convoy = false;
       slot.label.visible = false;
       slot.under.position.set(slot.x, SURFACES.glowPool.lift, back);
       if ((slot.packT ?? -1) >= 0) slot.packT! += dt;
