@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gapFor, GAP_MAX, GAP_MIN, lineIds, nextStart, type WhisperEntry } from '../src/audio/whisper';
+import { gapFor, GAP_MAX, GAP_MIN, lineIds, type WhisperEntry } from '../src/audio/whisper';
 import doc from '../src/audio/reading/lines.json';
 import { DEFAULT_VOICE, parseVoiceSettings, VOICE_RANGES } from '../src/audio/whisper';
 import { bufferHint, nextBuffer, BUMP_AT, MAX_BUFFER } from '../src/audio/buffer';
@@ -8,7 +8,7 @@ import { ClickCounter, envelopeLag } from '../src/audio/outputMeter';
 const entries = (doc as { entries: WhisperEntry[] }).entries;
 
 describe('the whisper', () => {
-  it('waits 20 to 60 s between lines, the same for the same seed, varied from line to line', () => {
+  it('waits 3 to 10 s between lines (Ed, 2026-12-08), the same for the same seed, varied from line to line', () => {
     const gaps: number[] = [];
     for (const seed of [1, 3, 12345, 2 ** 31 - 1]) {
       for (let i = 0; i < 200; i++) {
@@ -20,15 +20,9 @@ describe('the whisper', () => {
       }
     }
     const mean = gaps.reduce((a, b) => a + b, 0) / gaps.length;
-    expect(mean).toBeGreaterThan(35);
-    expect(mean).toBeLessThan(45);
-    expect(new Set(gaps.map((g) => Math.round(g))).size).toBeGreaterThan(30);
-  });
-
-  it('starts a line at a dramatic moment\'s cue, or at the latest time if none comes first', () => {
-    expect(nextStart(60, null)).toBe(60);
-    expect(nextStart(60, 27)).toBe(27);
-    expect(nextStart(50, 70)).toBe(50);
+    expect(mean).toBeGreaterThan(6);
+    expect(mean).toBeLessThan(7);
+    expect(new Set(gaps.map((g) => Math.round(g * 10))).size).toBeGreaterThan(50);
   });
 
   it('has the reading in order, every line with a unique id, l001 upwards', () => {

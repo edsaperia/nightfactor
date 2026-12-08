@@ -11,9 +11,9 @@
  * (which suspends the context) stops both the line and the clock of the gap. It sits low in the mix, under the
  * music, with no ducking (Ed, 2026-12-08); in hyperspace the voice is a little louder and closer.
  *
- * When: mostly just after something dramatic (Ed, 2026-12-08): a wipeout, a ramp jump, a drawbridge leap, a wall
- * cleared, riding into hyperspace, a smash after a quiet spell. A line may start 20 s after the last one ended;
- * the first such moment after that cues it, a beat later; with no such moment it comes anyway, 44 to 60 s on.
+ * When (Ed, 2026-12-08: "take away the whisper reacting to events, and instead have it speak more or less
+ * continuously, with random breaks of 3-10s between"): one line after another, a break of 3 to 10 s between them
+ * (from the run's seed), from a few seconds into play.
  */
 
 /**
@@ -175,15 +175,9 @@ export function parseVoiceSettings(text: string): VoiceSettings {
 
 const ROOM_DELAYS = [0.037, 0.053, 0.071];
 
-/** the gap between lines, seconds (Ed, question 511) */
-export const GAP_MIN = 20;
-export const GAP_MAX = 60;
-/** lines come in runs (Ed, 2026-12-08: "it should say two lines at once, not just one ... with a gap of 3-5 seconds
- *  between"; then "when she is triggered, give us four lines, with 3-5 seconds pause between"): each follows the last
- *  after this gap, seconds; after the run, the long gap */
-export const RUN_LINES = 4;
-export const PAIR_GAP_MIN = 3;
-export const PAIR_GAP_MAX = 5;
+/** the break between lines, seconds (Ed, 2026-12-08: "random breaks of 3-10s between") */
+export const GAP_MIN = 3;
+export const GAP_MAX = 10;
 /** after the last line the reading starts again from the title, after a longer rest */
 const REST_AFTER_END = 120;
 /** lines fetched and decoded ahead of the one playing */
@@ -200,11 +194,6 @@ export function gapFor(seed: number, index: number, min = GAP_MIN, max = GAP_MAX
   t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
   const u = ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   return min + u * (max - min);
-}
-
-/** When the next line starts: at the cue a dramatic moment set, or at the latest time if none came first. */
-export function nextStart(latest: number, cueAt: number | null): number {
-  return cueAt === null ? latest : Math.min(latest, cueAt);
 }
 
 /** The ids of the script's spoken lines, in order. */
@@ -253,8 +242,6 @@ export interface WhisperStatus {
   /** lines fetched and decoded, ready */
   ready: string[];
   hyperspace: boolean;
-  /** the last dramatic moment that cued a line, or null */
-  cue: string | null;
 }
 
 export class Whisper {
@@ -280,10 +267,6 @@ export class Whisper {
   private at = loadAt();
   /** audio-clock time the next line may start, or null until play first begins */
   private dueAt: number | null = null;
-  /** audio-clock time before which no line starts, and the time a dramatic moment has cued the next line for */
-  private earliestAt = 0;
-  private cueAt: number | null = null;
-  private lastCue: string | null = null;
   private source: AudioBufferSourceNode | null = null;
   private playingId: string | null = null;
   private buffers = new Map<string, AudioBuffer>();
@@ -291,8 +274,6 @@ export class Whisper {
   private played: string[] = [];
   /** files that failed in a row: after a few the whisper gives up for this visit (no files deployed, offline) */
   private failures = 0;
-  /** lines heard so far in this run (RUN_LINES): while short of it, the next follows after PAIR_GAP */
-  private inRun = 0;
 
   private readonly voice: GainNode;
   /** distance (Ed, 2026-12-08: "is there a way to make the voice sound further away?"): the highs rolled off, the
@@ -528,11 +509,8 @@ export class Whisper {
   /** The game's sound button: muted, no line plays (one playing stops, to be heard again later). */
   setMuted(muted: boolean): void {
     if (muted) this.stopLine();
-    // Sound back on: a fresh wait (a dramatic moment from 10 s on cues the next line), not a line at once.
-    else if (this.muted) {
-      this.dueAt = null;
-      this.cueAt = null;
-    }
+    // Sound back on: a fresh break, not a line at once.
+    else if (this.muted) this.dueAt = null;
     this.muted = muted;
   }
 
@@ -556,13 +534,11 @@ export class Whisper {
     if (this.ids.length === 0) return;
     const now = this.ctx.currentTime;
     if (this.dueAt === null) {
-      // The first line of a ride (or after the whisper comes back on): a dramatic moment from 10 s in cues it.
+      // The first line of a ride (or after the whisper comes back on): after a break.
       this.dueAt = now + (this.firstGap ?? gapFor(this.seed, this.at, this.gapMin, this.gapMax));
-      this.earliestAt = now + (this.firstGap ?? this.gapMin / 2);
-      this.cueAt = null;
     }
     this.prefetch();
-    if (this.source || now < nextStart(this.dueAt, this.cueAt)) return;
+    if (this.source || now < this.dueAt) return;
     const id = this.ids[this.at % this.ids.length];
     const buffer = this.buffers.get(id);
     if (!buffer) return; // still on its way: it plays when it arrives
@@ -725,18 +701,6 @@ export class Whisper {
     this.play(id, buffer);
   }
 
-  /**
-   * Something dramatic has just happened (`kind` names it, for checks): the next line starts `delay` seconds from
-   * now, once the 20 s since the last line are up. A moment a few seconds early still counts, held to the 20 s.
-   */
-  cue(kind: string, delay = 1.5): void {
-    if (!this.on || !this.active || this.muted || this.source || this.cueAt !== null || this.dueAt === null) return;
-    const now = this.ctx.currentTime;
-    if (this.earliestAt - now > 4) return;
-    this.cueAt = Math.max(this.earliestAt, now + delay);
-    this.lastCue = kind;
-  }
-
   /** On to the next line, after a gap; saved, so the next visit carries on from there. */
   private advance(heard: boolean): void {
     const ids = this.ids;
@@ -744,24 +708,13 @@ export class Whisper {
     const id = ids[this.at % ids.length];
     this.buffers.delete(id);
     this.at++;
-    // With no dramatic moment, the line comes anyway late in the window (44 to 60 s).
-    let gap = gapFor(this.seed, this.at, this.gapMin + (this.gapMax - this.gapMin) * 0.6, this.gapMax);
-    let earliest = this.gapMin;
-    // A run of RUN_LINES lines, 3 to 5 s apart. A section's end breaks the run (the tape stops).
-    this.inRun = heard ? this.inRun + 1 : 0;
-    const runNext = heard && this.inRun < RUN_LINES && !this.marks.get(id)?.end && this.at < ids.length;
-    if (runNext) gap = earliest = gapFor(this.seed + 7919, this.at, PAIR_GAP_MIN, PAIR_GAP_MAX);
-    else this.inRun = 0;
+    let gap = gapFor(this.seed, this.at, this.gapMin, this.gapMax);
     if (this.at >= ids.length) {
       this.at = 0;
-      gap = Math.max(gap, REST_AFTER_END * (this.gapMax / GAP_MAX));
-      earliest = gap;
+      gap = REST_AFTER_END;
     }
     saveAt(this.at);
-    const now = this.ctx.currentTime;
-    this.dueAt = now + (heard ? gap : 5);
-    this.earliestAt = now + (heard ? earliest : 5);
-    this.cueAt = null;
+    this.dueAt = this.ctx.currentTime + (heard ? gap : 5);
   }
 
   private stopLine(): void {
@@ -776,10 +729,8 @@ export class Whisper {
       /* already stopped */
     }
     this.hiss = null;
-    this.inRun = 0;
-    // The interrupted line is heard again, a gap after the whisper comes back on.
+    // The interrupted line is heard again, a break after the whisper comes back on.
     this.dueAt = null;
-    this.cueAt = null;
   }
 
   status(): WhisperStatus {
@@ -790,8 +741,7 @@ export class Whisper {
       at: this.at,
       lines: this.ids?.length ?? 0,
       playing: this.playingId,
-      nextIn: this.source || this.dueAt === null ? null : Math.max(0, nextStart(this.dueAt, this.cueAt) - now),
-      cue: this.lastCue,
+      nextIn: this.source || this.dueAt === null ? null : Math.max(0, this.dueAt - now),
       played: [...this.played],
       ready: [...this.buffers.keys()],
       hyperspace: this.hyper,
@@ -800,7 +750,7 @@ export class Whisper {
 
   /** For checks and ?whisper=now: bring the next line forward to now. */
   hurry(): void {
-    if (!this.source) this.dueAt = this.earliestAt = this.ctx.currentTime;
+    if (!this.source) this.dueAt = this.ctx.currentTime;
   }
 
   /** For checks: start the reading from line `i`. */

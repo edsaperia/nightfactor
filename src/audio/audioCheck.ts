@@ -211,7 +211,7 @@ export function startAudioCheck(audio: GameAudio): void {
     merge = ctx.createChannelMerger(2);
     taps.out.connect(merge, 0, 0);
     try {
-      if (!ctx.audioWorklet) throw new Error('no AudioWorklet');
+      if (!ctx.audioWorklet) throw new Error(window.isSecureContext ? 'no AudioWorklet' : 'the page is http, not https: open it as https://');
       const url = URL.createObjectURL(new Blob([CHECK_WORKLET], { type: 'text/javascript' }));
       try {
         await ctx.audioWorklet.addModule(url);
@@ -245,6 +245,11 @@ export function startAudioCheck(audio: GameAudio): void {
       return;
     }
     if (judge) return;
+    // The microphone (and the worklet) exist only on a secure page (Ed's first report, 2026-12-08: "no microphone (TypeError)").
+    if (!window.isSecureContext || !navigator.mediaDevices) {
+      st.micStatus = `the page is ${location.protocol.replace(':', '')}, not https: the browser offers no microphone. Open https://${location.host}${location.pathname}${location.search}`;
+      return;
+    }
     micButton.disabled = true;
     st.micStatus = 'asking for the microphone…';
     try {
@@ -386,6 +391,7 @@ export function startAudioCheck(audio: GameAudio): void {
     const ms = (s: number | undefined) => (s === undefined ? '?' : `${Math.round(s * 1000)} ms`);
     const lines: string[] = [];
     lines.push(`NIGHT FACTOR AUDIO CHECK  ${new Date().toISOString().slice(0, 19)}Z  (${((performance.now() - t0) / 1000).toFixed(0)} s)`);
+    if (!window.isSecureContext) lines.push(`PAGE NOT SECURE (${location.protocol}): no microphone or output meter here; open https://${location.host}${location.pathname}${location.search}`);
     lines.push(`device   ${navigator.userAgent.replace(/^Mozilla\/5\.0 /, '').slice(0, 110)}  cores ${navigator.hardwareConcurrency ?? '?'}`);
     if (!ctx) lines.push('context  no sound yet: tap or click the game');
     else {
@@ -400,7 +406,7 @@ export function startAudioCheck(audio: GameAudio): void {
     if (!w) lines.push('whisper  not started (no sound yet)');
     else {
       lines.push(`whisper  ${w.on ? 'on' : 'OFF (pause screen switch)'}  ${w.active ? 'in play' : 'not in play (title or tutorial)'}  ${w.playing ? `PLAYING ${w.playing}` : w.nextIn !== null ? `next in ${w.nextIn.toFixed(0)} s` : 'waiting'}`);
-      lines.push(`         line ${w.at + 1} of ${w.lines}  played this visit ${w.played.length}  ready ${w.ready.length}  last cue ${w.cue ?? 'none'}${audio.muted ? '  SOUND MUTED' : ''}`);
+      lines.push(`         line ${w.at + 1} of ${w.lines}  played this visit ${w.played.length}  ready ${w.ready.length}${audio.muted ? '  SOUND MUTED' : ''}`);
       lines.push(`speech   band 300-3400 Hz while lines play: voice ${f1(voiceBand.db)} dB, music ${f1(musicBandLine.db)} dB (voice ${voiceBand.db !== null && musicBandLine.db !== null ? `${(voiceBand.db - musicBandLine.db).toFixed(1)} dB over` : '?'}); music overall ${f1(musicBandAll.db)} dB`);
     }
     if (!judge) lines.push(`mic      ${st.micStatus}`);

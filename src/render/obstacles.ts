@@ -1024,6 +1024,8 @@ float lightLevel(float b) {
         v.lean += (THREE.MathUtils.clamp(-lateral * 0.25, -0.5, 0.5) - v.lean) * Math.min(1, dt * 10);
         v.bikeHolder.rotation.set(0, v.lean * 0.4, v.lean);
         for (let w = 0; w < 2; w++) v.bike.wheels[w].rotation.z -= (o.v * dt) / v.bike.wheelRadii[w];
+        // (an overloaded jacket number steps through its pages, glitching: jacket.ts)
+        v.bike.tick?.(dt);
         if (v.arrow) {
           const dir = Math.sign(o.targetLane - o.lane);
           const blinking = o.signal > 0 && Math.sin(t * 22) > -0.2;

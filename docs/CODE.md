@@ -97,9 +97,8 @@ src/audio/     Sound, driven by the same events.
   outputMeter.ts the audio check's measuring parts, ported from Witch: the mic judge, the clock watch, the click counter (pure)
   audioCheck.ts  ?audiocheck: the audio check's panel over the game, with the mic test (question 520)
   whisper.ts     the whisper: the reading's lines in order, one file each (public/whisper/<id>.m4a), fetched three lines ahead
-                 from the first moment of play (never on the loading path); a line may start 20 s after the last, is cued
-                 by the next dramatic moment (a wipeout, a ramp jump, a drawbridge leap, a wall cleared, riding into
-                 hyperspace, a smash after a quiet spell; audio.ts calls `cue`), and comes anyway 44 to 60 s on; low in
+                 from the first moment of play (never on the loading path); more or less continuously, a break of 3 to 10 s
+                 between lines (from the run's seed; nothing in play cues it); low in
                  the mix, no ducking, louder and closer in hyperspace; through the phone line (live: 300-3,400 Hz
                  biquads, a waveshaper's saturation and bit-crush, a faint hiss, the odd dropout and crackle, mixed with
                  the clean voice by its strength); the tape (cassette keys, motor, the answering machine's beeps, a
@@ -110,6 +109,9 @@ src/audio/     Sound, driven by the same events.
 src/hud.ts     The score (the peak), banners, the best score (saved in the browser, shown nowhere), the pause screen's logo, score, debug button and whisper switch; sizes, places and glows the dial.
 src/scoreDots.ts  The High Score drawn as a dot matrix on a small canvas, its "HI SCORE" label in a 5-dot font, and the digits burning at your peak (fire bands; a block glitch in hyperspace). The flame simulation, the bands, the glitch and the label font are pure and tested.
 src/dial.ts    The dial: ticks counting the number you are on, and the number in segment digits; the pop, roll and sweep on each change.
+src/ending.ts  The ending (Ed, 2026-12-08): its clock (the world's fade, the vortex's glow, the white wash, the music and riser, the
+               hand-over to the PROVED loading screen), its words (RIEMANN HYPOTHESIS: PROVED!, QED) and the browser's record of its
+               proofs (localStorage nightfactor.proved). Pure, tested in test/ending.test.ts; main.ts runs it on the rules' 'proved'.
 src/main.ts    Wires it together.
 src/musicLab.ts, music.html  The music lab: a fader for the number, the tempo curves to drag, the switch, the styles,
                a level for each part (drums, bass, chords and pads, lead, riser and hits), the bass's tone, and a settings export, on the game's own engine. Not part of the site: `npm run build:lab` makes
@@ -126,7 +128,7 @@ scripts/       scene.cjs, the fast scene harness (jump to a scene, step it on a 
                (a beginner, a prime-seeker and a power-of-two jumper; `node scripts/level-bots.cjs 12 1,2,3,4,5,6,7,8 rows` the mixed smash rows before and after);
                mixed-row-frames.cjs, a mixed smash row ahead and a pack of 3s breaking it in the lanes of 2s, desktop and phone;
                whisper-render.py, the whisper's lines rendered offline (Kokoro's voice, whispered by noise resynthesis, AAC) into public/whisper/;
-               whisper-check.cjs, the whisper checked headless by its state (order, gaps, a cue, mute, pause, the switch, nothing on the title card or in
+               whisper-check.cjs, the whisper checked headless by its state (order, breaks, mute, pause, the switch, nothing on the title card or in
                the tutorial, carrying on next visit); whisper-samples.cjs, listening samples rendered offline on the game's own code (dry, in game, in the mix).
 public/whisper/  The whisper's sound, one file per line (<id>.m4a, AAC); a real recording replaces them file for file.
 test/          Rules tests (factorising, formations, smashing, armour, jump ramps (and that they come whatever the bikes carry), smash walls, determinism;
