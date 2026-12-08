@@ -2,10 +2,10 @@
 /**
  * Frames of each tutorial card (Ed's script, 2026-12-08) and of the "High Score" label, on the fast scene
  * harness (scripts/scene.cjs): a pupil plays the tutorial undrawn, and only the frames saved are drawn.
- * Each ticked card is moved on the way a player would (Ed, question 508: the card waits): on the phone by a
- * touch swipe on the card, on the desktop by a mouse drag, a click on > or the full-stop key in turn. Each card
- * is saved a second after it came up, mid-pulse as it is ticked, half a second later and three seconds later
- * (still waiting), and mid-slide as it is moved on; at the smash card the pupil swipes back two cards and forward again. The phone is a touch
+ * Each card whose task is done (its > lit) is moved on the way a player would (Ed, questions 508 and 516: the
+ * card waits; swipe left to move on): on the phone by a touch swipe on the card, on the desktop by a mouse drag,
+ * a click on > or the full-stop key in turn. Each card is saved a second after it came up, mid-pulse as its task
+ * is done, half a second later and three seconds later (still waiting), and mid-slide as it is moved on; at the smash card the pupil swipes back two cards and forward again. The phone is a touch
  * screen (the cards say "swipe"), the desktop a keyboard.
  *
  *   node scripts/tutorial-frames.cjs [--dist DIR] [--out DIR] [--size desktop|phone|both] [--final]
@@ -51,7 +51,7 @@ async function main() {
         const r = (id) => { const b = document.getElementById(id).getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom].map(Math.round); };
         const nav = [...document.querySelectorAll('#lesson .nav')].map((b) => (b.disabled ? 'off' : b.classList.contains('ready') ? 'ready' : 'on'));
         const i = window.nfScene.info();
-        return { stage: i.tutorial, number: i.number, peak: i.peak, card: i.card.text, ticked: i.card.ticked, nav, box: r('lesson'), score: r('score') };
+        return { stage: i.tutorial, number: i.number, peak: i.peak, card: i.card.text, done: i.card.done, nav, box: r('lesson'), score: r('score') };
       });
       console.log(file, JSON.stringify(info));
     };
@@ -74,7 +74,7 @@ async function main() {
         await page.mouse.up();
       }
     };
-    /** Move the ticked card on: a swipe on the phone; on the desktop a drag, a click on > or the full-stop key, in turn. */
+    /** Move the done card on: a swipe on the phone; on the desktop a drag, a click on > or the full-stop key, in turn. */
     let moves = 0;
     const moveOn = async () => {
       const k = moves++;
@@ -115,12 +115,12 @@ async function main() {
         await shoot(tag('after'));
         break;
       }
-      await pupil(`${stage}:ticked`);
+      await pupil(`${stage}:done`);
       await s.step(11);
-      await shoot(tag(`${stage}-ticked-pulse`));
+      await shoot(tag(`${stage}-done-pulse`));
       await s.step(19);
-      await shoot(tag(`${stage}-ticked`));
-      // A ticked card waits: three seconds on, it is still there.
+      await shoot(tag(`${stage}-done`));
+      // A done card waits: three seconds on, it is still there.
       await s.step(180);
       await shoot(tag(`${stage}-still-waiting`));
       await moveOn();

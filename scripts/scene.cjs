@@ -25,7 +25,7 @@
  *   --query "a=b&c"   extra address switches (e.g. wall=near5, palette=jade, sky=storm, quality=2)
  *   --seed N, --palette NAME, --quality N, --score N   shortcuts for the same switches
  *   --card NAME       tutorial: play the tutorial (a pupil steering with the arrow intents) until this card is up
- *                     (goal, steer, factors, thirty, smash, crash, luck); NAME:ticked plays on until it is ticked
+ *                     (goal, steer, factors, thirty, smash, crash, luck); NAME:done plays on until its task is done (> lit)
  *   --inputs 30:up,90:left,200:pause   inputs at steps: up, down, left, right, upleft, upright, downleft,
  *                     downright (the swipes and keys), pause, resume, next and back (the tutorial card's > and <)
  *   --draw last|all   draw only the step before each shot (default), or every step (slow; for a rare look at
@@ -89,7 +89,7 @@ function sizeOf(name, scale, final) {
  *   nfScene.act('up')            one input now (see --inputs)
  *   nfScene.info()               the state now
  *   nfScene.draw()               draw the frame now, without moving time on
- *   nfScene.pupil('smash')       play the tutorial until that card is up ('smash:ticked': until ticked; 'end')
+ *   nfScene.pupil('smash')       play the tutorial until that card is up ('smash:done': until its task is done; 'end')
  */
 function sceneApi() {
   const INTENTS = {
@@ -138,7 +138,7 @@ function sceneApi() {
     const up = !!(lesson && lesson.classList.contains('show') && el);
     return {
       text: up ? el.innerText.replace(/\n/g, ' / ') : '',
-      ticked: up && el.classList.contains('done'),
+      done: up && el.classList.contains('done'),
       ready: !!document.querySelector('#lesson .slide:not(.out) .next.ready'),
     };
   };
@@ -180,8 +180,8 @@ function sceneApi() {
       };
     },
     /**
-     * Play the tutorial as a pupil would, undrawn, until `until`: a card's name (it is up), 'name:ticked'
-     * (its task is done) or 'end' (the tutorial is over). The pupil moves each ticked card on with > at once.
+     * Play the tutorial as a pupil would, undrawn, until `until`: a card's name (it is up), 'name:done'
+     * (its task is done, > lit) or 'end' (the tutorial is over). The pupil moves each done card on with > at once.
      */
     pupil(until, max = 30000) {
       const [want, tick] = until.split(':');
@@ -196,7 +196,7 @@ function sceneApi() {
         const now = g.tutorial;
         if (now !== stage) { stage = now; since = 0; }
         since++;
-        if (want === 'end' ? now === null : now === want && (!tick || card().ready || card().ticked)) return S.info();
+        if (want === 'end' ? now === null : now === want && (!tick || card().ready || card().done)) return S.info();
         if (now === null) throw new Error(`the tutorial ended before ${until}`);
         if (order.indexOf(now) > order.indexOf(want) && want !== 'end') throw new Error(`the tutorial is past ${want}`);
         const c = card();
