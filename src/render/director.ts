@@ -67,8 +67,9 @@ export const cinematic = {
   /**
    * In hyperspace the camera sits this many metres higher than in the city (Ed, 2026-12-08, question 506: "Raise it
    * about 1 m"), eased in and out with the city's sinking into the void, so it never jumps. Base rig. 0 = as before.
+   * (1.5: Ed, 2026-12-08, "raise camera slightly", half a metre more; it was 1.)
    */
-  hyperLift: 1,
+  hyperLift: 1.5,
   /** 0 = the plain camera, exactly as before the director; 1 = everything. Also for players who get motion-sick. */
   amount: 1,
   /** the hand-held wander and the speed vibration; 0 = steady as a rock */

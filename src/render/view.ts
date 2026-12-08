@@ -125,13 +125,15 @@ export const look = {
   /**
    * Hyperspace (src/render/hyperspace.ts). `stripTwist`: how fast the strip's wandering twist turns, as a share of
    * the first build's (Ed, 2026-12-07: "the twisting or barrel rolling speed is too high ... turn them down a bit"):
-   * 0.5 turns it half as fast (at most 0.0028 rad a metre, 0.42 rad/s at 147 m/s; it was 0.0057, 0.83 rad/s).
-   * `stripRoll`: seconds of riding a barrel roll takes (4.4; it was 2.2, so its fastest is about 2.1 rad/s, was 4.3).
+   * 0.35 (Ed, 2026-12-08: "lower max twist"): at most 0.0020 rad a metre, 0.29 rad/s at 147 m/s and 0.48 at 240 (0.5
+   * before that: 0.0028 rad a metre, 0.42 and 0.68 rad/s; 1 at first, 0.0057 and 0.83).
+   * `stripRoll`: seconds of riding a barrel roll takes (6, never over less than ROLL_MIN, so at most 0.007 rad a metre,
+   * about 1.4 rad/s at 200 m/s; it was 4.4 s and 0.010 rad a metre, 2.0 rad/s, and 2.2 s at first).
    * `poleHeight`: metres a pole stands (52, Ed 2026-12-08: "50% taller"; 35 before that, then 22, and 11 at first). `poleGlow`: how bright a pole glows (1; 0 is the first build's,
    * with no glow).
    */
-  stripTwist: 0.5,
-  stripRoll: 4.4,
+  stripTwist: 0.35,
+  stripRoll: 6,
   poleHeight: 52,
   poleGlow: 1,
   /**
@@ -1259,6 +1261,14 @@ export class View {
         this.bursts.debris(mid, 0.5, e.wall.d, hazard, 12 * e.smashed, state.speed * 1.2, 0.14, false);
         this.bursts.ring(mid, e.wall.d, hazard, 4 + (2 / 2.4) * this.t.laneWidth * (e.wall.right - e.wall.left + 1), 0.7);
         this.bursts.ring(mid, e.wall.d, mine, 9, 0.5);
+      } else if (e.type === 'hit' && e.obstacle.kind === 'pole') {
+        // A pole in hyperspace (Ed, 2026-12-08: "the sound and effect of crashing into a pole should be different,
+        // something more 'laser beam' like"): no wreckage; the pole sears white-hot its whole height, a beam of its light
+        // stands up where the bike was, and the rider's light scatters.
+        this.hitPrimes.add(e.prime);
+        if (e.lostBike) this.lostPrimes.add(e.prime);
+        const slot = this.slots.find((s) => s.number === e.prime);
+        this.poleSear(slot ? slot.x : this.laneToX(e.obstacle.lane), e.obstacle, primeColor(e.prime), state.speed, e.lostBike ? 1 : 0.7);
       } else if (e.type === 'hit') {
         this.shake = Math.max(this.shake, 1.0);
         this.fovKick = Math.max(this.fovKick, 5);
@@ -1276,15 +1286,18 @@ export class View {
         this.bursts.debris(x, 0.8, e.obstacle.d, c, e.lostBike ? 30 : 18, state.speed * 0.6, 0.15);
         this.bursts.debris(x, 0.6, e.obstacle.d, WRECKAGE, 14, state.speed * 0.9, 0.12);
       } else if (e.type === 'jump' && e.ramp.ring) {
-        // Through a ring row's last ring (hyperspace): the +1 with no flight, in a flash of the ramp's light round each bike.
+        // Through a ring row's last ring (hyperspace): the +1 with no flight, in a flash of the ramp's light round each bike,
+        // and the last ring's light bursting outward round them (Ed, 2026-12-08: "some kind of effect when you go through
+        // the last one"; rings.ts).
         const c = rampColor();
         for (const b of e.bikes) {
           const slot = this.slots[b.index];
           if (!slot) continue;
-          this.bursts.spawn(slot.x, 1.2, e.ramp.d, c, 6, 0.35, { follow: true });
-          this.bursts.ring(slot.x, e.ramp.d, c, 6, 0.4);
+          this.bursts.spawn(slot.x, 1.2, e.ramp.d, c, 8, 0.45, { follow: true });
+          this.bursts.ring(slot.x, e.ramp.d, c, 9, 0.5);
         }
-        this.fovKick = Math.max(this.fovKick, 2);
+        this.rings.burst(this.laneToX(e.ramp.lane));
+        this.fovKick = Math.max(this.fovKick, 5);
       } else if (e.type === 'jump') {
         // Off the lip: each bike in the ramp's lane takes off, in a spray of the ramp's light.
         const c = rampColor();
@@ -1323,6 +1336,11 @@ export class View {
         const roomRight = this.laneToX(state.roadRight) - x;
         const roomLeft = x - this.laneToX(state.roadLeft);
         this.sideSign = roomRight >= roomLeft ? 1 : -1;
+        if (e.obstacle?.kind === 'pole') {
+          // Into a pole (hyperspace): the laser's sear, bigger, and no wreckage thrown (poleSear).
+          this.poleSear(x, e.obstacle, primeColor(state.factors[0]?.p ?? 2), state.speed, 1.5);
+          continue;
+        }
         // One big blast, though no longer one that whites out the screen (Ed, 2026-12-06): the size of
         // a smash's flash or smaller, with a dimmer core, so the wreck and the road stay in sight through it.
         // (It goes off right in front of the camera, nearer than any smash, so it is smaller than a smash's.)
@@ -2758,10 +2776,9 @@ export class View {
       const underMat = slot.under.material as THREE.MeshBasicMaterial;
       if (slot.jumped) underMat.color.copy(live.ramp.color).multiplyScalar(0.55 + 0.25 * Math.sin(this.time * 6 + slot.phase));
       else this.beamColor(underMat.color, slot.color).multiplyScalar(0.4);
-      // Over a pole's skirt (hyperspace; drawing only): the rider rises smoothly over the swell and back down.
-      air += this.hyperspace.skirtAt(slot.x, -(back + leapBack));
-      // ...and hops each zero's small jump
-      air += this.hyperspace.hopAt(-(back + leapBack), state.speed);
+      // Over a pole's skirt (hyperspace; drawing only): the rider lifts off ahead of the swell and glides down past it
+      // (Ed, 2026-12-08: "to smooth out going over bumps in the ribbon at high speed, the bikes can raise off the surface").
+      air += this.hyperspace.rideAt(slot.x, -(back + leapBack), state.speed);
       if (drops.size) {
         slot.air = air + fallY;
         slot.root.position.set(slot.x, air + fallY, back + leapBack);
@@ -2902,7 +2919,8 @@ export class View {
     // the camera stayed put). The highest of the swell under it and between it and the bikes, eased in quickly.
     // In hyperspace it also sits higher (cinematic.hyperLift, Ed: "Raise it about 1 m"), by how far the city has sunk.
     const skX = this.camX + sx;
-    const skirt = Math.max(this.hyperspace.skirtAt(skX, -camZ), this.hyperspace.skirtAt(skX, -camZ * 0.5), this.hyperspace.skirtAt(skX, 0));
+    // (and as high as the riders lift off over it, so the camera glides with them)
+    const skirt = Math.max(this.hyperspace.skirtAt(skX, -camZ), this.hyperspace.skirtAt(skX, -camZ * 0.5), this.hyperspace.rideAt(skX, 0, state.speed));
     this.camSkirt += (skirt - this.camSkirt) * Math.min(1, dt * (skirt > this.camSkirt ? 12 : 4));
     const camPos = this.camPos.set(this.camX + sx + sw * 4.5, camY + sy + sw * 1.6 - camSlope * camZ + this.landDip * 0.6 + this.camSkirt + cinematic.hyperLift * strip, camZ - sw * 2.5);
     // Nearly straight down the road: turning or tilting with every lane change would swing the whole city.
@@ -3043,6 +3061,13 @@ export class View {
       poleGlow: look.poleGlow,
       pixel: (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)) / Math.max(1, this.renderer.domElement.height),
     });
+    // Through a zero's gate of light (Ed, question 519): a soft flash of its light round the formation, and a small kick.
+    if (strip.gatesNow > 0) {
+      const mid = this.laneToX(state.leadX + state.facing * (state.factors.length - 1) * 0.5);
+      this.gateFlash.copy(primeColor(59)).lerp(WHITE_LIGHT, 0.5);
+      this.bursts.spawn(mid, 2.0, dist, this.gateFlash, 9, 0.4, { follow: true, core: 0.8 });
+      this.fovKick = Math.max(this.fovKick, 3);
+    }
     voidZone.value.copy(strip.zone);
     voidFade.value = strip.fade;
     const far = strip.group.visible ? 2400 : 900;
@@ -3062,6 +3087,7 @@ export class View {
   }
 
   private camRoll = 0;
+  private readonly gateFlash = new THREE.Color();
 
   /**
    * The camera rolls with the critical strip's twist (hyperspace.ts `shape`), so the road and the bikes stay mostly upright
@@ -3114,6 +3140,29 @@ export class View {
     twistOn.value = 0;
   }
 
+  private readonly searHot = new THREE.Color();
+
+  /**
+   * A bike ridden into a pole in hyperspace (Ed, 2026-12-08: "more 'laser beam' like"; `size` 0.7 a pack's rider, 1 a
+   * lost bike, 1.5 the wipeout): the pole sears white-hot its whole height (hyperspace.ts, POLE_SEAR), a beam of its light
+   * the pole's height flares up where the bike was, a hard white flash at the contact, and the rider's light scatters in
+   * glowing sparks of its own colour. No wreckage, no fireball: nothing of a city crash.
+   */
+  private poleSear(x: number, pole: Obstacle, rider: THREE.Color, speed: number, size: number): void {
+    this.hyperspace.poleHitBy(pole.id);
+    const hot = this.searHot.copy(live.hazard.color).lerp(WHITE_LIGHT, 0.55);
+    const H = look.poleHeight;
+    const w = 6 * size;
+    // (carried with the bikes: at these speeds the pole itself is behind the camera in a tenth of a second)
+    this.bursts.spawn(x, H * 0.45, pole.d, hot, w, 0.45, { follow: true, tall: H / (1.3 * w), core: 2.2 });
+    this.bursts.spawn(x, 1.4, pole.d, hot, 5 * size, 0.22, { follow: true, core: 2.4 });
+    this.bursts.debris(x, 1.2, pole.d, rider, Math.round(34 * size), speed * 0.9, 0.08, true);
+    this.bursts.debris(x, 1.6, pole.d, live.hazard.color, Math.round(12 * size), speed * 0.7, 0.06, true);
+    this.bursts.ring(x, pole.d, hot, 6 * size, 0.35);
+    this.shake = Math.max(this.shake, 0.5 * size);
+    this.fovKick = Math.max(this.fovKick, 6 * size);
+  }
+
   /** A lightning flash lights the haze over the city and the riders, gently; put back exactly after. */
   private lightFlash(flash: number): void {
     if (flash <= 0 && !this.flashLit) return;
@@ -3126,6 +3175,8 @@ export class View {
     this.hemi.intensity = 1.5 * (1 + 0.6 * flash);
   }
 }
+
+const WHITE_LIGHT = new THREE.Color(1, 1, 1);
 
 /** Whether anything from d0 to d1 comes near a stretch of the critical strip (its thinning city included). */
 function nearStrip(hyperspace: readonly Stretch[], d0: number, d1: number): boolean {

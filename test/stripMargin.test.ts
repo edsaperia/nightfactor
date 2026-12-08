@@ -33,14 +33,15 @@ describe('the far end of the strip never reads as an edge', () => {
 // Ed, 2026-12-08 (question 499): "the edges of the ribbon should fade out wider, so it looks like part of an infinite
 // surface rather than a ribbon".
 describe('the surface carries on past the rails', () => {
-  it('works ζ out from σ = −1 to 2 and draws it past the rails with a cheap shader that writes no depth', () => {
-    expect(src).toContain('const SIGMA_LO = -1;');
-    expect(src).toContain('const SIGMA_HI = 2;');
+  // (a road and a half each side since Ed, 2026-12-08: "increase the 'ribbon is part of an infinite surface' effect")
+  it('works ζ out from σ = −1.5 to 2.5 and draws it past the rails with a cheap shader that writes no depth', () => {
+    expect(src).toContain('const SIGMA_LO = -1.5;');
+    expect(src).toContain('const SIGMA_HI = 2.5;');
     expect(src).toContain('zetaRowComplex(T0 + k * DT, SIGMA_LO, SIGMA_HI,');
     expect(src).toContain('fragmentShader: RIBBON_OUTER_FRAG');
     expect(src).toMatch(/RIBBON_OUTER_FRAG,\s*transparent: true,\s*depthWrite: false/);
-    // a road's width beyond each rail, and the strip's own shader stops 2 m past them
-    expect(src).toContain('const margin = w;');
+    // a road and a half beyond each rail, and the strip's own shader stops 2 m past them
+    expect(src).toContain('const margin = w * MARGIN;');
     expect(src).toContain('if (vSigma * vWidth < -2.0 || (1.0 - vSigma) * vWidth < -2.0) discard;');
   });
 });
