@@ -14,6 +14,7 @@ import { generateBike, type Bike } from './render/bike';
 import { bikeForPrime } from './render/view';
 import { ERAS, eraForTier, type Era } from './render/bikeLadder';
 import { livePrime, primeTier } from './render/colors';
+import { figureGlitter, figureTilt } from './render/lightFigure';
 
 /** The columns: a prime of each size family, then titans growing on past 997. */
 export const ERA_PRIMES = [2, 7, 17, 29, 97, 997, 999_983, 1_000_000_000_039];
@@ -31,12 +32,16 @@ export function erasSheet(renderer: THREE.WebGLRenderer, scene: THREE.Scene, par
     return;
   }
   const primes = params.get('primes')?.split(',').map(Number).filter((p) => p >= 2) ?? ERA_PRIMES;
-  const eras = params.get('only')?.split(',').filter((e) => ERAS.some((x) => x.era === e)) as Era[] | undefined ?? ERAS.map((e) => e.era);
+  const all: Era[] = [...ERAS.map((e) => e.era), 'figure'];
+  const eras = params.get('only')?.split(',').filter((e) => all.includes(e as Era)) as Era[] | undefined ?? all;
   const enemy = params.has('enemy');
   const bikes: { bike: Bike; row: number; col: number }[] = [];
   eras.forEach((era, row) => primes.forEach((prime, col) => {
     const bike = build(prime, era, enemy);
     bike.setHead(prime * 7919 + row);
+    // Hyperspace's figures leaning as at a billion, or at the number given (&n=).
+    bike.setTilt?.(figureTilt(Number(params.get('n')) || 1e9));
+    bike.setGlitter?.(figureGlitter(Number(params.get('n')) || 1e9));
     bike.group.position.set(col * 200, 0, row * 200);
     scene.add(bike.group);
     bikes.push({ bike, row, col });
@@ -51,7 +56,7 @@ export function erasSheet(renderer: THREE.WebGLRenderer, scene: THREE.Scene, par
     document.body.appendChild(c);
     return c;
   };
-  const rowLabels = eras.map((era) => label(ERAS.find((e) => e.era === era)!.name, ''));
+  const rowLabels = eras.map((era) => label(ERAS.find((e) => e.era === era)?.name ?? 'hyperspace: figures of light', ''));
   const colLabels = primes.map((p) => label(p.toLocaleString('en-GB'), 'text-align:center'));
   const draw = () => {
     const w = window.innerWidth;
@@ -100,7 +105,7 @@ async function measure(renderer: THREE.WebGLRenderer, scene: THREE.Scene): Promi
   cam.lookAt(0, 1.1, 0);
   renderer.setSize(400, 300, false);
   /** the old ladder's first prime of each new class (its bike then was titan-sized) */
-  const OLD: Record<Era, number> = { today: 41, exo: 1009, hover: 100_003, phase: 10_000_019, light: 1_000_000_007, star: 1_000_000_000_039 };
+  const OLD: Record<Era, number> = { today: 41, exo: 1009, hover: 100_003, phase: 10_000_019, light: 1_000_000_007, star: 1_000_000_000_039, figure: 1_000_000_007 };
   const one = (prime: number, era: Era) => {
     const t0 = performance.now();
     const b = bikeForPrime(prime, era);
@@ -118,13 +123,13 @@ async function measure(renderer: THREE.WebGLRenderer, scene: THREE.Scene): Promi
     return r;
   };
   // Warm up: shaders, textures, the jacket font.
-  for (const { era } of ERAS) {
+  for (const era of [...ERAS.map((e) => e.era), 'figure'] as Era[]) {
     for (const p of ERA_PRIMES) one(p, era);
     await breathe();
   }
   const programs = renderer.info.programs?.length ?? 0;
   const out: Record<string, unknown>[] = [];
-  for (const { era } of ERAS) {
+  for (const era of [...ERAS.map((e) => e.era), 'figure'] as Era[]) {
     const old = one(OLD[era], eraForTier(primeTier(OLD[era])));
     const row: Record<string, unknown> = { era, oldLadder: { prime: OLD[era], calls: old.calls, tris: old.tris } };
     for (const p of ERA_PRIMES) {

@@ -22,6 +22,7 @@ import {
   type BikeStyle, type Era, type Family,
 } from './bikeLadder';
 import { buildFutureBike, futureWheel, type FutureKit } from './bikeFuture';
+import { buildLightFigure, figureScale } from './lightFigure';
 
 export { styleForTier, type BikeStyle, type Era, type Family };
 export type TailLightStyle = 'bar' | 'twin' | 'slit';
@@ -140,6 +141,16 @@ export interface Bike {
    * parts travel one after another, so it builds itself piece by piece.
    */
   setAssembly(amount: number): void;
+  /**
+   * Stream away into light, tail first (the machines going into hyperspace, question 497): 1 is whole, 0 is
+   * gone, each part drifting back and shrinking in turn from the tail to the nose. The rider goes last.
+   */
+  streamAway?(amount: number): void;
+  /** a figure of light only (lightFigure.ts): lean forward from the feet by this angle (radians) */
+  setTilt?(radians: number): void;
+  /** a figure of light only: how far it has turned into a stream of glittering light (0 to 1), and its clock (seconds) */
+  setGlitter?(amount: number): void;
+  tick?(dt: number): void;
   /**
    * Put a number on the back of the rider's jacket ("7", or "3²" for a power), glowing in a colour.
    */
@@ -283,7 +294,8 @@ export function randomBikeSpec(seed: number, options: BikeOptions = {}): BikeSpe
   const family = familyForTier(tier);
   const era = options.era ?? eraForTier(tier);
   const style = styleFor(family, era);
-  const c = era === 'today' ? CLASSES[family] : eraClass(family, era);
+  // (a figure of light, hyperspace's, is drawn from the light bike's numbers: lightFigure.ts uses only a few)
+  const c = era === 'today' ? CLASSES[family] : eraClass(family, era === 'figure' ? 'light' : era);
   const within = ([lo, hi]: Span) => range(r, lo, hi);
   const hue = range(r, 0, 1);
   const dark = chance(r, 0.25);
@@ -368,6 +380,11 @@ function generateBikeNow(seed: number, options: BikeOptions): Bike {
     spec.helmetColor = 0x1a0508;
     spec.tailColor = spec.neonColor;
     spec.underglow = true;
+  }
+  if (spec.era === 'figure') {
+    // Hyperspace: no machine, the rider a figure of light, sized from its bike's size (lightFigure.ts).
+    spec.scale = figureScale(spec.scale);
+    return buildLightFigure(spec);
   }
   return buildBike(spec);
 }
@@ -1721,10 +1738,31 @@ export function buildBike(spec: BikeSpec): Bike {
     }
     frame.show(amount === 1);
   };
+  /** for streamAway: the parts from the tail forward, the rider (the rig) last */
+  const xs = parts.map((p) => p.rest.x);
+  const tailX = Math.min(...xs);
+  const noseX = Math.max(...xs);
+  const streamOrder = new Map(parts.map((p) => [p, p.obj === rig ? 1 : 0.85 * (p.rest.x - tailX) / Math.max(0.01, noseX - tailX)]));
+  const streamAway = (amount: number) => {
+    if (amount === assembled) return;
+    assembled = amount;
+    const gone = 1 - amount;
+    for (const part of parts) {
+      const local = THREE.MathUtils.clamp((gone - streamOrder.get(part)! * 0.5) / 0.5, 0, 1);
+      const e = local * local;
+      part.obj.visible = local < 0.99;
+      // Drifting back along the road (profile -x) and thinning out to nothing.
+      part.obj.position.copy(part.rest).add(new THREE.Vector3(-3.2 * e, 0.15 * e, 0));
+      part.obj.scale.copy(part.scale).multiplyScalar(1 - 0.95 * e);
+      part.obj.quaternion.copy(part.quat);
+    }
+    frame.show(amount === 1);
+  };
 
   return {
     spec,
     setAssembly,
+    streamAway,
     setPose,
     setHead,
     faceAnchor,
