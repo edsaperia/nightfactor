@@ -21,6 +21,7 @@ export interface MusicOptions {
   settings?: MusicSettings;
 }
 import { preparedTakes, Sfx } from './sfx';
+import { BUFFER, bufferHint, learnBuffer, learntBuffer, nextBuffer } from './buffer';
 import { Whisper, whisperSaved, type WhisperStatus } from './whisper';
 
 export class GameAudio {
@@ -111,7 +112,18 @@ export class GameAudio {
       if (!this.ctx) {
         const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
         if (!Ctor) return;
-        this.ctx = new Ctor();
+        // A 60 ms output buffer, not Chrome's 10 ms (src/audio/buffer.ts: Ed's crackle, the fix from Witch).
+        let query: string | null = null;
+        try {
+          query = new URLSearchParams(location.search).get('latency');
+        } catch {
+          /* no address */
+        }
+        try {
+          this.ctx = new Ctor({ latencyHint: bufferHint(BUFFER, query, learntBuffer()) });
+        } catch {
+          this.ctx = new Ctor(); // (an old browser that takes no options)
+        }
         this.master = this.ctx.createGain();
         this.master.gain.value = this.muted ? 0 : 1;
         // A gentle limiter on everything (Ed, 2026-12-08: "the audio is crackling"): the smashes alone peaked at
@@ -239,6 +251,7 @@ export class GameAudio {
     w.setPhoneStrength(this.whisperPhone);
     w.setLevel(this.whisperLevel);
     w.pitch = this.whisperPitch;
+    w.setDistance(this.whisperDistance);
     if (want.now) {
       // ?whisper=now: the first line straight away, then short gaps, to hear the reading quickly.
       w.firstGap = 1;
@@ -277,8 +290,15 @@ export class GameAudio {
     this.whisper?.setLevel(level);
   }
 
+  /** How far away the whisper sounds, 0 to 1 (Ed, 2026-12-08; the debug panel's slider, ?whisperdistance=). */
+  whisperDistance = 0;
+  setWhisperDistance(k: number): void {
+    this.whisperDistance = k;
+    this.whisper?.setDistance(k);
+  }
+
   /** The whisper's pitch, cents up (Ed, 2026-12-08: higher; the debug panel's slider, ?whisperpitch=). */
-  whisperPitch = 200;
+  whisperPitch = 0;
   setWhisperPitch(cents: number): void {
     this.whisperPitch = cents;
     if (this.whisper) this.whisper.pitch = cents;
@@ -353,7 +373,28 @@ export class GameAudio {
   /** the new 2's engine is already winding up (from its approach to its landing) */
   private revving = false;
 
+  /** the under-run watch (src/audio/buffer.ts): when it last looked, and whether this load has asked for more already */
+  private underrunCheckAt = 0;
+  private bufferBumped = false;
+  /** under-runs the browser has counted since sound started, or null where it doesn't say (Chrome's playbackStats) */
+  underruns: number | null = null;
+
+  private watchUnderruns(): void {
+    const ctx = this.ctx as (AudioContext & { playbackStats?: { underrunEvents?: number } }) | null;
+    if (!ctx || this.bufferBumped || ctx.currentTime - this.underrunCheckAt < 1) return;
+    this.underrunCheckAt = ctx.currentTime;
+    const n = ctx.playbackStats?.underrunEvents;
+    if (typeof n !== 'number') return;
+    this.underruns = n;
+    const next = nextBuffer(n, ctx.baseLatency ?? 0, learntBuffer());
+    if (next !== null) {
+      learnBuffer(next);
+      this.bufferBumped = true;
+    }
+  }
+
   update(state: SimState, t: Tuning): void {
+    this.watchUnderruns();
     // After a wipeout: you hear the new 2 coming, its engine winding up as it rides in, peaking as it
     // takes off over the wreck, settling as it lands.
     if (state.alive) this.revving = false;

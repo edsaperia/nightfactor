@@ -17,6 +17,7 @@
  * Nothing is recorded or kept but levels and counts. Debug only; outside the rules.
  */
 import type { GameAudio } from './audio';
+import { BUFFER, learntBuffer } from './buffer';
 import { ClockWatch, MicJudge, dbfs, type MicEpisode, type PlaybackStats } from './outputMeter';
 
 /** Frames per block measured on the audio thread. */
@@ -388,7 +389,7 @@ export function startAudioCheck(audio: GameAudio): void {
     lines.push(`device   ${navigator.userAgent.replace(/^Mozilla\/5\.0 /, '').slice(0, 110)}  cores ${navigator.hardwareConcurrency ?? '?'}`);
     if (!ctx) lines.push('context  no sound yet: tap or click the game');
     else {
-      lines.push(`context  ${ctx.state}  ${ctx.sampleRate} Hz  base latency ${ms(ctx.baseLatency)}  output latency ${ms(ctx.outputLatency)}`);
+      lines.push(`context  ${ctx.state}  ${ctx.sampleRate} Hz  base latency ${ms(ctx.baseLatency)}  output latency ${ms(ctx.outputLatency)}  buffer asked ${learntBuffer() ? `${Math.round(learntBuffer()! * 1000)} ms (learnt)` : `${BUFFER * 1000} ms`}`);
       lines.push(`clock    ${clock.verdict()}  (slow ${clock.slow}, fast ${clock.fast}, drift ${clock.drift} ms${clock.outDrift !== null ? `, played ${clock.outDrift} ms` : ''}${clock.underruns !== null ? `, browser under-runs ${clock.underruns} (${clock.underrunMs} ms)` : ', no under-run count in this browser'})`);
       lines.push(`output   ${st.worklet}`);
       lines.push(`         level ${f1(st.outDb)} dBFS  peak ${f1(st.outPeak)} (max ${f1(st.maxPeak)})  clipped samples ${st.clips}  clicks ${st.outClicks}`);

@@ -152,8 +152,8 @@ export class Whisper {
   /** the voice's level in the city, and in hyperspace (louder and closer) */
   level = 0.35;
   hyperLevel = 0.5;
-  /** how much higher the voice plays, cents (100 a semitone; +200 is 12% higher and 12% faster) */
-  pitch = 200;
+  /** how much higher the voice plays, cents (100 a semitone; +200 is 12% higher and 12% faster; 0 since Ed found +200 and +400 "chipmunky") */
+  pitch = 0;
   /** gap range, seconds (?whisper=now shortens it to hear the reading quickly) */
   gapMin = GAP_MIN;
   gapMax = GAP_MAX;
@@ -187,6 +187,13 @@ export class Whisper {
   private secondDue = false;
 
   private readonly voice: GainNode;
+  /** distance (Ed, 2026-12-08: "is there a way to make the voice sound further away?"): the highs rolled off, the
+   *  direct voice lower, a small room of three short feedback delays (cheap on the audio thread, unlike a convolver) */
+  private readonly far: BiquadFilterNode;
+  private readonly direct: GainNode;
+  private readonly roomSend: GainNode;
+  private readonly out: GainNode;
+  private distanceK = 0;
   private readonly presence: BiquadFilterNode;
   /** each line goes in here, then clean (dry) and through the phone line (wet), mixed by `phoneStrength` */
   private readonly input: GainNode;
@@ -212,7 +219,32 @@ export class Whisper {
     this.voice = ctx.createGain();
     this.voice.gain.value = this.level;
     this.presence.connect(this.voice);
-    this.voice.connect(destination);
+    this.far = ctx.createBiquadFilter();
+    this.far.type = 'lowpass';
+    this.far.Q.value = 0.5;
+    this.direct = ctx.createGain();
+    this.roomSend = ctx.createGain();
+    this.out = ctx.createGain();
+    this.voice.connect(this.far);
+    this.far.connect(this.direct);
+    this.direct.connect(this.out);
+    this.far.connect(this.roomSend);
+    // The room: three delays of different lengths, each feeding itself back through a dull low-pass.
+    for (const [t, fb] of [[0.037, 0.45], [0.053, 0.42], [0.071, 0.4]] as const) {
+      const d = ctx.createDelay(0.1);
+      d.delayTime.value = t;
+      const damp = ctx.createBiquadFilter();
+      damp.type = 'lowpass';
+      damp.frequency.value = 2200;
+      const g = ctx.createGain();
+      g.gain.value = fb;
+      this.roomSend.connect(d);
+      d.connect(damp);
+      damp.connect(g);
+      g.connect(d);
+      damp.connect(this.out);
+    }
+    this.out.connect(destination);
 
     // The phone line.
     this.input = ctx.createGain();
@@ -253,11 +285,25 @@ export class Whisper {
     this.hissBuf = noiseBuffer(ctx, 2, false);
     this.crackleBuf = noiseBuffer(ctx, 0.05, true);
     this.setPhoneStrength(1);
+    this.setDistance(0);
   }
 
   /** The voice's output (after its level), for the audio check's meter. */
   get voiceOut(): AudioNode {
-    return this.voice;
+    return this.out;
+  }
+
+  /** How far away the voice sounds, 0 (close, as it was) to 1 (across a room), for the debug panel. */
+  setDistance(k: number): void {
+    this.distanceK = Math.max(0, Math.min(1, k));
+    const now = this.ctx.currentTime, d = this.distanceK;
+    this.far.frequency.setTargetAtTime(20000 * Math.pow(1800 / 20000, d), now, 0.05);
+    this.direct.gain.setTargetAtTime(1 - 0.6 * d, now, 0.05);
+    this.roomSend.gain.setTargetAtTime(0.5 * d, now, 0.05);
+  }
+
+  get distance(): number {
+    return this.distanceK;
   }
 
   /** The phone line's strength, 0 (clean) to 1 (full), for the debug panel. */

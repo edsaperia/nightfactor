@@ -309,6 +309,8 @@ if (params.get('whisper') === 'now') audio.whisperNow();
 if (params.has('audiocheck')) void import('./audio/audioCheck').then((m) => m.startAudioCheck(audio));
 // ?whisperphone=0.5 sets the phone line's strength (the debug panel's slider; 0 is the clean whisper).
 if (params.has('whisperphone')) audio.setWhisperPhone(Math.max(0, Math.min(1, Number(params.get('whisperphone')) || 0)));
+// ?whisperdistance=0.6 sets how far away the whisper sounds, 0 to 1 (the debug panel's slider).
+if (params.has('whisperdistance')) audio.setWhisperDistance(Math.max(0, Math.min(1, Number(params.get('whisperdistance')) || 0)));
 // ?whisperpitch=300 sets how much higher the whisper plays, in cents (the debug panel's slider).
 if (params.has('whisperpitch')) audio.setWhisperPitch(Math.max(-1200, Math.min(1200, Number(params.get('whisperpitch')) || 0)));
 view.sky.onThunder = (level) => audio.thunder(level);
@@ -901,6 +903,7 @@ async function openPanel(): Promise<void> {
   // The whisper's lo-fi phone line (Ed, 2026-12-08): 0 is the clean whisper, 1 the full phone line.
   looks.add(audio, 'whisperPhone', 0, 1, 0.05).name('whisper phone line').onChange((v: number) => audio.setWhisperPhone(v));
   looks.add(audio, 'whisperLevel', 0, 1.5, 0.05).name('whisper level').onChange((v: number) => audio.setWhisperLevel(v));
+  looks.add(audio, 'whisperDistance', 0, 1, 0.05).name('whisper distance').onChange((v: number) => audio.setWhisperDistance(v));
   looks.add(audio, 'whisperPitch', -600, 1200, 50).name('whisper pitch (cents)').onChange((v: number) => audio.setWhisperPitch(v));
   looks.add(look, 'bloomRadius', 0, 1, 0.05);
   looks.add(look, 'bloomThreshold', 0, 1.5, 0.05);
