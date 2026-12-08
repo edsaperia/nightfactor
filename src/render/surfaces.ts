@@ -58,6 +58,14 @@ export const SURFACES = {
   /** A pool of light on the road: a jump ramp's, a wall's, a bike's (makeGroundGlow). */
   glowPool: { what: 'a pool of light', lift: 0.03, offset: GLOW_OFFSET, blended: true, onYours: true },
   lampPool: { what: "a street lamp's pool of light", lift: 0.04, offset: GLOW_OFFSET, blended: true, onYours: true },
+  /**
+   * The top of a deck's fascias (deck.ts), 0.6 m wide along each edge of a raised road. Mostly inside the barrier,
+   * but bare where a merge seam's barrier slopes down and the two roads' fascias lie side by side between them.
+   * It stood at 3% of the slab's depth (4.5 cm), within 5 mm of the lamps' pools of light, which flickered on it in
+   * stepped bands at the right-hand join (Ed, seed 77578, quality 0 on an iPhone, 2026-12-08); now a fixed height
+   * clear of every glow.
+   */
+  fasciaTop: { what: "a deck fascia's top", lift: 0.06 },
   /** The chevrons painted along a jump ramp's lane (runup.ts). */
   runup: { what: "a ramp's run-up chevrons", lift: 0.035, offset: { factor: -2, units: -4 }, blended: true, onYours: true },
 } as const satisfies Record<string, Surface>;
@@ -86,12 +94,18 @@ export function applySurfaceOffset(
 /**
  * Whether two surfaces lying at heights `a` and `b` (metres, with their lifts) at the same place keep clear of
  * each other: far enough apart (`gap`, a few millimetres), or one drawn nearer by a polygon offset the other
- * does not share. Two blended surfaces never fight (neither writes depth).
+ * does not share (a glow, provided it does not lie under the other). Two blended surfaces never fight (neither writes depth).
  */
 export function keepsClear(sa: Surface, a: number, sb: Surface, b: number, gap = 0.005): boolean {
   if (Math.abs(a - b) >= gap) return true;
   if (sa.blended && sb.blended) return true;
   const oa = sa.offset ? sa.offset.units + sa.offset.factor : 0;
   const ob = sb.offset ? sb.offset.units + sb.offset.factor : 0;
-  return oa !== ob;
+  if (oa === ob) return false;
+  // A glow drawn nearer by its offset must not lie under the other: the offset pulls it up to meet the surface above,
+  // and which wins is then the depth buffer's rounding again (a lamp's pool, 4 cm up, under a deck fascia's top at
+  // 4.5 cm: Ed, seed 77578, 2026-12-08).
+  const SAME = 0.001;
+  const [near, nearH, farH] = oa < ob ? [sa, a, b] : [sb, b, a];
+  return !near.blended || nearH > farH - SAME;
 }

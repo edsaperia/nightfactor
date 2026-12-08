@@ -22,6 +22,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { applyBend } from './bend';
+import { SURFACES } from './surfaces';
 
 /** How the structure is laid out. Depths are in slab thicknesses; widths and lengths in metres. */
 export const DECK = {
@@ -313,7 +314,10 @@ export function buildDeck(opts: {
           float k = deckK(e.z);
           float unitY = transformed.y;
           transformed.x += mix(e.x, e.y, aDeck.x);
-          transformed.y = aDeck.y > 0.5 ? uGround + transformed.y : e.z + transformed.y * uDeck * k;
+          // The fascias' top (the only face above the slab's top) stands a fixed height above the road, clear of the
+          // glows lying on it (surfaces.ts): scaled with the slab it stood 4.5 cm up and fought the lamps' pools of
+          // light (4 cm) where a merge seam's barrier slopes away and leaves it bare (Ed, seed 77578, 2026-12-08).
+          transformed.y = aDeck.y > 0.5 ? uGround + transformed.y : unitY > 0.0 ? e.z + ${SURFACES.fasciaTop.lift.toFixed(3)} : e.z + transformed.y * uDeck * k;
           vDeckP = vec4(D, transformed.x, unitY, -dRel);
           vDeckInfo = vec3(aDeck.w, aDeck.x, slot >= 0.0 ? 1.0 : e.a * min(1.0, k * 50.0));
           if (slot >= 0.0) {

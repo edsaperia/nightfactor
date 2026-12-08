@@ -45,9 +45,18 @@ function surfacesAt(road: readonly RoadSegment[], aux: readonly AuxRoad[], D: nu
   const sheet: [number, number] = yours > SHEET_UP ? [l - DECK.fasciaOut, r + DECK.fasciaOut] : [corridor[0] - 0.7, corridor[1] + 0.7];
   out.push({ name: 'roadYours', s: set.roadYours, h: yours + set.roadYours.lift, x0: sheet[0], x1: sheet[1] });
   out.push({ name: 'ground', s: set.ground, h: set.ground.lift, x0: -300, x1: 300 });
-  for (const name of ['edgeWash', 'glowPool', 'lampPool', 'runup'] as const) {
+  for (const name of ['edgeWash', 'glowPool', 'runup'] as const) {
     out.push({ name, s: set[name], h: yours + set[name].lift, x0: l, x1: r });
   }
+  // A lamp's pool of light reaches past your road's edge, over its fascias and a merging road's beside them.
+  out.push({ name: 'lampPool', s: set.lampPool, h: yours + set.lampPool.lift, x0: l - DECK.fasciaOut * 2, x1: r + DECK.fasciaOut * 2 });
+  // Up on a deck, the fascias' tops along both edges (bare where a merge seam's barrier slopes away).
+  const fascias = (who: string, h: number, el: number, er: number) => {
+    if (h <= SHEET_UP) return;
+    out.push({ name: `fasciaTop (${who}, left)`, s: set.fasciaTop, h: h + set.fasciaTop.lift, x0: el - DECK.fasciaOut, x1: el - DECK.fasciaInset });
+    out.push({ name: `fasciaTop (${who}, right)`, s: set.fasciaTop, h: h + set.fasciaTop.lift, x0: er + DECK.fasciaInset, x1: er + DECK.fasciaOut });
+  };
+  fascias('yours', yours, l, r);
   for (const a of aux) {
     // Where a side road is drawn (World.update's bake): from its fork on, or up to its merge.
     const x = a.kind === 'split' ? D - a.d : a.d - D;
@@ -55,7 +64,9 @@ function surfacesAt(road: readonly RoadSegment[], aux: readonly AuxRoad[], D: nu
     if (a.kind === 'join' && a.fork && a.level === a.fork.level && D < a.fork.d + RAMP_START + RAMP_LENGTH / 2) continue;
     const wide = a.kind === 'split' && a.joined && D >= a.joined.d ? a.joined : a;
     const [sl, sr] = lanes(wide.left, wide.right);
-    out.push({ name: `roadSide (${a.kind} at ${Math.round(a.d)} m)`, s: set.roadSide, h: sideRoadElevation(a, D) + set.roadSide.lift, x0: sl, x1: sr });
+    const sh = sideRoadElevation(a, D);
+    out.push({ name: `roadSide (${a.kind} at ${Math.round(a.d)} m)`, s: set.roadSide, h: sh + set.roadSide.lift, x0: sl, x1: sr });
+    fascias(`${a.kind} at ${Math.round(a.d)} m`, sh, sl, sr);
   }
   return out;
 }
@@ -68,7 +79,7 @@ interface Fight {
 }
 
 /** Ride a long run and list every fight among the flat surfaces (merged into stretches). */
-function sweep(seed: number, metres: number, set: typeof SURFACES = SURFACES): Fight[] {
+function sweep(seed: number, metres: number, set: typeof SURFACES = SURFACES, gap = GAP): Fight[] {
   const t = { ...tuning, startScore: 2 };
   const s = createState(seed, t);
   s.nextRowD = Infinity; // nothing in the road: only the roads matter here
@@ -93,7 +104,7 @@ function sweep(seed: number, metres: number, set: typeof SURFACES = SURFACES): F
           const A = here[i];
           const B = here[j];
           if (Math.min(A.x1, B.x1) - Math.max(A.x0, B.x0) <= 0) continue;
-          if (keepsClear(A.s, A.h, B.s, B.h, GAP)) continue;
+          if (keepsClear(A.s, A.h, B.s, B.h, gap)) continue;
           const key = `${A.name} ✕ ${B.name}`;
           now.add(key);
           const since = run.get(key) ?? D;
@@ -173,6 +184,9 @@ describe('no two flat surfaces at road level fight (z-fighting)', () => {
     expect(keepsClear(SURFACES.roadYours, 0, SURFACES.roadSide, 0)).toBe(true);
     expect(keepsClear(SURFACES.roadYours, 0, SURFACES.roadYours, 0.002)).toBe(false);
     expect(keepsClear(SURFACES.glowPool, 0.03, SURFACES.lampPool, 0.03)).toBe(true);
+    // an offset keeps a surface clear only from one it is not under
+    expect(keepsClear(SURFACES.lampPool, 0.04, SURFACES.fasciaTop, 0.045)).toBe(false);
+    expect(keepsClear(SURFACES.lampPool, 0.04, SURFACES.fasciaTop, 0.06)).toBe(true);
   });
 
   it('every surface drawn on the road stands clear of it, and the ground clear of a road on the ground', () => {
@@ -188,6 +202,15 @@ describe('no two flat surfaces at road level fight (z-fighting)', () => {
       expect(fights.map((f) => `${f.a} ✕ ${f.b} from ${f.from.toFixed(0)} to ${f.to.toFixed(0)} m`)).toEqual([]);
     });
   }
+
+  it("finds the fight at the right-hand join (seed 77578): a deck fascia's top at 3% of a 1.5 m slab, under the lamps' pools", () => {
+    const before = { ...SURFACES, fasciaTop: { ...SURFACES.fasciaTop, lift: 0.03 * DECK.defaultThickness } } as unknown as typeof SURFACES;
+    // The pool's polygon offset does not help it under the fascia: it pulls the pool up to meet it.
+    const underPool = (f: Fight) => f.a === 'lampPool' && f.b.startsWith('fasciaTop');
+    const fights = sweep(7, 12000, before);
+    expect(fights.filter(underPool).length).toBeGreaterThan(0);
+    expect(fights.every(underPool)).toBe(true);
+  });
 
   it("finds PR #117's fight: a side road on your level, without its polygon offset, in your sheet's plane", () => {
     const before = { ...SURFACES, roadSide: { ...SURFACES.roadSide, offset: undefined } } as unknown as typeof SURFACES;
