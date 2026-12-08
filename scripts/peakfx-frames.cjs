@@ -2,7 +2,7 @@
 /**
  * The High Score as a dot matrix, and its flames at your peak (Ed, 2026-12-08, question 512): frames of
  * the bottom left at the peak (flames), on leaving it (dying down), off it (dots alone), on coming back
- * (the flare), with a long number at the ceiling, and in hyperspace (the neon glitch), on a phone, a desktop and a phone on its side.
+ * (the flare), with a long number at the ceiling, and in hyperspace (the block glitch), on a phone, a desktop and a phone on its side.
  *
  *   node scripts/peakfx-frames.cjs [--dist DIR] [--out DIR] [--size phone|desktop|landscape|all]
  *
@@ -76,21 +76,10 @@ async function main() {
     // In hyperspace: the neon bands, once the void has come in.
     await open('score=1000000005&hyperspace=near');
     await page.waitForFunction(() => window.battlebike.scoreDots.voidK > 0.95, null, { timeout: 120000 }).catch(() => console.log(`${sizeName}: hyperspace not reached`));
-    await shot('hyperspace-calm');
-    // A burst: the page stops drawing on the next one (a screenshot is slower than a burst lasts), which ends the page's run.
-    const caught = await page
-      .waitForFunction(
-        () => {
-          if (!window.battlebike.scoreDots.burst) return false;
-          window.requestAnimationFrame = () => 0;
-          return true;
-        },
-        null,
-        { timeout: 30000, polling: 'raf' },
-      )
-      .then(() => true, () => false);
-    if (caught) await shot('hyperspace-burst');
-    else console.log(`${sizeName}: no glitch burst caught`);
+    for (let i = 0; i < 3; i++) {
+      await shot(`hyperspace-${i}`);
+      await page.waitForTimeout(150);
+    }
     await context.close();
   }
   await browser.close();

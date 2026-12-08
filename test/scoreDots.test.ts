@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FIRE_BANDS, FLAME_HZ, FLAME_OUT_S, FLARE, LABEL, LABEL_FONT, NEON, bandColour, bandOf, dotPitch, flameLevel, flameRandom, flameStep, labelGrid, throwGlitch } from '../src/scoreDots';
+import { FIRE_BANDS, FLAME_HZ, FLAME_OUT_S, FLARE, LABEL, LABEL_FONT, GLITCH, bandColour, bandOf, dotPitch, flameLevel, flameRandom, flameStep, labelGrid, throwBlocks } from '../src/scoreDots';
 
 // The High Score as a dot matrix, with flames at your peak (Ed, 2026-12-08, question 512).
 describe('the High Score dot matrix', () => {
@@ -46,39 +46,25 @@ describe('the High Score dot matrix', () => {
     expect(FIRE_BANDS.slice(1, -1).some((_, k) => { const [r, g, b] = rgb(k + 1); return r > 200 && g > 200 && b < 100; })).toBe(true);
   });
 
-  it('glitches in hyperspace: calm stretches of one neon colour, and short bursts torn sideways and split', () => {
+  it('glitches in hyperspace in blocks of saturated colour, thrown again every few steps', () => {
     const rand = flameRandom(11);
-    let last = 0;
-    let bursts = 0;
-    let split = 0;
-    let calmSteps = 0;
-    let burstSteps = 0;
-    for (let i = 0; i < 400; i++) {
-      const g = throwGlitch(28, rand, last, 10, 20);
-      for (const c of g.colour) expect(c).toBeLessThan(NEON.length);
-      for (const dx of g.shift) expect(Math.abs(dx)).toBeLessThanOrEqual(3);
-      const rowsTorn = g.shift.filter((dx) => dx !== 0).length;
-      expect(rowsTorn).toBeLessThanOrEqual(9);
-      if (rowsTorn) expect(g.shift.findIndex((dx) => dx !== 0)).toBeGreaterThanOrEqual(10);
-      if (rowsTorn) {
-        bursts++;
-        burstSteps += g.hold;
-        expect(g.hold).toBeLessThanOrEqual(3);
-      } else {
-        // a calm stretch keeps the colour it had, and no split
-        expect(g.base).toBe(last);
-        expect(g.split).toBe(false);
-        calmSteps += g.hold;
-        expect(g.hold).toBeGreaterThanOrEqual(4);
-      }
-      if (g.split) split++;
-      last = g.base;
+    const cols = 40;
+    const rows = 28;
+    for (let i = 0; i < 100; i++) {
+      const b = throwBlocks(cols, rows, rand);
+      expect(b.colour).toHaveLength(cols * rows);
+      for (const c of b.colour) expect(c).toBeLessThan(GLITCH.length);
+      for (const dx of b.shift) expect(Math.abs(dx)).toBeLessThanOrEqual(3);
+      expect(b.shift.filter((dx) => dx !== 0).length).toBeLessThanOrEqual(2);
+      expect(b.hold).toBeGreaterThanOrEqual(1);
+      expect(b.hold).toBeLessThanOrEqual(3);
+      // blocks, not noise: most dots share their colour with the dot to their left
+      let same = 0;
+      for (let y = 0; y < rows; y++) for (let x = 1; x < cols; x++) if (b.colour[y * cols + x] === b.colour[y * cols + x - 1]) same++;
+      expect(same / (rows * (cols - 1))).toBeGreaterThan(0.5);
+      // and many colours at once
+      expect(new Set(b.colour).size).toBeGreaterThanOrEqual(6);
     }
-    expect(bursts / 400).toBeGreaterThan(0.35);
-    expect(bursts / 400).toBeLessThan(0.65);
-    expect(split / bursts).toBeGreaterThan(0.4);
-    // calm most of the time: the bursts are brief
-    expect(calmSteps).toBeGreaterThan(2 * burstSteps);
   });
 });
 
