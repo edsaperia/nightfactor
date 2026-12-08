@@ -19,7 +19,7 @@ import { joinDebug, JOIN_KINDS, type JoinKind } from './render/curveAway';
 import { SKIES } from './render/skyLook';
 import { cinematic, smashWeight, type RigSettings } from './render/director';
 import { headlightLook, withoutHeadlights } from './render/headlights';
-import { belowHyperspace, createState, forceCrossing, placeRamp, placeWall, resetScore, roadAt, step, STEP, type Fork, type SimState } from './sim/sim';
+import { belowHyperspace, createState, forceCrossing, mixedRowPrimes, mixedRowSet, placeMixedRow, placeRamp, placeWall, resetScore, roadAt, step, STEP, type Fork, type SimState } from './sim/sim';
 import { tuning } from './sim/tuning';
 import { primeIndex } from './sim/primes';
 import { holdRoad, Tutorial } from './tutorial';
@@ -148,7 +148,7 @@ if (params.get('machines') === '0') tuning.bigMachines = false;
 jumpReview.trick = trickFromParam(params.get('trick'));
 if (params.has('jump')) look.jumpHeight = Number(params.get('jump')) || 0;
 // ?wall=near stands a smash wall of 2s across the road 150 m ahead (?wall=near3 or near5 for 3s or 5s;
-// ?wall=mixed a mixed one, round a gate);
+// ?wall=mixed a mixed one, round a gate; ?wall=row a mixed row, each lane its own small prime);
 // ?wall=often brings one every 4 to 6 rows.
 {
   const wall = params.get('wall') ?? '';
@@ -158,6 +158,14 @@ if (params.has('jump')) look.jumpHeight = Number(params.get('jump')) || 0;
     const road = roadAt(state, state.dist + 150);
     const left = Math.max(road.left, Math.min(road.right - 1, state.lead));
     placeWall(state, state.dist + 150, 2, tuning, { left, right: left + 1, levels: [17, 37, 19, 41] });
+  }
+  // ?wall=row: a mixed smash row 150 m ahead, each lane its own 2, 3 or 5 (?wall=row3252 gives the lanes'
+  // primes, left to right, one digit each, repeated across a wider road).
+  if (wall.startsWith('row')) {
+    const road = roadAt(state, state.dist + 150);
+    const digits = wall.slice(3).split('').map(Number).filter((p) => p >= 2);
+    const lanes = road.right - road.left + 1;
+    placeMixedRow(state, state.dist + 150, digits.length ? digits : mixedRowPrimes(state.seed, 1, lanes, mixedRowSet(state.score, tuning)), tuning);
   }
   if (wall === 'often') {
     tuning.wallFirstRow = 2;

@@ -6,7 +6,8 @@
  * of hazard light across the road at its foot and a lamp post at each end.
  * Panel, strip and lamps burn bright and the lamps flash while the wall would
  * hurt the formation, and go dim and steady once the formation would smash it,
- * like the hologram numbers.
+ * like the hologram numbers. On a mixed row (each lane its own small prime) each lane's part burns or
+ * dims by its own prime, so the lanes your number breaks stand out from the ones that would hurt it.
  * Drawing only: where walls stand and what they do is the rules' business
  * (src/sim/sim.ts, placeWall and collide).
  */
@@ -179,9 +180,10 @@ export class Walls {
     const seen = new Set<string>();
     for (const w of walls) {
       if (w.d < dist - 30) continue;
-      const look = threat(w.prime) ? this.hot : this.calm;
       for (const o of obstacles) {
         if (o.wall !== w.id) continue;
+        // A mixed row: each lane's part says for itself whether its own prime would hurt the formation.
+        const look = threat(w.primes ? o.level : w.prime) ? this.hot : this.calm;
         const key = `${w.id}:${o.lane}`;
         seen.add(key);
         let m = this.live.get(key);
