@@ -12,6 +12,38 @@
  * each line; in hyperspace the voice is a little louder and closer.
  */
 
+/**
+ * The phone line (Ed, 2026-12-08: "It has a filter on it that makes it sound like a lofi phonecall"): applied live,
+ * so a real recording gets it too. Band-limited to about 300 to 3,400 Hz (two high-passes, two low-passes), a little
+ * nasal bump, a waveshaper for saturation and a coarse bit-crush staircase, a faint line hiss while a line plays and
+ * the odd tiny dropout or crackle. Biquads, one waveshaper and two small noise buffers: light on phones.
+ * `strength` 0 is the clean whisper, 1 the full phone line (default 1); the debug panel's Look folder has the slider.
+ */
+function phoneCurve(bits: number, drive: number): Float32Array<ArrayBuffer> {
+  const n = 2048;
+  const curve = new Float32Array(new ArrayBuffer(n * 4));
+  const steps = 2 ** bits;
+  const norm = Math.tanh(drive);
+  for (let i = 0; i < n; i++) {
+    const x = (i / (n - 1)) * 2 - 1;
+    const sat = Math.tanh(x * drive) / norm;
+    curve[i] = Math.round(sat * steps) / steps;
+  }
+  return curve;
+}
+
+function noiseBuffer(ctx: BaseAudioContext, seconds: number, crackle: boolean): AudioBuffer {
+  const len = Math.max(1, Math.floor(ctx.sampleRate * seconds));
+  const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) {
+    const w = Math.random() * 2 - 1;
+    // a crackle: sparse sharp ticks, fading; hiss: plain white noise
+    d[i] = crackle ? (Math.random() < 0.04 ? w : w * 0.15) * (1 - i / len) : w;
+  }
+  return buf;
+}
+
 /** One line of the script (an entry with an `id`); entries with `skip` note what was left out. */
 export interface WhisperEntry {
   id?: string;
@@ -125,6 +157,18 @@ export class Whisper {
 
   private readonly voice: GainNode;
   private readonly presence: BiquadFilterNode;
+  /** each line goes in here, then clean (dry) and through the phone line (wet), mixed by `phoneStrength` */
+  private readonly input: GainNode;
+  private readonly dry: GainNode;
+  private readonly wet: GainNode;
+  /** the phone line's own level, dipped for a dropout */
+  private readonly line: GainNode;
+  /** where the hiss and crackles go in: through the band-limit, as if on the line */
+  private readonly lineIn: AudioNode;
+  private readonly hissBuf: AudioBuffer;
+  private readonly crackleBuf: AudioBuffer;
+  private hiss: AudioBufferSourceNode | null = null;
+  private strength = 1;
 
   constructor(
     private ctx: BaseAudioContext,
@@ -140,6 +184,95 @@ export class Whisper {
     this.voice.gain.value = this.level;
     this.presence.connect(this.voice);
     this.voice.connect(destination);
+
+    // The phone line.
+    this.input = ctx.createGain();
+    this.dry = ctx.createGain();
+    this.wet = ctx.createGain();
+    this.line = ctx.createGain();
+    const filter = (type: BiquadFilterType, f: number, q = 0.707, gain = 0) => {
+      const b = ctx.createBiquadFilter();
+      b.type = type;
+      b.frequency.value = f;
+      b.Q.value = q;
+      b.gain.value = gain;
+      return b;
+    };
+    const chain: AudioNode[] = [
+      filter('highpass', 300),
+      filter('highpass', 300),
+      filter('peaking', 1600, 1.2, 4),
+      ctx.createGain(),
+      ctx.createWaveShaper(),
+      filter('lowpass', 3400),
+      filter('lowpass', 3400),
+    ];
+    // Into the shaper at half level: its curve is steep (2.3x for small signals), so this keeps the saturation light.
+    (chain[3] as GainNode).gain.value = 0.5;
+    (chain[4] as WaveShaperNode).curve = phoneCurve(6, 2.2);
+    this.input.connect(this.dry);
+    this.input.connect(chain[0]);
+    for (let i = 0; i < chain.length - 1; i++) chain[i].connect(chain[i + 1]);
+    chain[chain.length - 1].connect(this.line);
+    this.line.connect(this.wet);
+    this.dry.connect(this.presence);
+    this.wet.connect(this.presence);
+    this.lineIn = chain[0];
+    this.hissBuf = noiseBuffer(ctx, 2, false);
+    this.crackleBuf = noiseBuffer(ctx, 0.05, true);
+    this.setPhoneStrength(1);
+  }
+
+  /** The phone line's strength, 0 (clean) to 1 (full), for the debug panel. */
+  setPhoneStrength(s: number): void {
+    this.strength = Math.max(0, Math.min(1, s));
+    const now = this.ctx.currentTime;
+    // The band-limit takes away loudness: a little make-up on the wet side.
+    this.dry.gain.setTargetAtTime(1 - this.strength, now, 0.05);
+    this.wet.gain.setTargetAtTime(this.strength * 1.1, now, 0.05);
+  }
+
+  get phoneStrength(): number {
+    return this.strength;
+  }
+
+  /** The line's hiss, the odd dropout and crackle, for one line of `seconds` starting at `at`. */
+  private lineNoise(at: number, seconds: number): void {
+    const ctx = this.ctx;
+    if (this.strength <= 0) return;
+    // The hiss: faint, under the whole line.
+    const hiss = ctx.createBufferSource();
+    hiss.buffer = this.hissBuf;
+    hiss.loop = true;
+    const hissLevel = ctx.createGain();
+    hissLevel.gain.value = 0.012;
+    hiss.connect(hissLevel);
+    hissLevel.connect(this.lineIn);
+    hiss.start(at - 0.2);
+    hiss.stop(at + seconds + 0.25);
+    this.hiss = hiss;
+    // Now and then a dropout (40 to 90 ms, the line nearly gone) and a crackle or two.
+    const g = this.line.gain;
+    g.cancelScheduledValues(at);
+    g.setValueAtTime(1, at);
+    if (Math.random() < 0.5 && seconds > 1.5) {
+      const t = at + 0.4 + Math.random() * (seconds - 0.9);
+      const len = 0.04 + Math.random() * 0.05;
+      g.setValueAtTime(1, t);
+      g.linearRampToValueAtTime(0.12, t + 0.008);
+      g.setValueAtTime(0.12, t + len);
+      g.linearRampToValueAtTime(1, t + len + 0.01);
+    }
+    const crackles = Math.random() < 0.6 ? 1 + Math.floor(Math.random() * 2) : 0;
+    for (let k = 0; k < crackles; k++) {
+      const c = ctx.createBufferSource();
+      c.buffer = this.crackleBuf;
+      const level = ctx.createGain();
+      level.gain.value = 0.05 + Math.random() * 0.05;
+      c.connect(level);
+      level.connect(this.lineIn);
+      c.start(at + Math.random() * seconds);
+    }
   }
 
   /** The pause screen's switch (saved). Switching off stops a line at once. */
@@ -245,7 +378,7 @@ export class Whisper {
     const ctx = this.ctx;
     const src = ctx.createBufferSource();
     src.buffer = buffer;
-    src.connect(this.presence);
+    src.connect(this.input);
     const now = ctx.currentTime;
     if (this.musicBus) {
       this.musicBus.gain.cancelScheduledValues(now);
@@ -263,6 +396,7 @@ export class Whisper {
     this.played.push(id);
     // A little lead-in so the duck has begun before the first word.
     src.start(now + 0.35);
+    this.lineNoise(now + 0.35, buffer.duration);
   }
 
   private unduck(): void {
@@ -291,9 +425,11 @@ export class Whisper {
     this.playingId = null;
     try {
       src.stop();
+      this.hiss?.stop();
     } catch {
       /* already stopped */
     }
+    this.hiss = null;
     this.unduck();
     // The interrupted line is heard again, a gap after the whisper comes back on.
     this.dueAt = null;

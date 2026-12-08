@@ -93,7 +93,9 @@ src/audio/     Sound, driven by the same events.
   sfx.ts         smashes, hits, score blips, thunder (the smash and wall sounds rendered into buffers ahead of time)
   whisper.ts     the whisper: the reading's lines in order, one file each (public/whisper/<id>.m4a), fetched three lines ahead
                  from the first moment of play (never on the loading path), a gap of 20 to 60 s between lines from the
-                 run's seed, the music ducked under each line through its own gain, louder and closer in hyperspace; the
+                 run's seed, the music ducked under each line through its own gain, louder and closer in hyperspace, through
+                 the phone line (live: 300-3,400 Hz biquads, a waveshaper's saturation and bit-crush, a faint hiss, the odd
+                 dropout and crackle, mixed with the clean voice by its strength); the
                  place in the reading and the switch saved in localStorage; on the game's AudioContext, so the sound
                  button and pausing stop it too
   reading/lines.json  the reading: every line with its id and text, in order, with notes of what was skipped (displayed

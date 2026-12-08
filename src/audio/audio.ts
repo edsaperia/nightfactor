@@ -207,6 +207,7 @@ export class GameAudio {
     w.setActive(want.active);
     w.setMuted(this.muted);
     w.setHyperspace(want.hyper);
+    w.setPhoneStrength(this.whisperPhone);
     if (want.now) {
       // ?whisper=now: the first line straight away, then short gaps, to hear the reading quickly.
       w.firstGap = 1;
@@ -228,6 +229,13 @@ export class GameAudio {
       this.whisper?.setActive(active);
     }
     this.whisper?.update();
+  }
+
+  /** The whisper's phone-line filter, 0 (clean) to 1 (full, the default): the debug panel's slider. */
+  whisperPhone = 1;
+  setWhisperPhone(s: number): void {
+    this.whisperPhone = s;
+    this.whisper?.setPhoneStrength(s);
   }
 
   /** The pause screen's switch. */
