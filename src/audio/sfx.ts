@@ -290,28 +290,31 @@ export class Sfx {
   }
 
   /**
-   * Riding into a pole in hyperspace (Ed, 2026-12-08: "the sound and effect of crashing into a pole should be different,
-   * something more 'laser beam' like"): a laser's zap, nothing of metal. A bright sawtooth and square diving from high to
-   * low (the "pew"), a resonant electric sizzle sweeping down through the noise, a few crackles of discharge, and a soft
-   * low thump under it. `size` 1 a lost bike, less for a rider of a pack, 1.5 the wipeout (longer and lower). About
-   * twenty nodes, made on the spot as a hit's are.
+   * A rider of light obliterated on a pole in hyperspace (Ed, 2026-12-08: "light riders hitting poles should be obliterated
+   * in a 'pure energy' kind of way instead of a physical collision; a glittering flash and a new sound"; it was a laser's
+   * zap, and before that the city's crunch): nothing of metal or impact. A soft bright bloom of a chord (root, fifth,
+   * octave, tenth) bending up as it dies away, as though the figure turns to light; an airy rush of noise rising through
+   * the bands; and a shower of tiny high glittering pings, most at once and a few drifting after, falling a little in
+   * pitch as they fade; a soft low swell under it. `size` 1 a lost bike, less for a rider of a pack, 1.5 the wipeout
+   * (more glitter, longer). About thirty nodes, made on the spot as a hit's are.
    */
-  zap(size = 1): void {
+  obliterate(size = 1): void {
     const k = Math.max(0.5, Math.min(1.6, size));
-    const len = 0.22 + 0.25 * k;
-    this.tone('sawtooth', 2600, 140 / k, len, 0.42);
-    this.tone('square', 1900, 95 / k, len * 0.85, 0.2, 0.012);
-    this.tone('sine', 4200, 700, len * 0.5, 0.28);
-    // the sizzle: a narrow band of noise sweeping down, and a hiss over it
-    this.burst(len * 1.3, 7000, 900, 'bandpass', 0.7, 9);
-    this.burst(len * 1.6, 9000, 4000, 'highpass', 0.35 * k, 0.7, 0.02);
-    // crackles of discharge
-    const n = Math.round(4 + 4 * k);
-    for (let i = 0; i < n; i++) {
-      const f = 2500 + this.rand() * 5000;
-      this.tone('square', f, f * 0.6, 0.012 + this.rand() * 0.02, 0.12, 0.03 + this.rand() * len);
+    const len = 0.45 + 0.35 * k;
+    const root = 440 + this.rand() * 60;
+    for (const [ratio, level] of [[1, 0.22], [1.5, 0.16], [2, 0.14], [2.52, 0.1]]) {
+      this.tone('sine', root * ratio, root * ratio * 1.5, len, level * k);
     }
-    this.tone('sine', 150, 40, 0.25 + 0.2 * k, 0.45 * k);
+    // the rush of air: noise rising through a band
+    this.burst(len * 0.7, 700, 9000, 'bandpass', 0.35 * k, 1.4);
+    // the glitter
+    const n = Math.round(14 + 10 * k);
+    for (let i = 0; i < n; i++) {
+      const f = 3000 + this.rand() * 7000;
+      const when = Math.pow(this.rand(), 2.4) * len * 1.2;
+      this.tone('sine', f, f * 0.93, 0.04 + this.rand() * 0.12, (0.05 + this.rand() * 0.08) * k, when);
+    }
+    this.tone('sine', 110, 55, 0.35 + 0.2 * k, 0.3 * k);
   }
 
   /**
