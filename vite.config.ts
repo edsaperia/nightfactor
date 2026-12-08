@@ -16,16 +16,18 @@ try {
 // `vite build --mode single` makes one self-contained HTML file in dist-single/.
 // `vite build --mode lab` makes the music lab as one self-contained file in dist-lab/ (Ed, 2026-12-06:
 // a tool to tune the music in the coordinator's session, not a page on the site).
+// `vite build --mode whisperlab` makes the whisper lab (whisper.html) as one file in dist-whisperlab/, to send to Ed;
+// it fetches the lines from the live site.
 export default defineConfig(({ mode }) => ({
   base: './',
   // The rules tests ride long seeded runs; CI's machines are slower than ours (several sat just past 5 s).
   test: { testTimeout: 30000 },
   define: { __BUILD__: JSON.stringify(build) },
-  plugins: mode === 'single' || mode === 'lab' ? [viteSingleFile()] : [],
+  plugins: mode === 'single' || mode === 'lab' || mode === 'whisperlab' ? [viteSingleFile()] : [],
   build: {
-    outDir: mode === 'single' ? 'dist-single' : mode === 'lab' ? 'dist-lab' : 'dist',
+    outDir: mode === 'single' ? 'dist-single' : mode === 'lab' ? 'dist-lab' : mode === 'whisperlab' ? 'dist-whisperlab' : 'dist',
     chunkSizeWarningLimit: 1500,
     // The single-file build is just the game; the site also gets the garage.
-    rollupOptions: mode === 'single' ? {} : mode === 'lab' ? { input: 'music.html' } : { input: ['index.html', 'garage.html', 'rhythm.html'] },
+    rollupOptions: mode === 'single' ? {} : mode === 'lab' ? { input: 'music.html' } : mode === 'whisperlab' ? { input: 'whisper.html' } : { input: ['index.html', 'garage.html', 'rhythm.html', 'whisper.html'] },
   },
 }));
