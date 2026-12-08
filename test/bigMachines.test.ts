@@ -202,7 +202,9 @@ function titanRules(name: string, set: typeof rides, fewest: number): void {
  * primes gave almost nothing but spires. Now about one prime in fifty to a hundred is a titan's, so they come up now and then
  * all through the game; every rule holds as at 200 to 1,500.
  */
-const LOG_T3 = { ...tuning, threeLaneChance: 0.6, threeLaneOpen: 2 };
+// (city machines only: a jump at 10^8 can carry these held rides past a billion for a moment, into hyperspace, whose
+// layout is its own business; kept out of it so the city's rules are what is measured)
+const LOG_T3 = { ...tuning, threeLaneChance: 0.6, threeLaneOpen: 2, hyperspace: false };
 // Seeds 37 and 38 added when ramps-need-primes was taken out (2026-12-07): with the ramps placed differently, the six
 // seeds before had no titan near a fork left to check the fork rule on.
 const LOG_RUNS: [number, number][] = [[31, 10000], [32, 10000], [37, 10000], [33, 1000000], [34, 1000000], [38, 1000000], [35, 100000000], [36, 100000000]];
