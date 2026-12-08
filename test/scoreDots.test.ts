@@ -27,7 +27,7 @@ describe('the High Score dot matrix', () => {
     expect(flameLevel(false, 0, 1.4)).toBeCloseTo(1.4, 6);
   });
 
-  it('burns in stepped bands, blue at the bottom to red at the top', () => {
+  it('burns in stepped bands, blue at the bottom to red at the top via yellow', () => {
     const bottom = 20;
     expect(bandOf(bottom, bottom, FIRE_BANDS.length)).toBe(0);
     expect(bandOf(bottom + 2, bottom, FIRE_BANDS.length)).toBe(0);
@@ -42,6 +42,8 @@ describe('the High Score dot matrix', () => {
     // blue at the bottom (blue the strongest channel), red at the top (red the strongest)
     expect(rgb(0)[2]).toBeGreaterThan(rgb(0)[0]);
     expect(rgb(FIRE_BANDS.length - 1)[0]).toBeGreaterThan(rgb(FIRE_BANDS.length - 1)[2]);
+    // via yellow: a band in between is yellow (red and green high, blue low)
+    expect(FIRE_BANDS.slice(1, -1).some((_, k) => { const [r, g, b] = rgb(k + 1); return r > 200 && g > 200 && b < 100; })).toBe(true);
   });
 
   it('turns neon in hyperspace, by the void blend, the bands stepping upward over time', () => {

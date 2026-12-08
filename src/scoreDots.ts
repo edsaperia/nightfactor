@@ -9,7 +9,8 @@
  * they're on fire. Blue to red stepped gradient bottom to top"; "The flames go above the top of the
  * letters"): flames lick up off the tops of the digits into the space above them, never over the strokes,
  * the digits' upper dots swelling as the heat passes through them, and digits and flames together take a
- * stepped gradient in bands of dot rows, blue at the bottom through violet and magenta to red at the top.
+ * stepped gradient in bands of dot rows, blue at the bottom, then yellow, through orange to red at the top
+ * (Ed: "The flame colour should go blue to red via yellow").
  * In hyperspace (Ed: "the score flames can be in dazzling neon colour gradients instead of fire colours")
  * the bands are neon (cyan, magenta, lime, violet) cycling upward, blended in by the void's own 0-to-1 blend.
  * The flames are a small heat simulation on the grid (the tops of the strokes feed heat; heat rises a row a
@@ -56,8 +57,8 @@ export function flameLevel(at: boolean, since: number, from = 1): number {
   return Math.max(0, from * (1 - Math.max(0, since) / FLAME_OUT_S));
 }
 
-/** The burning digits' bands, bottom to top: blue, violet, magenta, crimson, red. */
-export const FIRE_BANDS: readonly string[] = ['#2f5bff', '#6b3dff', '#b62fe6', '#ff2f8a', '#ff2a24'];
+/** The burning digits' bands, bottom to top: blue, then yellow, amber, orange, red (Ed, 2026-12-08: "blue to red via yellow"). */
+export const FIRE_BANDS: readonly string[] = ['#2f5bff', '#ffe23c', '#ffb020', '#ff6a1a', '#ff2a24'];
 /** The neon bands in hyperspace: cyan, magenta, lime, violet, cycling upward one band each NEON_STEP_S. */
 export const NEON_BANDS: readonly string[] = ['#00f0ff', '#ff2bd6', '#a8ff1a', '#9b4dff'];
 export const NEON_STEP_S = 0.22;
