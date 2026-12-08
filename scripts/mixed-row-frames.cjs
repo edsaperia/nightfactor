@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
- * Mixed smash rows (Ed, 2026-12-08, question 483), under the bench's deterministic harness: a row of 5, 2, 3, 2...
- * stood 150 m ahead (?wall=row5232) with the number at 45 = 5 · 3², the formation steering to the lanes where the
+ * Mixed smash rows (Ed, 2026-12-08, question 483), under the bench's deterministic harness: a row of 3, 2, 2, 5...
+ * stood 150 m ahead (?wall=row3225) with the number at 45 = 5 · 3², the formation steering to the lanes where the
  * 5 meets a 3 and the pack of 3s meets a 2, and breaking it. Frames as JPEG, desktop (1280 x 720) and phone
  * (390 x 844), saved as <out>/<device>-<k>-<what>.jpg.
  *
- *   node scripts/mixed-row-frames.cjs OUT [score=45] [row=5232]
+ *   node scripts/mixed-row-frames.cjs OUT [score=45] [row=3225]
  */
 'use strict';
 const { chromium } = require('playwright');
@@ -14,14 +14,15 @@ const path = require('path');
 const { build, serve, harness } = require('./bench.cjs');
 const out = process.argv[2];
 const score = process.argv[3] ?? '45';
-const row = process.argv[4] ?? '5232';
+const row = process.argv[4] ?? '3225';
 const DEVICES = [
   { name: 'desktop', viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 },
   { name: 'phone', viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
 ];
 // Frames at these distances to the row (metres; negative is past it, the pieces breaking).
 const SHOTS = [
-  { ahead: 95, what: 'ahead' },
+  { ahead: 140, what: 'ahead' },
+  { ahead: 105, what: 'steering' },
   { ahead: 35, what: 'lined-up' },
   { ahead: 9, what: 'close' },
   { ahead: -4, what: 'breaking' },
