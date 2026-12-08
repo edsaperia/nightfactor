@@ -13,16 +13,21 @@
 import { primeIndex } from './primes';
 import { tuning } from './tuning';
 
-export type SizeClass = 'cone' | 'tyres' | 'barrel' | 'wreck' | 'skip' | 'car' | 'van' | 'truck' | 'heavy' | 'industry' | 'war' | 'titan' | 'huge';
+export type SizeClass = 'cone' | 'tyres' | 'barrel' | 'wreck' | 'skip' | 'car' | 'van' | 'truck' | 'heavy' | 'industry' | 'war' | 'titan' | 'colossus' | 'huge';
 
-/** The big machines' classes (tuning.bigMachines): heavy industry 67 to 97, war machines 101 to 139, titans 149 to 199. */
-export type MachineClass = 'industry' | 'war' | 'titan';
+/**
+ * The big machines' classes (tuning.bigMachines): heavy industry 67 to 97, war machines 101 to 139, titans 149 to
+ * 199; and from 211, sharing the huge band with the spires, the colossi: the heavy vehicles and machines of every
+ * kind drawn there (tuning.hugeVehicles; Ed, 2026-12-08, question 491).
+ */
+export type MachineClass = 'industry' | 'war' | 'titan' | 'colossus';
 
 /** What each class is called, in plain words. */
 export const CLASS_NAMES: Record<SizeClass, string> = {
   cone: 'tiny (2)', tyres: 'tiny (3)', barrel: 'tiny (5)', wreck: 'wrecks (7)', skip: 'small (11, 13)', car: 'cars (17, 19)',
   van: 'vans (23 to 31)', truck: 'large (37 to 43)', heavy: 'large (47 to 61)', huge: 'huge (67 and up)',
   industry: 'heavy industry (67 to 97)', war: 'war machines (101 to 139)', titan: 'titans (149 to 199)',
+  colossus: 'colossi (211 and up, with the spires)',
 };
 
 /**
@@ -45,7 +50,19 @@ export const CLASS_SHAPE: Record<Exclude<SizeClass, 'huge'>, { halfLength: numbe
   industry: { halfLength: 6.5, halfWidth: 1.1, height: 4.0 },
   war: { halfLength: 6.0, halfWidth: 1.1, height: 4.5 },
   titan: { halfLength: 8.0, halfWidth: 1.1, height: 7.0 },
+  // The huge band's vehicles and machines (tuning.hugeVehicles): the titans' box (their drawings are as long), the
+  // height only where the drawing starts: each stands taller decade by decade of its number (`colossusTier`).
+  colossus: { halfLength: 8.0, halfWidth: 1.1, height: 7.0 },
 };
+
+/**
+ * How much taller a colossus is drawn for its number (Ed, 2026-12-08: bigger numbers still look bigger): one step
+ * a decade from 1,000 (211 to 999 is step 0, 1,000 to 9,999 step 1, a million step 4, just under a billion step 6),
+ * at most 13 (the ceiling is about 9 x 10^15).
+ */
+export function colossusTier(level: number): number {
+  return Math.max(0, Math.min(13, Math.floor(Math.log10(Math.max(1, level))) - 2));
+}
 
 /** The huge things in order, one per prime from 67, then spires for ever. */
 export const HUGE_LADDER = ['pillar', 'stack', 'stack', 'crane', 'billboard', 'stack', 'rocket'] as const;

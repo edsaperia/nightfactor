@@ -14,7 +14,7 @@
  * lights follow whatever is nearest.
  */
 import * as THREE from 'three';
-import { kindForLevel, OBSTACLE_SCALE, OBSTACLE_SHAPE, stackHeight, type LadderKind, type Obstacle, type ObstacleKind, type Wall } from '../sim/sim';
+import { kindForLevel, OBSTACLE_SCALE, OBSTACLE_SHAPE, stackHeight, trioParts, type LadderKind, type Obstacle, type ObstacleKind, type Wall } from '../sim/sim';
 import { tuning } from '../sim/tuning';
 import { dressFor, dressReady } from './obstacleCatalogue';
 import { perfNote } from '../perf';
@@ -41,7 +41,7 @@ const NAMES: Record<ObstacleKind, string> = {
   crane: 'abandoned crane', mech: 'derelict walker mech', billboard: 'dying holo-billboard', rocket: 'decommissioned rocket',
   spire: 'decaying mega-spire', rider: 'enemy rider',
   wreck: 'wreck', carClass: 'car', vanClass: 'van', truck: 'truck or bus', heavy: 'lorry or tanker', pillar: 'overpass pillar',
-  industry: 'heavy industrial machine', war: 'war machine', titan: 'titan', pole: 'pole (hyperspace)',
+  industry: 'heavy industrial machine', war: 'war machine', titan: 'titan', colossus: 'colossal vehicle', pole: 'pole (hyperspace)',
 };
 
 /** What stands for a prime, in words (for the garage). */
@@ -960,7 +960,7 @@ float lightLevel(float b) {
       // A two-lane column whose partner has gone (smashed, or it hit you) stands alone from now on.
       // A three-lane titan likewise: drawn whole while all three lanes are on the road.
       if (this.variety && (o.pair !== undefined || o.trio)) {
-        const here = o.trio ? this.present.has(o.trio[0]) && this.present.has(o.trio[1]) && this.present.has(o.trio[2]) : this.present.has(o.pair!);
+        const here = o.trio ? trioParts(o).every((id) => this.present.has(id)) : this.present.has(o.pair!);
         if (here !== v.pairHere) {
           v.pairHere = here;
           v.oid = -1;
