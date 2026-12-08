@@ -1051,7 +1051,10 @@ export function dressFor(o: Obstacle, partnerHere: boolean, wall: Wall | undefin
   return { model: catalogueModel(o.level, o.id, 1, o.kind), bare: false, block: false };
 }
 
-/** Which lane of which barricade a part of a smash wall wears. */
+/**
+ * Which lane of which barricade a part of a smash wall wears. A mixed row's police roadblock is a sawhorse per
+ * lane, not booms across two lanes, so each lane reads as its own prime.
+ */
 function wallPart(o: Obstacle, wall: Wall | undefined): { design: Barricade; i: number; part: Gate | 'block' } {
   const design = barricadeFor(o.wall!);
   const left = wall?.left ?? 0;
@@ -1060,7 +1063,7 @@ function wallPart(o: Obstacle, wall: Wall | undefined): { design: Barricade; i: 
   if (wall?.gate) {
     if (o.lane < wall.gate.left || o.lane > wall.gate.right) part = 'block';
     else if (design === 'police' && wall.gate.right > wall.gate.left) part = o.lane === wall.gate.left ? 'left' : 'right';
-  } else if (design === 'police') {
+  } else if (design === 'police' && !wall?.primes) {
     const last = wall ? wall.right - left : Infinity;
     part = i % 2 === 0 ? (i === last ? 'one' : 'left') : 'right';
   }

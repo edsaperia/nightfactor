@@ -13,7 +13,7 @@
  * Also the mix of size bands placed at a held number, both ways.
  */
 import { factorise, isPrime, nextPrime } from '../src/sim/primes';
-import { createState, roadAt, step, STEP, wallSolution, type Intent, type SimEvent, type SimState } from '../src/sim/sim';
+import { createState, roadAt, roadLaneCount, rowSolution, step, STEP, wallSolution, type Intent, type SimEvent, type SimState } from '../src/sim/sim';
 import { tuning, type Tuning } from '../src/sim/tuning';
 
 let TRACE = false;
@@ -43,6 +43,11 @@ interface Result {
   reached: (number | null)[];
   /** minutes until the number first fell below a tenth of where it started (null: never) */
   fell: number | null;
+  /** smash walls placed: one-prime walls, gate walls and mixed rows (tuning.mixedRows), and walls cleared whole */
+  plain: number;
+  gates: number;
+  rows: number;
+  cleared: number;
 }
 
 /** The lanes a formation led from `lead` would take, and whether all of them are on the road just ahead. */
@@ -93,7 +98,8 @@ export function runBot(bot: BotName, seed: number, minutes: number, t: Tuning, s
   const rnd = lcg(seed * 7919 + bot.length);
   const react = bot === 'beginner' ? 0.55 : 0.3;
   const missChance = bot === 'beginner' ? 0.15 : 0;
-  const res: Result = { minutes, hits: 0, smashes: 0, wipeouts: 0, jumps: 0, peak: start, reached: MILESTONES.map(() => null), fell: null };
+  const res: Result = { minutes, hits: 0, smashes: 0, wipeouts: 0, jumps: 0, peak: start, reached: MILESTONES.map(() => null), fell: null, plain: 0, gates: 0, rows: 0, cleared: 0 };
+  const wallsSeen = new Set<number>();
   let blocked = false;
   let wallSeen = -1;
   /** holding the number until this wall is passed */
@@ -144,8 +150,12 @@ export function runBot(bot: BotName, seed: number, minutes: number, t: Tuning, s
         wallSeen = wall.id;
         plan = [];
         const lanes = roadAt(s, wall.d).right - roadAt(s, wall.d).left + 1;
-        const n = bot === 'beginner' && rnd() < 0.5 ? null : wallSolution(s.score, wall.prime, Math.min(lanes, wall.gate ? wall.gate.right - wall.gate.left + 1 : lanes), t.wallMaxSwipes);
-        if (n !== null && n !== s.score) for (let k = 0; k < Math.abs(n - s.score); k++) plan.push({ type: 'shift', delta: n < s.score ? -1 : 1, side: 0 });
+        const sees = !(bot === 'beginner' && rnd() < 0.5);
+        // A mixed row: the quickest formation within the swipes that breaks every lane it meets, facing the way it
+        // needs to (the steering then finds the lanes, since those are the ones with nothing to fear).
+        const sol = sees && wall.primes ? rowSolution(s, wall.primes, wall.left, t.wallMaxSwipes, t, roadLaneCount(s)) : null;
+        const n = !sees ? null : wall.primes ? (sol ? sol.score : null) : wallSolution(s.score, wall.prime, Math.min(lanes, wall.gate ? wall.gate.right - wall.gate.left + 1 : lanes), t.wallMaxSwipes);
+        if (n !== null && n !== s.score) for (let k = 0; k < Math.abs(n - s.score); k++) plan.push({ type: 'shift', delta: n < s.score ? -1 : 1, side: sol ? sol.facing : 0 });
         wallHold = n !== null ? wall.d : 0;
       }
       if (wallHold && s.dist > wallHold + 2) wallHold = 0;
@@ -192,6 +202,14 @@ export function runBot(bot: BotName, seed: number, minutes: number, t: Tuning, s
       else if (e.type === 'smash') res.smashes++;
       else if (e.type === 'crash') res.wipeouts++;
       else if (e.type === 'jump') res.jumps++;
+      else if (e.type === 'wallCleared') res.cleared++;
+    }
+    for (const w of s.walls) {
+      if (wallsSeen.has(w.id)) continue;
+      wallsSeen.add(w.id);
+      if (w.primes) res.rows++;
+      else if (w.gate) res.gates++;
+      else res.plain++;
     }
     if (s.peak > res.peak) res.peak = s.peak;
     if (res.fell === null && s.score < start / 10) res.fell = (i * STEP) / 60;
@@ -311,4 +329,37 @@ export function pieces(score: number, t: Tuning, seconds = 600, seed = 1): { wal
   }
   const per = seconds / 60;
   return { walls: walls.size / per, mixed: mixed / per, twoLane: twoLane / per, threeLane: threeLane / per };
+}
+
+/**
+ * Mixed smash rows (Ed, 2026-12-08, question 483): the bots with mixed rows off (before) and on (after), from 2 and
+ * held high (hyperspace off at the starts, so the city's walls are met). Run with
+ * `node scripts/level-bots.cjs [minutes] [seeds] rows`.
+ */
+export function rowsReport(minutes: number, seeds: number[]): string {
+  const out: string[] = [];
+  const schemes: [string, Tuning][] = [['before', { ...tuning, mixedRows: false }], ['after', tuning]];
+  const med = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor((xs.length - 1) / 2)];
+  out.push(`### Mixed smash rows: ${minutes} min each, seeds ${seeds.join(', ')} (per minute: means over the seeds; time to reach: median of the seeds that did, and how many did)\n`);
+  out.push('| bot | start | rows | walls/min (one-prime · gate · mixed row) | cleared/min | hits/min | smashes/min | wipeouts/min | jumps/min | peak (median) | to 10⁴ | to 10⁶ | to 10⁹ |');
+  out.push('|---|---|---|---|---|---|---|---|---|---|---|---|---|');
+  const starts: [BotName, number][] = [
+    ['beginner', 2], ['prime-seeker', 2], ['jumper', 2],
+    ['jumper', 2 ** 14], ['jumper', 2 ** 20], ['jumper', 2 ** 30],
+    ['beginner', 10000], ['prime-seeker', 10007],
+  ];
+  for (const [bot, start] of starts) {
+    for (const [name, t0] of schemes) {
+      const t = start > 2 ? { ...t0, hyperspace: false } : t0;
+      const rs = seeds.map((sd) => runBot(bot, sd, minutes, t, start));
+      const per = (f: (r: Result) => number) => (rs.reduce((a, r) => a + f(r), 0) / rs.length / minutes).toFixed(2);
+      const reach = MILESTONES.slice(1).map((m, j) => {
+        if (start >= m) return 'start';
+        const ts = rs.map((r) => r.reached[j + 1]).filter((x): x is number => x !== null);
+        return ts.length ? `${fmtMin(med(ts))} (${ts.length}/${rs.length})` : `– (0/${rs.length})`;
+      });
+      out.push(`| ${bot} | ${start.toLocaleString('en-GB')} | ${name} | ${per((r) => r.plain)} · ${per((r) => r.gates)} · ${per((r) => r.rows)} | ${per((r) => r.cleared)} | ${per((r) => r.hits)} | ${per((r) => r.smashes)} | ${per((r) => r.wipeouts)} | ${per((r) => r.jumps)} | ${med(rs.map((r) => r.peak)).toExponential(1)} | ${reach.join(' | ')} |`);
+    }
+  }
+  return out.join('\n');
 }

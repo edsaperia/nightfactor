@@ -11,8 +11,9 @@ import {
 } from '../src/sim/sim';
 import { tuning as gameTuning } from '../src/sim/tuning';
 
-// Smash walls of every lane (mixed walls, two-lane pieces and the size classes off: see test/variety.test.ts for them).
-const tuning = { ...gameTuning, sizeClasses: false, twoLane: false, mixedWalls: false };
+// Smash walls of one prime (mixed walls, mixed rows, two-lane pieces and the size classes off: see test/variety.test.ts
+// and test/mixedRows.test.ts for them).
+const tuning = { ...gameTuning, sizeClasses: false, twoLane: false, mixedWalls: false, mixedRows: false };
 
 const UP: Intent = { type: 'shift', delta: 1, side: 0 };
 const LEFT: Intent = { type: 'lane', dir: -1 };
