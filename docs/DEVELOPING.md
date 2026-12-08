@@ -77,6 +77,16 @@ It builds the checkout (under a second; `--dist DIR` uses a build you made), sta
 
 `?harness` on its own only skips the title card and the loading screen; it is not shown to players.
 
+## The picture check
+
+`node scripts/picture-check.cjs` draws six fixed scenes on the scene harness (the city, a smash wall about to be hit, a river crossing, hyperspace with its poles on a phone and on a desktop, the pause screen) and compares each with its reference picture, fetched from the `frames-store` branch (`frames/picture-check/`; never on `main`). A pixel differs when a channel differs by more than 40 of 255 (`--tol`); a scene fails when more than 0.5% of its pixels differ (`--max`). It takes about a minute here. A failure leaves the new picture and `<name>-diff.png` (the differing pixels in red over the darkened reference) in `frames/picture-check/`, with `report.json`. The same build draws the same pixels every run (checked: 0 pixels differ), and a deliberate regression is caught (the city hidden: 16% of the city's pixels differ, 4.6% of the pause screen's).
+
+When a change to the look is meant, the check fails on the scenes it touches: look at the differences, then `node scripts/picture-check.cjs --update` draws new references and pushes them to `frames-store` (with `scripts/push-frames.sh`), and say so in the PR. `--only city,wall` runs some of the checks; `--refs DIR` compares with a folder of references instead (`--update --no-push` makes one in `frames/picture-check/ref`). GitHub's raw URLs are cached for up to five minutes, so straight after an `--update` the check still fetches the old references: compare with `--refs frames/picture-check/ref` or wait. The references record the Chromium that drew them; a different Chromium may draw a few pixels differently.
+
+It is not in CI. Tried on a GitHub runner (PR #190), whose Playwright Chromium was 153 against 158 here, every scene differed from the references by 0.01% to 2.7% of its pixels, scattered over the whole picture; three of the six failed. A tolerance loose enough to pass there would come close to missing a real regression (the city hidden changes 4.6% of the pause screen). Run it locally, on the machine and Chromium that drew the references; running it in CI would need references drawn by the runner itself.
+
+The speed check, `node scripts/speed-check.cjs`, is described in [PERFORMANCE](PERFORMANCE.md).
+
 ## Running only the tests a change touches
 
 While iterating, run only the tests related to the change; run the whole suite once before the FINAL (`npm test`, with `npm run typecheck` and `npm run build`).
