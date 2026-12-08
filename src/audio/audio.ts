@@ -191,13 +191,13 @@ export class GameAudio {
       }
       else if (e.type === 'wallCleared') sfx.wallDown(e.rest.length);
       else if (e.type === 'crash') {
-        // (into a pole in hyperspace, a laser's zap, not an explosion: Ed, 2026-12-08)
-        if (e.obstacle?.kind === 'pole') sfx.zap(1.5);
+        // (into a pole in hyperspace, the riders of light obliterated, not an explosion: Ed, 2026-12-08)
+        if (e.obstacle?.kind === 'pole') sfx.obliterate(1.5);
         else sfx.wipeout();
         this.revving = false;
         this.music?.setMuffled(true);
       } else if (e.type === 'respawn') sfx.jump(); else if (e.type === 'hit') {
-        if (e.obstacle.kind === 'pole') sfx.zap(e.lostBike ? 1 : 0.7);
+        if (e.obstacle.kind === 'pole') sfx.obliterate(e.lostBike ? 1 : 0.7);
         else sfx.hit(e.lostBike);
       }
       else if (e.type === 'transform') sfx.transform(e.to > e.from, state.score);

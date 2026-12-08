@@ -218,6 +218,9 @@ const SCENES = [
     name: 'wipeout', group: '5 · A wipeout: back to the city', query: 'hyperspace=near', crash: true,
     shots: [
       ['riding into a pole', (i) => i.crashIn !== null && i.crashIn < 0.25],
+      // (Ed, 2026-12-08: the riders of light obliterated in a glittering flash of pure energy, no wreck)
+      ['the hit: the riders of light obliterated', (i) => i.sinceCrash !== null && i.sinceCrash > 0.03],
+      ['their glitter streaming on', (i) => i.sinceCrash !== null && i.sinceCrash > 0.15],
       ['the wipeout shot: the void gives way', (i) => i.sinceCrash !== null && i.sinceCrash > 0.5],
       ['the city back round the wreck', (i) => i.sinceCrash !== null && i.sinceCrash > 1.5],
       ['the new 2 rides in the city', (i) => i.landed],
