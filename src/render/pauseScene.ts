@@ -35,7 +35,7 @@ import { bikeEnvironment, type Bike } from './bike';
 import { aside, live, quietly } from './colors';
 import { bikeForPrime, recolourBike } from './view';
 import { eraOf, type Era } from './bikeLadder';
-import { figureTilt } from './lightFigure';
+import { figureGlitter, figureTilt } from './lightFigure';
 import { poseFormation, type PosedRider } from './posePlan';
 import { frameFormation } from './poseFrame';
 import { detailBike, detailPhase, type DetailStats } from './closeDetail';
@@ -272,6 +272,7 @@ export class PauseScene {
       } else if (!e.job && !e.stats && e.era === 'figure') {
         // A figure of light is already as it is drawn close up: nothing to sculpt or refine.
         e.bike.setTilt?.(figureTilt(this.peak || 1e9));
+        e.bike.setGlitter?.(figureGlitter(this.peak || 1e9));
         e.stats = { trisBefore: 0, trisAfter: 0, refined: 0, added: 0, energy: true, bodyTris: 0, bodyVerts: 0 };
       } else if (!e.job && !e.stats) {
         // A head for each rider, in full close-up detail (every part in its own colours, the face gear).

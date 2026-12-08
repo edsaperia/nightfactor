@@ -8,17 +8,17 @@
  * held back along the sides and a little out, legs a little apart in a V, the whole body leaning forward
  * from the feet. How far it leans follows the number (`figureTilt`): upright at 100 million, where the
  * bikes come back to the city, already leaning at a billion, where hyperspace begins, and flat, headfirst,
- * at the ceiling.
+ * at ten trillion. Faster still it turns into a stream of glittering light (`figureGlitter`), all glitter
+ * from a quadrillion to the ceiling.
  *
  * The body is human, not a stick figure (Ed: "curved shoulders, thighs, etc - like humans rather than stick
  * men"; "make them filled and glowing, the number is dark"): filled with light in the prime's colour, shaded in
  * its vertices (brighter facing the camera, a rim of light at the edges) so its curves read without lights.
  *
- * The number, in dark digits, stays readable at every lean: it is on a glowing plate flush with the back while
- * the figure stands, and as the figure leans the plate is held upright facing back (turning against the lean),
- * so from the riding camera behind and above it always reads face-on, standing up off the back when flat.
+ * The number is printed straight on the back in dark digits (Ed: "can we put the dark numbers straight on their
+ * backs?"), following its curve and leaning with it.
  *
- * Cheap: the body is one mesh, the plate one, the digits one: three draw calls and a few thousand triangles a
+ * Cheap: the body is one mesh, the digits one, the glitter one: three draw calls and under 5,000 triangles a
  * figure (a light bike is about 12,000), in plain unlit materials (warmed at load with the bikes).
  */
 import * as THREE from 'three';
@@ -29,11 +29,24 @@ import type { Bike, BikeSpec, RiderPose } from './bike';
 
 /** the lean for a number (radians): 0 at 100 million and below, about 28° at a billion, 90° at the ceiling */
 export function figureTilt(n: number): number {
-  const lo = 8;
-  const hi = Math.log10(9_007_199_254_740_991);
-  const t = Math.max(0, Math.min(1, (Math.log10(Math.max(1, n)) - lo) / (hi - lo)));
-  // Easing out: leaning from the start, about 28° at a billion, settling gently into flat at the top.
-  return (Math.PI / 2) * (1 - Math.pow(1 - t, 2.8));
+  const t = Math.max(0, Math.min(1, (Math.log10(Math.max(1, n)) - 8) / (FLAT_AT - 8)));
+  // Easing out: leaning from the start, about 27° at a billion, settling gently into flat at ten trillion.
+  return (Math.PI / 2) * (1 - Math.pow(1 - t, 1.6));
+}
+
+/** the power of ten at which a figure is flat, headfirst (ten trillion), and where it is all glitter (a quadrillion) */
+const FLAT_AT = 13;
+const GLITTER_AT = 15;
+
+/**
+ * How far a figure has turned into a stream of glittering light (Ed, 2026-12-08: "after the figure goes
+ * entirely flat and we go even faster, to the top speeds in the game, they just become streams of
+ * glittering light"): 0 up to ten trillion, where it is flat, rising smoothly to 1 at a quadrillion and on to
+ * the ceiling.
+ */
+export function figureGlitter(n: number): number {
+  const t = Math.max(0, Math.min(1, (Math.log10(Math.max(1, n)) - FLAT_AT) / (GLITTER_AT - FLAT_AT)));
+  return t * t * (3 - 2 * t);
 }
 
 /** how big a figure is drawn, from its bike's size (bigger primes still read bigger, but less so than their bikes) */
@@ -182,29 +195,81 @@ export function buildLightFigure(spec: BikeSpec): Bike {
   const figure = new THREE.Group();
   figure.add(new THREE.Mesh(track(merged), glow));
 
-  // The number, in dark digits on the glowing back (Ed: "the number is dark"). It is on a glowing plate the
-  // shape of the back, flush with it while the figure stands; as the figure leans the plate is held upright
-  // facing back (see the top of the file), standing up off the back like a fin, so it reads at every lean.
+  // The number, in dark digits straight on the back, curving round it (Ed: "the number is dark"; "put the
+  // dark numbers straight on their backs").
   const jacketRemap = { value: IDENTITY };
   const backMat = track(new THREE.MeshBasicMaterial({
     transparent: true, side: THREE.DoubleSide, depthWrite: false, color: new THREE.Color(0.02, 0.02, 0.035),
   }));
   addRemap(backMat, jacketRemap);
-  const plate = new THREE.Group();
-  plate.position.set(0, 1.21, 0.112);
-  const slab = new THREE.BoxGeometry(0.3, 0.4, 0.02);
-  slab.deleteAttribute('uv');
-  const slabColor = new Float32Array(slab.getAttribute('position').count * 3).fill(0.7);
-  slab.setAttribute('color', new THREE.BufferAttribute(slabColor, 3));
-  const panel = new THREE.Mesh(track(slab.toNonIndexed()), glow);
-  slab.dispose();
-  const back = new THREE.Mesh(track(new THREE.PlaneGeometry(0.28, 0.36)), backMat);
-  back.position.z = 0.012;
+  const backGeo = new THREE.PlaneGeometry(0.27, 0.34, 8, 1);
+  {
+    // Bent round the back (its section is a rounded box: flat across the middle, curving away at the sides).
+    const pos = backGeo.getAttribute('position');
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      pos.setZ(i, -0.9 * x * x - 2.2 * x * x * x * x);
+    }
+    backGeo.computeVertexNormals();
+  }
+  const back = new THREE.Mesh(track(backGeo), backMat);
+  back.position.set(0, 1.23, 0.113);
   back.visible = false;
   back.renderOrder = 2;
   back.userData.detail = 'number';
-  plate.add(panel, back);
-  figure.add(plate);
+  figure.add(back);
+
+  // The glitter: sparks of light streaming back from where the figure was, in its colour, twinkling.
+  const SPARKS = 100;
+  const spark = new THREE.OctahedronGeometry(1, 0);
+  const sparkVerts = spark.toNonIndexed();
+  spark.dispose();
+  const per = sparkVerts.getAttribute('position').count;
+  const unit = sparkVerts.getAttribute('position').array as Float32Array;
+  const gPos = new Float32Array(SPARKS * per * 3);
+  const gCol = new Float32Array(SPARKS * per * 3).fill(2.2);
+  const glitterGeo = new THREE.BufferGeometry();
+  glitterGeo.setAttribute('position', new THREE.BufferAttribute(gPos, 3).setUsage(THREE.DynamicDrawUsage));
+  glitterGeo.setAttribute('color', new THREE.BufferAttribute(gCol, 3));
+  sparkVerts.dispose();
+  const glitter = new THREE.Mesh(track(glitterGeo), glow);
+  glitter.frustumCulled = false;
+  glitter.visible = false;
+  // each spark's own: across, up, where along the stream, how fast, how big, its twinkle
+  const sp = Array.from({ length: SPARKS }, (_, i) => {
+    const r = (k: number) => {
+      const x = Math.sin((i + 1) * 12.9898 * k + spec.seed * 0.0001) * 43758.5453;
+      return x - Math.floor(x);
+    };
+    const a = r(1) * Math.PI * 2;
+    const rad = Math.sqrt(r(2));
+    return { cx: Math.cos(a) * rad, cy: Math.sin(a) * rad, along: r(3), speed: 0.6 + 0.8 * r(4), size: 0.03 + 0.05 * r(5), ph: r(6) * 6.28 };
+  });
+  let glitterAmount = 0;
+  let clock = 0;
+  const stepGlitter = () => {
+    // The stream runs back along the road from just ahead of where the head was, widest at the front,
+    // longer as the glitter takes over.
+    const L = 1.6 + 6 * glitterAmount;
+    for (let i = 0; i < SPARKS; i++) {
+      const q = sp[i];
+      const u = (q.along + clock * q.speed * 0.9) % 1;
+      const spread = 0.34 * (1 - 0.6 * u) * (0.6 + 0.4 * glitterAmount);
+      const cx = q.cx * spread;
+      const cy = 0.5 + q.cy * spread;
+      const cz = -1.75 + u * L;
+      // Twinkling: each spark swelling and dying away to its own rhythm, smaller towards the tail.
+      const tw = Math.max(0, Math.sin(clock * 11 + q.ph));
+      const k = q.size * (0.25 + 0.75 * tw * tw) * (1 - 0.6 * u) * Math.min(1, glitterAmount * 3);
+      const o = i * per * 3;
+      for (let j = 0; j < per; j++) {
+        gPos[o + j * 3] = cx + unit[j * 3] * k;
+        gPos[o + j * 3 + 1] = cy + unit[j * 3 + 1] * k;
+        gPos[o + j * 3 + 2] = cz + unit[j * 3 + 2] * k * 2.5;
+      }
+    }
+    glitterGeo.getAttribute('position').needsUpdate = true;
+  };
 
   const faceAnchor = new THREE.Object3D();
   faceAnchor.position.set(0, headY, 0);
@@ -212,7 +277,7 @@ export function buildLightFigure(spec: BikeSpec): Bike {
   figure.add(faceAnchor);
 
   const group = new THREE.Group();
-  group.add(figure);
+  group.add(figure, glitter);
   group.scale.setScalar(spec.scale);
   // (spun by the view like wheels; nothing turns)
   const wheels: [THREE.Object3D, THREE.Object3D] = [new THREE.Object3D(), new THREE.Object3D()];
@@ -223,13 +288,13 @@ export function buildLightFigure(spec: BikeSpec): Bike {
     // Leaning forward from the feet, the feet lifting off the strip as it goes flat, gliding.
     figure.rotation.x = -tilt;
     figure.position.y = 0.45 * Math.sin(tilt);
-    // The number stays upright, facing back, at every lean: it stands up off the back as the figure goes flat.
-    plate.rotation.x = tilt;
-    plate.position.z = 0.112 + 0.13 * Math.sin(tilt);
     const e = 1 - Math.pow(1 - assembled, 3);
-    figure.visible = assembled > 0.01;
+    // Past flat, the body thins away into the glitter streaming back from it.
+    const body = 1 - glitterAmount;
+    figure.visible = assembled > 0.01 && body > 0.02;
     // Gathering out of light from the feet up.
-    figure.scale.set(0.4 + 0.6 * e, Math.max(0.001, e), 0.4 + 0.6 * e);
+    figure.scale.set((0.4 + 0.6 * e) * body, Math.max(0.001, e) * (0.6 + 0.4 * body), (0.4 + 0.6 * e) * body);
+    glitter.visible = assembled > 0.01 && glitterAmount > 0.01;
   };
   place();
 
@@ -266,6 +331,17 @@ export function buildLightFigure(spec: BikeSpec): Bike {
       if (radians === tilt) return;
       tilt = radians;
       place();
+    },
+    setGlitter(amount: number) {
+      if (amount === glitterAmount) return;
+      glitterAmount = amount;
+      place();
+      if (glitter.visible) stepGlitter();
+    },
+    tick(dt: number) {
+      if (!glitter.visible) return;
+      clock += dt;
+      stepGlitter();
     },
     setAssembly(amount: number) {
       if (amount === assembled) return;

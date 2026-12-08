@@ -14,7 +14,7 @@ import { generateBike, type Bike } from './render/bike';
 import { bikeForPrime } from './render/view';
 import { ERAS, eraForTier, type Era } from './render/bikeLadder';
 import { livePrime, primeTier } from './render/colors';
-import { figureTilt } from './render/lightFigure';
+import { figureGlitter, figureTilt } from './render/lightFigure';
 
 /** The columns: a prime of each size family, then titans growing on past 997. */
 export const ERA_PRIMES = [2, 7, 17, 29, 97, 997, 999_983, 1_000_000_000_039];
@@ -41,6 +41,7 @@ export function erasSheet(renderer: THREE.WebGLRenderer, scene: THREE.Scene, par
     bike.setHead(prime * 7919 + row);
     // Hyperspace's figures leaning as at a billion, or at the number given (&n=).
     bike.setTilt?.(figureTilt(Number(params.get('n')) || 1e9));
+    bike.setGlitter?.(figureGlitter(Number(params.get('n')) || 1e9));
     bike.group.position.set(col * 200, 0, row * 200);
     scene.add(bike.group);
     bikes.push({ bike, row, col });

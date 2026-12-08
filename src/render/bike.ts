@@ -148,6 +148,9 @@ export interface Bike {
   streamAway?(amount: number): void;
   /** a figure of light only (lightFigure.ts): lean forward from the feet by this angle (radians) */
   setTilt?(radians: number): void;
+  /** a figure of light only: how far it has turned into a stream of glittering light (0 to 1), and its clock (seconds) */
+  setGlitter?(amount: number): void;
+  tick?(dt: number): void;
   /**
    * Put a number on the back of the rider's jacket ("7", or "3²" for a power), glowing in a colour.
    */

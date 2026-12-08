@@ -44,7 +44,7 @@ import { bridgeLift, drawbridgeAt, humpY } from './drawbridge';
 import { SkyDome } from './sky';
 import { HEADLIGHT_WHITE, Headlights } from './headlights';
 import { eraAhead, eraOf, ERAS, isEnergy, nextEra, type Era } from './bikeLadder';
-import { figureTilt } from './lightFigure';
+import { figureGlitter, figureTilt } from './lightFigure';
 import { joinDrift } from './world';
 import { MAX_TIMES, TimesSigns, timesPlaces, type TimesPlace, type TimesRider } from './times';
 import { CameraDirector, cinematic } from './director';
@@ -587,6 +587,8 @@ export class View {
   numberEra: Era = 'today';
   /** how far the figures of light lean forward now (radians, eased towards figureTilt of the number) */
   private tilt = 0;
+  /** how far the figures have turned into streams of glittering light (eased towards figureGlitter) */
+  private glitter = 0;
   /** the era the number is about to bring (its bikes are built ahead, into the pool), and the time spent on that this frame (ms) */
   private eraNext: Era | null = null;
   private prebuildSpent = 0;
@@ -1710,6 +1712,8 @@ export class View {
     this.era = inHyperspace(state, state.dist) ? 'figure' : this.numberEra;
     // How far the figures lean: by the number, eased (no jumps).
     this.tilt += (figureTilt(state.score) - this.tilt) * Math.min(1, dt / TILT_EASE);
+    // and how far past flat they have turned into streams of glittering light
+    this.glitter += (figureGlitter(state.score) - this.glitter) * Math.min(1, dt / TILT_EASE);
   }
 
   /**
@@ -2116,6 +2120,8 @@ export class View {
         }
       }
       r.bike.setTilt?.(this.tilt);
+      r.bike.setGlitter?.(this.glitter);
+      r.bike.tick?.(dt);
       r.bike.group.scale.setScalar(r.bike.spec.scale * grow);
       r.bike.group.scale.y *= hopSquash;
       // The rider shifts about, easing from one way of sitting to the next.
