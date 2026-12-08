@@ -52,6 +52,42 @@ The whisper (`src/audio/whisper.ts`, Ed 2026-12-08, questions 510 and 511) reads
 - **The whisper lab** (`whisper.html`, not linked from the game; `src/whisperLab.ts`): the game's own whisper with a slider for every knob in `VoiceSettings` (level, pitch, the phone line's band and nasal bump, saturation and bits, hiss, crackles, dropouts, presence, distance and the room), the game's music under it (level, speed, hyperspace), lines played one at a time or in a pair, and **Copy settings**, JSON with the knobs moved from the game's listed first. A double-click on a knob puts it back. `npm run build:whisperlab` makes it one file (`dist-whisperlab/whisper.html`, about 1.2 MB) with the first 20 lines built in (`src/whisperLabLines.ts`; a downloaded page can't fetch them from the site). Pasted settings go into `DEFAULT_VOICE` in `src/audio/whisper.ts`.
 - The debug panel's Look folder has *whisper distance* and *whisper pitch (cents)* beside the level and phone line; `?whisperdistance=` and `?whisperpitch=` set them for one load.
 
+## Checking a visual change: the scene harness
+
+Check a change to the look with `scripts/scene.cjs`: jump to the scene, step it, shoot it. Keep the checking short: a few scenes, a few shots, a few minutes.
+
+```
+node scripts/scene.cjs --scene hyperspace --steps 600 --shots 120,300,600 --size phone
+node scripts/scene.cjs --scene city,wall,river,hyperspace,pause --size phone,desktop
+node scripts/scene.cjs --scene wall --query wall=near5 --shots 150,200 --inputs 100:up,120:left
+node scripts/scene.cjs --scene tutorial --card smash --shots 0,10,40 --inputs 5:back,30:next
+```
+
+It builds the checkout (under a second; `--dist DIR` uses a build you made), starts Chromium once and reuses one page per size across scenes. The game is loaded with `?harness` (no loading screen, no title card) under the bench's deterministic harness: a fixed 60 Hz clock with the timers and `element.animate()` on it, and `Math.random` seeded. Between shots the game steps with its drawing turned off (`view.drawFrames`, `src/render/view.ts`): the rules, the camera, the peel, the city and everything else still update every step, so the frame drawn for a shot is the same as if every frame had been drawn (checked pixel for pixel), but SwiftShader's few frames a second are spent only on the shots. Nothing waits in real time.
+
+- **Scenes** (`SCENES` in the script): `city` (the bench's address, 800 m down the road at 30), `wall` (a smash wall of 2s 150 m ahead, reached at about step 205), `river` (a crossing 250 m on), `hyperspace` (450 m ahead: the city sinks from about step 300, wholly in it by step 550, poles and rings at 30), `pause` (the city, paused: the pause screen and its posed riders), `tutorial`, and `custom` (only what `--query` says). `--query` adds any URL switch (`wall=near5`, `sky=storm`, `drop=near`...); `--seed`, `--palette`, `--quality` and `--score` are shortcuts. Every scene pins the palette (`ink`) and quality 3, so a scene looks the same from run to run.
+- **Steps and shots**: `--shots 0,60,120` shoots at those steps (60 a second) after the scene is loaded; `--steps N` runs on to N. Only the step before each shot is drawn (`--draw all` draws them all, for the rare look at something that depends on every frame being drawn; it should not, and is about five times slower).
+- **Inputs**: `--inputs 30:up,90:left,200:pause` at those steps: `up`, `down`, `left`, `right`, `upleft`, `upright`, `downleft`, `downright` (the swipes and arrow keys), `pause`, `resume`, and `next` / `back` (the tutorial card's > and <).
+- **The tutorial**: `--card smash` plays the tutorial (a pupil steering with the same inputs, undrawn) until that card is up; `--card smash:ticked` until its task is done. Every card is reached in a few seconds.
+- **Sizes**: `phone` (390x844, touch), `desktop` (1280x720), `landscape` (844x390, touch) or `WxH`, several comma separated. Scale 1 by default (quick); `--final` draws the phone and landscape at scale 2 as players see them, for the pictures that go in the PR; `--scale` sets it outright.
+- **What it writes**: `<scene>-<size>-<step>.png` (or `--format jpeg`) in `frames/scene/` (`--out`), and `scenes.json`: the state at every shot (number, peak, distance, factors, tutorial card and whether it is ticked, paused, how far into hyperspace) and how long each scene took. Page errors are printed.
+- **What it costs** (this container, 4 cores): a scene loads in about 5 s and each phone shot at scale 1 takes about a second; `city,wall,river,hyperspace,pause` on a phone is under a minute. The full shader warm-up players get at load is skipped (`?nowarm`; each shader compiles at its first draw instead): the pictures are the same, but sparks and other random things fall differently; `--warm` puts it back (about 15 s more a scene).
+- **In a script** of your own: `const { start } = require('./scene.cjs'); const h = await start(); const s = await h.open('phone'); await s.load({ scene: 'wall', query: 'wall=near3' }); await s.step(200, { inputs: { 100: ['up'] } }); await s.shoot('wall.png'); await h.close();`. In the page, `window.nfScene` has `step(n, { draw, inputs })`, `act(name)`, `info()`, `draw()` (draw the frame now without moving time on) and `pupil(card)`. `scripts/tutorial-frames.cjs` is built on it.
+
+`?harness` on its own only skips the title card and the loading screen; it is not shown to players.
+
+## Running only the tests a change touches
+
+While iterating, run only the tests related to the change; run the whole suite once before the FINAL (`npm test`, with `npm run typecheck` and `npm run build`).
+
+```
+npx vitest run test/peel.test.ts test/laneMass.test.ts   # those files
+npx vitest run peel                                      # every test file whose path contains "peel"
+npx vitest run -t "settles on its lane"                  # tests whose name matches
+npx vitest related src/render/peel.ts --run              # the test files that import this source file, directly or not
+npx vitest                                               # watch mode: reruns the tests a saved file affects
+```
+
 ## Screenshots
 
 The frame scripts in `scripts/` write their pictures into local folders (`frames/<topic>/`, or a `<topic>-out/` folder). `frames/` is git-ignored: screenshots never go on `main`. To show them in a PR:
