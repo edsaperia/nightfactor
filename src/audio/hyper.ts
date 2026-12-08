@@ -25,6 +25,7 @@
  * Every note is laid on a bar plan (src/audio/tempo.ts), like the other gears.
  */
 import type { Kit } from './dnb';
+import { newSoundOf } from './newSound';
 import { type Chord, hz, type Mode, MODE_SECTIONS, modeExtensions, modeScale, SCALE } from './harmony';
 import { type BarPlan, type HyperStyle, type MusicMix, stepTime } from './tempo';
 
@@ -575,6 +576,19 @@ export class HyperGear {
       : [0, 12, f, 12, 0, 12, seventh, 12, 0, 12, f, t3 + 12, 0, 12, f, 12];
     const t0 = p.beats[0];
     const t1 = p.end;
+    const ns = newSoundOf(ctx);
+    if (ns?.synth) {
+      const send = ctx.createGain();
+      send.gain.value = 0.25;
+      send.connect(this.k.delay);
+      const inst = ns.inst('seqBass', [this.k.pumped, send]);
+      const bright = ((260 + 900 * (0.5 - 0.5 * Math.cos((bar / 16) * Math.PI * 2))) / 700) * this.k.bright();
+      for (let s = 0; s < 16; s++) {
+        const t = stepTime(p, s);
+        inst.note(chord.root + 12 + seq[s], t, (stepTime(p, s + 1) - t) * 0.9, l / 0.16, { bright });
+      }
+      return;
+    }
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
     lp.Q.value = 7;
@@ -622,6 +636,16 @@ export class HyperGear {
     const v = voicing(chord, false, this.mode);
     const up = [0, ...v, 12 + v[0], 12 + v[1]];
     const order = bar % 2 === 0 ? up : [...up].reverse();
+    const ns = newSoundOf(ctx);
+    if (ns?.synth) {
+      const inst = ns.inst('arp', [this.k.pumped, this.k.delay]);
+      let j = 0;
+      for (let s = 0; s < 16; s += every) {
+        const t = stepTime(p, s);
+        inst.note(chord.root + 48 + order[j++ % order.length], t, (stepTime(p, s + every) - t) * 0.8, l / 0.035);
+      }
+      return;
+    }
     const osc = ctx.createOscillator();
     osc.type = 'triangle';
     const sq = ctx.createOscillator();

@@ -8,6 +8,7 @@
 import '@fontsource/zen-dots/400.css';
 import { HYPER_STYLE_NOTES } from './audio/hyper';
 import { Music } from './audio/music';
+import { enableNewSound, type SoundSwitches } from './audio/newSound';
 import {
   defaultMusicSettings,
   DNB_STYLE_NAMES,
@@ -559,10 +560,13 @@ export interface RenderOptions {
   /** ease the speed like the throttle (default true) */
   ease?: boolean;
   rate?: number;
+  /** the new sound (src/audio/newSound.ts): basses and leads on the monosynth, the drums on kit A */
+  newSound?: SoundSwitches;
 }
 export async function render(o: RenderOptions): Promise<{ rate: number; left: Float32Array; right: Float32Array; bpm: [number, number, string][] }> {
   const rate = o.rate ?? 44100;
   const off = new OfflineAudioContext(2, Math.floor(rate * o.seconds), rate);
+  if (o.newSound) await enableNewSound(off, o.newSound);
   const m = new Music(off, off.destination);
   m.settings = o.settings ?? settings;
   m.dnbEnabled = true;

@@ -15,6 +15,7 @@
  */
 
 import { DnbGear } from './dnb';
+import { newSoundOf, SLOT } from './newSound';
 import { HyperGear } from './hyper';
 import { A, Am, B, type Chord, hz, type Section, SCALE } from './harmony';
 import {
@@ -655,6 +656,12 @@ export class Music {
   }
 
   private kick(t: number): void {
+    const ns = newSoundOf(this.ctx);
+    if (ns?.kit) {
+      ns.drum(SLOT.kick2, t, this.mix.drums, this.synthBus);
+      this.duck(t);
+      return;
+    }
     const ctx = this.ctx;
     const osc = this.osc();
     const gain = ctx.createGain();
@@ -671,6 +678,12 @@ export class Music {
   }
 
   private snare(t: number): void {
+    const ns = newSoundOf(this.ctx);
+    if (ns?.kit) {
+      ns.drum(SLOT.snare2, t, this.mix.drums, this.synthBus)?.connect(this.reverb);
+      ns.drum(SLOT.clap, t, 0.6 * this.mix.drums, this.synthBus);
+      return;
+    }
     const ctx = this.ctx;
     // Body.
     const osc = this.osc();
@@ -690,13 +703,23 @@ export class Music {
   }
 
   private hat(t: number, level: number, open = false): void {
+    const ns = newSoundOf(this.ctx);
+    if (ns?.kit) {
+      ns.drum(open ? SLOT.hatOpen : SLOT.hat, t, level * 2 * this.mix.drums, this.synthBus);
+      return;
+    }
     this.noiseHit(t, open ? 0.22 : 0.035, 8200, 'highpass', level * 0.3 * this.mix.drums, this.synthBus);
   }
 
   private fill(): void {
     const toms = [196, 196, 165, 165, 131, 131, 110, 98];
+    const ns = newSoundOf(this.ctx);
     toms.forEach((f, i) => {
       const t = this.at(8 + i);
+      if (ns?.kit) {
+        ns.drum([SLOT.tom3, SLOT.tom3, SLOT.tom2, SLOT.tom2, SLOT.tom1, SLOT.tom1, SLOT.tom1, SLOT.tom1][i], t, 0.9 * this.mix.drums, this.synthBus)?.connect(this.reverb);
+        return;
+      }
       const osc = this.osc();
       const gain = this.ctx.createGain();
       osc.frequency.setValueAtTime(f * 1.6, t);
@@ -741,11 +764,23 @@ export class Music {
    */
   private bass(chord: Chord, turnaround: boolean, notes = BASS_RHYTHM, drive: AudioNode = this.drive, subOut: AudioNode = this.pumped): void {
     const ctx = this.ctx;
+    const ns = newSoundOf(ctx);
     notes.forEach(([step, len, off], i) => {
       const nt = this.at(step);
       const dur = (this.at(step + len) - nt) * 0.94;
       const f = hz(chord.root + off);
       const long = len > 3;
+      if (ns?.synth) {
+        // The new sound: the growl on the monosynth (src/audio/newSound.ts), the clean sub below as before.
+        const tone = this.settings.bassTone;
+        const slide = turnaround && i === notes.length - 1;
+        ns.inst('growl', [subOut]).note(chord.root + off, nt, dur, this.mix.bass, {
+          bright: ((500 + 700 * this.energy) / 850) * tone.bright * (long ? 1 : 1.3),
+          slide: slide ? -5 : 0,
+        });
+        this.subNote(f, nt, dur, subOut);
+        return;
+      }
       const filter = ctx.createBiquadFilter();
       filter.type = 'lowpass';
       const tone = this.settings.bassTone;
@@ -792,6 +827,22 @@ export class Music {
       sub.start(nt);
       sub.stop(nt + dur + 0.02);
     });
+  }
+
+  /** The bass's clean sub, alone (the new sound's growl plays above it). */
+  private subNote(f: number, nt: number, dur: number, subOut: AudioNode): void {
+    const level = 0.24 * this.mix.bass * this.settings.bassTone.sub;
+    const sub = this.osc();
+    const subGain = this.ctx.createGain();
+    sub.frequency.value = f;
+    subGain.gain.setValueAtTime(0.0001, nt);
+    subGain.gain.linearRampToValueAtTime(level, nt + 0.015);
+    subGain.gain.setValueAtTime(level, nt + dur - 0.03);
+    subGain.gain.linearRampToValueAtTime(0.0001, nt + dur);
+    sub.connect(subGain);
+    subGain.connect(subOut);
+    sub.start(nt);
+    sub.stop(nt + dur + 0.02);
   }
 
   /** A quiet, even pulse on the chord's root and fifth: movement without bounce. */
@@ -912,6 +963,11 @@ export class Music {
     const ctx = this.ctx;
     const length = seconds;
     const level = Math.max(0.002, (accent ? 0.15 : 0.11) * loudness * this.mix.lead);
+    const ns = newSoundOf(ctx);
+    if (ns?.synth) {
+      ns.inst('lead', [out, out === this.dnbPumped ? this.dnbDelay : this.delay, this.reverb]).note(midi, t, length, level / 0.13);
+      return;
+    }
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
     filter.Q.value = 5;

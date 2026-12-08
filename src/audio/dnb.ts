@@ -12,6 +12,7 @@
  * Every note is laid on a bar plan (src/audio/tempo.ts), so the tempo can change from beat to beat.
  */
 import { type Chord, hz, seventh, SCALE } from './harmony';
+import { newSoundOf, SLOT } from './newSound';
 import { type BarPlan, type DnbStyle, type MusicMix, stepTime } from './tempo';
 
 export interface Kit {
@@ -250,6 +251,12 @@ export class DnbGear {
 
   private kick(t: number, duckEnd: number): void {
     const ctx = this.k.ctx;
+    const ns = newSoundOf(ctx);
+    if (ns?.kit) {
+      ns.drum(SLOT.kick, t, this.m.drums, this.k.drums);
+      this.duckFrom(t, duckEnd);
+      return;
+    }
     const osc = ctx.createOscillator();
     this.k.made(1);
     const gain = ctx.createGain();
@@ -297,12 +304,16 @@ export class DnbGear {
     hits.forEach((s, i) => this.bigKick(at(s), hits[i + 1] !== undefined ? at(Math.min(hits[i + 1], s + 3)) : at(s + 3), s % 1 ? 0.6 : 1));
     // The backbone on two and four, ghosts around it.
     for (const s of [4, 12]) this.snare(at(s), 1);
+    const ns = newSoundOf(this.k.ctx);
+    const kit = ns?.kit ? ns : null;
     for (const [s, salt] of [[1, 1], [7, 2], [9, 3], [11, 4], [15, 5]] as const) {
-      if (h(salt) < 0.45) this.noiseHit(at(s), 0.06, 2200, 'bandpass', (0.1 + 0.08 * h(salt + 10)) * d, this.k.drums, 0.9);
+      if (h(salt) < 0.45 && kit) kit.drum(SLOT.snare2, at(s), (0.18 + 0.14 * h(salt + 10)) * d, this.k.drums, 1.06);
+      else if (h(salt) < 0.45) this.noiseHit(at(s), 0.06, 2200, 'bandpass', (0.1 + 0.08 * h(salt + 10)) * d, this.k.drums, 0.9);
     }
     // A ratchet into the next bar now and then: a snare roll in thirty-seconds, rising.
     if (bar % 4 === 3 && h(20) < 0.7) {
-      for (let i = 0; i < 6; i++) this.noiseHit(at(13 + i * 0.5), 0.05, 1900 + i * 150, 'bandpass', (0.12 + i * 0.05) * d, this.k.drums, 0.8);
+      for (let i = 0; i < 6; i++) if (kit) kit.drum(SLOT.snare, at(13 + i * 0.5), (0.2 + i * 0.08) * d, this.k.drums, 1 + i * 0.03);
+      else this.noiseHit(at(13 + i * 0.5), 0.05, 1900 + i * 150, 'bandpass', (0.12 + i * 0.05) * d, this.k.drums, 0.8);
     }
     // Swung, unevenly accented sixteenth hats.
     const swing = 0.18;
@@ -312,7 +323,8 @@ export class DnbGear {
       const t = at(s + (s % 2 ? swing : 0));
       const accent = s % 4 === 2 ? 1 : s % 2 ? 0.35 + 0.3 * h(50 + s) : 0.5;
       const open = (s === 6 || s === 14) && h(70 + s) < 0.35;
-      this.noiseHit(t, open ? 0.13 : 0.026, 9000, 'highpass', accent * 0.12 * hatLevel, this.k.drums);
+      if (kit) kit.drum(open ? SLOT.hatOpen : s % 4 === 2 ? SLOT.hatMid : SLOT.hat, t, accent * hatLevel, this.k.drums);
+      else this.noiseHit(t, open ? 0.13 : 0.026, 9000, 'highpass', accent * 0.12 * hatLevel, this.k.drums);
     }
   }
 
@@ -320,6 +332,12 @@ export class DnbGear {
   private bigKick(t: number, duckEnd: number, level: number): void {
     const ctx = this.k.ctx;
     const l = level * this.m.drums;
+    const ns = newSoundOf(ctx);
+    if (ns?.kit) {
+      ns.drum(SLOT.kick, t, 1.3 * l, this.k.drums, 0.94);
+      this.duckFrom(t, duckEnd);
+      return;
+    }
     const body = ctx.createOscillator();
     const knock = ctx.createOscillator();
     knock.type = 'triangle';
@@ -343,6 +361,11 @@ export class DnbGear {
     knock.start(t);
     knock.stop(t + 0.07);
     this.noiseHit(t, 0.012, 3200, 'highpass', 0.35 * l, this.k.drums);
+    this.duckFrom(t, duckEnd);
+  }
+
+  /** The gear's pumped bus ducked on a kick at `t`, back up by `duckEnd`. */
+  private duckFrom(t: number, duckEnd: number): void {
     const pg = this.k.pumped.gain;
     pg.setValueAtTime(0.35, t);
     pg.linearRampToValueAtTime(1, duckEnd);
@@ -371,6 +394,12 @@ export class DnbGear {
 
   private snareTo(t: number, level: number, to: AudioNode): void {
     const ctx = this.k.ctx;
+    const ns = newSoundOf(ctx);
+    if (ns?.kit) {
+      const g = ns.drum(SLOT.snare, t, level, to);
+      if (g && level > 0.5) g.connect(this.k.reverb);
+      return;
+    }
     const osc = ctx.createOscillator();
     this.k.made(1);
     const gain = ctx.createGain();
@@ -388,19 +417,39 @@ export class DnbGear {
   }
 
   private ghost(t: number): void {
+    const ns = newSoundOf(this.k.ctx);
+    if (ns?.kit) {
+      ns.drum(SLOT.snare2, t, 0.22 * this.m.drums, this.k.drums, 1.06);
+      return;
+    }
     this.noiseHit(t, 0.06, 2200, 'bandpass', 0.13 * this.m.drums, this.k.drums, 0.9);
   }
 
   private hat(t: number, level: number, open: boolean): void {
+    const ns = newSoundOf(this.k.ctx);
+    if (ns?.kit) {
+      ns.drum(open ? SLOT.hatOpen : SLOT.hat, t, level * this.m.drums, this.k.drums);
+      return;
+    }
     this.noiseHit(t, open ? 0.14 : 0.028, 9000, 'highpass', level * 0.13 * this.m.drums, this.k.drums);
   }
 
   private ride(t: number, level: number): void {
+    const ns = newSoundOf(this.k.ctx);
+    if (ns?.kit) {
+      ns.drum(SLOT.ride, t, level * this.m.drums, this.k.drums);
+      return;
+    }
     this.noiseHit(t, 0.32, 6500, 'bandpass', level * 0.07 * this.m.drums, this.k.drums, 2.5);
   }
 
   /** A snare roll through the last beat of a phrase. */
   private roll(p: BarPlan): void {
+    const ns = newSoundOf(this.k.ctx);
+    if (ns?.kit) {
+      for (const s of [13, 13.5, 14, 14.5, 15, 15.5]) ns.drum(SLOT.snare, stepTime(p, s), (0.25 + (s - 13) * 0.1) * this.m.drums, this.k.drums);
+      return;
+    }
     for (const s of [13, 13.5, 14, 14.5, 15, 15.5]) this.noiseHit(stepTime(p, s), 0.08, 1900, 'bandpass', (0.16 + (s - 13) * 0.06) * this.m.drums, this.k.drums, 0.8);
   }
 
@@ -438,10 +487,16 @@ export class DnbGear {
   /** The reese: two detuned saws and a sub, driven, with the filter swept through each note. */
   private reese(chord: Chord, p: BarPlan, notes: [number, number, number][], energy: number): void {
     const ctx = this.k.ctx;
+    const ns = newSoundOf(ctx);
     for (const [s, len, off] of notes) {
       const t = stepTime(p, s);
       const dur = (stepTime(p, s + len) - t) * 0.96;
       const f = hz(chord.root + off);
+      if (ns?.synth) {
+        ns.inst('reese', [this.k.pumped]).note(chord.root + off, t, dur, this.m.bass, { bright: 0.8 + 0.6 * energy });
+        this.subTone(hz(chord.root), t, dur, 0.4 * this.m.bass);
+        continue;
+      }
       const lp = ctx.createBiquadFilter();
       lp.type = 'lowpass';
       lp.Q.value = 5;
@@ -491,6 +546,14 @@ export class DnbGear {
       const dur = (stepTime(p, s + len) - t) * 0.95;
       const beat = p.stepLen[Math.min(3, Math.floor(s / 4))] * 4;
       const f = hz(chord.root + off);
+      const ns = newSoundOf(ctx);
+      if (ns?.synth) {
+        const w = ns.inst('wobble', [this.k.pumped]);
+        w.synth.lfoRateAt(rate / beat, t);
+        w.note(chord.root + off, t, dur, this.m.bass, { bright: 0.8 + 0.5 * energy });
+        this.subTone(f, t, dur, 0.36 * this.m.bass);
+        continue;
+      }
       const lp = ctx.createBiquadFilter();
       lp.type = 'lowpass';
       lp.Q.value = 11;
@@ -532,6 +595,23 @@ export class DnbGear {
       sub.stop(t + dur + 0.02);
       this.k.made(4);
     }
+  }
+
+  /** A clean sine sub under the new sound's reese and wobble (as under today's). */
+  private subTone(f: number, t: number, dur: number, level: number): void {
+    const ctx = this.k.ctx;
+    const sub = ctx.createOscillator();
+    this.k.made(1);
+    const sg = ctx.createGain();
+    sub.frequency.value = f;
+    sg.gain.setValueAtTime(0.0001, t);
+    sg.gain.linearRampToValueAtTime(level, t + 0.012);
+    sg.gain.setValueAtTime(level, t + dur - 0.02);
+    sg.gain.linearRampToValueAtTime(0.0001, t + dur);
+    sub.connect(sg);
+    sg.connect(this.k.pumped);
+    sub.start(t);
+    sub.stop(t + dur + 0.02);
   }
 
   // --- Above the bass ---------------------------------------------------------------------------
@@ -629,6 +709,11 @@ export class DnbGear {
   /** A hoover-like stab: detuned saws bending down into the note. */
   private hoover(chord: Chord, t: number, len: number): void {
     const ctx = this.k.ctx;
+    const ns = newSoundOf(ctx);
+    if (ns?.synth) {
+      ns.inst('hoover', [this.k.pumped, this.k.delay]).note(chord.root + 36, t, len, this.m.lead, { bendIn: 2, bendFor: 0.08 });
+      return;
+    }
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
     lp.Q.value = 2;
