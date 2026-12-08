@@ -88,13 +88,22 @@ const SCENES = [
     }]),
   },
   {
-    // Each zero a small jump (Ed, 2026-12-08): the gap across the strip, the hop, the landing.
-    name: 'zero', group: '15 · A zero: a small jump across the strip, every bike hops it', query: 'hyperspace=near', steer: true,
+    // Each zero a gate of light (Ed, 2026-12-08, question 519): ahead, near, the flash going through, past.
+    name: 'zero', group: '15 · A zero: a gate of light round the strip, flashing as the bikes go through', query: 'hyperspace=near', steer: true,
     shots: [
-      ['a zero\'s gap ahead', (i) => i.inHyperspace && i.zeroAhead !== null && i.zeroAhead < 130 && i.zeroAhead > 90],
-      ['at the lip', (i) => i.inHyperspace && i.zeroAhead !== null && i.zeroAhead < 30 && i.zeroAhead > 10],
-      ['over the gap', (i) => i.inHyperspace && i.zeroAhead !== null && Math.abs(i.zeroAhead) < 4],
-      ['landed', (i) => i.inHyperspace && i.zeroAhead !== null && i.zeroAhead < -50],
+      ['a zero\'s gate of light ahead', (i) => i.inHyperspace && i.zeroAhead !== null && i.zeroAhead < 130 && i.zeroAhead > 90],
+      ['nearing the gate', (i) => i.inHyperspace && i.zeroAhead !== null && i.zeroAhead < 30 && i.zeroAhead > 10],
+      ['through it: the flash', (i) => i.inHyperspace && i.zeroAhead !== null && Math.abs(i.zeroAhead) < 4],
+      ['past it', (i) => i.inHyperspace && i.zeroAhead !== null && i.zeroAhead < -50],
+    ],
+  },
+  {
+    // Ed, 2026-12-08 (build b684daf, 2⁴³): "I'm still seeing the close end of the ribbon". Forty-three 2s put the camera
+    // about 45 m behind the front bikes; the strip reached 30 m behind them.
+    name: 'pack', group: '17 · Behind a long pack (2⁴³, forty-three 2s): the strip reaches under and behind the camera', query: 'hyperspace=near&lanes=9', score: 8796093022208,
+    shots: [
+      ['the pack in the strip', (i) => i.toStart <= -400],
+      ['a moment on', (i) => i.toStart <= -700],
     ],
   },
   {
