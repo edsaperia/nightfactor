@@ -28,7 +28,7 @@ export class Hud {
   private peak = this.scoreBox.querySelector<HTMLElement>('.now')!;
   private peakText = this.peak.querySelector<HTMLElement>('.n')!;
   /** the score drawn as a dot matrix, with flames at your peak (src/scoreDots.ts) */
-  private dots = new ScoreDots(this.peak.querySelector('canvas')!, this.peakText, this.scoreBox.querySelector<HTMLCanvasElement>('.label canvas')!);
+  private dots = new ScoreDots(this.peak.querySelector('canvas')!, this.peakText);
   /** how far into hyperspace (0 to 1, the void's own blend; set by main.ts each frame), for the flames' neon */
   voidK = 0;
   dotsInfo = () => this.dots.info();

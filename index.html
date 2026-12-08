@@ -43,11 +43,9 @@
          label if they reach it. A faint dark edge and the accent's glow, as the text had. */
       #score .now { position: relative; }
       #score .now .n { visibility: hidden; }
-      /* The label, "HI SCORE" in a 5-dot font (Ed, 2026-12-08), above the number; the flames burn over it when they
-         reach it (Ed: "it can get covered by flames when they're there"). The text stays for screen readers. */
-      #score .label { display: block; margin-bottom: 5px; line-height: 0; }
-      #score .label canvas { display: block; filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.85)) drop-shadow(0 0 4px rgba(var(--accent-rgb, 0, 220, 255), 0.5)); }
-      #score .label .t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+      /* The label, "HI SCORE" in a 5-dot font (Ed, 2026-12-08), is drawn on the number's canvas, on the same grid and
+         dots, two empty rows above the digits; the flames burn over it. The text stays for screen readers. */
+      #score .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
       #score .now canvas {
         position: absolute; left: 0; top: 0; pointer-events: none;
         filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.85)) drop-shadow(0 0 6px rgba(var(--accent-rgb, 0, 220, 255), 0.55));
@@ -550,7 +548,7 @@
     <div id="letterbox" style="display: none"><i></i><i></i></div>
     <div id="hud" class="titled">
       <div id="flash"></div>
-      <div id="score" class="readout"><span class="label"><span class="t">HI SCORE</span><canvas aria-hidden="true"></canvas></span><b><span class="now"><span class="n">2</span><canvas aria-hidden="true"></canvas></span></b></div>
+      <div id="score" class="readout"><span class="label">HI SCORE</span><b><span class="now"><span class="n">2</span><canvas aria-hidden="true"></canvas></span></b></div>
       <div id="dial" aria-hidden="true"><canvas width="1" height="1"></canvas></div>
       <button id="mute" type="button" aria-label="Sound on or off">&#9835;</button>
       <button id="pause" type="button" aria-label="Pause or resume"></button>

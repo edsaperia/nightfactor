@@ -111,11 +111,12 @@ export const FLAME_MIN = 0.1;
 
 /**
  * Which band (0 at the bottom, `n - 1` at the top) dot row `y` is in, for a fire whose digits' bottom row
- * is `bottom` and which reaches up to row 0: equal bands of rows, rows below `bottom` in the lowest.
+ * is `bottom` and which reaches up to row `top` (the flames' tip in that column, so the boundaries jiggle
+ * with the flames): equal bands of rows, rows below `bottom` in the lowest.
  */
-export function bandOf(y: number, bottom: number, n: number): number {
-  if (bottom <= 0) return n - 1;
-  const t = (bottom - y) / (bottom + 1);
+export function bandOf(y: number, bottom: number, n: number, top = 0): number {
+  if (bottom <= top) return n - 1;
+  const t = (bottom - y) / (bottom - top + 1);
   return Math.max(0, Math.min(n - 1, Math.floor(t * n)));
 }
 
@@ -235,19 +236,18 @@ export class ScoreDots {
   private burning = false;
   private glitch: Glitch | null = null;
   private glitchLeft = 0;
-  private labelG: CanvasRenderingContext2D;
+  /** the label's dots on the grid (1 lit), and the flames' tip in each column (for the bands) */
+  private labelLit = new Uint8Array(0);
+  private colTop = new Float32Array(0);
 
   /**
    * @param canvas drawn into, placed over `box` (the score's text, which keeps the layout and is hidden)
-   * @param label the label's canvas, above the number (the flames draw over it)
    */
   constructor(
     private canvas: HTMLCanvasElement,
     private box: HTMLElement,
-    private label: HTMLCanvasElement,
   ) {
     this.g = canvas.getContext('2d')!;
-    this.labelG = label.getContext('2d')!;
     numberFontLoaded.then(() => (this.stale = true));
     window.addEventListener('resize', () => (this.stale = true));
   }
@@ -265,7 +265,6 @@ export class ScoreDots {
     this.colour = rgb;
     if (!this.stale && this.cols) {
       this.drawStill();
-      this.drawLabel();
       if (!this.alight) this.draw();
     }
   }
@@ -339,9 +338,10 @@ export class ScoreDots {
     const measured = advance.reduce((a, b) => a + b, 0);
     const width = this.box.offsetWidth || measured;
     const spread = measured > 0 ? width / measured : 1;
-    const flameRows = Math.ceil((FLAME_EM * fontPx) / p);
+    const flameRows = Math.max(9, Math.ceil((FLAME_EM * fontPx) / p));
     const lineRows = Math.ceil(lineH / p) + 1;
-    const cols = Math.ceil(width / p) + 2 * PAD_COLS;
+    // as wide as the number or the label, whichever is wider
+    const cols = Math.max(Math.ceil(width / p), labelGrid(LABEL).cols) + 2 * PAD_COLS;
     const rows = flameRows + lineRows;
     this.cols = cols;
     this.rows = rows;
@@ -391,6 +391,19 @@ export class ScoreDots {
     // The band the digits stand in, from their tops to the baseline.
     this.bandTop = Math.max(0, Math.floor((baseline - capTop) / p));
     this.bandBottom = Math.min(rows - 1, Math.ceil(baseline / p) - 1);
+    // The label, "HI SCORE", on the same grid as the digits, its bottom row two empty rows above their tops
+    // (Ed, 2026-12-08: "Hiscore dots same size as number dots. And sit two dot gap above the numbers").
+    this.labelLit = new Uint8Array(n);
+    this.colTop = new Float32Array(cols);
+    const label = labelGrid(LABEL);
+    const labelTop = this.bandTop - 3 - label.rows + 1;
+    for (let y = 0; y < label.rows; y++) {
+      for (let x = 0; x < label.cols; x++) {
+        const gy = labelTop + y;
+        const gx = PAD_COLS + x;
+        if (label.lit[y * label.cols + x] && gy >= 0 && gx < cols) this.labelLit[gy * cols + gx] = 1;
+      }
+    }
     // The fuel: the tops of the strokes (a lit dot with none lit above) in the upper part of the digits, the
     // highest most, so the flames lick up off the tops of the digits into the space above them.
     const band = Math.max(1, this.bandBottom - this.bandTop);
@@ -403,7 +416,6 @@ export class ScoreDots {
       this.fuel[i] = 1.1 - 0.8 * rel;
     }
     this.drawStill();
-    this.drawLabel();
     this.draw();
   }
   private bandTop = 0;
@@ -415,9 +427,10 @@ export class ScoreDots {
     const { cols, pitch } = this;
     g.clearRect(0, 0, this.still.width, this.still.height);
     const r = pitch * 0.42;
-    // Lit dots: full size where the stroke covers the dot, a little smaller at its edges.
+    // Lit dots: full size where the stroke covers the dot, a little smaller at its edges; and the label's.
     g.fillStyle = `rgb(${this.colour})`;
     g.beginPath();
+    this.labelDots(g);
     for (let i = 0; i < this.cover.length; i++) {
       const c = this.cover[i];
       if (c < 0.3) continue;
@@ -433,31 +446,11 @@ export class ScoreDots {
     g.arc(cx, cy, r, 0, Math.PI * 2);
   }
 
-  /**
-   * The label, "HI SCORE" in the 5-dot font, in the accent: its dots two CSS pixels apart, on whole device
-   * pixels (about the height of the text it replaced).
-   */
-  private drawLabel(): void {
-    const grid = labelGrid(LABEL);
-    const pitch = Math.max(2, Math.round(2 * this.ratio));
-    const c = this.label;
-    c.width = grid.cols * pitch;
-    c.height = grid.rows * pitch;
-    c.style.width = `${(grid.cols * pitch) / this.ratio}px`;
-    c.style.height = `${(grid.rows * pitch) / this.ratio}px`;
-    const g = this.labelG;
-    g.clearRect(0, 0, c.width, c.height);
-    g.fillStyle = `rgb(${this.colour})`;
-    g.beginPath();
-    const r = pitch * 0.42;
-    for (let i = 0; i < grid.lit.length; i++) {
-      if (!grid.lit[i]) continue;
-      const cx = ((i % grid.cols) + 0.5) * pitch;
-      const cy = (Math.floor(i / grid.cols) + 0.5) * pitch;
-      g.moveTo(cx + r, cy);
-      g.arc(cx, cy, r, 0, Math.PI * 2);
-    }
-    g.fill();
+  /** The label's dots (full size, like the digits'), added to the path being built. */
+  private labelDots(g: CanvasRenderingContext2D): void {
+    const { cols, labelLit } = this;
+    const r = this.pitch * 0.42;
+    for (let i = 0; i < labelLit.length; i++) if (labelLit[i]) this.dot(g, i % cols, Math.floor(i / cols), r);
   }
 
   /**
@@ -472,17 +465,18 @@ export class ScoreDots {
       g.drawImage(this.still, 0, 0);
       return;
     }
-    const { rows, bandBottom } = this;
-    const n = FIRE_BANDS.length;
+    const { rows } = this;
     if (!this.burning) g.drawImage(this.still, 0, 0);
+    else {
+      // The label stays in the accent; the flames burn over it.
+      g.fillStyle = `rgb(${this.colour})`;
+      g.beginPath();
+      this.labelDots(g);
+      g.fill();
+    }
     const k = Math.min(1, Math.max(0, this.voidK));
     // In the city, the fire's bands; in hyperspace, the glitch; between, one fading into the other.
-    if (k < 1) {
-      for (let y = 0; y < rows; y++) {
-        g.fillStyle = `rgb(${bandColour(bandOf(y, bandBottom, n))})`;
-        this.rowDots(g, y, 0, 1 - k, true);
-      }
-    }
+    if (k < 1) this.fireDots(g, 1 - k);
     if (k > 0) {
       if (!this.glitch || --this.glitchLeft <= 0) {
         this.glitch = throwGlitch(rows, this.rand, this.glitch?.base ?? 0, Math.max(0, this.bandTop - 2), this.bandBottom + 1);
@@ -501,6 +495,46 @@ export class ScoreDots {
       }
     }
     g.globalAlpha = 1;
+  }
+
+  /**
+   * The fire: digits and flames in the stepped bands, blue at the bottom of the digits to red at the flames'
+   * tip, the tip read column by column (smoothed over three) so the boundaries jiggle with the flames.
+   */
+  private fireDots(g: CanvasRenderingContext2D, alpha: number): void {
+    const { cols, rows, heat, cover, pitch, bandTop, bandBottom, colTop } = this;
+    const n = FIRE_BANDS.length;
+    const tip = new Float32Array(cols);
+    for (let x = 0; x < cols; x++) {
+      let y = 0;
+      while (y < bandTop && heat[y * cols + x] < FLAME_MIN) y++;
+      tip[x] = y;
+    }
+    for (let x = 0; x < cols; x++) colTop[x] = (tip[Math.max(0, x - 1)] + 2 * tip[x] + tip[Math.min(cols - 1, x + 1)]) / 4;
+    const r = pitch * 0.42;
+    for (let b = 0; b < n; b++) {
+      g.fillStyle = `rgb(${bandColour(b)})`;
+      for (let pass = 0; pass < 3; pass++) {
+        if (pass === 0 && !this.burning) continue;
+        g.globalAlpha = alpha * (pass === 0 ? 1 : pass === 1 ? 0.45 : 0.8);
+        g.beginPath();
+        let any = false;
+        for (let y = 0; y < rows; y++) {
+          if (pass > 0 && y >= bandTop) break;
+          for (let x = 0; x < cols; x++) {
+            const i = y * cols + x;
+            const c = cover[i];
+            const h = heat[i];
+            if (pass === 0 ? c < 0.3 : c >= 0.3 || h < FLAME_MIN || h < 0.45 !== (pass === 1)) continue;
+            if (bandOf(y, bandBottom, n, Math.round(colTop[x])) !== b) continue;
+            if (pass === 0) this.dot(g, x, y, r * (c > 0.6 ? 1 : 0.8) * (1 + 0.16 * Math.min(1, h)));
+            else this.dot(g, x, y, pitch * (0.14 + 0.18 * Math.min(1, h)));
+            any = true;
+          }
+        }
+        if (any) g.fill();
+      }
+    }
   }
 
   /**
