@@ -233,6 +233,12 @@ export const look = {
    */
   laneLeanModel: 1,
   /**
+   * The drop back (src/render/laneMass.ts `MASS.drop`; Ed, 2026-12-08: "If really fast change a bike could
+   * fall backwards and catch up"), drawing only: in a fast change a bike falls a little behind its place
+   * along the road, the speed its angled path costs, and catches up. 0 is none (`?dropback=0`).
+   */
+  laneDropBack: 1,
+  /**
    * Calm lane changes (src/render/calmLane.ts; Ed, 2026-12-07), drawing only: with nothing close ahead
    * in the lanes being left and entered, the bikes drift across slowly and softly, and speed up
    * smoothly the moment something comes close. 1 as designed, 0 today's quick change always (`?calm=0`).
@@ -422,6 +428,8 @@ interface Slot {
   rollNow?: number;
   /** its nose's turn along its drawn path in a lane change (radians, as `rotation.y`; src/render/laneMass.ts) */
   yaw?: number;
+  /** how far it has fallen behind its place in a fast lane change (metres; src/render/laneMass.ts) */
+  drop?: number;
   /** a lone jumper's trick (null: a plain jump), where it is now, and seconds since touching down (-1: not landing) */
   trick?: Trick | null;
   trickNow?: TrickFrame;
@@ -2552,7 +2560,7 @@ export class View {
    * Where each bike of the formation is drawn across the road (metres) and where its lane's centre
    * is, front bike first. For automated checks in the browser console; changes nothing.
    */
-  drawnBikes(state: SimState): { prime: number; x: number; laneX: number; lineX: number; lag: number; mass: number; tight: number; drift: number; settle: number; lean: number; yaw: number; calm: number; riders: number[] }[] {
+  drawnBikes(state: SimState): { prime: number; x: number; laneX: number; lineX: number; lag: number; mass: number; tight: number; drift: number; settle: number; lean: number; yaw: number; drop: number; calm: number; riders: number[] }[] {
     return this.slots.map((slot, i) => ({
       prime: slot.prime,
       x: slot.x,
@@ -2568,6 +2576,7 @@ export class View {
       // its lean (radians, as rotation.z) and its nose's turn (as rotation.y), and how calm the formation's move is
       lean: slot.lean,
       yaw: slot.yaw ?? 0,
+      drop: slot.drop ?? 0,
       calm: this.calm,
       // each rider of its pack, across the road (lean and roll left out)
       riders: slot.pack.filter((r) => r.leave < 0).map((r) => slot.x + r.bike.group.position.x),
@@ -2944,6 +2953,8 @@ export class View {
         slot.lean = body.leanStep(dt, pathV * (MASS_LANE / lw), look.laneLean, cb.flick, cb.leanOmega, cb.leanZeta, look.laneLeanModel, this.calm);
         // ...and turns its nose along its drawn path (the real shape, question 529), in real metres per second.
         slot.yaw = body.yawStep(dt, pathV, state.speed, Math.min(1, look.laneLeanModel));
+        // ...and in a fast change falls a little behind its place, then catches up (held in near anything being judged).
+        slot.drop = body.dropStep(dt, pathV, state.speed, Math.max(0, look.laneDropBack) * (1 - tight));
         // ...and swings back a little as it crosses, an arc into the move rather than a slide.
         const swing = Math.min(1, Math.abs(ownSpeed) * this.t.laneChangeTime / lw);
         slot.arc = (slot.arc ?? 0) + (swing - (slot.arc ?? 0)) * Math.min(1, dt * 9);
@@ -2964,6 +2975,7 @@ export class View {
       } else {
         slot.lean += (0 - slot.lean) * Math.min(1, dt * 14);
         slot.yaw = slot.body ? slot.body.yawStep(dt, 0, state.speed, 0) : 0;
+        slot.drop = slot.body ? slot.body.dropStep(dt, 0, state.speed, 0) : 0;
         slot.arc = 0;
         slot.tight = 0;
       }
@@ -3083,10 +3095,10 @@ export class View {
       air += this.hyperspace.rideAt(slot.x, -(back + leapBack), state.speed);
       if (drops.size) {
         slot.air = air + fallY;
-        slot.root.position.set(slot.x, air + fallY, back + leapBack);
+        slot.root.position.set(slot.x, air + fallY, back + leapBack + (slot.drop ?? 0));
       } else {
         slot.air = air;
-        slot.root.position.set(slot.x, air, back + leapBack);
+        slot.root.position.set(slot.x, air, back + leapBack + (slot.drop ?? 0));
       }
       // A trick turns the bike about its middle, not about the road under its wheels.
       if (trick.flip || trick.roll) {
@@ -3106,10 +3118,10 @@ export class View {
       slot.rollNow = roll;
       slot.root.rotation.set((drops.size ? fallPitch : pitch) + airPitch + trick.flip, trick.spin, roll + trick.roll);
       slot.label.visible = false;
-      const depth = this.ridePack(slot, state.speed, dt, dist, back + leapBack, streak, alive);
+      const depth = this.ridePack(slot, state.speed, dt, dist, back + leapBack + (slot.drop ?? 0), streak, alive);
       deepest = Math.max(deepest, depth);
       slot.under.visible = above < 0.4;
-      slot.under.position.set(slot.x, drops.size ? 0.03 + fallY - above : 0.03, back + depth / 2);
+      slot.under.position.set(slot.x, drops.size ? 0.03 + fallY - above : 0.03, back + (slot.drop ?? 0) + depth / 2);
       slot.under.scale.set(slot.power > 1 ? 1.5 : 1, 1 + depth / 4, 1);
       // The camera and the headlight follow the lanes, not each bike's wander or late start, so those show.
       left = Math.min(left, slot.x - slot.drift - slot.lag - (slot.mass ?? 0));
