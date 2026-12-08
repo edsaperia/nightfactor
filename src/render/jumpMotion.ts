@@ -268,3 +268,30 @@ export function packDelay(behind: number, speed: number): number {
 export function packJumpDone(deepest: number, speed: number, air: number): number {
   return packDelay(deepest, speed) + air + JUMP.landTime;
 }
+
+/** Where a model stands within its lane's root: as three.js has it, but only the numbers. */
+export interface Placed {
+  position: { x: number; y: number; z: number };
+  rotation: { x: number; y: number; z: number };
+  scale: { x: number; y: number; z: number };
+}
+
+/**
+ * A rider changing machine (a new era, or a new prime) while its pack goes over a ramp (Ed, 2026-12-08:
+ * "some seem to go up while others stay down"). The old machine flies apart where the rider is, so it
+ * rides the rider's own hop: the same place, height, pitch, turn and lean as the new one, at its own
+ * size, squashed as the new one is on landing. Before this the old machine stayed on the road while
+ * the new one, not yet built, flew: a pack crossing an era on a jump (2^20 to 3^20 crosses a billion)
+ * changes rider by rider 0.07 s apart, so the riders at the back stayed down, whole, all through the jump.
+ */
+export function carryOldMachine(old: Placed, bike: Placed, oldScale: number, squash: number): void {
+  old.position.x = bike.position.x;
+  old.position.y = bike.position.y;
+  old.position.z = bike.position.z;
+  old.rotation.x = bike.rotation.x;
+  old.rotation.y = bike.rotation.y;
+  old.rotation.z = bike.rotation.z;
+  old.scale.x = oldScale;
+  old.scale.y = oldScale * squash;
+  old.scale.z = oldScale;
+}
