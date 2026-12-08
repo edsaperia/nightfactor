@@ -155,7 +155,10 @@ async function main() {
     fs.writeFileSync(path.join(ref, 'manifest.json'), JSON.stringify({ commit, chromium: version, made: new Date().toISOString(), checks }, null, 1));
     console.log(`references saved in ${ref}`);
     if (o.only) console.log('(only some checks: pushing them replaces the whole frames/picture-check folder; push all of them, or use --refs)');
-    else if (o.push) execFileSync(path.join(__dirname, 'push-frames.sh'), [ref, 'picture-check'], { stdio: 'inherit' });
+    else if (o.push) {
+      execFileSync(path.join(__dirname, 'push-frames.sh'), [ref, 'picture-check'], { stdio: 'inherit' });
+      console.log(`(raw URLs are cached for up to five minutes: until then compare with --refs ${ref})`);
+    }
     return;
   }
 
