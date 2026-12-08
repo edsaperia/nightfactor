@@ -211,7 +211,7 @@ export function startAudioCheck(audio: GameAudio): void {
     merge = ctx.createChannelMerger(2);
     taps.out.connect(merge, 0, 0);
     try {
-      if (!ctx.audioWorklet) throw new Error('no AudioWorklet');
+      if (!ctx.audioWorklet) throw new Error(window.isSecureContext ? 'no AudioWorklet' : 'the page is http, not https: open it as https://');
       const url = URL.createObjectURL(new Blob([CHECK_WORKLET], { type: 'text/javascript' }));
       try {
         await ctx.audioWorklet.addModule(url);
@@ -245,6 +245,11 @@ export function startAudioCheck(audio: GameAudio): void {
       return;
     }
     if (judge) return;
+    // The microphone (and the worklet) exist only on a secure page (Ed's first report, 2026-12-08: "no microphone (TypeError)").
+    if (!window.isSecureContext || !navigator.mediaDevices) {
+      st.micStatus = `the page is ${location.protocol.replace(':', '')}, not https: the browser offers no microphone. Open https://${location.host}${location.pathname}${location.search}`;
+      return;
+    }
     micButton.disabled = true;
     st.micStatus = 'asking for the microphone…';
     try {
@@ -386,6 +391,7 @@ export function startAudioCheck(audio: GameAudio): void {
     const ms = (s: number | undefined) => (s === undefined ? '?' : `${Math.round(s * 1000)} ms`);
     const lines: string[] = [];
     lines.push(`NIGHT FACTOR AUDIO CHECK  ${new Date().toISOString().slice(0, 19)}Z  (${((performance.now() - t0) / 1000).toFixed(0)} s)`);
+    if (!window.isSecureContext) lines.push(`PAGE NOT SECURE (${location.protocol}): no microphone or output meter here; open https://${location.host}${location.pathname}${location.search}`);
     lines.push(`device   ${navigator.userAgent.replace(/^Mozilla\/5\.0 /, '').slice(0, 110)}  cores ${navigator.hardwareConcurrency ?? '?'}`);
     if (!ctx) lines.push('context  no sound yet: tap or click the game');
     else {
