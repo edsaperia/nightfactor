@@ -103,7 +103,7 @@ export const look = {
   hazard: 1,
   /**
    * The ramp run-up: chevrons painted along a jump ramp's lane for the last 100 m before it,
-   * closer together and brighter as it nears, with a pulse running toward it. 0 = none.
+   * closer together and brighter as it nears, with ripples of light running toward it. 0 = none.
    */
   rampRunup: 1,
   /**
