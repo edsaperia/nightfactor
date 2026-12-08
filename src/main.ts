@@ -627,6 +627,7 @@ function frame(now: number): void {
   // The tutorial's equation on the factorisation cards (Ed, question 518): the "=" and the dial beside it.
   view.setEquation(tutorial?.equation ?? false);
   hud.updateDial(state, view.equalsAnchor);
+  view.equationRoom = hud.equationRoom;
   frames.note(now);
   if (replayArrived) {
     replayArrived = false;

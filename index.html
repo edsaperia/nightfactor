@@ -353,12 +353,6 @@
         box-shadow: 0 0 14px rgba(1, 205, 254, 0.4), inset 0 0 12px rgba(1, 205, 254, 0.2);
       }
       #title button:active { transform: scale(0.97); filter: brightness(1.4); }
-      /* The best score ever reached in this browser, under the buttons. */
-      #title .best {
-        position: relative; margin: 18px 0 0; font-size: 11px; letter-spacing: 0.3em; text-indent: 0.3em; text-transform: uppercase;
-        color: #cfeaff; text-shadow: 0 0 8px #000, 0 0 3px #000;
-      }
-      #title .best b { margin-left: 0.5em; font-size: 15px; font-weight: 400; letter-spacing: 0.08em; color: #fff; text-shadow: 0 0 10px #01cdfe; }
       #hud:not(.titled) #title button { pointer-events: none; }
 
       /* --- The loading screen: ζ(½ + it) drawing itself through the zeros (the script at the top of the body) --- */
@@ -702,7 +696,6 @@
             <button id="play" type="button">Play</button>
             <button id="learn" type="button">Tutorial</button>
           </div>
-          <p class="best" hidden>Best <b></b></p>
         </div>
       </div>
     </div>

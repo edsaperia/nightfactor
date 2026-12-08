@@ -682,6 +682,19 @@ export class View {
   private equationLast = -1;
   private equationAt = new THREE.Vector3();
   readonly equalsAnchor = { x: 0, y: 0, size: 0, w: 0 };
+  /**
+   * How far from the screen's left edge the "=" must stand for the dial to fit beside it (CSS pixels; set
+   * by src/hud.ts each frame), and how far the camera has moved to give it that room (metres): on a narrow
+   * screen the equation stays on one line (Ed, 2026-12-08: "If the equation can't fit on a narrow screen in
+   * one line, the camera can move back"). It slides left first, up to two lanes, which carries the formation
+   * right on screen without shrinking it; only past that does it pull back, up to 12 m (back alone shrinks
+   * everything towards the vanishing point and gains little room beside a formation in the far left lanes).
+   */
+  equationRoom = 0;
+  private equationShift = 0;
+  /** how far the camera can slide left and still keep the whole formation in frame (metres; set by the camera each frame) */
+  private equationShiftRoom = 0;
+  private equationPull = 0;
   /** scratch for the convoy's look-ups */
   private trailPoint: TrailPoint = { x: 0, yaw: 0, roll: 0 };
   /** the sky light and ground bounce, in the palette's colours */
@@ -2363,6 +2376,27 @@ export class View {
     if (want === 1 && this.equationK > 0.996) this.equationK = 1;
     const a = this.equalsAnchor;
     const k = this.equationK;
+    // The camera's pull-back for the equation: while it shows, back while the "=" is short of the room the
+    // dial needs beside it, in again once there is room to spare (so it settles, not hunting); home after.
+    const shiftMax = Math.min(2 * this.t.laneWidth, this.equationShiftRoom);
+    if (want === 1 && a.w > 0.5 && this.equationRoom > 0) {
+      const short = this.equationRoom - a.x;
+      if (short > 0) {
+        if (this.equationShift < shiftMax) this.equationShift += short * 0.05 * dt;
+        else this.equationPull += short * 0.08 * dt;
+      } else if (short < -40) {
+        // Room to spare: in again first, then back across.
+        if (this.equationPull > 0) this.equationPull += (short + 40) * 0.08 * dt;
+        else this.equationShift += (short + 40) * 0.03 * dt;
+      }
+    } else {
+      this.equationPull *= Math.exp(-dt / 0.35);
+      this.equationShift *= Math.exp(-dt / 0.35);
+    }
+    this.equationShift = THREE.MathUtils.clamp(this.equationShift, 0, shiftMax);
+    this.equationPull = THREE.MathUtils.clamp(this.equationPull, 0, 12);
+    if (this.equationPull < 0.01) this.equationPull = 0;
+    if (this.equationShift < 0.005) this.equationShift = 0;
     a.w = k * k * (3 - 2 * k);
     if (k <= 0 || count === 0) {
       a.w = count === 0 ? 0 : a.w;
@@ -3007,6 +3041,7 @@ export class View {
       this.camFit += (need - this.camFit) * Math.min(1, dt * 4);
     } else this.camFit += (0 - this.camFit) * Math.min(1, dt * 4);
     camZ += this.camFit;
+    camZ += this.equationPull;
     // The camera follows the bikes across the road (Ed, 2026-12-06), by `cinematic.follow`: 0 is the old
     // camera, which kept to the road's middle and slid sideways only as far as it must to keep the whole
     // formation in frame; 1 rides right behind the middle of the formation. It swings after them: the
@@ -3020,7 +3055,9 @@ export class View {
     const camTarget = this.slots.length === 0 ? this.camX
       : right - left > 2 * reach ? centre
       : THREE.MathUtils.clamp(THREE.MathUtils.lerp(this.camRoad, this.camFollow, follow), right - reach, left + reach);
-    this.camX += (camTarget - this.camX) * Math.min(1, dt * 9);
+    // The equation's slide left never takes the formation's right side out of frame.
+    this.equationShiftRoom = this.slots.length ? Math.max(0, camTarget - (right - reach)) : 0;
+    this.camX += (camTarget - Math.min(this.equationShift, this.equationShiftRoom) - this.camX) * Math.min(1, dt * 9);
     // A sustained run across the lanes builds a gentle tilt and turn that eases in and out.
     const ease = Math.min(1, dt / CAMERA_SWAY_TIME);
     // (In lanes per second, as on 2.4 m lanes: the same run across the lanes sways it the same at any lane width.)

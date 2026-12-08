@@ -61,7 +61,6 @@ export class Hud {
   private flash = el('flash');
   /** the best score ever reached in this browser (kept in its storage), shown on the title card */
   private best = 0;
-  private bestLine = el('title').querySelector<HTMLElement>('.best')!;
   private lastScore = -1;
   /** the flash's warm and cool tints, read from the palette */
   private warm = { r: 0, g: 0, b: 0 };
@@ -102,14 +101,10 @@ export class Hud {
     } catch {
       /* storage unavailable: play without a saved best */
     }
-    // The title card shows the best score ever reached here, once there is one worth showing.
-    if (this.best > 2) {
-      this.bestLine.querySelector('b')!.textContent = String(this.best);
-      this.bestLine.hidden = false;
-    }
+    // The best is no longer shown on the title card (Ed, 2026-12-08); it is still kept, though nothing reads it now.
   }
 
-  /** A new best: remember it in the browser for the title card next time (the run itself goes on). */
+  /** A new best: remember it in the browser (shown nowhere since Ed, 2026-12-08; kept so it is not lost). */
   private saveBest(peak: number): void {
     if (peak <= this.best) return;
     this.best = peak;
@@ -595,6 +590,7 @@ export class Hud {
     if (k > 0) {
       this.equationPlace(equation!, left, top, k, margin, w, h);
     } else if (this.dialInEquation) {
+      this.equationRoom = 0;
       // Back home: the last eased step was there already, so CSS easing takes over again without a jump.
       this.dialInEquation = false;
       this.dialBox.classList.add('placed');
@@ -621,6 +617,8 @@ export class Hud {
     }
   }
 
+  /** how far from the left edge the "=" must stand for the dial to fit beside it at 72% (CSS pixels; 0 when not shown) */
+  equationRoom = 0;
   /** the dial is (partly) in its equation place: its transform is set here each frame, not eased by CSS */
   private dialInEquation = false;
   /** the equation place, eased (screen CSS pixels and scale; NaN before the first) */
@@ -648,6 +646,8 @@ export class Hud {
     const width = Math.max(1, this.dial.width);
     const c = this.dial.centre;
     const right = eq.x - Math.max(10, eq.size * 0.7);
+    // What the dial needs beside the "=" at 72%: the camera backs off until the "=" stands there (src/render/view.ts).
+    this.equationRoom = margin + width * 0.72 + Math.max(10, eq.size * 0.7) + 4;
     let s = Math.min(0.72, (right - margin) / width);
     let x: number;
     let y: number;

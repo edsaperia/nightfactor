@@ -106,7 +106,7 @@ src/audio/     Sound, driven by the same events.
                  localStorage; on the game's AudioContext, so the sound button and pausing stop it too
   reading/lines.json  the reading: every line with its id and text, in order, equations said in words, with flags for repeated,
                  added and moved lines, where each section starts and ends (the tape), and how to say Riemann
-src/hud.ts     The score (the peak), banners, the best score on the title card, the pause screen's logo, score, debug button and whisper switch; sizes, places and glows the dial.
+src/hud.ts     The score (the peak), banners, the best score (saved in the browser, shown nowhere), the pause screen's logo, score, debug button and whisper switch; sizes, places and glows the dial.
 src/scoreDots.ts  The High Score drawn as a dot matrix on a small canvas, its "HI SCORE" label in a 5-dot font, and the digits burning at your peak (fire bands; a block glitch in hyperspace). The flame simulation, the bands, the glitch and the label font are pure and tested.
 src/dial.ts    The dial: ticks counting the number you are on, and the number in segment digits; the pop, roll and sweep on each change.
 src/main.ts    Wires it together.
