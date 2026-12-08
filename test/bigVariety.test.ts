@@ -103,7 +103,7 @@ describe('big variety below 200 (Ed, 2026-12-08, question 522)', () => {
   });
 
   it('switched off, leaves a seeded run exactly as on main', () => {
-    // Recorded on main before this change (and the same with bigVariety: 0 on this branch).
+    // Recorded on main before this change, and again on main after the ending (#196): unchanged (and the same with bigVariety: 0 on this branch).
     expect([fingerprint(1, { ...OFF, startScore: 2 }), fingerprint(2, { ...OFF, startScore: 7 }), fingerprint(3, { ...OFF, startScore: 30 })])
       .toEqual(['164:2488334345:5:5039.965', '172:3170834530:8:4883.816', '217:2539475958:11:4946.305']);
     // And on, the runs change (there is something extra in them).
