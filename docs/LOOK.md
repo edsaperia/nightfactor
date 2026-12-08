@@ -46,6 +46,7 @@ A prime's power shows as layers of armour plating, and the bikes of a formation 
 - **The nose** turns into the move within 0.24 rad (about 14°), eased: at 28 m/s a quick change reaches the cap and a calm one about 8°; at high speed the same move is a shallow line and the turn is small. It turns each rider (the convoy trail carries it down a long train), and the headlight, which follows the bike; the lane's own group is never turned, so tricks (a spin on the group), jumps and the pause screen's posed riders are unaffected.
 - **The rider's lag** follows the new lean as before: the shoulders a beat late, the head after them.
 - `look.laneLeanModel` (debug panel *lane lean real shape*, `?leanmodel=0`) blends from the old lean (0) to this one (1).
+- **The drop back** (Ed, 2026-12-08: "If really fast change a bike could fall backwards and catch up"; `MASS.drop`): a bike moving across spends its speed along a longer, angled path, so it falls behind its place along the road by √(forward² + sideways²) − forward each second, and catches up over about 0.3 s. That alone is under 0.4 m in a quick change at 28 m/s, too little to see from the camera, so it is drawn 2.5 times as far (never more than 2 m): about 0.9 m behind in a quick change, nearly 2 m by the end of a run of three, 0.2 m in a calm drift, much less at speed. The whole lane's pack drops back together; near anything about to be judged it is held in, as the peel is. `look.laneDropBack` (debug panel *lane drop back*, 0 to 2, `?dropback=0` for none).
 
 ## Flyovers
 

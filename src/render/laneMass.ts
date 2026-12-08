@@ -57,6 +57,16 @@ export const MASS = {
    * nearer the real amount for its acceleration (`calmPerAccel`, about 0.8/g), on a softer spring.
    */
   real: { rate: 45, perAccel: 0.008, max: 0.6, omega: 32, zeta: 0.55, flick: 6, calmPerAccel: 0.08, calmOmega: 22, calmZeta: 0.9, yawMax: 0.24, yawRate: 18 },
+  /**
+   * The drop back (Ed, 2026-12-08: "If really fast change a bike could fall backwards and catch up"): a
+   * bike moving across at v m/s while riding on at f m/s spends its speed along a longer, angled path,
+   * so it falls behind its place by sqrt(f² + v²) − f each second, and catches up again over about
+   * `catchUp` seconds; never more than `max` metres behind. That alone is 0.37 m in a quick change at
+   * 28 m/s, hard to see from the camera, so it is drawn `gain` times as far (the shape real, the size
+   * made to read, as with the lean): about 0.9 m in a quick change, 1.9 m at the end of a run of three,
+   * 0.2 m in a calm drift; at speed the same move costs far less.
+   */
+  drop: { gain: 2.5, catchUp: 0.3, max: 2 },
   /** the rider: how stiff and damped the shoulders follow the bike's roll, and the head the shoulders */
   rider: { torsoOmega: 13, torsoZeta: 0.55, headOmega: 11, headZeta: 0.5 },
 };
@@ -132,6 +142,8 @@ export class LaneBody {
   private aLean: Spring = { x: 0, v: 0 };
   /** the nose's turn along the drawn path (radians, as `rotation.y`) */
   yaw = 0;
+  /** how far behind its place along the road it has fallen in a fast change (metres, positive behind) */
+  drop = 0;
 
   /**
    * The bike, as placed by the peel, moved `dp` metres across this frame (closing ranks and other
@@ -228,12 +240,28 @@ export class LaneBody {
     return this.yaw;
   }
 
+  /**
+   * The drop back (`MASS.drop`): moving across at `v` m/s while riding on at `forward` m/s, the bike falls
+   * behind its place by the speed its longer path costs, then catches up. `amount` 0..1 (0: none).
+   * Returns metres behind its place.
+   */
+  dropStep(dt: number, v: number, forward: number, amount: number): number {
+    if (dt <= 0) return this.drop;
+    const D = MASS.drop;
+    const f = Math.max(1, forward);
+    const loss = amount > 0 ? amount * D.gain * (Math.hypot(f, v) - f) : 0;
+    // Exact for this step: fall behind at `loss`, catch up with time constant `catchUp`.
+    const k = Math.exp(-dt / D.catchUp);
+    this.drop = Math.min(D.max, this.drop * k + loss * D.catchUp * (1 - k));
+    return this.drop;
+  }
+
   /** Back to rest, upright, where the peel has it. */
   reset(): void {
     this.rel = this.bv = this.offset = this.plain = 0;
     this.lean.x = this.lean.v = 0;
     this.still = 1;
-    this.vf = this.aPlain = this.yaw = 0;
+    this.vf = this.aPlain = this.yaw = this.drop = 0;
     this.rStill = 1;
     this.aLean.x = this.aLean.v = 0;
   }

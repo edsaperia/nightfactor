@@ -337,6 +337,33 @@ describe('LaneBody: the real shape (question 529: lean from the acceleration, no
   });
 });
 
+describe('LaneBody: the drop back in a fast change, and the catch-up', () => {
+  const run = (v: number, forward: number, amount = 1) => {
+    const b = new LaneBody();
+    const out: number[] = [];
+    for (let i = 0; i < 12; i++) out.push(b.dropStep(DT, v, forward, amount));
+    for (let i = 0; i < 90; i++) out.push(b.dropStep(DT, 0, forward, amount));
+    return out;
+  };
+
+  it('falls behind its place in a fast change, then catches up', () => {
+    const d = run(16.7, 28);
+    const most = Math.max(...d);
+    expect(most).toBeGreaterThan(0.5);
+    expect(most).toBeLessThanOrEqual(MASS.drop.max);
+    // deepest as the move ends, not after it: it is catching up from then on
+    expect(d.indexOf(most)).toBeLessThanOrEqual(12);
+    expect(d[d.length - 1]).toBeLessThan(0.02);
+  });
+
+  it('is a fraction of that in a slow drift, small at speed, and nothing with the knob at 0', () => {
+    const fast = Math.max(...run(16.7, 28));
+    expect(Math.max(...run(6, 28))).toBeLessThan(fast / 3);
+    expect(Math.max(...run(16.7, 200))).toBeLessThan(fast / 5);
+    expect(run(16.7, 28, 0).every((x) => x === 0)).toBe(true);
+  });
+});
+
 describe('RiderBody: the rider lags the bike', () => {
   function follow(rolls: number[], amount = 1) {
     const r = new RiderBody();
