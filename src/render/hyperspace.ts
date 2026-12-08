@@ -599,7 +599,10 @@ void main() {
   float lit = mix(0.3, 0.9, near) * mix(0.6, 1.0, sh) + 3.0 * vFlash;
   vec3 col = uColor * (line * 1.7 + halo) * lit;
   col = mix(col, vec3(lit * line), clamp(0.25 * sh * near + 0.7 * vFlash, 0.0, 0.85));
-  col *= vFade * smoothstep(2.0, 7.0, vDepth);
+  // fading out over its last 4 m down to the surface, rather than stopping at it (Ed, 2026-12-08: "the circular arc gate
+  // should fade out when it meets the ribbon instead of just stop")
+  float meet = smoothstep(0.0, 4.0, vAbove);
+  col *= vFade * smoothstep(2.0, 7.0, vDepth) * meet * meet;
   // never brighter than a ring row's cap far off (so never over a pole), but for the flash as the bikes go through
   float cap = mix(${(RING_CAP * 0.8).toFixed(3)}, 3.0, clamp(vFlash, 0.0, 1.0));
   float peak = max(col.r, max(col.g, col.b));
