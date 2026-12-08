@@ -54,7 +54,8 @@ const AFTER = [0.2, 0.7, 1.3, 2.0, 3.5, 6, 9, 11, 12.5, 14];
     }));
   };
   for (let i = 0; i < AT.length; i++) {
-    await page.waitForFunction((t) => window.battlebike.ending.t >= t, AT[i], { timeout: 120000, polling: 16 });
+    // (or the hand-over already done: a slow software renderer can step past a moment between two polls)
+    await page.waitForFunction((t) => window.battlebike.ending.t >= t || window.battlebike.ending.mode === 'title', AT[i], { timeout: 120000, polling: 16 });
     await shoot(`${size}-${String(i).padStart(2, '0')}-end-${AT[i].toFixed(1)}s.jpg`);
   }
   await page.waitForFunction(() => window.battlebike.ending.mode === 'title', null, { timeout: 120000, polling: 16 });
