@@ -2980,6 +2980,7 @@ export class View {
     lens.uHeight.value = this.renderer.domElement.height;
     this.flare.enabled = this.lens.enabled && look.flare > 0;
     lens.uFlare.value = this.flare.enabled ? look.flare : 0;
+    lens.uCut.value = this.era === 'figure' ? 1 : 0;
     if (this.flare.enabled) {
       // The horizon: where the ground far ahead appears on the screen.
       const far = this.horizonPoint.set(this.camera.position.x, 0, this.camera.position.z - 600).project(this.camera);

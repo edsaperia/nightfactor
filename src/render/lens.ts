@@ -62,6 +62,8 @@ export function makeLensPass(): ShaderPass {
       uHeight: { value: 720 },
       /** flare strength: 0 = off (skipped) */
       uFlare: { value: 0 },
+      /** 1 in hyperspace: the glow is taken back off the figures' dark numbers (lightFigure.ts), so they cut through it */
+      uCut: { value: 0 },
       /** the renderer's exposure, for the tone mapping this pass finishes with (see below) */
       toneMappingExposure: { value: 1 },
     },
@@ -96,6 +98,7 @@ export function makeLensPass(): ShaderPass {
       uniform float uAspect;
       uniform float uHeight;
       uniform float uFlare;
+      uniform float uCut;
       varying vec2 vUv;
 
       float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
@@ -120,8 +123,9 @@ export function makeLensPass(): ShaderPass {
 
         // Where a floating number is drawn (1), from the frame's alpha less the bloom's.
         float number = 0.0;
-        if (uDof > 0.0 || uFlare > 0.0) {
-          vec3 b = texture2D(tBloom, vUv).rgb;
+        vec3 b = vec3(0.0);
+        if (uDof > 0.0 || uFlare > 0.0 || uCut > 0.0) {
+          b = texture2D(tBloom, vUv).rgb;
           float sceneAlpha = here.a - max(b.r, max(b.g, b.b));
           number = smoothstep(0.08, 0.4, 1.0 - sceneAlpha);
         }
@@ -165,6 +169,14 @@ export function makeLensPass(): ShaderPass {
             col.b += texture2D(tDiffuse, uv + fromCentre * fringe).b;
           }
           col /= 5.0;
+        }
+        if (uCut > 0.0) {
+          // A dark number on a figure of light (it cuts the alpha as the floating numbers do, and is dark where
+          // they are bright): the glow spread over it is taken back off, so it cuts through the glow round it.
+          // (generous: a long number's thin digits cover only part of their pixels)
+          float dark = 1.0 - smoothstep(0.3, 1.2, dot(max(here.rgb - b, 0.0), vec3(0.3, 0.59, 0.11)));
+          float cover = smoothstep(0.02, 0.25, 1.0 - (here.a - max(b.r, max(b.g, b.b))));
+          col = max(col - b * (uCut * cover * dark), 0.0);
         }
         if (uFlare > 0.0) {
           // Soft-capped, so a flare never washes out what is behind it.

@@ -53,6 +53,9 @@ export function figureGlitter(n: number): number {
 export const figureScale = (bikeScale: number): number => 0.95 * Math.pow(bikeScale, 0.6);
 
 const IDENTITY = new THREE.Matrix3();
+/** how bright every figure glows (its colour's luminance), and the most any one channel may reach */
+const GLOW = 2.9;
+const GLOW_MOST = 7;
 
 /**
  * A figure of light, in the shape the drawing uses for a bike (`Bike`), so it rides in the formation's
@@ -189,7 +192,14 @@ export function buildLightFigure(spec: BikeSpec): Bike {
   // Filled with light in the prime's colour (through the live palette: recolour), lifted towards white so a
   // dark prime still glows against the strip.
   const prime = new THREE.Color(spec.neonColor);
-  const glow = track(new THREE.MeshBasicMaterial({ color: prime.clone().lerp(new THREE.Color(1, 1, 1), 0.1).multiplyScalar(3.6), vertexColors: true }));
+  // Every figure glows as hard (Ed, 2026-12-08: "they should all glow that hard"): its colour brought to one
+  // brightness, as bright as a pale prime's, whatever its own (a dark blue is lifted as far as a cream).
+  const fill = prime.clone().lerp(new THREE.Color(1, 1, 1), 0.1);
+  const lum = 0.2126 * fill.r + 0.7152 * fill.g + 0.0722 * fill.b;
+  fill.multiplyScalar(GLOW / Math.max(0.05, lum));
+  const peak = Math.max(fill.r, fill.g, fill.b);
+  if (peak > GLOW_MOST) fill.multiplyScalar(GLOW_MOST / peak);
+  const glow = track(new THREE.MeshBasicMaterial({ color: fill, vertexColors: true }));
   const built = [glow.color.clone()];
   const figure = new THREE.Group();
   figure.add(new THREE.Mesh(track(merged), glow));
@@ -199,6 +209,13 @@ export function buildLightFigure(spec: BikeSpec): Bike {
   const jacketRemap = { value: IDENTITY };
   const backMat = track(new THREE.MeshBasicMaterial({
     transparent: true, side: THREE.DoubleSide, depthWrite: false, color: new THREE.Color(0.02, 0.02, 0.035),
+    // Colour blends as normal transparency; the frame's alpha is cut where the digits are, as the floating
+    // numbers cut it (labels.ts), so the lens (lens.ts, uCut) can take the glow back off them: they cut through it.
+    blending: THREE.CustomBlending,
+    blendSrc: THREE.SrcAlphaFactor,
+    blendDst: THREE.OneMinusSrcAlphaFactor,
+    blendSrcAlpha: THREE.ZeroFactor,
+    blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
   }));
   addRemap(backMat, jacketRemap);
   const backGeo = new THREE.PlaneGeometry(0.3, 0.38, 8, 1);
@@ -348,7 +365,9 @@ export function buildLightFigure(spec: BikeSpec): Bike {
       place();
     },
     setJacket(text: string, color: THREE.Color) {
-      backMat.map = jacketBackTexture(text, color);
+      // A bold dark edge round the digits; the glow is taken off them in the lens (Ed: "can the dark number cut
+      // through the glow somehow?").
+      backMat.map = jacketBackTexture(text, color, 1.6);
       backMat.needsUpdate = true;
       back.visible = true;
     },
