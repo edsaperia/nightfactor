@@ -130,14 +130,9 @@ export const MACHINES: Variant[] = [
   machine('super-tank', 'super-heavy tank', 'war', 2, 1, superTank),
   machine('artillery', 'self-propelled artillery', 'war', 2, 1, artillery),
   // Titans, 149 to 199: one lane, two, or three.
-  machine('war-mech', 'war mech', 'titan', 1, 1, (k, box, b, rng) => {
-    // In one lane: built narrow across (0.62), so it stands in its lane; arms and legs still reach a little out.
-    let out: MachineBuilt = { top: 0, debris: 0 };
-    k.frameMatrix(new THREE.Matrix4().makeScale(0.62, 1, 1), () => {
-      out = warMech(k, box.H * 1.7, b, rng, 0);
-    });
-    return out;
-  }),
+  // In one lane (Ed, 2026-12-08: "above the ground, mechs etc don't have to be constrained to their lane"): full size,
+  // its feet one ahead of the other in its lane, its torso and arms reaching out over the lanes beside it.
+  machine('war-mech', 'war mech', 'titan', 1, 1, (k, box, b, rng) => warMech(k, box.H * 1.7, b, rng, 0, 0, true)),
   machine('war-mech-striding', 'war mech striding over two lanes', 'titan', 2, 1, (k, box, b, rng) => warMech(k, box.H * 2.1, b, rng, Math.max(0, COLUMN / 2 - (box.H * 2.1) / 12), COLUMN / 2)),
   machine('felled-titan-2', 'felled titan', 'titan', 2, 1, (k, box, b, rng) => felledTitan(k, box, 2, b, rng)),
   machine('landship', 'landship', 'titan', 3, 1, landship),

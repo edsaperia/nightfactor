@@ -448,8 +448,10 @@ export function spiderTank(k: Kit, box: MachineBox, b: number, rng: Rng): Machin
     const z = (i - 1) * hl * 0.42;
     const out = (i - 1) * hl * 0.32;
     const broken = b === 1 && i === 2 && s > 0;
-    const knee: V3 = [s * hw * 0.92, body + 1.5, z + out * 0.6];
-    const foot: V3 = broken ? [s * hw * 0.9, 0.25, z + out + 0.8] : [s * hw * 0.98, 0, z + out * 1.5];
+    // Knees high and wide over the lanes beside it (Ed, 2026-12-08: above the ground it need not keep to its lane),
+    // feet back in its own lane.
+    const knee: V3 = [s * hw * 1.9, body + 1.7, z + out * 0.6];
+    const foot: V3 = broken ? [s * hw * 0.8, 0.25, z + out + 0.8] : [s * hw * 0.82, 0, z + out * 1.5];
     // (Idle motion: each leg shifts its weight in turn, unless it is the broken one or the machine burns.)
     idle(k, !broken && b !== 2, 'stride', [s * hw * 0.5, body + 0.1, z], [1, 0, 0], () => leg(k, paint, [s * hw * 0.5, body + 0.1, z], knee, foot, 0.24), ((i + (s > 0 ? 1 : 0)) % 2) * 0.5 + i * 0.08);
   }
@@ -461,7 +463,7 @@ export function spiderTank(k: Kit, box: MachineBox, b: number, rng: Rng): Machin
   k.cyl('metal', C.gunmetal, [0, body + 0.4, 0.2], 1.0, 0.2, 'y', 14);
   // (Idle motion: the gun house traverses on its ring.)
   idle(k, b !== 2, 'traverse', [0, body + 0.4, 0.2], null, () => {
-    k.box('paint', paint, [0, body + 0.9, 0.2], [hw * 1.3, 0.9, 2.8]);
+    k.box('paint', paint, [0, body + 0.9, 0.2], [hw * 1.8, 0.9, 2.8]);
     k.tint = 0;
     for (const s of [-1, 1]) k.put('metal', C.gunmetal, cylGeo(10), [s * 0.3, body + 1.0, -2.4], [0.18 * SQ, 2.6, 0.18], [Math.PI / 2, 0, 0]);
     k.box('metal', C.glass, [0, body + 1.05, -1.21], [hw * 0.9, 0.25, 0.02]);
@@ -492,9 +494,11 @@ export function walker(k: Kit, box: MachineBox, b: number, rng: Rng): MachineBui
   const stride = b === 1 ? 0.4 : 1.2;
   for (const s of [-1, 1]) {
     const z = s * stride;
-    const hip: V3 = [s * hw * 0.62, deck - 0.3, 0];
-    const knee: V3 = [s * hw * 0.78, deck * 0.5, z - 0.9];
-    const foot: V3 = [s * hw * 0.72, 0.15, z];
+    // Its feet one ahead of the other in its lane (Ed, 2026-12-08: "two feet standing parallel to the lane"), its
+    // deck reaching out over the lanes beside it.
+    const hip: V3 = [s * hw * 0.4, deck - 0.3, 0];
+    const knee: V3 = [s * hw * 0.5, deck * 0.5, z - 0.9];
+    const foot: V3 = [s * hw * 0.35, 0.15, z];
     // (Idle motion: the legs shift its weight from one to the other.)
     idle(k, b !== 2, 'stride', hip, [1, 0, 0], () => {
       k.beam('paint', paint, hip, knee, 0.5, 0.6);
@@ -510,20 +514,20 @@ export function walker(k: Kit, box: MachineBox, b: number, rng: Rng): MachineBui
   belly(k, -hw * 0.46, hw * 0.46, -hl * 0.42, hl * 0.42, deck - 0.15, dim(paint, 0.65).getHex());
   k.box('paint', C.olive, [0, deck * 0.5, hl * 0.43], [hw * 0.7, deck * 0.5, 0.05]);
   // The deck: a wide shallow slab with skirts, lamps under it.
-  k.side('paint', paint, [[-hl * 0.55, deck], [-hl * 0.45, deck + 0.7], [hl * 0.55, deck + 0.7], [hl * 0.6, deck + 0.2], [hl * 0.5, deck - 0.2], [-hl * 0.5, deck - 0.2]], hw * 1.9);
+  k.side('paint', paint, [[-hl * 0.55, deck], [-hl * 0.45, deck + 0.7], [hl * 0.55, deck + 0.7], [hl * 0.6, deck + 0.2], [hl * 0.5, deck - 0.2], [-hl * 0.5, deck - 0.2]], hw * 3.4);
   k.tint = 0;
   // A rocket crate, a sensor mast, a gun under the nose.
-  k.box('paint', C.olive, [-hw * 0.3, deck + 1.2, 0.4], [hw * 1.0, 1.0, 2.0]);
-  for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) k.cyl('metal', C.dark, [-hw * 0.3 + (i - 1) * 0.3, deck + 1.0 + j * 0.4, -0.61], 0.11, 0.02, 'z', 8);
-  k.beam('metal', C.steel, [hw * 0.5, deck + 0.7, 1.0], [hw * 0.5, H, 1.0], 0.08);
-  idle(k, b !== 2, 'spin', [hw * 0.5, H, 1.0], null, () => {
-    k.box('metal', C.dark, [hw * 0.5, H, 1.0], [0.4, 0.2, 0.3]);
-    lamp(k, L.red, [hw * 0.5, H + 0.12, 1.0], [0.1, 0.1, 0.1], k.failing());
+  k.box('paint', C.olive, [-hw * 0.9, deck + 1.2, 0.4], [hw * 1.2, 1.0, 2.0]);
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) k.cyl('metal', C.dark, [-hw * 0.9 + (i - 1) * 0.35, deck + 1.0 + j * 0.4, -0.61], 0.11, 0.02, 'z', 8);
+  k.beam('metal', C.steel, [hw * 1.2, deck + 0.7, 1.0], [hw * 1.2, H, 1.0], 0.08);
+  idle(k, b !== 2, 'spin', [hw * 1.2, H, 1.0], null, () => {
+    k.box('metal', C.dark, [hw * 1.2, H, 1.0], [0.4, 0.2, 0.3]);
+    lamp(k, L.red, [hw * 1.2, H + 0.12, 1.0], [0.1, 0.1, 0.1], k.failing());
   });
   k.put('metal', C.gunmetal, cylGeo(10), [0, deck - 0.4, -hl * 0.6], [0.2 * SQ, 1.8, 0.2], [Math.PI / 2, 0, 0]);
-  for (const s of [-1, 1]) lamp(k, LX.white, [s * hw * 0.6, deck - 0.22, -hl * 0.5], [0.3, 0.06, 0.3], k.failing());
-  warnPanel(k, -hw * 0.9, hw * 0.9, deck + 0.25, hl * 0.56, 0.36);
-  beacons(k, [0, deck + 0.8, hl * 0.4], hw * 1.4);
+  for (const s of [-1, 1]) lamp(k, LX.white, [s * hw * 1.2, deck - 0.22, -hl * 0.5], [0.3, 0.06, 0.3], k.failing());
+  warnPanel(k, -hw * 1.5, hw * 1.5, deck + 0.25, hl * 0.56, 0.36);
+  beacons(k, [0, deck + 0.8, hl * 0.4], hw * 2.6);
   k.tag([hw * 0.96, deck + 0.3, -0.5], 1.8, 0.5, 'x', Math.floor(range(k.seeds, 0, 8)));
   if (b === 2) fire(k, [-hw * 0.3, deck + 1.7, 0.6], 0.9);
   k.trim = 1;
@@ -653,24 +657,26 @@ export function artillery(k: Kit, box: MachineBox, b: number, rng: Rng): Machine
  * pistons, plates missing. Not a bright heroic robot, nor a skull-faced one: a rusting demolition
  * machine that was armed. `scale` grows it (two lanes: striding over both).
  */
-export function warMech(k: Kit, H: number, b: number, rng: Rng, stride = 0.5, cx = 0): MachineBuilt {
+export function warMech(k: Kit, H: number, b: number, rng: Rng, stride = 0.5, cx = 0, inline = false): MachineBuilt {
   const paint = pick(rng, TITAN_PAINTS);
   const s0 = H / 12;
   const hip = H * 0.5;
   k.trim = 0.5;
   k.tint = 0.6;
   for (const s of [-1, 1]) {
-    const x = cx + s * (1.0 * s0 + stride);
-    const z = s * 0.8 * s0;
+    // In one lane (`inline`; Ed, 2026-12-08: "two feet standing parallel to the lane") its feet stand one ahead of the
+    // other within the lane, its body and arms reaching out over the lanes beside it, high above the road.
+    const x = inline ? cx + s * 0.3 * s0 : cx + s * (1.0 * s0 + stride);
+    const z = inline ? s * 1.7 * s0 : s * 0.8 * s0;
     const foot: V3 = [x, 0.3 * s0, z - 0.4 * s0];
-    const knee: V3 = [x + s * 0.2 * s0, hip * 0.5, z - 1.4 * s0];
-    const hp: V3 = [cx + s * 1.0 * s0, hip, 0];
+    const knee: V3 = [x + s * (inline ? 0.1 : 0.2) * s0, hip * 0.5, z - 1.4 * s0];
+    const hp: V3 = [cx + s * (inline ? 0.55 : 1.0) * s0, hip, inline ? s * 0.7 * s0 : 0];
     // (Idle motion: its legs shift its weight, one then the other.)
     idle(k, b !== 2, 'stride', hp, [1, 0, 0], () => {
       k.beam('paint', paint, hp, knee, 0.9 * s0, 1.1 * s0);
       k.beam('paint', dim(paint, 0.8), knee, foot, 0.8 * s0, 1.0 * s0);
       k.cyl('metal', C.gunmetal, knee, 0.6 * s0, 1.1 * s0, 'x', 12);
-      k.side('paint', C.dark, [[z - 1.8 * s0, 0], [z - 1.4 * s0, 0.6 * s0], [z + 0.8 * s0, 0.6 * s0], [z + 1.2 * s0, 0]], 1.3 * s0, x);
+      k.side('paint', C.dark, [[z - 1.8 * s0, 0], [z - 1.4 * s0, 0.6 * s0], [z + 0.8 * s0, 0.6 * s0], [z + 1.2 * s0, 0]], (inline ? 0.9 : 1.3) * s0, x);
       k.beam('metal', C.chrome, [hp[0] + s * 0.5 * s0, hip - 0.6 * s0, 0.3 * s0], [knee[0] + s * 0.5 * s0, knee[1] + 0.4 * s0, knee[2] + 0.4 * s0], 0.18 * s0);
       k.box('glow', LX.reflect, [knee[0] + s * 0.56 * s0, knee[1], knee[2]], [0.01, 0.6 * s0, 0.6 * s0]);
     }, s > 0 ? 0.5 : 0);
@@ -695,8 +701,9 @@ export function warMech(k: Kit, H: number, b: number, rng: Rng, stride = 0.5, cx
     k.tint = 0.6;
     // Arms: a cannon pod (right), a demolition claw (left), both hanging heavy.
     for (const s of [-1, 1]) {
-      const sh: V3 = [s * 2.1 * s0, 3.6 * s0, 0];
-      const el: V3 = [s * 2.4 * s0, 1.6 * s0, -0.8 * s0];
+      // In one lane its arms spread wide over the lanes beside it, held well above a bike.
+      const sh: V3 = [s * (inline ? 2.3 : 2.1) * s0, 3.6 * s0, 0];
+      const el: V3 = [s * (inline ? 3.4 : 2.4) * s0, (inline ? 2.4 : 1.6) * s0, -0.8 * s0];
       k.box('paint', paint, sh, [1.0 * s0, 1.2 * s0, 1.6 * s0]);
       k.beam('paint', C.gunmetal, sh, el, 0.55 * s0, 0.6 * s0);
       if (s > 0) {
