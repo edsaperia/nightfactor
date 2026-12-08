@@ -137,6 +137,15 @@ export class Tutorial {
     return this._stage === 'done' ? 'done' : STAGES[this.view];
   }
 
+  /**
+   * The card shown is one of the two on the prime factorisation ("Your gang is the prime factorisation of
+   * your speed" and "30 = 5 × 3 × 2"): the dial moves beside an "=" left of the formation, so the equation
+   * reads out (Ed, 2026-12-08, question 518).
+   */
+  get equation(): boolean {
+    return this._stage !== 'done' && (STAGES[this.view] === 'factors' || STAGES[this.view] === 'thirty');
+  }
+
   /** The furthest card's task is done and it waits to be swiped on. */
   get ready(): boolean {
     return this.done;

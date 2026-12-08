@@ -362,6 +362,38 @@ describe('tutorial (Ed’s script, 2026-12-08)', () => {
     expect(other.hud.closed).toBe(false); // faded once the number passed 7
   });
 
+  it('shows the equation on the two factorisation cards only, by the card shown (question 518)', () => {
+    const { tut, walkTo, ride, until, isOver, s } = setup();
+    expect(tut.equation).toBe(false); // goal
+    walkTo('steer');
+    expect(tut.equation).toBe(false);
+    walkTo('factors');
+    expect(tut.equation).toBe(true);
+    walkTo('thirty');
+    expect(tut.equation).toBe(true);
+    walkTo('smash');
+    expect(tut.equation).toBe(false);
+    tut.nav(-1); // back to 30 = 5 × 3 × 2
+    ride(0.05);
+    expect(tut.viewing).toBe('thirty');
+    expect(tut.equation).toBe(true);
+    tut.nav(-1);
+    tut.nav(-1); // back past the factorisation card to the steer card
+    ride(0.05);
+    expect(tut.viewing).toBe('steer');
+    expect(tut.equation).toBe(false);
+    for (let i = 0; i < 3; i++) tut.nav(1);
+    ride(0.05);
+    expect(tut.viewing).toBe('smash');
+    expect(tut.equation).toBe(false);
+    walkTo('luck');
+    until(() => s.peak === 2, () => [], 2);
+    tut.nav(1); // closed
+    ride(0.05);
+    expect(isOver()).toBe(true);
+    expect(tut.equation).toBe(false);
+  });
+
   it('keeps the road clear of everything it did not place', () => {
     const { s, tut, walkTo, ride } = setup(7);
     walkTo('thirty');

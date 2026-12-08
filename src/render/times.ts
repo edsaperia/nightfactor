@@ -81,8 +81,11 @@ export function timesPlaces(riders: TimesRider[], count: number, out: TimesPlace
   return n;
 }
 
-/** The "×" drawn once: two crossed bars with a soft halo, white (the colour comes from the material). */
-function timesTexture(): THREE.Texture {
+/**
+ * The "×" drawn once: two crossed bars with a soft halo, white (the colour comes from the material). The
+ * "=" (the tutorial's equation, Ed 2026-12-08) is drawn the same way: two level bars, the same strokes and halo.
+ */
+function timesTexture(kind: 'times' | 'equals' = 'times'): THREE.Texture {
   const size = 128;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
@@ -104,10 +107,18 @@ function timesTexture(): THREE.Texture {
     g.lineWidth = width;
     g.shadowBlur = blur;
     g.beginPath();
-    g.moveTo(c - arm, c - arm);
-    g.lineTo(c + arm, c + arm);
-    g.moveTo(c + arm, c - arm);
-    g.lineTo(c - arm, c + arm);
+    if (kind === 'equals') {
+      const gap = arm * 0.5;
+      g.moveTo(c - arm, c - gap);
+      g.lineTo(c + arm, c - gap);
+      g.moveTo(c - arm, c + gap);
+      g.lineTo(c + arm, c + gap);
+    } else {
+      g.moveTo(c - arm, c - arm);
+      g.lineTo(c + arm, c + arm);
+      g.moveTo(c + arm, c - arm);
+      g.lineTo(c - arm, c + arm);
+    }
     g.stroke();
   }
   const tex = new THREE.CanvasTexture(canvas);
@@ -124,9 +135,9 @@ export class TimesSigns {
   private scl = new THREE.Vector3();
   private tint = new THREE.Color();
 
-  constructor() {
+  constructor(kind: 'times' | 'equals' = 'times') {
     this.material = new THREE.MeshBasicMaterial({
-      map: timesTexture(),
+      map: timesTexture(kind),
       transparent: true,
       depthWrite: false,
       fog: false,

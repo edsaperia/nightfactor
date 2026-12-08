@@ -46,7 +46,7 @@ import { HEADLIGHT_WHITE, Headlights } from './headlights';
 import { eraAhead, eraOf, ERAS, isEnergy, nextEra, type Era } from './bikeLadder';
 import { figureGlitter, figureTilt } from './lightFigure';
 import { joinDrift } from './world';
-import { MAX_TIMES, TimesSigns, timesPlaces, type TimesPlace, type TimesRider } from './times';
+import { MAX_TIMES, TIMES_HEIGHT, TimesSigns, timesPlaces, type TimesPlace, type TimesRider } from './times';
 import { CameraDirector, cinematic } from './director';
 import { packPlace, rigBack, SIZE_CAMERA_BACK, SIZE_CAMERA_FROM, SIZE_CAMERA_UP } from './reach';
 import { CALM, calmBody, calmLoose, calmStep, clearDanger, sweepLimits } from './calmLane';
@@ -656,6 +656,19 @@ export class View {
   private timesRiders: TimesRider[] = Array.from({ length: MAX_TIMES + 1 }, () => ({ x: 0, y: 0, z: 0, w: 0, lane: 0 }));
   private timesSorted: TimesRider[] = [];
   private timesOut: TimesPlace[] = Array.from({ length: MAX_TIMES }, () => ({ x: 0, y: 0, z: 0, w: 0 }));
+  /**
+   * The tutorial's equation (Ed, 2026-12-08, question 518): an "=" in the times signs' style where the next
+   * "×" would float to the left of the formation, so the dial (moved beside it by src/hud.ts) reads
+   * [number] = 5 × 3 × 2. `equalsAnchor` is where it stands on screen (CSS pixels), how big it is drawn
+   * (pixels across) and how far it has faded in (0..1, eased; the dial's move follows it).
+   */
+  private equals = new TimesSigns('equals');
+  private equalsPlace: TimesPlace[] = [{ x: 0, y: 0, z: 0, w: 0 }];
+  private equationOn = false;
+  private equationK = 0;
+  private equationLast = -1;
+  private equationAt = new THREE.Vector3();
+  readonly equalsAnchor = { x: 0, y: 0, size: 0, w: 0 };
   /** the sky light and ground bounce, in the palette's colours */
   private hemi = new THREE.HemisphereLight(0x5a58b8, 0x1a0e18, 1.5);
   /** the live colours the bikes were last painted in (see liveColorVersion) */
@@ -783,7 +796,7 @@ export class View {
     this.scene.add(this.obstacles.group, this.ramps.group, this.walls.group, this.runups.group, this.rings.group, this.bursts.group, this.wrecks.group);
     this.scene.add(this.brokenDecks.group);
     this.scene.add(this.headlights.cones, this.tailGlow);
-    this.scene.add(this.times.mesh);
+    this.scene.add(this.times.mesh, this.equals.mesh);
 
     // The composer's buffers keep their depth as a texture, for the lens's depth of field.
     const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(1, 1) });
@@ -823,6 +836,7 @@ export class View {
     this.zeta.mesh.name = 'zeta range';
     this.sky.mesh.name = 'sky';
     this.times.mesh.name = 'times signs';
+    this.equals.mesh.name = 'equals sign';
     this.resize();
     window.addEventListener('resize', () => this.resize());
   }
@@ -2246,6 +2260,57 @@ export class View {
     const n = alive && look.timesGlow > 0 ? timesPlaces(sorted, count, this.timesOut) : 0;
     if (n > 0) this.times.update(this.timesOut, n, this.camera, live.accent.color, look.timesGlow, look.timesSize);
     else this.times.hide();
+    this.placeEquals(alive, count);
+  }
+
+  /** Show the tutorial's equation (the "=" left of the formation, and the dial beside it) or take it away, eased. */
+  setEquation(on: boolean): void {
+    this.equationOn = on;
+  }
+
+  /**
+   * The "=": half a lane left of the leftmost lane, at the height and depth a "×" between two lanes takes,
+   * so it stands where the next "×" to the left would. It fades in and out over about half a second (on
+   * the browser's clock, so a pause or slow motion does not hold it), and its place on screen is worked out
+   * for the dial.
+   */
+  private placeEquals(alive: boolean, count: number): void {
+    const now = performance.now();
+    const dt = this.equationLast < 0 ? 0 : Math.min(0.1, (now - this.equationLast) / 1000);
+    this.equationLast = now;
+    const want = this.equationOn && alive && count > 0 ? 1 : 0;
+    this.equationK += (want - this.equationK) * (1 - Math.exp(-dt / 0.2));
+    if (want === 0 && this.equationK < 0.004) this.equationK = 0;
+    if (want === 1 && this.equationK > 0.996) this.equationK = 1;
+    const a = this.equalsAnchor;
+    const k = this.equationK;
+    a.w = k * k * (3 - 2 * k);
+    if (k <= 0 || count === 0) {
+      a.w = count === 0 ? 0 : a.w;
+      this.equals.hide();
+      return;
+    }
+    let left = this.timesRiders[0];
+    for (let i = 1; i < count; i++) {
+      const r = this.timesRiders[i];
+      if (r.w > 0.01 && (left.w <= 0.01 || r.x < left.x)) left = r;
+    }
+    const p = this.equalsPlace[0];
+    p.x = left.x - this.t.laneWidth / 2;
+    p.y = left.y + TIMES_HEIGHT;
+    p.z = left.z;
+    p.w = a.w;
+    this.equals.update(this.equalsPlace, 1, this.camera, live.accent.color, look.timesGlow, look.timesSize);
+    // On screen: the sign's middle, and its size across in CSS pixels.
+    const v = this.equationAt.set(p.x, p.y, p.z);
+    const dist = v.distanceTo(this.camera.position);
+    v.project(this.camera);
+    const el = this.renderer.domElement;
+    const cw = el.clientWidth || window.innerWidth;
+    const ch = el.clientHeight || window.innerHeight;
+    a.x = ((v.x + 1) / 2) * cw;
+    a.y = ((1 - v.y) / 2) * ch;
+    a.size = (look.timesSize * ch) / (2 * Math.max(0.1, dist) * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2));
   }
 
   /**
