@@ -228,8 +228,9 @@ describe('smash walls', () => {
       return `${seen.size}:${h}:${s.walls.length}:${s.dist.toFixed(3)}`;
     };
     RUNS.forEach(([seed, start], k) => {
-      // (titan arches and the huge band's vehicles off: they came after these recordings, Ed 2026-12-08, questions 490 and 491)
-      const t = { ...gameTuning, hyperspace: false, titanArches: 0, hugeVehicles: 0 };
+      // (titan arches and the huge band's vehicles off: they came after these recordings, Ed 2026-12-08, questions 490 and 491;
+      // the ending only when the ceiling is reached exactly: held at 2^40, 2s ringing to 3s would pass it and end the run)
+      const t = { ...gameTuning, hyperspace: false, titanArches: 0, hugeVehicles: 0, provedOn: 'exact' as const };
       expect(held(seed, { ...t, wallFairness: true }, start), `main ${seed}`).toBe(MAIN[k]);
       expect(held(seed, t, start), `unfair ${seed}`).toBe(UNFAIR[k]);
     });

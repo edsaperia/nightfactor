@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import { perfEnd, perfStart } from '../perf';
 import { chance, makeRng, pick, range } from '../sim/rng';
-import { jacketBackTexture } from './jacket';
+import { JacketShow } from './jacket';
 import { addRemap } from './remap';
 import { Batch, meshesUnder } from './batch';
 import { buildFaceGear, faceGearFor, HEAD_RADIUS, HEAD_STRETCH, type GlowFrom } from './faceGear';
@@ -148,8 +148,9 @@ export interface Bike {
   streamAway?(amount: number): void;
   /** a figure of light only (lightFigure.ts): lean forward from the feet by this angle (radians) */
   setTilt?(radians: number): void;
-  /** a figure of light only: how far it has turned into a stream of glittering light (0 to 1), and its clock (seconds) */
+  /** a figure of light only: how far it has turned into a stream of glittering light (0 to 1) */
   setGlitter?(amount: number): void;
+  /** the clock (seconds): an overloaded jacket number's stepping and glitching, a figure's glitter */
   tick?(dt: number): void;
   /**
    * Put a number on the back of the rider's jacket ("7", or "3²" for a power), glowing in a colour.
@@ -1308,6 +1309,7 @@ export function buildBike(spec: BikeSpec): Bike {
   back.visible = false;
   back.renderOrder = 2;
   body_.add(back);
+  const jacketShow = new JacketShow(back, backMat);
   const headAt = v(shoulder.x + headForward, shoulder.y + 0.17, 0);
   // The head turns on the neck.
   const neck = new THREE.Group();
@@ -1779,9 +1781,10 @@ export function buildBike(spec: BikeSpec): Bike {
       armour.forEach((g, i) => (g.visible = i < layers));
     },
     setJacket(text: string, color: THREE.Color) {
-      backMat.map = jacketBackTexture(text, color);
-      backMat.needsUpdate = true;
-      back.visible = true;
+      jacketShow.set(text, color);
+    },
+    tick(dt: number) {
+      jacketShow.tick(dt);
     },
     recolour(remap: THREE.Matrix3 | null) {
       currentRemap = remap && !isIdentity(remap) ? remap : null;

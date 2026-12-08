@@ -58,7 +58,12 @@ export function erasSheet(renderer: THREE.WebGLRenderer, scene: THREE.Scene, par
   };
   const rowLabels = eras.map((era) => label(ERAS.find((e) => e.era === era)?.name ?? 'hyperspace: figures of light', ''));
   const colLabels = primes.map((p) => label(p.toLocaleString('en-GB'), 'text-align:center'));
+  let last = performance.now();
   const draw = () => {
+    // (the jackets' clock: an overloaded number steps through its pages, glitching)
+    const now = performance.now();
+    for (const { bike } of bikes) bike.tick?.(Math.min(0.1, (now - last) / 1000));
+    last = now;
     const w = window.innerWidth;
     const h = window.innerHeight;
     renderer.setSize(w, h, false);
