@@ -239,7 +239,9 @@ export class Tutorial {
 
   private crashStage(state: SimState, events: readonly SimEvent[]): void {
     if (this.crashed) {
-      // Hit (perhaps a wipeout, waited through in update): the last card.
+      // Hit (perhaps a wipeout, waited through in update): the last card, once a new 2 has landed its leap
+      // (resetting the score mid-leap would cut the leap short, and the wipeout shot waits for the landing).
+      if (state.leap > 0) return;
       this.dropCrash(state);
       this.go('luck', state, events as SimEvent[]);
       return;

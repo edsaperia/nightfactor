@@ -206,8 +206,11 @@ describe('tutorial (Ed’s script, 2026-12-08)', () => {
     until(() => !s.alive, () => [], 10);
     expect(tut.stage).toBe('crash');
     until(() => s.alive, () => [], 4);
-    until(() => tut.stage === 'luck', () => [], 0.1);
+    expect(tut.stage).toBe('crash'); // still in the air
+    until(() => tut.stage === 'luck', () => [], 1.5);
     expect(log.some((e) => e.type === 'respawn')).toBe(true);
+    // The leap is not cut short: the new 2 lands, so the wipeout shot ends.
+    expect(log.some((e) => e.type === 'landed')).toBe(true);
     expect(s.score).toBe(2);
   });
 
