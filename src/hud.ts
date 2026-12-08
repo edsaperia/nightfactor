@@ -1,4 +1,5 @@
 /** On-screen readouts. Plain DOM, driven by state and events; the dial is a small canvas (src/dial.ts). */
+import { makeQr, QR_STEP, QR_URL, QUIET, qrCells, qrGlitch, type QrCell, type QrCode } from './qr';
 import * as THREE from 'three';
 import type { SimEvent, SimState } from './sim/sim';
 import { live } from './render/colors';
@@ -94,6 +95,7 @@ export class Hud {
       onMute(off);
     });
     this.attachCardSwipe();
+    this.wireQr();
     try {
       this.best = Number(localStorage.getItem('battlebike.bestScore')) || 0;
     } catch {
@@ -132,7 +134,7 @@ export class Hud {
     const button = this.pausedCard.querySelector<HTMLButtonElement>('.whisper');
     if (!button) return;
     const show = (v: boolean) => {
-      // On a phone only "whisper" shows (the state by its brightness): the top corner is narrow.
+      // On a phone held upright only "whisper" shows (the state by its brightness), to keep the bottom row clear.
       button.innerHTML = `whisper<span class="state">${v ? ' on' : ' off'}</span>`;
       button.classList.toggle('off', !v);
       button.setAttribute('aria-pressed', v ? 'true' : 'false');
@@ -174,6 +176,142 @@ export class Hud {
     });
   }
 
+  /**
+   * The pause screen's QR card (Ed, 2026-12-08: "a QR code button on the pause page that opens a card that takes you
+   * to nightf.actor"; the hyperspace High Score glitch as the code's texture): src/qr.ts makes the code and each frame's
+   * colours; drawn here while the card is open, the glitch re-thrown every QR_STEP. A tap beside the card, close or Esc
+   * closes it (back to the pause screen; it never resumes); plain shows the ordinary dark-on-light code. Also the
+   * copyright's link (a new tab), whose tap neither resumes nor reaches the game.
+   */
+  private wireQr(): void {
+    const button = this.pausedCard.querySelector<HTMLElement>('.qr');
+    const card = this.pausedCard.querySelector<HTMLElement>('.qrcard');
+    const link = this.pausedCard.querySelector<HTMLElement>('.copyright a');
+    if (link) {
+      link.addEventListener('pointerdown', (e) => e.stopPropagation());
+      link.addEventListener('click', (e) => e.stopPropagation());
+    }
+    if (!button || !card) return;
+    const keep = (target: HTMLElement, act: () => void) => {
+      target.addEventListener('pointerdown', (e) => e.stopPropagation());
+      target.addEventListener('click', (e) => {
+        e.stopPropagation();
+        act();
+      });
+    };
+    keep(button, () => this.openQr());
+    keep(card, () => this.closeQr());
+    keep(card.querySelector<HTMLElement>('.box')!, () => {});
+    keep(card.querySelector<HTMLElement>('.close')!, () => this.closeQr());
+    const plain = card.querySelector<HTMLElement>('.plain')!;
+    keep(plain, () => {
+      this.qrPlain = !this.qrPlain;
+      plain.setAttribute('aria-pressed', String(this.qrPlain));
+      this.drawQr();
+    });
+  }
+
+  private qrCode: QrCode | null = null;
+  private qrPlain = false;
+  private qrFrame = 0;
+  private qrSeed = 0x5eed;
+  private qrLoop = 0;
+  private qrGlitchNow: Uint8Array | null = null;
+
+  /** The QR card is up over the pause screen. */
+  get sharing(): boolean {
+    return this.pausedCard.classList.contains('sharing');
+  }
+
+  openQr(): void {
+    if (!this.root.classList.contains('paused') || this.sharing || this.confirming) return;
+    this.qrCode ??= makeQr(QR_URL);
+    this.pausedCard.classList.add('sharing');
+    this.pausedCard.querySelector<HTMLButtonElement>('.qrcard .close')?.focus();
+    let last = -Infinity;
+    const tick = (now: number) => {
+      if (!this.sharing) return;
+      if (now - last >= QR_STEP * 1000) {
+        last = now;
+        this.qrGlitchNow = qrGlitch(this.qrCode!.size, () => this.qrRand());
+        this.drawQr();
+      }
+      this.qrLoop = requestAnimationFrame(tick);
+    };
+    this.qrLoop = requestAnimationFrame(tick);
+    this.drawQr();
+  }
+
+  closeQr(): void {
+    if (!this.sharing) return;
+    this.pausedCard.classList.remove('sharing');
+    cancelAnimationFrame(this.qrLoop);
+    (document.activeElement as HTMLElement | null)?.blur?.();
+  }
+
+  /** Mulberry32: the pause screen never draws on Math.random. */
+  private qrRand(): number {
+    let t = (this.qrSeed = (this.qrSeed + 0x6d2b79f5) >>> 0);
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+
+  /** One frame of the code: the ground, the glitching data modules as rounded squares, the steady patterns glowing. */
+  private drawQr(): void {
+    const canvas = this.pausedCard.querySelector<HTMLCanvasElement>('.qrcard canvas');
+    const code = this.qrCode;
+    if (!canvas || !code) return;
+    const css = canvas.getBoundingClientRect().width || 333;
+    const px = Math.round(css * Math.min(3, window.devicePixelRatio || 1));
+    if (canvas.width !== px) canvas.width = canvas.height = px;
+    const g = canvas.getContext('2d');
+    if (!g) return;
+    this.qrFrame++;
+    const frame = qrCells(code, this.qrPlain ? null : this.qrGlitchNow, this.qrPlain);
+    const m = px / frame.span;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.shadowBlur = 0;
+    g.fillStyle = frame.ground;
+    g.fillRect(0, 0, px, px);
+    const round = (x: number, y: number, w: number, h: number, r: number) => {
+      g.beginPath();
+      g.roundRect(x, y, w, h, r);
+      g.fill();
+    };
+    // The data modules, rounded; the timing and alignment modules square.
+    const byColour = new Map<string, QrCell[]>();
+    for (const c of frame.cells) {
+      if (c.kind === 1) continue;
+      const list = byColour.get(c.colour) ?? [];
+      list.push(c);
+      byColour.set(c.colour, list);
+    }
+    for (const [colour, list] of byColour) {
+      g.fillStyle = colour;
+      g.beginPath();
+      for (const c of list) {
+        if (c.kind === 0) g.roundRect(c.x * m, c.y * m, m, m, m * 0.12);
+        else g.rect(c.x * m, c.y * m, m, m);
+      }
+      g.fill();
+    }
+    // The finders: a glowing rounded ring and its centre, steady.
+    g.fillStyle = frame.cells.find((c) => c.kind === 1)?.colour ?? '#fff';
+    if (!this.qrPlain) {
+      g.shadowColor = g.fillStyle;
+      g.shadowBlur = m * 0.9;
+    }
+    for (const [fx, fy] of [[QUIET, QUIET], [QUIET + code.size - 7, QUIET], [QUIET, QUIET + code.size - 7]]) {
+      g.beginPath();
+      g.roundRect(fx * m, fy * m, 7 * m, 7 * m, m * 1.4);
+      g.roundRect((fx + 1) * m, (fy + 1) * m, 5 * m, 5 * m, m * 0.7);
+      g.fill('evenodd');
+      round((fx + 2) * m, (fy + 2) * m, 3 * m, 3 * m, m * 0.7);
+    }
+    g.shadowBlur = 0;
+  }
+
   /** The tutorial's confirm is up over the pause screen. */
   get confirming(): boolean {
     return this.pausedCard.classList.contains('confirming');
@@ -200,7 +338,10 @@ export class Hud {
    *              then shows the logo and the score (the peak) over it; otherwise it blurs the frame itself
    */
   showPaused(on: boolean, peak = 0, posed = false): void {
-    if (!on) this.closeConfirm();
+    if (!on) {
+      this.closeConfirm();
+      this.closeQr();
+    }
     this.root.classList.toggle('posed', on && posed);
     document.documentElement.classList.toggle('nf-posed', on && posed);
     this.root.classList.toggle('paused', on);

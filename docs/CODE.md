@@ -112,6 +112,7 @@ src/audio/     Sound, driven by the same events.
                  added and moved lines, where each section starts and ends (the tape), and how to say Riemann
 src/hud.ts     The score (the peak), banners, the best score (saved in the browser, shown nowhere), the pause screen's logo, score, debug button and whisper switch; sizes, places and glows the dial.
 src/scoreDots.ts  The High Score drawn as a dot matrix on a small canvas, its "HI SCORE" label in a 5-dot font, and the digits burning at your peak (fire bands; a block glitch in hyperspace). The flame simulation, the bands, the glitch and the label font are pure and tested.
+src/qr.ts         The pause screen's QR code for nightf.actor (qrcode-generator, level H): which modules are fixed patterns, each frame's glitch colours (scoreDots' blocks, bright colours only) and the cells to draw; drawn by hud.ts. Pure; decoded in test/qr.test.ts.
 src/dial.ts    The dial: ticks counting the number you are on, and the number in segment digits; the pop, roll and sweep on each change.
 src/ending.ts  The ending (Ed, 2026-12-08): its clock (the world's fade, the vortex's glow, the white wash, the music and riser, the
                hand-over to the PROVED loading screen), its words (RIEMANN HYPOTHESIS: PROVED!, QED) and the browser's record of its
@@ -145,6 +146,7 @@ test/          Rules tests (factorising, formations, smashing, armour, jump ramp
                against zeta, the low sun, no hazard colour in any sky, the blend, the lightning's timing and bolts).
                `test/pauseTutorial.test.ts`: no opening hint when a run starts from Play, and the pause screen's tutorial
                button and its confirm (Yes, No, T and Esc) in the page and the code (no DOM under vitest).
+               `test/qr.test.ts`: the pause screen's QR code (src/qr.ts) decodes with jsQR at 50 glitch frames and plain.
 ```
 
 Adding a mechanic usually means: a new intent in `src/input`, a rule and an event in `src/sim`, numbers in `tuning.ts`, and something in `src/render` that reacts to the event.
