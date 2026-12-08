@@ -13,7 +13,7 @@
  *
  * The body is human, not a stick figure (Ed: "curved shoulders, thighs, etc - like humans rather than stick
  * men"; "make them filled and glowing, the number is dark"): filled with light in the prime's colour, shaded in
- * its vertices (brighter facing the camera, a rim of light at the edges) so its curves read without lights.
+ * its vertices (brighter where it faces up and back towards the camera; no rim, Ed) so its curves read without lights.
  *
  * The number is printed straight on the back in dark digits (Ed: "can we put the dark numbers straight on their
  * backs?"), following its curve and leaning with it.
@@ -163,7 +163,7 @@ export function buildLightFigure(spec: BikeSpec): Bike {
   ball(v(0, headY, -0.01), 0.093, 0.118, 0.108);
 
   // One geometry, shaded in its vertices so its curves read without lights: brighter where it faces up and
-  // back towards the riding camera, and brightest at its edges, a rim of light round the figure.
+  // back towards the riding camera (no rim of light at the edges: Ed, 2026-12-08).
   const geos = parts.map((g) => {
     for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
     return g.index ? g.toNonIndexed() : g;
@@ -180,8 +180,7 @@ export function buildLightFigure(spec: BikeSpec): Bike {
       const ny = n.getY(i);
       const nz = n.getZ(i);
       const lit = Math.max(0, nx * key.x + ny * key.y + nz * key.z);
-      const rim = Math.pow(Math.abs(nx), 2.5);
-      const k = 0.62 + 0.35 * lit + 0.7 * rim;
+      const k = 0.75 + 0.4 * lit;
       shade[i * 3] = shade[i * 3 + 1] = shade[i * 3 + 2] = k;
     }
     merged.setAttribute('color', new THREE.BufferAttribute(shade, 3));
