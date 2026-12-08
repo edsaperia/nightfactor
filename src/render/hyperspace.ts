@@ -29,7 +29,9 @@ import { zetaRowComplex } from './zeta';
 
 /** t at the start of every strip (the night sky's Dirichlet galaxy is drawn at the same t), and metres of road per unit of t */
 export const T0 = 1000;
-export const METRES_PER_T = 36;
+// (Ed, 2026-12-08, question 503: zeros "about 8 seconds apart" at a billion: about 1,180 m between zeros near t = 1,000,
+// so 950 m of road to a unit of t; about 5 s apart at top speed. It was 36, zeros at 3 to 5 a second.)
+export const METRES_PER_T = 950;
 /** metres over which the city sinks before the strip's start, and comes back after its end */
 export const THIN_IN = 320;
 export const THIN_OUT = 260;
@@ -84,6 +86,30 @@ const TUNNEL_CURVE = 1.3;
 /** a pole on the ribbon: radius of its ring, metres */
 const POLE_R = 1.6;
 /**
+ * Each zero a small jump (Ed, 2026-12-08: "like the drawbridge but smaller"; drawing only, the rules' road is
+ * continuous): a gap ZERO_GAP metres either side of the zero across the whole strip, a low lip ZERO_LIP high rising over
+ * ZERO_RAMP metres to each edge, and every bike hops over it on an arc HOP_HEIGHT high lasting HOP_TIME seconds at any
+ * speed (a close pair of zeros, a double hop). Under a pole standing at the gap a short bridge stays, in its own lane
+ * (ZERO_BRIDGE), so no pole floats over the void.
+ */
+export const ZERO_GAP = 2.5;
+export const ZERO_LIP = 0.7;
+export const ZERO_RAMP = 16;
+export const HOP_HEIGHT = 1.6;
+export const HOP_TIME = 0.6;
+/** half the width of the bridge left under a pole standing at a zero's gap, in its own lane (metres) */
+export const ZERO_BRIDGE = 2.2;
+/** how high a rider is lifted `dz` metres past a zero (negative before it) whose gap is open by `k`, at `speed` m/s */
+export function zeroHop(dz: number, speed: number, k = 1): number {
+  if (k <= 0) return 0;
+  const a = Math.abs(dz);
+  const half = Math.max(ZERO_GAP + ZERO_RAMP * 0.5, (speed * HOP_TIME) / 2);
+  const lipT = Math.max(0, Math.min(1, (ZERO_GAP + ZERO_RAMP - a) / ZERO_RAMP));
+  const lip = a < ZERO_GAP ? 0 : ZERO_LIP * lipT * lipT * (3 - 2 * lipT);
+  const arc = a < half ? HOP_HEIGHT * (1 - (a / half) * (a / half)) : 0;
+  return k * Math.max(lip, arc);
+}
+/**
  * A pole's skirt (Ed, 2026-12-08: "the base of the poles should be larger, going across a few lanes (you drive straight
  * through it) ... they look more like part of the surface"; then "you can make the skirt a bit higher and the riders fly
  * over it smoothly"): the ribbon itself swells up round each pole's foot, |1/(s − a)| spreading wide, SKIRT_HEIGHT at the
@@ -135,6 +161,11 @@ const RIBBON_VERT = /* glsl */ `
 #define TWIST_SURFACE
 uniform vec4 uSing[${MAX_SING}];
 uniform int uSingN;
+uniform float uZeros[${MAX_MARKS}];
+uniform float uZeroK[${MAX_MARKS}];
+uniform int uZeroN;
+attribute float aShift;
+varying float vLaneS;
 attribute float aAhead;
 attribute float aSigma;
 attribute float aLanes;
@@ -150,7 +181,10 @@ varying float vAlpha;
 varying float vX;
 void main() {
   vAhead = aAhead;
-  vSigma = aSigma;
+  // σ of ζ: on an even number of lanes slid half a lane, so σ = ½ runs down the lane just right of the middle (Ed,
+  // 2026-12-08, question 500); the lanes are counted from the road's own σ (vLaneS) and stay put
+  vSigma = aSigma - aShift;
+  vLaneS = aSigma;
   vLanes = aLanes;
   vAlpha = aAlpha;
   vWidth = aWidth;
@@ -172,6 +206,13 @@ void main() {
     keep *= 1.0 - h;
   }
   p.y += ${SKIRT_HEIGHT.toFixed(1)} * (1.0 - keep);
+  // each zero's low lips either side of its gap (the small jump)
+  for (int i = 0; i < ${MAX_MARKS}; i++) {
+    if (i >= uZeroN) break;
+    float a = abs(aAhead - uZeros[i]);
+    float lt = clamp((${(ZERO_GAP + ZERO_RAMP).toFixed(1)} - a) / ${ZERO_RAMP.toFixed(1)}, 0.0, 1.0);
+    p.y += uZeroK[i] * ${ZERO_LIP.toFixed(2)} * lt * lt * (3.0 - 2.0 * lt) * step(${ZERO_GAP.toFixed(1)}, a);
+  }
   vec4 mvPosition = modelViewMatrix * vec4(p, 1.0);
   gl_Position = projectionMatrix * mvPosition;
 }
@@ -196,7 +237,7 @@ void main() {
   if (vAlpha <= 0.001) discard;
   // how far out past the nearer rail, in road widths (0 at the rail)
   float out1 = max(-vSigma, vSigma - 1.0);
-  if (out1 <= 0.0 || out1 >= 1.0) discard;
+  if (out1 <= 0.0 || out1 >= 0.9) discard;
   float row = uRowNow + vAhead * uRowsPerM;
   vec2 uv = vec2(((vSigma - (${SIGMA_LO.toFixed(1)})) / ${(SIGMA_HI - SIGMA_LO).toFixed(1)} * ${COLS - 1}.0 + 0.5) / ${COLS}.0, (row + 0.5) / ${ROWS}.0);
   vec2 w = texture2D(uZeta, uv).rg * 2.0 - 1.0;
@@ -208,7 +249,7 @@ void main() {
   col = mix(col, uHot * 0.9, smoothstep(0.78, 1.0, k));
   // dimmer than the strip, fading out over a road's width (and into the distance, as the strip does)
   col *= 0.55 * (1.0 - 0.6 * smoothstep(200.0, 700.0, vAhead));
-  float fade = 1.0 - smoothstep(0.0, 1.0, out1);
+  float fade = 1.0 - smoothstep(0.0, 0.9, out1);
   // (from just past the rails, so the rails stay the strip's own bright edges)
   float a = fade * fade * smoothstep(0.0, 0.04, out1) * vAlpha * (1.0 - smoothstep(350.0, ${AHEAD_MAX - 20}.0, vAhead));
   gl_FragColor = vec4(col, a);
@@ -223,8 +264,9 @@ uniform int uSingN, uZeroN, uGramN;
 uniform vec3 uC0, uC1, uC2, uC3, uRailL, uRailR, uLine, uNight, uHot, uHazard;
 uniform vec4 uSing[${MAX_SING}];
 uniform float uZeros[${MAX_MARKS}];
+uniform float uZeroK[${MAX_MARKS}];
 varying float vEdge;
-uniform float uGram[${MAX_MARKS}];
+varying float vLaneS;
 varying float vAhead;
 varying float vSigma;
 varying float vLanes;
@@ -252,6 +294,20 @@ void main() {
   if (vAlpha <= 0.001) discard;
   // (the wide surface beyond the rails is RIBBON_OUTER_FRAG's: this, the costly one, stops 2 m past them)
   if (vSigma * vWidth < -2.0 || (1.0 - vSigma) * vWidth < -2.0) discard;
+  // each zero's gap, across the whole strip (the small jump), but for a short bridge under a pole standing at it, in its
+  // own lane, so a pole never floats over the void (the riders in every other lane still hop)
+  for (int i = 0; i < ${MAX_MARKS}; i++) {
+    if (i >= uZeroN) break;
+    if (abs(vAhead - uZeros[i]) < ${ZERO_GAP.toFixed(1)} * uZeroK[i]) {
+      bool bridged = false;
+      for (int j = 0; j < ${MAX_SING}; j++) {
+        if (j >= uSingN) break;
+        vec4 c = uSing[j];
+        if (abs(vAhead - c.y) < ${(ZERO_GAP + 3).toFixed(1)} && abs(vX - c.x) < ${ZERO_BRIDGE.toFixed(1)}) bridged = true;
+      }
+      if (!bridged) discard;
+    }
+  }
   // Poles: ζ/(s − a) near each, so the lines wind once round it and the modulus climbs; a ring of the hazard colour at its foot.
   float wind = 0.0;
   float lift = 0.0;
@@ -284,7 +340,9 @@ void main() {
   vec3 col = mix(uNight * 0.6, uC0 * 0.7, smoothstep(0.0, 0.35, k));
   col = mix(col, uC2 * 0.85, smoothstep(0.35, 0.72, k));
   col = mix(col, uHot * 0.9, smoothstep(0.78, 1.0, k));
-  col += cyc(arg / TAU + 0.5) * aline(arg * 4.0 / TAU, 0.6) * 0.2 * farK;
+  // ζ's direction as a soft tint of the surface (domain colouring; Ed, 2026-12-08: a curve of constant arg is only the
+  // edge between colour regions now, not a line)
+  col *= mix(vec3(1.0), 0.55 + 0.9 * cyc(arg / TAU + 0.5), 0.4 * farK);
   col *= inside;
 
   float W = vWidth; // metres across the strip
@@ -297,23 +355,25 @@ void main() {
   // lanes. The zeros stay on it.
   // (counted from lane 0, so the lines stay put while an edge lane grows in or leaves; a lane's line grows in from
   // nothing as its lane widens, and fades as a leaving lane narrows)
-  float lc = vEdge + vSigma * vLanes;
+  float lc = vEdge + vLaneS * vLanes;
   float ld = min(fract(lc), 1.0 - fract(lc)) * W / max(vLanes, 1.0);
   float fromEdge = min(lc - vEdge, vEdge + vLanes - lc);
   float grownIn = smoothstep(0.15, 0.5, fromEdge);
-  col += uLine * (aline(lc, 1.1) * 0.32 + exp(-ld * ld * 4.0) * 0.08) * inside * farK * grownIn;
-  col += uLine * (exp(-dc * dc * 60.0) * 0.65 + exp(-dc * dc * 1.5) * 0.05) * inside * farK;
+  float onRoad = step(0.0, vLaneS) * step(vLaneS, 1.0);
+  col += uLine * (aline(lc, 1.1) * 0.32 + exp(-ld * ld * 4.0) * 0.08) * onRoad * farK * grownIn;
+  // The critical line (Ed, 2026-12-08): always a lane's own line (on an even road the surface is slid half a lane), made
+  // special, a double line in the zeros' colour either side of it, with a soft glow.
+  float dcl = abs(dc - 0.17);
+  col += uHot * exp(-dcl * dcl * 900.0) * 0.8 * onRoad * farK;
+  col += uLine * exp(-dc * dc * 1.5) * 0.05 * onRoad * farK;
   col += uRailL * (exp(-dm * dm * 18.0) * 1.8 + exp(-abs(dm) * 1.1) * 0.2) * farK;
   col += uRailR * (exp(-dr * dr * 18.0) * 1.8 + exp(-abs(dr) * 1.1) * 0.2) * farK;
+  // each zero's hot spot, on the critical line at the lips of its gap (the old gate across the strip and the Gram ticks
+  // are gone: Ed, 2026-12-08)
   for (int i = 0; i < ${MAX_MARKS}; i++) {
     if (i >= uZeroN) break;
-    float dz = vAhead - uZeros[i];
-    col += farK * farK * uHot * (exp(-(dz * dz * 2.5 + dc * dc * 8.0)) * 0.8 + exp(-dz * dz * 8.0) * 0.08 * inside);
-  }
-  for (int i = 0; i < ${MAX_MARKS}; i++) {
-    if (i >= uGramN) break;
-    float dz = vAhead - uGram[i];
-    col += uLine * exp(-dz * dz * 12.0) * (1.0 - smoothstep(0.5, 0.8, dc)) * farK;
+    float dz = abs(vAhead - uZeros[i]) - ${ZERO_GAP.toFixed(1)} * uZeroK[i];
+    col += farK * farK * uHot * exp(-(dz * dz * 0.6 + dc * dc * 8.0)) * 0.9;
   }
   col = mix(col, col + uHazard * 1.1, clamp(ring * 0.4, 0.0, 1.0));
   col *= 1.0 - 0.6 * smoothstep(200.0, 700.0, vAhead);
@@ -539,6 +599,8 @@ class Ribbon {
   private readonly width: THREE.BufferAttribute;
   /** the left edge, in lanes from lane 0 (so the lane lines stay put while an edge lane grows or leaves) */
   private readonly edge: THREE.BufferAttribute;
+  /** how far σ is slid (a fraction of the road's width): half a lane on an even road */
+  private readonly shift: THREE.BufferAttribute;
   /** vertices across each row (so the strip can bow into a U or a ^, not only twist as a flat sheet) */
   // (61: enough across, with the surface a road's width past each rail, that a pole's skirt swells up round)
   private static readonly ACROSS = 61;
@@ -553,6 +615,7 @@ class Ribbon {
     this.alpha = new THREE.BufferAttribute(new Float32Array(n * k), 1);
     this.width = new THREE.BufferAttribute(new Float32Array(n * k), 1);
     this.edge = new THREE.BufferAttribute(new Float32Array(n * k), 1);
+    this.shift = new THREE.BufferAttribute(new Float32Array(n * k), 1);
     const ah = new Float32Array(n * k);
     const idx: number[] = [];
     for (let i = 0; i < n; i++) {
@@ -565,7 +628,7 @@ class Ribbon {
         }
       }
     }
-    for (const a of [this.pos, this.sigma, this.lanes, this.alpha, this.width, this.edge]) a.setUsage(THREE.DynamicDrawUsage);
+    for (const a of [this.pos, this.sigma, this.lanes, this.alpha, this.width, this.edge, this.shift]) a.setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('position', this.pos);
     geo.setAttribute('aAhead', new THREE.BufferAttribute(ah, 1));
     geo.setAttribute('aSigma', this.sigma);
@@ -573,6 +636,7 @@ class Ribbon {
     geo.setAttribute('aAlpha', this.alpha);
     geo.setAttribute('aWidth', this.width);
     geo.setAttribute('aEdge', this.edge);
+    geo.setAttribute('aShift', this.shift);
     geo.setIndex(idx);
     this.mesh = new THREE.Mesh(geo, mat);
     this.mesh.frustumCulled = false;
@@ -591,6 +655,8 @@ class Ribbon {
     const w = Math.max(0.5, xR - xL);
     // a road's width beyond each rail (σ from −1 to 2), where the surface carries on and fades out (it was 3 m)
     const margin = w;
+    // on an even number of lanes σ slides half a lane (eased with the lane count as an edge lane tapers in or out)
+    const slide = (0.25 * (1 + Math.cos(Math.PI * lanes))) / Math.max(1, lanes);
     for (let j = 0; j < k; j++) {
       const f = j / (k - 1);
       const v = i * k + j;
@@ -598,6 +664,7 @@ class Ribbon {
       this.sigma.setX(v, (-margin + (w + 2 * margin) * f) / w);
       this.lanes.setX(v, lanes);
       this.edge.setX(v, edge);
+      this.shift.setX(v, slide);
       this.alpha.setX(v, alpha);
       this.width.setX(v, w);
     }
@@ -607,7 +674,7 @@ class Ribbon {
     this.mesh.visible = any;
     this.outer.visible = any;
     if (!any) return;
-    this.pos.needsUpdate = this.sigma.needsUpdate = this.lanes.needsUpdate = this.alpha.needsUpdate = this.width.needsUpdate = this.edge.needsUpdate = true;
+    this.pos.needsUpdate = this.sigma.needsUpdate = this.lanes.needsUpdate = this.alpha.needsUpdate = this.width.needsUpdate = this.edge.needsUpdate = this.shift.needsUpdate = true;
   }
 }
 
@@ -656,6 +723,8 @@ export class Hyperspace {
   private readonly tex: THREE.DataTexture;
   private readonly texData = new Uint8Array(COLS * ROWS * 4);
   private readonly outerMat: THREE.ShaderMaterial;
+  /** each zero's gap, how open (by its t): shut near a pole */
+  private zeroK = new Map<number, number>();
   private rowBase = 0;
   private rowFrom = 0;
   private rowTo = 0;
@@ -723,6 +792,7 @@ export class Hyperspace {
         uC0: c(), uC1: c(), uC2: c(), uC3: c(), uRailL: c(), uRailR: c(), uLine: c(), uNight: c(), uHot: c(), uHazard: c(),
         uSing: { value: Array.from({ length: MAX_SING }, () => new THREE.Vector4()) },
         uZeros: { value: new Array(MAX_MARKS).fill(0) },
+        uZeroK: { value: new Array(MAX_MARKS).fill(0) },
         uGram: { value: new Array(MAX_MARKS).fill(0) },
       },
     });
@@ -811,6 +881,17 @@ export class Hyperspace {
    * How high the poles' skirts lift the ribbon at x (metres across) and `ahead` metres in front of the bikes, as drawn
    * (the highest of any pole near), for the riders to ride over them. 0 out of the void.
    */
+  /** how high the small jump at each zero lifts a rider `ahead` metres in front of the bikes, at `speed` (0 out of the void) */
+  hopAt(ahead: number, speed: number): number {
+    if (!this.group.visible) return 0;
+    const u = this.mat.uniforms;
+    const zs = u.uZeros.value as number[];
+    const zk = u.uZeroK.value as number[];
+    let h = 0;
+    for (let i = 0; i < (u.uZeroN.value as number); i++) h = Math.max(h, zeroHop(ahead - zs[i], speed, zk[i]));
+    return h;
+  }
+
   skirtAt(x: number, ahead: number): number {
     if (!this.group.visible) return 0;
     const su = this.mat.uniforms.uSing.value as THREE.Vector4[];
@@ -942,13 +1023,23 @@ export class Hyperspace {
     // the zeros and Gram points ahead
     this.markZeros(tNow);
     const zs = u.uZeros.value as number[];
+    const zk = u.uZeroK.value as number[];
     let zn = 0;
-    for (const z of this.zeros) if (zn < MAX_MARKS) zs[zn++] = (z - tNow) * METRES_PER_T;
+    const zeroKNow = new Map<number, number>();
+    for (const z of this.zeros) {
+      if (zn >= MAX_MARKS) break;
+      const ahead = (z - tNow) * METRES_PER_T;
+      // (open from the moment it is first drawn; a pole at it keeps a bridge in its own lane, RIBBON_FRAG)
+      const was = this.zeroK.get(z) ?? 1;
+      const k = Math.min(1, was + p.dt / 0.4);
+      zeroKNow.set(z, k);
+      zs[zn] = ahead;
+      zk[zn] = k;
+      zn++;
+    }
+    this.zeroK = zeroKNow;
     u.uZeroN.value = zn;
-    const gs = u.uGram.value as number[];
-    let gn = 0;
-    for (const g of this.grams) if (gn < MAX_MARKS) gs[gn++] = (g - tNow) * METRES_PER_T;
-    u.uGramN.value = gn;
+    u.uGramN.value = 0;
 
     // the poles
     let n = 0;
@@ -1295,7 +1386,8 @@ export class Hyperspace {
     const u = this.vortexMat.uniforms;
     // (a tunnel wants many: the primes to 60,000 at a billion, about 6,000 points, to 120,000 at the ceiling; one draw call)
     u.uCount.value = Math.min(VORTEX_P_MAX, 60000 * Math.pow(2, digits / 6.5));
-    u.uTurn.value = -(t - T0) * 0.2;
+    // (turning as fast along the road as before t was rescaled: 0.2 rad per 36 m)
+    u.uTurn.value = -(t - T0) * 0.2 * (METRES_PER_T / 36);
     // Pouring towards the camera with the speed: half way along a point comes on at about 1.3 times the bikes' speed,
     // near the camera at about their own; the faster they go the faster it pours past.
     const span = (TUNNEL_FAR - TUNNEL_NEAR) * TUNNEL_CURVE * Math.pow(0.5, TUNNEL_CURVE - 1);
