@@ -67,7 +67,7 @@ async function shoot(page, client, size, file, wait = 450) {
   fs.writeFileSync(file, Buffer.from(png.data, 'base64'));
   const info = await page.evaluate(() => {
     const r = (id) => { const b = document.getElementById(id).getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom].map(Math.round); };
-    const card = document.querySelector('#lesson .card:not(.out)');
+    const card = document.querySelector('#lesson .slide:not(.out) .card');
     const t = document.getElementById('lesson').classList.contains('show') ? card.innerText.replace(/\n/g, ' / ') : '';
     const nav = [...document.querySelectorAll('#lesson .nav')].map((b) => (b.disabled ? 'off' : b.classList.contains('ready') ? 'ready' : 'on'));
     const ticked = card.classList.contains('done');

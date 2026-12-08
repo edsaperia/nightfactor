@@ -210,7 +210,8 @@ export class Hud {
   /** The tutorial's card (src/tutorial.ts): a swipe or a tap on < or > (+1 the next card, -1 the one before). Set by main.ts. */
   onCardNav: ((dir: 1 | -1) => void) | null = null;
   private lesson = el('lesson');
-  private deck = this.lesson.querySelector<HTMLElement>('.deck')!;
+  /** <, the card and > together: what slides and is dragged */
+  private lessonSlide = this.lesson.querySelector<HTMLElement>('.slide')!;
   private lessonCard = this.lesson.querySelector<HTMLElement>('.card')!;
   private lessonText = this.lessonCard.querySelector('p')!;
   private lessonRow = this.lesson.querySelector<HTMLElement>('.row')!;
@@ -269,15 +270,16 @@ export class Hud {
 
   /** How far a card travels to leave the screen, CSS pixels. */
   private get offscreen(): number {
-    return window.innerWidth / 2 + this.lessonCard.offsetWidth / 2 + 24;
+    return window.innerWidth / 2 + this.lessonSlide.offsetWidth / 2 + 24;
   }
 
-  /** A copy of the card on screen leaves to the right (step 1) or the left (step -1), from wherever a swipe left it. */
+  /** A copy of the card on screen, with its < and >, leaves to the right (step 1) or the left (step -1), from wherever a swipe left it. */
   private slideOut(step: number): void {
-    const out = this.lessonCard.cloneNode(true) as HTMLElement;
+    const out = this.lessonSlide.cloneNode(true) as HTMLElement;
     out.classList.add('out');
     out.setAttribute('aria-hidden', 'true');
-    this.deck.appendChild(out);
+    out.querySelectorAll('button').forEach((b) => (b.tabIndex = -1));
+    this.lessonRow.appendChild(out);
     const from = this.dragOff;
     if (typeof out.animate !== 'function') return out.remove();
     out
@@ -291,14 +293,14 @@ export class Hud {
       .finished.then(() => out.remove(), () => out.remove());
   }
 
-  /** The card comes in from the left (step 1) or the right (step -1) and eases to a stop. */
+  /** The card, with its < and >, comes in from the left (step 1) or the right (step -1) and eases to a stop. */
   private slideIn(step: number): void {
     clearTimeout(this.snapTimer);
     this.dragOff = 0;
-    this.lessonCard.style.transform = '';
+    this.lessonSlide.style.transform = '';
     this.slide?.cancel();
-    if (typeof this.lessonCard.animate !== 'function') return;
-    this.slide = this.lessonCard.animate(
+    if (typeof this.lessonSlide.animate !== 'function') return;
+    this.slide = this.lessonSlide.animate(
       [
         { transform: `translateX(${-step * this.offscreen}px)`, opacity: 0.2 },
         { transform: 'translateX(0)', opacity: 1 },
@@ -312,10 +314,10 @@ export class Hud {
     clearTimeout(this.snapTimer);
     const from = this.dragOff;
     this.dragOff = 0;
-    this.lessonCard.style.transform = '';
-    if (from === 0 || typeof this.lessonCard.animate !== 'function') return;
+    this.lessonSlide.style.transform = '';
+    if (from === 0 || typeof this.lessonSlide.animate !== 'function') return;
     this.slide?.cancel();
-    this.slide = this.lessonCard.animate([{ transform: `translateX(${from}px)` }, { transform: 'translateX(0)' }], {
+    this.slide = this.lessonSlide.animate([{ transform: `translateX(${from}px)` }, { transform: 'translateX(0)' }], {
       duration: 260,
       easing: 'cubic-bezier(0.2, 0.8, 0.3, 1)',
     });
@@ -330,8 +332,8 @@ export class Hud {
    * Taps on < and > do the same; on a keyboard, comma and full stop (the < and > keys).
    */
   private attachCardSwipe(): void {
-    const card = this.lessonCard;
-    // The whole row takes the swipe (the card and the boxes either side); the card alone moves.
+    const card = this.lessonSlide;
+    // The row takes the swipe; the card and its < and > move together.
     const row = this.lessonRow;
     let id: number | null = null;
     let x0 = 0;
