@@ -289,6 +289,43 @@ export class Sfx {
     this.clatter(lostBike ? 9 : 5, 0.6, 0.14);
   }
 
+  /**
+   * Riding into a pole in hyperspace (Ed, 2026-12-08: "the sound and effect of crashing into a pole should be different,
+   * something more 'laser beam' like"): a laser's zap, nothing of metal. A bright sawtooth and square diving from high to
+   * low (the "pew"), a resonant electric sizzle sweeping down through the noise, a few crackles of discharge, and a soft
+   * low thump under it. `size` 1 a lost bike, less for a rider of a pack, 1.5 the wipeout (longer and lower). About
+   * twenty nodes, made on the spot as a hit's are.
+   */
+  zap(size = 1): void {
+    const k = Math.max(0.5, Math.min(1.6, size));
+    const len = 0.22 + 0.25 * k;
+    this.tone('sawtooth', 2600, 140 / k, len, 0.42);
+    this.tone('square', 1900, 95 / k, len * 0.85, 0.2, 0.012);
+    this.tone('sine', 4200, 700, len * 0.5, 0.28);
+    // the sizzle: a narrow band of noise sweeping down, and a hiss over it
+    this.burst(len * 1.3, 7000, 900, 'bandpass', 0.7, 9);
+    this.burst(len * 1.6, 9000, 4000, 'highpass', 0.35 * k, 0.7, 0.02);
+    // crackles of discharge
+    const n = Math.round(4 + 4 * k);
+    for (let i = 0; i < n; i++) {
+      const f = 2500 + this.rand() * 5000;
+      this.tone('square', f, f * 0.6, 0.012 + this.rand() * 0.02, 0.12, 0.03 + this.rand() * len);
+    }
+    this.tone('sine', 150, 40, 0.25 + 0.2 * k, 0.45 * k);
+  }
+
+  /**
+   * Through a ring row's last ring in hyperspace (the +1; Ed, 2026-12-08: "some kind of effect when you go through the
+   * last one"): a bright rising chime, two notes a fifth apart sweeping up an octave, a bell on top and a shimmer of air.
+   */
+  ringGate(): void {
+    this.tone('sine', 660, 1320, 0.3, 0.3);
+    this.tone('triangle', 990, 1980, 0.28, 0.18, 0.03);
+    this.tone('sine', 2640, 2640, 0.7, 0.12, 0.09);
+    this.tone('sine', 3960, 3960, 0.45, 0.06, 0.11);
+    this.burst(0.5, 3000, 11000, 'bandpass', 0.18, 1.5);
+  }
+
   /** The end of the run: an explosion, then tyres and wreckage sliding to a stop. */
   wipeout(): void {
     this.burst(0.08, 9000, 1500, 'highpass', 1.0);
