@@ -85,3 +85,4 @@ Camera (PR #14, `src/render/director.ts`):
 - **follow**: how far the camera follows the bikes across the road, 0 (the road's middle) to 1 (right behind the formation; `cinematic.follow`, `?follow=`).
 - **near fade**: obstacles and walls dissolving where they come close to the camera (`cinematic.nearFade` metres, `?nearfade=0` off).
 - **hand-held**: the faint slow wander of the camera and the fine vibration that rises with speed.
+- **convoy**: how a long train of bikes (a prime's power, ridden in a line in its lane) changes lane: each bike takes the path the front took, crossing where it crossed, rather than the line swinging as one rigid piece (`src/render/convoy.ts`, Ed 2026-12-08).
