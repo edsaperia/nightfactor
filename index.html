@@ -112,8 +112,6 @@
         flex-direction: column; align-items: center;
       }
       #hud.paused #paused { display: flex; }
-      /* On a phone the hint stays clear of the pause and sound buttons in the bottom corner. */
-      @media (max-width: 560px) { #paused { padding-bottom: max(70px, env(safe-area-inset-bottom)); } }
       /* The pause screen (src/render/pauseScene.ts) draws the blurred game and the posed formation itself,
          under this card: the card only adds the logo, the score and the hint. */
       #hud.posed #paused { background: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
@@ -141,86 +139,103 @@
         filter: drop-shadow(3px 3px 0 #b967ff) drop-shadow(0 0 14px rgba(255, 113, 206, 0.75));
       }
       #paused p { margin: 10px 0 0; font-size: 12px; line-height: 2.1; letter-spacing: 0.22em; text-indent: 0.22em; text-transform: uppercase; text-shadow: 0 0 8px #000, 0 0 3px #000; }
-      /* The debug button (Ed, 2026-12-07): a small pill in the bottom left, in line with the pause and sound
-         buttons and in their style, in the palette's accent (drifting with it). One tap copies the debug text
-         (src/debugLine.ts, replay code and all) to paste into a message; the text itself is not on the screen.
-         The score's corner is free while paused on the pause screen's picture; on the plain card the score
-         stays there, so the button sits above it. */
-      #paused .copydebug {
+      /*
+       * The pause screen's grid (Ed, 2026-12-08: "look at it on different screens and tidy it up; grids, spacing, etc."):
+       * margins of 16 px inside the safe areas, one spacing scale (8, 12, 16, 24 px), and three groups along the bottom
+       * band, centred on the play and sound buttons' line (16 px up, 44 px tall): the settings (whisper, debug) on the
+       * left, the actions (tutorial, QR) centred under the hint, play and sound on the right. The credit and the
+       * copyright are the footer: in the band between the corner groups on a wide screen, in the column above the band
+       * on a narrower one. --band is the band's top, 16 + 44 + 12 px above the bottom inset.
+       */
+      #paused { --pill: 26px; --band: calc(max(16px, env(safe-area-inset-bottom)) + 72px); }
+      #paused .settings {
         position: absolute; left: max(16px, env(safe-area-inset-left)); bottom: calc(max(16px, env(safe-area-inset-bottom)) + 9px);
-        height: 26px; min-width: 76px; padding: 0 12px; box-sizing: border-box; border-radius: 13px; cursor: pointer;
+        display: flex; gap: 8px; align-items: center;
+      }
+      #hud:not(.posed) #paused .settings { bottom: calc(max(16px, env(safe-area-inset-bottom)) + 74px); }
+      /* The pills: the debug button (Ed, 2026-12-07; one tap copies the debug text, src/debugLine.ts, replay code and
+         all, to paste into a message) and the whisper switch (src/audio/whisper.ts; dimmer and struck through when off),
+         in the palette's accent (drifting with it), and the actions' pills, a little larger. */
+      #paused .copydebug, #paused .whisper, #paused .actions button {
+        height: var(--pill); min-width: 76px; padding: 0 12px; box-sizing: border-box; border-radius: 13px; cursor: pointer;
         font: inherit; font-size: 10px; line-height: 24px; letter-spacing: 0.22em; text-indent: 0.22em; text-transform: uppercase; white-space: nowrap;
         color: rgba(var(--accent-rgb, 207, 234, 255), 0.85); background: rgba(10, 6, 20, 0.55);
         border: 1px solid rgba(var(--accent-rgb, 0, 220, 255), 0.45); box-shadow: 0 0 8px rgba(var(--accent-rgb, 0, 220, 255), 0.2);
         text-shadow: 0 0 6px rgba(var(--accent-rgb, 0, 220, 255), 0.6);
-        -webkit-tap-highlight-color: transparent; outline: none; opacity: 0.75; transition: opacity 0.2s, box-shadow 0.2s;
+        -webkit-tap-highlight-color: transparent; outline: none; opacity: 0.8; transition: opacity 0.2s, box-shadow 0.2s;
       }
-      #paused .copydebug:hover, #paused .copydebug:focus-visible, #paused .copydebug.done { opacity: 1; box-shadow: 0 0 12px rgba(var(--accent-rgb, 0, 220, 255), 0.45); }
-      #paused .copydebug:active { transform: scale(0.96); }
-      #hud:not(.posed) #paused .copydebug { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 66px); }
-      /* The whisper switch (src/audio/whisper.ts): the debug button's twin, just above it. Dimmer when off. */
-      #paused .whisper {
-        position: absolute; left: max(16px, env(safe-area-inset-left)); bottom: calc(max(16px, env(safe-area-inset-bottom)) + 43px);
-        height: 26px; min-width: 76px; padding: 0 12px; box-sizing: border-box; border-radius: 13px; cursor: pointer;
-        font: inherit; font-size: 10px; line-height: 24px; letter-spacing: 0.22em; text-indent: 0.22em; text-transform: uppercase; white-space: nowrap;
-        color: rgba(var(--accent-rgb, 207, 234, 255), 0.85); background: rgba(10, 6, 20, 0.55);
-        border: 1px solid rgba(var(--accent-rgb, 0, 220, 255), 0.45); box-shadow: 0 0 8px rgba(var(--accent-rgb, 0, 220, 255), 0.2);
-        text-shadow: 0 0 6px rgba(var(--accent-rgb, 0, 220, 255), 0.6);
-        -webkit-tap-highlight-color: transparent; outline: none; opacity: 0.75; transition: opacity 0.2s, box-shadow 0.2s;
-      }
-      #paused .whisper:hover, #paused .whisper:focus-visible { opacity: 1; }
+      #paused .copydebug:hover, #paused .copydebug:focus-visible, #paused .copydebug.done, #paused .whisper:hover, #paused .whisper:focus-visible,
+      #paused .actions button:hover, #paused .actions button:focus-visible { opacity: 1; box-shadow: 0 0 12px rgba(var(--accent-rgb, 0, 220, 255), 0.45); }
       #paused .whisper.off, #paused .whisper.off:hover { opacity: 0.4; box-shadow: none; text-decoration: line-through; }
-      #paused .whisper:active { transform: scale(0.96); }
-      #hud:not(.posed) #paused .whisper { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 100px); }
-      /* The whisper's credit (CC BY asks for it): small and quiet along the bottom, clear of the corner buttons. */
-      #hud #paused p.credit.credit {
-        position: absolute; left: 0; right: 0; bottom: max(2px, env(safe-area-inset-bottom)); margin: 0; padding: 0 110px;
-        display: block; font-size: 8.5px; line-height: 1.5; letter-spacing: 0.08em; text-indent: 0; text-transform: none;
-        color: rgba(207, 234, 255, 0.45); pointer-events: none;
+      #paused .copydebug:active, #paused .whisper:active, #paused .actions button:active { transform: scale(0.96); }
+      /* The actions (Ed, 2026-12-08, question 526 and the QR card): centred under the hint. */
+      #paused .actions { position: relative; display: flex; gap: 12px; justify-content: center; margin-top: 16px; flex: none; }
+      #paused .actions button { height: 30px; min-width: 112px; border-radius: 15px; font-size: 11px; line-height: 28px; opacity: 0.9; }
+      #paused .actions .qr { min-width: 0; display: inline-flex; align-items: center; gap: 8px; }
+      #paused .actions .qr svg { width: 13px; height: 13px; display: block; }
+      /* The footer: the whisper's credit (CC BY asks for it) and the copyright, small and quiet. */
+      #paused .foot { position: relative; margin-top: 16px; flex: none; max-width: 640px; }
+      #hud #paused .foot p {
+        margin: 0; padding: 0; font-size: 8.5px; line-height: 1.5; letter-spacing: 0.08em; text-indent: 0; text-transform: none; color: rgba(207, 234, 255, 0.45);
       }
-      /* On a phone the bottom corners are taken: the credit sits under the hint (above the buttons' row) and the
-         switch moves to the top left corner. */
+      #hud #paused .foot p.copyright { margin-top: 4px; font-size: 9px; letter-spacing: 0.22em; text-indent: 0.22em; text-transform: uppercase; color: rgba(207, 234, 255, 0.55); }
+      #paused .foot a { color: inherit; text-decoration: none; cursor: pointer; }
+      #paused .foot a:hover, #paused .foot a:focus-visible { color: rgba(var(--accent-rgb, 207, 234, 255), 1); text-decoration: underline; outline: none; }
+      #hud:not(.posed) #paused .foot { display: none; }
+      /* The column ends above the bottom band. */
+      #hud.posed #paused { padding-bottom: var(--band); }
+      /* Wide enough: the footer sits in the band, between the corner groups, and the column ends at the actions. */
+      @media (min-width: 900px) {
+        #hud.posed #paused { padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+        #paused .actions { margin-bottom: 72px; }
+        #paused .foot { position: absolute; left: 272px; right: 272px; bottom: max(8px, env(safe-area-inset-bottom)); margin: 0 auto; max-width: none; }
+      }
+      /* A phone held upright: the whisper pill reads just "whisper" (its state by its brightness), so the settings
+         stay clear of the play and sound buttons at 360 px. */
       @media (max-width: 560px) {
-        #hud #paused p.credit.credit { position: relative; bottom: auto; padding: 4px 16px 0; font-size: 8px; }
-        #hud.posed #paused .whisper { bottom: auto; top: max(16px, env(safe-area-inset-top)); min-width: 0; }
-        #hud.posed #paused .whisper .state { display: none; }
+        #paused .whisper .state { display: none; }
+        #paused .settings .whisper { min-width: 0; }
       }
-      /* The tutorial button (Ed, 2026-12-08, question 526): a pill like the debug button, a little larger, centred at the
-         bottom of the pause screen, clear of the corner buttons and (on a desktop) of the credit under it. */
-      #paused .learn {
-        position: relative; margin: 12px 0 18px; flex: none;
-        height: 30px; min-width: 120px; padding: 0 16px; box-sizing: border-box; border-radius: 15px; cursor: pointer;
-        font: inherit; font-size: 11px; line-height: 28px; letter-spacing: 0.22em; text-indent: 0.22em; text-transform: uppercase; white-space: nowrap;
-        color: rgba(var(--accent-rgb, 207, 234, 255), 0.9); background: rgba(10, 6, 20, 0.55);
-        border: 1px solid rgba(var(--accent-rgb, 0, 220, 255), 0.5); box-shadow: 0 0 8px rgba(var(--accent-rgb, 0, 220, 255), 0.2);
-        text-shadow: 0 0 6px rgba(var(--accent-rgb, 0, 220, 255), 0.6);
-        -webkit-tap-highlight-color: transparent; outline: none; opacity: 0.85; transition: opacity 0.2s, box-shadow 0.2s;
+      /* Low and wide (a phone on its side): the column has little height, so the settings stack in their corner and
+         the footer moves into the band between the corner groups, as on a wide screen. */
+      @media (max-height: 460px) and (min-width: 600px) and (max-width: 899px) {
+        #paused .settings { flex-direction: column; align-items: flex-start; }
+        #paused .foot { position: absolute; left: 166px; right: 166px; bottom: max(8px, env(safe-area-inset-bottom)); margin: 0 auto; max-width: none; }
       }
-      #paused .learn:hover, #paused .learn:focus-visible { opacity: 1; box-shadow: 0 0 12px rgba(var(--accent-rgb, 0, 220, 255), 0.45); }
-      #paused .learn:active { transform: scale(0.96); }
-      /* On a phone the credit is in line above it and the buttons' row is kept clear by the padding. */
-      @media (max-width: 560px) { #paused .learn { margin: 10px 0 0; } }
-      /* Its confirm: over the pause screen, in its style (the PAUSED word's glow, the hint's letters, the pills). */
-      #paused .confirm {
+      /* Low screens: the logo and the score a size smaller, the gaps a step smaller. */
+      @media (max-height: 460px) {
+        #hud #paused .logo h1 { font-size: clamp(24px, 8vh, 40px); }
+        #hud #paused .logo h2 { font-size: clamp(18px, 6vh, 30px); }
+        #paused .actions, #paused .foot { margin-top: 8px; }
+        #paused .hint { margin-top: 4px; }
+      }
+      /* Over the pause screen, in its style: the tutorial's confirm and the QR card. */
+      #paused .confirm, #paused .qrcard {
         position: absolute; inset: 0; z-index: 4; display: none; align-items: center; justify-content: center; cursor: default;
-        background: rgba(6, 3, 14, 0.55); padding: 0 16px;
+        background: rgba(6, 3, 14, 0.6); padding: 0 16px;
       }
-      #paused.confirming .confirm { display: flex; }
-      #paused.confirming .learn, #paused.confirming .copydebug, #paused.confirming .whisper { visibility: hidden; }
-      #paused .confirm .box {
-        max-width: 420px; padding: 22px 24px 20px; border-radius: 16px; background: rgba(10, 6, 20, 0.82);
+      #paused.confirming .confirm, #paused.sharing .qrcard { display: flex; }
+      #paused.confirming .actions, #paused.confirming .settings, #paused.sharing .actions, #paused.sharing .settings { visibility: hidden; }
+      #paused .confirm .box, #paused .qrcard .box {
+        max-width: 420px; padding: 24px; box-sizing: border-box; border-radius: 16px; background: rgba(10, 6, 20, 0.86);
         border: 1px solid rgba(var(--accent-rgb, 0, 220, 255), 0.5); box-shadow: 0 0 24px rgba(var(--accent-rgb, 0, 220, 255), 0.25);
       }
       #hud #paused .confirm p { display: block; margin: 0; font-size: 13px; color: #fff; text-shadow: 0 0 10px #01cdfe, 0 0 3px #000; }
-      #paused .confirm .choices { display: flex; gap: 14px; justify-content: center; margin-top: 18px; }
-      #paused .confirm button {
+      #paused .confirm .choices, #paused .qrcard .choices { display: flex; gap: 12px; justify-content: center; margin-top: 16px; }
+      #paused .confirm button, #paused .qrcard .choices button {
         height: 34px; min-width: 92px; padding: 0 16px; border-radius: 17px; cursor: pointer;
         font: inherit; font-size: 12px; letter-spacing: 0.22em; text-indent: 0.22em; text-transform: uppercase;
         color: #cfeaff; background: rgba(10, 6, 20, 0.6); border: 1px solid rgba(var(--accent-rgb, 0, 220, 255), 0.55);
         box-shadow: 0 0 8px rgba(var(--accent-rgb, 0, 220, 255), 0.2); -webkit-tap-highlight-color: transparent; outline: none;
       }
-      #paused .confirm button:hover, #paused .confirm button:focus-visible { box-shadow: 0 0 14px rgba(var(--accent-rgb, 0, 220, 255), 0.55); color: #fff; }
-      #paused .confirm button:active { transform: scale(0.96); }
+      #paused .confirm button:hover, #paused .confirm button:focus-visible,
+      #paused .qrcard .choices button:hover, #paused .qrcard .choices button:focus-visible { box-shadow: 0 0 14px rgba(var(--accent-rgb, 0, 220, 255), 0.55); color: #fff; }
+      #paused .confirm button:active, #paused .qrcard .choices button:active { transform: scale(0.96); }
+      /* The QR card (src/qr.ts): the code, glitching, the address under it, plain and close. */
+      #paused .qrcard .box { padding: 16px 16px 20px; }
+      #paused .qrcard canvas { display: block; width: min(333px, 70vw, 52vh); height: min(333px, 70vw, 52vh); border-radius: 10px; margin: 0 auto; }
+      #hud #paused .qrcard p.addr { margin: 12px 0 0; font-size: 15px; letter-spacing: 0.18em; text-indent: 0.18em; text-transform: lowercase; color: #fff; text-shadow: 0 0 10px #01cdfe, 0 0 3px #000; }
+      #paused .qrcard .plain[aria-pressed='true'] { color: #fff; border-color: #fff; }
       #paused .card { display: none; }
       #hud:not(.posed) #paused .card { display: block; position: absolute; left: 0; right: 0; top: 34%; padding: 0 20px; }
       #hud:not(.posed) #paused .logo, #hud:not(.posed) #paused .peak, #hud:not(.posed) #paused > p { display: none; }
@@ -752,14 +767,29 @@
         <div class="stage"></div>
         <div class="peak"><span class="label">High Score</span><b class="eq"></b></div>
         <p class="hint"></p>
-        <button class="copydebug" type="button" aria-label="Copy the debug text">debug</button>
-        <button class="whisper" type="button" aria-label="The whispered reading, on or off" aria-pressed="true">whisper<span class="state"> on</span></button>
-        <p class="credit" lang="ja">ささやきの原文：オルガ・ホルツ「<i lang="en">The Riemann Hypothesis for humans</i>」（人間のためのリーマン予想）arXiv:2612.03144・CC&nbsp;BY&nbsp;4.0　仮の声：Kokoro（Apache-2.0）</p>
-        <button class="learn" type="button">tutorial</button>
+        <div class="actions">
+          <button class="learn" type="button">tutorial</button>
+          <button class="qr" type="button" aria-label="A QR code for nightf.actor"><svg viewBox="0 0 13 13" aria-hidden="true"><path fill="currentColor" d="M0 0h5v5H0zM1 1v3h3V1zM8 0h5v5H8zM9 1v3h3V1zM0 8h5v5H0zM1 9v3h3V9zM2 2h1v1H2zM10 2h1v1h-1zM2 10h1v1H2zM6 0h1v2H6zM6 3h1v3H6zM8 6h2v1H8zM11 6h2v1h-2zM6 8h2v1H6zM9 8h1v2H9zM11 8h2v2h-2zM6 10h2v3H6zM9 11h4v2H9z"/></svg>qr</button>
+        </div>
+        <div class="foot">
+          <p class="credit" lang="ja">ささやきの原文：オルガ・ホルツ「<i lang="en">The Riemann Hypothesis for humans</i>」（人間のためのリーマン予想）arXiv:2612.03144・CC&nbsp;BY&nbsp;4.0　仮の声：Kokoro（Apache-2.0）</p>
+          <p class="copyright">&copy; <a href="https://edsaperia.com" target="_blank" rel="noopener">Edward Saperia</a></p>
+        </div>
+        <div class="settings">
+          <button class="whisper" type="button" aria-label="The whispered reading, on or off" aria-pressed="true">whisper<span class="state"> on</span></button>
+          <button class="copydebug" type="button" aria-label="Copy the debug text">debug</button>
+        </div>
         <div class="confirm" role="alertdialog" aria-modal="true" aria-labelledby="confirm-q">
           <div class="box">
             <p id="confirm-q">End this run and start the tutorial?</p>
             <div class="choices"><button class="yes" type="button">Yes</button><button class="no" type="button">No</button></div>
+          </div>
+        </div>
+        <div class="qrcard" role="dialog" aria-modal="true" aria-label="A QR code for nightf.actor">
+          <div class="box">
+            <canvas width="333" height="333" role="img" aria-label="QR code: https://nightf.actor/"></canvas>
+            <p class="addr">nightf.actor</p>
+            <div class="choices"><button class="plain" type="button" aria-pressed="false">plain</button><button class="close" type="button">close</button></div>
           </div>
         </div>
       </div>
