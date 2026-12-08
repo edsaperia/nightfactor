@@ -31,6 +31,9 @@
  */
 export const MASS_LANE = 2.4;
 
+/** The most a bike leans in a lane change, radians: 20° (Ed, 2026-12-08, question 530; it was 0.6, about 34°). */
+export const LEAN_CAP = (20 * Math.PI) / 180;
+
 export const MASS = {
   /** the overshoot: how stiff the spring a bike hangs from (rad/s), its damping, how strongly it swings, and its limit in lanes */
   overshoot: { omega: 17, zeta: 0.6, gain: 0.35, limit: 0.1 },
@@ -54,7 +57,7 @@ export const MASS = {
    * damped its spring is, and the counter-steer flick (rad/s, kicked away from the move as a bike
    * sets off after at least `rest` seconds still; it counts as moving above `moving` m/s)
    */
-  lean: { perSpeed: 0.022, max: 0.6, omega: 15, zeta: 0.4, flick: 1.6, rest: 0.1, moving: 1.5, still: 0.5 },
+  lean: { perSpeed: 0.022, max: LEAN_CAP, omega: 15, zeta: 0.4, flick: 1.6, rest: 0.1, moving: 1.5, still: 0.5 },
   /**
    * The real shape (Ed, 2026-12-08, question 529: "Real shape, same timing"; `look.laneLeanModel`): the
    * lean set by the drawn bike's sideways ACCELERATION, as a real motorbike's is (tan θ = a / g), not its
@@ -66,7 +69,7 @@ export const MASS = {
    * is real, the magnitudes capped. A calm change (src/render/calmLane.ts) is gentle enough to lean
    * nearer the real amount for its acceleration (`calmPerAccel`, about 0.8/g), on a softer spring.
    */
-  real: { rate: 45, perAccel: 0.008, max: 0.6, omega: 32, zeta: 0.55, flick: 6, calmPerAccel: 0.08, calmOmega: 22, calmZeta: 0.9, yawMax: 0.24, yawRate: 18 },
+  real: { rate: 45, perAccel: 0.008, max: LEAN_CAP, omega: 32, zeta: 0.55, flick: 6, calmPerAccel: 0.08, calmOmega: 22, calmZeta: 0.9, yawMax: 0.24, yawRate: 18 },
   /**
    * The drop back (Ed, 2026-12-08: "If really fast change a bike could fall backwards and catch up"): a
    * bike moving across at v m/s while riding on at f m/s spends its speed along a longer, angled path,

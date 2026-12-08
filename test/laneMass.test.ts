@@ -310,7 +310,7 @@ describe('LaneBody: the springier lean with a counter-steer flick', () => {
     let old = 0;
     path.forEach((p, i) => {
       const v = i ? (p - path[i - 1]) / DT : 0;
-      const target = Math.min(0.6, Math.max(-0.6, -v * 0.022));
+      const target = Math.min(MASS.lean.max, Math.max(-MASS.lean.max, -v * 0.022));
       old += (target - old) * Math.min(1, DT * 14);
       expect(b.leanStep(DT, v, 0)).toBeCloseTo(old, 12);
     });

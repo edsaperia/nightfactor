@@ -37,7 +37,7 @@ describe('the headlights', () => {
     expect(basic.uniforms.uHeadPos).toBeUndefined();
   });
 
-  it('follow each front bike: its place, its roll and its scale; and are left off the pause screen', () => {
+  it('follow each front bike: its place, its roll and its scale, the beam kept level; and are left off the pause screen', () => {
     const lights = new Headlights();
     const root = new THREE.Group();
     const bike = new THREE.Group();
@@ -58,8 +58,21 @@ describe('the headlights', () => {
     expect(a.z).toBeCloseTo(-2.5);
     expect(b.x).toBeLessThan(-2.8 - 0.3);
     expect(b.w).toBeCloseTo(a.w / 2);
-    // the second lamp rolls with its bike: its beam's right tips over
-    expect(headlights.uHeadRight.value[1].y).toBeCloseTo(Math.sin(0.4));
+    // the second lamp moves with its bike's roll, but its beam stays level (Ed, 2026-12-08)
+    expect(headlights.uHeadRight.value[1].y).toBeCloseTo(0);
+    expect(headlights.uHeadDir.value[1].x).toBeCloseTo(0);
+    // turned with the bike: a bike turned left aims its beam left, still level
+    lights.begin();
+    bike.rotation.set(0, 0.2, 0.4);
+    lights.add(root, bike, lamp, new THREE.Color(1, 1, 1), 1, 1);
+    lights.end();
+    expect(headlights.uHeadDir.value[0].x).toBeCloseTo(-Math.sin(0.2) * Math.cos(0.12), 2);
+    expect(headlights.uHeadRight.value[0].y).toBeCloseTo(0);
+    bike.rotation.set(0, 0, 0.4);
+    lights.begin();
+    lights.add(root, bike, lamp, new THREE.Color(1, 1, 1), 1, 1);
+    lights.add(root, bike, lamp, new THREE.Color(1, 0, 0), 0.5, 0);
+    lights.end();
     withoutHeadlights(() => expect(headlights.uHeadCount.value).toBe(0));
     expect(headlights.uHeadCount.value).toBe(2);
     // never more than the cap

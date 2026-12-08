@@ -235,6 +235,9 @@ export class Headlights {
     this.qb.setFromEuler(bike.rotation);
     const p = this.p.copy(lamp).multiply(bike.scale).applyQuaternion(this.qb).add(bike.position).applyQuaternion(this.q).add(root.position);
     this.q.multiply(this.qb);
+    // The beam stays level (Ed, 2026-12-08): it turns and pitches with the bike but never rolls with its lean.
+    const f = this.dir.set(0, 0, -1).applyQuaternion(this.q);
+    this.q.setFromEuler(this.e.set(Math.asin(Math.max(-1, Math.min(1, f.y))), Math.atan2(-f.x, -f.z), 0, 'YXZ'));
     const dir = this.dir.set(0, -Math.sin(headlightLook.pitch), -Math.cos(headlightLook.pitch)).applyQuaternion(this.q);
     const right = this.right.set(1, 0, 0).applyQuaternion(this.q);
     const u = headlights;
