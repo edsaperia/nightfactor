@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "build:single": "vite build --mode single",
     "build:lab": "vite build --mode lab",
+    "build:whisperlab": "vite build --mode whisperlab",
     "preview": "vite preview --host",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
