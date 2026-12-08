@@ -22,7 +22,7 @@ export interface MusicOptions {
 }
 import { preparedTakes, Sfx } from './sfx';
 import { BUFFER, bufferHint, learnBuffer, learntBuffer, nextBuffer } from './buffer';
-import { Whisper, whisperSaved, type WhisperStatus } from './whisper';
+import { DEFAULT_VOICE, Whisper, whisperSaved, type WhisperStatus } from './whisper';
 
 export class GameAudio {
   private ctx: AudioContext | null = null;
@@ -208,16 +208,23 @@ export class GameAudio {
       }
       else if (e.type === 'wallCleared') sfx.wallDown(e.rest.length);
       else if (e.type === 'crash') {
-        sfx.wipeout();
+        // (into a pole in hyperspace, a laser's zap, not an explosion: Ed, 2026-12-08)
+        if (e.obstacle?.kind === 'pole') sfx.zap(1.5);
+        else sfx.wipeout();
         this.revving = false;
         this.music?.setMuffled(true);
-      } else if (e.type === 'respawn') sfx.jump(); else if (e.type === 'hit') sfx.hit(e.lostBike);
+      } else if (e.type === 'respawn') sfx.jump(); else if (e.type === 'hit') {
+        if (e.obstacle.kind === 'pole') sfx.zap(e.lostBike ? 1 : 0.7);
+        else sfx.hit(e.lostBike);
+      }
       else if (e.type === 'transform') sfx.transform(e.to > e.from, state.score);
       else if (e.type === 'blocked' || e.type === 'edgeBump') sfx.blocked();
       else if (e.type === 'laneChange') sfx.lane();
       else if (e.type === 'nearMiss') sfx.nearMiss();
       else if (e.type === 'jump') {
+        // (through a ring row's last ring, a chime as well: its payoff)
         sfx.jump();
+        if (e.ramp.ring) sfx.ringGate();
         // A lone rider's trick (src/render/jumpMotion.ts): a rush of air as they go over (none through a ring row: no flight).
         if (!e.ramp.ring && isLoneJump(e.bikes) && look.jumpTricks > 0) sfx.whoosh(Math.min(1.2, tuning.rampAirTime * 0.75));
       }
@@ -277,28 +284,28 @@ export class GameAudio {
   }
 
   /** The whisper's phone-line filter, 0 (clean) to 1 (full, the default): the debug panel's slider. */
-  whisperPhone = 1;
+  whisperPhone = DEFAULT_VOICE.phone;
   setWhisperPhone(s: number): void {
     this.whisperPhone = s;
     this.whisper?.setPhoneStrength(s);
   }
 
   /** The whisper's level in the mix (the debug panel's slider; low under the music, Ed 2026-12-08; 0.35 since Ed's "lower it in the mix", the same day). */
-  whisperLevel = 0.35;
+  whisperLevel = DEFAULT_VOICE.level;
   setWhisperLevel(level: number): void {
     this.whisperLevel = level;
     this.whisper?.setLevel(level);
   }
 
   /** How far away the whisper sounds, 0 to 1 (Ed, 2026-12-08; the debug panel's slider, ?whisperdistance=). */
-  whisperDistance = 0;
+  whisperDistance = DEFAULT_VOICE.distance;
   setWhisperDistance(k: number): void {
     this.whisperDistance = k;
     this.whisper?.setDistance(k);
   }
 
   /** The whisper's pitch, cents up (Ed, 2026-12-08: higher; the debug panel's slider, ?whisperpitch=). */
-  whisperPitch = 0;
+  whisperPitch = DEFAULT_VOICE.pitch;
   setWhisperPitch(cents: number): void {
     this.whisperPitch = cents;
     if (this.whisper) this.whisper.pitch = cents;

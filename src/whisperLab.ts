@@ -5,7 +5,7 @@
  */
 import { masterLimiter } from './audio/audio';
 import { Music } from './audio/music';
-import { DEFAULT_VOICE, lineIds, parseVoiceSettings, VOICE_RANGES, Whisper, type VoiceSettings, type WhisperEntry } from './audio/whisper';
+import { DEFAULT_VOICE, lineIds, PAIR_GAP_MAX, PAIR_GAP_MIN, parseVoiceSettings, RUN_LINES, VOICE_RANGES, Whisper, type VoiceSettings, type WhisperEntry } from './audio/whisper';
 
 const STORE = 'battlebike.whisperLab';
 /** where the line files are: next to the page, or the live site's (a copy of the page opened elsewhere) */
@@ -194,11 +194,16 @@ async function playLine(i: number, then?: () => void): Promise<void> {
   }
 }
 
-function playPair(): void {
-  const i = lineIndex();
-  void playLine(i, () => {
-    pairTimer = window.setTimeout(() => void playLine((i + 1) % ids.length, afterPlay), (3 + Math.random() * 2) * 1000);
-  });
+/** A run as the game plays it: RUN_LINES lines from this one, 3 to 5 s apart. */
+function playRun(): void {
+  const first = lineIndex();
+  const next = (k: number): void => {
+    void playLine((first + k) % ids.length, () => {
+      if (k + 1 < RUN_LINES) pairTimer = window.setTimeout(() => next(k + 1), (PAIR_GAP_MIN + Math.random() * (PAIR_GAP_MAX - PAIR_GAP_MIN)) * 1000);
+      else afterPlay();
+    });
+  };
+  next(0);
 }
 
 function afterPlay(): void {
@@ -255,7 +260,7 @@ sliders();
 changed();
 $('start').addEventListener('click', () => void start());
 $('play').addEventListener('click', () => void playLine(lineIndex(), afterPlay));
-$('pair').addEventListener('click', playPair);
+$('pair').addEventListener('click', playRun);
 $('prev').addEventListener('click', () => {
   $<HTMLInputElement>('line').value = String(Math.max(1, lineIndex()));
   showText();

@@ -69,6 +69,10 @@ A palette's primes are an ordered scale: each prime from 2 to 37 is brighter or 
 
 `?palette=<id>` (ink, steel, jade, dusk, acid, moon, lantern) or the debug panel's `palette` pins one, which also stops the automatic choice and the drift.
 
+## Tanks
+
+The tanks (`src/render/tanks.ts`; Ed, 2026-12-08: "think more scifi tanks", "fatter barrels") are science fiction of the city in decline, built from the obstacle kit: faded war paint tinted by the palette, the vehicles' lighter hazard trim, hazard lamps on the turret, reflective strips on the tracks and red ones across the back. Slab armour chamfered all round; the battle and fortress tanks on four track pods under armoured cowls, the others on full-length tracks with skirts; glowing blue power panels on the fenders, the odd one failing; red sensor eyes across the turret's brow; railgun coils glowing on the scout's and the fortress's guns, a single band on the battle tank's; rocket boxes with lit tube ends on the battle tank's cheek and both of the fortress's; exhaust stacks behind the heavy tank's twin guns; guns 1.8 times as thick as true, so they read from afar. Wrecks are burnt black with their lamps dead, or their turret blown off and lying upside down beside the hull, the ring on fire; abandoned ones have their hatches open and rubbish heaped against them.
+
 ## Riders
 
 Riders shift about in the saddle, easing between poses chosen in `nextPose` (`src/render/view.ts`). Most are small; rarely one looks back, tucks down, sits up, raises a fist, or trails a steel pipe along the road in a shower of sparks. In the console, `battlebike.look.forcePose = 'pipe'` (or `'fist'`) makes every rider do it.
