@@ -130,9 +130,21 @@ function changed(): void {
   }
 }
 
+/** the lines built into the single-file build (whisperLabLines.ts), or none on the site */
+let embedded: Map<string, ArrayBuffer> | null = null;
+const embedding = import.meta.env.MODE === 'whisperlab' ? import('./whisperLabLines').then((m) => (embedded = m.embedded)) : Promise.resolve(null);
+
 async function load(id: string): Promise<AudioBuffer> {
   const got = buffers.get(id);
   if (got) return got;
+  await embedding;
+  const bytes = embedded?.get(id);
+  if (bytes) {
+    const b = await ctx!.decodeAudioData(bytes.slice(0));
+    buffers.set(id, b);
+    return b;
+  }
+  if (embedded) throw new Error(`only lines 1 to ${embedded.size} are in this file`);
   let err: unknown = null;
   for (const base of BASES) {
     try {
@@ -177,8 +189,8 @@ async function playLine(i: number, then?: () => void): Promise<void> {
       then?.();
     }, ms);
     void load(ids[(i + 1) % ids.length]).catch(() => {});
-  } catch {
-    status(`couldn't load ${id}`);
+  } catch (e) {
+    status(`couldn't load ${id}${e instanceof Error && e.message.startsWith('only') ? `: ${e.message}` : ''}`);
   }
 }
 

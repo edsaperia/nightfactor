@@ -17,7 +17,7 @@ try {
 // `vite build --mode lab` makes the music lab as one self-contained file in dist-lab/ (Ed, 2026-12-06:
 // a tool to tune the music in the coordinator's session, not a page on the site).
 // `vite build --mode whisperlab` makes the whisper lab (whisper.html) as one file in dist-whisperlab/, to send to Ed;
-// it fetches the lines from the live site.
+// the first 20 lines are built in (src/whisperLabLines.ts).
 export default defineConfig(({ mode }) => ({
   base: './',
   // The rules tests ride long seeded runs; CI's machines are slower than ours (several sat just past 5 s).
