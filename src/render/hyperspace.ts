@@ -284,7 +284,11 @@ void main() {
   // about the height of a bike, then fade to hazard"): its heat colour where the pole stands (vFoot, worked out from the
   // same ζ and palette as the ribbon) up to about a metre, blending to the hazard colour by about 1.8 m.
   float ym = y * uSizeY - 0.3;
-  float haz = smoothstep(0.9, 1.8, ym);
+  // (Ed, 2026-12-08: "the colour fade at the bottom of the poles should be smoother, so they only become their colour
+  // towards the top": a long, smooth ramp from the ribbon's colour at the foot to the hazard colour, fully reached only in
+  // the top fifth or so, no band; the top and the beam carry the hazard far off. It was ribbon to 0.9 m, hazard by 1.8 m.)
+  float haz = smoothstep(0.04, 0.82, y);
+  haz *= haz * (3.0 - 2.0 * haz);
   vec3 ringC = mix(vFoot * 1.6, uRing, haz);
   vec3 hotC = mix(vFoot * 2.2 + 0.08, uHot, haz);
   float rad = 0.07 / (y + 0.07) * 0.95;
