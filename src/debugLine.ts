@@ -145,7 +145,7 @@ function aheadLine(s: SimState): string {
       return `${m(o.d - s.dist)} ${lane} ${what} #${o.id}`;
     });
   const ramp = s.ramps.find((r) => r.d > s.dist);
-  if (ramp) ahead.push(`ramp ${m(ramp.d - s.dist)} lane ${ramp.lane}`);
+  if (ramp) ahead.push(`${ramp.ring ? 'rings' : 'ramp'} ${m(ramp.d - s.dist)} lane ${ramp.lane}`);
   return ahead.length ? `ahead: ${ahead.join(' · ')}` : 'ahead: nothing';
 }
 

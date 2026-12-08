@@ -25,6 +25,7 @@ import { roadFloor, type Floor } from './sparkFloor';
 import { chooseTrick, isLoneJump, JUMP, jumpArc, landingBounce, packJump, packJumpDone, trickFrame, trickPivot, type PackJumpPoint, type Trick, type TrickFrame, type TrickKind } from './jumpMotion';
 import { Walls } from './walls';
 import { RunUps } from './runup';
+import { RingRows } from './rings';
 import { bend, BEND_START, installBend, keepUntwisted, nearFade, sinkIntoVoid, twistBow, twistCam, twistOn, twistTable, updateBend, voidCam, voidFade, voidZone } from './bend';
 import { followRoll, Hyperspace, THIN_IN, THIN_OUT } from './hyperspace';
 import { SURFACES } from './surfaces';
@@ -548,6 +549,8 @@ export class View {
   private ramps: Ramps;
   private walls: Walls;
   private runups: RunUps;
+  /** in hyperspace, the ring rows that stand for jump ramps (rings.ts) */
+  private rings: RingRows;
   private bursts: Bursts;
   /** spare bike models, by prime */
   private bikePool = new Map<number, Bike[]>();
@@ -725,9 +728,10 @@ export class View {
     this.ramps = new Ramps(this.glowTex, this.t.laneWidth);
     this.walls = new Walls(this.glowTex, this.t.laneWidth);
     this.runups = new RunUps(this.t.laneWidth);
+    this.rings = new RingRows(this.t.laneWidth);
     this.bursts = new Bursts(this.glowTex);
     this.brokenDecks = new BrokenDecks(this.t.laneWidth);
-    this.scene.add(this.obstacles.group, this.ramps.group, this.walls.group, this.runups.group, this.bursts.group, this.wrecks.group);
+    this.scene.add(this.obstacles.group, this.ramps.group, this.walls.group, this.runups.group, this.rings.group, this.bursts.group, this.wrecks.group);
     this.scene.add(this.brokenDecks.group);
     this.scene.add(this.headlights.cones, this.tailGlow);
     this.scene.add(this.times.mesh);
@@ -1222,6 +1226,16 @@ export class View {
         this.bursts.ring(x, e.obstacle.d, WRECKAGE, 5, 0.35);
         this.bursts.debris(x, 0.8, e.obstacle.d, c, e.lostBike ? 30 : 18, state.speed * 0.6, 0.15);
         this.bursts.debris(x, 0.6, e.obstacle.d, WRECKAGE, 14, state.speed * 0.9, 0.12);
+      } else if (e.type === 'jump' && e.ramp.ring) {
+        // Through a ring row's last ring (hyperspace): the +1 with no flight, in a flash of the ramp's light round each bike.
+        const c = rampColor();
+        for (const b of e.bikes) {
+          const slot = this.slots[b.index];
+          if (!slot) continue;
+          this.bursts.spawn(slot.x, 1.2, e.ramp.d, c, 6, 0.35, { follow: true });
+          this.bursts.ring(slot.x, e.ramp.d, c, 6, 0.4);
+        }
+        this.fovKick = Math.max(this.fovKick, 2);
       } else if (e.type === 'jump') {
         // Off the lip: each bike in the ramp's lane takes off, in a spray of the ramp's light.
         const c = rampColor();
@@ -2307,6 +2321,11 @@ export class View {
     );
     this.ramps.update(state.ramps, dist, (r) => ({ x: this.laneToX(r.lane), y: this.lift(r.d) }), dt);
     this.runups.update(state.ramps, dist, state.speed, dt, look.rampRunup, look.uneven, this.laneToX, this.lift);
+    this.rings.update(
+      state.ramps, dist, state.speed, dt, state.factors.map((_, i) => state.leadX + state.facing * i),
+      (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)) / Math.max(1, this.renderer.domElement.height),
+      this.laneToX, this.lift,
+    );
     this.wrecks.update(dist, dt, this.bursts, !state.alive || this.wipeShot, this.lift);
     // Sparks, debris and flashes rest on the surface as drawn: the road's levels and ramps, a broken deck, the
     // drawbridge's leaves (none over its channel), a jump ramp's face and the barriers (Ed, 2026-12-07: sparks clipped into the floor).

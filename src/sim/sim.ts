@@ -283,6 +283,11 @@ export interface Ramp {
   runup: number;
   /** the bikes have gone past it */
   passed: boolean;
+  /**
+   * a ring row (tuning.hyperspaceRings): in hyperspace the ramp is a row of glowing rings round its lane instead, ending
+   * at `d`; riding through gives the same +1 with no flight. Follows the strip (ringsFollowStrip) until the bikes reach it.
+   */
+  ring?: boolean;
 }
 
 /**
@@ -514,7 +519,7 @@ export type SimEvent =
   | { type: 'forcedOff'; prime: number }
   /**
    * bikes went over a jump ramp: each one's index in the formation (lead first) and its number before
-   * and after; `score` is the new score
+   * and after; `score` is the new score. Through a ring row (`ramp.ring`, hyperspace) the same, with no flight (no 'land' follows)
    */
   | { type: 'jump'; ramp: Ramp; bikes: { index: number; from: number; to: number; riders: number }[]; score: number }
   /** a jumping bike came down again */
@@ -734,6 +739,7 @@ function wipeOut(s: SimState, t: Tuning, events: SimEvent[], obstacle: Obstacle 
     s.hyperspace = s.hyperspace.filter((x) => x.from <= s.dist);
     for (const x of s.hyperspace) if (x.to > s.dist) { x.to = s.dist; x.wipe = true; }
     if (t.hyperspace) narrowToCity(s, s.dist + 30);
+    ringsFollowStrip(s, t);
   }
   // Enemy riders behind the bikes are gone: through the wait (respawnDelay) they would ride up past the
   // wreck, into the stretch the new 2 rides in and lands on.
@@ -1614,7 +1620,8 @@ function planHyperspace(s: SimState, t: Tuning): void {
       narrowToCity(s, last.to);
       // Poles already placed beyond the end would stand in the city, where nothing draws them: they are taken away (the
       // drawing fades them out), the corridor is forgotten, and the city's rows are placed afresh from the end on.
-      // Jump ramps beyond it stay, as in the city.
+      // Jump ramps beyond it stay, as in the city: a ring row beyond it is a ramp again (its clear stretches the same).
+      ringsFollowStrip(s, t);
       const beyond = (o: Obstacle) => o.kind === 'pole' && o.d >= last.to;
       if (s.obstacles.some(beyond)) s.obstacles = s.obstacles.filter((o) => !beyond(o));
       if (s.offRoad.some(beyond)) s.offRoad = s.offRoad.filter((o) => !beyond(o));
@@ -1632,6 +1639,22 @@ function planHyperspace(s: SimState, t: Tuning): void {
     // A fork already planned stays as it is: hyperspace starts beyond its merge (no joining or splitting in it).
     if (t.hyperspaceLanes && s.fork && s.fork.joinD + 300 > from - HYPERSPACE_VOID) from = s.fork.joinD + 300 + HYPERSPACE_VOID;
     s.hyperspace.push({ from, to: Infinity });
+    // A ramp already standing in the strip (far beyond sight: the start is hyperspaceAhead on) is a ring row there.
+    ringsFollowStrip(s, t);
+  }
+}
+
+/**
+ * Whether each jump ramp still ahead is a ring row (tuning.hyperspaceRings): in the strip it is, outside it it is a
+ * ramp. Called when a ramp is stood and whenever the strip's start or end is placed (or a wipeout cuts it short). Its
+ * clear stretches are the same either way, so nothing else on the road changes.
+ */
+export function ringsFollowStrip(s: SimState, t: Tuning): void {
+  for (const r of s.ramps) {
+    if (r.passed) continue;
+    const ring = t.hyperspace && t.hyperspaceRings && inHyperspace(s, r.d);
+    if (ring) r.ring = true;
+    else delete r.ring;
   }
 }
 
@@ -1701,6 +1724,7 @@ export function formationScore(bikes: readonly Factor[]): number {
  */
 export function placeRamp(s: SimState, lane: number, d: number, t: Tuning = defaultTuning, runup = runupNow(s, t)): Ramp {
   const ramp: Ramp = { id: ++s.rampCount, lane, d, runup, passed: false };
+  if (t.hyperspace && t.hyperspaceRings && inHyperspace(s, d)) ramp.ring = true;
   s.ramps.push(ramp);
   s.ramps.sort((a, b) => a.d - b.d);
   // An enemy rider gets room to brake as well: one just outside the clear stretch would creep into it.
@@ -1780,7 +1804,8 @@ function placeRamps(s: SimState, t: Tuning): void {
  * The bikes have reached a jump ramp: every bike in its lane jumps and lands
  * one number higher (each rider of a pack too). Nothing is re-factorised: the
  * bike keeps its new number until the next swipe. The score is the product of
- * the bikes, so it changes at once, and the peak with it.
+ * the bikes, so it changes at once, and the peak with it. Through a ring row
+ * (hyperspace) the same, but with no flight: the bikes stay on the ribbon.
  */
 function jumpRamps(s: SimState, t: Tuning, events: SimEvent[]): void {
   s.factors.forEach((b, index) => {
@@ -1804,7 +1829,8 @@ function jumpRamps(s: SimState, t: Tuning, events: SimEvent[]): void {
       jumped.push({ index, from: b.p, to: b.p + 1, riders: b.e });
       b.jumpedFrom ??= b.p;
       b.p += 1;
-      b.air = t.rampAirTime;
+      // A ring row gives the +1 with no flight: the bike stays on the ribbon.
+      if (!ramp.ring) b.air = t.rampAirTime;
     });
     if (!jumped.length) continue;
     s.score = formationScore(s.factors);
