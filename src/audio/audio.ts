@@ -10,6 +10,7 @@ import { bomps } from '../render/obstacleCatalogue';
 import { isLoneJump } from '../render/jumpMotion';
 import { look } from '../render/view';
 import { Music } from './music';
+import { type AudioMend, AudioWatchdog } from './watchdog';
 import { type MusicSettings } from './tempo';
 
 /** How the soundtrack follows the speed (from the address: ?music=synth, ?music=fixed, &musicset=). */
@@ -43,6 +44,15 @@ export class GameAudio {
   /** While the game is paused the whole sound engine is suspended, music clock and all. */
   private paused = false;
   musicOptions: MusicOptions = { tempoFollowsSpeed: true, dnb: true };
+  /**
+   * What the music was last told, so a rebuilt one (the watchdog's mend) carries on where it was: the ending's level
+   * (setEnding), hyperspace, the muffle after a wipeout, the speed and the energy.
+   */
+  private musicTold = { level: 1, hyper: false, muffled: false, speed: 28, energy: 0.5 };
+  /** the watchdog (src/audio/watchdog.ts): once a second, resumes a suspended context and rebuilds silent music */
+  private watchdog: AudioWatchdog | null = null;
+  /** times the watchdog has rebuilt the music */
+  private musicRebuilds = 0;
 
   constructor() {
     try {
@@ -139,20 +149,72 @@ export class GameAudio {
         // (the music through its own level, which the ending fades)
         this.musicBus = this.ctx.createGain();
         this.musicBus.connect(this.master);
-        this.music = new Music(this.ctx, this.musicBus);
         this.whisper = new Whisper(this.ctx, this.master);
         this.applyWhisper();
-        this.music.tempoFollowsSpeed = this.musicOptions.tempoFollowsSpeed;
-        this.music.dnbEnabled = this.musicOptions.dnb;
-        if (this.musicOptions.settings) this.music.settings = this.musicOptions.settings;
         this.sfx = new Sfx(this.ctx, this.master);
-        this.music.start();
+        this.buildMusic();
+        this.startWatchdog();
       }
       if (this.paused) {
         if (this.ctx.state === 'running') void this.ctx.suspend().catch(() => {});
       } else if (this.ctx.state !== 'running') void this.ctx.resume().catch(() => {});
     } catch {
       /* sound refused: the game plays on in silence */
+    }
+  }
+
+  /** Make the music (again, after the watchdog finds it silent or broken), told everything the last one was. */
+  private buildMusic(): void {
+    if (!this.ctx || !this.musicBus) return;
+    const old = this.music;
+    if (old) {
+      old.stop();
+      try {
+        old.out.disconnect();
+      } catch {
+        /* already */
+      }
+    }
+    const m = new Music(this.ctx, this.musicBus);
+    if (old) m.lookahead.stats = old.lookahead.stats;
+    m.tempoFollowsSpeed = this.musicOptions.tempoFollowsSpeed;
+    m.dnbEnabled = this.musicOptions.dnb;
+    if (this.musicOptions.settings) m.settings = this.musicOptions.settings;
+    const told = this.musicTold;
+    m.setSpeed(told.speed);
+    m.setEnergy(told.energy);
+    m.setHyperspace(told.hyper);
+    if (told.muffled) m.setMuffled(true);
+    this.music = m;
+    m.start();
+  }
+
+  private startWatchdog(): void {
+    if (this.watchdog) return;
+    this.watchdog = new AudioWatchdog(
+      () => ({
+        ctx: this.ctx,
+        music: this.music?.out ?? null,
+        sfx: this.sfx?.out ?? null,
+        musicExpected: !this.muted && this.musicTold.level > 0.05,
+        wanted: !this.paused,
+      }),
+      (what) => this.mendAudio(what),
+    );
+    setInterval(() => this.watchdog?.check(), 1000);
+  }
+
+  private mendAudio(what: AudioMend): void {
+    if (what === 'music-silent' || what === 'music-nonfinite') {
+      this.musicRebuilds++;
+      this.buildMusic();
+    } else if (what === 'sfx-nonfinite' && this.ctx && this.master) {
+      try {
+        this.sfx?.out.disconnect();
+      } catch {
+        /* already */
+      }
+      this.sfx = new Sfx(this.ctx, this.master);
     }
   }
 
@@ -181,7 +243,7 @@ export class GameAudio {
   handle(events: readonly SimEvent[], state: SimState): void {
     const sfx = this.sfx;
     // The new 2 rides in: the music opens back up under its leap (muted or not, so it is never left muffled).
-    if (events.some((e) => e.type === 'respawn')) this.music?.setMuffled(false);
+    if (events.some((e) => e.type === 'respawn')) this.muffle(false);
     if (!sfx || this.muted) return;
     for (const e of events) {
       if (e.type === 'smash') {
@@ -195,7 +257,7 @@ export class GameAudio {
         if (e.obstacle?.kind === 'pole') sfx.obliterate(1.5);
         else sfx.wipeout();
         this.revving = false;
-        this.music?.setMuffled(true);
+        this.muffle(true);
       } else if (e.type === 'respawn') sfx.jump(); else if (e.type === 'hit') {
         if (e.obstacle.kind === 'pole') sfx.obliterate(e.lostBike ? 1 : 0.7);
         else sfx.hit(e.lostBike);
@@ -223,6 +285,7 @@ export class GameAudio {
    * ahead of hyperspace, off on riding back into the city or at a wipeout (Hyperspace.musicOn in src/render/hyperspace.ts).
    */
   setHyperspace(on: boolean): void {
+    this.musicTold.hyper = on;
     this.music?.setHyperspace(on);
     this.whisperWanted.hyper = on;
     this.whisper?.setHyperspace(on);
@@ -353,7 +416,7 @@ export class GameAudio {
 
   /** A fresh run from the debug panel (players only ever ride one long run), or after the ending. */
   restart(): void {
-    this.music?.setMuffled(false);
+    this.muffle(false);
     this.setEnding(1, 0);
   }
 
@@ -368,6 +431,7 @@ export class GameAudio {
     const now = ctx.currentTime;
     // (back up gently after the ending, over a few seconds; down promptly)
     const level = Math.max(0, Math.min(1, music));
+    this.musicTold.level = level;
     this.musicBus.gain.setTargetAtTime(level, now, level > this.musicBus.gain.value + 0.01 ? 1.2 : 0.08);
     if (riser > 0 && !this.riser) {
       const gain = ctx.createGain();
@@ -446,9 +510,16 @@ export class GameAudio {
       if (this.sfx && !this.muted) this.sfx.respawnRev(state.respawnIn, t.leapTime);
     }
     // Full energy at 65 m/s (the number 1,000), and no more beyond: the music is already at its busiest.
-    this.music?.setEnergy(Math.min(1, speedFeel(state.speed, t)));
+    this.musicTold.energy = Math.min(1, speedFeel(state.speed, t));
+    this.music?.setEnergy(this.musicTold.energy);
     // The tempo follows the speed, and the gear changes up at the switch point.
+    this.musicTold.speed = state.speed;
     this.music?.setSpeed(state.speed);
+  }
+
+  private muffle(on: boolean): void {
+    this.musicTold.muffled = on;
+    this.music?.setMuffled(on);
   }
 
   /**
@@ -472,10 +543,40 @@ export class GameAudio {
     return this.music ? { heard: this.heardTime(), beats: this.music.recentBeats() } : null;
   }
 
-  /** The soundtrack's tempo, gear and main-thread cost, for the debug readout and checks. */
-  musicStatus(): { bpm: number; gear: string; msPerSec: number; sourcesPerSec: number; sfxTakes: number } | null {
+  /** How far ahead the music is laid now (s; src/audio/scheduler.ts). */
+  get musicAhead(): number {
+    return this.music?.lookahead.stats.ahead ?? 0.35;
+  }
+
+  /**
+   * The soundtrack's tempo, gear and main-thread cost, for the debug readout and checks; and how it has weathered
+   * stalls (src/audio/scheduler.ts: bars held late, re-syncs, seconds left unlaid, the look-ahead now, the longest
+   * tick) and what the watchdog has mended (src/audio/watchdog.ts).
+   */
+  musicStatus(): {
+    bpm: number;
+    gear: string;
+    msPerSec: number;
+    sourcesPerSec: number;
+    sfxTakes: number;
+    late: number;
+    resyncs: number;
+    gap: number;
+    ahead: number;
+    worstTick: number;
+    rebuilds: number;
+    mends: string[];
+  } | null {
     if (!this.music || !this.ctx) return null;
-    return { bpm: this.music.bpm, gear: this.music.gear, ...this.music.readCost(performance.now() / 1000), sfxTakes: preparedTakes() };
+    return {
+      bpm: this.music.bpm,
+      gear: this.music.gear,
+      ...this.music.readCost(performance.now() / 1000),
+      sfxTakes: preparedTakes(),
+      ...this.music.lookahead.stats,
+      rebuilds: this.musicRebuilds,
+      mends: (this.watchdog?.mends ?? []).map((m) => `${m.what} at ${m.at.toFixed(1)} s`),
+    };
   }
 }
 

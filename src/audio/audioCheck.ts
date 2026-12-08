@@ -9,7 +9,8 @@
  *   (sudden jumps), and how hard the limiter is working;
  * - the whisper: what it is doing, and the energy in the speech band (300 to 3,400 Hz) of the voice and of the music
  *   while a line plays;
- * - the main thread: frames over 100 and 250 ms (the music is queued 0.35 s ahead: a longer stall makes it late);
+ * - the main thread: frames over 100 and 250 ms (the music is laid 0.35 s ahead, more after a stall: src/audio/scheduler.ts),
+ *   and the music's own count of bars held late, re-syncs, seconds left unlaid and the watchdog's mends;
  * - with the microphone (a button: the browser asks first): the mic's level against the output's, the device's lag,
  *   dropouts after the game (the output loud, the mic at room level), clicks the mic hears that the game didn't send
  *   (crackle made after the game: the OS, the driver, the speakers), and the speech band during lines and between them.
@@ -281,7 +282,7 @@ export function startAudioCheck(audio: GameAudio): void {
     if (dt > 100) st.slow100++;
     if (dt > 250) {
       st.slow250++;
-      note(`main thread stalled ${Math.round(dt)} ms (the music is queued 350 ms ahead)`);
+      note(`main thread stalled ${Math.round(dt)} ms (the music is laid ${Math.round(audio.musicAhead * 1000)} ms ahead)`);
     }
     st.worstFrame = Math.max(st.worstFrame, dt);
     if (now - lastSecond.at >= 1000) {
@@ -403,6 +404,10 @@ export function startAudioCheck(audio: GameAudio): void {
     }
     lines.push(`frames   ${fps} fps  over 100 ms ${st.slow100}  over 250 ms ${st.slow250}  worst ${Math.round(st.worstFrame)} ms`);
     if (m) lines.push(`music    ${m.bpm.toFixed(0)} bpm ${m.gear}  scheduling ${m.msPerSec.toFixed(1)} ms/s  ${m.sourcesPerSec.toFixed(0)} sources/s`);
+    if (m) {
+      lines.push(`         stalls: bars held late ${m.late}  re-syncs ${m.resyncs}  unlaid ${m.gap.toFixed(2)} s  look-ahead ${m.ahead.toFixed(2)} s  longest tick ${Math.round(m.worstTick * 1000)} ms`);
+      lines.push(`         watchdog: music rebuilt ${m.rebuilds}${m.mends.length ? `  mends ${m.mends.slice(-4).join(', ')}` : '  no mends'}`);
+    }
     if (!w) lines.push('whisper  not started (no sound yet)');
     else {
       lines.push(`whisper  ${w.on ? 'on' : 'OFF (pause screen switch)'}  ${w.active ? 'in play' : 'not in play (title or tutorial)'}  ${w.playing ? `PLAYING ${w.playing}` : w.nextIn !== null ? `next in ${w.nextIn.toFixed(0)} s` : 'waiting'}`);
