@@ -165,6 +165,8 @@ export class Tutorial {
         this.crashed = false;
         return this.crashStage(state);
       case 'luck':
+        // The crash card's numbers go: the last card starts the run again from 2.
+        this.dropCrash(state);
         this.reset = false;
         this.luckStage(state, events);
         return;
@@ -227,6 +229,10 @@ export class Tutorial {
     if (this._stage === 'crash' && events.some((e) => e.type === 'hit' && this.crashIds.includes(e.obstacle.id))) this.crashed = true;
     this.takeNavs(state, events);
     if ((this._stage as TutorialStage) === 'done') return true; // the last card swiped on
+    // Done but not yet swiped on: the smash card keeps sending rows and the crash card keeps sending bigger
+    // numbers for as long as it is up (Ed, 2026-12-08), so there is more to try while reading it.
+    if (state.alive && this.done && this._stage === 'smash') this.sendRow(state);
+    if (state.alive && this.done && this._stage === 'crash') this.sendCrashes(state);
     if (state.alive && !this.done) {
       switch (this._stage) {
         case 'goal':
@@ -310,7 +316,13 @@ export class Tutorial {
       return;
     }
     this.text = CARDS.smash;
-    // A row of 2s and 3s right across the road; another if this one is missed.
+    this.sendRow(state);
+  }
+
+  /** A row of 2s and 3s right across the road, at a lone prime that can break it; another once this one is behind. */
+  private sendRow(state: SimState): void {
+    const f = factorise(state.score);
+    if (!(f.length === 1 && f[0].e === 1 && f[0].p >= 5)) return;
     if (this.wallD < state.dist - 10) {
       this.wallD = state.dist + AHEAD;
       this.wall = [];
@@ -347,10 +359,15 @@ export class Tutorial {
       // Hit (perhaps a wipeout, waited through in update): ticked once a new 2 has landed its leap (the
       // last card resets the score, which mid-leap would cut the leap short; the wipeout shot waits for the landing).
       if (!state.alive || state.leap > 0) return;
-      this.dropCrash(state);
       this.tick();
+      this.crashIds = [];
       return;
     }
+    this.sendCrashes(state);
+  }
+
+  /** Numbers bigger than the rider's in the formation's lanes: another set once these are hit or dodged, followed while far off. */
+  private sendCrashes(state: SimState): void {
     const sent = state.obstacles.filter((o) => this.crashIds.includes(o.id));
     if (!this.crashIds.length || !sent.length || sent.every((o) => o.passed)) {
       // None yet, or dodged: another.

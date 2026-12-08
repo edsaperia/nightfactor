@@ -362,6 +362,40 @@ describe('tutorial (Ed’s script, 2026-12-08)', () => {
     expect(other.hud.closed).toBe(false); // faded once the number passed 7
   });
 
+  it('keeps sending rows of 2s and 3s while the smash card is up, after the first is smashed (Ed)', () => {
+    const { s, tut, walkTo, until, ride, log } = setup();
+    walkTo('smash');
+    until(() => tut.ready);
+    const smashed = () => log.filter((e) => e.type === 'smash').length;
+    const ahead = () => s.obstacles.filter((o) => (o.level === 2 || o.level === 3) && o.d > s.dist).length;
+    ride(0.05);
+    expect(ahead()).toBe(s.roadRight - s.roadLeft + 1); // another row at once
+    const first = smashed();
+    ride(15);
+    expect(tut.stage).toBe('smash'); // still waiting to be swiped on
+    expect(smashed()).toBeGreaterThan(first + 1); // more rows came, and were smashed
+    expect(ahead()).toBeGreaterThan(0); // and another is on its way
+  });
+
+  it('keeps sending bigger numbers while the crash card is up, and takes them away for the last card (Ed)', () => {
+    const { s, tut, walkTo, until, ride, log } = setup();
+    walkTo('crash');
+    until(() => tut.ready, () => [], 20);
+    const hits = () => log.filter((e) => e.type === 'hit').length;
+    const before = hits();
+    const bigger = () => s.obstacles.filter((o) => o.level > s.score && !o.passed && o.d > s.dist).length;
+    ride(0.05);
+    expect(bigger()).toBe(s.factors.length); // another set at once
+    until(() => hits() > before, () => [], 20); // and they hit
+    expect(tut.stage).toBe('crash');
+    until(() => s.alive && s.leap <= 0, () => [], 6);
+    ride(0.5);
+    expect(bigger()).toBe(s.factors.length); // still sending
+    tut.nav(1);
+    until(() => tut.stage === 'luck', () => [], 0.2);
+    expect(bigger()).toBe(0);
+  });
+
   it('keeps the road clear of everything it did not place', () => {
     const { s, tut, walkTo, ride } = setup(7);
     walkTo('thirty');
