@@ -209,6 +209,8 @@ if (params.has('calm')) look.laneCalm = Number(params.get('calm')) || 0;
 if (params.has('dropback')) look.laneDropBack = Number(params.get('dropback')) || 0;
 if (params.has('glide')) look.laneGlide = Number(params.get('glide')) || 0;
 if (params.has('swing')) look.laneSwing = Number(params.get('swing')) || 0;
+// ?individual=0 rides every rider the same swing, timing, reflex, lean and drop back (src/render/riderVariety.ts); a share between.
+if (params.has('individual')) look.riderVariety = Number(params.get('individual')) || 0;
 if (params.has('leanmodel')) look.laneLeanModel = Number(params.get('leanmodel')) || 0;
 if (params.has('zeta')) look.zetaRange = Number(params.get('zeta')) || 0;
 // ?rivers=0 (or any share) sets look.rivers, the river crossings. ?river=near puts one just ahead (its near quay 250 m
@@ -1133,6 +1135,7 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'laneDropBack', 0, 2, 0.05).name('lane drop back');
   looks.add(look, 'laneGlide', 0, 0.5, 0.01).name('lane glide into centre (s)');
   looks.add(look, 'laneSwing', 0, 0.75, 0.01).name('lane swing past centre (m)');
+  looks.add(look, 'riderVariety', 0, 1, 0.05).name('riders clearly individual (0 = in sync)');
   looks.add(look, 'jumpHeight', 0, 1.5, 0.05).name('jump height (0 = old)');
   looks.add(look, 'jumpTricks', 0, 1, 1).name('jump tricks (lone rider)');
   looks.add(look, 'timesPerRider', 0, 1, 1).name('times signs: 1 every rider, 0 lanes only');
