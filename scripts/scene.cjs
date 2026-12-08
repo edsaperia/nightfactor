@@ -83,7 +83,9 @@ function sizeOf(name, scale, final) {
 
 /**
  * In the page, after the bench's harness: window.nfScene, the scene API.
- *   nfScene.step(n, { draw: 'last' | 'all' | 'none', inputs: { 3: ['up'] } })  n fixed steps, synchronously
+ *   nfScene.step(n, { draw: 'last' | 'all' | 'none', inputs: { 3: ['up'] }, times: true })  n fixed steps,
+ *                                synchronously (times: each step's JavaScript and whole-frame milliseconds, with the
+ *                                GPU waited for, and its draw calls and triangles)
  *   nfScene.act('up')            one input now (see --inputs)
  *   nfScene.info()               the state now
  *   nfScene.draw()               draw the frame now, without moving time on
@@ -125,9 +127,10 @@ function sceneApi() {
   const one = (draw) => {
     const view = bb() && bb().view;
     if (view) view.drawFrames = draw;
-    window.__bench.step(1);
+    const rec = window.__bench.step(1)[0];
     if (view) view.drawFrames = true;
     tickAnims();
+    return rec;
   };
   const card = () => {
     const lesson = document.getElementById('lesson');
@@ -152,11 +155,13 @@ function sceneApi() {
     step(n, opts = {}) {
       const draw = opts.draw || 'last';
       const inputs = opts.inputs || {};
+      const times = [];
       for (let i = 0; i < n; i++) {
         for (const a of inputs[i] || []) S.act(a);
-        one(draw === 'all' || (draw === 'last' && i === n - 1));
+        const rec = one(draw === 'all' || (draw === 'last' && i === n - 1));
+        if (opts.times) times.push({ js: rec.js, whole: rec.whole, calls: rec.calls, tris: rec.tris });
       }
-      return S.info();
+      return opts.times ? { ...S.info(), times } : S.info();
     },
     draw() {
       const g = bb();
@@ -227,6 +232,7 @@ async function start(o = {}) {
   const pages = [];
   return {
     dist,
+    browser,
     /** A page at this size, reused for every scene loaded in it. */
     async open(sizeName, opts = {}) {
       const size = typeof sizeName === 'string' ? sizeOf(sizeName, opts.scale, opts.final) : sizeName;
