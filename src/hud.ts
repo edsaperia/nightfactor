@@ -590,6 +590,7 @@ export class Hud {
     if (k > 0) {
       this.equationPlace(equation!, left, top, k, margin, w, h);
     } else if (this.dialInEquation) {
+      this.equationRoom = 0;
       // Back home: the last eased step was there already, so CSS easing takes over again without a jump.
       this.dialInEquation = false;
       this.dialBox.classList.add('placed');
@@ -616,6 +617,8 @@ export class Hud {
     }
   }
 
+  /** how far from the left edge the "=" must stand for the dial to fit beside it at 72% (CSS pixels; 0 when not shown) */
+  equationRoom = 0;
   /** the dial is (partly) in its equation place: its transform is set here each frame, not eased by CSS */
   private dialInEquation = false;
   /** the equation place, eased (screen CSS pixels and scale; NaN before the first) */
@@ -643,6 +646,8 @@ export class Hud {
     const width = Math.max(1, this.dial.width);
     const c = this.dial.centre;
     const right = eq.x - Math.max(10, eq.size * 0.7);
+    // What the dial needs beside the "=" at 72%: the camera backs off until the "=" stands there (src/render/view.ts).
+    this.equationRoom = margin + width * 0.72 + Math.max(10, eq.size * 0.7) + 4;
     let s = Math.min(0.72, (right - margin) / width);
     let x: number;
     let y: number;
