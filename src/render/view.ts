@@ -20,7 +20,8 @@ import { hugeColours } from './hugeColours';
 import { PALETTES } from './palettes';
 import { aside, baseColorOf, live, liveColorVersion, livePrime, primeColor, primeTier } from './colors';
 import { obstacleDebris, Obstacles } from './obstacles';
-import { rampColor, Ramps, RAMP_HEIGHT, RAMP_LENGTH } from './ramps';
+import { rampColor, Ramps, RAMP_HEIGHT, RAMP_LENGTH, RAMP_WIDTH } from './ramps';
+import { roadFloor, type Floor } from './sparkFloor';
 import { chooseTrick, isLoneJump, JUMP, jumpArc, landingBounce, packJump, packJumpDone, trickFrame, trickPivot, type PackJumpPoint, type Trick, type TrickFrame, type TrickKind } from './jumpMotion';
 import { Walls } from './walls';
 import { RunUps } from './runup';
@@ -570,6 +571,8 @@ export class View {
   /** how high above the ground the bikes are, and the road's height elsewhere relative to that */
   private elevation = 0;
   private lift: (d: number) => number = () => 0;
+  /** the drawn surface the sparks and debris land on (sparkFloor.ts), relative to the bikes */
+  private floor: Floor = (_x, d) => this.lift(d);
   /** how steeply the road is climbing under the bikes (rise over run) */
   private slope = 0;
   /** the slope the camera follows: eased through a fall off a broken deck, otherwise the slope itself */
@@ -1981,10 +1984,14 @@ export class View {
         if (r.hands > 0 || r.fly > 0) LAGGED.pipe *= 1 - Math.max(r.hands, r.fly);
         r.bike.setPose(LAGGED);
       } else r.bike.setPose(r.pose);
-      if (r.pose.pipe > 0.9 && alive) {
-        const tip = r.bike.pipeTip;
-        this.bursts.debris(slot.x + x + tip.x, 0.06, dist - (rootBack + z + tip.z), SPARK, 2 + Math.floor(Math.random() * 3), speed * 0.35, 0.05);
-        if (Math.random() < 0.5) this.bursts.spawn(slot.x + x + tip.x, 0.1, dist - (rootBack + z + tip.z), SPARK, 1.3, 0.14);
+      // The pipe throws sparks only where it is on the road: not with the bike in the air (a jump, the drop off a
+      // broken deck, a pack's ripple over a ramp) nor over an open drawbridge's channel, where there is no road.
+      const tipX = slot.x + x + r.bike.pipeTip.x;
+      const tipD = dist - (rootBack + z + r.bike.pipeTip.z);
+      const flying = slot.jumpT >= 0 || (slot.leapT ?? -1) >= 0 || (slot.above ?? 0) > 0.05 || hopY > 0.05;
+      if (r.pose.pipe > 0.9 && alive && !flying && Number.isFinite(this.floor(tipX, tipD))) {
+        this.bursts.debris(tipX, 0.06, tipD, SPARK, 2 + Math.floor(Math.random() * 3), speed * 0.35, 0.05);
+        if (Math.random() < 0.5) this.bursts.spawn(tipX, 0.1, tipD, SPARK, 1.3, 0.14);
       }
       for (let w = 0; w < 2; w++) r.bike.wheels[w].rotation.z -= (speed * dt) / r.bike.wheelRadii[w];
       const tail = r.bike.tailLight;
@@ -2297,7 +2304,12 @@ export class View {
     this.ramps.update(state.ramps, dist, (r) => ({ x: this.laneToX(r.lane), y: this.lift(r.d) }), dt);
     this.runups.update(state.ramps, dist, state.speed, dt, look.rampRunup, look.uneven, this.laneToX, this.lift);
     this.wrecks.update(dist, dt, this.bursts, !state.alive || this.wipeShot, this.lift);
-    this.bursts.update(dist, dt, this.lift);
+    // Sparks, debris and flashes rest on the surface as drawn: the road's levels and ramps, a broken deck, the
+    // drawbridge's leaves (none over its channel), a jump ramp's face and the barriers (Ed, 2026-12-07: sparks clipped into the floor).
+    this.floor = roadFloor(this.lift, crossings, state.ramps, this.laneToX, { width: RAMP_WIDTH * this.t.laneWidth, length: RAMP_LENGTH, height: RAMP_HEIGHT },
+      (d) => this.world.barriersAt(d),
+    );
+    this.bursts.update(dist, dt, this.lift, this.floor, this.elevation);
     pt = perfSlow(pt, 'walls, ramps, wrecks update');
     const rebuilt = this.syncFormation(state, leadLane);
     this.rideIncoming(state, alpha, dist, dt);
