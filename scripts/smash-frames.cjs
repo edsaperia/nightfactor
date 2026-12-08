@@ -158,6 +158,8 @@ async function main() {
   const page = await context.newPage();
   const problems = [];
   page.on('pageerror', (e) => problems.push(String(e)));
+  page.on('crash', () => process.stderr.write('the page crashed\n'));
+  page.on('console', (m) => { if (m.type() === 'error') process.stderr.write(`console: ${m.text()}\n`); });
   await page.addInitScript(() => { window.__benchHitches = true; window.__noLoader = true; });
   await page.addInitScript(countAudio);
   if (o.mute) await page.addInitScript(() => { try { localStorage.setItem('battlebike.muted', '1'); } catch { /* none */ } });
