@@ -232,6 +232,8 @@ export class Hud {
   card(view: CardView): void {
     const step = this.cardIndex < 0 ? 1 : Math.sign(view.index - this.cardIndex);
     const wasShown = this.lesson.classList.contains('show');
+    // The task just done on the card in view: the whole card pulses once (Ed, 2026-12-08).
+    const justDone = step === 0 && wasShown && view.done && !this.cardView?.done && view.index === view.reached;
     if (step !== 0 && wasShown && this.cardIndex >= 0) this.slideOut(step);
     this.cardIndex = view.index;
     this.cardView = view;
@@ -248,6 +250,21 @@ export class Hud {
     this.lesson.classList.add('show');
     if (step !== 0) this.slideIn(step);
     else if (this.dragOff !== 0 && !this.dragging) this.springBack();
+    if (justDone) this.pulseCard();
+  }
+
+  /** One gold pulse of the whole card: a swell and a glow that fades, as its task is done. */
+  private pulseCard(): void {
+    const card = this.lessonCard;
+    if (typeof card.animate !== 'function' || this.dragging) return;
+    card.animate(
+      [
+        { transform: 'scale(1)', boxShadow: '0 0 0 rgba(255, 225, 77, 0)' },
+        { transform: 'scale(1.07)', boxShadow: '0 0 26px 6px rgba(255, 225, 77, 0.65)', offset: 0.35 },
+        { transform: 'scale(1)', boxShadow: '0 0 0 rgba(255, 225, 77, 0)' },
+      ],
+      { duration: 650, easing: 'cubic-bezier(0.3, 0.7, 0.4, 1)', composite: 'add' },
+    );
   }
 
   /** How far a card travels to leave the screen, CSS pixels. */

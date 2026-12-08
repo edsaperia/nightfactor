@@ -61,8 +61,8 @@ async function open(browser, port, size, query) {
   return { context, page, client: await context.newCDPSession(page) };
 }
 
-async function shoot(page, client, size, file) {
-  await page.waitForTimeout(450); // the banner's fade runs on the browser's clock
+async function shoot(page, client, size, file, wait = 450) {
+  await page.waitForTimeout(wait); // the banner's fade runs on the browser's clock
   const png = await client.send('Page.captureScreenshot', { format: 'jpeg', quality: 80, clip: { x: 0, y: 0, width: size.width, height: size.height, scale: size.scale } });
   fs.writeFileSync(file, Buffer.from(png.data, 'base64'));
   const info = await page.evaluate(() => {
@@ -154,6 +154,7 @@ async function main() {
         if (st.ready) {
           if (!ticked.has(st.stage)) {
             ticked.set(st.stage, f);
+            await shoot(page, client, size, tag(`${st.stage}-ticked-pulse`), 180);
             await shoot(page, client, size, tag(`${st.stage}-ticked`));
           }
           // A ticked card waits: three seconds on, it is still there.
