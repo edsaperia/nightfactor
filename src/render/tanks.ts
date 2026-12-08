@@ -47,8 +47,17 @@ export const TANK_PAINTS = [OLIVE, MACHINE.warGrey, MACHINE.sand, FADED.slate, 0
 export const BARREL_FAT = 1.8;
 
 /** A gun barrel from `at` along the frame's -z, `len` long, `r` thick, lifted by `elevation`; a muzzle brake or not. */
+/** Whether the tank being built is alive (its turret traverses, its guns lift: idle motion, motion.ts). */
+let alive = false;
+
 function gun(k: Kit, at: V3, len: number, thin: number, elevation: number, brake: boolean, colour: number = C.gunmetal, coils = 0): void {
   const r = thin * BARREL_FAT;
+  // A live tank's gun lifts and dips about its trunnion (positive about x raises a gun along -z).
+  if (alive) k.moving('lift', at, [1, 0, 0], () => barrel(k, at, len, r, elevation, brake, colour, coils));
+  else barrel(k, at, len, r, elevation, brake, colour, coils);
+}
+
+function barrel(k: Kit, at: V3, len: number, r: number, elevation: number, brake: boolean, colour: number, coils: number): void {
   k.frame(at, [elevation, 0, 0], 1, () => {
     // A cylinder stands along y: turned a quarter about x it lies along z; its across size squashed in y so it is
     // round once the hazard look draws it 1.3 taller.
@@ -98,10 +107,15 @@ function turretBody(k: Kit, s: TankSpec, tl: number, tw: number, th: number, ope
       k.box('paint', dark, [-tw * 0.32, th * 0.62, -tl * 0.1], [tw * 0.3, th * 0.3, tl * 0.8]);
       gun(k, [-tw * 0.32, th * 0.62, -tl * 0.5], s.len * 0.32 * (s.gunScale ?? 1), 0.05 + s.width * 0.012, s.elevation, false);
       k.put('metal', C.gunmetal, cylGeo(6), [tw * 0.3, th * 0.9, tl * 0.2], [0.05, th * 0.8, 0.05]);
-      k.box('metal', C.dark, [tw * 0.3, th * 1.3, tl * 0.2], [0.28, 0.16, 0.2]);
-      // The red eye, and a second, failing.
-      lamp(k, LX.red, [tw * 0.3 - 0.06, th * 1.3, tl * 0.2 - 0.105], [0.08, 0.06, 0.02], s.state === 'sound' ? 0 : k.failing());
-      lamp(k, LX.red, [tw * 0.3 + 0.06, th * 1.3, tl * 0.2 - 0.105], [0.08, 0.06, 0.02], k.failing());
+      // The sensor head on its mast, looking about (idle motion) while the drone is alive.
+      const head = (): void => {
+        k.box('metal', C.dark, [tw * 0.3, th * 1.3, tl * 0.2], [0.28, 0.16, 0.2]);
+        // The red eye, and a second, failing.
+        lamp(k, LX.red, [tw * 0.3 - 0.06, th * 1.3, tl * 0.2 - 0.105], [0.08, 0.06, 0.02], s.state === 'sound' ? 0 : k.failing());
+        lamp(k, LX.red, [tw * 0.3 + 0.06, th * 1.3, tl * 0.2 - 0.105], [0.08, 0.06, 0.02], k.failing());
+      };
+      if (alive) k.moving('sweep', [tw * 0.3, th * 1.3, tl * 0.2], null, head);
+      else head();
       break;
     }
     case 'scout': {
@@ -170,6 +184,8 @@ export function tankBody(k: Kit, s: TankSpec): number {
   const wreck = s.state === 'burnt' || s.state === 'blown';
   const paint = wreck ? CHAR : s.paint;
   const dark = dim(paint, 0.8);
+  // Only a crewed (or driverless) tank still running moves: not wrecks, nor the abandoned, nor the burning.
+  alive = s.state === 'sound';
   // Proportions by style: track height, hull top, the turret's place and size.
   const P = {
     drone: { tr: 0.5, hull: 0.62, tz: 0.12, tl: 0.5, tw: 0.62, wheels: 4 },
@@ -240,14 +256,28 @@ export function tankBody(k: Kit, s: TankSpec): number {
     k.frame([side * (hw + tw * 0.35), th * 0.95, ring[2] - tl * 0.3], [0.15, s.turret + 0.9, Math.PI - side * 0.35], 1, () => turretBody(k, s, tl, tw, th, true));
     fire(k, [ring[0], hullTop + 0.05, ring[2]], Math.min(1.2, s.width * 0.45));
   } else {
-    k.frame(ring, [0, s.turret, 0], 1, () => turretBody(k, s, tl, tw, th, s.state === 'abandoned' || s.state === 'burnt'));
+    const turret = (): void => {
+      k.frame(ring, [0, s.turret, 0], 1, () => turretBody(k, s, tl, tw, th, s.state === 'abandoned' || s.state === 'burnt'));
+    };
+    // A live tank's turret traverses slowly, with pauses, about its ring (idle motion; drawing only).
+    if (alive) k.moving('traverse', ring, null, turret);
+    else turret();
   }
   if (s.style === 'fortress') {
     // A second turret over the engine deck, aimed its own way, and a radar mount on a mast at the back.
-    k.frame([0, hullTop, hl * 0.42], [0, -s.turret * 0.6 + 0.5, 0], 1, () =>
-      turretBody(k, { ...s, style: 'battle', len: s.len * 0.45, width: s.width * 0.8, height: th * 0.6 }, tl * 0.55, tw * 0.6, th * 0.55, false));
+    const second = (): void => {
+      k.frame([0, hullTop, hl * 0.42], [0, -s.turret * 0.6 + 0.5, 0], 1, () =>
+        turretBody(k, { ...s, style: 'battle', len: s.len * 0.45, width: s.width * 0.8, height: th * 0.6 }, tl * 0.55, tw * 0.6, th * 0.55, false));
+    };
+    if (alive) k.moving('traverse', [0, hullTop, hl * 0.42], null, second, 0.5);
+    else second();
     k.put('metal', C.gunmetal, cylGeo(8), [-hw * 0.6, hullTop + th * 0.5, hl * 0.82], [0.14 * SQ, th, 0.14]);
-    k.box('metal', C.steel, [-hw * 0.6, hullTop + th, hl * 0.82], [hw * 0.5, th * 0.25, 0.08], [0.2, 0, 0]);
+    // The radar on its mast goes round.
+    const radar = (): void => {
+      k.box('metal', C.steel, [-hw * 0.6, hullTop + th, hl * 0.82], [hw * 0.5, th * 0.25, 0.08], [0.2, 0, 0]);
+    };
+    if (alive) k.moving('spin', [-hw * 0.6, hullTop + th, hl * 0.82], null, radar);
+    else radar();
     flood(k, [hw * 0.6, hullTop + 0.3, hl * 0.99], k.roll(0.5));
   }
   if (s.state === 'burning' || s.state === 'burnt') fire(k, [-hw * 0.2, hullTop + 0.05, hl * 0.6], Math.min(1.4, s.width * 0.5));

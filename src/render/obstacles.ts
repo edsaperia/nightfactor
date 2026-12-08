@@ -26,6 +26,7 @@ import { addRemap } from './remap';
 import { makeLabel, setHologram } from './labels';
 import { BUILDERS, modelFor, SLOTS, TAG_COLS, TAG_ROWS, type Model, type Slot } from './obstacleModels';
 import { cjkWorks } from './signs';
+import { addMotion } from './motion';
 import { makeGroundGlow } from './world';
 
 const REAL_LIGHTS = 3;
@@ -495,6 +496,11 @@ export class Obstacles {
 
   // Shared materials, one per slot; the accents one per prime.
   private materials: Record<Exclude<Slot, 'accent'>, THREE.Material>;
+  /**
+   * The moving copies of the paint, metal and lights (idle motion, motion.ts): the same materials with the turns in
+   * their vertex shader, for models with moving parts. A model wears one set or the other, so no draw call is added.
+   */
+  private moving: Record<'paint' | 'metal' | 'glow', THREE.Material>;
   private accents = new Map<number, THREE.MeshBasicMaterial>();
   /** the same, as a list (walked without allocating) */
   private accentList: { level: number; m: THREE.MeshBasicMaterial }[] = [];
@@ -580,6 +586,20 @@ float lightLevel(float b) {
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${tagRemap.replace(/TAG_TARGET/g, 'totalEmissiveRadiance')}`);
     };
     this.materials = { paint, metal, glow, sign: this.sign, decal: this.tags };
+    const moved = (m: THREE.Material, hook: (shader: THREE.WebGLProgramParametersWithUniforms) => void): THREE.Material => {
+      const c = m.clone();
+      c.onBeforeCompile = withBend((shader: THREE.WebGLProgramParametersWithUniforms) => {
+        hook(shader);
+        addMotion(shader, this.time);
+      });
+      markNearFade(c);
+      const own = c.customProgramCacheKey;
+      c.customProgramCacheKey = function (this: THREE.Material) {
+        return `${own.call(this)}|motion`;
+      };
+      return c;
+    };
+    this.moving = { paint: moved(paint, decay(0.9, this.hz, true)), metal: moved(metal, decay(0.6, this.hz, false)), glow: moved(glow, this.lightsShader) };
 
     for (let i = 0; i < REAL_LIGHTS; i++) {
       const light = new THREE.PointLight(0xffffff, 0, 30, 1.7);
@@ -641,6 +661,8 @@ float lightLevel(float b) {
     (v.label.material as THREE.SpriteMaterial).map = this.glowTex;
     const flame = new THREE.Mesh(stub, this.flameMaterial(new THREE.Color(1, 0.5, 0.1)));
     v.group.add(flame);
+    // The moving copies of the paint, metal and lights (idle motion).
+    for (const slot of ['paint', 'metal', 'glow'] as const) v.group.add(new THREE.Mesh(stub, this.moving[slot]));
     const out: THREE.Object3D[] = [v.group];
     // The graffiti once the palette has moved (installed then; see repaint).
     if (this.tagsShader) {
@@ -710,6 +732,7 @@ float lightLevel(float b) {
         const geo = model.geos[slot];
         mesh.visible = !!geo;
         if (geo) mesh.geometry = geo;
+        if (slot === 'paint' || slot === 'metal' || slot === 'glow') mesh.material = model.moves ? this.moving[slot] : this.materials[slot];
       }
       if (model.flames) {
         if (!v.flame) {

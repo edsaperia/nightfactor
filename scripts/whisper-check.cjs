@@ -62,7 +62,8 @@ const status = (page) => page.evaluate(() => window.battlebike.whisper.status())
 /** Watch for `ms`, logging each line as it starts; returns the starts [{id, t}]. */
 async function watch(page, ms, label) {
   const starts = [];
-  let last = null;
+  // (a line already playing when the watch begins is not a start: pausing mid-line holds it)
+  let last = (await status(page))?.playing ?? null;
   const t0 = Date.now();
   while (Date.now() - t0 < ms) {
     const s = await status(page);
@@ -148,18 +149,12 @@ const fetched = [];
       // It carries on with the next line (or the one interrupted by the mute, heard again): never back to the start.
       const lastHeard = Number((await page.evaluate(() => window.battlebike.whisper.status().played)).slice(-2)[0]?.slice(1) || 0);
       check('switched on again: the reading carries on', back.length > 0 && Number(back[0].id.slice(1)) >= lastHeard, back.map((b) => b.id).join(' '));
-      // A dramatic moment cues the next line: with the latest put 25 to 30 s off, a cue brings it in a few seconds.
-      await page.evaluate(() => window.battlebike.whisper.gaps(3, 30));
-      // The new window applies from the next line's end: wait for a line to start, then to finish.
+      // Breaks of 3 to 10 s between lines (Ed, 2026-12-08: no cues; "more or less continuously").
+      await page.evaluate(() => window.battlebike.whisper.gaps(3, 10));
       for (let i = 0; i < 300 && !(await status(page)).playing; i++) await sleep(100);
       for (let i = 0; i < 400 && (await status(page)).playing; i++) await sleep(100);
-      await sleep(3500);
-      const waiting = await status(page);
-      await page.evaluate(() => window.battlebike.whisper.cue('test', 0.5));
-      const cued = await watch(page, 8000, 'cued');
-      check('a dramatic moment cues the next line', waiting.nextIn > 15 && cued.length === 1 && (await status(page)).cue === 'test',
-        `${waiting.nextIn && waiting.nextIn.toFixed(1)} s to go before the cue; ${cued.map((c) => `${c.id} at ${c.t.toFixed(1)} s`).join(' ')}`);
-      await page.evaluate(() => window.battlebike.whisper.gaps(3, 6));
+      const brk = (await status(page)).nextIn;
+      check('a break of 3 to 10 s after a line', brk !== null && brk >= 2.5 && brk <= 10.5, `${brk && brk.toFixed(1)} s`);
       const at = await page.evaluate(() => localStorage.getItem('battlebike.whisperAt'));
       console.log(`  saved place: ${at}`);
       await context.close();

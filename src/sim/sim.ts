@@ -13,7 +13,7 @@
  * number you are on, on a log scale.
  */
 import { chance, int, makeRng, rand, range, type Rng } from './rng';
-import { factorise, MAX_SCORE, primeAbove, primeAtLogShare, primeAtShare, primeIndex, type Factor } from './primes';
+import { factorise, MAX_SCORE, prevPrime, primeAbove, primeAtLogShare, primeAtShare, primeIndex, type Factor } from './primes';
 import { tuning as defaultTuning, type Tuning } from './tuning';
 import { CLASS_SHAPE, classForLevel, hugeKind, hugeStackHeight, titanFlanks, type SizeClass } from './sizeClasses';
 import { RUNUP_CLEAR_MAX, runupClearBefore, runupLength } from './rampRunup';
@@ -266,6 +266,8 @@ export interface Obstacle {
    * one-lane obstacle, reaching no further toward the passage.
    */
   arch?: true;
+  /** an extra from the big tiers below 200 (tuning.bigVariety), on top of the row's usual obstacles */
+  variety?: true;
 }
 
 /** The ids of a three-lane titan's lanes that stand on the road: all three, or an arch's outer two. */
@@ -400,6 +402,8 @@ export interface SimState {
   nextWallRow: number;
   wallCount: number;
   wallRng: Rng;
+  /** the big variety below 200 (tuning.bigVariety): its own random numbers, so with it off a seeded run is unchanged */
+  varietyRng: Rng;
   /** hyperspace's lane events (tuning.hyperspaceLanes): their own numbers, so the rest of a seeded run is untouched */
   laneRng: Rng;
   /** where the next lane may grow or leave, in hyperspace */
@@ -615,6 +619,7 @@ export function createState(seed: number, t: Tuning = defaultTuning): SimState {
     wallCount: 0,
     // Walls draw their own random numbers too, so switching them off leaves a seeded run exactly as it was.
     wallRng: makeRng(seed ^ 0x3d1f2b7),
+    varietyRng: makeRng(seed ^ 0x7e11a95),
     laneRng: makeRng(seed ^ 0x51a7e5),
     nextLaneD: 0,
     mixedOwed: 0,
@@ -1401,6 +1406,7 @@ function spawnRows(s: SimState, t: Tuning): void {
         think,
       });
     }
+    if (!wallPrime && !strip) addBigVariety(s, t, row, branches);
     if (wallPrime) {
       const wd = Math.max(branches[0].d + 2, s.nextRowD);
       const gate = chooseGate(s, t, wd, wallPrime, row);
@@ -1416,6 +1422,73 @@ function spawnRows(s: SimState, t: Tuning): void {
     }
     s.rows++;
     s.nextRowD += rowGap;
+  }
+}
+
+/**
+ * The chance, per ordinary obstacle, of one extra from the big tiers at the number n (tuning.bigVariety; Ed,
+ * 2026-12-08, question 522): bigVarietyShare at 2, falling linearly in log n to 0 at bigVarietyUntil (6% at 2,
+ * 3% at 20, 1.8% at 50, 0.9% at 100, nothing from 200), times bigVariety.
+ */
+export function bigVarietyRate(n: number, t: Tuning): number {
+  if (!(t.bigVariety > 0) || n >= t.bigVarietyUntil) return 0;
+  const taper = 1 - Math.log(Math.max(2, n) / 2) / Math.log(t.bigVarietyUntil / 2);
+  return Math.max(0, t.bigVariety * t.bigVarietyShare * taper);
+}
+
+/** A prime from the big tiers, bigVarietyMin to bigVarietyMax, on a log scale within them (r: 0 to 1). */
+export function bigVarietyPrime(r: number, t: Tuning): number {
+  return prevPrime(t.bigVarietyMin * Math.pow(t.bigVarietyMax / t.bigVarietyMin, Math.max(0, Math.min(1, r))));
+}
+
+/** The longest run of neighbouring lanes of a road open in a row, with `extra` lanes blocked as well. */
+function longestOpenRun(road: RoadSegment, row: Obstacle[], extra: number[]): number {
+  let best = 0;
+  let run = 0;
+  for (let l = road.left; l <= road.right; l++) {
+    const shut = extra.includes(l) || row.some((o) => Math.abs(o.lane - l) < 0.6);
+    run = shut ? 0 : run + 1;
+    best = Math.max(best, run);
+  }
+  return best;
+}
+
+/**
+ * Big variety below 200 (tuning.bigVariety): with chance bigVarietyRate × the row's ordinary obstacles, one more
+ * obstacle in an open lane of the row, its prime from the big tiers (67 to 199), its kind as any such prime's
+ * (so a titan may become three lanes and a pair of one class one piece, by their usual rules). Extra: nothing in
+ * the row is replaced. Only where the road keeps an open run as wide as the formation (counting a titan's two
+ * flanks as shut), never in the first bigVarietyFromRow rows, and by the same clear-road rules as every obstacle
+ * (ramps' run-ups and landings, the road after a respawn, an open drawbridge).
+ */
+function addBigVariety(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]): void {
+  const rate = bigVarietyRate(s.score, t);
+  if (!(rate > 0) || s.rows < t.bigVarietyFromRow || !row.length) return;
+  const rng = s.varietyRng;
+  if (!chance(rng, Math.min(1, rate * row.length))) return;
+  const level = bigVarietyPrime(rand(rng), t);
+  const road = branches[Math.floor(rand(rng) * branches.length)];
+  const d = Math.max(branches[0].d + 2, s.nextRowD + range(rng, -t.rowJitter, t.rowJitter));
+  const width = Math.max(1, Math.min(road.right - road.left, s.alive ? s.factors.length : 1));
+  for (const k of shuffledLanes(rng, road.right - road.left + 1)) {
+    const lane = road.left + k;
+    if (row.some((o) => Math.abs(o.lane - lane) < 0.6)) continue;
+    const kind = machineKind(s, t, level, s.rows, lane);
+    const shut = kind === 'titan' ? [lane - 1, lane, lane + 1] : [lane];
+    if (longestOpenRun(road, row, shut) < width) continue;
+    // The road must be this road over the whole of its length (no lane ending under it).
+    const reach = reachOf(kind) + 3;
+    if ([-reach, 0, reach].some((dd) => {
+      const r = s.fork && d + dd >= s.fork.d ? null : roadAt(s, d + dd);
+      return r !== null && (lane < r.left || lane > r.right);
+    })) continue;
+    const big = isMachine(kind) ? reachOf(kind) : 0;
+    if (nearRamp(s, t, lane, d, big) || d - Math.max(big, 3) <= s.clearRoadTo || onDrawbridge(s, t, d, reachOf(kind))) continue;
+    row.push({
+      id: s.nextId++, kind, row: s.rows, lane, d, level, size: sizeForLevel(level), passed: false,
+      v: 0, targetV: 0, targetLane: lane, signal: 0, think: 0, variety: true,
+    });
+    return;
   }
 }
 

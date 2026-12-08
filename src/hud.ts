@@ -116,6 +116,11 @@ export class Hud {
     }
   }
 
+  /** The High Score in the bottom left is hidden while the tutorial runs (Ed, 2026-12-08); it fades back for play. */
+  hideScore(on: boolean): void {
+    this.scoreBox.classList.toggle('tutorial-hidden', on);
+  }
+
   /** A slow glow on the score in the bottom left and on the dial, for the tutorial's first card. */
   highlightScore(on: boolean): void {
     el('score').classList.toggle('glow', on);
