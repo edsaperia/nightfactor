@@ -66,9 +66,124 @@ export interface WhisperEntry {
   sectionEnd?: boolean;
 }
 
+/**
+ * Every knob on the voice's sound, in one place (Ed, 2026-12-08: "make a lab where I can adjust the filters on the voice
+ * then copy the settings to you"; the lab is whisper.html, src/whisperLab.ts). The game plays DEFAULT_VOICE.
+ */
+export interface VoiceSettings {
+  /** the voice's level in the mix (and in hyperspace, × hyperBoost) */
+  level: number;
+  hyperBoost: number;
+  /** cents up (100 a semitone): detuned, so it also plays faster */
+  pitch: number;
+  /** the phone line, 0 the clean whisper to 1 the full line */
+  phone: number;
+  /** the line's band, Hz */
+  lowCut: number;
+  highCut: number;
+  /** the nasal bump: its centre (Hz) and gain (dB) */
+  nasalFreq: number;
+  nasalGain: number;
+  /** saturation: the level into the shaper, its drive, and the bit depth of its staircase */
+  shaperIn: number;
+  drive: number;
+  bits: number;
+  /** the line's hiss level during a line */
+  hiss: number;
+  /** the chance of a crackle in a line, and its level */
+  crackleChance: number;
+  crackleLevel: number;
+  /** the chance of a dropout in a line, and how far the line dips (1: not at all, 0: gone) */
+  dropoutChance: number;
+  dropoutDepth: number;
+  /** the high shelf above 3.5 kHz, dB (in the city; hyperspace adds 4) */
+  presence: number;
+  /** how far away it sounds, 0 to 1: the highs rolled off, the direct voice lower, more room */
+  distance: number;
+  /** the room: its size (× the delay lengths), its decay (feedback) and its tone (the low-pass in its loop, Hz) */
+  roomSize: number;
+  roomDecay: number;
+  roomTone: number;
+}
+
+/** Ed's settings from the whisper lab (2026-12-08). */
+export const DEFAULT_VOICE: VoiceSettings = {
+  level: 0.06,
+  hyperBoost: 1,
+  pitch: 70,
+  phone: 1,
+  lowCut: 1200,
+  highCut: 8500,
+  nasalFreq: 2670,
+  nasalGain: -6,
+  shaperIn: 0.71,
+  drive: 5.4,
+  bits: 5,
+  hiss: 0.031,
+  crackleChance: 0.4,
+  crackleLevel: 0.02,
+  dropoutChance: 0.6,
+  dropoutDepth: 0.4,
+  presence: 9,
+  distance: 0,
+  roomSize: 1.2,
+  roomDecay: 0.58,
+  roomTone: 6450,
+};
+
+/** Each knob's range and step, for the lab's sliders. */
+export const VOICE_RANGES: Record<keyof VoiceSettings, [number, number, number]> = {
+  level: [0, 1.5, 0.01],
+  hyperBoost: [1, 2.5, 0.01],
+  pitch: [-600, 1200, 10],
+  phone: [0, 1, 0.01],
+  lowCut: [50, 1200, 10],
+  highCut: [1500, 12000, 50],
+  nasalFreq: [500, 4000, 10],
+  nasalGain: [-6, 12, 0.5],
+  shaperIn: [0.05, 2, 0.01],
+  drive: [0.5, 8, 0.1],
+  bits: [3, 16, 1],
+  hiss: [0, 0.05, 0.001],
+  crackleChance: [0, 1, 0.05],
+  crackleLevel: [0, 0.2, 0.005],
+  dropoutChance: [0, 1, 0.05],
+  dropoutDepth: [0, 1, 0.05],
+  presence: [-12, 12, 0.5],
+  distance: [0, 1, 0.01],
+  roomSize: [0.3, 3, 0.05],
+  roomDecay: [0, 0.85, 0.01],
+  roomTone: [500, 8000, 50],
+};
+
+/** Settings from pasted JSON (unknown keys dropped, missing ones the defaults, each held to its range). */
+export function parseVoiceSettings(text: string): VoiceSettings {
+  const out = { ...DEFAULT_VOICE };
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return out;
+  }
+  if (!raw || typeof raw !== 'object') return out;
+  for (const k of Object.keys(DEFAULT_VOICE) as (keyof VoiceSettings)[]) {
+    const v = (raw as Record<string, unknown>)[k];
+    if (typeof v === 'number' && Number.isFinite(v)) out[k] = Math.max(VOICE_RANGES[k][0], Math.min(VOICE_RANGES[k][1], v));
+  }
+  return out;
+}
+
+const ROOM_DELAYS = [0.037, 0.053, 0.071];
+
 /** the gap between lines, seconds (Ed, question 511) */
 export const GAP_MIN = 20;
 export const GAP_MAX = 60;
+/** lines come in runs (Ed, 2026-12-08: "it should say two lines at once, not just one ... with a gap of 3-5 seconds
+ *  between"; then "when she is triggered, give us four lines, with 3-5 seconds pause between"): each follows the last
+ *  after this gap, seconds; after the run, the long gap */
+export const RUN_LINES = 4;
+export const PAIR_GAP_MIN = 3;
+export const PAIR_GAP_MAX = 5;
 /** after the last line the reading starts again from the title, after a longer rest */
 const REST_AFTER_END = 120;
 /** lines fetched and decoded ahead of the one playing */
@@ -145,9 +260,8 @@ export interface WhisperStatus {
 export class Whisper {
   /** where the line files are, relative to the page */
   base = 'whisper/';
-  /** the voice's level in the city, and in hyperspace (louder and closer) */
-  level = 0.5;
-  hyperLevel = 0.7;
+  /** the voice's sound (VoiceSettings; the lab's knobs; Ed's from the lab, 2026-12-08). */
+  private v: VoiceSettings = { ...DEFAULT_VOICE };
   /** gap range, seconds (?whisper=now shortens it to hear the reading quickly) */
   gapMin = GAP_MIN;
   gapMax = GAP_MAX;
@@ -177,8 +291,19 @@ export class Whisper {
   private played: string[] = [];
   /** files that failed in a row: after a few the whisper gives up for this visit (no files deployed, offline) */
   private failures = 0;
+  /** lines heard so far in this run (RUN_LINES): while short of it, the next follows after PAIR_GAP */
+  private inRun = 0;
 
   private readonly voice: GainNode;
+  /** distance (Ed, 2026-12-08: "is there a way to make the voice sound further away?"): the highs rolled off, the
+   *  direct voice lower, a small room of three short feedback delays (cheap on the audio thread, unlike a convolver) */
+  private readonly far: BiquadFilterNode;
+  private readonly direct: GainNode;
+  private readonly roomSend: GainNode;
+  private readonly out: GainNode;
+  private readonly band: { hp: BiquadFilterNode[]; nasal: BiquadFilterNode; shaperIn: GainNode; shaper: WaveShaperNode; lp: BiquadFilterNode[] };
+  private readonly room: { delay: DelayNode; damp: BiquadFilterNode; fb: GainNode }[] = [];
+  private curveKey = '';
   private readonly presence: BiquadFilterNode;
   /** each line goes in here, then clean (dry) and through the phone line (wet), mixed by `phoneStrength` */
   private readonly input: GainNode;
@@ -186,12 +311,11 @@ export class Whisper {
   private readonly wet: GainNode;
   /** the phone line's own level, dipped for a dropout */
   private readonly line: GainNode;
-  /** where the hiss and crackles go in: through the band-limit, as if on the line */
+  /** where the hiss and crackles go in: after the bit-crush (crushed, a faint hiss became a train of clicks), through the top of the band-limit */
   private readonly lineIn: AudioNode;
   private readonly hissBuf: AudioBuffer;
   private readonly crackleBuf: AudioBuffer;
   private hiss: AudioBufferSourceNode | null = null;
-  private strength = 1;
 
   constructor(
     private ctx: BaseAudioContext,
@@ -200,11 +324,32 @@ export class Whisper {
     this.presence = ctx.createBiquadFilter();
     this.presence.type = 'highshelf';
     this.presence.frequency.value = 3500;
-    this.presence.gain.value = -1.5;
     this.voice = ctx.createGain();
-    this.voice.gain.value = this.level;
     this.presence.connect(this.voice);
-    this.voice.connect(destination);
+    this.far = ctx.createBiquadFilter();
+    this.far.type = 'lowpass';
+    this.far.Q.value = 0.5;
+    this.direct = ctx.createGain();
+    this.roomSend = ctx.createGain();
+    this.out = ctx.createGain();
+    this.voice.connect(this.far);
+    this.far.connect(this.direct);
+    this.direct.connect(this.out);
+    this.far.connect(this.roomSend);
+    // The room: three delays of different lengths, each feeding itself back through a dull low-pass.
+    for (let i = 0; i < ROOM_DELAYS.length; i++) {
+      const d = ctx.createDelay(0.3);
+      const damp = ctx.createBiquadFilter();
+      damp.type = 'lowpass';
+      const g = ctx.createGain();
+      this.room.push({ delay: d, damp, fb: g });
+      this.roomSend.connect(d);
+      d.connect(damp);
+      damp.connect(g);
+      g.connect(d);
+      damp.connect(this.out);
+    }
+    this.out.connect(destination);
 
     // The phone line.
     this.input = ctx.createGain();
@@ -219,18 +364,19 @@ export class Whisper {
       b.gain.value = gain;
       return b;
     };
-    const chain: AudioNode[] = [
-      filter('highpass', 300),
-      filter('highpass', 300),
-      filter('peaking', 1600, 1.2, 4),
-      ctx.createGain(),
-      ctx.createWaveShaper(),
-      filter('lowpass', 3400),
-      filter('lowpass', 3400),
-    ];
-    // Into the shaper at half level: its curve is steep (2.3x for small signals), so this keeps the saturation light.
-    (chain[3] as GainNode).gain.value = 0.5;
-    (chain[4] as WaveShaperNode).curve = phoneCurve(6, 2.2);
+    this.band = {
+      hp: [filter('highpass', 300), filter('highpass', 300)],
+      nasal: filter('peaking', 1600, 1.2, 4),
+      shaperIn: ctx.createGain(),
+      shaper: ctx.createWaveShaper(),
+      lp: [filter('lowpass', 3400), filter('lowpass', 3400)],
+    };
+    const b = this.band;
+    const chain: AudioNode[] = [b.hp[0], b.hp[1], b.nasal, b.shaperIn, b.shaper, b.lp[0], b.lp[1]];
+    // The shaper's input at half level (its curve is steep, 2.3x for small signals); 8 bits, oversampled (Ed,
+    // 2026-12-08, "the audio is crackling": at 6 bits the quiet ends of words and the hiss fell into a coarse staircase
+    // that clicked).
+    b.shaper.oversample = '2x';
     this.input.connect(this.dry);
     this.input.connect(chain[0]);
     for (let i = 0; i < chain.length - 1; i++) chain[i].connect(chain[i + 1]);
@@ -238,35 +384,92 @@ export class Whisper {
     this.line.connect(this.wet);
     this.dry.connect(this.presence);
     this.wet.connect(this.presence);
-    this.lineIn = chain[0];
+    this.lineIn = chain[5];
     this.hissBuf = noiseBuffer(ctx, 2, false);
     this.crackleBuf = noiseBuffer(ctx, 0.05, true);
-    this.setPhoneStrength(1);
+    this.setVoice(this.v);
+  }
+
+  /** The voice's sound, all at once (the lab's Copy gives these; the game plays DEFAULT_VOICE). */
+  setVoice(v: VoiceSettings): void {
+    this.v = { ...v };
+    const now = this.ctx.currentTime, T = 0.05;
+    const set = (p: AudioParam, x: number) => p.setTargetAtTime(x, now, T);
+    // the phone line, dry against wet (the band-limit takes away loudness: a little make-up on the wet side)
+    set(this.dry.gain, 1 - v.phone);
+    set(this.wet.gain, v.phone * 1.1);
+    for (const f of this.band.hp) set(f.frequency, v.lowCut);
+    for (const f of this.band.lp) set(f.frequency, v.highCut);
+    set(this.band.nasal.frequency, v.nasalFreq);
+    set(this.band.nasal.gain, v.nasalGain);
+    set(this.band.shaperIn.gain, v.shaperIn);
+    const key = `${v.bits}/${v.drive}`;
+    if (key !== this.curveKey) {
+      this.curveKey = key;
+      this.band.shaper.curve = phoneCurve(Math.round(v.bits), v.drive);
+    }
+    set(this.voice.gain, this.hyper ? v.level * v.hyperBoost : v.level);
+    set(this.presence.gain, v.presence + (this.hyper ? 4 : 0));
+    // distance
+    const d = v.distance;
+    set(this.far.frequency, 20000 * Math.pow(1800 / 20000, d));
+    set(this.direct.gain, 1 - 0.6 * d);
+    set(this.roomSend.gain, 0.5 * d);
+    this.room.forEach((r, i) => {
+      set(r.delay.delayTime, Math.min(0.29, ROOM_DELAYS[i] * v.roomSize));
+      set(r.damp.frequency, v.roomTone);
+      set(r.fb.gain, v.roomDecay * (1.05 - 0.05 * i));
+    });
+  }
+
+  /** The voice's sound now. */
+  get voiceSettings(): VoiceSettings {
+    return { ...this.v };
+  }
+
+  /** How much higher the voice plays, cents. */
+  get pitch(): number {
+    return this.v.pitch;
+  }
+
+  set pitch(cents: number) {
+    this.v.pitch = cents;
+  }
+
+  /** The voice's output (after its level), for the audio check's meter. */
+  get voiceOut(): AudioNode {
+    return this.out;
+  }
+
+  /** How far away the voice sounds, 0 (close) to 1 (across a room), for the debug panel. */
+  setDistance(k: number): void {
+    this.setVoice({ ...this.v, distance: Math.max(0, Math.min(1, k)) });
+  }
+
+  get distance(): number {
+    return this.v.distance;
   }
 
   /** The phone line's strength, 0 (clean) to 1 (full), for the debug panel. */
   setPhoneStrength(s: number): void {
-    this.strength = Math.max(0, Math.min(1, s));
-    const now = this.ctx.currentTime;
-    // The band-limit takes away loudness: a little make-up on the wet side.
-    this.dry.gain.setTargetAtTime(1 - this.strength, now, 0.05);
-    this.wet.gain.setTargetAtTime(this.strength * 1.1, now, 0.05);
+    this.setVoice({ ...this.v, phone: Math.max(0, Math.min(1, s)) });
   }
 
   get phoneStrength(): number {
-    return this.strength;
+    return this.v.phone;
   }
 
   /** The line's hiss, the odd dropout and crackle, for one line of `seconds` starting at `at`. */
   private lineNoise(at: number, seconds: number): void {
     const ctx = this.ctx;
-    if (this.strength <= 0) return;
+    const v = this.v;
+    if (v.phone <= 0) return;
     // The hiss: faint, under the whole line.
     const hiss = ctx.createBufferSource();
     hiss.buffer = this.hissBuf;
     hiss.loop = true;
     const hissLevel = ctx.createGain();
-    hissLevel.gain.value = 0.012;
+    hissLevel.gain.value = v.hiss;
     hiss.connect(hissLevel);
     hissLevel.connect(this.lineIn);
     hiss.start(at - 0.2);
@@ -276,20 +479,21 @@ export class Whisper {
     const g = this.line.gain;
     g.cancelScheduledValues(at);
     g.setValueAtTime(1, at);
-    if (Math.random() < 0.5 && seconds > 1.5) {
+    // (subtle: the line dips, it never quite goes; Ed heard the old ones as the game crackling)
+    if (Math.random() < v.dropoutChance && seconds > 1.5) {
       const t = at + 0.4 + Math.random() * (seconds - 0.9);
       const len = 0.04 + Math.random() * 0.05;
       g.setValueAtTime(1, t);
-      g.linearRampToValueAtTime(0.12, t + 0.008);
-      g.setValueAtTime(0.12, t + len);
-      g.linearRampToValueAtTime(1, t + len + 0.01);
+      g.linearRampToValueAtTime(v.dropoutDepth, t + 0.015);
+      g.setValueAtTime(v.dropoutDepth, t + len);
+      g.linearRampToValueAtTime(1, t + len + 0.02);
     }
-    const crackles = Math.random() < 0.6 ? 1 + Math.floor(Math.random() * 2) : 0;
+    const crackles = Math.random() < v.crackleChance ? 1 : 0;
     for (let k = 0; k < crackles; k++) {
       const c = ctx.createBufferSource();
       c.buffer = this.crackleBuf;
       const level = ctx.createGain();
-      level.gain.value = 0.05 + Math.random() * 0.05;
+      level.gain.value = v.crackleLevel * (0.75 + Math.random() * 0.5);
       c.connect(level);
       level.connect(this.lineIn);
       c.start(at + Math.random() * seconds);
@@ -337,8 +541,8 @@ export class Whisper {
     if (on === this.hyper) return;
     this.hyper = on;
     const now = this.ctx.currentTime;
-    this.voice.gain.setTargetAtTime(on ? this.hyperLevel : this.level, now, 0.8);
-    this.presence.gain.setTargetAtTime(on ? 2.5 : -1.5, now, 0.8);
+    this.voice.gain.setTargetAtTime(on ? this.v.level * this.v.hyperBoost : this.v.level, now, 0.8);
+    this.presence.gain.setTargetAtTime(this.v.presence + (on ? 4 : 0), now, 0.8);
   }
 
   /** Called every frame. Cheap: it only looks at the clock, and starts a fetch or a line when one is due. */
@@ -409,6 +613,9 @@ export class Whisper {
     const ctx = this.ctx;
     const src = ctx.createBufferSource();
     src.buffer = buffer;
+    // Higher (Ed, 2026-12-08: "can we make it higher pitched somehow?"): detuned up, which lifts the whisper's
+    // formants (it has no voiced pitch) and plays it a little faster with them.
+    src.detune.value = this.pitch;
     src.connect(this.input);
     const now = ctx.currentTime;
     const mark = this.marks.get(id);
@@ -437,7 +644,7 @@ export class Whisper {
     // play key and the answering machine's beep first.
     const lead = mark?.start ? 0.25 + this.tapeIn(now + 0.25) : 0.35;
     src.start(now + lead);
-    this.lineNoise(now + lead, buffer.duration);
+    this.lineNoise(now + lead, buffer.duration / 2 ** (this.pitch / 1200));
   }
 
   /**
@@ -509,10 +716,13 @@ export class Whisper {
 
   /** The voice's level in the city (the debug panel's slider); hyperspace keeps the same ratio louder. */
   setLevel(level: number): void {
-    const ratio = this.hyperLevel / this.level;
-    this.level = Math.max(0, level);
-    this.hyperLevel = this.level * ratio;
-    this.voice.gain.setTargetAtTime(this.hyper ? this.hyperLevel : this.level, this.ctx.currentTime, 0.1);
+    this.setVoice({ ...this.v, level: Math.max(0, level) });
+  }
+
+  /** For the lab: play line `id` now, from its decoded sound. */
+  playNow(id: string, buffer: AudioBuffer): void {
+    this.stopLine();
+    this.play(id, buffer);
   }
 
   /**
@@ -529,13 +739,19 @@ export class Whisper {
 
   /** On to the next line, after a gap; saved, so the next visit carries on from there. */
   private advance(heard: boolean): void {
-    const ids = this.ids!;
+    const ids = this.ids;
+    if (!ids || !ids.length) return; // (the lab plays lines without the script)
     const id = ids[this.at % ids.length];
     this.buffers.delete(id);
     this.at++;
     // With no dramatic moment, the line comes anyway late in the window (44 to 60 s).
     let gap = gapFor(this.seed, this.at, this.gapMin + (this.gapMax - this.gapMin) * 0.6, this.gapMax);
     let earliest = this.gapMin;
+    // A run of RUN_LINES lines, 3 to 5 s apart. A section's end breaks the run (the tape stops).
+    this.inRun = heard ? this.inRun + 1 : 0;
+    const runNext = heard && this.inRun < RUN_LINES && !this.marks.get(id)?.end && this.at < ids.length;
+    if (runNext) gap = earliest = gapFor(this.seed + 7919, this.at, PAIR_GAP_MIN, PAIR_GAP_MAX);
+    else this.inRun = 0;
     if (this.at >= ids.length) {
       this.at = 0;
       gap = Math.max(gap, REST_AFTER_END * (this.gapMax / GAP_MAX));
@@ -560,6 +776,7 @@ export class Whisper {
       /* already stopped */
     }
     this.hiss = null;
+    this.inRun = 0;
     // The interrupted line is heard again, a gap after the whisper comes back on.
     this.dueAt = null;
     this.cueAt = null;
