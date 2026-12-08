@@ -1,8 +1,11 @@
 #!/usr/bin/env node
 /**
  * Frames of each tutorial card (Ed's script, 2026-12-08) and of the "High Score" label, under the bench's
- * deterministic harness. A pupil plays the tutorial with the arrow keys; each card is saved once it has
- * been up for a second. The phone is a touch screen (the cards say "swipe"), the desktop a keyboard.
+ * deterministic harness. A pupil plays the tutorial with the arrow keys and moves each ticked card on the
+ * way a player would (Ed, question 508: the card waits): on the phone by a touch swipe on the card, on the
+ * desktop by a mouse drag, a click on > or the full-stop key in turn. Each card is saved once it has been up
+ * for a second and again once ticked; a swipe is saved mid-slide; and at the smash card the pupil swipes
+ * back two cards and forward again. The phone is a touch screen (the cards say "swipe"), the desktop a keyboard.
  *
  *   node scripts/tutorial-frames.cjs [--dist DIR] [--out DIR] [--size desktop|phone|both]
  */
@@ -64,10 +67,48 @@ async function shoot(page, client, size, file) {
   fs.writeFileSync(file, Buffer.from(png.data, 'base64'));
   const info = await page.evaluate(() => {
     const r = (id) => { const b = document.getElementById(id).getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom].map(Math.round); };
-    const t = document.getElementById('banner').innerText.replace(/\n/g, ' / ');
-    return { stage: window.battlebike.tutorial, number: window.battlebike.state.score, peak: window.battlebike.state.peak, card: t, score: r('score') };
+    const card = document.querySelector('#lesson .card:not(.out)');
+    const t = document.getElementById('lesson').classList.contains('show') ? card.innerText.replace(/\n/g, ' / ') : '';
+    const nav = [...document.querySelectorAll('#lesson .nav')].map((b) => (b.disabled ? 'off' : b.classList.contains('ready') ? 'ready' : 'on'));
+    const ticked = card.classList.contains('done');
+    return { stage: window.battlebike.tutorial, number: window.battlebike.state.score, peak: window.battlebike.state.peak, card: t, ticked, nav, box: r('lesson'), score: r('score') };
   });
   console.log(file, JSON.stringify(info));
+}
+
+/** The middle of the card on screen. */
+async function cardMiddle(page) {
+  return page.evaluate(() => {
+    const b = document.querySelector('#lesson .card:not(.out)').getBoundingClientRect();
+    return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+  });
+}
+
+/** A finger (touch) or the mouse drawn across the card, dir 1 to the right (on), -1 to the left (back). */
+async function swipeCard(page, client, touch, dir) {
+  const { x, y } = await cardMiddle(page);
+  const steps = 8;
+  if (touch) {
+    const at = (i) => [{ x: x + (dir * 140 * i) / steps, y, id: 1 }];
+    await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(0) });
+    for (let i = 1; i <= steps; i++) {
+      await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(i) });
+      await page.waitForTimeout(16);
+    }
+    await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  } else {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dir * 140, y, { steps });
+    await page.mouse.up();
+  }
+}
+
+/** Move the ticked card on: a swipe on the phone; on the desktop a drag, a click on > or the full-stop key, in turn. */
+async function moveOn(page, client, size, n) {
+  if (size.touch || n % 3 === 0) return swipeCard(page, client, size.touch, 1);
+  if (n % 3 === 1) return page.click('#lesson .next');
+  return page.keyboard.press('.');
 }
 
 async function main() {
@@ -86,24 +127,64 @@ async function main() {
     {
       const { context, page, client } = await open(browser, port, size, 'tutorial&palette=ink&quality=3');
       const seen = new Map();
+      const ticked = new Map();
       let lastStage = null;
       let lastLane = -99;
       let n = 0;
-      for (let f = 0; f < 60 * 120; f++) {
+      let moves = 0;
+      let lookedBack = false;
+      const tag = (s) => path.join(o.out, `${name}-${String(++n).padStart(2, '0')}-${s}.jpg`);
+      for (let f = 0; f < 60 * 160; f++) {
         const st = await page.evaluate(() => {
           window.__bench.step(1);
           const s = window.battlebike.state;
-          return { stage: window.battlebike.tutorial, score: s.score, cooldown: s.cooldown, queued: !!s.queued, time: s.time, lead: s.lead, left: s.roadLeft, alive: s.alive };
+          const ready = !!document.querySelector('#lesson .next.ready');
+          return { stage: window.battlebike.tutorial, score: s.score, cooldown: s.cooldown, queued: !!s.queued, time: s.time, lead: s.lead, left: s.roadLeft, alive: s.alive, ready };
         });
         if (st.stage === null && lastStage === 'luck') {
-          await shoot(page, client, size, path.join(o.out, `${name}-${++n}-after.jpg`));
+          await shoot(page, client, size, tag('after'));
           break;
         }
         if (st.stage !== lastStage) seen.set(st.stage, f);
         lastStage = st.stage;
-        // Each card a second after it came up (the fade done), and the wipeout the crash brings.
-        if (f - seen.get(st.stage) === 60) await shoot(page, client, size, path.join(o.out, `${name}-${++n}-${st.stage}.jpg`));
-        if (f - seen.get(st.stage) < 70) continue; // read it first
+        const since = f - seen.get(st.stage);
+        // Each card a second after it came up (the slide done).
+        if (since === 60) await shoot(page, client, size, tag(st.stage));
+        if (since < 70) continue; // read it first
+        if (st.ready) {
+          if (!ticked.has(st.stage)) {
+            ticked.set(st.stage, f);
+            await shoot(page, client, size, tag(`${st.stage}-ticked`));
+          }
+          // A ticked card waits: three seconds on, it is still there.
+          if (f - ticked.get(st.stage) === 180) await shoot(page, client, size, tag(`${st.stage}-still-waiting`));
+          if (f - ticked.get(st.stage) < 200) continue;
+          await moveOn(page, client, size, moves++);
+          await page.evaluate(() => window.__bench.step(1));
+          await page.waitForTimeout(170);
+          await shoot(page, client, size, tag(`${st.stage}-moving-on`));
+          continue;
+        }
+        // At the smash, look back two cards, then forward again.
+        if (st.stage === 'smash' && !lookedBack && since === 90) {
+          lookedBack = true;
+          for (let k = 0; k < 2; k++) {
+            await swipeCard(page, client, size.touch, -1);
+            await page.evaluate(() => window.__bench.step(1));
+            await page.waitForTimeout(170);
+            await shoot(page, client, size, tag(`back-${k + 1}-sliding`));
+            await page.waitForTimeout(400);
+            await shoot(page, client, size, tag(`back-${k + 1}`));
+          }
+          // A stiff drag on a closed way (none here: > is open on an old card), then forward twice.
+          for (let k = 0; k < 2; k++) {
+            await swipeCard(page, client, size.touch, 1);
+            await page.evaluate(() => window.__bench.step(1));
+            await page.waitForTimeout(600);
+          }
+          await shoot(page, client, size, tag('forward-again'));
+          continue;
+        }
         const toward = (want) => (st.cooldown <= 0 && !st.queued && st.score !== want ? (st.score < want ? 'ArrowUp' : 'ArrowDown') : null);
         let key = null;
         if (st.stage === 'goal') key = toward(6);
@@ -111,9 +192,9 @@ async function main() {
           lastLane = st.time;
           key = st.lead > st.left ? 'ArrowLeft' : 'ArrowRight';
         } else if (st.stage === 'factors') key = toward(30);
-        else if (st.stage === 'thirty' && f - seen.get('thirty') > 300) key = toward(19);
-        else if (st.stage === 'nineteen') key = toward(19);
-        else if (st.stage === 'luck' && f - seen.get('luck') > 150) key = toward(8);
+        else if (st.stage === 'thirty' && since > 300) key = toward(19);
+        else if (st.stage === 'smash') key = toward(19);
+        else if (st.stage === 'luck' && since > 150) key = toward(8);
         if (key) await page.keyboard.press(key);
       }
       await context.close();

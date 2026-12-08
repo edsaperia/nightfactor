@@ -206,13 +206,57 @@
       /* Readouts stay hidden until the title card has gone. */
       #hud.titled .readout, #hud.titled #banner { opacity: 0; }
       .readout { transition: opacity 0.6s; }
-      /* The tutorial's cards stand just under the dial at the top centre (--dial-h from src/hud.ts). */
-      #banner.lesson { top: max(22%, calc(max(8px, env(safe-area-inset-top)) + var(--dial-h, 0px) + 14px)); }
-      #banner.lesson p {
-        display: inline-block; padding: 12px 18px; font-size: 13px; line-height: 1.9; letter-spacing: 0.1em;
-        background: rgba(8, 4, 20, 0.55); border: 1px solid rgba(0, 229, 255, 0.45); border-radius: 4px; margin: 0;
+      /*
+       * The tutorial's card (src/hud.ts, Ed 2026-12-08): just under the dial at the top centre (--dial-h from
+       * src/hud.ts). It slides in from the left and leaves to the right (back the other way round), and can be
+       * swiped: right for the next card, left for the one before. < and > sit on it; the one that cannot be
+       * used is dimmed, and > turns gold and breathes once the card's task is done (ticked).
+       */
+      #lesson {
+        position: absolute; left: 0; right: 0; top: max(22%, calc(max(8px, env(safe-area-inset-top)) + var(--dial-h, 0px) + 14px));
+        display: flex; flex-direction: column; align-items: center; padding: 0 10px;
+        opacity: 0; visibility: hidden; transition: opacity 0.35s, visibility 0s 0.35s;
       }
-      #banner.lesson b { color: #ffe14d; font-weight: 400; }
+      #lesson.show { opacity: 1; visibility: visible; transition: opacity 0.35s; }
+      #hud.titled #lesson, #hud.posed.paused #lesson { opacity: 0; visibility: hidden; }
+      /* < and > stand in narrow boxes of their own either side of the card, as tall as it (Ed, 2026-12-08). */
+      #lesson .row { display: flex; align-items: stretch; gap: 6px; max-width: 100%; pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
+      #lesson .deck { display: grid; min-width: 0; }
+      #lesson .card, #lesson .nav { background: rgba(8, 4, 20, 0.55); border: 1px solid rgba(0, 229, 255, 0.45); border-radius: 4px; }
+      #lesson .card { grid-area: 1 / 1; position: relative; display: flex; align-items: center; justify-content: center; transition: border-color 0.3s; }
+      #lesson .card.out { pointer-events: none; }
+      #lesson .card.done { border-color: rgba(255, 225, 77, 0.6); }
+      #lesson .card p {
+        margin: 0; padding: 12px 16px; text-align: center; font-size: 13px; line-height: 1.9; letter-spacing: 0.1em;
+        text-transform: uppercase; text-shadow: 0 0 8px #000, 0 0 3px #000;
+      }
+      #lesson .card b { color: #ffe14d; font-weight: 400; }
+      #lesson .nav {
+        flex: none; width: 26px; padding: 0; margin: 0; font: inherit; color: #00e5ff; cursor: pointer;
+        display: flex; align-items: center; justify-content: center;
+        transition: opacity 0.3s, color 0.3s, border-color 0.3s, box-shadow 0.3s; -webkit-tap-highlight-color: transparent;
+      }
+      #lesson .nav svg { width: 10px; height: 18px; overflow: visible; filter: drop-shadow(0 0 4px rgba(0, 229, 255, 0.8)); }
+      #lesson .nav:disabled { opacity: 0.25; cursor: default; }
+      #lesson .nav:disabled svg { filter: none; }
+      /* Task done: the > box pulses, glowing gold and swelling a little, until the card is moved on (Ed, 2026-12-08). */
+      #lesson .nav.ready { color: #ffe14d; border-color: rgba(255, 225, 77, 0.8); animation: lesson-pulse 1.1s ease-in-out infinite; }
+      @keyframes lesson-pulse {
+        0%, 100% { box-shadow: 0 0 4px rgba(255, 225, 77, 0.25); background: rgba(8, 4, 20, 0.55); transform: scale(1); }
+        50% { box-shadow: 0 0 16px 3px rgba(255, 225, 77, 0.7), inset 0 0 10px rgba(255, 225, 77, 0.35); background: rgba(70, 50, 10, 0.6); transform: scale(1.08); }
+      }
+      #lesson .nav.ready svg { filter: drop-shadow(0 0 5px rgba(255, 225, 77, 0.9)); animation: lesson-ready 1.4s ease-in-out infinite; }
+      @keyframes lesson-ready { 0%, 100% { transform: translateX(-1px); } 50% { transform: translateX(2px); } }
+      #lesson .tick {
+        position: absolute; right: -9px; top: -9px; width: 18px; height: 18px; border-radius: 50%; display: none;
+        background: #ffe14d; color: #140a20; box-shadow: 0 0 8px rgba(255, 225, 77, 0.8);
+      }
+      #lesson .tick svg { display: block; width: 18px; height: 18px; }
+      #lesson .card.done .tick { display: block; }
+      #lesson .dots { display: flex; gap: 7px; margin-top: 9px; }
+      #lesson .dots i { width: 5px; height: 5px; border-radius: 50%; background: rgba(0, 229, 255, 0.18); transition: background 0.3s, box-shadow 0.3s; }
+      #lesson .dots i.reached { background: rgba(0, 229, 255, 0.5); }
+      #lesson .dots i.here { background: #00e5ff; box-shadow: 0 0 6px #00e5ff; }
       #banner h1:empty { display: none; }
 
       /* --- Title card: chrome-and-sunset lettering --- */
@@ -584,6 +628,16 @@
         <button class="copydebug" type="button" aria-label="Copy the debug text">debug</button>
       </div>
       <div id="banner"><h1></h1><p></p></div>
+      <div id="lesson" aria-live="polite">
+        <div class="row">
+          <button class="nav prev" type="button" aria-label="Previous card"><svg viewBox="0 0 12 20" aria-hidden="true"><polyline points="9,2 2,10 9,18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <div class="deck">
+            <div class="card"><p></p><span class="tick" aria-hidden="true"><svg viewBox="0 0 18 18"><polyline points="4.5,9.5 7.8,12.6 13.5,5.8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>
+          </div>
+          <button class="nav next" type="button" aria-label="Next card"><svg viewBox="0 0 12 20" aria-hidden="true"><polyline points="3,2 10,10 3,18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        </div>
+        <div class="dots"></div>
+      </div>
       <pre id="problem"></pre>
       <div id="title">
         <div class="card">

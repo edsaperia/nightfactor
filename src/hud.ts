@@ -4,6 +4,7 @@ import type { SimEvent, SimState } from './sim/sim';
 import { live } from './render/colors';
 import { Dial } from './dial';
 import { defaultMusicSettings, targetBpm } from './audio/tempo';
+import type { CardView } from './tutorial';
 
 /** The music's beat, read for the score's glow at your peak (src/audio/audio.ts, GameAudio). */
 export interface BeatSource {
@@ -99,6 +100,7 @@ export class Hud {
       const off = this.mute.classList.toggle('off');
       onMute(off);
     });
+    this.attachCardSwipe();
     try {
       this.best = Number(localStorage.getItem('battlebike.bestScore')) || 0;
     } catch {
@@ -205,20 +207,190 @@ export class Hud {
     this.root.classList.remove('titled');
   }
 
-  /** Put a message in the middle of the screen until it is replaced or cleared (the tutorial's prompts). */
-  say(title: string, html: string): void {
-    this.bannerTitle.textContent = title;
-    this.bannerText.innerHTML = html;
-    this.banner.classList.toggle('lesson', title === '');
-    this.banner.classList.add('show');
+  /** The tutorial's card (src/tutorial.ts): a swipe or a tap on < or > (+1 the next card, -1 the one before). Set by main.ts. */
+  onCardNav: ((dir: 1 | -1) => void) | null = null;
+  private lesson = el('lesson');
+  private deck = this.lesson.querySelector<HTMLElement>('.deck')!;
+  private lessonCard = this.lesson.querySelector<HTMLElement>('.card')!;
+  private lessonText = this.lessonCard.querySelector('p')!;
+  private lessonRow = this.lesson.querySelector<HTMLElement>('.row')!;
+  private prevButton = this.lesson.querySelector<HTMLButtonElement>('.prev')!;
+  private nextButton = this.lesson.querySelector<HTMLButtonElement>('.next')!;
+  private dots = this.lesson.querySelector<HTMLElement>('.dots')!;
+  /** the card shown (-1 none yet), what it allows, and where a swipe has left it (CSS pixels across) */
+  private cardIndex = -1;
+  private cardView: CardView | null = null;
+  private dragOff = 0;
+  private slide: Animation | null = null;
+  private snapTimer = 0;
+
+  /**
+   * The tutorial's card (Ed, 2026-12-08): a new card slides in from the left and the old one leaves to the
+   * right (going back, the other way round), eased; a change on the same card (the steer-back line, the tick)
+   * is made in place. < is dimmed on the first card, > until the card's task is done (then gold) or on the last.
+   */
+  card(view: CardView): void {
+    const step = this.cardIndex < 0 ? 1 : Math.sign(view.index - this.cardIndex);
+    const wasShown = this.lesson.classList.contains('show');
+    if (step !== 0 && wasShown && this.cardIndex >= 0) this.slideOut(step);
+    this.cardIndex = view.index;
+    this.cardView = view;
+    this.lessonText.innerHTML = view.html;
+    this.lessonCard.classList.toggle('done', view.done);
+    this.prevButton.disabled = !view.back;
+    this.nextButton.disabled = !view.forward;
+    this.nextButton.classList.toggle('ready', view.forward && view.index === view.reached);
+    if (this.dots.children.length !== view.count) this.dots.innerHTML = '<i></i>'.repeat(view.count);
+    [...this.dots.children].forEach((d, i) => {
+      d.classList.toggle('reached', i <= view.reached);
+      d.classList.toggle('here', i === view.index);
+    });
+    this.lesson.classList.add('show');
+    if (step !== 0) this.slideIn(step);
+    else if (this.dragOff !== 0 && !this.dragging) this.springBack();
+  }
+
+  /** How far a card travels to leave the screen, CSS pixels. */
+  private get offscreen(): number {
+    return window.innerWidth / 2 + this.lessonCard.offsetWidth / 2 + 24;
+  }
+
+  /** A copy of the card on screen leaves to the right (step 1) or the left (step -1), from wherever a swipe left it. */
+  private slideOut(step: number): void {
+    const out = this.lessonCard.cloneNode(true) as HTMLElement;
+    out.classList.add('out');
+    out.setAttribute('aria-hidden', 'true');
+    this.deck.appendChild(out);
+    const from = this.dragOff;
+    if (typeof out.animate !== 'function') return out.remove();
+    out
+      .animate(
+        [
+          { transform: `translateX(${from}px)`, opacity: 1 },
+          { transform: `translateX(${step * this.offscreen}px)`, opacity: 0.2 },
+        ],
+        { duration: 380, easing: 'cubic-bezier(0.4, 0, 0.7, 0.6)', fill: 'forwards' },
+      )
+      .finished.then(() => out.remove(), () => out.remove());
+  }
+
+  /** The card comes in from the left (step 1) or the right (step -1) and eases to a stop. */
+  private slideIn(step: number): void {
+    clearTimeout(this.snapTimer);
+    this.dragOff = 0;
+    this.lessonCard.style.transform = '';
+    this.slide?.cancel();
+    if (typeof this.lessonCard.animate !== 'function') return;
+    this.slide = this.lessonCard.animate(
+      [
+        { transform: `translateX(${-step * this.offscreen}px)`, opacity: 0.2 },
+        { transform: 'translateX(0)', opacity: 1 },
+      ],
+      { duration: 460, delay: 60, easing: 'cubic-bezier(0.16, 0.84, 0.3, 1)', fill: 'backwards' },
+    );
+  }
+
+  /** A swipe that did not move to another card: the card eases back to the middle. */
+  private springBack(): void {
+    clearTimeout(this.snapTimer);
+    const from = this.dragOff;
+    this.dragOff = 0;
+    this.lessonCard.style.transform = '';
+    if (from === 0 || typeof this.lessonCard.animate !== 'function') return;
+    this.slide?.cancel();
+    this.slide = this.lessonCard.animate([{ transform: `translateX(${from}px)` }, { transform: 'translateX(0)' }], {
+      duration: 260,
+      easing: 'cubic-bezier(0.2, 0.8, 0.3, 1)',
+    });
+  }
+
+  private dragging = false;
+
+  /**
+   * Swipes on the card (they never reach the game underneath, so they neither steer nor change the number):
+   * the card follows the finger across; let go past a third of its width, or flicked, it moves on (right)
+   * or back (left) if that way is open, and otherwise eases back. A way that is closed drags stiffly.
+   * Taps on < and > do the same; on a keyboard, comma and full stop (the < and > keys).
+   */
+  private attachCardSwipe(): void {
+    const card = this.lessonCard;
+    // The whole row takes the swipe (the card and the boxes either side); the card alone moves.
+    const row = this.lessonRow;
+    let id: number | null = null;
+    let x0 = 0;
+    let y0 = 0;
+    let t0 = 0;
+    let dx = 0;
+    row.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      if (id !== null) return;
+      id = e.pointerId;
+      x0 = e.clientX;
+      y0 = e.clientY;
+      t0 = performance.now();
+      dx = 0;
+      this.dragging = false;
+    });
+    row.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== id) return;
+      dx = e.clientX - x0;
+      const dy = e.clientY - y0;
+      if (!this.dragging) {
+        if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(dy)) return;
+        this.dragging = true;
+        this.slide?.cancel();
+        clearTimeout(this.snapTimer);
+        try {
+          row.setPointerCapture(e.pointerId);
+        } catch {
+          /* the drag still works while the pointer stays over the card */
+        }
+      }
+      const open = dx > 0 ? this.cardView?.forward : this.cardView?.back;
+      this.dragOff = open ? dx : dx * 0.25;
+      card.style.transform = `translateX(${this.dragOff}px)`;
+    });
+    const end = (e: PointerEvent) => {
+      if (e.pointerId !== id) return;
+      id = null;
+      if (!this.dragging) return;
+      this.dragging = false;
+      const dir = dx > 0 ? 1 : -1;
+      const open = dir > 0 ? this.cardView?.forward : this.cardView?.back;
+      const speed = Math.abs(dx) / Math.max(1, performance.now() - t0);
+      const far = Math.abs(dx) > Math.min(90, card.offsetWidth / 3) || (speed > 0.5 && Math.abs(dx) > 30);
+      if (open && far && e.type === 'pointerup') {
+        this.onCardNav?.(dir);
+        // The tutorial takes it at its next step; if nothing comes (paused), ease back.
+        this.snapTimer = window.setTimeout(() => this.springBack(), 300);
+      } else this.springBack();
+    };
+    row.addEventListener('pointerup', end);
+    row.addEventListener('pointercancel', end);
+    // A drag that ends over a button is not a tap on it.
+    const tap = (button: HTMLButtonElement, dir: 1 | -1) => {
+      button.addEventListener('click', (e) => {
+        e.stopPropagation();
+        button.blur();
+        if (Math.abs(dx) < 8 && !button.disabled) this.onCardNav?.(dir);
+      });
+    };
+    tap(this.prevButton, -1);
+    tap(this.nextButton, 1);
+    window.addEventListener('keydown', (e) => {
+      if (!this.lesson.classList.contains('show') || e.repeat) return;
+      if ((e.key === ',' || e.key === '<') && this.cardView?.back) this.onCardNav?.(-1);
+      else if ((e.key === '.' || e.key === '>') && this.cardView?.forward) this.onCardNav?.(1);
+    });
   }
 
   clear(): void {
-    this.banner.classList.remove('show');
+    this.lesson.classList.remove('show');
+    this.cardIndex = -1;
+    this.cardView = null;
   }
 
   showStart(): void {
-    this.banner.classList.remove('lesson');
     this.bannerTitle.textContent = '';
     const touch = window.matchMedia?.('(pointer: coarse)').matches;
     this.bannerText.innerHTML = touch

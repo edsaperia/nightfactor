@@ -331,6 +331,8 @@ let mode: 'title' | 'tutorial' | 'play' =
   ['seed', 'score', 'skip', 'lanes', 'quality', 'notitle', 'slow', 'replay', 'hyperspace'].some((k) => params.has(k)) ? 'play' : 'title';
 if (params.has('tutorial')) mode = 'title';
 let tutorial: Tutorial | null = null;
+// Swipes on the tutorial's card, and taps on its < and >, move between its cards (src/hud.ts).
+hud.onCardNav = (dir) => tutorial?.nav(dir);
 /** The game proper begins here, wherever along the road the bikes have got to. */
 function beginRun(announce: boolean): void {
   mode = 'play';

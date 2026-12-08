@@ -9,9 +9,25 @@ import { factorise, nextPrime } from './sim/primes';
 import { placeObstacle, resetScore, roadAt, type SimEvent, type SimState } from './sim/sim';
 import { tuning as defaultTuning, type Tuning } from './sim/tuning';
 
+/** One card as the HUD should show it (src/hud.ts draws it, with < and > and a tick). */
+export interface CardView {
+  /** the card's words (Ed's, or the steer-back line while the number is past the one asked for) */
+  html: string;
+  /** which card this is (0 the first), out of `count`; the HUD slides it in from the left when this goes up, from the right when it goes down */
+  index: number;
+  count: number;
+  /** the furthest card reached */
+  reached: number;
+  /** its task is done: the card is ticked */
+  done: boolean;
+  /** whether < and > can be used */
+  back: boolean;
+  forward: boolean;
+}
+
 /** What the tutorial needs from the HUD (the real one is `Hud`; tests use a stand-in). */
 export interface TutorialHud {
-  say(title: string, html: string): void;
+  card(view: CardView): void;
   clear(): void;
   highlightScore(on: boolean): void;
 }
@@ -21,11 +37,14 @@ export type TutorialStage =
   | 'steer' // change lanes
   | 'factors' // your gang is the prime factorisation of your speed: up to 30
   | 'thirty' // 30 = 5 × 3 × 2, one prime per lane; now go down to 19
-  | 'nineteen' // waits for 19
   | 'smash' // big numbers beat small numbers: a row of 2s and 3s
   | 'crash' // try crashing: numbers bigger than yours in your lanes
   | 'luck' // your speed is your score, good luck: until the number goes above 7
   | 'done';
+
+/** The cards in order. */
+export const STAGES = ['goal', 'steer', 'factors', 'thirty', 'smash', 'crash', 'luck'] as const;
+type CardStage = (typeof STAGES)[number];
 
 /** Keep the road clear and the pace gentle (title screen and tutorial). */
 export function holdRoad(state: SimState, t: Tuning): void {
@@ -57,17 +76,29 @@ export const CARDS = {
 };
 
 const up = (n: number) => `${UP} to add 1<br>Go up to <b>${n}</b>`;
-const down = (n: number, back = true) => `${DOWN} to take 1 away<br>Go ${back ? 'back' : 'down'} to <b>${n}</b>`;
+const down = (n: number) => `${DOWN} to take 1 away<br>Go back to <b>${n}</b>`;
 
-/** How long the 30 card stands before the next card waits for 19 (Ed: 6.5 s). */
-const THIRTY_READ = 6.5;
 /** The number the last card waits for the rider to pass. */
 const LUCK_PAST = 7;
 
+/**
+ * The tutorial's cards wait to be swiped on (Ed, 2026-12-08, question 508): doing a card's task ticks it
+ * and lights its >, and the next card (and anything it places on the road) comes only when the player
+ * swipes the card on, or taps >. The player can swipe back to any earlier card to read it again, and
+ * forward again up to the furthest reached. Looking back changes nothing on the road: the furthest card's
+ * task goes on counting, and is ticked, while an earlier card is shown.
+ */
 export class Tutorial {
+  /** the furthest card reached: its task is the one that counts */
   private _stage: TutorialStage = 'goal';
-  /** when the current stage began, in game seconds */
-  private since: number;
+  /** the card on screen (an index into STAGES): the furthest, or an earlier one being read again */
+  private view = 0;
+  /** the furthest card's task is done (ticked): it waits to be swiped on */
+  private done = false;
+  /** swipes on the card waiting for the next step: +1 on, -1 back */
+  private navs: number[] = [];
+  /** what the furthest card says now (its words, or the steer-back line) */
+  private text: string = CARDS.goal;
   private count = 0;
   /** the card on screen, so it is only set when it changes */
   private shown = '';
@@ -79,56 +110,103 @@ export class Tutorial {
   /** the bigger numbers sent at the formation, and whether one of them has hit */
   private crashIds: number[] = [];
   private crashed = false;
+  /** the last card has put the number back to the start */
+  private reset = false;
+  /** the rider can move on now (alive, and the task done): read for the > */
+  private canGo = false;
 
   constructor(
     private hud: TutorialHud,
     state: SimState,
     private t: Tuning = defaultTuning,
   ) {
-    this.since = state.time;
     this.hud.highlightScore(true);
-    this.show(CARDS.goal);
+    this.render(state);
   }
 
+  /** The furthest card reached (its task is the one that counts). */
   get stage(): TutorialStage {
     return this._stage;
   }
 
-  private show(html: string, title = ''): void {
-    const key = `${title}|${html}`;
-    if (key === this.shown) return;
-    this.shown = key;
-    this.hud.say(title, html);
+  /** The card on screen, which may be an earlier one being read again. */
+  get viewing(): TutorialStage {
+    return this._stage === 'done' ? 'done' : STAGES[this.view];
   }
 
-  private go(stage: TutorialStage, state: SimState, events: SimEvent[]): void {
+  /** The furthest card's task is done and it waits to be swiped on. */
+  get ready(): boolean {
+    return this.done;
+  }
+
+  /** A swipe on the card or a tap on < or >: +1 on to the next card, -1 back. Taken at the next step. */
+  nav(dir: 1 | -1): void {
+    if (this._stage !== 'done') this.navs.push(dir);
+  }
+
+  private get at(): number {
+    return STAGES.indexOf(this._stage as CardStage);
+  }
+
+  private go(stage: CardStage, state: SimState, events: SimEvent[]): void {
     this._stage = stage;
-    this.since = state.time;
+    this.done = false;
     this.count = 0;
+    this.text = CARDS[stage];
     if (stage !== 'goal') this.hud.highlightScore(false);
     switch (stage) {
-      case 'steer':
-        return this.show(CARDS.steer);
-      case 'factors':
-        return this.factorsStage(state);
-      case 'thirty':
-        return this.show(CARDS.thirty);
-      case 'nineteen':
-        return this.nineteenStage(state, events);
       case 'smash':
         this.back = false;
-        this.show(CARDS.smash);
         return this.smashStage(state, []);
       case 'crash':
         this.crashed = false;
-        this.show(CARDS.crash);
-        return this.crashStage(state, []);
+        return this.crashStage(state);
       case 'luck':
-        // The run proper starts from scratch: back to the starting number, nothing banked (the peak too),
-        // so "your speed is your score" holds from here.
-        events.push(...resetScore(state, this.t));
-        return this.show(CARDS.luck);
+        this.reset = false;
+        this.luckStage(state, events);
+        return;
     }
+  }
+
+  /** The swipes since the last step: back any time; on to a card already reached any time; on to a new one once the task is done and the rider is riding. */
+  private takeNavs(state: SimState, events: SimEvent[]): void {
+    for (const dir of this.navs) {
+      if (dir < 0) {
+        if (this.view > 0) this.view--;
+      } else if (this.view < this.at) this.view++;
+      else if (this.canGo) {
+        this.view++;
+        this.go(STAGES[this.view], state, events);
+        this.canGo = false;
+      }
+    }
+    this.navs = [];
+  }
+
+  /** Tell the HUD what card to show, when anything about it has changed. */
+  private render(state: SimState): void {
+    const at = this.at;
+    this.canGo = this.done && state.alive && this._stage !== 'luck';
+    const old = this.view < at;
+    const view: CardView = {
+      html: old ? CARDS[STAGES[this.view]] : this.text,
+      index: this.view,
+      count: STAGES.length,
+      reached: at,
+      done: old || this.done,
+      back: this.view > 0,
+      forward: old || this.canGo,
+    };
+    const key = JSON.stringify(view);
+    if (key === this.shown) return;
+    this.shown = key;
+    this.hud.card(view);
+  }
+
+  /** The task is done: the card goes back to its own words, ticked, and waits to be swiped on. */
+  private tick(): void {
+    this.done = true;
+    this.text = CARDS[this._stage as CardStage];
   }
 
   /**
@@ -137,74 +215,87 @@ export class Tutorial {
    * it waits while the new 2 rides in, then carries on from the same card.
    */
   update(state: SimState, events: SimEvent[]): boolean {
+    if (this._stage === 'done') return true;
     if (this._stage === 'crash' && events.some((e) => e.type === 'hit' && this.crashIds.includes(e.obstacle.id))) this.crashed = true;
-    if (!state.alive) return false;
-    const waited = state.time - this.since;
-    switch (this._stage) {
-      case 'goal':
-        if (state.score >= 6) this.go('steer', state, events);
-        break;
-      case 'steer':
-        this.count += events.filter((e) => e.type === 'laneChange').length;
-        if (this.count >= 2 && waited > 1.2) this.go('factors', state, events);
-        break;
-      case 'factors':
-        if (state.score === 30) this.go('thirty', state, events);
-        else this.factorsStage(state);
-        break;
-      case 'thirty':
-        if (waited >= THIRTY_READ) this.go('nineteen', state, events);
-        break;
-      case 'nineteen':
-        this.nineteenStage(state, events);
-        break;
-      case 'smash':
-        this.smashStage(state, events);
-        break;
-      case 'crash':
-        this.crashStage(state, events);
-        break;
-      case 'luck':
-        if (state.score > LUCK_PAST) {
-          this._stage = 'done';
-          this.hud.clear();
-          this.shown = '';
-          return true;
-        }
-        break;
-      case 'done':
-        return true;
+    this.takeNavs(state, events);
+    if (state.alive && !this.done) {
+      switch (this._stage) {
+        case 'goal':
+          if (state.score >= 6) this.tick();
+          break;
+        case 'steer':
+          this.count += events.filter((e) => e.type === 'laneChange').length;
+          if (this.count >= 2) this.tick();
+          break;
+        case 'factors':
+          if (state.score === 30) this.tick();
+          else this.text = state.score > 30 ? down(30) : CARDS.factors;
+          break;
+        case 'thirty':
+          if (state.score === 19) this.tick();
+          else this.text = state.score > 19 ? CARDS.thirty : up(19);
+          break;
+        case 'smash':
+          this.smashStage(state, events);
+          break;
+        case 'crash':
+          this.crashStage(state);
+          break;
+        case 'luck':
+          if (this.luckStage(state, events)) return true;
+          break;
+      }
     }
+    this.render(state);
     return false;
   }
 
-  private factorsStage(state: SimState): void {
-    this.show(state.score > 30 ? down(30) : CARDS.factors);
-  }
-
-  private nineteenStage(state: SimState, events: SimEvent[]): void {
-    if (state.score === 19) this.go('smash', state, events);
-    else this.show(state.score > 19 ? down(19, this.back) : up(19));
+  /** The last card: back to the starting number with nothing banked, then over once the number passes 7. */
+  private luckStage(state: SimState, events: SimEvent[]): boolean {
+    if (!this.reset) {
+      // Not mid-leap (resetting then would cut a respawn's leap short).
+      if (!state.alive || state.leap > 0) return false;
+      // The run proper starts from scratch: back to the starting number, nothing banked (the peak too),
+      // so "your speed is your score" holds from here.
+      events.push(...resetScore(state, this.t));
+      this.reset = true;
+      return false;
+    }
+    if (state.score <= LUCK_PAST) return false;
+    this._stage = 'done';
+    this.navs = [];
+    this.hud.clear();
+    this.shown = '';
+    return true;
   }
 
   private smashStage(state: SimState, events: readonly SimEvent[]): void {
-    const f = factorise(state.score);
-    const big = f.length === 1 && f[0].e === 1 && f[0].p >= 5;
     if (events.some((e) => e.type === 'smash' && this.wall.includes(e.obstacle.id))) {
       this.wall = [];
       this.wallD = -1;
-      this.go('crash', state, events as SimEvent[]);
+      this.tick();
       return;
     }
+    // Sent away from the lone prime: back to 19 before another row.
+    if (this.back) {
+      if (state.score !== 19) {
+        this.text = state.score > 19 ? down(19) : up(19);
+        return;
+      }
+      this.back = false;
+    }
+    const f = factorise(state.score);
+    const big = f.length === 1 && f[0].e === 1 && f[0].p >= 5;
     // Only send a row at a lone prime that can break it; if the player leaves it first, the row is taken away.
     if (!big) {
       state.obstacles = state.obstacles.filter((o) => !this.wall.includes(o.id));
       this.wall = [];
       this.wallD = -1;
       this.back = true;
-      this.go('nineteen', state, events as SimEvent[]);
+      this.text = state.score > 19 ? down(19) : up(19);
       return;
     }
+    this.text = CARDS.smash;
     // A row of 2s and 3s right across the road; another if this one is missed.
     if (this.wallD < state.dist - 10) {
       this.wallD = state.dist + AHEAD;
@@ -237,13 +328,13 @@ export class Tutorial {
     }
   }
 
-  private crashStage(state: SimState, events: readonly SimEvent[]): void {
+  private crashStage(state: SimState): void {
     if (this.crashed) {
-      // Hit (perhaps a wipeout, waited through in update): the last card, once a new 2 has landed its leap
-      // (resetting the score mid-leap would cut the leap short, and the wipeout shot waits for the landing).
-      if (state.leap > 0) return;
+      // Hit (perhaps a wipeout, waited through in update): ticked once a new 2 has landed its leap (the
+      // last card resets the score, which mid-leap would cut the leap short; the wipeout shot waits for the landing).
+      if (!state.alive || state.leap > 0) return;
       this.dropCrash(state);
-      this.go('luck', state, events as SimEvent[]);
+      this.tick();
       return;
     }
     const sent = state.obstacles.filter((o) => this.crashIds.includes(o.id));
