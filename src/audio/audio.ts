@@ -308,6 +308,13 @@ export class GameAudio {
   }
 
   /** The bikes leap an open drawbridge's gap (the view calls it): a jump's sound and a rush of air going off, a big thump landing. */
+  /** Play begins: the first bike leaps onto the road ('off') and lands ('land'), as the new 2 does after a wipeout. */
+  entryLeap(phase: 'off' | 'land'): void {
+    if (!this.sfx || this.muted) return;
+    if (phase === 'off') this.sfx.jump();
+    else this.sfx.land();
+  }
+
   bridgeLeap(phase: 'off' | 'land'): void {
     if (phase === 'land') this.whisper?.cue('bridge', 1.0);
     if (!this.sfx || this.muted) return;
