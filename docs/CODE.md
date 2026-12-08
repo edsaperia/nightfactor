@@ -140,6 +140,8 @@ test/          Rules tests (factorising, formations, smashing, armour, jump ramp
                the palettes (prime scales, hazard colours), the palette drift, the hazard edge strips, the zeta range
                (zeta against known values and zeros, the heights, the scroll, the colour ramp) and the skies (the Dirichlet sums
                against zeta, the low sun, no hazard colour in any sky, the blend, the lightning's timing and bolts).
+               `test/pauseTutorial.test.ts`: no opening hint when a run starts from Play, and the pause screen's tutorial
+               button and its confirm (Yes, No, T and Esc) in the page and the code (no DOM under vitest).
 ```
 
 Adding a mechanic usually means: a new intent in `src/input`, a rule and an event in `src/sim`, numbers in `tuning.ts`, and something in `src/render` that reacts to the event.

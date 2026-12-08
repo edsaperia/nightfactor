@@ -117,7 +117,7 @@
       /* The pause screen (src/render/pauseScene.ts) draws the blurred game and the posed formation itself,
          under this card: the card only adds the logo, the score and the hint. */
       #hud.posed #paused { background: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
-      #hud.posed.paused .readout, #hud.posed.paused #dial, #hud.posed.paused #banner, #hud.posed.paused #flash { visibility: hidden; }
+      #hud.posed.paused .readout, #hud.posed.paused #dial, #hud.posed.paused #flash { visibility: hidden; }
       html.nf-posed #letterbox { visibility: hidden; }
       /* The logo, as on the title card (the same rules, below), smaller. */
       #paused .logo { position: relative; margin-top: 1.5vh; pointer-events: none; }
@@ -185,6 +185,42 @@
         #hud.posed #paused .whisper { bottom: auto; top: max(16px, env(safe-area-inset-top)); min-width: 0; }
         #hud.posed #paused .whisper .state { display: none; }
       }
+      /* The tutorial button (Ed, 2026-12-08, question 526): a pill like the debug button, a little larger, centred at the
+         bottom of the pause screen, clear of the corner buttons and (on a desktop) of the credit under it. */
+      #paused .learn {
+        position: relative; margin: 12px 0 18px; flex: none;
+        height: 30px; min-width: 120px; padding: 0 16px; box-sizing: border-box; border-radius: 15px; cursor: pointer;
+        font: inherit; font-size: 11px; line-height: 28px; letter-spacing: 0.22em; text-indent: 0.22em; text-transform: uppercase; white-space: nowrap;
+        color: rgba(var(--accent-rgb, 207, 234, 255), 0.9); background: rgba(10, 6, 20, 0.55);
+        border: 1px solid rgba(var(--accent-rgb, 0, 220, 255), 0.5); box-shadow: 0 0 8px rgba(var(--accent-rgb, 0, 220, 255), 0.2);
+        text-shadow: 0 0 6px rgba(var(--accent-rgb, 0, 220, 255), 0.6);
+        -webkit-tap-highlight-color: transparent; outline: none; opacity: 0.85; transition: opacity 0.2s, box-shadow 0.2s;
+      }
+      #paused .learn:hover, #paused .learn:focus-visible { opacity: 1; box-shadow: 0 0 12px rgba(var(--accent-rgb, 0, 220, 255), 0.45); }
+      #paused .learn:active { transform: scale(0.96); }
+      /* On a phone the credit is in line above it and the buttons' row is kept clear by the padding. */
+      @media (max-width: 560px) { #paused .learn { margin: 10px 0 0; } }
+      /* Its confirm: over the pause screen, in its style (the PAUSED word's glow, the hint's letters, the pills). */
+      #paused .confirm {
+        position: absolute; inset: 0; z-index: 4; display: none; align-items: center; justify-content: center; cursor: default;
+        background: rgba(6, 3, 14, 0.55); padding: 0 16px;
+      }
+      #paused.confirming .confirm { display: flex; }
+      #paused.confirming .learn, #paused.confirming .copydebug, #paused.confirming .whisper { visibility: hidden; }
+      #paused .confirm .box {
+        max-width: 420px; padding: 22px 24px 20px; border-radius: 16px; background: rgba(10, 6, 20, 0.82);
+        border: 1px solid rgba(var(--accent-rgb, 0, 220, 255), 0.5); box-shadow: 0 0 24px rgba(var(--accent-rgb, 0, 220, 255), 0.25);
+      }
+      #hud #paused .confirm p { display: block; margin: 0; font-size: 13px; color: #fff; text-shadow: 0 0 10px #01cdfe, 0 0 3px #000; }
+      #paused .confirm .choices { display: flex; gap: 14px; justify-content: center; margin-top: 18px; }
+      #paused .confirm button {
+        height: 34px; min-width: 92px; padding: 0 16px; border-radius: 17px; cursor: pointer;
+        font: inherit; font-size: 12px; letter-spacing: 0.22em; text-indent: 0.22em; text-transform: uppercase;
+        color: #cfeaff; background: rgba(10, 6, 20, 0.6); border: 1px solid rgba(var(--accent-rgb, 0, 220, 255), 0.55);
+        box-shadow: 0 0 8px rgba(var(--accent-rgb, 0, 220, 255), 0.2); -webkit-tap-highlight-color: transparent; outline: none;
+      }
+      #paused .confirm button:hover, #paused .confirm button:focus-visible { box-shadow: 0 0 14px rgba(var(--accent-rgb, 0, 220, 255), 0.55); color: #fff; }
+      #paused .confirm button:active { transform: scale(0.96); }
       #paused .card { display: none; }
       #hud:not(.posed) #paused .card { display: block; position: absolute; left: 0; right: 0; top: 34%; padding: 0 20px; }
       #hud:not(.posed) #paused .logo, #hud:not(.posed) #paused .peak, #hud:not(.posed) #paused > p { display: none; }
@@ -192,16 +228,6 @@
         margin: 0; font-size: 38px; letter-spacing: 0.2em; text-indent: 0.2em; color: #fff; font-weight: 400;
         text-shadow: 0 0 14px #01cdfe, 0 0 40px #01cdfe;
       }
-      #banner {
-        position: absolute; left: 0; right: 0; top: 34%; text-align: center;
-        opacity: 0; transition: opacity 0.35s; padding: 0 20px;
-      }
-      #banner.show { opacity: 1; }
-      #banner h1 {
-        margin: 0; font-size: 38px; letter-spacing: 0.2em; color: #fff; font-weight: 400;
-        text-shadow: 0 0 14px #ff2a6d, 0 0 40px #ff2a6d;
-      }
-      #banner p { margin: 12px 0 0; font-size: 12px; line-height: 2.1; letter-spacing: 0.22em; text-transform: uppercase; text-shadow: 0 0 8px #000, 0 0 3px #000; }
       #flash { position: absolute; inset: 0; background: #ffb060; opacity: 0; }
       #problem {
         display: none; position: absolute; left: 8px; right: 8px; bottom: 70px; margin: 0; padding: 8px 10px;
@@ -209,7 +235,7 @@
         color: #ffd0d0; background: rgba(60, 0, 10, 0.85); border: 1px solid #ff5a6a; border-radius: 4px; z-index: 5;
       }
       /* Readouts stay hidden until the title card has gone. */
-      #hud.titled .readout, #hud.titled #banner { opacity: 0; }
+      #hud.titled .readout { opacity: 0; }
       .readout { transition: opacity 0.6s; }
       /*
        * The tutorial's card (src/hud.ts, Ed 2026-12-08): just under the dial at the top centre (--dial-h from
@@ -276,7 +302,6 @@
       #lesson .dots i { width: 5px; height: 5px; border-radius: 50%; background: rgba(0, 229, 255, 0.18); transition: background 0.3s, box-shadow 0.3s; }
       #lesson .dots i.reached { background: rgba(0, 229, 255, 0.5); }
       #lesson .dots i.here { background: #00e5ff; box-shadow: 0 0 6px #00e5ff; }
-      #banner h1:empty { display: none; }
 
       /* --- Title card: chrome-and-sunset lettering --- */
       #title {
@@ -393,7 +418,7 @@
       #hud.titled.qed #score { opacity: 1; }
       html.nf-loading #title button { pointer-events: none; }
       /* The ending's fade: the HUD goes (all but the high score, which reads QED); the white wash over the game. */
-      #hud.ending #dial, #hud.ending #mute, #hud.ending #pause, #hud.ending #banner, #hud.ending #lesson, #hud.ending #flash {
+      #hud.ending #dial, #hud.ending #mute, #hud.ending #pause, #hud.ending #lesson, #hud.ending #flash {
         opacity: 0 !important; transition: opacity 1.5s ease-in !important; pointer-events: none !important;
       }
       #whiteout { position: fixed; inset: 0; z-index: 9; background: #fff; opacity: 0; pointer-events: none; display: none; }
@@ -730,8 +755,14 @@
         <button class="copydebug" type="button" aria-label="Copy the debug text">debug</button>
         <button class="whisper" type="button" aria-label="The whispered reading, on or off" aria-pressed="true">whisper<span class="state"> on</span></button>
         <p class="credit" lang="ja">ささやきの原文：オルガ・ホルツ「<i lang="en">The Riemann Hypothesis for humans</i>」（人間のためのリーマン予想）arXiv:2612.03144・CC&nbsp;BY&nbsp;4.0　仮の声：Kokoro（Apache-2.0）</p>
+        <button class="learn" type="button">tutorial</button>
+        <div class="confirm" role="alertdialog" aria-modal="true" aria-labelledby="confirm-q">
+          <div class="box">
+            <p id="confirm-q">End this run and start the tutorial?</p>
+            <div class="choices"><button class="yes" type="button">Yes</button><button class="no" type="button">No</button></div>
+          </div>
+        </div>
       </div>
-      <div id="banner"><h1></h1><p></p></div>
       <div id="lesson" aria-live="polite">
         <div class="row">
           <div class="slide">
