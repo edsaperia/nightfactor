@@ -1,0 +1,43 @@
+{
+ "commit": "625a0ee",
+ "chromium": "158.0.8127.88",
+ "made": "2026-12-08T16:21:05.578Z",
+ "checks": [
+  {
+   "name": "city-phone",
+   "scene": "city",
+   "size": "phone",
+   "at": 120
+  },
+  {
+   "name": "wall-phone",
+   "scene": "wall",
+   "size": "phone",
+   "at": 190
+  },
+  {
+   "name": "river-phone",
+   "scene": "river",
+   "size": "phone",
+   "at": 330
+  },
+  {
+   "name": "hyperspace-phone",
+   "scene": "hyperspace",
+   "size": "phone",
+   "at": 640
+  },
+  {
+   "name": "pause-phone",
+   "scene": "pause",
+   "size": "phone",
+   "at": 30
+  },
+  {
+   "name": "hyperspace-desktop",
+   "scene": "hyperspace",
+   "size": "desktop",
+   "at": 640
+  }
+ ]
+}
