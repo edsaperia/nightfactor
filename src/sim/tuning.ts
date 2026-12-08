@@ -291,6 +291,15 @@ export const tuning = {
   hyperspacePoleDensity: 2.5,
   /** lanes the open corridor may move from one scattered stretch to the next */
   hyperspaceDrift: 2,
+  /**
+   * Fewer poles, and no empty gaps (Ed, 2026-12-08: "poles should be less dense but not have empty gaps"; a rules change
+   * he asked for): two thirds as many (hyperspaceEvenDensity in place of hyperspacePoleDensity), each kept to the middle
+   * half of its own equal share of the stretch rather than anywhere in it, and a pole that would stand in the slide
+   * between two corridors moved to a lane outside it rather than left out; so the poles come at an even beat, never in
+   * clumps with long empty stretches between. Off: as before (a seeded run exactly as it was).
+   */
+  hyperspaceEvenPoles: true,
+  hyperspaceEvenDensity: 0.65,
 
   crashDecel: 16,
   crashDrag: 0.35,
