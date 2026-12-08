@@ -108,6 +108,8 @@ Ed's name for it (Ed, 2026-12-07, questions 449 to 456; mock-ups in draft PR #11
 
 - **A run after the tutorial has a replay code** (Ed, 2026-12-08, question 536): it is recorded from the moment the tutorial hands over, when the last card resets the run to the starting number with nothing banked (waiting, if need be, until the rider is riding with no lane change under way). There the run becomes a fresh run of the same seed where the rider is: what the tutorial placed goes, the respawns go back to 0, the random numbers start from the beginning, and only the distance (to the millimetre), the lane, the way the pack faces and the next id are carried over (`handOverState` in `src/sim/sim.ts`). The replay code carries those four (a version 2 code; a run from the title card keeps its version 1 code) and plays back to the same state (`test/handOver.test.ts`).
 - **No High Score during the tutorial** (Ed, 2026-12-08): the bottom-left High Score is hidden while the tutorial runs and fades back in when play begins; the dial still glows on the first card.
+- **No high score over the ending's loading screen** (Ed, 2026-12-08: "In the ending, hide the high score after the whiteout until the street fades back in"): it fades back in, reading QED, with the city.
+
 ## Music and sound
 
 - **Music** (Ed, 2026-12-06, PRs #66, #71, #73): the tempo follows the speed on Ed's curve (108 → 141 → 167.5 beats a minute); above the number 100 a bar of riser then the Liquid drum & bass gear, carrying the synthwave's own bassline; Ed's mix and bass tone; the music lab is kept off the site for later tuning.
