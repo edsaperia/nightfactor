@@ -15,6 +15,7 @@ const DOWN: Intent = { type: 'shift', delta: -1, side: 0 };
 /** a fixed road of eight lanes (2^53 - 2 has eight primes), nothing coming */
 const WIDE: Tuning = { ...tuning, forks: false, laneCount: 8, maxLanes: 8, ramps: false, smashWalls: false, riderChance: 0, hyperspace: false };
 const PUSHED: Tuning = { ...WIDE, provedOn: 'pushed' };
+const EXACT: Tuning = { ...WIDE, provedOn: 'exact' };
 
 function quiet(score: number, t: Tuning = WIDE): SimState {
   const s = createState(1, { ...t, startScore: score });
@@ -70,10 +71,10 @@ describe('the trigger: the number reaching 2^53 - 1', () => {
     expect(s.proved).toBe(false);
   });
 
-  it("with provedOn 'exact' (the default) a rise refused at the ceiling proves nothing", () => {
-    expect(tuning.provedOn).toBe('exact');
-    const s = quiet(MAX_SCORE);
-    const events = run(s, WIDE, 30, [UP]);
+  it("is set off by a rise refused at the ceiling by default (Ed, PR #196); with provedOn 'exact' that proves nothing", () => {
+    expect(tuning.provedOn).toBe('pushed');
+    const s = quiet(MAX_SCORE, EXACT);
+    const events = run(s, EXACT, 30, [UP]);
     expect(events).toContainEqual({ type: 'blocked', reason: 'ceiling' });
     expect(proofs(events)).toEqual([]);
   });
@@ -95,11 +96,52 @@ describe('the trigger: the number reaching 2^53 - 1', () => {
     expect(events.some((e) => e.type === 'jump')).toBe(false);
     expect(proofs(events)).toEqual([{ type: 'proved', score: 2 * 4503599627370449, how: 'pushed' }]);
     // ... and not with 'exact'
-    const e = quiet(2 * 4503599627370449, { ...WIDE, ramps: true });
+    const e = quiet(2 * 4503599627370449, { ...EXACT, ramps: true });
     e.ramps = [];
     e.nextRampD = Infinity;
-    placeRamp(e, bikeLanes(e)[1], e.dist + 30, WIDE);
-    expect(proofs(run(e, WIDE, 120))).toEqual([]);
+    placeRamp(e, bikeLanes(e)[1], e.dist + 30, EXACT);
+    expect(proofs(run(e, EXACT, 120))).toEqual([]);
+  });
+
+  it('the proof wins over a pole in the same step: a ring that proves it, with a pole right there, is no hit (Ed, PR #196)', () => {
+    const t: Tuning = { ...WIDE, ramps: true };
+    const s = quiet(6361 * 69431 * 20394400, t);
+    s.factors = [{ p: 6361, e: 1 }, { p: 69431, e: 1 }, { p: 20394400, e: 1 }];
+    s.score = formationScore(s.factors);
+    s.ramps = [];
+    s.nextRampD = Infinity;
+    // A ring (no flight: the bikes stay on the road) ahead; just before the step that passes it, something no bike
+    // breaks is set down in every lane right where the bikes will be in that step.
+    const ring = placeRamp(s, bikeLanes(s)[2], s.dist + 30, t);
+    ring.ring = true;
+    while (s.dist + s.speed * STEP < ring.d) step(s, [], t);
+    expect(s.score).toBeLessThan(MAX_SCORE);
+    for (const lane of bikeLanes(s)) {
+      s.obstacles.push({
+        id: s.nextId++, kind: kindForLevel(1e12), row: -1, lane, d: s.dist + s.speed * STEP, level: 1e12, size: sizeForLevel(1e12),
+        passed: false, v: 0, targetV: 0, targetLane: lane, signal: 0, think: 0,
+      });
+    }
+    const events = run(s, t, 120);
+    expect(proofs(events)).toHaveLength(1);
+    expect(events.some((e) => e.type === 'hit' || e.type === 'crash')).toBe(false);
+    expect(s.score).toBe(MAX_SCORE);
+    expect(s.alive).toBe(true);
+  });
+
+  it('the proof wins over a pole in the same step: a swipe refused at the ceiling, then a pole, is no hit', () => {
+    const s = quiet(MAX_SCORE);
+    for (const lane of bikeLanes(s)) {
+      s.obstacles.push({
+        id: s.nextId++, kind: kindForLevel(1e12), row: -1, lane, d: s.dist + 3, level: 1e12, size: sizeForLevel(1e12),
+        passed: false, v: 0, targetV: 0, targetLane: lane, signal: 0, think: 0,
+      });
+    }
+    // The swipe and the meeting in the very first step (the pole is already within reach).
+    const events = run(s, WIDE, 60, [UP]);
+    expect(proofs(events)).toEqual([{ type: 'proved', score: MAX_SCORE, how: 'pushed' }]);
+    expect(events.some((e) => e.type === 'hit' || e.type === 'crash')).toBe(false);
+    expect(s.score).toBe(MAX_SCORE);
   });
 
   it('after it nothing more happens to the bikes: no hit, no wipeout, they ride on', () => {

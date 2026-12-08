@@ -82,11 +82,12 @@ if (params.has('replay')) {
 }
 if (Number(params.get('score')) >= 2) tuning.startScore = Number(params.get('score'));
 // ?ending=now (the ending, src/ending.ts): start at the ceiling, 2^53 - 1, and once the bikes are in hyperspace the game
-// swipes up once by itself; the rules refuse it at the ceiling, and with provedOn 'pushed' (set for this switch) that is
-// the trigger, so the whole ending plays through the rules. ?ending=pushed only sets provedOn 'pushed' for play.
+// swipes up once by itself; the rules refuse it at the ceiling, which (provedOn 'pushed', the default) is the trigger, so
+// the whole ending plays through the rules. ?ending=exact sets provedOn 'exact' (only reaching it exactly) for play.
 const endingNow = params.get('ending') === 'now';
 if (endingNow) tuning.startScore = MAX_SCORE;
-if (endingNow || params.get('ending') === 'pushed') tuning.provedOn = 'pushed';
+if (endingNow) tuning.provedOn = 'pushed';
+else if (params.get('ending') === 'exact') tuning.provedOn = 'exact';
 // Obstacle primes by place among the primes, as before the log scale (2026-12-07): to compare, and to replay older replay codes.
 if (params.get('levels') === 'index') tuning.levelScale = 'index';
 // ?hyperspace=below (the /hyperspace page, Ed 2026-12-07): start on the largest power of two below the number where
@@ -535,7 +536,6 @@ function finishEnding(): void {
 function startAgain(): void {
   const shown = loadAgain(PROVED_WORD, SHRINK_S, PROVED_SHOW_S);
   tuning.startScore = firstStart;
-  if (endingNow) tuning.provedOn = 'exact';
   if (!palettePinned) {
     chooser = new PaletteChooser();
     look.palette = chooser.next();

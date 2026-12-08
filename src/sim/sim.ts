@@ -689,16 +689,20 @@ export function step(
   s.prevLeadX = s.leadX;
   s.time += STEP;
 
-  // After the ending's trigger the run is over: the bikes ride on as they were, and nothing more happens to them.
-  const live = s.alive && !s.proved;
+  // After the ending's trigger the run is over: the bikes ride on as they were, and nothing more happens to them. Asked
+  // afresh each time, so a proof earlier in this very step (a swipe, a ring) counts at once: a pole met in the same
+  // step is not a hit (Ed, 2026-12-08: "as soon as the ceiling is hit or surpassed the game ends, even if you hit a
+  // pole immediately afterwards").
+  const live = () => s.alive && !s.proved;
   if (s.alive) {
     s.cooldown = Math.max(0, s.cooldown - STEP);
-    for (const intent of live ? intents : []) {
+    for (const intent of intents) {
+      if (!live()) break;
       if (intent.type === 'lane') moveLane(s, intent, events);
       else if (s.cooldown > 0) s.queued = intent;
       else shiftScore(s, intent, t, events);
     }
-    if (s.queued && s.cooldown <= 0 && live) {
+    if (s.queued && s.cooldown <= 0 && live()) {
       const queued = s.queued;
       s.queued = null;
       shiftScore(s, queued, t, events);
@@ -731,14 +735,14 @@ export function step(
   if (here.left !== s.roadLeft || here.right !== s.roadRight) {
     s.roadLeft = here.left;
     s.roadRight = here.right;
-    if (live) squeeze(s, t, events);
+    if (live()) squeeze(s, t, events);
   }
 
   planCrossings(s, t);
   placeRamps(s, t);
   spawnRows(s, t);
   moveRiders(s, t);
-  if (live) collide(s, t, events);
+  if (live()) collide(s, t, events);
   passWalls(s);
   if (t.hyperspace) planHyperspace(s, t);
 

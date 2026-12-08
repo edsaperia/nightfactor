@@ -326,12 +326,12 @@ export const tuning = {
   hyperspaceEvenPoles: true,
   hyperspaceEvenDensity: 0.65,
   /**
-   * What sets off the ending (Ed, 2026-12-08: "If you hit the speed limit ... the game ends"): 'exact', the number
-   * reaching the ceiling, MAX_SCORE = 2^53 - 1, exactly (by a swipe up from 2^53 - 2, or a ramp or ring landing on it);
-   * 'pushed', that or a rise refused at the ceiling (a swipe up at 2^53 - 1, or a bike riding over a ramp or ring
-   * because its +1 would pass it). See docs/RULES.md, "The ending".
+   * What sets off the ending (Ed, 2026-12-08: "If you hit the speed limit ... the game ends"; then, on PR #196, "end the
+   * game the first time a rise is refused at the ceiling"): 'pushed', the number reaching the ceiling, MAX_SCORE =
+   * 2^53 - 1, or a rise refused at it (a swipe up at 2^53 - 1, or a bike riding over a ramp or ring because its +1 would
+   * pass it); 'exact', only reaching it exactly (all but impossible in play). See docs/RULES.md, "The ending".
    */
-  provedOn: 'exact' as 'exact' | 'pushed',
+  provedOn: 'pushed' as 'exact' | 'pushed',
 
   crashDecel: 16,
   crashDrag: 0.35,
