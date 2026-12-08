@@ -19,7 +19,7 @@ import { joinDebug, JOIN_KINDS, type JoinKind } from './render/curveAway';
 import { SKIES } from './render/skyLook';
 import { cinematic, smashWeight, type RigSettings } from './render/director';
 import { headlightLook, withoutHeadlights } from './render/headlights';
-import { belowHyperspace, createState, forceCrossing, MIXED_ROW_PRIMES, mixedRowPrimes, placeMixedRow, placeRamp, placeWall, resetScore, roadAt, step, STEP, type Fork, type SimState } from './sim/sim';
+import { belowHyperspace, createState, forceCrossing, MIXED_ROW_PRIMES, mixedRowPrimes, placeMixedRow, placeRamp, placeWall, roadAt, step, STEP, type Fork, type SimState } from './sim/sim';
 import { tuning } from './sim/tuning';
 import { primeIndex } from './sim/primes';
 import { holdRoad, Tutorial } from './tutorial';
@@ -510,11 +510,8 @@ function frame(now: number): void {
     if (replaying) input.drain();
     recorder.step(intents);
     const events = step(state, intents, tuning);
-    if (tutorial && tutorial.update(state, events) && state.alive) {
-      // The run proper starts from scratch: back to the starting number, nothing banked.
-      events.push(...resetScore(state, tuning));
-      beginRun(false);
-    }
+    // The tutorial's last card has already put the number back to the start, nothing banked (src/tutorial.ts).
+    if (tutorial && tutorial.update(state, events) && state.alive) beginRun(false);
     view.handle(events, state);
     hud.handle(events, state);
     audio.handle(events, state);

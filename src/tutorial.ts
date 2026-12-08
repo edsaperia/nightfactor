@@ -1,12 +1,12 @@
 /**
- * The tutorial: a clear road and one thing to try at a time. It watches what
- * the rider does (through the simulation's events and state) and moves on
- * when each thing has been done; it never changes the rules. The only things
- * on the road are the ones it places itself: a single 2 to ride into, a row
- * to smash and a jump ramp.
+ * The tutorial (Ed's script, 2026-12-08): a clear road and one thing to try at a time. It watches what
+ * the rider does (through the simulation's events and state) and moves on when each thing has been done;
+ * it never changes the rules. The only things on the road are the ones it places itself: a row of 2s and
+ * 3s to smash, and numbers bigger than the rider's to crash into. Ed's cards call the number "speed" on
+ * purpose (the speed follows the number).
  */
-import { factorise } from './sim/primes';
-import { placeObstacle, placeRamp, roadAt, type SimEvent, type SimState } from './sim/sim';
+import { factorise, nextPrime } from './sim/primes';
+import { placeObstacle, resetScore, roadAt, type SimEvent, type SimState } from './sim/sim';
 import { tuning as defaultTuning, type Tuning } from './sim/tuning';
 
 /** What the tutorial needs from the HUD (the real one is `Hud`; tests use a stand-in). */
@@ -17,20 +17,14 @@ export interface TutorialHud {
 }
 
 export type TutorialStage =
-  | 'goal' // what the game is for, with the score and the dial lit up
+  | 'goal' // go as fast as you can: up to 6, with the score and the dial lit up
   | 'steer' // change lanes
-  | 'up' // up to 4
-  | 'powers' // 4 = 2²: the number of riders is the power
-  | 'lanes' // up to 6: a prime per lane
-  | 'both' // up to 12: both at once
-  | 'hit' // ride the 2s into a single 2
-  | 'hitShown' // what the hit did
-  | 'down' // down to 5
-  | 'smash' // ride through a row of smaller things
-  | 'ramp' // ride over a jump ramp
-  | 'reform' // the jumped bike, until the next swipe
-  | 'warn' // what costs a rider, and what happens at 1 (a new 2, the score kept)
-  | 'bye'
+  | 'factors' // your gang is the prime factorisation of your speed: up to 30
+  | 'thirty' // 30 = 5 × 3 × 2, one prime per lane; now go down to 19
+  | 'nineteen' // waits for 19
+  | 'smash' // big numbers beat small numbers: a row of 2s and 3s
+  | 'crash' // try crashing: numbers bigger than yours in your lanes
+  | 'luck' // your speed is your score, good luck: until the number goes above 7
   | 'done';
 
 /** Keep the road clear and the pace gentle (title screen and tutorial). */
@@ -43,58 +37,48 @@ export function holdRoad(state: SimState, t: Tuning): void {
 
 /** How far ahead the tutorial places things: about five seconds at the starting speed. */
 const AHEAD = 150;
-/** A placed 2 follows the pack's lane until it is this close, metres. */
+/** What the tutorial sends follows the formation's lanes until it is this close, metres. */
 const FOLLOW = 30;
 
 /** Touch screens swipe; keyboards press the arrow keys (Ed, 2026-12-06). In words: Zen Dots has no arrows, and a fallback font's are tiny. */
 const TOUCH = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 const UP = TOUCH ? 'Swipe <b>up</b>' : 'Press the <b>up</b> arrow';
 const DOWN = TOUCH ? 'Swipe <b>down</b>' : 'Press the <b>down</b> arrow';
-const SWIPE = TOUCH ? 'swipe' : 'press up or down';
 
-const CARDS = {
-  goal: 'You ride the number in the <b>dial</b><br>Make it as <b>big</b> as you can<br>Your <b>score</b>, bottom left,<br>is the highest you reach',
+/** Ed's words (2026-12-08); "<br>" is his "/". */
+export const CARDS = {
+  goal: `Go as fast as you can<br>${TOUCH ? 'Swipe' : 'Press'} <b>up</b> to go faster`,
   steer: TOUCH ? 'Swipe <b>left</b> and <b>right</b><br>to change lanes' : 'Press the <b>left</b> and <b>right</b><br>arrows to change lanes',
-  powers: '4 = 2 × 2 = 2²<br>Two riders on 2<br>The number of riders is the <b>power</b>',
-  hit: 'Ride into the <b>2</b>',
-  hitMissed: 'Missed! Here comes another<br>Ride the two 2s into the <b>2</b>',
-  hitBack: 'Go back to <b>12</b> first<br>Two riders on 2, one on 3',
-  hitShown: 'Hit! One rider lost<br>12 ÷ 2 = 6<br>The 2’s power drops from 2 to 1',
-  smash: 'A rider smashes anything<br>with a <b>smaller</b> number<br>Ride through these',
-  smashBack: 'Go to <b>5</b> first<br>One bike, bigger than<br>what is coming',
-  ramp: 'Ramps add 1 to every bike<br>in their lane<br>Ride over it',
-  rampMissed: 'Missed! Here comes another<br>Ride over the ramp',
-  warn: 'The same number or bigger<br>costs a rider<br>Reach <b>1</b> and you start again from <b>2</b><br>Your score is kept',
+  factors: 'Your gang is the<br>prime factorisation<br>of your speed<br>Go up to <b>30</b>',
+  thirty: '30 = 5 × 3 × 2<br>One prime per lane<br>Now go down to <b>19</b>',
+  smash: 'Big numbers beat small numbers',
+  crash: 'Try crashing',
+  luck: 'Your speed is your score<br>Good luck!',
 };
 
 const up = (n: number) => `${UP} to add 1<br>Go up to <b>${n}</b>`;
 const down = (n: number, back = true) => `${DOWN} to take 1 away<br>Go ${back ? 'back' : 'down'} to <b>${n}</b>`;
-/** The card for a stage that asks for a number, given where the score is now. */
-const ASK: Partial<Record<TutorialStage, (score: number) => string>> = {
-  up: (score) => (score > 4 ? down(4) : up(4)),
-  lanes: (score) => (score > 6 ? down(6) : 'Go up to <b>6</b><br>6 = 2 × 3<br>Each prime rides in its own lane'),
-  both: (score) => (score > 12 ? down(12) : 'Go up to <b>12</b><br>12 = 2² × 3<br>Two riders on 2, one on 3'),
-  down: (score) => (score < 5 ? up(5) : down(5, false)),
-};
+
+/** How long the 30 card stands before the next card waits for 19 (Ed: 6.5 s). */
+const THIRTY_READ = 6.5;
+/** The number the last card waits for the rider to pass. */
+const LUCK_PAST = 7;
 
 export class Tutorial {
   private _stage: TutorialStage = 'goal';
   /** when the current stage began, in game seconds */
   private since: number;
   private count = 0;
-  /** a score change has happened since the stage began (holding stages move on with one) */
-  private swiped = false;
-  /** when the score reached the stage's target, in game seconds (-1: not yet) */
-  private reachedAt = -1;
   /** the card on screen, so it is only set when it changes */
   private shown = '';
+  /** the smash row: where it stands and its pieces */
   private wallD = -1;
   private wall: number[] = [];
-  /** a card that stands in for the stage's own until the stage changes ("Go to 5 first") */
-  private note = '';
-  /** the 2 the tutorial has sent at the pack, and the ramp it has stood */
-  private targetId = -1;
-  private rampId = -1;
+  /** the rider left the smash stage's prime: the card asks to go back to 19 */
+  private back = false;
+  /** the bigger numbers sent at the formation, and whether one of them has hit */
+  private crashIds: number[] = [];
+  private crashed = false;
 
   constructor(
     private hud: TutorialHud,
@@ -117,144 +101,71 @@ export class Tutorial {
     this.hud.say(title, html);
   }
 
-  private go(stage: TutorialStage, state: SimState): void {
+  private go(stage: TutorialStage, state: SimState, events: SimEvent[]): void {
     this._stage = stage;
     this.since = state.time;
     this.count = 0;
-    this.swiped = false;
-    this.reachedAt = -1;
-    this.note = '';
     if (stage !== 'goal') this.hud.highlightScore(false);
     switch (stage) {
       case 'steer':
         return this.show(CARDS.steer);
-      case 'powers':
-        return this.show(CARDS.powers);
-      case 'hitShown':
-        return this.show(CARDS.hitShown);
+      case 'factors':
+        return this.factorsStage(state);
+      case 'thirty':
+        return this.show(CARDS.thirty);
+      case 'nineteen':
+        return this.nineteenStage(state, events);
       case 'smash':
+        this.back = false;
         this.show(CARDS.smash);
         return this.smashStage(state, []);
-      case 'ramp':
-        this.standRamp(state);
-        return this.show(CARDS.ramp);
-      case 'warn':
-        return this.show(CARDS.warn);
-      case 'bye':
-        return this.show('', 'Good luck!');
-      case 'hit':
-        return this.hitStage(state, []);
-      default:
-        return this.ask(state);
+      case 'crash':
+        this.crashed = false;
+        this.show(CARDS.crash);
+        return this.crashStage(state, []);
+      case 'luck':
+        // The run proper starts from scratch: back to the starting number, nothing banked (the peak too),
+        // so "your speed is your score" holds from here.
+        events.push(...resetScore(state, this.t));
+        return this.show(CARDS.luck);
     }
   }
 
   /**
-   * Wait for the score n (the card steers back if the player has gone past), then hold for `hold`
-   * seconds, or less if the player swipes on after `read` seconds. True when it is time to move on.
+   * Call once per simulation step, with the step's events (the tutorial adds to them when it resets the
+   * score). Returns true when the tutorial is over and the game should begin. A wipeout does not end it:
+   * it waits while the new 2 rides in, then carries on from the same card.
    */
-  private target(state: SimState, n: number, hold: number, read = 1.5): boolean {
-    this.ask(state);
-    if (state.score !== n) {
-      this.reachedAt = -1;
-      return false;
-    }
-    if (this.reachedAt < 0) {
-      this.reachedAt = state.time;
-      this.swiped = false;
-    }
-    const held = state.time - this.reachedAt;
-    return held >= hold || (held >= read && this.swiped);
-  }
-
-  /** Show the current stage's card, if it is one that asks for a number. */
-  private ask(state: SimState): void {
-    const card = ASK[this._stage];
-    if (this.note) this.show(this.note);
-    else if (card) this.show(card(state.score));
-  }
-
-  /** Lane of the bike carrying 2s (where it is heading), or null if there is none. */
-  private twosLane(state: SimState): number | null {
-    const i = state.factors.findIndex((b) => b.p === 2);
-    return i < 0 ? null : state.lead + state.facing * i;
-  }
-
-  private sendTwo(state: SimState): void {
-    const lane = this.twosLane(state)!;
-    placeObstacle(state, lane, state.dist + AHEAD, 2);
-    this.targetId = state.obstacles[state.obstacles.length - 1].id;
-  }
-
-  private dropTwo(state: SimState): void {
-    state.obstacles = state.obstacles.filter((o) => o.id !== this.targetId);
-    this.targetId = -1;
-  }
-
-  private standRamp(state: SimState): void {
-    this.rampId = placeRamp(state, state.lead, state.dist + AHEAD, this.t).id;
-  }
-
-  /**
-   * Call once per simulation step. Returns true when the tutorial is over and the game should begin.
-   * A wipeout no longer ends it: it waits while the new 2 rides in, then carries on from the same
-   * card, which steers the number back where the lesson needs it.
-   */
-  update(state: SimState, events: readonly SimEvent[]): boolean {
+  update(state: SimState, events: SimEvent[]): boolean {
+    if (this._stage === 'crash' && events.some((e) => e.type === 'hit' && this.crashIds.includes(e.obstacle.id))) this.crashed = true;
     if (!state.alive) return false;
-    if (events.some((e) => e.type === 'transform')) this.swiped = true;
     const waited = state.time - this.since;
     switch (this._stage) {
       case 'goal':
-        // Long enough to read; trying the controls moves on sooner.
-        if (waited > 5 || (waited > 1.5 && events.some((e) => e.type === 'laneChange' || e.type === 'transform'))) {
-          this.go('steer', state);
-        }
+        if (state.score >= 6) this.go('steer', state, events);
         break;
       case 'steer':
         this.count += events.filter((e) => e.type === 'laneChange').length;
-        if (this.count >= 2 && waited > 1.2) this.go('up', state);
+        if (this.count >= 2 && waited > 1.2) this.go('factors', state, events);
         break;
-      case 'up':
-        if (state.score === 4) this.go('powers', state);
-        else this.ask(state);
+      case 'factors':
+        if (state.score === 30) this.go('thirty', state, events);
+        else this.factorsStage(state);
         break;
-      case 'powers':
-        // Hold to read and to see the two riders on 2; swiping on moves on.
-        if (state.score !== 4 && waited < 1.5) this.go('up', state);
-        else if (waited > 6.5 || (waited > 2.5 && this.swiped)) this.go('lanes', state);
+      case 'thirty':
+        if (waited >= THIRTY_READ) this.go('nineteen', state, events);
         break;
-      case 'lanes':
-        if (this.target(state, 6, 4)) this.go('both', state);
-        break;
-      case 'both':
-        if (this.target(state, 12, 4)) this.go('hit', state);
-        break;
-      case 'hit':
-        this.hitStage(state, events);
-        break;
-      case 'hitShown':
-        if (waited > 6 || (waited > 2.5 && this.swiped)) this.go('down', state);
-        break;
-      case 'down':
-        if (state.score === 5) this.go('smash', state);
-        else this.ask(state);
+      case 'nineteen':
+        this.nineteenStage(state, events);
         break;
       case 'smash':
         this.smashStage(state, events);
         break;
-      case 'ramp':
-        this.rampStage(state, events);
+      case 'crash':
+        this.crashStage(state, events);
         break;
-      case 'reform':
-        // The bike keeps its new number until the next swipe re-factorises the score.
-        if (events.some((e) => e.type === 'transform')) this.go('warn', state);
-        break;
-      case 'warn':
-        if (waited > 5.5) this.go('bye', state);
-        break;
-      case 'bye':
-        if (waited > 1.8) {
+      case 'luck':
+        if (state.score > LUCK_PAST) {
           this._stage = 'done';
           this.hud.clear();
           this.shown = '';
@@ -267,51 +178,34 @@ export class Tutorial {
     return false;
   }
 
-  private hitStage(state: SimState, events: readonly SimEvent[]): void {
-    if (events.some((e) => e.type === 'hit' && e.obstacle.id === this.targetId)) {
-      this.targetId = -1;
-      this.go('hitShown', state);
-      return;
-    }
-    const pack = state.factors.find((b) => b.p === 2);
-    if (state.score !== 12 || !pack || pack.e !== 2) {
-      // Back to 12 first; the 2 is taken away meanwhile.
-      if (this.targetId >= 0) this.dropTwo(state);
-      this.show(CARDS.hitBack);
-      return;
-    }
-    const two = state.obstacles.find((o) => o.id === this.targetId);
-    if (this.targetId < 0) {
-      this.sendTwo(state);
-      this.show(CARDS.hit);
-    } else if (!two || two.passed) {
-      // Dodged, or smashed by the 3: another one.
-      this.dropTwo(state);
-      this.sendTwo(state);
-      this.show(CARDS.hitMissed);
-    } else if (two.d - state.dist > FOLLOW) {
-      // Keep it in the pack's lane while it is still far off.
-      two.lane = two.targetLane = this.twosLane(state)!;
-    }
+  private factorsStage(state: SimState): void {
+    this.show(state.score > 30 ? down(30) : CARDS.factors);
+  }
+
+  private nineteenStage(state: SimState, events: SimEvent[]): void {
+    if (state.score === 19) this.go('smash', state, events);
+    else this.show(state.score > 19 ? down(19, this.back) : up(19));
   }
 
   private smashStage(state: SimState, events: readonly SimEvent[]): void {
-    if (events.some((e) => e.type === 'smash')) {
-      this.go('ramp', state);
+    const f = factorise(state.score);
+    const big = f.length === 1 && f[0].e === 1 && f[0].p >= 5;
+    if (events.some((e) => e.type === 'smash' && this.wall.includes(e.obstacle.id))) {
+      this.wall = [];
+      this.wallD = -1;
+      this.go('crash', state, events as SimEvent[]);
       return;
     }
-    // Only send a row at a rider who can break it; if the player leaves 5 first, the row is taken away.
-    const f = factorise(state.score);
-    if (f.length !== 1 || f[0].p < 5) {
+    // Only send a row at a lone prime that can break it; if the player leaves it first, the row is taken away.
+    if (!big) {
       state.obstacles = state.obstacles.filter((o) => !this.wall.includes(o.id));
       this.wall = [];
       this.wallD = -1;
-      this.go('down', state);
-      this.note = CARDS.smashBack;
-      this.show(CARDS.smashBack);
+      this.back = true;
+      this.go('nineteen', state, events as SimEvent[]);
       return;
     }
-    // A wall of small things right across the road; another if this one is missed.
+    // A row of 2s and 3s right across the road; another if this one is missed.
     if (this.wallD < state.dist - 10) {
       this.wallD = state.dist + AHEAD;
       this.wall = [];
@@ -323,18 +217,47 @@ export class Tutorial {
     }
   }
 
-  private rampStage(state: SimState, events: readonly SimEvent[]): void {
-    const jump = events.find((e) => e.type === 'jump' && e.ramp.id === this.rampId);
-    if (jump && jump.type === 'jump') {
-      const b = jump.bikes[0];
-      this.go('reform', state);
-      this.show(`<b>${b.from}</b> became <b>${b.to}</b><br>It rides as a ${b.to} until you ${SWIPE}<br>${TOUCH ? 'Swipe' : 'Press up or down'} to <b>re-form</b>`);
+  /** The formation's lanes (where each bike is heading), lead bike first. */
+  private lanes(state: SimState): number[] {
+    return state.factors.map((_, i) => state.lead + state.facing * i);
+  }
+
+  private dropCrash(state: SimState): void {
+    state.obstacles = state.obstacles.filter((o) => !this.crashIds.includes(o.id));
+    this.crashIds = [];
+  }
+
+  /** One number bigger than the rider's in each of the formation's lanes, about five seconds ahead. */
+  private sendCrash(state: SimState): void {
+    const level = nextPrime(state.score);
+    this.crashIds = [];
+    for (const lane of this.lanes(state)) {
+      placeObstacle(state, lane, state.dist + AHEAD, level);
+      this.crashIds.push(state.obstacles[state.obstacles.length - 1].id);
+    }
+  }
+
+  private crashStage(state: SimState, events: readonly SimEvent[]): void {
+    if (this.crashed) {
+      // Hit (perhaps a wipeout, waited through in update): the last card.
+      this.dropCrash(state);
+      this.go('luck', state, events as SimEvent[]);
       return;
     }
-    const ramp = state.ramps.find((r) => r.id === this.rampId);
-    if (!ramp || ramp.passed) {
-      this.standRamp(state);
-      this.show(CARDS.rampMissed);
+    const sent = state.obstacles.filter((o) => this.crashIds.includes(o.id));
+    if (!this.crashIds.length || !sent.length || sent.every((o) => o.passed)) {
+      // None yet, or dodged: another.
+      this.dropCrash(state);
+      this.sendCrash(state);
+      return;
+    }
+    if (sent[0].d - state.dist > FOLLOW) {
+      // While still far off, keep them in the formation's lanes and bigger than the rider's number.
+      const lanes = this.lanes(state);
+      if (lanes.length !== sent.length || sent[0].level <= state.score) {
+        this.dropCrash(state);
+        this.sendCrash(state);
+      } else sent.forEach((o, i) => (o.lane = o.targetLane = lanes[i]));
     }
   }
 }
