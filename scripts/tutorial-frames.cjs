@@ -76,10 +76,10 @@ async function shoot(page, client, size, file, wait = 450) {
   console.log(file, JSON.stringify(info));
 }
 
-/** The middle of the card on screen. */
+/** The middle of the card's row (it stays put while the card in it slides). */
 async function cardMiddle(page) {
   return page.evaluate(() => {
-    const b = document.querySelector('#lesson .card:not(.out)').getBoundingClientRect();
+    const b = document.querySelector('#lesson .row').getBoundingClientRect();
     return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
   });
 }
@@ -134,9 +134,10 @@ async function main() {
       let moves = 0;
       let lookedBack = false;
       const tag = (s) => path.join(o.out, `${name}-${String(++n).padStart(2, '0')}-${s}.jpg`);
-      for (let f = 0; f < 60 * 160; f++) {
+      // Two steps a look (software rendering is slow); the counts below are in steps.
+      for (let f = 0; f < 60 * 160; f += 2) {
         const st = await page.evaluate(() => {
-          window.__bench.step(1);
+          window.__bench.step(2);
           const s = window.battlebike.state;
           const ready = !!document.querySelector('#lesson .next.ready');
           return { stage: window.battlebike.tutorial, score: s.score, cooldown: s.cooldown, queued: !!s.queued, time: s.time, lead: s.lead, left: s.roadLeft, alive: s.alive, ready };
@@ -149,7 +150,7 @@ async function main() {
         lastStage = st.stage;
         const since = f - seen.get(st.stage);
         // Each card a second after it came up (the slide done).
-        if (since === 60) await shoot(page, client, size, tag(st.stage));
+        if (since === 60 || since === 61) await shoot(page, client, size, tag(st.stage));
         if (since < 70) continue; // read it first
         if (st.ready) {
           if (!ticked.has(st.stage)) {
@@ -167,7 +168,7 @@ async function main() {
           continue;
         }
         // At the smash, look back two cards, then forward again.
-        if (st.stage === 'smash' && !lookedBack && since === 90) {
+        if (st.stage === 'smash' && !lookedBack && since >= 90) {
           lookedBack = true;
           for (let k = 0; k < 2; k++) {
             await swipeCard(page, client, size.touch, -1);
