@@ -74,10 +74,20 @@ describe('mixed smash rows', () => {
     expect(rows).toBeGreaterThan(12);
   });
 
-  it('are placed only when a formation within three swipes, in lanes it can reach in time, breaks every lane it meets', () => {
+  it('come without the fairness rule (Ed, 2026-12-08) where it would have held them back', () => {
+    // Held at 2^40 (one pack of 2s, about 185 m/s): it breaks no lane, and a row 320 m off leaves 1.7 s, less than
+    // the old rule's 2 s to see it, so with the rule the rows stayed one-prime walls.
+    const P = 2 ** 40;
+    const now = ride(41, { ...OFTEN, hyperspace: false }, 300, P, true).placed.filter((w) => w.wall.primes);
+    const old = ride(41, { ...OFTEN, hyperspace: false, wallFairness: true }, 300, P, true).placed.filter((w) => w.wall.primes);
+    expect(now.length).toBeGreaterThan(old.length);
+    for (const w of now) for (const p of [2, 3, 5]) expect(w.parts).toContain(p);
+  });
+
+  it('with the old fairness rule on, are placed only when a formation within three swipes, in lanes it can reach in time, breaks every lane it meets', () => {
     let rows = 0;
     for (const [seed, start] of [[7, 2], [8, 12], [9, 64], [10, 1000], [11, 2 ** 14], [12, 30030]]) {
-      for (const w of ride(seed, OFTEN, 300, start, true).placed) {
+      for (const w of ride(seed, { ...OFTEN, wallFairness: true }, 300, start, true).placed) {
         if (!w.wall.primes) continue;
         rows++;
         const sol = rowSolution(w, w.wall.primes, w.wall.left, tuning.wallMaxSwipes, tuning, w.lanesNow);

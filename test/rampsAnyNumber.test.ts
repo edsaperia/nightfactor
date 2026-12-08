@@ -157,7 +157,10 @@ describe('ramps whatever the bikes carry (Ed, 2026-12-07)', () => {
     // scale (Ed, 2026-12-07, the default) the rows differ: GOLDEN_LOG, recorded then.
     // All with mixed smash rows off (Ed, 2026-12-08, question 483), which came later: with them on, some walls are
     // mixed rows, each lane its own prime, and the run differs from there (GOLDEN_ROWS, recorded then).
-    const IDX = { ...tuning, levelScale: 'index' as const, mixedRows: false };
+    // And all with the wall fairness rule on, as it was then (Ed removed it, 2026-12-08): by place among the primes
+    // seed 77 meets a wall the rule would have held back (296:273182541 without it); on the log scale these runs meet
+    // none, so GOLDEN_ROWS holds either way (pinned both ways below; test/walls.test.ts pins runs that do differ).
+    const IDX = { ...tuning, levelScale: 'index' as const, mixedRows: false, wallFairness: true };
     const crowded = { ...IDX, rampMinGap: 150, rampMaxGap: 300, forks: false };
     // GOLDEN still holds with the run-up clear off as well (no-obstacles-on-the-run-up, 2026-12-07); with it on,
     // every ramp's run-up is clear and its ramp stood further ahead, recorded then in GOLDEN_RUNUP.
@@ -172,7 +175,8 @@ describe('ramps whatever the bikes carry (Ed, 2026-12-07)', () => {
       expect(fingerprint(seed, { ...IDX, rampRunupClear: 0 })).toBe(GOLDEN[seed][0]);
       expect(fingerprint(seed, { ...crowded, smashWalls: false, rampRunupClear: 0 })).toBe(GOLDEN[seed][1]);
       expect([fingerprint(seed, IDX), fingerprint(seed, { ...crowded, smashWalls: false })]).toEqual(GOLDEN_RUNUP[seed]);
-      expect(fingerprint(seed, { ...tuning, mixedRows: false })).toBe(GOLDEN_LOG[seed]);
+      expect(fingerprint(seed, { ...tuning, mixedRows: false, wallFairness: true })).toBe(GOLDEN_LOG[seed]);
+      expect(fingerprint(seed, { ...tuning, wallFairness: true })).toBe(GOLDEN_ROWS[seed]);
       expect(fingerprint(seed, tuning)).toBe(GOLDEN_ROWS[seed]);
     }
     // With smash walls as well, ramps that close together now move on past a wall rather than stand

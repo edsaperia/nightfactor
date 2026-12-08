@@ -1750,28 +1750,38 @@ function wallAllowedAt(s: SimState, t: Tuning, d: number): boolean {
 }
 
 /**
- * A smash wall is due: if the road at d is clear of forks, merges and ramps, choose its prime and
- * check that it is fair; return the prime, or 0 to try again at the next row. 2s for the first two
- * walls, then 2s or 3s, and from the fifth wall 2s, 3s or 5s. Fair means that the formation already
- * breaks it, or a score within `wallMaxSwipes` swipes does, with time to get there at the speed the
- * bikes will ride (which follows the number).
- * If the chosen prime is not fair, a smaller one is tried.
+ * Whether a wall of `prime` at d can be broken cleanly in time by a formation of at most `width` bikes: the
+ * formation already does, or a score within `wallMaxSwipes` swipes does, with time to see it (wallReactTime)
+ * and swipe there at the speed the bikes will ride (which follows the number). The old fairness rule
+ * (tuning.wallFairness); with it off, walls no longer wait for this, and the bots use it to count walls that
+ * could not have been broken in time.
+ */
+export function wallFairAt(s: SimState, t: Tuning, d: number, prime: number, width: number): boolean {
+  if (clearsWall(s.factors, prime) && s.factors.length <= width) return true;
+  const n = wallSolution(s.score, prime, width, t.wallMaxSwipes);
+  if (n === null) return false;
+  const swipes = Math.abs(n - s.score);
+  // Time to get there at the fastest the bikes will ride on the way: the speed of the faster of the
+  // two numbers (the speed follows the number), or the speed now if that is higher still.
+  const seconds = (d - s.dist) / Math.max(s.speed, targetSpeed(Math.max(n, s.score), t));
+  return swipes === 0 || seconds >= t.wallReactTime + s.cooldown + (swipes - 1) * t.transformTime;
+}
+
+/**
+ * A smash wall is due: if the road at d is clear of forks, merges and ramps, choose its prime; return
+ * it, or 0 to try again at the next row. 2s for the first two walls, then 2s or 3s, and from the fifth
+ * wall 2s, 3s or 5s. With tuning.wallFairness (off since Ed removed the rule, 2026-12-08) it must also be
+ * fair (wallFairAt), a smaller prime tried if not.
  */
 function chooseWall(s: SimState, t: Tuning, d: number): number {
   while (s.noWall.length && s.noWall[0].to < s.dist - 100) s.noWall.shift();
   if (!wallAllowedAt(s, t, d)) return 0;
   const choices = s.wallCount < 2 ? [2] : s.wallCount < 4 ? [2, 3] : [2, 3, 5];
   const first = choices[Math.floor(rand(s.wallRng) * choices.length)];
+  if (!t.wallFairness) return first;
   const lanes = Math.min(roadLaneCount(s), roadAt(s, d).right - roadAt(s, d).left + 1);
   for (const prime of choices.filter((p) => p <= first).reverse()) {
-    if (clearsWall(s.factors, prime)) return prime;
-    const n = wallSolution(s.score, prime, lanes, t.wallMaxSwipes);
-    if (n === null) continue;
-    const swipes = Math.abs(n - s.score);
-    // Time to get there at the fastest the bikes will ride on the way: the speed of the faster of the
-    // two numbers (the speed follows the number), or the speed now if that is higher still.
-    const seconds = (d - s.dist) / Math.max(s.speed, targetSpeed(Math.max(n, s.score), t));
-    if (seconds >= t.wallReactTime + s.cooldown + (swipes - 1) * t.transformTime) return prime;
+    if (clearsWall(s.factors, prime) || wallFairAt(s, t, d, prime, lanes)) return prime;
   }
   return 0;
 }
@@ -1807,9 +1817,9 @@ export interface Gate {
  * Whether a smash wall about to be placed is a mixed one, and if so its gate (Ed, 2026-12-06): about
  * `mixedWallShare` of walls (each wall adds that much to what is owed; a fair mixed wall pays one off),
  * so a seeded run always has the same ones. The gate is two lanes wide on a road of five lanes or more, one otherwise, and
- * stands where the hash puts it. Fair, or it is an ordinary wall: a score within the usual swipes
- * breaks the wall's prime with a formation narrow enough to fit through the gate, with time to swipe
- * there. The big lanes carry the ordinary primes this row drew (and would have thrown away), so no
+ * stands where the hash puts it. With tuning.wallFairness (off since 2026-12-08) it must also be fair, or it
+ * is an ordinary wall: a score within the usual swipes breaks the wall's prime with a formation narrow
+ * enough to fit through the gate, with time to swipe there. The big lanes carry the ordinary primes this row drew (and would have thrown away), so no
  * other number of the run moves; only those bigger than the wall's prime, so a big piece never carries
  * the gate's own number.
  */
@@ -1823,11 +1833,8 @@ function chooseGate(s: SimState, t: Tuning, d: number, prime: number, row: reado
   const lanes = road.right - road.left + 1;
   const width = lanes >= 5 ? 2 : 1;
   if (lanes <= width) return null;
-  const n = clearsWall(s.factors, prime) && s.factors.length <= width ? s.score : wallSolution(s.score, prime, width, t.wallMaxSwipes);
-  if (n === null) return null;
-  const swipes = Math.abs(n - s.score);
-  const seconds = (d - s.dist) / Math.max(s.speed, targetSpeed(Math.max(n, s.score), t));
-  if (swipes > 0 && seconds < t.wallReactTime + s.cooldown + (swipes - 1) * t.transformTime) return null;
+  // With the old fairness rule only: a formation narrow enough for the gate breaks its prime in time.
+  if (t.wallFairness && !wallFairAt(s, t, d, prime, width)) return null;
   const left = road.left + (hash3(s.seed, s.wallCount, 0x9a7e) % (lanes - width + 1));
   // Only primes bigger than the wall's: a big piece carrying the wall's own small prime would just be more
   // gate, and would not read as big. If the row drew none, the wall stays an ordinary one.
@@ -1925,10 +1932,11 @@ export function mixedRowPrimes(seed: number, key: number, lanes: number, set: re
 export const MIXED_ROW_PRIMES: readonly number[] = [2, 3, 5];
 
 /**
- * Whether a one-prime smash wall about to be placed (fair, and not a gate wall) is a mixed row instead, and if
- * so its primes (Ed, 2026-12-08, question 483). About `mixedRowShare` of them, from the `mixedRowFrom`-th wall
- * on: each adds that much to what is owed, a mixed row placed pays one off (at most two owed). Fair, or it
- * stays a one-prime wall: a formation within wallMaxSwipes swipes, led from a lane it can reach, breaks every
+ * Whether a one-prime smash wall about to be placed (not a gate wall) is a mixed row instead, and if so its
+ * primes (Ed, 2026-12-08, question 483). About `mixedRowShare` of them, from the `mixedRowFrom`-th wall on: each
+ * adds that much to what is owed, a mixed row placed pays one off (at most two owed). Since the wall fairness
+ * rule went (Ed, 2026-12-08) it is the first hashed layout, whatever the formation can do. With
+ * tuning.wallFairness on it must be fair, or it stays a one-prime wall: a formation within wallMaxSwipes swipes, led from a lane it can reach, breaks every
  * lane it meets, with time to see it, swipe and change lanes at the speed the bikes will ride (the swipes and
  * the lane changes counted one after the other, though the rules let them overlap). A few hashed layouts are
  * tried before giving up.
@@ -1941,19 +1949,33 @@ function chooseMixedRow(s: SimState, t: Tuning, d: number): number[] | null {
   const lanes = road.right - road.left + 1;
   if (lanes < 3) return null;
   const set = MIXED_ROW_PRIMES;
+  // Without the wall fairness rule (Ed removed it, 2026-12-08), the first layout, whatever the formation can do.
+  if (!t.wallFairness) {
+    s.mixedRowOwed -= 1;
+    return mixedRowPrimes(s.seed, s.wallCount * 8, lanes, set);
+  }
   for (let attempt = 0; attempt < 6; attempt++) {
     const primes = mixedRowPrimes(s.seed, s.wallCount * 8 + attempt, lanes, set);
-    const sol = rowSolution(s, primes, road.left, t.wallMaxSwipes, t, roadLaneCount(s));
-    if (!sol) continue;
-    if (sol.swipes || sol.moves) {
-      const seconds = (d - s.dist) / Math.max(s.speed, targetSpeed(Math.max(sol.score, s.score), t));
-      const swiping = sol.swipes ? s.cooldown + (sol.swipes - 1) * t.transformTime : 0;
-      if (seconds < t.wallReactTime + swiping + sol.moves * t.laneChangeTime) continue;
-    }
+    if (!rowFairAt(s, t, d, primes, road.left)) continue;
     s.mixedRowOwed -= 1;
     return primes;
   }
   return null;
+}
+
+/**
+ * Whether a mixed row at d (its lanes from `left` carrying `primes`) can be broken in time: a formation within
+ * wallMaxSwipes swipes, led from a lane it can reach, breaks every lane it meets, with time to see it
+ * (wallReactTime), swipe and change lanes at the speed the bikes will ride. The old fairness rule for mixed rows
+ * (tuning.wallFairness); the bots use it to count rows that could not have been broken in time.
+ */
+export function rowFairAt(s: SimState, t: Tuning, d: number, primes: readonly number[], left: number): boolean {
+  const sol = rowSolution(s, primes, left, t.wallMaxSwipes, t, roadLaneCount(s));
+  if (!sol) return false;
+  if (!sol.swipes && !sol.moves) return true;
+  const seconds = (d - s.dist) / Math.max(s.speed, targetSpeed(Math.max(sol.score, s.score), t));
+  const swiping = sol.swipes ? s.cooldown + (sol.swipes - 1) * t.transformTime : 0;
+  return seconds >= t.wallReactTime + swiping + sol.moves * t.laneChangeTime;
 }
 
 /**
