@@ -2223,7 +2223,7 @@ export class View {
   /**
    * One rider's own sweep (clearly individual riders, src/render/riderVariety.ts; question 534): the line it
    * chases, stepped as the formation's sweep is (same limits, glide and brake) but with its own swing size and
-   * timing at `vary` (0..1). Started from the formation's sweep. Returns how far it is from the rules' line, metres.
+   * timing at `vary` (0..1), and waiting while the rider waits its turn. Started from the formation's sweep. Returns how far it is from the rules' line, metres.
    */
   private riderSweep(r: Rider, lead: number, leadLane: number, shift: number, vary: number, dt: number, glide: number, firm: number, swingCalm: number): number {
     const lw = this.t.laneWidth;
@@ -2237,7 +2237,9 @@ export class View {
       const tr = riderTraits(r.head, vary, this.traits);
       const lim = this.sweepLim;
       const swing = riderSwingLanes(look.laneSwing, tr.swing, lw, MASS.swing.line, swingCalm, tr.omega);
-      sweepStep(s, lead, lim.v, lim.accel, lim.brake, dt, glide, firm, swing, MASS.swing.omega * tr.omega);
+      // While the rider still waits its turn its sweep waits too (held within its gap of the line), so the
+      // swing comes at the rider's own time: a late rider swings as far as an early one, just later.
+      if (r.hold <= 0) sweepStep(s, lead, lim.v, lim.accel, lim.brake, dt, glide, firm, swing, MASS.swing.omega * tr.omega);
       const off = s.x - leadLane;
       if (Math.abs(off) > lim.gap) s.x = leadLane + Math.sign(off) * lim.gap;
     }
