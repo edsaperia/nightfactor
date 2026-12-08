@@ -93,6 +93,10 @@ It is not in CI. Tried on a GitHub runner (PR #190), whose Playwright Chromium w
 
 The speed check, `node scripts/speed-check.cjs`, is described in [PERFORMANCE](PERFORMANCE.md).
 
+## The crash report
+
+When iOS runs short of memory it kills the page and Safari loads it again, back to the loading screen, and the debug text copied after that says nothing of what came before (Ed, 2026-12-08, in hyperspace). So while playing (not paused, not on the title card), every 4 s the game saves a **breadcrumb** in localStorage (`nightfactor.session`): the time, the seconds since the page opened, the debug text's first three lines, the replay code so far (6,000 characters at most), the JavaScript heap where the browser tells it (Chromium only, not Safari), the renderer's live geometries, textures and shader programs, and the music drawn ahead's bars held and OfflineAudioContexts made since the page opened. The page marks a **clean exit** when it is hidden or closed (`pagehide`, or `visibilitychange` to hidden) and clears the mark when it is shown again. At the next load, a session that did not exit cleanly and saved a breadcrumb within the last day is kept in `nightfactor.ended` (the last 3, newest first), and the pause screen's debug text (so also the perf report) ends with `Last session ended unexpectedly at <local time> (started <time>): <breadcrumb>` and `Session before (2) …`. Players see nothing else; `battlebike.crashes` gives the list. A crash while the page is hidden is not reported (it was marked clean), and with two tabs of the game open at once the last one to save wins. `src/crashLog.ts`, tested in `test/crashLog.test.ts`.
+
 ## Running only the tests a change touches
 
 While iterating, run only the tests related to the change; run the whole suite once before the FINAL (`npm test`, with `npm run typecheck` and `npm run build`).
