@@ -264,8 +264,9 @@ export class Hud {
     this.lessonCard.classList.toggle('done', view.done);
     this.prevButton.disabled = !view.back;
     this.nextButton.disabled = !view.forward;
-    // Gold and pulsing once the task is done; on the last card (no task) > is live but plain.
-    this.nextButton.classList.toggle('ready', view.forward && view.done && view.index === view.reached);
+    // Active (filled gold, pulsing) whenever there is a card to go on to: the task done, or an earlier card
+    // shown (Ed, 2026-12-08). On the last card (no task) > is live but plain: it closes the tutorial.
+    this.nextButton.classList.toggle('ready', view.forward && (view.done || view.index < view.reached));
     if (this.cardDots.children.length !== view.count) this.cardDots.innerHTML = '<i></i>'.repeat(view.count);
     [...this.cardDots.children].forEach((d, i) => {
       d.classList.toggle('reached', i <= view.reached);
