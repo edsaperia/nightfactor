@@ -1,0 +1,113 @@
+[
+ {
+  "from": 999,
+  "to": "exo",
+  "crossedAtFrame": 0,
+  "throttle": 4,
+  "builtAhead": true,
+  "before": {
+   "median": 55.7,
+   "p95": 119,
+   "worst": 142,
+   "programs": 112,
+   "calls": 693,
+   "tris": 269137
+  },
+  "after": {
+   "median": 75.3,
+   "p95": 156.2,
+   "worst": 535.2,
+   "programs": 112,
+   "calls": 542,
+   "tris": 254701
+  },
+  "changeFrames": [
+   535.2,
+   201.2,
+   90,
+   156.2,
+   73.3,
+   91.1,
+   67.2,
+   127.1,
+   70,
+   66.9,
+   94.6,
+   123.2
+  ]
+ },
+ {
+  "from": 99999,
+  "to": "hover",
+  "crossedAtFrame": 0,
+  "throttle": 4,
+  "builtAhead": true,
+  "before": {
+   "median": 51.3,
+   "p95": 102,
+   "worst": 133,
+   "programs": 112,
+   "calls": 635,
+   "tris": 267423
+  },
+  "after": {
+   "median": 96.2,
+   "p95": 203.3,
+   "worst": 969.5,
+   "programs": 112,
+   "calls": 1147,
+   "tris": 405633
+  },
+  "changeFrames": [
+   969.5,
+   378.8,
+   76.6,
+   91.4,
+   92.8,
+   61.7,
+   93.9,
+   236.2,
+   150.7,
+   95.4,
+   90.7,
+   100.1
+  ]
+ },
+ {
+  "from": 999999999999,
+  "to": "star",
+  "crossedAtFrame": 0,
+  "throttle": 4,
+  "builtAhead": true,
+  "before": {
+   "median": 51.7,
+   "p95": 126.7,
+   "worst": 181.3,
+   "programs": 112,
+   "calls": 566,
+   "tris": 187884
+  },
+  "after": {
+   "median": 109.3,
+   "p95": 251,
+   "worst": 1922,
+   "programs": 112,
+   "calls": 1157,
+   "tris": 338692
+  },
+  "changeFrames": [
+   1922,
+   86.7,
+   113.4,
+   78.7,
+   85.3,
+   76.9,
+   98.4,
+   89.2,
+   128.6,
+   212.5,
+   109.5,
+   112.1
+  ]
+ }
+]
