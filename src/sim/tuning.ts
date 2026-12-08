@@ -205,9 +205,18 @@ export const tuning = {
   wallFirstSpread: 10,
   wallGapMin: 20,
   wallGapMax: 30,
-  /** a wall is only placed if a score this many swipes away (or fewer) breaks it cleanly */
+  /**
+   * The wall fairness rule, removed (Ed, 2026-12-08, a rules change he asked for: "The fairness rule only places
+   * walls that some move within three swipes can clear — let's remove this rule"). Off (the default), a smash wall
+   * is placed when it falls due, of the prime its schedule draws (2s, then 2s or 3s, then 2s, 3s or 5s), whatever
+   * the formation can clear, and a gate wall whenever one is owed. On, the old rule: a wall only if the formation
+   * breaks it or a score within wallMaxSwipes swipes does in time (wallReactTime to see it), a smaller prime tried
+   * if not, and a gate only if a formation that fits through it does; a seeded run is then exactly as before.
+   */
+  wallFairness: false,
+  /** with wallFairness, a wall is only placed if a score this many swipes away (or fewer) breaks it cleanly */
   wallMaxSwipes: 3,
-  /** seconds to see a wall and start swiping, on top of the swipes themselves; checked at top speed */
+  /** with wallFairness, seconds to see a wall and start swiping, on top of the swipes themselves */
   wallReactTime: 2,
   /** no wall this many metres before a fork, nor from the fork to this far past its merge */
   wallForkClear: 200,

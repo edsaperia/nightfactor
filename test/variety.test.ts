@@ -246,16 +246,19 @@ describe('two-lane obstacles', () => {
 describe('mixed smash walls', () => {
   const WALLS = { ...tuning, wallGapMin: 6, wallGapMax: 8, wallFirstRow: 4, wallFirstSpread: 2 };
 
-  it('makes about one wall in four a gate of the small prime among ordinary big lanes, and keeps it fair', () => {
+  it.each([
+    ['with the old fairness rule, keeps it fair', true],
+    ['without it (Ed, 2026-12-08), wherever the row has big primes for its sides', false],
+  ])('makes about one wall in four a gate of the small prime among ordinary big lanes: %s', (_name, fairness) => {
     let walls = 0;
     let mixed = 0;
     for (const seed of [3, 77, 1234, 9, 42, 5]) {
-      const s = createState(seed, WALLS);
+      const s = createState(seed, { ...WALLS, wallFairness: fairness });
       const done = new Set<number>();
       for (let i = 0; i < 240 / STEP; i++) {
         s.alive = true;
         const score = s.score;
-        step(s, [], WALLS);
+        step(s, [], { ...WALLS, wallFairness: fairness });
         for (const w of s.walls) {
           if (done.has(w.id)) continue;
           done.add(w.id);
@@ -280,7 +283,7 @@ describe('mixed smash walls', () => {
             else expect(o.level).toBeGreaterThan(w.prime);
           }
           // Fair: a score within the usual swipes clears the gate with a formation that fits through it.
-          expect(wallSolution(score, w.prime, width, WALLS.wallMaxSwipes), `wall ${w.id} at score ${score}`).not.toBeNull();
+          if (fairness) expect(wallSolution(score, w.prime, width, WALLS.wallMaxSwipes), `wall ${w.id} at score ${score}`).not.toBeNull();
         }
       }
     }
