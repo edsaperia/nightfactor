@@ -82,9 +82,14 @@ async function main() {
     for (let f = 0; f < settle; f++) last = await frame();
     const before = [];
     for (let f = 0; f < 120; f++) before.push(await frame());
-    await page.keyboard.press('ArrowUp');
+    // (A key press can go unseen under the slowed clock: press again until the number moves, up to three times.)
     const after = [];
-    for (let f = 0; f < 180; f++) after.push(await frame());
+    for (let tries = 0; tries < 3 && !after.some((x) => x.score > c.from); tries++) {
+      await page.keyboard.press('ArrowUp');
+      for (let f = 0; f < 40; f++) after.push(await frame());
+      if (!after.some((x) => x.score > c.from)) after.length = 0;
+    }
+    for (let f = after.length; f < 180; f++) after.push(await frame());
     // (by the number: a build from before the eras has none)
     const crossed = after.findIndex((x) => x.score >= c.from + 1);
     const window2s = crossed >= 0 ? after.slice(crossed, crossed + 120) : [];
