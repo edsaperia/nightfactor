@@ -121,17 +121,11 @@ export class DnbGear {
   }
 
   /** One bar of the style. `bar` counts bars since the gear came in. */
-  bar(p: BarPlan, bar: number, chord: Chord, style: DnbStyle, energy: number): void {
+  bar(p: BarPlan, bar: number, chord: Chord, style: DnbStyle, energy: number, withDrums = true): void {
     const at = (s: number) => stepTime(p, s);
     this.m = this.k.mix();
     this.driveOut.gain.setValueAtTime(0.38 * this.m.bass, at(0));
-    const g = groove(style, bar);
-    for (const s of g.kick) this.kick(at(s), at(s + 2.5));
-    for (const s of g.snare) this.snare(at(s), style === 'amen' && s !== 4 && s !== 12 ? 0.7 : 1);
-    for (const s of g.ghost) this.ghost(at(s));
-    const hatLevel = 0.75 + 0.25 * energy;
-    for (const [s, level, open] of g.hats) this.hat(at(s), level * hatLevel, open);
-    if (g.ride) for (const s of g.ride) this.ride(at(s), s % 4 === 2 ? 1 : 0.6);
+    if (withDrums) this.drums(p, bar, style, energy);
 
     switch (style) {
       case 'liquid':
@@ -159,6 +153,22 @@ export class DnbGear {
         if (bar % 16 >= 8) this.k.lead(bar, chord, this.k.pumped, 0.6);
         break;
     }
+  }
+
+  /**
+   * One bar of the style's drums alone: its kit, its pattern and its roll at the end of each eight bars.
+   * The gear plays them under its own bars; hyperspace's Sequencer plays Liquid's (Ed, 2026-12-08).
+   */
+  drums(p: BarPlan, bar: number, style: DnbStyle, energy: number): void {
+    const at = (s: number) => stepTime(p, s);
+    this.m = this.k.mix();
+    const g = groove(style, bar);
+    for (const s of g.kick) this.kick(at(s), at(s + 2.5));
+    for (const s of g.snare) this.snare(at(s), style === 'amen' && s !== 4 && s !== 12 ? 0.7 : 1);
+    for (const s of g.ghost) this.ghost(at(s));
+    const hatLevel = 0.75 + 0.25 * energy;
+    for (const [s, level, open] of g.hats) this.hat(at(s), level * hatLevel, open);
+    if (g.ride) for (const s of g.ride) this.ride(at(s), s % 4 === 2 ? 1 : 0.6);
     if (bar % 8 === 7 && style !== 'amen') this.roll(p);
   }
 
@@ -255,6 +265,104 @@ export class DnbGear {
     const g = this.k.pumped.gain;
     g.setValueAtTime(0.35, t);
     g.linearRampToValueAtTime(1, duckEnd);
+  }
+
+  /**
+   * Hyperspace's kit (Ed, 2026-12-08: "a bigger kick and a bit more IDM-y and funky, but maybe with a
+   * steady sub-kick"): Liquid's snare, ghosts and hats played as a broken, funky pattern, with a bigger
+   * kick and a soft sub-kick on all four beats underneath to keep the pulse steady.
+   * - kicks: syncopated, a new placement every two bars (on the "e" and "a" as often as the beat);
+   * - snares on two and four, ghost snares around them, chosen afresh each bar;
+   * - sixteenth hats with a swing and uneven accents, an open hat now and then, the odd one dropped;
+   * - now and then a ratchet (a snare roll in thirty-seconds) into the next bar, or a kick stutter.
+   * Every choice comes from the bar's number, so it is the same each time round but keeps changing.
+   */
+  idmDrums(p: BarPlan, bar: number, energy: number): void {
+    this.m = this.k.mix();
+    const d = this.m.drums;
+    if (d <= 0) return;
+    const at = (s: number) => stepTime(p, s);
+    // A small hash of the bar and a salt, 0 to 1: the pattern's choices, fixed per bar.
+    const h = (salt: number) => {
+      let x = (bar * 374761393 + salt * 668265263) >>> 0;
+      x = Math.imul(x ^ (x >>> 13), 1274126177);
+      return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
+    };
+    // The steady sub-kick: every beat, felt more than heard.
+    for (const s of [0, 4, 8, 12]) this.subKick(at(s), 0.55 * d);
+    // The big kick, syncopated.
+    const kicks = [[0, 6, 10], [0, 3, 10, 13], [0, 7, 10], [0, 2, 11, 14], [0, 6, 9, 11], [0, 3, 8, 14]][Math.floor(bar / 2) % 6];
+    const stutter = bar % 8 === 5;
+    const hits = stutter ? [...kicks.filter((s) => s < 8), 8, 8.5, 9, ...kicks.filter((s) => s > 9)] : kicks;
+    hits.forEach((s, i) => this.bigKick(at(s), hits[i + 1] !== undefined ? at(Math.min(hits[i + 1], s + 3)) : at(s + 3), s % 1 ? 0.6 : 1));
+    // The backbone on two and four, ghosts around it.
+    for (const s of [4, 12]) this.snare(at(s), 1);
+    for (const [s, salt] of [[1, 1], [7, 2], [9, 3], [11, 4], [15, 5]] as const) {
+      if (h(salt) < 0.45) this.noiseHit(at(s), 0.06, 2200, 'bandpass', (0.1 + 0.08 * h(salt + 10)) * d, this.k.drums, 0.9);
+    }
+    // A ratchet into the next bar now and then: a snare roll in thirty-seconds, rising.
+    if (bar % 4 === 3 && h(20) < 0.7) {
+      for (let i = 0; i < 6; i++) this.noiseHit(at(13 + i * 0.5), 0.05, 1900 + i * 150, 'bandpass', (0.12 + i * 0.05) * d, this.k.drums, 0.8);
+    }
+    // Swung, unevenly accented sixteenth hats.
+    const swing = 0.18;
+    const hatLevel = (0.75 + 0.25 * energy) * d;
+    for (let s = 0; s < 16; s++) {
+      if (h(30 + s) < 0.08) continue; // the odd one dropped
+      const t = at(s + (s % 2 ? swing : 0));
+      const accent = s % 4 === 2 ? 1 : s % 2 ? 0.35 + 0.3 * h(50 + s) : 0.5;
+      const open = (s === 6 || s === 14) && h(70 + s) < 0.35;
+      this.noiseHit(t, open ? 0.13 : 0.026, 9000, 'highpass', accent * 0.12 * hatLevel, this.k.drums);
+    }
+  }
+
+  /** A big kick: a deeper, longer body, a knock and a click; ducks the gear's bus like the usual kick. */
+  private bigKick(t: number, duckEnd: number, level: number): void {
+    const ctx = this.k.ctx;
+    const l = level * this.m.drums;
+    const body = ctx.createOscillator();
+    const knock = ctx.createOscillator();
+    knock.type = 'triangle';
+    this.k.made(2);
+    body.frequency.setValueAtTime(220, t);
+    body.frequency.exponentialRampToValueAtTime(44, t + 0.09);
+    knock.frequency.setValueAtTime(160, t);
+    knock.frequency.exponentialRampToValueAtTime(90, t + 0.04);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(Math.max(0.002, 1.15 * l), t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
+    const kg = ctx.createGain();
+    kg.gain.setValueAtTime(Math.max(0.002, 0.45 * l), t);
+    kg.gain.exponentialRampToValueAtTime(0.001, t + 0.06);
+    body.connect(g);
+    knock.connect(kg);
+    g.connect(this.k.drums);
+    kg.connect(this.k.drums);
+    body.start(t);
+    body.stop(t + 0.44);
+    knock.start(t);
+    knock.stop(t + 0.07);
+    this.noiseHit(t, 0.012, 3200, 'highpass', 0.35 * l, this.k.drums);
+    const pg = this.k.pumped.gain;
+    pg.setValueAtTime(0.35, t);
+    pg.linearRampToValueAtTime(1, duckEnd);
+  }
+
+  /** The sub-kick: a soft, low sine thump with no click, under the beat. It does not duck anything. */
+  private subKick(t: number, level: number): void {
+    const ctx = this.k.ctx;
+    const osc = ctx.createOscillator();
+    this.k.made(1);
+    osc.frequency.setValueAtTime(62, t);
+    osc.frequency.exponentialRampToValueAtTime(44, t + 0.12);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(level, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
+    osc.connect(g);
+    g.connect(this.k.drums);
+    osc.start(t);
+    osc.stop(t + 0.28);
   }
 
   private snare(t: number, level = 1): void {

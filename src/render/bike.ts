@@ -128,10 +128,9 @@ export interface Bike {
    */
   setAssembly(amount: number): void;
   /**
-   * Put a number on the back of the rider's jacket ("7", or "3²" for a power), glowing in a colour;
-   * `mark` rings it in a second colour (a bike that has jumped a ramp).
+   * Put a number on the back of the rider's jacket ("7", or "3²" for a power), glowing in a colour.
    */
-  setJacket(text: string, color: THREE.Color, mark?: THREE.Color): void;
+  setJacket(text: string, color: THREE.Color): void;
   /**
    * Follow the live palette: carry every colour the bike was built in (its prime's colour in the
    * page's first palette, and the paint taken from it) through a colour remap, the jacket number
@@ -1681,8 +1680,8 @@ export function buildBike(spec: BikeSpec): Bike {
     setArmour(layers: number) {
       armour.forEach((g, i) => (g.visible = i < layers));
     },
-    setJacket(text: string, color: THREE.Color, mark?: THREE.Color) {
-      backMat.map = jacketBackTexture(text, color, mark);
+    setJacket(text: string, color: THREE.Color) {
+      backMat.map = jacketBackTexture(text, color);
       backMat.needsUpdate = true;
       back.visible = true;
     },

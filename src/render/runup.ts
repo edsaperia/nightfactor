@@ -2,10 +2,12 @@
  * The ramp run-up: a long run of chevrons painted along a jump ramp's lane for
  * the last stretch before it, pointing at the ramp: about 2.5 seconds of riding
  * long, at least 100 m, fixed for each ramp when it first comes into view
- * (runupPattern.ts). They draw closer together and brighter as the ramp nears,
- * and every so often a pulse of light runs along them toward the ramp, faster
- * than the bikes. The paint is
- * worn, like the lane lines, under a glow of the ramp's colour.
+ * (runupPattern.ts). They draw closer together and brighter as the ramp nears.
+ * Ripples of light run along them toward the ramp and on up its face, ahead of
+ * the bikes at any speed, like a runway's approach lights (Ed, 2026-12-07: ramps
+ * were being taken for obstacles): each chevron flares as a wave passes, a soft
+ * carpet of the ramp's light fills the lane, and a row of small lamps along
+ * each side lights with the waves. Nothing in the hazard colour, and no stripes.
  *
  * Drawing only: one strip of road per ramp in view, one draw call each, painted
  * entirely in its shader (no texture), in the ramp's live colour, so it follows
@@ -17,8 +19,8 @@ import type { Ramp } from '../sim/sim';
 import { applyBend } from './bend';
 import { applySurfaceOffset, SURFACES } from './surfaces';
 import { live, quietly } from './colors';
-import { RAMP_LENGTH } from './ramps';
-import { RUNUP_GLSL, runupChaseGap, runupFix } from './runupPattern';
+import { RAMP_LENGTH, rampRipple } from './ramps';
+import { RUNUP_GLSL, RUNUP_RIPPLE_GAP, rippleLead, runupFix } from './runupPattern';
 import { NO_REFLECT } from './world';
 
 /** The strip is cut into this many pieces along its length, each lifted to the road's height there (2 to 4 m apart). */
@@ -27,12 +29,10 @@ const SEGMENTS = 50;
 const WIDTH = 0.78;
 /** How far a chevron's arms sweep back from its tip, metres back per metre out. */
 const SWEEP = 1.5;
-/** How much faster than the bikes the pulses of light run (how far apart they are is in runupPattern.ts). */
-const CHASE_LEAD = 34;
 
 interface RunUpModel {
   mesh: THREE.Mesh;
-  uniforms: { uLift: { value: Float32Array }; uRunAhead: { value: number }; uRunLength: { value: number }; uRunChase: { value: number } };
+  uniforms: { uLift: { value: Float32Array }; uRunAhead: { value: number }; uRunLength: { value: number } };
   /** the ramp's run-up length, metres, fixed when it came into view */
   length: number;
 }
@@ -45,9 +45,9 @@ export class RunUps {
   private models: RunUpModel[] = [];
   private spare: RunUpModel[] = [];
   private geo: THREE.BufferGeometry | null = null;
-  /** how far the pulses of light have run, metres (each run-up takes it modulo its own pulse gap) */
-  private chase = 0;
   private shared = {
+    // how far the ripples have run, metres (shared with the kicker's face, so a wave runs on up it)
+    uRunChase: rampRipple,
     uRunColor: { value: new THREE.Color() },
     uRunAmount: { value: 1 },
     uRunWidth: { value: 1 },
@@ -80,7 +80,7 @@ export class RunUps {
   }
 
   private uniforms() {
-    return { uLift: { value: new Float32Array(SEGMENTS + 1) }, uRunAhead: { value: 0 }, uRunLength: { value: 100 }, uRunChase: { value: 0 } };
+    return { uLift: { value: new Float32Array(SEGMENTS + 1) }, uRunAhead: { value: 0 }, uRunLength: { value: 100 } };
   }
 
   private make(): RunUpModel {
@@ -90,6 +90,9 @@ export class RunUps {
     mesh.name = 'run-up';
     mesh.frustumCulled = false; // lifted and bent in its shader
     mesh.layers.set(NO_REFLECT); // paint on the road, not something standing on it
+    // After the critical strip (renderOrder 1), which is see-through and drawn after the city's transparent things:
+    // drawn before it, the strip painted over the run-up and hyperspace's run-ups could not be seen at all.
+    mesh.renderOrder = 2;
     this.group.add(mesh);
     return { mesh, uniforms, length: 0 };
   }
@@ -140,6 +143,7 @@ export class RunUps {
             float u = vRun.x;
             float s = vRun.y;
             float au = abs(u);
+            float halfW = uRunWidth * 0.5;
             // Each chevron's tip points at the ramp, its arms sweeping back toward the rider.
             float sb = max(0.0, s - ${SWEEP.toFixed(3)} * au);
             float p = runupPhase(sb);
@@ -147,23 +151,35 @@ export class RunUps {
             // A band a quarter of the way from one chevron to the next (thicker far off, where the road is foreshortened).
             float g = abs(fract(p - 0.13 + 0.5) - 0.5);
             float paint = 1.0 - smoothstep(0.13 - fw, 0.13 + fw, g);
-            float halo = 1.0 - smoothstep(0.13, 0.13 + 0.2 + fw, g);
+            float halo = 1.0 - smoothstep(0.13, 0.13 + 0.3 + fw, g);
             float sideSoft = max(fwidth(u), 0.02);
-            float edge = 1.0 - smoothstep(uRunWidth * 0.5 - 0.12 - sideSoft, uRunWidth * 0.5 - 0.12 + sideSoft, au);
+            // (stopping short of the lamps along each side)
+            float edge = 1.0 - smoothstep(halfW - 0.24 - sideSoft, halfW - 0.24 + sideSoft, au);
             paint *= edge;
-            halo *= 1.0 - smoothstep(uRunWidth * 0.3, uRunWidth * 0.55, au);
-            // Worn paint: blotches gone and fine speckle, fixed to the road.
+            halo *= 1.0 - smoothstep(halfW * 0.45, halfW * 0.95, au);
+            // Worn paint, lightly: blotches gone and fine speckle, fixed to the road.
             float wear = smoothstep(0.15, 0.5, ruNoise(vec2(u * 2.3, s * 0.9) + 17.0)) * smoothstep(0.05, 0.35, ruNoise(vec2(u * 9.0, s * 6.0)));
-            wear = mix(1.0, wear, uRunWear);
-            // A pulse of light running toward the ramp: each chevron lights whole as it passes.
+            wear = mix(1.0, wear, 0.45 * uRunWear);
+            // The ripples: each chevron flares whole as a wave passes (s0, its own place); the carpet and the lamps
+            // follow the wave itself.
             float s0 = (RU_NEAR * exp(floor(p) * RU_GROW) - RU_NEAR) / RU_GROW;
-            float chase = exp(-6.0 * fract((s0 + uRunChase) / runupChaseGap(uRunLength)));
+            float rip = runupRipple(s0, uRunChase);
+            float ripS = runupRipple(s, uRunChase);
             float level = runupLevel(s, uRunLength);
             // Softer right under the camera, so the nearest chevrons never glare.
-            float near = mix(0.55, 1.0, smoothstep(0.0, 30.0, uRunAhead - s));
-            float lit = level * (0.75 + 0.7 * chase) * near;
-            vec3 col = uRunColor * (0.4 + 1.2 * lit);
-            float a = paint * wear * clamp(0.45 + 0.7 * level, 0.0, 1.0) + halo * 0.16 * lit;
+            float near = mix(0.5, 1.0, smoothstep(0.0, 30.0, uRunAhead - s));
+            float lit = level * (0.4 + 1.6 * rip) * near;
+            // A soft carpet of the ramp's light down the lane, brightening as each wave goes by.
+            float carpet = (1.0 - smoothstep(halfW * 0.25, halfW, au)) * level * near * (0.07 + 0.4 * ripS);
+            // A row of small lamps along each side, one at every chevron, lit by the waves.
+            float ps = runupPhase(s);
+            float along = (fract(ps - 0.13 + 0.5) - 0.5) * runupSpacing(s);
+            float lampD = length(vec2(along * 0.7, au - (halfW - 0.07)));
+            float lampSoft = max(fwidth(lampD), 0.015);
+            float lamp = (1.0 - smoothstep(0.07, 0.07 + 0.1 + lampSoft, lampD)) * level * near * (0.45 + 0.9 * ripS);
+            vec3 col = uRunColor * (0.55 + 1.25 * lit);
+            col = mix(col, vec3(1.0), clamp(0.55 * rip * level + 0.7 * lamp, 0.0, 0.85));
+            float a = paint * wear * clamp(0.45 + 0.55 * level + 0.3 * rip, 0.0, 1.0) + halo * 0.35 * lit + carpet + lamp;
             diffuseColor = vec4(col, clamp(a, 0.0, 1.0) * uRunAmount);
           }`);
     };
@@ -182,8 +198,9 @@ export class RunUps {
     laneToX: (lane: number) => number, lift: (d: number) => number,
   ): void {
     const u = this.shared;
-    // The pulse runs toward the ramp faster than the bikes, so it reads as leading them on.
-    this.chase += dt * (speed + CHASE_LEAD);
+    // The ripples run toward the ramp faster than the bikes, so they read as leading them on, at any speed. (Kept
+    // within a few thousand gaps, for the shader's precision: the waves repeat every RUNUP_RIPPLE_GAP.)
+    rampRipple.value = (rampRipple.value + dt * (speed + rippleLead(speed))) % (RUNUP_RIPPLE_GAP * 1000);
     if (amount <= 0) {
       for (const m of this.models) m.mesh.visible = false;
       return;
@@ -223,7 +240,6 @@ export class RunUps {
       m.mesh.visible = true;
       m.mesh.position.set(laneToX(r.lane), 0, -(foot - dist));
       m.uniforms.uRunAhead.value = foot - dist;
-      m.uniforms.uRunChase.value = this.chase % runupChaseGap(m.length);
       const ys = m.uniforms.uLift.value;
       for (let i = 0; i <= SEGMENTS; i++) ys[i] = lift(foot - (i / SEGMENTS) * m.length);
     }

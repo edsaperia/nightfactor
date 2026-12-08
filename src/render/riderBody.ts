@@ -59,6 +59,8 @@ export interface SculptOptions {
   rubber: THREE.Material | null;
   /** each step's budget */
   clock: Clock;
+  /** the rider's seed (their head's): their build and gear */
+  seed?: number;
 }
 
 export interface Sculpted {
@@ -85,52 +87,112 @@ const v3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
 // --- The parts of a rider, as fields ------------------------------------------------------------------
 
-/** The body (trunk, neck, arms, legs) in rig space, from the rider's landmarks. */
-function bodyField(info: BodyInfo, rel: THREE.Matrix4[], p2r: THREE.Matrix4, neckLabel: number): Field {
+/**
+ * How a rider is built and dressed, from their seed (the same seed as their head): broader or slighter, more
+ * or less muscled, and whether their leathers carry knee and elbow armour.
+ */
+export interface Build {
+  /** breadth of the trunk, hips and limbs (1 is the usual) */
+  breadth: number;
+  /** how pronounced the muscles are (1 is the usual) */
+  muscle: number;
+  kneeArmour: boolean;
+  elbowArmour: boolean;
+}
+
+export function buildFor(seed: number): Build {
+  // a small hash of its own (nothing here may draw on Math.random)
+  let h = (seed * 2654435761) >>> 0;
+  const next = () => {
+    h ^= h << 13;
+    h ^= h >>> 17;
+    h ^= h << 5;
+    h >>>= 0;
+    return h / 4294967296;
+  };
+  next();
+  return { breadth: 0.92 + 0.18 * next(), muscle: 0.75 + 0.5 * next(), kneeArmour: next() < 0.55, elbowArmour: next() < 0.45 };
+}
+
+const USUAL: Build = { breadth: 1, muscle: 1, kneeArmour: false, elbowArmour: false };
+
+/**
+ * The body (trunk, neck, arms, legs) in rig space, from the rider's landmarks: a ribcage and chest tapering
+ * to a real waist over the hips and seat, lats and trapezius, collarbones, deltoids capping the shoulders,
+ * biceps and triceps, a pointed elbow, forearms full near the elbow and slim at the wrist; thighs with the
+ * quadriceps on top (the teardrop above the knee), the hamstrings beneath and a taper to the knee, a kneecap,
+ * calves with their two heads high on the back of the shin, tapering to a slim ankle. Riding gear: a zip down
+ * the front, a seam down each thigh's panel, and, by rider, armour bulges at the knees and elbows with a
+ * slider on each knee.
+ */
+function bodyField(info: BodyInfo, rel: THREE.Matrix4[], p2r: THREE.Matrix4, neckLabel: number, build: Build = USUAL): Field {
   const R = info.reach;
   const T = rel[TORSO];
   const tl = (x: number, y: number, z: number) => v3(x, y, z).applyMatrix4(T);
   const P = (v: THREE.Vector3) => v.clone().applyMatrix4(p2r);
   const torsoAxes = frame(v3(1, 0, 0).transformDirection(T), v3(0, 1, 0).transformDirection(T));
   const ps: Prim[] = [];
-  const old = info.sections;
-  const sec = (i: number) => old[Math.min(old.length - 1, i)];
-  // The trunk: the jacket's own sections (the back stays where the number is), narrower at the very top
-  // where the trapezius and the deltoids take over, and a little rounder.
+  const B = build.breadth;
+  const M = build.muscle;
+  const UP = v3(0, 1, 0);
+  // The trunk (x up the spine from the hips, +y the rider's back, z across): a ribcage, a chest, a waist.
   const trunk: Section[] = [
-    { x: -0.01, y: sec(1).y, h: sec(1).h, w: sec(1).w * 0.99 },
-    { ...sec(2) },
-    { ...sec(3) },
-    { ...sec(4) },
-    { ...sec(5), w: sec(5).w * 0.97 },
-    { ...sec(6), w: sec(6).w * 0.93 },
-    { ...sec(7), w: sec(7).w * 0.86, h: sec(7).h * 0.97 },
-    { x: R + 0.04, y: 0.004, h: 0.085, w: 0.12 },
+    { x: -0.02, y: 0.0, h: 0.108 * B, w: 0.182 * B },
+    { x: R * 0.13, y: 0.008, h: 0.098 * B, w: 0.158 * B },
+    { x: R * 0.3, y: 0.022, h: 0.11 * B, w: 0.174 * B },
+    { x: R * 0.5, y: 0.038, h: 0.128 * B, w: 0.2 * B },
+    { x: R * 0.68, y: 0.046, h: 0.138 * B, w: 0.222 * B },
+    { x: R * 0.84, y: 0.04, h: 0.126 * B, w: 0.212 * B },
+    { x: R * 0.96, y: 0.022, h: 0.1 * B, w: 0.168 * B },
+    { x: R + 0.04, y: 0.008, h: 0.068, w: 0.088 },
   ];
+  const at = (x: number) => {
+    let i = 0;
+    while (i < trunk.length - 2 && trunk[i + 1].x < x) i++;
+    const a = trunk[i], b = trunk[i + 1];
+    const k = Math.min(1, Math.max(0, (x - a.x) / (b.x - a.x)));
+    return { y: a.y + (b.y - a.y) * k, h: a.h + (b.h - a.h) * k, w: a.w + (b.w - a.w) * k };
+  };
   const toTorso = T.clone().invert();
-  // the seat and hips (trousers), then the trunk (jacket) over them, its hem standing a little proud
-  ps.push(ellipsoid(tl(-0.035, 0.004, 0), v3(0.125, 0.112, 0.19), torsoAxes, { k: 0.04, label: LEATHER, bone: PELVIS }));
-  ps.push(loft(trunk, 2, toTorso, { k: 0.03, label: JACKET, bone: [PELVIS, TORSO, -0.06, 0.1] }));
-  ps.push(loft([
-    { x: -0.035, y: sec(1).y, h: sec(1).h + 0.006, w: sec(1).w + 0.004 },
-    { x: 0.0, y: sec(1).y + 0.002, h: sec(1).h + 0.002, w: sec(1).w },
-  ], 2, toTorso, { k: 0.006, label: JACKET, bone: [PELVIS, TORSO, 0.7] }));
-  // chest and stomach, in front (−y is the rider's front)
-  const yc5 = sec(5).y, h5 = sec(5).h;
+  // hips and seat (trousers), then the trunk (jacket) over them, its hem standing a little proud
+  ps.push(ellipsoid(tl(-0.03, 0.002, 0), v3(0.118, 0.104, 0.182 * B), torsoAxes, { k: 0.04, label: LEATHER, bone: PELVIS }));
+  const hipR = P(info.hip);
   for (const side of [-1, 1]) {
-    ps.push(ellipsoid(tl(R * 0.72, yc5 - h5 * 0.62, side * 0.115), v3(0.095, 0.068, 0.105), torsoAxes, { k: 0.04, label: JACKET, bone: TORSO }));
+    ps.push(ellipsoid(hipR.clone().add(v3(-0.06, -0.045, side * 0.078 * B)), v3(0.088, 0.072, 0.082 * B), undefined, { k: 0.035, label: LEATHER, bone: PELVIS }));
   }
-  ps.push(ellipsoid(tl(R * 0.36, sec(4).y - sec(4).h * 0.62, 0), v3(0.13, 0.066, 0.125), torsoAxes, { k: 0.05, label: JACKET, bone: TORSO }));
+  ps.push(loft(trunk, 2, toTorso, { k: 0.03, label: JACKET, bone: [PELVIS, TORSO, -0.06, 0.1] }));
+  const s0 = trunk[0];
+  ps.push(loft([
+    { x: -0.035, y: s0.y, h: s0.h + 0.006, w: s0.w + 0.005 },
+    { x: 0.0, y: s0.y + 0.002, h: s0.h + 0.002, w: s0.w + 0.001 },
+  ], 2, toTorso, { k: 0.006, label: JACKET, bone: [PELVIS, TORSO, 0.7] }));
+  // the back: lats sweeping out under the arms (the V seen from behind)
+  for (const side of [-1, 1]) {
+    ps.push(ellipsoid(tl(R * 0.6, 0.07, side * 0.165 * B), v3(R * 0.27, 0.055, 0.065 * B), torsoAxes, { k: 0.045, label: JACKET, bone: TORSO }));
+  }
+  // in front (−y): the chest, the stomach, the collarbones, a zip down the middle
+  for (const side of [-1, 1]) {
+    const c = at(R * 0.74);
+    ps.push(ellipsoid(tl(R * 0.74, c.y - c.h * 0.62, side * 0.1 * B), v3(0.085, 0.045 + 0.012 * M, 0.098 * B), torsoAxes, { k: 0.03, label: JACKET, bone: TORSO }));
+    const top = at(R * 0.95);
+    ps.push(roundCone(tl(R * 0.97, top.y - top.h * 0.75, side * 0.03), tl(R * 0.9, top.y - top.h * 0.45, side * 0.19 * B), 0.016, 0.014, { k: 0.02, label: JACKET, bone: TORSO }));
+  }
+  {
+    const c = at(R * 0.33);
+    ps.push(ellipsoid(tl(R * 0.33, c.y - c.h * 0.62, 0), v3(0.13, 0.05, 0.1 * B), torsoAxes, { k: 0.04, label: JACKET, bone: TORSO }));
+    const lo = at(R * 0.08), hi = at(R * 0.93);
+    ps.push(roundCone(tl(R * 0.08, lo.y - lo.h - 0.002, 0), tl(R * 0.93, hi.y - hi.h * 0.92, 0), 0.0055, 0.0055, { k: 0.004, label: LEATHER, bone: [PELVIS, TORSO, 0.0, 0.15] }));
+  }
   // trapezius: from the base of the neck down to each shoulder
   for (const side of [-1, 1]) {
-    ps.push(roundCone(tl(R + 0.01, 0.035, 0), tl(R * 0.9, 0.062, side * 0.2), 0.062, 0.048, { k: 0.05, label: JACKET, bone: TORSO }));
+    ps.push(roundCone(tl(R + 0.01, 0.03, 0), tl(R * 0.88, 0.055, side * 0.17 * B), 0.05, 0.034, { k: 0.045, label: JACKET, bone: TORSO }));
   }
   // the neck, into the head, with the collar round its base
   const N = rel[NECK];
   const head = v3(info.headForward, 0.17, 0);
-  ps.push(roundCone(tl(R - 0.04, 0.0, 0), v3(head.x - 0.025, head.y - 0.06, 0).applyMatrix4(N), 0.066, 0.056,
-    { k: 0.035, label: neckLabel, bone: [TORSO, NECK, 0.3, 0.75] }));
-  ps.push(roundCone(tl(R + 0.015, -0.004, 0), tl(R + 0.085, -0.012, 0), 0.08, 0.074, { k: 0.012, label: LEATHER, bone: [TORSO, NECK, 0, 1] }));
+  ps.push(roundCone(tl(R - 0.04, 0.0, 0), v3(head.x - 0.025, head.y - 0.06, 0).applyMatrix4(N), 0.056, 0.048,
+    { k: 0.03, label: neckLabel, bone: [TORSO, NECK, 0.3, 0.75] }));
+  ps.push(roundCone(tl(R + 0.015, -0.004, 0), tl(R + 0.08, -0.012, 0), 0.07, 0.064, { k: 0.012, label: LEATHER, bone: [TORSO, NECK, 0, 1] }));
   // arms
   for (const arm of info.arms) {
     const bone = arm.side < 0 ? ARM_L : ARM_R;
@@ -141,17 +203,26 @@ function bodyField(info: BodyInfo, rel: THREE.Matrix4[], p2r: THREE.Matrix4, nec
     const axis = elbow.clone().sub(sh);
     const L = axis.length();
     // the biceps face up and in (the palms are down on the grips); the triceps behind
-    const front = v3(0, 0.6, -arm.side * 0.8);
-    const fr = frame(axis, front);
-    // the deltoid caps the shoulder, half with the trunk, half with the arm
-    ps.push(ellipsoid(tl(R * 0.9, 0.012, arm.side * 0.28), v3(0.112, 0.098, 0.1), torsoAxes, { k: 0.04, label: JACKET, bone: [TORSO, bone, 0.5] }));
-    ps.push(roundCone(sh, elbow, 0.078, 0.06, { k: 0.03, label: JACKET, bone: [TORSO, bone, 0.0, 0.3] }));
-    ps.push(ellipsoid(sh.clone().lerp(elbow, 0.52).addScaledVector(fr[1], 0.02), v3(L * 0.33, 0.048, 0.052), fr, { k: 0.03, label: JACKET, bone }));
-    ps.push(ellipsoid(sh.clone().lerp(elbow, 0.42).addScaledVector(fr[1], -0.018), v3(L * 0.36, 0.05, 0.05), fr, { k: 0.03, label: JACKET, bone }));
-    ps.push(ellipsoid(elbow.clone().addScaledVector(fr[1], -0.008), v3(0.058, 0.058, 0.058), undefined, { k: 0.025, label: JACKET, bone }));
+    const fr = frame(axis, v3(0, 0.6, -arm.side * 0.8));
+    const front = fr[1];
+    // the deltoid caps the shoulder and runs a third of the way down the arm, half with the trunk, half with the arm
+    ps.push(ellipsoid(sh.clone().addScaledVector(fr[0], 0.035).add(v3(0, 0.012, arm.side * 0.012)), v3(0.1, 0.07 * B, 0.072 * B), frame(axis, UP),
+      { k: 0.035, label: JACKET, bone: [TORSO, bone, 0.5] }));
+    ps.push(roundCone(sh, elbow, 0.056 * B, 0.038 * B, { k: 0.025, label: JACKET, bone: [TORSO, bone, 0.0, 0.3] }));
+    ps.push(ellipsoid(sh.clone().lerp(elbow, 0.56).addScaledVector(front, 0.02), v3(L * 0.29, 0.03 + 0.008 * M, 0.036 * B), fr, { k: 0.022, label: JACKET, bone }));
+    ps.push(ellipsoid(sh.clone().lerp(elbow, 0.42).addScaledVector(front, -0.02), v3(L * 0.33, 0.032 + 0.006 * M, 0.036 * B), fr, { k: 0.022, label: JACKET, bone }));
+    // the elbow: the joint, and its point behind
+    ps.push(ellipsoid(elbow, v3(0.038, 0.038, 0.04), undefined, { k: 0.02, label: JACKET, bone }));
+    ps.push(ellipsoid(elbow.clone().addScaledVector(front, -0.026).addScaledVector(fr[0], -0.006), v3(0.024, 0.022, 0.026), fr, { k: 0.014, label: JACKET, bone }));
+    if (build.elbowArmour) {
+      ps.push(ellipsoid(elbow.clone().addScaledVector(front, -0.03), v3(0.05, 0.022, 0.044), fr, { k: 0.012, label: JACKET, bone }));
+    }
+    // the forearm: full near the elbow (the muscles on its top and outside), slim at the wrist
     const fa = wrist.clone().sub(elbow);
-    ps.push(roundCone(elbow, wrist, 0.06, 0.041, { k: 0.02, label: JACKET, bone }));
-    ps.push(ellipsoid(elbow.clone().lerp(wrist, 0.27).addScaledVector(frame(fa, v3(0, 1, 0))[1], 0.008), v3(fa.length() * 0.3, 0.06, 0.058), frame(fa, v3(0, 1, 0)), { k: 0.03, label: JACKET, bone }));
+    const ff = frame(fa, UP);
+    ps.push(roundCone(elbow, wrist, 0.04 * B, 0.029, { k: 0.02, label: JACKET, bone }));
+    ps.push(ellipsoid(elbow.clone().lerp(wrist, 0.26).addScaledVector(ff[1], 0.012), v3(fa.length() * 0.3, 0.036 + 0.006 * M, 0.04 * B), ff, { k: 0.022, label: JACKET, bone }));
+    ps.push(ellipsoid(elbow.clone().lerp(wrist, 0.3).addScaledVector(ff[2], arm.side * 0.014), v3(fa.length() * 0.26, 0.03, 0.03), ff, { k: 0.02, label: JACKET, bone }));
   }
   // legs (inside the shell on the enclosed machines)
   if (!info.enclosed) {
@@ -162,19 +233,46 @@ function bodyField(info: BodyInfo, rel: THREE.Matrix4[], p2r: THREE.Matrix4, nec
       const foot = P(leg.foot);
       const ankle = foot.clone().addScaledVector(knee.clone().sub(foot).normalize(), 0.085);
       const th = knee.clone().sub(hp);
-      const thf = frame(th, v3(0, 1, 0));
-      // a thigh tapering from the hip to above the knee, the front of it fuller; a kneecap; a calf behind the shin
-      ps.push(roundCone(hp, knee, 0.078, 0.05, { k: 0.04, label: LEATHER, bone: [PELVIS, bone, 0.05, 0.35] }));
-      ps.push(ellipsoid(hp.clone().lerp(knee, 0.45).addScaledVector(thf[1], 0.016), v3(th.length() * 0.4, 0.04, 0.056), thf, { k: 0.035, label: LEATHER, bone }));
-      ps.push(ellipsoid(knee.clone().addScaledVector(thf[0], 0.012), v3(0.034, 0.03, 0.032), thf, { k: 0.018, label: LEATHER, bone }));
+      const L = th.length();
+      const thf = frame(th, UP);
+      const up = thf[1];
+      // inward, towards the bike's middle
+      const inward = thf[2].clone().multiplyScalar(-Math.sign(thf[2].z || 1) * leg.side);
+      // the thigh: the bone's length, the quadriceps on top, the teardrop above the knee inside, the outer
+      // quad, the hamstrings beneath, all tapering hard over the last third to the knee
+      ps.push(roundCone(hp, knee, 0.07 * B, 0.042, { k: 0.03, label: LEATHER, bone: [PELVIS, bone, 0.05, 0.35] }));
+      ps.push(ellipsoid(hp.clone().lerp(knee, 0.42).addScaledVector(up, 0.026), v3(L * 0.36, 0.036 + 0.008 * M, 0.05 * B), thf, { k: 0.028, label: LEATHER, bone }));
+      ps.push(ellipsoid(hp.clone().lerp(knee, 0.78).addScaledVector(up, 0.014).addScaledVector(inward, 0.022), v3(0.06, 0.028, 0.032), thf, { k: 0.022, label: LEATHER, bone }));
+      ps.push(ellipsoid(hp.clone().lerp(knee, 0.5).addScaledVector(inward, -0.03), v3(L * 0.32, 0.034, 0.03 * B), thf, { k: 0.026, label: LEATHER, bone }));
+      ps.push(ellipsoid(hp.clone().lerp(knee, 0.38).addScaledVector(up, -0.022), v3(L * 0.33, 0.034, 0.046 * B), thf, { k: 0.028, label: LEATHER, bone }));
+      // the panel seam down the front of the thigh
+      ps.push(roundCone(hp.clone().lerp(knee, 0.12).addScaledVector(up, 0.058 * B), hp.clone().lerp(knee, 0.86).addScaledVector(up, 0.04), 0.004, 0.004, { k: 0.004, label: LEATHER, bone }));
+      // the knee: its joint, the kneecap in front
+      ps.push(ellipsoid(knee, v3(0.04, 0.042, 0.044), undefined, { k: 0.02, label: LEATHER, bone }));
+      ps.push(ellipsoid(knee.clone().addScaledVector(thf[0], 0.02).addScaledVector(up, 0.012), v3(0.026, 0.024, 0.028), thf, { k: 0.012, label: LEATHER, bone }));
+      if (build.kneeArmour) {
+        ps.push(ellipsoid(knee.clone().addScaledVector(thf[0], 0.028).addScaledVector(up, 0.02), v3(0.05, 0.02, 0.048), thf, { k: 0.012, label: LEATHER, bone }));
+        ps.push(roundBox(knee.clone().addScaledVector(inward, -0.048).addScaledVector(up, 0.006), v3(0.034, 0.028, 0.008), 0.006, thf, { k: 0.004, label: RUBBER, bone }));
+      }
+      // the shin: slim to the ankle, the shinbone's edge in front, the calf's two heads high behind it
       const shin = ankle.clone().sub(knee);
-      ps.push(roundCone(knee, ankle, 0.05, 0.04, { k: 0.02, label: LEATHER, bone }));
+      const L2 = shin.length();
       const cf = frame(shin, v3(-1, 0, 0));
-      ps.push(ellipsoid(knee.clone().lerp(ankle, 0.3).addScaledVector(cf[1], 0.018), v3(shin.length() * 0.3, 0.042, 0.044), cf, { k: 0.03, label: LEATHER, bone }));
+      const back = cf[1];
+      ps.push(roundCone(knee, ankle, 0.04, 0.026, { k: 0.02, label: LEATHER, bone }));
+      ps.push(roundCone(knee.clone().lerp(ankle, 0.12).addScaledVector(back, -0.02), knee.clone().lerp(ankle, 0.8).addScaledVector(back, -0.014), 0.02, 0.014, { k: 0.014, label: LEATHER, bone }));
+      ps.push(ellipsoid(knee.clone().lerp(ankle, 0.3).addScaledVector(back, 0.026).addScaledVector(inward, 0.012), v3(L2 * 0.22, 0.032 + 0.008 * M, 0.03 * B), cf, { k: 0.024, label: LEATHER, bone }));
+      ps.push(ellipsoid(knee.clone().lerp(ankle, 0.27).addScaledVector(back, 0.022).addScaledVector(inward, -0.014), v3(L2 * 0.2, 0.028 + 0.006 * M, 0.026 * B), cf, { k: 0.022, label: LEATHER, bone }));
+      ps.push(ellipsoid(knee.clone().lerp(ankle, 0.52).addScaledVector(back, 0.012), v3(L2 * 0.24, 0.026, 0.032 * B), cf, { k: 0.026, label: LEATHER, bone }));
     }
   }
-  return new Field(ps);
+  const field = new Field(ps);
+  // (the trunk's own half-width up the spine, for the number on the back)
+  backWidth.set(field, (x: number) => at(x).w);
+  return field;
 }
+/** each body field's back: its half-width at a height up the spine (the torso's own x) */
+const backWidth = new WeakMap<Field, (x: number) => number>();
 
 /** A glove round the grip at `hand` (rig space), the forearm coming from `elbow`. */
 function gloveField(hand: THREE.Vector3, elbow: THREE.Vector3, side: number): Field {
@@ -197,8 +295,8 @@ function gloveField(hand: THREE.Vector3, elbow: THREE.Vector3, side: number): Fi
   ps.push(ellipsoid(at(140, 0.03, -side * 0.005), v3(0.03, 0.026, 0.046), undefined, o(0.012)));
   // the wrist and the gauntlet over the cuff, flaring up the forearm
   ps.push(roundCone(g.clone().addScaledVector(up, 0.06), W.clone().lerp(M, 0.35), 0.036, 0.034, o(0.01)));
-  ps.push(roundCone(g.clone().addScaledVector(up, 0.07), g.clone().addScaledVector(up, 0.155), 0.045, 0.061, o(0.012)));
-  ps.push(roundCone(g.clone().addScaledVector(up, 0.148), g.clone().addScaledVector(up, 0.16), 0.064, 0.064, o(0.003)));
+  ps.push(roundCone(g.clone().addScaledVector(up, 0.07), g.clone().addScaledVector(up, 0.15), 0.041, 0.052, o(0.012)));
+  ps.push(roundCone(g.clone().addScaledVector(up, 0.143), g.clone().addScaledVector(up, 0.155), 0.055, 0.055, o(0.003)));
   // four fingers wrapped round the grip, index finger innermost
   const fingers: [number, number, number][] = [[-side * 0.033, 0.0118, -88], [-side * 0.011, 0.0123, -104], [side * 0.011, 0.0117, -98], [side * 0.032, 0.0103, -86]];
   for (const [zo, rf, tip] of fingers) {
@@ -230,8 +328,8 @@ function bootField(foot: THREE.Vector3, knee: THREE.Vector3): Field {
   const s = knee.clone().sub(foot).normalize();
   const A = F.clone().add(v3(-0.03, 0.06, 0));
   const o = (k: number, label = LEATHER) => ({ k, label });
-  ps.push(roundCone(A, A.clone().addScaledVector(s, 0.21), 0.053, 0.061, o(0.015)));
-  ps.push(roundCone(A.clone().addScaledVector(s, 0.2), A.clone().addScaledVector(s, 0.222), 0.064, 0.064, o(0.004)));
+  ps.push(roundCone(A, A.clone().addScaledVector(s, 0.21), 0.046, 0.052, o(0.015)));
+  ps.push(roundCone(A.clone().addScaledVector(s, 0.2), A.clone().addScaledVector(s, 0.222), 0.055, 0.055, o(0.004)));
   ps.push(ellipsoid(F.clone().add(v3(-0.05, 0.005, 0)), v3(0.055, 0.058, 0.05), undefined, o(0.025)));
   ps.push(ellipsoid(F.clone().add(v3(0.04, -0.012, 0)), v3(0.125, 0.048, 0.052), undefined, o(0.025)));
   ps.push(ellipsoid(F.clone().add(v3(0.13, -0.022, 0)), v3(0.06, 0.038, 0.05), undefined, o(0.015)));
@@ -769,7 +867,7 @@ export function* sculptRider(bike: Bike, opt: SculptOptions): Generator<void, Sc
   const clock = opt.clock;
 
   // The body.
-  const field = bodyField(info, rel, p2r, skinMat ? SKIN : LEATHER);
+  const field = bodyField(info, rel, p2r, skinMat ? SKIN : LEATHER, opt.seed === undefined ? USUAL : buildFor(opt.seed));
   const T = rel[TORSO];
   const torsoA = v3(0, 0, 0).applyMatrix4(T);
   const torsoB = v3(info.reach, 0, 0).applyMatrix4(T);
@@ -876,18 +974,49 @@ export function* sculptRider(bike: Bike, opt: SculptOptions): Generator<void, Sc
     const m = o as THREE.Mesh;
     if (!m.isMesh || m.userData.detail !== 'number') return;
     toRig.multiplyMatrices(rigInv, m.matrixWorld);
-    const pos = m.geometry.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      // down onto the back from above it, in the number's own frame (+y is the rider's back)
-      const lx = pos.getX(i), lz = pos.getZ(i);
+    const f = (x: number, y: number, z: number) => {
+      p.set(x, y, z).applyMatrix4(toRig);
+      return field.at(p.x, p.y, p.z);
+    };
+    /** the back's height at (x, z), in the number's own frame (+y is the rider's back), or null off the back */
+    const backAt = (x: number, z: number): number | null => {
       let hi = 0.45, lo = -0.05;
-      if (field.at(...p.set(lx, hi, lz).applyMatrix4(toRig).toArray()) < 0 || field.at(...p.set(lx, lo, lz).applyMatrix4(toRig).toArray()) > 0) continue;
-      for (let k = 0; k < 24; k++) {
+      if (f(x, hi, z) < 0 || f(x, lo, z) > 0) return null;
+      for (let k = 0; k < 22; k++) {
         const mid = (hi + lo) / 2;
-        if (field.at(...p.set(lx, mid, lz).applyMatrix4(toRig).toArray()) > 0) hi = mid;
+        if (f(x, mid, z) > 0) hi = mid;
         else lo = mid;
       }
-      pos.setY(i, hi + 0.008);
+      return hi;
+    };
+    // how far across the back reaches at each row: the trunk's own sections (the number's frame is the torso's)
+    const halfWidth = backWidth.get(field) ?? (() => 0.2);
+    // The print as the generator laid it out (rows up the back, columns across, by its uv), re-spread across
+    // the new back: each row's width halfway between the back's own (tapered) and the widest row's, as the
+    // generator's rule (Ed, 2026-12-06), then laid onto the surface.
+    const pos = m.geometry.attributes.position;
+    const uv = m.geometry.attributes.uv;
+    const rows = new Map<number, number[]>();
+    for (let i = 0; i < pos.count; i++) {
+      const key = Math.round(uv.getY(i) * 1000);
+      if (!rows.has(key)) rows.set(key, []);
+      rows.get(key)!.push(i);
+    }
+    const tapered = new Map<number, number>();
+    let widest = 0;
+    for (const [key, idx] of rows) {
+      const t = Math.min(0.25, halfWidth(pos.getX(idx[0])) * 0.84);
+      tapered.set(key, t);
+      widest = Math.max(widest, t);
+    }
+    for (const [key, idx] of rows) {
+      const half = widest + (tapered.get(key)! - widest) * 0.5;
+      for (const i of idx) {
+        const x = pos.getX(i);
+        const z = (uv.getX(i) * 2 - 1) * half;
+        const y = backAt(x, z);
+        pos.setXYZ(i, x, y === null ? pos.getY(i) : y + 0.008, z);
+      }
     }
     pos.needsUpdate = true;
     m.geometry.computeBoundingSphere();
@@ -913,7 +1042,7 @@ export function* sculptRider(bike: Bike, opt: SculptOptions): Generator<void, Sc
     b.set(0, par.height / 2, 0).applyMatrix4(toRig);
     const da = field.at(a.x, a.y, a.z);
     const db = field.at(b.x, b.y, b.z);
-    if (Math.abs(da) > 0.06 || Math.abs(db) > 0.06) return;
+    if (Math.abs(da) > 0.1 || Math.abs(db) > 0.1) return;
     // half sunk into the surface, like piping
     const rest = par.radiusTop * 0.3;
     a.addScaledVector(grad(a), rest - da);

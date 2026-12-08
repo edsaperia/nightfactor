@@ -22,6 +22,9 @@ const SHOTS = [
 const VIEWS = [
   { name: 'front34', yaw: 0.6, dist: 2.6, rise: 0.25 },
   { name: 'side', yaw: Math.PI / 2, dist: 2.8, rise: 0.15 },
+  { name: 'close', yaw: 0.45, dist: 1.7, rise: 0.15 },
+  // the legs, low and from the side the knee faces
+  { name: 'legs', yaw: 0.95, dist: 1.5, rise: 0.25, legs: true },
 ];
 
 function args() {
@@ -83,7 +86,23 @@ async function main() {
         g.updateMatrixWorld(true);
         const head = p.bike.faceAnchor.getWorldPosition(new THREE.Vector3());
         const scale = p.bike.spec.scale || 1;
-        const target = head.clone().add(new THREE.Vector3(0, -0.42 * scale, 0));
+        let target = head.clone().add(new THREE.Vector3(0, -0.42 * scale, 0));
+        if (view.legs) {
+          // between the hip and the boot of the leg nearer the camera's side
+          let hip = null, boot = null;
+          g.traverse((o) => {
+            if (o.userData.bone === 'legR') {
+              hip = o.getWorldPosition(new THREE.Vector3());
+              for (const c of o.children) if (c.isMesh && c.geometry.attributes.position.count > 500) boot = c.getWorldPosition(new THREE.Vector3()).clone();
+              if (o.children.length) {
+                const last = o.children[o.children.length - 1];
+                last.geometry.computeBoundingBox();
+                boot = last.geometry.boundingBox.getCenter(new THREE.Vector3()).applyMatrix4(last.matrixWorld);
+              }
+            }
+          });
+          if (hip && boot) target = hip.clone().lerp(boot, 0.45);
+        }
         // the bike's forward (−z in its own space), turned by the view's yaw
         const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(g.getWorldQuaternion(new THREE.Quaternion()));
         fwd.y = 0;

@@ -20,17 +20,20 @@ function record(seed: number, score: number, steps: number, t: T) {
   const poles = new Map<number, Obstacle>();
   const roads = new Map<number, RoadSegment>();
   const forks: [number, number][] = [];
+  /** how many bikes the rules rode with after each step, before the hold put the number back (a fork can force some off) */
+  const widths: { dist: number; n: number }[] = [];
   for (let i = 0; i < steps; i++) {
     s.alive = true;
     if (s.score !== score) { s.score = score; s.factors = factorise(score); }
     step(s, [], t);
+    widths.push({ dist: s.dist, n: s.alive ? s.factors.length : 1 });
     for (const o of s.obstacles) if (o.kind === 'pole' && !poles.has(o.id)) poles.set(o.id, { ...o });
     for (const r of s.road) roads.set(r.d, { ...r });
     if (s.fork && !forks.some(([a]) => a === s.fork!.d)) forks.push([s.fork.d - 50, s.fork.joinD + 50]);
     // held: whatever is about to reach the bikes is taken away (after it was recorded)
     s.obstacles = s.obstacles.filter((o) => !(o.d - s.dist < 12 && o.d - s.dist > -3));
   }
-  return { s, poles: [...poles.values()], roads: [...roads.values()].sort((a, b) => a.d - b.d), forks };
+  return { s, poles: [...poles.values()], roads: [...roads.values()].sort((a, b) => a.d - b.d), forks, widths };
 }
 
 /**
@@ -122,7 +125,7 @@ describe('scattered poles leave a way through over any stretch', () => {
     let windows = 0;
     for (const seed of [1, 2, 3, 4]) {
       const score = widest([2, 3, 5, 7, 11, 13, 17, 19, 23, 29], 1);
-      const { s, poles, roads, forks } = record(seed, score, 60 * 120, tuning);
+      const { s, poles, roads, forks, widths } = record(seed, score, 60 * 120, tuning);
       const road = (d: number) => roads.filter((r) => r.d <= d).pop() ?? roadAt(s, d);
       const from = s.hyperspace[0].from;
       const to = Math.max(...poles.map((o) => o.d));
@@ -132,7 +135,12 @@ describe('scattered poles leave a way through over any stretch', () => {
       for (const [f0, f1] of [...cuts, [to, to] as [number, number]]) {
         if (f0 - a > 300) {
           windows++;
-          expect(blockedAt(poles, road, 10, targetSpeed(score, tuning), a, f0)).toBeNull();
+          // A fork that is too narrow forces bikes off, and the poles placed then leave a way through as wide as the
+          // formation that is left (fair in play). The hold puts all ten back at once, so each window is judged at
+          // the narrowest formation the rules rode with while placing it (poles are placed up to a row's lead ahead).
+          const placing = widths.filter((x) => x.dist > a - 1000 && x.dist < f0).map((x) => x.n);
+          const width = Math.min(10, ...placing);
+          expect(blockedAt(poles, road, width, targetSpeed(score, tuning), a, f0)).toBeNull();
         }
         a = Math.max(a, f1);
       }

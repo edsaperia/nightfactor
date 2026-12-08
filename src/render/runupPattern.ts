@@ -27,8 +27,17 @@ export const RUNUP_FAR_SPACING = 7.5;
 export const RUNUP_FADE = 14;
 /** How bright the far end is, against 1 at the foot. */
 export const RUNUP_FAR_LEVEL = 0.5;
-/** Metres between pulses of light along a shortest run-up (a longer one in proportion). */
-export const RUNUP_CHASE_GAP = 42;
+/**
+ * Ripples (Ed, 2026-12-07: "Ramps should be more attractive looking; I saw playtesters confuse them for obstacles.
+ * Maybe the chevrons should light up in ripples"): waves of light run along the run-up toward the ramp and on up its
+ * face, like a runway's approach lights, one every RUNUP_RIPPLE_GAP metres. The same on every run-up and on the kicker,
+ * so a wave reaching the foot carries straight on up the face.
+ */
+export const RUNUP_RIPPLE_GAP = 30;
+/** How fast the waves run ahead of the bikes, m/s, at a speed: always visibly ahead, from 28 m/s to the ceiling's 240. */
+export function rippleLead(speed: number): number {
+  return 26 + 0.4 * speed;
+}
 
 /**
  * A ramp's run-up length, fixed once: `fixed` is what it was (0 for not yet),
@@ -89,9 +98,14 @@ export function runupLevel(s: number, length: number): number {
   return (RUNUP_FAR_LEVEL + (1 - RUNUP_FAR_LEVEL) * k * k) * smooth(length, length - fade, s);
 }
 
-/** Metres between pulses of light along a run-up of `length`. */
-export function runupChaseGap(length: number): number {
-  return (RUNUP_CHASE_GAP * length) / RUNUP_MIN_LENGTH;
+/**
+ * How lit a chevron is by the ripples, 0 to 1: `s` metres before the foot (negative up the ramp's face), `chase` how far
+ * the waves have run (metres). Each wave's front is sharp and its tail long, toward the rider, so it reads as running
+ * toward the ramp; a wave's crest stands where s + chase is a whole number of gaps.
+ */
+export function runupRipple(s: number, chase: number): number {
+  const f = (((s + chase) / RUNUP_RIPPLE_GAP) % 1 + 1) % 1;
+  return Math.exp(-4.5 * f) * Math.min(1, (1 - f) / 0.04);
 }
 
 /** The same pattern for the shader (GLSL), with the numbers above baked in; the length is a uniform. */
@@ -101,7 +115,7 @@ export const RUNUP_GLSL = /* glsl */ `
   const float RU_GROW = ${GROW.toFixed(6)};
   const float RU_FAR_LEVEL = ${RUNUP_FAR_LEVEL.toFixed(4)};
   const float RU_FADE = ${RUNUP_FADE.toFixed(3)};
-  const float RU_CHASE_GAP = ${RUNUP_CHASE_GAP.toFixed(3)};
+  const float RU_RIPPLE_GAP = ${RUNUP_RIPPLE_GAP.toFixed(3)};
   float runupSpacing(float s) { return RU_NEAR + RU_GROW * s; }
   float runupPhase(float s) { return log(runupSpacing(s) / RU_NEAR) / RU_GROW; }
   float runupLevel(float s, float len) {
@@ -109,5 +123,8 @@ export const RUNUP_GLSL = /* glsl */ `
     float fade = RU_FADE * len / RU_MIN;
     return (RU_FAR_LEVEL + (1.0 - RU_FAR_LEVEL) * k * k) * smoothstep(len, len - fade, s) * step(0.0, s) * step(s, len);
   }
-  float runupChaseGap(float len) { return RU_CHASE_GAP * len / RU_MIN; }
+  float runupRipple(float s, float chase) {
+    float f = fract((s + chase) / RU_RIPPLE_GAP);
+    return exp(-4.5 * f) * min(1.0, (1.0 - f) / 0.04);
+  }
 `;

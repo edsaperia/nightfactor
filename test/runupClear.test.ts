@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { factorise } from '../src/sim/primes';
 import { RAMP_LENGTH, RUNUP_MAX_LENGTH, RUNUP_MIN_LENGTH, runupLength } from '../src/sim/rampRunup';
 import {
-  createState, isMachine, placeRamp, rampClearBefore, rampsHeld, reachOf, step, targetSpeed,
+  createState, isMachine, placeRamp, rampClearBefore, reachOf, step, targetSpeed,
   type Intent, type Ramp, type SimState,
 } from '../src/sim/sim';
 import { tuning, type Tuning } from '../src/sim/tuning';
@@ -18,7 +18,7 @@ const LEFT: Intent = { type: 'lane', dir: -1 };
 const RIGHT: Intent = { type: 'lane', dir: 1 };
 
 /** Ramps close together, so a few minutes meet plenty of them. */
-const often = (extra: Partial<Tuning> = {}): Tuning => ({ ...tuning, rampMinGap: 400, rampMaxGap: 700, rampsNeedPrimes: false, ...extra });
+const often = (extra: Partial<Tuning> = {}): Tuning => ({ ...tuning, rampMinGap: 400, rampMaxGap: 700, ...extra });
 
 /**
  * Ride a seeded run held at `score` (so at its speed), forced alive, and at every step list whatever stands in
@@ -147,18 +147,5 @@ describe('nothing stands on a ramp\'s run-up', () => {
       for (const o of s.obstacles) seenIds.add(o.id);
     }
     expect(ramps).toBeGreaterThan(5);
-  });
-
-  it('a hold (ramps need primes) still leaves only the ramps the old rules would have had on the road', () => {
-    const t = { ...tuning, forks: false, laneCount: 5, smashWalls: false, rampMinGap: 300, rampMaxGap: 500 };
-    const s = createState(5, { ...t, startScore: 30 });
-    for (let i = 0; i < 60 * 30 && !s.ramps.length; i++) step(s, [], t);
-    expect(s.ramps.length).toBeGreaterThan(0);
-    // A jumped composite bike: the hold begins, and a ramp beyond the old horizon (unseen) is taken back.
-    s.factors = [{ p: 4, e: 1, jumpedFrom: 3 }];
-    s.score = 4;
-    step(s, [], t);
-    expect(rampsHeld(s)).toBe(true);
-    for (const r of s.ramps) expect(r.d - s.dist).toBeLessThanOrEqual(t.spawnAhead + t.rampClear + 20);
   });
 });
