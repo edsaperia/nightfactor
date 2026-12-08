@@ -62,8 +62,8 @@ const SCENES = [
   {
     name: 'roll', group: '6 · A barrel roll: the strip turns over, the bikes stay in their lanes', query: 'hyperspace=near', clearAhead: true,
     shots: [
-      ['seen coming: a tight corkscrew far ahead', (i) => i.roll !== null && i.roll < -520],
-      ['drawing out as it nears', (i) => i.roll !== null && i.roll > -300 && i.roll < -200],
+      ['seen coming, far ahead: at its full, gentle length', (i) => i.roll !== null && i.roll < -520],
+      ['nearer', (i) => i.roll !== null && i.roll > -300 && i.roll < -200],
       ['the roll starts ahead', (i) => i.roll !== null && i.roll > -60 && i.roll < 0],
       ['a quarter of the way round', (i) => i.roll !== null && i.roll > 0.25],
       ['upside down', (i) => i.roll !== null && i.roll > 0.5],
