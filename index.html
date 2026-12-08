@@ -34,6 +34,9 @@
       #score { left: max(16px, env(safe-area-inset-left)); top: auto; bottom: calc(max(14px, env(safe-area-inset-bottom)) + var(--bars, 0px)); }
       /* 20% smaller than before, in the palette's accent rather than white (Ed, 2026-12-06). */
       #score { text-shadow: 0 0 8px rgba(var(--accent-rgb, 0, 220, 255), 0.75); color: rgb(var(--accent-rgb, 255, 255, 255)); }
+      /* Hidden while the tutorial runs (Ed, 2026-12-08), fading back for play. */
+      #score { transition: opacity 0.4s ease; }
+      #score.tutorial-hidden { opacity: 0 !important; }
       #score b { font-size: 37px; line-height: 1.05; white-space: nowrap; color: rgb(var(--accent-rgb, 255, 255, 255)); }
       #score .now { display: inline-block; transition: transform 0.18s ease-out; transform-origin: left bottom; }
       #score .now.pulse { transform: scale(1.25); transition: none; }
