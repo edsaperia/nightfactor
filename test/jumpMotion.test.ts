@@ -1,6 +1,7 @@
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import {
-  JUMP, TRICKS, TRICK_END, chooseTrick, isLoneJump, jumpArc, landingBounce, packDelay, packJump, packJumpDone, trickFrame, trickFromParam,
+  JUMP, carryOldMachine, TRICKS, TRICK_END, chooseTrick, isLoneJump, jumpArc, landingBounce, packDelay, packJump, packJumpDone, trickFrame, trickFromParam,
   type TrickKind,
 } from '../src/render/jumpMotion';
 
@@ -242,5 +243,23 @@ describe('a pack over a jump ramp: one rider after another (drawing only)', () =
       const speed = 28 + (37 / Math.log(500)) * Math.log(2 ** e / 2);
       expect(packDelay(deepest, speed)).toBeLessThan(0.5);
     }
+  });
+});
+
+describe('a machine changing in the air (drawing only)', () => {
+  it('the old machine rides its rider\'s hop: same place, height and turn as the new one, at its own size', () => {
+    const bike = new THREE.Group();
+    const old = new THREE.Group();
+    old.position.set(5, 0, 9);
+    // Over a ramp, a rider 5.25 m back in its own flight; the old machine was left on the road before.
+    const hop = packJump(0.6, 5.25, 30, 1.5, 1, LIP, 4.2);
+    expect(hop.phase).toBe('air');
+    bike.position.set(0.4, hop.y, 5.25);
+    bike.rotation.set(hop.pitch, 0.1, -0.05);
+    carryOldMachine(old, bike, 1.2, 0.9);
+    expect(old.position.toArray()).toEqual(bike.position.toArray());
+    expect(old.position.y).toBeGreaterThan(2);
+    expect([old.rotation.x, old.rotation.y, old.rotation.z]).toEqual([bike.rotation.x, bike.rotation.y, bike.rotation.z]);
+    expect(old.scale.toArray()).toEqual([1.2, 1.2 * 0.9, 1.2]);
   });
 });

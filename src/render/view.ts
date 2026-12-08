@@ -25,7 +25,7 @@ import { HAZARD, obstacleDebris, Obstacles } from './obstacles';
 import { tallSpans, type TallSpan } from './clearance';
 import { rampColor, Ramps, RAMP_HEIGHT, RAMP_LENGTH, RAMP_WIDTH } from './ramps';
 import { roadFloor, type Floor } from './sparkFloor';
-import { chooseTrick, isLoneJump, JUMP, jumpArc, landingBounce, packJump, packJumpDone, trickFrame, trickPivot, type PackJumpPoint, type Trick, type TrickFrame, type TrickKind } from './jumpMotion';
+import { carryOldMachine, chooseTrick, isLoneJump, JUMP, jumpArc, landingBounce, packJump, packJumpDone, trickFrame, trickPivot, type PackJumpPoint, type Trick, type TrickFrame, type TrickKind } from './jumpMotion';
 import { Walls } from './walls';
 import { RunUps } from './runup';
 import { RingRows } from './rings';
@@ -2355,7 +2355,8 @@ export class View {
         const m = Math.max(0, Math.min(1, r.morph));
         // The old machine flies apart, part by part, as the new one's parts fly in and lock together
         // (or, going into hyperspace, streams away tail first as the figure of light gathers).
-        r.old.group.position.set(x, 0, z);
+        // It flies apart where the rider is, in the air too: over a ramp it rides the rider's own hop (carryOldMachine).
+        carryOldMachine(r.old.group, r.bike.group, r.old.spec.scale, hopSquash);
         // (the machine may have been swapped since the stream began, for one that cannot stream: it flies apart instead)
         if (r.stream && r.old.streamAway) r.old.streamAway(1 - m);
         else r.old.setAssembly(Math.max(0, 1 - m / 0.6));
@@ -2574,7 +2575,7 @@ export class View {
    * Where each bike of the formation is drawn across the road (metres) and where its lane's centre
    * is, front bike first. For automated checks in the browser console; changes nothing.
    */
-  drawnBikes(state: SimState): { prime: number; x: number; laneX: number; lineX: number; lag: number; mass: number; tight: number; drift: number; settle: number; lean: number; yaw: number; drop: number; calm: number; riders: number[] }[] {
+  drawnBikes(state: SimState): { prime: number; x: number; laneX: number; lineX: number; lag: number; mass: number; tight: number; drift: number; settle: number; lean: number; yaw: number; drop: number; calm: number; riders: number[]; heights: number[]; backs: number[]; olds: number[]; packT: number; jumpT: number }[] {
     return this.slots.map((slot, i) => ({
       prime: slot.prime,
       x: slot.x,
@@ -2594,6 +2595,12 @@ export class View {
       calm: this.calm,
       // each rider of its pack, across the road (lean and roll left out)
       riders: slot.pack.filter((r) => r.leave < 0).map((r) => slot.x + r.bike.group.position.x),
+      // each rider's height above the road and distance behind the front (metres), for the jump checks
+      heights: slot.pack.filter((r) => r.leave < 0).map((r) => slot.root.position.y + r.bike.group.position.y),
+      backs: slot.pack.filter((r) => r.leave < 0).map((r) => slot.root.position.z + r.bike.group.position.z),
+      olds: slot.pack.filter((r) => r.leave < 0).map((r) => (r.old ? slot.root.position.y + r.old.group.position.y : -1)),
+      packT: slot.packT ?? -1,
+      jumpT: slot.jumpT,
     }));
   }
 

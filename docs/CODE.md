@@ -63,7 +63,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   obstacleModels.ts  the obstacle ladder's models (holo-cone to mega-spire; the spire is no longer on the road, kept for `hugeVehicles` below 1), each merged by material and shared; rust, graffiti and failing lights are in the shared materials
   hazardEdges.ts     where the hazard edge strips run: each vertex's distance to its model's real edges (pure, tested)
   ramps.ts       jump ramps: the lit kicker, its chevrons and its "+1"
-  jumpMotion.ts  the jump drawn: the bigger arc, the landing's squash, and the lone jumper's tricks over time (pure functions, tested)
+  jumpMotion.ts  the jump drawn: the bigger arc, the landing's squash, the lone jumper's tricks over time, a pack's riders taking the ramp one after another, and a machine changing in the air riding the rider's hop (pure functions, tested)
   walls.ts       smash walls: the striped panels, light strip, lamp posts and road light behind each lane's part
   runup.ts       the ramp run-up: the chevrons painted along a ramp's lane for the 2.5 s before it, at least 100 m (one draw each, painted in its shader)
   rings.ts       ring rows: in hyperspace a jump ramp is a row of glowing rings round its lane (one instanced draw, the ring in its shader)
