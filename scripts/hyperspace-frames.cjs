@@ -125,6 +125,13 @@ const SCENES = [
     ],
   },
   {
+    name: 'base', group: '14 · A pole\'s base, close: the ribbon\'s colour up to about a bike\'s height, then the hazard colour', query: 'hyperspace=near', steer: true,
+    shots: [
+      ['a pole two lanes or more aside, about 40 m ahead', (i) => i.toStart <= -450 && i.poleSide !== null && i.poleSide > 32 && i.poleSide < 48],
+      ['another, about 25 m ahead', (i) => i.toStart <= -700 && i.poleSide !== null && i.poleSide > 20 && i.poleSide < 30],
+    ],
+  },
+  {
     // a big fall (to 6) once well inside: the end placed about 5 s on, the city building back
     name: 'fall', group: '12 · A big fall: out of hyperspace in about 5 s (the end placed in time)', query: 'hyperspace=near', fallAt: -500, noHold: true,
     shots: [
@@ -355,6 +362,7 @@ async function main() {
             toStart: strip ? strip.from - s.dist : Infinity,
             inHyperspace: !!strip && s.dist >= strip.from + 100 && s.dist < strip.to,
             poleAhead: ahead.length ? Math.min(...ahead) : Infinity,
+            poleSide: (() => { const q = poles.filter((o) => o.d > s.dist && lanes.every((l) => Math.abs(l - o.lane) >= 2)).map((o) => o.d - s.dist); return q.length ? Math.min(...q) : null; })(),
             poleBeside: poles.some((o) => Math.abs(o.d - s.dist) < 6 && !lanes.some((l) => Math.abs(l - o.lane) < 0.6)),
             moving: Math.abs(s.lead - s.leadX) > 0.2,
             forkAhead: s.fork ? s.fork.d - s.dist : null,
