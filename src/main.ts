@@ -902,7 +902,7 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'bloomStrength', 0, 2, 0.05);
   // The whisper's lo-fi phone line (Ed, 2026-12-08): 0 is the clean whisper, 1 the full phone line.
   looks.add(audio, 'whisperPhone', 0, 1, 0.05).name('whisper phone line').onChange((v: number) => audio.setWhisperPhone(v));
-  looks.add(audio, 'whisperLevel', 0, 1.5, 0.05).name('whisper level').onChange((v: number) => audio.setWhisperLevel(v));
+  looks.add(audio, 'whisperLevel', 0, 1.5, 0.01).name('whisper level').onChange((v: number) => audio.setWhisperLevel(v));
   looks.add(audio, 'whisperDistance', 0, 1, 0.05).name('whisper distance').onChange((v: number) => audio.setWhisperDistance(v));
   looks.add(audio, 'whisperPitch', -600, 1200, 50).name('whisper pitch (cents)').onChange((v: number) => audio.setWhisperPitch(v));
   looks.add(look, 'bloomRadius', 0, 1, 0.05);

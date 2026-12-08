@@ -106,28 +106,29 @@ export interface VoiceSettings {
   roomTone: number;
 }
 
+/** Ed's settings from the whisper lab (2026-12-08). */
 export const DEFAULT_VOICE: VoiceSettings = {
-  level: 0.35,
-  hyperBoost: 1.43,
-  pitch: 0,
+  level: 0.06,
+  hyperBoost: 1,
+  pitch: 70,
   phone: 1,
-  lowCut: 300,
-  highCut: 3400,
-  nasalFreq: 1600,
-  nasalGain: 4,
-  shaperIn: 0.5,
-  drive: 2.2,
-  bits: 8,
-  hiss: 0.008,
+  lowCut: 1200,
+  highCut: 8500,
+  nasalFreq: 2670,
+  nasalGain: -6,
+  shaperIn: 0.71,
+  drive: 5.4,
+  bits: 5,
+  hiss: 0.031,
   crackleChance: 0.4,
   crackleLevel: 0.02,
-  dropoutChance: 0.3,
+  dropoutChance: 0.6,
   dropoutDepth: 0.4,
-  presence: -1.5,
+  presence: 9,
   distance: 0,
-  roomSize: 1,
-  roomDecay: 0.42,
-  roomTone: 2200,
+  roomSize: 1.2,
+  roomDecay: 0.58,
+  roomTone: 6450,
 };
 
 /** Each knob's range and step, for the lab's sliders. */
@@ -177,8 +178,10 @@ const ROOM_DELAYS = [0.037, 0.053, 0.071];
 /** the gap between lines, seconds (Ed, question 511) */
 export const GAP_MIN = 20;
 export const GAP_MAX = 60;
-/** lines come in twos (Ed, 2026-12-08: "it should say two lines at once, not just one ... with a gap of 3-5 seconds
- *  between"): the second follows the first after this gap, seconds; then the long gap */
+/** lines come in runs (Ed, 2026-12-08: "it should say two lines at once, not just one ... with a gap of 3-5 seconds
+ *  between"; then "when she is triggered, give us four lines, with 3-5 seconds pause between"): each follows the last
+ *  after this gap, seconds; after the run, the long gap */
+export const RUN_LINES = 4;
 export const PAIR_GAP_MIN = 3;
 export const PAIR_GAP_MAX = 5;
 /** after the last line the reading starts again from the title, after a longer rest */
@@ -257,7 +260,7 @@ export interface WhisperStatus {
 export class Whisper {
   /** where the line files are, relative to the page */
   base = 'whisper/';
-  /** the voice's sound (VoiceSettings; the lab's knobs). Pitch 0 since Ed found +200 and +400 "chipmunky". */
+  /** the voice's sound (VoiceSettings; the lab's knobs; Ed's from the lab, 2026-12-08). */
   private v: VoiceSettings = { ...DEFAULT_VOICE };
   /** gap range, seconds (?whisper=now shortens it to hear the reading quickly) */
   gapMin = GAP_MIN;
@@ -288,8 +291,8 @@ export class Whisper {
   private played: string[] = [];
   /** files that failed in a row: after a few the whisper gives up for this visit (no files deployed, offline) */
   private failures = 0;
-  /** the line just heard was the first of a pair: the next follows after PAIR_GAP */
-  private secondDue = false;
+  /** lines heard so far in this run (RUN_LINES): while short of it, the next follows after PAIR_GAP */
+  private inRun = 0;
 
   private readonly voice: GainNode;
   /** distance (Ed, 2026-12-08: "is there a way to make the voice sound further away?"): the highs rolled off, the
@@ -744,10 +747,11 @@ export class Whisper {
     // With no dramatic moment, the line comes anyway late in the window (44 to 60 s).
     let gap = gapFor(this.seed, this.at, this.gapMin + (this.gapMax - this.gapMin) * 0.6, this.gapMax);
     let earliest = this.gapMin;
-    // The first of a pair heard: its second follows in 3 to 5 s. A section's end breaks the pair (the tape stops).
-    const pairNext = heard && !this.secondDue && !this.marks.get(id)?.end && this.at < ids.length;
-    this.secondDue = pairNext;
-    if (pairNext) gap = earliest = gapFor(this.seed + 7919, this.at, PAIR_GAP_MIN, PAIR_GAP_MAX);
+    // A run of RUN_LINES lines, 3 to 5 s apart. A section's end breaks the run (the tape stops).
+    this.inRun = heard ? this.inRun + 1 : 0;
+    const runNext = heard && this.inRun < RUN_LINES && !this.marks.get(id)?.end && this.at < ids.length;
+    if (runNext) gap = earliest = gapFor(this.seed + 7919, this.at, PAIR_GAP_MIN, PAIR_GAP_MAX);
+    else this.inRun = 0;
     if (this.at >= ids.length) {
       this.at = 0;
       gap = Math.max(gap, REST_AFTER_END * (this.gapMax / GAP_MAX));
@@ -772,7 +776,7 @@ export class Whisper {
       /* already stopped */
     }
     this.hiss = null;
-    this.secondDue = false;
+    this.inRun = 0;
     // The interrupted line is heard again, a gap after the whisper comes back on.
     this.dueAt = null;
     this.cueAt = null;
