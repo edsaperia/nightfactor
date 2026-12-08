@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { gapFor, GAP_MAX, GAP_MIN, lineIds, nextStart, type WhisperEntry } from '../src/audio/whisper';
 import doc from '../src/audio/reading/lines.json';
+import { DEFAULT_VOICE, parseVoiceSettings, VOICE_RANGES } from '../src/audio/whisper';
+import { bufferHint, nextBuffer, BUMP_AT, MAX_BUFFER } from '../src/audio/buffer';
+import { ClickCounter, envelopeLag } from '../src/audio/outputMeter';
 
 const entries = (doc as { entries: WhisperEntry[] }).entries;
 
@@ -76,5 +79,58 @@ describe('the whisper', () => {
 
   it('carries the credit the licence asks for', () => {
     expect((doc as { credit: string }).credit).toBe('Text: Olga Holtz, The Riemann Hypothesis for humans, arXiv:2612.03144, CC BY 4.0');
+  });
+});
+
+
+describe("the whisper lab's settings", () => {
+  it('reads pasted settings: unknown keys dropped, missing ones the game\'s, each held to its range', () => {
+    const s = parseVoiceSettings(JSON.stringify({ whisperLab: 1, changed: {}, distance: 0.6, level: 99, bogus: 3 }));
+    expect(s.distance).toBe(0.6);
+    expect(s.level).toBe(VOICE_RANGES.level[1]);
+    expect(s.pitch).toBe(DEFAULT_VOICE.pitch);
+    expect('bogus' in s).toBe(false);
+    expect(parseVoiceSettings('not json')).toEqual(DEFAULT_VOICE);
+  });
+  it("has every knob's default inside its range", () => {
+    for (const k of Object.keys(DEFAULT_VOICE) as (keyof typeof DEFAULT_VOICE)[]) {
+      expect(DEFAULT_VOICE[k]).toBeGreaterThanOrEqual(VOICE_RANGES[k][0]);
+      expect(DEFAULT_VOICE[k]).toBeLessThanOrEqual(VOICE_RANGES[k][1]);
+    }
+  });
+});
+
+describe('the output buffer (from Witch)', () => {
+  it('asks for 60 ms, or what this browser learnt, or the address says', () => {
+    expect(bufferHint(0.06, null, null)).toBe(0.06);
+    expect(bufferHint(0.06, null, 0.12)).toBe(0.12);
+    expect(bufferHint(0.06, 'interactive', 0.12)).toBe('interactive');
+    expect(bufferHint(0.06, '5', null)).toBe(MAX_BUFFER);
+  });
+  it('doubles the buffer for next load after enough under-runs, at most MAX_BUFFER', () => {
+    expect(nextBuffer(BUMP_AT - 1, 0.06, null)).toBeNull();
+    expect(nextBuffer(BUMP_AT, 0.06, null)).toBeCloseTo(0.12);
+    expect(nextBuffer(BUMP_AT, 0.2, null)).toBe(MAX_BUFFER);
+    expect(nextBuffer(BUMP_AT, 0.06, 0.12)).toBeNull();
+    expect(nextBuffer(null, 0.06, null)).toBeNull();
+  });
+});
+
+describe("the audio check's measures", () => {
+  it('counts a click in smooth sound, and not the sound itself, however loud', () => {
+    const c = new ClickCounter();
+    const sine = Array.from({ length: 2048 }, (_, i) => 0.9 * Math.sin((2 * Math.PI * 220 * i) / 48000));
+    expect(c.feed(sine).clicks).toBe(0);
+    const clicked = sine.slice();
+    clicked[1000] += 0.6;
+    expect(c.feed(clicked).clicks).toBeGreaterThan(0);
+  });
+  it('counts clipped samples', () => {
+    expect(new ClickCounter().feed([0, 0.5, 1, -1, 0.2]).clips).toBe(2);
+  });
+  it("finds the mic's lag behind the output", () => {
+    const out = Array.from({ length: 120 }, (_, i) => -20 - 10 * (Math.floor(i / 6) % 2));
+    const mic = out.map((_, i) => (i < 4 ? -70 : out[i - 4] - 15));
+    expect(envelopeLag(out, mic, 14).lag).toBe(4);
   });
 });
