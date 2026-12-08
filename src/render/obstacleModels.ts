@@ -16,6 +16,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { obstacleHeight, OBSTACLE_SHAPE, stackHeight, type LadderKind } from '../sim/sim';
 import { makeRng, pick, range, type Rng } from '../sim/rng';
 import { edgeDistances } from './hazardEdges';
+import { MOTIONS, packA, packB, type MotionKind } from './motion';
 
 /** What a part is made of. Each is one material, so one draw call per model. */
 export type Slot = 'paint' | 'metal' | 'glow' | 'accent' | 'sign' | 'decal';
@@ -55,6 +56,8 @@ export interface Model {
   name?: string;
   /** a catalogue model of a soft, hollow thing (traffic cones): it goes "bomp" when smashed */
   bomp?: boolean;
+  /** it has moving parts (idle motion, motion.ts): its paint, metal and lights are drawn with the moving materials */
+  moves?: boolean;
 }
 
 export type V3 = [number, number, number];
@@ -114,6 +117,45 @@ export class Kit {
   trim = 1;
   constructor(seed = 77) {
     this.seeds = makeRng(seed);
+    // The phase of its idle motion, from its seed (so from the obstacle's id), never from the dice.
+    this.phase = ((seed >>> 0) * 0.6180339887) % 1;
+  }
+  /** idle motion (motion.ts): the phase of this model's motion, the turns open now, whether anything moves */
+  readonly phase: number;
+  private moveA: [number, number, number, number] | null = null;
+  private moveB: [number, number, number, number] | null = null;
+  private moved = 0;
+  moves = false;
+
+  /**
+   * Build some parts that move (drawing only; motion.ts): turning about `pivot` (in the current frame) by `kind`, an
+   * outer turn about the upright or an inner one about `axis` (in the current frame; horizontal, or ignored for the
+   * upright kinds). An inner turn inside an outer one moves with it (a gun lifting on a traversing turret). `offset`
+   * shifts this part's phase against the model's (0 to 1: a walker's legs in turn).
+   */
+  moving(kind: MotionKind, pivot: V3, axis: V3 | null, build: () => void, offset?: number): this {
+    const m = MOTIONS[kind];
+    const top = this.frames[this.frames.length - 1];
+    const p = new THREE.Vector3(...pivot).applyMatrix4(top);
+    const savedA = this.moveA;
+    const savedB = this.moveB;
+    const off = offset ?? (this.moved++ * 0.37) % 1;
+    if (m.slot === 'A' && !this.moveA) {
+      this.moveA = [p.x, p.y, p.z, packA(m.code, this.phase + off)];
+    } else if (!this.moveB) {
+      // An inner turn (or an outer kind inside another outer one: turned about the upright as an inner one).
+      const code = m.slot === 'A' ? ({ traverse: 14, spin: 12, twist: 14, slew: 14, rotor: 13 } as Record<string, number>)[kind] : m.code;
+      const a = new THREE.Vector3(...(axis ?? [1, 0, 0])).transformDirection(top);
+      const heading = Math.atan2(a.z, a.x);
+      if (!this.moveA) this.moveA = [0, 0, 0, packA(0, this.phase)];
+      this.moveB = [p.x, p.y, p.z, packB(code, heading, off)];
+    }
+    // (A third turn inside two: it moves with them, no more.)
+    this.moves = true;
+    build();
+    this.moveA = savedA;
+    this.moveB = savedB;
+    return this;
   }
   private flames: THREE.BufferGeometry[] = [];
   private frames: THREE.Matrix4[] = [new THREE.Matrix4()];
@@ -143,10 +185,18 @@ export class Kit {
     g.setAttribute('aBlink', new THREE.BufferAttribute(new Float32Array(n).fill(blink), 1));
     g.setAttribute('aTint', new THREE.BufferAttribute(new Float32Array(n).fill(slot === 'paint' ? this.tint : 0), 1));
     g.setAttribute('aTrim', new THREE.BufferAttribute(new Float32Array(n).fill(this.trim), 1));
+    // A moving part (motion.ts): its turns, on the paint, metal and lights (the rest of the slots stay still).
+    if ((this.moveA || this.moveB) && (slot === 'paint' || slot === 'metal' || slot === 'glow')) {
+      for (const [name, v] of [['aMoveA', this.moveA], ['aMoveB', this.moveB]] as const) {
+        const arr = new Float32Array(n * 4);
+        if (v) for (let i = 0; i < n; i++) arr.set(v, i * 4);
+        g.setAttribute(name, new THREE.BufferAttribute(arr, 4));
+      }
+    }
     if (slot !== 'sign' && slot !== 'decal') boxMapUV(g);
     g.clearGroups();
     for (const name of Object.keys(g.attributes)) {
-      if (!['position', 'normal', 'uv', 'color', 'aBlink', 'aTint', 'aTrim'].includes(name)) g.deleteAttribute(name);
+      if (!['position', 'normal', 'uv', 'color', 'aBlink', 'aTint', 'aTrim', 'aMoveA', 'aMoveB'].includes(name)) g.deleteAttribute(name);
     }
     if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
     g = g.index ? g.toNonIndexed() : g;
@@ -185,6 +235,8 @@ export class Kit {
 
   /** A graffiti tag from the atlas, sprayed on a face pointing `facing`, `tilt` turning it on the wall. */
   tag(at: V3, w: number, h: number, facing: 'z' | '-z' | 'x' | '-x', cell: number, tilt = 0): this {
+    // Not on a moving part: the graffiti would stay behind as the part turns.
+    if (this.moveA || this.moveB) return this;
     const g = PLANE.clone();
     const uv = g.attributes.uv;
     const cx = cell % TAG_COLS;
@@ -311,8 +363,19 @@ export class Kit {
     return this;
   }
 
-  build(): Pick<Model, 'geos' | 'flames'> {
+  build(): Pick<Model, 'geos' | 'flames' | 'moves'> {
     const geos: Partial<Record<Slot, THREE.BufferGeometry>> = {};
+    // With moving parts, every part of the moving slots carries the turns (the still ones none), so they merge.
+    if (this.moves) {
+      for (const slot of ['paint', 'metal', 'glow'] as const) {
+        for (const p of this.parts[slot]) {
+          if (p.attributes.aMoveA) continue;
+          const n = p.attributes.position.count;
+          p.setAttribute('aMoveA', new THREE.BufferAttribute(new Float32Array(n * 4), 4));
+          p.setAttribute('aMoveB', new THREE.BufferAttribute(new Float32Array(n * 4), 4));
+        }
+      }
+    }
     // The whole model's box, painted and bare parts together, for the hazard strips' outer frame.
     const box = new THREE.Box3();
     for (const slot of ['paint', 'metal'] as const) for (const p of this.parts[slot]) { p.computeBoundingBox(); box.union(p.boundingBox!); }
@@ -332,7 +395,7 @@ export class Kit {
       flames.computeBoundingSphere();
       this.flames.forEach((p) => p.dispose());
     }
-    return { geos, flames };
+    return { geos, flames, moves: this.moves || undefined };
   }
 }
 
@@ -987,13 +1050,16 @@ export function buildStack(k: Kit, high: number, rng: Rng): number {
   k.cable([1.15, top - 0.1, -2.6], [1.25, 0.2, -1.8], 0.3, 0.04);
   k.cable([1.15, top - 0.1, -2.3], [1.22, top - 2.6, 0.5], 0.4, 0.035);
   k.cyl('metal', C.steel, [-0.6, top + 0.3, -1.8], 0.03, 0.6, 'y', 6);
-  k.put('metal', 0x8a8c90, cylGeo(12, 0.5, 0.3), [-0.6, top + 0.65, -1.75], [0.7, 0.12, 0.7], [0.8, 0.5, 0]);
+  // (Idle motion: the dish hunting about for a signal; the washing swinging on its line.)
+  k.moving('slew', [-0.6, top + 0.6, -1.8], null, () => k.put('metal', 0x8a8c90, cylGeo(12, 0.5, 0.3), [-0.6, top + 0.65, -1.75], [0.7, 0.12, 0.7], [0.8, 0.5, 0]));
   k.box('paint', D.tarpBlue, [0.4, top + 0.5, -0.5], [1.3, 0.04, 1.6], [0.35, 0, 0]);
   k.box('metal', C.steel, [0.4, top + 0.45, -1.25], [1.3, 0.9, 0.04]);
   k.cable([-0.9, top + 0.9, 0.6], [0.9, top + 0.9, 2.4], 0.15, 0.015);
   for (let i = 0; i < 5; i++) {
     const t = (i + 0.5) / 5;
-    k.box('paint', pick(rng, [0x8a3a3a, 0x3a5a7a, 0x9a9a8a, 0x5a7a3a, 0x7a5a2a]), [-0.9 + 1.8 * t, top + 0.75 - 0.15 * 4 * t * (1 - t), 0.6 + 1.8 * t], [0.05, 0.3, 0.25], [0, -0.78, 0]);
+    const colour = pick(rng, [0x8a3a3a, 0x3a5a7a, 0x9a9a8a, 0x5a7a3a, 0x7a5a2a]);
+    const peg: V3 = [-0.9 + 1.8 * t, top + 0.9 - 0.15 * 4 * t * (1 - t), 0.6 + 1.8 * t];
+    k.moving('sway', peg, [1, 0, 1], () => k.box('paint', colour, [peg[0], peg[1] - 0.15, peg[2]], [0.05, 0.3, 0.25], [0, -0.78, 0]), i * 0.21);
   }
   k.box('glow', L.window, [0.4, top + 0.25, -1.22], [0.3, 0.3, 0.01], [0, 0, 0], k.failing());
   return top;

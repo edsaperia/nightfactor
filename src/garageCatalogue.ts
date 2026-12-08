@@ -12,6 +12,7 @@
  *   two      every two-lane piece, a number over each column
  *   walls    the six barricades for smash walls: all small primes, then mixed sizes round a gate
  *   angles   cars and vans at many angles
+ *   moving   every kind with idle motion (turrets, guns, legs, torsos, radar, drills, washing), one build each, moving
  *   tanks    every tank (one, two and three lanes), each build, turned ones too, turrets aimed their own way
  *
  * &palette=steel (any palette id) paints it in another palette.
@@ -148,6 +149,27 @@ function tankCells(params: URLSearchParams): Cell[] {
 }
 
 /**
+ * Everything with idle motion (motion.ts; Ed, 2026-12-08: "the barrel turns, mechs move"): the first build of each
+ * kind that moves, in each class it stands for, each lane its own prime; then the squatted freight pods.
+ */
+function movingCells(): Cell[] {
+  const cells: Cell[] = [];
+  for (const v of CATALOGUE) {
+    const cls = v.classes[0];
+    const b = Array.from({ length: v.builds }, (_, i) => i).find((i) => variantModel(v, i, cls).moves);
+    if (b === undefined) continue;
+    const model = variantModel(v, b, cls);
+    const p = PRIME[cls];
+    const pieces: Piece[] = [];
+    for (let lane = 0; lane < v.lanes; lane++) pieces.push({ model, level: lane ? nthPrime(primeIndex(p) + lane) : p, x: lane * tuning.laneWidth, bare: lane > 0 });
+    cells.push({ caption: `${model.name} · ${CLASS_NAMES[cls]}`, pieces });
+  }
+  const pods = catalogueModel(71, 0);
+  cells.push({ caption: `${pods.name} (dish, washing)`, pieces: [{ model: pods, level: 71, x: 0 }] });
+  return cells;
+}
+
+/**
  * The huge band's colossi (tuning.hugeVehicles; Ed, 2026-12-08, question 491) as drawn at a number (&n=, 1,009 by
  * default; &n=1000003 or &n=999999937 to see them grown), each lane its number; then a spire of that number for scale.
  */
@@ -244,6 +266,7 @@ export function catalogueSheet(renderer: THREE.WebGLRenderer, scene: THREE.Scene
               : page === 'machines' ? machineCells(params)
               : page === 'colossi' ? colossusCells(params)
               : page === 'tanks' ? tankCells(params)
+              : page === 'moving' ? movingCells()
                 : page === 'two' ? variantCells(['cone', 'tyres', 'barrel', 'wreck', 'skip', 'car', 'van', 'truck', 'heavy', 'huge'], 2)
                   : wallCells();
   // &only=3 (or 3,5,9): just those cells, large.
@@ -258,6 +281,7 @@ export function catalogueSheet(renderer: THREE.WebGLRenderer, scene: THREE.Scene
     two: 'Two-lane pieces: a number over each column', walls: 'Smash walls: each barricade all small primes, then mixed around a gate',
     angles: 'Cars and vans at many angles (turn picked from the id; shrunk to stay in the lane)',
     machines: 'Big machines: heavy industry (67 to 97), war machines (101 to 139), titans (149 to 199, and their arches); a number over each lane',
+    moving: 'Idle motion: turrets traversing, guns lifting, legs and torsos shifting, radar, drills, washing (drawing only)',
     tanks: 'Tanks: one lane (cars, vans, large, war machines), two lanes, three lanes (titans); turrets and guns aimed their own ways',
     colossi: 'Colossi: the huge band\'s vehicles and machines (211 up, with the spires), grown for the number',
   };

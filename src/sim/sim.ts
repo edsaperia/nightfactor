@@ -13,7 +13,7 @@
  * number you are on, on a log scale.
  */
 import { chance, int, makeRng, rand, range, type Rng } from './rng';
-import { factorise, MAX_SCORE, primeAbove, primeAtLogShare, primeAtShare, primeIndex, type Factor } from './primes';
+import { factorise, MAX_SCORE, prevPrime, primeAbove, primeAtLogShare, primeAtShare, primeIndex, type Factor } from './primes';
 import { tuning as defaultTuning, type Tuning } from './tuning';
 import { CLASS_SHAPE, classForLevel, hugeKind, hugeStackHeight, titanFlanks, type SizeClass } from './sizeClasses';
 import { RUNUP_CLEAR_MAX, runupClearBefore, runupLength } from './rampRunup';
@@ -264,6 +264,8 @@ export interface Obstacle {
    * one-lane obstacle, reaching no further toward the passage.
    */
   arch?: true;
+  /** an extra from the big tiers below 200 (tuning.bigVariety), on top of the row's usual obstacles */
+  variety?: true;
 }
 
 /** The ids of a three-lane titan's lanes that stand on the road: all three, or an arch's outer two. */
@@ -398,6 +400,8 @@ export interface SimState {
   nextWallRow: number;
   wallCount: number;
   wallRng: Rng;
+  /** the big variety below 200 (tuning.bigVariety): its own random numbers, so with it off a seeded run is unchanged */
+  varietyRng: Rng;
   /** hyperspace's lane events (tuning.hyperspaceLanes): their own numbers, so the rest of a seeded run is untouched */
   laneRng: Rng;
   /** where the next lane may grow or leave, in hyperspace */
@@ -434,6 +438,13 @@ export interface SimState {
    */
   crossings: Crossing[];
   crossingSeen: number[];
+  /**
+   * The ending (Ed, 2026-12-08): the number has reached the ceiling, MAX_SCORE (or, with tuning.provedOn 'pushed', has
+   * pushed against it), and the Riemann hypothesis is proved. From that step on the run is over: no input is taken and
+   * nothing more happens to the bikes (no hit, no jump, no squeeze); they ride on while the ending plays, and the game
+   * starts a fresh run after it (src/ending.ts, src/main.ts).
+   */
+  proved: boolean;
 }
 
 /** A stretch of the critical strip. */
@@ -554,7 +565,12 @@ export type SimEvent =
   /** after a wipeout, a new lone 2 rides in, in this lane, and leaps over the wreck (in the air, out of reach) */
   | { type: 'respawn'; lane: number }
   /** the new 2 has landed: the run goes on */
-  | { type: 'landed' };
+  | { type: 'landed' }
+  /**
+   * The ending (Ed, 2026-12-08): the number has reached the ceiling, MAX_SCORE = 2^53 - 1 (`how` 'reached'), or, with
+   * tuning.provedOn 'pushed', a rise has been refused at it (`how` 'pushed'). Sent once; the run is over from here.
+   */
+  | { type: 'proved'; score: number; how: 'reached' | 'pushed' };
 
 export function createState(seed: number, t: Tuning = defaultTuning): SimState {
   const mid = Math.floor((t.laneCount - 1) / 2);
@@ -601,6 +617,7 @@ export function createState(seed: number, t: Tuning = defaultTuning): SimState {
     wallCount: 0,
     // Walls draw their own random numbers too, so switching them off leaves a seeded run exactly as it was.
     wallRng: makeRng(seed ^ 0x3d1f2b7),
+    varietyRng: makeRng(seed ^ 0x7e11a95),
     laneRng: makeRng(seed ^ 0x51a7e5),
     nextLaneD: 0,
     mixedOwed: 0,
@@ -618,6 +635,7 @@ export function createState(seed: number, t: Tuning = defaultTuning): SimState {
     hyperspace: [],
     crossings: [],
     crossingSeen: [],
+    proved: false,
   };
   s.speed = targetSpeed(score, t);
   fitToRoad(s);
@@ -676,14 +694,20 @@ export function step(
   s.prevLeadX = s.leadX;
   s.time += STEP;
 
+  // After the ending's trigger the run is over: the bikes ride on as they were, and nothing more happens to them. Asked
+  // afresh each time, so a proof earlier in this very step (a swipe, a ring) counts at once: a pole met in the same
+  // step is not a hit (Ed, 2026-12-08: "as soon as the ceiling is hit or surpassed the game ends, even if you hit a
+  // pole immediately afterwards").
+  const live = () => s.alive && !s.proved;
   if (s.alive) {
     s.cooldown = Math.max(0, s.cooldown - STEP);
     for (const intent of intents) {
+      if (!live()) break;
       if (intent.type === 'lane') moveLane(s, intent, events);
       else if (s.cooldown > 0) s.queued = intent;
       else shiftScore(s, intent, t, events);
     }
-    if (s.queued && s.cooldown <= 0) {
+    if (s.queued && s.cooldown <= 0 && live()) {
       const queued = s.queued;
       s.queued = null;
       shiftScore(s, queued, t, events);
@@ -716,14 +740,14 @@ export function step(
   if (here.left !== s.roadLeft || here.right !== s.roadRight) {
     s.roadLeft = here.left;
     s.roadRight = here.right;
-    if (s.alive) squeeze(s, t, events);
+    if (live()) squeeze(s, t, events);
   }
 
   planCrossings(s, t);
   placeRamps(s, t);
   spawnRows(s, t);
   moveRiders(s, t);
-  if (s.alive) collide(s, t, events);
+  if (live()) collide(s, t, events);
   passWalls(s);
   if (t.hyperspace) planHyperspace(s, t);
 
@@ -825,6 +849,7 @@ function shiftScore(s: SimState, intent: ShiftIntent, t: Tuning, events: SimEven
   // The ceiling: past 2^53 - 1 JavaScript can no longer hold every whole number exactly.
   if (target > MAX_SCORE) {
     events.push({ type: 'blocked', reason: 'ceiling' });
+    if (t.provedOn === 'pushed') prove(s, events, 'pushed');
     return;
   }
   const factors = factorise(target);
@@ -848,6 +873,15 @@ function shiftScore(s: SimState, intent: ShiftIntent, t: Tuning, events: SimEven
   });
   s.cooldown = t.transformTime;
   events.push({ type: 'transform', from, to: target });
+  if (s.score === MAX_SCORE) prove(s, events, 'reached');
+}
+
+/** The ending's trigger: sent once, and the run is over from this step (SimState.proved). */
+function prove(s: SimState, events: SimEvent[], how: 'reached' | 'pushed'): void {
+  if (s.proved) return;
+  s.proved = true;
+  s.queued = null;
+  events.push({ type: 'proved', score: s.score, how });
 }
 
 /**
@@ -999,7 +1033,7 @@ function takeFork(s: SimState, t: Tuning, events: SimEvent[]): void {
   events.push({ type: 'fork', side: b.other.side > 0 ? -1 : 1 });
   s.roadLeft = b.road.left;
   s.roadRight = b.road.right;
-  if (s.alive) squeeze(s, t, events, true);
+  if (s.alive && !s.proved) squeeze(s, t, events, true);
 }
 
 /** Put the score (and the best so far) back to the starting number, as at the end of the tutorial. */
@@ -1354,6 +1388,7 @@ function spawnRows(s: SimState, t: Tuning): void {
         think,
       });
     }
+    if (!wallPrime && !strip) addBigVariety(s, t, row, branches);
     if (wallPrime) {
       const wd = Math.max(branches[0].d + 2, s.nextRowD);
       const gate = chooseGate(s, t, wd, wallPrime, row);
@@ -1369,6 +1404,73 @@ function spawnRows(s: SimState, t: Tuning): void {
     }
     s.rows++;
     s.nextRowD += rowGap;
+  }
+}
+
+/**
+ * The chance, per ordinary obstacle, of one extra from the big tiers at the number n (tuning.bigVariety; Ed,
+ * 2026-12-08, question 522): bigVarietyShare at 2, falling linearly in log n to 0 at bigVarietyUntil (6% at 2,
+ * 3% at 20, 1.8% at 50, 0.9% at 100, nothing from 200), times bigVariety.
+ */
+export function bigVarietyRate(n: number, t: Tuning): number {
+  if (!(t.bigVariety > 0) || n >= t.bigVarietyUntil) return 0;
+  const taper = 1 - Math.log(Math.max(2, n) / 2) / Math.log(t.bigVarietyUntil / 2);
+  return Math.max(0, t.bigVariety * t.bigVarietyShare * taper);
+}
+
+/** A prime from the big tiers, bigVarietyMin to bigVarietyMax, on a log scale within them (r: 0 to 1). */
+export function bigVarietyPrime(r: number, t: Tuning): number {
+  return prevPrime(t.bigVarietyMin * Math.pow(t.bigVarietyMax / t.bigVarietyMin, Math.max(0, Math.min(1, r))));
+}
+
+/** The longest run of neighbouring lanes of a road open in a row, with `extra` lanes blocked as well. */
+function longestOpenRun(road: RoadSegment, row: Obstacle[], extra: number[]): number {
+  let best = 0;
+  let run = 0;
+  for (let l = road.left; l <= road.right; l++) {
+    const shut = extra.includes(l) || row.some((o) => Math.abs(o.lane - l) < 0.6);
+    run = shut ? 0 : run + 1;
+    best = Math.max(best, run);
+  }
+  return best;
+}
+
+/**
+ * Big variety below 200 (tuning.bigVariety): with chance bigVarietyRate × the row's ordinary obstacles, one more
+ * obstacle in an open lane of the row, its prime from the big tiers (67 to 199), its kind as any such prime's
+ * (so a titan may become three lanes and a pair of one class one piece, by their usual rules). Extra: nothing in
+ * the row is replaced. Only where the road keeps an open run as wide as the formation (counting a titan's two
+ * flanks as shut), never in the first bigVarietyFromRow rows, and by the same clear-road rules as every obstacle
+ * (ramps' run-ups and landings, the road after a respawn, an open drawbridge).
+ */
+function addBigVariety(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]): void {
+  const rate = bigVarietyRate(s.score, t);
+  if (!(rate > 0) || s.rows < t.bigVarietyFromRow || !row.length) return;
+  const rng = s.varietyRng;
+  if (!chance(rng, Math.min(1, rate * row.length))) return;
+  const level = bigVarietyPrime(rand(rng), t);
+  const road = branches[Math.floor(rand(rng) * branches.length)];
+  const d = Math.max(branches[0].d + 2, s.nextRowD + range(rng, -t.rowJitter, t.rowJitter));
+  const width = Math.max(1, Math.min(road.right - road.left, s.alive ? s.factors.length : 1));
+  for (const k of shuffledLanes(rng, road.right - road.left + 1)) {
+    const lane = road.left + k;
+    if (row.some((o) => Math.abs(o.lane - lane) < 0.6)) continue;
+    const kind = machineKind(s, t, level, s.rows, lane);
+    const shut = kind === 'titan' ? [lane - 1, lane, lane + 1] : [lane];
+    if (longestOpenRun(road, row, shut) < width) continue;
+    // The road must be this road over the whole of its length (no lane ending under it).
+    const reach = reachOf(kind) + 3;
+    if ([-reach, 0, reach].some((dd) => {
+      const r = s.fork && d + dd >= s.fork.d ? null : roadAt(s, d + dd);
+      return r !== null && (lane < r.left || lane > r.right);
+    })) continue;
+    const big = isMachine(kind) ? reachOf(kind) : 0;
+    if (nearRamp(s, t, lane, d, big) || d - Math.max(big, 3) <= s.clearRoadTo || onDrawbridge(s, t, d, reachOf(kind))) continue;
+    row.push({
+      id: s.nextId++, kind, row: s.rows, lane, d, level, size: sizeForLevel(level), passed: false,
+      v: 0, targetV: 0, targetLane: lane, signal: 0, think: 0, variety: true,
+    });
+    return;
   }
 }
 
@@ -1874,26 +1976,36 @@ function jumpRamps(s: SimState, t: Tuning, events: SimEvent[]): void {
       events.push({ type: 'land', index });
     }
   });
+  // (After the ending's trigger a bike in the air still lands, but nothing more is jumped.)
+  if (s.proved) return;
   for (const ramp of s.ramps) {
     if (ramp.passed || ramp.d > s.dist) continue;
     ramp.passed = true;
     if (ramp.d < s.prevDist) continue;
     const lanes = bikeLanes(s);
     const jumped: { index: number; from: number; to: number; riders: number }[] = [];
+    let pushed = false;
     s.factors.forEach((b, index) => {
       if (Math.abs(lanes[index] - ramp.lane) >= 0.5 || b.air) return;
       // At the ceiling: a bike whose +1 would take the score past MAX_SCORE rides over the ramp.
-      if (formationScore(s.factors) / Math.pow(b.p, b.e) * Math.pow(b.p + 1, b.e) > MAX_SCORE) return;
+      if (formationScore(s.factors) / Math.pow(b.p, b.e) * Math.pow(b.p + 1, b.e) > MAX_SCORE) {
+        pushed = true;
+        return;
+      }
       jumped.push({ index, from: b.p, to: b.p + 1, riders: b.e });
       b.jumpedFrom ??= b.p;
       b.p += 1;
       // A ring row gives the +1 with no flight: the bike stays on the ribbon.
       if (!ramp.ring) b.air = t.rampAirTime;
     });
-    if (!jumped.length) continue;
-    s.score = formationScore(s.factors);
-    s.peak = Math.max(s.peak, s.score);
-    events.push({ type: 'jump', ramp, bikes: jumped, score: s.score });
+    if (jumped.length) {
+      s.score = formationScore(s.factors);
+      s.peak = Math.max(s.peak, s.score);
+      events.push({ type: 'jump', ramp, bikes: jumped, score: s.score });
+      if (s.score === MAX_SCORE) prove(s, events, 'reached');
+    }
+    if (pushed && t.provedOn === 'pushed') prove(s, events, 'pushed');
+    if (s.proved) return;
   }
 }
 

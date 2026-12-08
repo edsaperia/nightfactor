@@ -9,6 +9,7 @@ interface Loader {
   ready(quick: boolean): void;
   city(): void;
   showing(): boolean;
+  again?(word: string, opts: { intro: number; minShow: number }): void;
 }
 
 const loader = (): Loader | undefined =>
@@ -38,7 +39,7 @@ export class SmoothStart {
   }
 }
 
-const smooth = new SmoothStart();
+let smooth = new SmoothStart();
 let cityAsked = false;
 
 /** Everything is ready. quick: a debug address that skips the title, so hand straight over to play. */
@@ -56,4 +57,18 @@ export function loadFrameDrawn(now: number): void {
 /** True while the loading screen still covers the game (until the title card starts to fade in). */
 export function loadingShowing(): boolean {
   return loader()?.showing() ?? false;
+}
+
+/**
+ * The ending (src/ending.ts): the loading screen again, starting fully white, the white shrinking to the dot over
+ * `intro` seconds, saying `word` where it says LOADING, drawing at least `minShow` seconds before the city fades in.
+ * The game calls loadReady and draws behind it as at the first load. False where there is no loading screen.
+ */
+export function loadAgain(word: string, intro: number, minShow: number): boolean {
+  const l = loader();
+  if (!l?.again) return false;
+  smooth = new SmoothStart();
+  cityAsked = false;
+  l.again(word, { intro, minShow });
+  return true;
 }

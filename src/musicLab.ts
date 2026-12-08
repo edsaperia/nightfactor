@@ -32,7 +32,7 @@ import {
 import { speedFeel } from './sim/sim';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const GAME_URL = 'https://edsaperia.github.io/nightfactor/';
+const GAME_URL = 'https://nightf.actor/';
 const STORE = 'nightfactor.musiclab';
 
 // --- State ------------------------------------------------------------------------------------

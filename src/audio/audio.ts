@@ -27,6 +27,10 @@ import { DEFAULT_VOICE, Whisper, whisperSaved, type WhisperStatus } from './whis
 export class GameAudio {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
+  /** the music's own level, between it and the master (the ending fades it out) */
+  private musicBus: GainNode | null = null;
+  /** the ending's riser (setEnding): a rising chord over swelling air, made when the ending starts */
+  private riser: { gain: GainNode; oscs: OscillatorNode[]; noise: AudioBufferSourceNode; filter: BiquadFilterNode } | null = null;
   /** the master limiter, the last node before the speakers (masterLimiter) */
   private limiter: AudioNode | null = null;
   private music: Music | null = null;
@@ -132,7 +136,10 @@ export class GameAudio {
         this.limiter = limiter.output;
         this.master.connect(limiter.input);
         limiter.output.connect(this.ctx.destination);
-        this.music = new Music(this.ctx, this.master);
+        // (the music through its own level, which the ending fades)
+        this.musicBus = this.ctx.createGain();
+        this.musicBus.connect(this.master);
+        this.music = new Music(this.ctx, this.musicBus);
         this.whisper = new Whisper(this.ctx, this.master);
         this.applyWhisper();
         this.music.tempoFollowsSpeed = this.musicOptions.tempoFollowsSpeed;
@@ -171,34 +178,10 @@ export class GameAudio {
     }
   }
 
-  /** when the last smash was (audio clock), for "a smash after a quiet spell" */
-  private lastSmash = -Infinity;
-
-  /**
-   * The whisper's lines come mostly just after something dramatic (Ed, 2026-12-08): a wipeout (once the wreck has
-   * slid), a ramp jump, a wall cleared, or a smash after 12 s without one. (A drawbridge leap and riding into
-   * hyperspace cue it from bridgeLeap and setHyperspace.)
-   */
-  private cueWhisper(events: readonly SimEvent[]): void {
-    const w = this.whisper;
-    if (!w || !this.ctx) return;
-    const now = this.ctx.currentTime;
-    for (const e of events) {
-      if (e.type === 'crash') w.cue('wipeout', 2.5);
-      else if (e.type === 'jump') w.cue('jump', 1.6);
-      else if (e.type === 'wallCleared') w.cue('wall', 1.2);
-      else if (e.type === 'smash') {
-        if (now - this.lastSmash > 12) w.cue('smash', 1.2);
-        this.lastSmash = now;
-      }
-    }
-  }
-
   handle(events: readonly SimEvent[], state: SimState): void {
     const sfx = this.sfx;
     // The new 2 rides in: the music opens back up under its leap (muted or not, so it is never left muffled).
     if (events.some((e) => e.type === 'respawn')) this.music?.setMuffled(false);
-    this.cueWhisper(events);
     if (!sfx || this.muted) return;
     for (const e of events) {
       if (e.type === 'smash') {
@@ -208,13 +191,13 @@ export class GameAudio {
       }
       else if (e.type === 'wallCleared') sfx.wallDown(e.rest.length);
       else if (e.type === 'crash') {
-        // (into a pole in hyperspace, a laser's zap, not an explosion: Ed, 2026-12-08)
-        if (e.obstacle?.kind === 'pole') sfx.zap(1.5);
+        // (into a pole in hyperspace, the riders of light obliterated, not an explosion: Ed, 2026-12-08)
+        if (e.obstacle?.kind === 'pole') sfx.obliterate(1.5);
         else sfx.wipeout();
         this.revving = false;
         this.music?.setMuffled(true);
       } else if (e.type === 'respawn') sfx.jump(); else if (e.type === 'hit') {
-        if (e.obstacle.kind === 'pole') sfx.zap(e.lostBike ? 1 : 0.7);
+        if (e.obstacle.kind === 'pole') sfx.obliterate(e.lostBike ? 1 : 0.7);
         else sfx.hit(e.lostBike);
       }
       else if (e.type === 'transform') sfx.transform(e.to > e.from, state.score);
@@ -241,7 +224,6 @@ export class GameAudio {
    */
   setHyperspace(on: boolean): void {
     this.music?.setHyperspace(on);
-    if (on && !this.whisperWanted.hyper) this.whisper?.cue('hyperspace', 2.5);
     this.whisperWanted.hyper = on;
     this.whisper?.setHyperspace(on);
   }
@@ -260,10 +242,8 @@ export class GameAudio {
     w.pitch = this.whisperPitch;
     w.setDistance(this.whisperDistance);
     if (want.now) {
-      // ?whisper=now: the first line straight away, then short gaps, to hear the reading quickly.
+      // ?whisper=now: the first line straight away.
       w.firstGap = 1;
-      w.gapMin = 3;
-      w.gapMax = 6;
     }
   }
 
@@ -364,7 +344,6 @@ export class GameAudio {
   }
 
   bridgeLeap(phase: 'off' | 'land'): void {
-    if (phase === 'land') this.whisper?.cue('bridge', 1.0);
     if (!this.sfx || this.muted) return;
     if (phase === 'off') {
       this.sfx.jump();
@@ -372,9 +351,66 @@ export class GameAudio {
     } else this.sfx.land(1);
   }
 
-  /** A fresh run from the debug panel (players only ever ride one long run). */
+  /** A fresh run from the debug panel (players only ever ride one long run), or after the ending. */
   restart(): void {
     this.music?.setMuffled(false);
+    this.setEnding(1, 0);
+  }
+
+  /**
+   * The ending (src/ending.ts), each frame while it runs: `music` the music's level (1 to 0), `riser` the riser's (0 to
+   * 1): a chord of the vortex's light, rising an octave as the screen brightens to white, over swelling air, cut off at
+   * full white. setEnding(1, 0) puts the music back and silences the riser.
+   */
+  setEnding(music: number, riser: number): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.musicBus || !this.master) return;
+    const now = ctx.currentTime;
+    // (back up gently after the ending, over a few seconds; down promptly)
+    const level = Math.max(0, Math.min(1, music));
+    this.musicBus.gain.setTargetAtTime(level, now, level > this.musicBus.gain.value + 0.01 ? 1.2 : 0.08);
+    if (riser > 0 && !this.riser) {
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 300;
+      filter.Q.value = 2;
+      filter.connect(gain);
+      gain.connect(this.master);
+      // A major chord with an added ninth, sawtooths a little detuned, low at first.
+      const oscs = [1, 1.25, 1.5, 2, 2.25, 3].map((r, i) => {
+        const o = ctx.createOscillator();
+        o.type = i % 2 ? 'sawtooth' : 'triangle';
+        o.frequency.value = 110 * r;
+        o.detune.value = (i - 2.5) * 4;
+        o.connect(filter);
+        o.start();
+        return o;
+      });
+      const buffer = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+      const noise = ctx.createBufferSource();
+      noise.buffer = buffer;
+      noise.loop = true;
+      noise.connect(filter);
+      noise.start();
+      this.riser = { gain, oscs, noise, filter };
+    }
+    const r = this.riser;
+    if (!r) return;
+    const k = Math.max(0, Math.min(1, riser));
+    // Up an octave and open, louder as it climbs; cut quickly when it ends.
+    r.oscs.forEach((o, i) => o.frequency.setTargetAtTime(110 * [1, 1.25, 1.5, 2, 2.25, 3][i] * Math.pow(2, k), now, 0.05));
+    r.filter.frequency.setTargetAtTime(300 + 7000 * k * k, now, 0.05);
+    r.gain.gain.setTargetAtTime(this.muted ? 0 : 0.1 * k * k, now, k > 0 ? 0.05 : 0.02);
+    if (k <= 0) {
+      this.riser = null;
+      const stopAt = now + 0.3;
+      for (const o of r.oscs) o.stop(stopAt);
+      r.noise.stop(stopAt);
+    }
   }
 
   /** the new 2's engine is already winding up (from its approach to its landing) */
