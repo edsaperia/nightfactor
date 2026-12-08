@@ -226,6 +226,13 @@ export const look = {
   /** the rider's shoulders, then head, follow the bike's roll a beat late and run slightly past */
   riderLag: 1,
   /**
+   * The real shape of a lane change (src/render/laneMass.ts `MASS.real`; Ed, 2026-12-08, question 529:
+   * "Real shape, same timing"), drawing only: 1 leans from the drawn bike's sideways acceleration (into
+   * the move as it sets off, upright at its middle, out as it brakes, upright in the new lane) and turns
+   * its nose along its path; 0 is exactly as before (the lean from its sideways speed, `?leanmodel=0`).
+   */
+  laneLeanModel: 1,
+  /**
    * Calm lane changes (src/render/calmLane.ts; Ed, 2026-12-07), drawing only: with nothing close ahead
    * in the lanes being left and entered, the bikes drift across slowly and softly, and speed up
    * smoothly the moment something comes close. 1 as designed, 0 today's quick change always (`?calm=0`).
@@ -413,6 +420,8 @@ interface Slot {
   trail?: PathTrail;
   convoy?: boolean;
   rollNow?: number;
+  /** its nose's turn along its drawn path in a lane change (radians, as `rotation.y`; src/render/laneMass.ts) */
+  yaw?: number;
   /** a lone jumper's trick (null: a plain jump), where it is now, and seconds since touching down (-1: not landing) */
   trick?: Trick | null;
   trickNow?: TrickFrame;
@@ -2543,7 +2552,7 @@ export class View {
    * Where each bike of the formation is drawn across the road (metres) and where its lane's centre
    * is, front bike first. For automated checks in the browser console; changes nothing.
    */
-  drawnBikes(state: SimState): { prime: number; x: number; laneX: number; lineX: number; lag: number; mass: number; tight: number; drift: number; settle: number; riders: number[] }[] {
+  drawnBikes(state: SimState): { prime: number; x: number; laneX: number; lineX: number; lag: number; mass: number; tight: number; drift: number; settle: number; lean: number; yaw: number; calm: number; riders: number[] }[] {
     return this.slots.map((slot, i) => ({
       prime: slot.prime,
       x: slot.x,
@@ -2556,6 +2565,10 @@ export class View {
       tight: slot.tight ?? 0,
       drift: slot.drift,
       settle: slot.settle,
+      // its lean (radians, as rotation.z) and its nose's turn (as rotation.y), and how calm the formation's move is
+      lean: slot.lean,
+      yaw: slot.yaw ?? 0,
+      calm: this.calm,
       // each rider of its pack, across the road (lean and roll left out)
       riders: slot.pack.filter((r) => r.leave < 0).map((r) => slot.x + r.bike.group.position.x),
     }));
@@ -2927,7 +2940,10 @@ export class View {
         // It leans into its own move: a flick away first, deeper in, back past upright, a small wobble.
         // (In lanes: the lean is as it was on 2.4 m lanes, lane for lane, however wide they are.)
         const cb = this.calmB;
-        slot.lean = body.leanStep(dt, dt > 0 ? ((ownMove + mass - massWas) / dt) * (MASS_LANE / lw) : 0, look.laneLean, cb.flick, cb.leanOmega, cb.leanZeta);
+        const pathV = dt > 0 ? (ownMove + mass - massWas) / dt : 0;
+        slot.lean = body.leanStep(dt, pathV * (MASS_LANE / lw), look.laneLean, cb.flick, cb.leanOmega, cb.leanZeta, look.laneLeanModel, this.calm);
+        // ...and turns its nose along its drawn path (the real shape, question 529), in real metres per second.
+        slot.yaw = body.yawStep(dt, pathV, state.speed, Math.min(1, look.laneLeanModel));
         // ...and swings back a little as it crosses, an arc into the move rather than a slide.
         const swing = Math.min(1, Math.abs(ownSpeed) * this.t.laneChangeTime / lw);
         slot.arc = (slot.arc ?? 0) + (swing - (slot.arc ?? 0)) * Math.min(1, dt * 9);
@@ -2947,6 +2963,7 @@ export class View {
         slot.x = leadX + state.facing * i * this.t.laneWidth + slot.settle + drift + slot.lag + mass;
       } else {
         slot.lean += (0 - slot.lean) * Math.min(1, dt * 14);
+        slot.yaw = slot.body ? slot.body.yawStep(dt, 0, state.speed, 0) : 0;
         slot.arc = 0;
         slot.tight = 0;
       }
@@ -3082,7 +3099,9 @@ export class View {
       // Nose up on a climb, down on a descent. The turn into a lane change is each rider's own (ridePack),
       // not the lane's: turned as one, a long train swung about its front like a rod (Ed, 2026-12-08).
       const roll = slot.lean + driftLean;
-      (slot.trail ??= new PathTrail()).record(dist, slot.x, roll * 0.35, roll);
+      // (Its nose: turned by the lean as before, or along its drawn path with the real shape on, question 529.)
+      const m = Math.max(0, Math.min(1, look.laneLeanModel));
+      (slot.trail ??= new PathTrail()).record(dist, slot.x, roll * 0.35 * (1 - m) + (slot.yaw ?? 0) * m, roll);
       slot.convoy = true;
       slot.rollNow = roll;
       slot.root.rotation.set((drops.size ? fallPitch : pitch) + airPitch + trick.flip, trick.spin, roll + trick.roll);
