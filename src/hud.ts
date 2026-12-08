@@ -214,7 +214,7 @@ export class Hud {
   private lessonRow = this.lesson.querySelector<HTMLElement>('.row')!;
   private prevButton = this.lesson.querySelector<HTMLButtonElement>('.prev')!;
   private nextButton = this.lesson.querySelector<HTMLButtonElement>('.next')!;
-  private dots = this.lesson.querySelector<HTMLElement>('.dots')!;
+  private cardDots = this.lesson.querySelector<HTMLElement>('.dots')!;
   /** the card shown (-1 none yet), what it allows, and where a swipe has left it (CSS pixels across) */
   private cardIndex = -1;
   private cardView: CardView | null = null;
@@ -240,8 +240,8 @@ export class Hud {
     this.prevButton.disabled = !view.back;
     this.nextButton.disabled = !view.forward;
     this.nextButton.classList.toggle('ready', view.forward && view.index === view.reached);
-    if (this.dots.children.length !== view.count) this.dots.innerHTML = '<i></i>'.repeat(view.count);
-    [...this.dots.children].forEach((d, i) => {
+    if (this.cardDots.children.length !== view.count) this.cardDots.innerHTML = '<i></i>'.repeat(view.count);
+    [...this.cardDots.children].forEach((d, i) => {
       d.classList.toggle('reached', i <= view.reached);
       d.classList.toggle('here', i === view.index);
     });
