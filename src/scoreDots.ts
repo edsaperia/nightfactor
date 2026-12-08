@@ -11,8 +11,9 @@
  * the digits' upper dots swelling as the heat passes through them, and digits and flames together take a
  * stepped gradient in bands of dot rows, blue at the bottom, then yellow, through orange to red at the top
  * (Ed: "The flame colour should go blue to red via yellow").
- * In hyperspace (Ed: "the score flames can be in dazzling neon colour gradients instead of fire colours")
- * the bands are neon (cyan, magenta, lime, violet) cycling upward, blended in by the void's own 0-to-1 blend.
+ * In hyperspace (Ed: "the score flames can be in dazzling neon colour gradients instead of fire colours";
+ * then "more like a glitch type effect rather than bands") they glitch instead: neon, rows torn sideways
+ * now and then, magenta and cyan copies split either side (throwGlitch), faded in by the void's own blend.
  * The flames are a small heat simulation on the grid (the tops of the strokes feed heat; heat rises a row a
  * step, drifting sideways and cooling at random), stepped 30 times a second. They flare up as you reach the
  * peak and die down over about half a second when you leave it.
@@ -59,9 +60,52 @@ export function flameLevel(at: boolean, since: number, from = 1): number {
 
 /** The burning digits' bands, bottom to top: blue, then yellow, amber, orange, red (Ed, 2026-12-08: "blue to red via yellow"). */
 export const FIRE_BANDS: readonly string[] = ['#2f5bff', '#ffe23c', '#ffb020', '#ff6a1a', '#ff2a24'];
-/** The neon bands in hyperspace: cyan, magenta, lime, violet, cycling upward one band each NEON_STEP_S. */
-export const NEON_BANDS: readonly string[] = ['#00f0ff', '#ff2bd6', '#a8ff1a', '#9b4dff'];
-export const NEON_STEP_S = 0.22;
+/** The glitch's neon colours in hyperspace: cyan, magenta, lime, violet. */
+export const NEON: readonly string[] = ['#00f0ff', '#ff2bd6', '#a8ff1a', '#9b4dff'];
+/** the glitch's split copies: magenta to the left, cyan to the right */
+const SPLIT_LEFT = '#ff2bd6';
+const SPLIT_RIGHT = '#00f0ff';
+
+/**
+ * One stretch of the glitch in hyperspace (Ed, 2026-12-08: "Hyperspace colours can be more like a glitch type
+ * effect rather than bands"), for a grid `rows` high, after a stretch in colour `last`: half the stretches calm
+ * (the whole number in the same neon colour, held 4 to 9 flame steps), half short bursts (1 to 3 steps): often
+ * a new colour, one to three slices of rows torn one to three dots sideways in other neon colours, and more
+ * often than not magenta and cyan copies split a dot either side. The tears start between rows `from` and
+ * `to` (the digits, where they show).
+ */
+export interface Glitch {
+  /** each row's sideways tear in dots (most 0) */
+  shift: Int8Array;
+  /** each row's colour, an index into NEON */
+  colour: Uint8Array;
+  /** the colour of the untorn rows */
+  base: number;
+  /** magenta and cyan copies a dot either side */
+  split: boolean;
+  /** flame steps it is held for */
+  hold: number;
+}
+
+export function throwGlitch(rows: number, rand: () => number, last = 0, from = 0, to = rows): Glitch {
+  const shift = new Int8Array(rows);
+  if (rand() < 0.5) return { shift, colour: new Uint8Array(rows).fill(last), base: last, split: false, hold: 4 + Math.floor(rand() * 6) };
+  const base = rand() < 0.6 ? Math.floor(rand() * NEON.length) : last;
+  const colour = new Uint8Array(rows).fill(base);
+  const slices = 1 + Math.floor(rand() * 3);
+  for (let k = 0; k < slices; k++) {
+    const top = from + Math.floor(rand() * Math.max(1, to - from));
+    const tall = 1 + Math.floor(rand() * 3);
+    const dx = (rand() < 0.5 ? -1 : 1) * (1 + Math.floor(rand() * 3));
+    const c = (base + 1 + Math.floor(rand() * (NEON.length - 1))) % NEON.length;
+    for (let y = top; y < Math.min(rows, top + tall); y++) {
+      shift[y] = dx;
+      colour[y] = c;
+    }
+  }
+  return { shift, colour, base, split: rand() < 0.6, hold: 1 + Math.floor(rand() * 3) };
+}
+
 /** the least heat a flame dot is drawn at */
 export const FLAME_MIN = 0.1;
 
@@ -77,18 +121,9 @@ export function bandOf(y: number, bottom: number, n: number): number {
 
 const hex = (c: string): number[] => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
 
-/**
- * Band `i`'s colour as "r, g, b": the fire's, blended by `voidK` (0 in the city, 1 in hyperspace) into
- * the neon band that stands there `t` seconds in (the neon steps up a band every NEON_STEP_S).
- */
-export function bandColour(i: number, voidK: number, t: number): string {
-  const fire = hex(FIRE_BANDS[Math.max(0, Math.min(FIRE_BANDS.length - 1, i))]);
-  if (voidK <= 0) return fire.join(', ');
-  const step = Math.floor(t / NEON_STEP_S);
-  const n = NEON_BANDS.length;
-  const neon = hex(NEON_BANDS[(((i - step) % n) + n) % n]);
-  const k = Math.min(1, voidK);
-  return fire.map((v, j) => Math.round(v + (neon[j] - v) * k)).join(', ');
+/** Band `i`'s colour as "r, g, b". */
+export function bandColour(i: number): string {
+  return hex(FIRE_BANDS[Math.max(0, Math.min(FIRE_BANDS.length - 1, i))]).join(', ');
 }
 
 /** The label's font: 3 dots wide, 5 high, our own (rows top to bottom, 1 lit). */
@@ -198,6 +233,8 @@ export class ScoreDots {
   /** how far into hyperspace (0 to 1), and whether the digits are burning (in the bands rather than the accent) */
   private voidK = 0;
   private burning = false;
+  private glitch: Glitch | null = null;
+  private glitchLeft = 0;
   private labelG: CanvasRenderingContext2D;
 
   /**
@@ -435,43 +472,71 @@ export class ScoreDots {
       g.drawImage(this.still, 0, 0);
       return;
     }
-    const { cols, rows, heat, cover, pitch, bandTop, bandBottom } = this;
-    const r = pitch * 0.42;
-    const t = performance.now() / 1000;
+    const { rows, bandBottom } = this;
     const n = FIRE_BANDS.length;
     if (!this.burning) g.drawImage(this.still, 0, 0);
-    for (let y = 0; y < rows; y++) {
-      const band = bandOf(y, bandBottom, n);
-      g.fillStyle = `rgb(${bandColour(band, this.voidK, t)})`;
-      // Three passes a row: the digits' dots at full strength, then the flames' cool and hot dots, smaller and
-      // fainter than the digits' so the digits read against flames of the same band.
-      for (let pass = 0; pass < 3; pass++) {
-        if (pass === 0 && !this.burning) continue;
-        if (pass > 0 && y >= bandTop) break;
-        g.globalAlpha = pass === 0 ? 1 : pass === 1 ? 0.45 : 0.8;
-        g.beginPath();
-        let any = false;
-        for (let x = 0; x < cols; x++) {
-          const i = y * cols + x;
-          const c = cover[i];
-          const h = heat[i];
-          if (pass === 0) {
-            if (c < 0.3) continue;
-            this.dot(g, x, y, r * (c > 0.6 ? 1 : 0.8) * (1 + 0.16 * Math.min(1, h)));
-          } else {
-            if (c >= 0.3 || h < FLAME_MIN || h < 0.45 !== (pass === 1)) continue;
-            this.dot(g, x, y, pitch * (0.14 + 0.18 * Math.min(1, h)));
-          }
-          any = true;
+    const k = Math.min(1, Math.max(0, this.voidK));
+    // In the city, the fire's bands; in hyperspace, the glitch; between, one fading into the other.
+    if (k < 1) {
+      for (let y = 0; y < rows; y++) {
+        g.fillStyle = `rgb(${bandColour(bandOf(y, bandBottom, n))})`;
+        this.rowDots(g, y, 0, 1 - k, true);
+      }
+    }
+    if (k > 0) {
+      if (!this.glitch || --this.glitchLeft <= 0) {
+        this.glitch = throwGlitch(rows, this.rand, this.glitch?.base ?? 0, Math.max(0, this.bandTop - 2), this.bandBottom + 1);
+        this.glitchLeft = this.glitch.hold;
+      }
+      const gl = this.glitch;
+      if (gl.split) {
+        for (const [colour, side] of [[SPLIT_LEFT, -1], [SPLIT_RIGHT, 1]] as const) {
+          g.fillStyle = colour;
+          for (let y = 0; y < rows; y++) this.rowDots(g, y, gl.shift[y] + side, 0.7 * k, false);
         }
-        if (any) g.fill();
+      }
+      for (let y = 0; y < rows; y++) {
+        g.fillStyle = NEON[gl.colour[y]];
+        this.rowDots(g, y, gl.shift[y], k, true);
       }
     }
     g.globalAlpha = 1;
   }
 
+  /**
+   * Row `y`'s dots, `dx` dots sideways, at `alpha`, in the fill style set: the digits' dots at full strength
+   * (if burning) and, with `flames`, the flames' cool and hot dots above the digits' tops, smaller and fainter
+   * than the digits' so the digits read against flames of the same colour.
+   */
+  private rowDots(g: CanvasRenderingContext2D, y: number, dx: number, alpha: number, flames: boolean): void {
+    const { cols, heat, cover, pitch, bandTop } = this;
+    const r = pitch * 0.42;
+    for (let pass = 0; pass < 3; pass++) {
+      if (pass === 0 && !this.burning) continue;
+      if (pass > 0 && (!flames || y >= bandTop)) break;
+      g.globalAlpha = alpha * (pass === 0 ? 1 : pass === 1 ? 0.45 : 0.8);
+      g.beginPath();
+      let any = false;
+      for (let x = 0; x < cols; x++) {
+        const i = y * cols + x;
+        const c = cover[i];
+        const h = heat[i];
+        if (pass === 0) {
+          if (c < 0.3) continue;
+          this.dot(g, x + dx, y, r * (c > 0.6 ? 1 : 0.8) * (1 + 0.16 * Math.min(1, h)));
+        } else {
+          if (c >= 0.3 || h < FLAME_MIN || h < 0.45 !== (pass === 1)) continue;
+          this.dot(g, x + dx, y, pitch * (0.14 + 0.18 * Math.min(1, h)));
+        }
+        any = true;
+      }
+      if (any) g.fill();
+    }
+  }
+
   /** for checks: the grid's size and pitch, the font size and pixel ratio it was laid out at, and whether it is alight */
-  info(): { cols: number; rows: number; pitch: number; fontPx: number; ratio: number; alight: boolean; level: number; burning: boolean; voidK: number } {
-    return { cols: this.cols, rows: this.rows, pitch: this.pitch, fontPx: this.fontPx, ratio: this.ratio, alight: this.alight, level: this.level, burning: this.burning, voidK: this.voidK };
+  info(): { cols: number; rows: number; pitch: number; fontPx: number; ratio: number; alight: boolean; level: number; burning: boolean; voidK: number; burst: boolean } {
+    const burst = Boolean(this.glitch && (this.glitch.split || this.glitch.shift.some((dx) => dx !== 0)));
+    return { cols: this.cols, rows: this.rows, pitch: this.pitch, fontPx: this.fontPx, ratio: this.ratio, alight: this.alight, level: this.level, burning: this.burning, voidK: this.voidK, burst };
   }
 }

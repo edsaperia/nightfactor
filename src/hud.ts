@@ -275,7 +275,7 @@ export class Hud {
   /**
    * At your peak (Ed, 2026-12-08, question 512, replacing the cycling neon of 2026-12-07): while the number
    * you are on is your score and above 20, the score's digits burn (src/scoreDots.ts: flames off their tops,
-   * a stepped blue-to-red gradient; neon in hyperspace), flaring as you reach it and dying down over about half a second when you
+   * a stepped blue-to-red gradient via yellow; a neon glitch in hyperspace), flaring as you reach it and dying down over about half a second when you
    * leave it. They are off during the wipeout shot (letterbox), on the title card and on the pause screen.
    * The music's beat, read from the music engine's own clock, feeds them a little more on each beat (more
    * gently with the sound muted); with no music running at all they keep a gentle beat of their own at the

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FIRE_BANDS, FLAME_HZ, FLAME_OUT_S, FLARE, LABEL, LABEL_FONT, NEON_BANDS, NEON_STEP_S, bandColour, bandOf, dotPitch, flameLevel, flameRandom, flameStep, labelGrid } from '../src/scoreDots';
+import { FIRE_BANDS, FLAME_HZ, FLAME_OUT_S, FLARE, LABEL, LABEL_FONT, NEON, bandColour, bandOf, dotPitch, flameLevel, flameRandom, flameStep, labelGrid, throwGlitch } from '../src/scoreDots';
 
 // The High Score as a dot matrix, with flames at your peak (Ed, 2026-12-08, question 512).
 describe('the High Score dot matrix', () => {
@@ -38,7 +38,7 @@ describe('the High Score dot matrix', () => {
       expect(b - last === 0 || b - last === 1).toBe(true);
       last = b;
     }
-    const rgb = (i: number) => bandColour(i, 0, 0).split(', ').map(Number);
+    const rgb = (i: number) => bandColour(i).split(', ').map(Number);
     // blue at the bottom (blue the strongest channel), red at the top (red the strongest)
     expect(rgb(0)[2]).toBeGreaterThan(rgb(0)[0]);
     expect(rgb(FIRE_BANDS.length - 1)[0]).toBeGreaterThan(rgb(FIRE_BANDS.length - 1)[2]);
@@ -46,16 +46,39 @@ describe('the High Score dot matrix', () => {
     expect(FIRE_BANDS.slice(1, -1).some((_, k) => { const [r, g, b] = rgb(k + 1); return r > 200 && g > 200 && b < 100; })).toBe(true);
   });
 
-  it('turns neon in hyperspace, by the void blend, the bands stepping upward over time', () => {
-    const neon = NEON_BANDS.map((c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)).join(', '));
-    expect(bandColour(0, 1, 0)).toBe(neon[0]);
-    expect(bandColour(1, 1, NEON_STEP_S)).toBe(neon[0]);
-    expect(neon).toContain(bandColour(3, 1, 5));
-    // half way in, between the fire and the neon
-    const half = bandColour(0, 0.5, 0).split(', ').map(Number);
-    const fire = bandColour(0, 0, 0).split(', ').map(Number);
-    const full = bandColour(0, 1, 0).split(', ').map(Number);
-    for (let j = 0; j < 3; j++) expect(Math.abs(half[j] - (fire[j] + full[j]) / 2)).toBeLessThanOrEqual(1);
+  it('glitches in hyperspace: calm stretches of one neon colour, and short bursts torn sideways and split', () => {
+    const rand = flameRandom(11);
+    let last = 0;
+    let bursts = 0;
+    let split = 0;
+    let calmSteps = 0;
+    let burstSteps = 0;
+    for (let i = 0; i < 400; i++) {
+      const g = throwGlitch(28, rand, last, 10, 20);
+      for (const c of g.colour) expect(c).toBeLessThan(NEON.length);
+      for (const dx of g.shift) expect(Math.abs(dx)).toBeLessThanOrEqual(3);
+      const rowsTorn = g.shift.filter((dx) => dx !== 0).length;
+      expect(rowsTorn).toBeLessThanOrEqual(9);
+      if (rowsTorn) expect(g.shift.findIndex((dx) => dx !== 0)).toBeGreaterThanOrEqual(10);
+      if (rowsTorn) {
+        bursts++;
+        burstSteps += g.hold;
+        expect(g.hold).toBeLessThanOrEqual(3);
+      } else {
+        // a calm stretch keeps the colour it had, and no split
+        expect(g.base).toBe(last);
+        expect(g.split).toBe(false);
+        calmSteps += g.hold;
+        expect(g.hold).toBeGreaterThanOrEqual(4);
+      }
+      if (g.split) split++;
+      last = g.base;
+    }
+    expect(bursts / 400).toBeGreaterThan(0.35);
+    expect(bursts / 400).toBeLessThan(0.65);
+    expect(split / bursts).toBeGreaterThan(0.4);
+    // calm most of the time: the bursts are brief
+    expect(calmSteps).toBeGreaterThan(2 * burstSteps);
   });
 });
 
