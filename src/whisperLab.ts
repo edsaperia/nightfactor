@@ -5,7 +5,7 @@
  */
 import { masterLimiter } from './audio/audio';
 import { Music } from './audio/music';
-import { DEFAULT_VOICE, lineIds, PAIR_GAP_MAX, PAIR_GAP_MIN, parseVoiceSettings, RUN_LINES, VOICE_RANGES, Whisper, type VoiceSettings, type WhisperEntry } from './audio/whisper';
+import { DEFAULT_VOICE, GAP_MAX, GAP_MIN, lineIds, parseVoiceSettings, VOICE_RANGES, Whisper, type VoiceSettings, type WhisperEntry } from './audio/whisper';
 
 const STORE = 'battlebike.whisperLab';
 /** where the line files are: next to the page, or the live site's (a copy of the page opened elsewhere) */
@@ -194,16 +194,14 @@ async function playLine(i: number, then?: () => void): Promise<void> {
   }
 }
 
-/** A run as the game plays it: RUN_LINES lines from this one, 3 to 5 s apart. */
+/** As the game plays it: line after line from this one, a break of 3 to 10 s between, till another button is pressed. */
 function playRun(): void {
-  const first = lineIndex();
-  const next = (k: number): void => {
-    void playLine((first + k) % ids.length, () => {
-      if (k + 1 < RUN_LINES) pairTimer = window.setTimeout(() => next(k + 1), (PAIR_GAP_MIN + Math.random() * (PAIR_GAP_MAX - PAIR_GAP_MIN)) * 1000);
-      else afterPlay();
+  const next = (i: number): void => {
+    void playLine(i % ids.length, () => {
+      pairTimer = window.setTimeout(() => next(i + 1), (GAP_MIN + Math.random() * (GAP_MAX - GAP_MIN)) * 1000);
     });
   };
-  next(0);
+  next(lineIndex());
 }
 
 function afterPlay(): void {
