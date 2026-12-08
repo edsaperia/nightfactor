@@ -15,6 +15,9 @@
  * - **a springier lean**: a tiny counter-steer flick away as it sets off, a deeper lean into the
  *   move, a lean back past upright as it brakes into the new lane, and a small wobble as it settles
  *   (`look.laneLean`).
+ * - **the real shape** (Ed, 2026-12-08, question 529): the lean from the sideways acceleration rather
+ *   than the speed, an S through the change, and the nose turned along the path (`look.laneLeanModel`,
+ *   `MASS.real`).
  * - **the rider lags the bike**: the shoulders follow the bike's roll a beat late, the head a beat
  *   after them, and both catch up and run slightly past (`look.riderLag`).
  *
@@ -42,6 +45,18 @@ export const MASS = {
    * sets off after at least `rest` seconds still; it counts as moving above `moving` m/s)
    */
   lean: { perSpeed: 0.022, max: 0.6, omega: 15, zeta: 0.4, flick: 1.6, rest: 0.1, moving: 1.5, still: 0.5 },
+  /**
+   * The real shape (Ed, 2026-12-08, question 529: "Real shape, same timing"; `look.laneLeanModel`): the
+   * lean set by the drawn bike's sideways ACCELERATION, as a real motorbike's is (tan θ = a / g), not its
+   * speed. `rate` (1/s) is how quickly the acceleration is read from the speed (a filtered derivative),
+   * `perAccel` radians per m/s² (about 1/g: a gentle move leans as a real bike would), `max` the most it
+   * leans; `omega`, `zeta` its spring (stiffer than the speed lean's: the lean has to lead the move, not
+   * trail it). The nose turns along the path: `yawMax` the most it turns (radians), `yawRate` (1/s) how
+   * quickly it eases there. Physics magnitudes are impossible in a 0.18 s change (55 g, 89°): the shape
+   * is real, the magnitudes capped. A calm change (src/render/calmLane.ts) is gentle enough to lean
+   * nearer the real amount for its acceleration (`calmPerAccel`, about 0.8/g), on a softer spring.
+   */
+  real: { rate: 45, perAccel: 0.008, max: 0.6, omega: 32, zeta: 0.55, flick: 6, calmPerAccel: 0.08, calmOmega: 22, calmZeta: 0.9, yawMax: 0.24, yawRate: 18 },
   /** the rider: how stiff and damped the shoulders follow the bike's roll, and the head the shoulders */
   rider: { torsoOmega: 13, torsoZeta: 0.55, headOmega: 11, headZeta: 0.5 },
 };
@@ -110,6 +125,13 @@ export class LaneBody {
   private plain = 0;
   private lean: Spring = { x: 0, v: 0 };
   private still = 1;
+  /** the real shape: the speed as filtered to read the acceleration from, the lean eased and sprung towards it, and the nose's turn */
+  private vf = 0;
+  private rStill = 1;
+  private aPlain = 0;
+  private aLean: Spring = { x: 0, v: 0 };
+  /** the nose's turn along the drawn path (radians, as `rotation.y`) */
+  yaw = 0;
 
   /**
    * The bike, as placed by the peel, moved `dp` metres across this frame (closing ranks and other
@@ -141,20 +163,69 @@ export class LaneBody {
    * springier lean, flick and all. `flick` scales the counter-steer flick and `omega`, `zeta` set the
    * lean's spring (a calm lane change, src/render/calmLane.ts, passes a smaller flick and a softer,
    * critically damped spring; the defaults are today's).
+   *
+   * `model` (0..1, `look.laneLeanModel`) blends in the real shape: 0 is exactly the lean above, 1 the
+   * lean from the sideways acceleration (`MASS.real`): the counter-steer flick away, then deep into the
+   * move as it sets off, through upright at the middle of the move (its fastest), out the other way as
+   * it brakes into the new lane, and upright again once there: an S. `calm` (0..1) is how calm the
+   * change is: a calm drift leans nearer the real amount for its gentle acceleration.
    */
-  leanStep(dt: number, v: number, amount: number, flick = 1, omega = MASS.lean.omega, zeta = MASS.lean.zeta): number {
+  leanStep(dt: number, v: number, amount: number, flick = 1, omega = MASS.lean.omega, zeta = MASS.lean.zeta, model = 0, calm = 0): number {
     const L = MASS.lean;
     const target = Math.min(L.max, Math.max(-L.max, -v * L.perSpeed));
     this.plain += (target - this.plain) * Math.min(1, dt * 14);
+    let kick = 0;
     if (Math.abs(v) < L.still) this.still += dt;
     else if (Math.abs(v) > L.moving) {
       // Setting off after a moment still: a tiny counter-steer flick away from the move first.
-      if (this.still >= L.rest) this.lean.v += Math.sign(v) * L.flick * flick;
+      if (this.still >= L.rest) kick = Math.sign(v) * L.flick * flick;
       this.still = 0;
     }
+    this.lean.v += kick;
     springTo(this.lean, target, 0, omega, zeta, dt);
-    if (amount <= 0) return this.plain;
-    return this.plain + amount * (this.lean.x - this.plain);
+    const was = amount <= 0 ? this.plain : this.plain + amount * (this.lean.x - this.plain);
+    if (model <= 0 || dt <= 0) {
+      if (dt > 0) this.realStep(dt, v, flick, calm);
+      return was;
+    }
+    const now = this.realStep(dt, v, flick, calm, amount);
+    return was + Math.min(1, model) * (now - was);
+  }
+
+  /** The real shape's lean (see `leanStep`), kept up to date whether it is drawn or not, so the knob blends smoothly. */
+  private realStep(dt: number, v: number, flick: number, calm: number, amount = 1): number {
+    const R = MASS.real;
+    const c = Math.max(0, Math.min(1, calm));
+    // The acceleration, read from the speed through a short filter (exact for a steady acceleration).
+    const a = (v - this.vf) * R.rate;
+    this.vf += (v - this.vf) * Math.min(1, dt * R.rate);
+    // Leaning into the acceleration, as tan θ = a / g would, within the cap.
+    const per = R.perAccel + (R.calmPerAccel - R.perAccel) * c;
+    const target = -R.max * Math.tanh((a * per) / R.max);
+    this.aPlain += (target - this.aPlain) * Math.min(1, dt * 14);
+    // Its spring, softer in a calm change.
+    // The counter-steer: the very first frame it moves after a moment still, a flick away from the move.
+    if (Math.abs(v) < MASS.lean.still) this.rStill += dt;
+    else {
+      if (this.rStill >= MASS.lean.rest) this.aLean.v += Math.sign(v) * R.flick * flick;
+      this.rStill = 0;
+    }
+    springTo(this.aLean, target, 0, R.omega + (R.calmOmega - R.omega) * c, R.zeta + (R.calmZeta - R.zeta) * c, dt);
+    const x = amount <= 0 ? this.aPlain : this.aPlain + amount * (this.aLean.x - this.aPlain);
+    return Math.max(-R.max, Math.min(R.max, x));
+  }
+
+  /**
+   * The nose's turn into the drawn path (radians, as `rotation.y`; Ed, question 529): the heading of a
+   * bike moving across at `v` m/s while riding on at `forward` m/s, atan(v / forward), within ±`yawMax`
+   * and eased, `amount` (0..1) of it. Visible at 28 m/s; small at speed, where the same move is a
+   * shallower line.
+   */
+  yawStep(dt: number, v: number, forward: number, amount: number): number {
+    const R = MASS.real;
+    const heading = amount > 0 ? -amount * softLimit(Math.atan2(v, Math.max(1, forward)), R.yawMax) : 0;
+    this.yaw += (heading - this.yaw) * Math.min(1, dt * R.yawRate);
+    return this.yaw;
   }
 
   /** Back to rest, upright, where the peel has it. */
@@ -162,6 +233,9 @@ export class LaneBody {
     this.rel = this.bv = this.offset = this.plain = 0;
     this.lean.x = this.lean.v = 0;
     this.still = 1;
+    this.vf = this.aPlain = this.yaw = 0;
+    this.rStill = 1;
+    this.aLean.x = this.aLean.v = 0;
   }
 }
 

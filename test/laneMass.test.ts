@@ -262,6 +262,81 @@ describe('LaneBody: the springier lean with a counter-steer flick', () => {
   });
 });
 
+describe('LaneBody: the real shape (question 529: lean from the acceleration, nose along the path)', () => {
+  /** A smooth lane change of `T` seconds, moving right (+x): a cosine ease, sampled every frame. */
+  function change(T: number, seconds: number): number[] {
+    const out: number[] = [];
+    for (let f = 0; f * DT <= seconds; f++) {
+      const u = Math.min(1, (f * DT) / T);
+      out.push((LW * (1 - Math.cos(Math.PI * u))) / 2);
+    }
+    return out;
+  }
+  function leans(path: number[], model = 1, calm = 0) {
+    const b = new LaneBody();
+    return path.map((x, i) => b.leanStep(DT, i ? (x - path[i - 1]) / DT : 0, 1, calm ? 0.1 : 1, calm ? 6 : 15, calm ? 1 : 0.4, model, calm));
+  }
+
+  for (const [name, T, calm] of [['quick', 0.3, 0], ['calm', 1.0, 1]] as const) {
+    it(`${name}: leans into the move as it sets off, through upright mid-change, out the other way as it brakes`, () => {
+      const path = change(T, T + 1);
+      const lean = leans(path, 1, calm);
+      const n = Math.round(T / DT);
+      // Moving right, leaning in is a negative roll (rotation.z): the first part of the move leans in...
+      const first = lean.slice(0, Math.round(n / 2));
+      const second = lean.slice(Math.round(n / 2), n + Math.round(0.15 / DT));
+      const peakIn = Math.min(...first);
+      const peakOut = Math.max(...second);
+      expect(peakIn).toBeLessThan(-0.15);
+      // ...and the second leans out: the sign flips across the change (an S, not a lean held through it).
+      expect(peakOut).toBeGreaterThan(0.15);
+      // the deepest lean in comes in the first half, the deepest lean out in the second
+      expect(lean.indexOf(peakIn)).toBeLessThan(lean.indexOf(peakOut));
+      // near the middle (its fastest) it is far from either peak: close to upright
+      const mid = Math.round(n / 2 + 0.06 / DT);
+      expect(Math.abs(lean[mid])).toBeLessThan(0.5 * Math.max(-peakIn, peakOut));
+      // within the cap, and upright again once in the new lane
+      expect(Math.max(...lean.map(Math.abs))).toBeLessThanOrEqual(MASS.real.max + 1e-9);
+      expect(Math.abs(lean[lean.length - 1])).toBeLessThan(0.02);
+    });
+  }
+
+  it('the speed lean, by contrast, leans one way all through the move (model 0 is exactly as before)', () => {
+    const path = change(0.3, 1.3);
+    const before = leans(path, 0);
+    const n = Math.round(0.3 / DT);
+    expect(Math.max(...before.slice(0, n))).toBeLessThan(0.05);
+    // and model 0 is the same number for number as calling it without a model at all
+    const b = new LaneBody();
+    const plain = path.map((x, i) => b.leanStep(DT, i ? (x - path[i - 1]) / DT : 0, 1));
+    expect(before).toEqual(plain);
+  });
+
+  it('turns its nose along its path: into the move, within its cap, smaller at speed, straight again once there', () => {
+    const run = (forward: number, v: number) => {
+      const b = new LaneBody();
+      const out: number[] = [];
+      for (let i = 0; i < 30; i++) out.push(b.yawStep(DT, v, forward, 1));
+      for (let i = 0; i < 60; i++) out.push(b.yawStep(DT, 0, forward, 1));
+      return out;
+    };
+    // Moving right (+x): the nose turns right, a negative rotation.y.
+    const slow = run(28, 3);
+    expect(Math.min(...slow)).toBeLessThan(-0.08);
+    expect(Math.min(...slow)).toBeGreaterThan(-Math.atan2(3, 28) - 1e-6);
+    // a quick change's speed at 28 m/s would be 30 degrees: capped
+    const quick = run(28, 16.7);
+    expect(Math.min(...quick)).toBeGreaterThanOrEqual(-MASS.real.yawMax - 1e-9);
+    expect(Math.min(...quick)).toBeLessThan(-0.6 * MASS.real.yawMax);
+    // at 200 m/s the same move is a shallow line
+    expect(Math.abs(Math.min(...run(200, 16.7)))).toBeLessThan(0.1);
+    // straight again in the new lane, and nothing at all with the knob at 0
+    expect(Math.abs(quick[quick.length - 1])).toBeLessThan(0.01);
+    const off = new LaneBody();
+    expect(off.yawStep(DT, 16.7, 28, 0)).toBe(0);
+  });
+});
+
 describe('RiderBody: the rider lags the bike', () => {
   function follow(rolls: number[], amount = 1) {
     const r = new RiderBody();

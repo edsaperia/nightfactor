@@ -206,6 +206,7 @@ if (params.has('cityfade')) cityLook.fade = Number(params.get('cityfade')) || 0;
 // ?peel=0 rides the block peel from before the organic one (src/render/peel.ts), for comparison.
 if (params.has('peel')) look.peel = Number(params.get('peel')) || 0;
 if (params.has('calm')) look.laneCalm = Number(params.get('calm')) || 0;
+if (params.has('leanmodel')) look.laneLeanModel = Number(params.get('leanmodel')) || 0;
 if (params.has('zeta')) look.zetaRange = Number(params.get('zeta')) || 0;
 // ?rivers=0 (or any share) sets look.rivers, the river crossings. ?river=near puts one just ahead (its near quay 250 m
 // on), with the next fork moved beyond it.
@@ -1123,6 +1124,7 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'laneOvershoot', 0, 1, 0.05).name('lane overshoot');
   looks.add(look, 'laneLean', 0, 1, 0.05).name('lane lean spring');
   looks.add(look, 'riderLag', 0, 1, 0.05).name('rider lag');
+  looks.add(look, 'laneLeanModel', 0, 1, 0.05).name('lane lean real shape');
   looks.add(look, 'jumpHeight', 0, 1.5, 0.05).name('jump height (0 = old)');
   looks.add(look, 'jumpTricks', 0, 1, 1).name('jump tricks (lone rider)');
   looks.add(look, 'timesPerRider', 0, 1, 1).name('times signs: 1 every rider, 0 lanes only');
