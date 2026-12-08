@@ -43,13 +43,19 @@ const SCENES = [
     ],
   },
   {
-    name: 'fork', group: '3 · A fork splits the strip in two', query: 'hyperspace=near', noHold: true,
+    name: 'grow', group: '3 · A lane grows at the edge (no forks or merges in hyperspace)', query: 'hyperspace=near', steer: true,
     shots: [
-      ['the approach', (i) => i.inHyperspace && i.forkAhead !== null && i.forkAhead < 420],
-      ['a fork ahead', (i) => i.inHyperspace && i.forkAhead !== null && i.forkAhead < 220],
-      ['at the fork', (i) => i.inHyperspace && i.forkAhead !== null && i.forkAhead < 70],
-      ['just past the split', (i) => i.inHyperspace && i.sinceFork !== null && i.sinceFork > 40],
-      ['the other branch well apart', (i) => i.inHyperspace && i.sinceFork !== null && i.sinceFork > 260],
+      ['a lane growing ahead, the edge tapering out', (i) => i.inHyperspace && i.growAhead !== null && i.growAhead < 260 && i.growAhead > 120],
+      ['the new lane opening beside the formation', (i) => i.inHyperspace && i.growAhead !== null && i.growAhead < 60],
+      ['the strip one lane wider', (i) => i.inHyperspace && i.sinceGrow !== null && i.sinceGrow > 200],
+    ],
+  },
+  {
+    name: 'leave', group: '3 · A lane leaves at the edge, ending at a pole', query: 'hyperspace=near', steer: true,
+    shots: [
+      ['a lane ending ahead at its pole', (i) => i.inHyperspace && i.leaveAhead !== null && i.leaveAhead < 300 && i.leaveAhead > 160],
+      ['the pole closing the lane, the edge tapering in', (i) => i.inHyperspace && i.leaveAhead !== null && i.leaveAhead < 90],
+      ['past it: the strip one lane narrower', (i) => i.inHyperspace && i.sinceLeave !== null && i.sinceLeave > 120],
     ],
   },
   {
@@ -329,6 +335,17 @@ async function main() {
           if (!s.alive && w.crashAt === null) { w.crashAt = s.time; w.crashD = s.dist; }
           if (w.crashAt !== null && s.alive && s.leap === 0 && s.respawns > 0) w.landed = true;
           if (s.fork) w.forkD = s.fork.d;
+          // the next edge change ahead (a lane growing or leaving), and the last one passed
+          let growAhead = null, leaveAhead = null;
+          for (let k = 1; k < s.road.length; k++) {
+            const a = s.road[k - 1], b = s.road[k];
+            if (b.d <= s.dist) continue;
+            const dw = (b.right - b.left) - (a.right - a.left);
+            if (dw > 0 && growAhead === null) growAhead = b.d - s.dist;
+            if (dw < 0 && leaveAhead === null) leaveAhead = b.d - s.dist;
+          }
+          if (growAhead !== null && growAhead < 8) w.growD = s.dist;
+          if (leaveAhead !== null && leaveAhead < 8) w.leaveD = s.dist;
           const poles = s.obstacles.filter((o) => o.kind === 'pole');
           const ahead = poles.filter((o) => o.d > s.dist).map((o) => o.d - s.dist);
           const ramp = s.ramps.find((r) => r.d > s.dist);
@@ -341,6 +358,9 @@ async function main() {
             poleBeside: poles.some((o) => Math.abs(o.d - s.dist) < 6 && !lanes.some((l) => Math.abs(l - o.lane) < 0.6)),
             moving: Math.abs(s.lead - s.leadX) > 0.2,
             forkAhead: s.fork ? s.fork.d - s.dist : null,
+            growAhead, leaveAhead,
+            sinceGrow: w.growD !== undefined ? s.dist - w.growD : null,
+            sinceLeave: w.leaveD !== undefined ? s.dist - w.leaveD : null,
             sinceFork: !s.fork && w.forkD !== null ? s.dist - w.forkD : null,
             rampAhead: ramp ? ramp.d - s.dist : null,
             inAir: s.factors.some((b) => b.air > 0.2 && b.air < 0.9) && s.leap === 0,
