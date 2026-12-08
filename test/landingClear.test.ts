@@ -36,7 +36,7 @@ function landings(seed: number, t: Tuning, seconds: number, margin: number) {
 }
 
 const often = (score: number, extra: Partial<Tuning> = {}): Tuning => ({
-  ...tuning, startScore: score, rampMinGap: 300, rampMaxGap: 500, rampsNeedPrimes: false, ...extra,
+  ...tuning, startScore: score, rampMinGap: 300, rampMaxGap: 500, ...extra,
 });
 
 describe('a ramp\'s lane is clear for the whole flight', () => {

@@ -15,6 +15,8 @@
 import { describe, expect, it } from 'vitest';
 import { createState, roadView, step, type AuxRoad, type Intent, type Obstacle, type SimEvent, type SimState } from '../src/sim/sim';
 import { tuning } from '../src/sim/tuning';
+import { isPrime } from '../src/sim/primes';
+import { range } from '../src/sim/rng';
 import { decodeReplay, Replayer } from '../src/replay';
 import { otherBranchOf } from '../src/render/otherBranch';
 
@@ -46,6 +48,31 @@ function lcg(seed: number): () => number {
   };
 }
 
+/**
+ * Ed's run was recorded under "ramps need primes" (taken out on 2026-12-07, question 481): he jumped a 3 into a 4 at
+ * 1,536 m, and from then until he swiped no new ramp was placed. Replayed without it, ramps come where they did not
+ * and his run goes another way. This puts the old rule back for this replay alone, after each step, as it was: while a
+ * bike carries a composite number no ramp is placed (and, as the hold began, ramps beyond the old horizon were taken
+ * back); once every bike is prime again the next comes a usual gap on.
+ */
+function oldRampHold(s: SimState, t: typeof tuning): () => void {
+  let held = false;
+  return () => {
+    if (s.factors.some((b) => !isPrime(b.p))) {
+      if (!held && t.rampRunupClear > 0) {
+        const horizon = s.dist + t.spawnAhead + t.rampClear + 20;
+        s.ramps = s.ramps.filter((x) => x.passed || x.d <= horizon);
+      }
+      held = true;
+      s.nextRampD = Infinity;
+    } else if (held) {
+      held = false;
+      const last = s.ramps.length ? s.ramps[s.ramps.length - 1].d : -Infinity;
+      s.nextRampD = Math.max(s.dist, last) + range(s.rampRng, t.rampMinGap, t.rampMaxGap);
+    }
+  };
+}
+
 function botIntents(rand: () => number, s: SimState): Intent[] {
   const out: Intent[] = [];
   const r = rand();
@@ -61,7 +88,9 @@ describe('nothing that hits you is drawn on the branch you did not take', () => 
   it("Ed's run: the burnt car #162 is drawn on his road all the way in (the old rule hid it)", () => {
     const r = decodeReplay(ED);
     // Recorded before the log scale (2026-12-07): replayed with the primes picked by place among the primes, as then.
-    const p = new Replayer(r, { ...tuning, levelScale: 'index', startScore: r.startScore, laneCount: r.laneCount });
+    const t = { ...tuning, levelScale: 'index' as const, startScore: r.startScore, laneCount: r.laneCount };
+    const p = new Replayer(r, t);
+    const holdRamps = oldRampHold(p.state, t);
     let hit: Obstacle | null = null;
     let seenNow = 0;
     let seenOld = 0;
@@ -73,6 +102,7 @@ describe('nothing that hits you is drawn on the branch you did not take', () => 
         if (car.old) seenOld++;
       }
       const { events } = p.stepOnce();
+      holdRamps();
       for (const e of events) {
         if (e.type !== 'hit') continue;
         expect(before.get(e.obstacle.id)?.now, `#${e.obstacle.id} drawn on the other branch as it hit`).toBe(false);

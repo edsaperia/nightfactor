@@ -39,6 +39,8 @@ interface Result {
   smashes: number;
   wipeouts: number;
   jumps: number;
+  /** jump ramps the rules placed on the road during the run */
+  ramps: number;
   peak: number;
   reached: (number | null)[];
   /** minutes until the number first fell below a tenth of where it started (null: never) */
@@ -98,7 +100,7 @@ export function runBot(bot: BotName, seed: number, minutes: number, t: Tuning, s
   const rnd = lcg(seed * 7919 + bot.length);
   const react = bot === 'beginner' ? 0.55 : 0.3;
   const missChance = bot === 'beginner' ? 0.15 : 0;
-  const res: Result = { minutes, hits: 0, smashes: 0, wipeouts: 0, jumps: 0, peak: start, reached: MILESTONES.map(() => null), fell: null, plain: 0, gates: 0, rows: 0, cleared: 0 };
+  const res: Result = { minutes, hits: 0, smashes: 0, wipeouts: 0, jumps: 0, ramps: 0, peak: start, reached: MILESTONES.map(() => null), fell: null, plain: 0, gates: 0, rows: 0, cleared: 0 };
   const wallsSeen = new Set<number>();
   let blocked = false;
   let wallSeen = -1;
@@ -217,6 +219,7 @@ export function runBot(bot: BotName, seed: number, minutes: number, t: Tuning, s
       if (res.reached[k] === null && s.peak >= m) res.reached[k] = (i * STEP) / 60;
     });
   }
+  res.ramps = s.rampCount;
   return res;
 }
 

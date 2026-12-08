@@ -128,8 +128,7 @@ for (let i = 0; state.dist < skip && i < 100000; i++) {
   state.obstacles = state.obstacles.filter((o) => o.d - state.dist > 40);
   step(state, [], tuning);
 }
-// ?ramp=near stands a jump ramp in the lead bike's lane a little way ahead (whatever the bikes carry); ?ramp=often puts one
-// every few hundred metres, still none while a jumped bike carries a composite number (rampsNeedPrimes).
+// ?ramp=near stands a jump ramp in the lead bike's lane a little way ahead; ?ramp=often puts one every few hundred metres.
 if (params.get('ramp') === 'often') {
   tuning.rampMinGap = 300;
   tuning.rampMaxGap = 500;
@@ -823,7 +822,6 @@ async function openPanel(): Promise<void> {
   rules.add(tuning, 'rowJitter', 0, 12, 0.5);
   rules.add(tuning, 'riderChance', 0, 1, 0.05);
   rules.add(tuning, 'ramps').name('jump ramps');
-  rules.add(tuning, 'rampsNeedPrimes').name('ramps need primes');
   rules.add(tuning, 'smashWalls').name('smash walls');
   rules.add(tuning, 'sizeClasses').name('size classes');
   rules.add(tuning, 'twoLane').name('two-lane obstacles');

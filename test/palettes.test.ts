@@ -197,6 +197,12 @@ describe('the hazard colour of every palette', () => {
         }
       });
 
+      it('is never the jump ramps\' colour (Ed, 2026-12-07: a ramp must not look like an obstacle)', () => {
+        const ramp = palette.accent ?? palette.neon[1];
+        expect(deltaEHex(hazard, ramp)).toBeGreaterThanOrEqual(HAZARD_MIN_DELTA_E_CITY);
+        if (chroma(ramp) >= HUED) expect(hueGap(hazard, ramp)).toBeGreaterThanOrEqual(HAZARD_MIN_HUE_GAP);
+      });
+
       it(`is ${HAZARD_MIN_HUE_GAP}° round the hue circle from every hued prime colour`, () => {
         for (const p of PRIMES_TO_101) {
           const c = primeHex(palette, p);

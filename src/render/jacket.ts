@@ -10,8 +10,8 @@ import { TextureCache } from './textureCache';
 /** the most recently used jackets (a bot at huge numbers meets a new prime with nearly every rider) */
 const cache = new TextureCache(160);
 
-export function jacketBackTexture(text: string, color: THREE.Color, mark?: THREE.Color): THREE.Texture {
-  const key = `${text}|${color.getHexString()}|${mark?.getHexString() ?? ''}`;
+export function jacketBackTexture(text: string, color: THREE.Color): THREE.Texture {
+  const key = `${text}|${color.getHexString()}`;
   const hit = cache.get(key);
   if (hit) return hit;
 
@@ -24,29 +24,21 @@ export function jacketBackTexture(text: string, color: THREE.Color, mark?: THREE
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   cache.set(key, tex);
-  drawJacket(c, text, color, mark);
+  drawJacket(c, text, color);
   onNumberFontReady(() => {
-    drawJacket(c, text, color, mark);
+    drawJacket(c, text, color);
     tex.needsUpdate = true;
   });
   return tex;
 }
 
-function drawJacket(c: HTMLCanvasElement, text: string, color: THREE.Color, mark?: THREE.Color): void {
+function drawJacket(c: HTMLCanvasElement, text: string, color: THREE.Color): void {
   const W = c.width;
   const H = c.height;
   const g = c.getContext('2d')!;
   g.clearRect(0, 0, W, H);
-  if (mark) {
-    // A jumped bike's number sits in a ring of the ramp's colour, until a swipe makes it primes again.
-    g.lineWidth = 16;
-    g.strokeStyle = `#${mark.getHexString()}`;
-    g.beginPath();
-    g.ellipse(W / 2, H / 2, W / 2 - 12, H / 2 - 30, 0, 0, Math.PI * 2);
-    g.stroke();
-  }
   const font = numberFont;
-  const room = mark ? W - 70 : W - 26;
+  const room = W - 26;
   g.textAlign = 'center';
   g.textBaseline = 'alphabetic';
   g.lineJoin = 'round';
@@ -57,7 +49,7 @@ function drawJacket(c: HTMLCanvasElement, text: string, color: THREE.Color, mark
   const per = Math.ceil(text.length / rowsOf);
   for (let i = 0; i < text.length; i += per) lines.push(text.slice(i, i + per));
   if (lines.length > 1) {
-    const band = (mark ? H - 90 : H - 30) / lines.length;
+    const band = (H - 30) / lines.length;
     const px = Math.floor(band * 1.05);
     g.font = font(px);
     lines.forEach((line, i) => {
@@ -74,7 +66,7 @@ function drawJacket(c: HTMLCanvasElement, text: string, color: THREE.Color, mark
     g.setTransform(1, 0, 0, 1, 0, 0);
     return;
   }
-  let px = mark ? 210 : 290;
+  let px = 290;
   g.font = font(px);
   while (g.measureText(text).width > room && px > 60) {
     px -= 6;

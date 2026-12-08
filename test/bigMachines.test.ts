@@ -203,7 +203,9 @@ function titanRules(name: string, set: typeof rides, fewest: number): void {
  * all through the game; every rule holds as at 200 to 1,500.
  */
 const LOG_T3 = { ...tuning, threeLaneChance: 0.6, threeLaneOpen: 2 };
-const LOG_RUNS: [number, number][] = [[31, 10000], [32, 10000], [33, 1000000], [34, 1000000], [35, 100000000], [36, 100000000]];
+// Seeds 37 and 38 added when ramps-need-primes was taken out (2026-12-07): with the ramps placed differently, the six
+// seeds before had no titan near a fork left to check the fork rule on.
+const LOG_RUNS: [number, number][] = [[31, 10000], [32, 10000], [37, 10000], [33, 1000000], [34, 1000000], [38, 1000000], [35, 100000000], [36, 100000000]];
 const logRides = LOG_RUNS.map(([seed, score]) => ride(seed, score, 480, LOG_T3));
 
 titanRules('three-lane titans', rides, 30);
@@ -289,7 +291,7 @@ describe('fair ways through', () => {
   });
 
   it('keeps every machine\'s whole length out of a jump ramp\'s clear stretch', () => {
-    const t = { ...T3, rampMinGap: 150, rampMaxGap: 300, rampsNeedPrimes: false };
+    const t = { ...T3, rampMinGap: 150, rampMaxGap: 300 };
     let machines = 0;
     let nearRamps = 0;
     for (const seed of [11, 12, 13]) {
@@ -411,13 +413,23 @@ describe('switched off, and below 67', () => {
   });
 });
 
-const GOLDEN_OFF = ['244:2682584635:9975.216', '258:355535847:11152.564', '275:1470587122:12134.524'];
-const GOLDEN_OFF_RUNUP = ['249:3460276304:9975.216', '242:1078934228:11152.564', '260:1226505615:12134.524'];
-const GOLDEN_ON_RUNUP = ['267:3142573273:9975.216', '245:1676017765:11152.564', '261:2067668832:12134.524'];
-const GOLDEN_OFF_DRAW = ['245:3594041752:9975.216', '242:1078934228:11152.564', '260:1226505615:12134.524'];
-const GOLDEN_ON_DRAW = ['263:2579425358:9975.216', '245:1676017765:11152.564', '261:2067668832:12134.524'];
-const GOLDEN_ON = ['262:2817564436:9975.216', '261:1060415966:11152.564', '276:953190671:12134.524'];
+// Re-recorded when ramps-need-primes was taken out (Ed, 2026-12-07, question 481): ramps now come while a jumped bike
+// carries a composite number, so the runs that jump (seeds 3 and 5) place differently from there. Before it:
+//   GOLDEN_OFF ['244:2682584635:9975.216', '258:355535847:11152.564', '275:1470587122:12134.524']
+//   GOLDEN_OFF_RUNUP ['249:3460276304:9975.216', '242:1078934228:11152.564', '260:1226505615:12134.524']
+//   GOLDEN_OFF_DRAW ['245:3594041752:9975.216', '242:1078934228:11152.564', '260:1226505615:12134.524']
+//   GOLDEN_ON ['262:2817564436:9975.216', '261:1060415966:11152.564', '276:953190671:12134.524']
+//   GOLDEN_ON_RUNUP ['267:3142573273:9975.216', '245:1676017765:11152.564', '261:2067668832:12134.524']
+//   GOLDEN_ON_DRAW ['263:2579425358:9975.216', '245:1676017765:11152.564', '261:2067668832:12134.524']
+//   GOLDEN_ON_LOG ['250:3494981795:9975.216', '244:3606201738:11152.564', '260:1146621089:12134.524']
+//   GOLDEN_ON_TWO_LANE ['250:3494981795:9975.216', '244:229559532:11152.564', '260:1584907319:12134.524']
+const GOLDEN_OFF = ['244:2682584635:9975.216', '247:387878343:11152.564', '275:3728588883:12134.524'];
+const GOLDEN_OFF_RUNUP = ['249:3460276304:9975.216', '242:1078934228:11152.564', '278:311522721:12134.524'];
+const GOLDEN_ON_RUNUP = ['267:3142573273:9975.216', '245:1676017765:11152.564', '279:1050973792:12134.524'];
+const GOLDEN_OFF_DRAW = ['245:3594041752:9975.216', '242:1078934228:11152.564', '278:311522721:12134.524'];
+const GOLDEN_ON_DRAW = ['263:2579425358:9975.216', '245:1676017765:11152.564', '279:1050973792:12134.524'];
+const GOLDEN_ON = ['262:2817564436:9975.216', '248:724682333:11152.564', '276:1446836082:12134.524'];
 
 /** On the log scale (2026-12-07, the default): far fewer titans and war machines at 200 to 1,500 than by place among the primes. */
-const GOLDEN_ON_LOG = ['250:3494981795:9975.216', '244:3606201738:11152.564', '260:1146621089:12134.524'];
-const GOLDEN_ON_TWO_LANE = ['250:3494981795:9975.216', '244:229559532:11152.564', '260:1584907319:12134.524'];
+const GOLDEN_ON_LOG = ['250:3494981795:9975.216', '244:3606201738:11152.564', '280:196736241:12134.524'];
+const GOLDEN_ON_TWO_LANE = ['250:3494981795:9975.216', '244:229559532:11152.564', '280:122590835:12134.524'];
