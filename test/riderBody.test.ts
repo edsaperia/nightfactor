@@ -135,3 +135,84 @@ describe('the sculpted riders: one side the mirror image of the other', () => {
     expect(Math.abs(whole.pos.length - plain.pos.length) / plain.pos.length).toBeLessThan(0.05);
   });
 });
+
+describe('the sculpted riders: build and gear by rider', () => {
+  it('gives each rider a build of their own from their seed, the same every time', async () => {
+    const { buildFor } = await import('../src/render/riderBody');
+    expect(buildFor(12345)).toEqual(buildFor(12345));
+    const builds = Array.from({ length: 200 }, (_, i) => buildFor(i * 7919 + 3));
+    for (const b of builds) {
+      expect(b.breadth).toBeGreaterThanOrEqual(0.92);
+      expect(b.breadth).toBeLessThanOrEqual(1.1);
+      expect(b.muscle).toBeGreaterThanOrEqual(0.75);
+      expect(b.muscle).toBeLessThanOrEqual(1.25);
+    }
+    // they differ, and both kinds of leathers turn up
+    expect(new Set(builds.map((b) => b.breadth.toFixed(3))).size).toBeGreaterThan(100);
+    expect(builds.some((b) => b.kneeArmour) && builds.some((b) => !b.kneeArmour)).toBe(true);
+    expect(builds.some((b) => b.elbowArmour) && builds.some((b) => !b.elbowArmour)).toBe(true);
+  });
+});
+
+describe('the sculpted riders: anatomy', () => {
+  // a street bike's rider, as the generator lays one out (profile space; see bike.ts)
+  const v = (x: number, y: number, z = 0) => new THREE.Vector3(x, y, z);
+  const barAt = v(1.0, 1.0);
+  const hip = v(0.3, 0.85);
+  const shoulder = hip.clone().add(v(0.66, 1.45).sub(hip).multiplyScalar(1.2));
+  const lean = Math.atan2(shoulder.y - hip.y, shoulder.x - hip.x);
+  const reach = hip.distanceTo(shoulder);
+  const arms = [-1, 1].map((side) => {
+    const sh = v(shoulder.x - 0.04, shoulder.y - 0.06, side * 0.27);
+    const hand = v(barAt.x, barAt.y, side * 0.4);
+    return { side, sh, hand, elbow: v((sh.x + hand.x) / 2, (sh.y + hand.y) / 2 - 0.07, side * 0.47) };
+  });
+  const legs = [-1, 1].map((side) => {
+    const hp = v(hip.x + 0.04, hip.y - 0.06, side * 0.12);
+    const foot = v(0.5, 0.35, side * 0.33);
+    return { side, hp, foot, knee: v((hp.x + foot.x) / 2 + 0.14, Math.max(hp.y, foot.y) + 0.12, side * 0.31) };
+  });
+  const info = { hip, shoulder, reach, lean, barAt, headForward: 0.1, sections: [], arms, legs, enclosed: false };
+  const p2r = new THREE.Matrix4().makeTranslation(-barAt.x, -barAt.y, 0);
+  const T = new THREE.Matrix4().makeTranslation(hip.x - barAt.x, hip.y - barAt.y, 0).multiply(new THREE.Matrix4().makeRotationZ(lean));
+  const N = new THREE.Matrix4().makeTranslation(shoulder.x - barAt.x, shoulder.y - barAt.y, 0);
+  const rel = [new THREE.Matrix4(), T, N, new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Matrix4()];
+  const field = __test.bodyField(info as never, rel, p2r, 1);
+  /** the trunk's half-width at a height up the spine (torso space), through its middle */
+  const trunkHalf = (x: number) => {
+    let z = 0;
+    const p = new THREE.Vector3();
+    const inside = (zz: number) => {
+      p.set(x, 0.03, zz).applyMatrix4(T);
+      return field.at(p.x, p.y, p.z) < 0;
+    };
+    while (z < 0.5 && inside(z + 0.002)) z += 0.002;
+    return z;
+  };
+  /** a limb's radius at a point along it, across its axis in z */
+  const across = (c: THREE.Vector3) => {
+    const p = c.clone().applyMatrix4(p2r);
+    let a = 0, b = 0;
+    while (a < 0.2 && field.at(p.x, p.y, p.z + a + 0.001) < 0) a += 0.001;
+    while (b < 0.2 && field.at(p.x, p.y, p.z - b - 0.001) < 0) b += 0.001;
+    return (a + b) / 2;
+  };
+
+  it('narrows to a waist between the hips and the chest', () => {
+    const waist = trunkHalf(reach * 0.13);
+    const chest = trunkHalf(reach * 0.66);
+    expect(chest).toBeGreaterThan(waist * 1.25);
+    expect(trunkHalf(-0.02)).toBeGreaterThan(waist);
+  });
+
+  it('tapers the thigh to the knee and the shin to a slim ankle, the calf fuller than both', () => {
+    const { hp, knee, foot } = legs[1];
+    const ankle = foot.clone().addScaledVector(knee.clone().sub(foot).normalize(), 0.085);
+    const thighTop = across(hp.clone().lerp(knee, 0.3));
+    const aboveKnee = across(hp.clone().lerp(knee, 0.88));
+    expect(thighTop).toBeGreaterThan(aboveKnee * 1.2);
+    const calf = across(knee.clone().lerp(ankle, 0.3));
+    const low = across(knee.clone().lerp(ankle, 0.85));
+    expect(calf).toBeGreaterThan(low * 1.2);
+  });
+});
