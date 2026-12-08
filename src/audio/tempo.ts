@@ -317,6 +317,11 @@ export class BarClock {
     return this.time;
   }
 
+  /** Move the next bar on by `dt` seconds (a bar held late after a stall: src/audio/scheduler.ts). */
+  shift(dt: number): void {
+    this.time += dt;
+  }
+
   next(targetBpm: number, maxStep: number, jump = false): BarPlan & { index: number } {
     const plan = planBar(this.time, this.bpm, targetBpm, maxStep, jump);
     this.time = plan.end;

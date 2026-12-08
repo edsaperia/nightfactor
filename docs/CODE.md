@@ -91,6 +91,10 @@ src/audio/     Sound, driven by the same events.
                  a bar of riser; ?music=synth keeps to the synthwave alone, ?music=fixed is the old fixed-108 soundtrack,
                  &musicset= takes the music lab's copied settings
   tempo.ts       the tempo curves, speed and number, the gear switch with hysteresis, the bar clock (pure, tested)
+  scheduler.ts   how far ahead the music is laid (0.35 s, growing to 2 s after a stall and easing back) and what a
+                 late bar does (held and played whole); counts bars held late, re-syncs, gaps (pure, tested; from Witch)
+  watchdog.ts    once a second: resumes a suspended context, rebuilds music silent while it should be heard or with
+                 anything not a number in it, and the sound effects likewise (from Witch, question 532)
   dnb.ts         the drum & bass gear: liquid, neurofunk, jump-up and breakbeat, in the soundtrack's key and chords
   hyper.ts       hyperspace's music, four directions to choose from (autonomic, atmospheric, dub techno, drumless), a
                  layer over the gears with a two-bar way in and out at the same tempo; in the music lab only, not yet

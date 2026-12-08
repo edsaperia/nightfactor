@@ -16,6 +16,7 @@
 
 import { DnbGear } from './dnb';
 import { HyperGear } from './hyper';
+import { Lookahead } from './scheduler';
 import { A, Am, B, type Chord, hz, type Section, SCALE } from './harmony';
 import {
   BarClock,
@@ -340,12 +341,34 @@ export class Music {
     });
   }
 
+  /**
+   * How far ahead it lays the music when playing live, and what it does after a stall (src/audio/scheduler.ts);
+   * `lookahead.stats` counts bars held late, re-syncs and gaps.
+   */
+  readonly lookahead = new Lookahead();
+
   /** Begin playing, in real time. */
   start(): void {
     if (this.timer !== null) return;
     this.begin(this.ctx.currentTime + 0.08);
-    this.timer = setInterval(() => this.scheduleUntil(this.ctx.currentTime + 0.35), 60);
-    this.scheduleUntil(this.ctx.currentTime + 0.35);
+    this.timer = setInterval(() => this.pump(), 60);
+    this.pump();
+  }
+
+  /** One tick of the live scheduler: lay every bar due within the look-ahead, holding a late one rather than squashing it. */
+  pump(): void {
+    const ctx = this.ctx as BaseAudioContext & { state?: string };
+    // (a suspended clock stands still: nothing is due, and the time paused is no stall)
+    if (ctx.state !== undefined && ctx.state !== 'running') return this.lookahead.rest();
+    const ahead = this.lookahead.tick(performance.now() / 1000);
+    const now = ctx.currentTime;
+    if (!this.clock) this.begin(now + 0.08);
+    const { shift, resync } = this.lookahead.lateness(this.clock!.nextStart, now);
+    if (shift > 0) {
+      this.clock!.shift(shift);
+      if (resync) this.jumpNext = true;
+    }
+    this.scheduleUntil(now + ahead);
   }
 
   stop(): void {
