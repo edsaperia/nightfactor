@@ -34,6 +34,20 @@ const RING_SHOW_FADE = 140;
 const RING_FADE_IN = 0.35;
 /** most rings drawn at once (two rows in view at the longest) */
 const MAX_RINGS = 40;
+/** the brightest a ring is drawn in any channel (but for the flare as the bikes pass through): under a pole's glow */
+export const RING_CAP = 0.85;
+/**
+ * Sparser far ahead (Ed, 2026-12-08): beyond about 300 m only every other ring is drawn, the ones in between fading in
+ * as they come from RING_SPARSE_FAR to RING_SPARSE_NEAR metres ahead (never popping in).
+ */
+export const RING_SPARSE_FAR = 420;
+export const RING_SPARSE_NEAR = 260;
+/** how much of a ring is drawn `ahead` metres in front, the `k`th from the row's end (every other one thinned far off) */
+export function ringSparse(k: number, ahead: number): number {
+  if (k % 2 === 0) return 1;
+  const t = Math.max(0, Math.min(1, (RING_SPARSE_FAR - ahead) / (RING_SPARSE_FAR - RING_SPARSE_NEAR)));
+  return t * t * (3 - 2 * t);
+}
 
 /**
  * Where a ring row's rings stand: metres before its end (the ramp's `d`), from 0 (the last ring, where the +1 is
@@ -68,10 +82,11 @@ void main() {
   vLast = aRing.w;
   vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(0.0, uR * uRise, 0.0, 1.0);
   float depth = max(1.0, -mvPosition.z);
-  // a far ring keeps a line about four pixels wide, and grows so it still reads as a ring (at least 44 pixels across)
+  // a far ring keeps a thin line, about two pixels wide (Ed, 2026-12-08: thinner; it was four), and grows so it still
+  // reads as a ring (at least 44 pixels across)
   float px = depth * uPixel;
   float grow = max(1.0, px * 22.0 / uR);
-  vLine = max(0.1, px * 2.0) / (uR * grow);
+  vLine = max(0.06, px * 1.1) / (uR * grow);
   vFar = smoothstep(80.0, 400.0, depth);
   vQ = position.xy * 2.0 * 1.25;
   vec4 local = vec4(position.x * 2.0 * 1.25 * uR * grow, uR * uRise + position.y * 2.0 * 1.25 * uR * grow, 0.0, 1.0);
@@ -96,13 +111,16 @@ void main() {
   float d = abs(r - 1.0);
   float w = vLine * (1.0 + 0.6 * vLast);
   float line = exp(-d * d / (w * w));
-  float halo = exp(-d * d / (0.04 + 9.0 * w * w)) * 0.35;
+  float halo = exp(-d * d / (0.02 + 4.0 * w * w)) * 0.25;
   // nothing under the ribbon (the ring's foot is just clear of it, but the bow can lift the ribbon a little)
   float under = smoothstep(-uRise + 0.02, -uRise + 0.12, vQ.y);
   float wave = ripple(vS, uChase);
   float level = 0.55 + 0.45 * smoothstep(${RUNUP_MAX_LENGTH.toFixed(1)}, 0.0, vS);
-  // (far off, brighter: a beacon of the row's light down the road, as the poles' are)
-  float lit = (level + 1.3 * wave + 2.2 * vFlare + 0.5 * vLast) * (1.0 + 0.5 * vFar);
+  // Dimmer far off, brighter near (Ed, 2026-12-08: "when there's a row of rings in the distance on the ribbon, they are
+  // so bright you can't see what's ahead"): far off a ring is a faint outline and the ripple carries the row's signal;
+  // it comes up to full as the bikes near it. (It used to be half as bright again far off, as a beacon.)
+  float near = 1.0 - vFar;
+  float lit = (level * mix(0.25, 1.0, near) + 1.3 * wave * mix(0.55, 1.0, near) + 2.2 * vFlare + 0.5 * vLast * near);
   vec3 col = uColor * (line * 1.8 + halo) * lit;
   col = mix(col, vec3(1.0) * lit * line, clamp(0.35 * wave + 0.6 * vFlare, 0.0, 0.8));
   // a faint disc of light inside the last ring: the +1's gate
@@ -110,7 +128,14 @@ void main() {
   col += uColor * disc;
   // nothing in the camera's face: gone within 3 m, whole from 9 m (added to what is behind: the colour carries the shape)
   float k = under * smoothstep(3.0, 9.0, vDepth) * vFade;
-  gl_FragColor = vec4(col * k, 1.0);
+  col *= k;
+  // Always below the poles: never brighter than RING_CAP in any channel (a pole's glowing beam is well over 1.5, past the
+  // bloom's threshold), so a hazard is never lost behind a ring row; only the flare as the bikes go through a ring, by
+  // the bikes, goes above it.
+  float cap = mix(${RING_CAP.toFixed(2)}, 3.0, clamp(vFlare, 0.0, 1.0));
+  float peak = max(col.r, max(col.g, col.b));
+  if (peak > cap) col *= cap / peak;
+  gl_FragColor = vec4(col, 1.0);
   if (any(isnan(gl_FragColor)) || any(isinf(gl_FragColor))) gl_FragColor = vec4(0.0);
   gl_FragColor.rgb = clamp(gl_FragColor.rgb, 0.0, 8.0);
 }
@@ -137,7 +162,13 @@ export class RingRows {
       transparent: true,
       depthWrite: false,
       side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
+      // No stacking (Ed, 2026-12-08): where rings overlap (a far row seen nearly end-on puts dozens on the same pixels)
+      // the brightest is kept, not the sum, so a distant row reads as a thin tunnel outline rather than a solid flare.
+      // (It was additive.) Against the ribbon and the void the ring's light shows wherever it is the brighter.
+      blending: THREE.CustomBlending,
+      blendEquation: THREE.MaxEquation,
+      blendSrc: THREE.OneFactor,
+      blendDst: THREE.OneFactor,
       uniforms: {
         uColor: { value: new THREE.Color() },
         uChase: rampRipple,
@@ -182,13 +213,17 @@ export class RingRows {
       let through = false;
       for (const lane of bikeLanes) if (Math.abs(lane - r.lane) < 0.5) through = true;
       const x = laneToX(r.lane);
-      for (const s of ringOffsets(r, speed)) {
+      const offsets = ringOffsets(r, speed);
+      for (let k = 0; k < offsets.length; k++) {
+        const s = offsets[k];
         if (n >= MAX_RINGS) break;
         const d = r.d - s;
         const ahead = d - dist;
         if (ahead > RING_SHOW || ahead < -30) continue;
+        const sparse = ringSparse(k, ahead);
+        if (sparse <= 0) continue;
         const far = Math.max(0, Math.min(1, (RING_SHOW - ahead) / RING_SHOW_FADE));
-        const fade = far * far * (3 - 2 * far) * timeFade * timeFade * (3 - 2 * timeFade);
+        const fade = far * far * (3 - 2 * far) * timeFade * timeFade * (3 - 2 * timeFade) * sparse;
         this.m4.makeTranslation(x, lift(d), -ahead);
         this.mesh.setMatrixAt(n, this.m4);
         info[n * 4] = s;

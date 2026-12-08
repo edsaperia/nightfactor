@@ -207,6 +207,7 @@ function args() {
     const k = a[i];
     const v = () => a[++i];
     if (k === '--dist') o.dist = v();
+    if (k === '--quality') o.quality = v();
     else if (k === '--out') o.out = v();
     else if (k === '--only') o.only = v().split(',');
     else if (k === '--size') o.size = v();
@@ -282,7 +283,7 @@ async function main() {
       page.on('console', (m) => { if (m.type() === 'error') console.error(`${scene.name}: ${m.text()}`); });
       await page.addInitScript(harness);
       // (One bike on 1,000,000,007 for the ramp: nothing to leave off the road at a fork, and a jump keeps it in hyperspace.)
-      await page.goto(`http://127.0.0.1:${port}/index.html?seed=3&quality=3&score=${scene.score || 1000000005}&${scene.query}`);
+      await page.goto(`http://127.0.0.1:${port}/index.html?seed=3&quality=${o.quality ?? 3}&score=${scene.score || 1000000005}&${scene.query}`);
       await page.waitForFunction(() => !!window.__bench);
       for (let i = 0; i < 3000; i++) {
         const done = await page.evaluate(() => {
