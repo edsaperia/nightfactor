@@ -199,7 +199,7 @@ void main() {
     float dz = vAhead - uGram[i];
     col += uLine * exp(-dz * dz * 12.0) * (1.0 - smoothstep(0.5, 0.8, dc)) * farK;
   }
-  col = mix(col, col + uHazard * 1.1, clamp(ring, 0.0, 1.0));
+  col = mix(col, col + uHazard * 1.1, clamp(ring * 0.4, 0.0, 1.0));
   col *= 1.0 - 0.6 * smoothstep(200.0, 700.0, vAhead);
   float edgeA = max(inside, max(exp(-abs(dm) * 0.9), exp(-abs(dr) * 0.9)));
   gl_FragColor = vec4(col, edgeA * vAlpha * (1.0 - smoothstep(350.0, ${AHEAD_MAX - 20}.0, vAhead)));
@@ -212,13 +212,16 @@ const POLE_VERT = /* glsl */ `
 uniform vec2 uSize;
 uniform float uPixel;
 attribute float aFade;
+attribute vec3 aFoot;
 varying vec2 vUv;
 varying float vDepth;
 varying float vWide;
 varying float vFade;
+varying vec3 vFoot;
 void main() {
   vUv = position.xy * 2.0;
   vFade = aFade;
+  vFoot = aFoot;
   vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(0.0, uSize.y * 0.5 - 0.3, 0.0, 1.0);
   // Never thinner on screen than about 26 pixels across (its glowing spine a few), so a far pole still reads on a
   // phone: far off the quad widens and the drawing inside keeps its spine a few pixels wide (vWide > 1).
@@ -242,18 +245,26 @@ varying vec2 vUv;
 varying float vDepth;
 varying float vWide;
 varying float vFade;
+varying vec3 vFoot;
 void main() {
   // a funnel of light, |1/(s − a)| climbing to the pole: its outline, a spine, rings drawn in to the foot, a dark core
   vec2 q = vUv;
   // far off the quad is widened (vWide): the funnel is drawn at its own width in the middle, the glow fills the rest
   vec2 qf = vec2(q.x * vWide, q.y);
   float y = q.y * 0.5 + 0.5; // 0 at the ribbon, 1 at the top
+  // The base is the ribbon's own colour (Ed, 2026-12-08: "poles should be much more ribbon coloured at the base, up to
+  // about the height of a bike, then fade to hazard"): its heat colour where the pole stands (vFoot, worked out from the
+  // same ζ and palette as the ribbon) up to about a metre, blending to the hazard colour by about 1.8 m.
+  float ym = y * uSizeY - 0.3;
+  float haz = smoothstep(0.9, 1.8, ym);
+  vec3 ringC = mix(vFoot * 1.6, uRing, haz);
+  vec3 hotC = mix(vFoot * 2.2 + 0.08, uHot, haz);
   float rad = 0.07 / (y + 0.07) * 0.95;
   float x = abs(qf.x);
   float edge = exp(-sq((x - rad) / 0.03));
   float spine = exp(-x * x / 0.0008) * (1.0 - y) * 1.4;
   float rings = (1.0 - smoothstep(0.02, 0.05, abs(fract(log(rad + 0.02) * 3.0 - uTime * 0.8) - 0.5) - 0.42)) * step(x, rad);
-  vec3 col = uRing * (edge * 2.0 + rings * 0.45) + uHot * spine;
+  vec3 col = ringC * (edge * 2.0 + rings * 0.45) + hotC * spine;
   float a = clamp(edge + spine + rings * 0.35, 0.0, 1.0) * smoothstep(1.0, 0.6, y);
   // The glow (Ed, 2026-12-07: "poles need to be more visible; glow probably will do the trick"): a bright beam up the
   // middle, past the bloom's threshold so it blooms, and a soft halo round it, in the hazard colour, the whole height;
@@ -266,13 +277,14 @@ void main() {
   float haloW = 0.3 / vWide + 0.38 * far;
   float beam = exp(-bx * bx / (beamW * beamW)) * smoothstep(1.0, 0.75, y);
   float halo = exp(-bx * bx / (haloW * haloW)) * smoothstep(1.0, 0.5, y) * (0.55 + 0.45 * smoothstep(0.0, 0.3, y));
-  col += uGlow * (uHot * beam * 2.6 + uRing * halo * 0.9);
+  col += uGlow * (hotC * beam * 2.6 + ringC * halo * 0.9);
   a = max(a, clamp(uGlow * (beam + halo * 0.6), 0.0, 1.0));
   // The foot melts into the ribbon (Ed, 2026-12-08: "the bottom of poles should merge more smoothly into the ribbon,
   // colour-wise; they look very stuck on"): the funnel fades out over its lowest two metres or so, down to nothing at the
   // ribbon (the quad's foot is 0.3 m under it), so no edge shows where they meet; the ribbon pools the hazard colour
   // softly round it instead (RIBBON_FRAG). It was a hard, flared outline with a dark disc at the foot.
-  float foot = smoothstep(0.3 / uSizeY, 0.3 / uSizeY + 0.09, y);
+  // (Now over its lowest 0.4 m only, so the ribbon-coloured base shows; it was about two metres.)
+  float foot = smoothstep(0.3 / uSizeY, 0.7 / uSizeY, y);
   a *= foot * foot;
   col *= foot;
   // nothing in the camera's face: gone within 4 m, whole from 12 m; and fading in once placed
@@ -511,6 +523,10 @@ export class Hyperspace {
   private vortexGlow = 0.75;
   private readonly pinRoll = new THREE.Quaternion();
   private readonly poleFade: THREE.InstancedBufferAttribute;
+  /** each pole's foot colour: the ribbon's heat colour where it stands */
+  private readonly poleFoot: THREE.InstancedBufferAttribute;
+  private readonly footCol = new THREE.Color();
+  private readonly footMix = new THREE.Color();
   /** when each pole on the road (by its id) was first drawn, for its fade-in */
   private poleSeen = new Map<number, number>();
   /** where each pole was last drawn, and poles taken away while ahead, fading out where they stood */
@@ -574,6 +590,8 @@ export class Hyperspace {
     const pgeo = new THREE.PlaneGeometry(1, 1);
     this.poleFade = new THREE.InstancedBufferAttribute(new Float32Array(96), 1);
     pgeo.setAttribute('aFade', this.poleFade);
+    this.poleFoot = new THREE.InstancedBufferAttribute(new Float32Array(96 * 3), 3);
+    pgeo.setAttribute('aFoot', this.poleFoot);
     this.poles = new THREE.InstancedMesh(pgeo, this.poleMat, 96);
     this.poles.count = 0;
     this.poles.frustumCulled = false;
@@ -784,6 +802,8 @@ export class Hyperspace {
       this.m4.makeTranslation(o.x, o.y, -(o.d - dist));
       this.poles.setMatrixAt(n, this.m4);
       this.poleFade.setX(n, fade * fade * (3 - 2 * fade));
+      this.heatAt(p, o.x, o.d, this.footCol);
+      this.poleFoot.setXYZ(n, this.footCol.r, this.footCol.g, this.footCol.b);
       if (n < MAX_SING) su[n].set(o.x, o.d - dist, POLE_R, fade);
       if (o.id !== undefined) this.poleLast.set(o.id, { x: o.x, y: o.y, d: o.d, fade });
       n++;
@@ -802,11 +822,14 @@ export class Hyperspace {
       this.m4.makeTranslation(g.x, g.y, -(g.d - dist));
       this.poles.setMatrixAt(n, this.m4);
       this.poleFade.setX(n, left * left * (3 - 2 * left));
+      this.heatAt(p, g.x, g.d, this.footCol);
+      this.poleFoot.setXYZ(n, this.footCol.r, this.footCol.g, this.footCol.b);
       if (n < MAX_SING) su[n].set(g.x, g.d - dist, POLE_R, left);
       n++;
     }
     this.poleSeen = seenNow;
     this.poleFade.needsUpdate = n > 0;
+    this.poleFoot.needsUpdate = n > 0;
     this.poles.count = n;
     this.poles.instanceMatrix.needsUpdate = n > 0;
     u.uSingN.value = Math.min(n, MAX_SING);
@@ -860,6 +883,29 @@ export class Hyperspace {
       changed = true;
     }
     if (changed) this.tex.needsUpdate = true;
+  }
+
+  /**
+   * The ribbon's heat colour at (x, d), as RIBBON_FRAG works it out from the ζ ring and the palette (without the poles'
+   * own wind and lift, the lane lines or the distance dimming): the colour a pole's base takes there.
+   */
+  private heatAt(p: HyperspaceScene, x: number, d: number, out: THREE.Color): THREE.Color {
+    const u = this.mat.uniforms;
+    const seg = segmentAt(p.road, d);
+    const l = p.laneToX(seg.left - 0.5);
+    const sigma = Math.min(1, Math.max(0, (x - l) / Math.max(1e-3, p.laneToX(seg.right + 0.5) - l)));
+    const k = Math.floor((this.tAt(d) - T0) / DT);
+    const base = (((k - this.rowBase) % ROWS) + ROWS) % ROWS * COLS * 4 + Math.round(sigma * (COLS - 1)) * 4;
+    const wr = this.texData[base] / 127.5 - 1, wi = this.texData[base + 1] / 127.5 - 1;
+    const lw = Math.min(Math.hypot(wr, wi), 0.995);
+    const logm = Math.log(Math.max(lw / (1 - lw), 1e-4));
+    const h = Math.min(1, Math.max(0, (-logm + 2.2) / 5));
+    const ss = (a: number, b: number, v: number) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+    out.copy(u.uNight.value).multiplyScalar(0.6);
+    out.lerp(this.footMix.copy(u.uC0.value).multiplyScalar(0.7), ss(0, 0.35, h));
+    out.lerp(this.footMix.copy(u.uC2.value).multiplyScalar(0.85), ss(0.35, 0.72, h));
+    out.lerp(this.footMix.copy(u.uHot.value).multiplyScalar(0.9), ss(0.78, 1, h));
+    return out;
   }
 
   private writeRow(k: number): void {

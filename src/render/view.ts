@@ -121,12 +121,12 @@ export const look = {
    * the first build's (Ed, 2026-12-07: "the twisting or barrel rolling speed is too high ... turn them down a bit"):
    * 0.5 turns it half as fast (at most 0.0028 rad a metre, 0.42 rad/s at 147 m/s; it was 0.0057, 0.83 rad/s).
    * `stripRoll`: seconds of riding a barrel roll takes (4.4; it was 2.2, so its fastest is about 2.1 rad/s, was 4.3).
-   * `poleHeight`: metres a pole stands (22; it was 11). `poleGlow`: how bright a pole glows (1; 0 is the first build's,
+   * `poleHeight`: metres a pole stands (35, Ed 2026-12-08: "poles should be taller"; it was 22, and 11 before that). `poleGlow`: how bright a pole glows (1; 0 is the first build's,
    * with no glow).
    */
   stripTwist: 0.5,
   stripRoll: 4.4,
-  poleHeight: 22,
+  poleHeight: 35,
   poleGlow: 1,
   /**
    * River crossings (src/render/rivers.ts, river.ts): now and then the towers end and the road crosses a
