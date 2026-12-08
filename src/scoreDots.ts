@@ -2,7 +2,7 @@
  * The High Score as a dot matrix (Ed, 2026-12-08, question 512: "change it to a dot matrix and have a dot
  * matrix style ... flames over the high score when it's equal to the speed. Same font rendered in dots").
  * The Zen Dots digits are sampled onto a grid of round dots, lit in the palette's accent, with nothing
- * behind them (Ed: "Remove the dim background dots"). Under them the label, "HI SCORE", in a 5-dot-high
+ * behind them (Ed: "Remove the dim background dots"). Above them the label, "HI SCORE", in a 5-dot-high
  * font of our own (Ed: "high score becomes HI SCORE in a 5 line dot font"), on its own small canvas.
  *
  * At your peak (the number you are on equals it) the digits burn (Ed: "It integrates with the numbers, as if
@@ -202,7 +202,7 @@ export class ScoreDots {
 
   /**
    * @param canvas drawn into, placed over `box` (the score's text, which keeps the layout and is hidden)
-   * @param label the label's canvas, under the number
+   * @param label the label's canvas, above the number (the flames draw over it)
    */
   constructor(
     private canvas: HTMLCanvasElement,
