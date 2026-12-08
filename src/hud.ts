@@ -247,9 +247,10 @@ export class Hud {
   private snapTimer = 0;
 
   /**
-   * The tutorial's card (Ed, 2026-12-08): a new card slides in from the left and the old one leaves to the
-   * right (going back, the other way round), eased; a change on the same card (the steer-back line, the tick)
-   * is made in place. < is dimmed on the first card, > until the card's task is done (then gold) or on the last.
+   * The tutorial's card (Ed, 2026-12-08): moving on, the old card leaves to the left and the new one comes in
+   * from the right (going back, the other way round), eased; a change on the same card (the steer-back line,
+   * the task done) is made in place. < is dimmed on the first card, > until the card's task is done (then gold
+   * and pulsing; on the last card it closes the tutorial).
    */
   card(view: CardView): void {
     const step = this.cardIndex < 0 ? 1 : Math.sign(view.index - this.cardIndex);
@@ -263,7 +264,8 @@ export class Hud {
     this.lessonCard.classList.toggle('done', view.done);
     this.prevButton.disabled = !view.back;
     this.nextButton.disabled = !view.forward;
-    this.nextButton.classList.toggle('ready', view.forward && view.index === view.reached);
+    // Gold and pulsing once the task is done; on the last card (no task) > is live but plain.
+    this.nextButton.classList.toggle('ready', view.forward && view.done && view.index === view.reached);
     if (this.cardDots.children.length !== view.count) this.cardDots.innerHTML = '<i></i>'.repeat(view.count);
     [...this.cardDots.children].forEach((d, i) => {
       d.classList.toggle('reached', i <= view.reached);
@@ -294,7 +296,7 @@ export class Hud {
     return window.innerWidth / 2 + this.lessonSlide.offsetWidth / 2 + 24;
   }
 
-  /** A copy of the card on screen, with its < and >, leaves to the right (step 1) or the left (step -1), from wherever a swipe left it. */
+  /** A copy of the card on screen, with its < and >, leaves to the left (step 1, on) or the right (step -1, back), from wherever a swipe left it (Ed, 2026-12-08). */
   private slideOut(step: number): void {
     const out = this.lessonSlide.cloneNode(true) as HTMLElement;
     out.classList.add('out');
@@ -314,7 +316,7 @@ export class Hud {
       .finished.then(() => out.remove(), () => out.remove());
   }
 
-  /** The card, with its < and >, comes in from the left (step 1) or the right (step -1) and eases to a stop. */
+  /** The card, with its < and >, comes in from the right (step 1, on) or the left (step -1, back) and eases to a stop. */
   private slideIn(step: number): void {
     clearTimeout(this.snapTimer);
     this.dragOff = 0;
@@ -348,8 +350,8 @@ export class Hud {
 
   /**
    * Swipes on the card (they never reach the game underneath, so they neither steer nor change the number):
-   * the card follows the finger across; let go past a third of its width, or flicked, it moves on (right)
-   * or back (left) if that way is open, and otherwise eases back. A way that is closed drags stiffly.
+   * the card follows the finger across; let go past a third of its width, or flicked, it moves on (left)
+   * or back (right) if that way is open, and otherwise eases back. A way that is closed drags stiffly.
    * Taps on < and > do the same; on a keyboard, comma and full stop (the < and > keys).
    */
   private attachCardSwipe(): void {
@@ -386,7 +388,8 @@ export class Hud {
           /* the drag still works while the pointer stays over the card */
         }
       }
-      const open = dx > 0 ? this.cardView?.forward : this.cardView?.back;
+      // Swiped left: on to the next card; right: back (Ed, 2026-12-08).
+      const open = dx < 0 ? this.cardView?.forward : this.cardView?.back;
       this.dragOff = open ? dx : dx * 0.25;
       card.style.transform = `translateX(${this.dragOff}px)`;
     });
@@ -395,7 +398,7 @@ export class Hud {
       id = null;
       if (!this.dragging) return;
       this.dragging = false;
-      const dir = dx > 0 ? 1 : -1;
+      const dir = dx < 0 ? 1 : -1;
       const open = dir > 0 ? this.cardView?.forward : this.cardView?.back;
       const speed = Math.abs(dx) / Math.max(1, performance.now() - t0);
       const far = Math.abs(dx) > Math.min(90, card.offsetWidth / 3) || (speed > 0.5 && Math.abs(dx) > 30);
@@ -424,7 +427,9 @@ export class Hud {
     });
   }
 
-  clear(): void {
+  /** Take the card away: faded (the number passed 7), or slid off to the left (the last card swiped on: closed). */
+  clear(closed = false): void {
+    if (closed && this.lesson.classList.contains('show') && this.cardIndex >= 0) this.slideOut(1);
     this.lesson.classList.remove('show');
     this.cardIndex = -1;
     this.cardView = null;

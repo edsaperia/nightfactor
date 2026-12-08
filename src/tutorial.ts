@@ -28,7 +28,8 @@ export interface CardView {
 /** What the tutorial needs from the HUD (the real one is `Hud`; tests use a stand-in). */
 export interface TutorialHud {
   card(view: CardView): void;
-  clear(): void;
+  /** Take the card away; `closed`: the player swiped the last card on (it slides away rather than fading). */
+  clear(closed?: boolean): void;
   highlightScore(on: boolean): void;
 }
 
@@ -176,7 +177,11 @@ export class Tutorial {
       if (dir < 0) {
         if (this.view > 0) this.view--;
       } else if (this.view < this.at) this.view++;
-      else if (this.canGo) {
+      else if (this.canGo && this._stage === 'luck') {
+        // The last card swiped on (Ed, question 516): the tutorial closes at once.
+        this.finish(true);
+        return;
+      } else if (this.canGo) {
         this.view++;
         this.go(STAGES[this.view], state, events);
         this.canGo = false;
@@ -188,7 +193,8 @@ export class Tutorial {
   /** Tell the HUD what card to show, when anything about it has changed. */
   private render(state: SimState): void {
     const at = this.at;
-    this.canGo = this.done && state.alive && this._stage !== 'luck';
+    // On the last card > is live once the run has been reset: it closes the tutorial (Ed, question 516).
+    this.canGo = state.alive && (this._stage === 'luck' ? this.reset : this.done);
     const old = this.view < at;
     const view: CardView = {
       html: old ? CARDS[STAGES[this.view]] : this.text,
@@ -220,6 +226,7 @@ export class Tutorial {
     if (this._stage === 'done') return true;
     if (this._stage === 'crash' && events.some((e) => e.type === 'hit' && this.crashIds.includes(e.obstacle.id))) this.crashed = true;
     this.takeNavs(state, events);
+    if ((this._stage as TutorialStage) === 'done') return true; // the last card swiped on
     if (state.alive && !this.done) {
       switch (this._stage) {
         case 'goal':
@@ -264,11 +271,16 @@ export class Tutorial {
       return false;
     }
     if (state.score <= LUCK_PAST) return false;
+    this.finish(false);
+    return true;
+  }
+
+  /** The tutorial is over: the card fades (the number passed 7) or slides away (the last card swiped on). */
+  private finish(closed: boolean): void {
     this._stage = 'done';
     this.navs = [];
-    this.hud.clear();
+    this.hud.clear(closed);
     this.shown = '';
-    return true;
   }
 
   private smashStage(state: SimState, events: readonly SimEvent[]): void {

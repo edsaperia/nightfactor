@@ -84,12 +84,12 @@ async function cardMiddle(page) {
   });
 }
 
-/** A finger (touch) or the mouse drawn across the card, dir 1 to the right (on), -1 to the left (back). */
+/** A finger (touch) or the mouse drawn across the card, dir 1 to the left (on), -1 to the right (back) (Ed, 2026-12-08). */
 async function swipeCard(page, client, touch, dir) {
   const { x, y } = await cardMiddle(page);
   const steps = 8;
   if (touch) {
-    const at = (i) => [{ x: x + (dir * 140 * i) / steps, y, id: 1 }];
+    const at = (i) => [{ x: x - (dir * 140 * i) / steps, y, id: 1 }];
     await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(0) });
     for (let i = 1; i <= steps; i++) {
       await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(i) });
@@ -99,7 +99,7 @@ async function swipeCard(page, client, touch, dir) {
   } else {
     await page.mouse.move(x, y);
     await page.mouse.down();
-    await page.mouse.move(x + dir * 140, y, { steps });
+    await page.mouse.move(x - dir * 140, y, { steps });
     await page.mouse.up();
   }
 }
