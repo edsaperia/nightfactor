@@ -266,6 +266,16 @@ export const tuning = {
   /** in hyperspace a merge may widen the road to this many lanes (Ed, 2026-12-07: 13; the city stays at minLanes to maxLanes) */
   hyperspaceMaxLanes: 13,
   /**
+   * No forks or merges in hyperspace (Ed, 2026-12-08, question 485): lanes grow and leave at the edges instead, one at a
+   * time, every hyperspaceLaneMinGap to hyperspaceLaneMaxGap metres (about every 6 s at a billion, as often as forks and
+   * merges changed the width there before: two changes a fork), between hyperspaceMinLanes and hyperspaceMaxLanes.
+   * Off: forks and merges as before.
+   */
+  hyperspaceLanes: true,
+  hyperspaceLaneMinGap: 550,
+  hyperspaceLaneMaxGap: 1100,
+  hyperspaceMinLanes: 5,
+  /**
    * Poles scattered, not in rows (Ed, 2026-12-07: "rather than in rows, they should be scattered more evenly"): each
    * row's stretch of road is filled with its poles, each at its own distance, spread evenly, in the lanes outside an
    * open corridor as wide as the formation; where the corridor moves from one stretch to the next, the lanes between

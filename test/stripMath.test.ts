@@ -81,3 +81,22 @@ describe('the strip bowing across (Ed, 2026-12-07: always bowing one way or the 
     expect(worst).toBeLessThan(0.0004);
   });
 });
+
+import { edgesAt, EDGE_TAPER } from '../src/render/hyperspace';
+
+describe('the ribbon\'s edge where a lane grows or leaves (Ed, 2026-12-08: "the edge of the ribbon stays smooth")', () => {
+  const road = [{ d: -1e9, left: 0, right: 5, level: 0 }, { d: 1000, left: -1, right: 5, level: 0 }, { d: 2000, left: -1, right: 4, level: 0 }];
+  it('moves out over the taper where a lane grows and in where one leaves, never a step', () => {
+    expect(edgesAt(road, 999)).toEqual({ left: 0, right: 5 });
+    expect(edgesAt(road, 1000 + EDGE_TAPER)).toEqual({ left: -1, right: 5 });
+    expect(edgesAt(road, 2000 + EDGE_TAPER)).toEqual({ left: -1, right: 4 });
+    let worst = 0;
+    for (let d = 800; d < 2400; d += 0.5) {
+      const a = edgesAt(road, d);
+      const b = edgesAt(road, d + 0.5);
+      worst = Math.max(worst, Math.abs(b.left - a.left), Math.abs(b.right - a.right));
+    }
+    // half a metre moves the edge at most 1.5 × 0.5 / taper of a lane (the smoothstep's steepest)
+    expect(worst).toBeLessThan((1.5 * 0.5) / EDGE_TAPER + 1e-9);
+  });
+});

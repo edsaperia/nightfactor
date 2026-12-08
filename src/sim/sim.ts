@@ -377,6 +377,10 @@ export interface SimState {
   nextWallRow: number;
   wallCount: number;
   wallRng: Rng;
+  /** hyperspace's lane events (tuning.hyperspaceLanes): their own numbers, so the rest of a seeded run is untouched */
+  laneRng: Rng;
+  /** where the next lane may grow or leave, in hyperspace */
+  nextLaneD: number;
   /** stretches of road where no wall may stand: a fork's approach to past its merge */
   noWall: { from: number; to: number }[];
   nextRowD: number;
@@ -432,10 +436,13 @@ function narrowToCity(s: SimState, d: number): void {
   const later = s.road.filter((r) => r.d > d);
   if (within(at) && later.every(within)) return;
   const clamp = (r: RoadSegment): RoadSegment => {
-    const left = Math.max(r.left, s.corridorLeft);
-    const right = Math.min(r.right, s.corridorRight);
-    // never narrower than two lanes: slide it in instead
-    return right - left >= 1 ? { ...r, left, right } : { ...r, left: Math.min(left, s.corridorRight - 1), right: Math.max(right, s.corridorLeft + 1) };
+    if (r.left >= s.corridorLeft && r.right <= s.corridorRight) return r;
+    // As many lanes as fit (lanes grown at one edge in hyperspace can leave a road mostly outside the room: it slides
+    // back in rather than being cut down to a sliver), never fewer than minLanes where the room allows.
+    const room = s.corridorRight - s.corridorLeft + 1;
+    const w = Math.min(room, Math.max(r.right - r.left + 1, Math.min(room, 2)));
+    const left = Math.max(s.corridorLeft, Math.min(s.corridorRight - w + 1, r.left));
+    return { ...r, left, right: left + w - 1 };
   };
   s.road = [...s.road.filter((r) => r.d < d), clamp({ ...at, d }), ...later.filter((r) => r.d > d).map(clamp)];
   if (s.fork) {
@@ -574,6 +581,8 @@ export function createState(seed: number, t: Tuning = defaultTuning): SimState {
     wallCount: 0,
     // Walls draw their own random numbers too, so switching them off leaves a seeded run exactly as it was.
     wallRng: makeRng(seed ^ 0x3d1f2b7),
+    laneRng: makeRng(seed ^ 0x51a7e5),
+    nextLaneD: 0,
     mixedOwed: 0,
     mixedRowOwed: 0,
     noWall: [],
@@ -701,7 +710,8 @@ export function step(
   // Drop obstacles that are well behind the bikes, or have ridden far off ahead.
   const behind = s.dist - t.despawnBehind;
   // (in hyperspace as far again as scattered rows are placed sooner, or their far poles would go as soon as placed)
-  const ahead = s.dist + t.spawnAhead + 200 + (t.hyperspace && t.hyperspaceScatter && s.hyperspace.some((x) => x.to > s.dist) ? rowGapNow(s, t) : 0);
+  // (in hyperspace as far again as scattered rows are placed sooner, and as far as a leaving lane's pole is placed)
+  const ahead = s.dist + t.spawnAhead + 200 + (t.hyperspace && t.hyperspaceScatter && s.hyperspace.some((x) => x.to > s.dist) ? rowGapNow(s, t) + 200 : 0);
   if (s.obstacles.some((o) => o.d < behind || o.d > ahead)) {
     s.obstacles = s.obstacles.filter((o) => o.d >= behind && o.d <= ahead);
   }
@@ -825,11 +835,15 @@ function shiftScore(s: SimState, intent: ShiftIntent, t: Tuning, events: SimEven
  * has between minLanes and maxLanes lanes.
  */
 function planRoad(s: SimState, t: Tuning): void {
+  if (t.hyperspace && t.hyperspaceLanes) planLanes(s, t);
   if (t.forks && !s.fork && s.nextForkD < s.dist + t.spawnAhead + 300) {
     const road = s.road[s.road.length - 1];
     const d = Math.max(s.nextForkD, road.d + 200);
-    // Both branches need at least two lanes.
-    if (road.right - road.left + 1 >= 4) {
+    // No forks in or near hyperspace (Ed, 2026-12-08, question 485: "no more joining and splitting"): the fork waits
+    // until the strip's end is known and well behind it (planning looks again each step).
+    if (t.hyperspace && t.hyperspaceLanes && nearHyperspace(s, d - 300, d + t.connectorMax + 300)) {
+      s.nextForkD = Math.max(s.nextForkD, s.dist + t.spawnAhead + 301);
+    } else if (road.right - road.left + 1 >= 4) {
       const boundary = road.left + 1 + Math.floor(rand(s.rng) * (road.right - road.left - 2));
       // A merge in hyperspace may widen the road to hyperspaceMaxLanes, past the city's corridor by as much either side
       // (the same random numbers are drawn either way, so the rest of a seeded run is as it would have been).
@@ -1465,6 +1479,64 @@ function hyperspacePlaces(s: SimState, road: RoadSegment, laneCount: number, blo
   return others.slice(0, Math.min(blocked, others.length)).map((l) => road.left + l);
 }
 
+/**
+ * Lanes grow and leave at the edges of the critical strip (Ed, 2026-12-08, question 485: "no more joining and splitting.
+ * New lines just grow at the edges. Lines that leave have a pole at the end of them. The edge of the ribbon stays
+ * smooth."). Every hyperspaceLaneMinGap to hyperspaceLaneMaxGap metres, well inside the strip and beyond the farthest
+ * row placed (so the rows know of it), one lane is added at the left or right edge, or one leaves there, ending at a
+ * pole standing in it just before it goes. The road stays between hyperspaceMinLanes (and always a lane more than the
+ * formation) and hyperspaceMaxLanes, drifting about the middle of that. A lane never leaves where a jump ramp is in it.
+ * The drawing tapers the ribbon's edge over the change (hyperspace.ts).
+ */
+function planLanes(s: SimState, t: Tuning): void {
+  const ahead = s.dist + t.spawnAhead + rowGapNow(s, t) + 150;
+  if (!s.hyperspace.some((x) => x.to > s.dist)) {
+    s.nextLaneD = Math.max(s.nextLaneD, ahead);
+    return;
+  }
+  while (s.nextLaneD < ahead) {
+    const d = s.nextLaneD;
+    s.nextLaneD += range(s.laneRng, t.hyperspaceLaneMinGap, t.hyperspaceLaneMaxGap);
+    const growDraw = rand(s.laneRng);
+    const sideDraw = rand(s.laneRng);
+    // well inside the strip, and not before a change already made
+    if (!inHyperspace(s, d - 200) || !inHyperspace(s, d + 400)) continue;
+    const last = s.road[s.road.length - 1];
+    if (last.d > d - 100) continue;
+    const width = last.right - last.left + 1;
+    const extra = Math.max(0, Math.ceil((t.hyperspaceMaxLanes - (s.corridorRight - s.corridorLeft + 1)) / 2));
+    const lo = s.corridorLeft - extra;
+    const hi = s.corridorRight + extra;
+    const fewest = Math.max(t.hyperspaceMinLanes, (s.alive ? s.factors.length : 1) + 1);
+    const mid = (fewest + t.hyperspaceMaxLanes) / 2;
+    // grow more likely when narrow, leave more likely when wide
+    const grow = width <= fewest ? true : width >= t.hyperspaceMaxLanes ? false : growDraw < 0.5 + (mid - width) / (t.hyperspaceMaxLanes - fewest);
+    let side: -1 | 1 = sideDraw < 0.5 ? -1 : 1;
+    if (grow) {
+      if (side < 0 && last.left - 1 < lo) side = 1;
+      if (side > 0 && last.right + 1 > hi) side = -1;
+      if ((side < 0 && last.left - 1 < lo) || (side > 0 && last.right + 1 > hi)) continue;
+      s.road.push({ d, left: last.left - (side < 0 ? 1 : 0), right: last.right + (side > 0 ? 1 : 0), level: last.level });
+      continue;
+    }
+    // leaving: the edge lane on that side (the other if a jump ramp is in this one), ending at a pole
+    const after = rampClearAfter(s, t);
+    // (the pole, just before the lane goes, must be in neither a ramp's run-up ahead of it nor its flight and landing behind)
+    const rampIn = (lane: number) => s.ramps.some((r) => Math.abs(r.lane - lane) < 0.6 && r.d > d - after - 50 && r.d < d + rampClearBefore(r, t) + 50);
+    let lane = side < 0 ? last.left : last.right;
+    if (rampIn(lane)) {
+      side = side < 0 ? 1 : -1;
+      lane = side < 0 ? last.left : last.right;
+      if (rampIn(lane)) continue;
+    }
+    s.road.push({ d, left: last.left + (side < 0 ? 1 : 0), right: last.right - (side > 0 ? 1 : 0), level: last.level });
+    s.obstacles.push({
+      id: s.nextId++, kind: 'pole', row: s.rows, lane, d: d - OBSTACLE_SHAPE.pole.halfLength - 1, level: POLE_LEVEL,
+      size: sizeForLevel(61), passed: false, v: 0, targetV: 0, targetLane: lane, signal: 0, think: 0,
+    });
+  }
+}
+
 /** The gap to the next row, at the speed the bikes will roughly have when they get there (the number's, if they are still easing up to it). */
 function rowGapNow(s: SimState, t: Tuning): number {
   return Math.max(t.minRowGap, (Math.max(s.speed, targetSpeed(s.score, t)) + 4) * t.rowGapSeconds);
@@ -1490,11 +1562,17 @@ function scatterPoles(s: SimState, t: Tuning, road: RoadSegment, laneCount: numb
   const width = Math.max(1, Math.min(laneCount - 1, s.alive ? s.factors.length : 1));
   const prev = s.poleGap;
   const known = !forked && prev !== null && prev.left === road.left && prev.right === road.right;
+  // The corridor keeps to lanes that are still there over this stretch and the next (a lane leaving at the edge
+  // ends at a pole: Ed, 2026-12-08, question 485), so it is off a leaving lane at least a stretch before its pole.
+  let okL = road.left;
+  let okR = road.right;
+  for (const r of s.road) if (r.d > d0 && r.d <= d1 + (d1 - d0) + 50) { okL = Math.max(okL, r.left); okR = Math.min(okR, r.right); }
+  if (okR - okL + 1 < width) { okL = road.left; okR = road.right; }
   // The corridor drifts at most hyperspaceDrift lanes from one stretch to the next (anywhere on a new road).
   const pick = int(s.rng, 0, laneCount - width);
   const gap = known
-    ? Math.max(road.left, Math.min(road.right - width + 1, prev.lane + (pick % (2 * t.hyperspaceDrift + 1)) - t.hyperspaceDrift))
-    : road.left + pick;
+    ? Math.max(okL, Math.min(okR - width + 1, prev.lane + (pick % (2 * t.hyperspaceDrift + 1)) - t.hyperspaceDrift))
+    : okL + (pick % (okR - okL - width + 2));
   const move = known ? Math.abs(gap - prev.lane) : laneCount - width;
   const lo = known ? Math.min(gap, prev.lane) : road.left;
   const hi = known ? Math.max(gap, prev.lane) + width - 1 : road.right;
@@ -1556,6 +1634,8 @@ function planHyperspace(s: SimState, t: Tuning): void {
       const b = crossingReach(c)[1];
       if (b > from - HYPERSPACE_VOID) from = b + HYPERSPACE_VOID;
     }
+    // A fork already planned stays as it is: hyperspace starts beyond its merge (no joining or splitting in it).
+    if (t.hyperspaceLanes && s.fork && s.fork.joinD + 300 > from - HYPERSPACE_VOID) from = s.fork.joinD + 300 + HYPERSPACE_VOID;
     s.hyperspace.push({ from, to: Infinity });
   }
 }
@@ -1663,6 +1743,9 @@ function rampAllowedFrom(s: SimState, t: Tuning, d: number, runup: number): numb
     }
   }
   if (s.fork) return d < s.fork.d - t.rampForkClear ? d : Infinity;
+  // (no fork can come in or near hyperspace with lanes on: a ramp there need not wait for one)
+  const strip = t.hyperspace && t.hyperspaceLanes ? s.hyperspace.find((x) => d >= x.from - HYPERSPACE_VOID && d < x.to + HYPERSPACE_VOID) : undefined;
+  if (strip && d + t.rampForkClear < strip.to + HYPERSPACE_VOID + 300) return d;
   if (t.forks && d >= s.nextForkD - t.rampForkClear) return Infinity;
   return d;
 }
@@ -1711,7 +1794,15 @@ function placeRamps(s: SimState, t: Tuning): void {
       continue;
     }
     const road = roadAt(s, s.nextRampD);
-    const lane = road.left + Math.floor(rand(s.rampRng) * (road.right - road.left + 1));
+    // (in hyperspace never in a lane that leaves before the jumper lands: only lanes still there past its landing)
+    let lo = road.left;
+    let hi = road.right;
+    if (t.hyperspace && t.hyperspaceLanes && inHyperspace(s, s.nextRampD)) {
+      const after = rampClearAfter(s, t);
+      for (const r of s.road) if (r.d > s.nextRampD && r.d < s.nextRampD + after + 20) { lo = Math.max(lo, r.left); hi = Math.min(hi, r.right); }
+      if (hi < lo) { lo = road.left; hi = road.right; }
+    }
+    const lane = lo + Math.floor(rand(s.rampRng) * (hi - lo + 1));
     placeRamp(s, lane, s.nextRampD, t, runup);
     s.nextRampD += range(s.rampRng, t.rampMinGap, t.rampMaxGap);
   }

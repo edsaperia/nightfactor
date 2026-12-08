@@ -198,8 +198,8 @@ describe('in the strip', () => {
         expect(best).toBeGreaterThanOrEqual(need);
       }
     }
-    // Forks went on in the strip, each branch with its own rows.
-    expect(forkRows).toBeGreaterThan(0);
+    // No forks in the strip (Ed, 2026-12-08, question 485: lanes grow and leave at the edges instead).
+    expect(forkRows).toBe(0);
   });
 
   it('judges a pole as a hit, whatever the number', () => {
@@ -479,33 +479,45 @@ const GOLDEN_MAIN = ['205:3382182724:17670.432', '170:3600033874:28615.446']; //
 const GOLDEN_LOG = ['148:2671908256:17670.432', '169:3685287242:28615.446'];
 const GOLDEN_TWO_LANE = ['148:2759726199:17670.432', '169:352842333:28615.446'];
 
-describe('no level change in hyperspace (Ed, 2026-12-08: a broken ribbon "overpass" falling to a lower level)', () => {
-  it('forks near or in hyperspace keep their level; forks in the city still change it', () => {
-    let inside = 0;
-    let city = 0;
+describe('no forks or merges in hyperspace; lanes grow and leave at the edges (Ed, 2026-12-08, question 485)', () => {
+  it('plans no fork in or near hyperspace; the road changes there one edge lane at a time, a leaving lane ending at a pole', () => {
+    let grows = 0;
+    let leaves = 0;
+    let km = 0;
     for (const seed of [1, 2, 3, 4, 35147]) {
       const s = createState(seed, { ...tuning, startScore: BILLION });
-      const seen = new Set<number>();
+      const roads = new Map<number, RoadSegment>();
+      const poles = new Map<number, Obstacle>();
       ride(s, 60 * 60 * 2, tuning, () => {
-        const f = s.fork;
-        if (!f || seen.has(f.d)) return;
-        seen.add(f.d);
-        if (s.hyperspace.some((x) => f.joinD + 300 > x.from - 400 && f.d - 300 < x.to + 400)) {
-          inside++;
-          expect(f.rampTo).toBe(f.level);
+        if (s.fork) expect(s.hyperspace.some((x) => s.fork!.joinD + 300 > x.from - 400 && s.fork!.d - 300 < x.to + 400)).toBe(false);
+        for (const r of s.road) roads.set(r.d, { ...r });
+        for (const o of s.obstacles) if (o.kind === 'pole' && !poles.has(o.id)) poles.set(o.id, { ...o });
+      });
+      const list = [...roads.values()].sort((a, b) => a.d - b.d).filter((r) => inHyperspace(s, r.d) && inHyperspace(s, r.d + 1));
+      for (let i = 1; i < list.length; i++) {
+        const a = list[i - 1];
+        const b = list[i];
+        const dl = b.left - a.left;
+        const dr = b.right - a.right;
+        // exactly one edge lane changes
+        expect(Math.abs(dl) + Math.abs(dr)).toBe(1);
+        const w = b.right - b.left + 1;
+        expect(w).toBeLessThanOrEqual(tuning.hyperspaceMaxLanes);
+        if (dl < 0 || dr > 0) grows++;
+        else {
+          leaves++;
+          // the leaving lane ends at a pole standing in it just before it goes
+          const lane = dl > 0 ? a.left : a.right;
+          expect([...poles.values()].some((o) => Math.round(o.lane) === lane && o.d < b.d && o.d > b.d - 5)).toBe(true);
+          expect(w).toBeGreaterThanOrEqual(tuning.hyperspaceMinLanes);
         }
-      });
-      const c = createState(seed, { ...tuning, startScore: 1000 });
-      const seenC = new Set<number>();
-      ride(c, 60 * 60, tuning, () => {
-        const f = c.fork;
-        if (!f || seenC.has(f.d)) return;
-        seenC.add(f.d);
-        city++;
-        expect(Math.abs(f.rampTo - f.level)).toBe(1);
-      });
+      }
+      km += s.hyperspace.reduce((sum, x) => sum + Math.max(0, Math.min(x.to, s.dist) - x.from), 0) / 1000;
     }
-    expect(inside).toBeGreaterThan(5);
-    expect(city).toBeGreaterThan(5);
+    expect(grows).toBeGreaterThan(10);
+    expect(leaves).toBeGreaterThan(10);
+    // about one change every 550 to 1,100 m (some are skipped near ramps or at the width's bounds)
+    expect((grows + leaves) / km).toBeGreaterThan(0.6);
+    expect((grows + leaves) / km).toBeLessThan(1.9);
   });
 });

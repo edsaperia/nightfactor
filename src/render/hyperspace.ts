@@ -89,6 +89,8 @@ attribute float aSigma;
 attribute float aLanes;
 attribute float aAlpha;
 attribute float aWidth;
+attribute float aEdge;
+varying float vEdge;
 varying float vWidth;
 varying float vAhead;
 varying float vSigma;
@@ -101,6 +103,7 @@ void main() {
   vLanes = aLanes;
   vAlpha = aAlpha;
   vWidth = aWidth;
+  vEdge = aEdge;
   vX = position.x;
   vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
   gl_Position = projectionMatrix * mvPosition;
@@ -114,6 +117,7 @@ uniform int uSingN, uZeroN, uGramN;
 uniform vec3 uC0, uC1, uC2, uC3, uRailL, uRailR, uLine, uNight, uHot, uHazard;
 uniform vec4 uSing[${MAX_SING}];
 uniform float uZeros[${MAX_MARKS}];
+varying float vEdge;
 uniform float uGram[${MAX_MARKS}];
 varying float vAhead;
 varying float vSigma;
@@ -183,9 +187,13 @@ void main() {
   // the lines, you should drive along lines"); it used to mark the edges between lanes. The critical line stays at
   // σ = ½: on an odd number of lanes it is the middle lane's own line, on an even number it runs between the two middle
   // lanes. The zeros stay on it.
-  float lc = vSigma * vLanes - 0.5;
+  // (counted from lane 0, so the lines stay put while an edge lane grows in or leaves; a lane's line grows in from
+  // nothing as its lane widens, and fades as a leaving lane narrows)
+  float lc = vEdge + vSigma * vLanes;
   float ld = min(fract(lc), 1.0 - fract(lc)) * W / max(vLanes, 1.0);
-  col += uLine * (aline(lc, 1.1) * 0.32 + exp(-ld * ld * 4.0) * 0.08) * inside * farK;
+  float fromEdge = min(lc - vEdge, vEdge + vLanes - lc);
+  float grownIn = smoothstep(0.15, 0.5, fromEdge);
+  col += uLine * (aline(lc, 1.1) * 0.32 + exp(-ld * ld * 4.0) * 0.08) * inside * farK * grownIn;
   col += uLine * (exp(-dc * dc * 60.0) * 0.65 + exp(-dc * dc * 1.5) * 0.05) * inside * farK;
   col += uRailL * (exp(-dm * dm * 18.0) * 1.8 + exp(-abs(dm) * 1.1) * 0.2) * farK;
   col += uRailR * (exp(-dr * dr * 18.0) * 1.8 + exp(-abs(dr) * 1.1) * 0.2) * farK;
@@ -388,6 +396,8 @@ class Ribbon {
   private readonly lanes: THREE.BufferAttribute;
   private readonly alpha: THREE.BufferAttribute;
   private readonly width: THREE.BufferAttribute;
+  /** the left edge, in lanes from lane 0 (so the lane lines stay put while an edge lane grows or leaves) */
+  private readonly edge: THREE.BufferAttribute;
   /** vertices across each row (so the strip can bow into a U or a ^, not only twist as a flat sheet) */
   private static readonly ACROSS = 13;
 
@@ -400,6 +410,7 @@ class Ribbon {
     this.lanes = new THREE.BufferAttribute(new Float32Array(n * k), 1);
     this.alpha = new THREE.BufferAttribute(new Float32Array(n * k), 1);
     this.width = new THREE.BufferAttribute(new Float32Array(n * k), 1);
+    this.edge = new THREE.BufferAttribute(new Float32Array(n * k), 1);
     const ah = new Float32Array(n * k);
     const idx: number[] = [];
     for (let i = 0; i < n; i++) {
@@ -412,13 +423,14 @@ class Ribbon {
         }
       }
     }
-    for (const a of [this.pos, this.sigma, this.lanes, this.alpha, this.width]) a.setUsage(THREE.DynamicDrawUsage);
+    for (const a of [this.pos, this.sigma, this.lanes, this.alpha, this.width, this.edge]) a.setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('position', this.pos);
     geo.setAttribute('aAhead', new THREE.BufferAttribute(ah, 1));
     geo.setAttribute('aSigma', this.sigma);
     geo.setAttribute('aLanes', this.lanes);
     geo.setAttribute('aAlpha', this.alpha);
     geo.setAttribute('aWidth', this.width);
+    geo.setAttribute('aEdge', this.edge);
     geo.setIndex(idx);
     this.mesh = new THREE.Mesh(geo, mat);
     this.mesh.frustumCulled = false;
@@ -427,7 +439,7 @@ class Ribbon {
   }
 
   /** row i: from xL to xR (metres) at height y, `lanes` lanes, seen `alpha` (0 for none) */
-  set(i: number, xL: number, xR: number, y: number, z: number, lanes: number, alpha: number): void {
+  set(i: number, xL: number, xR: number, y: number, z: number, lanes: number, alpha: number, edge = 0): void {
     const margin = 3;
     const k = Ribbon.ACROSS;
     const w = Math.max(0.5, xR - xL);
@@ -437,6 +449,7 @@ class Ribbon {
       this.pos.setXYZ(v, xL - margin + (w + 2 * margin) * f, y, z);
       this.sigma.setX(v, (-margin + (w + 2 * margin) * f) / w);
       this.lanes.setX(v, lanes);
+      this.edge.setX(v, edge);
       this.alpha.setX(v, alpha);
       this.width.setX(v, w);
     }
@@ -445,7 +458,7 @@ class Ribbon {
   done(any: boolean): void {
     this.mesh.visible = any;
     if (!any) return;
-    this.pos.needsUpdate = this.sigma.needsUpdate = this.lanes.needsUpdate = this.alpha.needsUpdate = this.width.needsUpdate = true;
+    this.pos.needsUpdate = this.sigma.needsUpdate = this.lanes.needsUpdate = this.alpha.needsUpdate = this.width.needsUpdate = this.edge.needsUpdate = true;
   }
 }
 
@@ -716,10 +729,10 @@ export class Hyperspace {
     for (let i = 0; i < ALONG; i++) {
       const a = this.aheads[i];
       const d = dist + a;
-      const seg = segmentAt(p.road, d);
       const alpha = voidAt(only, d, wipe);
       anyMain ||= alpha > 0;
-      this.main.set(i, p.laneToX(seg.left - 0.5), p.laneToX(seg.right + 0.5), p.lift(d) - 0.02, -a, seg.right - seg.left + 1, alpha);
+      const e = edgesAt(p.road, d);
+      this.main.set(i, p.laneToX(e.left - 0.5), p.laneToX(e.right + 0.5), p.lift(d) - 0.02, -a, e.right - e.left + 1, alpha, e.left - 0.5);
     }
     this.main.done(anyMain);
     const splits = p.aux.filter((a) => a.kind === 'split' && a.d < dist + AHEAD_MAX && a.d > dist - 400).slice(0, this.branches.length);
@@ -740,7 +753,7 @@ export class Hyperspace {
         const away = Math.abs(at.shift) / Math.max(1, across);
         const alpha = voidAt(only, d, wipe) * (1 - Math.min(1, Math.max(0, (away - 1) / 2)) ** 2);
         any ||= alpha > 0;
-        b.set(i, p.laneToX(lanes.left - 0.5) + at.shift, p.laneToX(lanes.right + 0.5) + at.shift, at.y - 0.02, -ah, lanes.right - lanes.left + 1, alpha);
+        b.set(i, p.laneToX(lanes.left - 0.5) + at.shift, p.laneToX(lanes.right + 0.5) + at.shift, at.y - 0.02, -ah, lanes.right - lanes.left + 1, alpha, lanes.left - 0.5);
       }
       b.done(any);
     });
@@ -1035,8 +1048,8 @@ export class Hyperspace {
     }
     // The centre line across: the road's middle at each entry, smoothed (a fork or a merge moves it over a few entries).
     const raw = Array.from({ length: TWIST_SAMPLES }, (_, i) => {
-      const seg = segmentAt(p.road, dist + TWIST_FROM + TWIST_STEP * i);
-      return p.laneToX((seg.left + seg.right) / 2);
+      const e = edgesAt(p.road, dist + TWIST_FROM + TWIST_STEP * i);
+      return p.laneToX((e.left + e.right) / 2);
     });
     for (let i = 0; i < TWIST_SAMPLES; i++) {
       let sum = 0;
@@ -1160,7 +1173,23 @@ function lerpTable(table: readonly number[], ahead: number): number {
 }
 
 /** The stretch of road at d (as roadAt in the rules, over a road view's stretches). */
-function segmentAt(road: readonly RoadSegment[], d: number): RoadSegment {
-  for (let i = road.length - 1; i > 0; i--) if (road[i].d <= d) return road[i];
-  return road[0];
+/** metres over which the ribbon's edge tapers where a lane grows or leaves at the edge (Ed, 2026-12-08: "the edge of the
+ * ribbon stays smooth") */
+export const EDGE_TAPER = 180;
+
+/**
+ * The ribbon's edges at d, in lanes (the left lane's and the right lane's centres, fractional): where the road gains or
+ * loses an edge lane the edge moves out or in smoothly over EDGE_TAPER metres after the change (a new lane grows in from
+ * nothing; a leaving one, past its pole, narrows away), never a step.
+ */
+export function edgesAt(road: readonly RoadSegment[], d: number): { left: number; right: number } {
+  let i = 0;
+  for (let k = 0; k < road.length; k++) if (road[k].d <= d) i = k;
+  const cur = road[i];
+  if (i === 0 || d >= cur.d + EDGE_TAPER) return { left: cur.left, right: cur.right };
+  const prev = road[i - 1];
+  const u = Math.max(0, Math.min(1, (d - cur.d) / EDGE_TAPER));
+  const f = u * u * (3 - 2 * u);
+  return { left: prev.left + (cur.left - prev.left) * f, right: prev.right + (cur.right - prev.right) * f };
 }
+
