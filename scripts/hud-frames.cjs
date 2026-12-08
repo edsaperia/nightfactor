@@ -93,7 +93,7 @@ async function main() {
         if (window.nfLoad) window.nfLoad.showing = () => false;
         const loader = document.getElementById('loader');
         if (loader) loader.style.display = 'none';
-        document.documentElement.classList.remove('nf-loading', 'nf-card');
+        document.documentElement.classList.remove('nf-loading');
       });
       await page.evaluate(() => document.fonts.ready);
       await page.evaluate(() => { window.__bench.sync = () => {}; });
