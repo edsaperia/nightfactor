@@ -21,12 +21,17 @@ export interface MusicOptions {
   settings?: MusicSettings;
 }
 import { preparedTakes, Sfx } from './sfx';
+import { Whisper, whisperSaved, type WhisperStatus } from './whisper';
 
 export class GameAudio {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   private music: Music | null = null;
   private sfx: Sfx | null = null;
+  /** the whisper (src/audio/whisper.ts): made with the sound, told what the game is doing every frame */
+  private whisper: Whisper | null = null;
+  /** what the whisper should know before sound exists (set by main.ts) */
+  private whisperWanted = { on: whisperSaved(), active: false, seed: 1, hyper: false, now: false };
   muted = false;
   /** While the game is paused the whole sound engine is suspended, music clock and all. */
   private paused = false;
@@ -109,6 +114,8 @@ export class GameAudio {
         this.master.gain.value = this.muted ? 0 : 1;
         this.master.connect(this.ctx.destination);
         this.music = new Music(this.ctx, this.master);
+        this.whisper = new Whisper(this.ctx, this.master);
+        this.applyWhisper();
         this.music.tempoFollowsSpeed = this.musicOptions.tempoFollowsSpeed;
         this.music.dnbEnabled = this.musicOptions.dnb;
         if (this.musicOptions.settings) this.music.settings = this.musicOptions.settings;
@@ -137,6 +144,7 @@ export class GameAudio {
   setMuted(muted: boolean): void {
     this.muted = muted;
     if (this.master && this.ctx) this.master.gain.setTargetAtTime(muted ? 0 : 1, this.ctx.currentTime, 0.03);
+    this.whisper?.setMuted(muted);
     try {
       localStorage.setItem('battlebike.muted', muted ? '1' : '0');
     } catch {
@@ -144,10 +152,34 @@ export class GameAudio {
     }
   }
 
+  /** when the last smash was (audio clock), for "a smash after a quiet spell" */
+  private lastSmash = -Infinity;
+
+  /**
+   * The whisper's lines come mostly just after something dramatic (Ed, 2026-12-08): a wipeout (once the wreck has
+   * slid), a ramp jump, a wall cleared, or a smash after 12 s without one. (A drawbridge leap and riding into
+   * hyperspace cue it from bridgeLeap and setHyperspace.)
+   */
+  private cueWhisper(events: readonly SimEvent[]): void {
+    const w = this.whisper;
+    if (!w || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    for (const e of events) {
+      if (e.type === 'crash') w.cue('wipeout', 2.5);
+      else if (e.type === 'jump') w.cue('jump', 1.6);
+      else if (e.type === 'wallCleared') w.cue('wall', 1.2);
+      else if (e.type === 'smash') {
+        if (now - this.lastSmash > 12) w.cue('smash', 1.2);
+        this.lastSmash = now;
+      }
+    }
+  }
+
   handle(events: readonly SimEvent[], state: SimState): void {
     const sfx = this.sfx;
     // The new 2 rides in: the music opens back up under its leap (muted or not, so it is never left muffled).
     if (events.some((e) => e.type === 'respawn')) this.music?.setMuffled(false);
+    this.cueWhisper(events);
     if (!sfx || this.muted) return;
     for (const e of events) {
       if (e.type === 'smash') {
@@ -183,6 +215,91 @@ export class GameAudio {
    */
   setHyperspace(on: boolean): void {
     this.music?.setHyperspace(on);
+    if (on && !this.whisperWanted.hyper) this.whisper?.cue('hyperspace', 2.5);
+    this.whisperWanted.hyper = on;
+    this.whisper?.setHyperspace(on);
+  }
+
+  private applyWhisper(): void {
+    const w = this.whisper;
+    if (!w) return;
+    const want = this.whisperWanted;
+    if (w.isOn !== want.on) w.setOn(want.on);
+    w.setSeed(want.seed);
+    w.setActive(want.active);
+    w.setMuted(this.muted);
+    w.setHyperspace(want.hyper);
+    w.setPhoneStrength(this.whisperPhone);
+    w.setLevel(this.whisperLevel);
+    if (want.now) {
+      // ?whisper=now: the first line straight away, then short gaps, to hear the reading quickly.
+      w.firstGap = 1;
+      w.gapMin = 3;
+      w.gapMax = 6;
+    }
+  }
+
+  /**
+   * The whisper's state from the game, every frame: `active` in play (not the title card or the tutorial),
+   * the run's seed for its gaps. Pausing needs nothing here: the suspended context stops it.
+   */
+  setWhisper(active: boolean, seed: number): void {
+    const want = this.whisperWanted;
+    if (want.active !== active || want.seed !== seed) {
+      want.active = active;
+      want.seed = seed;
+      this.whisper?.setSeed(seed);
+      this.whisper?.setActive(active);
+    }
+    // Not while paused: the context's suspend is asynchronous, so its state alone could let a line start.
+    if (!this.paused) this.whisper?.update();
+  }
+
+  /** The whisper's phone-line filter, 0 (clean) to 1 (full, the default): the debug panel's slider. */
+  whisperPhone = 1;
+  setWhisperPhone(s: number): void {
+    this.whisperPhone = s;
+    this.whisper?.setPhoneStrength(s);
+  }
+
+  /** The whisper's level in the mix (the debug panel's slider; low under the music, Ed 2026-12-08). */
+  whisperLevel = 0.5;
+  setWhisperLevel(level: number): void {
+    this.whisperLevel = level;
+    this.whisper?.setLevel(level);
+  }
+
+  /** The pause screen's switch. */
+  setWhisperOn(on: boolean): void {
+    this.whisperWanted.on = on;
+    if (this.whisper) this.whisper.setOn(on);
+    else {
+      try {
+        localStorage.setItem('battlebike.whisper', on ? '1' : '0');
+      } catch {
+        /* not saved */
+      }
+    }
+  }
+
+  get whisperOn(): boolean {
+    return this.whisperWanted.on;
+  }
+
+  /** ?whisper=now (set before the first tap). */
+  whisperNow(): void {
+    this.whisperWanted.now = true;
+    this.applyWhisper();
+  }
+
+  /** The whisper's state, for checks; null before sound has started. */
+  whisperStatus(): WhisperStatus | null {
+    return this.whisper?.status() ?? null;
+  }
+
+  /** For checks: the whisper itself (hurry, jumpTo). */
+  get whisperForChecks(): Whisper | null {
+    return this.whisper;
   }
 
   /** Thunder after a lightning flash in the sky (src/render/sky.ts), as loud as `level` (0 to 1). */
@@ -192,6 +309,7 @@ export class GameAudio {
 
   /** The bikes leap an open drawbridge's gap (the view calls it): a jump's sound and a rush of air going off, a big thump landing. */
   bridgeLeap(phase: 'off' | 'land'): void {
+    if (phase === 'land') this.whisper?.cue('bridge', 1.0);
     if (!this.sfx || this.muted) return;
     if (phase === 'off') {
       this.sfx.jump();

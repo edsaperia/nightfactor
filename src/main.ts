@@ -303,6 +303,10 @@ void prepareSfxTakes();
     settings: params.has('musicset') ? parseMusicSettings(params.get('musicset')) : undefined,
   };
 }
+// The whisper (Ed, 2026-12-08): ?whisper=now reads the first line at once, then every few seconds, to hear it quickly.
+if (params.get('whisper') === 'now') audio.whisperNow();
+// ?whisperphone=0.5 sets the phone line's strength (the debug panel's slider; 0 is the clean whisper).
+if (params.has('whisperphone')) audio.setWhisperPhone(Math.max(0, Math.min(1, Number(params.get('whisperphone')) || 0)));
 view.sky.onThunder = (level) => audio.thunder(level);
 view.onBridgeLeap = (phase) => audio.bridgeLeap(phase);
 const hud = new Hud(
@@ -313,6 +317,8 @@ const hud = new Hud(
   },
   () => togglePause(),
 );
+// The pause screen's whisper switch (saved).
+hud.whisperSwitch(audio.whisperOn, (on) => audio.setWhisperOn(on));
 // The score's flames at your peak are fed on the beat of the music heard (src/hud.ts, peakEffect).
 hud.beat = audio;
 // Sound can only begin from a finished tap, a click or a key press (a finger
@@ -580,6 +586,8 @@ function frame(now: number): void {
   // The hyperspace music (Ed's Berlin-school sequencer, PR #113): in as the city starts to sink ahead, out on riding back
   // into the city or at a wipeout; it goes over two bars at the same tempo.
   audio.setHyperspace(view.hyperspace.musicOn(state.dist));
+  // The whisper (src/audio/whisper.ts): in play only, never on the title card or in the tutorial.
+  audio.setWhisper(mode === 'play', state.seed);
   perfSlow(pt, 'HUD and sound');
   // The palette drifts with play (a pinned palette stays put).
   drift.advance(gameDt, palettePinned ? 0 : look.paletteDrift, look.paletteStep);
@@ -817,6 +825,18 @@ requestAnimationFrame(frame);
   renderEffect,
   /** the soundtrack's tempo, gear and main-thread cost since the last call */
   musicStatus: () => audio.musicStatus(),
+  /** the whisper: its state, and for checks `hurry()` (the next line now) and `jumpTo(i)` */
+  whisper: {
+    status: () => audio.whisperStatus(),
+    hurry: () => audio.whisperForChecks?.hurry(),
+    jumpTo: (i: number) => audio.whisperForChecks?.jumpTo(i),
+    cue: (kind: string, delay?: number) => audio.whisperForChecks?.cue(kind, delay),
+    /** for checks: the gap range, seconds (the earliest a line may come after the last, and the latest) */
+    gaps: (min: number, max: number) => {
+      const w = audio.whisperForChecks;
+      if (w) Object.assign(w, { gapMin: min, gapMax: max });
+    },
+  },
   /** the palette drift: `forceBlend('ink', 'jade', 0.5)` holds a blend, `forceBlend(null)` lets it run */
   palette: { drift, forceBlend, restart: () => restart() },
   /** the performance overlay: on/off, and its hitch log and report */
@@ -865,6 +885,9 @@ async function openPanel(): Promise<void> {
   rules.add({ restart }, 'restart');
   const looks = gui.addFolder('Look');
   looks.add(look, 'bloomStrength', 0, 2, 0.05);
+  // The whisper's lo-fi phone line (Ed, 2026-12-08): 0 is the clean whisper, 1 the full phone line.
+  looks.add(audio, 'whisperPhone', 0, 1, 0.05).name('whisper phone line').onChange((v: number) => audio.setWhisperPhone(v));
+  looks.add(audio, 'whisperLevel', 0, 1.5, 0.05).name('whisper level').onChange((v: number) => audio.setWhisperLevel(v));
   looks.add(look, 'bloomRadius', 0, 1, 0.05);
   looks.add(look, 'bloomThreshold', 0, 1.5, 0.05);
   looks.add(look, 'exposure', 0.3, 2.5, 0.05);
