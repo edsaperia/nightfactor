@@ -6,6 +6,7 @@
  *   npm run zfight -- [--dist DIR] [--out DIR] [--only NAME,NAME] [--size desktop|phone|both] [--quick]
  *                     [--ulps 2] [--min 4] [--no-intra] [--list] [--report-only]
  *   npm run zfight -- --replay "CODE" [--lead 8] [--quality 0] [--at 120,240]   (a player's run)
+ *   npm run zfight -- --query "seed=5258&skip=7300&score=31&lanes=9" [--quality 0] [--at 120,240]   (an address)
  *
  * For each sample (a place in a run: a fork, a merge, a ramp, a bridge, a wall, the pause scene...), it rides
  * there drawn tiny, settles at full size, saves the frame as drawn, then draws the scene again as an
@@ -105,6 +106,7 @@ function args() {
     else if (k === '--lead') o.lead = Number(v());
     else if (k === '--quality') o.quality = Number(v());
     else if (k === '--at') o.at = v().split(',').map(Number);
+    else if (k === '--query') o.query = v();
     else throw new Error(`unknown option ${k}`);
   }
   return o;
@@ -531,7 +533,10 @@ async function main() {
   // at the player's quality (`--quality`), the palette as the run had it.
   let samples = o.replay
     ? [{ name: 'replay', raw: true, query: `replay=${o.replay}&replaylead=${o.lead ?? 8}&quality=${o.quality ?? 3}`, at: o.at ?? [120, 240, 360, 470] }]
-    : SAMPLES;
+    : o.query
+      // An address (a debug text's "near here" switches, for a run with no replay): shots at `--at` frames after load.
+      ? [{ name: 'address', raw: true, query: `${o.query}&quality=${o.quality ?? 3}`, at: o.at ?? [120, 240, 360] }]
+      : SAMPLES;
   if (o.only) samples = samples.filter((s) => o.only.some((n) => s.name === n || s.name.startsWith(n)));
   if (o.list) { for (const s of samples) console.log(`${s.name}\t${s.query}\t${s.seek ?? s.at.join(',')}`); return; }
   if (o.reportOnly) {
