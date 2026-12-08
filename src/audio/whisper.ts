@@ -8,8 +8,12 @@
  * both decode), fetched a few lines ahead. A real recording replaces those files one for one, with no code change.
  *
  * It plays on the game's own AudioContext, so the game's sound button mutes it (the master gain), and pausing
- * (which suspends the context) stops both the line and the clock of the gap. The music ducks a little under
- * each line; in hyperspace the voice is a little louder and closer.
+ * (which suspends the context) stops both the line and the clock of the gap. It sits low in the mix, under the
+ * music, with no ducking (Ed, 2026-12-08); in hyperspace the voice is a little louder and closer.
+ *
+ * When: mostly just after something dramatic (Ed, 2026-12-08): a wipeout, a ramp jump, a drawbridge leap, a wall
+ * cleared, riding into hyperspace, a smash after a quiet spell. A line may start 20 s after the last one ended;
+ * the first such moment after that cues it, a beat later; with no such moment it comes anyway, 44 to 60 s on.
  */
 
 /**
@@ -83,6 +87,11 @@ export function gapFor(seed: number, index: number, min = GAP_MIN, max = GAP_MAX
   return min + u * (max - min);
 }
 
+/** When the next line starts: at the cue a dramatic moment set, or at the latest time if none came first. */
+export function nextStart(latest: number, cueAt: number | null): number {
+  return cueAt === null ? latest : Math.min(latest, cueAt);
+}
+
 /** The ids of the script's spoken lines, in order. */
 export function lineIds(entries: readonly WhisperEntry[]): string[] {
   return entries.filter((e) => typeof e.id === 'string' && e.text).map((e) => e.id!);
@@ -129,17 +138,16 @@ export interface WhisperStatus {
   /** lines fetched and decoded, ready */
   ready: string[];
   hyperspace: boolean;
+  /** the last dramatic moment that cued a line, or null */
+  cue: string | null;
 }
 
 export class Whisper {
   /** where the line files are, relative to the page */
   base = 'whisper/';
   /** the voice's level in the city, and in hyperspace (louder and closer) */
-  level = 1.0;
-  hyperLevel = 1.4;
-  /** the music's level under a line (1 = no duck) */
-  duck = 0.72;
-  hyperDuck = 0.6;
+  level = 0.5;
+  hyperLevel = 0.7;
   /** gap range, seconds (?whisper=now shortens it to hear the reading quickly) */
   gapMin = GAP_MIN;
   gapMax = GAP_MAX;
@@ -158,6 +166,10 @@ export class Whisper {
   private at = loadAt();
   /** audio-clock time the next line may start, or null until play first begins */
   private dueAt: number | null = null;
+  /** audio-clock time before which no line starts, and the time a dramatic moment has cued the next line for */
+  private earliestAt = 0;
+  private cueAt: number | null = null;
+  private lastCue: string | null = null;
   private source: AudioBufferSourceNode | null = null;
   private playingId: string | null = null;
   private buffers = new Map<string, AudioBuffer>();
@@ -184,8 +196,6 @@ export class Whisper {
   constructor(
     private ctx: BaseAudioContext,
     destination: AudioNode,
-    /** the music's own gain, ducked under each line */
-    private musicBus: GainNode | null,
   ) {
     this.presence = ctx.createBiquadFilter();
     this.presence.type = 'highshelf';
@@ -313,18 +323,22 @@ export class Whisper {
 
   /** The game's sound button: muted, no line plays (one playing stops, to be heard again later). */
   setMuted(muted: boolean): void {
-    this.muted = muted;
     if (muted) this.stopLine();
+    // Sound back on: a fresh wait (a dramatic moment from 10 s on cues the next line), not a line at once.
+    else if (this.muted) {
+      this.dueAt = null;
+      this.cueAt = null;
+    }
+    this.muted = muted;
   }
 
-  /** In hyperspace the voice is a little louder and closer, and the music ducks a little further. */
+  /** In hyperspace the voice is a little louder and closer. */
   setHyperspace(on: boolean): void {
     if (on === this.hyper) return;
     this.hyper = on;
     const now = this.ctx.currentTime;
     this.voice.gain.setTargetAtTime(on ? this.hyperLevel : this.level, now, 0.8);
     this.presence.gain.setTargetAtTime(on ? 2.5 : -1.5, now, 0.8);
-    if (this.source && this.musicBus) this.musicBus.gain.setTargetAtTime(on ? this.hyperDuck : this.duck, now, 0.5);
   }
 
   /** Called every frame. Cheap: it only looks at the clock, and starts a fetch or a line when one is due. */
@@ -337,9 +351,14 @@ export class Whisper {
     }
     if (this.ids.length === 0) return;
     const now = this.ctx.currentTime;
-    if (this.dueAt === null) this.dueAt = now + (this.firstGap ?? gapFor(this.seed, this.at, this.gapMin, this.gapMax));
+    if (this.dueAt === null) {
+      // The first line of a ride (or after the whisper comes back on): a dramatic moment from 10 s in cues it.
+      this.dueAt = now + (this.firstGap ?? gapFor(this.seed, this.at, this.gapMin, this.gapMax));
+      this.earliestAt = now + (this.firstGap ?? this.gapMin / 2);
+      this.cueAt = null;
+    }
     this.prefetch();
-    if (this.source || now < this.dueAt) return;
+    if (this.source || now < nextStart(this.dueAt, this.cueAt)) return;
     const id = this.ids[this.at % this.ids.length];
     const buffer = this.buffers.get(id);
     if (!buffer) return; // still on its way: it plays when it arrives
@@ -392,16 +411,11 @@ export class Whisper {
     src.buffer = buffer;
     src.connect(this.input);
     const now = ctx.currentTime;
-    if (this.musicBus) {
-      this.musicBus.gain.cancelScheduledValues(now);
-      this.musicBus.gain.setTargetAtTime(this.hyper ? this.hyperDuck : this.duck, now, 0.4);
-    }
     const mark = this.marks.get(id);
     const finish = () => {
       if (this.source !== src) return;
       this.source = null;
       this.playingId = null;
-      this.unduck();
       this.advance(true);
     };
     src.onended = () => {
@@ -419,7 +433,7 @@ export class Whisper {
     this.source = src;
     this.playingId = id;
     this.played.push(id);
-    // A little lead-in so the duck has begun before the first word; at the start of a section, the cassette's
+    // A little lead-in; at the start of a section, the cassette's
     // play key and the answering machine's beep first.
     const lead = mark?.start ? 0.25 + this.tapeIn(now + 0.25) : 0.35;
     src.start(now + lead);
@@ -493,8 +507,24 @@ export class Whisper {
     return 2.1;
   }
 
-  private unduck(): void {
-    if (this.musicBus) this.musicBus.gain.setTargetAtTime(1, this.ctx.currentTime, 1.2);
+  /** The voice's level in the city (the debug panel's slider); hyperspace keeps the same ratio louder. */
+  setLevel(level: number): void {
+    const ratio = this.hyperLevel / this.level;
+    this.level = Math.max(0, level);
+    this.hyperLevel = this.level * ratio;
+    this.voice.gain.setTargetAtTime(this.hyper ? this.hyperLevel : this.level, this.ctx.currentTime, 0.1);
+  }
+
+  /**
+   * Something dramatic has just happened (`kind` names it, for checks): the next line starts `delay` seconds from
+   * now, once the 20 s since the last line are up. A moment a few seconds early still counts, held to the 20 s.
+   */
+  cue(kind: string, delay = 1.5): void {
+    if (!this.on || !this.active || this.muted || this.source || this.cueAt !== null || this.dueAt === null) return;
+    const now = this.ctx.currentTime;
+    if (this.earliestAt - now > 4) return;
+    this.cueAt = Math.max(this.earliestAt, now + delay);
+    this.lastCue = kind;
   }
 
   /** On to the next line, after a gap; saved, so the next visit carries on from there. */
@@ -503,13 +533,19 @@ export class Whisper {
     const id = ids[this.at % ids.length];
     this.buffers.delete(id);
     this.at++;
-    let gap = gapFor(this.seed, this.at, this.gapMin, this.gapMax);
+    // With no dramatic moment, the line comes anyway late in the window (44 to 60 s).
+    let gap = gapFor(this.seed, this.at, this.gapMin + (this.gapMax - this.gapMin) * 0.6, this.gapMax);
+    let earliest = this.gapMin;
     if (this.at >= ids.length) {
       this.at = 0;
       gap = Math.max(gap, REST_AFTER_END * (this.gapMax / GAP_MAX));
+      earliest = gap;
     }
     saveAt(this.at);
-    this.dueAt = this.ctx.currentTime + (heard ? gap : 5);
+    const now = this.ctx.currentTime;
+    this.dueAt = now + (heard ? gap : 5);
+    this.earliestAt = now + (heard ? earliest : 5);
+    this.cueAt = null;
   }
 
   private stopLine(): void {
@@ -524,9 +560,9 @@ export class Whisper {
       /* already stopped */
     }
     this.hiss = null;
-    this.unduck();
     // The interrupted line is heard again, a gap after the whisper comes back on.
     this.dueAt = null;
+    this.cueAt = null;
   }
 
   status(): WhisperStatus {
@@ -537,7 +573,8 @@ export class Whisper {
       at: this.at,
       lines: this.ids?.length ?? 0,
       playing: this.playingId,
-      nextIn: this.source || this.dueAt === null ? null : Math.max(0, this.dueAt - now),
+      nextIn: this.source || this.dueAt === null ? null : Math.max(0, nextStart(this.dueAt, this.cueAt) - now),
+      cue: this.lastCue,
       played: [...this.played],
       ready: [...this.buffers.keys()],
       hyperspace: this.hyper,
@@ -546,7 +583,7 @@ export class Whisper {
 
   /** For checks and ?whisper=now: bring the next line forward to now. */
   hurry(): void {
-    if (!this.source) this.dueAt = this.ctx.currentTime;
+    if (!this.source) this.dueAt = this.earliestAt = this.ctx.currentTime;
   }
 
   /** For checks: start the reading from line `i`. */

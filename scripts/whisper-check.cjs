@@ -137,6 +137,16 @@ const fetched = [];
       // It carries on with the next line (or the one interrupted by the mute, heard again): never back to the start.
       const lastHeard = Number((await page.evaluate(() => window.battlebike.whisper.status().played)).slice(-2)[0]?.slice(1) || 0);
       check('switched on again: the reading carries on', back.length > 0 && Number(back[0].id.slice(1)) >= lastHeard, back.map((b) => b.id).join(' '));
+      // A dramatic moment cues the next line: with the latest put 25 to 30 s off, a cue brings it in a few seconds.
+      await page.evaluate(() => window.battlebike.whisper.gaps(3, 30));
+      for (let i = 0; i < 200 && (await status(page)).playing; i++) await sleep(100);
+      await sleep(3500);
+      const waiting = await status(page);
+      await page.evaluate(() => window.battlebike.whisper.cue('test', 0.5));
+      const cued = await watch(page, 6000, 'cued');
+      check('a dramatic moment cues the next line', waiting.nextIn > 15 && cued.length === 1 && (await status(page)).cue === 'test',
+        `${waiting.nextIn && waiting.nextIn.toFixed(1)} s to go before the cue; ${cued.map((c) => `${c.id} at ${c.t.toFixed(1)} s`).join(' ')}`);
+      await page.evaluate(() => window.battlebike.whisper.gaps(3, 6));
       const at = await page.evaluate(() => localStorage.getItem('battlebike.whisperAt'));
       console.log(`  saved place: ${at}`);
       await context.close();

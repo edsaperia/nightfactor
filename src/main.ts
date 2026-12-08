@@ -822,6 +822,12 @@ requestAnimationFrame(frame);
     status: () => audio.whisperStatus(),
     hurry: () => audio.whisperForChecks?.hurry(),
     jumpTo: (i: number) => audio.whisperForChecks?.jumpTo(i),
+    cue: (kind: string, delay?: number) => audio.whisperForChecks?.cue(kind, delay),
+    /** for checks: the gap range, seconds (the earliest a line may come after the last, and the latest) */
+    gaps: (min: number, max: number) => {
+      const w = audio.whisperForChecks;
+      if (w) Object.assign(w, { gapMin: min, gapMax: max });
+    },
   },
   /** the palette drift: `forceBlend('ink', 'jade', 0.5)` holds a blend, `forceBlend(null)` lets it run */
   palette: { drift, forceBlend, restart: () => restart() },
@@ -873,6 +879,7 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'bloomStrength', 0, 2, 0.05);
   // The whisper's lo-fi phone line (Ed, 2026-12-08): 0 is the clean whisper, 1 the full phone line.
   looks.add(audio, 'whisperPhone', 0, 1, 0.05).name('whisper phone line').onChange((v: number) => audio.setWhisperPhone(v));
+  looks.add(audio, 'whisperLevel', 0, 1.5, 0.05).name('whisper level').onChange((v: number) => audio.setWhisperLevel(v));
   looks.add(look, 'bloomRadius', 0, 1, 0.05);
   looks.add(look, 'bloomThreshold', 0, 1.5, 0.05);
   looks.add(look, 'exposure', 0.3, 2.5, 0.05);

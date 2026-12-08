@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gapFor, GAP_MAX, GAP_MIN, lineIds, type WhisperEntry } from '../src/audio/whisper';
+import { gapFor, GAP_MAX, GAP_MIN, lineIds, nextStart, type WhisperEntry } from '../src/audio/whisper';
 import doc from '../src/audio/reading/lines.json';
 
 const entries = (doc as { entries: WhisperEntry[] }).entries;
@@ -20,6 +20,12 @@ describe('the whisper', () => {
     expect(mean).toBeGreaterThan(35);
     expect(mean).toBeLessThan(45);
     expect(new Set(gaps.map((g) => Math.round(g))).size).toBeGreaterThan(30);
+  });
+
+  it('starts a line at a dramatic moment\'s cue, or at the latest time if none comes first', () => {
+    expect(nextStart(60, null)).toBe(60);
+    expect(nextStart(60, 27)).toBe(27);
+    expect(nextStart(50, 70)).toBe(50);
   });
 
   it('has the reading in order, every line with a unique id, l001 upwards', () => {
