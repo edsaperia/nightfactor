@@ -33,7 +33,7 @@ export interface TutorialHud {
 }
 
 export type TutorialStage =
-  | 'goal' // go as fast as you can: up to 6, with the score and the dial lit up
+  | 'goal' // swipe up to go faster: up to 6, with the score and the dial lit up
   | 'steer' // change lanes
   | 'factors' // your gang is the prime factorisation of your speed: up to 30
   | 'thirty' // 30 = 5 × 3 × 2, one prime per lane; now go down to 19
@@ -66,7 +66,8 @@ const DOWN = TOUCH ? 'Swipe <b>down</b>' : 'Press the <b>down</b> arrow';
 
 /** Ed's words (2026-12-08); "<br>" is his "/". */
 export const CARDS = {
-  goal: `Go as fast as you can<br>${TOUCH ? 'Swipe' : 'Press'} <b>up</b> to go faster`,
+  // "Go as fast as you can" taken off (Ed, 2026-12-08).
+  goal: `${TOUCH ? 'Swipe' : 'Press'} <b>up</b> to go faster`,
   steer: TOUCH ? 'Swipe <b>left</b> and <b>right</b><br>to change lanes' : 'Press the <b>left</b> and <b>right</b><br>arrows to change lanes',
   factors: 'Your gang is the<br>prime factorisation<br>of your speed<br>Go up to <b>30</b>',
   thirty: '30 = 5 × 3 × 2<br>One prime per lane<br>Now go down to <b>19</b>',

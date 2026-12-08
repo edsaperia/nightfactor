@@ -94,8 +94,9 @@ describe('tutorial (Ed’s script, 2026-12-08)', () => {
     const { s, tut, hud, ride, goTo } = setup();
     expect(tut.stage).toBe('goal');
     expect(hud.glow).toBe(true);
-    expect(hud.shown).toContain('Go as fast as you can');
-    expect(hud.shown).toContain('to go faster');
+    expect(hud.shown).toBe(CARDS.goal);
+    expect(hud.shown).not.toContain('as fast as you can'); // taken off (Ed, 2026-12-08)
+    expect(hud.shown).toContain('<b>up</b> to go faster');
     expect(hud.view).toMatchObject({ index: 0, count: 7, done: false, back: false, forward: false });
     tut.nav(1); // too soon: nothing to move on to
     ride(8);
