@@ -801,6 +801,8 @@ export class PauseScene {
   render(dt: number, band: { top: number; bottom: number }): void {
     if (!this.composer || !this.blurB || !this.riders) return;
     this.time += dt;
+    // (an overloaded jacket number steps through its pages, glitching: jacket.ts)
+    for (const p of this.posed) p.bike?.tick?.(dt);
     const w = window.innerWidth;
     const h = window.innerHeight;
     const cw = Math.round(w * this.riders.getPixelRatio());
