@@ -260,6 +260,8 @@ describe('mixed smash walls', () => {
           if (done.has(w.id)) continue;
           done.add(w.id);
           walls++;
+          // A mixed row (test/mixedRows.test.ts) takes the place of a one-prime wall, never of a gate wall.
+          if (w.primes) continue;
           const parts = s.obstacles.filter((o) => o.wall === w.id);
           if (!w.gate) {
             for (const o of parts) expect(o.level).toBe(w.prime);

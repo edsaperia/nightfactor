@@ -305,6 +305,11 @@ export interface Wall {
   done: boolean;
   /** a mixed wall: the gate, the lanes that carry its prime; the others are big pieces of ordinary primes */
   gate?: { left: number; right: number };
+  /**
+   * a mixed row (tuning.mixedRows): each lane's own small prime, left to right from `left` (2, 3 and 5 all
+   * present); `prime` is then the biggest of them
+   */
+  primes?: number[];
 }
 
 export interface SimState {
@@ -386,6 +391,8 @@ export interface SimState {
   respawns: number;
   /** how much of a mixed smash wall is owed (tuning.mixedWallShare a wall; one placed pays one off) */
   mixedOwed: number;
+  /** how much of a mixed smash row is owed (tuning.mixedRowShare a one-prime wall; one placed pays one off) */
+  mixedRowOwed: number;
   /** where the clear road after the last respawn ends (no big machine's hit-box reaches back into it) */
   clearRoadTo: number;
   /** in hyperspace (scattered poles): the open corridor's left lane on the road the last stretch filled, and that road's lanes; null when unknown */
@@ -568,6 +575,7 @@ export function createState(seed: number, t: Tuning = defaultTuning): SimState {
     // Walls draw their own random numbers too, so switching them off leaves a seeded run exactly as it was.
     wallRng: makeRng(seed ^ 0x3d1f2b7),
     mixedOwed: 0,
+    mixedRowOwed: 0,
     noWall: [],
     nextRowD: t.firstRowDist,
     rows: 0,
@@ -1314,7 +1322,10 @@ function spawnRows(s: SimState, t: Tuning): void {
     }
     if (wallPrime) {
       const wd = Math.max(branches[0].d + 2, s.nextRowD);
-      placeWall(s, wd, wallPrime, t, chooseGate(s, t, wd, wallPrime, row));
+      const gate = chooseGate(s, t, wd, wallPrime, row);
+      const mixed = gate ? null : chooseMixedRow(s, t, wd);
+      if (mixed) placeMixedRow(s, wd, mixed);
+      else placeWall(s, wd, wallPrime, t, gate);
       s.wallCount++;
       s.nextWallRow = s.rows + int(s.wallRng, t.wallGapMin, Math.max(t.wallGapMin, t.wallGapMax));
     } else {
@@ -1860,6 +1871,143 @@ function chooseGate(s: SimState, t: Tuning, d: number, prime: number, row: reado
   if (!levels.length) return null;
   s.mixedOwed -= 1;
   return { left, right: left + width - 1, levels };
+}
+
+/**
+ * The quickest way through a mixed row (tuning.mixedRows): what to swipe to, which way the new formation
+ * faces, the lane its lead bike takes, and how many swipes and lane changes that is from where it stands.
+ */
+export interface RowSolution {
+  score: number;
+  facing: -1 | 1;
+  lead: number;
+  swipes: number;
+  moves: number;
+}
+
+/** Does a formation led from `lead`, facing `facing`, break every lane of a mixed row that its bikes meet? */
+export function clearsRow(bikes: readonly Bike[], lead: number, facing: -1 | 1, primes: readonly number[], left: number): boolean {
+  return (
+    bikes.length > 0 &&
+    bikes.every((b, i) => {
+      const k = lead + facing * i - left;
+      return k >= 0 && k < primes.length && b.p > primes[k];
+    })
+  );
+}
+
+/**
+ * The quickest way through a mixed row whose lanes, from `left`, carry `primes`, within `maxSwipes` swipes: the
+ * formation as it is (facing as it does), then each score one, two... swipes away factorised afresh (a swipe
+ * may turn the formation either way), each led from every lane that keeps it on the row. Quickest is fewest
+ * swipes times transformTime plus lane changes times laneChangeTime, the lane changes counted from where the
+ * formation would stand (a swipe keeps the lead bike's lane, nudged on to the road). Null if there is none.
+ * `maxWidth`: the most bikes a swipe may make (the road's lanes where the bikes are).
+ */
+export function rowSolution(
+  s: Pick<SimState, 'score' | 'factors' | 'lead' | 'facing'>,
+  primes: readonly number[],
+  left: number,
+  maxSwipes: number,
+  t: Tuning = defaultTuning,
+  maxWidth = primes.length,
+): RowSolution | null {
+  const right = left + primes.length - 1;
+  let best: RowSolution | null = null;
+  let bestTime = Infinity;
+  for (let k = 0; k <= maxSwipes; k++) {
+    for (const n of k === 0 ? [s.score] : [s.score + k, s.score - k]) {
+      if (n < 2 || n > MAX_SCORE) continue;
+      const bikes = k === 0 ? s.factors : factorise(n);
+      if (!bikes.length || bikes.length > primes.length || (k > 0 && bikes.length > maxWidth)) continue;
+      for (const facing of k === 0 ? [s.facing] : ([1, -1] as const)) {
+        const reach = facing * (bikes.length - 1);
+        const lo = left - Math.min(0, reach);
+        const hi = right - Math.max(0, reach);
+        const from = Math.max(lo, Math.min(hi, s.lead));
+        for (let lead = lo; lead <= hi; lead++) {
+          if (!clearsRow(bikes, lead, facing, primes, left)) continue;
+          const moves = Math.abs(lead - from);
+          const time = k * t.transformTime + moves * t.laneChangeTime;
+          if (time < bestTime) {
+            bestTime = time;
+            best = { score: n, facing, lead, swipes: k, moves };
+          }
+        }
+      }
+    }
+    // Fewer swipes always win once a way is found with no lane change to make.
+    const found = best as RowSolution | null;
+    if (found && found.moves === 0) break;
+  }
+  return best;
+}
+
+/**
+ * A mixed row's primes across `lanes` lanes, from a hash (no random numbers drawn): every prime of `set` once
+ * (as many as there are lanes), the other lanes any of them, all in a shuffled order.
+ */
+export function mixedRowPrimes(seed: number, key: number, lanes: number, set: readonly number[]): number[] {
+  const out = set.slice(0, Math.min(set.length, lanes));
+  for (let i = out.length; i < lanes; i++) out.push(set[hash3(seed, key, 0x51d0 + i) % set.length]);
+  for (let i = lanes - 1; i > 0; i--) {
+    const j = hash3(seed, key, 0x7a11 + i) % (i + 1);
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+/** The small primes a mixed row mixes, at any number: 2, 3 and 5 (Ed, 2026-12-08, question 484: no 7s). */
+export const MIXED_ROW_PRIMES: readonly number[] = [2, 3, 5];
+
+/**
+ * Whether a one-prime smash wall about to be placed (fair, and not a gate wall) is a mixed row instead, and if
+ * so its primes (Ed, 2026-12-08, question 483). About `mixedRowShare` of them, from the `mixedRowFrom`-th wall
+ * on: each adds that much to what is owed, a mixed row placed pays one off (at most two owed). Fair, or it
+ * stays a one-prime wall: a formation within wallMaxSwipes swipes, led from a lane it can reach, breaks every
+ * lane it meets, with time to see it, swipe and change lanes at the speed the bikes will ride (the swipes and
+ * the lane changes counted one after the other, though the rules let them overlap). A few hashed layouts are
+ * tried before giving up.
+ */
+function chooseMixedRow(s: SimState, t: Tuning, d: number): number[] | null {
+  if (!t.mixedRows || s.wallCount < t.mixedRowFrom) return null;
+  s.mixedRowOwed = Math.min(2, s.mixedRowOwed + t.mixedRowShare);
+  if (s.mixedRowOwed < 1) return null;
+  const road = roadAt(s, d);
+  const lanes = road.right - road.left + 1;
+  if (lanes < 3) return null;
+  const set = MIXED_ROW_PRIMES;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const primes = mixedRowPrimes(s.seed, s.wallCount * 8 + attempt, lanes, set);
+    const sol = rowSolution(s, primes, road.left, t.wallMaxSwipes, t, roadLaneCount(s));
+    if (!sol) continue;
+    if (sol.swipes || sol.moves) {
+      const seconds = (d - s.dist) / Math.max(s.speed, targetSpeed(Math.max(sol.score, s.score), t));
+      const swiping = sol.swipes ? s.cooldown + (sol.swipes - 1) * t.transformTime : 0;
+      if (seconds < t.wallReactTime + swiping + sol.moves * t.laneChangeTime) continue;
+    }
+    s.mixedRowOwed -= 1;
+    return primes;
+  }
+  return null;
+}
+
+/**
+ * Stand a mixed smash row across the whole road, d metres along: each lane its own small prime, `primes`
+ * left to right (repeated if the road is wider). Used by spawnRows, by tests and by the ?wall=row switch.
+ */
+export function placeMixedRow(s: SimState, d: number, primes: readonly number[], t: Tuning = defaultTuning): Wall {
+  const road = roadAt(s, d);
+  const lanes = road.right - road.left + 1;
+  const mine = Array.from({ length: lanes }, (_, i) => primes[i % primes.length]);
+  const wall: Wall = { id: s.nextId++, d, prime: Math.max(...mine), left: road.left, right: road.right, smashed: 0, hits: 0, done: false, primes: mine };
+  s.walls.push(wall);
+  s.walls.sort((a, b) => a.d - b.d);
+  for (let lane = road.left; lane <= road.right; lane++) {
+    placeObstacle(s, lane, d, mine[lane - road.left], t);
+    s.obstacles[s.obstacles.length - 1].wall = wall.id;
+  }
+  return wall;
 }
 
 /** A well-mixed hash of three whole numbers (no random numbers drawn, so nothing else in a seeded run moves). */
