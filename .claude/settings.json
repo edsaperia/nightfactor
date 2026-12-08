@@ -33,9 +33,6 @@
       "Bash(git commit *)",
       "Bash(git push *)",
       "Bash(git merge *)"
-    ],
-    "ask": [
-      "Bash(gh api -X PUT repos/*/pulls/*/merge*)"
     ]
   }
 }
