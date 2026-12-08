@@ -35,6 +35,7 @@ import { bikeEnvironment, type Bike } from './bike';
 import { aside, live, quietly } from './colors';
 import { bikeForPrime, recolourBike } from './view';
 import { eraOf, type Era } from './bikeLadder';
+import { figureTilt } from './lightFigure';
 import { poseFormation, type PosedRider } from './posePlan';
 import { frameFormation } from './poseFrame';
 import { detailBike, detailPhase, type DetailStats } from './closeDetail';
@@ -148,10 +149,11 @@ const IDLE_NEEDED = 12;
 const STARVED = 2;
 
 /** The formation's riders for a peak, with their keys in the cache. */
-function wanted(peak: number): Want[] {
+function wanted(peak: number, figures = false): Want[] {
   const riders = poseFormation(peak, 99);
   // Every bike in the era of the number shown, each its own prime's size (the same rule as in play).
-  const era = eraOf(peak);
+  // (in hyperspace, the figures of light it is ridden as there: question 497)
+  const era: Era = figures ? 'figure' : eraOf(peak);
   return riders.map((r, i) => ({ key: `${r.prime}/${era}/${i}`, prime: r.prime, era, seed: r.prime * 7919 + i * 104729, count: riders.length }));
 }
 type Want = { key: string; prime: number; era: Era; seed: number; count: number };
@@ -201,6 +203,8 @@ export class PauseScene {
   private fog = new THREE.Fog(0x000000, 30, 70);
   private posed: Posed[] = [];
   private peak = -1;
+  /** in hyperspace: the riders are shown as the figures of light they are there (set by main.ts each frame) */
+  figures = false;
   private time = 0;
   private fade = 0;
   /** the models are built and their shaders compiled */
@@ -265,6 +269,10 @@ export class PauseScene {
       e.heavy = false;
       if (!e.bike) {
         e.bike = bikeForPrime(e.prime, e.era);
+      } else if (!e.job && !e.stats && e.era === 'figure') {
+        // A figure of light is already as it is drawn close up: nothing to sculpt or refine.
+        e.bike.setTilt?.(figureTilt(this.peak || 1e9));
+        e.stats = { trisBefore: 0, trisAfter: 0, refined: 0, added: 0, energy: true, bodyTris: 0, bodyVerts: 0 };
       } else if (!e.job && !e.stats) {
         // A head for each rider, in full close-up detail (every part in its own colours, the face gear).
         e.bike.setHead(e.seed, true);
@@ -317,7 +325,7 @@ export class PauseScene {
     const t0 = performance.now();
     // Also a cap on the steps, should the clock not move (a coarse one, or the bench's, held still within a frame).
     let steps = 0;
-    for (const w of wanted(peak)) {
+    for (const w of wanted(peak, this.figures)) {
       const e = this.entry(w);
       while (!e.stats) {
         const spent = performance.now() - t0;
@@ -335,7 +343,7 @@ export class PauseScene {
   /** Let go of the riders not in the formation shown or wanted, beyond `KEEP`. */
   private trim(peak: number): void {
     if (this.cache.size <= KEEP) return;
-    const keep = new Set([...wanted(peak), ...(this.peak > 0 ? wanted(this.peak) : [])].map((w) => w.key));
+    const keep = new Set([...wanted(peak, this.figures), ...(this.peak > 0 ? wanted(this.peak, this.figures) : [])].map((w) => w.key));
     const old = [...this.cache.values()].filter((e) => !keep.has(e.key)).sort((a, b) => a.used - b.used);
     while (this.cache.size > KEEP && old.length) {
       const e = old.shift()!;
@@ -379,7 +387,7 @@ export class PauseScene {
     requestIdleCallback((deadline) => {
       this.idleAsked = false;
       if (this.target !== peak) return;
-      for (const w of wanted(peak)) {
+      for (const w of wanted(peak, this.figures)) {
         const e = this.entry(w);
         while (!e.stats) {
           const left = deadline.timeRemaining();
@@ -399,7 +407,7 @@ export class PauseScene {
 
   /** Whether the riders for `peak` are all built (for the checks). */
   isBuilt(peak: number): boolean {
-    return wanted(peak).every((w) => this.cache.get(w.key)?.stats);
+    return wanted(peak, this.figures).every((w) => this.cache.get(w.key)?.stats);
   }
 
   // --- Pausing -----------------------------------------------------------------------------------------
@@ -659,7 +667,7 @@ export class PauseScene {
     this.peak = peak;
     this.layoutKey = '';
     const riders = poseFormation(peak, 99);
-    wanted(peak).forEach((w, i) => {
+    wanted(peak, this.figures).forEach((w, i) => {
       const entry = this.entry(w);
       // a stand-in until it is built: posed is filled in as riders finish (see `render`)
       this.posed.push({ entry, bike: entry.bike!, rider: riders[i], phase: i * 1.7 });

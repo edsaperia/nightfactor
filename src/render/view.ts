@@ -12,7 +12,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { FlarePass, makeLensPass } from './lens';
 import { APPROACH_TIME } from '../approach';
-import { roadView, speedFeel, STEP, type AuxRoad, type Obstacle, type RoadSegment, type SimEvent, type SimState, type Stretch } from '../sim/sim';
+import { inHyperspace, roadView, speedFeel, STEP, type AuxRoad, type Obstacle, type RoadSegment, type SimEvent, type SimState, type Stretch } from '../sim/sim';
 import { Wrecks } from './wrecks';
 import type { Tuning } from '../sim/tuning';
 import { factorise, MAX_SCORE } from '../sim/primes';
@@ -44,6 +44,7 @@ import { bridgeLift, drawbridgeAt, humpY } from './drawbridge';
 import { SkyDome } from './sky';
 import { HEADLIGHT_WHITE, Headlights } from './headlights';
 import { eraAhead, eraOf, ERAS, isEnergy, nextEra, type Era } from './bikeLadder';
+import { figureTilt } from './lightFigure';
 import { joinDrift } from './world';
 import { MAX_TIMES, TimesSigns, timesPlaces, type TimesPlace, type TimesRider } from './times';
 import { CameraDirector, cinematic } from './director';
@@ -328,6 +329,10 @@ const STAGGER_CARRY = 0.8;
 
 /** A bike changing into another in the same lane takes this long. */
 const MORPH_TIME = 0.46;
+/** going into hyperspace, how long a machine takes to stream away into light (seconds) */
+const STREAM_TIME = 1.0;
+/** how quickly the figures of light follow the lean the number asks for (seconds) */
+const TILT_EASE = 0.6;
 /** the most bikes of one prime built ahead of a change of era (a longer pack builds the rest at the change) */
 const PREBUILD_MOST = 12;
 /** in a change of era, how long each rider waits after the one before (seconds) */
@@ -451,6 +456,9 @@ interface Rider {
   /** the bike this one is changing from, on the spot, and how far through (0..1) */
   old: Bike | null;
   morph: number;
+  /** how long its change of machine takes (seconds), and whether the old one streams away (into hyperspace) */
+  morphTime?: number;
+  stream?: boolean;
   trail: Trail;
   /** each rider drifts about its place to its own rhythm */
   phase: number;
@@ -517,6 +525,8 @@ const WARM_BIKES: [number, Era][] = [
   // the new eras (exo, hover, phase, light, starship): their energy and glass are shaders of their own; in
   // each era a scooter, a cruiser, a superbike and a titan (the families add a box, a backrest, a canopy, pods)
   ...ERAS.slice(1).flatMap(({ era }) => [3, 17, 29, 1009].map((p): [number, Era] => [p, era])),
+  // hyperspace's figures of light (lightFigure.ts): the bikes' own kinds of material, warmed all the same
+  [3, 'figure'],
 ];
 
 /** Where a bike is kept in the pools: its prime (its size) and its era. */
@@ -569,8 +579,14 @@ export class View {
   private bursts: Bursts;
   /** spare bike models, by prime */
   private bikePool = new Map<string, Bike[]>();
-  /** the era the formation rides in (from the number, with a little hysteresis: bikeLadder.ts nextEra) */
+  /**
+   * the era the formation is drawn in: the number's (`numberEra`, with a little hysteresis: bikeLadder.ts
+   * nextEra), or in hyperspace `figure`, the riders as figures of light (lightFigure.ts)
+   */
   era: Era = 'today';
+  numberEra: Era = 'today';
+  /** how far the figures of light lean forward now (radians, eased towards figureTilt of the number) */
+  private tilt = 0;
   /** the era the number is about to bring (its bikes are built ahead, into the pool), and the time spent on that this frame (ms) */
   private eraNext: Era | null = null;
   private prebuildSpent = 0;
@@ -1686,11 +1702,14 @@ export class View {
    * together (the change of machine on a swipe), each rider a beat after the one nearer the middle so the
    * change ripples across rather than popping. A number hovering at a boundary never flickers (nextEra).
    */
-  private followEra(state: SimState): void {
-    const era = nextEra(state.score, this.era);
-    if (era === this.era) return;
-    this.era = era;
-    this.obstacles.era = era;
+  private followEra(state: SimState, dt: number): void {
+    this.numberEra = nextEra(state.score, this.numberEra);
+    this.obstacles.era = this.numberEra;
+    // In hyperspace the bikes fade out and the riders are figures of light (Ed, question 497): from the moment
+    // the formation's front crosses into the strip until it leaves it, and so never flickering.
+    this.era = inHyperspace(state, state.dist) ? 'figure' : this.numberEra;
+    // How far the figures lean: by the number, eased (no jumps).
+    this.tilt += (figureTilt(state.score) - this.tilt) * Math.min(1, dt / TILT_EASE);
   }
 
   /**
@@ -1700,7 +1719,8 @@ export class View {
    */
   private prebuildEra(state: SimState): void {
     this.prebuildSpent = 0;
-    const era = eraAhead(state.score, this.era);
+    // In hyperspace: the bikes the riders will re-form into as they leave it, in the number's era.
+    const era = this.era === 'figure' ? this.numberEra : eraAhead(state.score, this.era);
     this.eraNext = era;
     if (!era || !state.alive) return;
     // What to have ready: the formation's own primes in the coming era, and the bikes of the numbers one
@@ -1714,6 +1734,8 @@ export class View {
       };
       for (const slot of this.slots) add(slot.prime, era, slot.power);
       for (const next of [state.score + 1, state.score - 1]) {
+        // (in hyperspace a swipe brings figures of light, built at once: they are cheap)
+        if (this.era === 'figure') continue;
         const e = nextEra(next, this.era);
         if (e === this.era || next < 2 || next > MAX_SCORE) continue;
         for (const f of factorise(next)) add(f.p, e, f.e);
@@ -1748,8 +1770,12 @@ export class View {
         if (r.old) this.putBike(r.old);
         r.old = r.bike;
         r.old.setAssembly(1);
+        // Into hyperspace each machine streams away into light, tail first, over about a second, as the
+        // rider gathers out of light; out of it the machine flies together round the rider.
+        r.morphTime = this.era === 'figure' ? STREAM_TIME : MORPH_TIME;
+        r.stream = this.era === 'figure' && !!r.old.streamAway;
         // (negative: waiting its turn, ERA_RIPPLE apart)
-        r.morph = (-ERA_RIPPLE * k++) / MORPH_TIME;
+        r.morph = (-ERA_RIPPLE * k++) / r.morphTime;
         r.bike = this.getBike(slot.prime);
         r.bike.setHead(r.head);
         r.bike.setAssembly(0);
@@ -2072,19 +2098,24 @@ export class View {
       // Changing machine on the spot: the old one shrinks away as the new one swells, with a little bounce.
       let grow = 1;
       if (r.old) {
-        r.morph += dt / MORPH_TIME;
+        r.morph += dt / (r.morphTime ?? MORPH_TIME);
         const m = Math.max(0, Math.min(1, r.morph));
-        // The old machine flies apart, part by part, as the new one's parts fly in and lock together.
+        // The old machine flies apart, part by part, as the new one's parts fly in and lock together
+        // (or, going into hyperspace, streams away tail first as the figure of light gathers).
         r.old.group.position.set(x, 0, z);
-        r.old.setAssembly(Math.max(0, 1 - m / 0.6));
+        if (r.stream) r.old.streamAway!(1 - m);
+        else r.old.setAssembly(Math.max(0, 1 - m / 0.6));
         r.bike.setAssembly(Math.min(1, m / 0.92));
-        grow = 1 + Math.sin(m * Math.PI) * 0.06;
+        grow = r.stream ? 1 : 1 + Math.sin(m * Math.PI) * 0.06;
         if (m >= 1) {
           r.bike.setAssembly(1);
           this.putBike(r.old);
           r.old = null;
+          r.stream = false;
+          r.morphTime = MORPH_TIME;
         }
       }
+      r.bike.setTilt?.(this.tilt);
       r.bike.group.scale.setScalar(r.bike.spec.scale * grow);
       r.bike.group.scale.y *= hopSquash;
       // The rider shifts about, easing from one way of sitting to the next.
@@ -2454,7 +2485,7 @@ export class View {
     this.bursts.update(dist, dt, this.lift, this.floor, this.elevation);
     pt = perfSlow(pt, 'walls, ramps, wrecks update');
     // The era first, so bikes new to the formation come in it; then whoever still rides the old era changes.
-    this.followEra(state);
+    this.followEra(state, dt);
     const rebuilt = this.syncFormation(state, leadLane);
     this.restyle();
     this.rideIncoming(state, alpha, dist, dt);

@@ -100,7 +100,12 @@ export const isEnergy = (style: BikeStyle) => style === 'phase' || style === 'li
 // A bike is its family drawn in the era: every size in every era.
 
 export type Family = 'scooter' | 'street' | 'cruiser' | 'super' | 'titan';
-export type Era = 'today' | 'exo' | 'hover' | 'phase' | 'light' | 'star';
+export type Era = 'today' | 'exo' | 'hover' | 'phase' | 'light' | 'star' | 'figure';
+/**
+ * `figure` is not a number's era: it is hyperspace's (Ed, 2026-12-08, question 497), where the bikes fade out
+ * and the riders are figures of light (src/render/lightFigure.ts). The view takes it while the formation is in
+ * the strip and goes back to the number's era (nextEra) as it leaves.
+ */
 
 export interface EraInfo {
   era: Era;
@@ -159,7 +164,7 @@ export function familyForTier(tier: number): Family {
 
 /** The style of body the drawing builds for a family in an era: the family itself today, the era's body after. */
 export function styleFor(family: Family, era: Era): BikeStyle {
-  return era === 'today' ? family : era;
+  return era === 'today' ? family : era === 'figure' ? 'light' : era;
 }
 
 /** Knots of the size, by tier: [tier, scale]. 2 at 0.74, 41 at 1.25, 1,000 at 1.5. */

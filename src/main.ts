@@ -596,6 +596,7 @@ function frame(now: number): void {
   if (mode !== 'title' && !params.has('plainpause') && loadReadyCalled) {
     pauseScene ??= makePauseScene();
     const pb = perfStart();
+    pauseScene.figures = view.era === 'figure';
     pauseScene.prebuild(state.peak, view.buildRoom(), dt);
     perfSlow(pb, 'pause riders (background)', 1);
   }
