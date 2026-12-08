@@ -18,7 +18,7 @@
  *                     or any address with --query alone (--scene custom)
  *   --steps N         steps to run after the scene is loaded (default: the last shot, or 120)
  *   --shots 0,60,120  shoot at these steps (counted from the loaded scene; default: the last step)
- *   --size phone      phone (390x844, touch), desktop (1280x720), landscape (844x390, touch), or WxH;
+ *   --size phone      phone (390x844, touch), desktop (1280x720), landscape (844x390, touch), or WxH (WxHt: touch);
  *                     several, comma separated
  *   --scale 1         device pixel ratio (default 1: quick to draw; --final uses 2 on phone and landscape)
  *   --final           full-size pictures (phone and landscape at scale 2)
@@ -76,9 +76,10 @@ const SIZES = {
 function sizeOf(name, scale, final) {
   let s = SIZES[name];
   if (!s) {
-    const m = /^(\d+)x(\d+)$/.exec(name);
+    // WxH, or WxHt for a touch screen (a phone or tablet, drawn at scale 2 for the final pictures).
+    const m = /^(\d+)x(\d+)(t?)$/.exec(name);
     if (!m) throw new Error(`bad size ${name}`);
-    s = { width: +m[1], height: +m[2], touch: false, final: 1 };
+    s = { width: +m[1], height: +m[2], touch: !!m[3], final: m[3] ? 2 : 1 };
   }
   return { ...s, name, scale: scale || (final ? s.final : 1) };
 }

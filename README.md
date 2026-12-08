@@ -24,7 +24,7 @@ Controls, one action per swipe:
 | up / down | arrows, W / S | score +1 / -1 |
 | up-left / up-right | Q / E | score +1, new bikes line up to that side of the lead bike |
 | down-left / down-right | Z / C | score -1, same |
-| pause button (beside the sound button) | Space, Esc | pause and resume (holding the key does not repeat; Enter or a tap anywhere on the pause screen also resume; on the title card Space starts the game instead); see [The pause screen](docs/SCREENS.md#the-pause-screen) |
+| pause button (beside the sound button) | Space, Esc | pause and resume (holding the key does not repeat; Enter, the pause screen's Resume button or a tap anywhere on it also resume; on the title card Space starts the game instead); see [The pause screen](docs/SCREENS.md#the-pause-screen) |
 
 ## Run it
 
@@ -42,7 +42,7 @@ npm run zfight         # the z-fight sweep: every place two surfaces fight over 
 
 ## Credits
 
-The whisper heard during play reads *The Riemann Hypothesis for humans* by Olga Holtz (arXiv:2612.03144, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), with each change from the original noted in `src/audio/reading/lines.json`. Text: Olga Holtz, The Riemann Hypothesis for humans, arXiv:2612.03144, CC BY 4.0. It opens with an added line ("It's a proof of the Riemann Hypothesis..."), starts from the introduction's "All sums over j use positive integers", reads every equation aloud in words, says some critical phrases twice, and keeps the acknowledgements for the end. On the pause screen the credit is in Japanese: ささやきの原文：オルガ・ホルツ「The Riemann Hypothesis for humans」（人間のためのリーマン予想）arXiv:2612.03144・CC BY 4.0. The test voice is [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (Apache-2.0), whispered offline (`scripts/whisper-render.py`).
+The whisper heard during play reads *The Riemann Hypothesis for humans* by Olga Holtz (arXiv:2612.03144, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), with each change from the original noted in `src/audio/reading/lines.json`. Text: Olga Holtz, The Riemann Hypothesis for humans, arXiv:2612.03144, CC BY 4.0. It opens with an added line ("It's a proof of the Riemann Hypothesis..."), starts from the introduction's "All sums over j use positive integers", reads every equation aloud in words, says some critical phrases twice, and keeps the acknowledgements for the end. On the pause screen (its Credits card) the credit is in Japanese: ささやきの原文：オルガ・ホルツ「The Riemann Hypothesis for humans」（人間のためのリーマン予想）arXiv:2612.03144・CC BY 4.0. The test voice is [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (Apache-2.0), whispered offline (`scripts/whisper-render.py`).
 
 ## Documentation
 
