@@ -1,0 +1,25 @@
+import { describe, expect, it } from 'vitest';
+import { MARGIN_CUT, marginAlpha } from '../src/render/hyperspace';
+import src from '../src/render/hyperspace.ts?raw';
+
+// The critical strip's margin outside its rails (the coordinator's live check, 2026-12-08): it was drawn dark and wrote
+// depth for metres beyond the rail, so where a fork's branch lay level with the road it hid the branch and left ragged
+// black holes onto the void beside the bikes. Outside the rails the strip is now only the rails' glow, drawn as opaque as
+// it is bright, and not drawn at all (so writing no depth) where that is faint.
+describe("the strip's margin never hides what lies beside it", () => {
+  it('a dark margin is not drawn at all, however close to the rail', () => {
+    for (const dm of [0.05, 0.3, 1, 3, 6]) expect(marginAlpha(dm, 0.05)).toBe(0);
+  });
+  it('the bright rail glow is drawn just outside the rail, and gone within a metre and a half', () => {
+    expect(marginAlpha(0.1, 2)).toBeGreaterThan(0.9);
+    expect(marginAlpha(1.5, 2)).toBe(0);
+    for (const dm of [0, 0.2, 0.5, 1, 1.4, 2, 4]) {
+      const a = marginAlpha(dm, 2);
+      expect(a === 0 || a >= MARGIN_CUT).toBe(true);
+    }
+  });
+  it('the shader discards the faint margin (so it writes no depth) by the same rule', () => {
+    expect(src).toContain('float glowA = clamp(max(col.r, max(col.g, col.b)) * 1.5, 0.0, 1.0);');
+    expect(src).toContain('if (inside < 0.5 && edgeA < ${MARGIN_CUT}) discard;');
+  });
+});

@@ -47,22 +47,28 @@ function blockedAt(poles: Obstacle[], road: (d: number) => RoadSegment, width: n
   const reach = OBSTACLE_SHAPE.pole.halfLength + 1.2;
   const near = poles.filter((o) => o.d > d0 - cell && o.d < d1 + cell);
   let alive: Set<number> | null = null;
+  let lastW = 0;
   for (let x = d0; x < d1; x += cell) {
     const r = road(x);
     const w = Math.max(1, Math.min(r.right - r.left, width));
     const clear = (lane: number) => !near.some((o) => Math.round(o.lane) === lane && o.d + reach > x && o.d - reach < x + cell);
-    const fits = (lead: number) => {
-      for (let l = lead; l < lead + w; l++) if (l < r.left || l > r.right || !clear(l)) return false;
+    const fits = (lead: number, wide = w) => {
+      for (let l = lead; l < lead + wide; l++) if (l < r.left || l > r.right || !clear(l)) return false;
       return true;
     };
+    // (where the road widens, a wider formation is needed from here on: from any lane it held it may spread over the new one)
+    const grown = alive !== null && w > lastW;
     const next = new Set<number>();
     for (let lead = r.left; lead + w - 1 <= r.right; lead++) {
       if (!fits(lead)) continue;
-      // reachable from the cell before: held, or moved one lane (both positions clear through this cell)
-      if (alive === null || alive.has(lead) || (alive.has(lead - 1) && fits(lead - 1)) || (alive.has(lead + 1) && fits(lead + 1))) next.add(lead);
+      // reachable from the cell before: held, or moved one lane (both positions clear through this cell, the old one at
+      // the width it had), or spread over a lane the road just gained
+      const was = (l: number) => alive!.has(l) && fits(l, lastW);
+      if (alive === null || alive.has(lead) || was(lead - 1) || was(lead + 1) || (grown && (alive.has(lead + 1) || alive.has(lead - 1)))) next.add(lead);
     }
     if (!next.size) return x;
     alive = next;
+    lastW = w;
   }
   return null;
 }
@@ -113,11 +119,12 @@ describe('scattered poles leave a way through over any stretch', () => {
         const road = (d: number) => roads.filter((r) => r.d <= d).pop() ?? roadAt(s, d);
         const from = s.hyperspace[0].from;
         const to = Math.max(...poles.map((o) => o.d));
-        expect(poles.length).toBeGreaterThan(50);
+        // (enough poles to have been put to the test: fewer since the poles were thinned, Ed 2026-12-08)
+        expect(poles.length).toBeGreaterThan(35);
         expect(blockedAt(poles, road, factorise(score).length, speed, from, to)).toBeNull();
         checked += poles.length;
       }
-      expect(checked).toBeGreaterThan(300);
+      expect(checked).toBeGreaterThan(220);
     });
   }
 
@@ -197,7 +204,7 @@ describe('poles are seen coming (Ed, 2026-12-07: "hyperspace poles on the strip 
           s.obstacles = s.obstacles.filter((o) => !(o.d - s.dist < 12 && o.d - s.dist > -3));
           for (const [id, d] of live) if (d - s.dist <= 12 && d - s.dist > -3) live.delete(id);
         }
-        expect(firstAhead.length).toBeGreaterThan(30);
+        expect(firstAhead.length).toBeGreaterThan(20);
         // (a pole stands at its own distance a few metres either way of its stretch: 300 m is spawnAhead less that)
         expect(Math.min(...firstAhead)).toBeGreaterThan(tuning.spawnAhead - 20);
         expect(vanished).toBe(0);
