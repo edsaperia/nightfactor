@@ -26,7 +26,7 @@ Names for the parts of the game, literal and stable, added as they are decided. 
 - **rider lag**: the rider's shoulders, then head, following the bike's roll a beat late (`look.riderLag`).
 - **unevenness**: worn lane paint and irregular street furniture (`look.uneven`; 0 is perfectly regular).
 - **merge seam**: the barrier and hatching that keep a joining road closed until the rules open it.
-- **jump ramp**: a lit kicker in one lane (glowing face with chevrons, a "+1" badge with an up arrow); the bikes in its lane jump and land one number higher (PR #27, `src/render/ramps.ts`, rules in `jumpRamps`/`placeRamps`).
+- **jump ramp**: a lit kicker in one lane (glowing face with chevrons, and just "+1" floating above it in the ramp's colour, the hologram it had before PR #149: Ed, 2026-12-08); the bikes in its lane jump and land one number higher (PR #27, `src/render/ramps.ts`, rules in `jumpRamps`/`placeRamps`).
 - **ramp run-up**: the chevrons painted along a jump ramp's lane for the 2.5 s before it, at least 100 m (at most 200 m), the length fixed by the rules when the ramp is placed (`Ramp.runup`, `src/sim/rampRunup.ts`), and kept clear of obstacles (Ed, 2026-12-07; `tuning.rampRunupClear`) (`src/render/runup.ts`, `src/render/runupPattern.ts`, `look.rampRunup`).
 - **ripples**: waves of light running along a ramp's run-up toward it and on up the kicker's chevrons, one every 30 m, ahead of the bikes at any speed (Ed, 2026-12-07, so ramps read as a gift, not a hazard; `rampRipple`, `runupRipple`, `rippleLead`).
 - **jumped bike**: a bike carrying the number a jump ramp gave it (a 6 from a 5), until the next swipe re-factorises the score (`jumpedFrom` in the state; its jacket number is plain, the ring in the ramp's colour taken out, Ed 2026-12-07).
