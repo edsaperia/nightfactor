@@ -1,23 +1,59 @@
 /**
  * The game's side of the loading screen (the inline script at the top of index.html, which draws
- * ζ(½ + it) at a steady pace through the zeros of zeta). When the game says it is ready, the screen
- * hands over at the next zero the curve reaches. Where there is no loading screen (the garage, the
- * tests) these do nothing.
+ * ζ(½ + it) at a steady pace through the zeros of zeta). When the game says it is ready it starts drawing
+ * behind the screen; once a few frames in a row have come smoothly (no first-draw compile stall left to
+ * show through), the screen fades the city in behind the curve, then the curve away, then the title card in.
+ * Where there is no loading screen (the garage, the tests) these do nothing.
  */
 interface Loader {
   ready(quick: boolean): void;
+  city(): void;
   showing(): boolean;
 }
 
 const loader = (): Loader | undefined =>
   typeof window === 'undefined' ? undefined : (window as unknown as { nfLoad?: Loader }).nfLoad;
 
+/**
+ * When the city behind the loading screen is drawing smoothly enough to be shown: `need` frame intervals in a
+ * row no longer than `smoothMs`, or `patienceMs` after the first frame however it goes (a slow device shows
+ * what it has rather than wait for ever).
+ */
+export class SmoothStart {
+  private run = 0;
+  private last = -1;
+  private first = -1;
+  constructor(
+    readonly need = 3,
+    readonly smoothMs = 50,
+    readonly patienceMs = 2500,
+  ) {}
+
+  /** A frame was drawn behind the screen at `now` (ms): true once the city can be shown. */
+  drawn(now: number): boolean {
+    if (this.first < 0) this.first = now;
+    else this.run = now - this.last <= this.smoothMs ? this.run + 1 : 0;
+    this.last = now;
+    return this.run >= this.need || now - this.first >= this.patienceMs;
+  }
+}
+
+const smooth = new SmoothStart();
+let cityAsked = false;
+
 /** Everything is ready. quick: a debug address that skips the title, so hand straight over to play. */
 export function loadReady(quick: boolean): void {
   loader()?.ready(quick);
 }
 
-/** True while the loading screen still covers the game. */
+/** The game drew a frame behind the loading screen (after loadReady): shows the city once they come smoothly. */
+export function loadFrameDrawn(now: number): void {
+  if (cityAsked || !smooth.drawn(now)) return;
+  cityAsked = true;
+  loader()?.city();
+}
+
+/** True while the loading screen still covers the game (until the title card starts to fade in). */
 export function loadingShowing(): boolean {
   return loader()?.showing() ?? false;
 }

@@ -54,7 +54,7 @@ async function open(browser, port, size, query) {
     if (window.nfLoad) window.nfLoad.showing = () => false;
     const loader = document.getElementById('loader');
     if (loader) loader.style.display = 'none';
-    document.documentElement.classList.remove('nf-loading', 'nf-card');
+    document.documentElement.classList.remove('nf-loading');
     window.__bench.sync = () => {};
   });
   await page.evaluate(() => document.fonts.ready);
