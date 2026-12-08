@@ -84,7 +84,7 @@ async function main() {
         if (window.nfLoad) window.nfLoad.showing = () => false;
         const loader = document.getElementById('loader');
         if (loader) loader.style.display = 'none';
-        document.documentElement.classList.remove('nf-loading', 'nf-card');
+        document.documentElement.classList.remove('nf-loading');
         window.__bench.sync = () => {};
       });
       const client = await context.newCDPSession(page);

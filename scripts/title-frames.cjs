@@ -41,14 +41,16 @@ async function main() {
       fs.writeFileSync(path.join(out, `${name}-title.jpg`), Buffer.from(shot.data, 'base64'));
       await context.close();
     }
-    // The handover, on the real clock: as the card starts sliding, part way, and as the curve fades.
+    // The hand-over, on the real clock: the city fading in behind the curve, the curve fading away, the title card.
     {
       const context = await browser.newContext({ viewport: size, deviceScaleFactor: 1 });
       const page = await context.newPage();
       await page.goto(url);
-      await page.waitForFunction(() => document.documentElement.classList.contains('nf-card'), null, { timeout: 120000 });
-      for (const [label, wait] of [['handover-sliding', 250], ['handover-fading', 850], ['handover-done', 1500]]) {
-        await page.waitForTimeout(label === 'handover-sliding' ? wait : wait - (label === 'handover-fading' ? 250 : 850));
+      await page.waitForFunction(() => document.getElementById('loader').classList.contains('city'), null, { timeout: 120000 });
+      let at = 0;
+      for (const [label, wait] of [['handover-city', 500], ['handover-curve-fading', 1700], ['handover-title', 2600], ['handover-done', 3400]]) {
+        await page.waitForTimeout(wait - at);
+        at = wait;
         await page.screenshot({ path: path.join(out, `${name}-${label}.jpg`), type: 'jpeg', quality: 72 });
       }
       await context.close();

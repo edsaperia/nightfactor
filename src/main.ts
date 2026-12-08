@@ -25,7 +25,7 @@ import { primeIndex } from './sim/primes';
 import { holdRoad, Tutorial } from './tutorial';
 import { titleFontLoaded } from './render/titleFont';
 import { numberFontLoaded } from './render/font';
-import { loadingShowing, loadReady } from './loading';
+import { loadFrameDrawn, loadingShowing, loadReady } from './loading';
 import { PauseScene } from './render/pauseScene';
 import { BUILD, changedSettings, debugLines, snapshotSettings } from './debugLine';
 import { deviceNow } from './deviceInfo';
@@ -591,8 +591,9 @@ function frame(now: number): void {
   perfSlow(pt, 'HUD and sound');
   // The palette drifts with play (a pinned palette stays put).
   drift.advance(gameDt, palettePinned ? 0 : look.paletteDrift, look.paletteStep);
-  // Behind the loading screen, draw the first frame (it compiles the shaders) and then nothing more
-  // until the screen starts to fade, so the curve has the whole machine to itself.
+  // Behind the loading screen, draw the first frame (it compiles the shaders) and then nothing more until
+  // the game is ready, so the curve has the whole machine to itself; from then on draw behind it (the
+  // title-card camera), and the screen fades the city in once those frames come smoothly (src/loading.ts).
   // The quality ladder judges real frames only: none in slow motion or a hit-stop, and none until the
   // loading screen has gone and two more seconds have passed (the first draws of things are slow).
   view.qualityHold = freeze > 0 || slowMo > 0;
@@ -600,7 +601,8 @@ function frame(now: number): void {
     judging = true;
     view.startJudging(performance.now() + 2000);
   }
-  if (!firstFrame || !loadingShowing()) view.render(state, acc / STEP, gameDt);
+  if (!firstFrame || loadReadyCalled || !loadingShowing()) view.render(state, acc / STEP, gameDt);
+  if (loadReadyCalled && loadingShowing()) loadFrameDrawn(performance.now());
   // The pause screen's detailed riders, built in the background with what is left of the frame's build
   // budget, so they are usually ready before a pause (src/render/pauseScene.ts). Not on the title card or in a
   // replay's quiet catch-up, and not with ?plainpause.

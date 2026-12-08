@@ -1,15 +1,16 @@
 #!/usr/bin/env node
 /**
- * The loading screen (ζ(½ + it) drawing itself until the first zero), in real time: frames from the
- * first paint to the handover through the zeros, the time to first paint, and how long the screen shows, on a fast
- * connection and a throttled one (Chromium's network and CPU throttling).
+ * The loading screen (ζ(½ + it) looping through the origin), in real time: frames from the first paint to
+ * the hand-over (the city fading in behind the curve, the curve fading away, the title card), the time to
+ * first paint, and when each step came, on a fast connection and a throttled one (Chromium's network and
+ * CPU throttling).
  *
  *   node scripts/loader-frames.cjs [--dist DIR] [--out DIR] [--query 'seed=3']
  *
- * Prints a JSON summary: the timings of real loads (and the zero each ended at), then clean strips of
- * the curve alone, the game held back and "ready" given by hand: early (<out>/fast-<size>-NN.jpg, ends
- * at the first zero) and late (slow-…, a later zero); then the real
- * handover to the title card (handover-<size>-fade.jpg, -title.jpg).
+ * Prints a JSON summary: the timings of real loads (ms in page time: ready, city starting to show, title card
+ * starting to fade in, screen put away), then clean strips of the curve alone, the game held back and the
+ * hand-over asked for by hand: early (<out>/fast-<size>-NN.jpg) and late (slow-…, its tail of a few loops
+ * fading); then the real hand-over to the title card, a frame every 250 ms (handover-<size>-NN.jpg).
  */
 'use strict';
 const { chromium } = require('playwright');
@@ -51,12 +52,17 @@ async function run(browser, url, size, net, out, shots) {
       if (!l) return requestAnimationFrame(watch);
       const ready = l.ready;
       l.ready = (q) => { window.__marks.push(['ready', performance.now()]); ready(q); };
-      const gone = () => {
+      const seen = {};
+      const look = () => {
         const el = document.getElementById('loader');
-        if (el && el.classList.contains('gone')) window.__marks.push(['handover', performance.now()]);
-        else requestAnimationFrame(gone);
+        const now = performance.now();
+        const note = (name, yes) => { if (yes && !seen[name]) { seen[name] = true; window.__marks.push([name, now]); } };
+        note('city', el.classList.contains('city'));
+        note('handover', el.classList.contains('gone'));
+        note('end', el.style.display === 'none');
+        if (!seen.end) requestAnimationFrame(look);
       };
-      gone();
+      look();
     };
     watch();
   });
@@ -85,7 +91,6 @@ async function run(browser, url, size, net, out, shots) {
   await page.evaluate(() => window.nfLoad.probe());
   await page.waitForTimeout(100);
   const result = await page.evaluate(() => ({
-    endedAtZero: window.nfLoadProbe && window.nfLoadProbe.arrivedT,
     firstPaint: performance.getEntriesByType('paint').map((p) => [p.name, Math.round(p.startTime)]),
     marks: window.__marks.map(([s, t]) => [s, Math.round(t)]),
     problem: document.getElementById('problem').textContent,
@@ -108,7 +113,7 @@ async function strip(browser, url, size, out, name, readyAt, every, query = '') 
     while (Date.now() - t0 < i * every) await page.waitForTimeout(10);
     if (!readied && Date.now() - t0 >= readyAt) {
       readied = true;
-      await page.evaluate(() => window.nfLoad.ready(false));
+      await page.evaluate(() => { window.nfLoad.ready(false); window.nfLoad.city(); });
     }
     await page.screenshot({ path: path.join(out, `${name}-${size}-${String(i).padStart(2, '0')}.jpg`), type: 'jpeg', quality: 55 });
     const done = await page.evaluate(() => getComputedStyle(document.getElementById('loader')).display === 'none');
@@ -118,18 +123,30 @@ async function strip(browser, url, size, out, name, readyAt, every, query = '') 
   await page.waitForTimeout(100);
   const probe = await page.evaluate(() => window.nfLoadProbe);
   await context.close();
-  return { name, size, readyAt, endedAtZero: probe && probe.arrivedT, zerosPassed: probe && probe.zeros.filter((z) => z <= (probe.arrivedT || 0)).length };
+  return { name, size, readyAt, cityAt: probe && probe.cityAt, tailFrom: probe && probe.tailFrom, t: probe && probe.t };
 }
 
-// The handover for real: the title card as the loading screen fades and after.
+// The hand-over for real: a frame every 250 ms from the game's ready until the screen has gone, and one after.
 async function handover(browser, url, size, out) {
   const real = await browser.newContext(SIZES[size]);
   const p2 = await real.newPage();
+  await p2.addInitScript(() => {
+    const watch = () => {
+      const l = window.nfLoad;
+      if (!l) return requestAnimationFrame(watch);
+      const ready = l.ready;
+      l.ready = (q) => { window.__ready = true; ready(q); };
+    };
+    watch();
+  });
   await p2.goto(url);
-  await p2.waitForFunction(() => document.getElementById('loader').classList.contains('gone'), null, { timeout: 60000 });
-  await p2.waitForTimeout(250);
-  await p2.screenshot({ path: path.join(out, `handover-${size}-fade.jpg`), type: 'jpeg', quality: 55 });
-  await p2.waitForTimeout(1200);
+  await p2.waitForFunction(() => window.__ready, null, { timeout: 60000 });
+  for (let i = 0; i < 40; i++) {
+    await p2.screenshot({ path: path.join(out, `handover-${size}-${String(i).padStart(2, '0')}.jpg`), type: 'jpeg', quality: 55 });
+    if (await p2.evaluate(() => document.getElementById('loader').style.display === 'none')) break;
+    await p2.waitForTimeout(250);
+  }
+  await p2.waitForTimeout(800);
   await p2.screenshot({ path: path.join(out, `handover-${size}-title.jpg`), type: 'jpeg', quality: 55 });
   await real.close();
 }
