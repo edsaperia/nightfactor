@@ -2,7 +2,7 @@
 
 Names for the parts of the game, literal and stable, added as they are decided. The terms of the rules ([RULES.md](RULES.md)) hold: score, peak, lead bike, formation, fork, wipeout, the garage. A new term goes here, in the same PR that introduces it.
 
-- **number**: the whole number you are riding now; the bikes are its prime factors. Shown in the dial. Not the score, and not the speed. The tutorial's cards call the number "speed" (Ed, 2026-12-08: "Go as fast as you can", "Your speed is your score"), on purpose.
+- **number**: the whole number you are riding now; the bikes are its prime factors. Shown in the dial. Not the score, and not the speed. The tutorial's cards call the number "speed" (Ed, 2026-12-08: "Your speed is your score", "Go as fast as you can"), on purpose.
 - **speed**: how fast the bikes travel, in metres per second: 28 + 5.95 ln(number ÷ 2), so 28 m/s on 2, 65 m/s on 1,000, 100 m/s about 360,000, about 242 m/s at the ceiling; doubling the number always adds about 4.1 m/s. Not shown on screen. The dial, which Ed calls the speedometer, counts the number, not the speed. (Ed asked for these to be kept apart, 2026-12-06: number, score, speed and speed feel are four different things.) (The tutorial's cards say "speed" for the number, on purpose: Ed, 2026-12-08.)
 - **drift**: each bike's slow wander within its own lane (drawing only; `look.drift`).
 - **stagger**: bikes setting off on a lane change one after another, side of travel first (drawing only).
