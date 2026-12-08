@@ -23,7 +23,7 @@ import { AWAY_CLEAR, awayDistance, awayGone, awayShare, AWAY_START, IN_FROM, inS
 import { farStubGeometry } from './brokenDeck';
 import { LEVEL_HEIGHT } from './elevation';
 import { Rivers } from './river';
-import { buildDeck, DECK, DeckLook, structureGeometry, type Deck } from './deck';
+import { buildDeck, DeckLook, structureGeometry, type Deck } from './deck';
 import { NO_CROSSINGS, openStops, RIVER, type Crossing } from './rivers';
 import { EDGE_BEHIND, ROAD_BEHIND } from './reach';
 import { itemHash, itemSigned, lampGlow, lampLook, MARKING_GLSL, NEON_GLSL, placeRecycled } from './uneven';
@@ -593,7 +593,11 @@ export class World {
               // road's height, so on the first metre of a ramp it floated over the start of a branch staying below and
               // hid it under a dark patch (PR #117's wedge; Ed, 2026-12-07, "a dark patch on the ground on the left").
               // The ground under it is the same colour, so nothing else changes (surfaces.ts, SHEET_UP).
-              if (uDeck > 0.0 && inside < -${DECK.fasciaOut.toFixed(2)} && edge.z - uGround > ${SHEET_UP.toFixed(3)}) discard;
+              // It kept a margin out to the fascia, but the fascia's own top covers that strip, 6 cm up; and where your
+              // road climbs away beside a branch, the margin lay a few millimetres over the branch for the first metres
+              // and the branch's polygon offset, pulling it up to meet the margin, left the two fighting (Ed, question
+              // 527, 2026-12-08). Off the ground, only the road itself is drawn.
+              if (uDeck > 0.0 && inside < 0.0 && edge.z - uGround > ${SHEET_UP.toFixed(3)}) discard;
               // Lane lines are measured from the road's left edge, so they stay with a side road as it slides away.
               float lanePos = (x - edge.x) / uLaneWidth;
               // Which line this is, counted across the corridor, so each keeps its own wear and wobble as lanes come and go.

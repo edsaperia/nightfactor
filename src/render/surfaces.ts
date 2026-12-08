@@ -37,7 +37,7 @@ const GLOW_OFFSET: Offset = { factor: -1, units: -4 };
 export const SURFACES = {
   /**
    * Your road's sheet: as wide as the corridor; off the road it is drawn as the ground, at your road's height
-   * (world.ts). Up on a deck, the part more than the fascia's width off the road is not drawn.
+   * (world.ts), while your road is on the ground (SHEET_UP); off it, only the road is drawn.
    */
   roadYours: { what: "your road's sheet", lift: 0 },
   /**
@@ -74,11 +74,14 @@ export type SurfaceName = keyof typeof SURFACES;
 
 /**
  * Your road's sheet is drawn off the road (as the ground, at your road's height) only while your road is within this
- * many metres of the ground; higher, only the road and its fascias' margin are drawn, and the ground shows beyond.
- * It was a metre, and on the first metre of a ramp the sheet floated over the start of a branch staying below and hid
- * it under a dark patch (PR #117's wedge; Ed, 2026-12-07). Under 2 cm up, the branch's polygon offset still wins.
+ * many metres of the ground; higher, only the road itself is drawn (on a deck the fascias' tops cover the strip beyond
+ * its edges), and the ground shows beyond. It was a metre, and on the first metre of a ramp the sheet floated over the start of a branch
+ * staying below and hid it under a dark patch (PR #117's wedge; Ed, 2026-12-07). Then 2 cm, on the belief that the
+ * branch's polygon offset still won below that; but the offset only pulls the branch up to meet a surface over it, and
+ * the two fought for the first few millimetres of the climb (Ed, question 527, 2026-12-08). Within a millimetre they
+ * are in one plane, and the offset wins.
  */
-export const SHEET_UP = 0.02;
+export const SHEET_UP = 0.001;
 
 /** Give a material a surface's polygon offset (none: left as it is). */
 export function applySurfaceOffset(
@@ -94,7 +97,7 @@ export function applySurfaceOffset(
 /**
  * Whether two surfaces lying at heights `a` and `b` (metres, with their lifts) at the same place keep clear of
  * each other: far enough apart (`gap`, a few millimetres), or one drawn nearer by a polygon offset the other
- * does not share (a glow, provided it does not lie under the other). Two blended surfaces never fight (neither writes depth).
+ * does not share, provided it does not lie under the other. Two blended surfaces never fight (neither writes depth).
  */
 export function keepsClear(sa: Surface, a: number, sb: Surface, b: number, gap = 0.005): boolean {
   if (Math.abs(a - b) >= gap) return true;
@@ -102,10 +105,10 @@ export function keepsClear(sa: Surface, a: number, sb: Surface, b: number, gap =
   const oa = sa.offset ? sa.offset.units + sa.offset.factor : 0;
   const ob = sb.offset ? sb.offset.units + sb.offset.factor : 0;
   if (oa === ob) return false;
-  // A glow drawn nearer by its offset must not lie under the other: the offset pulls it up to meet the surface above,
+  // The one drawn nearer by its offset must not lie under the other: the offset pulls it up to meet the surface above,
   // and which wins is then the depth buffer's rounding again (a lamp's pool, 4 cm up, under a deck fascia's top at
-  // 4.5 cm: Ed, seed 77578, 2026-12-08).
+  // 4.5 cm: Ed, seed 77578, 2026-12-08; a side road at the ground under your sheet on a ramp's first centimetres).
   const SAME = 0.001;
-  const [near, nearH, farH] = oa < ob ? [sa, a, b] : [sb, b, a];
-  return !near.blended || nearH > farH - SAME;
+  const [nearH, farH] = oa < ob ? [a, b] : [b, a];
+  return nearH > farH - SAME;
 }
