@@ -305,10 +305,17 @@ void prepareSfxTakes();
 }
 // The whisper (Ed, 2026-12-08): ?whisper=now reads the first line at once, then every few seconds, to hear it quickly.
 if (params.get('whisper') === 'now') audio.whisperNow();
+// ?audiocheck: the audio check's panel (src/audio/audioCheck.ts; Ed, 2026-12-08, question 520), with the mic test.
+if (params.has('audiocheck')) void import('./audio/audioCheck').then((m) => m.startAudioCheck(audio));
 // ?whisperphone=0.5 sets the phone line's strength (the debug panel's slider; 0 is the clean whisper).
 if (params.has('whisperphone')) audio.setWhisperPhone(Math.max(0, Math.min(1, Number(params.get('whisperphone')) || 0)));
+// ?whisperdistance=0.6 sets how far away the whisper sounds, 0 to 1 (the debug panel's slider).
+if (params.has('whisperdistance')) audio.setWhisperDistance(Math.max(0, Math.min(1, Number(params.get('whisperdistance')) || 0)));
+// ?whisperpitch=300 sets how much higher the whisper plays, in cents (the debug panel's slider).
+if (params.has('whisperpitch')) audio.setWhisperPitch(Math.max(-1200, Math.min(1200, Number(params.get('whisperpitch')) || 0)));
 view.sky.onThunder = (level) => audio.thunder(level);
 view.onBridgeLeap = (phase) => audio.bridgeLeap(phase);
+view.onEntry = (phase) => audio.entryLeap(phase);
 const hud = new Hud(
   audio.muted,
   (muted) => {
@@ -337,6 +344,8 @@ attachSwipe(input, canvas);
 let mode: 'title' | 'tutorial' | 'play' =
   ['seed', 'score', 'skip', 'lanes', 'quality', 'notitle', 'slow', 'replay', 'hyperspace'].some((k) => params.has(k)) ? 'play' : 'title';
 if (params.has('tutorial')) mode = 'title';
+// No bikes on the street under the title card (Ed, 2026-12-08): the first leaps in when Play or Tutorial is chosen.
+view.bikesHidden = mode === 'title';
 let tutorial: Tutorial | null = null;
 // Swipes on the tutorial's card, and taps on its < and >, move between its cards (src/hud.ts).
 hud.onCardNav = (dir) => tutorial?.nav(dir);
@@ -353,6 +362,7 @@ function leaveTitle(withTutorial: boolean): void {
   if (mode !== 'title') return;
   input.drain();
   hud.hideTitle();
+  view.bikesHidden = false;
   if (withTutorial) {
     recorder.spoil('tutorial');
     mode = 'tutorial';
@@ -457,6 +467,7 @@ function restart(): void {
   freeze = 0;
   input.drain();
   mode = 'play';
+  view.bikesHidden = false;
   tutorial = null;
   hud.showStart();
 }
@@ -613,7 +624,10 @@ function frame(now: number): void {
     pauseScene.prebuild(state.peak, view.buildRoom(), dt);
     perfSlow(pb, 'pause riders (background)', 1);
   }
-  hud.updateDial(state);
+  // The tutorial's equation on the factorisation cards (Ed, question 518): the "=" and the dial beside it.
+  view.setEquation(tutorial?.equation ?? false);
+  hud.updateDial(state, view.equalsAnchor);
+  view.equationRoom = hud.equationRoom;
   frames.note(now);
   if (replayArrived) {
     replayArrived = false;
@@ -889,7 +903,9 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'bloomStrength', 0, 2, 0.05);
   // The whisper's lo-fi phone line (Ed, 2026-12-08): 0 is the clean whisper, 1 the full phone line.
   looks.add(audio, 'whisperPhone', 0, 1, 0.05).name('whisper phone line').onChange((v: number) => audio.setWhisperPhone(v));
-  looks.add(audio, 'whisperLevel', 0, 1.5, 0.05).name('whisper level').onChange((v: number) => audio.setWhisperLevel(v));
+  looks.add(audio, 'whisperLevel', 0, 1.5, 0.01).name('whisper level').onChange((v: number) => audio.setWhisperLevel(v));
+  looks.add(audio, 'whisperDistance', 0, 1, 0.05).name('whisper distance').onChange((v: number) => audio.setWhisperDistance(v));
+  looks.add(audio, 'whisperPitch', -600, 1200, 50).name('whisper pitch (cents)').onChange((v: number) => audio.setWhisperPitch(v));
   looks.add(look, 'bloomRadius', 0, 1, 0.05);
   looks.add(look, 'bloomThreshold', 0, 1.5, 0.05);
   looks.add(look, 'exposure', 0.3, 2.5, 0.05);

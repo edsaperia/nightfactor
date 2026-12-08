@@ -46,7 +46,8 @@ import { HEADLIGHT_WHITE, Headlights } from './headlights';
 import { eraAhead, eraOf, ERAS, isEnergy, nextEra, type Era } from './bikeLadder';
 import { figureGlitter, figureTilt } from './lightFigure';
 import { joinDrift } from './world';
-import { MAX_TIMES, TimesSigns, timesPlaces, type TimesPlace, type TimesRider } from './times';
+import { PathTrail, type TrailPoint } from './convoy';
+import { MAX_TIMES, TIMES_HEIGHT, TimesSigns, timesPlaces, type TimesPlace, type TimesRider } from './times';
 import { CameraDirector, cinematic } from './director';
 import { packPlace, rigBack, SIZE_CAMERA_BACK, SIZE_CAMERA_FROM, SIZE_CAMERA_UP } from './reach';
 import { CALM, calmBody, calmLoose, calmStep, clearDanger, sweepLimits } from './calmLane';
@@ -356,6 +357,8 @@ const JUMP_TICK = 0.45;
  * across from the wreck's line into its lane.
  */
 const LEAP_FROM = 9;
+/** the furthest back a leap takes off to be out of sight (metres) */
+const UNSEEN_MAX = 160;
 const LEAP_HEIGHT = 2.6;
 const LEAP_WHEELIE = 0.55;
 /**
@@ -366,6 +369,8 @@ const LEAP_WHEELIE = 0.55;
  * shared with the sound: src/approach.ts.)
  */
 const APPROACH_ACCEL = 12;
+/** whether the ride-up before a leap is drawn (no: the take-off is never seen, Ed 2026-12-08) */
+const RIDE_UP_SHOWN: boolean = false;
 const WHEELIE_RISE = 0.5;
 /** how far behind its middle a bike pivots up onto its back wheel, metres */
 const WHEELIE_PIVOT = 0.75;
@@ -397,6 +402,14 @@ interface Slot {
    * has landed (-1 or unset: not jumping as a pack). Each rider then takes the ramp in its own turn (packJump).
    */
   packT?: number;
+  /**
+   * The convoy (src/render/convoy.ts): the path the lane's front has taken, so each rider behind follows
+   * it rather than swinging with the lane as a rigid line; whether it was recorded this frame (a bike
+   * leaving the formation is not), and the lean recorded now (each rider's own lean is the difference).
+   */
+  trail?: PathTrail;
+  convoy?: boolean;
+  rollNow?: number;
   /** a lone jumper's trick (null: a plain jump), where it is now, and seconds since touching down (-1: not landing) */
   trick?: Trick | null;
   trickNow?: TrickFrame;
@@ -658,6 +671,34 @@ export class View {
   private timesRiders: TimesRider[] = Array.from({ length: MAX_TIMES + 1 }, () => ({ x: 0, y: 0, z: 0, w: 0, lane: 0 }));
   private timesSorted: TimesRider[] = [];
   private timesOut: TimesPlace[] = Array.from({ length: MAX_TIMES }, () => ({ x: 0, y: 0, z: 0, w: 0 }));
+  /**
+   * The tutorial's equation (Ed, 2026-12-08, question 518): an "=" in the times signs' style where the next
+   * "×" would float to the left of the formation, so the dial (moved beside it by src/hud.ts) reads
+   * [number] = 5 × 3 × 2. `equalsAnchor` is where it stands on screen (CSS pixels), how big it is drawn
+   * (pixels across) and how far it has faded in (0..1, eased; the dial's move follows it).
+   */
+  private equals = new TimesSigns('equals');
+  private equalsPlace: TimesPlace[] = [{ x: 0, y: 0, z: 0, w: 0 }];
+  private equationOn = false;
+  private equationK = 0;
+  private equationLast = -1;
+  private equationAt = new THREE.Vector3();
+  readonly equalsAnchor = { x: 0, y: 0, size: 0, w: 0 };
+  /**
+   * How far from the screen's left edge the "=" must stand for the dial to fit beside it (CSS pixels; set
+   * by src/hud.ts each frame), and how far the camera has moved to give it that room (metres): on a narrow
+   * screen the equation stays on one line (Ed, 2026-12-08: "If the equation can't fit on a narrow screen in
+   * one line, the camera can move back"). It slides left first, up to two lanes, which carries the formation
+   * right on screen without shrinking it; only past that does it pull back, up to 12 m (back alone shrinks
+   * everything towards the vanishing point and gains little room beside a formation in the far left lanes).
+   */
+  equationRoom = 0;
+  private equationShift = 0;
+  /** how far the camera can slide left and still keep the whole formation in frame (metres; set by the camera each frame) */
+  private equationShiftRoom = 0;
+  private equationPull = 0;
+  /** scratch for the convoy's look-ups */
+  private trailPoint: TrailPoint = { x: 0, yaw: 0, roll: 0 };
   /** the sky light and ground bounce, in the palette's colours */
   private hemi = new THREE.HemisphereLight(0x5a58b8, 0x1a0e18, 1.5);
   /** the live colours the bikes were last painted in (see liveColorVersion) */
@@ -672,6 +713,16 @@ export class View {
   private crashTime = -1;
   /** a new 2 has ridden in after a wipeout: its slot, when made, leaps over the wreck */
   private leapPending = false;
+  /**
+   * No bikes on the road (the title card, until Play or Tutorial; Ed, 2026-12-08): the formation is drawn as
+   * empty. Drawing only; the rules' bikes ride on. Set it false and the first bike leaps in, as after a wipeout.
+   */
+  bikesHidden = false;
+  private wasHidden = false;
+  /** the first bike's leap onto the road as play begins: when it lands (sparks, a jolt, onEntry('land')) */
+  private entryLeap = false;
+  /** the first bike leaps onto the road as play begins ('off') and lands ('land'), for the sound */
+  onEntry: ((phase: 'off' | 'land') => void) | null = null;
   /** the lead bike's dip as it lands a jump (metres, negative), which the camera follows a little */
   private landDip = 0;
   /** over an open drawbridge's gap last frame (the bikes leap it: drawbridge.ts) */
@@ -785,7 +836,7 @@ export class View {
     this.scene.add(this.obstacles.group, this.ramps.group, this.walls.group, this.runups.group, this.rings.group, this.bursts.group, this.wrecks.group);
     this.scene.add(this.brokenDecks.group);
     this.scene.add(this.headlights.cones, this.tailGlow);
-    this.scene.add(this.times.mesh);
+    this.scene.add(this.times.mesh, this.equals.mesh);
 
     // The composer's buffers keep their depth as a texture, for the lens's depth of field.
     const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(1, 1) });
@@ -825,6 +876,9 @@ export class View {
     this.zeta.mesh.name = 'zeta range';
     this.sky.mesh.name = 'sky';
     this.times.mesh.name = 'times signs';
+    this.equals.mesh.name = 'equals sign';
+    // Half a lane left of the far-left lane is the roadside barrier: the "=" is drawn over it, never hidden.
+    (this.equals.mesh.material as THREE.Material).depthTest = false;
     this.resize();
     window.addEventListener('resize', () => this.resize());
   }
@@ -852,6 +906,7 @@ export class View {
     this.roadCentre = (state.corridorLeft + state.corridorRight) / 2;
     this.crashTime = -1;
     this.leapPending = false;
+    this.entryLeap = false;
     this.wipeShot = false;
     this.swingBackT = -1;
     this.sideAimSet = false;
@@ -1377,7 +1432,9 @@ export class View {
    * then the formation's own new 2 takes over from exactly there.
    */
   private rideIncoming(state: SimState, alpha: number, dist: number, dt: number): void {
-    if (state.alive || !this.wipeShot || state.respawnIn > APPROACH_TIME) {
+    // The ride-up before the leap is no longer drawn (Ed, 2026-12-08): the take-off is never seen, the new 2
+    // comes into the picture already in the air (unseenFrom). Kept off rather than taken out, for its sound's timing.
+    if (RIDE_UP_SHOWN === false || state.alive || !this.wipeShot || state.respawnIn > APPROACH_TIME) {
       this.dropIncoming();
       return;
     }
@@ -1403,6 +1460,28 @@ export class View {
     const b = inc.bike;
     for (let w = 0; w < 2; w++) b.wheels[w].rotation.z -= ((v + state.speed) * dt) / b.wheelRadii[w];
   }
+
+  /**
+   * How far behind (metres, at least `from`) a leap must take off for the camera not to see the take-off:
+   * the first distance back, in steps of 4 m up to UNSEEN_MAX, where the bike's place on the road is outside
+   * the camera's view (as last placed).
+   */
+  private unseenFrom(slot: Slot, x: number, from: number): number {
+    const parent = slot.root.parent ?? this.scene;
+    parent.updateMatrixWorld();
+    this.camera.updateMatrixWorld();
+    this.unseenMat.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
+    this.unseenFrustum.setFromProjectionMatrix(this.unseenMat);
+    for (let z = from; z < UNSEEN_MAX; z += 4) {
+      this.unseenSphere.center.set(x, 0.8, z).applyMatrix4(parent.matrixWorld);
+      this.unseenSphere.radius = 1.6;
+      if (!this.unseenFrustum.intersectsSphere(this.unseenSphere)) return z;
+    }
+    return UNSEEN_MAX;
+  }
+  private unseenMat = new THREE.Matrix4();
+  private unseenFrustum = new THREE.Frustum();
+  private unseenSphere = new THREE.Sphere();
 
   private dropIncoming(): void {
     if (!this.incoming) return;
@@ -1431,7 +1510,8 @@ export class View {
     else if (state.alive && lead) {
       fx = lead.x;
       const lz = lead.root.position.z;
-      fz = (lead.leapT ?? -1) >= 0 && wreck ? (lz + wz) / 2 : lz;
+      // (The leap now takes off out of sight, far back: the aim does not follow it there, or it would be seen.)
+      fz = (lead.leapT ?? -1) >= 0 && wreck ? (Math.min(lz, wz + LEAP_FROM) + wz) / 2 : lz;
     }
     const goal = this.sideTarget.set(fx, SIDE_LOOK_Y + this.lift(dist - fz), fz);
     if (!this.sideAimSet) {
@@ -1820,6 +1900,20 @@ export class View {
    * - a destroyed bike wipes out.
    */
   private syncFormation(state: SimState, leadX: number): boolean {
+    // On the title card no bikes are drawn; when they come back, the first leaps in (below).
+    if (this.wasHidden && !this.bikesHidden) {
+      this.leapPending = true;
+      this.entryLeap = true;
+      this.onEntry?.('off');
+    }
+    this.wasHidden = this.bikesHidden;
+    if (this.bikesHidden) {
+      const had = this.slots.length > 0;
+      for (const slot of this.slots) this.releaseSlot(slot);
+      this.slots = [];
+      this.formationKey = 'hidden';
+      return had;
+    }
     const key = state.factors.map((f) => `${f.p}^${f.e}${f.jumpedFrom ? `j${f.jumpedFrom}` : ''}`).join('.') + (state.facing > 0 ? '>' : '<');
     /** the machine a bike rides: a jumped bike keeps the one it had before the jump */
     const machine = (f: { p: number; jumpedFrom?: number }) => f.jumpedFrom ?? f.p;
@@ -1895,7 +1989,9 @@ export class View {
         slot.pop = 1;
         slot.leapT = 0;
         slot.leapX = wreck ? wreck.x : targets[i];
-        slot.leapFrom = Math.max(LEAP_FROM, (wreck ? state.dist - wreck.d : 0) + LEAP_FROM);
+        // It takes off out of sight (Ed, 2026-12-08): never closer than its usual start, and further back until
+        // the camera cannot see the take-off, so it comes into the picture already in the air.
+        slot.leapFrom = this.unseenFrom(slot, slot.leapX, Math.max(LEAP_FROM, (wreck ? state.dist - wreck.d : 0) + LEAP_FROM));
       }
       next[i] = slot;
     });
@@ -2085,8 +2181,17 @@ export class View {
       const t = this.time;
       // In a lane change each rider of a pack sets off in their own turn, a little apart from the pack's middle.
       const apart = r.leave < 0 ? r.lag - slot.lag : 0;
-      const x = r.ox + apart + loose * (0.05 * Math.sin(r.phase * 7) + 0.07 * Math.sin(t * 0.9 + r.phase) + 0.04 * Math.sin(t * 2.3 + r.phase * 1.7));
       const z = r.oz + back + loose * (0.3 * Math.sin(r.phase * 13) + 0.32 * Math.sin(t * 0.6 + r.phase * 2.1) + 0.14 * Math.sin(t * 1.7 + r.phase * 0.6));
+      // The convoy: where the front was, across the road, turned and leaning, when it stood where this rider is now.
+      let convoyX = 0;
+      let yaw = 0;
+      let roll = 0;
+      if (slot.convoy && slot.trail && slot.trail.at(dist - z, this.trailPoint)) {
+        convoyX = this.trailPoint.x - slot.x;
+        yaw = this.trailPoint.yaw;
+        roll = this.trailPoint.roll - (slot.rollNow ?? 0);
+      }
+      const x = r.ox + apart + convoyX + loose * (0.05 * Math.sin(r.phase * 7) + 0.07 * Math.sin(t * 0.9 + r.phase) + 0.04 * Math.sin(t * 2.3 + r.phase * 1.7));
       // Over a jump ramp in a pack, each rider takes it as it reaches it: up the face, its own flight and
       // landing, the same arc through space as the front's, so the pack ripples over (src/render/jumpMotion.ts).
       let hopY = 0;
@@ -2109,11 +2214,12 @@ export class View {
       r.airY = hopY;
       r.bike.group.position.set(x, hopY, z);
       r.bike.group.rotation.x = hopPitch;
+      r.bike.group.rotation.y = yaw;
       // ...and leans into their own move on top of the pack's lean.
       const ownLean = n > 1 && dt > 0 ? THREE.MathUtils.clamp(-((apart - r.apart) / dt) * 0.022, -0.3, 0.3) : 0;
       r.apart = apart;
       r.lean += (ownLean - r.lean) * Math.min(1, dt * 14);
-      r.bike.group.rotation.z = loose * 0.05 * Math.sin(t * 1.3 + r.phase * 3.1) + r.lean;
+      r.bike.group.rotation.z = loose * 0.05 * Math.sin(t * 1.3 + r.phase * 3.1) + r.lean + roll;
       // The rider's body follows the bike's roll a beat late, shoulders then head (src/render/laneMass.ts).
       // (A barrel roll's own turn is left out: the body rides round with the bike, and only the lean lags.)
       if (r.leave < 0) (r.sway ??= new RiderBody()).step(dt, slot.root.rotation.z - (slot.trickNow?.roll ?? 0) + r.bike.group.rotation.z, alive ? look.riderLag : 0);
@@ -2264,6 +2370,78 @@ export class View {
     const n = alive && look.timesGlow > 0 ? timesPlaces(sorted, count, this.timesOut) : 0;
     if (n > 0) this.times.update(this.timesOut, n, this.camera, live.accent.color, look.timesGlow, look.timesSize);
     else this.times.hide();
+    this.placeEquals(alive, count);
+  }
+
+  /** Show the tutorial's equation (the "=" left of the formation, and the dial beside it) or take it away, eased. */
+  setEquation(on: boolean): void {
+    this.equationOn = on;
+  }
+
+  /**
+   * The "=": half a lane left of the leftmost lane, at the height and depth a "×" between two lanes takes,
+   * so it stands where the next "×" to the left would. It fades in and out over about half a second (on
+   * the browser's clock, so a pause or slow motion does not hold it), and its place on screen is worked out
+   * for the dial.
+   */
+  private placeEquals(alive: boolean, count: number): void {
+    const now = performance.now();
+    const dt = this.equationLast < 0 ? 0 : Math.min(0.1, (now - this.equationLast) / 1000);
+    this.equationLast = now;
+    const want = this.equationOn && alive && count > 0 ? 1 : 0;
+    this.equationK += (want - this.equationK) * (1 - Math.exp(-dt / 0.2));
+    if (want === 0 && this.equationK < 0.004) this.equationK = 0;
+    if (want === 1 && this.equationK > 0.996) this.equationK = 1;
+    const a = this.equalsAnchor;
+    const k = this.equationK;
+    // The camera's pull-back for the equation: while it shows, back while the "=" is short of the room the
+    // dial needs beside it, in again once there is room to spare (so it settles, not hunting); home after.
+    const shiftMax = Math.min(2 * this.t.laneWidth, this.equationShiftRoom);
+    if (want === 1 && a.w > 0.5 && this.equationRoom > 0) {
+      const short = this.equationRoom - a.x;
+      if (short > 0) {
+        if (this.equationShift < shiftMax) this.equationShift += short * 0.05 * dt;
+        else this.equationPull += short * 0.08 * dt;
+      } else if (short < -40) {
+        // Room to spare: in again first, then back across.
+        if (this.equationPull > 0) this.equationPull += (short + 40) * 0.08 * dt;
+        else this.equationShift += (short + 40) * 0.03 * dt;
+      }
+    } else {
+      this.equationPull *= Math.exp(-dt / 0.35);
+      this.equationShift *= Math.exp(-dt / 0.35);
+    }
+    this.equationShift = THREE.MathUtils.clamp(this.equationShift, 0, shiftMax);
+    this.equationPull = THREE.MathUtils.clamp(this.equationPull, 0, 12);
+    if (this.equationPull < 0.01) this.equationPull = 0;
+    if (this.equationShift < 0.005) this.equationShift = 0;
+    a.w = k * k * (3 - 2 * k);
+    if (k <= 0 || count === 0) {
+      a.w = count === 0 ? 0 : a.w;
+      this.equals.hide();
+      return;
+    }
+    let left = this.timesRiders[0];
+    for (let i = 1; i < count; i++) {
+      const r = this.timesRiders[i];
+      if (r.w > 0.01 && (left.w <= 0.01 || r.x < left.x)) left = r;
+    }
+    const p = this.equalsPlace[0];
+    p.x = left.x - this.t.laneWidth / 2;
+    p.y = left.y + TIMES_HEIGHT;
+    p.z = left.z;
+    p.w = a.w;
+    this.equals.update(this.equalsPlace, 1, this.camera, live.accent.color, look.timesGlow, look.timesSize);
+    // On screen: the sign's middle, and its size across in CSS pixels.
+    const v = this.equationAt.set(p.x, p.y, p.z);
+    const dist = v.distanceTo(this.camera.position);
+    v.project(this.camera);
+    const el = this.renderer.domElement;
+    const cw = el.clientWidth || window.innerWidth;
+    const ch = el.clientHeight || window.innerHeight;
+    a.x = ((v.x + 1) / 2) * cw;
+    a.y = ((1 - v.y) / 2) * ch;
+    a.size = (look.timesSize * ch) / (2 * Math.max(0.1, dist) * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2));
   }
 
   /**
@@ -2755,8 +2933,17 @@ export class View {
       if ((slot.leapT ?? -1) >= 0) {
         slot.leapT! += dt;
         const u = slot.leapT! / Math.max(0.1, this.t.leapTime);
-        if (u >= 1) slot.leapT = -1;
-        else {
+        if (u >= 1) {
+          slot.leapT = -1;
+          if (this.entryLeap) {
+            // Play has begun: the first bike is down (as the 'landed' event does after a wipeout).
+            this.entryLeap = false;
+            this.shake = Math.max(this.shake, 0.7);
+            this.fovKick = Math.max(this.fovKick, 3);
+            this.bursts.debris(slot.x, 0.15, state.dist, SPARK, 24, state.speed * 0.5, 0.06);
+            this.onEntry?.('land');
+          }
+        } else {
           leapBack = (slot.leapFrom ?? LEAP_FROM) * (1 - u) * (1 - u);
           air += LEAP_HEIGHT * 4 * u * (1 - u);
           const across = 1 - THREE.MathUtils.smoothstep(u, 0.35, 0.95);
@@ -2794,12 +2981,13 @@ export class View {
         slot.root.position.z += off.z;
       }
       slot.root.scale.set(1, squash, 1);
-      // Nose up on a climb, down on a descent.
-      slot.root.rotation.set(
-        (drops.size ? fallPitch : pitch) + airPitch + trick.flip,
-        (slot.lean + driftLean) * 0.35 + trick.spin,
-        slot.lean + driftLean + trick.roll,
-      );
+      // Nose up on a climb, down on a descent. The turn into a lane change is each rider's own (ridePack),
+      // not the lane's: turned as one, a long train swung about its front like a rod (Ed, 2026-12-08).
+      const roll = slot.lean + driftLean;
+      (slot.trail ??= new PathTrail()).record(dist, slot.x, roll * 0.35, roll);
+      slot.convoy = true;
+      slot.rollNow = roll;
+      slot.root.rotation.set((drops.size ? fallPitch : pitch) + airPitch + trick.flip, trick.spin, roll + trick.roll);
       slot.label.visible = false;
       const depth = this.ridePack(slot, state.speed, dt, dist, back + leapBack, streak, alive);
       deepest = Math.max(deepest, depth);
@@ -2824,6 +3012,7 @@ export class View {
       const back = l.t * l.t * ARRIVE_FROM;
       slot.root.position.set(slot.x, 0, back);
       slot.root.rotation.set(0, 0, 0);
+      slot.convoy = false;
       slot.label.visible = false;
       slot.under.position.set(slot.x, SURFACES.glowPool.lift, back);
       if ((slot.packT ?? -1) >= 0) slot.packT! += dt;
@@ -2869,6 +3058,7 @@ export class View {
       this.camFit += (need - this.camFit) * Math.min(1, dt * 4);
     } else this.camFit += (0 - this.camFit) * Math.min(1, dt * 4);
     camZ += this.camFit;
+    camZ += this.equationPull;
     // The camera follows the bikes across the road (Ed, 2026-12-06), by `cinematic.follow`: 0 is the old
     // camera, which kept to the road's middle and slid sideways only as far as it must to keep the whole
     // formation in frame; 1 rides right behind the middle of the formation. It swings after them: the
@@ -2882,7 +3072,9 @@ export class View {
     const camTarget = this.slots.length === 0 ? this.camX
       : right - left > 2 * reach ? centre
       : THREE.MathUtils.clamp(THREE.MathUtils.lerp(this.camRoad, this.camFollow, follow), right - reach, left + reach);
-    this.camX += (camTarget - this.camX) * Math.min(1, dt * 9);
+    // The equation's slide left never takes the formation's right side out of frame.
+    this.equationShiftRoom = this.slots.length ? Math.max(0, camTarget - (right - reach)) : 0;
+    this.camX += (camTarget - Math.min(this.equationShift, this.equationShiftRoom) - this.camX) * Math.min(1, dt * 9);
     // A sustained run across the lanes builds a gentle tilt and turn that eases in and out.
     const ease = Math.min(1, dt / CAMERA_SWAY_TIME);
     // (In lanes per second, as on 2.4 m lanes: the same run across the lanes sways it the same at any lane width.)

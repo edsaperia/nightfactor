@@ -92,6 +92,9 @@ src/audio/     Sound, driven by the same events.
                  wired to the game (Ed, 2026-12-07)
   harmony.ts     the key, chords and scale both gears share
   sfx.ts         smashes, hits, score blips, thunder (the smash and wall sounds rendered into buffers ahead of time)
+  buffer.ts      the output buffer the context asks for (60 ms, more after under-runs; from Witch: Ed's crackle, 2026-12-08)
+  outputMeter.ts the audio check's measuring parts, ported from Witch: the mic judge, the clock watch, the click counter (pure)
+  audioCheck.ts  ?audiocheck: the audio check's panel over the game, with the mic test (question 520)
   whisper.ts     the whisper: the reading's lines in order, one file each (public/whisper/<id>.m4a), fetched three lines ahead
                  from the first moment of play (never on the loading path); a line may start 20 s after the last, is cued
                  by the next dramatic moment (a wipeout, a ramp jump, a drawbridge leap, a wall cleared, riding into
@@ -103,13 +106,14 @@ src/audio/     Sound, driven by the same events.
                  localStorage; on the game's AudioContext, so the sound button and pausing stop it too
   reading/lines.json  the reading: every line with its id and text, in order, equations said in words, with flags for repeated,
                  added and moved lines, where each section starts and ends (the tape), and how to say Riemann
-src/hud.ts     The score (the peak), banners, the best score on the title card, the pause screen's logo, score, debug button and whisper switch; sizes, places and glows the dial.
+src/hud.ts     The score (the peak), banners, the best score (saved in the browser, shown nowhere), the pause screen's logo, score, debug button and whisper switch; sizes, places and glows the dial.
 src/scoreDots.ts  The High Score drawn as a dot matrix on a small canvas, its "HI SCORE" label in a 5-dot font, and the digits burning at your peak (fire bands; a block glitch in hyperspace). The flame simulation, the bands, the glitch and the label font are pure and tested.
 src/dial.ts    The dial: ticks counting the number you are on, and the number in segment digits; the pop, roll and sweep on each change.
 src/main.ts    Wires it together.
 src/musicLab.ts, music.html  The music lab: a fader for the number, the tempo curves to drag, the switch, the styles,
                a level for each part (drums, bass, chords and pads, lead, riser and hits), the bass's tone, and a settings export, on the game's own engine. Not part of the site: `npm run build:lab` makes
                one self-contained file in dist-lab/, opened in the coordinator's session (Ed, 2026-12-06).
+src/whisperLab.ts, whisper.html  The whisper lab: a slider for every knob on the voice (VoiceSettings in whisper.ts), the music under it, the settings to copy (see [DEVELOPING](DEVELOPING.md#the-audio-check-and-the-whisper-lab)); on the site, not linked; `npm run build:whisperlab` makes it one file.
 src/rhythm/, rhythm.html  The rhythm test page (see [Hyperspace as a rhythm game: the test page](HYPERSPACE.md#hyperspace-as-a-rhythm-game-the-test-page)): chart.ts its rules (pure,
                tested in test/rhythm.test.ts), scene.ts its picture, main.ts the clock, input, HUD and knobs. Not used by the game.
 scripts/       bench.cjs, the performance benchmark; soak.cjs, an hour's automated ride charted, for leaks and decay; replay-hitches.cjs, a replay code played on the bench's harness with every slow frame listed and what happened in it; variety-frames.cjs, the obstacle catalogue in play (turned cars, two-lane pieces, a mixed wall); pixdiff.cjs, which compares two frames pixel by pixel;

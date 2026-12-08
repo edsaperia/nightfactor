@@ -5,6 +5,7 @@ dist-single
 .DS_Store
 bench-out/
 dist-lab
+dist-whisperlab
 zfight-out/
 
 # Screenshots and frames never go on main: scripts/push-frames.sh puts a
