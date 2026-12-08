@@ -224,7 +224,7 @@ function args() {
     const k = a[i];
     const v = () => a[++i];
     if (k === '--dist') o.dist = v();
-    if (k === '--quality') o.quality = v();
+    else if (k === '--quality') o.quality = v();
     else if (k === '--out') o.out = v();
     else if (k === '--only') o.only = v().split(',');
     else if (k === '--size') o.size = v();

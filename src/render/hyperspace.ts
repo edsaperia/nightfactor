@@ -318,6 +318,9 @@ void main() {
     vec2 v = vec2(vX, vAhead) - c.xy;
     v.y *= 0.5; // stretched along the road, so it reads in perspective
     float r = max(length(v), 1e-3);
+    // (beyond six of its radii a pole adds nothing visible here, its winding under 0.3%: skip its atan, log and exps, most of
+    // this shader's cost)
+    if (r > c.z * 6.0) continue;
     float near = exp(-r * r / (c.z * c.z * 6.0)) * c.w;
     wind += atan(v.y, v.x) * near;
     lift += max(0.0, -log(r / (c.z * 2.5))) * 1.5 * c.w;
@@ -555,6 +558,10 @@ void main() {
   // brighten towards the edges, the faint middle kept so the poles ahead stand out.
   vEdge = smoothstep(0.55, 1.15, rs);
   vA = smoothstep(0.0, 0.06, u) * (1.0 - smoothstep(0.988, 0.999, u)) * floorK * mix(0.03, 1.0, smoothstep(0.04, 0.5, u)) * clearMiddle * clearRoad * (1.0 + 1.6 * vEdge);
+  // (a streak too faint to see is not drawn at all: moved off the screen, so none of its pixels are shaded; all four corners
+  // share the head's fade, so a streak goes whole. Many in the faint middle and over the strip go this way, which keeps
+  // the vortex cheap now it is drawn before the strip, where the strip cannot hide them from the GPU)
+  if (vA < 0.004) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }
 `;
 
