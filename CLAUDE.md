@@ -1,6 +1,6 @@
 # Night Factor
 
-**Night Factor: Riemann's Revenge** is Ed's game: a lane-runner in which you ride a whole number and your bikes are its prime factors; the score is the highest number reached, in one long run (a wipeout does not end it). The rules, the controls and how the code is organised (the rules in `src/sim/`, kept apart from the drawing in `src/render/`) are described in the README and the files in `docs/` it links to; together they are the authoritative description.
+**Night Factor: Riemann's Revenge** is Ed's game: a lane-runner in which you ride a whole number and your bikes are its prime factors; the score is the highest number reached, in one long run (a wipeout does not end it; only reaching the ceiling, 2^53 − 1, does: the ending). The rules, the controls and how the code is organised (the rules in `src/sim/`, kept apart from the drawing in `src/render/`) are described in the README and the files in `docs/` it links to; together they are the authoritative description.
 
 - When this file describes the code differently from how it is, follow the code, say so, and fix this file in the same PR; when it is hard to tell which is right, ask Ed (a builder through its coordinator). Rules about how we work still win: see dev-ops AGENTS.md.
 - **Owner:** Ed (`edsaperia`). Repository `edsaperia/nightfactor`, public, created 2026-11-24. The coordinator was started on 2026-12-05 by the dev-ops coordinator, after PR #1 (forks and wipeouts).
