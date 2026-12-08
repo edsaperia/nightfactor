@@ -1392,12 +1392,10 @@ export class View {
         const x = this.laneToX(e.obstacle.lane);
         const c = WRECKAGE;
         const mine = primeColor(e.prime);
-        // A flash, a pillar of fire, two shock rings, and wreckage thrown forward with the bikes.
+        // A flash, a pillar of fire, and wreckage thrown forward with the bikes (no shock rings on the road: Ed, 2026-12-08).
         this.bursts.spawn(x, 1.2, e.obstacle.d, c, 11 * big, 0.4);
         this.bursts.spawn(x, 1.0, e.obstacle.d, mine, 7 * big, 0.3, { follow: true });
         this.bursts.spawn(x, 2.0, e.obstacle.d, c, 5 * big, 0.55, { tall: 2.4 });
-        this.bursts.ring(x, e.obstacle.d, c, 9 * big);
-        this.bursts.ring(x, e.obstacle.d, mine, 5 * big, 0.3);
         this.bursts.debris(x, 0.8, e.obstacle.d, c, Math.round(26 * big), state.speed * 1.15, 0.16 * big);
         this.bursts.debris(x, 1.4, e.obstacle.d, mine, Math.round(8 * big), state.speed * 0.8, 0.09 * big);
         // And chunks of whatever it was: painted panels, metal, glass.
@@ -1407,17 +1405,15 @@ export class View {
         this.wipeOutRider(e.obstacle, state.speed * 0.8, state);
       } else if (e.type === 'wallCleared') {
         // The whole wall comes down: every part left standing breaks up, wreckage and torn hazard
-        // panels thrown forward, and a shock ring across the road. (The bikes' own smashes have
+        // panels thrown forward (no shock ring across the road: Ed, 2026-12-08, "expanding circles under a smash, please remove"). (The bikes' own smashes have
         // already flashed: no more flashes, so the bikes stay in sight.)
         this.shake = Math.max(this.shake, 1.1);
         this.fovKick = Math.max(this.fovKick, 9);
         const hazard = live.hazard.color.clone();
-        const mine = primeColor(state.factors[0]?.p ?? 2);
         const mid = this.laneToX(state.leadX + state.facing * (state.factors.length - 1) * 0.5);
         for (const o of e.rest) {
           const x = this.laneToX(o.lane);
           const big = o.size;
-          this.bursts.ring(x, o.d, hazard, 4 * big, 0.45);
           this.bursts.debris(x, 0.8, o.d, WRECKAGE, Math.round(12 * big), state.speed * 1.1, 0.15 * big, false);
           this.bursts.debris(x, 0.6, o.d, hazard, 10, state.speed * 0.9, 0.12, false);
           const chunks = obstacleDebris(o);
@@ -1425,8 +1421,6 @@ export class View {
         }
         // The panels behind the parts the bikes smashed go too.
         this.bursts.debris(mid, 0.5, e.wall.d, hazard, 12 * e.smashed, state.speed * 1.2, 0.14, false);
-        this.bursts.ring(mid, e.wall.d, hazard, 4 + (2 / 2.4) * this.t.laneWidth * (e.wall.right - e.wall.left + 1), 0.7);
-        this.bursts.ring(mid, e.wall.d, mine, 9, 0.5);
       } else if (e.type === 'hit' && e.obstacle.kind === 'pole') {
         // A pole in hyperspace (Ed, 2026-12-08: "the sound and effect of crashing into a pole should be different,
         // something more 'laser beam' like"): no wreckage; the pole sears white-hot its whole height, a beam of its light

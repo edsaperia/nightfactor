@@ -1770,7 +1770,8 @@ export function bowAlong(s0: number): number {
   // pushed away from 0, so the strip spends its time curved, crossing flat only on its way from one to the other
   const curved = Math.tanh(2.2 * side) / Math.tanh(2.2);
   const strength = 0.65 + 0.35 * Math.sin(s0 / 1370 + 2.2);
-  return 0.048 * strength * curved;
+  // 20% shallower than the 0.048 it had (Ed, 2026-12-08: "Hyperspace ribbon bow is too large, reduce by about 20%")
+  return 0.0384 * strength * curved;
 }
 
 function lerpTable(table: readonly number[], ahead: number): number {

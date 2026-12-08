@@ -64,12 +64,13 @@ describe('the strip bowing across (Ed, 2026-12-07: always bowing one way or the 
   const xs = Array.from({ length: 40001 }, (_, i) => i * 0.5); // the first 20 km, every half metre
   const bows = xs.map(bowAlong);
   it('stays within twice the earlier most, and reaches near it both ways', () => {
-    expect(Math.max(...bows)).toBeLessThanOrEqual(0.048);
-    expect(Math.max(...bows)).toBeGreaterThan(0.035);
-    expect(Math.min(...bows)).toBeLessThan(-0.035);
+    // (20% shallower since Ed, 2026-12-08: the most was 0.048)
+    expect(Math.max(...bows)).toBeLessThanOrEqual(0.0384);
+    expect(Math.max(...bows)).toBeGreaterThan(0.028);
+    expect(Math.min(...bows)).toBeLessThan(-0.028);
   });
   it('is curved nearly all the time, flat only in passing from a U to a ^', () => {
-    const flat = bows.filter((b) => Math.abs(b) < 0.008).length / bows.length;
+    const flat = bows.filter((b) => Math.abs(b) < 0.0064).length / bows.length;
     expect(flat).toBeLessThan(0.12);
     let changes = 0;
     for (let i = 1; i < bows.length; i++) if (Math.sign(bows[i]) !== Math.sign(bows[i - 1])) changes++;
