@@ -359,6 +359,14 @@
         color: #cfeaff; text-shadow: 0 0 8px rgba(0, 220, 255, 0.8); opacity: 0; transition: opacity 0.8s ease-out;
       }
       #loader.font .word { opacity: 0.85; }
+      /* One soft pulse each time the curve's head passes through the crossing point (a zero): a brief brighten and
+         slight swell, fading back to steady. */
+      #loader.font .word.pulse { animation: nf-word-pulse 0.9s ease-out; }
+      @keyframes nf-word-pulse {
+        0% { opacity: 0.85; transform: scale(1); }
+        18% { opacity: 1; transform: scale(1.07); text-shadow: 0 0 14px rgba(0, 220, 255, 1), 0 0 4px #fff; }
+        100% { opacity: 0.85; transform: scale(1); }
+      }
       #loader.city .word { opacity: 0; transition-duration: 0.6s; }
     </style>
   </head>
@@ -420,7 +428,7 @@
         // The drawing and the pacing. Runs in a worker on an OffscreenCanvas where it can, so the curve
         // keeps moving while the game's start-up holds the page; otherwise here. Talks by messages:
         // in, {size}, {ready, quick}, {city} (the game is drawing smoothly behind: hand over), {stop};
-        // out, {city} as the city starts to show, {title} when the curve is nearly gone, {end}.
+        // out, {zero} as the head passes through the origin, {city} as the city starts to show, {title} when the curve is nearly gone, {end}.
         function core(cv, send) {
           var g = cv.getContext('2d');
           var raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : function (f) { return setTimeout(function () { f(performance.now()); }, 16); };
@@ -459,7 +467,7 @@
           // Ink and vermilion, the first game's palette: its prime scale, cool to warm, from the oldest
           // stretch of the curve to its head.
           var INK = ['#2c3aa8', '#6640b3', '#9345b6', '#b0439d', '#c94285', '#dd426d', '#e4555d', '#ea654d', '#f07537', '#f6923d', '#f7b358', '#f6d474'];
-          var t0 = performance.now(), last = t0, s = 0, hi = 0, lo = 0, quick = false, cityAsked = 0, cityAt = 0, said = {}, stopped = false;
+          var t0 = performance.now(), last = t0, s = 0, hi = 0, lo = 0, zi = 0, quick = false, cityAsked = 0, cityAt = 0, said = {}, stopped = false;
           var W = 1, H = 1, dpr = 1, sc = 1, ox = 0, oy = 0;
           // The part of the plane in view: at least this, widened (or narrowed) smoothly to take in the visible
           // tail and the next three seconds of curve, always centred across the screen on the origin.
@@ -514,6 +522,8 @@
             while (len[len.length - 1] < s + SPEED * 3.2) extend();
             while (hi < len.length - 2 && len[hi + 1] <= s) hi++;
             while (lo < hi && len[lo] < s - TAIL) lo++;
+            // Each time the head passes through the crossing point (a zero), LOADING pulses once.
+            while (zi < zeros.length && zeros[zi] <= hi) { zi++; if (!cityAt) send({ zero: true }); }
             var span = len[hi + 1] - len[hi], f = span > 0 ? Math.min(1, (s - len[hi]) / span) : 0;
             var head = [xs[hi] + (xs[hi + 1] - xs[hi]) * f, ys[hi] + (ys[hi + 1] - ys[hi]) * f];
             // Take in the visible tail and the next three seconds of curve.
@@ -565,7 +575,7 @@
           };
         }
 
-        var root = document.getElementById('loader'), cv = root.querySelector('canvas');
+        var root = document.getElementById('loader'), cv = root.querySelector('canvas'), word = root.querySelector('.word');
         // Scripts that drive the game on their own clock (scripts/bench.cjs) skip the loading screen entirely.
         if (window.__noLoader) { root.style.display = 'none'; return; }
         var html = document.documentElement, gone = false, ended = false, quick = false, post;
@@ -595,6 +605,7 @@
           }, after);
         }
         function hear(m) {
+          if (m.zero && !root.classList.contains('city')) { word.classList.remove('pulse'); void word.offsetWidth; word.classList.add('pulse'); }
           if (m.city) root.classList.add('city'); // the canvas still covers; it fades its night away from here
           if (m.title) title();
           if (m.end) { title(); end(150); }
