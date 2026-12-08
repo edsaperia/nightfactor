@@ -9,7 +9,7 @@
  * they're on fire. Blue to red stepped gradient bottom to top"; "The flames go above the top of the
  * letters"): flames lick up off the tops of the digits into the space above them, never over the strokes,
  * the digits' upper dots swelling as the heat passes through them, and digits and flames together take a
- * stepped gradient in bands of dot rows, blue at the bottom, then yellow, through orange to red at the top
+ * stepped gradient in bands of dot rows, dark blue at the bottom, light blue, cream, yellow, through orange to red at the top
  * (Ed: "The flame colour should go blue to red via yellow").
  * In hyperspace (Ed: "the score flames can be in dazzling neon colour gradients instead of fire colours";
  * then "more like a glitch type effect rather than bands", with a picture of a blocky colour glitch) they
@@ -25,6 +25,7 @@
  * flame step while the flames are alight, never otherwise.
  */
 import { numberFont, numberFontLoaded } from './render/font';
+import { paletteById } from './render/palettes';
 
 /** flame steps a second */
 export const FLAME_HZ = 30;
@@ -59,8 +60,14 @@ export function flameLevel(at: boolean, since: number, from = 1): number {
   return Math.max(0, from * (1 - Math.max(0, since) / FLAME_OUT_S));
 }
 
-/** The burning digits' bands, bottom to top: blue, then yellow, amber, orange, red (Ed, 2026-12-08: "blue to red via yellow"). */
-export const FIRE_BANDS: readonly string[] = ['#2f5bff', '#ffe23c', '#ffb020', '#ff6a1a', '#ff2a24'];
+/**
+ * The burning digits' bands, bottom to top (Ed, 2026-12-08: "blue to red via yellow", then "please put a couple
+ * of steps between blue and yellow (dark blue, light blue, cream, yellow?) I think we have a palette for this
+ * already"): dark blue, light blue and cream from the Moonlight and ice palette's ladder, then yellow, amber,
+ * orange, red.
+ */
+const MOON = paletteById('moon')!.primes;
+export const FIRE_BANDS: readonly string[] = [MOON[2], MOON[7], MOON[11], '#ffe23c', '#ffb020', '#ff6a1a', '#ff2a24'];
 /** The glitch's colours in hyperspace: red, yellow, magenta, cyan, blue, green, white, violet, orange. */
 export const GLITCH: readonly string[] = ['#ff1f1f', '#fff21a', '#ff1fe6', '#1ff5ff', '#3050ff', '#1fff4a', '#ffffff', '#8a2bff', '#ff8a10'];
 
@@ -68,8 +75,8 @@ export const GLITCH: readonly string[] = ['#ff1f1f', '#fff21a', '#ff1fe6', '#1ff
  * One frame of the glitch in hyperspace (Ed, 2026-12-08: "Hyperspace colours can be more like a glitch type
  * effect rather than bands", with a picture of a blocky colour glitch): the grid cut into blocks, strips one
  * to three rows tall each cut into runs one to nine dots wide, each run a colour from GLITCH (often the colour
- * of the run above, so blocks stack into rectangles); a few rows torn one to three dots sideways; held for one
- * to three flame steps, then thrown again. Only the lit dots (digits, flames) take the colours, so the digits
+ * of the run above, so blocks stack into rectangles); a few rows torn one to three dots sideways; thrown again
+ * every flame step, 30 times a second. Only the lit dots (digits, flames) take the colours, so the digits
  * keep their shape.
  */
 export interface Blocks {
@@ -100,7 +107,8 @@ export function throwBlocks(cols: number, rows: number, rand: () => number): Blo
   const shift = new Int8Array(rows);
   const tears = Math.floor(rand() * 3);
   for (let k = 0; k < tears; k++) shift[Math.floor(rand() * rows)] = (rand() < 0.5 ? -1 : 1) * (1 + Math.floor(rand() * 3));
-  return { colour, shift, hold: 1 + Math.floor(rand() * 3) };
+  // Thrown again every flame step (Ed, 2026-12-08: "Changing rapidly").
+  return { colour, shift, hold: 1 };
 }
 
 /** the least heat a flame dot is drawn at */

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { paletteById } from '../src/render/palettes';
 import { FIRE_BANDS, FLAME_HZ, FLAME_OUT_S, FLARE, LABEL, LABEL_FONT, GLITCH, bandColour, bandOf, dotPitch, flameLevel, flameRandom, flameStep, labelGrid, throwBlocks } from '../src/scoreDots';
 
 // The High Score as a dot matrix, with flames at your peak (Ed, 2026-12-08, question 512).
@@ -42,11 +43,15 @@ describe('the High Score dot matrix', () => {
     // blue at the bottom (blue the strongest channel), red at the top (red the strongest)
     expect(rgb(0)[2]).toBeGreaterThan(rgb(0)[0]);
     expect(rgb(FIRE_BANDS.length - 1)[0]).toBeGreaterThan(rgb(FIRE_BANDS.length - 1)[2]);
+    // light blue and cream between the blue and the yellow, from the Moonlight and ice palette
+    const moon = paletteById('moon')!.primes;
+    expect(FIRE_BANDS.slice(0, 3)).toEqual([moon[2], moon[7], moon[11]]);
+    expect(FIRE_BANDS.indexOf('#ffe23c')).toBe(3);
     // via yellow: a band in between is yellow (red and green high, blue low)
     expect(FIRE_BANDS.slice(1, -1).some((_, k) => { const [r, g, b] = rgb(k + 1); return r > 200 && g > 200 && b < 100; })).toBe(true);
   });
 
-  it('glitches in hyperspace in blocks of saturated colour, thrown again every few steps', () => {
+  it('glitches in hyperspace in blocks of saturated colour, thrown again every step', () => {
     const rand = flameRandom(11);
     const cols = 40;
     const rows = 28;
@@ -56,8 +61,8 @@ describe('the High Score dot matrix', () => {
       for (const c of b.colour) expect(c).toBeLessThan(GLITCH.length);
       for (const dx of b.shift) expect(Math.abs(dx)).toBeLessThanOrEqual(3);
       expect(b.shift.filter((dx) => dx !== 0).length).toBeLessThanOrEqual(2);
-      expect(b.hold).toBeGreaterThanOrEqual(1);
-      expect(b.hold).toBeLessThanOrEqual(3);
+      // changing rapidly: a new pattern every flame step
+      expect(b.hold).toBe(1);
       // blocks, not noise: most dots share their colour with the dot to their left
       let same = 0;
       for (let y = 0; y < rows; y++) for (let x = 1; x < cols; x++) if (b.colour[y * cols + x] === b.colour[y * cols + x - 1]) same++;
