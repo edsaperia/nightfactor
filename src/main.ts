@@ -711,6 +711,16 @@ function whereText(): string {
   } catch {
     camera = undefined;
   }
+  // A fault in the debug text must never stop the game (Ed's iPhone froze on the pause screen over one, 2026-12-08).
+  try {
+    return debugLinesNow(camera, near);
+  } catch (e) {
+    console.error(e);
+    return `Night Factor ${BUILD} · seed ${state.seed} · debug text failed: ${e instanceof Error ? e.message : String(e)}`;
+  }
+}
+
+function debugLinesNow(camera: ReturnType<typeof view.cameraReport> | undefined, near: string): string {
   return debugLines(state, {
     mode, tutorialStage: tutorial?.stage ?? null, camera, follow: cinematic.follow, quality: look.quality,
     pixelRatio: view.renderer.getPixelRatio(), gpu: gpu(), ...frames.read(), crossings: view.riverCrossings,
