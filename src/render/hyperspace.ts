@@ -46,6 +46,13 @@ const AHEAD_MAX = 1000;
 const ALONG = 160;
 const MAX_SING = 12;
 const MAX_MARKS = 24;
+/** outside the rails, the strip's margin is not drawn (and writes no depth) where its glow's opacity is below this */
+export const MARGIN_CUT = 0.3;
+/** the opacity of the strip's margin outside the rails, `dm` metres out, where its colour's brightest channel is `bright` (as RIBBON_FRAG) */
+export function marginAlpha(dm: number, bright: number): number {
+  const a = Math.min(Math.max(bright * 1.5, 0), 1, Math.exp(-Math.abs(dm) * 0.9));
+  return a < MARGIN_CUT ? 0 : a;
+}
 /** metres down the road a barrel roll is placed, seen coming */
 const ROLL_AHEAD = 700;
 /**
@@ -201,7 +208,14 @@ void main() {
   }
   col = mix(col, col + uHazard * 1.1, clamp(ring, 0.0, 1.0));
   col *= 1.0 - 0.6 * smoothstep(200.0, 700.0, vAhead);
-  float edgeA = max(inside, max(exp(-abs(dm) * 0.9), exp(-abs(dr) * 0.9)));
+  // Outside the rails the strip is only the rails' glow: there it is as opaque as it is bright, and where that is faint it
+  // is not drawn at all, so it writes no depth. (Its margin was drawn dark and wrote depth for metres beyond the rail:
+  // invisible over the void, but where a fork's branch lies level with the road, as it has since forks in hyperspace keep
+  // their level, the margin hid the branch behind it and left ragged black holes onto the void beside the bikes; the
+  // coordinator's live check, 2026-12-08; test/stripMath.test.ts keeps the rule.)
+  float glowA = clamp(max(col.r, max(col.g, col.b)) * 1.5, 0.0, 1.0);
+  float edgeA = max(inside, min(glowA, max(exp(-abs(dm) * 0.9), exp(-abs(dr) * 0.9))));
+  if (inside < 0.5 && edgeA < ${MARGIN_CUT}) discard;
   gl_FragColor = vec4(col, edgeA * vAlpha * (1.0 - smoothstep(350.0, ${AHEAD_MAX - 20}.0, vAhead)));
   if (any(isnan(gl_FragColor)) || any(isinf(gl_FragColor))) gl_FragColor = vec4(0.0);
   gl_FragColor.rgb = clamp(gl_FragColor.rgb, 0.0, 8.0);
