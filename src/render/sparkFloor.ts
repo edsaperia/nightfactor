@@ -61,6 +61,7 @@ export function roadFloor(
       return y + BARRIER.height;
     }
     for (const r of ramps) {
+      if (r.ring) continue; // a ring row has no face to land on
       const k = (d - (r.d - shape.length)) / shape.length;
       if (k <= 0 || k > 1) continue;
       if (Math.abs(x - laneToX(r.lane)) > shape.width / 2) continue;

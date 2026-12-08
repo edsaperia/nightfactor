@@ -22,6 +22,7 @@ const SIZES = {
 };
 
 /** shots: [label, test(info) => boolean], taken in order, each once its test first holds */
+const ripple = { f0: null };
 const SCENES = [
   {
     name: 'transition', group: '1 · City to strip, along the road', query: 'hyperspace=near',
@@ -59,11 +60,32 @@ const SCENES = [
     ],
   },
   {
-    name: 'ramp', group: '4 · A jump ramp in the strip', query: 'hyperspace=near&ramp=often', toRamp: true, score: 1000000007,
+    // Ring rows (Ed, 2026-12-08, question 489): in hyperspace a jump ramp is a row of glowing rings round its lane.
+    name: 'rings', group: '4 · A ring row in the strip (the +1, no flight; 147 m/s)', query: 'hyperspace=near&ramp=often', toRamp: true, score: 1000000007,
     shots: [
-      ['a ramp ahead on the strip', (i) => i.inHyperspace && i.rampAhead !== null && i.rampAhead < 120],
-      ['in the air', (i) => i.inHyperspace && i.inAir],
+      ['a ring row coming into view, about 600 m off', (i) => i.inHyperspace && i.ring && i.rampAhead < 600],
+      ['about 300 m off', (i) => i.inHyperspace && i.ring && i.rampAhead < 300],
+      ['the row ahead, 120 m to its last ring', (i) => i.inHyperspace && i.ring && i.rampAhead < 120 + 0],
+      ['riding through: each ring flares', (i) => i.inHyperspace && i.ring && i.rampAhead < 40],
+      ['through the last ring: +1, still on the ribbon', (i) => i.sinceRing !== null && i.sinceRing > 0.1],
     ],
+  },
+  {
+    name: 'rings-fast', group: '4 · A ring row at top speed (9,007,199,254,740,881, about 242 m/s)', query: 'hyperspace=near&ramp=often', toRamp: true, score: 9007199254740881,
+    shots: [
+      ['a ring row coming into view, about 600 m off', (i) => i.inHyperspace && i.ring && i.rampAhead < 600],
+      ['about 300 m off', (i) => i.inHyperspace && i.ring && i.rampAhead < 300],
+      ['riding through', (i) => i.inHyperspace && i.ring && i.rampAhead < 60],
+      ['through the last ring: +1', (i) => i.sinceRing !== null && i.sinceRing > 0.08],
+    ],
+  },
+  {
+    // The ripple: waves of light running along the row towards its last ring, ahead of the bikes. Frames 4 apart (1/15 s).
+    name: 'ripple', group: '4 · The ripple along a ring row (frames 1/15 s apart)', query: 'hyperspace=near&ramp=often', toRamp: true, score: 1000000007,
+    shots: [0, 1, 2, 3, 4, 5].map((k) => [`+${k}/15 s`, (i) => {
+      ripple.f0 ??= i.inHyperspace && i.ring && i.rampAhead < 160 ? i.f : null;
+      return ripple.f0 !== null && i.f >= ripple.f0 + 4 * k;
+    }]),
   },
   {
     name: 'roll', group: '6 · A barrel roll: the strip turns over, the bikes stay in their lanes', query: 'hyperspace=near', clearAhead: true,
@@ -336,6 +358,8 @@ async function main() {
             s.score = 6; s.factors = [{ p: 2, e: 1 }, { p: 3, e: 1 }]; w.fallT = s.time;
           }
           const evs = window.__bench.step(1) || [];
+          // (through a ring row: a bike now carries the number it gave, on the ribbon)
+          if (w.ringAt === undefined && s.factors.some((b) => b.jumpedFrom !== undefined) && s.ramps.some((r) => r.passed && r.ring)) w.ringAt = s.time;
           // The number held (not in the wipeout, nor once a jump has changed it on purpose): these scenes are about the look.
           if (!crash && !toRamp && !noHold && window.__hold && s.alive && s.score < window.__hold.score) { s.score = window.__hold.score; s.factors = JSON.parse(window.__hold.factors); }
           const strip = s.hyperspace[0];
@@ -371,6 +395,8 @@ async function main() {
             sinceLeave: w.leaveD !== undefined ? s.dist - w.leaveD : null,
             sinceFork: !s.fork && w.forkD !== null ? s.dist - w.forkD : null,
             rampAhead: ramp ? ramp.d - s.dist : null,
+            ring: !!(ramp && ramp.ring),
+            sinceRing: w.ringAt !== undefined ? s.time - w.ringAt : null,
             inAir: s.factors.some((b) => b.air > 0.2 && b.air < 0.9) && s.leap === 0,
             crashIn: crash && s.alive ? (ahead.length ? Math.min(...ahead) / s.speed : null) : null,
             sinceCrash: w.crashAt !== null ? s.time - w.crashAt : null,

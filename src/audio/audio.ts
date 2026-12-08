@@ -167,8 +167,8 @@ export class GameAudio {
       else if (e.type === 'nearMiss') sfx.nearMiss();
       else if (e.type === 'jump') {
         sfx.jump();
-        // A lone rider's trick (src/render/jumpMotion.ts): a rush of air as they go over.
-        if (isLoneJump(e.bikes) && look.jumpTricks > 0) sfx.whoosh(Math.min(1.2, tuning.rampAirTime * 0.75));
+        // A lone rider's trick (src/render/jumpMotion.ts): a rush of air as they go over (none through a ring row: no flight).
+        if (!e.ramp.ring && isLoneJump(e.bikes) && look.jumpTricks > 0) sfx.whoosh(Math.min(1.2, tuning.rampAirTime * 0.75));
       }
       // Every touchdown off a ramp thumps (only one lane jumps a ramp), harder for the bigger jump.
       else if (e.type === 'land') sfx.land(look.jumpHeight);

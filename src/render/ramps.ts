@@ -214,6 +214,8 @@ export class Ramps {
     const c = live.ramp.color;
     const seen = new Set<number>();
     for (const r of ramps) {
+      // A ring row (hyperspace) is drawn by rings.ts, not as a kicker.
+      if (r.ring) continue;
       seen.add(r.id);
       let m = this.live.get(r.id);
       if (!m) {

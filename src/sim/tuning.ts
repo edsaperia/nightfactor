@@ -309,6 +309,14 @@ export const tuning = {
   /** lanes the open corridor may move from one scattered stretch to the next */
   hyperspaceDrift: 2,
   /**
+   * Ring rows (Ed, 2026-12-08, question 489: a ramp is "too hard to see at such speed"): in hyperspace each jump ramp is a
+   * row of glowing rings standing round its lane instead. Riding through gives every bike in the lane +1, as a ramp's
+   * landing does, but with no flight; the lane is kept clear exactly as a ramp's (its run-up before, rampClearAfter after).
+   * Whether a ramp is a ring row follows the strip: one standing in it when it is planned, ended or cut short by a wipeout
+   * is a ring row, one outside it a ramp. Off: jump ramps in hyperspace, as before.
+   */
+  hyperspaceRings: true,
+  /**
    * Fewer poles, and no empty gaps (Ed, 2026-12-08: "poles should be less dense but not have empty gaps"; a rules change
    * he asked for): two thirds as many (hyperspaceEvenDensity in place of hyperspacePoleDensity), each kept to the middle
    * half of its own equal share of the stretch rather than anywhere in it, and a pole that would stand in the slide
