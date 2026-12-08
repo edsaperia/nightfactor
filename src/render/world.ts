@@ -27,6 +27,7 @@ import { buildDeck, DECK, DeckLook, structureGeometry, type Deck } from './deck'
 import { NO_CROSSINGS, openStops, RIVER, type Crossing } from './rivers';
 import { EDGE_BEHIND, ROAD_BEHIND } from './reach';
 import { itemHash, itemSigned, lampGlow, lampLook, MARKING_GLSL, NEON_GLSL, placeRecycled } from './uneven';
+import { clearOver, type TallSpan } from './clearance';
 
 /** Things on this layer are left out of the wet-road reflection (the road itself, light patches, labels). */
 export const NO_REFLECT = 1;
@@ -1458,6 +1459,12 @@ export class World {
    * Everything is drawn relative to the bikes, which stay at height zero: when
    * your road climbs, the ground and the other roads sink away beneath it.
    */
+  /**
+   * The stretches of road where something taller than a gantry stands (clearance.ts), set by the View from the rules'
+   * obstacles each frame: no gantry or footbridge is drawn over one taller than it (Ed, 2026-12-08, question 525).
+   */
+  tall: readonly TallSpan[] = [];
+
   update(
     dist: number,
     view: { road: readonly RoadSegment[]; aux: readonly AuxRoad[]; fork: Fork | null },
@@ -1649,14 +1656,19 @@ export class World {
       this.dressGantry(i, item, uneven, now);
       if (edges.length > 0 && inGap(dist - gz, 16, 12)) this.gantries[i].visible = false;
       if (onRiver(dist - gz, 25, 25)) this.gantries[i].visible = false;
+      // Never over something taller passing under it (Ed, 2026-12-08, question 525; clearance.ts).
+      if (!clearOver(this.tall, dist - gz, 2, GANTRY_HEIGHT - 0.5)) this.gantries[i].visible = false;
     }
     for (let i = 0; i < this.skybridges.length; i++) {
       const { z: bz, item } = placeRecycled(i, GANTRY_SPACING, GANTRY_COUNT, dist + GANTRY_SPACING / 2, 40, uneven, -GANTRY_JITTER, 0, 3);
       // Not every footbridge was built at the same height, or quite square to the road.
       const bridge = this.skybridges[i];
-      bridge.position.set(0, standLift(dist - bz) - itemHash(item, 31) * 2.5 * uneven, bz);
+      const drop = itemHash(item, 31) * 2.5 * uneven;
+      bridge.position.set(0, standLift(dist - bz) - drop, bz);
       bridge.rotation.y = itemSigned(item, 32) * 0.05 * uneven;
-      bridge.visible = !(edges.length > 0 && inGap(dist - bz, 12, 12)) && !onRiver(dist - bz, RIVER.bank + 70, RIVER.bank + 70);
+      bridge.visible = !(edges.length > 0 && inGap(dist - bz, 12, 12)) && !onRiver(dist - bz, RIVER.bank + 70, RIVER.bank + 70)
+        // Never over something taller passing under it (question 525), its deck 3.6 m deep and a little skewed.
+        && clearOver(this.tall, dist - bz, 3, BRIDGE_HEIGHT - drop - 0.8);
     }
     this.signs.time.value = performance.now() / 1000;
     this.ground.position.y = -0.05 - here;

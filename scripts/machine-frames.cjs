@@ -27,6 +27,10 @@ const SCENES = [
   // The formation riding past a three-lane titan: a pack of bikes in the open lanes beside it.
   { name: 'titan-pass', query: 'score=30&palette=ink&lanes=7', shots: [40, 62, 76, 86], stand: [[-3, 60, 151, 'titan', 157, 163], [-3, 130, 167, 'titan', 173, 179]] },
   // As it comes, no staging: titans spanning three lanes whenever they can (?trio=often), riding on at 200.
+  // Colossi at a million with the footbridges and gantries standing aside (Ed, 2026-12-08, question 525): one every
+  // 25 m from 40 m ahead, so some stand where a footbridge or gantry would be.
+  { name: 'colossi-bridges', query: 'score=1000003&palette=ink', shots: [4, 60, 120], stand: Array.from({ length: 12 }, (_, i) => [i % 3 - 1, 40 + i * 25, 1000003, 'colossus']) },
+  { name: 'natural-colossi', query: 'score=1000003&palette=dusk', natural: true, shots: [200, 320, 440, 560], stand: [] },
   { name: 'natural-titans', query: 'score=200&palette=dusk&trio=often', natural: true, shots: [200, 320, 440], stand: [] },
 ];
 

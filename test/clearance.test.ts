@@ -1,0 +1,56 @@
+/**
+ * Footbridges and sign gantries stand aside (Ed, 2026-12-08, question 525): none is drawn over a stretch of road where
+ * something taller than it passes. The world asks clearance.ts, which knows how tall each thing is drawn from its kind
+ * (never building its model); these check that it never guesses low, and that the stretches it gives are right.
+ */
+import { describe, expect, it } from 'vitest';
+import { clearOver, modelTop, tallSpans } from '../src/render/clearance';
+import { CATALOGUE, catalogueModel, variantModel } from '../src/render/obstacleCatalogue';
+import { colossusTier } from '../src/sim/sizeClasses';
+import { OBSTACLE_SCALE, type Obstacle, type ObstacleKind } from '../src/sim/sim';
+
+const thing = (kind: ObstacleKind, level: number, d = 100): Obstacle =>
+  ({ id: 1, kind, row: 0, lane: 0, d, level, size: 1, passed: false, v: 0, targetV: 0, targetLane: 0, signal: 0, think: 0 }) as Obstacle;
+
+describe('gantries and footbridges stand aside for tall things', () => {
+  it('never guesses a colossus lower than it is drawn, at any number', () => {
+    for (const level of [211, 10007, 1000003, 999999937, 9007199254740881]) {
+      const guess = modelTop(thing('colossus', level));
+      for (const v of CATALOGUE.filter((x) => x.classes.includes('colossus'))) for (let b = 0; b < v.builds; b++) {
+        expect(variantModel(v, b, 'colossus', 1, colossusTier(level)).top, `${v.id} build ${b} at ${level}`).toBeLessThanOrEqual(guess);
+      }
+    }
+  });
+
+  it('never guesses a titan, war machine or industrial machine lower than it is drawn', () => {
+    for (const [kind, level] of [['titan', 151], ['war', 103], ['industry', 71]] as const) {
+      const guess = modelTop(thing(kind, level));
+      for (const v of CATALOGUE.filter((x) => x.classes.includes(kind))) for (let b = 0; b < v.builds * (v.angles ?? 1); b++) {
+        expect(variantModel(v, b, kind, 1).top, `${v.id} build ${b}`).toBeLessThanOrEqual(guess);
+      }
+    }
+  });
+
+  it('never guesses the huge ladder lower than it is drawn (the pillar, the pods, the crane, the billboard, the rocket)', () => {
+    for (const [kind, level] of [['pillar', 67], ['stack', 71], ['stack', 89], ['crane', 79], ['billboard', 83], ['rocket', 97]] as const) {
+      expect(catalogueModel(level, 3).top, `${kind} ${level}`).toBeLessThanOrEqual(modelTop(thing(kind, level)));
+    }
+  });
+
+  it('keeps a footbridge (about 21 to 24 m up) off a colossus at a million, and a gantry (9.5 m) off a titan, but not off a car', () => {
+    const scale = OBSTACLE_SCALE * 1.3;
+    const spans = tallSpans([thing('colossus', 1000003, 300), thing('titan', 151, 600), thing('car', 17, 900)], scale, 8);
+    expect(spans.length).toBe(2);
+    expect(clearOver(spans, 300, 3, 21)).toBe(false);
+    expect(clearOver(spans, 300 + 30, 3, 21)).toBe(true);
+    expect(clearOver(spans, 600, 2, 9)).toBe(false);
+    expect(clearOver(spans, 600, 2, 30)).toBe(true);
+    expect(clearOver(spans, 900, 2, 9)).toBe(true);
+  });
+
+  it('reaches as far along the road as the hit-box and a little more', () => {
+    const [s] = tallSpans([thing('colossus', 1009, 500)], OBSTACLE_SCALE, 0);
+    expect(s.to - s.from).toBeGreaterThan(2 * 8 * OBSTACLE_SCALE);
+    expect(s.from).toBeLessThan(500 - 10);
+  });
+});

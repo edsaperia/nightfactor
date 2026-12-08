@@ -12,7 +12,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { FlarePass, makeLensPass } from './lens';
 import { APPROACH_TIME } from '../approach';
-import { inHyperspace, roadView, speedFeel, STEP, type AuxRoad, type Obstacle, type RoadSegment, type SimEvent, type SimState, type Stretch } from '../sim/sim';
+import { inHyperspace, OBSTACLE_SCALE, roadView, speedFeel, STEP, type AuxRoad, type Obstacle, type RoadSegment, type SimEvent, type SimState, type Stretch } from '../sim/sim';
 import { Wrecks } from './wrecks';
 import type { Tuning } from '../sim/tuning';
 import { factorise, MAX_SCORE } from '../sim/primes';
@@ -21,7 +21,8 @@ import { Bursts } from './bursts';
 import { hugeColours } from './hugeColours';
 import { PALETTES } from './palettes';
 import { aside, baseColorOf, live, liveColorVersion, livePrime, primeColor, primeTier } from './colors';
-import { obstacleDebris, Obstacles } from './obstacles';
+import { HAZARD, obstacleDebris, Obstacles } from './obstacles';
+import { tallSpans, type TallSpan } from './clearance';
 import { rampColor, Ramps, RAMP_HEIGHT, RAMP_LENGTH, RAMP_WIDTH } from './ramps';
 import { roadFloor, type Floor } from './sparkFloor';
 import { chooseTrick, isLoneJump, JUMP, jumpArc, landingBounce, packJump, packJumpDone, trickFrame, trickPivot, type PackJumpPoint, type Trick, type TrickFrame, type TrickKind } from './jumpMotion';
@@ -781,6 +782,8 @@ export class View {
   private letterbox = document.getElementById('letterbox');
   /** river crossings planned at the last frame (for the perf overlay's notes) */
   private perfRivers = 0;
+  /** the stretches of road where something tall stands, reused each frame (clearance.ts) */
+  private tallBuf: TallSpan[] = [];
   private lastFrameAt = 0;
   /** the graphics quality, stepping down and back up (src/render/qualityLadder.ts) */
   private ladder!: QualityLadder;
@@ -2642,6 +2645,9 @@ export class View {
       perfNote(crossings.length > this.perfRivers ? 'river planned' : 'river passed');
       this.perfRivers = crossings.length;
     }
+    // Gantries and footbridges stand aside for anything taller passing under them (question 525; clearance.ts).
+    const tallThings = state.offRoad.length ? [...state.obstacles, ...state.offRoad] : state.obstacles;
+    this.world.tall = tallSpans(tallThings, OBSTACLE_SCALE * (1 + HAZARD.taller * Math.min(1, Math.max(0, look.hazard))), 8, this.tallBuf);
     if (drops.size) this.world.update(dist, roads, drops, this.elevation, crossings);
     else this.world.update(dist, roads, NO_DROPS, this.mirrorY !== 0 ? this.elevation : undefined, crossings);
     this.bridgeLeap(state, dist, crossings);
