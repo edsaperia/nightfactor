@@ -1115,6 +1115,28 @@ export class World {
   }
 
   /**
+   * Your road's barriers D metres along, as its samples were last baked (so as drawn): where each one's inner face is
+   * across (metres; the barrier is BARRIER.width thick beyond it), or null on a side with none (a fork open on that
+   * side). Null where there is no road there, or beyond the samples. For the sparks (sparkFloor.ts); changes nothing.
+   */
+  barriersAt(D: number): { left: number | null; right: number | null } | null {
+    const strip = this.strips[0];
+    if (!strip) return null;
+    const fromHalf = THREE.DataUtils.fromHalfFloat;
+    const t = ((D - strip.edges.uEdgeDist.value + EDGE_BEHIND) / EDGE_SPAN) * EDGE_SAMPLES - 0.5;
+    if (t < 0 || t > EDGE_SAMPLES - 1) return null;
+    const i = Math.min(EDGE_SAMPLES - 2, Math.floor(t));
+    const f = t - i;
+    const data = strip.data;
+    if (data[i * 4 + 3] === 0 || data[i * 4 + 7] === 0) return null;
+    const at = (n: number) => fromHalf(data[i * 4 + n]) * (1 - f) + fromHalf(data[i * 4 + 4 + n]) * f;
+    // Which barriers stand there, as the shader decides (OPEN_CODE): from the nearer sample.
+    const open = fromHalf(data[(f < 0.5 ? i : i + 1) * 4 + 3]);
+    const near = (code: number) => Math.abs(open - code) < 0.04;
+    return { left: near(0.9) || near(0.7) ? null : at(0), right: near(0.8) || near(0.7) ? null : at(1) };
+  }
+
+  /**
    * Leave out of a side road's sheet the cells that lie wholly off the road, where its shader would throw
    * every pixel away (it keeps a pixel only where the road exists and the pixel is between its edges).
    * A cell is kept if, anywhere along the stretch of edge samples its pixels can read (with two samples
