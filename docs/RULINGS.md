@@ -78,6 +78,7 @@ Ed's name for it (Ed, 2026-12-07, questions 449 to 456; mock-ups in draft PR #11
 
 - **Music** (Ed, 2026-12-06, PRs #66, #71, #73): the tempo follows the speed on Ed's curve (108 → 141 → 167.5 beats a minute); above the number 100 a bar of riser then the Liquid drum & bass gear, carrying the synthwave's own bassline; Ed's mix and bass tone; the music lab is kept off the site for later tuning.
 - A cone smashes with a "bomp" (PR #55); a long engine rev as the new 2 rides in (PR #52).
+- **The whisper** (Ed, 2026-12-08: "we have a whispered female voice reading from https://arxiv.org/html/2612.03144v1, slowly, with gaps, during play"; question 510: an open-source voice for testing, then a real recording; question 511: the whole run, a line every 20 to 60 s): Olga Holtz's *The Riemann Hypothesis for humans* (arXiv:2612.03144, CC BY 4.0) read in order, sentence by sentence, whispered, under the music (a slight duck under each line), a little louder and closer in hyperspace; from the end of the tutorial on, never on the title card, in the tutorial or while paused; across wipeouts, and on from where it left off next visit; muted with the sound button; a switch on the pause screen; credited on the pause screen and in the README. The test voice is Kokoro (Apache-2.0), to be replaced by a real recording. See [CODE.md](CODE.md) (`src/audio/whisper.ts`) and [DEVELOPING.md](DEVELOPING.md#the-whisper).
 
 ## Look and palettes
 

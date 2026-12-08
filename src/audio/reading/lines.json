@@ -1,0 +1,1286 @@
+{
+ "title": "The Riemann Hypothesis for humans",
+ "author": "Olga Holtz",
+ "source": "https://arxiv.org/abs/2612.03144v1",
+ "licence": "CC BY 4.0",
+ "credit": "Text: Olga Holtz, The Riemann Hypothesis for humans, arXiv:2612.03144, CC BY 4.0",
+ "notes": "Read in order, sentence by sentence; long sentences split at natural pauses. Inline maths is said in words. Entries with 'skip' are displayed equations or symbol-heavy steps left out. Entries marked 'adapted' are sentences whose maths was too heavy to say as written and are given in words or shortened (a change to the original, as CC BY asks us to indicate). Each line's audio is public/whisper/<id>.m4a; replace that file to swap in a real recording.",
+ "entries": [
+  {
+   "id": "l001",
+   "section": "Title",
+   "text": "The Riemann Hypothesis for humans."
+  },
+  {
+   "id": "l002",
+   "section": "Title",
+   "text": "By Olga Holtz."
+  },
+  {
+   "id": "l003",
+   "section": "Abstract",
+   "text": "Following Alpöge and Claude's Lean proof, its simplification by Sernau, and Rubinstein's exposition,"
+  },
+  {
+   "id": "l004",
+   "section": "Abstract",
+   "text": "we provide a short derivation of the Riemann Hypothesis"
+  },
+  {
+   "id": "l005",
+   "section": "Abstract",
+   "text": "from a one-sided average of a weighted inert-prime sum, at the integers j to the fourth."
+  },
+  {
+   "id": "l006",
+   "section": "Abstract",
+   "text": "The sampling preserves every pole of the relevant Mellin transform, where the real part of s is greater than one half."
+  },
+  {
+   "id": "l007",
+   "section": "Abstract",
+   "text": "A quadratic large sieve supplies a twist, for which a proposed zeta zero survives in that transform."
+  },
+  {
+   "id": "l008",
+   "section": "Abstract",
+   "text": "For a construction by iterated theta lifts,"
+  },
+  {
+   "id": "l009",
+   "section": "Abstract",
+   "text": "we express the remaining arithmetic estimate on a single space of columns, in a form invariant under change of basis."
+  },
+  {
+   "id": "l010",
+   "section": "Abstract",
+   "text": "The arithmetic bound for its signed finite-place contribution is not derived here."
+  },
+  {
+   "id": "l011",
+   "section": "1. Introduction",
+   "text": "One. Introduction."
+  },
+  {
+   "id": "l012",
+   "section": "1. Introduction",
+   "text": "Our goal is a human-readable derivation of the Riemann Hypothesis,"
+  },
+  {
+   "id": "l013",
+   "section": "1. Introduction",
+   "text": "from mathematical literature available before the twentieth of November, twenty twenty-six,"
+  },
+  {
+   "id": "l014",
+   "section": "1. Introduction",
+   "text": "as short as clarity permits."
+  },
+  {
+   "id": "l015",
+   "section": "1. Introduction",
+   "text": "Here, the Riemann Hypothesis asserts that every zero, rho, of the Riemann zeta function, in the critical strip,",
+   "adapted": true
+  },
+  {
+   "id": "l016",
+   "section": "1. Introduction",
+   "text": "has real part one half."
+  },
+  {
+   "id": "l017",
+   "section": "1. Introduction",
+   "text": "The argument below proves the implication from a specific inequality for primes, to the Riemann Hypothesis."
+  },
+  {
+   "id": "l018",
+   "section": "1. Introduction",
+   "text": "The highly technical arithmetic problem to establish that inequality is not addressed here."
+  },
+  {
+   "id": "l019",
+   "section": "1. Introduction",
+   "text": "All sums over j use positive integers."
+  },
+  {
+   "id": "l020",
+   "section": "1. Introduction",
+   "text": "Fix Q, equal to eighteen thousand, four hundred and eighty."
+  },
+  {
+   "id": "l021",
+   "section": "1. Introduction",
+   "text": "Call a prime d admissible, if d is nine thousand, two hundred and thirty-nine, modulo Q."
+  },
+  {
+   "skip": "\"write chi_d = ( . / d)\" (the Legendre symbol notation)",
+   "section": "1. Introduction"
+  },
+  {
+   "id": "l022",
+   "section": "1. Introduction",
+   "text": "Let capital lambda denote the von Mangoldt function."
+  },
+  {
+   "id": "l023",
+   "section": "1. Introduction",
+   "text": "For y at least one, centre the weighted sum by setting..."
+  },
+  {
+   "skip": "displayed equation (1), the definition of R_d(y) and its limit",
+   "section": "1. Introduction"
+  },
+  {
+   "id": "l024",
+   "section": "1. Introduction",
+   "text": "The prime number theorem, in fixed progressions, gives the constant c d."
+  },
+  {
+   "id": "l025",
+   "section": "1. Introduction",
+   "text": "At an odd power of an inert prime, of the field of root minus d, the weight is two log p."
+  },
+  {
+   "id": "l026",
+   "section": "1. Introduction",
+   "text": "Powers of the ramified prime d have weight log d."
+  },
+  {
+   "id": "l027",
+   "section": "1. Introduction",
+   "text": "Theorem one point one. The fourth-power criterion."
+  },
+  {
+   "id": "l028",
+   "section": "1. Introduction",
+   "text": "Suppose that for every epsilon greater than zero, and each admissible d, there is a constant such that..."
+  },
+  {
+   "skip": "displayed inequality (2), the sum of 4 j^3 R_d(j^4) bounded by C T^(2+epsilon)",
+   "section": "1. Introduction"
+  },
+  {
+   "id": "l029",
+   "section": "1. Introduction",
+   "text": "Then the Riemann Hypothesis holds."
+  },
+  {
+   "id": "l030",
+   "section": "1. Introduction",
+   "text": "For each epsilon, it also suffices that inequality two hold for a set of admissible primes,"
+  },
+  {
+   "id": "l031",
+   "section": "1. Introduction",
+   "text": "containing almost all the primes between Z and two Z, along an unbounded sequence of Z.",
+   "adapted": true
+  },
+  {
+   "id": "l032",
+   "section": "1. Introduction",
+   "text": "The constant, and the starting scale, may depend on d."
+  },
+  {
+   "id": "l033",
+   "section": "1. Introduction",
+   "text": "An off-line zero implies a pole of a Mellin transform."
+  },
+  {
+   "id": "l034",
+   "section": "1. Introduction",
+   "text": "The weight, one over a, minus one over y, vanishes at y equals a,"
+  },
+  {
+   "id": "l035",
+   "section": "1. Introduction",
+   "text": "so fourth-power sampling preserves that pole."
+  },
+  {
+   "id": "l036",
+   "section": "1. Introduction",
+   "text": "Untwisted zeros contribute with the same sign."
+  },
+  {
+   "id": "l037",
+   "section": "1. Introduction",
+   "text": "One can choose a single d, whose twists have no zero at the proposed pole, or on the real interval used below."
+  },
+  {
+   "id": "l038",
+   "section": "1. Introduction",
+   "text": "Sections two and three prove the criterion."
+  },
+  {
+   "id": "l039",
+   "section": "1. Introduction",
+   "text": "Sections four and five then identify the finite-place estimate needed to apply it."
+  },
+  {
+   "id": "l040",
+   "section": "1. Introduction",
+   "text": "The weights and unitary groups come from work of Alpöge and Claude."
+  },
+  {
+   "id": "l041",
+   "section": "1. Introduction",
+   "text": "Sernau's formalization, and Rubinstein's exposition, guided our reading."
+  },
+  {
+   "id": "l042",
+   "section": "1. Introduction",
+   "text": "The required calculations are outside the scope of this note."
+  },
+  {
+   "id": "l043",
+   "section": "1. Introduction",
+   "text": "All theorems quoted here predate November the twentieth, twenty twenty-six."
+  },
+  {
+   "id": "l044",
+   "section": "2. Sampling the Mellin transform",
+   "text": "Two. Sampling the Mellin transform."
+  },
+  {
+   "id": "l045",
+   "section": "2. Sampling the Mellin transform",
+   "text": "Fix d, and abbreviate the weight as w of a.",
+   "adapted": true
+  },
+  {
+   "skip": "\"w(a) = Lambda(a)(1 - chi_d(a)). For l = 1, Q put\" and the displayed definitions of Psi_l, S_l, R_l",
+   "section": "2. Sampling the Mellin transform"
+  },
+  {
+   "id": "l046",
+   "section": "2. Sampling the Mellin transform",
+   "text": "Integrating each jump of psi gives the weight in equation one."
+  },
+  {
+   "id": "l047",
+   "section": "2. Sampling the Mellin transform",
+   "text": "Since d and Q are coprime, the mean of one minus chi d, on the reduced residue classes above one mod l, is one."
+  },
+  {
+   "id": "l048",
+   "section": "2. Sampling the Mellin transform",
+   "text": "The powers of d contribute only a logarithm.",
+   "adapted": true
+  },
+  {
+   "skip": "the explicit error terms O_d(log 2y) and the prime number theorem modulo ld with its O_{d,A} error [4, Cor. 11.19]",
+   "section": "2. Sampling the Mellin transform"
+  },
+  {
+   "id": "l049",
+   "section": "2. Sampling the Mellin transform",
+   "text": "The prime number theorem, modulo l d, gives psi of y close to y over phi of l.",
+   "adapted": true
+  },
+  {
+   "id": "l050",
+   "section": "2. Sampling the Mellin transform",
+   "text": "Integrating the error from y to infinity gives the asserted unique constants, and..."
+  },
+  {
+   "skip": "displayed bound (3), R_l(y) << (log 2y)^(-A)",
+   "section": "2. Sampling the Mellin transform"
+  },
+  {
+   "skip": "\"Write R = R_d, Psi = Psi_Q, phi = phi(Q). Let M(s) = integral ... for Re s > 1.\" (notation)",
+   "section": "2. Sampling the Mellin transform"
+  },
+  {
+   "id": "l051",
+   "section": "2. Sampling the Mellin transform",
+   "text": "Let M of s be the Mellin transform of R, where the real part of s is greater than one.",
+   "adapted": true
+  },
+  {
+   "id": "l052",
+   "section": "2. Sampling the Mellin transform",
+   "text": "We need to transfer its poles to a sum supported on fourth powers."
+  },
+  {
+   "id": "l053",
+   "section": "2. Sampling the Mellin transform",
+   "text": "Lemma two point one. Fourth-power quadrature."
+  },
+  {
+   "id": "l054",
+   "section": "2. Sampling the Mellin transform",
+   "text": "The difference, between M of s and the sum over the fourth powers,",
+   "adapted": true
+  },
+  {
+   "skip": "the displayed difference M(s) - sum 4 j^(3-4s) R(j^4)",
+   "section": "2. Sampling the Mellin transform"
+  },
+  {
+   "id": "l055",
+   "section": "2. Sampling the Mellin transform",
+   "text": "extends holomorphically to the half plane where the real part of s is greater than one half."
+  },
+  {
+   "id": "l056",
+   "section": "2. Sampling the Mellin transform",
+   "text": "Proof."
+  },
+  {
+   "id": "l057",
+   "section": "2. Sampling the Mellin transform",
+   "text": "Partition the integral into unit intervals.",
+   "adapted": true
+  },
+  {
+   "skip": "\"Put f_s(t) = 4 t^(3-4s) R(t^4)\"; \"On Y <= y <= 16Y, R = O_d(1), and the right derivative\" and its displayed formula; the supremum and variation bounds O_d(Y^-1), O(Y^-2)",
+   "section": "2. Sampling the Mellin transform"
+  },
+  {
+   "id": "l058",
+   "section": "2. Sampling the Mellin transform",
+   "text": "In particular, R has bounded variation on this interval."
+  },
+  {
+   "skip": "\"For J <= t <= 2J take Y = J^4. The identity\" and the displayed derivative of f_s; the variation bound J^(2 - 4 Re s); the bound on complex powers t^z",
+   "section": "2. Sampling the Mellin transform"
+  },
+  {
+   "id": "l059",
+   "section": "2. Sampling the Mellin transform",
+   "text": "On each unit interval, the integral differs from the mean of its endpoint values, by at most the variation of the derivative there.",
+   "adapted": true
+  },
+  {
+   "id": "l060",
+   "section": "2. Sampling the Mellin transform",
+   "text": "To see this, subtract the chord."
+  },
+  {
+   "id": "l061",
+   "section": "2. Sampling the Mellin transform",
+   "text": "Its slope is the mean of the derivative,",
+   "adapted": true
+  },
+  {
+   "id": "l062",
+   "section": "2. Sampling the Mellin transform",
+   "text": "so the derivative of the difference is bounded in modulus by that variation, almost everywhere."
+  },
+  {
+   "id": "l063",
+   "section": "2. Sampling the Mellin transform",
+   "text": "Summing these entire errors over dyadic blocks converges locally uniformly, where the real part of s is greater than one half."
+  },
+  {
+   "id": "l064",
+   "section": "2. Sampling the Mellin transform",
+   "text": "Where the real part of s is greater than one, the trapezoidal sum differs from the displayed series by a single endpoint term.",
+   "adapted": true
+  },
+  {
+   "id": "l065",
+   "section": "2. Sampling the Mellin transform",
+   "text": "This proves the continuation."
+  },
+  {
+   "id": "l066",
+   "section": "3. Excluding a zero",
+   "text": "Three. Excluding a zero."
+  },
+  {
+   "id": "l067",
+   "section": "3. Excluding a zero",
+   "text": "A twist is useful only if it works at the proposed zero,"
+  },
+  {
+   "id": "l068",
+   "section": "3. Excluding a zero",
+   "text": "and along the real interval needed for Landau's theorem."
+  },
+  {
+   "id": "l069",
+   "section": "3. Excluding a zero",
+   "text": "We give the choice explicitly."
+  },
+  {
+   "id": "l070",
+   "section": "3. Excluding a zero",
+   "text": "Lemma three point one. Choice of d."
+  },
+  {
+   "id": "l071",
+   "section": "3. Excluding a zero",
+   "text": "Fix rho, with real part beta, between one half and one."
+  },
+  {
+   "id": "l072",
+   "section": "3. Excluding a zero",
+   "text": "There is a delta greater than zero, such that all but a few admissible primes d, between Z and two Z, satisfy...",
+   "adapted": true
+  },
+  {
+   "skip": "displayed non-vanishing L(s, psi chi_d) != 0 for s in {rho} U [beta, 1]",
+   "section": "3. Excluding a zero"
+  },
+  {
+   "id": "l073",
+   "section": "3. Excluding a zero",
+   "text": "Proof."
+  },
+  {
+   "skip": "\"Put H = 1 + |Im rho| and choose 0 < 2 eta < beta - 1/2. Set U = floor(Z^(eta/2)), V = floor(Z/U). For a fixed psi put xi = psi chi_d.\"",
+   "section": "3. Excluding a zero"
+  },
+  {
+   "id": "l074",
+   "section": "3. Excluding a zero",
+   "text": "Pólya–Vinogradov, and partial summation, approximate each twisted L-function by a short polynomial.",
+   "adapted": true
+  },
+  {
+   "skip": "the explicit approximation L(s, xi) = sum_{n <= V} xi(n) n^(-s) + O(...) [4, Thm. 9.18]",
+   "section": "3. Excluding a zero"
+  },
+  {
+   "id": "l075",
+   "section": "3. Excluding a zero",
+   "text": "Multiply the polynomial by a Möbius mollifier, and subtract one, calling the result P d of s.",
+   "adapted": true
+  },
+  {
+   "skip": "\"The multiplier is O(U^(1/2 - eta)) there.\"",
+   "section": "3. Excluding a zero"
+  },
+  {
+   "id": "l076",
+   "section": "3. Excluding a zero",
+   "text": "At a zero in the indicated set, P d of s is minus one, plus a little.",
+   "adapted": true
+  },
+  {
+   "id": "l077",
+   "section": "3. Excluding a zero",
+   "text": "The coefficients through U vanish by Möbius inversion.",
+   "adapted": true
+  },
+  {
+   "skip": "the expansion of P_d(s) and the bound |a_n(s)| <= tau(n) n^(-1/2-eta)",
+   "section": "3. Excluding a zero"
+  },
+  {
+   "id": "l078",
+   "section": "3. Excluding a zero",
+   "text": "Heath-Brown's quadratic large sieve bounds its second moment over these primes."
+  },
+  {
+   "skip": "the displayed second-moment bound Z^(1+eps) sum_{hk = square} |a_h a_k|",
+   "section": "3. Excluding a zero"
+  },
+  {
+   "skip": "\"Indeed, write h = l r^2, k = l t^2 with l squarefree...\" (the summable majorant)",
+   "section": "3. Excluding a zero"
+  },
+  {
+   "id": "l079",
+   "section": "3. Excluding a zero",
+   "text": "If a twisted function vanishes in the indicated set,"
+  },
+  {
+   "id": "l080",
+   "section": "3. Excluding a zero",
+   "text": "the disk mean-value inequality gives a fixed positive lower bound for its integral over the neighbourhood."
+  },
+  {
+   "id": "l081",
+   "section": "3. Excluding a zero",
+   "text": "Integrating the moment bound, summing over the finitely many characters, and taking epsilon small enough, proves the lemma.",
+   "adapted": true
+  },
+  {
+   "id": "l082",
+   "section": "3. Excluding a zero",
+   "text": "Proof of Theorem one point one."
+  },
+  {
+   "id": "l083",
+   "section": "3. Excluding a zero",
+   "text": "Suppose zeta of rho is zero, with real part beta, between one half and one."
+  },
+  {
+   "id": "l084",
+   "section": "3. Excluding a zero",
+   "text": "Take epsilon greater than zero, with theta, which is two plus epsilon, over four, less than beta."
+  },
+  {
+   "id": "l085",
+   "section": "3. Excluding a zero",
+   "text": "Lemma three point one supplies a good d, eventually, on the given sequence.",
+   "adapted": true
+  },
+  {
+   "id": "l086",
+   "section": "3. Excluding a zero",
+   "text": "If all admissible primes are allowed, the prime number theorem in the fixed progression gives the same choice."
+  },
+  {
+   "id": "l087",
+   "section": "3. Excluding a zero",
+   "text": "Where the real part of s is greater than one, integrating a single weighted prime power gives a to the minus s, over s times s minus one."
+  },
+  {
+   "id": "l088",
+   "section": "3. Excluding a zero",
+   "text": "Character orthogonality, and the Euler products, now give..."
+  },
+  {
+   "skip": "displayed equation (4), M(s) as a sum of logarithmic derivatives L'/L",
+   "section": "3. Excluding a zero"
+  },
+  {
+   "id": "l089",
+   "section": "3. Excluding a zero",
+   "text": "The right side is meromorphic, where the real part of s is greater than zero."
+  },
+  {
+   "id": "l090",
+   "section": "3. Excluding a zero",
+   "text": "It is regular at one, by equation three, which bounds the integral, as real s falls to one."
+  },
+  {
+   "id": "l091",
+   "section": "3. Excluding a zero",
+   "text": "At rho, the principal character contributes the zeta zero, with its omitted Euler factors nonzero there."
+  },
+  {
+   "id": "l092",
+   "section": "3. Excluding a zero",
+   "text": "All other untwisted zeros add with the same sign, and the chosen twists contribute none."
+  },
+  {
+   "skip": "\"Set B(y) = sum_{j^4 <= y} 4 j^3 R_d(j^4).\"",
+   "section": "3. Excluding a zero"
+  },
+  {
+   "id": "l093",
+   "section": "3. Excluding a zero",
+   "text": "By hypothesis, g of y, which is C y to the theta, minus B of y, is never negative, after increasing C."
+  },
+  {
+   "id": "l094",
+   "section": "3. Excluding a zero",
+   "text": "Where the real part of s is greater than one, termwise integration gives..."
+  },
+  {
+   "skip": "the displayed Mellin transform of g",
+   "section": "3. Excluding a zero"
+  },
+  {
+   "id": "l095",
+   "section": "3. Excluding a zero",
+   "text": "Lemma two point one, and equation four, continue the right side meromorphically, past one half, with a pole at rho."
+  },
+  {
+   "id": "l096",
+   "section": "3. Excluding a zero",
+   "text": "Thus the real abscissa of convergence, v, lies between beta and one."
+  },
+  {
+   "id": "l097",
+   "section": "3. Excluding a zero",
+   "text": "By Landau's theorem, the transform is singular at v."
+  },
+  {
+   "id": "l098",
+   "section": "3. Excluding a zero",
+   "text": "Indeed, if the transform were regular at v,"
+  },
+  {
+   "id": "l099",
+   "section": "3. Excluding a zero",
+   "text": "its Taylor series, about a real point just to the right of v, would reach a little to the left of v.",
+   "adapted": true
+  },
+  {
+   "id": "l100",
+   "section": "3. Excluding a zero",
+   "text": "Evaluated there, its terms are the integrals of nonnegative functions.",
+   "adapted": true
+  },
+  {
+   "id": "l101",
+   "section": "3. Excluding a zero",
+   "text": "Monotone convergence would give a finite integral to the left of v."
+  },
+  {
+   "id": "l102",
+   "section": "3. Excluding a zero",
+   "text": "The transform is regular at one, so v is less than one."
+  },
+  {
+   "id": "l103",
+   "section": "3. Excluding a zero",
+   "text": "Every twisted function is nonzero there."
+  },
+  {
+   "id": "l104",
+   "section": "3. Excluding a zero",
+   "text": "The only possible pole is simple, and has a negative residue,",
+   "adapted": true
+  },
+  {
+   "skip": "the displayed residue -N / (phi v^2 (1 - v)) < 0",
+   "section": "3. Excluding a zero"
+  },
+  {
+   "id": "l105",
+   "section": "3. Excluding a zero",
+   "text": "where N is the total multiplicity of untwisted zeros at v."
+  },
+  {
+   "id": "l106",
+   "section": "3. Excluding a zero",
+   "text": "This would make the transform negative for real s just above v, contradicting that g is never negative."
+  },
+  {
+   "id": "l107",
+   "section": "3. Excluding a zero",
+   "text": "The classical zero-free line, and the functional equation of zeta, complete the proof."
+  },
+  {
+   "id": "l108",
+   "section": "3. Excluding a zero",
+   "text": "The same argument also proves the integer-average criterion, under the same quantifiers."
+  },
+  {
+   "skip": "the integer-average criterion's formula, sum R_d(j) <= C T^(1/2 + eps), and the rest of that paragraph's estimates",
+   "section": "3. Excluding a zero"
+  },
+  {
+   "id": "l109",
+   "section": "4. Two cutoffs in the prime sum",
+   "text": "Four. Two cutoffs in the prime sum."
+  },
+  {
+   "id": "l110",
+   "section": "4. Two cutoffs in the prime sum",
+   "text": "Retain the notation of section two."
+  },
+  {
+   "id": "l111",
+   "section": "4. Two cutoffs in the prime sum",
+   "text": "The arithmetic construction sums the weight w over embeddings."
+  },
+  {
+   "id": "l112",
+   "section": "4. Two cutoffs in the prime sum",
+   "text": "We record the exact conversion."
+  },
+  {
+   "skip": "the parameters x, alpha, X, q, Phi, f, Phi_a, Phi_b, A_0, B_0, a, B, kappa",
+   "section": "4. Two cutoffs in the prime sum"
+  },
+  {
+   "id": "l113",
+   "section": "4. Two cutoffs in the prime sum",
+   "text": "Let kappa bar be their geometric mean."
+  },
+  {
+   "id": "l114",
+   "section": "4. Two cutoffs in the prime sum",
+   "text": "Define the excess..."
+  },
+  {
+   "skip": "displayed definition (5) of r_x and u_x",
+   "section": "4. Two cutoffs in the prime sum"
+  },
+  {
+   "skip": "\"where z_+ = max(z, 0)\"",
+   "section": "4. Two cutoffs in the prime sum"
+  },
+  {
+   "id": "l115",
+   "section": "4. Two cutoffs in the prime sum",
+   "text": "The subscript x on auxiliary parameters will be understood."
+  },
+  {
+   "id": "l116",
+   "section": "4. Two cutoffs in the prime sum",
+   "text": "Lemma four point one. Removal of the auxiliary scale."
+  },
+  {
+   "id": "l117",
+   "section": "4. Two cutoffs in the prime sum",
+   "text": "For these data, u x is R d of x, up to an error of order x to the minus two."
+  },
+  {
+   "skip": "the intermediate expression R_Q(x) - R_Q(X) + (A_0/B_0) R_1(X)",
+   "section": "4. Two cutoffs in the prime sum"
+  },
+  {
+   "id": "l118",
+   "section": "4. Two cutoffs in the prime sum",
+   "text": "Proof."
+  },
+  {
+   "id": "l119",
+   "section": "4. Two cutoffs in the prime sum",
+   "text": "Every prime dividing q splits, in the field of root minus d."
+  },
+  {
+   "id": "l120",
+   "section": "4. Two cutoffs in the prime sum",
+   "text": "Indeed, minus d is one modulo eight, and one modulo each odd prime dividing Q."
+  },
+  {
+   "skip": "\"Thus (h, q) = 1 whenever w(h) != 0. Multiplication by -h carries Phi_a onto the fibre over -h mod Q.\"",
+   "section": "4. Two cutoffs in the prime sum"
+  },
+  {
+   "id": "l121",
+   "section": "4. Two cutoffs in the prime sum",
+   "text": "Exactly B nought weights there change the cutoff from X to x, if h is one mod Q, and none do otherwise."
+  },
+  {
+   "skip": "the double sum a[A_0 S_1(X) + B_0(S_Q(x) - S_Q(X))] and the substitution for log(a / kappa bar)",
+   "section": "4. Two cutoffs in the prime sum"
+  },
+  {
+   "id": "l122",
+   "section": "4. Two cutoffs in the prime sum",
+   "text": "Substitute, to cancel the main terms.",
+   "adapted": true
+  },
+  {
+   "skip": "\"In (3) choose A with alpha A / 6 > 2 + alpha.\"",
+   "section": "4. Two cutoffs in the prime sum"
+  },
+  {
+   "id": "l123",
+   "section": "4. Two cutoffs in the prime sum",
+   "text": "The error is summable, even with the sampling weights."
+  },
+  {
+   "id": "l124",
+   "section": "4. Two cutoffs in the prime sum",
+   "text": "Thus the theta construction may work directly with u at j to the fourth."
+  },
+  {
+   "id": "l125",
+   "section": "5. What the determinant estimates must prove",
+   "text": "Five. What the determinant estimates must prove."
+  },
+  {
+   "id": "l126",
+   "section": "5. What the determinant estimates must prove",
+   "text": "At scale x, the tower has between root x and two root x stages."
+  },
+  {
+   "skip": "\"Put F = f a B^4.\"",
+   "section": "5. What the determinant estimates must prove"
+  },
+  {
+   "id": "l127",
+   "section": "5. What the determinant estimates must prove",
+   "text": "Its common main term is denoted by h."
+  },
+  {
+   "id": "l128",
+   "section": "5. What the determinant estimates must prove",
+   "text": "The only size conversion needed later is..."
+  },
+  {
+   "skip": "displayed bound (6), F / (m a B_0) << x^(-1/2 + 5 alpha)",
+   "section": "5. What the determinant estimates must prove"
+  },
+  {
+   "id": "l129",
+   "section": "5. What the determinant estimates must prove",
+   "text": "A list of independent source columns, Y, has terminal matrices, at auxiliary twists, with one the untwisted case."
+  },
+  {
+   "id": "l130",
+   "section": "5. What the determinant estimates must prove",
+   "text": "Their complex and finite norms are measured in the prescribed terminal metrics and lattices."
+  },
+  {
+   "id": "l131",
+   "section": "5. What the determinant estimates must prove",
+   "text": "The supplement constructs columns using a Bessel period,"
+  },
+  {
+   "id": "l132",
+   "section": "5. What the determinant estimates must prove",
+   "text": "evaluates their lifts in a definite space,"
+  },
+  {
+   "id": "l133",
+   "section": "5. What the determinant estimates must prove",
+   "text": "and compares their squared volumes at different twists."
+  },
+  {
+   "id": "l134",
+   "section": "5. What the determinant estimates must prove",
+   "text": "We give the linear algebra in a form that only involves the selected subspace."
+  },
+  {
+   "id": "l135",
+   "section": "5. What the determinant estimates must prove",
+   "text": "The two estimates on the same subspace."
+  },
+  {
+   "id": "l136",
+   "section": "5. What the determinant estimates must prove",
+   "text": "Let W be the span of Y."
+  },
+  {
+   "id": "l137",
+   "section": "5. What the determinant estimates must prove",
+   "text": "Over a finite normal coefficient field, containing the relevant data, take the wedge of the columns.",
+   "adapted": true
+  },
+  {
+   "id": "l138",
+   "section": "5. What the determinant estimates must prove",
+   "text": "At a complex embedding, use the induced Hermitian norm."
+  },
+  {
+   "id": "l139",
+   "section": "5. What the determinant estimates must prove",
+   "text": "At a p-adic place, take the logarithm of the largest absolute value of its coordinates, in an integral exterior basis.",
+   "adapted": true
+  },
+  {
+   "skip": "the notation nu : K -> Q_p-bar, t_{nu,xi} = log ||nu w_xi||_p, |p|_p = p^(-1)",
+   "section": "5. What the determinant estimates must prove"
+  },
+  {
+   "id": "l140",
+   "section": "5. What the determinant estimates must prove",
+   "text": "Averages below give equal weight to the embeddings over the indicated base place."
+  },
+  {
+   "id": "l141",
+   "section": "5. What the determinant estimates must prove",
+   "text": "Define the height of the untwisted image by..."
+  },
+  {
+   "skip": "displayed definition (7) of the height H(W)",
+   "section": "5. What the determinant estimates must prove"
+  },
+  {
+   "id": "l142",
+   "section": "5. What the determinant estimates must prove",
+   "text": "A basis change multiplies every wedge by its determinant."
+  },
+  {
+   "id": "l143",
+   "section": "5. What the determinant estimates must prove",
+   "text": "The product formula makes the height independent of the basis, and of finite extension of the field."
+  },
+  {
+   "id": "l144",
+   "section": "5. What the determinant estimates must prove",
+   "text": "Let j denote complex conjugation."
+  },
+  {
+   "id": "l145",
+   "section": "5. What the determinant estimates must prove",
+   "text": "Suppose algebraic pairing matrices satisfy..."
+  },
+  {
+   "skip": "the displayed determinant identity Delta_xi = beta_xi^n Delta_1",
+   "section": "5. What the determinant estimates must prove"
+  },
+  {
+   "id": "l146",
+   "section": "5. What the determinant estimates must prove",
+   "text": "At infinity, suppose the pairing has bilinear operator norm at most e to the K infinity, in the metrics of the two slots."
+  },
+  {
+   "id": "l147",
+   "section": "5. What the determinant estimates must prove",
+   "text": "For each place, choose a twist unramified above p, equal to one outside a finite set of rational primes."
+  },
+  {
+   "id": "l148",
+   "section": "5. What the determinant estimates must prove",
+   "text": "Let L bound the logarithm of the norm of the induced exterior pairing, on the two integral lattices containing the columns.",
+   "adapted": true
+  },
+  {
+   "id": "l149",
+   "section": "5. What the determinant estimates must prove",
+   "text": "In integral bases, one can take the logarithm of the largest minor, in absolute value."
+  },
+  {
+   "id": "l150",
+   "section": "5. What the determinant estimates must prove",
+   "text": "Take the natural norm bound, equal to zero at almost all places, or other bounds with finite support."
+  },
+  {
+   "skip": "\"Put d_nu(xi) = t_{nu,xi} - t_{nu,1} and define\" and displayed definition (8) of G(W)",
+   "section": "5. What the determinant estimates must prove"
+  },
+  {
+   "id": "l151",
+   "section": "5. What the determinant estimates must prove",
+   "text": "The same twist occurs in both slots of each summand."
+  },
+  {
+   "id": "l152",
+   "section": "5. What the determinant estimates must prove",
+   "text": "Each difference of wedge norms is already independent of the basis at that place."
+  },
+  {
+   "id": "l153",
+   "section": "5. What the determinant estimates must prove",
+   "text": "Proposition five point one. Comparison of volumes."
+  },
+  {
+   "id": "l154",
+   "section": "5. What the determinant estimates must prove",
+   "text": "For every such choice, G of W is at most H of W over n, plus K infinity."
+  },
+  {
+   "id": "l155",
+   "section": "5. What the determinant estimates must prove",
+   "text": "Proof."
+  },
+  {
+   "id": "l156",
+   "section": "5. What the determinant estimates must prove",
+   "text": "At a finite place, the exterior pairing bounds the determinant by the two wedge norms.",
+   "adapted": true
+  },
+  {
+   "skip": "the inequality log |nu Delta_xi|_p <= L + t + t",
+   "section": "5. What the determinant estimates must prove"
+  },
+  {
+   "id": "l157",
+   "section": "5. What the determinant estimates must prove",
+   "text": "At infinity, the two slots have lengths given by the conjugate wedge norms, in the corresponding conjugate metrics.",
+   "adapted": true
+  },
+  {
+   "id": "l158",
+   "section": "5. What the determinant estimates must prove",
+   "text": "The exterior pairing has norm at most e to the n K infinity,"
+  },
+  {
+   "id": "l159",
+   "section": "5. What the determinant estimates must prove",
+   "text": "since each of the first n singular values is at most e to the K infinity."
+  },
+  {
+   "id": "l160",
+   "section": "5. What the determinant estimates must prove",
+   "text": "This bounds the absolute determinant by the product of the two lengths, times e to the n K infinity."
+  },
+  {
+   "id": "l161",
+   "section": "5. What the determinant estimates must prove",
+   "text": "Substitute, in the finite inequality, and sum.",
+   "adapted": true
+  },
+  {
+   "id": "l162",
+   "section": "5. What the determinant estimates must prove",
+   "text": "The product formula replaces the sum over finite places by the average over infinite ones.",
+   "adapted": true
+  },
+  {
+   "skip": "the explicit replacement -sum_p av_nu log |nu Delta_1|_p by av_sigma log |sigma Delta_1|",
+   "section": "5. What the determinant estimates must prove"
+  },
+  {
+   "id": "l163",
+   "section": "5. What the determinant estimates must prove",
+   "text": "The permutations, by conjugation, preserve the respective averages.",
+   "adapted": true
+  },
+  {
+   "id": "l164",
+   "section": "5. What the determinant estimates must prove",
+   "text": "This gives equation seven, on the right."
+  },
+  {
+   "id": "l165",
+   "section": "5. What the determinant estimates must prove",
+   "text": "For example, an integral change of columns which makes the matrix integral bounds its p-adic size.",
+   "adapted": true
+  },
+  {
+   "skip": "the determinant bound e^(-b_p) and t_{nu,1} <= b_p",
+   "section": "5. What the determinant estimates must prove"
+  },
+  {
+   "id": "l166",
+   "section": "5. What the determinant estimates must prove",
+   "text": "Thus upper bounds for short columns, and their denominators, give an upper bound for the height."
+  },
+  {
+   "id": "l167",
+   "section": "5. What the determinant estimates must prove",
+   "text": "Proposition five point one itself only uses the selected twists, and the relative minors."
+  },
+  {
+   "id": "l168",
+   "section": "5. What the determinant estimates must prove",
+   "text": "If both estimates hold, the proposition gives...",
+   "adapted": true
+  },
+  {
+   "skip": "the hypotheses H(W)/n <= h - m r_x + E_U, G(W) >= h - E_L and displayed conclusion (9)",
+   "section": "5. What the determinant estimates must prove"
+  },
+  {
+   "id": "l169",
+   "section": "5. What the determinant estimates must prove",
+   "text": "Both estimates must hold on the selected subspace."
+  },
+  {
+   "id": "l170",
+   "section": "5. What the determinant estimates must prove",
+   "text": "The comparison is valid at every positive rank."
+  },
+  {
+   "id": "l171",
+   "section": "5. What the determinant estimates must prove",
+   "text": "The finite-place sum for the theta columns."
+  },
+  {
+   "skip": "\"Write c(Y) = max_sigma log ||sigma w_1||^2.\" and displayed inequalities (10) and (11)",
+   "section": "5. What the determinant estimates must prove"
+  },
+  {
+   "id": "l172",
+   "section": "5. What the determinant estimates must prove",
+   "text": "On one list of theta columns, with a common clearing cost, the supplement obtains an upper and a lower bound.",
+   "adapted": true
+  },
+  {
+   "id": "l173",
+   "section": "5. What the determinant estimates must prove",
+   "text": "The contribution from the finite places is..."
+  },
+  {
+   "skip": "displayed definition (12) of R_n",
+   "section": "5. What the determinant estimates must prove"
+  },
+  {
+   "id": "l174",
+   "section": "5. What the determinant estimates must prove",
+   "text": "The first term is the logarithm of the largest minor of the terminal trace pairing,"
+  },
+  {
+   "id": "l175",
+   "section": "5. What the determinant estimates must prove",
+   "text": "on the saturated lattices in the span of all marked columns,"
+  },
+  {
+   "id": "l176",
+   "section": "5. What the determinant estimates must prove",
+   "text": "after clearing the class metric by its stabilizer integer."
+  },
+  {
+   "id": "l177",
+   "section": "5. What the determinant estimates must prove",
+   "text": "These lattices are fixed before selecting the list."
+  },
+  {
+   "id": "l178",
+   "section": "5. What the determinant estimates must prove",
+   "text": "The index i runs over the main rank-one torus comparisons."
+  },
+  {
+   "id": "l179",
+   "section": "5. What the determinant estimates must prove",
+   "text": "The number e is minus the normalized valuation of the pairing of the two integral tests, projected onto that torus line."
+  },
+  {
+   "id": "l180",
+   "section": "5. What the determinant estimates must prove",
+   "text": "At primes splitting in the field of root minus d, and prime to the level,",
+   "adapted": true
+  },
+  {
+   "id": "l181",
+   "section": "5. What the determinant estimates must prove",
+   "text": "the torus norm comparison allows e to be zero."
+  },
+  {
+   "skip": "\"(with M the product of the two old level primes)\", 2qdM",
+   "section": "5. What the determinant estimates must prove"
+  },
+  {
+   "id": "l182",
+   "section": "5. What the determinant estimates must prove",
+   "text": "The supplement specifies the pairings, twists and lattices, and accounts for their normalizations."
+  },
+  {
+   "id": "l183",
+   "section": "5. What the determinant estimates must prove",
+   "text": "One may keep the signs of both terms."
+  },
+  {
+   "id": "l184",
+   "section": "5. What the determinant estimates must prove",
+   "text": "Subtracting the lower bound from the upper,",
+   "adapted": true
+  },
+  {
+   "skip": "the inequality m r_x <= R_n / n + o(F)",
+   "section": "5. What the determinant estimates must prove"
+  },
+  {
+   "id": "l185",
+   "section": "5. What the determinant estimates must prove",
+   "text": "this leaves the following precise arithmetic problem."
+  },
+  {
+   "id": "l186",
+   "section": "5. What the determinant estimates must prove",
+   "text": "For each sufficiently small fixed alpha,"
+  },
+  {
+   "id": "l187",
+   "section": "5. What the determinant estimates must prove",
+   "text": "choose a list, twists and tests at each scale, fixed for every endpoint T,"
+  },
+  {
+   "id": "l188",
+   "section": "5. What the determinant estimates must prove",
+   "text": "so that, for the admissible primes required in Theorem one point one..."
+  },
+  {
+   "skip": "displayed estimate (A), the sum of 4 j^3 R_n / (n m a B_0) <= C T^(2 + 20 alpha)",
+   "section": "5. What the determinant estimates must prove"
+  },
+  {
+   "id": "l189",
+   "section": "5. What the determinant estimates must prove",
+   "text": "All data in a summand are taken at the displayed x."
+  },
+  {
+   "id": "l190",
+   "section": "5. What the determinant estimates must prove",
+   "text": "A pointwise upper bound suffices, by equation six."
+  },
+  {
+   "id": "l191",
+   "section": "5. What the determinant estimates must prove",
+   "text": "The signed sum allows cancellation across places and scales."
+  },
+  {
+   "id": "l192",
+   "section": "5. What the determinant estimates must prove",
+   "text": "For fixed twists and tests, the contribution per column decreases weakly with n,",
+   "adapted": true
+  },
+  {
+   "id": "l193",
+   "section": "5. What the determinant estimates must prove",
+   "text": "since its minor term averages the n largest logarithmic elementary divisors."
+  },
+  {
+   "id": "l194",
+   "section": "5. What the determinant estimates must prove",
+   "text": "We can select n independent columns from translates of total source dimension of order n."
+  },
+  {
+   "skip": "\"giving delta_0 = o(n f a B^3)\"",
+   "section": "5. What the determinant estimates must prove"
+  },
+  {
+   "id": "l195",
+   "section": "5. What the determinant estimates must prove",
+   "text": "At an eligible odd prime p, the relevant strict Tate classes, killed by a power of p,"
+  },
+  {
+   "id": "l196",
+   "section": "5. What the determinant estimates must prove",
+   "text": "can be identified with equivariant homomorphisms,"
+  },
+  {
+   "id": "l197",
+   "section": "5. What the determinant estimates must prove",
+   "text": "from the class group of an explicit real abelian field, with p inverted."
+  },
+  {
+   "id": "l198",
+   "section": "5. What the determinant estimates must prove",
+   "text": "A bound for that contribution, together with the other non-ordinary terms, and the terminal pairing,"
+  },
+  {
+   "id": "l199",
+   "section": "5. What the determinant estimates must prove",
+   "text": "at the strength required,",
+   "adapted": true
+  },
+  {
+   "id": "l200",
+   "section": "5. What the determinant estimates must prove",
+   "text": "is, however, outside the scope of this note."
+  },
+  {
+   "id": "l201",
+   "section": "5. What the determinant estimates must prove",
+   "text": "Corollary five point two. Arithmetic sufficient condition."
+  },
+  {
+   "id": "l202",
+   "section": "5. What the determinant estimates must prove",
+   "text": "If the signed finite-place estimate holds, for each sufficiently small fixed alpha, and all admissible d,"
+  },
+  {
+   "id": "l203",
+   "section": "5. What the determinant estimates must prove",
+   "text": "then the Riemann Hypothesis holds."
+  },
+  {
+   "id": "l204",
+   "section": "5. What the determinant estimates must prove",
+   "text": "The same implication holds with the sets of admissible primes allowed in Theorem one point one."
+  },
+  {
+   "skip": "\"taking 20 alpha <= epsilon\"",
+   "section": "5. What the determinant estimates must prove"
+  },
+  {
+   "id": "l205",
+   "section": "5. What the determinant estimates must prove",
+   "text": "Proof."
+  },
+  {
+   "id": "l206",
+   "section": "5. What the determinant estimates must prove",
+   "text": "Divide the inequality by the size of the scale.",
+   "adapted": true
+  },
+  {
+   "skip": "\"In (10)-(11) divide the inequality for m r_x by m a B_0. At x = j^4 the accumulated O(F) errors are, by (6), << sum j^(1+20 alpha) << T^(2+20 alpha).\"",
+   "section": "5. What the determinant estimates must prove"
+  },
+  {
+   "id": "l207",
+   "section": "5. What the determinant estimates must prove",
+   "text": "Lemma four point one contributes a bounded error."
+  },
+  {
+   "id": "l208",
+   "section": "5. What the determinant estimates must prove",
+   "text": "Apply Theorem one point one, with arbitrarily small alpha."
+  },
+  {
+   "id": "l209",
+   "section": "AI Use Acknowledgment",
+   "text": "This work, including the writing, was performed using ChatGPT Astra 6.2 Max."
+  },
+  {
+   "id": "l210",
+   "section": "AI Use Acknowledgment",
+   "text": "The author takes full responsibility for the accuracy of all results presented here."
+  }
+ ]
+}

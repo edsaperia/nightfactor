@@ -21,12 +21,17 @@ export interface MusicOptions {
   settings?: MusicSettings;
 }
 import { preparedTakes, Sfx } from './sfx';
+import { Whisper, whisperSaved, type WhisperStatus } from './whisper';
 
 export class GameAudio {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   private music: Music | null = null;
   private sfx: Sfx | null = null;
+  /** the whisper (src/audio/whisper.ts): made with the sound, told what the game is doing every frame */
+  private whisper: Whisper | null = null;
+  /** what the whisper should know before sound exists (set by main.ts) */
+  private whisperWanted = { on: whisperSaved(), active: false, seed: 1, hyper: false, now: false };
   muted = false;
   /** While the game is paused the whole sound engine is suspended, music clock and all. */
   private paused = false;
@@ -108,7 +113,12 @@ export class GameAudio {
         this.master = this.ctx.createGain();
         this.master.gain.value = this.muted ? 0 : 1;
         this.master.connect(this.ctx.destination);
-        this.music = new Music(this.ctx, this.master);
+        // The music goes through its own gain, so it can duck under the whisper's lines.
+        const musicBus = this.ctx.createGain();
+        musicBus.connect(this.master);
+        this.music = new Music(this.ctx, musicBus);
+        this.whisper = new Whisper(this.ctx, this.master, musicBus);
+        this.applyWhisper();
         this.music.tempoFollowsSpeed = this.musicOptions.tempoFollowsSpeed;
         this.music.dnbEnabled = this.musicOptions.dnb;
         if (this.musicOptions.settings) this.music.settings = this.musicOptions.settings;
@@ -137,6 +147,7 @@ export class GameAudio {
   setMuted(muted: boolean): void {
     this.muted = muted;
     if (this.master && this.ctx) this.master.gain.setTargetAtTime(muted ? 0 : 1, this.ctx.currentTime, 0.03);
+    this.whisper?.setMuted(muted);
     try {
       localStorage.setItem('battlebike.muted', muted ? '1' : '0');
     } catch {
@@ -183,6 +194,73 @@ export class GameAudio {
    */
   setHyperspace(on: boolean): void {
     this.music?.setHyperspace(on);
+    this.whisperWanted.hyper = on;
+    this.whisper?.setHyperspace(on);
+  }
+
+  private applyWhisper(): void {
+    const w = this.whisper;
+    if (!w) return;
+    const want = this.whisperWanted;
+    if (w.isOn !== want.on) w.setOn(want.on);
+    w.setSeed(want.seed);
+    w.setActive(want.active);
+    w.setMuted(this.muted);
+    w.setHyperspace(want.hyper);
+    if (want.now) {
+      // ?whisper=now: the first line straight away, then short gaps, to hear the reading quickly.
+      w.firstGap = 1;
+      w.gapMin = 3;
+      w.gapMax = 6;
+    }
+  }
+
+  /**
+   * The whisper's state from the game, every frame: `active` in play (not the title card or the tutorial),
+   * the run's seed for its gaps. Pausing needs nothing here: the suspended context stops it.
+   */
+  setWhisper(active: boolean, seed: number): void {
+    const want = this.whisperWanted;
+    if (want.active !== active || want.seed !== seed) {
+      want.active = active;
+      want.seed = seed;
+      this.whisper?.setSeed(seed);
+      this.whisper?.setActive(active);
+    }
+    this.whisper?.update();
+  }
+
+  /** The pause screen's switch. */
+  setWhisperOn(on: boolean): void {
+    this.whisperWanted.on = on;
+    if (this.whisper) this.whisper.setOn(on);
+    else {
+      try {
+        localStorage.setItem('battlebike.whisper', on ? '1' : '0');
+      } catch {
+        /* not saved */
+      }
+    }
+  }
+
+  get whisperOn(): boolean {
+    return this.whisperWanted.on;
+  }
+
+  /** ?whisper=now (set before the first tap). */
+  whisperNow(): void {
+    this.whisperWanted.now = true;
+    this.applyWhisper();
+  }
+
+  /** The whisper's state, for checks; null before sound has started. */
+  whisperStatus(): WhisperStatus | null {
+    return this.whisper?.status() ?? null;
+  }
+
+  /** For checks: the whisper itself (hurry, jumpTo). */
+  get whisperForChecks(): Whisper | null {
+    return this.whisper;
   }
 
   /** Thunder after a lightning flash in the sky (src/render/sky.ts), as loud as `level` (0 to 1). */

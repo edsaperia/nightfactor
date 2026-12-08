@@ -303,6 +303,8 @@ void prepareSfxTakes();
     settings: params.has('musicset') ? parseMusicSettings(params.get('musicset')) : undefined,
   };
 }
+// The whisper (Ed, 2026-12-08): ?whisper=now reads the first line at once, then every few seconds, to hear it quickly.
+if (params.get('whisper') === 'now') audio.whisperNow();
 view.sky.onThunder = (level) => audio.thunder(level);
 view.onBridgeLeap = (phase) => audio.bridgeLeap(phase);
 const hud = new Hud(
@@ -313,6 +315,8 @@ const hud = new Hud(
   },
   () => togglePause(),
 );
+// The pause screen's whisper switch (saved).
+hud.whisperSwitch(audio.whisperOn, (on) => audio.setWhisperOn(on));
 // The score's glow at your peak beats with the music heard (src/hud.ts, peakEffect).
 hud.beat = audio;
 // Sound can only begin from a finished tap, a click or a key press (a finger
@@ -577,6 +581,8 @@ function frame(now: number): void {
   // The hyperspace music (Ed's Berlin-school sequencer, PR #113): in as the city starts to sink ahead, out on riding back
   // into the city or at a wipeout; it goes over two bars at the same tempo.
   audio.setHyperspace(view.hyperspace.musicOn(state.dist));
+  // The whisper (src/audio/whisper.ts): in play only, never on the title card or in the tutorial.
+  audio.setWhisper(mode === 'play', state.seed);
   perfSlow(pt, 'HUD and sound');
   // The palette drifts with play (a pinned palette stays put).
   drift.advance(gameDt, palettePinned ? 0 : look.paletteDrift, look.paletteStep);
@@ -809,6 +815,12 @@ requestAnimationFrame(frame);
   renderEffect,
   /** the soundtrack's tempo, gear and main-thread cost since the last call */
   musicStatus: () => audio.musicStatus(),
+  /** the whisper: its state, and for checks `hurry()` (the next line now) and `jumpTo(i)` */
+  whisper: {
+    status: () => audio.whisperStatus(),
+    hurry: () => audio.whisperForChecks?.hurry(),
+    jumpTo: (i: number) => audio.whisperForChecks?.jumpTo(i),
+  },
   /** the palette drift: `forceBlend('ink', 'jade', 0.5)` holds a blend, `forceBlend(null)` lets it run */
   palette: { drift, forceBlend, restart: () => restart() },
   /** the performance overlay: on/off, and its hitch log and report */
