@@ -44,6 +44,8 @@ export interface DetailOptions {
   bodyCell?: number;
   gloveCell?: number;
   bootCell?: number;
+  /** the rider's seed (their head's): their build and gear */
+  riderSeed?: number;
   /** each step's budget for the sculpting (ms) */
   stepMs?: number;
 }
@@ -547,7 +549,7 @@ export function* detailBike(bike: Bike, opts: DetailOptions = {}): Generator<boo
   };
   const sculpted = bike.group.userData.noSculpt ? null : yield* (function* () {
     const clock = new Clock(opts.stepMs ?? 2);
-    const job = sculptRider(bike, { cell: opts.bodyCell ?? 0.011, gloveCell: opts.gloveCell ?? 0.005, bootCell: opts.bootCell ?? 0.008, energy: stats.energy, rubber: findRubber(), clock });
+    const job = sculptRider(bike, { cell: opts.bodyCell ?? 0.011, gloveCell: opts.gloveCell ?? 0.005, bootCell: opts.bootCell ?? 0.008, seed: opts.riderSeed, energy: stats.energy, rubber: findRubber(), clock });
     for (;;) {
       detailPhase.name = 'sculpt';
       const r = job.next();

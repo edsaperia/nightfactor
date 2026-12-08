@@ -267,7 +267,7 @@ export class PauseScene {
           o.castShadow = true;
           o.receiveShadow = true;
         });
-        e.job = detailBike(e.bike, sculptCells(e.count));
+        e.job = detailBike(e.bike, { ...sculptCells(e.count), riderSeed: e.seed });
       } else if (e.job) {
         const r = e.job.next();
         if (r.done) {
