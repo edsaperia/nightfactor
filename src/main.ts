@@ -572,6 +572,7 @@ function frame(now: number): void {
     if (freeze > 0) break;
   }
   pt = perfSlow(pt, 'rules and events');
+  hud.voidK = view.hyperspace.here;
   hud.update(state, mode === 'play');
   audio.update(state, tuning);
   // The hyperspace music (Ed's Berlin-school sequencer, PR #113): in as the city starts to sink ahead, out on riding back

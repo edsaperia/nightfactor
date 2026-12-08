@@ -28,7 +28,9 @@ export class Hud {
   private peak = this.scoreBox.querySelector<HTMLElement>('.now')!;
   private peakText = this.peak.querySelector<HTMLElement>('.n')!;
   /** the score drawn as a dot matrix, with flames at your peak (src/scoreDots.ts) */
-  private dots = new ScoreDots(this.peak.querySelector('canvas')!, this.peakText);
+  private dots = new ScoreDots(this.peak.querySelector('canvas')!, this.peakText, this.scoreBox.querySelector<HTMLCanvasElement>('.label canvas')!);
+  /** how far into hyperspace (0 to 1, the void's own blend; set by main.ts each frame), for the flames' neon */
+  voidK = 0;
   dotsInfo = () => this.dots.info();
   /** the beat when there is no music to follow, and the last frame's time */
   private fxPhase = 0;
@@ -272,8 +274,8 @@ export class Hud {
 
   /**
    * At your peak (Ed, 2026-12-08, question 512, replacing the cycling neon of 2026-12-07): while the number
-   * you are on is your score and above 20, dot-matrix flames in red and yellow burn up from the score's
-   * digits (src/scoreDots.ts), flaring as you reach it and dying down over about half a second when you
+   * you are on is your score and above 20, the score's digits burn (src/scoreDots.ts: flames off their tops,
+   * a stepped blue-to-red gradient; neon in hyperspace), flaring as you reach it and dying down over about half a second when you
    * leave it. They are off during the wipeout shot (letterbox), on the title card and on the pause screen.
    * The music's beat, read from the music engine's own clock, feeds them a little more on each beat (more
    * gently with the sound muted); with no music running at all they keep a gentle beat of their own at the
@@ -299,7 +301,7 @@ export class Hud {
     const lead = phase > 0.93 ? ((phase - 0.93) / 0.07) ** 2 : 0;
     const env = Math.max(lead, Math.exp(-5 * phase));
     const gentle = !fromMusic || this.beat!.muted;
-    const level = this.dots.update(want, now, gentle ? 0.9 + 0.15 * env : 0.8 + 0.4 * env);
+    const level = this.dots.update(want, now, gentle ? 0.9 + 0.15 * env : 0.8 + 0.4 * env, this.voidK);
     if (peakFxParam === 'log' && level > 0) this.logBeat(now, phase, level, fromMusic);
   }
 

@@ -2,7 +2,7 @@
 /**
  * The High Score as a dot matrix, and its flames at your peak (Ed, 2026-12-08, question 512): frames of
  * the bottom left at the peak (flames), on leaving it (dying down), off it (dots alone), on coming back
- * (the flare), and with a long number at the ceiling, on a phone, a desktop and a phone on its side.
+ * (the flare), with a long number at the ceiling, and in hyperspace (neon), on a phone, a desktop and a phone on its side.
  *
  *   node scripts/peakfx-frames.cjs [--dist DIR] [--out DIR] [--size phone|desktop|landscape|all]
  *
@@ -73,6 +73,13 @@ async function main() {
     // A long number, at the ceiling.
     await open('score=9007199254740991');
     await shot('ceiling');
+    // In hyperspace: the neon bands, once the void has come in.
+    await open('score=1000000005&hyperspace=near');
+    await page.waitForFunction(() => window.battlebike.scoreDots.voidK > 0.95, null, { timeout: 120000 }).catch(() => console.log(`${sizeName}: hyperspace not reached`));
+    for (let i = 0; i < 2; i++) {
+      await shot(`hyperspace-${i}`);
+      await page.waitForTimeout(300);
+    }
     await context.close();
   }
   await browser.close();

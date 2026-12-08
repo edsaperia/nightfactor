@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FLAME_COLOURS, FLAME_HZ, FLAME_OUT_S, FLARE, dotPitch, flameColour, flameLevel, flameRandom, flameStep } from '../src/scoreDots';
+import { FIRE_BANDS, FLAME_HZ, FLAME_OUT_S, FLARE, LABEL, LABEL_FONT, NEON_BANDS, NEON_STEP_S, bandColour, bandOf, dotPitch, flameLevel, flameRandom, flameStep, labelGrid } from '../src/scoreDots';
 
 // The High Score as a dot matrix, with flames at your peak (Ed, 2026-12-08, question 512).
 describe('the High Score dot matrix', () => {
@@ -27,17 +27,50 @@ describe('the High Score dot matrix', () => {
     expect(flameLevel(false, 0, 1.4)).toBeCloseTo(1.4, 6);
   });
 
-  it('draws the heat from deep red to pale yellow, nothing when cool', () => {
-    expect(flameColour(0)).toBe(-1);
-    expect(flameColour(0.05)).toBe(-1);
-    expect(flameColour(0.12)).toBe(0);
-    expect(flameColour(1)).toBe(FLAME_COLOURS.length - 1);
-    expect(flameColour(2)).toBe(FLAME_COLOURS.length - 1);
-    let last = -1;
-    for (let h = 0.1; h <= 1; h += 0.01) {
-      expect(flameColour(h)).toBeGreaterThanOrEqual(last);
-      last = flameColour(h);
+  it('burns in stepped bands, blue at the bottom to red at the top', () => {
+    const bottom = 20;
+    expect(bandOf(bottom, bottom, FIRE_BANDS.length)).toBe(0);
+    expect(bandOf(bottom + 2, bottom, FIRE_BANDS.length)).toBe(0);
+    expect(bandOf(0, bottom, FIRE_BANDS.length)).toBe(FIRE_BANDS.length - 1);
+    let last = 0;
+    for (let y = bottom; y >= 0; y--) {
+      const b = bandOf(y, bottom, FIRE_BANDS.length);
+      expect(b - last === 0 || b - last === 1).toBe(true);
+      last = b;
     }
+    const rgb = (i: number) => bandColour(i, 0, 0).split(', ').map(Number);
+    // blue at the bottom (blue the strongest channel), red at the top (red the strongest)
+    expect(rgb(0)[2]).toBeGreaterThan(rgb(0)[0]);
+    expect(rgb(FIRE_BANDS.length - 1)[0]).toBeGreaterThan(rgb(FIRE_BANDS.length - 1)[2]);
+  });
+
+  it('turns neon in hyperspace, by the void blend, the bands stepping upward over time', () => {
+    const neon = NEON_BANDS.map((c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)).join(', '));
+    expect(bandColour(0, 1, 0)).toBe(neon[0]);
+    expect(bandColour(1, 1, NEON_STEP_S)).toBe(neon[0]);
+    expect(neon).toContain(bandColour(3, 1, 5));
+    // half way in, between the fire and the neon
+    const half = bandColour(0, 0.5, 0).split(', ').map(Number);
+    const fire = bandColour(0, 0, 0).split(', ').map(Number);
+    const full = bandColour(0, 1, 0).split(', ').map(Number);
+    for (let j = 0; j < 3; j++) expect(Math.abs(half[j] - (fire[j] + full[j]) / 2)).toBeLessThanOrEqual(1);
+  });
+});
+
+describe('the HI SCORE label', () => {
+  it('is drawn in a 5-dot-high font, every letter of it defined', () => {
+    expect(LABEL).toBe('HI SCORE');
+    for (const ch of LABEL.replace(/ /g, '')) {
+      expect(LABEL_FONT[ch]).toHaveLength(5);
+      for (const row of LABEL_FONT[ch]) expect(row).toMatch(/^[01]{3}$/);
+    }
+    const g = labelGrid(LABEL);
+    expect(g.rows).toBe(5);
+    // seven letters three wide, one between each of the eight glyphs, the space two wide
+    expect(g.cols).toBe(7 * 3 + 2 + 7);
+    expect(g.lit.reduce((a, b) => a + b, 0)).toBeGreaterThan(50);
+    // the H's left upright lights its whole first column
+    for (let y = 0; y < 5; y++) expect(g.lit[y * g.cols]).toBe(1);
   });
 });
 

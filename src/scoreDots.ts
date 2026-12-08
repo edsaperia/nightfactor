@@ -1,12 +1,20 @@
 /**
  * The High Score as a dot matrix (Ed, 2026-12-08, question 512: "change it to a dot matrix and have a dot
- * matrix style red and yellow flames over the high score when it's equal to the speed. Same font rendered
- * in dots"). The Zen Dots digits are sampled onto a grid of round dots: lit dots in the palette's accent,
- * nothing behind them (Ed, 2026-12-08: "Remove the dim background dots"). While the number you are on equals the peak, flames on the
- * same grid burn up from the digits, red and yellow, over and above their tops: a small heat simulation
- * on the grid (each lit dot feeds heat, the tops of the strokes most; heat rises a row each step, drifting
- * sideways and cooling at random), stepped 30 times a second. They flare up as you reach the peak and die
- * down over about half a second when you leave it.
+ * matrix style ... flames over the high score when it's equal to the speed. Same font rendered in dots").
+ * The Zen Dots digits are sampled onto a grid of round dots, lit in the palette's accent, with nothing
+ * behind them (Ed: "Remove the dim background dots"). Under them the label, "HI SCORE", in a 5-dot-high
+ * font of our own (Ed: "high score becomes HI SCORE in a 5 line dot font"), on its own small canvas.
+ *
+ * At your peak (the number you are on equals it) the digits burn (Ed: "It integrates with the numbers, as if
+ * they're on fire. Blue to red stepped gradient bottom to top"; "The flames go above the top of the
+ * letters"): flames lick up off the tops of the digits into the space above them, never over the strokes,
+ * the digits' upper dots swelling as the heat passes through them, and digits and flames together take a
+ * stepped gradient in bands of dot rows, blue at the bottom through violet and magenta to red at the top.
+ * In hyperspace (Ed: "the score flames can be in dazzling neon colour gradients instead of fire colours")
+ * the bands are neon (cyan, magenta, lime, violet) cycling upward, blended in by the void's own 0-to-1 blend.
+ * The flames are a small heat simulation on the grid (the tops of the strokes feed heat; heat rises a row a
+ * step, drifting sideways and cooling at random), stepped 30 times a second. They flare up as you reach the
+ * peak and die down over about half a second when you leave it.
  *
  * One small canvas over the score's (hidden) text, at the screen's pixel ratio, with the pitch of the dots
  * a whole number of device pixels so they are crisp. The digits are sampled only when the number, its size,
@@ -48,13 +56,67 @@ export function flameLevel(at: boolean, since: number, from = 1): number {
   return Math.max(0, from * (1 - Math.max(0, since) / FLAME_OUT_S));
 }
 
-/** The flames' colours from cool to hot: deep red, red, orange, amber, yellow, pale yellow. */
-export const FLAME_COLOURS: readonly string[] = ['#7a0800', '#c41200', '#ff2a00', '#ff6a00', '#ffae00', '#ffe23c', '#fff6b0'];
+/** The burning digits' bands, bottom to top: blue, violet, magenta, crimson, red. */
+export const FIRE_BANDS: readonly string[] = ['#2f5bff', '#6b3dff', '#b62fe6', '#ff2f8a', '#ff2a24'];
+/** The neon bands in hyperspace: cyan, magenta, lime, violet, cycling upward one band each NEON_STEP_S. */
+export const NEON_BANDS: readonly string[] = ['#00f0ff', '#ff2bd6', '#a8ff1a', '#9b4dff'];
+export const NEON_STEP_S = 0.22;
+/** the least heat a flame dot is drawn at */
+export const FLAME_MIN = 0.1;
 
-/** Which of FLAME_COLOURS a heat (0 up) is drawn in, or -1 for too cool to show. */
-export function flameColour(heat: number): number {
-  if (heat < 0.1) return -1;
-  return Math.min(FLAME_COLOURS.length - 1, Math.floor(((heat - 0.1) / 0.9) * FLAME_COLOURS.length));
+/**
+ * Which band (0 at the bottom, `n - 1` at the top) dot row `y` is in, for a fire whose digits' bottom row
+ * is `bottom` and which reaches up to row 0: equal bands of rows, rows below `bottom` in the lowest.
+ */
+export function bandOf(y: number, bottom: number, n: number): number {
+  if (bottom <= 0) return n - 1;
+  const t = (bottom - y) / (bottom + 1);
+  return Math.max(0, Math.min(n - 1, Math.floor(t * n)));
+}
+
+const hex = (c: string): number[] => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+
+/**
+ * Band `i`'s colour as "r, g, b": the fire's, blended by `voidK` (0 in the city, 1 in hyperspace) into
+ * the neon band that stands there `t` seconds in (the neon steps up a band every NEON_STEP_S).
+ */
+export function bandColour(i: number, voidK: number, t: number): string {
+  const fire = hex(FIRE_BANDS[Math.max(0, Math.min(FIRE_BANDS.length - 1, i))]);
+  if (voidK <= 0) return fire.join(', ');
+  const step = Math.floor(t / NEON_STEP_S);
+  const n = NEON_BANDS.length;
+  const neon = hex(NEON_BANDS[(((i - step) % n) + n) % n]);
+  const k = Math.min(1, voidK);
+  return fire.map((v, j) => Math.round(v + (neon[j] - v) * k)).join(', ');
+}
+
+/** The label's font: 3 dots wide, 5 high, our own (rows top to bottom, 1 lit). */
+export const LABEL_FONT: Readonly<Record<string, readonly string[]>> = {
+  H: ['101', '101', '111', '101', '101'],
+  I: ['111', '010', '010', '010', '111'],
+  S: ['111', '100', '111', '001', '111'],
+  C: ['111', '100', '100', '100', '111'],
+  O: ['111', '101', '101', '101', '111'],
+  R: ['110', '101', '110', '101', '101'],
+  E: ['111', '100', '110', '100', '111'],
+};
+/** The label's text (Ed, 2026-12-08). */
+export const LABEL = 'HI SCORE';
+
+/** A line of the label font as a grid of dots: one dot between letters, three for a space. */
+export function labelGrid(text: string): { cols: number; rows: number; lit: Uint8Array } {
+  const rows = 5;
+  const glyphs = [...text.toUpperCase()];
+  let cols = 0;
+  glyphs.forEach((ch, i) => (cols += (ch === ' ' ? 2 : 3) + (i < glyphs.length - 1 ? 1 : 0)));
+  const lit = new Uint8Array(cols * rows);
+  let x = 0;
+  glyphs.forEach((ch, i) => {
+    const g = LABEL_FONT[ch];
+    if (g) for (let y = 0; y < rows; y++) for (let k = 0; k < 3; k++) if (g[y][k] === '1') lit[y * cols + x + k] = 1;
+    x += (ch === ' ' ? 2 : 3) + (i < glyphs.length - 1 ? 1 : 0);
+  });
+  return { cols, rows, lit };
 }
 
 /** A small seeded random source (xorshift), so a run of flames can be replayed in a test. */
@@ -123,7 +185,6 @@ export class ScoreDots {
   private fuel = new Float32Array(0);
   private heat = new Float32Array(0);
   private next = new Float32Array(0);
-  private shade = new Int8Array(0);
   private cool = 0.1;
   private rand = flameRandom();
   /** the flames: wanted or not, since when, the level at the last change, and the last step's time */
@@ -133,15 +194,22 @@ export class ScoreDots {
   private level = 0;
   private alight = false;
   private stepAt = 0;
+  /** how far into hyperspace (0 to 1), and whether the digits are burning (in the bands rather than the accent) */
+  private voidK = 0;
+  private burning = false;
+  private labelG: CanvasRenderingContext2D;
 
   /**
    * @param canvas drawn into, placed over `box` (the score's text, which keeps the layout and is hidden)
+   * @param label the label's canvas, under the number
    */
   constructor(
     private canvas: HTMLCanvasElement,
     private box: HTMLElement,
+    private label: HTMLCanvasElement,
   ) {
     this.g = canvas.getContext('2d')!;
+    this.labelG = label.getContext('2d')!;
     numberFontLoaded.then(() => (this.stale = true));
     window.addEventListener('resize', () => (this.stale = true));
   }
@@ -159,6 +227,7 @@ export class ScoreDots {
     this.colour = rgb;
     if (!this.stale && this.cols) {
       this.drawStill();
+      this.drawLabel();
       if (!this.alight) this.draw();
     }
   }
@@ -171,15 +240,17 @@ export class ScoreDots {
     if (this.alight) {
       this.heat.fill(0);
       this.alight = false;
+      this.burning = false;
       this.draw();
     }
   }
 
   /**
-   * Each frame: `want` the flames (at the peak), `boost` the fuel (1 as is; the beat lifts it a little).
-   * Does nothing unless the flames are alight or something shown has changed.
+   * Each frame: `want` the flames (at the peak), `boost` the fuel (1 as is; the beat lifts it a little),
+   * `voidK` how far into hyperspace (0 to 1). Does nothing unless the flames are alight or something shown has changed.
    */
-  update(want: boolean, now: number, boost = 1): number {
+  update(want: boolean, now: number, boost = 1, voidK = 0): number {
+    this.voidK = voidK;
     const t = now / 1000;
     if (want !== this.want) {
       this.from = this.level;
@@ -199,6 +270,8 @@ export class ScoreDots {
     const reduced = Boolean(reducedMotion?.matches);
     const hottest = flameStep(this.heat, this.next, this.fuel, this.cols, reduced ? Math.min(1, this.level) * 0.7 : this.level * boost, this.cool, this.rand);
     if (!want && this.level <= 0 && hottest <= 0) this.alight = false;
+    // The digits burn from the moment you reach the peak until the flames have mostly died down.
+    this.burning = this.alight && (want || this.level > 0.3);
     this.draw();
     return this.level;
   }
@@ -267,7 +340,6 @@ export class ScoreDots {
     this.fuel = new Float32Array(n);
     this.heat = new Float32Array(n);
     this.next = new Float32Array(n);
-    this.shade = new Int8Array(n);
     for (let cy = 0; cy < rows; cy++) {
       for (let cx = 0; cx < cols; cx++) {
         let sum = 0;
@@ -281,17 +353,19 @@ export class ScoreDots {
     // The band the digits stand in, from their tops to the baseline.
     this.bandTop = Math.max(0, Math.floor((baseline - capTop) / p));
     this.bandBottom = Math.min(rows - 1, Math.ceil(baseline / p) - 1);
-    // The fuel: the tops of the strokes (a lit dot with none lit above), the highest most, so the flames
-    // burn up off the digits and over their tops while the digits below still read.
+    // The fuel: the tops of the strokes (a lit dot with none lit above) in the upper part of the digits, the
+    // highest most, so the flames lick up off the tops of the digits into the space above them.
     const band = Math.max(1, this.bandBottom - this.bandTop);
     for (let i = 0; i < n; i++) {
       if (this.cover[i] < 0.3) continue;
       const above = i >= cols ? this.cover[i - cols] : 0;
       if (above >= 0.3) continue;
       const rel = Math.min(1, Math.max(0, (Math.floor(i / cols) - this.bandTop) / band));
-      this.fuel[i] = 1.05 - 0.7 * rel;
+      if (rel > 0.4) continue;
+      this.fuel[i] = 1.1 - 0.8 * rel;
     }
     this.drawStill();
+    this.drawLabel();
     this.draw();
   }
   private bandTop = 0;
@@ -321,29 +395,73 @@ export class ScoreDots {
     g.arc(cx, cy, r, 0, Math.PI * 2);
   }
 
-  /** The still layer, and over it the flames' dots, colour by colour (over the digits' own dots, faint, so the digits still read). */
+  /**
+   * The label, "HI SCORE" in the 5-dot font, in the accent: its dots two CSS pixels apart, on whole device
+   * pixels (about the height of the text it replaced).
+   */
+  private drawLabel(): void {
+    const grid = labelGrid(LABEL);
+    const pitch = Math.max(2, Math.round(2 * this.ratio));
+    const c = this.label;
+    c.width = grid.cols * pitch;
+    c.height = grid.rows * pitch;
+    c.style.width = `${(grid.cols * pitch) / this.ratio}px`;
+    c.style.height = `${(grid.rows * pitch) / this.ratio}px`;
+    const g = this.labelG;
+    g.clearRect(0, 0, c.width, c.height);
+    g.fillStyle = `rgb(${this.colour})`;
+    g.beginPath();
+    const r = pitch * 0.42;
+    for (let i = 0; i < grid.lit.length; i++) {
+      if (!grid.lit[i]) continue;
+      const cx = ((i % grid.cols) + 0.5) * pitch;
+      const cy = (Math.floor(i / grid.cols) + 0.5) * pitch;
+      g.moveTo(cx + r, cy);
+      g.arc(cx, cy, r, 0, Math.PI * 2);
+    }
+    g.fill();
+  }
+
+  /**
+   * At rest, the still layer. Burning, row by row in the bands: the digits' dots (those the heat passes
+   * through swelling a little) and, above the digits' tops only, the flames' dots, sized by their heat.
+   */
   private draw(): void {
     const g = this.g;
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, this.canvas.width, this.canvas.height);
-    g.drawImage(this.still, 0, 0);
-    if (!this.alight) return;
-    const { cols, heat, cover, pitch, shade } = this;
-    let top = -1;
-    for (let i = 0; i < heat.length; i++) {
-      shade[i] = flameColour(heat[i]);
-      if (shade[i] > top) top = shade[i];
+    if (!this.alight) {
+      g.drawImage(this.still, 0, 0);
+      return;
     }
-    for (let c = 0; c <= top; c++) {
-      g.fillStyle = FLAME_COLOURS[c];
-      for (const onDigit of [false, true]) {
-        g.globalAlpha = onDigit ? 0.4 : 1;
+    const { cols, rows, heat, cover, pitch, bandTop, bandBottom } = this;
+    const r = pitch * 0.42;
+    const t = performance.now() / 1000;
+    const n = FIRE_BANDS.length;
+    if (!this.burning) g.drawImage(this.still, 0, 0);
+    for (let y = 0; y < rows; y++) {
+      const band = bandOf(y, bandBottom, n);
+      g.fillStyle = `rgb(${bandColour(band, this.voidK, t)})`;
+      // Three passes a row: the digits' dots at full strength, then the flames' cool and hot dots, smaller and
+      // fainter than the digits' so the digits read against flames of the same band.
+      for (let pass = 0; pass < 3; pass++) {
+        if (pass === 0 && !this.burning) continue;
+        if (pass > 0 && y >= bandTop) break;
+        g.globalAlpha = pass === 0 ? 1 : pass === 1 ? 0.45 : 0.8;
         g.beginPath();
         let any = false;
-        for (let i = 0; i < heat.length; i++) {
-          if (shade[i] !== c || cover[i] >= 0.3 !== onDigit) continue;
+        for (let x = 0; x < cols; x++) {
+          const i = y * cols + x;
+          const c = cover[i];
+          const h = heat[i];
+          if (pass === 0) {
+            if (c < 0.3) continue;
+            this.dot(g, x, y, r * (c > 0.6 ? 1 : 0.8) * (1 + 0.16 * Math.min(1, h)));
+          } else {
+            if (c >= 0.3 || h < FLAME_MIN || h < 0.45 !== (pass === 1)) continue;
+            this.dot(g, x, y, pitch * (0.14 + 0.18 * Math.min(1, h)));
+          }
           any = true;
-          this.dot(g, i % cols, Math.floor(i / cols), pitch * (0.3 + 0.12 * Math.min(1, heat[i])));
         }
         if (any) g.fill();
       }
@@ -352,7 +470,7 @@ export class ScoreDots {
   }
 
   /** for checks: the grid's size and pitch, the font size and pixel ratio it was laid out at, and whether it is alight */
-  info(): { cols: number; rows: number; pitch: number; fontPx: number; ratio: number; alight: boolean; level: number } {
-    return { cols: this.cols, rows: this.rows, pitch: this.pitch, fontPx: this.fontPx, ratio: this.ratio, alight: this.alight, level: this.level };
+  info(): { cols: number; rows: number; pitch: number; fontPx: number; ratio: number; alight: boolean; level: number; burning: boolean; voidK: number } {
+    return { cols: this.cols, rows: this.rows, pitch: this.pitch, fontPx: this.fontPx, ratio: this.ratio, alight: this.alight, level: this.level, burning: this.burning, voidK: this.voidK };
   }
 }
