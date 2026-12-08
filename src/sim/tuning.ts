@@ -140,12 +140,6 @@ export const tuning = {
   /** no ramp this many metres before a fork, nor from the fork to this far past its merge */
   rampForkClear: 250,
   rampMergeClear: 120,
-  /**
-   * Ramps need primes (Ed, 2026-12-06): while any bike carries a composite number (only a jump can
-   * give one), no new ramp is placed; ramps already on the road stay. Placing resumes, a usual gap
-   * on from that moment, once every bike is prime again. Off, a seeded run is exactly as before.
-   */
-  rampsNeedPrimes: true,
 
   /**
    * Smash walls (Ed, 2026-12-06): now and then a row fills every lane with one small prime. Only a

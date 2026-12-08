@@ -29,6 +29,10 @@ import {
   targetBpm,
 } from './tempo';
 
+/** Liquid's level in the city, and the Sequencer's in hyperspace, each trimmed to the synthwave's loudness. */
+const LIQUID_TRIM = 0.88;
+const SEQUENCER_TRIM = 1.36;
+
 /** Where hyperspace's music is: off, coming in (two bars), on, or going out (two bars). */
 export type HyperState = 'off' | 'entering' | 'on' | 'leaving';
 
@@ -102,6 +106,14 @@ export class Music {
   private dnbPumped: GainNode;
   private dnbDelay: DelayNode;
   private dnb: DnbGear;
+  /**
+   * Hyperspace's kit: Liquid's drums, played bigger, broken and funkier over a steady sub-kick
+   * (Ed, 2026-12-08), into hyperspace's bus
+   */
+  private hyperDrums: DnbGear;
+  /** whether hyperspace plays Liquid's drums this bar, and the bar of their pattern (carried on from the city's) */
+  private hyperDrumsNow = true;
+  private drumBar = 0;
   /**
    * Hyperspace (Ed, 2026-12-07): a layer over whichever gear is playing, switched from outside
    * (setHyperspace). The ground (the synthwave and drum & bass gears) and hyperspace each have a bus with
@@ -288,6 +300,25 @@ export class Music {
       mix: () => this.settings.mix,
       bass: (chord, notes, slide) => this.bass(chord, slide, notes, this.dnbDrive, this.dnbPumped),
     });
+    // Hyperspace's bus is trimmed for the Sequencer (×1.36, below); Liquid's drums are trimmed ×0.88 in
+    // the city. This gain undoes the one and applies the other, as the drums sit in the city.
+    const hyperDrumLevel = ctx.createGain();
+    // The kit itself is played bigger (Ed, 2026-12-08), so ×0.55 more brings it to about 2 dB over the city's
+    // drums (measured offline, drums alone): the bigger kick heard, the Sequencer not swamped.
+    hyperDrumLevel.gain.value = (LIQUID_TRIM / SEQUENCER_TRIM) * 0.55;
+    hyperDrumLevel.connect(this.hyperBus);
+    this.hyperDrums = new DnbGear({
+      ctx,
+      drums: hyperDrumLevel,
+      pumped: this.hyperPumped,
+      reverb: this.reverb,
+      delay: this.hyperDelay,
+      noise: this.noise,
+      made: (k) => (this.cost.sources += k),
+      lead: () => {},
+      mix: () => this.settings.mix,
+      bass: () => {},
+    });
     const dubDelay = ctx.createDelay(2);
     dubDelay.delayTime.value = (60 / BASE_BPM / 4) * 3;
     this.hyper = new HyperGear({
@@ -301,6 +332,9 @@ export class Music {
       mix: () => this.settings.mix,
       subLevel: () => this.settings.bassTone.sub,
       bright: () => this.settings.bassTone.bright,
+      liquidDrums: (p) => {
+        if (this.hyperDrumsNow) this.hyperDrums.idmDrums(p, this.drumBar++, this.energy);
+      },
       made: (k) => (this.cost.sources += k),
       bass: (chord, notes, slide) => this.bass(chord, slide, notes, hyperDrive, this.hyperPumped),
     });
@@ -486,7 +520,7 @@ export class Music {
     this.groundBus.gain.setValueAtTime(gFrom, t);
     this.groundBus.gain.linearRampToValueAtTime(gTo, end);
     // Each direction trimmed to sit at Liquid's loudness (measured offline).
-    const trim = { intelligent: 0.88, sequencer: 1.36, minimal: 1.7, spacedisco: 1.2 }[st.hyperStyle as string] ?? 1;
+    const trim = { intelligent: 0.88, sequencer: SEQUENCER_TRIM, minimal: 1.7, spacedisco: 1.2 }[st.hyperStyle as string] ?? 1;
     this.hyperBus.gain.setValueAtTime(hFrom * trim, t);
     this.hyperBus.gain.linearRampToValueAtTime(hTo * trim, end);
     this.groundFilter.frequency.setValueAtTime(20000, t);
@@ -494,6 +528,15 @@ export class Music {
     this.hyperFilter.frequency.setValueAtTime(hp === 'out2' ? 3000 : 20000, t);
     if (hp === 'out1') this.hyperFilter.frequency.exponentialRampToValueAtTime(3000, end);
     if (hp === 'out2') this.hyperFilter.frequency.exponentialRampToValueAtTime(300, end);
+    // Liquid's drums in hyperspace (Ed, 2026-12-08): when the city is playing Liquid too, the drums are
+    // handed across on a downbeat rather than doubled. The city keeps them through the lift (in1) and
+    // takes them back for its return (out2); hyperspace has them from its arrival (in2) to the riser
+    // (out1), the pattern carrying straight on, so the fills stay where they were.
+    const liquidBoth = this.gear === 'dnb' && st.style === 'liquid' && st.hyperStyle === 'sequencer';
+    const handOver = liquidBoth && (hp === 'in2' || hp === 'out1');
+    this.hyperDrumsNow = !liquidBoth || hp === 'in2' || hp === 'on' || hp === 'out1';
+    if (liquidBoth && hp === 'in2') this.drumBar = this.dnbBar;
+    if (liquidBoth && hp === 'out2') this.dnbBar += (((this.drumBar - this.dnbBar) % 8) + 8) % 8;
     if (hp !== 'off') {
       if (hp === 'in1') this.hyperBar = 0;
       if (hp === 'in2') this.hyper.arrive(t);
@@ -507,8 +550,8 @@ export class Music {
     if (groundHeard && (synthFrom > 0 || synthTo > 0)) this.synthBarAt(this.synthBar++);
     if (groundHeard && (synthFrom < 1 || synthTo < 1)) {
       if (this.impactNext) this.dnb.impact(t);
-      this.dnbTrim.gain.setValueAtTime(st.style === 'liquid' ? 0.88 : 1, t);
-      this.dnb.bar(plan, this.dnbBar, this.dnbChord(this.dnbBar), st.style, this.energy);
+      this.dnbTrim.gain.setValueAtTime(st.style === 'liquid' ? LIQUID_TRIM : 1, t);
+      this.dnb.bar(plan, this.dnbBar, this.dnbChord(this.dnbBar), st.style, this.energy, !handOver);
       this.dnbBar++;
     }
     this.impactNext = false;

@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   RUNUP_FAR_SPACING, RUNUP_MAX_LENGTH, RUNUP_MIN_LENGTH, RUNUP_NEAR_SPACING, RUNUP_VIEW, RUNUP_WARNING,
-  runupChaseGap, runupChevrons, runupFix, runupLength, runupLevel, runupPhase, runupSpacing, runupSpan,
+  runupChevrons, rippleLead, runupRipple, RUNUP_RIPPLE_GAP, runupFix, runupLength, runupLevel, runupPhase, runupSpacing, runupSpan,
 } from '../src/render/runupPattern';
 
 describe('ramp run-up', () => {
@@ -103,8 +103,36 @@ describe('ramp run-up', () => {
     }
   });
 
-  it('spaces its pulses of light in proportion to its length', () => {
-    expect(runupChaseGap(100)).toBeCloseTo(42, 6);
-    expect(runupChaseGap(200)).toBeCloseTo(84, 6);
+  it('lights its chevrons in ripples running toward the ramp (Ed, 2026-12-07)', () => {
+    // A wave's crest stands where s + chase is a whole number of gaps: fully lit there, its tail toward the rider.
+    expect(runupRipple(0, 0)).toBeCloseTo(1, 6);
+    expect(runupRipple(RUNUP_RIPPLE_GAP * 3, 0)).toBeCloseTo(1, 6);
+    expect(runupRipple(5, 0)).toBeGreaterThan(runupRipple(10, 0)); // the tail fades toward the rider
+    expect(runupRipple(-1, 0)).toBeLessThan(0.05); // just ahead of the crest: dark (a sharp front)
+    // As the chase grows the crest moves toward the ramp (smaller s), on up the face below 0.
+    const crest = (chase: number) => {
+      let best = 0;
+      let at = 0;
+      for (let s = -4.2; s < RUNUP_RIPPLE_GAP - 4.2; s += 0.05) if (runupRipple(s, chase) > best) [best, at] = [runupRipple(s, chase), s];
+      return at;
+    };
+    expect(crest(10)).toBeCloseTo(RUNUP_RIPPLE_GAP - 10, 1);
+    expect(crest(12)).toBeLessThan(crest(10));
+    expect(crest(3)).toBeCloseTo(-3, 1); // on up the face
+    for (let s = -5; s < 200; s += 0.7) {
+      const v = runupRipple(s, 13.3);
+      expect(v).toBeGreaterThanOrEqual(0);
+      expect(v).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('runs its ripples visibly ahead of the bikes at every speed, without stepping a whole gap a frame', () => {
+    for (const speed of [28, 65, 100, 147, 242]) {
+      expect(rippleLead(speed)).toBeGreaterThan(25);
+      // seen from the bikes the waves run away at rippleLead; along the road they move speed + rippleLead a second
+      expect(((speed + rippleLead(speed)) / 60) / RUNUP_RIPPLE_GAP).toBeLessThan(0.25);
+    }
+    // relative to the bikes, faster on a faster road, so they still read as leading on
+    expect(rippleLead(242) / 242).toBeGreaterThan(0.45);
   });
 });

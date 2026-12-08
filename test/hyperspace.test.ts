@@ -146,7 +146,9 @@ describe('in the strip', () => {
       // the row's way through is as wide as the formation was then)
       width -= events.filter((e) => e.type === 'forcedOff').length;
       for (const o of s.obstacles) if (!seen.has(o.id)) {
-        if (!single) { seen.set(o.id, { o: { ...o }, road: { d: 0, left: 0, right: -1, level: 0 }, fork: null, width: 0, strip: inHyperspace(s, o.d) }); continue; }
+        // (several rows in one step: which row it belongs to is not known, so it counts as the strip's only if it would
+        // be wherever its row was due: a city row due just before the start can have things jittered rowJitter past it)
+        if (!single) { seen.set(o.id, { o: { ...o }, road: { d: 0, left: 0, right: -1, level: 0 }, fork: null, width: 0, strip: inHyperspace(s, o.d - t.rowJitter) && inHyperspace(s, o.d + t.rowJitter) }); continue; }
         const f = s.fork && due >= s.fork.d ? s.fork : null;
         const road = f ? (o.lane <= f.boundary ? forkBranches(f).left.road : forkBranches(f).right.road) : roadAt(s, due);
         seen.set(o.id, { o: { ...o }, road, fork: f ? { d: f.d, boundary: f.boundary } : null, width, strip: inHyperspace(s, due) });
@@ -473,11 +475,15 @@ describe('switched off', () => {
   });
 });
 
-const GOLDEN_MAIN = ['205:3382182724:17670.432', '170:3600033874:28615.446']; // main at 4c2fbe8
+// Re-recorded when ramps-need-primes was taken out (Ed, 2026-12-07, question 481): ramps now come while a jumped bike
+// carries a composite number, and every row after one moves. Before it: GOLDEN_MAIN ['205:3382182724:17670.432',
+// '170:3600033874:28615.446'] (main at 4c2fbe8), GOLDEN_LOG ['148:2671908256:17670.432', '169:3685287242:28615.446'],
+// GOLDEN_TWO_LANE ['148:2759726199:17670.432', '169:352842333:28615.446'].
+const GOLDEN_MAIN = ['187:1278205393:17670.432', '165:4079461929:28615.446'];
 
 /** On the log scale (2026-12-07, the default): a billion's rows carry small and middling primes as well as spires. */
-const GOLDEN_LOG = ['148:2671908256:17670.432', '169:3685287242:28615.446'];
-const GOLDEN_TWO_LANE = ['148:2759726199:17670.432', '169:352842333:28615.446'];
+const GOLDEN_LOG = ['162:751197068:17670.432', '158:4159216641:28615.446'];
+const GOLDEN_TWO_LANE = ['162:4018483316:17670.432', '158:2423881542:28615.446'];
 
 describe('no forks or merges in hyperspace; lanes grow and leave at the edges (Ed, 2026-12-08, question 485)', () => {
   it('plans no fork in or near hyperspace; the road changes there one edge lane at a time, a leaving lane ending at a pole', () => {
