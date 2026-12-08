@@ -62,6 +62,10 @@ Names for the parts of the game, literal and stable, added as they are decided. 
 - **titan arch**: a three-lane titan whose middle lane is open, the **passage**, lit as a road tunnel (gatehouse crawler, bridge-layer, straddle crane; `Obstacle.arch`, `trioParts`, `passage` in `src/render/bigMachines.ts`, `tuning.titanArches`, `?arch=often`).
 - **colossus**: a vehicle or machine in the huge band (211 up), on the titans' box, growing with its number (`colossusTier`, `colossusBox`, `src/render/hugeVehicles.ts`, `tuning.hugeVehicles`, `/garage.html?catalogue&page=colossi&n=`).
 - **belly**: armour hung low to close a machine's underside at ride height (`belly` in `src/render/obstacleKit.ts`).
+- **size family**: a bike's shape by its own prime, the first five: scooter (2, 3), street (5 to 11), cruiser (13 to 19), superbike (23 to 37), titan (41 up, growing on past 997) (Ed, 2026-12-08, question 496; `familyForTier` in `src/render/bikeLadder.ts`).
+- **size** (of a bike): its overall scale, from its own prime, its smashing power: 0.74 for a 2, 1.5 at 997, 0.05 more each power of ten past that, about 2.15 at the ceiling; the rider grows far less (`sizeForTier`, `riderSizeForTier`). Not the number, and not the speed.
+- **era**: how futuristic every bike of the formation is, from the whole number, the speed: today's bikes below 1,000, exo-bike from 1,000, hover bike from 100,000, phase bike from ten million, light bike from a billion, starship from a trillion; back only below 90% of a boundary, so it never flickers (Ed, 2026-12-08, question 496; `eraOf`, `nextEra`, `ERA_BACK`; drawing only). Each bike is its size family drawn in the era (`garage.html?eras`).
+- **era change**: the whole formation changing era where it rides, each old machine flying apart as the new one flies together, a rider every 0.07 s (`View.restyle`, `ERA_RIPPLE`).
 
 ## Camera
 

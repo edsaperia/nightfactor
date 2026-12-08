@@ -36,9 +36,9 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   otherBranch.ts which obstacles are drawn on the branch you did not take (pure, tested)
   city.ts        the towers beside the road, in three layers, built from a library of shapes and merged
   signs.ts       neon signs, road signs and advertising screens, lettered in Chinese
-  bike.ts        bike generator: seed + tier -> BikeSpec (data) -> model
-  bikeLadder.ts  the bike ladder: which class each prime rides (tier, class, grade), plain numbers
-  bikeFuture.ts  the classes from the exo-bike up: their bodywork and wheels
+  bike.ts        bike generator: seed + tier + era -> BikeSpec (data) -> model
+  bikeLadder.ts  bikes in two dimensions: each prime's size family and size (tier, grade), the era from the number (with hysteresis), plain numbers
+  bikeFuture.ts  the eras from the exo-bike up: their bodywork and wheels, and each size family drawn in them
   colors.ts      the live palette: every palette colour, one per prime shared by bikes and obstacles, updated as it drifts
   hugeColours.ts the colours of primes from 61 up: 31 per palette from its own scale, picked by the prime
   palettes.ts    the palettes: each one's prime scale and city light, and the choice of palette for each run

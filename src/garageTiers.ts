@@ -11,7 +11,7 @@
 import * as THREE from 'three';
 import { generateBike, type Bike } from './render/bike';
 import { bikeForPrime } from './render/view';
-import { LADDER } from './render/bikeLadder';
+import { eraForTier, LADDER } from './render/bikeLadder';
 import { livePrime, primeTier } from './render/colors';
 import { nextPrime, prevPrime } from './sim/primes';
 
@@ -25,9 +25,11 @@ export function tierPrimes(): { name: string; primes: [number, number] }[] {
   });
 }
 
+/** (Each prime in the era the old ladder gave it, so this page shows the ladder as it was; garage.html?eras shows every size in every era.) */
 function build(prime: number, enemy: boolean): Bike {
-  if (!enemy) return bikeForPrime(prime);
-  const bike = generateBike(prime, { tier: primeTier(prime), neonColor: livePrime(prime).baseColor.getHex(), hostile: true });
+  const era = eraForTier(primeTier(prime));
+  if (!enemy) return bikeForPrime(prime, era);
+  const bike = generateBike(prime, { tier: primeTier(prime), era, neonColor: livePrime(prime).baseColor.getHex(), hostile: true });
   bike.setJacket(String(prime), livePrime(prime).baseColor);
   return bike;
 }
@@ -95,7 +97,7 @@ function measure(renderer: THREE.WebGLRenderer, scene: THREE.Scene, rows: Return
   const out: Record<string, unknown>[] = [];
   // Warm up: shaders, textures, the jacket font.
   for (const r of rows) for (const p of r.primes) {
-    const b = bikeForPrime(p);
+    const b = bikeForPrime(p, eraForTier(primeTier(p)));
     scene.add(b.group);
     renderer.render(scene, cam);
     scene.remove(b.group);
@@ -112,7 +114,7 @@ function measure(renderer: THREE.WebGLRenderer, scene: THREE.Scene, rows: Return
       let p = r.primes[0];
       for (let k = 0; k < i; k++) p = nextPrime(p + Math.max(1, Math.floor(p * 0.003)));
       const t0 = performance.now();
-      const b = bikeForPrime(p);
+      const b = bikeForPrime(p, eraForTier(primeTier(p)));
       times.push(performance.now() - t0);
       if (i === 0) b.group.traverse((o) => { if ((o as THREE.Mesh).isMesh) parts++; });
       if (i < 6) {
