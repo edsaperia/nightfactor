@@ -2,7 +2,7 @@
 
 A lane-runner where you ride a whole number and your bikes are its prime factors. Your score is the highest number you reach. It is one long run: a wipeout does not end the game, a new 2 rides in and you carry on, your score kept.
 
-Play it at <https://edsaperia.github.io/nightfactor/>.
+Play it at <https://nightf.actor/> (the old address, edsaperia.github.io/nightfactor, redirects there).
 
 ## How to play
 
