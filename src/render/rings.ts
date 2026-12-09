@@ -50,7 +50,10 @@ const RING_SHOW_FADE = 140;
 /** seconds a row takes to fade in if it appears nearer (a ramp the strip has just made a ring row) */
 const RING_FADE_IN = 0.35;
 /** most rings drawn at once (two rows in view at the longest) */
-const MAX_RINGS = 48;
+// (room for the puzzle field's rows of polygons again, a ring every RING_SPACING along each run-up, and their bursts)
+const MAX_RINGS = 160;
+/** how bright a polygon's burst is, as a share of the circle's: a dozen come in a second, and at full strength washed the view white */
+const POLYGON_BURST = 0.3;
 /** the brightest a ring is drawn in any channel (but for the flare as the bikes pass through): under a pole's glow */
 export const RING_CAP = 0.85;
 /**
@@ -272,14 +275,14 @@ export class RingRows {
   private seen = new Map<number, number>();
   private time = 0;
   /** the bursts through a last ring: its lane's x, when */
-  private bursts: { x: number; at: number; sides: number; scale: number; fill: number }[] = [];
+  private bursts: { x: number; at: number; sides: number; scale: number; fill: number; strength: number }[] = [];
   private lastDist = Infinity;
   private shape: THREE.InstancedBufferAttribute;
   private fill: THREE.InstancedBufferAttribute;
 
   /** The bikes went through a ring row's last ring (the +1), in the lane at x: a ring of its light bursts round them. */
-  burst(x: number, rampId = -1, sides = rampId >= 0 ? rowSides(rampId) : 0, scale = 1, fill = sides < -0.5 ? 2 : 0): void {
-    this.bursts.push({ x, at: this.time, sides, scale: scale * (this.sunk ? STANDING : 1), fill });
+  burst(x: number, rampId = -1, sides = rampId >= 0 ? rowSides(rampId) : 0, scale = 1, fill = sides < -0.5 ? 2 : 0, strength = 1): void {
+    this.bursts.push({ x, at: this.time, sides, scale: scale * (this.sunk ? STANDING : 1), fill, strength });
   }
 
   /**
@@ -398,11 +401,16 @@ export class RingRows {
       for (let k = 0; k < offsets.length; k++) {
         const s = offsets[k];
         if (n >= MAX_RINGS) break;
-        // (a shape row of the puzzle field is its final shape alone, its lanes marked along the run-up by rowLanes.ts:
-        // Ed, 2026-12-09, "Instead of the shape rows being a series of shapes, just have the final shape")
-        if (r.span && s !== 0) continue;
+        // (a shape row of the puzzle field: a row again, of polygons, the farthest a triangle and each nearer one a side
+        // more, up to its circle at the end, every one point up and standing as the circle does; Ed, 2026-12-09, "bring
+        // back the circle rows; let's make them polygons ... the first one is a triangle, then a square, then a pentagon,
+        // etc, until the circle at the end"; it was the circle alone)
+        const kSides = r.span && r.span > 1 ? (k === 0 ? sides : 3 + (offsets.length - 1 - k)) : sides;
         const d = r.d - s;
         const ahead = d - dist;
+        // (and each bursts as the bikes go through it, blue, red or white as the row is filled: Ed, 2026-12-09, "The
+        // polygons all burst as you go past, whether red or blue"; the circle's own burst is above)
+        if (r.span && r.span > 1 && k > 0 && d <= dist && d > this.lastDist) this.burst(x, r.id, kSides, ringScale(r.span), fillState, POLYGON_BURST);
         if (ahead > RING_SHOW || ahead < -30) continue;
         const sparse = ringSparse(k, ahead);
         if (sparse <= 0) continue;
@@ -418,8 +426,9 @@ export class RingRows {
         info[n * 4 + 1] = through ? ringFlare(ahead) : 0;
         info[n * 4 + 2] = fade;
         info[n * 4 + 3] = s === 0 ? 1 : 0;
-        shape[n * 3] = sides;
-        shape[n * 3 + 1] = ringTurn(sides, k);
+        shape[n * 3] = kSides;
+        // (the puzzle field's polygons point straight up, not turned along the row)
+        shape[n * 3 + 1] = r.span && r.span > 1 ? ringTurn(kSides, 0) : ringTurn(sides, k);
         shape[n * 3 + 2] = g;
         (this.fill.array as Float32Array)[n] = fillState;
         n++;
@@ -437,7 +446,7 @@ export class RingRows {
       this.m4.makeScale(g, g, 1).setPosition(b.x, lift(dist) - (g - b.scale) * R * rise, 1);
       this.mesh.setMatrixAt(n, this.m4);
       info[n * 4] = 0;
-      info[n * 4 + 1] = (1 - k) * (1 - k);
+      info[n * 4 + 1] = (1 - k) * (1 - k) * b.strength;
       info[n * 4 + 2] = 1;
       info[n * 4 + 3] = 2;
       shape[n * 3] = b.sides;

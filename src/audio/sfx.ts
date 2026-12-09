@@ -169,6 +169,19 @@ function levelTakes(list: AudioBuffer[] | undefined): void {
 export const LANE_SOUND_LENGTH = 0.13;
 export const LANE_SOUND_LEVEL = 0.3;
 
+/**
+ * The swipe sound in hyperspace (Ed, 2026-12-09: "make them more 'digital' sounding? Give some alternatives"): which
+ * one plays, chosen on the puzzle field's panel (puzzleSliders.ts) while they are tried.
+ */
+export const WARP_STYLES = [
+  { key: 'charge', label: 'charge' },
+  { key: 'chip', label: 'chiptune' },
+  { key: 'crush', label: 'bitcrushed' },
+  { key: 'data', label: 'data burst' },
+  { key: 'fm', label: 'FM zap' },
+] as const;
+export const warpStyle = { index: 0 };
+
 export class Sfx {
   readonly out: GainNode;
   private noise: AudioBuffer;
@@ -481,7 +494,14 @@ export class Sfx {
    * Bigger numbers growl a little lower.
    */
   transform(up: boolean, score: number, hyper = false): void {
-    if (hyper) this.warp(up, score);
+    if (hyper) {
+      const style = WARP_STYLES[warpStyle.index]?.key ?? 'charge';
+      if (style === 'chip') this.warpChip(up, score);
+      else if (style === 'crush') this.warpCrush(up, score);
+      else if (style === 'data') this.warpData(up, score);
+      else if (style === 'fm') this.warpFm(up, score);
+      else this.warp(up, score);
+    }
     else if (up) this.revUp(score);
     else this.brakes(score);
   }
@@ -539,6 +559,113 @@ export class Sfx {
     this.burst(length, up ? 900 : 6000, up ? 6000 : 700, 'bandpass', 0.14, 1.6);
     // and at the top of a charge, a soft high glint
     if (up) this.tone('sine', hi * 4, hi * 4, 0.25, 0.05, length * 0.85);
+  }
+
+  /** a note `semis` semitones above `base` */
+  private static semi(base: number, semis: number): number {
+    return base * Math.pow(2, semis / 12);
+  }
+
+  /** a voice whose pitch steps through `freqs`, one every `step` seconds, through `node` (or straight out) */
+  private steps(type: OscillatorType, freqs: number[], step: number, level: number, node?: AudioNode, delay = 0): void {
+    const ctx = this.ctx;
+    const t = ctx.currentTime + delay;
+    const osc = ctx.createOscillator();
+    osc.type = type;
+    freqs.forEach((f, i) => osc.frequency.setValueAtTime(f, t + i * step));
+    const gain = ctx.createGain();
+    const end = t + freqs.length * step;
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.linearRampToValueAtTime(level, t + 0.008);
+    gain.gain.setValueAtTime(level, end - 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.001, end + 0.06);
+    osc.connect(gain);
+    gain.connect(node ?? this.out);
+    osc.start(t);
+    osc.stop(end + 0.08);
+  }
+
+  /** Alternative 1, chiptune: a square-wave arpeggio running up (or down) two octaves, eight-bit style. */
+  private warpChip(up: boolean, score: number): void {
+    const base = 220 + 60 / (1 + Math.log2(Math.max(2, score)) * 0.06);
+    const scale = [0, 4, 7, 12, 16, 19, 24, 28];
+    const notes = (up ? scale : [...scale].reverse()).map((n) => Sfx.semi(base, n));
+    this.steps('square', notes, 0.045, 0.16);
+    // an octave below, quieter, for body
+    this.steps('triangle', notes.map((f) => f / 2), 0.045, 0.2);
+  }
+
+  /** Alternative 2, bitcrushed: the charge's glide, crushed to a few levels of loudness, gritty and digital. */
+  private warpCrush(up: boolean, score: number, length = 0.4): void {
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const base = 120 + 60 / (1 + Math.log2(Math.max(2, score)) * 0.06);
+    const crush = ctx.createWaveShaper();
+    const curve = new Float32Array(1024);
+    const levels = 6;
+    for (let i = 0; i < 1024; i++) curve[i] = Math.round(((i / 1023) * 2 - 1) * levels) / levels;
+    crush.curve = curve;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.linearRampToValueAtTime(0.22, t + 0.02);
+    gain.gain.setValueAtTime(0.22, t + length * 0.7);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + length + 0.08);
+    const [f0, f1] = up ? [base, base * 4] : [base * 4, base * 0.8];
+    for (const [type, detune] of [['square', 0], ['sawtooth', 15]] as const) {
+      const osc = ctx.createOscillator();
+      osc.type = type;
+      osc.detune.value = detune;
+      osc.frequency.setValueAtTime(f0, t);
+      osc.frequency.exponentialRampToValueAtTime(f1, t + length);
+      osc.connect(crush);
+      osc.start(t);
+      osc.stop(t + length + 0.1);
+    }
+    crush.connect(gain);
+    gain.connect(this.out);
+  }
+
+  /** Alternative 3, data burst: a chatter of short square blips at scattered pitches, climbing (or falling) in register, like a computer thinking. */
+  private warpData(up: boolean, score: number): void {
+    const base = 300 + 100 / (1 + Math.log2(Math.max(2, score)) * 0.06);
+    const n = 14;
+    const freqs: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const u = up ? i / (n - 1) : 1 - i / (n - 1);
+      // two octaves of climb, each blip a random step off the line
+      freqs.push(Sfx.semi(base, Math.round(u * 24 + (this.rand() * 10 - 5))));
+    }
+    freqs.forEach((f, i) => this.tone('square', f, f, 0.022, 0.4, i * 0.028));
+    this.burst(0.4, up ? 2000 : 8000, up ? 8000 : 2000, 'highpass', 0.04, 0.7);
+  }
+
+  /** Alternative 4, FM zap: a frequency-modulated sweep, the modulation growing (or dying) with it, a laser-like digital zap. */
+  private warpFm(up: boolean, score: number, length = 0.38): void {
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const base = 180 + 60 / (1 + Math.log2(Math.max(2, score)) * 0.06);
+    const [f0, f1] = up ? [base, base * 4] : [base * 4, base * 0.7];
+    const car = ctx.createOscillator();
+    car.type = 'sine';
+    car.frequency.setValueAtTime(f0, t);
+    car.frequency.exponentialRampToValueAtTime(f1, t + length);
+    const mod = ctx.createOscillator();
+    mod.type = 'sine';
+    mod.frequency.setValueAtTime(f0 * 1.5, t);
+    mod.frequency.exponentialRampToValueAtTime(f1 * 1.5, t + length);
+    const index = ctx.createGain();
+    index.gain.setValueAtTime(up ? f0 * 0.5 : f0 * 6, t);
+    index.gain.exponentialRampToValueAtTime(up ? f1 * 3 : f1 * 0.3, t + length);
+    mod.connect(index);
+    index.connect(car.frequency);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.linearRampToValueAtTime(0.22, t + 0.015);
+    gain.gain.setValueAtTime(0.22, t + length * 0.7);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + length + 0.08);
+    car.connect(gain);
+    gain.connect(this.out);
+    for (const o of [car, mod]) { o.start(t); o.stop(t + length + 0.1); }
   }
 
   private revUp(score: number, length = 0.45): void {

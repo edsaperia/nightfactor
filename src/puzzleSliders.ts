@@ -1,3 +1,4 @@
+import { WARP_STYLES, warpStyle } from './audio/sfx';
 /**
  * The puzzle field's shape sliders (`?puzzle=1`; Ed, 2026-12-09: "can you just give me sliders on the screen for each of
  * these effects that I can move during gameplay?", and after they were fixed, "give back the strip effect sliders"): a small panel in the top right corner, a − and + for each of the
@@ -66,6 +67,28 @@ export function attachPuzzleSliders(shape: Record<string, number>): void {
     row.append(name, minus, value, plus);
     body.append(row);
   }
+  // The swipe sound in hyperspace, while the alternatives are tried (Ed, 2026-12-09: "make them more 'digital' sounding?
+  // Give some alternatives"): − and + step through them
+  {
+    const row = document.createElement('div');
+    row.style.cssText = 'display:grid;grid-template-columns:84px 34px minmax(0,1fr) 34px;align-items:center;gap:6px;margin:8px 0 4px';
+    const name = document.createElement('span');
+    name.textContent = 'swipe sound';
+    const value = document.createElement('span');
+    value.style.cssText = 'text-align:center;white-space:nowrap';
+    const show = () => (value.textContent = WARP_STYLES[warpStyle.index].label);
+    show();
+    const minus = btn('−');
+    const plus = btn('+');
+    const step = (dir: number) => {
+      warpStyle.index = (warpStyle.index + dir + WARP_STYLES.length) % WARP_STYLES.length;
+      show();
+    };
+    minus.addEventListener('click', () => step(-1));
+    plus.addEventListener('click', () => step(1));
+    row.append(name, minus, value, plus);
+    body.append(row);
+  }
   // Copy settings: the values as one line of text, to paste into a message
   const copy = btn('copy settings');
   copy.style.width = '100%';
@@ -74,7 +97,7 @@ export function attachPuzzleSliders(shape: Record<string, number>): void {
   out.style.cssText = 'margin-top:6px;font-size:11px;user-select:text;-webkit-user-select:text;word-break:break-word';
   out.hidden = true;
   copy.addEventListener('click', () => {
-    const text = PARTS.map(({ key, label }) => `${label} ${(shape[key] ?? 0).toFixed(2)}`).join(', ');
+    const text = [...PARTS.map(({ key, label }) => `${label} ${(shape[key] ?? 0).toFixed(2)}`), `swipe sound ${WARP_STYLES[warpStyle.index].label}`].join(', ');
     const done = (ok: boolean) => {
       copy.textContent = ok ? 'copied' : 'copy settings';
       out.textContent = ok ? text : `${text} (select and copy)`;
