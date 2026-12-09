@@ -29,7 +29,8 @@ import { roadFloor, type Floor } from './sparkFloor';
 import { carryOldMachine, chooseTrick, isLoneJump, JUMP, jumpArc, landingBounce, packJump, packJumpDone, trickFrame, trickPivot, type PackJumpPoint, type Trick, type TrickFrame, type TrickKind } from './jumpMotion';
 import { Walls } from './walls';
 import { RunUps } from './runup';
-import { RingRows } from './rings';
+import { ringScale, RingRows, rowMid, sidesOf } from './rings';
+import { RowLanes } from './rowLanes';
 import { bend, BEND_START, installBend, keepUntwisted, nearFade, sinkIntoVoid, twistBow, twistCam, twistOn, twistTable, updateBend, voidCam, voidFade, voidZone } from './bend';
 import { followRoll, Hyperspace, THIN_IN, THIN_OUT } from './hyperspace';
 import { SURFACES } from './surfaces';
@@ -770,6 +771,8 @@ export class View {
   private runups: RunUps;
   /** in hyperspace, the ring rows that stand for jump ramps (rings.ts) */
   private rings: RingRows;
+  /** a shape row's lanes marked on the ribbon (the puzzle field) */
+  private rowLanes = new RowLanes();
   private bursts: Bursts;
   /** spare bike models, by prime */
   private bikePool = new Map<string, Bike[]>();
@@ -1062,7 +1065,7 @@ export class View {
     this.rings = new RingRows(this.t.laneWidth);
     this.bursts = new Bursts(this.glowTex);
     this.brokenDecks = new BrokenDecks(this.t.laneWidth);
-    this.scene.add(this.obstacles.group, this.ramps.group, this.walls.group, this.runups.group, this.rings.group, this.bursts.group, this.wrecks.group);
+    this.scene.add(this.obstacles.group, this.ramps.group, this.walls.group, this.runups.group, this.rings.group, this.rowLanes.group, this.bursts.group, this.wrecks.group);
     this.scene.add(this.brokenDecks.group);
     this.scene.add(this.headlights.cones, this.tailGlow);
     this.scene.add(this.times.mesh, this.equals.mesh);
@@ -1645,7 +1648,7 @@ export class View {
           this.bursts.spawn(slot.x, 1.2, e.ramp.d, c, 8, 0.45, { follow: true });
           this.bursts.ring(slot.x, e.ramp.d, c, 9, 0.5);
         }
-        this.rings.burst(this.laneToX(e.ramp.lane), e.ramp.id);
+        this.rings.burst(this.laneToX(rowMid(e.ramp)), e.ramp.id, sidesOf(e.ramp), ringScale(e.ramp.span));
         this.fovKick = Math.max(this.fovKick, 5);
       } else if (e.type === 'jump') {
         // Off the lip: each bike in the ramp's lane takes off, in a spray of the ramp's light.
@@ -3227,6 +3230,7 @@ export class View {
       (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)) / Math.max(1, this.renderer.domElement.height),
       this.laneToX, this.lift, (x, ahead) => this.hyperspace.skirtAt(x, ahead),
     );
+    this.rowLanes.update(state.ramps, dist, state.speed, dt, this.laneToX, this.lift);
     this.wrecks.update(dist, dt, this.bursts, !state.alive || this.wipeShot, this.lift);
     // Sparks, debris and flashes rest on the surface as drawn: the road's levels and ramps, a broken deck, the
     // drawbridge's leaves (none over its channel), a jump ramp's face and the barriers (Ed, 2026-12-07: sparks clipped into the floor).
@@ -3917,6 +3921,7 @@ export class View {
       poles: [...state.obstacles, ...state.offRoad].filter((o) => o.kind === 'pole').map((o) => ({ ...this.placeObstacle(o), d: o.d, id: o.id })),
       twistRate: look.stripTwist,
       rollTime: look.stripRoll,
+      flat: this.t.hyperspacePuzzle,
       poleHeight: look.poleHeight,
       poleGlow: look.poleGlow,
       poleRise: look.poleRise,

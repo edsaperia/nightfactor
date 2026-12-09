@@ -347,6 +347,21 @@ export const tuning = {
   hyperspaceEvenPoles: true,
   hyperspaceEvenDensity: 0.65,
   /**
+   * The puzzle field (Ed, 2026-12-09; `?puzzle=1`, off by default; docs/HYPERSPACE.md, "The puzzle field"): a field to
+   * try the shape puzzle on. In hyperspace each ring row is a shape (circle, triangle, square, pentagon, hexagon: Ramp.sides)
+   * spanning 2 to 6 neighbouring lanes (Ramp.span; "circles are two, triangles are three, squares are four, pentagons
+   * are five, hexagons are six"), all of them kept clear as a ramp's lane is; the strip is puzzleMinLanes to
+   * puzzleMaxLanes wide (widened to the least at its start); poles are puzzlePoleShare as common; ring rows come every
+   * puzzleRampMinGap to puzzleRampMaxGap metres. Riding through gives each bike in its lanes the +1, as now (the
+   * scoring comes later). Off: a seeded run exactly as before.
+   */
+  hyperspacePuzzle: false,
+  puzzleMinLanes: 10,
+  puzzleMaxLanes: 20,
+  puzzlePoleShare: 0.1,
+  puzzleRampMinGap: 500,
+  puzzleRampMaxGap: 900,
+  /**
    * What sets off the ending (Ed, 2026-12-08: "If you hit the speed limit ... the game ends"; then, on PR #196, "end the
    * game the first time a rise is refused at the ceiling"): 'pushed', the number reaching the ceiling, MAX_SCORE =
    * 2^53 - 1, or a rise refused at it (a swipe up at 2^53 - 1, or a bike riding over a ramp or ring because its +1 would

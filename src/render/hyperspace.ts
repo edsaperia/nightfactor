@@ -1597,6 +1597,8 @@ export interface HyperspaceScene {
   /** look.stripTwist, look.stripRoll, look.poleHeight, look.poleGlow (view.ts) */
   twistRate: number;
   rollTime: number;
+  /** the puzzle field (tuning.hyperspacePuzzle): a totally flat ribbon, with no twist, bow, roll, dive or sweep */
+  flat?: boolean;
   poleHeight: number;
   poleGlow: number;
   /** look.critLine: 1 the critical line as a pixel trace bursting at each zero (CRIT_GLSL), 0 the thin silvery line */
@@ -2418,6 +2420,21 @@ export class Hyperspace {
     // "hyperspace twists get too tight": it used to be seen coming as a corkscrew a third of its length, three times as
     // tight, drawn out only from 650 m to 200 m ahead). Only where no ramp or fork is near it and well inside the strip;
     // never within 700 m of the last. A ramp or fork that turns up near one still far off (more than 250 m) eases it away.
+    // The puzzle field (Ed, 2026-12-09: "Let's try this with a totally flat ribbon (we can put bow, twist etc back)"):
+    // dead flat and straight, the void, vortex and sky as ever.
+    if (p.flat) {
+      this.rolls = [];
+      this.dives = [];
+      for (let i = 0; i < TWIST_SAMPLES; i++) {
+        const d = dist + TWIST_FROM + TWIST_STEP * i;
+        this.bowTable[i] = 0;
+        this.shapeTable[i].set(0, p.lift(d), 0, 0);
+        const e = edgesAt(p.road, d);
+        this.axisTable[i] = p.laneToX((e.left + e.right) / 2);
+      }
+      this.twisting = false;
+      return;
+    }
     this.rolls = this.rolls.filter((r) => r.d + r.length > dist - 100 && !(r.cancel && r.morph <= 0));
     const scale = p.rollTime / 2.2;
     const full = Math.max(ROLL_MIN, Math.min(520 * scale, p.speed * p.rollTime));

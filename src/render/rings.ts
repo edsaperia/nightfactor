@@ -21,6 +21,7 @@
  */
 import * as THREE from 'three';
 import type { Ramp } from '../sim/sim';
+import { inRampLanes, rowSides } from '../sim/shapeRows';
 import { live, quietly } from './colors';
 import { RAMP_LENGTH } from './ramps';
 import { RUNUP_RIPPLE_GAP, rippleLead, runupLength, RUNUP_MAX_LENGTH, RUNUP_MIN_LENGTH } from './runupPattern';
@@ -47,7 +48,7 @@ const RING_SHOW_FADE = 140;
 /** seconds a row takes to fade in if it appears nearer (a ramp the strip has just made a ring row) */
 const RING_FADE_IN = 0.35;
 /** most rings drawn at once (two rows in view at the longest) */
-const MAX_RINGS = 40;
+const MAX_RINGS = 48;
 /** the brightest a ring is drawn in any channel (but for the flare as the bikes pass through): under a pole's glow */
 export const RING_CAP = 0.85;
 /**
@@ -90,11 +91,21 @@ export function ringFlare(ahead: number): number {
  * randomly. They don't do anything different yet"): a row's shape, as its number of sides (0 a circle), picked from its
  * id so it is the same every time it is drawn (drawing only: the rules never see it).
  */
-export const ROW_SHAPES = [0, 3, 4, 5, 6] as const;
-export function rowSides(id: number): number {
-  let h = Math.imul(id | 0, 0x9e3779b1) >>> 0;
-  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d) >>> 0;
-  return ROW_SHAPES[((h ^ (h >>> 13)) >>> 0) % ROW_SHAPES.length];
+export { ROW_SHAPES, rowSides } from '../sim/shapeRows';
+/** A row's shape as drawn: the rules' (Ramp.sides, the puzzle field), else picked from its id the same way. */
+export function sidesOf(r: Pick<Ramp, 'id' | 'sides'>): number {
+  return r.sides ?? rowSides(r.id);
+}
+/**
+ * How many times a one-lane ring's size a row's rings are: a shape row of the puzzle field spanning `span` lanes is
+ * sized to them (its radius half their width and the one-lane ring's margin), centred on them.
+ */
+export function ringScale(span: number | undefined): number {
+  return !span || span <= 1 ? 1 : (0.5 * span + (RING_RADIUS - 0.5)) / RING_RADIUS;
+}
+/** the middle of a row's lanes (its one lane, or the middle of a shape row's span) */
+export function rowMid(r: Pick<Ramp, 'lane' | 'span'>): number {
+  return r.lane + ((r.span ?? 1) - 1) / 2;
 }
 /** each ring of a shape row turns this much more than the one after it (radians), so the shapes twist along the line */
 export const RING_TWIST = 0.13;
@@ -107,7 +118,7 @@ export function ringTurn(sides: number, k: number): number {
 const VERT = /* glsl */ `
 uniform float uR, uRise, uPixel;
 attribute vec4 aRing; // metres before the row's end, flare, fade, 1 for the last ring
-attribute vec2 aShape; // its sides (0 a circle, 3 to 6 a polygon) and its turn (radians)
+attribute vec3 aShape; // its sides (0 a circle, 3 to 6 a polygon), its turn (radians) and its size (times a one-lane ring's)
 varying vec2 vQ;
 varying float vS, vFlare, vFade, vLast, vLine, vDepth, vFar, vSides, vTurn;
 void main() {
@@ -124,7 +135,8 @@ void main() {
   // read as bigger than the road under it). Its line keeps about a pixel and a bit, so it stays faintly visible.
   float px = depth * uPixel;
   float grow = 1.0;
-  vLine = min(0.45, max(0.06, px * 1.1) / uR);
+  // (a bigger ring, a shape row over several lanes, a little thicker line: by the root of its size)
+  vLine = min(0.45, max(0.06 * sqrt(aShape.z), px * 1.1) / (uR * aShape.z));
   vFar = smoothstep(80.0, 400.0, depth);
   vQ = position.xy * 2.0 * 1.25;
   vec4 local = vec4(position.x * 2.0 * 1.25 * uR * grow, uR * uRise + position.y * 2.0 * 1.25 * uR * grow, 0.0, 1.0);
@@ -201,12 +213,12 @@ export class RingRows {
   private seen = new Map<number, number>();
   private time = 0;
   /** the bursts through a last ring: its lane's x, when */
-  private bursts: { x: number; at: number; sides: number }[] = [];
+  private bursts: { x: number; at: number; sides: number; scale: number }[] = [];
   private shape: THREE.InstancedBufferAttribute;
 
   /** The bikes went through a ring row's last ring (the +1), in the lane at x: a ring of its light bursts round them. */
-  burst(x: number, rampId = -1): void {
-    this.bursts.push({ x, at: this.time, sides: rampId >= 0 ? rowSides(rampId) : 0 });
+  burst(x: number, rampId = -1, sides = rampId >= 0 ? rowSides(rampId) : 0, scale = 1): void {
+    this.bursts.push({ x, at: this.time, sides, scale });
   }
 
   /** metres a lane is drawn: the tuning's, widened in hyperspace (ribbonWidth.ts; view.ts sets it every frame) */
@@ -216,7 +228,7 @@ export class RingRows {
     const geo = quietly(() => new THREE.PlaneGeometry(1, 1, 4, 4));
     this.info = new THREE.InstancedBufferAttribute(new Float32Array(MAX_RINGS * 4), 4);
     geo.setAttribute('aRing', this.info);
-    this.shape = new THREE.InstancedBufferAttribute(new Float32Array(MAX_RINGS * 2), 2);
+    this.shape = new THREE.InstancedBufferAttribute(new Float32Array(MAX_RINGS * 3), 3);
     geo.setAttribute('aShape', this.shape);
     this.mat = quietly(() => new THREE.ShaderMaterial({
       vertexShader: VERT,
@@ -278,9 +290,10 @@ export class RingRows {
       seenNow.set(r.id, first);
       const timeFade = Math.min(1, (this.time - first) / RING_FADE_IN);
       let through = false;
-      for (const lane of bikeLanes) if (Math.abs(lane - r.lane) < 0.5) through = true;
-      const x = laneToX(r.lane);
-      const sides = rowSides(r.id);
+      for (const lane of bikeLanes) if (inRampLanes(r, lane, 0.5)) through = true;
+      const x = laneToX(rowMid(r));
+      const sides = sidesOf(r);
+      const g = ringScale(r.span);
       const offsets = ringOffsets(r, speed);
       for (let k = 0; k < offsets.length; k++) {
         const s = offsets[k];
@@ -293,16 +306,17 @@ export class RingRows {
         const far = Math.max(0, Math.min(1, (RING_SHOW - ahead) / RING_SHOW_FADE));
         const fade = far * far * (3 - 2 * far) * timeFade * timeFade * (3 - 2 * timeFade) * sparse;
         // On top of any pole's skirt swelling under it (Ed, 2026-12-09: rings sank into the skirts): the highest swell across its width.
-        const R = RING_RADIUS * this.laneWidth;
+        const R = RING_RADIUS * this.laneWidth * g;
         const swell = Math.max(skirt(x, ahead), skirt(x - R, ahead), skirt(x + R, ahead), skirt(x - R * 0.5, ahead), skirt(x + R * 0.5, ahead));
-        this.m4.makeTranslation(x, lift(d) + swell, -ahead);
+        this.m4.makeScale(g, g, 1).setPosition(x, lift(d) + swell, -ahead);
         this.mesh.setMatrixAt(n, this.m4);
         info[n * 4] = s;
         info[n * 4 + 1] = through ? ringFlare(ahead) : 0;
         info[n * 4 + 2] = fade;
         info[n * 4 + 3] = s === 0 ? 1 : 0;
-        shape[n * 2] = sides;
-        shape[n * 2 + 1] = ringTurn(sides, k);
+        shape[n * 3] = sides;
+        shape[n * 3 + 1] = ringTurn(sides, k);
+        shape[n * 3 + 2] = g;
         n++;
       }
     }
@@ -312,16 +326,17 @@ export class RingRows {
     for (const b of this.bursts) {
       if (n >= MAX_RINGS) break;
       const k = (this.time - b.at) / RING_BURST_TIME;
-      const g = 1 + (RING_BURST_GROW - 1) * (1 - (1 - k) * (1 - k) * (1 - k));
+      const g = b.scale * (1 + (RING_BURST_GROW - 1) * (1 - (1 - k) * (1 - k) * (1 - k)));
       const R = RING_RADIUS * this.laneWidth;
-      this.m4.makeScale(g, g, 1).setPosition(b.x, lift(dist) - (g - 1) * R * RING_RISE, 1);
+      this.m4.makeScale(g, g, 1).setPosition(b.x, lift(dist) - (g - b.scale) * R * RING_RISE, 1);
       this.mesh.setMatrixAt(n, this.m4);
       info[n * 4] = 0;
       info[n * 4 + 1] = (1 - k) * (1 - k);
       info[n * 4 + 2] = 1;
       info[n * 4 + 3] = 2;
-      shape[n * 2] = b.sides;
-      shape[n * 2 + 1] = ringTurn(b.sides, 0);
+      shape[n * 3] = b.sides;
+      shape[n * 3 + 1] = ringTurn(b.sides, 0);
+      shape[n * 3 + 2] = b.scale;
       n++;
     }
     this.mesh.count = n;

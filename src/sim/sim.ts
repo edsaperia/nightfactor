@@ -18,6 +18,7 @@ import { tuning as defaultTuning, type Tuning } from './tuning';
 import { CLASS_SHAPE, classForLevel, hugeKind, hugeStackHeight, titanFlanks, type SizeClass } from './sizeClasses';
 import { RUNUP_CLEAR_MAX, runupClearBefore, runupLength } from './rampRunup';
 import { drawbridgeClear, kindAt, planCrossing, RIVER, type Crossing } from './crossings';
+import { inRampLanes, rowSides, spanOfSides } from './shapeRows';
 
 export const STEP = 1 / 60;
 
@@ -311,6 +312,13 @@ export interface Ramp {
    * at `d`; riding through gives the same +1 with no flight. Follows the strip (ringsFollowStrip) until the bikes reach it.
    */
   ring?: boolean;
+  /**
+   * The puzzle field (tuning.hyperspacePuzzle): a ring row's shape, as its sides (0 a circle; shapeRows.ts rowSides), and
+   * how many neighbouring lanes it spans, from `lane` rightwards (2 a circle, 3 to 6 a polygon's sides). Set while it
+   * is a ring row in the puzzle field; absent otherwise (one lane, and the drawing picks the shape from the id).
+   */
+  sides?: number;
+  span?: number;
 }
 
 /**
@@ -1674,6 +1682,13 @@ function hyperspacePlaces(s: SimState, road: RoadSegment, laneCount: number, blo
  */
 function planLanes(s: SimState, t: Tuning): void {
   const ahead = s.dist + t.spawnAhead + rowGapNow(s, t) + 150;
+  // (the puzzle field: from a strip's start still ahead, at least puzzleMinLanes)
+  if (t.hyperspacePuzzle) {
+    for (const x of s.hyperspace) {
+      const at = x.from > s.dist ? roadAt(s, x.from) : null;
+      if (at && at.right - at.left + 1 < t.puzzleMinLanes) widenForPuzzle(s, t, x.from);
+    }
+  }
   if (!s.hyperspace.some((x) => x.to > s.dist)) {
     s.nextLaneD = Math.max(s.nextLaneD, ahead);
     return;
@@ -1688,13 +1703,14 @@ function planLanes(s: SimState, t: Tuning): void {
     const last = s.road[s.road.length - 1];
     if (last.d > d - 100) continue;
     const width = last.right - last.left + 1;
-    const extra = Math.max(0, Math.ceil((t.hyperspaceMaxLanes - (s.corridorRight - s.corridorLeft + 1)) / 2));
+    const { most: maxLanes, least: minLanes } = stripLanes(t);
+    const extra = Math.max(0, Math.ceil((maxLanes - (s.corridorRight - s.corridorLeft + 1)) / 2));
     const lo = s.corridorLeft - extra;
     const hi = s.corridorRight + extra;
-    const fewest = Math.max(t.hyperspaceMinLanes, (s.alive ? s.factors.length : 1) + 1);
-    const mid = (fewest + t.hyperspaceMaxLanes) / 2;
+    const fewest = Math.max(minLanes, (s.alive ? s.factors.length : 1) + 1);
+    const mid = (fewest + maxLanes) / 2;
     // grow more likely when narrow, leave more likely when wide
-    const grow = width <= fewest ? true : width >= t.hyperspaceMaxLanes ? false : growDraw < 0.5 + (mid - width) / (t.hyperspaceMaxLanes - fewest);
+    const grow = width <= fewest ? true : width >= maxLanes ? false : growDraw < 0.5 + (mid - width) / (maxLanes - fewest);
     let side: -1 | 1 = sideDraw < 0.5 ? -1 : 1;
     if (grow) {
       if (side < 0 && last.left - 1 < lo) side = 1;
@@ -1706,7 +1722,7 @@ function planLanes(s: SimState, t: Tuning): void {
     // leaving: the edge lane on that side (the other if a jump ramp is in this one), ending at a pole
     const after = rampClearAfter(s, t);
     // (the pole, just before the lane goes, must be in neither a ramp's run-up ahead of it nor its flight and landing behind)
-    const rampIn = (lane: number) => s.ramps.some((r) => Math.abs(r.lane - lane) < 0.6 && r.d > d - after - 50 && r.d < d + rampClearBefore(r, t) + 50);
+    const rampIn = (lane: number) => s.ramps.some((r) => inRampLanes(r, lane, 0.6) && r.d > d - after - 50 && r.d < d + rampClearBefore(r, t) + 50);
     let lane = side < 0 ? last.left : last.right;
     if (rampIn(lane)) {
       side = side < 0 ? 1 : -1;
@@ -1778,11 +1794,16 @@ function scatterPoles(s: SimState, t: Tuning, road: RoadSegment, laneCount: numb
   const others = shuffledLanes(s.rng, laneCount).map((l) => road.left + l).filter((l) => l < gap || l >= gap + width);
   // (even: as many in every stretch, by the lanes outside the corridor, not by the row's random count, which left some
   // stretches with one or two poles and long empty runs)
-  const n = even
-    ? Math.max(1, Math.round(others.length * t.hyperspaceEvenDensity * Math.min(1, targetSpeed(t.hyperspaceEnter, t) / Math.max(1, speed))))
-    : Math.max(1, Math.round(Math.min(blocked, others.length) * t.hyperspacePoleDensity));
+  const evenN = others.length * t.hyperspaceEvenDensity * Math.min(1, targetSpeed(t.hyperspaceEnter, t) / Math.max(1, speed));
+  // (the puzzle field: puzzlePoleShare as many, the fraction left over a pole with that chance, so it averages out
+  // rather than rounding up to one a stretch)
+  const n = even && t.hyperspacePuzzle
+    ? Math.floor(evenN * t.puzzlePoleShare + rand(s.rng))
+    : even
+      ? Math.max(1, Math.round(evenN))
+      : Math.max(1, Math.round(Math.min(blocked, others.length) * t.hyperspacePoleDensity));
   const out: { lane: number; d: number }[] = [];
-  if (!(end > start) || !others.length) return out;
+  if (!(end > start) || !others.length || n <= 0) return out;
   const share = (end - start) / n;
   // (even: lanes outside the slide, for a pole that would stand in it)
   const outside = even ? others.filter((l) => l < lo || l > hi) : [];
@@ -1869,7 +1890,67 @@ export function ringsFollowStrip(s: SimState, t: Tuning): void {
     const ring = t.hyperspace && t.hyperspaceRings && inHyperspace(s, r.d);
     if (ring) r.ring = true;
     else delete r.ring;
+    if (ring && t.hyperspacePuzzle) {
+      if (!r.span) {
+        shapeRow(s, t, r);
+        clearRampLanes(s, t, r);
+      }
+    } else if (r.span) {
+      delete r.span;
+      delete r.sides;
+    }
   }
+}
+
+/** The least and most lanes the critical strip has: the puzzle field's (10 to 20) under tuning.hyperspacePuzzle. */
+export function stripLanes(t: Tuning): { least: number; most: number } {
+  return t.hyperspacePuzzle ? { least: t.puzzleMinLanes, most: t.puzzleMaxLanes } : { least: t.hyperspaceMinLanes, most: t.hyperspaceMaxLanes };
+}
+
+/**
+ * The puzzle field: from the strip's start the road is at least puzzleMinLanes wide, grown evenly either side (the
+ * drawing tapers the ribbon's edge out over the change, as for any lane grown at an edge).
+ */
+function widenForPuzzle(s: SimState, t: Tuning, from: number): void {
+  const widen = (r: RoadSegment): RoadSegment => {
+    const add = Math.max(0, t.puzzleMinLanes - (r.right - r.left + 1));
+    const left = r.left - Math.floor(add / 2);
+    return { ...r, left, right: left + Math.max(t.puzzleMinLanes, r.right - r.left + 1) - 1 };
+  };
+  const at = roadAt(s, from);
+  s.road = [...s.road.filter((r) => r.d < from), widen({ ...at, d: from }), ...s.road.filter((r) => r.d > from).map(widen)];
+}
+
+/**
+ * Make a ring row a shape row of the puzzle field: its shape (rowSides, from its id) and the lanes it spans, moved left
+ * where it would run off the road (any lane of it that leaves before the row's flight is over counts as off it).
+ */
+function shapeRow(s: SimState, t: Tuning, r: Ramp): void {
+  const sides = rowSides(r.id);
+  const road = roadAt(s, r.d);
+  let lo = road.left;
+  let hi = road.right;
+  const after = rampClearAfter(s, t);
+  for (const x of s.road) if (x.d > r.d - rampClearBefore(r, t) && x.d < r.d + after + 20) { lo = Math.max(lo, x.left); hi = Math.min(hi, x.right); }
+  if (hi < lo) { lo = road.left; hi = road.right; }
+  const span = Math.max(1, Math.min(spanOfSides(sides), hi - lo + 1));
+  r.sides = sides;
+  r.span = span;
+  r.lane = Math.max(lo, Math.min(hi - span + 1, r.lane));
+}
+
+/** Clear a ramp's lanes of anything standing on its run-up, at it or over its flight (as placeRamp does). */
+function clearRampLanes(s: SimState, t: Tuning, ramp: Ramp): void {
+  const after = rampClearAfter(s, t);
+  const before = rampClearBefore(ramp, t);
+  const { d } = ramp;
+  s.obstacles = s.obstacles.filter((o) => {
+    // A big machine's whole length is kept out of the stretch.
+    const room = 2 + (o.kind === 'rider' ? 10 : isMachine(o.kind) ? reachOf(o.kind) : 0);
+    // A titan arch whose passage is the ramp's lane goes whole: no ramp, run-up or jumper under an arch.
+    const inLane = inRampLanes(ramp, o.lane, 0.6) || (!!o.arch && !!o.trioLanes && inRampLanes(ramp, o.trioLanes[1], 0.6));
+    return !(inLane && o.d >= d - before - room && o.d <= d + after + room);
+  });
 }
 
 function pickBlockedCount(s: SimState, laneCount: number): number {
@@ -1910,7 +1991,7 @@ export function rampClearAfter(s: SimState, t: Tuning): number {
 function nearRamp(s: SimState, t: Tuning, lane: number, d: number, margin: number): boolean {
   if (!s.ramps.length) return false;
   const after = rampClearAfter(s, t);
-  return s.ramps.some((r) => Math.abs(lane - r.lane) < 0.6 && d > r.d - rampClearBefore(r, t) - margin && d < r.d + after + margin);
+  return s.ramps.some((r) => inRampLanes(r, lane, 0.6) && d > r.d - rampClearBefore(r, t) - margin && d < r.d + after + margin);
 }
 
 /**
@@ -1939,18 +2020,12 @@ export function formationScore(bikes: readonly Factor[]): number {
 export function placeRamp(s: SimState, lane: number, d: number, t: Tuning = defaultTuning, runup = runupNow(s, t)): Ramp {
   const ramp: Ramp = { id: ++s.rampCount, lane, d, runup, passed: false };
   if (t.hyperspace && t.hyperspaceRings && inHyperspace(s, d)) ramp.ring = true;
+  // (the puzzle field: a ring row there spans its shape's lanes)
+  if (ramp.ring && t.hyperspacePuzzle) shapeRow(s, t, ramp);
   s.ramps.push(ramp);
   s.ramps.sort((a, b) => a.d - b.d);
   // An enemy rider gets room to brake as well: one just outside the clear stretch would creep into it.
-  const after = rampClearAfter(s, t);
-  const before = rampClearBefore(ramp, t);
-  s.obstacles = s.obstacles.filter((o) => {
-    // A big machine's whole length is kept out of the stretch.
-    const room = 2 + (o.kind === 'rider' ? 10 : isMachine(o.kind) ? reachOf(o.kind) : 0);
-    // A titan arch whose passage is the ramp's lane goes whole: no ramp, run-up or jumper under an arch.
-    const inLane = Math.abs(o.lane - lane) < 0.6 || (!!o.arch && !!o.trioLanes && Math.abs(o.trioLanes[1] - lane) < 0.6);
-    return !(inLane && o.d >= d - before - room && o.d <= d + after + room);
-  });
+  clearRampLanes(s, t, ramp);
   return ramp;
 }
 
@@ -2012,7 +2087,9 @@ function placeRamps(s: SimState, t: Tuning): void {
     }
     const lane = lo + Math.floor(rand(s.rampRng) * (hi - lo + 1));
     placeRamp(s, lane, s.nextRampD, t, runup);
-    s.nextRampD += range(s.rampRng, t.rampMinGap, t.rampMaxGap);
+    // (the puzzle field: ring rows more often in the strip, puzzleRampMinGap to puzzleRampMaxGap apart)
+    const puzzle = t.hyperspacePuzzle && t.hyperspace && inHyperspace(s, s.nextRampD);
+    s.nextRampD += range(s.rampRng, puzzle ? t.puzzleRampMinGap : t.rampMinGap, puzzle ? t.puzzleRampMaxGap : t.rampMaxGap);
   }
 }
 
@@ -2042,7 +2119,9 @@ function jumpRamps(s: SimState, t: Tuning, events: SimEvent[]): void {
     const jumped: { index: number; from: number; to: number; riders: number }[] = [];
     let pushed = false;
     s.factors.forEach((b, index) => {
-      if (Math.abs(lanes[index] - ramp.lane) >= 0.5 || b.air) return;
+      // (a shape row in the puzzle field: every bike in any of its lanes. The puzzle's scoring, the shapes taken in order
+      // circle to hexagon, will go here: for now each gets the +1 exactly as through a one-lane ring row.)
+      if (!inRampLanes(ramp, lanes[index], 0.5) || b.air) return;
       // At the ceiling: a bike whose +1 would take the score past MAX_SCORE rides over the ramp.
       if (formationScore(s.factors) / Math.pow(b.p, b.e) * Math.pow(b.p + 1, b.e) > MAX_SCORE) {
         pushed = true;
