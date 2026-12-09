@@ -25,7 +25,8 @@ import { rippleLead, RUNUP_RIPPLE_GAP } from './runupPattern';
 import { NO_REFLECT } from './world';
 
 /** metres between beads along a lane line (the critical line's were 1.5 m) */
-export const LANE_BEAD_GAP = 1.5;
+// (twice the critical line's 1.5 m: Ed, 2026-12-09, "lower dot density on lines")
+export const LANE_BEAD_GAP = 3;
 /** metres across each lane line's strip (room for a bead's glow) */
 const LINE_WIDTH = 0.7;
 /** a dot's radius, metres: a pinpoint, the bloom making its glow */
@@ -48,7 +49,8 @@ export const LINE_AFTER = 100;
 export const CHEVRON_ON = PUZZLE_BLUE;
 export const CHEVRON_OFF = PUZZLE_RED;
 /** metres from one chevron to the next along a lane */
-export const CHEVRON_GAP = 9;
+// (twice the first 9 m: Ed, 2026-12-09, "halve the frequency of chevrons")
+export const CHEVRON_GAP = 18;
 /** metres an arm sweeps back for each metre out from the chevron's point */
 const CHEVRON_SWEEP = 1.6;
 /** studs along each arm of a chevron (and one at its point) */
