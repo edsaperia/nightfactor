@@ -3021,7 +3021,7 @@ export class View {
     this.rings.update(
       state.ramps, dist, state.speed, dt, state.factors.map((_, i) => state.leadX + state.facing * i),
       (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)) / Math.max(1, this.renderer.domElement.height),
-      this.laneToX, this.lift,
+      this.laneToX, this.lift, (x, ahead) => this.hyperspace.skirtAt(x, ahead),
     );
     this.wrecks.update(dist, dt, this.bursts, !state.alive || this.wipeShot, this.lift);
     // Sparks, debris and flashes rest on the surface as drawn: the road's levels and ramps, a broken deck, the
