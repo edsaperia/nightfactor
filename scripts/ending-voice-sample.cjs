@@ -5,7 +5,8 @@
  * quiet before it and the beat after it, rendered offline in headless Chromium on the game's code (a Vite dev server),
  * through the game's master limiter, written as MP3. Also measures the voice against the music in the speech band (300 to 3,400 Hz).
  *
- *   node scripts/ending-voice-sample.cjs [--out DIR] [--file public/ending/voice.m4a ...more files to compare]
+ *   node scripts/ending-voice-sample.cjs [--out DIR] [--voice-wav] [--file public/ending/voice.m4a ...more files to compare]
+ *   (--voice-wav also writes the voice alone, as heard, as WAV, to measure it)
  */
 'use strict';
 const { chromium } = require('playwright');
@@ -95,12 +96,14 @@ function wav(samples, rate) {
         };
         let peak = 0; for (const s of mix) peak = Math.max(peak, Math.abs(s));
         const db = (x) => 20 * Math.log10(Math.max(1e-9, x));
-        return { samples: Array.from(mix), duration: buf.duration, voiceBand: db(await band(v)), musicBand: db(await band(m)), peak: db(peak) };
+        return { samples: Array.from(mix), voice: Array.from(v), duration: buf.duration, voiceBand: db(await band(v)), musicBand: db(await band(m)), peak: db(peak) };
       }, { bytes });
       const base = path.join(out, path.basename(file).replace(/\.\w+$/, '') + '-as-heard');
       fs.writeFileSync(`${base}.wav`, wav(r.samples, 44100));
       execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', `${base}.wav`, '-c:a', 'libmp3lame', '-b:a', '128k', `${base}.mp3`]);
       fs.unlinkSync(`${base}.wav`);
+      // the voice alone, as heard (for measuring it: --voice-wav)
+      if (process.argv.includes('--voice-wav')) fs.writeFileSync(`${base}-voice.wav`, wav(r.voice, 44100));
       console.log(`${base}.mp3  line ${r.duration.toFixed(2)} s; speech band: voice ${r.voiceBand.toFixed(1)} dB, music ${r.musicBand.toFixed(1)} dB (${(r.voiceBand - r.musicBand).toFixed(1)} dB apart); peak ${r.peak.toFixed(1)} dBFS`);
     }
   } finally {

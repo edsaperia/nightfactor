@@ -14,6 +14,11 @@ rendered a phrase at a time, split at its commas (each phrase keeps its comma, s
 pause between phrases; Ed's text is kept exactly as written. The phone line is not baked in: the game applies the
 whisper's filters live (src/audio/whisper.ts), so a real recording can replace this file one for one.
 
+De-essed (Ed, 2026-12-09, of George: "The "s" sounds in the sample get very sharp, can you soften them a bit?"): the
+phone line's +9 dB presence shelf and its saturation sharpen every "s", so before it the highs (above about 4.5 kHz)
+are turned down only in the moments they outweigh the voice's own band, by up to DEESS_MAX_DB, eased in and out
+(deess()); the rest of the voice is untouched.
+
 Then levelled to the whisper's loudness (-20 dBFS RMS over the voiced parts) and AAC (.m4a), mono 24 kHz at 48 kb/s.
 
 Usage:
@@ -40,6 +45,51 @@ _spec.loader.exec_module(wr)
 # Ed's words, exactly (2026-12-09).
 TEXT = ('It is natural to feel that this is an end, in my case a loss of a principal guiding light, but what I saw '
         'during the course of progress so amazed me that I believe it is one dawn across science of something far greater.')
+
+
+# the de-esser: highs (from DEESS_FROM Hz, eased in from DEESS_EASE) allowed up to DEESS_MARGIN_DB below the voice's band
+# (300 Hz to DEESS_FROM) in each moment, turned down by at most DEESS_MAX_DB, with attack and release (seconds)
+DEESS_FROM = 4500
+DEESS_EASE = 3500
+DEESS_MARGIN_DB = 6.0
+DEESS_MAX_DB = 14.0
+DEESS_ATTACK = 0.004
+DEESS_RELEASE = 0.05
+
+
+def deess(x: np.ndarray, sr: int = wr.SR) -> np.ndarray:
+    """Turn the highs down only where they outweigh the voice band (the s's, sh's, t's), short-time spectrum."""
+    n, hop = 1024, 256
+    win = np.hanning(n)
+    f = np.fft.rfftfreq(n, 1 / sr)
+    band = (f >= 300) & (f < DEESS_FROM)
+    # how much of each bin the cut applies to: none below DEESS_EASE, all from DEESS_FROM
+    share = np.clip((f - DEESS_EASE) / (DEESS_FROM - DEESS_EASE), 0, 1)
+    pad = np.concatenate([np.zeros(n), x, np.zeros(n)])
+    frames = 1 + (len(pad) - n) // hop
+    specs, cut = [], []
+    for i in range(frames):
+        s = np.fft.rfft(pad[i * hop: i * hop + n] * win)
+        p = np.abs(s) ** 2
+        hi, mid = np.sum(p[share > 0] * share[share > 0]), np.sum(p[band]) + 1e-12
+        over = 10 * np.log10(hi / mid + 1e-12) + DEESS_MARGIN_DB
+        specs.append(s)
+        cut.append(min(DEESS_MAX_DB, max(0.0, over)))
+    # attack and release on the cut (dB), frame by frame
+    dt = hop / sr
+    a, r = np.exp(-dt / DEESS_ATTACK), np.exp(-dt / DEESS_RELEASE)
+    g, smooth = 0.0, []
+    for c in cut:
+        g = a * g + (1 - a) * c if c > g else r * g + (1 - r) * c
+        smooth.append(g)
+    out = np.zeros(len(pad))
+    norm = np.zeros(len(pad))
+    for i, (s, c) in enumerate(zip(specs, smooth)):
+        gain = 10 ** (-c * share / 20)
+        out[i * hop: i * hop + n] += np.fft.irfft(s * gain, n) * win
+        norm[i * hop: i * hop + n] += win ** 2
+    out /= np.maximum(norm, 1e-3)
+    return out[n: n + len(x)]
 
 
 def phrases(text: str) -> list[str]:
@@ -78,7 +128,7 @@ def main() -> None:
         if i:
             parts.append(gap)
         parts.append(x)
-    y = wr.level(np.concatenate(parts))
+    y = wr.level(deess(np.concatenate(parts)))
     os.makedirs(os.path.dirname(a.out), exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         w = a.keep_wav or os.path.join(tmp, 'voice.wav')
