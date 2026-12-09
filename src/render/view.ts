@@ -623,9 +623,12 @@ const SPARK = new THREE.Color(2.2, 1.5, 0.6);
  * What a rider does next, and for how long (seconds). Nearly always a small
  * shift in the saddle; now and then something with more character.
  */
-function nextPose(): { pose: RiderPose; hold: number } {
+function nextPose(pipeAllowed = true): { pose: RiderPose; hold: number } {
   const r = () => Math.random() * 2 - 1;
-  const roll = look.forcePose === 'pipe' ? 0.99 : look.forcePose === 'fist' ? 0.97 : Math.random();
+  let roll = look.forcePose === 'pipe' ? 0.99 : look.forcePose === 'fist' ? 0.97 : Math.random();
+  // Only the back rider of a pack, and only one rider at a time, trails the pipe (Ed, 2026-12-09): anyone else
+  // who would have taken it shifts in the saddle instead.
+  if (roll >= 0.98 && !pipeAllowed) roll = Math.random() * 0.8;
   const small: RiderPose = {
     lean: r() * 0.06, sway: r() * 0.05, twist: r() * 0.07, head: r() * 0.22, tilt: r() * 0.06, nod: r() * 0.08, fist: 0, pipe: 0,
   };
@@ -1845,6 +1848,12 @@ export class View {
     return { forkD, plan: p, left, right, x, y: deck - this.elevation, z: -(p.edge - dist), far };
   }
 
+  /** Whether any rider but `me` is trailing the pipe, or about to (only one at a time: Ed, 2026-12-09). */
+  private pipeInUse(me: unknown): boolean {
+    for (const slot of this.slots) for (const r of slot.pack) if (r !== me && (r.want.pipe > 0 || r.pose.pipe > 0.05)) return true;
+    return false;
+  }
+
   /**
    * Where an obstacle is drawn: across the road, and up in the air if it is on a side road climbing away.
    * On the branch you did not take it goes where that branch bends away, and out of sight with it.
@@ -2507,6 +2516,9 @@ export class View {
       keepApart(this.liveX, this.liveZ, live, slot.bike.spec.scale, lv);
       for (let i = 0, j = 0; i < m; i++) if (slot.pack[i].leave < 0) this.packZ[i] = this.liveZ[j++];
     }
+    // The back rider of the pack: the one riding furthest back (the only one who may trail the pipe).
+    let backI = -1;
+    for (let i = 0; i < m; i++) if (slot.pack[i].leave < 0 && (backI < 0 || this.packZ[i] > this.packZ[backI])) backI = i;
     for (let i = 0; i < m; i++) {
       const r = slot.pack[i];
       const loose = n > 1 || r.leave >= 0 ? 1 : 0;
@@ -2584,8 +2596,12 @@ export class View {
       r.bike.group.scale.y *= hopSquash;
       // The rider shifts about, easing from one way of sitting to the next.
       r.shiftIn -= dt;
+      if (r.want.pipe > 0 && i !== backI) {
+        // No longer at the back (the pack re-formed): put the pipe away.
+        r.want = { ...r.want, pipe: 0 };
+      }
       if (r.shiftIn <= 0) {
-        const next = nextPose();
+        const next = nextPose(i === backI && !this.pipeInUse(r));
         r.want = next.pose;
         r.shiftIn = next.hold;
       }
