@@ -105,6 +105,7 @@ Ed's name for it (Ed, 2026-12-07, questions 449 to 456; mock-ups in draft PR #11
 
 ## HUD, dial and tutorial
 
+- **Tutorial: lanes first, then faster and slower** (Ed, 2026-12-09: "2 should be first. Second should be: Swipe up to go faster/Swipe down to go slower. Task done when they go faster and slower."): the lane-change card opens the tutorial; the second card asks for both, and ticks once the number has gone up and down.
 - **The burning high score is brighter, with a slight bloom** (Ed, 2026-12-09), in the city and in hyperspace; in play only, not on the pause screen.
 - **Numbers and HUD are in Zen Dots** (#8); bespoke numerals were explored and not pursued (#9 closed, branch kept).
 - **HUD layout** (Ed, 2026-12-06, replacing the equation HUD's corners of PR #45):
