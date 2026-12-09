@@ -34,8 +34,11 @@
  */
 export const MASS_LANE = 2.4;
 
-/** The most a bike leans in a lane change, radians: 20° (Ed, 2026-12-08, question 530; it was 0.6, about 34°). */
-export const LEAN_CAP = (20 * Math.PI) / 180;
+/**
+ * The most a bike leans in a lane change, radians: 16° (Ed, 2026-12-09: "The bike lean can be dampened a bit"; it was
+ * 20° from question 530, 2026-12-08, and 0.6, about 34°, before that).
+ */
+export const LEAN_CAP = (16 * Math.PI) / 180;
 
 export const MASS = {
   /** the overshoot: how stiff the spring a bike hangs from (rad/s), its damping, how strongly it swings, and its limit in lanes */
@@ -84,7 +87,7 @@ export const MASS = {
    * is real, the magnitudes capped. A calm change (src/render/calmLane.ts) is gentle enough to lean
    * nearer the real amount for its acceleration (`calmPerAccel`, about 0.8/g), on a softer spring.
    */
-  real: { rate: 45, perAccel: 0.008, max: LEAN_CAP, omega: 32, zeta: 0.55, flick: 6, calmPerAccel: 0.08, calmOmega: 22, calmZeta: 0.9, yawMax: 0.24, yawRate: 18 },
+  real: { rate: 45, perAccel: 0.0065, max: LEAN_CAP, omega: 24, zeta: 0.75, flick: 6, calmPerAccel: 0.08, calmOmega: 22, calmZeta: 0.9, yawMax: 0.24, yawRate: 18 },
   /**
    * The drop back (Ed, 2026-12-08: "If really fast change a bike could fall backwards and catch up"): a
    * bike moving across at v m/s while riding on at f m/s spends its speed along a longer, angled path,

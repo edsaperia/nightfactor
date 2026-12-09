@@ -544,7 +544,8 @@
         // in, {size}, {ready, quick}, {city} (the game is drawing smoothly behind: hand over), {stop};
         // out, {zero} as the head passes through the origin, {city} as the city starts to show, {title} when the curve is nearly gone, {end}.
         // opts (the ending, src/ending.ts): intro, seconds over which the screen starts fully white and the white shrinks
-        // to the dot the curve starts from; minShow, the least the curve draws (after the intro) before the city fades in.
+        // to the dot the curve starts from; minShow, the least the curve draws (after the intro) before the city fades in;
+        // hold, true to keep the city out until {hold: false} comes (the ending's voice, until its last word).
         function core(cv, send, opts) {
           opts = opts || {};
           var g = cv.getContext('2d');
@@ -584,7 +585,7 @@
           // Ink and vermilion, the first game's palette: its prime scale, cool to warm, from the oldest
           // stretch of the curve to its head.
           var INK = ['#2c3aa8', '#6640b3', '#9345b6', '#b0439d', '#c94285', '#dd426d', '#e4555d', '#ea654d', '#f07537', '#f6923d', '#f7b358', '#f6d474'];
-          var t0 = performance.now() + INTRO * 1000, last = t0, s = 0, hi = 0, lo = 0, zi = 0, quick = false, cityAsked = 0, cityAt = 0, said = {}, stopped = false;
+          var t0 = performance.now() + INTRO * 1000, last = t0, s = 0, hi = 0, lo = 0, zi = 0, quick = false, cityAsked = 0, cityAt = 0, said = {}, stopped = false, held = !!opts.hold;
           var W = 1, H = 1, dpr = 1, sc = 1, ox = 0, oy = 0;
           // The part of the plane in view: at least this, widened (or narrowed) smoothly to take in the visible
           // tail and the next three seconds of curve, always centred across the screen on the origin.
@@ -674,8 +675,8 @@
               box[q] += boxV[q] * dt;
             }
             fit();
-            // The hand-over: once asked (and not before MIN_SHOW), the city fades in, then the curve fades away.
-            if (cityAsked && !cityAt) cityAt = quick ? now : Math.max(now, t0 + MIN_SHOW * 1000);
+            // The hand-over: once asked (and not before MIN_SHOW, nor while held), the city fades in, then the curve fades away.
+            if (cityAsked && !cityAt && !held) cityAt = quick ? now : Math.max(now, t0 + MIN_SHOW * 1000);
             var since = cityAt ? (now - cityAt) / 1000 : -1, o = since >= 0 ? handoverAt(since, quick) : { bg: 1, curve: 1 };
             if (since >= 0) say('city');
             g.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -703,7 +704,8 @@
             if (m.ready) quick = m.quick;
             if (m.city) cityAsked = performance.now();
             if (m.stop) stopped = true;
-            if (m.probe) send({ probe: { t: ts[hi], tailFrom: ts[lo], zeros: zeros.map(function (i) { return ts[i]; }), box: box, head: [xs[hi], ys[hi]], cityAt: cityAt ? (cityAt - t0) / 1000 : null } });
+            if (m.hold !== undefined) held = !!m.hold;
+            if (m.probe) send({ probe: { held: held, t: ts[hi], tailFrom: ts[lo], zeros: zeros.map(function (i) { return ts[i]; }), box: box, head: [xs[hi], ys[hi]], cityAt: cityAt ? (cityAt - t0) / 1000 : null } });
           };
         }
 
@@ -791,6 +793,8 @@
             else post({ again: opts, size: size });
             layout();
           },
+          /** The ending's voice: hold the city out (true) until its last word, then let it in (false). */
+          hold: function (on) { post({ hold: !!on }); },
           probe: function () { post({ probe: true }); },
         };
         // If the game fails to start, step aside so its problem report can be read.

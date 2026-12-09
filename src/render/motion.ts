@@ -93,30 +93,36 @@ export function unpackB(w: number): { code: number; heading: number; phase: numb
 
 /**
  * The angle of a motion at a time (radians), as the shader has it: for the tests, and for anyone tuning. `d` is a
- * vertex's distance from the pivot (only the flutter uses it).
+ * vertex's distance from the pivot (only the flutter uses it). `t` is the idle clock (`uIdleTime`), which runs at
+ * `look.obstacleMotion` times real time (1 by default, 0 still), so the rate can be tuned without a jump.
+ *
+ * Faster and a little larger since Ed, 2026-12-09 ("Moving obstacles are imperceptible; please make the movement
+ * faster"): at play speed an obstacle is in view for a few seconds, so each motion now changes visibly within about
+ * half a second (the slow ones two to four times the old rates, the quick ones a little faster; the small swings of
+ * guns, legs, torsos and booms about 1.5 times as large).
  */
 export function motionAngle(slot: 'A' | 'B', code: number, phase: number, t: number, d = 0): number {
   const P = phase * Math.PI * 2;
   if (slot === 'A') {
-    if (code === 1) return 0.45 * Math.sin(t * 0.31 + P) + 0.18 * Math.sin(t * 0.83 + 2 * P);
-    if (code === 2) return t * 0.9 + P;
-    if (code === 3) return 0.22 * Math.sin(t * 0.55 + P);
-    if (code === 4) return 0.3 * Math.sin(t * 0.2 + P);
-    if (code === 5) return t * 6 + P;
+    if (code === 1) return 0.5 * Math.sin(t * 1.2 + P) + 0.15 * Math.sin(t * 0.5 + 2 * P);
+    if (code === 2) return t * 2.2 + P;
+    if (code === 3) return 0.3 * Math.sin(t * 1.6 + P);
+    if (code === 4) return 0.35 * Math.sin(t * 1.2 + P);
+    if (code === 5) return t * 9 + P;
     return 0;
   }
-  if (code === 1) return 0.08 * Math.sin(t * 0.43 + P * 1.7);
-  if (code === 2) return t * 1.2 + P;
-  if (code === 3) return 0.07 * Math.sin(t * 0.9 + P);
-  if (code === 4) return 0.55 * Math.sin(t * 2.6 + P);
-  if (code === 5) return t * 8 + P;
-  if (code === 6) return 0.06 * Math.sin(t * 0.35 + P);
-  if (code === 7) return t * 0.5 + P;
-  if (code === 8) return 0.22 * Math.sin(t * 2.0 + P) + 0.08 * Math.sin(t * 5.3 + 2 * P);
-  if (code === 11) return 0.3 * Math.sin(t * 4.5 - d * 3 + P) * Math.min(1, d);
-  if (code === 12) return t * 1.1 + P;
-  if (code === 13) return t * 5 + P;
-  if (code === 14) return 0.6 * Math.sin(t * 0.4 + P);
+  if (code === 1) return 0.12 * Math.sin(t * 1.3 + P * 1.7);
+  if (code === 2) return t * 3 + P;
+  if (code === 3) return 0.1 * Math.sin(t * 2.2 + P);
+  if (code === 4) return 0.55 * Math.sin(t * 3.2 + P);
+  if (code === 5) return t * 10 + P;
+  if (code === 6) return 0.1 * Math.sin(t * 1.1 + P);
+  if (code === 7) return t * 1.2 + P;
+  if (code === 8) return 0.3 * Math.sin(t * 2.6 + P) + 0.1 * Math.sin(t * 6.1 + 2 * P);
+  if (code === 11) return 0.35 * Math.sin(t * 6 - d * 3 + P) * Math.min(1, d);
+  if (code === 12) return t * 2.4 + P;
+  if (code === 13) return t * 6 + P;
+  if (code === 14) return 0.7 * Math.sin(t * 1.3 + P);
   return 0;
 }
 
@@ -272,6 +278,7 @@ const GLSL = `
 attribute vec4 aMoveA;
 attribute vec4 aMoveB;
 uniform float uMoveTime;
+uniform float uIdleTime;
 mat3 nfRA = mat3(1.0);
 mat3 nfRB = mat3(1.0);
 mat3 nfRot(vec3 ax, float a) {
@@ -282,25 +289,25 @@ mat3 nfRot(vec3 ax, float a) {
     ax.x * ax.z * k + ax.y * s, ax.y * ax.z * k - ax.x * s, c + ax.z * ax.z * k);
 }
 float nfAngleA(float code, float P, float t) {
-  if (code < 1.5) return 0.45 * sin(t * 0.31 + P) + 0.18 * sin(t * 0.83 + 2.0 * P);
-  if (code < 2.5) return t * 0.9 + P;
-  if (code < 3.5) return 0.22 * sin(t * 0.55 + P);
-  if (code < 4.5) return 0.3 * sin(t * 0.2 + P);
-  return t * 6.0 + P;
+  if (code < 1.5) return 0.5 * sin(t * 1.2 + P) + 0.15 * sin(t * 0.5 + 2.0 * P);
+  if (code < 2.5) return t * 2.2 + P;
+  if (code < 3.5) return 0.3 * sin(t * 1.6 + P);
+  if (code < 4.5) return 0.35 * sin(t * 1.2 + P);
+  return t * 9.0 + P;
 }
 float nfAngleB(float code, float P, float t, float d) {
-  if (code < 1.5) return 0.08 * sin(t * 0.43 + P * 1.7);
-  if (code < 2.5) return t * 1.2 + P;
-  if (code < 3.5) return 0.07 * sin(t * 0.9 + P);
-  if (code < 4.5) return 0.55 * sin(t * 2.6 + P);
-  if (code < 5.5) return t * 8.0 + P;
-  if (code < 6.5) return 0.06 * sin(t * 0.35 + P);
-  if (code < 7.5) return t * 0.5 + P;
-  if (code < 8.5) return 0.22 * sin(t * 2.0 + P) + 0.08 * sin(t * 5.3 + 2.0 * P);
-  if (code < 11.5) return 0.3 * sin(t * 4.5 - d * 3.0 + P) * min(1.0, d);
-  if (code < 12.5) return t * 1.1 + P;
-  if (code < 13.5) return t * 5.0 + P;
-  return 0.6 * sin(t * 0.4 + P);
+  if (code < 1.5) return 0.12 * sin(t * 1.3 + P * 1.7);
+  if (code < 2.5) return t * 3.0 + P;
+  if (code < 3.5) return 0.1 * sin(t * 2.2 + P);
+  if (code < 4.5) return 0.55 * sin(t * 3.2 + P);
+  if (code < 5.5) return t * 10.0 + P;
+  if (code < 6.5) return 0.1 * sin(t * 1.1 + P);
+  if (code < 7.5) return t * 1.2 + P;
+  if (code < 8.5) return 0.3 * sin(t * 2.6 + P) + 0.1 * sin(t * 6.1 + 2.0 * P);
+  if (code < 11.5) return 0.35 * sin(t * 6.0 - d * 3.0 + P) * min(1.0, d);
+  if (code < 12.5) return t * 2.4 + P;
+  if (code < 13.5) return t * 6.0 + P;
+  return 0.7 * sin(t * 1.3 + P);
 }
 
 uniform float uMechMotion;
@@ -392,9 +399,9 @@ void nfMotion(vec3 p) {
     float P = phaseA + mod(f, 16.0) / 16.0 * 6.2831853;
     vec3 ax = (codeB > ${UPRIGHT_B.toFixed(1)} && codeB < 20.0) ? vec3(0.0, 1.0, 0.0) : vec3(cos(h), 0.0, sin(h));
     float d = length((p - aMoveB.xyz).xz);
-    nfRB = nfRot(ax, nfAngleB(codeB, P, uMoveTime, d));
+    nfRB = nfRot(ax, nfAngleB(codeB, P, uIdleTime, d));
   }
-  if (codeA > 0.5) nfRA = nfRot(vec3(0.0, 1.0, 0.0), nfAngleA(codeA, phaseA, uMoveTime));
+  if (codeA > 0.5) nfRA = nfRot(vec3(0.0, 1.0, 0.0), nfAngleA(codeA, phaseA, uIdleTime));
 }
 vec3 nfMoveP(vec3 p) {
   vec3 q = p;
@@ -408,8 +415,9 @@ vec3 nfMoveP(vec3 p) {
  * Add the motion to a material's vertex shader (call from its onBeforeCompile, before the bend). The turns are worked
  * out once per vertex, at the top of main, and applied to its normal and its place.
  */
-export function addMotion(shader: { uniforms: Record<string, unknown>; vertexShader: string }, time: { value: number }, mech: { value: number } = { value: 1 }): void {
+export function addMotion(shader: { uniforms: Record<string, unknown>; vertexShader: string }, time: { value: number }, mech: { value: number } = { value: 1 }, idle: { value: number } = time): void {
   shader.uniforms.uMoveTime = time;
+  shader.uniforms.uIdleTime = idle;
   shader.uniforms.uMechMotion = mech;
   let v = shader.vertexShader.replace('#include <common>', `#include <common>\n${GLSL}`);
   v = v.replace('void main() {', 'void main() {\n  nfMotion(position);');

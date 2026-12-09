@@ -694,8 +694,9 @@ export class PauseScene {
       if (p.entry.stats?.energy) energy = true;
     }
     // Bikes of light glow more on this screen: their struts of light bloom (Ed, 2026-12-09, a pause-screen photo of light
-    // bikes whose purple struts did not glow; it was 0.45 with a threshold of 0.8, under which they never bloomed).
-    this.bloomBoost = energy ? 0.65 : 0;
+    // bikes whose purple struts did not glow; it was 0.45 with a threshold of 0.8, under which they never bloomed; Ed chose
+    // this, the strongest of the glows shown to him: "I like this one").
+    this.bloomBoost = energy ? 0.85 : 0;
     this.paint();
     this.layoutKey = '';
     this.compiling = true;
@@ -867,7 +868,7 @@ export class PauseScene {
     if (this.bloom) {
       // Bikes of light: their lines of light bloom (a lower threshold, a little more strength).
       this.bloom.strength = 0.2 + this.bloomBoost;
-      this.bloom.threshold = this.bloomBoost > 0 ? 0.64 : 1.25;
+      this.bloom.threshold = this.bloomBoost > 0 ? 0.6 : 1.25;
       this.bloom.radius = this.bloomBoost > 0 ? 0.6 : 0.35;
     }
     this.govern(dt);
