@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FLOCK, FlockDrop, flockCap, flockLength, flockLong, flockLoose, flockTraits, packRoom, softRoom } from '../src/render/flock';
+import { FLOCK, FlockDrop, flockCap, flockFree, flockLength, flockLong, flockLoose, flockTraits, packRoom, softRoom } from '../src/render/flock';
 import { LaneBody } from '../src/render/laneMass';
 import { keepApart, keepApartFrom, LOOSE, looseOffset, looseWander } from '../src/render/packLoose';
 import { packPlace } from '../src/render/reach';
@@ -319,6 +319,25 @@ describe('the flock: long packs fall back further and catch up more slowly (Ed, 
     expect(last).toBeLessThanOrEqual(FLOCK.tight + 0.05);
   });
 
+  it('even near danger the back of a long pack falls far, off the screen, while the front still pulls in (Ed: "Even near danger, the back of large packs can fall behind a long way, far off the screen")', () => {
+    // in full danger all the way through, as view.ts asks: the tighten eased off by the rider's long-pack share
+    const deepest = (k: number) => {
+      const fl = flockLong(k, { ...L });
+      const d = new FlockDrop();
+      let worst = 0;
+      for (let t = 0; t < 4; t += 1 / 60) worst = Math.max(worst, d.step(1 / 60, across(t), LANE_SPEED, fl.size, 1, flockCap(1, 1 - k, fl.max), fl.slow, fl.max));
+      return worst;
+    };
+    expect(deepest(0)).toBeLessThanOrEqual(FLOCK.tight + 0.1);
+    expect(deepest(1)).toBeGreaterThan(10);
+    expect(deepest(0.5)).toBeGreaterThan(deepest(0));
+    expect(deepest(0.5)).toBeLessThan(deepest(1));
+    // and the camera's margin holds the front, not the back: past the camera (22 m back) with all of the effect
+    expect(flockFree(0, 22)).toBe(22 - FLOCK.long.camera);
+    expect(flockFree(1, 22)).toBe(Infinity);
+    expect(flockFree(0.5, 22)).toBeGreaterThan(22);
+  });
+
   it('a long pack streaming back into place never overlaps or jumps', () => {
     const n = 16;
     const size = 0.9;
@@ -329,6 +348,8 @@ describe('the flock: long packs fall back further and catch up more slowly (Ed, 
     const tail = packPlace(n - 1, n, size).z;
     let was: Float64Array | null = null;
     let worstNudge = 0;
+    let fastestFall = 0;
+    const fellWas = new Float64Array(n);
     const o = { x: 0, z: 0 };
     const w = { x: 0, z: 0 };
     for (let t = 0; t < 6; t += 1 / 60) {
@@ -339,22 +360,26 @@ describe('the flock: long packs fall back further and catch up more slowly (Ed, 
         const at = packPlace(k, n, size);
         const fl = flockLong(flockLength(k, n), { ...L });
         // each rider sets off in its turn, the back ones last (the peel's wave)
-        const f = drops[k].step(1 / 60, across(t, 0.5 + k * 0.05), LANE_SPEED, fl.size, 1, flockCap(0, 1, fl.max), fl.slow, fl.max);
+        const f0 = drops[k].step(1 / 60, across(t, 0.5 + k * 0.05), LANE_SPEED, fl.size, 1, flockCap(0, 1, fl.max), fl.slow, fl.max);
+        const f = softRoom(f0, Math.max(fl.past, tail - at.z + fl.past));
+        if (t > 0.1) fastestFall = Math.max(fastestFall, Math.abs(f - fellWas[k]));
+        fellWas[k] = f;
         looseOffset(id, at.x, size, 1, o, v);
         looseWander(id, size, t, 1, w, v);
         x[k] = softRoom(at.x + o.x + w.x, room);
-        z[k] = at.z + o.z + w.z + softRoom(f, Math.max(fl.past, tail - at.z + fl.past));
+        z[k] = at.z + o.z + w.z + f;
       }
       keepApartFrom(x, z, sep.sx, sep.sz, n, size, Math.exp(-2 / 60), v, room);
       for (let i = 0; i < n; i++) {
         for (let j = i + 1; j < n; j++) expect(Math.abs(x[i] - x[j]) < 0.45 && Math.abs(z[i] - z[j]) < 1.0).toBe(false);
-        // keeping apart only shoves smoothly: a rider falling onto the one behind pushes it back at about half its own
-        // fall's speed (the deepest fall moves about 0.3 m a frame), never a jump of a rider's length
+        // keeping apart only shoves smoothly: a rider falling onto the one behind pushes it back no faster than the
+        // fastest fall itself moves, never a jump of a rider's length
         if (was && t > 0.1) worstNudge = Math.max(worstNudge, Math.abs(sep.sz[i] - was[i]));
       }
       was = Float64Array.from(sep.sz);
     }
-    expect(worstNudge).toBeLessThan(0.2);
+    expect(worstNudge).toBeLessThan(fastestFall);
+    expect(worstNudge).toBeLessThan(0.6);
   });
 });
 

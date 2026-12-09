@@ -177,7 +177,10 @@ export class RingRows {
     this.bursts.push({ x, at: this.time });
   }
 
-  constructor(private laneWidth: number) {
+  /** metres a lane is drawn: the tuning's, widened in hyperspace (ribbonWidth.ts; view.ts sets it every frame) */
+  laneWidth: number;
+  constructor(laneWidth: number) {
+    this.laneWidth = laneWidth;
     const geo = quietly(() => new THREE.PlaneGeometry(1, 1, 4, 4));
     this.info = new THREE.InstancedBufferAttribute(new Float32Array(MAX_RINGS * 4), 4);
     geo.setAttribute('aRing', this.info);
