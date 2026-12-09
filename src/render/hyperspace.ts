@@ -164,7 +164,10 @@ export const GATE_OVER = 2.5;
  * run together into a line. Below each edge hangs a curtain of light (CURTAIN_VERT): EDGE_CURTAIN_DEPTH metres down the
  * surface's normal (so on a U it hangs outside the walls, on a ^ below the falling edges, and upside down it rises),
  * flaring out EDGE_CURTAIN_FLARE metres a metre, brightest at the edge and fading to nothing at its foot, with streaks
- * of light falling down it.
+ * of light falling down it. Both are drawn in the critical line's pixel style (Ed, 2026-12-09: "and in a style to match
+ * the centre line"; question 547, glitch.ts): crisp blocks of whole screen cells split red and cyan, a stud now and then
+ * stepping a cell aside, the curtain's streaks blocks falling a cell at a time, and the datamosh burst running through
+ * both as each zero passes, in step with the line's.
  */
 export const EDGE_STUD_SPACING = 6;
 export const EDGE_STUD_LEN = 0.6;
@@ -703,24 +706,55 @@ void main() {
   float railL = exp(-dm * dm * 18.0) * 1.8;
   float railR = exp(-dr * dr * 18.0) * 1.8;
   if (uEdgeK > 0.0) {
-    // metres from the nearest stud's middle, along the road, and how many metres a pixel spans there
+    // In the critical line's pixel style (Ed, 2026-12-09: "and in a style to match the centre line"; question 547's pixel
+    // trace, glitch.ts): each stud a crisp block of whole screen cells (glPixQ), split red and cyan a cell to either side,
+    // now and then one stepping a cell aside, and breaking into the datamosh burst as each zero passes.
+    float cell = uCell;
     float sAl = vAhead + uEdgeAlong;
     float fa = max(fwidth(sAl), 1e-4);
-    float ph = (fract(sAl / ${EDGE_STUD_SPACING.toFixed(1)}) - 0.5) * ${EDGE_STUD_SPACING.toFixed(1)};
-    float hl = uStudLen * 0.5;
-    // (the stud box-filtered over the pixel, so it never flickers on and off; then faded out as studs near a pixel apart)
-    float along = clamp((min(ph + fa * 0.5, hl) - max(ph - fa * 0.5, -hl)) / fa, 0.0, 1.0);
+    // (faded out as the studs near a few cells apart far off, so they never shimmer or run into a line)
     float seen = 1.0 - smoothstep(${(EDGE_STUD_FADE[0] * EDGE_STUD_SPACING).toFixed(2)}, ${(EDGE_STUD_FADE[1] * EDGE_STUD_SPACING).toFixed(2)}, fa);
-    float fx = max(fwidth(dm), 1e-4);
-    float hw = ${(EDGE_STUD_W / 2).toFixed(3)};
-    float aL = clamp((hw - abs(dm - ${EDGE_STUD_IN.toFixed(2)})) / fx + 0.5, 0.0, 1.0) * min(1.0, ${EDGE_STUD_W.toFixed(2)} / fx);
-    float aR = clamp((hw - abs(dr - ${EDGE_STUD_IN.toFixed(2)})) / fx + 0.5, 0.0, 1.0) * min(1.0, ${EDGE_STUD_W.toFixed(2)} / fx);
-    // a soft halo round each stud
-    float hph = ph * ph / (hl * hl + 0.3);
-    float hL = exp(-hph - sq(dm - ${EDGE_STUD_IN.toFixed(2)}) * 6.0) * 0.7;
-    float hR = exp(-hph - sq(dr - ${EDGE_STUD_IN.toFixed(2)}) * 6.0) * 0.7;
-    float studL = (along * aL * 2.6 + hL) * seen;
-    float studR = (along * aR * 2.6 + hR) * seen;
+    float sQ = glPixQ(sAl, cell);
+    float dmQ = glPixQ(dm, cell);
+    float drQ = W - dmQ;
+    float cellA = cell * max(length(vec2(dFdx(dm), dFdy(dm))), 1e-5);
+    float cellL = cell * max(length(vec2(dFdx(sAl), dFdy(sAl))), 1e-5);
+    float hl = max(uStudLen * 0.5, 0.55 * cellL);
+    float hw = max(${(EDGE_STUD_W / 2).toFixed(3)}, 0.55 * cellA);
+    float idx = floor(sQ / ${EDGE_STUD_SPACING.toFixed(1)});
+    float ph = sQ - (idx + 0.5) * ${EDGE_STUD_SPACING.toFixed(1)};
+    float stL = glStep(idx, 1.0, 5.0, uTime, 0.18) * cellA;
+    float stR = glStep(idx + 517.0, 1.0, 5.0, uTime, 0.18) * cellA;
+    float sx = dFdx(dm) * cell;
+    float sxa = dFdx(sAl) * cell;
+    float xL = dmQ - ${EDGE_STUD_IN.toFixed(2)} - stL;
+    float xR = drQ - ${EDGE_STUD_IN.toFixed(2)} - stR;
+    float coreL = glBand(xL, hw) * glBand(ph, hl);
+    float coreR = glBand(xR, hw) * glBand(ph, hl);
+    vec3 splitL = vec3(glBand(xL + sx, hw) * glBand(ph + sxa, hl), vec2(glBand(xL - sx, hw) * glBand(ph - sxa, hl)));
+    vec3 splitR = vec3(glBand(xR - sx, hw) * glBand(ph + sxa, hl), vec2(glBand(xR + sx, hw) * glBand(ph - sxa, hl)));
+    // a blocky glow a cell round each
+    float ringL = glBand(xL, hw + cellA) * glBand(ph, hl + cellL);
+    float ringR = glBand(xR, hw + cellA) * glBand(ph, hl + cellL);
+    float studL = (coreL * 2.4 + ringL * 0.35) * seen;
+    float studR = (coreR * 2.4 + ringR * 0.35) * seen;
+    col += (splitL * (1.0 - coreL) + splitR * (1.0 - coreR)) * 0.7 * seen * uEdgeK * farK;
+    // the burst as each zero passes, in step with the critical line's (the nearest zero, metres past it)
+    float aC = glPixQ(vAhead, cell);
+    float zs = 1e4;
+    for (int i = 0; i < ${MAX_MARKS}; i++) {
+      if (i >= uZeroN) break;
+      float dz = aC - uZeros[i];
+      if (abs(dz) < abs(zs)) zs = dz;
+    }
+    float bz = glBurst(zs, 22.0, 12.0);
+    if (bz > 0.01) {
+      vec3 mo = glMosh(cell, bz, uTime);
+      float hwB = mix(hw, 0.35 + 0.9 * mo.z, bz);
+      float jit = (mo.z - 0.5) * 0.6 * bz;
+      vec3 bc = mix(cyc(mo.x + idx * 0.01), vec3(1.0), step(0.9, mo.x));
+      col += bc * (glBand(xL + jit, hwB) + glBand(xR - jit, hwB)) * mo.y * bz * 0.9 * uEdgeK * farK;
+    }
     railL = mix(railL, studL, uEdgeK);
     railR = mix(railR, studR, uEdgeK);
   }
@@ -1109,44 +1143,71 @@ void main() {
  */
 const CURTAIN_FRAG = /* glsl */ `
 uniform vec3 uRailL, uRailR;
-uniform float uEdgeK, uEdgeAlong, uTime, uStudLen;
+uniform float uEdgeK, uEdgeAlong, uTime, uStudLen, uCell;
+uniform float uZeros[${MAX_MARKS}];
+uniform int uZeroN;
 varying float vAhead;
 varying float vAlpha;
 varying float vSide;
 varying float vDown;
+${GLITCH_GLSL}
 float hash1(float n) { return fract(sin(n * 12.9898 + 4.1414) * 43758.5453); }
 void main() {
   if (vAlpha <= 0.001) discard;
+  // In the critical line's pixel style (glitch.ts): everything worked out at the middle of its screen cell, so the
+  // curtain comes out in blocks, its streaks falling blocks of light a cell at a time.
+  float cell = uCell;
   float v = clamp(vDown, 0.0, 1.0);
-  float m = v * ${EDGE_CURTAIN_DEPTH.toFixed(1)}; // metres below the edge
+  float mQ = clamp(glPixQ(v, cell), 0.0, 1.0) * ${EDGE_CURTAIN_DEPTH.toFixed(1)}; // metres below the edge
   float sAl = vAhead + uEdgeAlong;
-  float colN = floor(sAl / ${CURTAIN_COL.toFixed(2)});
+  float sQ = glPixQ(sAl, cell);
+  float fa = max(fwidth(sAl), 1e-4);
+  float sxa = dFdx(sAl) * cell;
+  float colN = floor(sQ / ${CURTAIN_COL.toFixed(2)});
   float h = hash1(mod(colN, ${(EDGE_WRAP / CURTAIN_COL).toFixed(1)}) + vSide * 97.0);
-  // (paces of 0.5, 1 or 1.5 falls a second, so the clock can wrap every 20 s without a jump)
+  // (paces of 0.5, 1 or 1.5 falls a second, so the clock can wrap every 20 s without a jump; the strip's own clock, so
+  // the bursts keep in step with the studs' and the critical line's)
   float pace = 0.5 * (1.0 + floor(h * 3.0));
-  float fall = fract(v * 0.9 - uTime * pace + h * 7.0);
-  float streak = smoothstep(0.0, 0.08, fall) * (1.0 - smoothstep(0.08, 0.55, fall));
-  float across = 1.0 - abs(fract(sAl / ${CURTAIN_COL.toFixed(2)}) - 0.5) * 2.0;
-  float fa = fwidth(sAl);
+  float fall = fract(mQ / ${EDGE_CURTAIN_DEPTH.toFixed(1)} * 0.9 - mod(uTime, 20.0) * pace + h * 7.0);
+  // a block falling down each column: a bright head and a dimmer block of trail, a gap between columns
+  float blk = glBand(fall - 0.06, 0.06) + glBand(fall - 0.24, 0.12) * 0.4;
+  float cx = fract(sQ / ${CURTAIN_COL.toFixed(2)}) - 0.5;
+  float inCol = glBand(cx, 0.3);
+  // split red and cyan a cell to either side on screen
+  vec3 split = vec3(glBand(fract((sQ + sxa) / ${CURTAIN_COL.toFixed(2)}) - 0.5, 0.3), vec2(glBand(fract((sQ - sxa) / ${CURTAIN_COL.toFixed(2)}) - 0.5, 0.3)));
   float sharp = 1.0 - smoothstep(${(CURTAIN_COL * 0.25).toFixed(2)}, ${(CURTAIN_COL * 0.8).toFixed(2)}, fa);
-  streak = mix(0.35, streak * smoothstep(0.1, 0.7, across) * (0.4 + 0.6 * h), sharp);
+  float streak = mix(0.3, blk * inCol * (0.4 + 0.6 * h), sharp);
   // The veil pours from the studs (so the edge stays a row of lights, never a line): under each stud a bright lip and a
   // fan of light spreading as it falls, merging lower down into an even veil fading to nothing at the foot; where the
   // studs are faded out (far off) only the even veil is left.
-  float ph = (fract(sAl / ${EDGE_STUD_SPACING.toFixed(1)}) - 0.5) * ${EDGE_STUD_SPACING.toFixed(1)};
-  float spread = uStudLen * 0.5 + m * 0.7;
+  float ph = (fract(sQ / ${EDGE_STUD_SPACING.toFixed(1)}) - 0.5) * ${EDGE_STUD_SPACING.toFixed(1)};
+  float spread = uStudLen * 0.5 + mQ * 0.7;
   float fan = exp(-ph * ph / (spread * spread)) * ${(EDGE_STUD_LEN * 0.8).toFixed(2)} / spread;
   float seen = 1.0 - smoothstep(${(EDGE_STUD_FADE[0] * EDGE_STUD_SPACING).toFixed(2)}, ${(EDGE_STUD_FADE[1] * EDGE_STUD_SPACING).toFixed(2)}, fa);
   float pour = mix(0.3, fan, seen);
-  float veil = exp(-m * 0.55) * (1.0 - smoothstep(0.55, 1.0, v));
-  float lip = exp(-m * m * 6.0);
+  float veil = exp(-mQ * 0.55) * (1.0 - smoothstep(0.55, 1.0, mQ / ${EDGE_CURTAIN_DEPTH.toFixed(1)}));
+  float lip = exp(-mQ * mQ * 6.0);
   float farK = mix(1.0, 0.35, smoothstep(80.0, 600.0, vAhead));
-  float k = (veil * (0.32 + 0.9 * streak) * (0.45 + pour) + lip * fan * seen * 1.5) * farK;
-  k *= (1.0 - 0.6 * smoothstep(200.0, 700.0, vAhead)) * (1.0 - smoothstep(350.0, ${AHEAD_MAX - 20}.0, vAhead));
-  // (fades in from the strip's near end behind the camera)
-  k *= smoothstep(${(AHEAD_MIN).toFixed(1)}, ${(AHEAD_MIN + 40).toFixed(1)}, vAhead);
   vec3 c = mix(uRailL, uRailR, vSide);
-  gl_FragColor = vec4(c * k * vAlpha * uEdgeK, 1.0);
+  float k = veil * (0.32 + 0.9 * streak) * (0.45 + pour) + lip * fan * seen * 1.5;
+  vec3 rgb = c * k + split * blk * veil * (1.0 - inCol) * 0.35 * sharp;
+  // the burst as each zero passes (as the critical line's and the studs'): blocks of light lit at random down the curtain
+  float aC = glPixQ(vAhead, cell);
+  float zs = 1e4;
+  for (int i = 0; i < ${MAX_MARKS}; i++) {
+    if (i >= uZeroN) break;
+    float dz = aC - uZeros[i];
+    if (abs(dz) < abs(zs)) zs = dz;
+  }
+  float bz = glBurst(zs, 22.0, 12.0);
+  if (bz > 0.01) {
+    vec3 mo = glMosh(cell, bz, uTime);
+    rgb += mix(c, vec3(1.0), step(0.75, mo.x)) * mo.y * bz * (1.0 - smoothstep(0.0, 0.6, v)) * 0.8;
+  }
+  rgb *= farK * (1.0 - 0.6 * smoothstep(200.0, 700.0, vAhead)) * (1.0 - smoothstep(350.0, ${AHEAD_MAX - 20}.0, vAhead));
+  // (fades in from the strip's near end behind the camera)
+  rgb *= smoothstep(${(AHEAD_MIN).toFixed(1)}, ${(AHEAD_MIN + 40).toFixed(1)}, vAhead);
+  gl_FragColor = vec4(rgb * vAlpha * uEdgeK, 1.0);
   if (any(isnan(gl_FragColor)) || any(isinf(gl_FragColor))) gl_FragColor = vec4(0.0);
   gl_FragColor.rgb = clamp(gl_FragColor.rgb, 0.0, 4.0);
 }
@@ -1498,7 +1559,8 @@ export class Hyperspace {
       side: THREE.DoubleSide,
       uniforms: {
         uSing: mu.uSing, uSingN: mu.uSingN, uRailL: mu.uRailL, uRailR: mu.uRailR,
-        uEdgeK: mu.uEdgeK, uEdgeAlong: mu.uEdgeAlong, uStudLen: mu.uStudLen, uTime: { value: 0 },
+        uEdgeK: mu.uEdgeK, uEdgeAlong: mu.uEdgeAlong, uStudLen: mu.uStudLen, uTime: mu.uTime,
+        uCell: mu.uCell, uZeros: mu.uZeros, uZeroN: mu.uZeroN,
       },
     });
     this.main = new Ribbon(this.mat, this.aheads, this.outerMat, this.curtainMat);
@@ -1785,7 +1847,6 @@ export class Hyperspace {
     u.uEdgeK.value = edgeK;
     u.uEdgeAlong.value = ((dist % EDGE_WRAP) + EDGE_WRAP) % EDGE_WRAP;
     u.uStudLen.value = Math.min(EDGE_STUD_SPACING * 0.5, EDGE_STUD_LEN + (Math.max(0, p.speed) / 60) * 0.8);
-    this.curtainMat.uniforms.uTime.value = this.time % 20;
     // the ribbons: the road you are on, and the branches of a fork
     let anyMain = false;
     for (let i = 0; i < ALONG; i++) {
