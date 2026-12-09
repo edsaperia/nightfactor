@@ -63,6 +63,7 @@ import { perf, perfEnd, perfNote, perfSlow, perfStart } from '../perf';
 import { describeLevel, ladderFor, QualityLadder, startLevel } from './qualityLadder';
 import { otherBranchOf } from './otherBranch';
 import { TextureCache } from './textureCache';
+import { shareBloomBlurs, shareUnder } from './programShare';
 import { begin as loadBegin, count as loadCount, end as loadEnd } from '../loadProfile';
 
 export const look = {
@@ -1112,6 +1113,8 @@ export class View {
     this.composer = new EffectComposer(this.renderer, target);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), look.bloomStrength, look.bloomRadius, look.bloomThreshold);
+    // (its five blurs one program: programShare.ts)
+    shareBloomBlurs(this.bloom.separableBlurMaterials);
     this.composer.addPass(this.bloom);
     this.flare.source = this.bloom.renderTargetBright.texture;
     this.composer.addPass(this.flare);
@@ -1249,6 +1252,7 @@ export class View {
    */
   precompile(): Promise<unknown> {
     if (!this.renderer.getContext().getExtension('KHR_parallel_shader_compile')) return Promise.resolve();
+    shareUnder(this.scene);
     const was = this.renderer.getRenderTarget();
     this.renderer.setRenderTarget(this.mirrorTarget);
     const done = aside(() => this.renderer.compileAsync(this.scene, this.camera));
@@ -1297,6 +1301,9 @@ export class View {
     // Compiled into a render target, as the scene and its reflection are drawn, so the shaders are the very
     // ones play uses; aside too, should compiling make anything with an id of its own.
     const compile = (): Promise<unknown> => {
+      // (the switches that change nothing drawn evened out first, so what is compiled is what is drawn: programShare.ts)
+      shareUnder(stage);
+      shareUnder(this.scene);
       const was = this.renderer.getRenderTarget();
       this.renderer.setRenderTarget(this.mirrorTarget);
       for (const texture of this.world.warmUpTextures()) this.renderer.initTexture(texture);

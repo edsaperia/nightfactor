@@ -31,6 +31,7 @@ import { MAX_SCORE } from './sim/primes';
 import { PauseScene } from './render/pauseScene';
 import { BUILD, changedSettings, debugLines, snapshotSettings } from './debugLine';
 import { deviceNow } from './deviceInfo';
+import { installProgramShare } from './render/programShare';
 import { begin, end, fullText, loadDone, loadReport, scriptStarted, setWarmMode, summaryLine, watchCompiles, type LoadReport } from './loadProfile';
 import { endedText, startCrashLog, type Ended } from './crashLog';
 import { aheadCounts } from './audio/ahead';
@@ -342,6 +343,8 @@ function setUpSplitFork(s: SimState, up: boolean): void {
   s.ramps = s.ramps.filter((r) => r.d > d + 200);
   s.nextRowD = Math.max(s.nextRowD, d + 205);
 }
+// Unlit materials' switches that change nothing drawn are evened out before anything is drawn (src/render/programShare.ts).
+installProgramShare();
 const view = new View(canvas, tuning, state);
 watchCompiles(view.renderer.getContext(), () => {
   const names = new Map<WebGLProgram, string>();

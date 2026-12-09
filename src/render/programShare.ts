@@ -1,0 +1,122 @@
+/**
+ * Fewer shader programs, with no change to the picture (Ed, 2026-12-09, question 559: "yes, merge the 35"; the shader
+ * audit, scripts/shader-audit.cjs). three.js makes a program for every combination of a material's switches, and
+ * some of them change nothing that is drawn:
+ *
+ * - **No map**: an unlit material (MeshBasic, Sprite) with no texture is given a 1×1 white one. Its colour times white
+ *   is its colour, so it draws exactly as before, and shares the program of the same material with a texture
+ *   (`USE_MAP`). Left alone: materials whose own shader hooks branch on `USE_MAP` (the city's towers), and any with
+ *   an environment map.
+ * - **No normals**: a shape drawn only with unlit materials and no normals is given zero normals. An unlit material
+ *   reads normals only to receive shadows, which the game's scene never does, so it draws exactly as before and shares
+ *   the program of the same material on a shape with normals (`HAS_NORMAL`).
+ *
+ * - **Two passes for a see-through, two-sided glow**: three.js draws a transparent double-sided material twice, its
+ *   back faces (a program of their own, `FLIP_SIDED`) then its front faces. Added light is the same sum in either
+ *   order, so an additive material that writes no depth is drawn in one pass (`forceSinglePass`), one program.
+ * - **The bloom's blurs** (`shareBloomBlurs`): five blur materials, one a level, each its own program for its kernel's
+ *   length; given the longest kernel's length, the shorter kernels' extra taps weighted zero and skipped by a loop that
+ *   stops at their own length, they are one program and draw exactly as before, at the same cost.
+ *
+ * Applied to everything in the scene before it is first drawn (a hook on every mesh's and sprite's onBeforeRender,
+ * run before three.js picks the program), and to the warm-up's samples before they are compiled (View.warmUp), so
+ * the programs compiled ahead are the ones drawn. Pure enough to test without a browser (test/programShare.test.ts).
+ */
+import * as THREE from 'three';
+
+/** The white texture an unlit material without one is given. */
+export const WHITE = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+WHITE.colorSpace = THREE.SRGBColorSpace;
+WHITE.needsUpdate = true;
+WHITE.name = 'white (programShare)';
+
+const unlit = (m: THREE.Material): m is THREE.MeshBasicMaterial | THREE.SpriteMaterial =>
+  (m as THREE.MeshBasicMaterial).isMeshBasicMaterial === true || (m as THREE.SpriteMaterial).isSpriteMaterial === true;
+
+/** Whether a material's own shader hooks branch on having a texture (then a white one would change it). */
+function ownMapBranch(m: THREE.Material): boolean {
+  const hook = m.onBeforeCompile;
+  return typeof hook === 'function' && /USE_MAP|\bmap\b/.test(hook.toString()) && hook !== THREE.Material.prototype.onBeforeCompile;
+}
+
+const done = new WeakSet<object>();
+
+/** Even out one material's switches (see the file's comment). */
+export function shareMaterial(m: THREE.Material): void {
+  if (done.has(m)) return;
+  done.add(m);
+  if (m.transparent && m.side === THREE.DoubleSide && m.blending === THREE.AdditiveBlending && !m.depthWrite && !m.forceSinglePass) {
+    m.forceSinglePass = true;
+    m.needsUpdate = true;
+  }
+  if (!unlit(m) || m.map || (m as THREE.MeshBasicMaterial).envMap || ownMapBranch(m)) return;
+  m.map = WHITE;
+  m.needsUpdate = true;
+}
+
+/** Even out one object's materials, and its shape's normals where only unlit materials draw it. */
+export function shareObject(o: THREE.Object3D): void {
+  const mesh = o as THREE.Mesh;
+  const sprite = (o as THREE.Sprite).isSprite === true;
+  if (!mesh.isMesh && !sprite) return;
+  const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+  for (const m of mats) if (m) shareMaterial(m);
+  const g = mesh.geometry;
+  if (sprite || !g || done.has(g)) return;
+  if (!g.attributes.normal && g.attributes.position && mats.every((m) => m && unlit(m) && !(m as THREE.MeshBasicMaterial).envMap)) {
+    done.add(g);
+    g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3), 3));
+  }
+}
+
+/** Even out everything under `root` (the warm-up's samples and the scene, before they are compiled). */
+export function shareUnder(root: THREE.Object3D): void {
+  root.traverse(shareObject);
+}
+
+let installed = false;
+/**
+ * From now on every mesh and sprite is evened out just before it is first drawn (three.js calls onBeforeRender
+ * before it picks the program). Objects with an onBeforeRender of their own (the sky) are left as they are.
+ */
+export function installProgramShare(): void {
+  if (installed) return;
+  installed = true;
+  for (const proto of [THREE.Mesh.prototype, THREE.Sprite.prototype] as THREE.Object3D[]) {
+    const before = proto.onBeforeRender;
+    proto.onBeforeRender = function (this: THREE.Object3D, ...args: Parameters<THREE.Object3D['onBeforeRender']>) {
+      shareObject(this);
+      before.apply(this, args);
+    };
+  }
+}
+
+/** The bloom pass's blur materials, as three.js's UnrealBloomPass makes them: `KERNEL_PAIRS` taps a side. */
+interface BlurMaterial extends THREE.ShaderMaterial {
+  defines: { KERNEL_PAIRS: number };
+}
+
+/**
+ * The bloom's blurs as one program (see the file's comment): every blur material given the longest kernel's number of
+ * tap pairs, its own offsets and weights padded with zeros, and a loop that stops at its own number (`uPairs`).
+ */
+export function shareBloomBlurs(materials: readonly THREE.ShaderMaterial[]): void {
+  const blurs = materials as BlurMaterial[];
+  if (!blurs.length || blurs.some((m) => !m.defines || typeof m.defines.KERNEL_PAIRS !== 'number' || !m.uniforms.gaussianOffsets)) return;
+  const loop = 'for ( int i = 0; i < KERNEL_PAIRS; i ++ ) {';
+  // (a three.js whose blur reads otherwise is left as it is)
+  if (blurs.some((m) => !m.fragmentShader.includes(loop) || !m.fragmentShader.includes('uniform vec2 direction;'))) return;
+  const most = Math.max(...blurs.map((m) => m.defines.KERNEL_PAIRS));
+  for (const m of blurs) {
+    const own = m.defines.KERNEL_PAIRS;
+    const pad = (a: number[]) => [...a, ...new Array(most - a.length).fill(0)];
+    m.uniforms.gaussianOffsets.value = pad(m.uniforms.gaussianOffsets.value as number[]);
+    m.uniforms.gaussianWeights.value = pad(m.uniforms.gaussianWeights.value as number[]);
+    m.uniforms.uPairs = { value: own };
+    m.defines.KERNEL_PAIRS = most;
+    m.fragmentShader = m.fragmentShader
+      .replace('uniform vec2 direction;', 'uniform vec2 direction;\nuniform int uPairs;')
+      .replace(loop, `${loop}\n\t\t\t\t\t\tif ( i >= uPairs ) break;`);
+    m.needsUpdate = true;
+  }
+}
