@@ -2905,7 +2905,14 @@ export class View {
     return Math.max(0, this.obstacles.buildRoom() - this.gameBodies.spent - this.prebuildSpent);
   }
 
+  private mockT0: Tuning | null = null;
   render(state: SimState, alpha: number, dt: number): void {
+    // MOCK (throwaway): ?ribbonwide=1.35 eases the drawn lane width up with the void (strip.here).
+    if (!this.mockT0) this.mockT0 = this.t;
+    const wideTo = Number(new URLSearchParams(location.search).get('ribbonwide') ?? '1');
+    const hk = this.hyperspace.here;
+    this.t = { ...this.mockT0, laneWidth: this.mockT0.laneWidth * (1 + (wideTo - 1) * hk * hk * (3 - 2 * hk)) };
+    (this.rings as unknown as { laneWidth: number }).laneWidth = this.t.laneWidth;
     const dist = state.prevDist + (state.dist - state.prevDist) * alpha;
     const leadLane = state.prevLeadX + (state.leadX - state.prevLeadX) * alpha;
 
