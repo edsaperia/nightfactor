@@ -111,7 +111,8 @@ src/audio/     Sound, driven by the same events.
   harmony.ts     the key, chords and scale both gears share
   sfx.ts         smashes, hits, score blips, thunder (the smash and wall sounds rendered into buffers ahead of time)
   poleSounds.ts  riding into a pole in hyperspace (Ed, 2026-12-09): explosive glass, then the synthwave chord losing
-                 power (`playPoleCrash`), rendered ahead of time by sfx.ts; and the takes Ed chose it from, for the debug panel
+                 power (`playPoleCrash`), each hit a different variant (`randomVariant`), rendered ahead of time by sfx.ts
+                 (four takes each, levelled, played at a random pitch); and the takes Ed chose it from, for the debug panel
   buffer.ts      the output buffer the context asks for (60 ms, more after under-runs; from Witch: Ed's crackle, 2026-12-08)
   outputMeter.ts the audio check's measuring parts, ported from Witch: the mic judge, the clock watch, the click counter (pure)
   audioCheck.ts  ?audiocheck: the audio check's panel over the game, with the mic test (question 520)

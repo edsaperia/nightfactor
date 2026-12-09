@@ -37,10 +37,61 @@ export interface PoleSound {
   seconds: number;
   /** loudness trim, matched to the bloom's */
   level: number;
-  play?: (k: PoleKit, size: number, out: AudioNode) => void;
+  play?: (k: PoleKit, size: number, out: AudioNode, v: PoleVariant) => void;
 }
 
 const clampSize = (size: number) => Math.max(0.5, Math.min(1.6, size));
+
+/**
+ * How one pole crash differs from the next (Ed, 2026-12-09: "make several parameters a bit random, so it's not identical
+ * every time"), within ranges that keep it recognisably the same sound and as loud.
+ */
+export interface PoleVariant {
+  /** which voicing of the chord (POLE_VOICINGS), all in the music's A minor */
+  voicing: number;
+  /** the sag's depth and length, × (0.75 to 1.25) */
+  sag: number;
+  /** the flicker's rate, × (0.75 to 1.33) */
+  flicker: number;
+  /** the punch's and the glass's brightness, × (0.8 to 1.2) */
+  bright: number;
+  /** how many shards, × (0.8 to 1.2) */
+  density: number;
+  /** how wide the shards are spread, × (0.65 to 1) */
+  spread: number;
+  /** where the shards sit, -0.25 (left) to 0.25 (right) */
+  pan: number;
+  /** when the chord comes in, -0.02 to +0.02 s */
+  entry: number;
+}
+
+/** The ranges each part of a variant is drawn from. */
+export const POLE_VARIANT_RANGES: Record<Exclude<keyof PoleVariant, 'voicing'>, [number, number]> = {
+  sag: [0.75, 1.25], flicker: [0.75, 1.33], bright: [0.8, 1.2], density: [0.8, 1.2], spread: [0.65, 1], pan: [-0.25, 0.25], entry: [-0.02, 0.02],
+};
+
+/** The chord's voicings, all of the key (A minor): A minor add 9 as Ed heard it, A minor open, F major 7, G 6/9. */
+export const POLE_VOICINGS: readonly (readonly number[])[] = [
+  [220, 261.63, 329.63, 493.88, 440],
+  [220, 329.63, 440, 523.25, 659.25],
+  [174.61, 220, 261.63, 329.63, 392],
+  [196, 246.94, 293.66, 392, 440],
+];
+
+/** The take as Ed heard it: no variation. */
+export const POLE_PLAIN: PoleVariant = { voicing: 0, sag: 1, flicker: 1, bright: 1, density: 1, spread: 1, pan: 0, entry: 0 };
+
+/** A variant drawn with the dice. */
+export function randomVariant(rand: () => number): PoleVariant {
+  const r = (key: keyof typeof POLE_VARIANT_RANGES) => {
+    const [a, b] = POLE_VARIANT_RANGES[key];
+    return a + rand() * (b - a);
+  };
+  return {
+    voicing: Math.floor(rand() * POLE_VOICINGS.length) % POLE_VOICINGS.length,
+    sag: r('sag'), flicker: r('flicker'), bright: r('bright'), density: r('density'), spread: r('spread'), pan: r('pan'), entry: r('entry'),
+  };
+}
 
 /** a gain stage into `dest`, optionally panned */
 function stage(k: PoleKit, dest: AudioNode, pan = 0): GainNode {
@@ -178,30 +229,33 @@ function rumble(k: PoleKit, dest: AudioNode, len: number, level: number, delay =
  * big ones lower and ringing longer with an out-of-tune partial, small ones high and short, most at once and the rest
  * landing after, scattered across the stereo field. `n` shards over `span` seconds from `at`.
  */
-function bigShatter(k: PoleKit, dest: AudioNode, s: number, at: number, n: number, span: number, level = 1, ring = 1): void {
-  hiss(k, dest, 'highpass', 9000, 3000, 0.7, 0.025, 1.0 * s * level, at);
+function bigShatter(k: PoleKit, dest: AudioNode, s: number, at: number, n: number, span: number, level = 1, ring = 1, v: PoleVariant = POLE_PLAIN): void {
+  const b = v.bright;
+  hiss(k, dest, 'highpass', 9000 * b, 3000 * b, 0.7, 0.025, 1.0 * s * level, at);
   // the roar of the sheet going: bright noise, two bands, quickly dying
-  hiss(k, dest, 'bandpass', 4500, 2500, 0.9, 0.35 * ring, 0.9 * s * level, at + 0.002, -0.3);
-  hiss(k, dest, 'bandpass', 7500, 4000, 1.1, 0.28 * ring, 0.7 * s * level, at + 0.006, 0.3);
+  hiss(k, dest, 'bandpass', 4500 * b, 2500 * b, 0.9, 0.35 * ring, 0.9 * s * level, at + 0.002, v.pan - 0.3 * v.spread);
+  hiss(k, dest, 'bandpass', 7500 * b, 4000 * b, 1.1, 0.28 * ring, 0.7 * s * level, at + 0.006, v.pan + 0.3 * v.spread);
+  n = Math.round(n * v.density);
   hiss(k, dest, 'highpass', 6000, 3500, 0.7, span * 0.8, 0.25 * s * level, at + 0.02);
   for (let i = 0; i < n; i++) {
     const big = k.rand() < 0.3;
-    const f = big ? 900 + k.rand() * 2200 : 3500 * Math.pow(2, k.rand() * 1.6);
+    const f = (big ? 900 + k.rand() * 2200 : 3500 * Math.pow(2, k.rand() * 1.6)) * Math.sqrt(b);
     const when = at + Math.pow(k.rand(), 2) * span;
     const fade = 1 - 0.6 * ((when - at) / span);
     const len = (big ? 0.12 + k.rand() * 0.25 : 0.02 + k.rand() * 0.07) * ring;
-    const lv = (big ? 0.09 : 0.06) * (0.5 + k.rand() * 0.5) * s * level * fade;
-    const pan = (k.rand() * 2 - 1) * Math.min(1, 0.3 + 3 * (when - at));
+    // (fewer shards a little louder each, more a little softer, so the glass is as loud whatever its density)
+    const lv = ((big ? 0.09 : 0.06) * (0.5 + k.rand() * 0.5) * s * level * fade) / Math.sqrt(v.density);
+    const pan = v.pan + (k.rand() * 2 - 1) * Math.min(1, 0.3 + 3 * (when - at)) * v.spread;
     ping(k, dest, 'sine', f, f * 0.97, len, lv, when, pan, 0.001);
     if (big) ping(k, dest, 'sine', f * 2.71, f * 2.65, len * 0.5, lv * 0.45, when, pan, 0.001);
   }
 }
 
 /** the low punch under the smash: a saturated falling thump and a short blast of low noise */
-function punch(k: PoleKit, dest: AudioNode, s: number, at: number, f0 = 180, ring = 1): void {
+function punch(k: PoleKit, dest: AudioNode, s: number, at: number, f0 = 180, ring = 1, bright = 1): void {
   const body = drive(k, dest, 2.3);
-  thump(k, body, f0, 40, (0.5 + 0.15 * s) * ring, 0.9 * s, at);
-  hiss(k, body, 'lowpass', 5000, 150, 0.8, 0.4 * ring, 0.55 * s, at + 0.002);
+  thump(k, body, f0 * bright, 40, (0.5 + 0.15 * s) * ring, 0.9 * s, at);
+  hiss(k, body, 'lowpass', 5000 * bright, 150, 0.8, 0.4 * ring, 0.55 * s, at + 0.002);
 }
 
 /** a falling whine (a CRT's or a capacitor's): a sine and a quiet triangle an octave down, wobbling a little */
@@ -444,58 +498,69 @@ function bitFade(k: PoleKit, size: number, out: AudioNode): void {
 }
 
 /**
- * 6. Lights out (the builder's own): the smash, then the hyperspace synth itself losing power, a bright synthwave
- * chord sagging in pitch like a tape stopping, its filter closing, flickering on and off like failing lights, and a
- * last fizz as it dies.
+ * The synthwave chord losing power, from `at` for `len` seconds: it fades in to `peak` over `fadeIn`, sags like a tape
+ * stopping (an octave and a half down, slow at first, then dropping away) as its filter closes, and flickers like
+ * failing lights, harder as the power fails; it ends when it has died.
  */
-function lightsOut(k: PoleKit, size: number, out: AudioNode, clear = false): void {
-  const s = clampSize(size);
+function powerDown(k: PoleKit, out: AudioNode, at: number, len: number, peak: number, fadeIn: number, v: PoleVariant): void {
   const ctx = k.ctx;
-  const t = ctx.currentTime;
-  const L = 1.2 + 0.45 * s;
-  punch(k, out, s, 0);
-  bigShatter(k, out, s, 0, Math.round(40 + 20 * s), 0.4, 0.9);
-  // clear: the chord comes in later and softer, under the glass rather than over it, as bit fade's thin whine was
-  const at = t + (clear ? 0.12 : 0.05);
-  const peak = (clear ? 0.09 : 0.14) * s;
-  const len = L - 0.25;
   const lp = ctx.createBiquadFilter();
   lp.type = 'lowpass';
   lp.Q.value = 3;
   lp.frequency.setValueAtTime(5000, at);
   lp.frequency.exponentialRampToValueAtTime(200, at + len);
-  // the flicker: the chord's level stutters harder as the power fails
   const flick = ctx.createGain();
   flick.gain.setValueAtTime(1, at);
-  let ft = 0.25;
+  // (spaced to the length, so a short cut flickers as a long one does, only quicker)
+  const pace = Math.min(1, len / 1.2 + 0.3) / v.flicker;
+  let ft = len * 0.2;
   while (ft < len) {
-    const off = 0.015 + k.rand() * 0.04 * (ft / len);
+    const off = (0.015 + k.rand() * 0.04 * (ft / len)) * pace;
     flick.gain.setValueAtTime(0.1, at + ft);
     flick.gain.setValueAtTime(1, at + ft + off);
-    ft += off + 0.03 + k.rand() * 0.12 * (1 - ft / len);
+    ft += off + (0.03 + k.rand() * 0.12 * (1 - ft / len)) * pace;
   }
   const g = ctx.createGain();
   g.gain.setValueAtTime(0.0001, at);
-  g.gain.linearRampToValueAtTime(peak, at + (clear ? 0.1 : 0.04));
+  g.gain.linearRampToValueAtTime(peak, at + fadeIn);
   g.gain.setValueAtTime(peak, at + len * 0.6);
   g.gain.exponentialRampToValueAtTime(0.0005, at + len);
   lp.connect(flick);
   flick.connect(g);
   g.connect(out);
-  // the chord (A minor add 9) sagging an octave and a half, slow at first, then dropping away
-  for (const [f, det] of [[220, 0], [261.63, 6], [329.63, -6], [493.88, 4], [440, -9]] as const) {
+  const voicing = POLE_VOICINGS[v.voicing] ?? POLE_VOICINGS[0];
+  const detunes = [0, 6, -6, 4, -9];
+  // the sag: down to 0.3 of the pitch as Ed heard it, deeper or shallower with the variant
+  const floor = Math.pow(0.3, v.sag);
+  voicing.forEach((f, i) => {
     const o = ctx.createOscillator();
     o.type = 'sawtooth';
-    o.detune.value = det;
+    o.detune.value = detunes[i % detunes.length];
     o.frequency.setValueAtTime(f, at);
-    o.frequency.setTargetAtTime(f * 0.3, at + 0.05, len * 0.45);
+    o.frequency.setTargetAtTime(f * floor, at + Math.min(0.05, len * 0.1), len * 0.45 * v.sag);
     const m = ctx.createGain();
     m.gain.value = 0.22;
     o.connect(m);
     m.connect(lp);
     o.start(at);
     o.stop(at + len + 0.02);
-  }
+  });
+}
+
+/**
+ * 6. Lights out (the builder's own): the smash, then the hyperspace synth itself losing power, a bright synthwave
+ * chord sagging in pitch like a tape stopping, its filter closing, flickering on and off like failing lights, and a
+ * last fizz as it dies. `clear` (7): the chord comes in later and softer, under the glass rather than over it, as bit
+ * fade's thin whine was, and no fizz.
+ */
+function lightsOut(k: PoleKit, size: number, out: AudioNode, clear = false, v: PoleVariant = POLE_PLAIN): void {
+  const s = clampSize(size);
+  const t = k.ctx.currentTime;
+  const L = 1.2 + 0.45 * s;
+  punch(k, out, s, 0, 180, 1, v.bright);
+  bigShatter(k, out, s, 0, Math.round(40 + 20 * s), 0.4, 0.9, 1, v);
+  const at = t + (clear ? 0.12 + v.entry : 0.05);
+  powerDown(k, out, at, L - 0.25, (clear ? 0.09 : 0.14) * s, clear ? 0.1 : 0.04, v);
   if (!clear) fizz(k, out, L - 0.22, 0.2, 0.2 * s);
 }
 
@@ -504,12 +569,12 @@ function lightsOut(k: PoleKit, size: number, out: AudioNode, clear = false): voi
  * the glass smash as bit fade has it, ringing clear (the chord comes in later and softer, under it), then the synthwave
  * chord losing power as lights out's does, and no fizz: it ends when the chord has died.
  */
-function lightsGlass(k: PoleKit, size: number, out: AudioNode): void {
+function lightsGlass(k: PoleKit, size: number, out: AudioNode, v: PoleVariant = POLE_PLAIN): void {
   // a little louder for the wipeout (its saturated punch and longer tail would otherwise leave it no louder than a lost bike)
   const big = k.ctx.createGain();
   big.gain.value = 1 + 0.6 * Math.max(0, clampSize(size) - 1);
   big.connect(out);
-  lightsOut(k, size, big, true);
+  lightsOut(k, size, big, true, v);
 }
 
 /**
@@ -518,57 +583,21 @@ function lightsGlass(k: PoleKit, size: number, out: AudioNode): void {
  * shorter it is, the more of it is the glass: at 1 s the power loss is compressed; at 0.75 s it is a quick sag; at
  * 0.5 s a brief drop-out; at 0.35 s only a hint. No fizz.
  */
-function lightsGlassShort(k: PoleKit, size: number, out: AudioNode, dur: number): void {
+function lightsGlassShort(k: PoleKit, size: number, out: AudioNode, dur: number, v: PoleVariant = POLE_PLAIN): void {
   const s = clampSize(size);
-  const ctx = k.ctx;
-  const t = ctx.currentTime;
+  const t = k.ctx.currentTime;
   const D = dur * (1 + 0.4 * Math.max(0, s - 1));
   // the smash, its ringing cut to fit
   const ring = Math.min(1, D / 1.2);
-  const big = ctx.createGain();
+  const big = k.ctx.createGain();
   big.gain.value = 1 + 0.6 * Math.max(0, s - 1);
   big.connect(out);
-  punch(k, big, s, 0, 180, Math.max(0.45, ring));
-  bigShatter(k, big, s, 0, Math.round((40 + 20 * s) * Math.max(0.7, ring)), Math.min(0.4, D * 0.5), 0.9, Math.max(0.35, ring));
+  punch(k, big, s, 0, 180, Math.max(0.45, ring), v.bright);
+  bigShatter(k, big, s, 0, Math.round((40 + 20 * s) * Math.max(0.7, ring)), Math.min(0.4, D * 0.5), 0.9, Math.max(0.35, ring), v);
   // the chord: in under the glass, then losing power over what is left
-  const at = t + Math.min(0.12, D * 0.22);
+  const at = t + Math.max(0.03, Math.min(0.12, D * 0.22) + v.entry);
   const len = Math.max(0.12, t + D - at);
-  const peak = 0.09 * s;
-  const lp = ctx.createBiquadFilter();
-  lp.type = 'lowpass';
-  lp.Q.value = 3;
-  lp.frequency.setValueAtTime(5000, at);
-  lp.frequency.exponentialRampToValueAtTime(200, at + len);
-  const flick = ctx.createGain();
-  flick.gain.setValueAtTime(1, at);
-  let ft = len * 0.2;
-  while (ft < len) {
-    const off = (0.015 + k.rand() * 0.04 * (ft / len)) * Math.min(1, len / 1.2 + 0.3);
-    flick.gain.setValueAtTime(0.1, at + ft);
-    flick.gain.setValueAtTime(1, at + ft + off);
-    ft += off + (0.03 + k.rand() * 0.12 * (1 - ft / len)) * Math.min(1, len / 1.2 + 0.3);
-  }
-  const g = ctx.createGain();
-  g.gain.setValueAtTime(0.0001, at);
-  g.gain.linearRampToValueAtTime(peak, at + Math.min(0.1, len * 0.25));
-  g.gain.setValueAtTime(peak, at + len * 0.6);
-  g.gain.exponentialRampToValueAtTime(0.0005, at + len);
-  lp.connect(flick);
-  flick.connect(g);
-  g.connect(big);
-  for (const [f, det] of [[220, 0], [261.63, 6], [329.63, -6], [493.88, 4], [440, -9]] as const) {
-    const o = ctx.createOscillator();
-    o.type = 'sawtooth';
-    o.detune.value = det;
-    o.frequency.setValueAtTime(f, at);
-    o.frequency.setTargetAtTime(f * 0.3, at + Math.min(0.05, len * 0.1), len * 0.45);
-    const m = ctx.createGain();
-    m.gain.value = 0.22;
-    o.connect(m);
-    m.connect(lp);
-    o.start(at);
-    o.stop(at + len + 0.02);
-  }
+  powerDown(k, big, at, len, 0.09 * s, Math.min(0.1, len * 0.25), v);
 }
 
 /** The takes, for the debug panel's choice: the bloom (the sound before) first. */
@@ -579,22 +608,22 @@ export const POLE_SOUNDS: PoleSound[] = [
   { id: 'short', name: 'Short circuit', seconds: 1.5, level: 0.46, play: shortCircuit, line: 'A shatter with sparking shorts crackling through it, a mains hum sagging to silence, and a final pop.' },
   { id: 'cut', name: 'Implode and cut', seconds: 1.5, level: 0.28, play: implodeCut, line: 'A suck inward, a glass burst blowing out wide, the power holding a beat as a hum, then cut: the hum collapses, a contactor clunks, a last fizz.' },
   { id: 'bitfade', name: 'Bit fade', seconds: 1.5, level: 0.65, play: bitFade, line: 'A shatter on a punch, then the power-down whine and hum crumble digitally as they fall, to a coarse grind and a click.' },
-  { id: 'lightsglass', name: 'Lights out + bit-fade glass', seconds: 1.6, level: 0.47, play: lightsGlass, line: 'The glass smash as bit fade has it, ringing clear, then the synthwave chord losing power as lights out does (sagging, filter closing, flickering), ending cleanly with no fizz.' },
-  { id: 'lg100', name: '7a, about 1 s', seconds: 1.0, level: 0.47, play: (k, z, o) => lightsGlassShort(k, z, o, 1.0), line: '7 with the power loss compressed.' },
-  { id: 'lg075', name: '7b, about 0.75 s', seconds: 0.75, level: 0.47, play: (k, z, o) => lightsGlassShort(k, z, o, 0.75), line: 'The glass with a quick sag of the chord.' },
-  { id: 'lg050', name: '7c, about 0.5 s', seconds: 0.5, level: 0.59, play: (k, z, o) => lightsGlassShort(k, z, o, 0.5), line: 'Mostly the glass, with a brief drop-out of the chord.' },
-  { id: 'lg035', name: '7d, about 0.35 s', seconds: 0.35, level: 0.55, play: (k, z, o) => lightsGlassShort(k, z, o, 0.35), line: 'A hit with only a hint of the power-down.' },
-  { id: 'lights', name: 'Lights out', seconds: 1.65, level: 0.79, play: lightsOut, line: 'The smash, then the hyperspace synth itself losing power: a synthwave chord sagging like a tape stopping, its filter closing, flickering like failing lights, and a last fizz.' },
+  { id: 'lightsglass', name: 'Lights out + bit-fade glass', seconds: 1.6, level: 0.47, play: (k, z, o, v) => lightsGlass(k, z, o, v), line: 'The glass smash as bit fade has it, ringing clear, then the synthwave chord losing power as lights out does (sagging, filter closing, flickering), ending cleanly with no fizz.' },
+  { id: 'lg100', name: '7a, about 1 s', seconds: 1.0, level: 0.47, play: (k, z, o, v) => lightsGlassShort(k, z, o, 1.0, v), line: '7 with the power loss compressed.' },
+  { id: 'lg075', name: '7b, about 0.75 s', seconds: 0.75, level: 0.47, play: (k, z, o, v) => lightsGlassShort(k, z, o, 0.75, v), line: 'The glass with a quick sag of the chord.' },
+  { id: 'lg050', name: '7c, about 0.5 s', seconds: 0.5, level: 0.59, play: (k, z, o, v) => lightsGlassShort(k, z, o, 0.5, v), line: 'Mostly the glass, with a brief drop-out of the chord.' },
+  { id: 'lg035', name: '7d, about 0.35 s', seconds: 0.35, level: 0.55, play: (k, z, o, v) => lightsGlassShort(k, z, o, 0.35, v), line: 'A hit with only a hint of the power-down.' },
+  { id: 'lights', name: 'Lights out', seconds: 1.65, level: 0.79, play: (k, z, o) => lightsOut(k, z, o), line: 'The smash, then the hyperspace synth itself losing power: a synthwave chord sagging like a tape stopping, its filter closing, flickering like failing lights, and a last fizz.' },
 ];
 
 /** Play pole sound `id` (not the bloom, which Sfx plays itself); false if there is no such sound. */
-export function playPoleSound(k: PoleKit, id: string, size: number): boolean {
+export function playPoleSound(k: PoleKit, id: string, size: number, v: PoleVariant = POLE_PLAIN): boolean {
   const sound = POLE_SOUNDS.find((p) => p.id === id);
   if (!sound?.play) return false;
   const trim = k.ctx.createGain();
   trim.gain.value = sound.level;
   trim.connect(k.out);
-  sound.play(k, size, trim);
+  sound.play(k, size, trim, v);
   return true;
 }
 
@@ -602,14 +631,14 @@ export function playPoleSound(k: PoleKit, id: string, size: number): boolean {
 export type PoleCrash = 'bike' | 'pack' | 'wipeout';
 
 /** How long each of the game's pole crashes rings (s), for its rendered take. */
-export const POLE_CRASH_SECONDS: Record<PoleCrash, number> = { bike: 1.05, pack: 1, wipeout: 1.9 };
+export const POLE_CRASH_SECONDS: Record<PoleCrash, number> = { bike: 1.15, pack: 1, wipeout: 2.05 };
 
 /**
  * The game's pole crash (Ed, 2026-12-09: "Wipeout 7b for lost bike; wipeout 7 for wipeout"): a lost bike plays the
  * 0.75 s cut of the glass and power-down (7b) as big as a wipeout's, about 0.9 s; the wipeout plays the whole of it
  * (7), about 1.7 s; a rider of a pack, which Ed did not hear, the 0.75 s cut at a lost bike's size, a little smaller.
  */
-export function playPoleCrash(k: PoleKit, crash: PoleCrash): void {
-  if (crash === 'wipeout') playPoleSound(k, 'lightsglass', 1.5);
-  else playPoleSound(k, 'lg075', crash === 'bike' ? 1.5 : 1);
+export function playPoleCrash(k: PoleKit, crash: PoleCrash, v: PoleVariant = POLE_PLAIN): void {
+  if (crash === 'wipeout') playPoleSound(k, 'lightsglass', 1.5, v);
+  else playPoleSound(k, 'lg075', crash === 'bike' ? 1.5 : 1, v);
 }

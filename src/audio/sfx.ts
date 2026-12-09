@@ -14,7 +14,7 @@
  */
 
 import { perfNote } from '../perf';
-import { playPoleCrash, playPoleSound, POLE_CRASH_SECONDS, type PoleCrash, type PoleKit } from './poleSounds';
+import { playPoleCrash, playPoleSound, POLE_CRASH_SECONDS, randomVariant, type PoleCrash, type PoleKit } from './poleSounds';
 
 /** The smash sound's sizes: an obstacle's `size` is 0.6 + 0.17 × (its prime's place, at most 12). */
 export const SMASH_SIZES = 13;
@@ -22,9 +22,17 @@ export const SMASH_SIZES = 13;
 export const SMASH_TAKES = 2;
 /** walls are heard by how many parts were left standing, 1 to this */
 export const WALL_PARTS = 9;
-/** the pole crashes (poleSounds.ts), and takes of each */
-export const POLE_CRASHES: readonly PoleCrash[] = ['bike', 'pack', 'wipeout'];
-export const POLE_TAKES = 2;
+/**
+ * The pole crashes rendered (poleSounds.ts), and how many takes of each, each a different variant (Ed, 2026-12-09: "make
+ * several parameters a bit random, so it's not identical every time"). A rider of a pack plays a lost bike's take,
+ * softer. Each is played a little higher or lower (up to POLE_PITCH cents), never the same take twice running.
+ */
+export const POLE_CRASHES: readonly PoleCrash[] = ['bike', 'wipeout'];
+export const POLE_TAKES = 4;
+/** how far a pole crash's take is pitched up or down at random, in cents (± two semitones) */
+export const POLE_PITCH = 200;
+/** a rider of a pack: a lost bike's take this much softer (about 4 dB, as the pack's own take measured) */
+const PACK_GAIN = 0.63;
 /** the takes' sample rate (an iPhone's own; played at another rate, a buffer is resampled) */
 const TAKE_RATE = 48000;
 
@@ -105,9 +113,56 @@ export function prepareSfxTakes(pause = 30): Promise<void> {
       }
       await wait(pause);
     }
+    for (const crash of POLE_CRASHES) levelTakes(takes.get(`pole:${crash}`));
   };
   preparing = run();
   return preparing;
+}
+
+/**
+ * How loud a take is, roughly as an ear (or EBU R128) hears it: the mean power of its loudest 400 ms blocks (those within
+ * 10 dB of the loudest), after a gentle high-pass so the low thump does not outweigh the glass.
+ */
+export function takeLoudness(buffer: AudioBuffer): number {
+  const rate = buffer.sampleRate;
+  const block = Math.max(1, Math.floor(rate * 0.4));
+  const a = Math.exp((-2 * Math.PI * 120) / rate);
+  const powers: number[] = [];
+  const sums: number[] = [];
+  for (let c = 0; c < buffer.numberOfChannels; c++) {
+    const d = buffer.getChannelData(c);
+    let prevX = 0;
+    let prevY = 0;
+    for (let i = 0; i < d.length; i++) {
+      const y = a * (prevY + d[i] - prevX);
+      prevX = d[i];
+      prevY = y;
+      const b = Math.floor(i / block);
+      sums[b] = (sums[b] ?? 0) + y * y;
+    }
+  }
+  for (const sum of sums) powers.push(sum / block);
+  const top = Math.max(0, ...powers);
+  const loud = powers.filter((p) => p >= top / 10);
+  return loud.length ? loud.reduce((x, y) => x + y, 0) / loud.length : 0;
+}
+
+/**
+ * Bring a key's takes to the same loudness, their mean (Ed, 2026-12-09: each pole crash a little different, but as
+ * loud): the random shards alone make takes of one sound differ by 2 dB or so.
+ */
+function levelTakes(list: AudioBuffer[] | undefined): void {
+  if (!list || list.length < 2) return;
+  const loud = list.map(takeLoudness);
+  const mean = loud.reduce((x, y) => x + y, 0) / loud.length;
+  list.forEach((buffer, i) => {
+    if (!(loud[i] > 0) || !(mean > 0)) return;
+    const gain = Math.sqrt(mean / loud[i]);
+    for (let c = 0; c < buffer.numberOfChannels; c++) {
+      const d = buffer.getChannelData(c);
+      for (let j = 0; j < d.length; j++) d[j] *= gain;
+    }
+  });
 }
 
 export class Sfx {
@@ -134,13 +189,30 @@ export class Sfx {
     return this.noise;
   }
 
-  /** Play a rendered take of `key`, if there is one; false if not (then synthesise it). */
-  private playTake(key: string): boolean {
+  /** which take of each key was played last, so the next is another */
+  private lastTake = new Map<string, number>();
+
+  /**
+   * Play a rendered take of `key`, if there is one, never the one played last time; false if not (then synthesise it).
+   * `cents` pitches it up or down (and so a little shorter or longer); `gain`, below 1, plays it softer.
+   */
+  private playTake(key: string, cents = 0, gain = 1): boolean {
     const list = takes.get(key);
     if (!list || !list.length) return false;
+    const last = this.lastTake.get(key) ?? -1;
+    let i = Math.floor(this.rand() * list.length);
+    if (i === last && list.length > 1) i = (i + 1 + Math.floor(this.rand() * (list.length - 1))) % list.length;
+    this.lastTake.set(key, i);
     const src = this.ctx.createBufferSource();
-    src.buffer = list[Math.floor(this.rand() * list.length)];
-    src.connect(this.out);
+    src.buffer = list[i];
+    if (cents) src.playbackRate.value = Math.pow(2, cents / 1200);
+    if (gain !== 1) {
+      // (only the pack's softer crash pays for a second node)
+      const g = this.ctx.createGain();
+      g.gain.value = gain;
+      src.connect(g);
+      g.connect(this.out);
+    } else src.connect(this.out);
     src.start(this.ctx.currentTime);
     return true;
   }
@@ -299,19 +371,20 @@ export class Sfx {
 
   /**
    * Riding into a pole in hyperspace (Ed, 2026-12-09: "Wipeout 7b for lost bike; wipeout 7 for wipeout"): explosive
-   * glass, then the synthwave chord losing power (poleSounds.ts). It replaces the obliterate bloom on a pole: the two
+   * glass, then the synthwave chord losing power (poleSounds.ts), a different variant and pitch each time. It replaces the obliterate bloom on a pole: the two
    * are both chords and clashed when layered. About 300 nodes, so played from a rendered take, or synthesised on the spot
    * until the takes are ready.
    */
   poleCrash(crash: PoleCrash): void {
-    if (this.playTake(`pole:${crash}`)) return;
+    const cents = (this.rand() * 2 - 1) * POLE_PITCH;
+    if (crash === 'pack' ? this.playTake('pole:bike', cents, PACK_GAIN) : this.playTake(`pole:${crash}`, cents)) return;
     perfNote('pole crash sound synthesised (takes not ready)');
     this.poleCrashNow(crash);
   }
 
-  /** The pole crash synthesised on the spot: for the takes, and until they are ready. */
+  /** The pole crash synthesised on the spot, a variant of its own: for the takes, and until they are ready. */
   poleCrashNow(crash: PoleCrash): void {
-    playPoleCrash(this.kit(), crash);
+    playPoleCrash(this.kit(), crash, randomVariant(this.rand));
   }
 
   /** One of the pole-crash takes by id (the debug panel's choice), synthesised on the spot; 'bloom' is `obliterate`. */

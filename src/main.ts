@@ -1157,6 +1157,8 @@ async function openPanel(): Promise<void> {
   looks.add(audio, 'whisperPitch', -600, 1200, 50).name('whisper pitch (cents)').onChange((v: number) => audio.setWhisperPitch(v));
   // The pole-crash takes Ed chose from (Ed, 2026-12-09), to hear any of them in play.
   looks.add(audio, 'poleSound', POLE_SOUND_CHOICES).name('pole crash sound');
+  looks.add({ hits: () => audio.demoPoleHits('bike') }, 'hits').name('play 6 random pole hits (lost bike)');
+  looks.add({ hits: () => audio.demoPoleHits('wipeout') }, 'hits').name('play 6 random pole hits (wipeout)');
   looks.add(look, 'bloomRadius', 0, 1, 0.05);
   looks.add(look, 'bloomThreshold', 0, 1.5, 0.05);
   looks.add(look, 'exposure', 0.3, 2.5, 0.05);

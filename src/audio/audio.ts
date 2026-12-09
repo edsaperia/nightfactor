@@ -256,6 +256,19 @@ export class GameAudio {
    */
   poleSound = 'game';
 
+  /**
+   * Six pole crashes one after another, as the game plays them (Ed, 2026-12-09: "make several parameters a bit random, so
+   * it's not identical every time"), to hear the spread: from the debug panel. Nothing if the sound has not started.
+   */
+  demoPoleHits(crash: 'bike' | 'wipeout'): void {
+    const gap = crash === 'wipeout' ? 2200 : 1300;
+    for (let i = 0; i < 6; i++) {
+      setTimeout(() => {
+        if (this.sfx && !this.muted) this.poleCrash(this.sfx, crash);
+      }, i * gap);
+    }
+  }
+
   private poleCrash(sfx: Sfx, crash: PoleCrash): void {
     if (this.poleSound === 'game') sfx.poleCrash(crash);
     else sfx.poleTake(this.poleSound, crash === 'wipeout' ? 1.5 : crash === 'bike' ? 1 : 0.7);
