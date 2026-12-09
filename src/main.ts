@@ -226,6 +226,8 @@ if (params.has('loose')) look.packLoose = Number(params.get('loose')) || 0;
 if (params.has('flock')) look.flock = Number(params.get('flock')) || 0;
 // ?mechmotion=0 stands the heavy mechs still (src/render/motion.ts); a share between.
 if (params.has('mechmotion')) look.mechMotion = Number(params.get('mechmotion')) || 0;
+// ?obstaclemotion=0 stands the obstacles' idle motion still (src/render/motion.ts); 0.3 to 0.4 is about the slow motions' rates before 2026-12-09.
+if (params.has('obstaclemotion')) look.obstacleMotion = Number(params.get('obstaclemotion')) || 0;
 if (params.has('leanmodel')) look.laneLeanModel = Number(params.get('leanmodel')) || 0;
 if (params.has('zeta')) look.zetaRange = Number(params.get('zeta')) || 0;
 // ?hyperlead=0 (or any strength) sets look.hyperLead, the lead-in to and out of hyperspace on the horizon.
@@ -1247,6 +1249,7 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'packLoose', 0, 1, 0.05).name('packs loose (0 = exact grid)');
   looks.add(look, 'flock', 0, 1, 0.05).name('flock (0 = before: tidier packs, stiff lane change)');
   looks.add(look, 'mechMotion', 0, 1.5, 0.05).name('mechs moving (0 = still)');
+  looks.add(look, 'obstacleMotion', 0, 2, 0.05).name('obstacles moving, rate (0 = still)');
   looks.add(look, 'jumpHeight', 0, 1.5, 0.05).name('jump height (0 = old)');
   looks.add(look, 'jumpTricks', 0, 1, 1).name('jump tricks (lone rider)');
   looks.add(look, 'timesPerRider', 0, 1, 1).name('times signs: 1 every rider, 0 lanes only');
