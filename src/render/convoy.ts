@@ -9,12 +9,15 @@
  * never swinging out past where the front went. Drawing only: the rules' lanes and hit-boxes are unchanged.
  */
 
-/** how far back the history reaches, metres (the longest train, 2^43 in titans' single file, is under 120 m) */
-export const TRAIL_REACH = 220;
+/**
+ * how far back the history reaches, metres (the longest train, 2^43 in titans' single file, is under 120 m, and the
+ * ripple adds up to a second of riding: 240 m at hyperspace speeds; src/render/flock.ts `RIPPLE`)
+ */
+export const TRAIL_REACH = 400;
 /** samples closer than this along the road replace the last one rather than adding another, metres */
 const TRAIL_STEP = 0.25;
 /** samples kept: enough for TRAIL_REACH at TRAIL_STEP, with room to spare */
-const TRAIL_SIZE = 1024;
+const TRAIL_SIZE = 2048;
 
 /** One point of the front's path: across the road, its yaw and its lean. */
 export interface TrailPoint {
