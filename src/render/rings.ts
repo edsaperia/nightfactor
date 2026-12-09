@@ -16,12 +16,17 @@
  *   few pixels of line so the row reads as a tunnel of light well ahead.
  * - They follow the ribbon's twist, bow and roll like everything on it (bend.ts twists every material).
  *
+ * - The collection (collection.ts; Ed, 2026-12-09) is drawn here too, as more instances: at each zero, where its gate
+ *   stands, every shape ridden through so far stands as a large outline across the ribbon, a short series front to
+ *   back in the order collected, each slowly turning.
+ *
  * One draw call (an instanced quad, the ring drawn in its shader), compiled with the scene at load (the mesh is always
  * in it, with no instances while there is no row). Drawing only: where the rows are, and what they do, is the rules'.
  */
 import * as THREE from 'three';
 import type { Ramp } from '../sim/sim';
 import { live, quietly } from './colors';
+import { ARCH_MAX, Collection } from './collection';
 import { RAMP_LENGTH } from './ramps';
 import { RUNUP_RIPPLE_GAP, rippleLead, runupLength, RUNUP_MAX_LENGTH, RUNUP_MIN_LENGTH } from './runupPattern';
 
@@ -46,8 +51,25 @@ export const RING_SHOW = 640;
 const RING_SHOW_FADE = 140;
 /** seconds a row takes to fade in if it appears nearer (a ramp the strip has just made a ring row) */
 const RING_FADE_IN = 0.35;
-/** most rings drawn at once (two rows in view at the longest) */
-const MAX_RINGS = 40;
+/**
+ * most rings drawn at once (two rows in view at the longest), and room for the collection's series at the zeros in view
+ * (zeros come about 950 m apart and show from 980 m: three at most, one just passed), each with one arch fading out
+ */
+const SERIES_ZEROS = 3;
+const MAX_RINGS = 40 + SERIES_ZEROS * (ARCH_MAX + 1);
+/**
+ * The collection's series at each zero (collection.ts; Ed, 2026-12-09): the first collected at the zero itself, where
+ * its gate stands, each later one SERIES_GAP metres further on, a short tunnel of shapes the bikes ride through.
+ */
+export const SERIES_GAP = 10;
+/** seconds an arch takes to turn once in its own plane */
+export const ARCH_SPIN = 8;
+/** how far an arch reaches past the ribbon's edges, as a share of its half-width */
+const ARCH_SPAN = 1.12;
+/** an arch's line, metres wide close by (a far one keeps about a pixel and a bit, as a ring's does) */
+const ARCH_LINE = 0.14;
+/** how lit an arch is: well under a ring row's resting light near by, so it frames the view and hides nothing */
+const ARCH_LIT = 0.42;
 /** the brightest a ring is drawn in any channel (but for the flare as the bikes pass through): under a pole's glow */
 export const RING_CAP = 0.85;
 /**
@@ -125,6 +147,8 @@ void main() {
   float px = depth * uPixel;
   float grow = 1.0;
   vLine = min(0.45, max(0.06, px * 1.1) / uR);
+  // a shape of the collection (4): scaled up to span the ribbon, its line kept thin in metres rather than grown with it
+  if (aRing.w > 3.5) vLine = min(0.2, max(${ARCH_LINE.toFixed(2)}, px * 1.2) / (uR * length(instanceMatrix[0].xyz)));
   vFar = smoothstep(80.0, 400.0, depth);
   vQ = position.xy * 2.0 * 1.25;
   vec4 local = vec4(position.x * 2.0 * 1.25 * uR * grow, uR * uRise + position.y * 2.0 * 1.25 * uR * grow, 0.0, 1.0);
@@ -145,18 +169,19 @@ float pulse(float s) {
 }
 void main() {
   float r = length(vQ);
+  float ang = atan(vQ.y, vQ.x) - vTurn;
   // A shape row (Ed, 2026-12-09): a regular polygon with its corners on the circle, turned by vTurn. r becomes the
   // distance out in units of the polygon's own outline (1 on it), so the line, halo and disc below draw it as a circle's.
   if (vSides > 2.5) {
     float seg = 6.2831853 / vSides;
-    float a = atan(vQ.y, vQ.x) - vTurn;
-    float local = mod(a, seg) - 0.5 * seg;
+    float local = mod(ang, seg) - 0.5 * seg;
     r = r * cos(local) / cos(0.5 * seg);
   }
   // the last ring (1) and a burst through it (2)
   float last = step(0.5, vLast) * (1.0 - step(1.5, vLast));
-  float burst = step(1.5, vLast);
-  float wave = pulse(vS) * (1.0 - burst);
+  float burst = step(1.5, vLast) * (1.0 - step(3.5, vLast));
+  float arch = step(3.5, vLast);
+  float wave = pulse(vS) * (1.0 - burst) * (1.0 - arch);
   // the ring's line, and a soft halo round it (wider as a pulse goes through it, and in a burst)
   float d = abs(r - 1.0);
   float w = vLine * (1.0 + 0.6 * last + 0.8 * wave + 2.0 * burst);
@@ -170,6 +195,12 @@ void main() {
   // it comes up as the bikes near it. The rings rest well under their cap, so a pulse shows clearly against them.
   float near = 1.0 - vFar;
   float lit = (level * mix(0.15, 0.35, near) + wave * mix(0.9, 2.2, near) + 2.2 * vFlare + 0.4 * last * near);
+  // A shape of the collection: an even, quiet light, a little brighter on one side so its slow turn reads (a circle's too), and
+  // a narrower halo (it is many times a ring's size: a ring's halo would be metres wide).
+  if (arch > 0.5) {
+    lit = ${ARCH_LIT.toFixed(2)} * (0.7 + 0.3 * cos(ang)) + 1.2 * vFlare;
+    halo = exp(-d * d / (0.0015 + 6.0 * w * w)) * 0.3;
+  }
   vec3 col = uColor * (line * 1.8 + halo) * lit;
   col = mix(col, vec3(1.0) * lit * line, clamp(0.45 * wave * near + 0.6 * vFlare, 0.0, 0.85));
   // a faint disc of light inside the last ring: the +1's gate
@@ -203,6 +234,8 @@ export class RingRows {
   /** the bursts through a last ring: its lane's x, when */
   private bursts: { x: number; at: number; sides: number }[] = [];
   private shape: THREE.InstancedBufferAttribute;
+  /** the shapes ridden through in this stretch of hyperspace, drawn as arches ahead (collection.ts) */
+  readonly collection = new Collection();
 
   /** The bikes went through a ring row's last ring (the +1), in the lane at x: a ring of its light bursts round them. */
   burst(x: number, rampId = -1): void {
@@ -258,8 +291,11 @@ export class RingRows {
     ramps: readonly Ramp[], dist: number, speed: number, dt: number, bikeLanes: readonly number[], pixel: number,
     laneToX: (lane: number) => number, lift: (d: number) => number,
     skirt: (x: number, ahead: number) => number = () => 0,
+    road: ((d: number) => { centre: number; half: number }) | null = null,
+    zeros: readonly { ahead: number; fade: number }[] = [],
   ): void {
     this.time += dt;
+    this.collection.step(dt);
     const u = this.mat.uniforms;
     u.uColor.value.copy(live.ramp.color);
     u.uTime.value = this.time;
@@ -324,9 +360,57 @@ export class RingRows {
       shape[n * 2 + 1] = ringTurn(b.sides, 0);
       n++;
     }
+    n = this.drawArches(n, dist, lift, skirt, road, zeros);
     this.mesh.count = n;
     this.mesh.instanceMatrix.needsUpdate = n > 0;
     this.info.needsUpdate = n > 0;
     this.shape.needsUpdate = n > 0;
+  }
+
+  /**
+   * The collection's series at each zero (collection.ts): every shape collected so far, each an outline of its shape
+   * standing across the ribbon, the first collected at the zero (where its gate stands), each later one SERIES_GAP
+   * metres further on, turning slowly in its plane, flaring as the bikes go through it. No zero, or nothing collected: none.
+   * @param road the ribbon `d` metres along: its middle's x and half its width between the rails (metres); null draws none
+   * @param zeros the zeros near the bikes: how far ahead each is and how much of its gate is drawn (Hyperspace.zerosAhead)
+   */
+  private drawArches(
+    n: number, dist: number, lift: (d: number) => number, skirt: (x: number, ahead: number) => number,
+    road: ((d: number) => { centre: number; half: number }) | null,
+    zeros: readonly { ahead: number; fade: number }[],
+  ): number {
+    const c = this.collection;
+    if (!road || !c.arches.length) return n;
+    const R = RING_RADIUS * this.laneWidth;
+    const info = this.info.array as Float32Array;
+    const shape = this.shape.array as Float32Array;
+    for (const z of zeros.slice(0, SERIES_ZEROS)) {
+      for (const a of c.arches) {
+        if (n >= MAX_RINGS) break;
+        const fade = c.shown(a) * z.fade;
+        if (fade <= 0.001) continue;
+        const ahead = z.ahead + SERIES_GAP * a.slot;
+        if (ahead < -30) continue;
+        const d = dist + ahead;
+        // as wide as the ribbon there, rail to rail and a little over (the lanes in use widen and narrow with it)
+        const rib = road(d);
+        const sc = (Math.max(R * 2, rib.half * ARCH_SPAN) / R) * (0.8 + 0.2 * c.grown(a));
+        const half = sc * R;
+        const x = rib.centre;
+        // over the poles' skirts like a ring row: the highest swell across its foot
+        const swell = Math.max(skirt(x, ahead), skirt(x - half * 0.5, ahead), skirt(x + half * 0.5, ahead), skirt(x - half * 0.25, ahead), skirt(x + half * 0.25, ahead));
+        this.m4.makeScale(sc, sc, 1).setPosition(x, lift(d) + swell, -ahead);
+        this.mesh.setMatrixAt(n, this.m4);
+        info[n * 4] = 0;
+        info[n * 4 + 1] = ringFlare(ahead) * 0.5;
+        info[n * 4 + 2] = fade;
+        info[n * 4 + 3] = 4;
+        shape[n * 2] = a.sides;
+        // each turns once every ARCH_SPIN seconds from when it was collected, starting corner up (the same at every zero)
+        shape[n * 2 + 1] = ringTurn(a.sides, 0) + (2 * Math.PI * (c.now - a.at)) / ARCH_SPIN;
+        n++;
+      }
+    }
+    return n;
   }
 }

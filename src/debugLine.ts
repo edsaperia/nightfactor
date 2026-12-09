@@ -51,6 +51,8 @@ export interface DebugContext {
   near: string;
   /** after a ?replay=, whether the state it arrived at matches the one recorded */
   replayCheck?: boolean | null;
+  /** the load profile's lines (src/loadProfile.ts): this load's summary, and the last load's before this page */
+  load?: string[];
 }
 
 const m = (x: number) => `${Math.round(x)} m`;
@@ -98,6 +100,7 @@ export function debugLines(s: SimState, c: DebugContext): string[] {
   } else {
     lines.push(`no replay (${c.replay.off}) · near here: ${c.near}`);
   }
+  if (c.load) lines.push(...c.load);
   return lines;
 }
 

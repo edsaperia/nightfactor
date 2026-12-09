@@ -29,9 +29,9 @@ import { roadFloor, type Floor } from './sparkFloor';
 import { carryOldMachine, chooseTrick, isLoneJump, JUMP, jumpArc, landingBounce, packJump, packJumpDone, trickFrame, trickPivot, type PackJumpPoint, type Trick, type TrickFrame, type TrickKind } from './jumpMotion';
 import { Walls } from './walls';
 import { RunUps } from './runup';
-import { RingRows } from './rings';
+import { RingRows, rowSides } from './rings';
 import { bend, BEND_START, installBend, keepUntwisted, nearFade, sinkIntoVoid, twistBow, twistCam, twistOn, twistTable, updateBend, voidCam, voidFade, voidZone } from './bend';
-import { followRoll, Hyperspace, THIN_IN, THIN_OUT } from './hyperspace';
+import { edgesAt, followRoll, Hyperspace, THIN_IN, THIN_OUT } from './hyperspace';
 import { SURFACES } from './surfaces';
 import { makeLabel } from './labels';
 import { Trail } from './trail';
@@ -56,12 +56,14 @@ import { CALM, calmBody, calmLoose, calmStep, clearDanger, sweepLimits } from '.
 import { laneDanger, ORGANIC, PEEL, peelBias, peelCap, peelEagerness, peelGap, planPeel } from './peel';
 import { LaneBody, LEAN_CAP, MASS, MASS_LANE, RiderBody, type Sweep, sweepStep } from './laneMass';
 import { keepApart, keepApartFrom, LOOSE, looseOffset, looseWander } from './packLoose';
+import { unroll } from './unroll';
 import { FlockDrop, flockCap, flockFree, rippleDelay, flockLength, flockLong, flockLoose, flockTraits, FLOCK, packRoom, softRoom } from './flock';
 import { riderLean, riderSwingLanes, type RiderTraits, riderTraits, spreadPacks, varietyAmount, varietyReflex } from './riderVariety';
 import { perf, perfEnd, perfNote, perfSlow, perfStart } from '../perf';
 import { describeLevel, ladderFor, QualityLadder, startLevel } from './qualityLadder';
 import { otherBranchOf } from './otherBranch';
 import { TextureCache } from './textureCache';
+import { begin as loadBegin, count as loadCount, end as loadEnd } from '../loadProfile';
 
 export const look = {
   /** the nearest riders in the sculpted bodies, as rigid pieces (Ed, 2026-12-08, question 487; ?bodies=0 off; src/render/gameBodies.ts) */
@@ -672,6 +674,10 @@ const REST: RiderPose = { lean: 0, sway: 0, twist: 0, head: 0, tilt: 0, nod: 0, 
 const LAGGED: RiderPose = { ...REST };
 /** scratch for a rider's loose offset (src/render/packLoose.ts) */
 const LOOSE_OFF = { x: 0, z: 0 };
+/** scratch for `unroll` */
+const UNROLLED = { x: 0, y: 0 };
+
+
 /** scratch: the loose pack settings at `look.flock` (src/render/flock.ts), and a rider's flock traits */
 const FLOCK_LOOSE = { ...LOOSE };
 const FLOCK_TRAITS = { size: 1, timing: 1 };
@@ -706,6 +712,37 @@ function nextPose(pipeAllowed = true): { pose: RiderPose; hold: number } {
 
 /** How many meshes the warm-up draws a frame behind the loading screen (View.drawOnce). */
 const WARM_DRAW_BATCH = 8;
+
+/** A material's graphics state: blending, depth, culling, colour writes, stencil and polygon offset. */
+function materialState(m: THREE.Material): string {
+  return [
+    m.blending, m.blendSrc, m.blendDst, m.blendEquation, m.blendSrcAlpha, m.blendDstAlpha, m.blendEquationAlpha, m.premultipliedAlpha ? 1 : 0,
+    m.transparent ? 1 : 0, m.depthTest ? 1 : 0, m.depthWrite ? 1 : 0, m.depthFunc, m.side, m.colorWrite ? 1 : 0,
+    m.stencilWrite ? 1 : 0, m.polygonOffset ? 1 : 0, m.alphaToCoverage ? 1 : 0,
+  ].join(':');
+}
+
+/**
+ * What decides which shader and graphics state a draw needs (the warm-up draw's copies, one per key): the kind of
+ * object, its materials (each its own shader, blending and depth state), its shape's attributes (names, sizes,
+ * types, normalised) and index, and whether it takes shadows.
+ */
+export function pipelineKey(o: THREE.Object3D, programOf: (m: THREE.Material) => string | undefined = () => undefined): string {
+  const r = o as THREE.Mesh & { isInstancedMesh?: boolean; isSkinnedMesh?: boolean; isBatchedMesh?: boolean };
+  const kind = r.isInstancedMesh ? 'inst' : r.isSkinnedMesh ? 'skin' : r.isBatchedMesh ? 'batch' : (o as THREE.Sprite).isSprite ? 'sprite' : (o as THREE.Points).isPoints ? 'points' : (o as THREE.LineSegments).isLineSegments ? 'segs' : (o as THREE.Line).isLine ? 'line' : 'mesh';
+  // (a material by its compiled program where known, and the graphics state it draws with: many materials share both)
+  const mats = (Array.isArray(r.material) ? r.material : [r.material]).map((m) => (m ? `${programOf(m) ?? m.uuid}:${materialState(m)}` : '-')).join(',');
+  const g = r.geometry;
+  let shape = '';
+  if (g) {
+    shape = Object.keys(g.attributes).sort().map((n) => {
+      const a = g.attributes[n] as THREE.BufferAttribute;
+      return `${n}:${a.itemSize}:${a.array?.constructor?.name ?? 'i'}:${a.normalized ? 1 : 0}`;
+    }).join('|');
+    shape += `|idx:${g.index ? g.index.array.constructor.name : '-'}|morph:${Object.keys(g.morphAttributes).length}|groups:${g.groups.length}`;
+  }
+  return `${kind}/${mats}/${shape}/${o.receiveShadow ? 1 : 0}`;
+}
 
 /** Bikes made and thrown away at the start, so the shaders of their kinds are compiled before play (View.warmUp). */
 const WARM_BIKES: [number, Era][] = [
@@ -764,6 +801,10 @@ export class View {
   private runups: RunUps;
   /** in hyperspace, the ring rows that stand for jump ramps (rings.ts) */
   private rings: RingRows;
+  /** the shapes collected in this stretch of hyperspace, oldest first (collection.ts; for the scene harness) */
+  get collected(): number[] {
+    return this.rings.collection.shapes;
+  }
   private bursts: Bursts;
   /** spare bike models, by prime */
   private bikePool = new Map<string, Bike[]>();
@@ -1254,16 +1295,30 @@ export class View {
     }
     // Behind the loading screen: a few steps a frame, so its curve keeps drawing, then the compiling, which
     // a browser with parallel shader compiling does without holding the page.
+    // (each part timed for the load profile, src/loadProfile.ts)
+    loadBegin('samples');
     return new Promise((resolve) => {
       const run = () => {
         const t0 = performance.now();
         while (steps.length && performance.now() - t0 < 12) aside(steps.shift()!);
         if (steps.length) requestAnimationFrame(run);
-        else compile().then(() => {
-          // Once compiled, the draw (the next frame, so the curve keeps drawing).
-          if (!draw) resolve();
-          else requestAnimationFrame(() => void this.drawOnce(stage, true).then(resolve, () => resolve()));
-        }, () => resolve());
+        else {
+          loadEnd('samples');
+          loadBegin('compile');
+          compile().then(() => {
+            loadEnd('compile');
+            // Once compiled, the draw (the next frame, so the curve keeps drawing).
+            if (!draw) resolve();
+            else {
+              loadBegin('draw');
+              const done = () => {
+                loadEnd('draw');
+                resolve();
+              };
+              requestAnimationFrame(() => void this.drawOnce(stage, true).then(done, done));
+            }
+          }, () => resolve());
+        }
       };
       requestAnimationFrame(run);
     });
@@ -1279,10 +1334,21 @@ export class View {
    */
   private drawOnce(stage: THREE.Group, spread: boolean): Promise<void> {
     const copies: THREE.Object3D[] = [];
+    // One copy for each distinct pipeline: the same materials on a shape with the same attributes, drawn the same
+    // way, make the same shader and the same graphics state, so a thousand lamp posts need drawing once, not a
+    // thousand times (Ed's laptop's 30 s load, 2026-12-09: every mesh was drawn, 8 a frame, 20 s here).
+    const seen = new Set<string>();
+    const programOf = (m: THREE.Material): string | undefined => {
+      const p = (this.renderer.properties.get(m) as { currentProgram?: { cacheKey?: string; id?: number } }).currentProgram;
+      return p ? `p${p.id}` : undefined;
+    };
     aside(() => {
       const add = (o: THREE.Object3D) => {
         const r = o as THREE.Mesh;
         if (!(r.isMesh || (o as THREE.Sprite).isSprite || (o as THREE.Points).isPoints || (o as THREE.Line).isLine)) return;
+        const key = pipelineKey(o, programOf);
+        if (seen.has(key)) return;
+        seen.add(key);
         let c: THREE.Object3D;
         try {
           c = o.clone(false);
@@ -1296,6 +1362,7 @@ export class View {
       this.scene.traverse(add);
       stage.traverse(add);
     });
+    loadCount('draws', copies.length);
     const scene = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(16, 16) });
     const mirror = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType });
     // One batch of copies drawn, with the scene as it is (its lights decide which shaders), tiny, so it costs little.
@@ -1626,6 +1693,8 @@ export class View {
           this.bursts.ring(slot.x, e.ramp.d, c, 9, 0.5);
         }
         this.rings.burst(this.laneToX(e.ramp.lane), e.ramp.id);
+        // its shape joins the collection, at the back of the series of shapes at each zero (collection.ts; Ed, 2026-12-09)
+        this.rings.collection.add(rowSides(e.ramp.id));
         this.fovKick = Math.max(this.fovKick, 5);
       } else if (e.type === 'jump') {
         // Off the lip: each bike in the ramp's lane takes off, in a spray of the ramp's light.
@@ -2690,7 +2759,13 @@ export class View {
       const sc = r.bike.spec.scale;
       r.rideY = this.hyperspace.rideFoot(slot.x + x, -(rootBack + z), speed, RIDE_HALF_W * sc, RIDE_HALF_L * sc) - (slot.ride ?? 0);
       r.airY = hopY + r.rideY;
-      r.bike.group.position.set(x, r.airY, z);
+      // The lane's lean rolls its root about the lane's own line; a rider out to the side of it (a loose pack, a rider
+      // still lagging across in its own turn, a few metres out) would ride up and down with that roll like a seesaw,
+      // sinking into the road and bobbing (Ed, 2026-12-09: "Bikers now appear to be sinking into the floor when changing
+      // lanes"; "the bikes look like they bob up and down as if on the surface of water"). So each rider is placed in
+      // the rolled root where it stands on the road (`unroll`), and leans about its own wheels.
+      unroll(x, r.airY, slot.rollNow ?? 0, UNROLLED);
+      r.bike.group.position.set(UNROLLED.x, UNROLLED.y, z);
       if (r.leave < 0) {
         // (as wide as it looks from the camera: a rider dropped back towards it stands further out on screen)
         const camD = Math.max(2, this.camera.position.z);
@@ -3200,7 +3275,15 @@ export class View {
       state.ramps, dist, state.speed, dt, state.factors.map((_, i) => state.leadX + state.facing * i),
       (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)) / Math.max(1, this.renderer.domElement.height),
       this.laneToX, this.lift, (x, ahead) => this.hyperspace.skirtAt(x, ahead),
+      (d) => {
+        const e = edgesAt(roads.road, d);
+        const xl = this.laneToX(e.left - 0.5), xr = this.laneToX(e.right + 0.5);
+        return { centre: (xl + xr) / 2, half: (xr - xl) / 2 };
+      },
+      this.hyperspace.zerosAhead(dist),
     );
+    // The collection is hyperspace's: it fades when hyperspace ends, a wipeout's end of it too (collection.ts).
+    if (!inHyperspace(state, dist)) this.rings.collection.clear();
     this.wrecks.update(dist, dt, this.bursts, !state.alive || this.wipeShot, this.lift);
     // Sparks, debris and flashes rest on the surface as drawn: the road's levels and ramps, a broken deck, the
     // drawbridge's leaves (none over its channel), a jump ramp's face and the barriers (Ed, 2026-12-07: sparks clipped into the floor).
