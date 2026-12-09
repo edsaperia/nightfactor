@@ -28,6 +28,8 @@ export const LOOSE = {
   /** the wander: ± metres across and along at a 0.9 machine */
   wanderX: 0.06,
   wanderZ: 0.16,
+  /** a second, slower wander along on top (± metres at a 0.9 machine, its period 2.3 times the first's): 0 none */
+  wanderZ2: 0,
   /** the wander's period, seconds, each rider's own between these */
   periodMin: 3,
   periodMax: 7,
@@ -38,6 +40,11 @@ export const LOOSE = {
   abreast: 0.08,
   /** big machines in single file: neighbours at least this share of today's gap apart along */
   bigApartZ: 0.8,
+  /**
+   * 1 keeps riders apart on a smooth, elliptical spacing (the gap needed along shrinks smoothly as two move
+   * apart across), so two drifting past each other never jump; 0 the step from before (src/render/flock.ts)
+   */
+  smooth: 0,
 };
 
 /** A machine size above which a pack rides staggered single file (as `packPlace`). */
@@ -86,6 +93,7 @@ export function looseWander(id: number, size: number, t: number, amount: number,
   const pz = v.periodMin + (v.periodMax - v.periodMin) * riderHash(id, 24);
   out.x = a * v.wanderX * m * Math.sin((t * tau) / px + tau * riderHash(id, 25));
   out.z = a * v.wanderZ * m * Math.sin((t * tau) / pz + tau * riderHash(id, 26));
+  if (v.wanderZ2 > 0) out.z += a * v.wanderZ2 * m * Math.sin((t * tau) / (2.3 * pz) + tau * riderHash(id, 27));
   return out;
 }
 
@@ -102,11 +110,30 @@ export function keepApart(x: ArrayLike<number> & { [i: number]: number }, z: Arr
   const wide = sp.big ? Infinity : v.apartX * 2 * sp.across;
   const far = (sp.big ? v.bigApartZ : v.apartZ) * sp.row;
   const near = v.abreast * sp.row;
+  const smooth = v.smooth > 0 && !sp.big;
+  const ovalX = v.apartX * 2 * sp.across;
   for (let s = 0; s < sweeps; s++) {
     let moved = false;
     for (let i = 0; i < n; i++) {
       for (let j = i + 1; j < n; j++) {
         const dz = z[j] - z[i];
+        if (smooth) {
+          // The ellipse: two riders inside each other's oval are pushed apart along the line between them, so
+          // one coming up beside another swerves round it (an overtake) rather than jumping past it.
+          const ex = (x[j] - x[i]) / ovalX;
+          const ez = dz / far;
+          const r = Math.hypot(ex, ez);
+          if (r >= 1 - 1e-4) continue;
+          const ux = r > 1e-6 ? ex / r : 0;
+          const uz = r > 1e-6 ? ez / r : j > i ? 1 : -1;
+          const push = (1.01 - r) / 2;
+          x[j] += ux * push * ovalX * v.smooth;
+          x[i] -= ux * push * ovalX * v.smooth;
+          z[j] += uz * push * far;
+          z[i] -= uz * push * far;
+          moved = true;
+          continue;
+        }
         const need = Math.abs(x[j] - x[i]) < wide ? far : near;
         const gap = Math.abs(dz);
         if (gap >= need - 1e-4) continue;
@@ -119,5 +146,42 @@ export function keepApart(x: ArrayLike<number> & { [i: number]: number }, z: Arr
       }
     }
     if (!moved) break;
+  }
+}
+
+/** `x` kept within ±`room`, softly: unchanged up to 70% of it, then easing towards it, never past. */
+export function softRoom(x: number, room: number): number {
+  const knee = 0.7 * room;
+  const ax = Math.abs(x);
+  if (ax <= knee) return x;
+  const span = room - knee;
+  return Math.sign(x) * (knee + span * Math.tanh((ax - knee) / span));
+}
+
+/**
+ * `keepApart` from where the riders were (the flock, src/render/flock.ts): `x`, `z` are where each rider would
+ * be on its own this frame (in), and where it is drawn (out); `sx`, `sz` how far keeping apart moved each one
+ * last frame (in) and this frame (out). Each rider starts from last frame's move, eased off by `keep` (0..1),
+ * so the pack is already apart and is only nudged along the line between two riders: one coming up beside
+ * another swerves round it rather than jumping past, and nothing flips from frame to frame. Riders kept within
+ * ±`room` across. No allocation.
+ */
+export function keepApartFrom(
+  x: { [i: number]: number }, z: { [i: number]: number }, sx: { [i: number]: number }, sz: { [i: number]: number },
+  n: number, size: number, keep: number, v = LOOSE, room = Infinity,
+): void {
+  for (let i = 0; i < n; i++) {
+    const tx = x[i];
+    const tz = z[i];
+    x[i] = tx + sx[i] * keep;
+    z[i] = tz + sz[i] * keep;
+    sx[i] = tx;
+    sz[i] = tz;
+  }
+  keepApart(x as ArrayLike<number> & { [i: number]: number }, z as ArrayLike<number> & { [i: number]: number }, n, size, v);
+  for (let i = 0; i < n; i++) {
+    if (room < Infinity) x[i] = softRoom(x[i], room);
+    sx[i] = x[i] - sx[i];
+    sz[i] = z[i] - sz[i];
   }
 }
