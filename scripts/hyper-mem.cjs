@@ -186,4 +186,6 @@ async function main() {
   server.close();
 }
 
+module.exports = { counters };
+
 if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });

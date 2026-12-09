@@ -24,7 +24,7 @@ import { numberFont, onNumberFontReady } from './font';
 import { TextureCache } from './textureCache';
 
 /** the most recently used jackets (a bot at huge numbers meets a new prime with nearly every rider) */
-const cache = new TextureCache(200);
+const cache = new TextureCache(32, 'jackets', 256, 320);
 
 /** One page of a jacket number: its rows, and how many columns its tile has (0: a single line, as large as will fit). */
 export interface JacketPage {

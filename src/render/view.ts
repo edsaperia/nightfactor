@@ -61,6 +61,7 @@ import { riderLean, riderSwingLanes, type RiderTraits, riderTraits, spreadPacks,
 import { perf, perfEnd, perfNote, perfSlow, perfStart } from '../perf';
 import { describeLevel, ladderFor, QualityLadder, startLevel } from './qualityLadder';
 import { otherBranchOf } from './otherBranch';
+import { TextureCache } from './textureCache';
 
 export const look = {
   /** the nearest riders in the sculpted bodies, as rigid pieces (Ed, 2026-12-08, question 487; ?bodies=0 off; src/render/gameBodies.ts) */
@@ -970,6 +971,8 @@ export class View {
   private timeNextFrame = false;
 
   constructor(canvas: HTMLCanvasElement, private t: Tuning, state: SimState) {
+    // The number caches (holograms, labels, jackets) never free what this scene still holds (src/render/textureCache.ts).
+    TextureCache.roots.add(this.scene);
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     // Phones and tablets (a coarse pointer) start at 1.5x: much cheaper, and hard to tell apart on a
     // small screen (Ed, 2026-12-05). Desktops keep up to 2x.
@@ -1925,9 +1928,12 @@ export class View {
   }
 
   private getBike(prime: number, era: Era = this.era): Bike {
-    const bike = this.bikePool.get(bikeKey(prime, era))?.pop() ?? bikeForPrime(prime, era);
+    const pooled = this.bikePool.get(bikeKey(prime, era))?.pop();
+    const bike = pooled ?? bikeForPrime(prime, era);
     this.primeOfBike.set(bike, prime);
     recolourBike(bike, prime);
+    // A bike from the pool was out of the scene, so the number cache may have freed its jacket's texture: put it on again.
+    if (pooled) bike.setJacket(String(prime), livePrime(prime).baseColor);
     return bike;
   }
 
