@@ -388,6 +388,13 @@ function wander(t: number, phase: number): number {
 
 /** A new bike rides up from this far behind, in this many seconds; a leaving one drops back the same way. */
 const ARRIVE_FROM = 15;
+/**
+ * A rider's footprint over the poles' skirts (hyperspace), metres either side of its middle and either way along the
+ * road, at scale 1: a figure of light and the bike it rides, a little generous, so it rides on top of the highest swell
+ * anywhere under it (Hyperspace.rideFoot).
+ */
+const RIDE_HALF_W = 0.5;
+const RIDE_HALF_L = 1.1;
 const ARRIVE_TIME = 0.34;
 const LEAVE_TIME = 0.36;
 /** A bike left on the branch not taken is let go once it is this far ahead, metres (by then it is a speck in the mist, if not already out of sight behind the towers). */
@@ -531,6 +538,8 @@ interface Slot {
   /** seconds since it left a jump ramp, or -1 on the ground; and how high it is flying now (metres) */
   jumpT: number;
   air: number;
+  /** the height its root rides at over the poles' skirts (hyperspace), which each rider of its pack corrects for its own place */
+  ride?: number;
   /**
    * A pack over a jump ramp (Ed, 2026-12-07): seconds since its front left the lip, until its last rider
    * has landed (-1 or unset: not jumping as a pack). Each rider then takes the ramp in its own turn (packJump).
@@ -651,6 +660,8 @@ interface Rider {
   /** over a jump ramp in a pack: where this rider is in its own jump, and its height above the pack's root (metres) */
   hop?: PackJumpPoint;
   airY?: number;
+  /** how much higher than its pack's root this rider rides over the poles' skirts where it is (hyperspace; may be below 0) */
+  rideY?: number;
 }
 
 const REST: RiderPose = { lean: 0, sway: 0, twist: 0, head: 0, tilt: 0, nod: 0, fist: 0, pipe: 0 };
@@ -2643,8 +2654,13 @@ export class View {
         // The jacket number ticks up part way through its own flight.
         this.putJacket(slot, r, hop.t >= JUMP_TICK * air ? slot.number : slot.shown);
       } else if (r.hop) r.hop = undefined;
-      r.airY = hopY;
-      r.bike.group.position.set(x, hopY, z);
+      // Over the poles' skirts each rider rides its own swell, where it is in the pack, across its whole footprint: the
+      // root rides the front's, and a rider beside it or far behind it (the flock falls back many metres) met a
+      // different swell and sank into it (Ed, 2026-12-09: "Light riders go into the ribbon (probably pole skirts again)").
+      const sc = r.bike.spec.scale;
+      r.rideY = this.hyperspace.rideFoot(slot.x + x, -(rootBack + z), speed, RIDE_HALF_W * sc, RIDE_HALF_L * sc) - (slot.ride ?? 0);
+      r.airY = hopY + r.rideY;
+      r.bike.group.position.set(x, r.airY, z);
       if (r.leave < 0) {
         // (as wide as it looks from the camera: a rider dropped back towards it stands further out on screen)
         const camD = Math.max(2, this.camera.position.z);
@@ -2742,7 +2758,7 @@ export class View {
       for (let w = 0; w < 2; w++) r.bike.wheels[w].rotation.z -= (speed * dt) / r.bike.wheelRadii[w];
       const tail = r.bike.tailLight;
       r.trail.mesh.visible = alive;
-      r.trail.update(dist, slot.x + x, tail.y + (slot.air ?? 0) + hopY, tail.z + 0.05 + rootBack + z, r.bike.tailWidth * 1.15, streak);
+      r.trail.update(dist, slot.x + x, tail.y + (slot.air ?? 0) + (r.airY ?? hopY), tail.z + 0.05 + rootBack + z, r.bike.tailWidth * 1.15, streak);
     }
     // The pack's jump is over once its last rider has landed and settled: every jacket shows the new number.
     if (rippling && slot.packT! >= packJumpDone(packBack, speed, air)) {
@@ -2750,8 +2766,8 @@ export class View {
       slot.shown = slot.number;
       for (const r of slot.pack) {
         r.hop = undefined;
-        r.airY = 0;
-        r.bike.group.position.y = 0;
+        r.airY = r.rideY ?? 0;
+        r.bike.group.position.y = r.airY;
         r.bike.group.rotation.x = 0;
         this.putJacket(slot, r, slot.number);
       }
@@ -3513,7 +3529,11 @@ export class View {
       else this.beamColor(underMat.color, slot.color).multiplyScalar(0.4);
       // Over a pole's skirt (hyperspace; drawing only): the rider lifts off ahead of the swell and glides down past it
       // (Ed, 2026-12-08: "to smooth out going over bumps in the ribbon at high speed, the bikes can raise off the surface").
-      air += this.hyperspace.rideAt(slot.x, -(back + leapBack), state.speed);
+      // (Over the highest swell anywhere under the front rider, not only under its middle; each rider of a pack rides its
+      // own, where it is: ridePack. Ed, 2026-12-09: "Light riders go into the ribbon (probably pole skirts again)".)
+      const sc = slot.bike.spec.scale;
+      slot.ride = this.hyperspace.rideFoot(slot.x, -(back + leapBack), state.speed, RIDE_HALF_W * sc, RIDE_HALF_L * sc);
+      air += slot.ride;
       if (drops.size) {
         slot.air = air + fallY;
         slot.root.position.set(slot.x, air + fallY, back + leapBack + (slot.drop ?? 0));
@@ -3562,6 +3582,7 @@ export class View {
       }
       const slot = l.slot;
       const back = l.t * l.t * ARRIVE_FROM;
+      slot.ride = 0;
       slot.root.position.set(slot.x, 0, back);
       slot.root.rotation.set(0, 0, 0);
       slot.convoy = false;
