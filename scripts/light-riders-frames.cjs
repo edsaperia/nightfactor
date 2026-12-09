@@ -7,7 +7,7 @@
  * - entering at a billion (`?hyperspace=near&score=1000000005`): the machines streaming away tail first and
  *   the figures gathering, then riding, leaning about 27°;
  * - at 100 trillion (flat, half turned to glitter) and at the top (`score=9007199254740881`, all glitter);
- * - leaving below 100 million (`score=99999989`, the strip's end follows 600 m on): the bikes re-forming
+ * - leaving below 500 million (`score=99999989`, the strip's end follows 600 m on): the bikes re-forming
  *   round the figures, in the era the number has fallen to;
  * - the pause screen in hyperspace.
  *
