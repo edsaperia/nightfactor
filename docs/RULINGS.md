@@ -143,3 +143,4 @@ Ed's name for it (Ed, 2026-12-07, questions 449 to 456; mock-ups in draft PR #11
 - **No depth-of-field blur** in the distance (Ed, 2026-12-06).
 - **Lean cap and level headlights** (Ed, 2026-12-08, question 530): a bike leans at most 20° in a lane change (it was 34°), and its headlight beam stays level, never rolling with the lean.
 - **No shock rings under a smash** (Ed, 2026-12-08: "There are expanding circles under a smash, please remove"): a smash, and a smash wall coming down, no longer throw expanding rings across the road; the flash, the pillar of fire and the wreckage stay. (A hit, a ramp landing and a ring row's last ring keep theirs.)
+- **No halos on the riders** (Ed, 2026-12-09: "Remove halos from bikers that have halos"): the starship riders' ring of light over the head is gone; the aura stays.
