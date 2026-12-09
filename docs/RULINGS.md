@@ -45,6 +45,7 @@ Every decision Ed has made about the game, grouped by topic. Each carries who de
 
 ## Ramps and rings
 
+- **Shape rows** (Ed, 2026-12-09: "Let's start by just putting the shape rows into the game visually. They work just like the circles, but the shapes are slightly rotated along the line. Triangles, squares, pentagons, hexagons, and circles. Each row picks one randomly. They don't do anything different yet"): drawing only; the first step towards a hyperspace puzzle built on them.
 - **Jump ramps** (#27): only the bikes in the ramp's lane jump, each lands one number higher, and the formation does not re-form until the player changes the number again.
 - **Bigger jumps and tricks** (Ed, 2026-12-06, PR #90): 1.5 s in the air (was 0.8; Ed: "prioritise the jump being cool"), drawn about 4 m high (Ed kept 4 m, 2026-12-07). A rider alone over a ramp does a trick from the ramp's id (backflip, barrel roll and spin twice round; superman, no-hander, heel clicker with the bike laid over); packs jump plain.
 - **The ramp's lane is clear for the whole flight** (Ed, 2026-12-07): from the ramp to the landing plus half a second of riding at the jumper's speed (`rampLandingClear`).
