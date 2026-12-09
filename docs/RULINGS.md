@@ -93,6 +93,7 @@ Ed's name for it (Ed, 2026-12-07, questions 449 to 456; mock-ups in draft PR #11
 
 ## HUD, dial and tutorial
 
+- **The burning high score is brighter, with a slight bloom** (Ed, 2026-12-09), in the city and in hyperspace; in play only, not on the pause screen.
 - **Numbers and HUD are in Zen Dots** (#8); bespoke numerals were explored and not pursued (#9 closed, branch kept).
 - **HUD layout** (Ed, 2026-12-06, replacing the equation HUD's corners of PR #45):
   - The dial (Ed's "speedometer") is at the **top centre** on a portrait screen and at the **left middle** in landscape (a desktop, a phone on its side; Ed, 2026-12-06, in the builder's session; the top left since 2026-12-08, below), 1.3 times its old size, its ticks, laps and segment digits unchanged (8 to 2 o'clock, once round per 60, each lap deeper; not the speed), with no background and **no "="**.

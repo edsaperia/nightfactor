@@ -812,6 +812,8 @@ export class Hud {
    * gently with the sound muted); with no music running at all they keep a gentle beat of their own at the
    * tempo the music would have at this speed.
    */
+  /** the --fire last set on the score (see peakEffect) */
+  private fireShown = 0;
   private peakEffect(state: SimState): void {
     const now = performance.now();
     const dt = this.fxLast < 0 ? 0 : Math.min(0.1, (now - this.fxLast) / 1000);
@@ -833,6 +835,13 @@ export class Hud {
     const env = Math.max(lead, Math.exp(-5 * phase));
     const gentle = !fromMusic || this.beat!.muted;
     const level = this.dots.update(want, now, gentle ? 0.9 + 0.15 * env : 0.8 + 0.4 * env, this.voidK);
+    // Burning, the score is brighter and blooms a little (Ed, 2026-12-09: "needs to be brighter when it's on fire ...
+    // maybe slight bloom"): --fire, 0 to 1, lifts the canvas's brightness and a soft glow round it (index.html).
+    const fire = Math.round(Math.min(1, level) * 20) / 20;
+    if (fire !== this.fireShown) {
+      this.fireShown = fire;
+      this.scoreBox.style.setProperty('--fire', String(fire));
+    }
     if (peakFxParam === 'log' && level > 0) this.logBeat(now, phase, level, fromMusic);
   }
 
