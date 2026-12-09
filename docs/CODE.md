@@ -131,7 +131,8 @@ src/audio/     Sound, driven by the same events.
                  rewind) synthesised at each section's start and end; the place in the reading and the switch saved in
                  localStorage; on the game's AudioContext, so the Sound switch and pausing stop it too
   reading/lines.json  the reading: every line with its id and text, in order, equations said in words, with flags for repeated,
-                 added and moved lines, where each section starts and ends (the tape), and how to say Riemann
+                 slow (word by word), added and moved lines, where each section starts and ends (the tape), and how to say
+                 Riemann; ids never move (a cut leaves a gap, a split adds a letter: l019b)
 src/hud.ts     The score (the peak), banners, the best score (saved in the browser, shown nowhere), the pause screen's logo, score and controls (Resume, Tutorial, QR code, the Voice and Sound switches, the Credits card, Debug); sizes, places and glows the dial.
 src/scoreDots.ts  The High Score drawn as a dot matrix on a small canvas, its "HI SCORE" label in a 5-dot font, and the digits burning at your peak (fire bands; a block glitch in hyperspace). The flame simulation, the bands, the glitch and the label font are pure and tested.
 src/qr.ts         The pause screen's QR code for nightf.actor (qrcode-generator, level H): which modules are fixed patterns, each frame's glitch colours (scoreDots' blocks, bright colours only) and the cells to draw; drawn by hud.ts. Pure; decoded in test/qr.test.ts.

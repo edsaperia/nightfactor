@@ -55,11 +55,13 @@ export interface WhisperEntry {
   section?: string;
   skip?: string;
   adapted?: boolean;
-  /** a critical phrase said twice */
+  /** a critical phrase said twice (or, since Ed's edit of 2026-12-09, said again as a line of its own: l019b, l279b) */
   repeat?: boolean;
+  /** said word by word, a pause at each full stop (how scripts/whisper-render.py renders it; Ed, 2026-12-09) */
+  slow?: boolean;
   /** not in the paper (the opening line, the closing credit) */
   added?: boolean;
-  /** moved from earlier in the paper (the acknowledgements, to the end) */
+  /** moved from earlier in the paper (none since Ed cut the acknowledgements, 2026-12-09) */
   moved?: boolean;
   /** the first or last line of a section: the cassette and answering-machine sounds play before or after it */
   sectionStart?: boolean;
