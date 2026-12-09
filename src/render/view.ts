@@ -168,6 +168,12 @@ export const look = {
    */
   critLine: 1,
   /**
+   * The ribbon's edges in hyperspace (Ed, 2026-12-09, question 546: "A low light curtain but going down instead of up,
+   * and studs instead of a line"; hyperspace.ts EDGE_STUD_SPACING): 1 = each rail a row of studs of light, with a curtain
+   * of light hanging below each edge; 0 = the continuous rails before, and no curtains; a share between.
+   */
+  ribbonEdge: 1,
+  /**
    * River crossings (src/render/rivers.ts, river.ts): now and then the towers end and the road crosses a
    * river on a bridge, the sky and the zeta range open over the water. The share of the usual crossings:
    * 0 = none, and the picture is exactly as before them.
@@ -3708,6 +3714,7 @@ export class View {
       drawHeight: this.renderer.domElement.height,
       pixel: (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)) / Math.max(1, this.renderer.domElement.height),
       lead: look.hyperLead,
+      ribbonEdge: look.ribbonEdge,
     });
     // Through a zero's gate of light (Ed, question 519): a soft flash of its light round the formation, and a small kick.
     if (strip.gatesNow > 0) {
