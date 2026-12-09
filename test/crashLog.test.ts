@@ -7,7 +7,7 @@ function memStore(): Store & { data: Map<string, string> } {
 }
 
 const crumb = (at: number, extra: Partial<Crumb> = {}): Crumb => ({
-  at, up: 42, lines: 'Night Factor abc · seed 1', replay: 'CODE', heapMb: 120, geometries: 300, textures: 40, programs: 70, audio: 'bars held 2, contexts made 90', ...extra,
+  at, up: 42, lines: 'Night Factor abc · seed 1', replay: 'CODE', heapMb: 120, geometries: 300, textures: 40, programs: 70, audio: 'bars held 2, contexts made 90', caches: 'numbers 12 (3 MB)', ...extra,
 });
 
 describe('crash log', () => {
@@ -86,10 +86,10 @@ describe('crash log', () => {
 
   it('writes the report lines', () => {
     const t = crumbText(crumb(0));
-    expect(t).toContain('heap 120 MB · geometries 300 · textures 40 · programs 70 · audio bars held 2, contexts made 90');
+    expect(t).toContain('heap 120 MB · geometries 300 · textures 40 · programs 70 · caches numbers 12 (3 MB) · audio bars held 2, contexts made 90');
     expect(t).toContain('Night Factor abc · seed 1');
     expect(t).toContain('replay CODE');
-    expect(crumbText(crumb(0, { heapMb: undefined, audio: undefined }))).toContain('heap ? · geometries');
+    expect(crumbText(crumb(0, { heapMb: undefined, audio: undefined, caches: undefined }))).toContain('heap ? · geometries');
     const lines = endedText([{ started: 0, crumb: crumb(1000) }, { started: 0, crumb: crumb(500) }]);
     expect(lines[0]).toMatch(/^Last session ended unexpectedly at \d{4}-\d\d-\d\d \d\d:\d\d:\d\d/);
     expect(lines[1]).toMatch(/^Session before \(2\) ended unexpectedly/);

@@ -40,6 +40,7 @@ import { frameFormation } from './poseFrame';
 import { detailBike, detailPhase, type DetailStats } from './closeDetail';
 import { rideFrame, RIDE_FROM, RIDE_STAGGER, waitingDistance } from './rideIn';
 import { perfEnd, perfStart } from '../perf';
+import { TextureCache } from './textureCache';
 
 const COMPOSITE = {
   uniforms: {
@@ -244,6 +245,7 @@ export class PauseScene {
   readonly buildLog: { key: string; ms: number; steps: number; bikeMs: number; worstStep: number; trisBefore: number; trisAfter: number; energy: boolean; bodyTris: number; bodyParts?: { body: number; gloves: number; boots: number } }[] = [];
 
   constructor(private canvas: HTMLCanvasElement) {
+    TextureCache.roots.add(this.scene);
     this.scene.add(this.hemi, this.key, this.key.target, this.rimL, this.rimR, this.sweep);
     this.key.position.set(-3, 4.5, 6);
     this.key.castShadow = true;
