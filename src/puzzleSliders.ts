@@ -8,11 +8,8 @@ const PARTS: { key: string; label: string }[] = [
   { key: 'sweep', label: 'sweeps' },
   { key: 'bow', label: 'bow' },
   { key: 'twist', label: 'twist' },
-  { key: 'roll', label: 'barrel rolls' },
-  { key: 'dive', label: 'rises & dives' },
-  { key: 'bend', label: 'road curve' },
-  { key: 'bendRate', label: 'curve rate' },
 ];
+// (barrel rolls, rises and dives, the road's curve and its rate fixed where Ed set them, 2026-12-09: view.ts look.puzzleShape)
 
 export function attachPuzzleSliders(shape: Record<string, number>): void {
   const panel = document.createElement('div');

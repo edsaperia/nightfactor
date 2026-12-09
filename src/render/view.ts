@@ -163,7 +163,9 @@ export const look = {
    * dives, at a quarter of their depth (12 to 22 m, not 50 to 90), anywhere in the field; then "less curve": the sweeps
    * at a tenth, and the road's own curve (look.bend) at `bend` in hyperspace. On screen as sliders (src/puzzleSliders.ts).
    */
-  puzzleShape: { sweep: 0.1, bow: 0.25, twist: 0, roll: 0, dive: 0.25, bend: 0.3, bendRate: 0.3 },
+  // (rolls, rises and dives, and the road's curve and its rate as Ed set them on the sliders, 2026-12-09: "road curve 0.55,
+  // curve rate 0.15, rises and dives 1.5, barrel rolls 1. Fix those")
+  puzzleShape: { sweep: 0.1, bow: 0.25, twist: 0, roll: 1, dive: 1.5, bend: 0.55, bendRate: 0.15 },
   stripRoll: 6,
   /**
    * The lead-in to and out of hyperspace on the horizon (Ed, 2026-12-09: "at least I should see the horizon start
