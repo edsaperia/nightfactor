@@ -630,7 +630,7 @@ float zeroSwell(float zs) {
 /**
  * The smooth light language for the critical line and the edges (Ed, 2026-12-09: "Pixellated style for the critical line
  * and edges feels wrong mixed with the rest of the ribbon which is smooth. Instead let's look at a dots and studs and
- * motes direction"; look.ribbonDots, for Ed to choose): round, soft, anti-aliased in world space (lightDots.ts), in three
+ * motes direction"; look.ribbonDots; Ed chose beads, 2026-12-09: "beads it is"): round, soft, anti-aliased in world space (lightDots.ts), in three
  * variants, each the critical line, the edges and the curtains together. 1 beads: the line a row of round silver beads,
  * swelling and pulsing into a big bead ringed with light at each zero; the edges rows of round dots. 2 cat's eyes: the line
  * a fine smooth thread with a white road stud every 12 m, a pulse of light running along it into each zero and the studs
@@ -1591,7 +1591,7 @@ export interface HyperspaceScene {
   lead?: number;
   /** look.ribbonEdge (view.ts): 0 the continuous rails, 1 the studs and the light curtains below the edges (Ed, question 546) */
   ribbonEdge?: number;
-  /** look.ribbonDots (view.ts): the critical line's and the edges' language, 0 the pixel style, 1 beads, 2 cat's eyes, 3 motes (lightDots.ts) */
+  /** look.ribbonDots (view.ts): the critical line's and the edges' language, 1 beads (the default, Ed's choice), 0 the pixel style, 2 cat's eyes, 3 motes (lightDots.ts) */
   ribbonDots?: number;
 }
 
@@ -2100,7 +2100,7 @@ export class Hyperspace {
     }
     // the critical line's look (look.critLine), its clock, where along the road, and its block size
     u.uCritLine.value = p.critLine ?? 1;
-    u.uDots.value = Math.round(Math.max(0, Math.min(3, p.ribbonDots ?? 0)));
+    u.uDots.value = Math.round(Math.max(0, Math.min(3, p.ribbonDots ?? 1)));
     u.uTime.value = this.time;
     u.uDist.value = dist % 4096;
     u.uCell.value = glitchCell(p.drawHeight ?? 800);

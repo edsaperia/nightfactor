@@ -42,5 +42,5 @@ float ldMotes(vec2 p, vec2 g, float r, float fwMax, float t, float dens, float s
 }
 `;
 
-/** The variants of look.ribbonDots: 0 the pixel style (question 547), 1 beads, 2 cat's eyes, 3 motes. */
+/** The variants of look.ribbonDots: 0 the pixel style (question 547), 1 beads (the default: Ed, 2026-12-09, "beads it is"), 2 cat's eyes, 3 motes. */
 export const RIBBON_DOTS_VARIANTS = ['pixel', 'beads', "cat's eyes", 'motes'] as const;
