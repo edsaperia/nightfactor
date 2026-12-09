@@ -24,6 +24,7 @@ import * as THREE from 'three';
 import type { AuxRoad, RoadSegment, Stretch } from '../sim/sim';
 import { keepUntwisted, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP } from './bend';
 import { live, livePrime, primeColor } from './colors';
+import { linearToOklab, oklabToLinear } from './colorMath';
 import { RING_CAP } from './rings';
 import { ROAD_BEHIND } from './reach';
 import { gramBetween, zerosBetween } from './stripMath';
@@ -138,10 +139,28 @@ export function gateFlash(ahead: number): number {
  */
 // (Ed, 2026-12-08: "increase the amount of skirt": higher and wider, 5.5 m at the pole, about 3.2 m in the next lane,
 // 1.5 m two lanes over, under a metre three lanes out, gone by four; it was 4 m, 1.7 m, 0.7 m and nothing three out)
-export const SKIRT_HEIGHT = 5.5;
-export const SKIRT_WIDTH = 3.6;
+// (Ed, 2026-12-09: "make them join the ribbon even more smoothly / bigger skirt / lower curvature": 7 m at the pole and
+// half as wide again, so its crown is about two-thirds as sharply curved, and it dies away over its last 7 m, out to
+// 20 m, where it ended over 3 m at 12 m)
+export const SKIRT_HEIGHT = 7;
+export const SKIRT_WIDTH = 5.2;
 export const SKIRT_STRETCH = 10;
-export const SKIRT_REACH = 12;
+export const SKIRT_REACH = 20;
+/** metres over which the skirt dies away to nothing at its edge */
+export const SKIRT_EDGE = 7;
+/**
+ * How much of the pole's own colour the skirt takes on at its crown (Ed, 2026-12-09: "fade into ribbon colour (I see a
+ * little pool of different colour at the base)"): the ribbon over a skirt is tinted with its pole's top colour by how
+ * high the skirt stands there (its height over SKIRT_HEIGHT, squared), so its crown is nearly the pole's colour and its
+ * foot is exactly the ribbon's own; the pole's foot is drawn in the same colour as the crown it stands in. It replaces
+ * the pool of the hazard colour that the ribbon drew round each foot.
+ */
+export const SKIRT_TINT = 0.75;
+/** the tint's reach: a soft round falloff about SKIRT_TINT_R metres across, SKIRT_TINT_STRETCH times longer along the road */
+export const SKIRT_TINT_R = 2.2;
+export const SKIRT_TINT_STRETCH = 4;
+/** the tint's colour, the pole's top colour this bright (the pole's own is as bright as the hazard colour, a glow) */
+export const SKIRT_TINT_BRIGHT = 0.6;
 /**
  * How far a pole's foot is sunk into the top of its skirt, metres (Ed, 2026-12-08: "I can see a gap at their base"): the
  * pole's lowest half metre fades out to nothing, so standing on the skirt's top it showed a band of the ribbon under it.
@@ -158,10 +177,33 @@ export const POLE_SINK = 1.1;
  * hazard colour, 1 to POLE_SCALE.length further bands out (fractional while blending).
  */
 export const POLE_NEAR = 70;
-export const POLE_BAND = 130;
-export const POLE_BLEND = 45;
-/** the palette's prime-scale colours a pole's top passes through, far (last) to near (first): its scale's 11th, 8th, 5th and 2nd */
-export const POLE_SCALE = [31, 19, 11, 3];
+// (Ed, 2026-12-09: "the colour change of the poles over distance should be more pronounced, perhaps it can cycle through
+// more colours, and make the colour more saturated": seven bands 105 m deep where there were four 130 m deep, each colour
+// five steps along the palette's scale from the last, so neighbouring bands are far apart in hue, and each pushed to as
+// much chroma as its lightness allows (poleSaturate); a 35 m blend over each band's edge)
+export const POLE_BAND = 105;
+export const POLE_BLEND = 35;
+/**
+ * the palette's prime-scale colours a pole's top passes through, near (first) to far (last): its scale's 11th, 4th, 9th,
+ * 2nd, 7th, 12th and 5th (each five on from the last, round the twelve), so the step from band to band is plain to see
+ */
+export const POLE_SCALE = [31, 7, 23, 3, 17, 37, 11];
+/** how far a pole top's colour is pushed towards full chroma (1 none; the most its lightness allows is never passed) */
+export const POLE_CHROMA = 2.2;
+/**
+ * A colour (linear RGB, 0 to 1) with its OKLab chroma pushed up to POLE_CHROMA times, its lightness and hue kept, but no
+ * further than stays displayable (every channel in 0..1), so it is as saturated as it can be and as light as it was.
+ */
+export function poleSaturate(rgb: [number, number, number]): [number, number, number] {
+  const [L, a, b] = linearToOklab(rgb);
+  const ok = (k: number) => oklabToLinear([L, a * k, b * k]).every((v) => v >= -1e-4 && v <= 1 + 1e-4);
+  let lo = 1;
+  let hi = POLE_CHROMA;
+  if (ok(hi)) lo = hi;
+  else for (let i = 0; i < 12; i++) { const m = (lo + hi) / 2; if (ok(m)) lo = m; else hi = m; }
+  const out = oklabToLinear([L, a * lo, b * lo]);
+  return [Math.max(0, out[0]), Math.max(0, out[1]), Math.max(0, out[2])];
+}
 export function poleTopStep(ahead: number): number {
   let step = 0;
   for (let j = 0; j < POLE_SCALE.length; j++) {
@@ -211,7 +253,7 @@ export function skirtHeight(dx: number, dz: number, fade = 1): number {
   const zz = dz / SKIRT_STRETCH;
   const r = Math.sqrt(dx * dx + zz * zz);
   if (r >= SKIRT_REACH) return 0;
-  const t = Math.max(0, Math.min(1, (r - (SKIRT_REACH - 3)) / 3));
+  const t = Math.max(0, Math.min(1, (r - (SKIRT_REACH - SKIRT_EDGE)) / SKIRT_EDGE));
   return (fade * SKIRT_HEIGHT * (1 - t * t * (3 - 2 * t))) / (1 + (r * r) / (SKIRT_WIDTH * SKIRT_WIDTH));
 }
 
@@ -236,6 +278,42 @@ export function voidAt(hyperspace: readonly Stretch[], d: number, wipe = 1): num
   return k;
 }
 
+/** a skirt's height over SKIRT_HEIGHT dx metres across and dz along the road from its pole's foot (skirtHeight) */
+const SKIRT_GLSL = /* glsl */ `
+float skirtF(float dx, float dzRoad) {
+  float dz = dzRoad / ${SKIRT_STRETCH.toFixed(1)};
+  float r = sqrt(dx * dx + dz * dz);
+  float t = clamp((r - ${(SKIRT_REACH - SKIRT_EDGE).toFixed(1)}) / ${SKIRT_EDGE.toFixed(1)}, 0.0, 1.0);
+  return (1.0 - t * t * (3.0 - 2.0 * t)) / (1.0 + r * r / ${(SKIRT_WIDTH * SKIRT_WIDTH).toFixed(2)});
+}
+`;
+/**
+ * The ribbon's colour over the poles' skirts: tinted towards each pole's top colour by how high its skirt stands there
+ * (SKIRT_TINT), to nothing at the skirt's foot; near poles' tints blend by their heights.
+ */
+const SKIRT_TINT_GLSL = /* glsl */ `
+vec3 skirtTint(vec3 col, float x, float ahead) {
+  vec3 sum = vec3(0.0);
+  float wsum = 0.0;
+  float keep = 1.0;
+  for (int i = 0; i < ${MAX_SING}; i++) {
+    if (i >= uSingN) break;
+    float dx = x - uSing[i].x;
+    float dz = (ahead - uSing[i].y) / ${SKIRT_TINT_STRETCH.toFixed(1)};
+    float r2 = dx * dx + dz * dz;
+    // (past four of its radii a tint is under 0.04%: skip its exp)
+    if (r2 > ${(16 * SKIRT_TINT_R * SKIRT_TINT_R).toFixed(2)}) continue;
+    float h = uSing[i].w * exp(-r2 / ${(2 * SKIRT_TINT_R * SKIRT_TINT_R).toFixed(2)});
+    keep *= 1.0 - h;
+    sum += uSingCol[i] * h;
+    wsum += h;
+  }
+  float hh = 1.0 - keep;
+  if (wsum < 1e-4) return col;
+  return mix(col, sum / wsum * ${SKIRT_TINT_BRIGHT.toFixed(2)}, ${SKIRT_TINT.toFixed(2)} * hh);
+}
+`;
+
 const RIBBON_VERT = /* glsl */ `
 #define TWIST_SURFACE
 uniform vec4 uSing[${MAX_SING}];
@@ -255,6 +333,7 @@ varying float vSigma;
 varying float vLanes;
 varying float vAlpha;
 varying float vX;
+${SKIRT_GLSL}
 void main() {
   vAhead = aAhead;
   // σ of ζ: on an even number of lanes slid half a lane, so σ = ½ runs down the lane just right of the middle (Ed,
@@ -274,12 +353,7 @@ void main() {
   for (int i = 0; i < ${MAX_SING}; i++) {
     if (i >= uSingN) break;
     vec4 c = uSing[i];
-    float dx = p.x - c.x;
-    float dz = (aAhead - c.y) / ${SKIRT_STRETCH.toFixed(1)};
-    float r = sqrt(dx * dx + dz * dz);
-    float t = clamp((r - ${(SKIRT_REACH - 3).toFixed(1)}) / 3.0, 0.0, 1.0);
-    float h = c.w * (1.0 - t * t * (3.0 - 2.0 * t)) / (1.0 + r * r / ${(SKIRT_WIDTH * SKIRT_WIDTH).toFixed(2)});
-    keep *= 1.0 - h;
+    keep *= 1.0 - c.w * skirtF(p.x - c.x, aAhead - c.y);
   }
   p.y += ${SKIRT_HEIGHT.toFixed(1)} * (1.0 - keep);
   vec4 mvPosition = modelViewMatrix * vec4(p, 1.0);
@@ -298,10 +372,16 @@ const RIBBON_OUTER_FRAG = /* glsl */ `
 uniform sampler2D uZeta;
 uniform float uRowNow, uRowsPerM;
 uniform vec3 uC0, uC2, uNight, uHot;
+uniform int uSingN;
+uniform vec4 uSing[${MAX_SING}];
+uniform vec3 uSingCol[${MAX_SING}];
 varying float vAhead;
 varying float vSigma;
 varying float vAlpha;
 varying float vWidth;
+varying float vX;
+${SKIRT_GLSL}
+${SKIRT_TINT_GLSL}
 void main() {
   if (vAlpha <= 0.001) discard;
   // how far out past the nearer rail, in road widths (0 at the rail)
@@ -317,7 +397,9 @@ void main() {
   col = mix(col, uC2 * 0.85, smoothstep(0.35, 0.72, k));
   col = mix(col, uHot * 0.9, smoothstep(0.78, 1.0, k));
   // a little dimmer than the strip, fading out over a road and a half (and into the distance, as the strip does)
-  col *= 0.72 * (1.0 - 0.6 * smoothstep(200.0, 700.0, vAhead));
+  col *= 0.72;
+  col = skirtTint(col, vX, vAhead);
+  col *= 1.0 - 0.6 * smoothstep(200.0, 700.0, vAhead);
   float fade = 1.0 - smoothstep(0.0, ${(MARGIN - 0.02).toFixed(2)}, out1);
   // (from just past the rails, so the rails stay the strip's own bright edges)
   float a = fade * sqrt(fade) * smoothstep(0.0, 0.04, out1) * vAlpha * (1.0 - smoothstep(350.0, ${AHEAD_MAX - 20}.0, vAhead));
@@ -332,6 +414,7 @@ uniform float uRowNow, uRowsPerM;
 uniform int uSingN, uZeroN, uGramN;
 uniform vec3 uC0, uC1, uC2, uC3, uRailL, uRailR, uNight, uHot, uHazard;
 uniform vec4 uSing[${MAX_SING}];
+uniform vec3 uSingCol[${MAX_SING}];
 uniform float uZeros[${MAX_MARKS}];
 varying float vEdge;
 varying float vLaneS;
@@ -352,16 +435,17 @@ vec3 cyc(float h) {
   return mix(uC3, uC0, f);
 }
 float sq(float x) { return x * x; }
+${SKIRT_GLSL}
+${SKIRT_TINT_GLSL}
 
 void main() {
   if (vAlpha <= 0.001) discard;
   // (the wide surface beyond the rails is RIBBON_OUTER_FRAG's: this, the costly one, stops 2 m past them)
   if (vSigma * vWidth < -2.0 || (1.0 - vSigma) * vWidth < -2.0) discard;
   // (no gap at the zeros any more: each is a gate of light standing round the strip, GATE_VERT; Ed, question 519)
-  // Poles: ζ/(s − a) near each, so the lines wind once round it and the modulus climbs; a ring of the hazard colour at its foot.
+  // Poles: ζ/(s − a) near each, so the lines wind once round it and the modulus climbs.
   float wind = 0.0;
   float lift = 0.0;
-  float ring = 0.0;
   for (int i = 0; i < ${MAX_SING}; i++) {
     if (i >= uSingN) break;
     vec4 c = uSing[i];
@@ -374,8 +458,8 @@ void main() {
     float near = exp(-r * r / (c.z * c.z * 6.0)) * c.w;
     wind += atan(v.y, v.x) * near;
     lift += max(0.0, -log(r / (c.z * 2.5))) * 1.5 * c.w;
-    // a soft pool of the hazard colour round the foot, fading out into the ribbon's own heat (it was two hard rings)
-    ring += (0.55 * exp(-r * r / (c.z * c.z * 1.2)) + 0.3 * exp(-sq((r - c.z) / 0.45))) * c.w;
+    // (no pool of the hazard colour round the foot any more: Ed, 2026-12-09, "I see a little pool of different colour at
+    // the base"; the skirt carries the pole's colour down into the ribbon's instead, skirtTint)
   }
   float row = uRowNow + vAhead * uRowsPerM;
   vec2 uv = vec2(((clamp(vSigma, 0.0, 1.0) - (${SIGMA_LO.toFixed(1)})) / ${(SIGMA_HI - SIGMA_LO).toFixed(1)} * ${COLS - 1}.0 + 0.5) / ${COLS}.0, (row + 0.5) / ${ROWS}.0);
@@ -396,6 +480,8 @@ void main() {
   // ζ's direction as a soft tint of the surface (domain colouring; Ed, 2026-12-08: a curve of constant arg is only the
   // edge between colour regions now, not a line)
   col *= mix(vec3(1.0), 0.55 + 0.9 * cyc(arg / TAU + 0.5), 0.4 * farK);
+  // over a pole's skirt, its colour, from its crown down to none at its foot
+  col = skirtTint(col, vX, vAhead);
   col *= inside;
 
   float W = vWidth; // metres across the strip
@@ -420,7 +506,6 @@ void main() {
     float dz = vAhead - uZeros[i];
     col += farK * farK * uHot * exp(-(dz * dz * 0.6 + dc * dc * 8.0)) * 0.9;
   }
-  col = mix(col, col + uHazard * 1.1, clamp(ring * 0.4, 0.0, 1.0));
   col *= 1.0 - 0.6 * smoothstep(200.0, 700.0, vAhead);
   // Outside the rails the strip is only the rails' glow: there it is as opaque as it is bright, and where that is faint it
   // is not drawn at all, so it writes no depth. (Its margin was drawn dark and wrote depth for metres beyond the rail:
@@ -499,15 +584,20 @@ void main() {
   // the top fifth or so, no band; the top and the beam carry the hazard far off. It was ribbon to 0.9 m, hazard by 1.8 m.)
   float haz = smoothstep(0.04, 0.82, y);
   haz *= haz * (3.0 - 2.0 * haz);
-  vec3 ringC = mix(vFoot * 1.6, uRing, haz);
-  vec3 hotC = mix(vFoot * 2.2 + 0.08, uHot, haz);
+  // (Ed, 2026-12-09: the foot is the colour of the skirt's crown it stands in, the ribbon's heat tinted with its own top
+  // colour as the ribbon's is there (skirtTint), so no pool of another colour shows where they meet; it was the ribbon's
+  // heat made half as bright again)
+  vec3 crown = mix(vFoot, vTop * ${SKIRT_TINT_BRIGHT.toFixed(2)}, ${SKIRT_TINT.toFixed(2)});
+  vec3 ringC = mix(crown, uRing, haz);
+  vec3 hotC = mix(crown, uHot, haz);
   float rad = 0.07 / (y + 0.07) * 0.95;
   float x = abs(qf.x);
   float edge = exp(-sq((x - rad) / 0.03));
-  float spine = exp(-x * x / 0.0008) * (1.0 - y) * 1.4;
+  // (no bright spine up the middle any more: Ed, 2026-12-09, "remove the line that's drawn vertically in the middle of
+  // poles")
   float rings = (1.0 - smoothstep(0.02, 0.05, abs(fract(log(rad + 0.02) * 3.0 - uTime * 0.8) - 0.5) - 0.42)) * step(x, rad);
-  vec3 col = ringC * (edge * 2.0 + rings * 0.45) + hotC * spine;
-  float a = clamp(edge + spine + rings * 0.35, 0.0, 1.0) * smoothstep(1.0, 0.6, y);
+  vec3 col = ringC * (edge * 2.0 + rings * 0.45);
+  float a = clamp(edge + rings * 0.35, 0.0, 1.0) * smoothstep(1.0, 0.6, y);
   // The glow (Ed, 2026-12-07: "poles need to be more visible; glow probably will do the trick"): a bright beam up the
   // middle, past the bloom's threshold so it blooms, and a soft halo round it, in the hazard colour, the whole height;
   // far off (widened) the beam keeps a few pixels' width, so a pole reads as a beacon well ahead.
@@ -517,7 +607,9 @@ void main() {
   float far = 1.0 - 1.0 / vWide;
   float beamW = 0.03 / vWide + 0.11 * far;
   float haloW = 0.3 / vWide + 0.38 * far;
-  float beam = exp(-bx * bx / (beamW * beamW)) * smoothstep(1.0, 0.75, y);
+  // (the beam only far off, where the whole pole is a few pixels wide and the beam is the pole: close up it drew a line
+  // up the pole's middle, which Ed asked to be taken away, 2026-12-09)
+  float beam = exp(-bx * bx / (beamW * beamW)) * smoothstep(1.0, 0.75, y) * smoothstep(0.75, 0.95, far);
   float halo = exp(-bx * bx / (haloW * haloW)) * smoothstep(1.0, 0.5, y) * (0.55 + 0.45 * smoothstep(0.0, 0.3, y));
   col += uGlow * (hotC * beam * 2.6 + ringC * halo * 0.9);
   a = max(a, clamp(uGlow * (beam + halo * 0.6), 0.0, 1.0));
@@ -979,6 +1071,7 @@ export class Hyperspace {
         uSingN: { value: 0 }, uZeroN: { value: 0 }, uGramN: { value: 0 },
         uC0: c(), uC1: c(), uC2: c(), uC3: c(), uRailL: c(), uRailR: c(), uNight: c(), uHot: c(), uHazard: c(),
         uSing: { value: Array.from({ length: MAX_SING }, () => new THREE.Vector4()) },
+        uSingCol: { value: Array.from({ length: MAX_SING }, () => new THREE.Color()) },
         uZeros: { value: new Array(MAX_MARKS).fill(0) },
         uGram: { value: new Array(MAX_MARKS).fill(0) },
       },
@@ -1277,6 +1370,7 @@ export class Hyperspace {
     // the poles
     let n = 0;
     const su = u.uSing.value as THREE.Vector4[];
+    const sc = u.uSingCol.value as THREE.Color[];
     const near = p.poles.filter((o) => !o.hidden && o.d - dist > -15 && o.d - dist < 900);
     near.sort((x, y) => x.d - y.d);
     // Each fades in over POLE_FADE_IN seconds from when it is first drawn (wherever that is: the rules place them from
@@ -1287,7 +1381,9 @@ export class Hyperspace {
     const peak = Math.max(hz.r, hz.g, hz.b, 1e-3);
     this.topCols[0].copy(hz);
     POLE_SCALE.forEach((q, j) => {
-      const c = this.topCols[j + 1].copy(livePrime(q).color);
+      const l = livePrime(q).color;
+      const [r, g, b] = poleSaturate([l.r, l.g, l.b]);
+      const c = this.topCols[j + 1].setRGB(r, g, b);
       c.multiplyScalar(peak / Math.max(c.r, c.g, c.b, 1e-3));
     });
     for (const [id, at] of this.poleHits) if (this.time - at > POLE_SEAR) this.poleHits.delete(id);
@@ -1311,7 +1407,7 @@ export class Hyperspace {
       this.poleFade.setX(n, fade * fade * (3 - 2 * fade));
       this.heatAt(p, o.x, o.d, this.footCol);
       this.poleFoot.setXYZ(n, this.footCol.r, this.footCol.g, this.footCol.b);
-      if (n < MAX_SING) su[n].set(o.x, o.d - dist, POLE_R, fade);
+      if (n < MAX_SING) { su[n].set(o.x, o.d - dist, POLE_R, fade); sc[n].copy(this.topOut); }
       if (o.id !== undefined) this.poleLast.set(o.id, { x: o.x, y: o.y, d: o.d, fade });
       n++;
     }
@@ -1332,7 +1428,7 @@ export class Hyperspace {
       this.poleFade.setX(n, left * left * (3 - 2 * left));
       this.heatAt(p, g.x, g.d, this.footCol);
       this.poleFoot.setXYZ(n, this.footCol.r, this.footCol.g, this.footCol.b);
-      if (n < MAX_SING) su[n].set(g.x, g.d - dist, POLE_R, left);
+      if (n < MAX_SING) { su[n].set(g.x, g.d - dist, POLE_R, left); sc[n].copy(this.topOut); }
       n++;
     }
     this.poleSeen = seenNow;
@@ -1765,13 +1861,18 @@ export function followRoll(camRoll: number, atBikes: number, dt: number): number
   return atBikes + Math.max(-0.12, Math.min(0.12, r - atBikes));
 }
 
+/** the ^ bow's most, as a share of the U's (Ed, 2026-12-09) */
+export const BOW_CAP_RATIO = 0.6;
 export function bowAlong(s0: number): number {
   const side = 0.7 * Math.sin(s0 / 610 + 0.4) + 0.3 * Math.sin(s0 / 233 + 1.7);
   // pushed away from 0, so the strip spends its time curved, crossing flat only on its way from one to the other
   const curved = Math.tanh(2.2 * side) / Math.tanh(2.2);
   const strength = 0.65 + 0.35 * Math.sin(s0 / 1370 + 2.2);
   // 20% shallower than the 0.048 it had (Ed, 2026-12-08: "Hyperspace ribbon bow is too large, reduce by about 20%")
-  return 0.0384 * strength * curved;
+  // The ^ shallower than the U (Ed, 2026-12-09: "reduce the max ribbon bow for ^ shape"): bowed down it reaches at most
+  // BOW_CAP_RATIO of the U's most, the scale easing from one side to the other through zero (tanh), never a kink.
+  const c = 0.0384 * strength * curved;
+  return c * (1 - (1 - BOW_CAP_RATIO) * 0.5 * (1 - Math.tanh(curved / 0.25)));
 }
 
 function lerpTable(table: readonly number[], ahead: number): number {
