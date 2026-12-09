@@ -440,14 +440,16 @@ function bitFade(k: PoleKit, size: number, out: AudioNode): void {
  * chord sagging in pitch like a tape stopping, its filter closing, flickering on and off like failing lights, and a
  * last fizz as it dies.
  */
-function lightsOut(k: PoleKit, size: number, out: AudioNode): void {
+function lightsOut(k: PoleKit, size: number, out: AudioNode, clear = false): void {
   const s = clampSize(size);
   const ctx = k.ctx;
   const t = ctx.currentTime;
   const L = 1.2 + 0.45 * s;
   punch(k, out, s, 0);
   bigShatter(k, out, s, 0, Math.round(40 + 20 * s), 0.4, 0.9);
-  const at = t + 0.05;
+  // clear: the chord comes in later and softer, under the glass rather than over it, as bit fade's thin whine was
+  const at = t + (clear ? 0.12 : 0.05);
+  const peak = (clear ? 0.09 : 0.14) * s;
   const len = L - 0.25;
   const lp = ctx.createBiquadFilter();
   lp.type = 'lowpass';
@@ -466,8 +468,8 @@ function lightsOut(k: PoleKit, size: number, out: AudioNode): void {
   }
   const g = ctx.createGain();
   g.gain.setValueAtTime(0.0001, at);
-  g.gain.linearRampToValueAtTime(0.14 * s, at + 0.04);
-  g.gain.setValueAtTime(0.14 * s, at + len * 0.6);
+  g.gain.linearRampToValueAtTime(peak, at + (clear ? 0.1 : 0.04));
+  g.gain.setValueAtTime(peak, at + len * 0.6);
   g.gain.exponentialRampToValueAtTime(0.0005, at + len);
   lp.connect(flick);
   flick.connect(g);
@@ -486,7 +488,20 @@ function lightsOut(k: PoleKit, size: number, out: AudioNode): void {
     o.start(at);
     o.stop(at + len + 0.02);
   }
-  fizz(k, out, L - 0.22, 0.2, 0.2 * s);
+  if (!clear) fizz(k, out, L - 0.22, 0.2, 0.2 * s);
+}
+
+/**
+ * 7. Lights out with bit fade's glass (Ed, 2026-12-09: "Lights out with the glass from bit fade and without the fizz?"):
+ * the glass smash as bit fade has it, ringing clear (the chord comes in later and softer, under it), then the synthwave
+ * chord losing power as lights out's does, and no fizz: it ends when the chord has died.
+ */
+function lightsGlass(k: PoleKit, size: number, out: AudioNode): void {
+  // a little louder for the wipeout (its saturated punch and longer tail would otherwise leave it no louder than a lost bike)
+  const big = k.ctx.createGain();
+  big.gain.value = 1 + 0.6 * Math.max(0, clampSize(size) - 1);
+  big.connect(out);
+  lightsOut(k, size, big, true);
 }
 
 /** The sounds, the bloom (as it was) first. */
@@ -497,6 +512,7 @@ export const POLE_SOUNDS: PoleSound[] = [
   { id: 'short', name: 'Short circuit', seconds: 1.5, level: 0.46, play: shortCircuit, line: 'A shatter with sparking shorts crackling through it, a mains hum sagging to silence, and a final pop.' },
   { id: 'cut', name: 'Implode and cut', seconds: 1.5, level: 0.28, play: implodeCut, line: 'A suck inward, a glass burst blowing out wide, the power holding a beat as a hum, then cut: the hum collapses, a contactor clunks, a last fizz.' },
   { id: 'bitfade', name: 'Bit fade', seconds: 1.5, level: 0.65, play: bitFade, line: 'A shatter on a punch, then the power-down whine and hum crumble digitally as they fall, to a coarse grind and a click.' },
+  { id: 'lightsglass', name: 'Lights out + bit-fade glass', seconds: 1.6, level: 0.47, play: lightsGlass, line: 'The glass smash as bit fade has it, ringing clear, then the synthwave chord losing power as lights out does (sagging, filter closing, flickering), ending cleanly with no fizz.' },
   { id: 'lights', name: 'Lights out', seconds: 1.65, level: 0.79, play: lightsOut, line: 'The smash, then the hyperspace synth itself losing power: a synthwave chord sagging like a tape stopping, its filter closing, flickering like failing lights, and a last fizz.' },
 ];
 
