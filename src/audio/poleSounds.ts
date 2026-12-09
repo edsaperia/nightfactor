@@ -1,15 +1,23 @@
 /**
- * Alternative sounds for riding into a pole in hyperspace (Ed, 2026-12-08: "Please make some alternative sound options
- * for crashing into a pole; I'm thinking something like electronic glass shattering but open to ideas"; and of the first
- * round, glass and glitches: "Don't love these sounds, can you try something more explosive?"; and of the second,
- * explosions: "Try something like explosive glass smashing, with electronics being powered down"). All of them
- * synthesised, nothing sampled: oscillators, filtered noise, saturation, and samples worked out in code. Option 0, the
- * bloom, is the sound as it was (`Sfx.obliterate`'s own chord, rush and glitter) and is played by Sfx itself; the rest
- * are here.
+ * The sound of riding into a pole in hyperspace, and the takes it was chosen from.
  *
- * Each plays into `out` at `ctx.currentTime`, for a rider of light lost: `size` 1 a lost bike, 0.7 a rider of a pack,
- * 1.5 the wipeout (longer, louder, more pieces), as `obliterate` takes it. Each has a `level`, its loudness matched to
- * the bloom's (measured with ffmpeg's EBU R128 on renders of both at size 1).
+ * Ed, 2026-12-08: "Please make some alternative sound options for crashing into a pole; I'm thinking something like
+ * electronic glass shattering but open to ideas". Of the first round (glass and glitches): "Don't love these sounds, can
+ * you try something more explosive?"; of the second (explosions): "Try something like explosive glass smashing, with
+ * electronics being powered down"; of the third, "Lights out with the glass from bit fade and without the fizz?"; of
+ * that, "make a few shorter versions for me to pick from"; and his pick, 2026-12-09: "Wipeout 7b for lost bike; wipeout
+ * 7 for wipeout" (`playPoleCrash`). Rounds 1 and 2 are in the git history of PR's branch claude/pole-crash-sounds.
+ *
+ * The chosen sound: a heavy, low, saturated punch and a big sheet of glass blowing apart (a bright roar, a dense burst
+ * of large ringing shards and small high ones, spread across the stereo field), then the synthwave chord (A minor add 9)
+ * coming in under the glass and losing power, sagging like a tape stopping as its filter closes, flickering like failing
+ * lights, and ending cleanly when it has died.
+ *
+ * All synthesised, nothing sampled: oscillators, filtered noise, saturation, and samples worked out in code. Each take
+ * plays into `out` at `ctx.currentTime`, `size` 1 a lost bike, 0.7 a rider of a pack, 1.5 a wipeout (longer, louder,
+ * more pieces). Each has a `level`, its loudness matched to the bloom's, the sound before (`Sfx.obliterate`, kept as a
+ * choice in the debug panel), with ffmpeg's EBU R128 on renders of both. The glass is about 300 nodes, so the game plays
+ * the chosen takes from buffers rendered ahead of time (`prepareSfxTakes`), as the smash does.
  */
 
 export interface PoleKit {
@@ -563,9 +571,9 @@ function lightsGlassShort(k: PoleKit, size: number, out: AudioNode, dur: number)
   }
 }
 
-/** The sounds, the bloom (as it was) first. */
+/** The takes, for the debug panel's choice: the bloom (the sound before) first. */
 export const POLE_SOUNDS: PoleSound[] = [
-  { id: 'bloom', name: 'Bloom (current)', seconds: 1.0, level: 1, line: 'The sound as it is: a soft bright chord blooming and bending up, an airy rush rising, a shower of tiny glittering pings over a low swell.' },
+  { id: 'bloom', name: 'Bloom (before)', seconds: 1.0, level: 1, line: 'The sound before: a soft bright chord blooming and bending up, an airy rush rising, a shower of tiny glittering pings over a low swell.' },
   { id: 'crt', name: 'Shatter and CRT', seconds: 1.5, level: 0.61, play: shatterCrt, line: 'A heavy shatter on a low punch, then a long CRT whine dropping out from high to a growl, a brief buzz and the click of the set going off.' },
   { id: 'turbine', name: 'Turbine', seconds: 1.6, level: 0.59, play: turbine, line: 'A sub thump with a glass blast, then a turbine spinning down, pulsing slower as it slows, and relays clicking off one after another.' },
   { id: 'short', name: 'Short circuit', seconds: 1.5, level: 0.46, play: shortCircuit, line: 'A shatter with sparking shorts crackling through it, a mains hum sagging to silence, and a final pop.' },
@@ -588,4 +596,20 @@ export function playPoleSound(k: PoleKit, id: string, size: number): boolean {
   trim.connect(k.out);
   sound.play(k, size, trim);
   return true;
+}
+
+/** The three ways to lose to a pole: a lost bike, a rider of a pack, the wipeout. */
+export type PoleCrash = 'bike' | 'pack' | 'wipeout';
+
+/** How long each of the game's pole crashes rings (s), for its rendered take. */
+export const POLE_CRASH_SECONDS: Record<PoleCrash, number> = { bike: 1.05, pack: 1, wipeout: 1.9 };
+
+/**
+ * The game's pole crash (Ed, 2026-12-09: "Wipeout 7b for lost bike; wipeout 7 for wipeout"): a lost bike plays the
+ * 0.75 s cut of the glass and power-down (7b) as big as a wipeout's, about 0.9 s; the wipeout plays the whole of it
+ * (7), about 1.7 s; a rider of a pack, which Ed did not hear, the 0.75 s cut at a lost bike's size, a little smaller.
+ */
+export function playPoleCrash(k: PoleKit, crash: PoleCrash): void {
+  if (crash === 'wipeout') playPoleSound(k, 'lightsglass', 1.5);
+  else playPoleSound(k, 'lg075', crash === 'bike' ? 1.5 : 1);
 }

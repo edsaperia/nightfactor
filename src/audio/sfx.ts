@@ -14,6 +14,7 @@
  */
 
 import { perfNote } from '../perf';
+import { playPoleCrash, playPoleSound, POLE_CRASH_SECONDS, type PoleCrash, type PoleKit } from './poleSounds';
 
 /** The smash sound's sizes: an obstacle's `size` is 0.6 + 0.17 × (its prime's place, at most 12). */
 export const SMASH_SIZES = 13;
@@ -21,6 +22,9 @@ export const SMASH_SIZES = 13;
 export const SMASH_TAKES = 2;
 /** walls are heard by how many parts were left standing, 1 to this */
 export const WALL_PARTS = 9;
+/** the pole crashes (poleSounds.ts), and takes of each */
+export const POLE_CRASHES: readonly PoleCrash[] = ['bike', 'pack', 'wipeout'];
+export const POLE_TAKES = 2;
 /** the takes' sample rate (an iPhone's own; played at another rate, a buffer is resampled) */
 const TAKE_RATE = 48000;
 
@@ -41,7 +45,7 @@ function dice(seed: number): () => number {
   };
 }
 
-/** The rendered takes: `smash:<size index>` and `wall:<parts>`. */
+/** The rendered takes: `smash:<size index>`, `wall:<parts>` and `pole:<crash>`. */
 const takes = new Map<string, AudioBuffer[]>();
 let preparing: Promise<void> | null = null;
 
@@ -67,7 +71,7 @@ export function prepareSfxTakes(pause = 30): Promise<void> {
   if (preparing) return preparing;
   const Offline = (globalThis as { OfflineAudioContext?: typeof OfflineAudioContext }).OfflineAudioContext;
   if (!Offline) return Promise.resolve();
-  const jobs: { key: string; seconds: number; play: (s: Sfx) => void }[] = [];
+  const jobs: { key: string; seconds: number; play: (s: Sfx) => void; channels?: number }[] = [];
   // Every size once before any second take, so all of them are covered soonest.
   for (let take = 0; take < SMASH_TAKES; take++) {
     for (let i = 0; i < SMASH_SIZES; i++) {
@@ -76,13 +80,17 @@ export function prepareSfxTakes(pause = 30): Promise<void> {
     }
   }
   for (let parts = 1; parts <= WALL_PARTS; parts++) jobs.push({ key: `wall:${parts}`, seconds: 1.6, play: (s) => s.wallDownNow(parts) });
+  // The pole crashes, in stereo (their shards are spread left and right).
+  for (let take = 0; take < POLE_TAKES; take++) {
+    for (const crash of POLE_CRASHES) jobs.push({ key: `pole:${crash}`, seconds: POLE_CRASH_SECONDS[crash], play: (s) => s.poleCrashNow(crash), channels: 2 });
+  }
   const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
   const run = async (): Promise<void> => {
     let noise: AudioBuffer | undefined;
     let seed = 1;
     for (const job of jobs) {
       try {
-        const off = new Offline(1, Math.ceil(TAKE_RATE * job.seconds), TAKE_RATE);
+        const off = new Offline(job.channels ?? 1, Math.ceil(TAKE_RATE * job.seconds), TAKE_RATE);
         const s = new Sfx(off, off.destination, noise, dice(seed++ * 7919));
         noise ??= s.noiseBuffer;
         // Unity gain here: a take is played through the live Sfx's own output, which has the 0.7.
@@ -290,7 +298,33 @@ export class Sfx {
   }
 
   /**
-   * A rider of light obliterated on a pole in hyperspace (Ed, 2026-12-08: "light riders hitting poles should be obliterated
+   * Riding into a pole in hyperspace (Ed, 2026-12-09: "Wipeout 7b for lost bike; wipeout 7 for wipeout"): explosive
+   * glass, then the synthwave chord losing power (poleSounds.ts). It replaces the obliterate bloom on a pole: the two
+   * are both chords and clashed when layered. About 300 nodes, so played from a rendered take, or synthesised on the spot
+   * until the takes are ready.
+   */
+  poleCrash(crash: PoleCrash): void {
+    if (this.playTake(`pole:${crash}`)) return;
+    perfNote('pole crash sound synthesised (takes not ready)');
+    this.poleCrashNow(crash);
+  }
+
+  /** The pole crash synthesised on the spot: for the takes, and until they are ready. */
+  poleCrashNow(crash: PoleCrash): void {
+    playPoleCrash(this.kit(), crash);
+  }
+
+  /** One of the pole-crash takes by id (the debug panel's choice), synthesised on the spot; 'bloom' is `obliterate`. */
+  poleTake(id: string, size: number): void {
+    if (id === 'bloom' || !playPoleSound(this.kit(), id, size)) this.obliterate(size);
+  }
+
+  private kit(): PoleKit {
+    return { ctx: this.ctx, out: this.out, noise: this.noise, rand: this.rand };
+  }
+
+  /**
+   * The sound before (now a choice in the debug panel, as 'bloom'): a rider of light obliterated on a pole in hyperspace (Ed, 2026-12-08: "light riders hitting poles should be obliterated
    * in a 'pure energy' kind of way instead of a physical collision; a glittering flash and a new sound"; it was a laser's
    * zap, and before that the city's crunch): nothing of metal or impact. A soft bright bloom of a chord (root, fifth,
    * octave, tenth) bending up as it dies away, as though the figure turns to light; an airy rush of noise rising through

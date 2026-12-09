@@ -24,8 +24,15 @@ export interface MusicOptions {
   ahead?: boolean;
 }
 import { preparedTakes, Sfx } from './sfx';
+import { POLE_SOUNDS, type PoleCrash } from './poleSounds';
 import { BUFFER, bufferHint, learnBuffer, learntBuffer, nextBuffer } from './buffer';
 import { DEFAULT_VOICE, Whisper, whisperSaved, type WhisperStatus } from './whisper';
+
+/** The debug panel's choices of pole-crash sound: the game's, then each take Ed chose from (label to id). */
+export const POLE_SOUND_CHOICES: Record<string, string> = {
+  'the game’s (7b / 7)': 'game',
+  ...Object.fromEntries(POLE_SOUNDS.map((p) => [p.name, p.id])),
+};
 
 export class GameAudio {
   private ctx: AudioContext | null = null;
@@ -242,6 +249,18 @@ export class GameAudio {
     }
   }
 
+  /**
+   * The pole-crash sound (debug panel): 'game' is the game's (Ed, 2026-12-09: 7b's wipeout take for a lost bike, 7's for
+   * a wipeout), played from its rendered takes; any other is one of the takes Ed chose from (poleSounds.ts POLE_SOUNDS,
+   * 'bloom' the sound before), synthesised on the spot.
+   */
+  poleSound = 'game';
+
+  private poleCrash(sfx: Sfx, crash: PoleCrash): void {
+    if (this.poleSound === 'game') sfx.poleCrash(crash);
+    else sfx.poleTake(this.poleSound, crash === 'wipeout' ? 1.5 : crash === 'bike' ? 1 : 0.7);
+  }
+
   handle(events: readonly SimEvent[], state: SimState): void {
     const sfx = this.sfx;
     // The new 2 rides in: the music opens back up under its leap (muted or not, so it is never left muffled).
@@ -255,13 +274,13 @@ export class GameAudio {
       }
       else if (e.type === 'wallCleared') sfx.wallDown(e.rest.length);
       else if (e.type === 'crash') {
-        // (into a pole in hyperspace, the riders of light obliterated, not an explosion: Ed, 2026-12-08)
-        if (e.obstacle?.kind === 'pole') sfx.obliterate(1.5);
+        // (into a pole in hyperspace: explosive glass and the power going down, not the city's explosion: Ed, 2026-12-09)
+        if (e.obstacle?.kind === 'pole') this.poleCrash(sfx, 'wipeout');
         else sfx.wipeout();
         this.revving = false;
         this.muffle(true);
       } else if (e.type === 'respawn') sfx.jump(); else if (e.type === 'hit') {
-        if (e.obstacle.kind === 'pole') sfx.obliterate(e.lostBike ? 1 : 0.7);
+        if (e.obstacle.kind === 'pole') this.poleCrash(sfx, e.lostBike ? 'bike' : 'pack');
         else sfx.hit(e.lostBike);
       }
       else if (e.type === 'transform') sfx.transform(e.to > e.from, state.score);
