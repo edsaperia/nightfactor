@@ -3476,7 +3476,10 @@ export class View {
         const pathV = dt > 0 ? (ownMove + mass - massWas) / dt : 0;
         // (Each bike its own lean and drop back, clearly individual riders: its front rider's traits.)
         const tr = riderTraits(this.slotId(slot), vary, this.traits);
-        slot.lean = riderLean(body.leanStep(dt, pathV * (MASS_LANE / lw), look.laneLean, cb.flick, cb.leanOmega, cb.leanZeta, look.laneLeanModel, this.calm, look.laneGlide > 0 && look.laneSwing <= 0 ? 1 + (MASS.glide.leanOut - 1) * (1 - this.calm) : 1), tr.lean, LEAN_CAP);
+        const massLean = body.leanStep(dt, pathV * (MASS_LANE / lw), look.laneLean, cb.flick, cb.leanOmega, cb.leanZeta, look.laneLeanModel, this.calm, look.laneGlide > 0 && look.laneSwing <= 0 ? 1 + (MASS.glide.leanOut - 1) * (1 - this.calm) : 1);
+        // (the figures of light have no mass: they lean into their sideways speed and straighten as it eases, never
+        // flicking away first nor leaning back as they stop; Ed, 2026-12-09)
+        slot.lean = riderLean(this.era === 'figure' ? body.plainLean : massLean, tr.lean, LEAN_CAP);
         // ...and turns its nose along its drawn path (the real shape, question 529), in real metres per second.
         slot.yaw = body.yawStep(dt, pathV, state.speed, Math.min(1, look.laneLeanModel));
         // ...and in a fast change falls a little behind its place, then catches up (held in near anything being judged).
