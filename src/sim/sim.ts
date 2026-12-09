@@ -416,6 +416,8 @@ export interface SimState {
   puzzleRecent?: number[];
   /** the puzzle field: how far along the road the zeros of ζ have been looked for (a pole at each; absent off) */
   puzzleZerosTo?: number;
+  /** the puzzle field: lanes a second the formation is sliding at, held until it reaches its lane (absent otherwise) */
+  slide?: number;
   /** stretches of road where no ramp may stand: a fork's approach to just past its merge */
   noRamp: { from: number; to: number }[];
   /** smash walls ahead (and just behind), the row the next one is due at, how many so far, and their own random numbers */
@@ -786,10 +788,15 @@ export function step(
     s.respawnIn = Math.max(0, s.respawnIn - STEP);
   }
 
-  // Slide toward the target lane at a constant rate.
-  const maxMove = STEP / t.laneChangeTime;
+  // Slide toward the target lane at a constant rate. (In the puzzle field never slower than to arrive within
+  // PUZZLE_SLIDE_MAX seconds, however many lanes away: Ed, 2026-12-09, on the wide, empty ribbon "lane changes can be
+  // very slow - I think we should cap these"; a lane at a time took laneChangeTime each.)
+  // (the pace is set when the slide is asked for, and held to the end, so it is a steady slide, not an easing)
   const delta = s.lead - s.leadX;
+  if (t.hyperspacePuzzle && inHyperspace(s, s.dist) && delta !== 0) s.slide = Math.max(s.slide ?? 0, Math.abs(delta) / PUZZLE_SLIDE_MAX);
+  const maxMove = STEP * Math.max(1 / t.laneChangeTime, s.slide ?? 0);
   s.leadX += Math.max(-maxMove, Math.min(maxMove, delta));
+  if (s.leadX === s.lead) delete s.slide;
 
   s.dist += s.speed * STEP;
   if (s.alive) jumpRamps(s, t, events);
@@ -2081,6 +2088,9 @@ function puzzleNarrowPole(s: SimState, t: Tuning): void {
     });
   }
 }
+
+/** the longest the formation takes to slide to its lane in the puzzle field, however many lanes away */
+export const PUZZLE_SLIDE_MAX = 0.3;
 
 /** how far ahead the puzzle field's poles appear: the zero poles, and the pole sent at a narrow formation */
 export const POLE_AHEAD = 650;
