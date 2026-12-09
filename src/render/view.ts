@@ -29,9 +29,11 @@ import { roadFloor, type Floor } from './sparkFloor';
 import { carryOldMachine, chooseTrick, isLoneJump, JUMP, jumpArc, landingBounce, packJump, packJumpDone, trickFrame, trickPivot, type PackJumpPoint, type Trick, type TrickFrame, type TrickKind } from './jumpMotion';
 import { Walls } from './walls';
 import { RunUps } from './runup';
-import { RingRows, rowSides } from './rings';
-import { bend, BEND_START, installBend, keepUntwisted, nearFade, sinkIntoVoid, twistBow, twistCam, twistOn, twistTable, updateBend, voidCam, voidFade, voidZone } from './bend';
-import { edgesAt, followRoll, Hyperspace, THIN_IN, THIN_OUT } from './hyperspace';
+import { ringScale, RingRows, rowMid, sidesOf } from './rings';
+import { RowLanes } from './rowLanes';
+import { PUZZLE_BLUE } from './puzzleColours';
+import { bend, BEND_START, installBend, keepUntwisted, nearFade, sinkIntoVoid, twistBow, twistCam, twistOn, twistTable, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP, updateBend, voidCam, voidFade, voidZone } from './bend';
+import { followRoll, Hyperspace, THIN_IN, THIN_OUT } from './hyperspace';
 import { SURFACES } from './surfaces';
 import { makeLabel } from './labels';
 import { Trail } from './trail';
@@ -95,7 +97,7 @@ export const look = {
    * crane-up at the top of a climb. 0 = the focus stays on the lead bike. Needs `dof`.
    */
   focusPull: 1,
-  /** widescreen flares: thin horizontal streaks from bright lights, in their own colour. 0 = off */
+  /** widescreen flares: thin horizontal streaks from bright lights, in their own colour. 0 = off. None in hyperspace (Ed, 2026-12-09) */
   flare: 0.35,
   /**
    * 3 = everything, 2 = no reflections, 1 = also no lens pass (nor its depth of field and
@@ -155,6 +157,24 @@ export const look = {
    * with it. Drawing only: the rules compare in lanes. 1 = off, the picture as before (`?ribbonwidth=1`).
    */
   ribbonWidth: 1.5,
+  /**
+   * The puzzle field's ribbon shape (the hyperspace now; `?puzzle=0` the one before; Ed, 2026-12-09: "much much more gentle than they were before ... Let's
+   * reintroduce them one by one"): each part as a share of the full hyperspace's, 0 none. Brought back one at a time:
+   * the long sweeps first, at a quarter ("that's fine"); then the bow, at a quarter ("good"); then the twist, at a fifth, and
+   * then half ("stronger twist"), twice the full to see what it does, then none ("let's turn off twist for now"); then the
+   * dives, at a quarter of their depth (12 to 22 m, not 50 to 90), anywhere in the field; then "less curve": the sweeps
+   * at a tenth, and the road's own curve (look.bend) at `bend` in hyperspace. Set on an on-screen panel while it was
+   * tried, and fixed here at Ed's last settings when it went live (the panel removed: Ed, 2026-12-09, "Don't forget to
+   * remove the ribbon control settings").
+   */
+  // (rolls, rises and dives, and the road's curve and its rate as Ed set them on the sliders, 2026-12-09: "road curve 0.55,
+  // curve rate 0.15, rises and dives 1.5, barrel rolls 1. Fix those")
+  // (then the last three, from the sliders: "twist 0, bow 0.35, sweeps 0.65")
+  // (and the rolls halved: "halve the barrel rolls", a turn over twice as long)
+  // (and then as Ed set them on the sliders, 2026-12-09, with a picture: rolls 0.2, rises and dives 0.85, road curve 1.1)
+  // (and tamer, so the poles stay in sight further ahead; Ed, 2026-12-09, copied from the panel: "sweeps 0.40, bow 0.30,
+  // twist 0.00, barrel rolls 0.10, rises & dives 0.60, road curve 0.80, curve rate 0.15")
+  puzzleShape: { sweep: 0.4, bow: 0.3, twist: 0, roll: 0.1, dive: 0.6, bend: 0.8, bendRate: 0.15 },
   stripRoll: 6,
   /**
    * The lead-in to and out of hyperspace on the horizon (Ed, 2026-12-09: "at least I should see the horizon start
@@ -389,6 +409,10 @@ function wander(t: number, phase: number): number {
   );
 }
 
+/** the puzzle field: metres ahead the vortex centres on the road's middle (it is drawn well beyond: it follows the road's far turn) */
+const ROAD_AIM = 700;
+/** the puzzle field: metres ahead the camera reads a dive's drop from, to tilt down with it */
+const DIVE_LOOK = 300;
 /** A new bike rides up from this far behind, in this many seconds; a leaving one drops back the same way. */
 const ARRIVE_FROM = 15;
 /**
@@ -805,10 +829,8 @@ export class View {
   private runups: RunUps;
   /** in hyperspace, the ring rows that stand for jump ramps (rings.ts) */
   private rings: RingRows;
-  /** the shapes collected in this stretch of hyperspace, oldest first (collection.ts; for the scene harness) */
-  get collected(): number[] {
-    return this.rings.collection.shapes;
-  }
+  /** a shape row's lanes marked on the ribbon (the puzzle field) */
+  private rowLanes = new RowLanes();
   private bursts: Bursts;
   /** spare bike models, by prime */
   private bikePool = new Map<string, Bike[]>();
@@ -1020,6 +1042,8 @@ export class View {
   /** seconds left of a forced shove (the road narrowing), during which the peel stays tight */
   private shoved = 0;
   private lean = 0;
+  /** the puzzle field's circles' blue (puzzleColours.ts), for the bikes' flash through a filled one */
+  private readonly puzzleBlue = new THREE.Color(PUZZLE_BLUE);
   /** the clock the bikes wander to; runs at `look.driftSpeed` */
   private driftTime = 0;
   /** the camera's sideways position, and the middle of the road it eases towards */
@@ -1101,9 +1125,12 @@ export class View {
     this.walls = new Walls(this.glowTex, this.t.laneWidth);
     this.runups = new RunUps(this.t.laneWidth);
     this.rings = new RingRows(this.t.laneWidth);
+    this.rowLanes.useSkirts(this.hyperspace.skirtUniforms());
+    this.rings.useSkirts(this.hyperspace.skirtUniforms());
+    this.rings.gateColor = this.hyperspace.gateColor();
     this.bursts = new Bursts(this.glowTex);
     this.brokenDecks = new BrokenDecks(this.t.laneWidth);
-    this.scene.add(this.obstacles.group, this.ramps.group, this.walls.group, this.runups.group, this.rings.group, this.bursts.group, this.wrecks.group);
+    this.scene.add(this.obstacles.group, this.ramps.group, this.walls.group, this.runups.group, this.rings.group, this.rowLanes.group, this.bursts.group, this.wrecks.group);
     this.scene.add(this.brokenDecks.group);
     this.scene.add(this.headlights.cones, this.tailGlow);
     this.scene.add(this.times.mesh, this.equals.mesh);
@@ -1712,16 +1739,15 @@ export class View {
         // Through a ring row's last ring (hyperspace): the +1 with no flight, in a flash of the ramp's light round each bike,
         // and the last ring's light bursting outward round them (Ed, 2026-12-08: "some kind of effect when you go through
         // the last one"; rings.ts).
-        const c = rampColor();
+        // (in the puzzle field the circle's own blue, so the bikes' flash matches the circle they filled: Ed, 2026-12-09)
+        const c = e.ramp.span && e.ramp.span > 1 ? this.puzzleBlue.clone() : rampColor();
         for (const b of e.bikes) {
           const slot = this.slots[b.index];
           if (!slot) continue;
           this.bursts.spawn(slot.x, 1.2, e.ramp.d, c, 8, 0.45, { follow: true });
           this.bursts.ring(slot.x, e.ramp.d, c, 9, 0.5);
         }
-        this.rings.burst(this.laneToX(e.ramp.lane), e.ramp.id);
-        // its shape joins the collection, at the back of the series of shapes at each zero (collection.ts; Ed, 2026-12-09)
-        this.rings.collection.add(rowSides(e.ramp.id));
+        this.rings.burst(this.laneToX(rowMid(e.ramp)), e.ramp.id, sidesOf(e.ramp), ringScale(e.ramp.span));
         this.fovKick = Math.max(this.fovKick, 5);
       } else if (e.type === 'jump') {
         // Off the lip: each bike in the ramp's lane takes off, in a spray of the ramp's light.
@@ -3207,6 +3233,7 @@ export class View {
     // The wider ribbon (ribbonWidth.ts): the drawn lane eases wider with the void (strip.here, as of the last frame).
     this.lane = this.t.laneWidth * ribbonLaneScale(this.hyperspace.here, look.ribbonWidth);
     this.rings.laneWidth = this.lane;
+    this.rings.sunk = this.t.hyperspacePuzzle;
     const dist = state.prevDist + (state.dist - state.prevDist) * alpha;
     const leadLane = state.prevLeadX + (state.leadX - state.prevLeadX) * alpha;
 
@@ -3268,7 +3295,17 @@ export class View {
     this.bridgeLeap(state, dist, crossings);
     this.brokenDecks.update(drops.size ? this.placeDrop(roads, dist) : null, dt);
     pt = perfSlow(pt, 'world update');
-    updateBend(dist, look.bend);
+    // (the puzzle field's road curves less in hyperspace, easing with the void: Ed, 2026-12-09, "less curve")
+    // (and changes more slowly there, by `bendRate`: the curve's wander is followed at that share of the distance ridden,
+    // added up so a change of rate never jumps it; Ed, 2026-12-09, "I don't mind the curve, but it changes too quickly")
+    if (this.t.hyperspacePuzzle) {
+      const rate = 1 - (1 - look.puzzleShape.bendRate) * this.hyperspace.here;
+      const step = dist - this.bendLast;
+      this.bendAlong += Number.isFinite(step) && Math.abs(step) < 500 ? step * rate : 0;
+      if (!Number.isFinite(this.bendAlong) || !Number.isFinite(step) || Math.abs(step) >= 500) this.bendAlong = dist;
+      this.bendLast = dist;
+    }
+    updateBend(this.t.hyperspacePuzzle ? this.bendAlong : dist, look.bend * (this.t.hyperspacePuzzle ? 1 - (1 - look.puzzleShape.bend) * this.hyperspace.here : 1));
     this.drawStrip(state, roads, dist, dt);
     // (the horizon: the void at the bikes with the lead-in, which starts the moment a strip's start or end is placed)
     const strip = this.hyperspace.horizon;
@@ -3305,15 +3342,8 @@ export class View {
       state.ramps, dist, state.speed, dt, state.factors.map((_, i) => state.leadX + state.facing * i),
       (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)) / Math.max(1, this.renderer.domElement.height),
       this.laneToX, this.lift, (x, ahead) => this.hyperspace.skirtAt(x, ahead),
-      (d) => {
-        const e = edgesAt(roads.road, d);
-        const xl = this.laneToX(e.left - 0.5), xr = this.laneToX(e.right + 0.5);
-        return { centre: (xl + xr) / 2, half: (xr - xl) / 2 };
-      },
-      this.hyperspace.zerosAhead(dist),
     );
-    // The collection is hyperspace's: it fades when hyperspace ends, a wipeout's end of it too (collection.ts).
-    if (!inHyperspace(state, dist)) this.rings.collection.clear();
+    this.rowLanes.update(this.t.hyperspacePuzzle, state.road, state.hyperspace, state.ramps, state.factors.map((_, i) => state.leadX + state.facing * i), dist, state.speed, dt, this.lane, this.laneToX, this.lift);
     this.wrecks.update(dist, dt, this.bursts, !state.alive || this.wipeShot, this.lift);
     // Sparks, debris and flashes rest on the surface as drawn: the road's levels and ramps, a broken deck, the
     // drawbridge's leaves (none over its channel), a jump ramp's face and the barriers (Ed, 2026-12-07: sparks clipped into the floor).
@@ -3525,7 +3555,10 @@ export class View {
         const pathV = dt > 0 ? (ownMove + mass - massWas) / dt : 0;
         // (Each bike its own lean and drop back, clearly individual riders: its front rider's traits.)
         const tr = riderTraits(this.slotId(slot), vary, this.traits);
-        slot.lean = riderLean(body.leanStep(dt, pathV * (MASS_LANE / lw), look.laneLean, cb.flick, cb.leanOmega, cb.leanZeta, look.laneLeanModel, this.calm, look.laneGlide > 0 && look.laneSwing <= 0 ? 1 + (MASS.glide.leanOut - 1) * (1 - this.calm) : 1), tr.lean, LEAN_CAP);
+        const massLean = body.leanStep(dt, pathV * (MASS_LANE / lw), look.laneLean, cb.flick, cb.leanOmega, cb.leanZeta, look.laneLeanModel, this.calm, look.laneGlide > 0 && look.laneSwing <= 0 ? 1 + (MASS.glide.leanOut - 1) * (1 - this.calm) : 1);
+        // (the figures of light have no mass: they lean into their sideways speed and straighten as it eases, never
+        // flicking away first nor leaning back as they stop; Ed, 2026-12-09)
+        slot.lean = riderLean(this.era === 'figure' ? body.plainLean : massLean, tr.lean, LEAN_CAP);
         // ...and turns its nose along its drawn path (the real shape, question 529), in real metres per second.
         slot.yaw = body.yawStep(dt, pathV, state.speed, Math.min(1, look.laneLeanModel));
         // ...and in a fast change falls a little behind its place, then catches up (held in near anything being judged).
@@ -3905,6 +3938,16 @@ export class View {
     const fadeFrom = Math.max(0, cinematic.nearFade);
     nearFade.value.set(fadeFrom * 0.4, fadeFrom);
     this.camera.rotation.z += sway * CAMERA_ROLL;
+    // The puzzle field: over a dive the camera tilts down with the road, so the lanes beyond the crest stay in view (Ed,
+    // 2026-12-09: "dives where the camera tilts"): by the road's drop DIVE_LOOK metres ahead (the strip's shape, as last
+    // drawn), easing in and out.
+    if (this.t.hyperspacePuzzle) {
+      const strip = this.hyperspace;
+      const drop = strip.here > 0 ? strip.twistAt(DIVE_LOOK).w - strip.twistAt(-camPos.z * 0.5).w : 0;
+      const want = drop < 0 ? Math.atan2(drop, DIVE_LOOK + camPos.z) : 0;
+      this.diveTilt += (want - this.diveTilt) * (1 - Math.exp(-dt / 0.35));
+      this.camera.rotateX(this.diveTilt);
+    }
     if (amount > 0) {
       this.camera.rotation.z += k.roll * amount;
       this.camera.rotateX(k.pitch * amount);
@@ -3942,8 +3985,11 @@ export class View {
     lens.uCamFar.value = this.camera.far;
     lens.uAspect.value = this.camera.aspect;
     lens.uHeight.value = this.renderer.domElement.height;
-    this.flare.enabled = this.lens.enabled && look.flare > 0;
-    lens.uFlare.value = this.flare.enabled ? look.flare : 0;
+    // (none in hyperspace, easing out with the void: its many bright pinpoints each threw a line across the screen; Ed,
+    // 2026-12-09, "turn off the widescreen flare in hyperspace")
+    const flare = look.flare * (1 - this.hyperspace.here);
+    this.flare.enabled = this.lens.enabled && flare > 0.001;
+    lens.uFlare.value = this.flare.enabled ? flare : 0;
     lens.uCut.value = this.era === 'figure' ? 1 : 0;
     if (this.flare.enabled) {
       // The horizon: where the ground far ahead appears on the screen.
@@ -4004,6 +4050,8 @@ export class View {
       poles: [...state.obstacles, ...state.offRoad].filter((o) => o.kind === 'pole').map((o) => ({ ...this.placeObstacle(o), d: o.d, id: o.id })),
       twistRate: look.stripTwist,
       rollTime: look.stripRoll,
+      flat: this.t.hyperspacePuzzle,
+      gentle: look.puzzleShape,
       poleHeight: look.poleHeight,
       poleGlow: look.poleGlow,
       poleRise: look.poleRise,
@@ -4062,7 +4110,7 @@ export class View {
     if (!twistOn.value) {
       this.camRoll = 0;
       strip.far.rotation.z = 0;
-      strip.pinVortex(this.camera, 0, this.renderer.domElement.width, this.renderer.domElement.height);
+      strip.pinVortex(this.camera, 0, this.renderer.domElement.width, this.renderer.domElement.height, this.roadAim(false));
       return false;
     }
     const cam = this.camera;
@@ -4090,9 +4138,38 @@ export class View {
     }
     // The void wheels round instead: the vortex and the stars turned against the roll.
     strip.far.rotation.z = -this.camRoll;
-    strip.pinVortex(this.camera, this.camRoll, this.renderer.domElement.width, this.renderer.domElement.height);
+    strip.pinVortex(this.camera, this.camRoll, this.renderer.domElement.width, this.renderer.domElement.height, this.roadAim(true));
     return true;
   }
+
+  /**
+   * The puzzle field: the direction, in the camera's frame, to the road's middle ROAD_AIM metres ahead, carried by the
+   * twist table (twisting) and bent as the world is (bend.ts), for the vortex to centre on; null elsewhere.
+   */
+  private roadAim(twisting: boolean): THREE.Vector3 | null {
+    if (!this.t.hyperspacePuzzle) return null;
+    const cam = this.camera;
+    cam.updateMatrixWorld();
+    const D = ROAD_AIM;
+    const v = this.aimV;
+    if (twisting) {
+      const f = Math.max(0, Math.min(TWIST_SAMPLES - 1.001, (D - TWIST_FROM) / TWIST_STEP));
+      const i = Math.floor(f);
+      const a = twistTable.value[i], b = twistTable.value[i + 1];
+      v.set(a.z + (b.z - a.z) * (f - i), a.w + (b.w - a.w) * (f - i), -D);
+    } else v.set(this.hyperspace.axisAt(D), 0, -D);
+    v.applyMatrix4(cam.matrixWorldInverse);
+    const k = Math.max(0, -v.z - BEND_START);
+    v.x += bend.value.x * k * k;
+    v.y += bend.value.y * k * k;
+    return v.normalize();
+  }
+  private readonly aimV = new THREE.Vector3();
+  /** the puzzle field: the distance the road's curve is followed at (its rate slowed in hyperspace), and the last frame's distance */
+  private bendAlong = NaN;
+  private bendLast = NaN;
+  /** the camera's tilt down over a dive (puzzle field), radians */
+  private diveTilt = 0;
 
   private untwistCamera(): void {
     // Nothing drawn after this frame (the pause screen's riders, a reflection) is twisted.

@@ -16,17 +16,15 @@
  *   few pixels of line so the row reads as a tunnel of light well ahead.
  * - They follow the ribbon's twist, bow and roll like everything on it (bend.ts twists every material).
  *
- * - The collection (collection.ts; Ed, 2026-12-09) is drawn here too, as more instances: at each zero, where its gate
- *   stands, every shape ridden through so far stands as a large outline across the ribbon, a short series front to
- *   back in the order collected, each slowly turning.
- *
  * One draw call (an instanced quad, the ring drawn in its shader), compiled with the scene at load (the mesh is always
  * in it, with no instances while there is no row). Drawing only: where the rows are, and what they do, is the rules'.
  */
 import * as THREE from 'three';
 import type { Ramp } from '../sim/sim';
+import { CHEVRON_LEAD, inRampLanes, rowSides } from '../sim/shapeRows';
 import { live, quietly } from './colors';
-import { ARCH_MAX, Collection } from './collection';
+import { PUZZLE_BLUE, PUZZLE_RED } from './puzzleColours';
+import { MAX_SING, SKIRT_GLSL, SKIRT_HEIGHT } from './skirtShape';
 import { RAMP_LENGTH } from './ramps';
 import { RUNUP_RIPPLE_GAP, rippleLead, runupLength, RUNUP_MAX_LENGTH, RUNUP_MIN_LENGTH } from './runupPattern';
 
@@ -51,27 +49,24 @@ export const RING_SHOW = 640;
 const RING_SHOW_FADE = 140;
 /** seconds a row takes to fade in if it appears nearer (a ramp the strip has just made a ring row) */
 const RING_FADE_IN = 0.35;
+/** most rings drawn at once (two rows in view at the longest) */
+// (room for the puzzle field's rows of polygons again, a ring every RING_SPACING along each run-up, and their bursts)
+const MAX_RINGS = 160;
 /**
- * most rings drawn at once (two rows in view at the longest), and room for the collection's series at the zeros in view
- * (zeros come about 950 m apart and show from 980 m: three at most, one just passed), each with one arch fading out
+ * Sunk (the puzzle field), a ring bursts as a zero's gate did (Ed, 2026-12-09, after comparing the two, "b": the gates'
+ * burst and their shimmer): growing to SUNK_BURST_GROW times its size (not RING_BURST_GROW, which ballooned past the
+ * camera and, a dozen polygons a second, washed the view white), its band widening as it fades, drawn SUNK_BURST_AHEAD
+ * metres ahead of the bikes, carried with them.
  */
-const SERIES_ZEROS = 3;
-const MAX_RINGS = 40 + SERIES_ZEROS * (ARCH_MAX + 1);
-/**
- * The collection's series at each zero (collection.ts; Ed, 2026-12-09): the first collected at the zero itself, where
- * its gate stands, each later one SERIES_GAP metres further on, a short tunnel of shapes the bikes ride through.
- */
-export const SERIES_GAP = 10;
-/** seconds an arch takes to turn once in its own plane */
-export const ARCH_SPIN = 8;
-/** how far an arch reaches past the ribbon's edges, as a share of its half-width */
-const ARCH_SPAN = 1.12;
-/** an arch's line, metres wide close by (a far one keeps about a pixel and a bit, as a ring's does) */
-const ARCH_LINE = 0.14;
-/** how lit an arch is: well under a ring row's resting light near by, so it frames the view and hides nothing */
-const ARCH_LIT = 0.42;
+const SUNK_BURST_GROW = 1.9;
+/** polygons in a puzzle field row before its circle */
+const PUZZLE_POLYGONS = 7;
+const SUNK_BURST_AHEAD = 2;
 /** the brightest a ring is drawn in any channel (but for the flare as the bikes pass through): under a pole's glow */
 export const RING_CAP = 0.85;
+/** the puzzle field's white rows: how much brighter, and their cap (past the bloom's threshold of 1) */
+const WHITE_BOOST = 3;
+const WHITE_CAP = 2.2;
 /**
  * Sparser far ahead (Ed, 2026-12-08): beyond about 300 m only every other ring is drawn, the ones in between fading in
  * as they come from RING_SPARSE_FAR to RING_SPARSE_NEAR metres ahead (never popping in).
@@ -112,11 +107,26 @@ export function ringFlare(ahead: number): number {
  * randomly. They don't do anything different yet"): a row's shape, as its number of sides (0 a circle), picked from its
  * id so it is the same every time it is drawn (drawing only: the rules never see it).
  */
-export const ROW_SHAPES = [0, 3, 4, 5, 6] as const;
-export function rowSides(id: number): number {
-  let h = Math.imul(id | 0, 0x9e3779b1) >>> 0;
-  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d) >>> 0;
-  return ROW_SHAPES[((h ^ (h >>> 13)) >>> 0) % ROW_SHAPES.length];
+export { ROW_SHAPES, rowSides } from '../sim/shapeRows';
+/** A row's shape as drawn: the rules' (Ramp.sides, the puzzle field), else picked from its id the same way. */
+export function sidesOf(r: Pick<Ramp, 'id' | 'sides' | 'span'>): number {
+  // (the puzzle field: every row one circle round its lanes, with no disc inside, passed as -1: Ed, 2026-12-09, "Jump
+  // shapes should all be circles", then "remove the concentric circles on jumps - just one circle")
+  if (r.span && r.span > 1) return -1;
+  return r.sides ?? rowSides(r.id);
+}
+/**
+ * How many times a one-lane ring's size a row's rings are: a shape row of the puzzle field spanning `span` lanes is
+ * sized to them (its radius half their width and the one-lane ring's margin), centred on them.
+ */
+export function ringScale(span: number | undefined): number {
+  return !span || span <= 1 ? 1 : (0.5 * span + (RING_RADIUS - 0.5)) / RING_RADIUS;
+}
+/** a sunk circle's size, as a share of the half-sunk one it replaced: √2, so three quarters of it stand above the ribbon */
+const STANDING = Math.SQRT2;
+/** the middle of a row's lanes (its one lane, or the middle of a shape row's span) */
+export function rowMid(r: Pick<Ramp, 'lane' | 'span'>): number {
+  return r.lane + ((r.span ?? 1) - 1) / 2;
 }
 /** each ring of a shape row turns this much more than the one after it (radians), so the shapes twist along the line */
 export const RING_TWIST = 0.13;
@@ -129,10 +139,17 @@ export function ringTurn(sides: number, k: number): number {
 const VERT = /* glsl */ `
 uniform float uR, uRise, uPixel;
 attribute vec4 aRing; // metres before the row's end, flare, fade, 1 for the last ring
-attribute vec2 aShape; // its sides (0 a circle, 3 to 6 a polygon) and its turn (radians)
+attribute vec3 aShape; // its sides (0 a circle, 3 to 6 a polygon, -1 a circle with no disc), its turn (radians) and its size (times a one-lane ring's)
+attribute float aFill; // the puzzle field: 2 the bikes fill every lane of its row, 1 some, 0 none
+varying float vFill;
 varying vec2 vQ;
-varying float vS, vFlare, vFade, vLast, vLine, vDepth, vFar, vSides, vTurn;
+varying float vS, vFlare, vFade, vLast, vLine, vDepth, vFar, vSides, vTurn, vScale, vThin;
+varying vec3 vRoad; // where the fragment is on the road: across, up, along (-metres ahead)
+varying float vBase; // the ribbon's height at the ring, before any skirt
 void main() {
+  vScale = aShape.z;
+  vBase = instanceMatrix[3].y;
+  vFill = aFill;
   vSides = aShape.x;
   vTurn = aShape.y;
   vS = aRing.x;
@@ -146,12 +163,16 @@ void main() {
   // read as bigger than the road under it). Its line keeps about a pixel and a bit, so it stays faintly visible.
   float px = depth * uPixel;
   float grow = 1.0;
-  vLine = min(0.45, max(0.06, px * 1.1) / uR);
-  // a shape of the collection (4): scaled up to span the ribbon, its line kept thin in metres rather than grown with it
-  if (aRing.w > 3.5) vLine = min(0.2, max(${ARCH_LINE.toFixed(2)}, px * 1.2) / (uR * length(instanceMatrix[0].xyz)));
+  // (a bigger ring, a shape row over several lanes, a little thicker line: by the root of its size)
+  vLine = min(0.45, max(0.06 * sqrt(aShape.z), px * 1.1) / (uR * aShape.z));
+  // (a big circle far off: its line held to an eighth of its radius, dimmed as it would have widened past that, so it stays
+  // a thin ring of light rather than a thick band)
+  vThin = 1.0;
+  if (aShape.z > 1.01) { vThin = min(1.0, 0.12 / vLine); vLine = min(vLine, 0.12); }
   vFar = smoothstep(80.0, 400.0, depth);
   vQ = position.xy * 2.0 * 1.25;
   vec4 local = vec4(position.x * 2.0 * 1.25 * uR * grow, uR * uRise + position.y * 2.0 * 1.25 * uR * grow, 0.0, 1.0);
+  vRoad = (instanceMatrix * local).xyz;
   mvPosition = modelViewMatrix * instanceMatrix * local;
   vDepth = -mvPosition.z;
   gl_Position = projectionMatrix * mvPosition;
@@ -159,15 +180,39 @@ void main() {
 `;
 
 const FRAG = /* glsl */ `
-uniform vec3 uColor;
-uniform float uPhase, uWave, uTime, uR, uRise;
+uniform vec3 uColorBase;
+uniform float uPhase, uWave, uTime, uR, uRise, uSunk;
+uniform vec3 uFull, uSome;
+varying float vFill;
 varying vec2 vQ;
-varying float vS, vFlare, vFade, vLast, vLine, vDepth, vFar, vSides, vTurn;
+varying float vS, vFlare, vFade, vLast, vLine, vDepth, vFar, vSides, vTurn, vScale, vThin;
+varying vec3 vRoad;
+varying float vBase;
+uniform vec4 uSing[${MAX_SING}];
+uniform int uSingN;
+${SKIRT_GLSL}
+// how high the poles' skirts lift the ribbon at a point on the road (as the ribbon and the lane lines swell)
+float skirtUp(float x, float ahead) {
+  float keep = 1.0;
+  for (int i = 0; i < ${MAX_SING}; i++) {
+    if (i >= uSingN) break;
+    vec4 c = uSing[i];
+    keep *= 1.0 - c.w * skirtF(x - c.x, ahead - c.y);
+  }
+  return ${SKIRT_HEIGHT.toFixed(1)} * (1.0 - keep);
+}
 float pulse(float s) {
   float f = fract(uPhase + s / uWave);
   return exp(-4.5 * f) * min(1.0, (1.0 - f) / 0.04);
 }
 void main() {
+  // the puzzle field (Ed, 2026-12-09): blue when the bikes fill every lane of the row, red when only some, else as ever
+  vec3 uColor = vFill > 1.5 ? uFull : vFill > 0.5 ? uSome : uColorBase;
+  // (the puzzle field's unfilled rows a bright white, past the bloom's threshold like the riders and the poles: Ed,
+  // 2026-12-09, "the white ones should also be a bright white, like the other white things"; they were the hot colour
+  // part way to white, under RING_CAP)
+  bool white = uSunk > 0.5 && vFill < 0.5;
+  if (white) uColor = vec3(1.0);
   float r = length(vQ);
   float ang = atan(vQ.y, vQ.x) - vTurn;
   // A shape row (Ed, 2026-12-09): a regular polygon with its corners on the circle, turned by vTurn. r becomes the
@@ -179,32 +224,54 @@ void main() {
   }
   // the last ring (1) and a burst through it (2)
   float last = step(0.5, vLast) * (1.0 - step(1.5, vLast));
-  float burst = step(1.5, vLast) * (1.0 - step(3.5, vLast));
-  float arch = step(3.5, vLast);
-  float wave = pulse(vS) * (1.0 - burst) * (1.0 - arch);
+  float burst = step(1.5, vLast);
+  // (no pulses through the puzzle field's circles: Ed, 2026-12-09, "jump circles seem to have a flashing pulse - please take this away")
+  float wave = pulse(vS) * (1.0 - burst) * (1.0 - uSunk);
   // the ring's line, and a soft halo round it (wider as a pulse goes through it, and in a burst)
   float d = abs(r - 1.0);
-  float w = vLine * (1.0 + 0.6 * last + 0.8 * wave + 2.0 * burst);
-  float line = exp(-d * d / (w * w));
-  float halo = exp(-d * d / (0.02 + 4.0 * w * w)) * 0.25;
+  float w = vLine * (1.0 + 0.6 * last + 0.8 * wave + (uSunk > 0.5 ? 3.0 : 2.0) * burst);
+  float line = exp(-d * d / (w * w)) * vThin;
+  // (the halo kept within its quad: far off, where the line is widened to stay a pixel and more, a halo as wide grew
+  // past the quad's edges and was cut off square, its corners showing; Ed, 2026-12-09)
+  float wh = min(w, 0.06);
+  // (faded by the distance out from the centre, not the square's edges, so whatever is cut off is cut round: the far
+  // circle's thick line was cut square at the quad, its glow showing corners; Ed, 2026-12-09, with a picture)
+  float edgeQ = 1.0 - smoothstep(1.06, 1.24, length(vQ));
+  float halo = exp(-d * d / (0.02 + 4.0 * wh * wh)) * 0.25 * edgeQ;
   // nothing under the ribbon (the ring's foot is just clear of it, but the bow can lift the ribbon a little)
   float under = max(burst, smoothstep(-uRise + 0.02, -uRise + 0.12, vQ.y));
+  // Sunk (the puzzle field: Ed, 2026-12-09, "The way the zero arches are drawn is that the centre is at the ribbon
+  // level, and the line fades out when they hit the ribbon. Make the hyperspace jump shapes the same"): centred on the
+  // ribbon, nothing of it below, and its line fading out over its last metres down to it (4 m, as a zero's gate, or
+  // less on a small ring), burst and all.
+  if (uSunk > 0.5) {
+    // (over the ribbon as it is under each point of the ring, skirts and all: the ring stands at the ribbon's own height
+    // and meets it wherever it swells; Ed, 2026-12-09, "jump circle ribbon intersections don't deal with skirts very
+    // well": the whole ring was lifted by the highest swell under it, so it floated over the ribbon or cut into it)
+    float above = vRoad.y - vBase - skirtUp(vRoad.x, -vRoad.z);
+    if (above < 0.0) discard;
+    float meet = smoothstep(0.0, min(4.0, 0.45 * uR * vScale), above);
+    under = meet * meet;
+  }
   float level = 0.55 + 0.45 * smoothstep(${RUNUP_MAX_LENGTH.toFixed(1)}, 0.0, vS);
   // Dimmer far off, brighter near (Ed, 2026-12-08: "when there's a row of rings in the distance on the ribbon, they are
   // so bright you can't see what's ahead"): far off a ring is a faint outline and the pulses carry the row's signal;
   // it comes up as the bikes near it. The rings rest well under their cap, so a pulse shows clearly against them.
   float near = 1.0 - vFar;
   float lit = (level * mix(0.15, 0.35, near) + wave * mix(0.9, 2.2, near) + 2.2 * vFlare + 0.4 * last * near);
-  // A shape of the collection: an even, quiet light, a little brighter on one side so its slow turn reads (a circle's too), and
-  // a narrower halo (it is many times a ring's size: a ring's halo would be metres wide).
-  if (arch > 0.5) {
-    lit = ${ARCH_LIT.toFixed(2)} * (0.7 + 0.3 * cos(ang)) + 1.2 * vFlare;
-    halo = exp(-d * d / (0.0015 + 6.0 * w * w)) * 0.3;
+  // Sunk, the zeros' gates' shimmer (Ed, 2026-12-09, "b"): sparkles running round, two patterns against each other,
+  // dimming and whitening the line by turns
+  float sh = 0.0;
+  if (uSunk > 0.5) {
+    float ang = atan(vQ.y, vQ.x);
+    sh = 0.55 + 0.45 * sin(ang * 13.0 + uTime * 7.0) * sin(ang * 5.0 - uTime * 3.1);
+    lit *= mix(0.6, 1.0, sh);
   }
-  vec3 col = uColor * (line * 1.8 + halo) * lit;
-  col = mix(col, vec3(1.0) * lit * line, clamp(0.45 * wave * near + 0.6 * vFlare, 0.0, 0.85));
+  vec3 col = uColor * (line * 1.8 + halo) * lit * edgeQ;
+  col = mix(col, vec3(1.0) * lit * line, clamp(0.45 * wave * near + 0.6 * vFlare + 0.25 * sh * near, 0.0, 0.85));
   // a faint disc of light inside the last ring: the +1's gate
-  float disc = last * (1.0 - smoothstep(0.6, 1.0, r)) * (0.08 + 0.25 * vFlare);
+  // (none inside the puzzle field's circles, sides -1)
+  float disc = last * step(-0.5, vSides) * (1.0 - smoothstep(0.6, 1.0, r)) * (0.08 + 0.25 * vFlare);
   col += uColor * disc;
   // nothing in the camera's face: gone within 3 m, whole from 9 m (added to what is behind: the colour carries the shape)
   float k = under * smoothstep(3.0, 9.0, vDepth) * vFade;
@@ -212,7 +279,8 @@ void main() {
   // Always below the poles: never brighter than RING_CAP in any channel (a pole's glowing beam is well over 1.5, past the
   // bloom's threshold), so a hazard is never lost behind a ring row; a pulse close by goes a little over it, still under
   // a pole's beam, and only the flare as the bikes go through a ring, by the bikes, goes far above it.
-  float cap = mix(mix(${RING_CAP.toFixed(2)}, 1.3, wave * near), 3.0, clamp(vFlare, 0.0, 1.0));
+  if (white) col *= ${WHITE_BOOST.toFixed(1)};
+  float cap = mix(mix(white ? ${WHITE_CAP.toFixed(2)} : ${RING_CAP.toFixed(2)}, 1.3, wave * near), 3.0, clamp(vFlare, 0.0, 1.0));
   float peak = max(col.r, max(col.g, col.b));
   if (peak > cap) col *= cap / peak;
   gl_FragColor = vec4(col, 1.0);
@@ -232,16 +300,26 @@ export class RingRows {
   private seen = new Map<number, number>();
   private time = 0;
   /** the bursts through a last ring: its lane's x, when */
-  private bursts: { x: number; at: number; sides: number }[] = [];
+  private bursts: { x: number; at: number; sides: number; scale: number; fill: number; strength: number; ahead: number }[] = [];
+  private lastDist = Infinity;
   private shape: THREE.InstancedBufferAttribute;
-  /** the shapes ridden through in this stretch of hyperspace, drawn as arches ahead (collection.ts) */
-  readonly collection = new Collection();
+  private fill: THREE.InstancedBufferAttribute;
 
   /** The bikes went through a ring row's last ring (the +1), in the lane at x: a ring of its light bursts round them. */
-  burst(x: number, rampId = -1): void {
-    this.bursts.push({ x, at: this.time, sides: rampId >= 0 ? rowSides(rampId) : 0 });
+  burst(x: number, rampId = -1, sides = rampId >= 0 ? rowSides(rampId) : 0, scale = 1, fill = sides < -0.5 ? 2 : 0, strength = 1): void {
+    this.bursts.push({ x, at: this.time, sides, scale: scale * (this.sunk ? STANDING : 1), fill, strength, ahead: this.sunk ? SUNK_BURST_AHEAD : 0 });
   }
 
+  /**
+   * Sunk, as a zero's gate (the puzzle field, ?puzzle=1): each ring centred on the ribbon, the part below it not drawn,
+   * fading out down to it; else standing on it, its foot just clear (view.ts sets it)
+   */
+  sunk = false;
+  /**
+   * While sunk (the puzzle field), drawn in this colour, the zeros' gates' own (Ed, 2026-12-09: "The arch circles seem to
+   * be whiter than the jump circles, which are yellowish - they should all be the same colour as the arch circles")
+   */
+  gateColor: THREE.Color | null = null;
   /** metres a lane is drawn: the tuning's, widened in hyperspace (ribbonWidth.ts; view.ts sets it every frame) */
   laneWidth: number;
   constructor(laneWidth: number) {
@@ -249,8 +327,10 @@ export class RingRows {
     const geo = quietly(() => new THREE.PlaneGeometry(1, 1, 4, 4));
     this.info = new THREE.InstancedBufferAttribute(new Float32Array(MAX_RINGS * 4), 4);
     geo.setAttribute('aRing', this.info);
-    this.shape = new THREE.InstancedBufferAttribute(new Float32Array(MAX_RINGS * 2), 2);
+    this.shape = new THREE.InstancedBufferAttribute(new Float32Array(MAX_RINGS * 3), 3);
     geo.setAttribute('aShape', this.shape);
+    this.fill = new THREE.InstancedBufferAttribute(new Float32Array(MAX_RINGS), 1);
+    geo.setAttribute('aFill', this.fill);
     this.mat = quietly(() => new THREE.ShaderMaterial({
       vertexShader: VERT,
       fragmentShader: FRAG,
@@ -265,13 +345,19 @@ export class RingRows {
       blendSrc: THREE.OneFactor,
       blendDst: THREE.OneFactor,
       uniforms: {
-        uColor: { value: new THREE.Color() },
+        uColorBase: { value: new THREE.Color() },
+        uFull: { value: new THREE.Color(PUZZLE_BLUE) },
+        uSome: { value: new THREE.Color(PUZZLE_RED) },
         uPhase: { value: 0 },
         uWave: { value: RUNUP_RIPPLE_GAP * 4 },
         uTime: { value: 0 },
         uR: { value: RING_RADIUS * laneWidth },
         uRise: { value: RING_RISE },
+        uSunk: { value: 0 },
         uPixel: { value: 0.001 },
+        // (the poles' skirts: the ribbon's own uniforms, handed over by useSkirts)
+        uSing: { value: Array.from({ length: MAX_SING }, () => new THREE.Vector4()) },
+        uSingN: { value: 0 },
       },
     }));
     this.mesh = quietly(() => new THREE.InstancedMesh(geo, this.mat, MAX_RINGS));
@@ -287,20 +373,29 @@ export class RingRows {
    * @param bikeLanes the lanes the bikes are in now (for the flare as they pass through)
    * @param pixel metres a pixel covers at 1 m from the camera, for a far ring's least line
    */
+  /** ride over the poles' skirts: the ribbon's own skirt uniforms, by reference (view.ts) */
+  useSkirts(u: { uSing: THREE.IUniform; uSingN: THREE.IUniform }): void {
+    Object.assign(this.mat.uniforms, u);
+  }
+
   update(
     ramps: readonly Ramp[], dist: number, speed: number, dt: number, bikeLanes: readonly number[], pixel: number,
     laneToX: (lane: number) => number, lift: (d: number) => number,
     skirt: (x: number, ahead: number) => number = () => 0,
-    road: ((d: number) => { centre: number; half: number }) | null = null,
-    zeros: readonly { ahead: number; fade: number }[] = [],
   ): void {
     this.time += dt;
-    this.collection.step(dt);
     const u = this.mat.uniforms;
-    u.uColor.value.copy(live.ramp.color);
+    u.uColorBase.value.copy(this.sunk && this.gateColor ? this.gateColor : live.ramp.color);
     u.uTime.value = this.time;
     u.uPixel.value = pixel;
     u.uR.value = RING_RADIUS * this.laneWidth;
+    // (sunk, the puzzle field: three quarters of the circle above the ribbon, meeting it where a half-sunk one of its old
+    // size did: its centre raised by that old radius, its radius √2 times it, so its centre stands 1/√2 of its radius up.
+    // Ed, 2026-12-09: "change the jump circles such that they're 3/4 above the ribbon, but they intersect it where they
+    // do now")
+    const rise = this.sunk ? Math.SQRT1_2 : RING_RISE;
+    u.uRise.value = rise;
+    u.uSunk.value = this.sunk ? 1 : 0;
     // the pulses: one every RING_PULSE seconds, running towards the row's end at the speed and the chevrons' lead over it
     u.uPhase.value = (u.uPhase.value + dt / RING_PULSE) % 1;
     u.uWave.value = Math.max(20, (speed + rippleLead(speed)) * RING_PULSE);
@@ -314,103 +409,91 @@ export class RingRows {
       seenNow.set(r.id, first);
       const timeFade = Math.min(1, (this.time - first) / RING_FADE_IN);
       let through = false;
-      for (const lane of bikeLanes) if (Math.abs(lane - r.lane) < 0.5) through = true;
-      const x = laneToX(r.lane);
-      const sides = rowSides(r.id);
-      const offsets = ringOffsets(r, speed);
+      for (const lane of bikeLanes) if (inRampLanes(r, lane, 0.5)) through = true;
+      // (a shape row of the puzzle field: 2 the bikes fill it exactly, as the rules pay it, every lane and no bike outside
+      // it; 1 some of its lanes; 0 none)
+      let filled = 0;
+      if (r.span && r.span > 1) for (let j = 0; j < r.span; j++) if (bikeLanes.some((l) => Math.abs(l - (r.lane + j)) < 0.5)) filled++;
+      const exact = filled === r.span && bikeLanes.length === r.span;
+      const fillState = !r.span || r.span < 2 || filled === 0 ? 0 : exact ? 2 : 1;
+      // through it with only some lanes filled: it flashes red, as a paid one does blue (the rules' +1 bursts it: burst())
+      // (and white when none, so every circle bursts as you go past: Ed, 2026-12-09, "White circles should also burst as you go past")
+      if (r.span && fillState !== 2 && r.d <= dist && r.d > this.lastDist) this.burst(laneToX(rowMid(r)), r.id, -1, ringScale(r.span), fillState);
+      const x = laneToX(rowMid(r));
+      const sides = sidesOf(r);
+      const g = ringScale(r.span) * (this.sunk ? STANDING : 1);
+      // (the puzzle field's polygons: as many as a row has rings, spread evenly over its whole chevron path, CHEVRON_LEAD
+      // run-ups long; Ed, 2026-12-09, "spread the polygons out over the whole chevron area (more spacing, not more
+      // polygons)"; they were RING_SPACING apart over the run-up alone)
+      const even = ringOffsets(r, speed);
+      const path = CHEVRON_LEAD * (r.runup > 0 ? r.runup : runupLength(speed)) - 10;
+      // (seven polygons, a triangle up to a nonagon, and the circle: Ed, 2026-12-09, "seven polygons instead of 14")
+      const offsets = r.span && r.span > 1 ? Array.from({ length: PUZZLE_POLYGONS + 1 }, (_, k) => (k * path) / PUZZLE_POLYGONS) : even;
       for (let k = 0; k < offsets.length; k++) {
         const s = offsets[k];
         if (n >= MAX_RINGS) break;
+        // (a shape row of the puzzle field: a row again, of polygons, the farthest a triangle and each nearer one a side
+        // more, up to its circle at the end, every one point up and standing as the circle does; Ed, 2026-12-09, "bring
+        // back the circle rows; let's make them polygons ... the first one is a triangle, then a square, then a pentagon,
+        // etc, until the circle at the end"; it was the circle alone)
+        const kSides = r.span && r.span > 1 ? (k === 0 ? sides : 3 + (offsets.length - 1 - k)) : sides;
         const d = r.d - s;
         const ahead = d - dist;
+        // (each polygon flashes where it stands as the bikes go through it, blue, red or white as the row is filled, but
+        // does not burst: it neither grows nor thickens nor lingers; only the circle at the end bursts; Ed, 2026-12-09,
+        // "The polygons all burst as you go past, whether red or blue", then "The polygons shouldn't grow, thicken, and
+        // linger, just the final circle")
+        const polygon = !!r.span && r.span > 1 && k > 0;
         if (ahead > RING_SHOW || ahead < -30) continue;
-        const sparse = ringSparse(k, ahead);
+        const sparse = r.span && r.span > 1 ? 1 : ringSparse(k, ahead);
         if (sparse <= 0) continue;
         const far = Math.max(0, Math.min(1, (RING_SHOW - ahead) / RING_SHOW_FADE));
         const fade = far * far * (3 - 2 * far) * timeFade * timeFade * (3 - 2 * timeFade) * sparse;
         // On top of any pole's skirt swelling under it (Ed, 2026-12-09: rings sank into the skirts): the highest swell across its width.
-        const R = RING_RADIUS * this.laneWidth;
-        const swell = Math.max(skirt(x, ahead), skirt(x - R, ahead), skirt(x + R, ahead), skirt(x - R * 0.5, ahead), skirt(x + R * 0.5, ahead));
-        this.m4.makeTranslation(x, lift(d) + swell, -ahead);
+        const R = RING_RADIUS * this.laneWidth * g;
+        // (sunk, the puzzle field: not lifted; the shader meets the ribbon point by point, skirts and all)
+        const swell = this.sunk ? 0 : Math.max(skirt(x, ahead), skirt(x - R, ahead), skirt(x + R, ahead), skirt(x - R * 0.5, ahead), skirt(x + R * 0.5, ahead));
+        this.m4.makeScale(g, g, 1).setPosition(x, lift(d) + swell, -ahead);
         this.mesh.setMatrixAt(n, this.m4);
         info[n * 4] = s;
-        info[n * 4 + 1] = through ? ringFlare(ahead) : 0;
+        info[n * 4 + 1] = through || polygon ? ringFlare(ahead) : 0;
         info[n * 4 + 2] = fade;
         info[n * 4 + 3] = s === 0 ? 1 : 0;
-        shape[n * 2] = sides;
-        shape[n * 2 + 1] = ringTurn(sides, k);
+        shape[n * 3] = kSides;
+        // (the puzzle field's polygons point straight up, not turned along the row)
+        shape[n * 3 + 1] = r.span && r.span > 1 ? ringTurn(kSides, 0) : ringTurn(sides, k);
+        shape[n * 3 + 2] = g;
+        (this.fill.array as Float32Array)[n] = fillState;
         n++;
       }
     }
     this.seen = seenNow;
+    this.lastDist = dist;
     // through the last ring: its light bursts outward round the bikes, carried with them (its centre kept where it was)
     this.bursts = this.bursts.filter((b) => this.time - b.at < RING_BURST_TIME);
     for (const b of this.bursts) {
       if (n >= MAX_RINGS) break;
       const k = (this.time - b.at) / RING_BURST_TIME;
-      const g = 1 + (RING_BURST_GROW - 1) * (1 - (1 - k) * (1 - k) * (1 - k));
+      const g = this.sunk
+        ? b.scale * (1 + (SUNK_BURST_GROW - 1) * (1 - (1 - k) * (1 - k)))
+        : b.scale * (1 + (RING_BURST_GROW - 1) * (1 - (1 - k) * (1 - k) * (1 - k)));
       const R = RING_RADIUS * this.laneWidth;
-      this.m4.makeScale(g, g, 1).setPosition(b.x, lift(dist) - (g - 1) * R * RING_RISE, 1);
+      this.m4.makeScale(g, g, 1).setPosition(b.x, lift(dist + b.ahead) - (g - b.scale) * R * rise, b.ahead > 0 ? -b.ahead : 1);
       this.mesh.setMatrixAt(n, this.m4);
       info[n * 4] = 0;
-      info[n * 4 + 1] = (1 - k) * (1 - k);
+      info[n * 4 + 1] = (1 - k) * (1 - k) * b.strength;
       info[n * 4 + 2] = 1;
       info[n * 4 + 3] = 2;
-      shape[n * 2] = b.sides;
-      shape[n * 2 + 1] = ringTurn(b.sides, 0);
+      shape[n * 3] = b.sides;
+      shape[n * 3 + 1] = ringTurn(b.sides, 0);
+      shape[n * 3 + 2] = b.scale;
+      (this.fill.array as Float32Array)[n] = b.fill;
       n++;
     }
-    n = this.drawArches(n, dist, lift, skirt, road, zeros);
     this.mesh.count = n;
     this.mesh.instanceMatrix.needsUpdate = n > 0;
     this.info.needsUpdate = n > 0;
     this.shape.needsUpdate = n > 0;
-  }
-
-  /**
-   * The collection's series at each zero (collection.ts): every shape collected so far, each an outline of its shape
-   * standing across the ribbon, the first collected at the zero (where its gate stands), each later one SERIES_GAP
-   * metres further on, turning slowly in its plane, flaring as the bikes go through it. No zero, or nothing collected: none.
-   * @param road the ribbon `d` metres along: its middle's x and half its width between the rails (metres); null draws none
-   * @param zeros the zeros near the bikes: how far ahead each is and how much of its gate is drawn (Hyperspace.zerosAhead)
-   */
-  private drawArches(
-    n: number, dist: number, lift: (d: number) => number, skirt: (x: number, ahead: number) => number,
-    road: ((d: number) => { centre: number; half: number }) | null,
-    zeros: readonly { ahead: number; fade: number }[],
-  ): number {
-    const c = this.collection;
-    if (!road || !c.arches.length) return n;
-    const R = RING_RADIUS * this.laneWidth;
-    const info = this.info.array as Float32Array;
-    const shape = this.shape.array as Float32Array;
-    for (const z of zeros.slice(0, SERIES_ZEROS)) {
-      for (const a of c.arches) {
-        if (n >= MAX_RINGS) break;
-        const fade = c.shown(a) * z.fade;
-        if (fade <= 0.001) continue;
-        const ahead = z.ahead + SERIES_GAP * a.slot;
-        if (ahead < -30) continue;
-        const d = dist + ahead;
-        // as wide as the ribbon there, rail to rail and a little over (the lanes in use widen and narrow with it)
-        const rib = road(d);
-        const sc = (Math.max(R * 2, rib.half * ARCH_SPAN) / R) * (0.8 + 0.2 * c.grown(a));
-        const half = sc * R;
-        const x = rib.centre;
-        // over the poles' skirts like a ring row: the highest swell across its foot
-        const swell = Math.max(skirt(x, ahead), skirt(x - half * 0.5, ahead), skirt(x + half * 0.5, ahead), skirt(x - half * 0.25, ahead), skirt(x + half * 0.25, ahead));
-        this.m4.makeScale(sc, sc, 1).setPosition(x, lift(d) + swell, -ahead);
-        this.mesh.setMatrixAt(n, this.m4);
-        info[n * 4] = 0;
-        info[n * 4 + 1] = ringFlare(ahead) * 0.5;
-        info[n * 4 + 2] = fade;
-        info[n * 4 + 3] = 4;
-        shape[n * 2] = a.sides;
-        // each turns once every ARCH_SPIN seconds from when it was collected, starting corner up (the same at every zero)
-        shape[n * 2 + 1] = ringTurn(a.sides, 0) + (2 * Math.PI * (c.now - a.at)) / ARCH_SPIN;
-        n++;
-      }
-    }
-    return n;
+    this.fill.needsUpdate = n > 0;
   }
 }

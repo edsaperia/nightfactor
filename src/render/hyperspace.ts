@@ -21,22 +21,26 @@
  * poles one (instanced), the vortex one (points); the world's hundreds are gone while in the void.
  */
 import * as THREE from 'three';
+import { PUZZLE_HOT } from './puzzleColours';
 import type { AuxRoad, RoadSegment, Stretch } from '../sim/sim';
 import { keepUntwisted, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP } from './bend';
 import { live, livePrime, primeColor } from './colors';
 import { linearToOklab, oklabToLinear } from './colorMath';
 import { RING_CAP } from './rings';
+import { MAX_SING, SKIRT_BEHIND, SKIRT_EDGE, SKIRT_GLSL, SKIRT_HEIGHT, SKIRT_REACH, SKIRT_STRETCH, SKIRT_WIDTH } from './skirtShape';
+export { MAX_SING, SKIRT_BEHIND, SKIRT_EDGE, SKIRT_GLSL, SKIRT_HEIGHT, SKIRT_REACH, SKIRT_STRETCH, SKIRT_WIDTH };
 import { ROAD_BEHIND } from './reach';
 import { GLITCH_GLSL, glitchCell } from './glitch';
 import { LIGHT_DOTS_GLSL } from './lightDots';
 import { gramBetween, zerosBetween } from './stripMath';
+import { STRIP_METRES_PER_T, STRIP_T0 } from '../sim/shapeRows';
 import { zetaRowComplex } from './zeta';
 
 /** t at the start of every strip (the night sky's Dirichlet galaxy is drawn at the same t), and metres of road per unit of t */
-export const T0 = 1000;
+export const T0 = STRIP_T0;
 // (Ed, 2026-12-08, question 503: zeros "about 8 seconds apart" at a billion: about 1,180 m between zeros near t = 1,000,
 // so 950 m of road to a unit of t; about 5 s apart at top speed. It was 36, zeros at 3 to 5 a second.)
-export const METRES_PER_T = 950;
+export const METRES_PER_T = STRIP_METRES_PER_T;
 /** metres over which the city sinks before the strip's start, and comes back after its end */
 export const THIN_IN = 320;
 export const THIN_OUT = 260;
@@ -112,7 +116,6 @@ const AHEAD_MIN = -STRIP_BEHIND;
 const AHEAD_MAX = 1000;
 // (rows packed towards the bikes, 1.7 power: about 1.5 m apart round the bikes, as before the strip reached further back)
 const ALONG = 180;
-const MAX_SING = 12;
 const MAX_MARKS = 24;
 /** outside the rails, the strip's margin is not drawn (and writes no depth) where its glow's opacity is below this */
 export const MARGIN_CUT = 0.3;
@@ -138,6 +141,8 @@ export const ROLL_MIN = (1.5 * Math.PI * 2) / ROLL_RATE;
  */
 /** seconds a pole takes to fade in once drawn */
 const POLE_FADE_IN = 0.35;
+/** metres of road per 0.2 rad of the vortex's turn */
+const VORTEX_TURN_M = 108;
 const TUNNEL_FAR = 1800;
 const TUNNEL_NEAR = 6;
 const TUNNEL_CURVE = 1.3;
@@ -196,25 +201,14 @@ export function gateFlash(ahead: number): number {
   if (ahead > 0) return 1 - ahead / 6;
   return Math.exp(ahead / 10);
 }
-/**
- * A pole's skirt (Ed, 2026-12-08: "the base of the poles should be larger, going across a few lanes (you drive straight
+/*
+ * A pole's skirt (its shape's numbers and shader in skirtShape.ts; Ed, 2026-12-08: "the base of the poles should be larger, going across a few lanes (you drive straight
  * through it) ... they look more like part of the surface"; then "you can make the skirt a bit higher and the riders fly
  * over it smoothly"): the ribbon itself swells up round each pole's foot, |1/(s − a)| spreading wide, SKIRT_HEIGHT at the
  * pole, about 1.7 m in the next lane, under 0.7 m two lanes over and nothing three lanes out; stretched SKIRT_STRETCH
  * times along the road, so riding over it takes a fraction of a second, a smooth hump rather than a jolt. Drawing only:
  * the pole's own lane is still the only one blocked; the riders in the lanes beside it rise over the swell and down.
  */
-// (Ed, 2026-12-08: "increase the amount of skirt": higher and wider, 5.5 m at the pole, about 3.2 m in the next lane,
-// 1.5 m two lanes over, under a metre three lanes out, gone by four; it was 4 m, 1.7 m, 0.7 m and nothing three out)
-// (Ed, 2026-12-09: "make them join the ribbon even more smoothly / bigger skirt / lower curvature": 7 m at the pole and
-// half as wide again, so its crown is about two-thirds as sharply curved, and it dies away over its last 7 m, out to
-// 20 m, where it ended over 3 m at 12 m)
-export const SKIRT_HEIGHT = 7;
-export const SKIRT_WIDTH = 5.2;
-export const SKIRT_STRETCH = 10;
-export const SKIRT_REACH = 20;
-/** metres over which the skirt dies away to nothing at its edge */
-export const SKIRT_EDGE = 7;
 /**
  * How much of the pole's own colour the skirt takes on at its crown (Ed, 2026-12-09: "fade into ribbon colour (I see a
  * little pool of different colour at the base)"): the ribbon over a skirt is tinted with its pole's top colour by how
@@ -450,15 +444,6 @@ export function voidAt(hyperspace: readonly Stretch[], d: number, wipe = 1): num
   return k;
 }
 
-/** a skirt's height over SKIRT_HEIGHT dx metres across and dz along the road from its pole's foot (skirtHeight) */
-const SKIRT_GLSL = /* glsl */ `
-float skirtF(float dx, float dzRoad) {
-  float dz = dzRoad / ${SKIRT_STRETCH.toFixed(1)};
-  float r = sqrt(dx * dx + dz * dz);
-  float t = clamp((r - ${(SKIRT_REACH - SKIRT_EDGE).toFixed(1)}) / ${SKIRT_EDGE.toFixed(1)}, 0.0, 1.0);
-  return (1.0 - t * t * (3.0 - 2.0 * t)) / (1.0 + r * r / ${(SKIRT_WIDTH * SKIRT_WIDTH).toFixed(2)});
-}
-`;
 /**
  * The ribbon's colour over the poles' skirts: tinted towards each pole's top colour by how high its skirt stands there
  * (SKIRT_TINT), to nothing at the skirt's foot; near poles' tints blend by their heights.
@@ -543,7 +528,7 @@ void main() {
 const RIBBON_OUTER_FRAG = /* glsl */ `
 uniform sampler2D uZeta;
 uniform float uRowNow, uRowsPerM;
-uniform vec3 uC0, uC2, uNight, uHot;
+uniform vec3 uC0, uC2, uNight, uHot, uHeat;
 uniform float uEdgeK;
 uniform int uSingN;
 uniform vec4 uSing[${MAX_SING}];
@@ -568,7 +553,7 @@ void main() {
   float k = clamp((-logm + 2.2) / 5.0, 0.0, 1.0);
   vec3 col = mix(uNight * 0.6, uC0 * 0.7, smoothstep(0.0, 0.35, k));
   col = mix(col, uC2 * 0.85, smoothstep(0.35, 0.72, k));
-  col = mix(col, uHot * 0.9, smoothstep(0.78, 1.0, k));
+  col = mix(col, uHeat * 0.9, smoothstep(0.78, 1.0, k));
   // a little dimmer than the strip, fading out over a road and a half (and into the distance, as the strip does)
   col *= 0.72;
   col = skirtTint(col, vX, vAhead);
@@ -764,11 +749,11 @@ const RIBBON_FRAG = /* glsl */ `
 uniform sampler2D uZeta;
 uniform float uRowNow, uRowsPerM;
 uniform int uSingN, uZeroN, uGramN;
-uniform vec3 uC0, uC1, uC2, uC3, uRailL, uRailR, uNight, uHot, uHazard;
+uniform vec3 uC0, uC1, uC2, uC3, uRailL, uRailR, uNight, uHot, uHazard, uHeat;
 uniform vec4 uSing[${MAX_SING}];
 uniform vec3 uSingCol[${MAX_SING}];
 uniform float uZeros[${MAX_MARKS}];
-uniform float uEdgeK, uEdgeAlong, uStudLen;
+uniform float uEdgeK, uEdgeAlong, uStudLen, uFlat;
 varying float vEdge;
 varying float vLaneS;
 varying float vAhead;
@@ -831,7 +816,7 @@ void main() {
   float k = clamp((-logm + 2.2) / 5.0, 0.0, 1.0);
   vec3 col = mix(uNight * 0.6, uC0 * 0.7, smoothstep(0.0, 0.35, k));
   col = mix(col, uC2 * 0.85, smoothstep(0.35, 0.72, k));
-  col = mix(col, uHot * 0.9, smoothstep(0.78, 1.0, k));
+  col = mix(col, uHeat * 0.9, smoothstep(0.78, 1.0, k));
   // ζ's direction as a soft tint of the surface (domain colouring; Ed, 2026-12-08: a curve of constant arg is only the
   // edge between colour regions now, not a line)
   col *= mix(vec3(1.0), 0.55 + 0.9 * cyc(arg / TAU + 0.5), 0.4 * farK);
@@ -852,7 +837,9 @@ void main() {
   // About 5 cm wide, never under a pixel and a bit, so it stays a fine thread far off.
   float clW = max(fwidth(dc), 1e-4);
   float cl = clamp(1.0 - (dc - 0.025) / (clW * 1.2), 0.0, 1.0) * min(1.0, 0.05 / clW + 0.35);
-  if (uCritLine < 0.5) col += mix(vec3(0.82, 0.86, 0.94), uHot, 0.22) * cl * 0.6 * onRoad * farK;
+  // (below 0 no critical line at all: the puzzle field, Ed 2026-12-09, "Remove the central line")
+  if (uCritLine < -0.5) {}
+  else if (uCritLine < 0.5) col += mix(vec3(0.82, 0.86, 0.94), uHot, 0.22) * cl * 0.6 * onRoad * farK;
   else if (uDots < 0.5) col += critLine((vSigma - 0.5) * W) * onRoad * farK;
   else col += dotsCrit((vSigma - 0.5) * W, vAhead + uEdgeAlong, zeroPast(vAhead)) * onRoad * farK;
   // The edges: the continuous rails (look.ribbonEdge 0), or rows of studs of light (1; EDGE_STUD_SPACING), with only a
@@ -861,7 +848,7 @@ void main() {
   float railR = exp(-dr * dr * 18.0) * 1.8;
   if (uEdgeK > 0.0 && uDots > 0.5) {
     float studL, studR;
-    col += dotsEdges(dm, dr, vAhead + uEdgeAlong, zeroPast(vAhead), studL, studR) * uEdgeK * farK;
+    col += dotsEdges(dm, dr, vAhead + uEdgeAlong, zeroPast(vAhead), studL, studR) * uEdgeK * farK * (1.0 - uFlat);
     railL = mix(railL, studL, uEdgeK);
     railR = mix(railR, studR, uEdgeK);
   } else if (uEdgeK > 0.0) {
@@ -923,7 +910,8 @@ void main() {
   for (int i = 0; i < ${MAX_MARKS}; i++) {
     if (i >= uZeroN) break;
     float dz = vAhead - uZeros[i];
-    col += farK * farK * uHot * exp(-(dz * dz * 0.6 + dc * dc * 8.0)) * 0.9;
+    // (none in the puzzle field, which has no gates: "They also have a little mark on the ribbon in their centre")
+    col += farK * farK * uHot * exp(-(dz * dz * 0.6 + dc * dc * 8.0)) * 0.9 * (1.0 - uFlat);
   }
   col *= 1.0 - 0.6 * smoothstep(200.0, 700.0, vAhead);
   // Outside the rails the strip is only the rails' glow: there it is as opaque as it is bright, and where that is faint it
@@ -1571,6 +1559,11 @@ class Ribbon {
   }
 }
 
+/** How much of each of the ribbon's shapes there is, as a share of the full (1): the puzzle field's look.puzzleShape. */
+export interface RibbonShape { sweep: number; bow: number; twist: number; roll: number; dive: number }
+const FULL_SHAPE: RibbonShape = { sweep: 1, bow: 1, twist: 1, roll: 1, dive: 1 };
+const NO_SHAPE: RibbonShape = { sweep: 0, bow: 0, twist: 0, roll: 0, dive: 0 };
+
 export interface HyperspaceScene {
   dist: number;
   dt: number;
@@ -1597,6 +1590,10 @@ export interface HyperspaceScene {
   /** look.stripTwist, look.stripRoll, look.poleHeight, look.poleGlow (view.ts) */
   twistRate: number;
   rollTime: number;
+  /** the puzzle field (tuning.hyperspacePuzzle): no critical line, no edge light, and the shape only as `gentle` allows */
+  flat?: boolean;
+  /** the puzzle field's shape, each part as a share of the city's hyperspace (look.puzzleShape) */
+  gentle?: RibbonShape;
   poleHeight: number;
   poleGlow: number;
   /** look.critLine: 1 the critical line as a pixel trace bursting at each zero (CRIT_GLSL), 0 the thin silvery line */
@@ -1664,6 +1661,13 @@ export class Hyperspace {
   private readonly reRow = new Float64Array(COLS);
   private readonly imRow = new Float64Array(COLS);
   private readonly mat: THREE.ShaderMaterial;
+  /** the skirts in the ribbon this frame: the drawn poles' and those just passed */
+  private skirtsN = 0;
+  /** the puzzle field's near pole colour (the same red as a jump's chevrons in a lane the bikes are not in) */
+  /** the puzzle field's hottest surface colour (uHeat) */
+  private readonly hotPink = new THREE.Color(PUZZLE_HOT);
+  /** poles the bikes have passed (the rules forget them 14 m behind), for their skirts to ease away */
+  private skirtsBehind: { x: number; d: number; fade: number }[] = [];
   private readonly aheads = new Float32Array(ALONG);
   private readonly main: Ribbon;
   private readonly branches: Ribbon[];
@@ -1748,14 +1752,14 @@ export class Hyperspace {
       uniforms: {
         uZeta: { value: this.tex }, uRowNow: { value: 0 }, uRowsPerM: { value: 1 / (METRES_PER_T * DT) },
         uSingN: { value: 0 }, uZeroN: { value: 0 }, uGramN: { value: 0 },
-        uC0: c(), uC1: c(), uC2: c(), uC3: c(), uRailL: c(), uRailR: c(), uNight: c(), uHot: c(), uHazard: c(),
+        uC0: c(), uC1: c(), uC2: c(), uC3: c(), uRailL: c(), uRailR: c(), uNight: c(), uHot: c(), uHazard: c(), uHeat: c(),
         uSing: { value: Array.from({ length: MAX_SING }, () => new THREE.Vector4()) },
         uSingCol: { value: Array.from({ length: MAX_SING }, () => new THREE.Color()) },
         uZeros: { value: new Array(MAX_MARKS).fill(0) },
         uGram: { value: new Array(MAX_MARKS).fill(0) },
         uCritLine: { value: 1 }, uTime: { value: 0 }, uCell: { value: 4 }, uDist: { value: 0 },
         uDots: { value: 0 },
-        uEdgeK: { value: 1 }, uEdgeAlong: { value: 0 }, uStudLen: { value: EDGE_STUD_LEN },
+        uEdgeK: { value: 1 }, uEdgeAlong: { value: 0 }, uStudLen: { value: EDGE_STUD_LEN }, uFlat: { value: 0 },
       },
     });
     this.outerMat = new THREE.ShaderMaterial({
@@ -1938,6 +1942,16 @@ export class Hyperspace {
     return skirtBox(this.mat.uniforms.uSing.value as THREE.Vector4[], this.mat.uniforms.uSingN.value as number, x, ahead, halfW, halfL);
   }
 
+  /** the zeros' gates' colour (by reference: the strip's hot colour), for the puzzle field's circles to match (rings.ts) */
+  gateColor(): THREE.Color {
+    return this.mat.uniforms.uHot.value as THREE.Color;
+  }
+
+  /** the poles' skirt uniforms (by reference), for anything lying on the ribbon to ride over them (rowLanes.ts) */
+  skirtUniforms(): { uSing: THREE.IUniform; uSingN: THREE.IUniform } {
+    return { uSing: this.mat.uniforms.uSing, uSingN: this.mat.uniforms.uSingN };
+  }
+
   skirtAt(x: number, ahead: number): number {
     if (!this.group.visible) return 0;
     const su = this.mat.uniforms.uSing.value as THREE.Vector4[];
@@ -1945,27 +1959,6 @@ export class Hyperspace {
     const hs: number[] = [];
     for (let i = 0; i < n; i++) hs.push(skirtHeight(x - su[i].x, ahead - su[i].y, su[i].w));
     return skirtUnion(hs);
-  }
-
-  /**
-   * The zeros near the bikes, `dist` metres along: how far ahead each is (negative once passed) and how much of its gate
-   * is drawn (its fade-in from GATE_SHOW and the strip's own fade), as placeGates places them; for the collection's
-   * series of shapes at each zero (rings.ts, collection.ts).
-   */
-  zerosAhead(dist: number): { ahead: number; fade: number }[] {
-    const cur = this.current;
-    if (!cur || !this.group.visible) return [];
-    const wipe = cur.wipe ? this.wipeLeft() : 1;
-    const tNow = this.tAt(dist);
-    const out: { ahead: number; fade: number }[] = [];
-    for (const z of this.zeros) {
-      const ahead = (z - tNow) * METRES_PER_T;
-      if (ahead > GATE_SHOW || ahead < -60) continue;
-      const far = Math.max(0, Math.min(1, (GATE_SHOW - ahead) / GATE_SHOW_FADE));
-      const fade = far * far * (3 - 2 * far) * voidAt([cur], dist + ahead, wipe);
-      if (fade > 0) out.push({ ahead, fade });
-    }
-    return out;
   }
 
   /** t on the strip d metres along (from the current stretch's start) */
@@ -1983,6 +1976,7 @@ export class Hyperspace {
     this.gatesPassed.clear();
     this.gateBursts = [];
     this.poleHits.clear();
+    this.skirtsBehind = [];
     this.wipeAt = -1;
     this.wipeKey = '';
     this.rolls = [];
@@ -2099,7 +2093,12 @@ export class Hyperspace {
     u.uRowNow.value = (((kNow - this.rowBase) % ROWS) + ROWS) % ROWS;
     // the edges: studs and curtains (look.ribbonEdge), their pattern fixed to the road; a stud drawn a frame's travel
     // longer, so at speed it streams past as a dash rather than strobing
+    // (the puzzle field: none of the edges' own light, neither studs, curtains nor rail glow; the surface carried on past
+    // them stays. Ed, 2026-12-09: "Ribbon edge: keep the continuation, remove the rest")
+    // (its edges' alpha kept as with the studs, uFlat taking the studs' light away: with the rails' alpha instead the dark
+    // margin left a dark line down each side; Ed, 2026-12-09)
     const edgeK = Math.max(0, Math.min(1, p.ribbonEdge ?? 1));
+    u.uFlat.value = p.flat ? 1 : 0;
     u.uEdgeK.value = edgeK;
     u.uEdgeAlong.value = ((dist % EDGE_WRAP) + EDGE_WRAP) % EDGE_WRAP;
     u.uStudLen.value = Math.min(EDGE_STUD_SPACING * 0.5, EDGE_STUD_LEN + (Math.max(0, p.speed) / 60) * 0.8);
@@ -2113,7 +2112,7 @@ export class Hyperspace {
       const e = edgesAt(p.road, d);
       this.main.set(i, p.laneToX(e.left - 0.5), p.laneToX(e.right + 0.5), p.lift(d) - 0.02, -a, e.right - e.left + 1, alpha, e.left - 0.5);
     }
-    this.main.done(anyMain, edgeK > 0);
+    this.main.done(anyMain, edgeK > 0 && !p.flat);
     const splits = p.aux.filter((a) => a.kind === 'split' && a.d < dist + AHEAD_MAX && a.d > dist - 400).slice(0, this.branches.length);
     this.branches.forEach((b, j) => {
       const a = splits[j];
@@ -2134,7 +2133,7 @@ export class Hyperspace {
         any ||= alpha > 0;
         b.set(i, p.laneToX(lanes.left - 0.5) + at.shift, p.laneToX(lanes.right + 0.5) + at.shift, at.y - 0.02, -ah, lanes.right - lanes.left + 1, alpha, lanes.left - 0.5);
       }
-      b.done(any, edgeK > 0);
+      b.done(any, edgeK > 0 && !p.flat);
     });
 
     // colours, live from the palette (its drift carries through)
@@ -2144,8 +2143,17 @@ export class Hyperspace {
     u.uC3.value.copy(primeColor(31));
     u.uRailL.value.copy(live.edgeLeft.color);
     u.uRailR.value.copy(live.edgeRight.color);
+    if (p.flat) {
+      u.uRailL.value.setRGB(0, 0, 0);
+      u.uRailR.value.setRGB(0, 0, 0);
+    }
     u.uNight.value.copy(live.night.color);
     u.uHot.value.copy(primeColor(59)).lerp(this.white, 0.4);
+    // the surface's hottest, where |ζ| is least (at each zero): the hot colour, or in the puzzle field hot pink, so the
+    // zeros no longer glow white under the white circles (Ed, 2026-12-09: "can we change the palette instead, so that
+    // it's hot pink?")
+    if (p.flat) u.uHeat.value.copy(this.hotPink);
+    else u.uHeat.value.copy(u.uHot.value);
     u.uHazard.value.copy(live.hazard.color);
 
     // the zeros and Gram points ahead
@@ -2157,7 +2165,7 @@ export class Hyperspace {
       zs[zn++] = (z - tNow) * METRES_PER_T;
     }
     // the critical line's look (look.critLine), its clock, where along the road, and its block size
-    u.uCritLine.value = p.critLine ?? 1;
+    u.uCritLine.value = p.flat ? -1 : p.critLine ?? 1;
     u.uDots.value = Math.round(Math.max(0, Math.min(3, p.ribbonDots ?? 1)));
     u.uTime.value = this.time;
     u.uDist.value = dist % 4096;
@@ -2170,6 +2178,9 @@ export class Hyperspace {
     let n = 0;
     const su = u.uSing.value as THREE.Vector4[];
     const sc = u.uSingCol.value as THREE.Color[];
+    // (a pole past the bikes is no longer drawn from 15 m behind, but its skirt stays in the ribbon, easing down to
+    // nothing by SKIRT_BEHIND: the skirt reaches far along the road, and dropping it at once jerked the ribbon and all on
+    // it down; Ed, 2026-12-09: "Things jerk downwards after a skirt")
     const near = p.poles.filter((o) => !o.hidden && o.d - dist > -15 && o.d - dist < 900);
     near.sort((x, y) => x.d - y.d);
     // Each fades in over POLE_FADE_IN seconds from when it is first drawn (wherever that is: the rules place them from
@@ -2189,7 +2200,11 @@ export class Hyperspace {
     const top = (ahead: number, id: number | undefined, i: number) => {
       const step = poleTopStep(ahead);
       const k = Math.min(POLE_SCALE.length - 1, Math.floor(step));
-      this.topOut.copy(this.topCols[k]).lerp(this.topCols[k + 1], step - k);
+      if (p.flat) {
+        // the puzzle field: white, near and far, as bright as the hazard colour (Ed, 2026-12-09: "poles stay white
+        // instead of going red"; they went from white far off to red near)
+        this.topOut.copy(this.white).multiplyScalar(peak);
+      } else this.topOut.copy(this.topCols[k]).lerp(this.topCols[k + 1], step - k);
       this.poleTop.setXYZ(i, this.topOut.r, this.topOut.g, this.topOut.b);
       const hit = id === undefined ? undefined : this.poleHits.get(id);
       this.poleHit.setX(i, hit === undefined ? 0 : Math.exp(-(this.time - hit) / (POLE_SEAR * 0.35)));
@@ -2238,6 +2253,8 @@ export class Hyperspace {
     for (const [id, last] of this.poleLast) {
       if (seenNow.has(id)) continue;
       this.poleLast.delete(id);
+      // (one passed: its skirt eases away behind the bikes, below)
+      if (last.d - dist <= 3) this.skirtsBehind.push({ x: last.x, d: last.d, fade: last.fade });
       if (last.d - dist > 3) this.poleGhosts.push({ ...last, at: this.time });
     }
     this.poleGhosts = this.poleGhosts.filter((g) => g.d - dist > -15 && this.time - g.at < POLE_FADE_IN);
@@ -2254,6 +2271,18 @@ export class Hyperspace {
       if (n < MAX_SING) { su[n].set(g.x, g.d - dist, POLE_R, left); sc[n].copy(this.topOut); }
       n++;
     }
+    // the skirts of the poles just passed, in the slots left (nearest first), easing away (their poles are not drawn)
+    let sk = Math.min(n, MAX_SING);
+    this.skirtsBehind = this.skirtsBehind.filter((o) => o.d - dist > -SKIRT_BEHIND).sort((x, y) => y.d - x.d);
+    for (const o of this.skirtsBehind) {
+      if (sk >= MAX_SING) break;
+      const k = Math.max(0, Math.min(1, (o.d - dist + SKIRT_BEHIND) / (SKIRT_BEHIND - 15)));
+      su[sk].set(o.x, o.d - dist, POLE_R, o.fade * k * k * (3 - 2 * k));
+      if (p.flat) sc[sk].copy(this.white).multiplyScalar(peak);
+      else sc[sk].copy(this.topCols[0]);
+      sk++;
+    }
+    this.skirtsN = sk;
     this.poleSeen = seenNow;
     this.poleRises = risesNow;
     this.poleFade.needsUpdate = n > 0;
@@ -2263,7 +2292,7 @@ export class Hyperspace {
     this.poleHit.needsUpdate = n > 0;
     this.poles.count = n;
     this.poles.instanceMatrix.needsUpdate = n > 0;
-    u.uSingN.value = Math.min(n, MAX_SING);
+    u.uSingN.value = Math.max(Math.min(n, MAX_SING), this.skirtsN);
     const pu = this.poleMat.uniforms;
     pu.uTime.value = this.time;
     pu.uSize.value.set(4.2, p.poleHeight);
@@ -2283,6 +2312,12 @@ export class Hyperspace {
     const info = this.gateInfo.array as Float32Array;
     this.gatesNow = 0;
     let n = 0;
+    // (the puzzle field: no gates at all, nor bursts through them: Ed, 2026-12-09, "Remove the zero arches entirely")
+    if (p.flat) {
+      this.gateBursts = [];
+      this.gates.count = 0;
+      return;
+    }
     const radiusAt = (d: number) => {
       const e = edgesAt(p.road, d);
       const xl = p.laneToX(e.left - 0.5);
@@ -2439,14 +2474,23 @@ export class Hyperspace {
     // "hyperspace twists get too tight": it used to be seen coming as a corkscrew a third of its length, three times as
     // tight, drawn out only from 650 m to 200 m ahead). Only where no ramp or fork is near it and well inside the strip;
     // never within 700 m of the last. A ramp or fork that turns up near one still far off (more than 250 m) eases it away.
+    // The puzzle field (Ed, 2026-12-09: "Let's try this with a totally flat ribbon (we can put bow, twist etc back)"; then
+    // "We should make these ribbon shape effects much much more gentle than they were before, as there is now a puzzle
+    // and it's not just dodging and reaction speed. Let's reintroduce them one by one"): each of the shape's parts
+    // scaled by p.gentle (0 none, 1 as in the city's hyperspace); rolls and dives only where it is above 0.
+    const g = p.flat ? p.gentle ?? NO_SHAPE : FULL_SHAPE;
+    if (!(g.roll > 0)) this.rolls = [];
+    if (!(g.dive > 0)) this.dives = [];
     this.rolls = this.rolls.filter((r) => r.d + r.length > dist - 100 && !(r.cancel && r.morph <= 0));
     const scale = p.rollTime / 2.2;
-    const full = Math.max(ROLL_MIN, Math.min(520 * scale, p.speed * p.rollTime));
+    // (the puzzle field: a roll slower as g.roll is less, a turn over rollTime / g.roll seconds of riding)
+    const slow = p.flat ? 1 / Math.max(0.05, g.roll) : 1;
+    const full = Math.max(ROLL_MIN, Math.min(520 * scale, p.speed * p.rollTime) * slow);
     for (const r of this.rolls) {
       const ahead = r.d - dist;
       const blocked =
         p.ramps.some((d) => d > r.d - 300 && d < r.d + r.full + 150) || (!!p.fork && p.fork.joinD > r.d - 150 && p.fork.d < r.d + r.full + 400);
-      if (blocked && ahead > 250) r.cancel = true;
+      if (blocked && ahead > 250 && !p.flat) r.cancel = true;
       r.morph = r.cancel ? Math.max(0, r.morph - p.dt / 0.5) : Math.min(1, r.morph + p.dt / 0.5);
       r.length = r.full;
     }
@@ -2456,10 +2500,10 @@ export class Hyperspace {
       const clear =
         (!last || d0 > last.d + last.full + 700) &&
         d0 - 300 >= cur.from && d0 + full + 300 <= cur.to &&
-        !p.ramps.some((d) => d > d0 - 300 && d < d0 + full + 150) &&
+        (p.flat || !p.ramps.some((d) => d > d0 - 300 && d < d0 + full + 150)) &&
         // (clear of the stretch where the twist holds still round a fork, which begins 350 m before it)
         !(p.fork && p.fork.joinD > d0 - 150 && p.fork.d < d0 + full + 400);
-      if (clear) this.rolls.push({ d: d0, full, length: full, dir: Math.sin(d0 * 0.013) > 0 ? 1 : -1, morph: 0 });
+      if (clear && g.roll > 0) this.rolls.push({ d: d0, full, length: full, dir: Math.sin(d0 * 0.013) > 0 ? 1 : -1, morph: 0 });
     }
     // dives: now and then the strip curves downwards and plunges, 50 to 90 m over 350 to 550 m, and goes on lower down.
     // Placed 400 m ahead (eased in over 0.8 s), well inside hyperspace, clear of forks and ramps, at least 1,100 m apart.
@@ -2473,9 +2517,13 @@ export class Hyperspace {
       const clear =
         (!last || d0 > last.d + last.length + 1100) &&
         d0 - 300 >= cur.from && d0 + length + 300 <= cur.to &&
-        !p.ramps.some((d) => d > d0 - 300 && d < d0 + length + 150) &&
+        // (the puzzle field: anywhere, its jumps every few seconds leaving no room otherwise; gentle there)
+        (p.flat || !p.ramps.some((d) => d > d0 - 300 && d < d0 + length + 150)) &&
         !(p.fork && p.fork.joinD > d0 - 150 && p.fork.d < d0 + length + 200);
-      if (clear) this.dives.push({ d: d0, length, depth: 50 + 40 * h, morph: 0 });
+      // (the puzzle field: rises as well as dives, about half each, the road curving up ahead like a hillside, so more of
+      // it shows; Ed, 2026-12-09: "I'd like to see ... rises, and dives where the camera tilts")
+      const rise = p.flat && Math.sin(d0 * 0.0137 + 0.6) > 0;
+      if (clear && g.dive > 0) this.dives.push({ d: d0, length, depth: (50 + 40 * h) * g.dive * (rise ? -1 : 1), morph: 0 });
     }
     // Forks (Ed, 2026-12-07: "when the ribbon splits, the two sides sometimes collide, or at least don't separate
     // cleanly"): from 250 m before a fork to 450 m past it the twist holds still and the bow eases away, so both branches
@@ -2505,7 +2553,7 @@ export class Hyperspace {
     };
     const twistS = (d: number) => d - cur.from - held(d);
     // Out of hyperspace it eases to the whole turn nearest where it is as it starts to leave, so it never unwinds.
-    const level = cur.to === Infinity ? 0 : Math.PI * 2 * Math.round(turned(twistS(cur.to - 450)) / (Math.PI * 2));
+    const level = cur.to === Infinity ? 0 : Math.PI * 2 * Math.round((turned(twistS(cur.to - 450)) * g.twist) / (Math.PI * 2));
     const envAt = (d: number) => {
       const envIn = smooth(cur.from + 150, cur.from + 450, d);
       const envOut = cur.to === Infinity ? 1 : 1 - smooth(cur.to - 450, cur.to - 150, d);
@@ -2515,7 +2563,7 @@ export class Hyperspace {
       const { envIn, envOut } = envAt(d);
       let roll = 0;
       for (const r of this.rolls) roll += r.dir * r.morph * Math.PI * 2 * smooth(r.d, r.d + r.length, d);
-      const inside = envIn * (turned(twistS(d)) + roll);
+      const inside = envIn * (turned(twistS(d)) * g.twist + roll);
       return wipe * (inside + (level - inside) * (1 - envOut));
     };
     // A dive drops away beneath the bikes whichever way up the strip is: down in the strip's own frame where it falls,
@@ -2546,12 +2594,12 @@ export class Hyperspace {
       const d = dist + TWIST_FROM + TWIST_STEP * i;
       const { env } = envAt(d);
       const s0 = d - cur.from;
-      this.bowTable[i] = env * bowAlong(s0) * (1 - holding(d));
+      this.bowTable[i] = env * bowAlong(s0) * (1 - holding(d)) * g.bow;
       const angle = angleAt(d);
       // Long turns through space, side to side and up and down, and a gentle ripple on them; and the dives.
       const [fx, fy] = diveAt(d);
-      const rx = env * (24 * Math.sin(s0 / 520 + 1) + 7 * Math.sin(s0 / 170) + 0.7 * Math.sin(s0 / 95 + 1.3)) + fx;
-      const ry = env * updown * (14 * Math.sin(s0 / 430) + 4 * Math.sin(s0 / 120 + 0.5) + 1.2 * Math.sin(s0 / 48)) + fy;
+      const rx = env * g.sweep * (24 * Math.sin(s0 / 520 + 1) + 7 * Math.sin(s0 / 170) + 0.7 * Math.sin(s0 / 95 + 1.3)) + fx;
+      const ry = env * updown * g.sweep * (14 * Math.sin(s0 / 430) + 4 * Math.sin(s0 / 120 + 0.5) + 1.2 * Math.sin(s0 / 48)) + fy;
       any ||= Math.abs(this.bowTable[i]) > 1e-6 || Math.abs(angle) > 1e-4 || Math.abs(rx) > 1e-3 || Math.abs(ry) > 1e-3;
       this.shapeTable[i].set(angle, p.lift(d), rx, ry);
     }
@@ -2593,6 +2641,8 @@ export class Hyperspace {
   readonly axisTable = new Array<number>(TWIST_SAMPLES).fill(0);
   /** the far scenery (the vortex), turned against the camera's roll in the twist */
   readonly far = new THREE.Group();
+  private readonly aimQ = new THREE.Quaternion();
+  private readonly forward = new THREE.Vector3(0, 0, -1);
 
   /**
    * The vortex as a tunnel (Ed, 2026-12-07: "I'd like the dirichlet spiral to feel more tunnel-like ... can we make it
@@ -2608,8 +2658,10 @@ export class Hyperspace {
     const u = this.vortexMat.uniforms;
     // (a tunnel wants many: the primes to 60,000 at a billion, about 6,000 points, to 120,000 at the ceiling; one draw call)
     u.uCount.value = Math.min(VORTEX_P_MAX, 60000 * Math.pow(2, digits / 6.5));
-    // (turning as fast along the road as before t was rescaled: 0.2 rad per 36 m)
-    u.uTurn.value = -(t - T0) * 0.2 * (METRES_PER_T / 36);
+    // (turning with the road ridden, so faster the faster you go, but slowly: 0.2 rad per VORTEX_TURN_M metres; Ed,
+    // 2026-12-09, "the spin should speed up as you go faster, but slowly overall"; it was per 36 m, a turn in about 7.6 s
+    // at a billion, now about 23 s there and 14 s at the ceiling)
+    u.uTurn.value = -(t - T0) * 0.2 * (METRES_PER_T / VORTEX_TURN_M);
     // Pouring towards the camera with the speed: half way along a point comes on at about 1.3 times the bikes' speed,
     // near the camera at about their own; the faster they go the faster it pours past.
     const span = (TUNNEL_FAR - TUNNEL_NEAR) * TUNNEL_CURVE * Math.pow(0.5, TUNNEL_CURVE - 1);
@@ -2634,7 +2686,7 @@ export class Hyperspace {
    * a lot; I think the center should be pinned to the middle of the screen and it rotates as you rotate"). Each frame,
    * once the camera is placed.
    */
-  pinVortex(camera: THREE.Camera, roll: number, width: number, height: number): void {
+  pinVortex(camera: THREE.Camera, roll: number, width: number, height: number, aim: THREE.Vector3 | null = null): void {
     if (!this.vortex.visible) return;
     camera.updateMatrixWorld();
     // the tunnel's frame is the camera's own: its far centre on the line of sight, its points coming round past it
@@ -2645,7 +2697,12 @@ export class Hyperspace {
     // (the ending: the streaks widen as they brighten, until they overlap and fill the screen with their light)
     u.uWidthPx.value = 2.5 * Math.max(0.75, height / 720) * this.endWiden;
     this.pinRoll.setFromAxisAngle(this.zAxis, -roll);
-    this.vortex.quaternion.copy(camera.quaternion).multiply(this.pinRoll);
+    this.vortex.quaternion.copy(camera.quaternion);
+    // (the puzzle field: its centre on where the road goes, `aim` the direction there in the camera's frame, so the far
+    // end of a curving road never slides across the tunnel: Ed, 2026-12-09, "I'd like to see the background following the
+    // road")
+    if (aim) this.vortex.quaternion.multiply(this.aimQ.setFromUnitVectors(this.forward, aim));
+    this.vortex.quaternion.multiply(this.pinRoll);
     if (this.vortex.parent) this.vortex.parent.worldToLocal(this.vortex.position);
   }
 }

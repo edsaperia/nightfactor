@@ -117,15 +117,15 @@ describe('the ribbon\'s edge where a lane grows or leaves (Ed, 2026-12-08: "the 
 import { skirtHeight, SKIRT_HEIGHT, SKIRT_REACH, skirtUnion } from '../src/render/hyperspace';
 describe('a pole\'s skirt', () => {
   it('is highest at the pole, wide and gentle, dying away smoothly to nothing at its reach', () => {
-    // (Ed, 2026-12-09: "bigger skirt / lower curvature": 7 m at the pole, about 5.3 m 3 m across, 3 m at 6 m, 1.75 m at
-    // 9 m, about a metre at 12 m, gone by 20 m; it was 5.5 m, 3.2 m, 1.5 m, under a metre and gone by 12 m)
-    expect(SKIRT_HEIGHT).toBe(7);
+    // (Ed, 2026-12-09: "Make the pole skirts smaller": 4.5 m at the pole, about 2.9 m 3 m across, 1.4 m at 6 m, gone by
+    // 14 m; it was 7 m, 5.3 m, 3 m and gone by 20 m, after "bigger skirt / lower curvature")
+    expect(SKIRT_HEIGHT).toBe(4.5);
     expect(skirtHeight(0, 0)).toBeCloseTo(SKIRT_HEIGHT, 6);
-    expect(skirtHeight(3, 0)).toBeGreaterThan(5);
-    expect(skirtHeight(3, 0)).toBeLessThan(5.5);
-    expect(skirtHeight(6, 0)).toBeCloseTo(3, 0);
-    expect(skirtHeight(12, 0)).toBeLessThan(1.3);
-    expect(SKIRT_REACH).toBe(20);
+    expect(skirtHeight(3, 0)).toBeGreaterThan(2.6);
+    expect(skirtHeight(3, 0)).toBeLessThan(3.2);
+    expect(skirtHeight(6, 0)).toBeCloseTo(1.4, 0);
+    expect(skirtHeight(12, 0)).toBeLessThan(0.3);
+    expect(SKIRT_REACH).toBe(14);
     expect(skirtHeight(SKIRT_REACH, 0)).toBe(0);
     // gentler at its crown than the 5.5 m skirt was (its curvature across there, 2 H / W², was 0.85 a metre)
     const curv = (2 * skirtHeight(0, 0) - skirtHeight(0.1, 0) - skirtHeight(-0.1, 0)) / 0.01;

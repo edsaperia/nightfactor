@@ -10,7 +10,7 @@ Play it at <https://nightf.actor/> (the old address, edsaperia.github.io/nightfa
 - **Your speed follows the number:** the bigger the number, the faster you ride.
 - Everything in the road carries a prime. A bike smashes anything below its own prime and is hit by anything else; a hit divides your number by that bike's prime. Reaching 1 is a wipeout: a new 2 rides in and you carry on, your score kept.
 - Smash walls fill the road with small primes: swipe to a number whose every prime is bigger. Jump ramps add one to the bikes in their lane. The road forks; you take the branch most of your riders are on (on a tie, your lead bike's), and bikes on the other side ride off up the other branch, lost.
-- Past a billion the city goes out and you ride the critical strip of the Riemann zeta function, in **hyperspace**.
+- Past a billion the city goes out and you ride the critical strip of the Riemann zeta function, in **hyperspace**. There the jumps are rows of shapes spanning 2 to 6 lanes, paying only a formation that fills one exactly, and never the size of either of the last two you scored: the **puzzle field**.
 
 The rules in full are in [docs/RULES.md](docs/RULES.md).
 

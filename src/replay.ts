@@ -21,6 +21,13 @@ const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 /** 1: a run from the title card or an address; 2: a run handed over from the tutorial (`from`). Both are read. */
 const VERSION = 1;
 const VERSION_FROM = 2;
+/**
+ * The puzzle field (`?puzzle=1`, tuning.hyperspacePuzzle; the coordinator, 2026-12-09: "make ?puzzle runs replayable"):
+ * a run with it on is written as version 1 or 2 plus this, so every other code is as it was.
+ */
+const VERSION_PUZZLE = 2;
+/** Whether runs recorded now have the puzzle field on (main.ts sets it from the tuning). */
+export const replayFlags = { puzzle: false };
 
 /** What starts a run, and what the player did. Steps count every call of `step` since the run was made. */
 export interface Replay {
@@ -42,6 +49,8 @@ export interface Replay {
    * fresh run at the start of the road; then, as after the title card, `holdSteps` held while the last card is up.
    */
   from?: HandOver;
+  /** the puzzle field was on (tuning.hyperspacePuzzle) */
+  puzzle?: boolean;
 }
 
 /** Records a run as it is played. `spoilt` says why it cannot be replayed (null when it can). */
@@ -80,6 +89,7 @@ export class Recorder {
       seed: this.seed, startScore: this.startScore, laneCount: this.laneCount, title: this.title,
       holdSteps: this.holdSteps, steps: this.steps, inputs: this.inputs.slice(), check: stateCheck(state),
       ...(this.from ? { from: { ...this.from } } : {}),
+      ...(replayFlags.puzzle ? { puzzle: true } : {}),
     };
   }
 }
@@ -158,7 +168,7 @@ function codeCheck(values: number[]): number {
 /** The replay as a code: groups of five characters joined by `sep`. */
 export function encodeReplay(r: Replay, sep = '-'): string {
   const w = new BitWriter();
-  w.put(r.from ? VERSION_FROM : VERSION, 3);
+  w.put((r.from ? VERSION_FROM : VERSION) + (r.puzzle ? VERSION_PUZZLE : 0), 3);
   w.put(r.title ? 1 : 0, 1);
   w.golomb(r.seed, 12);
   w.golomb(r.startScore - 2, 1);
@@ -206,8 +216,10 @@ export function decodeReplay(code: string): Replay {
   const bits: number[] = [];
   for (const v of body) for (let i = 4; i >= 0; i--) bits.push((v >> i) & 1);
   const r = new BitReader(bits);
-  const version = r.get(3);
-  if (version !== VERSION && version !== VERSION_FROM) throw new Error(`a version ${version} code; this build reads versions ${VERSION} and ${VERSION_FROM}`);
+  const raw = r.get(3);
+  const puzzle = raw > VERSION_FROM;
+  const version = puzzle ? raw - VERSION_PUZZLE : raw;
+  if (version !== VERSION && version !== VERSION_FROM) throw new Error(`a version ${raw} code; this build reads versions 1 to 4`);
   const title = r.get(1) === 1;
   const seed = r.golomb(12);
   const startScore = r.golomb(1) + 2;
@@ -229,7 +241,7 @@ export function decodeReplay(code: string): Replay {
     inputs.push({ at, intent: codeIntent(r.get(3)) });
   }
   const stateChk = r.get(12);
-  return { seed, startScore, laneCount, title, holdSteps, steps, inputs, check: stateChk, ...(from ? { from } : {}) };
+  return { seed, startScore, laneCount, title, holdSteps, steps, inputs, check: stateChk, ...(from ? { from } : {}), ...(puzzle ? { puzzle } : {}) };
 }
 
 /** What the game does to the state when play proper begins (after the title card): the first things appear out of the haze. */

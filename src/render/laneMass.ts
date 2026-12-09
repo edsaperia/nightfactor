@@ -266,6 +266,15 @@ export class LaneBody {
    * change is: a calm drift leans nearer the real amount for its gentle acceleration. `out` scales the
    * lean-out as it brakes into the lane (the glide's `leanOut`; 1 as before).
    */
+  /**
+   * The plain lean `leanStep` keeps: into the sideways speed alone, eased, with no flick, spring or swing back. The
+   * figures of light lean this way (Ed, 2026-12-09: "light riders should lean in the way they're travelling, but not
+   * lean back when slowing down; they don't have mass like motorbikes do").
+   */
+  get plainLean(): number {
+    return this.plain;
+  }
+
   leanStep(dt: number, v: number, amount: number, flick = 1, omega = MASS.lean.omega, zeta = MASS.lean.zeta, model = 0, calm = 0, out = 1): number {
     const L = MASS.lean;
     const target = Math.min(L.max, Math.max(-L.max, -v * L.perSpeed));

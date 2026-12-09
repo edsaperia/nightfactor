@@ -4,7 +4,7 @@
  * `unlock()` is called from one.
  */
 import { APPROACH_TIME } from '../approach';
-import { speedFeel, type SimEvent, type SimState } from '../sim/sim';
+import { inHyperspace, speedFeel, type SimEvent, type SimState } from '../sim/sim';
 import { tuning, type Tuning } from '../sim/tuning';
 import { bomps } from '../render/obstacleCatalogue';
 import { isLoneJump } from '../render/jumpMotion';
@@ -304,7 +304,7 @@ export class GameAudio {
         if (e.obstacle.kind === 'pole') this.poleCrash(sfx, e.lostBike ? 'bike' : 'pack');
         else sfx.hit(e.lostBike);
       }
-      else if (e.type === 'transform') sfx.transform(e.to > e.from, state.score);
+      else if (e.type === 'transform') sfx.transform(e.to > e.from, state.score, inHyperspace(state, state.dist));
       else if (e.type === 'blocked' || e.type === 'edgeBump') sfx.blocked(state.score);
       else if (e.type === 'laneChange') sfx.lane(state.score);
       else if (e.type === 'nearMiss') sfx.nearMiss();

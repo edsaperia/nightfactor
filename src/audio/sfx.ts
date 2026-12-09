@@ -480,9 +480,34 @@ export class Sfx {
    * engine dropping away underneath ("more like brakes screeching").
    * Bigger numbers growl a little lower.
    */
-  transform(up: boolean, score: number): void {
-    if (up) this.revUp(score);
+  transform(up: boolean, score: number, hyper = false): void {
+    if (hyper) this.warpData(up, score);
+    else if (up) this.revUp(score);
     else this.brakes(score);
+  }
+
+  /** a note `semis` semitones above `base` */
+  private static semi(base: number, semis: number): number {
+    return base * Math.pow(2, semis / 12);
+  }
+
+  /**
+   * Score change in hyperspace, a data burst (Ed, 2026-12-09: "make the accelerate and decelerate sounds more
+   * hyperspace-y, at the moment they sound like tires", then "more 'digital' sounding? Give some alternatives", and of
+   * five, "databurst, but shorter (2-3 notes) and higher pitched"): no engine and no tyres, but two or three short, high
+   * square blips at scattered pitches, climbing on a swipe up and falling on a swipe down, over a short high hiss.
+   */
+  private warpData(up: boolean, score: number): void {
+    const base = 1100 + 300 / (1 + Math.log2(Math.max(2, score)) * 0.06);
+    const n = this.rand() < 0.5 ? 2 : 3;
+    const freqs: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const u = up ? i / (n - 1) : 1 - i / (n - 1);
+      // an octave of climb, each blip a step or two off the line
+      freqs.push(Sfx.semi(base, Math.round(u * 12 + (this.rand() * 4 - 2))));
+    }
+    freqs.forEach((f, i) => this.tone('square', f, f, 0.03, 0.4, i * 0.045));
+    this.burst(0.06 + n * 0.045, up ? 4000 : 9000, up ? 9000 : 4000, 'highpass', 0.04, 0.7);
   }
 
   private revUp(score: number, length = 0.45): void {

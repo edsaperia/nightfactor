@@ -4,7 +4,8 @@ The rules and the drawing are kept apart, so either can change without disturbin
 
 ```
 src/sim/       The rules. Plain data, fixed 60 Hz step, seeded randomness. No Three.js, no DOM.
-  sim.ts         state, step(), intents in, events out
+  sim.ts         state, step(), intents in, events out (it reads the zeros of ζ for the puzzle field's zero poles from src/render/stripMath.ts, pure maths with no drawing)
+  shapeRows.ts   the puzzle field's shape rows: a row's size (never one of the last two scored), its lanes, the chevrons' reach, where the strip's t falls on the road (tested in test/puzzle.test.ts)
   primes.ts      factorising, primality and counting primes, fast at any number up to the ceiling (2⁵³ − 1)
   tuning.ts      every gameplay number
   sizeClasses.ts the size classes: which class each prime is, each class's box, the huge ladder from 67, the big machines' tiers and the titans' primes
@@ -80,8 +81,10 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   runup.ts       the ramp run-up: the chevrons painted along a ramp's lane for the 2.5 s before it, at least 100 m (one draw each, painted in its shader)
   glitch.ts      the glitch look's shader pieces (GLITCH_GLSL: screen-pixel blocks, red and cyan split, a stretch stepping aside, the datamosh burst), plain GLSL any shader pastes in: hyperspace's critical line, and the edges to match
   lightDots.ts   the smooth light language's shader pieces (LIGHT_DOTS_GLSL: round dots anti-aliased in world space, soft halos, a row's far fade, drifting motes), plain GLSL pasted into the strip's and the curtains' shaders for look.ribbonDots (beads, cat's eyes, motes; for Ed to choose)
-  rings.ts       ring rows: in hyperspace a jump ramp is a row of glowing rings round its lane (one instanced draw, the ring in its shader); the collection's series at each zero in the same draw
-  collection.ts  the collection: the shapes ridden through in this stretch of hyperspace, in order, drawn at every zero as a series of shapes (rings.ts)
+  rings.ts       ring rows: in hyperspace a jump ramp is a row of glowing rings round its lane (one instanced draw, the ring in its shader); in the puzzle field a shape row's seven polygons and circle
+  rowLanes.ts    the puzzle field's lane dots and a shape row's chevrons (two instanced draws), over the poles' skirts
+  puzzleColours.ts  the puzzle field's blue, red and hot pink
+  skirtShape.ts  the poles' skirts' shape and shader piece, shared by the ribbon, the lane dots and the rings
   ribbonWidth.ts the wider ribbon: the drawn lane's width in hyperspace, eased with the void (drawing only; view.ts `lane`)
   runupPattern.ts  where the run-up's chevrons fall and how bright they are (pure functions, tested; its length is the rules', src/sim/rampRunup.ts)
   pauseScene.ts  the pause screen's picture: the frozen game blurred, and the peak's riders posed in front of it (only while paused)

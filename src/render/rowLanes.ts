@@ -1,0 +1,411 @@
+/**
+ * Lanes on the puzzle field's ribbon (`?puzzle=1`, tuning.hyperspacePuzzle), drawn in the critical line's language
+ * (beads and studs, lightDots.ts). Drawing only: where the lanes and rows are is the rules'.
+ *
+ * - The lane lines (Ed, 2026-12-09: "Put back the lane lines on the ribbon; use what are currently the lane lines for the
+ *   jumps"): a row of silver beads along every edge between two lanes of the strip, as the critical line's were, a new
+ *   lane's line fading in as the ribbon's edge grows out to it.
+ * - A jump's chevrons (Ed, 2026-12-09: "The jump lane lines instead become chevrons, but drawn in a similar style
+ *   (arrangements of sparkling studs)"): in each lane of a row spanning lanes (Ramp.span), chevrons (solid now) pointing on
+ *   towards its circles, blue in a lane the bikes are in and red in one they are not, sparkling, the rings' pulses running through them; from LINE_BEFORE times
+ *   its run-up before the circle up to it ("longer"; they ran on past it until "remove the chevrons that follow a circle").
+ *
+ * Two draw calls (instanced strips lying on the ribbon, everything drawn in their shaders), compiled with the scene at
+ * load (no instances outside the puzzle field).
+ */
+import * as THREE from 'three';
+import type { Ramp, RoadSegment } from '../sim/sim';
+import { quietly } from './colors';
+import { CHEVRON_AFTER, CHEVRON_LEAD } from '../sim/shapeRows';
+import { MAX_SING, SKIRT_GLSL, SKIRT_HEIGHT, THIN_IN } from './hyperspace';
+import { PUZZLE_RED } from './puzzleColours';
+import { LIGHT_DOTS_GLSL } from './lightDots';
+import { ringOffsets, RING_PULSE, RING_SHOW } from './rings';
+import { rippleLead, RUNUP_RIPPLE_GAP } from './runupPattern';
+import { NO_REFLECT } from './world';
+
+/** metres between beads along a lane line (the critical line's were 1.5 m) */
+// (sixteen times the critical line's 1.5 m: Ed, 2026-12-09, "lower dot density on lines", then "halve the line dot
+// density", "Halve it again", and "reduce line dot density more")
+export const LANE_BEAD_GAP = 24;
+/** metres across each lane line's strip (room for a bead's glow) */
+const LINE_WIDTH = 0.7;
+/** a dot's radius, metres: a pinpoint, the bloom making its glow */
+const PIN = 0.035;
+/** metres the lines and chevrons lie above the ribbon (clear of it in the depth test) */
+const LINE_RISE = 0.04;
+/** metres ahead the lane lines are drawn (fading out over the last stretch) */
+const LANE_SHOW = 700;
+/**
+ * Seconds over which the lane lines fade in, all at once, from the moment the strip is placed: the number crossing a
+ * billion (Ed, 2026-12-09: "have the lane dots start fading in as soon as you make the jump to hyperspace", then "as
+ * soon as you cross a billion"). They are drawn from where the ribbon starts (THIN_IN before the strip's start, where
+ * the city sinks away); they were drawn only from the strip's start, so the ribbon came in bare.
+ */
+const LANES_IN = 1.5;
+/** metres over which a lane's line fades in where the ribbon's edge grows out to a new lane (hyperspace.ts EDGE_TAPER) */
+const LANE_FADE = 180;
+const MAX_LANE_LINES = 200;
+const MAX_CHEVRON_LANES = 320;
+/** a jump's chevrons run from LINE_BEFORE times its run-up before its circles up to it (LINE_AFTER past it, now none) */
+// (the rules' CHEVRON_LEAD, which they keep out of the strip's quiet start: Ed, 2026-12-09, "double the length of the
+// chevron run-up to arches")
+export const LINE_BEFORE = CHEVRON_LEAD;
+export const LINE_AFTER = CHEVRON_AFTER;
+/** a jump's chevrons in a lane the bikes are in, and in one they are not (Ed, 2026-12-09: "If you have bikes in a chevron
+ * lane, the chevrons are blue. If you don't have bikes in a chevron lane, the chevrons in that lane are red.") */
+// (a lighter blue than the circles' and the ribbon's: Ed, 2026-12-09, "Make the blue a bit lighter")
+export const CHEVRON_ON = 0x5aa6ff;
+export const CHEVRON_OFF = PUZZLE_RED;
+/** metres from one chevron to the next along a lane */
+// (twice the first 9 m: Ed, 2026-12-09, "halve the frequency of chevrons")
+export const CHEVRON_GAP = 18;
+/** metres an arm sweeps back for each metre out from the chevron's point */
+const CHEVRON_SWEEP = 1.6;
+/**
+ * Narrower, thicker (Ed, 2026-12-09: "make the chevrons slightly narrower but thicker and with denser dots", then
+ * "make the chevrons solid instead of dots"): each arm reaches CHEVRON_HALF of a lane out from the point (0.4 before),
+ * a solid band as deep as the three rows of studs it replaced.
+ */
+const CHEVRON_HALF = 0.3;
+/** metres deep, along the road, of each solid chevron's band */
+const CHEVRON_BAND = 0.8;
+/** the soft glow round each chevron: its strength at the band's edge, and metres over which it falls off */
+const CHEVRON_GLOW_A = '0.35';
+const CHEVRON_GLOW_M = '0.25';
+/** metres behind the lead bike the lines are drawn from (past the camera, which backs off up to about 85 m for a long pack) */
+const BEHIND = 100;
+/** seconds a row's chevrons take to fade in if it appears nearer */
+const FADE_IN = 0.35;
+
+/**
+ * The lane lines of a stretch of road from `left` to `right` (lanes): the edges between neighbouring lanes, in lanes
+ * (half a lane past each lane's centre). The ribbon's own edges have their studs (hyperspace.ts), so are left out.
+ */
+export function laneEdges(left: number, right: number): number[] {
+  const out: number[] = [];
+  for (let e = left + 0.5; e < right; e += 1) out.push(e);
+  return out;
+}
+
+/**
+ * A pinpoint: round on the screen however foreshortened the ribbon is (Ed, 2026-12-09: "Dots seem 'wide'"; they kept
+ * a pixel's size by the larger of the two footprints, so far off, where a pixel spans metres along the road but
+ * centimetres across, they were drawn metres wide). Its own radius `r` metres near; never under about a pixel in either
+ * direction (`fwX` across, `fwA` along: metres a pixel spans), at full brightness.
+ */
+const PIN_GLSL = /* glsl */ `
+float pin(vec2 o, float r, float fwX, float fwA) {
+  vec2 R = vec2(max(r, 0.7 * fwX), max(r, 0.7 * fwA));
+  float d = length(o / R);
+  return 1.0 - smoothstep(0.7, 1.15, d);
+}
+`;
+
+const STRIP_VERT = /* glsl */ `
+attribute vec4 aLine; // the piece's length (metres), its fade, the along-coordinate at its far end (negated), and (chevrons) the run-up's length
+attribute vec2 aExtra; // how much higher the ribbon is at its near end than at its far end (metres); (lane lines) metres from where the lane began to its far end, 0 for none
+varying vec2 vP; // metres across from its middle, and along: metres before the row's circles (below 0 past them), or for a lane line its own measure
+varying float vFade, vDepth, vBefore, vGrow, vTag;
+uniform float uWidth;
+uniform vec4 uSing[${MAX_SING}];
+uniform int uSingN;
+${SKIRT_GLSL}
+void main() {
+  float z = (position.y + 0.5) * aLine.x;
+  vFade = aLine.y;
+  vBefore = aLine.w;
+  vGrow = aExtra.y > 0.0 ? aExtra.y - z : 1e6;
+  vTag = aExtra.y;
+  vP = vec2(position.x * uWidth, z - aLine.z);
+  // (named as three.js names it, so the bend, hyperspace's twist and the void's sink (bend.ts) carry it as the ribbon;
+  // lying on the ribbon however it rises and falls along the piece)
+  // and over the poles' skirts as the ribbon swells round them (hyperspace.ts), so never lost under one (Ed, 2026-12-09:
+  // "Chevrons and lines are coming in and out, I think because of pole skirts")
+  vec4 local = instanceMatrix * vec4(vP.x, aExtra.x * z / aLine.x, z, 1.0);
+  float keep = 1.0;
+  for (int i = 0; i < ${MAX_SING}; i++) {
+    if (i >= uSingN) break;
+    vec4 c = uSing[i];
+    keep *= 1.0 - c.w * skirtF(local.x - c.x, -local.z - c.y);
+  }
+  local.y += ${SKIRT_HEIGHT.toFixed(1)} * (1.0 - keep);
+  vec4 mvPosition = modelViewMatrix * local;
+  vDepth = -mvPosition.z;
+  gl_Position = projectionMatrix * mvPosition;
+}
+`;
+
+const LANE_FRAG = /* glsl */ `
+varying vec2 vP;
+varying float vFade, vDepth, vBefore, vGrow, vTag;
+${LIGHT_DOTS_GLSL}
+${PIN_GLSL}
+void main() {
+  float fwX = max(fwidth(vP.x), 1e-5);
+  float fwA = max(fwidth(vP.y), 1e-5);
+  float fwM = max(fwX, fwA);
+  // Seen far ahead (Ed, 2026-12-09: "I can't see dots very far ahead"): where the dots would crowd under a few pixels
+  // apart, every fourth stays (then every sixteenth, ...), the ones between fading out, so a far line is still a row of
+  // separate points; and a far point keeps about a pixel's size at full brightness rather than dimming with its area.
+  float bead = 0.0;
+  for (int L = 0; L < 4; L++) {
+    float P = ${LANE_BEAD_GAP.toFixed(2)} * pow(4.0, float(L));
+    float ph = (fract(vP.y / P) - 0.5) * P;
+    bead = max(bead, ldSeen(P, fwA) * pin(vec2(vP.x, ph), ${PIN.toFixed(3)}, fwX, fwA));
+  }
+  // pinpoints of silver light, bright past the bloom's threshold so the bloom gives each its halo; no thread between
+  // (Ed, 2026-12-09: "Lines should just be a series of dots (no line). The dots seem quite big; they should be
+  // pinpoints that bloom")
+  vec3 tint = vec3(0.82, 0.86, 0.94);
+  vec3 col = tint * bead * 4.0;
+  // a new lane's line fades in as the ribbon grows out to it
+  float grow = smoothstep(0.0, ${LANE_FADE.toFixed(1)}, vGrow);
+  col *= grow * vFade * smoothstep(1.0, 4.0, vDepth) * (1.0 - smoothstep(${(LANE_SHOW - 250).toFixed(1)}, ${LANE_SHOW.toFixed(1)}, vDepth));
+  gl_FragColor = vec4(col, 1.0);
+  if (any(isnan(gl_FragColor)) || any(isinf(gl_FragColor))) gl_FragColor = vec4(0.0);
+  gl_FragColor.rgb = clamp(gl_FragColor.rgb, 0.0, 4.0);
+}
+`;
+
+const CHEVRON_FRAG = /* glsl */ `
+uniform vec3 uOn, uOff;
+uniform float uPhase, uWave, uTime, uWidth;
+varying vec2 vP;
+varying float vFade, vDepth, vBefore, vGrow, vTag;
+${LIGHT_DOTS_GLSL}
+${PIN_GLSL}
+float pulse(float s) {
+  float f = fract(uPhase + s / uWave);
+  return exp(-4.5 * f) * min(1.0, (1.0 - f) / 0.04);
+}
+void main() {
+  float fwX = max(fwidth(vP.x), 1e-5);
+  float fwA = max(fwidth(vP.y), 1e-5);
+  float fwM = max(fwX, fwA);
+  float P = ${CHEVRON_GAP.toFixed(1)};
+  float cell = floor(vP.y / P);
+  float ph = vP.y - cell * P; // metres back from this chevron's point (its point the nearer the circles)
+  // the arms, solid (Ed, 2026-12-09: "make the chevrons solid instead of dots"; they were rows of studs): a band
+  // CHEVRON_BAND metres deep along the road, out CHEVRON_HALF of a lane each side of the point and swept back, its
+  // edges filtered over the pixel's footprint so it thins into a line of light far off rather than shimmering
+  float half_ = ${CHEVRON_HALF.toFixed(2)} * uWidth;
+  float ax = abs(vP.x);
+  float e = ph - 1.0 - ax * ${CHEVRON_SWEEP.toFixed(2)};
+  float fwE = fwA + fwX * ${CHEVRON_SWEEP.toFixed(2)};
+  float lo = max(e - 0.5 * fwE, 0.0);
+  float hi = min(e + 0.5 * fwE, ${CHEVRON_BAND.toFixed(2)});
+  float along = clamp((hi - lo) / fwE, 0.0, 1.0);
+  float across = clamp((half_ - ax) / fwX + 0.5, 0.0, 1.0);
+  // (kept all the way up to the circles: faded only once a whole chevron is down to a few pixels; Ed, 2026-12-09:
+  // "they should repeat all the way up to the jump")
+  float seen = min(ldSeen(${CHEVRON_GAP.toFixed(1)}, fwA), ldSeen(half_ * 2.0, fwX));
+  float w = pulse(vP.y);
+  // blue in a lane the bikes are in, red in one they are not (Ed, 2026-12-09)
+  vec3 tint = vTag > 0.5 ? uOn : uOff;
+  // brighter and a stronger colour (Ed, 2026-12-09: "make the chevrons brighter with a stronger colour"): the tint
+  // saturated (each channel to the fourth power against the strongest, so the weak ones fall away; brighter still
+  // turns it white in the tone mapping), with no whitening at the pulse, and laid over the ribbon rather than added to
+  // it, so the ribbon's own red and blue no longer wash it pink (the alpha is how much of the pixel it covers)
+  // (the blue lighter, as it is, unsaturated: Ed, 2026-12-09, "Make the blue a bit lighter"; and both brighter, with
+  // a glow round each band for the bloom to spread: "more chevron bloom and brightness")
+  vec3 deep = tint * tint / max(max(tint.r, tint.g), max(tint.b, 1e-3));
+  deep = deep * deep / max(max(deep.r, deep.g), max(deep.b, 1e-3));
+  if (vTag > 0.5) deep = tint;
+  // as bright as the light riders (Ed, 2026-12-09: "I want the chevrons to be bright/bloom like the light riders are
+  // bright"): their colour scaled to a luminance of 2.9, no channel over 7 (lightFigure.ts GLOW, GLOW_MOST), well past
+  // the bloom's threshold, so they glow as the riders do
+  float lum = max(dot(deep, vec3(0.2126, 0.7152, 0.0722)), 0.03);
+  float peak = max(max(deep.r, deep.g), max(deep.b, 1e-3));
+  vec3 col = deep * min(2.9 / lum, 7.0 / peak) * (0.9 + 0.25 * w);
+  // the glow: falling off over CHEVRON_GLOW metres outside the band, along the road and across
+  float outA = max(-e, e - ${CHEVRON_BAND.toFixed(2)}) / ${Math.hypot(1, CHEVRON_SWEEP).toFixed(3)};
+  float outX = ax - half_;
+  float out_ = max(max(outA, outX), 0.0);
+  float glow = ${CHEVRON_GLOW_A} * exp(-out_ / ${CHEVRON_GLOW_M}) * step(0.001, out_) * seen;
+  float cover = max(along * across * seen, glow);
+  // fading in at its far start and out past the circles; nothing in the camera's face or beyond the rings' reach
+  // (ending at the circle itself now, sharply: nothing past it)
+  float ends = smoothstep(${(-LINE_AFTER - 1).toFixed(1)}, ${(LINE_AFTER > 0 ? -LINE_AFTER + 50 : 1).toFixed(1)}, vP.y) * (1.0 - smoothstep(vBefore - 80.0, vBefore, vP.y));
+  cover *= ends * vFade * smoothstep(1.0, 4.0, vDepth) * (1.0 - smoothstep(${(RING_SHOW - 140).toFixed(1)}, ${RING_SHOW.toFixed(1)}, vDepth));
+  gl_FragColor = vec4(col, clamp(cover, 0.0, 1.0));
+  if (any(isnan(gl_FragColor)) || any(isinf(gl_FragColor))) gl_FragColor = vec4(0.0);
+  gl_FragColor.rgb = clamp(gl_FragColor.rgb, 0.0, 8.0);
+}
+`;
+
+interface Strip { mesh: THREE.InstancedMesh; mat: THREE.ShaderMaterial; info: THREE.InstancedBufferAttribute; extra: THREE.InstancedBufferAttribute; n: number; max: number }
+
+function stripMesh(max: number, frag: string, uniforms: Record<string, THREE.IUniform>, name: string, blending: THREE.Blending = THREE.AdditiveBlending): Strip {
+  const geo = quietly(() => new THREE.PlaneGeometry(1, 1, 1, 64));
+  const info = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4);
+  geo.setAttribute('aLine', info);
+  const extra = new THREE.InstancedBufferAttribute(new Float32Array(max * 2), 2);
+  geo.setAttribute('aExtra', extra);
+  const mat = quietly(() => new THREE.ShaderMaterial({
+    vertexShader: STRIP_VERT,
+    fragmentShader: frag,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending,
+    // (no skirts until the ribbon's are handed over: useSkirts)
+    uniforms: { uSing: { value: Array.from({ length: MAX_SING }, () => new THREE.Vector4()) }, uSingN: { value: 0 }, ...uniforms },
+  }));
+  const mesh = quietly(() => new THREE.InstancedMesh(geo, mat, max));
+  mesh.count = 0;
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 3;
+  mesh.layers.set(NO_REFLECT); // light on the ribbon, not something standing on it: kept out of the wet reflection
+  mesh.name = name;
+  return { mesh, mat, info, extra, n: 0, max };
+}
+
+/** metres in each piece a line is drawn in (each lies on the ribbon from its height at one end to the other's) */
+const PIECE = 60;
+/** the along-coordinate of a lane line repeats every this many metres (whole beads and chevrons), keeping it small */
+const WRAP = 4608;
+
+/**
+ * Add a line from `dFar` back to `dNear` (metres along the road), `x` across, in pieces, to a strip: `along(d)` the
+ * along-coordinate at d (it must fall by a metre as d rises by one), `before` the run-up's length (chevrons), `grownAt`
+ * where its lane began (lane lines; NaN for none).
+ */
+function addLine(st: Strip, m4: THREE.Matrix4, x: number, dNear: number, dFar: number, dist: number, fade: number,
+  along: (d: number) => number, before: number, grownAt: number, lift: (d: number) => number, tag = 0): void {
+  for (let far = dFar; far > dNear + 0.01 && st.n < st.max; far -= PIECE) {
+    const near = Math.max(dNear, far - PIECE);
+    const n = st.n++;
+    const yFar = lift(far);
+    m4.makeTranslation(x, yFar + LINE_RISE, -(far - dist));
+    st.mesh.setMatrixAt(n, m4);
+    const info = st.info.array as Float32Array;
+    const extra = st.extra.array as Float32Array;
+    info[n * 4] = far - near;
+    info[n * 4 + 1] = fade;
+    info[n * 4 + 2] = -along(far);
+    info[n * 4 + 3] = before;
+    extra[n * 2] = lift(near) - yFar;
+    extra[n * 2 + 1] = Number.isNaN(grownAt) ? tag : Math.max(1e-3, far - grownAt);
+  }
+}
+
+function finish(st: Strip): void {
+  st.mesh.count = st.n;
+  st.mesh.instanceMatrix.needsUpdate = st.n > 0;
+  st.info.needsUpdate = st.n > 0;
+  st.extra.needsUpdate = st.n > 0;
+}
+
+export class RowLanes {
+  // Three.js ids draw on Math.random: everything here is made quietly, so a seeded run is otherwise unchanged.
+  readonly group = quietly(() => new THREE.Group());
+  private readonly lanes = stripMesh(MAX_LANE_LINES, LANE_FRAG, { uWidth: { value: LINE_WIDTH } }, 'lane lines');
+  private readonly chevrons = stripMesh(MAX_CHEVRON_LANES, CHEVRON_FRAG, {
+    uOn: { value: new THREE.Color(CHEVRON_ON) },
+    uOff: { value: new THREE.Color(CHEVRON_OFF) },
+    uPhase: { value: 0 },
+    uWave: { value: RUNUP_RIPPLE_GAP * 4 },
+    uTime: { value: 0 },
+    uWidth: { value: 3 },
+  }, 'jump chevrons', THREE.NormalBlending);
+  private readonly m4 = new THREE.Matrix4();
+  /** ride over the poles' skirts: the ribbon's own skirt uniforms, by reference (view.ts) */
+  useSkirts(u: { uSing: THREE.IUniform; uSingN: THREE.IUniform }): void {
+    for (const st of [this.lanes, this.chevrons]) Object.assign(st.mat.uniforms, u);
+  }
+  private seen = new Map<number, number>();
+  private time = 0;
+
+  constructor() {
+    this.group.add(this.lanes.mesh, this.chevrons.mesh);
+  }
+
+  /**
+   * Match the drawn lines and chevrons to the rules' road and rows.
+   * @param on the puzzle field (tuning.hyperspacePuzzle): lane lines only then
+   * @param strips the critical strip's stretches (lane lines only in them)
+   * @param laneWidth metres a lane is drawn
+   */
+  update(
+    on: boolean, road: readonly RoadSegment[], strips: readonly { from: number; to: number }[], ramps: readonly Ramp[], bikeLanes: readonly number[],
+    dist: number, speed: number, dt: number, laneWidth: number, laneToX: (lane: number) => number, lift: (d: number) => number,
+  ): void {
+    this.time += dt;
+    this.updateLanes(on, road, strips, dist, laneToX, lift);
+    this.updateChevrons(ramps, bikeLanes, dist, speed, dt, laneWidth, laneToX, lift);
+  }
+
+  private updateLanes(on: boolean, road: readonly RoadSegment[], strips: readonly { from: number; to: number }[], dist: number,
+    laneToX: (lane: number) => number, lift: (d: number) => number): void {
+    const st = this.lanes;
+    st.n = 0;
+    if (on) {
+      for (const x of strips) {
+        // (from where the ribbon starts, fading in from the moment the strip is placed, when the number crosses a
+        // billion: LANES_IN)
+        const start = x.from - THIN_IN;
+        let at = this.enteredAt.get(x.from);
+        if (at === undefined) this.enteredAt.set(x.from, (at = this.time));
+        const k = Math.min(1, (this.time - at) / LANES_IN);
+        const fade = k * k * (3 - 2 * k);
+        if (fade <= 0) continue;
+        const a0 = Math.max(start, dist - BEHIND);
+        const b0 = Math.min(x.to, dist + LANE_SHOW);
+        if (!(b0 > a0)) continue;
+        for (let i = 0; i < road.length; i++) {
+          const seg = road[i];
+          // (the first stretch kept stands for the road before it too, as roadAt reads it)
+          const a = i === 0 ? a0 : Math.max(a0, seg.d);
+          const b = Math.min(b0, i + 1 < road.length ? road[i + 1].d : Infinity);
+          if (!(b > a)) continue;
+          const prev = i > 0 ? road[i - 1] : null;
+          for (const e of laneEdges(seg.left, seg.right)) {
+            // (a line new with this stretch, where a lane grew at the edge, fades in as the ribbon grows out to it)
+            const fresh = prev !== null && (e < prev.left || e > prev.right);
+            // (drawn under a jump's chevrons too: Ed, 2026-12-09, "where chevrons are drawn, keep drawing lines as well")
+            addLine(st, this.m4, laneToX(e), a, b, dist, fade, (d) => -(d % WRAP), 0, fresh ? seg.d : NaN, lift);
+          }
+        }
+      }
+    }
+    // (forget strips long gone)
+    for (const from of this.enteredAt.keys()) if (!strips.some((x) => x.from === from)) this.enteredAt.delete(from);
+    finish(st);
+  }
+
+  /** when (this.time) each strip was first seen (placed), by the strip's start */
+  private readonly enteredAt = new Map<number, number>();
+
+  private updateChevrons(ramps: readonly Ramp[], bikeLanes: readonly number[], dist: number, speed: number, dt: number, laneWidth: number,
+    laneToX: (lane: number) => number, lift: (d: number) => number): void {
+    const u = this.chevrons.mat.uniforms;
+    u.uTime.value = this.time;
+    u.uWidth.value = laneWidth;
+    // the rings' pulses: the same beat and the same speed along the road (rings.ts)
+    u.uPhase.value = (u.uPhase.value + dt / RING_PULSE) % 1;
+    u.uWave.value = Math.max(20, (speed + rippleLead(speed)) * RING_PULSE);
+    const st = this.chevrons;
+    st.n = 0;
+    const seenNow = new Map<number, number>();
+    for (const r of ramps) {
+      if (!r.ring || !r.span || r.span < 2) continue;
+      const offsets = ringOffsets(r, speed);
+      const before = offsets[offsets.length - 1] * LINE_BEFORE;
+      if (r.d - before - dist > RING_SHOW || r.d + LINE_AFTER - dist < -BEHIND) continue;
+      const first = this.seen.get(r.id) ?? this.time;
+      seenNow.set(r.id, first);
+      const k = Math.min(1, (this.time - first) / FADE_IN);
+      const fade = k * k * (3 - 2 * k);
+      const near = Math.max(r.d - before, dist - BEHIND);
+      const far = Math.min(r.d + LINE_AFTER, dist + RING_SHOW);
+      if (!(far > near)) continue;
+      for (let j = 0; j < r.span; j++) {
+        const occupied = bikeLanes.some((l) => Math.abs(l - (r.lane + j)) < 0.5);
+        addLine(st, this.m4, laneToX(r.lane + j), near, far, dist, fade, (d) => r.d - d, before, NaN, lift, occupied ? 1 : 0);
+      }
+    }
+    this.seen = seenNow;
+    finish(st);
+  }
+}
