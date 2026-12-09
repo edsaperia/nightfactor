@@ -775,6 +775,9 @@ export function recolourBike(bike: Bike, prime: number): void {
   bike.recolour(lp.identity ? null : lp.remap);
 }
 
+/** the share of a lane change's lean a figure of light shows (Ed, 2026-12-09: "hardly lean at all") */
+export const FIGURE_LEAN = 0.15;
+
 export class View {
   readonly renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
@@ -814,6 +817,8 @@ export class View {
    */
   era: Era = 'today';
   numberEra: Era = 'today';
+  /** the share of a lane change's roll drawn: 1 on machines, FIGURE_LEAN for figures of light (eased) */
+  private leanScale = 1;
   /** how far the figures of light lean forward now (radians, eased towards figureTilt of the number) */
   private tilt = 0;
   /** how far the figures have turned into streams of glittering light (eased towards figureGlitter) */
@@ -2194,6 +2199,9 @@ export class View {
     this.era = inHyperspace(state, state.dist) ? 'figure' : this.numberEra;
     // How far the figures lean: by the number, eased (no jumps).
     this.tilt += (figureTilt(state.score) - this.tilt) * Math.min(1, dt / TILT_EASE);
+    // Figures of light hardly lean into a lane change (Ed, 2026-12-09: "Light riders should hardly lean at all when
+    // changing lane"): every lane-change roll is scaled by FIGURE_LEAN while they are figures, eased in and out.
+    this.leanScale += ((this.era === 'figure' ? FIGURE_LEAN : 1) - this.leanScale) * Math.min(1, dt * 3);
     // and how far past flat they have turned into streams of glittering light
     this.glitter += (figureGlitter(state.score) - this.glitter) * Math.min(1, dt / TILT_EASE);
   }
@@ -2781,7 +2789,7 @@ export class View {
       r.apart = apart;
       r.lean += (ownLean - r.lean) * Math.min(1, dt * OWN_LEAN_EASE);
       // (The whole of a rider's roll, its lane's and its own, never past the lean cap and a little: Ed, 2026-12-09.)
-      const ownRoll = loose * 0.05 * Math.sin(t * 1.3 + r.phase * 3.1) + r.lean + roll;
+      const ownRoll = (loose * 0.05 * Math.sin(t * 1.3 + r.phase * 3.1) + r.lean + roll) * this.leanScale;
       const laneRoll = slot.rollNow ?? 0;
       r.bike.group.rotation.z = THREE.MathUtils.clamp(laneRoll + ownRoll, -RIDER_ROLL_CAP, RIDER_ROLL_CAP) - laneRoll;
       // The rider's body follows the bike's roll a beat late, shoulders then head (src/render/laneMass.ts).
@@ -3664,7 +3672,7 @@ export class View {
       slot.root.scale.set(1, squash, 1);
       // Nose up on a climb, down on a descent. The turn into a lane change is each rider's own (ridePack),
       // not the lane's: turned as one, a long train swung about its front like a rod (Ed, 2026-12-08).
-      const roll = slot.lean + driftLean;
+      const roll = (slot.lean + driftLean) * this.leanScale;
       // (Its nose: turned by the lean as before, or along its drawn path with the real shape on, question 529.)
       const m = Math.max(0, Math.min(1, look.laneLeanModel));
       (slot.trail ??= new PathTrail()).record(dist, slot.x, roll * 0.35 * (1 - m) + (slot.yaw ?? 0) * m, roll);
