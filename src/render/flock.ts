@@ -64,14 +64,16 @@ export const FLOCK = {
   trail: 1.35,
   /**
    * Long packs (Ed, 2026-12-09: "As bike group sizes in a lane grow longer, make the 'fall behind' when changing
-   * lanes effect much more pronounced (e.g. the back riders take a full 2 seconds to catch up)"): a pack of
-   * `from` riders or fewer falls back as above; from there to `full` riders the effect grows, and within a pack
-   * it grows from nothing at the front to all of it at the back (`flockLong`). All of it, at the back of a long
-   * pack: the fall back `size` times as deep, caught up `slow` times as slowly (about 2 s), at most `max`
-   * metres behind its place and `past` metres past the back of its pack, and never nearer the camera than
-   * `camera` metres (the camera never chases the tail).
+   * lanes effect much more pronounced (e.g. the back riders take a full 2 seconds to catch up)"; then "Even near
+   * danger, the back of large packs can fall behind a long way, far off the screen, before catching up to the
+   * front of the pack"): a pack of `from` riders or fewer falls back as above; from there to `full` riders the
+   * effect grows, and within a pack it grows from nothing at the front to all of it at the back (`flockLength`).
+   * All of it, at the back of a long pack: the fall back `size` times as deep, caught up `slow` times as slowly,
+   * at most `max` metres behind its place and `past` metres past the back of its pack. The camera never chases
+   * the tail: a rider is kept `camera` metres short of it, and the danger pulls it in, only as far as the effect
+   * is not on it (`flockFree`): the back of a long pack falls on past the camera, off the screen, even near danger.
    */
-  long: { from: 4, full: 12, size: 2.3, slow: 2, max: 7, past: 4.5, camera: 3.5 },
+  long: { from: 4, full: 12, size: 5.5, slow: 2.5, max: 20, past: 16, camera: 3.5 },
 };
 
 /** How much of the long pack's fall back a rider gets: 0 to 1, by its pack's size `n` and its place `rank` (0 the front). */
@@ -81,6 +83,16 @@ export function flockLength(rank: number, n: number): number {
   const long = Math.min(1, Math.max(0, (n - L.from) / (L.full - L.from)));
   const share = Math.min(1, Math.max(0, rank / (n - 1)));
   return long * share;
+}
+
+/**
+ * How far behind the front a rider of long-pack share `k` may be drawn, metres, with the camera `back` metres
+ * behind the front: `FLOCK.long.camera` short of the camera with none of the effect, no limit with all of it.
+ */
+export function flockFree(k: number, back: number): number {
+  const a = Math.min(1, Math.max(0, k));
+  if (a >= 1) return Infinity;
+  return back - FLOCK.long.camera + (a / (1 - a)) * 10;
 }
 
 /** A rider's long-pack multipliers at `k` (`flockLength`): its fall back's size and slowness, and its caps (metres). */

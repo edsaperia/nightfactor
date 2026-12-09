@@ -56,7 +56,7 @@ import { CALM, calmBody, calmLoose, calmStep, clearDanger, sweepLimits } from '.
 import { laneDanger, ORGANIC, PEEL, peelBias, peelCap, peelEagerness, peelGap, planPeel } from './peel';
 import { LaneBody, LEAN_CAP, MASS, MASS_LANE, RiderBody, type Sweep, sweepStep } from './laneMass';
 import { keepApart, keepApartFrom, LOOSE, looseOffset, looseWander } from './packLoose';
-import { FlockDrop, flockCap, flockLength, flockLong, flockLoose, flockTraits, FLOCK, packRoom, softRoom } from './flock';
+import { FlockDrop, flockCap, flockFree, flockLength, flockLong, flockLoose, flockTraits, FLOCK, packRoom, softRoom } from './flock';
 import { riderLean, riderSwingLanes, type RiderTraits, riderTraits, spreadPacks, varietyAmount, varietyReflex } from './riderVariety';
 import { perf, perfEnd, perfNote, perfSlow, perfStart } from '../perf';
 import { describeLevel, ladderFor, QualityLadder, startLevel } from './qualityLadder';
@@ -2518,8 +2518,9 @@ export class View {
         if (n > 1) x += (softRoom(x, room) - x) * flock;
         if (r.leave < 0 && r.flock) {
           // (Further at the back of a long pack, but never nearer the camera than `FLOCK.long.camera`: it never chases the tail.)
-          const fl = flockLong(flockLength(rank, n), FLOCK_LONG);
-          const room = Math.min(Math.max(fl.past, tail - placeZ + fl.past), Math.max(FLOCK.tight, this.flockBack - placeZ));
+          const kl = flockLength(rank, n);
+          const fl = flockLong(kl, FLOCK_LONG);
+          const room = Math.min(Math.max(fl.past, tail - placeZ + fl.past), Math.max(FLOCK.tight, flockFree(kl, this.flockBack) - placeZ));
           z += softRoom(r.flock.drawn(fl.max), room);
         }
       }
@@ -2551,9 +2552,11 @@ export class View {
         if (r.leave >= 0) continue;
         const x = this.liveX[j] - (r.lag - slot.lag);
         this.packX[i] += (softRoom(x, room) - this.packX[i]) * flock + (x - this.packX[i]) * (1 - flock);
-        // (Never nearer the camera than `FLOCK.long.camera`, even when kept apart: held softly short of it.)
+        // (Never nearer the camera than `FLOCK.long.camera`, even when kept apart, but for the back of a long pack:
+        // `flockFree`.)
         const zz = this.liveZ[j];
-        this.packZ[i] = zz > 0 ? softRoom(zz, this.flockBack) : zz;
+        const free = flockFree(flockLength(j, live), this.flockBack);
+        this.packZ[i] = zz > 0 && free < Infinity ? softRoom(zz, free) : zz;
         r.sepX = this.liveSX[j];
         r.sepZ = this.liveSZ[j++];
       }
@@ -3292,7 +3295,7 @@ export class View {
           if (flock > 0 || r.flock) {
             const ft = flockTraits(r.head, vary, FLOCK_TRAITS);
             const across = dt > 0 ? (moved + r.lag - riderLagWas) / dt : 0;
-            (r.flock ??= new FlockDrop()).step(dt, across, laneSpeed, flock * ft.size * fl.size, ft.timing, flockCap(tight, look.peelTighten, fl.max), fl.slow, fl.max);
+            (r.flock ??= new FlockDrop()).step(dt, across, laneSpeed, flock * ft.size * fl.size, ft.timing, flockCap(tight, look.peelTighten * (1 - flockLength(rank - 1, packN)), fl.max), fl.slow, fl.max);
           }
           sum += r.lag;
           count++;
