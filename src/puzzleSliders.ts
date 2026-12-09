@@ -11,6 +11,7 @@ const PARTS: { key: string; label: string }[] = [
   { key: 'roll', label: 'barrel rolls' },
   { key: 'dive', label: 'rises & dives' },
   { key: 'bend', label: 'road curve' },
+  { key: 'bendRate', label: 'curve rate' },
 ];
 
 export function attachPuzzleSliders(shape: Record<string, number>): void {

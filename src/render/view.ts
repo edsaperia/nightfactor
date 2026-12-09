@@ -163,7 +163,7 @@ export const look = {
    * dives, at a quarter of their depth (12 to 22 m, not 50 to 90), anywhere in the field; then "less curve": the sweeps
    * at a tenth, and the road's own curve (look.bend) at `bend` in hyperspace. On screen as sliders (src/puzzleSliders.ts).
    */
-  puzzleShape: { sweep: 0.1, bow: 0.25, twist: 0, roll: 0, dive: 0.25, bend: 0.3 },
+  puzzleShape: { sweep: 0.1, bow: 0.25, twist: 0, roll: 0, dive: 0.25, bend: 0.3, bendRate: 0.3 },
   stripRoll: 6,
   /**
    * The lead-in to and out of hyperspace on the horizon (Ed, 2026-12-09: "at least I should see the horizon start
@@ -3209,7 +3209,16 @@ export class View {
     this.brokenDecks.update(drops.size ? this.placeDrop(roads, dist) : null, dt);
     pt = perfSlow(pt, 'world update');
     // (the puzzle field's road curves less in hyperspace, easing with the void: Ed, 2026-12-09, "less curve")
-    updateBend(dist, look.bend * (this.t.hyperspacePuzzle ? 1 - (1 - look.puzzleShape.bend) * this.hyperspace.here : 1));
+    // (and changes more slowly there, by `bendRate`: the curve's wander is followed at that share of the distance ridden,
+    // added up so a change of rate never jumps it; Ed, 2026-12-09, "I don't mind the curve, but it changes too quickly")
+    if (this.t.hyperspacePuzzle) {
+      const rate = 1 - (1 - look.puzzleShape.bendRate) * this.hyperspace.here;
+      const step = dist - this.bendLast;
+      this.bendAlong += Number.isFinite(step) && Math.abs(step) < 500 ? step * rate : 0;
+      if (!Number.isFinite(this.bendAlong) || !Number.isFinite(step) || Math.abs(step) >= 500) this.bendAlong = dist;
+      this.bendLast = dist;
+    }
+    updateBend(this.t.hyperspacePuzzle ? this.bendAlong : dist, look.bend * (this.t.hyperspacePuzzle ? 1 - (1 - look.puzzleShape.bend) * this.hyperspace.here : 1));
     this.drawStrip(state, roads, dist, dt);
     // (the horizon: the void at the bikes with the lead-in, which starts the moment a strip's start or end is placed)
     const strip = this.hyperspace.horizon;
@@ -4063,6 +4072,9 @@ export class View {
     return v.normalize();
   }
   private readonly aimV = new THREE.Vector3();
+  /** the puzzle field: the distance the road's curve is followed at (its rate slowed in hyperspace), and the last frame's distance */
+  private bendAlong = NaN;
+  private bendLast = NaN;
   /** the camera's tilt down over a dive (puzzle field), radians */
   private diveTilt = 0;
 
