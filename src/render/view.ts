@@ -55,7 +55,7 @@ import { CALM, calmBody, calmLoose, calmStep, clearDanger, sweepLimits } from '.
 import { laneDanger, ORGANIC, PEEL, peelBias, peelCap, peelEagerness, peelGap, planPeel } from './peel';
 import { LaneBody, LEAN_CAP, MASS, MASS_LANE, RiderBody, type Sweep, sweepStep } from './laneMass';
 import { keepApart, keepApartFrom, LOOSE, looseOffset, looseWander } from './packLoose';
-import { FlockDrop, flockCap, flockLoose, flockTraits, FLOCK, packRoom, softRoom } from './flock';
+import { FlockDrop, flockCap, flockLength, flockLong, flockLoose, flockTraits, FLOCK, packRoom, softRoom } from './flock';
 import { riderLean, riderSwingLanes, type RiderTraits, riderTraits, spreadPacks, varietyAmount, varietyReflex } from './riderVariety';
 import { perf, perfEnd, perfNote, perfSlow, perfStart } from '../perf';
 import { describeLevel, ladderFor, QualityLadder, startLevel } from './qualityLadder';
@@ -623,6 +623,7 @@ const LOOSE_OFF = { x: 0, z: 0 };
 /** scratch: the loose pack settings at `look.flock` (src/render/flock.ts), and a rider's flock traits */
 const FLOCK_LOOSE = { ...LOOSE };
 const FLOCK_TRAITS = { size: 1, timing: 1 };
+const FLOCK_LONG = { size: 1, slow: 1, max: 0, past: 0 };
 const SPARK = new THREE.Color(2.2, 1.5, 0.6);
 
 /**
@@ -907,6 +908,8 @@ export class View {
   private liveX = new Float64Array(64);
   private liveZ = new Float64Array(64);
   private liveSX = new Float64Array(64);
+  /** how far behind the front a rider may be drawn by the flock's fall back, metres (the camera's distance, less a margin) */
+  private flockBack = 20;
   private liveSZ = new Float64Array(64);
   private peelPlan = { riders: [] as Rider[], x: new Float64Array(64), z: new Float64Array(64), id: new Float64Array(64), start: new Float64Array(64), lane: new Float64Array(64), at: new Float64Array(64) };
   /** scratch for one rider's traits (src/render/riderVariety.ts) */
@@ -2456,8 +2459,10 @@ export class View {
       const r = slot.pack[i];
       let back = 0;
       let placeZ = 0;
+      let rank = 0;
       if (r.leave < 0) {
         // Close up or spread out as the pack changes size.
+        rank = k;
         const at = packPlace(k++, n, r.bike.spec.scale);
         placeZ = at.z;
         // Loose packs (Ed, 2026-12-08: "Columns of riders line up too neatly"): each rider a little off its place, its own way.
@@ -2484,7 +2489,12 @@ export class View {
       }
       if (flock > 0) {
         if (n > 1) x += (softRoom(x, room) - x) * flock;
-        if (r.leave < 0 && r.flock) z += softRoom(r.flock.drawn(), Math.max(FLOCK.past, tail - placeZ + FLOCK.past));
+        if (r.leave < 0 && r.flock) {
+          // (Further at the back of a long pack, but never nearer the camera than `FLOCK.long.camera`: it never chases the tail.)
+          const fl = flockLong(flockLength(rank, n), FLOCK_LONG);
+          const room = Math.min(Math.max(fl.past, tail - placeZ + fl.past), Math.max(FLOCK.tight, this.flockBack - placeZ));
+          z += softRoom(r.flock.drawn(fl.max), room);
+        }
       }
       this.packX[i] = x;
       this.packZ[i] = z;
@@ -2514,7 +2524,9 @@ export class View {
         if (r.leave >= 0) continue;
         const x = this.liveX[j] - (r.lag - slot.lag);
         this.packX[i] += (softRoom(x, room) - this.packX[i]) * flock + (x - this.packX[i]) * (1 - flock);
-        this.packZ[i] = this.liveZ[j];
+        // (Never nearer the camera than `FLOCK.long.camera`, even when kept apart: held softly short of it.)
+        const zz = this.liveZ[j];
+        this.packZ[i] = zz > 0 ? softRoom(zz, this.flockBack) : zz;
         r.sepX = this.liveSX[j];
         r.sepZ = this.liveSZ[j++];
       }
@@ -2804,7 +2816,7 @@ export class View {
    * Where each bike of the formation is drawn across the road (metres) and where its lane's centre
    * is, front bike first. For automated checks in the browser console; changes nothing.
    */
-  drawnBikes(state: SimState): { prime: number; x: number; laneX: number; lineX: number; lag: number; mass: number; tight: number; drift: number; settle: number; lean: number; yaw: number; drop: number; calm: number; riders: number[]; heights: number[]; backs: number[]; olds: number[]; packT: number; jumpT: number }[] {
+  drawnBikes(state: SimState): { prime: number; x: number; laneX: number; lineX: number; lag: number; mass: number; tight: number; drift: number; settle: number; lean: number; yaw: number; drop: number; calm: number; riders: number[]; heights: number[]; backs: number[]; falls: number[]; olds: number[]; packT: number; jumpT: number }[] {
     return this.slots.map((slot, i) => ({
       prime: slot.prime,
       x: slot.x,
@@ -2827,6 +2839,8 @@ export class View {
       // each rider's height above the road and distance behind the front (metres), for the jump checks
       heights: slot.pack.filter((r) => r.leave < 0).map((r) => slot.root.position.y + r.bike.group.position.y),
       backs: slot.pack.filter((r) => r.leave < 0).map((r) => slot.root.position.z + r.bike.group.position.z),
+      // each rider's flock fall back, metres behind its place (src/render/flock.ts), before the pack's caps
+      falls: slot.pack.filter((r) => r.leave < 0).map((r) => r.flock?.drawn(FLOCK.long.max) ?? 0),
       olds: slot.pack.filter((r) => r.leave < 0).map((r) => (r.old ? slot.root.position.y + r.old.group.position.y : -1)),
       packT: slot.packT ?? -1,
       jumpT: slot.jumpT,
@@ -3207,10 +3221,14 @@ export class View {
         // The flock (src/render/flock.ts): each rider moving across falls back along the road and catches up.
         const flock = Math.min(1, Math.max(0, look.flock));
         const laneSpeed = lw / Math.max(0.01, this.t.laneChangeTime);
-        const fcap = flockCap(tight, look.peelTighten);
+        // (A long pack's back riders fall back further and catch up more slowly: `flockLong`.)
+        let packN = 0;
+        for (const r of slot.pack) if (r.leave < 0) packN++;
+        let rank = 0;
         for (const r of slot.pack) {
           if (r.leave >= 0) continue;
           const riderLagWas = r.lag;
+          const fl = flockLong(flockLength(rank++, packN), FLOCK_LONG);
           if (look.riderVariety > 0 && look.laneSweep > 0) {
             const gap = this.riderSweep(r, state.lead, leadLane, ranksShift, vary, dt, sweepGlide, sweepFirm, swingCalm);
             const was = r.sweepGap ?? gap;
@@ -3223,7 +3241,7 @@ export class View {
           if (flock > 0 || r.flock) {
             const ft = flockTraits(r.head, vary, FLOCK_TRAITS);
             const across = dt > 0 ? (moved + r.lag - riderLagWas) / dt : 0;
-            (r.flock ??= new FlockDrop()).step(dt, across, laneSpeed, flock * ft.size, ft.timing, fcap);
+            (r.flock ??= new FlockDrop()).step(dt, across, laneSpeed, flock * ft.size * fl.size, ft.timing, flockCap(tight, look.peelTighten, fl.max), fl.slow, fl.max);
           }
           sum += r.lag;
           count++;
@@ -3516,6 +3534,8 @@ export class View {
     } else this.camFit += (0 - this.camFit) * Math.min(1, dt * 4);
     camZ += this.camFit;
     camZ += this.equationPull;
+    // (The flock's fall back keeps clear of the camera: src/render/flock.ts, `FLOCK.long.camera`.)
+    this.flockBack = camZ - FLOCK.long.camera;
     // The camera follows the bikes across the road (Ed, 2026-12-06), by `cinematic.follow`: 0 is the old
     // camera, which kept to the road's middle and slid sideways only as far as it must to keep the whole
     // formation in frame; 1 rides right behind the middle of the formation. It swings after them: the
