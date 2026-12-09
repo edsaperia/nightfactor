@@ -25,8 +25,8 @@ import { rippleLead, RUNUP_RIPPLE_GAP } from './runupPattern';
 import { NO_REFLECT } from './world';
 
 /** metres between beads along a lane line (the critical line's were 1.5 m) */
-// (twice the critical line's 1.5 m: Ed, 2026-12-09, "lower dot density on lines")
-export const LANE_BEAD_GAP = 3;
+// (four times the critical line's 1.5 m: Ed, 2026-12-09, "lower dot density on lines", then "halve the line dot density")
+export const LANE_BEAD_GAP = 6;
 /** metres across each lane line's strip (room for a bead's glow) */
 const LINE_WIDTH = 0.7;
 /** a dot's radius, metres: a pinpoint, the bloom making its glow */
