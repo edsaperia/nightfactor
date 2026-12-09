@@ -10,7 +10,7 @@ const IDENTITY = new THREE.Matrix3();
 const remaps = new WeakMap<THREE.Sprite, { value: THREE.Matrix3 }>();
 
 /** the most recently used labels (a bot at huge numbers meets a new prime with nearly every obstacle) */
-const cache = new TextureCache(240);
+const cache = new TextureCache(64, 'numbers', 256, 128);
 const SUPERSCRIPT = '⁰¹²³⁴⁵⁶⁷⁸⁹';
 
 export function powerText(p: number, e: number): string {

@@ -28,6 +28,8 @@ export interface Crumb {
   programs: number;
   /** the music drawn ahead: bars queued or rendering, and OfflineAudioContexts made since the page opened */
   audio?: string;
+  /** the number caches' textures and their memory (src/render/textureCache.ts) */
+  caches?: string;
 }
 
 /** The session now being played, as stored. */
@@ -118,6 +120,7 @@ export function crumbText(c: Crumb): string {
     `geometries ${c.geometries}`,
     `textures ${c.textures}`,
     `programs ${c.programs}`,
+    ...(c.caches ? [`caches ${c.caches}`] : []),
     ...(c.audio ? [`audio ${c.audio}`] : []),
   ].join(' · ');
   return [counts, c.lines, `replay ${c.replay}`].join('\n');

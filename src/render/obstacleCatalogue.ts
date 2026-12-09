@@ -9,6 +9,7 @@
  */
 import * as THREE from 'three';
 import { perfEnd, perfStart } from '../perf';
+import { TextureCache } from './textureCache';
 import { makeRng, pick, range, type Rng } from '../sim/rng';
 import { CLASS_SHAPE, classForLevel, colossusTier, hugeKind, hugeStackHeight, PILLAR_DECK, type MachineClass, type SizeClass } from '../sim/sizeClasses';
 import { drillRig, launchCrawler, militaryTransporter, radarCrawler, siegeTower } from './hugeVehicles';
@@ -1178,26 +1179,49 @@ const models = new Map<string, Model>();
 /** When each cached model was last asked for, counted in asks (see `evict`). */
 const lastAsked = new Map<string, number>();
 let asks = 0;
-/** At most this many variant models are kept; past it, ones not asked for in `STALE` asks are let go. */
-const KEEP = 90;
-const STALE = 200;
+/**
+ * At most this many models are kept; past it, ones not asked for in `STALE` asks, and worn by nothing in the
+ * scene, are let go. Nearly every obstacle is a model of its own (a variant's build in one of 128 variations),
+ * so the asks alone held about 160 models, 60 MB of vertex data, after a fall from a huge peak (Ed's iPhone
+ * deaths of 2026-12-08/09): what is on the road is what matters, and the scene says what that is.
+ */
+const KEEP = 48;
+const STALE = 40;
 
 /**
- * Let go of models nobody has asked for in a long while (more than `STALE` asks, a couple of minutes of
- * riding: anything on the road was asked for when it arrived, well within that), oldest first, until
- * `KEEP` are left. Over a long run every variant would otherwise be built and kept, some 400,000
- * triangles in all.
+ * Let go of models not asked for lately and worn by nothing in the scene (src/render/textureCache.ts's roots:
+ * an obstacle on the road, or a spare kept for the next), oldest first, until `KEEP` are left. Freed while worn,
+ * three.js would quietly upload a model again outside the cache, and nothing would ever free it.
  */
 function evict(): void {
   if (models.size <= KEEP) return;
-  const old = [...lastAsked].filter(([, at]) => at < asks - STALE).sort((a, b) => a[1] - b[1]);
+  // (with no scene registered, as in the garage, only staleness can say what is not in use: a longer wait)
+  const stale = TextureCache.roots.size ? STALE : 200;
+  const old = [...lastAsked].filter(([, at]) => at < asks - stale).sort((a, b) => a[1] - b[1]);
+  if (!old.length) return;
+  const held = TextureCache.heldGeometries();
   for (const [key] of old) {
     if (models.size <= KEEP) break;
     const m = models.get(key);
-    if (m) for (const g of [...Object.values(m.geos), m.flames]) g?.dispose();
+    const geos = m ? [...Object.values(m.geos), m.flames].filter((g): g is THREE.BufferGeometry => !!g) : [];
+    if (geos.some((g) => held.has(g))) continue;
+    for (const g of geos) g.dispose();
     models.delete(key);
     lastAsked.delete(key);
   }
+}
+
+/** The cached models (variants and the huge ladder) and their vertex and index data, MB: for the crash report. */
+export function catalogueStats(): { models: number; mb: number } {
+  let bytes = 0;
+  for (const m of models.values()) {
+    for (const g of [...Object.values(m.geos), m.flames]) {
+      if (!g) continue;
+      for (const a of Object.values(g.attributes)) bytes += (a as THREE.BufferAttribute).array.byteLength;
+      if (g.index) bytes += g.index.array.byteLength;
+    }
+  }
+  return { models: models.size, mb: bytes / 1048576 };
 }
 
 /** The model of a variant's build for a class, built once and shared (and let go once long unused). */

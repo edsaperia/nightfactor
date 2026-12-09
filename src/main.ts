@@ -33,6 +33,8 @@ import { BUILD, changedSettings, debugLines, snapshotSettings } from './debugLin
 import { deviceNow } from './deviceInfo';
 import { endedText, startCrashLog, type Ended } from './crashLog';
 import { aheadCounts } from './audio/ahead';
+import { TextureCache } from './render/textureCache';
+import { catalogueStats } from './render/obstacleCatalogue';
 import { perf, perfData, perfFrameEnd, perfFrameStart, perfLast, perfSetUp, perfSlow, perfStart, setPerf } from './perf';
 import { decodeReplay, encodeReplay, Recorder, Replayer, startPlay, stateCheck, type Replay } from './replay';
 
@@ -1024,6 +1026,12 @@ document.addEventListener('visibilitychange', () => {
 if (mode === 'play') hud.hideTitle();
 requestAnimationFrame(frame);
 
+/** The number caches and the obstacle models kept, with their memory (the crash report; `battlebike.caches`). */
+function cachesNow(): string {
+  const m = catalogueStats();
+  return `${TextureCache.report()}, obstacle models ${m.models} (${m.mb.toFixed(0)} MB)`;
+}
+
 // The crash report (src/crashLog.ts): a breadcrumb every few seconds of play, a clean exit marked when the page is
 // hidden or closed, and a session that ended otherwise (iOS killing the page for memory) shown in the debug text.
 let crashes: Ended[] = [];
@@ -1041,6 +1049,7 @@ crashes = startCrashLog(
       geometries: info.memory.geometries,
       textures: info.memory.textures,
       programs: info.programs?.length ?? 0,
+      caches: cachesNow(),
       audio: held === null ? undefined : `bars held ${held}, contexts made ${aheadCounts.contexts}`,
     };
   },
@@ -1101,6 +1110,10 @@ crashes = startCrashLog(
   get replay() {
     const r = replayCode();
     return r.code ? `${location.origin}${location.pathname}?replay=${r.code.replace(/ /g, '-')}` : (r as { off: string }).off;
+  },
+  /** the number caches and obstacle models kept, with their memory */
+  get caches() {
+    return cachesNow();
   },
   /** the past sessions that ended unexpectedly (src/crashLog.ts) */
   get crashes() {
