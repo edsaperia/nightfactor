@@ -1,9 +1,11 @@
 /**
  * Alternative sounds for riding into a pole in hyperspace (Ed, 2026-12-08: "Please make some alternative sound options
  * for crashing into a pole; I'm thinking something like electronic glass shattering but open to ideas"; and of the first
- * round, glass and glitches: "Don't love these sounds, can you try something more explosive?"). All of them synthesised,
- * nothing sampled: oscillators, filtered noise, saturation, and a reverb worked out as noise. Option 0, the bloom, is the sound as it was (`Sfx.obliterate`'s own chord, rush and glitter) and is played by
- * Sfx itself; the rest are here.
+ * round, glass and glitches: "Don't love these sounds, can you try something more explosive?"; and of the second,
+ * explosions: "Try something like explosive glass smashing, with electronics being powered down"). All of them
+ * synthesised, nothing sampled: oscillators, filtered noise, saturation, and samples worked out in code. Option 0, the
+ * bloom, is the sound as it was (`Sfx.obliterate`'s own chord, rush and glitter) and is played by Sfx itself; the rest
+ * are here.
  *
  * Each plays into `out` at `ctx.currentTime`, for a rider of light lost: `size` 1 a lost bike, 0.7 a rider of a pack,
  * 1.5 the wipeout (longer, louder, more pieces), as `obliterate` takes it. Each has a `level`, its loudness matched to
@@ -163,263 +165,339 @@ function rumble(k: PoleKit, dest: AudioNode, len: number, level: number, delay =
   lfo.stop(t + len + 0.02);
 }
 
-/** a little glittering debris: a few quiet high pings, scattered */
-function debris(k: PoleKit, dest: AudioNode, n: number, from: number, span: number, level: number): void {
+/**
+ * A big sheet of glass blowing apart: the crack of the hit, a bright roar of breaking glass, and a dense burst of shards,
+ * big ones lower and ringing longer with an out-of-tune partial, small ones high and short, most at once and the rest
+ * landing after, scattered across the stereo field. `n` shards over `span` seconds from `at`.
+ */
+function bigShatter(k: PoleKit, dest: AudioNode, s: number, at: number, n: number, span: number, level = 1): void {
+  hiss(k, dest, 'highpass', 9000, 3000, 0.7, 0.025, 1.0 * s * level, at);
+  // the roar of the sheet going: bright noise, two bands, quickly dying
+  hiss(k, dest, 'bandpass', 4500, 2500, 0.9, 0.35, 0.9 * s * level, at + 0.002, -0.3);
+  hiss(k, dest, 'bandpass', 7500, 4000, 1.1, 0.28, 0.7 * s * level, at + 0.006, 0.3);
+  hiss(k, dest, 'highpass', 6000, 3500, 0.7, span * 0.8, 0.25 * s * level, at + 0.02);
   for (let i = 0; i < n; i++) {
-    const f = 2600 * Math.pow(2, k.rand() * 2);
-    const when = from + Math.pow(k.rand(), 1.5) * span;
-    ping(k, dest, 'sine', f, f * 0.9, 0.04 + k.rand() * 0.1, level * (0.5 + k.rand() * 0.5) * (1 - 0.6 * ((when - from) / span)), when, k.rand() * 2 - 1, 0.001);
+    const big = k.rand() < 0.3;
+    const f = big ? 900 + k.rand() * 2200 : 3500 * Math.pow(2, k.rand() * 1.6);
+    const when = at + Math.pow(k.rand(), 2) * span;
+    const fade = 1 - 0.6 * ((when - at) / span);
+    const len = big ? 0.12 + k.rand() * 0.25 : 0.02 + k.rand() * 0.07;
+    const lv = (big ? 0.09 : 0.06) * (0.5 + k.rand() * 0.5) * s * level * fade;
+    const pan = (k.rand() * 2 - 1) * Math.min(1, 0.3 + 3 * (when - at));
+    ping(k, dest, 'sine', f, f * 0.97, len, lv, when, pan, 0.001);
+    if (big) ping(k, dest, 'sine', f * 2.71, f * 2.65, len * 0.5, lv * 0.45, when, pan, 0.001);
   }
 }
 
-/**
- * 1. Detonation: a sub-heavy energy detonation. A hard crack, a huge saturated sine thump dropping from 190 to 40 Hz,
- * a wide blast of noise closing down, and a long low rumble rolling away.
- */
-function detonation(k: PoleKit, size: number, out: AudioNode): void {
-  const s = clampSize(size);
-  const L = 1.0 + 0.4 * s;
-  const body = drive(k, out, 2.2);
-  hiss(k, out, 'highpass', 7000, 2500, 0.7, 0.025, 0.9 * s);
-  thump(k, body, 190, 42, 0.55 + 0.2 * s, 0.9 * s);
-  thump(k, body, 95, 30, L * 0.8, 0.45 * s, 0.01, 0.3);
-  hiss(k, body, 'lowpass', 7000, 160, 0.8, 0.5 + 0.2 * s, 0.75 * s, 0.003);
-  rumble(k, out, L, 0.5 * s, 0.08);
+/** the low punch under the smash: a saturated falling thump and a short blast of low noise */
+function punch(k: PoleKit, dest: AudioNode, s: number, at: number, f0 = 180): void {
+  const body = drive(k, dest, 2.3);
+  thump(k, body, f0, 40, 0.5 + 0.15 * s, 0.9 * s, at);
+  hiss(k, body, 'lowpass', 5000, 150, 0.8, 0.4, 0.55 * s, at + 0.002);
 }
 
-/**
- * 2. Plasma blast: a filtered noise burst that tears wide open and slowly closes, a distorted growling body under it,
- * and a shockwave of air that whooshes past from left to right.
- */
-function plasma(k: PoleKit, size: number, out: AudioNode): void {
-  const s = clampSize(size);
+/** a falling whine (a CRT's or a capacitor's): a sine and a quiet triangle an octave down, wobbling a little */
+function whine(k: PoleKit, dest: AudioNode, f0: number, f1: number, at: number, len: number, level: number): void {
   const ctx = k.ctx;
-  const t = ctx.currentTime;
-  const L = 1.0 + 0.35 * s;
-  const body = drive(k, out, 3.2);
-  // the burst: the filter flies open in 25 ms and closes over the rest
-  const src = ctx.createBufferSource();
-  src.buffer = k.noise;
-  src.loop = true;
-  const f = ctx.createBiquadFilter();
-  f.type = 'lowpass';
-  f.Q.value = 4;
-  f.frequency.setValueAtTime(250, t);
-  f.frequency.exponentialRampToValueAtTime(9000, t + 0.025);
-  f.frequency.exponentialRampToValueAtTime(180, t + L * 0.8);
-  const g = ctx.createGain();
-  g.gain.setValueAtTime(0.0001, t);
-  g.gain.linearRampToValueAtTime(0.6 * s, t + 0.01);
-  g.gain.exponentialRampToValueAtTime(0.0005, t + L * 0.85);
-  src.connect(f);
-  f.connect(g);
-  g.connect(body);
-  src.start(t, k.rand() * 0.5);
-  src.stop(t + L);
-  // the growl: two saws a little apart, dropping
-  for (const det of [0, 14]) {
+  const t = ctx.currentTime + at;
+  const wob = ctx.createOscillator();
+  wob.frequency.value = 7;
+  const wd = ctx.createGain();
+  wd.gain.value = f0 * 0.004;
+  wob.connect(wd);
+  for (const [type, mult, lv] of [['sine', 1, 1], ['triangle', 0.5, 0.5]] as const) {
     const o = ctx.createOscillator();
-    o.type = 'sawtooth';
-    o.detune.value = det;
-    o.frequency.setValueAtTime(130, t);
-    o.frequency.exponentialRampToValueAtTime(38, t + 0.5);
-    const og = ctx.createGain();
-    og.gain.setValueAtTime(0.0001, t);
-    og.gain.linearRampToValueAtTime(0.28 * s, t + 0.006);
-    og.gain.exponentialRampToValueAtTime(0.0005, t + 0.6);
-    const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.value = 900;
-    o.connect(lp);
-    lp.connect(og);
-    og.connect(body);
-    o.start(t);
-    o.stop(t + 0.62);
-  }
-  thump(k, body, 150, 36, 0.6, 0.6 * s);
-  // the shockwave, panning past
-  const w = ctx.createBufferSource();
-  w.buffer = k.noise;
-  w.loop = true;
-  const bp = ctx.createBiquadFilter();
-  bp.type = 'bandpass';
-  bp.Q.value = 1.6;
-  bp.frequency.setValueAtTime(3500, t + 0.04);
-  bp.frequency.exponentialRampToValueAtTime(350, t + 0.04 + L * 0.6);
-  const wg = ctx.createGain();
-  wg.gain.setValueAtTime(0.0001, t + 0.04);
-  wg.gain.linearRampToValueAtTime(0.35 * s, t + 0.04 + L * 0.15);
-  wg.gain.exponentialRampToValueAtTime(0.0005, t + 0.04 + L * 0.6);
-  w.connect(bp);
-  bp.connect(wg);
-  if (typeof ctx.createStereoPanner === 'function') {
-    const p = ctx.createStereoPanner();
-    p.pan.setValueAtTime(-0.9, t + 0.04);
-    p.pan.linearRampToValueAtTime(0.9, t + 0.04 + L * 0.5);
-    wg.connect(p);
-    p.connect(out);
-  } else wg.connect(out);
-  w.start(t + 0.04, k.rand() * 0.5);
-  w.stop(t + 0.05 + L * 0.6);
-}
-
-/** a reverb tail worked out as noise: flat (gated) or dying away */
-function impulse(k: PoleKit, len: number, gated: boolean): AudioBuffer {
-  const rate = k.ctx.sampleRate;
-  const n = Math.floor(rate * len);
-  const b = k.ctx.createBuffer(2, n, rate);
-  for (let c = 0; c < 2; c++) {
-    const d = b.getChannelData(c);
-    for (let i = 0; i < n; i++) {
-      const u = i / n;
-      // gated: it holds nearly full, then is cut in the last few ms, the 80s way
-      const env = gated ? (1 - 0.35 * u) * Math.min(1, (n - i) / (rate * 0.006)) : Math.pow(1 - u, 3);
-      d[i] = (k.rand() * 2 - 1) * env;
-    }
-  }
-  return b;
-}
-
-/**
- * 3. Gated boom: a huge synthwave drum hit, a deep tom and a snare's crack together, through a gated reverb that
- * blooms full and is cut dead, very 1980s, with a sub thump under it.
- */
-function gatedBoom(k: PoleKit, size: number, out: AudioNode): void {
-  const s = clampSize(size);
-  const ctx = k.ctx;
-  const gate = 0.26 + 0.12 * s;
-  // (louder only a little for the wipeout: its second hit makes it bigger)
-  const v = Math.min(s, 1.1);
-  const verb = ctx.createConvolver();
-  verb.normalize = true;
-  verb.buffer = impulse(k, gate, true);
-  const wet = ctx.createGain();
-  wet.gain.value = 0.55;
-  verb.connect(wet);
-  wet.connect(out);
-  const hit = ctx.createGain();
-  hit.connect(out);
-  hit.connect(verb);
-  const body = drive(k, hit, 1.8);
-  thump(k, body, 220, 78, 0.4, 0.75 * s, 0, 0.08);
-  thump(k, body, 110, 45, 0.55, 0.55 * s, 0, 0.1);
-  hiss(k, hit, 'bandpass', 1900, 1300, 0.7, 0.18, 0.9 * v);
-  hiss(k, hit, 'highpass', 6000, 4000, 0.7, 0.03, 0.6 * v);
-  if (s > 1.2) {
-    // the wipeout: a second hit a beat behind, lower
-    thump(k, body, 170, 60, 0.4, 0.4 * v, 0.17, 0.08);
-    hiss(k, hit, 'bandpass', 1500, 1000, 0.7, 0.16, 0.45 * v, 0.17);
-  }
-}
-
-/**
- * 4. Electric blast: an arc's crack, a crackling discharge of sparks flung about the stereo field over a buzzing
- * arc, then a sub boom as it blows.
- */
-function electricBlast(k: PoleKit, size: number, out: AudioNode): void {
-  const s = clampSize(size);
-  const ctx = k.ctx;
-  const t = ctx.currentTime;
-  const L = 0.9 + 0.35 * s;
-  hiss(k, out, 'highpass', 9000, 5000, 0.7, 0.012, 1.0 * s);
-  ping(k, out, 'square', 3000, 300, 0.025, 0.25 * s);
-  // the arc's buzz
-  const buzz = drive(k, out, 4);
-  for (const [f, det] of [[100, 0], [150, 8]]) {
-    const o = ctx.createOscillator();
-    o.type = 'sawtooth';
-    o.frequency.setValueAtTime(f, t);
-    o.frequency.exponentialRampToValueAtTime(f * 0.6, t + 0.35);
-    o.detune.value = det;
+    o.type = type;
+    o.frequency.setValueAtTime(f0 * mult, t);
+    o.frequency.exponentialRampToValueAtTime(f1 * mult, t + len);
+    wd.connect(o.frequency);
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(0.12 * s, t + 0.005);
-    g.gain.exponentialRampToValueAtTime(0.0005, t + 0.38);
+    g.gain.linearRampToValueAtTime(level * lv, t + 0.03);
+    g.gain.setValueAtTime(level * lv, t + len * 0.5);
+    g.gain.exponentialRampToValueAtTime(0.0005, t + len);
     o.connect(g);
-    g.connect(buzz);
+    g.connect(dest);
     o.start(t);
-    o.stop(t + 0.4);
+    o.stop(t + len + 0.02);
   }
-  // the sparks: short bright cracks at random intervals, thinning out
-  let at = 0.01;
-  const end = L * 0.7;
-  while (at < end) {
-    const f = 1800 + k.rand() * 7000;
-    const fade = 1 - at / end;
-    hiss(k, out, 'bandpass', f, f * 0.7, 3, 0.004 + k.rand() * 0.012, (0.5 + k.rand() * 0.6) * s * fade, at, k.rand() * 2 - 1);
-    at += 0.004 + k.rand() * 0.03 * (1 + 3 * (at / end));
-  }
-  // the boom
-  const body = drive(k, out, 2.2);
-  thump(k, body, 170, 36, 0.6 + 0.2 * s, 0.85 * s, 0.035);
-  hiss(k, body, 'lowpass', 4000, 140, 0.8, 0.5, 0.55 * s, 0.035);
-  rumble(k, out, L, 0.35 * s, 0.1);
+  wob.start(t);
+  wob.stop(t + len + 0.02);
 }
 
 /**
- * 5. Supernova: a reverse swell sucks in for a tenth of a second, then a massive boom, a wide noise blast, a long low
- * rumble, and a glittering tail of debris falling away.
+ * A hum (a transformer's, a mains buzz) that sags in pitch from f0 to f1 and dies: a buzzy saw and a square an octave
+ * down, through a lowpass that closes as it goes and a little saturation. `cut`: it holds, then collapses in the last
+ * fifth instead of sagging all the way.
  */
-function supernova(k: PoleKit, size: number, out: AudioNode): void {
+function hum(k: PoleKit, dest: AudioNode, f0: number, f1: number, at: number, len: number, level: number, cut = false): void {
+  const ctx = k.ctx;
+  const t = ctx.currentTime + at;
+  const sat = drive(k, dest, 2);
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.Q.value = 2;
+  lp.frequency.setValueAtTime(2400, t);
+  lp.frequency.exponentialRampToValueAtTime(260, t + len);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.linearRampToValueAtTime(level, t + 0.02);
+  if (cut) {
+    g.gain.setValueAtTime(level, t + len * 0.8);
+    g.gain.exponentialRampToValueAtTime(0.0005, t + len);
+  } else g.gain.exponentialRampToValueAtTime(0.0005, t + len);
+  lp.connect(g);
+  g.connect(sat);
+  for (const [type, mult, lv] of [['sawtooth', 1, 0.6], ['square', 0.5, 0.4], ['sawtooth', 1.5, 0.15]] as const) {
+    const o = ctx.createOscillator();
+    o.type = type;
+    o.frequency.setValueAtTime(f0 * mult, t);
+    if (cut) {
+      o.frequency.setValueAtTime(f0 * mult * 0.97, t + len * 0.8);
+      o.frequency.exponentialRampToValueAtTime(f1 * mult, t + len);
+    } else o.frequency.exponentialRampToValueAtTime(f1 * mult, t + len);
+    const m = ctx.createGain();
+    m.gain.value = lv;
+    o.connect(m);
+    m.connect(lp);
+    o.start(t);
+    o.stop(t + len + 0.02);
+  }
+}
+
+/** a relay's click: a tick of noise and a tiny knock */
+function click(k: PoleKit, dest: AudioNode, at: number, level: number, pan = 0): void {
+  hiss(k, dest, 'bandpass', 3200, 2400, 2, 0.006, level, at, pan);
+  ping(k, dest, 'square', 900, 400, 0.012, level * 0.25, at, pan, 0.0005);
+}
+
+/** sparks of a short circuit: bright cracks at random, thinning out */
+function sparks(k: PoleKit, dest: AudioNode, at: number, len: number, level: number): void {
+  let t = 0;
+  while (t < len) {
+    const f = 2000 + k.rand() * 6500;
+    hiss(k, dest, 'bandpass', f, f * 0.7, 3, 0.003 + k.rand() * 0.01, (0.5 + k.rand() * 0.6) * level * (1 - t / len), at + t, k.rand() * 2 - 1);
+    t += 0.004 + k.rand() * 0.035 * (1 + 3 * (t / len));
+  }
+}
+
+/** the last fizz of electricity: a short crackling hiss */
+function fizz(k: PoleKit, dest: AudioNode, at: number, len: number, level: number): void {
+  hiss(k, dest, 'highpass', 5000, 7000, 0.7, len, level, at);
+  sparks(k, dest, at, len, level * 0.8);
+}
+
+/**
+ * 1. Shatter and CRT: a heavy shatter on a low punch, then a long CRT whine dropping out from high to a growl, a brief
+ * buzz, and the click of the set going off.
+ */
+function shatterCrt(k: PoleKit, size: number, out: AudioNode): void {
   const s = clampSize(size);
-  const L = 1.2 + 0.4 * s;
-  const pre = 0.11;
-  swell(k, out, 'highpass', 600, 5000, 0.8, pre, 0.5 * s);
-  swell(k, out, 'bandpass', 150, 900, 1.5, pre, 0.4 * s);
-  const body = drive(k, out, 2.4);
-  hiss(k, out, 'highpass', 8000, 3000, 0.7, 0.03, 0.8 * s, pre);
-  thump(k, body, 170, 32, 0.7 + 0.25 * s, 0.95 * s, pre, 0.15);
-  hiss(k, body, 'lowpass', 9000, 150, 0.7, 0.7 + 0.2 * s, 0.7 * s, pre);
-  rumble(k, out, L - pre, 0.45 * s, pre + 0.06);
-  debris(k, out, Math.round(14 + 10 * s), pre + 0.12, L - pre - 0.25, 0.05 * s);
+  const L = 1.1 + 0.4 * s;
+  punch(k, out, s, 0);
+  bigShatter(k, out, s, 0, Math.round(45 + 25 * s), 0.45);
+  whine(k, out, 3200, 70, 0.08, L - 0.2, 0.08 * s);
+  hum(k, out, 60, 40, L - 0.22, 0.12, 0.12 * s, true);
+  click(k, out, L - 0.1, 0.6 * s);
 }
 
 /**
- * 6. Implosion: everything sucked inward (a falling tone and a closing rush rising in level), a split second of
- * vacuum, then it bursts back out: a crack, a boom, and the blast spread wide in stereo.
+ * 2. Turbine: a sub thump with a glass blast, then a turbine spinning down, its blades' harmonics falling and pulsing
+ * slower as it slows, and relays clicking off one after another.
  */
-function implosion(k: PoleKit, size: number, out: AudioNode): void {
+function turbine(k: PoleKit, size: number, out: AudioNode): void {
   const s = clampSize(size);
   const ctx = k.ctx;
   const t = ctx.currentTime;
-  const L = 1.0 + 0.35 * s;
-  const inT = 0.18;
-  const gap = 0.035;
-  const at = inT + gap;
-  // the suck: a tone falling inward, rising in level, and a closing rush
-  const o = ctx.createOscillator();
-  o.type = 'triangle';
-  o.frequency.setValueAtTime(1400, t);
-  o.frequency.exponentialRampToValueAtTime(90, t + inT);
-  const og = ctx.createGain();
-  og.gain.setValueAtTime(0.01, t);
-  og.gain.exponentialRampToValueAtTime(0.3 * s, t + inT);
-  og.gain.linearRampToValueAtTime(0, t + inT + 0.005);
-  o.connect(og);
-  og.connect(out);
-  o.start(t);
-  o.stop(t + inT + 0.01);
-  swell(k, out, 'bandpass', 6000, 300, 1.2, inT, 0.55 * s);
-  // the burst
-  const body = drive(k, out, 2.4);
-  hiss(k, out, 'highpass', 9000, 3000, 0.7, 0.03, 1.0 * s, at);
-  thump(k, body, 210, 38, 0.6 + 0.2 * s, 0.9 * s, at);
-  // the blast, spread wide: one in the middle, two late and to the sides
-  for (const [pan, late, lv] of [[0, 0, 0.6], [-0.9, 0.011, 0.4], [0.9, 0.019, 0.4]]) {
-    hiss(k, out, 'bandpass', 5000, 250, 0.6, 0.55 + 0.15 * s, lv * s, at + late, pan);
+  const L = 1.15 + 0.45 * s;
+  punch(k, out, s, 0, 150);
+  bigShatter(k, out, s, 0.005, Math.round(35 + 20 * s), 0.4, 0.85);
+  // the spin-down: harmonics of a falling rotor, through a lowpass, pulsing at the blade rate
+  const spin = ctx.createGain();
+  spin.gain.value = 0.6;
+  const blade = ctx.createOscillator();
+  blade.frequency.setValueAtTime(38, t + 0.05);
+  blade.frequency.exponentialRampToValueAtTime(4, t + L);
+  const bd = ctx.createGain();
+  bd.gain.value = 0.4;
+  blade.connect(bd);
+  bd.connect(spin.gain);
+  const env = ctx.createGain();
+  env.gain.setValueAtTime(0.0001, t + 0.05);
+  env.gain.linearRampToValueAtTime(0.16 * s, t + 0.12);
+  env.gain.setValueAtTime(0.16 * s, t + L * 0.4);
+  env.gain.exponentialRampToValueAtTime(0.0005, t + L);
+  spin.connect(env);
+  env.connect(out);
+  for (const [mult, lv] of [[1, 0.5], [2, 0.35], [3.01, 0.25], [5.02, 0.15]]) {
+    const o = ctx.createOscillator();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(620 * mult, t + 0.05);
+    o.frequency.exponentialRampToValueAtTime(28 * mult, t + L);
+    const m = ctx.createGain();
+    m.gain.value = lv;
+    o.connect(m);
+    m.connect(spin);
+    o.start(t + 0.05);
+    o.stop(t + L + 0.02);
   }
-  rumble(k, out, L - at, 0.4 * s, at + 0.05);
+  blade.start(t + 0.05);
+  blade.stop(t + L + 0.02);
+  hiss(k, out, 'bandpass', 3000, 300, 1.5, L * 0.7, 0.12 * s, 0.05);
+  for (const [at, pan] of [[0.32, -0.4], [0.55, 0.4], [0.8 * L, 0]]) click(k, out, at, 0.55 * s, pan);
+}
+
+/**
+ * 3. Short circuit: a shatter with sparking shorts crackling through it, a mains hum sagging to silence, and a final
+ * pop as the last of it blows.
+ */
+function shortCircuit(k: PoleKit, size: number, out: AudioNode): void {
+  const s = clampSize(size);
+  const L = 1.1 + 0.4 * s;
+  punch(k, out, s, 0);
+  bigShatter(k, out, s, 0, Math.round(40 + 20 * s), 0.4, 0.9);
+  sparks(k, out, 0.02, L * 0.55, 0.5 * s);
+  hum(k, out, 110, 30, 0.04, L - 0.15, 0.2 * s);
+  const pop = drive(k, out, 2);
+  thump(k, pop, 260, 70, 0.1, 0.5 * s, L - 0.12, 0.03);
+  hiss(k, out, 'highpass', 7000, 3000, 0.7, 0.02, 0.6 * s, L - 0.12);
+}
+
+/**
+ * 4. Implode and cut: a suck inward, a glass burst blowing out wide, then the power holds for a beat as a hum, and is
+ * cut: the hum collapses, a heavy contactor clunks, and a last fizz.
+ */
+function implodeCut(k: PoleKit, size: number, out: AudioNode): void {
+  const s = clampSize(size);
+  const pre = 0.12;
+  const L = 1.1 + 0.4 * s;
+  swell(k, out, 'bandpass', 6000, 400, 1.2, pre, 0.5 * s);
+  swell(k, out, 'highpass', 500, 4000, 0.8, pre, 0.3 * s);
+  punch(k, out, s, pre, 200);
+  rumble(k, out, 0.6 + 0.2 * s, 0.3 * s, pre + 0.04);
+  bigShatter(k, out, s, pre, Math.round(45 + 25 * s), 0.4);
+  const holdEnd = pre + 0.25 + 0.15 * s;
+  hum(k, out, 90, 22, pre + 0.03, holdEnd - pre + 0.25, 0.22 * s, true);
+  const clunk = drive(k, out, 2);
+  thump(k, clunk, 140, 60, 0.12, 0.45 * s, holdEnd + 0.2, 0.03);
+  click(k, out, holdEnd + 0.2, 0.7 * s);
+  fizz(k, out, holdEnd + 0.24, Math.max(0.15, L - holdEnd - 0.3), 0.2 * s);
+}
+
+/**
+ * 5. Bit fade: a shatter on a punch, then the power-down whine and hum crumble digitally as they fall, the sample
+ * rate and bit depth collapsing to a coarse grind before the cut. (The tail's samples are worked out here in code.)
+ */
+function bitFade(k: PoleKit, size: number, out: AudioNode): void {
+  const s = clampSize(size);
+  const rate = k.ctx.sampleRate;
+  const L = 1.1 + 0.4 * s;
+  punch(k, out, s, 0);
+  bigShatter(k, out, s, 0, Math.round(40 + 20 * s), 0.4, 0.9);
+  const start = 0.06;
+  const n = Math.floor(rate * (L - start));
+  const raw = new Float32Array(n);
+  let p1 = 0;
+  let p2 = 0;
+  for (let i = 0; i < n; i++) {
+    const u = i / n;
+    const fw = 2600 * Math.pow(70 / 2600, u);
+    const fh = 100 * Math.pow(0.35, u);
+    p1 = (p1 + fw / rate) % 1;
+    p2 = (p2 + fh / rate) % 1;
+    const env = Math.min(1, i / (rate * 0.03)) * (u < 0.85 ? 1 - 0.4 * u : (1 - u) / 0.15 * 0.66);
+    raw[i] = (Math.sin(2 * Math.PI * p1) * 0.45 + (2 * p2 - 1) * 0.35) * env;
+  }
+  const chans = [0, 1].map((c) => {
+    const y = new Float32Array(n);
+    let held = 0;
+    let next = 0;
+    for (let i = 0; i < n; i++) {
+      const u = i / n;
+      if (i >= next) {
+        const q = Math.pow(2, 9 - 7 * Math.pow(u, 0.7));
+        held = Math.round(raw[i] * q) / q;
+        next = i + Math.max(1, Math.round(Math.pow(2, u * 6.5) * (c ? 1.13 : 1)));
+      }
+      y[i] = held;
+    }
+    return y;
+  });
+  const buf = k.ctx.createBuffer(2, n, rate);
+  chans.forEach((c, i) => buf.getChannelData(i).set(c));
+  const src = k.ctx.createBufferSource();
+  src.buffer = buf;
+  const g = k.ctx.createGain();
+  g.gain.value = 0.22 * s;
+  src.connect(g);
+  g.connect(out);
+  src.start(k.ctx.currentTime + start);
+  click(k, out, L, 0.5 * s);
+}
+
+/**
+ * 6. Lights out (the builder's own): the smash, then the hyperspace synth itself losing power, a bright synthwave
+ * chord sagging in pitch like a tape stopping, its filter closing, flickering on and off like failing lights, and a
+ * last fizz as it dies.
+ */
+function lightsOut(k: PoleKit, size: number, out: AudioNode): void {
+  const s = clampSize(size);
+  const ctx = k.ctx;
+  const t = ctx.currentTime;
+  const L = 1.2 + 0.45 * s;
+  punch(k, out, s, 0);
+  bigShatter(k, out, s, 0, Math.round(40 + 20 * s), 0.4, 0.9);
+  const at = t + 0.05;
+  const len = L - 0.25;
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.Q.value = 3;
+  lp.frequency.setValueAtTime(5000, at);
+  lp.frequency.exponentialRampToValueAtTime(200, at + len);
+  // the flicker: the chord's level stutters harder as the power fails
+  const flick = ctx.createGain();
+  flick.gain.setValueAtTime(1, at);
+  let ft = 0.25;
+  while (ft < len) {
+    const off = 0.015 + k.rand() * 0.04 * (ft / len);
+    flick.gain.setValueAtTime(0.1, at + ft);
+    flick.gain.setValueAtTime(1, at + ft + off);
+    ft += off + 0.03 + k.rand() * 0.12 * (1 - ft / len);
+  }
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, at);
+  g.gain.linearRampToValueAtTime(0.14 * s, at + 0.04);
+  g.gain.setValueAtTime(0.14 * s, at + len * 0.6);
+  g.gain.exponentialRampToValueAtTime(0.0005, at + len);
+  lp.connect(flick);
+  flick.connect(g);
+  g.connect(out);
+  // the chord (A minor add 9) sagging an octave and a half, slow at first, then dropping away
+  for (const [f, det] of [[220, 0], [261.63, 6], [329.63, -6], [493.88, 4], [440, -9]] as const) {
+    const o = ctx.createOscillator();
+    o.type = 'sawtooth';
+    o.detune.value = det;
+    o.frequency.setValueAtTime(f, at);
+    o.frequency.setTargetAtTime(f * 0.3, at + 0.05, len * 0.45);
+    const m = ctx.createGain();
+    m.gain.value = 0.22;
+    o.connect(m);
+    m.connect(lp);
+    o.start(at);
+    o.stop(at + len + 0.02);
+  }
+  fizz(k, out, L - 0.22, 0.2, 0.2 * s);
 }
 
 /** The sounds, the bloom (as it was) first. */
 export const POLE_SOUNDS: PoleSound[] = [
   { id: 'bloom', name: 'Bloom (current)', seconds: 1.0, level: 1, line: 'The sound as it is: a soft bright chord blooming and bending up, an airy rush rising, a shower of tiny glittering pings over a low swell.' },
-  { id: 'detonation', name: 'Detonation', seconds: 1.4, level: 0.335, play: detonation, line: 'A sub-heavy energy detonation: a hard crack, a huge saturated thump dropping from 190 to 40 Hz, a wide blast closing down and a long low rumble.' },
-  { id: 'plasma', name: 'Plasma blast', seconds: 1.35, level: 0.27, play: plasma, line: 'A noise burst that tears wide open and slowly closes over a distorted growling body, and a shockwave of air whooshing past left to right.' },
-  { id: 'gated', name: 'Gated boom', seconds: 0.8, level: 0.51, play: gatedBoom, line: 'A huge 80s drum hit, deep tom and snare crack together, through a gated reverb that blooms full and is cut dead, with a sub thump under it.' },
-  { id: 'electric', name: 'Electric blast', seconds: 1.25, level: 0.32, play: electricBlast, line: 'An arc crack, a crackling discharge of sparks flung across the stereo field over a buzzing arc, then a sub boom as it blows.' },
-  { id: 'supernova', name: 'Supernova', seconds: 1.6, level: 0.224, play: supernova, line: 'A reverse swell sucks in for a tenth of a second, then a massive boom, a wide blast, a long rumble and a glittering tail of debris.' },
-  { id: 'implosion', name: 'Implosion', seconds: 1.35, level: 0.21, play: implosion, line: 'Everything sucked inward, a falling tone and a closing rush, a split second of vacuum, then it bursts out: a crack, a boom and a blast spread wide.' },
+  { id: 'crt', name: 'Shatter and CRT', seconds: 1.5, level: 0.61, play: shatterCrt, line: 'A heavy shatter on a low punch, then a long CRT whine dropping out from high to a growl, a brief buzz and the click of the set going off.' },
+  { id: 'turbine', name: 'Turbine', seconds: 1.6, level: 0.59, play: turbine, line: 'A sub thump with a glass blast, then a turbine spinning down, pulsing slower as it slows, and relays clicking off one after another.' },
+  { id: 'short', name: 'Short circuit', seconds: 1.5, level: 0.46, play: shortCircuit, line: 'A shatter with sparking shorts crackling through it, a mains hum sagging to silence, and a final pop.' },
+  { id: 'cut', name: 'Implode and cut', seconds: 1.5, level: 0.28, play: implodeCut, line: 'A suck inward, a glass burst blowing out wide, the power holding a beat as a hum, then cut: the hum collapses, a contactor clunks, a last fizz.' },
+  { id: 'bitfade', name: 'Bit fade', seconds: 1.5, level: 0.65, play: bitFade, line: 'A shatter on a punch, then the power-down whine and hum crumble digitally as they fall, to a coarse grind and a click.' },
+  { id: 'lights', name: 'Lights out', seconds: 1.65, level: 0.79, play: lightsOut, line: 'The smash, then the hyperspace synth itself losing power: a synthwave chord sagging like a tape stopping, its filter closing, flickering like failing lights, and a last fizz.' },
 ];
 
 /** Play pole sound `id` (not the bloom, which Sfx plays itself); false if there is no such sound. */
