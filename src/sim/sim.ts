@@ -270,7 +270,7 @@ export interface Obstacle {
   arch?: true;
   /** an extra from the big tiers below 200 (tuning.bigVariety), on top of the row's usual obstacles */
   variety?: true;
-  /** the puzzle field: a pole of the guide walls before this jump (its ramp's id; puzzleGuides) */
+  /** the puzzle field: one of this jump's awkward poles (its ramp's id; puzzlePoles) */
   guide?: number;
 }
 
@@ -1441,8 +1441,8 @@ function spawnRows(s: SimState, t: Tuning): void {
       // road after a respawn.
       const big = isMachine(kind) ? reachOf(kind) : 0;
       if (nearRamp(s, t, lane, d, isRider ? 10 : big)) continue;
-      // (the puzzle field's phrases: no scattered pole where a jump's phrase keeps the road clear)
-      if (t.hyperspacePuzzle && strip && phraseClear(s, lane, d)) continue;
+      // (the puzzle field: no scattered poles, only each jump's awkward ones: puzzlePoles)
+      if (t.hyperspacePuzzle && strip) continue;
       if (big && d - big <= s.clearRoadTo) continue;
       // Nothing on an open drawbridge's bascule, whatever its length (an enemy rider may still ride on to it).
       if (onDrawbridge(s, t, d, reachOf(kind))) continue;
@@ -1921,7 +1921,7 @@ export function ringsFollowStrip(s: SimState, t: Tuning): void {
       if (!r.span) {
         shapeRow(s, t, r);
         clearRampLanes(s, t, r);
-        puzzleGuides(s, t, r);
+        puzzlePoles(s, r);
       }
     } else if (r.span) {
       s.obstacles = s.obstacles.filter((o) => o.guide !== r.id);
@@ -1983,71 +1983,52 @@ function puzzleScored(s: SimState, t: Tuning, span: number): void {
     if (r.passed || !r.span || r.d - CHEVRON_LEAD * r.runup <= s.dist + PUZZLE_UNSEEN) continue;
     shapeRow(s, t, r);
     clearRampLanes(s, t, r);
-    puzzleGuides(s, t, r);
+    puzzlePoles(s, r);
   }
 }
 
 /**
- * The puzzle field's phrases (Ed, 2026-12-09: "try the full phrase"): every jump is the end of a phrase timed at its pace
- * (seconds before it):
- * - read (PHRASE.read to PHRASE.thread): no pole in its lanes or either side of them, to see it and swipe to fit it;
- * - thread (PHRASE.thread to PHRASE.pass): no scattered poles at all; guide walls of poles stand in the lanes either side
- *   of its lanes, every PHRASE.guideGap seconds, a corridor exactly as wide as it leading into it (puzzleGuides);
- * - pass (PHRASE.pass to 0): its lanes and either side of them clear, for a late correction;
- * - breathe (0 to PHRASE.breathe after it): no poles at all, and here alone the road may gain or lose a lane.
+ * The puzzle field's phrases (Ed, 2026-12-09: "try the full phrase", then "I think there should just be one or two poles
+ * per jump, but in an awkward place"): every jump ends a phrase timed at its pace (seconds before it), and the strip has
+ * no poles but these:
+ * - read (PHRASE.read to PHRASE.awkward): nothing, to see the jump and swipe to fit it;
+ * - the awkward poles (puzzlePoles): one in the lane just beside the jump's lanes on the road's middle side (the way you
+ *   most likely come in from), PHRASE.awkward seconds before it, and on some jumps a second in the lane just beside on
+ *   the other side, PHRASE.late seconds before it, so you have to be lined up early and stay lined up;
+ * - pass (PHRASE.pass to 0): its lanes and either side of them clear;
+ * - breathe (0 to PHRASE.breathe after it): nothing, and here alone the road may gain or lose a lane.
+ * (A lane leaving at the edge still ends at its pole, in a breather.)
  */
-export const PHRASE = { read: 6.5, thread: 3.5, pass: 1.0, breathe: 1.0, guideGap: 0.25 };
-
-/** Does a puzzle phrase keep (lane, d) clear of scattered poles? */
-function phraseClear(s: SimState, lane: number, d: number): boolean {
-  for (const r of s.ramps) {
-    if (!r.span || !r.pace) continue;
-    const T = (r.d - d) / r.pace;
-    const beside = lane >= r.lane - 1 - 0.4 && lane <= r.lane + r.span + 0.4;
-    if (T <= 0 && T > -PHRASE.breathe) return true;
-    if (T > 0 && T <= PHRASE.pass && beside) return true;
-    if (T > PHRASE.pass && T <= PHRASE.thread) return true;
-    if (T > PHRASE.thread && T <= PHRASE.read && beside) return true;
-  }
-  return false;
-}
+export const PHRASE = { read: 6.5, awkward: 2.2, late: 1.25, pass: 1.0, breathe: 1.0 };
 
 /**
- * The guide walls before a jump (its phrase's thread): poles in the lane either side of its lanes, every
- * PHRASE.guideGap seconds of riding, from PHRASE.thread to PHRASE.pass seconds before it. A wall is left out where it
- * would leave no run of open lanes as wide as the formation (the corridor rule); its old walls go first (a jump sized
- * afresh moves them).
+ * A jump's one or two awkward poles (PHRASE), its old ones taken away first (a jump sized afresh moves them). A pole that
+ * would leave no run of open lanes as wide as the formation where it stands is left out (the corridor rule; with ten
+ * lanes or more and one pole across the road, never).
  */
-function puzzleGuides(s: SimState, t: Tuning, r: Ramp): void {
+function puzzlePoles(s: SimState, r: Ramp): void {
   s.obstacles = s.obstacles.filter((o) => o.guide !== r.id);
-  if (!r.span || !r.pace || !t.hyperspaceScatter) return;
-  const width = s.alive ? s.factors.length : 1;
+  if (!r.span || !r.pace) return;
   const span = r.span;
   const pace = r.pace;
   const road = roadAt(s, r.d);
-  const left = r.lane - 1;
-  const right = r.lane + span;
-  const leftPart = left - road.left;
-  const rightPart = road.right - right;
-  let walls = [left, right].filter((l) => l >= road.left && l <= road.right);
-  // (the corridor: some open run as wide as the formation, beside or through the walls)
-  const fits = (ws: number[]) => {
-    const parts = [ws.includes(left) ? leftPart : leftPart + 1 + span + (ws.includes(right) ? 0 : 1 + rightPart), span, ws.includes(right) ? rightPart : rightPart + 1 + span];
-    return Math.max(...parts) >= width;
-  };
-  if (!fits(walls)) walls = walls.filter((l) => (l === left ? leftPart : rightPart) >= (l === left ? rightPart : leftPart));
-  if (!fits(walls)) walls = [];
-  for (let T = PHRASE.thread; T > PHRASE.pass + 1e-6; T -= PHRASE.guideGap) {
+  const mid = (road.left + road.right) / 2;
+  const centreSide = r.lane + (span - 1) / 2 <= mid ? 1 : -1;
+  const besideOn = (side: number) => (side > 0 ? r.lane + span : r.lane - 1);
+  // (a second pole on about half the jumps, from its id, so a seeded run is the same every time)
+  const two = ((Math.imul(r.id | 0, 0x2c1b3c6d) >>> 7) & 1) === 1;
+  const spots: { lane: number; T: number }[] = [{ lane: besideOn(centreSide), T: PHRASE.awkward }];
+  if (two) spots.push({ lane: besideOn(-centreSide), T: PHRASE.late });
+  const width = s.alive ? s.factors.length : 1;
+  for (const { lane, T } of spots) {
     const d = r.d - T * pace;
-    if (d - OBSTACLE_SHAPE.pole.halfLength <= s.clearRoadTo || !inHyperspace(s, d)) continue;
     const here = roadAt(s, d);
-    for (const lane of walls) {
-      if (lane < here.left || lane > here.right) continue;
-      s.obstacles.push({
-        id: s.nextId++, kind: 'pole', row: s.rows, lane, d, level: POLE_LEVEL,
-        size: sizeForLevel(61), passed: false, v: 0, targetV: 0, targetLane: lane, signal: 0, think: 0, guide: r.id,
-      });
-    }
+    if (lane < here.left || lane > here.right || d - OBSTACLE_SHAPE.pole.halfLength <= s.clearRoadTo || !inHyperspace(s, d)) continue;
+    if (Math.max(lane - here.left, here.right - lane) < width) continue;
+    s.obstacles.push({
+      id: s.nextId++, kind: 'pole', row: s.rows, lane, d, level: POLE_LEVEL,
+      size: sizeForLevel(61), passed: false, v: 0, targetV: 0, targetLane: lane, signal: 0, think: 0, guide: r.id,
+    });
   }
 }
 
@@ -2138,7 +2119,7 @@ export function placeRamp(s: SimState, lane: number, d: number, t: Tuning = defa
   s.ramps.sort((a, b) => a.d - b.d);
   // An enemy rider gets room to brake as well: one just outside the clear stretch would creep into it.
   clearRampLanes(s, t, ramp);
-  if (ramp.span) puzzleGuides(s, t, ramp);
+  if (ramp.span) puzzlePoles(s, ramp);
   return ramp;
 }
 
