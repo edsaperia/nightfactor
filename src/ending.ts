@@ -130,7 +130,7 @@ export class Ending {
  * Timed from the hand-over: the white shrinks to the dot over SHRINK_S, the dot traces the curve, and VOICE_DELAY_S into
  * the tracing the voice speaks. The loading screen is held (no city) until VOICE_TAIL_S after the line's last word; the
  * loading screen's own least, PROVED_SHOW_S of tracing, still holds too, so it is never earlier than without the voice.
- * Where the voice cannot be heard (the Sound or Voice switch off, sound never started, the file failed to load or
+ * Where the voice cannot be heard (the Sound switch off (the Voice switch, the whisper's, does not silence it), sound never started, the file failed to load or
  * decode, or not ready VOICE_WAIT_S after it was due) the hold is let go at once: the ending's old timing, never a hang.
  */
 /** seconds into the tracing (after the white has shrunk to the dot) before the voice speaks */

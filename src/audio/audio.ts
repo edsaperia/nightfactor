@@ -165,7 +165,8 @@ export class GameAudio {
         this.whisper = new Whisper(this.ctx, this.master);
         this.applyWhisper();
         this.endingVoice = new EndingVoice(this.ctx, this.master);
-        this.endingVoice.setMuted(this.muted || !this.whisperWanted.on);
+        // (the Sound switch mutes it; the Voice switch, the whisper's, does not: Ed, 2026-12-09)
+        this.endingVoice.setMuted(this.muted);
         this.sfx = new Sfx(this.ctx, this.master);
         this.buildMusic();
         this.startWatchdog();
@@ -248,7 +249,7 @@ export class GameAudio {
     this.muted = muted;
     if (this.master && this.ctx) this.master.gain.setTargetAtTime(muted ? 0 : 1, this.ctx.currentTime, 0.03);
     this.whisper?.setMuted(muted);
-    this.endingVoice?.setMuted(muted || !this.whisperWanted.on);
+    this.endingVoice?.setMuted(muted);
     try {
       localStorage.setItem('battlebike.muted', muted ? '1' : '0');
     } catch {
@@ -398,7 +399,6 @@ export class GameAudio {
   /** The pause screen's switch. */
   setWhisperOn(on: boolean): void {
     this.whisperWanted.on = on;
-    this.endingVoice?.setMuted(this.muted || !on);
     if (this.whisper) this.whisper.setOn(on);
     else {
       try {
@@ -445,7 +445,7 @@ export class GameAudio {
     this.endingVoice?.speak();
   }
 
-  /** What the ending's voice can do: 'off' with no sound at all (never started), or the Sound or Voice switch off. */
+  /** What the ending's voice can do: 'off' with no sound at all (never started), or the Sound switch off. */
   get endingVoiceReadiness(): VoiceReadiness {
     return this.endingVoice?.readiness ?? 'off';
   }

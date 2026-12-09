@@ -3,8 +3,8 @@
  * The ending's voice (Ed, 2026-12-09; src/ending.ts VoiceCue, src/audio/endingVoice.ts), checked headless by its state
  * and timestamps with ?ending=now on the built game: when the file is fetched (not on the loading path), that the
  * whisper is silent through the ending, that the voice starts VOICE_DELAY_S into the tracing, that the city fades in
- * only after its last word and a beat (and not before), and the fallbacks: the Sound switch off, the Voice switch off,
- * the file missing (each lets the city in on the old timing, never a hang).
+ * only after its last word and a beat (and not before), that the Voice switch (the whisper's) does not silence it,
+ * and the fallbacks: the Sound switch off, the file missing (each lets the city in on the old timing, never a hang).
  *
  *   node scripts/ending-voice-check.cjs [--dist DIR] [--only voice,sound-off,voice-off,missing]
  *
@@ -100,9 +100,13 @@ async function run(browser, base, name, { storage = {}, soundOff = false, missin
       check('the hold goes a beat (1 s) after the last word', r.why === 'heard' && near(r.released - r.heard, 1, 0.25), `${r.why}, ${(r.released - r.heard).toFixed(2)} s after`);
       check('the city fades in only once the hold has gone', r.city !== null && r.city >= r.released - 0.05 && r.city - r.released < 1.5, `city ${r.city}, released ${r.released}`);
     }
+    if (only.includes('voice-off')) {
+      // (Ed, 2026-12-09: the ending's voice ignores the Voice switch, the whisper's)
+      const r = await run(browser, base, 'the Voice switch off: the voice still speaks', { storage: { 'battlebike.whisper': '0' } });
+      check('voice-off: the voice still speaks and the city waits for it', r.spoke !== null && r.why === 'heard' && r.rmsSpeaking > 0.01 && r.city >= r.released - 0.05, `spoke ${r.spoke}, ${r.why}, city ${r.city}`);
+    }
     for (const [name, opts, why] of [
       ['sound-off', { soundOff: true }, 'off'],
-      ['voice-off', { storage: { 'battlebike.whisper': '0' } }, 'off'],
       ['missing', { missing: true }, 'failed'],
     ]) {
       if (!only.includes(name)) continue;

@@ -8,7 +8,8 @@
  * am_onyx, slow), never on the loading path: fetched and decoded when the ending begins, some 10 s before it is due.
  * It plays through a Whisper of its own (src/audio/whisper.ts: the band-limit, nasal bump, waveshaper and bit-crush,
  * the hiss and the odd dropout, Ed's lab settings), not detuned (a man's voice, kept low), louder than the whisper,
- * on the game's AudioContext into the master: the Sound switch mutes it, and so does the Voice switch.
+ * on the game's AudioContext into the master: the Sound switch mutes it. The Voice switch (the whisper's) does not
+ * (Ed, 2026-12-09: "I think it's okay to have this ignore the whisper off switch").
  */
 import type { VoiceReadiness } from '../ending';
 import { DEFAULT_VOICE, Whisper, type VoiceSettings } from './whisper';
@@ -67,7 +68,7 @@ export class EndingVoice {
     return true;
   }
 
-  /** The Sound or Voice switch: off stops the line at once (the ending then carries on without it). */
+  /** The Sound switch: off stops the line at once (the ending then carries on without it). */
   setMuted(muted: boolean): void {
     this.muted = muted;
     if (muted) {

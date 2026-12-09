@@ -130,8 +130,8 @@ src/audio/     Sound, driven by the same events.
                  rewind) synthesised at each section's start and end; the place in the reading and the switch saved in
                  localStorage; on the game's AudioContext, so the Sound switch and pausing stop it too
   endingVoice.ts the ending's voice (Ed, 2026-12-09): one file (public/ending/voice.m4a) fetched when the ending begins, played
-                 through a Whisper of its own (the same phone line, not detuned, louder) into the master; muted by the Sound and
-                 Voice switches; its readiness for VoiceCue (src/ending.ts)
+                 through a Whisper of its own (the same phone line, not detuned, louder) into the master; muted by the Sound
+                 switch (not the Voice switch, the whisper's: Ed, 2026-12-09); its readiness for VoiceCue (src/ending.ts)
   reading/lines.json  the reading: every line with its id and text, in order, equations said in words, with flags for repeated,
                  added and moved lines, where each section starts and ends (the tape), and how to say Riemann
 src/hud.ts     The score (the peak), banners, the best score (saved in the browser, shown nowhere), the pause screen's logo, score and controls (Resume, Tutorial, QR code, the Voice and Sound switches, the Credits card, Debug); sizes, places and glows the dial.
