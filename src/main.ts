@@ -1063,7 +1063,7 @@ requestAnimationFrame(frame);
 /** The number caches and the obstacle models kept, with their memory (the crash report; `battlebike.caches`). */
 function cachesNow(): string {
   const m = catalogueStats();
-  return `${TextureCache.report()}, obstacle models ${m.models} (${m.mb.toFixed(0)} MB)`;
+  return `${TextureCache.report()}, obstacle models ${m.models} (${m.mb.toFixed(0)} MB); ${view.memoryReport()}`;
 }
 
 // The crash report (src/crashLog.ts): a breadcrumb every few seconds of play, a clean exit marked when the page is

@@ -1354,6 +1354,29 @@ export class View {
     });
   }
 
+  /**
+   * What the crash report's breadcrumb carries about memory beyond the renderer's counts: your riders, the bikes
+   * kept for the next (yours and the enemy riders'), the obstacle visuals kept, and the vertex and index data of
+   * every shape the scene holds, MB (what the graphics card holds for it, give or take; Safari tells no heap).
+   */
+  memoryReport(): string {
+    let pooled = 0;
+    for (const l of this.bikePool.values()) pooled += l.length;
+    let riders = 0;
+    for (const s of this.slots) riders += s.pack.length;
+    const seen = new Set<THREE.BufferGeometry>();
+    let bytes = 0;
+    this.scene.traverse((o) => {
+      const g = (o as THREE.Mesh).geometry;
+      if (!g || seen.has(g)) return;
+      seen.add(g);
+      for (const a of Object.values(g.attributes)) bytes += (a as THREE.BufferAttribute).array?.byteLength ?? 0;
+      if (g.index) bytes += g.index.array.byteLength;
+    });
+    const sp = this.obstacles.spares;
+    return `riders ${riders}, bikes pooled ${pooled}, enemy bikes pooled ${sp.bikes}, obstacle visuals pooled ${sp.visuals}, scene shapes ${seen.size} (${(bytes / 1048576).toFixed(0)} MB)`;
+  }
+
   /** The scene, for automated checks and the perf overlay (which says what a newly compiled shader is for). */
   get sceneForChecks(): THREE.Scene {
     return this.scene;
