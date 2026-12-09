@@ -37,9 +37,10 @@ const LINE_RISE = 0.04;
 /** metres ahead the lane lines are drawn (fading out over the last stretch) */
 const LANE_SHOW = 700;
 /**
- * Seconds over which the lane lines fade in, all at once, from the moment the bikes reach the ribbon (THIN_IN before
- * the strip's start, where the city sinks away under them; Ed, 2026-12-09: "have the lane dots start fading in as soon
- * as you make the jump to hyperspace"). They were drawn only from the strip's start, so the ribbon came in bare.
+ * Seconds over which the lane lines fade in, all at once, from the moment the strip is placed: the number crossing a
+ * billion (Ed, 2026-12-09: "have the lane dots start fading in as soon as you make the jump to hyperspace", then "as
+ * soon as you cross a billion"). They are drawn from where the ribbon starts (THIN_IN before the strip's start, where
+ * the city sinks away); they were drawn only from the strip's start, so the ribbon came in bare.
  */
 const LANES_IN = 1.5;
 /** metres over which a lane's line fades in where the ribbon's edge grows out to a new lane (hyperspace.ts EDGE_TAPER) */
@@ -324,9 +325,9 @@ export class RowLanes {
     st.n = 0;
     if (on) {
       for (const x of strips) {
-        // (from where the ribbon starts, fading in from when the bikes get there: LANES_IN)
+        // (from where the ribbon starts, fading in from the moment the strip is placed, when the number crosses a
+        // billion: LANES_IN)
         const start = x.from - THIN_IN;
-        if (dist < start) continue;
         let at = this.enteredAt.get(x.from);
         if (at === undefined) this.enteredAt.set(x.from, (at = this.time));
         const k = Math.min(1, (this.time - at) / LANES_IN);
@@ -356,7 +357,7 @@ export class RowLanes {
     finish(st);
   }
 
-  /** when (this.time) the bikes reached each strip's ribbon, by the strip's start */
+  /** when (this.time) each strip was first seen (placed), by the strip's start */
   private readonly enteredAt = new Map<number, number>();
 
   private updateChevrons(ramps: readonly Ramp[], bikeLanes: readonly number[], dist: number, speed: number, dt: number, laneWidth: number,
