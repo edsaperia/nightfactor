@@ -6,7 +6,7 @@
  *   jumps"): a row of silver beads along every edge between two lanes of the strip, as the critical line's were, a new
  *   lane's line fading in as the ribbon's edge grows out to it.
  * - A jump's chevrons (Ed, 2026-12-09: "The jump lane lines instead become chevrons, but drawn in a similar style
- *   (arrangements of sparkling studs)"): in each lane of a row spanning lanes (Ramp.span), chevrons of studs pointing on
+ *   (arrangements of sparkling studs)"): in each lane of a row spanning lanes (Ramp.span), chevrons (solid now) pointing on
  *   towards its circles, blue in a lane the bikes are in and red in one they are not, sparkling, the rings' pulses running through them; from LINE_BEFORE times
  *   its run-up before the circle up to it ("longer"; they ran on past it until "remove the chevrons that follow a circle").
  *
@@ -54,16 +54,14 @@ export const CHEVRON_OFF = PUZZLE_RED;
 export const CHEVRON_GAP = 18;
 /** metres an arm sweeps back for each metre out from the chevron's point */
 const CHEVRON_SWEEP = 1.6;
-/** studs along each arm of a chevron (and one at its point) */
-const CHEVRON_STUDS = 8;
 /**
- * Narrower, thicker, denser (Ed, 2026-12-09: "make the chevrons slightly narrower but thicker and with denser dots"):
- * each arm reaches CHEVRON_HALF of a lane out from the point (0.4 before), CHEVRON_STUDS studs a side (4 before), in
- * CHEVRON_ROWS rows CHEVRON_ROW_GAP metres apart along the road (one before).
+ * Narrower, thicker (Ed, 2026-12-09: "make the chevrons slightly narrower but thicker and with denser dots", then
+ * "make the chevrons solid instead of dots"): each arm reaches CHEVRON_HALF of a lane out from the point (0.4 before),
+ * a solid band as deep as the three rows of studs it replaced.
  */
 const CHEVRON_HALF = 0.3;
-const CHEVRON_ROWS = 3;
-const CHEVRON_ROW_GAP = 0.32;
+/** metres deep, along the road, of each solid chevron's band */
+const CHEVRON_BAND = 0.8;
 /** metres behind the lead bike the lines are drawn from (past the camera, which backs off up to about 85 m for a long pack) */
 const BEHIND = 100;
 /** seconds a row's chevrons take to fade in if it appears nearer */
@@ -177,31 +175,25 @@ void main() {
   float P = ${CHEVRON_GAP.toFixed(1)};
   float cell = floor(vP.y / P);
   float ph = vP.y - cell * P; // metres back from this chevron's point (its point the nearer the circles)
-  // the arms: studs at even steps out from the point, each further one swept further back
+  // the arms, solid (Ed, 2026-12-09: "make the chevrons solid instead of dots"; they were rows of studs): a band
+  // CHEVRON_BAND metres deep along the road, out CHEVRON_HALF of a lane each side of the point and swept back, its
+  // edges filtered over the pixel's footprint so it thins into a line of light far off rather than shimmering
   float half_ = ${CHEVRON_HALF.toFixed(2)} * uWidth;
-  float st = half_ / ${CHEVRON_STUDS.toFixed(1)};
   float ax = abs(vP.x);
-  float j = clamp(floor(ax / st + 0.5), 0.0, ${CHEVRON_STUDS.toFixed(1)});
-  // (kept all the way up to the circles: faded only once a whole chevron is down to a few pixels, its studs running
-  // together into a V of light before that, never once they are each under a pixel apart; Ed, 2026-12-09: "they should
-  // repeat all the way up to the jump")
+  float e = ph - 1.0 - ax * ${CHEVRON_SWEEP.toFixed(2)};
+  float fwE = fwA + fwX * ${CHEVRON_SWEEP.toFixed(2)};
+  float lo = max(e - 0.5 * fwE, 0.0);
+  float hi = min(e + 0.5 * fwE, ${CHEVRON_BAND.toFixed(2)});
+  float along = clamp((hi - lo) / fwE, 0.0, 1.0);
+  float across = clamp((half_ - ax) / fwX + 0.5, 0.0, 1.0);
+  // (kept all the way up to the circles: faded only once a whole chevron is down to a few pixels; Ed, 2026-12-09:
+  // "they should repeat all the way up to the jump")
   float seen = min(ldSeen(${CHEVRON_GAP.toFixed(1)}, fwA), ldSeen(half_ * 2.0, fwX));
   float w = pulse(vP.y);
   // blue in a lane the bikes are in, red in one they are not (Ed, 2026-12-09)
   vec3 tint = vTag > 0.5 ? uOn : uOff;
-  vec3 col = vec3(0.0);
-  for (int k = 0; k < ${CHEVRON_ROWS}; k++) {
-    vec2 o = vec2(ax - j * st, ph - 1.0 - float(k) * ${CHEVRON_ROW_GAP.toFixed(2)} - j * st * ${CHEVRON_SWEEP.toFixed(2)});
-    // each stud sparkles at its own pace
-    float h = ldH(vec2(cell * 3.0 + float(k), j + (vP.x < 0.0 ? 17.0 : 0.0)));
-    float tw = clamp(0.45 + 0.7 * sin(uTime * (4.0 + 5.0 * h) + 6.2832 * h), 0.0, 1.0);
-    // pinpoints, bright past the bloom's threshold so the bloom gives each its halo
-    float stud = pin(o, ${PIN.toFixed(3)} * (1.0 + 0.4 * w), fwX, fwA) * seen;
-    float lit = (0.55 + 0.9 * tw) * (0.7 + 1.8 * w);
-    // (over three times as bright as at first, so they out-shine the red and blue ribbon under them: Ed, 2026-12-09,
-    // "brighter studs but not bigger", then "make the chevrons brighter")
-    col = max(col, mix(tint * 10.0, vec3(3.0), clamp(0.35 * tw * w + 0.15 * tw, 0.0, 0.6)) * stud * lit);
-  }
+  // bright enough to out-shine the red and blue ribbon under it, a little whiter at the pulse
+  vec3 col = mix(tint * 3.2, vec3(2.2), 0.25 * w) * (0.85 + 0.6 * w) * along * across * seen;
   // fading in at its far start and out past the circles; nothing in the camera's face or beyond the rings' reach
   // (ending at the circle itself now, sharply: nothing past it)
   float ends = smoothstep(${(-LINE_AFTER - 1).toFixed(1)}, ${(LINE_AFTER > 0 ? -LINE_AFTER + 50 : 1).toFixed(1)}, vP.y) * (1.0 - smoothstep(vBefore - 80.0, vBefore, vP.y));
