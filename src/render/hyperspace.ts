@@ -403,6 +403,23 @@ export function skirtUnion(heights: readonly number[]): number {
   for (const h of heights) keep *= 1 - Math.min(1, h / SKIRT_HEIGHT);
   return SKIRT_HEIGHT * (1 - keep);
 }
+/**
+ * The highest the skirts stand anywhere in a box `halfW` metres across and `halfL` along about (x, ahead), for a rider's
+ * footprint (Ed, 2026-12-09: "Light riders go into the ribbon"): for each of the first `n` poles (x across, y ahead, w
+ * its fade), its skirt at the box's nearest point to its foot (exact for one pole: a skirt falls away from its foot every
+ * way), merged as the ribbon merges them (skirtUnion), so never below the true highest. No allocation.
+ */
+export function skirtBox(poles: readonly { x: number; y: number; w: number }[], n: number, x: number, ahead: number, halfW: number, halfL: number): number {
+  let keep = 1;
+  for (let i = 0; i < n; i++) {
+    const p = poles[i];
+    const dx = Math.max(0, Math.abs(x - p.x) - halfW);
+    const dz = Math.max(0, Math.abs(ahead - p.y) - halfL);
+    if (dx >= SKIRT_REACH || dz >= SKIRT_REACH * SKIRT_STRETCH) continue;
+    keep *= 1 - Math.min(1, skirtHeight(dx, dz, p.w) / SKIRT_HEIGHT);
+  }
+  return SKIRT_HEIGHT * (1 - keep);
+}
 /** the skirt's height dx metres across and dz metres along the road from a pole's foot (`fade` its own fade in) */
 export function skirtHeight(dx: number, dz: number, fade = 1): number {
   const zz = dz / SKIRT_STRETCH;
@@ -1900,6 +1917,23 @@ export class Hyperspace {
   rideAt(x: number, ahead: number, speed: number): number {
     if (!this.group.visible || !(this.mat.uniforms.uSingN.value as number)) return 0;
     return rideOver((a) => this.skirtAt(x, ahead + a), speed, this.distNow + ahead);
+  }
+
+  /**
+   * How high a rider rides with its footprint `halfW` metres either side of x and `halfL` metres either way along the
+   * road from `ahead` (Ed, 2026-12-09: "Light riders go into the ribbon (probably pole skirts again)"): the glide over
+   * the skirts (rideOver) of the highest swell anywhere under it, not only under its middle, so neither its side nor its
+   * nose nor its tail dips into a skirt it rides across.
+   */
+  rideFoot(x: number, ahead: number, speed: number, halfW: number, halfL: number): number {
+    if (!this.group.visible || !(this.mat.uniforms.uSingN.value as number)) return 0;
+    return rideOver((a) => this.skirtBox(x, ahead + a, halfW, halfL), speed, this.distNow + ahead);
+  }
+
+  /** The highest a skirt stands anywhere in a box `halfW` across and `halfL` along about (x, ahead) (skirtBox). */
+  skirtBox(x: number, ahead: number, halfW: number, halfL: number): number {
+    if (!this.group.visible) return 0;
+    return skirtBox(this.mat.uniforms.uSing.value as THREE.Vector4[], this.mat.uniforms.uSingN.value as number, x, ahead, halfW, halfL);
   }
 
   skirtAt(x: number, ahead: number): number {

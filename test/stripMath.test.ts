@@ -154,6 +154,39 @@ describe('a pole\'s skirt', () => {
   });
 });
 
+// Ed, 2026-12-09: "Light riders go into the ribbon (probably pole skirts again)". A pack's riders all rode at the height
+// worked out for the lane's root, at its middle: one beside it, or far behind it (the flock falls back many metres),
+// met a different swell and sank into it. Each rider now rides the highest swell anywhere under its own footprint.
+import { skirtBox } from '../src/render/hyperspace';
+describe('a rider over the skirts', () => {
+  const poles = [{ x: 0, y: 30, w: 1 }, { x: 4.5, y: 80, w: 1 }, { x: -9, y: 95, w: 0.6 }];
+  const surface = (x: number, z: number) => skirtUnion(poles.map((p) => skirtHeight(x - p.x, z - p.y, p.w)));
+  const HW = 0.5;
+  const HL = 1.1;
+  it('is never below the surface anywhere under its footprint, at any speed, wherever it is in its pack', () => {
+    let worst = Infinity;
+    for (const v of [20, 60, 147]) for (let x = -14; x <= 10; x += 0.7) for (let z = -20; z <= 130; z += 1.3) {
+      const ride = rideOver((a) => skirtBox(poles, poles.length, x, z + a, HW, HL), v, z);
+      for (let dx = -HW; dx <= HW + 1e-9; dx += HW / 2) for (let dz = -HL; dz <= HL + 1e-9; dz += HL / 2) worst = Math.min(worst, ride - surface(x + dx, z + dz));
+    }
+    expect(worst).toBeGreaterThanOrEqual(-1e-9);
+  });
+  it('the box is exact for one pole: its highest point is the one nearest the foot', () => {
+    for (let x = -8; x <= 8; x += 0.9) for (let z = 0; z <= 60; z += 2.1) {
+      let top = 0;
+      for (let dx = -HW; dx <= HW + 1e-9; dx += HW / 20) for (let dz = -HL; dz <= HL + 1e-9; dz += HL / 20) top = Math.max(top, skirtHeight(x + dx, z + dz - 30));
+      expect(skirtBox([poles[0]], 1, x, z, HW, HL)).toBeCloseTo(top, 2);
+    }
+  });
+  it('(as it was) the root\'s height, worked out at its middle, left a rider a lane over or far back in its pack under the swell', () => {
+    // the root two lanes from a pole, a rider of its pack a lane nearer it
+    const one = (x: number, z: number) => skirtHeight(x, z - 30);
+    expect(rideOver((a) => one(9, 30 + a), 60, 30) - one(4.5, 30)).toBeLessThan(-1);
+    // or at the back of a long pack 40 m behind its root, which has long since glided down past the swell
+    expect(rideOver((a) => one(3, 70 + a), 60, 70) - one(3, 30)).toBeLessThan(-1);
+  });
+});
+
 describe('near poles\' skirts merge into one surface', () => {
   it('two poles a lane apart: no dip to the ribbon between them, never higher than one skirt, and no crease', () => {
     const at = (x: number) => skirtUnion([skirtHeight(x - 0, 0), skirtHeight(x - 6, 0)]);
