@@ -1000,7 +1000,7 @@ void main() {
   // its top colour (by how far ahead it is: poleTopStep), the hazard colour once it is close; whiter in its hot core
   vec3 uRing = vTop;
   vec3 uHot = mix(vTop, vec3(1.0), 0.6);
-  // a funnel of light, |1/(s − a)| climbing to the pole: its outline, a spine, rings drawn in to the foot, a dark core
+  // a funnel of light, |1/(s − a)| climbing to the pole: its outline, a spine and a dark core (its rings removed)
   vec2 q = vUv;
   // far off the quad is widened (vWide): the funnel is drawn at its own width in the middle, the glow fills the rest
   vec2 qf = vec2(q.x * vWide, q.y);
@@ -1025,9 +1025,11 @@ void main() {
   float edge = exp(-sq((x - rad) / 0.03));
   // (no bright spine up the middle any more: Ed, 2026-12-09, "remove the line that's drawn vertically in the middle of
   // poles")
-  float rings = (1.0 - smoothstep(0.02, 0.05, abs(fract(log(rad + 0.02) * 3.0 - uTime * 0.8) - 0.5) - 0.42)) * step(x, rad);
-  vec3 col = ringC * (edge * 2.0 + rings * 0.45);
-  float a = clamp(edge + rings * 0.35, 0.0, 1.0) * smoothstep(1.0, 0.6, y);
+  // (No rings down the funnel: Ed, 2026-12-09, "Remove them", of the horizontal bands drifting down to the foot. In their
+  // place an even fill inside the funnel at their average strength, so the pole keeps its body without the stripes.)
+  float body = 0.16 * step(x, rad);
+  vec3 col = ringC * (edge * 2.0 + body * 0.45);
+  float a = clamp(edge + body * 0.35, 0.0, 1.0) * smoothstep(1.0, 0.6, y);
   // The glow (Ed, 2026-12-07: "poles need to be more visible; glow probably will do the trick"): a bright beam up the
   // middle, past the bloom's threshold so it blooms, and a soft halo round it, in the hazard colour, the whole height;
   // far off (widened) the beam keeps a few pixels' width, so a pole reads as a beacon well ahead.
