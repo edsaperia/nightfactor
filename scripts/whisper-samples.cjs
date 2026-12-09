@@ -18,7 +18,7 @@ const PORT = 5197;
 const CLIPS = [
   { name: '1-opening', ids: ['l001'] },
   { name: '2-equation-one', ids: ['l007', 'l008', 'l009', 'l010', 'l011'] },
-  { name: '3-repeated', ids: ['l019'] },
+  { name: '3-repeated', ids: ['l019', 'l019b'] },
   { name: '4-contradiction', ids: ['l139', 'l140'] },
   { name: '5-section-end', ids: ['l286'] },
 ];
