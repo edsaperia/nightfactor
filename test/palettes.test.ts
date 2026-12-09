@@ -137,6 +137,13 @@ const HAZARD_MIN_DELTA_E_PRIME_DEUTERANOPIA = 10;
 const HAZARD_MIN_DELTA_E_CITY = 25;
 /** hue at least this far (CIELAB degrees) from every city light that has a hue of its own */
 const HAZARD_MIN_HUE_GAP = 45;
+/**
+ * Eased for one palette (Ed, 2026-12-09, questions 540-541: a red hazard where it doesn't clash): Sodium and jade's
+ * red-orange keeps 30° (not 45°) from its city lights and the ramp colour, the warm sodium windows (33°) and amber ramp
+ * being the nearest. Every other rule, and every other palette, is as before.
+ */
+const HAZARD_CITY_HUE_GAP: Record<string, number> = { jade: 30 };
+const cityHueGap = (id: string) => HAZARD_CITY_HUE_GAP[id] ?? HAZARD_MIN_HUE_GAP;
 /** below this chroma a colour is near grey or white and its hue means little */
 const HUED = 20;
 const PRIMES_TO_101 = [...PRIMES_TO_37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97, 101];
@@ -190,17 +197,17 @@ describe('the hazard colour of every palette', () => {
         }
       });
 
-      it(`is at least ΔE ${HAZARD_MIN_DELTA_E_CITY} from every city light, and ${HAZARD_MIN_HUE_GAP}° round the hue circle from every hued one`, () => {
+      it(`is at least ΔE ${HAZARD_MIN_DELTA_E_CITY} from every city light, and ${cityHueGap(palette.id)}° round the hue circle from every hued one`, () => {
         for (const c of cityLights(palette)) {
           expect(deltaEHex(hazard, c), c).toBeGreaterThanOrEqual(HAZARD_MIN_DELTA_E_CITY);
-          if (chroma(c) >= HUED) expect(hueGap(hazard, c), c).toBeGreaterThanOrEqual(HAZARD_MIN_HUE_GAP);
+          if (chroma(c) >= HUED) expect(hueGap(hazard, c), c).toBeGreaterThanOrEqual(cityHueGap(palette.id));
         }
       });
 
       it('is never the jump ramps\' colour (Ed, 2026-12-07: a ramp must not look like an obstacle)', () => {
         const ramp = palette.accent ?? palette.neon[1];
         expect(deltaEHex(hazard, ramp)).toBeGreaterThanOrEqual(HAZARD_MIN_DELTA_E_CITY);
-        if (chroma(ramp) >= HUED) expect(hueGap(hazard, ramp)).toBeGreaterThanOrEqual(HAZARD_MIN_HUE_GAP);
+        if (chroma(ramp) >= HUED) expect(hueGap(hazard, ramp)).toBeGreaterThanOrEqual(cityHueGap(palette.id));
       });
 
       it(`is ${HAZARD_MIN_HUE_GAP}° round the hue circle from every hued prime colour`, () => {

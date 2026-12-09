@@ -13,6 +13,7 @@ import { cityLights, PaletteChooser, PALETTES, paletteById, primeHex, type Palet
 import {
   applyRemap, blendPalette, DRIFT_AVOID, DriftSchedule, driftPairAllowed, mixHex, primeHexAt, remapMatrix,
 } from '../src/render/drift';
+import { HUGE_SLOTS, hugeColours } from '../src/render/hugeColours';
 
 /** A small seeded generator, so draws repeat. */
 function seeded(seed: number): () => number {
@@ -220,10 +221,21 @@ function midBlend(a: Palette, b: Palette, w: number): { prime: number; city: num
   return { prime, city, neighbours };
 }
 
+/** The closest the blended hazard comes to a blended huge colour (test/hugeColours.test.ts holds the allowed pairs to ΔE 10). */
+function hugeMid(a: Palette, b: Palette, w: number): number {
+  const A = hugeColours(a);
+  const B = hugeColours(b);
+  const hz = mixHex(a.hazard, b.hazard, w);
+  let d = Infinity;
+  for (let i = 0; i < HUGE_SLOTS; i++) d = Math.min(d, deltaEHex(hz, mixHex(A[i], B[i], w)));
+  return d;
+}
+
 const keepsApart = (a: Palette, b: Palette) =>
   FINE.every((w) => {
     const m = midBlend(a, b, w);
-    return m.prime >= MID_HAZARD_MIN_DELTA_E && m.city >= MID_HAZARD_MIN_DELTA_E && m.neighbours >= MID_NEIGHBOUR_MIN_DELTA_E;
+    return m.prime >= MID_HAZARD_MIN_DELTA_E && m.city >= MID_HAZARD_MIN_DELTA_E && m.neighbours >= MID_NEIGHBOUR_MIN_DELTA_E
+      && hugeMid(a, b, w) >= MID_HAZARD_MIN_DELTA_E;
   });
 
 describe('the hazard colour mid-blend', () => {

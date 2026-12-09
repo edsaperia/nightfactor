@@ -131,7 +131,7 @@ export function applyRemap(m: readonly number[], c: RGB): RGB {
 
 /**
  * Pairs the drift never blends between, either way round: part way across, the
- * hazard colour comes within ΔE 10 of a prime or a city light, or two
+ * hazard colour comes within ΔE 10 of a prime, a huge prime's colour or a city light, or two
  * neighbouring primes come within ΔE 2 of each other (test/drift.test.ts checks
  * every 5% of every blend, both that these fail and that all other pairs pass).
  */
@@ -139,6 +139,9 @@ export const DRIFT_AVOID: readonly (readonly [string, string])[] = [
   ['ink', 'steel'], ['ink', 'moon'], ['ink', 'acid'],
   ['steel', 'jade'], ['steel', 'dusk'], ['steel', 'acid'], ['steel', 'moon'],
   ['jade', 'dusk'], ['dusk', 'acid'], ['moon', 'lantern'],
+  // Jade's red-orange hazard (Ed, 2026-12-09, question 541) comes within ΔE 10 of ink's vermilion primes mid-blend,
+  // and of a huge prime's colour on the way to lantern.
+  ['ink', 'jade'], ['jade', 'lantern'],
 ];
 
 /** May the drift blend from palette a into palette b? */
