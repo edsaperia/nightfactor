@@ -493,13 +493,13 @@ function pause(): void {
     try {
       view.render(state, acc / STEP, 0);
       pauseScene ??= makePauseScene();
-      pauseScene.open(view.renderer, state.peak);
+      pauseScene.open(view.renderer, hud.shownPeak(state));
       posed = true;
     } catch (err) {
       console.warn('The pause screen could not be drawn:', err);
     }
   }
-  hud.showPaused(true, state.peak, posed);
+  hud.showPaused(true, hud.shownPeak(state), posed);
   hud.setWhere(whereText());
   audio.setPaused(true);
   posedPause = posed;
@@ -566,6 +566,8 @@ window.addEventListener('blur', pause);
 function tutorialAgain(): void {
   if (!paused || ending.running) return;
   resume();
+  // The run's high score is kept over the tutorial (Ed, 2026-12-09, question 548), for the display only.
+  hud.keptPeak = hud.shownPeak(state);
   state = createState(newSeed(), tuning);
   recorder = new Recorder(state.seed, tuning.startScore, tuning.laneCount);
   replaying = null;
@@ -607,6 +609,7 @@ hud.tutorialButton({
 function restart(): void {
   // No palette jump (Ed, 2026-12-06): a pinned palette is applied, otherwise the drift carries on where it is.
   if (palettePinned) setPalette(look.palette);
+  hud.keptPeak = 0;
   state = createState(newSeed(), tuning);
   recorder = new Recorder(state.seed, tuning.startScore, tuning.laneCount);
   replaying = null;
@@ -676,6 +679,7 @@ function startAgain(): void {
     look.palette = chooser.next();
     setPalette(look.palette);
   }
+  hud.keptPeak = 0;
   state = createState(newSeed(), tuning);
   recorder = new Recorder(state.seed, tuning.startScore, tuning.laneCount);
   replaying = null;
@@ -867,7 +871,7 @@ function frame(now: number): void {
   if (mode !== 'title' && !params.has('plainpause') && loadReadyCalled) {
     pauseScene ??= makePauseScene();
     const pb = perfStart();
-    pauseScene.prebuild(state.peak, view.buildRoom(), dt);
+    pauseScene.prebuild(hud.shownPeak(state), view.buildRoom(), dt);
     perfSlow(pb, 'pause riders (background)', 1);
   }
   // The tutorial's equation on the factorisation cards (Ed, question 518): the "=" and the dial beside it.
