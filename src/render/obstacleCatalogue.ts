@@ -1186,7 +1186,7 @@ let asks = 0;
  * deaths of 2026-12-08/09): what is on the road is what matters, and the scene says what that is.
  */
 const KEEP = 48;
-const STALE = 40;
+const STALE = 8;
 
 /**
  * Let go of models not asked for lately and worn by nothing in the scene (src/render/textureCache.ts's roots:

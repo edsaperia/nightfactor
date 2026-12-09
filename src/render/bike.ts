@@ -23,6 +23,7 @@ import {
 } from './bikeLadder';
 import { buildFutureBike, futureWheel, type FutureKit } from './bikeFuture';
 import { buildLightFigure, figureScale } from './lightFigure';
+import { armReach, gripArm, holdOn, slideFor, type ArmReach } from './armIK';
 
 /** How bright the lines of light are on the energy machines (phase, light, starship): over the bloom's threshold of 1, so
  * their struts glow and bloom a little (Ed, 2026-12-09); 1.3 until then. The other bikes' neon is 2.2. */
@@ -1570,59 +1571,75 @@ export function buildBike(spec: BikeSpec): Bike {
     return skin(m);
   };
   const arms: THREE.Group[] = [];
+  /** each forearm, hinged at its elbow (a child of its arm), so the hands can stay on the grips (armIK.ts) */
+  const forearms: THREE.Group[] = [];
+  /** each arm's two bones, for the hands on the grips */
+  const reaches: ArmReach[] = [];
   /** where each arm points when its fist is in the air, and when both are up and out (a no-hander) */
   const fistTurn: THREE.Quaternion[] = [];
   const handsTurn: THREE.Quaternion[] = [];
   /** each leg swings from its hip: [left, right], with its side */
-  const legs: { g: THREE.Group; side: number }[] = [];
+  const legs: { g: THREE.Group; side: number; at: THREE.Vector3 }[] = [];
   let pipeTurn = new THREE.Quaternion();
   let pipe: THREE.Mesh | null = null;
   let pipeEnd = v(0, 0, 0);
   for (const side of [-1, 1]) {
     const sh = v(shoulder.x - 0.04, shoulder.y - 0.06, side * 0.27);
     const hand = v(barAt.x, barAt.y, side * (barHalf - 0.04));
-    const elbow = v((sh.x + hand.x) / 2, (sh.y + hand.y) / 2 - 0.07, side * (barHalf + 0.03));
+    // The elbow bends out and down; the arm is long enough, bent at rest, to reach the grips as the rider
+    // sits up and shifts about (armIK.ts: two bones from the shoulder to the grip).
+    const reach = armReach(sh, hand, v((sh.x + hand.x) / 2, (sh.y + hand.y) / 2 - 0.07, side * (barHalf + 0.03)), hip);
+    reaches.push(reach);
+    const elbow = reach.elbow.clone().add(hip);
     const arm = new THREE.Group();
     arm.userData.bone = side < 0 ? 'armL' : 'armR';
     bodyInfo.arms.push({ side, sh: sh.clone(), elbow: elbow.clone(), hand: hand.clone() });
     arm.position.copy(sh).sub(hip);
     upper.add(arm);
     arms.push(arm);
+    // (made quietly: an object's id draws on Math.random, and a seeded run's draws stay as they were)
+    const fore = quietly(() => new THREE.Group());
+    fore.userData.bone = side < 0 ? 'foreL' : 'foreR';
+    fore.position.copy(elbow).sub(sh);
+    arm.add(fore);
+    forearms.push(fore);
     const rel = (p: THREE.Vector3) => p.clone().sub(sh);
+    const relF = (p: THREE.Vector3) => p.clone().sub(elbow);
     // Sleeves taper from a full upper arm to the cuff, with the elbow rounded off between.
     sleeve(rel(sh), rel(elbow), 0.082, 0.066, arm);
-    sleeve(rel(elbow), rel(hand), 0.064, 0.048, arm);
+    sleeve(relF(elbow), relF(hand), 0.064, 0.048, fore);
     const joint = new THREE.Mesh(track(new THREE.SphereGeometry(0.067, 10, 8)), jacket);
-    joint.position.copy(rel(elbow));
-    arm.add(skin(joint));
-    const cuffAt = rel(hand).lerp(rel(elbow), 0.16);
-    sleeve(cuffAt, rel(hand).lerp(rel(elbow), 0.06), 0.056, 0.054, arm, leather);
+    fore.add(skin(joint));
+    const cuffAt = relF(hand).lerp(relF(elbow), 0.16);
+    sleeve(cuffAt, relF(hand).lerp(relF(elbow), 0.06), 0.056, 0.054, fore, leather);
     // A stripe down the outside of each sleeve, and a glove.
     rod(rel(v(sh.x, sh.y + 0.08, sh.z + side * 0.012)), rel(v(elbow.x, elbow.y + 0.068, elbow.z + side * 0.012)), 0.011, neon, 4, arm);
     if (spec.style === 'exo') {
       // A forearm guard.
-      const guard = rod(rel(elbow).lerp(rel(hand), 0.2), rel(elbow).lerp(rel(hand), 0.75), 0.07, plate, 8, arm);
+      const guard = rod(relF(elbow).lerp(relF(hand), 0.2), relF(elbow).lerp(relF(hand), 0.75), 0.07, plate, 8, fore);
       guard.scale.set(1, 1, 0.8);
     } else if (energyClass) {
-      rod(rel(v(elbow.x, elbow.y + 0.06, elbow.z + side * 0.01)), rel(hand).lerp(rel(elbow), 0.2).add(v(0, 0.05, side * 0.01)), 0.018, neon, 4, arm);
+      rod(relF(v(elbow.x, elbow.y + 0.06, elbow.z + side * 0.01)), relF(hand).lerp(relF(elbow), 0.2).add(v(0, 0.05, side * 0.01)), 0.018, neon, 4, fore);
     }
     const glove = new THREE.Mesh(track(new THREE.SphereGeometry(0.058, 8, 6)), leather);
-    glove.position.copy(rel(hand));
+    glove.position.copy(relF(hand));
     glove.userData.detail = 'glove';
     skin(glove);
-    arm.add(glove);
+    fore.add(glove);
     const toHand = rel(hand).normalize();
     fistTurn.push(new THREE.Quaternion().setFromUnitVectors(toHand, v(0.25, 1, side * 0.3).normalize()));
     handsTurn.push(new THREE.Quaternion().setFromUnitVectors(toHand, v(0.15, 0.8, side * 0.85).normalize()));
     if (side > 0) {
-      // The right hand can let go and trail a length of steel pipe along the road.
+      // The right hand can let go and trail a length of steel pipe along the road (the arm turned whole,
+      // the elbow as it is at rest).
       const out = v(-0.35, -0.8, 0.45).normalize();
       pipeTurn = new THREE.Quaternion().setFromUnitVectors(toHand, out);
       const grip = sh.clone().addScaledVector(out, rel(hand).length());
       pipeEnd = v(grip.x - 1.15, 0.03, grip.z + 0.22);
       const back = pipeTurn.clone().invert();
       const from = grip.clone().addScaledVector(pipeEnd.clone().sub(grip).normalize(), -0.22);
-      pipe = rod(from.sub(sh).applyQuaternion(back), pipeEnd.clone().sub(sh).applyQuaternion(back), 0.022, metal, 6, arm) as THREE.Mesh;
+      const onFore = (p: THREE.Vector3) => p.clone().sub(sh).applyQuaternion(back).sub(rel(elbow));
+      pipe = rod(onFore(from), onFore(pipeEnd), 0.022, metal, 6, fore) as THREE.Mesh;
       pipe.visible = false;
     }
     // On the enclosed machines the legs are inside the shell.
@@ -1648,9 +1665,12 @@ export function buildBike(spec: BikeSpec): Bike {
     // (read by the pause screen's detail pass, which puts a boot there: src/render/closeDetail.ts)
     leg.userData.detail = 'leg';
     leg.userData.foot = footAt.clone().sub(hp);
-    legs.push({ g: leg, side });
+    legs.push({ g: leg, side, at: leg.position.clone() });
   }
   const still = new THREE.Quaternion();
+  const letGo = [0, 0];
+  const shift = new THREE.Vector3();
+  const upperAt = upper.position.clone();
   const setPose = (p: RiderPose) => {
     const fly = p.fly ?? 0;
     const hands = p.hands ?? 0;
@@ -1659,9 +1679,30 @@ export function buildBike(spec: BikeSpec): Bike {
     rig.rotation.z = -0.95 * fly - 0.18 * heels;
     upper.rotation.set(p.sway, p.twist, p.lean + 0.55 * fly + 0.35 * hands - 0.1 * heels);
     neck.rotation.set(p.tilt, p.head, p.nod - 0.35 * fly);
-    arms[0].quaternion.copy(still).slerp(fistTurn[0], p.fist);
-    arms[1].quaternion.copy(still).slerp(pipeTurn, p.pipe);
-    if (hands > 0) for (let i = 0; i < 2; i++) arms[i].quaternion.slerp(handsTurn[i], hands);
+    // The hands stay on the grips (Ed, 2026-12-09), but for a fist in the air, the pipe and the no-hander,
+    // which let go on purpose: the body turns only as far as the arms holding on can reach, and each arm
+    // bends at the elbow to put its hand on its grip.
+    letGo[0] = 1 - (1 - p.fist) * (1 - hands);
+    letGo[1] = 1 - (1 - p.pipe) * (1 - hands);
+    // (the superman, up off the seat, comes forward over the bars with the body kept flat instead)
+    shift.set(0, 0, 0);
+    if (fly > 0) slideFor(upper, reaches, letGo, shift).multiplyScalar(fly);
+    upper.position.copy(upperAt).add(shift);
+    for (const { g, at } of legs) g.position.copy(at).add(shift);
+    holdOn(upper, reaches, letGo, shift);
+    for (let i = 0; i < 2; i++) {
+      gripArm(upper, reaches[i], shift, arms[i].quaternion, forearms[i].quaternion);
+      const turn = i === 0 ? fistTurn[0] : pipeTurn;
+      const away = i === 0 ? p.fist : p.pipe;
+      if (away > 0) {
+        arms[i].quaternion.slerp(turn, away);
+        forearms[i].quaternion.slerp(still, away);
+      }
+      if (hands > 0) {
+        arms[i].quaternion.slerp(handsTurn[i], hands);
+        forearms[i].quaternion.slerp(still, hands);
+      }
+    }
     if (pipe) pipe.visible = p.pipe > 0.3 && hands < 0.3;
     // Legs straight out behind for the superman, up over the front and heels together for the heel clicker.
     for (const { g, side } of legs) g.rotation.set(0, side * 0.32 * heels - side * 0.12 * fly, -1.25 * fly + 1.45 * heels);
@@ -1711,7 +1752,8 @@ export function buildBike(spec: BikeSpec): Bike {
   const batches: Batch[] = [];
   for (const g of armour) batches.push(new Batch(g, meshesUnder(g)));
   batches.push(new Batch(body_, meshesUnder(body_, [back])));
-  for (const arm of arms) batches.push(new Batch(arm, meshesUnder(arm, pipe ? [pipe] : [])));
+  arms.forEach((arm, i) => batches.push(new Batch(arm, meshesUnder(arm, [forearms[i]]))));
+  for (const fore of forearms) batches.push(new Batch(fore, meshesUnder(fore, pipe ? [pipe] : [])));
   for (const { g } of legs) batches.push(new Batch(g, meshesUnder(g)));
   headBatch = new Batch(headGroup, meshesUnder(headGroup));
   batches.push(headBatch);

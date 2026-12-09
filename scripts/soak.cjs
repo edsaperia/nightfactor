@@ -242,4 +242,6 @@ function chart(samples, q, o) {
 <div class="g">${series.map(one).join('')}</div>`;
 }
 
+module.exports = { installRider };
+
 if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });

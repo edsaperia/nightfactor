@@ -13,7 +13,7 @@
  * round the grips, a thumb under, knuckles, a gauntlet over the cuff) and boots (heel, toe box, sole and heel
  * block in rubber) are sculpted the same way, finer, and ride rigidly with the hand and the foot.
  *
- * The body is skinned to the rider's own joints (the pelvis, the torso, the neck, each arm and each leg, as
+ * The body is skinned to the rider's own joints (the pelvis, the torso, the neck, each upper arm and forearm and each leg, as
  * the generator moves them in `setPose`), its weights taken from the primitives each point is nearest, so it
  * follows every pose the pause screen gives it: the ride-in's tuck, sitting up, breathing, the turn of the
  * shoulders and the leader's raised fist. Its materials are the rider's own (the jacket in its colour and
@@ -26,11 +26,11 @@ import type { Batch } from './batch';
 import { Clock, Field, ellipsoid, frame, loft, roundBox, roundCone, surfaceNets, type Prim, type RawMesh, type Section } from './sdfBody';
 
 /** The joints, in the order of the skeleton. */
-const PELVIS = 0, TORSO = 1, NECK = 2, ARM_L = 3, ARM_R = 4, LEG_L = 5, LEG_R = 6;
-const BONE_NAMES = ['pelvis', 'torso', 'neck', 'armL', 'armR', 'legL', 'legR'];
-const NB = 7;
+const PELVIS = 0, TORSO = 1, NECK = 2, ARM_L = 3, ARM_R = 4, LEG_L = 5, LEG_R = 6, FORE_L = 7, FORE_R = 8;
+const BONE_NAMES = ['pelvis', 'torso', 'neck', 'armL', 'armR', 'legL', 'legR', 'foreL', 'foreR'];
+const NB = 9;
 /** each joint's mirror image (left for right) */
-const MIRROR_BONE = [PELVIS, TORSO, NECK, ARM_R, ARM_L, LEG_R, LEG_L];
+const MIRROR_BONE = [PELVIS, TORSO, NECK, ARM_R, ARM_L, LEG_R, LEG_L, FORE_R, FORE_L];
 /** What a part is made of: an index into [jacket, leather, skin, rubber]. */
 const JACKET = 0, LEATHER = 1, SKIN = 2, RUBBER = 3;
 const NL = 4;
@@ -197,6 +197,8 @@ function bodyField(info: BodyInfo, rel: THREE.Matrix4[], p2r: THREE.Matrix4, nec
   // arms
   for (const arm of info.arms) {
     const bone = arm.side < 0 ? ARM_L : ARM_R;
+    // (the forearm has a joint of its own at the elbow, so the hand can stay on the grip: armIK.ts)
+    const fore = arm.side < 0 ? FORE_L : FORE_R;
     const sh = P(arm.sh);
     const elbow = P(arm.elbow);
     const hand = P(arm.hand);
@@ -213,17 +215,17 @@ function bodyField(info: BodyInfo, rel: THREE.Matrix4[], p2r: THREE.Matrix4, nec
     ps.push(ellipsoid(sh.clone().lerp(elbow, 0.56).addScaledVector(front, 0.02), v3(L * 0.29, 0.03 + 0.008 * M, 0.036 * B), fr, { k: 0.022, label: JACKET, bone }));
     ps.push(ellipsoid(sh.clone().lerp(elbow, 0.42).addScaledVector(front, -0.02), v3(L * 0.33, 0.032 + 0.006 * M, 0.036 * B), fr, { k: 0.022, label: JACKET, bone }));
     // the elbow: the joint, and its point behind
-    ps.push(ellipsoid(elbow, v3(0.038, 0.038, 0.04), undefined, { k: 0.02, label: JACKET, bone }));
-    ps.push(ellipsoid(elbow.clone().addScaledVector(front, -0.026).addScaledVector(fr[0], -0.006), v3(0.024, 0.022, 0.026), fr, { k: 0.014, label: JACKET, bone }));
+    ps.push(ellipsoid(elbow, v3(0.038, 0.038, 0.04), undefined, { k: 0.02, label: JACKET, bone: [bone, fore, 0.5] }));
+    ps.push(ellipsoid(elbow.clone().addScaledVector(front, -0.026).addScaledVector(fr[0], -0.006), v3(0.024, 0.022, 0.026), fr, { k: 0.014, label: JACKET, bone: [bone, fore, 0.5] }));
     if (build.elbowArmour) {
-      ps.push(ellipsoid(elbow.clone().addScaledVector(front, -0.03), v3(0.05, 0.022, 0.044), fr, { k: 0.012, label: JACKET, bone }));
+      ps.push(ellipsoid(elbow.clone().addScaledVector(front, -0.03), v3(0.05, 0.022, 0.044), fr, { k: 0.012, label: JACKET, bone: [bone, fore, 0.5] }));
     }
     // the forearm: full near the elbow (the muscles on its top and outside), slim at the wrist
     const fa = wrist.clone().sub(elbow);
     const ff = frame(fa, UP);
-    ps.push(roundCone(elbow, wrist, 0.04 * B, 0.029, { k: 0.02, label: JACKET, bone }));
-    ps.push(ellipsoid(elbow.clone().lerp(wrist, 0.26).addScaledVector(ff[1], 0.012), v3(fa.length() * 0.3, 0.036 + 0.006 * M, 0.04 * B), ff, { k: 0.022, label: JACKET, bone }));
-    ps.push(ellipsoid(elbow.clone().lerp(wrist, 0.3).addScaledVector(ff[2], arm.side * 0.014), v3(fa.length() * 0.26, 0.03, 0.03), ff, { k: 0.02, label: JACKET, bone }));
+    ps.push(roundCone(elbow, wrist, 0.04 * B, 0.029, { k: 0.02, label: JACKET, bone: [bone, fore, 0.0, 0.2] }));
+    ps.push(ellipsoid(elbow.clone().lerp(wrist, 0.26).addScaledVector(ff[1], 0.012), v3(fa.length() * 0.3, 0.036 + 0.006 * M, 0.04 * B), ff, { k: 0.022, label: JACKET, bone: fore }));
+    ps.push(ellipsoid(elbow.clone().lerp(wrist, 0.3).addScaledVector(ff[2], arm.side * 0.014), v3(fa.length() * 0.26, 0.03, 0.03), ff, { k: 0.02, label: JACKET, bone: fore }));
   }
   // legs (inside the shell on the enclosed machines)
   if (!info.enclosed) {
@@ -852,7 +854,7 @@ function chartsFor(info: BodyInfo, rel: THREE.Matrix4[], p2r: THREE.Matrix4): { 
     const sh = P(arm.sh), el = P(arm.elbow), ha = P(arm.hand);
     segs[bone].push([charts.length, sh, el]);
     charts.push(chart(sh, el, v3(0, 1, 0), 0.07));
-    segs[bone].push([charts.length, el, ha]);
+    segs[arm.side < 0 ? FORE_L : FORE_R].push([charts.length, el, ha]);
     charts.push(chart(el, ha, v3(0, 1, 0), 0.06, sh.distanceTo(el)));
   }
   if (!info.enclosed) {
@@ -893,7 +895,7 @@ export interface Laying {
 
 /** The stripes and seams of light a body lays onto itself, in a fixed order (the same on every bike of a prime). */
 function rodsOf(r: THREE.Object3D, bones: THREE.Object3D[], replaced: Set<THREE.Mesh>): THREE.Mesh[] {
-  const limbs = new Set([bones[TORSO], bones[NECK], bones[ARM_L], bones[ARM_R], bones[LEG_L], bones[LEG_R]]);
+  const limbs = new Set([bones[TORSO], bones[NECK], bones[ARM_L], bones[ARM_R], bones[LEG_L], bones[LEG_R], bones[FORE_L], bones[FORE_R]]);
   const out: THREE.Mesh[] = [];
   r.traverse((o) => {
     const m = o as THREE.Mesh;
@@ -1072,7 +1074,7 @@ export function* sculptRider(bike: Bike, opt: SculptOptions): Generator<void, Sc
     if (i >= 0) bones[i] = o;
   });
   // a rider without legs (an enclosed machine) has the pelvis stand in for them
-  for (let i = 0; i < NB; i++) if (!bones[i]) bones[i] = i === LEG_L || i === LEG_R ? r : bones[TORSO] ?? r;
+  for (let i = 0; i < NB; i++) if (!bones[i]) bones[i] = i === LEG_L || i === LEG_R ? r : i === FORE_L ? bones[ARM_L] : i === FORE_R ? bones[ARM_R] : bones[TORSO] ?? r;
   if (!bones[TORSO] || !bones[NECK] || !bones[ARM_L] || !bones[ARM_R]) return null;
 
   // What the body replaces, and its materials.
@@ -1144,7 +1146,7 @@ export function* sculptRider(bike: Bike, opt: SculptOptions): Generator<void, Sc
     const ch = [chart(hand.clone().addScaledVector(elbow.clone().sub(hand).normalize(), 0.16), hand, v3(0, 1, 0), 0.05)];
     const g: THREE.BufferGeometry = sym && made ? mirrored(made) : yield* sculpt(gloveField(hand, elbow, arm.side), opt.gloveCell, !opt.energy, clock, ch, () => 0, false);
     made = g.clone();
-    place(g, arm.side < 0 ? ARM_L : ARM_R, leather);
+    place(g, arm.side < 0 ? FORE_L : FORE_R, leather);
     parts.gloves += g.index!.count / 3;
   }
   made?.dispose();
@@ -1206,7 +1208,7 @@ function gameRider(bike: Bike, rest = true): {
     const i = BONE_NAMES.indexOf(o.userData.bone);
     if (i >= 0) bones[i] = o;
   });
-  for (let i = 0; i < NB; i++) if (!bones[i]) bones[i] = i === LEG_L || i === LEG_R ? r : bones[TORSO] ?? r;
+  for (let i = 0; i < NB; i++) if (!bones[i]) bones[i] = i === LEG_L || i === LEG_R ? r : i === FORE_L ? bones[ARM_L] : i === FORE_R ? bones[ARM_R] : bones[TORSO] ?? r;
   if (!bones[TORSO] || !bones[NECK] || !bones[ARM_L] || !bones[ARM_R]) return null;
   const replaced = new Set<THREE.Mesh>();
   let jacket: THREE.Material | null = null;

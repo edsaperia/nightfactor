@@ -10,7 +10,10 @@
  * the live textures grouped by where they were made (a non-minified build reads best: `npx vite build --minify false
  * --outDir DIR`, then `--dist DIR`).
  *
- *   node scripts/replay-mem.cjs CODE-OR-FILE [--every 50] [--size 402x714@1.5] [--dist dist] [--query a=b] [--who] [--out DIR]
+ * `--ride "seed=87757&score=387420489"` instead of a code rides from that address with soak.cjs's rider (a run whose
+ * replay code was cut short), for `--frames` frames.
+ *
+ *   node scripts/replay-mem.cjs CODE-OR-FILE|--ride ADDRESS [--frames 2000] [--hold] [--every 50] [--size 402x714@1.5] [--dist dist] [--query a=b] [--who] [--out DIR]
  */
 'use strict';
 const { chromium } = require('playwright');
@@ -18,10 +21,11 @@ const fs = require('fs');
 const path = require('path');
 const { serve, harness, ready } = require('./bench.cjs');
 const { counters } = require('./hyper-mem.cjs');
+const { installRider } = require('./soak.cjs');
 
 function args() {
   const a = process.argv.slice(2);
-  const o = { every: 50, size: '402x714@1.5', dist: 'dist', query: '', who: false, out: null, lead: 600 };
+  const o = { frames: 2000, ride: null, every: 50, size: '402x714@1.5', dist: 'dist', query: '', who: false, out: null, lead: 600 };
   for (let i = 0; i < a.length; i++) {
     const k = a[i];
     const v = () => a[++i];
@@ -32,10 +36,13 @@ function args() {
     else if (k === '--who') o.who = true;
     else if (k === '--out') o.out = v();
     else if (k === '--lead') o.lead = Number(v());
+    else if (k === '--ride') o.ride = v();
+    else if (k === '--frames') o.frames = Number(v());
+    else if (k === '--hold') o.hold = true;
     else if (!o.code) o.code = k;
     else throw new Error(`unknown option ${k}`);
   }
-  if (!o.code) throw new Error('give a replay code, or a file holding one');
+  if (!o.code && !o.ride) throw new Error('give a replay code, or a file holding one, or --ride ADDRESS');
   return o;
 }
 
@@ -103,8 +110,9 @@ function who() {
 
 (async () => {
   const o = args();
-  const raw = fs.existsSync(o.code) ? fs.readFileSync(o.code, 'utf8') : o.code;
+  const raw = !o.code ? '' : fs.existsSync(o.code) ? fs.readFileSync(o.code, 'utf8') : o.code;
   const code = raw.trim().replace(/[\s-]+/g, '-');
+  const address = o.ride ? o.ride : `replay=${code}&replaylead=${o.lead}`;
   const m = /^(\d+)x(\d+)(?:@(\d+(?:\.\d+)?))?$/.exec(o.size);
   const server = await serve(path.resolve(o.dist));
   const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
@@ -116,18 +124,26 @@ function who() {
   await page.addInitScript(counters);
   if (o.who) await page.addInitScript(textureBirths);
   await page.addInitScript(() => { window.__noLoader = true; });
-  await page.goto(`http://127.0.0.1:${server.address().port}/index.html?replay=${code}&replaylead=${o.lead}&nodraw&quality=3${o.query ? `&${o.query}` : ''}`);
+  await page.goto(`http://127.0.0.1:${server.address().port}/index.html?${address}&nodraw&quality=3${o.query ? `&${o.query}` : ''}`);
   await ready(page);
+  if (o.ride) await page.evaluate(installRider);
+  // --hold: the rider only changes lanes, never the number (to stay on a pack, as Ed rode 3^18)
+  if (o.hold) await page.evaluate(() => { const inp = window.battlebike.input; const push = inp.push.bind(inp); inp.push = (a) => (a.type === 'shift' ? 0 : push(a)); });
   const samples = [];
   let frames = 0;
   const paused = () => page.evaluate(() => getComputedStyle(document.getElementById('paused')).display !== 'none');
   for (;;) {
-    await page.evaluate((k) => window.__bench.step(k), o.every);
+    await page.evaluate(([k, ride]) => {
+      const H = window.__bench;
+      if (!ride) return H.step(k);
+      for (let i = 0; i < k; i++) { H.rider(); H.step(1); }
+    }, [o.every, !!o.ride]);
     frames += o.every;
     const s = { frame: frames, ...(await page.evaluate(sample)) };
     samples.push(s);
     console.log(`${(frames / 10).toFixed(0)}s ${s.dist}m on ${s.score} peak ${s.peak}${s.hyper ? ' HYPER' : ''} geo ${s.geometries} tex ${s.textures} (${s.gl.textureMb.toFixed(1)} MB) prog ${s.programs} buf ${s.gl.bufferMb.toFixed(1)} MB · in use: holo ${s.inUse.holo} jacket ${s.inUse.jacket} (obstacles ${s.inUse.obstacles}) · pools: bikes ${s.inUse.bikePool} riders ${s.inUse.riderSpares}/${s.inUse.riderKeys} keys, obstacle visuals ${s.inUse.obstacleSpares} · ${s.caches}`);
-    if (await paused()) break;
+    if (!o.ride && (await paused())) break;
+    if (o.ride && frames >= o.frames) break;
     if (frames > 20000) break;
   }
   const check = await page.evaluate(() => window.battlebike.where.split('\n').find((l) => /replay/i.test(l) && /match|differ|check/i.test(l)) || '');
