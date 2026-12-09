@@ -2103,7 +2103,9 @@ export class Hyperspace {
     u.uRowNow.value = (((kNow - this.rowBase) % ROWS) + ROWS) % ROWS;
     // the edges: studs and curtains (look.ribbonEdge), their pattern fixed to the road; a stud drawn a frame's travel
     // longer, so at speed it streams past as a dash rather than strobing
-    const edgeK = Math.max(0, Math.min(1, p.ribbonEdge ?? 1));
+    // (the puzzle field: none of the edges' own light, neither studs, curtains nor rail glow; the surface carried on past
+    // them stays. Ed, 2026-12-09: "Ribbon edge: keep the continuation, remove the rest")
+    const edgeK = p.flat ? 0 : Math.max(0, Math.min(1, p.ribbonEdge ?? 1));
     u.uEdgeK.value = edgeK;
     u.uEdgeAlong.value = ((dist % EDGE_WRAP) + EDGE_WRAP) % EDGE_WRAP;
     u.uStudLen.value = Math.min(EDGE_STUD_SPACING * 0.5, EDGE_STUD_LEN + (Math.max(0, p.speed) / 60) * 0.8);
@@ -2148,6 +2150,10 @@ export class Hyperspace {
     u.uC3.value.copy(primeColor(31));
     u.uRailL.value.copy(live.edgeLeft.color);
     u.uRailR.value.copy(live.edgeRight.color);
+    if (p.flat) {
+      u.uRailL.value.setRGB(0, 0, 0);
+      u.uRailR.value.setRGB(0, 0, 0);
+    }
     u.uNight.value.copy(live.night.color);
     u.uHot.value.copy(primeColor(59)).lerp(this.white, 0.4);
     u.uHazard.value.copy(live.hazard.color);

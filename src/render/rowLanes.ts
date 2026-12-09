@@ -274,7 +274,6 @@ export class RowLanes {
   }
   private seen = new Map<number, number>();
   private time = 0;
-  private gaps: { lo: number; hi: number; from: number; to: number }[] = [];
 
   constructor() {
     this.group.add(this.lanes.mesh, this.chevrons.mesh);
@@ -291,15 +290,6 @@ export class RowLanes {
     dist: number, speed: number, dt: number, laneWidth: number, laneToX: (lane: number) => number, lift: (d: number) => number,
   ): void {
     this.time += dt;
-    // where a jump's chevrons are, they stand in for the lane lines along its lanes' edges (Ed, 2026-12-09: "chevrons
-    // replace lines where they are")
-    const gaps: { lo: number; hi: number; from: number; to: number }[] = [];
-    for (const r of ramps) {
-      if (!r.ring || !r.span || r.span < 2) continue;
-      const offsets = ringOffsets(r, speed);
-      gaps.push({ lo: r.lane - 0.5, hi: r.lane + r.span - 0.5, from: r.d - offsets[offsets.length - 1] * LINE_BEFORE, to: r.d + LINE_AFTER });
-    }
-    this.gaps = gaps;
     this.updateLanes(on, road, strips, dist, laneToX, lift);
     this.updateChevrons(ramps, bikeLanes, dist, speed, dt, laneWidth, laneToX, lift);
   }
@@ -323,14 +313,8 @@ export class RowLanes {
           for (const e of laneEdges(seg.left, seg.right)) {
             // (a line new with this stretch, where a lane grew at the edge, fades in as the ribbon grows out to it)
             const fresh = prev !== null && (e < prev.left || e > prev.right);
-            // (left out where a jump's chevrons cover this edge)
-            let from = a;
-            const cuts = this.gaps.filter((g) => e > g.lo - 0.01 && e < g.hi + 0.01 && g.to > a && g.from < b).sort((p, q) => p.from - q.from);
-            for (const g of cuts) {
-              if (g.from > from) addLine(st, this.m4, laneToX(e), from, g.from, dist, 1, (d) => -(d % WRAP), 0, fresh ? seg.d : NaN, lift);
-              from = Math.max(from, g.to);
-            }
-            if (b > from) addLine(st, this.m4, laneToX(e), from, b, dist, 1, (d) => -(d % WRAP), 0, fresh ? seg.d : NaN, lift);
+            // (drawn under a jump's chevrons too: Ed, 2026-12-09, "where chevrons are drawn, keep drawing lines as well")
+            addLine(st, this.m4, laneToX(e), a, b, dist, 1, (d) => -(d % WRAP), 0, fresh ? seg.d : NaN, lift);
           }
         }
       }
