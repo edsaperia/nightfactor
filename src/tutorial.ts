@@ -34,8 +34,8 @@ export interface TutorialHud {
 }
 
 export type TutorialStage =
-  | 'goal' // swipe up to go faster: up to 6, with the score and the dial lit up
-  | 'steer' // change lanes
+  | 'steer' // change lanes (the first card since Ed, 2026-12-09)
+  | 'goal' // swipe up to go faster, down to go slower: done once the number has gone both ways, the score and the dial lit up
   | 'factors' // your gang is the prime factorisation of your speed: up to 30
   | 'thirty' // 30 = 5 × 3 × 2, one prime per lane; now go down to 19
   | 'smash' // big numbers beat small numbers: a row of 2s and 3s
@@ -44,7 +44,7 @@ export type TutorialStage =
   | 'done';
 
 /** The cards in order. */
-export const STAGES = ['goal', 'steer', 'factors', 'thirty', 'smash', 'crash', 'luck'] as const;
+export const STAGES = ['steer', 'goal', 'factors', 'thirty', 'smash', 'crash', 'luck'] as const;
 type CardStage = (typeof STAGES)[number];
 
 /** Keep the road clear and the pace gentle (title screen and tutorial). */
@@ -66,7 +66,8 @@ const DOWN = TOUCH ? 'Swipe <b>down</b>' : 'Press the <b>down</b> arrow';
 /** Ed's words (2026-12-08); "<br>" is his "/". */
 export const CARDS = {
   // "Go as fast as you can" moved to the last card (Ed, 2026-12-08).
-  goal: `${TOUCH ? 'Swipe' : 'Press'} <b>up</b> to go faster`,
+  // (Ed, 2026-12-09: "Swipe up to go faster/Swipe down to go slower", second, after the lane changes.)
+  goal: TOUCH ? 'Swipe <b>up</b> to go faster<br>Swipe <b>down</b> to go slower' : 'Press <b>up</b> to go faster<br>Press <b>down</b> to go slower',
   steer: TOUCH ? 'Swipe <b>left</b> and <b>right</b><br>to change lanes' : 'Press the <b>left</b> and <b>right</b><br>arrows to change lanes',
   factors: 'Your gang is the<br>prime factorisation<br>of your speed<br>Go up to <b>30</b>',
   thirty: '30 = 5 × 3 × 2<br>One prime per lane<br>Now go down to <b>19</b>',
@@ -91,7 +92,7 @@ const LUCK_PAST = 7;
  */
 export class Tutorial {
   /** the furthest card reached: its task is the one that counts */
-  private _stage: TutorialStage = 'goal';
+  private _stage: TutorialStage = 'steer';
   /** the card on screen (an index into STAGES): the furthest, or an earlier one being read again */
   private view = 0;
   /** the furthest card's task is done (ticked): it waits to be swiped on */
@@ -99,7 +100,10 @@ export class Tutorial {
   /** swipes on the card waiting for the next step: +1 on, -1 back */
   private navs: number[] = [];
   /** what the furthest card says now (its words, or the steer-back line) */
-  private text: string = CARDS.goal;
+  private text: string = CARDS.steer;
+  /** on the goal card: the number has gone up, and down (the card is done when both have happened) */
+  private wentUp = false;
+  private wentDown = false;
   private count = 0;
   /** the card on screen, so it is only set when it changes */
   private shown = '';
@@ -125,7 +129,6 @@ export class Tutorial {
     state: SimState,
     private t: Tuning = defaultTuning,
   ) {
-    this.hud.highlightScore(true);
     this.render(state);
   }
 
@@ -184,7 +187,8 @@ export class Tutorial {
     this.done = false;
     this.count = 0;
     this.text = CARDS[stage];
-    if (stage !== 'goal') this.hud.highlightScore(false);
+    this.hud.highlightScore(stage === 'goal');
+    if (stage === 'goal') this.wentUp = this.wentDown = false;
     switch (stage) {
       case 'smash':
         this.back = false;
@@ -276,7 +280,11 @@ export class Tutorial {
     if (state.alive && !this.done && (here || (this._stage !== 'smash' && this._stage !== 'crash'))) {
       switch (this._stage) {
         case 'goal':
-          if (state.score >= 6) this.tick();
+          for (const e of events) if (e.type === 'transform') {
+            if (e.to > e.from) this.wentUp = true;
+            else if (e.to < e.from) this.wentDown = true;
+          }
+          if (this.wentUp && this.wentDown) this.tick();
           break;
         case 'steer':
           this.count += events.filter((e) => e.type === 'laneChange').length;

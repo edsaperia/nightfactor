@@ -62,12 +62,17 @@ function setup(seed = 1) {
   const toward = (n: number) => (): Intent[] => (s.cooldown <= 0 && !s.queued && s.score !== n ? [s.score < n ? UP : DOWN] : []);
   const goTo = (n: number): void => until(() => s.score === n, toward(n));
   let lastSteer = -1;
+  let peaked = false;
+  let goalFrom = -1;
   /** What a good pupil does in each stage. */
   const pupil = (): Intent[] => {
     if (tut.ready) tut.nav(1); // swipes the ticked card on
     switch (tut.stage) {
       case 'goal':
-        return toward(6)();
+        // up a couple, then back down: the card wants both
+        if (goalFrom < 0) goalFrom = s.score;
+        if (s.score >= goalFrom + 2) peaked = true;
+        return peaked ? toward(goalFrom + 1)() : toward(goalFrom + 2)();
       case 'steer':
         if (s.time - lastSteer < 0.4) return [];
         lastSteer = s.time;
@@ -93,31 +98,34 @@ function setup(seed = 1) {
 }
 
 describe('tutorial (Ed’s script, 2026-12-08)', () => {
-  it('opens with the goal, lights up the score and the dial, ticks it at 6 and waits for a swipe', () => {
-    const { s, tut, hud, ride, goTo } = setup();
+  it('opens with the lane changes, then asks to go faster and slower, lighting up the score and the dial (Ed, 2026-12-09)', () => {
+    const { s, tut, hud, ride, goTo, until } = setup();
+    expect(tut.stage).toBe('steer');
+    expect(hud.shown).toBe(CARDS.steer);
+    expect(hud.view).toMatchObject({ index: 0, count: 7, done: false, back: false, forward: false });
+    expect(hud.glow).toBe(false);
+    tut.nav(1); // too soon: nothing to move on to
+    ride(8);
+    expect(tut.stage).toBe('steer'); // it waits for two lane changes
+    let n = 0;
+    until(() => tut.ready, () => (n++ % 30 === 0 ? [{ type: 'lane', dir: s.lead > s.roadLeft ? -1 : 1 }] : []), 30);
+    expect(hud.view).toMatchObject({ index: 0, done: true, forward: true });
+    tut.nav(1);
+    ride(0.05);
     expect(tut.stage).toBe('goal');
     expect(hud.glow).toBe(true);
     expect(hud.shown).toBe(CARDS.goal);
-    expect(hud.shown).not.toContain('as fast as you can'); // moved to the last card (Ed, 2026-12-08)
     expect(hud.shown).toContain('<b>up</b> to go faster');
-    expect(hud.view).toMatchObject({ index: 0, count: 7, done: false, back: false, forward: false });
-    tut.nav(1); // too soon: nothing to move on to
-    ride(8);
-    expect(tut.stage).toBe('goal'); // it waits for the number
+    expect(hud.shown).toContain('<b>down</b> to go slower');
     goTo(5);
-    expect(tut.stage).toBe('goal');
-    goTo(6);
+    expect(tut.ready).toBe(false); // up only: it wants down as well
+    goTo(4);
     expect(tut.ready).toBe(true);
-    expect(hud.view).toMatchObject({ index: 0, done: true, forward: true });
-    ride(10);
-    expect(tut.stage).toBe('goal'); // ticked, but it waits to be swiped on
+    expect(hud.view).toMatchObject({ index: 1, done: true, forward: true });
     tut.nav(1);
     ride(0.05);
-    expect(tut.stage).toBe('steer');
-    expect(s.score).toBe(6);
+    expect(tut.stage).toBe('factors');
     expect(hud.glow).toBe(false);
-    expect(hud.shown).toContain('change lanes');
-    expect(hud.view).toMatchObject({ index: 1, reached: 1, done: false, back: true, forward: false });
   });
 
   it('asks for 30 after two lane changes, with Ed’s card', () => {
@@ -128,10 +136,10 @@ describe('tutorial (Ed’s script, 2026-12-08)', () => {
 
   it('steers back to 30 when the player has gone past it, and ticks the card at 30', () => {
     const { s, tut, hud, walkTo, goTo } = setup();
-    walkTo('steer');
-    goTo(32); // swiping up while still learning to steer
+    walkTo('goal');
+    goTo(32); // swiping up a long way on the speed card
     walkTo('factors');
-    expect(s.score).toBe(32);
+    expect(s.score).toBeGreaterThan(30);
     expect(hud.shown).toContain('to take 1 away<br>Go back to <b>30</b>');
     goTo(30);
     expect(tut.ready).toBe(true);
@@ -303,16 +311,16 @@ describe('tutorial (Ed’s script, 2026-12-08)', () => {
     expect(ahead()).toBe(s.roadRight - s.roadLeft + 1);
     for (let i = 0; i < 3; i++) tut.nav(-1);
     ride(0.05);
-    expect(tut.viewing).toBe('steer');
+    expect(tut.viewing).toBe('goal');
     expect(tut.stage).toBe('smash'); // still the furthest card
-    expect(hud.view).toMatchObject({ html: CARDS.steer, index: 1, reached: 4, done: true, back: true, forward: true });
+    expect(hud.view).toMatchObject({ html: CARDS.goal, index: 1, reached: 4, done: true, back: true, forward: true });
     expect(ahead()).toBe(0); // the row ahead is taken away while another card is read
     ride(8);
     expect(ahead()).toBe(0); // and none is sent
     tut.nav(-1);
     tut.nav(-1); // nothing before the first
     ride(0.05);
-    expect(hud.view).toMatchObject({ html: CARDS.goal, index: 0, back: false, forward: true });
+    expect(hud.view).toMatchObject({ html: CARDS.steer, index: 0, back: false, forward: true });
     expect(hud.glow).toBe(false); // looking back does not light the score again
     for (let i = 0; i < 4; i++) tut.nav(1);
     ride(0.05);
@@ -358,7 +366,7 @@ describe('tutorial (Ed’s script, 2026-12-08)', () => {
     tut.nav(-1);
     ride(0.05);
     goTo(30);
-    expect(tut.viewing).toBe('steer');
+    expect(tut.viewing).toBe('goal');
     expect(tut.ready).toBe(true);
     tut.nav(1);
     ride(0.05);
@@ -406,8 +414,8 @@ describe('tutorial (Ed’s script, 2026-12-08)', () => {
 
   it('shows the equation on the two factorisation cards only, by the card shown (question 518)', () => {
     const { tut, walkTo, ride, until, isOver, s } = setup();
-    expect(tut.equation).toBe(false); // goal
-    walkTo('steer');
+    expect(tut.equation).toBe(false); // steer
+    walkTo('goal');
     expect(tut.equation).toBe(false);
     walkTo('factors');
     expect(tut.equation).toBe(true);
@@ -420,9 +428,9 @@ describe('tutorial (Ed’s script, 2026-12-08)', () => {
     expect(tut.viewing).toBe('thirty');
     expect(tut.equation).toBe(true);
     tut.nav(-1);
-    tut.nav(-1); // back past the factorisation card to the steer card
+    tut.nav(-1); // back past the factorisation card to the speed card
     ride(0.05);
-    expect(tut.viewing).toBe('steer');
+    expect(tut.viewing).toBe('goal');
     expect(tut.equation).toBe(false);
     for (let i = 0; i < 3; i++) tut.nav(1);
     ride(0.05);
@@ -502,7 +510,7 @@ describe('ending the tutorial from the pause screen (quit)', () => {
   it('on the first card: the number back to the start, the run handed over, the card slid away and the glow gone', () => {
     const { s, t, hud, tut, tick, goTo, isOver } = setup(3);
     goTo(5);
-    expect(hud.glow).toBe(true);
+    expect(tut.stage).toBe('steer');
     tut.quit();
     for (let i = 0; i < 120 && !isOver(); i++) tick();
     expect(isOver()).toBe(true);
