@@ -524,6 +524,12 @@ export class Obstacles {
   private moving: Record<'paint' | 'metal' | 'glow', THREE.Material>;
   /** how much the heavy mechs move (\`look.mechMotion\`, which the view copies in; 0 still) */
   readonly mechMotion = { value: 1 };
+  /**
+   * The idle motion's own clock (`uIdleTime`): it runs at `idleRate` times real time, so the rate can be tuned
+   * without the turns jumping. `idleRate` is `look.obstacleMotion` (1 by default, 0 still), which the view copies in.
+   */
+  readonly idleTime = { value: 0 };
+  idleRate = 1;
   private accents = new Map<number, THREE.MeshBasicMaterial>();
   /** the same, as a list (walked without allocating) */
   private accentList: { level: number; m: THREE.MeshBasicMaterial }[] = [];
@@ -615,7 +621,7 @@ float lightLevel(float b) {
       const c = m.clone();
       c.onBeforeCompile = withBend((shader: THREE.WebGLProgramParametersWithUniforms) => {
         hook(shader);
-        addMotion(shader, this.time, this.mechMotion);
+        addMotion(shader, this.time, this.mechMotion, this.idleTime);
       });
       markNearFade(c);
       const own = c.customProgramCacheKey;
@@ -989,6 +995,7 @@ float lightLevel(float b) {
     danger: (o: Obstacle) => boolean = () => true,
   ): void {
     this.time.value += dt;
+    this.idleTime.value += dt * this.idleRate;
     const t = this.time.value;
     this.buildSpent = 0;
     this.repaint();

@@ -37,11 +37,36 @@ describe('idle motion', () => {
       for (let t = 0; t < 200; t += 0.1) m = Math.max(m, Math.abs(motionAngle(slot, code, 0.3, t)));
       return m;
     };
-    expect(peak('B', MOTIONS.lift.code)).toBeLessThanOrEqual(0.08 + 1e-9);
-    expect(peak('B', MOTIONS.stride.code)).toBeLessThanOrEqual(0.07 + 1e-9);
-    expect(peak('A', MOTIONS.twist.code)).toBeLessThanOrEqual(0.22 + 1e-9);
-    expect(peak('B', MOTIONS.boom.code)).toBeLessThanOrEqual(0.06 + 1e-9);
-    expect(peak('A', MOTIONS.traverse.code)).toBeLessThanOrEqual(0.63 + 1e-9);
+    expect(peak('B', MOTIONS.lift.code)).toBeLessThanOrEqual(0.12 + 1e-9);
+    expect(peak('B', MOTIONS.stride.code)).toBeLessThanOrEqual(0.1 + 1e-9);
+    expect(peak('A', MOTIONS.twist.code)).toBeLessThanOrEqual(0.3 + 1e-9);
+    expect(peak('B', MOTIONS.boom.code)).toBeLessThanOrEqual(0.1 + 1e-9);
+    expect(peak('A', MOTIONS.traverse.code)).toBeLessThanOrEqual(0.65 + 1e-9);
+  });
+
+  it('moves visibly within a second at play speed (Ed, 2026-12-09: "Moving obstacles are imperceptible")', () => {
+    // In most seconds (a turret pauses now and then, a swing turns back) each idle motion's angle changes within one second by at
+    // least a quarter of its whole swing (or of half a radian, for the ones that go round), so an obstacle in view for
+    // a few seconds is seen moving. Before 2026-12-09 the guns, legs, booms and turrets failed this.
+    for (const [name, m] of Object.entries(MOTIONS)) {
+      if (m.slot === 'A' && m.code >= 20) continue; // the mechs have their own (mechTurns)
+      if (m.slot === 'B' && m.code >= 21) continue;
+      let whole = 0;
+      for (let t = 0; t < 60; t += 0.05) whole = Math.max(whole, Math.abs(motionAngle(m.slot, m.code, 0.3, t, 1)));
+      let slow = 0;
+      let n = 0;
+      for (let t0 = 0; t0 < 60; t0 += 0.25, n++) {
+        let lo = Infinity;
+        let hi = -Infinity;
+        for (let t = t0; t <= t0 + 1; t += 0.05) {
+          const a = motionAngle(m.slot, m.code, 0.3, t, 1);
+          lo = Math.min(lo, a);
+          hi = Math.max(hi, a);
+        }
+        if (hi - lo < Math.min(0.5, whole) * 0.25) slow++;
+      }
+      expect(slow / n, name).toBeLessThan(0.15);
+    }
   });
 
   it('a live tank\'s turret and gun move; wrecks, the burning and the still things do not, and carry nothing extra', () => {
