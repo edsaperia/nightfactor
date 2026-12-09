@@ -68,6 +68,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   riderVariety.ts  clearly individual riders in a lane change: each rider's own swing size and timing, reflex, lean and drop back
                  from its identity, a pack's riders a bike's gap apart, shrinking near danger (pure, tested; Ed, question 534)
   packLoose.ts     loose packs: each rider's own offset from its grid place and slow wander, and keeping a pack's riders apart (pure, tested)
+  flock.ts         the flock: much looser packs within the lane, and each rider's fall back and catch-up in a lane change, the same at any speed (pure, tested)
   walls.ts       smash walls: the striped panels, light strip, lamp posts and road light behind each lane's part
   runup.ts       the ramp run-up: the chevrons painted along a ramp's lane for the 2.5 s before it, at least 100 m (one draw each, painted in its shader)
   rings.ts       ring rows: in hyperspace a jump ramp is a row of glowing rings round its lane (one instanced draw, the ring in its shader)
