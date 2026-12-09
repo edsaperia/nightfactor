@@ -182,6 +182,13 @@ export const look = {
    */
   ribbonEdge: 1,
   /**
+   * The critical line's and the edges' language in hyperspace (Ed, 2026-12-09: "Pixellated style for the critical line
+   * and edges feels wrong mixed with the rest of the ribbon which is smooth. Instead let's look at a dots and studs and
+   * motes direction"; hyperspace.ts DOTS_GLSL, lightDots.ts): 1 beads, Ed's choice ("beads it is", 2026-12-09); 0 the
+   * pixel style of question 547, 2 cat's eyes, 3 motes, kept for comparison (`?dots=0`).
+   */
+  ribbonDots: 1,
+  /**
    * River crossings (src/render/rivers.ts, river.ts): now and then the towers end and the road crosses a
    * river on a bridge, the sky and the zeta range open over the water. The share of the usual crossings:
    * 0 = none, and the picture is exactly as before them.
@@ -3808,6 +3815,7 @@ export class View {
       pixel: (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)) / Math.max(1, this.renderer.domElement.height),
       lead: look.hyperLead,
       ribbonEdge: look.ribbonEdge,
+      ribbonDots: look.ribbonDots,
     });
     // Through a zero's gate of light (Ed, question 519): a soft flash of its light round the formation, and a small kick.
     if (strip.gatesNow > 0) {
