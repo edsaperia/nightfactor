@@ -11,10 +11,10 @@
  *   link it alone in a fresh WebGL2 context (SwiftShader here: a proxy for a graphics driver's, not its seconds);
  * - where it is seen: which of the sampled frames draw with it;
  * - its visual impact: in each sampled frame that draws with it, everything drawn with it hidden and the frame drawn
- *   again, compared with the frame as it is: the pixels that change, the mean change over the frame and over those
+ *   again (its materials hidden: the game sets many objects' visibility itself each frame), compared with the frame as it is: the pixels that change, the mean change over the frame and over those
  *   pixels, and the largest.
  *
- *   node scripts/shader-audit.cjs [--dist dist] [--size 1280x720] [--out shader-audit.json]
+ *   node scripts/shader-audit.cjs [--dist dist] [--size 1280x720] [--out shader-audit.json] [--only city-start,hyperspace] [--no-impact]
  *
  * Writes the JSON the audit page is built from.
  */
@@ -33,6 +33,8 @@ function args() {
     if (k === '--dist') o.dist = v();
     else if (k === '--size') o.size = v();
     else if (k === '--out') o.out = v();
+    else if (k === '--only') o.only = v().split(',');
+    else if (k === '--no-impact') o.noImpact = true;
     else throw new Error(`unknown option ${k}`);
   }
   return o;
@@ -89,8 +91,10 @@ function describe() {
   });
   // compile and link each program's sources alone, in a context of its own
   const probe = document.createElement('canvas').getContext('webgl2');
+  // (the harness holds performance.now still within a frame: its real clock)
+  const clock = (window.__bench && window.__bench.realNow) || (() => performance.now());
   const time = (vs, fs) => {
-    const t0 = performance.now();
+    const t0 = clock();
     const v = probe.createShader(probe.VERTEX_SHADER);
     probe.shaderSource(v, vs);
     probe.compileShader(v);
@@ -102,7 +106,7 @@ function describe() {
     probe.attachShader(p, f);
     probe.linkProgram(p);
     const ok = probe.getProgramParameter(p, probe.LINK_STATUS);
-    const ms = performance.now() - t0;
+    const ms = clock() - t0;
     probe.deleteProgram(p);
     probe.deleteShader(v);
     probe.deleteShader(f);
@@ -122,11 +126,13 @@ function describe() {
     const body = hash((vs + fs).split('\n').filter((l) => !/^\s*#define /.test(l)).join('\n'));
     const t = time(vs, fs);
     const u = users.get(p.program);
+    // the game's own uniforms (uHazard, tMirror…): what its hooks add, which says what it is for
+    const own = [...new Set([...(vs + fs).matchAll(/uniform\s+\w+\s+([ut][A-Z]\w*)/g)].map((m) => m[1]))];
     return {
       // (the same program from page to page: its kind, name, source and defines; three.js's cache key carries ids)
       key: hash(`${p.type}|${p.name}|${body}|${[...defines].sort().join(';')}`), id: p.id, type: p.type, name: p.name || '', body,
       vsChars: vs.length, fsChars: fs.length, vsLines: vs.split('\n').length, fsLines: fs.split('\n').length,
-      defines, compileMs: +t.ms.toFixed(1), linked: t.ok,
+      defines, own, compileMs: +t.ms.toFixed(1), linked: t.ok,
       users: u ? [...u].sort((a, b) => b[1] - a[1]).map(([l, n]) => ({ l, n })) : [],
     };
   });
@@ -177,29 +183,31 @@ function impact() {
     if (d > 8) noise++;
     else still[j] = 1;
   }
-  // the objects drawn with each program
+  // the materials drawn with each program (hidden by the material: the game sets many objects' own visibility each frame)
+  const mats = new Map();
   const objs = new Map();
   bb.view.sceneForChecks.traverse((o) => {
-    if (!o.visible) return;
-    const mats = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
-    for (const m of mats) {
+    const list = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
+    for (const m of list) {
       const p = r.properties.get(m).currentProgram;
       if (!p) continue;
       const k = keyOf.get(p.program);
-      if (!objs.has(k)) objs.set(k, new Set());
-      objs.get(k).add(o);
+      if (!mats.has(k)) mats.set(k, new Set());
+      mats.get(k).add(m);
+      if (o.visible) objs.set(k, (objs.get(k) || 0) + 1);
     }
   });
   const out = {};
   for (const k of used) {
-    const set = objs.get(k);
+    const set = mats.get(k);
     if (!set) {
-      out[k] = { hidden: 0 }; // a pass (bloom, lens, output) or a quad: not an object in the scene
+      out[k] = { hidden: 0 }; // a pass (bloom, lens, output) or a quad: not a material in the scene
       continue;
     }
-    for (const o of set) o.visible = false;
+    const was = [...set].map((m) => m.visible);
+    for (const m of set) m.visible = false;
     const px = draw();
-    for (const o of set) o.visible = true;
+    [...set].forEach((m, i) => (m.visible = was[i]));
     let changed = 0;
     let sum = 0;
     let sumChanged = 0;
@@ -215,7 +223,7 @@ function impact() {
       if (d > max) max = d;
     }
     const n = px.length / 4;
-    out[k] = { hidden: set.size, changedShare: changed / n, meanFrame: sum / n, meanChanged: changed ? sumChanged / changed : 0, max };
+    out[k] = { hidden: set.size, objects: objs.get(k) || 0, changedShare: changed / n, meanFrame: sum / n, meanChanged: changed ? sumChanged / changed : 0, max };
   }
   return { used, noise, impact: out, size: [W, H] };
 }
@@ -226,7 +234,7 @@ function impact() {
   const server = await serve(path.resolve(o.dist));
   const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const result = { scenes: [], programs: {} };
-  for (const sc of SCENES) {
+  for (const sc of SCENES.filter((x) => !o.only || o.only.includes(x.id))) {
     const page = await (await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1 })).newPage();
     page.on('pageerror', (e) => console.log('page error:', String(e)));
     await page.addInitScript(() => { window.__benchFps = 30; });
@@ -243,9 +251,10 @@ function impact() {
     for (const p of progs) {
       const e = (result.programs[p.key] ||= { ...p, users: [], scenes: {} });
       for (const u of p.users) if (!e.users.some((x) => x.l === u.l)) e.users.push(u);
-      e.compileMs = Math.min(e.compileMs, p.compileMs);
+      e.compileMs = Math.min(e.compileMs || Infinity, p.compileMs || Infinity);
+      if (!Number.isFinite(e.compileMs)) e.compileMs = 0;
     }
-    const im = await page.evaluate(impact);
+    const im = o.noImpact ? { used: [], impact: {}, noise: 0, size: [w, h] } : await page.evaluate(impact);
     for (const k of im.used) {
       const e = result.programs[k];
       if (e) e.scenes[sc.id] = im.impact[k];
