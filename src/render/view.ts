@@ -145,6 +145,13 @@ export const look = {
    */
   stripTwist: 0.35,
   stripRoll: 6,
+  /**
+   * The lead-in to and out of hyperspace on the horizon (Ed, 2026-12-09: "at least I should see the horizon start
+   * changing as soon as I go above or below the threshold"; hyperspace.ts LEAD_SPAN): how far the sky, the zeta range
+   * and the fog's and background's colour go over to the void (or back to the city) ahead of the void itself, from the
+   * moment the number crosses. 0 = none, and the horizon follows the void alone, as before.
+   */
+  hyperLead: 0.6,
   poleHeight: 52,
   poleGlow: 1,
   /**
@@ -985,7 +992,7 @@ export class View {
     this.scene.add(this.zeta.mesh);
     this.sky = new SkyDome();
     this.scene.add(this.sky.mesh, this.sky.light, this.sky.light.target);
-    this.scene.add(this.hyperspace.group);
+    this.scene.add(this.hyperspace.group, this.hyperspace.skyGroup);
     this.veil.frustumCulled = false;
     this.veil.renderOrder = 1000;
     this.veil.visible = false;
@@ -2967,7 +2974,8 @@ export class View {
     pt = perfSlow(pt, 'world update');
     updateBend(dist, look.bend);
     this.drawStrip(state, roads, dist, dt);
-    const strip = this.hyperspace.here;
+    // (the horizon: the void at the bikes with the lead-in, which starts the moment a strip's start or end is placed)
+    const strip = this.hyperspace.horizon;
     pt = perfSlow(pt, 'hyperspace update');
     this.zeta.update(dist, look.zetaRange * (1 - strip));
     pt = perfSlow(pt, 'zeta update');
@@ -3631,7 +3639,8 @@ export class View {
    */
   private drawStrip(state: SimState, roads: ReturnType<typeof roadView>, dist: number, dt: number): void {
     const strip = this.hyperspace;
-    if (!state.hyperspace.length && !strip.current) return;
+    // (still updated while a lead-in eases away: a wipeout before the strip was reached forgets it)
+    if (!state.hyperspace.length && !strip.current && strip.horizon <= 0) return;
     // Every material of the world sinks into the void (marked again whenever the world gains things).
     // (Checked a few times a second: the towers' signs and the side roads come and go deep in the world's tree.)
     if (++this.voidMarked % 30 === 0) sinkIntoVoid(this.world.group);
@@ -3659,6 +3668,7 @@ export class View {
       poleHeight: look.poleHeight,
       poleGlow: look.poleGlow,
       pixel: (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)) / Math.max(1, this.renderer.domElement.height),
+      lead: look.hyperLead,
     });
     // Through a zero's gate of light (Ed, question 519): a soft flash of its light round the formation, and a small kick.
     if (strip.gatesNow > 0) {
@@ -3675,14 +3685,20 @@ export class View {
       this.camera.updateProjectionMatrix();
     }
     const k = strip.here;
+    // The horizon (the lead-in, Ed 2026-12-09): the fog's and background's colour go over to space from the moment the
+    // number crosses, and on the way in the mist closes a little on the far city (as far as the lead-in is ahead of the
+    // void), before the void opens it.
+    const h = strip.horizon;
+    const mist = Math.max(0, h - k);
     const fog = this.scene.fog as THREE.Fog;
-    if (k <= 0 && fog.far === 290) return;
+    if (k <= 0 && h <= 0 && fog.far === 290) return;
     const ss = THREE.MathUtils.smoothstep;
-    fog.near = THREE.MathUtils.lerp(45, 320, ss(k, 0.2, 1));
-    fog.far = k <= 0 ? 290 : THREE.MathUtils.lerp(290, 1500, ss(k, 0.2, 1));
+    fog.near = THREE.MathUtils.lerp(45, 320, ss(k, 0.2, 1)) - 20 * mist;
+    fog.far = (k <= 0 ? 290 : THREE.MathUtils.lerp(290, 1500, ss(k, 0.2, 1))) - 90 * mist;
     this.spaceTint.copy(live.night.color).multiplyScalar(0.16);
-    fog.color.copy(live.haze.color).lerp(this.spaceTint, ss(k, 0.1, 0.9));
-    if (this.scene.background instanceof THREE.Color) this.scene.background.copy(live.night.color).lerp(this.spaceTint, ss(k, 0.1, 0.9));
+    const tint = Math.min(1, ss(h, 0, 0.9));
+    fog.color.copy(live.haze.color).lerp(this.spaceTint, tint);
+    if (this.scene.background instanceof THREE.Color) this.scene.background.copy(live.night.color).lerp(this.spaceTint, tint);
   }
 
   private camRoll = 0;
