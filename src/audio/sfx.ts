@@ -1,6 +1,6 @@
 /**
  * Sound effects, synthesised on the spot, except the smash and the smash wall coming down, which are
- * synthesised once, ahead of time, into buffers (`prepareSfxTakes`, behind the loading screen) and then
+ * synthesised once, ahead of time, into buffers (`prepareSfxTakes`, once the loading screen has handed over) and then
  * played back.
  *
  * Why (Ed, 2026-12-07, question 479: a friend's iPhone froze before every smash): a smash's sound was

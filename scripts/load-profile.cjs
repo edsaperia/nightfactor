@@ -24,6 +24,7 @@ function args() {
     else if (k === '--query') o.query = v();
     else if (k === '--runs') o.runs = Number(v());
     else if (k === '--angle') o.angle = v();
+    else if (k === '--takes') o.takes = Number(v());
     else throw new Error(`unknown option ${k}`);
   }
   return o;
@@ -47,6 +48,7 @@ function args() {
     const where = await page.evaluate(() => window.battlebike.where.split('\n').filter((l) => l.startsWith('load ') || l.startsWith('last load')).join('\n'));
     console.log(`debug text: ${where}`);
     console.log(`--- run ${run + 1} (${((Date.now() - t0) / 1000).toFixed(1)} s on the wall clock)\n${text}`);
+    if (o.takes) { await page.waitForTimeout(o.takes * 1000); console.log('sound takes rendered after', o.takes, 's:', await page.evaluate(() => window.battlebike.sfxTakes)); }
     if (errors.length) console.log('page errors:', errors.slice(0, 3));
     await browser.close();
   }
