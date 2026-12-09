@@ -293,7 +293,7 @@ export const tuning = {
    */
   hyperspace: true,
   hyperspaceEnter: 1e9,
-  hyperspaceLeave: 1e8,
+  hyperspaceLeave: 5e8,
   hyperspaceAhead: 720,
   hyperspaceMinLength: 600,
   /**

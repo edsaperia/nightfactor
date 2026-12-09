@@ -44,7 +44,7 @@ export const WIPE_FADE = 1.2;
  * The lead-in on the horizon (Ed, 2026-12-09: "Transition to and from hyperspace is too slow; at least I should see the
  * horizon start changing as soon as I go above or below the threshold"; drawing only, the rules' strip is where it was).
  * The moment the rules place a strip's start (the number reaching a billion) the horizon starts going over to the void,
- * and the moment they place its end (the number falling below 100 million) it starts coming back, long before the void
+ * and the moment they place its end (the number falling below 500 million, tuning.hyperspaceLeave) it starts coming back, long before the void
  * itself reaches the bikes (400 m and more on the way in, 200 m to 700 m on the way out). Each goes at once to half its
  * strength (eased over LEAD_EASE seconds), then builds to its whole strength over the last LEAD_SPAN metres before the
  * city starts to sink (or before the strip's end), where the void's own transition takes over without a step.
@@ -64,7 +64,7 @@ export function leadTargets(hyperspace: readonly Stretch[], d: number, strength:
   for (const x of hyperspace) {
     if (x.wipe) continue;
     if (x.from > d) into = Math.max(into, ramp(x.from - THIN_IN - d));
-    // (an end placed before the start is reached, the number falling below 100 million on the way: the strip still
+    // (an end placed before the start is reached, the number falling below 500 million on the way: the strip still
     // comes, at least hyperspaceMinLength of it, but the horizon already starts back)
     if (x.to !== Infinity && d < x.to + THIN_OUT) out = Math.max(out, ramp(x.to - d));
   }

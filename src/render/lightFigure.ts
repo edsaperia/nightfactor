@@ -6,8 +6,9 @@
  * when slowest"; "not crouching, just standing with arms by their sides, arms and legs slightly apart, and
  * they tilt forward with speed"; "a pose a bit like when someone does ski jump"): a straight figure, arms
  * held back along the sides and a little out, legs a little apart in a V, the whole body leaning forward
- * from the feet. How far it leans follows the number (`figureTilt`): upright at 100 million, where the
- * bikes come back to the city, already leaning at a billion, where hyperspace begins, and flat, headfirst,
+ * from the feet. How far it leans follows the number (`figureTilt`): upright at 100 million (Ed's mark; the
+ * bikes now come back to the city below 500 million, question 543, where it leans about 19°), already leaning at a
+ * billion, where hyperspace begins, and flat, headfirst,
  * at ten trillion. Faster still it turns into a stream of glittering light (`figureGlitter`), all glitter
  * from a quadrillion to the ceiling.
  *
