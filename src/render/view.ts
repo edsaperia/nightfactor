@@ -168,7 +168,9 @@ export const look = {
   // (then the last three, from the sliders: "twist 0, bow 0.35, sweeps 0.65")
   // (and the rolls halved: "halve the barrel rolls", a turn over twice as long)
   // (and then as Ed set them on the sliders, 2026-12-09, with a picture: rolls 0.2, rises and dives 0.85, road curve 1.1)
-  puzzleShape: { sweep: 0.65, bow: 0.35, twist: 0, roll: 0.2, dive: 0.85, bend: 1.1, bendRate: 0.15 },
+  // (and tamer, so the poles stay in sight further ahead; Ed, 2026-12-09, copied from the panel: "sweeps 0.40, bow 0.30,
+  // twist 0.00, barrel rolls 0.10, rises & dives 0.60, road curve 0.80, curve rate 0.15")
+  puzzleShape: { sweep: 0.4, bow: 0.3, twist: 0, roll: 0.1, dive: 0.6, bend: 0.8, bendRate: 0.15 },
   stripRoll: 6,
   /**
    * The lead-in to and out of hyperspace on the horizon (Ed, 2026-12-09: "at least I should see the horizon start
