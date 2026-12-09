@@ -2033,7 +2033,7 @@ export const PUZZLE_RAMP_AHEAD = 1500;
  * - breathe (0 to PHRASE.breathe after it): nothing, and here alone the road may gain or lose a lane.
  * (A lane leaving at the edge still ends at its pole, in a breather.)
  */
-export const PHRASE = { read: 6.5, early: 3.2, awkward: 2.2, late: 1.25, pass: 1.0, breathe: 1.0, press: 6.0, react: 2.0 };
+export const PHRASE = { read: 6.5, outer: 5.0, outer2: 4.2, early: 3.2, awkward: 2.2, late: 1.25, pass: 1.0, breathe: 1.0, press: 6.0, react: 2.0 };
 
 /**
  * A jump's one or two awkward poles (PHRASE), its old ones taken away first (a jump sized afresh moves them). A pole that
@@ -2056,11 +2056,27 @@ function puzzlePoles(s: SimState, r: Ramp): void {
   // (and always one more, in the middle of the jump's own lanes, early: you cannot line up too soon either. Ed,
   // 2026-12-09: "put one more pole")
   spots.push({ lane: r.lane + Math.floor((span - 1) / 2), T: PHRASE.early });
+  // (and one in each outer lane of its chevron path, earlier still, which side first from its id: easy to dodge, but
+  // they have to be dodged, so lining up early costs something; Ed, 2026-12-09, "the puzzle is clear, but actually it's
+  // pretty easy! I think we should add extra poles, on the outer lanes of circle chevron paths")
+  // (now and then, about one in four, one lane further in, on a circle of three lanes or more: Ed, 2026-12-09,
+  // "occasionally they can be in the second-to-outer lane")
+  const h = Math.imul(r.id | 0, 0x5bd1e995) >>> 0;
+  const leftFirst = ((h >>> 11) & 1) === 1;
+  const inL = span >= 3 && ((h >>> 13) & 3) === 0 ? 1 : 0;
+  const inR = span >= 3 && ((h >>> 17) & 3) === 0 ? 1 : 0;
+  const left = r.lane + inL;
+  const right = r.lane + span - 1 - inR;
+  spots.push({ lane: leftFirst ? left : right, T: PHRASE.outer });
+  spots.push({ lane: leftFirst ? right : left, T: PHRASE.outer2 });
   const width = s.alive ? s.factors.length : 1;
   for (const { lane, T } of spots) {
-    placePuzzlePole(s, lane, r.d - T * pace, pace, r.id, (d) => {
+    // (never before the chevrons start: at speed 5 s of riding is longer than the chevron path)
+    const path = CHEVRON_LEAD * r.runup;
+    const back = Math.min(T * pace, (T >= PHRASE.outer ? 0.9 : T >= PHRASE.outer2 ? 0.75 : 1) * path);
+    placePuzzlePole(s, lane, r.d - back, pace, r.id, (d) => {
       const here = roadAt(s, d);
-      return lane >= here.left && lane <= here.right && d < r.d - 0.2 * pace && Math.max(lane - here.left, here.right - lane) >= width;
+      return lane >= here.left && lane <= here.right && d < r.d - 0.2 * pace && d > r.d - path && Math.max(lane - here.left, here.right - lane) >= width;
     });
   }
 }
