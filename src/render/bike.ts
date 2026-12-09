@@ -700,6 +700,23 @@ function loftGeometry(sections: Section[], square = 2.6, sides = 16): THREE.Buff
  * The model is built side-on in "profile space": x runs forward from the rear
  * axle, y is up, z is across the bike. It is then turned to face down the road.
  */
+/**
+ * The paints the bikes are sprayed in: rich, glossy colours, red the most often. Each bike built takes the next
+ * from a counter, scrambled (never Math.random, so a seeded run draws as it did), so the bikes of one prime,
+ * and of one pack, differ.
+ */
+export const PAINTS: readonly number[] = [
+  0xc8161c, 0xc8161c, 0xb0101c, 0xe8e6e2, 0x0d0d11, 0xe8ae0e, 0xe0531a, 0x1d4cc4, 0x0e8a86, 0x6a28b0, 0xa2a8b2, 0x78c01c, 0xd8367e,
+];
+let paintCount = 0;
+export function nextPaint(): number {
+  let h = Math.imul(++paintCount, 2654435761) >>> 0;
+  h ^= h >>> 15;
+  h = Math.imul(h, 2246822519) >>> 0;
+  h ^= h >>> 13;
+  return PAINTS[h % PAINTS.length];
+}
+
 export function buildBike(spec: BikeSpec): Bike {
   const disposables: { dispose(): void }[] = [];
   const track = <T extends { dispose(): void }>(x: T): T => {
@@ -748,8 +765,17 @@ export function buildBike(spec: BikeSpec): Bike {
   };
 
   // Roughness here is the ceiling: the texture polishes it in patches and leaves it dull in others.
-  const body = tinted(worn(new THREE.Color(spec.bodyColor).multiplyScalar(1.25).getHex(), 0.75, 0.55), painted);
-  const trim = tinted(worn(new THREE.Color(spec.trimColor).multiplyScalar(1.25).getHex(), 0.85, 0.6), painted);
+  // Smooth gloss paint (Ed, 2026-12-09: "change bikes to have mostly a smooth glossy colour like in the
+  // reference picture? the colour can vary from instance to instance, and don't have to be the prime colour"):
+  // each bike built takes its own paint (nextPaint), the trim a dark satin; the prime's colour stays in its
+  // lights. Enemy riders' machines keep their black, glossed.
+  const gloss = (color: number, metalness: number, roughness: number) => {
+    const m = std(color, metalness, roughness);
+    m.envMapIntensity = 1.1;
+    return m;
+  };
+  const body = gloss(spec.hostile ? spec.bodyColor : nextPaint(), 0.3, 0.2);
+  const trim = gloss(spec.hostile ? spec.trimColor : 0x16161b, 0.5, 0.38);
   const rubber = worn(0x18181c, 0.0, 1.0, 5);
   const metal = worn(0xa9aebb, 1.0, 0.5, 2);
   // Dark leather, whatever the rider's colour: the number on the back has to stand out against it.
