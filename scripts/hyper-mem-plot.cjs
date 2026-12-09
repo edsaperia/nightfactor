@@ -45,7 +45,7 @@ function chart(runs) {
 async function main() {
   const [out, ...specs] = process.argv.slice(2);
   const runs = specs.map((s) => {
-    const [label, file] = s.split('=');
+    const cut = s.lastIndexOf('='); const label = s.slice(0, cut), file = s.slice(cut + 1);
     return { label, ...JSON.parse(fs.readFileSync(file, 'utf8')) };
   });
   const html = chart(runs);
