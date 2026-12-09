@@ -4,6 +4,7 @@
  * screen hands over, then the profile's breakdown printed (src/loadProfile.ts; `battlebike.load`).
  *
  *   node scripts/load-profile.cjs [--dist dist] [--size 1864x983] [--query a=b] [--runs 1] [--angle swiftshader|gl|vulkan]
+ *        [--takes SECONDS] [--fake-parallel]
  *
  * SwiftShader here: its shader compiles and draws are a software renderer's, not a laptop's graphics chip's, so the
  * shape of the load (which phase, which programs) is what to read, not the seconds.
@@ -25,6 +26,7 @@ function args() {
     else if (k === '--runs') o.runs = Number(v());
     else if (k === '--angle') o.angle = v();
     else if (k === '--takes') o.takes = Number(v());
+    else if (k === '--fake-parallel') o.fakeParallel = true;
     else throw new Error(`unknown option ${k}`);
   }
   return o;
@@ -41,6 +43,16 @@ function args() {
     const page = await browser.newPage({ viewport: { width: w, height: h } });
     const errors = [];
     page.on('pageerror', (e) => errors.push(String(e)));
+    // --fake-parallel: a stand-in for KHR_parallel_shader_compile (every compile reported complete), so the code
+    // paths a browser with it takes run here, where SwiftShader has none (the timings mean nothing).
+    if (o.fakeParallel) await page.addInitScript(() => {
+      for (const P of [WebGLRenderingContext.prototype, WebGL2RenderingContext.prototype]) {
+        const ge = P.getExtension, gp = P.getProgramParameter, gs = P.getShaderParameter;
+        P.getExtension = function (n) { return n === 'KHR_parallel_shader_compile' ? { COMPLETION_STATUS_KHR: 0x91b1, maxShaderCompilerThreadsKHR() {} } : ge.call(this, n); };
+        P.getProgramParameter = function (p, n) { return n === 0x91b1 ? true : gp.call(this, p, n); };
+        P.getShaderParameter = function (s, n) { return n === 0x91b1 ? true : gs.call(this, s, n); };
+      }
+    });
     const t0 = Date.now();
     await page.goto(`http://127.0.0.1:${server.address().port}/index.html?loadprofile${o.query ? `&${o.query}` : ''}`);
     await page.waitForFunction(() => window.battlebike && window.battlebike.load && window.battlebike.load.done, null, { timeout: 300000, polling: 200 });

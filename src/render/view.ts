@@ -1241,6 +1241,21 @@ export class View {
    * quiet generator, moved on) and thrown away, never pooled, so what play makes, and when, is exactly as before: no visual change.
    * Drawn as the scene and its reflection are, into a render target, so the shaders are the very ones play uses.
    */
+  /**
+   * Compile the shaders of what the first frame will draw, in parallel where the browser can
+   * (KHR_parallel_shader_compile), before it is drawn: drawn first, each was compiled and linked in turn, holding
+   * the page (Ed's laptop, 2026-12-09: a 5.6 s first frame on Windows). Into a render target, as the scene is drawn.
+   * Resolves at once where nothing can be compiled in parallel (the first frame compiles as before).
+   */
+  precompile(): Promise<unknown> {
+    if (!this.renderer.getContext().getExtension('KHR_parallel_shader_compile')) return Promise.resolve();
+    const was = this.renderer.getRenderTarget();
+    this.renderer.setRenderTarget(this.mirrorTarget);
+    const done = aside(() => this.renderer.compileAsync(this.scene, this.camera));
+    this.renderer.setRenderTarget(was);
+    return done;
+  }
+
   warmUp(spread: boolean, draw = true): Promise<void> {
     let stage!: THREE.Group;
     let stub!: THREE.BufferGeometry;

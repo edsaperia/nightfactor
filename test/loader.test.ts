@@ -146,7 +146,33 @@ describe('showing the city only once it draws smoothly', () => {
     const s = new SmoothStart(3, 50, 2500);
     let t = 0;
     let shown = false;
-    while (!shown && t < 5000) shown = s.drawn((t += 120));
-    expect(t).toBe(2640); // the first frame at 120 ms, and 2.5 s after it
+    // (frames at 200 ms: too slow to count as steady)
+    while (!shown && t < 5000) shown = s.drawn((t += 200));
+    expect(t).toBe(2800); // the first frame at 200 ms, and 2.5 s after it (rounded up to a frame)
+  });
+
+  it('takes the steady frames of a slow device as smooth, not waiting out its patience', () => {
+    const s = new SmoothStart(3, 50, 2500);
+    let t = 0;
+    let shown = false;
+    let frames = 0;
+    // Ed's laptop: about 14 frames a second behind the loading screen, every frame alike
+    while (!shown && t < 5000) {
+      shown = s.drawn((t += 70 + (frames % 2) * 6));
+      frames++;
+    }
+    expect(frames).toBe(5); // the first, one to judge by, then three steady ones
+  });
+
+  it('does not take a stall on a slow device for steady', () => {
+    const s = new SmoothStart(3, 50, 2500);
+    s.drawn(0);
+    s.drawn(70);
+    s.drawn(140);
+    expect(s.drawn(400)).toBe(false); // a 260 ms stall
+    expect(s.drawn(470)).toBe(false); // 70 after 260: not steady
+    expect(s.drawn(540)).toBe(false);
+    expect(s.drawn(610)).toBe(false);
+    expect(s.drawn(680)).toBe(true);
   });
 });

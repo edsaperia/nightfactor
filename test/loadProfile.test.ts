@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { durations, fullText, summaryLine, type LoadReport } from '../src/loadProfile';
+import { CRITICAL, durations, fullText, summaryLine, type LoadReport } from '../src/loadProfile';
 
 const report = (over: Partial<LoadReport> = {}): LoadReport => ({
   total: 31200,
@@ -30,13 +30,20 @@ describe('the load profile', () => {
 
   it('writes the one-line summary in seconds, with the slowest program', () => {
     expect(summaryLine(report())).toBe(
-      'load 31.2 s: script 1.1, build 2.8, first frame 4.8, shaders 17.0 (131 programs, 21.0 s waiting on them, slowest MeshStandardMaterial 0.9 s, parallel), sounds 3.9, fonts 0.6, hold 5.2',
+      'load 31.2 s = script 1.1 + build 2.8 + first frame 4.8 + shaders 17.0 (131 programs, 21.0 s waiting on them, slowest MeshStandardMaterial 0.9 s, parallel) + hold 5.2; alongside: fonts in at 2.0 s, sounds in at 5.9 s',
     );
+  });
+
+  it('takes the critical path to be the phases that follow one another to the hand-over', () => {
+    const r = report();
+    const d = durations(r.phases, r.total);
+    const path = CRITICAL.reduce((n, name) => n + (d[name] ?? 0), 0);
+    expect(path + d.html).toBe(r.total);
   });
 
   it('leaves out what has not begun', () => {
     const line = summaryLine(report({ phases: [{ name: 'script', start: 0, end: 1000 }], slowest: [], parallel: false }));
-    expect(line).toBe('load 31.2 s: script 1.0');
+    expect(line).toBe('load 31.2 s = script 1.0');
   });
 
   it('writes the full breakdown a line a phase', () => {

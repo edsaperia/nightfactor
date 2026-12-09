@@ -19,22 +19,33 @@ const loader = (): Loader | undefined =>
 /**
  * When the city behind the loading screen is drawing smoothly enough to be shown: `need` frame intervals in a
  * row no longer than `smoothMs`, or `patienceMs` after the first frame however it goes (a slow device shows
- * what it has rather than wait for ever).
+ * what it has rather than wait for ever). A slow device's frames count as smooth when they come steadily: no
+ * longer than `steadyMs` and within `steadyShare` of the one before (Ed's laptop, 2026-12-09: at 14 to 26 frames a
+ * second it never drew a 50 ms frame, so every load waited out the whole patience; what the wait is for is a
+ * stall from a shader compiling on first sight, and a steady slow frame is not one).
  */
 export class SmoothStart {
   private run = 0;
   private last = -1;
   private first = -1;
+  private gap = -1;
   constructor(
     readonly need = 3,
     readonly smoothMs = 50,
     readonly patienceMs = 2500,
+    readonly steadyMs = 125,
+    readonly steadyShare = 0.35,
   ) {}
 
   /** A frame was drawn behind the screen at `now` (ms): true once the city can be shown. */
   drawn(now: number): boolean {
     if (this.first < 0) this.first = now;
-    else this.run = now - this.last <= this.smoothMs ? this.run + 1 : 0;
+    else {
+      const gap = now - this.last;
+      const steady = gap <= this.steadyMs && this.gap > 0 && Math.abs(gap - this.gap) <= this.steadyShare * this.gap;
+      this.run = gap <= this.smoothMs || steady ? this.run + 1 : 0;
+      this.gap = gap;
+    }
     this.last = now;
     return this.run >= this.need || now - this.first >= this.patienceMs;
   }
