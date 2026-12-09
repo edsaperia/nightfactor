@@ -2489,12 +2489,14 @@ export class Hyperspace {
     if (!(g.dive > 0)) this.dives = [];
     this.rolls = this.rolls.filter((r) => r.d + r.length > dist - 100 && !(r.cancel && r.morph <= 0));
     const scale = p.rollTime / 2.2;
-    const full = Math.max(ROLL_MIN, Math.min(520 * scale, p.speed * p.rollTime));
+    // (the puzzle field: a roll slower as g.roll is less, a turn over rollTime / g.roll seconds of riding)
+    const slow = p.flat ? 1 / Math.max(0.05, g.roll) : 1;
+    const full = Math.max(ROLL_MIN, Math.min(520 * scale, p.speed * p.rollTime) * slow);
     for (const r of this.rolls) {
       const ahead = r.d - dist;
       const blocked =
         p.ramps.some((d) => d > r.d - 300 && d < r.d + r.full + 150) || (!!p.fork && p.fork.joinD > r.d - 150 && p.fork.d < r.d + r.full + 400);
-      if (blocked && ahead > 250) r.cancel = true;
+      if (blocked && ahead > 250 && !p.flat) r.cancel = true;
       r.morph = r.cancel ? Math.max(0, r.morph - p.dt / 0.5) : Math.min(1, r.morph + p.dt / 0.5);
       r.length = r.full;
     }
@@ -2504,7 +2506,7 @@ export class Hyperspace {
       const clear =
         (!last || d0 > last.d + last.full + 700) &&
         d0 - 300 >= cur.from && d0 + full + 300 <= cur.to &&
-        !p.ramps.some((d) => d > d0 - 300 && d < d0 + full + 150) &&
+        (p.flat || !p.ramps.some((d) => d > d0 - 300 && d < d0 + full + 150)) &&
         // (clear of the stretch where the twist holds still round a fork, which begins 350 m before it)
         !(p.fork && p.fork.joinD > d0 - 150 && p.fork.d < d0 + full + 400);
       if (clear && g.roll > 0) this.rolls.push({ d: d0, full, length: full, dir: Math.sin(d0 * 0.013) > 0 ? 1 : -1, morph: 0 });
