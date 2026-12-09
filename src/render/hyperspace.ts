@@ -28,6 +28,7 @@ import { linearToOklab, oklabToLinear } from './colorMath';
 import { RING_CAP } from './rings';
 import { ROAD_BEHIND } from './reach';
 import { GLITCH_GLSL, glitchCell } from './glitch';
+import { LIGHT_DOTS_GLSL } from './lightDots';
 import { gramBetween, zerosBetween } from './stripMath';
 import { zetaRowComplex } from './zeta';
 
@@ -607,6 +608,137 @@ vec3 critLine(float dcs) {
 }
 `;
 
+/** The nearest zero to a point `a` metres ahead (metres past it, negative while still to come) and its swell (as the pixel style's burst). */
+const ZERO_GLSL = /* glsl */ `
+// metres past the nearest zero (negative: still to come), at a metres ahead
+float zeroPast(float a) {
+  float zs = 1e4;
+  for (int i = 0; i < ${MAX_MARKS}; i++) {
+    if (i >= uZeroN) break;
+    float dz = a - uZeros[i];
+    if (abs(dz) < abs(zs)) zs = dz;
+  }
+  return zs;
+}
+// the zero's swell, as the pixel style's burst: rising over about 22 m before it, settling over 12 m after
+float zeroSwell(float zs) {
+  float k = zs < 0.0 ? 22.0 : 12.0;
+  return exp(-zs * zs / (2.0 * k * k));
+}
+`;
+
+/**
+ * The smooth light language for the critical line and the edges (Ed, 2026-12-09: "Pixellated style for the critical line
+ * and edges feels wrong mixed with the rest of the ribbon which is smooth. Instead let's look at a dots and studs and
+ * motes direction"; look.ribbonDots, for Ed to choose): round, soft, anti-aliased in world space (lightDots.ts), in three
+ * variants, each the critical line, the edges and the curtains together. 1 beads: the line a row of round silver beads,
+ * swelling and pulsing into a big bead ringed with light at each zero; the edges rows of round dots. 2 cat's eyes: the line
+ * a fine smooth thread with a white road stud every 12 m, a pulse of light running along it into each zero and the studs
+ * flaring; the edges rows of glowing domed studs. 3 motes: the line a fine stream of drifting specks over a faint thread,
+ * a ring of motes opening round each zero; the edges streams of twinkling motes over a soft glow. Drawn in the strip's
+ * own shader, so no draw call or pass of their own; only the chosen variant's branch runs.
+ */
+const DOTS_GLSL = /* glsl */ `
+${LIGHT_DOTS_GLSL}
+uniform float uDots;
+${ZERO_GLSL}
+vec3 dotsCrit(float dcs, float sAl, float zs) {
+  float fwX = max(fwidth(dcs), 1e-5);
+  float fwA = max(fwidth(sAl), 1e-5);
+  float fwM = max(fwX, fwA);
+  vec3 tint = mix(vec3(0.82, 0.86, 0.94), uHot, 0.3);
+  float b = zeroSwell(zs);
+  float thr = clamp(1.0 - (abs(dcs) - 0.02) / (fwX * 1.2), 0.0, 1.0) * min(1.0, 0.04 / fwX + 0.3);
+  vec3 c = vec3(0.0);
+  vec2 oz = vec2(dcs, zs);
+  if (uDots < 1.5) {
+    // beads every 1.5 m; a pulse runs along them into each zero, where a big bead stands ringed with light
+    float P = 1.5;
+    float ph = (fract(sAl / P) - 0.5) * P;
+    float seen = ldSeen(P, fwA);
+    float pulse = b * (0.5 + 0.5 * sin(zs * 0.8 + uTime * 9.0));
+    float bead = ldDot(vec2(dcs, ph), 0.07 + 0.05 * pulse, fwM);
+    c += tint * (bead * (1.4 + 2.0 * pulse) + ldGlow(vec2(dcs, ph), 0.22) * 0.25 * seen) * seen + tint * thr * 0.1;
+    float near = step(abs(zs), 60.0);
+    c += uHot * (ldDot(oz, 0.45, fwM) * 2.2 + ldGlow(oz, 1.1) * 0.4) * near;
+    float ring = abs(length(oz) - (1.9 + 0.2 * sin(uTime * 5.0)));
+    c += uHot * (1.0 - smoothstep(0.0, 0.05 + fwM, ring)) * (0.4 + 0.8 * b) * near;
+  } else if (uDots < 2.5) {
+    // a fine smooth thread, a white cat's eye every 12 m; at a zero the studs flare and a pulse runs along into it
+    c += tint * thr * 0.5;
+    float P = 12.0;
+    float ph = (fract(sAl / P) - 0.5) * P;
+    float seen = ldSeen(P, fwA);
+    vec2 o = vec2(dcs, max(abs(ph) - 0.22, 0.0));
+    float dome = ldDot(o, 0.08, fwM);
+    float hi = ldDot(vec2(dcs, ph), 0.035, fwM);
+    c += (tint * dome * 1.6 + vec3(hi) * 1.5 + tint * ldGlow(o, 0.3) * 0.3) * seen * (1.0 + 2.5 * b);
+    float run = -45.0 + fract(uTime * 0.9) * 45.0;
+    c += uHot * thr * exp(-sq((zs - run) / 2.5)) * 2.0 * step(-60.0, zs) * step(zs, 0.0);
+    c += uHot * (ldDot(oz, 0.2, fwM) * 1.8 + ldGlow(oz, 0.7) * 0.35) * step(abs(zs), 60.0);
+  } else {
+    // a fine stream of motes drifting along the line over a faint thread; a ring of motes opens round each zero
+    c += tint * thr * 0.18;
+    vec2 p = vec2(dcs + 0.15, sAl + mod(uTime * 4.0, 2400.0));
+    float m = ldMotes(p, vec2(0.3, 0.4), 0.03, fwM, uTime, 0.75, 1.0, vec2(0.3, 2400.0)) * step(abs(dcs), 0.15);
+    c += tint * m * 1.8 * ldSeen(0.4, fwA);
+    float R = 1.8 + max(0.0, zs) * 0.3;
+    float ang = atan(oz.y, oz.x) / 6.2832 * 28.0;
+    float ca = floor(ang);
+    float jr = ldH(vec2(ca, 5.0)) - 0.5;
+    vec2 om = vec2((fract(ang) - 0.5) * 6.2832 / 28.0 * R, length(oz) - R - jr * 0.35);
+    float tw = clamp(0.5 + 0.6 * sin(uTime * (2.0 + 3.0 * ldH(vec2(ca, 9.0))) + ca), 0.0, 1.0);
+    c += uHot * (ldDot(om, 0.08, fwM) * tw * 2.4 * b + ldGlow(oz, 0.6) * 0.6 * b);
+  }
+  return c;
+}
+// the edges: the edge colours' brightness at each edge (studL, studR) and any light of their own colour
+vec3 dotsEdges(float dm, float dr, float sAl, float zs, out float studL, out float studR) {
+  float fwX = max(fwidth(dm), 1e-5);
+  float fwA = max(fwidth(sAl), 1e-5);
+  float fwM = max(fwX, fwA);
+  float b = zeroSwell(zs);
+  float xL = dm - ${EDGE_STUD_IN.toFixed(2)};
+  float xR = dr - ${EDGE_STUD_IN.toFixed(2)};
+  vec3 extra = vec3(0.0);
+  if (uDots < 1.5) {
+    // round dots every 3 m, swelling a little at each zero
+    float P = 3.0;
+    float ph = (fract(sAl / P) - 0.5) * P;
+    float seen = ldSeen(P, fwA);
+    float r = 0.16 * (1.0 + 0.6 * b);
+    studL = (ldDot(vec2(xL, ph), r, fwM) * 2.4 + ldGlow(vec2(xL, ph), 0.45) * 0.35) * seen * (1.0 + b);
+    studR = (ldDot(vec2(xR, ph), r, fwM) * 2.4 + ldGlow(vec2(xR, ph), 0.45) * 0.35) * seen * (1.0 + b);
+  } else if (uDots < 2.5) {
+    // cat's-eye studs every 6 m: a glowing dome (drawn a frame's travel longer at speed) with a white glint, flaring at a zero
+    float P = ${EDGE_STUD_SPACING.toFixed(1)};
+    float ph = (fract(sAl / P) - 0.5) * P;
+    float seen = ldSeen(P, fwA);
+    float hl = max(uStudLen * 0.5 - 0.14, 0.0);
+    float r = 0.14;
+    vec2 oL = vec2(xL, max(abs(ph) - hl, 0.0));
+    vec2 oR = vec2(xR, max(abs(ph) - hl, 0.0));
+    float shL = sqrt(max(0.0, 1.0 - dot(oL, oL) / (r * r)));
+    float shR = sqrt(max(0.0, 1.0 - dot(oR, oR) / (r * r)));
+    float flare = 1.0 + 1.5 * b;
+    studL = (ldDot(oL, r, fwM) * (1.0 + 1.6 * shL) + ldGlow(oL, 0.4) * 0.3) * seen * flare;
+    studR = (ldDot(oR, r, fwM) * (1.0 + 1.6 * shR) + ldGlow(oR, 0.4) * 0.3) * seen * flare;
+    extra += vec3(ldDot(vec2(xL, ph), 0.045, fwM) + ldDot(vec2(xR, ph), 0.045, fwM)) * 1.2 * seen * flare;
+  } else {
+    // streams of twinkling motes drifting back along each edge over a soft glow, thicker at a zero
+    float drift = mod(uTime * 1.5, 2400.0);
+    float dens = mix(0.55, 0.95, b);
+    vec2 g = vec2(0.3, 0.5);
+    float mL = ldMotes(vec2(xL + 0.45, sAl + drift), g, 0.045, fwM, uTime, dens, 3.0, vec2(0.9, 2400.0)) * step(abs(xL), 0.45);
+    float mR = ldMotes(vec2(xR + 0.45, sAl + drift), g, 0.045, fwM, uTime, dens, 8.0, vec2(0.9, 2400.0)) * step(abs(xR), 0.45);
+    float seen = ldSeen(0.5, fwA);
+    studL = mL * 2.6 * seen * (1.0 + b) + exp(-xL * xL * 10.0) * 0.45;
+    studR = mR * 2.6 * seen * (1.0 + b) + exp(-xR * xR * 10.0) * 0.45;
+  }
+  return extra;
+}
+`;
+
 // ?zeroshift=M (checks only): the zeros (their gates and bursts) come M metres sooner, to see one pass at once
 const ZERO_SHIFT = typeof location !== 'undefined' ? Number(new URLSearchParams(location.search).get('zeroshift')) || 0 : 0;
 
@@ -641,6 +773,7 @@ float sq(float x) { return x * x; }
 ${SKIRT_GLSL}
 ${SKIRT_TINT_GLSL}
 ${CRIT_GLSL}
+${DOTS_GLSL}
 
 void main() {
   if (vAlpha <= 0.001) discard;
@@ -702,12 +835,18 @@ void main() {
   float clW = max(fwidth(dc), 1e-4);
   float cl = clamp(1.0 - (dc - 0.025) / (clW * 1.2), 0.0, 1.0) * min(1.0, 0.05 / clW + 0.35);
   if (uCritLine < 0.5) col += mix(vec3(0.82, 0.86, 0.94), uHot, 0.22) * cl * 0.6 * onRoad * farK;
-  else col += critLine((vSigma - 0.5) * W) * onRoad * farK;
+  else if (uDots < 0.5) col += critLine((vSigma - 0.5) * W) * onRoad * farK;
+  else col += dotsCrit((vSigma - 0.5) * W, vAhead + uEdgeAlong, zeroPast(vAhead)) * onRoad * farK;
   // The edges: the continuous rails (look.ribbonEdge 0), or rows of studs of light (1; EDGE_STUD_SPACING), with only a
   // faint wash of the edge colour between them.
   float railL = exp(-dm * dm * 18.0) * 1.8;
   float railR = exp(-dr * dr * 18.0) * 1.8;
-  if (uEdgeK > 0.0) {
+  if (uEdgeK > 0.0 && uDots > 0.5) {
+    float studL, studR;
+    col += dotsEdges(dm, dr, vAhead + uEdgeAlong, zeroPast(vAhead), studL, studR) * uEdgeK * farK;
+    railL = mix(railL, studL, uEdgeK);
+    railR = mix(railR, studR, uEdgeK);
+  } else if (uEdgeK > 0.0) {
     // In the critical line's pixel style (Ed, 2026-12-09: "and in a style to match the centre line"; question 547's pixel
     // trace, glitch.ts): each stud a crisp block of whole screen cells (glPixQ), split red and cyan a cell to either side,
     // now and then one stepping a cell aside, and breaking into the datamosh burst as each zero passes.
@@ -1153,9 +1292,63 @@ varying float vAlpha;
 varying float vSide;
 varying float vDown;
 ${GLITCH_GLSL}
+${LIGHT_DOTS_GLSL}
+${ZERO_GLSL}
+uniform float uDots;
+// The curtains in the smooth language (look.ribbonDots 1 to 3): a soft veil pouring from each edge light, with motes of
+// light drifting down it (beads: gathered under the dots; motes: all along) or soft streaks running down under each
+// cat's eye; fuller at a zero.
+vec3 dotsCurtain() {
+  float v = clamp(vDown, 0.0, 1.0);
+  float m = v * ${EDGE_CURTAIN_DEPTH.toFixed(1)};
+  float sAl = vAhead + uEdgeAlong;
+  float fwA = max(fwidth(sAl), 1e-5);
+  float fwM = max(fwA, max(fwidth(m), 1e-5));
+  vec3 c = mix(uRailL, uRailR, vSide);
+  float b = zeroSwell(zeroPast(vAhead));
+  float P = uDots < 1.5 ? 3.0 : ${EDGE_STUD_SPACING.toFixed(1)};
+  float ph = (fract(sAl / P) - 0.5) * P;
+  float seen = ldSeen(P, fwA);
+  float spread = 0.25 + m * 0.6;
+  float fan = exp(-ph * ph / (spread * spread)) * 0.5 / spread;
+  float pour = uDots > 2.5 ? 0.5 : mix(0.3, fan, seen);
+  float veil = exp(-m * 0.55) * (1.0 - smoothstep(0.55, 1.0, v));
+  float lip = exp(-m * m * 6.0);
+  float k;
+  if (uDots < 1.5 || uDots > 2.5) {
+    // motes falling at 1.1 m/s, swaying a little as they go
+    float fall = mod(uTime * 1.1, 60.0);
+    vec2 p = vec2(sAl + 0.12 * sin(m * 1.3 + uTime * 0.7), m - fall + 60.0);
+    float dens = (uDots < 1.5 ? 0.4 : 0.6) + 0.35 * b;
+    float mo = ldMotes(p, vec2(0.5, 0.6), 0.04, fwM, uTime, dens, 21.0 + vSide * 13.0, vec2(2400.0, 60.0));
+    float wgt = uDots < 1.5 ? mix(1.0, clamp(fan * 2.5, 0.0, 1.6), seen) : 1.0;
+    float lipK = uDots < 1.5 ? fan * seen * 1.4 : 0.35;
+    k = veil * 0.26 * (0.5 + pour) + lip * lipK + mo * ldSeen(0.5, fwA) * wgt * 2.2 * (0.25 + veil);
+  } else {
+    // soft streaks of light running down under the studs, round-ended, each column at its own pace
+    float colN = floor(sAl / ${CURTAIN_COL.toFixed(2)});
+    float h = ldH(vec2(mod(colN, ${(EDGE_WRAP / CURTAIN_COL).toFixed(1)}), vSide * 97.0));
+    float pace = 0.5 * (1.0 + floor(h * 3.0));
+    float fall = fract(v * 0.9 - mod(uTime, 20.0) * pace + h * 7.0);
+    float streak = smoothstep(0.0, 0.08, fall) * (1.0 - smoothstep(0.08, 0.55, fall));
+    float across = 1.0 - abs(fract(sAl / ${CURTAIN_COL.toFixed(2)}) - 0.5) * 2.0;
+    float sharp = 1.0 - smoothstep(${(CURTAIN_COL * 0.25).toFixed(2)}, ${(CURTAIN_COL * 0.8).toFixed(2)}, fwA);
+    streak = mix(0.35, streak * smoothstep(0.1, 0.7, across) * (0.4 + 0.6 * h), sharp);
+    k = veil * (0.32 + 0.9 * streak) * (0.45 + pour) + lip * fan * seen * 1.5;
+  }
+  return c * k * (1.0 + b);
+}
 float hash1(float n) { return fract(sin(n * 12.9898 + 4.1414) * 43758.5453); }
 void main() {
   if (vAlpha <= 0.001) discard;
+  if (uDots > 0.5) {
+    vec3 rgb = dotsCurtain();
+    rgb *= mix(1.0, 0.35, smoothstep(80.0, 600.0, vAhead)) * (1.0 - 0.6 * smoothstep(200.0, 700.0, vAhead)) * (1.0 - smoothstep(350.0, ${AHEAD_MAX - 20}.0, vAhead));
+    rgb *= smoothstep(${(AHEAD_MIN).toFixed(1)}, ${(AHEAD_MIN + 40).toFixed(1)}, vAhead);
+    gl_FragColor = vec4(clamp(rgb * vAlpha * uEdgeK, 0.0, 4.0), 1.0);
+    if (any(isnan(gl_FragColor)) || any(isinf(gl_FragColor))) gl_FragColor = vec4(0.0);
+    return;
+  }
   // In the critical line's pixel style (glitch.ts): everything worked out at the middle of its screen cell, so the
   // curtain comes out in blocks, its streaks falling blocks of light a cell at a time.
   float cell = uCell;
@@ -1398,6 +1591,8 @@ export interface HyperspaceScene {
   lead?: number;
   /** look.ribbonEdge (view.ts): 0 the continuous rails, 1 the studs and the light curtains below the edges (Ed, question 546) */
   ribbonEdge?: number;
+  /** look.ribbonDots (view.ts): the critical line's and the edges' language, 0 the pixel style, 1 beads, 2 cat's eyes, 3 motes (lightDots.ts) */
+  ribbonDots?: number;
 }
 
 export class Hyperspace {
@@ -1539,6 +1734,7 @@ export class Hyperspace {
         uZeros: { value: new Array(MAX_MARKS).fill(0) },
         uGram: { value: new Array(MAX_MARKS).fill(0) },
         uCritLine: { value: 1 }, uTime: { value: 0 }, uCell: { value: 4 }, uDist: { value: 0 },
+        uDots: { value: 0 },
         uEdgeK: { value: 1 }, uEdgeAlong: { value: 0 }, uStudLen: { value: EDGE_STUD_LEN },
       },
     });
@@ -1562,7 +1758,7 @@ export class Hyperspace {
       uniforms: {
         uSing: mu.uSing, uSingN: mu.uSingN, uRailL: mu.uRailL, uRailR: mu.uRailR,
         uEdgeK: mu.uEdgeK, uEdgeAlong: mu.uEdgeAlong, uStudLen: mu.uStudLen, uTime: mu.uTime,
-        uCell: mu.uCell, uZeros: mu.uZeros, uZeroN: mu.uZeroN,
+        uCell: mu.uCell, uZeros: mu.uZeros, uZeroN: mu.uZeroN, uDots: mu.uDots,
       },
     });
     this.main = new Ribbon(this.mat, this.aheads, this.outerMat, this.curtainMat);
@@ -1904,6 +2100,7 @@ export class Hyperspace {
     }
     // the critical line's look (look.critLine), its clock, where along the road, and its block size
     u.uCritLine.value = p.critLine ?? 1;
+    u.uDots.value = Math.round(Math.max(0, Math.min(3, p.ribbonDots ?? 0)));
     u.uTime.value = this.time;
     u.uDist.value = dist % 4096;
     u.uCell.value = glitchCell(p.drawHeight ?? 800);
