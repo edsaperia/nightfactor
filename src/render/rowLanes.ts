@@ -7,7 +7,7 @@
  *   lane's line fading in as the ribbon's edge grows out to it.
  * - A jump's chevrons (Ed, 2026-12-09: "The jump lane lines instead become chevrons, but drawn in a similar style
  *   (arrangements of sparkling studs)"): in each lane of a row spanning lanes (Ramp.span), chevrons of studs pointing on
- *   towards its circles, in the ramp's colour, sparkling, the rings' pulses running through them; from LINE_BEFORE times
+ *   towards its circles, blue in a lane the bikes are in and red in one they are not, sparkling, the rings' pulses running through them; from LINE_BEFORE times
  *   its run-up before the circles to LINE_AFTER metres past them ("longer, and ... extend to after the jump").
  *
  * Two draw calls (instanced strips lying on the ribbon, everything drawn in their shaders), compiled with the scene at
@@ -35,9 +35,10 @@ const LANE_SHOW = 700;
 /** metres over which a lane's line fades in where the ribbon's edge grows out to a new lane (hyperspace.ts EDGE_TAPER) */
 const LANE_FADE = 180;
 const MAX_LANE_LINES = 200;
-const MAX_CHEVRON_LANES = 160;
+const MAX_CHEVRON_LANES = 320;
 /** a jump's chevrons run from LINE_BEFORE times its run-up before its circles to LINE_AFTER metres past them */
-export const LINE_BEFORE = 2;
+// (twice the first two: Ed, 2026-12-09, "double the length of the chevron run-up to arches")
+export const LINE_BEFORE = 4;
 export const LINE_AFTER = 100;
 /** a jump's chevrons in a lane the bikes are in, and in one they are not (Ed, 2026-12-09: "If you have bikes in a chevron
  * lane, the chevrons are blue. If you don't have bikes in a chevron lane, the chevrons in that lane are red.") */
