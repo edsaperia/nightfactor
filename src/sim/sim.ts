@@ -477,6 +477,8 @@ export interface Stretch {
   wipe?: boolean;
   /** the puzzle field: no poles and no jump's chevrons before here (tuning.puzzleQuietSeconds) */
   quietTo?: number;
+  /** the puzzle field: the road has been grown over its quiet start (widenForPuzzle) */
+  widened?: boolean;
 }
 
 /** A pole's level: above any number, so nothing smashes it. */
@@ -1706,7 +1708,7 @@ function planLanes(s: SimState, t: Tuning): void {
   if (t.hyperspacePuzzle) {
     for (const x of s.hyperspace) {
       const at = x.from > s.dist ? roadAt(s, x.from) : null;
-      if (at && at.right - at.left + 1 < t.puzzleMinLanes) widenForPuzzle(s, t, x.from);
+      if (at && !x.widened && at.right - at.left + 1 < t.puzzleMinLanes) widenForPuzzle(s, t, x);
     }
   }
   if (!s.hyperspace.some((x) => x.to > s.dist)) {
@@ -1948,17 +1950,30 @@ export function stripLanes(t: Tuning): { least: number; most: number } {
 }
 
 /**
- * The puzzle field: from the strip's start the road is at least puzzleMinLanes wide, grown evenly either side (the
- * drawing tapers the ribbon's edge out over the change, as for any lane grown at an edge).
+ * The puzzle field: the road grows to puzzleMinLanes over the strip's quiet start, a lane at a time, evenly spaced from
+ * the strip's start to the quiet start's end, alternately on the right and the left (Ed, 2026-12-09: "The ribbon gets
+ * wider instantly ... this should happen gradually over the quiet 8 seconds"; it grew all at once at the start). From
+ * there on it is at least puzzleMinLanes wide. The drawing tapers the ribbon's edge out over each lane, as for any lane
+ * grown at an edge.
  */
-function widenForPuzzle(s: SimState, t: Tuning, from: number): void {
-  const widen = (r: RoadSegment): RoadSegment => {
-    const add = Math.max(0, t.puzzleMinLanes - (r.right - r.left + 1));
-    const left = r.left - Math.floor(add / 2);
-    return { ...r, left, right: left + Math.max(t.puzzleMinLanes, r.right - r.left + 1) - 1 };
-  };
+function widenForPuzzle(s: SimState, t: Tuning, x: Stretch): void {
+  x.widened = true;
+  const from = x.from;
+  const to = Math.max(from + 1, x.quietTo ?? from + t.puzzleQuietSeconds * targetSpeed(s.score, t));
   const at = roadAt(s, from);
-  s.road = [...s.road.filter((r) => r.d < from), widen({ ...at, d: from }), ...s.road.filter((r) => r.d > from).map(widen)];
+  const add = Math.max(0, t.puzzleMinLanes - (at.right - at.left + 1));
+  // where each lane grows, and how many have grown by d
+  const steps = Array.from({ length: add }, (_, i) => from + ((i + 0.5) / add) * (to - from));
+  const grown = (d: number) => (d >= to ? Infinity : steps.filter((e) => e <= d).length);
+  const widen = (r: RoadSegment): RoadSegment => {
+    const need = Math.min(t.puzzleMinLanes, r.right - r.left + 1 + grown(r.d));
+    const more = Math.max(0, need - (r.right - r.left + 1));
+    const left = r.left - Math.floor(more / 2);
+    return { ...r, left, right: left + Math.max(need, r.right - r.left + 1) - 1 };
+  };
+  const later = s.road.filter((r) => r.d > from);
+  const marks = [...new Set([...steps, ...later.map((r) => r.d)])].filter((d) => d > from).sort((p, q) => p - q);
+  s.road = [...s.road.filter((r) => r.d < from), widen({ ...at, d: from }), ...marks.map((d) => widen({ ...roadAt(s, d), d }))];
 }
 
 /**
