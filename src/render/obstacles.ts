@@ -33,6 +33,8 @@ import { makeGroundGlow } from './world';
 const REAL_LIGHTS = 3;
 /** The shape an undressed part holds (nothing): a part keeps no model alive while it waits to be used again. */
 const NO_SHAPE = new THREE.BufferGeometry();
+/** Enemy riders' bikes kept for the next rider of the same prime, at most. */
+const SPARE_RIDER_BIKES = 6;
 /** How long a frame may spend building obstacle models and enemy bikes (ms); see `setLevel`. */
 const BUILD_BUDGET = 4;
 /** How brightly the prime-coloured accents burn (above 1, so the bloom catches them). */
@@ -866,15 +868,23 @@ float lightLevel(float b) {
     if (v.bike && v.bikeHolder) {
       v.bikeHolder.remove(v.bike.group);
       const key = `${v.level}/${v.bike.spec.era}`;
+      // (most recently put back last, so the oldest key is the first let go)
       const list = this.spareBikes.get(key) ?? [];
+      this.spareBikes.delete(key);
       list.push(v.bike);
       this.spareBikes.set(key, list);
       v.bike = null;
-      // Keep the spares few: at huge numbers nearly every rider carries a prime never seen before.
-      while (this.spareBikes.size > 24) {
+      // Keep the spares few: at huge numbers nearly every rider carries a prime never seen before, so a spare is
+      // seldom used again, and each holds a whole bike on the graphics card (Ed's iPhone crash of 2026-12-09: 26
+      // kept, with 31 of your own, about 2,000 of the 3,700 shapes).
+      let kept = 0;
+      for (const l of this.spareBikes.values()) kept += l.length;
+      while (kept > SPARE_RIDER_BIKES) {
         const [oldest, bikes] = this.spareBikes.entries().next().value as [string, Bike[]];
-        bikes.forEach((b) => b.dispose());
-        this.spareBikes.delete(oldest);
+        const b = bikes.shift()!;
+        b.dispose();
+        kept--;
+        if (!bikes.length) this.spareBikes.delete(oldest);
       }
     }
     v.level = 0;

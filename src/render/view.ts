@@ -476,6 +476,9 @@ const STREAM_TIME = 1.0;
 const TILT_EASE = 0.6;
 /** the most bikes of one prime built ahead of a change of era (a longer pack builds the rest at the change) */
 const PREBUILD_MOST = 12;
+/** Bikes kept in the pool for each prime and era not being built ahead for, and how many primes and eras before the unused are forgotten. */
+const POOL_EACH = 2;
+const POOL_KEYS = 10;
 /** in a change of era, how long each rider waits after the one before (seconds) */
 const ERA_RIPPLE = 0.07;
 
@@ -2012,11 +2015,15 @@ export class View {
     const prime = this.primeOfBike.get(bike) ?? 0;
     const key = bikeKey(prime, bike.spec.era);
     const spare = this.bikePool.get(key) ?? [];
-    if (spare.length >= 4) bike.dispose();
+    // A key being built ahead for (the coming era's) keeps what the prebuild wants; any other, two at most: each
+    // pooled bike holds a whole bike on the graphics card (Ed's iPhone crash of 2026-12-09: 31 pooled).
+    const wanted = this.eraNext ? this.prebuildWant.find((w) => bikeKey(w.prime, w.era) === key) : undefined;
+    const most = wanted ? Math.max(POOL_EACH, Math.min(PREBUILD_MOST, wanted.n)) : POOL_EACH;
+    if (spare.length >= most) bike.dispose();
     else spare.push(bike);
     this.bikePool.set(key, spare);
     // Keep the pool small: forget primes that are not on the road, and eras the formation is not in.
-    if (this.bikePool.size > 30) {
+    if (this.bikePool.size > POOL_KEYS) {
       const inUse = new Set([
         ...this.slots.map((sl) => bikeKey(sl.prime, this.era)),
         ...(this.eraNext ? this.prebuildWant.map((w) => bikeKey(w.prime, w.era)) : []),
