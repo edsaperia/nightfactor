@@ -2118,9 +2118,12 @@ function jumpRamps(s: SimState, t: Tuning, events: SimEvent[]): void {
     const lanes = bikeLanes(s);
     const jumped: { index: number; from: number; to: number; riders: number }[] = [];
     let pushed = false;
+    // A shape row in the puzzle field pays only to a formation that fits it exactly (Ed, 2026-12-09: "hyperspace jumps
+    // should only give me the bonus if I go through them with the right number of lanes"): as many bikes as it spans
+    // lanes, every one of them in its lanes, none in the air. Any other formation rides through it for nothing. (The
+    // puzzle's scoring, the shapes taken in order circle to hexagon, will go here.)
+    if (ramp.span && !(s.factors.length === ramp.span && s.factors.every((b, i) => !b.air && inRampLanes(ramp, lanes[i], 0.5)))) continue;
     s.factors.forEach((b, index) => {
-      // (a shape row in the puzzle field: every bike in any of its lanes. The puzzle's scoring, the shapes taken in order
-      // circle to hexagon, will go here: for now each gets the +1 exactly as through a one-lane ring row.)
       if (!inRampLanes(ramp, lanes[index], 0.5) || b.air) return;
       // At the ceiling: a bike whose +1 would take the score past MAX_SCORE rides over the ramp.
       if (formationScore(s.factors) / Math.pow(b.p, b.e) * Math.pow(b.p + 1, b.e) > MAX_SCORE) {
