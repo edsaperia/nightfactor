@@ -16,6 +16,7 @@
 import * as THREE from 'three';
 import type { Ramp, RoadSegment } from '../sim/sim';
 import { live, quietly } from './colors';
+import { MAX_SING, SKIRT_GLSL, SKIRT_HEIGHT } from './hyperspace';
 import { LIGHT_DOTS_GLSL } from './lightDots';
 import { ringOffsets, RING_PULSE, RING_SHOW } from './rings';
 import { rippleLead, RUNUP_RIPPLE_GAP } from './runupPattern';
@@ -25,6 +26,8 @@ import { NO_REFLECT } from './world';
 export const LANE_BEAD_GAP = 1.5;
 /** metres across each lane line's strip (room for a bead's glow) */
 const LINE_WIDTH = 0.7;
+/** a dot's radius, metres: a pinpoint, the bloom making its glow */
+const PIN = 0.035;
 /** metres the lines and chevrons lie above the ribbon (clear of it in the depth test) */
 const LINE_RISE = 0.04;
 /** metres ahead the lane lines are drawn (fading out over the last stretch) */
@@ -63,6 +66,9 @@ attribute vec2 aExtra; // how much higher the ribbon is at its near end than at 
 varying vec2 vP; // metres across from its middle, and along: metres before the row's circles (below 0 past them), or for a lane line its own measure
 varying float vFade, vDepth, vBefore, vGrow;
 uniform float uWidth;
+uniform vec4 uSing[${MAX_SING}];
+uniform int uSingN;
+${SKIRT_GLSL}
 void main() {
   float z = (position.y + 0.5) * aLine.x;
   vFade = aLine.y;
@@ -71,7 +77,17 @@ void main() {
   vP = vec2(position.x * uWidth, z - aLine.z);
   // (named as three.js names it, so the bend, hyperspace's twist and the void's sink (bend.ts) carry it as the ribbon;
   // lying on the ribbon however it rises and falls along the piece)
-  vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(vP.x, aExtra.x * z / aLine.x, z, 1.0);
+  // and over the poles' skirts as the ribbon swells round them (hyperspace.ts), so never lost under one (Ed, 2026-12-09:
+  // "Chevrons and lines are coming in and out, I think because of pole skirts")
+  vec4 local = instanceMatrix * vec4(vP.x, aExtra.x * z / aLine.x, z, 1.0);
+  float keep = 1.0;
+  for (int i = 0; i < ${MAX_SING}; i++) {
+    if (i >= uSingN) break;
+    vec4 c = uSing[i];
+    keep *= 1.0 - c.w * skirtF(local.x - c.x, -local.z - c.y);
+  }
+  local.y += ${SKIRT_HEIGHT.toFixed(1)} * (1.0 - keep);
+  vec4 mvPosition = modelViewMatrix * local;
   vDepth = -mvPosition.z;
   gl_Position = projectionMatrix * mvPosition;
 }
@@ -88,12 +104,12 @@ void main() {
   float P = ${LANE_BEAD_GAP.toFixed(2)};
   float ph = (fract(vP.y / P) - 0.5) * P;
   float seen = ldSeen(P, fwA);
-  // the critical line's beads and thread, in its silver
+  // pinpoints of silver light, bright past the bloom's threshold so the bloom gives each its halo; no thread between
+  // (Ed, 2026-12-09: "Lines should just be a series of dots (no line). The dots seem quite big; they should be
+  // pinpoints that bloom")
   vec3 tint = vec3(0.82, 0.86, 0.94);
-  float bead = ldDot(vec2(vP.x, ph), 0.08, fwM);
-  float glow = ldGlow(vec2(vP.x, ph), 0.25) * 0.3 * seen;
-  float thr = clamp(1.0 - (abs(vP.x) - 0.02) / (fwX * 1.2), 0.0, 1.0) * min(1.0, 0.04 / fwX + 0.3);
-  vec3 col = tint * ((bead * 1.8 + glow) * seen + thr * 0.15);
+  float bead = ldDot(vec2(vP.x, ph), ${PIN.toFixed(3)}, fwM);
+  vec3 col = tint * bead * seen * 4.0;
   // a new lane's line fades in as the ribbon grows out to it
   float grow = smoothstep(0.0, ${LANE_FADE.toFixed(1)}, vGrow);
   col *= grow * vFade * smoothstep(1.0, 4.0, vDepth) * (1.0 - smoothstep(${(LANE_SHOW - 250).toFixed(1)}, ${LANE_SHOW.toFixed(1)}, vDepth));
@@ -134,10 +150,10 @@ void main() {
   float h = ldH(vec2(cell, j + (vP.x < 0.0 ? 17.0 : 0.0)));
   float tw = clamp(0.45 + 0.7 * sin(uTime * (4.0 + 5.0 * h) + 6.2832 * h), 0.0, 1.0);
   float w = pulse(vP.y);
-  float stud = ldDot(o, 0.085 + 0.04 * w, fwM);
-  float glow = ldGlow(o, 0.3) * 0.3 * seen;
+  // pinpoints, bright past the bloom's threshold so the bloom gives each its halo
+  float stud = ldDot(o, ${PIN.toFixed(3)} * (1.0 + 0.4 * w), fwM);
   float lit = (0.55 + 0.9 * tw) * (0.7 + 1.8 * w);
-  vec3 col = uColor * (stud * 1.5 + glow) * seen * lit;
+  vec3 col = uColor * stud * seen * lit * 3.0;
   col = mix(col, vec3(1.0) * stud * seen * lit, clamp(0.35 * tw * w + 0.15 * tw, 0.0, 0.6));
   // fading in at its far start and out past the circles; nothing in the camera's face or beyond the rings' reach
   float ends = smoothstep(-${LINE_AFTER.toFixed(1)}, ${(-LINE_AFTER + 50).toFixed(1)}, vP.y) * (1.0 - smoothstep(vBefore - 80.0, vBefore, vP.y));
@@ -163,7 +179,8 @@ function stripMesh(max: number, frag: string, uniforms: Record<string, THREE.IUn
     depthWrite: false,
     side: THREE.DoubleSide,
     blending: THREE.AdditiveBlending,
-    uniforms,
+    // (no skirts until the ribbon's are handed over: useSkirts)
+    uniforms: { uSing: { value: Array.from({ length: MAX_SING }, () => new THREE.Vector4()) }, uSingN: { value: 0 }, ...uniforms },
   }));
   const mesh = quietly(() => new THREE.InstancedMesh(geo, mat, max));
   mesh.count = 0;
@@ -222,6 +239,10 @@ export class RowLanes {
     uWidth: { value: 3 },
   }, 'jump chevrons');
   private readonly m4 = new THREE.Matrix4();
+  /** ride over the poles' skirts: the ribbon's own skirt uniforms, by reference (view.ts) */
+  useSkirts(u: { uSing: THREE.IUniform; uSingN: THREE.IUniform }): void {
+    for (const st of [this.lanes, this.chevrons]) Object.assign(st.mat.uniforms, u);
+  }
   private seen = new Map<number, number>();
   private time = 0;
   private gaps: { lo: number; hi: number; from: number; to: number }[] = [];

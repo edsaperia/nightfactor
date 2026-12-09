@@ -1063,6 +1063,7 @@ export class View {
     this.walls = new Walls(this.glowTex, this.t.laneWidth);
     this.runups = new RunUps(this.t.laneWidth);
     this.rings = new RingRows(this.t.laneWidth);
+    this.rowLanes.useSkirts(this.hyperspace.skirtUniforms());
     this.bursts = new Bursts(this.glowTex);
     this.brokenDecks = new BrokenDecks(this.t.laneWidth);
     this.scene.add(this.obstacles.group, this.ramps.group, this.walls.group, this.runups.group, this.rings.group, this.rowLanes.group, this.bursts.group, this.wrecks.group);

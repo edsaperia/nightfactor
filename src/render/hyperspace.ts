@@ -112,7 +112,7 @@ const AHEAD_MIN = -STRIP_BEHIND;
 const AHEAD_MAX = 1000;
 // (rows packed towards the bikes, 1.7 power: about 1.5 m apart round the bikes, as before the strip reached further back)
 const ALONG = 180;
-const MAX_SING = 12;
+export const MAX_SING = 12;
 const MAX_MARKS = 24;
 /** outside the rails, the strip's margin is not drawn (and writes no depth) where its glow's opacity is below this */
 export const MARGIN_CUT = 0.3;
@@ -451,7 +451,7 @@ export function voidAt(hyperspace: readonly Stretch[], d: number, wipe = 1): num
 }
 
 /** a skirt's height over SKIRT_HEIGHT dx metres across and dz along the road from its pole's foot (skirtHeight) */
-const SKIRT_GLSL = /* glsl */ `
+export const SKIRT_GLSL = /* glsl */ `
 float skirtF(float dx, float dzRoad) {
   float dz = dzRoad / ${SKIRT_STRETCH.toFixed(1)};
   float r = sqrt(dx * dx + dz * dz);
@@ -1940,6 +1940,11 @@ export class Hyperspace {
   skirtBox(x: number, ahead: number, halfW: number, halfL: number): number {
     if (!this.group.visible) return 0;
     return skirtBox(this.mat.uniforms.uSing.value as THREE.Vector4[], this.mat.uniforms.uSingN.value as number, x, ahead, halfW, halfL);
+  }
+
+  /** the poles' skirt uniforms (by reference), for anything lying on the ribbon to ride over them (rowLanes.ts) */
+  skirtUniforms(): { uSing: THREE.IUniform; uSingN: THREE.IUniform } {
+    return { uSing: this.mat.uniforms.uSing, uSingN: this.mat.uniforms.uSingN };
   }
 
   skirtAt(x: number, ahead: number): number {
