@@ -4,7 +4,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
-  Ending, endingAt, FADE_S, GLOW_MAX, HANDOVER_AT, nextProved, PROVED_WORD, QED, WHITE_AT,
+  Ending, endingAt, FADE_S, GLOW_MAX, HANDOVER_AT, nextProved, PROVED_SHOW_S, PROVED_WORD, QED, SHRINK_S, VOICE_AT,
+  VOICE_DELAY_S, VOICE_MAX_S, VOICE_TAIL_S, VOICE_WAIT_S, VoiceCue, WHITE_AT, type VoiceReadiness,
 } from '../src/ending';
 import { factorise, MAX_SCORE } from '../src/sim/primes';
 import { bikeLanes, createState, formationScore, kindForLevel, placeRamp, sizeForLevel, step, STEP, type Intent, type SimEvent, type SimState } from '../src/sim/sim';
@@ -216,5 +217,54 @@ describe("the ending's clock", () => {
     const b = nextProved(JSON.stringify(a), new Date('2026-12-09T11:00:00Z'));
     expect(b).toEqual({ count: 2, first: '2026-12-08T10:00:00.000Z', last: '2026-12-09T11:00:00.000Z' });
     expect(nextProved('not json', new Date('2026-12-08T10:00:00Z')).count).toBe(1);
+  });
+});
+
+describe('the voice over the PROVED curve (Ed, 2026-12-09)', () => {
+  /** run the cue at 60 fps with the voice's readiness from `voice(t)`, until it lets go or `until` seconds */
+  function run(voice: (t: number, c: VoiceCue) => VoiceReadiness, until = 120) {
+    const c = new VoiceCue();
+    c.start();
+    let spoke = 0;
+    while (c.running && c.t < until) if (c.step(1 / 60, voice(c.t, c)).speak) spoke++;
+    return { c, spoke };
+  }
+
+  it('speaks a few seconds into the tracing, and lets the city in a beat after the last word', () => {
+    const LINE = 17.8;
+    const { c, spoke } = run((t, c) => (c.spokeAt < 0 ? 'ready' : t < c.spokeAt + LINE ? 'playing' : 'heard'));
+    expect(spoke).toBe(1);
+    expect(VOICE_AT).toBe(SHRINK_S + VOICE_DELAY_S);
+    expect(c.spokeAt).toBeCloseTo(VOICE_AT, 1);
+    expect(c.heardAt).toBeCloseTo(VOICE_AT + LINE, 1);
+    expect(c.releasedAt).toBeCloseTo(VOICE_AT + LINE + VOICE_TAIL_S, 1);
+    expect(c.why).toBe('heard');
+    // later than the loading screen's own least (which still holds besides)
+    expect(c.releasedAt).toBeGreaterThan(SHRINK_S + PROVED_SHOW_S);
+  });
+
+  it('waits for a voice still loading when due, then gives up for the old timing', () => {
+    const late = run(() => 'loading');
+    expect(late.spoke).toBe(0);
+    expect(late.c.why).toBe('late');
+    expect(late.c.releasedAt).toBeCloseTo(VOICE_AT + VOICE_WAIT_S, 1);
+    const arrives = run((t, c) => (c.spokeAt < 0 ? (t < VOICE_AT + 1 ? 'loading' : 'ready') : t < c.spokeAt + 5 ? 'playing' : 'heard'));
+    expect(arrives.c.spokeAt).toBeCloseTo(VOICE_AT + 1, 1);
+    expect(arrives.c.why).toBe('heard');
+  });
+
+  it('never hangs: sound off, a failed file, switched off mid-line, or a line that never ends', () => {
+    for (const r of ['off', 'failed'] as const) {
+      const { c, spoke } = run(() => r);
+      expect(spoke).toBe(0);
+      expect(c.why).toBe(r);
+      expect(c.releasedAt).toBeLessThan(0.05);
+    }
+    const cut = run((t, c) => (c.spokeAt < 0 ? 'ready' : t < c.spokeAt + 4 ? 'playing' : 'off'));
+    expect(cut.c.why).toBe('off');
+    expect(cut.c.releasedAt).toBeCloseTo(VOICE_AT + 4, 1);
+    const stuck = run((_t, c) => (c.spokeAt < 0 ? 'ready' : 'playing'));
+    expect(stuck.c.why).toBe('stuck');
+    expect(stuck.c.releasedAt).toBeCloseTo(VOICE_AT + VOICE_MAX_S, 1);
   });
 });

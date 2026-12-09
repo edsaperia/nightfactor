@@ -9,7 +9,8 @@ interface Loader {
   ready(quick: boolean): void;
   city(): void;
   showing(): boolean;
-  again?(word: string, opts: { intro: number; minShow: number }): void;
+  again?(word: string, opts: { intro: number; minShow: number; hold?: boolean }): void;
+  hold?(on: boolean): void;
 }
 
 const loader = (): Loader | undefined =>
@@ -63,12 +64,18 @@ export function loadingShowing(): boolean {
  * The ending (src/ending.ts): the loading screen again, starting fully white, the white shrinking to the dot over
  * `intro` seconds, saying `word` where it says LOADING, drawing at least `minShow` seconds before the city fades in.
  * The game calls loadReady and draws behind it as at the first load. False where there is no loading screen.
+ * `hold`: the city stays out, however long, until loadHold(false) (the ending's voice, until its last word).
  */
-export function loadAgain(word: string, intro: number, minShow: number): boolean {
+export function loadAgain(word: string, intro: number, minShow: number, hold = false): boolean {
   const l = loader();
   if (!l?.again) return false;
   smooth = new SmoothStart();
   cityAsked = false;
-  l.again(word, { intro, minShow });
+  l.again(word, { intro, minShow, hold });
   return true;
+}
+
+/** Hold the city out behind the loading screen (true), or let it in (false; not before its least time even so). */
+export function loadHold(on: boolean): void {
+  loader()?.hold?.(on);
 }

@@ -130,6 +130,9 @@ src/audio/     Sound, driven by the same events.
                  the clean voice by its strength); the tape (cassette keys, motor, the answering machine's beeps, a
                  rewind) synthesised at each section's start and end; the place in the reading and the switch saved in
                  localStorage; on the game's AudioContext, so the Sound switch and pausing stop it too
+  endingVoice.ts the ending's voice (Ed, 2026-12-09): one file (public/ending/voice.m4a) fetched when the ending begins, played
+                 through a Whisper of its own (the same phone line without its hiss, not detuned, louder) into the master; muted by the Sound
+                 switch (not the Voice switch, the whisper's: Ed, 2026-12-09); its readiness for VoiceCue (src/ending.ts)
   reading/lines.json  the reading: every line with its id and text, in order, equations said in words, with flags for repeated,
                  added and moved lines, where each section starts and ends (the tape), and how to say Riemann
 src/hud.ts     The score (the peak), banners, the best score (saved in the browser, shown nowhere), the pause screen's logo, score and controls (Resume, Tutorial, QR code, the Voice and Sound switches, the Credits card, Debug); sizes, places and glows the dial.
@@ -138,7 +141,9 @@ src/qr.ts         The pause screen's QR code for nightf.actor (qrcode-generator,
 src/dial.ts    The dial: ticks counting the number you are on, and the number in segment digits; the pop, roll and sweep on each change.
 src/ending.ts  The ending (Ed, 2026-12-08): its clock (the world's fade, the vortex's glow, the white wash, the music and riser, the
                hand-over to the PROVED loading screen), its words (RIEMANN HYPOTHESIS: PROVED!, QED) and the browser's record of its
-               proofs (localStorage nightfactor.proved). Pure, tested in test/ending.test.ts; main.ts runs it on the rules' 'proved'.
+               proofs (localStorage nightfactor.proved), and VoiceCue: when the voice over the PROVED curve speaks and when the
+               loading screen may let the city in (after its last word; the old timing with no voice). Pure, tested in
+               test/ending.test.ts; main.ts runs it on the rules' 'proved'.
 src/main.ts    Wires it together.
 src/crashLog.ts  The crash report: a breadcrumb in localStorage every few seconds of play, a clean exit marked when the page is
                hidden or closed, and the last 3 sessions that ended otherwise (iOS killing the page) in the debug text. Pure
@@ -159,8 +164,12 @@ scripts/       scene.cjs, the fast scene harness (jump to a scene, step it on a 
                mixed-row-frames.cjs, a mixed smash row ahead and a pack of 3s breaking it in the lanes of 2s, desktop and phone;
                whisper-render.py, the whisper's lines rendered offline (Kokoro's voice, whispered by noise resynthesis, AAC) into public/whisper/;
                whisper-check.cjs, the whisper checked headless by its state (order, breaks, mute, pause, the switch, nothing on the title card or in
-               the tutorial, carrying on next visit); whisper-samples.cjs, listening samples rendered offline on the game's own code (dry, in game, in the mix).
+               the tutorial, carrying on next visit); whisper-samples.cjs, listening samples rendered offline on the game's own code (dry, in game, in the mix);
+               ending-voice-render.py, the ending's voice rendered offline (Kokoro's bm_george, spoken, slow; AAC) into public/ending/voice.m4a;
+               ending-voice-sample.cjs, it as heard (the phone line, the music under it, the limiter) as MP3, measured against the music;
+               ending-voice-check.cjs, the ending's voice checked headless by its timestamps and fallbacks (?ending=now).
 public/whisper/  The whisper's sound, one file per line (<id>.m4a, AAC); a real recording replaces them file for file.
+public/ending/voice.m4a  The ending's voice (AAC, mono, about 21 s, 130 KB); a real recording replaces it one for one.
 test/          Rules tests (factorising, formations, smashing, armour, jump ramps (and that they come whatever the bikes carry), smash walls, determinism;
                the size classes, two-lane obstacles (a lane always open, each column judged by its own number, nothing slipping between, never across a fork or a merge; on the log scale about as often as before it, by the number, `test/twoLaneRate.test.ts`) and mixed walls and their gates; mixed smash rows (`test/mixedRows.test.ts`: every lane filled from 2, 3 and 5, all three present, fair within three swipes in lanes reachable in time with the old fairness rule and coming where it held them back without it, ridden through cleanly by a bot that follows the way through, about half the one-prime walls with the walls where they were, only 2, 3 and 5 at any number); the big machines (their tiers and boxes, three-lane titans: a lane always open, never on narrow roads, across forks, in a ramp's stretch or the respawn's clear road; off exactly as main); titan arches (`test/titanArches.test.ts`: about a third of three-lane titans, the middle lane open with nothing under it, no ramp, no rider steering in, a bike through the passage untouched and one in either outer lane hit); the huge band's colossi (`test/hugeVehicles.test.ts`: every huge thing a colossus at 10^4, 10^6 and just under a billion (no spires on the road), the titans' box and its length kept out of ramps' stretches and the clear road, military two-lane only (the transporter's load), every colossus taller the bigger its number); every blocked lane drawn solid at ride height and every arch's passage clear (`test/solidLanes.test.ts`); footbridges and gantries standing aside (`test/clearance.test.ts`: no kind's height guessed lower than its models are drawn, the stretches and their reach); idle motion (`test/motion.test.ts`: the packing round trip, small swings where a part must stay put, live tanks moving and wrecks, the burning and still things carrying nothing extra, mechs, radar, drill and wheel moving, phases from the id, pivots on the model); the tank family (`test/tanks.test.ts`: one, two and three lanes in their classes, their shares by weight and as picked from ids, away and toward, turrets aimed their own ways);
                the speed from the number, nothing ridden through at 200 m/s, the respawn after a wipeout and the clear road after it;
