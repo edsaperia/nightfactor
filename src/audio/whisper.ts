@@ -297,6 +297,8 @@ export class Whisper {
   private readonly hissBuf: AudioBuffer;
   private readonly crackleBuf: AudioBuffer;
   private hiss: AudioBufferSourceNode | null = null;
+  /** told once when the line `playNow` started has been heard to its end (not when it is stopped) */
+  private lineEnd: (() => void) | null = null;
 
   constructor(
     private ctx: BaseAudioContext,
@@ -599,7 +601,10 @@ export class Whisper {
       if (this.source !== src) return;
       this.source = null;
       this.playingId = null;
+      const heard = this.lineEnd;
+      this.lineEnd = null;
       this.advance(true);
+      heard?.();
     };
     src.onended = () => {
       if (this.source !== src) return;
@@ -695,10 +700,19 @@ export class Whisper {
     this.setVoice({ ...this.v, level: Math.max(0, level) });
   }
 
-  /** For the lab: play line `id` now, from its decoded sound. */
-  playNow(id: string, buffer: AudioBuffer): void {
+  /**
+   * Play line `id` now, from its decoded sound (the lab; the ending's voice, src/audio/endingVoice.ts). `heard` is told
+   * once the line has played to its end, on the audio clock; not if it is stopped first.
+   */
+  playNow(id: string, buffer: AudioBuffer, heard?: () => void): void {
     this.stopLine();
     this.play(id, buffer);
+    this.lineEnd = heard ?? null;
+  }
+
+  /** Stop the line playing now, if any (the ending: nothing talks over its voice). It is heard again later. */
+  hush(): void {
+    this.stopLine();
   }
 
   /** On to the next line, after a gap; saved, so the next visit carries on from there. */
@@ -722,6 +736,7 @@ export class Whisper {
     if (!src) return;
     this.source = null;
     this.playingId = null;
+    this.lineEnd = null;
     try {
       src.stop();
       this.hiss?.stop();

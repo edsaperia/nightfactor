@@ -122,6 +122,91 @@ export class Ending {
   }
 }
 
+/**
+ * The voice over the curve (Ed, 2026-12-09: "During the end, Over the looping curve, after a few seconds, a male voice
+ * (with the same filters) should say 'It is natural to feel that this is an end, ...'. Spoken slowly and with gravitas.
+ * The fade back to the city only starts when the statement ends."). Its sound is src/audio/endingVoice.ts; this is when.
+ *
+ * Timed from the hand-over: the white shrinks to the dot over SHRINK_S, the dot traces the curve, and VOICE_DELAY_S into
+ * the tracing the voice speaks. The loading screen is held (no city) until VOICE_TAIL_S after the line's last word; the
+ * loading screen's own least, PROVED_SHOW_S of tracing, still holds too, so it is never earlier than without the voice.
+ * Where the voice cannot be heard (the Sound or Voice switch off, sound never started, the file failed to load or
+ * decode, or not ready VOICE_WAIT_S after it was due) the hold is let go at once: the ending's old timing, never a hang.
+ */
+/** seconds into the tracing (after the white has shrunk to the dot) before the voice speaks */
+export const VOICE_DELAY_S = 3;
+/** seconds after the hand-over the voice is due */
+export const VOICE_AT = SHRINK_S + VOICE_DELAY_S;
+/** the beat of silence after the last word before the city may fade in */
+export const VOICE_TAIL_S = 1;
+/** if the voice is still loading when due, how much longer it is waited for before the old timing takes over */
+export const VOICE_WAIT_S = 4;
+/** the longest the line may take before the hold is let go regardless (it is about 18 s; a stuck audio clock) */
+export const VOICE_MAX_S = 45;
+/** the music's level under the voice, from the hand-over until the hold is let go (1 is its usual) */
+export const VOICE_MUSIC = 0.2;
+
+/** What the voice's sound can do now (src/audio/endingVoice.ts). */
+export type VoiceReadiness = 'loading' | 'ready' | 'playing' | 'heard' | 'failed' | 'off';
+
+/**
+ * When the voice speaks and when the loading screen may let the city in, run by main.ts in screen time from the
+ * hand-over. `step` says `speak` on the one frame the line should start and `release` on the one frame the hold goes.
+ */
+export class VoiceCue {
+  /** seconds since the hand-over, or -1 when idle */
+  t = -1;
+  /** when the line started (t), or -1 */
+  spokeAt = -1;
+  /** when the line was heard to its end (t), or -1 */
+  heardAt = -1;
+  /** when the hold was let go (t), or -1; and why */
+  releasedAt = -1;
+  why: 'heard' | 'off' | 'failed' | 'late' | 'stuck' | '' = '';
+
+  get running(): boolean {
+    return this.t >= 0 && this.releasedAt < 0;
+  }
+
+  start(): void {
+    this.t = 0;
+    this.spokeAt = this.heardAt = this.releasedAt = -1;
+    this.why = '';
+  }
+
+  step(dt: number, voice: VoiceReadiness): { speak: boolean; release: boolean } {
+    const none = { speak: false, release: false };
+    if (!this.running) return none;
+    this.t += Math.max(0, dt);
+    const go = (why: VoiceCue['why']) => {
+      this.releasedAt = this.t;
+      this.why = why;
+      return { speak: false, release: true };
+    };
+    if (this.spokeAt < 0) {
+      if (voice === 'off' || voice === 'failed') return go(voice);
+      if (this.t < VOICE_AT) return none;
+      if (voice === 'ready') {
+        this.spokeAt = this.t;
+        return { speak: true, release: false };
+      }
+      return this.t >= VOICE_AT + VOICE_WAIT_S ? go('late') : none;
+    }
+    if (this.heardAt < 0) {
+      if (voice === 'heard') this.heardAt = this.t;
+      // (switched off, or the line stopped, mid-line: the old timing from here)
+      else if (voice === 'off' || voice === 'failed') return go(voice);
+      else if (this.t - this.spokeAt >= VOICE_MAX_S) return go('stuck');
+      return none;
+    }
+    return this.t >= this.heardAt + VOICE_TAIL_S ? go('heard') : none;
+  }
+
+  stop(): void {
+    this.t = -1;
+  }
+}
+
 /** The key this browser keeps the proof under (localStorage): {count, first, last}, first and last as ISO dates. */
 export const PROVED_KEY = 'nightfactor.proved';
 
