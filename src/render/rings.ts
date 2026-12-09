@@ -128,7 +128,7 @@ attribute vec3 aShape; // its sides (0 a circle, 3 to 6 a polygon, -1 a circle w
 attribute float aFill; // the puzzle field: 2 the bikes fill every lane of its row, 1 some, 0 none
 varying float vFill;
 varying vec2 vQ;
-varying float vS, vFlare, vFade, vLast, vLine, vDepth, vFar, vSides, vTurn, vScale;
+varying float vS, vFlare, vFade, vLast, vLine, vDepth, vFar, vSides, vTurn, vScale, vThin;
 void main() {
   vScale = aShape.z;
   vFill = aFill;
@@ -147,6 +147,10 @@ void main() {
   float grow = 1.0;
   // (a bigger ring, a shape row over several lanes, a little thicker line: by the root of its size)
   vLine = min(0.45, max(0.06 * sqrt(aShape.z), px * 1.1) / (uR * aShape.z));
+  // (a big circle far off: its line held to an eighth of its radius, dimmed as it would have widened past that, so it stays
+  // a thin ring of light rather than a thick band)
+  vThin = 1.0;
+  if (aShape.z > 1.01) { vThin = min(1.0, 0.12 / vLine); vLine = min(vLine, 0.12); }
   vFar = smoothstep(80.0, 400.0, depth);
   vQ = position.xy * 2.0 * 1.25;
   vec4 local = vec4(position.x * 2.0 * 1.25 * uR * grow, uR * uRise + position.y * 2.0 * 1.25 * uR * grow, 0.0, 1.0);
@@ -162,7 +166,7 @@ uniform float uPhase, uWave, uTime, uR, uRise, uSunk;
 uniform vec3 uFull, uSome;
 varying float vFill;
 varying vec2 vQ;
-varying float vS, vFlare, vFade, vLast, vLine, vDepth, vFar, vSides, vTurn, vScale;
+varying float vS, vFlare, vFade, vLast, vLine, vDepth, vFar, vSides, vTurn, vScale, vThin;
 float pulse(float s) {
   float f = fract(uPhase + s / uWave);
   return exp(-4.5 * f) * min(1.0, (1.0 - f) / 0.04);
@@ -187,11 +191,13 @@ void main() {
   // the ring's line, and a soft halo round it (wider as a pulse goes through it, and in a burst)
   float d = abs(r - 1.0);
   float w = vLine * (1.0 + 0.6 * last + 0.8 * wave + 2.0 * burst);
-  float line = exp(-d * d / (w * w));
+  float line = exp(-d * d / (w * w)) * vThin;
   // (the halo kept within its quad: far off, where the line is widened to stay a pixel and more, a halo as wide grew
   // past the quad's edges and was cut off square, its corners showing; Ed, 2026-12-09)
   float wh = min(w, 0.06);
-  float edgeQ = 1.0 - smoothstep(1.0, 1.22, max(abs(vQ.x), abs(vQ.y)));
+  // (faded by the distance out from the centre, not the square's edges, so whatever is cut off is cut round: the far
+  // circle's thick line was cut square at the quad, its glow showing corners; Ed, 2026-12-09, with a picture)
+  float edgeQ = 1.0 - smoothstep(1.06, 1.24, length(vQ));
   float halo = exp(-d * d / (0.02 + 4.0 * wh * wh)) * 0.25 * edgeQ;
   // nothing under the ribbon (the ring's foot is just clear of it, but the bow can lift the ribbon a little)
   float under = max(burst, smoothstep(-uRise + 0.02, -uRise + 0.12, vQ.y));
