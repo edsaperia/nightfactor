@@ -51,6 +51,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   titleFont.ts   Mr Dafoe, the script of "Riemann's Revenge" on the title card and the pause screen's logo: bundled (SIL Open Font License,
                  @fontsource/mr-dafoe), never fetched from Google; it replaced Yellowtail (Ed, 2026-12-08)
   obstacles.ts   everything in the road: pooling, enemy riders, hologram numbers, the lights that follow them
+  hazardCalm.ts  the calm hazard look's numbers (Ed, 2026-12-09): each part's share, the fade with distance
   obstacleKit.ts     the kit of parts the catalogue builds from: the car kit (body styles, poses, liveries, damage, turns),
                      trucks and buses, street clutter, military hardware, the huge pieces, the barricades' gates and big pieces
   bigMachines.ts the big machines' models: heavy industry, war machines and titans, the titan arches and their lit passage (original designs, a note on each)
