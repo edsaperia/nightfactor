@@ -107,6 +107,8 @@ export function sidesOf(r: Pick<Ramp, 'id' | 'sides' | 'span'>): number {
 export function ringScale(span: number | undefined): number {
   return !span || span <= 1 ? 1 : (0.5 * span + (RING_RADIUS - 0.5)) / RING_RADIUS;
 }
+/** a sunk circle's size, as a share of the half-sunk one it replaced: √2, so three quarters of it stand above the ribbon */
+const STANDING = Math.SQRT2;
 /** the middle of a row's lanes (its one lane, or the middle of a shape row's span) */
 export function rowMid(r: Pick<Ramp, 'lane' | 'span'>): number {
   return r.lane + ((r.span ?? 1) - 1) / 2;
@@ -244,7 +246,7 @@ export class RingRows {
 
   /** The bikes went through a ring row's last ring (the +1), in the lane at x: a ring of its light bursts round them. */
   burst(x: number, rampId = -1, sides = rampId >= 0 ? rowSides(rampId) : 0, scale = 1, fill = sides < -0.5 ? 2 : 0): void {
-    this.bursts.push({ x, at: this.time, sides, scale, fill });
+    this.bursts.push({ x, at: this.time, sides, scale: scale * (this.sunk ? STANDING : 1), fill });
   }
 
   /**
@@ -318,7 +320,11 @@ export class RingRows {
     u.uTime.value = this.time;
     u.uPixel.value = pixel;
     u.uR.value = RING_RADIUS * this.laneWidth;
-    const rise = this.sunk ? 0 : RING_RISE;
+    // (sunk, the puzzle field: three quarters of the circle above the ribbon, meeting it where a half-sunk one of its old
+    // size did: its centre raised by that old radius, its radius √2 times it, so its centre stands 1/√2 of its radius up.
+    // Ed, 2026-12-09: "change the jump circles such that they're 3/4 above the ribbon, but they intersect it where they
+    // do now")
+    const rise = this.sunk ? Math.SQRT1_2 : RING_RISE;
     u.uRise.value = rise;
     u.uSunk.value = this.sunk ? 1 : 0;
     // the pulses: one every RING_PULSE seconds, running towards the row's end at the speed and the chevrons' lead over it
@@ -345,7 +351,7 @@ export class RingRows {
       if (fillState === 1 && r.d <= dist && r.d > this.lastDist) this.burst(laneToX(rowMid(r)), r.id, -1, ringScale(r.span), 1);
       const x = laneToX(rowMid(r));
       const sides = sidesOf(r);
-      const g = ringScale(r.span);
+      const g = ringScale(r.span) * (this.sunk ? STANDING : 1);
       const offsets = ringOffsets(r, speed);
       for (let k = 0; k < offsets.length; k++) {
         const s = offsets[k];

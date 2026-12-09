@@ -1994,12 +1994,13 @@ function puzzleScored(s: SimState, t: Tuning, span: number): void {
  * - read (PHRASE.read to PHRASE.awkward): nothing, to see the jump and swipe to fit it;
  * - the awkward poles (puzzlePoles): one in the lane just beside the jump's lanes on the road's middle side (the way you
  *   most likely come in from), PHRASE.awkward seconds before it, and on some jumps a second in the lane just beside on
- *   the other side, PHRASE.late seconds before it, so you have to be lined up early and stay lined up;
+ *   the other side, PHRASE.late seconds before it, so you have to be lined up early and stay lined up; and always one
+ *   in the middle of its own lanes PHRASE.early seconds before it, so you cannot line up too soon either;
  * - pass (PHRASE.pass to 0): its lanes and either side of them clear;
  * - breathe (0 to PHRASE.breathe after it): nothing, and here alone the road may gain or lose a lane.
  * (A lane leaving at the edge still ends at its pole, in a breather.)
  */
-export const PHRASE = { read: 6.5, awkward: 2.2, late: 1.25, pass: 1.0, breathe: 1.0 };
+export const PHRASE = { read: 6.5, early: 3.2, awkward: 2.2, late: 1.25, pass: 1.0, breathe: 1.0 };
 
 /**
  * A jump's one or two awkward poles (PHRASE), its old ones taken away first (a jump sized afresh moves them). A pole that
@@ -2019,6 +2020,9 @@ function puzzlePoles(s: SimState, r: Ramp): void {
   const two = ((Math.imul(r.id | 0, 0x2c1b3c6d) >>> 7) & 1) === 1;
   const spots: { lane: number; T: number }[] = [{ lane: besideOn(centreSide), T: PHRASE.awkward }];
   if (two) spots.push({ lane: besideOn(-centreSide), T: PHRASE.late });
+  // (and always one more, in the middle of the jump's own lanes, early: you cannot line up too soon either. Ed,
+  // 2026-12-09: "put one more pole")
+  spots.push({ lane: r.lane + Math.floor((span - 1) / 2), T: PHRASE.early });
   const width = s.alive ? s.factors.length : 1;
   for (const { lane, T } of spots) {
     const d = r.d - T * pace;
