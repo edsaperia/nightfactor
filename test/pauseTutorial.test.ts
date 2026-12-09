@@ -81,7 +81,7 @@ describe('the gear, no sound button in play, and the tutorial button (Ed, 2026-1
     expect(hud).toContain('export const TUTORIAL_CONFIRM_FROM = 12;');
     expect(hud).toMatch(/if \(on\) this\.showTutorial\(this\.tutorialGame\?\.running\(\) \?\? false\);/);
     expect(page).toMatch(/#paused \.menu \.learn\.on \{/);
-    expect(main).toMatch(/score: \(\) => Math\.max\(state\.peak, state\.score\)/);
+    expect(main).toMatch(/score: \(\) => state\.score,/);
     expect(main).toMatch(/function endTutorial\(\): void \{[\s\S]{0,120}tutorial\.quit\(\);\s*resume\(\);/);
   });
 });

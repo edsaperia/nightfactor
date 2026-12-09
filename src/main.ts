@@ -592,8 +592,8 @@ function endTutorial(): void {
 }
 hud.tutorialButton({
   running: () => tutorial !== null && tutorial.stage !== 'done',
-  // The score is the peak (one long run: a wipeout keeps it), so a wipeout back to 2 still asks before ending a big run.
-  score: () => Math.max(state.peak, state.score),
+  // The number you are on, not the peak (Ed, 2026-12-09: "it should go from number not top score").
+  score: () => state.score,
   start: () => tutorialAgain(),
   end: () => endTutorial(),
 });
