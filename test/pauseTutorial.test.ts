@@ -17,13 +17,13 @@ describe('the opening hint and the pause screen’s tutorial button (Ed, 2026-12
 
   it('has a tutorial button inside the pause screen, and a confirm with Yes and No', () => {
     const paused = page.slice(page.indexOf('<div id="paused"'), page.indexOf('<div id="lesson"'));
-    expect(paused).toMatch(/<button class="learn" type="button">.*<span class="name">Tutorial<\/span><\/button>/);
+    expect(paused).toMatch(/<button class="learn" type="button">.*<span class="name">Tutorial<\/span><span class="state"><\/span><\/button>/);
     expect(paused).toContain('End this run and start the tutorial?');
     expect(paused).toMatch(/<button class="yes"[^>]*>Yes<\/button><button class="no"[^>]*>No<\/button>/);
   });
 
   it('goes through the confirm from T on the pause screen, and Esc closes the confirm rather than resuming', () => {
-    expect(main).toMatch(/if \(paused && !hud\.sharing && !hud\.crediting\) hud\.askTutorial\(\);/);
+    expect(main).toMatch(/if \(paused && !hud\.sharing && !hud\.crediting\) hud\.pressTutorial\(\);/);
     const handler = main.slice(main.indexOf('if (hud.confirming) {'));
     expect(handler.indexOf("e.key === 'Escape'")).toBeLessThan(handler.indexOf('togglePause()'));
     expect(handler.slice(0, handler.indexOf('return;'))).toContain('hud.closeConfirm()');
@@ -52,9 +52,36 @@ describe('the pause screen’s controls (Ed, 2026-12-08, question 528)', () => {
     expect(card).toContain('Kokoro（Apache-2.0）');
     expect(card).toContain('<a href="https://edsaperia.com"');
   });
-  it('wires Resume to the pause handler and Sound to the sound button, and Esc closes the credits', () => {
+  it('wires Resume to the pause handler and Sound to the sound, and Esc closes the credits', () => {
     expect(hud).toMatch(/querySelector<HTMLButtonElement>\('\.resume'\)[\s\S]{0,300}onPause\(\)/);
-    expect(hud).toMatch(/querySelector<HTMLButtonElement>\('\.sound'\)[\s\S]{0,300}this\.mute\.click\(\)/);
+    expect(hud).toMatch(/querySelector<HTMLButtonElement>\('\.sound'\)[\s\S]{0,300}this\.toggleSound\(\)/);
     expect(main).toMatch(/if \(hud\.sharing \|\| hud\.crediting\) \{[\s\S]{0,200}hud\.closeCredits\(\)/);
+  });
+});
+
+/** Ed, 2026-12-09: four changes to the pause button, the sound button and the pause screen's tutorial button. */
+describe('the gear, no sound button in play, and the tutorial button (Ed, 2026-12-09)', () => {
+  const corner = page.slice(page.indexOf('<div id="hud"'), page.indexOf('<div id="paused"'));
+  it('has a gear for the pause button, labelled for pause and settings, and no ♫ button in play', () => {
+    expect(corner).toMatch(/<button id="pause" type="button" aria-label="Pause and settings"><svg[^>]*>[\s\S]*stroke-dasharray/);
+    expect(page).not.toContain('id="mute"');
+    expect(page).not.toMatch(/#mute\b/);
+    expect(hud).not.toContain("el<HTMLButtonElement>('mute')");
+    // The gear is alone in the bottom right, where the sound button stood.
+    expect(page).toMatch(/#pause \{\s*position: absolute; right: 14px; bottom: 16px;/);
+  });
+  it('keeps sound on the pause screen’s Sound switch', () => {
+    const paused = page.slice(page.indexOf('<div id="paused"'), page.indexOf('<div id="lesson"'));
+    expect(paused).toMatch(/class="sound toggle"/);
+    expect(hud).toMatch(/toggleSound\(\): void \{[\s\S]{0,120}this\.onMute\(this\.muted\)/);
+  });
+  it('lights the tutorial button in the tutorial, and a press there ends it; outside, asks only from a score of 12', () => {
+    const press = hud.slice(hud.indexOf('  pressTutorial(): void {'), hud.indexOf('  private showTutorial('));
+    expect(press).toMatch(/if \(game\.running\(\)\) game\.end\(\);\s*else if \(game\.score\(\) < TUTORIAL_CONFIRM_FROM\) game\.start\(\);\s*else this\.askTutorial\(\);/);
+    expect(hud).toContain('export const TUTORIAL_CONFIRM_FROM = 12;');
+    expect(hud).toMatch(/if \(on\) this\.showTutorial\(this\.tutorialGame\?\.running\(\) \?\? false\);/);
+    expect(page).toMatch(/#paused \.menu \.learn\.on \{/);
+    expect(main).toMatch(/score: \(\) => Math\.max\(state\.peak, state\.score\)/);
+    expect(main).toMatch(/function endTutorial\(\): void \{[\s\S]{0,120}tutorial\.quit\(\);\s*resume\(\);/);
   });
 });

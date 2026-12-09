@@ -126,7 +126,7 @@ src/audio/     Sound, driven by the same events.
                  biquads, a waveshaper's saturation and bit-crush, a faint hiss, the odd dropout and crackle, mixed with
                  the clean voice by its strength); the tape (cassette keys, motor, the answering machine's beeps, a
                  rewind) synthesised at each section's start and end; the place in the reading and the switch saved in
-                 localStorage; on the game's AudioContext, so the sound button and pausing stop it too
+                 localStorage; on the game's AudioContext, so the Sound switch and pausing stop it too
   reading/lines.json  the reading: every line with its id and text, in order, equations said in words, with flags for repeated,
                  added and moved lines, where each section starts and ends (the tape), and how to say Riemann
 src/hud.ts     The score (the peak), banners, the best score (saved in the browser, shown nowhere), the pause screen's logo, score and controls (Resume, Tutorial, QR code, the Voice and Sound switches, the Credits card, Debug); sizes, places and glows the dial.

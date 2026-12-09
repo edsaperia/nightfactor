@@ -459,8 +459,9 @@ window.addEventListener('keydown', (e) => {
     // Taken: the same Space must not also pause the ride it has just started.
     e.preventDefault();
   } else if (e.key === 't' || e.key === 'T') {
-    // On the pause screen T asks first, as its tutorial button does (Ed, 2026-12-08, question 526).
-    if (paused && !hud.sharing && !hud.crediting) hud.askTutorial();
+    // On the pause screen T is its tutorial button (Ed, 2026-12-08, question 526; 2026-12-09): it asks first from a score
+    // of 12, and in the tutorial it ends it.
+    if (paused && !hud.sharing && !hud.crediting) hud.pressTutorial();
     else leaveTitle(true);
   }
 });
@@ -578,7 +579,22 @@ function tutorialAgain(): void {
 }
 /** the bikes come back on the next frame drawn (tutorialAgain) */
 let revealBikes = false;
-hud.tutorialButton(() => tutorialAgain());
+/**
+ * The pause screen's lit Tutorial button, in the tutorial (Ed, 2026-12-09: "toggling it ends the tutorial"): the game
+ * resumes and the tutorial closes as its last card does (src/tutorial.ts, quit), play going on from where the rider is.
+ */
+function endTutorial(): void {
+  if (!paused || !tutorial) return;
+  tutorial.quit();
+  resume();
+}
+hud.tutorialButton({
+  running: () => tutorial !== null && tutorial.stage !== 'done',
+  // The score is the peak (one long run: a wipeout keeps it), so a wipeout back to 2 still asks before ending a big run.
+  score: () => Math.max(state.peak, state.score),
+  start: () => tutorialAgain(),
+  end: () => endTutorial(),
+});
 
 /**
  * A fresh run, for the debug panel only (a changed lane count or starting score, a pinned palette).
@@ -1024,6 +1040,8 @@ crashes = startCrashLog(
 
 // Handy in the browser console, and for automated checks.
 (window as unknown as Record<string, unknown>).battlebike = {
+  /** sound on or off, as the pause screen's Sound switch does (the corner ♫ button is gone), for automated checks */
+  toggleSound: () => hud.toggleSound(),
   get state() {
     return state;
   },
