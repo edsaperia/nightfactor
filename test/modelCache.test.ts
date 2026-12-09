@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { catalogueModel, catalogueStats } from '../src/render/obstacleCatalogue';
 import { TextureCache } from '../src/render/textureCache';
+import { trimSpares } from '../src/render/obstacles';
 
 describe('the obstacle model cache', () => {
   afterEach(() => TextureCache.roots.clear());
@@ -19,5 +20,17 @@ describe('the obstacle model cache', () => {
     expect(disposed).toBe(false);
     expect(catalogueModel(5, 1)).toBe(worn);
     expect(catalogueStats().models).toBeLessThanOrEqual(48 + 9);
+  });
+});
+
+describe('the enemy riders\' spare bikes', () => {
+  it('keeps at most the limit, oldest let go first, empty kinds dropped', () => {
+    const pools = new Map<string, number[]>([['a', []], ['b', [1, 2]], ['c', [3]], ['d', [4, 5, 6]]]);
+    const freed: number[] = [];
+    trimSpares(pools, 3, (n) => freed.push(n));
+    expect(freed).toEqual([1, 2, 3]);
+    expect([...pools.entries()]).toEqual([['d', [4, 5, 6]]]);
+    trimSpares(pools, 6, (n) => freed.push(n));
+    expect(freed).toHaveLength(3);
   });
 });

@@ -35,6 +35,23 @@ const REAL_LIGHTS = 3;
 const NO_SHAPE = new THREE.BufferGeometry();
 /** Enemy riders' bikes kept for the next rider of the same prime, at most. */
 const SPARE_RIDER_BIKES = 6;
+/**
+ * Keep at most `most` things in pools keyed by kind (a Map's oldest keys first, emptied keys dropped), handing
+ * each one let go to `free`.
+ */
+export function trimSpares<T>(pools: Map<string, T[]>, most: number, free: (t: T) => void): void {
+  let kept = 0;
+  for (const l of pools.values()) kept += l.length;
+  for (const [k, list] of pools) {
+    while (list.length && kept > most) {
+      free(list.shift()!);
+      kept--;
+    }
+    if (!list.length) pools.delete(k);
+    if (kept <= most) break;
+  }
+}
+
 /** How long a frame may spend building obstacle models and enemy bikes (ms); see `setLevel`. */
 const BUILD_BUDGET = 4;
 /** How brightly the prime-coloured accents burn (above 1, so the bloom catches them). */
@@ -877,15 +894,7 @@ float lightLevel(float b) {
       // Keep the spares few: at huge numbers nearly every rider carries a prime never seen before, so a spare is
       // seldom used again, and each holds a whole bike on the graphics card (Ed's iPhone crash of 2026-12-09: 26
       // kept, with 31 of your own, about 2,000 of the 3,700 shapes).
-      let kept = 0;
-      for (const l of this.spareBikes.values()) kept += l.length;
-      while (kept > SPARE_RIDER_BIKES) {
-        const [oldest, bikes] = this.spareBikes.entries().next().value as [string, Bike[]];
-        const b = bikes.shift()!;
-        b.dispose();
-        kept--;
-        if (!bikes.length) this.spareBikes.delete(oldest);
-      }
+      trimSpares(this.spareBikes, SPARE_RIDER_BIKES, (b) => b.dispose());
     }
     v.level = 0;
     v.oid = -1;
