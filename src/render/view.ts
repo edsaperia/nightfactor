@@ -1599,7 +1599,7 @@ export class View {
           this.bursts.spawn(slot.x, 1.2, e.ramp.d, c, 8, 0.45, { follow: true });
           this.bursts.ring(slot.x, e.ramp.d, c, 9, 0.5);
         }
-        this.rings.burst(this.laneToX(e.ramp.lane));
+        this.rings.burst(this.laneToX(e.ramp.lane), e.ramp.id);
         this.fovKick = Math.max(this.fovKick, 5);
       } else if (e.type === 'jump') {
         // Off the lip: each bike in the ramp's lane takes off, in a spray of the ramp's light.
