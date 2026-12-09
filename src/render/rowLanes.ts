@@ -48,7 +48,15 @@ export const CHEVRON_GAP = 9;
 /** metres an arm sweeps back for each metre out from the chevron's point */
 const CHEVRON_SWEEP = 1.6;
 /** studs along each arm of a chevron (and one at its point) */
-const CHEVRON_STUDS = 4;
+const CHEVRON_STUDS = 8;
+/**
+ * Narrower, thicker, denser (Ed, 2026-12-09: "make the chevrons slightly narrower but thicker and with denser dots"):
+ * each arm reaches CHEVRON_HALF of a lane out from the point (0.4 before), CHEVRON_STUDS studs a side (4 before), in
+ * CHEVRON_ROWS rows CHEVRON_ROW_GAP metres apart along the road (one before).
+ */
+const CHEVRON_HALF = 0.3;
+const CHEVRON_ROWS = 3;
+const CHEVRON_ROW_GAP = 0.32;
 /** metres behind the lead bike the lines are drawn from (past the camera, which backs off up to about 85 m for a long pack) */
 const BEHIND = 100;
 /** seconds a row's chevrons take to fade in if it appears nearer */
@@ -163,26 +171,28 @@ void main() {
   float cell = floor(vP.y / P);
   float ph = vP.y - cell * P; // metres back from this chevron's point (its point the nearer the circles)
   // the arms: studs at even steps out from the point, each further one swept further back
-  float half_ = 0.4 * uWidth;
+  float half_ = ${CHEVRON_HALF.toFixed(2)} * uWidth;
   float st = half_ / ${CHEVRON_STUDS.toFixed(1)};
   float ax = abs(vP.x);
   float j = clamp(floor(ax / st + 0.5), 0.0, ${CHEVRON_STUDS.toFixed(1)});
-  vec2 o = vec2(ax - j * st, ph - 1.0 - j * st * ${CHEVRON_SWEEP.toFixed(2)});
   // (kept all the way up to the circles: faded only once a whole chevron is down to a few pixels, its studs running
   // together into a V of light before that, never once they are each under a pixel apart; Ed, 2026-12-09: "they should
   // repeat all the way up to the jump")
   float seen = min(ldSeen(${CHEVRON_GAP.toFixed(1)}, fwA), ldSeen(half_ * 2.0, fwX));
-  // each stud sparkles at its own pace
-  float h = ldH(vec2(cell, j + (vP.x < 0.0 ? 17.0 : 0.0)));
-  float tw = clamp(0.45 + 0.7 * sin(uTime * (4.0 + 5.0 * h) + 6.2832 * h), 0.0, 1.0);
   float w = pulse(vP.y);
-  // pinpoints, bright past the bloom's threshold so the bloom gives each its halo
-  float stud = pin(o, ${PIN.toFixed(3)} * (1.0 + 0.4 * w), fwX, fwA);
-  float lit = (0.55 + 0.9 * tw) * (0.7 + 1.8 * w);
   // blue in a lane the bikes are in, red in one they are not (Ed, 2026-12-09)
   vec3 tint = vTag > 0.5 ? uOn : uOff;
-  vec3 col = tint * stud * seen * lit * 3.0;
-  col = mix(col, vec3(1.0) * stud * seen * lit, clamp(0.35 * tw * w + 0.15 * tw, 0.0, 0.6));
+  vec3 col = vec3(0.0);
+  for (int k = 0; k < ${CHEVRON_ROWS}; k++) {
+    vec2 o = vec2(ax - j * st, ph - 1.0 - float(k) * ${CHEVRON_ROW_GAP.toFixed(2)} - j * st * ${CHEVRON_SWEEP.toFixed(2)});
+    // each stud sparkles at its own pace
+    float h = ldH(vec2(cell * 3.0 + float(k), j + (vP.x < 0.0 ? 17.0 : 0.0)));
+    float tw = clamp(0.45 + 0.7 * sin(uTime * (4.0 + 5.0 * h) + 6.2832 * h), 0.0, 1.0);
+    // pinpoints, bright past the bloom's threshold so the bloom gives each its halo
+    float stud = pin(o, ${PIN.toFixed(3)} * (1.0 + 0.4 * w), fwX, fwA) * seen;
+    float lit = (0.55 + 0.9 * tw) * (0.7 + 1.8 * w);
+    col = max(col, mix(tint * 3.0, vec3(1.0), clamp(0.35 * tw * w + 0.15 * tw, 0.0, 0.6)) * stud * lit);
+  }
   // fading in at its far start and out past the circles; nothing in the camera's face or beyond the rings' reach
   float ends = smoothstep(-${LINE_AFTER.toFixed(1)}, ${(-LINE_AFTER + 50).toFixed(1)}, vP.y) * (1.0 - smoothstep(vBefore - 80.0, vBefore, vP.y));
   col *= ends * vFade * smoothstep(1.0, 4.0, vDepth) * (1.0 - smoothstep(${(RING_SHOW - 140).toFixed(1)}, ${RING_SHOW.toFixed(1)}, vDepth));
