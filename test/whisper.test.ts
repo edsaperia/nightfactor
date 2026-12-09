@@ -28,14 +28,27 @@ describe('the whisper', () => {
   it('has the reading in order, every line with a unique id, l001 upwards', () => {
     const ids = lineIds(entries);
     expect(ids.length).toBeGreaterThan(150);
-    ids.forEach((id, i) => expect(id).toBe(`l${String(i + 1).padStart(3, '0')}`));
+    // Ids stay put when lines are cut (a gap) or split (a letter: l019b after l019; Ed's edit, 2026-12-09), so each
+    // file keeps its name; they only ever increase.
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const id of ids) expect(id).toMatch(/^l\d{3}[a-z]?$/);
+    for (let i = 1; i < ids.length; i++) expect(ids[i] > ids[i - 1], `${ids[i - 1]} then ${ids[i]}`).toBe(true);
+    expect(ids[0]).toBe('l001');
     // It opens with Ed's line, then the paper from "All sums over j use positive integers" (Ed, 2026-12-08).
     expect(entries.find((e) => e.id === 'l001')?.text).toBe("It's a proof of the Riemann Hypothesis...");
     expect(entries.find((e) => e.id === 'l002')?.text).toBe('All sums over j use positive integers.');
-    // The acknowledgements come last.
-    const last = entries.filter((e) => e.id).slice(-6);
-    expect(last.every((e) => e.section === 'Acknowledgements')).toBe(true);
-    expect(last.at(-1)?.text).toMatch(/Olga Holtz/);
+    // Ed's edit (2026-12-09): the acknowledgements cut, so the reading ends with section 5; ChatGPT and Claude are not
+    // mentioned anywhere in the script; the critical repeats said again slowly, word by word, as lines of their own.
+    const lines = entries.filter((e) => e.id);
+    expect(lines.some((e) => e.section === 'Acknowledgements')).toBe(false);
+    expect(lines.at(-1)?.id).toBe('l286');
+    expect(JSON.stringify(doc)).not.toMatch(/chatgpt|claude/i);
+    for (const gone of ['l030', 'l031', 'l275', 'l276', 'l287', 'l288', 'l289', 'l290', 'l291', 'l292']) expect(ids).not.toContain(gone);
+    const text = (id: string) => entries.find((e) => e.id === id)?.text;
+    expect([text('l019'), text('l019b')]).toEqual(['Then the Riemann Hypothesis holds...', 'The Riemann. Hypothesis. Holds.']);
+    expect([text('l279'), text('l279b')]).toEqual(['then the Riemann Hypothesis holds...', 'then the Riemann. Hypothesis. holds.']);
+    expect(ids.indexOf('l019b')).toBe(ids.indexOf('l019') + 1);
+    expect(ids.indexOf('l279b')).toBe(ids.indexOf('l279') + 1);
   });
 
   it('says every line in words: no LaTeX, no symbols left to read aloud', () => {

@@ -7,10 +7,10 @@
  "pronunciation": {
   "Riemann": "REE-mun, the stress on the first syllable (Ed, 2026-12-08)"
  },
- "notes": "Read in order from 'All sums over j use positive integers' (Ed, 2026-12-08), after an added opening line; the title, abstract and the introduction's first paragraph are left out, and the acknowledgements are moved to the end. Every equation is read aloud as a mathematician might say it. Long sentences are split at natural pauses; '...' marks a pause. Flags: 'repeat' lines say a critical phrase twice; 'added' lines are not in the paper; 'moved' lines come from earlier in the paper. 'sectionStart' and 'sectionEnd' mark where the cassette and answering-machine sounds play. Each line's audio is public/whisper/<id>.m4a; replace that file to swap in a real recording. Changes from the original are indicated here as CC BY asks.",
+ "notes": "Read in order from 'All sums over j use positive integers' (Ed, 2026-12-08), after an added opening line; the title, abstract and the introduction's first paragraph are left out; Ed cut (2026-12-09) the acknowledgements, the introduction's last two lines (the calculations outside its scope, the date of the theorems quoted) and section 5's two lines on a bound outside its scope. Every equation is read aloud as a mathematician might say it. Long sentences are split at natural pauses; '...' marks a pause. Flags: 'repeat' lines say a critical phrase twice; since Ed's edit of 2026-12-09 the Riemann Hypothesis holding is said again as a line of its own, slowly, word by word (l019b after l019, l279b after l279, flagged 'slow': each full stop a pause when rendered; a split adds a letter to the id, and a cut leaves a gap in the numbers); 'added' lines are not in the paper; 'sectionStart' and 'sectionEnd' mark where the cassette and answering-machine sounds play. Each line's audio is public/whisper/<id>.m4a; replace that file to swap in a real recording. Changes from the original are indicated here as CC BY asks.",
  "entries": [
   {
-   "skip": "the title, the author line and the abstract: the reading starts at \"All sums over j use positive integers\" (Ed, 2026-12-08); the abstract's acknowledgements are at the end",
+   "skip": "the title, the author line and the abstract: the reading starts at \"All sums over j use positive integers\" (Ed, 2026-12-08)",
    "section": "Front matter"
   },
   {
@@ -112,8 +112,14 @@
   {
    "id": "l019",
    "section": "1. Introduction",
-   "text": "Then the Riemann Hypothesis holds... Then the Riemann Hypothesis holds.",
-   "repeat": true
+   "text": "Then the Riemann Hypothesis holds..."
+  },
+  {
+   "id": "l019b",
+   "section": "1. Introduction",
+   "text": "The Riemann. Hypothesis. Holds.",
+   "repeat": true,
+   "slow": true
   },
   {
    "id": "l020",
@@ -164,21 +170,7 @@
   {
    "id": "l029",
    "section": "1. Introduction",
-   "text": "Sections four and five then identify the finite-place estimate needed to apply it."
-  },
-  {
-   "skip": "skip (moved to the end, with the acknowledgements): \"The weights and unitary groups come from work of Alpöge/Claude [1]. Sernau's formalization [6] and Rubinstein's exposition [5] guided our reading.\"",
-   "section": "1. Introduction"
-  },
-  {
-   "id": "l030",
-   "section": "1. Introduction",
-   "text": "The required calculations are outside the scope of this note."
-  },
-  {
-   "id": "l031",
-   "section": "1. Introduction",
-   "text": "All theorems quoted here predate November the twentieth, twenty twenty-six.",
+   "text": "Sections four and five then identify the finite-place estimate needed to apply it.",
    "sectionEnd": true
   },
   {
@@ -1409,17 +1401,6 @@
    "text": "can be identified with equivariant homomorphisms from the class group of an explicit real abelian field, with p inverted."
   },
   {
-   "id": "l275",
-   "section": "5. What the determinant estimates must prove",
-   "text": "A bound for that contribution, together with the other non-ordinary terms, and the terminal pairing, at the strength of A,"
-  },
-  {
-   "id": "l276",
-   "section": "5. What the determinant estimates must prove",
-   "text": "is, however, outside the scope of this note... outside the scope of this note.",
-   "repeat": true
-  },
-  {
    "id": "l277",
    "section": "5. What the determinant estimates must prove",
    "text": "Corollary five point two. Arithmetic sufficient condition."
@@ -1432,8 +1413,14 @@
   {
    "id": "l279",
    "section": "5. What the determinant estimates must prove",
-   "text": "then the Riemann Hypothesis holds... then the Riemann Hypothesis holds.",
-   "repeat": true
+   "text": "then the Riemann Hypothesis holds..."
+  },
+  {
+   "id": "l279b",
+   "section": "5. What the determinant estimates must prove",
+   "text": "then the Riemann. Hypothesis. holds.",
+   "repeat": true,
+   "slow": true
   },
   {
    "id": "l280",
@@ -1469,41 +1456,6 @@
    "id": "l286",
    "section": "5. What the determinant estimates must prove",
    "text": "Apply Theorem one point one, with arbitrarily small alpha.",
-   "sectionEnd": true
-  },
-  {
-   "id": "l287",
-   "section": "Acknowledgements",
-   "text": "The weights and unitary groups come from work of Alpöge and Claude.",
-   "moved": true,
-   "sectionStart": true
-  },
-  {
-   "id": "l288",
-   "section": "Acknowledgements",
-   "text": "Sernau's formalization, and Rubinstein's exposition, guided our reading.",
-   "moved": true
-  },
-  {
-   "id": "l289",
-   "section": "Acknowledgements",
-   "text": "AI Use Acknowledgment."
-  },
-  {
-   "id": "l290",
-   "section": "Acknowledgements",
-   "text": "This work, including the writing, was performed using ChatGPT Astra 6.2 Max."
-  },
-  {
-   "id": "l291",
-   "section": "Acknowledgements",
-   "text": "The author takes full responsibility for the accuracy of all results presented here."
-  },
-  {
-   "id": "l292",
-   "section": "Acknowledgements",
-   "text": "The Riemann Hypothesis for humans... by Olga Holtz.",
-   "added": true,
    "sectionEnd": true
   }
  ]

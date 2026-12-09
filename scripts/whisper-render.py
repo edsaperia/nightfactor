@@ -10,7 +10,9 @@ The test voice (Ed, question 510: an open-source voice for testing, a real recor
 Then each line is made a whisper:
   1. spoken slowly, measured and low (Ed, 2026-12-08: "slow and measured, sultry"): Kokoro's speed 0.78, slowed
      10% more by the whisper itself (no pitch, so no chipmunk), its formants lowered 6% for a deeper, closer voice;
-     "..." in a line is a pause; words the TTS gets wrong said as SAY gives them (Riemann is already "REE-mun"), then
+     "..." in a line is a pause; a line marked "slow" (Ed, 2026-12-09: "The Riemann. Hypothesis. Holds.") is said word by
+     word: each sentence rendered on its own, SLOW_PAUSE seconds of silence at each full stop (Kokoro alone runs them
+     together); words the TTS gets wrong said as SAY gives them (Riemann is already "REE-mun"), then
   2. whispered by resynthesis: a short-time spectrum every 5 ms; its smooth envelope (cepstrally liftered, so the
      harmonics of the voiced pitch are gone, only the formants are left) shapes fresh white noise; overlap-add.
      A whisper has no voiced pitch at all, only breath through the shapes of the mouth, and so has this.
@@ -54,6 +56,10 @@ SAY = [
     # the variable a ("ay"), not the article ("uh"): before punctuation or maths words, or after "phi"
     (re.compile(r"\ba\b(?=\s*(?:[,.;]|up to|minus|equal|over|to the|B\b|n of|h\b|k\b|onto|for the fibre|which|and h|times))|(?<=phi )a\b"), 'eh'),
 ]
+
+
+# the silence at each full stop in a line marked "slow", seconds (before the whisper's own 10% stretch)
+SLOW_PAUSE = 0.6
 
 
 def say(text: str) -> str:
@@ -188,8 +194,24 @@ def main() -> None:
     for k, e in enumerate(lines):
         if only and e['id'] not in only:
             continue
-        samples, sr = tts.create(say(e['text']), voice=a.voice, speed=a.speed, lang='en-gb' if a.voice.startswith('b') else 'en-us')
-        y = level(stft_whisper(resample(np.asarray(samples, dtype=np.float64), sr), seed=k))
+        lang = 'en-gb' if a.voice.startswith('b') else 'en-us'
+        if e.get('slow'):
+            # word by word: each sentence alone (its own silence trimmed), a pause at each full stop
+            parts = []
+            for i, sentence in enumerate(s for s in re.split(r'(?<=\.)\s+', e['text']) if s.strip()):
+                samples, sr = tts.create(say(sentence), voice=a.voice, speed=a.speed, lang=lang)
+                x = resample(np.asarray(samples, dtype=np.float64), sr)
+                loud = np.flatnonzero(np.abs(x) > 0.01)
+                if loud.size:
+                    x = x[max(0, loud[0] - int(0.03 * SR)): loud[-1] + int(0.08 * SR)]
+                if i:
+                    parts.append(np.zeros(int(SLOW_PAUSE * SR)))
+                parts.append(x)
+            voice = np.concatenate(parts)
+        else:
+            samples, sr = tts.create(say(e['text']), voice=a.voice, speed=a.speed, lang=lang)
+            voice = resample(np.asarray(samples, dtype=np.float64), sr)
+        y = level(stft_whisper(voice, seed=k))
         with tempfile.TemporaryDirectory() as tmp:
             w = os.path.join(a.keep_wav or tmp, f"{e['id']}.wav")
             if a.keep_wav:
