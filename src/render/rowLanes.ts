@@ -126,7 +126,10 @@ void main() {
   float ax = abs(vP.x);
   float j = clamp(floor(ax / st + 0.5), 0.0, ${CHEVRON_STUDS.toFixed(1)});
   vec2 o = vec2(ax - j * st, ph - 1.0 - j * st * ${CHEVRON_SWEEP.toFixed(2)});
-  float seen = ldSeen(st, fwM);
+  // (kept all the way up to the circles: faded only once a whole chevron is down to a few pixels, its studs running
+  // together into a V of light before that, never once they are each under a pixel apart; Ed, 2026-12-09: "they should
+  // repeat all the way up to the jump")
+  float seen = ldSeen(half_ * 2.0, fwM);
   // each stud sparkles at its own pace
   float h = ldH(vec2(cell, j + (vP.x < 0.0 ? 17.0 : 0.0)));
   float tw = clamp(0.45 + 0.7 * sin(uTime * (4.0 + 5.0 * h) + 6.2832 * h), 0.0, 1.0);
@@ -221,6 +224,7 @@ export class RowLanes {
   private readonly m4 = new THREE.Matrix4();
   private seen = new Map<number, number>();
   private time = 0;
+  private gaps: { lo: number; hi: number; from: number; to: number }[] = [];
 
   constructor() {
     this.group.add(this.lanes.mesh, this.chevrons.mesh);
@@ -237,6 +241,15 @@ export class RowLanes {
     dist: number, speed: number, dt: number, laneWidth: number, laneToX: (lane: number) => number, lift: (d: number) => number,
   ): void {
     this.time += dt;
+    // where a jump's chevrons are, they stand in for the lane lines along its lanes' edges (Ed, 2026-12-09: "chevrons
+    // replace lines where they are")
+    const gaps: { lo: number; hi: number; from: number; to: number }[] = [];
+    for (const r of ramps) {
+      if (!r.ring || !r.span || r.span < 2) continue;
+      const offsets = ringOffsets(r, speed);
+      gaps.push({ lo: r.lane - 0.5, hi: r.lane + r.span - 0.5, from: r.d - offsets[offsets.length - 1] * LINE_BEFORE, to: r.d + LINE_AFTER });
+    }
+    this.gaps = gaps;
     this.updateLanes(on, road, strips, dist, laneToX, lift);
     this.updateChevrons(ramps, dist, speed, dt, laneWidth, laneToX, lift);
   }
@@ -260,7 +273,14 @@ export class RowLanes {
           for (const e of laneEdges(seg.left, seg.right)) {
             // (a line new with this stretch, where a lane grew at the edge, fades in as the ribbon grows out to it)
             const fresh = prev !== null && (e < prev.left || e > prev.right);
-            addLine(st, this.m4, laneToX(e), a, b, dist, 1, (d) => -(d % WRAP), 0, fresh ? seg.d : NaN, lift);
+            // (left out where a jump's chevrons cover this edge)
+            let from = a;
+            const cuts = this.gaps.filter((g) => e > g.lo - 0.01 && e < g.hi + 0.01 && g.to > a && g.from < b).sort((p, q) => p.from - q.from);
+            for (const g of cuts) {
+              if (g.from > from) addLine(st, this.m4, laneToX(e), from, g.from, dist, 1, (d) => -(d % WRAP), 0, fresh ? seg.d : NaN, lift);
+              from = Math.max(from, g.to);
+            }
+            if (b > from) addLine(st, this.m4, laneToX(e), from, b, dist, 1, (d) => -(d % WRAP), 0, fresh ? seg.d : NaN, lift);
           }
         }
       }
