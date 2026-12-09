@@ -12,7 +12,7 @@ import { perfEnd, perfStart } from '../perf';
 import { TextureCache } from './textureCache';
 import { makeRng, pick, range, type Rng } from '../sim/rng';
 import { CLASS_SHAPE, classForLevel, colossusTier, hugeKind, hugeStackHeight, PILLAR_DECK, type MachineClass, type SizeClass } from '../sim/sizeClasses';
-import { drillRig, launchCrawler, militaryTransporter, radarCrawler, siegeTower } from './hugeVehicles';
+import { launchCrawler, militaryTransporter, radarCrawler, siegeTower } from './hugeVehicles';
 import { aim, tankBody, TANK_PAINTS, type TankSpec, type TankState, type TankStyle } from './tanks';
 import { felledMech, heavyMech, MECH_DESIGNS, MECH_NAMES, type MechDesign } from './mechs';
 import { AMBER, BUILDERS, buildSpire, buildStack, C, Kit, type Model } from './obstacleModels';
@@ -23,8 +23,8 @@ import {
 } from './obstacleKit';
 import { primeIndex } from '../sim/primes';
 import {
-  artillery, bridgeLayer, bucketWheel, crawlerCrane, crawlerTransporter, gatehouseCrawler, harvester, haulTruck, hoverTank, landship, missileCarrier, mobileFactory,
-  MACHINE, roadTrain, spanOf, spiderTank, straddleCrane, superTank, tunnelBorer, walker, type MachineBuilt,
+  artillery, bridgeLayer, crawlerTransporter, gatehouseCrawler, hoverTank, landship, missileCarrier, mobileFactory,
+  MACHINE, spanOf, straddleCrane, superTank, walker, type MachineBuilt,
 } from './bigMachines';
 import type { Obstacle, ObstacleKind, Wall } from '../sim/sim';
 
@@ -128,12 +128,12 @@ function machine(id: string, name: string, cls: MachineClass, lanes: 1 | 2 | 3, 
 const PREVIEW_PARAMS = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null;
 const MECH_ONLY = PREVIEW_PARAMS?.get('mech') ?? null;
 const MECH_FACE = PREVIEW_PARAMS?.get('mechface') ?? null;
-function designOf(rng: Rng): MechDesign {
-  const d = pick(rng, MECH_DESIGNS);
-  return (MECH_DESIGNS as string[]).includes(MECH_ONLY ?? '') ? (MECH_ONLY as MechDesign) : d;
+function designOf(rng: Rng, designs: readonly MechDesign[] = MECH_DESIGNS): MechDesign {
+  const d = pick(rng, designs);
+  return (designs as string[]).includes(MECH_ONLY ?? '') ? (MECH_ONLY as MechDesign) : d;
 }
-function mechOf(k: Kit, H: number, b: number, rng: Rng, cx = 0, wide = 0): MachineBuilt {
-  const d = designOf(rng);
+function mechOf(k: Kit, H: number, b: number, rng: Rng, cx = 0, wide = 0, designs: readonly MechDesign[] = MECH_DESIGNS): MachineBuilt {
+  const d = designOf(rng, designs);
   const toward = range(rng, 0, 1) < 0.5;
   return heavyMech(k, H, b, rng, d, cx, MECH_FACE ? MECH_FACE === 'toward' : toward, wide);
 }
@@ -142,6 +142,16 @@ function felledOf(k: Kit, box: Box, lanes: 2 | 3, b: number, rng: Rng): MachineB
   return felledMech(k, box, lanes, cx, hw, b, rng, designOf(rng));
 }
 
+/**
+ * A light mech's height against its class's box (the industry box, 4.0 units): 8 units, two thirds of a titan's heavy
+ * mech (1.7 times the titans' 7.0); striding over two lanes 9.6 (the titan's 14.7). Only the designs that keep
+ * everything below 2.0 units in their lane at that size: Warden's blade and Brute's fists hang to about 1.4 there (they
+ * need 11 units or more), and Stevedore is the dock mech in industrial yellow.
+ */
+const LIGHT_MECH = 2.0;
+const LIGHT_STRIDE = 2.4;
+export const LIGHT_DESIGNS: readonly MechDesign[] = ['bulwark', 'longbow', 'hailstorm'];
+
 /** Each heavy mech design as a one-lane titan, for the garage (garage.html?catalogue&page=mechs). */
 export const MECH_VARIANTS: Variant[] = MECH_DESIGNS.map((d) => ({
   ...machine(`mech-${d}`, MECH_NAMES[d], 'titan', 1, 0, (k, box, b, rng) => heavyMech(k, box.H * 1.7, b % 3, rng, d, 0, b >= 3)),
@@ -149,16 +159,17 @@ export const MECH_VARIANTS: Variant[] = MECH_DESIGNS.map((d) => ({
 }));
 
 export const MACHINES: Variant[] = [
-  // Heavy industry, 67 to 97 (one lane alongside the huge ladder; two-lane pieces with the scaffolding and the gantry).
-  machine('haul-truck', 'mining haul truck', 'industry', 1, 2, haulTruck),
-  machine('crawler-crane', 'crawler crane, boom down', 'industry', 1, 2, crawlerCrane),
-  machine('road-train', 'road-train', 'industry', 1, 2, roadTrain),
-  machine('harvester', 'recycling harvester', 'industry', 1, 2, harvester),
-  machine('bucket-wheel', 'bucket-wheel excavator', 'industry', 2, 1, bucketWheel),
-  machine('tunnel-borer', 'tunnel borer on its transporter', 'industry', 2, 1, tunnelBorer),
+  // 67 to 97, alongside the huge ladder (Ed, 2026-12-09: "remove the industrial machinery, replace with smaller mechs /
+  // bigger tanks"): light mechs, the heavy mechs' six designs at two thirds of a titan's height (no smaller: below 2.0
+  // units a mech keeps to its lane, so its knees need room above that), one lane or striding over two; and the heavy
+  // tanks and land fortresses (tanks.ts, `TANKS`). The two-lane pieces share the class with the scaffolding and the gantry.
+  { ...machine('light-mech', 'light mech', 'industry', 1, 4, (k, box, b, rng) => mechOf(k, box.H * LIGHT_MECH, b, rng, 0, 0, LIGHT_DESIGNS)), tallness: LIGHT_MECH * 1.15 },
+  {
+    ...machine('light-mech-striding', 'light mech striding over two lanes', 'industry', 2, 1, (k, box, b, rng) => mechOf(k, box.H * LIGHT_STRIDE, b, rng, COLUMN / 2, COLUMN / 2, LIGHT_DESIGNS)),
+    tallness: LIGHT_STRIDE * 1.15,
+  },
   // War machines, 101 to 139.
   machine('hover-tank', 'hover tank', 'war', 1, 1, hoverTank),
-  machine('spider-tank', 'spider tank', 'war', 1, 1, spiderTank),
   machine('walker', 'two-legged walker', 'war', 1, 1, walker),
   { ...machine('missile-carrier', 'missile carrier', 'war', 1, 1, missileCarrier), tallness: 1.35 },
   machine('super-tank', 'super-heavy tank', 'war', 2, 1, superTank),
@@ -182,7 +193,6 @@ export const MACHINES: Variant[] = [
   { ...machine('straddle-crane', 'straddle crane (arch)', 'titan', 3, 1, straddleCrane), arch: true, tallness: 1.35 },
   // The huge band's own colossi (tuning.hugeVehicles; Ed, 2026-12-08, question 491), taller decade by decade.
   { ...machine('launch-crawler', 'launch crawler', 'colossus', 1, 2.5, launchCrawler), colossus: { base: 9, grow: 0.22 } },
-  { ...machine('drill-rig', 'drill rig crawler', 'colossus', 1, 2.5, drillRig), colossus: { base: 9, grow: 0.22 } },
   { ...machine('siege-tower', 'siege tower crawler', 'colossus', 1, 2.5, siegeTower), colossus: { base: 9, grow: 0.22 } },
   { ...machine('radar-crawler', 'radar crawler', 'colossus', 1, 2.5, radarCrawler), colossus: { base: 9, grow: 0.22 } },
   {
@@ -195,10 +205,9 @@ export const MACHINES: Variant[] = [
  * The big machines also drawn as colossi in the huge band (Ed, 2026-12-08, question 491: trucks, tanks, war machines
  * and titans share it with the spires), larger there: on the titans' box, 1.6 times their own height and growing.
  */
-// (Not the tunnel borer, the artillery, the missile carrier nor the felled titan: their size is set by their barrel,
-// canister or body lying down, so they would not grow with the number.)
-const COLOSSAL = ['haul-truck', 'crawler-crane', 'road-train', 'harvester', 'hover-tank', 'spider-tank', 'walker', 'war-mech',
-  'bucket-wheel', 'super-tank', 'war-mech-striding'];
+// (Not the artillery, the missile carrier nor the felled titan: their size is set by their barrel, canister or body
+// lying down, so they would not grow with the number. The heavy tanks and land fortresses are colossi too: `TANKS`.)
+const COLOSSAL = ['light-mech', 'hover-tank', 'walker', 'war-mech', 'light-mech-striding', 'super-tank', 'war-mech-striding'];
 for (const v of MACHINES) if (COLOSSAL.includes(v.id)) v.classes.push('colossus');
 
 /** A variant's box as a colossus at a tier (see `Variant.colossus`): the titans' length and width, its own height, growing. */
@@ -284,6 +293,28 @@ export const TANKS: Variant[] = [
       return { top, debris: MACHINE.warGrey, lightPower: 32 };
     },
   },
+  // One lane, 67 to 97 in place of the industrial machines (Ed, 2026-12-09: "bigger tanks"), and drawn larger as colossi:
+  // a heavy tank longer and taller than the war machines' siege tank, and a land fortress, the three-lane fortress tank
+  // brought down to one lane (its guns kept near its lane). A colossus's height grows slowly with its number (a tank is
+  // low; it would be a block at the ceiling).
+  {
+    id: 'heavy-tank', name: 'heavy tank', classes: ['industry', 'colossus'], lanes: 1, angles: 2, weight: 2, builds: 4, tank: true,
+    colossus: { base: 5, grow: 0.05 },
+    buildName: TANK_NAMES(['away', 'toward', 'burning, away', 'abandoned, toward']),
+    build(k, box, b, rng, skew) {
+      const top = laneTank(k, rng, box, 'heavy', (['sound', 'sound', 'burning', 'abandoned'] as TankState[])[b], b % 2 === 1, skew, { len: box.L * 2 * 0.78, height: 0.8, gunScale: 1 });
+      return { top, debris: MACHINE.warGrey, light: b === 2 ? new THREE.Color(1, 0.42, 0.06) : NEUTRAL.clone(), lightPower: 34 };
+    },
+  },
+  {
+    id: 'land-fortress', name: 'land fortress', classes: ['industry', 'colossus'], lanes: 1, angles: 2, weight: 2, builds: 3, tank: true,
+    colossus: { base: 5, grow: 0.05 },
+    buildName: TANK_NAMES(['away', 'toward', 'burning, away']),
+    build(k, box, b, rng, skew) {
+      const top = laneTank(k, rng, box, 'fortress', b === 2 ? 'burning' : 'sound', b === 1, skew, { len: box.L * 2 * 0.86, height: 0.85, gunScale: 0.9, ...aim(k, 0.3) });
+      return { top, debris: MACHINE.warGrey, light: b === 2 ? new THREE.Color(1, 0.42, 0.06) : NEUTRAL.clone(), lightPower: 38 };
+    },
+  },
   // Two lanes, among the large: a battle tank across both, broadside or half-turned.
   {
     id: 'tank-across', name: 'battle tank across two lanes', classes: ['truck', 'heavy'], lanes: 2, weight: 1, builds: 4, tank: true,
@@ -332,6 +363,23 @@ export const TANKS: Variant[] = [
         top = tankBody(k, s);
       });
       return { top, debris: s.paint, lightPower: 36 };
+    },
+  },
+  // Two lanes, 67 to 97 (and as a colossus): a fortress tank across both, bigger than the twin-gun heavy.
+  {
+    id: 'fortress-two', name: 'fortress tank across two lanes', classes: ['industry', 'colossus'], lanes: 2, weight: 1, builds: 3, tank: true,
+    colossus: { base: 5, grow: 0.05 },
+    buildName: TANK_NAMES(['away', 'toward', 'across, burning']),
+    build(k, box, b, rng) {
+      const { cx, hw } = spanOf(2, box.W);
+      const across = b === 2;
+      const len = across ? hw * 2 + 0.8 : box.L * 2 * 0.9;
+      const s = tankSpec(k, rng, 'fortress', across ? 'burning' : 'sound', len, across ? Math.min(box.L * 1.4, 5.2) : hw * 2 * 0.97, box.H * 0.9);
+      let top = 0;
+      k.frame([cx, 0, 0], [0, b === 0 ? 0 : b === 1 ? Math.PI : Math.PI / 2, 0], 1, () => {
+        top = tankBody(k, s);
+      });
+      return { top, debris: s.paint, light: across ? new THREE.Color(1, 0.42, 0.06) : NEUTRAL.clone(), lightPower: 40 };
     },
   },
   // Three lanes, among the titans (149 to 199): a fortress tank, and a graveyard of wrecks.

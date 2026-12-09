@@ -93,13 +93,15 @@ function paintCells(): Cell[] {
 
 /**
  * The big machines (tuning.bigMachines): every variant, each column of a two- or three-lane piece with its
- * own prime of the class. &builds=all shows every build (as found, another pose, burning).
+ * own prime of the class, and the tank family's tanks of those classes (67 to 97 is light mechs and heavy tanks since
+ * Ed, 2026-12-09). &builds=all shows every build (as found, another pose, burning).
  */
 function machineCells(params: URLSearchParams): Cell[] {
   const cells: Cell[] = [];
   const all = params.get('builds') === 'all';
   const tier = params.get('tier');
-  for (const v of MACHINES) {
+  const tanks = CATALOGUE.filter((v) => v.tank && ['industry', 'war', 'titan'].includes(v.classes[0]));
+  for (const v of [...MACHINES, ...tanks]) {
     const cls = v.classes[0];
     if (tier && cls !== tier) continue;
     for (let b = 0; b < (all ? v.builds : 1); b++) {
@@ -297,7 +299,7 @@ export function catalogueSheet(renderer: THREE.WebGLRenderer, scene: THREE.Scene
     paint: 'Faded paints and liveries (tinted toward the palette)', large: 'Vans (23 to 31), large (37 to 61), one lane', huge: 'Huge, one lane (67 and up)',
     two: 'Two-lane pieces: a number over each column', walls: 'Smash walls: each barricade all small primes, then mixed around a gate',
     angles: 'Cars and vans at many angles (turn picked from the id; shrunk to stay in the lane)',
-    machines: 'Big machines: heavy industry (67 to 97), war machines (101 to 139), titans (149 to 199, and their arches); a number over each lane',
+    machines: 'Big machines: light mechs and heavy tanks (67 to 97), war machines (101 to 139), titans (149 to 199, and their arches); a number over each lane',
     moving: 'Idle motion: turrets traversing, guns lifting, legs and torsos shifting, radar, drills, washing (drawing only)',
     tanks: 'Tanks: one lane (cars, vans, large, war machines), two lanes, three lanes (titans); turrets and guns aimed their own ways',
     mechs: 'Heavy mechs: one lane, feet in it, shoulders and arms over the lanes beside it',

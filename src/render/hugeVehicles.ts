@@ -1,13 +1,13 @@
 /**
  * The huge band's own vehicles (Ed, 2026-12-08, question 491: "vehicles and machines share the huge band"): from
  * 211 up a third of the big things are the decaying mega-spires and the rest are colossi, the heavy vehicles and
- * machines of a cyberpunk city in decline. Alongside the big machines drawn larger (bigMachines.ts), four tall ones
+ * machines of a cyberpunk city in decline. Alongside the big machines drawn larger (bigMachines.ts), three tall ones
  * of the huge band's own, each on the titans' box (their drawn length is the hit-box's) and growing taller decade by
  * decade of its number (`colossusTier`), so bigger numbers still look bigger; and the military hardware, two lanes
  * only as ever, riding a modular transporter as long as the box.
  *
- * Original designs, each from a real kind of machine (launch pads, oil fields, sieges, early-warning radar, heavy
- * haulage), not from any film's or game's. Built like the rest of the catalogue: front toward the far end (-z), the
+ * Original designs, each from a real kind of machine (launch pads, sieges, early-warning radar, heavy haulage; the
+ * drill rig crawler went with the industrial machines, Ed, 2026-12-09), not from any film's or game's. Built like the rest of the catalogue: front toward the far end (-z), the
  * end you see first toward you (+z), centred on its first lane; solid from the road up wherever its lane is blocked
  * (an armoured skirt round every running gear), and every one carries lights, fire or reflective strips.
  */
@@ -70,60 +70,6 @@ export function launchCrawler(k: Kit, box: MachineBox, b: number, rng: Rng): Mac
   if (b === 2) fire(k, [rx, base + 0.3, rz], 1.6);
   k.trim = 1;
   return { top: H + 0.4, debris: white, light: AMBER.clone(), lightPower: 60 };
-}
-
-/**
- * A drill rig crawler (a real kind of oil-field machine, on tracks): a skirted crawler with mud tanks and pipe racks,
- * a lattice derrick tapering to its crown block, a doghouse lit at its foot, the flare boom burning off gas.
- * Taller with its number: the derrick fills the height.
- */
-export function drillRig(k: Kit, box: MachineBox, b: number, rng: Rng): MachineBuilt {
-  const { L: hl, W: hw, H } = box;
-  const paint = pick(rng, [MACHINE.safety, MACHINE.mineYellow, FADED.offWhite, FADED.rustBrown]);
-  const base = 1.5;
-  k.trim = 0.5;
-  k.tint = 0.6;
-  crawlerBase(k, hl, hw, base, paint);
-  // Mud tanks at the far end, pipe racks along the deck.
-  for (let i = 0; i < 2; i++) k.box('paint', dim(paint, 0.85), [0, base + 0.9, -hl * 0.75 + i * 2.2], [hw * 1.9, 1.5, 2.0]);
-  k.tint = 0;
-  for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) k.cyl('metal', pick(k.seeds, [C.rust, C.gunmetal, C.steel]), [-hw * 0.5 + j * 0.3, base + 0.45 + i * 0.22, hl * 0.25], 0.1, hl * 0.9, 'z', 8);
-  // The derrick: four legs from the drill floor, narrowing to the crown, braced as it goes.
-  const z = -hl * 0.1;
-  const floor = base + 1.4;
-  k.box('paint', C.graphite, [0, floor, z], [hw * 2, 0.3, 3.2]);
-  const steps = Math.max(3, Math.round((H - floor) / 1.8));
-  for (let i = 0; i < steps; i++) {
-    const y0 = floor + (i / steps) * (H - floor);
-    const y1 = floor + ((i + 1) / steps) * (H - floor);
-    const w0 = hw * 0.9 * (1 - (i / steps) * 0.6);
-    const w1 = hw * 0.9 * (1 - ((i + 1) / steps) * 0.6);
-    const d0 = 1.3 * (1 - (i / steps) * 0.6);
-    const d1 = 1.3 * (1 - ((i + 1) / steps) * 0.6);
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) k.beam('metal', paint, [sx * w0, y0, z + sz * d0], [sx * w1, y1, z + sz * d1], 0.12);
-    for (const sz of [-1, 1]) k.beam('metal', dim(paint, 0.8), [-w0, y0, z + sz * d0], [w1, y1, z + sz * d1], 0.06);
-    for (const sx of [-1, 1]) k.beam('metal', dim(paint, 0.8), [sx * w0, y0, z - d0], [sx * w1, y1, z + d1], 0.06);
-    k.box('metal', dim(paint, 0.8), [0, y1, z + d1], [w1 * 2, 0.08, 0.08]);
-  }
-  k.box('metal', C.gunmetal, [0, H + 0.2, z], [hw * 0.8, 0.5, 0.9]);
-  aviation(k, 0, z + 0.5, floor, H + 0.55, 3.0);
-  // (Idle motion: the drill string turning in the derrick, a square kelly bar over the rotary table.)
-  k.moving('rotor', [0, floor, z], null, () => {
-    k.box('metal', C.steel, [0, floor + (H - floor) * 0.3, z], [0.32, (H - floor) * 0.6, 0.32]);
-    k.box('paint', MACHINE.safety, [0, floor + 0.35, z], [1.0, 0.25, 0.5]);
-  });
-  // The doghouse at the drill floor's foot, toward you, lit; the flare boom out to one side, burning (or not).
-  k.box('paint', FADED.offWhite, [0, base + 1.0, hl * 0.72], [hw * 1.8, 1.4, 1.8]);
-  windows(k, -hw * 0.7, hw * 0.7, base + 1.1, hl * 0.72 + 0.91, 3, 0.45);
-  k.beam('metal', C.steel, [hw * 0.8, floor, z - 1.6], [hw * 1.0, floor + 2.5, -hl * 0.9], 0.12);
-  if (b !== 1) fire(k, [hw * 1.0, floor + 2.5, -hl * 0.9], 1.2);
-  warnPanel(k, -hw * 0.9, hw * 0.9, base * 0.5, hl * 0.95 + 0.04, 0.5);
-  beacons(k, [0, base + 1.8, hl * 0.72], hw * 1.4, 0.24);
-  flood(k, [-hw * 0.5, floor + 2.0, z + 1.4], k.roll(0.4));
-  k.tag([hw + 0.02, base * 0.55, 0], 2.6, 0.9, 'x', Math.floor(range(k.seeds, 0, 8)));
-  if (b === 2) fire(k, [0, base + 1.7, -hl * 0.4], 1.4);
-  k.trim = 1;
-  return { top: H + 0.5, debris: paint, light: AMBER.clone(), lightPower: 60 };
 }
 
 /**
