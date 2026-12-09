@@ -480,9 +480,65 @@ export class Sfx {
    * engine dropping away underneath ("more like brakes screeching").
    * Bigger numbers growl a little lower.
    */
-  transform(up: boolean, score: number): void {
-    if (up) this.revUp(score);
+  transform(up: boolean, score: number, hyper = false): void {
+    if (hyper) this.warp(up, score);
+    else if (up) this.revUp(score);
     else this.brakes(score);
+  }
+
+  /**
+   * Score change in hyperspace (Ed, 2026-12-09: "make the accelerate and decelerate sounds more hyperspace-y, at the
+   * moment they sound like tires"): no engine and no tyres. Up a number, a charge: two detuned voices gliding up an
+   * octave and a fifth with a fast shimmer on them, through a resonant filter opening, over a rush of air rising, ending
+   * on a soft high glint. Down a number, a power-down: the same voices gliding down, the filter closing and the rush
+   * falling. Bigger numbers sit a little lower.
+   */
+  private warp(up: boolean, score: number, length = 0.42): void {
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const base = 150 + 90 / (1 + Math.log2(Math.max(2, score)) * 0.06);
+    const lo = base, hi = base * 3;
+    const [f0, f1] = up ? [lo, hi] : [hi, lo * 0.8];
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.Q.value = 9;
+    filter.frequency.setValueAtTime(up ? 500 : 5200, t);
+    filter.frequency.exponentialRampToValueAtTime(up ? 5200 : 380, t + length);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.linearRampToValueAtTime(0.3, t + 0.04);
+    gain.gain.setValueAtTime(0.3, t + length * 0.7);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + length + 0.12);
+    // the shimmer: a fast vibrato, quickening as it goes
+    const lfo = ctx.createOscillator();
+    lfo.type = 'sine';
+    lfo.frequency.setValueAtTime(up ? 9 : 22, t);
+    lfo.frequency.exponentialRampToValueAtTime(up ? 22 : 7, t + length);
+    const depth = ctx.createGain();
+    depth.gain.value = 14;
+    lfo.connect(depth);
+    for (const [type, detune, level] of [['sawtooth', -9, 0.45], ['triangle', 9, 0.7], ['sine', 1200, 0.25]] as const) {
+      const osc = ctx.createOscillator();
+      osc.type = type;
+      osc.detune.value = detune;
+      depth.connect(osc.detune);
+      osc.frequency.setValueAtTime(f0, t);
+      osc.frequency.exponentialRampToValueAtTime(f1, t + length);
+      const mix = ctx.createGain();
+      mix.gain.value = level;
+      osc.connect(mix);
+      mix.connect(filter);
+      osc.start(t);
+      osc.stop(t + length + 0.15);
+    }
+    lfo.start(t);
+    lfo.stop(t + length + 0.15);
+    filter.connect(gain);
+    gain.connect(this.out);
+    // the rush of air, rising or falling with it
+    this.burst(length, up ? 900 : 6000, up ? 6000 : 700, 'bandpass', 0.14, 1.6);
+    // and at the top of a charge, a soft high glint
+    if (up) this.tone('sine', hi * 4, hi * 4, 0.25, 0.05, length * 0.85);
   }
 
   private revUp(score: number, length = 0.45): void {

@@ -10,14 +10,16 @@ export const MAX_SING = 12;
 // (Ed, 2026-12-09: "make them join the ribbon even more smoothly / bigger skirt / lower curvature": 7 m at the pole and
 // half as wide again, so its crown is about two-thirds as sharply curved, and it dies away over its last 7 m, out to
 // 20 m, where it ended over 3 m at 12 m)
-export const SKIRT_HEIGHT = 7;
+// (Ed, 2026-12-09: "Make the pole skirts smaller": about two thirds, 4.5 m at the pole, under 3 m a lane over, gone by 14 m, its crown
+// as gently curved as before; it was 7 m, out to 20 m)
+export const SKIRT_HEIGHT = 4.5;
 /** metres behind the bikes a passed pole's skirt has eased away to nothing by (its pole is gone from 15 m) */
 export const SKIRT_BEHIND = 90;
-export const SKIRT_WIDTH = 5.2;
+export const SKIRT_WIDTH = 4;
 export const SKIRT_STRETCH = 10;
-export const SKIRT_REACH = 20;
+export const SKIRT_REACH = 14;
 /** metres over which the skirt dies away to nothing at its edge */
-export const SKIRT_EDGE = 7;
+export const SKIRT_EDGE = 5;
 
 /** a skirt's height over SKIRT_HEIGHT dx metres across and dz along the road from its pole's foot (skirtHeight) */
 export const SKIRT_GLSL = /* glsl */ `
