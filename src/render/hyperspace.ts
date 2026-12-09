@@ -928,7 +928,8 @@ void main() {
   for (int i = 0; i < ${MAX_MARKS}; i++) {
     if (i >= uZeroN) break;
     float dz = vAhead - uZeros[i];
-    col += farK * farK * uHot * exp(-(dz * dz * 0.6 + dc * dc * 8.0)) * 0.9;
+    // (none in the puzzle field, which has no gates: "They also have a little mark on the ribbon in their centre")
+    col += farK * farK * uHot * exp(-(dz * dz * 0.6 + dc * dc * 8.0)) * 0.9 * (1.0 - uFlat);
   }
   col *= 1.0 - 0.6 * smoothstep(200.0, 700.0, vAhead);
   // Outside the rails the strip is only the rails' glow: there it is as opaque as it is bright, and where that is faint it
@@ -2324,6 +2325,12 @@ export class Hyperspace {
     const info = this.gateInfo.array as Float32Array;
     this.gatesNow = 0;
     let n = 0;
+    // (the puzzle field: no gates at all, nor bursts through them: Ed, 2026-12-09, "Remove the zero arches entirely")
+    if (p.flat) {
+      this.gateBursts = [];
+      this.gates.count = 0;
+      return;
+    }
     const radiusAt = (d: number) => {
       const e = edgesAt(p.road, d);
       const xl = p.laneToX(e.left - 0.5);

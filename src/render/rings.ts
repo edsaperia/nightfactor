@@ -188,7 +188,11 @@ void main() {
   float d = abs(r - 1.0);
   float w = vLine * (1.0 + 0.6 * last + 0.8 * wave + 2.0 * burst);
   float line = exp(-d * d / (w * w));
-  float halo = exp(-d * d / (0.02 + 4.0 * w * w)) * 0.25;
+  // (the halo kept within its quad: far off, where the line is widened to stay a pixel and more, a halo as wide grew
+  // past the quad's edges and was cut off square, its corners showing; Ed, 2026-12-09)
+  float wh = min(w, 0.06);
+  float edgeQ = 1.0 - smoothstep(1.0, 1.22, max(abs(vQ.x), abs(vQ.y)));
+  float halo = exp(-d * d / (0.02 + 4.0 * wh * wh)) * 0.25 * edgeQ;
   // nothing under the ribbon (the ring's foot is just clear of it, but the bow can lift the ribbon a little)
   float under = max(burst, smoothstep(-uRise + 0.02, -uRise + 0.12, vQ.y));
   // Sunk (the puzzle field: Ed, 2026-12-09, "The way the zero arches are drawn is that the centre is at the ribbon
@@ -207,7 +211,7 @@ void main() {
   // it comes up as the bikes near it. The rings rest well under their cap, so a pulse shows clearly against them.
   float near = 1.0 - vFar;
   float lit = (level * mix(0.15, 0.35, near) + wave * mix(0.9, 2.2, near) + 2.2 * vFlare + 0.4 * last * near);
-  vec3 col = uColor * (line * 1.8 + halo) * lit;
+  vec3 col = uColor * (line * 1.8 + halo) * lit * edgeQ;
   col = mix(col, vec3(1.0) * lit * line, clamp(0.45 * wave * near + 0.6 * vFlare, 0.0, 0.85));
   // a faint disc of light inside the last ring: the +1's gate
   // (none inside the puzzle field's circles, sides -1)
