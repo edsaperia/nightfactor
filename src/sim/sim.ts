@@ -1702,8 +1702,6 @@ function planLanes(s: SimState, t: Tuning): void {
     const sideDraw = rand(s.laneRng);
     // well inside the strip, and not before a change already made
     if (!inHyperspace(s, d - 200) || !inHyperspace(s, d + 400)) continue;
-    // (nor in the puzzle field's quiet start, where a lane leaving would end at a pole)
-    if (s.hyperspace.some((x) => x.quietTo !== undefined && d >= x.from && d < x.quietTo + 200)) continue;
     const last = s.road[s.road.length - 1];
     if (last.d > d - 100) continue;
     const width = last.right - last.left + 1;
@@ -1723,7 +1721,10 @@ function planLanes(s: SimState, t: Tuning): void {
       s.road.push({ d, left: last.left - (side < 0 ? 1 : 0), right: last.right + (side > 0 ? 1 : 0), level: last.level });
       continue;
     }
-    // leaving: the edge lane on that side (the other if a jump ramp is in this one), ending at a pole
+    // leaving: the edge lane on that side (the other if a jump ramp is in this one), ending at a pole; never in the puzzle
+    // field's quiet start, which has no poles (lanes may grow there: Ed, 2026-12-09, "During the clear 8 seconds, the
+    // ribbon can grow lanes")
+    if (s.hyperspace.some((x) => x.quietTo !== undefined && d >= x.from && d < x.quietTo + 200)) continue;
     const after = rampClearAfter(s, t);
     // (the pole, just before the lane goes, must be in neither a ramp's run-up ahead of it nor its flight and landing behind)
     const rampIn = (lane: number) => s.ramps.some((r) => inRampLanes(r, lane, 0.6) && r.d > d - after - 50 && r.d < d + rampClearBefore(r, t) + 50);
