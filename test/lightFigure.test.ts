@@ -8,11 +8,16 @@ import { MAX_SCORE, primeIndex } from '../src/sim/primes';
 const deg = (r: number) => (r * 180) / Math.PI;
 
 describe('the riders in hyperspace: figures of light (Ed, 2026-12-08, question 497)', () => {
-  it('stand upright at 100 million (Ed\'s mark; hyperspace now ends below 500 million) and lean already at a billion', () => {
+  it('stand upright at 500 million, where the bikes come back to the city (Ed, 2026-12-09, question 545), and lean a little already at a billion', () => {
     expect(figureTilt(99_999_989)).toBe(0);
-    expect(figureTilt(1e8)).toBe(0);
-    expect(deg(figureTilt(1e9))).toBeGreaterThan(20);
-    expect(deg(figureTilt(1e9))).toBeLessThan(40);
+    expect(figureTilt(499_999_999)).toBe(0);
+    expect(figureTilt(5e8)).toBe(0);
+    expect(figureTilt(6e8)).toBeGreaterThan(0);
+    expect(deg(figureTilt(1e9))).toBeGreaterThan(7);
+    expect(deg(figureTilt(1e9))).toBeLessThan(14);
+    // the same eased curve as before above it: flat at ten trillion
+    expect(deg(figureTilt(1e10))).toBeGreaterThan(30);
+    expect(deg(figureTilt(1e10))).toBeLessThan(50);
   });
 
   it('lean further as the number climbs, smoothly, to flat and headfirst at the ceiling', () => {
