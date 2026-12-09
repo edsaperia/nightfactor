@@ -62,7 +62,37 @@ export const FLOCK = {
   spread: 0.85,
   /** how far a rider may trail the rules' line across, lanes (the peel's own is 1) */
   trail: 1.35,
+  /**
+   * Long packs (Ed, 2026-12-09: "As bike group sizes in a lane grow longer, make the 'fall behind' when changing
+   * lanes effect much more pronounced (e.g. the back riders take a full 2 seconds to catch up)"): a pack of
+   * `from` riders or fewer falls back as above; from there to `full` riders the effect grows, and within a pack
+   * it grows from nothing at the front to all of it at the back (`flockLong`). All of it, at the back of a long
+   * pack: the fall back `size` times as deep, caught up `slow` times as slowly (about 2 s), at most `max`
+   * metres behind its place and `past` metres past the back of its pack, and never nearer the camera than
+   * `camera` metres (the camera never chases the tail).
+   */
+  long: { from: 4, full: 12, size: 2.3, slow: 2, max: 7, past: 4.5, camera: 3.5 },
 };
+
+/** How much of the long pack's fall back a rider gets: 0 to 1, by its pack's size `n` and its place `rank` (0 the front). */
+export function flockLength(rank: number, n: number): number {
+  const L = FLOCK.long;
+  if (n <= 1) return 0;
+  const long = Math.min(1, Math.max(0, (n - L.from) / (L.full - L.from)));
+  const share = Math.min(1, Math.max(0, rank / (n - 1)));
+  return long * share;
+}
+
+/** A rider's long-pack multipliers at `k` (`flockLength`): its fall back's size and slowness, and its caps (metres). */
+export function flockLong(k: number, out: { size: number; slow: number; max: number; past: number }): { size: number; slow: number; max: number; past: number } {
+  const L = FLOCK.long;
+  const a = Math.min(1, Math.max(0, k));
+  out.size = 1 + (L.size - 1) * a;
+  out.slow = 1 + (L.slow - 1) * a;
+  out.max = FLOCK.max + (L.max - FLOCK.max) * a;
+  out.past = FLOCK.past + (L.past - FLOCK.past) * a;
+  return out;
+}
 
 /** The loose pack settings at `amount` (0: `LOOSE` exactly; 1: `FLOCK.loose`), written into `out`. */
 export function flockLoose(amount: number, out: typeof LOOSE): typeof LOOSE {
@@ -106,12 +136,15 @@ export class FlockDrop {
    * @param amount 0..1 (`look.flock`, times the rider's own size)
    * @param timing the rider's own catch-up timing (1 the shared)
    * @param cap the most it may be behind now, metres (`flockCap`): past it, drawn in quickly
+   * @param slow how many times as slowly it catches up (a long pack's back riders, `flockLong`; 1 as usual):
+   *   pulled back as much harder, so it falls back as deep before catching up
+   * @param max the most it is drawn behind (`drawn`)
    */
-  step(dt: number, across: number, laneSpeed: number, amount: number, timing: number, cap: number): number {
-    if (dt <= 0) return this.z;
+  step(dt: number, across: number, laneSpeed: number, amount: number, timing: number, cap: number, slow = 1, max = FLOCK.max): number {
+    if (dt <= 0) return this.drawn(max);
     const u = laneSpeed > 0 ? Math.abs(across) / laneSpeed : 0;
-    const target = amount > 0 ? amount * FLOCK.fall * u : 0;
-    const w = FLOCK.omega * timing;
+    const target = amount > 0 ? amount * slow * FLOCK.fall * u : 0;
+    const w = (FLOCK.omega * timing) / Math.max(1, slow);
     const n = Math.max(1, Math.ceil(dt / SUB));
     const h = dt / n;
     for (let i = 0; i < n; i++) {
@@ -129,12 +162,12 @@ export class FlockDrop {
       this.z = cap + (this.z - cap) * Math.exp(-dt * 18);
       this.v = Math.min(this.v, (this.z - was) / dt);
     }
-    return this.drawn();
+    return this.drawn(max);
   }
 
-  /** Metres behind its place as drawn: a run of lanes adds up, softly kept within `FLOCK.max`. */
-  drawn(): number {
-    return softRoom(this.z, FLOCK.max);
+  /** Metres behind its place as drawn: a run of lanes adds up, softly kept within `max` (`FLOCK.max`; more at the back of a long pack). */
+  drawn(max = FLOCK.max): number {
+    return softRoom(this.z, max);
   }
 
   reset(): void {
@@ -143,7 +176,7 @@ export class FlockDrop {
 }
 
 /** The most a rider may be drawn behind its place by the fall back: `FLOCK.max`, down to `FLOCK.tight` in full danger. */
-export function flockCap(danger: number, tighten: number): number {
+export function flockCap(danger: number, tighten: number, max = FLOCK.max): number {
   const k = Math.min(1, Math.max(0, danger * tighten));
-  return FLOCK.max + (FLOCK.tight - FLOCK.max) * k;
+  return max + (FLOCK.tight - max) * k;
 }
