@@ -248,6 +248,8 @@ if (params.has('edges')) look.ribbonEdge = Number(params.get('edges')) || 0;
 // ?dots=0 (2, 3) sets look.ribbonDots: the critical line and the edges in the pixel style (cat's eyes, motes); 1, beads, is the default.
 if (params.has('dots')) look.ribbonDots = Number(params.get('dots')) || 0;
 // ?ribbonwidth=1 draws hyperspace's lanes at the city's width (look.ribbonWidth, src/render/ribbonWidth.ts); any other number, that many times it.
+// (the puzzle field draws its lanes at the city's width: Ed, 2026-12-09, "Put the lane widths back to the same as the city")
+if (tuning.hyperspacePuzzle) look.ribbonWidth = 1;
 if (params.has('ribbonwidth')) look.ribbonWidth = Number(params.get('ribbonwidth')) || 1;
 // ?rivers=0 (or any share) sets look.rivers, the river crossings. ?river=near puts one just ahead (its near quay 250 m
 // on), with the next fork moved beyond it.
