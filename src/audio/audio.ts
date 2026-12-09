@@ -305,8 +305,8 @@ export class GameAudio {
         else sfx.hit(e.lostBike);
       }
       else if (e.type === 'transform') sfx.transform(e.to > e.from, state.score);
-      else if (e.type === 'blocked' || e.type === 'edgeBump') sfx.blocked();
-      else if (e.type === 'laneChange') sfx.lane();
+      else if (e.type === 'blocked' || e.type === 'edgeBump') sfx.blocked(state.score);
+      else if (e.type === 'laneChange') sfx.lane(state.score);
       else if (e.type === 'nearMiss') sfx.nearMiss();
       else if (e.type === 'jump') {
         // (through a ring row's last ring, a chime as well: its payoff)

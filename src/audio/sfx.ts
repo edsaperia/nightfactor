@@ -165,6 +165,10 @@ function levelTakes(list: AudioBuffer[] | undefined): void {
   });
 }
 
+/** the lane change's throttle blip and the blocked steer's touch of brake: how long (s) and how loud, against the full speed-up and speed-down sounds (Ed, 2026-12-09) */
+export const LANE_SOUND_LENGTH = 0.13;
+export const LANE_SOUND_LEVEL = 0.3;
+
 export class Sfx {
   readonly out: GainNode;
   private noise: AudioBuffer;
@@ -481,10 +485,9 @@ export class Sfx {
     else this.brakes(score);
   }
 
-  private revUp(score: number): void {
+  private revUp(score: number, length = 0.45): void {
     const ctx = this.ctx;
     const t = ctx.currentTime;
-    const length = 0.45;
     // A deep fundamental, 34 to 46 Hz, a little lower for bigger numbers.
     const base = 34 + 12 / (1 + Math.log2(Math.max(2, score)) * 0.3);
     const shaper = ctx.createWaveShaper();
@@ -629,10 +632,9 @@ export class Sfx {
     roar.stop(down + 0.3);
   }
 
-  private brakes(score: number): void {
+  private brakes(score: number, length = 0.26): void {
     const ctx = this.ctx;
     const t = ctx.currentTime;
-    const length = 0.26;
     // The squeal: two close high tones beating against each other, wobbling fast and unevenly,
     // and rising in pitch as the pads bite (Ed: lower, shorter, going up).
     const squeal = ctx.createGain();
@@ -679,12 +681,35 @@ export class Sfx {
     this.tone('sawtooth', base * 2.2, base * 1.1, length, 0.12);
   }
 
-  blocked(): void {
-    this.tone('square', 110, 80, 0.14, 0.25);
+  /**
+   * Steering where the bikes can't go (off the edge, into a blocked lane): a very small, short touch of the brakes, the
+   * speed-down sound in miniature (Ed, 2026-12-09: "a very small and short break sound, like the speed down sound"; it
+   * was a low square-wave buzz).
+   */
+  blocked(score = 2): void {
+    this.quietly(LANE_SOUND_LEVEL, () => this.brakes(score, LANE_SOUND_LENGTH));
   }
 
-  lane(): void {
-    this.burst(0.09, 1800, 5200, 'bandpass', 0.12, 2);
+  /**
+   * A lane change: a very small, short blip of throttle, the speed-up sound in miniature (Ed, 2026-12-09: "Instead it
+   * should be a very small and short throttle sound, like the speed up sound"; it was a click of filtered noise).
+   */
+  lane(score = 2): void {
+    this.quietly(LANE_SOUND_LEVEL, () => this.revUp(score, LANE_SOUND_LENGTH));
+  }
+
+  /** Run a sound through a gain of `level` on its way out (the sound's own nodes are built inside `make`). */
+  private quietly(level: number, make: () => void): void {
+    const real = this.out;
+    const g = this.ctx.createGain();
+    g.gain.value = level;
+    g.connect(real);
+    (this as unknown as { out: GainNode }).out = g;
+    try {
+      make();
+    } finally {
+      (this as unknown as { out: GainNode }).out = real;
+    }
   }
 
   /** Off a jump ramp: a rush of air rising, and two bright notes climbing a step, for "+1". */
