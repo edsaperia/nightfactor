@@ -179,6 +179,7 @@ function sceneApi() {
         alive: s.alive, lead: s.lead, factors: s.factors,
         paused: g.paused, tutorial: g.tutorial, card: card(),
         hyperspace: Math.round(g.view.hyperspace.here * 100) / 100,
+        collected: g.view.collected,
         quality: g.look.quality, palette: g.look.palette,
       };
     },
@@ -384,7 +385,7 @@ async function main() {
           const file = path.join(o.out, `${scene}${o.card ? `-${o.card.replace(':', '-')}` : ''}-${s.size.name}-${String(m).padStart(4, '0')}.${ext}`);
           await s.shoot(file, o.format);
           rows.push({ file, ...info });
-          console.log(file, JSON.stringify({ number: info.number, dist: info.dist, alive: info.alive, card: info.card.text || undefined, tutorial: info.tutorial || undefined, paused: info.paused || undefined, hyperspace: info.hyperspace || undefined }));
+          console.log(file, JSON.stringify({ number: info.number, dist: info.dist, alive: info.alive, card: info.card.text || undefined, tutorial: info.tutorial || undefined, paused: info.paused || undefined, hyperspace: info.hyperspace || undefined, collected: info.collected && info.collected.length ? info.collected : undefined }));
         }
       }
       const secs = (Date.now() - t1) / 1000;

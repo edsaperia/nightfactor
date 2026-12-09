@@ -29,9 +29,9 @@ import { roadFloor, type Floor } from './sparkFloor';
 import { carryOldMachine, chooseTrick, isLoneJump, JUMP, jumpArc, landingBounce, packJump, packJumpDone, trickFrame, trickPivot, type PackJumpPoint, type Trick, type TrickFrame, type TrickKind } from './jumpMotion';
 import { Walls } from './walls';
 import { RunUps } from './runup';
-import { RingRows } from './rings';
+import { RingRows, rowSides } from './rings';
 import { bend, BEND_START, installBend, keepUntwisted, nearFade, sinkIntoVoid, twistBow, twistCam, twistOn, twistTable, updateBend, voidCam, voidFade, voidZone } from './bend';
-import { followRoll, Hyperspace, THIN_IN, THIN_OUT } from './hyperspace';
+import { edgesAt, followRoll, Hyperspace, THIN_IN, THIN_OUT } from './hyperspace';
 import { SURFACES } from './surfaces';
 import { makeLabel } from './labels';
 import { Trail } from './trail';
@@ -801,6 +801,10 @@ export class View {
   private runups: RunUps;
   /** in hyperspace, the ring rows that stand for jump ramps (rings.ts) */
   private rings: RingRows;
+  /** the shapes collected in this stretch of hyperspace, oldest first (collection.ts; for the scene harness) */
+  get collected(): number[] {
+    return this.rings.collection.shapes;
+  }
   private bursts: Bursts;
   /** spare bike models, by prime */
   private bikePool = new Map<string, Bike[]>();
@@ -1689,6 +1693,8 @@ export class View {
           this.bursts.ring(slot.x, e.ramp.d, c, 9, 0.5);
         }
         this.rings.burst(this.laneToX(e.ramp.lane), e.ramp.id);
+        // its shape joins the collection, at the back of the series of shapes at each zero (collection.ts; Ed, 2026-12-09)
+        this.rings.collection.add(rowSides(e.ramp.id));
         this.fovKick = Math.max(this.fovKick, 5);
       } else if (e.type === 'jump') {
         // Off the lip: each bike in the ramp's lane takes off, in a spray of the ramp's light.
@@ -3269,7 +3275,15 @@ export class View {
       state.ramps, dist, state.speed, dt, state.factors.map((_, i) => state.leadX + state.facing * i),
       (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)) / Math.max(1, this.renderer.domElement.height),
       this.laneToX, this.lift, (x, ahead) => this.hyperspace.skirtAt(x, ahead),
+      (d) => {
+        const e = edgesAt(roads.road, d);
+        const xl = this.laneToX(e.left - 0.5), xr = this.laneToX(e.right + 0.5);
+        return { centre: (xl + xr) / 2, half: (xr - xl) / 2 };
+      },
+      this.hyperspace.zerosAhead(dist),
     );
+    // The collection is hyperspace's: it fades when hyperspace ends, a wipeout's end of it too (collection.ts).
+    if (!inHyperspace(state, dist)) this.rings.collection.clear();
     this.wrecks.update(dist, dt, this.bursts, !state.alive || this.wipeShot, this.lift);
     // Sparks, debris and flashes rest on the surface as drawn: the road's levels and ramps, a broken deck, the
     // drawbridge's leaves (none over its channel), a jump ramp's face and the barriers (Ed, 2026-12-07: sparks clipped into the floor).

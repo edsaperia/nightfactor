@@ -1947,6 +1947,27 @@ export class Hyperspace {
     return skirtUnion(hs);
   }
 
+  /**
+   * The zeros near the bikes, `dist` metres along: how far ahead each is (negative once passed) and how much of its gate
+   * is drawn (its fade-in from GATE_SHOW and the strip's own fade), as placeGates places them; for the collection's
+   * series of shapes at each zero (rings.ts, collection.ts).
+   */
+  zerosAhead(dist: number): { ahead: number; fade: number }[] {
+    const cur = this.current;
+    if (!cur || !this.group.visible) return [];
+    const wipe = cur.wipe ? this.wipeLeft() : 1;
+    const tNow = this.tAt(dist);
+    const out: { ahead: number; fade: number }[] = [];
+    for (const z of this.zeros) {
+      const ahead = (z - tNow) * METRES_PER_T;
+      if (ahead > GATE_SHOW || ahead < -60) continue;
+      const far = Math.max(0, Math.min(1, (GATE_SHOW - ahead) / GATE_SHOW_FADE));
+      const fade = far * far * (3 - 2 * far) * voidAt([cur], dist + ahead, wipe);
+      if (fade > 0) out.push({ ahead, fade });
+    }
+    return out;
+  }
+
   /** t on the strip d metres along (from the current stretch's start) */
   tAt(d: number): number {
     return T0 + (d - (this.current?.from ?? d)) / METRES_PER_T;
