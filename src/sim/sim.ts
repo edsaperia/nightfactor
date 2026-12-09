@@ -1982,20 +1982,21 @@ function shapeRow(s: SimState, t: Tuning, r: Ramp): void {
 }
 
 /**
- * The puzzle field: a row of `span` lanes was scored. It joins the last two sizes scored, and every row still out of
- * sight (its chevrons, CHEVRON_LEAD run-ups long, beyond PUZZLE_UNSEEN metres ahead) is sized afresh, never one of them;
- * the rows already in sight stay as they are.
+ * The puzzle field: a row of `span` lanes was scored, and joins the last two sizes scored. Rows placed from now on are
+ * never one of them (shapeRow); rows already on the road keep their size, so whatever is drawn is what it is (Ed,
+ * 2026-12-09: "if something is drawn it should work the way you expect"; they were sized afresh while out of sight,
+ * which kept rows from being placed far ahead).
  */
-export const PUZZLE_UNSEEN = 700;
-function puzzleScored(s: SimState, t: Tuning, span: number): void {
+function puzzleScored(s: SimState, span: number): void {
   s.puzzleRecent = [...(s.puzzleRecent ?? []), span].slice(-2);
-  for (const r of s.ramps) {
-    if (r.passed || !r.span || r.d - CHEVRON_LEAD * r.runup <= s.dist + PUZZLE_UNSEEN) continue;
-    shapeRow(s, t, r);
-    clearRampLanes(s, t, r);
-    puzzlePoles(s, r);
-  }
 }
+
+/**
+ * How far ahead the puzzle field's rows are placed (Ed, 2026-12-09: is there "any reason we shouldn't place things far
+ * ahead?"): far enough that a row's poles (3.2 s before it at most) are on the road by the time they come within
+ * POLE_AHEAD, as every other pole is.
+ */
+export const PUZZLE_RAMP_AHEAD = 1500;
 
 /**
  * The puzzle field's phrases (Ed, 2026-12-09: "try the full phrase", then "I think there should just be one or two poles
@@ -2258,7 +2259,9 @@ function placeRamps(s: SimState, t: Tuning): void {
   // already on the road (rows are planned spawnAhead ahead).
   // (in hyperspace as much further as the scattered rows are placed sooner, so a ramp still comes before the poles round it)
   const horizon = s.dist + t.spawnAhead + (t.rampRunupClear > 0 ? RUNUP_CLEAR_MAX : t.rampClear) + 20 + scatterLead(s, t, s.nextRampD);
-  while (s.nextRampD < horizon) {
+  // (the puzzle field's rows further, PUZZLE_RAMP_AHEAD, so their poles appear as far ahead as the others)
+  const reach = () => (t.hyperspacePuzzle && t.hyperspace && inHyperspace(s, s.nextRampD) ? Math.max(horizon, s.dist + PUZZLE_RAMP_AHEAD) : horizon);
+  while (s.nextRampD < reach()) {
     const runup = runupNow(s, t);
     const from = rampAllowedFrom(s, t, s.nextRampD, runup);
     if (from === Infinity) return; // wait until the fork ahead is planned and taken
@@ -2331,7 +2334,7 @@ function jumpRamps(s: SimState, t: Tuning, events: SimEvent[]): void {
       if (!ramp.ring) b.air = t.rampAirTime;
     });
     // The puzzle field: a scored row's size joins the last two, and rows not yet in sight are sized afresh, never one of them.
-    if (jumped.length && ramp.span) puzzleScored(s, t, ramp.span);
+    if (jumped.length && ramp.span) puzzleScored(s, ramp.span);
     if (jumped.length) {
       s.score = formationScore(s.factors);
       s.peak = Math.max(s.peak, s.score);
