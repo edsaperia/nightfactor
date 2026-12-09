@@ -98,6 +98,20 @@ describe('replay codes', () => {
     } finally {
       replayFlags.puzzle = false;
     }
+    // A default run since #287: from 2 with the title card, the puzzle field on (as every player has it)
+    replayFlags.puzzle = true;
+    try {
+      const t2 = { ...base, hyperspacePuzzle: true };
+      const run = playRun(31, 300, 60 * 60, t2);
+      const replay = decodeReplay(encodeReplay(run.rec.replay(run.s)));
+      expect(replay).toMatchObject({ puzzle: true, startScore: base.startScore, title: true });
+      const r = new Replayer(replay, { ...base, hyperspacePuzzle: !!replay.puzzle, startScore: replay.startScore, laneCount: replay.laneCount });
+      r.advance(replay.steps);
+      expect(JSON.parse(JSON.stringify(r.state))).toEqual(JSON.parse(JSON.stringify(run.s)));
+      expect(stateCheck(r.state)).toBe(replay.check);
+    } finally {
+      replayFlags.puzzle = false;
+    }
     // (an ordinary run's code is as it was: no puzzle flag)
     const plain = playRun(5, 0, 600);
     expect(decodeReplay(encodeReplay(plain.rec.replay(plain.s))).puzzle).toBeUndefined();

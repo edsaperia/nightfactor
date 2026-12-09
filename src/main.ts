@@ -29,7 +29,7 @@ import { loadAgain, loadFrameDrawn, loadHold, loadingShowing, loadReady } from '
 import { Ending, HANDOVER_AT, PROVED_SHOW_S, PROVED_WORD, rememberProved, SHRINK_S, VOICE_MUSIC, VoiceCue } from './ending';
 import { MAX_SCORE } from './sim/primes';
 import { PauseScene } from './render/pauseScene';
-import { BUILD, changedSettings, debugLines, snapshotSettings } from './debugLine';
+import { BUILD, buildDefaults, changedSettings, debugLines, replayBlockers, snapshotSettings } from './debugLine';
 import { deviceNow } from './deviceInfo';
 import { installProgramShare } from './render/programShare';
 import { begin, end, fullText, loadDone, loadReport, scriptStarted, setWarmMode, summaryLine, watchCompiles, type LoadReport } from './loadProfile';
@@ -77,6 +77,8 @@ const params = new URLSearchParams(location.search);
 const firstStart = tuning.startScore;
 // The settings as the build has them, before the address changes any: the pause screen lists what differs.
 const defaults = { tuning: snapshotSettings(tuning), look: snapshotSettings(look), cinematic: snapshotSettings(cinematic) };
+// (the puzzle field on for everyone, with its lane width: the build's defaults, not changes; src/debugLine.ts)
+buildDefaults(defaults);
 // ?replay=CODE (from the pause screen's debug text, src/replay.ts) replays a run to the step it was paused on,
 // and pauses there. It sets the seed, starting number and lanes itself.
 let replay: Replay | null = null;
@@ -1094,7 +1096,7 @@ function gpu(): string {
 const REPLAY_SHOWN = 1500;
 /** The replay code of the run so far, or why there is none. */
 function replayCode(): { code: string; inputs: number } | { off: string; code?: string } {
-  const changed = changedSettings('', defaults.tuning, tuning, ['startScore', 'laneCount']);
+  const changed = replayBlockers(defaults.tuning, tuning as unknown as Record<string, unknown>);
   if (recorder.spoilt) return { off: recorder.spoilt };
   if (changed.length) return { off: `rules changed:${changed.join(',')}` };
   const r = recorder.replay(state);
