@@ -3,7 +3,7 @@ import { makeRng, rand } from '../src/sim/rng';
 import { createState, step, type Intent, type SimEvent, type SimState } from '../src/sim/sim';
 import { tuning as base } from '../src/sim/tuning';
 import { holdRoad } from '../src/tutorial';
-import { decodeReplay, encodeReplay, Recorder, Replayer, startPlay, stateCheck, type Replay } from '../src/replay';
+import { decodeReplay, encodeReplay, Recorder, replayFlags, Replayer, startPlay, stateCheck, type Replay } from '../src/replay';
 
 const INTENTS: Intent[] = [
   { type: 'lane', dir: -1 }, { type: 'lane', dir: 1 },
@@ -83,6 +83,24 @@ describe('replay codes', () => {
     const r = new Replayer(replay, { ...base, startScore: replay.startScore, laneCount: replay.laneCount });
     r.advance(replay.steps);
     expect(JSON.parse(JSON.stringify(r.state))).toEqual(JSON.parse(JSON.stringify(run.s)));
+  });
+
+  it('a puzzle field run (?puzzle=1) carries the switch in its code and replays exactly with it on', () => {
+    const t = { ...base, hyperspacePuzzle: true, startScore: 1073741824 };
+    replayFlags.puzzle = true;
+    try {
+      const run = playRun(2548, 0, 60 * 40, t);
+      const replay = decodeReplay(encodeReplay(run.rec.replay(run.s)));
+      expect(replay).toMatchObject({ puzzle: true, startScore: 1073741824, seed: 2548 });
+      const r = new Replayer(replay, { ...base, hyperspacePuzzle: !!replay.puzzle, startScore: replay.startScore, laneCount: replay.laneCount });
+      r.advance(replay.steps);
+      expect(JSON.parse(JSON.stringify(r.state))).toEqual(JSON.parse(JSON.stringify(run.s)));
+    } finally {
+      replayFlags.puzzle = false;
+    }
+    // (an ordinary run's code is as it was: no puzzle flag)
+    const plain = playRun(5, 0, 600);
+    expect(decodeReplay(encodeReplay(plain.rec.replay(plain.s))).puzzle).toBeUndefined();
   });
 
   it('pausing mid-replay and carrying on: the game loop takes the inputs a step at a time', () => {
