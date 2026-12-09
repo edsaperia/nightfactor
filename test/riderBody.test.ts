@@ -239,13 +239,15 @@ describe('the sculpted riders in the game: rigid pieces', () => {
     // each arm and leg its own joint, somewhere of its own (the pieces must come out in their joints' spaces)
     const rel = [new THREE.Matrix4(), T, new THREE.Matrix4().makeTranslation(shoulder.x - barAt.x, shoulder.y - barAt.y, 0),
       new THREE.Matrix4().makeTranslation(-0.3, 0.4, -0.27), new THREE.Matrix4().makeTranslation(-0.3, 0.4, 0.27),
-      new THREE.Matrix4().makeTranslation(-0.66, -0.21, -0.12), new THREE.Matrix4().makeTranslation(-0.66, -0.21, 0.12)];
+      new THREE.Matrix4().makeTranslation(-0.66, -0.21, -0.12), new THREE.Matrix4().makeTranslation(-0.66, -0.21, 0.12),
+      // each forearm, hinged at its elbow
+      new THREE.Matrix4().makeTranslation(-0.1, 0.2, -0.47), new THREE.Matrix4().makeTranslation(-0.1, 0.2, 0.47)];
     const field = __test.bodyField(info as never, rel, p2r, 1, undefined, true);
     const { charts, pick } = __test.chartsFor(info as never, rel, p2r);
     const geo = run(__test.sculpt(field, 0.036, false, new Clock(1e9), charts, pick, true, true)).value;
     const pieces = __test.cutAtJoints(geo, rel);
-    // a piece for the pelvis, the torso and each arm and leg at least
-    expect(pieces.length).toBeGreaterThanOrEqual(6);
+    // a piece for the pelvis, the torso, each upper arm and forearm and each leg at least
+    expect(pieces.length).toBeGreaterThanOrEqual(8);
     let tris = 0;
     const off: number[] = [];
     for (const { bone, geometry } of pieces) {

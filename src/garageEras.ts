@@ -3,18 +3,35 @@
  * bike, and speed is how futuristic it is"): garage.html?eras shows every size in every era, one row per era
  * (from the whole number) and one column per prime (its size family and size), all from the same distance
  * so the sizes compare. `&side` from the side, `&front` from three-quarters in front, `&enemy` as enemy
- * riders, `&palette=` another palette, `&primes=2,997` other columns.
+ * riders, `&palette=` another palette, `&primes=2,997` other columns. `&pose=up` poses every rider (`up` sitting
+ * up, `tuck`, `fist`, `pipe`, `sway`, `twist`, `fly` the superman, `heels` the heel clicker, `hands` the no-hander;
+ * see POSES), and `&close` moves the camera in on each rider: to see the hands on the grips.
  *
  * garage.html?eras&measure builds each era's bikes (each family, and the bike the old ladder gave that era)
  * and prints the build time, draw calls and triangles of one bike alone, as JSON in the page (and in
  * `window.__eras`), for the PR.
  */
 import * as THREE from 'three';
-import { generateBike, type Bike } from './render/bike';
+import { generateBike, type Bike, type RiderPose } from './render/bike';
 import { bikeForPrime } from './render/view';
 import { ERAS, eraForTier, type Era } from './render/bikeLadder';
 import { livePrime, primeTier } from './render/colors';
 import { figureGlitter, figureTilt } from './render/lightFigure';
+
+const REST: RiderPose = { lean: 0, sway: 0, twist: 0, head: 0, tilt: 0, nod: 0, fist: 0, pipe: 0 };
+/** `&pose=`: the riders' poses as play gives them (view.ts, nextPose and the tricks), the biggest of each. */
+const POSES: Record<string, Partial<RiderPose>> = {
+  rest: {},
+  up: { lean: 0.26, nod: -0.12 },
+  tuck: { lean: -0.24, nod: 0.18 },
+  fist: { lean: 0.16, fist: 1 },
+  pipe: { lean: 0.08, sway: 0.1, head: 0.35, pipe: 1 },
+  sway: { lean: 0.06, sway: 0.12, twist: 0.07 },
+  twist: { twist: 0.12, sway: -0.08 },
+  fly: { fly: 1 },
+  heels: { heels: 1 },
+  hands: { hands: 1 },
+};
 
 /** The columns: a prime of each size family, then titans growing on past 997. */
 export const ERA_PRIMES = [2, 7, 17, 29, 97, 997, 999_983, 1_000_000_000_039];
@@ -42,6 +59,8 @@ export function erasSheet(renderer: THREE.WebGLRenderer, scene: THREE.Scene, par
     // Hyperspace's figures leaning as at a billion, or at the number given (&n=).
     bike.setTilt?.(figureTilt(Number(params.get('n')) || 1e9));
     bike.setGlitter?.(figureGlitter(Number(params.get('n')) || 1e9));
+    const pose = POSES[params.get('pose') ?? ''];
+    if (pose) bike.setPose({ ...REST, ...pose });
     bike.group.position.set(col * 200, 0, row * 200);
     scene.add(bike.group);
     bikes.push({ bike, row, col });
@@ -77,9 +96,12 @@ export function erasSheet(renderer: THREE.WebGLRenderer, scene: THREE.Scene, par
     for (const { bike, row, col } of bikes) {
       const at = bike.group.position;
       // The same distance for every cell, so a 2 looks as small beside a titan as it is.
-      const dist = 11.5;
-      cam.position.set(at.x + Math.sin(view) * dist, 2.6, at.z + Math.cos(view) * dist);
-      cam.lookAt(at.x, 1.1, at.z);
+      // (or, &close, near each rider, framed on its shoulders and hands)
+      const close = params.has('close');
+      const dist = close ? Math.max(2.4, bike.height * 1.9) : 11.5;
+      const lookY = close ? bike.height * 0.72 : 1.1;
+      cam.position.set(at.x + Math.sin(view) * dist, close ? lookY + dist * 0.25 : 2.6, at.z + Math.cos(view) * dist);
+      cam.lookAt(at.x, lookY, at.z);
       const vy = h - top - (row + 1) * ch;
       renderer.setViewport(left + col * cw, vy, cw, ch);
       renderer.setScissor(left + col * cw, vy, cw, ch);
