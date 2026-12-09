@@ -2,7 +2,7 @@
  * Wires the pieces together: input -> intents -> simulation -> events -> view.
  * The simulation runs on a fixed 60 Hz step; drawing runs as fast as the screen.
  */
-import { GameAudio, measureMusic, renderEffect } from './audio/audio';
+import { GameAudio, measureMusic, POLE_SOUND_CHOICES, renderEffect } from './audio/audio';
 import { prepareSfxTakes } from './audio/sfx';
 import { parseMusicSettings } from './audio/tempo';
 import { Hud } from './hud';
@@ -1161,6 +1161,10 @@ async function openPanel(): Promise<void> {
   looks.add(audio, 'whisperLevel', 0, 1.5, 0.01).name('whisper level').onChange((v: number) => audio.setWhisperLevel(v));
   looks.add(audio, 'whisperDistance', 0, 1, 0.05).name('whisper distance').onChange((v: number) => audio.setWhisperDistance(v));
   looks.add(audio, 'whisperPitch', -600, 1200, 50).name('whisper pitch (cents)').onChange((v: number) => audio.setWhisperPitch(v));
+  // The pole-crash takes Ed chose from (Ed, 2026-12-09), to hear any of them in play.
+  looks.add(audio, 'poleSound', POLE_SOUND_CHOICES).name('pole crash sound');
+  looks.add({ hits: () => audio.demoPoleHits('bike') }, 'hits').name('play 6 random pole hits (lost bike)');
+  looks.add({ hits: () => audio.demoPoleHits('wipeout') }, 'hits').name('play 6 random pole hits (wipeout)');
   looks.add(look, 'bloomRadius', 0, 1, 0.05);
   looks.add(look, 'bloomThreshold', 0, 1.5, 0.05);
   looks.add(look, 'exposure', 0.3, 2.5, 0.05);

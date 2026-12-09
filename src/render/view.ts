@@ -1733,7 +1733,7 @@ export class View {
    * instead of a physical collision; a glittering flash and a new sound"): no wreck, nothing tumbling or sliding; the
    * figure is gone at once in a white-hot flash in its own colour, and bursts into a cloud of glittering motes of its
    * light, thrown out all round and carried on with the bikes' speed, streaming past and falling behind as they fade.
-   * (The sound: Sfx.obliterate, from the audio's own events.)
+   * (The sound, on a pole: Sfx.poleCrash, explosive glass and the power going down, from the audio's own events.)
    */
   private obliterate(slot: Slot, rider: Rider, state: SimState): void {
     const c = this.glitterCol.copy(livePrime(slot.number).color);
