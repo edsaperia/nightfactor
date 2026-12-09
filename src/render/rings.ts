@@ -358,7 +358,8 @@ export class RingRows {
       const exact = filled === r.span && bikeLanes.length === r.span;
       const fillState = !r.span || r.span < 2 || filled === 0 ? 0 : exact ? 2 : 1;
       // through it with only some lanes filled: it flashes red, as a paid one does blue (the rules' +1 bursts it: burst())
-      if (fillState === 1 && r.d <= dist && r.d > this.lastDist) this.burst(laneToX(rowMid(r)), r.id, -1, ringScale(r.span), 1);
+      // (and white when none, so every circle bursts as you go past: Ed, 2026-12-09, "White circles should also burst as you go past")
+      if (r.span && fillState !== 2 && r.d <= dist && r.d > this.lastDist) this.burst(laneToX(rowMid(r)), r.id, -1, ringScale(r.span), fillState);
       const x = laneToX(rowMid(r));
       const sides = sidesOf(r);
       const g = ringScale(r.span) * (this.sunk ? STANDING : 1);

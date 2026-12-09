@@ -323,6 +323,8 @@ export interface Ramp {
   span?: number;
   /** the puzzle field: metres a second the phrase round it is timed at (the speed when it was sized) */
   pace?: number;
+  /** the puzzle field: its phrase has had its chance of a pole in a narrow formation's lanes (puzzleNarrowPole) */
+  pressed?: boolean;
 }
 
 /**
@@ -801,6 +803,7 @@ export function step(
 
   planCrossings(s, t);
   placeRamps(s, t);
+  if (t.hyperspacePuzzle) puzzleNarrowPole(s, t);
   spawnRows(s, t);
   moveRiders(s, t);
   if (live()) collide(s, t, events);
@@ -2000,7 +2003,7 @@ function puzzleScored(s: SimState, t: Tuning, span: number): void {
  * - breathe (0 to PHRASE.breathe after it): nothing, and here alone the road may gain or lose a lane.
  * (A lane leaving at the edge still ends at its pole, in a breather.)
  */
-export const PHRASE = { read: 6.5, early: 3.2, awkward: 2.2, late: 1.25, pass: 1.0, breathe: 1.0 };
+export const PHRASE = { read: 6.5, early: 3.2, awkward: 2.2, late: 1.25, pass: 1.0, breathe: 1.0, press: 6.0, react: 2.0 };
 
 /**
  * A jump's one or two awkward poles (PHRASE), its old ones taken away first (a jump sized afresh moves them). A pole that
@@ -2029,6 +2032,31 @@ function puzzlePoles(s: SimState, r: Ramp): void {
     const here = roadAt(s, d);
     if (lane < here.left || lane > here.right || d - OBSTACLE_SHAPE.pole.halfLength <= s.clearRoadTo || !inHyperspace(s, d)) continue;
     if (Math.max(lane - here.left, here.right - lane) < width) continue;
+    s.obstacles.push({
+      id: s.nextId++, kind: 'pole', row: s.rows, lane, d, level: POLE_LEVEL,
+      size: sizeForLevel(61), passed: false, v: 0, targetV: 0, targetLane: lane, signal: 0, think: 0, guide: r.id,
+    });
+  }
+}
+
+/**
+ * Once a phrase, a narrow formation is pushed (Ed, 2026-12-09: "Once per loop, if you are less than four lanes wide, put a
+ * pole in one of the lanes you're in"): as the bikes come within PHRASE.press seconds of a jump, if fewer than
+ * NARROW_BELOW bikes ride, a pole stands in one of their lanes (which one from the jump's id), PHRASE.react seconds
+ * ahead of them, so there is time to move or widen; never in a jump's kept-clear lanes, nor outside the strip.
+ */
+export const NARROW_BELOW = 4;
+function puzzleNarrowPole(s: SimState, t: Tuning): void {
+  for (const r of s.ramps) {
+    if (r.passed || r.pressed || !r.span || !r.pace) continue;
+    if ((r.d - s.dist) / r.pace > PHRASE.press) continue;
+    r.pressed = true;
+    if (!s.alive || s.factors.length >= NARROW_BELOW) continue;
+    const lanes = bikeLanes(s);
+    const lane = Math.round(lanes[(Math.imul(r.id | 0, 0x45d9f3b) >>> 9) % lanes.length]);
+    const d = s.dist + PHRASE.react * Math.max(s.speed, r.pace);
+    const here = roadAt(s, d);
+    if (lane < here.left || lane > here.right || !inHyperspace(s, d) || nearRamp(s, t, lane, d, 5) || d - OBSTACLE_SHAPE.pole.halfLength <= s.clearRoadTo) continue;
     s.obstacles.push({
       id: s.nextId++, kind: 'pole', row: s.rows, lane, d, level: POLE_LEVEL,
       size: sizeForLevel(61), passed: false, v: 0, targetV: 0, targetLane: lane, signal: 0, think: 0, guide: r.id,
