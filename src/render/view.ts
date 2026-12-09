@@ -159,9 +159,10 @@ export const look = {
    * The puzzle field's ribbon shape (`?puzzle=1`; Ed, 2026-12-09: "much much more gentle than they were before ... Let's
    * reintroduce them one by one"): each part as a share of the full hyperspace's, 0 none. Brought back one at a time:
    * the long sweeps first, at a quarter ("that's fine"); then the bow, at a quarter ("good"); then the twist, at a fifth, and
-   * then half ("stronger twist").
+   * then half ("stronger twist"), and for now twice the full, to see what it does ("can you put it twice its original so I
+   * can see it more clearly?").
    */
-  puzzleShape: { sweep: 0.25, bow: 0.25, twist: 0.5, roll: 0, dive: 0 },
+  puzzleShape: { sweep: 0.25, bow: 0.25, twist: 2, roll: 0, dive: 0 },
   stripRoll: 6,
   /**
    * The lead-in to and out of hyperspace on the horizon (Ed, 2026-12-09: "at least I should see the horizon start
