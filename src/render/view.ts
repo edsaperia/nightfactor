@@ -155,6 +155,12 @@ export const look = {
   poleHeight: 52,
   poleGlow: 1,
   /**
+   * `poleRise`: poles grow from flat, stretching up from their base with their skirts swelling, fast then settling, over
+   * 1 to 1.9 s times this, each its own and never two starting together (Ed, 2026-12-09: "They should be flat and then
+   * stretch up rather than rigid and rise up"; hyperspace.ts planRise); 0 is the 0.35 s fade in of before.
+   */
+  poleRise: 1,
+  /**
    * River crossings (src/render/rivers.ts, river.ts): now and then the towers end and the road crosses a
    * river on a bridge, the sky and the zeta range open over the water. The share of the usual crossings:
    * 0 = none, and the picture is exactly as before them.
@@ -3674,6 +3680,7 @@ export class View {
       rollTime: look.stripRoll,
       poleHeight: look.poleHeight,
       poleGlow: look.poleGlow,
+      poleRise: look.poleRise,
       pixel: (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)) / Math.max(1, this.renderer.domElement.height),
       lead: look.hyperLead,
     });
