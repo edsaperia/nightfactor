@@ -18,7 +18,7 @@ import type { Ramp, RoadSegment } from '../sim/sim';
 import { quietly } from './colors';
 import { CHEVRON_AFTER, CHEVRON_LEAD } from '../sim/shapeRows';
 import { MAX_SING, SKIRT_GLSL, SKIRT_HEIGHT, THIN_IN } from './hyperspace';
-import { PUZZLE_BLUE, PUZZLE_RED } from './puzzleColours';
+import { PUZZLE_RED } from './puzzleColours';
 import { LIGHT_DOTS_GLSL } from './lightDots';
 import { ringOffsets, RING_PULSE, RING_SHOW } from './rings';
 import { rippleLead, RUNUP_RIPPLE_GAP } from './runupPattern';
@@ -54,7 +54,8 @@ export const LINE_BEFORE = CHEVRON_LEAD;
 export const LINE_AFTER = CHEVRON_AFTER;
 /** a jump's chevrons in a lane the bikes are in, and in one they are not (Ed, 2026-12-09: "If you have bikes in a chevron
  * lane, the chevrons are blue. If you don't have bikes in a chevron lane, the chevrons in that lane are red.") */
-export const CHEVRON_ON = PUZZLE_BLUE;
+// (a lighter blue than the circles' and the ribbon's: Ed, 2026-12-09, "Make the blue a bit lighter")
+export const CHEVRON_ON = 0x5aa6ff;
 export const CHEVRON_OFF = PUZZLE_RED;
 /** metres from one chevron to the next along a lane */
 // (twice the first 9 m: Ed, 2026-12-09, "halve the frequency of chevrons")
@@ -69,6 +70,9 @@ const CHEVRON_SWEEP = 1.6;
 const CHEVRON_HALF = 0.3;
 /** metres deep, along the road, of each solid chevron's band */
 const CHEVRON_BAND = 0.8;
+/** the soft glow round each chevron: its strength at the band's edge, and metres over which it falls off */
+const CHEVRON_GLOW_A = '0.35';
+const CHEVRON_GLOW_M = '0.25';
 /** metres behind the lead bike the lines are drawn from (past the camera, which backs off up to about 85 m for a long pack) */
 const BEHIND = 100;
 /** seconds a row's chevrons take to fade in if it appears nearer */
@@ -203,10 +207,18 @@ void main() {
   // saturated (each channel to the fourth power against the strongest, so the weak ones fall away; brighter still
   // turns it white in the tone mapping), with no whitening at the pulse, and laid over the ribbon rather than added to
   // it, so the ribbon's own red and blue no longer wash it pink (the alpha is how much of the pixel it covers)
+  // (the blue lighter, as it is, unsaturated: Ed, 2026-12-09, "Make the blue a bit lighter"; and both brighter, with
+  // a glow round each band for the bloom to spread: "more chevron bloom and brightness")
   vec3 deep = tint * tint / max(max(tint.r, tint.g), max(tint.b, 1e-3));
   deep = deep * deep / max(max(deep.r, deep.g), max(deep.b, 1e-3));
-  vec3 col = deep * 2.0 * (0.85 + 0.6 * w);
-  float cover = along * across * seen;
+  if (vTag > 0.5) deep = tint;
+  vec3 col = deep * 2.5 * (0.85 + 0.6 * w);
+  // the glow: falling off over CHEVRON_GLOW metres outside the band, along the road and across
+  float outA = max(-e, e - ${CHEVRON_BAND.toFixed(2)}) / ${Math.hypot(1, CHEVRON_SWEEP).toFixed(3)};
+  float outX = ax - half_;
+  float out_ = max(max(outA, outX), 0.0);
+  float glow = ${CHEVRON_GLOW_A} * exp(-out_ / ${CHEVRON_GLOW_M}) * step(0.001, out_) * seen;
+  float cover = max(along * across * seen, glow);
   // fading in at its far start and out past the circles; nothing in the camera's face or beyond the rings' reach
   // (ending at the circle itself now, sharply: nothing past it)
   float ends = smoothstep(${(-LINE_AFTER - 1).toFixed(1)}, ${(LINE_AFTER > 0 ? -LINE_AFTER + 50 : 1).toFixed(1)}, vP.y) * (1.0 - smoothstep(vBefore - 80.0, vBefore, vP.y));
