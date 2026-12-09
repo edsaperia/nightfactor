@@ -18,7 +18,7 @@ import { tuning as defaultTuning, type Tuning } from './tuning';
 import { CLASS_SHAPE, classForLevel, hugeKind, hugeStackHeight, titanFlanks, type SizeClass } from './sizeClasses';
 import { RUNUP_CLEAR_MAX, runupClearBefore, runupLength } from './rampRunup';
 import { drawbridgeClear, kindAt, planCrossing, RIVER, type Crossing } from './crossings';
-import { CHEVRON_LEAD, inRampLanes, puzzleSpan, sidesOfSpan, spanOfSides } from './shapeRows';
+import { CHEVRON_AFTER, CHEVRON_LEAD, inRampLanes, puzzleSpan, sidesOfSpan, spanOfSides } from './shapeRows';
 
 export const STEP = 1 / 60;
 
@@ -2124,7 +2124,11 @@ function placeRamps(s: SimState, t: Tuning): void {
     placeRamp(s, lane, s.nextRampD, t, runup);
     // (the puzzle field: ring rows more often in the strip, puzzleRampMinGap to puzzleRampMaxGap apart)
     const puzzle = t.hyperspacePuzzle && t.hyperspace && inHyperspace(s, s.nextRampD);
-    s.nextRampD += range(s.rampRng, puzzle ? t.puzzleRampMinGap : t.rampMinGap, puzzle ? t.puzzleRampMaxGap : t.rampMaxGap);
+    const gap = range(s.rampRng, puzzle ? t.puzzleRampMinGap : t.rampMinGap, puzzle ? t.puzzleRampMaxGap : t.rampMaxGap);
+    // (the puzzle field: never so close that the next jump's chevrons, CHEVRON_LEAD run-ups before it, reach back over
+    // this one's, which run CHEVRON_AFTER past it; Ed, 2026-12-09, "jump run-ups seem to overlap now - move them further
+    // apart so that they don't overlap")
+    s.nextRampD += puzzle ? Math.max(gap, CHEVRON_LEAD * Math.max(runup, runupNow(s, t)) * 1.1 + CHEVRON_AFTER + 60) : gap;
   }
 }
 
