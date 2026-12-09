@@ -161,6 +161,13 @@ export const look = {
    */
   poleRise: 1,
   /**
+   * `critLine`: the critical line in hyperspace as a pixel trace, in blocks of screen pixels with a red and cyan split,
+   * a stretch stepping a block aside now and then, breaking into a datamosh burst of the strip's colours at each zero
+   * (Ed, 2026-12-09, question 547; hyperspace.ts CRIT_GLSL, the pieces in glitch.ts); 0 is the thin silvery line of
+   * before (`?critline=0`).
+   */
+  critLine: 1,
+  /**
    * River crossings (src/render/rivers.ts, river.ts): now and then the towers end and the road crosses a
    * river on a bridge, the sky and the zeta range open over the water. The share of the usual crossings:
    * 0 = none, and the picture is exactly as before them.
@@ -3681,6 +3688,8 @@ export class View {
       poleHeight: look.poleHeight,
       poleGlow: look.poleGlow,
       poleRise: look.poleRise,
+      critLine: look.critLine,
+      drawHeight: this.renderer.domElement.height,
       pixel: (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)) / Math.max(1, this.renderer.domElement.height),
       lead: look.hyperLead,
     });
