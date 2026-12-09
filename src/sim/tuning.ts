@@ -357,7 +357,8 @@ export const tuning = {
    */
   hyperspacePuzzle: false,
   puzzleMinLanes: 10,
-  puzzleMaxLanes: 20,
+  // (20 at first: Ed, 2026-12-09, "Reduce the max lane number to 12")
+  puzzleMaxLanes: 12,
   puzzlePoleShare: 0.1,
   puzzleRampMinGap: 500,
   puzzleRampMaxGap: 900,

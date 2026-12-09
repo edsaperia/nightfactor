@@ -1916,7 +1916,7 @@ export function ringsFollowStrip(s: SimState, t: Tuning): void {
   }
 }
 
-/** The least and most lanes the critical strip has: the puzzle field's (10 to 20) under tuning.hyperspacePuzzle. */
+/** The least and most lanes the critical strip has: the puzzle field's (10 to 12) under tuning.hyperspacePuzzle. */
 export function stripLanes(t: Tuning): { least: number; most: number } {
   return t.hyperspacePuzzle ? { least: t.puzzleMinLanes, most: t.puzzleMaxLanes } : { least: t.hyperspaceMinLanes, most: t.hyperspaceMaxLanes };
 }

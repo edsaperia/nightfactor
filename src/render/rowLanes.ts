@@ -25,8 +25,9 @@ import { rippleLead, RUNUP_RIPPLE_GAP } from './runupPattern';
 import { NO_REFLECT } from './world';
 
 /** metres between beads along a lane line (the critical line's were 1.5 m) */
-// (four times the critical line's 1.5 m: Ed, 2026-12-09, "lower dot density on lines", then "halve the line dot density")
-export const LANE_BEAD_GAP = 6;
+// (eight times the critical line's 1.5 m: Ed, 2026-12-09, "lower dot density on lines", then "halve the line dot
+// density", and "Halve it again")
+export const LANE_BEAD_GAP = 12;
 /** metres across each lane line's strip (room for a bead's glow) */
 const LINE_WIDTH = 0.7;
 /** a dot's radius, metres: a pinpoint, the bloom making its glow */
@@ -197,9 +198,9 @@ void main() {
     // pinpoints, bright past the bloom's threshold so the bloom gives each its halo
     float stud = pin(o, ${PIN.toFixed(3)} * (1.0 + 0.4 * w), fwX, fwA) * seen;
     float lit = (0.55 + 0.9 * tw) * (0.7 + 1.8 * w);
-    // (twice as bright as they were, so they out-shine the red and blue ribbon under them: Ed, 2026-12-09, "brighter
-    // studs but not bigger")
-    col = max(col, mix(tint * 6.0, vec3(2.0), clamp(0.35 * tw * w + 0.15 * tw, 0.0, 0.6)) * stud * lit);
+    // (over three times as bright as at first, so they out-shine the red and blue ribbon under them: Ed, 2026-12-09,
+    // "brighter studs but not bigger", then "make the chevrons brighter")
+    col = max(col, mix(tint * 10.0, vec3(3.0), clamp(0.35 * tw * w + 0.15 * tw, 0.0, 0.6)) * stud * lit);
   }
   // fading in at its far start and out past the circles; nothing in the camera's face or beyond the rings' reach
   float ends = smoothstep(-${LINE_AFTER.toFixed(1)}, ${(-LINE_AFTER + 50).toFixed(1)}, vP.y) * (1.0 - smoothstep(vBefore - 80.0, vBefore, vP.y));

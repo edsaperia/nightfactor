@@ -103,7 +103,7 @@ if (params.get('levels') === 'index') tuning.levelScale = 'index';
 if (params.get('hyperspace') === 'below') tuning.startScore = belowHyperspace(tuning.hyperspaceEnter);
 if (Number(params.get('lanes')) >= 1) tuning.laneCount = Math.floor(Number(params.get('lanes')));
 // ?puzzle=1: the puzzle field in hyperspace (tuning.hyperspacePuzzle; docs/HYPERSPACE.md): shape rows spanning 2 to 6
-// lanes with their lanes marked on the ribbon, 10 to 20 lanes, a tenth of the poles, a flat ribbon. Changes the run.
+// lanes with their lanes marked on the ribbon, 10 to 12 lanes, a tenth of the poles, a flat ribbon. Changes the run.
 if (params.get('puzzle') === '1') tuning.hyperspacePuzzle = true;
 // ?runupclear=0 keeps only the old 40 m before each jump ramp, not its whole run-up (tuning.rampRunupClear), to compare.
 // ?speed=150 rides at that speed whatever the number (startSpeed and fullSpeed both set to it): for looking at the
