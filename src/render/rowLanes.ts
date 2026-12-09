@@ -16,7 +16,7 @@
 import * as THREE from 'three';
 import type { Ramp, RoadSegment } from '../sim/sim';
 import { quietly } from './colors';
-import { MAX_SING, SKIRT_GLSL, SKIRT_HEIGHT } from './hyperspace';
+import { MAX_SING, PUZZLE_RED, SKIRT_GLSL, SKIRT_HEIGHT } from './hyperspace';
 import { LIGHT_DOTS_GLSL } from './lightDots';
 import { ringOffsets, RING_PULSE, RING_SHOW } from './rings';
 import { rippleLead, RUNUP_RIPPLE_GAP } from './runupPattern';
@@ -42,7 +42,7 @@ export const LINE_AFTER = 100;
 /** a jump's chevrons in a lane the bikes are in, and in one they are not (Ed, 2026-12-09: "If you have bikes in a chevron
  * lane, the chevrons are blue. If you don't have bikes in a chevron lane, the chevrons in that lane are red.") */
 export const CHEVRON_ON = 0x2f7bff;
-export const CHEVRON_OFF = 0xff2a1e;
+export const CHEVRON_OFF = PUZZLE_RED;
 /** metres from one chevron to the next along a lane */
 export const CHEVRON_GAP = 9;
 /** metres an arm sweeps back for each metre out from the chevron's point */

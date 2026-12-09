@@ -210,6 +210,8 @@ export function gateFlash(ahead: number): number {
 // half as wide again, so its crown is about two-thirds as sharply curved, and it dies away over its last 7 m, out to
 // 20 m, where it ended over 3 m at 12 m)
 export const SKIRT_HEIGHT = 7;
+/** the puzzle field's red: a near pole, and a jump's chevrons in a lane the bikes are not in (rowLanes.ts) */
+export const PUZZLE_RED = 0xff2a1e;
 /** metres behind the bikes a passed pole's skirt has eased away to nothing by (its pole is gone from 15 m) */
 export const SKIRT_BEHIND = 90;
 export const SKIRT_WIDTH = 5.2;
@@ -1672,6 +1674,8 @@ export class Hyperspace {
   private readonly mat: THREE.ShaderMaterial;
   /** the skirts in the ribbon this frame: the drawn poles' and those just passed */
   private skirtsN = 0;
+  /** the puzzle field's near pole colour (the same red as a jump's chevrons in a lane the bikes are not in) */
+  private readonly poleRed = new THREE.Color(PUZZLE_RED);
   /** poles the bikes have passed (the rules forget them 14 m behind), for their skirts to ease away */
   private skirtsBehind: { x: number; d: number; fade: number }[] = [];
   private readonly aheads = new Float32Array(ALONG);
@@ -2192,7 +2196,12 @@ export class Hyperspace {
     const top = (ahead: number, id: number | undefined, i: number) => {
       const step = poleTopStep(ahead);
       const k = Math.min(POLE_SCALE.length - 1, Math.floor(step));
-      this.topOut.copy(this.topCols[k]).lerp(this.topCols[k + 1], step - k);
+      if (p.flat) {
+        // the puzzle field: red near, easing to white far off, over the same bands (Ed, 2026-12-09: "The pole colour
+        // should go from white (far away) to red (close)"), as bright as the hazard colour
+        const u = step / POLE_SCALE.length;
+        this.topOut.copy(this.poleRed).lerp(this.white, u * u * (3 - 2 * u)).multiplyScalar(peak);
+      } else this.topOut.copy(this.topCols[k]).lerp(this.topCols[k + 1], step - k);
       this.poleTop.setXYZ(i, this.topOut.r, this.topOut.g, this.topOut.b);
       const hit = id === undefined ? undefined : this.poleHits.get(id);
       this.poleHit.setX(i, hit === undefined ? 0 : Math.exp(-(this.time - hit) / (POLE_SEAR * 0.35)));
@@ -2266,7 +2275,8 @@ export class Hyperspace {
       if (sk >= MAX_SING) break;
       const k = Math.max(0, Math.min(1, (o.d - dist + SKIRT_BEHIND) / (SKIRT_BEHIND - 15)));
       su[sk].set(o.x, o.d - dist, POLE_R, o.fade * k * k * (3 - 2 * k));
-      sc[sk].copy(this.topCols[0]);
+      if (p.flat) sc[sk].copy(this.poleRed).multiplyScalar(peak);
+      else sc[sk].copy(this.topCols[0]);
       sk++;
     }
     this.skirtsN = sk;
