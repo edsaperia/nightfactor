@@ -1084,6 +1084,7 @@ export class View {
     this.runups = new RunUps(this.t.laneWidth);
     this.rings = new RingRows(this.t.laneWidth);
     this.rowLanes.useSkirts(this.hyperspace.skirtUniforms());
+    this.rings.useSkirts(this.hyperspace.skirtUniforms());
     this.rings.gateColor = this.hyperspace.gateColor();
     this.bursts = new Bursts(this.glowTex);
     this.brokenDecks = new BrokenDecks(this.t.laneWidth);

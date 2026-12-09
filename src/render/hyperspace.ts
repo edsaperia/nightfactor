@@ -27,6 +27,8 @@ import { keepUntwisted, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP } from './bend';
 import { live, livePrime, primeColor } from './colors';
 import { linearToOklab, oklabToLinear } from './colorMath';
 import { RING_CAP } from './rings';
+import { MAX_SING, SKIRT_BEHIND, SKIRT_EDGE, SKIRT_GLSL, SKIRT_HEIGHT, SKIRT_REACH, SKIRT_STRETCH, SKIRT_WIDTH } from './skirtShape';
+export { MAX_SING, SKIRT_BEHIND, SKIRT_EDGE, SKIRT_GLSL, SKIRT_HEIGHT, SKIRT_REACH, SKIRT_STRETCH, SKIRT_WIDTH };
 import { ROAD_BEHIND } from './reach';
 import { GLITCH_GLSL, glitchCell } from './glitch';
 import { LIGHT_DOTS_GLSL } from './lightDots';
@@ -114,7 +116,6 @@ const AHEAD_MIN = -STRIP_BEHIND;
 const AHEAD_MAX = 1000;
 // (rows packed towards the bikes, 1.7 power: about 1.5 m apart round the bikes, as before the strip reached further back)
 const ALONG = 180;
-export const MAX_SING = 12;
 const MAX_MARKS = 24;
 /** outside the rails, the strip's margin is not drawn (and writes no depth) where its glow's opacity is below this */
 export const MARGIN_CUT = 0.3;
@@ -198,27 +199,14 @@ export function gateFlash(ahead: number): number {
   if (ahead > 0) return 1 - ahead / 6;
   return Math.exp(ahead / 10);
 }
-/**
- * A pole's skirt (Ed, 2026-12-08: "the base of the poles should be larger, going across a few lanes (you drive straight
+/*
+ * A pole's skirt (its shape's numbers and shader in skirtShape.ts; Ed, 2026-12-08: "the base of the poles should be larger, going across a few lanes (you drive straight
  * through it) ... they look more like part of the surface"; then "you can make the skirt a bit higher and the riders fly
  * over it smoothly"): the ribbon itself swells up round each pole's foot, |1/(s − a)| spreading wide, SKIRT_HEIGHT at the
  * pole, about 1.7 m in the next lane, under 0.7 m two lanes over and nothing three lanes out; stretched SKIRT_STRETCH
  * times along the road, so riding over it takes a fraction of a second, a smooth hump rather than a jolt. Drawing only:
  * the pole's own lane is still the only one blocked; the riders in the lanes beside it rise over the swell and down.
  */
-// (Ed, 2026-12-08: "increase the amount of skirt": higher and wider, 5.5 m at the pole, about 3.2 m in the next lane,
-// 1.5 m two lanes over, under a metre three lanes out, gone by four; it was 4 m, 1.7 m, 0.7 m and nothing three out)
-// (Ed, 2026-12-09: "make them join the ribbon even more smoothly / bigger skirt / lower curvature": 7 m at the pole and
-// half as wide again, so its crown is about two-thirds as sharply curved, and it dies away over its last 7 m, out to
-// 20 m, where it ended over 3 m at 12 m)
-export const SKIRT_HEIGHT = 7;
-/** metres behind the bikes a passed pole's skirt has eased away to nothing by (its pole is gone from 15 m) */
-export const SKIRT_BEHIND = 90;
-export const SKIRT_WIDTH = 5.2;
-export const SKIRT_STRETCH = 10;
-export const SKIRT_REACH = 20;
-/** metres over which the skirt dies away to nothing at its edge */
-export const SKIRT_EDGE = 7;
 /**
  * How much of the pole's own colour the skirt takes on at its crown (Ed, 2026-12-09: "fade into ribbon colour (I see a
  * little pool of different colour at the base)"): the ribbon over a skirt is tinted with its pole's top colour by how
@@ -454,15 +442,6 @@ export function voidAt(hyperspace: readonly Stretch[], d: number, wipe = 1): num
   return k;
 }
 
-/** a skirt's height over SKIRT_HEIGHT dx metres across and dz along the road from its pole's foot (skirtHeight) */
-export const SKIRT_GLSL = /* glsl */ `
-float skirtF(float dx, float dzRoad) {
-  float dz = dzRoad / ${SKIRT_STRETCH.toFixed(1)};
-  float r = sqrt(dx * dx + dz * dz);
-  float t = clamp((r - ${(SKIRT_REACH - SKIRT_EDGE).toFixed(1)}) / ${SKIRT_EDGE.toFixed(1)}, 0.0, 1.0);
-  return (1.0 - t * t * (3.0 - 2.0 * t)) / (1.0 + r * r / ${(SKIRT_WIDTH * SKIRT_WIDTH).toFixed(2)});
-}
-`;
 /**
  * The ribbon's colour over the poles' skirts: tinted towards each pole's top colour by how high its skirt stands there
  * (SKIRT_TINT), to nothing at the skirt's foot; near poles' tints blend by their heights.

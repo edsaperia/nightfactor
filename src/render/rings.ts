@@ -24,6 +24,7 @@ import type { Ramp } from '../sim/sim';
 import { inRampLanes, rowSides } from '../sim/shapeRows';
 import { live, quietly } from './colors';
 import { PUZZLE_BLUE, PUZZLE_RED } from './puzzleColours';
+import { MAX_SING, SKIRT_GLSL, SKIRT_HEIGHT } from './skirtShape';
 import { RAMP_LENGTH } from './ramps';
 import { RUNUP_RIPPLE_GAP, rippleLead, runupLength, RUNUP_MAX_LENGTH, RUNUP_MIN_LENGTH } from './runupPattern';
 
@@ -129,8 +130,11 @@ attribute float aFill; // the puzzle field: 2 the bikes fill every lane of its r
 varying float vFill;
 varying vec2 vQ;
 varying float vS, vFlare, vFade, vLast, vLine, vDepth, vFar, vSides, vTurn, vScale, vThin;
+varying vec3 vRoad; // where the fragment is on the road: across, up, along (-metres ahead)
+varying float vBase; // the ribbon's height at the ring, before any skirt
 void main() {
   vScale = aShape.z;
+  vBase = instanceMatrix[3].y;
   vFill = aFill;
   vSides = aShape.x;
   vTurn = aShape.y;
@@ -154,6 +158,7 @@ void main() {
   vFar = smoothstep(80.0, 400.0, depth);
   vQ = position.xy * 2.0 * 1.25;
   vec4 local = vec4(position.x * 2.0 * 1.25 * uR * grow, uR * uRise + position.y * 2.0 * 1.25 * uR * grow, 0.0, 1.0);
+  vRoad = (instanceMatrix * local).xyz;
   mvPosition = modelViewMatrix * instanceMatrix * local;
   vDepth = -mvPosition.z;
   gl_Position = projectionMatrix * mvPosition;
@@ -167,6 +172,21 @@ uniform vec3 uFull, uSome;
 varying float vFill;
 varying vec2 vQ;
 varying float vS, vFlare, vFade, vLast, vLine, vDepth, vFar, vSides, vTurn, vScale, vThin;
+varying vec3 vRoad;
+varying float vBase;
+uniform vec4 uSing[${MAX_SING}];
+uniform int uSingN;
+${SKIRT_GLSL}
+// how high the poles' skirts lift the ribbon at a point on the road (as the ribbon and the lane lines swell)
+float skirtUp(float x, float ahead) {
+  float keep = 1.0;
+  for (int i = 0; i < ${MAX_SING}; i++) {
+    if (i >= uSingN) break;
+    vec4 c = uSing[i];
+    keep *= 1.0 - c.w * skirtF(x - c.x, ahead - c.y);
+  }
+  return ${SKIRT_HEIGHT.toFixed(1)} * (1.0 - keep);
+}
 float pulse(float s) {
   float f = fract(uPhase + s / uWave);
   return exp(-4.5 * f) * min(1.0, (1.0 - f) / 0.04);
@@ -206,7 +226,10 @@ void main() {
   // ribbon, nothing of it below, and its line fading out over its last metres down to it (4 m, as a zero's gate, or
   // less on a small ring), burst and all.
   if (uSunk > 0.5) {
-    float above = (vQ.y + uRise) * uR * vScale;
+    // (over the ribbon as it is under each point of the ring, skirts and all: the ring stands at the ribbon's own height
+    // and meets it wherever it swells; Ed, 2026-12-09, "jump circle ribbon intersections don't deal with skirts very
+    // well": the whole ring was lifted by the highest swell under it, so it floated over the ribbon or cut into it)
+    float above = vRoad.y - vBase - skirtUp(vRoad.x, -vRoad.z);
     if (above < 0.0) discard;
     float meet = smoothstep(0.0, min(4.0, 0.45 * uR * vScale), above);
     under = meet * meet;
@@ -304,6 +327,9 @@ export class RingRows {
         uRise: { value: RING_RISE },
         uSunk: { value: 0 },
         uPixel: { value: 0.001 },
+        // (the poles' skirts: the ribbon's own uniforms, handed over by useSkirts)
+        uSing: { value: Array.from({ length: MAX_SING }, () => new THREE.Vector4()) },
+        uSingN: { value: 0 },
       },
     }));
     this.mesh = quietly(() => new THREE.InstancedMesh(geo, this.mat, MAX_RINGS));
@@ -319,6 +345,11 @@ export class RingRows {
    * @param bikeLanes the lanes the bikes are in now (for the flare as they pass through)
    * @param pixel metres a pixel covers at 1 m from the camera, for a far ring's least line
    */
+  /** ride over the poles' skirts: the ribbon's own skirt uniforms, by reference (view.ts) */
+  useSkirts(u: { uSing: THREE.IUniform; uSingN: THREE.IUniform }): void {
+    Object.assign(this.mat.uniforms, u);
+  }
+
   update(
     ramps: readonly Ramp[], dist: number, speed: number, dt: number, bikeLanes: readonly number[], pixel: number,
     laneToX: (lane: number) => number, lift: (d: number) => number,
@@ -379,7 +410,8 @@ export class RingRows {
         const fade = far * far * (3 - 2 * far) * timeFade * timeFade * (3 - 2 * timeFade) * sparse;
         // On top of any pole's skirt swelling under it (Ed, 2026-12-09: rings sank into the skirts): the highest swell across its width.
         const R = RING_RADIUS * this.laneWidth * g;
-        const swell = Math.max(skirt(x, ahead), skirt(x - R, ahead), skirt(x + R, ahead), skirt(x - R * 0.5, ahead), skirt(x + R * 0.5, ahead));
+        // (sunk, the puzzle field: not lifted; the shader meets the ribbon point by point, skirts and all)
+        const swell = this.sunk ? 0 : Math.max(skirt(x, ahead), skirt(x - R, ahead), skirt(x + R, ahead), skirt(x - R * 0.5, ahead), skirt(x + R * 0.5, ahead));
         this.m4.makeScale(g, g, 1).setPosition(x, lift(d) + swell, -ahead);
         this.mesh.setMatrixAt(n, this.m4);
         info[n * 4] = s;

@@ -212,7 +212,12 @@ void main() {
   vec3 deep = tint * tint / max(max(tint.r, tint.g), max(tint.b, 1e-3));
   deep = deep * deep / max(max(deep.r, deep.g), max(deep.b, 1e-3));
   if (vTag > 0.5) deep = tint;
-  vec3 col = deep * 2.5 * (0.85 + 0.6 * w);
+  // as bright as the light riders (Ed, 2026-12-09: "I want the chevrons to be bright/bloom like the light riders are
+  // bright"): their colour scaled to a luminance of 2.9, no channel over 7 (lightFigure.ts GLOW, GLOW_MOST), well past
+  // the bloom's threshold, so they glow as the riders do
+  float lum = max(dot(deep, vec3(0.2126, 0.7152, 0.0722)), 0.03);
+  float peak = max(max(deep.r, deep.g), max(deep.b, 1e-3));
+  vec3 col = deep * min(2.9 / lum, 7.0 / peak) * (0.9 + 0.25 * w);
   // the glow: falling off over CHEVRON_GLOW metres outside the band, along the road and across
   float outA = max(-e, e - ${CHEVRON_BAND.toFixed(2)}) / ${Math.hypot(1, CHEVRON_SWEEP).toFixed(3)};
   float outX = ax - half_;
