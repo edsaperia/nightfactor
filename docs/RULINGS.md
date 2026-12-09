@@ -179,3 +179,8 @@ Ed's name for it (Ed, 2026-12-07, questions 449 to 456; mock-ups in draft PR #11
 - **More bikes in the cowl style** (Ed, 2026-12-09, with a photo of a long cowled red bike with lit wheel rims: "I would love to see more bikes in this kind of style"): two in three of today's street bikes and superbikes are cowl bikes (one long cowl over the front wheel, covered wheels with lit rims, a low seat, short bars out of the fairing); our own design, not a copy.
 - **Smooth gloss paint, each bike its own colour** (Ed, 2026-12-09: "The bikes seem to have a kind of bolted metal texture; can we instead change bikes to have mostly a smooth glossy colour like in the reference picture? the colour can vary from instance to instance, and don't have to be the prime colour"): the bodywork is gloss paint in a colour each bike takes for itself; the prime's colour stays in the lights.
 - **Go-faster stripes** (Ed, 2026-12-09: "occasional go-faster stripes would be nice too"): about two bikes in five carry stripes from tail to nose (twin, or one broad one), in a gloss that stands out from the paint.
+
+## Performance
+
+- **Merge the near-duplicate shader programs** (Ed, 2026-12-09, question 559, after the shader audit: "yes, merge the 35"). The audit had counted 35 programs that differ from a sibling only by switches that change nothing drawn. Built, three of those switches turned out not to be free (`OPAQUE` follows transparency and blending; `FLIP_SIDED` and `DOUBLE_SIDED` flip a lit surface's normals), so 16 merged with the picture unchanged pixel for pixel: 129 programs to 113 (`src/render/programShare.ts`; [PERFORMANCE](PERFORMANCE.md)). The 15 merges that would change the look are for later, to show Ed side by side.
+
