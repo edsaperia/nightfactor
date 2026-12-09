@@ -2521,7 +2521,8 @@ export class Hyperspace {
       const clear =
         (!last || d0 > last.d + last.length + 1100) &&
         d0 - 300 >= cur.from && d0 + length + 300 <= cur.to &&
-        !p.ramps.some((d) => d > d0 - 300 && d < d0 + length + 150) &&
+        // (the puzzle field: anywhere, its jumps every few seconds leaving no room otherwise; gentle there)
+        (p.flat || !p.ramps.some((d) => d > d0 - 300 && d < d0 + length + 150)) &&
         !(p.fork && p.fork.joinD > d0 - 150 && p.fork.d < d0 + length + 200);
       if (clear && g.dive > 0) this.dives.push({ d: d0, length, depth: (50 + 40 * h) * g.dive, morph: 0 });
     }
