@@ -8,7 +8,7 @@
  * - A jump's chevrons (Ed, 2026-12-09: "The jump lane lines instead become chevrons, but drawn in a similar style
  *   (arrangements of sparkling studs)"): in each lane of a row spanning lanes (Ramp.span), chevrons of studs pointing on
  *   towards its circles, blue in a lane the bikes are in and red in one they are not, sparkling, the rings' pulses running through them; from LINE_BEFORE times
- *   its run-up before the circles to LINE_AFTER metres past them ("longer, and ... extend to after the jump").
+ *   its run-up before the circle up to it ("longer"; they ran on past it until "remove the chevrons that follow a circle").
  *
  * Two draw calls (instanced strips lying on the ribbon, everything drawn in their shaders), compiled with the scene at
  * load (no instances outside the puzzle field).
@@ -40,7 +40,7 @@ const LANE_SHOW = 700;
 const LANE_FADE = 180;
 const MAX_LANE_LINES = 200;
 const MAX_CHEVRON_LANES = 320;
-/** a jump's chevrons run from LINE_BEFORE times its run-up before its circles to LINE_AFTER metres past them */
+/** a jump's chevrons run from LINE_BEFORE times its run-up before its circles up to it (LINE_AFTER past it, now none) */
 // (the rules' CHEVRON_LEAD, which they keep out of the strip's quiet start: Ed, 2026-12-09, "double the length of the
 // chevron run-up to arches")
 export const LINE_BEFORE = CHEVRON_LEAD;
@@ -203,7 +203,8 @@ void main() {
     col = max(col, mix(tint * 10.0, vec3(3.0), clamp(0.35 * tw * w + 0.15 * tw, 0.0, 0.6)) * stud * lit);
   }
   // fading in at its far start and out past the circles; nothing in the camera's face or beyond the rings' reach
-  float ends = smoothstep(-${LINE_AFTER.toFixed(1)}, ${(-LINE_AFTER + 50).toFixed(1)}, vP.y) * (1.0 - smoothstep(vBefore - 80.0, vBefore, vP.y));
+  // (ending at the circle itself now, sharply: nothing past it)
+  float ends = smoothstep(${(-LINE_AFTER - 1).toFixed(1)}, ${(LINE_AFTER > 0 ? -LINE_AFTER + 50 : 1).toFixed(1)}, vP.y) * (1.0 - smoothstep(vBefore - 80.0, vBefore, vP.y));
   col *= ends * vFade * smoothstep(1.0, 4.0, vDepth) * (1.0 - smoothstep(${(RING_SHOW - 140).toFixed(1)}, ${RING_SHOW.toFixed(1)}, vDepth));
   gl_FragColor = vec4(col, 1.0);
   if (any(isnan(gl_FragColor)) || any(isinf(gl_FragColor))) gl_FragColor = vec4(0.0);

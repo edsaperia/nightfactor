@@ -40,8 +40,11 @@ export function sidesOfSpan(span: number): number {
  * run-up to arches".
  */
 export const CHEVRON_LEAD = 4;
-/** metres past its circle a shape row's chevrons run on (render/rowLanes.ts LINE_AFTER) */
-export const CHEVRON_AFTER = 100;
+/**
+ * metres past its circle a shape row's chevrons run on (render/rowLanes.ts LINE_AFTER): none (Ed, 2026-12-09, "remove the
+ * chevrons that follow a circle"; 100 before)
+ */
+export const CHEVRON_AFTER = 0;
 
 /** How many neighbouring lanes a row of this shape spans in the puzzle field: a circle 2, a polygon its sides. */
 export function spanOfSides(sides: number): number {
