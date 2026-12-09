@@ -34,6 +34,7 @@ import { deviceNow } from './deviceInfo';
 import { begin, end, fullText, loadDone, loadReport, scriptStarted, setWarmMode, summaryLine, watchCompiles, type LoadReport } from './loadProfile';
 import { endedText, startCrashLog, type Ended } from './crashLog';
 import { aheadCounts } from './audio/ahead';
+import { attachPuzzleSliders } from './puzzleSliders';
 import { TextureCache } from './render/textureCache';
 import { catalogueStats } from './render/obstacleCatalogue';
 import { perf, perfData, perfFrameEnd, perfFrameStart, perfLast, perfSetUp, perfSlow, perfStart, setPerf } from './perf';
@@ -108,6 +109,7 @@ if (Number(params.get('lanes')) >= 1) tuning.laneCount = Math.floor(Number(param
 if (params.get('puzzle') === '1') tuning.hyperspacePuzzle = true;
 // (and recorded with the run, so a puzzle run's replay code plays it back with the puzzle field on)
 replayFlags.puzzle = tuning.hyperspacePuzzle;
+if (tuning.hyperspacePuzzle) attachPuzzleSliders(look.puzzleShape);
 // ?runupclear=0 keeps only the old 40 m before each jump ramp, not its whole run-up (tuning.rampRunupClear), to compare.
 // ?speed=150 rides at that speed whatever the number (startSpeed and fullSpeed both set to it): for looking at the
 // drawing at speed with a small formation (the flock lane change at 150 m/s on a 30). Changes the run: not for play.
