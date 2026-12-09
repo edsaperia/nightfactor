@@ -18,7 +18,7 @@ import { tuning as defaultTuning, type Tuning } from './tuning';
 import { CLASS_SHAPE, classForLevel, hugeKind, hugeStackHeight, titanFlanks, type SizeClass } from './sizeClasses';
 import { RUNUP_CLEAR_MAX, runupClearBefore, runupLength } from './rampRunup';
 import { drawbridgeClear, kindAt, planCrossing, RIVER, type Crossing } from './crossings';
-import { CHEVRON_LEAD, inRampLanes, rowSides, spanOfSides } from './shapeRows';
+import { CHEVRON_LEAD, inRampLanes, puzzleSpan, sidesOfSpan, spanOfSides } from './shapeRows';
 
 export const STEP = 1 / 60;
 
@@ -313,7 +313,7 @@ export interface Ramp {
    */
   ring?: boolean;
   /**
-   * The puzzle field (tuning.hyperspacePuzzle): a ring row's shape, as its sides (0 a circle; shapeRows.ts rowSides), and
+   * The puzzle field (tuning.hyperspacePuzzle): a ring row's shape, as its sides (0 a circle; shapeRows.ts puzzleSpan, never one of the last two sizes scored), and
    * how many neighbouring lanes it spans, from `lane` rightwards (2 a circle, 3 to 6 a polygon's sides). Set while it
    * is a ring row in the puzzle field; absent otherwise (one lane, and the drawing picks the shape from the id).
    */
@@ -404,6 +404,8 @@ export interface SimState {
   nextRampD: number;
   rampRng: Rng;
   rampCount: number;
+  /** the puzzle field: the sizes (lanes) of the last two rows scored, oldest first (tuning.hyperspacePuzzle; absent off) */
+  puzzleRecent?: number[];
   /** stretches of road where no ramp may stand: a fork's approach to just past its merge */
   noRamp: { from: number; to: number }[];
   /** smash walls ahead (and just behind), the row the next one is due at, how many so far, and their own random numbers */
@@ -1934,11 +1936,12 @@ function widenForPuzzle(s: SimState, t: Tuning, from: number): void {
 }
 
 /**
- * Make a ring row a shape row of the puzzle field: its shape (rowSides, from its id) and the lanes it spans, moved left
+ * Make a ring row a shape row of the puzzle field: its size (puzzleSpan, from its id, never one of the last two scored) and the lanes it spans, moved left
  * where it would run off the road (any lane of it that leaves before the row's flight is over counts as off it).
  */
 function shapeRow(s: SimState, t: Tuning, r: Ramp): void {
-  const sides = rowSides(r.id);
+  // (never one of the last two sizes scored: puzzleSpan)
+  const sides = sidesOfSpan(puzzleSpan(r.id, s.puzzleRecent ?? []));
   const road = roadAt(s, r.d);
   let lo = road.left;
   let hi = road.right;
@@ -1949,6 +1952,21 @@ function shapeRow(s: SimState, t: Tuning, r: Ramp): void {
   r.sides = sides;
   r.span = span;
   r.lane = Math.max(lo, Math.min(hi - span + 1, r.lane));
+}
+
+/**
+ * The puzzle field: a row of `span` lanes was scored. It joins the last two sizes scored, and every row still out of
+ * sight (its chevrons, CHEVRON_LEAD run-ups long, beyond PUZZLE_UNSEEN metres ahead) is sized afresh, never one of them;
+ * the rows already in sight stay as they are.
+ */
+export const PUZZLE_UNSEEN = 700;
+function puzzleScored(s: SimState, t: Tuning, span: number): void {
+  s.puzzleRecent = [...(s.puzzleRecent ?? []), span].slice(-2);
+  for (const r of s.ramps) {
+    if (r.passed || !r.span || r.d - CHEVRON_LEAD * r.runup <= s.dist + PUZZLE_UNSEEN) continue;
+    shapeRow(s, t, r);
+    clearRampLanes(s, t, r);
+  }
 }
 
 /** Clear a ramp's lanes of anything standing on its run-up, at it or over its flight (as placeRamp does). */
@@ -2153,6 +2171,8 @@ function jumpRamps(s: SimState, t: Tuning, events: SimEvent[]): void {
       // A ring row gives the +1 with no flight: the bike stays on the ribbon.
       if (!ramp.ring) b.air = t.rampAirTime;
     });
+    // The puzzle field: a scored row's size joins the last two, and rows not yet in sight are sized afresh, never one of them.
+    if (jumped.length && ramp.span) puzzleScored(s, t, ramp.span);
     if (jumped.length) {
       s.score = formationScore(s.factors);
       s.peak = Math.max(s.peak, s.score);

@@ -10,10 +10,28 @@
  */
 export const ROW_SHAPES = [0, 3, 4, 5, 6] as const;
 
-export function rowSides(id: number): number {
+function idHash(id: number): number {
   let h = Math.imul(id | 0, 0x9e3779b1) >>> 0;
   h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d) >>> 0;
-  return ROW_SHAPES[((h ^ (h >>> 13)) >>> 0) % ROW_SHAPES.length];
+  return (h ^ (h >>> 13)) >>> 0;
+}
+export function rowSides(id: number): number {
+  return ROW_SHAPES[idHash(id) % ROW_SHAPES.length];
+}
+
+/**
+ * The puzzle field's rows: never one of the last two sizes scored (Ed, 2026-12-09: "you are never sent a circle of the last
+ * two sizes you have scored; so if you've scored a 2 and a 3, you're only sent 4, 5, and 6s"). The lanes a row spans, 2
+ * to 6, picked from its id among those not in `recent` (the last two sizes scored), so the same every time it is asked.
+ */
+export const PUZZLE_SPANS = [2, 3, 4, 5, 6] as const;
+export function puzzleSpan(id: number, recent: readonly number[]): number {
+  const allowed = PUZZLE_SPANS.filter((k) => !recent.includes(k));
+  return allowed[idHash(id) % allowed.length];
+}
+/** a span's shape, as its sides (2 a circle, else its sides) */
+export function sidesOfSpan(span: number): number {
+  return span <= 2 ? 0 : span;
 }
 
 /**
