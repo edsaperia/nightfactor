@@ -37,6 +37,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   city.ts        the towers beside the road, in three layers, built from a library of shapes and merged
   signs.ts       neon signs, road signs and advertising screens, lettered in Chinese
   bike.ts        bike generator: seed + tier + era -> BikeSpec (data) -> model
+  armIK.ts       the riders' hands on their grips: two bones per arm, the elbow placed each pose (two-bone IK), the body leaning only as far as the arms reach
   bikeLadder.ts  bikes in two dimensions: each prime's size family and size (tier, grade), the era from the number (with hysteresis), plain numbers
   bikeFuture.ts  the eras from the exo-bike up: their bodywork and wheels, and each size family drawn in them
   lightFigure.ts the riders in hyperspace: figures of light: human bodies filled with glow in the ski-jump pose, leaning by the number, the dark number straight on the back, glitter at the top speeds
