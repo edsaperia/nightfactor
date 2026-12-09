@@ -1064,6 +1064,7 @@ export class View {
     this.runups = new RunUps(this.t.laneWidth);
     this.rings = new RingRows(this.t.laneWidth);
     this.rowLanes.useSkirts(this.hyperspace.skirtUniforms());
+    this.rings.gateColor = this.hyperspace.gateColor();
     this.bursts = new Bursts(this.glowTex);
     this.brokenDecks = new BrokenDecks(this.t.laneWidth);
     this.scene.add(this.obstacles.group, this.ramps.group, this.walls.group, this.runups.group, this.rings.group, this.rowLanes.group, this.bursts.group, this.wrecks.group);
@@ -3232,7 +3233,7 @@ export class View {
       (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)) / Math.max(1, this.renderer.domElement.height),
       this.laneToX, this.lift, (x, ahead) => this.hyperspace.skirtAt(x, ahead),
     );
-    this.rowLanes.update(this.t.hyperspacePuzzle, state.road, state.hyperspace, state.ramps, dist, state.speed, dt, this.lane, this.laneToX, this.lift);
+    this.rowLanes.update(this.t.hyperspacePuzzle, state.road, state.hyperspace, state.ramps, state.factors.map((_, i) => state.leadX + state.facing * i), dist, state.speed, dt, this.lane, this.laneToX, this.lift);
     this.wrecks.update(dist, dt, this.bursts, !state.alive || this.wipeShot, this.lift);
     // Sparks, debris and flashes rest on the surface as drawn: the road's levels and ramps, a broken deck, the
     // drawbridge's leaves (none over its channel), a jump ramp's face and the barriers (Ed, 2026-12-07: sparks clipped into the floor).

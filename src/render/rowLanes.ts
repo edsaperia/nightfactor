@@ -15,7 +15,7 @@
  */
 import * as THREE from 'three';
 import type { Ramp, RoadSegment } from '../sim/sim';
-import { live, quietly } from './colors';
+import { quietly } from './colors';
 import { MAX_SING, SKIRT_GLSL, SKIRT_HEIGHT } from './hyperspace';
 import { LIGHT_DOTS_GLSL } from './lightDots';
 import { ringOffsets, RING_PULSE, RING_SHOW } from './rings';
@@ -39,6 +39,10 @@ const MAX_CHEVRON_LANES = 160;
 /** a jump's chevrons run from LINE_BEFORE times its run-up before its circles to LINE_AFTER metres past them */
 export const LINE_BEFORE = 2;
 export const LINE_AFTER = 100;
+/** a jump's chevrons in a lane the bikes are in, and in one they are not (Ed, 2026-12-09: "If you have bikes in a chevron
+ * lane, the chevrons are blue. If you don't have bikes in a chevron lane, the chevrons in that lane are red.") */
+export const CHEVRON_ON = 0x2f7bff;
+export const CHEVRON_OFF = 0xff2a1e;
 /** metres from one chevron to the next along a lane */
 export const CHEVRON_GAP = 9;
 /** metres an arm sweeps back for each metre out from the chevron's point */
@@ -78,7 +82,7 @@ const STRIP_VERT = /* glsl */ `
 attribute vec4 aLine; // the piece's length (metres), its fade, the along-coordinate at its far end (negated), and (chevrons) the run-up's length
 attribute vec2 aExtra; // how much higher the ribbon is at its near end than at its far end (metres); (lane lines) metres from where the lane began to its far end, 0 for none
 varying vec2 vP; // metres across from its middle, and along: metres before the row's circles (below 0 past them), or for a lane line its own measure
-varying float vFade, vDepth, vBefore, vGrow;
+varying float vFade, vDepth, vBefore, vGrow, vTag;
 uniform float uWidth;
 uniform vec4 uSing[${MAX_SING}];
 uniform int uSingN;
@@ -88,6 +92,7 @@ void main() {
   vFade = aLine.y;
   vBefore = aLine.w;
   vGrow = aExtra.y > 0.0 ? aExtra.y - z : 1e6;
+  vTag = aExtra.y;
   vP = vec2(position.x * uWidth, z - aLine.z);
   // (named as three.js names it, so the bend, hyperspace's twist and the void's sink (bend.ts) carry it as the ribbon;
   // lying on the ribbon however it rises and falls along the piece)
@@ -109,7 +114,7 @@ void main() {
 
 const LANE_FRAG = /* glsl */ `
 varying vec2 vP;
-varying float vFade, vDepth, vBefore, vGrow;
+varying float vFade, vDepth, vBefore, vGrow, vTag;
 ${LIGHT_DOTS_GLSL}
 ${PIN_GLSL}
 void main() {
@@ -140,10 +145,10 @@ void main() {
 `;
 
 const CHEVRON_FRAG = /* glsl */ `
-uniform vec3 uColor;
+uniform vec3 uOn, uOff;
 uniform float uPhase, uWave, uTime, uWidth;
 varying vec2 vP;
-varying float vFade, vDepth, vBefore, vGrow;
+varying float vFade, vDepth, vBefore, vGrow, vTag;
 ${LIGHT_DOTS_GLSL}
 ${PIN_GLSL}
 float pulse(float s) {
@@ -166,7 +171,7 @@ void main() {
   // (kept all the way up to the circles: faded only once a whole chevron is down to a few pixels, its studs running
   // together into a V of light before that, never once they are each under a pixel apart; Ed, 2026-12-09: "they should
   // repeat all the way up to the jump")
-  float seen = ldSeen(half_ * 2.0, fwM);
+  float seen = min(ldSeen(${CHEVRON_GAP.toFixed(1)}, fwA), ldSeen(half_ * 2.0, fwX));
   // each stud sparkles at its own pace
   float h = ldH(vec2(cell, j + (vP.x < 0.0 ? 17.0 : 0.0)));
   float tw = clamp(0.45 + 0.7 * sin(uTime * (4.0 + 5.0 * h) + 6.2832 * h), 0.0, 1.0);
@@ -174,7 +179,9 @@ void main() {
   // pinpoints, bright past the bloom's threshold so the bloom gives each its halo
   float stud = pin(o, ${PIN.toFixed(3)} * (1.0 + 0.4 * w), fwX, fwA);
   float lit = (0.55 + 0.9 * tw) * (0.7 + 1.8 * w);
-  vec3 col = uColor * stud * seen * lit * 3.0;
+  // blue in a lane the bikes are in, red in one they are not (Ed, 2026-12-09)
+  vec3 tint = vTag > 0.5 ? uOn : uOff;
+  vec3 col = tint * stud * seen * lit * 3.0;
   col = mix(col, vec3(1.0) * stud * seen * lit, clamp(0.35 * tw * w + 0.15 * tw, 0.0, 0.6));
   // fading in at its far start and out past the circles; nothing in the camera's face or beyond the rings' reach
   float ends = smoothstep(-${LINE_AFTER.toFixed(1)}, ${(-LINE_AFTER + 50).toFixed(1)}, vP.y) * (1.0 - smoothstep(vBefore - 80.0, vBefore, vP.y));
@@ -223,7 +230,7 @@ const WRAP = 4608;
  * where its lane began (lane lines; NaN for none).
  */
 function addLine(st: Strip, m4: THREE.Matrix4, x: number, dNear: number, dFar: number, dist: number, fade: number,
-  along: (d: number) => number, before: number, grownAt: number, lift: (d: number) => number): void {
+  along: (d: number) => number, before: number, grownAt: number, lift: (d: number) => number, tag = 0): void {
   for (let far = dFar; far > dNear + 0.01 && st.n < st.max; far -= PIECE) {
     const near = Math.max(dNear, far - PIECE);
     const n = st.n++;
@@ -237,7 +244,7 @@ function addLine(st: Strip, m4: THREE.Matrix4, x: number, dNear: number, dFar: n
     info[n * 4 + 2] = -along(far);
     info[n * 4 + 3] = before;
     extra[n * 2] = lift(near) - yFar;
-    extra[n * 2 + 1] = Number.isNaN(grownAt) ? 0 : Math.max(1e-3, far - grownAt);
+    extra[n * 2 + 1] = Number.isNaN(grownAt) ? tag : Math.max(1e-3, far - grownAt);
   }
 }
 
@@ -253,7 +260,8 @@ export class RowLanes {
   readonly group = quietly(() => new THREE.Group());
   private readonly lanes = stripMesh(MAX_LANE_LINES, LANE_FRAG, { uWidth: { value: LINE_WIDTH } }, 'lane lines');
   private readonly chevrons = stripMesh(MAX_CHEVRON_LANES, CHEVRON_FRAG, {
-    uColor: { value: new THREE.Color() },
+    uOn: { value: new THREE.Color(CHEVRON_ON) },
+    uOff: { value: new THREE.Color(CHEVRON_OFF) },
     uPhase: { value: 0 },
     uWave: { value: RUNUP_RIPPLE_GAP * 4 },
     uTime: { value: 0 },
@@ -279,7 +287,7 @@ export class RowLanes {
    * @param laneWidth metres a lane is drawn
    */
   update(
-    on: boolean, road: readonly RoadSegment[], strips: readonly { from: number; to: number }[], ramps: readonly Ramp[],
+    on: boolean, road: readonly RoadSegment[], strips: readonly { from: number; to: number }[], ramps: readonly Ramp[], bikeLanes: readonly number[],
     dist: number, speed: number, dt: number, laneWidth: number, laneToX: (lane: number) => number, lift: (d: number) => number,
   ): void {
     this.time += dt;
@@ -293,7 +301,7 @@ export class RowLanes {
     }
     this.gaps = gaps;
     this.updateLanes(on, road, strips, dist, laneToX, lift);
-    this.updateChevrons(ramps, dist, speed, dt, laneWidth, laneToX, lift);
+    this.updateChevrons(ramps, bikeLanes, dist, speed, dt, laneWidth, laneToX, lift);
   }
 
   private updateLanes(on: boolean, road: readonly RoadSegment[], strips: readonly { from: number; to: number }[], dist: number,
@@ -330,10 +338,9 @@ export class RowLanes {
     finish(st);
   }
 
-  private updateChevrons(ramps: readonly Ramp[], dist: number, speed: number, dt: number, laneWidth: number,
+  private updateChevrons(ramps: readonly Ramp[], bikeLanes: readonly number[], dist: number, speed: number, dt: number, laneWidth: number,
     laneToX: (lane: number) => number, lift: (d: number) => number): void {
     const u = this.chevrons.mat.uniforms;
-    u.uColor.value.copy(live.ramp.color);
     u.uTime.value = this.time;
     u.uWidth.value = laneWidth;
     // the rings' pulses: the same beat and the same speed along the road (rings.ts)
@@ -354,7 +361,10 @@ export class RowLanes {
       const near = Math.max(r.d - before, dist - BEHIND);
       const far = Math.min(r.d + LINE_AFTER, dist + RING_SHOW);
       if (!(far > near)) continue;
-      for (let j = 0; j < r.span; j++) addLine(st, this.m4, laneToX(r.lane + j), near, far, dist, fade, (d) => r.d - d, before, NaN, lift);
+      for (let j = 0; j < r.span; j++) {
+        const occupied = bikeLanes.some((l) => Math.abs(l - (r.lane + j)) < 0.5);
+        addLine(st, this.m4, laneToX(r.lane + j), near, far, dist, fade, (d) => r.d - d, before, NaN, lift, occupied ? 1 : 0);
+      }
     }
     this.seen = seenNow;
     finish(st);

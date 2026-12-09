@@ -1948,6 +1948,11 @@ export class Hyperspace {
     return skirtBox(this.mat.uniforms.uSing.value as THREE.Vector4[], this.mat.uniforms.uSingN.value as number, x, ahead, halfW, halfL);
   }
 
+  /** the zeros' gates' colour (by reference: the strip's hot colour), for the puzzle field's circles to match (rings.ts) */
+  gateColor(): THREE.Color {
+    return this.mat.uniforms.uHot.value as THREE.Color;
+  }
+
   /** the poles' skirt uniforms (by reference), for anything lying on the ribbon to ride over them (rowLanes.ts) */
   skirtUniforms(): { uSing: THREE.IUniform; uSingN: THREE.IUniform } {
     return { uSing: this.mat.uniforms.uSing, uSingN: this.mat.uniforms.uSingN };

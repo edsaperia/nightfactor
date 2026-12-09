@@ -259,6 +259,11 @@ export class RingRows {
    * fading out down to it; else standing on it, its foot just clear (view.ts sets it)
    */
   sunk = false;
+  /**
+   * While sunk (the puzzle field), drawn in this colour, the zeros' gates' own (Ed, 2026-12-09: "The arch circles seem to
+   * be whiter than the jump circles, which are yellowish - they should all be the same colour as the arch circles")
+   */
+  gateColor: THREE.Color | null = null;
   /** metres a lane is drawn: the tuning's, widened in hyperspace (ribbonWidth.ts; view.ts sets it every frame) */
   laneWidth: number;
   constructor(laneWidth: number) {
@@ -312,7 +317,7 @@ export class RingRows {
   ): void {
     this.time += dt;
     const u = this.mat.uniforms;
-    u.uColor.value.copy(live.ramp.color);
+    u.uColor.value.copy(this.sunk && this.gateColor ? this.gateColor : live.ramp.color);
     u.uTime.value = this.time;
     u.uPixel.value = pixel;
     u.uR.value = RING_RADIUS * this.laneWidth;
