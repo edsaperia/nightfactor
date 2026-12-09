@@ -430,9 +430,11 @@ export class RingRows {
         const kSides = r.span && r.span > 1 ? (k === 0 ? sides : 3 + (offsets.length - 1 - k)) : sides;
         const d = r.d - s;
         const ahead = d - dist;
-        // (and each bursts as the bikes go through it, blue, red or white as the row is filled: Ed, 2026-12-09, "The
-        // polygons all burst as you go past, whether red or blue"; the circle's own burst is above)
-        if (r.span && r.span > 1 && k > 0 && d <= dist && d > this.lastDist) this.burst(x, r.id, kSides, ringScale(r.span), fillState);
+        // (each polygon flashes where it stands as the bikes go through it, blue, red or white as the row is filled, but
+        // does not burst: it neither grows nor thickens nor lingers; only the circle at the end bursts; Ed, 2026-12-09,
+        // "The polygons all burst as you go past, whether red or blue", then "The polygons shouldn't grow, thicken, and
+        // linger, just the final circle")
+        const polygon = !!r.span && r.span > 1 && k > 0;
         if (ahead > RING_SHOW || ahead < -30) continue;
         const sparse = r.span && r.span > 1 ? 1 : ringSparse(k, ahead);
         if (sparse <= 0) continue;
@@ -445,7 +447,7 @@ export class RingRows {
         this.m4.makeScale(g, g, 1).setPosition(x, lift(d) + swell, -ahead);
         this.mesh.setMatrixAt(n, this.m4);
         info[n * 4] = s;
-        info[n * 4 + 1] = through ? ringFlare(ahead) : 0;
+        info[n * 4 + 1] = through || polygon ? ringFlare(ahead) : 0;
         info[n * 4 + 2] = fade;
         info[n * 4 + 3] = s === 0 ? 1 : 0;
         shape[n * 3] = kSides;
