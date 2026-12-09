@@ -104,7 +104,16 @@ export function sidesOf(r: Pick<Ramp, 'id' | 'sides' | 'span'>): number {
  * sized to them (its radius half their width and the one-lane ring's margin), centred on them.
  */
 export function ringScale(span: number | undefined): number {
-  return !span || span <= 1 ? 1 : (0.5 * span + (RING_RADIUS - 0.5)) / RING_RADIUS;
+  return !span || span <= 1 ? 1 : ((0.5 * span + (RING_RADIUS - 0.5)) / RING_RADIUS) * concentricOuter(span);
+}
+/**
+ * Concentric circles going outwards (Ed, 2026-12-09: "Concentric circles go outwards; the smallest one is the one that
+ * spans the jump lanes"): k circles, the smallest sized to the row's lanes, each next CONCENTRIC_STEP of it bigger; the
+ * outermost's size, as a share of the smallest's.
+ */
+export const CONCENTRIC_STEP = 0.25;
+export function concentricOuter(k: number): number {
+  return 1 + CONCENTRIC_STEP * (k - 1);
 }
 /** the middle of a row's lanes (its one lane, or the middle of a shape row's span) */
 export function rowMid(r: Pick<Ramp, 'lane' | 'span'>): number {
@@ -176,9 +185,13 @@ void main() {
   // the ring's line, and a soft halo round it (wider as a pulse goes through it, and in a burst)
   float d = abs(r - 1.0);
   // k concentric circles (the puzzle field), evenly spaced out to the outer one: the line to the nearest
+  // (r is 1 on the outermost; the smallest, spanning the row's lanes, is 1 / F of it, each next STEP of the smallest bigger)
   if (vSides < -0.5) {
     float k = -vSides;
-    d = abs(r * k - clamp(floor(r * k + 0.5), 1.0, k)) / k;
+    float F = 1.0 + ${CONCENTRIC_STEP.toFixed(3)} * (k - 1.0);
+    float q = r * F;
+    float j = clamp(floor((q - 1.0) / ${CONCENTRIC_STEP.toFixed(3)} + 0.5), 0.0, k - 1.0);
+    d = abs(q - (1.0 + ${CONCENTRIC_STEP.toFixed(3)} * j)) / F;
   }
   float w = vLine * (1.0 + 0.6 * last + 0.8 * wave + 2.0 * burst);
   float line = exp(-d * d / (w * w));
