@@ -17,7 +17,7 @@ import * as THREE from 'three';
 import type { Ramp, RoadSegment } from '../sim/sim';
 import { quietly } from './colors';
 import { CHEVRON_AFTER, CHEVRON_LEAD } from '../sim/shapeRows';
-import { MAX_SING, SKIRT_GLSL, SKIRT_HEIGHT } from './hyperspace';
+import { MAX_SING, SKIRT_GLSL, SKIRT_HEIGHT, THIN_IN } from './hyperspace';
 import { PUZZLE_BLUE, PUZZLE_RED } from './puzzleColours';
 import { LIGHT_DOTS_GLSL } from './lightDots';
 import { ringOffsets, RING_PULSE, RING_SHOW } from './rings';
@@ -36,6 +36,12 @@ const PIN = 0.035;
 const LINE_RISE = 0.04;
 /** metres ahead the lane lines are drawn (fading out over the last stretch) */
 const LANE_SHOW = 700;
+/**
+ * Seconds over which the lane lines fade in, all at once, from the moment the bikes reach the ribbon (THIN_IN before
+ * the strip's start, where the city sinks away under them; Ed, 2026-12-09: "have the lane dots start fading in as soon
+ * as you make the jump to hyperspace"). They were drawn only from the strip's start, so the ribbon came in bare.
+ */
+const LANES_IN = 1.5;
 /** metres over which a lane's line fades in where the ribbon's edge grows out to a new lane (hyperspace.ts EDGE_TAPER) */
 const LANE_FADE = 180;
 const MAX_LANE_LINES = 200;
@@ -318,7 +324,15 @@ export class RowLanes {
     st.n = 0;
     if (on) {
       for (const x of strips) {
-        const a0 = Math.max(x.from, dist - BEHIND);
+        // (from where the ribbon starts, fading in from when the bikes get there: LANES_IN)
+        const start = x.from - THIN_IN;
+        if (dist < start) continue;
+        let at = this.enteredAt.get(x.from);
+        if (at === undefined) this.enteredAt.set(x.from, (at = this.time));
+        const k = Math.min(1, (this.time - at) / LANES_IN);
+        const fade = k * k * (3 - 2 * k);
+        if (fade <= 0) continue;
+        const a0 = Math.max(start, dist - BEHIND);
         const b0 = Math.min(x.to, dist + LANE_SHOW);
         if (!(b0 > a0)) continue;
         for (let i = 0; i < road.length; i++) {
@@ -332,13 +346,18 @@ export class RowLanes {
             // (a line new with this stretch, where a lane grew at the edge, fades in as the ribbon grows out to it)
             const fresh = prev !== null && (e < prev.left || e > prev.right);
             // (drawn under a jump's chevrons too: Ed, 2026-12-09, "where chevrons are drawn, keep drawing lines as well")
-            addLine(st, this.m4, laneToX(e), a, b, dist, 1, (d) => -(d % WRAP), 0, fresh ? seg.d : NaN, lift);
+            addLine(st, this.m4, laneToX(e), a, b, dist, fade, (d) => -(d % WRAP), 0, fresh ? seg.d : NaN, lift);
           }
         }
       }
     }
+    // (forget strips long gone)
+    for (const from of this.enteredAt.keys()) if (!strips.some((x) => x.from === from)) this.enteredAt.delete(from);
     finish(st);
   }
+
+  /** when (this.time) the bikes reached each strip's ribbon, by the strip's start */
+  private readonly enteredAt = new Map<number, number>();
 
   private updateChevrons(ramps: readonly Ramp[], bikeLanes: readonly number[], dist: number, speed: number, dt: number, laneWidth: number,
     laneToX: (lane: number) => number, lift: (d: number) => number): void {
