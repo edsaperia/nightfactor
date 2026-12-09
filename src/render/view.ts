@@ -95,7 +95,7 @@ export const look = {
    * crane-up at the top of a climb. 0 = the focus stays on the lead bike. Needs `dof`.
    */
   focusPull: 1,
-  /** widescreen flares: thin horizontal streaks from bright lights, in their own colour. 0 = off */
+  /** widescreen flares: thin horizontal streaks from bright lights, in their own colour. 0 = off. None in hyperspace (Ed, 2026-12-09) */
   flare: 0.35,
   /**
    * 3 = everything, 2 = no reflections, 1 = also no lens pass (nor its depth of field and
@@ -3899,8 +3899,11 @@ export class View {
     lens.uCamFar.value = this.camera.far;
     lens.uAspect.value = this.camera.aspect;
     lens.uHeight.value = this.renderer.domElement.height;
-    this.flare.enabled = this.lens.enabled && look.flare > 0;
-    lens.uFlare.value = this.flare.enabled ? look.flare : 0;
+    // (none in hyperspace, easing out with the void: its many bright pinpoints each threw a line across the screen; Ed,
+    // 2026-12-09, "turn off the widescreen flare in hyperspace")
+    const flare = look.flare * (1 - this.hyperspace.here);
+    this.flare.enabled = this.lens.enabled && flare > 0.001;
+    lens.uFlare.value = this.flare.enabled ? flare : 0;
     lens.uCut.value = this.era === 'figure' ? 1 : 0;
     if (this.flare.enabled) {
       // The horizon: where the ground far ahead appears on the screen.
