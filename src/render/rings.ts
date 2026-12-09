@@ -21,7 +21,7 @@
  */
 import * as THREE from 'three';
 import type { Ramp } from '../sim/sim';
-import { inRampLanes, rowSides } from '../sim/shapeRows';
+import { CHEVRON_LEAD, inRampLanes, rowSides } from '../sim/shapeRows';
 import { live, quietly } from './colors';
 import { PUZZLE_BLUE, PUZZLE_RED } from './puzzleColours';
 import { MAX_SING, SKIRT_GLSL, SKIRT_HEIGHT } from './skirtShape';
@@ -397,7 +397,12 @@ export class RingRows {
       const x = laneToX(rowMid(r));
       const sides = sidesOf(r);
       const g = ringScale(r.span) * (this.sunk ? STANDING : 1);
-      const offsets = ringOffsets(r, speed);
+      // (the puzzle field's polygons: as many as a row has rings, spread evenly over its whole chevron path, CHEVRON_LEAD
+      // run-ups long; Ed, 2026-12-09, "spread the polygons out over the whole chevron area (more spacing, not more
+      // polygons)"; they were RING_SPACING apart over the run-up alone)
+      const even = ringOffsets(r, speed);
+      const path = CHEVRON_LEAD * (r.runup > 0 ? r.runup : runupLength(speed)) - 10;
+      const offsets = r.span && r.span > 1 && even.length > 1 ? even.map((_, k) => (k * path) / (even.length - 1)) : even;
       for (let k = 0; k < offsets.length; k++) {
         const s = offsets[k];
         if (n >= MAX_RINGS) break;
@@ -412,7 +417,7 @@ export class RingRows {
         // polygons all burst as you go past, whether red or blue"; the circle's own burst is above)
         if (r.span && r.span > 1 && k > 0 && d <= dist && d > this.lastDist) this.burst(x, r.id, kSides, ringScale(r.span), fillState, POLYGON_BURST);
         if (ahead > RING_SHOW || ahead < -30) continue;
-        const sparse = ringSparse(k, ahead);
+        const sparse = r.span && r.span > 1 ? 1 : ringSparse(k, ahead);
         if (sparse <= 0) continue;
         const far = Math.max(0, Math.min(1, (RING_SHOW - ahead) / RING_SHOW_FADE));
         const fade = far * far * (3 - 2 * far) * timeFade * timeFade * (3 - 2 * timeFade) * sparse;
