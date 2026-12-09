@@ -28,13 +28,16 @@ function playThroughTutorial(seed: number, playSteps: number, act: (s: SimState,
   let tutorialLeftovers = 0;
   let respawnsInTutorial = 0;
   let played = 0;
+  let goalUp = false;
   for (let i = 0; i < 60 * 600 && played < playSteps; i++) {
     if (mode !== 'play') holdRoad(state, t);
-    // A pupil: swipe the ticked card on, go up to 6, 30, then 19, then past 7 on the last card; in play, `act`.
+    // A pupil: swipe the ticked card on, change lanes, up to 4 and down to 3, then 30, then 19, then past 7 on the last card; in play, `act`.
     let intents: Intent[] = [];
     if (tutorial) {
       if (tutorial.ready) tutorial.nav(1);
-      const want = { goal: 6, factors: 30, thirty: 19, luck: 8 }[tutorial.stage as string];
+      // (the speed card wants the number to go both up and down: Ed, 2026-12-09)
+      if (tutorial.stage === 'goal' && state.score >= 4) goalUp = true;
+      const want = { goal: goalUp ? 3 : 4, factors: 30, thirty: 19, luck: 8 }[tutorial.stage as string];
       if (tutorial.stage === 'steer' && i % 30 === 0) intents = [{ type: 'lane', dir: state.lead > state.roadLeft ? -1 : 1 }];
       else if (want !== undefined && state.cooldown <= 0 && !state.queued && state.score !== want) intents = [state.score < want ? UP : { type: 'shift', delta: -1, side: 0 }];
     } else {
