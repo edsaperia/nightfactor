@@ -7,7 +7,8 @@
  * - build: the script's own setting up (the city, the road, the view) until the first frame;
  * - first frame: drawing it, which compiles the shaders of everything it draws;
  * - shaders: the warm-up (View.warmUp): compiling every other shader, then (where it is on) the offscreen draw;
- * - sounds: rendering the smash and wall takes behind the loading screen (src/audio/sfx.ts);
+ * - sounds: the smash, wall and pole takes rendered offline (src/audio/sfx.ts), shown if they run during the load (they
+ *   now start once it is done);
  * - fonts: the number and title faces;
  * - next frame: from everything ready until the frame that tells the loading screen (long when the graphics card is
  *   still busy with work already sent);
@@ -44,6 +45,8 @@ export interface LoadReport {
   slowest: ProgramTime[];
   /** whether the browser compiles shaders in parallel (KHR_parallel_shader_compile) */
   parallel: boolean;
+  /** counts noted along the way (the warm-up draw's copies: `draws`) */
+  counts?: Record<string, number>;
   /** the graphics chip and the warm-up mode, for reading the numbers */
   gpu?: string;
   warm?: string;
@@ -63,7 +66,7 @@ export function summaryLine(r: LoadReport): string {
   const d = durations(r.phases, r.total);
   const part = (name: string, label = name) => (d[name] !== undefined ? `${label} ${s1(d[name])}` : null);
   const slow = r.slowest[0] ? `, slowest ${r.slowest[0].name} ${s1(r.slowest[0].ms)} s` : '';
-  const inner = ['samples', 'compile', 'draw'].filter((n) => d[n] !== undefined).map((n) => `${n} ${s1(d[n])}`);
+  const inner = ['samples', 'compile', 'draw'].filter((n) => d[n] !== undefined).map((n) => `${n} ${s1(d[n])}${n === 'draw' && r.counts?.draws !== undefined ? ` (${r.counts.draws} copies)` : ''}`);
   const shaders = d.shaders !== undefined ? `shaders ${s1(d.shaders)} (${[...inner, `${r.programs} programs, ${s1(r.compileMs)} s waiting on them${slow}`, r.parallel ? 'parallel' : 'not parallel'].join(', ')})` : null;
   return `load ${s1(r.total)} s: ${[part('script'), part('build'), part('first frame'), shaders, part('sounds'), part('fonts'), part('next frame'), part('hold')].filter(Boolean).join(', ')}`;
 }
@@ -189,6 +192,12 @@ export function watchCompiles(gl: WebGLRenderingContext | WebGL2RenderingContext
   };
 }
 
+const counts: Record<string, number> = {};
+/** Note a count for the report (the warm-up draw's copies). */
+export function count(name: string, n: number): void {
+  counts[name] = n;
+}
+
 /** The warm-up mode, for reading the numbers. */
 export function setWarmMode(mode: string): void {
   warmMode = mode;
@@ -208,6 +217,7 @@ export function loadReport(): LoadReport {
     compileMs: times.reduce((n, x) => n + x.ms, 0),
     slowest: times.slice(0, 5),
     parallel,
+    counts: { ...counts },
     gpu: (() => {
       try {
         return gpuName?.();

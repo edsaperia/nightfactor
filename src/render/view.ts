@@ -63,7 +63,7 @@ import { perf, perfEnd, perfNote, perfSlow, perfStart } from '../perf';
 import { describeLevel, ladderFor, QualityLadder, startLevel } from './qualityLadder';
 import { otherBranchOf } from './otherBranch';
 import { TextureCache } from './textureCache';
-import { begin as loadBegin, end as loadEnd } from '../loadProfile';
+import { begin as loadBegin, count as loadCount, end as loadEnd } from '../loadProfile';
 
 export const look = {
   /** the nearest riders in the sculpted bodies, as rigid pieces (Ed, 2026-12-08, question 487; ?bodies=0 off; src/render/gameBodies.ts) */
@@ -713,6 +713,37 @@ function nextPose(pipeAllowed = true): { pose: RiderPose; hold: number } {
 /** How many meshes the warm-up draws a frame behind the loading screen (View.drawOnce). */
 const WARM_DRAW_BATCH = 8;
 
+/** A material's graphics state: blending, depth, culling, colour writes, stencil and polygon offset. */
+function materialState(m: THREE.Material): string {
+  return [
+    m.blending, m.blendSrc, m.blendDst, m.blendEquation, m.blendSrcAlpha, m.blendDstAlpha, m.blendEquationAlpha, m.premultipliedAlpha ? 1 : 0,
+    m.transparent ? 1 : 0, m.depthTest ? 1 : 0, m.depthWrite ? 1 : 0, m.depthFunc, m.side, m.colorWrite ? 1 : 0,
+    m.stencilWrite ? 1 : 0, m.polygonOffset ? 1 : 0, m.alphaToCoverage ? 1 : 0,
+  ].join(':');
+}
+
+/**
+ * What decides which shader and graphics state a draw needs (the warm-up draw's copies, one per key): the kind of
+ * object, its materials (each its own shader, blending and depth state), its shape's attributes (names, sizes,
+ * types, normalised) and index, and whether it takes shadows.
+ */
+export function pipelineKey(o: THREE.Object3D, programOf: (m: THREE.Material) => string | undefined = () => undefined): string {
+  const r = o as THREE.Mesh & { isInstancedMesh?: boolean; isSkinnedMesh?: boolean; isBatchedMesh?: boolean };
+  const kind = r.isInstancedMesh ? 'inst' : r.isSkinnedMesh ? 'skin' : r.isBatchedMesh ? 'batch' : (o as THREE.Sprite).isSprite ? 'sprite' : (o as THREE.Points).isPoints ? 'points' : (o as THREE.LineSegments).isLineSegments ? 'segs' : (o as THREE.Line).isLine ? 'line' : 'mesh';
+  // (a material by its compiled program where known, and the graphics state it draws with: many materials share both)
+  const mats = (Array.isArray(r.material) ? r.material : [r.material]).map((m) => (m ? `${programOf(m) ?? m.uuid}:${materialState(m)}` : '-')).join(',');
+  const g = r.geometry;
+  let shape = '';
+  if (g) {
+    shape = Object.keys(g.attributes).sort().map((n) => {
+      const a = g.attributes[n] as THREE.BufferAttribute;
+      return `${n}:${a.itemSize}:${a.array?.constructor?.name ?? 'i'}:${a.normalized ? 1 : 0}`;
+    }).join('|');
+    shape += `|idx:${g.index ? g.index.array.constructor.name : '-'}|morph:${Object.keys(g.morphAttributes).length}|groups:${g.groups.length}`;
+  }
+  return `${kind}/${mats}/${shape}/${o.receiveShadow ? 1 : 0}`;
+}
+
 /** Bikes made and thrown away at the start, so the shaders of their kinds are compiled before play (View.warmUp). */
 const WARM_BIKES: [number, Era][] = [
   ...[2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53].map((p): [number, Era] => [p, 'today']),
@@ -1299,10 +1330,21 @@ export class View {
    */
   private drawOnce(stage: THREE.Group, spread: boolean): Promise<void> {
     const copies: THREE.Object3D[] = [];
+    // One copy for each distinct pipeline: the same materials on a shape with the same attributes, drawn the same
+    // way, make the same shader and the same graphics state, so a thousand lamp posts need drawing once, not a
+    // thousand times (Ed's laptop's 30 s load, 2026-12-09: every mesh was drawn, 8 a frame, 20 s here).
+    const seen = new Set<string>();
+    const programOf = (m: THREE.Material): string | undefined => {
+      const p = (this.renderer.properties.get(m) as { currentProgram?: { cacheKey?: string; id?: number } }).currentProgram;
+      return p ? `p${p.id}` : undefined;
+    };
     aside(() => {
       const add = (o: THREE.Object3D) => {
         const r = o as THREE.Mesh;
         if (!(r.isMesh || (o as THREE.Sprite).isSprite || (o as THREE.Points).isPoints || (o as THREE.Line).isLine)) return;
+        const key = pipelineKey(o, programOf);
+        if (seen.has(key)) return;
+        seen.add(key);
         let c: THREE.Object3D;
         try {
           c = o.clone(false);
@@ -1316,6 +1358,7 @@ export class View {
       this.scene.traverse(add);
       stage.traverse(add);
     });
+    loadCount('draws', copies.length);
     const scene = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(16, 16) });
     const mirror = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType });
     // One batch of copies drawn, with the scene as it is (its lights decide which shaders), tiny, so it costs little.
