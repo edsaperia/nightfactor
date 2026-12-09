@@ -18,7 +18,7 @@ function scene(dist: number, speed: number, extra: Partial<HyperspaceScene> = {}
     dist, dt: 1 / 60, hyperspace: [{ from: 0, to: Infinity }], road: [{ d: -1e9, left: 0, right: 8, level: 0 }], aux: [],
     laneToX: (l: number) => (l - 4) * 3, lift: () => 0, auxAt: () => null, score: 1000000005, speed, lanes: [3, 4, 5], ramps: [],
     fork: null, upright: false, poleLanes: [], poles: [], twistRate: look.stripTwist, rollTime: look.stripRoll,
-    poleHeight: look.poleHeight, poleGlow: look.poleGlow, pixel: 0.001, ...extra,
+    poleHeight: look.poleHeight, poleGlow: look.poleGlow, poleRise: look.poleRise, pixel: 0.001, ...extra,
   };
 }
 
