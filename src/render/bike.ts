@@ -24,6 +24,7 @@ import {
 import { buildFutureBike, futureWheel, type FutureKit } from './bikeFuture';
 import { buildLightFigure, figureScale } from './lightFigure';
 import { armReach, gripArm, holdOn, slideFor, type ArmReach } from './armIK';
+import { buildHandlebars, type BarKind } from './handlebars';
 
 /** How bright the lines of light are on the energy machines (phase, light, starship): over the bloom's threshold of 1, so
  * their struts glow and bloom a little (Ed, 2026-12-09); 1.3 until then. The other bikes' neon is 2.2. */
@@ -367,6 +368,14 @@ function paintInHue(spec: BikeSpec, colour: number): void {
   spec.jacketColor = hsl(own.h, 0.16 * calm, of(spec.jacketColor).l * 0.7);
   const helmet = of(spec.helmetColor);
   spec.helmetColor = hsl(own.h, Math.min(0.35, helmet.s) * calm, helmet.l);
+}
+
+/**
+ * Whether a bike is one of the cowl bikes (Ed, 2026-12-09: "I would love to see more bikes in this kind of
+ * style", with a photo of a long cowled bike): two builds in three of today's street bikes and superbikes.
+ */
+export function isCowl(spec: Pick<BikeSpec, 'era' | 'family' | 'variant'>): boolean {
+  return spec.era === 'today' && (spec.family === 'street' || spec.family === 'super') && spec.variant >= 1;
 }
 
 export function generateBike(seed: number, options: BikeOptions = {}): Bike {
@@ -835,9 +844,42 @@ export function buildBike(spec: BikeSpec): Bike {
     };
   }
 
+  // --- The cowl bikes ----------------------------------------------------------
+  // (Ed, 2026-12-09, with a photo of a long red cowled bike: "I would love to see more bikes in this kind of
+  // style"): two builds in three of today's street bikes and superbikes are one long glossy cowl over the
+  // front wheel, covered wheels with lit rims, a low seat and short bars out of the fairing. The build is drawn
+  // after everything else (spec.variant), so every other bike, and every seeded run, is as it was.
+  const cowl = isCowl(spec);
+
   // --- Wheels ---------------------------------------------------------------
   const makeWheel = (radius: number, width: number, x: number) => {
     if (kit) return futureWheel(kit, radius, width, x);
+    if (cowl) {
+      // A covered wheel: the tyre, a disc in the body's paint over the whole hub, a ring of light round its
+      // rim on either face, a dark cap in the middle and one mark so you can see it turn.
+      const spin = new THREE.Group();
+      spin.position.set(x, radius, 0);
+      const tyre = track(new THREE.CylinderGeometry(radius, radius, width, 28));
+      tyre.rotateX(Math.PI / 2);
+      spin.add(new THREE.Mesh(tyre, rubber));
+      const disc = track(new THREE.CylinderGeometry(radius * 0.8, radius * 0.8, width + 0.03, 28));
+      disc.rotateX(Math.PI / 2);
+      spin.add(new THREE.Mesh(disc, body));
+      const ringGeo = track(new THREE.TorusGeometry(radius * 0.84, 0.016, 6, 40));
+      for (const side of [-1, 1]) {
+        const lit = new THREE.Mesh(ringGeo, neon);
+        lit.position.z = side * (width / 2 + 0.012);
+        spin.add(lit);
+      }
+      const cap = track(new THREE.CylinderGeometry(radius * 0.17, radius * 0.17, width + 0.06, 16));
+      cap.rotateX(Math.PI / 2);
+      spin.add(new THREE.Mesh(cap, trim));
+      const mark = new THREE.Mesh(track(new THREE.BoxGeometry(radius * 0.2, 0.03, width + 0.04)), trim);
+      mark.position.x = radius * 0.5;
+      spin.add(mark);
+      add(spin);
+      return spin;
+    }
     const spin = new THREE.Group();
     spin.position.set(x, radius, 0);
     if (spec.wheels === 'hubless') {
@@ -905,6 +947,77 @@ export function buildBike(spec: BikeSpec): Bike {
     ({ tailTip, nose, barAt, hip, shoulder, foot, headForward, enclosed, bars } = f);
     wants = { swingarm: f.swingarm, forks: f.forks, flank: f.flank };
     tailWidth = f.tailW;
+  } else if (cowl) {
+    // One long cowl from the nose over the front wheel back to the tank, angular panels below the seat, a
+    // low seat, a tail rising behind it, a windscreen; no forks or swingarm to be seen.
+    const R = spec.frontRadius;
+    const sec = (x: number, bottom: number, top: number, w: number): Section => ({ x, y: (bottom + top) / 2, h: (top - bottom) / 2, w });
+    nose = v(wb + R * 1.06, R * 0.9);
+    loft([
+      sec(nose.x, R * 0.82, R * 0.98, halfW * 0.32),
+      sec(wb + R * 0.85, R * 0.74, R * 1.5, halfW * 0.72),
+      sec(wb + R * 0.3, R * 0.95, tH - 0.1, halfW * 0.92),
+      sec(wb - R * 0.5, R * 1.0, tH - 0.02, halfW * 0.98),
+      sec(wb * 0.64, spec.belly + 0.22, tH + 0.1, halfW * 0.95),
+      sec(wb * 0.5, spec.belly + 0.2, sH + 0.02, halfW * 0.82),
+      sec(wb * 0.42, spec.belly + 0.18, sH - 0.06, halfW * 0.7),
+    ], body, 3.4);
+    // The belly between the wheels, dark, and an angular panel either side under the seat.
+    loft([
+      sec(wb * 0.12, spec.belly + 0.02, spec.belly + 0.2, halfW * 0.5),
+      sec(wb * 0.3, spec.belly - 0.02, spec.belly + 0.24, halfW * 0.72),
+      sec(wb * 0.62, spec.belly, spec.belly + 0.26, halfW * 0.7),
+      sec(wb * 0.78, spec.belly + 0.06, spec.belly + 0.2, halfW * 0.45),
+    ], trim, 4);
+    for (const side of [-1, 1]) {
+      const panel = box(body, wb * 0.27, sH - 0.2, side * halfW * 0.78, wb * 0.34, 0.2, 0.04);
+      panel.rotation.set(side * 0.12, 0, 0.12);
+      // the rear wheel's housing, a pod on the swingarm's line either side
+      loft([
+        sec(wb * 0.2, spec.rearRadius - 0.03, spec.rearRadius + 0.06, 0.04),
+        sec(wb * 0.1, spec.rearRadius - 0.09, spec.rearRadius + 0.11, 0.07),
+        sec(0, spec.rearRadius - 0.1, spec.rearRadius + 0.1, 0.075),
+        sec(-0.08, spec.rearRadius - 0.04, spec.rearRadius + 0.04, 0.04),
+      ], trim, 3, side * (spec.rearWidth / 2 + 0.07));
+    }
+    // The low seat, and the tail rising behind it.
+    loft([
+      sec(wb * 0.42, sH - 0.1, sH - 0.04, halfW * 0.55),
+      sec(wb * 0.24, sH - 0.1, sH - 0.02, halfW * 0.7),
+      sec(wb * 0.04, sH - 0.06, sH + 0.04, halfW * 0.65),
+    ], leather, 3);
+    tailTip = v(-tailLen * 0.75, sH + 0.12);
+    loft([
+      sec(wb * 0.1, sH - 0.16, sH - 0.04, halfW * 0.7),
+      sec(-0.04, sH - 0.08, sH + 0.2, halfW * 0.82),
+      sec(-tailLen * 0.45, sH - 0.02, sH + 0.2, halfW * 0.72),
+      sec(tailTip.x, sH + 0.04, sH + 0.16, halfW * 0.5),
+    ], body, 3.4);
+    // The windscreen, low over the cowl.
+    const screen = tinted(track(new THREE.MeshStandardMaterial({
+      color: spec.neonColor, metalness: 0.3, roughness: 0.08, transparent: true, opacity: 0.4,
+      emissive: spec.neonColor, emissiveIntensity: 0.3,
+    })));
+    loft([
+      sec(wb * 0.6, tH + 0.08, tH + 0.12, halfW * 0.55),
+      sec(wb * 0.68, tH + 0.08, tH + 0.27, halfW * 0.66),
+      sec(wb * 0.8, tH + 0.02, tH + 0.16, halfW * 0.6),
+      sec(wb - R * 0.4, tH - 0.04, tH, halfW * 0.4),
+    ], screen, 2.4);
+    // Lines of light along the cowl's flanks.
+    for (const side of [-1, 1]) {
+      rod(v(wb * 0.46, sH - 0.1, side * halfW * 0.84), v(wb + R * 0.55, R * 1.2, side * halfW * 0.8), 0.011, neon, 5);
+      rod(v(tailTip.x + 0.06, sH + 0.08, side * halfW * 0.55), v(wb * 0.08, sH - 0.08, side * halfW * 0.72), 0.011, neon, 5);
+    }
+    barAt = v(wb * 0.66, tH + 0.06);
+    hip = v(wb * 0.2, sH + 0.04);
+    shoulder = v(wb * 0.2 + 0.44, sH + 0.48);
+    // (feet up on pegs in the panels, knees bent: the rider lies along the machine)
+    foot = v(wb * 0.44, sH - 0.22);
+    headForward = 0.15;
+    enclosed = false;
+    wants = { swingarm: false, forks: false, flank: false };
+    tailWidth = bw * 0.6;
   } else if (style === 'scooter') {
     // Step-through: a bulb of bodywork under the seat, a flat floor, an upright leg shield.
     loft([
@@ -1062,7 +1175,7 @@ export function buildBike(spec: BikeSpec): Bike {
   }
 
   // Tail fins on the grander machines.
-  for (let i = 0; i < spec.fins; i++) {
+  for (let i = 0; i < (cowl ? 0 : spec.fins); i++) {
     const z = spec.fins === 1 ? 0 : (i === 0 ? -1 : 1) * bw * 0.34;
     const top = v(tailTip.x - 0.1, tailTip.y + 0.3 + Math.min(1, spec.tier) * 0.22, z);
     if (energyClass) {
@@ -1094,18 +1207,20 @@ export function buildBike(spec: BikeSpec): Bike {
   }
 
   // Handlebars, where the rider's hands are: a rider scaled apart from the machine (spec.riderScale) sits
-  // on the same seat, so the grips come back (or forward) to meet the hands on short risers.
-  const barHalf = halfW + (style === 'cruiser' || spec.family === 'cruiser' ? 0.2 : 0.12);
+  // on the same seat, so the grips come back (or forward) to meet the hands. Each kind of machine has bars
+  // of its own (handlebars.ts), the grips exactly where the hands are put (armIK.ts).
+  const barHalf = cowl ? halfW + 0.08 : halfW + (style === 'cruiser' || spec.family === 'cruiser' ? 0.2 : 0.12);
   const rs = spec.riderScale;
   const gripAt = hip.clone().lerp(barAt, rs);
-  const gripHalf = (barHalf - 0.04) * rs + 0.04;
-  rod(v(gripAt.x, gripAt.y, -gripHalf), v(gripAt.x, gripAt.y, gripHalf), 0.018, bars, 6);
-  if (gripAt.distanceTo(barAt) > 0.03) {
-    for (const side of [-1, 1]) rod(v(barAt.x, barAt.y - 0.04, side * gripHalf * 0.6), v(gripAt.x, gripAt.y, side * gripHalf * 0.6), 0.018, bars, 6);
-  }
+  const barKind: BarKind = cowl ? 'cowl' : (kit ? spec.style : style) as BarKind;
+  buildHandlebars({ rod, box, track, add }, { metal: bars === neon ? neon : metal, trim, body, neon, plate }, {
+    kind: barKind, mount: barAt, grip: gripAt, hand: (barHalf - 0.04) * rs, rs, forkZ: spec.frontWidth / 2 + 0.035,
+  });
 
   // Exhausts, with a glow at the tips.
-  if (style === 'scooter') {
+  if (cowl) {
+    // (no exhausts on the cowl bikes)
+  } else if (style === 'scooter') {
     rod(v(wb * 0.3, 0.26, halfW * 0.8), v(-0.16, 0.3, halfW * 0.9), 0.03, metal, 8);
   } else {
     for (let i = 0; i < spec.exhausts; i++) {
