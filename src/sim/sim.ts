@@ -2035,13 +2035,9 @@ function puzzlePoles(s: SimState, r: Ramp): void {
   spots.push({ lane: r.lane + Math.floor((span - 1) / 2), T: PHRASE.early });
   const width = s.alive ? s.factors.length : 1;
   for (const { lane, T } of spots) {
-    const d = r.d - T * pace;
-    const here = roadAt(s, d);
-    if (lane < here.left || lane > here.right || d - OBSTACLE_SHAPE.pole.halfLength <= s.clearRoadTo || !inHyperspace(s, d)) continue;
-    if (Math.max(lane - here.left, here.right - lane) < width) continue;
-    s.obstacles.push({
-      id: s.nextId++, kind: 'pole', row: s.rows, lane, d, level: POLE_LEVEL,
-      size: sizeForLevel(61), passed: false, v: 0, targetV: 0, targetLane: lane, signal: 0, think: 0, guide: r.id,
+    placePuzzlePole(s, lane, r.d - T * pace, pace, r.id, (d) => {
+      const here = roadAt(s, d);
+      return lane >= here.left && lane <= here.right && d < r.d - 0.2 * pace && Math.max(lane - here.left, here.right - lane) >= width;
     });
   }
 }
@@ -2061,14 +2057,41 @@ function puzzleNarrowPole(s: SimState, t: Tuning): void {
     if (!s.alive || s.factors.length >= NARROW_BELOW) continue;
     const lanes = bikeLanes(s);
     const lane = Math.round(lanes[(Math.imul(r.id | 0, 0x45d9f3b) >>> 9) % lanes.length]);
-    const d = s.dist + PHRASE.react * Math.max(s.speed, r.pace);
-    const here = roadAt(s, d);
-    if (lane < here.left || lane > here.right || !inHyperspace(s, d) || nearRamp(s, t, lane, d, 5) || d - OBSTACLE_SHAPE.pole.halfLength <= s.clearRoadTo) continue;
-    s.obstacles.push({
-      id: s.nextId++, kind: 'pole', row: s.rows, lane, d, level: POLE_LEVEL,
-      size: sizeForLevel(61), passed: false, v: 0, targetV: 0, targetLane: lane, signal: 0, think: 0, guide: r.id,
+    // (as far ahead as the other poles appear, POLE_AHEAD: Ed, 2026-12-09, "make this appear as far ahead as poles
+    // appear"; it was PHRASE.react seconds, which caught even careful players)
+    placePuzzlePole(s, lane, s.dist + POLE_AHEAD, Math.max(s.speed, r.pace), r.id, (d) => {
+      const here = roadAt(s, d);
+      return lane >= here.left && lane <= here.right && !nearRamp(s, t, lane, d, 5);
     });
   }
+}
+
+/** how far ahead the puzzle field's poles appear: the zero poles, and the pole sent at a narrow formation */
+export const POLE_AHEAD = 650;
+/**
+ * The puzzle field's poles, spaced out evenly in time (Ed, 2026-12-09: "Try and space out poles evenly in time"): no
+ * two of them (in any lanes) closer than POLE_GAP seconds of riding at `pace`. One that would be slides to the nearest
+ * spot that is far enough from every other, up to POLE_SLIDE seconds either way, where `ok` still holds (in its lane on
+ * the road, and wherever its kind of pole may stand); if there is none it is left out.
+ */
+export const POLE_GAP = 0.8;
+const POLE_SLIDE = 0.6;
+function placePuzzlePole(s: SimState, lane: number, d: number, pace: number, guide: number | undefined, ok: (d: number) => boolean): boolean {
+  const gap = POLE_GAP * pace;
+  const poles = s.obstacles.filter((o) => o.kind === 'pole' && Math.abs(o.d - d) < gap + POLE_SLIDE * pace);
+  const step = 0.1 * pace;
+  for (let k = 0; k * step <= POLE_SLIDE * pace; k++) {
+    for (const e of k ? [d + k * step, d - k * step] : [d]) {
+      if (e - OBSTACLE_SHAPE.pole.halfLength <= s.clearRoadTo || e <= s.dist + 20 || !inHyperspace(s, e) || !ok(e)) continue;
+      if (poles.some((o) => Math.abs(o.d - e) < gap)) continue;
+      s.obstacles.push({
+        id: s.nextId++, kind: 'pole', row: s.rows, lane, d: e, level: POLE_LEVEL,
+        size: sizeForLevel(61), passed: false, v: 0, targetV: 0, targetLane: lane, signal: 0, think: 0, guide,
+      });
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -2076,7 +2099,7 @@ function puzzleNarrowPole(s: SimState, t: Tuning): void {
  * line (σ = ½, the middle lane, or the one just right of the middle on an even number) meets a zero, ZERO_POLE_AHEAD metres
  * before the bikes reach it. Never in a jump's kept-clear lanes, in the quiet start, nor on a wipeout's stretch.
  */
-const ZERO_POLE_AHEAD = 650;
+const ZERO_POLE_AHEAD = POLE_AHEAD;
 function puzzleZeroPoles(s: SimState, t: Tuning): void {
   const reach = s.dist + ZERO_POLE_AHEAD;
   const from = Math.max(s.puzzleZerosTo ?? -Infinity, s.dist);
@@ -2092,10 +2115,9 @@ function puzzleZeroPoles(s: SimState, t: Tuning): void {
       const d = x.from + (z - STRIP_T0) * STRIP_METRES_PER_T;
       const here = roadAt(s, d);
       const lane = here.left + Math.floor((here.right - here.left + 1) / 2);
-      if (!inHyperspace(s, d) || nearRamp(s, t, lane, d, 5) || d - OBSTACLE_SHAPE.pole.halfLength <= s.clearRoadTo) continue;
-      s.obstacles.push({
-        id: s.nextId++, kind: 'pole', row: s.rows, lane, d, level: POLE_LEVEL,
-        size: sizeForLevel(61), passed: false, v: 0, targetV: 0, targetLane: lane, signal: 0, think: 0,
+      placePuzzlePole(s, lane, d, Math.max(s.speed, targetSpeed(s.score, t)), undefined, (e) => {
+        const r = roadAt(s, e);
+        return lane >= r.left && lane <= r.right && e >= (x.quietTo ?? x.from) && !nearRamp(s, t, lane, e, 5);
       });
     }
   }
