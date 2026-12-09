@@ -1576,6 +1576,11 @@ class Ribbon {
   }
 }
 
+/** How much of each of the ribbon's shapes there is, as a share of the full (1): the puzzle field's look.puzzleShape. */
+export interface RibbonShape { sweep: number; bow: number; twist: number; roll: number; dive: number }
+const FULL_SHAPE: RibbonShape = { sweep: 1, bow: 1, twist: 1, roll: 1, dive: 1 };
+const NO_SHAPE: RibbonShape = { sweep: 0, bow: 0, twist: 0, roll: 0, dive: 0 };
+
 export interface HyperspaceScene {
   dist: number;
   dt: number;
@@ -1602,8 +1607,10 @@ export interface HyperspaceScene {
   /** look.stripTwist, look.stripRoll, look.poleHeight, look.poleGlow (view.ts) */
   twistRate: number;
   rollTime: number;
-  /** the puzzle field (tuning.hyperspacePuzzle): a totally flat ribbon, with no twist, bow, roll, dive or sweep, and no critical line */
+  /** the puzzle field (tuning.hyperspacePuzzle): no critical line, no edge light, and the shape only as `gentle` allows */
   flat?: boolean;
+  /** the puzzle field's shape, each part as a share of the city's hyperspace (look.puzzleShape) */
+  gentle?: RibbonShape;
   poleHeight: number;
   poleGlow: number;
   /** look.critLine: 1 the critical line as a pixel trace bursting at each zero (CRIT_GLSL), 0 the thin silvery line */
@@ -2473,21 +2480,13 @@ export class Hyperspace {
     // "hyperspace twists get too tight": it used to be seen coming as a corkscrew a third of its length, three times as
     // tight, drawn out only from 650 m to 200 m ahead). Only where no ramp or fork is near it and well inside the strip;
     // never within 700 m of the last. A ramp or fork that turns up near one still far off (more than 250 m) eases it away.
-    // The puzzle field (Ed, 2026-12-09: "Let's try this with a totally flat ribbon (we can put bow, twist etc back)"):
-    // dead flat and straight, the void, vortex and sky as ever.
-    if (p.flat) {
-      this.rolls = [];
-      this.dives = [];
-      for (let i = 0; i < TWIST_SAMPLES; i++) {
-        const d = dist + TWIST_FROM + TWIST_STEP * i;
-        this.bowTable[i] = 0;
-        this.shapeTable[i].set(0, p.lift(d), 0, 0);
-        const e = edgesAt(p.road, d);
-        this.axisTable[i] = p.laneToX((e.left + e.right) / 2);
-      }
-      this.twisting = false;
-      return;
-    }
+    // The puzzle field (Ed, 2026-12-09: "Let's try this with a totally flat ribbon (we can put bow, twist etc back)"; then
+    // "We should make these ribbon shape effects much much more gentle than they were before, as there is now a puzzle
+    // and it's not just dodging and reaction speed. Let's reintroduce them one by one"): each of the shape's parts
+    // scaled by p.gentle (0 none, 1 as in the city's hyperspace); rolls and dives only where it is above 0.
+    const g = p.flat ? p.gentle ?? NO_SHAPE : FULL_SHAPE;
+    if (!(g.roll > 0)) this.rolls = [];
+    if (!(g.dive > 0)) this.dives = [];
     this.rolls = this.rolls.filter((r) => r.d + r.length > dist - 100 && !(r.cancel && r.morph <= 0));
     const scale = p.rollTime / 2.2;
     const full = Math.max(ROLL_MIN, Math.min(520 * scale, p.speed * p.rollTime));
@@ -2508,7 +2507,7 @@ export class Hyperspace {
         !p.ramps.some((d) => d > d0 - 300 && d < d0 + full + 150) &&
         // (clear of the stretch where the twist holds still round a fork, which begins 350 m before it)
         !(p.fork && p.fork.joinD > d0 - 150 && p.fork.d < d0 + full + 400);
-      if (clear) this.rolls.push({ d: d0, full, length: full, dir: Math.sin(d0 * 0.013) > 0 ? 1 : -1, morph: 0 });
+      if (clear && g.roll > 0) this.rolls.push({ d: d0, full, length: full, dir: Math.sin(d0 * 0.013) > 0 ? 1 : -1, morph: 0 });
     }
     // dives: now and then the strip curves downwards and plunges, 50 to 90 m over 350 to 550 m, and goes on lower down.
     // Placed 400 m ahead (eased in over 0.8 s), well inside hyperspace, clear of forks and ramps, at least 1,100 m apart.
@@ -2524,7 +2523,7 @@ export class Hyperspace {
         d0 - 300 >= cur.from && d0 + length + 300 <= cur.to &&
         !p.ramps.some((d) => d > d0 - 300 && d < d0 + length + 150) &&
         !(p.fork && p.fork.joinD > d0 - 150 && p.fork.d < d0 + length + 200);
-      if (clear) this.dives.push({ d: d0, length, depth: 50 + 40 * h, morph: 0 });
+      if (clear && g.dive > 0) this.dives.push({ d: d0, length, depth: (50 + 40 * h) * g.dive, morph: 0 });
     }
     // Forks (Ed, 2026-12-07: "when the ribbon splits, the two sides sometimes collide, or at least don't separate
     // cleanly"): from 250 m before a fork to 450 m past it the twist holds still and the bow eases away, so both branches
@@ -2554,7 +2553,7 @@ export class Hyperspace {
     };
     const twistS = (d: number) => d - cur.from - held(d);
     // Out of hyperspace it eases to the whole turn nearest where it is as it starts to leave, so it never unwinds.
-    const level = cur.to === Infinity ? 0 : Math.PI * 2 * Math.round(turned(twistS(cur.to - 450)) / (Math.PI * 2));
+    const level = cur.to === Infinity ? 0 : Math.PI * 2 * Math.round((turned(twistS(cur.to - 450)) * g.twist) / (Math.PI * 2));
     const envAt = (d: number) => {
       const envIn = smooth(cur.from + 150, cur.from + 450, d);
       const envOut = cur.to === Infinity ? 1 : 1 - smooth(cur.to - 450, cur.to - 150, d);
@@ -2564,7 +2563,7 @@ export class Hyperspace {
       const { envIn, envOut } = envAt(d);
       let roll = 0;
       for (const r of this.rolls) roll += r.dir * r.morph * Math.PI * 2 * smooth(r.d, r.d + r.length, d);
-      const inside = envIn * (turned(twistS(d)) + roll);
+      const inside = envIn * (turned(twistS(d)) * g.twist + roll);
       return wipe * (inside + (level - inside) * (1 - envOut));
     };
     // A dive drops away beneath the bikes whichever way up the strip is: down in the strip's own frame where it falls,
@@ -2595,12 +2594,12 @@ export class Hyperspace {
       const d = dist + TWIST_FROM + TWIST_STEP * i;
       const { env } = envAt(d);
       const s0 = d - cur.from;
-      this.bowTable[i] = env * bowAlong(s0) * (1 - holding(d));
+      this.bowTable[i] = env * bowAlong(s0) * (1 - holding(d)) * g.bow;
       const angle = angleAt(d);
       // Long turns through space, side to side and up and down, and a gentle ripple on them; and the dives.
       const [fx, fy] = diveAt(d);
-      const rx = env * (24 * Math.sin(s0 / 520 + 1) + 7 * Math.sin(s0 / 170) + 0.7 * Math.sin(s0 / 95 + 1.3)) + fx;
-      const ry = env * updown * (14 * Math.sin(s0 / 430) + 4 * Math.sin(s0 / 120 + 0.5) + 1.2 * Math.sin(s0 / 48)) + fy;
+      const rx = env * g.sweep * (24 * Math.sin(s0 / 520 + 1) + 7 * Math.sin(s0 / 170) + 0.7 * Math.sin(s0 / 95 + 1.3)) + fx;
+      const ry = env * updown * g.sweep * (14 * Math.sin(s0 / 430) + 4 * Math.sin(s0 / 120 + 0.5) + 1.2 * Math.sin(s0 / 48)) + fy;
       any ||= Math.abs(this.bowTable[i]) > 1e-6 || Math.abs(angle) > 1e-4 || Math.abs(rx) > 1e-3 || Math.abs(ry) > 1e-3;
       this.shapeTable[i].set(angle, p.lift(d), rx, ry);
     }
