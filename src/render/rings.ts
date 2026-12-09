@@ -52,13 +52,14 @@ const RING_FADE_IN = 0.35;
 /** most rings drawn at once (two rows in view at the longest) */
 // (room for the puzzle field's rows of polygons again, a ring every RING_SPACING along each run-up, and their bursts)
 const MAX_RINGS = 160;
-/** how bright a polygon's burst is, as a share of the circle's: a dozen come in a second, and at full strength washed the view white */
-const POLYGON_BURST = 0.3;
 /**
- * metres ahead of the bikes a polygon's burst is drawn, carried along with them (Ed, 2026-12-09: "the polygon row is too
- * close to the camera when it bursts"; it burst round the bikes, growing past the camera)
+ * Sunk (the puzzle field), a ring bursts as a zero's gate did (Ed, 2026-12-09, after comparing the two, "b": the gates'
+ * burst and their shimmer): growing to SUNK_BURST_GROW times its size (not RING_BURST_GROW, which ballooned past the
+ * camera and, a dozen polygons a second, washed the view white), its band widening as it fades, drawn SUNK_BURST_AHEAD
+ * metres ahead of the bikes, carried with them.
  */
-const POLYGON_BURST_AHEAD = 40;
+const SUNK_BURST_GROW = 1.9;
+const SUNK_BURST_AHEAD = 2;
 /** the brightest a ring is drawn in any channel (but for the flare as the bikes pass through): under a pole's glow */
 export const RING_CAP = 0.85;
 /**
@@ -218,7 +219,7 @@ void main() {
   float wave = pulse(vS) * (1.0 - burst) * (1.0 - uSunk);
   // the ring's line, and a soft halo round it (wider as a pulse goes through it, and in a burst)
   float d = abs(r - 1.0);
-  float w = vLine * (1.0 + 0.6 * last + 0.8 * wave + 2.0 * burst);
+  float w = vLine * (1.0 + 0.6 * last + 0.8 * wave + (uSunk > 0.5 ? 3.0 : 2.0) * burst);
   float line = exp(-d * d / (w * w)) * vThin;
   // (the halo kept within its quad: far off, where the line is widened to stay a pixel and more, a halo as wide grew
   // past the quad's edges and was cut off square, its corners showing; Ed, 2026-12-09)
@@ -248,8 +249,16 @@ void main() {
   // it comes up as the bikes near it. The rings rest well under their cap, so a pulse shows clearly against them.
   float near = 1.0 - vFar;
   float lit = (level * mix(0.15, 0.35, near) + wave * mix(0.9, 2.2, near) + 2.2 * vFlare + 0.4 * last * near);
+  // Sunk, the zeros' gates' shimmer (Ed, 2026-12-09, "b"): sparkles running round, two patterns against each other,
+  // dimming and whitening the line by turns
+  float sh = 0.0;
+  if (uSunk > 0.5) {
+    float ang = atan(vQ.y, vQ.x);
+    sh = 0.55 + 0.45 * sin(ang * 13.0 + uTime * 7.0) * sin(ang * 5.0 - uTime * 3.1);
+    lit *= mix(0.6, 1.0, sh);
+  }
   vec3 col = uColor * (line * 1.8 + halo) * lit * edgeQ;
-  col = mix(col, vec3(1.0) * lit * line, clamp(0.45 * wave * near + 0.6 * vFlare, 0.0, 0.85));
+  col = mix(col, vec3(1.0) * lit * line, clamp(0.45 * wave * near + 0.6 * vFlare + 0.25 * sh * near, 0.0, 0.85));
   // a faint disc of light inside the last ring: the +1's gate
   // (none inside the puzzle field's circles, sides -1)
   float disc = last * step(-0.5, vSides) * (1.0 - smoothstep(0.6, 1.0, r)) * (0.08 + 0.25 * vFlare);
@@ -286,8 +295,8 @@ export class RingRows {
   private fill: THREE.InstancedBufferAttribute;
 
   /** The bikes went through a ring row's last ring (the +1), in the lane at x: a ring of its light bursts round them. */
-  burst(x: number, rampId = -1, sides = rampId >= 0 ? rowSides(rampId) : 0, scale = 1, fill = sides < -0.5 ? 2 : 0, strength = 1, ahead = 0): void {
-    this.bursts.push({ x, at: this.time, sides, scale: scale * (this.sunk ? STANDING : 1), fill, strength, ahead });
+  burst(x: number, rampId = -1, sides = rampId >= 0 ? rowSides(rampId) : 0, scale = 1, fill = sides < -0.5 ? 2 : 0, strength = 1): void {
+    this.bursts.push({ x, at: this.time, sides, scale: scale * (this.sunk ? STANDING : 1), fill, strength, ahead: this.sunk ? SUNK_BURST_AHEAD : 0 });
   }
 
   /**
@@ -420,7 +429,7 @@ export class RingRows {
         const ahead = d - dist;
         // (and each bursts as the bikes go through it, blue, red or white as the row is filled: Ed, 2026-12-09, "The
         // polygons all burst as you go past, whether red or blue"; the circle's own burst is above)
-        if (r.span && r.span > 1 && k > 0 && d <= dist && d > this.lastDist) this.burst(x, r.id, kSides, ringScale(r.span), fillState, POLYGON_BURST, POLYGON_BURST_AHEAD);
+        if (r.span && r.span > 1 && k > 0 && d <= dist && d > this.lastDist) this.burst(x, r.id, kSides, ringScale(r.span), fillState);
         if (ahead > RING_SHOW || ahead < -30) continue;
         const sparse = r.span && r.span > 1 ? 1 : ringSparse(k, ahead);
         if (sparse <= 0) continue;
@@ -451,7 +460,9 @@ export class RingRows {
     for (const b of this.bursts) {
       if (n >= MAX_RINGS) break;
       const k = (this.time - b.at) / RING_BURST_TIME;
-      const g = b.scale * (1 + (RING_BURST_GROW - 1) * (1 - (1 - k) * (1 - k) * (1 - k)));
+      const g = this.sunk
+        ? b.scale * (1 + (SUNK_BURST_GROW - 1) * (1 - (1 - k) * (1 - k)))
+        : b.scale * (1 + (RING_BURST_GROW - 1) * (1 - (1 - k) * (1 - k) * (1 - k)));
       const R = RING_RADIUS * this.laneWidth;
       this.m4.makeScale(g, g, 1).setPosition(b.x, lift(dist + b.ahead) - (g - b.scale) * R * rise, b.ahead > 0 ? -b.ahead : 1);
       this.mesh.setMatrixAt(n, this.m4);
