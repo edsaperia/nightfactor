@@ -160,9 +160,10 @@ export const look = {
    * reintroduce them one by one"): each part as a share of the full hyperspace's, 0 none. Brought back one at a time:
    * the long sweeps first, at a quarter ("that's fine"); then the bow, at a quarter ("good"); then the twist, at a fifth, and
    * then half ("stronger twist"), twice the full to see what it does, then none ("let's turn off twist for now"); then the
-   * dives, at a quarter of their depth (12 to 22 m, not 50 to 90), anywhere in the field.
+   * dives, at a quarter of their depth (12 to 22 m, not 50 to 90), anywhere in the field; then "less curve": the sweeps
+   * at a tenth (and the road's own curve at PUZZLE_BEND).
    */
-  puzzleShape: { sweep: 0.25, bow: 0.25, twist: 0, roll: 0, dive: 0.25 },
+  puzzleShape: { sweep: 0.1, bow: 0.25, twist: 0, roll: 0, dive: 0.25 },
   stripRoll: 6,
   /**
    * The lead-in to and out of hyperspace on the horizon (Ed, 2026-12-09: "at least I should see the horizon start
@@ -399,6 +400,8 @@ function wander(t: number, phase: number): number {
 
 /** the puzzle field: metres ahead the vortex centres on the road's middle (it is drawn well beyond: it follows the road's far turn) */
 const ROAD_AIM = 700;
+/** the puzzle field: the share of the road's own curve (look.bend) kept in hyperspace */
+const PUZZLE_BEND = 0.3;
 /** the puzzle field: metres ahead the camera reads a dive's drop from, to tilt down with it */
 const DIVE_LOOK = 300;
 /** A new bike rides up from this far behind, in this many seconds; a leaving one drops back the same way. */
@@ -3207,7 +3210,8 @@ export class View {
     this.bridgeLeap(state, dist, crossings);
     this.brokenDecks.update(drops.size ? this.placeDrop(roads, dist) : null, dt);
     pt = perfSlow(pt, 'world update');
-    updateBend(dist, look.bend);
+    // (the puzzle field's road curves less in hyperspace, easing with the void: Ed, 2026-12-09, "less curve")
+    updateBend(dist, look.bend * (this.t.hyperspacePuzzle ? 1 - (1 - PUZZLE_BEND) * this.hyperspace.here : 1));
     this.drawStrip(state, roads, dist, dt);
     // (the horizon: the void at the bikes with the lead-in, which starts the moment a strip's start or end is placed)
     const strip = this.hyperspace.horizon;
