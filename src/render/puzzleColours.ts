@@ -7,3 +7,5 @@
  */
 export const PUZZLE_BLUE = 0x2f7bff;
 export const PUZZLE_RED = 0xff2a1e;
+/** The ribbon's hottest colour in the puzzle field, where ζ is nearly zero (Ed, 2026-12-09: "hot pink") */
+export const PUZZLE_HOT = 0xff2d9b;

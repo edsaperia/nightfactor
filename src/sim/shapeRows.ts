@@ -59,3 +59,11 @@ export function inRampLanes(r: { lane: number; span?: number }, lane: number, to
   if (!r.span || r.span <= 1) return Math.abs(lane - r.lane) < tol;
   return lane > r.lane - tol && lane < r.lane + r.span - 1 + tol;
 }
+
+/**
+ * Where the critical strip's t falls on the road (the drawing's strip, src/render/hyperspace.ts, uses these): t = STRIP_T0 at
+ * a hyperspace stretch's start, STRIP_METRES_PER_T metres of road to a unit of t. Here so the rules can place a pole at
+ * each zero of ζ (puzzleZeroPoles in sim.ts).
+ */
+export const STRIP_T0 = 1000;
+export const STRIP_METRES_PER_T = 950;

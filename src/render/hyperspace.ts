@@ -21,7 +21,7 @@
  * poles one (instanced), the vortex one (points); the world's hundreds are gone while in the void.
  */
 import * as THREE from 'three';
-import { PUZZLE_RED } from './puzzleColours';
+import { PUZZLE_HOT, PUZZLE_RED } from './puzzleColours';
 import type { AuxRoad, RoadSegment, Stretch } from '../sim/sim';
 import { keepUntwisted, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP } from './bend';
 import { live, livePrime, primeColor } from './colors';
@@ -31,13 +31,14 @@ import { ROAD_BEHIND } from './reach';
 import { GLITCH_GLSL, glitchCell } from './glitch';
 import { LIGHT_DOTS_GLSL } from './lightDots';
 import { gramBetween, zerosBetween } from './stripMath';
+import { STRIP_METRES_PER_T, STRIP_T0 } from '../sim/shapeRows';
 import { zetaRowComplex } from './zeta';
 
 /** t at the start of every strip (the night sky's Dirichlet galaxy is drawn at the same t), and metres of road per unit of t */
-export const T0 = 1000;
+export const T0 = STRIP_T0;
 // (Ed, 2026-12-08, question 503: zeros "about 8 seconds apart" at a billion: about 1,180 m between zeros near t = 1,000,
 // so 950 m of road to a unit of t; about 5 s apart at top speed. It was 36, zeros at 3 to 5 a second.)
-export const METRES_PER_T = 950;
+export const METRES_PER_T = STRIP_METRES_PER_T;
 /** metres over which the city sinks before the strip's start, and comes back after its end */
 export const THIN_IN = 320;
 export const THIN_OUT = 260;
@@ -546,7 +547,7 @@ void main() {
 const RIBBON_OUTER_FRAG = /* glsl */ `
 uniform sampler2D uZeta;
 uniform float uRowNow, uRowsPerM;
-uniform vec3 uC0, uC2, uNight, uHot;
+uniform vec3 uC0, uC2, uNight, uHot, uHeat;
 uniform float uEdgeK;
 uniform int uSingN;
 uniform vec4 uSing[${MAX_SING}];
@@ -571,7 +572,7 @@ void main() {
   float k = clamp((-logm + 2.2) / 5.0, 0.0, 1.0);
   vec3 col = mix(uNight * 0.6, uC0 * 0.7, smoothstep(0.0, 0.35, k));
   col = mix(col, uC2 * 0.85, smoothstep(0.35, 0.72, k));
-  col = mix(col, uHot * 0.9, smoothstep(0.78, 1.0, k));
+  col = mix(col, uHeat * 0.9, smoothstep(0.78, 1.0, k));
   // a little dimmer than the strip, fading out over a road and a half (and into the distance, as the strip does)
   col *= 0.72;
   col = skirtTint(col, vX, vAhead);
@@ -767,7 +768,7 @@ const RIBBON_FRAG = /* glsl */ `
 uniform sampler2D uZeta;
 uniform float uRowNow, uRowsPerM;
 uniform int uSingN, uZeroN, uGramN;
-uniform vec3 uC0, uC1, uC2, uC3, uRailL, uRailR, uNight, uHot, uHazard;
+uniform vec3 uC0, uC1, uC2, uC3, uRailL, uRailR, uNight, uHot, uHazard, uHeat;
 uniform vec4 uSing[${MAX_SING}];
 uniform vec3 uSingCol[${MAX_SING}];
 uniform float uZeros[${MAX_MARKS}];
@@ -834,7 +835,7 @@ void main() {
   float k = clamp((-logm + 2.2) / 5.0, 0.0, 1.0);
   vec3 col = mix(uNight * 0.6, uC0 * 0.7, smoothstep(0.0, 0.35, k));
   col = mix(col, uC2 * 0.85, smoothstep(0.35, 0.72, k));
-  col = mix(col, uHot * 0.9, smoothstep(0.78, 1.0, k));
+  col = mix(col, uHeat * 0.9, smoothstep(0.78, 1.0, k));
   // ζ's direction as a soft tint of the surface (domain colouring; Ed, 2026-12-08: a curve of constant arg is only the
   // edge between colour regions now, not a line)
   col *= mix(vec3(1.0), 0.55 + 0.9 * cyc(arg / TAU + 0.5), 0.4 * farK);
@@ -1683,6 +1684,8 @@ export class Hyperspace {
   private skirtsN = 0;
   /** the puzzle field's near pole colour (the same red as a jump's chevrons in a lane the bikes are not in) */
   private readonly poleRed = new THREE.Color(PUZZLE_RED);
+  /** the puzzle field's hottest surface colour (uHeat) */
+  private readonly hotPink = new THREE.Color(PUZZLE_HOT);
   /** poles the bikes have passed (the rules forget them 14 m behind), for their skirts to ease away */
   private skirtsBehind: { x: number; d: number; fade: number }[] = [];
   private readonly aheads = new Float32Array(ALONG);
@@ -1769,7 +1772,7 @@ export class Hyperspace {
       uniforms: {
         uZeta: { value: this.tex }, uRowNow: { value: 0 }, uRowsPerM: { value: 1 / (METRES_PER_T * DT) },
         uSingN: { value: 0 }, uZeroN: { value: 0 }, uGramN: { value: 0 },
-        uC0: c(), uC1: c(), uC2: c(), uC3: c(), uRailL: c(), uRailR: c(), uNight: c(), uHot: c(), uHazard: c(),
+        uC0: c(), uC1: c(), uC2: c(), uC3: c(), uRailL: c(), uRailR: c(), uNight: c(), uHot: c(), uHazard: c(), uHeat: c(),
         uSing: { value: Array.from({ length: MAX_SING }, () => new THREE.Vector4()) },
         uSingCol: { value: Array.from({ length: MAX_SING }, () => new THREE.Color()) },
         uZeros: { value: new Array(MAX_MARKS).fill(0) },
@@ -2166,6 +2169,11 @@ export class Hyperspace {
     }
     u.uNight.value.copy(live.night.color);
     u.uHot.value.copy(primeColor(59)).lerp(this.white, 0.4);
+    // the surface's hottest, where |ζ| is least (at each zero): the hot colour, or in the puzzle field hot pink, so the
+    // zeros no longer glow white under the white circles (Ed, 2026-12-09: "can we change the palette instead, so that
+    // it's hot pink?")
+    if (p.flat) u.uHeat.value.copy(this.hotPink);
+    else u.uHeat.value.copy(u.uHot.value);
     u.uHazard.value.copy(live.hazard.color);
 
     // the zeros and Gram points ahead

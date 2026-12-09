@@ -18,7 +18,9 @@ import { tuning as defaultTuning, type Tuning } from './tuning';
 import { CLASS_SHAPE, classForLevel, hugeKind, hugeStackHeight, titanFlanks, type SizeClass } from './sizeClasses';
 import { RUNUP_CLEAR_MAX, runupClearBefore, runupLength } from './rampRunup';
 import { drawbridgeClear, kindAt, planCrossing, RIVER, type Crossing } from './crossings';
-import { CHEVRON_AFTER, CHEVRON_LEAD, inRampLanes, puzzleSpan, sidesOfSpan, spanOfSides } from './shapeRows';
+import { CHEVRON_AFTER, CHEVRON_LEAD, inRampLanes, puzzleSpan, sidesOfSpan, spanOfSides, STRIP_METRES_PER_T, STRIP_T0 } from './shapeRows';
+// (pure maths only: Hardy's Z and its zeros, no drawing)
+import { zerosBetween } from '../render/stripMath';
 
 export const STEP = 1 / 60;
 
@@ -412,6 +414,8 @@ export interface SimState {
   rampCount: number;
   /** the puzzle field: the sizes (lanes) of the last two rows scored, oldest first (tuning.hyperspacePuzzle; absent off) */
   puzzleRecent?: number[];
+  /** the puzzle field: how far along the road the zeros of ζ have been looked for (a pole at each; absent off) */
+  puzzleZerosTo?: number;
   /** stretches of road where no ramp may stand: a fork's approach to just past its merge */
   noRamp: { from: number; to: number }[];
   /** smash walls ahead (and just behind), the row the next one is due at, how many so far, and their own random numbers */
@@ -803,7 +807,10 @@ export function step(
 
   planCrossings(s, t);
   placeRamps(s, t);
-  if (t.hyperspacePuzzle) puzzleNarrowPole(s, t);
+  if (t.hyperspacePuzzle) {
+    puzzleNarrowPole(s, t);
+    puzzleZeroPoles(s, t);
+  }
   spawnRows(s, t);
   moveRiders(s, t);
   if (live()) collide(s, t, events);
@@ -2061,6 +2068,36 @@ function puzzleNarrowPole(s: SimState, t: Tuning): void {
       id: s.nextId++, kind: 'pole', row: s.rows, lane, d, level: POLE_LEVEL,
       size: sizeForLevel(61), passed: false, v: 0, targetV: 0, targetLane: lane, signal: 0, think: 0, guide: r.id,
     });
+  }
+}
+
+/**
+ * A pole at each zero of ζ (Ed, 2026-12-09: "let's just put a pole there", at the ribbon's hot mark): where the critical
+ * line (σ = ½, the middle lane, or the one just right of the middle on an even number) meets a zero, ZERO_POLE_AHEAD metres
+ * before the bikes reach it. Never in a jump's kept-clear lanes, in the quiet start, nor on a wipeout's stretch.
+ */
+const ZERO_POLE_AHEAD = 650;
+function puzzleZeroPoles(s: SimState, t: Tuning): void {
+  const reach = s.dist + ZERO_POLE_AHEAD;
+  const from = Math.max(s.puzzleZerosTo ?? -Infinity, s.dist);
+  if (reach <= from) return;
+  s.puzzleZerosTo = reach;
+  for (const x of s.hyperspace) {
+    if (x.wipe || x.to <= from || x.from >= reach) continue;
+    const d0 = Math.max(from, x.from, x.quietTo ?? x.from);
+    const d1 = Math.min(reach, x.to);
+    if (d1 <= d0) continue;
+    const tOf = (d: number) => STRIP_T0 + (d - x.from) / STRIP_METRES_PER_T;
+    for (const z of zerosBetween(tOf(d0), tOf(d1), 0.04)) {
+      const d = x.from + (z - STRIP_T0) * STRIP_METRES_PER_T;
+      const here = roadAt(s, d);
+      const lane = here.left + Math.floor((here.right - here.left + 1) / 2);
+      if (!inHyperspace(s, d) || nearRamp(s, t, lane, d, 5) || d - OBSTACLE_SHAPE.pole.halfLength <= s.clearRoadTo) continue;
+      s.obstacles.push({
+        id: s.nextId++, kind: 'pole', row: s.rows, lane, d, level: POLE_LEVEL,
+        size: sizeForLevel(61), passed: false, v: 0, targetV: 0, targetLane: lane, signal: 0, think: 0,
+      });
+    }
   }
 }
 
