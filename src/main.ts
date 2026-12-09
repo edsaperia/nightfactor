@@ -31,6 +31,7 @@ import { MAX_SCORE } from './sim/primes';
 import { PauseScene } from './render/pauseScene';
 import { BUILD, changedSettings, debugLines, snapshotSettings } from './debugLine';
 import { deviceNow } from './deviceInfo';
+import { begin, end, fullText, loadDone, loadReport, scriptStarted, setWarmMode, summaryLine, watchCompiles, type LoadReport } from './loadProfile';
 import { endedText, startCrashLog, type Ended } from './crashLog';
 import { aheadCounts } from './audio/ahead';
 import { TextureCache } from './render/textureCache';
@@ -38,6 +39,9 @@ import { catalogueStats } from './render/obstacleCatalogue';
 import { perf, perfData, perfFrameEnd, perfFrameStart, perfLast, perfSetUp, perfSlow, perfStart, setPerf } from './perf';
 import { decodeReplay, encodeReplay, Recorder, Replayer, startPlay, stateCheck, type Replay } from './replay';
 
+// The load profile (src/loadProfile.ts): the page until now, then each phase of the load.
+scriptStarted();
+begin('fonts');
 // Let the loading screen paint before the heavy work (building the city, compiling the shaders) holds the page.
 if (loadingShowing()) await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
 
@@ -339,6 +343,11 @@ function setUpSplitFork(s: SimState, up: boolean): void {
   s.nextRowD = Math.max(s.nextRowD, d + 205);
 }
 const view = new View(canvas, tuning, state);
+watchCompiles(view.renderer.getContext(), () => {
+  const names = new Map<WebGLProgram, string>();
+  for (const p of (view.renderer.info.programs ?? []) as unknown as { program: WebGLProgram; name: string; type: string }[]) names.set(p.program, `${p.type}${p.name ? ` ${p.name}` : ''}`);
+  return names;
+}, () => gpu());
 // A replay's palette drift: as far on as the steps replayed quietly (a pinned palette stays put).
 if (replaying) drift.advance(replaying.done * STEP, palettePinned ? 0 : look.paletteDrift, look.paletteStep);
 // ?zetat=1000 starts the zeta range in the sky that far up the strip (t = 1,000, about three hours' riding at 40 m/s), drawing only.
@@ -362,7 +371,8 @@ perfSetUp({
 const audio = new GameAudio();
 // The smash and wall sounds rendered into buffers now, behind the loading screen (no tap is needed for
 // that), so a smash in play plays one node rather than building about 150 (src/audio/sfx.ts; Ed, 2026-12-07).
-void prepareSfxTakes();
+begin('sounds');
+void prepareSfxTakes().then(() => end('sounds'));
 // The soundtrack (Ed, 2026-12-06): the tempo follows the speed, and above the number 100 the Liquid drum &
 // bass gear takes over at the same tempo (Ed: "include the liquid gear"). ?music=synth keeps to the
 // synthwave alone; ?music=fixed is the old soundtrack (the synthwave at a fixed 108 beats a minute);
@@ -895,7 +905,12 @@ function frame(now: number): void {
     judging = true;
     view.startJudging(performance.now() + 2000);
   }
+  if (!firstFrame) {
+    end('build');
+    begin('first frame');
+  }
   if (!firstFrame || loadReadyCalled || !loadingShowing()) view.render(state, acc / STEP, gameDt);
+  if (loadReadyCalled && !loadFinished && !loadingShowing()) finishLoad();
   if (revealBikes) {
     revealBikes = false;
     view.bikesHidden = false;
@@ -926,17 +941,24 @@ function frame(now: number): void {
     // The first frame has compiled the shaders of what it drew; now every other shader the game can need
     // (src/render/view.ts, warmUp). Ready once the fonts are in too (or have taken too long).
     firstFrame = true;
+    end('first frame');
     // Spread over frames behind the loading screen; all at once without one (the bench, the frame scripts).
     const how = warmUpMode(params);
-    const warm = how === 'off' ? Promise.resolve() : view.warmUp(loadingShowing(), how === 'full');
+    setWarmMode(how);
+    begin('shaders');
+    const warm = (how === 'off' ? Promise.resolve() : view.warmUp(loadingShowing(), how === 'full')).then(() => end('shaders'));
     const fonts = Promise.all([numberFontLoaded, titleFontLoaded]);
+    void fonts.then(() => end('fonts'));
     const patience = new Promise((resolve) => setTimeout(resolve, 4000));
     // (Never held up for long by either: a slow device starts with what it has compiled.)
     const warmed = Promise.race([warm, new Promise((resolve) => setTimeout(resolve, 8000))]);
-    void Promise.all([warmed, Promise.race([fonts, patience])]).then(() =>
+    // ('next frame': the wait from everything ready to the frame that says so; long when the graphics card is still busy)
+    void Promise.all([warmed, Promise.race([fonts, patience])]).then(() => begin('next frame')).then(() =>
       requestAnimationFrame(() => {
+        end('next frame');
         loadReady(mode !== 'title' || tutorial !== null);
         loadReadyCalled = true;
+        begin('hold');
       }),
     );
   }
@@ -944,6 +966,33 @@ function frame(now: number): void {
   requestAnimationFrame(frame);
 }
 let firstFrame = false;
+/** The load's report once the loading screen has handed over (src/loadProfile.ts), and this browser's last one before. */
+let loadFinished: LoadReport | null = null;
+function finishLoad(): void {
+  loadFinished = loadDone();
+  if (!loadFinished) return;
+  const line = summaryLine(loadFinished);
+  try {
+    localStorage.setItem('nightfactor.load', JSON.stringify({ at: Date.now(), line }));
+  } catch {
+    /* storage refused */
+  }
+  if (params.has('loadprofile')) console.info(fullText(loadFinished));
+}
+/** The load line for the debug text: this load's (or so far), and the last load's before this page. */
+function loadLines(): string[] {
+  const out = [summaryLine(loadFinished ?? loadReport()) + (loadFinished ? '' : ' (still loading)')];
+  if (lastLoad) out.push(`last load (${new Date(lastLoad.at).toLocaleString()}): ${lastLoad.line}`);
+  return out;
+}
+const lastLoad = ((): { at: number; line: string } | null => {
+  try {
+    const v = JSON.parse(localStorage.getItem('nightfactor.load') ?? 'null');
+    return v && typeof v.line === 'string' ? v : null;
+  } catch {
+    return null;
+  }
+})();
 /**
  * How much warm-up (View.warmUp) to do: 'full' compiles every shader and then draws everything once, offscreen;
  * 'compile' only compiles; 'off' does neither. On iPhones, iPads and Safari the default is 'compile'
@@ -1047,7 +1096,7 @@ function debugLinesNow(camera: ReturnType<typeof view.cameraReport> | undefined,
       ...changedSettings('cinematic', defaults.cinematic, cinematic),
       ...changedSettings('tuning', defaults.tuning, tuning),
     ],
-    replay: replayCode(), near, replayCheck,
+    replay: replayCode(), near, replayCheck, load: loadLines(),
   }).concat(endedText(crashes)).join('\n');
 }
 
@@ -1164,6 +1213,11 @@ crashes = startCrashLog(
   /** the number caches and obstacle models kept, with their memory */
   get caches() {
     return cachesNow();
+  },
+  /** the load profile (src/loadProfile.ts): the report, and its text */
+  get load() {
+    const r = loadFinished ?? loadReport();
+    return { report: r, text: fullText(r), done: !!loadFinished };
   },
   /** the past sessions that ended unexpectedly (src/crashLog.ts) */
   get crashes() {
