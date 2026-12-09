@@ -254,6 +254,91 @@ export function poleTopStep(ahead: number): number {
 /** seconds a pole sears after a bike rides into it */
 export const POLE_SEAR = 0.6;
 /**
+ * Poles growing out of the ribbon (Ed, 2026-12-09: "Let's have these rise from the ribbon smoothly (fast then easing in),
+ * over a longer period. Vary the easing and appearance distance so they don't look mechanical. Don't have more than one
+ * appear simultaneously"; then "They should be flat and then stretch up rather than rigid and rise up"; drawing only,
+ * where poles stand and the rules unchanged): each pole starts flat on the surface, its skirt flat too, and stretches up
+ * from its base (its height scaled from nothing to whole) as its skirt swells, fast at first and settling gently
+ * (1 − (1 − u)^k). Each pole's own (from its id): how long it takes (RISE_DUR, times look.poleRise), the ease's k
+ * (RISE_K) and how far nearer than where it was placed it starts (up to RISE_DELAY metres). No two start together: each
+ * takes the soonest start at least RISE_STAGGER seconds from every other pole's; the poles not yet started are planned
+ * again together whenever new ones come, the one with the least time to spare first (planRises). Fully grown by RISE_DONE_BY metres
+ * ahead (the nearest the rules ever place a pole): a pole placed too near for its whole growth grows quicker, never in
+ * under RISE_MIN seconds.
+ */
+export const RISE_DUR: readonly [number, number] = [1.0, 1.9];
+export const RISE_K: readonly [number, number] = [2, 4.5];
+export const RISE_DELAY = 160;
+export const RISE_STAGGER = 0.12;
+export const RISE_DONE_BY = 320;
+export const RISE_MIN = 0.3;
+/** a pole's growth: when it starts (seconds, the view's clock), over how long, and its ease's exponent */
+export interface PoleRise {
+  start: number;
+  dur: number;
+  k: number;
+}
+/** three fractions 0..1, fixed for a pole's id */
+function riseHash(id: number): [number, number, number] {
+  const f = (m: number) => {
+    const x = Math.sin(id * m + 0.5) * 43758.5453;
+    return x - Math.floor(x);
+  };
+  return [f(12.9898), f(78.233), f(37.719)];
+}
+/** the soonest time from `want` on that is at least RISE_STAGGER seconds from every one of `taken` */
+export function riseSlot(want: number, taken: readonly number[]): number {
+  let t = want;
+  for (const x of [...taken].sort((a, b) => a - b)) if (Math.abs(t - x) < RISE_STAGGER - 1e-9) t = x + RISE_STAGGER;
+  return t;
+}
+/**
+ * Plans a pole's growth, the moment it is first drawn (`now`), `ahead` metres in front of the bikes at `speed` m/s;
+ * `taken` the other poles' starts (so none starts within RISE_STAGGER of another); `rise` look.poleRise.
+ */
+export function planRise(id: number, now: number, ahead: number, speed: number, taken: readonly number[], rise = 1): PoleRise {
+  const { want, k, desired } = riseWish(id, now, ahead, speed, rise);
+  const v = Math.max(20, speed);
+  const start = riseSlot(desired, taken);
+  const atStart = ahead - (start - now) * v;
+  const dur = Math.min(want, Math.max(RISE_MIN * Math.min(1, rise), (atStart - RISE_DONE_BY) / v));
+  return { start, dur, k };
+}
+/** a pole's own wishes: its growth's length, its ease, when it would like to start, and the latest it can for all of it */
+function riseWish(id: number, now: number, ahead: number, speed: number, rise: number) {
+  const [h1, h2, h3] = riseHash(id);
+  const v = Math.max(20, speed);
+  const want = rise * (RISE_DUR[0] + (RISE_DUR[1] - RISE_DUR[0]) * h1);
+  const k = RISE_K[0] + (RISE_K[1] - RISE_K[0]) * h2;
+  // a little nearer than it was placed, but never so near that its whole growth would not be done by RISE_DONE_BY
+  const spare = ahead - (RISE_DONE_BY + want * v);
+  const delayM = Math.max(0, Math.min(h3 * RISE_DELAY, spare));
+  return { want, k, desired: now + delayM / v, deadline: now + spare / v };
+}
+/**
+ * Plans the growths of the poles not yet started (`poles`, each with how far ahead it is now) together, the one with
+ * the least time to spare first, each clear of `started` (the starts already under way) and of the others.
+ */
+export function planRises(
+  poles: readonly { id: number; ahead: number }[], now: number, speed: number, started: readonly number[], rise = 1,
+): Map<number, PoleRise> {
+  const order = poles.map((p) => ({ p, w: riseWish(p.id, now, p.ahead, speed, rise) })).sort((a, b) => a.w.deadline - b.w.deadline);
+  const taken = [...started];
+  const out = new Map<number, PoleRise>();
+  for (const { p } of order) {
+    const r = planRise(p.id, now, p.ahead, speed, taken, rise);
+    taken.push(r.start);
+    out.set(p.id, r);
+  }
+  return out;
+}
+/** how far grown a pole is at time t (0 flat to 1 whole): fast at first, settling gently, never going back */
+export function riseAt(r: PoleRise, t: number): number {
+  if (r.dur <= 0) return t >= r.start ? 1 : 0;
+  const u = Math.max(0, Math.min(1, (t - r.start) / r.dur));
+  return 1 - Math.pow(1 - u, r.k);
+}
+/**
  * Riding over the swells at speed (Ed, 2026-12-08: "to smooth out going over bumps in the ribbon at high speed, the bikes
  * can raise off the surface"; drawing only): a rider never traces the skirts' bumps; it lifts off ahead of a swell and
  * glides down past it, as though falling under RIDE_FALL m/s². Its height is the least that keeps it on or above the
@@ -567,6 +652,7 @@ attribute float aFade;
 attribute vec3 aFoot;
 attribute vec3 aTop;
 attribute float aHit;
+attribute float aGrow;
 varying vec2 vUv;
 varying float vDepth;
 varying float vWide;
@@ -574,20 +660,24 @@ varying float vFade;
 varying vec3 vFoot;
 varying vec3 vTop;
 varying float vHit;
+varying float vGrow;
 void main() {
   vUv = position.xy * 2.0;
+  // growing (poleRise): its height scaled from its base, the base staying 0.3 m under its foot
+  vGrow = max(aGrow, 0.001);
+  float h = uSize.y * vGrow;
   vFade = aFade;
   vFoot = aFoot;
   vTop = aTop;
   vHit = aHit;
-  vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(0.0, uSize.y * 0.5 - 0.3, 0.0, 1.0);
+  vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(0.0, h * 0.5 - 0.3, 0.0, 1.0);
   // Never thinner on screen than about 26 pixels across (its glowing spine a few), so a far pole still reads on a
   // phone: far off the quad widens and the drawing inside keeps its spine a few pixels wide (vWide > 1).
   float depth = max(1.0, -mvPosition.z);
   float least = depth * uPixel * 26.0;
   vWide = max(1.0, least / uSize.x);
   mvPosition.x += position.x * uSize.x * vWide;
-  mvPosition.y += position.y * uSize.y;
+  mvPosition.y += position.y * h;
   vDepth = -mvPosition.z;
   gl_Position = projectionMatrix * mvPosition;
 }
@@ -605,7 +695,10 @@ varying float vFade;
 varying vec3 vFoot;
 varying vec3 vTop;
 varying float vHit;
+varying float vGrow;
 void main() {
+  // (its height in metres as it grows: the drawing stretches with it, so its bands and top keep their places along it)
+  float sizeY = uSizeY * vGrow;
   // its top colour (by how far ahead it is: poleTopStep), the hazard colour once it is close; whiter in its hot core
   vec3 uRing = vTop;
   vec3 uHot = mix(vTop, vec3(1.0), 0.6);
@@ -617,7 +710,7 @@ void main() {
   // The base is the ribbon's own colour (Ed, 2026-12-08: "poles should be much more ribbon coloured at the base, up to
   // about the height of a bike, then fade to hazard"): its heat colour where the pole stands (vFoot, worked out from the
   // same ζ and palette as the ribbon) up to about a metre, blending to the hazard colour by about 1.8 m.
-  float ym = y * uSizeY - 0.3;
+  float ym = y * sizeY - 0.3;
   // (Ed, 2026-12-08: "the colour fade at the bottom of the poles should be smoother, so they only become their colour
   // towards the top": a long, smooth ramp from the ribbon's colour at the foot to the hazard colour, fully reached only in
   // the top fifth or so, no band; the top and the beam carry the hazard far off. It was ribbon to 0.9 m, hazard by 1.8 m.)
@@ -663,7 +756,7 @@ void main() {
   // ribbon (the quad's foot is 0.3 m under it), so no edge shows where they meet; the ribbon pools the hazard colour
   // softly round it instead (RIBBON_FRAG). It was a hard, flared outline with a dark disc at the foot.
   // (Now over its lowest 0.4 m only, so the ribbon-coloured base shows; it was about two metres.)
-  float foot = smoothstep(0.3 / uSizeY, 0.7 / uSizeY, y);
+  float foot = smoothstep(0.3 / sizeY, 0.7 / sizeY, y);
   a *= foot * foot;
   col *= foot;
   // nothing in the camera's face: gone within 4 m, whole from 12 m; and fading in once placed
@@ -987,6 +1080,8 @@ export interface HyperspaceScene {
   rollTime: number;
   poleHeight: number;
   poleGlow: number;
+  /** look.poleRise: poles grow from flat over about this many times RISE_DUR seconds (planRise); 0 the fade in of before */
+  poleRise: number;
   /** metres a pixel covers at 1 m from the camera (2 tan(fov / 2) / the drawing's height in pixels), for the poles' least width on screen */
   pixel: number;
   /** look.hyperLead (view.ts): the lead-in's strength on the horizon, 0 to 1 (0: the horizon follows the void alone) */
@@ -1073,6 +1168,10 @@ export class Hyperspace {
   }
   private readonly pinRoll = new THREE.Quaternion();
   private readonly poleFade: THREE.InstancedBufferAttribute;
+  /** how far each pole has grown from flat (1 whole; poleRise) */
+  private readonly poleGrow: THREE.InstancedBufferAttribute;
+  /** each pole's growth, planned when it is first drawn (planRise) */
+  private poleRises = new Map<number, PoleRise>();
   /** each pole's foot colour: the ribbon's heat colour where it stands */
   private readonly poleFoot: THREE.InstancedBufferAttribute;
   private readonly footCol = new THREE.Color();
@@ -1156,6 +1255,8 @@ export class Hyperspace {
     pgeo.setAttribute('aTop', this.poleTop);
     this.poleHit = new THREE.InstancedBufferAttribute(new Float32Array(96), 1);
     pgeo.setAttribute('aHit', this.poleHit);
+    this.poleGrow = new THREE.InstancedBufferAttribute(new Float32Array(96).fill(1), 1);
+    pgeo.setAttribute('aGrow', this.poleGrow);
     this.poles = new THREE.InstancedMesh(pgeo, this.poleMat, 96);
     this.poles.count = 0;
     this.poles.frustumCulled = false;
@@ -1496,20 +1597,43 @@ export class Hyperspace {
       const hit = id === undefined ? undefined : this.poleHits.get(id);
       this.poleHit.setX(i, hit === undefined ? 0 : Math.exp(-(this.time - hit) / (POLE_SEAR * 0.35)));
     };
+    // Growing from flat (look.poleRise > 0): the poles first drawn this frame are planned nearest first, none starting
+    // with another (planRise); 0 is the fade in of before.
+    const rising = p.poleRise > 0;
+    if (rising && near.some((o) => o.id !== undefined && !this.poleRises.has(o.id))) {
+      // the new poles and those planned but not yet started, planned again together, clear of those under way
+      const started: number[] = [];
+      const todo: { id: number; ahead: number }[] = [];
+      for (const o of near) {
+        if (o.id === undefined) continue;
+        const r = this.poleRises.get(o.id);
+        if (r && r.start <= this.time) {
+          if (r.start > this.time - 1) started.push(r.start);
+        } else todo.push({ id: o.id, ahead: o.d - dist });
+      }
+      for (const [id, r] of planRises(todo, this.time, p.speed, started, p.poleRise)) this.poleRises.set(id, r);
+    }
+    const risesNow = new Map<number, PoleRise>();
     for (const o of near) {
       if (n >= this.poles.instanceMatrix.count) break;
       const first = o.id === undefined ? this.time - POLE_FADE_IN : this.poleSeen.get(o.id) ?? this.time;
       if (o.id !== undefined) seenNow.set(o.id, first);
-      const fade = Math.min(1, (this.time - first) / POLE_FADE_IN);
-      // (standing on top of its own skirt, its foot sunk into it)
-      this.m4.makeTranslation(o.x, o.y + (SKIRT_HEIGHT - POLE_SINK) * fade, -(o.d - dist));
+      const rise = o.id === undefined ? undefined : this.poleRises.get(o.id);
+      if (rise && o.id !== undefined) risesNow.set(o.id, rise);
+      const grow = rising ? (rise ? riseAt(rise, this.time) : 1) : 1;
+      // (rising: the flat spot shows quickly as it starts to stretch; else the fade in of before)
+      const fade = rising ? Math.min(1, grow / 0.12) : Math.min(1, (this.time - first) / POLE_FADE_IN);
+      const lift = rising ? grow : fade;
+      // (standing on top of its own skirt, its foot sunk into it; growing, both scaled from flat together)
+      this.m4.makeTranslation(o.x, o.y + (SKIRT_HEIGHT - POLE_SINK) * lift, -(o.d - dist));
       top(o.d - dist, o.id, n);
       this.poles.setMatrixAt(n, this.m4);
       this.poleFade.setX(n, fade * fade * (3 - 2 * fade));
+      this.poleGrow.setX(n, grow);
       this.heatAt(p, o.x, o.d, this.footCol);
       this.poleFoot.setXYZ(n, this.footCol.r, this.footCol.g, this.footCol.b);
-      if (n < MAX_SING) { su[n].set(o.x, o.d - dist, POLE_R, fade); sc[n].copy(this.topOut); }
-      if (o.id !== undefined) this.poleLast.set(o.id, { x: o.x, y: o.y, d: o.d, fade });
+      if (n < MAX_SING) { su[n].set(o.x, o.d - dist, POLE_R, lift); sc[n].copy(this.topOut); }
+      if (o.id !== undefined) this.poleLast.set(o.id, { x: o.x, y: o.y, d: o.d, fade: lift });
       n++;
     }
     // A pole the rules take away while still ahead (those beyond hyperspace's end, once it is placed) fades out where it
@@ -1527,13 +1651,16 @@ export class Hyperspace {
       top(g.d - dist, undefined, n);
       this.poles.setMatrixAt(n, this.m4);
       this.poleFade.setX(n, left * left * (3 - 2 * left));
+      this.poleGrow.setX(n, 1);
       this.heatAt(p, g.x, g.d, this.footCol);
       this.poleFoot.setXYZ(n, this.footCol.r, this.footCol.g, this.footCol.b);
       if (n < MAX_SING) { su[n].set(g.x, g.d - dist, POLE_R, left); sc[n].copy(this.topOut); }
       n++;
     }
     this.poleSeen = seenNow;
+    this.poleRises = risesNow;
     this.poleFade.needsUpdate = n > 0;
+    this.poleGrow.needsUpdate = n > 0;
     this.poleFoot.needsUpdate = n > 0;
     this.poleTop.needsUpdate = n > 0;
     this.poleHit.needsUpdate = n > 0;
