@@ -3,7 +3,7 @@
  * The simulation runs on a fixed 60 Hz step; drawing runs as fast as the screen.
  */
 import { GameAudio, measureMusic, POLE_SOUND_CHOICES, renderEffect } from './audio/audio';
-import { prepareSfxTakes } from './audio/sfx';
+import { prepareSfxTakes, preparedTakes } from './audio/sfx';
 import { parseMusicSettings } from './audio/tempo';
 import { Hud } from './hud';
 import { attachKeyboard, attachSwipe, IntentQueue } from './input/input';
@@ -369,10 +369,14 @@ perfSetUp({
   build: BUILD,
 }, params.has('perf'));
 const audio = new GameAudio();
-// The smash and wall sounds rendered into buffers now, behind the loading screen (no tap is needed for
-// that), so a smash in play plays one node rather than building about 150 (src/audio/sfx.ts; Ed, 2026-12-07).
-begin('sounds');
-void prepareSfxTakes().then(() => end('sounds'));
+// The smash and wall sounds are rendered into buffers once the loading screen has handed over (finishLoad), so a
+// smash in play plays one node rather than building about 150 (src/audio/sfx.ts; Ed, 2026-12-07). Behind the
+// loading screen they took the main thread from the load itself (Ed's laptop's 30 s load, 2026-12-09); the title
+// card leaves them seconds before the first smash, and until a take is ready a smash is built live as before.
+function startSounds(): void {
+  begin('sounds');
+  void prepareSfxTakes().then(() => end('sounds'));
+}
 // The soundtrack (Ed, 2026-12-06): the tempo follows the speed, and above the number 100 the Liquid drum &
 // bass gear takes over at the same tempo (Ed: "include the liquid gear"). ?music=synth keeps to the
 // synthwave alone; ?music=fixed is the old soundtrack (the synthwave at a fixed 108 beats a minute);
@@ -970,6 +974,7 @@ let firstFrame = false;
 let loadFinished: LoadReport | null = null;
 function finishLoad(): void {
   loadFinished = loadDone();
+  startSounds();
   if (!loadFinished) return;
   const line = summaryLine(loadFinished);
   try {
@@ -1213,6 +1218,10 @@ crashes = startCrashLog(
   /** the number caches and obstacle models kept, with their memory */
   get caches() {
     return cachesNow();
+  },
+  /** how many sound takes are rendered so far (they start once the loading screen has gone) */
+  get sfxTakes() {
+    return preparedTakes();
   },
   /** the load profile (src/loadProfile.ts): the report, and its text */
   get load() {
