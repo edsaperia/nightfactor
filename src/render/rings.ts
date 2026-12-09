@@ -84,12 +84,35 @@ export function ringFlare(ahead: number): number {
   return Math.exp(ahead / 9);
 }
 
+/**
+ * Shape rows (Ed, 2026-12-09: "putting the shape rows into the game visually. They work just like the circles, but the
+ * shapes are slightly rotated along the line. Triangles, squares, pentagons, hexagons, and circles. Each row picks one
+ * randomly. They don't do anything different yet"): a row's shape, as its number of sides (0 a circle), picked from its
+ * id so it is the same every time it is drawn (drawing only: the rules never see it).
+ */
+export const ROW_SHAPES = [0, 3, 4, 5, 6] as const;
+export function rowSides(id: number): number {
+  let h = Math.imul(id | 0, 0x9e3779b1) >>> 0;
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d) >>> 0;
+  return ROW_SHAPES[((h ^ (h >>> 13)) >>> 0) % ROW_SHAPES.length];
+}
+/** each ring of a shape row turns this much more than the one after it (radians), so the shapes twist along the line */
+export const RING_TWIST = 0.13;
+/** a shape ring's turn: a corner straight up for the last ring, each ring before it turned RING_TWIST further */
+export function ringTurn(sides: number, k: number): number {
+  if (sides < 3) return 0;
+  return Math.PI / 2 + k * RING_TWIST;
+}
+
 const VERT = /* glsl */ `
 uniform float uR, uRise, uPixel;
 attribute vec4 aRing; // metres before the row's end, flare, fade, 1 for the last ring
+attribute vec2 aShape; // its sides (0 a circle, 3 to 6 a polygon) and its turn (radians)
 varying vec2 vQ;
-varying float vS, vFlare, vFade, vLast, vLine, vDepth, vFar;
+varying float vS, vFlare, vFade, vLast, vLine, vDepth, vFar, vSides, vTurn;
 void main() {
+  vSides = aShape.x;
+  vTurn = aShape.y;
   vS = aRing.x;
   vFlare = aRing.y;
   vFade = aRing.z;
@@ -115,13 +138,21 @@ const FRAG = /* glsl */ `
 uniform vec3 uColor;
 uniform float uPhase, uWave, uTime, uR, uRise;
 varying vec2 vQ;
-varying float vS, vFlare, vFade, vLast, vLine, vDepth, vFar;
+varying float vS, vFlare, vFade, vLast, vLine, vDepth, vFar, vSides, vTurn;
 float pulse(float s) {
   float f = fract(uPhase + s / uWave);
   return exp(-4.5 * f) * min(1.0, (1.0 - f) / 0.04);
 }
 void main() {
   float r = length(vQ);
+  // A shape row (Ed, 2026-12-09): a regular polygon with its corners on the circle, turned by vTurn. r becomes the
+  // distance out in units of the polygon's own outline (1 on it), so the line, halo and disc below draw it as a circle's.
+  if (vSides > 2.5) {
+    float seg = 6.2831853 / vSides;
+    float a = atan(vQ.y, vQ.x) - vTurn;
+    float local = mod(a, seg) - 0.5 * seg;
+    r = r * cos(local) / cos(0.5 * seg);
+  }
   // the last ring (1) and a burst through it (2)
   float last = step(0.5, vLast) * (1.0 - step(1.5, vLast));
   float burst = step(1.5, vLast);
@@ -170,11 +201,12 @@ export class RingRows {
   private seen = new Map<number, number>();
   private time = 0;
   /** the bursts through a last ring: its lane's x, when */
-  private bursts: { x: number; at: number }[] = [];
+  private bursts: { x: number; at: number; sides: number }[] = [];
+  private shape: THREE.InstancedBufferAttribute;
 
   /** The bikes went through a ring row's last ring (the +1), in the lane at x: a ring of its light bursts round them. */
-  burst(x: number): void {
-    this.bursts.push({ x, at: this.time });
+  burst(x: number, rampId = -1): void {
+    this.bursts.push({ x, at: this.time, sides: rampId >= 0 ? rowSides(rampId) : 0 });
   }
 
   /** metres a lane is drawn: the tuning's, widened in hyperspace (ribbonWidth.ts; view.ts sets it every frame) */
@@ -184,6 +216,8 @@ export class RingRows {
     const geo = quietly(() => new THREE.PlaneGeometry(1, 1, 4, 4));
     this.info = new THREE.InstancedBufferAttribute(new Float32Array(MAX_RINGS * 4), 4);
     geo.setAttribute('aRing', this.info);
+    this.shape = new THREE.InstancedBufferAttribute(new Float32Array(MAX_RINGS * 2), 2);
+    geo.setAttribute('aShape', this.shape);
     this.mat = quietly(() => new THREE.ShaderMaterial({
       vertexShader: VERT,
       fragmentShader: FRAG,
@@ -235,6 +269,7 @@ export class RingRows {
     u.uPhase.value = (u.uPhase.value + dt / RING_PULSE) % 1;
     u.uWave.value = Math.max(20, (speed + rippleLead(speed)) * RING_PULSE);
     const info = this.info.array as Float32Array;
+    const shape = this.shape.array as Float32Array;
     const seenNow = new Map<number, number>();
     let n = 0;
     for (const r of ramps) {
@@ -245,6 +280,7 @@ export class RingRows {
       let through = false;
       for (const lane of bikeLanes) if (Math.abs(lane - r.lane) < 0.5) through = true;
       const x = laneToX(r.lane);
+      const sides = rowSides(r.id);
       const offsets = ringOffsets(r, speed);
       for (let k = 0; k < offsets.length; k++) {
         const s = offsets[k];
@@ -265,6 +301,8 @@ export class RingRows {
         info[n * 4 + 1] = through ? ringFlare(ahead) : 0;
         info[n * 4 + 2] = fade;
         info[n * 4 + 3] = s === 0 ? 1 : 0;
+        shape[n * 2] = sides;
+        shape[n * 2 + 1] = ringTurn(sides, k);
         n++;
       }
     }
@@ -282,10 +320,13 @@ export class RingRows {
       info[n * 4 + 1] = (1 - k) * (1 - k);
       info[n * 4 + 2] = 1;
       info[n * 4 + 3] = 2;
+      shape[n * 2] = b.sides;
+      shape[n * 2 + 1] = ringTurn(b.sides, 0);
       n++;
     }
     this.mesh.count = n;
     this.mesh.instanceMatrix.needsUpdate = n > 0;
     this.info.needsUpdate = n > 0;
+    this.shape.needsUpdate = n > 0;
   }
 }
