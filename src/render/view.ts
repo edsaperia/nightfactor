@@ -476,6 +476,9 @@ const STREAM_TIME = 1.0;
 const TILT_EASE = 0.6;
 /** the most bikes of one prime built ahead of a change of era (a longer pack builds the rest at the change) */
 const PREBUILD_MOST = 12;
+/** Bikes kept in the pool for each prime and era not being built ahead for, and how many primes and eras before the unused are forgotten. */
+const POOL_EACH = 2;
+const POOL_KEYS = 10;
 /** in a change of era, how long each rider waits after the one before (seconds) */
 const ERA_RIPPLE = 0.07;
 
@@ -1354,6 +1357,29 @@ export class View {
     });
   }
 
+  /**
+   * What the crash report's breadcrumb carries about memory beyond the renderer's counts: your riders, the bikes
+   * kept for the next (yours and the enemy riders'), the obstacle visuals kept, and the vertex and index data of
+   * every shape the scene holds, MB (what the graphics card holds for it, give or take; Safari tells no heap).
+   */
+  memoryReport(): string {
+    let pooled = 0;
+    for (const l of this.bikePool.values()) pooled += l.length;
+    let riders = 0;
+    for (const s of this.slots) riders += s.pack.length;
+    const seen = new Set<THREE.BufferGeometry>();
+    let bytes = 0;
+    this.scene.traverse((o) => {
+      const g = (o as THREE.Mesh).geometry;
+      if (!g || seen.has(g)) return;
+      seen.add(g);
+      for (const a of Object.values(g.attributes)) bytes += (a as THREE.BufferAttribute).array?.byteLength ?? 0;
+      if (g.index) bytes += g.index.array.byteLength;
+    });
+    const sp = this.obstacles.spares;
+    return `riders ${riders}, bikes pooled ${pooled}, enemy bikes pooled ${sp.bikes}, obstacle visuals pooled ${sp.visuals}, scene shapes ${seen.size} (${(bytes / 1048576).toFixed(0)} MB)`;
+  }
+
   /** The scene, for automated checks and the perf overlay (which says what a newly compiled shader is for). */
   get sceneForChecks(): THREE.Scene {
     return this.scene;
@@ -1989,11 +2015,15 @@ export class View {
     const prime = this.primeOfBike.get(bike) ?? 0;
     const key = bikeKey(prime, bike.spec.era);
     const spare = this.bikePool.get(key) ?? [];
-    if (spare.length >= 4) bike.dispose();
+    // A key being built ahead for (the coming era's) keeps what the prebuild wants; any other, two at most: each
+    // pooled bike holds a whole bike on the graphics card (Ed's iPhone crash of 2026-12-09: 31 pooled).
+    const wanted = this.eraNext ? this.prebuildWant.find((w) => bikeKey(w.prime, w.era) === key) : undefined;
+    const most = wanted ? Math.max(POOL_EACH, Math.min(PREBUILD_MOST, wanted.n)) : POOL_EACH;
+    if (spare.length >= most) bike.dispose();
     else spare.push(bike);
     this.bikePool.set(key, spare);
     // Keep the pool small: forget primes that are not on the road, and eras the formation is not in.
-    if (this.bikePool.size > 30) {
+    if (this.bikePool.size > POOL_KEYS) {
       const inUse = new Set([
         ...this.slots.map((sl) => bikeKey(sl.prime, this.era)),
         ...(this.eraNext ? this.prebuildWant.map((w) => bikeKey(w.prime, w.era)) : []),

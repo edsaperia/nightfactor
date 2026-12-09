@@ -31,6 +31,27 @@ import { addMotion } from './motion';
 import { makeGroundGlow } from './world';
 
 const REAL_LIGHTS = 3;
+/** The shape an undressed part holds (nothing): a part keeps no model alive while it waits to be used again. */
+const NO_SHAPE = new THREE.BufferGeometry();
+/** Enemy riders' bikes kept for the next rider of the same prime, at most. */
+const SPARE_RIDER_BIKES = 6;
+/**
+ * Keep at most `most` things in pools keyed by kind (a Map's oldest keys first, emptied keys dropped), handing
+ * each one let go to `free`.
+ */
+export function trimSpares<T>(pools: Map<string, T[]>, most: number, free: (t: T) => void): void {
+  let kept = 0;
+  for (const l of pools.values()) kept += l.length;
+  for (const [k, list] of pools) {
+    while (list.length && kept > most) {
+      free(list.shift()!);
+      kept--;
+    }
+    if (!list.length) pools.delete(k);
+    if (kept <= most) break;
+  }
+}
+
 /** How long a frame may spend building obstacle models and enemy bikes (ms); see `setLevel`. */
 const BUILD_BUDGET = 4;
 /** How brightly the prime-coloured accents burn (above 1, so the bloom catches them). */
@@ -830,21 +851,50 @@ float lightLevel(float b) {
     this.live.forEach(this.recolourVisual);
   }
 
+  /**
+   * Take a visual's model off: its parts hidden and holding no model's shape, so the model cache
+   * (src/render/obstacleCatalogue.ts) can let the model go once nothing on the road wears it. A spare left
+   * dressed kept its last model for good (the crash of 2026-12-09: 88 models held against a cap of 48).
+   */
+  private undress(v: Visual): void {
+    v.model = null;
+    for (const slot of SLOTS) {
+      const mesh = v.parts[slot];
+      if (!mesh) continue;
+      mesh.visible = false;
+      mesh.geometry = NO_SHAPE;
+    }
+    if (v.flame) {
+      v.flame.visible = false;
+      v.flame.geometry = NO_SHAPE;
+    }
+  }
+
+  /** Enemy riders' bikes kept for the next, and visuals kept for the next obstacle (the crash report). */
+  get spares(): { bikes: number; visuals: number } {
+    let bikes = 0;
+    let visuals = 0;
+    for (const l of this.spareBikes.values()) bikes += l.length;
+    for (const l of this.spare.values()) visuals += l.length;
+    return { bikes, visuals };
+  }
+
   private release(v: Visual): void {
     v.group.visible = false;
+    if (v.kind !== 'rider') this.undress(v);
     if (v.bike && v.bikeHolder) {
       v.bikeHolder.remove(v.bike.group);
       const key = `${v.level}/${v.bike.spec.era}`;
+      // (most recently put back last, so the oldest key is the first let go)
       const list = this.spareBikes.get(key) ?? [];
+      this.spareBikes.delete(key);
       list.push(v.bike);
       this.spareBikes.set(key, list);
       v.bike = null;
-      // Keep the spares few: at huge numbers nearly every rider carries a prime never seen before.
-      while (this.spareBikes.size > 24) {
-        const [oldest, bikes] = this.spareBikes.entries().next().value as [string, Bike[]];
-        bikes.forEach((b) => b.dispose());
-        this.spareBikes.delete(oldest);
-      }
+      // Keep the spares few: at huge numbers nearly every rider carries a prime never seen before, so a spare is
+      // seldom used again, and each holds a whole bike on the graphics card (Ed's iPhone crash of 2026-12-09: 26
+      // kept, with 31 of your own, about 2,000 of the 3,700 shapes).
+      trimSpares(this.spareBikes, SPARE_RIDER_BIKES, (b) => b.dispose());
     }
     v.level = 0;
     v.oid = -1;
@@ -961,10 +1011,8 @@ float lightLevel(float b) {
 
   /** No model, only the number (over the second column of a two-lane obstacle). */
   private unclothe(v: Visual, level: number, top: number): void {
-    v.model = null;
+    this.undress(v);
     v.bareTop = top;
-    for (const slot of SLOTS) v.parts[slot]!.visible = false;
-    if (v.flame) v.flame.visible = false;
     v.glow.visible = false;
     v.pool.visible = false;
     v.parts.accent!.material = this.accent(level);
