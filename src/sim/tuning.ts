@@ -362,6 +362,12 @@ export const tuning = {
   puzzleRampMinGap: 500,
   puzzleRampMaxGap: 900,
   /**
+   * Seconds of riding at the start of the strip with no poles and no jump's chevrons (Ed, 2026-12-09: "put a period of 8
+   * seconds when you enter hyperspace before there are poles or run-ups to jumps"), at the speed of the number that
+   * entered it.
+   */
+  puzzleQuietSeconds: 8,
+  /**
    * What sets off the ending (Ed, 2026-12-08: "If you hit the speed limit ... the game ends"; then, on PR #196, "end the
    * game the first time a rise is refused at the ceiling"): 'pushed', the number reaching the ceiling, MAX_SCORE =
    * 2^53 - 1, or a rise refused at it (a swipe up at 2^53 - 1, or a bike riding over a ramp or ring because its +1 would

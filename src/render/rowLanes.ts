@@ -16,7 +16,9 @@
 import * as THREE from 'three';
 import type { Ramp, RoadSegment } from '../sim/sim';
 import { quietly } from './colors';
-import { MAX_SING, PUZZLE_RED, SKIRT_GLSL, SKIRT_HEIGHT } from './hyperspace';
+import { CHEVRON_LEAD } from '../sim/shapeRows';
+import { MAX_SING, SKIRT_GLSL, SKIRT_HEIGHT } from './hyperspace';
+import { PUZZLE_BLUE, PUZZLE_RED } from './puzzleColours';
 import { LIGHT_DOTS_GLSL } from './lightDots';
 import { ringOffsets, RING_PULSE, RING_SHOW } from './rings';
 import { rippleLead, RUNUP_RIPPLE_GAP } from './runupPattern';
@@ -37,12 +39,13 @@ const LANE_FADE = 180;
 const MAX_LANE_LINES = 200;
 const MAX_CHEVRON_LANES = 320;
 /** a jump's chevrons run from LINE_BEFORE times its run-up before its circles to LINE_AFTER metres past them */
-// (twice the first two: Ed, 2026-12-09, "double the length of the chevron run-up to arches")
-export const LINE_BEFORE = 4;
+// (the rules' CHEVRON_LEAD, which they keep out of the strip's quiet start: Ed, 2026-12-09, "double the length of the
+// chevron run-up to arches")
+export const LINE_BEFORE = CHEVRON_LEAD;
 export const LINE_AFTER = 100;
 /** a jump's chevrons in a lane the bikes are in, and in one they are not (Ed, 2026-12-09: "If you have bikes in a chevron
  * lane, the chevrons are blue. If you don't have bikes in a chevron lane, the chevrons in that lane are red.") */
-export const CHEVRON_ON = 0x2f7bff;
+export const CHEVRON_ON = PUZZLE_BLUE;
 export const CHEVRON_OFF = PUZZLE_RED;
 /** metres from one chevron to the next along a lane */
 export const CHEVRON_GAP = 9;

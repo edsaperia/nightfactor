@@ -23,6 +23,7 @@ import * as THREE from 'three';
 import type { Ramp } from '../sim/sim';
 import { inRampLanes, rowSides } from '../sim/shapeRows';
 import { live, quietly } from './colors';
+import { PUZZLE_BLUE, PUZZLE_RED } from './puzzleColours';
 import { RAMP_LENGTH } from './ramps';
 import { RUNUP_RIPPLE_GAP, rippleLead, runupLength, RUNUP_MAX_LENGTH, RUNUP_MIN_LENGTH } from './runupPattern';
 
@@ -94,9 +95,9 @@ export function ringFlare(ahead: number): number {
 export { ROW_SHAPES, rowSides } from '../sim/shapeRows';
 /** A row's shape as drawn: the rules' (Ramp.sides, the puzzle field), else picked from its id the same way. */
 export function sidesOf(r: Pick<Ramp, 'id' | 'sides' | 'span'>): number {
-  // (the puzzle field: every row a circle, drawn as concentric circles, one for each lane it spans: Ed, 2026-12-09,
-  // "Jump shapes should all be circles, but concentric circles giving the number of lanes"; passed as minus that count)
-  if (r.span && r.span > 1) return -r.span;
+  // (the puzzle field: every row one circle round its lanes, with no disc inside, passed as -1: Ed, 2026-12-09, "Jump
+  // shapes should all be circles", then "remove the concentric circles on jumps - just one circle")
+  if (r.span && r.span > 1) return -1;
   return r.sides ?? rowSides(r.id);
 }
 /**
@@ -104,16 +105,7 @@ export function sidesOf(r: Pick<Ramp, 'id' | 'sides' | 'span'>): number {
  * sized to them (its radius half their width and the one-lane ring's margin), centred on them.
  */
 export function ringScale(span: number | undefined): number {
-  return !span || span <= 1 ? 1 : ((0.5 * span + (RING_RADIUS - 0.5)) / RING_RADIUS) * concentricOuter(span);
-}
-/**
- * Concentric circles going outwards (Ed, 2026-12-09: "Concentric circles go outwards; the smallest one is the one that
- * spans the jump lanes"): k circles, the smallest sized to the row's lanes, each next CONCENTRIC_STEP of it bigger; the
- * outermost's size, as a share of the smallest's.
- */
-export const CONCENTRIC_STEP = 0.25;
-export function concentricOuter(k: number): number {
-  return 1 + CONCENTRIC_STEP * (k - 1);
+  return !span || span <= 1 ? 1 : (0.5 * span + (RING_RADIUS - 0.5)) / RING_RADIUS;
 }
 /** the middle of a row's lanes (its one lane, or the middle of a shape row's span) */
 export function rowMid(r: Pick<Ramp, 'lane' | 'span'>): number {
@@ -130,11 +122,14 @@ export function ringTurn(sides: number, k: number): number {
 const VERT = /* glsl */ `
 uniform float uR, uRise, uPixel;
 attribute vec4 aRing; // metres before the row's end, flare, fade, 1 for the last ring
-attribute vec3 aShape; // its sides (0 a circle, 3 to 6 a polygon, -k k concentric circles), its turn (radians) and its size (times a one-lane ring's)
+attribute vec3 aShape; // its sides (0 a circle, 3 to 6 a polygon, -1 a circle with no disc), its turn (radians) and its size (times a one-lane ring's)
+attribute float aFill; // the puzzle field: 2 the bikes fill every lane of its row, 1 some, 0 none
+varying float vFill;
 varying vec2 vQ;
 varying float vS, vFlare, vFade, vLast, vLine, vDepth, vFar, vSides, vTurn, vScale;
 void main() {
   vScale = aShape.z;
+  vFill = aFill;
   vSides = aShape.x;
   vTurn = aShape.y;
   vS = aRing.x;
@@ -160,8 +155,10 @@ void main() {
 `;
 
 const FRAG = /* glsl */ `
-uniform vec3 uColor;
+uniform vec3 uColorBase;
 uniform float uPhase, uWave, uTime, uR, uRise, uSunk;
+uniform vec3 uFull, uSome;
+varying float vFill;
 varying vec2 vQ;
 varying float vS, vFlare, vFade, vLast, vLine, vDepth, vFar, vSides, vTurn, vScale;
 float pulse(float s) {
@@ -169,6 +166,8 @@ float pulse(float s) {
   return exp(-4.5 * f) * min(1.0, (1.0 - f) / 0.04);
 }
 void main() {
+  // the puzzle field (Ed, 2026-12-09): blue when the bikes fill every lane of the row, red when only some, else as ever
+  vec3 uColor = vFill > 1.5 ? uFull : vFill > 0.5 ? uSome : uColorBase;
   float r = length(vQ);
   // A shape row (Ed, 2026-12-09): a regular polygon with its corners on the circle, turned by vTurn. r becomes the
   // distance out in units of the polygon's own outline (1 on it), so the line, halo and disc below draw it as a circle's.
@@ -184,15 +183,6 @@ void main() {
   float wave = pulse(vS) * (1.0 - burst);
   // the ring's line, and a soft halo round it (wider as a pulse goes through it, and in a burst)
   float d = abs(r - 1.0);
-  // k concentric circles (the puzzle field), evenly spaced out to the outer one: the line to the nearest
-  // (r is 1 on the outermost; the smallest, spanning the row's lanes, is 1 / F of it, each next STEP of the smallest bigger)
-  if (vSides < -0.5) {
-    float k = -vSides;
-    float F = 1.0 + ${CONCENTRIC_STEP.toFixed(3)} * (k - 1.0);
-    float q = r * F;
-    float j = clamp(floor((q - 1.0) / ${CONCENTRIC_STEP.toFixed(3)} + 0.5), 0.0, k - 1.0);
-    d = abs(q - (1.0 + ${CONCENTRIC_STEP.toFixed(3)} * j)) / F;
-  }
   float w = vLine * (1.0 + 0.6 * last + 0.8 * wave + 2.0 * burst);
   float line = exp(-d * d / (w * w));
   float halo = exp(-d * d / (0.02 + 4.0 * w * w)) * 0.25;
@@ -217,7 +207,7 @@ void main() {
   vec3 col = uColor * (line * 1.8 + halo) * lit;
   col = mix(col, vec3(1.0) * lit * line, clamp(0.45 * wave * near + 0.6 * vFlare, 0.0, 0.85));
   // a faint disc of light inside the last ring: the +1's gate
-  // (none inside concentric circles: it would wash them out)
+  // (none inside the puzzle field's circles, sides -1)
   float disc = last * step(-0.5, vSides) * (1.0 - smoothstep(0.6, 1.0, r)) * (0.08 + 0.25 * vFlare);
   col += uColor * disc;
   // nothing in the camera's face: gone within 3 m, whole from 9 m (added to what is behind: the colour carries the shape)
@@ -248,6 +238,7 @@ export class RingRows {
   /** the bursts through a last ring: its lane's x, when */
   private bursts: { x: number; at: number; sides: number; scale: number }[] = [];
   private shape: THREE.InstancedBufferAttribute;
+  private fill: THREE.InstancedBufferAttribute;
 
   /** The bikes went through a ring row's last ring (the +1), in the lane at x: a ring of its light bursts round them. */
   burst(x: number, rampId = -1, sides = rampId >= 0 ? rowSides(rampId) : 0, scale = 1): void {
@@ -273,6 +264,8 @@ export class RingRows {
     geo.setAttribute('aRing', this.info);
     this.shape = new THREE.InstancedBufferAttribute(new Float32Array(MAX_RINGS * 3), 3);
     geo.setAttribute('aShape', this.shape);
+    this.fill = new THREE.InstancedBufferAttribute(new Float32Array(MAX_RINGS), 1);
+    geo.setAttribute('aFill', this.fill);
     this.mat = quietly(() => new THREE.ShaderMaterial({
       vertexShader: VERT,
       fragmentShader: FRAG,
@@ -287,7 +280,9 @@ export class RingRows {
       blendSrc: THREE.OneFactor,
       blendDst: THREE.OneFactor,
       uniforms: {
-        uColor: { value: new THREE.Color() },
+        uColorBase: { value: new THREE.Color() },
+        uFull: { value: new THREE.Color(PUZZLE_BLUE) },
+        uSome: { value: new THREE.Color(PUZZLE_RED) },
         uPhase: { value: 0 },
         uWave: { value: RUNUP_RIPPLE_GAP * 4 },
         uTime: { value: 0 },
@@ -317,7 +312,7 @@ export class RingRows {
   ): void {
     this.time += dt;
     const u = this.mat.uniforms;
-    u.uColor.value.copy(this.sunk && this.gateColor ? this.gateColor : live.ramp.color);
+    u.uColorBase.value.copy(this.sunk && this.gateColor ? this.gateColor : live.ramp.color);
     u.uTime.value = this.time;
     u.uPixel.value = pixel;
     u.uR.value = RING_RADIUS * this.laneWidth;
@@ -338,6 +333,10 @@ export class RingRows {
       const timeFade = Math.min(1, (this.time - first) / RING_FADE_IN);
       let through = false;
       for (const lane of bikeLanes) if (inRampLanes(r, lane, 0.5)) through = true;
+      // (a shape row of the puzzle field: how many of its lanes the bikes fill, all, some or none)
+      let filled = 0;
+      if (r.span && r.span > 1) for (let j = 0; j < r.span; j++) if (bikeLanes.some((l) => Math.abs(l - (r.lane + j)) < 0.5)) filled++;
+      const fillState = !r.span || r.span < 2 || filled === 0 ? 0 : filled === r.span ? 2 : 1;
       const x = laneToX(rowMid(r));
       const sides = sidesOf(r);
       const g = ringScale(r.span);
@@ -367,6 +366,7 @@ export class RingRows {
         shape[n * 3] = sides;
         shape[n * 3 + 1] = ringTurn(sides, k);
         shape[n * 3 + 2] = g;
+        (this.fill.array as Float32Array)[n] = fillState;
         n++;
       }
     }
@@ -387,11 +387,14 @@ export class RingRows {
       shape[n * 3] = b.sides;
       shape[n * 3 + 1] = ringTurn(b.sides, 0);
       shape[n * 3 + 2] = b.scale;
+      // (a burst comes only of a +1, so a puzzle row's every lane was filled)
+      (this.fill.array as Float32Array)[n] = b.sides < -0.5 ? 2 : 0;
       n++;
     }
     this.mesh.count = n;
     this.mesh.instanceMatrix.needsUpdate = n > 0;
     this.info.needsUpdate = n > 0;
     this.shape.needsUpdate = n > 0;
+    this.fill.needsUpdate = n > 0;
   }
 }

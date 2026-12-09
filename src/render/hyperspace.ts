@@ -21,6 +21,7 @@
  * poles one (instanced), the vortex one (points); the world's hundreds are gone while in the void.
  */
 import * as THREE from 'three';
+import { PUZZLE_RED } from './puzzleColours';
 import type { AuxRoad, RoadSegment, Stretch } from '../sim/sim';
 import { keepUntwisted, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP } from './bend';
 import { live, livePrime, primeColor } from './colors';
@@ -210,8 +211,6 @@ export function gateFlash(ahead: number): number {
 // half as wide again, so its crown is about two-thirds as sharply curved, and it dies away over its last 7 m, out to
 // 20 m, where it ended over 3 m at 12 m)
 export const SKIRT_HEIGHT = 7;
-/** the puzzle field's red: a near pole, and a jump's chevrons in a lane the bikes are not in (rowLanes.ts) */
-export const PUZZLE_RED = 0xff2a1e;
 /** metres behind the bikes a passed pole's skirt has eased away to nothing by (its pole is gone from 15 m) */
 export const SKIRT_BEHIND = 90;
 export const SKIRT_WIDTH = 5.2;
@@ -772,7 +771,7 @@ uniform vec3 uC0, uC1, uC2, uC3, uRailL, uRailR, uNight, uHot, uHazard;
 uniform vec4 uSing[${MAX_SING}];
 uniform vec3 uSingCol[${MAX_SING}];
 uniform float uZeros[${MAX_MARKS}];
-uniform float uEdgeK, uEdgeAlong, uStudLen;
+uniform float uEdgeK, uEdgeAlong, uStudLen, uFlat;
 varying float vEdge;
 varying float vLaneS;
 varying float vAhead;
@@ -867,7 +866,7 @@ void main() {
   float railR = exp(-dr * dr * 18.0) * 1.8;
   if (uEdgeK > 0.0 && uDots > 0.5) {
     float studL, studR;
-    col += dotsEdges(dm, dr, vAhead + uEdgeAlong, zeroPast(vAhead), studL, studR) * uEdgeK * farK;
+    col += dotsEdges(dm, dr, vAhead + uEdgeAlong, zeroPast(vAhead), studL, studR) * uEdgeK * farK * (1.0 - uFlat);
     railL = mix(railL, studL, uEdgeK);
     railR = mix(railR, studR, uEdgeK);
   } else if (uEdgeK > 0.0) {
@@ -1769,7 +1768,7 @@ export class Hyperspace {
         uGram: { value: new Array(MAX_MARKS).fill(0) },
         uCritLine: { value: 1 }, uTime: { value: 0 }, uCell: { value: 4 }, uDist: { value: 0 },
         uDots: { value: 0 },
-        uEdgeK: { value: 1 }, uEdgeAlong: { value: 0 }, uStudLen: { value: EDGE_STUD_LEN },
+        uEdgeK: { value: 1 }, uEdgeAlong: { value: 0 }, uStudLen: { value: EDGE_STUD_LEN }, uFlat: { value: 0 },
       },
     });
     this.outerMat = new THREE.ShaderMaterial({
@@ -2105,7 +2104,10 @@ export class Hyperspace {
     // longer, so at speed it streams past as a dash rather than strobing
     // (the puzzle field: none of the edges' own light, neither studs, curtains nor rail glow; the surface carried on past
     // them stays. Ed, 2026-12-09: "Ribbon edge: keep the continuation, remove the rest")
-    const edgeK = p.flat ? 0 : Math.max(0, Math.min(1, p.ribbonEdge ?? 1));
+    // (its edges' alpha kept as with the studs, uFlat taking the studs' light away: with the rails' alpha instead the dark
+    // margin left a dark line down each side; Ed, 2026-12-09)
+    const edgeK = Math.max(0, Math.min(1, p.ribbonEdge ?? 1));
+    u.uFlat.value = p.flat ? 1 : 0;
     u.uEdgeK.value = edgeK;
     u.uEdgeAlong.value = ((dist % EDGE_WRAP) + EDGE_WRAP) % EDGE_WRAP;
     u.uStudLen.value = Math.min(EDGE_STUD_SPACING * 0.5, EDGE_STUD_LEN + (Math.max(0, p.speed) / 60) * 0.8);
@@ -2119,7 +2121,7 @@ export class Hyperspace {
       const e = edgesAt(p.road, d);
       this.main.set(i, p.laneToX(e.left - 0.5), p.laneToX(e.right + 0.5), p.lift(d) - 0.02, -a, e.right - e.left + 1, alpha, e.left - 0.5);
     }
-    this.main.done(anyMain, edgeK > 0);
+    this.main.done(anyMain, edgeK > 0 && !p.flat);
     const splits = p.aux.filter((a) => a.kind === 'split' && a.d < dist + AHEAD_MAX && a.d > dist - 400).slice(0, this.branches.length);
     this.branches.forEach((b, j) => {
       const a = splits[j];
@@ -2140,7 +2142,7 @@ export class Hyperspace {
         any ||= alpha > 0;
         b.set(i, p.laneToX(lanes.left - 0.5) + at.shift, p.laneToX(lanes.right + 0.5) + at.shift, at.y - 0.02, -ah, lanes.right - lanes.left + 1, alpha, lanes.left - 0.5);
       }
-      b.done(any, edgeK > 0);
+      b.done(any, edgeK > 0 && !p.flat);
     });
 
     // colours, live from the palette (its drift carries through)

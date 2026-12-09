@@ -16,6 +16,13 @@ export function rowSides(id: number): number {
   return ROW_SHAPES[((h ^ (h >>> 13)) >>> 0) % ROW_SHAPES.length];
 }
 
+/**
+ * How far before its circle a shape row's chevrons begin, in its run-ups (render/rowLanes.ts draws them; the rules keep
+ * the strip's quiet start clear of them): Ed, 2026-12-09, twice the run-up and then "double the length of the chevron
+ * run-up to arches".
+ */
+export const CHEVRON_LEAD = 4;
+
 /** How many neighbouring lanes a row of this shape spans in the puzzle field: a circle 2, a polygon its sides. */
 export function spanOfSides(sides: number): number {
   return sides < 3 ? 2 : sides;

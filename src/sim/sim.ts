@@ -18,7 +18,7 @@ import { tuning as defaultTuning, type Tuning } from './tuning';
 import { CLASS_SHAPE, classForLevel, hugeKind, hugeStackHeight, titanFlanks, type SizeClass } from './sizeClasses';
 import { RUNUP_CLEAR_MAX, runupClearBefore, runupLength } from './rampRunup';
 import { drawbridgeClear, kindAt, planCrossing, RIVER, type Crossing } from './crossings';
-import { inRampLanes, rowSides, spanOfSides } from './shapeRows';
+import { CHEVRON_LEAD, inRampLanes, rowSides, spanOfSides } from './shapeRows';
 
 export const STEP = 1 / 60;
 
@@ -463,6 +463,8 @@ export interface Stretch {
   from: number;
   to: number;
   wipe?: boolean;
+  /** the puzzle field: no poles and no jump's chevrons before here (tuning.puzzleQuietSeconds) */
+  quietTo?: number;
 }
 
 /** A pole's level: above any number, so nothing smashes it. */
@@ -1700,6 +1702,8 @@ function planLanes(s: SimState, t: Tuning): void {
     const sideDraw = rand(s.laneRng);
     // well inside the strip, and not before a change already made
     if (!inHyperspace(s, d - 200) || !inHyperspace(s, d + 400)) continue;
+    // (nor in the puzzle field's quiet start, where a lane leaving would end at a pole)
+    if (s.hyperspace.some((x) => x.quietTo !== undefined && d >= x.from && d < x.quietTo + 200)) continue;
     const last = s.road[s.road.length - 1];
     if (last.d > d - 100) continue;
     const width = last.right - last.left + 1;
@@ -1789,7 +1793,7 @@ function scatterPoles(s: SimState, t: Tuning, road: RoadSegment, laneCount: numb
   // (even, in the strip where the road changes only at its edges: from the stretch's start even where the road changed
   // part-way, each pole in a lane that is there where it stands, so the part before the change is not left empty)
   const edgeOnly = even && !forked && t.hyperspaceLanes;
-  const start = Math.max(d0, edgeOnly ? -Infinity : road.d + 2, strip ? strip.from : d0, s.clearRoadTo + 10, forked && s.fork ? s.fork.d + 2 : -Infinity);
+  const start = Math.max(d0, edgeOnly ? -Infinity : road.d + 2, strip ? strip.quietTo ?? strip.from : d0, s.clearRoadTo + 10, forked && s.fork ? s.fork.d + 2 : -Infinity);
   const end = d1;
   const others = shuffledLanes(s.rng, laneCount).map((l) => road.left + l).filter((l) => l < gap || l >= gap + width);
   // (even: as many in every stretch, by the lanes outside the corridor, not by the row's random count, which left some
@@ -1874,6 +1878,13 @@ function planHyperspace(s: SimState, t: Tuning): void {
     // A fork already planned stays as it is: hyperspace starts beyond its merge (no joining or splitting in it).
     if (t.hyperspaceLanes && s.fork && s.fork.joinD + 300 > from - HYPERSPACE_VOID) from = s.fork.joinD + 300 + HYPERSPACE_VOID;
     s.hyperspace.push({ from, to: Infinity });
+    // The puzzle field's quiet start: puzzleQuietSeconds of riding with no poles and no jump's chevrons; a jump already
+    // stood whose chevrons would reach back into it is taken away (it is far beyond sight: the start is hyperspaceAhead on).
+    if (t.hyperspacePuzzle) {
+      const quietTo = from + t.puzzleQuietSeconds * targetSpeed(s.score, t);
+      s.hyperspace[s.hyperspace.length - 1].quietTo = quietTo;
+      s.ramps = s.ramps.filter((r) => r.passed || r.d < from || r.d - CHEVRON_LEAD * r.runup >= quietTo);
+    }
     // A ramp already standing in the strip (far beyond sight: the start is hyperspaceAhead on) is a ring row there.
     ringsFollowStrip(s, t);
   }
@@ -2051,6 +2062,11 @@ function rampAllowedFrom(s: SimState, t: Tuning, d: number, runup: number): numb
       const z = drawbridgeClear(c);
       if (d + after >= z.from && d - before <= z.to) return z.to + before + 1;
     }
+  }
+  // The puzzle field's quiet start: no jump whose chevrons (CHEVRON_LEAD run-ups before it) reach back into it.
+  if (t.hyperspacePuzzle) {
+    const strip = s.hyperspace.find((x) => x.quietTo !== undefined && d >= x.from && d < x.to);
+    if (strip && d - CHEVRON_LEAD * runup < strip.quietTo!) return strip.quietTo! + CHEVRON_LEAD * runup + 1;
   }
   if (s.fork) return d < s.fork.d - t.rampForkClear ? d : Infinity;
   // (no fork can come in or near hyperspace with lanes on: a ramp there need not wait for one)
