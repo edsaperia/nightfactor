@@ -1,0 +1,95 @@
+<title>Ending Voice Sample</title>
+<meta name="claude:search" content="A listening page for the voice that speaks over the curve at the end of a game, after a whiteout. Plain audio players on a dark night background with a looping curve drawn in warm colours, the spoken line written out, and a few alternative voices to compare. A voice-over audition sheet.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Zen+Dots&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE occasion, hushed
+   IDEA the PROVED loading screen itself: the curve tracing on the night, the line spoken over it
+   PICTURE the zeta curve looping, drawn in the loading screen's ink-to-gold scale
+   COLOUR night #07040d, pale ink #efe6f5, gold #f6d474, vermilion #e4555d
+   TYPE Zen Dots (the game's loading word) + Inter
+   LAYOUT title and curve across the top, the main player under it, alternatives below; one column on a phone */
+:root{color-scheme:dark;--bg:#07040d;--ink:#efe6f5;--dim:#b9aec6;--gold:#f6d474;--red:#e4555d;--panel:#140c22;--edge:#2a1d40}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip;margin:0}
+.band{padding-block:clamp(24px,4vw,56px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px));max-width:980px;margin:0 auto}
+h1{font:400 clamp(26px,4.6vw,40px)/1.1 'Zen Dots',Inter,sans-serif;letter-spacing:.02em;margin:0 0 .3em;color:var(--gold)}
+.sub{color:var(--dim);margin:0 0 1.2em;max-width:62ch}
+.fig{position:relative;height:clamp(160px,28vw,240px);margin-bottom:24px}
+.fig svg{position:absolute;inset:0;width:100%;height:100%}
+blockquote{margin:0 0 24px;font-size:clamp(18px,2.4vw,21px);line-height:1.5;max-width:60ch;border-left:2px solid var(--red);padding-left:16px}
+.main{background:var(--panel);border:1px solid var(--edge);border-radius:12px;padding:20px}
+.main h2,.alts h2{font-size:18px;margin:0 0 4px}
+.main p,.alt p{color:var(--dim);margin:0 0 12px;font-size:15px}
+audio{width:100%;display:block}
+.alts{margin-top:32px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:14px;margin-top:12px}
+.alt{border:1px solid var(--edge);border-radius:10px;padding:14px}
+.alt h3{font-size:16px;margin:0 0 2px}
+.facts{margin-top:28px;color:var(--dim);font-size:15px;max-width:68ch}
+.facts li{margin-bottom:6px}
+</style>
+
+<div class="band">
+  <h1>RIEMANN HYPOTHESIS: PROVED!</h1>
+  <p class="sub">The voice over the curve after the whiteout, as it sounds in the game: through the whisper's phone-line filter, the music low underneath. Play it below to approve it, or pick another voice.</p>
+  <div class="fig" id="fig"><svg id="curve" aria-hidden="true"></svg></div>
+  <blockquote>“It is natural to feel that this is an end, in my case a loss of a principal guiding light, but what I saw during the course of progress so amazed me that I believe it is one dawn across science of something far greater.”</blockquote>
+
+  <section class="main">
+    <h2>As heard in the ending (the voice in the PR)</h2>
+    <p>Deep American male voice (Kokoro “onyx”), slowed, with a pause at each comma. Starts after 3 s of the curve’s quiet, as in the game; about 18 s.</p>
+    <audio controls preload="metadata" src="onyx-as-heard.mp3"></audio>
+    <p style="margin-top:14px">The same voice without the filter, to hear the words clearly:</p>
+    <audio controls preload="metadata" src="onyx-dry.mp3"></audio>
+  </section>
+
+  <section class="alts">
+    <h2>Other voices, same filter and mix</h2>
+    <div class="grid">
+      <div class="alt"><h3>Lewis</h3><p>British, deep (about 98 Hz), 20 s</p><audio controls preload="none" src="bm_lewis-as-heard.mp3"></audio></div>
+      <div class="alt"><h3>George</h3><p>British, measured, 21 s</p><audio controls preload="none" src="bm_george-as-heard.mp3"></audio></div>
+      <div class="alt"><h3>Michael</h3><p>American, clearest of the four, 19 s</p><audio controls preload="none" src="am_michael-as-heard.mp3"></audio></div>
+    </div>
+  </section>
+
+  <ul class="facts">
+    <li>The city starts fading back 1 s after the last word, about 24 s after the white has gone.</li>
+    <li>The Sound switch and the Voice switch both silence it. With either one off, or if the file fails to load, the ending keeps its old timing.</li>
+    <li>On an iPhone the silent switch mutes the voice in the game, as it does all the game’s sound. These players on this page are ordinary audio, so they play even when the phone is on silent.</li>
+  </ul>
+</div>
+
+<script>
+{
+  const s = document.getElementById('curve');
+  const INK = ['#2c3aa8','#6640b3','#9345b6','#b0439d','#c94285','#dd426d','#e4555d','#ea654d','#f07537','#f6923d','#f7b358','#f6d474'];
+  // partial-sum approximation of zeta(1/2 + it), enough for the shape of the loops
+  const z = (t) => { let re = 0, im = 0; const N = Math.max(8, Math.floor(Math.sqrt(t / 6.283)) * 6 + 12);
+    for (let n = 1; n <= N; n++) { const a = Math.pow(n, -0.5), th = -t * Math.log(n); re += a * Math.cos(th); im += a * Math.sin(th); }
+    // tail correction (Euler-Maclaurin, first term), keeps it near the real curve
+    const a = Math.pow(N, 0.5); const th = -t * Math.log(N); const d = 0.25 + t * t; re += a * (0.5 * Math.cos(th) + t * Math.sin(th)) / d - 0.5 * Math.pow(N, -0.5) * Math.cos(th);
+    im += a * (0.5 * Math.sin(th) - t * Math.cos(th)) / d - 0.5 * Math.pow(N, -0.5) * Math.sin(th);
+    return [re, im]; };
+  const pts = []; for (let t = 0; t <= 34; t += 0.04) pts.push(z(t));
+  const draw = () => {
+    const W = s.clientWidth, H = s.clientHeight;
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const [x, y] of pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+    const k = Math.min((W - 24) / (x1 - x0), (H - 24) / (y1 - y0));
+    const ox = W / 2 - k * (x0 + x1) / 2, oy = H / 2 + k * (y0 + y1) / 2;
+    const seg = Math.ceil(pts.length / INK.length);
+    let out = '';
+    for (let c = 0; c < INK.length; c++) {
+      const part = pts.slice(c * seg, (c + 1) * seg + 1);
+      if (part.length < 2) continue;
+      out += `<polyline fill="none" stroke="${INK[c]}" stroke-width="2" stroke-linejoin="round" points="${part.map(([x, y]) => `${(ox + k * x).toFixed(1)},${(oy - k * y).toFixed(1)}`).join(' ')}"/>`;
+    }
+    const [hx, hy] = pts[pts.length - 1];
+    out += `<circle cx="${ox + k * hx}" cy="${oy - k * hy}" r="9" fill="#f6d474" opacity=".18"/><circle cx="${ox + k * hx}" cy="${oy - k * hy}" r="3" fill="#fbe9b9"/>`;
+    s.innerHTML = out;
+  };
+  const ro = new ResizeObserver(draw); ro.observe(s);
+}
+</script>
