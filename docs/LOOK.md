@@ -133,4 +133,4 @@ Obstacles move where it makes sense (`src/render/motion.ts`; Ed, 2026-12-08), ne
 
 ## Riders
 
-Riders shift about in the saddle, easing between poses chosen in `nextPose` (`src/render/view.ts`). Most are small; rarely one looks back, tucks down, sits up, raises a fist, or trails a steel pipe along the road in a shower of sparks. In the console, `battlebike.look.forcePose = 'pipe'` (or `'fist'`) makes every rider do it.
+Riders shift about in the saddle, easing between poses chosen in `nextPose` (`src/render/view.ts`). Most are small; rarely one looks back, tucks down, sits up, raises a fist, or trails a steel pipe along the road in a shower of sparks. Only the back rider of a pack trails the pipe, and only one rider on the road at a time (Ed, 2026-12-09); a rider who stops being the back one puts it away. In the console, `battlebike.look.forcePose = 'fist'` makes every rider raise a fist, and `'pipe'` makes the pipe come out whenever it is allowed.
