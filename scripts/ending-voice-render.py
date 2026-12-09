@@ -8,8 +8,8 @@ course of progress so amazed me that I believe it is one dawn across science of 
 and with gravitas."
 
 The voice: Kokoro-82M (hexgrad, Apache-2.0) through kokoro-onnx, as the whisper's test voice (scripts/whisper-render.py),
-but spoken, not whispered, and male: "am_onyx" by default, the deepest of Kokoro's English male voices (a median pitch
-of about 88 Hz measured on this line; bm_lewis 98, am_echo 108, am_michael 115). Slow and grave: speed 0.78, the line
+but spoken, not whispered, and male: "bm_george" by default, a measured British voice, Ed's pick (2026-12-09) of four
+(am_onyx, the deepest, about 88 Hz on this line; bm_lewis 98; am_michael 115; bm_george 144). Slow and grave: speed 0.78, the line
 rendered a phrase at a time, split at its commas (each phrase keeps its comma, so it is intoned as going on), with a
 pause between phrases; Ed's text is kept exactly as written. The phone line is not baked in: the game applies the
 whisper's filters live (src/audio/whisper.ts), so a real recording can replace this file one for one.
@@ -18,7 +18,7 @@ Then levelled to the whisper's loudness (-20 dBFS RMS over the voiced parts) and
 
 Usage:
   python3 scripts/ending-voice-render.py --model kokoro-v1.0.onnx --voices voices-v1.0.bin
-         [--voice am_onyx] [--speed 0.78] [--pause 0.55] [--out public/ending/voice.m4a] [--keep-wav FILE]
+         [--voice bm_george] [--speed 0.78] [--pause 0.55] [--out public/ending/voice.m4a] [--keep-wav FILE]
 Requirements as scripts/whisper-render.py: pip install kokoro-onnx soundfile numpy; ffmpeg.
 """
 import argparse
@@ -56,7 +56,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument('--model', required=True)
     ap.add_argument('--voices', required=True)
-    ap.add_argument('--voice', default='am_onyx')
+    ap.add_argument('--voice', default='bm_george')
     ap.add_argument('--speed', type=float, default=0.78)
     ap.add_argument('--pause', type=float, default=0.55, help='seconds of silence after each comma')
     ap.add_argument('--out', default=os.path.join(ROOT, 'public/ending/voice.m4a'))

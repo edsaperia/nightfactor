@@ -141,7 +141,7 @@ export const VOICE_AT = SHRINK_S + VOICE_DELAY_S;
 export const VOICE_TAIL_S = 1;
 /** if the voice is still loading when due, how much longer it is waited for before the old timing takes over */
 export const VOICE_WAIT_S = 4;
-/** the longest the line may take before the hold is let go regardless (it is about 18 s; a stuck audio clock) */
+/** the longest the line may take before the hold is let go regardless (it is about 21 s; a stuck audio clock) */
 export const VOICE_MAX_S = 45;
 /** the music's level under the voice, from the hand-over until the hold is let go (1 is its usual) */
 export const VOICE_MUSIC = 0.2;

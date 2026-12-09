@@ -5,9 +5,9 @@
  * across science of something far greater." When it speaks, and what waits for it, is src/ending.ts (VoiceCue).
  *
  * The sound is one file, public/ending/voice.m4a (AAC; rendered offline by scripts/ending-voice-render.py, Kokoro's
- * am_onyx, slow), never on the loading path: fetched and decoded when the ending begins, some 10 s before it is due.
+ * bm_george, Ed's pick of four, 2026-12-09; slow), never on the loading path: fetched and decoded when the ending begins, some 10 s before it is due.
  * It plays through a Whisper of its own (src/audio/whisper.ts: the band-limit, nasal bump, waveshaper and bit-crush,
- * the hiss and the odd dropout, Ed's lab settings), not detuned (a man's voice, kept low), louder than the whisper,
+ * the odd dropout, Ed's lab settings; no hiss), not detuned (a man's voice, kept low), louder than the whisper,
  * on the game's AudioContext into the master: the Sound switch mutes it. The Voice switch (the whisper's) does not
  * (Ed, 2026-12-09: "I think it's okay to have this ignore the whisper off switch").
  */
@@ -17,8 +17,11 @@ import { DEFAULT_VOICE, Whisper, type VoiceSettings } from './whisper';
 /** where the file is, relative to the page */
 export const ENDING_VOICE_URL = 'ending/voice.m4a';
 
-/** The voice's sound: the whisper's lab settings (the same filters), not detuned, at a level that reads over the music. */
-export const ENDING_VOICE: VoiceSettings = { ...DEFAULT_VOICE, pitch: 0, level: 0.5, hyperBoost: 1 };
+/**
+ * The voice's sound: the whisper's lab settings (the same filters), not detuned, at a level that reads over the music,
+ * without the line's background hiss (Ed, 2026-12-09: "Remove the background hiss").
+ */
+export const ENDING_VOICE: VoiceSettings = { ...DEFAULT_VOICE, pitch: 0, level: 0.5, hyperBoost: 1, hiss: 0 };
 
 export class EndingVoice {
   /** where the file is fetched from (checks point it at a missing file to try the fallback) */

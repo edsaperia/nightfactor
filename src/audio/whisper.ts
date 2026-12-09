@@ -447,17 +447,19 @@ export class Whisper {
     const ctx = this.ctx;
     const v = this.v;
     if (v.phone <= 0) return;
-    // The hiss: faint, under the whole line.
-    const hiss = ctx.createBufferSource();
-    hiss.buffer = this.hissBuf;
-    hiss.loop = true;
-    const hissLevel = ctx.createGain();
-    hissLevel.gain.value = v.hiss;
-    hiss.connect(hissLevel);
-    hissLevel.connect(this.lineIn);
-    hiss.start(at - 0.2);
-    hiss.stop(at + seconds + 0.25);
-    this.hiss = hiss;
+    // The hiss: faint, under the whole line (none at 0: the ending's voice, Ed 2026-12-09).
+    if (v.hiss > 0) {
+      const hiss = ctx.createBufferSource();
+      hiss.buffer = this.hissBuf;
+      hiss.loop = true;
+      const hissLevel = ctx.createGain();
+      hissLevel.gain.value = v.hiss;
+      hiss.connect(hissLevel);
+      hissLevel.connect(this.lineIn);
+      hiss.start(at - 0.2);
+      hiss.stop(at + seconds + 0.25);
+      this.hiss = hiss;
+    }
     // Now and then a dropout (40 to 90 ms, the line nearly gone) and a crackle or two.
     const g = this.line.gain;
     g.cancelScheduledValues(at);
