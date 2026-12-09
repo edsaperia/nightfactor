@@ -27,6 +27,7 @@ import { live, livePrime, primeColor } from './colors';
 import { linearToOklab, oklabToLinear } from './colorMath';
 import { RING_CAP } from './rings';
 import { ROAD_BEHIND } from './reach';
+import { GLITCH_GLSL, glitchCell } from './glitch';
 import { gramBetween, zerosBetween } from './stripMath';
 import { zetaRowComplex } from './zeta';
 
@@ -532,6 +533,53 @@ void main() {
 }
 `;
 
+/**
+ * The critical line (Ed, 2026-12-09, question 547: "1 + 5", a pixel trace breaking into a burst at each zero; it was one
+ * thin silvery line): drawn in blocks of screen pixels (glPixQ, a block about 1/200 of the picture's height), a stretch
+ * of it now and then stepping a block aside, split red and cyan either side of a white core. Nearing each zero it breaks
+ * up into a datamosh band of blocks in the strip's own colours, smeared across the line, worst right at the zero (under
+ * its gate), settling after. Drawn in the strip's own shader (no draw call of its own), added over the surface along
+ * σ = ½ only, so it never covers a pole. look.critLine 0 draws the thin silvery line instead (`?critline=0`).
+ */
+const CRIT_GLSL = /* glsl */ `
+${GLITCH_GLSL}
+uniform float uCritLine, uTime, uCell, uDist;
+// dcs: metres from σ = ½ (signed)
+vec3 critLine(float dcs) {
+  float cell = uCell;
+  float dcsC = glPixQ(dcs, cell);   // at the middle of this screen cell: the line in blocks
+  float aC = glPixQ(vAhead, cell);
+  float mpp = max(length(vec2(dFdx(dcs), dFdy(dcs))), 1e-5); // metres across per pixel
+  float cellM = cell * mpp;
+  float sx = dFdx(dcs) * cell;      // how far σ's metres move over one cell to the right
+  float wpos = aC + uDist;          // metres along the road, fixed to it
+  vec3 tint = mix(vec3(0.82, 0.86, 0.94), uHot, 0.35);
+  // the nearest zero, metres past it (negative: still to come)
+  float zs = 1e4;
+  for (int i = 0; i < ${MAX_MARKS}; i++) {
+    if (i >= uZeroN) break;
+    float dz = aC - uZeros[i];
+    if (abs(dz) < abs(zs)) zs = dz;
+  }
+  // the burst: rising over about 22 m before the zero, settling over about 12 m after it (the riders meet it first ahead)
+  float b = glBurst(zs, 22.0, 12.0);
+  float hw = max(0.05, 0.55 * cellM);
+  // the trace: a stretch of 2.5 m stepping a block aside now and then (two blocks, and more often, near a zero)
+  float x = dcsC - glStep(wpos, 2.5, 5.0, uTime, mix(0.2, 0.45, b)) * cellM * (1.0 + step(0.5, b));
+  vec3 c = glSplit(x, sx, hw) * 0.75 + glBand(x, hw) * tint * (0.55 + 0.6 * b);
+  // the burst's blocks, in the strip's colours (now and then white), the band ragged and wandering row by row
+  vec3 m = glMosh(cell, b, uTime);
+  float hwB = mix(hw, 0.4 + 0.8 * m.z, b);
+  float inBand = glBand(dcsC + (m.z - 0.5) * 0.5 * b, hwB);
+  vec3 bc = cyc(m.x + floor(wpos) * 0.01);
+  bc = mix(bc, vec3(1.0), step(0.92, glHash(floor(gl_FragCoord.xy / (cell * 2.0)) + 3.0)));
+  return c + bc * inBand * m.y * b * 0.9;
+}
+`;
+
+// ?zeroshift=M (checks only): the zeros (their gates and bursts) come M metres sooner, to see one pass at once
+const ZERO_SHIFT = typeof location !== 'undefined' ? Number(new URLSearchParams(location.search).get('zeroshift')) || 0 : 0;
+
 const RIBBON_FRAG = /* glsl */ `
 uniform sampler2D uZeta;
 uniform float uRowNow, uRowsPerM;
@@ -561,6 +609,7 @@ vec3 cyc(float h) {
 float sq(float x) { return x * x; }
 ${SKIRT_GLSL}
 ${SKIRT_TINT_GLSL}
+${CRIT_GLSL}
 
 void main() {
   if (vAlpha <= 0.001) discard;
@@ -621,7 +670,8 @@ void main() {
   // About 5 cm wide, never under a pixel and a bit, so it stays a fine thread far off.
   float clW = max(fwidth(dc), 1e-4);
   float cl = clamp(1.0 - (dc - 0.025) / (clW * 1.2), 0.0, 1.0) * min(1.0, 0.05 / clW + 0.35);
-  col += mix(vec3(0.82, 0.86, 0.94), uHot, 0.22) * cl * 0.6 * onRoad * farK;
+  if (uCritLine < 0.5) col += mix(vec3(0.82, 0.86, 0.94), uHot, 0.22) * cl * 0.6 * onRoad * farK;
+  else col += critLine((vSigma - 0.5) * W) * onRoad * farK;
   col += uRailL * (exp(-dm * dm * 18.0) * 1.8 + exp(-abs(dm) * 1.1) * 0.2) * farK;
   col += uRailR * (exp(-dr * dr * 18.0) * 1.8 + exp(-abs(dr) * 1.1) * 0.2) * farK;
   // each zero's hot spot on the critical line, under its gate (the Gram ticks are gone: Ed, 2026-12-08)
@@ -1080,6 +1130,10 @@ export interface HyperspaceScene {
   rollTime: number;
   poleHeight: number;
   poleGlow: number;
+  /** look.critLine: 1 the critical line as a pixel trace bursting at each zero (CRIT_GLSL), 0 the thin silvery line */
+  critLine?: number;
+  /** the picture's height in drawn pixels (the glitch blocks are sized from it: glitchCell) */
+  drawHeight?: number;
   /** look.poleRise: poles grow from flat over about this many times RISE_DUR seconds (planRise); 0 the fade in of before */
   poleRise: number;
   /** metres a pixel covers at 1 m from the camera (2 tan(fov / 2) / the drawing's height in pixels), for the poles' least width on screen */
@@ -1224,6 +1278,7 @@ export class Hyperspace {
         uSingCol: { value: Array.from({ length: MAX_SING }, () => new THREE.Color()) },
         uZeros: { value: new Array(MAX_MARKS).fill(0) },
         uGram: { value: new Array(MAX_MARKS).fill(0) },
+        uCritLine: { value: 1 }, uTime: { value: 0 }, uCell: { value: 4 }, uDist: { value: 0 },
       },
     });
     this.outerMat = new THREE.ShaderMaterial({
@@ -1565,6 +1620,11 @@ export class Hyperspace {
       if (zn >= MAX_MARKS) break;
       zs[zn++] = (z - tNow) * METRES_PER_T;
     }
+    // the critical line's look (look.critLine), its clock, where along the road, and its block size
+    u.uCritLine.value = p.critLine ?? 1;
+    u.uTime.value = this.time;
+    u.uDist.value = dist % 4096;
+    u.uCell.value = glitchCell(p.drawHeight ?? 800);
     u.uZeroN.value = zn;
     u.uGramN.value = 0;
     this.placeGates(p, only, wipe, tNow);
@@ -1805,7 +1865,8 @@ export class Hyperspace {
     if (tFar > this.markedTo) {
       const from = Math.max(this.markedTo, tMin, T0);
       if (tFar > from) {
-        this.zeros.push(...zerosBetween(from, tFar, 0.04));
+        const shT = ZERO_SHIFT / METRES_PER_T;
+        this.zeros.push(...zerosBetween(from + shT, tFar + shT, 0.04).map((z) => z - shT));
         this.grams.push(...gramBetween(from, tFar));
       }
       this.markedTo = tFar;
