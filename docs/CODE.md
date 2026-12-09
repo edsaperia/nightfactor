@@ -74,6 +74,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   runup.ts       the ramp run-up: the chevrons painted along a ramp's lane for the 2.5 s before it, at least 100 m (one draw each, painted in its shader)
   glitch.ts      the glitch look's shader pieces (GLITCH_GLSL: screen-pixel blocks, red and cyan split, a stretch stepping aside, the datamosh burst), plain GLSL any shader pastes in: hyperspace's critical line, and the edges to match
   rings.ts       ring rows: in hyperspace a jump ramp is a row of glowing rings round its lane (one instanced draw, the ring in its shader)
+  ribbonWidth.ts the wider ribbon: the drawn lane's width in hyperspace, eased with the void (drawing only; view.ts `lane`)
   runupPattern.ts  where the run-up's chevrons fall and how bright they are (pure functions, tested; its length is the rules', src/sim/rampRunup.ts)
   pauseScene.ts  the pause screen's picture: the frozen game blurred, and the peak's riders posed in front of it (only while paused)
   posePlan.ts    who stands where on the pause screen (pure, tested)
