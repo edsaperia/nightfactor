@@ -175,6 +175,25 @@ export function changedSettings(prefix: string, base: Record<string, unknown>, n
 }
 
 /** A plain copy of the settings, numbers, flags and words only, to compare against later. */
+/**
+ * The rules settings that stop a run having a replay code: any changed from the build's defaults but the starting
+ * number and road width (recorded in the code) and the puzzle field's switch (recorded in the code too: #287 made it
+ * on for everyone, and while it counted as a change no run had a replay; the coordinator, 2026-12-09).
+ */
+export function replayBlockers(defaults: Record<string, unknown>, now: Record<string, unknown>): string[] {
+  return changedSettings('', defaults, now, ['startScore', 'laneCount', 'hyperspacePuzzle']);
+}
+
+/**
+ * The build's defaults as a player gets them, taken before the page sets them: the puzzle field on for everyone, and
+ * with it hyperspace's lanes at the city's width (look.ribbonWidth 1). So a default run's debug text lists nothing
+ * as changed, while `?puzzle=0` or a `?ribbonwidth=` still shows.
+ */
+export function buildDefaults(defaults: { tuning: Record<string, unknown>; look: Record<string, unknown> }): void {
+  defaults.tuning.hyperspacePuzzle = true;
+  defaults.look.ribbonWidth = 1;
+}
+
 export function snapshotSettings<T extends object>(o: T): Record<string, unknown> {
   return JSON.parse(JSON.stringify(o)) as Record<string, unknown>;
 }
