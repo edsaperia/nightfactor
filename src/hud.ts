@@ -782,9 +782,21 @@ export class Hud {
     }
   }
 
+  /**
+   * A high score carried over a tutorial started from the pause screen (Ed, 2026-12-09, question 548: "Tutorial keeps
+   * the score"): the run's high score as it was when the tutorial began, shown while it is higher than the peak since.
+   * Kept out of the rules (the simulation's peak starts afresh, so replays are untouched); 0 for none.
+   */
+  keptPeak = 0;
+  /** the high score shown: the peak, or the high score kept over a tutorial while it is higher */
+  shownPeak(state: SimState): number {
+    return Math.max(state.peak, this.keptPeak);
+  }
+
   update(state: SimState, playing = true): void {
-    if (state.peak !== this.lastScore) {
-      const text = this.qed ? QED : String(state.peak);
+    const peak = this.shownPeak(state);
+    if (peak !== this.lastScore) {
+      const text = this.qed ? QED : String(peak);
       this.peakText.textContent = text;
       this.dots.setText(text);
       // A long score steps down a size, so on a phone it never runs into the pause and sound buttons beside it.
@@ -793,11 +805,11 @@ export class Hud {
       this.peak.classList.toggle('longer', digits >= 7 && digits < 11);
       this.peak.classList.toggle('longest', digits >= 11);
       this.peak.classList.toggle('most', digits >= 14);
-      if (this.lastScore >= 0 && state.peak > this.lastScore) this.pulse(this.peak);
+      if (this.lastScore >= 0 && peak > this.lastScore) this.pulse(this.peak);
       // (QED is shown until setQed(false), which asks for the number again)
-      this.lastScore = state.peak;
+      this.lastScore = peak;
       // Only the game proper counts towards the best (not the title screen or the tutorial).
-      if (playing) this.saveBest(state.peak);
+      if (playing) this.saveBest(peak);
     }
     this.dialBox.classList.toggle('down', !state.alive);
     this.peakEffect(state);
@@ -818,7 +830,7 @@ export class Hud {
     const now = performance.now();
     const dt = this.fxLast < 0 ? 0 : Math.min(0.1, (now - this.fxLast) / 1000);
     this.fxLast = now;
-    const atPeak = state.alive && state.score === state.peak && state.peak > 20;
+    const atPeak = state.alive && state.score === this.shownPeak(state) && this.shownPeak(state) > 20;
     const hidden =
       this.qed || this.root.classList.contains('titled') || this.root.classList.contains('paused') || document.documentElement.classList.contains('letterboxed');
     const want = peakFxParam === 'off' ? false : (peakFxParam === 'on' || atPeak) && !hidden;

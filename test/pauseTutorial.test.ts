@@ -81,7 +81,11 @@ describe('the gear, no sound button in play, and the tutorial button (Ed, 2026-1
     expect(hud).toContain('export const TUTORIAL_CONFIRM_FROM = 12;');
     expect(hud).toMatch(/if \(on\) this\.showTutorial\(this\.tutorialGame\?\.running\(\) \?\? false\);/);
     expect(page).toMatch(/#paused \.menu \.learn\.on \{/);
-    expect(main).toMatch(/score: \(\) => Math\.max\(state\.peak, state\.score\)/);
+    expect(main).toMatch(/score: \(\) => state\.score,/);
+    // The tutorial keeps the run's high score (Ed, 2026-12-09, question 548), for the display only.
+    expect(main).toMatch(/hud\.keptPeak = hud\.shownPeak\(state\);\s*state = createState\(newSeed\(\), tuning\);/);
+    expect(hud).toMatch(/return Math\.max\(state\.peak, this\.keptPeak\);/);
+    expect(main).toMatch(/hud\.showPaused\(true, hud\.shownPeak\(state\), posed\);/);
     expect(main).toMatch(/function endTutorial\(\): void \{[\s\S]{0,120}tutorial\.quit\(\);\s*resume\(\);/);
   });
 });
