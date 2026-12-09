@@ -356,9 +356,11 @@ export const tuning = {
    * scoring comes later). Off: a seeded run exactly as before.
    */
   hyperspacePuzzle: false,
-  puzzleMinLanes: 10,
-  // (20 at first: Ed, 2026-12-09, "Reduce the max lane number to 12")
-  puzzleMaxLanes: 12,
+  // (10 to 12, then wider: Ed, 2026-12-09, "increase to 16 lanes", after the bots' trials showed a wide formation
+  // boxed in by a pole in the middle lane)
+  puzzleMinLanes: 14,
+  // (20 at first: Ed, 2026-12-09, "Reduce the max lane number to 12"; then "increase to 16 lanes")
+  puzzleMaxLanes: 16,
   puzzlePoleShare: 0.1,
   puzzleRampMinGap: 500,
   puzzleRampMaxGap: 900,
