@@ -318,6 +318,9 @@ export class RingRows {
       for (let k = 0; k < offsets.length; k++) {
         const s = offsets[k];
         if (n >= MAX_RINGS) break;
+        // (a shape row of the puzzle field is its final shape alone, its lanes marked along the run-up by rowLanes.ts:
+        // Ed, 2026-12-09, "Instead of the shape rows being a series of shapes, just have the final shape")
+        if (r.span && s !== 0) continue;
         const d = r.d - s;
         const ahead = d - dist;
         if (ahead > RING_SHOW || ahead < -30) continue;
