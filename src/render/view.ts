@@ -56,6 +56,7 @@ import { CALM, calmBody, calmLoose, calmStep, clearDanger, sweepLimits } from '.
 import { laneDanger, ORGANIC, PEEL, peelBias, peelCap, peelEagerness, peelGap, planPeel } from './peel';
 import { LaneBody, LEAN_CAP, MASS, MASS_LANE, RiderBody, type Sweep, sweepStep } from './laneMass';
 import { keepApart, keepApartFrom, LOOSE, looseOffset, looseWander } from './packLoose';
+import { unroll } from './unroll';
 import { FlockDrop, flockCap, flockFree, rippleDelay, flockLength, flockLong, flockLoose, flockTraits, FLOCK, packRoom, softRoom } from './flock';
 import { riderLean, riderSwingLanes, type RiderTraits, riderTraits, spreadPacks, varietyAmount, varietyReflex } from './riderVariety';
 import { perf, perfEnd, perfNote, perfSlow, perfStart } from '../perf';
@@ -673,6 +674,10 @@ const REST: RiderPose = { lean: 0, sway: 0, twist: 0, head: 0, tilt: 0, nod: 0, 
 const LAGGED: RiderPose = { ...REST };
 /** scratch for a rider's loose offset (src/render/packLoose.ts) */
 const LOOSE_OFF = { x: 0, z: 0 };
+/** scratch for `unroll` */
+const UNROLLED = { x: 0, y: 0 };
+
+
 /** scratch: the loose pack settings at `look.flock` (src/render/flock.ts), and a rider's flock traits */
 const FLOCK_LOOSE = { ...LOOSE };
 const FLOCK_TRAITS = { size: 1, timing: 1 };
@@ -2705,7 +2710,13 @@ export class View {
       const sc = r.bike.spec.scale;
       r.rideY = this.hyperspace.rideFoot(slot.x + x, -(rootBack + z), speed, RIDE_HALF_W * sc, RIDE_HALF_L * sc) - (slot.ride ?? 0);
       r.airY = hopY + r.rideY;
-      r.bike.group.position.set(x, r.airY, z);
+      // The lane's lean rolls its root about the lane's own line; a rider out to the side of it (a loose pack, a rider
+      // still lagging across in its own turn, a few metres out) would ride up and down with that roll like a seesaw,
+      // sinking into the road and bobbing (Ed, 2026-12-09: "Bikers now appear to be sinking into the floor when changing
+      // lanes"; "the bikes look like they bob up and down as if on the surface of water"). So each rider is placed in
+      // the rolled root where it stands on the road (`unroll`), and leans about its own wheels.
+      unroll(x, r.airY, slot.rollNow ?? 0, UNROLLED);
+      r.bike.group.position.set(UNROLLED.x, UNROLLED.y, z);
       if (r.leave < 0) {
         // (as wide as it looks from the camera: a rider dropped back towards it stands further out on screen)
         const camD = Math.max(2, this.camera.position.z);
