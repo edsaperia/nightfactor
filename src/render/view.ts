@@ -113,6 +113,12 @@ export const look = {
    */
   hazard: 1,
   /**
+   * How calm the hazard look is (Ed, 2026-12-09, question 539; HAZARD_CALM in obstacles.ts): 1 = only the highlights
+   * (edge strips and rim) at about half far off, fading out from 70 m to 25 m, so close up an obstacle shows its own
+   * paint and lights; the smash wall's panel likewise. 0 = the full hazard look as before.
+   */
+  hazardCalm: 1,
+  /**
    * The ramp run-up: chevrons painted along a jump ramp's lane for the last 100 m before it,
    * closer together and brighter as it nears, with ripples of light running toward it. 0 = none.
    */
@@ -2943,6 +2949,8 @@ export class View {
     this.world.uneven.uUneven.value = look.uneven;
     this.world.deckThickness = look.deckThickness;
     this.obstacles.hazard = look.hazard;
+    this.obstacles.hazardCalm = look.hazardCalm;
+    this.walls.calmK = look.hazardCalm;
     this.paintScene();
     let pt = perfStart();
     if (perf.on && crossings.length !== this.perfRivers) {

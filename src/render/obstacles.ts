@@ -14,6 +14,7 @@
  * lights follow whatever is nearest.
  */
 import * as THREE from 'three';
+import { calmShare, HAZARD_CALM } from './hazardCalm';
 import { kindForLevel, OBSTACLE_SCALE, OBSTACLE_SHAPE, stackHeight, trioParts, type LadderKind, type Obstacle, type ObstacleKind, type Wall } from '../sim/sim';
 import { tuning } from '../sim/tuning';
 import { dressFor, dressReady } from './obstacleCatalogue';
@@ -318,6 +319,8 @@ function decay(amount: number, hazard: HazardUniforms, stripes: boolean): (shade
     shader.uniforms.uHazardColor = hazard.uHazardColor;
     shader.uniforms.uTintColor = TINT;
     shader.uniforms.uStripeYellow = hazard.uStripeYellow;
+    shader.uniforms.uHzMix = hazard.uHzMix;
+    shader.uniforms.uHzMix2 = hazard.uHzMix2;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vObj;\nattribute vec3 aEdge;\nvarying vec3 vEdge;\nvarying vec3 vObjN;\nattribute float aTint;\nvarying float vTint;\nattribute float aTrim;\nvarying float vTrim;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObj = position;\nvEdge = aEdge;\nvObjN = normal;\nvTint = aTint;\nvTrim = aTrim;');
@@ -333,6 +336,10 @@ uniform float uStripeYellow;
 uniform float uRust;
 uniform float uHazard;
 uniform vec3 uHazardColor;
+// The calm hazard look (look.hazardCalm, HAZARD_CALM): each part's share (body lift, chevrons, edge strips, rim; far wash,\n// edge width), what is left close up, and how calm (which turns the fade with distance on).
+uniform vec4 uHzMix;
+uniform vec4 uHzMix2;
+float hzNearK() { return mix(uHzMix2.z, 1.0, smoothstep(${HAZARD_CALM.fadeFrom.toFixed(1)}, ${HAZARD_CALM.fadeTo.toFixed(1)}, length(vViewPosition))); }
 float dHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float dNoise(vec3 x) {
   vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
@@ -367,7 +374,7 @@ float hzStripe = 0.0;
 float dFloor = 0.45;
 if (uHazard > 0.0) {
   // Brighter bodies: the paint lifted, the grime toward the ground kept as a tint rather than darkness.
-  diffuseColor.rgb *= 1.0 + ${HAZARD.body.toFixed(2)} * uHazard;
+  diffuseColor.rgb *= 1.0 + ${HAZARD.body.toFixed(2)} * uHazard * uHzMix.x;
   dFloor = mix(0.45, ${HAZARD.groundFloor.toFixed(2)}, uHazard);
   ${stripes ? `// Hazard chevrons in a band low across the end facing you, worn by the rust like everything else.
   float hzFacing = smoothstep(0.55, 0.8, vObjN.z);
@@ -376,9 +383,9 @@ if (uHazard > 0.0) {
   // (A trim under a quarter, the UK cones, has no chevrons at all: its own white sleeves are its stripes.)
   hzBand *= vTrim > 0.999 ? 1.0 : vTrim >= 0.25 ? step(abs(vObj.x), ${HAZARD.patchHalfWidth.toFixed(2)}) * step(vObj.y, ${HAZARD.patchTop.toFixed(2)}) : 0.0;
   float hzChev = step(0.5, fract((abs(vObj.x) - vObj.y) * ${HAZARD.chevrons.toFixed(2)}));
-  hzStripe = hzFacing * hzBand * hzChev * uHazard;
+  hzStripe = hzFacing * hzBand * hzChev * uHazard * uHzMix.y;
   diffuseColor.rgb = mix(diffuseColor.rgb, uHazardColor, hzStripe);
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.04), hzFacing * hzBand * (1.0 - hzChev) * uHazard);` : ''}
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.04), hzFacing * hzBand * (1.0 - hzChev) * uHazard * uHzMix.y);` : ''}
 }
 diffuseColor.rgb = mix(diffuseColor.rgb, rustCol, rust);
 hzStripe *= 1.0 - rust;
@@ -392,9 +399,9 @@ if (uHazard > 0.0) {
   // Glowing hyperspace along the creases and outlines, a fixed width close up and never thinner than a
   // pixel or so far off; a rim where the surface turns away from you.
   float eD = min(min(vEdge.x, vEdge.y), vEdge.z);
-  float eW = max(${HAZARD.edgeWidth.toFixed(3)}, ${HAZARD.edgePixels.toFixed(2)} * fwidth(eD));
-  hzLine = (1.0 - smoothstep(eW * 0.5, eW, eD)) * (1.0 - rust * 0.7) * uHazard * mix(${HAZARD.lightEdges.toFixed(2)}, 1.0, step(0.999, vTrim));
-  hzRim = pow(1.0 - saturate(abs(dot(normal, normalize(vViewPosition)))), 4.0) * uHazard;
+  float eW = max(${HAZARD.edgeWidth.toFixed(3)} * uHzMix2.y, ${HAZARD.edgePixels.toFixed(2)} * uHzMix2.y * fwidth(eD));
+  hzLine = (1.0 - smoothstep(eW * 0.5, eW, eD)) * (1.0 - rust * 0.7) * uHazard * mix(${HAZARD.lightEdges.toFixed(2)}, 1.0, step(0.999, vTrim)) * uHzMix.z * hzNearK();
+  hzRim = pow(1.0 - saturate(abs(dot(normal, normalize(vViewPosition)))), 4.0) * uHazard * uHzMix.w * hzNearK();
   totalEmissiveRadiance += uHazardColor * (hzLine * ${HAZARD.edgeGlow.toFixed(2)} + hzRim * ${HAZARD.rim.toFixed(2)} + hzStripe * ${HAZARD.stripeGlow.toFixed(2)});
 }`)
       .replace('#include <fog_fragment>', `#include <fog_fragment>
@@ -403,7 +410,7 @@ if (uHazard > 0.0) {
 // Far off, where an obstacle is a few pixels, a faint wash of the colour over the whole body as well.
 if (uHazard > 0.0) {
   float hzFar = smoothstep(0.03, 0.3, fogFactor);
-  gl_FragColor.rgb += uHazardColor * ((hzLine * ${HAZARD.edgeGlow.toFixed(2)} + hzRim * ${HAZARD.farRim.toFixed(2)}) * ${HAZARD.throughFog.toFixed(2)} + ${HAZARD.farWash.toFixed(2)} * uHazard) * hzFar;
+  gl_FragColor.rgb += uHazardColor * ((hzLine * ${HAZARD.edgeGlow.toFixed(2)} + hzRim * ${HAZARD.farRim.toFixed(2)}) * ${HAZARD.throughFog.toFixed(2)} + ${HAZARD.farWash.toFixed(2)} * uHazard * uHzMix2.x) * hzFar;
 }
 #endif`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 1.0, rust);')
@@ -421,6 +428,10 @@ interface HazardUniforms {
   uHazardColor: { value: THREE.Color };
   /** concrete road barriers' stripes: 0 in the hazard colour, 1 always yellow (a call for Ed) */
   uStripeYellow: { value: number };
+  /** the calm look's shares: body lift, chevrons, edge strips, rim */
+  uHzMix: { value: THREE.Vector4 };
+  /** far wash, edge width, the share left close up, and how calm (0..1) */
+  uHzMix2: { value: THREE.Vector4 };
 }
 
 /** The floating numbers' size against what it was on 2.4 m lanes (Ed, 2026-12-07: about 10% smaller). */
@@ -477,7 +488,17 @@ export class Obstacles {
   /** hazard lamps: two sets that flash in turn */
   private blink = { a: { value: 1 }, b: { value: 1 } };
   /** the hazard look (\`look.hazard\`, which the view copies in) and the palette's hazard colour */
-  private hz: HazardUniforms = { uHazard: { value: 1 }, uHazardColor: { value: live.hazard.color }, uStripeYellow: { value: 0 } };
+  private hz: HazardUniforms = {
+    uHazard: { value: 1 }, uHazardColor: { value: live.hazard.color }, uStripeYellow: { value: 0 },
+    uHzMix: { value: new THREE.Vector4() }, uHzMix2: { value: new THREE.Vector4() },
+  };
+
+  /** How calm the hazard look is (HAZARD_CALM): 0 the look before 2026-12-09, 1 the calm look. */
+  set hazardCalm(k: number) {
+    const c = HAZARD_CALM;
+    this.hz.uHzMix.value.set(calmShare(c.body, k), calmShare(c.chevrons, k), calmShare(c.edges, k), calmShare(c.rim, k));
+    this.hz.uHzMix2.value.set(calmShare(c.wash, k), calmShare(c.width, k), calmShare(0, k), Math.max(0, Math.min(1, k)));
+  }
 
   /** Concrete road barriers' stripes always yellow (true) or in the palette's hazard colour (false). */
   set stripeYellow(on: boolean) {
@@ -545,6 +566,8 @@ float lightLevel(float b) {
   };
 
   constructor(private glowTex: THREE.Texture) {
+    // The calm hazard look unless told otherwise (look.hazardCalm).
+    this.hazardCalm = 1;
     const worn = bikeDetail.texture ? wornTexture() : null;
     const env = bikeEnvironment();
     const paint = new THREE.MeshStandardMaterial({

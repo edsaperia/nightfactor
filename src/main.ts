@@ -200,6 +200,7 @@ if (params.get('bodies') === '0') look.riderBodies = false;
 // ?drop=near: the road ahead is up on level 1 and comes down at a fork 220 m on, the formation lined up
 // for the branch that drops, with the road clear from here to past the landing so a broken deck fits.
 // ?drops=0 (or any share) sets look.drops.
+if (params.has('hzcalm')) look.hazardCalm = Number(params.get('hzcalm')) || 0;
 if (params.has('drops')) look.drops = Number(params.get('drops')) || 0;
 // ?zeta=0 (or any strength) sets look.zetaRange, the mountain range in the sky.
 // ?follow=0.5 sets how far the camera follows the bikes across the road; ?nearfade=0 turns the near fade off.
@@ -1201,6 +1202,7 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'timesGlow', 0, 3, 0.05).name('times sign glow');
   looks.add(look, 'uneven', 0, 1.5, 0.05);
   looks.add(look, 'hazard', 0, 1, 0.05).name('hazard (obstacles stand out)');
+  looks.add(look, 'hazardCalm', 0, 1, 0.05).name('hazard calm (0 = full look)');
   looks.add(look, 'rampRunup', 0, 1, 0.05).name('ramp run-up (chevrons)');
   looks.add(look, 'drops', 0, 1, 0.05).name('drops (broken decks)');
   looks.add(look, 'zetaRange', 0, 1, 0.05).name('zeta range (sky)');
