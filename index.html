@@ -93,33 +93,18 @@
         #score .now.longest { font-size: 0.42em; }
         #score .now.longest.most { font-size: 0.36em; }
       }
-      #mute {
-        position: absolute; right: 14px; bottom: 16px; pointer-events: auto;
-        width: 44px; height: 44px; border-radius: 50%; font: inherit; font-size: 18px;
-        color: #cfeaff; background: rgba(10, 6, 20, 0.55); border: 1px solid rgba(0, 220, 255, 0.5);
-        box-shadow: 0 0 10px rgba(0, 220, 255, 0.25);
-      }
-      #mute.off { opacity: 0.5; text-decoration: line-through; }
-      /* The pause button: the sound button's twin, just to its left. Two bars; a triangle while paused. */
+      /* The pause button (Ed, 2026-12-09: "Pause button has the gear symbol instead of pause symbol"): a gear, for the
+         pause screen is also where the settings are; alone in the bottom right now the sound button is gone from play. */
       #pause {
-        position: absolute; right: 68px; bottom: 16px; pointer-events: auto; z-index: 3;
-        width: 44px; height: 44px; border-radius: 50%; padding: 0; cursor: pointer;
+        position: absolute; right: 14px; bottom: 16px; pointer-events: auto; z-index: 3;
+        width: 44px; height: 44px; border-radius: 50%; padding: 0; cursor: pointer; color: #cfeaff;
         background: rgba(10, 6, 20, 0.55); border: 1px solid rgba(0, 220, 255, 0.5);
         box-shadow: 0 0 10px rgba(0, 220, 255, 0.25); transition: opacity 0.3s;
         -webkit-tap-highlight-color: transparent; outline: none;
+        display: flex; align-items: center; justify-content: center;
       }
-      #pause::before, #pause::after {
-        content: ''; position: absolute; top: 14px; width: 4px; height: 14px; background: #cfeaff; border-radius: 1px;
-      }
-      #pause::before { left: 15px; }
-      #pause::after { right: 15px; }
-      #hud.paused #pause::after { display: none; }
-      #hud.paused #pause::before {
-        left: 17px; width: 0; height: 0; background: none; border-radius: 0;
-        border-style: solid; border-width: 7px 0 7px 12px; border-color: transparent transparent transparent #cfeaff;
-      }
+      #pause svg { width: 22px; height: 22px; display: block; pointer-events: none; }
       #hud.titled #pause, #hud.unpausable #pause { opacity: 0; pointer-events: none; }
-      #mute { z-index: 3; }
       /* The paused card: the frame stops, dims, and waits. A tap anywhere on it resumes. Without the pause
          screen's picture (no graphics to draw it with) it blurs and dims the frame itself, as it always did. */
       #paused {
@@ -163,8 +148,8 @@
        * and switches outlined, the footer's links plain text. One centre line; margins of 16 px inside the safe areas.
        */
       #paused { --a: var(--accent-rgb, 0, 220, 255); }
-      /* The pause screen has its own Resume and Sound: the corner buttons step aside while it is up. */
-      #hud.paused #pause, #hud.paused #mute { visibility: hidden; }
+      /* The pause screen has its own Resume: the corner gear steps aside while it is up. */
+      #hud.paused #pause { visibility: hidden; }
       #paused .menu, #paused .foot { position: relative; flex: none; }
       #paused .menu button {
         font: inherit; cursor: pointer; box-sizing: border-box; white-space: nowrap; margin: 0;
@@ -191,6 +176,15 @@
       }
       #paused .menu .toggle.off { opacity: 0.55; box-shadow: none; }
       #paused .menu .toggle.off .state::before { background: none; box-shadow: none; border: 1px solid currentColor; width: 5px; height: 5px; }
+      /* The tutorial button while the tutorial runs (Ed, 2026-12-09): lit like a switch that is on (its glyph gives way to
+         the lamp and "on"); a tap ends the tutorial. */
+      #paused .menu .learn .state { display: none; }
+      #paused .menu .learn.on { background: rgba(var(--a), 0.24); border-color: rgb(var(--a)); box-shadow: 0 0 16px rgba(var(--a), 0.55); color: #fff; }
+      #paused .menu .learn.on .ic { display: none; }
+      #paused .menu .learn.on .state { display: inline-flex; align-items: center; gap: 6px; }
+      #paused .menu .learn.on .state::before {
+        content: ''; width: 7px; height: 7px; border-radius: 50%; background: rgb(var(--a)); box-shadow: 0 0 6px rgb(var(--a)); flex: none;
+      }
       /* The footer: quiet text. */
       #hud #paused .foot p {
         margin: 0; padding: 0; font-size: 8.5px; line-height: 1.6; letter-spacing: 0.08em; text-indent: 0; text-transform: none; color: rgba(207, 234, 255, 0.5);
@@ -477,7 +471,7 @@
       #hud.titled.qed #score { opacity: 1; }
       html.nf-loading #title button { pointer-events: none; }
       /* The ending's fade: the HUD goes (all but the high score, which reads QED); the white wash over the game. */
-      #hud.ending #dial, #hud.ending #mute, #hud.ending #pause, #hud.ending #lesson, #hud.ending #flash {
+      #hud.ending #dial, #hud.ending #pause, #hud.ending #lesson, #hud.ending #flash {
         opacity: 0 !important; transition: opacity 1.5s ease-in !important; pointer-events: none !important;
       }
       #whiteout { position: fixed; inset: 0; z-index: 9; background: #fff; opacity: 0; pointer-events: none; display: none; }
@@ -802,8 +796,7 @@
       <div id="flash"></div>
       <div id="score" class="readout"><span class="label">HI SCORE</span><b><span class="now"><span class="n">2</span><canvas aria-hidden="true"></canvas></span></b></div>
       <div id="dial" aria-hidden="true"><canvas width="1" height="1"></canvas></div>
-      <button id="mute" type="button" aria-label="Sound on or off">&#9835;</button>
-      <button id="pause" type="button" aria-label="Pause or resume"></button>
+      <button id="pause" type="button" aria-label="Pause and settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="3.6" stroke-dasharray="3.1416 3.1416"/><circle cx="12" cy="12" r="4.6" fill="none" stroke="currentColor" stroke-width="3.6"/></svg></button>
       <div id="paused" role="dialog" aria-label="Paused">
         <div class="card"><h1 class="word">PAUSED</h1><p></p></div>
         <div class="logo"><h1><span>Night</span><span>Factor</span></h1><h2>Riemann&rsquo;s Revenge</h2></div>
@@ -814,7 +807,7 @@
         <div class="menu">
           <button class="resume" type="button" aria-label="Resume"><svg class="ic" viewBox="0 0 12 14" aria-hidden="true"><path fill="currentColor" d="M1 0.5 11.5 7 1 13.5z"/></svg><span class="name">Resume</span></button>
           <div class="row">
-            <button class="learn" type="button"><svg class="ic" viewBox="0 0 14 14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M4.6 4.8a2.4 2.4 0 1 1 3.4 2.2c-.7.3-1 .8-1 1.5v.6"/><circle cx="7" cy="11.6" r="1" fill="currentColor"/></svg><span class="name">Tutorial</span></button>
+            <button class="learn" type="button"><svg class="ic" viewBox="0 0 14 14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M4.6 4.8a2.4 2.4 0 1 1 3.4 2.2c-.7.3-1 .8-1 1.5v.6"/><circle cx="7" cy="11.6" r="1" fill="currentColor"/></svg><span class="name">Tutorial</span><span class="state"></span></button>
             <button class="qr" type="button" aria-label="A QR code for nightf.actor"><svg class="ic" viewBox="0 0 13 13" aria-hidden="true"><path fill="currentColor" d="M0 0h5v5H0zM1 1v3h3V1zM8 0h5v5H8zM9 1v3h3V1zM0 8h5v5H0zM1 9v3h3V9zM2 2h1v1H2zM10 2h1v1h-1zM2 10h1v1H2zM6 0h1v2H6zM6 3h1v3H6zM8 6h2v1H8zM11 6h2v1h-2zM6 8h2v1H6zM9 8h1v2H9zM11 8h2v2h-2zM6 10h2v3H6zM9 11h4v2H9z"/></svg><span class="name">QR code</span></button>
           </div>
           <div class="row toggles">

@@ -115,6 +115,8 @@ export class Tutorial {
   private reset = false;
   /** Set when the last card has reset the run: the game hands it over and starts recording (takeHandOver). */
   private handOver = false;
+  /** the player ended the tutorial from the pause screen (quit): it closes at the next step it can hand over */
+  private quitting = false;
   /** the rider can move on now (alive, and the task done): read for the > */
   private canGo = false;
 
@@ -156,6 +158,16 @@ export class Tutorial {
     const h = this.handOver;
     this.handOver = false;
     return h;
+  }
+
+  /**
+   * End the tutorial now (Ed, 2026-12-09: the pause screen's lit Tutorial button "ends the tutorial"). It closes as the
+   * last card swiped on does: the number back to the start with nothing banked and the run handed over (unless the last
+   * card has done that already), the card sliding away; play goes on from where the rider is. Taken at the next step
+   * the rider is settled (canHandOver: alive, not leaping, no lane change under way).
+   */
+  quit(): void {
+    if (this._stage !== 'done') this.quitting = true;
   }
 
   /** A swipe on the card or a tap on < or >: +1 on to the next card, -1 back. Taken at the next step. */
@@ -242,6 +254,16 @@ export class Tutorial {
    */
   update(state: SimState, events: SimEvent[]): boolean {
     if (this._stage === 'done') return true;
+    if (this.quitting) {
+      if (!this.reset) {
+        if (!canHandOver(state)) return false;
+        events.push(...resetScore(state, this.t));
+        this.reset = true;
+        this.handOver = true;
+      }
+      this.finish(true);
+      return true;
+    }
     if (this._stage === 'crash' && events.some((e) => e.type === 'hit' && this.crashIds.includes(e.obstacle.id))) this.crashed = true;
     this.takeNavs(state, events);
     if ((this._stage as TutorialStage) === 'done') return true; // the last card swiped on
@@ -307,6 +329,8 @@ export class Tutorial {
   private finish(closed: boolean): void {
     this._stage = 'done';
     this.navs = [];
+    // Ended from the pause screen on the first card, its glow on the score goes with it.
+    this.hud.highlightScore(false);
     this.hud.clear(closed);
     this.shown = '';
   }

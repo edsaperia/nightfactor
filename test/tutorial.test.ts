@@ -496,3 +496,34 @@ describe('tutorial (Ed’s script, 2026-12-08)', () => {
     expect(tut.stage).toBe('done');
   });
 });
+
+/** Ed, 2026-12-09: the pause screen's lit Tutorial button ends the tutorial, as its last card's close does. */
+describe('ending the tutorial from the pause screen (quit)', () => {
+  it('on the first card: the number back to the start, the run handed over, the card slid away and the glow gone', () => {
+    const { s, t, hud, tut, tick, goTo, isOver } = setup(3);
+    goTo(5);
+    expect(hud.glow).toBe(true);
+    tut.quit();
+    for (let i = 0; i < 120 && !isOver(); i++) tick();
+    expect(isOver()).toBe(true);
+    expect(tut.stage).toBe('done');
+    expect(tut.takeHandOver()).toBe(true);
+    expect(s.score).toBe(Math.floor(t.startScore));
+    expect(s.peak).toBe(s.score);
+    expect(hud.closed).toBe(true);
+    expect(hud.view).toBeNull();
+    expect(hud.glow).toBe(false);
+  });
+
+  it('on the last card after its reset: closes at once without resetting again', () => {
+    const { s, tut, tick, walkTo, until, isOver } = setup(5);
+    walkTo('luck');
+    until(() => s.score > 2 && tut.takeHandOver() === false, () => (s.cooldown <= 0 && !s.queued && s.score < 4 ? [UP] : []), 10);
+    const n = s.score;
+    tut.quit();
+    tick();
+    expect(isOver()).toBe(true);
+    expect(tut.takeHandOver()).toBe(false);
+    expect(s.score).toBe(n);
+  });
+});

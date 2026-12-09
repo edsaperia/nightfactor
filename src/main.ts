@@ -232,6 +232,8 @@ if (params.has('hyperlead')) look.hyperLead = Number(params.get('hyperlead')) ||
 if (params.has('critline')) look.critLine = Number(params.get('critline')) || 0;
 // ?edges=0 (or a share) sets look.ribbonEdge: 0 the hyperspace ribbon's continuous rails, 1 its studs and light curtains.
 if (params.has('edges')) look.ribbonEdge = Number(params.get('edges')) || 0;
+// ?ribbonwidth=1 draws hyperspace's lanes at the city's width (look.ribbonWidth, src/render/ribbonWidth.ts); any other number, that many times it.
+if (params.has('ribbonwidth')) look.ribbonWidth = Number(params.get('ribbonwidth')) || 1;
 // ?rivers=0 (or any share) sets look.rivers, the river crossings. ?river=near puts one just ahead (its near quay 250 m
 // on), with the next fork moved beyond it.
 if (params.has('rivers')) look.rivers = Number(params.get('rivers')) || 0;
@@ -461,8 +463,9 @@ window.addEventListener('keydown', (e) => {
     // Taken: the same Space must not also pause the ride it has just started.
     e.preventDefault();
   } else if (e.key === 't' || e.key === 'T') {
-    // On the pause screen T asks first, as its tutorial button does (Ed, 2026-12-08, question 526).
-    if (paused && !hud.sharing && !hud.crediting) hud.askTutorial();
+    // On the pause screen T is its tutorial button (Ed, 2026-12-08, question 526; 2026-12-09): it asks first from a score
+    // of 12, and in the tutorial it ends it.
+    if (paused && !hud.sharing && !hud.crediting) hud.pressTutorial();
     else leaveTitle(true);
   }
 });
@@ -580,7 +583,22 @@ function tutorialAgain(): void {
 }
 /** the bikes come back on the next frame drawn (tutorialAgain) */
 let revealBikes = false;
-hud.tutorialButton(() => tutorialAgain());
+/**
+ * The pause screen's lit Tutorial button, in the tutorial (Ed, 2026-12-09: "toggling it ends the tutorial"): the game
+ * resumes and the tutorial closes as its last card does (src/tutorial.ts, quit), play going on from where the rider is.
+ */
+function endTutorial(): void {
+  if (!paused || !tutorial) return;
+  tutorial.quit();
+  resume();
+}
+hud.tutorialButton({
+  running: () => tutorial !== null && tutorial.stage !== 'done',
+  // The score is the peak (one long run: a wipeout keeps it), so a wipeout back to 2 still asks before ending a big run.
+  score: () => Math.max(state.peak, state.score),
+  start: () => tutorialAgain(),
+  end: () => endTutorial(),
+});
 
 /**
  * A fresh run, for the debug panel only (a changed lane count or starting score, a pinned palette).
@@ -1026,6 +1044,8 @@ crashes = startCrashLog(
 
 // Handy in the browser console, and for automated checks.
 (window as unknown as Record<string, unknown>).battlebike = {
+  /** sound on or off, as the pause screen's Sound switch does (the corner ♫ button is gone), for automated checks */
+  toggleSound: () => hud.toggleSound(),
   get state() {
     return state;
   },
@@ -1225,6 +1245,7 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'hyperLead', 0, 1, 0.05).name('hyperspace lead-in (horizon)');
   looks.add(look, 'critLine', { 'pixel trace + zero bursts': 1, 'thin silvery line (before)': 0 }).name('critical line');
   looks.add(look, 'ribbonEdge', 0, 1, 0.05).name('ribbon edges: studs + curtain (0 = rails)');
+  looks.add(look, 'ribbonWidth', 1, 2, 0.05).name('hyperspace lane width (x city, 1 = off)');
   looks.add(view.sky, 'preset', ['', ...Object.keys(SKIES)]).name('sky: palette\'s own, or');
   looks.add({ strike: () => view.sky.strike() }, 'strike').name('lightning strike');
   looks.add(look, 'wet', 0, 2, 0.05);

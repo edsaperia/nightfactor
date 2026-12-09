@@ -24,7 +24,7 @@ Controls, one action per swipe:
 | up / down | arrows, W / S | score +1 / -1 |
 | up-left / up-right | Q / E | score +1, new bikes line up to that side of the lead bike |
 | down-left / down-right | Z / C | score -1, same |
-| pause button (beside the sound button) | Space, Esc | pause and resume (holding the key does not repeat; Enter, the pause screen's Resume button or a tap anywhere on it also resume; on the title card Space starts the game instead); see [The pause screen](docs/SCREENS.md#the-pause-screen) |
+| pause button (the gear, bottom right) | Space, Esc | pause and resume; sound on or off is the pause screen's Sound switch (holding the key does not repeat; Enter, the pause screen's Resume button or a tap anywhere on it also resume; on the title card Space starts the game instead); see [The pause screen](docs/SCREENS.md#the-pause-screen) |
 
 ## Run it
 

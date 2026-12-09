@@ -15,6 +15,7 @@ import { APPROACH_TIME } from '../approach';
 import { inHyperspace, OBSTACLE_SCALE, roadView, speedFeel, STEP, type AuxRoad, type Obstacle, type RoadSegment, type SimEvent, type SimState, type Stretch } from '../sim/sim';
 import { Wrecks } from './wrecks';
 import type { Tuning } from '../sim/tuning';
+import { ribbonLaneScale } from './ribbonWidth';
 import { factorise, MAX_SCORE } from '../sim/primes';
 import { bikeDetail, generateBike, makeBikeEnvironment, setBikeEnvironment, type Bike, type RiderPose } from './bike';
 import { Bursts } from './bursts';
@@ -50,7 +51,7 @@ import { joinDrift } from './world';
 import { PathTrail, type TrailPoint } from './convoy';
 import { MAX_TIMES, TIMES_HEIGHT, TimesSigns, timesPlaces, type TimesPlace, type TimesRider } from './times';
 import { CameraDirector, cinematic } from './director';
-import { packPlace, rigBack, SIZE_CAMERA_BACK, SIZE_CAMERA_FROM, SIZE_CAMERA_UP } from './reach';
+import { packColumns, packPlace, rigBack, SIZE_CAMERA_BACK, SIZE_CAMERA_FROM, SIZE_CAMERA_UP } from './reach';
 import { CALM, calmBody, calmLoose, calmStep, clearDanger, sweepLimits } from './calmLane';
 import { laneDanger, ORGANIC, PEEL, peelBias, peelCap, peelEagerness, peelGap, planPeel } from './peel';
 import { LaneBody, LEAN_CAP, MASS, MASS_LANE, RiderBody, type Sweep, sweepStep } from './laneMass';
@@ -144,6 +145,12 @@ export const look = {
    * with no glow).
    */
   stripTwist: 0.35,
+  /**
+   * The wider ribbon (Ed, 2026-12-09; src/render/ribbonWidth.ts): how many times the city's lane width the lanes are
+   * drawn in hyperspace, eased in as the city sinks and out as it returns; the riders' lane changes and packs widen
+   * with it. Drawing only: the rules compare in lanes. 1 = off, the picture as before (`?ribbonwidth=1`).
+   */
+  ribbonWidth: 1.5,
   stripRoll: 6,
   /**
    * The lead-in to and out of hyperspace on the horizon (Ed, 2026-12-09: "at least I should see the horizon start
@@ -367,6 +374,8 @@ const DEPART_GONE = 600;
 const CAMERA_MARGIN = 1.4;
 /** wider lanes: the camera backs off to keep the outermost bikes' centres this far inside the frame's sides (at the bikes' depth), metres */
 const CAMERA_FIT_MARGIN = 0.9;
+/** metres more of it on hyperspace's wider lanes (ribbonWidth.ts), at their full width */
+const CAMERA_FIT_WIDE = 0.8;
 /**
  * The camera tilts and turns a little with the formation only on a sustained sideways run. It reads
  * the formation's sideways speed through two low-passes of this many seconds each; one lane change
@@ -487,6 +496,9 @@ interface Slot {
   prime: number;
   /** the number it carries, and whether it got it from a jump ramp (until the next swipe) */
   number: number;
+  /** how far the pack's riders were drawn left and right of the slot this frame, metres, as seen from the camera (ridePack; the camera's fit) */
+  reachL?: number;
+  reachR?: number;
   jumped: boolean;
   /** the number on its riders' jackets now: ticks up part way through a jump */
   shown: number;
@@ -890,6 +902,8 @@ export class View {
   /** how far into the side shot the camera is, 0..1 (for the focus) */
   private sideW = 0;
   private lastLeadX = 0;
+  /** the drawn lane width lastLeadX and sweepGap were taken at (ribbonWidth.ts) */
+  private lastLane = 0;
   /** the formation is between lanes */
   private changing = false;
   /** the sweep (src/render/laneMass.ts): the line the bikes chase in a lane change, in lanes, and its speed */
@@ -989,6 +1003,7 @@ export class View {
 
     installBend();
     // Obstacle models are built for this lane width (two-lane pieces span it); before any is built.
+    this.lane = this.t.laneWidth;
     setModelLane(this.t.laneWidth);
     this.obstacles = new Obstacles(this.glowTex);
     this.ramps = new Ramps(this.glowTex, this.t.laneWidth);
@@ -1108,6 +1123,7 @@ export class View {
     this.shoved = 0;
     this.formationKey = '';
     this.lastLeadX = this.laneToX(state.leadX);
+    this.lastLane = this.lane;
     this.camRoad = this.laneToX((state.roadLeft + state.roadRight) / 2);
     this.camFollow = this.lastLeadX;
     this.camX = THREE.MathUtils.lerp(this.camRoad, this.camFollow, THREE.MathUtils.clamp(cinematic.follow, 0, 1));
@@ -1438,7 +1454,12 @@ export class View {
     return lines;
   }
 
-  private laneToX = (lane: number): number => (lane - this.roadCentre) * this.t.laneWidth;
+  /**
+   * Metres a lane is drawn this frame: the tuning's lane width, widened in hyperspace (ribbonWidth.ts, look.ribbonWidth),
+   * eased with how far into the void the camera is. Every lanes-to-metres conversion in the drawing goes through it.
+   */
+  private lane = 0;
+  private laneToX = (lane: number): number => (lane - this.roadCentre) * this.lane;
 
   handle(events: readonly SimEvent[], state: SimState): void {
     this.director.handle(events, state);
@@ -1708,8 +1729,8 @@ export class View {
     let range = THREE.MathUtils.lerp(SIDE_RANGE[0], SIDE_RANGE[1], tall);
     let angle = Math.max(0.3, cinematic.sideAngle + orbit);
     const edge = this.sideSign > 0
-      ? this.laneToX(state.roadRight) + this.t.laneWidth / 2 + SIDE_KERB
-      : this.laneToX(state.roadLeft) - this.t.laneWidth / 2 - SIDE_KERB;
+      ? this.laneToX(state.roadRight) + this.lane / 2 + SIDE_KERB
+      : this.laneToX(state.roadLeft) - this.lane / 2 - SIDE_KERB;
     const room = Math.max(1, Math.abs(edge - this.sideAim.x));
     // Short of room it first comes round less far (keeping its distance, so the action stays in frame,
     // which matters most on a tall screen), and only then comes closer.
@@ -1849,8 +1870,8 @@ export class View {
           x: this.laneToX((join.left + join.right) / 2) + joinDrift(join.d - D) * join.side + away,
           y: sideRoadElevation(join, D, this.drops) - this.elevation,
           z: -(D - dist),
-          width: (join.right - join.left + 1) * this.t.laneWidth + 1.4,
-          below: { left: this.laneToX(left) - this.t.laneWidth / 2 + shift, right: this.laneToX(right) + this.t.laneWidth / 2 + shift },
+          width: (join.right - join.left + 1) * this.lane + 1.4,
+          below: { left: this.laneToX(left) - this.lane / 2 + shift, right: this.laneToX(right) + this.lane / 2 + shift },
         };
       }
     }
@@ -1971,7 +1992,7 @@ export class View {
     const bike = this.getBike(prime);
     const head = Math.floor(Math.random() * 1e9);
     bike.setHead(head);
-    const at = packPlace(k, n, bike.spec.scale);
+    const at = packPlace(k, n, bike.spec.scale, this.lane / this.t.laneWidth, packColumns(prime, bike.spec.scale, this.lane / this.t.laneWidth));
     slot.root.add(bike.group);
     return {
       bike, ox: at.x, oz: at.z, pop, leave: -1, old: null, morph: 1,
@@ -2180,7 +2201,7 @@ export class View {
       const color = livePrime(machine(f)).color;
       // Is there already a bike in this lane? Then it changes into the new one where it is.
       const here = [...free].find(
-        (sl) => !this.lostPrimes.has(sl.number) && Math.abs(sl.x - targets[i]) < this.t.laneWidth * 0.5,
+        (sl) => !this.lostPrimes.has(sl.number) && Math.abs(sl.x - targets[i]) < this.lane * 0.5,
       );
       let slot: Slot;
       if (here) {
@@ -2291,7 +2312,7 @@ export class View {
     o.spreadMax = look.peelSpreadMax + Math.max(0, FLOCK.spread - look.peelSpreadMax) * flock;
     o.reflex = varietyReflex(look.peelReflex, vary);
     o.follow = look.peelFollow;
-    spreadPacks(p.x, p.z, p.lane, n, dir, this.t.laneWidth, vary, p.at);
+    spreadPacks(p.x, p.z, p.lane, n, dir, this.lane, vary, p.at);
     planPeel(p.at, p.z, p.id, n, dir, o, p.start);
     for (let i = 0; i < n; i++) p.riders[i].hold = p.start[i];
     p.riders.length = 0;
@@ -2315,7 +2336,7 @@ export class View {
    * timing at `vary` (0..1), and waiting while the rider waits its turn. Started from the formation's sweep. Returns how far it is from the rules' line, metres.
    */
   private riderSweep(r: Rider, lead: number, leadLane: number, shift: number, vary: number, dt: number, glide: number, firm: number, swingCalm: number): number {
-    const lw = this.t.laneWidth;
+    const lw = this.lane;
     let s = r.sweep;
     if (!s) s = r.sweep = { x: this.sweep.x, v: this.sweep.v, past: this.sweep.past };
     else {
@@ -2362,12 +2383,12 @@ export class View {
     // Near danger the sweep is held to the tightened cap too, and the rider matches the line's own speed.
     // (A calm lane change lets a rider trail further, pull more softly and wait out its turn for longer.)
     const loose = calmLoose(this.calm, this.peelLoose());
-    const cap = peelCap(this.t.laneWidth, loose, PEEL.tight, tight, look.peelTighten);
+    const cap = peelCap(this.lane, loose, PEEL.tight, tight, look.peelTighten);
     const k = Math.min(1, Math.max(0, tight * look.peelTighten));
     // The organic peel: each rider runs a little wide or tight while the line moves, and pulls its own way.
     const organic = look.peel > 0;
     if (organic) {
-      const lw = this.t.laneWidth;
+      const lw = this.lane;
       const moving = (chase / dt) * this.t.laneChangeTime / lw;
       rest -= Math.sign(chase) * peelBias(r.head, look.peelLines, moving) * lw;
     }
@@ -2397,7 +2418,7 @@ export class View {
       r.lagSpeed += (r.lag - was) / dt;
     }
     // Never more than a lane behind; near danger, drawn in to the tightened cap over a few frames.
-    const hard = loose * this.t.laneWidth;
+    const hard = loose * this.lane;
     let held = THREE.MathUtils.clamp(r.lag, -hard, hard);
     if (Math.abs(held) > cap) held = Math.sign(held) * (cap + (Math.abs(held) - cap) * Math.exp(-dt * TIGHTEN_PULL));
     if (held !== r.lag) {
@@ -2425,6 +2446,9 @@ export class View {
     const n = slot.pack.reduce((c, r) => c + (r.leave < 0 ? 1 : 0), 0);
     let k = 0;
     let depth = 0;
+    // how far the pack's riders are drawn either side of the slot (for the camera's fit on the wider ribbon)
+    let reachL = 0;
+    let reachR = 0;
     const rippling = (slot.packT ?? -1) >= 0;
     const air = this.t.rampAirTime;
     let packBack = 0;
@@ -2444,7 +2468,7 @@ export class View {
     // The flock (src/render/flock.ts): much looser, each rider within its lane's room, and its own fall back.
     const flock = Math.min(1, Math.max(0, look.flock));
     const lv = flock > 0 ? flockLoose(flock, FLOCK_LOOSE) : LOOSE;
-    const room = packRoom(this.t.laneWidth, slot.bike.spec.scale, look.drift * 0.5 * this.t.laneWidth);
+    const room = packRoom(this.lane, slot.bike.spec.scale, look.drift * 0.5 * this.lane);
     const m = slot.pack.length;
     if (this.packX.length < m) {
       this.packX = new Float64Array(m * 2);
@@ -2454,7 +2478,10 @@ export class View {
     }
     let live = 0;
     // (The flock's fall back is towards the back of the pack: none falls more than `FLOCK.past` behind its tail.)
-    const tail = n > 0 ? packPlace(n - 1, n, slot.bike.spec.scale).z : 0;
+    // (On the wider ribbon the pack spreads across with the lane, and the small primes ride three abreast: reach.ts.)
+    const wide = this.lane / this.t.laneWidth;
+    const cols = packColumns(slot.number, slot.bike.spec.scale, wide);
+    const tail = n > 0 ? packPlace(n - 1, n, slot.bike.spec.scale, wide, cols).z : 0;
     for (let i = 0; i < m; i++) {
       const r = slot.pack[i];
       let back = 0;
@@ -2463,11 +2490,11 @@ export class View {
       if (r.leave < 0) {
         // Close up or spread out as the pack changes size.
         rank = k;
-        const at = packPlace(k++, n, r.bike.spec.scale);
+        const at = packPlace(k++, n, r.bike.spec.scale, wide, cols);
         placeZ = at.z;
         // Loose packs (Ed, 2026-12-08: "Columns of riders line up too neatly"): each rider a little off its place, its own way.
         const off = loosen > 0 ? looseOffset(r.head, at.x, r.bike.spec.scale, loosen, LOOSE_OFF, lv) : null;
-        const ax = at.x + (off ? off.x : 0);
+        const ax = at.x + (off ? off.x * wide : 0);
         const az = at.z + (off ? off.z : 0);
         const ease = Math.min(1, dt * 12);
         r.ox += (ax - r.ox) * ease;
@@ -2484,7 +2511,7 @@ export class View {
       if (loosen > 0 && loose > 0) {
         // ...and a slow wander of its own on top, so the loose shape breathes.
         const w = looseWander(r.head, r.bike.spec.scale, t, loosen, LOOSE_OFF, lv);
-        x += w.x;
+        x += w.x * wide;
         z += w.z;
       }
       if (flock > 0) {
@@ -2578,6 +2605,14 @@ export class View {
       } else if (r.hop) r.hop = undefined;
       r.airY = hopY;
       r.bike.group.position.set(x, hopY, z);
+      if (r.leave < 0) {
+        // (as wide as it looks from the camera: a rider dropped back towards it stands further out on screen)
+        const camD = Math.max(2, this.camera.position.z);
+        const near = camD / Math.max(camD * 0.4, camD - (rootBack + z));
+        const wx = this.camX + (slot.root.position.x + x - this.camX) * near - slot.root.position.x;
+        reachL = Math.min(reachL, wx);
+        reachR = Math.max(reachR, wx);
+      }
       r.bike.group.rotation.x = hopPitch;
       r.bike.group.rotation.y = yaw;
       // ...and leans into their own move on top of the pack's lean.
@@ -2678,6 +2713,8 @@ export class View {
         this.putJacket(slot, r, slot.number);
       }
     }
+    slot.reachL = reachL;
+    slot.reachR = reachR;
     return depth;
   }
 
@@ -2767,7 +2804,7 @@ export class View {
     const k = this.equationK;
     // The camera's pull-back for the equation: while it shows, back while the "=" is short of the room the
     // dial needs beside it, in again once there is room to spare (so it settles, not hunting); home after.
-    const shiftMax = Math.min(2 * this.t.laneWidth, this.equationShiftRoom);
+    const shiftMax = Math.min(2 * this.lane, this.equationShiftRoom);
     if (want === 1 && a.w > 0.5 && this.equationRoom > 0) {
       const short = this.equationRoom - a.x;
       if (short > 0) {
@@ -2798,7 +2835,7 @@ export class View {
       if (r.w > 0.01 && (left.w <= 0.01 || r.x < left.x)) left = r;
     }
     const p = this.equalsPlace[0];
-    p.x = left.x - this.t.laneWidth / 2;
+    p.x = left.x - this.lane / 2;
     p.y = left.y + TIMES_HEIGHT;
     p.z = left.z;
     p.w = a.w;
@@ -2971,6 +3008,9 @@ export class View {
   }
 
   render(state: SimState, alpha: number, dt: number): void {
+    // The wider ribbon (ribbonWidth.ts): the drawn lane eases wider with the void (strip.here, as of the last frame).
+    this.lane = this.t.laneWidth * ribbonLaneScale(this.hyperspace.here, look.ribbonWidth);
+    this.rings.laneWidth = this.lane;
     const dist = state.prevDist + (state.dist - state.prevDist) * alpha;
     const leadLane = state.prevLeadX + (state.leadX - state.prevLeadX) * alpha;
 
@@ -3072,7 +3112,7 @@ export class View {
     this.wrecks.update(dist, dt, this.bursts, !state.alive || this.wipeShot, this.lift);
     // Sparks, debris and flashes rest on the surface as drawn: the road's levels and ramps, a broken deck, the
     // drawbridge's leaves (none over its channel), a jump ramp's face and the barriers (Ed, 2026-12-07: sparks clipped into the floor).
-    this.floor = roadFloor(this.lift, crossings, state.ramps, this.laneToX, { width: RAMP_WIDTH * this.t.laneWidth, length: RAMP_LENGTH, height: RAMP_HEIGHT },
+    this.floor = roadFloor(this.lift, crossings, state.ramps, this.laneToX, { width: RAMP_WIDTH * this.lane, length: RAMP_LENGTH, height: RAMP_HEIGHT },
       (d) => this.world.barriersAt(d),
     );
     this.bursts.update(dist, dt, this.lift, this.floor, this.elevation);
@@ -3100,6 +3140,14 @@ export class View {
     // --- Bikes --------------------------------------------------------------
     const alive = this.crashTime < 0;
     const leadX = this.laneToX(leadLane);
+    // The drawn lane widening or narrowing (ribbonWidth.ts) is not a move across: last frame's place and the sweep's
+    // gap are taken at this frame's lane width (exactly as before when the width holds).
+    if (this.lastLane !== this.lane) {
+      const r = this.lastLane > 0 ? this.lane / this.lastLane : 1;
+      this.lastLeadX *= r;
+      this.sweepGap *= r;
+      this.lastLane = this.lane;
+    }
     const lateralSpeed = dt > 0 ? (leadX - this.lastLeadX) / dt : 0;
     // How far the formation moved across this frame, and still has to go. When the formation has
     // just closed ranks its line jumps a lane; that is not a move, and `settle` slides the bikes over.
@@ -3110,7 +3158,7 @@ export class View {
     // The sweep (src/render/laneMass.ts): the line the bikes chase, in lanes. It follows the rules'
     // lane no faster than they move, but speeds up and brakes rather than starting and stopping dead,
     // and carries its speed through a run of presses. Closing ranks moves it with the line.
-    const lw = this.t.laneWidth;
+    const lw = this.lane;
     // (Closing ranks moves each rider's own sweep with the line too: src/render/riderVariety.ts.)
     const ranksShift = rebuilt ? leadLane - this.sweepLane : 0;
     if (rebuilt) {
@@ -3174,7 +3222,7 @@ export class View {
     if (togo > 0 && !this.changing) this.staggerStart(Math.sign(goal));
     this.shoved = Math.max(0, this.shoved - dt);
     this.changing = togo > 0 || sweeping;
-    const targetLean = alive ? THREE.MathUtils.clamp(-lateralSpeed * (MASS_LANE / this.t.laneWidth) * 0.022, -0.6, 0.6) : 0;
+    const targetLean = alive ? THREE.MathUtils.clamp(-lateralSpeed * (MASS_LANE / this.lane) * 0.022, -0.6, 0.6) : 0;
     this.lean += (targetLean - this.lean) * Math.min(1, dt * 14);
     // How fast it feels: 0 at the start, 1 at 65 m/s (the number 1,000), still growing, gently, past it.
     const feel = speedFeel(state.speed, this.t);
@@ -3187,10 +3235,13 @@ export class View {
     const leadAbove = drops.size ? Math.max(0, -this.mirrorY) : 0;
     let left = Infinity;
     let right = -Infinity;
+    // where the bikes are drawn, wander and late start and all (for the camera's fit on the wider ribbon)
+    let drawnLeft = Infinity;
+    let drawnRight = -Infinity;
     let leadSlot: Slot | undefined;
     let deepest = 0;
     // The formation is changing lanes: nobody wanders while that happens.
-    const shifting = Math.abs(lateralSpeed) > 0.5 * (this.t.laneWidth / MASS_LANE);
+    const shifting = Math.abs(lateralSpeed) > 0.5 * (this.lane / MASS_LANE);
     this.driftTime += dt * look.driftSpeed;
     this.landDip = 0;
     this.bridgeAir = false;
@@ -3287,11 +3338,11 @@ export class View {
         const calm = slot.calm * slot.calm * (3 - 2 * slot.calm);
         // A pack drifts as one, and only half as far: its riders already sit to either side of the line.
         const room = slot.power > 1 ? 0.5 : 1;
-        const drift = look.drift * room * this.t.laneWidth * calm * wander(this.driftTime, slot.phase);
+        const drift = look.drift * room * this.lane * calm * wander(this.driftTime, slot.phase);
         // Lean a touch into the drift, as into a lane change.
-        if (dt > 0) driftLean = THREE.MathUtils.clamp(-((drift - slot.drift) / dt) * (MASS_LANE / this.t.laneWidth) * 0.15, -0.08, 0.08);
+        if (dt > 0) driftLean = THREE.MathUtils.clamp(-((drift - slot.drift) / dt) * (MASS_LANE / this.lane) * 0.15, -0.08, 0.08);
         slot.drift = drift;
-        slot.x = leadX + state.facing * i * this.t.laneWidth + slot.settle + drift + slot.lag + mass;
+        slot.x = leadX + state.facing * i * this.lane + slot.settle + drift + slot.lag + mass;
       } else {
         slot.lean += (0 - slot.lean) * Math.min(1, dt * 14);
         for (const r of slot.pack) {
@@ -3309,7 +3360,7 @@ export class View {
       let fallPitch = 0;
       let above = 0;
       if (drops.size) {
-        const lane = slot.x / this.t.laneWidth + this.roadCentre;
+        const lane = slot.x / this.lane + this.roadCentre;
         const jag = (f: number) => laneJag(lane, f);
         const h = rideElevation(roads.road, dist, roads.aux, drops, jag);
         above = Math.max(0, h - roadElevation(roads.road, dist, roads.aux, drops));
@@ -3450,6 +3501,8 @@ export class View {
       // The camera and the headlight follow the lanes, not each bike's wander or late start, so those show.
       left = Math.min(left, slot.x - slot.drift - slot.lag - (slot.mass ?? 0));
       right = Math.max(right, slot.x - slot.drift - slot.lag - (slot.mass ?? 0));
+      drawnLeft = Math.min(drawnLeft, slot.x + (slot.reachL ?? 0));
+      drawnRight = Math.max(drawnRight, slot.x + (slot.reachR ?? 0));
       if (i === 0) leadSlot = slot;
     });
     // Bikes that have left the formation ease off and drop back out of sight.
@@ -3497,6 +3550,12 @@ export class View {
       this.ridePack(slot, g.v, dt, dist, back, streak, true);
     }
 
+    // On the wider ribbon (ribbonWidth.ts) a lane change's trailing riders and the spread packs reach further out in
+    // metres, so the camera frames where every rider is drawn as well as the lanes, by how far the lane has widened (0 in
+    // the city: exactly as before, where it follows the lanes only, so a bike's wander and late start show).
+    const widened = Math.min(1, Math.max(0, (this.lane / this.t.laneWidth - 1) / 0.4));
+    const fitLeft = this.slots.length ? Math.min(left, left + (drawnLeft - left) * widened) : left;
+    const fitRight = this.slots.length ? Math.max(right, right + (drawnRight - right) * widened) : right;
     const centre = this.slots.length ? (left + right) / 2 : leadX;
     const span = this.slots.length ? right - left : 0;
 
@@ -3512,7 +3571,7 @@ export class View {
     const speedK = Math.min(1, feel);
     // Pull back a little when the formation is wide.
     // (`cinematic.laneFit` 1: by its width in lanes, as on 2.4 m lanes, so the bikes keep their size on screen.)
-    const spanFit = span * THREE.MathUtils.lerp(1, MASS_LANE / this.t.laneWidth, THREE.MathUtils.clamp(cinematic.laneFit, 0, 1));
+    const spanFit = span * THREE.MathUtils.lerp(1, MASS_LANE / this.lane, THREE.MathUtils.clamp(cinematic.laneFit, 0, 1));
     const wide = spanFit * THREE.MathUtils.lerp(0.25, 0.55, tall);
     // Low and close behind the bikes: the nearer the road, the faster it feels.
     // Back and up for big machines (the size is the prime's: Ed, 2026-12-08, question 496), so a hulking
@@ -3532,7 +3591,12 @@ export class View {
     if (this.slots.length) {
       const baseFov = THREE.MathUtils.lerp(68, 84, tall) + speedK * 14;
       const across = Math.tan(THREE.MathUtils.degToRad(baseFov / 2)) * this.camera.aspect;
-      const need = Math.max(0, ((right - left) / 2 + CAMERA_FIT_MARGIN) / across - camZ);
+      // (On the wider ribbon, ribbonWidth.ts, the bikes stay their size on screen (Ed, question 544: "1.5x, bikes stay
+      // big"): the camera does not back off for the ribbon's extra width, whose edges spill past the frame, only as far
+      // as the formation itself needs, framed where its riders are drawn: fitLeft and fitRight.)
+      // (and a little more room at the edges there, CAMERA_FIT_WIDE: the riders' own sway and the director's moves reach
+      // further on the wider lanes)
+      const need = Math.max(0, ((fitRight - fitLeft) / 2 + CAMERA_FIT_MARGIN + CAMERA_FIT_WIDE * widened) / across - camZ);
       this.camFit += (need - this.camFit) * Math.min(1, dt * 4);
     } else this.camFit += (0 - this.camFit) * Math.min(1, dt * 4);
     camZ += this.camFit;
@@ -3550,15 +3614,15 @@ export class View {
     const follow = THREE.MathUtils.clamp(cinematic.follow, 0, 1);
     const reach = camZ * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * this.camera.aspect - CAMERA_MARGIN;
     const camTarget = this.slots.length === 0 ? this.camX
-      : right - left > 2 * reach ? centre
-      : THREE.MathUtils.clamp(THREE.MathUtils.lerp(this.camRoad, this.camFollow, follow), right - reach, left + reach);
+      : fitRight - fitLeft > 2 * reach ? (fitLeft + fitRight) / 2
+      : THREE.MathUtils.clamp(THREE.MathUtils.lerp(this.camRoad, this.camFollow, follow), fitRight - reach, fitLeft + reach);
     // The equation's slide left never takes the formation's right side out of frame.
     this.equationShiftRoom = this.slots.length ? Math.max(0, camTarget - (right - reach)) : 0;
     this.camX += (camTarget - Math.min(this.equationShift, this.equationShiftRoom) - this.camX) * Math.min(1, dt * 9);
     // A sustained run across the lanes builds a gentle tilt and turn that eases in and out.
     const ease = Math.min(1, dt / CAMERA_SWAY_TIME);
     // (In lanes per second, as on 2.4 m lanes: the same run across the lanes sways it the same at any lane width.)
-    this.camSwayA += ((alive && dt > 0 ? (moved / dt) * (MASS_LANE / this.t.laneWidth) : 0) - this.camSwayA) * ease;
+    this.camSwayA += ((alive && dt > 0 ? (moved / dt) * (MASS_LANE / this.lane) : 0) - this.camSwayA) * ease;
     this.camSwayB += (this.camSwayA - this.camSwayB) * ease;
     const sway = Math.sign(this.camSwayB) * Math.min(1, (this.camSwayB / CAMERA_SWAY_FULL) ** 4);
     // Off the road's middle it turns a little back towards it, more on a tall screen, so the lanes on
@@ -3612,7 +3676,7 @@ export class View {
       open: this.crossings.length ? cityOpen(dist, this.crossings) : 0,
       drawbridge: this.crossings.length && drawbridgeAt(dist, this.crossings, 160) ? 1 : 0,
       drawbridgeLift: this.crossings.length ? bridgeLift(dist, this.crossings) : 0,
-      goreX: fork ? (fork.boundary + 0.5 - this.roadCentre) * this.t.laneWidth : null,
+      goreX: fork ? (fork.boundary + 0.5 - this.roadCentre) * this.lane : null,
     }, dt);
     const amount = THREE.MathUtils.clamp(cinematic.amount, 0, 1);
     this.sideW = 0;
