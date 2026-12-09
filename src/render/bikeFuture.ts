@@ -186,6 +186,9 @@ function smooth(pts: THREE.Vector3[], steps: number): THREE.Vector3[] {
   return new THREE.CatmullRomCurve3(pts).getPoints((pts.length - 1) * steps);
 }
 
+/** a light bike's wheel narrower than this share of its radius is a filled disc of light; wider, a solid band (Ed, 2026-12-09) */
+export const LIGHT_DISC_BELOW = 0.3;
+
 // ---------------------------------------------------------------------------------------------------
 // Wheels
 
@@ -232,9 +235,21 @@ export function futureWheel(kit: FutureKit, radius: number, width: number, x: nu
     for (let i = 0; i < spokes; i++) put(new THREE.BoxGeometry(radius * 1.56, 0.04, 0.03), mats.neon, 0, 0, 0, 0, 0, (i / spokes) * Math.PI);
     put(new THREE.TorusGeometry(radius * 0.18, 0.018, 4, 12), mats.core);
   } else {
-    // Rings of light: two side by side, a hub ring and spokes of light on both faces.
+    // Wheels of light (Ed, 2026-12-09: "Where there are parallel wheels, make them a solid band. Where there's a single
+    // wheel, make it a filled disc"): a wide wheel is one solid band of light round its rim, its two edges where the
+    // twin rings were; a narrow one (the rings would all but touch) a filled disc of light. Hub ring and spokes as before.
     const tube = 0.032 + 0.01 * g;
-    for (const side of [-1, 1]) put(new THREE.TorusGeometry(radius, tube, 4, 40), mats.neon, 0, 0, side * width / 2);
+    if (width < radius * LIGHT_DISC_BELOW) {
+      for (const side of [-1, 1]) {
+        const disc = new THREE.CircleGeometry(radius + tube, 40);
+        if (side < 0) disc.rotateY(Math.PI);
+        put(disc, mats.neon, 0, 0, side * width / 2);
+      }
+    } else {
+      const band = new THREE.CylinderGeometry(radius + tube, radius + tube, width + tube * 2, 40, 1, true);
+      band.rotateX(Math.PI / 2);
+      put(band, mats.neon);
+    }
     // (No bars across between the rings: seen end-on from behind they stacked into one glaring column.)
     put(new THREE.TorusGeometry(radius * 0.22, 0.04, 4, 14), mats.core);
     const spokes = 3 + Math.floor(g * 2.99);
