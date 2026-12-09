@@ -251,8 +251,7 @@ function impact() {
     for (const p of progs) {
       const e = (result.programs[p.key] ||= { ...p, users: [], scenes: {} });
       for (const u of p.users) if (!e.users.some((x) => x.l === u.l)) e.users.push(u);
-      e.compileMs = Math.min(e.compileMs || Infinity, p.compileMs || Infinity);
-      if (!Number.isFinite(e.compileMs)) e.compileMs = 0;
+      // (the first time a source is compiled: the browser caches programs by source, so a later page's is a cache hit)
     }
     const im = o.noImpact ? { used: [], impact: {}, noise: 0, size: [w, h] } : await page.evaluate(impact);
     for (const k of im.used) {
