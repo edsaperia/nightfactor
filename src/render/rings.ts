@@ -64,6 +64,9 @@ const PUZZLE_POLYGONS = 7;
 const SUNK_BURST_AHEAD = 2;
 /** the brightest a ring is drawn in any channel (but for the flare as the bikes pass through): under a pole's glow */
 export const RING_CAP = 0.85;
+/** the puzzle field's white rows: how much brighter, and their cap (past the bloom's threshold of 1) */
+const WHITE_BOOST = 3;
+const WHITE_CAP = 2.2;
 /**
  * Sparser far ahead (Ed, 2026-12-08): beyond about 300 m only every other ring is drawn, the ones in between fading in
  * as they come from RING_SPARSE_FAR to RING_SPARSE_NEAR metres ahead (never popping in).
@@ -205,6 +208,11 @@ float pulse(float s) {
 void main() {
   // the puzzle field (Ed, 2026-12-09): blue when the bikes fill every lane of the row, red when only some, else as ever
   vec3 uColor = vFill > 1.5 ? uFull : vFill > 0.5 ? uSome : uColorBase;
+  // (the puzzle field's unfilled rows a bright white, past the bloom's threshold like the riders and the poles: Ed,
+  // 2026-12-09, "the white ones should also be a bright white, like the other white things"; they were the hot colour
+  // part way to white, under RING_CAP)
+  bool white = uSunk > 0.5 && vFill < 0.5;
+  if (white) uColor = vec3(1.0);
   float r = length(vQ);
   // A shape row (Ed, 2026-12-09): a regular polygon with its corners on the circle, turned by vTurn. r becomes the
   // distance out in units of the polygon's own outline (1 on it), so the line, halo and disc below draw it as a circle's.
@@ -271,7 +279,8 @@ void main() {
   // Always below the poles: never brighter than RING_CAP in any channel (a pole's glowing beam is well over 1.5, past the
   // bloom's threshold), so a hazard is never lost behind a ring row; a pulse close by goes a little over it, still under
   // a pole's beam, and only the flare as the bikes go through a ring, by the bikes, goes far above it.
-  float cap = mix(mix(${RING_CAP.toFixed(2)}, 1.3, wave * near), 3.0, clamp(vFlare, 0.0, 1.0));
+  if (white) col *= ${WHITE_BOOST.toFixed(1)};
+  float cap = mix(mix(white ? ${WHITE_CAP.toFixed(2)} : ${RING_CAP.toFixed(2)}, 1.3, wave * near), 3.0, clamp(vFlare, 0.0, 1.0));
   float peak = max(col.r, max(col.g, col.b));
   if (peak > cap) col *= cap / peak;
   gl_FragColor = vec4(col, 1.0);
