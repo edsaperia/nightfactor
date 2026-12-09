@@ -224,6 +224,8 @@ if (params.has('loose')) look.packLoose = Number(params.get('loose')) || 0;
 if (params.has('flock')) look.flock = Number(params.get('flock')) || 0;
 if (params.has('leanmodel')) look.laneLeanModel = Number(params.get('leanmodel')) || 0;
 if (params.has('zeta')) look.zetaRange = Number(params.get('zeta')) || 0;
+// ?hyperlead=0 (or any strength) sets look.hyperLead, the lead-in to and out of hyperspace on the horizon.
+if (params.has('hyperlead')) look.hyperLead = Number(params.get('hyperlead')) || 0;
 // ?rivers=0 (or any share) sets look.rivers, the river crossings. ?river=near puts one just ahead (its near quay 250 m
 // on), with the next fork moved beyond it.
 if (params.has('rivers')) look.rivers = Number(params.get('rivers')) || 0;
@@ -1213,6 +1215,7 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'rivers', 0, 1, 0.05).name('rivers (bridge crossings)');
   looks.add(look, 'deckThickness', 0, 3, 0.05).name('deck thickness (flyovers, m)');
   looks.add(look, 'sky', 0, 1, 0.05).name('sky (sun, moon, stars, storm)');
+  looks.add(look, 'hyperLead', 0, 1, 0.05).name('hyperspace lead-in (horizon)');
   looks.add(view.sky, 'preset', ['', ...Object.keys(SKIES)]).name('sky: palette\'s own, or');
   looks.add({ strike: () => view.sky.strike() }, 'strike').name('lightning strike');
   looks.add(look, 'wet', 0, 2, 0.05);
