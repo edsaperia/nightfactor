@@ -2,18 +2,23 @@
  * The collection (Ed, 2026-12-09: "the basic idea of the puzzle should be around the order that you collect some
  * polygons. I think we can show the order of what you've collected by making the arches into your collection, front to
  * back, slowly spinning", then "start with no arch at all, and add one each time you go through a shape row (hyperspace
- * jump)"): the shapes of the ring rows the bikes have ridden through in this stretch of hyperspace, in order, as rings.ts
- * draws them (collection arches). Drawing only: the rules never see it, and a seeded run is unchanged.
+ * jump)", then "no, these appear over the zeros, like the arches do currently", then "each arch becomes a series of all
+ * shapes that you have collected so far during this stint in hyperspace (the collection resets if you go back to the
+ * city)"): the shapes of the ring rows the bikes have ridden through in this stretch of hyperspace, in order. rings.ts
+ * draws the whole of it at each zero, where the zero's gate stands: a short series of shapes front to back, the first
+ * collected nearest. Drawing only: the rules never see it, and a seeded run is unchanged.
  *
- * - Empty on entering hyperspace; a shape is appended each time the bikes go through a shape row's last ring (its +1).
- * - Only the last ARCH_MAX are shown: a sixth pushes the oldest out, and it fades where it stood while the rest move up.
- * - Cleared (every arch fading) when hyperspace ends. A wipeout in hyperspace ends it where the bikes crashed (sim.ts
+ * - Empty on entering hyperspace (no series at any zero); a shape is appended each time the bikes go through a shape
+ *   row's last ring (its +1), growing in at the back of every series in view.
+ * - Only the last ARCH_MAX are shown (a cap on what is drawn): one more pushes the oldest out, and it fades where it
+ *   stood while the rest move up. `total` counts them all.
+ * - Cleared (every shape fading) when hyperspace ends. A wipeout in hyperspace ends it where the bikes crashed (sim.ts
  *   wipeOut), so a wipeout clears it too.
- * - Each arch's slot (0 the nearest, the first collected) is eased, so the line closes up smoothly when one goes.
+ * - Each shape's slot (0 the nearest, the first collected) is eased, so the series closes up smoothly when one goes.
  */
 
-/** most arches shown at once: the last ARCH_MAX collected */
-export const ARCH_MAX = 5;
+/** most shapes shown in a series: the last ARCH_MAX collected */
+export const ARCH_MAX = 8;
 /** seconds an arch takes to grow in at the back of the line, and to fade out when it leaves */
 export const ARCH_GROW = 0.6;
 export const ARCH_FADE = 0.6;

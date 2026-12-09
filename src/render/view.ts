@@ -1650,7 +1650,7 @@ export class View {
           this.bursts.ring(slot.x, e.ramp.d, c, 9, 0.5);
         }
         this.rings.burst(this.laneToX(e.ramp.lane), e.ramp.id);
-        // its shape joins the collection, an arch at the back of the line ahead (collection.ts; Ed, 2026-12-09)
+        // its shape joins the collection, at the back of the series of shapes at each zero (collection.ts; Ed, 2026-12-09)
         this.rings.collection.add(rowSides(e.ramp.id));
         this.fovKick = Math.max(this.fovKick, 5);
       } else if (e.type === 'jump') {
@@ -3237,6 +3237,7 @@ export class View {
         const xl = this.laneToX(e.left - 0.5), xr = this.laneToX(e.right + 0.5);
         return { centre: (xl + xr) / 2, half: (xr - xl) / 2 };
       },
+      this.hyperspace.zerosAhead(dist),
     );
     // The collection is hyperspace's: it fades when hyperspace ends, a wipeout's end of it too (collection.ts).
     if (!inHyperspace(state, dist)) this.rings.collection.clear();
