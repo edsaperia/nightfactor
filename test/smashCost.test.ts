@@ -7,9 +7,10 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
-import { clearSfxTakes, prepareSfxTakes, preparedTakes, Sfx, SMASH_SIZES, SMASH_TAKES, WALL_PARTS, smashSizeIndex } from '../src/audio/sfx';
+import { clearSfxTakes, POLE_CRASHES, POLE_PITCH, POLE_TAKES, prepareSfxTakes, preparedTakes, Sfx, SMASH_SIZES, SMASH_TAKES, WALL_PARTS, smashSizeIndex } from '../src/audio/sfx';
 import { Bursts, SPARE_BURSTS, SPARE_RINGS } from '../src/render/bursts';
 import { sizeForLevel } from '../src/sim/sim';
+import { POLE_VARIANT_RANGES, POLE_VOICINGS, randomVariant } from '../src/audio/poleSounds';
 
 // --- A stand-in for Web Audio that counts the nodes made ------------------------------------------
 class Param {
@@ -25,8 +26,11 @@ class Node {
   detune = new Param();
   Q = new Param();
   playbackRate = new Param();
+  pan = new Param();
   type = '';
   buffer: unknown = null;
+  curve: unknown = null;
+  loop = false;
   connect(): void {}
   disconnect(): void {}
   start(): void {}
@@ -46,6 +50,8 @@ class FakeContext {
   createOscillator(): Node { return this.node(); }
   createBiquadFilter(): Node { return this.node(); }
   createBufferSource(): Node { return this.node(); }
+  createWaveShaper(): Node { return this.node(); }
+  createStereoPanner(): Node { return this.node(); }
   createBuffer(_c: number, length: number): FakeBuffer { return new FakeBuffer(length); }
 }
 class FakeOffline extends FakeContext {
@@ -91,7 +97,7 @@ describe('the smash sound', () => {
   it('is one node per smash, and per wall, once the takes are rendered', async () => {
     const { ctx, sfx } = make();
     await prepareSfxTakes(0);
-    expect(preparedTakes()).toBe(SMASH_SIZES * SMASH_TAKES + WALL_PARTS);
+    expect(preparedTakes()).toBe(SMASH_SIZES * SMASH_TAKES + WALL_PARTS + POLE_CRASHES.length * POLE_TAKES);
     for (const level of [2, 3, 7, 13, 37, 41, 9973]) {
       const before = ctx.nodes;
       sfx.smash(sizeForLevel(level));
@@ -121,6 +127,91 @@ describe('the smash sound', () => {
     await prepareSfxTakes(0);
     // The longest smash (size 2.64): its boom ends by 0.84 s, its last clatter by 0.71 s.
     expect(Math.min(...lengths)).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe('the pole crash (Ed, 2026-12-09: explosive glass, then the power going down)', () => {
+  it('is hundreds of nodes synthesised on the spot, until the takes are ready', () => {
+    const { ctx, sfx } = make();
+    const before = ctx.nodes;
+    sfx.poleCrash('bike');
+    expect(ctx.nodes - before).toBeGreaterThan(150);
+  });
+
+  it('is one node for a lost bike and a wipeout, two for a rider of a pack (softer), once the takes are rendered', async () => {
+    const { ctx, sfx } = make();
+    await prepareSfxTakes(0);
+    for (const [crash, nodes] of [['bike', 1], ['wipeout', 1], ['pack', 2]] as const) {
+      const before = ctx.nodes;
+      sfx.poleCrash(crash);
+      expect(ctx.nodes - before).toBe(nodes);
+    }
+  });
+
+  it('is never the same twice running (Ed, 2026-12-09: "so it\'s not identical every time"): another take, another pitch', async () => {
+    const { ctx, sfx } = make();
+    await prepareSfxTakes(0);
+    const played: { buffer: unknown; rate: number }[] = [];
+    const make1 = ctx.createBufferSource.bind(ctx);
+    ctx.createBufferSource = () => {
+      const n = make1();
+      queueMicrotask(() => played.push({ buffer: n.buffer, rate: n.playbackRate.value }));
+      return n;
+    };
+    for (const crash of ['bike', 'wipeout'] as const) {
+      played.length = 0;
+      for (let i = 0; i < 24; i++) sfx.poleCrash(crash);
+      await Promise.resolve();
+      expect(played).toHaveLength(24);
+      expect(new Set(played.map((p) => p.buffer)).size).toBe(POLE_TAKES);
+      for (let i = 1; i < played.length; i++) expect(played[i].buffer).not.toBe(played[i - 1].buffer);
+      for (const p of played) {
+        const cents = 1200 * Math.log2(p.rate || 1);
+        expect(Math.abs(cents)).toBeLessThanOrEqual(POLE_PITCH + 1e-9);
+      }
+      expect(new Set(played.map((p) => p.rate)).size).toBeGreaterThan(20);
+    }
+  });
+
+  it('draws each variant within its ranges, every voicing among them', () => {
+    let seed = 7;
+    const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const voicings = new Set<number>();
+    for (let i = 0; i < 2000; i++) {
+      const v = randomVariant(rand);
+      voicings.add(v.voicing);
+      expect(v.voicing).toBeGreaterThanOrEqual(0);
+      expect(v.voicing).toBeLessThan(POLE_VOICINGS.length);
+      for (const [key, [lo, hi]] of Object.entries(POLE_VARIANT_RANGES)) {
+        const x = v[key as keyof typeof POLE_VARIANT_RANGES];
+        expect(x).toBeGreaterThanOrEqual(lo);
+        expect(x).toBeLessThanOrEqual(hi);
+      }
+    }
+    expect(voicings.size).toBe(POLE_VOICINGS.length);
+  });
+
+  it('renders its takes in stereo, the wipeout longest', async () => {
+    const made: { channels: number; seconds: number }[] = [];
+    g.OfflineAudioContext = class extends FakeOffline {
+      constructor(c: number, length: number, rate: number) {
+        super(c, length, rate);
+        made.push({ channels: c, seconds: length / rate });
+      }
+    };
+    await prepareSfxTakes(0);
+    const stereo = made.filter((m) => m.channels === 2);
+    expect(stereo).toHaveLength(POLE_CRASHES.length * POLE_TAKES);
+    expect(Math.max(...stereo.map((m) => m.seconds))).toBeGreaterThanOrEqual(1.8);
+  });
+
+  it('can still play any take Ed chose from (the debug panel), the bloom before it among them', () => {
+    const { ctx, sfx } = make();
+    for (const id of ['bloom', 'lightsglass', 'lg075', 'crt', 'no such take']) {
+      const before = ctx.nodes;
+      sfx.poleTake(id, 1);
+      expect(ctx.nodes - before).toBeGreaterThan(10);
+    }
   });
 });
 

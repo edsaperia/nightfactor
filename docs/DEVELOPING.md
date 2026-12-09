@@ -34,6 +34,10 @@ Useful addresses while developing:
 - `/garage.html?obstacles` shows what stands for each prime in the road. `?obstacles=close` shows each on its own, framed to fit and named (`&cols=3&from=6&count=6` for larger cells, a few at a time).
 - `/garage.html?palettes` shows every palette's prime scale side by side, as deuteranopia sees it too, with the colour difference between neighbours. On the prime ladder, P steps through the palettes; `?palette=` works there as well.
 
+## The pole-crash takes
+
+The debug panel's Look folder has *play 6 random pole hits (lost bike)* and *(wipeout)*: six of the game's pole crashes one after another, to hear how much they vary (each a different take and pitch; the sound must have started, so tap into play first). It also has *pole crash sound*: *the game's (7b / 7)* is the sound in play (a lost bike 7b's wipeout take, a wipeout 7's; Ed, 2026-12-09), played from takes rendered behind the loading screen; any other choice is one of the takes Ed chose from (`POLE_SOUNDS` in `src/audio/poleSounds.ts`), synthesised on the spot at every pole hit: *Bloom (before)*, the sound before (`Sfx.obliterate`); round 3's six (*Shatter and CRT*, *Turbine*, *Short circuit*, *Implode and cut*, *Bit fade*, *Lights out*); 7 (*Lights out + bit-fade glass*) and its shorter cuts 7a to 7d. Rounds 1 (glass and glitches) and 2 (explosions) are in the history of the branch `claude/pole-crash-sounds`. Ed's listening page was a private Artifact built from offline renders of these (OfflineAudioContext in headless Chromium, the game's own `Sfx`, through a copy of the master limiter, loudness-matched with ffmpeg's `ebur128`).
+
 ## The whisper
 
 The whisper (`src/audio/whisper.ts`, Ed 2026-12-08, questions 510 and 511) reads Olga Holtz's *The Riemann Hypothesis for humans* during play, more or less continuously: a break of 3 to 10 s between lines.
