@@ -25,6 +25,7 @@ import { buildFutureBike, futureWheel, type FutureKit } from './bikeFuture';
 import { buildLightFigure, figureScale } from './lightFigure';
 import { armReach, gripArm, holdOn, slideFor, type ArmReach } from './armIK';
 import { buildHandlebars, type BarKind } from './handlebars';
+import { stripeGeometry, stripeLook } from './stripes';
 
 /** How bright the lines of light are on the energy machines (phase, light, starship): over the bloom's threshold of 1, so
  * their struts glow and bloom a little (Ed, 2026-12-09); 1.3 until then. The other bikes' neon is 2.2. */
@@ -709,12 +710,18 @@ export const PAINTS: readonly number[] = [
   0xc8161c, 0xc8161c, 0xb0101c, 0xe8e6e2, 0x0d0d11, 0xe8ae0e, 0xe0531a, 0x1d4cc4, 0x0e8a86, 0x6a28b0, 0xa2a8b2, 0x78c01c, 0xd8367e,
 ];
 let paintCount = 0;
-export function nextPaint(): number {
-  let h = Math.imul(++paintCount, 2654435761) >>> 0;
+/** a scrambled number from 0 to 1 for the n-th bike built, k-th draw */
+function dice(n: number, k: number): number {
+  let h = Math.imul(n * 7 + k, 2654435761) >>> 0;
   h ^= h >>> 15;
   h = Math.imul(h, 2246822519) >>> 0;
-  h ^= h >>> 13;
-  return PAINTS[h % PAINTS.length];
+  h = (h ^ (h >>> 13)) >>> 0;
+  return h / 4294967296;
+}
+/** The next bike's paint, and its stripes' numbers (stripes.ts). */
+export function nextPaint(): { paint: number; stripe: [number, number, number] } {
+  const n = ++paintCount;
+  return { paint: PAINTS[Math.floor(dice(n, 0) * PAINTS.length)], stripe: [dice(n, 1), dice(n, 2), dice(n, 3)] };
 }
 
 export function buildBike(spec: BikeSpec): Bike {
@@ -774,7 +781,8 @@ export function buildBike(spec: BikeSpec): Bike {
     m.envMapIntensity = 1.1;
     return m;
   };
-  const body = gloss(spec.hostile ? spec.bodyColor : nextPaint(), 0.3, 0.2);
+  const sprayed = nextPaint();
+  const body = gloss(spec.hostile ? spec.bodyColor : sprayed.paint, 0.3, 0.2);
   const trim = gloss(spec.hostile ? spec.trimColor : 0x16161b, 0.5, 0.38);
   const rubber = worn(0x18181c, 0.0, 1.0, 5);
   const metal = worn(0xa9aebb, 1.0, 0.5, 2);
@@ -1239,9 +1247,27 @@ export function buildBike(spec: BikeSpec): Bike {
   const rs = spec.riderScale;
   const gripAt = hip.clone().lerp(barAt, rs);
   const barKind: BarKind = cowl ? 'cowl' : (kit ? spec.style : style) as BarKind;
-  buildHandlebars({ rod, box, track, add }, { metal: bars === neon ? neon : metal, trim, body, neon, plate }, {
+  // (made quietly: a new object's id draws on Math.random, and a seeded run's draws stay as they were)
+  quietly(() => buildHandlebars({ rod, box, track, add }, { metal: bars === neon ? neon : metal, trim, body, neon, plate }, {
     kind: barKind, mount: barAt, grip: gripAt, hand: (barHalf - 0.04) * rs, rs, forkZ: spec.frontWidth / 2 + 0.035,
-  });
+  }));
+
+  // Go-faster stripes on about two bikes in five (Ed, 2026-12-09: "occasional go-faster stripes would be nice
+  // too"), laid over the bodywork from tail to nose (stripes.ts), in a gloss that stands out from the paint:
+  // white on a dark paint, black on a light one, now and then another of the paints. One mesh. (Made quietly:
+  // a new object's id draws on Math.random, and a seeded run's draws stay as they were.)
+  const stripes = spec.hostile || energyClass ? null : stripeLook(sprayed.stripe[0], sprayed.stripe[1], bw);
+  if (stripes) {
+    quietly(() => {
+      const paint = profile.children.filter((o) => (o as THREE.Mesh).isMesh && (o as THREE.Mesh).material === body);
+      const geo = stripeGeometry(profile, paint, stripes, tailTip.x - 0.1, nose.x + 0.05, 3);
+      if (!geo) return;
+      const light = new THREE.Color(sprayed.paint).getHSL({ h: 0, s: 0, l: 0 }).l > 0.45;
+      const other = PAINTS[Math.floor(sprayed.stripe[2] * PAINTS.length)];
+      const colour = sprayed.stripe[2] < 0.3 && other !== sprayed.paint ? other : light ? 0x101014 : 0xf0efe9;
+      add(new THREE.Mesh(track(geo), gloss(colour, 0.3, 0.2)));
+    });
+  }
 
   // Exhausts, with a glow at the tips.
   if (cowl) {
