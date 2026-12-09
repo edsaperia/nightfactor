@@ -6,9 +6,9 @@
  * when slowest"; "not crouching, just standing with arms by their sides, arms and legs slightly apart, and
  * they tilt forward with speed"; "a pose a bit like when someone does ski jump"): a straight figure, arms
  * held back along the sides and a little out, legs a little apart in a V, the whole body leaning forward
- * from the feet. How far it leans follows the number (`figureTilt`): upright at 100 million (Ed's mark; the
- * bikes now come back to the city below 500 million, question 543, where it leans about 19°), already leaning at a
- * billion, where hyperspace begins, and flat, headfirst,
+ * from the feet. How far it leans follows the number (`figureTilt`): upright at 500 million, where the bikes come
+ * back to the city (Ed, 2026-12-09, question 545: "Upright at 500 million"; it was 100 million, question 497), already
+ * leaning a little at a billion, where hyperspace begins (about 10°), and flat, headfirst,
  * at ten trillion. Faster still it turns into a stream of glittering light (`figureGlitter`), all glitter
  * from a quadrillion to the ceiling.
  *
@@ -28,15 +28,17 @@ import { addRemap } from './remap';
 import { JacketShow } from './jacket';
 import type { Bike, BikeSpec, RiderPose } from './bike';
 
-/** the lean for a number (radians): 0 at 100 million and below, about 28° at a billion, 90° at the ceiling */
+/** the lean for a number (radians): 0 at 500 million (UPRIGHT_AT) and below, about 10° at a billion, 90° from ten trillion to the ceiling */
 export function figureTilt(n: number): number {
-  const t = Math.max(0, Math.min(1, (Math.log10(Math.max(1, n)) - 8) / (FLAT_AT - 8)));
-  // Easing out: leaning from the start, about 27° at a billion, settling gently into flat at ten trillion.
+  const t = Math.max(0, Math.min(1, (Math.log10(Math.max(1, n)) - UPRIGHT_AT) / (FLAT_AT - UPRIGHT_AT)));
+  // Easing out: leaning from the start, about 10° at a billion, 39° at ten billion, settling gently into flat at ten trillion.
   return (Math.PI / 2) * (1 - Math.pow(1 - t, 1.6));
 }
 
 /** the power of ten at which a figure is flat, headfirst (ten trillion), and where it is all glitter (a quadrillion) */
 const FLAT_AT = 13;
+/** log10 of the number where a figure stands upright: 500 million, where hyperspace ends (Ed, 2026-12-09, question 545; it was 8, 100 million) */
+const UPRIGHT_AT = Math.log10(5e8);
 const GLITTER_AT = 15;
 
 /**
