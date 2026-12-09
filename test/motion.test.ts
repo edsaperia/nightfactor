@@ -82,8 +82,8 @@ describe('idle motion', () => {
     }
   });
 
-  it('mechs, the spider tank, the walker, the radar, the drill and the bucket wheel move', () => {
-    for (const [id, cls] of [['war-mech', 'titan'], ['spider-tank', 'war'], ['walker', 'war'], ['hover-tank', 'war'], ['super-tank', 'war'], ['bucket-wheel', 'industry'], ['radar-crawler', 'colossus'], ['drill-rig', 'colossus']] as const) {
+  it('mechs (heavy and light), the walker, the radar and the heavy tanks move', () => {
+    for (const [id, cls] of [['war-mech', 'titan'], ['walker', 'war'], ['hover-tank', 'war'], ['super-tank', 'war'], ['light-mech', 'industry'], ['heavy-tank', 'industry'], ['land-fortress', 'colossus'], ['radar-crawler', 'colossus']] as const) {
       expect(moving(variantModel(byId(id), 0, cls, 2)), id).toBeGreaterThan(0);
     }
     // The squatted freight pods' dish and washing.

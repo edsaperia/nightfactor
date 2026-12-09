@@ -4,14 +4,15 @@
  * catalogue, in the setting: a cyberpunk city in decline, faded paint tinted by the palette, nearly all
  * carrying a light, a fire or reflective strips.
  *
- * - Heavy industry, 67 to 97 (alongside the huge ladder): haul truck, crawler crane, road-train,
- *   recycling harvester; bucket-wheel excavator and tunnel borer as two-lane pieces.
- * - War machines, 101 to 139: hover tank, spider tank, two-legged walker, missile carrier; super-heavy
+ * - 67 to 97 (alongside the huge ladder): no machines of its own here any more (Ed, 2026-12-09: "remove the
+ *   industrial machinery, replace with smaller mechs / bigger tanks"): light mechs (mechs.ts) and heavy tanks
+ *   (tanks.ts), placed by the catalogue, and the crawler crane, brought back (question 557).
+ * - War machines, 101 to 139: hover tank, two-legged walker (the spider tank went, Ed, 2026-12-09: "spider things don't read well"), missile carrier; super-heavy
  *   tank and self-propelled artillery as two-lane pieces.
  * - Titans, 149 to 199: landship, crawler transporter and mobile factory across three lanes, and the arches. The
  *   heavy mechs (one lane, striding over two, felled across two or three) are in mechs.ts.
  *
- * Original designs: each starts from a real kind of machine (mining, freight, military engineering)
+ * Original designs: each starts from a real kind of machine (freight, military engineering)
  * rather than from any film's or game's; the note on each says what it deliberately is not.
  *
  * Built in the model's own frame, as the kit: front toward the far end of the road (-z), its back (what
@@ -23,7 +24,7 @@ import * as THREE from 'three';
 import { pick, range, type Rng } from '../sim/rng';
 import { AMBER, C, cylGeo, dim, Kit, L, PLASMA, type V3 } from './obstacleModels';
 import type { MotionKind } from './motion';
-import { axles, belly, chevrons, COLUMN, FADED, fire, lamp, LX, OLIVE, post, rearEnd, SQ, truckCab, wheel } from './obstacleKit';
+import { axles, belly, chevrons, COLUMN, FADED, fire, lamp, LX, OLIVE, post, rearEnd, SQ, truckCab } from './obstacleKit';
 
 /** A tier's box: half length, half width, height (model units), as the catalogue's `Box`. */
 export interface MachineBox {
@@ -44,7 +45,6 @@ export const MACHINE = {
   mineYellow: 0x9a7a26, safety: 0x9a4a1e, grime: 0x3a3630, rustRed: 0x6a2e1e, warGrey: 0x4a5058, sand: 0x7a6a4a,
   navy: 0x2e3a48, bone: 0x8a8578, ox: 0x5a2420,
 } as const;
-const IND_PAINTS = [MACHINE.mineYellow, MACHINE.safety, FADED.mustard, FADED.offWhite, FADED.sage];
 const WAR_PAINTS = [OLIVE, MACHINE.warGrey, MACHINE.sand, FADED.slate];
 const TITAN_PAINTS = [MACHINE.warGrey, MACHINE.navy, MACHINE.bone, MACHINE.ox, OLIVE];
 
@@ -58,9 +58,6 @@ export function idle(k: Kit, on: boolean, kind: MotionKind, pivot: V3, axis: V3 
   if (on) k.moving(kind, pivot, axis, build, offset);
   else build();
 }
-
-/** A wheel rim of radius 1, reused. */
-const RIM = new THREE.TorusGeometry(1, 0.1, 6, 20);
 
 // --- Parts --------------------------------------------------------------------------
 
@@ -113,57 +110,12 @@ export function warnPanel(k: Kit, x0: number, x1: number, y: number, z: number, 
   chevrons(k, x0 + 0.05, x1 - 0.05, y, z + 0.035, h * 0.8, Math.max(4, Math.round((x1 - x0) / 0.3)));
 }
 
-// --- Heavy industry, 67 to 97 -----------------------------------------------------------
-
-/**
- * A mining haul truck: a cab perched on the left of a deck over huge tyres, the dump body raked back
- * and full of scrap, ladders up its front. A real kind of machine, drawn plain; no film's war truck.
- */
-export function haulTruck(k: Kit, box: MachineBox, b: number, rng: Rng): MachineBuilt {
-  const { L: hl, W: hw, H } = box;
-  const paint = pick(rng, IND_PAINTS);
-  const r = H * 0.27;
-  k.trim = 0.5;
-  k.tint = 0.6;
-  // Chassis and deck.
-  k.box('paint', MACHINE.grime, [0, r * 1.05, 0], [hw * 1.2, r * 0.7, hl * 1.7]);
-  k.box('paint', paint, [0, r * 1.75, -hl * 0.72], [hw * 2.0, 0.22, hl * 0.42]);
-  // The dump body: a raked tub over the back two thirds, its canopy over the cab.
-  const y0 = r * 1.5;
-  const lift = b === 1 ? 0.35 : 0.06;
-  k.frame([0, y0, hl * 0.25], [lift, 0, 0], 1, () => {
-    k.side('paint', paint, [[-hl * 0.9, H * 0.62], [-hl * 0.75, 0.15], [hl * 0.7, 0.15], [hl * 0.78, H * 0.38], [hl * 0.2, H * 0.48], [-hl * 0.6, H * 0.64]], hw * 2.05);
-    // Ribs down its sides; scrap heaped in it.
-    for (let i = 0; i < 6; i++) for (const s of [-1, 1]) k.box('paint', dim(paint, 0.75), [s * (hw * 1.03), H * 0.25, -hl * 0.6 + i * hl * 0.26], [0.08, H * 0.42, 0.14]);
-    for (let i = 0; i < 9; i++) k.box('metal', pick(k.seeds, [C.rust, C.gunmetal, FADED.rustBrown, C.steel]), [range(k.seeds, -hw * 0.8, hw * 0.8), H * 0.42 + range(k.seeds, 0, 0.35), range(k.seeds, -hl * 0.5, hl * 0.4)], [range(k.seeds, 0.3, 0.9), range(k.seeds, 0.2, 0.5), range(k.seeds, 0.4, 1.2)], [range(k.seeds, 0, 1), range(k.seeds, 0, 3), 0]);
-  });
-  k.tint = 0;
-  // Cab up on the deck's left, a ladder zig-zagging up the front.
-  k.box('paint', paint, [-hw * 0.5, r * 1.75 + 0.5, -hl * 0.78], [hw * 0.8, 0.9, 1.0]);
-  k.box('metal', C.glass, [-hw * 0.5, r * 1.75 + 0.6, -hl * 0.78 - 0.51], [hw * 0.7, 0.4, 0.02]);
-  k.beam('metal', C.steel, [hw * 0.6, 0.3, -hl * 0.95], [hw * 0.2, r * 1.75, -hl * 0.92], 0.06);
-  // Tyres: two at the front, four (in pairs) at the back.
-  for (const s of [-1, 1]) {
-    wheel(k, s * (hw - 0.22), -hl * 0.6, r, 0.5, C.gunmetal);
-    wheel(k, s * (hw - 0.22), hl * 0.5, r, 0.5, C.gunmetal);
-    wheel(k, s * (hw - 0.75), hl * 0.5, r, 0.45, C.gunmetal);
-  }
-  // Its axle casings and a scrap-packed under-guard between the tyres, down to the road.
-  belly(k, -hw + 0.98, hw - 0.98, -hl * 0.78, hl * 0.82, r * 1.45, MACHINE.grime);
-  // Seen from behind: tail lamps, a lit number board, chevrons on the tub's lip, floods on the canopy.
-  rearEnd(k, hl * 0.95, hw * 0.9, r * 1.1);
-  warnPanel(k, -hw * 0.95, hw * 0.95, y0 + H * 0.3, hl * 0.25 + hl * 0.82, 0.32);
-  flood(k, [hw * 0.7, r * 1.75 + 0.4, -hl * 0.5], k.roll(0.5));
-  beacons(k, [-hw * 0.5, r * 1.75 + 1.02, -hl * 0.78], 0.5);
-  k.tag([hw * 1.04, y0 + H * 0.3, hl * 0.1], 2.2, 0.8, 'x', Math.floor(range(k.seeds, 0, 8)));
-  if (b === 2) fire(k, [0, y0 + H * 0.5, hl * 0.1], 1.2);
-  k.trim = 1;
-  return { top: y0 + H * 0.68, debris: paint, lightPower: 40 };
-}
+// --- 67 to 97 ---------------------------------------------------------------------------
 
 /**
  * A crawler crane, abandoned mid-lift: tracks, a turntable house, its lattice boom folded down along
- * the road onto a rest, the hook block hanging over the back. A real kind of machine.
+ * the road onto a rest, the hook block hanging over the back. A real kind of machine. Removed with the
+ * industrial machinery and brought back (Ed, 2026-12-09, question 557: "bring back the crawler crane").
  */
 export function crawlerCrane(k: Kit, box: MachineBox, b: number, rng: Rng): MachineBuilt {
   const { L: hl, W: hw, H } = box;
@@ -212,171 +164,6 @@ export function crawlerCrane(k: Kit, box: MachineBox, b: number, rng: Rng): Mach
   return { top: H * 0.95, debris: paint, lightPower: 36 };
 }
 
-/**
- * A road-train: a bonneted prime mover hauling three tanker trailers nose to tail along the lane, the
- * last one scorched and leaking fire. Freight, not war: no spikes, no armour, no guns.
- */
-export function roadTrain(k: Kit, box: MachineBox, b: number, rng: Rng): MachineBuilt {
-  const { L: hl, W: hw, H } = box;
-  const paint = pick(rng, [FADED.bleachedBlue, FADED.dullRed, FADED.offWhite, FADED.cream]);
-  const len = hl * 2;
-  const cabLen = len * 0.2;
-  const trailers = 3;
-  const tlen = (len - cabLen) / trailers - 0.25;
-  k.trim = 0.5;
-  k.tint = 0.6;
-  truckCab(k, -hl, cabLen * 0.6, hw * 1.8, H * 0.72, paint, { hazards: true });
-  k.box('paint', paint, [0, H * 0.3, -hl + cabLen * 0.15], [hw * 1.4, H * 0.3, cabLen * 0.3]);
-  // Bull bar and roo lights.
-  k.box('metal', C.chrome, [0, H * 0.25, -hl - 0.05], [hw * 1.9, H * 0.25, 0.1]);
-  for (const s of [-1, 1]) lamp(k, LX.white, [s * hw * 0.6, H * 0.42, -hl - 0.1], [0.22, 0.14, 0.04], k.failing());
-  axles(k, hw * 0.95, [-hl + cabLen * 0.25, -hl + cabLen * 0.8], 0.45, 0.32);
-  for (let i = 0; i < trailers; i++) {
-    const z0 = -hl + cabLen + 0.25 + i * (tlen + 0.25);
-    const zc = z0 + tlen / 2;
-    const burnt = i === trailers - 1 && b !== 1;
-    k.tint = burnt ? 0 : 0.6;
-    k.put('paint', burnt ? 0x2a2420 : i % 2 ? dim(paint, 0.85) : FADED.offWhite, cylGeo(14), [0, H * 0.55, zc], [hw * 1.85 * SQ * 1.25, tlen - 0.3, H * 0.55], [Math.PI / 2, 0, 0]);
-    k.tint = 0;
-    k.box('paint', C.graphite, [0, H * 0.24, zc], [hw * 0.9, 0.14, tlen]);
-    axles(k, hw * 0.95, [z0 + tlen * 0.62, z0 + tlen * 0.82], 0.4, 0.3);
-    // A walkway and rail on top, a hazard diamond on the end.
-    k.box('metal', C.steel, [0, H * 0.83, zc], [0.4, 0.04, tlen * 0.8]);
-    k.box('glow', LX.reflect, [hw * 0.93, H * 0.55, zc], [0.01, 0.07, tlen * 0.85]);
-    k.box('glow', LX.hazardSign, [0, H * 0.55, z0 + tlen - 0.12], [0.4, 0.4, 0.02], [0, 0, Math.PI / 4]);
-    if (burnt) fire(k, [hw * 0.3, H * 0.75, zc + tlen * 0.2], 1.3);
-  }
-  // Under-run guards and spill skirts along the whole train, down to the road between the wheels.
-  belly(k, -hw * 0.72, hw * 0.72, -hl * 0.92, hl * 0.97, H * 0.34, C.graphite);
-  rearEnd(k, hl, hw * 0.9, 0.9);
-  k.trim = 1;
-  return { top: H * 0.86, debris: paint, lightPower: 40 };
-}
-
-/**
- * A recycling harvester (invented): a tracked hopper that chews scrap, a toothed drum at its front, a
- * conveyor climbing over its back to a bale chute, sorting lights still blinking. A city machine.
- */
-export function harvester(k: Kit, box: MachineBox, b: number, rng: Rng): MachineBuilt {
-  const { L: hl, W: hw, H } = box;
-  const paint = pick(rng, [FADED.sage, FADED.teal, MACHINE.mineYellow, FADED.mustard]);
-  k.trim = 0.5;
-  for (const s of [-1, 1]) track(k, s * (hw - 0.3), -hl * 0.7, hl * 0.6, 1.0, 0.6, 7);
-  // Between the tracks, down to the road: the scrap hopper's belly and its chain curtain (Ed crashed into a 97
-  // that looked as if a bike could ride between its tracks).
-  belly(k, -hw + 0.58, hw - 0.58, -hl * 0.7, hl * 0.62, 1.04, MACHINE.grime);
-  for (let i = 0; i < 7; i++) k.box('metal', C.gunmetal, [-hw + 0.7 + i * ((hw * 2 - 1.4) / 6), 0.55, hl * 0.62 + 0.03], [0.05, 0.9, 0.05]);
-  k.tint = 0.6;
-  // The body: a stepped hull, high at the front, a hopper mouth over the drum.
-  k.side('paint', paint, [[-hl * 0.75, 1.0], [-hl * 0.75, H * 0.85], [-hl * 0.3, H], [hl * 0.2, H], [hl * 0.35, H * 0.62], [hl * 0.65, H * 0.55], [hl * 0.65, 1.0]], hw * 1.75);
-  k.tint = 0;
-  // The toothed drum, low at the front, with its guard.
-  k.cyl('metal', C.gunmetal, [0, 0.75, -hl * 0.88], 0.65, hw * 1.9, 'x', 14);
-  for (let i = 0; i < 10; i++) {
-    const a = (i / 10) * Math.PI * 2;
-    k.box('metal', C.steel, [0, 0.75 + Math.sin(a) * 0.68 * SQ, -hl * 0.88 + Math.cos(a) * 0.68], [hw * 1.8, 0.1, 0.12], [a, 0, 0]);
-  }
-  // The conveyor over its back to the chute, a bale of crushed cans on it.
-  k.beam('metal', C.graphite, [0, H * 0.7, -hl * 0.1], [0, H * 1.1, hl * 0.9], 0.7, 0.12);
-  k.box('paint', pick(k.seeds, [C.rust, FADED.bleachedBlue, FADED.dullRed]), [0, H * 0.98, hl * 0.55], [0.6, 0.5, 0.6], [0.3, 0.2, 0]);
-  k.box('paint', MACHINE.grime, [0, H * 0.75, hl * 0.95], [0.9, 1.0, 0.5]);
-  // Sorting lamps along its flank (green, amber, red), floods and beacons, a lit screen on the back.
-  for (let i = 0; i < 6; i++) lamp(k, [L.green, L.amber, L.red][i % 3], [hw * 0.88, H * 0.7, -hl * 0.5 + i * 0.5], [0.02, 0.14, 0.2], i % 2 ? k.failing() : 0);
-  flood(k, [-hw * 0.5, H + 0.2, -hl * 0.2], k.roll(0.5));
-  beacons(k, [0, H + 0.12, hl * 0.1], 1.0);
-  k.box('glow', L.screen, [0, H * 0.4, hl * 0.66], [hw * 1.0, 0.4, 0.02], [0, 0, 0], k.failing());
-  rearEnd(k, hl * 0.65, hw * 0.88, 1.3);
-  if (b === 1) fire(k, [0, H * 0.95, -hl * 0.35], 1.1);
-  k.trim = 1;
-  return { top: H * 1.15, debris: paint, lightPower: 34 };
-}
-
-/**
- * A bucket-wheel excavator across two lanes (the mines' giant, cut down to road size): a tracked
- * house, a long boom with its toothed wheel reaching forward, a counterweight arm out back.
- */
-export function bucketWheel(k: Kit, box: MachineBox, b: number, rng: Rng): MachineBuilt {
-  const { L: hl, W, H } = box;
-  const { cx, hw } = spanOf(2, W);
-  const paint = pick(rng, [MACHINE.mineYellow, MACHINE.safety, FADED.offWhite]);
-  k.trim = 0.5;
-  for (const s of [-1, 1]) track(k, cx + s * (hw - 0.5), -hl * 0.25, hl * 0.55, 1.2, 0.9, 6);
-  // The lower carbody down to the road between the tracks, ballast blocks under the boom's foot.
-  belly(k, cx - hw + 0.92, cx + hw - 0.92, -hl * 0.25, hl * 0.6, 1.65, MACHINE.grime);
-  belly(k, cx - hw * 0.7, cx + hw * 0.7, -hl * 0.55, -hl * 0.25, 1.2, C.concrete);
-  k.tint = 0.6;
-  k.box('paint', MACHINE.grime, [cx, 1.4, hl * 0.15], [hw * 1.6, 0.5, hl * 0.7]);
-  k.box('paint', paint, [cx, 2.6, hl * 0.2], [hw * 1.3, 1.9, hl * 0.6]);
-  windows(k, cx - hw * 0.5, cx + hw * 0.5, 3.0, hl * 0.5 + 0.01, 5, 0.35);
-  // The boom forward and up to the wheel.
-  const foot: V3 = [cx - 0.4, 3.0, -hl * 0.1];
-  const hub: V3 = [cx - 0.5, H * 0.75, -hl * 0.95];
-  for (const s of [-1, 1]) k.beam('paint', paint, [foot[0] + s * 0.45, foot[1], foot[2]], [hub[0] + s * 0.3, hub[1], hub[2] + 1.0], 0.16);
-  k.beam('paint', dim(paint, 0.8), [foot[0], foot[1] + 0.9, foot[2]], [hub[0], hub[1] + 0.3, hub[2] + 1.0], 0.14);
-  k.tint = 0;
-  // The wheel: a rim and its buckets, turned across the road, slightly tilted.
-  const R = H * 0.42;
-  k.frame(hub, [0, 0.25, 0], 1, () => idle(k, b !== 2, 'wheel', [0, 0, 0], [1, 0, 0], () => {
-    k.put('metal', C.gunmetal, RIM, [0, 0, 0], [R, R, R], [0, Math.PI / 2, 0]);
-    k.cyl('metal', C.dark, [0, 0, 0], 0.4, 0.6, 'x', 10);
-    for (let i = 0; i < 10; i++) {
-      const a = (i / 10) * Math.PI * 2;
-      k.box('paint', paint, [0, Math.sin(a) * R, Math.cos(a) * R], [0.7, 0.5, 0.6], [a, 0, 0]);
-      for (let j = 0; j < 3; j++) k.box('metal', C.steel, [(j - 1) * 0.22, Math.sin(a) * (R + 0.32), Math.cos(a) * (R + 0.32)], [0.08, 0.2, 0.08], [a, 0, 0]);
-      k.beam('metal', C.graphite, [0, 0, 0], [0, Math.sin(a) * R, Math.cos(a) * R], 0.06);
-    }
-  }));
-  // Counterweight arm out over the back, cables to a mast.
-  k.beam('paint', paint, [cx + 0.3, 3.4, hl * 0.4], [cx + 0.5, 4.2, hl * 0.95], 0.3, 0.4);
-  k.box('paint', C.concrete, [cx + 0.5, 3.7, hl * 0.95], [1.4, 1.0, 0.8]);
-  k.beam('metal', C.steel, [cx, 3.6, hl * 0.1], [cx, H, hl * 0.2], 0.14);
-  k.cable([cx, H, hl * 0.2], hub, 0.3, 0.04);
-  k.cable([cx, H, hl * 0.2], [cx + 0.5, 4.2, hl * 0.95], 0.2, 0.04);
-  k.lamp([cx, H + 0.2, hl * 0.2], 1, 0.24);
-  warnPanel(k, cx - 0.8 + 0.5, cx + 0.8 + 0.5, 3.7, hl * 0.95 + 0.41, 0.6);
-  flood(k, [cx + hw * 0.6, 3.7, hl * 0.5 + 0.1], k.roll(0.4));
-  if (b === 1) fire(k, [cx - hw * 0.4, 1.9, hl * 0.3], 1.2);
-  k.tag([cx + hw * 0.66, 2.4, hl * 0.2], 2.4, 0.9, 'x', Math.floor(range(k.seeds, 0, 8)));
-  k.trim = 1;
-  return { top: H, debris: paint, lightPower: 44 };
-}
-
-/**
- * A tunnel borer on its transporter across two lanes: the round cutter head (discs and spokes) facing
- * away, the long shield behind it, segment cars and a site cabin at the back. A real kind of machine.
- */
-export function tunnelBorer(k: Kit, box: MachineBox, b: number, rng: Rng): MachineBuilt {
-  const { L: hl, W, H } = box;
-  const { cx, hw } = spanOf(2, W);
-  const paint = pick(rng, [MACHINE.safety, FADED.bleachedBlue, MACHINE.mineYellow]);
-  const R = Math.min(H * 0.48, hw * 0.95);
-  k.trim = 0.5;
-  // The transporter: a low bed on many small wheels.
-  k.box('paint', C.graphite, [cx, 0.5, 0], [hw * 1.9, 0.4, hl * 1.9]);
-  for (let i = 0; i < 7; i++) axles(k, hw * 0.98, [-hl * 0.85 + i * hl * 0.28], 0.3, 0.3);
-  k.tint = 0.6;
-  // The shield: a long cylinder lying along the road on the bed.
-  k.put('paint', paint, cylGeo(18), [cx, 0.7 + R, -hl * 0.15], [R * 2 * 1.0, hl * 1.3, R * 2 * SQ], [Math.PI / 2, 0, 0]);
-  for (let i = 0; i < 4; i++) k.put('paint', dim(paint, 0.7), cylGeo(18), [cx, 0.7 + R, -hl * 0.7 + i * hl * 0.4], [R * 2.04, 0.12, R * 2.04 * SQ], [Math.PI / 2, 0, 0]);
-  k.tint = 0;
-  // The cutter head at the far end, its discs and spokes.
-  k.put('metal', C.gunmetal, cylGeo(20), [cx, 0.7 + R, -hl * 0.82], [R * 2.1, 0.4, R * 2.1 * SQ], [Math.PI / 2, 0, 0]);
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2 + (b ? 0.3 : 0);
-    k.beam('metal', C.steel, [cx, 0.7 + R, -hl * 0.86], [cx + Math.cos(a) * R, 0.7 + R + Math.sin(a) * R * SQ, -hl * 0.86], 0.18, 0.1);
-  }
-  // The back: segment cars with stacked rings, a cabin with lit windows, beacons and chevrons.
-  for (let i = 0; i < 2; i++) for (let j = 0; j < 3; j++) k.box('paint', C.concrete, [cx + (i - 0.5) * hw * 0.9, 0.95 + j * 0.32, hl * 0.6], [hw * 0.8, 0.28, 1.6]);
-  k.box('paint', FADED.offWhite, [cx, 1.5, hl * 0.88], [hw * 1.6, 1.6, 0.4]);
-  windows(k, cx - hw * 0.7, cx + hw * 0.7, 1.7, hl * 0.88 + 0.21, 4, 0.4);
-  warnPanel(k, cx - hw * 0.9, cx + hw * 0.9, 0.55, hl * 0.95 + 0.04, 0.3);
-  beacons(k, [cx, 2.42, hl * 0.88], hw * 1.2);
-  k.box('glow', LX.reflect, [cx + R + 0.02, 0.7 + R, -hl * 0.15], [0.01, 0.1, hl * 1.1]);
-  flood(k, [cx - hw * 0.6, 0.7 + R * 2 + 0.3, hl * 0.2], k.roll(0.5));
-  k.tag([cx - R - 0.02, 0.7 + R, 0], 2.6, 1.0, '-x', Math.floor(range(k.seeds, 0, 8)));
-  k.trim = 1;
-  return { top: 0.7 + R * 2 * SQ + 0.4, debris: paint, lightPower: 40 };
-}
 
 // --- War machines, 101 to 139 -------------------------------------------------------------
 
@@ -420,63 +207,6 @@ export function hoverTank(k: Kit, box: MachineBox, b: number, rng: Rng): Machine
   if (b === 2) fire(k, [-hw * 0.5, lift + 1.3, hl * 0.45], 0.9);
   k.trim = 1;
   return { top: H, debris: paint, light: PLASMA.clone(), lightPower: 34 };
-}
-
-/** One jointed leg from a hip to a foot, through a knee raised above and outside both, with a pad at the foot. */
-function leg(k: Kit, colour: number, hip: V3, knee: V3, foot: V3, thick: number): void {
-  k.beam('paint', colour, hip, knee, thick, thick * 1.2);
-  k.beam('paint', dim(colour, 0.8), knee, foot, thick * 0.8, thick);
-  k.cyl('metal', C.gunmetal, knee, thick * 0.7, thick * 1.3, 'z', 10);
-  k.box('paint', C.dark, [foot[0], 0.08, foot[2]], [thick * 2.2, 0.16, thick * 2.2]);
-  k.beam('metal', C.chrome, [(hip[0] + knee[0]) / 2, (hip[1] + knee[1]) / 2 - thick, hip[2]], [knee[0], knee[1] - thick * 1.5, knee[2]], thick * 0.25);
-}
-
-/**
- * A spider tank, from the walking excavators that climb ditches: a square chassis on six jointed
- * legs, knees high, a boxy gun house on top. Not a round pod with big eyes, nor a sleek robot: a
- * construction machine taken to war, hydraulic rams showing.
- */
-export function spiderTank(k: Kit, box: MachineBox, b: number, rng: Rng): MachineBuilt {
-  const { L: hl, W: hw, H } = box;
-  const paint = pick(rng, WAR_PAINTS);
-  const body = H * 0.48;
-  k.trim = 0.5;
-  k.tint = 0.6;
-  // Six legs splayed along the road (a lane leaves little room across): front pair reaching forward, back pair
-  // back, knees high above the body.
-  for (let i = 0; i < 3; i++) for (const s of [-1, 1]) {
-    const z = (i - 1) * hl * 0.42;
-    const out = (i - 1) * hl * 0.32;
-    const broken = b === 1 && i === 2 && s > 0;
-    // Knees high and wide over the lanes beside it (Ed, 2026-12-08: above the ground it need not keep to its lane),
-    // feet back in its own lane.
-    const knee: V3 = [s * hw * 1.9, body + 1.7, z + out * 0.6];
-    const foot: V3 = broken ? [s * hw * 0.8, 0.25, z + out + 0.8] : [s * hw * 0.82, 0, z + out * 1.5];
-    // (Idle motion: each leg shifts its weight in turn, unless it is the broken one or the machine burns.)
-    idle(k, !broken && b !== 2, 'stride', [s * hw * 0.5, body + 0.1, z], [1, 0, 0], () => leg(k, paint, [s * hw * 0.5, body + 0.1, z], knee, foot, 0.24), ((i + (s > 0 ? 1 : 0)) % 2) * 0.5 + i * 0.08);
-  }
-  // The chassis and the gun house on a ring; slung under the chassis to the road, its armoured ammunition
-  // pod and the dozer blade it digs in with, so the lane reads blocked between the legs.
-  k.box('paint', dim(paint, 0.85), [0, body, 0], [hw * 1.2, 0.7, hl * 1.4]);
-  belly(k, -hw * 0.62, hw * 0.62, -hl * 0.52, hl * 0.58, body - 0.2, dim(paint, 0.6).getHex());
-  k.box('metal', C.gunmetal, [0, 0.45, -hl * 0.56], [hw * 1.5, 0.8, 0.18], [0.2, 0, 0]);
-  k.cyl('metal', C.gunmetal, [0, body + 0.4, 0.2], 1.0, 0.2, 'y', 14);
-  // (Idle motion: the gun house traverses on its ring.)
-  idle(k, b !== 2, 'traverse', [0, body + 0.4, 0.2], null, () => {
-    k.box('paint', paint, [0, body + 0.9, 0.2], [hw * 1.8, 0.9, 2.8]);
-    k.tint = 0;
-    for (const s of [-1, 1]) k.put('metal', C.gunmetal, cylGeo(10), [s * 0.3, body + 1.0, -2.4], [0.18 * SQ, 2.6, 0.18], [Math.PI / 2, 0, 0]);
-    k.box('metal', C.glass, [0, body + 1.05, -1.21], [hw * 0.9, 0.25, 0.02]);
-  });
-  // Floods on the house, beacons, chevrons on its back, reflective tape round the legs' knees.
-  flood(k, [-hw * 0.4, body + 1.5, -1.0], k.roll(0.4));
-  beacons(k, [0, body + 1.45, 1.2], 0.9);
-  warnPanel(k, -hw * 0.6, hw * 0.6, body + 0.9, 1.61, 0.4);
-  rearEnd(k, hl * 0.7, hw * 0.6, body - 0.1);
-  k.tag([hw * 0.66, body + 0.95, 0.3], 1.6, 0.5, 'x', Math.floor(range(k.seeds, 0, 8)));
-  if (b === 2) fire(k, [0, body + 1.35, 1.0], 0.8);
-  k.trim = 1;
-  return { top: body + 1.6, debris: paint, lightPower: 30 };
 }
 
 /**

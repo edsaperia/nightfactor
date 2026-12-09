@@ -272,6 +272,9 @@ function finish(c: HTMLCanvasElement, bright: number, ink?: Ink): Sign {
   tex.anisotropy = 4;
   const material = new THREE.MeshBasicMaterial({
     map: tex, transparent: true, side: THREE.DoubleSide, color: new THREE.Color(bright, bright, bright),
+    // A sign is a flat sheet: no pixel shows both its back and its front, so drawing both sides in one pass looks
+    // the same as three.js's two (back, then front), with one shader program instead of two (src/render/programShare.ts).
+    forceSinglePass: true,
   });
   // A neon sign follows its neon colour in the live palette.
   if (ink) addRemap(material, { value: live.neon[ink.index].remap });

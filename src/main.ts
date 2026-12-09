@@ -3,7 +3,7 @@
  * The simulation runs on a fixed 60 Hz step; drawing runs as fast as the screen.
  */
 import { GameAudio, measureMusic, POLE_SOUND_CHOICES, renderEffect } from './audio/audio';
-import { prepareSfxTakes } from './audio/sfx';
+import { prepareSfxTakes, preparedTakes } from './audio/sfx';
 import { parseMusicSettings } from './audio/tempo';
 import { Hud } from './hud';
 import { attachKeyboard, attachSwipe, IntentQueue } from './input/input';
@@ -31,10 +31,10 @@ import { MAX_SCORE } from './sim/primes';
 import { PauseScene } from './render/pauseScene';
 import { BUILD, changedSettings, debugLines, snapshotSettings } from './debugLine';
 import { deviceNow } from './deviceInfo';
+import { installProgramShare } from './render/programShare';
 import { begin, end, fullText, loadDone, loadReport, scriptStarted, setWarmMode, summaryLine, watchCompiles, type LoadReport } from './loadProfile';
 import { endedText, startCrashLog, type Ended } from './crashLog';
 import { aheadCounts } from './audio/ahead';
-import { attachPuzzleSliders } from './puzzleSliders';
 import { TextureCache } from './render/textureCache';
 import { catalogueStats } from './render/obstacleCatalogue';
 import { perf, perfData, perfFrameEnd, perfFrameStart, perfLast, perfSetUp, perfSlow, perfStart, setPerf } from './perf';
@@ -85,7 +85,6 @@ if (params.has('replay')) {
     replay = decodeReplay(params.get('replay')!);
     tuning.startScore = replay.startScore;
     tuning.laneCount = replay.laneCount;
-    if (replay.puzzle) tuning.hyperspacePuzzle = true;
   } catch (err) {
     report(`?replay: ${(err as Error).message}`);
   }
@@ -104,12 +103,13 @@ if (params.get('levels') === 'index') tuning.levelScale = 'index';
 // hyperspace begins (tuning.hyperspaceEnter: 2^29 = 536,870,912 below a billion), so it follows that number if it changes.
 if (params.get('hyperspace') === 'below') tuning.startScore = belowHyperspace(tuning.hyperspaceEnter);
 if (Number(params.get('lanes')) >= 1) tuning.laneCount = Math.floor(Number(params.get('lanes')));
-// ?puzzle=1: the puzzle field in hyperspace (tuning.hyperspacePuzzle; docs/HYPERSPACE.md): shape rows spanning 2 to 6
-// lanes with their lanes marked on the ribbon, 10 to 12 lanes, a tenth of the poles, a flat ribbon. Changes the run.
-if (params.get('puzzle') === '1') tuning.hyperspacePuzzle = true;
-// (and recorded with the run, so a puzzle run's replay code plays it back with the puzzle field on)
+// The puzzle field is hyperspace (tuning.hyperspacePuzzle; docs/HYPERSPACE.md; Ed, 2026-12-09: "On for everyone");
+// ?puzzle=0 rides the hyperspace before it. A replay plays back as it was recorded: a code from before the puzzle field
+// has no flag for it, and plays with it off. (The rules' own default stays off, so a seeded run with it off is
+// unchanged, and the tests say so.)
+tuning.hyperspacePuzzle = replay ? !!replay.puzzle : params.get('puzzle') !== '0';
+// (and recorded with the run, so its replay code plays it back the same)
 replayFlags.puzzle = tuning.hyperspacePuzzle;
-if (tuning.hyperspacePuzzle) attachPuzzleSliders(look.puzzleShape);
 // ?runupclear=0 keeps only the old 40 m before each jump ramp, not its whole run-up (tuning.rampRunupClear), to compare.
 // ?speed=150 rides at that speed whatever the number (startSpeed and fullSpeed both set to it): for looking at the
 // drawing at speed with a small formation (the flock lane change at 150 m/s on a 30). Changes the run: not for play.
@@ -352,6 +352,8 @@ function setUpSplitFork(s: SimState, up: boolean): void {
   s.ramps = s.ramps.filter((r) => r.d > d + 200);
   s.nextRowD = Math.max(s.nextRowD, d + 205);
 }
+// Unlit materials' switches that change nothing drawn are evened out before anything is drawn (src/render/programShare.ts).
+installProgramShare();
 const view = new View(canvas, tuning, state);
 watchCompiles(view.renderer.getContext(), () => {
   const names = new Map<WebGLProgram, string>();
@@ -379,10 +381,14 @@ perfSetUp({
   build: BUILD,
 }, params.has('perf'));
 const audio = new GameAudio();
-// The smash and wall sounds rendered into buffers now, behind the loading screen (no tap is needed for
-// that), so a smash in play plays one node rather than building about 150 (src/audio/sfx.ts; Ed, 2026-12-07).
-begin('sounds');
-void prepareSfxTakes().then(() => end('sounds'));
+// The smash and wall sounds are rendered into buffers once the loading screen has handed over (finishLoad), so a
+// smash in play plays one node rather than building about 150 (src/audio/sfx.ts; Ed, 2026-12-07). Behind the
+// loading screen they took the main thread from the load itself (Ed's laptop's 30 s load, 2026-12-09); the title
+// card leaves them seconds before the first smash, and until a take is ready a smash is built live as before.
+function startSounds(): void {
+  begin('sounds');
+  void prepareSfxTakes().then(() => end('sounds'));
+}
 // The soundtrack (Ed, 2026-12-06): the tempo follows the speed, and above the number 100 the Liquid drum &
 // bass gear takes over at the same tempo (Ed: "include the liquid gear"). ?music=synth keeps to the
 // synthwave alone; ?music=fixed is the old soundtrack (the synthwave at a fixed 108 beats a minute);
@@ -781,6 +787,25 @@ function slow(seconds: number, floor: number): void {
   slowRamp = seconds * 0.7;
 }
 function frame(now: number): void {
+  // Before the first frame, behind the loading screen: its shaders compiled in parallel where the browser can
+  // (View.precompile), the frames waiting meanwhile (the curve draws in its own thread, or on the page between them).
+  if (!firstFrame && precompiling !== 'done' && loadingShowing()) {
+    if (precompiling === 'no') {
+      precompiling = 'going';
+      end('build');
+      begin('precompile');
+      const done = () => {
+        precompiling = 'done';
+        end('precompile');
+      };
+      view.precompile().then(done, done);
+    }
+    if (precompiling === 'going') {
+      last = now;
+      requestAnimationFrame(frame);
+      return;
+    }
+  }
   perfFrameStart();
   hud.setPausable(canPause());
   if (paused) {
@@ -976,10 +1001,12 @@ function frame(now: number): void {
   requestAnimationFrame(frame);
 }
 let firstFrame = false;
+let precompiling: 'no' | 'going' | 'done' = 'no';
 /** The load's report once the loading screen has handed over (src/loadProfile.ts), and this browser's last one before. */
 let loadFinished: LoadReport | null = null;
 function finishLoad(): void {
   loadFinished = loadDone();
+  startSounds();
   if (!loadFinished) return;
   const line = summaryLine(loadFinished);
   try {
@@ -1223,6 +1250,10 @@ crashes = startCrashLog(
   /** the number caches and obstacle models kept, with their memory */
   get caches() {
     return cachesNow();
+  },
+  /** how many sound takes are rendered so far (they start once the loading screen has gone) */
+  get sfxTakes() {
+    return preparedTakes();
   },
   /** the load profile (src/loadProfile.ts): the report, and its text */
   get load() {

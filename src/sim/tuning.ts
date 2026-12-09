@@ -231,8 +231,8 @@ export const tuning = {
   titanArches: 1 / 3,
   /**
    * Vehicles in the huge band (Ed, 2026-12-08, question 491): from 211 up, this share of things (decided by hash, no
-   * random number drawn) is a colossus, a heavy vehicle or machine on the titans' box (trucks, tanks on transporters,
-   * war machines, titans and the huge band's own: launch crawler, drill rig, siege tower, radar crawler), the rest a
+   * random number drawn) is a colossus, a heavy vehicle or machine on the titans' box (mechs, tanks, tanks on transporters,
+   * war machines, titans and the huge band's own: launch crawler, siege tower, radar crawler), the rest a
    * spire. Since Ed, 2026-12-08 ("ditch the spires and just use the other big things - it just doesn't make sense for
    * permanent structures to be on roads"), every one: 1, no spires. A colossus counts its whole length like every
    * machine; two neighbours of the huge band pair as one colossus across both lanes. 0.65 was two in three (spires

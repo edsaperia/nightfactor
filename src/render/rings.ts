@@ -214,12 +214,12 @@ void main() {
   bool white = uSunk > 0.5 && vFill < 0.5;
   if (white) uColor = vec3(1.0);
   float r = length(vQ);
+  float ang = atan(vQ.y, vQ.x) - vTurn;
   // A shape row (Ed, 2026-12-09): a regular polygon with its corners on the circle, turned by vTurn. r becomes the
   // distance out in units of the polygon's own outline (1 on it), so the line, halo and disc below draw it as a circle's.
   if (vSides > 2.5) {
     float seg = 6.2831853 / vSides;
-    float a = atan(vQ.y, vQ.x) - vTurn;
-    float local = mod(a, seg) - 0.5 * seg;
+    float local = mod(ang, seg) - 0.5 * seg;
     r = r * cos(local) / cos(0.5 * seg);
   }
   // the last ring (1) and a burst through it (2)

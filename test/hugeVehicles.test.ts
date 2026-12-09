@@ -110,16 +110,22 @@ describe('the colossi as drawn', () => {
     expect(variantsFor('colossus', 2).map((v) => v.id)).toContain('military-transporter');
   });
 
-  it('mixes trucks, tanks, war machines and titans with the band\'s own machines, one lane and two', () => {
+  it('mixes mechs, tanks, war machines and titans with the band\'s own machines, one lane and two, and no industrial machinery', () => {
     const one = variantsFor('colossus', 1).map((v) => v.id);
-    for (const id of ['haul-truck', 'road-train', 'hover-tank', 'spider-tank', 'walker', 'war-mech', 'launch-crawler', 'drill-rig', 'siege-tower', 'radar-crawler']) expect(one).toContain(id);
+    for (const id of ['light-mech', 'heavy-tank', 'land-fortress', 'hover-tank', 'walker', 'war-mech', 'launch-crawler', 'siege-tower', 'radar-crawler']) expect(one).toContain(id);
     const two = variantsFor('colossus', 2).map((v) => v.id);
-    for (const id of ['bucket-wheel', 'super-tank', 'war-mech-striding', 'military-transporter']) expect(two).toContain(id);
+    for (const id of ['light-mech-striding', 'fortress-two', 'super-tank', 'war-mech-striding', 'military-transporter']) expect(two).toContain(id);
+    // Ed, 2026-12-09: "remove the industrial machinery, replace with smaller mechs / bigger tanks".
+    const gone = ['spider-tank', 'haul-truck', 'road-train', 'harvester', 'bucket-wheel', 'tunnel-borer', 'drill-rig'];
+    for (const id of gone) expect(CATALOGUE.map((v) => v.id)).not.toContain(id);
+    // The crawler crane came back (Ed, 2026-12-09, question 557), at 67 to 97 only.
+    const crane = CATALOGUE.find((v) => v.id === 'crawler-crane');
+    expect(crane?.classes).toEqual(['industry']);
   });
 
   it('draws every colossus taller the bigger its number, decade by decade, as long as its box', () => {
     const colossi = CATALOGUE.filter((v) => v.classes.includes('colossus'));
-    expect(colossi.length).toBeGreaterThanOrEqual(16);
+    expect(colossi.length).toBeGreaterThanOrEqual(14);
     for (const v of colossi) {
       let last = 0;
       for (const level of [211, 10007, 1000003, 999999937, 9007199254740881]) {

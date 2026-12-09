@@ -65,7 +65,8 @@ import { perf, perfEnd, perfNote, perfSlow, perfStart } from '../perf';
 import { describeLevel, ladderFor, QualityLadder, startLevel } from './qualityLadder';
 import { otherBranchOf } from './otherBranch';
 import { TextureCache } from './textureCache';
-import { begin as loadBegin, end as loadEnd } from '../loadProfile';
+import { shareBloomBlurs, shareUnder } from './programShare';
+import { begin as loadBegin, count as loadCount, end as loadEnd } from '../loadProfile';
 
 export const look = {
   /** the nearest riders in the sculpted bodies, as rigid pieces (Ed, 2026-12-08, question 487; ?bodies=0 off; src/render/gameBodies.ts) */
@@ -157,12 +158,14 @@ export const look = {
    */
   ribbonWidth: 1.5,
   /**
-   * The puzzle field's ribbon shape (`?puzzle=1`; Ed, 2026-12-09: "much much more gentle than they were before ... Let's
+   * The puzzle field's ribbon shape (the hyperspace now; `?puzzle=0` the one before; Ed, 2026-12-09: "much much more gentle than they were before ... Let's
    * reintroduce them one by one"): each part as a share of the full hyperspace's, 0 none. Brought back one at a time:
    * the long sweeps first, at a quarter ("that's fine"); then the bow, at a quarter ("good"); then the twist, at a fifth, and
    * then half ("stronger twist"), twice the full to see what it does, then none ("let's turn off twist for now"); then the
    * dives, at a quarter of their depth (12 to 22 m, not 50 to 90), anywhere in the field; then "less curve": the sweeps
-   * at a tenth, and the road's own curve (look.bend) at `bend` in hyperspace. On screen as sliders (src/puzzleSliders.ts).
+   * at a tenth, and the road's own curve (look.bend) at `bend` in hyperspace. Set on an on-screen panel while it was
+   * tried, and fixed here at Ed's last settings when it went live (the panel removed: Ed, 2026-12-09, "Don't forget to
+   * remove the ribbon control settings").
    */
   // (rolls, rises and dives, and the road's curve and its rate as Ed set them on the sliders, 2026-12-09: "road curve 0.55,
   // curve rate 0.15, rises and dives 1.5, barrel rolls 1. Fix those")
@@ -735,6 +738,37 @@ function nextPose(pipeAllowed = true): { pose: RiderPose; hold: number } {
 /** How many meshes the warm-up draws a frame behind the loading screen (View.drawOnce). */
 const WARM_DRAW_BATCH = 8;
 
+/** A material's graphics state: blending, depth, culling, colour writes, stencil and polygon offset. */
+function materialState(m: THREE.Material): string {
+  return [
+    m.blending, m.blendSrc, m.blendDst, m.blendEquation, m.blendSrcAlpha, m.blendDstAlpha, m.blendEquationAlpha, m.premultipliedAlpha ? 1 : 0,
+    m.transparent ? 1 : 0, m.depthTest ? 1 : 0, m.depthWrite ? 1 : 0, m.depthFunc, m.side, m.colorWrite ? 1 : 0,
+    m.stencilWrite ? 1 : 0, m.polygonOffset ? 1 : 0, m.alphaToCoverage ? 1 : 0,
+  ].join(':');
+}
+
+/**
+ * What decides which shader and graphics state a draw needs (the warm-up draw's copies, one per key): the kind of
+ * object, its materials (each its own shader, blending and depth state), its shape's attributes (names, sizes,
+ * types, normalised) and index, and whether it takes shadows.
+ */
+export function pipelineKey(o: THREE.Object3D, programOf: (m: THREE.Material) => string | undefined = () => undefined): string {
+  const r = o as THREE.Mesh & { isInstancedMesh?: boolean; isSkinnedMesh?: boolean; isBatchedMesh?: boolean };
+  const kind = r.isInstancedMesh ? 'inst' : r.isSkinnedMesh ? 'skin' : r.isBatchedMesh ? 'batch' : (o as THREE.Sprite).isSprite ? 'sprite' : (o as THREE.Points).isPoints ? 'points' : (o as THREE.LineSegments).isLineSegments ? 'segs' : (o as THREE.Line).isLine ? 'line' : 'mesh';
+  // (a material by its compiled program where known, and the graphics state it draws with: many materials share both)
+  const mats = (Array.isArray(r.material) ? r.material : [r.material]).map((m) => (m ? `${programOf(m) ?? m.uuid}:${materialState(m)}` : '-')).join(',');
+  const g = r.geometry;
+  let shape = '';
+  if (g) {
+    shape = Object.keys(g.attributes).sort().map((n) => {
+      const a = g.attributes[n] as THREE.BufferAttribute;
+      return `${n}:${a.itemSize}:${a.array?.constructor?.name ?? 'i'}:${a.normalized ? 1 : 0}`;
+    }).join('|');
+    shape += `|idx:${g.index ? g.index.array.constructor.name : '-'}|morph:${Object.keys(g.morphAttributes).length}|groups:${g.groups.length}`;
+  }
+  return `${kind}/${mats}/${shape}/${o.receiveShadow ? 1 : 0}`;
+}
+
 /** Bikes made and thrown away at the start, so the shaders of their kinds are compiled before play (View.warmUp). */
 const WARM_BIKES: [number, Era][] = [
   ...[2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53].map((p): [number, Era] => [p, 'today']),
@@ -765,6 +799,9 @@ export function recolourBike(bike: Bike, prime: number): void {
   const lp = livePrime(prime);
   bike.recolour(lp.identity ? null : lp.remap);
 }
+
+/** the share of a lane change's lean a figure of light shows (Ed, 2026-12-09: "hardly lean at all") */
+export const FIGURE_LEAN = 0.15;
 
 export class View {
   readonly renderer: THREE.WebGLRenderer;
@@ -803,6 +840,8 @@ export class View {
    */
   era: Era = 'today';
   numberEra: Era = 'today';
+  /** the share of a lane change's roll drawn: 1 on machines, FIGURE_LEAN for figures of light (eased) */
+  private leanScale = 1;
   /** how far the figures of light lean forward now (radians, eased towards figureTilt of the number) */
   private tilt = 0;
   /** how far the figures have turned into streams of glittering light (eased towards figureGlitter) */
@@ -1101,6 +1140,8 @@ export class View {
     this.composer = new EffectComposer(this.renderer, target);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), look.bloomStrength, look.bloomRadius, look.bloomThreshold);
+    // (its five blurs one program: programShare.ts)
+    shareBloomBlurs(this.bloom.separableBlurMaterials);
     this.composer.addPass(this.bloom);
     this.flare.source = this.bloom.renderTargetBright.texture;
     this.composer.addPass(this.flare);
@@ -1230,6 +1271,22 @@ export class View {
    * quiet generator, moved on) and thrown away, never pooled, so what play makes, and when, is exactly as before: no visual change.
    * Drawn as the scene and its reflection are, into a render target, so the shaders are the very ones play uses.
    */
+  /**
+   * Compile the shaders of what the first frame will draw, in parallel where the browser can
+   * (KHR_parallel_shader_compile), before it is drawn: drawn first, each was compiled and linked in turn, holding
+   * the page (Ed's laptop, 2026-12-09: a 5.6 s first frame on Windows). Into a render target, as the scene is drawn.
+   * Resolves at once where nothing can be compiled in parallel (the first frame compiles as before).
+   */
+  precompile(): Promise<unknown> {
+    if (!this.renderer.getContext().getExtension('KHR_parallel_shader_compile')) return Promise.resolve();
+    shareUnder(this.scene);
+    const was = this.renderer.getRenderTarget();
+    this.renderer.setRenderTarget(this.mirrorTarget);
+    const done = aside(() => this.renderer.compileAsync(this.scene, this.camera));
+    this.renderer.setRenderTarget(was);
+    return done;
+  }
+
   warmUp(spread: boolean, draw = true): Promise<void> {
     let stage!: THREE.Group;
     let stub!: THREE.BufferGeometry;
@@ -1271,6 +1328,9 @@ export class View {
     // Compiled into a render target, as the scene and its reflection are drawn, so the shaders are the very
     // ones play uses; aside too, should compiling make anything with an id of its own.
     const compile = (): Promise<unknown> => {
+      // (the switches that change nothing drawn evened out first, so what is compiled is what is drawn: programShare.ts)
+      shareUnder(stage);
+      shareUnder(this.scene);
       const was = this.renderer.getRenderTarget();
       this.renderer.setRenderTarget(this.mirrorTarget);
       for (const texture of this.world.warmUpTextures()) this.renderer.initTexture(texture);
@@ -1328,10 +1388,21 @@ export class View {
    */
   private drawOnce(stage: THREE.Group, spread: boolean): Promise<void> {
     const copies: THREE.Object3D[] = [];
+    // One copy for each distinct pipeline: the same materials on a shape with the same attributes, drawn the same
+    // way, make the same shader and the same graphics state, so a thousand lamp posts need drawing once, not a
+    // thousand times (Ed's laptop's 30 s load, 2026-12-09: every mesh was drawn, 8 a frame, 20 s here).
+    const seen = new Set<string>();
+    const programOf = (m: THREE.Material): string | undefined => {
+      const p = (this.renderer.properties.get(m) as { currentProgram?: { cacheKey?: string; id?: number } }).currentProgram;
+      return p ? `p${p.id}` : undefined;
+    };
     aside(() => {
       const add = (o: THREE.Object3D) => {
         const r = o as THREE.Mesh;
         if (!(r.isMesh || (o as THREE.Sprite).isSprite || (o as THREE.Points).isPoints || (o as THREE.Line).isLine)) return;
+        const key = pipelineKey(o, programOf);
+        if (seen.has(key)) return;
+        seen.add(key);
         let c: THREE.Object3D;
         try {
           c = o.clone(false);
@@ -1345,6 +1416,7 @@ export class View {
       this.scene.traverse(add);
       stage.traverse(add);
     });
+    loadCount('draws', copies.length);
     const scene = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(16, 16) });
     const mirror = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType });
     // One batch of copies drawn, with the scene as it is (its lights decide which shaders), tiny, so it costs little.
@@ -2175,6 +2247,9 @@ export class View {
     this.era = inHyperspace(state, state.dist) ? 'figure' : this.numberEra;
     // How far the figures lean: by the number, eased (no jumps).
     this.tilt += (figureTilt(state.score) - this.tilt) * Math.min(1, dt / TILT_EASE);
+    // Figures of light hardly lean into a lane change (Ed, 2026-12-09: "Light riders should hardly lean at all when
+    // changing lane"): every lane-change roll is scaled by FIGURE_LEAN while they are figures, eased in and out.
+    this.leanScale += ((this.era === 'figure' ? FIGURE_LEAN : 1) - this.leanScale) * Math.min(1, dt * 3);
     // and how far past flat they have turned into streams of glittering light
     this.glitter += (figureGlitter(state.score) - this.glitter) * Math.min(1, dt / TILT_EASE);
   }
@@ -2762,7 +2837,7 @@ export class View {
       r.apart = apart;
       r.lean += (ownLean - r.lean) * Math.min(1, dt * OWN_LEAN_EASE);
       // (The whole of a rider's roll, its lane's and its own, never past the lean cap and a little: Ed, 2026-12-09.)
-      const ownRoll = loose * 0.05 * Math.sin(t * 1.3 + r.phase * 3.1) + r.lean + roll;
+      const ownRoll = (loose * 0.05 * Math.sin(t * 1.3 + r.phase * 3.1) + r.lean + roll) * this.leanScale;
       const laneRoll = slot.rollNow ?? 0;
       r.bike.group.rotation.z = THREE.MathUtils.clamp(laneRoll + ownRoll, -RIDER_ROLL_CAP, RIDER_ROLL_CAP) - laneRoll;
       // The rider's body follows the bike's roll a beat late, shoulders then head (src/render/laneMass.ts).
@@ -3652,7 +3727,7 @@ export class View {
       slot.root.scale.set(1, squash, 1);
       // Nose up on a climb, down on a descent. The turn into a lane change is each rider's own (ridePack),
       // not the lane's: turned as one, a long train swung about its front like a rod (Ed, 2026-12-08).
-      const roll = slot.lean + driftLean;
+      const roll = (slot.lean + driftLean) * this.leanScale;
       // (Its nose: turned by the lean as before, or along its drawn path with the real shape on, question 529.)
       const m = Math.max(0, Math.min(1, look.laneLeanModel));
       (slot.trail ??= new PathTrail()).record(dist, slot.x, roll * 0.35 * (1 - m) + (slot.yaw ?? 0) * m, roll);

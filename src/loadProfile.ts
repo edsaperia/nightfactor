@@ -5,9 +5,11 @@
  *
  * - script: the page's HTML until the game's script starts running (fetching and parsing it and its imports);
  * - build: the script's own setting up (the city, the road, the view) until the first frame;
+ * - precompile: compiling the first frame's shaders in parallel before it is drawn (where the browser can);
  * - first frame: drawing it, which compiles the shaders of everything it draws;
  * - shaders: the warm-up (View.warmUp): compiling every other shader, then (where it is on) the offscreen draw;
- * - sounds: rendering the smash and wall takes behind the loading screen (src/audio/sfx.ts);
+ * - sounds: the smash, wall and pole takes rendered offline (src/audio/sfx.ts), shown if they run during the load (they
+ *   now start once it is done);
  * - fonts: the number and title faces;
  * - next frame: from everything ready until the frame that tells the loading screen (long when the graphics card is
  *   still busy with work already sent);
@@ -44,6 +46,8 @@ export interface LoadReport {
   slowest: ProgramTime[];
   /** whether the browser compiles shaders in parallel (KHR_parallel_shader_compile) */
   parallel: boolean;
+  /** counts noted along the way (the warm-up draw's copies: `draws`) */
+  counts?: Record<string, number>;
   /** the graphics chip and the warm-up mode, for reading the numbers */
   gpu?: string;
   warm?: string;
@@ -58,14 +62,28 @@ export function durations(phases: readonly Phase[], now: number): Record<string,
   return out;
 }
 
-/** The one-line summary for the debug text: "load 31.2 s: script 1.1, build 2.8, shaders 22.4 (131, slowest …)". */
+/** The phases one after another on the way to the hand-over (they add up to the load, give or take the HTML). */
+export const CRITICAL = ['script', 'build', 'precompile', 'first frame', 'shaders', 'next frame', 'hold'] as const;
+/** The phases that run alongside them (not waited for, or waited for only after the shaders), shown by when they ended. */
+export const ALONGSIDE = ['fonts', 'sounds'] as const;
+
+/**
+ * The one-line summary for the debug text: the phases on the critical path, which add up to the load, then what ran
+ * alongside by when it ended: "load 19.9 s = script 0.3 + build 1.9 + first frame 5.6 + shaders 9.3 (…) + next frame
+ * 0.1 + hold 2.9; alongside: fonts in at 7.8 s".
+ */
 export function summaryLine(r: LoadReport): string {
   const d = durations(r.phases, r.total);
-  const part = (name: string, label = name) => (d[name] !== undefined ? `${label} ${s1(d[name])}` : null);
   const slow = r.slowest[0] ? `, slowest ${r.slowest[0].name} ${s1(r.slowest[0].ms)} s` : '';
-  const inner = ['samples', 'compile', 'draw'].filter((n) => d[n] !== undefined).map((n) => `${n} ${s1(d[n])}`);
-  const shaders = d.shaders !== undefined ? `shaders ${s1(d.shaders)} (${[...inner, `${r.programs} programs, ${s1(r.compileMs)} s waiting on them${slow}`, r.parallel ? 'parallel' : 'not parallel'].join(', ')})` : null;
-  return `load ${s1(r.total)} s: ${[part('script'), part('build'), part('first frame'), shaders, part('sounds'), part('fonts'), part('next frame'), part('hold')].filter(Boolean).join(', ')}`;
+  const inner = ['samples', 'compile', 'draw'].filter((n) => d[n] !== undefined).map((n) => `${n} ${s1(d[n])}${n === 'draw' && r.counts?.draws !== undefined ? ` (${r.counts.draws} copies)` : ''}`);
+  const shaders = `shaders ${s1(d.shaders ?? 0)} (${[...inner, `${r.programs} programs, ${s1(r.compileMs)} s waiting on them${slow}`, r.parallel ? 'parallel' : 'not parallel'].join(', ')})`;
+  const path = CRITICAL.filter((n) => d[n] !== undefined).map((n) => (n === 'shaders' ? shaders : `${n} ${s1(d[n])}`));
+  const side = ALONGSIDE.flatMap((n) => {
+    const p = r.phases.find((x) => x.name === n);
+    if (!p) return [];
+    return [Number.isFinite(p.end) ? `${n} in at ${s1(p.end)} s` : `${n} still going`];
+  });
+  return `load ${s1(r.total)} s = ${path.join(' + ')}${side.length ? `; alongside: ${side.join(', ')}` : ''}`;
 }
 
 /** The whole breakdown, a line a phase and a line for each of the slowest programs. */
@@ -189,6 +207,12 @@ export function watchCompiles(gl: WebGLRenderingContext | WebGL2RenderingContext
   };
 }
 
+const counts: Record<string, number> = {};
+/** Note a count for the report (the warm-up draw's copies). */
+export function count(name: string, n: number): void {
+  counts[name] = n;
+}
+
 /** The warm-up mode, for reading the numbers. */
 export function setWarmMode(mode: string): void {
   warmMode = mode;
@@ -208,6 +232,7 @@ export function loadReport(): LoadReport {
     compileMs: times.reduce((n, x) => n + x.ms, 0),
     slowest: times.slice(0, 5),
     parallel,
+    counts: { ...counts },
     gpu: (() => {
       try {
         return gpuName?.();
