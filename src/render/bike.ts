@@ -1230,7 +1230,7 @@ export function buildBike(spec: BikeSpec): Bike {
   }
   // The riders evolve with their machines: armoured shoulders on the exo-bikes (dark glass on the phase
   // bikes), seams of light down the suit from the hover bikes up, and on the starships an aura round the
-  // body and a halo: a figure of energy, still dark across the back where the number is.
+  // body (the halo once over the head was taken off, Ed, 2026-12-09): a figure of energy, still dark across the back where the number is.
   if (spec.style === 'exo' || spec.style === 'phase') {
     for (const side of [-1, 1]) {
       const pad = new THREE.Mesh(track(new THREE.SphereGeometry(0.12, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2)), spec.style === 'exo' ? plate : trim);
@@ -1554,13 +1554,7 @@ export function buildBike(spec: BikeSpec): Bike {
     quietly(() => buildHead(seed, close));
   };
   setHead(Math.floor(Math.random() * 1e9));
-  if (spec.style === 'star') {
-    // A halo of light over the rider's head, turning with it.
-    const halo = new THREE.Mesh(track(new THREE.TorusGeometry(0.13, 0.024, 4, 24)), neon);
-    halo.position.copy(headAt).sub(shoulder).add(v(-0.02, 0.27, 0));
-    halo.rotation.x = Math.PI / 2;
-    neck.add(halo);
-  }
+  // (The starship riders' halo over the head was taken off: Ed, 2026-12-09.)
   // Each arm swings from its shoulder. [left, right] as seen from behind.
   const sleeve = (a: THREE.Vector3, b: THREE.Vector3, ra: number, rb: number, parent: THREE.Object3D, mat: THREE.Material = jacket) => {
     const m = new THREE.Mesh(track(new THREE.CylinderGeometry(rb, ra, a.distanceTo(b), 12)), mat);
