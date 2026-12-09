@@ -31,7 +31,7 @@ import { Walls } from './walls';
 import { RunUps } from './runup';
 import { ringScale, RingRows, rowMid, sidesOf } from './rings';
 import { RowLanes } from './rowLanes';
-import { bend, BEND_START, installBend, keepUntwisted, nearFade, sinkIntoVoid, twistBow, twistCam, twistOn, twistTable, updateBend, voidCam, voidFade, voidZone } from './bend';
+import { bend, BEND_START, installBend, keepUntwisted, nearFade, sinkIntoVoid, twistBow, twistCam, twistOn, twistTable, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP, updateBend, voidCam, voidFade, voidZone } from './bend';
 import { followRoll, Hyperspace, THIN_IN, THIN_OUT } from './hyperspace';
 import { SURFACES } from './surfaces';
 import { makeLabel } from './labels';
@@ -397,6 +397,10 @@ function wander(t: number, phase: number): number {
   );
 }
 
+/** the puzzle field: metres ahead the vortex centres on the road's middle (it is drawn well beyond: it follows the road's far turn) */
+const ROAD_AIM = 700;
+/** the puzzle field: metres ahead the camera reads a dive's drop from, to tilt down with it */
+const DIVE_LOOK = 300;
 /** A new bike rides up from this far behind, in this many seconds; a leaving one drops back the same way. */
 const ARRIVE_FROM = 15;
 /**
@@ -3833,6 +3837,16 @@ export class View {
     const fadeFrom = Math.max(0, cinematic.nearFade);
     nearFade.value.set(fadeFrom * 0.4, fadeFrom);
     this.camera.rotation.z += sway * CAMERA_ROLL;
+    // The puzzle field: over a dive the camera tilts down with the road, so the lanes beyond the crest stay in view (Ed,
+    // 2026-12-09: "dives where the camera tilts"): by the road's drop DIVE_LOOK metres ahead (the strip's shape, as last
+    // drawn), easing in and out.
+    if (this.t.hyperspacePuzzle) {
+      const strip = this.hyperspace;
+      const drop = strip.here > 0 ? strip.twistAt(DIVE_LOOK).w - strip.twistAt(-camPos.z * 0.5).w : 0;
+      const want = drop < 0 ? Math.atan2(drop, DIVE_LOOK + camPos.z) : 0;
+      this.diveTilt += (want - this.diveTilt) * (1 - Math.exp(-dt / 0.35));
+      this.camera.rotateX(this.diveTilt);
+    }
     if (amount > 0) {
       this.camera.rotation.z += k.roll * amount;
       this.camera.rotateX(k.pitch * amount);
@@ -3992,7 +4006,7 @@ export class View {
     if (!twistOn.value) {
       this.camRoll = 0;
       strip.far.rotation.z = 0;
-      strip.pinVortex(this.camera, 0, this.renderer.domElement.width, this.renderer.domElement.height);
+      strip.pinVortex(this.camera, 0, this.renderer.domElement.width, this.renderer.domElement.height, this.roadAim(false));
       return false;
     }
     const cam = this.camera;
@@ -4020,9 +4034,35 @@ export class View {
     }
     // The void wheels round instead: the vortex and the stars turned against the roll.
     strip.far.rotation.z = -this.camRoll;
-    strip.pinVortex(this.camera, this.camRoll, this.renderer.domElement.width, this.renderer.domElement.height);
+    strip.pinVortex(this.camera, this.camRoll, this.renderer.domElement.width, this.renderer.domElement.height, this.roadAim(true));
     return true;
   }
+
+  /**
+   * The puzzle field: the direction, in the camera's frame, to the road's middle ROAD_AIM metres ahead, carried by the
+   * twist table (twisting) and bent as the world is (bend.ts), for the vortex to centre on; null elsewhere.
+   */
+  private roadAim(twisting: boolean): THREE.Vector3 | null {
+    if (!this.t.hyperspacePuzzle) return null;
+    const cam = this.camera;
+    cam.updateMatrixWorld();
+    const D = ROAD_AIM;
+    const v = this.aimV;
+    if (twisting) {
+      const f = Math.max(0, Math.min(TWIST_SAMPLES - 1.001, (D - TWIST_FROM) / TWIST_STEP));
+      const i = Math.floor(f);
+      const a = twistTable.value[i], b = twistTable.value[i + 1];
+      v.set(a.z + (b.z - a.z) * (f - i), a.w + (b.w - a.w) * (f - i), -D);
+    } else v.set(this.hyperspace.axisAt(D), 0, -D);
+    v.applyMatrix4(cam.matrixWorldInverse);
+    const k = Math.max(0, -v.z - BEND_START);
+    v.x += bend.value.x * k * k;
+    v.y += bend.value.y * k * k;
+    return v.normalize();
+  }
+  private readonly aimV = new THREE.Vector3();
+  /** the camera's tilt down over a dive (puzzle field), radians */
+  private diveTilt = 0;
 
   private untwistCamera(): void {
     // Nothing drawn after this frame (the pause screen's riders, a reflection) is twisted.

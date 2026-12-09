@@ -2524,7 +2524,10 @@ export class Hyperspace {
         // (the puzzle field: anywhere, its jumps every few seconds leaving no room otherwise; gentle there)
         (p.flat || !p.ramps.some((d) => d > d0 - 300 && d < d0 + length + 150)) &&
         !(p.fork && p.fork.joinD > d0 - 150 && p.fork.d < d0 + length + 200);
-      if (clear && g.dive > 0) this.dives.push({ d: d0, length, depth: (50 + 40 * h) * g.dive, morph: 0 });
+      // (the puzzle field: rises as well as dives, about half each, the road curving up ahead like a hillside, so more of
+      // it shows; Ed, 2026-12-09: "I'd like to see ... rises, and dives where the camera tilts")
+      const rise = p.flat && Math.sin(d0 * 0.0137 + 0.6) > 0;
+      if (clear && g.dive > 0) this.dives.push({ d: d0, length, depth: (50 + 40 * h) * g.dive * (rise ? -1 : 1), morph: 0 });
     }
     // Forks (Ed, 2026-12-07: "when the ribbon splits, the two sides sometimes collide, or at least don't separate
     // cleanly"): from 250 m before a fork to 450 m past it the twist holds still and the bow eases away, so both branches
@@ -2642,6 +2645,8 @@ export class Hyperspace {
   readonly axisTable = new Array<number>(TWIST_SAMPLES).fill(0);
   /** the far scenery (the vortex), turned against the camera's roll in the twist */
   readonly far = new THREE.Group();
+  private readonly aimQ = new THREE.Quaternion();
+  private readonly forward = new THREE.Vector3(0, 0, -1);
 
   /**
    * The vortex as a tunnel (Ed, 2026-12-07: "I'd like the dirichlet spiral to feel more tunnel-like ... can we make it
@@ -2683,7 +2688,7 @@ export class Hyperspace {
    * a lot; I think the center should be pinned to the middle of the screen and it rotates as you rotate"). Each frame,
    * once the camera is placed.
    */
-  pinVortex(camera: THREE.Camera, roll: number, width: number, height: number): void {
+  pinVortex(camera: THREE.Camera, roll: number, width: number, height: number, aim: THREE.Vector3 | null = null): void {
     if (!this.vortex.visible) return;
     camera.updateMatrixWorld();
     // the tunnel's frame is the camera's own: its far centre on the line of sight, its points coming round past it
@@ -2694,7 +2699,12 @@ export class Hyperspace {
     // (the ending: the streaks widen as they brighten, until they overlap and fill the screen with their light)
     u.uWidthPx.value = 2.5 * Math.max(0.75, height / 720) * this.endWiden;
     this.pinRoll.setFromAxisAngle(this.zAxis, -roll);
-    this.vortex.quaternion.copy(camera.quaternion).multiply(this.pinRoll);
+    this.vortex.quaternion.copy(camera.quaternion);
+    // (the puzzle field: its centre on where the road goes, `aim` the direction there in the camera's frame, so the far
+    // end of a curving road never slides across the tunnel: Ed, 2026-12-09, "I'd like to see the background following the
+    // road")
+    if (aim) this.vortex.quaternion.multiply(this.aimQ.setFromUnitVectors(this.forward, aim));
+    this.vortex.quaternion.multiply(this.pinRoll);
     if (this.vortex.parent) this.vortex.parent.worldToLocal(this.vortex.position);
   }
 }
