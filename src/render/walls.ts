@@ -15,6 +15,7 @@ import * as THREE from 'three';
 import type { Obstacle, Wall } from '../sim/sim';
 import { markNearFade } from './bend';
 import { live } from './colors';
+import { calmFade, calmShare, HAZARD_CALM } from './hazardCalm';
 import { makeGroundGlow } from './world';
 
 /** The panel: from this high off the road to this high, metres, and this far behind the parts. */
@@ -149,6 +150,10 @@ export class Walls {
     return { group, panel, strip, pool, post, lamp };
   }
 
+  /** How calm the hazard look is (look.hazardCalm, HAZARD_CALM in obstacles.ts): 0 the look before 2026-12-09. */
+  calmK = 0;
+  private worn = new THREE.Color();
+
   /**
    * Match the drawn walls to the rules' walls: a lane's segment stands while that lane's part of the
    * wall is still on the road, and goes with it when it is smashed, hit or brought down.
@@ -168,14 +173,21 @@ export class Walls {
     // Hazard lamps flash in turn on a threatening wall; a harmless one glows low and steady.
     const flash = Math.sin(this.time * 9) > 0;
     const pulse = 0.85 + 0.15 * Math.sin(this.time * 4.3);
-    this.hot.panel.color.copy(h).multiplyScalar(1.15 * pulse);
+    // The calm look: the striped panel and the glow at its foot wear the hazard colour at half far off and fade to
+    // the panel's own worn paint close up (by the nearest wall ahead). The strip and lamps, which say whether the
+    // wall would hurt you, are left as they were.
+    let near = Infinity;
+    for (const w of walls) if (w.d >= dist - 30) near = Math.min(near, Math.max(0, w.d - dist));
+    const tone = calmShare(HAZARD_CALM.wall, this.calmK) * calmFade(near, this.calmK);
+    const worn = this.worn.setScalar(0.32 * (1 - tone));
+    this.hot.panel.color.copy(h).multiplyScalar(1.15 * pulse * tone).add(worn);
     this.hot.strip.color.copy(h).multiplyScalar(flash ? 3.2 : 1.6);
     this.hot.lamp.color.copy(h).multiplyScalar(flash ? 4 : 0.5);
-    this.hot.pool.color.copy(h).multiplyScalar(0.5 * pulse);
-    this.calm.panel.color.copy(h).multiplyScalar(0.45);
+    this.hot.pool.color.copy(h).multiplyScalar(0.5 * pulse * tone);
+    this.calm.panel.color.copy(h).multiplyScalar(0.45 * tone).add(worn);
     this.calm.strip.color.copy(h).multiplyScalar(0.9);
     this.calm.lamp.color.copy(h).multiplyScalar(0.9);
-    this.calm.pool.color.copy(h).multiplyScalar(0.15);
+    this.calm.pool.color.copy(h).multiplyScalar(0.15 * tone);
 
     const seen = new Set<string>();
     for (const w of walls) {
