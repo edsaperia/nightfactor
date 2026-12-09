@@ -195,14 +195,16 @@ void main() {
     // pinpoints, bright past the bloom's threshold so the bloom gives each its halo
     float stud = pin(o, ${PIN.toFixed(3)} * (1.0 + 0.4 * w), fwX, fwA) * seen;
     float lit = (0.55 + 0.9 * tw) * (0.7 + 1.8 * w);
-    col = max(col, mix(tint * 3.0, vec3(1.0), clamp(0.35 * tw * w + 0.15 * tw, 0.0, 0.6)) * stud * lit);
+    // (twice as bright as they were, so they out-shine the red and blue ribbon under them: Ed, 2026-12-09, "brighter
+    // studs but not bigger")
+    col = max(col, mix(tint * 6.0, vec3(2.0), clamp(0.35 * tw * w + 0.15 * tw, 0.0, 0.6)) * stud * lit);
   }
   // fading in at its far start and out past the circles; nothing in the camera's face or beyond the rings' reach
   float ends = smoothstep(-${LINE_AFTER.toFixed(1)}, ${(-LINE_AFTER + 50).toFixed(1)}, vP.y) * (1.0 - smoothstep(vBefore - 80.0, vBefore, vP.y));
   col *= ends * vFade * smoothstep(1.0, 4.0, vDepth) * (1.0 - smoothstep(${(RING_SHOW - 140).toFixed(1)}, ${RING_SHOW.toFixed(1)}, vDepth));
   gl_FragColor = vec4(col, 1.0);
   if (any(isnan(gl_FragColor)) || any(isinf(gl_FragColor))) gl_FragColor = vec4(0.0);
-  gl_FragColor.rgb = clamp(gl_FragColor.rgb, 0.0, 4.0);
+  gl_FragColor.rgb = clamp(gl_FragColor.rgb, 0.0, 8.0);
 }
 `;
 
