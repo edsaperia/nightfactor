@@ -1,0 +1,121 @@
+#!/usr/bin/env node
+/**
+ * Frames of the heavy mechs moving (Ed, 2026-12-09: "animate the mechs so they're moving their arms and stepping and
+ * turning their heads and torsos"), from the riders' camera, under the bench's deterministic harness (a fixed 60 Hz
+ * clock, seeded Math.random, SwiftShader). Like machine-frames.cjs it clears the road and stands mechs on it; `hold`
+ * keeps them the same distance ahead every frame, so a strip of shots shows the motion over a few seconds at one
+ * framing; without it the riders close in and pass them (the heads turn to follow).
+ *
+ *   node scripts/mech-frames.cjs [--dist DIR] [--out DIR] [--only name,name] [--size desktop|phone|both] [--query "mechmotion=0"]
+ *
+ * A mech stands as [lane offset from the lead bike, metres ahead, obstacle id, two-lane?]. At 163 every titan is a
+ * heavy mech; its id picks the design, paint, build and facing (`?mech=brute` and `&mechface=toward` force them).
+ */
+'use strict';
+const { chromium } = require('playwright');
+const fs = require('fs');
+const path = require('path');
+const { build, serve, harness } = require('./bench.cjs');
+
+const SIZES = { desktop: { width: 1280, height: 720, scale: 1 }, phone: { width: 390, height: 844, scale: 2 } };
+const EVERY = (n, step) => Array.from({ length: n }, (_, i) => (i + 1) * step);
+
+const SCENES = [
+  // Three mechs facing you, held 30 to 50 m ahead, over three seconds.
+  { name: 'toward', query: 'mechface=toward', hold: true, shots: EVERY(12, 15), stand: [[-2, 30, 50004], [2, 36, 50006], [-1, 50, 50011, true]] },
+  // The same from behind (thrusters lit).
+  { name: 'away', query: 'mechface=away', hold: true, shots: EVERY(12, 15), stand: [[-2, 30, 50013], [2, 36, 50014], [1, 50, 50018]] },
+  // One design each, facing you, close.
+  ...['bulwark', 'longbow', 'stevedore', 'warden', 'brute', 'hailstorm'].map((d) => ({ name: d, query: `mech=${d}&mechface=toward`, hold: true, shots: EVERY(8, 20), stand: [[-2, 24, 50020], [2, 30, 50021]] })),
+  // Riding up to and past two mechs facing you: their heads follow the riders.
+  { name: 'pass', query: 'mechface=toward', hold: false, shots: EVERY(10, 12), stand: [[-2, 70, 50022], [2, 78, 50023]] },
+];
+
+function args() {
+  const a = process.argv.slice(2);
+  const o = { out: 'frames/mechs', only: null, size: 'desktop', query: '' };
+  for (let i = 0; i < a.length; i++) {
+    const k = a[i];
+    const v = () => a[++i];
+    if (k === '--dist') o.dist = v();
+    else if (k === '--out') o.out = v();
+    else if (k === '--only') o.only = v().split(',');
+    else if (k === '--size') o.size = v();
+    else if (k === '--query') o.query = v();
+    else throw new Error(`unknown option ${k}`);
+  }
+  return o;
+}
+
+async function main() {
+  const o = args();
+  const dist = path.resolve(o.dist || build());
+  fs.mkdirSync(o.out, { recursive: true });
+  const server = await serve(dist);
+  const port = server.address().port;
+  const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--disable-gpu-vsync'] });
+  const sizes = o.size === 'both' ? ['desktop', 'phone'] : [o.size];
+  for (const sizeName of sizes) {
+    const size = SIZES[sizeName];
+    for (const scene of SCENES) {
+      if (o.only && !o.only.includes(scene.name)) continue;
+      const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, deviceScaleFactor: size.scale });
+      const page = await context.newPage();
+      page.on('pageerror', (e) => console.error(`${scene.name}: ${e}`));
+      await page.addInitScript(harness);
+      await page.addInitScript(() => { window.__noLoader = true; });
+      await page.goto(`http://127.0.0.1:${port}/index.html?seed=3&skip=600&quality=3&forks=0&score=163&palette=ink&lanes=7&${scene.query}&${o.query}`);
+      await page.waitForFunction(() => window.battlebike && window.battlebike.view);
+      await page.evaluate(() => document.fonts.ready);
+      await page.addStyleTag({ content: '#banner { display: none !important; }' });
+      await page.evaluate(() => { window.__bench.sync = () => {}; });
+      await page.evaluate(() => window.__bench.step(5));
+      await page.evaluate(({ stand }) => {
+        const s = window.battlebike.state;
+        for (let i = s.obstacles.length - 1; i >= 0; i--) if (s.obstacles[i].wall === undefined) s.obstacles.splice(i, 1);
+        const lane0 = s.lead;
+        window.__mechs = [];
+        const put = (id, lane, ahead) => {
+          const o = { id, kind: 'titan', row: -1, lane, d: s.dist + ahead, level: 163, size: 1, passed: false, v: 0, targetV: 0, targetLane: lane, signal: 0, think: 0 };
+          s.obstacles.push(o);
+          window.__mechs.push([o, ahead]);
+          return o;
+        };
+        for (const [off, ahead, id, two] of stand) {
+          const lane = Math.max(s.roadLeft, Math.min(s.roadRight - (two ? 1 : 0), lane0 + off));
+          if (two) {
+            const a = put(id, lane, ahead);
+            const b = put(id + 100000, lane + 1, ahead);
+            a.pair = b.id; a.pairLane = b.lane; b.pair = a.id; b.pairLane = a.lane;
+          } else put(id, lane, ahead);
+        }
+      }, { stand: scene.stand });
+      const client = await context.newCDPSession(page);
+      const last = Math.max(...scene.shots);
+      for (let f = 1; f <= last; f++) {
+        await page.evaluate((hold) => {
+          const s = window.battlebike.state;
+          s.nextRowD = Math.max(s.nextRowD, s.dist + 600);
+          s.nextRampD = Math.max(s.nextRampD, s.dist + 600);
+          if (hold) for (const [o, ahead] of window.__mechs) o.d = s.dist + ahead;
+          s.alive = true;
+          window.__bench.step(1);
+        }, scene.hold);
+        if (scene.shots.includes(f)) {
+          const shot = await client.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: size.width, height: size.height, scale: size.scale } });
+          const file = path.join(o.out, `${sizeName}-${scene.name}-f${String(f).padStart(3, '0')}.png`);
+          fs.writeFileSync(file, Buffer.from(shot.data, 'base64'));
+          console.log(file);
+        }
+      }
+      await context.close();
+    }
+  }
+  await browser.close();
+  server.close();
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

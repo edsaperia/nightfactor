@@ -302,6 +302,12 @@ export const look = {
    */
   flock: 1,
   /**
+   * The heavy mechs moving (src/render/motion.ts `mechTurns`; Ed, 2026-12-09: "animate the mechs so they're moving
+   * their arms and stepping and turning their heads and torsos"), drawing only: 1 the full motion (torsos twisting
+   * and dipping, steps, arms by design, heads following the riders), 0 still (`?mechmotion=0`).
+   */
+  mechMotion: 1,
+  /**
    * Jumps (src/render/jumpMotion.ts; Ed, 2026-12-06), drawing only: the rules' air time and landing are
    * unchanged. jumpHeight 1 is the bigger arc (about 3 m above the lane at the top, more hang, a harder
    * landing), 0 exactly the old one. jumpTricks 0 turns off the trick a rider alone over a ramp does.
@@ -2958,6 +2964,7 @@ export class View {
     this.obstacles.hazard = look.hazard;
     this.obstacles.hazardCalm = look.hazardCalm;
     this.walls.calmK = look.hazardCalm;
+    this.obstacles.mechMotion.value = look.mechMotion;
     this.paintScene();
     let pt = perfStart();
     if (perf.on && crossings.length !== this.perfRivers) {

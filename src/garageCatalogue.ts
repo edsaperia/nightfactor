@@ -320,6 +320,7 @@ export function catalogueSheet(renderer: THREE.WebGLRenderer, scene: THREE.Scene
   scene.add(obstacles.group);
   if (params.has('hazard')) obstacles.hazard = Number(params.get('hazard'));
   obstacles.hazardCalm = params.has('hzcalm') ? Number(params.get('hzcalm')) || 0 : 1;
+  if (params.has('mechmotion')) obstacles.mechMotion.value = Number(params.get('mechmotion')) || 0;
   const models = new Map<number, Model>();
   const bare = new Set<number>();
   const things: Obstacle[] = [];

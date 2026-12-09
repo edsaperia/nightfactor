@@ -9,6 +9,7 @@ import { CATALOGUE, MECH_VARIANTS, variantModel, type Variant } from '../src/ren
 import { COLUMN } from '../src/render/obstacleKit';
 import type { Model } from '../src/render/obstacleModels';
 import { MECH_CLEAR, MECH_LANE } from '../src/render/mechs';
+import { MECH_HEAD_MAX, mechMove, mechTurns, MOTIONS, packB } from '../src/render/motion';
 import type { SizeClass } from '../src/sim/sizeClasses';
 
 const byId = (id: string): Variant => CATALOGUE.find((v) => v.id === id)!;
@@ -74,5 +75,161 @@ describe('heavy mechs', () => {
         expect(r.low, `${id} variation ${variation} build ${b}: ${r.at}`).toBeLessThanOrEqual(cx + 1.1 + 1e-3);
       }
     }
+  });
+});
+
+/**
+ * The mechs moving (Ed, 2026-12-09: "animate the mechs so they're moving their arms and stepping and turning their
+ * heads and torsos"). Drawing only, in the vertex shader; `mechMove` is its arithmetic, line for line. At every moment
+ * sampled, with the head following a camera anywhere in front, nothing below 2.5 m leaves the mech's lanes, nothing
+ * reaches further across than it does standing still (beyond a hair), and nothing rises above its top.
+ */
+describe('heavy mechs moving', () => {
+  const cams: (number[] | undefined)[] = [undefined, [-9, 3, -40], [9, 3, -40], [-6, 3, 40], [6, 3, 40], [0, 3, -12]];
+  /** The reach of a model drawn at time t: as `reach`, with every moving vertex where the shader puts it. */
+  function reachAt(m: Model, cx: number, under: number, t: number, cam?: number[]): { low: number; at: string; span: number; high: number } {
+    let low = 0;
+    let at = '';
+    let span = 0;
+    let high = 0;
+    for (const g of Object.values(m.geos)) {
+      if (!g) continue;
+      const p = g.attributes.position;
+      const A = g.attributes.aMoveA;
+      const B = g.attributes.aMoveB;
+      for (let i = 0; i < p.count; i++) {
+        let q = [p.getX(i), p.getY(i), p.getZ(i)];
+        if (A && A.getW(i) >= 1) q = mechMove([A.getX(i), A.getY(i), A.getZ(i), A.getW(i)], [B.getX(i), B.getY(i), B.getZ(i), B.getW(i)], q, t, 1, cam);
+        const x = Math.abs(q[0] - cx);
+        span = Math.max(span, x);
+        high = Math.max(high, q[1]);
+        if (q[1] < under && x > low) {
+          low = x;
+          at = `(${q[0].toFixed(2)}, ${q[1].toFixed(2)}, ${q[2].toFixed(2)}) at ${t.toFixed(1)} s`;
+        }
+      }
+    }
+    return { low, at, span, high };
+  }
+  /**
+   * How far across it reached with the idle motion it had before (Ed, 2026-12-08): standing, its torso, arms and head
+   * twisted up to 0.22 rad either way about the waist. Moving now it may reach a little further (an arm raised up the
+   * road while the torso twists), at most 6% (about 0.4 m on a titan; the Brute raising a fist).
+   */
+  function oldReach(m: Model, cx: number): number {
+    let span = 0;
+    for (const g of Object.values(m.geos)) {
+      if (!g) continue;
+      const p = g.attributes.position;
+      const A = g.attributes.aMoveA;
+      for (let i = 0; i < p.count; i++) {
+        let x = Math.abs(p.getX(i) - cx);
+        const code = A ? Math.floor(A.getW(i)) : 0;
+        if (code === MOTIONS.mechTorso.code || code === MOTIONS.mechTorsoHurt.code) {
+          for (const a of [-0.22, 0.22]) {
+            const dx = p.getX(i) - A!.getX(i);
+            const dz = p.getZ(i) - A!.getZ(i);
+            x = Math.max(x, Math.abs(A!.getX(i) + dx * Math.cos(a) + dz * Math.sin(a) - cx));
+          }
+        }
+        span = Math.max(span, x);
+      }
+    }
+    return span;
+  }
+  const times = (n: number, seed: number): number[] => Array.from({ length: n }, (_, i) => (i * 0.37 + seed * 1.13) % 1 * 60 + i * 0.05);
+
+  it('every design and build, standing, burning, facing either way: its parts move (felled ones do not)', () => {
+    for (const v of MECH_VARIANTS) for (let b = 0; b < v.builds; b++) {
+      const m = variantModel(v, b, 'titan');
+      expect(m.moves, `${v.name} build ${b}`).toBe(true);
+      const codes = new Set<number>();
+      for (const g of Object.values(m.geos)) {
+        const A = g?.attributes.aMoveA;
+        const B = g?.attributes.aMoveB;
+        if (A) for (let i = 0; i < A.count; i++) { codes.add(Math.floor(A.getW(i))); codes.add(100 + Math.floor(B!.getW(i))); }
+      }
+      // The torso, pelvis and legs (as burning ones, their own codes), the steps, the head and some arm or weapon.
+      const hurt = b % 3 === 2 ? 1 : 0;
+      for (const c of [MOTIONS.mechTorso.code + hurt, MOTIONS.mechPelvis.code + hurt, MOTIONS.mechLeg.code + hurt, 100 + MOTIONS.mechStep.code, 100 + MOTIONS.mechHead.code]) expect(codes.has(c), `${v.name} build ${b}: code ${c}`).toBe(true);
+      expect([...codes].filter((c) => c > 121 && c < 130).length, `${v.name} build ${b}: an arm or weapon`).toBeGreaterThan(0);
+    }
+    for (let b = 0; b < 3; b++) expect(variantModel(byId('felled-titan-2'), b, 'titan', 3).moves, `felled ${b}`).toBeFalsy();
+  });
+
+  it('at mechMotion 0 nothing moves', () => {
+    const m = variantModel(MECH_VARIANTS[4], 0, 'titan');
+    const A = m.geos.paint!.attributes.aMoveA;
+    const B = m.geos.paint!.attributes.aMoveB;
+    const p = m.geos.paint!.attributes.position;
+    for (let i = 0; i < p.count; i += 5) {
+      const q = mechMove([A.getX(i), A.getY(i), A.getZ(i), A.getW(i)], [B.getX(i), B.getY(i), B.getZ(i), B.getW(i)], [p.getX(i), p.getY(i), p.getZ(i)], 17.3, 0, [5, 3, -30]);
+      expect(Math.hypot(q[0] - p.getX(i), q[1] - p.getY(i), q[2] - p.getZ(i))).toBeLessThan(1e-9);
+    }
+  });
+
+  for (const v of MECH_VARIANTS) {
+    it(`${v.name}: moving, below ${MECH_CLEAR} units it keeps to its lane, reaches no further and rises no higher`, () => {
+      for (let b = 0; b < v.builds; b++) {
+        const m = variantModel(v, b, 'titan');
+        const was = oldReach(m, 0);
+        for (const [n, t] of times(40, b).entries()) {
+          const r = reachAt(m, 0, MECH_CLEAR, t, cams[n % cams.length]);
+          expect(r.low, `build ${b}: below ${MECH_CLEAR} it reaches ${r.low.toFixed(2)} across at ${r.at}`).toBeLessThanOrEqual(MECH_LANE + 1e-3);
+          expect(r.span, `build ${b} at ${t.toFixed(1)} s`).toBeLessThanOrEqual(was * 1.06);
+          expect(r.high, `build ${b} at ${t.toFixed(1)} s`).toBeLessThanOrEqual(m.top + 1e-3);
+        }
+      }
+    });
+  }
+
+  // [kind, class, colossus tier, centre, half width of its lanes]
+  const cases: [string, SizeClass, number, number, number][] = [
+    ['war-mech', 'titan', 0, 0, MECH_LANE], ['war-mech', 'colossus', 0, 0, MECH_LANE], ['war-mech', 'colossus', 8, 0, MECH_LANE],
+    ['war-mech-striding', 'titan', 0, COLUMN / 2, COLUMN / 2 + MECH_LANE], ['war-mech-striding', 'colossus', 8, COLUMN / 2, COLUMN / 2 + MECH_LANE],
+  ];
+  for (const [id, cls, tier, cx, lane] of cases) {
+    it(`${id} as ${cls}${tier ? ` (tier ${tier})` : ''}, moving: every design and build keeps to its lanes below ${MECH_CLEAR} and under its top`, () => {
+      for (let variation = 0; variation < 12; variation++) for (let b = 0; b < 3; b++) {
+        const m = variantModel(byId(id), b, cls, variation, tier);
+        const was = oldReach(m, cx);
+        for (const [n, t] of times(12, variation * 3 + b).entries()) {
+          const r = reachAt(m, cx, MECH_CLEAR, t, cams[n % cams.length]);
+          expect(r.low, `variation ${variation} build ${b}: ${r.low.toFixed(2)} at ${r.at}`).toBeLessThanOrEqual(lane + 1e-3);
+          expect(r.span, `variation ${variation} build ${b} at ${t.toFixed(1)} s`).toBeLessThanOrEqual(was * 1.06);
+          expect(r.high, `variation ${variation} build ${b}`).toBeLessThanOrEqual(m.top + 1e-3);
+        }
+      }
+    });
+  }
+
+  it('no two mechs move in unison: their phases, rates and whether they step come from the id', () => {
+    const phases = new Set<number>();
+    for (let variation = 0; variation < 16; variation++) {
+      const A = variantModel(byId('war-mech'), 0, 'titan', variation).geos.paint!.attributes.aMoveA;
+      for (let i = 0; i < A.count; i++) if (A.getW(i) >= 1) { phases.add(Math.round((A.getW(i) % 1) * 1000)); break; }
+    }
+    expect(phases.size).toBeGreaterThan(12);
+    // Some step, some stand: a foot of a stepping mech leaves the road, a standing one's does not.
+    const lifts = [...phases].map((p) => {
+      let top = 0;
+      for (let t = 0; t < 8; t += 0.05) top = Math.max(top, mechTurns([0, 4, 0, MOTIONS.mechLeg.code + p / 1000], [0, 4, 0, 0], t, 1).lift);
+      return top;
+    });
+    expect(lifts.filter((l) => l > 0.1).length).toBeGreaterThan(3);
+    expect(lifts.filter((l) => l === 0).length).toBeGreaterThan(1);
+  });
+
+  it('the head follows a camera in front of it, turned toward it, and never past its limit', () => {
+    // A head at the origin facing -z (heading -π/2), the camera off to the right ahead: it turns right (a negative turn about the upright).
+    const aA = [0, 5, 0, MOTIONS.mechTorso.code + 0.25];
+    const aB = [0, 6, 0, packB(MOTIONS.mechHead.code, -Math.PI / 2, 0)];
+    let turned = 0;
+    for (let t = 0; t < 20; t += 0.5) {
+      const q = mechTurns(aA, aB, t, 1, [8, 3, -12]);
+      turned += q.inner + q.yaw;
+      expect(Math.abs(q.inner)).toBeLessThanOrEqual(MECH_HEAD_MAX + 1e-9);
+    }
+    expect(turned / 40).toBeLessThan(-0.3);
   });
 });

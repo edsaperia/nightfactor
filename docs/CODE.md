@@ -57,7 +57,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   bigMachines.ts the big machines' models: heavy industry, war machines and titans, the titan arches and their lit passage (original designs, a note on each)
   mechs.ts       the heavy mechs (six designs: Bulwark, Longbow, Stevedore, Warden, Brute, Hailstorm), standing in one lane, striding over two or felled across two or three
   clearance.ts   footbridges and gantries stand aside: the stretches of road where something taller than them passes, from the rules' obstacles and each kind's drawn height
-  motion.ts      idle motion for obstacles: the kinds of motion, how a part's pivot, axis and phase pack into two vertex attributes, and the vertex-shader chunk that turns them by time
+  motion.ts      idle motion for obstacles: the kinds of motion, how a part's pivot, axis and phase pack into two vertex attributes, and the vertex-shader chunk that turns them by time; the heavy mechs' own gait, arms and heads (`mechTurns`, with `mechMove` its arithmetic on the CPU for the tests)
   tanks.ts       the tank family (drone, scout, battle, heavy and fortress tanks, wrecks): one tank in its own frame, turret and gun aimed on their own
   hugeVehicles.ts the huge band's own colossi: launch crawler, drill rig, siege tower, radar crawler, the military hardware on a modular transporter
   obstacleCatalogue.ts  every variant of every size class, one-lane, two-lane and three-lane; which one an obstacle wears (from its id),

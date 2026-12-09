@@ -522,6 +522,8 @@ export class Obstacles {
    * their vertex shader, for models with moving parts. A model wears one set or the other, so no draw call is added.
    */
   private moving: Record<'paint' | 'metal' | 'glow', THREE.Material>;
+  /** how much the heavy mechs move (\`look.mechMotion\`, which the view copies in; 0 still) */
+  readonly mechMotion = { value: 1 };
   private accents = new Map<number, THREE.MeshBasicMaterial>();
   /** the same, as a list (walked without allocating) */
   private accentList: { level: number; m: THREE.MeshBasicMaterial }[] = [];
@@ -613,7 +615,7 @@ float lightLevel(float b) {
       const c = m.clone();
       c.onBeforeCompile = withBend((shader: THREE.WebGLProgramParametersWithUniforms) => {
         hook(shader);
-        addMotion(shader, this.time);
+        addMotion(shader, this.time, this.mechMotion);
       });
       markNearFade(c);
       const own = c.customProgramCacheKey;
