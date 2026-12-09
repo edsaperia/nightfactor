@@ -62,6 +62,7 @@ import { perf, perfEnd, perfNote, perfSlow, perfStart } from '../perf';
 import { describeLevel, ladderFor, QualityLadder, startLevel } from './qualityLadder';
 import { otherBranchOf } from './otherBranch';
 import { TextureCache } from './textureCache';
+import { begin as loadBegin, end as loadEnd } from '../loadProfile';
 
 export const look = {
   /** the nearest riders in the sculpted bodies, as rigid pieces (Ed, 2026-12-08, question 487; ?bodies=0 off; src/render/gameBodies.ts) */
@@ -1254,16 +1255,30 @@ export class View {
     }
     // Behind the loading screen: a few steps a frame, so its curve keeps drawing, then the compiling, which
     // a browser with parallel shader compiling does without holding the page.
+    // (each part timed for the load profile, src/loadProfile.ts)
+    loadBegin('samples');
     return new Promise((resolve) => {
       const run = () => {
         const t0 = performance.now();
         while (steps.length && performance.now() - t0 < 12) aside(steps.shift()!);
         if (steps.length) requestAnimationFrame(run);
-        else compile().then(() => {
-          // Once compiled, the draw (the next frame, so the curve keeps drawing).
-          if (!draw) resolve();
-          else requestAnimationFrame(() => void this.drawOnce(stage, true).then(resolve, () => resolve()));
-        }, () => resolve());
+        else {
+          loadEnd('samples');
+          loadBegin('compile');
+          compile().then(() => {
+            loadEnd('compile');
+            // Once compiled, the draw (the next frame, so the curve keeps drawing).
+            if (!draw) resolve();
+            else {
+              loadBegin('draw');
+              const done = () => {
+                loadEnd('draw');
+                resolve();
+              };
+              requestAnimationFrame(() => void this.drawOnce(stage, true).then(done, done));
+            }
+          }, () => resolve());
+        }
       };
       requestAnimationFrame(run);
     });
