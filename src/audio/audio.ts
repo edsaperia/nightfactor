@@ -27,6 +27,8 @@ import { preparedTakes, Sfx } from './sfx';
 import { POLE_SOUNDS, type PoleCrash } from './poleSounds';
 import { BUFFER, bufferHint, learnBuffer, learntBuffer, nextBuffer } from './buffer';
 import { DEFAULT_VOICE, Whisper, whisperSaved, type WhisperStatus } from './whisper';
+import { EndingVoice } from './endingVoice';
+import type { VoiceReadiness } from '../ending';
 
 /** The debug panel's choices of pole-crash sound: the game's, then each take Ed chose from (label to id). */
 export const POLE_SOUND_CHOICES: Record<string, string> = {
@@ -47,6 +49,8 @@ export class GameAudio {
   private sfx: Sfx | null = null;
   /** the whisper (src/audio/whisper.ts): made with the sound, told what the game is doing every frame */
   private whisper: Whisper | null = null;
+  /** the ending's voice (src/audio/endingVoice.ts): made with the sound, its file fetched only when the ending begins */
+  private endingVoice: EndingVoice | null = null;
   /** what the whisper should know before sound exists (set by main.ts) */
   private whisperWanted = { on: whisperSaved(), active: false, seed: 1, hyper: false, now: false };
   muted = false;
@@ -160,6 +164,9 @@ export class GameAudio {
         this.musicBus.connect(this.master);
         this.whisper = new Whisper(this.ctx, this.master);
         this.applyWhisper();
+        this.endingVoice = new EndingVoice(this.ctx, this.master);
+        // (the Sound switch mutes it; the Voice switch, the whisper's, does not: Ed, 2026-12-09)
+        this.endingVoice.setMuted(this.muted);
         this.sfx = new Sfx(this.ctx, this.master);
         this.buildMusic();
         this.startWatchdog();
@@ -242,6 +249,7 @@ export class GameAudio {
     this.muted = muted;
     if (this.master && this.ctx) this.master.gain.setTargetAtTime(muted ? 0 : 1, this.ctx.currentTime, 0.03);
     this.whisper?.setMuted(muted);
+    this.endingVoice?.setMuted(muted);
     try {
       localStorage.setItem('battlebike.muted', muted ? '1' : '0');
     } catch {
@@ -420,6 +428,31 @@ export class GameAudio {
   debugTaps(): { ctx: AudioContext; out: AudioNode; music: AudioNode | null; sfx: AudioNode | null; voice: AudioNode | null } | null {
     if (!this.ctx || !this.limiter) return null;
     return { ctx: this.ctx, out: this.limiter, music: this.music?.out ?? null, sfx: this.sfx?.out ?? null, voice: this.whisper?.voiceOut ?? null };
+  }
+
+  /**
+   * The ending has begun (src/ending.ts): the whisper stops mid-line if it is speaking (nothing talks over the voice),
+   * and the ending's voice is fetched and decoded, quietly, ready for the curve.
+   */
+  endingVoiceLoad(): void {
+    this.whisper?.hush();
+    this.endingVoice?.reset();
+    this.endingVoice?.load();
+  }
+
+  /** The ending's voice speaks now (VoiceCue said so). */
+  endingVoiceSpeak(): void {
+    this.endingVoice?.speak();
+  }
+
+  /** What the ending's voice can do: 'off' with no sound at all (never started), or the Sound switch off. */
+  get endingVoiceReadiness(): VoiceReadiness {
+    return this.endingVoice?.readiness ?? 'off';
+  }
+
+  /** For checks: the ending's voice (its file's address, its length). */
+  get endingVoiceForChecks(): EndingVoice | null {
+    return this.endingVoice;
   }
 
   /** For checks: the whisper itself (hurry, jumpTo). */
