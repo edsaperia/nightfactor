@@ -230,6 +230,8 @@ if (params.has('zeta')) look.zetaRange = Number(params.get('zeta')) || 0;
 if (params.has('hyperlead')) look.hyperLead = Number(params.get('hyperlead')) || 0;
 // ?critline=0 draws hyperspace's critical line as the thin silvery line of before (look.critLine; 1 the pixel trace).
 if (params.has('critline')) look.critLine = Number(params.get('critline')) || 0;
+// ?edges=0 (or a share) sets look.ribbonEdge: 0 the hyperspace ribbon's continuous rails, 1 its studs and light curtains.
+if (params.has('edges')) look.ribbonEdge = Number(params.get('edges')) || 0;
 // ?rivers=0 (or any share) sets look.rivers, the river crossings. ?river=near puts one just ahead (its near quay 250 m
 // on), with the next fork moved beyond it.
 if (params.has('rivers')) look.rivers = Number(params.get('rivers')) || 0;
@@ -1240,6 +1242,7 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'sky', 0, 1, 0.05).name('sky (sun, moon, stars, storm)');
   looks.add(look, 'hyperLead', 0, 1, 0.05).name('hyperspace lead-in (horizon)');
   looks.add(look, 'critLine', { 'pixel trace + zero bursts': 1, 'thin silvery line (before)': 0 }).name('critical line');
+  looks.add(look, 'ribbonEdge', 0, 1, 0.05).name('ribbon edges: studs + curtain (0 = rails)');
   looks.add(view.sky, 'preset', ['', ...Object.keys(SKIES)]).name('sky: palette\'s own, or');
   looks.add({ strike: () => view.sky.strike() }, 'strike').name('lightning strike');
   looks.add(look, 'wet', 0, 2, 0.05);

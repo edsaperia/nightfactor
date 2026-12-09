@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FLOCK, FlockDrop, flockCap, flockLoose, flockTraits, packRoom, softRoom } from '../src/render/flock';
+import { FLOCK, FlockDrop, flockCap, flockLength, flockLong, flockLoose, flockTraits, packRoom, softRoom } from '../src/render/flock';
 import { LaneBody } from '../src/render/laneMass';
 import { keepApart, keepApartFrom, LOOSE, looseOffset, looseWander } from '../src/render/packLoose';
 import { packPlace } from '../src/render/reach';
@@ -237,6 +237,124 @@ describe('the flock: a lane change at any speed (Ed, 2026-12-09: "fall behind to
     expect(last).toBeLessThanOrEqual(FLOCK.tight + 0.05);
     expect(flockCap(0, 1)).toBe(FLOCK.max);
     expect(flockCap(1, 0)).toBe(FLOCK.max);
+  });
+});
+
+describe('the flock: long packs fall back further and catch up more slowly (Ed, 2026-12-09: "the back riders take a full 2 seconds to catch up")', () => {
+  const L = { size: 1, slow: 1, max: 0, past: 0 };
+  /** One rider's fall back through one quick lane change, with its long-pack multipliers at `k`; every frame. */
+  function fall(k: number, start = 0) {
+    const fl = flockLong(k, { ...L });
+    const d = new FlockDrop();
+    const z: number[] = [];
+    for (let t = 0; t < 6; t += 1 / 60) z.push(d.step(1 / 60, across(t, start), LANE_SPEED, fl.size, 1, flockCap(0, 1, fl.max), fl.slow, fl.max));
+    return z;
+  }
+  /** Seconds from setting off until back within a tenth of its deepest, and the deepest. */
+  function catchUp(z: number[]) {
+    const peak = Math.max(...z);
+    const at = z.indexOf(peak);
+    const back = z.findIndex((v, i) => i > at && v < 0.1 * peak);
+    return { peak, secs: back / 60 };
+  }
+
+  it('grows with the pack and with the place in it: nothing for a short pack or at the front', () => {
+    for (const n of [1, 2, 3, 4]) for (let r = 0; r < n; r++) expect(flockLength(r, n)).toBe(0);
+    for (const n of [6, 12, 20]) {
+      expect(flockLength(0, n)).toBe(0);
+      for (let r = 1; r < n; r++) expect(flockLength(r, n)).toBeGreaterThan(flockLength(r - 1, n));
+    }
+    expect(flockLength(11, 12)).toBe(1);
+    expect(flockLength(19, 20)).toBe(1);
+    expect(flockLength(5, 6)).toBeLessThan(flockLength(11, 12));
+    // and at 0 it is the flock exactly as before
+    expect(flockLong(0, { ...L })).toEqual({ size: 1, slow: 1, max: FLOCK.max, past: FLOCK.past });
+  });
+
+  it('a short pack keeps its fall back and catch-up exactly', () => {
+    const short = new FlockDrop();
+    const plain = new FlockDrop();
+    for (let t = 0; t < 3; t += 1 / 60) {
+      const fl = flockLong(flockLength(2, 3), { ...L });
+      const a = short.step(1 / 60, across(t), LANE_SPEED, fl.size, 1, flockCap(0, 1, fl.max), fl.slow, fl.max);
+      const b = plain.step(1 / 60, across(t), LANE_SPEED, 1, 1, FLOCK.max);
+      expect(a).toBe(b);
+    }
+  });
+
+  it('the back of a long pack falls back much further and takes about 2 s to catch up; the front stays prompt', () => {
+    const front = catchUp(fall(0));
+    const back = catchUp(fall(1));
+    expect(front.secs).toBeLessThan(1.4);
+    expect(back.secs).toBeGreaterThan(1.8);
+    expect(back.secs).toBeLessThan(3);
+    expect(back.peak).toBeGreaterThan(2 * front.peak);
+    // the catch-up time grows with the place in the pack
+    let was = 0;
+    for (const r of [0, 4, 8, 12, 16, 19]) {
+      const c = catchUp(fall(flockLength(r, 20)));
+      expect(c.secs).toBeGreaterThanOrEqual(was - 1 / 60);
+      was = c.secs;
+    }
+  });
+
+  it('stays bounded, and still pulls in near danger', () => {
+    const fl = flockLong(1, { ...L });
+    const d = new FlockDrop();
+    let worst = 0;
+    for (let t = 0; t < 4; t += 1 / 60) {
+      let v = 0;
+      for (let k = 0; k < 6; k++) v += across(t, k * 0.2);
+      worst = Math.max(worst, d.step(1 / 60, v, LANE_SPEED, fl.size * (1 + FLOCK.size), 1, fl.max, fl.slow, fl.max));
+    }
+    expect(worst).toBeLessThanOrEqual(FLOCK.long.max);
+    let danger = 0;
+    let last = d.drawn(fl.max);
+    for (let f = 0; f < 40; f++) {
+      danger += (1 - danger) * (1 - Math.exp(-10 / 60));
+      const z = d.step(1 / 60, 0, LANE_SPEED, fl.size, 1, flockCap(danger, 1, fl.max), fl.slow, fl.max);
+      expect(last - z).toBeLessThan(0.45);
+      last = z;
+    }
+    expect(last).toBeLessThanOrEqual(FLOCK.tight + 0.05);
+  });
+
+  it('a long pack streaming back into place never overlaps or jumps', () => {
+    const n = 16;
+    const size = 0.9;
+    const v = flockLoose(1, { ...LOOSE });
+    const room = packRoom(LANE, size, DRIFT);
+    const sep = spacing(n);
+    const drops = Array.from({ length: n }, () => new FlockDrop());
+    const tail = packPlace(n - 1, n, size).z;
+    let was: Float64Array | null = null;
+    let worstNudge = 0;
+    const o = { x: 0, z: 0 };
+    const w = { x: 0, z: 0 };
+    for (let t = 0; t < 6; t += 1 / 60) {
+      const x = new Float64Array(n);
+      const z = new Float64Array(n);
+      for (let k = 0; k < n; k++) {
+        const id = 1000 + k * 7919;
+        const at = packPlace(k, n, size);
+        const fl = flockLong(flockLength(k, n), { ...L });
+        // each rider sets off in its turn, the back ones last (the peel's wave)
+        const f = drops[k].step(1 / 60, across(t, 0.5 + k * 0.05), LANE_SPEED, fl.size, 1, flockCap(0, 1, fl.max), fl.slow, fl.max);
+        looseOffset(id, at.x, size, 1, o, v);
+        looseWander(id, size, t, 1, w, v);
+        x[k] = softRoom(at.x + o.x + w.x, room);
+        z[k] = at.z + o.z + w.z + softRoom(f, Math.max(fl.past, tail - at.z + fl.past));
+      }
+      keepApartFrom(x, z, sep.sx, sep.sz, n, size, Math.exp(-2 / 60), v, room);
+      for (let i = 0; i < n; i++) {
+        for (let j = i + 1; j < n; j++) expect(Math.abs(x[i] - x[j]) < 0.45 && Math.abs(z[i] - z[j]) < 1.0).toBe(false);
+        // keeping apart only shoves smoothly: a rider falling onto the one behind pushes it back at about half its own
+        // fall's speed (the deepest fall moves about 0.3 m a frame), never a jump of a rider's length
+        if (was && t > 0.1) worstNudge = Math.max(worstNudge, Math.abs(sep.sz[i] - was[i]));
+      }
+      was = Float64Array.from(sep.sz);
+    }
+    expect(worstNudge).toBeLessThan(0.2);
   });
 });
 
