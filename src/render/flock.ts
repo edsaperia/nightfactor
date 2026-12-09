@@ -73,7 +73,7 @@ export const FLOCK = {
    * the tail: a rider is kept `camera` metres short of it, and the danger pulls it in, only as far as the effect
    * is not on it (`flockFree`): the back of a long pack falls on past the camera, off the screen, even near danger.
    */
-  long: { from: 4, full: 12, size: 5.5, slow: 2.5, max: 20, past: 16, camera: 3.5 },
+  long: { from: 1, full: 8, size: 5.5, slow: 2.5, max: 20, past: 16, camera: 3.5 },
 };
 
 /** How much of the long pack's fall back a rider gets: 0 to 1, by its pack's size `n` and its place `rank` (0 the front). */
@@ -191,4 +191,20 @@ export class FlockDrop {
 export function flockCap(danger: number, tighten: number, max = FLOCK.max): number {
   const k = Math.min(1, Math.max(0, danger * tighten));
   return max + (FLOCK.tight - max) * k;
+}
+
+/**
+ * The ripple (Ed, 2026-12-09: "The bikes all start leaning in sync too much; there should be a clear ripple from
+ * front to back, even at high speeds"): in a pack each rider follows the path its front took (the convoy,
+ * src/render/convoy.ts), and looked up by distance alone that delay collapses at speed (16 m back is half a
+ * second at 30 m/s, 0.07 s at 240 m/s). On top of it each rider waits `perMetre` seconds for every metre its
+ * place is behind the front, up to `max`, the same at any speed: its set-off across, its lean and its nose all
+ * come that much later, a wave from the front to the back.
+ */
+export const RIPPLE = { perMetre: 0.09, max: 1.2 };
+
+/** How much later than the convoy alone a rider whose place is `placeZ` metres behind its front sets off and leans, seconds (`amount` 0..1). */
+export function rippleDelay(placeZ: number, amount: number): number {
+  const a = Math.min(1, Math.max(0, amount));
+  return a * Math.min(RIPPLE.max, RIPPLE.perMetre * Math.max(0, placeZ));
 }

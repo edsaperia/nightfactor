@@ -56,7 +56,7 @@ import { CALM, calmBody, calmLoose, calmStep, clearDanger, sweepLimits } from '.
 import { laneDanger, ORGANIC, PEEL, peelBias, peelCap, peelEagerness, peelGap, planPeel } from './peel';
 import { LaneBody, LEAN_CAP, MASS, MASS_LANE, RiderBody, type Sweep, sweepStep } from './laneMass';
 import { keepApart, keepApartFrom, LOOSE, looseOffset, looseWander } from './packLoose';
-import { FlockDrop, flockCap, flockFree, flockLength, flockLong, flockLoose, flockTraits, FLOCK, packRoom, softRoom } from './flock';
+import { FlockDrop, flockCap, flockFree, rippleDelay, flockLength, flockLong, flockLoose, flockTraits, FLOCK, packRoom, softRoom } from './flock';
 import { riderLean, riderSwingLanes, type RiderTraits, riderTraits, spreadPacks, varietyAmount, varietyReflex } from './riderVariety';
 import { perf, perfEnd, perfNote, perfSlow, perfStart } from '../perf';
 import { describeLevel, ladderFor, QualityLadder, startLevel } from './qualityLadder';
@@ -336,6 +336,13 @@ export const look = {
    */
   flock: 1,
   /**
+   * The ripple (src/render/flock.ts `RIPPLE`; Ed, 2026-12-09: "The bikes all start leaning in sync too much; there
+   * should be a clear ripple from front to back, even at high speeds"), drawing only: 1 makes each rider of a pack
+   * set off and lean 0.05 s later for every metre it rides behind its front (up to a second), the same at any
+   * speed, on top of the convoy's own delay; 0 the convoy alone, as before (`?ripple=0`).
+   */
+  ripple: 1,
+  /**
    * The heavy mechs moving (src/render/motion.ts `mechTurns`; Ed, 2026-12-09: "animate the mechs so they're moving
    * their arms and stepping and turning their heads and torsos"), drawing only: 1 the full motion (torsos twisting
    * and dipping, steps, arms by design, heads following the riders), 0 still (`?mechmotion=0`).
@@ -432,6 +439,10 @@ const TIGHTEN_OFF = 4;
 const TIGHTEN_PULL = 22;
 /** how quickly a rider moved aside to keep a loose pack apart eases back to its own place, per second (the flock) */
 const SEP_EASE = 2;
+/** how quickly a pack rider eases into its own lean in a lane change, per second (Ed, 2026-12-09: "The bike lean can be dampened a bit"; was 14) */
+const OWN_LEAN_EASE = 9;
+/** the most a pack rider's whole roll (its lane's lean and its own) reaches in a lane change, radians: the lean cap and 2° */
+const RIDER_ROLL_CAP = LEAN_CAP + (2 * Math.PI) / 180;
 /** how much faster a bike's wait runs out in full danger */
 const TIGHTEN_HOLD = 8;
 /** after a forced shove (the road narrowing) the peel stays tight this long, seconds */
@@ -934,6 +945,8 @@ export class View {
   /** scratch for a pack's drawn places, and those of its riders still in it (loose packs, src/render/packLoose.ts) */
   private packX = new Float64Array(64);
   private packZ = new Float64Array(64);
+  /** scratch: each pack rider's place behind its front, metres (the ripple) */
+  private packPlaceZ = new Float64Array(64);
   private liveX = new Float64Array(64);
   private liveZ = new Float64Array(64);
   private liveSX = new Float64Array(64);
@@ -2334,7 +2347,8 @@ export class View {
     o.follow = look.peelFollow;
     spreadPacks(p.x, p.z, p.lane, n, dir, this.lane, vary, p.at);
     planPeel(p.at, p.z, p.id, n, dir, o, p.start);
-    for (let i = 0; i < n; i++) p.riders[i].hold = p.start[i];
+    // (The ripple: a rider further back sets off that much later again, in seconds: src/render/flock.ts `RIPPLE`.)
+    for (let i = 0; i < n; i++) p.riders[i].hold = p.start[i] + rippleDelay(p.z[i], look.ripple * (1 - tight));
     p.riders.length = 0;
   }
 
@@ -2493,6 +2507,7 @@ export class View {
     if (this.packX.length < m) {
       this.packX = new Float64Array(m * 2);
       this.packZ = new Float64Array(m * 2);
+      this.packPlaceZ = new Float64Array(m * 2);
       this.liveX = new Float64Array(m * 2);
       this.liveZ = new Float64Array(m * 2);
     }
@@ -2507,11 +2522,13 @@ export class View {
       let back = 0;
       let placeZ = 0;
       let rank = 0;
+      this.packPlaceZ[i] = 0;
       if (r.leave < 0) {
         // Close up or spread out as the pack changes size.
         rank = k;
         const at = packPlace(k++, n, r.bike.spec.scale, wide, cols);
         placeZ = at.z;
+        this.packPlaceZ[i] = at.z;
         // Loose packs (Ed, 2026-12-08: "Columns of riders line up too neatly"): each rider a little off its place, its own way.
         const off = loosen > 0 ? looseOffset(r.head, at.x, r.bike.spec.scale, loosen, LOOSE_OFF, lv) : null;
         const ax = at.x + (off ? off.x * wide : 0);
@@ -2598,7 +2615,10 @@ export class View {
       let convoyX = 0;
       let yaw = 0;
       let roll = 0;
-      if (slot.convoy && slot.trail && slot.trail.at(dist - z, this.trailPoint)) {
+      // (The ripple: each rider a little later again for its place behind the front, in seconds, so the wave from
+      // front to back is as clear at 240 m/s as at 30: src/render/flock.ts `RIPPLE`.)
+      const ripple = r.leave < 0 ? rippleDelay(this.packPlaceZ[i], look.ripple) * speed : 0;
+      if (slot.convoy && slot.trail && slot.trail.at(dist - z - ripple, this.trailPoint)) {
         convoyX = this.trailPoint.x - slot.x;
         yaw = this.trailPoint.yaw;
         roll = this.trailPoint.roll - (slot.rollNow ?? 0);
@@ -2638,8 +2658,11 @@ export class View {
       // ...and leans into their own move on top of the pack's lean.
       const ownLean = n > 1 && dt > 0 ? THREE.MathUtils.clamp(-((apart - r.apart) / dt) * 0.022, -0.3, 0.3) : 0;
       r.apart = apart;
-      r.lean += (ownLean - r.lean) * Math.min(1, dt * 14);
-      r.bike.group.rotation.z = loose * 0.05 * Math.sin(t * 1.3 + r.phase * 3.1) + r.lean + roll;
+      r.lean += (ownLean - r.lean) * Math.min(1, dt * OWN_LEAN_EASE);
+      // (The whole of a rider's roll, its lane's and its own, never past the lean cap and a little: Ed, 2026-12-09.)
+      const ownRoll = loose * 0.05 * Math.sin(t * 1.3 + r.phase * 3.1) + r.lean + roll;
+      const laneRoll = slot.rollNow ?? 0;
+      r.bike.group.rotation.z = THREE.MathUtils.clamp(laneRoll + ownRoll, -RIDER_ROLL_CAP, RIDER_ROLL_CAP) - laneRoll;
       // The rider's body follows the bike's roll a beat late, shoulders then head (src/render/laneMass.ts).
       // (A barrel roll's own turn is left out: the body rides round with the bike, and only the lean lags.)
       if (r.leave < 0) (r.sway ??= new RiderBody()).step(dt, slot.root.rotation.z - (slot.trickNow?.roll ?? 0) + r.bike.group.rotation.z, alive ? look.riderLag : 0);
@@ -2876,7 +2899,7 @@ export class View {
    * Where each bike of the formation is drawn across the road (metres) and where its lane's centre
    * is, front bike first. For automated checks in the browser console; changes nothing.
    */
-  drawnBikes(state: SimState): { prime: number; x: number; laneX: number; lineX: number; lag: number; mass: number; tight: number; drift: number; settle: number; lean: number; yaw: number; drop: number; calm: number; riders: number[]; heights: number[]; backs: number[]; falls: number[]; olds: number[]; packT: number; jumpT: number }[] {
+  drawnBikes(state: SimState): { prime: number; x: number; laneX: number; lineX: number; lag: number; mass: number; tight: number; drift: number; settle: number; lean: number; yaw: number; drop: number; calm: number; riders: number[]; heights: number[]; backs: number[]; falls: number[]; leans: number[]; olds: number[]; packT: number; jumpT: number }[] {
     return this.slots.map((slot, i) => ({
       prime: slot.prime,
       x: slot.x,
@@ -2901,6 +2924,8 @@ export class View {
       backs: slot.pack.filter((r) => r.leave < 0).map((r) => slot.root.position.z + r.bike.group.position.z),
       // each rider's flock fall back, metres behind its place (src/render/flock.ts), before the pack's caps
       falls: slot.pack.filter((r) => r.leave < 0).map((r) => r.flock?.drawn(FLOCK.long.max) ?? 0),
+      // each rider's roll as drawn (its lane's and its own), radians as rotation.z: for the ripple's checks
+      leans: slot.pack.filter((r) => r.leave < 0).map((r) => slot.root.rotation.z + r.bike.group.rotation.z),
       olds: slot.pack.filter((r) => r.leave < 0).map((r) => (r.old ? slot.root.position.y + r.old.group.position.y : -1)),
       packT: slot.packT ?? -1,
       jumpT: slot.jumpT,

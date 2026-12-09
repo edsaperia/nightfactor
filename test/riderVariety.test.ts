@@ -79,7 +79,7 @@ describe('each rider its own, in range, the same every time', () => {
     expect(Math.abs(corr)).toBeLessThan(0.2);
   });
 
-  it('a stronger lean never passes the 20° cap', () => {
+  it('a stronger lean never passes the lean cap', () => {
     for (const lean of [-LEAN_CAP, -0.3, 0.3, LEAN_CAP]) {
       expect(Math.abs(riderLean(lean, 1 + VARIETY.lean, LEAN_CAP))).toBeLessThanOrEqual(LEAN_CAP);
     }
