@@ -210,6 +210,8 @@ export function gateFlash(ahead: number): number {
 // half as wide again, so its crown is about two-thirds as sharply curved, and it dies away over its last 7 m, out to
 // 20 m, where it ended over 3 m at 12 m)
 export const SKIRT_HEIGHT = 7;
+/** metres behind the bikes a passed pole's skirt has eased away to nothing by (its pole is gone from 15 m) */
+export const SKIRT_BEHIND = 90;
 export const SKIRT_WIDTH = 5.2;
 export const SKIRT_STRETCH = 10;
 export const SKIRT_REACH = 20;
@@ -1668,6 +1670,10 @@ export class Hyperspace {
   private readonly reRow = new Float64Array(COLS);
   private readonly imRow = new Float64Array(COLS);
   private readonly mat: THREE.ShaderMaterial;
+  /** the skirts in the ribbon this frame: the drawn poles' and those just passed */
+  private skirtsN = 0;
+  /** poles the bikes have passed (the rules forget them 14 m behind), for their skirts to ease away */
+  private skirtsBehind: { x: number; d: number; fade: number }[] = [];
   private readonly aheads = new Float32Array(ALONG);
   private readonly main: Ribbon;
   private readonly branches: Ribbon[];
@@ -1971,6 +1977,7 @@ export class Hyperspace {
     this.gatesPassed.clear();
     this.gateBursts = [];
     this.poleHits.clear();
+    this.skirtsBehind = [];
     this.wipeAt = -1;
     this.wipeKey = '';
     this.rolls = [];
@@ -2158,6 +2165,9 @@ export class Hyperspace {
     let n = 0;
     const su = u.uSing.value as THREE.Vector4[];
     const sc = u.uSingCol.value as THREE.Color[];
+    // (a pole past the bikes is no longer drawn from 15 m behind, but its skirt stays in the ribbon, easing down to
+    // nothing by SKIRT_BEHIND: the skirt reaches far along the road, and dropping it at once jerked the ribbon and all on
+    // it down; Ed, 2026-12-09: "Things jerk downwards after a skirt")
     const near = p.poles.filter((o) => !o.hidden && o.d - dist > -15 && o.d - dist < 900);
     near.sort((x, y) => x.d - y.d);
     // Each fades in over POLE_FADE_IN seconds from when it is first drawn (wherever that is: the rules place them from
@@ -2226,6 +2236,8 @@ export class Hyperspace {
     for (const [id, last] of this.poleLast) {
       if (seenNow.has(id)) continue;
       this.poleLast.delete(id);
+      // (one passed: its skirt eases away behind the bikes, below)
+      if (last.d - dist <= 3) this.skirtsBehind.push({ x: last.x, d: last.d, fade: last.fade });
       if (last.d - dist > 3) this.poleGhosts.push({ ...last, at: this.time });
     }
     this.poleGhosts = this.poleGhosts.filter((g) => g.d - dist > -15 && this.time - g.at < POLE_FADE_IN);
@@ -2242,6 +2254,17 @@ export class Hyperspace {
       if (n < MAX_SING) { su[n].set(g.x, g.d - dist, POLE_R, left); sc[n].copy(this.topOut); }
       n++;
     }
+    // the skirts of the poles just passed, in the slots left (nearest first), easing away (their poles are not drawn)
+    let sk = Math.min(n, MAX_SING);
+    this.skirtsBehind = this.skirtsBehind.filter((o) => o.d - dist > -SKIRT_BEHIND).sort((x, y) => y.d - x.d);
+    for (const o of this.skirtsBehind) {
+      if (sk >= MAX_SING) break;
+      const k = Math.max(0, Math.min(1, (o.d - dist + SKIRT_BEHIND) / (SKIRT_BEHIND - 15)));
+      su[sk].set(o.x, o.d - dist, POLE_R, o.fade * k * k * (3 - 2 * k));
+      sc[sk].copy(this.topCols[0]);
+      sk++;
+    }
+    this.skirtsN = sk;
     this.poleSeen = seenNow;
     this.poleRises = risesNow;
     this.poleFade.needsUpdate = n > 0;
@@ -2251,7 +2274,7 @@ export class Hyperspace {
     this.poleHit.needsUpdate = n > 0;
     this.poles.count = n;
     this.poles.instanceMatrix.needsUpdate = n > 0;
-    u.uSingN.value = Math.min(n, MAX_SING);
+    u.uSingN.value = Math.max(Math.min(n, MAX_SING), this.skirtsN);
     const pu = this.poleMat.uniforms;
     pu.uTime.value = this.time;
     pu.uSize.value.set(4.2, p.poleHeight);

@@ -101,15 +101,21 @@ void main() {
   float fwX = max(fwidth(vP.x), 1e-5);
   float fwA = max(fwidth(vP.y), 1e-5);
   float fwM = max(fwX, fwA);
-  float P = ${LANE_BEAD_GAP.toFixed(2)};
-  float ph = (fract(vP.y / P) - 0.5) * P;
-  float seen = ldSeen(P, fwA);
+  // Seen far ahead (Ed, 2026-12-09: "I can't see dots very far ahead"): where the dots would crowd under a few pixels
+  // apart, every fourth stays (then every sixteenth, ...), the ones between fading out, so a far line is still a row of
+  // separate points; and a far point keeps about a pixel's size at full brightness rather than dimming with its area.
+  float r = max(${PIN.toFixed(3)}, 0.6 * fwM);
+  float bead = 0.0;
+  for (int L = 0; L < 4; L++) {
+    float P = ${LANE_BEAD_GAP.toFixed(2)} * pow(4.0, float(L));
+    float ph = (fract(vP.y / P) - 0.5) * P;
+    bead = max(bead, ldSeen(P, fwA) * ldDot(vec2(vP.x, ph), r, fwM));
+  }
   // pinpoints of silver light, bright past the bloom's threshold so the bloom gives each its halo; no thread between
   // (Ed, 2026-12-09: "Lines should just be a series of dots (no line). The dots seem quite big; they should be
   // pinpoints that bloom")
   vec3 tint = vec3(0.82, 0.86, 0.94);
-  float bead = ldDot(vec2(vP.x, ph), ${PIN.toFixed(3)}, fwM);
-  vec3 col = tint * bead * seen * 4.0;
+  vec3 col = tint * bead * 4.0;
   // a new lane's line fades in as the ribbon grows out to it
   float grow = smoothstep(0.0, ${LANE_FADE.toFixed(1)}, vGrow);
   col *= grow * vFade * smoothstep(1.0, 4.0, vDepth) * (1.0 - smoothstep(${(LANE_SHOW - 250).toFixed(1)}, ${LANE_SHOW.toFixed(1)}, vDepth));
@@ -151,7 +157,7 @@ void main() {
   float tw = clamp(0.45 + 0.7 * sin(uTime * (4.0 + 5.0 * h) + 6.2832 * h), 0.0, 1.0);
   float w = pulse(vP.y);
   // pinpoints, bright past the bloom's threshold so the bloom gives each its halo
-  float stud = ldDot(o, ${PIN.toFixed(3)} * (1.0 + 0.4 * w), fwM);
+  float stud = ldDot(o, max(${PIN.toFixed(3)} * (1.0 + 0.4 * w), 0.6 * fwM), fwM);
   float lit = (0.55 + 0.9 * tw) * (0.7 + 1.8 * w);
   vec3 col = uColor * stud * seen * lit * 3.0;
   col = mix(col, vec3(1.0) * stud * seen * lit, clamp(0.35 * tw * w + 0.15 * tw, 0.0, 0.6));
@@ -194,7 +200,7 @@ function stripMesh(max: number, frag: string, uniforms: Record<string, THREE.IUn
 /** metres in each piece a line is drawn in (each lies on the ribbon from its height at one end to the other's) */
 const PIECE = 60;
 /** the along-coordinate of a lane line repeats every this many metres (whole beads and chevrons), keeping it small */
-const WRAP = 4500;
+const WRAP = 4608;
 
 /**
  * Add a line from `dFar` back to `dNear` (metres along the road), `x` across, in pieces, to a strip: `along(d)` the
