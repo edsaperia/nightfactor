@@ -58,7 +58,7 @@ describe('the void, along the road', () => {
   });
 });
 
-import { bowAlong } from '../src/render/hyperspace';
+import { bowAlong, BOW_CAP_RATIO } from '../src/render/hyperspace';
 
 describe('the strip bowing across (Ed, 2026-12-07: always bowing one way or the other, changing smoothly)', () => {
   const xs = Array.from({ length: 40001 }, (_, i) => i * 0.5); // the first 20 km, every half metre
@@ -67,10 +67,20 @@ describe('the strip bowing across (Ed, 2026-12-07: always bowing one way or the 
     // (20% shallower since Ed, 2026-12-08: the most was 0.048)
     expect(Math.max(...bows)).toBeLessThanOrEqual(0.0384);
     expect(Math.max(...bows)).toBeGreaterThan(0.028);
-    expect(Math.min(...bows)).toBeLessThan(-0.028);
+    // the ^ shallower than the U (Ed, 2026-12-09: "reduce the max ribbon bow for ^ shape"): at most 60% of the U's most
+    expect(BOW_CAP_RATIO).toBe(0.6);
+    expect(Math.min(...bows)).toBeGreaterThanOrEqual(-0.0384 * BOW_CAP_RATIO);
+    expect(Math.min(...bows)).toBeLessThan(-0.028 * BOW_CAP_RATIO);
+  });
+  it('over 200 km the deepest ^ is 60% of the deepest U', () => {
+    let up = 0;
+    let down = 0;
+    for (let s = 0; s < 200000; s += 0.5) { up = Math.max(up, bowAlong(s)); down = Math.min(down, bowAlong(s)); }
+    expect(-down / up).toBeGreaterThan(0.58);
+    expect(-down / up).toBeLessThan(0.61);
   });
   it('is curved nearly all the time, flat only in passing from a U to a ^', () => {
-    const flat = bows.filter((b) => Math.abs(b) < 0.0064).length / bows.length;
+    const flat = bows.filter((b) => Math.abs(b) < 0.0064 * (b < 0 ? BOW_CAP_RATIO : 1)).length / bows.length;
     expect(flat).toBeLessThan(0.12);
     let changes = 0;
     for (let i = 1; i < bows.length; i++) if (Math.sign(bows[i]) !== Math.sign(bows[i - 1])) changes++;
@@ -106,14 +116,22 @@ describe('the ribbon\'s edge where a lane grows or leaves (Ed, 2026-12-08: "the 
 // over it smoothly").
 import { skirtHeight, SKIRT_HEIGHT, SKIRT_REACH, skirtUnion } from '../src/render/hyperspace';
 describe('a pole\'s skirt', () => {
-  it('is highest at the pole, above a bike\'s height in the next lane, low two lanes over, gone three lanes out', () => {
+  it('is highest at the pole, wide and gentle, dying away smoothly to nothing at its reach', () => {
+    // (Ed, 2026-12-09: "bigger skirt / lower curvature": 7 m at the pole, about 5.3 m 3 m across, 3 m at 6 m, 1.75 m at
+    // 9 m, about a metre at 12 m, gone by 20 m; it was 5.5 m, 3.2 m, 1.5 m, under a metre and gone by 12 m)
+    expect(SKIRT_HEIGHT).toBe(7);
     expect(skirtHeight(0, 0)).toBeCloseTo(SKIRT_HEIGHT, 6);
-    // (Ed, 2026-12-08: "increase the amount of skirt": about 3.2 m in the next lane, 1.5 m two over, under a metre three over)
-    expect(skirtHeight(3, 0)).toBeGreaterThan(2.8);
-    expect(skirtHeight(3, 0)).toBeLessThan(3.6);
-    expect(skirtHeight(6, 0)).toBeLessThan(1.7);
-    expect(skirtHeight(9, 0)).toBeLessThan(1.0);
+    expect(skirtHeight(3, 0)).toBeGreaterThan(5);
+    expect(skirtHeight(3, 0)).toBeLessThan(5.5);
+    expect(skirtHeight(6, 0)).toBeCloseTo(3, 0);
+    expect(skirtHeight(12, 0)).toBeLessThan(1.3);
+    expect(SKIRT_REACH).toBe(20);
     expect(skirtHeight(SKIRT_REACH, 0)).toBe(0);
+    // gentler at its crown than the 5.5 m skirt was (its curvature across there, 2 H / W², was 0.85 a metre)
+    const curv = (2 * skirtHeight(0, 0) - skirtHeight(0.1, 0) - skirtHeight(-0.1, 0)) / 0.01;
+    expect(curv).toBeLessThan(0.6);
+    // and no step anywhere across it
+    for (let x = 0; x < SKIRT_REACH; x += 0.1) expect(Math.abs(skirtHeight(x + 0.1, 0) - skirtHeight(x, 0))).toBeLessThan(0.1);
   });
   it('is smooth to ride over: at 147 m/s a rider in the next lane never climbs faster than the swell itself (gliding: rideOver)', () => {
     // (the old test held the lift to 7 cm a frame over the 1.7 m skirt there; the skirt is 3.2 m there now)
@@ -130,7 +148,8 @@ describe('a pole\'s skirt', () => {
       prevR = r;
       prevS = h;
     }
-    expect(worstRide).toBeLessThan(0.12);
+    // (0.12 m a frame over the 3.2 m there the skirt was; it stands 5.3 m there now, Ed, 2026-12-09)
+    expect(worstRide).toBeLessThan(0.18);
     expect(worstRide).toBeLessThanOrEqual(worstSurface * 1.15);
   });
 });
@@ -150,9 +169,10 @@ describe('near poles\' skirts merge into one surface', () => {
 
 // The ribbon's lines restyled (Ed, 2026-12-08, questions 500 to 503), and the zeros' gates (question 519).
 import {
-  gateFlash, METRES_PER_T, poleTopStep, POLE_BAND, POLE_NEAR, POLE_SCALE, rideOver, RIDE_FALL, STRIP_BEHIND,
+  gateFlash, METRES_PER_T, poleSaturate, POLE_CHROMA, poleTopStep, POLE_BAND, POLE_NEAR, POLE_SCALE, rideOver, RIDE_FALL, STRIP_BEHIND,
 } from '../src/render/hyperspace';
 import { ROAD_BEHIND } from '../src/render/reach';
+import { linearToOklab } from '../src/render/colorMath';
 import { TWIST_FROM } from '../src/render/bend';
 describe('the restyled strip', () => {
   it('zeros come about 8 s apart at a billion (147 m/s) and about 5 s at top speed', () => {
@@ -205,6 +225,28 @@ describe('a pole\'s top colour by distance', () => {
       expect(k).toBeLessThanOrEqual(prev + 1e-12);
       expect(prev - k).toBeLessThan(0.03);
       prev = k;
+    }
+  });
+  it('seven bands (Ed, 2026-12-09: "more pronounced ... more colours"), neighbours five apart on the palette\'s scale', () => {
+    expect(POLE_SCALE.length).toBe(7);
+    const index = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37];
+    const at = POLE_SCALE.map((q) => index.indexOf(q));
+    expect(at.every((i) => i >= 0)).toBe(true);
+    expect(new Set(at).size).toBe(7);
+    for (let j = 1; j < at.length; j++) expect(Math.min((at[j] - at[j - 1] + 12) % 12, (at[j - 1] - at[j] + 12) % 12)).toBe(5);
+    // the furthest band is reached well inside the 900 m the poles are drawn to
+    expect(POLE_NEAR + (POLE_SCALE.length - 1) * POLE_BAND + 35).toBeLessThan(800);
+  });
+  it('each band colour saturated: more chroma, the same lightness and hue, still displayable', () => {
+    for (const rgb of [[0.2, 0.3, 0.5], [0.6, 0.45, 0.4], [0.05, 0.4, 0.2], [0.8, 0.7, 0.2]] as [number, number, number][]) {
+      const out = poleSaturate(rgb);
+      const [L0, a0, b0] = linearToOklab(rgb);
+      const [L1, a1, b1] = linearToOklab(out);
+      expect(L1).toBeCloseTo(L0, 3);
+      expect(Math.hypot(a1, b1)).toBeGreaterThan(Math.hypot(a0, b0) * 1.2);
+      expect(Math.hypot(a1, b1)).toBeLessThanOrEqual(Math.hypot(a0, b0) * POLE_CHROMA + 1e-6);
+      expect(Math.abs(Math.atan2(b1, a1) - Math.atan2(b0, a0))).toBeLessThan(0.01);
+      for (const v of out) { expect(v).toBeGreaterThanOrEqual(0); expect(v).toBeLessThanOrEqual(1 + 1e-3); }
     }
   });
 });
