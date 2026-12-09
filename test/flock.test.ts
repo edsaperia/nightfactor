@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { FLOCK, FlockDrop, flockCap, flockFree, flockLength, flockLong, flockLoose, flockTraits, packRoom, softRoom } from '../src/render/flock';
+import { FLOCK, FlockDrop, flockCap, flockFree, flockLength, RIPPLE, rippleDelay, flockLong, flockLoose, flockTraits, packRoom, softRoom } from '../src/render/flock';
+import { PathTrail } from '../src/render/convoy';
 import { LaneBody } from '../src/render/laneMass';
 import { keepApart, keepApartFrom, LOOSE, looseOffset, looseWander } from '../src/render/packLoose';
 import { packPlace } from '../src/render/reach';
@@ -258,9 +259,15 @@ describe('the flock: long packs fall back further and catch up more slowly (Ed, 
     return { peak, secs: back / 60 };
   }
 
-  it('grows with the pack and with the place in it: nothing for a short pack or at the front', () => {
-    for (const n of [1, 2, 3, 4]) for (let r = 0; r < n; r++) expect(flockLength(r, n)).toBe(0);
-    for (const n of [6, 12, 20]) {
+  it('grows with the pack and with the place in it: nothing for a lone bike or at the front, something for any rider behind it', () => {
+    // (Ed, 2026-12-09: "Bikes behind the front ones can drop back more": from a pack of two, not only past four.)
+    expect(flockLength(0, 1)).toBe(0);
+    for (const n of [2, 3, 4]) {
+      expect(flockLength(0, n)).toBe(0);
+      for (let r = 1; r < n; r++) expect(flockLength(r, n)).toBeGreaterThan(0);
+    }
+    expect(flockLength(7, 8)).toBe(1);
+    for (const n of [3, 6, 12, 20]) {
       expect(flockLength(0, n)).toBe(0);
       for (let r = 1; r < n; r++) expect(flockLength(r, n)).toBeGreaterThan(flockLength(r - 1, n));
     }
@@ -271,11 +278,11 @@ describe('the flock: long packs fall back further and catch up more slowly (Ed, 
     expect(flockLong(0, { ...L })).toEqual({ size: 1, slow: 1, max: FLOCK.max, past: FLOCK.past });
   });
 
-  it('a short pack keeps its fall back and catch-up exactly', () => {
+  it('a lone bike and the front of any pack keep their fall back and catch-up exactly', () => {
     const short = new FlockDrop();
     const plain = new FlockDrop();
     for (let t = 0; t < 3; t += 1 / 60) {
-      const fl = flockLong(flockLength(2, 3), { ...L });
+      const fl = flockLong(flockLength(0, 3), { ...L });
       const a = short.step(1 / 60, across(t), LANE_SPEED, fl.size, 1, flockCap(0, 1, fl.max), fl.slow, fl.max);
       const b = plain.step(1 / 60, across(t), LANE_SPEED, 1, 1, FLOCK.max);
       expect(a).toBe(b);
@@ -391,5 +398,51 @@ describe('softRoom', () => {
       expect(softRoom(x, 1)).toBeLessThanOrEqual(1);
       expect(softRoom(-x, 1)).toBeGreaterThanOrEqual(-1);
     }
+  });
+});
+
+describe('the ripple: a clear wave from front to back, even at high speeds (Ed, 2026-12-09: "The bikes all start leaning in sync too much")', () => {
+  it('waits longer the further back a rider rides, nothing at the front, capped, and nothing at 0', () => {
+    expect(rippleDelay(0, 1)).toBe(0);
+    expect(rippleDelay(-0.5, 1)).toBe(0);
+    let was = 0;
+    for (const z of [1, 2, 4, 8, 12]) {
+      expect(rippleDelay(z, 1)).toBeGreaterThan(was);
+      was = rippleDelay(z, 1);
+    }
+    expect(rippleDelay(1000, 1)).toBe(RIPPLE.max);
+    expect(rippleDelay(8, 0)).toBe(0);
+  });
+
+  /** When each rider at `places` metres back starts to lean, riding at `speed`, with the ripple at `amount`: the front leans at 0.5 s. */
+  function onsets(speed: number, amount: number, places: number[]) {
+    const trail = new PathTrail();
+    const p = { x: 0, yaw: 0, roll: 0 };
+    const on = places.map(() => -1);
+    for (let f = 0; f < 60 * 4; f++) {
+      const t = f / 60;
+      const dist = speed * t;
+      const roll = t >= 0.5 ? 0.25 : 0;
+      trail.record(dist, 0, 0, roll);
+      places.forEach((z, i) => {
+        trail.at(dist - z - rippleDelay(z, amount) * speed, p);
+        if (on[i] < 0 && p.roll > 0.1) on[i] = t;
+      });
+    }
+    return on;
+  }
+
+  for (const speed of [30, 65, 220]) {
+    it(`at ${speed} m/s the lean comes later the further back, by about half a second or more across a 2^10 pack`, () => {
+      const places = [0, 1.75, 3.5, 5.25, 7.9];
+      const on = onsets(speed, 1, places);
+      for (let i = 1; i < on.length; i++) expect(on[i]).toBeGreaterThan(on[i - 1]);
+      expect(on[on.length - 1] - on[0]).toBeGreaterThan(0.6);
+    });
+  }
+
+  it('without it, at hyperspace speeds the pack leans all but together (what Ed saw)', () => {
+    const on = onsets(220, 0, [0, 7.9]);
+    expect(on[1] - on[0]).toBeLessThan(0.05);
   });
 });
