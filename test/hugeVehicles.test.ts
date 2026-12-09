@@ -116,8 +116,11 @@ describe('the colossi as drawn', () => {
     const two = variantsFor('colossus', 2).map((v) => v.id);
     for (const id of ['light-mech-striding', 'fortress-two', 'super-tank', 'war-mech-striding', 'military-transporter']) expect(two).toContain(id);
     // Ed, 2026-12-09: "remove the industrial machinery, replace with smaller mechs / bigger tanks".
-    const gone = ['spider-tank', 'haul-truck', 'crawler-crane', 'road-train', 'harvester', 'bucket-wheel', 'tunnel-borer', 'drill-rig'];
+    const gone = ['spider-tank', 'haul-truck', 'road-train', 'harvester', 'bucket-wheel', 'tunnel-borer', 'drill-rig'];
     for (const id of gone) expect(CATALOGUE.map((v) => v.id)).not.toContain(id);
+    // The crawler crane came back (Ed, 2026-12-09, question 557), at 67 to 97 only.
+    const crane = CATALOGUE.find((v) => v.id === 'crawler-crane');
+    expect(crane?.classes).toEqual(['industry']);
   });
 
   it('draws every colossus taller the bigger its number, decade by decade, as long as its box', () => {
