@@ -852,7 +852,9 @@ void main() {
   // About 5 cm wide, never under a pixel and a bit, so it stays a fine thread far off.
   float clW = max(fwidth(dc), 1e-4);
   float cl = clamp(1.0 - (dc - 0.025) / (clW * 1.2), 0.0, 1.0) * min(1.0, 0.05 / clW + 0.35);
-  if (uCritLine < 0.5) col += mix(vec3(0.82, 0.86, 0.94), uHot, 0.22) * cl * 0.6 * onRoad * farK;
+  // (below 0 no critical line at all: the puzzle field, Ed 2026-12-09, "Remove the central line")
+  if (uCritLine < -0.5) {}
+  else if (uCritLine < 0.5) col += mix(vec3(0.82, 0.86, 0.94), uHot, 0.22) * cl * 0.6 * onRoad * farK;
   else if (uDots < 0.5) col += critLine((vSigma - 0.5) * W) * onRoad * farK;
   else col += dotsCrit((vSigma - 0.5) * W, vAhead + uEdgeAlong, zeroPast(vAhead)) * onRoad * farK;
   // The edges: the continuous rails (look.ribbonEdge 0), or rows of studs of light (1; EDGE_STUD_SPACING), with only a
@@ -1597,7 +1599,7 @@ export interface HyperspaceScene {
   /** look.stripTwist, look.stripRoll, look.poleHeight, look.poleGlow (view.ts) */
   twistRate: number;
   rollTime: number;
-  /** the puzzle field (tuning.hyperspacePuzzle): a totally flat ribbon, with no twist, bow, roll, dive or sweep */
+  /** the puzzle field (tuning.hyperspacePuzzle): a totally flat ribbon, with no twist, bow, roll, dive or sweep, and no critical line */
   flat?: boolean;
   poleHeight: number;
   poleGlow: number;
@@ -2138,7 +2140,7 @@ export class Hyperspace {
       zs[zn++] = (z - tNow) * METRES_PER_T;
     }
     // the critical line's look (look.critLine), its clock, where along the road, and its block size
-    u.uCritLine.value = p.critLine ?? 1;
+    u.uCritLine.value = p.flat ? -1 : p.critLine ?? 1;
     u.uDots.value = Math.round(Math.max(0, Math.min(3, p.ribbonDots ?? 1)));
     u.uTime.value = this.time;
     u.uDist.value = dist % 4096;

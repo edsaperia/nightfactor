@@ -93,7 +93,10 @@ export function ringFlare(ahead: number): number {
  */
 export { ROW_SHAPES, rowSides } from '../sim/shapeRows';
 /** A row's shape as drawn: the rules' (Ramp.sides, the puzzle field), else picked from its id the same way. */
-export function sidesOf(r: Pick<Ramp, 'id' | 'sides'>): number {
+export function sidesOf(r: Pick<Ramp, 'id' | 'sides' | 'span'>): number {
+  // (the puzzle field: every row a circle, drawn as concentric circles, one for each lane it spans: Ed, 2026-12-09,
+  // "Jump shapes should all be circles, but concentric circles giving the number of lanes"; passed as minus that count)
+  if (r.span && r.span > 1) return -r.span;
   return r.sides ?? rowSides(r.id);
 }
 /**
@@ -118,7 +121,7 @@ export function ringTurn(sides: number, k: number): number {
 const VERT = /* glsl */ `
 uniform float uR, uRise, uPixel;
 attribute vec4 aRing; // metres before the row's end, flare, fade, 1 for the last ring
-attribute vec3 aShape; // its sides (0 a circle, 3 to 6 a polygon), its turn (radians) and its size (times a one-lane ring's)
+attribute vec3 aShape; // its sides (0 a circle, 3 to 6 a polygon, -k k concentric circles), its turn (radians) and its size (times a one-lane ring's)
 varying vec2 vQ;
 varying float vS, vFlare, vFade, vLast, vLine, vDepth, vFar, vSides, vTurn, vScale;
 void main() {
@@ -172,6 +175,11 @@ void main() {
   float wave = pulse(vS) * (1.0 - burst);
   // the ring's line, and a soft halo round it (wider as a pulse goes through it, and in a burst)
   float d = abs(r - 1.0);
+  // k concentric circles (the puzzle field), evenly spaced out to the outer one: the line to the nearest
+  if (vSides < -0.5) {
+    float k = -vSides;
+    d = abs(r * k - clamp(floor(r * k + 0.5), 1.0, k)) / k;
+  }
   float w = vLine * (1.0 + 0.6 * last + 0.8 * wave + 2.0 * burst);
   float line = exp(-d * d / (w * w));
   float halo = exp(-d * d / (0.02 + 4.0 * w * w)) * 0.25;
@@ -196,7 +204,8 @@ void main() {
   vec3 col = uColor * (line * 1.8 + halo) * lit;
   col = mix(col, vec3(1.0) * lit * line, clamp(0.45 * wave * near + 0.6 * vFlare, 0.0, 0.85));
   // a faint disc of light inside the last ring: the +1's gate
-  float disc = last * (1.0 - smoothstep(0.6, 1.0, r)) * (0.08 + 0.25 * vFlare);
+  // (none inside concentric circles: it would wash them out)
+  float disc = last * step(-0.5, vSides) * (1.0 - smoothstep(0.6, 1.0, r)) * (0.08 + 0.25 * vFlare);
   col += uColor * disc;
   // nothing in the camera's face: gone within 3 m, whole from 9 m (added to what is behind: the colour carries the shape)
   float k = under * smoothstep(3.0, 9.0, vDepth) * vFade;

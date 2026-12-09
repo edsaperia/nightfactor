@@ -2,7 +2,7 @@
  * A shape row's lanes, marked on the ribbon (Ed, 2026-12-09, the puzzle field, `?puzzle=1`: "Since hyperspace jumps now
  * polygons that span multiple lanes, they should show their active lanes through lines on the ribbon (that can look like
  * the central line), going along their length"). For each ring row that spans lanes (Ramp.span, the rules'), k + 1 lines
- * along the edges of its k lanes, over its whole length (the first ring of its run-up to the last ring), in the critical
+ * along the edges of its k lanes, from well before it to past it (LINE_BEFORE, LINE_AFTER), in the critical
  * line's language (beads, lightDots.ts) and the ramp's colour, the rings' pulses running along them towards the row's end.
  *
  * One draw call (an instanced strip lying on the ribbon, the beads drawn in its shader), compiled with the scene at load
@@ -21,8 +21,15 @@ export const LANE_BEAD_GAP = 1.5;
 const LINE_WIDTH = 0.7;
 /** metres a line lies above the ribbon (clear of it in the depth test) */
 const LINE_RISE = 0.04;
-/** most lines drawn at once (two rows of six lanes in view, and a little over) */
-const MAX_LINES = 16;
+/** most lines drawn at once (two or three rows of up to six lanes in view) */
+const MAX_LINES = 24;
+/**
+ * Longer, and on past the shape (Ed, 2026-12-09: "The lines running up to jumps should be longer, and should also extend
+ * to after the jump"): they start LINE_BEFORE times the row's run-up before its shape and run LINE_AFTER metres past it,
+ * fading in and out at their ends. (Drawing only: the rules keep the lanes clear over the run-up and the flight, as ever.)
+ */
+export const LINE_BEFORE = 2;
+export const LINE_AFTER = 100;
 /** seconds a row's lines take to fade in if it appears nearer */
 const FADE_IN = 0.35;
 
@@ -35,14 +42,17 @@ export function laneEdges(lane: number, span: number): number[] {
 }
 
 const VERT = /* glsl */ `
-attribute vec2 aLine; // its length (metres) and its fade
-varying vec2 vP; // metres across from the line, metres before the row's end
-varying float vFade, vDepth;
+attribute vec3 aLine; // its length (metres), its fade, and how far it runs past the shape (metres)
+varying vec2 vP; // metres across from the line, metres before the shape (below 0 past it)
+varying float vFade, vDepth, vBefore;
 void main() {
+  float z = (position.y + 0.5) * aLine.x;
+  float s = z - aLine.z;
+  float before = aLine.x - aLine.z;
   vFade = aLine.y;
-  float s = (position.y + 0.5) * aLine.x;
+  vBefore = before;
   vP = vec2(position.x * ${LINE_WIDTH.toFixed(2)}, s);
-  vec4 mv = modelViewMatrix * instanceMatrix * vec4(vP.x, 0.0, s, 1.0);
+  vec4 mv = modelViewMatrix * instanceMatrix * vec4(vP.x, 0.0, z, 1.0);
   vDepth = -mv.z;
   gl_Position = projectionMatrix * mv;
 }
@@ -52,6 +62,8 @@ const FRAG = /* glsl */ `
 uniform vec3 uColor;
 uniform float uPhase, uWave;
 varying vec2 vP;
+varying float vBefore;
+#define uBefore vBefore
 varying float vFade, vDepth;
 ${LIGHT_DOTS_GLSL}
 float pulse(float s) {
@@ -75,7 +87,9 @@ void main() {
   vec3 col = uColor * ((bead * 1.4 + glow) * seen * lit + thr * (0.12 + 0.25 * w));
   col = mix(col, vec3(1.0) * bead * seen * lit, 0.25 * w);
   // nothing in the camera's face, and fading out beyond the rings' reach
-  col *= vFade * smoothstep(1.0, 4.0, vDepth) * (1.0 - smoothstep(${(RING_SHOW - 140).toFixed(1)}, ${RING_SHOW.toFixed(1)}, vDepth));
+  // (fading in at its far start and out at its end past the shape)
+  float ends = smoothstep(-${LINE_AFTER.toFixed(1)}, ${(-LINE_AFTER + 50).toFixed(1)}, vP.y) * (1.0 - smoothstep(uBefore - 80.0, uBefore, vP.y));
+  col *= ends * vFade * smoothstep(1.0, 4.0, vDepth) * (1.0 - smoothstep(${(RING_SHOW - 140).toFixed(1)}, ${RING_SHOW.toFixed(1)}, vDepth));
   gl_FragColor = vec4(col, 1.0);
   if (any(isnan(gl_FragColor)) || any(isinf(gl_FragColor))) gl_FragColor = vec4(0.0);
   gl_FragColor.rgb = clamp(gl_FragColor.rgb, 0.0, 4.0);
@@ -94,7 +108,7 @@ export class RowLanes {
 
   constructor() {
     const geo = quietly(() => new THREE.PlaneGeometry(1, 1, 1, 64));
-    this.line = new THREE.InstancedBufferAttribute(new Float32Array(MAX_LINES * 2), 2);
+    this.line = new THREE.InstancedBufferAttribute(new Float32Array(MAX_LINES * 3), 3);
     geo.setAttribute('aLine', this.line);
     this.mat = quietly(() => new THREE.ShaderMaterial({
       vertexShader: VERT,
@@ -131,18 +145,19 @@ export class RowLanes {
     for (const r of ramps) {
       if (!r.ring || !r.span || r.span < 2) continue;
       const offsets = ringOffsets(r, speed);
-      const length = offsets[offsets.length - 1];
-      if (r.d - length - dist > RING_SHOW || r.d - dist < -10) continue;
+      const before = offsets[offsets.length - 1] * LINE_BEFORE;
+      if (r.d - before - dist > RING_SHOW || r.d + LINE_AFTER - dist < -10) continue;
       const first = this.seen.get(r.id) ?? this.time;
       seenNow.set(r.id, first);
       const k = Math.min(1, (this.time - first) / FADE_IN);
       const fade = k * k * (3 - 2 * k);
       for (const lane of laneEdges(r.lane, r.span)) {
         if (n >= MAX_LINES) break;
-        this.m4.makeTranslation(laneToX(lane), lift(r.d) + LINE_RISE, -(r.d - dist));
+        this.m4.makeTranslation(laneToX(lane), lift(r.d) + LINE_RISE, -(r.d + LINE_AFTER - dist));
         this.mesh.setMatrixAt(n, this.m4);
-        line[n * 2] = length;
-        line[n * 2 + 1] = fade;
+        line[n * 3] = before + LINE_AFTER;
+        line[n * 3 + 1] = fade;
+        line[n * 3 + 2] = LINE_AFTER;
         n++;
       }
     }
