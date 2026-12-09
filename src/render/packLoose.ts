@@ -178,9 +178,14 @@ export function keepApartFrom(
     sx[i] = tx;
     sz[i] = tz;
   }
-  keepApart(x as ArrayLike<number> & { [i: number]: number }, z as ArrayLike<number> & { [i: number]: number }, n, size, v);
+  // Kept apart, then within the room across, a few times over: holding a rider inside its lane can squeeze it back
+  // towards another, so they are kept apart again (along, mostly, once they are at the lane's edge).
+  const rounds = room < Infinity ? 4 : 1;
+  for (let k = 0; k < rounds; k++) {
+    keepApart(x as ArrayLike<number> & { [i: number]: number }, z as ArrayLike<number> & { [i: number]: number }, n, size, v);
+    if (room < Infinity) for (let i = 0; i < n; i++) x[i] = softRoom(x[i], room);
+  }
   for (let i = 0; i < n; i++) {
-    if (room < Infinity) x[i] = softRoom(x[i], room);
     sx[i] = x[i] - sx[i];
     sz[i] = z[i] - sz[i];
   }
