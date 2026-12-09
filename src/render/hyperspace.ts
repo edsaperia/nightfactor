@@ -21,7 +21,7 @@
  * poles one (instanced), the vortex one (points); the world's hundreds are gone while in the void.
  */
 import * as THREE from 'three';
-import { PUZZLE_HOT, PUZZLE_RED } from './puzzleColours';
+import { PUZZLE_HOT } from './puzzleColours';
 import type { AuxRoad, RoadSegment, Stretch } from '../sim/sim';
 import { keepUntwisted, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP } from './bend';
 import { live, livePrime, primeColor } from './colors';
@@ -1683,7 +1683,6 @@ export class Hyperspace {
   /** the skirts in the ribbon this frame: the drawn poles' and those just passed */
   private skirtsN = 0;
   /** the puzzle field's near pole colour (the same red as a jump's chevrons in a lane the bikes are not in) */
-  private readonly poleRed = new THREE.Color(PUZZLE_RED);
   /** the puzzle field's hottest surface colour (uHeat) */
   private readonly hotPink = new THREE.Color(PUZZLE_HOT);
   /** poles the bikes have passed (the rules forget them 14 m behind), for their skirts to ease away */
@@ -2221,10 +2220,9 @@ export class Hyperspace {
       const step = poleTopStep(ahead);
       const k = Math.min(POLE_SCALE.length - 1, Math.floor(step));
       if (p.flat) {
-        // the puzzle field: red near, easing to white far off, over the same bands (Ed, 2026-12-09: "The pole colour
-        // should go from white (far away) to red (close)"), as bright as the hazard colour
-        const u = step / POLE_SCALE.length;
-        this.topOut.copy(this.poleRed).lerp(this.white, u * u * (3 - 2 * u)).multiplyScalar(peak);
+        // the puzzle field: white, near and far, as bright as the hazard colour (Ed, 2026-12-09: "poles stay white
+        // instead of going red"; they went from white far off to red near)
+        this.topOut.copy(this.white).multiplyScalar(peak);
       } else this.topOut.copy(this.topCols[k]).lerp(this.topCols[k + 1], step - k);
       this.poleTop.setXYZ(i, this.topOut.r, this.topOut.g, this.topOut.b);
       const hit = id === undefined ? undefined : this.poleHits.get(id);
@@ -2299,7 +2297,7 @@ export class Hyperspace {
       if (sk >= MAX_SING) break;
       const k = Math.max(0, Math.min(1, (o.d - dist + SKIRT_BEHIND) / (SKIRT_BEHIND - 15)));
       su[sk].set(o.x, o.d - dist, POLE_R, o.fade * k * k * (3 - 2 * k));
-      if (p.flat) sc[sk].copy(this.poleRed).multiplyScalar(peak);
+      if (p.flat) sc[sk].copy(this.white).multiplyScalar(peak);
       else sc[sk].copy(this.topCols[0]);
       sk++;
     }

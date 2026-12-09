@@ -192,13 +192,19 @@ void main() {
   float w = pulse(vP.y);
   // blue in a lane the bikes are in, red in one they are not (Ed, 2026-12-09)
   vec3 tint = vTag > 0.5 ? uOn : uOff;
-  // bright enough to out-shine the red and blue ribbon under it, a little whiter at the pulse
-  vec3 col = mix(tint * 3.2, vec3(2.2), 0.25 * w) * (0.85 + 0.6 * w) * along * across * seen;
+  // brighter and a stronger colour (Ed, 2026-12-09: "make the chevrons brighter with a stronger colour"): the tint
+  // saturated (each channel to the fourth power against the strongest, so the weak ones fall away; brighter still
+  // turns it white in the tone mapping), with no whitening at the pulse, and laid over the ribbon rather than added to
+  // it, so the ribbon's own red and blue no longer wash it pink (the alpha is how much of the pixel it covers)
+  vec3 deep = tint * tint / max(max(tint.r, tint.g), max(tint.b, 1e-3));
+  deep = deep * deep / max(max(deep.r, deep.g), max(deep.b, 1e-3));
+  vec3 col = deep * 2.0 * (0.85 + 0.6 * w);
+  float cover = along * across * seen;
   // fading in at its far start and out past the circles; nothing in the camera's face or beyond the rings' reach
   // (ending at the circle itself now, sharply: nothing past it)
   float ends = smoothstep(${(-LINE_AFTER - 1).toFixed(1)}, ${(LINE_AFTER > 0 ? -LINE_AFTER + 50 : 1).toFixed(1)}, vP.y) * (1.0 - smoothstep(vBefore - 80.0, vBefore, vP.y));
-  col *= ends * vFade * smoothstep(1.0, 4.0, vDepth) * (1.0 - smoothstep(${(RING_SHOW - 140).toFixed(1)}, ${RING_SHOW.toFixed(1)}, vDepth));
-  gl_FragColor = vec4(col, 1.0);
+  cover *= ends * vFade * smoothstep(1.0, 4.0, vDepth) * (1.0 - smoothstep(${(RING_SHOW - 140).toFixed(1)}, ${RING_SHOW.toFixed(1)}, vDepth));
+  gl_FragColor = vec4(col, clamp(cover, 0.0, 1.0));
   if (any(isnan(gl_FragColor)) || any(isinf(gl_FragColor))) gl_FragColor = vec4(0.0);
   gl_FragColor.rgb = clamp(gl_FragColor.rgb, 0.0, 8.0);
 }
@@ -206,7 +212,7 @@ void main() {
 
 interface Strip { mesh: THREE.InstancedMesh; mat: THREE.ShaderMaterial; info: THREE.InstancedBufferAttribute; extra: THREE.InstancedBufferAttribute; n: number; max: number }
 
-function stripMesh(max: number, frag: string, uniforms: Record<string, THREE.IUniform>, name: string): Strip {
+function stripMesh(max: number, frag: string, uniforms: Record<string, THREE.IUniform>, name: string, blending: THREE.Blending = THREE.AdditiveBlending): Strip {
   const geo = quietly(() => new THREE.PlaneGeometry(1, 1, 1, 64));
   const info = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4);
   geo.setAttribute('aLine', info);
@@ -218,7 +224,7 @@ function stripMesh(max: number, frag: string, uniforms: Record<string, THREE.IUn
     transparent: true,
     depthWrite: false,
     side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending,
+    blending,
     // (no skirts until the ribbon's are handed over: useSkirts)
     uniforms: { uSing: { value: Array.from({ length: MAX_SING }, () => new THREE.Vector4()) }, uSingN: { value: 0 }, ...uniforms },
   }));
@@ -278,7 +284,7 @@ export class RowLanes {
     uWave: { value: RUNUP_RIPPLE_GAP * 4 },
     uTime: { value: 0 },
     uWidth: { value: 3 },
-  }, 'jump chevrons');
+  }, 'jump chevrons', THREE.NormalBlending);
   private readonly m4 = new THREE.Matrix4();
   /** ride over the poles' skirts: the ribbon's own skirt uniforms, by reference (view.ts) */
   useSkirts(u: { uSing: THREE.IUniform; uSingN: THREE.IUniform }): void {
