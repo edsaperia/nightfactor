@@ -24,6 +24,10 @@ import {
 import { buildFutureBike, futureWheel, type FutureKit } from './bikeFuture';
 import { buildLightFigure, figureScale } from './lightFigure';
 
+/** How bright the lines of light are on the energy machines (phase, light, starship): over the bloom's threshold of 1, so
+ * their struts glow and bloom a little (Ed, 2026-12-09); 1.3 until then. The other bikes' neon is 2.2. */
+export const STRUT_GLOW = 2.6;
+
 export { styleForTier, type BikeStyle, type Era, type Family };
 export type TailLightStyle = 'bar' | 'twin' | 'slit';
 /** spoked, disc and hubless up to the titans; then armoured (exo), none (hover) and light (phase and up) */
@@ -755,8 +759,10 @@ export function buildBike(spec: BikeSpec): Bike {
   const SHADES: Look = { color: 0x07080b, metalness: 0.85, roughness: 0.16 };
   const METAL: Look = { color: 0xb8bcc6, metalness: 1, roughness: 0.28 };
   const plate = worn(0xc0cadc, 1.0, 0.42, 2);
-  // On the machines of light the lines are many and overlap from behind: dimmer each, so they still read under bloom.
-  const neon = tinted(glow(spec.neonColor, isEnergy(spec.style) ? 1.3 : 2.2));
+  // On the machines of light the lines are many and overlap from behind: dimmer each than on the others, so they
+  // still read under bloom; but bright enough that the struts of light glow and bloom a little (Ed, 2026-12-09:
+  // "those struts should glow and bloom a bit"; they were 1.3, mostly under the bloom's threshold).
+  const neon = tinted(glow(spec.neonColor, isEnergy(spec.style) ? STRUT_GLOW : 2.2));
   const tail = tinted(glow(spec.tailColor, isEnergy(spec.style) ? 1.4 : 2.2), !!spec.hostile);
   const head = glow(0xfff2d0, 3);
   const burn = glow(0xff5a1f, 1.8);
