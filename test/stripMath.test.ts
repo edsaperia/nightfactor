@@ -169,7 +169,7 @@ describe('near poles\' skirts merge into one surface', () => {
 
 // The ribbon's lines restyled (Ed, 2026-12-08, questions 500 to 503), and the zeros' gates (question 519).
 import {
-  gateFlash, METRES_PER_T, poleSaturate, POLE_CHROMA, poleTopStep, POLE_BAND, POLE_NEAR, POLE_SCALE, rideOver, RIDE_FALL, STRIP_BEHIND,
+  gateFlash, METRES_PER_T, poleSaturate, POLE_CHROMA, poleTopStep, POLE_BAND, POLE_BLEND, POLE_NEAR, POLE_SCALE, rideOver, RIDE_FALL, STRIP_BEHIND,
 } from '../src/render/hyperspace';
 import { ROAD_BEHIND } from '../src/render/reach';
 import { linearToOklab } from '../src/render/colorMath';
@@ -227,15 +227,15 @@ describe('a pole\'s top colour by distance', () => {
       prev = k;
     }
   });
-  it('seven bands (Ed, 2026-12-09: "more pronounced ... more colours"), neighbours five apart on the palette\'s scale', () => {
-    expect(POLE_SCALE.length).toBe(7);
+  it('four bands (Ed, 2026-12-09, question 549: "Fewer bands"), neighbours five apart on the palette\'s scale', () => {
+    expect(POLE_SCALE.length).toBe(4);
     const index = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37];
     const at = POLE_SCALE.map((q) => index.indexOf(q));
     expect(at.every((i) => i >= 0)).toBe(true);
-    expect(new Set(at).size).toBe(7);
+    expect(new Set(at).size).toBe(4);
     for (let j = 1; j < at.length; j++) expect(Math.min((at[j] - at[j - 1] + 12) % 12, (at[j - 1] - at[j] + 12) % 12)).toBe(5);
     // the furthest band is reached well inside the 900 m the poles are drawn to
-    expect(POLE_NEAR + (POLE_SCALE.length - 1) * POLE_BAND + 35).toBeLessThan(800);
+    expect(POLE_NEAR + (POLE_SCALE.length - 1) * POLE_BAND + POLE_BLEND).toBeLessThan(800);
   });
   it('each band colour saturated: more chroma, the same lightness and hue, still displayable', () => {
     for (const rgb of [[0.2, 0.3, 0.5], [0.6, 0.45, 0.4], [0.05, 0.4, 0.2], [0.8, 0.7, 0.2]] as [number, number, number][]) {
