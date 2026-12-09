@@ -12,7 +12,8 @@
  * the JavaScript heap; every minute it forces a garbage collection first, so the heap line shows what is
  * really kept.
  *
- *   node scripts/soak.cjs [--minutes 60] [--size 480x270] [--every 50] [--out frames/perf-soak] [--dist DIR] [--query a=b]
+ *   node scripts/soak.cjs [--minutes 60] [--size 480x270] [--dpr 1] [--every 50] [--out frames/perf-soak] [--dist DIR]
+ *                         [--base seed=3&score=30&quality=3] [--query a=b]
  *
  * Writes soak.json (every sample), soak.html (the charts, inline SVG) and soak.png (a picture of them).
  * Timings on a software renderer are a proxy for a real graphics chip; the counts are exact.
@@ -25,7 +26,7 @@ const { build, serve, harness, ready, instrument } = require('./bench.cjs');
 
 function args() {
   const a = process.argv.slice(2);
-  const o = { minutes: 60, size: '480x270', every: 50, out: 'frames/perf-soak', query: '' };
+  const o = { minutes: 60, size: '480x270', every: 50, out: 'frames/perf-soak', query: '', dpr: 1, base: 'seed=3&score=30&quality=3' };
   for (let i = 0; i < a.length; i++) {
     const k = a[i];
     const v = () => a[++i];
@@ -35,6 +36,8 @@ function args() {
     else if (k === '--out') o.out = v();
     else if (k === '--dist') o.dist = v();
     else if (k === '--query') o.query = v();
+    else if (k === '--dpr') o.dpr = Number(v());
+    else if (k === '--base') o.base = v();
     else throw new Error(`unknown option ${k}`);
   }
   return o;
@@ -121,7 +124,7 @@ async function main() {
     args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--disable-gpu-vsync',
       '--enable-precise-memory-info', '--js-flags=--expose-gc'],
   });
-  const context = await browser.newContext({ viewport: { width: +m[1], height: +m[2] }, deviceScaleFactor: 1 });
+  const context = await browser.newContext({ viewport: { width: +m[1], height: +m[2] }, deviceScaleFactor: o.dpr });
   const page = await context.newPage();
   const problems = [];
   page.on('pageerror', (e) => problems.push(String(e)));
@@ -129,7 +132,7 @@ async function main() {
   await page.addInitScript(() => { window.__benchFps = 10; });
   await page.addInitScript(harness);
   await page.addInitScript(() => { window.__noLoader = true; });
-  const q = `seed=3&score=30&quality=3${o.query ? `&${o.query}` : ''}`;
+  const q = `${o.base}${o.query ? `&${o.query}` : ''}`;
   await page.goto(`http://127.0.0.1:${server.address().port}/index.html?${q}`);
   await ready(page);
   await page.evaluate(() => document.fonts.ready);
