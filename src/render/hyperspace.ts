@@ -154,6 +154,32 @@ const POLE_R = 1.6;
  * light bursting outward round them.
  */
 export const GATE_OVER = 2.5;
+/**
+ * The ribbon's edges (Ed, 2026-12-09, question 546: "A low light curtain but going down instead of up, and studs
+ * instead of a line"; look.ribbonEdge, 0 = the continuous rails before). Each rail is a row of studs of light along
+ * σ = 0 and σ = 1, in the palette's edge colours: a block EDGE_STUD_LEN metres along (drawn longer at speed, so it streams
+ * rather than strobes) and EDGE_STUD_W across, set EDGE_STUD_IN in from the edge, one every EDGE_STUD_SPACING metres. They
+ * are painted on the strip itself (RIBBON_FRAG), so they follow its twist, bow, rolls and tapers; far off, where a stud
+ * gets near a pixel along the road, they fade out (EDGE_STUD_FADE, in studs' spacings a pixel) rather than shimmer or
+ * run together into a line. Below each edge hangs a curtain of light (CURTAIN_VERT): EDGE_CURTAIN_DEPTH metres down the
+ * surface's normal (so on a U it hangs outside the walls, on a ^ below the falling edges, and upside down it rises),
+ * flaring out EDGE_CURTAIN_FLARE metres a metre, brightest at the edge and fading to nothing at its foot, with streaks
+ * of light falling down it. Both are drawn in the critical line's pixel style (Ed, 2026-12-09: "and in a style to match
+ * the centre line"; question 547, glitch.ts): crisp blocks of whole screen cells split red and cyan, a stud now and then
+ * stepping a cell aside, the curtain's streaks blocks falling a cell at a time, and the datamosh burst running through
+ * both as each zero passes, in step with the line's.
+ */
+export const EDGE_STUD_SPACING = 6;
+export const EDGE_STUD_LEN = 0.6;
+export const EDGE_STUD_W = 0.32;
+export const EDGE_STUD_IN = 0.22;
+export const EDGE_STUD_FADE = [0.12, 0.35] as const;
+export const EDGE_CURTAIN_DEPTH = 5;
+export const EDGE_CURTAIN_FLARE = 0.25;
+/** the studs' and the curtain's along-road coordinate repeats every this many metres (a whole number of spacings and of the curtain's streak columns) */
+export const EDGE_WRAP = 2400;
+/** metres across each falling streak's column on the curtain */
+export const CURTAIN_COL = 0.6;
 /** most gates drawn at once (zeros come over a kilometre apart; a close pair at most a few) and the bursts round the bikes */
 const MAX_GATES = 8;
 const GATE_BURSTS = 2;
@@ -497,6 +523,7 @@ const RIBBON_OUTER_FRAG = /* glsl */ `
 uniform sampler2D uZeta;
 uniform float uRowNow, uRowsPerM;
 uniform vec3 uC0, uC2, uNight, uHot;
+uniform float uEdgeK;
 uniform int uSingN;
 uniform vec4 uSing[${MAX_SING}];
 uniform vec3 uSingCol[${MAX_SING}];
@@ -527,7 +554,8 @@ void main() {
   col *= 1.0 - 0.6 * smoothstep(200.0, 700.0, vAhead);
   float fade = 1.0 - smoothstep(0.0, ${(MARGIN - 0.02).toFixed(2)}, out1);
   // (from just past the rails, so the rails stay the strip's own bright edges)
-  float a = fade * sqrt(fade) * smoothstep(0.0, 0.04, out1) * vAlpha * (1.0 - smoothstep(350.0, ${AHEAD_MAX - 20}.0, vAhead));
+  // (with the studs there is no rail glow to fill a gap there, so it meets the strip almost at once: look.ribbonEdge)
+  float a = fade * sqrt(fade) * smoothstep(0.0, mix(0.04, 0.004, uEdgeK), out1) * vAlpha * (1.0 - smoothstep(350.0, ${AHEAD_MAX - 20}.0, vAhead));
   gl_FragColor = vec4(col, a);
   if (any(isnan(gl_FragColor)) || any(isinf(gl_FragColor))) gl_FragColor = vec4(0.0);
 }
@@ -588,6 +616,7 @@ uniform vec3 uC0, uC1, uC2, uC3, uRailL, uRailR, uNight, uHot, uHazard;
 uniform vec4 uSing[${MAX_SING}];
 uniform vec3 uSingCol[${MAX_SING}];
 uniform float uZeros[${MAX_MARKS}];
+uniform float uEdgeK, uEdgeAlong, uStudLen;
 varying float vEdge;
 varying float vLaneS;
 varying float vAhead;
@@ -672,8 +701,65 @@ void main() {
   float cl = clamp(1.0 - (dc - 0.025) / (clW * 1.2), 0.0, 1.0) * min(1.0, 0.05 / clW + 0.35);
   if (uCritLine < 0.5) col += mix(vec3(0.82, 0.86, 0.94), uHot, 0.22) * cl * 0.6 * onRoad * farK;
   else col += critLine((vSigma - 0.5) * W) * onRoad * farK;
-  col += uRailL * (exp(-dm * dm * 18.0) * 1.8 + exp(-abs(dm) * 1.1) * 0.2) * farK;
-  col += uRailR * (exp(-dr * dr * 18.0) * 1.8 + exp(-abs(dr) * 1.1) * 0.2) * farK;
+  // The edges: the continuous rails (look.ribbonEdge 0), or rows of studs of light (1; EDGE_STUD_SPACING), with only a
+  // faint wash of the edge colour between them.
+  float railL = exp(-dm * dm * 18.0) * 1.8;
+  float railR = exp(-dr * dr * 18.0) * 1.8;
+  if (uEdgeK > 0.0) {
+    // In the critical line's pixel style (Ed, 2026-12-09: "and in a style to match the centre line"; question 547's pixel
+    // trace, glitch.ts): each stud a crisp block of whole screen cells (glPixQ), split red and cyan a cell to either side,
+    // now and then one stepping a cell aside, and breaking into the datamosh burst as each zero passes.
+    float cell = uCell;
+    float sAl = vAhead + uEdgeAlong;
+    float fa = max(fwidth(sAl), 1e-4);
+    // (faded out as the studs near a few cells apart far off, so they never shimmer or run into a line)
+    float seen = 1.0 - smoothstep(${(EDGE_STUD_FADE[0] * EDGE_STUD_SPACING).toFixed(2)}, ${(EDGE_STUD_FADE[1] * EDGE_STUD_SPACING).toFixed(2)}, fa);
+    float sQ = glPixQ(sAl, cell);
+    float dmQ = glPixQ(dm, cell);
+    float drQ = W - dmQ;
+    float cellA = cell * max(length(vec2(dFdx(dm), dFdy(dm))), 1e-5);
+    float cellL = cell * max(length(vec2(dFdx(sAl), dFdy(sAl))), 1e-5);
+    float hl = max(uStudLen * 0.5, 0.55 * cellL);
+    float hw = max(${(EDGE_STUD_W / 2).toFixed(3)}, 0.55 * cellA);
+    float idx = floor(sQ / ${EDGE_STUD_SPACING.toFixed(1)});
+    float ph = sQ - (idx + 0.5) * ${EDGE_STUD_SPACING.toFixed(1)};
+    float stL = glStep(idx, 1.0, 5.0, uTime, 0.18) * cellA;
+    float stR = glStep(idx + 517.0, 1.0, 5.0, uTime, 0.18) * cellA;
+    float sx = dFdx(dm) * cell;
+    float sxa = dFdx(sAl) * cell;
+    float xL = dmQ - ${EDGE_STUD_IN.toFixed(2)} - stL;
+    float xR = drQ - ${EDGE_STUD_IN.toFixed(2)} - stR;
+    float coreL = glBand(xL, hw) * glBand(ph, hl);
+    float coreR = glBand(xR, hw) * glBand(ph, hl);
+    vec3 splitL = vec3(glBand(xL + sx, hw) * glBand(ph + sxa, hl), vec2(glBand(xL - sx, hw) * glBand(ph - sxa, hl)));
+    vec3 splitR = vec3(glBand(xR - sx, hw) * glBand(ph + sxa, hl), vec2(glBand(xR + sx, hw) * glBand(ph - sxa, hl)));
+    // a blocky glow a cell round each
+    float ringL = glBand(xL, hw + cellA) * glBand(ph, hl + cellL);
+    float ringR = glBand(xR, hw + cellA) * glBand(ph, hl + cellL);
+    float studL = (coreL * 2.4 + ringL * 0.35) * seen;
+    float studR = (coreR * 2.4 + ringR * 0.35) * seen;
+    col += (splitL * (1.0 - coreL) + splitR * (1.0 - coreR)) * 0.7 * seen * uEdgeK * farK;
+    // the burst as each zero passes, in step with the critical line's (the nearest zero, metres past it)
+    float aC = glPixQ(vAhead, cell);
+    float zs = 1e4;
+    for (int i = 0; i < ${MAX_MARKS}; i++) {
+      if (i >= uZeroN) break;
+      float dz = aC - uZeros[i];
+      if (abs(dz) < abs(zs)) zs = dz;
+    }
+    float bz = glBurst(zs, 22.0, 12.0);
+    if (bz > 0.01) {
+      vec3 mo = glMosh(cell, bz, uTime);
+      float hwB = mix(hw, 0.35 + 0.9 * mo.z, bz);
+      float jit = (mo.z - 0.5) * 0.6 * bz;
+      vec3 bc = mix(cyc(mo.x + idx * 0.01), vec3(1.0), step(0.9, mo.x));
+      col += bc * (glBand(xL + jit, hwB) + glBand(xR - jit, hwB)) * mo.y * bz * 0.9 * uEdgeK * farK;
+    }
+    railL = mix(railL, studL, uEdgeK);
+    railR = mix(railR, studR, uEdgeK);
+  }
+  col += uRailL * (railL + exp(-abs(dm) * 1.1) * 0.2) * farK;
+  col += uRailR * (railR + exp(-abs(dr) * 1.1) * 0.2) * farK;
   // each zero's hot spot on the critical line, under its gate (the Gram ticks are gone: Ed, 2026-12-08)
   for (int i = 0; i < ${MAX_MARKS}; i++) {
     if (i >= uZeroN) break;
@@ -688,6 +774,9 @@ void main() {
   // coordinator's live check, 2026-12-08; test/stripMath.test.ts keeps the rule.)
   float glowA = clamp(max(col.r, max(col.g, col.b)) * 1.5, 0.0, 1.0);
   float edgeA = max(inside, min(glowA, max(exp(-abs(dm) * 0.9), exp(-abs(dr) * 0.9))));
+  // (between the studs that glow is faint, and drawn that opaque it would lay a dark seam along the edge over the
+  // surface beyond: there it fades as its square instead)
+  edgeA = mix(edgeA, max(inside, edgeA * glowA), uEdgeK);
   if (inside < 0.5 && edgeA < ${MARGIN_CUT}) discard;
   gl_FragColor = vec4(col, edgeA * vAlpha * (1.0 - smoothstep(350.0, ${AHEAD_MAX - 20}.0, vAhead)));
   if (any(isnan(gl_FragColor)) || any(isinf(gl_FragColor))) gl_FragColor = vec4(0.0);
@@ -1010,11 +1099,129 @@ void main() {
 }
 `;
 
+/**
+ * The light curtains hanging below the ribbon's edges (EDGE_CURTAIN_DEPTH; Ed, 2026-12-09, question 546). Each row of
+ * the strip gives two points down each edge, at the rail and EDGE_CURTAIN_DEPTH metres below it; as a surface of the
+ * twist (TWIST_SURFACE) the depth below is taken along the bowed strip's normal, so the curtain hangs off whichever way
+ * the strip is turned. It rides up over a pole's skirt with the strip.
+ */
+const CURTAIN_VERT = /* glsl */ `
+#define TWIST_SURFACE
+uniform vec4 uSing[${MAX_SING}];
+uniform int uSingN;
+attribute float aAhead;
+attribute float aAlpha;
+attribute float aSide;
+attribute float aDown;
+varying float vAhead;
+varying float vAlpha;
+varying float vSide;
+varying float vDown;
+${SKIRT_GLSL}
+void main() {
+  vAhead = aAhead;
+  vAlpha = aAlpha;
+  vSide = aSide;
+  vDown = aDown;
+  vec3 p = position;
+  float keep = 1.0;
+  for (int i = 0; i < ${MAX_SING}; i++) {
+    if (i >= uSingN) break;
+    vec4 c = uSing[i];
+    keep *= 1.0 - c.w * skirtF(p.x - c.x, aAhead - c.y);
+  }
+  p.y += ${SKIRT_HEIGHT.toFixed(1)} * (1.0 - keep);
+  vec4 mvPosition = modelViewMatrix * vec4(p, 1.0);
+  gl_Position = projectionMatrix * mvPosition;
+}
+`;
+
+/**
+ * The curtain's light: added (no depth written), the edge colour brightest at the rail and fading to nothing at the
+ * foot, with streaks falling down it in columns CURTAIN_COL metres wide, each at its own pace; the streaks fade into the
+ * even veil where a column gets near a pixel wide, and the whole curtain fades into the distance as the strip does.
+ */
+const CURTAIN_FRAG = /* glsl */ `
+uniform vec3 uRailL, uRailR;
+uniform float uEdgeK, uEdgeAlong, uTime, uStudLen, uCell;
+uniform float uZeros[${MAX_MARKS}];
+uniform int uZeroN;
+varying float vAhead;
+varying float vAlpha;
+varying float vSide;
+varying float vDown;
+${GLITCH_GLSL}
+float hash1(float n) { return fract(sin(n * 12.9898 + 4.1414) * 43758.5453); }
+void main() {
+  if (vAlpha <= 0.001) discard;
+  // In the critical line's pixel style (glitch.ts): everything worked out at the middle of its screen cell, so the
+  // curtain comes out in blocks, its streaks falling blocks of light a cell at a time.
+  float cell = uCell;
+  float v = clamp(vDown, 0.0, 1.0);
+  float mQ = clamp(glPixQ(v, cell), 0.0, 1.0) * ${EDGE_CURTAIN_DEPTH.toFixed(1)}; // metres below the edge
+  float sAl = vAhead + uEdgeAlong;
+  float sQ = glPixQ(sAl, cell);
+  float fa = max(fwidth(sAl), 1e-4);
+  float sxa = dFdx(sAl) * cell;
+  float colN = floor(sQ / ${CURTAIN_COL.toFixed(2)});
+  float h = hash1(mod(colN, ${(EDGE_WRAP / CURTAIN_COL).toFixed(1)}) + vSide * 97.0);
+  // (paces of 0.5, 1 or 1.5 falls a second, so the clock can wrap every 20 s without a jump; the strip's own clock, so
+  // the bursts keep in step with the studs' and the critical line's)
+  float pace = 0.5 * (1.0 + floor(h * 3.0));
+  float fall = fract(mQ / ${EDGE_CURTAIN_DEPTH.toFixed(1)} * 0.9 - mod(uTime, 20.0) * pace + h * 7.0);
+  // a block falling down each column: a bright head and a dimmer block of trail, a gap between columns
+  float blk = glBand(fall - 0.06, 0.06) + glBand(fall - 0.24, 0.12) * 0.4;
+  float cx = fract(sQ / ${CURTAIN_COL.toFixed(2)}) - 0.5;
+  float inCol = glBand(cx, 0.3);
+  // split red and cyan a cell to either side on screen
+  vec3 split = vec3(glBand(fract((sQ + sxa) / ${CURTAIN_COL.toFixed(2)}) - 0.5, 0.3), vec2(glBand(fract((sQ - sxa) / ${CURTAIN_COL.toFixed(2)}) - 0.5, 0.3)));
+  float sharp = 1.0 - smoothstep(${(CURTAIN_COL * 0.25).toFixed(2)}, ${(CURTAIN_COL * 0.8).toFixed(2)}, fa);
+  float streak = mix(0.3, blk * inCol * (0.4 + 0.6 * h), sharp);
+  // The veil pours from the studs (so the edge stays a row of lights, never a line): under each stud a bright lip and a
+  // fan of light spreading as it falls, merging lower down into an even veil fading to nothing at the foot; where the
+  // studs are faded out (far off) only the even veil is left.
+  float ph = (fract(sQ / ${EDGE_STUD_SPACING.toFixed(1)}) - 0.5) * ${EDGE_STUD_SPACING.toFixed(1)};
+  float spread = uStudLen * 0.5 + mQ * 0.7;
+  float fan = exp(-ph * ph / (spread * spread)) * ${(EDGE_STUD_LEN * 0.8).toFixed(2)} / spread;
+  float seen = 1.0 - smoothstep(${(EDGE_STUD_FADE[0] * EDGE_STUD_SPACING).toFixed(2)}, ${(EDGE_STUD_FADE[1] * EDGE_STUD_SPACING).toFixed(2)}, fa);
+  float pour = mix(0.3, fan, seen);
+  float veil = exp(-mQ * 0.55) * (1.0 - smoothstep(0.55, 1.0, mQ / ${EDGE_CURTAIN_DEPTH.toFixed(1)}));
+  float lip = exp(-mQ * mQ * 6.0);
+  float farK = mix(1.0, 0.35, smoothstep(80.0, 600.0, vAhead));
+  vec3 c = mix(uRailL, uRailR, vSide);
+  float k = veil * (0.32 + 0.9 * streak) * (0.45 + pour) + lip * fan * seen * 1.5;
+  vec3 rgb = c * k + split * blk * veil * (1.0 - inCol) * 0.35 * sharp;
+  // the burst as each zero passes (as the critical line's and the studs'): blocks of light lit at random down the curtain
+  float aC = glPixQ(vAhead, cell);
+  float zs = 1e4;
+  for (int i = 0; i < ${MAX_MARKS}; i++) {
+    if (i >= uZeroN) break;
+    float dz = aC - uZeros[i];
+    if (abs(dz) < abs(zs)) zs = dz;
+  }
+  float bz = glBurst(zs, 22.0, 12.0);
+  if (bz > 0.01) {
+    vec3 mo = glMosh(cell, bz, uTime);
+    rgb += mix(c, vec3(1.0), step(0.75, mo.x)) * mo.y * bz * (1.0 - smoothstep(0.0, 0.6, v)) * 0.8;
+  }
+  rgb *= farK * (1.0 - 0.6 * smoothstep(200.0, 700.0, vAhead)) * (1.0 - smoothstep(350.0, ${AHEAD_MAX - 20}.0, vAhead));
+  // (fades in from the strip's near end behind the camera)
+  rgb *= smoothstep(${(AHEAD_MIN).toFixed(1)}, ${(AHEAD_MIN + 40).toFixed(1)}, vAhead);
+  gl_FragColor = vec4(rgb * vAlpha * uEdgeK, 1.0);
+  if (any(isnan(gl_FragColor)) || any(isinf(gl_FragColor))) gl_FragColor = vec4(0.0);
+  gl_FragColor.rgb = clamp(gl_FragColor.rgb, 0.0, 4.0);
+}
+`;
+
 /** One ribbon: the road you are on, or a branch of a fork. */
 class Ribbon {
   readonly mesh: THREE.Mesh;
   /** the surface beyond the rails, on the same geometry (RIBBON_OUTER_FRAG) */
   readonly outer: THREE.Mesh;
+  /** the light curtains hanging below its two edges (CURTAIN_VERT): per row, the left edge's top and foot, then the right's */
+  readonly curtain: THREE.Mesh;
+  private readonly cPos: THREE.BufferAttribute;
+  private readonly cAlpha: THREE.BufferAttribute;
   private readonly pos: THREE.BufferAttribute;
   private readonly sigma: THREE.BufferAttribute;
   private readonly lanes: THREE.BufferAttribute;
@@ -1029,7 +1236,7 @@ class Ribbon {
   // over a road's width each side)
   private static readonly ACROSS = 73;
 
-  constructor(mat: THREE.ShaderMaterial, aheads: Float32Array, outerMat: THREE.ShaderMaterial) {
+  constructor(mat: THREE.ShaderMaterial, aheads: Float32Array, outerMat: THREE.ShaderMaterial, curtainMat: THREE.ShaderMaterial) {
     const n = aheads.length;
     const k = Ribbon.ACROSS;
     const geo = new THREE.BufferGeometry();
@@ -1071,6 +1278,41 @@ class Ribbon {
     // after the vortex (0.5) and the strip (1), before the poles (3)
     this.outer.renderOrder = 2.5;
     this.outer.name = 'critical strip, beyond the rails';
+
+    const cGeo = new THREE.BufferGeometry();
+    this.cPos = new THREE.BufferAttribute(new Float32Array(n * 4 * 3), 3);
+    this.cAlpha = new THREE.BufferAttribute(new Float32Array(n * 4), 1);
+    this.cPos.setUsage(THREE.DynamicDrawUsage);
+    this.cAlpha.setUsage(THREE.DynamicDrawUsage);
+    const cAh = new Float32Array(n * 4);
+    const side = new Float32Array(n * 4);
+    const down = new Float32Array(n * 4);
+    const cIdx: number[] = [];
+    for (let i = 0; i < n; i++) {
+      for (let j = 0; j < 4; j++) {
+        cAh[i * 4 + j] = aheads[i];
+        side[i * 4 + j] = j >> 1;
+        down[i * 4 + j] = j & 1;
+      }
+      if (i > 0) {
+        for (const o of [0, 2]) {
+          const a = (i - 1) * 4 + o;
+          const b = i * 4 + o;
+          cIdx.push(a, a + 1, b, a + 1, b + 1, b);
+        }
+      }
+    }
+    cGeo.setAttribute('position', this.cPos);
+    cGeo.setAttribute('aAhead', new THREE.BufferAttribute(cAh, 1));
+    cGeo.setAttribute('aAlpha', this.cAlpha);
+    cGeo.setAttribute('aSide', new THREE.BufferAttribute(side, 1));
+    cGeo.setAttribute('aDown', new THREE.BufferAttribute(down, 1));
+    cGeo.setIndex(cIdx);
+    this.curtain = new THREE.Mesh(cGeo, curtainMat);
+    this.curtain.frustumCulled = false;
+    // after the surface beyond the rails (2.5), before the gates (2.8) and the poles (3)
+    this.curtain.renderOrder = 2.6;
+    this.curtain.name = 'critical strip, light curtains';
   }
 
   /** row i: from xL to xR (metres) at height y, `lanes` lanes, seen `alpha` (0 for none) */
@@ -1092,12 +1334,24 @@ class Ribbon {
       this.alpha.setX(v, alpha);
       this.width.setX(v, w);
     }
+    // the curtains: from just under each rail (clear of the strip's own surface) down the normal, flaring outwards
+    const top = 0.04;
+    const foot = EDGE_CURTAIN_DEPTH;
+    const flare = EDGE_CURTAIN_FLARE * foot;
+    const c = i * 4;
+    this.cPos.setXYZ(c, xL, y - top, z);
+    this.cPos.setXYZ(c + 1, xL - flare, y - foot, z);
+    this.cPos.setXYZ(c + 2, xL + w, y - top, z);
+    this.cPos.setXYZ(c + 3, xL + w + flare, y - foot, z);
+    for (let j = 0; j < 4; j++) this.cAlpha.setX(c + j, alpha);
   }
 
-  done(any: boolean): void {
+  done(any: boolean, curtains = true): void {
     this.mesh.visible = any;
     this.outer.visible = any;
+    this.curtain.visible = any && curtains;
     if (!any) return;
+    if (this.curtain.visible) this.cPos.needsUpdate = this.cAlpha.needsUpdate = true;
     this.pos.needsUpdate = this.sigma.needsUpdate = this.lanes.needsUpdate = this.alpha.needsUpdate = this.width.needsUpdate = this.edge.needsUpdate = this.shift.needsUpdate = true;
   }
 }
@@ -1140,6 +1394,8 @@ export interface HyperspaceScene {
   pixel: number;
   /** look.hyperLead (view.ts): the lead-in's strength on the horizon, 0 to 1 (0: the horizon follows the void alone) */
   lead?: number;
+  /** look.ribbonEdge (view.ts): 0 the continuous rails, 1 the studs and the light curtains below the edges (Ed, question 546) */
+  ribbonEdge?: number;
 }
 
 export class Hyperspace {
@@ -1165,6 +1421,8 @@ export class Hyperspace {
   private readonly tex: THREE.DataTexture;
   private readonly texData = new Uint8Array(COLS * ROWS * 4);
   private readonly outerMat: THREE.ShaderMaterial;
+  /** the light curtains below the ribbon's edges (CURTAIN_FRAG) */
+  private readonly curtainMat: THREE.ShaderMaterial;
   /** the zeros' gates of light (GATE_VERT), and the bursts as the bikes go through one: the t of each zero burst, when */
   private readonly gates: THREE.InstancedMesh;
   private readonly gateMat: THREE.ShaderMaterial;
@@ -1279,6 +1537,7 @@ export class Hyperspace {
         uZeros: { value: new Array(MAX_MARKS).fill(0) },
         uGram: { value: new Array(MAX_MARKS).fill(0) },
         uCritLine: { value: 1 }, uTime: { value: 0 }, uCell: { value: 4 }, uDist: { value: 0 },
+        uEdgeK: { value: 1 }, uEdgeAlong: { value: 0 }, uStudLen: { value: EDGE_STUD_LEN },
       },
     });
     this.outerMat = new THREE.ShaderMaterial({
@@ -1290,9 +1549,24 @@ export class Hyperspace {
       // the very uniforms of the strip's own material (the same ζ ring, rows and palette)
       uniforms: this.mat.uniforms,
     });
-    this.main = new Ribbon(this.mat, this.aheads, this.outerMat);
-    this.branches = [new Ribbon(this.mat, this.aheads, this.outerMat), new Ribbon(this.mat, this.aheads, this.outerMat)];
+    const mu = this.mat.uniforms;
+    this.curtainMat = new THREE.ShaderMaterial({
+      vertexShader: CURTAIN_VERT,
+      fragmentShader: CURTAIN_FRAG,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      uniforms: {
+        uSing: mu.uSing, uSingN: mu.uSingN, uRailL: mu.uRailL, uRailR: mu.uRailR,
+        uEdgeK: mu.uEdgeK, uEdgeAlong: mu.uEdgeAlong, uStudLen: mu.uStudLen, uTime: mu.uTime,
+        uCell: mu.uCell, uZeros: mu.uZeros, uZeroN: mu.uZeroN,
+      },
+    });
+    this.main = new Ribbon(this.mat, this.aheads, this.outerMat, this.curtainMat);
+    this.branches = [new Ribbon(this.mat, this.aheads, this.outerMat, this.curtainMat), new Ribbon(this.mat, this.aheads, this.outerMat, this.curtainMat)];
     this.group.add(this.main.mesh, ...this.branches.map((b) => b.mesh), this.main.outer, ...this.branches.map((b) => b.outer));
+    this.group.add(this.main.curtain, ...this.branches.map((b) => b.curtain));
 
     this.poleMat = new THREE.ShaderMaterial({
       vertexShader: POLE_VERT,
@@ -1567,6 +1841,12 @@ export class Hyperspace {
     const tNow = this.tAt(dist);
     const kNow = (tNow - T0) / DT;
     u.uRowNow.value = (((kNow - this.rowBase) % ROWS) + ROWS) % ROWS;
+    // the edges: studs and curtains (look.ribbonEdge), their pattern fixed to the road; a stud drawn a frame's travel
+    // longer, so at speed it streams past as a dash rather than strobing
+    const edgeK = Math.max(0, Math.min(1, p.ribbonEdge ?? 1));
+    u.uEdgeK.value = edgeK;
+    u.uEdgeAlong.value = ((dist % EDGE_WRAP) + EDGE_WRAP) % EDGE_WRAP;
+    u.uStudLen.value = Math.min(EDGE_STUD_SPACING * 0.5, EDGE_STUD_LEN + (Math.max(0, p.speed) / 60) * 0.8);
     // the ribbons: the road you are on, and the branches of a fork
     let anyMain = false;
     for (let i = 0; i < ALONG; i++) {
@@ -1577,7 +1857,7 @@ export class Hyperspace {
       const e = edgesAt(p.road, d);
       this.main.set(i, p.laneToX(e.left - 0.5), p.laneToX(e.right + 0.5), p.lift(d) - 0.02, -a, e.right - e.left + 1, alpha, e.left - 0.5);
     }
-    this.main.done(anyMain);
+    this.main.done(anyMain, edgeK > 0);
     const splits = p.aux.filter((a) => a.kind === 'split' && a.d < dist + AHEAD_MAX && a.d > dist - 400).slice(0, this.branches.length);
     this.branches.forEach((b, j) => {
       const a = splits[j];
@@ -1598,7 +1878,7 @@ export class Hyperspace {
         any ||= alpha > 0;
         b.set(i, p.laneToX(lanes.left - 0.5) + at.shift, p.laneToX(lanes.right + 0.5) + at.shift, at.y - 0.02, -ah, lanes.right - lanes.left + 1, alpha, lanes.left - 0.5);
       }
-      b.done(any);
+      b.done(any, edgeK > 0);
     });
 
     // colours, live from the palette (its drift carries through)
