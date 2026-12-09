@@ -25,8 +25,8 @@ import { primeIndex } from './sim/primes';
 import { holdRoad, Tutorial } from './tutorial';
 import { titleFontLoaded } from './render/titleFont';
 import { numberFontLoaded } from './render/font';
-import { loadAgain, loadFrameDrawn, loadingShowing, loadReady } from './loading';
-import { Ending, HANDOVER_AT, PROVED_SHOW_S, PROVED_WORD, rememberProved, SHRINK_S } from './ending';
+import { loadAgain, loadFrameDrawn, loadHold, loadingShowing, loadReady } from './loading';
+import { Ending, HANDOVER_AT, PROVED_SHOW_S, PROVED_WORD, rememberProved, SHRINK_S, VOICE_MUSIC, VoiceCue } from './ending';
 import { MAX_SCORE } from './sim/primes';
 import { PauseScene } from './render/pauseScene';
 import { BUILD, changedSettings, debugLines, snapshotSettings } from './debugLine';
@@ -228,6 +228,8 @@ if (params.has('flock')) look.flock = Number(params.get('flock')) || 0;
 if (params.has('ripple')) look.ripple = Number(params.get('ripple')) || 0;
 // ?mechmotion=0 stands the heavy mechs still (src/render/motion.ts); a share between.
 if (params.has('mechmotion')) look.mechMotion = Number(params.get('mechmotion')) || 0;
+// ?obstaclemotion=0 stands the obstacles' idle motion still (src/render/motion.ts); 0.3 to 0.4 is about the slow motions' rates before 2026-12-09.
+if (params.has('obstaclemotion')) look.obstacleMotion = Number(params.get('obstaclemotion')) || 0;
 if (params.has('leanmodel')) look.laneLeanModel = Number(params.get('leanmodel')) || 0;
 if (params.has('zeta')) look.zetaRange = Number(params.get('zeta')) || 0;
 // ?hyperlead=0 (or any strength) sets look.hyperLead, the lead-in to and out of hyperspace on the horizon.
@@ -641,8 +643,14 @@ let endingSwipeAt = -1;
 let endingArmed = endingNow;
 /** after the ending: the HUD is kept faded, the high score too, while the PROVED loading screen shows */
 let endingHud = false;
+/** the voice over the PROVED curve (Ed, 2026-12-09): when it speaks, and the hold on the city until its last word */
+const voiceCue = new VoiceCue();
+/** the real time (s) the cue last stepped, or -1 */
+let voiceLast = -1;
 function beginEnding(): void {
   ending.begin();
+  // (the whisper stops; the voice's file is fetched and decoded now, quietly, some 10 s before it is due)
+  audio.endingVoiceLoad();
   hud.setQed(true);
   hud.setEnding(true);
   input.drain();
@@ -654,6 +662,18 @@ function runEnding(dt: number): void {
   if (endingHud && !loadingShowing()) {
     endingHud = false;
     hud.setEnding(false);
+  }
+  if (voiceCue.running) {
+    // (on real time, unclamped, as the loading screen's own clock: a slow device's long frames do not stretch it)
+    const nowS = performance.now() / 1000;
+    const c = voiceCue.step(voiceLast < 0 ? dt : nowS - voiceLast, audio.endingVoiceReadiness);
+    voiceLast = nowS;
+    if (c.speak) audio.endingVoiceSpeak();
+    // (the last word and a beat of silence, or no voice to wait for: the city may fade in, the music comes back up)
+    if (c.release) {
+      loadHold(false);
+      audio.setEnding(1, 0);
+    }
   }
   if (!ending.running) return;
   // (the dots make the white in the void; in the city, where there are none, a wash does)
@@ -678,7 +698,9 @@ function finishEnding(): void {
  * start, the title card; the whisper carries on where it was. The high score reads QED until Play or Tutorial.
  */
 function startAgain(): void {
-  const shown = loadAgain(PROVED_WORD, SHRINK_S, PROVED_SHOW_S);
+  // The voice over the curve holds the city out until its last word, unless it cannot be heard (old timing).
+  const voiced = audio.endingVoiceReadiness !== 'off' && audio.endingVoiceReadiness !== 'failed';
+  const shown = loadAgain(PROVED_WORD, SHRINK_S, PROVED_SHOW_S, voiced);
   tuning.startScore = firstStart;
   if (!palettePinned) {
     chooser = new PaletteChooser();
@@ -692,6 +714,14 @@ function startAgain(): void {
   view.reset(state);
   view.setEnding(0, 1);
   audio.restart();
+  // (with no voice to hear, the cue lets the hold go on its first frame: the old timing)
+  if (shown) {
+    voiceCue.start();
+    // (from the moment the loading screen was asked back: its own clock starts here too)
+    voiceLast = performance.now() / 1000;
+  }
+  // (the music low under the voice until the hold goes)
+  if (shown && voiced) audio.setEnding(VOICE_MUSIC, 0);
   slowMo = 0;
   freeze = 0;
   input.drain();
@@ -1078,6 +1108,22 @@ crashes = startCrashLog(
   get ending() {
     return { t: ending.t, void: view.hyperspace.here, proved: state.proved, mode };
   },
+  /**
+   * the voice over the PROVED curve: the cue (seconds since the hand-over: when it spoke, was heard to its end, and the
+   * hold let go, and why), what the sound can do, the line's length; `url(u)` points it at another file (for checks)
+   */
+  endingVoice: {
+    get status() {
+      const v = audio.endingVoiceForChecks;
+      return { t: voiceCue.t, spokeAt: voiceCue.spokeAt, heardAt: voiceCue.heardAt, releasedAt: voiceCue.releasedAt, why: voiceCue.why, readiness: audio.endingVoiceReadiness, duration: v?.duration ?? null };
+    },
+    url: (u: string) => {
+      const v = audio.endingVoiceForChecks;
+      if (v) v.url = u;
+    },
+    /** the voice's output level now (RMS), for checks */
+    rms: () => audio.endingVoiceForChecks?.rms() ?? 0,
+  },
   /** pause and resume, for automated checks */
   pause: () => pause(),
   /** move the tutorial's card on (1) or back (-1), as a swipe on it or a tap on > or < does, for automated checks */
@@ -1250,6 +1296,7 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'flock', 0, 1, 0.05).name('flock (0 = before: tidier packs, stiff lane change)');
   looks.add(look, 'ripple', 0, 1, 0.05).name('ripple front to back (0 = the convoy alone)');
   looks.add(look, 'mechMotion', 0, 1.5, 0.05).name('mechs moving (0 = still)');
+  looks.add(look, 'obstacleMotion', 0, 2, 0.05).name('obstacles moving, rate (0 = still)');
   looks.add(look, 'jumpHeight', 0, 1.5, 0.05).name('jump height (0 = old)');
   looks.add(look, 'jumpTricks', 0, 1, 1).name('jump tricks (lone rider)');
   looks.add(look, 'timesPerRider', 0, 1, 1).name('times signs: 1 every rider, 0 lanes only');

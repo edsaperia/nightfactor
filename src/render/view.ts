@@ -349,6 +349,13 @@ export const look = {
    */
   mechMotion: 1,
   /**
+   * How fast the obstacles' idle motion runs (src/render/motion.ts; Ed, 2026-12-09: "Moving obstacles are
+   * imperceptible; please make the movement faster"): 1 the faster motion of 2026-12-09, about 0.3 to 0.4 the slow motions' old rates
+   * (the swings are a little larger than before even so), 0 still (`?obstaclemotion=0`). The mechs have their own,
+   * `mechMotion`.
+   */
+  obstacleMotion: 1,
+  /**
    * Jumps (src/render/jumpMotion.ts; Ed, 2026-12-06), drawing only: the rules' air time and landing are
    * unchanged. jumpHeight 1 is the bigger arc (about 3 m above the lane at the top, more hang, a harder
    * landing), 0 exactly the old one. jumpTricks 0 turns off the trick a rider alone over a ramp does.
@@ -3095,6 +3102,7 @@ export class View {
     this.obstacles.hazardCalm = look.hazardCalm;
     this.walls.calmK = look.hazardCalm;
     this.obstacles.mechMotion.value = look.mechMotion;
+    this.obstacles.idleRate = look.obstacleMotion;
     this.paintScene();
     let pt = perfStart();
     if (perf.on && crossings.length !== this.perfRivers) {
