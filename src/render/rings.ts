@@ -54,6 +54,11 @@ const RING_FADE_IN = 0.35;
 const MAX_RINGS = 160;
 /** how bright a polygon's burst is, as a share of the circle's: a dozen come in a second, and at full strength washed the view white */
 const POLYGON_BURST = 0.3;
+/**
+ * metres ahead of the bikes a polygon's burst is drawn, carried along with them (Ed, 2026-12-09: "the polygon row is too
+ * close to the camera when it bursts"; it burst round the bikes, growing past the camera)
+ */
+const POLYGON_BURST_AHEAD = 40;
 /** the brightest a ring is drawn in any channel (but for the flare as the bikes pass through): under a pole's glow */
 export const RING_CAP = 0.85;
 /**
@@ -275,14 +280,14 @@ export class RingRows {
   private seen = new Map<number, number>();
   private time = 0;
   /** the bursts through a last ring: its lane's x, when */
-  private bursts: { x: number; at: number; sides: number; scale: number; fill: number; strength: number }[] = [];
+  private bursts: { x: number; at: number; sides: number; scale: number; fill: number; strength: number; ahead: number }[] = [];
   private lastDist = Infinity;
   private shape: THREE.InstancedBufferAttribute;
   private fill: THREE.InstancedBufferAttribute;
 
   /** The bikes went through a ring row's last ring (the +1), in the lane at x: a ring of its light bursts round them. */
-  burst(x: number, rampId = -1, sides = rampId >= 0 ? rowSides(rampId) : 0, scale = 1, fill = sides < -0.5 ? 2 : 0, strength = 1): void {
-    this.bursts.push({ x, at: this.time, sides, scale: scale * (this.sunk ? STANDING : 1), fill, strength });
+  burst(x: number, rampId = -1, sides = rampId >= 0 ? rowSides(rampId) : 0, scale = 1, fill = sides < -0.5 ? 2 : 0, strength = 1, ahead = 0): void {
+    this.bursts.push({ x, at: this.time, sides, scale: scale * (this.sunk ? STANDING : 1), fill, strength, ahead });
   }
 
   /**
@@ -415,7 +420,7 @@ export class RingRows {
         const ahead = d - dist;
         // (and each bursts as the bikes go through it, blue, red or white as the row is filled: Ed, 2026-12-09, "The
         // polygons all burst as you go past, whether red or blue"; the circle's own burst is above)
-        if (r.span && r.span > 1 && k > 0 && d <= dist && d > this.lastDist) this.burst(x, r.id, kSides, ringScale(r.span), fillState, POLYGON_BURST);
+        if (r.span && r.span > 1 && k > 0 && d <= dist && d > this.lastDist) this.burst(x, r.id, kSides, ringScale(r.span), fillState, POLYGON_BURST, POLYGON_BURST_AHEAD);
         if (ahead > RING_SHOW || ahead < -30) continue;
         const sparse = r.span && r.span > 1 ? 1 : ringSparse(k, ahead);
         if (sparse <= 0) continue;
@@ -448,7 +453,7 @@ export class RingRows {
       const k = (this.time - b.at) / RING_BURST_TIME;
       const g = b.scale * (1 + (RING_BURST_GROW - 1) * (1 - (1 - k) * (1 - k) * (1 - k)));
       const R = RING_RADIUS * this.laneWidth;
-      this.m4.makeScale(g, g, 1).setPosition(b.x, lift(dist) - (g - b.scale) * R * rise, 1);
+      this.m4.makeScale(g, g, 1).setPosition(b.x, lift(dist + b.ahead) - (g - b.scale) * R * rise, b.ahead > 0 ? -b.ahead : 1);
       this.mesh.setMatrixAt(n, this.m4);
       info[n * 4] = 0;
       info[n * 4 + 1] = (1 - k) * (1 - k) * b.strength;
