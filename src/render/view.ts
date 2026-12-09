@@ -3131,6 +3131,7 @@ export class View {
     // The wider ribbon (ribbonWidth.ts): the drawn lane eases wider with the void (strip.here, as of the last frame).
     this.lane = this.t.laneWidth * ribbonLaneScale(this.hyperspace.here, look.ribbonWidth);
     this.rings.laneWidth = this.lane;
+    this.rings.sunk = this.t.hyperspacePuzzle;
     const dist = state.prevDist + (state.dist - state.prevDist) * alpha;
     const leadLane = state.prevLeadX + (state.leadX - state.prevLeadX) * alpha;
 

@@ -120,8 +120,9 @@ uniform float uR, uRise, uPixel;
 attribute vec4 aRing; // metres before the row's end, flare, fade, 1 for the last ring
 attribute vec3 aShape; // its sides (0 a circle, 3 to 6 a polygon), its turn (radians) and its size (times a one-lane ring's)
 varying vec2 vQ;
-varying float vS, vFlare, vFade, vLast, vLine, vDepth, vFar, vSides, vTurn;
+varying float vS, vFlare, vFade, vLast, vLine, vDepth, vFar, vSides, vTurn, vScale;
 void main() {
+  vScale = aShape.z;
   vSides = aShape.x;
   vTurn = aShape.y;
   vS = aRing.x;
@@ -148,9 +149,9 @@ void main() {
 
 const FRAG = /* glsl */ `
 uniform vec3 uColor;
-uniform float uPhase, uWave, uTime, uR, uRise;
+uniform float uPhase, uWave, uTime, uR, uRise, uSunk;
 varying vec2 vQ;
-varying float vS, vFlare, vFade, vLast, vLine, vDepth, vFar, vSides, vTurn;
+varying float vS, vFlare, vFade, vLast, vLine, vDepth, vFar, vSides, vTurn, vScale;
 float pulse(float s) {
   float f = fract(uPhase + s / uWave);
   return exp(-4.5 * f) * min(1.0, (1.0 - f) / 0.04);
@@ -176,6 +177,16 @@ void main() {
   float halo = exp(-d * d / (0.02 + 4.0 * w * w)) * 0.25;
   // nothing under the ribbon (the ring's foot is just clear of it, but the bow can lift the ribbon a little)
   float under = max(burst, smoothstep(-uRise + 0.02, -uRise + 0.12, vQ.y));
+  // Sunk (the puzzle field: Ed, 2026-12-09, "The way the zero arches are drawn is that the centre is at the ribbon
+  // level, and the line fades out when they hit the ribbon. Make the hyperspace jump shapes the same"): centred on the
+  // ribbon, nothing of it below, and its line fading out over its last metres down to it (4 m, as a zero's gate, or
+  // less on a small ring), burst and all.
+  if (uSunk > 0.5) {
+    float above = (vQ.y + uRise) * uR * vScale;
+    if (above < 0.0) discard;
+    float meet = smoothstep(0.0, min(4.0, 0.45 * uR * vScale), above);
+    under = meet * meet;
+  }
   float level = 0.55 + 0.45 * smoothstep(${RUNUP_MAX_LENGTH.toFixed(1)}, 0.0, vS);
   // Dimmer far off, brighter near (Ed, 2026-12-08: "when there's a row of rings in the distance on the ribbon, they are
   // so bright you can't see what's ahead"): far off a ring is a faint outline and the pulses carry the row's signal;
@@ -221,6 +232,11 @@ export class RingRows {
     this.bursts.push({ x, at: this.time, sides, scale });
   }
 
+  /**
+   * Sunk, as a zero's gate (the puzzle field, ?puzzle=1): each ring centred on the ribbon, the part below it not drawn,
+   * fading out down to it; else standing on it, its foot just clear (view.ts sets it)
+   */
+  sunk = false;
   /** metres a lane is drawn: the tuning's, widened in hyperspace (ribbonWidth.ts; view.ts sets it every frame) */
   laneWidth: number;
   constructor(laneWidth: number) {
@@ -250,6 +266,7 @@ export class RingRows {
         uTime: { value: 0 },
         uR: { value: RING_RADIUS * laneWidth },
         uRise: { value: RING_RISE },
+        uSunk: { value: 0 },
         uPixel: { value: 0.001 },
       },
     }));
@@ -277,6 +294,9 @@ export class RingRows {
     u.uTime.value = this.time;
     u.uPixel.value = pixel;
     u.uR.value = RING_RADIUS * this.laneWidth;
+    const rise = this.sunk ? 0 : RING_RISE;
+    u.uRise.value = rise;
+    u.uSunk.value = this.sunk ? 1 : 0;
     // the pulses: one every RING_PULSE seconds, running towards the row's end at the speed and the chevrons' lead over it
     u.uPhase.value = (u.uPhase.value + dt / RING_PULSE) % 1;
     u.uWave.value = Math.max(20, (speed + rippleLead(speed)) * RING_PULSE);
@@ -328,7 +348,7 @@ export class RingRows {
       const k = (this.time - b.at) / RING_BURST_TIME;
       const g = b.scale * (1 + (RING_BURST_GROW - 1) * (1 - (1 - k) * (1 - k) * (1 - k)));
       const R = RING_RADIUS * this.laneWidth;
-      this.m4.makeScale(g, g, 1).setPosition(b.x, lift(dist) - (g - b.scale) * R * RING_RISE, 1);
+      this.m4.makeScale(g, g, 1).setPosition(b.x, lift(dist) - (g - b.scale) * R * rise, 1);
       this.mesh.setMatrixAt(n, this.m4);
       info[n * 4] = 0;
       info[n * 4 + 1] = (1 - k) * (1 - k);
