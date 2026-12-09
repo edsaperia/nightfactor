@@ -141,6 +141,8 @@ export const ROLL_MIN = (1.5 * Math.PI * 2) / ROLL_RATE;
  */
 /** seconds a pole takes to fade in once drawn */
 const POLE_FADE_IN = 0.35;
+/** metres of road per 0.2 rad of the vortex's turn */
+const VORTEX_TURN_M = 108;
 const TUNNEL_FAR = 1800;
 const TUNNEL_NEAR = 6;
 const TUNNEL_CURVE = 1.3;
@@ -2656,8 +2658,10 @@ export class Hyperspace {
     const u = this.vortexMat.uniforms;
     // (a tunnel wants many: the primes to 60,000 at a billion, about 6,000 points, to 120,000 at the ceiling; one draw call)
     u.uCount.value = Math.min(VORTEX_P_MAX, 60000 * Math.pow(2, digits / 6.5));
-    // (turning as fast along the road as before t was rescaled: 0.2 rad per 36 m)
-    u.uTurn.value = -(t - T0) * 0.2 * (METRES_PER_T / 36);
+    // (turning with the road ridden, so faster the faster you go, but slowly: 0.2 rad per VORTEX_TURN_M metres; Ed,
+    // 2026-12-09, "the spin should speed up as you go faster, but slowly overall"; it was per 36 m, a turn in about 7.6 s
+    // at a billion, now about 23 s there and 14 s at the ceiling)
+    u.uTurn.value = -(t - T0) * 0.2 * (METRES_PER_T / VORTEX_TURN_M);
     // Pouring towards the camera with the speed: half way along a point comes on at about 1.3 times the bikes' speed,
     // near the camera at about their own; the faster they go the faster it pours past.
     const span = (TUNNEL_FAR - TUNNEL_NEAR) * TUNNEL_CURVE * Math.pow(0.5, TUNNEL_CURVE - 1);
