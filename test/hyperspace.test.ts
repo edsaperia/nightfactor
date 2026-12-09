@@ -3,8 +3,9 @@
  *
  * - It starts at a place along the road: the number reaching 1e9 places the start hyperspaceAhead metres on, beyond
  *   anything already placed; anything placed before it stays as it is.
- * - It ends on a wipeout (where the bikes crashed; the new 2 rides in the city) or when the number falls below 1e8
- *   (the end placed hyperspaceAhead on). Between 1e8 and 1e9 nothing changes either way: no flicker.
+ * - It ends on a wipeout (where the bikes crashed; the new 2 rides in the city) or when the number falls below 5e8
+ *   (Ed, 2026-12-09, question 543; it was 1e8), the end placed about 5 s of riding on. Between 5e8 and 1e9 nothing
+ *   changes either way: no flicker.
  * - In it every obstacle is a pole: no number, unsmashable; riding into one is a hit like any too-big obstacle.
  * - Every row leaves open a run of lanes as wide as the formation, on each road (each branch of a fork).
  * - No smash walls and no enemy riders in it; jump ramps are still placed; forks go on.
@@ -68,8 +69,8 @@ describe('where the strip starts and ends', () => {
     const t = createState(2, { ...tuning, startScore: BILLION });
     step(t, [], tuning);
     const from = t.hyperspace[0].from;
-    // Fall back to just under a billion (still above 1e8): the strip comes all the same, where it was placed.
-    t.score = 500000003;
+    // Fall back to just under a billion (still above hyperspaceLeave, 5e8): the strip comes all the same, where it was placed.
+    t.score = 700000001;
     t.factors = factorise(t.score);
     ride(t, 400);
     expect(t.hyperspace.length).toBe(1);
@@ -77,7 +78,7 @@ describe('where the strip starts and ends', () => {
     expect(t.hyperspace[0].to).toBe(Infinity);
   });
 
-  it('ends about hyperspaceEndSeconds of riding on once the number falls below 1e8 (never under hyperspaceEndMin), at least hyperspaceMinLength after its start', () => {
+  it('ends about hyperspaceEndSeconds of riding on once the number falls below hyperspaceLeave (5e8) (never under hyperspaceEndMin), at least hyperspaceMinLength after its start', () => {
     const s = createState(3, { ...tuning, startScore: BILLION });
     ride(s, 60 * 10);
     expect(inHyperspace(s, s.dist)).toBe(true);
@@ -106,7 +107,9 @@ describe('where the strip starts and ends', () => {
   });
 
   it('ends where the bikes crashed on a wipeout; the new 2 rides in the city', () => {
-    const s = createState(4, { ...tuning, startScore: BILLION });
+    // (a lone bike, a prime past a billion, so the first hit is the wipeout: with three bikes a first hit now drops
+    // below 500 million and places the end before any wipeout, Ed 2026-12-09, question 543)
+    const s = createState(4, { ...tuning, startScore: 1000000007 });
     ride(s, 60 * 12);
     expect(inHyperspace(s, s.dist)).toBe(true);
     // Ride into poles until wiped out.
@@ -261,10 +264,10 @@ describe('the end placed in time (Ed, 2026-12-07, question 480)', () => {
     const s = createState(3, { ...tuning, startScore: BILLION });
     ride(s, 60 * 10);
     expect(inHyperspace(s, s.dist)).toBe(true);
-    s.score = 400000002;
+    s.score = 600000002;
     s.factors = factorise(s.score);
     ride(s, 60 * 2);
-    // a big fall: 400,000,002 to 6 (the speed eases down from about 141 to 37 m/s over the next fraction of a second)
+    // a big fall: 600,000,002 (still above hyperspaceLeave, 500 million) to 6 (the speed eases down from about 143 to 37 m/s over the next fraction of a second)
     s.score = 6;
     s.factors = factorise(6);
     const t0 = s.time;
@@ -334,7 +337,7 @@ describe('lanes in hyperspace', () => {
       if (wide) break;
     }
     expect(wide).toBe(true);
-    // The number falls below 1e8: hyperspace's end is placed, and the road goes back within the corridor from there.
+    // The number falls below hyperspaceLeave: hyperspace's end is placed, and the road goes back within the corridor from there.
     s.score = 99999989;
     s.factors = factorise(s.score);
     for (let i = 0; i < 60 * 10; i++) {
@@ -365,7 +368,7 @@ describe('lanes in hyperspace', () => {
     }
     expect(wide).toBe(true);
     // one bike, and a pole straight ahead of it, so the wipeout comes now (with several bikes a hit takes one, the number
-    // falls below 1e8, and the end placed in time clears the poles beyond it before the rest are hit)
+    // falls below hyperspaceLeave, and the end placed in time clears the poles beyond it before the rest are hit)
     s.score = 1000000007;
     s.factors = factorise(s.score);
     s.obstacles.push({
@@ -386,7 +389,7 @@ describe('rivers and hyperspace (#121 planned crossings in the rules)', () => {
   it('plans no river crossing whose reach comes near a stretch of hyperspace, in or out of it', () => {
     let seenCrossings = 0;
     for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
-      // From just under the start, through a long stay, out below 100 million, and on in the city.
+      // From just under the start, through a long stay, out below hyperspaceLeave (500 million), and on in the city.
       const s = createState(seed, { ...tuning, startScore: 999999937 });
       const crossings = new Map<number, Crossing>();
       const stretches = new Map<number, Stretch>();

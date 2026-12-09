@@ -125,7 +125,7 @@ describe('ring rows in hyperspace (Ed, 2026-12-08)', () => {
     const near = placeRamp(s, s.lead, s.dist + 120, tuning);
     const far = placeRamp(s, s.lead, s.dist + 3000, tuning);
     expect(near.ring && far.ring).toBe(true);
-    // The number falls below 1e8: the end is placed about 5 s of riding on, never under 200 m.
+    // The number falls below hyperspaceLeave (5e8): the end is placed about 5 s of riding on, never under 200 m.
     s.score = 6; s.factors = factorise(6);
     step(s, [], tuning);
     const end = s.hyperspace[s.hyperspace.length - 1].to;

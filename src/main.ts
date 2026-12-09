@@ -326,7 +326,7 @@ const view = new View(canvas, tuning, state);
 // A replay's palette drift: as far on as the steps replayed quietly (a pinned palette stays put).
 if (replaying) drift.advance(replaying.done * STEP, palettePinned ? 0 : look.paletteDrift, look.paletteStep);
 // ?zetat=1000 starts the zeta range in the sky that far up the strip (t = 1,000, about three hours' riding at 40 m/s), drawing only.
-// ?hyperspace=near: hyperspace starts 450 m down the road (with &score=1000000005 it stays; below 1e8 its end is placed at once).
+// ?hyperspace=near: hyperspace starts 450 m down the road (with &score=1000000005 it stays; below 5e8 (tuning.hyperspaceLeave) its end is placed at once).
 if (params.get('hyperspace') === 'near') state.hyperspace = [{ from: state.dist + 450, to: Infinity }];
 if (params.has('zetat')) view.zeta.startAt(Number(params.get('zetat')) || 0);
 if (nearDrop) view.forceDrop();

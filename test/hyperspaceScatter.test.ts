@@ -114,7 +114,10 @@ describe('scattered poles leave a way through over any stretch', () => {
       let checked = 0;
       for (const seed of [1, 2, 3, 4, 5, 6]) {
         // no forks here: one road throughout, judged from the strip's start to the end of what was placed
-        const t = { ...tuning, forks: false };
+        // (and no end: the ride is held, and a bike pushed off at a narrowing for a step, put back at once, would
+        // otherwise end the strip now that it ends below 500 million, Ed 2026-12-09, question 543: ten bikes'
+        // 6,469,693,230 less its 29 is 223 million)
+        const t = { ...tuning, forks: false, hyperspaceLeave: 0 };
         const { s, poles, roads } = record(seed, score, 60 * 90, t);
         const road = (d: number) => roads.filter((r) => r.d <= d).pop() ?? roadAt(s, d);
         const from = s.hyperspace[0].from;
