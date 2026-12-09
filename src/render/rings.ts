@@ -180,7 +180,8 @@ void main() {
   // the last ring (1) and a burst through it (2)
   float last = step(0.5, vLast) * (1.0 - step(1.5, vLast));
   float burst = step(1.5, vLast);
-  float wave = pulse(vS) * (1.0 - burst);
+  // (no pulses through the puzzle field's circles: Ed, 2026-12-09, "jump circles seem to have a flashing pulse - please take this away")
+  float wave = pulse(vS) * (1.0 - burst) * (1.0 - uSunk);
   // the ring's line, and a soft halo round it (wider as a pulse goes through it, and in a burst)
   float d = abs(r - 1.0);
   float w = vLine * (1.0 + 0.6 * last + 0.8 * wave + 2.0 * burst);
