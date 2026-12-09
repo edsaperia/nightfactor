@@ -22,6 +22,7 @@ import { C, cylGeo, dim, Kit, L, PLASMA, type Colour, type V3 } from './obstacle
 import type { MachineBuilt } from './bigMachines';
 import { chevrons, FADED, fire, lamp, LX, OLIVE } from './obstacleKit';
 import { MACHINE } from './bigMachines';
+import type { MotionKind } from './motion';
 
 export type MechDesign = 'bulwark' | 'longbow' | 'stevedore' | 'warden' | 'brute' | 'hailstorm';
 export const MECH_DESIGNS: MechDesign[] = ['bulwark', 'longbow', 'stevedore', 'warden', 'brute', 'hailstorm'];
@@ -70,8 +71,35 @@ interface Frame {
   s: number;
   paint: number;
   b: number;
-  /** it moves (idle motion) and its thrusters are lit: not burning, not felled */
+  /** its thrusters are lit: not burning, not felled */
   live: boolean;
+  /** it moves (idle motion, motion.ts `mechTurns`): standing, as found, another pose or burning; not felled */
+  moves: boolean;
+  /** it is burning: it moves less, jerkily, and never steps */
+  hurt: boolean;
+  /** how far its torso is turned to stand (another pose), radians */
+  pose: number;
+}
+
+/** Build a part of a mech moving (motion.ts) when it moves, still otherwise. `offset` 0.5 is its right side. */
+function part(f: Frame, kind: MotionKind, pivot: V3, axis: V3 | null, build: () => void, offset = 0): void {
+  if (f.moves) f.k.moving(kind, pivot, axis, build, offset);
+  else build();
+}
+/** An outer part's kind, a burning mech's own when it burns. */
+const outer = (f: Frame, kind: 'mechTorso' | 'mechPelvis' | 'mechLeg'): MotionKind => (f.hurt ? `${kind}Hurt` : kind);
+/**
+ * An arm (or a shoulder weapon) turning about `axis` at `pivot`, in its style. The axis is square to the road, not to a
+ * torso turned to stand in another pose, so a raised arm goes up the road and reaches no further across.
+ */
+function arm(f: Frame, style: MotionKind, pivot: V3, side: number, build: () => void, axis: V3 = [1, 0, 0]): void {
+  const c = Math.cos(f.pose);
+  const n = Math.sin(f.pose);
+  part(f, style, pivot, [axis[0] * c - axis[2] * n, axis[1], axis[0] * n + axis[2] * c], build, side > 0 ? 0.5 : 0);
+}
+/** A head (or a sensor) scanning about the upright at `pivot`, and turning to follow the riders when they are in front of it. */
+function head(f: Frame, pivot: V3, build: () => void): void {
+  part(f, 'mechHead', pivot, [0, 0, -1], build);
 }
 
 /**
@@ -90,7 +118,9 @@ function lowerBody(f: Frame, hipY: number, legThick: number, skirt: (y: number) 
     const hip: V3 = [side * 0.6 * s, hipY, side * 0.4 * s];
     const knee: V3 = [x, Math.max(hipY * 0.52, CLEAR + 0.9 * s), z - 1.0 * s];
     const ankle: V3 = [x, Math.max(0.7 * s, 0.6), z];
-    idle(k, f.live, 'stride', hip, [1, 0, 0], () => {
+    // Each leg lifts and steps at its hip (motion.ts): straight up and about the hip's line across, so its foot and shin
+    // never leave the lane.
+    part(f, outer(f, 'mechLeg'), hip, null, () => part(f, 'mechStep', hip, [1, 0, 0], () => {
       // Thigh, the hip joint, the knee's armour cap; a shin far thicker than the thigh, its lower end narrowed into
       // the lane before it reaches the road.
       k.cyl('metal', C.gunmetal, hip, 0.65 * s, 1.1 * s, 'x', 12);
@@ -107,22 +137,19 @@ function lowerBody(f: Frame, hipY: number, legThick: number, skirt: (y: number) 
       k.box('glow', LX.reflect, [x + side * (footW / 2 + 0.005), 0.3 * s, z - 0.4 * s], [0.01, 0.12 * s, 1.4 * s]);
       // Hydraulic rams down the back of the thigh.
       k.beam('metal', C.chrome, [hip[0] + side * 0.4 * s, hip[1] - 0.5 * s, hip[2] + 0.4 * s], [knee[0] + side * 0.4 * s, knee[1] + 0.5 * s, knee[2] + 0.5 * s], 0.16 * s);
-    }, side > 0 ? 0.5 : 0);
+    }, side > 0 ? 0.5 : 0));
   }
-  // The pelvis block and the hip skirt (the design's own), above a bike.
-  block(k, C.gunmetal, [0, hipY + 0.2 * s, 0], [2.2 * s, 1.2 * s, 1.8 * s], 0.25);
-  skirt(hipY);
-  // From the pelvis to the road between the legs, its armoured apron over a heap of the rubble it stands in: no way
-  // between its legs, and all of it inside the lane.
+  // The pelvis block and the hip skirt (the design's own), above a bike. From the pelvis to the road between the
+  // legs, its armoured apron over a heap of the rubble it stands in: no way between its legs, and all of it inside
+  // the lane. They dip with the torso as each foot lands (never rising, so the apron stays on the road).
   const apron = Math.min(2.1, 2.2 * s) + 2 * wide;
-  k.box('paint', dim(paint, 0.6), [0, hipY * 0.5, 0.75 * s], [apron, hipY, 0.35 * s]);
-  k.box('glow', LX.reflect, [0, hipY * 0.25, 0.93 * s + 0.01], [apron * 0.8, 0.07, 0.01]);
+  part(f, outer(f, 'mechPelvis'), [0, hipY + 0.6 * s, 0], null, () => {
+    block(k, C.gunmetal, [0, hipY + 0.2 * s, 0], [2.2 * s, 1.2 * s, 1.8 * s], 0.25);
+    skirt(hipY);
+    k.box('paint', dim(paint, 0.6), [0, hipY * 0.5, 0.75 * s], [apron, hipY, 0.35 * s]);
+    k.box('glow', LX.reflect, [0, hipY * 0.25, 0.93 * s + 0.01], [apron * 0.8, 0.07, 0.01]);
+  });
   k.side('paint', C.concrete, [[-1.6 * s, 0], [-0.9 * s, Math.min(0.9 * s, 1.4)], [0.4 * s, Math.min(1.1 * s, 1.6)], [1.4 * s, 0]], Math.min(2.2, 2.3 * s) + 2 * wide);
-}
-
-function idle(k: Kit, on: boolean, kind: 'stride' | 'twist', pivot: V3, axis: V3 | null, build: () => void, offset?: number): void {
-  if (on) k.moving(kind, pivot, axis, build, offset);
-  else build();
 }
 
 /** Hip skirt plates: front, back and side plates hanging from the waist, `long` of a module. */
@@ -153,8 +180,10 @@ const UPPER: Record<MechDesign, Upper> = {
     chevrons(k, -1.6 * s, 1.6 * s, 4.25 * s, -1.42 * s, 0.35 * s, 6);
     k.tint = 0.6;
     // A low armoured head sunk between the shoulders, one red slit across it.
-    block(k, C.gunmetal, [0, 5.0 * s, -0.4 * s], [1.6 * s, 1.0 * s, 1.5 * s], 0.35);
-    lamp(k, L.red, [0, 5.05 * s, -1.16 * s], [1.2 * s, 0.12 * s, 0.02]);
+    head(f, [0, 4.5 * s, -0.4 * s], () => {
+      block(k, C.gunmetal, [0, 5.0 * s, -0.4 * s], [1.6 * s, 1.0 * s, 1.5 * s], 0.35);
+      lamp(k, L.red, [0, 5.05 * s, -1.16 * s], [1.2 * s, 0.12 * s, 0.02]);
+    });
     for (const side of [-1, 1]) {
       const sh: V3 = [side * 3.1 * s, 3.9 * s, 0];
       k.cyl('metal', C.gunmetal, sh, 0.8 * s, 1.0 * s, 'x', 12);
@@ -162,24 +191,27 @@ const UPPER: Record<MechDesign, Upper> = {
       block(k, paint, [side * 3.5 * s, 4.4 * s, 0], [2.4 * s, 1.7 * s, 2.8 * s], 0.22, [0, 0, side * -0.22]);
       k.box('glow', LX.reflectRed, [side * 3.5 * s, 4.4 * s, -1.42 * s], [2.0 * s, 0.25 * s, 0.02], [0, 0, side * -0.22]);
       const el: V3 = [side * 3.7 * s, 1.6 * s, -0.4 * s];
-      k.beam('paint', C.gunmetal, sh, el, 0.9 * s, 0.9 * s);
-      k.cyl('metal', C.gunmetal, el, 0.6 * s, 1.0 * s, 'x', 10);
       const wr: V3 = [side * 3.8 * s, -0.8 * s, -1.4 * s];
-      if (side < 0) {
-        // The tower shield on its left forearm: tall, scarred, its lower edge high over the next lane.
-        k.beam('paint', dim(paint, 0.9), el, wr, 1.3 * s, 1.4 * s);
-        block(k, dim(paint, 0.8), [side * 4.6 * s, 0.6 * s, -1.0 * s], [0.35 * s, 4.6 * s, 3.0 * s], 0.12, [0.15, 0, 0]);
-        k.tint = 0;
-        chevrons(k, -1.2 * s, 1.2 * s, 0, 0, 0.3 * s, 4);
-        k.tint = 0.6;
-        k.box('glow', LX.reflect, [side * 4.79 * s, 2.4 * s, -0.75 * s], [0.01, 0.15 * s, 2.6 * s], [0.15, 0, 0]);
-        k.tag([side * 4.79 * s, 0.6 * s, -1.0 * s], 2.2 * s, 1.6 * s, '-x', Math.floor(range(k.seeds, 0, 8)));
-      } else {
-        // The pile driver: a huge square forearm, a ram and its spike thrust forward.
-        block(k, paint, [(el[0] + wr[0]) / 2, (el[1] + wr[1]) / 2, (el[2] + wr[2]) / 2], [1.7 * s, 2.8 * s, 1.7 * s], 0.2, [0.4, 0, 0]);
-        k.cyl('metal', C.chrome, [wr[0], wr[1] - 0.2 * s, wr[2] - 0.6 * s], 0.35 * s, 2.2 * s, 'z', 10);
-        k.cyl('metal', C.steel, [wr[0], wr[1] - 0.2 * s, wr[2] - 1.9 * s], 0.35 * s, 0.6 * s, 'z', 10, 0.1);
-      }
+      // The shield shifts up and down; the pile driver jabs and draws back.
+      arm(f, side < 0 ? 'mechGuard' : 'mechPunch', sh, side, () => {
+        k.beam('paint', C.gunmetal, sh, el, 0.9 * s, 0.9 * s);
+        k.cyl('metal', C.gunmetal, el, 0.6 * s, 1.0 * s, 'x', 10);
+        if (side < 0) {
+          // The tower shield on its left forearm: tall, scarred, its lower edge high over the next lane.
+          k.beam('paint', dim(paint, 0.9), el, wr, 1.3 * s, 1.4 * s);
+          block(k, dim(paint, 0.8), [side * 4.6 * s, 0.6 * s, -1.0 * s], [0.35 * s, 4.6 * s, 3.0 * s], 0.12, [0.15, 0, 0]);
+          k.tint = 0;
+          chevrons(k, -1.2 * s, 1.2 * s, 0, 0, 0.3 * s, 4);
+          k.tint = 0.6;
+          k.box('glow', LX.reflect, [side * 4.79 * s, 2.4 * s, -0.75 * s], [0.01, 0.15 * s, 2.6 * s], [0.15, 0, 0]);
+          k.tag([side * 4.79 * s, 0.6 * s, -1.0 * s], 2.2 * s, 1.6 * s, '-x', Math.floor(range(k.seeds, 0, 8)));
+        } else {
+          // The pile driver: a huge square forearm, a ram and its spike thrust forward.
+          block(k, paint, [(el[0] + wr[0]) / 2, (el[1] + wr[1]) / 2, (el[2] + wr[2]) / 2], [1.7 * s, 2.8 * s, 1.7 * s], 0.2, [0.4, 0, 0]);
+          k.cyl('metal', C.chrome, [wr[0], wr[1] - 0.2 * s, wr[2] - 0.6 * s], 0.35 * s, 2.2 * s, 'z', 10);
+          k.cyl('metal', C.steel, [wr[0], wr[1] - 0.2 * s, wr[2] - 1.9 * s], 0.35 * s, 0.6 * s, 'z', 10, 0.1);
+        }
+      });
     }
     // Backpack: a block with two thruster bells and radiator fins.
     block(k, dim(paint, 0.7), [0, 3.2 * s, 1.9 * s], [3.4 * s, 2.8 * s, 1.4 * s], 0.25);
@@ -196,41 +228,52 @@ const UPPER: Record<MechDesign, Upper> = {
     k.box('glow', LX.reflect, [0, 3.6 * s, -1.21 * s], [3.4 * s, 0.1 * s, 0.02]);
     k.tint = 0.6;
     // A tall narrow head with three lenses in a triangle.
-    block(k, C.gunmetal, [0, 5.25 * s, -0.2 * s], [1.0 * s, 1.4 * s, 1.3 * s], 0.3);
-    for (const [dx, dy] of [[-0.22, 0.2], [0.22, 0.2], [0, -0.18]]) k.cyl('glow', L.cool, [dx * s, 5.3 * s + dy * s, -0.86 * s], 0.17 * s, 0.04, 'z', 10);
-    k.box('glow', L.cool, [0, 5.3 * s, 0.46 * s], [0.6 * s, 0.1 * s, 0.02]);
+    head(f, [0, 4.6 * s, -0.2 * s], () => {
+      block(k, C.gunmetal, [0, 5.25 * s, -0.2 * s], [1.0 * s, 1.4 * s, 1.3 * s], 0.3);
+      for (const [dx, dy] of [[-0.22, 0.2], [0.22, 0.2], [0, -0.18]]) k.cyl('glow', L.cool, [dx * s, 5.3 * s + dy * s, -0.86 * s], 0.17 * s, 0.04, 'z', 10);
+      k.box('glow', L.cool, [0, 5.3 * s, 0.46 * s], [0.6 * s, 0.1 * s, 0.02]);
+    });
     for (const side of [-1, 1]) {
       const sh: V3 = [side * 2.7 * s, 3.9 * s, 0];
       // Rounded layered pauldrons.
       k.put('paint', paint, cylGeo(14), [side * 3.0 * s, 4.3 * s, 0], [1.9 * s, 2.6 * s, 1.6 * s], [Math.PI / 2, 0, side * 0.5]);
       k.put('paint', dim(paint, 0.85), cylGeo(14), [side * 3.2 * s, 3.6 * s, 0], [1.7 * s, 2.4 * s, 1.3 * s], [Math.PI / 2, 0, side * 0.7]);
       const el: V3 = [side * 3.2 * s, 1.7 * s, -0.6 * s];
-      k.beam('paint', C.gunmetal, sh, el, 0.8 * s, 0.8 * s);
       const wr: V3 = [side * 3.2 * s, 0.2 * s, -2.0 * s];
-      block(k, paint, [(el[0] + wr[0]) / 2, (el[1] + wr[1]) / 2, (el[2] + wr[2]) / 2], [1.3 * s, 2.4 * s, 1.3 * s], 0.25, [0.75, 0, 0]);
-      if (side > 0) {
-        // The long rifle in its right hand, levelled up the road.
-        block(k, C.gunmetal, [wr[0], wr[1] + 0.1 * s, wr[2] - 1.0 * s], [0.7 * s, 0.9 * s, 4.0 * s], 0.3, [0, 0, 0], 'metal');
-        k.cyl('metal', C.dark, [wr[0], wr[1] + 0.2 * s, wr[2] - 4.4 * s], 0.18 * s, 3.4 * s, 'z', 8);
-        k.box('metal', C.dark, [wr[0], wr[1] - 0.6 * s, wr[2] - 0.6 * s], [0.4 * s, 1.0 * s, 0.6 * s], [0.3, 0, 0]);
-      } else fist(k, [wr[0], wr[1] - 0.6 * s, wr[2]], 1.0 * s, dim(paint, 0.8));
+      // The rifle raised to aim, held and lowered; the free arm swinging.
+      arm(f, side > 0 ? 'mechLevel' : 'mechSwing', sh, side, () => {
+        k.beam('paint', C.gunmetal, sh, el, 0.8 * s, 0.8 * s);
+        block(k, paint, [(el[0] + wr[0]) / 2, (el[1] + wr[1]) / 2, (el[2] + wr[2]) / 2], [1.3 * s, 2.4 * s, 1.3 * s], 0.25, [0.75, 0, 0]);
+        if (side > 0) {
+          // The long rifle in its right hand, levelled up the road.
+          block(k, C.gunmetal, [wr[0], wr[1] + 0.1 * s, wr[2] - 1.0 * s], [0.7 * s, 0.9 * s, 4.0 * s], 0.3, [0, 0, 0], 'metal');
+          k.cyl('metal', C.dark, [wr[0], wr[1] + 0.2 * s, wr[2] - 4.4 * s], 0.18 * s, 3.4 * s, 'z', 8);
+          k.box('metal', C.dark, [wr[0], wr[1] - 0.6 * s, wr[2] - 0.6 * s], [0.4 * s, 1.0 * s, 0.6 * s], [0.3, 0, 0]);
+        } else fist(k, [wr[0], wr[1] - 0.6 * s, wr[2]], 1.0 * s, dim(paint, 0.8));
+      });
     }
     // Backpack: the artillery piece over its right shoulder, a sensor mast and dish over its left.
     block(k, dim(paint, 0.7), [0, 3.0 * s, 1.7 * s], [3.0 * s, 3.0 * s, 1.2 * s], 0.25);
-    block(k, C.gunmetal, [1.6 * s, 5.0 * s, 1.0 * s], [1.3 * s, 1.3 * s, 3.4 * s], 0.25);
-    k.cyl('metal', C.gunmetal, [1.6 * s, 5.0 * s, -2.4 * s], 0.42 * s, 4.0 * s, 'z', 12);
-    k.cyl('metal', C.dark, [1.6 * s, 5.0 * s, -4.5 * s], 0.55 * s, 0.6 * s, 'z', 12);
-    // (Stronger at a distance: bands of reflective tape round the barrel, a lamp under its muzzle, lights along its housing.)
-    k.tint = 0;
-    for (const z of [-1.2, -2.6, -3.9]) k.cyl('glow', z === -2.6 ? LX.reflectRed : LX.reflect, [1.6 * s, 5.0 * s, z * s], 0.45 * s, 0.18 * s, 'z', 12);
-    lamp(k, L.red, [1.6 * s, 4.35 * s, -4.5 * s], [0.25 * s, 0.12 * s, 0.25 * s], k.failing());
-    for (const z of [-1, 1]) lamp(k, L.amber, [1.6 * s + z * 0.66 * s, 5.0 * s, 1.0 * s], [0.02, 0.2 * s, 2.6 * s]);
-    k.tint = 0;
-    k.box('glow', LX.reflectRed, [1.6 * s, 5.66 * s, 0.4 * s], [1.0 * s, 0.02, 0.25 * s]);
+    // The cannon elevates to fire and comes down again, about the back of its housing.
+    arm(f, 'mechElevate', [1.6 * s, 4.4 * s, 2.6 * s], 1, () => {
+      block(k, C.gunmetal, [1.6 * s, 5.0 * s, 1.0 * s], [1.3 * s, 1.3 * s, 3.4 * s], 0.25);
+      k.cyl('metal', C.gunmetal, [1.6 * s, 5.0 * s, -2.4 * s], 0.42 * s, 4.0 * s, 'z', 12);
+      k.cyl('metal', C.dark, [1.6 * s, 5.0 * s, -4.5 * s], 0.55 * s, 0.6 * s, 'z', 12);
+      // (Stronger at a distance: bands of reflective tape round the barrel, a lamp under its muzzle, lights along its housing.)
+      k.tint = 0;
+      for (const z of [-1.2, -2.6, -3.9]) k.cyl('glow', z === -2.6 ? LX.reflectRed : LX.reflect, [1.6 * s, 5.0 * s, z * s], 0.45 * s, 0.18 * s, 'z', 12);
+      lamp(k, L.red, [1.6 * s, 4.35 * s, -4.5 * s], [0.25 * s, 0.12 * s, 0.25 * s], k.failing());
+      for (const z of [-1, 1]) lamp(k, L.amber, [1.6 * s + z * 0.66 * s, 5.0 * s, 1.0 * s], [0.02, 0.2 * s, 2.6 * s]);
+      k.tint = 0;
+      k.box('glow', LX.reflectRed, [1.6 * s, 5.66 * s, 0.4 * s], [1.0 * s, 0.02, 0.25 * s]);
+    });
     k.tint = 0.6;
     k.beam('metal', C.steel, [-1.4 * s, 4.4 * s, 1.6 * s], [-1.4 * s, 7.0 * s, 1.6 * s], 0.14 * s);
-    k.put('metal', C.steel, cylGeo(14, 0.5, 0.5), [-1.4 * s, 6.6 * s, 1.5 * s], [2.2 * s, 0.12 * s, 2.2 * s], [Math.PI / 2 - 0.4, 0, 0]);
-    lamp(k, L.red, [-1.4 * s, 7.1 * s, 1.6 * s], [0.2 * s, 0.2 * s, 0.2 * s], k.failing());
+    // The dish hunts about on its mast like a second head.
+    head(f, [-1.4 * s, 6.6 * s, 1.6 * s], () => {
+      k.put('metal', C.steel, cylGeo(14, 0.5, 0.5), [-1.4 * s, 6.6 * s, 1.5 * s], [2.2 * s, 0.12 * s, 2.2 * s], [Math.PI / 2 - 0.4, 0, 0]);
+      lamp(k, L.red, [-1.4 * s, 7.1 * s, 1.6 * s], [0.2 * s, 0.2 * s, 0.2 * s], k.failing());
+    });
     for (const side of [-1, 1]) bell(k, [side * 0.8 * s, 2.0 * s, 2.5 * s], 0.5 * s, f.live);
   },
 
@@ -247,9 +290,11 @@ const UPPER: Record<MechDesign, Upper> = {
     k.box('metal', C.chrome, [0, 3.0 * s, -1.56 * s], [2.6 * s, 0.1 * s, 0.05]);
     chevrons(k, -1.4 * s, 1.4 * s, 1.5 * s, -1.25 * s, 0.4 * s, 6);
     // Floods and a beacon bar where a head would be.
-    for (let i = 0; i < 4; i++) lamp(k, LX.white, [(i - 1.5) * 0.55 * s, 4.95 * s, -1.0 * s], [0.4 * s, 0.3 * s, 0.05], i === 1 && k.roll(0.5) ? k.failing() : 0);
-    k.box('paint', C.gunmetal, [0, 4.85 * s, -0.4 * s], [2.6 * s, 0.5 * s, 1.4 * s]);
-    for (const side of [-1, 1]) k.lamp([side * 1.0 * s, 5.2 * s, -0.4 * s], side > 0 ? 1 : 2, 0.3 * s);
+    head(f, [0, 4.6 * s, -0.4 * s], () => {
+      for (let i = 0; i < 4; i++) lamp(k, LX.white, [(i - 1.5) * 0.55 * s, 4.95 * s, -1.0 * s], [0.4 * s, 0.3 * s, 0.05], i === 1 && k.roll(0.5) ? k.failing() : 0);
+      k.box('paint', C.gunmetal, [0, 4.85 * s, -0.4 * s], [2.6 * s, 0.5 * s, 1.4 * s]);
+      for (const side of [-1, 1]) k.lamp([side * 1.0 * s, 5.2 * s, -0.4 * s], side > 0 ? 1 : 2, 0.3 * s);
+    });
     k.tint = 0.6;
     for (const side of [-1, 1]) {
       const sh: V3 = [side * 2.8 * s, 3.9 * s, 0];
@@ -258,21 +303,30 @@ const UPPER: Record<MechDesign, Upper> = {
       k.cyl('metal', C.gunmetal, [side * 3.2 * s, 6.0 * s, 0.8 * s], 0.28 * s, 2.4 * s, 'y', 10);
       k.cyl('metal', C.dark, [side * 3.2 * s, 7.25 * s, 0.8 * s], 0.32 * s, 0.2 * s, 'y', 10);
       const el: V3 = [side * 3.6 * s, 1.8 * s, -0.4 * s];
-      k.beam('metal', C.gunmetal, sh, el, 0.8 * s, 0.8 * s);
-      k.beam('metal', C.chrome, [sh[0] + side * 0.5 * s, sh[1] - 0.6 * s, sh[2] - 0.4 * s], [el[0] + side * 0.5 * s, el[1] + 0.4 * s, el[2] - 0.2 * s], 0.2 * s);
-      // A forearm like a hydraulic press, and three heavy claws.
+      // A forearm like a hydraulic press, and three heavy claws. The left arm hauls, raised and held and let down;
+      // the right holds still and works its claws, snapping them open and closing them slowly.
       const wr: V3 = [side * 3.8 * s, -0.4 * s, -1.6 * s];
-      block(k, paint, [(el[0] + wr[0]) / 2, (el[1] + wr[1]) / 2, (el[2] + wr[2]) / 2], [1.9 * s, 2.8 * s, 1.9 * s], 0.2, [0.45, 0, 0]);
-      k.tint = 0;
-      k.box('glow', LX.reflect, [(el[0] + wr[0]) / 2 + side * 0.96 * s, (el[1] + wr[1]) / 2, (el[2] + wr[2]) / 2], [0.01, 0.2 * s, 1.4 * s], [0.45, 0, 0]);
-      k.tint = 0.6;
-      for (let c = 0; c < 3; c++) {
-        const a = (c - 1) * 0.55;
-        const root: V3 = [wr[0] + Math.sin(a) * 0.6 * s, wr[1] - 0.4 * s, wr[2] - 0.2 * s];
-        const mid: V3 = [root[0] + Math.sin(a) * 0.4 * s, root[1] - 0.9 * s, root[2] - 0.5 * s];
-        k.beam('metal', C.gunmetal, root, mid, 0.35 * s, 0.4 * s);
-        k.beam('metal', C.steel, mid, [mid[0], mid[1] - 0.4 * s, mid[2] + 0.5 * s], 0.28 * s, 0.32 * s);
-      }
+      const whole = (build: () => void): void => (side < 0 ? arm(f, 'mechLevel', sh, side, build) : build());
+      whole(() => {
+        k.beam('metal', C.gunmetal, sh, el, 0.8 * s, 0.8 * s);
+        k.beam('metal', C.chrome, [sh[0] + side * 0.5 * s, sh[1] - 0.6 * s, sh[2] - 0.4 * s], [el[0] + side * 0.5 * s, el[1] + 0.4 * s, el[2] - 0.2 * s], 0.2 * s);
+        block(k, paint, [(el[0] + wr[0]) / 2, (el[1] + wr[1]) / 2, (el[2] + wr[2]) / 2], [1.9 * s, 2.8 * s, 1.9 * s], 0.2, [0.45, 0, 0]);
+        k.tint = 0;
+        k.box('glow', LX.reflect, [(el[0] + wr[0]) / 2 + side * 0.96 * s, (el[1] + wr[1]) / 2, (el[2] + wr[2]) / 2], [0.01, 0.2 * s, 1.4 * s], [0.45, 0, 0]);
+        k.tint = 0.6;
+        for (let c = 0; c < 3; c++) {
+          const a = (c - 1) * 0.55;
+          const root: V3 = [wr[0] + Math.sin(a) * 0.6 * s, wr[1] - 0.4 * s, wr[2] - 0.2 * s];
+          const mid: V3 = [root[0] + Math.sin(a) * 0.4 * s, root[1] - 0.9 * s, root[2] - 0.5 * s];
+          const claw = (): void => {
+            k.beam('metal', C.gunmetal, root, mid, 0.35 * s, 0.4 * s);
+            k.beam('metal', C.steel, mid, [mid[0], mid[1] - 0.4 * s, mid[2] + 0.5 * s], 0.28 * s, 0.32 * s);
+          };
+          // Each claw opens outward from the wrist: the middle one forward, the outer ones to their sides.
+          if (side > 0) part(f, 'mechPunch', root, c === 1 ? [1, 0, 0] : [0, 0, c > 1 ? 1 : -1], claw, (c * 0.3) % 1);
+          else claw();
+        }
+      });
     }
     // Backpack: a power pack with grilles and a winch drum.
     block(k, dim(paint, 0.65), [0, 3.0 * s, 1.9 * s], [3.2 * s, 3.2 * s, 1.4 * s], 0.2);
@@ -291,12 +345,14 @@ const UPPER: Record<MechDesign, Upper> = {
     k.tint = 0.6;
     block(k, C.gunmetal, [0, 1.0 * s, 0], [1.6 * s, 1.4 * s, 1.6 * s], 0.25);
     // A helm with a narrow visor, and one blade of a crest swept back.
-    block(k, dim(paint, 0.9), [0, 5.55 * s, -0.1 * s], [1.1 * s, 1.3 * s, 1.4 * s], 0.35);
-    k.tint = 0;
-    k.box('glow', L.screen, [0, 5.55 * s, -0.81 * s], [0.9 * s, 0.18 * s, 0.02]);
-    k.box('glow', L.screen, [0, 5.55 * s, 0.61 * s], [0.6 * s, 0.1 * s, 0.02]);
-    k.tint = 0.6;
-    k.side('paint', C.gunmetal, [[-0.3 * s, 6.1 * s], [0.2 * s, 6.5 * s], [1.6 * s, 6.3 * s], [1.0 * s, 6.0 * s]], 0.12 * s);
+    head(f, [0, 4.9 * s, -0.1 * s], () => {
+      block(k, dim(paint, 0.9), [0, 5.55 * s, -0.1 * s], [1.1 * s, 1.3 * s, 1.4 * s], 0.35);
+      k.tint = 0;
+      k.box('glow', L.screen, [0, 5.55 * s, -0.81 * s], [0.9 * s, 0.18 * s, 0.02]);
+      k.box('glow', L.screen, [0, 5.55 * s, 0.61 * s], [0.6 * s, 0.1 * s, 0.02]);
+      k.tint = 0.6;
+      k.side('paint', C.gunmetal, [[-0.3 * s, 6.1 * s], [0.2 * s, 6.5 * s], [1.6 * s, 6.3 * s], [1.0 * s, 6.0 * s]], 0.12 * s);
+    });
     for (const side of [-1, 1]) {
       const sh: V3 = [side * 2.6 * s, 4.0 * s, 0];
       // Three pauldron plates, stacked and tipped down over the arm.
@@ -310,22 +366,26 @@ const UPPER: Record<MechDesign, Upper> = {
         k.tint = 0.6;
       }
       const el: V3 = [side * 3.3 * s, 1.6 * s, -0.2 * s];
-      k.beam('paint', C.gunmetal, sh, el, 0.75 * s, 0.75 * s);
       const wr: V3 = [side * 3.4 * s, -0.6 * s, -1.2 * s];
-      block(k, paint, [(el[0] + wr[0]) / 2, (el[1] + wr[1]) / 2, (el[2] + wr[2]) / 2], [1.35 * s, 2.6 * s, 1.35 * s], 0.3, [0.45, 0, 0]);
-      if (side > 0) {
-        // The long blade, held point down and forward, a line of light along its edge; its point high over the lane.
-        fist(k, [wr[0], wr[1] - 0.5 * s, wr[2] - 0.2 * s], 0.95 * s, dim(paint, 0.8));
-        k.frame([wr[0], wr[1] - 0.5 * s, wr[2] - 0.6 * s], [-1.05, 0, 0], 1, () => {
-          k.box('metal', C.steel, [0, -2.4 * s, 0], [0.15 * s, 4.6 * s, 0.7 * s]);
-          k.box('glow', PLASMA, [0, -2.4 * s, -0.36 * s], [0.1 * s, 4.4 * s, 0.05]);
-          k.box('glow', PLASMA, [0, -2.4 * s, 0.36 * s], [0.06 * s, 4.4 * s, 0.03]);
-          k.box('metal', C.gunmetal, [0, 0, 0], [0.5 * s, 0.3 * s, 1.4 * s]);
-        });
-      } else {
-        fist(k, [wr[0], wr[1] - 0.5 * s, wr[2] - 0.2 * s], 0.95 * s, dim(paint, 0.8));
-        block(k, dim(paint, 0.85), [side * 4.2 * s, wr[1] + 0.6 * s, wr[2] + 0.2 * s], [0.3 * s, 2.4 * s, 2.0 * s], 0.35, [0.45, 0, 0]);
-      }
+      // The blade swept up and slowly back; the buckler lifted a little.
+      arm(f, side > 0 ? 'mechSlash' : 'mechGuard', sh, side, () => {
+        k.beam('paint', C.gunmetal, sh, el, 0.75 * s, 0.75 * s);
+        block(k, paint, [(el[0] + wr[0]) / 2, (el[1] + wr[1]) / 2, (el[2] + wr[2]) / 2], [1.35 * s, 2.6 * s, 1.35 * s], 0.3, [0.45, 0, 0]);
+        if (side > 0) {
+          // The long blade, held point down and forward, a line of light along its edge; its point high over the lane.
+          fist(k, [wr[0], wr[1] - 0.5 * s, wr[2] - 0.2 * s], 0.95 * s, dim(paint, 0.8));
+          k.frame([wr[0], wr[1] - 0.5 * s, wr[2] - 0.6 * s], [-1.05, 0, 0], 1, () => {
+            k.box('metal', C.steel, [0, -2.4 * s, 0], [0.15 * s, 4.6 * s, 0.7 * s]);
+            k.box('glow', PLASMA, [0, -2.4 * s, -0.36 * s], [0.1 * s, 4.4 * s, 0.05]);
+            k.box('glow', PLASMA, [0, -2.4 * s, 0.36 * s], [0.06 * s, 4.4 * s, 0.03]);
+            k.box('metal', C.gunmetal, [0, 0, 0], [0.5 * s, 0.3 * s, 1.4 * s]);
+          });
+        } else {
+          fist(k, [wr[0], wr[1] - 0.5 * s, wr[2] - 0.2 * s], 0.95 * s, dim(paint, 0.8));
+          block(k, dim(paint, 0.85), [side * 4.2 * s, wr[1] + 0.6 * s, wr[2] + 0.2 * s], [0.3 * s, 2.4 * s, 2.0 * s], 0.35, [0.45, 0, 0]);
+        }
+        // (The blade arm swings back, which lifts the blade's point; forward would bring it down into the next lane.)
+      }, side > 0 ? [-1, 0, 0] : [1, 0, 0]);
     }
     // A slim backpack with two long thruster vanes.
     block(k, dim(paint, 0.7), [0, 3.4 * s, 1.6 * s], [2.4 * s, 2.6 * s, 1.0 * s], 0.3);
@@ -344,9 +404,11 @@ const UPPER: Record<MechDesign, Upper> = {
     k.tag([0, 2.3 * s, -1.61 * s], 2.4 * s, 1.4 * s, '-z', Math.floor(range(k.seeds, 0, 8)));
     k.tint = 0.6;
     // A head sunk low and forward between the shoulders, behind a cage, two amber eyes.
-    block(k, C.gunmetal, [0, 3.9 * s, -1.6 * s], [1.6 * s, 1.2 * s, 1.4 * s], 0.3);
-    for (let i = 0; i < 5; i++) k.box('metal', C.steel, [(i - 2) * 0.32 * s, 3.9 * s, -2.32 * s], [0.08 * s, 1.1 * s, 0.08 * s]);
-    for (const side of [-1, 1]) lamp(k, L.amber, [side * 0.35 * s, 4.0 * s, -2.26 * s], [0.3 * s, 0.16 * s, 0.02]);
+    head(f, [0, 3.4 * s, -1.4 * s], () => {
+      block(k, C.gunmetal, [0, 3.9 * s, -1.6 * s], [1.6 * s, 1.2 * s, 1.4 * s], 0.3);
+      for (let i = 0; i < 5; i++) k.box('metal', C.steel, [(i - 2) * 0.32 * s, 3.9 * s, -2.32 * s], [0.08 * s, 1.1 * s, 0.08 * s]);
+      for (const side of [-1, 1]) lamp(k, L.amber, [side * 0.35 * s, 4.0 * s, -2.26 * s], [0.3 * s, 0.16 * s, 0.02]);
+    });
     for (const side of [-1, 1]) {
       const sh: V3 = [side * 3.0 * s, 3.6 * s, 0];
       k.sphere('paint', paint, [side * 3.2 * s, 4.0 * s, 0.1 * s], [3.0 * s, 2.6 * s, 3.0 * s]);
@@ -354,14 +416,17 @@ const UPPER: Record<MechDesign, Upper> = {
       k.box('glow', LX.reflect, [side * 3.2 * s, 4.0 * s, -1.45 * s], [2.2 * s, 0.2 * s, 0.02]);
       k.tint = 0.6;
       const el: V3 = [side * 3.9 * s, 1.4 * s, -0.6 * s];
-      k.beam('metal', C.gunmetal, sh, el, 0.8 * s, 0.8 * s);
       const wr: V3 = [side * 4.0 * s, -0.1 * s, -1.5 * s];
-      // The forearm: a great tapering drum of armour with rams along it, the fist like a wrecking ball.
-      k.frame([(el[0] + wr[0]) / 2, (el[1] + wr[1]) / 2, (el[2] + wr[2]) / 2], [0.4, 0, 0], 1, () => {
-        k.cyl('paint', dim(paint, 0.85), [0, 0, 0], 1.1 * s, 3.0 * s, 'y', 12, 0.75);
-        for (const r of [-1, 1]) k.beam('metal', C.chrome, [r * 0.9 * s, 1.2 * s, 0.6 * s], [r * 0.9 * s, -1.2 * s, 0.6 * s], 0.18 * s);
+      // Each fist raised slowly and slammed down, the two in turn.
+      arm(f, 'mechPound', sh, side, () => {
+        k.beam('metal', C.gunmetal, sh, el, 0.8 * s, 0.8 * s);
+        // The forearm: a great tapering drum of armour with rams along it, the fist like a wrecking ball.
+        k.frame([(el[0] + wr[0]) / 2, (el[1] + wr[1]) / 2, (el[2] + wr[2]) / 2], [0.4, 0, 0], 1, () => {
+          k.cyl('paint', dim(paint, 0.85), [0, 0, 0], 1.1 * s, 3.0 * s, 'y', 12, 0.75);
+          for (const r of [-1, 1]) k.beam('metal', C.chrome, [r * 0.9 * s, 1.2 * s, 0.6 * s], [r * 0.9 * s, -1.2 * s, 0.6 * s], 0.18 * s);
       });
       fist(k, [wr[0], wr[1] - 0.5 * s, wr[2]], 1.6 * s, C.gunmetal);
+      });
     }
     // A drum of a reactor on its back, glowing, smoke vents.
     k.cyl('paint', dim(paint, 0.65), [0, 3.4 * s, 2.0 * s], 1.4 * s, 3.4 * s, 'x', 14);
@@ -381,18 +446,23 @@ const UPPER: Record<MechDesign, Upper> = {
     chevrons(k, -1.5 * s, 1.5 * s, 1.6 * s, -1.66 * s, 0.35 * s, 6);
     k.tint = 0.6;
     // A squat dome of a head with a bar of small lights.
-    k.sphere('paint', C.gunmetal, [0, 4.6 * s, -0.3 * s], [1.8 * s, 1.3 * s, 1.8 * s]);
-    for (let i = 0; i < 5; i++) lamp(k, L.green, [(i - 2) * 0.24 * s, 4.65 * s, -1.18 * s], [0.14 * s, 0.1 * s, 0.02], i === 3 ? k.failing() : 0);
+    head(f, [0, 4.0 * s, -0.3 * s], () => {
+      k.sphere('paint', C.gunmetal, [0, 4.6 * s, -0.3 * s], [1.8 * s, 1.3 * s, 1.8 * s]);
+      for (let i = 0; i < 5; i++) lamp(k, L.green, [(i - 2) * 0.24 * s, 4.65 * s, -1.18 * s], [0.14 * s, 0.1 * s, 0.02], i === 3 ? k.failing() : 0);
+    });
     for (const side of [-1, 1]) {
       const sh: V3 = [side * 2.7 * s, 3.5 * s, 0];
-      // A launcher box on each shoulder, a grid of tubes facing up the road, their caps lit red.
-      block(k, dim(paint, 0.9), [side * 3.0 * s, 5.0 * s, 0.2 * s], [2.4 * s, 2.0 * s, 3.0 * s], 0.15);
-      k.tint = 0;
-      for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) {
-        k.cyl('metal', C.dark, [side * 3.0 * s + (i - 1) * 0.65 * s, 5.0 * s + (j - 1) * 0.55 * s, -1.31 * s], 0.22 * s, 0.03, 'z', 8);
-        if ((i + j + (side > 0 ? 1 : 0)) % 2 === 0) lamp(k, L.red, [side * 3.0 * s + (i - 1) * 0.65 * s, 5.0 * s + (j - 1) * 0.55 * s, -1.33 * s], [0.18 * s, 0.18 * s, 0.01]);
-      }
-      k.box('glow', LX.reflect, [side * (3.0 * s + 1.21 * s), 5.0 * s, 0.2 * s], [0.01, 0.2 * s, 2.6 * s]);
+      // A launcher box on each shoulder, a grid of tubes facing up the road, their caps lit red; each elevates to
+      // fire and comes down again, about its back edge, the two in turn.
+      arm(f, 'mechElevate', [side * 3.0 * s, 4.0 * s, 1.7 * s], side, () => {
+        block(k, dim(paint, 0.9), [side * 3.0 * s, 5.0 * s, 0.2 * s], [2.4 * s, 2.0 * s, 3.0 * s], 0.15);
+        k.tint = 0;
+        for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) {
+          k.cyl('metal', C.dark, [side * 3.0 * s + (i - 1) * 0.65 * s, 5.0 * s + (j - 1) * 0.55 * s, -1.31 * s], 0.22 * s, 0.03, 'z', 8);
+          if ((i + j + (side > 0 ? 1 : 0)) % 2 === 0) lamp(k, L.red, [side * 3.0 * s + (i - 1) * 0.65 * s, 5.0 * s + (j - 1) * 0.55 * s, -1.33 * s], [0.18 * s, 0.18 * s, 0.01]);
+        }
+        k.box('glow', LX.reflect, [side * (3.0 * s + 1.21 * s), 5.0 * s, 0.2 * s], [0.01, 0.2 * s, 2.6 * s]);
+      });
       k.tint = 0.6;
       const el: V3 = [side * 3.3 * s, 1.5 * s, -0.3 * s];
       k.cyl('metal', C.gunmetal, sh, 0.8 * s, 1.2 * s, 'x', 12);
@@ -400,12 +470,15 @@ const UPPER: Record<MechDesign, Upper> = {
       // A rotary cannon for a forearm: a drum, six barrels, an ammunition belt.
       const wr: V3 = [side * 3.4 * s, 0.6 * s, -2.4 * s];
       block(k, paint, [(el[0] + wr[0]) / 2, (el[1] + wr[1]) / 2, (el[2] + wr[2]) / 2], [1.6 * s, 1.6 * s, 2.6 * s], 0.25, [0.35, 0, 0]);
-      for (let i = 0; i < 6; i++) {
-        const a = (i / 6) * Math.PI * 2;
-        k.cyl('metal', C.dark, [wr[0] + Math.cos(a) * 0.35 * s, wr[1] + Math.sin(a) * 0.35 * s, wr[2] - 1.6 * s], 0.12 * s, 2.8 * s, 'z', 6);
-      }
       k.cyl('metal', C.gunmetal, [wr[0], wr[1], wr[2] - 0.3 * s], 0.6 * s, 0.6 * s, 'z', 12);
-      k.cyl('metal', C.gunmetal, [wr[0], wr[1], wr[2] - 2.9 * s], 0.55 * s, 0.2 * s, 'z', 12);
+      // The six barrels spin up in bursts.
+      part(f, 'mechSpin', [wr[0], wr[1], wr[2]], [0, 0, 1], () => {
+        for (let i = 0; i < 6; i++) {
+          const a = (i / 6) * Math.PI * 2;
+          k.cyl('metal', C.dark, [wr[0] + Math.cos(a) * 0.35 * s, wr[1] + Math.sin(a) * 0.35 * s, wr[2] - 1.6 * s], 0.12 * s, 2.8 * s, 'z', 6);
+        }
+        k.cyl('metal', C.gunmetal, [wr[0], wr[1], wr[2] - 2.9 * s], 0.55 * s, 0.2 * s, 'z', 12);
+      }, side > 0 ? 0.5 : 0);
     }
     block(k, dim(paint, 0.7), [0, 2.8 * s, 1.9 * s], [3.0 * s, 2.6 * s, 1.2 * s], 0.25);
     for (const side of [-1, 1]) bell(k, [side * 0.8 * s, 2.0 * s, 2.7 * s], 0.55 * s, f.live);
@@ -441,13 +514,14 @@ export function heavyMech(k: Kit, H: number, b: number, rng: Rng, design: MechDe
   const s = H / 12;
   const st = STANCE[design];
   const hipY = H * st.hip;
-  const f: Frame = { k, s, paint, b, live: b !== 2 };
+  const f: Frame = { k, s, paint, b, live: b !== 2, moves: true, hurt: b === 2, pose: b === 1 ? 0.35 : 0 };
   k.trim = 0.5;
   k.tint = 0.6;
   k.frame([cx, 0, 0], [0, toward ? Math.PI : 0, 0], 1, () => {
     lowerBody(f, hipY, st.leg, (y) => SKIRT[design](f, y), wide);
     const waist: V3 = [0, hipY + 0.6 * s, 0];
-    idle(k, f.live, 'twist', waist, null, () => k.frame(waist, [-st.lean, b === 1 ? 0.35 : 0, 0], 1, () => UPPER[design](f)));
+    // The torso twists, rolls with its weight and dips as each foot lands; its head and arms move on it.
+    part(f, outer(f, 'mechTorso'), waist, null, () => k.frame(waist, [-st.lean, b === 1 ? 0.35 : 0, 0], 1, () => UPPER[design](f)));
     k.tint = 0;
     if (b === 2) fire(k, [0.4 * s, hipY + 3.4 * s, -0.4 * s], 1.4 * s);
   });
@@ -471,7 +545,7 @@ export function felledMech(k: Kit, box: { L: number; W: number; H: number }, lan
   const H = 12 * s;
   const st = STANCE[design];
   const hipY = H * st.hip;
-  const f: Frame = { k, s, paint, b, live: false };
+  const f: Frame = { k, s, paint, b, live: false, moves: false, hurt: false, pose: 0 };
   const X = (x: number): number => cx + x * hw;
   k.trim = 0.5;
   k.tint = 0.6;
