@@ -121,10 +121,10 @@ const fetched = [];
       check('only a few lines fetched ahead', fetched.length <= s1.played.length + 3, `${fetched.length} fetched, ${s1.played.length} played`);
 
       // Mute: nothing plays.
-      await page.click('#mute');
+      await page.evaluate(() => window.battlebike.toggleSound());
       const muted = await watch(page, 9000, 'muted');
       check('muted: no line plays', muted.length === 0 && (await status(page)).playing === null);
-      await page.click('#mute');
+      await page.evaluate(() => window.battlebike.toggleSound());
 
       // Pause: the clock stops, no line starts; the switch on the pause screen.
       await page.keyboard.press('Escape');

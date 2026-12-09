@@ -9,6 +9,21 @@ import { ScoreDots } from './scoreDots';
 import { QED } from './ending';
 import type { CardView } from './tutorial';
 
+/** The pause screen's tutorial button asks first from this score up (Ed, 2026-12-09): below it there is little to lose. */
+export const TUTORIAL_CONFIRM_FROM = 12;
+
+/** What the pause screen's tutorial button needs from the game (main.ts). */
+export interface TutorialGame {
+  /** the tutorial is running */
+  running(): boolean;
+  /** the score: the peak of this run, which starting the tutorial would end */
+  score(): number;
+  /** end this run and start the tutorial */
+  start(): void;
+  /** end the tutorial, for play from here */
+  end(): void;
+}
+
 /** The music's beat, read for the score's flames at your peak (src/audio/audio.ts, GameAudio). */
 export interface BeatSource {
   /** 0 on the beat heard now, rising to 1 just before the next; -1 with no music running */
@@ -52,7 +67,9 @@ export class Hud {
   private dialTop = 0;
   private dialSide: boolean | null = null;
   private dialBottom = -1;
-  private mute = el<HTMLButtonElement>('mute');
+  /** the sound is off (the pause screen's Sound switch; the corner ♫ button is gone, Ed, 2026-12-09) */
+  private muted: boolean;
+  private onMute: (muted: boolean) => void;
   private pauseButton = el<HTMLButtonElement>('pause');
   private pausedCard = el('paused');
   private pausable: boolean | null = null;
@@ -70,6 +87,8 @@ export class Hud {
    * main.ts decides whether that pauses or resumes.
    */
   constructor(muted: boolean, onMute: (muted: boolean) => void, onPause: () => void) {
+    this.muted = muted;
+    this.onMute = onMute;
     for (const target of [this.pauseButton, this.pausedCard]) {
       // Keep the tap away from the swipe handler on the canvas underneath.
       target.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -89,14 +108,8 @@ export class Hud {
     this.pausedCard.querySelector('.card p')!.textContent = touch ? 'Tap to resume' : 'Space or Esc to resume';
     // Resume is a button of its own now: the hint says only that the game is paused (and the keys, on a keyboard).
     this.pausedCard.querySelector('.hint')!.textContent = touch ? 'Paused' : 'Paused \u00b7 Space or Esc to resume';
-    this.mute.classList.toggle('off', muted);
-    this.mute.addEventListener('pointerdown', (e) => e.stopPropagation());
-    this.mute.addEventListener('click', () => {
-      const off = this.mute.classList.toggle('off');
-      this.showSound();
-      onMute(off);
-    });
-    // The pause screen's own Resume button and Sound switch: the same as the pause and sound buttons.
+    // The pause screen's own Resume button and Sound switch: Resume is the same as the pause button; Sound is the only
+    // sound control on screen now (Ed, 2026-12-09: the corner ♫ button is gone from play).
     const resume = this.pausedCard.querySelector<HTMLButtonElement>('.resume');
     resume?.addEventListener('pointerdown', (e) => e.stopPropagation());
     resume?.addEventListener('click', (e) => {
@@ -109,7 +122,7 @@ export class Hud {
     sound?.addEventListener('click', (e) => {
       e.stopPropagation();
       sound.blur();
-      this.mute.click();
+      this.toggleSound();
     });
     this.showSound();
     this.wireCredits();
@@ -123,11 +136,18 @@ export class Hud {
     // The best is no longer shown on the title card (Ed, 2026-12-08); it is still kept, though nothing reads it now.
   }
 
-  /** The pause screen's Sound switch shows the sound button's state. */
+  /** Sound on or off (the pause screen's Sound switch). */
+  toggleSound(): void {
+    this.muted = !this.muted;
+    this.showSound();
+    this.onMute(this.muted);
+  }
+
+  /** The pause screen's Sound switch shows whether the sound is on. */
   private showSound(): void {
     const sound = this.pausedCard.querySelector<HTMLButtonElement>('.sound');
     if (!sound) return;
-    const on = !this.mute.classList.contains('off');
+    const on = !this.muted;
     sound.classList.toggle('off', !on);
     sound.setAttribute('aria-pressed', String(on));
     sound.querySelector('.state')!.textContent = on ? 'on' : 'off';
@@ -212,11 +232,14 @@ export class Hud {
   }
 
   /**
-   * The pause screen's tutorial button (Ed, 2026-12-08, question 526): it asks "End this run and start the tutorial?"
-   * in the pause screen's style; Yes calls onYes, No (or Esc, or a tap beside the box) goes back to the pause screen.
-   * Its taps neither resume nor reach the game.
+   * The pause screen's tutorial button (Ed, 2026-12-08, question 526; 2026-12-09). Outside the tutorial it starts it:
+   * at once while the run is worth little (a score under 12), otherwise after asking "End this run and start the
+   * tutorial?" in the pause screen's style (Yes starts it; No, Esc or a tap beside the box goes back to the pause
+   * screen). In the tutorial it is lit, like a switch that is on, and one tap ends the tutorial. Its taps neither
+   * resume nor reach the game.
    */
-  tutorialButton(onYes: () => void): void {
+  tutorialButton(game: TutorialGame): void {
+    this.tutorialGame = game;
     const button = this.pausedCard.querySelector<HTMLButtonElement>('.learn');
     const confirm = this.pausedCard.querySelector<HTMLElement>('.confirm');
     if (!button || !confirm) return;
@@ -227,14 +250,41 @@ export class Hud {
         act();
       });
     };
-    keep(button, () => this.askTutorial());
+    keep(button, () => {
+      button.blur();
+      this.pressTutorial();
+    });
     keep(confirm, () => this.closeConfirm());
     keep(confirm.querySelector<HTMLElement>('.box')!, () => {});
     keep(confirm.querySelector<HTMLElement>('.no')!, () => this.closeConfirm());
     keep(confirm.querySelector<HTMLElement>('.yes')!, () => {
       this.closeConfirm();
-      onYes();
+      game.start();
     });
+  }
+  private tutorialGame: TutorialGame | null = null;
+
+  /**
+   * The tutorial button, or T on the pause screen: in the tutorial, end it; otherwise start it, asking first only when
+   * the score is 12 or more (Ed, 2026-12-09: "If your number is less than 12, you're not asked to confirm").
+   */
+  pressTutorial(): void {
+    const game = this.tutorialGame;
+    if (!game || !this.root.classList.contains('paused') || this.confirming) return;
+    if (game.running()) game.end();
+    else if (game.score() < TUTORIAL_CONFIRM_FROM) game.start();
+    else this.askTutorial();
+  }
+
+  /** Light the pause screen's tutorial button while the tutorial runs ("Tutorial on"), as a switch that is on. */
+  private showTutorial(on: boolean): void {
+    const button = this.pausedCard.querySelector<HTMLButtonElement>('.learn');
+    if (!button) return;
+    button.classList.toggle('on', on);
+    button.setAttribute('aria-pressed', String(on));
+    button.setAttribute('aria-label', on ? 'Tutorial on: end the tutorial' : 'Start the tutorial');
+    const state = button.querySelector('.state');
+    if (state) state.textContent = on ? 'on' : '';
   }
 
   /**
@@ -393,7 +443,7 @@ export class Hud {
   }
 
   /**
-   * Show or take away the paused card (and switch the pause button to a play triangle).
+   * Show or take away the paused card (the corner gear steps aside while it is up), lighting its tutorial button in the tutorial.
    * @param posed the pause screen's picture is drawn under the card (src/render/pauseScene.ts): the card
    *              then shows the logo and the score (the peak) over it; otherwise it blurs the frame itself
    */
@@ -406,6 +456,7 @@ export class Hud {
     this.root.classList.toggle('posed', on && posed);
     document.documentElement.classList.toggle('nf-posed', on && posed);
     this.root.classList.toggle('paused', on);
+    if (on) this.showTutorial(this.tutorialGame?.running() ?? false);
     if (on && posed) this.writePausedScore(peak);
     if (on) this.dots.quench();
   }
