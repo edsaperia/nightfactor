@@ -53,6 +53,9 @@ describe('heavy mechs', () => {
   const cases: [string, SizeClass, number, number, number][] = [
     ['war-mech', 'titan', 0, 0, MECH_LANE], ['war-mech', 'colossus', 0, 0, MECH_LANE], ['war-mech', 'colossus', 8, 0, MECH_LANE],
     ['war-mech-striding', 'titan', 0, COLUMN / 2, COLUMN / 2 + MECH_LANE], ['war-mech-striding', 'colossus', 8, COLUMN / 2, COLUMN / 2 + MECH_LANE],
+    // The light mechs of 67 to 97 (Ed, 2026-12-09), and as colossi.
+    ['light-mech', 'industry', 0, 0, MECH_LANE], ['light-mech', 'colossus', 0, 0, MECH_LANE], ['light-mech', 'colossus', 8, 0, MECH_LANE],
+    ['light-mech-striding', 'industry', 0, COLUMN / 2, COLUMN / 2 + MECH_LANE], ['light-mech-striding', 'colossus', 8, COLUMN / 2, COLUMN / 2 + MECH_LANE],
   ];
   for (const [id, cls, tier, cx, lane] of cases) {
     it(`${id} as ${cls}${tier ? ` (tier ${tier})` : ''}: every design and build keeps to its lanes below ${MECH_CLEAR}`, () => {
@@ -187,6 +190,9 @@ describe('heavy mechs moving', () => {
   const cases: [string, SizeClass, number, number, number][] = [
     ['war-mech', 'titan', 0, 0, MECH_LANE], ['war-mech', 'colossus', 0, 0, MECH_LANE], ['war-mech', 'colossus', 8, 0, MECH_LANE],
     ['war-mech-striding', 'titan', 0, COLUMN / 2, COLUMN / 2 + MECH_LANE], ['war-mech-striding', 'colossus', 8, COLUMN / 2, COLUMN / 2 + MECH_LANE],
+    // The light mechs of 67 to 97 (Ed, 2026-12-09), and as colossi.
+    ['light-mech', 'industry', 0, 0, MECH_LANE], ['light-mech', 'colossus', 0, 0, MECH_LANE], ['light-mech', 'colossus', 8, 0, MECH_LANE],
+    ['light-mech-striding', 'industry', 0, COLUMN / 2, COLUMN / 2 + MECH_LANE], ['light-mech-striding', 'colossus', 8, COLUMN / 2, COLUMN / 2 + MECH_LANE],
   ];
   for (const [id, cls, tier, cx, lane] of cases) {
     it(`${id} as ${cls}${tier ? ` (tier ${tier})` : ''}, moving: every design and build keeps to its lanes below ${MECH_CLEAR} and under its top`, () => {

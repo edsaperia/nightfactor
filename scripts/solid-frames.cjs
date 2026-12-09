@@ -22,13 +22,22 @@ const SIZES = { desktop: { width: 1280, height: 720, scale: 1 }, phone: { width:
 const SCENES = [
   // Riding up behind the machines that showed daylight between their legs or under their bodies.
   { name: 'gap-industry', query: 'score=97&palette=ink', shots: [50, 70, 82], stand: [
-    { off: 1, ahead: 72, level: 97, kind: 'industry', model: 'harvester' },
-    { off: -1, ahead: 88, level: 89, kind: 'industry', model: 'crawler-crane' },
-    { off: 2, ahead: 100, level: 83, kind: 'industry', model: 'haul-truck' },
-    { off: -2, ahead: 120, level: 79, kind: 'industry', model: 'road-train' },
+    { off: 1, ahead: 72, level: 97, kind: 'industry', model: 'light-mech' },
+    { off: -1, ahead: 88, level: 89, kind: 'industry', model: 'heavy-tank' },
+    { off: 2, ahead: 100, level: 83, kind: 'industry', model: 'land-fortress' },
+    { off: -2, ahead: 120, level: 79, kind: 'industry', model: 'light-mech' },
+  ] },
+  // 67 to 97 since Ed, 2026-12-09 ("remove the industrial machinery, replace with smaller mechs / bigger tanks"): every
+  // one-lane and two-lane piece of the class.
+  { name: 'industry-mechs-tanks', query: 'score=97&palette=ink&lanes=7', shots: [20, 50, 70], stand: [
+    { off: 0, ahead: 80, level: 97, kind: 'industry', model: 'light-mech' },
+    { off: -3, ahead: 95, level: 89, kind: 'industry', model: 'heavy-tank' },
+    { off: 2, ahead: 105, level: 83, kind: 'industry', model: 'land-fortress' },
+    { off: -2, ahead: 135, level: 79, kind: 'industry', model: 'light-mech-striding', more: [83] },
+    { off: 1, ahead: 150, level: 71, kind: 'industry', model: 'fortress-two', more: [73] },
   ] },
   { name: 'gap-war', query: 'score=139&palette=steel', shots: [50, 70, 84], stand: [
-    { off: 1, ahead: 76, level: 127, kind: 'war', model: 'spider-tank' },
+    { off: 1, ahead: 76, level: 127, kind: 'war', model: 'walker' },
     { off: -1, ahead: 92, level: 113, kind: 'war', model: 'walker' },
     { off: 1, ahead: 112, level: 131, kind: 'war', model: 'super-tank', more: [137] },
     { off: -3, ahead: 124, level: 107, kind: 'war', model: 'artillery', more: [109] },
@@ -63,16 +72,16 @@ const SCENES = [
   // The huge band's colossi standing in the road (each id picked for its model), grown for their numbers.
   { name: 'colossi-1e6', query: 'score=1000003&palette=steel&lanes=7', shots: [30, 60], stand: [
     { off: -2, ahead: 100, level: 999983, kind: 'colossus', model: 'c1:launch-crawler' },
-    { off: 1, ahead: 118, level: 999979, kind: 'colossus', model: 'c1:drill-rig' },
+    { off: 1, ahead: 118, level: 999979, kind: 'colossus', model: 'c1:heavy-tank' },
     { off: -3, ahead: 150, level: 999961, kind: 'colossus', model: 'c2:military-transporter', more: [999959] },
     { off: 2, ahead: 160, level: 999953, kind: 'colossus', model: 'c1:siege-tower' },
     { off: 0, ahead: 190, level: 999931, kind: 'colossus', model: 'c1:radar-crawler' },
   ] },
   { name: 'colossi-1e4', query: 'score=10007&palette=ink&lanes=7', shots: [30, 60], stand: [
-    { off: -2, ahead: 100, level: 9973, kind: 'colossus', model: 'c1:haul-truck' },
+    { off: -2, ahead: 100, level: 9973, kind: 'colossus', model: 'c1:light-mech' },
     { off: 1, ahead: 118, level: 9967, kind: 'colossus', model: 'c1:war-mech' },
     { off: -3, ahead: 150, level: 9949, kind: 'colossus', model: 'c2:super-tank', more: [9941] },
-    { off: 2, ahead: 160, level: 9931, kind: 'colossus', model: 'c1:spider-tank' },
+    { off: 2, ahead: 160, level: 9931, kind: 'colossus', model: 'c1:heavy-tank' },
     { off: 0, ahead: 190, level: 9929, kind: 'colossus', model: 'c1:walker' },
   ] },
   // As it comes at high numbers: the huge band's mix (hits shrugged off so the run keeps its number).
