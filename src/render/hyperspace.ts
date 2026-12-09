@@ -41,6 +41,45 @@ export const THIN_OUT = 260;
 export const WIPE_FADE = 1.2;
 
 /**
+ * The lead-in on the horizon (Ed, 2026-12-09: "Transition to and from hyperspace is too slow; at least I should see the
+ * horizon start changing as soon as I go above or below the threshold"; drawing only, the rules' strip is where it was).
+ * The moment the rules place a strip's start (the number reaching a billion) the horizon starts going over to the void,
+ * and the moment they place its end (the number falling below 100 million) it starts coming back, long before the void
+ * itself reaches the bikes (400 m and more on the way in, 200 m to 700 m on the way out). Each goes at once to half its
+ * strength (eased over LEAD_EASE seconds), then builds to its whole strength over the last LEAD_SPAN metres before the
+ * city starts to sink (or before the strip's end), where the void's own transition takes over without a step.
+ */
+export const LEAD_SPAN = 400;
+export const LEAD_EASE = 0.45;
+
+/**
+ * Where the lead-in is heading d metres along, for each way (each 0 to `strength`): `into`, a strip whose start is placed
+ * but not yet reached; `out`, a strip whose end is placed (before it, in it, or in the city's coming back after it). A
+ * strip a wipeout ended has no lead-out (it gives way to the city over WIPE_FADE on its own).
+ */
+export function leadTargets(hyperspace: readonly Stretch[], d: number, strength: number): { into: number; out: number } {
+  const ramp = (left: number) => strength * (0.5 + 0.5 * Math.max(0, Math.min(1, 1 - left / LEAD_SPAN)));
+  let into = 0;
+  let out = 0;
+  for (const x of hyperspace) {
+    if (x.wipe) continue;
+    if (x.from > d) into = Math.max(into, ramp(x.from - THIN_IN - d));
+    // (an end placed before the start is reached, the number falling below 100 million on the way: the strip still
+    // comes, at least hyperspaceMinLength of it, but the horizon already starts back)
+    if (x.to !== Infinity && d < x.to + THIN_OUT) out = Math.max(out, ramp(x.to - d));
+  }
+  return { into, out };
+}
+
+/**
+ * How far the horizon (the sky, the zeta range, the fog's and the background's colour) has gone over to the void: the
+ * void at the bikes, `here`, lifted by the lead-in on the way in and held back by the lead-out on the way out.
+ */
+export function horizonOf(here: number, into: number, out: number): number {
+  return (into + (1 - into) * here) * (1 - out);
+}
+
+/**
  * The heat of ζ is worked out from σ = SIGMA_LO to SIGMA_HI (Ed, 2026-12-08: "the edges of the ribbon should fade out
  * wider, so it looks like part of an infinite surface rather than a ribbon"): the strip itself is 0 to 1, and about a
  * road's width on each side the surface carries on with ζ's real values there, fading out. 64 columns to each unit of σ.
@@ -858,12 +897,24 @@ export interface HyperspaceScene {
   poleGlow: number;
   /** metres a pixel covers at 1 m from the camera (2 tan(fov / 2) / the drawing's height in pixels), for the poles' least width on screen */
   pixel: number;
+  /** look.hyperLead (view.ts): the lead-in's strength on the horizon, 0 to 1 (0: the horizon follows the void alone) */
+  lead?: number;
 }
 
 export class Hyperspace {
   readonly group = new THREE.Group();
+  /** the vortex's own group (drawVortex): drawn as far as the horizon has gone over, whether the strip is drawn or not */
+  readonly skyGroup = new THREE.Group();
   /** how far into the void the bikes are now: 0 in the city, 1 in the void */
   here = 0;
+  /**
+   * How far the horizon has gone over to the void (horizonOf): `here`, with the lead-in (Ed, 2026-12-09), which starts
+   * the moment a strip's start or end is placed. The sky, the zeta range and the fog's and background's colour follow it.
+   */
+  horizon = 0;
+  /** the lead-in and lead-out now, eased towards leadTargets */
+  private leadIn = 0;
+  private leadOut = 0;
   /** the stretch of the strip being drawn (the nearest not yet left behind), or null */
   current: Stretch | null = null;
   /** the voidZone and voidFade the world sinks by (bend.ts), relative to the bikes */
@@ -1095,7 +1146,8 @@ export class Hyperspace {
     this.vortex.renderOrder = 0.5;
     this.vortex.name = 'vortex';
     // (pinned to the middle of the screen each frame by pinVortex, not turned with the far group)
-    this.group.add(this.vortex);
+    this.skyGroup.add(this.vortex);
+    this.vortex.visible = false;
     this.group.add(this.far);
 
     // (No separate stars: Ed, 2026-12-08, "there seem to be stars that aren't part of the spiral; remove these". The
@@ -1160,12 +1212,59 @@ export class Hyperspace {
     this.heldBehind = 0;
     this.twisting = false;
     this.here = 0;
+    this.horizon = 0;
+    this.leadIn = 0;
+    this.leadOut = 0;
     this.fade = 0;
     this.group.visible = false;
+    this.vortex.visible = false;
   }
 
   /** where the bikes are along the road (for the glide's points fixed on the road: rideAt) */
   private distNow = 0;
+
+  /**
+   * The lead-in on the horizon (Ed, 2026-12-09; leadTargets, horizonOf): eased, so it never jumps, and turning back
+   * smoothly if what it was heading for is taken away (a wipeout before the strip was reached forgets it).
+   */
+  private leadOn(p: HyperspaceScene, cur: Stretch | null): void {
+    const strength = Math.max(0, Math.min(1, p.lead ?? 0));
+    const aim = leadTargets(p.hyperspace, p.dist, strength);
+    // through a wipeout's fade the lead-out is held where it was (the void gives way over WIPE_FADE on its own)
+    if (cur?.wipe) aim.out = this.leadOut;
+    const k = 1 - Math.exp(-Math.max(0, p.dt) / LEAD_EASE);
+    this.leadIn += (aim.into - this.leadIn) * k;
+    this.leadOut += (aim.out - this.leadOut) * k;
+    if (aim.into === 0 && this.leadIn < 1e-3) this.leadIn = 0;
+    if (aim.out === 0 && this.leadOut < 1e-3) this.leadOut = 0;
+    this.horizon = horizonOf(this.here, this.leadIn, this.leadOut);
+  }
+
+  /**
+   * The vortex, as far as the horizon has gone over to the void: whole in the void, and with the lead-in (Ed, 2026-12-09)
+   * already rising faintly at the end of the street from the moment the number reaches a billion (and dimming from the
+   * moment the strip's end is placed). It hangs in the camera's own frame (pinVortex), apart from the strip's group, so
+   * it is drawn while the strip is not yet, and eases away if a wipeout forgets the strip coming.
+   */
+  private drawVortex(p: HyperspaceScene): void {
+    const sky = this.horizon;
+    this.vortex.visible = sky > 0.01;
+    this.speed = p.speed;
+    if (this.vortex.visible) this.placeVortex(p.dist, p.score, p.dt);
+    const vu = this.vortexMat.uniforms;
+    // (as bright overall however many primes it draws: twice as many at the top speeds would otherwise double the glare
+    // at its centre, where the road heads, and swallow the poles coming)
+    vu.uOpacity.value = 0.55 * sky * this.vortexGlow * this.endGlow * Math.min(1, Math.sqrt(60000 / Math.max(60000, vu.uCount.value)));
+    // a bright colour from the palette: its accent (the jump ramps' colour), warming to near-white at the brightest dots
+    vu.uA.value.copy(live.accent.color).multiplyScalar(1.3);
+    vu.uHot.value.copy(live.accent.color).lerp(this.white, 0.65).multiplyScalar(1.4);
+    // The ending: the dots themselves whiten as they brighten, so their light adds up to white (not to the accent's hue).
+    if (this.endGlow > 1) {
+      const k = Math.min(1, (this.endGlow - 1) / 4);
+      vu.uA.value.lerp(this.white, k);
+      vu.uHot.value.lerp(this.white, k);
+    }
+  }
 
   update(p: HyperspaceScene): void {
     const { dist } = p;
@@ -1203,6 +1302,8 @@ export class Hyperspace {
     if (cur) this.zone.set(cur.from - dist, cur.wipe ? 1e7 : Math.min(1e7, cur.to - dist), THIN_IN, THIN_OUT);
     const only = cur ? [cur] : [];
     this.here = voidAt(only, dist, wipe);
+    this.leadOn(p, cur);
+    this.drawVortex(p);
     const ahead = voidAt(only, dist + AHEAD_MAX, wipe);
     this.group.visible = !!cur && this.fade > 0 && (this.here > 0 || ahead > 0 || cur.from - dist < AHEAD_MAX + THIN_IN);
     if (!cur) return;
@@ -1352,24 +1453,6 @@ export class Hyperspace {
 
     this.shape(p, cur, wipe);
 
-    // the vortex: only once the bikes are in the void
-    const sky = this.here;
-    this.vortex.visible = sky > 0.01;
-    this.speed = p.speed;
-    if (this.vortex.visible) this.placeVortex(dist, p.score, p.dt);
-    const vu = this.vortexMat.uniforms;
-    // (as bright overall however many primes it draws: twice as many at the top speeds would otherwise double the glare
-    // at its centre, where the road heads, and swallow the poles coming)
-    vu.uOpacity.value = 0.55 * sky * this.vortexGlow * this.endGlow * Math.min(1, Math.sqrt(60000 / Math.max(60000, vu.uCount.value)));
-    // a bright colour from the palette: its accent (the jump ramps' colour), warming to near-white at the brightest dots
-    vu.uA.value.copy(live.accent.color).multiplyScalar(1.3);
-    vu.uHot.value.copy(live.accent.color).lerp(this.white, 0.65).multiplyScalar(1.4);
-    // The ending: the dots themselves whiten as they brighten, so their light adds up to white (not to the accent's hue).
-    if (this.endGlow > 1) {
-      const k = Math.min(1, (this.endGlow - 1) / 4);
-      vu.uA.value.lerp(this.white, k);
-      vu.uHot.value.lerp(this.white, k);
-    }
   }
 
   /**
