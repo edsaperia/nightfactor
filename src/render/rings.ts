@@ -236,13 +236,14 @@ export class RingRows {
   private seen = new Map<number, number>();
   private time = 0;
   /** the bursts through a last ring: its lane's x, when */
-  private bursts: { x: number; at: number; sides: number; scale: number }[] = [];
+  private bursts: { x: number; at: number; sides: number; scale: number; fill: number }[] = [];
+  private lastDist = Infinity;
   private shape: THREE.InstancedBufferAttribute;
   private fill: THREE.InstancedBufferAttribute;
 
   /** The bikes went through a ring row's last ring (the +1), in the lane at x: a ring of its light bursts round them. */
-  burst(x: number, rampId = -1, sides = rampId >= 0 ? rowSides(rampId) : 0, scale = 1): void {
-    this.bursts.push({ x, at: this.time, sides, scale });
+  burst(x: number, rampId = -1, sides = rampId >= 0 ? rowSides(rampId) : 0, scale = 1, fill = sides < -0.5 ? 2 : 0): void {
+    this.bursts.push({ x, at: this.time, sides, scale, fill });
   }
 
   /**
@@ -333,10 +334,14 @@ export class RingRows {
       const timeFade = Math.min(1, (this.time - first) / RING_FADE_IN);
       let through = false;
       for (const lane of bikeLanes) if (inRampLanes(r, lane, 0.5)) through = true;
-      // (a shape row of the puzzle field: how many of its lanes the bikes fill, all, some or none)
+      // (a shape row of the puzzle field: 2 the bikes fill it exactly, as the rules pay it, every lane and no bike outside
+      // it; 1 some of its lanes; 0 none)
       let filled = 0;
       if (r.span && r.span > 1) for (let j = 0; j < r.span; j++) if (bikeLanes.some((l) => Math.abs(l - (r.lane + j)) < 0.5)) filled++;
-      const fillState = !r.span || r.span < 2 || filled === 0 ? 0 : filled === r.span ? 2 : 1;
+      const exact = filled === r.span && bikeLanes.length === r.span;
+      const fillState = !r.span || r.span < 2 || filled === 0 ? 0 : exact ? 2 : 1;
+      // through it with only some lanes filled: it flashes red, as a paid one does blue (the rules' +1 bursts it: burst())
+      if (fillState === 1 && r.d <= dist && r.d > this.lastDist) this.burst(laneToX(rowMid(r)), r.id, -1, ringScale(r.span), 1);
       const x = laneToX(rowMid(r));
       const sides = sidesOf(r);
       const g = ringScale(r.span);
@@ -371,6 +376,7 @@ export class RingRows {
       }
     }
     this.seen = seenNow;
+    this.lastDist = dist;
     // through the last ring: its light bursts outward round the bikes, carried with them (its centre kept where it was)
     this.bursts = this.bursts.filter((b) => this.time - b.at < RING_BURST_TIME);
     for (const b of this.bursts) {
@@ -387,8 +393,7 @@ export class RingRows {
       shape[n * 3] = b.sides;
       shape[n * 3 + 1] = ringTurn(b.sides, 0);
       shape[n * 3 + 2] = b.scale;
-      // (a burst comes only of a +1, so a puzzle row's every lane was filled)
-      (this.fill.array as Float32Array)[n] = b.sides < -0.5 ? 2 : 0;
+      (this.fill.array as Float32Array)[n] = b.fill;
       n++;
     }
     this.mesh.count = n;
