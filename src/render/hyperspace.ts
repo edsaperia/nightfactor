@@ -249,14 +249,15 @@ export const POLE_NEAR = 70;
 // five steps along the palette's scale from the last, so neighbouring bands are far apart in hue, and each pushed to as
 // much chroma as its lightness allows (poleSaturate); a 35 m blend over each band's edge. Then "Pole colour distance
 // cycling range is too much", question 549, "Fewer bands": four bands over the same 740 m, 185 m deep, the same big
-// jumps between them, a 50 m blend)
+// jumps between them, a 50 m blend. Then "Reverse the pole colour bands, make the colour transitions more blended": the
+// same four colours the other way round, each easing into the next over 150 m of its 185)
 export const POLE_BAND = 185;
-export const POLE_BLEND = 50;
+export const POLE_BLEND = 150;
 /**
- * the palette's prime-scale colours a pole's top passes through, near (first) to far (last): its scale's 11th, 4th, 9th
- * and 2nd (each five on from the last, round the twelve), so the step from band to band is plain to see
+ * the palette's prime-scale colours a pole's top passes through, near (first) to far (last): its scale's 2nd, 9th, 4th
+ * and 11th (each five on from the last, round the twelve), so the step from band to band is plain to see
  */
-export const POLE_SCALE = [31, 7, 23, 3];
+export const POLE_SCALE = [3, 23, 7, 31];
 /** how far a pole top's colour is pushed towards full chroma (1 none; the most its lightness allows is never passed) */
 export const POLE_CHROMA = 2.2;
 /**

@@ -217,7 +217,7 @@ describe('a pole\'s top colour by distance', () => {
   it('the hazard colour from POLE_NEAR in; one band a palette colour further out each POLE_BAND metres; never a snap', () => {
     expect(poleTopStep(0)).toBe(0);
     expect(poleTopStep(POLE_NEAR)).toBe(0);
-    for (let j = 1; j <= POLE_SCALE.length; j++) expect(poleTopStep(POLE_NEAR + (j - 1) * POLE_BAND + 60)).toBeCloseTo(j, 6);
+    for (let j = 1; j <= POLE_SCALE.length; j++) expect(poleTopStep(POLE_NEAR + (j - 1) * POLE_BAND + POLE_BLEND + 1)).toBeCloseTo(j, 6);
     expect(poleTopStep(900)).toBe(POLE_SCALE.length);
     let prev = poleTopStep(1000);
     for (let a = 1000; a >= 0; a -= 0.5) {
