@@ -2133,7 +2133,7 @@ export function followRoll(camRoll: number, atBikes: number, dt: number): number
 }
 
 /** the ^ bow's most, as a share of the U's (Ed, 2026-12-09) */
-export const BOW_CAP_RATIO = 0.6;
+export const BOW_CAP_RATIO = 0.4; // 60% until Ed asked for it lower still (2026-12-09)
 export function bowAlong(s0: number): number {
   const side = 0.7 * Math.sin(s0 / 610 + 0.4) + 0.3 * Math.sin(s0 / 233 + 1.7);
   // pushed away from 0, so the strip spends its time curved, crossing flat only on its way from one to the other

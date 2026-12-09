@@ -220,6 +220,7 @@ export class RingRows {
   update(
     ramps: readonly Ramp[], dist: number, speed: number, dt: number, bikeLanes: readonly number[], pixel: number,
     laneToX: (lane: number) => number, lift: (d: number) => number,
+    skirt: (x: number, ahead: number) => number = () => 0,
   ): void {
     this.time += dt;
     const u = this.mat.uniforms;
@@ -252,7 +253,10 @@ export class RingRows {
         if (sparse <= 0) continue;
         const far = Math.max(0, Math.min(1, (RING_SHOW - ahead) / RING_SHOW_FADE));
         const fade = far * far * (3 - 2 * far) * timeFade * timeFade * (3 - 2 * timeFade) * sparse;
-        this.m4.makeTranslation(x, lift(d), -ahead);
+        // On top of any pole's skirt swelling under it (Ed, 2026-12-09: rings sank into the skirts): the highest swell across its width.
+        const R = RING_RADIUS * this.laneWidth;
+        const swell = Math.max(skirt(x, ahead), skirt(x - R, ahead), skirt(x + R, ahead), skirt(x - R * 0.5, ahead), skirt(x + R * 0.5, ahead));
+        this.m4.makeTranslation(x, lift(d) + swell, -ahead);
         this.mesh.setMatrixAt(n, this.m4);
         info[n * 4] = s;
         info[n * 4 + 1] = through ? ringFlare(ahead) : 0;

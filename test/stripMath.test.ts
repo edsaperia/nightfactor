@@ -68,16 +68,16 @@ describe('the strip bowing across (Ed, 2026-12-07: always bowing one way or the 
     expect(Math.max(...bows)).toBeLessThanOrEqual(0.0384);
     expect(Math.max(...bows)).toBeGreaterThan(0.028);
     // the ^ shallower than the U (Ed, 2026-12-09: "reduce the max ribbon bow for ^ shape"): at most 60% of the U's most
-    expect(BOW_CAP_RATIO).toBe(0.6);
+    expect(BOW_CAP_RATIO).toBe(0.4);
     expect(Math.min(...bows)).toBeGreaterThanOrEqual(-0.0384 * BOW_CAP_RATIO);
     expect(Math.min(...bows)).toBeLessThan(-0.028 * BOW_CAP_RATIO);
   });
-  it('over 200 km the deepest ^ is 60% of the deepest U', () => {
+  it('over 200 km the deepest ^ is BOW_CAP_RATIO (40%) of the deepest U', () => {
     let up = 0;
     let down = 0;
     for (let s = 0; s < 200000; s += 0.5) { up = Math.max(up, bowAlong(s)); down = Math.min(down, bowAlong(s)); }
-    expect(-down / up).toBeGreaterThan(0.58);
-    expect(-down / up).toBeLessThan(0.61);
+    expect(-down / up).toBeGreaterThan(0.38);
+    expect(-down / up).toBeLessThan(0.41);
   });
   it('is curved nearly all the time, flat only in passing from a U to a ^', () => {
     const flat = bows.filter((b) => Math.abs(b) < 0.0064 * (b < 0 ? BOW_CAP_RATIO : 1)).length / bows.length;
