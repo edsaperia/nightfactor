@@ -72,6 +72,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
                  from its identity, a pack's riders a bike's gap apart, shrinking near danger (pure, tested; Ed, question 534)
   packLoose.ts     loose packs: each rider's own offset from its grid place and slow wander, and keeping a pack's riders apart (pure, tested)
   flock.ts         the flock: much looser packs within the lane, and each rider's fall back and catch-up in a lane change, the same at any speed (pure, tested)
+  unroll.ts        each rider leans about its own wheels: its place in its lane's rolled root, so it never sinks into the road (pure, tested)
   walls.ts       smash walls: the striped panels, light strip, lamp posts and road light behind each lane's part
   runup.ts       the ramp run-up: the chevrons painted along a ramp's lane for the 2.5 s before it, at least 100 m (one draw each, painted in its shader)
   glitch.ts      the glitch look's shader pieces (GLITCH_GLSL: screen-pixel blocks, red and cyan split, a stretch stepping aside, the datamosh burst), plain GLSL any shader pastes in: hyperspace's critical line, and the edges to match
