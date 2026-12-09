@@ -775,6 +775,25 @@ function slow(seconds: number, floor: number): void {
   slowRamp = seconds * 0.7;
 }
 function frame(now: number): void {
+  // Before the first frame, behind the loading screen: its shaders compiled in parallel where the browser can
+  // (View.precompile), the frames waiting meanwhile (the curve draws in its own thread, or on the page between them).
+  if (!firstFrame && precompiling !== 'done' && loadingShowing()) {
+    if (precompiling === 'no') {
+      precompiling = 'going';
+      end('build');
+      begin('precompile');
+      const done = () => {
+        precompiling = 'done';
+        end('precompile');
+      };
+      view.precompile().then(done, done);
+    }
+    if (precompiling === 'going') {
+      last = now;
+      requestAnimationFrame(frame);
+      return;
+    }
+  }
   perfFrameStart();
   hud.setPausable(canPause());
   if (paused) {
@@ -970,6 +989,7 @@ function frame(now: number): void {
   requestAnimationFrame(frame);
 }
 let firstFrame = false;
+let precompiling: 'no' | 'going' | 'done' = 'no';
 /** The load's report once the loading screen has handed over (src/loadProfile.ts), and this browser's last one before. */
 let loadFinished: LoadReport | null = null;
 function finishLoad(): void {
