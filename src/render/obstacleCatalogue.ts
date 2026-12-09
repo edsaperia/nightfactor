@@ -23,7 +23,7 @@ import {
 } from './obstacleKit';
 import { primeIndex } from '../sim/primes';
 import {
-  artillery, bridgeLayer, crawlerTransporter, gatehouseCrawler, hoverTank, landship, missileCarrier, mobileFactory,
+  artillery, bridgeLayer, crawlerCrane, crawlerTransporter, gatehouseCrawler, hoverTank, landship, missileCarrier, mobileFactory,
   MACHINE, spanOf, straddleCrane, superTank, walker, type MachineBuilt,
 } from './bigMachines';
 import type { Obstacle, ObstacleKind, Wall } from '../sim/sim';
@@ -163,6 +163,9 @@ export const MACHINES: Variant[] = [
   // bigger tanks"): light mechs, the heavy mechs' six designs at two thirds of a titan's height (no smaller: below 2.0
   // units a mech keeps to its lane, so its knees need room above that), one lane or striding over two; and the heavy
   // tanks and land fortresses (tanks.ts, `TANKS`). The two-lane pieces share the class with the scaffolding and the gantry.
+  // The crawler crane, boom down, brought back (Ed, 2026-12-09, question 557: "bring back the crawler crane"): a fifth of
+  // the one-lane pieces by weight (2 of 10), the light mechs and the heavy tanks two fifths each.
+  machine('crawler-crane', 'crawler crane, boom down', 'industry', 1, 2, crawlerCrane),
   { ...machine('light-mech', 'light mech', 'industry', 1, 4, (k, box, b, rng) => mechOf(k, box.H * LIGHT_MECH, b, rng, 0, 0, LIGHT_DESIGNS)), tallness: LIGHT_MECH * 1.15 },
   {
     ...machine('light-mech-striding', 'light mech striding over two lanes', 'industry', 2, 1, (k, box, b, rng) => mechOf(k, box.H * LIGHT_STRIDE, b, rng, COLUMN / 2, COLUMN / 2, LIGHT_DESIGNS)),

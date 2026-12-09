@@ -6,7 +6,7 @@
  *
  * - 67 to 97 (alongside the huge ladder): no machines of its own here any more (Ed, 2026-12-09: "remove the
  *   industrial machinery, replace with smaller mechs / bigger tanks"): light mechs (mechs.ts) and heavy tanks
- *   (tanks.ts), placed by the catalogue.
+ *   (tanks.ts), placed by the catalogue, and the crawler crane, brought back (question 557).
  * - War machines, 101 to 139: hover tank, two-legged walker (the spider tank went, Ed, 2026-12-09: "spider things don't read well"), missile carrier; super-heavy
  *   tank and self-propelled artillery as two-lane pieces.
  * - Titans, 149 to 199: landship, crawler transporter and mobile factory across three lanes, and the arches. The
@@ -109,6 +109,61 @@ export function warnPanel(k: Kit, x0: number, x1: number, y: number, z: number, 
   k.box('paint', C.dark, [(x0 + x1) / 2, y, z], [x1 - x0, h + 0.1, 0.06]);
   chevrons(k, x0 + 0.05, x1 - 0.05, y, z + 0.035, h * 0.8, Math.max(4, Math.round((x1 - x0) / 0.3)));
 }
+
+// --- 67 to 97 ---------------------------------------------------------------------------
+
+/**
+ * A crawler crane, abandoned mid-lift: tracks, a turntable house, its lattice boom folded down along
+ * the road onto a rest, the hook block hanging over the back. A real kind of machine. Removed with the
+ * industrial machinery and brought back (Ed, 2026-12-09, question 557: "bring back the crawler crane").
+ */
+export function crawlerCrane(k: Kit, box: MachineBox, b: number, rng: Rng): MachineBuilt {
+  const { L: hl, W: hw, H } = box;
+  const paint = pick(rng, [MACHINE.safety, MACHINE.mineYellow, FADED.offWhite]);
+  k.trim = 0.5;
+  for (const s of [-1, 1]) track(k, s * (hw - 0.3), -hl * 0.35, hl * 0.35, 0.9, 0.6, 6);
+  k.box('paint', MACHINE.grime, [0, 1.05, 0], [hw * 1.2, 0.3, hl * 0.6]);
+  // Ballast slabs packed between the tracks under the carbody, and the boom dolly it was being moved on:
+  // a low trailer under the boom with counterweights stacked on it up to the lattice.
+  belly(k, -hw + 0.62, hw - 0.62, -hl * 0.35, hl * 0.35, 1.0, MACHINE.grime);
+  belly(k, -hw * 0.8, hw * 0.8, -hl * 0.92, -hl * 0.35, 0.7, C.graphite);
+  for (let i = 0; i < 3; i++) k.box('paint', dim(C.concrete, 0.85 - i * 0.06), [0, 0.95 + i * 0.4, -hl * 0.62 + (i - 1) * 0.2], [hw * 1.4, 0.36, hl * 0.32 - i * 0.3]);
+  k.tint = 0.6;
+  // The house, turned a little, its counterweight slabs at the back.
+  k.frame([0, 1.2, 0], [0, b === 1 ? 0.25 : -0.08, 0], 1, () => {
+    k.box('paint', paint, [0, 0.7, 0.4], [hw * 1.8, 1.4, 3.2]);
+    for (let i = 0; i < 4; i++) k.box('paint', dim(C.concrete, 0.9 - i * 0.05), [0, 0.3 + i * 0.32, 2.3], [hw * 1.9, 0.28, 0.8]);
+    k.box('paint', paint, [-hw * 0.6, 0.8, -1.4], [0.8, 1.2, 1.0]);
+    k.box('metal', C.glass, [-hw * 0.6, 0.95, -1.91], [0.7, 0.6, 0.02]);
+    k.tint = 0;
+    warnPanel(k, -hw * 0.9, hw * 0.9, 1.0, 2.71, 0.42);
+    beacons(k, [0, 1.5, 0.4], 1.4);
+    // The A-frame and its pendants.
+    k.beam('metal', C.steel, [-0.5, 1.4, 1.0], [0, 3.2, 0.6], 0.12);
+    k.beam('metal', C.steel, [0.5, 1.4, 1.0], [0, 3.2, 0.6], 0.12);
+  });
+  // The boom, lying forward and down onto a timber rest beyond the cab.
+  const foot: V3 = [0, 1.9, -0.6];
+  const tip: V3 = [0, H * 0.55, -hl * 0.98];
+  for (const s of [-1, 1]) for (const y of [0, 0.7]) k.beam('paint', paint, [foot[0] + s * 0.4, foot[1] + y, foot[2]], [tip[0] + s * 0.25, tip[1] + y * 0.6, tip[2]], 0.09);
+  for (let i = 0; i <= 8; i++) {
+    const t = i / 8;
+    const p: V3 = [0, foot[1] + (tip[1] - foot[1]) * t + 0.35 * (1 - t * 0.4), foot[2] + (tip[2] - foot[2]) * t];
+    k.beam('paint', dim(paint, 0.8), [p[0] - 0.38 + t * 0.13, p[1] - 0.35, p[2]], [p[0] + 0.38 - t * 0.13, p[1] + 0.3, p[2] + 0.2], 0.05);
+  }
+  k.box('paint', 0x5a3a20, [0, tip[1] * 0.5, tip[2] + 0.3], [hw * 1.6, tip[1], 0.5]);
+  k.lamp([0, tip[1] + 0.5, tip[2]], 1, 0.22);
+  // The hook block hangs at the back on slack ropes.
+  k.cable([0, 3.4, 0.6], [0.3, 1.6, hl * 0.8], 0.6, 0.03);
+  // (Idle motion: the hook block swings a little on its ropes.)
+  idle(k, true, 'sway', [0.3, 1.6, hl * 0.8], [0, 0, 1], () => {
+    k.box('paint', MACHINE.safety, [0.3, 1.3, hl * 0.8], [0.5, 0.6, 0.35]);
+    chevrons(k, 0.08, 0.52, 1.3, hl * 0.8 + 0.18, 0.3, 3);
+  });
+  k.trim = 1;
+  return { top: H * 0.95, debris: paint, lightPower: 36 };
+}
+
 
 // --- War machines, 101 to 139 -------------------------------------------------------------
 
