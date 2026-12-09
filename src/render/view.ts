@@ -31,6 +31,7 @@ import { Walls } from './walls';
 import { RunUps } from './runup';
 import { ringScale, RingRows, rowMid, sidesOf } from './rings';
 import { RowLanes } from './rowLanes';
+import { PUZZLE_BLUE } from './puzzleColours';
 import { bend, BEND_START, installBend, keepUntwisted, nearFade, sinkIntoVoid, twistBow, twistCam, twistOn, twistTable, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP, updateBend, voidCam, voidFade, voidZone } from './bend';
 import { followRoll, Hyperspace, THIN_IN, THIN_OUT } from './hyperspace';
 import { SURFACES } from './surfaces';
@@ -1002,6 +1003,8 @@ export class View {
   /** seconds left of a forced shove (the road narrowing), during which the peel stays tight */
   private shoved = 0;
   private lean = 0;
+  /** the puzzle field's circles' blue (puzzleColours.ts), for the bikes' flash through a filled one */
+  private readonly puzzleBlue = new THREE.Color(PUZZLE_BLUE);
   /** the clock the bikes wander to; runs at `look.driftSpeed` */
   private driftTime = 0;
   /** the camera's sideways position, and the middle of the road it eases towards */
@@ -1664,7 +1667,8 @@ export class View {
         // Through a ring row's last ring (hyperspace): the +1 with no flight, in a flash of the ramp's light round each bike,
         // and the last ring's light bursting outward round them (Ed, 2026-12-08: "some kind of effect when you go through
         // the last one"; rings.ts).
-        const c = rampColor();
+        // (in the puzzle field the circle's own blue, so the bikes' flash matches the circle they filled: Ed, 2026-12-09)
+        const c = e.ramp.span && e.ramp.span > 1 ? this.puzzleBlue.clone() : rampColor();
         for (const b of e.bikes) {
           const slot = this.slots[b.index];
           if (!slot) continue;
