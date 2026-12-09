@@ -180,7 +180,8 @@ export const WARP_STYLES = [
   { key: 'data', label: 'data burst' },
   { key: 'fm', label: 'FM zap' },
 ] as const;
-export const warpStyle = { index: 0 };
+// (the data burst unless another is chosen: Ed, 2026-12-09, "databurst, but shorter (2-3 notes) and higher pitched")
+export const warpStyle = { index: 3 };
 
 export class Sfx {
   readonly out: GainNode;
@@ -625,18 +626,22 @@ export class Sfx {
     gain.connect(this.out);
   }
 
-  /** Alternative 3, data burst: a chatter of short square blips at scattered pitches, climbing (or falling) in register, like a computer thinking. */
+  /**
+   * Alternative 3, data burst: two or three short, high square blips at scattered pitches, climbing (or falling), like a
+   * computer answering (Ed, 2026-12-09: "databurst, but shorter (2-3 notes) and higher pitched"; it was fourteen blips
+   * over two octaves from about 360 Hz).
+   */
   private warpData(up: boolean, score: number): void {
-    const base = 300 + 100 / (1 + Math.log2(Math.max(2, score)) * 0.06);
-    const n = 14;
+    const base = 1100 + 300 / (1 + Math.log2(Math.max(2, score)) * 0.06);
+    const n = this.rand() < 0.5 ? 2 : 3;
     const freqs: number[] = [];
     for (let i = 0; i < n; i++) {
       const u = up ? i / (n - 1) : 1 - i / (n - 1);
-      // two octaves of climb, each blip a random step off the line
-      freqs.push(Sfx.semi(base, Math.round(u * 24 + (this.rand() * 10 - 5))));
+      // an octave of climb, each blip a step or two off the line
+      freqs.push(Sfx.semi(base, Math.round(u * 12 + (this.rand() * 4 - 2))));
     }
-    freqs.forEach((f, i) => this.tone('square', f, f, 0.022, 0.4, i * 0.028));
-    this.burst(0.4, up ? 2000 : 8000, up ? 8000 : 2000, 'highpass', 0.04, 0.7);
+    freqs.forEach((f, i) => this.tone('square', f, f, 0.03, 0.4, i * 0.045));
+    this.burst(0.06 + n * 0.045, up ? 4000 : 9000, up ? 9000 : 4000, 'highpass', 0.04, 0.7);
   }
 
   /** Alternative 4, FM zap: a frequency-modulated sweep, the modulation growing (or dying) with it, a laser-like digital zap. */
