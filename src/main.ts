@@ -1163,7 +1163,9 @@ crashes = startCrashLog(
     const r = replayCode();
     const held = audio.aheadHeld();
     return {
-      lines: whereText().split('\n').slice(0, 3).join('\n'),
+      // (the run, the road, what is ahead, and the machine's line: quality, frame rate and the worst frame of the last few
+      // seconds, so a page killed in a stalled frame can be told from one killed for memory)
+      lines: ((all: string[]) => [...all.slice(0, 3), ...all.filter((l) => / fps, worst /.test(l)).slice(0, 1)].join('\n'))(whereText().split('\n')),
       replay: r.code ?? (r as { off: string }).off,
       heapMb: heap ? heap.usedJSHeapSize / 1048576 : undefined,
       geometries: info.memory.geometries,
