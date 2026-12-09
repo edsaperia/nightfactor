@@ -106,7 +106,7 @@ export const PALETTES: readonly Palette[] = [
     sodium: '#ffa838',
     hemi: ['#3a6a5a', '#141a10'],
     road: '#f0eee0',
-    hazard: '#ff6ab8', // hot pink against jade and sodium
+    hazard: '#fa5b43', // red-orange against jade (Ed, 2026-12-09, question 541)
   },
   {
     id: 'dusk',
@@ -145,7 +145,7 @@ export const PALETTES: readonly Palette[] = [
     sodium: '#e8f0c0',
     hemi: ['#4a5450', '#121410'],
     road: '#e8ece8',
-    hazard: '#ff44ba', // hot magenta against acid green
+    hazard: '#ee677b', // rose red against acid green (Ed, 2026-12-09, question 541)
   },
   {
     id: 'moon',
