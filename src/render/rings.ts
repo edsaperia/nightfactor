@@ -59,6 +59,8 @@ const MAX_RINGS = 160;
  * metres ahead of the bikes, carried with them.
  */
 const SUNK_BURST_GROW = 1.9;
+/** polygons in a puzzle field row before its circle */
+const PUZZLE_POLYGONS = 7;
 const SUNK_BURST_AHEAD = 2;
 /** the brightest a ring is drawn in any channel (but for the flare as the bikes pass through): under a pole's glow */
 export const RING_CAP = 0.85;
@@ -416,7 +418,8 @@ export class RingRows {
       // polygons)"; they were RING_SPACING apart over the run-up alone)
       const even = ringOffsets(r, speed);
       const path = CHEVRON_LEAD * (r.runup > 0 ? r.runup : runupLength(speed)) - 10;
-      const offsets = r.span && r.span > 1 && even.length > 1 ? even.map((_, k) => (k * path) / (even.length - 1)) : even;
+      // (seven polygons, a triangle up to a nonagon, and the circle: Ed, 2026-12-09, "seven polygons instead of 14")
+      const offsets = r.span && r.span > 1 ? Array.from({ length: PUZZLE_POLYGONS + 1 }, (_, k) => (k * path) / PUZZLE_POLYGONS) : even;
       for (let k = 0; k < offsets.length; k++) {
         const s = offsets[k];
         if (n >= MAX_RINGS) break;
