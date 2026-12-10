@@ -55,6 +55,12 @@ export const SURFACES = {
    */
   /** The neon barriers' wash of light on your road, along each edge. */
   edgeWash: { what: "the barriers' wash of light", lift: 0.02, offset: GLOW_OFFSET, blended: true, onYours: true },
+  /**
+   * The same wash along a side road's barriers (world.ts `edgeParts`; Ed, 2026-12-10: the barrier between a fork's
+   * branches looked different from each). The side road is itself drawn nearer by roadSide's offset, so this one is
+   * drawn nearer by as much again on top of it: it stands as clear of its road as your wash does of yours.
+   */
+  edgeWashSide: { what: "a side road's barriers' wash of light", lift: 0.02, offset: { factor: -2, units: -8 }, blended: true },
   /** A pool of light on the road: a jump ramp's, a wall's, a bike's (makeGroundGlow). */
   glowPool: { what: 'a pool of light', lift: 0.03, offset: GLOW_OFFSET, blended: true, onYours: true },
   lampPool: { what: "a street lamp's pool of light", lift: 0.04, offset: GLOW_OFFSET, blended: true, onYours: true },
