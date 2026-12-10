@@ -1511,6 +1511,23 @@ const machineClassOf = (kind: ObstacleKind | undefined): MachineClass | null => 
  * machine's kind picks its class; a one-lane thing of 67 to 97 that the rules left as the huge ladder's
  * (not `industry`), and anything huge, wears the ladder's model (null here).
  */
+/**
+ * A machine of a fighting pair placed on purpose (tuning.duelPairs; duels.ts draws the fight): a live mech of its
+ * class (a pair stands side by side two lanes apart, and a tank's turret could not turn to face the other), the first
+ * its id (or, failing that, a hash of it) picks. Drawing only:
+ * which variant stands for a machine never changes its box. A class with none falls back to the id's own.
+ */
+export function fighterModel(o: { level: number; kind: ObstacleKind; cls?: SizeClass; stage?: Stage }, id: number): Model {
+  for (let k = 0; k < 24; k++) {
+    const pid = k === 0 ? id : hashId(id, 900 + k) % 0x3fffffff;
+    const p = pickVariant(o.level, pid, 1, o.kind, false, undefined, o.cls, o.stage);
+    if (!p || !/mech/i.test(p.variant.name) || /felled|delivery/i.test(p.variant.name)) continue;
+    const m = catalogueModel(o.level, pid, 1, o.kind, false, undefined, o.cls, o.stage);
+    if (m.fight?.kind === 'mech') return m;
+  }
+  return catalogueModel(o.level, id, 1, o.kind, false, undefined, o.cls, o.stage);
+}
+
 export function pickVariant(level: number, id: number, lanes: 1 | 2 | 3 | 4 = 1, kind?: ObstacleKind, arch = false, slant?: 1 | -1, drawn?: SizeClass, stage?: Stage): { variant: Variant; build: number } | null {
   // (`drawn`: the class tuning.stages chose for it, src/sim/stages.ts, whatever its prime)
   const cls = drawn ?? machineClassOf(kind) ?? classForLevel(level);
@@ -1754,6 +1771,7 @@ export function dressFor(o: Obstacle, partnerHere: boolean, wall: Wall | undefin
     }
     return { model: catalogueModel(o.level, leadId, 2, o.kind, false, o.slant, o.cls, o.stage), bare: o.pairLane < o.lane, block: false };
   }
+  if (o.duel !== undefined) return { model: fighterModel(o, o.id), bare: false, block: false };
   return { model: catalogueModel(o.level, o.id, 1, o.kind, false, undefined, o.cls, o.stage), bare: false, block: false };
 }
 

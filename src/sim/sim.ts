@@ -341,6 +341,8 @@ export interface Obstacle {
    * moved yet. The same object on both lanes of the piece.
    */
   foot?: Foot;
+  /** a fighting pair placed on purpose (tuning.duelPairs): the id of the machine it fights (drawing: duels.ts) */
+  duel?: number;
   /** an extra from the big tiers below 200 (tuning.bigVariety), on top of the row's usual obstacles */
   variety?: true;
   /** the puzzle field: one of this jump's awkward poles (its ramp's id; puzzlePoles) */
@@ -1635,6 +1637,7 @@ function spawnRows(s: SimState, t: Tuning): void {
       if (t.wideVehicles > 0 && !strip) wideUp(s, t, row, branches);
       if (t.twoLane && !strip) pairUp(s, t, row, branches);
       if (bigMachines(t) && !strip && (t.mechStomp > 0 || t.mechLift > 0)) footUp(s, t, row, branches);
+      if (bigMachines(t) && !strip && t.duelPairs > 0) duelUp(s, t, row, branches);
       s.obstacles.push(...row);
     }
     s.rows++;
@@ -3283,6 +3286,61 @@ function footUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
       row.push(b);
       taken.add(lane);
       break;
+    }
+  }
+}
+
+/**
+ * Fighting pairs placed on purpose (tuning.duelPairs; Ed, 2026-12-10): a lone one-lane big machine (heavy industry,
+ * war machine, titan or colossus), by hash, is given an
+ * opponent of its own class two lanes away in its row (and now and then, duelThree, a second on its other side), where
+ * the row keeps its open run, the road is steady, and nothing is near a ramp, a respawn's clear road, an open drawbridge,
+ * a fork's divide or hyperspace. The lane between is left as it was. Each knows the other (`duel`); the drawing makes
+ * them live mechs or tanks fighting.
+ */
+function duelUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]): void {
+  const taken = new Set(row.map((o) => o.lane));
+  const lone = (o: Obstacle): boolean => (o.kind === 'industry' || o.kind === 'war' || o.kind === 'titan' || o.kind === 'colossus') && !o.trio && o.pair === undefined && o.wall === undefined && !o.foot && o.duel === undefined && !o.variety;
+  for (const a of [...row]) {
+    if (!lone(a)) continue;
+    const h = hash3(s.seed, a.row, a.lane ^ 0xd0e1);
+    if (h % 1000 >= t.duelPairs * 1000) continue;
+    const cls = a.cls ?? classForLevel(a.level, true);
+    if (cls !== 'industry' && cls !== 'war' && cls !== 'titan' && cls !== 'colossus') continue;
+    const reach = reachOf(a.kind);
+    const sides = (h >> 10) % 2 ? [2, -2] : [-2, 2];
+    const want = (h >> 11) % 1000 < t.duelThree * 1000 ? 2 : 1;
+    let placed = 0;
+    for (const side of sides) {
+      if (placed >= want) break;
+      const lane = a.lane + side;
+      if (taken.has(lane)) continue;
+      const road = branches.find((r) => Math.min(a.lane, lane) >= r.left && Math.max(a.lane, lane) <= r.right);
+      if (!road) continue;
+      // The road keeps an open run as wide as the formation where it had one (and at least one open lane).
+      const width = Math.max(1, Math.min(road.right - road.left, s.alive ? s.factors.length : 1));
+      const run = longestOpenRun(road, row, [lane]);
+      if (run < 1 || run < Math.min(width, longestOpenRun(road, row, []))) continue;
+      // (And the same with the enemy riders' lanes counted open, as they ride out of them: the stricter of the two.)
+      const still = row.filter((o) => o.kind !== 'rider');
+      if (longestOpenRun(road, still, [lane]) < Math.min(width, longestOpenRun(road, still, []))) continue;
+      if (s.fork && a.d >= s.fork.d - 60 && Math.min(a.lane, lane) <= s.fork.boundary && Math.max(a.lane, lane) > s.fork.boundary) continue;
+      let steady = true;
+      for (const dd of [-reach - 3, 0, reach + 3]) {
+        const r = s.fork && a.d + dd >= s.fork.d ? null : roadAt(s, a.d + dd);
+        if (r && (lane < r.left || lane > r.right)) steady = false;
+      }
+      if (!steady) continue;
+      if (nearRamp(s, t, lane, a.d, reach) || a.d - reach <= s.clearRoadTo || onDrawbridge(s, t, a.d, reach)) continue;
+      if (t.hyperspace && nearHyperspace(s, a.d - reach - 50, a.d + reach + 50)) continue;
+      // Its own prime of the class: the next above (or below, at the class's top).
+      const up = primeAbove(a.level, placed);
+      const level = a.cls || classForLevel(up, true) === cls ? up : prevPrime(a.level - 1 - placed);
+      const b: Obstacle = { ...a, id: s.nextId++, lane, targetLane: lane, level, size: sizeForLevel(level), duel: a.id };
+      if (a.duel === undefined) a.duel = b.id;
+      row.push(b);
+      taken.add(lane);
+      placed++;
     }
   }
 }

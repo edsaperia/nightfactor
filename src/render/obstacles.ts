@@ -172,6 +172,8 @@ interface Visual {
   arrow: THREE.Sprite | null;
   lastLane: number;
   lean: number;
+  /** a fighting pair placed on purpose (tuning.duelPairs): the obstacle it fights */
+  duel?: number;
   /** a mech's foot about to move in its lane (tuning.mechStomp, mechLift): its pool lit in the hazard colour, and what it was */
   footGlow?: { visible: boolean; color: THREE.Color };
   /** running cars only (tuning.carTraffic): the indicator on the side it is moving to, and the two brake lights */
@@ -885,7 +887,7 @@ float lightLevel(float b) {
       if (!fight || !v.group.visible || !(v.group.position.z < 30)) continue;
       const { x, y, z } = v.group.position;
       const sc = v.group.scale;
-      out.push({ id, x, y, z, sx: sc.x, sy: sc.y, sz: sc.z, fight });
+      out.push({ id, x, y, z, sx: sc.x, sy: sc.y, sz: sc.z, fight, partner: v.duel });
     }
     return out;
   }
@@ -1342,6 +1344,7 @@ float lightLevel(float b) {
         const lp = livePrime(o.level);
         setHologram(v.label, String(o.level), lp.baseColor, threat, lp.holoRemap);
       }
+      v.duel = o.duel;
       const at = place(o);
       v.group.position.set(at.x, at.y, -(o.d - dist));
       v.group.visible = !at.hidden;

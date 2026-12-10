@@ -499,7 +499,8 @@ export class Roadside {
       return [];
     }
     for (const r of this.road) {
-      if (this.foes.has(r.id) || this.noFoe.has(r.id)) continue;
+      // (A machine of a pair placed on purpose has its opponent already.)
+      if (this.foes.has(r.id) || this.noFoe.has(r.id) || r.partner !== undefined) continue;
       const d = dist - r.z;
       if (d - dist > FOES.decide || d - dist < FOES.least) continue;
       if (itemHash(r.id, 601) >= pick || inHyperspace(state, d) || state.hyperspace.some((x) => d > x.from - ROADSIDE.voidBefore && d < x.to + ROADSIDE.voidAfter)) {

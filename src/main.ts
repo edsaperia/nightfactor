@@ -217,6 +217,9 @@ for (const [key, field] of [['stomp', 'mechStomp'], ['lift', 'mechLift']] as con
   const v = params.get(key);
   if (v !== null && v !== 'near') tuning[field] = v === 'often' ? 1 : Number(v) || 0;
 }
+// ?pairs=often: every lone big machine that can is given an opponent two lanes away (tuning.duelPairs 1), for review;
+// ?pairs=0 none (a seeded run as before them), or a share.
+if (params.has('pairs')) tuning.duelPairs = params.get('pairs') === 'often' ? 1 : Number(params.get('pairs')) || 0;
 // ?variety=often: the extra big obstacles below 200 five times as often (tuning.bigVariety, 30% of rows' obstacles at 2); ?variety=0 none, or a number.
 if (params.has('variety')) tuning.bigVariety = params.get('variety') === 'often' ? 5 : Number(params.get('variety')) || 0;
 // ?traffic=often: every car of the car class (17, 19) drives (tuning.carTraffic 1; with ?score=19 cars are common);
