@@ -8,20 +8,29 @@
  *
  * Original designs, each from a real kind of machine (launch pads, sieges, early-warning radar, heavy haulage; the
  * drill rig crawler went with the industrial machines, Ed, 2026-12-09), not from any film's or game's. Built like the rest of the catalogue: front toward the far end (-z), the
- * end you see first toward you (+z), centred on its first lane; solid from the road up wherever its lane is blocked
- * (an armoured skirt round every running gear), and every one carries lights, fire or reflective strips.
+ * end you see first toward you (+z), centred on its first lane; its lanes read as blocked from the rider's seat
+ * (`LANE_READS_BLOCKED`: plating under a rider's head, the running gear open to see beneath), and every one carries
+ * lights, fire or reflective strips.
  */
 import { pick, range, type Rng } from '../sim/rng';
 import { beacons, flood, MACHINE, spanOf, stack, track, warnPanel, windows, type MachineBox, type MachineBuilt } from './bigMachines';
 import { AMBER, C, cylGeo, dim, Kit, L, lattice } from './obstacleModels';
-import { apc, armouredCar, belly, COLUMN, FADED, fire, lamp, launcher, LX, OLIVE, SQ, tank, wheel } from './obstacleKit';
+import { apc, armouredCar, COLUMN, FADED, fire, lamp, launcher, LX, OLIVE, SQ, tank, underShadow, wheel } from './obstacleKit';
 
 const PAINTS = [MACHINE.warGrey, MACHINE.navy, MACHINE.bone, FADED.slate, MACHINE.rustRed, MACHINE.mineYellow, FADED.sage];
 
-/** A crawler base filling one lane: tracks, an armoured skirt down to the road all round, a deck `h` high. */
+/**
+ * A crawler base filling one lane: its tracks' running gear open to see, a carbody between them hanging to 1.0 off the
+ * road (under a rider's head: the lane reads as blocked, the redesign pass of 2026-12-10) with daylight and its shadow
+ * beneath, jacking columns up from the tracks, a deck `h` high.
+ */
 function crawlerBase(k: Kit, hl: number, hw: number, h: number, paint: number): void {
-  for (const s of [-1, 1]) track(k, s * (hw - 0.35), -hl * 0.95, hl * 0.95, Math.min(1.3, h * 0.8), 0.7, 7);
-  belly(k, -hw * 0.98, hw * 0.98, -hl * 0.92, hl * 0.95, h, dim(paint, 0.6).getHex());
+  const th = Math.min(1.3, h * 0.8);
+  for (const s of [-1, 1]) track(k, s * (hw - 0.35), -hl * 0.95, hl * 0.95, th, 0.7, 7);
+  underShadow(k, 0, 0, hw * 2 - 1.4, hl * 1.8);
+  const under = Math.min(1.0, h * 0.6);
+  k.box('paint', dim(paint, 0.6), [0, (under + h) / 2, 0], [hw * 2 - 1.5, h - under, hl * 1.8]);
+  for (const s of [-1, 1]) for (const z of [-hl * 0.6, 0, hl * 0.6]) k.box('paint', dim(paint, 0.75), [s * (hw - 0.35), (th * 1.1 + h) / 2, z], [0.5, h - th * 1.1, 0.7]);
   k.box('paint', paint, [0, h + 0.15, 0], [hw * 2, 0.3, hl * 1.95]);
   for (const s of [-1, 1]) k.box('glow', LX.reflect, [s * (hw * 0.98 + 0.01), h * 0.55, 0], [0.01, 0.08, hl * 1.7]);
 }
@@ -171,11 +180,17 @@ export function militaryTransporter(k: Kit, box: MachineBox, b: number, rng: Rng
   k.trim = 0.5;
   k.tint = 0.6;
   const paint = pick(rng, [MACHINE.safety, MACHINE.mineYellow, FADED.offWhite]);
-  // The skirt and the deck; rows of wheels showing beneath the skirt's edge on both sides.
-  belly(k, cx - hw * 0.97, cx + hw * 0.97, -hl * 0.95, hl * 0.97, deck - 0.1, dim(paint, 0.6).getHex());
+  // The deck on its rows of small wheels, four lines of them across, open to see (no skirt: the redesign pass of
+  // 2026-12-10); the deck's underside under a rider's head, so its lanes read as blocked; its shadow beneath.
+  underShadow(k, cx, 0, hw * 1.9, hl * 1.9);
   k.box('paint', paint, [cx, deck, 0], [hw * 2, 0.24, hl * 1.95]);
+  k.box('paint', dim(paint, 0.6), [cx, deck - 0.2, 0], [hw * 1.9, 0.16, hl * 1.9]);
   k.tint = 0;
-  for (const s of [-1, 1]) for (let i = 0; i < 9; i++) wheel(k, cx + s * (hw - 0.2), -hl * 0.88 + i * hl * 0.22, 0.32, 0.36, C.gunmetal);
+  for (const x of [-(hw - 0.2), -hw * 0.38, hw * 0.38, hw - 0.2]) for (let i = 0; i < 9; i++) {
+    const z = -hl * 0.88 + i * hl * 0.22;
+    wheel(k, cx + x, z, 0.32, 0.36, C.gunmetal);
+    k.box('metal', C.dark, [cx + x, 0.62, z], [0.2, 0.3, 0.2]);
+  }
   for (const s of [-1, 1]) k.box('glow', LX.reflect, [cx + s * (hw * 0.97 + 0.02), deck - 0.4, 0], [0.01, 0.08, hl * 1.8]);
   // The power pack at the far end, its stack.
   k.box('paint', paint, [cx, deck + 0.9, -hl * 0.85], [hw * 1.4, 1.6, 1.6]);

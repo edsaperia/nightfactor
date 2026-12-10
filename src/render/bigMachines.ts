@@ -24,7 +24,7 @@ import * as THREE from 'three';
 import { pick, range, type Rng } from '../sim/rng';
 import { AMBER, C, cylGeo, dim, Kit, L, PLASMA, type V3 } from './obstacleModels';
 import type { MotionKind } from './motion';
-import { axles, belly, chevrons, COLUMN, FADED, fire, lamp, LX, OLIVE, post, rearEnd, SQ, truckCab } from './obstacleKit';
+import { axles, belly, chevrons, COLUMN, FADED, fire, lamp, LX, OLIVE, post, rearEnd, runningGear, SQ, truckCab, underShadow } from './obstacleKit';
 
 /** A tier's box: half length, half width, height (model units), as the catalogue's `Box`. */
 export interface MachineBox {
@@ -63,13 +63,9 @@ export function idle(k: Kit, on: boolean, kind: MotionKind, pivot: V3, axis: V3 
 
 /** A crawler track along the road at `x`, from z0 to z1 (z0 < z1), `h` high and `w` wide, road wheels showing outside. */
 export function track(k: Kit, x: number, z0: number, z1: number, h: number, w: number, wheels = 5): void {
-  const r = h * 0.32;
-  k.side('paint', C.rubber, [[z0, h * 0.5], [z0 + h * 0.35, 0], [z1 - h * 0.35, 0], [z1, h * 0.5], [z1 - h * 0.3, h], [z0 + h * 0.3, h]], w, x);
   const out = Math.sign(x) || 1;
-  for (let i = 0; i < wheels; i++) {
-    const z = z0 + h * 0.45 + (i / Math.max(1, wheels - 1)) * (z1 - z0 - h * 0.9);
-    k.cyl('metal', C.gunmetal, [x + out * (w / 2 + 0.01), h * 0.42, z], r, 0.04, 'x', 10);
-  }
+  // The running gear open to see (Ed, 2026-12-10, the redesign pass): wheels, rollers, links, sprocket and idler.
+  runningGear(k, x, z0, z1, h * 0.96, w, wheels);
   // A skirt over the top run, with a reflective strip along it.
   k.box('paint', C.graphite, [x, h * 1.02, (z0 + z1) / 2], [w * 1.04, h * 0.12, z1 - z0 - h * 0.4]);
   k.box('glow', LX.reflect, [x + out * (w * 0.52 + 0.01), h * 0.9, (z0 + z1) / 2], [0.01, 0.07, (z1 - z0) * 0.6]);
@@ -240,9 +236,13 @@ export function walker(k: Kit, box: MachineBox, b: number, rng: Rng): MachineBui
       k.box('glow', LX.reflect, [knee[0] + s * 0.32, knee[1], knee[2]], [0.01, 0.4, 0.4]);
     }, s > 0 ? 0.5 : 0);
   }
-  // Hung under the deck between the legs, down to the road: its armoured cargo pod (Ed: nothing to ride between).
-  belly(k, -hw * 0.46, hw * 0.46, -hl * 0.42, hl * 0.42, deck - 0.15, dim(paint, 0.65).getHex());
-  k.box('paint', C.olive, [0, deck * 0.5, hl * 0.43], [hw * 0.7, deck * 0.5, 0.05]);
+  // Hung under the deck between the legs, its armoured cargo pod: its underside 0.85 off the road (under a rider's
+  // head, so the lane reads as blocked; the redesign pass of 2026-12-10), daylight and its shadow beneath.
+  const pod = 0.85;
+  underShadow(k, 0, 0, hw * 0.9, hl * 0.8);
+  k.box('paint', dim(paint, 0.65), [0, (pod + deck - 0.15) / 2, 0], [hw * 0.92, deck - 0.15 - pod, hl * 0.84]);
+  k.box('glow', LX.reflect, [0, pod + 0.2, hl * 0.42 + 0.01], [hw * 0.7, 0.06, 0.01]);
+  k.box('paint', C.olive, [0, (pod + deck) * 0.5, hl * 0.43], [hw * 0.7, (deck - pod) * 0.5, 0.05]);
   // The deck: a wide shallow slab with skirts, lamps under it.
   k.side('paint', paint, [[-hl * 0.55, deck], [-hl * 0.45, deck + 0.7], [hl * 0.55, deck + 0.7], [hl * 0.6, deck + 0.2], [hl * 0.5, deck - 0.2], [-hl * 0.5, deck - 0.2]], hw * 3.4);
   k.tint = 0;
@@ -309,8 +309,9 @@ export function superTank(k: Kit, box: MachineBox, b: number, rng: Rng): Machine
   const paint = pick(rng, WAR_PAINTS);
   k.trim = 0.5;
   for (const s of [-1, 1]) for (const zz of [[-hl * 0.95, -hl * 0.05], [hl * 0.05, hl * 0.95]]) track(k, cx + s * (hw - 0.45), zz[0], zz[1], 1.1, 0.8, 5);
-  // Belly armour down to the road between the track units, across both lanes.
-  belly(k, cx - hw + 0.84, cx + hw - 0.84, -hl * 0.95, hl * 0.97, 1.1);
+  // No belly armour down to the road (the redesign pass): daylight and shadow under the hull, its plating at 1.0
+  // (under a rider's head), the track units' running gear open to see.
+  underShadow(k, cx, 0, hw * 2 - 1.8, hl * 1.9);
   k.tint = 0.6;
   k.side('paint', paint, [[-hl, 1.2], [-hl * 0.8, H * 0.52], [hl * 0.9, H * 0.55], [hl, H * 0.4], [hl, 1.0], [-hl * 0.9, 1.0]], hw * 1.5, cx);
   for (const s of [-1, 1]) k.box('paint', dim(paint, 0.8), [cx + s * hw * 0.8, H * 0.38, 0], [0.12, 0.7, hl * 1.7]);
@@ -349,7 +350,7 @@ export function artillery(k: Kit, box: MachineBox, b: number, rng: Rng): Machine
   const paint = pick(rng, WAR_PAINTS);
   k.trim = 0.5;
   for (const s of [-1, 1]) track(k, cx + s * (hw - 0.6), -hl * 0.9, hl * 0.8, 1.1, 0.9, 7);
-  belly(k, cx - hw + 1.04, cx + hw - 1.04, -hl * 0.9, hl * 0.82, 1.1);
+  underShadow(k, cx, -hl * 0.05, hw * 2 - 2.2, hl * 1.6);
   k.tint = 0.6;
   k.side('paint', paint, [[-hl * 0.95, 1.1], [-hl * 0.75, 2.0], [hl * 0.8, 2.0], [hl * 0.8, 1.0], [-hl * 0.85, 1.0]], hw * 1.5, cx);
   k.box('paint', dim(paint, 0.9), [cx, 3.1, hl * 0.35], [hw * 1.3, 2.2, hl * 0.8]);
@@ -491,8 +492,10 @@ export function mobileFactory(k: Kit, box: MachineBox, b: number, rng: Rng): Mac
   for (const s of [-1, 0, 1]) for (const zz of [[-hl * 0.9, -hl * 0.1], [hl * 0.1, hl * 0.9]]) track(k, cx + s * (hw - 0.7), zz[0], zz[1], 1.2, 1.0, 4);
   k.tint = 0.6;
   k.box('paint', C.graphite, [cx, base - 0.1, 0], [hw * 2, 0.5, hl * 2]);
-  // The chassis' skirt down to the road between the track blocks, all along.
-  belly(k, cx - hw * 0.95, cx + hw * 0.95, -hl * 0.92, hl * 0.95, base - 0.2, MACHINE.grime);
+  // The chassis' underframe, hanging to 1.0 off the road (under a rider's head) over the track blocks' running gear,
+  // daylight and its shadow beneath (no skirt to the road: the redesign pass of 2026-12-10).
+  underShadow(k, cx, 0, hw * 1.9, hl * 1.85);
+  k.box('paint', MACHINE.grime, [cx, (1.0 + base - 0.2) / 2, 0], [hw * 1.9, base - 1.2, hl * 1.85]);
   // The hall, its sawtooth roof.
   const hallH = H * 0.42;
   k.box('paint', paint, [cx, base + hallH / 2, 0], [hw * 1.9, hallH, hl * 1.8]);

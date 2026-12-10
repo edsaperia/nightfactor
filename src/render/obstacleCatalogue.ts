@@ -1202,7 +1202,7 @@ export const CATALOGUE: Variant[] = [
     id: 'battle-car', name: 'battle car', classes: ['car'], lanes: 1, angles: 3, weight: 2, builds: 3,
     buildName: (b) => ['saloon, away', 'estate, toward', 'burnt out'][b],
     build(k, box, b, rng, skew) {
-      const s = carSpec(box, b === 1 ? 'estate' : 'saloon', rng, { battle: true, load: false, hazards: false, lights: 'on', damage: b === 2 ? { burnt: true } : { dents: true }, len: box.L * 2 * 0.9, width: box.W * 2 * 0.86 });
+      const s = carSpec(box, b === 1 ? 'estate' : 'saloon', rng, { battle: true, load: false, hazards: false, lights: 'on', damage: b === 2 ? { burnt: true } : { dents: true }, len: box.L * 2 * 0.9, width: box.W * 2 * 0.8, height: box.H * 0.82, lift: box.H * 0.2 });
       k.tint = 1;
       const top = skewed(k, s, b === 1 ? 'backward' : 'forward', skew, box);
       k.tint = 0;
@@ -1272,7 +1272,7 @@ export const CATALOGUE: Variant[] = [
     id: 'battle-van', name: 'battle van', classes: ['van'], lanes: 1, angles: 2, weight: 1, builds: 2,
     buildName: (b) => ['away', 'toward'][b],
     build(k, box, b, rng, skew) {
-      const s = carSpec(box, b ? 'pickup' : 'van', rng, { battle: true, height: box.H * (b ? 0.82 : 0.92), wheel: 0.42, load: !!b, hazards: false, lights: 'on', len: box.L * 2 * 0.9, width: box.W * 2 * 0.86 });
+      const s = carSpec(box, b ? 'pickup' : 'van', rng, { battle: true, height: box.H * (b ? 0.7 : 0.78), wheel: 0.42, load: !!b, hazards: false, lights: 'on', len: box.L * 2 * 0.9, width: box.W * 2 * 0.8, lift: box.H * 0.16 });
       k.tint = 1;
       const top = skewed(k, s, b ? 'backward' : 'forward', skew, box);
       k.tint = 0;

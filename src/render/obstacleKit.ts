@@ -119,6 +119,82 @@ export function belly(k: Kit, x0: number, x1: number, z0: number, z1: number, y1
   k.box('glow', LX.reflect, [(x0 + x1) / 2, Math.min(0.32, y1 * 0.5), z1 + 0.01], [(x1 - x0) * 0.8, 0.06, 0.01]);
 }
 
+/** A wheel-like disc lying across the road (its axle along x), round once drawn: `r` its radius along the road. */
+function disc(k: Kit, slot: 'paint' | 'metal', colour: number, x: number, y: number, z: number, r: number, width: number, seg = 12): void {
+  k.put(slot, colour, cylGeo(seg), [x, y, z], [r * SQ * 2, width, r * 2], [0, 0, Math.PI / 2]);
+}
+
+/**
+ * A tracked vehicle's running gear along one side, open to the eye (Ed, 2026-12-10: "I think all obstacles can relax
+ * on this rule", the redesign pass): the track's bottom run on the road and its top run with the links across it,
+ * the road wheels on the bottom run, return rollers under the top run, the drive sprocket at the back (+z, toothed)
+ * and the idler at the front (-z), both lifted off the road so the track climbs to them. Between the wheels and under
+ * the hull is daylight. `x` is its centre across, `z0`..`z1` its length, `h` its height (the top run), `w` its width.
+ */
+export function runningGear(k: Kit, x: number, z0: number, z1: number, h: number, w: number, wheels = 5, wreck = false): void {
+  const out = Math.sign(x) || 1;
+  const t = Math.max(0.045, h * 0.085);
+  const len = z1 - z0;
+  // The sprocket and the idler: round once drawn, their tops just under the top run.
+  const er = Math.min(len * 0.09, (h * 0.36) / SQ);
+  const ey = h - t - er * SQ - 0.01;
+  const zi = z0 + er * 1.05;
+  const zs = z1 - er * 1.05;
+  // The road wheels along the bottom run, big and close (a gap between each), their tops at about two thirds.
+  const wz0 = zi + er * 0.55;
+  const wz1 = zs - er * 0.55;
+  const pitch = (wz1 - wz0) / Math.max(1, wheels - 1);
+  const wr = Math.min((h * 0.62 - t) / 2 / SQ, pitch * 0.46, len * 0.1);
+  const wy = t + wr * SQ;
+  const rubber = wreck ? C.dark : C.rubber;
+  const steel = wreck ? C.dark : C.gunmetal;
+  // The bottom run on the road, from under the first wheel to under the last; the top run over them all.
+  const b0 = wz0 - wr * 0.8;
+  const b1 = wz1 + wr * 0.8;
+  k.box('paint', rubber, [x, t / 2, (b0 + b1) / 2], [w, t, b1 - b0]);
+  const top0 = zi - er * 0.35;
+  const top1 = zs + er * 0.35;
+  k.box('paint', rubber, [x, h - t / 2, (top0 + top1) / 2], [w, t, top1 - top0]);
+  // Where it wraps: down from the idler to the road at the front, and from the sprocket at the back.
+  k.beam('paint', rubber, [x, t / 2, b0], [x, ey - er * SQ * 0.3, z0], w, t);
+  k.beam('paint', rubber, [x, ey - er * SQ * 0.3, z0], [x, h - t / 2, top0], w, t);
+  k.beam('paint', rubber, [x, t / 2, b1], [x, ey - er * SQ * 0.3, z1], w, t);
+  k.beam('paint', rubber, [x, ey - er * SQ * 0.3, z1], [x, h - t / 2, top1], w, t);
+  // The links: guide teeth across the top run, a few (the camera looks down on it).
+  const n = Math.min(9, Math.max(4, Math.round((top1 - top0) / 0.5)));
+  for (let i = 0; i < n; i++) {
+    const z = top0 + ((i + 0.5) / n) * (top1 - top0);
+    k.box('metal', steel, [x, h + 0.008, z], [w * 0.92, 0.03, Math.min(0.12, ((top1 - top0) / n) * 0.35)]);
+  }
+  // The road wheels: rubber tyres, steel hubs on the outside.
+  for (let i = 0; i < wheels; i++) {
+    const z = wz0 + i * pitch;
+    disc(k, 'paint', rubber, x, wy, z, wr, w * 0.78, 10);
+    disc(k, 'metal', steel, x + out * (w * 0.39 + 0.006), wy, z, wr * 0.58, 0.02, 6);
+  }
+  // Return rollers holding up the top run, between the wheels.
+  const rr = Math.max(0.04, (h * 0.065) / SQ);
+  const rollers = Math.max(2, Math.floor(wheels / 2));
+  for (let i = 0; i < rollers; i++) {
+    const z = wz0 + ((i + 0.5) / rollers) * (wz1 - wz0);
+    disc(k, 'metal', steel, x, h - t - rr * SQ, z, rr, w * 0.5, 6);
+  }
+  // The idler at the front; the drive sprocket at the back, eight-sided for its teeth, a dark hub on each.
+  disc(k, 'metal', steel, x, ey, zi, er, w * 0.7, 10);
+  disc(k, 'metal', steel, x, ey, zs, er, w * 0.62, 8);
+  for (const z of [zi, zs]) disc(k, 'metal', C.dark, x + out * (w * 0.35 + 0.006), ey, z, er * 0.48, 0.02, 6);
+}
+
+/** The dark of a vehicle's own shadow on the road under it (the daylight under it reads as daylight, not a hole). */
+export function underShadow(k: Kit, x: number, z: number, w: number, len: number): void {
+  const { tint, trim } = k;
+  k.tint = 0;
+  k.trim = 0;
+  k.box('paint', 0x060607, [x, 0.012, z], [w, 0.02, len]);
+  k.tint = tint;
+  k.trim = trim;
+}
+
 /** A light bar on a roof: red and blue (or red and white) flashing in turn. */
 export function lightBar(k: Kit, y: number, z: number, width: number, second: THREE.Color = LX.blue): void {
   k.box('paint', C.dark, [0, y + 0.03, z], [width, 0.06, 0.22]);
@@ -182,6 +258,11 @@ export interface CarSpec {
    * `drive` motion), its lights are on, and it is battered but kept going: a door off another car, primer, tape, rust
    */
   running?: boolean;
+  /**
+   * lifted (a battle car or van, Ed 2026-12-10, the redesign pass): the body raised this far (model units) on big
+   * wheels outboard of it, a damper to each, its shadow under it; daylight under the sills
+   */
+  lift?: number;
 }
 
 interface Profile {
@@ -348,6 +429,37 @@ function pane(k: Kit, s: CarSpec, a: [number, number], b: [number, number], glas
  * Returns how tall it stands.
  */
 export function carBody(k: Kit, s: CarSpec, crush = 1): void {
+  if (!s.lift) {
+    carShell(k, s, crush, false);
+    return;
+  }
+  // Lifted: the body raised on its own, its wheels drawn big and outboard on the road, round the same hubs.
+  const lift = s.lift;
+  k.frame([0, lift, 0], [0, 0, 0], 1, () => carShell(k, s, crush, true));
+  const p = PROFILES[s.body];
+  const burnt = !!s.damage?.burnt;
+  const hw = s.width / 2;
+  const R = s.wheel + lift / SQ;
+  const width = 0.3;
+  const zs = p.wheels.map((f) => -s.len / 2 + f * s.len);
+  underShadow(k, 0, (zs[0] + zs[1]) / 2, s.width * 0.9, s.len * 0.8);
+  for (const z of zs) {
+    for (const x of [-1, 1]) {
+      const xw = x * (hw + width / 2 - 0.04);
+      if (s.running && !burnt) runningWheel(k, xw, z, R, width);
+      else wheel(k, xw, z, R, width, burnt ? C.dark : C.gunmetal);
+      // Knobbly tread blocks round the tyre's crown; a damper up into the arch.
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2;
+        k.box('paint', burnt ? C.dark : C.rubber, [xw, R * SQ + Math.sin(a) * R * SQ, z + Math.cos(a) * R], [width * 1.04, 0.1, 0.06], [-a, 0, 0]);
+      }
+      k.beam('metal', burnt ? C.dark : C.chrome, [x * (hw - 0.12), R * SQ, z], [x * (hw - 0.2), lift + s.wheel * SQ + 0.05, z + 0.1], 0.06);
+    }
+    k.box('metal', C.dark, [0, R * SQ, z], [s.width - 0.2, 0.08, 0.1]);
+  }
+}
+
+function carShell(k: Kit, s: CarSpec, crush: number, bare: boolean): void {
   const p = PROFILES[s.body];
   const burnt = !!s.damage?.burnt;
   const livery = s.livery ?? 'plain';
@@ -389,6 +501,8 @@ export function carBody(k: Kit, s: CarSpec, crush = 1): void {
   for (const f of p.wheels) {
     const z = -s.len / 2 + f * s.len;
     for (const x of [-1, 1]) {
+      if (bare) k.put('paint', 0x0a0a0c, ARCH, [x * (hw + 0.004), wr * SQ, z], [wr * SQ * 2.5, 0.01, wr * 2.5], [0, 0, x * Math.PI / 2]);
+      if (bare) continue;
       if (s.running && !burnt) runningWheel(k, x * (hw - 0.1), z, wr, 0.2);
       else if (!(burnt && x > 0 && f > 0.5)) wheel(k, x * (hw - 0.1), z, wr, 0.2, burnt ? C.gunmetal : C.steel);
       else k.box('paint', C.dark, [x * (hw - 0.1), 0.12, z], [0.18, 0.24, 0.3]); // on its rim
@@ -582,7 +696,7 @@ function battleKit(k: Kit, s: CarSpec, roof: number, low: number, belt: number, 
 export function posed(k: Kit, s: CarSpec, pose: Pose, at: V3 = [0, 0, 0], turn = 0): number {
   if (pose === 'forward' || pose === 'backward') {
     k.frame(at, [0, turn + (pose === 'backward' ? Math.PI : 0), 0], 1, () => carBody(k, s));
-    return at[1] + s.height + (s.livery === 'police' || s.livery === 'taxi' || s.livery === 'ambulance' ? 0.14 : 0);
+    return at[1] + s.height + (s.lift ?? 0) + (s.livery === 'police' || s.livery === 'taxi' || s.livery === 'ambulance' ? 0.14 : 0);
   }
   if (pose === 'roof') {
     const crush = 0.78;
@@ -637,6 +751,27 @@ export function rearEnd(k: Kit, z: number, halfWidth: number, y: number): void {
 /** Wheels along a heavy vehicle, round once drawn. */
 export function axles(k: Kit, halfWidth: number, zs: number[], r: number, width = 0.3): void {
   for (const z of zs) for (const x of [-1, 1]) wheel(k, x * (halfWidth - width / 2 + 0.02), z, r, width);
+}
+
+/**
+ * A military vehicle standing tall on big wheels (Ed, 2026-12-10, the redesign pass): each axle a pair of big tyres, a
+ * drive shaft across between them at hub height, a damper up from each hub to the hull's underside at `under`; a
+ * spine along the middle joining the axles; its shadow on the road. Daylight under it, between the wheels.
+ */
+export function tallWheels(k: Kit, halfWidth: number, zs: number[], r: number, width: number, under: number): void {
+  const hub = r * SQ;
+  const xw = halfWidth - width / 2 + 0.02;
+  underShadow(k, 0, (zs[0] + zs[zs.length - 1]) / 2, (xw - width / 2) * 2, Math.abs(zs[zs.length - 1] - zs[0]) + r * 1.6);
+  for (const z of zs) {
+    for (const x of [-1, 1]) {
+      wheel(k, x * xw, z, r, width, C.gunmetal);
+      // The tyre's tread blocks round its face, a dark hub boss.
+      k.put('metal', C.dark, cylGeo(8), [x * (xw + width / 2 + 0.02), hub, z], [r * 0.3 * SQ, 0.04, r * 0.3], [0, 0, Math.PI / 2]);
+      k.beam('metal', C.chrome, [x * (xw - width / 2 - 0.05), hub, z], [x * (xw - width / 2 - 0.12), under + 0.02, z + 0.12], 0.07);
+    }
+    k.box('metal', C.dark, [0, hub, z], [xw * 2 - width, 0.1, 0.12]);
+  }
+  k.box('metal', C.graphite, [0, hub + 0.04, (zs[0] + zs[zs.length - 1]) / 2], [0.32, 0.18, Math.abs(zs[zs.length - 1] - zs[0])]);
 }
 
 export interface TruckSpec {
@@ -1105,13 +1240,12 @@ export function tank(k: Kit, at: V3, len: number, w: number, h: number, turn: nu
     const hl = len / 2;
     const hw = w / 2;
     k.tint = 0.6;
-    for (const x of [-1, 1]) {
-      k.side('paint', C.graphite, [[-hl, h * 0.12], [-hl + 0.3, 0], [hl - 0.3, 0], [hl, h * 0.12], [hl - 0.1, h * 0.36], [-hl + 0.1, h * 0.36]], w * 0.24, x * (hw - w * 0.12));
-      for (let i = 0; i < 6; i++) wheel(k, x * (hw - w * 0.12 + 0.02), -hl + 0.6 + i * (len - 1.2) / 5, 0.24, w * 0.2, C.gunmetal);
-    }
+    // On its running gear, open to see (the redesign pass): wheels, rollers, links, sprocket and idler, daylight
+    // and its shadow under the hull, the hull low enough between the tracks that the lanes read as blocked.
+    underShadow(k, 0, 0, w * 0.52, len * 0.9);
+    for (const x of [-1, 1]) runningGear(k, x * (hw - w * 0.12), -hl, hl, h * 0.36, w * 0.24, 6);
     k.side('paint', OLIVE, [[-hl - 0.1, h * 0.36], [-hl + 0.5, h * 0.55], [hl - 0.3, h * 0.55], [hl, h * 0.4], [hl, h * 0.3], [-hl, h * 0.3]], w * 0.98);
-    // Belly armour down to the road between the tracks (nothing to ride under).
-    belly(k, -hw + w * 0.23, hw - w * 0.23, -hl + 0.3, hl - 0.25, h * 0.34);
+    k.side('paint', dim(OLIVE, 0.6), [[-hl + 0.3, h * 0.31], [-hl + 0.5, h * 0.24], [hl - 0.5, h * 0.24], [hl - 0.3, h * 0.31]], w * 0.5);
     k.frame([0, h * 0.55, 0.2], [0, 0.6, 0], 1, () => {
       k.side('paint', OLIVE, [[-1.1, 0], [-0.7, h * 0.3], [1.0, h * 0.3], [1.3, 0]], w * 0.6);
       k.put('metal', C.gunmetal, cylGeo(10), [0, h * 0.16, -2.4], [0.18 * SQ, 2.6, 0.18], [Math.PI / 2 - 0.12, 0, 0]);
@@ -1134,10 +1268,11 @@ export function apc(k: Kit, at: V3, len: number, w: number, h: number, turn: num
   k.frame(at, [0, turn, 0], 1, () => {
     const hl = len / 2;
     k.tint = 0.6;
-    k.side('paint', OLIVE, [[-hl, h * 0.3], [-hl + 0.7, h * 0.9], [hl - 0.2, h * 0.9], [hl, h * 0.75], [hl, h * 0.3], [hl - 0.4, h * 0.18], [-hl + 0.4, h * 0.18]], w);
+    // High on eight big wheels (the redesign pass): a V-shaped belly with daylight under it.
+    k.side('paint', OLIVE, [[-hl, h * 0.42], [-hl + 0.7, h * 0.92], [hl - 0.2, h * 0.92], [hl, h * 0.78], [hl, h * 0.42], [hl - 0.4, h * 0.34], [-hl + 0.4, h * 0.34]], w);
+    k.section('paint', dim(OLIVE, 0.7), [[-w * 0.36, h * 0.35], [0, h * 0.27], [w * 0.36, h * 0.35]], -hl + 0.5, hl - 0.5);
     k.tint = 0;
-    axles(k, w / 2, [-hl + 0.8, -hl + 1.9, hl - 1.9, hl - 0.8], 0.42, 0.34);
-    belly(k, -w / 2 + 0.36, w / 2 - 0.36, -hl + 0.4, hl - 0.4, h * 0.22);
+    tallWheels(k, w / 2, [-hl + 0.85, -hl + 2.05, hl - 2.05, hl - 0.85], 0.56, 0.4, h * 0.3);
     k.box('metal', C.glass, [0, h * 0.78, -hl + 0.5], [w * 0.6, 0.12, 0.02], [0.8, 0, 0]);
     k.box('paint', OLIVE, [0, h * 0.95, 0.4], [0.9, 0.12, 0.9]);
     k.put('metal', C.gunmetal, cylGeo(8), [0, h * 1.05, -0.4], [0.08 * SQ, 1.4, 0.08], [Math.PI / 2, 0, 0]);
@@ -1155,13 +1290,17 @@ export function launcher(k: Kit, at: V3, len: number, w: number, h: number, turn
   k.frame(at, [0, turn, 0], 1, () => {
     const hl = len / 2;
     k.tint = 0.6;
-    truckCab(k, -hl, 1.8, w, h * 0.7, OLIVE, { hazards: true });
-    k.box('paint', C.graphite, [0, 0.45, 0.9], [w * 0.7, 0.25, len - 1.8]);
-    k.put('paint', OLIVE, cylGeo(14), [0, h * 0.62, 0.8], [0.9 * SQ, len - 2.2, 0.9], [Math.PI / 2 - 0.1, 0, 0]);
-    k.tint = 0;
-    for (let i = 0; i < 3; i++) k.put('glow', LX.reflectRed, cylGeo(14), [0, h * 0.62 + (i - 1) * 0.08, 0.8 + (i - 1) * 2.2], [0.93 * SQ, 0.08, 0.93], [Math.PI / 2 - 0.1, 0, 0]);
-    axles(k, w / 2, [-hl + 0.9, 0.0, 1.2, hl - 1.0], 0.42, 0.32);
-    rearEnd(k, hl, w / 2, 0.85);
+    // Lifted onto big cross-country wheels (the redesign pass): daylight under the chassis rails.
+    const lift = 0.28;
+    k.frame([0, lift, 0], [0, 0, 0], 1, () => {
+      truckCab(k, -hl, 1.8, w, h * 0.7, OLIVE, { hazards: true });
+      k.box('paint', C.graphite, [0, 0.45, 0.9], [w * 0.7, 0.25, len - 1.8]);
+      k.put('paint', OLIVE, cylGeo(14), [0, h * 0.62, 0.8], [0.9 * SQ, len - 2.2, 0.9], [Math.PI / 2 - 0.1, 0, 0]);
+      k.tint = 0;
+      for (let i = 0; i < 3; i++) k.put('glow', LX.reflectRed, cylGeo(14), [0, h * 0.62 + (i - 1) * 0.08, 0.8 + (i - 1) * 2.2], [0.93 * SQ, 0.08, 0.93], [Math.PI / 2 - 0.1, 0, 0]);
+      rearEnd(k, hl, w / 2, 0.85);
+    });
+    tallWheels(k, w / 2, [-hl + 0.95, -hl + 2.15, 1.2, hl - 1.0], 0.55, 0.36, 0.33 + lift);
   });
   k.trim = 1;
 }
@@ -1480,15 +1619,15 @@ export function armouredCar(k: Kit, at: V3, len: number, w: number, h: number, t
     const hl = len / 2;
     const hw = w / 2;
     k.tint = 0.6;
-    k.roundSide('paint', OLIVE, chaikin([[-hl, h * 0.32], [-hl + 0.1, h * 0.55], [-hl + 1.0, h * 0.82], [hl - 0.4, h * 0.82], [hl, h * 0.7], [hl, h * 0.28], [hl - 0.3, h * 0.2], [-hl + 0.3, h * 0.2]], 1), w * 0.92, 0.12);
+    k.roundSide('paint', OLIVE, chaikin([[-hl, h * 0.44], [-hl + 0.1, h * 0.6], [-hl + 1.0, h * 0.84], [hl - 0.4, h * 0.84], [hl, h * 0.72], [hl, h * 0.4], [hl - 0.3, h * 0.33], [-hl + 0.3, h * 0.33]], 1), w * 0.92, 0.12);
+    k.section('paint', dim(OLIVE, 0.7), [[-w * 0.34, h * 0.34], [0, h * 0.27], [w * 0.34, h * 0.34]], -hl + 0.5, hl - 0.5);
     // The turret, a little forward of the middle, turned a touch; its gun drooping.
     k.frame([0, h * 0.82, -0.3], [0, 0.35, 0], 1, () => {
       k.put('paint', OLIVE, cylGeo(10, 0.42, 0.5), [0, h * 0.11, 0], [w * 0.42 * SQ, h * 0.22, w * 0.42]);
       k.put('metal', C.gunmetal, cylGeo(8), [0, h * 0.14, -0.75], [0.07 * SQ, 1.1, 0.07], [Math.PI / 2 - 0.08, 0, 0]);
     });
     k.tint = 0;
-    axles(k, hw, [-hl + 0.85, 0, hl - 0.85], 0.46, 0.32);
-    belly(k, -hw + 0.34, hw - 0.34, -hl + 0.35, hl - 0.3, h * 0.25);
+    tallWheels(k, hw, [-hl + 0.95, 0, hl - 0.95], 0.58, 0.38, h * 0.3);
     // Vision slits lit faintly, hatches, stowage, a beacon and hazard lamps.
     for (const x of [-0.25, 0.25]) lamp(k, LX.amber.clone().multiplyScalar(0.5), [x * w, h * 0.66, -hl + 0.35], [0.22, 0.03, 0.02], k.dying());
     k.box('paint', OLIVE, [0.25 * w, h * 0.84, hl - 0.8], [0.45, 0.05, 0.45], [0, 0, 0.6]);
