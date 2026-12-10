@@ -6,14 +6,13 @@
  * when slowest"; "not crouching, just standing with arms by their sides, arms and legs slightly apart, and
  * they tilt forward with speed"; "a pose a bit like when someone does ski jump"): a straight figure, arms
  * held back along the sides and a little out, legs a little apart in a V, the whole body leaning forward
- * from the feet. How far it leans follows the number (`figureTilt`): upright at 500 billion, where the bikes come
- * back to the city (Ed, 2026-12-09, question 545: "Upright at 500 million", where hyperspace then ended; moved a
- * thousandfold with hyperspace, Ed, 2026-12-10: "move hyperspace to a trillion"; it was 100 million, question 497),
- * already leaning a little at a trillion, where hyperspace begins (about 18°), and flat, headfirst, at a hundred
- * trillion. Faster still it turns into a stream of glittering light (`figureGlitter`), all glitter from about
- * three quadrillion to the ceiling. (Moved with hyperspace from a billion: flat was ten trillion and all glitter a
- * quadrillion; a thousandfold would put both past the ceiling, so the lean and the glitter are squeezed into the
- * three and a half powers of ten hyperspace now has.)
+ * from the feet. How far it leans follows the number (`figureTilt`): upright at 5 billion, where the bikes come
+ * back to the city (Ed, 2026-12-09, question 545: "Upright at 500 million", where hyperspace then ended; moved with
+ * hyperspace, to 500 billion at a trillion and to 5 billion at ten billion, Ed, 2026-12-10, question 568; it was 100
+ * million, question 497), already leaning a little at ten billion, where hyperspace begins (about 10°), 39° at a
+ * hundred billion and flat, headfirst, at a hundred trillion: the curve it had at a billion, ten times higher. Faster
+ * still it turns into a stream of glittering light (`figureGlitter`), all glitter from about three quadrillion to the
+ * ceiling (ten times higher would be past the ceiling, so it is squeezed into what is left: it was a quadrillion).
  *
  * The body is human, not a stick figure (Ed: "curved shoulders, thighs, etc - like humans rather than stick
  * men"; "make them filled and glowing, the number is dark"): filled with light in the prime's colour, shaded in
@@ -31,17 +30,17 @@ import { addRemap } from './remap';
 import { JacketShow } from './jacket';
 import type { Bike, BikeSpec, RiderPose } from './bike';
 
-/** the lean for a number (radians): 0 at 500 billion (UPRIGHT_AT) and below, about 18° at a trillion, 90° from a hundred trillion to the ceiling */
+/** the lean for a number (radians): 0 at 5 billion (UPRIGHT_AT) and below, about 10° at ten billion, 90° from a hundred trillion to the ceiling */
 export function figureTilt(n: number): number {
   const t = Math.max(0, Math.min(1, (Math.log10(Math.max(1, n)) - UPRIGHT_AT) / (FLAT_AT - UPRIGHT_AT)));
-  // Easing out: leaning from the start, about 18° at a trillion, 66° at ten trillion, settling gently into flat at a hundred trillion.
+  // Easing out: leaning from the start, about 10° at ten billion, 39° at a hundred billion, settling gently into flat at a hundred trillion.
   return (Math.PI / 2) * (1 - Math.pow(1 - t, 1.6));
 }
 
 /** the power of ten at which a figure is flat, headfirst (a hundred trillion), and where it is all glitter (about three quadrillion) */
 const FLAT_AT = 14;
-/** log10 of the number where a figure stands upright: 500 billion, where hyperspace ends (tuning.hyperspaceLeave; Ed, 2026-12-09, question 545, then 2026-12-10) */
-const UPRIGHT_AT = Math.log10(5e11);
+/** log10 of the number where a figure stands upright: 5 billion, where hyperspace ends (tuning.hyperspaceLeave; Ed, 2026-12-09, question 545, then 2026-12-10, question 568) */
+const UPRIGHT_AT = Math.log10(5e9);
 const GLITTER_AT = 15.5;
 
 /**

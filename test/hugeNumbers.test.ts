@@ -338,11 +338,13 @@ describe('the ceiling at 2^53 - 1', () => {
   });
 
   it('a jump that stays under it works as usual', () => {
-    const s = quiet(2 * 1000000000039); // 2 × a prime: the prime's jump gives 2 × 1000000000040
+    // 2 × a prime: the prime's jump gives 2 × 999999938. (Below where hyperspace begins: past it no city ramp stands
+    // before the strip, question 568, and this ramp would be taken away.)
+    const s = quiet(2 * 999999937);
     placeRamp(s, bikeLanes(s)[0], s.dist + 30, FIXED);
     const events = run(s, 120);
     expect(events.some((e) => e.type === 'jump')).toBe(true);
-    expect(s.score).toBe(2 * 1000000000040);
+    expect(s.score).toBe(2 * 999999938);
     expect(formationScore(s.factors)).toBe(s.score);
   });
 

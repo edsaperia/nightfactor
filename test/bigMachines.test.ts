@@ -18,7 +18,7 @@ import {
   roadAt, sizeForLevel, step, STEP, type Intent, type Obstacle, type SimEvent, type SimState,
 } from '../src/sim/sim';
 import { classForLevel, TITAN_PRIMES, titanFlanks } from '../src/sim/sizeClasses';
-import { BILLION_LADDERS, tuning } from '../src/sim/tuning';
+import { BILLION_LADDERS, TRILLION_RULES, tuning } from '../src/sim/tuning';
 
 const LEFT: Intent = { type: 'lane', dir: -1 };
 const RIGHT: Intent = { type: 'lane', dir: 1 };
@@ -434,12 +434,15 @@ describe('switched off, and below 67', () => {
     expect([fingerprint(1, 200, COLOSSI), fingerprint(3, 600, COLOSSI), fingerprint(5, 1500, COLOSSI)]).toEqual(GOLDEN_ON_MAJORITY);
     // No spires (Ed, 2026-12-08: every huge thing a colossus) with majority rules, the game's tuning: recorded then.
     expect([fingerprint(1, 200, PRE_TRILLION), fingerprint(3, 600, PRE_TRILLION), fingerprint(5, 1500, PRE_TRILLION)]).toEqual(GOLDEN_ON_NO_SPIRES);
-    // The number-keyed obstacle ladders stretched evenly up the log scale to a trillion (Ed, 2026-12-10), the game's
-    // tuning: recorded then (at 200 and 600 the extra big obstacles now come, bigVarietyUntil 980).
-    const TRILLION = { ...tuning, ...NO_FEET };
+    // The number-keyed obstacle ladders stretched evenly up the log scale to a trillion (Ed, 2026-12-10): recorded then
+    // (at 200 and 600 the extra big obstacles came, bigVarietyUntil 980).
+    const TRILLION = { ...tuning, ...TRILLION_RULES, ...NO_FEET };
     expect([fingerprint(1, 200, TRILLION), fingerprint(3, 600, TRILLION), fingerprint(5, 1500, TRILLION)]).toEqual(GOLDEN_ON_TRILLION);
-    // Mechs that stomp and lift their feet (Ed, 2026-12-10, question 564), the game's tuning: recorded then.
-    expect([fingerprint(1, 200, tuning), fingerprint(3, 600, tuning), fingerprint(5, 1500, tuning)]).toEqual(GOLDEN_ON_FEET);
+    // Mechs that stomp and lift their feet (Ed, 2026-12-10, question 564), on the trillion's rules: recorded then.
+    const FEET = { ...tuning, ...TRILLION_RULES };
+    expect([fingerprint(1, 200, FEET), fingerprint(3, 600, FEET), fingerprint(5, 1500, FEET)]).toEqual(GOLDEN_ON_FEET);
+    // ... and the ladders stretched to ten billion instead (question 568), the game's tuning: recorded then.
+    expect([fingerprint(1, 200, tuning), fingerprint(3, 600, tuning), fingerprint(5, 1500, tuning)]).toEqual(GOLDEN_ON_TEN_BILLION);
   });
 
   it('switches with the size classes', () => {
@@ -480,3 +483,4 @@ const GOLDEN_ON_MAJORITY = ['282:272509726:9975.216', '244:4045470238:11152.564'
 const GOLDEN_ON_NO_SPIRES = ['282:3327478674:9975.216', '244:1682635442:11152.564', '279:89734387:12134.524'];
 const GOLDEN_ON_FEET = ['294:2886617450:9975.216', '250:4206260340:11152.564', '286:3316714623:12134.524'];
 const GOLDEN_ON_TRILLION = ['289:1825568087:9975.216', '245:3091559501:11152.564', '279:428908742:12134.524'];
+const GOLDEN_ON_TEN_BILLION = ['290:1381184048:9975.216', '249:541851636:11152.564', '286:3095542457:12134.524'];

@@ -22,7 +22,7 @@ const SCENES = [
   { name: 'one', query: 'score=2&lanes=5' },
   { name: 'three', query: 'score=30&lanes=6' },
   { name: 'wide', query: 'score=30030&lanes=9' },
-  // (past a trillion is hyperspace, whose strip takes no lighting)
+  // (past ten billion is hyperspace, whose strip takes no lighting)
   { name: 'packs', query: 'score=453600&lanes=7' },
 ];
 const SCREENS = [

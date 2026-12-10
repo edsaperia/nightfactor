@@ -93,13 +93,14 @@ export const isEnergy = (style: BikeStyle) => style === 'phase' || style === 'li
 //   street 5 to 11, cruiser 13 to 19, superbike 23 to 37, titan 41 up; titans growing on past 997).
 // - The **size** (the machine's overall scale) also comes from the prime, and keeps growing gently on a
 //   log scale all the way to the ceiling, so what each bike can break reads at a glance.
-// - The **era** comes from the whole number: every bike of the formation shares it, two powers of ten each,
-//   evenly up the log scale from 2 to hyperspace at a trillion (Ed, 2026-12-10: "have the starships finish
-//   when hyperspace starts so all the bikes are in the game, and evenly re-size all the lower tiers"):
-//   today's machines below 100, exo from 100, hover from 10,000, phase from a million, light from a hundred
-//   million, starship from ten billion to a trillion, with a little hysteresis so a number hovering at a
-//   boundary never flickers. (It was 1,000, 100,000, ten million, a billion and a trillion: the starships
-//   came only past hyperspace's start, where the riders are figures of light, so no one saw them in play.)
+// - The **era** comes from the whole number: every bike of the formation shares it, a sixth of the way each,
+//   evenly up the log scale to hyperspace at ten billion (Ed, 2026-12-10: "have the starships finish when
+//   hyperspace starts so all the bikes are in the game, and evenly re-size all the lower tiers"; question 568
+//   moved hyperspace from a trillion to ten billion): today's machines below 46, exo from 46, hover from 2,150,
+//   phase from 100,000, light from 4.64 million, starship from 215 million to ten billion (10^(10k/6), three
+//   figures), with a little hysteresis so a number hovering at a boundary never flickers. (At a trillion they were
+//   100, 10,000, a million, a hundred million and ten billion; before that 1,000, 100,000, ten million, a billion
+//   and a trillion, the starships past hyperspace's start, where no one saw them in play.)
 //
 // The ladder above (LADDER, by the bike's own prime) is the old one, kept for its sizes and the garage's
 // ?tiers page; its classes no longer pick a machine in play.
@@ -124,11 +125,11 @@ export interface EraInfo {
 /** The eras, oldest first. */
 export const ERAS: readonly EraInfo[] = [
   { era: 'today', name: "today's bikes", from: 0 },
-  { era: 'exo', name: 'exo-bike', from: 100 },
-  { era: 'hover', name: 'hover bike', from: 10_000 },
-  { era: 'phase', name: 'phase bike', from: 1_000_000 },
-  { era: 'light', name: 'light bike', from: 100_000_000 },
-  { era: 'star', name: 'starship', from: 10_000_000_000 },
+  { era: 'exo', name: 'exo-bike', from: 46 },
+  { era: 'hover', name: 'hover bike', from: 2_150 },
+  { era: 'phase', name: 'phase bike', from: 100_000 },
+  { era: 'light', name: 'light bike', from: 4_640_000 },
+  { era: 'star', name: 'starship', from: 215_000_000 },
 ];
 export const FAMILIES: readonly Family[] = ['scooter', 'street', 'cruiser', 'super', 'titan'];
 

@@ -56,9 +56,9 @@ export function erasSheet(renderer: THREE.WebGLRenderer, scene: THREE.Scene, par
   eras.forEach((era, row) => primes.forEach((prime, col) => {
     const bike = build(prime, era, enemy);
     bike.setHead(prime * 7919 + row);
-    // Hyperspace's figures leaning as at a trillion, where it begins, or at the number given (&n=).
-    bike.setTilt?.(figureTilt(Number(params.get('n')) || 1e12));
-    bike.setGlitter?.(figureGlitter(Number(params.get('n')) || 1e12));
+    // Hyperspace's figures leaning as at ten billion, where it begins, or at the number given (&n=).
+    bike.setTilt?.(figureTilt(Number(params.get('n')) || 1e10));
+    bike.setGlitter?.(figureGlitter(Number(params.get('n')) || 1e10));
     const pose = POSES[params.get('pose') ?? ''];
     if (pose) bike.setPose({ ...REST, ...pose });
     bike.group.position.set(col * 200, 0, row * 200);

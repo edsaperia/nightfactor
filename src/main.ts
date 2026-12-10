@@ -87,7 +87,7 @@ if (params.has('replay')) {
     replay = decodeReplay(params.get('replay')!);
     tuning.startScore = replay.startScore;
     tuning.laneCount = replay.laneCount;
-    // A code made on an older build's rules (src/replay.ts RULES: before 2026-12-10, hyperspace at a billion) plays back
+    // A code made on an older build's rules (src/replay.ts RULES: hyperspace at a billion, or at a trillion) plays back
     // with those rules, as it was made, and the run carries on with them; its debug text says so, and a code taken from
     // it again carries the same rules. (Into the defaults too, so they are not listed as settings changed.)
     if (replay.rules !== undefined) {
@@ -110,7 +110,7 @@ else if (params.get('ending') === 'exact') tuning.provedOn = 'exact';
 // Obstacle primes by place among the primes, as before the log scale (2026-12-07): to compare, and to replay older replay codes.
 if (params.get('levels') === 'index') tuning.levelScale = 'index';
 // ?hyperspace=below (the /hyperspace page, Ed 2026-12-07): start on the largest power of two below the number where
-// hyperspace begins (tuning.hyperspaceEnter: 2^39 = 549,755,813,888 below a trillion), so it follows that number if it changes.
+// hyperspace begins (tuning.hyperspaceEnter: 2^33 = 8,589,934,592 below ten billion), so it follows that number if it changes.
 if (params.get('hyperspace') === 'below') tuning.startScore = belowHyperspace(tuning.hyperspaceEnter);
 if (Number(params.get('lanes')) >= 1) tuning.laneCount = Math.floor(Number(params.get('lanes')));
 // The puzzle field is hyperspace (tuning.hyperspacePuzzle; docs/HYPERSPACE.md; Ed, 2026-12-09: "On for everyone");
@@ -388,7 +388,7 @@ watchCompiles(view.renderer.getContext(), () => {
 // A replay's palette drift: as far on as the steps replayed quietly (a pinned palette stays put).
 if (replaying) drift.advance(replaying.done * STEP, palettePinned ? 0 : look.paletteDrift, look.paletteStep);
 // ?zetat=1000 starts the zeta range in the sky that far up the strip (t = 1,000, about three hours' riding at 40 m/s), drawing only.
-// ?hyperspace=near: hyperspace starts 450 m down the road (with &score=1000000000039 it stays; below 5e11 (tuning.hyperspaceLeave) its end is placed at once).
+// ?hyperspace=near: hyperspace starts 450 m down the road (with &score=10000000019 it stays; below 5e9 (tuning.hyperspaceLeave) its end is placed at once).
 if (params.get('hyperspace') === 'near') state.hyperspace = [{ from: state.dist + 450, to: Infinity }];
 if (params.has('zetat')) view.zeta.startAt(Number(params.get('zetat')) || 0);
 if (nearDrop) view.forceDrop();

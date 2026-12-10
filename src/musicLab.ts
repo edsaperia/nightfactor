@@ -369,8 +369,8 @@ function toggleHyper(): void {
 $('hyperGo').addEventListener('click', toggleHyper);
 $('billion').addEventListener('click', () => {
   sweepOff();
-  // where hyperspace begins (tuning.hyperspaceEnter: a trillion since 2026-12-10)
-  setWant(1e12);
+  // where hyperspace begins (tuning.hyperspaceEnter: ten billion since 2026-12-10, question 568)
+  setWant(1e10);
   startSound();
 });
 // The four further from Liquid first (Ed found the first four too close to it), then those first four.

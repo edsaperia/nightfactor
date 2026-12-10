@@ -62,8 +62,8 @@ export const tuning = {
    */
   bigVariety: 1,
   bigVarietyShare: 0.06,
-  /** (200, stretched up the log scale with the ladder, as twoLaneByNumber, 2026-12-10: 2 · 100^1.345 ≈ 980) */
-  bigVarietyUntil: 980,
+  /** (200, stretched up the log scale with the ladder, as twoLaneByNumber: 2 · 100^1.115 ≈ 340 since hyperspace is at ten billion; 980 at a trillion) */
+  bigVarietyUntil: 340,
   bigVarietyMin: 67,
   bigVarietyMax: 199,
   bigVarietyFromRow: 6,
@@ -191,13 +191,14 @@ export const tuning = {
    * to 10,000 even every same-class pair joined falls short of the old rate (about 75%, 70% and 87% of it at 1,000,
    * 3,000 and 10,000).
    *
-   * Stretched evenly up the log scale with hyperspace's move to a trillion (Ed, 2026-12-10: the whole ladder of
-   * number-keyed obstacle thresholds re-spaced evenly from 2 to 10^12, as the bike eras are): each point n of the
-   * old ladder (20, 100, 300, 1,000, 30,000, 10^5, 10^6, 10^7, 10^8, 10^9) moved to 2 · (n / 2)^k, k = log(5 · 10^11) /
-   * log(5 · 10^8) ≈ 1.345, rounded to three figures; so 10^9 is now 10^12, where hyperspace begins. (The rate per
-   * minute at a given number is no longer matched to the old one: the ladder's shape is kept, spread over more numbers.)
+   * Stretched evenly up the log scale with hyperspace (Ed, 2026-12-10: the whole ladder of number-keyed obstacle
+   * thresholds re-spaced evenly from 2 to where hyperspace begins, as the bike eras are): each point n of the old
+   * ladder (20, 100, 300, 1,000, 30,000, 10^5, 10^6, 10^7, 10^8, 10^9) moved to 2 · (n / 2)^k, k = log(5 · 10^9) /
+   * log(5 · 10^8) ≈ 1.115, rounded to three figures; so 10^9 is now 10^10, where hyperspace begins (question 568;
+   * at a trillion, TRILLION_RULES, k was 1.345). (The rate per minute at a given number is no longer matched to the
+   * old one: the ladder's shape is kept, spread over more numbers.)
    */
-  twoLaneByNumber: [[44, 0.35], [385, 0.6], [1690, 0.55], [8530, 1], [827000, 1], [4.17e6, 0.9], [9.23e7, 0.7], [2.04e9, 0.7], [4.52e10, 0.58], [1e12, 0.5]] as [number, number][],
+  twoLaneByNumber: [[26.1, 0.35], [157, 0.6], [534, 0.55], [2040, 1], [90600, 1], [347000, 0.9], [4.52e6, 0.7], [5.89e7, 0.7], [7.67e8, 0.58], [1e10, 0.5]] as [number, number][],
   mixedWalls: true,
   mixedWallShare: 0.25,
   /**
@@ -305,8 +306,9 @@ export const tuning = {
    * landing. The score (the peak) is kept.
    */
   /**
-   * Hyperspace (Ed, 2026-12-07; his name for it): past a trillion (Ed, 2026-12-10: "let's move hyperspace to a
-   * trillion"; it was a billion, and the drop back 500 million) the city goes out and the road becomes the critical
+   * Hyperspace (Ed, 2026-12-07; his name for it): past ten billion (Ed, 2026-12-10, question 568: "we should move the
+   * threshold until this doesn't happen anymore", the ending set off by a city ramp; it was a trillion for a few hours
+   * that day, and a billion before, the drop back 500 million) the city goes out and the road becomes the critical
    * strip. When the number reaches `hyperspaceEnter` the strip's start is placed `hyperspaceAhead` metres down the road
    * (beyond anything that can be seen; anything placed before it stays as it is); when it falls below
    * `hyperspaceLeave` its end is placed `hyperspaceEndSeconds` of riding on (never under `hyperspaceEndMin`), at least `hyperspaceMinLength` after the start. A wipeout ends it
@@ -316,8 +318,16 @@ export const tuning = {
    * riders, and jump ramps and forks go on as ever. Off: a seeded run is exactly as before.
    */
   hyperspace: true,
-  hyperspaceEnter: 1e12,
-  hyperspaceLeave: 5e11,
+  hyperspaceEnter: 1e10,
+  hyperspaceLeave: 5e9,
+  /**
+   * No city jump ramp before the strip (Ed, 2026-12-10, question 568): from the moment the strip's start is placed,
+   * every jump ramp not yet passed that stands before it is taken away, and none is stood there, so the next jump
+   * after the number reaches hyperspaceEnter is a ring row in the strip. With this and hyperspaceEnter no higher than
+   * about 1.17e10, the ceiling can never be pushed (nor reached) in the city: a jump multiplies the number by at most
+   * n^0.585 (2^k to 3^k), so from below 1.17e10 it lands below 2^53 - 1 (test/cityCeiling.test.ts). Off: older rules.
+   */
+  hyperspaceClearsRamps: true,
   hyperspaceAhead: 720,
   hyperspaceMinLength: 600,
   /**
@@ -428,6 +438,19 @@ export const BILLION_RULES = {
   hyperspaceLeave: 5e8,
   bigVarietyUntil: 200,
   twoLaneByNumber: [[20, 0.35], [100, 0.6], [300, 0.55], [1000, 1], [30000, 1], [1e5, 0.9], [1e6, 0.7], [1e7, 0.7], [1e8, 0.58], [1e9, 0.5]] as [number, number][],
+  hyperspaceClearsRamps: false,
+};
+/**
+ * The rules as they were with hyperspace at a trillion (#298, 2026-12-10, for a few hours, until question 568): its
+ * thresholds, the obstacle ladders stretched to it, and city ramps still standing before the strip. Replay codes of
+ * rules 2 play back with these.
+ */
+export const TRILLION_RULES = {
+  hyperspaceEnter: 1e12,
+  hyperspaceLeave: 5e11,
+  bigVarietyUntil: 980,
+  twoLaneByNumber: [[44, 0.35], [385, 0.6], [1690, 0.55], [8530, 1], [827000, 1], [4.17e6, 0.9], [9.23e7, 0.7], [2.04e9, 0.7], [4.52e10, 0.58], [1e12, 0.5]] as [number, number][],
+  hyperspaceClearsRamps: false,
 };
 /** The obstacle ladders alone as they were (BILLION_RULES without hyperspace's thresholds). */
 export const BILLION_LADDERS = { bigVarietyUntil: BILLION_RULES.bigVarietyUntil, twoLaneByNumber: BILLION_RULES.twoLaneByNumber };

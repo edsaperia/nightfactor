@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { makeRng, rand } from '../src/sim/rng';
 import { createState, step, type Intent, type SimEvent, type SimState } from '../src/sim/sim';
-import { tuning as base } from '../src/sim/tuning';
+import { TRILLION_RULES, tuning as base } from '../src/sim/tuning';
 import { holdRoad } from '../src/tutorial';
 import { decodeReplay, encodeReplay, olderRules, Recorder, replayFlags, Replayer, RULES, startPlay, stateCheck, type Replay } from '../src/replay';
 
@@ -195,12 +195,12 @@ describe('codes made on an older build (hyperspace at a billion, before 2026-12-
     }
     const into = decodeReplay(OLD_INTO_HYPERSPACE);
     expect(replayed(into, olderRules(1)).hyperspace.length).toBe(1);
-    // With this build's rules they would play differently: hyperspace not until a trillion, the ladders stretched.
+    // With this build's rules they would play differently: hyperspace not until ten billion, the ladders stretched.
     expect(stateCheck(replayed(into, {}))).not.toBe(into.check);
   });
 
   it('writes this build\'s rules into every new code, and an older build refuses one rather than playing it wrongly', () => {
-    expect(RULES).toBe(3);
+    expect(RULES).toBe(4);
     const run = playRun(4243, 300, 60 * 20);
     const code = encodeReplay(run.rec.replay(run.s), '');
     // the first character's top three bits are the version's: an escape (7, so W to Z) where 1 to 4 were
@@ -217,15 +217,32 @@ describe('codes made on an older build (hyperspace at a billion, before 2026-12-
     } finally {
       replayFlags.rules = RULES;
     }
-    // A code from a newer build's rules (4) is refused.
-    expect(() => decodeReplay(encodeReplay({ ...run.rec.replay(run.s), rules: 4 }))).toThrow(/newer build/);
+    // A code from a newer build's rules (5) is refused.
+    expect(() => decodeReplay(encodeReplay({ ...run.rec.replay(run.s), rules: 5 }))).toThrow(/newer build/);
+  });
+});
+
+describe('codes made on the trillion\'s rules (2 and 3, #298, a few hours of 2026-12-10)', () => {
+  it('play back with those rules: its thresholds, its ladders, and city ramps left standing before the strip', () => {
+    // (question 568 moved hyperspace to ten billion and took those ramps away: rules 4)
+    expect(olderRules(3)).toEqual({ ...TRILLION_RULES });
+    expect(olderRules(3).twoLaneByNumber).not.toBe(TRILLION_RULES.twoLaneByNumber);
+    expect(olderRules(4)).toEqual({});
+    const t = { ...base, ...olderRules(3) };
+    const run = playRun(4243, 300, 60 * 20, t);
+    const code = encodeReplay({ ...run.rec.replay(run.s), rules: 3 }, '');
+    const replay = decodeReplay(code);
+    expect(replay.rules).toBe(3);
+    const r = new Replayer(replay, { ...base, ...olderRules(3), startScore: replay.startScore, laneCount: replay.laneCount });
+    r.advance(replay.steps);
+    expect(stateCheck(r.state)).toBe(replay.check);
   });
 });
 
 describe('codes made on rules 2 (before mechs stomped and lifted their feet, 2026-12-10)', () => {
   it('play back exactly with no feet moving, and a run among the mechs plays differently with them', () => {
     // A run among the titans recorded with the feet off, as rules 2 had it, and written as a rules 2 code.
-    const t = { ...base, startScore: 1393, mechStomp: 0, mechLift: 0 };
+    const t = { ...base, ...olderRules(2), startScore: 1393 };
     const run = playRun(31, 0, 60 * 60, t);
     replayFlags.rules = 2;
     let code = '';
@@ -236,7 +253,7 @@ describe('codes made on rules 2 (before mechs stomped and lifted their feet, 202
     }
     const replay = decodeReplay(code);
     expect(replay.rules).toBe(2);
-    expect(olderRules(2)).toEqual({ mechStomp: 0, mechLift: 0 });
+    expect(olderRules(2)).toEqual({ ...TRILLION_RULES, mechStomp: 0, mechLift: 0 });
     const play = (rules: object) => {
       const r = new Replayer(replay, { ...base, ...rules, startScore: replay.startScore, laneCount: replay.laneCount });
       r.advance(replay.steps);

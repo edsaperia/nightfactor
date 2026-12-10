@@ -107,26 +107,27 @@ describe('bikes in two dimensions (Ed, 2026-12-08, question 496)', () => {
     expect(spec(2, 'today').riderScale).toBeLessThanOrEqual(1.08);
   });
 
-  it('takes the era from the whole number, at its boundaries: two powers of ten each, evenly from 2 to a trillion (Ed, 2026-12-10)', () => {
+  it('takes the era from the whole number, at its boundaries: a sixth of the way each, evenly to ten billion (Ed, 2026-12-10, question 568)', () => {
     expect(eraOf(2)).toBe('today');
-    expect(eraOf(99)).toBe('today');
-    expect(eraOf(100)).toBe('exo');
-    expect(eraOf(9_999)).toBe('exo');
-    expect(eraOf(10_000)).toBe('hover');
-    expect(eraOf(999_999)).toBe('hover');
-    expect(eraOf(1e6)).toBe('phase');
-    expect(eraOf(1e8)).toBe('light');
-    expect(eraOf(9_999_999_999)).toBe('light');
+    expect(eraOf(45)).toBe('today');
+    expect(eraOf(46)).toBe('exo');
+    expect(eraOf(2_149)).toBe('exo');
+    expect(eraOf(2_150)).toBe('hover');
+    expect(eraOf(99_999)).toBe('hover');
+    expect(eraOf(1e5)).toBe('phase');
+    expect(eraOf(4_639_999)).toBe('phase');
+    expect(eraOf(4.64e6)).toBe('light');
+    expect(eraOf(214_999_999)).toBe('light');
+    expect(eraOf(2.15e8)).toBe('star');
     expect(eraOf(1e10)).toBe('star');
-    expect(eraOf(1e12)).toBe('star');
     expect(eraOf(MAX_SCORE)).toBe('star');
-    // evenly spaced on the log scale: each era two powers of ten, the last ending where hyperspace starts
-    for (let i = 2; i < ERAS.length; i++) expect(ERAS[i].from / ERAS[i - 1].from).toBe(100);
-    expect(ERAS[ERAS.length - 1].from * 100).toBe(tuning.hyperspaceEnter);
+    // evenly spaced on the log scale: era k from 10^(10k/6), three figures (a whole number: 46), the last ending where hyperspace starts
+    for (let i = 1; i < ERAS.length; i++) expect(ERAS[i].from).toBe(Math.round(Number((10 ** ((10 * i) / 6)).toPrecision(3))));
+    expect(Math.log10(tuning.hyperspaceEnter / ERAS[ERAS.length - 1].from)).toBeCloseTo(10 / 6, 2);
   });
 
-  it('every era rides in the city below a trillion, and hyperspace starts at a trillion (Ed, 2026-12-10: "all the bikes are in the game")', () => {
-    expect(tuning.hyperspaceEnter).toBe(1e12);
+  it('every era rides in the city below ten billion, and hyperspace starts at ten billion (Ed, 2026-12-10: "all the bikes are in the game")', () => {
+    expect(tuning.hyperspaceEnter).toBe(1e10);
     for (const { era, from } of ERAS) {
       const n = Math.max(2, from);
       expect(n).toBeLessThan(tuning.hyperspaceEnter);
@@ -146,19 +147,19 @@ describe('bikes in two dimensions (Ed, 2026-12-08, question 496)', () => {
   it('never flickers at a boundary: up at once, back only below 90% of it', () => {
     expect(ERA_BACK).toBe(0.9);
     let era: Era = 'today';
-    era = nextEra(100, era);
+    era = nextEra(46, era);
     expect(era).toBe('exo');
-    for (const n of [99, 100, 99, 95, 91, 90]) {
+    for (const n of [45, 46, 45, 43, 42]) {
       era = nextEra(n, era);
       expect(era).toBe('exo');
     }
-    expect(nextEra(89, era)).toBe('today');
+    expect(nextEra(41, era)).toBe('today');
     // A wipeout's new 2 goes straight back to today's bikes, from any era.
     for (const { era: e } of ERAS) expect(nextEra(2, e)).toBe('today');
     // Several eras at once going up (a jump of the number by ramps is only +1, but a start at a high number).
-    expect(nextEra(2e9, 'today')).toBe('light');
+    expect(nextEra(1e7, 'today')).toBe('light');
     // Down past two boundaries at once goes to the number's own era.
-    expect(nextEra(5_000, 'phase')).toBe('exo');
+    expect(nextEra(1_000, 'phase')).toBe('exo');
     // A number swinging at every boundary changes era only once on the way up.
     for (const { era: e, from } of ERAS.slice(1)) {
       let now = nextEra(from, 'today');
@@ -169,19 +170,19 @@ describe('bikes in two dimensions (Ed, 2026-12-08, question 496)', () => {
   });
 
   it('says which era is coming, 3% ahead of a boundary either way, so its bikes are built before the change', () => {
-    expect(eraAhead(9_600, 'exo')).toBeNull();
-    expect(eraAhead(9_700, 'exo')).toBe('hover');
-    expect(eraAhead(9_999, 'exo')).toBe('hover');
-    expect(eraAhead(10_000, 'hover')).toBeNull();
-    expect(eraAhead(9_400, 'hover')).toBeNull();
-    expect(eraAhead(9_299, 'hover')).toBe('exo');
-    expect(eraAhead(8_999, 'hover')).toBeNull();
-    expect(eraAhead(97, 'today')).toBe('exo');
-    expect(eraAhead(0.98e10, 'light')).toBe('star');
+    expect(eraAhead(2_080, 'exo')).toBeNull();
+    expect(eraAhead(2_086, 'exo')).toBe('hover');
+    expect(eraAhead(2_149, 'exo')).toBe('hover');
+    expect(eraAhead(2_150, 'hover')).toBeNull();
+    expect(eraAhead(2_000, 'hover')).toBeNull();
+    expect(eraAhead(1_999, 'hover')).toBe('exo');
+    expect(eraAhead(1_934, 'hover')).toBeNull();
+    expect(eraAhead(45, 'today')).toBe('exo');
+    expect(eraAhead(0.98 * 2.15e8, 'light')).toBe('star');
     expect(eraAhead(MAX_SCORE, 'star')).toBeNull();
     // Whatever it says is coming is where the number goes next, once it crosses.
-    for (const n of [9_700, 9_999]) expect(nextEra(10_000, 'exo')).toBe(eraAhead(n, 'exo'));
-    expect(nextEra(8_999, 'hover')).toBe(eraAhead(9_299, 'hover'));
+    for (const n of [2_086, 2_149]) expect(nextEra(2_150, 'exo')).toBe(eraAhead(n, 'exo'));
+    expect(nextEra(1_934, 'hover')).toBe(eraAhead(1_999, 'hover'));
   });
 
   it('draws every family in every era: the family itself today, the era\'s own body after', () => {
