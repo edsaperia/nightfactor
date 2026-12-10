@@ -18,7 +18,7 @@
  */
 import * as THREE from 'three';
 import { pick, range, type Rng } from '../sim/rng';
-import { C, cylGeo, dim, Kit, L, PLASMA, type Colour, type V3 } from './obstacleModels';
+import { C, cylGeo, dim, Kit, L, PLASMA, SPHERE, type Colour, type V3 } from './obstacleModels';
 import type { MachineBuilt } from './bigMachines';
 import { chevrons, FADED, fire, lamp, LX, OLIVE } from './obstacleKit';
 import { MACHINE } from './bigMachines';
@@ -1035,6 +1035,119 @@ export function heavyMech(k: Kit, H: number, b: number, rng: Rng, design: MechDe
   k.camo = 0;
   // (Its masts and stacks reach a little over H: test/mechs.test.ts checks nothing is drawn above `top`.)
   return { top: H * 1.15, debris: paint, light: b === 2 ? LX.ember.clone() : undefined, lightPower: 50 };
+}
+
+/**
+ * A scout mech (Ed, 2026-12-10, question 567: the scout class, 37 to 97, "small digitigrade biped, open frame,
+ * cockpit pod"; it replaces the delivery mech and the light mechs), `H` tall, in its lane at `cx`: two reverse-jointed
+ * legs (hip, a knee forward, a high heel behind, long feet with three toes and a spur), a rounded cockpit pod with lit
+ * glazing and a pilot inside, an open frame of tubes round it, a weapon pod either side (a rocket pod, a twin gun), a
+ * sensor on top that scans and follows the riders, an engine and thruster behind, a whip antenna. Below 2.0 units its
+ * legs and feet keep to the lane, and its armoured apron and the rubble it stands in close the lane between its legs,
+ * as the heavy mechs' do. It moves as they do (motion.ts): steps or shifts its weight, its pod twists and turns to
+ * the riders, its weapon pods lift. Builds: 0 as found, 1 another pose, 2 burning. `toward` turns it to face you.
+ */
+export function scoutMech(k: Kit, H: number, b: number, rng: Rng, cx = 0, toward = false, faction?: Faction): MachineBuilt {
+  const look = faction ? FACTIONS[faction] : null;
+  const paint = pick(rng, look && look.paints.length ? look.paints : [MACHINE.mineYellow, FADED.sage, MACHINE.warGrey, FADED.teal, OLIVE]);
+  const s = H / 8;
+  const hipY = H * 0.5;
+  const f: Frame = { k, s, paint, b, live: b !== 2, moves: true, hurt: b === 2, pose: b === 1 ? 0.35 : 0, tint: look ? look.tint : 0.6, toward };
+  k.trim = look ? look.trim : 0.5;
+  k.tint = f.tint;
+  if (look) livery(k, look, s, rng);
+  const lx = Math.min(0.35 * s, 0.4);
+  k.frame([cx, 0, 0], [0, toward ? Math.PI : 0, 0], 1, () => {
+    for (const side of [-1, 1]) {
+      const x = side * lx;
+      const z = side * 0.9 * s;
+      const hip: V3 = [side * 0.85 * s, hipY, z * 0.4];
+      const knee: V3 = [x, Math.max(hipY - 1.5 * s, CLEAR + 0.15), z - 1.2 * s];
+      const heel: V3 = [x, Math.max(1.0 * s, 0.7), z + 0.9 * s];
+      const ball: V3 = [x, 0.25 * s, z - 0.2 * s];
+      part(f, outer(f, 'mechLeg'), hip, null, () => part(f, 'mechStep', hip, [1, 0, 0], () => {
+        // The hip joint, a thigh forward to the knee, a long shin back to the heel, the foot down to the toes.
+        k.cyl('metal', C.gunmetal, hip, 0.5 * s, 0.8 * s, 'x', 12);
+        k.beam('paint', paint, hip, knee, 0.75 * s, 0.9 * s);
+        block(k, dim(paint, 0.85), [knee[0], knee[1] + 0.15 * s, knee[2] - 0.35 * s], [Math.min(0.75 * s, 0.75), 0.9 * s, 0.5 * s], 0.25, [0.3, 0, 0]);
+        k.beam('paint', dim(paint, 0.9), knee, heel, Math.min(0.55 * s, 0.6), 0.6 * s);
+        k.beam('metal', C.chrome, [knee[0], knee[1] - 0.3 * s, knee[2] + 0.35 * s], [heel[0], heel[1] + 0.4 * s, heel[2] - 0.1 * s], 0.14 * s);
+        k.cyl('metal', C.gunmetal, heel, 0.32 * s, Math.min(0.6 * s, 0.5), 'x', 10);
+        k.beam('metal', C.gunmetal, heel, ball, Math.min(0.4 * s, 0.45), 0.45 * s);
+        // Three toes splayed forward and a spur behind, all in the lane.
+        for (const t of [-1, 0, 1]) k.beam('paint', C.dark, ball, [x + t * Math.min(0.25 * s, 0.25), 0.05, ball[2] - 1.1 * s], Math.min(0.22 * s, 0.25), 0.2 * s);
+        k.beam('paint', C.dark, ball, [x, 0.05, ball[2] + 0.8 * s], Math.min(0.2 * s, 0.22), 0.18 * s);
+        k.box('glow', LX.reflect, [x + side * Math.min(0.29 * s, 0.3), heel[1], heel[2]], [0.01, 0.12 * s, 0.5 * s]);
+      }, side > 0 ? 0.5 : 0));
+    }
+    // The hip block; and between its feet, the supply crates it guards over a little rubble, as high as a rider's
+    // shoulders and across the lane: no way between its legs (its legs stay open above them).
+    part(f, outer(f, 'mechPelvis'), [0, hipY + 0.4 * s, 0], null, () => block(k, C.gunmetal, [0, hipY + 0.1 * s, 0], [2.0 * s, 0.9 * s, 1.6 * s], 0.25));
+    k.side('paint', C.concrete, [[-1.4 * s, 0], [-0.8 * s, 0.35], [0.6 * s, 0.4], [1.3 * s, 0]], 2.2, 0);
+    const crate = [0x5a5a3a, 0x6a4a2a, 0x3a4a3a, 0x7a6a4a];
+    for (const cx2 of [-0.53, 0.53]) {
+      const c = pick(k.seeds, crate);
+      k.box('metal', c, [cx2, 0.6, 0.2 * s], [1.0, 1.2, 1.5], [0, range(k.seeds, -0.06, 0.06), 0]);
+      k.box('metal', C.dark, [cx2, 0.6, 0.2 * s + 0.76], [0.8, 0.08, 0.01]);
+    }
+    k.box('metal', pick(k.seeds, crate), [range(k.seeds, -0.3, 0.3), 1.45, 0.2 * s], [0.9, 0.5, 1.1], [0, range(k.seeds, -0.3, 0.3), 0]);
+    k.tint = 0;
+    k.box('glow', LX.reflect, [0, 0.95, 0.2 * s + 0.76], [1.6, 0.07, 0.01]);
+    k.tint = f.tint;
+    const waist: V3 = [0, hipY + 0.5 * s, 0];
+    part(f, outer(f, 'mechTorso'), waist, null, () => k.frame(waist, [-0.04, b === 1 ? 0.35 : 0, 0], 1, () => {
+      // The cockpit pod: a rounded hull, its glazing lit, a pilot's shape inside, an armoured brow.
+      k.put('paint', paint, SPHERE, [0, 1.1 * s, -0.2 * s], [2.6 * s, 2.0 * s, 3.0 * s]);
+      k.put('metal', C.glass, SPHERE, [0, 1.35 * s, -1.05 * s], [1.7 * s, 1.0 * s, 1.5 * s]);
+      k.tint = 0;
+      k.box('glow', L.window, [0, 1.2 * s, -1.55 * s], [0.9 * s, 0.25 * s, 0.02]);
+      k.box('paint', C.dark, [0.15 * s, 1.45 * s, -1.2 * s], [0.35 * s, 0.6 * s, 0.35 * s]);
+      if (look) lamp(k, look.light, [0, 1.95 * s, -1.0 * s], [1.0 * s, 0.07 * s, 0.4 * s]);
+      k.tint = f.tint;
+      block(k, dim(paint, 0.8), [0, 2.0 * s, -0.4 * s], [1.9 * s, 0.35 * s, 1.8 * s], 0.3, [0.12, 0, 0]);
+      // The open frame: a roll cage of tubes round the pod, from the hip block up and over.
+      for (const side of [-1, 1]) {
+        k.beam('metal', C.gunmetal, [side * 0.8 * s, -0.4 * s, 0.4 * s], [side * 1.45 * s, 1.0 * s, 0.2 * s], 0.16 * s);
+        k.beam('metal', C.gunmetal, [side * 1.45 * s, 1.0 * s, 0.2 * s], [side * 0.9 * s, 2.2 * s, 0.3 * s], 0.16 * s);
+        k.beam('metal', C.gunmetal, [side * 1.45 * s, 1.0 * s, 0.2 * s], [side * 1.2 * s, 0.9 * s, -1.7 * s], 0.14 * s);
+        // Headlamps under the chin.
+        lamp(k, LX.white, [side * 0.55 * s, 0.35 * s, -1.6 * s], [0.3 * s, 0.18 * s, 0.05], side > 0 && k.roll(0.4) ? k.failing() : 0);
+        // A weapon pod either side on a short arm, lifted to aim and lowered: a rocket pod (left), a twin gun (right).
+        const sh: V3 = [side * 1.5 * s, 1.0 * s, 0];
+        arm(f, 'mechLevel', sh, side, () => {
+          k.beam('metal', C.gunmetal, sh, [side * 2.0 * s, 0.9 * s, -0.2 * s], 0.3 * s);
+          if (side < 0) {
+            block(k, dim(paint, 0.9), [side * 2.2 * s, 0.9 * s, -0.5 * s], [0.9 * s, 0.9 * s, 1.6 * s], 0.2);
+            k.tint = 0;
+            for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) lamp(k, L.red, [side * 2.2 * s + (i - 0.5) * 0.4 * s, 0.9 * s + (j - 0.5) * 0.4 * s, -1.31 * s], [0.16 * s, 0.16 * s, 0.01]);
+            k.tint = f.tint;
+          } else {
+            k.box('metal', C.gunmetal, [side * 2.2 * s, 0.9 * s, -0.3 * s], [0.6 * s, 0.6 * s, 1.0 * s]);
+            for (const dy of [-0.13, 0.13]) k.cyl('metal', C.dark, [side * 2.2 * s, (0.9 + dy) * s, -1.6 * s], 0.08 * s, 1.8 * s, 'z', 6);
+          }
+        });
+      }
+      // A sensor on top that scans, and follows the riders when they are in front.
+      head(f, [0, 2.2 * s, -0.2 * s], () => {
+        k.cyl('metal', C.gunmetal, [0, 2.4 * s, -0.2 * s], 0.35 * s, 0.4 * s, 'y', 10);
+        k.box('paint', C.gunmetal, [0, 2.7 * s, -0.3 * s], [0.9 * s, 0.35 * s, 0.6 * s]);
+        lamp(k, L.cool, [0, 2.7 * s, -0.61 * s], [0.6 * s, 0.1 * s, 0.02]);
+      });
+      // The engine behind: a block with a thruster bell and fins, a whip antenna with a lamp.
+      block(k, dim(paint, 0.7), [0, 0.9 * s, 1.5 * s], [1.6 * s, 1.3 * s, 1.0 * s], 0.25);
+      bell(k, [0, 0.8 * s, 2.0 * s], 0.45 * s, f.live);
+      for (let i = 0; i < 3; i++) k.box('metal', C.gunmetal, [(i - 1) * 0.45 * s, 1.65 * s, 1.5 * s], [0.08 * s, 0.4 * s, 0.9 * s]);
+      k.cyl('metal', C.steel, [-0.6 * s, 2.9 * s, 1.3 * s], 0.03 * s, 2.4 * s, 'y', 5);
+      lamp(k, L.red, [-0.6 * s, 4.1 * s, 1.3 * s], [0.12 * s, 0.12 * s, 0.12 * s], k.failing());
+      k.tint = 0;
+      if (b === 2) fire(k, [0.3 * s, 1.6 * s, 0.6 * s], 1.0 * s);
+    }));
+  });
+  k.trim = 1;
+  k.tint = 0;
+  k.recolour = null;
+  k.camo = 0;
+  return { top: H * 1.15, debris: paint, light: b === 2 ? LX.ember.clone() : undefined, lightPower: 40 };
 }
 
 /**
