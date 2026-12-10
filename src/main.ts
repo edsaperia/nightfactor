@@ -198,6 +198,14 @@ if (params.get('trio') === 'often') {
   tuning.threeLaneChance = 1;
   tuning.threeLaneOpen = 1;
 }
+// ?longwreck=often: every long vehicle that can lie on a diagonal does: every thing of 37 to 61 across three or four
+// lanes where it can (tuning.wideVehicles 1, half the heavy ones across four), and every pair of 37 to 61 left
+// (diagonalPairs 1), for review (?score=53); ?longwreck=0 none, or a share for both.
+if (params.has('longwreck')) {
+  const often = params.get('longwreck') === 'often';
+  tuning.wideVehicles = tuning.diagonalPairs = often ? 1 : Number(params.get('longwreck')) || 0;
+  if (often) tuning.wideFour = 0.5;
+}
 // ?arch=often (with ?trio=often): every three-lane titan is an arch over its middle lane; ?arch=0 none.
 if (params.has('arch')) tuning.titanArches = params.get('arch') === 'often' ? 1 : Number(params.get('arch')) || 0;
 if (params.get('machines') === '0') tuning.bigMachines = false;

@@ -147,7 +147,8 @@ describe('wider lanes: play is exactly unchanged (Ed, 2026-12-06)', () => {
     expect(tally.mixedWalls).toBeGreaterThan(2);
     expect(tally.wallCleared).toBeGreaterThan(2);
     expect(tally.twoLane).toBeGreaterThan(20);
-    expect(tally.jump).toBeGreaterThan(10);
+    // (11 before long vehicles on a diagonal, 2026-12-10: their lanes' rows shift a jump or two)
+    expect(tally.jump).toBeGreaterThan(8);
     expect(tally.smash).toBeGreaterThan(100);
     expect(tally.hit).toBeGreaterThan(50);
     expect(tally.crash).toBeGreaterThan(5);

@@ -40,8 +40,10 @@ const VERSION_PUZZLE = 2;
  * and 574): the code carries the options the run started with and every change made while it was played (MIX_RULES). A code from rules 2 on starts with ESCAPE in the
  * version's place, then its rules (golomb), then the version as before; so an older build refuses it (as a version 7
  * code) rather than playing it wrongly, and this build plays an older code with the rules it was made on (olderRules).
+ * 7: long vehicles on a diagonal across two, three or four lanes at their full size, each lane where the vehicle crosses it
+ * (tuning.diagonalPairs, wideVehicles; Ed, 2026-12-10, question 566).
  */
-export const RULES = 6;
+export const RULES = 7;
 /** The rules from which a code carries its obstacle-mix options (older codes: Classic, and no changes). */
 export const MIX_RULES = 6;
 const ESCAPE = 7;
@@ -49,8 +51,10 @@ const ESCAPE = 7;
 export function olderRules(rules: number): Partial<Tuning> {
   // (no moving traffic before rules 5)
   const noFeet: Partial<Tuning> = { ...(rules < 3 ? { mechStomp: 0, mechLift: 0 } : {}), ...(rules < 5 ? { carTraffic: 0 } : {}) };
+  // (Before rules 7 no long vehicle lay on a diagonal across two lanes, nor across three or four.)
+  const noDiagonals: Partial<Tuning> = rules < 7 ? { diagonalPairs: 0, wideVehicles: 0 } : {};
   const was = rules < 2 ? BILLION_RULES : rules < 4 ? TRILLION_RULES : null;
-  return was ? { ...was, twoLaneByNumber: was.twoLaneByNumber.map((p) => [...p] as [number, number]), ...noFeet } : noFeet;
+  return was ? { ...was, twoLaneByNumber: was.twoLaneByNumber.map((p) => [...p] as [number, number]), ...noFeet, ...noDiagonals } : { ...noFeet, ...noDiagonals };
 }
 /** In words, for the pause screen: what an older code's rules were. */
 export function olderRulesText(rules: number): string {
@@ -58,7 +62,8 @@ export function olderRulesText(rules: number): string {
   if (rules < 3) return 'made on an older build (hyperspace at a trillion, before mechs stomped and lifted their feet)';
   if (rules < 4) return 'made on an older build (hyperspace at a trillion, the obstacle ladders stretched to it, city ramps before the strip)';
   if (rules < 5) return 'made on an older build (no moving traffic)';
-  return rules < MIX_RULES ? 'made on an older build (the Classic obstacle mix)' : '';
+  if (rules < MIX_RULES) return 'made on an older build (the Classic obstacle mix)';
+  return rules < 7 ? 'made on an older build (before long vehicles lay on a diagonal across two to four lanes)' : '';
 }
 /** Whether runs recorded now have the puzzle field on (main.ts sets it from the tuning), and the rules they are made on. */
 export const replayFlags = { puzzle: false, rules: RULES };

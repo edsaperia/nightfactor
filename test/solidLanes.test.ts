@@ -5,12 +5,14 @@
  * the piece blocks. A lane is see-through where, at some place across it, nothing is met from the road up to a bike's
  * height within the first half of the hit-box's length while something stands over that place (daylight under a body
  * or between legs, not merely the room beside a narrow thing like a cone). No such gap may be wider than 10 cm drawn.
+ * Daylight under a vehicle's chassis is what it looks like (Ed, 2026-12-10: "why? daylight under them is what they look
+ * like"): a gap lower than a bike and its rider could pass through (CLEARANCE) is not a way through, and nothing fills it.
  *
  * And a titan arch's passage is the opposite: its middle lane is clear all the way through, up to well over a bike.
  */
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { boxOf, CATALOGUE, catalogueModel, variantModel, type Variant } from '../src/render/obstacleCatalogue';
+import { boxOf, CATALOGUE, catalogueModel, diagonalBoxes, variantModel, type Variant } from '../src/render/obstacleCatalogue';
 import { COLUMN } from '../src/render/obstacleKit';
 import type { Model } from '../src/render/obstacleModels';
 import { ARCH_CLEAR } from '../src/render/bigMachines';
@@ -29,8 +31,13 @@ function first(meshes: THREE.Mesh[], from: THREE.Vector3, dir: THREE.Vector3): T
 
 /** Ride height in model units: the drawing is 1.25 larger and 1.3 taller, so 0.95 is about 1.5 m, a rider's shoulders. */
 const RIDE_TOP = 0.95;
-/** Below this clearance (0.65 m drawn) a gap is a vehicle's ground clearance, not a way through. */
-const CLEARANCE = 0.4;
+/**
+ * Below this clearance a gap is daylight under a chassis, not a way through: two thirds of a rider's shoulders (RIDE_TOP,
+ * about 1.5 m: a bike in play always carries its rider), so 1.0 m drawn at the hazard look's height (1.25 × 1.3) and
+ * 0.78 m without it. It was 0.4 (0.65 m) until 2026-12-10, when vehicles were given skirts down to the road to pass;
+ * Ed: no skirts, daylight under them, and the rule is about what a bike could get through.
+ */
+const CLEARANCE = RIDE_TOP * (2 / 3);
 /** Across each lane, places this far apart, 0.5 either side of its centre (a bike's width and then some). */
 const STEP_X = 0.05;
 
@@ -38,7 +45,7 @@ const STEP_X = 0.05;
  * The widest see-through gap in each of a model's lanes, model units (0 where it is solid). `half` is its hit-box's
  * half length: a lane counts as closed where something is met within that much of its end facing you (by z = 0).
  */
-function gaps(m: Model, lanes: number, _half: number): number[] {
+function gaps(m: Model, lanes: number, _half: number, boxes: number[] = []): number[] {
   const meshes = meshesOf(m);
   const back = new THREE.Vector3(0, 0, -1);
   const up = new THREE.Vector3(0, 1, 0);
@@ -51,7 +58,8 @@ function gaps(m: Model, lanes: number, _half: number): number[] {
       let clear = RIDE_TOP + 1;
       for (let y = 0.05; y <= RIDE_TOP; y += 0.05) {
         const hit = first(meshes, new THREE.Vector3(x, y, 80), back);
-        if (hit && hit.point.z >= 0) {
+        // (A long vehicle on a diagonal: each lane's box stands where the vehicle crosses it, `boxes`, relative to the first.)
+        if (hit && hit.point.z >= (boxes[lane] ?? 0)) {
           clear = y;
           break;
         }
@@ -74,7 +82,8 @@ describe('what blocks a lane looks solid across it at ride height', () => {
   const check = (v: Variant, variation: number) => {
     const cls = v.classes[v.classes.length - 1];
     for (let b = 0; b < v.builds * (v.angles ?? 1); b++) {
-      const g = gaps(variantModel(v, b, cls, variation), v.lanes, halfOf(cls));
+      const boxes = v.diagonal ? diagonalBoxes(boxOf(cls as Exclude<SizeClass, 'huge'>), v.lanes, b & 1 ? 1 : -1)! : [];
+      const g = gaps(variantModel(v, b, cls, variation), v.lanes, halfOf(cls), boxes);
       g.forEach((w, lane) => {
         if (w > 0.08) failures.push(`${v.id} build ${b} variation ${variation} (${cls}): lane ${lane} shows a gap ${w.toFixed(2)} wide`);
       });

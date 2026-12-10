@@ -277,7 +277,6 @@ export function missileCarrier(k: Kit, box: MachineBox, b: number, rng: Rng): Ma
   truckCab(k, -hl, 2.0, hw * 1.9, H * 0.42, paint, { hazards: true });
   k.box('paint', C.graphite, [0, 0.6, 0.6], [hw * 1.5, 0.35, hl * 1.7]);
   axles(k, hw, [-hl + 0.9, -hl + 2.1, hl - 2.4, hl - 1.2], 0.48, 0.34);
-  belly(k, -hw + 0.38, hw - 0.38, -hl * 0.95, hl * 0.97, 0.6);
   // The erector: a canister raised at an angle over the back, pivoting near the tail.
   const raise = b === 1 ? 0.12 : 0.42;
   k.frame([0, 1.0, hl * 0.85], [raise, 0, 0], 1, () => {

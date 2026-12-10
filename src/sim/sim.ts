@@ -15,7 +15,8 @@
 import { chance, int, makeRng, rand, range, type Rng } from './rng';
 import { factorise, LARGEST_PRIME, MAX_SCORE, prevPrime, primeAbove, primeAtLogShare, primeAtShare, primeIndex, type Factor } from './primes';
 import { tuning as defaultTuning, type Tuning } from './tuning';
-import { CLASS_SHAPE, classForLevel, hugeKind, hugeStackHeight, titanFlanks, type SizeClass } from './sizeClasses';
+import { diagonalOf } from './diagonal';
+import { CLASS_SHAPE, classForLevel, hugeKind, hugeStackHeight, spanPrimes, titanFlanks, type SizeClass } from './sizeClasses';
 import { RUNUP_CLEAR_MAX, runupClearBefore, runupLength } from './rampRunup';
 import { drawbridgeClear, kindAt, planCrossing, RIVER, type Crossing } from './crossings';
 import { CHEVRON_AFTER, CHEVRON_LEAD, inRampLanes, puzzleSpan, sidesOfSpan, spanOfSides, STRIP_METRES_PER_T, STRIP_T0 } from './shapeRows';
@@ -286,11 +287,18 @@ export interface Obstacle {
   pair?: number;
   pairLane?: number;
   /**
-   * one lane of a three-lane titan (tuning.bigMachines): the ids of its three lanes, left to right, and
-   * their lanes (the leftmost draws the piece). Each lane keeps its own prime and is judged on its own.
+   * one lane of a piece across three or more lanes: a three-lane titan (tuning.bigMachines), or a long vehicle lying
+   * across three or four (tuning.wideVehicles): the ids of its lanes, left to right, and their lanes (the leftmost
+   * draws the piece). Each lane keeps its own prime and is judged on its own.
    */
-  trio?: [number, number, number];
-  trioLanes?: [number, number, number];
+  trio?: number[];
+  trioLanes?: number[];
+  /**
+   * one lane of a long vehicle on a diagonal across its lanes (a pair, tuning.diagonalPairs, or across three or four,
+   * tuning.wideVehicles; Ed, 2026-12-10, question 566): which way it lies, 1 with its right end the nearer to the bikes,
+   * -1 its left. Each lane stands at its own distance along the road, where the vehicle crosses it (diagonal.ts).
+   */
+  slant?: 1 | -1;
   /**
    * one of the two outer lanes of a titan arch (tuning.titanArches): its middle lane (`trioLanes[1]`) is the
    * passage, open in the rules; the middle's id in `trio` is never an obstacle. Each outer lane is judged as a
@@ -1400,7 +1408,7 @@ function collide(s: SimState, t: Tuning, events: SimEvent[]): void {
       const toward = o.pairLane === undefined || (o.foot && footOpen({ foot: o.foot, lane: o.pairLane })) ? 0 : Math.sign(o.pairLane - o.lane);
       // (A titan arch's outer lanes do not: its middle lane is the passage.)
       const left = o.trioLanes && !o.arch ? o.lane > o.trioLanes[0] : false;
-      const right = o.trioLanes && !o.arch ? o.lane < o.trioLanes[2] : false;
+      const right = o.trioLanes && !o.arch ? o.lane < o.trioLanes[o.trioLanes.length - 1] : false;
       const bike = lanes.findIndex((lane, i) => {
         if (s.factors[i].air) return false;
         const dx = lane - o.lane;
@@ -1574,6 +1582,7 @@ function spawnRows(s: SimState, t: Tuning): void {
       s.nextWallRow = s.rows + int(s.wallRng, t.wallGapMin, Math.max(t.wallGapMin, t.wallGapMax));
     } else {
       if (bigMachines(t) && !strip) trioUp(s, t, row, branches);
+      if (t.wideVehicles > 0 && !strip) wideUp(s, t, row, branches);
       if (t.twoLane && !strip) pairUp(s, t, row, branches);
       if (bigMachines(t) && !strip && (t.mechStomp > 0 || t.mechLift > 0)) footUp(s, t, row, branches);
       s.obstacles.push(...row);
@@ -3037,6 +3046,30 @@ function pairUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
       if (onDrawbridge(s, t, a.d, length)) continue;
       a.kind = b.kind = kind;
     }
+    // A long vehicle (37 to 61) lies on a diagonal across the two lanes `diagonalPairs` of the time it can, at its full
+    // size (Ed, 2026-12-10, question 566): each lane where the vehicle crosses it, the nearer `stagger` metres nearer the
+    // bikes (diagonalStagger). Not near a fork ahead, and only where every lane's box is clear (diagonalClear).
+    if (!machine && (a.kind === 'truck' || a.kind === 'heavy') && a.kind === b.kind && t.diagonalPairs > 0
+      && hash3(s.seed, a.row, a.lane ^ 0x6d1a) % 1000 < t.diagonalPairs * 1000 && !(s.fork && a.d + reach >= s.fork.d - 60)) {
+      const slant: 1 | -1 = hash3(s.seed, a.row, a.lane ^ 0x19c3) % 2 ? 1 : -1;
+      const st = diagonalStagger(a.level, 2, slant, t);
+      if (st) {
+        const ds = [a.d - st[0], a.d - st[1]];
+        const near = Math.min(...ds) - reach;
+        const r = roadAt(s, near);
+        if (a.lane >= r.left && b.lane <= r.right && diagonalClear(s, t, [a.lane, b.lane], ds, reachOf(a.kind), [...s.obstacles, ...row], new Set([a.id, b.id]))) {
+          a.d = ds[0];
+          b.d = ds[1];
+          a.slant = b.slant = slant;
+          a.pair = b.id;
+          a.pairLane = b.lane;
+          b.pair = a.id;
+          b.pairLane = a.lane;
+          i++;
+          continue;
+        }
+      }
+    }
     b.d = a.d;
     a.pair = b.id;
     a.pairLane = b.lane;
@@ -3222,6 +3255,137 @@ function moveFeet(s: SimState, t: Tuning, events: SimEvent[]): void {
     if (o.d - s.dist <= reach) {
       f.done = true;
       events.push({ type: f.kind, obstacle: o });
+    }
+  }
+}
+
+/** The lane width the rules lay a diagonal on (the game's, 3 m since 2026-12-06); the drawing lays it on its own. */
+const DIAGONAL_LANE = 3.0;
+
+/**
+ * Where each lane of a long vehicle of `level`'s class lying on a diagonal across `lanes` lanes stands along the road
+ * (diagonal.ts; Ed, 2026-12-10, question 566: at its full size, never shrunk): metres nearer to the bikes than its
+ * farthest lane, left to right, its right end the nearer when `slant` is 1. Null for anything not of the large classes,
+ * or a vehicle of its class too short to reach across that many lanes (37 to 43 across four).
+ */
+export function diagonalStagger(level: number, lanes: number, slant: 1 | -1, t: Tuning): number[] | null {
+  if (!t.sizeClasses) return null;
+  const cls = classForLevel(level, bigMachines(t));
+  if (cls !== 'truck' && cls !== 'heavy') return null;
+  const box = CLASS_SHAPE[cls];
+  // (On the game's lane width whatever the drawing's, so play is the same at any width: test/widerLanes.test.ts.)
+  const d = diagonalOf(box.halfLength * 2, box.halfWidth * 2, lanes, DIAGONAL_LANE / OBSTACLE_SCALE, box.halfLength, slant);
+  if (!d) return null;
+  const far = Math.min(...d.boxes);
+  return d.boxes.map((z) => (z - far) * OBSTACLE_SCALE);
+}
+
+/**
+ * Whether a long vehicle's lanes, each at its own distance `ds[i]` in lane `lanes[i]`, are clear to stand there: none of
+ * its lanes' boxes in a jump ramp's clear stretch, on a drawbridge, back in the clear road, near hyperspace, or within
+ * reach of anything else already placed in that lane (`others`: the obstacles placed and the row's own, itself aside).
+ */
+function diagonalClear(s: SimState, t: Tuning, lanes: number[], ds: number[], reach: number, others: Obstacle[], self: Set<number>): boolean {
+  for (let i = 0; i < lanes.length; i++) {
+    const d = ds[i];
+    if (d - reach <= s.clearRoadTo || nearRamp(s, t, lanes[i], d, reach) || onDrawbridge(s, t, d, reach) || nearHyperspace(s, d - reach - 40, d + reach + 40)) return false;
+    for (const o of others) {
+      if (self.has(o.id) || Math.abs(o.lane - lanes[i]) > 0.6) continue;
+      if (Math.abs(o.d - d) < reach + reachOf(o.kind) + 2) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Long vehicles across three or four lanes (Ed, 2026-12-10: "and long vehicles can also be across three or more lanes
+ * if they are long / at different angles"): a thing of the large classes (37 to 61) in a row becomes one long vehicle
+ * lying across its lane and its neighbours, `wideVehicles` of the time when it can, decided by hash so no random
+ * number is drawn; four lanes `wideFour` of those times (the heavy class only: 47 to 61 has four primes, one for each
+ * lane), else three. Modelled on the three-lane titans (trioUp): a neighbour lane the row had blocked (not with an enemy
+ * rider) joins it; an open one is taken only if the row still leaves `wideOpen` lanes open on that road. Each lane stays
+ * its own obstacle with its own hit-box and its own prime of the class (spanPrimes), all level with the first. Only
+ * on a road of at least its lanes and `wideOpen` more; never within 60 m of a fork ahead nor beyond it (so never across
+ * its split); never where the road's lanes change within its reach; none of its length in a jump ramp's clear stretch, on
+ * a drawbridge, near hyperspace or back in the clear road after a respawn. Runs after trioUp and before pairUp,
+ * which leaves its lanes alone. With wideVehicles 0 nothing changes: a seeded run is exactly as before.
+ */
+function wideUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]): void {
+  const byLane = new Map<number, Obstacle>();
+  const riders = new Set<number>();
+  for (const o of row) {
+    if (o.kind === 'rider') riders.add(o.lane);
+    else byLane.set(o.lane, o);
+  }
+  const sorted = [...byLane.values()].sort((x, y) => x.lane - y.lane);
+  for (const m of sorted) {
+    if (m.trio || m.pair !== undefined || m.variety) continue;
+    const cls = classForLevel(m.level, bigMachines(t));
+    if (cls !== 'truck' && cls !== 'heavy') continue;
+    if (hash3(s.seed, m.row, m.lane ^ 0x71de) % 1000 >= t.wideVehicles * 1000) continue;
+    const n = cls === 'heavy' && hash3(s.seed, m.row, m.lane ^ 0x4f0a) % 1000 < t.wideFour * 1000 ? 4 : 3;
+    const reach = reachOf(m.kind);
+    if (m.d - reach <= s.clearRoadTo || onDrawbridge(s, t, m.d, reach) || nearHyperspace(s, m.d - reach - 40, m.d + reach + 40)) continue;
+    // Nowhere near a fork: not within 60 m before it, nor beyond it while it is still ahead (a branch's lanes are fewer).
+    if (s.fork && m.d + reach + 3 >= s.fork.d - 60) continue;
+    // Where it lies, from its lane leftward, the first that fits (in an order from the hash).
+    const shift0 = hash3(s.seed, m.row, m.lane ^ 0x2b9) % n;
+    let lanes: number[] | null = null;
+    for (let k = 0; k < n && !lanes; k++) {
+      const from = m.lane - ((shift0 + k) % n);
+      const span = Array.from({ length: n }, (_, i) => from + i);
+      const L = span[0];
+      const R = span[n - 1];
+      const road = branches.find((r) => L >= r.left && R <= r.right);
+      if (!road || road.right - road.left + 1 < n + t.wideOpen) continue;
+      if (span.some((l) => riders.has(l) || byLane.get(l)?.trio || byLane.get(l)?.pair !== undefined)) continue;
+      // An open lane is taken only if the row still leaves wideOpen lanes open on this road (its riders blocking).
+      const taking = span.filter((l) => !byLane.has(l)).length;
+      let blocked = 0;
+      for (let l = road.left; l <= road.right; l++) if (byLane.has(l) || riders.has(l)) blocked++;
+      if (road.right - road.left + 1 - blocked - taking < t.wideOpen) continue;
+      let steady = true;
+      for (const dd of [-reach - 3, 0, reach + 3]) {
+        const r = roadAt(s, m.d + dd);
+        if (L < r.left || R > r.right || r.right - r.left + 1 < n + t.wideOpen) steady = false;
+      }
+      if (!steady) continue;
+      if (span.some((lane) => nearRamp(s, t, lane, m.d, reach))) continue;
+      lanes = span;
+    }
+    if (!lanes) continue;
+    // On a diagonal across its lanes at its full size (Ed, 2026-12-10, question 566): each lane where the vehicle crosses
+    // it (diagonalStagger), the farthest at the row's place; every lane's box clear of anything else in that lane.
+    const slant: 1 | -1 = hash3(s.seed, m.row, m.lane ^ 0x19c3) % 2 ? 1 : -1;
+    const st = diagonalStagger(m.level, n, slant, t);
+    if (!st) continue;
+    const ds = st.map((x) => m.d - x);
+    const span = lanes;
+    const near = roadAt(s, Math.min(...ds) - reach - 3);
+    if (span[0] < near.left || span[n - 1] > near.right || near.right - near.left + 1 < n + t.wideOpen) continue;
+    const self = new Set(span.map((l) => byLane.get(l)?.id).filter((id): id is number => id !== undefined));
+    if (!diagonalClear(s, t, span, ds, reach, [...s.obstacles, ...row], self)) continue;
+    const levels = spanPrimes(m.level, n, lanes.indexOf(m.lane));
+    const parts = lanes.map((lane, i) => {
+      let o = byLane.get(lane);
+      if (!o) {
+        o = { ...m, id: s.nextId++, lane, targetLane: lane };
+        row.push(o);
+        byLane.set(lane, o);
+      }
+      o.level = levels[i];
+      o.kind = kindForLevel(o.level, t);
+      o.size = sizeForLevel(o.level);
+      o.slant = slant;
+      return o;
+    });
+    parts.forEach((o, i) => {
+      o.d = ds[i];
+    });
+    const ids = parts.map((o) => o.id);
+    for (const o of parts) {
+      o.trio = ids;
+      o.trioLanes = lanes;
     }
   }
 }

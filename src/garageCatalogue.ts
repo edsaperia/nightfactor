@@ -10,6 +10,8 @@
  *   large    vans (23 to 31), trucks and buses (37 to 43), tankers and lorries (47 to 61)
  *   huge     67 and up: the overpass pillar, the stacks, the crane, the billboard, the rocket, a spire
  *   two      every two-lane piece, a number over each column
+ *   across   every long vehicle on a diagonal across two lanes, full size: on its wheels, its side, its roof, either end nearer
+ *   wide     the long vehicles on a diagonal across three and four lanes; each lane's number where the rules stand it
  *   walls    the six barricades for smash walls: all small primes, then mixed sizes round a gate
  *   angles   cars and vans at many angles
  *   moving   every kind with idle motion (turrets, guns, legs, torsos, radar, drills, washing), one build each, moving
@@ -21,10 +23,10 @@ import * as THREE from 'three';
 import { currentPalette, live } from './render/colors';
 import { HAZARD, Obstacles } from './render/obstacles';
 import type { Model } from './render/obstacleModels';
-import { barricadeModel, catalogueModel, CATALOGUE, LINE_PREVIEW, MACHINES, MECH_VARIANTS, variantModel, type Variant } from './render/obstacleCatalogue';
+import { barricadeModel, catalogueModel, CATALOGUE, diagonalBoxes, LINE_PREVIEW, MACHINES, MECH_VARIANTS, variantModel, type Variant } from './render/obstacleCatalogue';
 import { BARRICADES, BARRICADE_NAMES, CAR_PAINTS, posed, POLICE, TAXI, type Barricade, type Gate } from './render/obstacleKit';
 import { Kit } from './render/obstacleModels';
-import { CLASS_NAMES, CLASS_SHAPE, classForLevel, colossusTier, type SizeClass } from './sim/sizeClasses';
+import { CLASS_NAMES, CLASS_SHAPE, classForLevel, colossusTier, spanPrimes, type SizeClass } from './sim/sizeClasses';
 import { OBSTACLE_SCALE, type Obstacle } from './sim/sim';
 import { nthPrime, primeIndex } from './sim/primes';
 import { makeGlowTexture } from './render/world';
@@ -35,6 +37,8 @@ interface Piece {
   level: number;
   /** across the cell, metres as drawn */
   x: number;
+  /** along the road, metres (a lane of a long vehicle on a diagonal stands where the vehicle crosses it) */
+  d?: number;
   bare?: boolean;
 }
 interface Cell {
@@ -62,13 +66,40 @@ function variantCells(classes: SizeClass[], lanes: 1 | 2): Cell[] {
   return cells;
 }
 
-function variantCell(v: Variant, b: number, cls: SizeClass): Cell {
-  const model = variantModel(v, b, cls);
+function variantCell(v: Variant, b: number, cls: SizeClass, variation = 0): Cell {
+  const model = variantModel(v, b, cls, variation);
   const p = PRIME[cls];
   const pieces: Piece[] = [{ model, level: p, x: 0 }];
   // Each column its own prime of the same class (2, 3, 5 and 7 are classes of one prime, so both columns carry it).
   if (v.lanes === 2) pieces.push({ model, level: classForLevel(nthPrime(primeIndex(p) + 1)) === cls ? nthPrime(primeIndex(p) + 1) : p, x: 2.4, bare: true });
+  // Three or four lanes of a long vehicle: each lane its own prime of the class.
+  if (v.lanes >= 3 && (cls === 'truck' || cls === 'heavy')) {
+    const primes = spanPrimes(p, v.lanes, 0);
+    pieces[0].level = primes[0];
+    for (let i = 1; i < v.lanes; i++) pieces.push({ model, level: primes[i], x: 2.4 * i, bare: true });
+  }
   return { caption: `${model.name} · ${CLASS_NAMES[cls]}`, pieces };
+}
+
+/**
+ * Every long vehicle on a diagonal across `lanes` lanes (layDiagonal), each way it lies, either end the nearer, at two
+ * ids' facings: each lane's number over it where the rules stand that lane, its own prime of the class.
+ */
+function diagonalCells(lanes: (2 | 3 | 4)[]): Cell[] {
+  const cells: Cell[] = [];
+  for (const v of CATALOGUE) {
+    if (!v.diagonal || !lanes.includes(v.lanes as 2 | 3 | 4)) continue;
+    const cls = v.classes[0] as 'truck' | 'heavy';
+    const box = { L: CLASS_SHAPE[cls].halfLength, W: CLASS_SHAPE[cls].halfWidth, H: CLASS_SHAPE[cls].height };
+    for (let b = 0; b < v.builds; b++) for (const variation of [0, 1]) {
+      const model = variantModel(v, b, cls, variation);
+      const zs = diagonalBoxes(box, v.lanes, b & 1 ? 1 : -1)!;
+      const primes = spanPrimes(PRIME[cls], v.lanes, 0);
+      const pieces: Piece[] = zs.map((z, lane) => ({ model, level: primes[lane], x: lane * tuning.laneWidth, d: -z * OBSTACLE_SCALE, bare: lane > 0 }));
+      cells.push({ caption: `${model.name} · ${CLASS_NAMES[cls]}`, pieces });
+    }
+  }
+  return cells;
 }
 
 /** One car in each faded paint, then the liveries. */
@@ -322,6 +353,8 @@ export function catalogueSheet(renderer: THREE.WebGLRenderer, scene: THREE.Scene
           : page === 'paint' ? paintCells()
             : page === 'large' ? variantCells(['van', 'truck', 'heavy'], 1)
               : page === 'angles' ? angleCells()
+              : page === 'across' ? diagonalCells([2])
+              : page === 'wide' ? diagonalCells([3, 4])
               : page === 'huge' ? hugeCells()
               : page === 'machines' ? machineCells(params)
               : page === 'colossi' ? colossusCells(params)
@@ -342,6 +375,8 @@ export function catalogueSheet(renderer: THREE.WebGLRenderer, scene: THREE.Scene
     paint: 'Faded paints and liveries (tinted toward the palette)', large: 'Vans (23 to 31), large (37 to 61), one lane', huge: 'Huge, one lane (67 and up)',
     two: 'Two-lane pieces: a number over each column', walls: 'Smash walls: each barricade all small primes, then mixed around a gate',
     angles: 'Cars and vans at many angles (turn picked from the id; shrunk to stay in the lane)',
+    across: 'Long vehicles on a diagonal across two lanes, full size (rules: tuning.diagonalPairs): each lane\'s number where it stands',
+    wide: 'Long vehicles on a diagonal across three and four lanes, full size (rules: tuning.wideVehicles)',
     machines: 'Big machines: light mechs and heavy tanks (67 to 97), war machines (101 to 139), titans (149 to 199, and their arches); a number over each lane',
     moving: 'Idle motion: turrets traversing, guns lifting, legs and torsos shifting, radar, drills, washing (drawing only)',
     tanks: 'Tanks: one lane (cars, vans, large, war machines), two lanes, three lanes (titans); turrets and guns aimed their own ways',
@@ -379,7 +414,7 @@ export function catalogueSheet(renderer: THREE.WebGLRenderer, scene: THREE.Scene
       models.set(id, p.model);
       if (p.bare) bare.add(id);
       xs.set(id, i * SPACING + p.x);
-      things.push({ id, kind: 'skip', row: 0, lane: i, d: 0, level: p.level, size: 1, passed: false, v: 0, targetV: 0, targetLane: i, signal: 0, think: 0 });
+      things.push({ id, kind: 'skip', row: 0, lane: i, d: p.d ?? 0, level: p.level, size: 1, passed: false, v: 0, targetV: 0, targetLane: i, signal: 0, think: 0 });
     }
   });
   obstacles.models = (o) => models.get(o.id)!;

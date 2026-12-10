@@ -237,7 +237,8 @@ describe('smash walls', () => {
       // (titan arches and the huge band's vehicles off: they came after these recordings, Ed 2026-12-08, questions 490 and 491;
       // the extra big obstacles below 200 (question 522) off; the ending only when the ceiling is reached exactly: held at 2^40, 2s ringing to 3s would pass it and end the run)
       // (and the number-keyed obstacle ladders as they were before they were stretched to a trillion, then ten billion, 2026-12-10)
-      const t = { ...gameTuning, ...BILLION_LADDERS, hyperspace: false, titanArches: 0, hugeVehicles: 0, provedOn: 'exact' as const, bigVariety: 0 };
+      // (and no long vehicles on a diagonal across lanes: they came after, 2026-12-10)
+      const t = { ...gameTuning, ...BILLION_LADDERS, hyperspace: false, titanArches: 0, hugeVehicles: 0, provedOn: 'exact' as const, bigVariety: 0, wideVehicles: 0, diagonalPairs: 0 };
       expect(held(seed, { ...t, wallFairness: true }, start), `main ${seed}`).toBe(MAIN[k]);
       expect(held(seed, t, start), `unfair ${seed}`).toBe(UNFAIR[k]);
       // with the ladders stretched to a trillion (Ed, 2026-12-10): recorded then; and to ten billion (question 568)
