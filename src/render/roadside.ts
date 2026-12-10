@@ -24,6 +24,7 @@ import { itemHash, itemSigned } from './uneven';
 import { RIVER, type Crossing } from './rivers';
 import { MECH_CLEAR } from './mechs';
 import { ROADSIDE_MECH, variantModel } from './obstacleCatalogue';
+import { canDuel, type Fighter } from './duels';
 import type { Model } from './obstacleModels';
 import type { Obstacles, SceneryHolder } from './obstacles';
 import type { World } from './world';
@@ -65,6 +66,42 @@ export const ROADSIDE = {
    */
   river: { scale: 2.6, clear: 12, wade: 3, walk: 2.6, decide: 900, fieldRows: 4, fieldCols: 3 },
 };
+
+/**
+ * Opponents beside the road (Ed, 2026-12-10, through the coordinator: live mechs and tanks on the road are too few and
+ * too far apart to fight each other often, so "a lone live mech or tank on the road fighting a scenery opponent beside
+ * the road"): a share of the road's live mechs and tanks (`pick` times `look.duels` over its default, from the
+ * obstacle's id) are each given a mech beside the road, a gunner of one faction, standing on the roadside nearer it
+ * `ahead` metres up the road from it (or behind, for a tank that can only turn its gun toward you), placed like the
+ * scenes' mechs (World.roadsideSpot: never by a river, broken deck, drawbridge, fork, joining or splitting road,
+ * gantry or footbridge, nor with the road up on a level; outside the lamps, nothing of it over the road below 2.5 m),
+ * and never within `apart` metres of a scene's mech on that side. Decided once, in the haze (`decide` metres off at
+ * most, `least` at least), and kept until it has passed behind; the pair fight (duels.ts), drawing only.
+ */
+export const FOES = {
+  pick: 0.8,
+  ahead: [40, 65, 25, -35, -55],
+  decide: 330,
+  least: 110,
+  apart: 40,
+  /** the most opponents drawn at once */
+  most: 4,
+  /** gunners: Longbow and Hailstorm (MECH_DESIGNS' order) */
+  gunners: [1, 5],
+};
+
+/** The default share of the fights (look.duels), against which `FOES.pick` is scaled. */
+const DUELS_DEFAULT = 0.35;
+
+/** A road fighter's opponent beside the road, from its id alone: which side, which gunner, which faction, its variation. */
+export function foeFor(id: number, x: number): { side: -1 | 1; builds: number[]; variation: number } {
+  const h = (salt: number) => itemHash(id, salt);
+  const side: -1 | 1 = x < 0 ? -1 : 1;
+  const faction = Math.floor(h(602) * 6);
+  const first = FOES.gunners[Math.floor(h(603) * 2)];
+  const builds = [first, ...FOES.gunners.filter((d) => d !== first)].map((d) => d + 6 * faction + 36 * Math.floor(h(604) * 7));
+  return { side, builds, variation: Math.floor(h(605) * 1000) };
+}
 
 export type SceneKind = 'sentinel' | 'lineup' | 'drill' | 'battery' | 'pair';
 /** Which way a mech faces: the road, up the road (away from the riders), or down it (toward them). */
@@ -396,6 +433,16 @@ export class Roadside {
         }
       }
     }
+    // Opponents beside the road for the road's live mechs and tanks (FOES), drawn with what the pool has left.
+    this.obstacles.roadFighters(this.road);
+    this.partners.clear();
+    const fids = new Map<string, { fid: number; partner: number }>();
+    for (const f of this.opponents(dist, world, state, this.obstacles.duels.share, scale)) {
+      if (want.length >= ROADSIDE.pool) break;
+      want.push({ key: f.key, model: f.model, at: new THREE.Vector3(f.x, ground, -(f.d - dist)), yaw: f.yaw, scale });
+      const roadId = -1 - f.fid;
+      fids.set(f.key, { fid: f.fid, partner: roadId });
+    }
     // Forget the scenes left behind.
     for (const item of this.missed) if (item * ROADSIDE.spacing < dist - ROADSIDE.behind - 2 * ROADSIDE.spacing) this.missed.delete(item);
     // Keep each mech on the holder it had; hand the rest out.
@@ -403,6 +450,7 @@ export class Roadside {
     for (let i = 0; i < this.holders.length; i++) {
       if (this.showing[i] && !keys.has(this.showing[i]!)) {
         this.showing[i] = null;
+        this.holders[i].fid = this.holders[i].partner = undefined;
         this.obstacles.dressScenery(this.holders[i], null);
       }
     }
@@ -415,6 +463,11 @@ export class Roadside {
       }
       const h = this.holders[i];
       this.obstacles.dressScenery(h, w.model);
+      // An opponent for a road fighter fights it (Obstacles.fight); the scenes' mechs stand as they are.
+      const foe = fids.get(w.key);
+      h.fid = foe?.fid;
+      h.partner = foe?.partner;
+      if (foe && this.road.some((r) => r.id === foe.partner)) this.partners.set(foe.partner, foe.fid);
       h.group.position.copy(w.at);
       h.group.rotation.set(0, w.yaw, 0);
       h.group.scale.setScalar(w.scale);
@@ -422,9 +475,70 @@ export class Roadside {
     }
     // The model cache: keep only what is shown or about to be.
     if (this.models.size > 24) {
-      const live = new Set([...[...this.accepted.values()].flat().map((p) => p.model), ...[...this.rivers.values()].flatMap((r) => r.models)]);
+      const live = new Set([...[...this.accepted.values()].flat().map((p) => p.model), ...[...this.rivers.values()].flatMap((r) => r.models), ...[...this.foes.values()].map((f) => f.model)]);
       for (const [k, m] of this.models) if (!live.has(m)) this.models.delete(k);
     }
+  }
+
+  /** road fighters given an opponent beside the road (by the road obstacle's id), and those turned down (none fits) */
+  private foes = new Map<number, { key: string; model: Model; x: number; d: number; yaw: number; fid: number }>();
+  private noFoe = new Set<number>();
+  private road: Fighter[] = [];
+  /** this frame's staged pairs: a road fighter's id, its opponent's fighter id (Obstacles.fight) */
+  readonly partners = new Map<number, number>();
+
+  /**
+   * Give the road's live mechs and tanks their opponents beside the road (`FOES`): decided in the haze, kept until
+   * passed. Returns the opponents to draw.
+   */
+  private opponents(dist: number, world: World, state: SimState, share: number, scale: number): { key: string; model: Model; x: number; d: number; yaw: number; fid: number }[] {
+    const pick = Math.min(1, (FOES.pick * share) / DUELS_DEFAULT);
+    for (const [id, f] of this.foes) if (f.d < dist - ROADSIDE.behind && !this.road.some((r) => r.id === id)) this.foes.delete(id);
+    if (pick <= 0 || state.score < ROADSIDE.from) {
+      this.foes.clear();
+      return [];
+    }
+    for (const r of this.road) {
+      if (this.foes.has(r.id) || this.noFoe.has(r.id)) continue;
+      const d = dist - r.z;
+      if (d - dist > FOES.decide || d - dist < FOES.least) continue;
+      if (itemHash(r.id, 601) >= pick || inHyperspace(state, d) || state.hyperspace.some((x) => d > x.from - ROADSIDE.voidBefore && d < x.to + ROADSIDE.voidAfter)) {
+        this.noFoe.add(r.id);
+        continue;
+      }
+      const foe = foeFor(r.id, r.x);
+      const yaw = yawOf('road', foe.side);
+      let placed: { key: string; model: Model; x: number; d: number; yaw: number; fid: number } | null = null;
+      let waiting = false;
+      for (const build of foe.builds) {
+        const model = this.model({ build, variation: foe.variation, facing: 'road' });
+        if (!model) {
+          waiting = true;
+          break;
+        }
+        if (!model.fight?.gun) continue;
+        const reach = reachOf(footprint(model), yaw);
+        for (const off of FOES.ahead) {
+          const at = d + off;
+          if (at < dist + FOES.least * 0.7) continue;
+          // Clear of the scenes' mechs on that side.
+          if ([...this.accepted.values()].some((ps) => ps.some((p) => Math.sign(p.x) === foe.side && Math.abs(p.d - at) < FOES.apart))) continue;
+          const spot = world.roadsideSpot(at, foe.side, ROADSIDE.gap + reach.across * scale, reach.along * scale);
+          if (!spot) continue;
+          const fid = -1 - r.id;
+          const them: Fighter = { id: fid, x: spot.x, y: world.roadsideGround, z: -(at - dist), sx: scale, sy: scale, sz: scale, fight: model.fight, turn: yaw, beside: true };
+          if (!canDuel(r, them)) continue;
+          placed = { key: `foe:${r.id}`, model, x: spot.x, d: at, yaw, fid };
+          break;
+        }
+        if (placed) break;
+      }
+      if (placed) this.foes.set(r.id, placed);
+      else if (!waiting) this.noFoe.add(r.id);
+    }
+    // Forget the turned down once passed (an id is never reused in a run; a new run starts from 0 again).
+    if (this.noFoe.size > 256) this.noFoe.clear();
+    return [...this.foes.values()].sort((a, b) => a.d - b.d).slice(0, FOES.most);
   }
 
   /** How many scenery mechs are drawn now (for tests and the perf report). */

@@ -30,6 +30,8 @@ const SCENES = [
   // Tanks (79): a land fortress facing away shelling one facing you 20 m beyond it a lane over; a heavy tank facing
   // away shelling a light mech facing you up the road from it. Held, then riding past.
   { name: 'tanks-held', level: 79, kind: 'industry', hold: true, shots: EVERY(16, 10), stand: [[-2, 36, 60019], [-3, 56, 60025], [2, 62, 60013], [1, 46, 60078]] },
+  // A lone gunner on the road (163) and the opponent the roadside gives it (roadside.ts FOES), riding up from 260 m and past.
+  { name: 'beside-pass', level: 163, kind: 'titan', hold: false, shots: EVERY(30, 8, 20), stand: [[-2, 260, 60000]] },
   { name: 'tanks-pass', level: 79, kind: 'industry', hold: false, shots: EVERY(24, 8, 40), stand: [[-2, 150, 60019], [-3, 170, 60025], [2, 176, 60013], [1, 160, 60078]] },
 ];
 function args() {
@@ -110,7 +112,7 @@ async function main() {
         }
       }
       // Which pairs fought (the duel table's rows in use), for the log.
-      console.log(scene.name, JSON.stringify(await page.evaluate(() => { const d = window.battlebike.view.obstacles.duels; return { pairs: d.fighting, rows: d.table.n.value }; })));
+      console.log(scene.name, JSON.stringify(await page.evaluate(() => { const d = window.battlebike.view.obstacles.duels; return { pairs: d.fighting, rows: d.table.n.value, foes: [...window.battlebike.view.roadside.foes.keys()] }; })));
       await context.close();
     }
   }

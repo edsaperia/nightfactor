@@ -1155,6 +1155,117 @@ export function scoutMech(k: Kit, H: number, b: number, rng: Rng, cx = 0, toward
 }
 
 /**
+ * A siege mech (Ed, 2026-12-10, question 567: the siege class, "low, broad, four legs, slung hull"; the two- and
+ * three-lane pieces and the ones whose foot stomps down or lifts as you approach), `H` tall, across the lanes either
+ * side of `cx`, `wide` from the middle to each outer lane's centre: a long armoured hull slung low between four legs,
+ * the knees up and out over it and the feet straight down into the lanes, a turret on the hull with a long siege gun
+ * that lifts and a sensor head, armour skirts from the hull to the road over the rubble it stands in, closing every lane
+ * it blocks at ride height. With a moving `foot`, both legs on that side stomp down or lift together (read from behind
+ * as the near leg rises), the skirt and rubble in that lane sink away while they are up, and a dark shadow lies on that
+ * lane where the feet come down. Below 2.0 units its feet keep to their lanes. Builds: 0 as found, 1 another pose,
+ * 2 burning. `toward` turns it to face you.
+ */
+export function siegeMech(k: Kit, H: number, b: number, rng: Rng, cx: number, wide: number, toward = false, foot?: MechFoot, faction?: Faction, middle = false): MachineBuilt {
+  const look = faction ? FACTIONS[faction] : null;
+  const paint = pick(rng, look && look.paints.length ? look.paints : [MACHINE.warGrey, OLIVE, FADED.rustBrown, MACHINE.sand, MACHINE.navy]);
+  const s = H / 8;
+  const hullY = H * 0.42;
+  const f: Frame = { k, s, paint, b, live: b !== 2, moves: true, hurt: b === 2, pose: b === 1 ? 0.35 : 0, tint: look ? look.tint : 0.6, toward, foot: foot && { side: toward ? (-foot.side as -1 | 1) : foot.side, stomp: foot.stomp } };
+  k.trim = look ? look.trim : 0.5;
+  k.tint = f.tint;
+  if (look) livery(k, look, s, rng);
+  const fs = f.foot ? f.foot.side : 0;
+  const halfHull = wide + 1.0 * s;
+  const apron = Math.min(2.1, 2.2 * s);
+  const heap = Math.min(2.2, 2.3 * s);
+  const rubble = (x: number): void => void k.side('paint', C.concrete, [[-1.8 * s, 0], [-1.0 * s, Math.min(0.9 * s, 1.4)], [0.5 * s, Math.min(1.1 * s, 1.6)], [1.6 * s, 0]], heap, x);
+  const skirt = (x: number): void => {
+    k.box('paint', dim(paint, 0.6), [x, hullY * 0.5, 0.75 * s], [apron, hullY, 0.35 * s]);
+    k.box('glow', LX.reflect, [x, hullY * 0.25, 0.93 * s + 0.01], [apron * 0.8, 0.07, 0.01]);
+  };
+  k.frame([cx, 0, 0], [0, toward ? Math.PI : 0, 0], 1, () => {
+    // Four legs: from the hull's flank up to a knee above and outside it, and straight down into the lane to a broad foot.
+    for (const side of [-1, 1]) for (const zf of [-1, 1]) {
+      const lx = side * wide;
+      const z = zf * 2.6 * s;
+      const hip: V3 = [side * (halfHull - 0.3 * s), hullY + 0.6 * s, z];
+      const knee: V3 = [side * (halfHull + 1.3 * s), hullY + 1.5 * s, z];
+      // The shin's thick end kept above the clearance, the ankle below it no wider than the lane allows.
+      const ankle: V3 = [lx, CLEAR + 0.2 + 0.85 * s, z];
+      const moving = fs === side ? (f.foot!.stomp ? 'mechFootStomp' : 'mechFootLift') : outer(f, 'mechLeg');
+      part(f, moving, hip, null, () => part(f, 'mechStep', hip, [1, 0, 0], () => {
+        k.cyl('metal', C.gunmetal, hip, 0.55 * s, 0.9 * s, 'x', 12);
+        k.beam('paint', paint, hip, knee, 0.8 * s, 0.95 * s);
+        block(k, dim(paint, 0.85), knee, [0.9 * s, 0.9 * s, 1.1 * s], 0.3);
+        k.beam('paint', dim(paint, 0.9), knee, ankle, 0.7 * s, 0.8 * s);
+        k.beam('metal', C.chrome, [knee[0], knee[1] - 0.2 * s, knee[2] + 0.4 * s], [ankle[0], ankle[1] + 0.6 * s, ankle[2] + 0.3 * s], 0.15 * s);
+        // Below the clearance only the ankle and the foot, in the lane.
+        k.beam('metal', C.gunmetal, ankle, [lx, 0.35, z], Math.min(0.5 * s, 0.6), Math.min(0.6 * s, 0.8));
+        k.box('paint', C.dark, [lx, 0.18, z], [Math.min(1.0 * s, 0.9), 0.36, Math.min(1.5 * s, 1.6)]);
+        k.box('glow', LX.reflect, [lx, 0.3, z + Math.min(0.75 * s, 0.8) + 0.01], [Math.min(0.8 * s, 0.7), 0.06, 0.01]);
+      }, ((side > 0 ? 0.5 : 0) + (zf > 0 ? 0.25 : 0)) % 1));
+    }
+    // The skirts and rubble closing each lane it blocks (the moving foot's own sinking away while the foot is up), and
+    // the shadow on that lane where the feet come down.
+    for (const side of [-1, 1]) {
+      const x = side * wide;
+      if (fs === side) {
+        part(f, f.foot!.stomp ? 'mechRubbleStomp' : 'mechRubbleLift', [x, hullY, 0], null, () => {
+          skirt(x);
+          rubble(x);
+        });
+        for (const zf of [-1, 1]) k.put('paint', 0x060607, cylGeo(16), [x, 0.012, zf * 2.6 * s], [Math.min(1.9, 2.0 * s), 0.02, Math.min(2.4, 2.6 * s)]);
+      } else {
+        skirt(x);
+        rubble(x);
+      }
+    }
+    if (middle) {
+      skirt(0);
+      rubble(0);
+    }
+    // The hull, slung low between the legs: a long armoured body with a sloped glacis, vents and hazard chevrons.
+    part(f, outer(f, 'mechPelvis'), [0, hullY + 0.6 * s, 0], null, () => {
+      block(k, paint, [0, hullY + 0.6 * s, 0], [2 * halfHull, 1.4 * s, 6.4 * s], 0.25);
+      block(k, dim(paint, 0.85), [0, hullY + 0.45 * s, -3.4 * s], [2 * halfHull - 0.6 * s, 1.0 * s, 1.4 * s], 0.3, [-0.5, 0, 0]);
+      k.tint = 0;
+      chevrons(k, -halfHull + 0.4 * s, halfHull - 0.4 * s, hullY + 0.2 * s, 3.22 * s, 0.4 * s, 8);
+      for (let i = 0; i < 4; i++) k.box('glow', L.amber, [(i - 1.5) * 0.9 * s, hullY + 1.0 * s, 3.21 * s], [0.5 * s, 0.1 * s, 0.02]);
+      k.tint = f.tint;
+      for (let i = 0; i < 5; i++) k.box('metal', C.gunmetal, [(i - 2) * 0.7 * s, hullY + 1.35 * s, 1.6 * s], [0.12 * s, 0.25 * s, 2.4 * s]);
+      for (const side of [-1, 1]) bell(k, [side * 0.9 * s, hullY + 0.5 * s, 3.3 * s], 0.5 * s, f.live);
+    });
+    // The turret, turning toward the riders and its foes, its long gun lifting; a sensor head beside it.
+    const pivot: V3 = [0, hullY + 1.3 * s, 0.4 * s];
+    if (b !== 2) k.fightAs('mech', true).mark('pivot', pivot);
+    part(f, outer(f, 'mechTorso'), pivot, null, () => k.frame(pivot, [0, b === 1 ? 0.35 : 0, 0], 1, () => {
+      k.markFront([0, 0, -1]).mark('chest', [0, 0.4 * s, 0]).mark('muzzle', [0, 0.6 * s, -6.2 * s]);
+      block(k, dim(paint, 0.9), [0, 0.5 * s, 0], [2.6 * s, 1.1 * s, 2.8 * s], 0.3);
+      arm(f, 'mechElevate', [0, 0.6 * s, -1.2 * s], 1, () => {
+        k.cyl('metal', C.gunmetal, [0, 0.6 * s, -3.4 * s], 0.32 * s, 4.6 * s, 'z', 12);
+        k.cyl('metal', C.dark, [0, 0.6 * s, -5.9 * s], 0.45 * s, 0.6 * s, 'z', 12);
+        k.tint = 0;
+        for (const z of [-2.2, -4.2]) k.cyl('glow', z === -2.2 ? LX.reflectRed : LX.reflect, [0, 0.6 * s, z * s], 0.36 * s, 0.15 * s, 'z', 12);
+        k.tint = f.tint;
+      });
+      head(f, [1.0 * s, 1.1 * s, -0.6 * s], () => {
+        k.box('paint', C.gunmetal, [1.0 * s, 1.35 * s, -0.6 * s], [0.8 * s, 0.5 * s, 0.7 * s]);
+        lamp(k, look ? look.light : L.red, [1.0 * s, 1.35 * s, -0.96 * s], [0.6 * s, 0.1 * s, 0.02]);
+      });
+      k.cyl('metal', C.steel, [-0.9 * s, 1.9 * s, 0.8 * s], 0.03 * s, 2.0 * s, 'y', 5);
+      lamp(k, L.red, [-0.9 * s, 2.9 * s, 0.8 * s], [0.1 * s, 0.1 * s, 0.1 * s], k.failing());
+    }));
+    k.tint = 0;
+    if (b === 2) fire(k, [0.4 * s, hullY + 1.6 * s, 1.0 * s], 1.4 * s);
+  });
+  k.trim = 1;
+  k.tint = 0;
+  k.recolour = null;
+  k.camo = 0;
+  return { top: H * 1.15, debris: paint, light: b === 2 ? LX.ember.clone() : undefined, lightPower: 50 };
+}
+
+/**
  * A felled mech of a design, lying face down along the road across `lanes` (2 or 3), long dead: its head up the road,
  * its legs splayed toward you, its back torn open on a reactor that still burns, the rubble it ploughed up heaped
  * along its flanks so every lane it blocks is solid at ride height. All of it inside its lanes. `box` is the titans'.
