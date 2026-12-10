@@ -112,7 +112,7 @@ describe('the colossi as drawn', () => {
 
   it('mixes mechs, tanks, war machines and titans with the band\'s own machines, one lane and two, and no industrial machinery', () => {
     const one = variantsFor('colossus', 1).map((v) => v.id);
-    for (const id of ['light-mech', 'heavy-tank', 'land-fortress', 'hover-tank', 'walker', 'war-mech', 'launch-crawler', 'siege-tower', 'radar-crawler']) expect(one).toContain(id);
+    for (const id of ['light-mech', 'heavy-tank', 'land-fortress', 'hover-tank', 'line-mech', 'war-mech', 'launch-crawler', 'siege-tower', 'radar-crawler']) expect(one).toContain(id);
     const two = variantsFor('colossus', 2).map((v) => v.id);
     for (const id of ['light-mech-striding', 'fortress-two', 'super-tank', 'war-mech-striding', 'military-transporter']) expect(two).toContain(id);
     // Ed, 2026-12-09: "remove the industrial machinery, replace with smaller mechs / bigger tanks".
