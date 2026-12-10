@@ -327,54 +327,68 @@ export function standAmong(f: Frame, x: number, z: number, none = 0.3, force = f
 }
 
 /**
- * Legs and pelvis: everything below the waist (Ed, 2026-12-10, the redesign pass: real legs and feet, no apron).
+ * Legs and pelvis: everything below the waist (Ed, 2026-12-10, the redesign pass: real legs and feet, no apron; then
+ * "Biker legs and mech legs both seem too skinny in general": chunkier thighs, knees, shins, ankles and feet).
  * In one lane its feet stand apart and one ahead of the other; below `CLEAR` nothing reaches past the lane's edge, and
  * the legs, the feet and what it stands among (`standAmong`) close the lane as `LANE_READS_BLOCKED` reads it.
+ * `sideways` (Ed: "If single lane mechs facing forward can't fit substantial legs, they can stand sideways and be wider
+ * that way"): its legs and pelvis turned a quarter round under a torso still facing up the road or toward you, the
+ * hips spread along the road and the feet side by side across the lane, so the legs can be properly broad; they shift
+ * their weight along the road (never across it).
  */
-function lowerBody(f: Frame, hipY: number, legThick: number, skirt: (y: number) => void, wide = 0): void {
+function lowerBody(f: Frame, hipY: number, legThick: number, skirt: (y: number) => void, wide = 0, sideways = false): void {
   const { k, s, paint } = f;
-  // In one lane its feet stand apart, one ahead of the other; striding over two (`wide`, from the middle to each foot's
-  // lane) one foot in each lane, a little staggered.
-  const lx = wide ? wide : Math.min(0.44 * s, 0.44);
-  const footW = Math.min(1.0 * s, 0.8);
-  for (const side of [-1, 1]) {
-    const z = side * (wide ? 0.6 : 1.3) * s;
-    const x = side * lx;
-    const hip: V3 = [side * 0.7 * s, hipY, side * 0.4 * s];
-    const knee: V3 = [x, Math.max(hipY * 0.52, CLEAR + 0.9 * s), z - 1.0 * s];
-    const ankle: V3 = [x, Math.max(0.65 * s, 0.6), z];
-    // Each leg lifts and steps at its hip (motion.ts): straight up and about the hip's line across, so its foot and shin
-    // never leave the lane.
-    const moving = f.foot && f.foot.side === side ? (f.foot.stomp ? 'mechFootStomp' : 'mechFootLift') : outer(f, 'mechLeg');
-    part(f, moving, hip, null, () => part(f, 'mechStep', hip, [1, 0, 0], () => {
-      // Thigh, the hip joint, the knee's armour cap; a shin far thicker than the thigh, its lower end narrowed into
-      // the lane before it reaches the road.
-      k.cyl('metal', C.gunmetal, hip, 0.65 * s, 1.1 * s, 'x', 12);
-      k.beam('paint', dim(paint, 0.85), hip, knee, legThick * 0.85 * s, legThick * 0.95 * s);
-      block(k, paint, [knee[0], knee[1] + 0.2 * s, knee[2] - 0.55 * s], [Math.min(1.1 * legThick * s, 1.1), 1.4 * s, 0.7 * s], 0.25, [0.25, 0, 0]);
-      const shinTop: V3 = [knee[0], knee[1] - 0.2 * s, knee[2] + 0.1 * s];
-      const shinBot: V3 = [x, Math.max(CLEAR + 0.2, ankle[1] + 0.9 * s), z - 0.1 * s];
-      k.beam('paint', paint, shinTop, shinBot, Math.min(legThick * 1.1 * s, 1.1), legThick * 1.45 * s);
-      // A calf thruster pod on the shin's back, above a bike.
-      block(k, dim(paint, 0.7), [(shinTop[0] + shinBot[0]) / 2 + side * Math.min(0.15 * s, 0.1), (shinTop[1] + shinBot[1]) / 2, (shinTop[2] + shinBot[2]) / 2 + 0.75 * s], [Math.min(0.8 * s, 1.1), 1.6 * s, 0.6 * s], 0.3);
-      // The ankle: a joint, the narrowed lower shin, a piston from the calf to the heel; the shaped foot, in the lane.
-      k.beam('metal', C.gunmetal, shinBot, ankle, Math.min(0.62 * s, 0.7), Math.min(0.75 * s, 0.9));
-      k.cyl('metal', C.gunmetal, ankle, Math.min(0.32 * s, 0.36), Math.min(0.75 * s, 0.7), 'x', 12);
-      k.beam('metal', C.chrome, [x, shinBot[1] + 0.3 * s, shinBot[2] + 0.45 * s], [x, Math.max(0.35 * s, 0.3), z + 0.75 * s], 0.13 * s);
-      shapedFoot(f, x, z - 0.3 * s, footW, Math.min(2.6 * s, 2.8), side);
-      // Hydraulic rams down the back of the thigh.
-      k.beam('metal', C.chrome, [hip[0] + side * 0.4 * s, hip[1] - 0.5 * s, hip[2] + 0.4 * s], [knee[0] + side * 0.4 * s, knee[1] + 0.5 * s, knee[2] + 0.5 * s], 0.16 * s);
-    }, side > 0 ? 0.5 : 0));
-  }
-  // The pelvis block and the hip skirt (the design's own), above a bike; and what it stands among, by its dice (none
-  // where a foot of it moves: that lane is open while the foot is up).
-  part(f, outer(f, 'mechPelvis'), [0, hipY + 0.6 * s, 0], null, () => {
-    block(k, C.gunmetal, [0, hipY + 0.2 * s, 0], [2.2 * s, 1.2 * s, 1.8 * s], 0.25);
-    skirt(hipY);
-  });
+  const legs = (): void => {
+    // In one lane its feet stand apart, one ahead of the other; striding over two (`wide`, from the middle to each foot's
+    // lane) one foot in each lane, a little staggered; sideways, the hips spread along the road (its own x) and the feet
+    // side by side, each foot no longer than the lane is wide (its own z, across the lane).
+    const lx = sideways ? 1.25 * s : wide ? wide : Math.min(0.44 * s, 0.44);
+    const footW = sideways ? Math.min(1.5 * s, 1.7) : Math.min(1.1 * s, 0.95);
+    const footL = sideways ? 1.75 : Math.min(2.6 * s, 2.8);
+    const thick = sideways ? 1.45 : 1.15;
+    for (const side of [-1, 1]) {
+      const z = sideways ? 0 : side * (wide ? 0.6 : 1.3) * s;
+      const x = side * lx;
+      const hip: V3 = [side * (sideways ? 1.3 : 0.75) * s, hipY, sideways ? 0 : side * 0.4 * s];
+      const knee: V3 = [x, Math.max(hipY * 0.52, CLEAR + 0.9 * s), z - (sideways ? 0.35 : 1.0) * s];
+      const ankle: V3 = [x, Math.max(0.65 * s, 0.6), z];
+      // Each leg lifts and steps at its hip (motion.ts): straight up and about the hip's line across (sideways, about
+      // the line across the lane), so its foot and shin never leave the lane.
+      const moving = f.foot && f.foot.side === side ? (f.foot.stomp ? 'mechFootStomp' : 'mechFootLift') : outer(f, 'mechLeg');
+      part(f, moving, hip, null, () => part(f, 'mechStep', hip, sideways ? [0, 0, 1] : [1, 0, 0], () => {
+        // Thigh, the hip joint, the knee's armour cap; a shin far thicker than the thigh, its lower end narrowed into
+        // the lane before it reaches the road.
+        k.cyl('metal', C.gunmetal, hip, 0.8 * s, 1.3 * s, 'x', 12);
+        k.beam('paint', dim(paint, 0.85), hip, knee, legThick * thick * s, legThick * thick * 1.1 * s);
+        block(k, dim(paint, 0.9), [(hip[0] + knee[0]) / 2, (hip[1] + knee[1]) / 2, (hip[2] + knee[2]) / 2 - 0.3 * s], [legThick * thick * 1.1 * s, 1.2 * s, 0.5 * s], 0.25);
+        block(k, paint, [knee[0], knee[1] + 0.2 * s, knee[2] - 0.55 * s], [1.5 * legThick * s, 1.6 * s, 0.9 * s], 0.25, [0.25, 0, 0]);
+        k.cyl('metal', C.gunmetal, knee, 0.55 * s, 1.2 * legThick * s, 'x', 12);
+        const shinTop: V3 = [knee[0], knee[1] - 0.2 * s, knee[2] + 0.1 * s];
+        const shinBot: V3 = [x, Math.max(CLEAR + 0.2, ankle[1] + 0.9 * s), z - 0.1 * s];
+        k.beam('paint', paint, shinTop, shinBot, sideways ? legThick * 1.5 * s : Math.min(legThick * 1.3 * s, 1.25), sideways ? Math.min(legThick * 1.5 * s, 1.5) : legThick * 1.6 * s);
+        // A calf thruster pod on the shin's back, above a bike.
+        block(k, dim(paint, 0.7), [(shinTop[0] + shinBot[0]) / 2 + side * Math.min(0.15 * s, 0.1), (shinTop[1] + shinBot[1]) / 2, (shinTop[2] + shinBot[2]) / 2 + (sideways ? Math.min(0.75 * s, 0.6) : 0.75 * s)], [Math.min(1.0 * s, sideways ? 1.6 : 1.0), 1.8 * s, sideways ? Math.min(0.7 * s, 0.5) : 0.7 * s], 0.3);
+        // The ankle: a joint, the narrowed lower shin, a piston from the calf to the heel; the shaped foot, in the lane.
+        k.beam('metal', C.gunmetal, shinBot, ankle, sideways ? Math.min(1.0 * s, 1.2) : Math.min(0.8 * s, 0.95), Math.min(0.9 * s, sideways ? 1.1 : 1.0));
+        k.cyl('metal', C.gunmetal, ankle, Math.min(0.42 * s, 0.45), sideways ? Math.min(1.1 * s, 1.3) : Math.min(0.9 * s, 0.85), 'x', 12);
+        for (const dx of sideways ? [-0.35, 0.35] : [0]) k.beam('metal', C.chrome, [x + dx * s, shinBot[1] + 0.3 * s, shinBot[2] + 0.45 * s], [x + dx * s, Math.max(0.35 * s, 0.3), z + Math.min(0.75 * s, 0.6)], 0.16 * s);
+        shapedFoot(f, x, z - (sideways ? 0 : 0.3 * s), footW, footL, side);
+        // Hydraulic rams down the back of the thigh.
+        k.beam('metal', C.chrome, [hip[0] + side * 0.4 * s, hip[1] - 0.5 * s, hip[2] + 0.4 * s], [knee[0] + side * 0.4 * s, knee[1] + 0.5 * s, knee[2] + 0.5 * s], 0.18 * s);
+      }, side > 0 ? 0.5 : 0));
+    }
+    // The pelvis block and the hip skirt (the design's own), above a bike.
+    part(f, outer(f, 'mechPelvis'), [0, hipY + 0.6 * s, 0], null, () => {
+      block(k, C.gunmetal, [0, hipY + 0.2 * s, 0], [(sideways ? 3.0 : 2.4) * s, 1.3 * s, 1.9 * s], 0.25);
+      skirt(hipY);
+    });
+  };
+  if (sideways) k.frame([0, 0, 0], [0, Math.PI / 2, 0], 1, legs);
+  else legs();
+  // What it stands among, by its dice (none where a foot of it moves: that lane is open while the foot is up).
   if (!f.foot) {
     if (wide) for (const side of [-1, 1]) standAmong(f, side * wide, 0.2 * s, 0.6);
-    else standAmong(f, 0, 0.2 * s, 0.35);
+    else standAmong(f, 0, 0.2 * s, sideways ? 0.6 : 0.35);
   }
 }
 
@@ -1193,6 +1207,17 @@ const GUN_ARMS: readonly ArmKind[] = ['rifle', 'rotary'];
 export const plansGun = (p: MechPlan): boolean => p.arms.some((a) => GUN_ARMS.includes(a)) || p.mounts.includes('cannon') || p.shoulder === 'hailstorm';
 
 /** How each design stands: hip height (of H), leg thickness (modules), forward lean of the torso (radians). */
+/**
+ * The share of one-lane mechs of each design standing sideways (`lowerBody`): more of the bulky ones (Ed, 2026-12-10).
+ * `?sideways=1` (or 0, or a share) stands every one-lane mech that can so, for review.
+ */
+export const SIDEWAYS: Record<MechDesign, number> = { bulwark: 0.45, longbow: 0.25, stevedore: 0.45, warden: 0.2, brute: 0.5, hailstorm: 0.35 };
+const SIDEWAYS_ALL = ((p) => (p === null || p === '' ? null : Number(p)))(PREVIEW_PARAMS?.get('sideways') ?? null);
+/** Whether a one-lane mech stands sideways, by its own dice (the kit's), `share` of them. */
+export function sidewaysBy(k: Kit, design: MechDesign | number): boolean {
+  const share = SIDEWAYS_ALL ?? (typeof design === 'number' ? design : SIDEWAYS[design]);
+  return range(k.seeds, 0, 1) < share;
+}
 const STANCE: Record<MechDesign, { hip: number; leg: number; lean: number }> = {
   bulwark: { hip: 0.4, leg: 1.2, lean: 0.08 },
   longbow: { hip: 0.42, leg: 1.0, lean: 0.05 },
@@ -1220,9 +1245,12 @@ export function heavyMech(k: Kit, H: number, b: number, rng: Rng, design: MechDe
   if (look) livery(k, look, s, rng);
   // A pattern and colour set chosen outright (the garage's sheet of them).
   if (dress) k.camo = packCamo(dress.pattern, dress.set, s, Math.floor(range(rng, 0, 8)));
+  // Standing sideways, by its dice (Ed, 2026-12-10: "If single lane mechs facing forward can't fit substantial legs,
+  // they can stand sideways and be wider that way"): its legs turned a quarter round under its torso, one lane only.
+  const sideways = !wide && !foot && !dress && plan?.base !== 'tracks' && sidewaysBy(k, design);
   k.frame([cx, 0, 0], [0, toward ? Math.PI : 0, 0], 1, () => {
     if (plan?.base === 'tracks' && !wide && !f.foot) trackedBase(f, hipY, (y) => SKIRT[design](f, y));
-    else lowerBody(f, hipY, st.leg, (y) => SKIRT[design](f, y), wide);
+    else lowerBody(f, hipY, st.leg, (y) => SKIRT[design](f, y), wide, sideways);
     const waist: V3 = [0, hipY + 0.6 * s, 0];
     // The torso twists, rolls with its weight and dips as each foot lands; its head and arms move on it.
     // A live one can fight a neighbour (duels.ts): it turns about its waist, faces up its own front, is hit in the chest,
@@ -1276,13 +1304,13 @@ export function scoutMech(k: Kit, H: number, b: number, rng: Rng, cx = 0, toward
       const ball: V3 = [x, 0.25 * s, z - 0.2 * s];
       part(f, outer(f, 'mechLeg'), hip, null, () => part(f, 'mechStep', hip, [1, 0, 0], () => {
         // The hip joint, a thigh forward to the knee, a long shin back to the heel, the foot down to the toes.
-        k.cyl('metal', C.gunmetal, hip, 0.5 * s, 0.8 * s, 'x', 12);
-        k.beam('paint', paint, hip, knee, 0.75 * s, 0.9 * s);
+        k.cyl('metal', C.gunmetal, hip, 0.62 * s, 1.0 * s, 'x', 12);
+        k.beam('paint', paint, hip, knee, 1.0 * s, 1.15 * s);
         block(k, dim(paint, 0.85), [knee[0], knee[1] + 0.15 * s, knee[2] - 0.35 * s], [Math.min(0.75 * s, 0.75), 0.9 * s, 0.5 * s], 0.25, [0.3, 0, 0]);
-        k.beam('paint', dim(paint, 0.9), knee, heel, Math.min(0.55 * s, 0.6), 0.6 * s);
+        k.beam('paint', dim(paint, 0.9), knee, heel, Math.min(0.75 * s, 0.75), 0.8 * s);
         k.beam('metal', C.chrome, [knee[0], knee[1] - 0.3 * s, knee[2] + 0.35 * s], [heel[0], heel[1] + 0.4 * s, heel[2] - 0.1 * s], 0.14 * s);
-        k.cyl('metal', C.gunmetal, heel, 0.32 * s, Math.min(0.6 * s, 0.5), 'x', 10);
-        k.beam('metal', C.gunmetal, heel, ball, Math.min(0.4 * s, 0.45), 0.45 * s);
+        k.cyl('metal', C.gunmetal, heel, 0.4 * s, Math.min(0.75 * s, 0.6), 'x', 10);
+        k.beam('metal', C.gunmetal, heel, ball, Math.min(0.55 * s, 0.55), 0.55 * s);
         // Three toes splayed forward and a spur behind, all in the lane.
         for (const t of [-1, 0, 1]) k.beam('paint', C.dark, ball, [x + t * 0.3, 0.05, ball[2] - 1.1 * s], 0.24, 0.2 * s);
         k.beam('paint', C.dark, ball, [x, 0.05, ball[2] + 0.8 * s], Math.min(0.2 * s, 0.22), 0.18 * s);
@@ -1399,16 +1427,18 @@ export function siegeMech(k: Kit, H: number, b: number, rng: Rng, cx: number, wi
         ? fs === side ? (f.foot!.stomp ? 'mechWalkStomp' : 'mechWalkLift') : fs ? (f.foot!.stomp ? 'mechWalkOfStomp' : 'mechWalkOfLift') : side < 0 ? 'mechWalkA' : 'mechWalkB'
         : fs === side ? (f.foot!.stomp ? 'mechFootStomp' : 'mechFootLift') : outer(f, 'mechLeg');
       part(f, moving, hip, null, () => part(f, 'mechStep', hip, [1, 0, 0], () => {
-        k.cyl('metal', C.gunmetal, hip, 0.55 * s, 0.9 * s, 'x', 12);
-        k.beam('paint', paint, hip, knee, 0.8 * s, 0.95 * s);
-        block(k, dim(paint, 0.85), knee, [0.9 * s, 0.9 * s, 1.1 * s], 0.3);
-        k.beam('paint', dim(paint, 0.9), knee, ankle, 0.7 * s, 0.8 * s);
+        k.cyl('metal', C.gunmetal, hip, 0.7 * s, 1.1 * s, 'x', 12);
+        k.beam('paint', paint, hip, knee, 1.05 * s, 1.2 * s);
+        block(k, dim(paint, 0.85), knee, [1.2 * s, 1.2 * s, 1.4 * s], 0.3);
+        k.beam('paint', dim(paint, 0.9), knee, ankle, 0.95 * s, 1.05 * s);
+        // (armour plates down the shin's front, chunky; above the clearance)
+        block(k, dim(paint, 0.8), [(knee[0] + ankle[0]) / 2, (knee[1] + ankle[1]) / 2, (knee[2] + ankle[2]) / 2 - 0.45 * s], [0.9 * s, 1.3 * s, 0.3 * s], 0.25);
         k.beam('metal', C.chrome, [knee[0], knee[1] - 0.2 * s, knee[2] + 0.4 * s], [ankle[0], ankle[1] + 0.6 * s, ankle[2] + 0.3 * s], 0.15 * s);
         // Below the clearance only the ankle, its piston and the foot, in the lane.
-        k.beam('metal', C.gunmetal, ankle, [lx, 0.45, z], Math.min(0.5 * s, 0.55), Math.min(0.6 * s, 0.7));
-        k.cyl('metal', C.gunmetal, [lx, 0.5, z], Math.min(0.28 * s, 0.3), Math.min(0.6 * s, 0.6), 'x', 10);
+        k.beam('metal', C.gunmetal, ankle, [lx, 0.45, z], Math.min(0.65 * s, 0.7), Math.min(0.75 * s, 0.85));
+        k.cyl('metal', C.gunmetal, [lx, 0.5, z], Math.min(0.36 * s, 0.4), Math.min(0.75 * s, 0.75), 'x', 10);
         k.beam('metal', C.chrome, [lx, ankle[1] - 0.2, z + 0.35 * s], [lx, 0.3, z + 0.7 * s], 0.1 * s);
-        shapedFoot(f, lx, z, Math.min(1.0 * s, 0.9), Math.min(1.9 * s, 2.0), side);
+        shapedFoot(f, lx, z, Math.min(1.2 * s, 1.05), Math.min(2.1 * s, 2.3), side);
         // Its sole lit (the coordinator, 2026-12-10: so a raised foot reads from behind), a hair above the road.
         sole(k, [lx, 0.02, z], [Math.min(0.7 * s, 0.65), Math.min(1.2 * s, 1.3)]);
       }, ((side > 0 ? 0.5 : 0) + (zf > 0 ? 0.25 : 0)) % 1));
