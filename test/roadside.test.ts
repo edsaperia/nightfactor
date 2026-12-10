@@ -30,7 +30,9 @@ describe('mechs beside the road', () => {
         if (m.wading) {
           expect(m.lo).toBeGreaterThan(start);
           expect(m.hi).toBeLessThan(end);
-          expect(m.walk).not.toBe(0);
+          // Waders walk, but for a field of them, standing.
+          if (a.kind === 'field') expect(m.walk).toBe(0);
+          else expect(m.walk).not.toBe(0);
         } else {
           expect(m.walk).toBe(0);
           expect(m.d < start || m.d > end).toBe(true);
@@ -40,8 +42,14 @@ describe('mechs beside the road', () => {
       const factions = new Set(a.members.map((m) => Math.floor(m.build / 6) % 6));
       if (a.kind === 'standoff') expect(factions.size).toBe(2);
       else if (a.members.length) expect(factions.size).toBe(1);
+      // A field is one mech repeated: one model, so they stand and move exactly alike; never more than the pool holds.
+      if (a.kind === 'field') {
+        expect(new Set(a.members.map((m) => `${m.build}:${m.variation}`)).size).toBe(1);
+        expect(a.members.length).toBeGreaterThan(8);
+        expect(a.members.length).toBeLessThanOrEqual(ROADSIDE.pool);
+      }
     }
-    for (const k of ['none', 'lone', 'ford', 'crossing', 'battery', 'standoff']) expect(kinds.get(k), k).toBeGreaterThan(80);
+    for (const k of ['none', 'lone', 'ford', 'crossing', 'battery', 'standoff', 'field']) expect(kinds.get(k), k).toBeGreaterThan(80);
     // About a quarter have nothing, a quarter one mech alone.
     expect(kinds.get('none')! / 2000).toBeGreaterThan(0.2);
     expect(kinds.get('none')! / 2000).toBeLessThan(0.3);
