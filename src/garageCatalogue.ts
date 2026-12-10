@@ -168,7 +168,7 @@ function mechCells(params: URLSearchParams): Cell[] {
 
 /**
  * Every mech in the game, for the review of the family (Ed, 2026-12-10: "review all of the mechs in the game and make
- * them coherent, and not just different sized versions of each other"): a car for scale, the delivery mech, the drone
+ * them coherent, and not just different sized versions of each other"): a car for scale, the scout mechs, the drone
  * tank, the line mechs of 101 to 139, the light mechs (one lane and striding), the six heavy mechs, a heavy mech striding, the felled
  * mechs, and the mechs as colossi at 1,009 and at a million. With &scale=true every cell is drawn at one scale.
  */
@@ -211,10 +211,11 @@ function familyCells(params: URLSearchParams): Cell[] {
   };
   const toward = params.get('face') === 'toward';
   add(byId('car'), 0, 'car', 'car (17), for scale');
-  add(byId('mech-hauler'), 0, 'heavy', 'delivery mech (37 to 61)');
+  for (let i = 0; i < 2; i++) add(byId('scout-truck'), 0, 'truck', `scout mech (37 to 46) #${i + 1}`, i * 3 + (toward ? 1 : 0), 0, 41);
+  for (let i = 0; i < 2; i++) add(byId('scout-heavy'), 0, 'heavy', `scout mech (47 to 61) #${i + 1}`, i * 5 + (toward ? 1 : 0), 0, 53);
   add(byId('drone-tank'), 0, 'car', 'drone tank (17, 19)');
   for (let i = 0; i < 2; i++) add(byId('line-mech'), 0, 'war', `line mech (101 to 139) #${i + 1}`, i * 7 + (toward ? 1 : 0));
-  for (let i = 0; i < 3; i++) add(byId('light-mech'), 0, 'industry', `light mech (67 to 97) #${i + 1}`, i * 5 + (toward ? 1 : 0));
+  for (let i = 0; i < 3; i++) add(byId('light-mech'), 0, 'industry', `scout mech (67 to 97) #${i + 1}`, i * 5 + (toward ? 1 : 0));
   add(byId('light-mech-striding'), 0, 'industry', 'light mech striding');
   for (const v of MECH_VARIANTS) add(v, toward ? 3 : 0, 'titan', `${v.name} (149 to 199)`);
   add(byId('war-mech-striding'), 0, 'titan', 'heavy mech striding');
