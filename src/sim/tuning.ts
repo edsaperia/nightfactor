@@ -203,13 +203,12 @@ export const tuning = {
   passable: true,
   passPad: 0.15,
   /**
-   * ...markets included (question 598 names them): a market's stalls are taken out where the road over it could not be
-   * got through (marketPass). Its rows are marketPitch (4 m) apart, less than a lane change, so at speed a fair market
-   * keeps straight open runs and loses stalls (from a seventh of them at 2 to two fifths at 3 million: see RULES, *The one
-   * fairness check*). Ed relaxed markets on PR #361 ("a 2 always has a way through: we can relax this"); false leaves them out of
-   * the check, as smash walls are, if he prefers that.
+   * Markets are left out of the check, as smash walls are (Ed, 2026-12-10, on PR #370: "Markets are like rows - they
+   * don't need paths through"; and on PR #361: every row of stalls leaves a lane open, as any row does, and that is all).
+   * True takes stalls out until a market can be got through (marketPass; from a seventh of them at 2 to two fifths at 3
+   * million).
    */
-  passMarkets: true,
+  passMarkets: false,
   /**
    * A row with a long vehicle across lanes keeps the `wideOpen` lanes it left open (the register's wideVehicles seed 5
    * row 80: a fighting pair placed after it took one): pieces placed later in the row (fighting pairs, standing two-lane

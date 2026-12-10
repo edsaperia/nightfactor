@@ -6,7 +6,8 @@
  * between them). Everything as it will be when the bikes get there: feet moved, riders and cars where they will have
  * ridden to. No margins, no reaction time: a road that fails this cannot be passed by anyone.
  *
- * Left out, as the rules leave them out: smash walls and mixed rows (meant to be smashed: Ed, 2026-12-08), and the
+ * Left out, as the rules leave them out: smash walls and mixed rows (meant to be smashed: Ed, 2026-12-08), markets (like
+ * rows, they need no path through: Ed, 2026-12-10), and the
  * critical strip's poles (hyperspace has its own rules).
  */
 import { footOpenWhenMet, forkBranches, hitWidthLanes, OBSTACLE_SHAPE, OBSTACLE_SCALE, passageOf, roadAt, type Obstacle, type RoadSegment, type SimState } from '../src/sim/sim';
@@ -40,9 +41,10 @@ function asMet(s: SimState, o: Obstacle): { d: number; lane: number } {
 
 /**
  * Whether the road from just ahead of the bikes to `ahead` metres on can be got through. Null if so; else where it
- * shuts. `ahead` should stay within the feet's distance, where every foot has moved and every walker stands.
+ * shuts. `ahead` should stay within the feet's distance, where every foot has moved and every walker stands. `markets`: count
+ * market stalls too (for tuning.passMarkets).
  */
-export function roadBlock(s: SimState, t: Tuning, ahead: number): Block | null {
+export function roadBlock(s: SimState, t: Tuning, ahead: number, markets = false): Block | null {
   const x0 = s.dist + 1;
   const x1 = s.dist + ahead;
   const branches: { name: Block['branch']; lanesAt: (x: number) => RoadSegment }[] = [];
@@ -53,13 +55,13 @@ export function roadBlock(s: SimState, t: Tuning, ahead: number): Block | null {
     }
   } else branches.push({ name: 'road', lanesAt: (x) => roadAt(s, x) });
   for (const br of branches) {
-    const block = blockOn(s, t, x0, x1, br.lanesAt);
+    const block = blockOn(s, t, x0, x1, br.lanesAt, markets);
     if (block) return { ...block, branch: br.name };
   }
   return null;
 }
 
-function blockOn(s: SimState, t: Tuning, x0: number, x1: number, lanesAt: (x: number) => RoadSegment): Omit<Block, 'branch'> | null {
+function blockOn(s: SimState, t: Tuning, x0: number, x1: number, lanesAt: (x: number) => RoadSegment, markets: boolean): Omit<Block, 'branch'> | null {
   // One cell across a cell along, at the lane-change rate: so a bike changing lane moves exactly one cell across a step.
   const along = Math.max(0.05, (Math.max(1, s.speed) * t.laneChangeTime) / ACROSS);
   const n = Math.ceil((x1 - x0) / along) + 1;
@@ -82,7 +84,7 @@ function blockOn(s: SimState, t: Tuning, x0: number, x1: number, lanesAt: (x: nu
   }
   const near: number[] = [];
   for (const o of s.obstacles) {
-    if (o.passed || o.wall !== undefined || o.kind === 'pole') continue;
+    if (o.passed || o.wall !== undefined || o.kind === 'pole' || (!markets && o.cone?.of === 'market')) continue;
     if (o.foot && footOpenWhenMet(o)) continue;
     const { d, lane } = asMet(s, o);
     const shape = OBSTACLE_SHAPE[o.kind];

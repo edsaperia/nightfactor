@@ -32,7 +32,7 @@ function shutMoments(t: Tuning, seed: number, n: number, held: boolean, seconds 
     step(s, intents, tt);
     if (i % 12 || i < 120 || !s.alive) continue;
     if (tt.hyperspace && (inHyperspace(s, s.dist) || inHyperspace(s, s.dist + 200))) continue;
-    const b = roadBlock(s, tt, 0.9 * footDistance(s.speed, tt));
+    const b = roadBlock(s, tt, 0.9 * footDistance(s.speed, tt), tt.passMarkets);
     if (b) out.push(`seed ${seed} at ${n}: ${s.time.toFixed(1)} s, ${(b.d - s.dist).toFixed(0)} m ahead (${b.branch})`);
   }
   return out;
@@ -65,12 +65,19 @@ describe('the road can always be got through (tuning.passable)', () => {
     expect(allShut({ ...busy, ...OFF }, [1]).length).toBeGreaterThan(5);
   }, 120000);
 
+  it('leaves markets out (Ed: "like rows, they don\'t need paths through"), and with passMarkets takes stalls out until one can be got through', () => {
+    expect(tuning.passMarkets).toBe(false);
+    const markets: Tuning = { ...SPREAD, marketEvery: 0.5 };
+    // (a market's rows are 4 m apart, closer than a lane change: counted, the road over one is often shut)
+    expect(allShut({ ...markets, passMarkets: true, passable: false }, [1, 2], true, [2, 22, 300]).length).toBeGreaterThan(0);
+    expect(allShut({ ...markets, passMarkets: true }, [1, 2], true, [2, 22, 300])).toEqual([]);
+  }, 120000);
+
   it('where the rules before it shut the road (found by the check over these runs), it no longer does', () => {
-    // A market's rows too close to change lane between them (300); titans and machines on a fork's branch (3 million;
-    // 300); two lanes of trucks (two billion, free play); two riders abreast (3 million, free play); a giant among titans
+    // Titans and machines on a fork's branch (3 million; 300); two lanes of trucks (two billion, free play); two riders abreast (3 million, free play); a giant among titans
     // (30,000, Classic).
     const cases: [Tuning, number, number, boolean][] = [
-      [SPREAD, 86, 300, true], [SPREAD, 193, 3e6, true], [SPREAD, 177, 300, true],
+      [SPREAD, 193, 3e6, true], [SPREAD, 177, 300, true],
       [SPREAD, 89, 2e9, false], [SPREAD, 130, 3e6, false], [{ ...tuning, ...mixTuning(CLASSIC) }, 132, 30000, true],
     ];
     for (const [t, seed, n, held] of cases) {
