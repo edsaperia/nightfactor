@@ -27,6 +27,8 @@ const SCENES = [
   { name: 'away', query: 'mechface=away', hold: true, shots: EVERY(12, 15), stand: [[-2, 30, 50013], [2, 36, 50014], [1, 50, 50018]] },
   // One design each, facing you, close.
   ...['bulwark', 'longbow', 'stevedore', 'warden', 'brute', 'hailstorm'].map((d) => ({ name: d, query: `mech=${d}&mechface=toward`, hold: true, shots: EVERY(8, 20), stand: [[-2, 24, 50020], [2, 30, 50021]] })),
+  // Five mechs 40 to 110 m ahead, held, each in its faction's livery and pattern (camo.ts; `--query faction=legion` for one).
+  { name: 'liveries', query: '', hold: true, shots: [20, 40], stand: [[-2, 40, 50050], [2, 48, 50051], [-1, 70, 50052], [1, 85, 50053], [0, 110, 50054]] },
   // Riding up to and past two mechs facing you: their heads follow the riders.
   { name: 'pass', query: 'mechface=toward', hold: false, shots: EVERY(10, 12), stand: [[-2, 70, 50022], [2, 78, 50023]] },
   // Riding up from 200 to 260 m out (Ed, 2026-12-10: "I also don't see enough mechs turning at the waist as I

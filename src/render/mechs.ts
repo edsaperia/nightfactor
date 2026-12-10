@@ -23,6 +23,9 @@ import type { MachineBuilt } from './bigMachines';
 import { chevrons, FADED, fire, lamp, LX, OLIVE } from './obstacleKit';
 import { MACHINE } from './bigMachines';
 import type { MotionKind } from './motion';
+import { CAMO_COLOUR_SETS, CAMO_PATTERNS, camoSet, HAZARD_SET, packCamo, type CamoPattern } from './camo';
+
+const PREVIEW_PARAMS = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null;
 
 export type MechDesign = 'bulwark' | 'longbow' | 'stevedore' | 'warden' | 'brute' | 'hailstorm';
 export const MECH_DESIGNS: MechDesign[] = ['bulwark', 'longbow', 'stevedore', 'warden', 'brute', 'hailstorm'];
@@ -56,12 +59,14 @@ const PAINTS: Record<MechDesign, number[]> = {
  * the live hazard colour (a threat's glowing edges and pools) stays a light, so the two do not read alike.
  */
 export type Faction = 'spire' | 'scrap' | 'garrison' | 'legion' | 'neon' | 'works';
-type Scheme = 'solid' | 'blotch' | 'digital' | 'stripe' | 'scrap';
+type Scheme = 'solid' | 'scrap' | CamoPattern;
 export interface FactionLook {
   name: string;
-  /** body paints: a solid scheme picks one; camouflage and scrap use them all */
+  /** body paints: a solid scheme picks one; scrap uses them all; a pattern (camo.ts) takes its colours from a colour set */
   paints: number[];
   scheme: Scheme | Scheme[];
+  /** a pattern's colour sets (rows of camo.ts CAMO_SETS), one picked by the build's dice */
+  sets?: number[];
   /** hazard trim (Kit.trim) and how far the paint follows the palette (Kit.tint): bold liveries take little */
   trim: number;
   tint: number;
@@ -73,53 +78,53 @@ export interface FactionLook {
 const GOLD = 0xd8a838;
 const HAZARD_YELLOW = 0xf0c018;
 const HAZARD_BLACK = 0x161616;
-/** Bright camouflage schemes (question 571): jungle, sunset, ice, candy. */
-const CAMO: number[][] = [
-  [0x2f8a3a, 0x9ac43a, 0x1e3a22, 0xd0a84a],
-  [0xe09a28, 0xc8461e, 0xf0dc9a, 0x6a3a20],
-  [0x3a7ad0, 0xe8f0f8, 0x1e3a68, 0x8ac0ec],
-  [0xd02a6a, 0xf0a020, 0x2a1a3a, 0x40c0b0],
-];
 export const FACTIONS: Record<Faction, FactionLook> = {
-  /** Spire security: corporate, gloss white, fat hazard stripes, electric blue neon. */
-  spire: { name: 'Spire security', paints: [0xf0f2f4, 0xe6eaee], scheme: 'solid', trim: 1, tint: 0, light: new THREE.Color(0.4, 1.0, 3.6), badge: 'hazard' },
+  /** Spire security: corporate, a white digital pattern over the whole body (question 576), fat hazard stripes on the chest, electric blue neon. */
+  spire: { name: 'Spire security', paints: [0xf0f2f4, 0xe6eaee], scheme: 'digital', sets: [camoSet('spire white')], trim: 1, tint: 0, light: new THREE.Color(0.4, 1.0, 3.6), badge: 'hazard' },
   /** Scrap rebuilds: welded from wrecks, every plate a different bright paint. */
   scrap: { name: 'scrap rebuild', paints: [0xc0392b, 0x2e86c1, 0xf1c40f, 0x27ae60, 0xe67e22, 0x8e44ad, 0xbdc3c7], scheme: 'scrap', trim: 0.15, tint: 0.3, light: new THREE.Color(2.6, 1.0, 0.25), badge: 'scrap' },
-  /** Garrison guard: a parade army, deep blue with gold trim and a crest. */
-  garrison: { name: 'garrison guard', paints: [0x1f3a8a, 0x23408f], scheme: 'solid', trim: 0.4, tint: 0.15, light: new THREE.Color(2.8, 2.0, 0.6), badge: 'crest' },
-  /** Camo legion: bright multicolour camouflage, blotched, digital or striped, and stencils. */
-  legion: { name: 'camo legion', paints: [], scheme: ['blotch', 'digital', 'stripe'], trim: 0.3, tint: 0.2, light: new THREE.Color(0.6, 2.6, 0.6), badge: 'stencil' },
-  /** Neon crews: a street gang's, black, tagged, strips and visors of bright neon. */
-  neon: { name: 'neon crew', paints: [0x1c1a22, 0x221e2a], scheme: 'solid', trim: 0.2, tint: 0.2, light: new THREE.Color(3.6, 0.4, 3.0), badge: 'neon' },
-  /** City works: the municipal fleet, hi-vis yellow and orange, fat hazard stripes, amber beacons. */
-  works: { name: 'city works', paints: [0xe8c020, 0xe8781e], scheme: 'solid', trim: 0.9, tint: 0.15, light: new THREE.Color(2.8, 1.4, 0.2), badge: 'hazard' },
+  /** Garrison guard: a parade army, a parade-blue splinter with flecks of gold over the whole body (question 576), gold trim and a crest. */
+  garrison: { name: 'garrison guard', paints: [0x1f3a8a, 0x23408f], scheme: 'splinter', sets: [camoSet('parade blue')], trim: 0.4, tint: 0.15, light: new THREE.Color(2.8, 2.0, 0.6), badge: 'crest' },
+  /** Camo legion: bright multicolour camouflage over the whole body, digital, fleck, splinter or woodland, and stencils. */
+  legion: { name: 'camo legion', paints: [0x2f8a3a], scheme: ['digital', 'fleck', 'splinter', 'woodland'], sets: CAMO_COLOUR_SETS, trim: 0.3, tint: 0.2, light: new THREE.Color(0.6, 2.6, 0.6), badge: 'stencil' },
+  /** Neon crews: a street gang's, a dark digital in black, violet and magenta over the whole body (question 576; its paint only a placeholder the pattern replaces), tagged, strips and visors of bright neon. */
+  neon: { name: 'neon crew', paints: [0x6a5a7a], scheme: 'digital', sets: [camoSet('neon night')], trim: 0.2, tint: 0.2, light: new THREE.Color(3.6, 0.4, 3.0), badge: 'neon' },
+  /** City works: the municipal fleet, yellow and black hazard stripes over the whole body, a fleet number, amber beacons. */
+  works: { name: 'city works', paints: [0xe8c020], scheme: 'hazard', trim: 0.9, tint: 0, light: new THREE.Color(2.8, 1.4, 0.2), badge: 'stencil' },
 };
 export const FACTION_IDS = Object.keys(FACTIONS) as Faction[];
 
-/** A small integer hash of a place, for camouflage that sits still on the armour. */
+/** A small integer hash of a place, for the scrap plates' paints that sit still on the armour. */
 const cell = (x: number, y: number, z: number): number => {
   let h = Math.imul(Math.floor(x) * 73856093 ^ Math.floor(y) * 19349663 ^ Math.floor(z) * 83492791, 0x27d4eb2d);
   h ^= h >>> 15;
   return h >>> 0;
 };
 
-/** The livery's repaint (Kit.recolour), or null for a solid paint. */
-function livery(look: FactionLook, s: number, rng: Rng): ((c: THREE.Color, at: THREE.Vector3) => THREE.Color) | null {
+/**
+ * Dress the kit in a livery: a scrap rebuild repaints each plate by where it is (Kit.recolour); a pattern runs over
+ * the whole body (Kit.camo, camo.ts), its colour set picked from the build's dice, the hazard stripes always yellow
+ * and black. `s` is the mech's scale (H / 12), which the pattern's size follows.
+ */
+function livery(k: Kit, look: FactionLook, s: number, rng: Rng): void {
   const scheme = Array.isArray(look.scheme) ? pick(rng, look.scheme) : look.scheme;
-  if (scheme === 'solid') return null;
-  const colours = (scheme === 'scrap' ? look.paints : pick(rng, CAMO)).map((c) => new THREE.Color(c));
-  const seed = Math.floor(range(rng, 0, 1000));
-  return (c, at) => {
-    // Dark parts (joints, the apron's shadowed colours) keep their own colour; the armour takes the livery.
-    if (c.r + c.g + c.b < 0.06) return c;
-    const u = 0.9 * s;
-    const i =
-      scheme === 'digital' ? cell(at.x / u, at.y / u, at.z / u + seed)
-        : scheme === 'stripe' ? Math.floor((at.y + 0.6 * at.x) / (1.1 * s) + seed)
-          : cell(at.x * 7.1, at.y * 5.3, at.z * 3.7 + seed);
-    return colours[i % colours.length];
-  };
+  k.recolour = null;
+  k.camo = 0;
+  if (scheme === 'solid') return;
+  if (scheme === 'scrap') {
+    const colours = look.paints.map((c) => new THREE.Color(c));
+    const seed = Math.floor(range(rng, 0, 1000));
+    k.recolour = (c, at) => (c.r + c.g + c.b < 0.06 ? c : colours[cell(at.x * 7.1, at.y * 5.3, at.z * 3.7 + seed) % colours.length]);
+    return;
+  }
+  const sets = look.sets ?? CAMO_COLOUR_SETS;
+  const set = scheme === 'hazard' ? HAZARD_SET : sets.length > 1 ? (MECH_CAMO_SET ?? pick(rng, sets)) : sets[0];
+  k.camo = packCamo(MECH_PATTERN && scheme !== 'hazard' ? MECH_PATTERN : scheme, set, s, Math.floor(range(rng, 0, 8)));
 }
+
+/** `?camo=fleck` (or digital, splinter, woodland) and `?camoset=4` (a row of CAMO_SETS) dress every camouflaged mech alike, for review. */
+const MECH_PATTERN = ((p) => (CAMO_PATTERNS as string[]).includes(p ?? '') ? (p as CamoPattern) : null)(PREVIEW_PARAMS?.get('camo') ?? null);
+const MECH_CAMO_SET = ((p) => (p !== null && p !== '' && Number(p) >= 0 && Number(p) < HAZARD_SET ? Math.floor(Number(p)) : null))(PREVIEW_PARAMS?.get('camoset') ?? null);
 
 /** A faction's badge on the chest (front, toward -z) and kit on the back, in the torso's frame (the waist at the origin). */
 function factionMarks(f: Frame, faction: Faction, rng: Rng): void {
@@ -127,8 +132,10 @@ function factionMarks(f: Frame, faction: Faction, rng: Rng): void {
   const look = FACTIONS[faction];
   const tint = k.tint;
   const recolour = k.recolour;
+  const camo = k.camo;
   k.tint = 0;
   k.recolour = null;
+  k.camo = 0;
   const z = -1.15 * s;
   const y = 2.7 * s;
   const plate = (colour: number, at: V3, size: V3, rot: V3 = [0, 0, 0]): void => void k.box('paint', colour, at, size, rot);
@@ -148,7 +155,7 @@ function factionMarks(f: Frame, faction: Faction, rng: Rng): void {
     k.box('metal', GOLD, [0, y, 1.3 * s], [1.8 * s, 0.25 * s, 0.4 * s]);
   } else if (look.badge === 'neon') {
     // A neon visor bar and tags across the chest, strips down the back, a banner.
-    plate(look.paints[0], [0, y, z], [1.8 * s, 1.0 * s, 0.9 * s]);
+    plate(0x1c1a22, [0, y, z], [1.8 * s, 1.0 * s, 0.9 * s]);
     lamp(k, look.light, [0, y + 0.25 * s, z - 0.46 * s], [1.6 * s, 0.12 * s, 0.02]);
     lamp(k, LX.blue, [0, y - 0.2 * s, z - 0.46 * s], [1.2 * s, 0.08 * s, 0.02]);
     for (const x of [-0.6, 0.6]) lamp(k, look.light, [x * s, 2.6 * s, 1.35 * s], [0.08 * s, 1.6 * s, 0.02]);
@@ -168,6 +175,7 @@ function factionMarks(f: Frame, faction: Faction, rng: Rng): void {
   if (faction === 'works' || faction === 'spire') for (const x of [-0.9, 0.9]) lamp(k, look.light, [x * s, 4.2 * s, 1.2 * s], [0.3 * s, 0.26 * s, 0.3 * s], faction === 'works' ? 1 : 0);
   k.tint = tint;
   k.recolour = recolour;
+  k.camo = camo;
 }
 
 /** An armour block: a box with its edges chamfered (an octagon across, `c` of its smaller side), turned by `rot`. */
@@ -205,6 +213,8 @@ interface Frame {
   hurt: boolean;
   /** how far its torso is turned to stand (another pose), radians */
   pose: number;
+  /** how much of the palette's light its paint takes (Kit.tint): the parts go back to it after a light or a hazard mark */
+  tint: number;
   /** it faces you (its torso's own motion code says so, for turning toward the riders: motion.ts `mechTorsoYaw`) */
   toward?: boolean;
   /**
@@ -334,7 +344,7 @@ const UPPER: Record<MechDesign, Upper> = {
     k.tint = 0;
     for (let i = 0; i < 3; i++) k.box('glow', L.amber, [0, 2.4 * s + i * 0.45 * s, -1.61 * s], [2.2 * s, 0.1 * s, 0.02]);
     chevrons(k, -1.6 * s, 1.6 * s, 4.25 * s, -1.42 * s, 0.35 * s, 6);
-    k.tint = 0.6;
+    k.tint = f.tint;
     // A low armoured head sunk between the shoulders, one red slit across it.
     head(f, [0, 4.5 * s, -0.4 * s], () => {
       block(k, C.gunmetal, [0, 5.0 * s, -0.4 * s], [1.6 * s, 1.0 * s, 1.5 * s], 0.35);
@@ -358,7 +368,7 @@ const UPPER: Record<MechDesign, Upper> = {
           block(k, dim(paint, 0.8), [side * 4.6 * s, 0.6 * s, -1.0 * s], [0.35 * s, 4.6 * s, 3.0 * s], 0.12, [0.15, 0, 0]);
           k.tint = 0;
           chevrons(k, -1.2 * s, 1.2 * s, 0, 0, 0.3 * s, 4);
-          k.tint = 0.6;
+          k.tint = f.tint;
           k.box('glow', LX.reflect, [side * 4.79 * s, 2.4 * s, -0.75 * s], [0.01, 0.15 * s, 2.6 * s], [0.15, 0, 0]);
           k.tag([side * 4.79 * s, 0.6 * s, -1.0 * s], 2.2 * s, 1.6 * s, '-x', Math.floor(range(k.seeds, 0, 8)));
         } else {
@@ -382,7 +392,7 @@ const UPPER: Record<MechDesign, Upper> = {
     block(k, dim(paint, 0.8), [0, 1.0 * s, -0.2 * s], [2.2 * s, 1.2 * s, 2.0 * s], 0.25);
     k.tint = 0;
     k.box('glow', LX.reflect, [0, 3.6 * s, -1.21 * s], [3.4 * s, 0.1 * s, 0.02]);
-    k.tint = 0.6;
+    k.tint = f.tint;
     // A tall narrow head with three lenses in a triangle.
     head(f, [0, 4.6 * s, -0.2 * s], () => {
       block(k, C.gunmetal, [0, 5.25 * s, -0.2 * s], [1.0 * s, 1.4 * s, 1.3 * s], 0.3);
@@ -423,7 +433,7 @@ const UPPER: Record<MechDesign, Upper> = {
       k.tint = 0;
       k.box('glow', LX.reflectRed, [1.6 * s, 5.66 * s, 0.4 * s], [1.0 * s, 0.02, 0.25 * s]);
     });
-    k.tint = 0.6;
+    k.tint = f.tint;
     k.beam('metal', C.steel, [-1.4 * s, 4.4 * s, 1.6 * s], [-1.4 * s, 7.0 * s, 1.6 * s], 0.14 * s);
     // The dish hunts about on its mast like a second head.
     head(f, [-1.4 * s, 6.6 * s, 1.6 * s], () => {
@@ -451,7 +461,7 @@ const UPPER: Record<MechDesign, Upper> = {
       k.box('paint', C.gunmetal, [0, 4.85 * s, -0.4 * s], [2.6 * s, 0.5 * s, 1.4 * s]);
       for (const side of [-1, 1]) k.lamp([side * 1.0 * s, 5.2 * s, -0.4 * s], side > 0 ? 1 : 2, 0.3 * s);
     });
-    k.tint = 0.6;
+    k.tint = f.tint;
     for (const side of [-1, 1]) {
       const sh: V3 = [side * 2.8 * s, 3.9 * s, 0];
       k.sphere('paint', dim(paint, 0.85), [side * 3.0 * s, 4.1 * s, 0], [2.4 * s, 2.2 * s, 2.6 * s]);
@@ -469,7 +479,7 @@ const UPPER: Record<MechDesign, Upper> = {
         block(k, paint, [(el[0] + wr[0]) / 2, (el[1] + wr[1]) / 2, (el[2] + wr[2]) / 2], [1.9 * s, 2.8 * s, 1.9 * s], 0.2, [0.45, 0, 0]);
         k.tint = 0;
         k.box('glow', LX.reflect, [(el[0] + wr[0]) / 2 + side * 0.96 * s, (el[1] + wr[1]) / 2, (el[2] + wr[2]) / 2], [0.01, 0.2 * s, 1.4 * s], [0.45, 0, 0]);
-        k.tint = 0.6;
+        k.tint = f.tint;
         for (let c = 0; c < 3; c++) {
           const a = (c - 1) * 0.55;
           const root: V3 = [wr[0] + Math.sin(a) * 0.6 * s, wr[1] - 0.4 * s, wr[2] - 0.2 * s];
@@ -498,7 +508,7 @@ const UPPER: Record<MechDesign, Upper> = {
     block(k, dim(paint, 0.85), [0, 3.4 * s, -1.25 * s], [2.6 * s, 1.6 * s, 0.25 * s], 0.35);
     k.tint = 0;
     k.box('glow', L.screen, [0, 3.4 * s, -1.39 * s], [1.6 * s, 0.12 * s, 0.02]);
-    k.tint = 0.6;
+    k.tint = f.tint;
     block(k, C.gunmetal, [0, 1.0 * s, 0], [1.6 * s, 1.4 * s, 1.6 * s], 0.25);
     // A helm with a narrow visor, and one blade of a crest swept back.
     head(f, [0, 4.9 * s, -0.1 * s], () => {
@@ -506,7 +516,7 @@ const UPPER: Record<MechDesign, Upper> = {
       k.tint = 0;
       k.box('glow', L.screen, [0, 5.55 * s, -0.81 * s], [0.9 * s, 0.18 * s, 0.02]);
       k.box('glow', L.screen, [0, 5.55 * s, 0.61 * s], [0.6 * s, 0.1 * s, 0.02]);
-      k.tint = 0.6;
+      k.tint = f.tint;
       k.side('paint', C.gunmetal, [[-0.3 * s, 6.1 * s], [0.2 * s, 6.5 * s], [1.6 * s, 6.3 * s], [1.0 * s, 6.0 * s]], 0.12 * s);
     });
     for (const side of [-1, 1]) {
@@ -519,7 +529,7 @@ const UPPER: Record<MechDesign, Upper> = {
         // (Stronger at a distance: a lit edge along each plate, front and back.)
         k.tint = 0;
         for (const z of [-1, 1]) k.box('glow', i === 0 ? L.screen : LX.reflect, [at[0], at[1] - 0.1 * s, z * (1.31 - i * 0.1) * s], [(2.2 - i * 0.3) * s, 0.09 * s, 0.02], rot);
-        k.tint = 0.6;
+        k.tint = f.tint;
       }
       const el: V3 = [side * 3.3 * s, 1.6 * s, -0.2 * s];
       const wr: V3 = [side * 3.4 * s, -0.6 * s, -1.2 * s];
@@ -558,7 +568,7 @@ const UPPER: Record<MechDesign, Upper> = {
     slab(k, paint, [0, 2.5 * s, 0], 5.4 * s, 2.6 * s, 3.6 * s, 3.2 * s);
     k.tint = 0;
     k.tag([0, 2.3 * s, -1.61 * s], 2.4 * s, 1.4 * s, '-z', Math.floor(range(k.seeds, 0, 8)));
-    k.tint = 0.6;
+    k.tint = f.tint;
     // A head sunk low and forward between the shoulders, behind a cage, two amber eyes.
     head(f, [0, 3.4 * s, -1.4 * s], () => {
       block(k, C.gunmetal, [0, 3.9 * s, -1.6 * s], [1.6 * s, 1.2 * s, 1.4 * s], 0.3);
@@ -570,7 +580,7 @@ const UPPER: Record<MechDesign, Upper> = {
       k.sphere('paint', paint, [side * 3.2 * s, 4.0 * s, 0.1 * s], [3.0 * s, 2.6 * s, 3.0 * s]);
       k.tint = 0;
       k.box('glow', LX.reflect, [side * 3.2 * s, 4.0 * s, -1.45 * s], [2.2 * s, 0.2 * s, 0.02]);
-      k.tint = 0.6;
+      k.tint = f.tint;
       const el: V3 = [side * 3.9 * s, 1.4 * s, -0.6 * s];
       const wr: V3 = [side * 4.0 * s, -0.1 * s, -1.5 * s];
       // Each fist raised slowly and slammed down, the two in turn.
@@ -588,7 +598,7 @@ const UPPER: Record<MechDesign, Upper> = {
     k.cyl('paint', dim(paint, 0.65), [0, 3.4 * s, 2.0 * s], 1.4 * s, 3.4 * s, 'x', 14);
     k.tint = 0;
     for (const side of [-1, 1]) k.cyl('glow', f.b === 2 ? LX.ember : PLASMA, [side * 1.72 * s, 3.4 * s, 2.0 * s], 0.9 * s, 0.03, 'x', 14);
-    k.tint = 0.6;
+    k.tint = f.tint;
     for (const side of [-1, 1]) k.cyl('metal', C.dark, [side * 0.8 * s, 5.2 * s, 1.8 * s], 0.3 * s, 1.2 * s, 'y', 8);
     if (f.b === 2) fire(k, [0, 4.8 * s, 2.0 * s], 1.2 * s);
   },
@@ -600,7 +610,7 @@ const UPPER: Record<MechDesign, Upper> = {
     block(k, dim(paint, 0.8), [0, 2.6 * s, -1.5 * s], [3.4 * s, 2.4 * s, 0.3 * s], 0.2);
     k.tint = 0;
     chevrons(k, -1.5 * s, 1.5 * s, 1.6 * s, -1.66 * s, 0.35 * s, 6);
-    k.tint = 0.6;
+    k.tint = f.tint;
     // A squat dome of a head with a bar of small lights.
     head(f, [0, 4.0 * s, -0.3 * s], () => {
       k.sphere('paint', C.gunmetal, [0, 4.6 * s, -0.3 * s], [1.8 * s, 1.3 * s, 1.8 * s]);
@@ -619,7 +629,7 @@ const UPPER: Record<MechDesign, Upper> = {
         }
         k.box('glow', LX.reflect, [side * (3.0 * s + 1.21 * s), 5.0 * s, 0.2 * s], [0.01, 0.2 * s, 2.6 * s]);
       });
-      k.tint = 0.6;
+      k.tint = f.tint;
       const el: V3 = [side * 3.3 * s, 1.5 * s, -0.3 * s];
       k.cyl('metal', C.gunmetal, sh, 0.8 * s, 1.2 * s, 'x', 12);
       k.beam('paint', C.gunmetal, sh, el, 0.85 * s, 0.85 * s);
@@ -662,20 +672,23 @@ const STANCE: Record<MechDesign, { hip: number; leg: number; lean: number }> = {
 };
 
 /**
- * A heavy mech of a design, `H` tall, standing in its lane at `cx`. `toward` turns it to face you.
+ * A heavy mech of a design, `H` tall, standing in its lane at `cx`. `toward` turns it to face you. `faction` dresses it
+ * in a livery; `dress` puts a pattern and colour set (camo.ts) on it outright.
  * Builds: 0 as found, 1 another pose (the torso turned further), 2 burning (still, a fire in it). `foot` (striding only):
  * the foot over the lane on that side of the road (-1 the left, 1 the right, as you look up the road) moves as you approach.
  */
-export function heavyMech(k: Kit, H: number, b: number, rng: Rng, design: MechDesign, cx = 0, toward = false, wide = 0, foot?: MechFoot, faction?: Faction): MachineBuilt {
+export function heavyMech(k: Kit, H: number, b: number, rng: Rng, design: MechDesign, cx = 0, toward = false, wide = 0, foot?: MechFoot, faction?: Faction, dress?: { pattern: CamoPattern; set: number }): MachineBuilt {
   const look = faction ? FACTIONS[faction] : null;
   const paint = pick(rng, look && look.paints.length ? look.paints : PAINTS[design]);
   const s = H / 12;
   const st = STANCE[design];
   const hipY = H * st.hip;
-  const f: Frame = { k, s, paint, b, live: b !== 2, moves: true, hurt: b === 2, pose: b === 1 ? 0.35 : 0, toward, foot: foot && { side: toward ? (-foot.side as -1 | 1) : foot.side, stomp: foot.stomp } };
+  const f: Frame = { k, s, paint, b, live: b !== 2, moves: true, hurt: b === 2, pose: b === 1 ? 0.35 : 0, tint: look ? look.tint : 0.6, toward, foot: foot && { side: toward ? (-foot.side as -1 | 1) : foot.side, stomp: foot.stomp } };
   k.trim = look ? look.trim : 0.5;
-  k.tint = look ? look.tint : 0.6;
-  k.recolour = look ? livery(look, H / 12, rng) : null;
+  k.tint = f.tint;
+  if (look) livery(k, look, s, rng);
+  // A pattern and colour set chosen outright (the garage's sheet of them).
+  if (dress) k.camo = packCamo(dress.pattern, dress.set, s, Math.floor(range(rng, 0, 8)));
   k.frame([cx, 0, 0], [0, toward ? Math.PI : 0, 0], 1, () => {
     lowerBody(f, hipY, st.leg, (y) => SKIRT[design](f, y), wide);
     const waist: V3 = [0, hipY + 0.6 * s, 0];
@@ -690,6 +703,7 @@ export function heavyMech(k: Kit, H: number, b: number, rng: Rng, design: MechDe
   k.trim = 1;
   k.tint = 0;
   k.recolour = null;
+  k.camo = 0;
   // (Its masts and stacks reach a little over H: test/mechs.test.ts checks nothing is drawn above `top`.)
   return { top: H * 1.15, debris: paint, light: b === 2 ? LX.ember.clone() : undefined, lightPower: 50 };
 }
@@ -708,7 +722,7 @@ export function felledMech(k: Kit, box: { L: number; W: number; H: number }, lan
   const H = 12 * s;
   const st = STANCE[design];
   const hipY = H * st.hip;
-  const f: Frame = { k, s, paint, b, live: false, moves: false, hurt: false, pose: 0 };
+  const f: Frame = { k, s, paint, b, live: false, moves: false, hurt: false, pose: 0, tint: 0.6 };
   const X = (x: number): number => cx + x * hw;
   k.trim = 0.5;
   k.tint = 0.6;
