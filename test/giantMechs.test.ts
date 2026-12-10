@@ -75,6 +75,7 @@ describe('giant mechs: placing', () => {
         expect(lanes[n - 1]).toBeLessThanOrEqual(road.right);
         // Nothing else in the row stands in its open middle.
         if (middle !== undefined) {
+          // (nothing at all, the fighting pairs' opponents included: tuning.duelPairs)
           for (const x of r.seen.values()) if (x.row === o.row && x.kind !== 'rider' && !x.giant) expect(Math.abs(x.lane - middle)).toBeGreaterThan(0.5);
         }
       }

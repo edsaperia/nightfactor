@@ -3375,6 +3375,8 @@ function duelUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
       if (placed >= want) break;
       const lane = a.lane + side;
       if (taken.has(lane)) continue;
+      // (never in a giant mech's open middle: tuning.mechGiants)
+      if (row.some((o) => o.giant && passageOf(o) === lane)) continue;
       const road = branches.find((r) => Math.min(a.lane, lane) >= r.left && Math.max(a.lane, lane) <= r.right);
       if (!road) continue;
       // The road keeps an open run as wide as the formation where it had one (and at least one open lane).
