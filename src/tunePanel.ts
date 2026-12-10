@@ -9,6 +9,10 @@
  * (nothing already on the road changes), and is recorded in the run's replay code.
  */
 import { copyText, NAMED_SETS, setName, stepOption, type MixKey, type MixOptions } from './obstacleMix';
+import { mainStage, STAGE_NAMES, tierShares } from './sim/stages';
+
+/** A stage boundary as a number: 1,000 for 10^3, and 10^3.5 for the half decades between. */
+const decade = (x: number): string => (Number.isInteger(x) ? (10 ** x).toLocaleString('en-GB') : `10^${x}`);
 
 const ROWS: { key: MixKey; label: string; show: (o: MixOptions) => string }[] = [
   { key: 'below', label: 'no bigger than you', show: (o) => `${o.below}%` },
@@ -19,6 +23,12 @@ const ROWS: { key: MixKey; label: string; show: (o: MixOptions) => string }[] = 
   { key: 'lanes', label: 'road lanes, average', show: (o) => String(o.lanes) },
   { key: 'maxLanes', label: 'road lanes, most', show: (o) => String(o.maxLanes) },
   { key: 'extras', label: 'extras below 340', show: (o) => (o.extras ? 'on' : 'off') },
+  // Stages and size by comparison (question 578): how the road is drawn, by stage or by the primes' values.
+  { key: 'stages', label: 'classes', show: (o) => (o.stages ? 'by stage' : 'by value') },
+  { key: 'industry', label: 'industry from', show: (o) => decade(o.stageFrom[0]) },
+  { key: 'military', label: 'military from', show: (o) => decade(o.stageFrom[1]) },
+  { key: 'warzone', label: 'war zone from', show: (o) => decade(o.stageFrom[2]) },
+  { key: 'mid', label: 'mid things (of ≤ you)', show: (o) => `${o.mid}%` },
 ];
 
 const CSS = `
@@ -32,7 +42,7 @@ const CSS = `
 #tune.folded .head b::after{content:' ▸'}
 #tune.folded > :not(.head){display:none}
 #tune.folded .head{margin-bottom:0}
-#tune .head .set{font-weight:600;color:#ffd36a}
+#tune .head .set{font-weight:600;color:#ffd36a;margin-left:.3em}
 #tune button{font:inherit;color:inherit;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.25);border-radius:9px;cursor:pointer}
 #tune button:active{background:rgba(255,255,255,.28)}
 #tune .x{width:40px;height:40px;font-size:20px}
@@ -46,9 +56,11 @@ const CSS = `
 #tune .about{font-size:12px;opacity:.75;margin:2px 0 8px}
 #tune .copy{width:100%;min-height:44px;margin-top:8px;font-weight:600}
 #tune .note{font-size:12px;opacity:.7;margin-top:6px}
+#tune .stage{font-size:12px;margin:2px 0 6px;color:#cfe7ff}
+#tune .row.off{opacity:.45}
 /* On a phone (portrait): in the lower part of the screen, above the pause button, so the dial and the number stay in view. */
 @media (max-width:600px) and (min-aspect-ratio:0) and (orientation:portrait){
- #tune{top:auto;bottom:calc(64px + env(safe-area-inset-bottom));padding:8px 8px 10px}
+ #tune{top:auto;bottom:calc(64px + env(safe-area-inset-bottom));padding:8px 8px 10px;max-height:min(560px,calc(100vh - 290px))}
  #tune .head{margin-bottom:6px}
  #tune .x{width:36px;height:36px}
  #tune .sets{margin-bottom:4px}
@@ -74,7 +86,11 @@ export class TunePanel {
    * @param get the options now
    * @param set apply new options (the game records them in the replay and hands them to the rules)
    */
-  constructor(private get: () => MixOptions, private set: (o: MixOptions) => void) {
+  private stageLine: HTMLElement;
+  private rowEls = new Map<MixKey, HTMLElement>();
+
+  /** @param number the number you are on now, for the stage line */
+  constructor(private get: () => MixOptions, private set: (o: MixOptions) => void, private number: () => number = () => 2) {
     const style = document.createElement('style');
     style.textContent = CSS;
     document.head.appendChild(style);
@@ -114,6 +130,10 @@ export class TunePanel {
     this.about = document.createElement('div');
     this.about.className = 'about';
     el.appendChild(this.about);
+    // What the road is drawn as here: the stage, and the share of each size tier (question 578).
+    this.stageLine = document.createElement('div');
+    this.stageLine.className = 'stage';
+    el.appendChild(this.stageLine);
     for (const row of ROWS) {
       const r = document.createElement('div');
       r.className = 'row';
@@ -133,6 +153,7 @@ export class TunePanel {
       plus.addEventListener('click', () => this.apply(stepOption(this.get(), row.key, 1)));
       r.append(label, minus, value, plus);
       this.values.set(row.key, value);
+      this.rowEls.set(row.key, r);
       this.buttons.set(row.key, [minus, plus]);
       el.appendChild(r);
     }
@@ -173,6 +194,8 @@ export class TunePanel {
     this.setLabel.textContent = name;
     const set = NAMED_SETS.find((s) => s.name === name);
     this.about.textContent = set ? set.about : 'changed from the named sets';
+    this.refreshStage(o);
+    for (const k of ['industry', 'military', 'warzone', 'mid'] as const) this.rowEls.get(k)?.classList.toggle('off', !o.stages);
     this.setButtons.forEach((b, i) => b.classList.toggle('on', NAMED_SETS[i].name === name));
     for (const row of ROWS) {
       this.values.get(row.key)!.textContent = row.show(o);
@@ -181,6 +204,18 @@ export class TunePanel {
       minus.disabled = JSON.stringify(stepOption(o, row.key, -1)) === JSON.stringify(o);
       plus.disabled = JSON.stringify(stepOption(o, row.key, 1)) === JSON.stringify(o);
     }
+  }
+
+  /** The stage line: where your number is, and the share of each size tier the mix gives (or "classes by value"). */
+  refreshStage(o: MixOptions = this.get()): void {
+    const n = this.number();
+    if (!o.stages) {
+      this.stageLine.textContent = `at ${n.toLocaleString('en-GB')}: classes by the primes' values (Classic)`;
+      return;
+    }
+    const sh = tierShares(o.below, o.above, o.spread, o.mid / 100);
+    const p = (x: number) => Math.round(x * 100);
+    this.stageLine.textContent = `at ${n.toLocaleString('en-GB')}: ${STAGE_NAMES[mainStage(n, { stageFrom: o.stageFrom, stageBlend: 0.5 })]} · small ${p(sh.small)} / mid ${p(sh.mid)} / heavy ${p(sh.heavy)} / giant ${p(sh.giant)}%`;
   }
 
   /** Copy the options as text the game reads back (an address query) with the set's name. */

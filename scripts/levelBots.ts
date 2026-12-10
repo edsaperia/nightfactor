@@ -13,7 +13,8 @@
  * Also the mix of size bands placed at a held number, both ways.
  */
 import { factorise, isPrime, nextPrime } from '../src/sim/primes';
-import { createState, roadAt, roadLaneCount, rowFairAt, rowSolution, step, STEP, wallFairAt, wallSolution, type Intent, type SimEvent, type SimState } from '../src/sim/sim';
+import { classOf, createState, roadAt, roadLaneCount, rowFairAt, rowSolution, step, STEP, wallFairAt, wallSolution, type Intent, type SimEvent, type SimState } from '../src/sim/sim';
+import { mainStage } from '../src/sim/stages';
 import { tuning, type Tuning } from '../src/sim/tuning';
 
 let TRACE = false;
@@ -579,6 +580,59 @@ export function mixReport(minutes: number, seeds: number[], sets: [string, Parti
       const pct = (x: number) => `${((100 * x) / Math.max(1, all)).toFixed(1)}%`;
       out.push(`| ${n.toLocaleString('en-GB')} | ${name} | ${c.map(pct).join(' | ')} | ${pct(above)} | ${(all / seeds.length / minutes).toFixed(0)} |`);
     }
+  }
+  return out.join('\n');
+}
+
+/**
+ * Stages and size by comparison (Ed, 2026-12-10, question 578): what is placed at each power of ten, by drawn class
+ * (small things, cars and vans, lorries, machines and mechs, colossi and the huge ladder), each named set; and the
+ * stage the number is in.
+ */
+export function stageReport(minutes: number, seeds: number[], sets: [string, Partial<Tuning>][]): string {
+  const out: string[] = [];
+  const groups: [string, (c: string) => boolean][] = [
+    ['small', (c) => ['cone', 'tyres', 'barrel', 'wreck', 'skip'].includes(c)],
+    ['cars+vans', (c) => c === 'car' || c === 'van'],
+    ['trucks+heavy', (c) => c === 'truck' || c === 'heavy'],
+    ['machines+mechs', (c) => c === 'industry' || c === 'war' || c === 'titan'],
+    ['colossi', (c) => c === 'colossus' || c === 'huge'],
+  ];
+  out.push(`### Drawn classes placed at a held number (${minutes} min, seeds ${seeds.join(', ')}; walls and enemy riders left out, a piece across lanes once): small / cars+vans / trucks+heavy / machines+mechs / colossi, percent\n`);
+  out.push(`| number | ${sets.map(([n]) => n).join(' | ')} | stage (Spread) |`);
+  out.push(`|---|${sets.map(() => '---').join('|')}|---|`);
+  for (const n of [10, 30, 100, 300, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9]) {
+    const cells: string[] = [];
+    for (const [, over] of sets) {
+      const t = { ...tuning, ...over } as Tuning;
+      const c = groups.map(() => 0);
+      let all = 0;
+      for (const seed of seeds) {
+        const s = createState(seed, { ...t, startScore: n });
+        const seen = new Set<number>();
+        for (let i = 0; i < (minutes * 60) / STEP; i++) {
+          s.alive = true;
+          if (s.score !== n) {
+            s.score = n;
+            s.factors = factorise(n);
+          }
+          step(s, i % 97 === 0 ? [{ type: 'lane', dir: i % 2 ? 1 : -1 }] : [], t);
+          for (const o of s.obstacles) {
+            if (seen.has(o.id)) continue;
+            seen.add(o.id);
+            if (o.kind === 'rider' || o.wall !== undefined || o.kind === 'pole') continue;
+            if (o.trio && o.trio[0] !== o.id) continue;
+            if (o.pair !== undefined && o.pairLane! < o.lane) continue;
+            all++;
+            const cls = classOf(o, t);
+            groups.forEach(([, f], k) => { if (f(cls)) c[k]++; });
+          }
+        }
+      }
+      cells.push(c.map((x) => Math.round((100 * x) / Math.max(1, all))).join('/'));
+    }
+    const spread = sets.find(([name]) => name === 'Spread')?.[1] as Tuning | undefined;
+    out.push(`| ${n.toLocaleString('en-GB')} | ${cells.join(' | ')} | ${spread?.stages ? mainStage(n, { ...tuning, ...spread }) : 'by value'} |`);
   }
   return out.join('\n');
 }

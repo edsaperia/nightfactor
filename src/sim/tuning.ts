@@ -60,6 +60,19 @@ export const tuning = {
   spreadChance: 0,
   spreadTop: 1000,
   /**
+   * Stages and size by comparison (Ed, 2026-12-10, question 578: "At very high numbers you're in a mech war zone flying a
+   * spaceship and all the cars have run away. It's just whether the journey there makes sense."; src/sim/stages.ts).
+   * On, an obstacle's drawn class (its model and its hit-box) is chosen by the stage your number is in (street, industry,
+   * military, war zone; from 10^stageFrom[i], blended over stageBlend decades) and by how its prime compares with your
+   * number (far smaller, somewhat smaller (the top midShare of band A on its log scale), just above (band B), far above
+   * (band C)), not by its prime's value. Its prime and how it is judged are unchanged. Off (Classic, these defaults): the
+   * class by the prime's value, as before, and a seeded run exactly as before.
+   */
+  stages: false,
+  stageFrom: [3, 5, 7] as [number, number, number],
+  stageBlend: 0.5,
+  midShare: 0.25,
+  /**
    * Big variety below 200 (Ed, 2026-12-08, question 522): on top of the usual row, now and then one extra obstacle
    * from the big tiers, bigVarietyMin to bigVarietyMax (67 to 199: heavy industry, war machines, titans), picked on a
    * log scale within that range. The chance a row gets one is bigVarietyShare (6%) times the row's ordinary

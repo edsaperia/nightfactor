@@ -13,10 +13,11 @@
  * number you are on, on a log scale.
  */
 import { chance, int, makeRng, rand, range, type Rng } from './rng';
-import { factorise, LARGEST_PRIME, MAX_SCORE, prevPrime, primeAbove, primeAtLogShare, primeAtShare, primeIndex, type Factor } from './primes';
+import { factorise, LARGEST_PRIME, MAX_SCORE, nextPrime as nextPrimeAfter, prevPrime, primeAbove, primeAtLogShare, primeAtShare, primeIndex, type Factor } from './primes';
 import { tuning as defaultTuning, type Tuning } from './tuning';
 import { diagonalOf } from './diagonal';
 import { CLASS_SHAPE, classForLevel, hugeKind, hugeStackHeight, spanPrimes, titanFlanks, type SizeClass } from './sizeClasses';
+import { nearPrimes, stageAt, stagedClass, tierFor, type Stage } from './stages';
 import { RUNUP_CLEAR_MAX, runupClearBefore, runupLength } from './rampRunup';
 import { drawbridgeClear, kindAt, planCrossing, RIVER, type Crossing } from './crossings';
 import { CHEVRON_AFTER, CHEVRON_LEAD, inRampLanes, puzzleSpan, sidesOfSpan, spanOfSides, STRIP_METRES_PER_T, STRIP_T0 } from './shapeRows';
@@ -165,6 +166,28 @@ export function machineKind(s: SimState, t: Tuning, level: number, row: number, 
   return hash3(s.seed, row, lane ^ 0x1d57) % 1000 < t.industryShare * 1000 ? 'industry' : kind;
 }
 
+/** The class a thing on the road is drawn and boxed as: the one tuning.stages chose for it, or its prime's (as before). */
+export function classOf(o: { level: number; cls?: SizeClass }, t: Tuning = defaultTuning): SizeClass {
+  return o.cls ?? classForLevel(o.level, bigMachines(t));
+}
+
+/** The kind of thing a class is drawn as when tuning.stages chose the class (the big machines' and colossi's own kinds). */
+export function kindForClass(cls: SizeClass): ObstacleKind {
+  return cls === 'huge' ? 'colossus' : CLASS_KIND[cls];
+}
+
+/**
+ * The stage and drawn class of a thing of prime `level` placed in `row`, `lane` while the number is n (tuning.stages;
+ * src/sim/stages.ts): by hash, so no random number is drawn.
+ */
+export function stageClassFor(s: SimState, t: Tuning, level: number, n: number, row: number, lane: number): { stage: Stage; cls: SizeClass } {
+  const h1 = (hash3(s.seed, row, lane ^ 0x57a9e) % 100000) / 100000;
+  const h2 = (hash3(s.seed, row, lane ^ 0x3c1a5) % 100000) / 100000;
+  const stage = stageAt(n, t, h1);
+  const bandTop = primeAbove(Math.max(2, n), Math.max(1, t.overLevelReach) - 1);
+  return { stage, cls: stagedClass(stage, tierFor(level, Math.max(2, n), bandTop, t), h2) };
+}
+
 /** The state moving traffic's random numbers start from, for a seed (replay checks ask whether it has drawn any). */
 export function trafficSeed(seed: number): number {
   return (seed ^ 0x2c4f6a3) >>> 0;
@@ -278,6 +301,13 @@ export interface Obstacle {
   signal: number;
   /** riders and running cars only: seconds until it next decides what to do */
   think: number;
+  /**
+   * the class it is drawn as, and boxed as, when tuning.stages chose it (src/sim/stages.ts): by the stage and by how its
+   * prime compares with your number, not by the prime's value. Absent: the class of its prime (classOf).
+   */
+  cls?: SizeClass;
+  /** the stage it was placed in, with tuning.stages (the drawing picks the stage's variants of its class) */
+  stage?: Stage;
   /** running cars only, while crossing to targetLane: the lane it left, and how far through the change it is (0 to 1) */
   from?: number;
   cross?: number;
@@ -1302,6 +1332,20 @@ export function placeObstacle(s: SimState, lane: number, d: number, level: numbe
 }
 
 /**
+ * Stand one thing of prime `level` on the road, `d` along in `lane`, drawn as tuning.stages would draw it at the number
+ * now (its stage's class for how its prime compares with your number), for review (`?stage=near`).
+ */
+export function placeStaged(s: SimState, t: Tuning, lane: number, d: number, level: number, row: number): Obstacle {
+  const { stage, cls } = stageClassFor(s, t, level, s.score, row, lane);
+  const o: Obstacle = {
+    id: s.nextId++, kind: kindForClass(cls), row, lane, d, level, size: sizeForLevel(level), passed: false,
+    v: 0, targetV: 0, targetLane: lane, signal: 0, think: 0, cls, stage,
+  };
+  s.obstacles.push(o);
+  return o;
+}
+
+/**
  * Put one running car (tuning.carTraffic) on the road, d metres along at `v` m/s, for review (`?traffic=near`): it
  * makes no decisions of its own for `quiet` seconds (it still keeps to the road, slows for what is ahead, and
  * changes lane when told: `targetLane` and `signal`).
@@ -1537,7 +1581,12 @@ function spawnRows(s: SimState, t: Tuning): void {
     for (const [k, lane] of places.entries()) {
       const level = strip ? POLE_LEVEL : pickLevel(s, t);
       const isRider = !strip && s.rows >= t.ridersFromRow && chance(s.rng, t.riderChance);
-      const kind: ObstacleKind = strip ? 'pole' : isRider ? 'rider' : trafficKind(s, t, machineKind(s, t, level, s.rows, lane), s.rows, lane);
+      // With stages (tuning.stages), the drawn class from the stage and the prime's size against your number; running cars
+      // only on the street and in industry (Ed: "all the cars have run away").
+      const staged = !strip && !isRider && t.stages && t.sizeClasses ? stageClassFor(s, t, level, s.score, s.rows, lane) : null;
+      const kind: ObstacleKind = strip ? 'pole' : isRider ? 'rider' : staged
+        ? (staged.stage === 'street' || staged.stage === 'industry' ? trafficKind(s, t, kindForClass(staged.cls), s.rows, lane) : kindForClass(staged.cls))
+        : trafficKind(s, t, machineKind(s, t, level, s.rows, lane), s.rows, lane);
       const car = kind === 'traffic';
       const v = isRider ? range(s.rng, t.riderSpeed[0], t.riderSpeed[1]) : car ? range(s.trafficRng, t.trafficSpeed[0], t.trafficSpeed[1]) : 0;
       // Staggered, but never back onto the stretch before this one began.
@@ -1569,6 +1618,7 @@ function spawnRows(s: SimState, t: Tuning): void {
         targetLane: lane,
         signal: 0,
         think,
+        ...(staged ? { cls: staged.cls, stage: staged.stage } : {}),
       });
     }
     if (!wallPrime && !strip) addBigVariety(s, t, row, branches);
@@ -3021,12 +3071,12 @@ function pairUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
     const b = sorted[i + 1];
     if (b.lane !== a.lane + 1 || a.pair !== undefined || b.pair !== undefined) continue;
     if (a.trio || b.trio) continue;
-    const cls = classForLevel(a.level, bigMachines(t));
-    if (cls !== classForLevel(b.level, bigMachines(t))) continue;
+    const cls = classOf(a, t);
+    if (cls !== classOf(b, t)) continue;
     if (!branches.some((r) => a.lane >= r.left && b.lane <= r.right)) continue;
     if (s.fork && a.d >= s.fork.d - 60 && a.lane <= s.fork.boundary && b.lane > s.fork.boundary) continue;
     // In the huge band a pair with a colossus in it is one colossus across both lanes (two spires stay as they were).
-    const colossus = cls === 'huge' && (a.kind === 'colossus' || b.kind === 'colossus');
+    const colossus = (cls === 'huge' && (a.kind === 'colossus' || b.kind === 'colossus')) || cls === 'colossus';
     const machine = cls === 'industry' || cls === 'war' || cls === 'titan' || colossus;
     const reach = reachOf(colossus ? 'colossus' : machine ? (cls as 'industry' | 'war' | 'titan') : a.kind) + 3;
     let steady = true;
@@ -3052,7 +3102,7 @@ function pairUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
     if (!machine && (a.kind === 'truck' || a.kind === 'heavy') && a.kind === b.kind && t.diagonalPairs > 0
       && hash3(s.seed, a.row, a.lane ^ 0x6d1a) % 1000 < t.diagonalPairs * 1000 && !(s.fork && a.d + reach >= s.fork.d - 60)) {
       const slant: 1 | -1 = hash3(s.seed, a.row, a.lane ^ 0x19c3) % 2 ? 1 : -1;
-      const st = diagonalStagger(a.level, 2, slant, t);
+      const st = diagonalStagger(a.level, 2, slant, t, a.cls);
       if (st) {
         const ds = [a.d - st[0], a.d - st[1]];
         const near = Math.min(...ds) - reach;
@@ -3137,13 +3187,21 @@ function trioUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
     };
     const a = a0 ?? column(L);
     const b = b0 ?? column(R);
-    const [lo, hi] = titanFlanks(m.level);
+    // (a staged titan's flanks: the nearest primes either side of its own; tuning.stages)
+    const [lo, , hi] = m.cls ? nearPrimes(m.level, 3, 1, prevPrime, nextPrimeAfter) : [...titanFlanks(m.level).slice(0, 1), 0, titanFlanks(m.level)[1]];
     a.level = lo;
     b.level = hi;
     const ids: [number, number, number] = [a.id, m.id, b.id];
     const lanes: [number, number, number] = [L, m.lane, R];
     for (const o of [a, m, b]) {
       o.kind = 'titan';
+      if (m.cls) {
+        o.cls = 'titan';
+        o.stage = m.stage;
+      } else {
+        delete o.cls;
+        delete o.stage;
+      }
       o.size = sizeForLevel(o.level);
       o.d = m.d;
       o.trio = ids;
@@ -3189,7 +3247,7 @@ function footUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
     if (!mech(a) || a.pair !== undefined) continue;
     const h = hash3(s.seed, a.row, a.lane ^ 0x570d);
     if (h % 1000 >= t.mechStomp * 1000) continue;
-    const cls = classForLevel(a.level, true);
+    const cls = a.cls ?? classForLevel(a.level, true);
     if (cls !== 'industry' && cls !== 'titan') continue;
     const reach = reachOf(a.kind);
     const sides = (h >> 10) % 2 ? [1, -1] : [-1, 1];
@@ -3213,7 +3271,8 @@ function footUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
       if (nearRamp(s, t, lane, a.d, reach) || nearRamp(s, t, a.lane, a.d, reach) || a.d - reach <= s.clearRoadTo || onDrawbridge(s, t, a.d, reach)) continue;
       if (t.hyperspace && nearHyperspace(s, a.d - reach - 50, a.d + reach + 50)) continue;
       const up = primeAbove(a.level, 0);
-      const level = classForLevel(up, true) === cls ? up : prevPrime(a.level - 1);
+      // (its foot lane the next prime of its class; a staged mech's, simply the next prime)
+      const level = a.cls || classForLevel(up, true) === cls ? up : prevPrime(a.level - 1);
       const b: Obstacle = { ...a, id: s.nextId++, lane, targetLane: lane, level, size: sizeForLevel(level) };
       a.kind = b.kind = cls;
       a.pair = b.id;
@@ -3268,9 +3327,9 @@ const DIAGONAL_LANE = 3.0;
  * farthest lane, left to right, its right end the nearer when `slant` is 1. Null for anything not of the large classes,
  * or a vehicle of its class too short to reach across that many lanes (37 to 43 across four).
  */
-export function diagonalStagger(level: number, lanes: number, slant: 1 | -1, t: Tuning): number[] | null {
+export function diagonalStagger(level: number, lanes: number, slant: 1 | -1, t: Tuning, drawn?: SizeClass): number[] | null {
   if (!t.sizeClasses) return null;
-  const cls = classForLevel(level, bigMachines(t));
+  const cls = drawn ?? classForLevel(level, bigMachines(t));
   if (cls !== 'truck' && cls !== 'heavy') return null;
   const box = CLASS_SHAPE[cls];
   // (On the game's lane width whatever the drawing's, so play is the same at any width: test/widerLanes.test.ts.)
@@ -3320,7 +3379,7 @@ function wideUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
   const sorted = [...byLane.values()].sort((x, y) => x.lane - y.lane);
   for (const m of sorted) {
     if (m.trio || m.pair !== undefined || m.variety) continue;
-    const cls = classForLevel(m.level, bigMachines(t));
+    const cls = classOf(m, t);
     if (cls !== 'truck' && cls !== 'heavy') continue;
     if (hash3(s.seed, m.row, m.lane ^ 0x71de) % 1000 >= t.wideVehicles * 1000) continue;
     const n = cls === 'heavy' && hash3(s.seed, m.row, m.lane ^ 0x4f0a) % 1000 < t.wideFour * 1000 ? 4 : 3;
@@ -3357,7 +3416,7 @@ function wideUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
     // On a diagonal across its lanes at its full size (Ed, 2026-12-10, question 566): each lane where the vehicle crosses
     // it (diagonalStagger), the farthest at the row's place; every lane's box clear of anything else in that lane.
     const slant: 1 | -1 = hash3(s.seed, m.row, m.lane ^ 0x19c3) % 2 ? 1 : -1;
-    const st = diagonalStagger(m.level, n, slant, t);
+    const st = diagonalStagger(m.level, n, slant, t, m.cls);
     if (!st) continue;
     const ds = st.map((x) => m.d - x);
     const span = lanes;
@@ -3365,7 +3424,8 @@ function wideUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
     if (span[0] < near.left || span[n - 1] > near.right || near.right - near.left + 1 < n + t.wideOpen) continue;
     const self = new Set(span.map((l) => byLane.get(l)?.id).filter((id): id is number => id !== undefined));
     if (!diagonalClear(s, t, span, ds, reach, [...s.obstacles, ...row], self)) continue;
-    const levels = spanPrimes(m.level, n, lanes.indexOf(m.lane));
+    // (a staged vehicle's other lanes: the nearest primes either side of its own, each its own; tuning.stages)
+    const levels = m.cls ? nearPrimes(m.level, n, lanes.indexOf(m.lane), prevPrime, nextPrimeAfter) : spanPrimes(m.level, n, lanes.indexOf(m.lane));
     const parts = lanes.map((lane, i) => {
       let o = byLane.get(lane);
       if (!o) {
@@ -3374,7 +3434,14 @@ function wideUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
         byLane.set(lane, o);
       }
       o.level = levels[i];
-      o.kind = kindForLevel(o.level, t);
+      o.kind = m.cls ? m.kind : kindForLevel(o.level, t);
+      if (m.cls) {
+        o.cls = m.cls;
+        o.stage = m.stage;
+      } else {
+        delete o.cls;
+        delete o.stage;
+      }
       o.size = sizeForLevel(o.level);
       o.slant = slant;
       return o;
