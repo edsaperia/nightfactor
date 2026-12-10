@@ -23,7 +23,7 @@ import type { MachineBuilt } from './bigMachines';
 import { chevrons, FADED, fire, lamp, LX, OLIVE } from './obstacleKit';
 import { MACHINE } from './bigMachines';
 import type { MotionKind } from './motion';
-import { CAMO_COLOUR_SETS, CAMO_PATTERNS, HAZARD_SET, packCamo, type CamoPattern } from './camo';
+import { CAMO_COLOUR_SETS, CAMO_PATTERNS, camoSet, HAZARD_SET, packCamo, type CamoPattern } from './camo';
 
 const PREVIEW_PARAMS = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null;
 
@@ -65,6 +65,8 @@ export interface FactionLook {
   /** body paints: a solid scheme picks one; scrap uses them all; a pattern (camo.ts) takes its colours from a colour set */
   paints: number[];
   scheme: Scheme | Scheme[];
+  /** a pattern's colour sets (rows of camo.ts CAMO_SETS), one picked by the build's dice */
+  sets?: number[];
   /** hazard trim (Kit.trim) and how far the paint follows the palette (Kit.tint): bold liveries take little */
   trim: number;
   tint: number;
@@ -77,16 +79,16 @@ const GOLD = 0xd8a838;
 const HAZARD_YELLOW = 0xf0c018;
 const HAZARD_BLACK = 0x161616;
 export const FACTIONS: Record<Faction, FactionLook> = {
-  /** Spire security: corporate, gloss white, fat hazard stripes, electric blue neon. */
-  spire: { name: 'Spire security', paints: [0xf0f2f4, 0xe6eaee], scheme: 'solid', trim: 1, tint: 0, light: new THREE.Color(0.4, 1.0, 3.6), badge: 'hazard' },
+  /** Spire security: corporate, a white digital pattern over the whole body (question 576), fat hazard stripes on the chest, electric blue neon. */
+  spire: { name: 'Spire security', paints: [0xf0f2f4, 0xe6eaee], scheme: 'digital', sets: [camoSet('spire white')], trim: 1, tint: 0, light: new THREE.Color(0.4, 1.0, 3.6), badge: 'hazard' },
   /** Scrap rebuilds: welded from wrecks, every plate a different bright paint. */
   scrap: { name: 'scrap rebuild', paints: [0xc0392b, 0x2e86c1, 0xf1c40f, 0x27ae60, 0xe67e22, 0x8e44ad, 0xbdc3c7], scheme: 'scrap', trim: 0.15, tint: 0.3, light: new THREE.Color(2.6, 1.0, 0.25), badge: 'scrap' },
-  /** Garrison guard: a parade army, deep blue with gold trim and a crest. */
-  garrison: { name: 'garrison guard', paints: [0x1f3a8a, 0x23408f], scheme: 'solid', trim: 0.4, tint: 0.15, light: new THREE.Color(2.8, 2.0, 0.6), badge: 'crest' },
+  /** Garrison guard: a parade army, a parade-blue splinter with flecks of gold over the whole body (question 576), gold trim and a crest. */
+  garrison: { name: 'garrison guard', paints: [0x1f3a8a, 0x23408f], scheme: 'splinter', sets: [camoSet('parade blue')], trim: 0.4, tint: 0.15, light: new THREE.Color(2.8, 2.0, 0.6), badge: 'crest' },
   /** Camo legion: bright multicolour camouflage over the whole body, digital, fleck, splinter or woodland, and stencils. */
-  legion: { name: 'camo legion', paints: [0x2f8a3a], scheme: ['digital', 'fleck', 'splinter', 'woodland'], trim: 0.3, tint: 0.2, light: new THREE.Color(0.6, 2.6, 0.6), badge: 'stencil' },
-  /** Neon crews: a street gang's, black, tagged, strips and visors of bright neon. */
-  neon: { name: 'neon crew', paints: [0x1c1a22, 0x221e2a], scheme: 'solid', trim: 0.2, tint: 0.2, light: new THREE.Color(3.6, 0.4, 3.0), badge: 'neon' },
+  legion: { name: 'camo legion', paints: [0x2f8a3a], scheme: ['digital', 'fleck', 'splinter', 'woodland'], sets: CAMO_COLOUR_SETS, trim: 0.3, tint: 0.2, light: new THREE.Color(0.6, 2.6, 0.6), badge: 'stencil' },
+  /** Neon crews: a street gang's, a dark digital in black, violet and magenta over the whole body (question 576; its paint only a placeholder the pattern replaces), tagged, strips and visors of bright neon. */
+  neon: { name: 'neon crew', paints: [0x6a5a7a], scheme: 'digital', sets: [camoSet('neon night')], trim: 0.2, tint: 0.2, light: new THREE.Color(3.6, 0.4, 3.0), badge: 'neon' },
   /** City works: the municipal fleet, yellow and black hazard stripes over the whole body, a fleet number, amber beacons. */
   works: { name: 'city works', paints: [0xe8c020], scheme: 'hazard', trim: 0.9, tint: 0, light: new THREE.Color(2.8, 1.4, 0.2), badge: 'stencil' },
 };
@@ -115,7 +117,8 @@ function livery(k: Kit, look: FactionLook, s: number, rng: Rng): void {
     k.recolour = (c, at) => (c.r + c.g + c.b < 0.06 ? c : colours[cell(at.x * 7.1, at.y * 5.3, at.z * 3.7 + seed) % colours.length]);
     return;
   }
-  const set = scheme === 'hazard' ? HAZARD_SET : (MECH_CAMO_SET ?? pick(rng, CAMO_COLOUR_SETS));
+  const sets = look.sets ?? CAMO_COLOUR_SETS;
+  const set = scheme === 'hazard' ? HAZARD_SET : sets.length > 1 ? (MECH_CAMO_SET ?? pick(rng, sets)) : sets[0];
   k.camo = packCamo(MECH_PATTERN && scheme !== 'hazard' ? MECH_PATTERN : scheme, set, s, Math.floor(range(rng, 0, 8)));
 }
 
@@ -152,7 +155,7 @@ function factionMarks(f: Frame, faction: Faction, rng: Rng): void {
     k.box('metal', GOLD, [0, y, 1.3 * s], [1.8 * s, 0.25 * s, 0.4 * s]);
   } else if (look.badge === 'neon') {
     // A neon visor bar and tags across the chest, strips down the back, a banner.
-    plate(look.paints[0], [0, y, z], [1.8 * s, 1.0 * s, 0.9 * s]);
+    plate(0x1c1a22, [0, y, z], [1.8 * s, 1.0 * s, 0.9 * s]);
     lamp(k, look.light, [0, y + 0.25 * s, z - 0.46 * s], [1.6 * s, 0.12 * s, 0.02]);
     lamp(k, LX.blue, [0, y - 0.2 * s, z - 0.46 * s], [1.2 * s, 0.08 * s, 0.02]);
     for (const x of [-0.6, 0.6]) lamp(k, look.light, [x * s, 2.6 * s, 1.35 * s], [0.08 * s, 1.6 * s, 0.02]);

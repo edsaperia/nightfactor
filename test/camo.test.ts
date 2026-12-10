@@ -5,7 +5,7 @@
  * carries it, its dark joints and its marks do not, and the hazard stripes are always the yellow and black set.
  */
 import { describe, expect, it } from 'vitest';
-import { CAMO_PATTERNS, CAMO_SETS, camoPatternData, HAZARD_SET, packCamo, packTint, unpackCamo } from '../src/render/camo';
+import { CAMO_COLOUR_SETS, CAMO_PATTERNS, CAMO_SETS, camoPatternData, camoSet, HAZARD_SET, packCamo, packTint, unpackCamo } from '../src/render/camo';
 import { CAMO_PREVIEW, LINE_PREVIEW, variantModel } from '../src/render/obstacleCatalogue';
 import { FACTION_IDS } from '../src/render/mechs';
 
@@ -88,15 +88,28 @@ describe('mech patterns', () => {
     }
   });
 
-  it('the camo legion wears camouflage and the city works hazard stripes; the other factions none', () => {
-    for (let b = 0; b < 36; b++) {
-      const faction = FACTION_IDS[Math.floor(b / 6)];
+  it('each faction wears its own pattern (question 576): legion camouflage, works hazard, Spire white digital, garrison parade-blue splinter, neon dark digital; scrap none', () => {
+    const want: Record<string, [string[], number[]] | null> = {
+      legion: [['digital', 'fleck', 'splinter', 'woodland'], CAMO_COLOUR_SETS],
+      works: [['hazard'], [HAZARD_SET]],
+      spire: [['digital'], [camoSet('spire white')]],
+      garrison: [['splinter'], [camoSet('parade blue')]],
+      neon: [['digital'], [camoSet('neon night')]],
+      scrap: null,
+    };
+    for (let b = 0; b < 72; b++) {
+      const faction = FACTION_IDS[Math.floor(b / 6) % 6];
       const r = codes(b, LINE_PREVIEW);
-      if (faction === 'legion' || faction === 'works') {
-        expect(r.codes.size, `${faction} build ${b}`).toBe(1);
-        const u = unpackCamo([...r.codes][0]);
-        expect(u.pattern === 'hazard', `${faction} build ${b}`).toBe(faction === 'works');
-      } else expect(r.codes.size, `${faction} build ${b}`).toBe(0);
+      const w = want[faction];
+      if (!w) {
+        expect(r.codes.size, `${faction} build ${b}`).toBe(0);
+        continue;
+      }
+      expect(r.codes.size, `${faction} build ${b}`).toBe(1);
+      expect(r.share, `${faction} build ${b}`).toBeGreaterThan(0.5);
+      const u = unpackCamo([...r.codes][0]);
+      expect(w[0], `${faction} build ${b}`).toContain(u.pattern);
+      expect(w[1], `${faction} build ${b}`).toContain(u.set);
     }
-  });
+});
 });

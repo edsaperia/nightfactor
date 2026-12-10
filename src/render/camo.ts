@@ -45,18 +45,25 @@ export const CAMO_SETS: { name: string; colours: [number, number, number, number
   { name: 'electric', colours: [0x1e60e8, 0x40d0f0, 0x0a1a50, 0xf0f4ff] },
   { name: 'toxic', colours: [0x80e030, 0x7a2ab0, 0x1a2a10, 0xd8f888] },
   { name: 'tiger', colours: [0xf07818, 0xf8d040, 0x201810, 0xfff0d0] },
+  // The factions' own (question 576): Spire security's white, the garrison guard's parade blue with a fleck of gold,
+  // the neon crew's black, violet and magenta.
+  { name: 'spire white', colours: [0xf0f2f4, 0xc4ccd6, 0x8692a2, 0x3a8af0] },
+  { name: 'parade blue', colours: [0x1f3a8a, 0x2f5cc8, 0x101c48, 0xd8a838] },
+  { name: 'neon night', colours: [0x1c1a22, 0x34204e, 0x6a2ab8, 0xe02a9a] },
   { name: 'hazard', colours: [0xf0c018, 0x161616, 0xf0c018, 0x161616] },
 ];
 export const HAZARD_SET = CAMO_SETS.length - 1;
-/** The sets a camouflage picks from (every one but the hazard stripes'). */
-export const CAMO_COLOUR_SETS = CAMO_SETS.slice(0, HAZARD_SET).map((_, i) => i);
+/** The twelve sets the camo legion picks from (the factions' own and the hazard stripes' follow them). */
+export const CAMO_COLOUR_SETS = Array.from({ length: 12 }, (_, i) => i);
+/** A set by its name. */
+export const camoSet = (name: string): number => CAMO_SETS.findIndex((c) => c.name === name);
 
 /** The palette texture's rows (room for a few more sets). */
 const ROWS = 16;
-/** One repeat of the pattern texture spans this many of a mech's own scale `s` (H / 12: so 10 m on a 12 m mech). */
-export const CAMO_TILE = 10;
+/** One repeat of the pattern texture spans this many of a mech's own scale `s` (H / 12: so 15 m on a 12 m mech; Ed, question 576: larger). */
+export const CAMO_TILE = 15;
 /** The hazard stripes: one yellow and one black band every this many of `s`, measured along the face. */
-export const HAZARD_PERIOD = 2.6;
+export const HAZARD_PERIOD = 3.9;
 const SIZE = 256;
 
 /**
