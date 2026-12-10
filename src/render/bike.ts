@@ -24,7 +24,7 @@ import {
 } from './bikeLadder';
 import { buildFutureBike, futureWheel, type FutureKit } from './bikeFuture';
 import { buildLightFigure, figureScale } from './lightFigure';
-import { armReach, gripArm, holdOn, slideFor, type ArmReach } from './armIK';
+import { BODY, armReach, fitFoot, fitGrip, gripArm, holdOn, jointFor, slideFor, type ArmReach } from './armIK';
 import { buildHandlebars, type BarKind } from './handlebars';
 import { stripeGeometry, stripeLook } from './stripes';
 
@@ -201,6 +201,11 @@ export interface BikeOptions {
    */
   share?: boolean;
 }
+
+/** How far out either shoulder joint is from the middle of the back (a person's, for a rider `HEIGHT` tall: armIK.ts). */
+const SHOULDER_Z = 0.27;
+/** The head and whatever is on it, scaled about its middle: 0.32 m across, about 0.14 of the rider's height (armIK.ts). */
+const HEAD_SCALE = 1.08;
 
 const NEONS = [0x00e5ff, 0xff2bd6, 0xffe14a, 0x7dff5a, 0xff6a1f, 0x9d7bff];
 const TAILS = [0xff1a2e, 0xff1a2e, 0xff1a2e, 0xff3d00, 0xff2bd6];
@@ -1282,7 +1287,23 @@ export function buildBike(spec: BikeSpec): Bike {
   // of its own (handlebars.ts), the grips exactly where the hands are put (armIK.ts).
   const barHalf = cowl ? halfW + 0.08 : halfW + (style === 'cruiser' || spec.family === 'cruiser' ? 0.2 : 0.12);
   const rs = spec.riderScale;
-  const gripAt = hip.clone().lerp(barAt, rs);
+  // The rider is one person on every machine (armIK.ts, `BODY`; Ed, 2026-12-10): the same length of back,
+  // leaning as the machine has them lean, and arms and legs of a person's length. The grips are fitted to the
+  // arms (forward or back from where the bars are mounted, the bars reaching to them) and the footpegs to the
+  // legs, rather than the limbs stretched to the machine.
+  shoulder = hip.clone().add(shoulder.clone().sub(hip).setLength(BODY.torso));
+  /** each shoulder joint, either side of the neck (z for the right; the left is its mirror) */
+  const shoulderJoint = v(shoulder.x - 0.04, shoulder.y - 0.06, SHOULDER_Z);
+  /** the middle of the grips, where the hands are, for the rider at full size */
+  const handAt = fitGrip(shoulderJoint.clone(), v(barAt.x, barAt.y, barHalf - 0.04)).setZ(0);
+  // Where the grips are too near (the sports machines, built round a smaller rider), the rider also sits
+  // further back on the seat, up to 0.12 m, half the way, and the grips come forward the rest.
+  const sitBack = Math.min(0.12, Math.max(0, handAt.x - barAt.x) / 2);
+  if (sitBack > 0) {
+    for (const p of [hip, shoulder, shoulderJoint]) p.x -= sitBack;
+    handAt.copy(fitGrip(shoulderJoint.clone(), v(barAt.x, barAt.y, barHalf - 0.04)).setZ(0));
+  }
+  const gripAt = hip.clone().lerp(handAt, rs);
   const barKind: BarKind = cowl ? 'cowl' : (kit ? spec.style : style) as BarKind;
   // (made quietly: a new object's id draws on Math.random, and a seeded run's draws stay as they were)
   quietly(() => buildHandlebars({ rod, box, track, add }, { metal: bars === neon ? neon : metal, trim, body, neon, plate }, {
@@ -1371,20 +1392,19 @@ export function buildBike(spec: BikeSpec): Bike {
   // --- Rider ----------------------------------------------------------------
   // The jacket: broad at the shoulders, nipped at the waist, built along the line from hip to shoulder.
   // Riders are drawn big in the body: the back of the jacket has to be read from a distance, at speed.
-  shoulder = hip.clone().add(shoulder.clone().sub(hip).multiplyScalar(1.2));
   const lean = Math.atan2(shoulder.y - hip.y, shoulder.x - hip.x);
   const reach = hip.distanceTo(shoulder);
   // The whole rider hangs off the grips, so a superman can swing the body up and back about the hands;
   // everything above the saddle hangs off one pivot at the hips, so the rider can shift about.
   const rig = add(new THREE.Group());
-  // The rider is built at the grips (barAt) and then scaled apart from the machine about the seat, so the
+  // The rider is built at the grips (handAt) and then scaled apart from the machine about the seat, so the
   // hips stay where they sit and the hands meet the grips drawn above (riders grow less than their machines).
   rig.position.copy(gripAt);
   rig.scale.setScalar(rs);
   /** where a point of the rider, built at full size, ends up once the rider is scaled */
   const riderAt = (p: THREE.Vector3) => hip.clone().lerp(p, rs);
   const upper = add(new THREE.Group(), rig);
-  upper.position.copy(hip).sub(barAt);
+  upper.position.copy(hip).sub(handAt);
   const body_ = new THREE.Group();
   body_.rotation.z = lean;
   upper.add(body_);
@@ -1393,7 +1413,7 @@ export function buildBike(spec: BikeSpec): Bike {
   rig.userData.bone = 'pelvis';
   body_.userData.bone = 'torso';
   const bodyInfo = {
-    hip: hip.clone(), shoulder: shoulder.clone(), reach, lean, barAt: barAt.clone(), headForward,
+    hip: hip.clone(), shoulder: shoulder.clone(), reach, lean, barAt: handAt.clone(), headForward,
     sections: [] as Section[], arms: [] as { side: number; sh: THREE.Vector3; elbow: THREE.Vector3; hand: THREE.Vector3 }[],
     legs: [] as { side: number; hp: THREE.Vector3; knee: THREE.Vector3; foot: THREE.Vector3 }[], enclosed,
   };
@@ -1529,10 +1549,15 @@ export function buildBike(spec: BikeSpec): Bike {
   upper.add(neck);
   // --- The head: a helmet of some kind, or a bare head with a punk haircut, decided by a seed. A rider
   // keeps their head when their machine changes under them, so it can be rebuilt on any bike.
+  // (a little bigger than it was, about the head's middle: a person's head is about 0.13 of their height,
+  // and a helmet more; Ed, 2026-12-10)
   const headGroup = new THREE.Group();
+  headGroup.scale.setScalar(HEAD_SCALE);
+  headGroup.position.copy(headAt).sub(shoulder).multiplyScalar(1 - HEAD_SCALE);
   neck.add(headGroup);
   const faceAnchor = new THREE.Object3D();
   faceAnchor.position.copy(headAt).sub(shoulder);
+  faceAnchor.scale.setScalar(HEAD_SCALE);
   neck.add(faceAnchor);
   let headStuff: { dispose(): void }[] = [];
   let headKey = '';
@@ -1790,10 +1815,10 @@ export function buildBike(spec: BikeSpec): Bike {
   let pipe: THREE.Mesh | null = null;
   let pipeEnd = v(0, 0, 0);
   for (const side of [-1, 1]) {
-    const sh = v(shoulder.x - 0.04, shoulder.y - 0.06, side * 0.27);
-    const hand = v(barAt.x, barAt.y, side * (barHalf - 0.04));
-    // The elbow bends out and down; the arm is long enough, bent at rest, to reach the grips as the rider
-    // sits up and shifts about (armIK.ts: two bones from the shoulder to the grip).
+    const sh = v(shoulderJoint.x, shoulderJoint.y, side * SHOULDER_Z);
+    const hand = v(handAt.x, handAt.y, side * (barHalf - 0.04));
+    // The elbow bends out and down; the arm is a person's, bent at rest, the grips fitted to it so it reaches
+    // them as the rider sits up and shifts about (armIK.ts: two bones from the shoulder to the grip).
     const reach = armReach(sh, hand, v((sh.x + hand.x) / 2, (sh.y + hand.y) / 2 - 0.07, side * (barHalf + 0.03)), hip);
     reaches.push(reach);
     const elbow = reach.elbow.clone().add(hip);
@@ -1851,10 +1876,11 @@ export function buildBike(spec: BikeSpec): Bike {
     // On the enclosed machines the legs are inside the shell.
     if (enclosed) continue;
     const hp = v(hip.x + 0.04, hip.y - 0.06, side * 0.12);
-    const footAt = v(foot.x, foot.y, side * (halfW + 0.09));
-    const knee = v((hp.x + footAt.x) / 2 + 0.14, Math.max(hp.y, footAt.y) + 0.12, side * (halfW + 0.07));
+    // the foot on its peg, the peg fitted to a person's leg; the knee bending up and forward, out round the tank
+    const footAt = fitFoot(hp, v(foot.x, foot.y, side * (halfW + 0.09)));
+    const knee = jointFor(hp, footAt, BODY.thigh, BODY.shin, v(1, 0.7, side * 0.55));
     const leg = add(new THREE.Group(), rig);
-    leg.position.copy(hp).sub(barAt);
+    leg.position.copy(hp).sub(handAt);
     leg.userData.bone = side < 0 ? 'legL' : 'legR';
     bodyInfo.legs.push({ side, hp: hp.clone(), knee: knee.clone(), foot: footAt.clone() });
     skin(rod(v(0, 0, 0), knee.clone().sub(hp), 0.075, leather, 6, leg));
@@ -2024,7 +2050,7 @@ export function buildBike(spec: BikeSpec): Bike {
     tailLight: toBikeSpace(tailPos),
     headLight: toBikeSpace(nose),
     tailWidth: tailW * spec.scale,
-    height: riderAt(v(0, headAt.y + 0.17)).y * spec.scale,
+    height: riderAt(v(0, headAt.y + 0.17 * HEAD_SCALE)).y * spec.scale,
     hasLegs: !enclosed,
     setArmour(layers: number) {
       armour.forEach((g, i) => (g.visible = i < layers));

@@ -40,7 +40,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   city.ts        the towers beside the road, in three layers, built from a library of shapes and merged
   signs.ts       neon signs, road signs and advertising screens, lettered in Chinese
   bike.ts        bike generator: seed + tier + era -> BikeSpec (data) -> model
-  armIK.ts       the riders' hands on their grips: two bones per arm, the elbow placed each pose (two-bone IK), the body leaning only as far as the arms reach
+  armIK.ts       the riders' proportions (a person's, `BODY`) and their hands on the grips: two bones per arm, the elbow placed each pose (two-bone IK), the body leaning only as far as the arms reach; the grips and footpegs fitted to the limbs (`fitGrip`, `fitFoot`)
   handlebars.ts  the handlebars, one design per size family today and per era after, the grips where the hands are put
   stripes.ts     go-faster stripes: which bikes have them, and a ribbon laid along the bodywork by rays cast down onto the paint
   bikeLadder.ts  bikes in two dimensions: each prime's size family and size (tier, grade), the era from the number (with hysteresis), plain numbers

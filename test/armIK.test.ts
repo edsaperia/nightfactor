@@ -12,6 +12,7 @@ const ctx: object = new Proxy(function () {}, {
 
 const { generateBike } = await import('../src/render/bike');
 const { primeTier } = await import('../src/render/colors');
+const { HEIGHT, GRIP_NEAR, GRIP_FAR } = await import('../src/render/armIK');
 type Bike = ReturnType<typeof generateBike>;
 type Pose = Parameters<Bike['setPose']>[0];
 
@@ -123,5 +124,86 @@ describe('riders keep their hands on the grips (Ed, 2026-12-09)', () => {
       expect(now[1]).toBeCloseTo(rest[1], 6);
     }
     bike.dispose();
+  });
+});
+
+describe('riders are built as people are (Ed, 2026-12-10: "make them more humanlike; I think the arms were stretched")', () => {
+  // A person's parts as shares of their height (the usual tables of body segments), with room either side.
+  const H = HEIGHT;
+  const within = (x: number, lo: number, hi: number, what: string) => {
+    expect(x / H, what).toBeGreaterThanOrEqual(lo);
+    expect(x / H, what).toBeLessThanOrEqual(hi);
+  };
+  const angle = (a: THREE.Vector3, at: THREE.Vector3, b: THREE.Vector3) => a.clone().sub(at).angleTo(b.clone().sub(at)) * (180 / Math.PI);
+
+  it('arms, legs and back of a person, the same on every machine; the grips and pegs fitted to them', () => {
+    for (const era of ERAS) {
+      for (const prime of PRIMES) {
+        const bike = generateBike(prime, { tier: primeTier(prime), era });
+        let rig: THREE.Object3D | null = null;
+        bike.group.traverse((o) => {
+          if (!rig && o.userData.body) rig = o;
+        });
+        const info = (rig as unknown as THREE.Object3D).userData.body as {
+          reach: number; hip: THREE.Vector3;
+          arms: { sh: THREE.Vector3; elbow: THREE.Vector3; hand: THREE.Vector3 }[];
+          legs: { hp: THREE.Vector3; knee: THREE.Vector3; foot: THREE.Vector3 }[];
+        };
+        const at = `${era} ${prime}`;
+        for (const a of info.arms) {
+          // upper arm 0.186, forearm to the middle of the fist 0.196 (0.146 and half the hand)
+          within(a.sh.distanceTo(a.elbow), 0.17, 0.2, `upper arm, ${at}`);
+          within(a.elbow.distanceTo(a.hand), 0.18, 0.21, `forearm, ${at}`);
+          const arm = a.sh.distanceTo(a.elbow) + a.elbow.distanceTo(a.hand);
+          within(arm, 0.36, 0.41, `arm, ${at}`);
+          // the grips within reach, the elbows bent but not folded (before: 0.19 to 0.52 of the height, every grip at 0.82 of the arm)
+          const span = a.sh.distanceTo(a.hand) / arm;
+          expect(span, at).toBeGreaterThanOrEqual(GRIP_NEAR - 0.005);
+          expect(span, at).toBeLessThanOrEqual(GRIP_FAR + 0.005);
+          const bend = angle(a.sh, a.elbow, a.hand);
+          expect(bend, at).toBeGreaterThan(80);
+          expect(bend, at).toBeLessThan(160);
+        }
+        // the back: hip joint to shoulder joint about 0.29 of the height
+        for (const leg of info.legs) within(leg.hp.distanceTo(info.arms[0].sh.clone().setZ(leg.hp.z)), 0.27, 0.33, `back, ${at}`);
+        for (const leg of info.legs) {
+          // thigh 0.245, shin 0.246 and the ankle 0.04; the knee bent, never straight or folded flat
+          within(leg.hp.distanceTo(leg.knee), 0.23, 0.26, `thigh, ${at}`);
+          within(leg.knee.distanceTo(leg.foot), 0.27, 0.3, `shin, ${at}`);
+          const knee = angle(leg.hp, leg.knee, leg.foot);
+          expect(knee, at).toBeGreaterThan(45);
+          expect(knee, at).toBeLessThan(165);
+          // and forward of the hip, up off the foot
+          expect(leg.knee.x, at).toBeGreaterThan(leg.hp.x);
+          expect(leg.knee.y, at).toBeGreaterThan(leg.foot.y);
+        }
+        bike.dispose();
+      }
+    }
+  });
+
+  it('keeps the elbows bent sensibly through every pose that holds on: never straight past locked, never folded (a tuck bends them to about 60 degrees)', () => {
+    for (const era of ERAS) {
+      for (const prime of [7, 17, 997]) {
+        const bike = generateBike(prime, { tier: primeTier(prime), era });
+        for (const pose of HOLDING) {
+          bike.setPose({ ...REST, ...pose });
+          bike.group.updateMatrixWorld(true);
+          const at: Record<string, THREE.Vector3> = {};
+          bike.group.traverse((o) => {
+            for (const s of ['L', 'R']) {
+              if (o.userData.bone === `arm${s}` || o.userData.bone === `fore${s}`) at[o.userData.bone] = o.getWorldPosition(new THREE.Vector3());
+              if (o.userData.detail === 'glove' && o.parent?.userData.bone === `fore${s}`) at[`hand${s}`] = o.getWorldPosition(new THREE.Vector3());
+            }
+          });
+          for (const s of ['L', 'R']) {
+            const bend = angle(at[`arm${s}`], at[`fore${s}`], at[`hand${s}`]);
+            expect(bend, `${era} ${prime} ${JSON.stringify(pose)}`).toBeLessThan(178);
+            expect(bend, `${era} ${prime} ${JSON.stringify(pose)}`).toBeGreaterThan(50);
+          }
+        }
+        bike.dispose();
+      }
+    }
   });
 });
