@@ -143,7 +143,7 @@ function aheadLine(s: SimState): string {
       const two = o.pair !== undefined;
       const three = !!o.trio;
       const machine = o.kind === 'industry' || o.kind === 'war' || o.kind === 'titan' || o.kind === 'colossus';
-      const cls = machine ? o.kind : classForLevel(o.level);
+      const cls = o.cls ?? (machine ? o.kind : classForLevel(o.level));
       const lane = three && o.trioLanes ? `lanes ${o.trioLanes[0]}–${o.trioLanes[o.trioLanes.length - 1]}` : two ? `lanes ${o.lane}–${o.pairLane}` : `lane ${Math.round(o.lane * 10) / 10}`;
       let what: string;
       if (o.kind === 'pole') what = 'pole (hyperspace)';
@@ -155,7 +155,7 @@ function aheadLine(s: SimState): string {
       }
       else if (o.wall !== undefined) what = `wall #${o.wall} of ${o.level}`;
       else {
-        const p = pickVariant(o.level, o.id, three ? (o.trio!.length as 3 | 4) : two ? 2 : 1, o.kind, three && !!o.arch, three || two ? o.slant : undefined);
+        const p = pickVariant(o.level, o.id, three ? (o.trio!.length as 3 | 4) : two ? 2 : 1, o.kind, three && !!o.arch, three || two ? o.slant : undefined, o.cls, o.stage);
         const kind = p ? p.variant.id : (cls === 'huge' || cls === 'industry') && !two && !three ? hugeKind(o.level) : o.kind;
         // (A piece across three or more lanes names each lane's prime: an arch's middle is its open passage, and a lane smashed away shows '?'.)
         const levelOf = (id: number | undefined) => (id === undefined ? '?' : s.obstacles.find((x) => x.id === id)?.level ?? '?');
@@ -199,7 +199,7 @@ export function replayBlockers(defaults: Record<string, unknown>, now: Record<st
 }
 
 /** The tuning the obstacle-mix options set (src/obstacleMix.ts): listed on their own line, not as settings changed. */
-export const MIX_KEYS = ['overLevelChance', 'spreadChance', 'overLevelReach', 'spreadTop', 'minLanes', 'maxLanes', 'bigVariety'] as const;
+export const MIX_KEYS = ['overLevelChance', 'spreadChance', 'overLevelReach', 'spreadTop', 'minLanes', 'maxLanes', 'bigVariety', 'stages', 'stageFrom', 'midShare'] as const;
 
 /**
  * The build's defaults as a player gets them, taken before the page sets them: the puzzle field on for everyone, and

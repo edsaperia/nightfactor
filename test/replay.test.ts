@@ -136,8 +136,8 @@ describe('replay codes', () => {
       ],
       check: 0xabc,
       // (the obstacle-mix options, from replay rules 6: src/obstacleMix.ts)
-      options: { below: 37, above: 41, spread: 22, reach: 7, top: 100000, lanes: 4.5, maxLanes: 6, extras: true },
-      tunes: [{ at: 123457, options: { below: 88, above: 12, spread: 0, reach: 3, top: 1000, lanes: 6.5, maxLanes: 9, extras: true } }],
+      options: { below: 37, above: 41, spread: 22, reach: 7, top: 100000, lanes: 4.5, maxLanes: 6, extras: true, stages: true, stageFrom: [2.5, 4, 8.5], mid: 35 },
+      tunes: [{ at: 123457, options: { below: 88, above: 12, spread: 0, reach: 3, top: 1000, lanes: 6.5, maxLanes: 9, extras: true, stages: false, stageFrom: [3, 5, 7], mid: 25 } }],
     };
     expect(decodeReplay(encodeReplay(replay))).toEqual(replay);
     for (const [i, intent] of INTENTS.entries()) {
@@ -203,7 +203,7 @@ describe('codes made on an older build (hyperspace at a billion, before 2026-12-
   });
 
   it('writes this build\'s rules into every new code, and an older build refuses one rather than playing it wrongly', () => {
-    expect(RULES).toBe(7);
+    expect(RULES).toBe(8);
     const run = playRun(4243, 300, 60 * 20);
     const code = encodeReplay(run.rec.replay(run.s), '');
     // the first character's top three bits are the version's: an escape (7, so W to Z) where 1 to 4 were
@@ -220,8 +220,8 @@ describe('codes made on an older build (hyperspace at a billion, before 2026-12-
     } finally {
       replayFlags.rules = RULES;
     }
-    // A code from a newer build's rules (8) is refused.
-    expect(() => decodeReplay(encodeReplay({ ...run.rec.replay(run.s), rules: 8 }))).toThrow(/newer build/);
+    // A code from a newer build's rules (9) is refused.
+    expect(() => decodeReplay(encodeReplay({ ...run.rec.replay(run.s), rules: 9 }))).toThrow(/newer build/);
   });
 });
 

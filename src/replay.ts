@@ -41,9 +41,13 @@ const VERSION_PUZZLE = 2;
  * version's place, then its rules (golomb), then the version as before; so an older build refuses it (as a version 7
  * code) rather than playing it wrongly, and this build plays an older code with the rules it was made on (olderRules).
  * 7: long vehicles on a diagonal across two, three or four lanes at their full size, each lane where the vehicle crosses it
- * (tuning.diagonalPairs, wideVehicles; Ed, 2026-12-10, question 566).
+ * (tuning.diagonalPairs, wideVehicles; Ed, 2026-12-10, question 566). 8: obstacles drawn by stage and by size against
+ * your number (tuning.stages; Ed, 2026-12-10, question 578): Spread draws by stage, and a code's options carry the
+ * stages' settings (STAGE_RULES); an older code's Spread is Spread as it was, its classes by value.
  */
-export const RULES = 7;
+export const RULES = 8;
+/** The rules from which a code's obstacle-mix options carry the stages' settings (older: classes by value). */
+export const STAGE_RULES = 8;
 /** The rules from which a code carries its obstacle-mix options (older codes: Classic, and no changes). */
 export const MIX_RULES = 6;
 const ESCAPE = 7;
@@ -63,7 +67,8 @@ export function olderRulesText(rules: number): string {
   if (rules < 4) return 'made on an older build (hyperspace at a trillion, the obstacle ladders stretched to it, city ramps before the strip)';
   if (rules < 5) return 'made on an older build (no moving traffic)';
   if (rules < MIX_RULES) return 'made on an older build (the Classic obstacle mix)';
-  return rules < 7 ? 'made on an older build (before long vehicles lay on a diagonal across two to four lanes)' : '';
+  if (rules < 7) return 'made on an older build (before long vehicles lay on a diagonal across two to four lanes)';
+  return rules < STAGE_RULES ? 'made on an older build (obstacles drawn by the value of their primes)' : '';
 }
 /** Whether runs recorded now have the puzzle field on (main.ts sets it from the tuning), and the rules they are made on. */
 export const replayFlags = { puzzle: false, rules: RULES };
@@ -118,6 +123,7 @@ export class Recorder {
   /** The obstacle-mix options change now, before the next step runs (a code on rules before MIX_RULES cannot say so). */
   tune(options: MixOptions): void {
     if (replayFlags.rules < MIX_RULES) this.spoil('options changed on an older build\'s replay');
+    if (replayFlags.rules < STAGE_RULES && options.stages) this.spoil('stages turned on in an older build\'s replay');
     this.tunes.push({ at: this.steps, options: { ...options } });
   }
 
@@ -151,9 +157,12 @@ export class Recorder {
   }
 }
 
+/** The named sets as a code of rules before STAGE_RULES has them: their classes by value. */
+const setsOn = (rules: number): MixOptions[] => NAMED_SETS.map((x) => (rules >= STAGE_RULES ? x.options : { ...x.options, stages: false }));
+
 /** Write obstacle-mix options: a named set's place in NAMED_SETS, or past the end and the options in full. */
-function writeOptions(w: BitWriter, o: MixOptions): void {
-  const k = NAMED_SETS.findIndex((x) => sameOptions(x.options, o));
+function writeOptions(w: BitWriter, o: MixOptions, rules: number): void {
+  const k = setsOn(rules).findIndex((x) => sameOptions(x, o));
   if (k >= 0) {
     w.golomb(k, 0);
     return;
@@ -167,16 +176,31 @@ function writeOptions(w: BitWriter, o: MixOptions): void {
   w.golomb(Math.round(o.lanes * 2), 3);
   w.golomb(o.maxLanes, 2);
   w.put(o.extras ? 1 : 0, 1);
+  // (from STAGE_RULES: by stage or by value, and the stages' settings)
+  if (rules >= STAGE_RULES) {
+    w.put(o.stages ? 1 : 0, 1);
+    if (o.stages) {
+      for (const b of o.stageFrom) w.golomb(Math.round(b * 2), 3);
+      w.golomb(o.mid, 4);
+    }
+  }
 }
 
-function readOptions(r: BitReader): MixOptions {
+function readOptions(r: BitReader, rules: number): MixOptions {
   const k = r.golomb(0);
-  if (k < NAMED_SETS.length) return { ...NAMED_SETS[k].options };
-  if (k > NAMED_SETS.length) throw new Error('the code names an obstacle mix this build does not know');
-  return {
+  const sets = setsOn(rules);
+  if (k < sets.length) return { ...sets[k], stageFrom: [...sets[k].stageFrom] as [number, number, number] };
+  if (k > sets.length) throw new Error('the code names an obstacle mix this build does not know');
+  const o: MixOptions = {
     below: r.golomb(5), above: r.golomb(5), spread: r.golomb(4), reach: r.golomb(1) + 1, top: r.golomb(10),
-    lanes: r.golomb(3) / 2, maxLanes: r.golomb(2), extras: r.get(1) === 1,
+    lanes: r.golomb(3) / 2, maxLanes: r.golomb(2), extras: r.get(1) === 1, stages: false, stageFrom: [3, 5, 7], mid: 25,
   };
+  if (rules >= STAGE_RULES && r.get(1) === 1) {
+    o.stages = true;
+    o.stageFrom = [r.golomb(3) / 2, r.golomb(3) / 2, r.golomb(3) / 2];
+    o.mid = r.golomb(4);
+  }
+  return o;
 }
 
 /**
@@ -284,12 +308,12 @@ export function encodeReplay(r: Replay, sep = '-'): string {
   }
   // (from MIX_RULES: the options it started with, and every change while it was played)
   if (rules >= MIX_RULES) {
-    writeOptions(w, r.options ?? CLASSIC);
+    writeOptions(w, r.options ?? CLASSIC, rules);
     w.golomb(r.tunes?.length ?? 0, 0);
     let prev = 0;
     for (const x of r.tunes ?? []) {
       w.golomb(x.at - prev, 8);
-      writeOptions(w, x.options);
+      writeOptions(w, x.options, rules);
       prev = x.at;
     }
   }
@@ -353,12 +377,12 @@ export function decodeReplay(code: string): Replay {
   let options: MixOptions | undefined;
   const tunes: { at: number; options: MixOptions }[] = [];
   if (rules >= MIX_RULES) {
-    options = readOptions(r);
+    options = readOptions(r, rules);
     const count = r.golomb(0);
     let prev = 0;
     for (let i = 0; i < count; i++) {
       prev += r.golomb(8);
-      tunes.push({ at: prev, options: readOptions(r) });
+      tunes.push({ at: prev, options: readOptions(r, rules) });
     }
   }
   const stateChk = r.get(12);
