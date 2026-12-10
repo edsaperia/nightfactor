@@ -18,8 +18,8 @@
  */
 import { range } from '../sim/rng';
 import { C, cylGeo, dim, Kit, PLASMA, type Colour, type V3 } from './obstacleModels';
-import { belly, CHAR, FADED, fire, lamp, LX, OLIVE, rearEnd, SQ } from './obstacleKit';
-import { beacons, flood, MACHINE, track } from './bigMachines';
+import { CHAR, FADED, fire, lamp, LX, OLIVE, rearEnd, runningGear, SQ, underShadow } from './obstacleKit';
+import { beacons, flood, MACHINE } from './bigMachines';
 
 export type TankStyle = 'drone' | 'scout' | 'battle' | 'heavy' | 'fortress';
 export type TankState = 'sound' | 'abandoned' | 'burning' | 'burnt' | 'blown';
@@ -176,8 +176,10 @@ function turretBody(k: Kit, s: TankSpec, tl: number, tw: number, th: number, ope
 }
 
 /**
- * A tank in its own frame (see the file's note). Returns its top. The tracks reach the road and armour closes the
- * belly between them (nothing to ride under, `test/solidLanes.test.ts`); the hull, skirts and turret above.
+ * A tank in its own frame (see the file's note). Returns its top. It stands on its running gear, open to see (Ed,
+ * 2026-12-10: "I think all obstacles can relax on this rule"): road wheels, return rollers, the track links, the
+ * sprocket and the idler, daylight under the hull and its shadow on the road. The hull hangs low enough between the
+ * tracks that its lane still reads as blocked (`LANE_READS_BLOCKED`, test/solidLanes.test.ts).
  */
 export function tankBody(k: Kit, s: TankSpec): number {
   const hl = s.len / 2;
@@ -201,34 +203,41 @@ export function tankBody(k: Kit, s: TankSpec): number {
   const trackH = H * P.tr;
   const trackW = Math.min(s.width * 0.24, 1.2);
   const hullTop = H * P.hull;
+  // The hull's underside between the tracks: at most 1.0 (1.3 m drawn) off the road however big the tank, so the
+  // rider meets its plating below head height and the lane reads as blocked; daylight and shadow under it.
+  const under = Math.min(trackH * 0.62, 1.0);
   k.trim = 0.5;
   k.tint = wreck ? 0 : 0.6;
-  // Tracks the whole length, road wheels showing, skirts and reflective strips along them.
+  underShadow(k, 0, 0, s.width - trackW * 2, s.len * 0.9);
   // The battle and fortress tanks ride on four track pods, front and back, each under an armoured cowl with a
-  // slanted nose; the others on a track the whole length.
+  // slanted nose; the others on a track the whole length. Running gear open to see either way.
   const pods = s.style === 'battle' || s.style === 'fortress';
   for (const sx of [-1, 1]) {
     const x = sx * (hw - trackW / 2);
-    if (!pods) track(k, x, -hl * 0.97, hl * 0.97, trackH, trackW, P.wheels);
+    if (!pods) runningGear(k, x, -hl * 0.97, hl * 0.97, trackH, trackW, P.wheels, wreck);
     else for (const [z0, z1] of [[-hl * 0.99, -hl * 0.06], [hl * 0.06, hl * 0.99]]) {
-      track(k, x, z0, z1, trackH * 1.12, trackW * 1.08, Math.ceil(P.wheels / 2) + 1);
-      k.side('paint', dark, [[z1, trackH * 1.0], [z1 - 0.1, trackH * 1.35], [z0 + trackH * 0.5, trackH * 1.35], [z0, trackH * 0.85], [z0 + 0.1, trackH * 0.7], [z1, trackH * 0.7]], trackW * 1.2, x);
-      k.box('glow', LX.reflectRed, [x, trackH * 1.2, z1 + 0.01], [trackW * 0.9, 0.07, 0.01]);
+      runningGear(k, x, z0, z1, trackH * 1.12, trackW * 1.08, Math.ceil(P.wheels / 2) + 1, wreck);
+      // The cowl over the pod's top run only: the wheels show below it.
+      k.side('paint', dark, [[z1, trackH * 1.16], [z1 - 0.1, trackH * 1.35], [z0 + trackH * 0.5, trackH * 1.35], [z0, trackH * 1.05], [z0 + 0.1, trackH * 0.98], [z1, trackH * 0.98]], trackW * 1.2, x);
+      k.box('glow', LX.reflectRed, [x, trackH * 1.22, z1 + 0.01], [trackW * 0.9, 0.07, 0.01]);
     }
   }
-  // Belly armour down to the road between the tracks (nothing to ride under).
-  belly(k, -hw + trackW * 0.9, hw - trackW * 0.9, -hl * 0.9, hl * 0.92, trackH * 0.95, wreck ? CHAR : C.graphite);
-  // The hull: a sloped glacis at the nose, the engine deck flat at the back.
+  // A frame across between the tracks under the hull's back and nose: the axles' housings, the sprockets' drive.
+  for (const z of [-hl * 0.8, hl * 0.82]) k.box('metal', C.dark, [0, Math.min(trackH * 0.62, under), z], [s.width - trackW * 1.4, 0.12, 0.22]);
+  // The hull: a sloped glacis at the nose, the engine deck flat at the back, its belly plate low between the tracks.
   const glacis = s.style === 'drone' ? 0.8 : 0.62;
   k.side('paint', paint, [[hl, trackH * 0.85], [hl * 0.98, hullTop], [-hl * glacis, hullTop], [-hl * 1.02, trackH * 1.15], [-hl * 0.98, trackH * 0.8]], s.width * 0.97);
-  // Fenders and side skirts over the tracks.
+  if (under < trackH * 0.8) k.side('paint', dim(paint, 0.6), [[hl * 0.96, trackH * 0.86], [hl * 0.9, under], [-hl * 0.86, under], [-hl * 0.96, trackH * 0.84]], s.width - trackW * 2.1);
+  // Fenders over the tracks, a reflective strip along their edges; on the heavier tanks a short skirt along the top
+  // run only, its plates in two shades, so the wheels and rollers show under it.
   for (const sx of [-1, 1]) {
-    k.box('paint', dark, [sx * (hw - trackW / 2), trackH * 1.08, 0], [trackW * 1.1, 0.07, s.len * 0.94]);
-    if (s.style === 'battle' || s.style === 'heavy' || s.style === 'fortress') {
-      const n = s.style === 'fortress' ? 8 : 5;
+    k.box('paint', dark, [sx * (hw - trackW / 2), trackH * (pods ? 1.36 : 1.08), 0], [trackW * 1.1, 0.07, s.len * 0.94]);
+    k.box('glow', LX.reflect, [sx * (hw + 0.03), trackH * (pods ? 1.36 : 1.08), 0], [0.01, 0.05, s.len * 0.6]);
+    if (s.style === 'heavy') {
+      const n = 5;
       for (let i = 0; i < n; i++) {
         const z = -hl * 0.85 + (i + 0.5) * (hl * 1.75) / n;
-        k.box('paint', i % 2 ? dark : paint, [sx * (hw + 0.03), trackH * 0.72, z], [0.06, trackH * 0.55, (hl * 1.75) / n - 0.04]);
+        k.box('paint', i % 2 ? dark : paint, [sx * (hw + 0.03), trackH * 0.94, z], [0.06, trackH * 0.24, (hl * 1.75) / n - 0.04]);
       }
     }
   }
@@ -243,10 +252,12 @@ export function tankBody(k: Kit, s: TankSpec): number {
   // Headlights at the nose (failing), tail lamps and amber hazards at the back facing you.
   for (const sx of [-1, 1]) lamp(k, LX.white, [sx * hw * 0.6, hullTop * 0.92, -hl * 0.9], [0.18, 0.1, 0.03], k.failing());
   if (!wreck) rearEnd(k, hl * 0.99 + 0.02, hw * 0.7, hullTop * 0.82);
-  k.box('glow', LX.reflectRed, [0, trackH * 0.95, hl * 0.93], [s.width * 0.55, 0.07, 0.01]);
+  k.box('glow', LX.reflectRed, [0, trackH * 0.95, hl + 0.01], [s.width * 0.55, 0.07, 0.01]);
   // A dozer blade on the heavy tank's nose.
   if (s.style === 'heavy') k.box('metal', C.gunmetal, [0, trackH * 0.5, -hl * 1.03], [s.width * 1.02, trackH * 0.75, 0.12], [-0.25, 0, 0]);
-  k.tag([hw + 0.04, trackH * 0.62, hl * 0.2], Math.min(1.8, hl * 0.7), trackH * 0.5, 'x', Math.floor(range(k.seeds, 0, 8)));
+  // A stencilled number on the hull's flank, above the fender.
+  const flank = hullTop - trackH * (pods ? 1.4 : 1.12);
+  if (flank > 0.12) k.tag([s.width * 0.485 + 0.01, hullTop - flank / 2, hl * 0.2], Math.min(1.8, hl * 0.7), flank * 0.7, 'x', Math.floor(range(k.seeds, 0, 8)));
 
   // The turret, turned on its own; the gun lifted on its own.
   const tl = s.len * P.tl;
