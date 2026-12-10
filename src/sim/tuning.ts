@@ -229,6 +229,22 @@ export const tuning = {
   threeLaneMinRoad: 5,
   threeLaneOpen: 2,
   /**
+   * Mechs that stomp a foot down or lift one as you approach (Ed, 2026-12-10, question 564: "two-lane mechs that stomp
+   * one of their feet into one of the lanes as you approach", and "the opposite; mechs with two feet on the ground and
+   * one of their feet lifts as you approach"). Heavy industry (67 to 97) and titans (149 to 199) only.
+   * - `mechStomp`: the chance (by hash) that a one-lane mech with an open lane beside it, on a steady stretch, holds a
+   *   foot raised over that lane: open until the riders are `footLead` seconds away, then stomped down, a two-lane piece
+   *   whose new lane has its own prime of the class. Only if the row still leaves a lane open with it down.
+   * - `mechLift`: the chance (by hash) that a two-lane mech piece lifts one of its feet `footLead` seconds ahead: that lane
+   *   stops being an obstacle (lifting only opens a lane, so the row stays fair).
+   * The foot moves `footLead` seconds ahead at the bikes' speed, but never further than `footReach` of the distance
+   * things appear at (`spawnAhead`), so it is always seen first. 0 for both: a seeded run is exactly as before.
+   */
+  mechStomp: 0.6,
+  mechLift: 0.6,
+  footLead: 1.5,
+  footReach: 0.7,
+  /**
    * Titan arches (Ed, 2026-12-08, question 490, a rules change he asked for): this share of three-lane titans
    * (decided by hash, apart from the three-lane decision, so no random number is drawn) is an archway over its
    * middle lane: that lane is open (nothing of the titan in it, nothing else placed under it, no enemy rider

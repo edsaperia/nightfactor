@@ -474,7 +474,8 @@ describe('switched off', () => {
     // (All of them from before titan arches and the huge band's vehicles, Ed 2026-12-08, questions 490 and 491: they
     // hold with those off; with them, as the game has them, GOLDEN_COLOSSI, recorded then.)
     // (and all from before the number-keyed obstacle ladders were stretched to a trillion, 2026-12-10: PRE)
-    const PRE = { ...OFF, ...BILLION_LADDERS };
+    // (and from before mechs stomped and lifted their feet, 2026-12-10: they hold with those off)
+    const PRE = { ...OFF, ...BILLION_LADDERS, mechStomp: 0, mechLift: 0 };
     const BEFORE = { ...PRE, titanArches: 0, hugeVehicles: 0 };
     const OFF_IDX = { ...BEFORE, levelScale: 'index' as const };
     expect([fingerprint(1, BILLION, lead(OFF_IDX)), fingerprint(3, 4500000000001335, lead(OFF_IDX))]).toEqual(GOLDEN_MAIN);
@@ -491,7 +492,10 @@ describe('switched off', () => {
     expect([fingerprint(1, BILLION, PRE), fingerprint(3, 4500000000001335, PRE)]).toEqual(GOLDEN_NO_SPIRES);
     // The ladders stretched to a trillion (Ed, 2026-12-10), the game's tuning: recorded then (at 4.5 quadrillion the
     // ladders are held at their last point, as before, so only the billion's run changes).
-    expect([fingerprint(1, BILLION, OFF), fingerprint(3, 4500000000001335, OFF)]).toEqual(GOLDEN_TRILLION);
+    const TRILLION = { ...OFF, mechStomp: 0, mechLift: 0 };
+    expect([fingerprint(1, BILLION, TRILLION), fingerprint(3, 4500000000001335, TRILLION)]).toEqual(GOLDEN_TRILLION);
+    // Mechs that stomp and lift their feet (Ed, 2026-12-10, question 564), the game's tuning: recorded then.
+    expect([fingerprint(1, BILLION, OFF), fingerprint(3, 4500000000001335, OFF)]).toEqual(GOLDEN_FEET);
     const s = createState(1, { ...OFF, startScore: BILLION });
     ride(s, 600, OFF);
     expect(s.hyperspace).toEqual([]);
@@ -560,4 +564,5 @@ describe('no forks or merges in hyperspace; lanes grow and leave at the edges (E
 });
 /** Majority rules at a fork (Ed, 2026-12-08, question 523): the branch with more riders on it is taken. */
 const GOLDEN_MAJORITY = ['219:2446671202:17670.432', '173:745146334:28615.446'];
+const GOLDEN_FEET = ['219:1077644863:17670.432', '174:1135278426:28615.446'];
 const GOLDEN_TRILLION = ['219:1077644863:17670.432', '173:3979197658:28615.446'];

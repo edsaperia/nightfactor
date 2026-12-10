@@ -14,7 +14,7 @@ import { makeRng, pick, range, type Rng } from '../sim/rng';
 import { CLASS_SHAPE, classForLevel, colossusTier, hugeKind, hugeStackHeight, PILLAR_DECK, type MachineClass, type SizeClass } from '../sim/sizeClasses';
 import { launchCrawler, militaryTransporter, radarCrawler, siegeTower } from './hugeVehicles';
 import { aim, tankBody, TANK_PAINTS, type TankSpec, type TankState, type TankStyle } from './tanks';
-import { felledMech, heavyMech, MECH_DESIGNS, MECH_NAMES, type MechDesign } from './mechs';
+import { felledMech, heavyMech, MECH_DESIGNS, MECH_NAMES, type MechDesign, type MechFoot } from './mechs';
 import { AMBER, BUILDERS, buildSpire, buildStack, C, Kit, type Model } from './obstacleModels';
 import {
   apc, armouredCar, arrowBoard, CHAR, LX, OLIVE, belly, jerseyBlock, trike, barricadeBlock, barricadeSegment, bikeWreck, CAR_PAINTS, collapsedScaffold, COLUMN, cone, drum, fallenGantry, FADED, fire,
@@ -56,6 +56,8 @@ export interface Variant {
   bomp?: boolean;
   /** a titan arch (tuning.titanArches): three lanes wide, its middle lane a lit passage, open in the rules */
   arch?: boolean;
+  /** a striding mech whose foot moves (tuning.mechStomp, mechLift): worn only by such a piece (`dressFor`), never picked by chance */
+  foot?: boolean;
   /**
    * As a colossus (tuning.hugeVehicles, from 211): the height it is built to at the bottom of the huge band, model
    * units, and how much taller each decade of its number makes it (`colossusTier`), as a share of that. Without it,
@@ -132,11 +134,14 @@ function designOf(rng: Rng, designs: readonly MechDesign[] = MECH_DESIGNS): Mech
   const d = pick(rng, designs);
   return (designs as string[]).includes(MECH_ONLY ?? '') ? (MECH_ONLY as MechDesign) : d;
 }
-function mechOf(k: Kit, H: number, b: number, rng: Rng, cx = 0, wide = 0, designs: readonly MechDesign[] = MECH_DESIGNS): MachineBuilt {
+function mechOf(k: Kit, H: number, b: number, rng: Rng, cx = 0, wide = 0, designs: readonly MechDesign[] = MECH_DESIGNS, foot?: MechFoot): MachineBuilt {
   const d = designOf(rng, designs);
   const toward = range(rng, 0, 1) < 0.5;
-  return heavyMech(k, H, b, rng, d, cx, MECH_FACE ? MECH_FACE === 'toward' : toward, wide);
+  return heavyMech(k, H, b, rng, d, cx, MECH_FACE ? MECH_FACE === 'toward' : toward, wide, foot);
 }
+/** A striding mech's moving foot from its build (`FOOT_VARIANTS`): 0 stomps on the left, 1 on the right, 2 and 3 lift. */
+const footOfBuild = (b: number): MechFoot => ({ side: b % 2 ? 1 : -1, stomp: b < 2 });
+const FOOT_BUILD_NAMES = ['stomps on the left', 'stomps on the right', 'lifts on the left', 'lifts on the right'];
 function felledOf(k: Kit, box: Box, lanes: 2 | 3, b: number, rng: Rng): MachineBuilt {
   const { cx, hw } = spanOf(lanes, box.W);
   return felledMech(k, box, lanes, cx, hw, b, rng, designOf(rng));
@@ -185,6 +190,16 @@ export const MACHINES: Variant[] = [
   // its shoulders and arms reaching out over the lanes beside it above a bike; striding over two, a foot in each lane.
   { ...machine('war-mech', 'heavy mech', 'titan', 1, 1, (k, box, b, rng) => mechOf(k, box.H * 1.7, b, rng)), tallness: 2.0 },
   { ...machine('war-mech-striding', 'heavy mech striding over two lanes', 'titan', 2, 1, (k, box, b, rng) => mechOf(k, box.H * 2.1, b, rng, COLUMN / 2, COLUMN / 2)), tallness: 2.45 },
+  // Striding mechs whose foot stomps down or lifts as you approach (tuning.mechStomp, mechLift; Ed, 2026-12-10,
+  // question 564): worn only by such a piece, the build saying which foot and how.
+  {
+    ...machine('war-mech-foot', 'heavy mech striding, a foot moving', 'titan', 2, 0, (k, box, b, rng) => mechOf(k, box.H * 2.1, 0, rng, COLUMN / 2, COLUMN / 2, MECH_DESIGNS, footOfBuild(b))),
+    builds: 4, buildName: (b: number) => FOOT_BUILD_NAMES[b], tallness: 2.45, foot: true,
+  },
+  {
+    ...machine('light-mech-foot', 'light mech striding, a foot moving', 'industry', 2, 0, (k, box, b, rng) => mechOf(k, box.H * LIGHT_STRIDE, 0, rng, COLUMN / 2, COLUMN / 2, LIGHT_DESIGNS, footOfBuild(b))),
+    builds: 4, buildName: (b: number) => FOOT_BUILD_NAMES[b], tallness: LIGHT_STRIDE * 1.15, foot: true,
+  },
   machine('felled-titan-2', 'felled mech', 'titan', 2, 1, (k, box, b, rng) => felledOf(k, box, 2, b, rng)),
   machine('landship', 'landship', 'titan', 3, 1, landship),
   { ...machine('crawler-transporter', 'crawler transporter', 'titan', 3, 1, crawlerTransporter), tallness: 1.2 },
@@ -1173,7 +1188,7 @@ export function hashId(n: number, salt = 0): number {
 
 /** The variants that can stand for a class, one-lane or two-lane. */
 export function variantsFor(cls: SizeClass, lanes: 1 | 2 | 3, arch = false): Variant[] {
-  return CATALOGUE.filter((v) => v.lanes === lanes && v.classes.includes(cls) && !!v.arch === arch);
+  return CATALOGUE.filter((v) => v.lanes === lanes && v.classes.includes(cls) && !!v.arch === arch && !v.foot);
 }
 
 /** The class a big machine's kind stands for (tuning.bigMachines), or null for anything else. */
@@ -1387,6 +1402,13 @@ export function dressFor(o: Obstacle, partnerHere: boolean, wall: Wall | undefin
   if (o.trio && partnerHere) return { model: catalogueModel(o.level, o.trio[0], 3, o.kind, !!o.arch), bare: o.id !== o.trio[0], block: false };
   if (o.pair !== undefined && o.pairLane !== undefined && partnerHere) {
     const leadId = o.pairLane > o.lane ? o.id : o.pair;
+    // A striding mech whose foot moves (tuning.mechStomp, mechLift): which foot, and how, from the rules.
+    if (o.foot && (o.kind === 'titan' || o.kind === 'industry')) {
+      const variant = CATALOGUE.find((v) => v.id === (o.kind === 'titan' ? 'war-mech-foot' : 'light-mech-foot'))!;
+      const right = o.foot.lane > Math.min(o.lane, o.pairLane);
+      const build = (o.foot.kind === 'lift' ? 2 : 0) + (right ? 1 : 0);
+      return { model: variantModel(variant, build, o.kind, variationOf(leadId)), bare: o.pairLane < o.lane, block: false };
+    }
     return { model: catalogueModel(o.level, leadId, 2, o.kind), bare: o.pairLane < o.lane, block: false };
   }
   return { model: catalogueModel(o.level, o.id, 1, o.kind), bare: false, block: false };

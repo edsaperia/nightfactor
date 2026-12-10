@@ -17,6 +17,8 @@
  * paint, metal and light materials; the rest are drawn exactly as before.
  */
 
+import { tuning } from '../sim/tuning';
+
 /** The kinds of motion, and which turn each is: outer (about the upright) or inner (about any axis). */
 export const MOTIONS = {
   // Outer turns, about the upright through the pivot.
@@ -51,6 +53,12 @@ export const MOTIONS = {
   // The torso of a mech built facing you (so it knows which way it faces when it turns toward the riders).
   mechTorsoToward: { slot: 'A', code: 26 },
   mechTorsoTowardHurt: { slot: 'A', code: 27 },
+  // A striding mech's foot that stomps down or lifts as you approach (tuning.mechStomp, mechLift; `mechFoot`), and the
+  // rubble in that lane, sunk below the road while the foot is up. Even codes: none of them is a burning mech's.
+  mechFootStomp: { slot: 'A', code: 28 },
+  mechFootLift: { slot: 'A', code: 30 },
+  mechRubbleStomp: { slot: 'A', code: 32 },
+  mechRubbleLift: { slot: 'A', code: 34 },
   // Inner, about the axis given: a leg stepping at its hip, and the arms' styles (all raise forward, never below rest).
   mechStep: { slot: 'B', code: 21 },
   mechSwing: { slot: 'B', code: 22 }, // an arm swinging with the gait
@@ -205,6 +213,25 @@ export function mechTorsoYaw(m: number, hurt: boolean, toward: boolean, t: numbe
   return { yaw: lim(yaw0 + (target + 0.3 * idle - yaw0) * e), follow: 1 };
 }
 
+/** How far a foot swings up at its hip when raised (radians), and how high it is lifted besides (of its hip's height). */
+export const FOOT_SWING = 0.5;
+export const FOOT_RISE = 0.65;
+
+/**
+ * How far up a moving foot is (0 planted, 1 raised), with the camera `along` metres from the mech and the riders at
+ * `speed` (tuning.mechStomp, mechLift; the rules' footDistance, the same arithmetic): a stomping foot is raised until
+ * then and falls in 0.15 s, gathering speed; a lifting one is planted until then and rises over 0.6 s.
+ */
+export function mechFoot(stomp: boolean, along: number, speed: number): number {
+  const v = Math.max(speed, tuning.startSpeed);
+  const fd = Math.min(v * tuning.footLead, tuning.spawnAhead * tuning.footReach);
+  if (stomp) {
+    const u = Math.min(1, Math.max(0, (fd - along) / (v * 0.15)));
+    return 1 - u * u;
+  }
+  return sstep(0, 1, (fd - along) / (v * 0.6));
+}
+
 /** What the shader needs besides a vertex: the riders' speed (m/s) and `look.mechTrack`. */
 export interface MechScene {
   speed?: number;
@@ -227,11 +254,14 @@ export interface MechScene {
 export function mechTurns(aA: readonly number[], aB: readonly number[], t: number, amp: number, cam?: readonly number[], scene: MechScene = {}): { yaw: number; roll: number; lift: number; inner: number } {
   const out = { yaw: 0, roll: 0, lift: 0, inner: 0 };
   const codeA = Math.floor(aA[3]);
-  if (codeA < MECH_A || amp < 0.001) return out;
+  // (A moving foot is the rules' state: drawn whatever look.mechMotion is.)
+  if (codeA < MECH_A || (amp < 0.001 && Math.floor((codeA - MECH_A) / 2) < 4)) return out;
   const m = aA[3] - codeA;
   const hurt = codeA % 2 === 1;
   const part = Math.floor((codeA - MECH_A) / 2);
   const torso = part === 0 || part === 3;
+  // A moving foot (4 stomps, 5 lifts) and the rubble in its lane (6, 7): how far up it is.
+  const footUp = part >= 4 && part <= 7 ? mechFoot(part % 2 === 0, cam ? cam[2] : 1e6, scene.speed ?? 55) : 0;
   let turn = amp * (scene.track ?? 1);
   if (hurt) {
     t = Math.floor(t * 5) / 5;
@@ -257,6 +287,12 @@ export function mechTurns(aA: readonly number[], aB: readonly number[], t: numbe
     out.lift = bob;
   } else if (part === 1) {
     out.lift = bob;
+  } else if (part >= 6) {
+    // The rubble in a raised foot's lane: below the road while the foot is up, heaved back up as it lands.
+    out.lift = -footUp * (aA[1] * 1.3 + 2);
+    return out;
+  } else if (part >= 4) {
+    out.lift = FOOT_RISE * aA[1] * footUp;
   } else {
     const gi = fract(g + own);
     const li = st * footLift(gi);
@@ -269,6 +305,11 @@ export function mechTurns(aA: readonly number[], aB: readonly number[], t: numbe
   if (codeB === 21) {
     const gi = fract(g + own);
     a = st * 0.16 * footLift(gi) + (1 - st) * 0.05 * Math.sin(P2 * gi);
+    // A moving foot swings up at the hip, forward (about its own axis, so either way it faces).
+    if (part === 4 || part === 5) {
+      out.inner = a * amp * (1 - footUp) + FOOT_SWING * footUp;
+      return out;
+    }
   } else if (codeB === 22) a = 0.3 * (0.5 - 0.5 * Math.cos(P2 * c(1))) * (0.6 + 0.4 * st);
   else if (codeB === 23) {
     const x = c(0.6);
@@ -380,6 +421,16 @@ float nfAngleB(float code, float P, float t, float d) {
 uniform float uMechMotion;
 uniform float uMechTrack;
 uniform float uMechSpeed;
+const float NF_FOOT_LEAD = ${tuning.footLead.toFixed(3)};
+const float NF_FOOT_CAP = ${(tuning.spawnAhead * tuning.footReach).toFixed(2)};
+const float NF_START = ${tuning.startSpeed.toFixed(2)};
+// mechFoot in motion.ts, line for line.
+float nfFoot(bool stomp, float along) {
+  float v = max(uMechSpeed, NF_START);
+  float fd = min(v * NF_FOOT_LEAD, NF_FOOT_CAP);
+  if (stomp) { float u = clamp((fd - along) / (v * 0.15), 0.0, 1.0); return 1.0 - u * u; }
+  return smoothstep(0.0, 1.0, (fd - along) / (v * 0.6));
+}
 vec3 nfLift = vec3(0.0);
 float nfFootLift(float g) { float u = g / 0.3; return u < 1.0 ? sin(3.14159265 * u * sqrt(u)) : 0.0; }
 float nfSettle(float g) { float v = fract(g - 0.3) / 0.2; float k = sin(3.14159265 * v); return v < 1.0 ? k * k : 0.0; }
@@ -419,9 +470,10 @@ void nfMech(float codeA, float codeB) {
   float amp = uMechMotion * (1.0 - smoothstep(140.0, 220.0, distance(cameraPosition, modelMatrix[3].xyz)));
   float turn = uMechMotion * uMechTrack;
   float part = floor((codeA - ${MECH_A.toFixed(1)}) / 2.0);
-  bool torso = part < 0.5 || part > 2.5;
-  // Beyond 220 m only the torso's own turn (a mech far off already stands turned): nothing else moves.
-  if (amp < 0.001 && (!torso || turn < 0.001)) return;
+  bool torso = part < 0.5 || (part > 2.5 && part < 3.5);
+  bool foot = part > 3.5;
+  // Beyond 220 m only the torso's own turn (a mech far off already stands turned) and a moving foot: nothing else moves.
+  if (amp < 0.001 && !foot && (!torso || turn < 0.001)) return;
   float m = aMoveA.w - codeA;
   float hurt = mod(codeA, 2.0);
   float t = uMoveTime;
@@ -435,6 +487,7 @@ void nfMech(float codeA, float codeB) {
   // The camera in the model's frame (its columns are square: turned and scaled, never sheared).
   vec3 rel = cameraPosition - modelMatrix[3].xyz;
   vec3 cam = vec3(dot(modelMatrix[0].xyz, rel) / dot(modelMatrix[0].xyz, modelMatrix[0].xyz), dot(modelMatrix[1].xyz, rel) / dot(modelMatrix[1].xyz, modelMatrix[1].xyz), dot(modelMatrix[2].xyz, rel) / dot(modelMatrix[2].xyz, modelMatrix[2].xyz));
+  float footUp = foot ? nfFoot(mod(part, 2.0) < 0.5, rel.z) : 0.0;
   float yaw = torso ? nfTorsoYaw(m, hurt, part > 2.5 ? 1.0 : 0.0, t, amp, turn, cam - aMoveA.xyz, rel.z) : 0.0;
   float f = floor((aMoveB.w - codeB) * 1024.0);
   float h = floor(f / 16.0) / 64.0 * 6.2831853;
@@ -445,6 +498,11 @@ void nfMech(float codeA, float codeB) {
     nfLift = vec3(0.0, bob, 0.0);
   } else if (part < 1.5) {
     nfLift = vec3(0.0, bob, 0.0);
+  } else if (part > 5.5) {
+    nfLift = vec3(0.0, -footUp * (aMoveA.y * 1.3 + 2.0), 0.0);
+    return;
+  } else if (part > 3.5) {
+    nfLift = vec3(0.0, ${FOOT_RISE.toFixed(3)} * aMoveA.y * footUp, 0.0);
   } else {
     nfLift = vec3(0.0, 0.12 * aMoveA.y * st * nfFootLift(fract(g + own)) * amp, 0.0);
   }
@@ -454,6 +512,7 @@ void nfMech(float codeA, float codeB) {
   if (codeB < 21.5) {
     float gi = fract(g + own);
     a = st * 0.16 * nfFootLift(gi) + (1.0 - st) * 0.05 * sin(6.2831853 * gi);
+    if (foot) { nfRB = nfRot(vec3(cos(h), 0.0, sin(h)), a * amp * (1.0 - footUp) + ${FOOT_SWING.toFixed(3)} * footUp); return; }
   } else if (codeB < 22.5) a = 0.3 * (0.5 - 0.5 * cos(6.2831853 * fract(base + m + own))) * (0.6 + 0.4 * st);
   else if (codeB < 23.5) {
     float x = fract(base * 0.6 + m + own);

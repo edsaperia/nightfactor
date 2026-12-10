@@ -758,6 +758,25 @@ export class Sfx {
     }
   }
 
+  /**
+   * A mech's foot stomped down on the road ahead (Ed, 2026-12-10, question 564): a deep body blow, the ground's
+   * thump and a crunch of concrete, quieter the further off it lands (`near`, 0 to 1).
+   */
+  stomp(near = 1): void {
+    const g = 0.35 + 0.65 * Math.max(0, Math.min(1, near));
+    this.tone('sine', 70, 26, 0.55, 0.9 * g);
+    this.tone('sine', 140, 45, 0.25, 0.4 * g, 0.01);
+    this.burst(0.35, 900, 120, 'lowpass', 0.7 * g, 1.0, 0.01);
+    this.burst(0.2, 2600, 500, 'bandpass', 0.25 * g, 1.6, 0.03);
+  }
+
+  /** A mech's foot lifting off the road ahead: a hiss of hydraulics and a low groan of the joint. */
+  footLift(near = 1): void {
+    const g = 0.3 + 0.5 * Math.max(0, Math.min(1, near));
+    this.burst(0.6, 5200, 2400, 'highpass', 0.18 * g, 0.8);
+    this.tone('sawtooth', 70, 95, 0.5, 0.06 * g, 0.05);
+  }
+
   /** A lone rider's trick in the air: a rush of air past them, rising and falling over `length` seconds (no cheer). */
   whoosh(length = 0.5): void {
     const L = Math.max(0.3, length);

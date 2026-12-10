@@ -15,7 +15,7 @@
  */
 import * as THREE from 'three';
 import { calmShare, HAZARD_CALM } from './hazardCalm';
-import { kindForLevel, OBSTACLE_SCALE, OBSTACLE_SHAPE, stackHeight, trioParts, type LadderKind, type Obstacle, type ObstacleKind, type Wall } from '../sim/sim';
+import { footDistance, kindForLevel, OBSTACLE_SCALE, OBSTACLE_SHAPE, stackHeight, trioParts, type LadderKind, type Obstacle, type ObstacleKind, type Wall } from '../sim/sim';
 import { tuning } from '../sim/tuning';
 import { dressFor, dressReady } from './obstacleCatalogue';
 import { perfNote } from '../perf';
@@ -170,6 +170,8 @@ interface Visual {
   arrow: THREE.Sprite | null;
   lastLane: number;
   lean: number;
+  /** a mech's foot about to move in its lane (tuning.mechStomp, mechLift): its pool lit in the hazard colour, and what it was */
+  footGlow?: { visible: boolean; color: THREE.Color };
 }
 
 function makeArrowTexture(): THREE.Texture {
@@ -805,6 +807,7 @@ float lightLevel(float b) {
       v.glow.position.y = Math.min(model.top, 2.2) * 0.7;
       v.glow.material.color.copy(light).multiplyScalar(0.16);
       (v.pool.material as THREE.MeshBasicMaterial).color.copy(light).multiplyScalar(0.28);
+      v.footGlow = undefined;
     }
     v.parts.accent!.material = this.accent(level);
   }
@@ -1040,6 +1043,33 @@ float lightLevel(float b) {
    * Match the drawn obstacles to the ones the simulation currently has.
    * @param place where an obstacle sits: across the road, and how high (side roads climb), or hidden (on a road that has gone out of sight)
    */
+  /**
+   * A mech's foot about to move in its lane (tuning.mechStomp, mechLift; Ed, 2026-12-10, question 564): for about a
+   * second before it does, the lane under it glows in the hazard colour, pulsing; brighter for a stomp (the lane is
+   * about to close) than for a lift (about to open).
+   */
+  private footWarning(v: Visual, o: Obstacle, dist: number, t: number): void {
+    const f = o.foot;
+    let k = 0;
+    if (f && f.lane === o.lane && !f.done) {
+      const speed = Math.max(this.mechSpeed.value, tuning.startSpeed);
+      const lead = speed * 1.0;
+      const u = (footDistance(speed) + lead - (o.d - dist)) / lead;
+      if (u > 0) k = Math.min(1, u) * (0.65 + 0.35 * Math.sin(t * 16)) * (f.kind === 'stomp' ? 1 : 0.45);
+    }
+    const mat = v.pool.material as THREE.MeshBasicMaterial;
+    if (k > 0) {
+      v.footGlow ??= { visible: v.pool.visible, color: mat.color.clone() };
+      v.pool.visible = true;
+      mat.color.copy(this.hz.uHazardColor.value).multiplyScalar(0.9 * k);
+      v.pool.scale.set(0.75 / v.stretch.x, 1, 1.8);
+    } else if (v.footGlow) {
+      v.pool.visible = v.footGlow.visible;
+      mat.color.copy(v.footGlow.color);
+      v.footGlow = undefined;
+    }
+  }
+
   update(
     obstacles: readonly Obstacle[],
     dist: number,
@@ -1128,6 +1158,7 @@ float lightLevel(float b) {
       const flicker = v.model?.flickers ? 0.85 + 0.15 * Math.sin(t * 13 + v.phase) * Math.sin(t * 7.3 + v.phase * 2) : 1;
       v.glow.scale.set((5 * flicker) / v.stretch.x, (5 * flicker) / v.stretch.y, 5 * flicker);
       if (o.kind !== 'rider') v.pool.scale.set(flicker / v.stretch.x, flicker, flicker);
+      this.footWarning(v, o, dist, t);
       // Holograms shimmer, and now and then glitch.
       const glitch = Math.sin(t * 3.1 + v.phase * 7) > 0.985 ? 0.35 : 1;
       v.label.material.opacity = (0.86 + 0.14 * Math.sin(t * 31 + v.phase)) * glitch;

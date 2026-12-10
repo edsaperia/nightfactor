@@ -19,7 +19,7 @@ import { joinDebug, JOIN_KINDS, type JoinKind } from './render/curveAway';
 import { SKIES } from './render/skyLook';
 import { cinematic, smashWeight, type RigSettings } from './render/director';
 import { headlightLook, withoutHeadlights } from './render/headlights';
-import { belowHyperspace, createState, forceCrossing, handOverOf, handOverState, MIXED_ROW_PRIMES, mixedRowPrimes, placeMixedRow, placeRamp, placeWall, roadAt, step, STEP, type Fork, type SimState } from './sim/sim';
+import { belowHyperspace, createState, forceCrossing, handOverOf, handOverState, MIXED_ROW_PRIMES, mixedRowPrimes, placeFootMech, placeMixedRow, placeRamp, placeWall, roadAt, step, STEP, type Fork, type SimState } from './sim/sim';
 import { tuning } from './sim/tuning';
 import { primeIndex } from './sim/primes';
 import { holdRoad, Tutorial } from './tutorial';
@@ -186,6 +186,13 @@ if (params.get('trio') === 'often') {
 // ?arch=often (with ?trio=often): every three-lane titan is an arch over its middle lane; ?arch=0 none.
 if (params.has('arch')) tuning.titanArches = params.get('arch') === 'often' ? 1 : Number(params.get('arch')) || 0;
 if (params.get('machines') === '0') tuning.bigMachines = false;
+// ?stomp=often / ?lift=often: every mech that can stomps a foot into the open lane beside it / lifts a foot
+// (tuning.mechStomp, mechLift), for review among the mechs; ?stomp=0 / ?lift=0 none, or a share.
+// ?stomp=near / ?lift=near: a two-lane titan 300 m ahead across the lead bike's lane and the next, its foot there moving.
+for (const [key, field] of [['stomp', 'mechStomp'], ['lift', 'mechLift']] as const) {
+  const v = params.get(key);
+  if (v !== null && v !== 'near') tuning[field] = v === 'often' ? 1 : Number(v) || 0;
+}
 // ?variety=often: the extra big obstacles below 200 five times as often (tuning.bigVariety, 30% of rows' obstacles at 2); ?variety=0 none, or a number.
 if (params.has('variety')) tuning.bigVariety = params.get('variety') === 'often' ? 5 : Number(params.get('variety')) || 0;
 // ?trick=backflip (barrel, spin, superman, nohander, heelclick) forces the trick a lone jumper does, for review;
@@ -212,6 +219,12 @@ if (params.get('bodies') === '0') look.riderBodies = false;
     const digits = wall.slice(3).split('').map(Number).filter((p) => p >= 2);
     const lanes = road.right - road.left + 1;
     placeMixedRow(state, state.dist + 150, digits.length ? digits : mixedRowPrimes(state.seed, 1, lanes, MIXED_ROW_PRIMES), tuning);
+  }
+  for (const kind of ['stomp', 'lift'] as const) {
+    if (params.get(kind) !== 'near') continue;
+    const road = roadAt(state, state.dist + 300);
+    const lane = Math.max(road.left, Math.min(road.right - 1, state.lead));
+    placeFootMech(state, lane, lane + 1, state.dist + 300, kind);
   }
   if (wall === 'often') {
     tuning.wallFirstRow = 2;

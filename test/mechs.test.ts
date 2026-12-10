@@ -9,7 +9,9 @@ import { CATALOGUE, MECH_VARIANTS, variantModel, type Variant } from '../src/ren
 import { COLUMN } from '../src/render/obstacleKit';
 import type { Model } from '../src/render/obstacleModels';
 import { MECH_CLEAR, MECH_LANE } from '../src/render/mechs';
-import { MECH_HEAD_MAX, MECH_TWIST_MAX, mechMove, mechTemper, mechTorsoYaw, mechTurns, MOTIONS, packB, type MechScene } from '../src/render/motion';
+import { MECH_HEAD_MAX, MECH_TWIST_MAX, mechFoot, mechMove, mechTemper, mechTorsoYaw, mechTurns, MOTIONS, packB, type MechScene } from '../src/render/motion';
+import { footDistance } from '../src/sim/sim';
+import { tuning as base } from '../src/sim/tuning';
 import type { SizeClass } from '../src/sim/sizeClasses';
 
 const byId = (id: string): Variant => CATALOGUE.find((v) => v.id === id)!;
@@ -302,5 +304,57 @@ describe('heavy mechs moving', () => {
     expect(moved / phases.length).toBeGreaterThan(0.08);
     // And at mechTrack 0 it is the idle twist alone, never past the old limit.
     for (const m of phases) for (let t = 0; t < 20; t += 0.3) expect(Math.abs(mechTorsoYaw(m, false, true, t, 1, 0, [3, 0, 50], 50, 55).yaw)).toBeLessThanOrEqual(0.2 + 1e-9);
+  });
+});
+
+/**
+ * Striding mechs whose foot stomps down or lifts as you approach (Ed, 2026-12-10, question 564; tuning.mechStomp,
+ * mechLift). Built planted, both lanes solid (as any striding mech: above); while the foot is up (a stomp's before it
+ * lands, a lift's after it rises) nothing of it below 2.5 m drawn is in that lane.
+ */
+describe('striding mechs with a moving foot', () => {
+  const FEET = ['war-mech-foot', 'light-mech-foot'];
+  it('while the foot is up, its lane is open below 2.5 m; planted, it stands in it', () => {
+    for (const id of FEET) for (let b = 0; b < 4; b++) for (let variation = 0; variation < 8; variation++) {
+      const v = byId(id);
+      const cls = v.classes[0];
+      const m = variantModel(v, b, cls, variation);
+      const right = b % 2 === 1;
+      const stomp = b < 2;
+      // The camera where the foot is up: far off for a stomp (before it falls), near for a lift (after it rose).
+      const cam = stomp ? [0, 3, 400] : [0, 3, 20];
+      const scene: MechScene = { speed: 55, track: 1 };
+      let inLaneUp = 0;
+      let inLanePlanted = 0;
+      let at = '';
+      for (const g of Object.values(m.geos)) {
+        if (!g) continue;
+        const p = g.attributes.position;
+        const A = g.attributes.aMoveA;
+        const B = g.attributes.aMoveB;
+        for (let i = 0; i < p.count; i++) {
+          const q0 = [p.getX(i), p.getY(i), p.getZ(i)];
+          const inFootLane = (x: number): boolean => (right ? x > COLUMN / 2 + 1e-3 : x < COLUMN / 2 - 1e-3);
+          if (q0[1] < MECH_CLEAR && inFootLane(q0[0])) inLanePlanted++;
+          const q = A && A.getW(i) >= 1 ? mechMove([A.getX(i), A.getY(i), A.getZ(i), A.getW(i)], [B.getX(i), B.getY(i), B.getZ(i), B.getW(i)], q0, 7.3, 1, cam, scene) : q0;
+          if (q[1] < MECH_CLEAR && q[1] > -0.01 && inFootLane(q[0])) {
+            inLaneUp++;
+            at = `(${q.map((c) => c.toFixed(2)).join(', ')}) from (${q0.map((c) => c.toFixed(2)).join(', ')})`;
+          }
+        }
+      }
+      expect(inLaneUp, `${id} build ${b} variation ${variation}: ${at}`).toBe(0);
+      expect(inLanePlanted, `${id} build ${b}`).toBeGreaterThan(20);
+    }
+  });
+
+  it('the foot follows the rules: a stomp raised until footDistance and down in 0.15 s, a lift the other way', () => {
+    for (const speed of [30, 65, 150]) {
+      const fd = footDistance(speed, base);
+      expect(mechFoot(true, fd + 1, speed)).toBe(1);
+      expect(mechFoot(true, fd - speed * 0.16, speed)).toBe(0);
+      expect(mechFoot(false, fd + 1, speed)).toBe(0);
+      expect(mechFoot(false, fd - speed * 0.61, speed)).toBe(1);
+    }
   });
 });

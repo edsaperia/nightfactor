@@ -29,7 +29,9 @@ const UP: Intent = { type: 'shift', delta: 1, side: 0 };
  * default) has its own runs at high numbers further down.
  */
 /** The game's tuning before its number-keyed obstacle ladders were stretched to a trillion (2026-12-10): every recording before then holds with it. */
-const PRE_TRILLION = { ...tuning, ...BILLION_LADDERS };
+// (Every recording here is from before mechs stomped and lifted their feet, 2026-12-10, but the last: they hold with those off.)
+const NO_FEET = { mechStomp: 0, mechLift: 0 };
+const PRE_TRILLION = { ...tuning, ...BILLION_LADDERS, ...NO_FEET };
 const IDX = { ...PRE_TRILLION, levelScale: 'index' as const };
 const OFF = { ...IDX, bigMachines: false };
 /** Three-lane titans as Ed chose them (60%, an open lane taken while two stay open), whatever the default becomes. */
@@ -406,7 +408,8 @@ describe('switched off, and below 67', () => {
     // And again on open-drawbridges (2026-12-07): the earlier recordings hold with drawbridges off.
     // Every recording before titan arches and the huge band's vehicles (Ed, 2026-12-08, questions 490 and 491) holds
     // with them off (BEFORE).
-    const BEFORE = { titanArches: 0, hugeVehicles: 0 };
+    // (And all from before mechs stomped and lifted their feet, 2026-12-10: they hold with those off.)
+    const BEFORE = { titanArches: 0, hugeVehicles: 0, mechStomp: 0, mechLift: 0 };
     const OLD = { ...IDX, ...BEFORE, rampRunupClear: 0, drawbridges: false };
     expect([fingerprint(1, 200, lead(OLD)), fingerprint(3, 600, lead(OLD)), fingerprint(5, 1500, lead(OLD))]).toEqual(GOLDEN_ON);
     const RUNUP = { ...IDX, ...BEFORE, drawbridges: false };
@@ -433,7 +436,10 @@ describe('switched off, and below 67', () => {
     expect([fingerprint(1, 200, PRE_TRILLION), fingerprint(3, 600, PRE_TRILLION), fingerprint(5, 1500, PRE_TRILLION)]).toEqual(GOLDEN_ON_NO_SPIRES);
     // The number-keyed obstacle ladders stretched evenly up the log scale to a trillion (Ed, 2026-12-10), the game's
     // tuning: recorded then (at 200 and 600 the extra big obstacles now come, bigVarietyUntil 980).
-    expect([fingerprint(1, 200, tuning), fingerprint(3, 600, tuning), fingerprint(5, 1500, tuning)]).toEqual(GOLDEN_ON_TRILLION);
+    const TRILLION = { ...tuning, ...NO_FEET };
+    expect([fingerprint(1, 200, TRILLION), fingerprint(3, 600, TRILLION), fingerprint(5, 1500, TRILLION)]).toEqual(GOLDEN_ON_TRILLION);
+    // Mechs that stomp and lift their feet (Ed, 2026-12-10, question 564), the game's tuning: recorded then.
+    expect([fingerprint(1, 200, tuning), fingerprint(3, 600, tuning), fingerprint(5, 1500, tuning)]).toEqual(GOLDEN_ON_FEET);
   });
 
   it('switches with the size classes', () => {
@@ -472,4 +478,5 @@ const GOLDEN_ON_COLOSSI = ['247:1331003140:9975.216', '244:4045470238:11152.564'
 const GOLDEN_OFF_MAJORITY = ['281:4174334208:9975.216', '242:1078934228:11152.564', '278:311522721:12134.524'];
 const GOLDEN_ON_MAJORITY = ['282:272509726:9975.216', '244:4045470238:11152.564', '279:1769126569:12134.524'];
 const GOLDEN_ON_NO_SPIRES = ['282:3327478674:9975.216', '244:1682635442:11152.564', '279:89734387:12134.524'];
+const GOLDEN_ON_FEET = ['294:2886617450:9975.216', '250:4206260340:11152.564', '286:3316714623:12134.524'];
 const GOLDEN_ON_TRILLION = ['289:1825568087:9975.216', '245:3091559501:11152.564', '279:428908742:12134.524'];
