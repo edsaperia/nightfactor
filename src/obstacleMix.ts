@@ -34,6 +34,8 @@ export interface MixOptions {
   stages: boolean;
   stageFrom: [number, number, number];
   mid: number;
+  /** columns of cones, jams or tanks (tuning.coneEvery): one every this many minutes of play on average; 0 none */
+  cones: number;
 }
 
 export interface NamedSet {
@@ -52,11 +54,11 @@ export interface NamedSet {
 export const NAMED_SETS: readonly NamedSet[] = [
   {
     id: 'spread', name: 'Spread', about: '60% ≤ you, 30% just above, 10% spread up to ×1000; drawn by stage and size',
-    options: { below: 60, above: 30, spread: 10, reach: 3, top: 1000, lanes: 6.5, maxLanes: 9, extras: false, stages: true, stageFrom: [3, 5, 7], mid: 25 },
+    options: { below: 60, above: 30, spread: 10, reach: 3, top: 1000, lanes: 6.5, maxLanes: 9, extras: false, stages: true, stageFrom: [3, 5, 7], mid: 25, cones: 3 },
   },
   {
     id: 'classic', name: 'Classic', about: 'as before 2026-12-10: 88% ≤ you, 12% just above, extras below 340',
-    options: { below: 88, above: 12, spread: 0, reach: 3, top: 1000, lanes: 6.5, maxLanes: 9, extras: true, stages: false, stageFrom: [3, 5, 7], mid: 25 },
+    options: { below: 88, above: 12, spread: 0, reach: 3, top: 1000, lanes: 6.5, maxLanes: 9, extras: true, stages: false, stageFrom: [3, 5, 7], mid: 25, cones: 0 },
   },
 ];
 
@@ -76,9 +78,11 @@ export const LIMITS = {
   /** the stages' boundaries, powers of ten (half a decade a press, at least a decade apart, before the strip at 10^10) */
   stageFrom: [1, 10],
   stageGap: 1,
+  /** cone columns, minutes between them on average (0: none) */
+  cones: [0, 0.5, 1, 2, 3, 5, 10],
 } as const;
 
-type MixTuning = Pick<Tuning, 'overLevelChance' | 'spreadChance' | 'overLevelReach' | 'spreadTop' | 'minLanes' | 'maxLanes' | 'bigVariety' | 'stages' | 'stageFrom' | 'midShare'>;
+type MixTuning = Pick<Tuning, 'overLevelChance' | 'spreadChance' | 'overLevelReach' | 'spreadTop' | 'minLanes' | 'maxLanes' | 'bigVariety' | 'stages' | 'stageFrom' | 'midShare' | 'coneEvery'>;
 
 /** The tuning the options set (the three bands' shares are their weights over the total). */
 export function mixTuning(o: MixOptions): MixTuning {
@@ -95,6 +99,7 @@ export function mixTuning(o: MixOptions): MixTuning {
     stages: o.stages,
     stageFrom: [...o.stageFrom] as [number, number, number],
     midShare: o.mid / 100,
+    coneEvery: o.cones * 60,
   };
 }
 
@@ -106,6 +111,7 @@ export function mixOptions(t: MixTuning): MixOptions {
     below: 100 - above - spread, above, spread, reach: t.overLevelReach, top: t.spreadTop,
     lanes: (t.minLanes + t.maxLanes) / 2, maxLanes: t.maxLanes, extras: t.bigVariety > 0,
     stages: t.stages, stageFrom: [...t.stageFrom] as [number, number, number], mid: Math.round(t.midShare * 100),
+    cones: t.coneEvery / 60,
   };
 }
 
@@ -115,7 +121,7 @@ export function sameOptions(a: MixOptions, b: MixOptions): boolean {
   const tb = b.below + b.above + b.spread;
   const close = (x: number, y: number) => Math.abs(x - y) < 1e-9;
   return close(a.below * tb, b.below * ta) && close(a.above * tb, b.above * ta) && close(a.spread * tb, b.spread * ta)
-    && a.reach === b.reach && a.top === b.top && a.lanes === b.lanes && a.maxLanes === b.maxLanes && a.extras === b.extras
+    && a.reach === b.reach && a.top === b.top && a.lanes === b.lanes && a.maxLanes === b.maxLanes && a.extras === b.extras && a.cones === b.cones
     // (the stages' settings count only while classes go by stage)
     && a.stages === b.stages && (!a.stages || (a.mid === b.mid && a.stageFrom.every((x, i) => x === b.stageFrom[i])));
 }
@@ -158,11 +164,12 @@ export function clampOptions(o: MixOptions): MixOptions {
     below, above, spread, reach: Math.max(LIMITS.reach[0], Math.min(LIMITS.reach[1], Math.round(o.reach) || 1)), top, lanes, maxLanes,
     extras: !!o.extras, stages: o.stages !== false, stageFrom: from as [number, number, number],
     mid: Math.max(0, Math.min(100, Math.round((Number.isFinite(o.mid) ? o.mid : 25) / 5) * 5)),
+    cones: LIMITS.cones.reduce((best, x) => (Math.abs(x - (Number.isFinite(o.cones) ? o.cones : 3)) < Math.abs(best - (Number.isFinite(o.cones) ? o.cones : 3)) ? x : best), LIMITS.cones[0] as number),
   };
 }
 
 /** One press of a − or + on an option: the options after it (held inside the limits). */
-export type MixKey = 'below' | 'above' | 'spread' | 'reach' | 'top' | 'lanes' | 'maxLanes' | 'extras' | 'stages' | 'industry' | 'military' | 'warzone' | 'mid';
+export type MixKey = 'below' | 'above' | 'spread' | 'reach' | 'top' | 'lanes' | 'maxLanes' | 'extras' | 'stages' | 'industry' | 'military' | 'warzone' | 'mid' | 'cones';
 export function stepOption(o: MixOptions, key: MixKey, dir: -1 | 1): MixOptions {
   const next = { ...o };
   if (key === 'below' || key === 'above' || key === 'spread') {
@@ -182,6 +189,10 @@ export function stepOption(o: MixOptions, key: MixKey, dir: -1 | 1): MixOptions 
     // (the average moves with the most, keeping the range's width, as far as the limits allow)
     next.lanes = o.lanes + dir / 2;
   } else if (key === 'stages') next.stages = !o.stages;
+  else if (key === 'cones') {
+    const i = LIMITS.cones.indexOf(o.cones as (typeof LIMITS.cones)[number]);
+    next.cones = LIMITS.cones[Math.max(0, Math.min(LIMITS.cones.length - 1, (i < 0 ? 4 : i) + dir))];
+  }
   else if (key === 'mid') next.mid = o.mid + 5 * dir;
   else if (key === 'industry' || key === 'military' || key === 'warzone') {
     // A boundary moves half a decade; one that would pass its neighbour (or a limit) does not move.
@@ -198,7 +209,7 @@ export function stepOption(o: MixOptions, key: MixKey, dir: -1 | 1): MixOptions 
 /** The options as an address query (`?mix=60,30,10&above=3&top=1000&road=6.5,9&extras=0`; road, not lanes, which is the starting width), which `parseOptions` reads back. */
 export function serialiseOptions(o: MixOptions): string {
   const stages = o.stages ? `&stages=${o.stageFrom.join(',')}&mid=${o.mid}` : '&stages=0';
-  return `?mix=${o.below},${o.above},${o.spread}&above=${o.reach}&top=${o.top}&road=${o.lanes},${o.maxLanes}&extras=${o.extras ? 1 : 0}${stages}`;
+  return `?mix=${o.below},${o.above},${o.spread}&above=${o.reach}&top=${o.top}&road=${o.lanes},${o.maxLanes}&extras=${o.extras ? 1 : 0}${stages}&cones=${o.cones}`;
 }
 
 /** The "copy options" text: the set's name, then the query, so it can be pasted to the coordinator or into the address. */
@@ -214,7 +225,7 @@ export function copyText(o: MixOptions): string {
 export function parseOptions(text: string, base: MixOptions = DEFAULT_SET.options): MixOptions | null {
   const q = text.includes('?') ? text.slice(text.indexOf('?') + 1) : text;
   const params = new URLSearchParams(q.trim().split(/\s+/)[0]);
-  const keys = ['set', 'mix', 'above', 'top', 'road', 'extras', 'stages', 'mid'];
+  const keys = ['set', 'mix', 'above', 'top', 'road', 'extras', 'stages', 'mid', 'cones'];
   if (!keys.some((k) => params.has(k))) return null;
   let o = { ...base };
   const set = NAMED_SETS.find((x) => x.id === (params.get('set') ?? '').toLowerCase());
@@ -241,11 +252,13 @@ export function parseOptions(text: string, base: MixOptions = DEFAULT_SET.option
     if (o.stages && v.length === 3 && v.every(Number.isFinite)) o.stageFrom = v as [number, number, number];
   }
   if (params.has('mid')) o.mid = nums('mid')[0];
+  // cones: minutes between cone columns on average (0: none)
+  if (params.has('cones')) o.cones = nums('cones')[0];
   return clampOptions(o);
 }
 
 /** A line for the debug text: the set's name, and the options in full. */
 export function debugLine(o: MixOptions): string {
   const stages = o.stages ? `, by stage from 10^${o.stageFrom.join('/10^')}, mid ${o.mid}%` : ', classes by value';
-  return `obstacle mix ${setName(o)}: ${o.below}/${o.above}/${o.spread} (above ${o.reach}, top ×${o.top}${o.extras ? ', extras' : ''}), lanes ${o.lanes} avg, ${o.maxLanes} max${stages}`;
+  return `obstacle mix ${setName(o)}: ${o.below}/${o.above}/${o.spread} (above ${o.reach}, top ×${o.top}${o.extras ? ', extras' : ''}), lanes ${o.lanes} avg, ${o.maxLanes} max${stages}, columns ${o.cones ? `every ${o.cones} min` : 'off'}`;
 }

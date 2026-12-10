@@ -76,6 +76,8 @@ describe('on Spread, what the road is drawn as (question 578)', () => {
       let staged = 0;
       let counted = 0;
       for (const o of things) {
+        // (a cone column's cones carry 1, not a prime from the bands: rules 15)
+        if (o.cone) continue;
         if (!((o.pair !== undefined && o.pairLane !== undefined && o.pairLane < o.lane) || (o.trio && o.trio[0] !== o.id))) counted++;
         if (!o.cls) continue;
         // (a piece across lanes counted once, at its first lane: a mech's foot column, added in an open lane, is part of
@@ -189,7 +191,8 @@ describe('replays (replay rules 8)', () => {
     try {
       const old = decodeReplay(encodeReplay({ ...rec.replay(s), tunes: [] }));
       expect(old.rules).toBe(7);
-      expect(old.options).toEqual({ ...SPREAD, stages: false });
+      // (and before rules 15, no cone columns)
+      expect(old.options).toEqual({ ...SPREAD, stages: false, cones: 0 });
     } finally {
       replayFlags.rules = RULES;
     }

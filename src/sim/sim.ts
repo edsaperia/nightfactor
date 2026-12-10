@@ -361,6 +361,57 @@ export interface Obstacle {
   variety?: true;
   /** the puzzle field: one of this jump's awkward poles (its ramp's id; puzzlePoles) */
   guide?: number;
+  /**
+   * one thing of a column (tuning.coneEvery): the column's id, what it is a column of, its lane's place in the column (0
+   * or 1), and its place along that lane (0 the nearest)
+   */
+  cone?: { col: number; of: ColumnKind; k: number; i: number };
+}
+
+/**
+ * What a column is of (Ed, 2026-12-10): traffic cones, a traffic jam (cars, vans and buses nose to tail) or a tank
+ * platoon (battle tanks, and scout tanks among them). Cones carry 2; a jam's and a platoon's pieces their class's own primes, by the column's dice.
+ */
+export type ColumnKind = 'cones' | 'jam' | 'platoon';
+
+/** One thing of a column, planned: where along the road, its lane's place in the column, its place along that lane, its drawn class, its prime. */
+export interface ColumnPiece {
+  d: number;
+  k: number;
+  i: number;
+  cls: SizeClass;
+  level: number;
+}
+
+/** The primes of a size class below the huge things (a jam's or a platoon's pieces carry one of their class's). */
+const CLASS_PRIMES = new Map<SizeClass, number[]>();
+export function classPrimes(cls: SizeClass): number[] {
+  let list = CLASS_PRIMES.get(cls);
+  if (!list) {
+    list = [];
+    for (let p = 2; p < 67; p = nextPrimeAfter(p)) if (classForLevel(p, false) === cls) list.push(p);
+    CLASS_PRIMES.set(cls, list);
+  }
+  return list;
+}
+
+/**
+ * A column (tuning.coneEvery; Ed, 2026-12-10): a long line of things down one lane, or two side by side, to plough
+ * through: cones `gap` metres apart (a second lane's half a gap further on, so a pack across both lanes ploughs them in
+ * turn), or vehicles or tanks nose to tail. Every piece is planned at once (`pieces`, in order along the road), from
+ * `from` to `to`; the rows alongside it, from `from` to `clearTo`, keep out of its lanes and leave another lane open.
+ * Its pieces are placed as the road ahead comes within spawnAhead (`placed` so far).
+ */
+export interface ConeColumn {
+  id: number;
+  of: ColumnKind;
+  lanes: number[];
+  from: number;
+  to: number;
+  gap: number;
+  pieces: ColumnPiece[];
+  clearTo: number;
+  placed: number;
 }
 
 /** The ids of a three-lane titan's lanes that stand on the road: all three, or an arch's outer two. */
@@ -594,6 +645,10 @@ export interface SimState {
    * starts a fresh run after it (src/ending.ts, src/main.ts).
    */
   proved: boolean;
+  /** cone columns (tuning.coneEvery): the column being placed, if any; how many so far; when (in `time`) the next may come */
+  cones: ConeColumn | null;
+  coneCount: number;
+  nextConeT: number;
 }
 
 /** A stretch of the critical strip. */
@@ -792,6 +847,9 @@ export function createState(seed: number, t: Tuning = defaultTuning): SimState {
     crossings: [],
     crossingSeen: [],
     proved: false,
+    cones: null,
+    coneCount: 0,
+    nextConeT: 0,
   };
   s.speed = targetSpeed(score, t);
   fitToRoad(s);
@@ -799,6 +857,7 @@ export function createState(seed: number, t: Tuning = defaultTuning): SimState {
   s.nextForkD = t.firstForkDist + range(s.rng, 0, 300);
   s.nextRampD = t.rampFirstDist + range(s.rampRng, 0, t.rampMaxGap - t.rampMinGap);
   s.nextWallRow = t.wallFirstRow + int(s.wallRng, 0, Math.max(0, t.wallFirstSpread));
+  s.nextConeT = coneWait(s, t);
   return s;
 }
 
@@ -1505,7 +1564,8 @@ function collide(s: SimState, t: Tuning, events: SimEvent[]): void {
     }
     if (along <= -reach) {
       o.passed = true;
-      if (lanes.some((lane) => Math.abs(o.lane - lane) < t.nearMissLanes)) {
+      // (not each cone of a column ridden past: a rattle of near misses)
+      if (!o.cone && lanes.some((lane) => Math.abs(o.lane - lane) < t.nearMissLanes)) {
         events.push({ type: 'nearMiss', obstacle: o });
       }
     }
@@ -1569,6 +1629,7 @@ function clearWalls(s: SimState, walls: Wall[], events: SimEvent[]): void {
  * prime decides what kind of thing it is.
  */
 function spawnRows(s: SimState, t: Tuning): void {
+  if (s.cones) placeCones(s, t);
   // Until a fork is taken, nobody knows what lies beyond its merge: plan rows only up to there. A scattered row in
   // hyperspace fills the stretch back to the last row's place, so it is placed that much sooner: no pole of it stands
   // nearer than spawnAhead when it appears (Ed, 2026-12-07: "hyperspace poles ... aren't drawn far enough away"; they
@@ -1606,6 +1667,8 @@ function spawnRows(s: SimState, t: Tuning): void {
       } else if (strip) places.push(...hyperspacePlaces(s, road, laneCount, blocked));
       else for (const lane of shuffledLanes(s.rng, laneCount).slice(0, blocked)) places.push(road.left + lane);
     }
+    // Now and then a cone column begins here (tuning.coneEvery), in the city on one road.
+    if (t.coneEvery > 0 && !s.cones && !strip && branches.length === 1 && s.time >= s.nextConeT) planCones(s, t, Math.max(branches[0].d + 2, s.nextRowD), speedThen);
     // Now and then the row is a smash wall instead. The ordinary row's numbers are drawn all the
     // same (and thrown away), so every other row of a seeded run is as it would have been.
     const wallPrime = t.smashWalls && !strip && branches.length === 1 && s.rows >= s.nextWallRow ? chooseWall(s, t, Math.max(branches[0].d + 2, s.nextRowD)) : 0;
@@ -1671,11 +1734,14 @@ function spawnRows(s: SimState, t: Tuning): void {
       if (bigMachines(t) && !strip && t.duelPairs > 0) duelUp(s, t, row, branches);
       if (t.mergeFair && !strip && branches.length === 1) keepReachableLane(s, t, row, speedThen);
       if (bigMachines(t) && !strip && t.mechWalk > 0) walkUp(s, t, row, branches);
+      if (s.cones && !strip) fitConeRow(s, t, row);
       s.obstacles.push(...row);
     }
     s.rows++;
     s.nextRowD += rowGap;
+    if (s.cones && s.cones.placed >= s.cones.pieces.length && s.nextRowD > s.cones.clearTo + t.rowJitter + WAY_REACH) s.cones = null;
   }
+  if (s.cones) placeCones(s, t);
 }
 
 /**
@@ -1718,6 +1784,187 @@ function keepReachableLane(s: SimState, t: Tuning, row: Obstacle[], speed: numbe
   const dist = (l: number) => (open.length ? Math.min(...open.map((x) => Math.abs(x - l))) : 0);
   const lane = lanes.reduce((a, b) => (dist(b) < dist(a) ? b : a));
   // Everything in that lane goes, and every lane of the pieces it belongs to.
+  dropPieces(row, (o) => Math.abs(o.lane - lane) < 0.6);
+}
+
+/** A uniform number from 0 to 1 for cone column `k`'s choice `what`: its own dice, so nothing else in a seeded run moves. */
+function coneDice(s: SimState, k: number, what: number): number {
+  return hash3(s.seed ^ 0x2c0e5, k, what) / 2 ** 32;
+}
+
+/**
+ * When the next cone column may begin, in `time` (tuning.coneEvery): the first within 0.4 to 1 of coneEvery from the
+ * start, each after that 0.6 to 1.4 of it after the last began. Never with coneEvery 0.
+ */
+function coneWait(s: SimState, t: Tuning): number {
+  if (!(t.coneEvery > 0)) return Infinity;
+  const u = coneDice(s, s.coneCount, 0);
+  return s.time + t.coneEvery * (s.coneCount === 0 ? 0.4 + 0.6 * u : 0.6 + 0.8 * u);
+}
+
+/** The lanes a thing on the road stands in or reaches into: every lane of its piece. */
+function piecesLanes(o: Obstacle): number[] {
+  return o.trioLanes ?? (o.pairLane !== undefined ? [o.lane, o.pairLane] : [o.lane]);
+}
+
+/** How far back and ahead along the road a thing reaches, metres from its place, a walking mech's whole walk included. */
+function reachAlong(o: Obstacle, t: Tuning): [number, number] {
+  const r = reachOf(o.kind);
+  const walk = o.walk ? t.mechWalkReach : 0;
+  return [r + (o.walk?.dir === -1 ? walk : 0), r + (o.walk?.dir === 1 ? walk : 0)];
+}
+
+/**
+ * Whether a cone column may stand in `lanes` from `from` to `to` (tuning.coneEvery): on one road with no fork, merge or
+ * widening from well before it to past it, clear of every jump ramp's clear stretches, of open drawbridges, of
+ * hyperspace and of the clear road after a respawn, with no smash wall on it.
+ */
+export function coneSpanFree(s: SimState, t: Tuning, from: number, to: number, speed: number): boolean {
+  if (from - 10 <= s.clearRoadTo) return false;
+  if (t.hyperspace && nearHyperspace(s, from, to)) return false;
+  // No fork's split within a few seconds after it, and no merge (nor any change of the road) within a few seconds before it.
+  const forkClear = Math.max(t.wallForkClear, 40 + 2.5 * speed);
+  if (s.fork ? to + forkClear > s.fork.d : t.forks && to + forkClear > s.nextForkD) return false;
+  const mergeClear = 30 + 3 * speed;
+  for (const r of s.road) if (r.d > from - mergeClear && r.d <= to + forkClear) return false;
+  const after = rampClearAfter(s, t);
+  if (s.ramps.some((r) => !r.passed && r.d + after + 20 > from && r.d - rampClearBefore(r, t) - 20 < to)) return false;
+  if (onDrawbridge(s, t, (from + to) / 2, (to - from) / 2 + 10)) return false;
+  if (s.walls.some((w) => !w.done && w.d > from - 30 && w.d < to + 30)) return false;
+  return true;
+}
+
+/**
+ * A cone column is due (tuning.coneEvery): plan one from about `d` on, its cones spaced so that at `speed` the bikes
+ * meet coneHitRate a second, in one lane or (coneTwinShare of them, on four lanes or more) two side by side, starting
+ * past anything already standing in those lanes. If the road there will not take it, nothing: it is tried again at the
+ * next row.
+ */
+function planCones(s: SimState, t: Tuning, d: number, speed: number): void {
+  const road = roadAt(s, d);
+  const width = road.right - road.left + 1;
+  if (width < 3) return;
+  const k = s.coneCount;
+  const u = coneDice(s, k, 3);
+  const of: ColumnKind = u < t.columnJamShare ? 'jam' : u < t.columnJamShare + t.columnPlatoonShare ? 'platoon' : 'cones';
+  const twin = width >= 4 && coneDice(s, k, 1) < t.coneTwinShare;
+  const n = twin ? 2 : 1;
+  const left = road.left + Math.min(width - n, Math.floor(coneDice(s, k, 2) * (width - n + 1)));
+  const lanes = twin ? [left, left + 1] : [left];
+  // (past anything already standing in or reaching into those lanes, a walking mech's whole walk too)
+  let from = d;
+  for (const o of s.obstacles) {
+    if (moves(o) || !piecesLanes(o).some((l) => lanes.includes(l))) continue;
+    from = Math.max(from, o.d + reachAlong(o, t)[1] + 4);
+  }
+  if (!placeConeColumn(s, t, lanes, from, speed, true, of)) return;
+  s.nextConeT = coneWait(s, t);
+}
+
+/** The kind a column's piece of drawn class `cls` stands as (its hit-box): the size class's. */
+function columnKind(cls: SizeClass): ObstacleKind {
+  return kindForClass(cls);
+}
+
+/**
+ * The pieces of a column of `of` in `lanes` from `from` on, spaced for `speed`: cones coneCount a lane, `gap` apart; a
+ * jam's vehicles (columnVehicles a lane: cars, a fifth vans, a fifth buses) and a platoon's tanks (battle tanks, a
+ * quarter scout tanks) nose to tail, columnBumper metres between, each lane's run its own. Its own dice.
+ */
+function columnPieces(s: SimState, t: Tuning, of: ColumnKind, id: number, lanes: number[], from: number, gap: number): ColumnPiece[] {
+  const pieces: ColumnPiece[] = [];
+  lanes.forEach((_, k) => {
+    if (of === 'cones') {
+      const count = Math.max(1, Math.round(t.coneCount));
+      for (let i = 0; i < count; i++) pieces.push({ d: from + i * gap + (k === 1 ? gap / 2 : 0), k, i, cls: 'cone', level: 2 });
+      return;
+    }
+    const count = Math.max(1, Math.round(t.columnVehicles));
+    // (the second lane's run starts half a car on, so the two are not side by side)
+    let back = from + (k === 1 ? 2.5 : 0);
+    for (let i = 0; i < count; i++) {
+      const u = hash3(s.seed ^ 0x6a7c0, id * 8 + k, i) / 2 ** 32;
+      const cls: SizeClass = of === 'jam' ? (u < 0.2 ? 'truck' : u < 0.4 ? 'van' : 'car') : u < 0.25 ? 'van' : 'truck';
+      const reach = reachOf(columnKind(cls));
+      // (its prime: one of its class's, by the column's own dice: 17 or 19 for a car, 23, 29 or 31 for a van or scout
+      // tank, 37, 41 or 43 for a bus or battle tank)
+      const primes = classPrimes(cls);
+      const level = primes[hash3(s.seed ^ 0x6a7c1, id * 8 + k, i) % primes.length];
+      pieces.push({ d: back + reach, k, i, cls, level });
+      back += 2 * reach + t.columnBumper;
+    }
+  });
+  return pieces.sort((a, b) => a.d - b.d);
+}
+
+/**
+ * Plan a column of `of` (cones unless said) in `lanes` from `from` on, spaced for `speed` (tuning.coneEvery), if the road
+ * takes it (coneSpanFree; `check` false stands it regardless, for review: `?cones=near`, `?jam=near`, `?platoon=near`).
+ * No jump ramp is stood on it, nor a smash wall; its pieces are placed as the road ahead comes within spawnAhead.
+ * Returns it, or null.
+ */
+export function placeConeColumn(s: SimState, t: Tuning, lanes: number[], from: number, speed: number, check = false, of: ColumnKind = 'cones'): ConeColumn | null {
+  const gap = Math.max(t.coneMinGap, speed / Math.max(1, t.coneHitRate));
+  const id = s.coneCount + 1;
+  const pieces = columnPieces(s, t, of, id, lanes, from, gap);
+  const last = pieces[pieces.length - 1];
+  const to = last.d + reachOf(columnKind(last.cls)) - reachOf('cone');
+  if (check && !coneSpanFree(s, t, from, to, speed)) return null;
+  s.coneCount = id;
+  const c: ConeColumn = { id, of, lanes: [...lanes], from, to, gap, pieces, clearTo: to + 0.6 * speed + 6, placed: 0 };
+  s.cones = c;
+  // No ramp whose run-up, lip or landing reaches it (the landing as the bikes may ride by then), and no smash wall.
+  s.noRamp.push({ from: from - 1.5 * rampClearAfter(s, t) - 20, to: c.clearTo + 20 });
+  s.noWall.push({ from: from - 40, to: c.clearTo + 20 });
+  // Nothing already standing in its lanes over its length (at once only for review; planned, it starts past them).
+  if (!check) s.obstacles = s.obstacles.filter((o) => !(lanes.includes(Math.round(o.lane)) && o.d + reachOf(o.kind) > from - 6 && o.d < c.clearTo));
+  placeCones(s, t);
+  return c;
+}
+
+/** Place the column's pieces as far as the road ahead is planned (spawnAhead): none on the clear road after a respawn. */
+function placeCones(s: SimState, t: Tuning): void {
+  const c = s.cones!;
+  while (c.placed < c.pieces.length) {
+    const p = c.pieces[c.placed];
+    if (p.d > s.dist + t.spawnAhead) return;
+    c.placed++;
+    const kind = columnKind(p.cls);
+    if (p.d - reachOf(kind) <= s.clearRoadTo || (t.hyperspace && inHyperspace(s, p.d))) continue;
+    const lane = c.lanes[p.k];
+    s.obstacles.push({
+      id: s.nextId++, kind, row: s.rows, lane, d: p.d, level: p.level, size: sizeForLevel(p.level), passed: false,
+      v: 0, targetV: 0, targetLane: lane, signal: 0, think: 0, cls: p.cls, cone: { col: c.id, of: c.of, k: p.k, i: p.i },
+    });
+  }
+}
+
+/**
+ * A row alongside a cone column (tuning.coneEvery): nothing of it stands in the column's lanes (whole pieces go), and it
+ * leaves a lane open beside them: if it shuts every other lane, the one nearest the column is cleared. So the column,
+ * counted as shutting its lanes, never shuts the last way through.
+ */
+function fitConeRow(s: SimState, t: Tuning, row: Obstacle[]): void {
+  const c = s.cones!;
+  const into = (o: Obstacle) => {
+    const [back, ahead] = reachAlong(o, t);
+    return o.d + ahead > c.from - 4 && o.d - back < c.clearTo && piecesLanes(o).some((l) => c.lanes.includes(l));
+  };
+  dropPieces(row, into);
+  if (!row.some((o) => o.d - reachAlong(o, t)[0] < c.clearTo)) return;
+  const d = Math.min(...row.map((o) => o.d));
+  const road = roadAt(s, d);
+  const shut = (l: number) => row.some((o) => Math.abs(o.lane - l) < 0.6 && passageOf(o) !== l);
+  const others: number[] = [];
+  for (let l = road.left; l <= road.right; l++) if (!c.lanes.includes(l)) others.push(l);
+  if (!others.length || others.some((l) => !shut(l))) return;
+  const near = (l: number) => Math.min(...c.lanes.map((x) => Math.abs(x - l)));
+  const lane = others.reduce((a, b) => (near(b) < near(a) ? b : a));
+  dropPieces(row, (o) => Math.abs(o.lane - lane) < 0.6 || piecesLanes(o).includes(lane));
+}
+
+/** Take out of a row everything `drop` picks, and every lane of the pieces each belongs to (a pair, a trio, a giant). */
+function dropPieces(row: Obstacle[], drop: (o: Obstacle) => boolean): void {
   const gone = new Set<number>();
   const take = (o: Obstacle) => {
     if (gone.has(o.id)) return;
@@ -1727,7 +1974,8 @@ function keepReachableLane(s: SimState, t: Tuning, row: Obstacle[], speed: numbe
       if (b) take(b);
     }
   };
-  for (const o of row) if (Math.abs(o.lane - lane) < 0.6) take(o);
+  for (const o of row) if (drop(o)) take(o);
+  if (!gone.size) return;
   for (let i = row.length - 1; i >= 0; i--) if (gone.has(row[i].id)) row.splice(i, 1);
   for (const o of row) if (o.duel !== undefined && gone.has(o.duel)) delete o.duel;
 }
@@ -2235,6 +2483,8 @@ function freeLaneBeside(s: SimState, o: Obstacle, t: Tuning, rng: Rng = s.rng): 
     if (lane < Math.max(here.left, soon.left) || lane > Math.min(here.right, soon.right)) continue;
     if (nearRamp(s, t, lane, o.d + 20, car ? 30 + reachOf(o.kind) + o.v * (t.trafficSignalTime + t.trafficLaneChangeTime) : 30)) continue;
     if (!keepsWay(s, t, o, lane)) continue;
+    // (nor into a cone column's lane alongside or just ahead)
+    if (s.obstacles.some((b) => b.cone && Math.abs(b.lane - lane) < 0.6 && b.d > o.d - 10 && b.d < o.d + 60)) continue;
     if (car) {
       if (carLaneFree(s, t, o, lane) && !unfairFor(s, t, o, lane)) return lane;
       continue;
@@ -2500,6 +2750,8 @@ function planHyperspace(s: SimState, t: Tuning): void {
       const b = crossingReach(c)[1];
       if (b > from - HYPERSPACE_VOID) from = b + HYPERSPACE_VOID;
     }
+    // A cone column already begun stays as it is: hyperspace starts beyond it.
+    if (s.cones && s.cones.clearTo > from - HYPERSPACE_VOID) from = s.cones.clearTo + HYPERSPACE_VOID;
     // A fork already planned stays as it is: hyperspace starts beyond its merge (no joining or splitting in it).
     if (t.hyperspaceLanes && s.fork && s.fork.joinD + 300 > from - HYPERSPACE_VOID) from = s.fork.joinD + 300 + HYPERSPACE_VOID;
     s.hyperspace.push({ from, to: Infinity });
