@@ -47,8 +47,9 @@ export const ROADSIDE = {
   scale: 1.6,
   /** metres between the corridor's edge and the nearest part of a mech below 2.5 m drawn (outside lamps and gantry posts) */
   gap: 1.8,
-  /** the most mechs drawn at once */
+  /** the most mechs drawn at once beside the road, and in all (a river's field of mechs takes up to twelve more) */
   most: 8,
+  pool: 16,
   /**
    * a scene is decided (its models built, its place checked) while its start is between `spawn` and `ahead` metres
    * off, in the haze: its mechs stretch on behind it, all within the 400 m the road's drawn edges are known for
@@ -62,7 +63,7 @@ export const ROADSIDE = {
    * obstacles' scale (about 39 m tall, 25 m over the road from the water), at least `clear` metres outside the road's edge (clear of the bridge's towers
    * and cables), wading the river `wade` metres deep in it or on the quays; a column wading across walks at `walk` m/s.
    */
-  river: { scale: 2.6, clear: 12, wade: 3, walk: 2.6, decide: 900 },
+  river: { scale: 2.6, clear: 12, wade: 3, walk: 2.6, decide: 900, fieldRows: 4, fieldCols: 3 },
 };
 
 export type SceneKind = 'sentinel' | 'lineup' | 'drill' | 'battery' | 'pair';
@@ -145,7 +146,7 @@ export interface RiverMember extends Member {
   /** wading the river, or on a quay */
   wading: boolean;
 }
-export type RiverKind = 'none' | 'lone' | 'ford' | 'crossing' | 'battery' | 'standoff';
+export type RiverKind = 'none' | 'lone' | 'ford' | 'crossing' | 'battery' | 'standoff' | 'field';
 export interface RiverScene {
   kind: RiverKind;
   members: RiverMember[];
@@ -154,7 +155,7 @@ export interface RiverScene {
 // have one just moving".)
 /** `?riverscene=ford` (or any kind) gives every crossing that set piece, for review. */
 const RIVER_FORCE = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('riverscene') : null;
-const RIVER_KINDS: [RiverKind, number][] = [['none', 0.25], ['lone', 0.25], ['ford', 0.2], ['crossing', 0.1], ['battery', 0.1], ['standoff', 0.1]];
+const RIVER_KINDS: [RiverKind, number][] = [['none', 0.25], ['lone', 0.2], ['ford', 0.15], ['crossing', 0.1], ['battery', 0.1], ['standoff', 0.1], ['field', 0.1]];
 
 /**
  * A river crossing's set piece (Ed, 2026-12-10: "rivers are a good time to show bot scenes - there's big open space
@@ -162,7 +163,8 @@ const RIVER_KINDS: [RiverKind, number][] = [['none', 0.25], ['lone', 0.25], ['fo
  * some just have one just moving"), from the crossing alone (its start): **none** (a quarter of crossings); a **lone**
  * mech wading across beside the bridge, on its own (a quarter); a **ford**, a column of one
  * faction wading across the river beside the bridge, walking up or down it and halting in file at the far side; a
- * **crossing**, a column either side of the bridge; a missile **battery** on the far quay facing the riders, raising
+ * **crossing**, a column either side of the bridge; a **field** of one mech repeated in a grid in the water, standing
+ * and moving exactly alike, facing the riders; a missile **battery** on the far quay facing the riders, raising
  * its launchers together; or a **standoff**, a line of one faction on the near quay facing a line of another on the
  * far quay across the water. The water runs from the crossing's `start` to its `end`, the quays 40 m either side.
  */
@@ -213,7 +215,15 @@ export function riverScene(start: number, end: number): RiverScene {
     column(-1, 3, up, 520);
     column(1, 3, up, 530);
   } else if (kind === 'battery') line(side, end + 22, 3 + Math.floor(h(508) * 2), 'down', () => build(HAILSTORM, faction, PRESET_SEED), true);
-  else if (kind === 'standoff') {
+  else if (kind === 'field') {
+    // A field of mechs standing identically in the water (Ed, 2026-12-10: "a field of mechs all standing identically"):
+    // one model in a grid, so every one stands and moves exactly alike, facing the riders.
+    const b = build(design);
+    for (let r = 0; r < C.fieldRows; r++) for (let c = 0; c < C.fieldCols; c++) {
+      const d = start + 45 + r * 30;
+      members.push({ build: b, variation: v, facing: 'down', side, out: C.clear + 4 + c * 21, d, lo: d, hi: d, walk: 0, wading: true });
+    }
+  } else if (kind === 'standoff') {
     const other = (faction + 1 + Math.floor(h(509) * 5)) % 6;
     line(side, start - 22, 3, 'up', (i) => build((design + i) % 6, faction, (seed + i) % 7), false);
     line(side, end + 22, 3, 'down', (i) => build((design + i + 3) % 6, other, (seed + i + 3) % 7), false);
@@ -272,7 +282,7 @@ export class Roadside {
   private models = new Map<string, Model>();
 
   constructor(private obstacles: Obstacles) {
-    for (let i = 0; i < ROADSIDE.most; i++) {
+    for (let i = 0; i < ROADSIDE.pool; i++) {
       this.holders.push(obstacles.makeSceneryHolder());
       this.showing.push(null);
     }
@@ -378,9 +388,10 @@ export class Roadside {
         if (placed) this.accepted.set(item, placed);
         else if (!waiting) this.missed.add(item);
       }
+      const besideFrom = want.length;
       for (const placed of this.accepted.values()) {
         for (const p of placed) {
-          if (want.length >= ROADSIDE.most) break;
+          if (want.length - besideFrom >= ROADSIDE.most || want.length >= ROADSIDE.pool) break;
           want.push({ key: p.key, model: p.model, at: new THREE.Vector3(p.x, ground, -(p.d - dist)), yaw: p.yaw, scale });
         }
       }
