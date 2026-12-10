@@ -25,7 +25,7 @@ import { basePalette, live, liveColorVersion, livePrime, paletteMoved, primeTier
 import { fadeNearCamera, markNearFade, nearFade, withBend } from './bend';
 import { addRemap } from './remap';
 import { makeLabel, setHologram } from './labels';
-import { NUMBER_ABOVE, NUMBER_LIFT, NUMBER_SCALE, NUMBER_SIZE, TALL_TOP } from './numberPlace';
+import { drawnTop, NUMBER_ABOVE, NUMBER_LIFT, NUMBER_SCALE, NUMBER_SIZE, TALL_TOP } from './numberPlace';
 import { BUILDERS, modelFor, SLOTS, TAG_COLS, TAG_ROWS, type Model, type Slot } from './obstacleModels';
 import { cjkWorks } from './signs';
 import { addMotion } from './motion';
@@ -1293,7 +1293,7 @@ float lightLevel(float b) {
       this.placeLabel(v, v.bike.height);
     } else if (this.models) {
       const model = this.models(o);
-      if (this.bare(o)) this.unclothe(v, level, model.top);
+      if (this.bare(o)) this.unclothe(v, level, drawnTop(model));
       else this.wear(v, model, level);
     } else if (this.variety || !(v.kind in BUILDERS)) {
       const wall = o.wall === undefined ? undefined : this.walls.find((w) => w.id === o.wall);
@@ -1305,7 +1305,7 @@ float lightLevel(float b) {
       v.spanLong = whole && o.level >= 100;
       // Two-lane pieces of shorter numbers keep their numbers as they were.
       if (!o.trio && !v.spanLong) v.spanIndex = -1;
-      if (dress.bare) this.unclothe(v, level, dress.model.top);
+      if (dress.bare) this.unclothe(v, level, drawnTop(dress.model));
       else this.wear(v, dress.model, level);
     } else this.wear(v, modelFor(v.kind as LadderKind, level), level);
   }
@@ -1445,8 +1445,14 @@ float lightLevel(float b) {
         v.group.scale.set(fixed ? OBSTACLE_SCALE : hz > 0 ? wide : across, OBSTACLE_SCALE * sy, OBSTACLE_SCALE);
         if (fixed) v.stretch.x = 1;
         // The number keeps its size; so do the glow over the model and the pool under it (below).
-        if (v.model) this.placeLabel(v, v.model.top);
-        else if (v.bareTop) this.placeLabel(v, v.bareTop);
+        if (v.model) this.placeLabel(v, drawnTop(v.model));
+        else if (v.bareTop) {
+          // A lane showing only its number takes the top of the lane drawing the piece, so every number across a
+          // giant, a titan or a two-lane machine floats at one height (its own number may build a lower model:
+          // 999983 against 1000033 across a decade).
+          const drawer = this.live.get(o.trio ? o.trio[0] : (o.pair ?? -1))?.model;
+          this.placeLabel(v, drawer ? drawnTop(drawer) : v.bareTop);
+        }
       } else {
         // An enemy rider sits in a faint pool of the hazard colour, which none of your bikes ever wear.
         v.pool.visible = hz > 0;

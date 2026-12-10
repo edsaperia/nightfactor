@@ -53,7 +53,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   remap.ts       the drift's shader pieces: OKLab on the graphics card, and the colour remap
   colorMath.ts   colour difference (CIEDE2000), OKLab and simulated colour blindness, for checking palettes
   labels.ts      floating numbers
-  numberPlace.ts where an obstacle's floating number sits and how big (over its own top, tall machines' too), shared with clearance.ts
+  numberPlace.ts where an obstacle's floating number sits and how big (over its own real drawn top, `drawnTop`, tall machines' too), shared with clearance.ts
   programShare.ts  fewer shader programs, nothing drawn differently: white maps, zero normals, one pass, one bloom blur (tested)
   textureCache.ts  the number caches (holograms, labels, jackets): the most recently used kept, nothing freed that the scene still holds
   font.ts        Zen Dots, the typeface of the numbers and the HUD: bundled with the game (SIL Open Font License), never fetched from Google

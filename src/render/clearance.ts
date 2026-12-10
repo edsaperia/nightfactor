@@ -8,8 +8,8 @@
  * comes out of the far mist, so one is never seen to vanish. How tall each is drawn comes from its kind (and for a
  * colossus its number), never from building its model, so this costs nothing to work out.
  */
-import { CLASS_SHAPE, colossusTier, hugeStackHeight, PILLAR_DECK } from '../sim/sizeClasses';
-import { OBSTACLE_SCALE, OBSTACLE_SHAPE, reachOf, type Obstacle } from '../sim/sim';
+import { CLASS_SHAPE, colossusTier, hugeStackHeight, PILLAR_DECK, type SizeClass } from '../sim/sizeClasses';
+import { classOf, OBSTACLE_SCALE, OBSTACLE_SHAPE, reachOf, type Obstacle } from '../sim/sim';
 import { CATALOGUE, colossusBox } from './obstacleCatalogue';
 import { CONTAINER_H } from './obstacleModels';
 import { numberReach } from './numberPlace';
@@ -33,9 +33,12 @@ function colossusTop(tier: number): number {
   return top;
 }
 
-/** The tallest of a machine class's kinds, model units (the war mechs stand well over their box). */
+/**
+ * The tallest of a class's kinds, model units: the war mechs stand well over their box, and so do the scout mechs
+ * among the trucks and heavies (drawn up to about 7.5 against a box of 2.5).
+ */
 const classTops = new Map<string, number>();
-function classTop(cls: 'titan' | 'industry' | 'war'): number {
+export function classTop(cls: Exclude<SizeClass, 'huge' | 'colossus'>): number {
   let top = classTops.get(cls);
   if (top === undefined) {
     top = 0;
@@ -59,15 +62,19 @@ export function modelTop(o: Obstacle): number {
     case 'stack':
       return hugeStackHeight(o.level) * CONTAINER_H + 1.5;
     case 'crane':
-      return 8.5;
+      return 9;
     case 'billboard':
-      return 11.5;
+      return 11.7;
     case 'rocket':
       return 16;
     case 'spire':
-      return 55;
-    default:
-      return OBSTACLE_SHAPE[o.kind].height * 1.15;
+      return 55.2;
+    default: {
+      // Drawn as its class (a staged thing's own, else its prime's), whose kinds may stand well over their box.
+      const cls = classOf(o);
+      const own = OBSTACLE_SHAPE[o.kind].height * 1.15;
+      return cls === 'huge' || cls === 'colossus' ? own : Math.max(own, classTop(cls));
+    }
   }
 }
 
@@ -80,9 +87,10 @@ export function tallSpans(obstacles: readonly Obstacle[], scale: number, least: 
   out.length = 0;
   for (const o of obstacles) {
     if (o.kind === 'rider') continue;
-    // Its number floats over its top (question 583; numberPlace.ts), the same height above it however it is stretched.
+    // Its number floats over its top (question 583; numberPlace.ts), the same height above it however it is stretched,
+    // every second lane's lifted over a three-lane piece or a two-lane one of three digits or more (as obstacles.ts).
     const model = modelTop(o);
-    const top = model * scale + numberReach(model, o.pair !== undefined || !!o.trio) * OBSTACLE_SCALE;
+    const top = model * scale + numberReach(model, !!o.trio || (o.pair !== undefined && o.level >= 100)) * OBSTACLE_SCALE;
     if (top < least) continue;
     const reach = reachOf(o.kind) + 3;
     out.push({ from: o.d - reach, to: o.d + reach, top });
