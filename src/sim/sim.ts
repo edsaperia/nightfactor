@@ -1950,6 +1950,11 @@ function planHyperspace(s: SimState, t: Tuning): void {
     // A fork already planned stays as it is: hyperspace starts beyond its merge (no joining or splitting in it).
     if (t.hyperspaceLanes && s.fork && s.fork.joinD + 300 > from - HYPERSPACE_VOID) from = s.fork.joinD + 300 + HYPERSPACE_VOID;
     s.hyperspace.push({ from, to: Infinity });
+    // No city jump ramp before it (tuning.hyperspaceClearsRamps; Ed, 2026-12-10, question 568): one not yet passed that
+    // stands before the start is taken away (rampAllowedFrom stands none there), so the next jump is a ring row in the
+    // strip and the ceiling can never be pushed in the city. (Crossing the threshold on a jump, the next ramp is at least
+    // rampMinGap on and not yet stood, so nothing in sight goes; only a swipe or a ring row across it can find one there.)
+    if (t.hyperspaceClearsRamps) s.ramps = s.ramps.filter((r) => r.passed || r.d >= from);
     // The puzzle field's quiet start: puzzleQuietSeconds of riding with no poles and no jump's chevrons; a jump already
     // stood whose chevrons would reach back into it is taken away (it is far beyond sight: the start is hyperspaceAhead on).
     if (t.hyperspacePuzzle) {
@@ -2321,6 +2326,8 @@ function rampAllowedFrom(s: SimState, t: Tuning, d: number, runup: number): numb
     const strip = s.hyperspace.find((x) => x.quietTo !== undefined && d >= x.from && d < x.to);
     if (strip && d - CHEVRON_LEAD * runup < strip.quietTo!) return strip.quietTo! + CHEVRON_LEAD * runup + 1;
   }
+  // No city ramp before a strip whose start is placed (tuning.hyperspaceClearsRamps, question 568): the next is in the strip.
+  if (t.hyperspace && t.hyperspaceClearsRamps) for (const x of s.hyperspace) if (d < x.from && x.from > s.dist) return x.from;
   if (s.fork) return d < s.fork.d - t.rampForkClear ? d : Infinity;
   // (no fork can come in or near hyperspace with lanes on: a ramp there need not wait for one)
   const strip = t.hyperspace && t.hyperspaceLanes ? s.hyperspace.find((x) => d >= x.from - HYPERSPACE_VOID && d < x.to + HYPERSPACE_VOID) : undefined;

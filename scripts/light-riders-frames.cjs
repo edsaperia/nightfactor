@@ -4,10 +4,10 @@
  * pure light): frames under the bench's deterministic harness, on desktop (1280 × 720) and a phone held
  * upright (390 × 844), as JPEG:
  *
- * - entering at a trillion, where hyperspace begins since 2026-12-10 (`?hyperspace=near&score=1000000000005`):
+ * - entering at ten billion, where hyperspace begins since 2026-12-10, question 568 (`?hyperspace=near&score=10000000005`):
  *   the machines streaming away tail first and the figures gathering, then riding, leaning about 18°;
  * - at 100 trillion (flat, half turned to glitter) and at the top (`score=9007199254740881`, all glitter);
- * - leaving below 500 billion (`score=99999999977`, the strip's end follows about 870 m on): the bikes re-forming
+ * - leaving below 5 billion (`score=999999937`, the strip's end follows about 740 m on): the bikes re-forming
  *   round the figures, in the era the number has fallen to;
  * - the pause screen in hyperspace.
  *
@@ -25,11 +25,11 @@ const { build, serve, harness } = require('./bench.cjs');
 
 const SIZES = { desktop: { width: 1280, height: 720, scale: 1 }, phone: { width: 390, height: 844, scale: 2 } };
 const RIDES = [
-  { name: 'enter-1e12', score: 1000000000005, shots: [150, 200, 215, 225, 240, 280] },
+  { name: 'enter-1e10', score: 10000000005, shots: [150, 200, 215, 225, 240, 280] },
   { name: 'glitter-1e14', score: 100000000000031, shots: [300] },
   { name: 'top', score: 9007199254740881, shots: [300] },
-  { name: 'leave-below-1e11', score: 99999999977, shots: [280, 480, 510, 530, 550, 580, 640] },
-  { name: 'pause', score: 1000000000005, shots: [], pauseAt: 300 },
+  { name: 'leave-below-5e9', score: 999999937, shots: [280, 480, 510, 530, 550, 580, 640] },
+  { name: 'pause', score: 10000000005, shots: [], pauseAt: 300 },
 ];
 
 function args() {

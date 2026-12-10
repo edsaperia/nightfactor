@@ -64,23 +64,23 @@ function held(seed: number, score: number, seconds: number, t: typeof tuning): {
   return { s, placed, rows, width, road, onRamp };
 }
 
-describe('big variety below 980 (Ed, 2026-12-08, question 522: below 200; stretched up the log scale with the ladder, 2026-12-10)', () => {
-  it('starts at 6% of obstacles at 2 and tapers linearly in log n to nothing at 980', () => {
-    expect(tuning.bigVarietyUntil).toBe(980);
+describe('big variety below 340 (Ed, 2026-12-08, question 522: below 200; stretched up the log scale with the ladder to ten billion, 2026-12-10)', () => {
+  it('starts at 6% of obstacles at 2 and tapers linearly in log n to nothing at 340', () => {
+    expect(tuning.bigVarietyUntil).toBe(340);
     expect(bigVarietyRate(2, tuning)).toBeCloseTo(0.06, 6);
-    expect(bigVarietyRate(Math.sqrt(2 * 980), tuning)).toBeCloseTo(0.03, 6);
-    expect(bigVarietyRate(20, tuning)).toBeCloseTo(0.06 * (1 - Math.log(10) / Math.log(490)), 6);
-    expect(bigVarietyRate(50, tuning)).toBeCloseTo(0.06 * (1 - Math.log(25) / Math.log(490)), 6);
-    expect(bigVarietyRate(977, tuning)).toBeLessThan(0.001);
-    for (const n of [980, 991, 1000, 1e9]) expect(bigVarietyRate(n, tuning)).toBe(0);
+    expect(bigVarietyRate(Math.sqrt(2 * 340), tuning)).toBeCloseTo(0.03, 6);
+    expect(bigVarietyRate(20, tuning)).toBeCloseTo(0.06 * (1 - Math.log(10) / Math.log(170)), 6);
+    expect(bigVarietyRate(50, tuning)).toBeCloseTo(0.06 * (1 - Math.log(25) / Math.log(170)), 6);
+    expect(bigVarietyRate(337, tuning)).toBeLessThan(0.001);
+    for (const n of [340, 347, 1000, 1e9]) expect(bigVarietyRate(n, tuning)).toBe(0);
     let last = Infinity;
-    for (let n = 2; n < 980; n++) {
+    for (let n = 2; n < 340; n++) {
       const r = bigVarietyRate(n, tuning);
       expect(r).toBeLessThan(last);
       last = r;
     }
     // Scaled by the switch; 0 is off.
-    expect(bigVarietyRate(Math.sqrt(2 * 980), OFTEN)).toBeCloseTo(0.15, 6);
+    expect(bigVarietyRate(Math.sqrt(2 * 340), OFTEN)).toBeCloseTo(0.15, 6);
     for (const n of [2, 20, 100]) expect(bigVarietyRate(n, OFF)).toBe(0);
   });
 
@@ -111,8 +111,8 @@ describe('big variety below 980 (Ed, 2026-12-08, question 522: below 200; stretc
     expect(fingerprint(1, { ...tuning, startScore: 2 })).not.toBe('164:2488334345:5:5039.965');
   });
 
-  it('adds about the rate\'s share at a held number, and nothing from 980', () => {
-    for (const [n, lo, hi] of [[5, 0.04, 0.09], [20, 0.015, 0.05], [100, 0.01, 0.035]] as const) {
+  it('adds about the rate\'s share at a held number, and nothing from 340', () => {
+    for (const [n, lo, hi] of [[5, 0.04, 0.09], [20, 0.015, 0.05], [100, 0.005, 0.03]] as const) {
       let extra = 0;
       let ordinary = 0;
       for (const seed of [1, 2, 3, 4]) {
@@ -123,12 +123,12 @@ describe('big variety below 980 (Ed, 2026-12-08, question 522: below 200; stretc
           else if (o.trio === undefined || o.trio[1] === o.id) ordinary++;
         }
       }
-      // The rate is per ordinary obstacle: about 5.1% at 5, 3.8% at 20, 2.2% at 100 (some are turned away by the clear-road
-      // rules: measured 7.4%, 2.2% and 2.0%; with the rate ending at 200 they were 7.0%, 2.0% and 0.8%).
+      // The rate is per ordinary obstacle: about 4.8% at 5, 3.3% at 20, 1.4% at 100 (some are turned away by the clear-road
+      // rules: measured 7.4%, 2.2% and 2.0% with the rate ending at 980, 0.9% at 100 with it ending at 340; with it ending at 200 they were 7.0%, 2.0% and 0.8%).
       expect(extra / ordinary, `at ${n}`).toBeGreaterThan(lo);
       expect(extra / ordinary, `at ${n}`).toBeLessThan(hi);
     }
-    for (const seed of [1, 2]) expect(held(seed, 991, 200, OFTEN).placed.some((o) => o.variety)).toBe(false);
+    for (const seed of [1, 2]) expect(held(seed, 347, 200, OFTEN).placed.some((o) => o.variety)).toBe(false);
   });
 
   it('puts every tier in the way, never in the first rows, and replaces nothing', () => {

@@ -10,7 +10,7 @@
  *   then swiped back down to 99 (it stays exo: the hysteresis: it goes back to today's bikes only below 90,
  *   which test/bikeLadder.test.ts checks);
  * - a pack of 2s against a lone big prime at the same number: 1,024 (2¹⁰) and 1,031 (a prime), exo bikes, and
- *   2³⁰ and 1,000,000,007 (light bikes, in the city: hyperspace begins at a trillion);
+ *   2³⁰ and 1,000,000,007 (starships, in the city: hyperspace begins at ten billion);
  *
  * on desktop (1280 × 720) and a phone held upright (390 × 844), as JPEG to keep them small.
  *

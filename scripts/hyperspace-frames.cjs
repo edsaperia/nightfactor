@@ -5,7 +5,7 @@
  *
  *   node scripts/hyperspace-frames.cjs [--dist DIR] [--out DIR] [--only name,name] [--size desktop|phone|both] [--no-sheet]
  *
- * Every scene starts at 1,000,000,000,005 (3 · 5 · 66,666,666,667, about 188 m/s; hyperspace begins at a trillion) with `?hyperspace=near` (hyperspace 450 m on).
+ * Every scene starts at 10,000,000,005 (3 · 5 · 666,666,667, about 161 m/s; hyperspace begins at ten billion) with `?hyperspace=near` (hyperspace 450 m on).
  * The bikes are kept from harm (whatever is about to meet one is taken off the road) except in the wipeout. Each
  * scene saves its frames when its own condition first holds, as <out>/<size>-<scene>-<n>.png, and the sheet
  * <out>/hyperspace-<size>.jpg.
@@ -61,7 +61,7 @@ const SCENES = [
   },
   {
     // Ring rows (Ed, 2026-12-08, question 489): in hyperspace a jump ramp is a row of glowing rings round its lane.
-    name: 'rings', group: '4 · A ring row in the strip (the +1, no flight; 188 m/s)', query: 'hyperspace=near&ramp=often', toRamp: true, score: 1000000000039,
+    name: 'rings', group: '4 · A ring row in the strip (the +1, no flight; 161 m/s)', query: 'hyperspace=near&ramp=often', toRamp: true, score: 10000000019,
     shots: [
       ['a ring row coming into view, about 600 m off', (i) => i.inHyperspace && i.ring && i.rampAhead < 600],
       ['about 300 m off', (i) => i.inHyperspace && i.ring && i.rampAhead < 300],
@@ -81,7 +81,7 @@ const SCENES = [
   },
   {
     // The ripple: waves of light running along the row towards its last ring, ahead of the bikes. Frames 4 apart (1/15 s).
-    name: 'ripple', group: '4 · The ripple along a ring row (frames 1/15 s apart)', query: 'hyperspace=near&ramp=often', toRamp: true, score: 1000000000039,
+    name: 'ripple', group: '4 · The ripple along a ring row (frames 1/15 s apart)', query: 'hyperspace=near&ramp=often', toRamp: true, score: 10000000019,
     shots: [0, 1, 2, 3, 4, 5].map((k) => [`+${k}/15 s`, (i) => {
       ripple.f0 ??= i.inHyperspace && i.ring && i.rampAhead < 160 ? i.f : null;
       return ripple.f0 !== null && i.f >= ripple.f0 + 4 * k;
@@ -312,7 +312,7 @@ async function main() {
       page.on('console', (m) => { if (m.type() === 'error') console.error(`${scene.name}: ${m.text()}`); });
       await page.addInitScript(harness);
       // (One bike on 1,000,000,007 for the ramp: nothing to leave off the road at a fork, and a jump keeps it in hyperspace.)
-      await page.goto(`http://127.0.0.1:${port}/index.html?seed=3&quality=${o.quality ?? 3}&score=${scene.score || 1000000000005}&${scene.query}`);
+      await page.goto(`http://127.0.0.1:${port}/index.html?seed=3&quality=${o.quality ?? 3}&score=${scene.score || 10000000005}&${scene.query}`);
       await page.waitForFunction(() => !!window.__bench);
       for (let i = 0; i < 3000; i++) {
         const done = await page.evaluate(() => {

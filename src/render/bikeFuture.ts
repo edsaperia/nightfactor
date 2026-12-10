@@ -12,7 +12,7 @@
  * - **light bike** (a billion up, hyperspace): nothing solid but the rider. An open frame of laser lines
  *   (a diamond, a bow or twin rails), wheels as rings of light with spokes of light, a translucent
  *   energy tank and tail, and streamers of light behind. Denser frames and more spokes as it climbs.
- * - **starship** (a trillion up; Ed, 2026-12-07: "at the top they can basically look like spaceships"):
+ * - **starship** (215 million up to hyperspace at ten billion, bikeLadder.ts ERAS; Ed, 2026-12-07: "at the top they can basically look like spaceships"):
  *   no wheels: a faceted hull of energy round a dark core, every facet edge lit, wings of light (a delta,
  *   long swept arrows, or a ring wing round the hull), two engine pods with intakes of light and thrust
  *   flares, rings of light round the nose (more of them as it climbs) and long streamers behind.

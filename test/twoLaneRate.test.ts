@@ -8,7 +8,8 @@
  *   never above 1.
  * - The rate per minute, number held, against the old pick: about the same from 10⁴ up and at 100; from 1,000 to
  *   10,000 every same-class pair is joined (chance 1) and that is as near as the rule allows (about 70 to 87%). That
- *   was the ladder to a billion; since 2026-12-10 (Ed) it is stretched evenly up the log scale to a trillion, so the
+ *   was the ladder to a billion; since 2026-12-10 (Ed) it is stretched evenly up the log scale to ten billion (question 568; for a few hours
+ *   a trillion), so the
  *   same chances come at larger numbers.
  * - Still: one class per piece, an open lane in every row, and never the same obstacle twice within 30 s, at
  *   high numbers too.
@@ -71,13 +72,13 @@ describe('two-lane pieces by the number', () => {
     expect(twoLaneChanceAt(1e6, { ...tuning, twoLaneByNumber: [] })).toBe(0.35);
   });
 
-  it('follows the old ladder stretched evenly up the log scale to a trillion (Ed, 2026-12-10)', () => {
-    // each old point n now at 2 · (n / 2)^k, k = log(5e11) / log(5e8): the chance at a number is the old ladder's at
+  it('follows the old ladder stretched evenly up the log scale to ten billion (Ed, 2026-12-10, question 568)', () => {
+    // each old point n now at 2 · (n / 2)^k, k = log(5e9) / log(5e8): the chance at a number is the old ladder's at
     // the number it came from (to the three figures the points are rounded to)
-    const k = Math.log(5e11) / Math.log(5e8);
+    const k = Math.log(5e9) / Math.log(5e8);
     const back = (m: number) => 2 * Math.pow(m / 2, 1 / k);
     const OLD = { ...CITY, ...BILLION_LADDERS };
-    for (let m = 3; m < 2e12; m *= 1.37) expect(twoLaneChanceAt(m, tuning), `${m}`).toBeCloseTo(twoLaneChanceAt(back(m), OLD), 1);
+    for (let m = 3; m < 2e10; m *= 1.37) expect(twoLaneChanceAt(m, tuning), `${m}`).toBeCloseTo(twoLaneChanceAt(back(m), OLD), 1);
     expect(tuning.twoLaneByNumber.at(-1)![0]).toBe(tuning.hyperspaceEnter);
     for (const [n] of BILLION_LADDERS.twoLaneByNumber) {
       const m = 2 * Math.pow(n / 2, k);

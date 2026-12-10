@@ -14,7 +14,7 @@
  * Recording costs one array push per input; nothing draws on Math.random.
  */
 import { createState, handOverState, step, type HandOver, type Intent, type SimEvent, type SimState } from './sim/sim';
-import { BILLION_RULES, type Tuning } from './sim/tuning';
+import { BILLION_RULES, TRILLION_RULES, type Tuning } from './sim/tuning';
 import { holdRoad } from './tutorial';
 
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -31,20 +31,25 @@ const VERSION_PUZZLE = 2;
  * (and ended below 500 million): every code made before 2026-12-10, which carries no number for it. 2: hyperspace at a
  * trillion (Ed, 2026-12-10: "let's move hyperspace to a trillion"), and the number-keyed obstacle ladders
  * (twoLaneByNumber, bigVarietyUntil) stretched evenly up the log scale with it. 3: mechs that stomp a foot down or lift
- * one as you approach (Ed, 2026-12-10, question 564; tuning.mechStomp, mechLift). A code from rules 2 on starts with ESCAPE in the
+ * one as you approach (Ed, 2026-12-10, question 564; tuning.mechStomp, mechLift). 4: hyperspace at ten billion, the
+ * ladders stretched to that instead, and no city jump ramp left before a placed strip (Ed, 2026-12-10, question 568:
+ * "we should move the threshold until this doesn't happen anymore", a city ramp setting off the ending). A code from rules 2 on starts with ESCAPE in the
  * version's place, then its rules (golomb), then the version as before; so an older build refuses it (as a version 7
  * code) rather than playing it wrongly, and this build plays an older code with the rules it was made on (olderRules).
  */
-export const RULES = 3;
+export const RULES = 4;
 const ESCAPE = 7;
 /** What a code made on older rules changes in the tuning so it plays back as it was made. */
 export function olderRules(rules: number): Partial<Tuning> {
   const noFeet: Partial<Tuning> = rules < 3 ? { mechStomp: 0, mechLift: 0 } : {};
-  return rules < 2 ? { ...BILLION_RULES, twoLaneByNumber: BILLION_RULES.twoLaneByNumber.map((p) => [...p] as [number, number]), ...noFeet } : noFeet;
+  const was = rules < 2 ? BILLION_RULES : rules < 4 ? TRILLION_RULES : null;
+  return was ? { ...was, twoLaneByNumber: was.twoLaneByNumber.map((p) => [...p] as [number, number]), ...noFeet } : noFeet;
 }
 /** In words, for the pause screen: what an older code's rules were. */
 export function olderRulesText(rules: number): string {
-  return rules < 2 ? 'made on an older build (hyperspace at a billion, the obstacle ladders as they were)' : rules < 3 ? 'made on an older build (before mechs stomped and lifted their feet)' : '';
+  if (rules < 2) return 'made on an older build (hyperspace at a billion, the obstacle ladders as they were)';
+  if (rules < 3) return 'made on an older build (hyperspace at a trillion, before mechs stomped and lifted their feet)';
+  return rules < 4 ? 'made on an older build (hyperspace at a trillion, the obstacle ladders stretched to it, city ramps before the strip)' : '';
 }
 /** Whether runs recorded now have the puzzle field on (main.ts sets it from the tuning), and the rules they are made on. */
 export const replayFlags = { puzzle: false, rules: RULES };

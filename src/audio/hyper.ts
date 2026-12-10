@@ -1,5 +1,5 @@
 /**
- * Hyperspace music (Ed, 2026-12-07): the layer past the number one trillion (a billion until 2026-12-10), where the city sinks into
+ * Hyperspace music (Ed, 2026-12-07): the layer past the number ten billion (a billion until 2026-12-10, a trillion for a few hours that day), where the city sinks into
  * mist. "Continuous with the liquid music but take things to the next level ... smoother and more
  * hypnotic", at the same tempo, in genre terms. Four directions to choose from, all synthesised, in the
  * soundtrack's key (A minor) and on its chords, with the synthwave's bassline figure carried through:

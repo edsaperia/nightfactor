@@ -10,7 +10,7 @@ Play it at <https://nightf.actor/> (the old address, edsaperia.github.io/nightfa
 - **Your speed follows the number:** the bigger the number, the faster you ride.
 - Everything in the road carries a prime. A bike smashes anything below its own prime and is hit by anything else; a hit divides your number by that bike's prime. Reaching 1 is a wipeout: a new 2 rides in and you carry on, your score kept.
 - Smash walls fill the road with small primes: swipe to a number whose every prime is bigger. Jump ramps add one to the bikes in their lane. The road forks; you take the branch most of your riders are on (on a tie, your lead bike's), and bikes on the other side ride off up the other branch, lost.
-- Past a trillion the city goes out and you ride the critical strip of the Riemann zeta function, in **hyperspace**. There the jumps are rows of shapes spanning 2 to 6 lanes, paying only a formation that fills one exactly, and never the size of either of the last two you scored: the **puzzle field**.
+- Past ten billion the city goes out and you ride the critical strip of the Riemann zeta function, in **hyperspace**. There the jumps are rows of shapes spanning 2 to 6 lanes, paying only a formation that fills one exactly, and never the size of either of the last two you scored: the **puzzle field**.
 
 The rules in full are in [docs/RULES.md](docs/RULES.md).
 
@@ -49,7 +49,7 @@ The whisper heard during play reads *The Riemann Hypothesis for humans* by Olga 
 - [docs/RULES.md](docs/RULES.md): the rules of play in full: numbers and bikes, speed, obstacles and size classes, two- and three-lane pieces, forks, broken decks, enemy riders, wipeouts and the respawn, jump ramps, smash walls, mixed walls and rows, the zeta range, the sky, huge numbers, the lead bike.
 - [docs/RULINGS.md](docs/RULINGS.md): every decision Ed has made about the game, by topic, with dates and question numbers.
 - [docs/GLOSSARY.md](docs/GLOSSARY.md): the names for the parts of the game.
-- [docs/HYPERSPACE.md](docs/HYPERSPACE.md): hyperspace, past a trillion, and its rhythm-game test page.
+- [docs/HYPERSPACE.md](docs/HYPERSPACE.md): hyperspace, past ten billion, and its rhythm-game test page.
 - [docs/SCREENS.md](docs/SCREENS.md): the dial and the score, the pause screen, the riders' numbers, the loading screen, the title card and the tutorial.
 - [docs/LOOK.md](docs/LOOK.md): lighting, the city, the road, the lens, the bike ladder, flyovers, river crossings, palettes and riders.
 - [docs/CODE.md](docs/CODE.md): how the code is organised (the rules in `src/sim/`, kept apart from the drawing in `src/render/`), file by file.
