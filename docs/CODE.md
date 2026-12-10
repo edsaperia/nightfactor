@@ -173,7 +173,7 @@ scripts/       scene.cjs, the fast scene harness (jump to a scene, step it on a 
                machine-frames.cjs, the big machines in play (each tier, and the formation riding past a three-lane titan);
                solid-frames.cjs, the machines closed at ride height, a titan arch ridden through, the colossi and the huge band's mix at 10^4, 10^6 and 10^9;
                music-clips.cjs, the music's clips rendered offline as MP3 and measured; level-bots.cjs (levelBots.ts), difficulty measured with seeded bots
-               (a beginner, a prime-seeker and a power-of-two jumper; `node scripts/level-bots.cjs 12 1,2,3,4,5,6,7,8 rows` the mixed smash rows before and after, `variety` the extra big obstacles below 200);
+               (a beginner, a prime-seeker and a power-of-two jumper; `node scripts/level-bots.cjs 12 1,2,3,4,5,6,7,8 rows` the mixed smash rows before and after, `variety` the extra big obstacles below 980);
                mixed-row-frames.cjs, a mixed smash row ahead and a pack of 3s breaking it in the lanes of 2s, desktop and phone;
                whisper-render.py, the whisper's lines rendered offline (Kokoro's voice, whispered by noise resynthesis, AAC) into public/whisper/;
                whisper-check.cjs, the whisper checked headless by its state (order, breaks, mute, pause, the switch, nothing on the title card or in

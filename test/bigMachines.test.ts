@@ -18,7 +18,7 @@ import {
   roadAt, sizeForLevel, step, STEP, type Intent, type Obstacle, type SimEvent, type SimState,
 } from '../src/sim/sim';
 import { classForLevel, TITAN_PRIMES, titanFlanks } from '../src/sim/sizeClasses';
-import { tuning } from '../src/sim/tuning';
+import { BILLION_LADDERS, tuning } from '../src/sim/tuning';
 
 const LEFT: Intent = { type: 'lane', dir: -1 };
 const RIGHT: Intent = { type: 'lane', dir: 1 };
@@ -28,7 +28,9 @@ const UP: Intent = { type: 'shift', delta: 1, side: 0 };
  * crowds the big tiers, which is what these tests want; the recordings below were made so. The log scale (the
  * default) has its own runs at high numbers further down.
  */
-const IDX = { ...tuning, levelScale: 'index' as const };
+/** The game's tuning before its number-keyed obstacle ladders were stretched to a trillion (2026-12-10): every recording before then holds with it. */
+const PRE_TRILLION = { ...tuning, ...BILLION_LADDERS };
+const IDX = { ...PRE_TRILLION, levelScale: 'index' as const };
 const OFF = { ...IDX, bigMachines: false };
 /** Three-lane titans as Ed chose them (60%, an open lane taken while two stay open), whatever the default becomes. */
 const T3 = { ...IDX, threeLaneChance: 0.6, threeLaneOpen: 2, titanArches: 0 };
@@ -413,22 +415,25 @@ describe('switched off, and below 67', () => {
     expect([fingerprint(1, 200, lead(DRAW)), fingerprint(3, 600, lead(DRAW)), fingerprint(5, 1500, lead(DRAW))]).toEqual(GOLDEN_ON_DRAW);
     // On the log scale (Ed, 2026-12-07, the default): recorded then.
     // With two-lane pieces at the flat 35% they had then (before question 478 raised them on the log scale) it holds.
-    const FLAT = { ...tuning, ...BEFORE, twoLaneByNumber: [] as [number, number][] };
+    const FLAT = { ...PRE_TRILLION, ...BEFORE, twoLaneByNumber: [] as [number, number][] };
     expect([fingerprint(1, 200, lead(FLAT)), fingerprint(3, 600, lead(FLAT)), fingerprint(5, 1500, lead(FLAT))]).toEqual(GOLDEN_ON_LOG);
     // Two-lane pieces by the number on the log scale (Ed, 2026-12-07, question 478): recorded then.
-    const TWO = { ...tuning, ...BEFORE };
+    const TWO = { ...PRE_TRILLION, ...BEFORE };
     expect([fingerprint(1, 200, lead(TWO)), fingerprint(3, 600, lead(TWO)), fingerprint(5, 1500, lead(TWO))]).toEqual(GOLDEN_ON_TWO_LANE);
     // Titan arches (Ed, 2026-12-08, question 490): recorded then. And with the huge band's vehicles too (question 491),
     // the game's tuning.
-    const ARCHES = { ...tuning, hugeVehicles: 0 };
+    const ARCHES = { ...PRE_TRILLION, hugeVehicles: 0 };
     expect([fingerprint(1, 200, lead(ARCHES)), fingerprint(3, 600, lead(ARCHES)), fingerprint(5, 1500, lead(ARCHES))]).toEqual(GOLDEN_ON_ARCHES);
     // With two in three huge things a colossus (0.65, as question 491 had it): recorded then.
-    const COLOSSI = { ...tuning, hugeVehicles: 0.65 };
+    const COLOSSI = { ...PRE_TRILLION, hugeVehicles: 0.65 };
     expect([fingerprint(1, 200, lead(COLOSSI)), fingerprint(3, 600, lead(COLOSSI)), fingerprint(5, 1500, lead(COLOSSI))]).toEqual(GOLDEN_ON_COLOSSI);
     // Majority rules at a fork (question 523): the recordings above hold with the lead bike's side deciding; with the majority's, recorded then.
     expect([fingerprint(1, 200, COLOSSI), fingerprint(3, 600, COLOSSI), fingerprint(5, 1500, COLOSSI)]).toEqual(GOLDEN_ON_MAJORITY);
     // No spires (Ed, 2026-12-08: every huge thing a colossus) with majority rules, the game's tuning: recorded then.
-    expect([fingerprint(1, 200, tuning), fingerprint(3, 600, tuning), fingerprint(5, 1500, tuning)]).toEqual(GOLDEN_ON_NO_SPIRES);
+    expect([fingerprint(1, 200, PRE_TRILLION), fingerprint(3, 600, PRE_TRILLION), fingerprint(5, 1500, PRE_TRILLION)]).toEqual(GOLDEN_ON_NO_SPIRES);
+    // The number-keyed obstacle ladders stretched evenly up the log scale to a trillion (Ed, 2026-12-10), the game's
+    // tuning: recorded then (at 200 and 600 the extra big obstacles now come, bigVarietyUntil 980).
+    expect([fingerprint(1, 200, tuning), fingerprint(3, 600, tuning), fingerprint(5, 1500, tuning)]).toEqual(GOLDEN_ON_TRILLION);
   });
 
   it('switches with the size classes', () => {
@@ -467,3 +472,4 @@ const GOLDEN_ON_COLOSSI = ['247:1331003140:9975.216', '244:4045470238:11152.564'
 const GOLDEN_OFF_MAJORITY = ['281:4174334208:9975.216', '242:1078934228:11152.564', '278:311522721:12134.524'];
 const GOLDEN_ON_MAJORITY = ['282:272509726:9975.216', '244:4045470238:11152.564', '279:1769126569:12134.524'];
 const GOLDEN_ON_NO_SPIRES = ['282:3327478674:9975.216', '244:1682635442:11152.564', '279:89734387:12134.524'];
+const GOLDEN_ON_TRILLION = ['289:1825568087:9975.216', '245:3091559501:11152.564', '279:428908742:12134.524'];

@@ -26,7 +26,7 @@ const SIZES = {
 
 const SCENES = [
   { name: 'low', query: 'seed=7&score=5', score: 5, hyper: false },
-  { name: 'hyper', query: 'seed=7&score=1000000007&hyperspace=near', score: 1000000007, hyper: true },
+  { name: 'hyper', query: 'seed=7&score=1000000000039&hyperspace=near', score: 1000000000039, hyper: true },
 ];
 const AT = [150, 60, 15];
 const STRIP_AT = 75;

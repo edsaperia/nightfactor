@@ -15,30 +15,33 @@ import ringsSrc from '../src/render/rings.ts?raw';
 import { RAMP_LENGTH } from '../src/sim/rampRunup';
 
 type T = typeof tuning;
-const BILLION = 1000000005; // 3 · 5 · 66,666,667
+/** where hyperspace begins (a trillion since 2026-12-10; it was a billion, 1,000,000,005) */
+const TRILLION = 1000000000005; // 3 · 5 · 66,666,666,667
 
 /** Ride with the number held at `score` (whatever is about to reach the bikes is taken away), recording what was placed. */
 function held(seed: number, score: number, steps: number, t: T) {
   const s = createState(seed, { ...t, startScore: score });
   const obstacles = new Map<number, Obstacle>();
   const ramps = new Map<number, Ramp>();
+  /** the ramps (and ring rows) standing when each obstacle was placed */
+  const standing = new Map<number, Set<number>>();
   for (let i = 0; i < steps; i++) {
     s.alive = true;
     if (s.score !== score) { s.score = score; s.factors = factorise(score); }
     step(s, [], t);
-    for (const o of s.obstacles) if (!obstacles.has(o.id)) obstacles.set(o.id, { ...o });
+    for (const o of s.obstacles) if (!obstacles.has(o.id)) { obstacles.set(o.id, { ...o }); standing.set(o.id, new Set(s.ramps.map((r) => r.id))); }
     for (const r of s.ramps) ramps.set(r.id, { ...r });
     s.obstacles = s.obstacles.filter((o) => !(o.d - s.dist < 12 && o.d - s.dist > -3));
   }
-  return { s, obstacles: [...obstacles.values()], ramps: [...ramps.values()] };
+  return { s, obstacles: [...obstacles.values()], ramps: [...ramps.values()], standing };
 }
 
 /** Ride on (the number not held) until the bikes are `metres` into the strip. */
 function intoStrip(seed = 7, metres = 60): SimState {
-  const s = createState(seed, { ...tuning, startScore: BILLION });
+  const s = createState(seed, { ...tuning, startScore: TRILLION });
   for (let i = 0; i < 20000 && !(s.hyperspace.length && s.dist > s.hyperspace[0].from + metres); i++) {
     s.alive = true;
-    if (s.score !== BILLION) { s.score = BILLION; s.factors = factorise(BILLION); }
+    if (s.score !== TRILLION) { s.score = TRILLION; s.factors = factorise(TRILLION); }
     s.obstacles = s.obstacles.filter((o) => !(o.d - s.dist < 12 && o.d - s.dist > -3));
     step(s, [], tuning);
   }
@@ -84,19 +87,21 @@ describe('ring rows in hyperspace (Ed, 2026-12-08)', () => {
   });
 
   it('keeps each ring row\'s lane clear as a ramp\'s: its run-up before, the flight and landing after', () => {
-    const { s, obstacles, ramps } = held(11, BILLION, 120 * 240, tuning);
+    const { s, obstacles, ramps, standing } = held(11, TRILLION, 120 * 240, tuning);
     const rings = ramps.filter((r) => r.ring);
     expect(rings.length).toBeGreaterThan(3);
     const after = rampClearAfter(s, tuning);
     for (const r of rings) {
-      const inside = obstacles.filter((o) => Math.abs(o.lane - r.lane) < 0.6 && o.d > r.d - rampClearBefore(r, tuning) && o.d < r.d + after);
+      // (only what was placed while the ring row stood: once ridden through it is forgotten, and at a trillion's 188 m/s
+      // a pole placed spawnAhead on can then stand inside the stretch after it; a ring row has no flight to land from)
+      const inside = obstacles.filter((o) => standing.get(o.id)?.has(r.id) && Math.abs(o.lane - r.lane) < 0.6 && o.d > r.d - rampClearBefore(r, tuning) && o.d < r.d + after);
       expect(inside, `ring row #${r.id} at ${Math.round(r.d)}`).toEqual([]);
     }
   });
 
   it('places the poles (and their corridor) exactly as it would with jump ramps', () => {
-    const on = held(5, BILLION, 120 * 150, tuning);
-    const off = held(5, BILLION, 120 * 150, { ...tuning, hyperspaceRings: false });
+    const on = held(5, TRILLION, 120 * 150, tuning);
+    const off = held(5, TRILLION, 120 * 150, { ...tuning, hyperspaceRings: false });
     expect(on.ramps.some((r) => r.ring)).toBe(true);
     expect(on.obstacles.map((o) => [o.id, o.kind, o.lane, o.d])).toEqual(off.obstacles.map((o) => [o.id, o.kind, o.lane, o.d]));
     expect(on.ramps.map((r) => [r.id, r.lane, r.d, r.runup])).toEqual(off.ramps.map((r) => [r.id, r.lane, r.d, r.runup]));
@@ -125,7 +130,7 @@ describe('ring rows in hyperspace (Ed, 2026-12-08)', () => {
     const near = placeRamp(s, s.lead, s.dist + 120, tuning);
     const far = placeRamp(s, s.lead, s.dist + 3000, tuning);
     expect(near.ring && far.ring).toBe(true);
-    // The number falls below hyperspaceLeave (5e8): the end is placed about 5 s of riding on, never under 200 m.
+    // The number falls below hyperspaceLeave (5e11): the end is placed about 5 s of riding on, never under 200 m.
     s.score = 6; s.factors = factorise(6);
     step(s, [], tuning);
     const end = s.hyperspace[s.hyperspace.length - 1].to;
@@ -146,11 +151,11 @@ describe('ring rows in hyperspace (Ed, 2026-12-08)', () => {
   });
 
   it('a ramp already standing where the strip is then planned becomes a ring row', () => {
-    const s = createState(4, { ...tuning, startScore: 900000000 });
+    const s = createState(4, { ...tuning, startScore: 900000000000 });
     step(s, [], tuning);
     const r = placeRamp(s, s.lead, s.dist + tuning.hyperspaceAhead + 300, tuning);
     expect(r.ring).toBeUndefined();
-    s.score = BILLION; s.factors = factorise(BILLION);
+    s.score = TRILLION; s.factors = factorise(TRILLION);
     step(s, [], tuning);
     expect(s.hyperspace.length).toBe(1);
     expect(r.ring).toBe(true);

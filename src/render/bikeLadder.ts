@@ -93,9 +93,16 @@ export const isEnergy = (style: BikeStyle) => style === 'phase' || style === 'li
 //   street 5 to 11, cruiser 13 to 19, superbike 23 to 37, titan 41 up; titans growing on past 997).
 // - The **size** (the machine's overall scale) also comes from the prime, and keeps growing gently on a
 //   log scale all the way to the ceiling, so what each bike can break reads at a glance.
-// - The **era** comes from the whole number: every bike of the formation shares it (today's machines
-//   below 1,000, exo from 1,000, hover from 100,000, phase from ten million, light from a billion,
-//   starship from a trillion), with a little hysteresis so a number hovering at a boundary never flickers.
+// - The **era** comes from the whole number: every bike of the formation shares it, two powers of ten each,
+//   evenly up the log scale from 2 to hyperspace at a trillion (Ed, 2026-12-10: "have the starships finish
+//   when hyperspace starts so all the bikes are in the game, and evenly re-size all the lower tiers"):
+//   today's machines below 100, exo from 100, hover from 10,000, phase from a million, light from a hundred
+//   million, starship from ten billion to a trillion, with a little hysteresis so a number hovering at a
+//   boundary never flickers. (It was 1,000, 100,000, ten million, a billion and a trillion: the starships
+//   came only past hyperspace's start, where the riders are figures of light, so no one saw them in play.)
+//
+// The ladder above (LADDER, by the bike's own prime) is the old one, kept for its sizes and the garage's
+// ?tiers page; its classes no longer pick a machine in play.
 //
 // A bike is its family drawn in the era: every size in every era.
 
@@ -117,17 +124,17 @@ export interface EraInfo {
 /** The eras, oldest first. */
 export const ERAS: readonly EraInfo[] = [
   { era: 'today', name: "today's bikes", from: 0 },
-  { era: 'exo', name: 'exo-bike', from: 1_000 },
-  { era: 'hover', name: 'hover bike', from: 100_000 },
-  { era: 'phase', name: 'phase bike', from: 10_000_000 },
-  { era: 'light', name: 'light bike', from: 1_000_000_000 },
-  { era: 'star', name: 'starship', from: 1_000_000_000_000 },
+  { era: 'exo', name: 'exo-bike', from: 100 },
+  { era: 'hover', name: 'hover bike', from: 10_000 },
+  { era: 'phase', name: 'phase bike', from: 1_000_000 },
+  { era: 'light', name: 'light bike', from: 100_000_000 },
+  { era: 'star', name: 'starship', from: 10_000_000_000 },
 ];
 export const FAMILIES: readonly Family[] = ['scooter', 'street', 'cruiser', 'super', 'titan'];
 
 /**
  * How far below an era's first number the number must fall before the bikes go back to the era before
- * (0.9: an exo formation turns back into today's bikes below 900, not at 999).
+ * (0.9: an exo formation turns back into today's bikes below 90, not at 99).
  */
 export const ERA_BACK = 0.9;
 

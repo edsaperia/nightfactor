@@ -56,9 +56,9 @@ export function erasSheet(renderer: THREE.WebGLRenderer, scene: THREE.Scene, par
   eras.forEach((era, row) => primes.forEach((prime, col) => {
     const bike = build(prime, era, enemy);
     bike.setHead(prime * 7919 + row);
-    // Hyperspace's figures leaning as at a billion, or at the number given (&n=).
-    bike.setTilt?.(figureTilt(Number(params.get('n')) || 1e9));
-    bike.setGlitter?.(figureGlitter(Number(params.get('n')) || 1e9));
+    // Hyperspace's figures leaning as at a trillion, where it begins, or at the number given (&n=).
+    bike.setTilt?.(figureTilt(Number(params.get('n')) || 1e12));
+    bike.setGlitter?.(figureGlitter(Number(params.get('n')) || 1e12));
     const pose = POSES[params.get('pose') ?? ''];
     if (pose) bike.setPose({ ...REST, ...pose });
     bike.group.position.set(col * 200, 0, row * 200);
@@ -131,7 +131,7 @@ async function measure(renderer: THREE.WebGLRenderer, scene: THREE.Scene): Promi
   cam.position.set(0, 2.6, 11.5);
   cam.lookAt(0, 1.1, 0);
   renderer.setSize(400, 300, false);
-  /** the old ladder's first prime of each new class (its bike then was titan-sized) */
+  /** the old ladder's first prime of each new class (its bike then was titan-sized; the old ladder's, not the eras' thresholds) */
   const OLD: Record<Era, number> = { today: 41, exo: 1009, hover: 100_003, phase: 10_000_019, light: 1_000_000_007, star: 1_000_000_000_039, figure: 1_000_000_007 };
   const one = (prime: number, era: Era) => {
     const t0 = performance.now();

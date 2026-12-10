@@ -62,7 +62,8 @@ export const tuning = {
    */
   bigVariety: 1,
   bigVarietyShare: 0.06,
-  bigVarietyUntil: 200,
+  /** (200, stretched up the log scale with the ladder, as twoLaneByNumber, 2026-12-10: 2 · 100^1.345 ≈ 980) */
+  bigVarietyUntil: 980,
   bigVarietyMin: 67,
   bigVarietyMax: 199,
   bigVarietyFromRow: 6,
@@ -189,8 +190,14 @@ export const tuning = {
    * [number, chance] points, eased between on a log scale of the number, held beyond both ends. From about 1,000
    * to 10,000 even every same-class pair joined falls short of the old rate (about 75%, 70% and 87% of it at 1,000,
    * 3,000 and 10,000).
+   *
+   * Stretched evenly up the log scale with hyperspace's move to a trillion (Ed, 2026-12-10: the whole ladder of
+   * number-keyed obstacle thresholds re-spaced evenly from 2 to 10^12, as the bike eras are): each point n of the
+   * old ladder (20, 100, 300, 1,000, 30,000, 10^5, 10^6, 10^7, 10^8, 10^9) moved to 2 · (n / 2)^k, k = log(5 · 10^11) /
+   * log(5 · 10^8) ≈ 1.345, rounded to three figures; so 10^9 is now 10^12, where hyperspace begins. (The rate per
+   * minute at a given number is no longer matched to the old one: the ladder's shape is kept, spread over more numbers.)
    */
-  twoLaneByNumber: [[20, 0.35], [100, 0.6], [300, 0.55], [1000, 1], [30000, 1], [1e5, 0.9], [1e6, 0.7], [1e7, 0.7], [1e8, 0.58], [1e9, 0.5]] as [number, number][],
+  twoLaneByNumber: [[44, 0.35], [385, 0.6], [1690, 0.55], [8530, 1], [827000, 1], [4.17e6, 0.9], [9.23e7, 0.7], [2.04e9, 0.7], [4.52e10, 0.58], [1e12, 0.5]] as [number, number][],
   mixedWalls: true,
   mixedWallShare: 0.25,
   /**
@@ -282,7 +289,8 @@ export const tuning = {
    * landing. The score (the peak) is kept.
    */
   /**
-   * Hyperspace (Ed, 2026-12-07; his name for it): past a billion the city goes out and the road becomes the critical
+   * Hyperspace (Ed, 2026-12-07; his name for it): past a trillion (Ed, 2026-12-10: "let's move hyperspace to a
+   * trillion"; it was a billion, and the drop back 500 million) the city goes out and the road becomes the critical
    * strip. When the number reaches `hyperspaceEnter` the strip's start is placed `hyperspaceAhead` metres down the road
    * (beyond anything that can be seen; anything placed before it stays as it is); when it falls below
    * `hyperspaceLeave` its end is placed `hyperspaceEndSeconds` of riding on (never under `hyperspaceEndMin`), at least `hyperspaceMinLength` after the start. A wipeout ends it
@@ -292,8 +300,8 @@ export const tuning = {
    * riders, and jump ramps and forks go on as ever. Off: a seeded run is exactly as before.
    */
   hyperspace: true,
-  hyperspaceEnter: 1e9,
-  hyperspaceLeave: 5e8,
+  hyperspaceEnter: 1e12,
+  hyperspaceLeave: 5e11,
   hyperspaceAhead: 720,
   hyperspaceMinLength: 600,
   /**
@@ -308,7 +316,7 @@ export const tuning = {
   hyperspaceMaxLanes: 13,
   /**
    * No forks or merges in hyperspace (Ed, 2026-12-08, question 485): lanes grow and leave at the edges instead, one at a
-   * time, every hyperspaceLaneMinGap to hyperspaceLaneMaxGap metres (about every 6 s at a billion, as often as forks and
+   * time, every hyperspaceLaneMinGap to hyperspaceLaneMaxGap metres (about every 6 s at a billion, 4.4 s at a trillion; as often as forks and
    * merges changed the width there before: two changes a fork), between hyperspaceMinLanes and hyperspaceMaxLanes.
    * Off: forks and merges as before.
    */
@@ -346,6 +354,13 @@ export const tuning = {
    */
   hyperspaceEvenPoles: true,
   hyperspaceEvenDensity: 0.65,
+  /**
+   * The number whose speed sets the even poles' beat: as many a kilometre as hyperspaceEvenDensity gives up to that speed,
+   * fewer above it so they come no faster in time. A billion, where hyperspace began when it was tuned (it was
+   * hyperspaceEnter itself); kept there when hyperspace moved to a trillion (2026-12-10), so the strip's poles are
+   * placed exactly as before at every number it now covers (Ed: "try the faster city before we start moving objects").
+   */
+  hyperspaceEvenAt: 1e9,
   /**
    * The puzzle field (Ed, 2026-12-09; `?puzzle=1`, off by default; docs/HYPERSPACE.md, "The puzzle field"): a field to
    * try the shape puzzle on. In hyperspace each ring row is a shape (circle, triangle, square, pentagon, hexagon: Ramp.sides)
@@ -386,3 +401,17 @@ export const tuning = {
 };
 
 export type Tuning = typeof tuning;
+
+/**
+ * The rules as they were with hyperspace at a billion (before 2026-12-10): hyperspace's thresholds and the number-keyed
+ * obstacle ladders before they were stretched evenly up the log scale to a trillion. A replay code made then plays back
+ * with these (src/replay.ts, olderRules), and the tests that pin older seeded runs use them.
+ */
+export const BILLION_RULES = {
+  hyperspaceEnter: 1e9,
+  hyperspaceLeave: 5e8,
+  bigVarietyUntil: 200,
+  twoLaneByNumber: [[20, 0.35], [100, 0.6], [300, 0.55], [1000, 1], [30000, 1], [1e5, 0.9], [1e6, 0.7], [1e7, 0.7], [1e8, 0.58], [1e9, 0.5]] as [number, number][],
+};
+/** The obstacle ladders alone as they were (BILLION_RULES without hyperspace's thresholds). */
+export const BILLION_LADDERS = { bigVarietyUntil: BILLION_RULES.bigVarietyUntil, twoLaneByNumber: BILLION_RULES.twoLaneByNumber };

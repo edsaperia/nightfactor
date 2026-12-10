@@ -2320,7 +2320,7 @@ export class View {
     this.eraNext = era;
     if (!era || !state.alive) return;
     // What to have ready: the formation's own primes in the coming era, and the bikes of the numbers one
-    // swipe either way in the era each would bring (across a boundary every prime changes: 999 to 1,000).
+    // swipe either way in the era each would bring (across a boundary every prime changes: 99 to 100).
     if (this.prebuildKey !== `${state.score}/${this.era}`) {
       this.prebuildKey = `${state.score}/${this.era}`;
       const want = new Map<string, { prime: number; era: Era; n: number }>();
