@@ -198,6 +198,22 @@ The diagonal is the one at which the vehicle reaches its lanes' outer edges: sha
 
 Every diagonal piece: never within 60 m of a fork ahead nor beyond it, never where the road's lanes change within its reach, none of its lanes' boxes in a jump ramp's clear stretch, on a drawbridge, near hyperspace, back in the clear road after a respawn, or within reach of anything else in that lane; where it cannot be, a pair stays level and a wider one is not made. `diagonalPairs: 0` and `wideVehicles: 0` leave a seeded run exactly as before, and a replay code made before them (rules 6 and older) plays back with them off. How each is drawn: [LOOK](LOOK.md#long-vehicles-on-a-diagonal).
 
+### Columns: cones, traffic jams and tank platoons
+
+**Columns** (Ed, 2026-12-10: "A fun occasional setpiece would be a column of cones; it would be fun to plow through them", then "It would be nice to also occasionally have columns of cars/buses (traffic jams) as well. And columns of tanks too (tank platoon). They can be 2s; no 1s in this game", and question 592; `tuning.coneEvery`, `coneCount`, `coneHitRate`, `coneMinGap`, `coneTwinShare`, `columnJamShare`, `columnPlatoonShare`, `columnVehicles`, `columnBumper`; `planCones`, `placeConeColumn`, `columnPieces`, `fitConeRow`, `classPrimes` in `src/sim/sim.ts`). Now and then a long column runs down one lane, or (about a third of them, on a road of four lanes or more) two side by side, to plough through one after another, or steer round.
+
+| Kind | Share | A lane of it |
+| --- | --- | --- |
+| Cone column | half | 32 cones, spaced so that at the speed the bikes have when it is planned they plough through eight a second (never closer than 2.8 m; a second lane's half a gap on): about four seconds of hits. Drawn in a zigzag across the lane; the rules keep each cone on the lane's centre, so a bike riding the lane ploughs every one. |
+| Traffic jam | 30% | 14 vehicles nose to tail, 1.5 m apart: cars, a fifth vans, a fifth buses, each with its size class's hit-box (car, van, truck). |
+| Tank platoon | 20% | 14 tanks the same way: main battle tanks (the truck class's box), a quarter light scout tanks (the van's). |
+
+**The numbers** (Ed, 2026-12-10, question 592). Every cone carries **2**. A jam's and a platoon's pieces carry **their own class's primes**: a car 17 or 19, a van or scout tank 23, 29 or 31, a bus or battle tank 37, 41 or 43, each piece's chosen by the column's own dice (`hash3` of the seed, the column and lane, and the piece's place along it). So they are real walls: a bike bigger than a piece smashes it, one no bigger is hit as by anything of that number. Smashing changes nothing (only a hit changes the number), so a bike big enough ploughs a whole lane through as a long rhythm of smashes. Every number lights in the hazard colour over a lane whose bike it would harm, as anything's does.
+
+**How often.** One every `coneEvery` seconds of play on average (the first 0.4 to 1 of that from the start, then 0.6 to 1.4 of it after each), counted only in play (the title card and the tutorial hold the clock). The game's is 3 minutes, an option on the options panel (*columns, every*: off, ½, 1, 2, 3, 5 or 10 minutes; `cones` in the copied options); the rules' own default is none, as Classic's. At any number, in the city only. If the road where one is due will not take it, it waits for the next row that will, so they come a little less often than the setting.
+
+**Fairness.** A column counts as shutting its lanes. The rows alongside it (from its first piece to 0.6 s of riding past its last) keep out of its lanes, whole pieces and walking mechs' walks included, and if a row would then shut every other lane, the lane nearest the column is cleared, so another lane is always open. It never stands across or within a few seconds before a fork's split, nor within three seconds' riding after a merge or any change of the road, nor in or near a jump ramp's clear stretches (no ramp is stood on it after either), on an open drawbridge, near hyperspace (a strip planned while a column stands starts beyond it), on the clear road after a respawn, or with a smash wall on it (no wall is stood on it after). Enemy riders and running cars never steer into its lanes alongside it. Placed with their own dice (hashes of the seed), so nothing else in a seeded run moves until a column comes. Rules 15: codes made before play back without them.
+
 ## Mechs
 
 ### Mechs that stomp and lift their feet

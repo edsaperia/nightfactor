@@ -21,7 +21,7 @@ import { joinDebug, JOIN_KINDS, type JoinKind } from './render/curveAway';
 import { SKIES } from './render/skyLook';
 import { cinematic, smashWeight, type RigSettings } from './render/director';
 import { headlightLook, withoutHeadlights } from './render/headlights';
-import { belowHyperspace, createState, forceCrossing, handOverOf, handOverState, MIXED_ROW_PRIMES, mixedRowPrimes, placeFootMech, placeGiant, placeMixedRow, placeRamp, placeStaged, placeTraffic, placeWall, targetSpeed, roadAt, step, STEP, type Fork, type SimState } from './sim/sim';
+import { belowHyperspace, createState, forceCrossing, handOverOf, handOverState, MIXED_ROW_PRIMES, mixedRowPrimes, placeFootMech, placeGiant, placeConeColumn, placeMixedRow, placeRamp, placeStaged, placeTraffic, placeWall, targetSpeed, roadAt, step, STEP, type Fork, type SimState } from './sim/sim';
 import { tuning } from './sim/tuning';
 import { prevPrime, primeAbove, primeIndex } from './sim/primes';
 import { holdRoad, Tutorial } from './tutorial';
@@ -155,14 +155,18 @@ setPalette(look.palette);
 // (Spread), or the address's (?set=classic, or ?mix=60,30,10&above=3&top=1000&road=6.5,9&extras=0, as "copy options"
 // gives it), or a replay's own (Classic for a code from before replay rules 6). Set before the road is made. (The
 // rules' own defaults stay Classic, so the tests' seeded runs are as before, as with the puzzle field.)
-let mixNow: MixOptions = replay ? { ...(replay.options ?? CLASSIC) } : parseOptions(location.search) ?? { ...DEFAULT_SET.options };
+// (A code from before the options carries no cone columns either: rules 15.)
+let mixNow: MixOptions = replay ? { ...(replay.options ?? { ...CLASSIC, cones: 0 }) } : parseOptions(location.search) ?? { ...DEFAULT_SET.options };
 Object.assign(tuning, mixTuning(mixNow));
+if (params.get('cones') === 'often') tuning.coneEvery = 20;
 
 let state: SimState = createState(replay ? replay.seed : Number(params.get('seed')) || newSeed(), tuning);
 /** The run so far, for the pause screen's replay code. */
 let recorder = new Recorder(state.seed, tuning.startScore, tuning.laneCount, mixNow);
 // Switches that change the road or the rules' settings cannot be replayed from the code alone.
 for (const k of ['skip', 'ramp', 'wall', 'drop', 'river', 'trio', 'arch', 'runupclear', 'join', 'walk']) if (params.has(k)) recorder.spoil(`?${k}`);
+if (params.get('cones') === 'often' || params.get('cones')?.startsWith('near')) recorder.spoil('?cones');
+for (const k of ['jam', 'platoon']) if (params.get(k)?.startsWith('near')) recorder.spoil(`?${k}`);
 /** A replay being played: quietly up to its last two seconds, which then play on screen before it pauses. */
 let replaying: Replayer | null = null;
 if (replay) {
@@ -257,6 +261,18 @@ if (params.get('stage') === 'near') {
     levels.forEach((level, i) => placeStaged(state, tuning, lane, state.dist + v * (1.0 + i * 0.6 + (k % 2) * 0.2), level, 1000 + k * 7 + i));
     k++;
   }
+}
+// ?cones=near: a cone column 150 m ahead in the lead bike's lane (?cones=near2: two lanes, the lead's and the one beside
+// it toward the formation), spaced for the speed of the number now, for review (tuning.coneEvery); ?jam=near (near2) a
+// traffic jam, ?platoon=near (near2) a tank platoon. ?cones=often brings a column every 20 s of play, ?cones=0 none (the
+// minutes between them are an option: the options panel's "columns, every").
+for (const [key, of] of [['cones', 'cones'], ['jam', 'jam'], ['platoon', 'platoon']] as const) {
+  if (!params.get(key)?.startsWith('near')) continue;
+  const road = roadAt(state, state.dist + 150);
+  const two = params.get(key) === 'near2' && road.right > road.left;
+  const lead = Math.max(road.left, Math.min(road.right, state.lead));
+  const other = lead + state.facing >= road.left && lead + state.facing <= road.right ? lead + state.facing : lead - state.facing;
+  placeConeColumn(state, tuning, two ? [Math.min(lead, other), Math.max(lead, other)] : [lead], state.dist + 150, Math.max(state.speed, targetSpeed(state.score, tuning)), false, of);
 }
 // ?traffic=brake: a running 19 100 m ahead of the middle bike at 12 m/s dropping back to 3 m/s (its brake lights), for review.
 if (params.get('traffic') === 'brake') {
@@ -982,7 +998,9 @@ function frame(now: number): void {
         // A piece of a smash wall scales by its own prime like anything else, so smashing parts of a wall
         // pauses according to the largest part smashed (Ed, 2026-12-07, question 465).
         const inWall = e.obstacle.wall !== undefined;
-        const k = smashScale(e.obstacle.level);
+        // (a column's pieces past the first of each lane barely pause: a jam or platoon ploughed through comes four or
+        // five a second, and a full beat each would stutter)
+        const k = e.obstacle.cone && e.obstacle.cone.i > 0 ? Math.min(0.1, smashScale(e.obstacle.level)) : smashScale(e.obstacle.level);
         freeze = Math.max(freeze, 0.006 + 0.124 * k ** 1.5);
         slow(0.04 + 0.6 * k, 0.3 + 0.6 * (1 - k));
         // A big smash holds still a moment longer (the camera director's hit-stop), never twice in half a second.

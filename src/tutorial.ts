@@ -6,7 +6,7 @@
  * purpose (the speed follows the number).
  */
 import { factorise, nextPrime } from './sim/primes';
-import { canHandOver, placeObstacle, resetScore, roadAt, type SimEvent, type SimState } from './sim/sim';
+import { canHandOver, placeObstacle, resetScore, roadAt, STEP, type SimEvent, type SimState } from './sim/sim';
 import { tuning as defaultTuning, type Tuning } from './sim/tuning';
 
 /** One card as the HUD should show it (src/hud.ts draws it, with < and > and a tick). */
@@ -53,6 +53,8 @@ export function holdRoad(state: SimState, t: Tuning): void {
   state.nextRowD = state.dist + t.spawnAhead + 80;
   state.nextForkD = state.dist + 5000;
   state.nextRampD = state.dist + 5000;
+  // (and the wait for the next cone column stands still: it counts the time played)
+  state.nextConeT += STEP;
 }
 
 /** How far ahead the tutorial places things: about five seconds at the starting speed. */

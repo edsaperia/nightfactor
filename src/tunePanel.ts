@@ -29,6 +29,8 @@ const ROWS: { key: MixKey; label: string; show: (o: MixOptions) => string }[] = 
   { key: 'military', label: 'military from', show: (o) => decade(o.stageFrom[1]) },
   { key: 'warzone', label: 'war zone from', show: (o) => decade(o.stageFrom[2]) },
   { key: 'mid', label: 'mid things (of ≤ you)', show: (o) => `${o.mid}%` },
+  // Columns of cones, traffic jams and tank platoons (Ed, 2026-12-10): how often one comes, minutes of play on average.
+  { key: 'cones', label: 'columns, every', show: (o) => (o.cones ? `${o.cones} min` : 'off') },
 ];
 
 const CSS = `

@@ -17,7 +17,8 @@ import * as THREE from 'three';
 import { calmShare, HAZARD_CALM } from './hazardCalm';
 import { footDistance, kindForLevel, OBSTACLE_SCALE, OBSTACLE_SHAPE, stackHeight, trioParts, type LadderKind, type Obstacle, type ObstacleKind, type Wall } from '../sim/sim';
 import { tuning } from '../sim/tuning';
-import { dressFor, dressReady } from './obstacleCatalogue';
+import { columnModel, dressFor, dressReady } from './obstacleCatalogue';
+import { ConeColumns } from './coneColumns';
 import { perfNote } from '../perf';
 import { makeRng, range } from '../sim/rng';
 import { bikeDetail, bikeEnvironment, generateBike, wornTexture, type Bike, type Era } from './bike';
@@ -768,7 +769,24 @@ float lightLevel(float b) {
       this.beaconSprites.push(s);
       this.group.add(s);
     }
+    // Cone columns (tuning.coneEvery): every cone of a column lane but its first, in one mesh per material (coneColumns.ts).
+    this.coneColumns = new ConeColumns(this.group, (slot) => (slot === 'accent' ? this.accent(2) : this.materials[slot]), columnModel, (g) => fadeNearCamera(g));
   }
+
+  /** columns' pieces, drawn a lane and a model at a time (coneColumns.ts), and the scale a piece is drawn at this frame */
+  readonly coneColumns: ConeColumns;
+  private coneScale = new THREE.Vector3(OBSTACLE_SCALE, OBSTACLE_SCALE, OBSTACLE_SCALE);
+  private columnScale = (model: Model): THREE.Vector3 => {
+    // As a one-lane obstacle's visual is scaled (above): never wider than its lane, the hazard look's stretch.
+    const hz = this.hz.uHazard.value;
+    const halfWidth = model.halfWidth ?? OBSTACLE_SHAPE.cone.halfWidth;
+    const inLane = HAZARD.inLane * tuning.laneWidth;
+    const outLane = HAZARD.halfWidth * tuning.laneWidth;
+    const k = Math.min(1, hz);
+    const across = Math.min(OBSTACLE_SCALE, inLane / halfWidth);
+    const wide = Math.min(OBSTACLE_SCALE * (1 + HAZARD.taller * k), (inLane + (outLane - inLane) * k) / halfWidth);
+    return this.coneScale.set(hz > 0 ? wide : across, OBSTACLE_SCALE * (hz > 0 ? 1 + HAZARD.taller * k : 1), OBSTACLE_SCALE);
+  };
 
   /** the warning beacons' beams and flares (beaconLight), and how many are in use this frame */
   private beaconSprites: THREE.Sprite[] = [];
@@ -1403,6 +1421,8 @@ float lightLevel(float b) {
     for (const s of this.beaconSprites) s.visible = false;
     this.beaconUsed = 0;
     for (const o of obstacles) {
+      // (a cone column's cones past the first of each lane are drawn together: below)
+      if (ConeColumns.batched(o)) continue;
       let v = this.live.get(o.id);
       if (!v) {
         v = this.spare.get(o.kind)?.pop() ?? this.make(o.kind);
@@ -1505,6 +1525,7 @@ float lightLevel(float b) {
         this.live.delete(id);
       }
     }
+    this.coneColumns.update(obstacles, dist, place, this.columnScale, danger);
     this.lastDt = dt;
     this.lastFightDist = dist;
 

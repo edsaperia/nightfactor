@@ -60,6 +60,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   titleFont.ts   Mr Dafoe, the script of "Riemann's Revenge" on the title card and the pause screen's logo: bundled (SIL Open Font License,
                  @fontsource/mr-dafoe), never fetched from Google; it replaced Yellowtail (Ed, 2026-12-08)
   obstacles.ts   everything in the road: pooling, enemy riders, running cars' pose and lamps (`CAR_LOOK`, `carPose`), hologram numbers, the lights that follow them
+  coneColumns.ts columns' pieces past the first of each lane, drawn a lane and a model at a time: one mesh per material of the model, a copy per piece written when it appears (cones zigzagging, `columnShift`) and folded away when it is smashed (`ConeColumns`, owned by obstacles.ts)
   hazardCalm.ts  the calm hazard look's numbers (Ed, 2026-12-09): each part's share, the fade with distance
   obstacleKit.ts     the kit of parts the catalogue builds from: the car kit (body styles, poses, liveries, damage, turns),
                      trucks and buses, street clutter, military hardware, the huge pieces, the barricades' gates and big pieces

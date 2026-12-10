@@ -1,0 +1,315 @@
+/**
+ * Columns, drawn (tuning.coneEvery; Ed, 2026-12-10: "A fun occasional setpiece would be a column of cones", then traffic
+ * jams and tank platoons). A column is up to 32 cones a lane, or 14 vehicles or tanks: drawn one visual each, as
+ * everything else on the road is, a lane of cones cost about 240 draw calls (each cone's paint, lights, accent, glow,
+ * pool and number, in the scene and the reflection). So every piece of a column lane but its first is drawn in one mesh
+ * per material for each model the lane uses (one for cones; a jam's cars, van and bus, a platoon's two tanks): the
+ * model's parts copied once per piece into a geometry kept for the lane, each copy at its piece's place along the road
+ * (cones zigzag across their lane and each turns its own way; a jam's vehicles sit a little askew), and folded away to
+ * nothing when it is smashed. The first piece of each lane is an ordinary obstacle visual, carrying the column's number
+ * (2) over it. The materials are the obstacles' own (no new shader program); the road's bend and the near fade work per
+ * vertex, so a long mesh bends and fades as the separate pieces would.
+ */
+import * as THREE from 'three';
+import { OBSTACLE_SCALE, type Obstacle } from '../sim/sim';
+import type { Model, Slot } from './obstacleModels';
+import { hazardHolo, livePrime } from './colors';
+import { makeLabel, setHologram } from './labels';
+import { drawnTop, NUMBER_ABOVE, NUMBER_SCALE, NUMBER_SIZE, TALL_TOP } from './numberPlace';
+
+/** The slots a cone's model may use (the batch makes a mesh for each the model has). */
+const BATCH_SLOTS: readonly Slot[] = ['paint', 'metal', 'glow', 'accent', 'sign', 'decal'];
+
+interface Batch {
+  group: THREE.Group;
+  model: Model;
+  meshes: { slot: Slot; mesh: THREE.Mesh; src: THREE.BufferGeometry }[];
+  /** the distance along the road the copies are placed from (the first cone seen), and how many copies there is room for */
+  origin: number;
+  cap: number;
+  /** the pieces (by place along the column) copied in now */
+  shown: Set<number>;
+  /** each piece's copy (its slot), given in the order they appear, and the next free; only the slots given are drawn */
+  slots: Map<number, number>;
+  used: number;
+  /** frame stamp: last seen on the road */
+  seen: number;
+}
+
+/** A number from 0 to 1 for piece `i` of lane `k` of column `col`, the same every frame. */
+function diceOf(col: number, k: number, i: number): number {
+  let h = (Math.imul(col, 0x9e3779b1) ^ Math.imul(k + 1, 0x85ebca77) ^ Math.imul(i + 7, 0xc2b2ae3d)) >>> 0;
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d) >>> 0;
+  return (h >>> 8) / 2 ** 24;
+}
+
+/** How far across its lane a column's cones zigzag, metres either side of its centre (Ed, 2026-12-10: "a zigzag rather than a line"). */
+export const CONE_ZIGZAG = 0.4;
+
+/**
+ * Where a column's piece is drawn across its lane, metres from the lane's centre (drawing only: the rules keep it on the
+ * centre, so a bike riding the lane ploughs every one): cones zigzag, the second lane of a pair the other way; nothing
+ * else moves.
+ */
+export function columnShift(o: Obstacle): number {
+  if (!o.cone || o.cone.of !== 'cones') return 0;
+  return ((o.cone.i + o.cone.k) % 2 === 0 ? -1 : 1) * CONE_ZIGZAG;
+}
+
+/** How a piece is turned about its upright, radians: a cone any way, a jam's vehicle a little askew, a tank straight. */
+function turnOf(o: Obstacle): number {
+  const c = o.cone!;
+  const u = diceOf(c.col, c.k, c.i);
+  return c.of === 'cones' ? u * Math.PI * 2 : c.of === 'jam' ? (u - 0.5) * 0.16 : 0;
+}
+
+export class ConeColumns {
+  private batches = new Map<string, Batch>();
+  private frame = 0;
+  private now = new Map<Batch, Set<number>>();
+  private near = new Map<Batch, Obstacle>();
+  private m = new THREE.Matrix4();
+  private n = new THREE.Matrix3();
+  private v = new THREE.Vector3();
+
+  /**
+   * @param parent where the batches hang (the obstacles' group, drawn in the scene and the reflection)
+   * @param material the obstacles' material for a slot (the accent: the column number's)
+   * @param model the model a piece wears
+   * @param mark marks a new batch for the near fade
+   */
+  constructor(
+    private parent: THREE.Object3D,
+    private material: (slot: Slot) => THREE.Material,
+    private model: (o: Obstacle) => Model,
+    private mark: (o: THREE.Object3D) => void,
+  ) {}
+
+  /** Whether the obstacles' visuals leave this one to the batches: every piece of a column but the first of its lane. */
+  static batched(o: Obstacle): boolean {
+    return !!o.cone && o.cone.i > 0;
+  }
+
+  /**
+   * Draw this frame's column cones (those `batched` picks from `obstacles`) `dist` along, each lane's batch where
+   * `place` puts its nearest cone, at `scale` (as an obstacle visual of a cone is scaled).
+   */
+  update(
+    obstacles: readonly Obstacle[], dist: number, place: (o: Obstacle) => { x: number; y: number; hidden?: boolean }, scale: (m: Model) => THREE.Vector3,
+    danger: (o: Obstacle) => boolean = () => false,
+  ): void {
+    this.frame++;
+    this.labelsSeen.clear();
+    const now = this.now;
+    for (const set of now.values()) set.clear();
+    const near = this.near;
+    near.clear();
+    for (const o of obstacles) {
+      if (!ConeColumns.batched(o)) continue;
+      const c = o.cone!;
+      const model = this.model(o);
+      const key = `${c.col}:${c.k}:${this.idOf(model)}`;
+      let b = this.batches.get(key);
+      if (!b) {
+        b = this.make(model, o.d, 16);
+        this.batches.set(key, b);
+      }
+      b.seen = this.frame;
+      if (!b.shown.has(c.i) && !b.slots.has(c.i)) {
+        if (b.used >= b.cap) this.grow(b, b.cap * 2);
+        b.slots.set(c.i, b.used++);
+        this.put(b, b.slots.get(c.i)!, o.d, turnOf(o), columnShift(o));
+        for (const { mesh, src } of b.meshes) mesh.geometry.setDrawRange(0, b.used * (src.index ? src.index.count : src.attributes.position.count));
+        b.shown.add(c.i);
+      }
+      let set = now.get(b);
+      if (!set) now.set(b, (set = new Set()));
+      set.add(c.i);
+      const first = near.get(b);
+      if (!first || o.d < first.d) near.set(b, o);
+      // A jam's or a platoon's pieces carry their own numbers (Ed, 2026-12-10): each its hologram, lit as any other's.
+      if (c.of !== 'cones') this.label(o, model, dist, place, scale(model), danger(o));
+    }
+    for (const [id, l] of this.labels) {
+      if (this.labelsSeen.has(id)) continue;
+      l.sprite.visible = false;
+      this.spareLabels.push(l.sprite);
+      this.labels.delete(id);
+    }
+    for (const [key, b] of this.batches) {
+      if (b.seen !== this.frame) {
+        this.free(b);
+        this.batches.delete(key);
+        now.delete(b);
+        continue;
+      }
+      // (a cone not on the road this frame has been smashed, or ridden past: folded away)
+      const here = now.get(b)!;
+      for (const i of b.shown) {
+        if (here.has(i)) continue;
+        this.fold(b, b.slots.get(i)!);
+        b.shown.delete(i);
+      }
+      const o = near.get(b)!;
+      const at = place(o);
+      // (place puts a cone where its zigzag takes it: the batch stands on its lane's centre, each copy shifted in it)
+      b.group.position.set(at.x - columnShift(o), at.y, -(b.origin - dist));
+      b.group.scale.copy(scale(b.model));
+      b.group.visible = !at.hidden;
+    }
+  }
+
+  private labels = new Map<number, { sprite: THREE.Sprite; text: string; danger: boolean }>();
+  private labelsSeen = new Set<number>();
+  private spareLabels: THREE.Sprite[] = [];
+
+  /** Float a batched piece's number over it, as an obstacle visual's (obstacles.ts placeLabel), in the hazard colour if it would harm you. */
+  private label(o: Obstacle, model: Model, dist: number, place: (o: Obstacle) => { x: number; y: number; hidden?: boolean }, s: THREE.Vector3, threat: boolean): void {
+    this.labelsSeen.add(o.id);
+    let l = this.labels.get(o.id);
+    if (!l) {
+      let sprite = this.spareLabels.pop();
+      if (!sprite) {
+        sprite = makeLabel(1.9);
+        this.mark(sprite);
+        this.parent.add(sprite);
+      }
+      l = { sprite, text: '', danger: false };
+      this.labels.set(o.id, l);
+    }
+    const text = String(o.level);
+    if (l.text !== text || l.danger !== threat) {
+      l.text = text;
+      l.danger = threat;
+      const c = threat ? hazardHolo : livePrime(o.level);
+      setHologram(l.sprite, text, c.baseColor, threat, c.holoRemap);
+    }
+    const at = place(o);
+    const top = drawnTop(model);
+    const size = top > TALL_TOP ? 'tall' : 'small';
+    const [w, h] = NUMBER_SIZE[size];
+    l.sprite.position.set(at.x, at.y + top * s.y + NUMBER_ABOVE[size] * OBSTACLE_SCALE, -(o.d - dist));
+    l.sprite.scale.set(w * NUMBER_SCALE * OBSTACLE_SCALE, h * NUMBER_SCALE * OBSTACLE_SCALE, 1);
+    l.sprite.visible = !at.hidden;
+  }
+
+  /** How many column cones are drawn in batches now, and in how many batches (for tests and the perf notes). */
+  stats(): { batches: number; cones: number } {
+    let cones = 0;
+    for (const b of this.batches.values()) cones += b.shown.size;
+    return { batches: this.batches.size, cones };
+  }
+
+  private ids = new WeakMap<Model, number>();
+  private nextModel = 0;
+  private idOf(m: Model): number {
+    let id = this.ids.get(m);
+    if (id === undefined) this.ids.set(m, (id = ++this.nextModel));
+    return id;
+  }
+
+  private make(model: Model, origin: number, cap: number): Batch {
+    const group = new THREE.Group();
+    const meshes: Batch['meshes'] = [];
+    for (const slot of BATCH_SLOTS) {
+      const src = model.geos[slot];
+      if (!src) continue;
+      const mesh = new THREE.Mesh(this.room(src, cap), this.material(slot));
+      // (it reaches far along the road and its copies move in and out of it: never culled by its box)
+      mesh.frustumCulled = false;
+      meshes.push({ slot, mesh, src });
+      group.add(mesh);
+    }
+    this.mark(group);
+    this.parent.add(group);
+    return { group, model, meshes, origin, cap, shown: new Set(), slots: new Map(), used: 0, seen: 0 };
+  }
+
+  /** A geometry with room for `cap` copies of `src`, every copy folded away (all its points at the origin). */
+  private room(src: THREE.BufferGeometry, cap: number): THREE.BufferGeometry {
+    const g = new THREE.BufferGeometry();
+    const count = src.attributes.position.count;
+    for (const [name, a] of Object.entries(src.attributes)) {
+      const attr = a as THREE.BufferAttribute;
+      const Arr = attr.array.constructor as new (n: number) => THREE.TypedArray;
+      const out = new THREE.BufferAttribute(new Arr(count * attr.itemSize * cap), attr.itemSize, attr.normalized);
+      out.setUsage(THREE.DynamicDrawUsage);
+      g.setAttribute(name, out);
+    }
+    if (src.index) {
+      const n = src.index.count;
+      const big = count * cap > 65535;
+      const idx = big ? new Uint32Array(n * cap) : new Uint16Array(n * cap);
+      for (let c = 0; c < cap; c++) for (let j = 0; j < n; j++) idx[c * n + j] = src.index.getX(j) + c * count;
+      g.setIndex(new THREE.BufferAttribute(idx, 1));
+    }
+    return g;
+  }
+
+  /** Make room for `cap` copies, keeping those drawn. */
+  private grow(b: Batch, cap: number): void {
+    for (const part of b.meshes) {
+      const old = part.mesh.geometry;
+      const g = this.room(part.src, cap);
+      for (const name of Object.keys(old.attributes)) {
+        (g.attributes[name].array as THREE.TypedArray).set(old.attributes[name].array as THREE.TypedArray);
+      }
+      g.setDrawRange(old.drawRange.start, old.drawRange.count);
+      part.mesh.geometry = g;
+      old.dispose();
+    }
+    b.cap = cap;
+  }
+
+  /** Copy the piece into place `i`, `d` along the road and `across` metres off its lane's centre, turned `turn` about its upright. */
+  private put(b: Batch, i: number, d: number, turn: number, across: number): void {
+    // (the batch is scaled as a piece's visual is: places along it are in model units; across, near enough)
+    const along = -(d - b.origin) / OBSTACLE_SCALE;
+    this.m.makeRotationY(turn).setPosition(across / OBSTACLE_SCALE, 0, along);
+    this.n.getNormalMatrix(this.m);
+    for (const { mesh, src } of b.meshes) {
+      const count = src.attributes.position.count;
+      for (const [name, a] of Object.entries(src.attributes)) {
+        const from = a as THREE.BufferAttribute;
+        const to = mesh.geometry.attributes[name] as THREE.BufferAttribute;
+        const size = from.itemSize;
+        const base = i * count;
+        if (name === 'position' || name === 'normal') {
+          for (let j = 0; j < count; j++) {
+            this.v.fromBufferAttribute(from, j);
+            if (name === 'position') this.v.applyMatrix4(this.m);
+            else this.v.applyMatrix3(this.n).normalize();
+            to.setXYZ(base + j, this.v.x, this.v.y, this.v.z);
+          }
+        } else (to.array as THREE.TypedArray).set(from.array as THREE.TypedArray, base * size);
+        to.needsUpdate = true;
+      }
+    }
+  }
+
+  /** Fold copy `i` away: every point of it at the origin, so it draws nothing. */
+  private fold(b: Batch, i: number): void {
+    for (const { mesh, src } of b.meshes) {
+      const count = src.attributes.position.count;
+      const pos = mesh.geometry.attributes.position as THREE.BufferAttribute;
+      (pos.array as THREE.TypedArray).fill(0, i * count * 3, (i + 1) * count * 3);
+      pos.needsUpdate = true;
+    }
+  }
+
+  private free(b: Batch): void {
+    for (const { mesh } of b.meshes) mesh.geometry.dispose();
+    this.parent.remove(b.group);
+  }
+
+  /** Let every batch go (a new run, or the view reset). */
+  clear(): void {
+    for (const b of this.batches.values()) this.free(b);
+    this.batches.clear();
+    for (const l of this.labels.values()) {
+      l.sprite.visible = false;
+      this.spareLabels.push(l.sprite);
+    }
+    this.labels.clear();
+  }
+}
