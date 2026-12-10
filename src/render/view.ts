@@ -658,6 +658,12 @@ interface Rider {
   /** how long its change of machine takes (seconds), and whether the old one streams away (into hyperspace) */
   morphTime?: number;
   stream?: boolean;
+  /**
+   * seconds until this rider's turn to change era (restyle): its new machine is built only then, so a change of era
+   * builds the formation's machines a few a frame along the ripple, not all in one frame (Ed's frame drops on the
+   * last jumps, 2026-12-10: a pack of 16 crossing an era built 16 bikes in one frame, about 0.3 s here)
+   */
+  eraWait?: number;
   trail: Trail;
   /** each rider drifts about its place to its own rhythm */
   phase: number;
@@ -859,7 +865,8 @@ export class View {
   /** how far the figures have turned into streams of glittering light (eased towards figureGlitter) */
   private glitter = 0;
   /** the era the number is about to bring (its bikes are built ahead, into the pool), and the time spent on that this frame (ms) */
-  private eraNext: Era | null = null;
+  /** bikes are being built ahead (prebuildEra): for a coming era, or for refactoring a jumped formation */
+  private prebuilding = false;
   private prebuildSpent = 0;
   /** the bikes wanted ready for it (worked out once per number) */
   private prebuildWant: { prime: number; era: Era; n: number }[] = [];
@@ -2214,7 +2221,7 @@ export class View {
     const spare = this.bikePool.get(key) ?? [];
     // A key being built ahead for (the coming era's) keeps what the prebuild wants; any other, two at most: each
     // pooled bike holds a whole bike on the graphics card (Ed's iPhone crash of 2026-12-09: 31 pooled).
-    const wanted = this.eraNext ? this.prebuildWant.find((w) => bikeKey(w.prime, w.era) === key) : undefined;
+    const wanted = this.prebuilding ? this.prebuildWant.find((w) => bikeKey(w.prime, w.era) === key) : undefined;
     const most = wanted ? Math.max(POOL_EACH, Math.min(PREBUILD_MOST, wanted.n)) : POOL_EACH;
     if (spare.length >= most) bike.dispose();
     else spare.push(bike);
@@ -2223,7 +2230,7 @@ export class View {
     if (this.bikePool.size > POOL_KEYS) {
       const inUse = new Set([
         ...this.slots.map((sl) => bikeKey(sl.prime, this.era)),
-        ...(this.eraNext ? this.prebuildWant.map((w) => bikeKey(w.prime, w.era)) : []),
+        ...(this.prebuilding ? this.prebuildWant.map((w) => bikeKey(w.prime, w.era)) : []),
       ]);
       for (const [p, list] of this.bikePool) {
         if (inUse.has(p)) continue;
@@ -2338,24 +2345,38 @@ export class View {
     this.prebuildSpent = 0;
     // In hyperspace: the bikes the riders will re-form into as they leave it, in the number's era.
     const era = this.era === 'figure' ? this.numberEra : eraAhead(state.score, this.era);
-    this.eraNext = era;
-    if (!era || !state.alive) return;
+    // A jumped formation (a bike carrying a number its machine is not) is usually refactored next, a swipe up and
+    // down that puts every bike back into its primes: those machines are built ahead too, so a long pack of 2s
+    // (Ed's 4^16 refactored to 2^32, 2026-12-10) does not build every rider in the frame of the swipe.
+    const refactor = this.era !== 'figure' && this.slots.some((sl) => sl.jumped);
+    this.prebuilding = !!era || refactor;
+    if (!this.prebuilding || !state.alive) return;
     // What to have ready: the formation's own primes in the coming era, and the bikes of the numbers one
     // swipe either way in the era each would bring (across a boundary every prime changes: 99 to 100).
-    if (this.prebuildKey !== `${state.score}/${this.era}`) {
-      this.prebuildKey = `${state.score}/${this.era}`;
+    if (this.prebuildKey !== `${state.score}/${this.era}/${era}/${refactor}`) {
+      this.prebuildKey = `${state.score}/${this.era}/${era}/${refactor}`;
       const want = new Map<string, { prime: number; era: Era; n: number }>();
       const add = (prime: number, e: Era, n: number) => {
         const key = bikeKey(prime, e);
         want.set(key, { prime, era: e, n: Math.max(n, want.get(key)?.n ?? 0) });
       };
-      for (const slot of this.slots) add(slot.prime, era, slot.power);
-      for (const next of [state.score + 1, state.score - 1]) {
-        // (in hyperspace a swipe brings figures of light, built at once: they are cheap)
-        if (this.era === 'figure') continue;
-        const e = nextEra(next, this.era);
-        if (e === this.era || next < 2 || next > MAX_SCORE) continue;
-        for (const f of factorise(next)) add(f.p, e, f.e);
+      if (era) {
+        for (const slot of this.slots) add(slot.prime, era, slot.power);
+        for (const next of [state.score + 1, state.score - 1]) {
+          // (in hyperspace a swipe brings figures of light, built at once: they are cheap)
+          if (this.era === 'figure') continue;
+          const e = nextEra(next, this.era);
+          if (e === this.era || next < 2 || next > MAX_SCORE) continue;
+          for (const f of factorise(next)) add(f.p, e, f.e);
+        }
+      }
+      // (the refactored formation: the number's own primes, in the era it is in; those already ridden need no more)
+      if (refactor) {
+        const e = nextEra(state.score, this.era);
+        for (const f of factorise(state.score)) {
+          const riding = this.slots.filter((sl) => !sl.jumped && sl.prime === f.p && e === this.era).reduce((c, sl) => c + sl.power, 0);
+          if (f.e > riding) add(f.p, e, f.e - riding);
+        }
       }
       this.prebuildWant = [...want.values()];
     }
@@ -2383,28 +2404,36 @@ export class View {
     let k = 0;
     for (const slot of this.slots) {
       for (const r of slot.pack) {
-        if (r.leave >= 0 || r.bike.spec.era === this.era) continue;
-        if (r.old) this.putBike(r.old);
-        r.old = r.bike;
-        r.old.setAssembly(1);
-        // Into hyperspace each machine streams away into light, tail first, over about a second, as the
-        // rider gathers out of light; out of it the machine flies together round the rider.
-        r.morphTime = this.era === 'figure' ? STREAM_TIME : MORPH_TIME;
-        r.stream = this.era === 'figure' && !!r.old.streamAway;
-        // (negative: waiting its turn, ERA_RIPPLE apart)
-        r.morph = (-ERA_RIPPLE * k++) / r.morphTime;
-        r.bike = this.getBike(slot.prime);
-        r.bike.setHead(r.head);
-        r.bike.setAssembly(0);
-        // (a new bike wears its own prime: a jumped bike's number goes back on)
-        const wore = r.jacket;
-        r.jacket = String(slot.prime);
-        if (wore !== r.jacket) this.putJacket(slot, r, slot.shown);
-        slot.root.add(r.bike.group);
+        if (r.leave >= 0 || r.bike.spec.era === this.era || r.eraWait !== undefined) continue;
+        // (each rider a beat after the one before, ERA_RIPPLE apart: its machine changes, and is built, at its turn)
+        r.eraWait = ERA_RIPPLE * k++;
+        if (r.eraWait <= 0) this.changeEra(slot, r);
       }
-      const front = slot.pack.find((r) => r.leave < 0);
-      if (front) slot.bike = front.bike;
     }
+  }
+
+  /** A rider's turn has come: its machine changes into this era's where it rides, the old one flying apart. */
+  private changeEra(slot: Slot, r: Rider): void {
+    r.eraWait = undefined;
+    if (r.leave >= 0 || r.bike.spec.era === this.era) return;
+    if (r.old) this.putBike(r.old);
+    r.old = r.bike;
+    r.old.setAssembly(1);
+    // Into hyperspace each machine streams away into light, tail first, over about a second, as the
+    // rider gathers out of light; out of it the machine flies together round the rider.
+    r.morphTime = this.era === 'figure' ? STREAM_TIME : MORPH_TIME;
+    r.stream = this.era === 'figure' && !!r.old.streamAway;
+    r.morph = 0;
+    r.bike = this.getBike(slot.prime);
+    r.bike.setHead(r.head);
+    r.bike.setAssembly(0);
+    // (a new bike wears its own prime: a jumped bike's number goes back on)
+    const wore = r.jacket;
+    r.jacket = String(slot.prime);
+    if (wore !== r.jacket) this.putJacket(slot, r, slot.shown);
+    slot.root.add(r.bike.group);
+    const front = slot.pack.find((x) => x.leave < 0);
+    if (front) slot.bike = front.bike;
   }
 
   /**
@@ -2727,6 +2756,12 @@ export class View {
     const rippling = (slot.packT ?? -1) >= 0;
     const air = this.t.rampAirTime;
     let packBack = 0;
+    // Riders whose turn to change era has come (restyle): before anything is placed, so the new machine is placed this frame.
+    for (const r of slot.pack) {
+      if (r.eraWait === undefined) continue;
+      r.eraWait -= dt;
+      if (r.eraWait <= 0) this.changeEra(slot, r);
+    }
     for (let i = slot.pack.length - 1; i >= 0; i--) {
       const r = slot.pack[i];
       if (r.leave < 0) continue;
