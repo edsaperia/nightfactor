@@ -31,6 +31,12 @@ import { stripeGeometry, stripeLook } from './stripes';
 /** How bright the lines of light are on the energy machines (phase, light, starship): over the bloom's threshold of 1, so
  * their struts glow and bloom a little (Ed, 2026-12-09); 1.3 until then. The other bikes' neon is 2.2. */
 export const STRUT_GLOW = 2.6;
+/**
+ * The soft glow round those lines (bikeFuture.ts laserHalo), as a share of the prime's colour, added at each of its two
+ * widths (so twice this where they overlap): Ed, 2026-12-10, "Light struts on bikes still not blooming"; the lines are
+ * too thin on a phone for the bloom to see them.
+ */
+export const STRUT_HALO = 0.22;
 
 /**
  * The enemy riders' hazard paint (Ed, 2026-12-10, question 563): a little metal, very smooth, reflecting more
@@ -178,6 +184,11 @@ export interface Bike {
    * included. null, or the identity, puts back the colours it was built in, exactly.
    */
   recolour(remap: THREE.Matrix3 | null): void;
+  /**
+   * How strong the laser lines' halo is (1, the default, as in play; the machines of light only): the pause screen,
+   * whose bloom for bikes of light already reaches the halo, turns it down (pauseScene.ts PAUSE_HALO).
+   */
+  setHalo?(strength: number): void;
   dispose(): void;
 }
 
@@ -774,6 +785,8 @@ export function buildBike(spec: BikeSpec): Bike {
     if (yes) fromPrime.push(m);
     return m;
   };
+  /** the laser lines' halo, on the machines of light (setHalo) */
+  let haloMat: THREE.MeshBasicMaterial | null = null;
   /** the remap the bike is drawn through now (null: exactly as built); set by recolour */
   let currentRemap: THREE.Matrix3 | null = null;
   const jacketRemap = { value: IDENTITY };
@@ -912,10 +925,24 @@ export function buildBike(spec: BikeSpec): Bike {
       color: spec.neonColor, metalness: 0.3, roughness: 0.08, transparent: true, opacity: 0.35,
       emissive: spec.neonColor, emissiveIntensity: 0.25,
     })));
+    // The laser lines' halo (bikeFuture.ts laserHalo; Ed, 2026-12-10, "Light struts on bikes still not blooming"): soft
+    // added light in the prime's colour round each line, on the machines of light. The energy's own program (MeshBasic,
+    // additive, both sides, through a remap; here the identity, as its colour follows the palette as the neon's does).
+    let halo: THREE.MeshBasicMaterial | undefined;
+    if (energyClass) {
+      halo = tinted(track(new THREE.MeshBasicMaterial({
+        color: new THREE.Color(spec.neonColor).multiplyScalar(STRUT_HALO), transparent: true, opacity: 1,
+        blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+      })));
+      addRemap(halo, { value: IDENTITY });
+      // (one draw, not three.js's two for see-through both-sided things: added light comes out the same in any order)
+      halo.forceSinglePass = true;
+      haloMat = halo;
+    }
     kit = {
       spec,
       // On an enemy exo-bike the plate is its bodywork, so it takes the hazard paint too.
-      mats: { body, trim, metal, rubber, plate: spec.hostile && style === 'exo' ? body : plate, neon, core, head, burn, energy, glass },
+      mats: { body, trim, metal, rubber, plate: spec.hostile && style === 'exo' ? body : plate, neon, core, head, burn, energy, glass, halo },
       track, add, loftGeometry, loft, box, rod,
     };
   }
@@ -2064,6 +2091,9 @@ export function buildBike(spec: BikeSpec): Bike {
     recolour(remap: THREE.Matrix3 | null) {
       currentRemap = remap && !isIdentity(remap) ? remap : null;
       applyRemap();
+    },
+    setHalo(strength: number) {
+      if (haloMat) haloMat.opacity = strength;
     },
     dispose() {
       for (const d of disposables) d.dispose();

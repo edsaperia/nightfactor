@@ -53,6 +53,11 @@ export interface FutureMats {
   energy: THREE.Material;
   /** a canopy's tinted glass */
   glass: THREE.Material;
+  /**
+   * The soft glow round the laser lines (the machines of light: additive, see-through; `laserHalo`). Each line drawn in
+   * `neon` gets one, merged with the rest into one mesh: one more draw a bike.
+   */
+  halo?: THREE.Material;
 }
 
 /** What bike.ts lends the builders. */
@@ -164,6 +169,11 @@ function laser(a: THREE.Vector3, b: THREE.Vector3, radius: number, mat: THREE.Ma
   const list = pending.get(mat) ?? [];
   list.push(g);
   pending.set(mat, list);
+  if (haloing && mat === haloing.neon) {
+    const halos = pending.get(haloing.halo) ?? [];
+    halos.push(laserHalo(a, b, radius, dirTmp));
+    pending.set(haloing.halo, halos);
+  }
 }
 /** Add the gathered lines to the bike, one mesh per material. */
 function flushLasers(kit: FutureKit): void {
@@ -171,9 +181,49 @@ function flushLasers(kit: FutureKit): void {
   for (const [mat, geos] of pending) {
     const merged = mergeGeometries(geos);
     for (const g of geos) g.dispose();
-    if (merged) kit.add(new THREE.Mesh(kit.track(merged), mat));
+    if (!merged) continue;
+    const mesh = kit.add(new THREE.Mesh(kit.track(merged), mat));
+    // (the halo after the opaque lines and with the energy: see-through, added light)
+    if (mat === haloing?.halo) mesh.renderOrder = 1;
   }
   pending.clear();
+}
+
+/**
+ * The laser lines' halo (Ed, 2026-12-10, a phone photo of light bikes: "Light struts on bikes still not blooming"). The
+ * lines are rods 1 to 3 cm thick, under a pixel on a phone at 1x: the bloom (threshold 1, read at half size) never sees
+ * them, whatever their brightness. So each line carries its own glow: two crossed ribbons (one seen flat whichever way
+ * the line is turned) in each of two widths, in an additive see-through material, where the two widths overlap twice
+ * as bright as at the edge: a soft line a few pixels wide on a phone, a little wider than the line up close. Its
+ * material is the bike's energy's own program (bike.ts), so no new shader is compiled.
+ */
+export const HALO_WIDTHS = [3, 6] as const;
+/** the halo's half-width at least (m), for the finest lines */
+const HALO_MIN = [0.035, 0.07] as const;
+let haloing: { neon: THREE.Material; halo: THREE.Material } | null = null;
+const sideTmp = new THREE.Vector3();
+const upTmp = new THREE.Vector3();
+function laserHalo(a: THREE.Vector3, b: THREE.Vector3, radius: number, dir: THREE.Vector3): THREE.BufferGeometry {
+  // Two directions across the line, square to it and to each other.
+  upTmp.set(Math.abs(dir.y) < 0.9 ? 0 : 1, Math.abs(dir.y) < 0.9 ? 1 : 0, 0);
+  sideTmp.crossVectors(dir, upTmp).normalize();
+  upTmp.crossVectors(sideTmp, dir).normalize();
+  const pos: number[] = [];
+  const index: number[] = [];
+  for (let w = 0; w < HALO_WIDTHS.length; w++) {
+    const h = Math.max(radius * HALO_WIDTHS[w], HALO_MIN[w]);
+    for (const across of [sideTmp, upTmp]) {
+      const base = pos.length / 3;
+      for (const end of [a, b]) {
+        for (const s of [-h, h]) pos.push(end.x + across.x * s, end.y + across.y * s, end.z + across.z * s);
+      }
+      index.push(base, base + 1, base + 3, base, base + 3, base + 2);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(index);
+  return g;
 }
 
 /** A line of rods through points (a laser edge). */
@@ -277,6 +327,7 @@ export function futureWheel(kit: FutureKit, radius: number, width: number, x: nu
  */
 export function buildFutureBike(kit: FutureKit): FutureFrame {
   holding = true;
+  haloing = kit.mats.halo ? { neon: kit.mats.neon, halo: kit.mats.halo } : null;
   let f: FutureFrame;
   try {
     f = buildFutureBody(kit);
@@ -285,6 +336,7 @@ export function buildFutureBike(kit: FutureKit): FutureFrame {
     holding = false;
   }
   flushLasers(kit);
+  haloing = null;
   for (const [mat, geos] of heldEnergy) oneMesh(kit, geos, mat);
   heldEnergy.clear();
   return f;
