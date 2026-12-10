@@ -23,8 +23,12 @@ import * as THREE from 'three';
 import { numberFont, onNumberFontReady } from './font';
 import { TextureCache } from './textureCache';
 
-/** the most recently used jackets (a bot at huge numbers meets a new prime with nearly every rider) */
-const cache = new TextureCache(32, 'jackets', 256, 320);
+/**
+ * the most recently used jackets (a bot at huge numbers meets a new prime with nearly every rider). 20: the scene
+ * shows at most about five at once, and your own number past nine digits steps through two pages of three frames
+ * each, so a page change never redraws; it was 32, 23 MB with the canvases (Ed's iPhone crash of 2026-12-10, 08:07)
+ */
+const cache = new TextureCache(20, 'jackets', 256, 320);
 
 /** One page of a jacket number: its rows, and how many columns its tile has (0: a single line, as large as will fit). */
 export interface JacketPage {

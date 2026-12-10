@@ -35,7 +35,7 @@ import { deviceNow } from './deviceInfo';
 import { installProgramShare } from './render/programShare';
 import { begin, end, fullText, loadDone, loadReport, scriptStarted, setWarmMode, summaryLine, titleWarmBegin, titleWarmDone, watchCompiles, type LoadReport } from './loadProfile';
 import { endedText, startCrashLog, type Ended } from './crashLog';
-import { aheadCounts } from './audio/ahead';
+import { aheadCountsText } from './audio/ahead';
 import { TextureCache } from './render/textureCache';
 import { catalogueStats } from './render/obstacleCatalogue';
 import { perf, perfData, perfFrameEnd, perfFrameStart, perfLast, perfSetUp, perfSlow, perfStart, setPerf } from './perf';
@@ -1305,7 +1305,7 @@ crashes = startCrashLog(
       programs: info.programs?.length ?? 0,
       gpu: gpuMemoryText(view.gpuMemory),
       caches: cachesNow(),
-      audio: held === null ? undefined : `bars held ${held}, contexts made ${aheadCounts.contexts}`,
+      audio: held === null ? undefined : `bars held ${held}, ${aheadCountsText()}`,
     };
   },
 );
