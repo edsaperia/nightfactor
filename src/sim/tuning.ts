@@ -595,6 +595,12 @@ export const tuning = {
   hyperspacePuzzle: false,
   // (10 to 12, then wider: Ed, 2026-12-09, "increase to 16 lanes", after the bots' trials showed a wide formation
   // boxed in by a pole in the middle lane)
+  /**
+   * The puzzle field's levels (shapeRows.ts PUZZLE_LEVELS; Ed, 2026-12-10): the ribbon 12 lanes at ten billion, 4 more
+   * at each power of ten to 32, its rows 2s and 3s at first and up to 7s at the end, side by side from the third level.
+   * Off: the puzzle field as it was (puzzleMinLanes to puzzleMaxLanes, one row of 2 to 6 at a time), for older replays.
+   */
+  puzzleLevels: true,
   puzzleMinLanes: 14,
   // (20 at first: Ed, 2026-12-09, "Reduce the max lane number to 12"; then "increase to 16 lanes")
   puzzleMaxLanes: 16,

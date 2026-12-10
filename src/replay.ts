@@ -64,7 +64,11 @@ const VERSION_PUZZLE = 2;
  * and its spinning beacons, only walkers do (tuning.mechStandFoot 0; Ed, 2026-12-10: "Original stomping machine with
  * spinning light: remove this from the roster"; STOMPER_RULES).
  */
-export const RULES = 19;
+// 21: the puzzle field's levels (tuning.puzzleLevels; Ed, 2026-12-10): its ribbon widening a power of ten at a time, 12 to
+// 32 lanes, wider rows, side by side (20 is #370's).
+export const RULES = 21;
+/** The rules from which the puzzle field has its levels (tuning.puzzleLevels; older: one width, rows of 2 to 4). */
+export const LEVELS_RULES = 21;
 /** The rules from which a code's obstacle-mix options carry how often cone columns come (older: none). */
 export const CONE_RULES = 15;
 /** The rules from which a code's obstacle-mix options carry how often markets come (older: none). */
@@ -81,7 +85,7 @@ export function olderRules(rules: number): Partial<Tuning> {
   // (no moving traffic before rules 5)
   const noFeet: Partial<Tuning> = { ...(rules < 3 ? { mechStomp: 0, mechLift: 0 } : {}), ...(rules < 5 ? { carTraffic: 0 } : {}) };
   // (Before rules 7 no long vehicle lay on a diagonal across two lanes, nor across three or four.)
-  const noDiagonals: Partial<Tuning> = { ...(rules < 7 ? { diagonalPairs: 0, wideVehicles: 0 } : {}), ...(rules < 9 ? { duelPairs: 0 } : {}), ...(rules < 10 ? { mechGiants: 0, liftOpens: false } : {}), ...(rules < 11 ? { mergeFair: false } : {}), ...(rules < 13 ? { mechStandFoot: 1 } : rules < STOMPER_RULES ? { mechStandFoot: 0.2 } : {}), ...(rules < 12 ? { mechWalk: 0 } : {}), ...(rules < 14 ? { riderKeepsWay: false } : {}), ...(rules < CONE_RULES ? { coneEvery: 0 } : {}), ...(rules < 16 ? { mechPairs: 0 } : {}), ...(rules < MARKET_RULES ? { marketEvery: 0 } : {}), ...(rules < 18 ? { wayFeet: false } : {}) };
+  const noDiagonals: Partial<Tuning> = { ...(rules < 7 ? { diagonalPairs: 0, wideVehicles: 0 } : {}), ...(rules < 9 ? { duelPairs: 0 } : {}), ...(rules < 10 ? { mechGiants: 0, liftOpens: false } : {}), ...(rules < 11 ? { mergeFair: false } : {}), ...(rules < 13 ? { mechStandFoot: 1 } : rules < STOMPER_RULES ? { mechStandFoot: 0.2 } : {}), ...(rules < 12 ? { mechWalk: 0 } : {}), ...(rules < 14 ? { riderKeepsWay: false } : {}), ...(rules < CONE_RULES ? { coneEvery: 0 } : {}), ...(rules < 16 ? { mechPairs: 0 } : {}), ...(rules < MARKET_RULES ? { marketEvery: 0 } : {}), ...(rules < 18 ? { wayFeet: false } : {}) , ...(rules < LEVELS_RULES ? { puzzleLevels: false } : {}) };
   const was = rules < 2 ? BILLION_RULES : rules < 4 ? TRILLION_RULES : null;
   return was ? { ...was, twoLaneByNumber: was.twoLaneByNumber.map((p) => [...p] as [number, number]), ...noFeet, ...noDiagonals } : { ...noFeet, ...noDiagonals };
 }
@@ -104,7 +108,8 @@ export function olderRulesText(rules: number): string {
   if (rules < 16) return 'made on an older build (before lone mechs stood over two lanes)';
   if (rules < MARKET_RULES) return 'made on an older build (before markets)';
   if (rules < 18) return 'made on an older build (before riders and cars counted a stomp to come as shut)';
-  return rules < STOMPER_RULES ? 'made on an older build (before the standing stomping machine was taken off the roster)' : '';
+  if (rules < STOMPER_RULES) return 'made on an older build (before the standing stomping machine was taken off the roster)';
+  return rules < LEVELS_RULES ? 'made on an older build (the puzzle field before its levels)' : '';
 }
 /** Whether runs recorded now have the puzzle field on (main.ts sets it from the tuning), and the rules they are made on. */
 export const replayFlags = { puzzle: false, rules: RULES };

@@ -451,6 +451,14 @@ const ARRIVE_TIME = 0.34;
 const LEAVE_TIME = 0.36;
 /** A bike left on the branch not taken is let go once it is this far ahead, metres (by then it is a speck in the mist, if not already out of sight behind the towers). */
 const DEPART_GONE = 600;
+/**
+ * The puzzle field's levels: the camera's pull back as the ribbon widens, from RIBBON_PULL_FROM lanes (the first level's)
+ * to that and RIBBON_PULL_SPAN more (the last's): this many metres back and up at the widest.
+ */
+const RIBBON_PULL_FROM = 12;
+const RIBBON_PULL_SPAN = 20;
+const RIBBON_PULL_BACK = 14;
+const RIBBON_PULL_UP = 5;
 /** How far in from the edge of the picture (metres, at the bikes) the outermost bike is kept. */
 const CAMERA_MARGIN = 1.4;
 /** wider lanes: the camera backs off to keep the outermost bikes' centres this far inside the frame's sides (at the bikes' depth), metres */
@@ -1093,6 +1101,8 @@ export class View {
   /** seconds left of a forced shove (the road narrowing), during which the peel stays tight */
   private shoved = 0;
   private lean = 0;
+  /** the puzzle field's levels: how far the camera has pulled back for the ribbon's width, 0 to 1 (RIBBON_PULL_*) */
+  private ribbonPull = 0;
   /** the puzzle field's circles' blue (puzzleColours.ts), for the bikes' flash through a filled one */
   private readonly puzzleBlue = new THREE.Color(PUZZLE_BLUE);
   /** the clock the bikes wander to; runs at `look.driftSpeed` */
@@ -4011,11 +4021,17 @@ export class View {
     let biggest = 0;
     for (const slot of this.slots) biggest = Math.max(biggest, slot.bike.spec.scale);
     this.camSize += (Math.max(0, biggest - SIZE_CAMERA_FROM) - this.camSize) * Math.min(1, dt * 2);
-    const camY = THREE.MathUtils.lerp(2.2, 3.9, tall) + wide * 0.35 + this.camSize * SIZE_CAMERA_UP;
+    // The puzzle field's levels (Ed, 2026-12-10: the ribbon "wider and wider as you get closer to the endgame. This gives
+    // obvious visible progression"): back and up as the ribbon widens past its first level's 12 lanes, eased, so the growth
+    // is seen rather than spilling past the frame.
+    const lanesNow = state.roadRight - state.roadLeft + 1;
+    const pullTo = this.t.hyperspacePuzzle && this.t.puzzleLevels ? THREE.MathUtils.clamp((lanesNow - RIBBON_PULL_FROM) / RIBBON_PULL_SPAN, 0, 1) * this.hyperspace.here : 0;
+    this.ribbonPull += (pullTo - this.ribbonPull) * Math.min(1, dt * 0.7);
+    const camY = THREE.MathUtils.lerp(2.2, 3.9, tall) + wide * 0.35 + this.camSize * SIZE_CAMERA_UP + RIBBON_PULL_UP * this.ribbonPull;
     // Pull back when a pack trails a long way behind its front bikes, so the whole of it stays in view.
     this.packDepth += (deepest - this.packDepth) * Math.min(1, dt * 4);
     // (The road reaches far enough behind for the longest pack the game can hold: reach.ts.)
-    let camZ = rigBack(tall, speedK, wide, this.packDepth) + this.camSize * SIZE_CAMERA_BACK;
+    let camZ = rigBack(tall, speedK, wide, this.packDepth) + this.camSize * SIZE_CAMERA_BACK + RIBBON_PULL_BACK * this.ribbonPull;
     // Wider lanes (Ed, 2026-12-06): the pull-back above counts the formation in lanes, so the bikes keep
     // their size on screen, but the camera never comes so close that the formation leaves the frame (on a
     // phone held upright a wide formation of 3.0 m lanes would): it backs off only as far as that needs,
