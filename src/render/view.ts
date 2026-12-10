@@ -372,6 +372,13 @@ export const look = {
    */
   mechMotion: 1,
   /**
+   * The heavy mechs' torsos turning (src/render/motion.ts `mechTorsoYaw`; Ed, 2026-12-10: "I also don't see enough
+   * mechs turning at the waist as I approach" and "Some mechs can just be rotating back and forth, or simply
+   * spinning"): 1 most swing round toward the riders as they come, some sweep side to side, a few spin; 0 the idle
+   * twist alone (`?mechtrack=0`). Under `mechMotion`, which scales it too.
+   */
+  mechTrack: 1,
+  /**
    * How fast the obstacles' idle motion runs (src/render/motion.ts; Ed, 2026-12-09: "Moving obstacles are
    * imperceptible; please make the movement faster"): 1 the faster motion of 2026-12-09, about 0.3 to 0.4 the slow motions' old rates
    * (the swings are a little larger than before even so), 0 still (`?obstaclemotion=0`). The mechs have their own,
@@ -3334,6 +3341,7 @@ export class View {
     this.obstacles.hazardCalm = look.hazardCalm;
     this.walls.calmK = look.hazardCalm;
     this.obstacles.mechMotion.value = look.mechMotion;
+    this.obstacles.mechTrack.value = look.mechTrack;
     this.obstacles.idleRate = look.obstacleMotion;
     this.paintScene();
     let pt = perfStart();

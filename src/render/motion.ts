@@ -48,6 +48,9 @@ export const MOTIONS = {
   mechPelvisHurt: { slot: 'A', code: 23 },
   mechLeg: { slot: 'A', code: 24 },
   mechLegHurt: { slot: 'A', code: 25 },
+  // The torso of a mech built facing you (so it knows which way it faces when it turns toward the riders).
+  mechTorsoToward: { slot: 'A', code: 26 },
+  mechTorsoTowardHurt: { slot: 'A', code: 27 },
   // Inner, about the axis given: a leg stepping at its hip, and the arms' styles (all raise forward, never below rest).
   mechStep: { slot: 'B', code: 21 },
   mechSwing: { slot: 'B', code: 22 }, // an arm swinging with the gait
@@ -146,15 +149,74 @@ const settle = (g: number): number => {
   return v < 1 ? k * k : 0;
 };
 
-/** How far a mech's head may turn either way, and how far its torso twists at most (radians). */
+/** How far a mech's head may turn either way (on its torso), and how far its torso twists at most (radians), but for a spinner's. */
 export const MECH_HEAD_MAX = 0.75;
-export const MECH_TWIST_MAX = 0.2;
+export const MECH_TWIST_MAX = 0.62;
+
+/**
+ * A mech's torso temper, from its phase `m` (so from its id; Ed, 2026-12-10: "Some mechs can just be rotating back
+ * and forth, or simply spinning, and at different speeds"): about one in eight spins its torso right round, one in
+ * six sweeps it from side to side, and the rest turn at the waist toward the riders as they come (`late` ones late
+ * and fast). A burning mech only turns toward them, jerkily and less.
+ */
+export function mechTemper(m: number): 'spin' | 'sweep' | 'late' | 'track' {
+  const j = fract(m * 5 + 0.71);
+  return j < 0.12 ? 'spin' : j < 0.3 ? 'sweep' : j < 0.45 ? 'late' : 'track';
+}
+
+/**
+ * A mech torso's turn about the upright at the waist (radians), and how far its head may follow the riders (0 to 1).
+ * `amp` scales the idle twist (`look.mechMotion`, faded with distance in the shader); `turn` the temper's own turns
+ * (`look.mechMotion` times `look.mechTrack`, not faded, so a mech far off already stands turned). `cam` is the camera
+ * in the model's frame, relative to the waist across (x, z), and `along` how far ahead of the camera the mech is
+ * (metres); `speed` the riders' speed (m/s).
+ *
+ * Turning toward the riders (Ed, 2026-12-10: "I also don't see enough mechs turning at the waist as I approach"):
+ * a mech facing you stands looking off to one side; when you come within 150 to 200 m (a late one, 70 to 100 m) it
+ * swings round to face you over about a second (0.8 to 1.3 s; a late one in under half), easing in and out with a
+ * small overshoot, then keeps turned toward you, up to 30 to 34°, while you are in front of it. One facing away looks
+ * back over its shoulder, toward the side you are on, by 26 to 32°.
+ */
+export function mechTorsoYaw(m: number, hurt: boolean, toward: boolean, t: number, amp: number, turn: number, cam: readonly number[] | undefined, along: number, speed: number): { yaw: number; follow: number } {
+  const r = 0.75 + 0.5 * fract(m * 7);
+  const idle = (0.15 * Math.sin(t * 1.25 * r + Math.PI * 2 * m) + 0.05 * Math.sin(t * 3.25 * r + Math.PI * 4 * m)) * amp;
+  if (turn < 0.001) return { yaw: idle, follow: 1 };
+  const j1 = fract(m * 11 + 0.13);
+  const j3 = fract(m * 13 + 0.29);
+  const sg = j3 < 0.5 ? -1 : 1;
+  const temper = mechTemper(m);
+  const lim = (x: number): number => Math.min(MECH_TWIST_MAX, Math.max(-MECH_TWIST_MAX, x));
+  if (!hurt && temper === 'spin') return { yaw: sg * t * (0.5 + 2 * j1) * turn, follow: 0 };
+  if (!hurt && temper === 'sweep') return { yaw: lim(idle * 0.3 + sg * (0.4 + 0.2 * j3) * Math.sin(t * (0.8 + 1.7 * j1) + Math.PI * 2 * m) * turn), follow: 1 };
+  const late = temper === 'late';
+  const d0 = late ? 70 + 30 * j1 : 150 + 50 * j1;
+  const dur = late ? 0.45 : 0.8 + 0.5 * j3;
+  let u = cam ? (d0 - along) / (Math.max(speed, 15) * dur) : -1;
+  if (hurt) u = Math.floor(u * 5) / 5;
+  const yaw0 = (toward ? sg * (0.35 + 0.15 * j1) : 0) * turn + idle;
+  if (u <= 0 || !cam) return { yaw: lim(yaw0), follow: 1 };
+  const v = Math.sin(Math.PI * Math.min(1, Math.max(0, (u - 0.55) / 0.85)));
+  const e = sstep(0, 1, u) + 0.15 * v * v;
+  const want = wrap((toward ? Math.PI / 2 : -Math.PI / 2) - Math.atan2(cam[2], cam[0]));
+  const front = sstep(0, 0.4, Math.cos(want));
+  const a = 0.52 + 0.08 * j3;
+  const side = Math.min(1, Math.max(-1, Math.sin(want) * 12 + sg * 0.5));
+  const target = (front * Math.min(a, Math.max(-a, want)) + (1 - front) * (0.45 + 0.1 * j1) * side) * turn;
+  return { yaw: lim(yaw0 + (target + 0.3 * idle - yaw0) * e), follow: 1 };
+}
+
+/** What the shader needs besides a vertex: the riders' speed (m/s) and `look.mechTrack`. */
+export interface MechScene {
+  speed?: number;
+  track?: number;
+}
 
 /**
  * A heavy mech's motion at a time, as the shader has it (for the tests, and for anyone tuning): from a vertex's
  * `aMoveA` and `aMoveB`, the outer turn's twist (about the upright) and roll (about the road's line) through pivot A,
  * the lift (added to y after the turns, model units), and the inner turn's angle about its axis through pivot B.
- * `amp` is `look.mechMotion` (0 is still); `cam`, the camera in the model's frame, turns the head to follow it.
+ * `amp` is `look.mechMotion` (0 is still); `cam`, the camera in the model's frame (the model at the origin, the road
+ * along z, the riders coming from +z), turns the torso (`mechTorsoYaw`) and the head to follow it.
  *
  * Every part of one mech shares the model's phase `m` (from its id): its rate (0.75 to 1.25 of a 3.2 s gait) and
  * whether it steps (six in ten) or stands shifting its weight come from it, so no two mechs move in unison. A
@@ -162,16 +224,19 @@ export const MECH_TWIST_MAX = 0.2;
  * rolls toward the leg it stands on, and its arms swing with the gait. A burning one (`Hurt`) moves less than half
  * as much, at five jerks a second, and never steps.
  */
-export function mechTurns(aA: readonly number[], aB: readonly number[], t: number, amp: number, cam?: readonly number[]): { yaw: number; roll: number; lift: number; inner: number } {
+export function mechTurns(aA: readonly number[], aB: readonly number[], t: number, amp: number, cam?: readonly number[], scene: MechScene = {}): { yaw: number; roll: number; lift: number; inner: number } {
   const out = { yaw: 0, roll: 0, lift: 0, inner: 0 };
   const codeA = Math.floor(aA[3]);
   if (codeA < MECH_A || amp < 0.001) return out;
   const m = aA[3] - codeA;
   const hurt = codeA % 2 === 1;
   const part = Math.floor((codeA - MECH_A) / 2);
+  const torso = part === 0 || part === 3;
+  let turn = amp * (scene.track ?? 1);
   if (hurt) {
     t = Math.floor(t * 5) / 5;
     amp *= 0.45;
+    turn *= 0.45;
   }
   const r = 0.75 + 0.5 * fract(m * 7);
   const st = !hurt && fract(m * 3 + 0.37) < 0.6 ? 1 : 0;
@@ -179,12 +244,14 @@ export function mechTurns(aA: readonly number[], aB: readonly number[], t: numbe
   const liftL = st * footLift(g);
   const liftR = st * footLift(fract(g + 0.5));
   const bob = -(st * 0.018 * (settle(g) + settle(fract(g + 0.5))) + (1 - st) * 0.006 * (0.5 - 0.5 * Math.cos(Math.PI * 4 * g))) * aA[1] * amp;
-  const yaw = (0.15 * Math.sin(t * 0.5 * r + Math.PI * 2 * m) + 0.05 * Math.sin(t * 1.3 * r + Math.PI * 4 * m)) * amp;
+  const rel = cam ? [cam[0] - aA[0], cam[1] - aA[1], cam[2] - aA[2]] : undefined;
+  const ty = torso ? mechTorsoYaw(m, hurt, part === 3, t, amp, turn, rel, cam ? cam[2] : 0, scene.speed ?? 55) : { yaw: 0, follow: 1 };
+  const yaw = ty.yaw;
   const codeB = Math.floor(aB[3]);
   const f = Math.floor((aB[3] - codeB) * 1024);
   const heading = (Math.floor(f / 16) / 64) * Math.PI * 2;
   const own = (f % 16) / 16;
-  if (part === 0) {
+  if (torso) {
     out.yaw = yaw;
     out.roll = (st * 0.03 * (liftR - liftL) + (1 - st) * 0.02 * Math.sin(Math.PI * 2 * g)) * amp;
     out.lift = bob;
@@ -228,8 +295,8 @@ export function mechTurns(aA: readonly number[], aB: readonly number[], t: numbe
     let head = scan * amp;
     if (cam) {
       const want = wrap(heading - Math.atan2(cam[2] - aB[2], cam[0] - aB[0]));
-      const front = sstep(0.1, 0.5, Math.cos(want));
-      const track = Math.min(MECH_HEAD_MAX, Math.max(-MECH_HEAD_MAX, want - yaw));
+      const front = sstep(0.1, 0.5, Math.cos(want)) * ty.follow;
+      const track = Math.min(MECH_HEAD_MAX, Math.max(-MECH_HEAD_MAX, wrap(want - yaw)));
       head = head + (track - head) * front * 0.85 * Math.min(1, amp);
     }
     out.inner = Math.min(MECH_HEAD_MAX, Math.max(-MECH_HEAD_MAX, head));
@@ -255,8 +322,8 @@ function turn(p: number[], pivot: readonly number[], ax: readonly number[], angl
 }
 
 /** Where a mech's vertex at `p` is drawn at time `t` (as the shader moves it): for the tests. */
-export function mechMove(aA: readonly number[], aB: readonly number[], p: readonly number[], t: number, amp = 1, cam?: readonly number[]): number[] {
-  const q = mechTurns(aA, aB, t, amp, cam);
+export function mechMove(aA: readonly number[], aB: readonly number[], p: readonly number[], t: number, amp = 1, cam?: readonly number[], scene: MechScene = {}): number[] {
+  const q = mechTurns(aA, aB, t, amp, cam, scene);
   let out = [p[0], p[1], p[2]];
   const codeB = Math.floor(aB[3]);
   if (codeB >= 1) {
@@ -311,29 +378,68 @@ float nfAngleB(float code, float P, float t, float d) {
 }
 
 uniform float uMechMotion;
+uniform float uMechTrack;
+uniform float uMechSpeed;
 vec3 nfLift = vec3(0.0);
 float nfFootLift(float g) { float u = g / 0.3; return u < 1.0 ? sin(3.14159265 * u * sqrt(u)) : 0.0; }
 float nfSettle(float g) { float v = fract(g - 0.3) / 0.2; float k = sin(3.14159265 * v); return v < 1.0 ? k * k : 0.0; }
+float nfFollow = 1.0;
+// mechTorsoYaw in motion.ts, line for line: the torso's turn at the waist (and in nfFollow how far the head may follow).
+float nfTorsoYaw(float m, float hurt, float toward, float t, float amp, float turn, vec3 cam, float along) {
+  float r = 0.75 + 0.5 * fract(m * 7.0);
+  float idle = (0.15 * sin(t * 1.25 * r + 6.2831853 * m) + 0.05 * sin(t * 3.25 * r + 12.5663706 * m)) * amp;
+  nfFollow = 1.0;
+  if (turn < 0.001) return idle;
+  float j1 = fract(m * 11.0 + 0.13);
+  float j2 = fract(m * 5.0 + 0.71);
+  float j3 = fract(m * 13.0 + 0.29);
+  float sg = j3 < 0.5 ? -1.0 : 1.0;
+  float L = ${MECH_TWIST_MAX.toFixed(2)};
+  if (hurt < 0.5 && j2 < 0.12) { nfFollow = 0.0; return sg * mod(t * (0.5 + 2.0 * j1), 6.2831853) * turn; }
+  if (hurt < 0.5 && j2 < 0.3) return clamp(idle * 0.3 + sg * (0.4 + 0.2 * j3) * sin(t * (0.8 + 1.7 * j1) + 6.2831853 * m) * turn, -L, L);
+  bool late = j2 < 0.45;
+  float d0 = late ? 70.0 + 30.0 * j1 : 150.0 + 50.0 * j1;
+  float dur = late ? 0.45 : 0.8 + 0.5 * j3;
+  float u = (d0 - along) / (max(uMechSpeed, 15.0) * dur);
+  if (hurt > 0.5) u = floor(u * 5.0) / 5.0;
+  float yaw0 = (toward > 0.5 ? sg * (0.35 + 0.15 * j1) : 0.0) * turn + idle;
+  if (u <= 0.0) return clamp(yaw0, -L, L);
+  float v = sin(3.14159265 * clamp((u - 0.55) / 0.85, 0.0, 1.0));
+  float e = smoothstep(0.0, 1.0, u) + 0.15 * v * v;
+  float want = (toward > 0.5 ? 1.5707963 : -1.5707963) - atan(cam.z, cam.x);
+  want = atan(sin(want), cos(want));
+  float front = smoothstep(0.0, 0.4, cos(want));
+  float a = 0.52 + 0.08 * j3;
+  float side = clamp(sin(want) * 12.0 + sg * 0.5, -1.0, 1.0);
+  float target = (front * clamp(want, -a, a) + (1.0 - front) * (0.45 + 0.1 * j1) * side) * turn;
+  return clamp(yaw0 + (target + 0.3 * idle - yaw0) * e, -L, L);
+}
 // A heavy mech's part (codeA from ${MECH_A}): mechTurns in motion.ts, line for line.
 void nfMech(float codeA, float codeB) {
   float amp = uMechMotion * (1.0 - smoothstep(140.0, 220.0, distance(cameraPosition, modelMatrix[3].xyz)));
-  if (amp < 0.001) return;
+  float turn = uMechMotion * uMechTrack;
+  float part = floor((codeA - ${MECH_A.toFixed(1)}) / 2.0);
+  bool torso = part < 0.5 || part > 2.5;
+  // Beyond 220 m only the torso's own turn (a mech far off already stands turned): nothing else moves.
+  if (amp < 0.001 && (!torso || turn < 0.001)) return;
   float m = aMoveA.w - codeA;
   float hurt = mod(codeA, 2.0);
-  float part = floor((codeA - ${MECH_A.toFixed(1)}) / 2.0);
   float t = uMoveTime;
-  if (hurt > 0.5) { t = floor(t * 5.0) / 5.0; amp *= 0.45; }
+  if (hurt > 0.5) { t = floor(t * 5.0) / 5.0; amp *= 0.45; turn *= 0.45; }
   float r = 0.75 + 0.5 * fract(m * 7.0);
   float st = (hurt < 0.5 && fract(m * 3.0 + 0.37) < 0.6) ? 1.0 : 0.0;
   float g = fract(t * r / 3.2 + m);
   float liftL = st * nfFootLift(g);
   float liftR = st * nfFootLift(fract(g + 0.5));
   float bob = -(st * 0.018 * (nfSettle(g) + nfSettle(fract(g + 0.5))) + (1.0 - st) * 0.006 * (0.5 - 0.5 * cos(12.5663706 * g))) * aMoveA.y * amp;
-  float yaw = (0.15 * sin(t * 0.5 * r + 6.2831853 * m) + 0.05 * sin(t * 1.3 * r + 12.5663706 * m)) * amp;
+  // The camera in the model's frame (its columns are square: turned and scaled, never sheared).
+  vec3 rel = cameraPosition - modelMatrix[3].xyz;
+  vec3 cam = vec3(dot(modelMatrix[0].xyz, rel) / dot(modelMatrix[0].xyz, modelMatrix[0].xyz), dot(modelMatrix[1].xyz, rel) / dot(modelMatrix[1].xyz, modelMatrix[1].xyz), dot(modelMatrix[2].xyz, rel) / dot(modelMatrix[2].xyz, modelMatrix[2].xyz));
+  float yaw = torso ? nfTorsoYaw(m, hurt, part > 2.5 ? 1.0 : 0.0, t, amp, turn, cam - aMoveA.xyz, rel.z) : 0.0;
   float f = floor((aMoveB.w - codeB) * 1024.0);
   float h = floor(f / 16.0) / 64.0 * 6.2831853;
   float own = mod(f, 16.0) / 16.0;
-  if (part < 0.5) {
+  if (torso) {
     float roll = (st * 0.03 * (liftR - liftL) + (1.0 - st) * 0.02 * sin(6.2831853 * g)) * amp;
     nfRA = nfRot(vec3(0.0, 1.0, 0.0), yaw) * nfRot(vec3(0.0, 0.0, 1.0), roll);
     nfLift = vec3(0.0, bob, 0.0);
@@ -372,12 +478,12 @@ void nfMech(float codeA, float codeB) {
   }
   if (codeB > 30.5) {
     float head = (0.32 * sin(t * 0.37 * r + 18.8495559 * m) + 0.12 * sin(t * 1.1 * r + 6.2831853 * m)) * amp;
-    // Turned to follow the camera (the riders) while it is in front of the head.
-    vec3 cam = (inverse(modelMatrix) * vec4(cameraPosition, 1.0)).xyz;
+    // Turned to follow the camera (the riders) while it is in front of the head (not on a spinning torso).
     float want = h - atan(cam.z - aMoveB.z, cam.x - aMoveB.x);
     want = atan(sin(want), cos(want));
-    float front = smoothstep(0.1, 0.5, cos(want));
-    float track = clamp(want - yaw, -${MECH_HEAD_MAX.toFixed(2)}, ${MECH_HEAD_MAX.toFixed(2)});
+    float front = smoothstep(0.1, 0.5, cos(want)) * nfFollow;
+    float tw = want - yaw;
+    float track = clamp(atan(sin(tw), cos(tw)), -${MECH_HEAD_MAX.toFixed(2)}, ${MECH_HEAD_MAX.toFixed(2)});
     head = head + (track - head) * front * 0.85 * min(1.0, amp);
     nfRB = nfRot(vec3(0.0, 1.0, 0.0), clamp(head, -${MECH_HEAD_MAX.toFixed(2)}, ${MECH_HEAD_MAX.toFixed(2)}));
   } else {
@@ -415,10 +521,12 @@ vec3 nfMoveP(vec3 p) {
  * Add the motion to a material's vertex shader (call from its onBeforeCompile, before the bend). The turns are worked
  * out once per vertex, at the top of main, and applied to its normal and its place.
  */
-export function addMotion(shader: { uniforms: Record<string, unknown>; vertexShader: string }, time: { value: number }, mech: { value: number } = { value: 1 }, idle: { value: number } = time): void {
+export function addMotion(shader: { uniforms: Record<string, unknown>; vertexShader: string }, time: { value: number }, mech: { value: number } = { value: 1 }, idle: { value: number } = time, track: { value: number } = { value: 1 }, speed: { value: number } = { value: 55 }): void {
   shader.uniforms.uMoveTime = time;
   shader.uniforms.uIdleTime = idle;
   shader.uniforms.uMechMotion = mech;
+  shader.uniforms.uMechTrack = track;
+  shader.uniforms.uMechSpeed = speed;
   let v = shader.vertexShader.replace('#include <common>', `#include <common>\n${GLSL}`);
   v = v.replace('void main() {', 'void main() {\n  nfMotion(position);');
   v = v.replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nobjectNormal = nfRA * (nfRB * objectNormal);');

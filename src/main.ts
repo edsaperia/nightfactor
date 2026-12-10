@@ -250,6 +250,8 @@ if (params.has('flock')) look.flock = Number(params.get('flock')) || 0;
 if (params.has('ripple')) look.ripple = Number(params.get('ripple')) || 0;
 // ?mechmotion=0 stands the heavy mechs still (src/render/motion.ts); a share between.
 if (params.has('mechmotion')) look.mechMotion = Number(params.get('mechmotion')) || 0;
+// ?mechtrack=0 stops the mechs' torsos turning toward the riders, sweeping and spinning: the idle twist alone.
+if (params.has('mechtrack')) look.mechTrack = Number(params.get('mechtrack')) || 0;
 // ?obstaclemotion=0 stands the obstacles' idle motion still (src/render/motion.ts); 0.3 to 0.4 is about the slow motions' rates before 2026-12-09.
 if (params.has('obstaclemotion')) look.obstacleMotion = Number(params.get('obstaclemotion')) || 0;
 if (params.has('leanmodel')) look.laneLeanModel = Number(params.get('leanmodel')) || 0;
@@ -1441,6 +1443,7 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'flock', 0, 1, 0.05).name('flock (0 = before: tidier packs, stiff lane change)');
   looks.add(look, 'ripple', 0, 1, 0.05).name('ripple front to back (0 = the convoy alone)');
   looks.add(look, 'mechMotion', 0, 1.5, 0.05).name('mechs moving (0 = still)');
+  looks.add(look, 'mechTrack', 0, 1.5, 0.05).name('mech torsos turn to you, sweep, spin (0 = idle twist)');
   looks.add(look, 'obstacleMotion', 0, 2, 0.05).name('obstacles moving, rate (0 = still)');
   looks.add(look, 'jumpHeight', 0, 1.5, 0.05).name('jump height (0 = old)');
   looks.add(look, 'jumpTricks', 0, 1, 1).name('jump tricks (lone rider)');

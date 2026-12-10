@@ -79,6 +79,8 @@ interface Frame {
   hurt: boolean;
   /** how far its torso is turned to stand (another pose), radians */
   pose: number;
+  /** it faces you (its torso's own motion code says so, for turning toward the riders: motion.ts `mechTorsoYaw`) */
+  toward?: boolean;
 }
 
 /** Build a part of a mech moving (motion.ts) when it moves, still otherwise. `offset` 0.5 is its right side. */
@@ -87,7 +89,10 @@ function part(f: Frame, kind: MotionKind, pivot: V3, axis: V3 | null, build: () 
   else build();
 }
 /** An outer part's kind, a burning mech's own when it burns. */
-const outer = (f: Frame, kind: 'mechTorso' | 'mechPelvis' | 'mechLeg'): MotionKind => (f.hurt ? `${kind}Hurt` : kind);
+const outer = (f: Frame, kind: 'mechTorso' | 'mechPelvis' | 'mechLeg'): MotionKind => {
+  const k = kind === 'mechTorso' && f.toward ? 'mechTorsoToward' : kind;
+  return f.hurt ? `${k}Hurt` : k;
+};
 /**
  * An arm (or a shoulder weapon) turning about `axis` at `pivot`, in its style. The axis is square to the road, not to a
  * torso turned to stand in another pose, so a raised arm goes up the road and reaches no further across.
@@ -514,7 +519,7 @@ export function heavyMech(k: Kit, H: number, b: number, rng: Rng, design: MechDe
   const s = H / 12;
   const st = STANCE[design];
   const hipY = H * st.hip;
-  const f: Frame = { k, s, paint, b, live: b !== 2, moves: true, hurt: b === 2, pose: b === 1 ? 0.35 : 0 };
+  const f: Frame = { k, s, paint, b, live: b !== 2, moves: true, hurt: b === 2, pose: b === 1 ? 0.35 : 0, toward };
   k.trim = 0.5;
   k.tint = 0.6;
   k.frame([cx, 0, 0], [0, toward ? Math.PI : 0, 0], 1, () => {
