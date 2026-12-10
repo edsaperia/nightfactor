@@ -260,7 +260,9 @@ export class Headlights {
     // The beam in the air, from the lamp, turned with the bike.
     const c = this.cones;
     const k = Math.max(0, cone * headlightLook.cones);
-    this.s.set(1, 1, 1);
+    // It sinks with the pitch only as far as the lamp is high: its far end stays BEAM_CLEAR above the road under the bike
+    // (Ed, 2026-12-10: a sharp front edge where it went into the road and the road hid the rest).
+    this.s.set(1, beamSink(p.y - root.position.y), 1);
     c.setMatrixAt(i, this.m.compose(p, this.q, this.s));
     c.setColorAt(i, this.col.copy(color).multiplyScalar(k));
   }
@@ -296,13 +298,28 @@ export class Headlights {
   }
 }
 
+/** how long the beam in the air is, metres */
+const BEAM_LENGTH = 13;
+/** the least height its far end keeps above the road under the bike, metres */
+export const BEAM_CLEAR = 0.3;
+
+/**
+ * How much of its pitch the beam in the air sinks by (its height scale, 0..1), for a lamp `lampHigh` metres above the
+ * road under the bike: all of it if the far end then stays BEAM_CLEAR above the road, less if not, none if the lamp is
+ * that low already.
+ */
+export function beamSink(lampHigh: number): number {
+  const drop = BEAM_LENGTH * Math.sin(headlightLook.pitch) * 0.5;
+  return Math.max(0, Math.min(1, (lampHigh - BEAM_CLEAR) / drop));
+}
+
 /**
  * The soft beam in the air: a flat wedge from the lamp, spreading as the beam does and sinking with its
  * pitch, brightest near the lamp and gone by its end. In the bike's own space (forward -z). (An upright
  * fin along it as well read as a hard streak from the chase camera.)
  */
 function coneGeometry(): THREE.BufferGeometry {
-  const len = 13;
+  const len = BEAM_LENGTH;
   const seg = 12;
   const pos: number[] = [];
   const uv: number[] = [];

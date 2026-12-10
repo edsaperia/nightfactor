@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { applyBend } from '../src/render/bend';
-import { applyHeadlights, HEADLIGHT_CAP, headlights, Headlights, withoutHeadlights } from '../src/render/headlights';
+import { applyHeadlights, BEAM_CLEAR, beamSink, HEADLIGHT_CAP, headlightLook, headlights, Headlights, withoutHeadlights } from '../src/render/headlights';
 import { MAX_SCORE } from '../src/sim/primes';
 
 function shaderFor(lib: 'standard' | 'lambert' | 'basic') {
@@ -82,5 +82,15 @@ describe('the headlights', () => {
     expect(headlights.uHeadCount.value).toBe(HEADLIGHT_CAP);
     lights.clear();
     expect(headlights.uHeadCount.value).toBe(0);
+  });
+
+  it('keeps the beam in the air out of the road: its far end stays above the road under the bike (Ed, 2026-12-10)', () => {
+    const drop = 13 * Math.sin(headlightLook.pitch) * 0.5;
+    for (const high of [0, 0.2, 0.4, 0.6, 0.8, 1.0, 1.5, 3]) {
+      const end = high - drop * beamSink(high);
+      expect(end).toBeGreaterThanOrEqual(Math.min(high, BEAM_CLEAR) - 1e-9);
+    }
+    // A lamp high enough sinks with the whole pitch, as before.
+    expect(beamSink(BEAM_CLEAR + drop + 0.1)).toBe(1);
   });
 });
