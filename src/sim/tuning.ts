@@ -185,6 +185,12 @@ export const tuning = {
   riderKeepsWay: true,
   riderWayTime: 0.5,
   /**
+   * ...judging a mech's foot as it will be when you meet it (Ed, 2026-12-10, "Unfair": seed 4753, a 29 rode up the one
+   * lane a stomp was about to leave open, then stopped in it when the foot came down, so a lone 22 met every lane shut):
+   * a stomp to come counts as shut and a lift to come as open. Off for codes made before rules 18.
+   */
+  wayFeet: true,
+  /**
    * Columns (Ed, 2026-12-10: "A fun occasional setpiece would be a column of cones; it would be fun to plow through
    * them"; then "It would be nice to also occasionally have columns of cars/buses (traffic jams) as well. And columns of
    * tanks too (tank platoon). They can be 2s; no 1s in this game"): now and then a long column runs down one lane, or two
