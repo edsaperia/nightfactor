@@ -207,3 +207,66 @@ describe('riders are built as people are (Ed, 2026-12-10: "make them more humanl
     }
   });
 });
+
+describe('riders\' legs are a person\'s girth (Ed, 2026-12-10: "Biker legs ... seem too skinny in general")', () => {
+  /**
+   * How far the leg's surface stands off its bone at `at` along it (a share of the bone): the legs are tapered
+   * tubes, so measured at either end of the bone and taken between them.
+   */
+  const girth = (bike: Bike, side: string, bone: 'thigh' | 'shin', at: number) => {
+    bike.setPose(REST);
+    bike.group.updateMatrixWorld(true);
+    let leg: THREE.Object3D | null = null;
+    let rig: THREE.Object3D | null = null;
+    bike.group.traverse((o) => {
+      if (o.userData.bone === `leg${side}`) leg = o;
+      if (!rig && o.userData.body) rig = o;
+    });
+    const l = leg as unknown as THREE.Object3D;
+    const info = (rig as unknown as THREE.Object3D).userData.body as { legs: { hp: THREE.Vector3; knee: THREE.Vector3; foot: THREE.Vector3 }[] };
+    const lm = info.legs[side === 'L' ? 0 : 1];
+    // in the leg's own space (from the hip joint), in the rider's own metres
+    const a = bone === 'thigh' ? new THREE.Vector3() : lm.knee.clone().sub(lm.hp);
+    const b = bone === 'thigh' ? lm.knee.clone().sub(lm.hp) : lm.foot.clone().sub(lm.hp);
+    const axis = b.clone().sub(a);
+    const len = axis.length();
+    axis.normalize();
+    const toLeg = l.matrixWorld.clone().invert();
+    const ends = [0, 0];
+    const p = new THREE.Vector3();
+    l.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || !m.visible || (m.material as THREE.MeshBasicMaterial).isMeshBasicMaterial) return;
+      const pos = m.geometry.getAttribute('position');
+      const mat = toLeg.clone().multiply(m.matrixWorld);
+      for (let i = 0; i < pos.count; i++) {
+        p.fromBufferAttribute(pos, i).applyMatrix4(mat).sub(a);
+        const t = p.dot(axis) / len;
+        const r = p.addScaledVector(axis, -p.dot(axis)).length();
+        // (the other bone of a sharply bent leg passes nearby, further off)
+        if (r > 0.2) continue;
+        if (Math.abs(t) < 0.03) ends[0] = Math.max(ends[0], r);
+        if (Math.abs(t - 1) < 0.03) ends[1] = Math.max(ends[1], r);
+      }
+    });
+    return ends[0] + (ends[1] - ends[0]) * at;
+  };
+
+  it('the thigh about 0.048 of the height across its middle, the calf about 0.034 (before: 0.033 and 0.026)', () => {
+    // (the exo-bikes' riders are left out: their armour plate stands out over the knee)
+    for (const era of ['today', 'phase', 'light'] as const) {
+      for (const prime of [2, 7, 11, 17, 29]) {
+        const bike = generateBike(prime, { tier: primeTier(prime), era });
+        for (const side of ['L', 'R']) {
+          const thigh = girth(bike, side, 'thigh', 0.4) / HEIGHT;
+          const calf = girth(bike, side, 'shin', 0.25) / HEIGHT;
+          expect(thigh, `${era} ${prime} thigh`).toBeGreaterThan(0.038);
+          expect(thigh, `${era} ${prime} thigh`).toBeLessThan(0.06);
+          expect(calf, `${era} ${prime} calf`).toBeGreaterThan(0.029);
+          expect(calf, `${era} ${prime} calf`).toBeLessThan(0.045);
+        }
+        bike.dispose();
+      }
+    }
+  });
+});
