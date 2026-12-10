@@ -57,9 +57,9 @@ describe('who can fight', () => {
   });
 
   it('neighbours fight: with a gun within 130 m along (across a row), hand to hand within 24 m, three lanes across; never side by side', () => {
-    // A gunner (Longbow or Hailstorm) and a brawler, and two brawlers.
+    // A gunner and a brawler, and two brawlers (60045 a brawler among the heavy mechs; 60036 was until Ed's concepts joined the titans).
     const gun = model(163, 60000, 'titan');
-    const fist = model(163, 60036, 'titan');
+    const fist = model(163, 60045, 'titan');
     expect(gun.fight!.gun).toBe(true);
     expect(fist.fight!.gun).toBe(false);
     expect(canDuel(stand(1, gun, 0, 60), stand(2, fist, 2, 60))).toBe(true);
@@ -120,7 +120,7 @@ describe('who can fight', () => {
 describe('fighting', () => {
   it('each turns its torso or turret to face its opponent', () => {
     const f = stand(1, model(163, 60000, 'titan'), 1, 62);
-    const g = stand(2, model(163, 60036, 'titan'), 3, 62);
+    const g = stand(2, model(163, 60045, 'titan'), 3, 62);
     for (const [s, o] of [[f, g], [g, f]] as const) {
       const target = fighterPoint(o, o.fight.chest);
       const yaw = yawToward(s, target);
@@ -154,7 +154,7 @@ describe('fighting', () => {
 
   it('nothing a fight draws crosses an open lane at ride height: tracers high, a tank\'s flash over its lane, sparks high', () => {
     const scenes: Fighter[][] = [
-      [stand(1, model(163, 60000, 'titan'), 1, 62), stand(2, model(163, 60036, 'titan'), 3, 62), stand(3, model(163, 60013, 'titan'), -3, 70), stand(4, model(163, 60024, 'titan'), -2, 82)],
+      [stand(1, model(163, 60000, 'titan'), 1, 62), stand(2, model(163, 60045, 'titan'), 3, 62), stand(3, model(163, 60013, 'titan'), -3, 70), stand(4, model(163, 60024, 'titan'), -2, 82)],
       [stand(5, model(79, 60019, 'industry'), -2, 36), stand(6, model(79, 60025, 'industry'), -3, 56), stand(7, model(79, 60013, 'industry'), 2, 44), stand(8, model(79, 60078, 'industry'), 1, 60)],
     ];
     for (const fighters of scenes) {
@@ -239,6 +239,6 @@ describe('fighting a mech beside the road', () => {
     d.update([{ ...road, partner: -2 }, s], 0, 1 / 60, 0);
     expect(d.fighting).toEqual([]);
     // Two hand-to-hand fighters never fight across the roadside.
-    expect(canDuel(stand(1, model(163, 60036, 'titan'), 1, 60), { ...s, fight: { ...s.fight, gun: false } })).toBe(false);
+    expect(canDuel(stand(1, model(163, 60045, 'titan'), 1, 60), { ...s, fight: { ...s.fight, gun: false } })).toBe(false);
   });
 });

@@ -15,6 +15,7 @@ import { STAGE_VARIANTS, type Stage } from '../sim/stages';
 import { CLASS_SHAPE, classForLevel, colossusTier, hugeKind, hugeStackHeight, PILLAR_DECK, type MachineClass, type SizeClass } from '../sim/sizeClasses';
 import { launchCrawler, militaryTransporter, radarCrawler, siegeTower } from './hugeVehicles';
 import { aim, tankBody, TANK_PAINTS, type TankSpec, type TankState, type TankStyle } from './tanks';
+import { bastionMech, hunchMech, hunkerMech, ovoidMech, stiltMech } from './mechConcepts';
 import { FACTION_IDS, FACTIONS, felledMech, type Faction, heavyMech, linePlan, scoutMech, siegeMech, fortressMech, MECH_DESIGNS, planName, MECH_NAMES, type MechDesign, type MechFoot } from './mechs';
 import { CAMO_PATTERNS, CAMO_SETS, HAZARD_SET } from './camo';
 import { AMBER, BUILDERS, buildSpire, buildStack, C, Kit, type Model } from './obstacleModels';
@@ -141,6 +142,8 @@ function designOf(rng: Rng, designs: readonly MechDesign[] = MECH_DESIGNS): Mech
 }
 /** `?faction=neon` (or any faction) dresses every mech in that livery; `?faction=none` the old paints, for review. */
 const MECH_FACTION = PREVIEW_PARAMS?.get('faction') ?? null;
+/** `?concept=bastion` (or hunker, ovoid, hunch, stilt): that one of Ed's concepts (mechConcepts.ts) wherever its class and lanes come, for review. */
+const MECH_CONCEPT = PREVIEW_PARAMS?.get('concept') ?? null;
 function mechOf(k: Kit, H: number, b: number, rng: Rng, cx = 0, wide = 0, designs: readonly MechDesign[] = MECH_DESIGNS, foot?: MechFoot, line = false): MachineBuilt {
   const d = designOf(rng, designs);
   const toward = range(rng, 0, 1) < 0.5;
@@ -187,6 +190,28 @@ function siegeOf(k: Kit, H: number, b: number, rng: Rng, lanes: 2 | 3, foot?: Me
   const half = ((lanes - 1) * COLUMN) / 2;
   return siegeMech(k, H, b % 3, rng, half, half, toward, foot, faction, lanes === 3, !!walk);
 }
+/**
+ * Ed's five concepts (mechConcepts.ts; Ed, 2026-12-10: "Some other mech concepts you might like to make while you're at
+ * it"): facing away or toward you and in a faction's livery from the build's dice, as the other mechs are. A walker
+ * faces the way it walks.
+ */
+function conceptDice(rng: Rng, walk?: 'toward' | 'away'): { toward: boolean; faction: Faction | undefined } {
+  const dice = range(rng, 0, 1) < 0.5;
+  const picked = pick(rng, FACTION_IDS);
+  const faction = MECH_FACTION === 'none' ? undefined : (FACTION_IDS as string[]).includes(MECH_FACTION ?? '') ? (MECH_FACTION as Faction) : picked;
+  return { toward: walk ? walk === 'toward' : MECH_FACE ? MECH_FACE === 'toward' : dice, faction };
+}
+function hunchOf(k: Kit, H: number, b: number, rng: Rng, foot?: MechFoot, walk?: 'toward' | 'away'): MachineBuilt {
+  const { toward, faction } = conceptDice(rng, walk);
+  return hunchMech(k, H, b % 3, rng, COLUMN / 2, COLUMN / 2, toward, foot, faction, !!walk);
+}
+const CONCEPT_BUILDS = SCOUT_BUILDS;
+function ovoidOf(k: Kit, H: number, b: number, rng: Rng): MachineBuilt {
+  const { toward, faction } = conceptDice(rng);
+  return ovoidMech(k, H, b % 3, rng, toward, faction);
+}
+/** The stilt lander's height against the titans' box: 12.6 units, its hull carried high over its three lanes. */
+const STILT = 1.8;
 /** The siege mechs' heights against their class's box: 7.0 units in the industry box (67 to 97), 9.6 for the titans. */
 const SIEGE_INDUSTRY = 1.75;
 const SIEGE = 1.6;
@@ -307,6 +332,8 @@ export const MACHINES: Variant[] = [
   machine('crawler-crane', 'crawler crane, boom down', 'industry', 1, 2, crawlerCrane),
   // The scouts (Ed, 2026-12-10, question 567), in the light mechs' place: one lane; over two lanes, the siege mechs.
   { ...machine('light-mech', 'scout mech', 'industry', 1, 4, (k, box, b, rng) => scoutOf(k, box.H * SCOUT_INDUSTRY, b, rng)), builds: 3, buildName: SCOUT_BUILDS, tallness: SCOUT_INDUSTRY * 1.15 },
+  // The egg walker (mechConcepts.ts; Ed, 2026-12-10, his concepts), a scout: here and among the scouts of 37 to 61.
+  { ...machine('ovoid-scout', 'egg walker scout', 'industry', 1, 2, (k, box, b, rng) => ovoidOf(k, box.H * SCOUT_INDUSTRY, b, rng)), buildName: CONCEPT_BUILDS, tallness: SCOUT_INDUSTRY * 1.15 },
   {
     ...machine('light-mech-striding', 'siege mech over two lanes', 'industry', 2, 1, (k, box, b, rng) => siegeOf(k, box.H * SIEGE_INDUSTRY, b, rng, 2)),
     builds: 3, buildName: SIEGE_BUILDS, tallness: SIEGE_INDUSTRY * 1.15,
@@ -335,6 +362,30 @@ export const MACHINES: Variant[] = [
   {
     ...machine('light-mech-foot', 'siege mech, a foot moving or walking', 'industry', 2, 0, (k, box, b, rng) => siegeOf(k, box.H * SIEGE_INDUSTRY, 0, rng, 2, footOfBuild(b), walkOfBuild(b))),
     builds: 14, buildName: (b: number) => FOOT_BUILD_NAMES[b], tallness: SIEGE_INDUSTRY * 1.15, foot: true,
+  },
+  // Ed's concepts (mechConcepts.ts; Ed, 2026-12-10): the armoured brick and the crouched gunner among the line mechs
+  // in one lane; the hunchback over two lanes, and wearing a third of the stomping and walking two-lane pieces
+  // (`footVariant`); the stilt lander over three.
+  ...(['war', 'titan'] as const).flatMap((cls) => {
+    const tall = cls === 'war' ? LINE_WAR : 1.7;
+    return [
+      { ...machine(`bastion-mech-${cls}`, 'armoured brick mech', cls, 1, 1, (k, box, b, rng) => { const d = conceptDice(rng); return bastionMech(k, box.H * tall, b % 3, rng, d.toward, d.faction); }), buildName: CONCEPT_BUILDS, tallness: tall * 1.15 },
+      { ...machine(`hunker-mech-${cls}`, 'crouched gunner mech', cls, 1, 1, (k, box, b, rng) => { const d = conceptDice(rng); return hunkerMech(k, box.H * tall, b % 3, rng, d.toward, d.faction); }), buildName: CONCEPT_BUILDS, tallness: tall * 1.15 },
+    ];
+  }),
+  { ...machine('hunch-mech-titan', 'hunchback mech over two lanes', 'titan', 2, 1, (k, box, b, rng) => hunchOf(k, box.H * SIEGE, b, rng)), buildName: CONCEPT_BUILDS, tallness: SIEGE * 1.15 },
+  { ...machine('hunch-mech-industry', 'hunchback mech over two lanes', 'industry', 2, 1, (k, box, b, rng) => hunchOf(k, box.H * SIEGE_INDUSTRY, b, rng)), buildName: CONCEPT_BUILDS, tallness: SIEGE_INDUSTRY * 1.15 },
+  {
+    ...machine('hunch-foot-titan', 'hunchback mech, a foot moving or walking', 'titan', 2, 0, (k, box, b, rng) => hunchOf(k, box.H * SIEGE, 0, rng, footOfBuild(b), walkOfBuild(b))),
+    builds: 14, buildName: (b: number) => FOOT_BUILD_NAMES[b], tallness: SIEGE * 1.15, foot: true,
+  },
+  {
+    ...machine('hunch-foot-industry', 'hunchback mech, a foot moving or walking', 'industry', 2, 0, (k, box, b, rng) => hunchOf(k, box.H * SIEGE_INDUSTRY, 0, rng, footOfBuild(b), walkOfBuild(b))),
+    builds: 14, buildName: (b: number) => FOOT_BUILD_NAMES[b], tallness: SIEGE_INDUSTRY * 1.15, foot: true,
+  },
+  {
+    ...machine('stilt-lander', 'stilt lander over three lanes', 'titan', 3, 1, (k, box, b, rng) => { const d = conceptDice(rng); return stiltMech(k, box.H * STILT, b % 3, rng, COLUMN, COLUMN, d.toward, d.faction); }),
+    buildName: CONCEPT_BUILDS, tallness: STILT * 1.15,
   },
   machine('felled-titan-2', 'felled mech', 'titan', 2, 1, (k, box, b, rng) => felledOf(k, box, 2, b, rng)),
   machine('landship', 'landship', 'titan', 3, 1, landship),
@@ -1346,6 +1397,7 @@ export const CATALOGUE: Variant[] = [
   // place at 47 to 61 and among the trucks of 37 to 46.
   { id: 'scout-heavy', name: 'scout mech', classes: ['heavy'], lanes: 1, weight: 1, builds: 3, buildName: SCOUT_BUILDS, tallness: SCOUT * 1.15, build: (k, box, b, rng) => scoutOf(k, box.H * SCOUT, b, rng) },
   { id: 'scout-truck', name: 'scout mech', classes: ['truck'], lanes: 1, weight: 1, builds: 3, buildName: SCOUT_BUILDS, tallness: SCOUT * 1.15, build: (k, box, b, rng) => scoutOf(k, box.H * SCOUT, b, rng) },
+  { id: 'ovoid-heavy', name: 'egg walker scout', classes: ['heavy'], lanes: 1, weight: 1, builds: 3, buildName: SCOUT_BUILDS, tallness: SCOUT * 1.15, build: (k, box, b, rng) => ovoidOf(k, box.H * SCOUT, b, rng) },
   {
     id: 'old-tanker', name: 'leaking hydrogen tanker', classes: ['heavy'], lanes: 1, weight: 1, builds: 1,
     build(k, box, b, rng, skew) {
@@ -1576,6 +1628,8 @@ export function pickVariant(level: number, id: number, lanes: 1 | 2 | 3 | 4 = 1,
     if (mine.length) list = mine;
   }
   if (!list.length) return null;
+  const forced = MECH_CONCEPT ? list.find((v) => v.id.startsWith(MECH_CONCEPT)) : undefined;
+  if (forced) return { variant: forced, build: hashId(id, 2) % forced.builds };
   const total = list.reduce((n, v) => n + v.weight, 0);
   let r = (hashId(id, 1) / 4294967296) * total;
   let variant = list[list.length - 1];
@@ -1812,7 +1866,9 @@ export function dressFor(o: Obstacle, partnerHere: boolean, wall: Wall | undefin
 /** A pair's siege mech variant and build when its foot moves or it walks (`footBuild`); none otherwise. */
 function footVariant(o: Obstacle): { variant: Variant; build: number; cls: 'titan' | 'industry' } | undefined {
   if ((!o.foot && !o.walk) || (o.kind !== 'titan' && o.kind !== 'industry') || o.pairLane === undefined) return undefined;
-  const variant = CATALOGUE.find((v) => v.id === (o.kind === 'titan' ? 'war-mech-foot' : 'light-mech-foot'))!;
+  // (a third of them the hunchback, by the piece's dice: mechConcepts.ts)
+  const hunch = MECH_CONCEPT ? MECH_CONCEPT === 'hunch' : variationOf(o.pairLane > o.lane ? o.id : o.pair!) % 3 === 2;
+  const variant = CATALOGUE.find((v) => v.id === (hunch ? `hunch-foot-${o.kind}` : o.kind === 'titan' ? 'war-mech-foot' : 'light-mech-foot'))!;
   const foot = o.foot && { stomp: o.foot.kind !== 'lift', right: o.foot.lane > Math.min(o.lane, o.pairLane) };
   return { variant, build: footBuild(foot, o.walk ? (o.walk.dir < 0 ? 'toward' : 'away') : undefined), cls: o.kind };
 }

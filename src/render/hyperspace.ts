@@ -1587,7 +1587,7 @@ export interface HyperspaceScene {
   /** the poles' lanes and distances (the rules'), for keeping a roll off a pole close ahead */
   poleLanes: readonly { lane: number; d: number }[];
   /** the poles, and where each is drawn */
-  poles: readonly { x: number; y: number; d: number; hidden?: boolean; id?: number }[];
+  poles: readonly { x: number; y: number; d: number; hidden?: boolean; id?: number; threat?: boolean }[];
   /** look.stripTwist, look.stripRoll, look.poleHeight, look.poleGlow (view.ts) */
   twistRate: number;
   rollTime: number;
@@ -2198,13 +2198,15 @@ export class Hyperspace {
       c.multiplyScalar(peak / Math.max(c.r, c.g, c.b, 1e-3));
     });
     for (const [id, at] of this.poleHits) if (this.time - at > POLE_SEAR) this.poleHits.delete(id);
-    const top = (ahead: number, id: number | undefined, i: number) => {
+    const top = (ahead: number, id: number | undefined, i: number, threat = false) => {
       const step = poleTopStep(ahead);
       const k = Math.min(POLE_SCALE.length - 1, Math.floor(step));
       if (p.flat) {
         // the puzzle field: white, near and far, as bright as the hazard colour (Ed, 2026-12-09: "poles stay white
-        // instead of going red"; they went from white far off to red near)
-        this.topOut.copy(this.white).multiplyScalar(peak);
+        // instead of going red"; they went from white far off to red near); the hazard colour while it would harm the
+        // bike in its lane if you don't steer (Ed, 2026-12-10: "Poles should also go from white to hazard colour")
+        if (threat) this.topOut.copy(hz);
+        else this.topOut.copy(this.white).multiplyScalar(peak);
       } else this.topOut.copy(this.topCols[k]).lerp(this.topCols[k + 1], step - k);
       this.poleTop.setXYZ(i, this.topOut.r, this.topOut.g, this.topOut.b);
       const hit = id === undefined ? undefined : this.poleHits.get(id);
@@ -2239,7 +2241,7 @@ export class Hyperspace {
       const lift = rising ? grow : fade;
       // (standing on top of its own skirt, its foot sunk into it; growing, both scaled from flat together)
       this.m4.makeTranslation(o.x, o.y + (SKIRT_HEIGHT - POLE_SINK) * lift, -(o.d - dist));
-      top(o.d - dist, o.id, n);
+      top(o.d - dist, o.id, n, o.threat);
       this.poles.setMatrixAt(n, this.m4);
       this.poleFade.setX(n, fade * fade * (3 - 2 * fade));
       this.poleGrow.setX(n, grow);
