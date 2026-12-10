@@ -104,7 +104,7 @@ describe('the branch you did not take curves away', () => {
     }
     // The case Ed met came up: a road still coming in after its fork's other branch was forgotten.
     expect(late).toBeGreaterThan(0);
-  });
+  }, 120_000); // (two long seeded rides: about 50 s on the checks machine)
 });
 
 describe('every joining road starts out of sight (Ed, 2026-12-07: "mostly seen ones that just start from the air")', () => {
