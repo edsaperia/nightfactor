@@ -156,6 +156,7 @@ function drawHologram(c: HTMLCanvasElement, text: string, color: THREE.Color, wh
 export function setHologram(sprite: THREE.Sprite, text: string, color: THREE.Color, danger = true, remap?: THREE.Matrix3): void {
   const holder = remaps.get(sprite);
   if (holder) holder.value = remap ?? IDENTITY;
+  shared.set(sprite, remap ?? IDENTITY);
   const mat = sprite.material;
   const hsl = { h: 0, s: 0, l: 0 };
   color.getHSL(hsl);
@@ -169,6 +170,72 @@ export function setHologram(sprite: THREE.Sprite, text: string, color: THREE.Col
     mat.color.setRGB(level, level, level);
     mat.needsUpdate = true;
   }
+}
+
+/**
+ * Lit numbers fade along a lane (Ed, 2026-12-10: "When there are multiple obstacles in a lane and their numbers are lit,
+ * their brightness fades to unlit over five obstacles"): how lit the `rank`th lit number of a lane is, nearest first
+ * (0). The nearest at full strength, the next three stepping down, the fifth and beyond unlit. The steps fall fastest
+ * first, so the one that matters next stands clear of those behind it.
+ */
+export const LIT_STEPS: readonly number[] = [1, 0.55, 0.3, 0.12];
+export function litOf(rank: number): number {
+  return rank < LIT_STEPS.length ? LIT_STEPS[Math.max(0, rank)] : 0;
+}
+
+/** seconds a lit number takes to move most of the way (63%) to its new strength: a rank's change never pops */
+export const LIT_EASE = 0.12;
+/** how lit a number is now, eased from `cur` toward `target` over `dt` seconds (`cur` undefined: at once) */
+export function easeLit(cur: number | undefined, target: number, dt: number): number {
+  if (cur === undefined || !(dt > 0)) return cur ?? target;
+  const k = Math.exp(-dt / LIT_EASE);
+  const v = target + (cur - target) * k;
+  return Math.abs(v - target) < 0.004 ? target : v;
+}
+/** below this a lit number is drawn as an unlit one (its own prime's dim texture): the two look alike there */
+export const LIT_FLOOR = 0.03;
+
+/** each label's remap as setHologram last gave it, and its own matrix for a part-lit number */
+const shared = new WeakMap<THREE.Sprite, THREE.Matrix3>();
+const ownRemap = new WeakMap<THREE.Sprite, THREE.Matrix3>();
+const fadeM = new THREE.Matrix3();
+/** Rec. 709 luma: a lit number fading to unlit loses its colour toward a grey of the same lightness */
+const LUMA = [0.2126, 0.7152, 0.0722];
+/** how much colour an unlit number keeps (setHologram's dim look, s 0.12) */
+const UNLIT_SAT = 0.12;
+
+/**
+ * Draw a number given by setHologram as lit (danger) at `lit` of its strength (1 full, toward 0 the unlit look): its
+ * brightness from the lit 2.0 toward the unlit 0.5, its colour toward the unlit grey, through its own remap (the shared
+ * one times a fade), so nothing is redrawn. Call every frame after setHologram; at 1 it is exactly setHologram's lit look.
+ */
+export function setHologramLit(sprite: THREE.Sprite, lit: number): void {
+  const holder = remaps.get(sprite);
+  const base = shared.get(sprite) ?? IDENTITY;
+  const level = 0.5 + 1.5 * lit;
+  sprite.material.color.setRGB(level, level, level);
+  if (!holder) return;
+  if (lit >= 1) {
+    holder.value = base;
+    return;
+  }
+  let m = ownRemap.get(sprite);
+  if (!m) ownRemap.set(sprite, (m = new THREE.Matrix3()));
+  // saturation s = lit + (1 − lit) × UNLIT_SAT: s × I + (1 − s) × a grey of the same luma, then the shared remap
+  const sat = lit + (1 - lit) * UNLIT_SAT;
+  const g = 1 - sat;
+  fadeM.set(
+    sat + g * LUMA[0], g * LUMA[1], g * LUMA[2],
+    g * LUMA[0], sat + g * LUMA[1], g * LUMA[2],
+    g * LUMA[0], g * LUMA[1], sat + g * LUMA[2],
+  );
+  m.multiplyMatrices(fadeM, base);
+  holder.value = m;
+}
+
+/** The colour remap a label's shader reads now (for tests). */
+export function hologramRemap(sprite: THREE.Sprite): THREE.Matrix3 | undefined {
+  return remaps.get(sprite)?.value;
 }
 
 /** A label sprite, 2:1, `height` metres tall. Give it a texture with setLabel. */
