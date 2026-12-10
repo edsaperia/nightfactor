@@ -106,7 +106,7 @@ const cell = (x: number, y: number, z: number): number => {
  * the whole body (Kit.camo, camo.ts), its colour set picked from the build's dice, the hazard stripes always yellow
  * and black. `s` is the mech's scale (H / 12), which the pattern's size follows.
  */
-function livery(k: Kit, look: FactionLook, s: number, rng: Rng): void {
+export function livery(k: Kit, look: FactionLook, s: number, rng: Rng): void {
   const scheme = Array.isArray(look.scheme) ? pick(rng, look.scheme) : look.scheme;
   k.recolour = null;
   k.camo = 0;
@@ -179,7 +179,7 @@ function factionMarks(f: Frame, faction: Faction, rng: Rng): void {
 }
 
 /** An armour block: a box with its edges chamfered (an octagon across, `c` of its smaller side), turned by `rot`. */
-function block(k: Kit, colour: Colour, at: V3, size: V3, c = 0.18, rot: V3 = [0, 0, 0], slot: 'paint' | 'metal' = 'paint'): void {
+export function block(k: Kit, colour: Colour, at: V3, size: V3, c = 0.18, rot: V3 = [0, 0, 0], slot: 'paint' | 'metal' = 'paint'): void {
   const [w, h, d] = size;
   const e = Math.min(w, h) * c;
   const x = w / 2;
@@ -188,19 +188,19 @@ function block(k: Kit, colour: Colour, at: V3, size: V3, c = 0.18, rot: V3 = [0,
 }
 
 /** A tapered slab seen from the front: `wTop` across at the top, `wBot` at the bottom, `h` tall, `d` deep. */
-function slab(k: Kit, colour: Colour, at: V3, wTop: number, wBot: number, h: number, d: number, rot: V3 = [0, 0, 0]): void {
+export function slab(k: Kit, colour: Colour, at: V3, wTop: number, wBot: number, h: number, d: number, rot: V3 = [0, 0, 0]): void {
   k.frame(at, rot, 1, () => k.section('paint', colour, [[-wBot / 2, -h / 2], [wBot / 2, -h / 2], [wTop / 2, h * 0.3], [wTop / 2 - h * 0.12, h / 2], [-wTop / 2 + h * 0.12, h / 2], [-wTop / 2, h * 0.3]], -d / 2, d / 2));
 }
 
 /** A thruster bell pointing back (+z) at `at`, radius `r`, its throat lit when `lit`. */
-function bell(k: Kit, at: V3, r: number, lit: boolean): void {
+export function bell(k: Kit, at: V3, r: number, lit: boolean): void {
   // Narrow at its throat (toward the body), wide at its mouth (+z), a hot ring inside when it is live.
   k.put('metal', C.gunmetal, cylGeo(12, 0.3, 0.5), at, [r * 2, r * 1.6, r * 2], [-Math.PI / 2, 0, 0]);
   k.cyl('metal', C.dark, [at[0], at[1], at[2] + r * 0.7], r * 0.85, 0.02, 'z', 12);
   if (lit) k.cyl('glow', PLASMA, [at[0], at[1], at[2] + r * 0.72], r * 0.55, 0.02, 'z', 12);
 }
 
-interface Frame {
+export interface Frame {
   k: Kit;
   s: number;
   paint: number;
@@ -231,12 +231,12 @@ export interface MechFoot {
 }
 
 /** Build a part of a mech moving (motion.ts) when it moves, still otherwise. `offset` 0.5 is its right side. */
-function part(f: Frame, kind: MotionKind, pivot: V3, axis: V3 | null, build: () => void, offset = 0): void {
+export function part(f: Frame, kind: MotionKind, pivot: V3, axis: V3 | null, build: () => void, offset = 0): void {
   if (f.moves) f.k.moving(kind, pivot, axis, build, offset);
   else build();
 }
 /** An outer part's kind, a burning mech's own when it burns. */
-const outer = (f: Frame, kind: 'mechTorso' | 'mechPelvis' | 'mechLeg'): MotionKind => {
+export const outer = (f: Frame, kind: 'mechTorso' | 'mechPelvis' | 'mechLeg'): MotionKind => {
   const k = kind === 'mechTorso' && f.toward ? 'mechTorsoToward' : kind;
   return f.hurt ? `${k}Hurt` : k;
 };
@@ -244,13 +244,13 @@ const outer = (f: Frame, kind: 'mechTorso' | 'mechPelvis' | 'mechLeg'): MotionKi
  * An arm (or a shoulder weapon) turning about `axis` at `pivot`, in its style. The axis is square to the road, not to a
  * torso turned to stand in another pose, so a raised arm goes up the road and reaches no further across.
  */
-function arm(f: Frame, style: MotionKind, pivot: V3, side: number, build: () => void, axis: V3 = [1, 0, 0]): void {
+export function arm(f: Frame, style: MotionKind, pivot: V3, side: number, build: () => void, axis: V3 = [1, 0, 0]): void {
   const c = Math.cos(f.pose);
   const n = Math.sin(f.pose);
   part(f, style, pivot, [axis[0] * c - axis[2] * n, axis[1], axis[0] * n + axis[2] * c], build, side > 0 ? 0.5 : 0);
 }
 /** A head (or a sensor) scanning about the upright at `pivot`, and turning to follow the riders when they are in front of it. */
-function head(f: Frame, pivot: V3, build: () => void): void {
+export function head(f: Frame, pivot: V3, build: () => void): void {
   part(f, 'mechHead', pivot, [0, 0, -1], build);
 }
 
@@ -1282,7 +1282,7 @@ export function siegeMech(k: Kit, H: number, b: number, rng: Rng, cx: number, wi
  * toward you (Obstacles.beaconLights), additive glow sprites that fade to their edges and hide nothing behind them.
  * `r` is the dome's radius.
  */
-function warningBeacon(f: Frame, at: V3, r: number): void {
+export function warningBeacon(f: Frame, at: V3, r: number): void {
   const k = f.k;
   const t = k.tint;
   k.cyl('metal', C.gunmetal, [at[0], at[1] + r * 0.2, at[2]], r * 1.25, r * 0.4, 'y', 10);
@@ -1296,7 +1296,7 @@ function warningBeacon(f: Frame, at: V3, r: number): void {
 const BEACON_GLASS = new THREE.Color(2.2, 1.6, 0.08);
 
 /** A foot's lit sole: a glowing plate under it, seen when the foot is raised (and as a thin lit rim when planted). */
-function sole(k: Kit, at: V3, size: [number, number]): void {
+export function sole(k: Kit, at: V3, size: [number, number]): void {
   const t = k.tint;
   k.tint = 0;
   k.box('glow', L.amber, at, [size[0], 0.03, size[1]]);
