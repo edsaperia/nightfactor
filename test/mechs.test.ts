@@ -342,7 +342,8 @@ describe('striding mechs with a moving foot', () => {
           const inFootLane = (x: number): boolean => (right ? x > COLUMN / 2 + 1e-3 : x < COLUMN / 2 - 1e-3);
           if (q0[1] < MECH_CLEAR && inFootLane(q0[0])) inLanePlanted++;
           const q = A && A.getW(i) >= 1 ? mechMove([A.getX(i), A.getY(i), A.getZ(i), A.getW(i)], [B.getX(i), B.getY(i), B.getZ(i), B.getW(i)], q0, 7.3, 1, cam, scene) : q0;
-          if (q[1] < MECH_CLEAR && q[1] > -0.01 && inFootLane(q[0])) {
+          // Above the road's skin: the siege mech's shadow lies flat on the open lane (2 cm), blocking nothing.
+          if (q[1] < MECH_CLEAR && q[1] > 0.03 && inFootLane(q[0])) {
             inLaneUp++;
             at = `(${q.map((c) => c.toFixed(2)).join(', ')}) from (${q0.map((c) => c.toFixed(2)).join(', ')})`;
           }

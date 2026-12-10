@@ -15,7 +15,7 @@ import { STAGE_VARIANTS, type Stage } from '../sim/stages';
 import { CLASS_SHAPE, classForLevel, colossusTier, hugeKind, hugeStackHeight, PILLAR_DECK, type MachineClass, type SizeClass } from '../sim/sizeClasses';
 import { launchCrawler, militaryTransporter, radarCrawler, siegeTower } from './hugeVehicles';
 import { aim, tankBody, TANK_PAINTS, type TankSpec, type TankState, type TankStyle } from './tanks';
-import { FACTION_IDS, FACTIONS, felledMech, type Faction, heavyMech, linePlan, scoutMech, MECH_DESIGNS, planName, MECH_NAMES, type MechDesign, type MechFoot } from './mechs';
+import { FACTION_IDS, FACTIONS, felledMech, type Faction, heavyMech, linePlan, scoutMech, siegeMech, MECH_DESIGNS, planName, MECH_NAMES, type MechDesign, type MechFoot } from './mechs';
 import { CAMO_PATTERNS, CAMO_SETS, HAZARD_SET } from './camo';
 import { AMBER, BUILDERS, buildSpire, buildStack, C, Kit, type Model } from './obstacleModels';
 import {
@@ -174,6 +174,22 @@ const SCOUT = 2.6;
 const SCOUT_INDUSTRY = 1.8;
 const SCOUT_BUILDS = (b: number) => ['as found', 'another pose', 'burning'][b % 3];
 
+/**
+ * A siege mech (mechs.ts `siegeMech`; the siege class, Ed 2026-12-10, question 567): the two- and three-lane mechs and
+ * the ones whose foot moves, low and broad on four legs, facing away or toward you in a faction's livery from the dice.
+ */
+function siegeOf(k: Kit, H: number, b: number, rng: Rng, lanes: 2 | 3, foot?: MechFoot): MachineBuilt {
+  const toward = range(rng, 0, 1) < 0.5;
+  const picked = pick(rng, FACTION_IDS);
+  const faction = MECH_FACTION === 'none' ? undefined : (FACTION_IDS as string[]).includes(MECH_FACTION ?? '') ? (MECH_FACTION as Faction) : picked;
+  const half = ((lanes - 1) * COLUMN) / 2;
+  return siegeMech(k, H, b % 3, rng, half, half, MECH_FACE ? MECH_FACE === 'toward' : toward, foot, faction, lanes === 3);
+}
+/** The siege mechs' heights against their class's box: 7.0 units in the industry box (67 to 97), 9.6 for the titans. */
+const SIEGE_INDUSTRY = 1.75;
+const SIEGE = 1.6;
+const SIEGE_BUILDS = SCOUT_BUILDS;
+
 /** A striding mech's moving foot from its build (`FOOT_VARIANTS`): 0 stomps on the left, 1 on the right, 2 and 3 lift. */
 const footOfBuild = (b: number): MechFoot => ({ side: b % 2 ? 1 : -1, stomp: b < 2 });
 const FOOT_BUILD_NAMES = ['stomps on the left', 'stomps on the right', 'lifts on the left', 'lifts on the right'];
@@ -182,14 +198,6 @@ function felledOf(k: Kit, box: Box, lanes: 2 | 3, b: number, rng: Rng): MachineB
   return felledMech(k, box, lanes, cx, hw, b, rng, designOf(rng));
 }
 
-/**
- * A striding light mech's height against its class's box (the industry box, 4.0 units): 9.6 units (the titan's 14.7);
- * the one-lane light mechs are scouts now (`scoutOf`). Only the designs that keep everything below 2.0 units in their
- * lanes at that size: Warden's blade and Brute's fists hang too low there, and Stevedore is the dock mech in
- * industrial yellow.
- */
-const LIGHT_STRIDE = 2.4;
-export const LIGHT_DESIGNS: readonly MechDesign[] = ['bulwark', 'longbow', 'hailstorm'];
 
 /** Each heavy mech design as a one-lane titan, for the garage (garage.html?catalogue&page=mechs). */
 export const MECH_VARIANTS: Variant[] = MECH_DESIGNS.map((d) => ({
@@ -265,12 +273,11 @@ export const MACHINES: Variant[] = [
   // The crawler crane, boom down, brought back (Ed, 2026-12-09, question 557: "bring back the crawler crane"): a fifth of
   // the one-lane pieces by weight (2 of 10), the light mechs and the heavy tanks two fifths each.
   machine('crawler-crane', 'crawler crane, boom down', 'industry', 1, 2, crawlerCrane),
-  // The scouts (Ed, 2026-12-10, question 567), in the light mechs' place: one lane (the striding light mechs stay, until
-  // the siege class).
+  // The scouts (Ed, 2026-12-10, question 567), in the light mechs' place: one lane; over two lanes, the siege mechs.
   { ...machine('light-mech', 'scout mech', 'industry', 1, 4, (k, box, b, rng) => scoutOf(k, box.H * SCOUT_INDUSTRY, b, rng)), builds: 3, buildName: SCOUT_BUILDS, tallness: SCOUT_INDUSTRY * 1.15 },
   {
-    ...machine('light-mech-striding', 'light mech striding over two lanes', 'industry', 2, 1, (k, box, b, rng) => mechOf(k, box.H * LIGHT_STRIDE, b, rng, COLUMN / 2, COLUMN / 2, LIGHT_DESIGNS)),
-    tallness: LIGHT_STRIDE * 1.15,
+    ...machine('light-mech-striding', 'siege mech over two lanes', 'industry', 2, 1, (k, box, b, rng) => siegeOf(k, box.H * SIEGE_INDUSTRY, b, rng, 2)),
+    builds: 3, buildName: SIEGE_BUILDS, tallness: SIEGE_INDUSTRY * 1.15,
   },
   // War machines, 101 to 139.
   machine('hover-tank', 'hover tank', 'war', 1, 1, hoverTank),
@@ -284,21 +291,22 @@ export const MACHINES: Variant[] = [
   // its feet one ahead of the other in its lane, its torso and arms reaching out over the lanes beside it.
   // The heavy mechs (mechs.ts; Ed, 2026-12-08, question 537: "All of them!"): six designs, one picked by the obstacle's
   // id, facing away (thrusters lit) or toward you. In one lane full size, its feet one ahead of the other in its lane,
-  // its shoulders and arms reaching out over the lanes beside it above a bike; striding over two, a foot in each lane.
+  // its shoulders and arms reaching out over the lanes beside it above a bike. Over two and three lanes, the siege mechs.
   { ...machine('war-mech', 'heavy mech', 'titan', 1, 1, (k, box, b, rng) => mechOf(k, box.H * 1.7, b, rng, 0, 0, MECH_DESIGNS, undefined, true)), tallness: 2.0 },
-  { ...machine('war-mech-striding', 'heavy mech striding over two lanes', 'titan', 2, 1, (k, box, b, rng) => mechOf(k, box.H * 2.1, b, rng, COLUMN / 2, COLUMN / 2)), tallness: 2.45 },
+  { ...machine('war-mech-striding', 'siege mech over two lanes', 'titan', 2, 1, (k, box, b, rng) => siegeOf(k, box.H * SIEGE, b, rng, 2)), builds: 3, buildName: SIEGE_BUILDS, tallness: SIEGE * 1.15 },
   // Striding mechs whose foot stomps down or lifts as you approach (tuning.mechStomp, mechLift; Ed, 2026-12-10,
   // question 564): worn only by such a piece, the build saying which foot and how.
   {
-    ...machine('war-mech-foot', 'heavy mech striding, a foot moving', 'titan', 2, 0, (k, box, b, rng) => mechOf(k, box.H * 2.1, 0, rng, COLUMN / 2, COLUMN / 2, MECH_DESIGNS, footOfBuild(b))),
-    builds: 4, buildName: (b: number) => FOOT_BUILD_NAMES[b], tallness: 2.45, foot: true,
+    ...machine('war-mech-foot', 'siege mech, a foot moving', 'titan', 2, 0, (k, box, b, rng) => siegeOf(k, box.H * SIEGE, 0, rng, 2, footOfBuild(b))),
+    builds: 4, buildName: (b: number) => FOOT_BUILD_NAMES[b], tallness: SIEGE * 1.15, foot: true,
   },
   {
-    ...machine('light-mech-foot', 'light mech striding, a foot moving', 'industry', 2, 0, (k, box, b, rng) => mechOf(k, box.H * LIGHT_STRIDE, 0, rng, COLUMN / 2, COLUMN / 2, LIGHT_DESIGNS, footOfBuild(b))),
-    builds: 4, buildName: (b: number) => FOOT_BUILD_NAMES[b], tallness: LIGHT_STRIDE * 1.15, foot: true,
+    ...machine('light-mech-foot', 'siege mech, a foot moving', 'industry', 2, 0, (k, box, b, rng) => siegeOf(k, box.H * SIEGE_INDUSTRY, 0, rng, 2, footOfBuild(b))),
+    builds: 4, buildName: (b: number) => FOOT_BUILD_NAMES[b], tallness: SIEGE_INDUSTRY * 1.15, foot: true,
   },
   machine('felled-titan-2', 'felled mech', 'titan', 2, 1, (k, box, b, rng) => felledOf(k, box, 2, b, rng)),
   machine('landship', 'landship', 'titan', 3, 1, landship),
+  { ...machine('siege-mech-3', 'siege mech over three lanes', 'titan', 3, 1, (k, box, b, rng) => siegeOf(k, box.H * SIEGE, b, rng, 3)), builds: 3, buildName: SIEGE_BUILDS, tallness: SIEGE * 1.15 },
   { ...machine('crawler-transporter', 'crawler transporter', 'titan', 3, 1, crawlerTransporter), tallness: 1.2 },
   machine('mobile-factory', 'mobile factory', 'titan', 3, 1, mobileFactory),
   machine('felled-titan-3', 'felled mech across three lanes', 'titan', 3, 1, (k, box, b, rng) => felledOf(k, box, 3, b, rng)),
