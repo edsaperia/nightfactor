@@ -1425,6 +1425,11 @@ crashes = startCrashLog(
     return view.renderer;
   },
   resume: () => resume(),
+  /** the replay code of the run so far, however long (too long for the pause screen past about ten minutes), or why there is none */
+  get replayCode() {
+    const r = replayCode();
+    return r.code ? r.code.replace(/ /g, '') : (r as { off: string }).off;
+  },
   /** the replay code of the run so far (src/replay.ts), and the address that replays it */
   get replay() {
     const r = replayCode();
