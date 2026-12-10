@@ -19,7 +19,7 @@ import { Batch, meshesUnder } from './batch';
 import { fillEdgeGaps } from './edgeFill';
 import { RAMP_LENGTH, RAMP_START, roadElevation, sideRoadElevation } from './elevation';
 import { DROP, farSide, NO_DROPS, type DropPlan, type Drops } from './drops';
-import { AWAY_CLEAR, awayBranch, awayDistance, awayGone, awayShare, AWAY_START, IN_FROM, inShare, JOIN_LEAD, joinKind, joinsRoad, planJoin, type JoinPlan } from './curveAway';
+import { AWAY_CLEAR, awayBranch, awayDistance, AWAY_END, awayGone, awayShare, AWAY_START, IN_FROM, inShare, JOIN_LEAD, joinKind, joinsRoad, planJoin, type JoinPlan } from './curveAway';
 import { farStubGeometry } from './brokenDeck';
 import { LEVEL_HEIGHT } from './elevation';
 import { Rivers } from './river';
@@ -1541,6 +1541,17 @@ export class World {
    */
   tall: readonly TallSpan[] = [];
 
+  /**
+   * Where a scenery mech may stand beside the road D metres along (roadside.ts), on `side` (-1 left, 1 right), its
+   * centre `out` metres past the lamp line of the road as drawn there (within the next 400 m or so): its place relative to the bikes, or null where the roadside is taken
+   * or not on the ground: a river crossing and its banks, a broken deck's edge, an open drawbridge, a fork's branches
+   * bending away, a road joining or splitting on that side, a gantry or footbridge over the road, or a road up on a
+   * level (scenery stands on the ground). Set each frame by `update`.
+   */
+  roadsideSpot: (D: number, side: -1 | 1, out: number, half: number) => { x: number; y: number } | null = () => null;
+  /** The ground beside the road, relative to the bikes (scenery stands on it). */
+  roadsideGround = 0;
+
   update(
     dist: number,
     view: { road: readonly RoadSegment[]; aux: readonly AuxRoad[]; fork: Fork | null },
@@ -1747,6 +1758,30 @@ export class World {
         // Never over something taller passing under it (question 525), its deck 3.6 m deep and a little skewed.
         && clearOver(this.tall, dist - bz, 3, BRIDGE_HEIGHT - drop - 0.8);
     }
+    // Where the roadside is free for scenery (roadside.ts): every check is a stretch of road either side of D.
+    const overhead: number[] = [];
+    for (const g of this.gantries) if (g.visible) overhead.push(dist - g.position.z);
+    for (const b of this.skybridges) if (b.visible) overhead.push(dist - b.position.z);
+    const ground = (D: number) => Math.abs(roadElevation(view.road, D, view.aux, drops)) < 0.5;
+    this.roadsideGround = -here;
+    this.roadsideSpot = (D, side, out, half) => {
+      const span = half + 10;
+      if (Math.abs(here) > 0.5 || !ground(D - span) || !ground(D) || !ground(D + span)) return null;
+      if (inGap(D, span + 20, span + 20) || onRiver(D, RIVER.bank + 80 + span, RIVER.bank + 80 + span) || onCut(D, span + 40)) return null;
+      if (overhead.some((o) => Math.abs(o - D) < half + 3)) return null;
+      // At a fork, the side the branch not taken bends away on (your own branch only glides across for a moment).
+      if (leaving && side === (leaving.mine === 'left' ? 1 : -1) && D > leaving.d - span - 40 && D < leaving.d + AWAY_END + span) return null;
+      for (const a of view.aux) {
+        if (a.side !== side) continue;
+        if (a.kind === 'split' && D > a.d - span - 60 && D < a.d + AWAY_END + span) return null;
+        if (a.kind === 'join' && D > a.d - IN_FROM - span && D < a.d + span + 60) return null;
+      }
+      for (const g of this.gapsNow) if (g.side === side && D > g.from - span && D < g.to + span) return null;
+      // From the road as drawn there (its lamp line), not the widest it can be.
+      const lamps = this.lampSpan(dist, D);
+      if (!lamps) return null;
+      return { x: (side < 0 ? lamps[0] : lamps[1]) + side * out, y: -here };
+    };
     this.signs.time.value = performance.now() / 1000;
     this.ground.position.y = -0.05 - here;
     this.wet.uRoadDist.value = dist;

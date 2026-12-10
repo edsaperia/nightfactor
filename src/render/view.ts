@@ -24,6 +24,7 @@ import { hugeColours } from './hugeColours';
 import { PALETTES } from './palettes';
 import { aside, baseColorOf, live, liveColorVersion, livePrime, primeColor, primeTier } from './colors';
 import { HAZARD, obstacleDebris, Obstacles } from './obstacles';
+import { Roadside } from './roadside';
 import { tallSpans, type TallSpan } from './clearance';
 import { rampColor, Ramps, RAMP_HEIGHT, RAMP_LENGTH, RAMP_WIDTH } from './ramps';
 import { roadFloor, type Floor } from './sparkFloor';
@@ -386,6 +387,12 @@ export const look = {
    * default, 0 none (`?duel=0`), 1 every pair that can (`?duel=often`).
    */
   duels: 0.35,
+  /**
+   * Mechs beside the road (src/render/roadside.ts; Ed, 2026-12-10, question 571: "mechs can also be placed off to the
+   * side of the road, towering over it"), drawing only: how many scenes there are, as a share of the usual (1); 0 none
+   * (`?roadside=0`), and the picture is then as before them; `?roadside=often` 2.5.
+   */
+  roadside: 1,
   /**
    * How fast the obstacles' idle motion runs (src/render/motion.ts; Ed, 2026-12-09: "Moving obstacles are
    * imperceptible; please make the movement faster"): 1 the faster motion of 2026-12-09, about 0.3 to 0.4 the slow motions' old rates
@@ -850,6 +857,8 @@ export class View {
   private glowTex = makeGlowTexture();
   private world!: World;
   private obstacles: Obstacles;
+  /** mechs beside the road, scenery (roadside.ts) */
+  private roadside: Roadside;
   private ramps: Ramps;
   private walls: Walls;
   private runups: RunUps;
@@ -1150,6 +1159,7 @@ export class View {
     this.lane = this.t.laneWidth;
     setModelLane(this.t.laneWidth);
     this.obstacles = new Obstacles(this.glowTex);
+    this.roadside = new Roadside(this.obstacles);
     this.ramps = new Ramps(this.glowTex, this.t.laneWidth);
     this.walls = new Walls(this.glowTex, this.t.laneWidth);
     this.runups = new RunUps(this.t.laneWidth);
@@ -3455,6 +3465,9 @@ export class View {
         : state.factors.some((f, i) => Math.abs(o.lane - (state.lead + state.facing * i)) < 0.5 && o.level >= f.p),
     );
     pt = perfSlow(pt, 'obstacles update');
+    // Mechs beside the road, after the obstacles so they take only what is left of the build budget.
+    this.roadside.update(dist, dt, this.world, state, look.roadside, crossings);
+    pt = perfSlow(pt, 'roadside update');
     this.walls.update(
       state.walls, state.obstacles, dist,
       (lane, d) => ({ x: this.laneToX(lane), y: this.lift(d) }),
