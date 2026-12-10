@@ -203,7 +203,7 @@ describe('codes made on an older build (hyperspace at a billion, before 2026-12-
   });
 
   it('writes this build\'s rules into every new code, and an older build refuses one rather than playing it wrongly', () => {
-    expect(RULES).toBe(13);
+    expect(RULES).toBe(14);
     const run = playRun(4243, 300, 60 * 20);
     const code = encodeReplay(run.rec.replay(run.s), '');
     // the first character's top three bits are the version's: an escape (7, so W to Z) where 1 to 4 were
