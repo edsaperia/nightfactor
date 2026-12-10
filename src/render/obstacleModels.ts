@@ -61,6 +61,8 @@ export interface Model {
   moves?: boolean;
   /** it can fight a neighbour as you pass (duels.ts): a live mech or tank */
   fight?: Fight;
+  /** its rotating warning beacons (mechs.ts `warningBeacon`): where each dome's light is, in the model's frame */
+  beacons?: V3[];
 }
 
 /**
@@ -168,6 +170,14 @@ export class Kit {
       const p = new THREE.Vector3(...at).applyMatrix4(this.frames[this.frames.length - 1]);
       this.fighter[name] = [p.x, p.y, p.z];
     }
+    return this;
+  }
+  /** the rotating warning beacons' lights (Kit.beacon), in the model's frame */
+  private beaconMarks: V3[] = [];
+  /** Mark a rotating warning beacon's light at `at` (in the current frame): Obstacles draws its beam and flare. */
+  beacon(at: V3): this {
+    const p = new THREE.Vector3(...at).applyMatrix4(this.frames[this.frames.length - 1]);
+    this.beaconMarks.push([p.x, p.y, p.z]);
     return this;
   }
   /** Which way a fighter faces as built: \`dir\` in the current frame (the first mark counts). */
@@ -424,7 +434,7 @@ export class Kit {
     return this;
   }
 
-  build(): Pick<Model, 'geos' | 'flames' | 'moves' | 'fight'> {
+  build(): Pick<Model, 'geos' | 'flames' | 'moves' | 'fight' | 'beacons'> {
     const geos: Partial<Record<Slot, THREE.BufferGeometry>> = {};
     // With moving parts, every part of the moving slots carries the turns (the still ones none), so they merge.
     if (this.moves) {
@@ -458,7 +468,7 @@ export class Kit {
     }
     const f = this.fighter;
     const fight = f && f.pivot && f.front !== undefined && f.muzzle && f.chest ? { kind: f.kind, gun: f.gun, pivot: f.pivot, front: f.front, muzzle: f.muzzle, chest: f.chest } : undefined;
-    return { geos, flames, moves: this.moves || undefined, fight };
+    return { geos, flames, moves: this.moves || undefined, fight, beacons: this.beaconMarks.length ? this.beaconMarks : undefined };
   }
 }
 

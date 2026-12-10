@@ -222,6 +222,17 @@ export function carPose(lateral: number): { yaw: number; roll: number } {
   return { yaw: -c(CAR_LOOK.yaw * lateral, -CAR_LOOK.yawMax, CAR_LOOK.yawMax), roll: c(CAR_LOOK.roll * lateral, -CAR_LOOK.rollMax, CAR_LOOK.rollMax) };
 }
 
+/**
+ * The mechs' rotating warning beacons' light (Obstacles.beaconLight): turning `spin` radians a second (the idle motion's
+ * beacon), its beam `beam` of the machine's height long and `width` of that wide, its dome's glow `glow` of that across
+ * and up to `flareSize` more as the beam sweeps toward you, in hazard yellow at these brightnesses; drawn out to `far`
+ * metres ahead, at most `most` beacons at once.
+ */
+export const BEACON_LIGHT = {
+  spin: 6, beam: 0.9, width: 0.2, glow: 0.16, flareSize: 1.2, beamBright: 1.6, glowBright: 1.0, flareBright: 4.5,
+  color: new THREE.Color(1.0, 0.78, 0.12), far: 340, most: 12,
+};
+
 function makeArrowTexture(): THREE.Texture {
   const c = document.createElement('canvas');
   c.width = c.height = 128;
@@ -742,6 +753,68 @@ float lightLevel(float b) {
       this.group.add(light);
     }
     this.group.add(this.scenery);
+    // The warning beacons' light (beaconLight): made here, at load, so none is made in play; the obstacles' own glow
+    // sprites' material (the glow texture, added light), so no new shader program.
+    for (let i = 0; i < BEACON_LIGHT.most * 2; i++) {
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glowTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+      s.visible = false;
+      s.renderOrder = 5;
+      // (fading near the camera as the obstacles' own glow sprites do, which also makes it their shader program)
+      markNearFade(s.material);
+      this.beaconSprites.push(s);
+      this.group.add(s);
+    }
+  }
+
+  /** the warning beacons' beams and flares (beaconLight), and how many are in use this frame */
+  private beaconSprites: THREE.Sprite[] = [];
+  private beaconUsed = 0;
+  private beaconAt = new THREE.Vector3();
+
+  /**
+   * A mech's rotating warning beacons (mechs.ts `warningBeacon`; Ed, 2026-12-10: "The hazard beacon is a solid yellow
+   * rotating bar instead of a light"): from each dome, a soft beam of yellow light turning about the upright, fading
+   * along its length and to its edges (the glow texture, stretched, added to what is behind it, hiding nothing), seen
+   * from the side as it crosses and shortening as it turns toward or away from you; and the dome's flare, a glow that
+   * flashes bright as the beam sweeps toward you and dims as it turns away, which is what catches the eye far off.
+   */
+  private beaconLight(v: Visual, o: Obstacle, dist: number): void {
+    const marks = v.model?.beacons;
+    if (!marks || !v.group.visible) return;
+    const ahead = o.d - dist;
+    if (ahead > BEACON_LIGHT.far || ahead < -30) return;
+    v.group.updateMatrix();
+    const len = (v.model!.top || 8) * v.group.scale.y * BEACON_LIGHT.beam;
+    for (const [i, b] of marks.entries()) {
+      if (this.beaconUsed + 2 > this.beaconSprites.length) return;
+      const p = this.beaconAt.set(b[0], b[1], b[2]).applyMatrix4(v.group.matrix);
+      // Its beam's heading (each beacon its own phase), and how squarely it points back up the road toward you.
+      const a = this.idleTime.value * BEACON_LIGHT.spin + (((v.oid * 0.618034 + i * 0.37) % 1) + 1) * Math.PI * 2;
+      const dx = Math.sin(a);
+      const dz = Math.cos(a);
+      const tx = -p.x;
+      const tz = -p.z + 6;
+      const tn = Math.hypot(tx, tz) || 1;
+      const toward = Math.max(0, (dx * tx + dz * tz) / tn);
+      const flare = toward ** 6;
+      const beam = this.beaconSprites[this.beaconUsed++];
+      const glow = this.beaconSprites[this.beaconUsed++];
+      // The beam: across the screen as much as it points sideways, a third of it behind the dome's middle so its
+      // brightest part is near the dome and it fades out along its length.
+      beam.position.copy(p);
+      beam.center.set(0.3, 0.5);
+      beam.material.rotation = dx >= 0 ? 0 : Math.PI;
+      beam.scale.set(Math.max(0.12, Math.abs(dx)) * len, len * BEACON_LIGHT.width, 1);
+      beam.material.color.copy(BEACON_LIGHT.color).multiplyScalar(BEACON_LIGHT.beamBright * (0.35 + 0.65 * Math.abs(dx)));
+      beam.visible = true;
+      // The dome's glow, flaring as the beam comes round toward you.
+      glow.position.copy(p);
+      glow.center.set(0.5, 0.5);
+      glow.material.rotation = 0;
+      glow.scale.setScalar(len * (BEACON_LIGHT.glow + BEACON_LIGHT.flareSize * flare));
+      glow.material.color.copy(BEACON_LIGHT.color).multiplyScalar(BEACON_LIGHT.glowBright + BEACON_LIGHT.flareBright * flare);
+      glow.visible = true;
+    }
   }
 
   /** The glowing accent for a prime: its palette colour, bright enough to bloom. */
@@ -1318,6 +1391,8 @@ float lightLevel(float b) {
 
     this.present.clear();
     for (let i = 0; i < obstacles.length; i++) this.present.add(obstacles[i].id);
+    for (const s of this.beaconSprites) s.visible = false;
+    this.beaconUsed = 0;
     for (const o of obstacles) {
       let v = this.live.get(o.id);
       if (!v) {
@@ -1384,6 +1459,7 @@ float lightLevel(float b) {
       v.glow.scale.set((5 * flicker) / v.stretch.x, (5 * flicker) / v.stretch.y, 5 * flicker);
       if (o.kind !== 'rider') v.pool.scale.set(flicker / v.stretch.x, flicker, flicker);
       this.footWarning(v, o, dist, t);
+      this.beaconLight(v, o, dist);
       // Holograms shimmer, and now and then glitch.
       const glitch = Math.sin(t * 3.1 + v.phase * 7) > 0.985 ? 0.35 : 1;
       v.label.material.opacity = (0.86 + 0.14 * Math.sin(t * 31 + v.phase)) * glitch;
