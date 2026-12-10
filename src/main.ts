@@ -1667,9 +1667,9 @@ tunePanel.addRow('mechs walking: pace (m/s)', () => tuning.mechWalkSpeed.toFixed
   tuning.mechWalkSpeed = Math.round(Math.max(0.5, Math.min(5, tuning.mechWalkSpeed + d * 0.5)) * 10) / 10;
   recorder.spoil('walking mechs changed in play');
 });
-// Standing stompers and lifters (Ed, 2026-12-10: "Make the previous stomping and lifting machines much less common";
-// tuning.mechStandFoot): of the would-be stomping and lifting mechs that cannot walk, the share that keep their moving
-// foot standing. Rules: from the next rows, and the run can no longer be replayed.
+// Standing stompers and lifters (Ed, 2026-12-10: "Make the previous stomping and lifting machines much less common",
+// "No, I mean just the previous machine with the spinning light on it"; tuning.mechStandFoot): of the stomping and
+// lifting mechs that do not walk, the share that keep their moving foot and beacons. Rules: from the next rows, and the run can no longer be replayed.
 tunePanel.addRow('mech feet standing (share)', () => `${Math.round(tuning.mechStandFoot * 100)}%`, (d) => {
   tuning.mechStandFoot = Math.round(Math.max(0, Math.min(1, tuning.mechStandFoot + d * 0.1)) * 10) / 10;
   recorder.spoil('standing mech feet changed in play');

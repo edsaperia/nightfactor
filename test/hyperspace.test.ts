@@ -27,7 +27,7 @@ const TEN_BILLION = 10000000005; // 3 · 5 · 666,666,667
 // (its recordings are from before moving traffic, tuning.carTraffic, 2026-12-10: off here)
 // (fighting pairs placed on purpose, tuning.duelPairs, came after every recording here: off; and the giant mechs, with a
 // lifting foot never relied on, rules 10: off)
-const OFF = { ...tuning, hyperspace: false, carTraffic: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mechWalk: 0, mechFootWalk: 0, mechStandFoot: 1 };
+const OFF = { ...tuning, hyperspace: false, carTraffic: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mechWalk: 0, mechStandFoot: 1 };
 const LEFT: Intent = { type: 'lane', dir: -1 };
 const RIGHT: Intent = { type: 'lane', dir: 1 };
 
@@ -509,7 +509,7 @@ describe('switched off', () => {
     const GIANTS = { ...OFF, mechGiants: tuning.mechGiants, liftOpens: true };
     expect([fingerprint(1, BILLION, GIANTS), fingerprint(3, 4500000000001335, GIANTS)]).toEqual(GOLDEN_GIANTS);
     // The walking mechs (Ed, 2026-12-10, rules 11): recorded then.
-    const WALK = { ...GIANTS, mechWalk: tuning.mechWalk, mechFootWalk: 0.5 };
+    const WALK = { ...GIANTS, mechWalk: tuning.mechWalk };
     expect([fingerprint(1, BILLION, WALK), fingerprint(3, 4500000000001335, WALK)]).toEqual(GOLDEN_WALK);
     const s = createState(1, { ...OFF, startScore: BILLION });
     ride(s, 600, OFF);
@@ -518,7 +518,7 @@ describe('switched off', () => {
 
   it('changes nothing in a run that stays below ten billion (or a billion, where it began until 2026-12-10)', () => {
     // (OFF has moving traffic off as well, for its recordings: put back as the game has it)
-    const OFF_HERE = { ...OFF, carTraffic: tuning.carTraffic, duelPairs: tuning.duelPairs, mechGiants: tuning.mechGiants, liftOpens: tuning.liftOpens, mechWalk: tuning.mechWalk, mechFootWalk: tuning.mechFootWalk, mechStandFoot: tuning.mechStandFoot };
+    const OFF_HERE = { ...OFF, carTraffic: tuning.carTraffic, duelPairs: tuning.duelPairs, mechGiants: tuning.mechGiants, liftOpens: tuning.liftOpens, mechWalk: tuning.mechWalk, mechStandFoot: tuning.mechStandFoot };
     expect(fingerprint(2, 999999937, tuning)).toBe(fingerprint(2, 999999937, OFF_HERE));
     expect(fingerprint(2, 9999999967, tuning)).toBe(fingerprint(2, 9999999967, OFF_HERE));
   });

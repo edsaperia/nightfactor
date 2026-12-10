@@ -237,18 +237,18 @@ describe('codes made before moving traffic (rules 4 and older, before 2026-12-10
   };
 
   it('play back exactly with no moving traffic (tuning.carTraffic)', () => {
-    expect(olderRules(4)).toEqual({ carTraffic: 0, diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechFootWalk: 0, mechStandFoot: 1 });
+    expect(olderRules(4)).toEqual({ carTraffic: 0, diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1 });
     for (const rules of [1, 2, 3]) expect(olderRules(rules).carTraffic).toBe(0);
-    expect(olderRules(5)).toEqual({ diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechFootWalk: 0, mechStandFoot: 1 });
+    expect(olderRules(5)).toEqual({ diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1 });
     // (rules 8 and older: no fighting pairs placed; 9 and older: no giant mechs, a lifting foot never relied on; 10: this build's)
-    expect(olderRules(8)).toEqual({ duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechFootWalk: 0, mechStandFoot: 1 });
-    expect(olderRules(9)).toEqual({ mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechFootWalk: 0, mechStandFoot: 1 });
-    expect(olderRules(10)).toEqual({ mergeFair: false, mechWalk: 0, mechFootWalk: 0, mechStandFoot: 1 });
-    expect(olderRules(11)).toEqual({ mechWalk: 0, mechFootWalk: 0, mechStandFoot: 1 });
-    expect(olderRules(12)).toEqual({ mechFootWalk: 0.5, mechStandFoot: 1 });
+    expect(olderRules(8)).toEqual({ duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1 });
+    expect(olderRules(9)).toEqual({ mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1 });
+    expect(olderRules(10)).toEqual({ mergeFair: false, mechWalk: 0, mechStandFoot: 1 });
+    expect(olderRules(11)).toEqual({ mechWalk: 0, mechStandFoot: 1 });
+    expect(olderRules(12)).toEqual({ mechStandFoot: 1 });
     expect(olderRules(13)).toEqual({});
-    expect(olderRules(6)).toEqual({ diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechFootWalk: 0, mechStandFoot: 1 });
-    expect(olderRules(7)).toEqual({ duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechFootWalk: 0, mechStandFoot: 1 });
+    expect(olderRules(6)).toEqual({ diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1 });
+    expect(olderRules(7)).toEqual({ duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1 });
     for (const [code, rules] of [[RULES_FOUR, 4], [RULES_TWO, 2]] as const) {
       const replay = decodeReplay(code);
       expect(replay.rules).toBe(rules);
@@ -268,9 +268,9 @@ describe('codes made before moving traffic (rules 4 and older, before 2026-12-10
 describe('codes made on the trillion\'s rules (2 and 3, #298, a few hours of 2026-12-10)', () => {
   it('play back with those rules: its thresholds, its ladders, and city ramps left standing before the strip', () => {
     // (question 568 moved hyperspace to ten billion and took those ramps away: rules 4)
-    expect(olderRules(3)).toEqual({ ...TRILLION_RULES, carTraffic: 0, diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechFootWalk: 0, mechStandFoot: 1 });
+    expect(olderRules(3)).toEqual({ ...TRILLION_RULES, carTraffic: 0, diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1 });
     expect(olderRules(3).twoLaneByNumber).not.toBe(TRILLION_RULES.twoLaneByNumber);
-    expect(olderRules(4)).toEqual({ carTraffic: 0, diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechFootWalk: 0, mechStandFoot: 1 });
+    expect(olderRules(4)).toEqual({ carTraffic: 0, diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1 });
     const t = { ...base, ...olderRules(3) };
     const run = playRun(4243, 300, 60 * 20, t);
     const code = encodeReplay({ ...run.rec.replay(run.s), rules: 3 }, '');
@@ -296,7 +296,7 @@ describe('codes made on rules 2 (before mechs stomped and lifted their feet, 202
     }
     const replay = decodeReplay(code);
     expect(replay.rules).toBe(2);
-    expect(olderRules(2)).toEqual({ ...TRILLION_RULES, mechStomp: 0, mechLift: 0, carTraffic: 0, diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechFootWalk: 0, mechStandFoot: 1 });
+    expect(olderRules(2)).toEqual({ ...TRILLION_RULES, mechStomp: 0, mechLift: 0, carTraffic: 0, diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1 });
     const play = (rules: object) => {
       const r = new Replayer(replay, { ...base, ...rules, startScore: replay.startScore, laneCount: replay.laneCount });
       r.advance(replay.steps);

@@ -49,9 +49,9 @@ const VERSION_PUZZLE = 2;
  * across three, four and five lanes, each foot staying, stomping or lifting, and a lifting foot counted as an open lane
  * (tuning.mechGiants, liftOpens; Ed, 2026-12-10, question 567 and his mech rulings). 11: a row just past a
  * merge keeps a lane open you can reach (tuning.mergeFair; Ed, 2026-12-10). 12: walking mechs, two-lane mech pieces
- * walking slowly toward or away from you until their foot's last move (tuning.mechWalk; Ed, 2026-12-10). 13: the
- * stomping and lifting mechs walk where they can, and only a fifth of those that cannot keep a moving foot
- * (tuning.mechFootWalk, mechStandFoot; Ed, 2026-12-10: "Make the previous stomping and lifting machines much less common").
+ * walking slowly toward or away from you until their foot's last move (tuning.mechWalk; Ed, 2026-12-10). 13: only a
+ * fifth of the standing (not walking) stomping and lifting mechs keep their moving foot (tuning.mechStandFoot; Ed,
+ * 2026-12-10: "Make the previous stomping and lifting machines much less common").
  */
 export const RULES = 13;
 /** The rules from which a code's obstacle-mix options carry the stages' settings (older: classes by value). */
@@ -64,7 +64,7 @@ export function olderRules(rules: number): Partial<Tuning> {
   // (no moving traffic before rules 5)
   const noFeet: Partial<Tuning> = { ...(rules < 3 ? { mechStomp: 0, mechLift: 0 } : {}), ...(rules < 5 ? { carTraffic: 0 } : {}) };
   // (Before rules 7 no long vehicle lay on a diagonal across two lanes, nor across three or four.)
-  const noDiagonals: Partial<Tuning> = { ...(rules < 7 ? { diagonalPairs: 0, wideVehicles: 0 } : {}), ...(rules < 9 ? { duelPairs: 0 } : {}), ...(rules < 10 ? { mechGiants: 0, liftOpens: false } : {}), ...(rules < 11 ? { mergeFair: false } : {}), ...(rules < 13 ? { mechFootWalk: rules < 12 ? 0 : 0.5, mechStandFoot: 1 } : {}), ...(rules < 12 ? { mechWalk: 0 } : {}) };
+  const noDiagonals: Partial<Tuning> = { ...(rules < 7 ? { diagonalPairs: 0, wideVehicles: 0 } : {}), ...(rules < 9 ? { duelPairs: 0 } : {}), ...(rules < 10 ? { mechGiants: 0, liftOpens: false } : {}), ...(rules < 11 ? { mergeFair: false } : {}), ...(rules < 13 ? { mechStandFoot: 1 } : {}), ...(rules < 12 ? { mechWalk: 0 } : {}) };
   const was = rules < 2 ? BILLION_RULES : rules < 4 ? TRILLION_RULES : null;
   return was ? { ...was, twoLaneByNumber: was.twoLaneByNumber.map((p) => [...p] as [number, number]), ...noFeet, ...noDiagonals } : { ...noFeet, ...noDiagonals };
 }
@@ -81,7 +81,7 @@ export function olderRulesText(rules: number): string {
   if (rules < 10) return 'made on an older build (before the giant mechs, and lifting feet that open a full road)';
   if (rules < 11) return 'made on an older build (before a row just past a merge kept a lane open you could reach)';
   if (rules < 12) return 'made on an older build (before mechs walked)';
-  return rules < 13 ? 'made on an older build (before most standing stomping and lifting mechs gave way to walking ones)' : '';
+  return rules < 13 ? 'made on an older build (before the standing stomping and lifting mechs were made rarer)' : '';
 }
 /** Whether runs recorded now have the puzzle field on (main.ts sets it from the tuning), and the rules they are made on. */
 export const replayFlags = { puzzle: false, rules: RULES };

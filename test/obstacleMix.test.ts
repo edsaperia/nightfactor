@@ -156,9 +156,9 @@ describe('the obstacle pick in three bands (Ed, 2026-12-10, question 573)', () =
 
 describe('the road\'s width (question 574: "the average and max lane size")', () => {
   /** The widths of the roads after merges over a long ride, held at 30. */
-  const widths = (o: MixOptions): number[] => {
+  const widths = (o: MixOptions, seed = 3): number[] => {
     const t = { ...tuning, ...mixTuning(o), hyperspace: false };
-    const s = createState(3, { ...t, startScore: 30 });
+    const s = createState(seed, { ...t, startScore: 30 });
     const out: number[] = [];
     const seen = new Set<number>();
     for (let i = 0; i < 60 * 600; i++) {
@@ -175,7 +175,8 @@ describe('the road\'s width (question 574: "the average and max lane size")', ()
 
   it('stays within the range the options give, its middle the average (room allowing)', () => {
     for (const o of [SPREAD, { ...SPREAD, lanes: 5, maxLanes: 7 }, { ...SPREAD, lanes: 8, maxLanes: 9 }]) {
-      const w = widths(o);
+      // (four rides pooled: one alone wanders by half a lane with any change to the rows, rules 13 for one)
+      const w = [3, 5, 7, 11].flatMap((seed) => widths(o, seed));
       const min = mixTuning(o).minLanes;
       expect(w.length).toBeGreaterThan(15);
       for (const x of w) {

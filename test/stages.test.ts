@@ -102,9 +102,12 @@ describe('on Spread, what the road is drawn as (question 578)', () => {
         const staged = things.filter((o) => o.cls);
         return staged.filter((o) => o.cls === STAGE_CLASSES[stage].giant[0][0] && o.level > primeAbove(n, 2)).length / staged.length;
       };
-      const on = placed(n);
+      // (six rides: from rules 13 the mechs that lose a standing foot stand alone and may be given an opponent, so a
+      // little more is placed; three rides alone measured 1.2 points at 300,000, six 0.75)
+      const SEEDS = [1, 2, 3, 4, 5, 6];
+      const on = placed(n, STAGED, 120, SEEDS);
       for (const o of on) if (o.duel !== undefined) expect(tierOf(stage, o.cls!).length, `${n}: ${o.cls}`).toBeGreaterThan(0);
-      expect(Math.abs(share(on) - share(placed(n, MIX))), `${n}`).toBeLessThan(0.01);
+      expect(Math.abs(share(on) - share(placed(n, MIX, 120, SEEDS))), `${n}`).toBeLessThan(0.01);
     }
   });
 

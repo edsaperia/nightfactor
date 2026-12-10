@@ -1670,7 +1670,7 @@ function spawnRows(s: SimState, t: Tuning): void {
       if (bigMachines(t) && !strip && (t.mechStomp > 0 || t.mechLift > 0)) footUp(s, t, row, branches);
       if (bigMachines(t) && !strip && t.duelPairs > 0) duelUp(s, t, row, branches);
       if (t.mergeFair && !strip && branches.length === 1) keepReachableLane(s, t, row, speedThen);
-      if (bigMachines(t) && !strip && (t.mechWalk > 0 || t.mechFootWalk > 0)) walkUp(s, t, row, branches);
+      if (bigMachines(t) && !strip && t.mechWalk > 0) walkUp(s, t, row, branches);
       s.obstacles.push(...row);
     }
     s.rows++;
@@ -3679,8 +3679,7 @@ function walkUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
     if ((a.kind !== 'industry' && a.kind !== 'titan') || a.pair === undefined || a.pairLane === undefined || a.pairLane < a.lane || a.walk || a.trio || a.wall !== undefined) continue;
     const b = row.find((o) => o.id === a.pair);
     if (!b || b.walk) continue;
-    // (a piece with a moving foot walks by its own share: tuning.mechFootWalk)
-    const dir = walkWay(s, t, a.row, a.d, a.kind, a.lane, b.lane, a.foot ? t.mechFootWalk : t.mechWalk);
+    const dir = walkWay(s, t, a.row, a.d, a.kind, a.lane, b.lane, t.mechWalk);
     if (dir === null) continue;
     void branches;
     a.walk = { dir, from: a.d };
@@ -3717,12 +3716,14 @@ function walkWay(s: SimState, t: Tuning, rowIdx: number, d: number, kind: Obstac
 
 /**
  * Whether a two-lane mech piece of row `rowIdx` over lanes `lo` and `hi` may have a moving foot (footUp; Ed,
- * 2026-12-10: "Make the previous stomping and lifting machines much less common"): where it will walk, always; standing,
- * only `mechStandFoot` of them, by hash (otherwise it is a plain mech, no foot). 1: every one, as before rules 13.
+ * 2026-12-10: "Make the previous stomping and lifting machines much less common", "No, I mean just the previous machine
+ * with the spinning light on it"): where it will walk (walkUp's own decision, by `mechWalk`), always; standing, only
+ * `mechStandFoot` of them, by hash (otherwise it is a plain mech: no moving foot, no beacons). 1: every one, as before
+ * rules 13.
  */
 function footMayMove(s: SimState, t: Tuning, rowIdx: number, d: number, kind: ObstacleKind, lo: number, hi: number): boolean {
   if (t.mechStandFoot >= 1) return true;
-  if (bigMachines(t) && walkWay(s, t, rowIdx, d, kind, lo, hi, t.mechFootWalk) !== null) return true;
+  if (bigMachines(t) && t.mechWalk > 0 && walkWay(s, t, rowIdx, d, kind, lo, hi, t.mechWalk) !== null) return true;
   return hash3(s.seed, rowIdx, lo ^ 0x5fa7) % 1000 < t.mechStandFoot * 1000;
 }
 
@@ -3732,7 +3733,7 @@ function footMayMove(s: SimState, t: Tuning, rowIdx: number, d: number, kind: Ob
  * lane of a piece walks alike.
  */
 function moveWalkers(s: SimState, t: Tuning): void {
-  if (!(t.mechWalk > 0 || t.mechFootWalk > 0)) return;
+  if (!(t.mechWalk > 0)) return;
   const fd = footDistance(s.speed, t);
   for (const o of s.obstacles) {
     const w = o.walk;
