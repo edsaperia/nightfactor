@@ -53,7 +53,7 @@ const VERSION_PUZZLE = 2;
  * fifth of the standing (not walking) stomping and lifting mechs keep their moving foot (tuning.mechStandFoot; Ed,
  * 2026-12-10: "Make the previous stomping and lifting machines much less common"). 14: an enemy rider or running car never
  * shuts the last lane through, by swerving into it or riding up into it beside what shuts the rest (tuning.riderKeepsWay;
- * Ed, 2026-12-10, "Another unfair placement"). 15: cone columns now and then, a long column of cones of 1 down a lane
+ * Ed, 2026-12-10, "Another unfair placement"). 15: cone columns now and then, a long column of cones of 2 down a lane
  * or two to plough through (tuning.coneEvery; Ed, 2026-12-10, "A fun occasional setpiece would be a column of cones"),
  * and a code's obstacle-mix options carry how often (CONE_RULES). 16: standing two-lane mechs, a share of the lone
  * one-lane heavy-industry machines and titans taking the lane beside them too (tuning.mechPairs; Ed, 2026-12-10,
