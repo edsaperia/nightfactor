@@ -59,8 +59,10 @@ const VERSION_PUZZLE = 2;
  * one-lane heavy-industry machines and titans taking the lane beside them too (tuning.mechPairs; Ed, 2026-12-10,
  * question 595). 17: markets now and then, an irregular field of stalls of 2 across the bottom road, each row open
  * (tuning.marketEvery; Ed, 2026-12-10, question 597), and a code's obstacle-mix options carry how often (MARKET_RULES).
+ * 18: a rider or car keeping the last lane through judges a mech's foot as it will be when you meet it, a stomp to come
+ * shut and a lift to come open (tuning.wayFeet; Ed, 2026-12-10, "Unfair").
  */
-export const RULES = 17;
+export const RULES = 18;
 /** The rules from which a code's obstacle-mix options carry how often cone columns come (older: none). */
 export const CONE_RULES = 15;
 /** The rules from which a code's obstacle-mix options carry how often markets come (older: none). */
@@ -75,7 +77,7 @@ export function olderRules(rules: number): Partial<Tuning> {
   // (no moving traffic before rules 5)
   const noFeet: Partial<Tuning> = { ...(rules < 3 ? { mechStomp: 0, mechLift: 0 } : {}), ...(rules < 5 ? { carTraffic: 0 } : {}) };
   // (Before rules 7 no long vehicle lay on a diagonal across two lanes, nor across three or four.)
-  const noDiagonals: Partial<Tuning> = { ...(rules < 7 ? { diagonalPairs: 0, wideVehicles: 0 } : {}), ...(rules < 9 ? { duelPairs: 0 } : {}), ...(rules < 10 ? { mechGiants: 0, liftOpens: false } : {}), ...(rules < 11 ? { mergeFair: false } : {}), ...(rules < 13 ? { mechStandFoot: 1 } : {}), ...(rules < 12 ? { mechWalk: 0 } : {}), ...(rules < 14 ? { riderKeepsWay: false } : {}), ...(rules < CONE_RULES ? { coneEvery: 0 } : {}), ...(rules < 16 ? { mechPairs: 0 } : {}), ...(rules < MARKET_RULES ? { marketEvery: 0 } : {}) };
+  const noDiagonals: Partial<Tuning> = { ...(rules < 7 ? { diagonalPairs: 0, wideVehicles: 0 } : {}), ...(rules < 9 ? { duelPairs: 0 } : {}), ...(rules < 10 ? { mechGiants: 0, liftOpens: false } : {}), ...(rules < 11 ? { mergeFair: false } : {}), ...(rules < 13 ? { mechStandFoot: 1 } : {}), ...(rules < 12 ? { mechWalk: 0 } : {}), ...(rules < 14 ? { riderKeepsWay: false } : {}), ...(rules < CONE_RULES ? { coneEvery: 0 } : {}), ...(rules < 16 ? { mechPairs: 0 } : {}), ...(rules < MARKET_RULES ? { marketEvery: 0 } : {}), ...(rules < 18 ? { wayFeet: false } : {}) };
   const was = rules < 2 ? BILLION_RULES : rules < 4 ? TRILLION_RULES : null;
   return was ? { ...was, twoLaneByNumber: was.twoLaneByNumber.map((p) => [...p] as [number, number]), ...noFeet, ...noDiagonals } : { ...noFeet, ...noDiagonals };
 }
@@ -96,7 +98,8 @@ export function olderRulesText(rules: number): string {
   if (rules < 14) return 'made on an older build (before riders and cars kept the last lane through open)';
   if (rules < CONE_RULES) return 'made on an older build (before cone columns)';
   if (rules < 16) return 'made on an older build (before lone mechs stood over two lanes)';
-  return rules < MARKET_RULES ? 'made on an older build (before markets)' : '';
+  if (rules < MARKET_RULES) return 'made on an older build (before markets)';
+  return rules < 18 ? 'made on an older build (before riders and cars counted a stomp to come as shut)' : '';
 }
 /** Whether runs recorded now have the puzzle field on (main.ts sets it from the tuning), and the rules they are made on. */
 export const replayFlags = { puzzle: false, rules: RULES };

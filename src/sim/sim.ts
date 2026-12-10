@@ -455,6 +455,15 @@ export interface Foot {
 }
 
 /** Is this lane of a piece open in the rules right now: a raised foot not yet stomped, or one lifted? */
+/**
+ * Is this lane of a piece open when the bikes meet it (its foot moves at footDistance, before they get there): a lifting
+ * foot, whether it has lifted yet or not; never a stomping one (tuning.wayFeet).
+ */
+export function footOpenWhenMet(o: Pick<Obstacle, 'foot' | 'lane'>): boolean {
+  const f = o.foot;
+  return !!f && f.lane === o.lane && f.kind === 'lift';
+}
+
 export function footOpen(o: Pick<Obstacle, 'foot' | 'lane'>): boolean {
   const f = o.foot;
   return !!f && f.lane === o.lane && (f.kind === 'stomp' ? !f.done : f.done);
@@ -2490,7 +2499,8 @@ const wayShut = new Uint8Array(64);
 function gatherWay(s: SimState, t: Tuning): void {
   wayPool.length = 0;
   if (!t.riderKeepsWay || !s.obstacles.some(moves)) return;
-  for (const c of s.obstacles) if (!c.passed && !footOpen(c)) wayPool.push(c);
+  // (A foot as it will be when the bikes meet it, tuning.wayFeet: a stomp to come already shut, a lift to come already open.)
+  for (const c of s.obstacles) if (!c.passed && !(t.wayFeet ? footOpenWhenMet(c) : footOpen(c))) wayPool.push(c);
   const n = wayPool.length;
   if (wayD.length < n) {
     wayD = new Float64Array(n * 2);
