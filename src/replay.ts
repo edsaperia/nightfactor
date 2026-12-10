@@ -57,7 +57,7 @@ const VERSION_PUZZLE = 2;
  * or two to plough through (tuning.coneEvery; Ed, 2026-12-10, "A fun occasional setpiece would be a column of cones"),
  * and a code's obstacle-mix options carry how often (CONE_RULES). 16: standing two-lane mechs, a share of the lone
  * one-lane heavy-industry machines and titans taking the lane beside them too (tuning.mechPairs; Ed, 2026-12-10,
- * question 595). 17: markets now and then, a block of stalls of 2 across the bottom road with aisles through it
+ * question 595). 17: markets now and then, an irregular field of stalls of 2 across the bottom road, each row open
  * (tuning.marketEvery; Ed, 2026-12-10, question 597), and a code's obstacle-mix options carry how often (MARKET_RULES).
  */
 export const RULES = 17;

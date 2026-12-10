@@ -645,4 +645,4 @@ A replay code (the pause screen's, played back with `?replay=`; [SCREENS](SCREEN
 | 14 | an enemy rider or running car never shuts the last lane through (`riderKeepsWay`) | without it |
 | 15 | columns now and then: cones, traffic jams and tank platoons (`coneEvery`; a code's options carry how often, `CONE_RULES`) | no columns |
 | 16 | lone one-lane heavy-industry machines and titans standing over two lanes (question 595; `mechPairs`) | none made |
-| 17 | markets now and then, a block of stalls of 2 across the bottom road with aisles through it (question 597; `marketEvery`; a code's options carry how often, `MARKET_RULES`) | no markets |
+| 17 | markets now and then, an irregular field of blocks of stalls of 2 across the bottom road, every row leaving a lane open (question 597; `marketEvery`; a code's options carry how often, `MARKET_RULES`) | no markets |
