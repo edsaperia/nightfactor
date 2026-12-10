@@ -136,6 +136,38 @@ function mechCells(params: URLSearchParams): Cell[] {
 }
 
 /**
+ * Every mech in the game, for the review of the family (Ed, 2026-12-10: "review all of the mechs in the game and make
+ * them coherent, and not just different sized versions of each other"): a car for scale, the delivery mech, the drone
+ * tank, the walker, the light mechs (one lane and striding), the six heavy mechs, a heavy mech striding, the felled
+ * mechs, and the mechs as colossi at 1,009 and at a million. With &scale=true every cell is drawn at one scale.
+ */
+function familyCells(params: URLSearchParams): Cell[] {
+  const cells: Cell[] = [];
+  const byId = (id: string): Variant => CATALOGUE.find((v) => v.id === id)!;
+  const add = (v: Variant, b: number, cls: SizeClass, caption: string, variation = 0, tier = 0, level = PRIME[cls] ?? 211): void => {
+    const model = variantModel(v, b, cls, variation, tier);
+    const pieces: Piece[] = [];
+    for (let lane = 0; lane < v.lanes; lane++) pieces.push({ model, level, x: lane * tuning.laneWidth, bare: lane > 0 });
+    cells.push({ caption, pieces });
+  };
+  const toward = params.get('face') === 'toward';
+  add(byId('car'), 0, 'car', 'car (17), for scale');
+  add(byId('mech-hauler'), 0, 'heavy', 'delivery mech (37 to 61)');
+  add(byId('drone-tank'), 0, 'car', 'drone tank (17, 19)');
+  add(byId('walker'), 0, 'war', 'walker (101 to 139)');
+  for (let i = 0; i < 3; i++) add(byId('light-mech'), 0, 'industry', `light mech (67 to 97) #${i + 1}`, i * 5 + (toward ? 1 : 0));
+  add(byId('light-mech-striding'), 0, 'industry', 'light mech striding');
+  for (const v of MECH_VARIANTS) add(v, toward ? 3 : 0, 'titan', `${v.name} (149 to 199)`);
+  add(byId('war-mech-striding'), 0, 'titan', 'heavy mech striding');
+  add(byId('felled-titan-2'), 0, 'titan', 'felled mech, two lanes');
+  add(byId('felled-titan-3'), 0, 'titan', 'felled mech, three lanes');
+  add(byId('war-mech'), 0, 'colossus', 'mech as colossus at 1,009', 0, colossusTier(1009), 1009);
+  add(byId('war-mech-striding'), 0, 'colossus', 'striding colossus at 1,009', 0, colossusTier(1009), 1009);
+  add(byId('war-mech'), 0, 'colossus', 'mech as colossus at a million', 0, colossusTier(1000003), 1000003);
+  return cells;
+}
+
+/**
  * The tanks (tanks.ts; Ed, 2026-12-08): every tank kind in every build, each column with its own prime of the class,
  * a different variation per cell so the turrets and guns aim their own ways; then each one-lane kind turned as far
  * as it turns. &class=van (or car, truck, heavy, war, titan) shows one class.
@@ -284,6 +316,7 @@ export function catalogueSheet(renderer: THREE.WebGLRenderer, scene: THREE.Scene
               : page === 'machines' ? machineCells(params)
               : page === 'colossi' ? colossusCells(params)
               : page === 'mechs' ? mechCells(params)
+              : page === 'family' ? familyCells(params)
               : page === 'tanks' ? tankCells(params)
               : page === 'moving' ? movingCells()
                 : page === 'two' ? variantCells(['cone', 'tyres', 'barrel', 'wreck', 'skip', 'car', 'van', 'truck', 'heavy', 'huge'], 2)
@@ -351,6 +384,10 @@ export function catalogueSheet(renderer: THREE.WebGLRenderer, scene: THREE.Scene
     return d;
   });
   const taller = 1 + HAZARD.taller * Math.min(1, obstacles.hazard);
+  // &scale=true: one scale for every cell, set by the tallest (the review of the mech family).
+  const sameScale = params.get('scale') === 'true';
+  const tallestAll = Math.max(...cells.flatMap((c) => c.pieces.map((p) => p.model.top))) * OBSTACLE_SCALE * taller;
+  const scaleR = 0.5 * tallestAll * 1.15 + 0.2;
   const draw = () => {
     const w = window.innerWidth;
     const h = window.innerHeight;
@@ -374,7 +411,8 @@ export function catalogueSheet(renderer: THREE.WebGLRenderer, scene: THREE.Scene
       const tall = tallest <= 5.25 ? tallest + 1.1 : tallest;
       const len = (cell.pieces[0].model.front ?? 2) * 2 * OBSTACLE_SCALE;
       const aspect = cw / (ch - 18);
-      const r = Math.max((0.5 * (x1 - x0 + len * (page === 'machines' || page === 'mechs' ? 0.8 : 0.35))) / aspect, 0.5 * tall * 1.15) + 0.2;
+      const r = sameScale ? scaleR : Math.max((0.5 * (x1 - x0 + len * (page === 'machines' || page === 'mechs' || page === 'family' ? 0.8 : 0.35))) / aspect, 0.5 * tall * 1.15) + 0.2;
+      const tallAt = sameScale ? scaleR / 1.15 * 2 * 0.5 : tall;
       camera.left = -r * aspect;
       camera.right = r * aspect;
       camera.top = r * 1.06;
@@ -384,9 +422,9 @@ export function catalogueSheet(renderer: THREE.WebGLRenderer, scene: THREE.Scene
       const cx = i * SPACING + (x0 + x1) / 2;
       // &view=side, front or high: the same cell from another angle (default: from behind, a little to one side).
       const [ox, oy, oz] = VIEWS[params.get('view') ?? ''] ?? VIEWS.back;
-      camera.position.set(cx + ox, tall / 2 + oy, oz);
-      camera.lookAt(cx, tall / 2, 0);
-      camera.position.y = tall / 2 + oy - 1;
+      camera.position.set(cx + ox, tallAt / 2 + oy, oz);
+      camera.lookAt(cx, tallAt / 2, 0);
+      camera.position.y = tallAt / 2 + oy - 1;
       camera.updateProjectionMatrix();
       renderer.render(scene, camera);
       const c = captions[i];
