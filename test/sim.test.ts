@@ -886,7 +886,7 @@ describe('a mech foot on its stomping cycle', () => {
   it('is drawing only: the rules\' feet move once, at footDistance, whatever the cycle', async () => {
     const { FOOT_CYCLE } = await import('../src/render/motion');
     const run = () => {
-      const t = { ...tuning, startScore: 163, mechStomp: 1, mechLift: 1, hyperspace: false };
+      const t = { ...tuning, startScore: 163, mechStomp: 1, mechLift: 1, mechStandFoot: 1, hyperspace: false };
       const s = createState(5, t);
       const moves: string[] = [];
       for (let i = 0; i < 60 * 40; i++) for (const e of step(s, [], t)) if (e.type === 'stomp' || e.type === 'lift') moves.push(`${e.type}:${e.obstacle.id}:${s.dist.toFixed(2)}`);
@@ -1010,7 +1010,7 @@ describe('walking mechs', () => {
     }
   });
 
-  it('a standing mech keeps its moving foot only mechStandFoot of the time (none at 0); the walkers as they were', () => {
+  it('a standing mech keeps its moving foot only mechStandFoot of the time (none now, rules 19); the walkers as they were', () => {
     const count = (over: object): { standing: number; walking: number } => {
       let standing = 0;
       let walking = 0;
@@ -1032,10 +1032,12 @@ describe('walking mechs', () => {
       }
       return { standing, walking };
     };
-    const none = count({ mechStandFoot: 0 });
+    // (since rules 19, none: Ed, 2026-12-10, "Original stomping machine with spinning light: remove this from the roster")
+    const none = count({});
     expect(none.standing).toBe(0);
     expect(none.walking).toBeGreaterThan(10);
-    const now = count({});
+    // (rules 13 to 18: a fifth)
+    const now = count({ mechStandFoot: 0.2 });
     const before = count({ mechStandFoot: 1 });
     // (rules 12: every one that did not walk stood with its foot)
     expect(now.standing).toBeLessThan(before.standing * 0.4);

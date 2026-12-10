@@ -275,6 +275,8 @@ A two-lane mech piece that would get a moving foot (a stomp or a lift, as above)
 
 Measured over 80 minutes each way (seeds 3 to 37, two minutes each at 163, 20,000, 3,000,000 and 2 billion): standing stompers 0.66 a minute before, 0.11 after; standing lifters 0.06 before, 0.03 after (58 standing in all before, 11 after: about a fifth); walkers 0.35 a minute before, 0.41 after (as before, give or take the rows that change). Codes made on rules 12 play back as they were (every one that did not walk standing with its foot). The options panel has the share (*mech feet standing*).
 
+**Off the roster since rules 19** (Ed, 2026-12-10: "Original stomping machine with spinning light: remove this from the roster"). `mechStandFoot` is 0: a mech piece that does not walk never keeps a moving foot or its beacons, and stands as a plain mech (or a two-lane standing piece, *Lone mechs standing over two lanes*). Only walkers have a moving foot and spinning beacons, their walk and their foot's last move as before. The giants' feet are unchanged. Codes made on rules 13 to 18 play back with 0.2 (STOMPER_RULES in `src/replay.ts`); the options panel's *mech feet standing* row stays, at 0%. `?stomp=near` (or `?lift=near`) now places a walker (toward you; `&walk=away` away).
+
 ### Lone mechs standing over two lanes
 
 **Lone mechs standing over two lanes** (Ed, 2026-12-10, question 595: of the coordinator's options after the two- and three-lane mechs went on tracks and almost none stood, "a share of the natural one-lane titans and industry become two-lane pieces"; `tuning.mechPairs`, `mechPairUp` in `src/sim/sim.ts`; rules 16).
