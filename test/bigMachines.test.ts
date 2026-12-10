@@ -475,12 +475,14 @@ describe('switched off, and below 67', () => {
     expect([fingerprint(1, 200, WALK), fingerprint(3, 600, WALK), fingerprint(5, 1500, WALK)]).toEqual(GOLDEN_ON_WALK);
     // Standing stompers and lifters (the machines with the spinning light) a fifth as common (Ed, 2026-12-10, rules 13),
     // the game's tuning: recorded then.
-    const STAND = { ...tuning, ...NO_WAY };
+    const STAND = { ...tuning, ...NO_WAY, mechStandFoot: 0.2 };
     expect([fingerprint(1, 200, STAND), fingerprint(3, 600, STAND), fingerprint(5, 1500, STAND)]).toEqual(GOLDEN_ON_FOOT_WALK);
     // Riders and cars never shut the last lane through (Ed, 2026-12-10, rules 14), the game's tuning then: recorded then
     // (before lone mechs stood over two lanes, rules 16).
-    const WAY = { ...tuning, mechPairs: 0 };
+    const WAY = { ...tuning, mechPairs: 0, mechStandFoot: 0.2 };
     expect([fingerprint(1, 200, WAY), fingerprint(3, 600, WAY), fingerprint(5, 1500, WAY)]).toEqual(GOLDEN_ON_WAY);
+    // The standing stomping machine off the roster (Ed, 2026-12-10, rules 19), the game's tuning: recorded then.
+    expect([fingerprint(1, 200, tuning), fingerprint(3, 600, tuning), fingerprint(5, 1500, tuning)]).toEqual(GOLDEN_NO_STOMPER);
   });
 
   it('switches with the size classes', () => {
@@ -502,6 +504,7 @@ describe('switched off, and below 67', () => {
 //   GOLDEN_ON_LOG ['250:3494981795:9975.216', '244:3606201738:11152.564', '260:1146621089:12134.524']
 //   GOLDEN_ON_TWO_LANE ['250:3494981795:9975.216', '244:229559532:11152.564', '260:1584907319:12134.524']
 const GOLDEN_ON_WAY = ['284:4122632123:9975.216', '257:4125156290:11152.564', '293:3940733167:12134.524'];
+const GOLDEN_NO_STOMPER = ['288:2415747472:9975.216', '258:2230847008:11152.564', '296:3636952425:12134.524'];
 const GOLDEN_OFF = ['244:2682584635:9975.216', '247:387878343:11152.564', '275:3728588883:12134.524'];
 const GOLDEN_OFF_RUNUP = ['249:3460276304:9975.216', '242:1078934228:11152.564', '278:311522721:12134.524'];
 const GOLDEN_ON_RUNUP = ['267:3142573273:9975.216', '245:1676017765:11152.564', '279:1050973792:12134.524'];

@@ -408,9 +408,11 @@ export const tuning = {
    * The share of the standing stomping and lifting mechs (those that do not walk) which keep their moving foot and
    * its spinning beacons (Ed, 2026-12-10: "Make the previous stomping and lifting machines much less common", "No, I
    * mean just the previous machine with the spinning light on it"; rules 13): a fifth. The rest stand as plain mechs,
-   * no foot moving. Walking mechs are unchanged. 1: every one, as before rules 13.
+   * no foot moving. Walking mechs are unchanged. 1: every one, as before rules 13. Since rules 19 none (Ed, 2026-12-10:
+   * "Original stomping machine with spinning light: remove this from the roster"): only a walker has a moving foot and
+   * beacons; codes made on rules 13 to 18 play back with 0.2.
    */
-  mechStandFoot: 0.2,
+  mechStandFoot: 0,
   /**
    * The share of lone one-lane heavy-industry machines and titans that stand over two lanes (mechPairUp; Ed, 2026-12-10,
    * question 595), by hash; 0 for codes made before rules 16.
