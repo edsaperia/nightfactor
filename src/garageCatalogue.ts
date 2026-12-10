@@ -233,6 +233,15 @@ function familyCells(params: URLSearchParams): Cell[] {
     cells.push({ caption, pieces });
   };
   const toward = params.get('face') === 'toward';
+  // &tracks: the mechs on tracks over two and more lanes (Ed, 2026-12-10: "Why one-lane? These look much better with 2
+  // and 3 lane ones"): the two-lane siege mechs and hunchbacks, and the giants standing on tracks (build 9).
+  if (params.has('tracks')) {
+    add(byId('light-mech-tracks'), toward ? 3 : 0, 'industry', 'siege mech on tracks (67 to 97)');
+    add(byId('war-mech-tracks'), toward ? 3 : 0, 'titan', 'siege mech on tracks (149 to 199)');
+    add(byId('hunch-tracks-titan'), toward ? 3 : 0, 'titan', 'hunchback on tracks (149 to 199)');
+    for (const n of [3, 4, 5]) add(byId(`giant-mech-${n}`), 9, 'colossus', `giant mech over ${n} lanes, on tracks`, 0, colossusTier(1009), 1009);
+    return cells;
+  }
   add(byId('car'), 0, 'car', 'car (17), for scale');
   for (let i = 0; i < 2; i++) add(byId('scout-truck'), 0, 'truck', `scout mech (37 to 46) #${i + 1}`, i * 3 + (toward ? 1 : 0), 0, 41);
   for (let i = 0; i < 2; i++) add(byId('scout-heavy'), 0, 'heavy', `scout mech (47 to 61) #${i + 1}`, i * 5 + (toward ? 1 : 0), 0, 53);

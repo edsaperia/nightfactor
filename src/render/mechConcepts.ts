@@ -28,7 +28,7 @@ import { C, cylGeo, dim, Kit, L, SPHERE, type Colour, type V3 } from './obstacle
 import type { MachineBuilt } from './bigMachines';
 import { MACHINE } from './bigMachines';
 import { FADED, fire, lamp, LX, OLIVE } from './obstacleKit';
-import { arm, bell, block, FACTIONS, head, livery, MECH_CLEAR, outer, part, sole, standAmong, warningBeacon, type Faction, type Frame, type MechFoot } from './mechs';
+import { arm, bell, block, FACTIONS, head, laneTracks, livery, MECH_CLEAR, outer, part, sole, standAmong, warningBeacon, type Faction, type Frame, type MechFoot } from './mechs';
 import type { MotionKind } from './motion';
 
 const CLEAR = MECH_CLEAR;
@@ -397,15 +397,19 @@ export function ovoidMech(k: Kit, H: number, b: number, rng: Rng, toward = false
  * shadow as the siege mech's), and with `walk` it walks
  * (motion.ts `mechWalk`). Builds 0 as found, 1 another pose, 2 burning.
  */
-export function hunchMech(k: Kit, H: number, b: number, rng: Rng, cx: number, wide: number, toward = false, foot?: MechFoot, faction?: Faction, walk = false): MachineBuilt {
+export function hunchMech(k: Kit, H: number, b: number, rng: Rng, cx: number, wide: number, toward = false, foot?: MechFoot, faction?: Faction, walk = false, tracks = false): MachineBuilt {
   const s = H / 8;
   const f = frameFor(k, b, rng, s, [MACHINE.warGrey, OLIVE, FADED.slate, FADED.rustBrown], toward, faction, foot);
   const { paint } = f;
   const fs = f.foot ? f.foot.side : 0;
   const hipY = H * 0.48;
   const halfHull = wide + 0.6 * s;
+  // On tracks (Ed, 2026-12-10: "These look much better with 2 and 3 lane ones"): a standing one only, a track unit under
+  // each lane up to its hull.
+  const tracked = tracks && !f.foot && !walk;
   k.frame([cx, 0, 0], [0, toward ? Math.PI : 0, 0], 1, () => {
-    for (const side of [-1, 1]) {
+    if (tracked) laneTracks(k, [-wide, wide], 0, hipY + 0.6 * s, -Math.min(3.8 * s, 6.0), Math.min(2.8 * s, 5.0), 0.4 * s, s);
+    if (!tracked) for (const side of [-1, 1]) {
       const lx = side * wide;
       const hip: V3 = [side * (halfHull - 0.4 * s), hipY + 0.3 * s, 0.8 * s];
       const knee: V3 = [side * (halfHull + 0.4 * s), Math.max(hipY - 0.6 * s, CLEAR + 1.0), -1.0 * s];
@@ -434,7 +438,7 @@ export function hunchMech(k: Kit, H: number, b: number, rng: Rng, cx: number, wi
     for (const side of [-1, 1]) {
       const x = side * wide;
       if (fs === side) k.put('paint', 0x060607, cylGeo(16), [x, 0.012, -0.4 * s], [Math.min(1.9, 2.0 * s), 0.02, Math.min(2.4, 2.6 * s)]);
-      else if (!fs && !walk) standAmong(f, x, 0.4 * s, 0.5);
+      else if (!fs && !walk && !tracked) standAmong(f, x, 0.4 * s, 0.5);
     }
     // The hull: the great rounded hump behind, overhanging forward to a lower brow; the ball cockpit under its front;
     // the rail gun slung beneath.
