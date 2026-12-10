@@ -196,19 +196,12 @@ export const tuning = {
    * before it, riding as the rules move them (src/sim/passable.ts, sim.ts `passable`). Things are padded along the road
    * by `passPad` seconds of riding either side; a lane coming onto the road, or one a lifting foot will open, can be
    * counted on from mergeReact seconds after it appears or lifts. Smash walls and mixed rows are left out (they come when
-   * due: Ed, 2026-12-08), and so is the critical strip (hyperspace has its own rules). Where it is on, it stands in for
+   * due: Ed, 2026-12-08), and markets (Ed, question 599), and so is the critical strip (hyperspace has its own rules). Where it is on, it stands in for
    * mergeFair, the open-lane rule of a row beside a cone column, liftFair, and the last-lane rule for riders and cars
    * (riderKeepsWay, wayFeet), which stay as they were for older codes. Off for codes made before rules 20.
    */
   passable: true,
   passPad: 0.15,
-  /**
-   * Markets are left out of the check, as smash walls are (Ed, 2026-12-10, on PR #370: "Markets are like rows - they
-   * don't need paths through"; and on PR #361: every row of stalls leaves a lane open, as any row does, and that is all).
-   * True takes stalls out until a market can be got through (marketPass; from a seventh of them at 2 to two fifths at 3
-   * million).
-   */
-  passMarkets: false,
   /**
    * A row with a long vehicle across lanes keeps the `wideOpen` lanes it left open (the register's wideVehicles seed 5
    * row 80: a fighting pair placed after it took one): pieces placed later in the row (fighting pairs, standing two-lane

@@ -2125,12 +2125,6 @@ export function placeMarket0(s: SimState, t: Tuning, from: number, speed: number
     if (s.obstacles.some((o) => o.cone && o.d + 0.6 * speed + 66 > quietFrom)) return null;
     if (s.crossings.some((c) => { const [a, b] = crossingReach(c); return b > quietFrom - 40 && a < clearTo + 40; })) return null;
   }
-  // (tuning.passable: stalls taken out, one at a time, until the market can be got through; marketPass)
-  if (t.passable && t.passMarkets) {
-    const m0 = { stopAt, quietFrom, clearTo } as Market;
-    const gone = new Set(s.obstacles.filter((o) => (moves(o) ? o.d < clearTo && !marketStoppable(m0, o) : o.d + reachAlong(o, t)[1] > quietFrom && o.d - reachAlong(o, t)[0] < clearTo)).map((o) => o.id));
-    marketPass(s, t, grid, road.left, from, clearTo, gone);
-  }
   const pieces: Market['pieces'] = [];
   grid.forEach((row, r) => row.forEach((stall, l) => stall && pieces.push({ d: from + r * t.marketPitch, lane: road.left + l, i: r })));
   s.marketCount = id;
@@ -2141,48 +2135,6 @@ export function placeMarket0(s: SimState, t: Tuning, from: number, speed: number
   s.obstacles = s.obstacles.filter((o) => !(moves(o) ? o.d < clearTo && !marketStoppable(m, o) : o.d + reachAlong(o, t)[1] > quietFrom && o.d - reachAlong(o, t)[0] < clearTo));
   placeMarket(s, t);
   return m;
-}
-
-/**
- * Make a market's stalls passable (tuning.passable; Ed, 2026-12-10, question 598): its rows are marketPitch apart, a lane
- * change takes several metres, so a row's open lane may not be reachable from the last's. Where the road over it cannot
- * be got through, the stall where the way shuts that is nearest a lane still open just before is taken out, and again.
- */
-function marketPass(s: SimState, t: Tuning, grid: boolean[][], left: number, from: number, clearTo: number, without: ReadonlySet<number>): void {
-  const stalls = (): Obstacle[] => {
-    const out: Obstacle[] = [];
-    grid.forEach((row, r) => row.forEach((stall, l) => {
-      if (stall) out.push({ id: -1 - (r * 64 + l), kind: 'skip', row: -1, lane: left + l, d: from + r * t.marketPitch, level: 2, size: 1, passed: false, v: 0, targetV: 0, targetLane: left + l, signal: 0, think: 0 });
-    }));
-    return out;
-  };
-  const span = { lo: from - 1.3 * rowGapNow(s, t) - 20, hi: clearTo + 20, without };
-  // (nothing to do where the road is shut without the market: it is not to blame)
-  if (passBlock(s, t, from, { ...span }) !== null) return;
-  for (let guard = 0; guard < grid.length * grid[0].length; guard++) {
-    const at = passBlock(s, t, from, { ...span, extra: stalls() });
-    if (at === null) return;
-    // The market row the way shuts at (a thing's footprint reaches back before it, so the first row with stalls from
-    // there on), and its stall nearest a lane open in the row before.
-    let rr = Math.max(0, Math.min(grid.length - 1, Math.ceil((at - from) / t.marketPitch - 1e-9)));
-    while (rr < grid.length - 1 && !grid[rr].some((x) => x)) rr++;
-    if (!grid[rr].some((x) => x)) return;
-    const before = rr > 0 ? grid[rr - 1] : grid[rr].map(() => false);
-    const open = before.map((x, l) => (!x ? l : -1)).filter((l) => l >= 0);
-    let best = -1;
-    let bestD = Infinity;
-    grid[rr].forEach((x, l) => {
-      if (!x) return;
-      const dd = open.length ? Math.min(...open.map((o) => Math.abs(o - l))) : 0;
-      if (dd < bestD) {
-        bestD = dd;
-        best = l;
-      }
-    });
-    if (best < 0) return;
-    grid[rr][best] = false;
-    passCounts.stallsTaken++;
-  }
 }
 
 /** Place the market's stalls as far as the road ahead is planned (spawnAhead): none on the clear road after a respawn. */
@@ -2654,7 +2606,7 @@ function shutPlaces(s: SimState, t: Tuning, o: Obstacle, lane: number, lo: numbe
  * How often the one fairness check changed something (tuning.passable), counted for the tests and the rates report: a
  * tally only, nothing in a run reads it.
  */
-export const passCounts = { rowLanesCleared: 0, changesRefused: 0, stallsTaken: 0, piecesLeftOut: 0, swervesRefused: 0, holds: 0 };
+export const passCounts = { rowLanesCleared: 0, changesRefused: 0, piecesLeftOut: 0, swervesRefused: 0, holds: 0 };
 
 /** The speed the rules judge passing at: the bikes' own, or their number's if they are still easing up to it (as rows are placed). */
 function passSpeed(s: SimState, t: Tuning): number {
@@ -2815,7 +2767,8 @@ function passPrints(s: SimState, t: Tuning, items: readonly Obstacle[], lo: numb
   const byId = new Map(items.map((x) => [x.id, x]));
   const openWhenMet = (x: Obstacle) => footOpenWhenMet(x);
   for (const x of items) {
-    if (x.wall !== undefined || x.kind === 'pole' || (!t.passMarkets && x.cone?.of === 'market')) continue;
+    // (markets are left out, as smash walls are: Ed, 2026-12-10, question 599, "Markets aren't in the fairness check")
+    if (x.wall !== undefined || x.kind === 'pole' || x.cone?.of === 'market') continue;
     if (x.foot && x.foot.lane === x.lane && openWhenMet(x)) {
       // A lift: its lane open, but only counted on from mergeReact after it lifts (and not in the second before).
       const lift = x.d - footDistance(speed, t);
