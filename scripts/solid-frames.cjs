@@ -37,8 +37,8 @@ const SCENES = [
     { off: 1, ahead: 150, level: 71, kind: 'industry', model: 'fortress-two', more: [73] },
   ] },
   { name: 'gap-war', query: 'score=139&palette=steel', shots: [50, 70, 84], stand: [
-    { off: 1, ahead: 76, level: 127, kind: 'war', model: 'walker' },
-    { off: -1, ahead: 92, level: 113, kind: 'war', model: 'walker' },
+    { off: 1, ahead: 76, level: 127, kind: 'war', model: 'line-mech' },
+    { off: -1, ahead: 92, level: 113, kind: 'war', model: 'line-mech' },
     { off: 1, ahead: 112, level: 131, kind: 'war', model: 'super-tank', more: [137] },
     { off: -3, ahead: 124, level: 107, kind: 'war', model: 'artillery', more: [109] },
   ] },

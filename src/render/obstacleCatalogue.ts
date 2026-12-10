@@ -14,7 +14,7 @@ import { makeRng, pick, range, type Rng } from '../sim/rng';
 import { CLASS_SHAPE, classForLevel, colossusTier, hugeKind, hugeStackHeight, PILLAR_DECK, type MachineClass, type SizeClass } from '../sim/sizeClasses';
 import { launchCrawler, militaryTransporter, radarCrawler, siegeTower } from './hugeVehicles';
 import { aim, tankBody, TANK_PAINTS, type TankSpec, type TankState, type TankStyle } from './tanks';
-import { FACTION_IDS, FACTIONS, felledMech, type Faction, heavyMech, MECH_DESIGNS, MECH_NAMES, type MechDesign, type MechFoot } from './mechs';
+import { FACTION_IDS, FACTIONS, felledMech, type Faction, heavyMech, linePlan, MECH_DESIGNS, planName, MECH_NAMES, type MechDesign, type MechFoot } from './mechs';
 import { CAMO_PATTERNS, CAMO_SETS, HAZARD_SET } from './camo';
 import { AMBER, BUILDERS, buildSpire, buildStack, C, Kit, type Model } from './obstacleModels';
 import {
@@ -26,7 +26,7 @@ import { diagonalOf, frontBands } from '../sim/diagonal';
 import { primeIndex } from '../sim/primes';
 import {
   artillery, bridgeLayer, crawlerCrane, crawlerTransporter, gatehouseCrawler, hoverTank, landship, missileCarrier, mobileFactory,
-  MACHINE, spanOf, straddleCrane, superTank, walker, type MachineBuilt,
+  MACHINE, spanOf, straddleCrane, superTank, type MachineBuilt,
 } from './bigMachines';
 import type { Obstacle, ObstacleKind, Wall } from '../sim/sim';
 
@@ -140,14 +140,24 @@ function designOf(rng: Rng, designs: readonly MechDesign[] = MECH_DESIGNS): Mech
 }
 /** `?faction=neon` (or any faction) dresses every mech in that livery; `?faction=none` the old paints, for review. */
 const MECH_FACTION = PREVIEW_PARAMS?.get('faction') ?? null;
-function mechOf(k: Kit, H: number, b: number, rng: Rng, cx = 0, wide = 0, designs: readonly MechDesign[] = MECH_DESIGNS, foot?: MechFoot): MachineBuilt {
+function mechOf(k: Kit, H: number, b: number, rng: Rng, cx = 0, wide = 0, designs: readonly MechDesign[] = MECH_DESIGNS, foot?: MechFoot, line = false): MachineBuilt {
   const d = designOf(rng, designs);
   const toward = range(rng, 0, 1) < 0.5;
   // Its faction's livery (Ed, 2026-12-10, questions 567 and 571), from the build's dice (so from the obstacle's id).
   const picked = pick(rng, FACTION_IDS);
   const faction = MECH_FACTION === 'none' ? undefined : (FACTION_IDS as string[]).includes(MECH_FACTION ?? '') ? (MECH_FACTION as Faction) : picked;
-  return heavyMech(k, H, b, rng, d, cx, MECH_FACE ? MECH_FACE === 'toward' : toward, wide, foot, faction);
+  // A line mech (101 to 199) is assembled from the designs' parts (mechs.ts `linePlan`), on dice of its own.
+  const plan = line && MECH_PARTS ? linePlan(d, makeRng(Math.floor(range(rng, 0, 1e9))), H) : undefined;
+  return heavyMech(k, H, b, rng, d, cx, MECH_FACE ? MECH_FACE === 'toward' : toward, wide, foot, faction, undefined, plan);
 }
+/** `?mechparts=0` builds every line mech as its design's preset, no parts swapped, for review. */
+const MECH_PARTS = PREVIEW_PARAMS?.get('mechparts') !== '0';
+/**
+ * The line mechs of 101 to 139 (the war class), which replace the two-legged walker: the heavy mechs at 2.4 times the
+ * war box (10.8 units, between the light mechs' 8 and the titans' 11.9). Below a titan's height the escort's blade and
+ * the demolition mech's fists hang too low for the lane (mechs.ts `armsFor`): those mechs carry other arms there.
+ */
+const LINE_WAR = 2.4;
 /** A striding mech's moving foot from its build (`FOOT_VARIANTS`): 0 stomps on the left, 1 on the right, 2 and 3 lift. */
 const footOfBuild = (b: number): MechFoot => ({ side: b % 2 ? 1 : -1, stomp: b < 2 });
 const FOOT_BUILD_NAMES = ['stomps on the left', 'stomps on the right', 'lifts on the left', 'lifts on the right'];
@@ -206,6 +216,17 @@ export const CAMO_PREVIEW: Variant = {
   }, tallness: 2.0,
 };
 
+/**
+ * Line mechs from the generator (mechs.ts `linePlan`), for the garage's sheet (page=family&line): build b is a design
+ * (b mod 6) assembled on dice of the build's own, facing you on odd rows; each caption names what it borrows.
+ */
+const linePreviewPlan = (b: number) => linePlan(MECH_DESIGNS[b % 6], makeRng(7919 * b + 17), boxOf('war').H * LINE_WAR);
+export const LINE_GALLERY: Variant = {
+  ...machine('line-gallery', 'line mech', 'war', 1, 0, (k, box, b, rng) =>
+    heavyMech(k, box.H * LINE_WAR, 0, rng, MECH_DESIGNS[b % 6], 0, Math.floor(b / 6) % 2 === 1, 0, undefined, pick(rng, FACTION_IDS), undefined, linePreviewPlan(b))),
+  builds: 48, buildName: (b: number) => planName(linePreviewPlan(b)), tallness: LINE_WAR * 1.15,
+};
+
 export const MACHINES: Variant[] = [
   // 67 to 97, alongside the huge ladder (Ed, 2026-12-09: "remove the industrial machinery, replace with smaller mechs /
   // bigger tanks"): light mechs, the heavy mechs' six designs at two thirds of a titan's height (no smaller: below 2.0
@@ -221,7 +242,8 @@ export const MACHINES: Variant[] = [
   },
   // War machines, 101 to 139.
   machine('hover-tank', 'hover tank', 'war', 1, 1, hoverTank),
-  machine('walker', 'two-legged walker', 'war', 1, 1, walker),
+  // The line mechs (Ed, 2026-12-10, question 567): the walker's place, so 101 to 139 has mechs.
+  { ...machine('line-mech', 'line mech', 'war', 1, 1, (k, box, b, rng) => mechOf(k, box.H * LINE_WAR, b, rng, 0, 0, MECH_DESIGNS, undefined, true)), tallness: LINE_WAR * 1.15 },
   { ...machine('missile-carrier', 'missile carrier', 'war', 1, 1, missileCarrier), tallness: 1.35 },
   machine('super-tank', 'super-heavy tank', 'war', 2, 1, superTank),
   { ...machine('artillery', 'self-propelled artillery', 'war', 2, 1, artillery), tallness: 2.1 },
@@ -231,7 +253,7 @@ export const MACHINES: Variant[] = [
   // The heavy mechs (mechs.ts; Ed, 2026-12-08, question 537: "All of them!"): six designs, one picked by the obstacle's
   // id, facing away (thrusters lit) or toward you. In one lane full size, its feet one ahead of the other in its lane,
   // its shoulders and arms reaching out over the lanes beside it above a bike; striding over two, a foot in each lane.
-  { ...machine('war-mech', 'heavy mech', 'titan', 1, 1, (k, box, b, rng) => mechOf(k, box.H * 1.7, b, rng)), tallness: 2.0 },
+  { ...machine('war-mech', 'heavy mech', 'titan', 1, 1, (k, box, b, rng) => mechOf(k, box.H * 1.7, b, rng, 0, 0, MECH_DESIGNS, undefined, true)), tallness: 2.0 },
   { ...machine('war-mech-striding', 'heavy mech striding over two lanes', 'titan', 2, 1, (k, box, b, rng) => mechOf(k, box.H * 2.1, b, rng, COLUMN / 2, COLUMN / 2)), tallness: 2.45 },
   // Striding mechs whose foot stomps down or lifts as you approach (tuning.mechStomp, mechLift; Ed, 2026-12-10,
   // question 564): worn only by such a piece, the build saying which foot and how.
@@ -268,7 +290,7 @@ export const MACHINES: Variant[] = [
  */
 // (Not the artillery, the missile carrier nor the felled titan: their size is set by their barrel, canister or body
 // lying down, so they would not grow with the number. The heavy tanks and land fortresses are colossi too: `TANKS`.)
-const COLOSSAL = ['light-mech', 'hover-tank', 'walker', 'war-mech', 'light-mech-striding', 'super-tank', 'war-mech-striding'];
+const COLOSSAL = ['light-mech', 'hover-tank', 'line-mech', 'war-mech', 'light-mech-striding', 'super-tank', 'war-mech-striding'];
 for (const v of MACHINES) if (COLOSSAL.includes(v.id)) v.classes.push('colossus');
 
 /** A variant's box as a colossus at a tier (see `Variant.colossus`): the titans' length and width, its own height, growing. */

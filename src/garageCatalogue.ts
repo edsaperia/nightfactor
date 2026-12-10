@@ -23,7 +23,7 @@ import * as THREE from 'three';
 import { currentPalette, live } from './render/colors';
 import { HAZARD, Obstacles } from './render/obstacles';
 import type { Model } from './render/obstacleModels';
-import { barricadeModel, catalogueModel, CATALOGUE, CAMO_PREVIEW, diagonalBoxes, LINE_PREVIEW, MACHINES, MECH_VARIANTS, variantModel, type Variant } from './render/obstacleCatalogue';
+import { barricadeModel, catalogueModel, CATALOGUE, CAMO_PREVIEW, diagonalBoxes, LINE_GALLERY, LINE_PREVIEW, MACHINES, MECH_VARIANTS, variantModel, type Variant } from './render/obstacleCatalogue';
 import { BARRICADES, BARRICADE_NAMES, CAR_PAINTS, posed, POLICE, TAXI, type Barricade, type Gate } from './render/obstacleKit';
 import { Kit } from './render/obstacleModels';
 import { CLASS_NAMES, CLASS_SHAPE, classForLevel, colossusTier, spanPrimes, type SizeClass } from './sim/sizeClasses';
@@ -169,7 +169,7 @@ function mechCells(params: URLSearchParams): Cell[] {
 /**
  * Every mech in the game, for the review of the family (Ed, 2026-12-10: "review all of the mechs in the game and make
  * them coherent, and not just different sized versions of each other"): a car for scale, the delivery mech, the drone
- * tank, the walker, the light mechs (one lane and striding), the six heavy mechs, a heavy mech striding, the felled
+ * tank, the line mechs of 101 to 139, the light mechs (one lane and striding), the six heavy mechs, a heavy mech striding, the felled
  * mechs, and the mechs as colossi at 1,009 and at a million. With &scale=true every cell is drawn at one scale.
  */
 function familyCells(params: URLSearchParams): Cell[] {
@@ -181,6 +181,15 @@ function familyCells(params: URLSearchParams): Cell[] {
     for (let i = 0; i < 20; i++) {
       const b = i + 20 * page;
       cells.push({ caption: CAMO_PREVIEW.buildName!(b), pieces: [{ model: variantModel(CAMO_PREVIEW, b, 'titan', i), level: 151, x: 0 }] });
+    }
+    return cells;
+  }
+  // &line (=0 or 1, a page of 24 each): line mechs from the generator, each design with parts of others (mechs.ts linePlan).
+  if (params.has('line')) {
+    const page = Math.max(0, Math.min(1, Number(params.get('line')) || 0));
+    for (let i = 0; i < 24; i++) {
+      const b = i + 24 * page;
+      cells.push({ caption: LINE_GALLERY.buildName!(b), pieces: [{ model: variantModel(LINE_GALLERY, b, 'war', i), level: 113, x: 0 }] });
     }
     return cells;
   }
@@ -204,7 +213,7 @@ function familyCells(params: URLSearchParams): Cell[] {
   add(byId('car'), 0, 'car', 'car (17), for scale');
   add(byId('mech-hauler'), 0, 'heavy', 'delivery mech (37 to 61)');
   add(byId('drone-tank'), 0, 'car', 'drone tank (17, 19)');
-  add(byId('walker'), 0, 'war', 'walker (101 to 139)');
+  for (let i = 0; i < 2; i++) add(byId('line-mech'), 0, 'war', `line mech (101 to 139) #${i + 1}`, i * 7 + (toward ? 1 : 0));
   for (let i = 0; i < 3; i++) add(byId('light-mech'), 0, 'industry', `light mech (67 to 97) #${i + 1}`, i * 5 + (toward ? 1 : 0));
   add(byId('light-mech-striding'), 0, 'industry', 'light mech striding');
   for (const v of MECH_VARIANTS) add(v, toward ? 3 : 0, 'titan', `${v.name} (149 to 199)`);
