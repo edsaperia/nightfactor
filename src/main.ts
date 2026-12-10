@@ -19,9 +19,9 @@ import { joinDebug, JOIN_KINDS, type JoinKind } from './render/curveAway';
 import { SKIES } from './render/skyLook';
 import { cinematic, smashWeight, type RigSettings } from './render/director';
 import { headlightLook, withoutHeadlights } from './render/headlights';
-import { belowHyperspace, createState, forceCrossing, handOverOf, handOverState, MIXED_ROW_PRIMES, mixedRowPrimes, placeFootMech, placeMixedRow, placeRamp, placeTraffic, placeWall, roadAt, step, STEP, type Fork, type SimState } from './sim/sim';
+import { belowHyperspace, createState, forceCrossing, handOverOf, handOverState, MIXED_ROW_PRIMES, mixedRowPrimes, placeFootMech, placeMixedRow, placeRamp, placeStaged, placeTraffic, placeWall, targetSpeed, roadAt, step, STEP, type Fork, type SimState } from './sim/sim';
 import { tuning } from './sim/tuning';
-import { primeIndex } from './sim/primes';
+import { prevPrime, primeAbove, primeIndex } from './sim/primes';
 import { holdRoad, Tutorial } from './tutorial';
 import { titleFontLoaded } from './render/titleFont';
 import { numberFontLoaded } from './render/font';
@@ -230,6 +230,22 @@ if (params.get('traffic') === 'near') {
   const car = placeTraffic(state, beside, state.dist + 120, 17, 10);
   car.targetLane = middle;
   car.signal = 1.5;
+}
+// ?stage=near (question 578): in every lane no bike rides in, a thing of each size tier at the number now, drawn as the
+// stages draw it (tuning.stages), from 2.3 s of riding ahead, 0.7 s apart: far smaller, somewhat smaller, just above, far
+// above. For review.
+if (params.get('stage') === 'near') {
+  const n = Math.max(2, state.score);
+  const road = roadAt(state, state.dist + 100);
+  const bikes = new Set(state.factors.map((_, i) => state.lead + state.facing * i));
+  const levels = [prevPrime(Math.max(2, Math.pow(n, 0.35))), prevPrime(Math.max(2, n * 0.9)), primeAbove(n, 1), prevPrime(n * 300)];
+  let k = 0;
+  for (let lane = road.left; lane <= road.right; lane++) {
+    if (bikes.has(lane)) continue;
+    const v = Math.max(28, targetSpeed(n, tuning));
+    levels.forEach((level, i) => placeStaged(state, tuning, lane, state.dist + v * (1.0 + i * 0.6 + (k % 2) * 0.2), level, 1000 + k * 7 + i));
+    k++;
+  }
 }
 // ?traffic=brake: a running 19 100 m ahead of the middle bike at 12 m/s dropping back to 3 m/s (its brake lights), for review.
 if (params.get('traffic') === 'brake') {
@@ -1612,8 +1628,13 @@ const tunePanel = new TunePanel(
     recorder.tune(o);
     Object.assign(tuning, mixTuning(o));
   },
+  () => state.score,
 );
 if (params.has('tune')) tunePanel.toggle(true);
+// (its stage line follows your number while it is open)
+window.setInterval(() => {
+  if (tunePanel.open) tunePanel.refreshStage();
+}, 500);
 window.addEventListener('keydown', (e) => {
   if ((e.key === 'o' || e.key === 'O') && !e.metaKey && !e.ctrlKey && !e.altKey) tunePanel.toggle();
 });

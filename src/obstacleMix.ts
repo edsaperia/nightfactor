@@ -26,6 +26,14 @@ export interface MixOptions {
   maxLanes: number;
   /** the extra big things below 340 (tuning.bigVariety), Classic's; band C does their work in Spread */
   extras: boolean;
+  /**
+   * classes by stage and size by comparison (tuning.stages; Ed, question 578), or by value (false: Classic's); where the
+   * industry, military and war zone stages begin (powers of ten), and the share of band A drawn as the stage's mid things
+   * (percent)
+   */
+  stages: boolean;
+  stageFrom: [number, number, number];
+  mid: number;
 }
 
 export interface NamedSet {
@@ -43,12 +51,12 @@ export interface NamedSet {
  */
 export const NAMED_SETS: readonly NamedSet[] = [
   {
-    id: 'spread', name: 'Spread', about: '60% ≤ you, 30% just above, 10% spread up to ×1000',
-    options: { below: 60, above: 30, spread: 10, reach: 3, top: 1000, lanes: 6.5, maxLanes: 9, extras: false },
+    id: 'spread', name: 'Spread', about: '60% ≤ you, 30% just above, 10% spread up to ×1000; drawn by stage and size',
+    options: { below: 60, above: 30, spread: 10, reach: 3, top: 1000, lanes: 6.5, maxLanes: 9, extras: false, stages: true, stageFrom: [3, 5, 7], mid: 25 },
   },
   {
     id: 'classic', name: 'Classic', about: 'as before 2026-12-10: 88% ≤ you, 12% just above, extras below 340',
-    options: { below: 88, above: 12, spread: 0, reach: 3, top: 1000, lanes: 6.5, maxLanes: 9, extras: true },
+    options: { below: 88, above: 12, spread: 0, reach: 3, top: 1000, lanes: 6.5, maxLanes: 9, extras: true, stages: false, stageFrom: [3, 5, 7], mid: 25 },
   },
 ];
 
@@ -65,10 +73,15 @@ export const LIMITS = {
   maxLanes: [4, 9],
   /** the fewest lanes a merged road's range may start at */
   minLanes: 3,
+  /** the stages' boundaries, powers of ten (half a decade a press, at least a decade apart, before the strip at 10^10) */
+  stageFrom: [1, 10],
+  stageGap: 1,
 } as const;
 
+type MixTuning = Pick<Tuning, 'overLevelChance' | 'spreadChance' | 'overLevelReach' | 'spreadTop' | 'minLanes' | 'maxLanes' | 'bigVariety' | 'stages' | 'stageFrom' | 'midShare'>;
+
 /** The tuning the options set (the three bands' shares are their weights over the total). */
-export function mixTuning(o: MixOptions): Pick<Tuning, 'overLevelChance' | 'spreadChance' | 'overLevelReach' | 'spreadTop' | 'minLanes' | 'maxLanes' | 'bigVariety'> {
+export function mixTuning(o: MixOptions): MixTuning {
   const total = o.below + o.above + o.spread;
   const share = (w: number) => (total > 0 ? w / total : 0);
   return {
@@ -79,16 +92,20 @@ export function mixTuning(o: MixOptions): Pick<Tuning, 'overLevelChance' | 'spre
     minLanes: Math.round(2 * o.lanes - o.maxLanes),
     maxLanes: o.maxLanes,
     bigVariety: o.extras ? 1 : 0,
+    stages: o.stages,
+    stageFrom: [...o.stageFrom] as [number, number, number],
+    midShare: o.mid / 100,
   };
 }
 
 /** The options a tuning has (the inverse of `mixTuning`, to the nearest percent). */
-export function mixOptions(t: Pick<Tuning, 'overLevelChance' | 'spreadChance' | 'overLevelReach' | 'spreadTop' | 'minLanes' | 'maxLanes' | 'bigVariety'>): MixOptions {
+export function mixOptions(t: MixTuning): MixOptions {
   const above = Math.round(t.overLevelChance * 100);
   const spread = Math.round(t.spreadChance * 100);
   return {
     below: 100 - above - spread, above, spread, reach: t.overLevelReach, top: t.spreadTop,
     lanes: (t.minLanes + t.maxLanes) / 2, maxLanes: t.maxLanes, extras: t.bigVariety > 0,
+    stages: t.stages, stageFrom: [...t.stageFrom] as [number, number, number], mid: Math.round(t.midShare * 100),
   };
 }
 
@@ -98,7 +115,9 @@ export function sameOptions(a: MixOptions, b: MixOptions): boolean {
   const tb = b.below + b.above + b.spread;
   const close = (x: number, y: number) => Math.abs(x - y) < 1e-9;
   return close(a.below * tb, b.below * ta) && close(a.above * tb, b.above * ta) && close(a.spread * tb, b.spread * ta)
-    && a.reach === b.reach && a.top === b.top && a.lanes === b.lanes && a.maxLanes === b.maxLanes && a.extras === b.extras;
+    && a.reach === b.reach && a.top === b.top && a.lanes === b.lanes && a.maxLanes === b.maxLanes && a.extras === b.extras
+    // (the stages' settings count only while classes go by stage)
+    && a.stages === b.stages && (!a.stages || (a.mid === b.mid && a.stageFrom.every((x, i) => x === b.stageFrom[i])));
 }
 
 /** The named set these options are, or null (custom). */
@@ -129,14 +148,21 @@ export function clampOptions(o: MixOptions): MixOptions {
   const least = (LIMITS.minLanes + maxLanes) / 2;
   const lanes = Math.max(least, Math.min(maxLanes, Math.round((Number.isFinite(o.lanes) ? o.lanes : 6.5) * 2) / 2));
   const top = LIMITS.tops.reduce((best, x) => (Math.abs(Math.log(x / Math.max(1, o.top))) < Math.abs(Math.log(best / Math.max(1, o.top))) ? x : best), LIMITS.tops[0] as number);
+  // The stages' boundaries: half decades, in order at least a decade apart, within 10^1 to 10^10.
+  const half = (v: number, d: number) => Math.round((Number.isFinite(v) ? v : d) * 2) / 2;
+  const from = [0, 1, 2].map((i) => half(o.stageFrom?.[i], [3, 5, 7][i]));
+  from[0] = Math.max(LIMITS.stageFrom[0], Math.min(LIMITS.stageFrom[1] - 2 * LIMITS.stageGap, from[0]));
+  from[1] = Math.max(from[0] + LIMITS.stageGap, Math.min(LIMITS.stageFrom[1] - LIMITS.stageGap, from[1]));
+  from[2] = Math.max(from[1] + LIMITS.stageGap, Math.min(LIMITS.stageFrom[1], from[2]));
   return {
     below, above, spread, reach: Math.max(LIMITS.reach[0], Math.min(LIMITS.reach[1], Math.round(o.reach) || 1)), top, lanes, maxLanes,
-    extras: !!o.extras,
+    extras: !!o.extras, stages: o.stages !== false, stageFrom: from as [number, number, number],
+    mid: Math.max(0, Math.min(100, Math.round((Number.isFinite(o.mid) ? o.mid : 25) / 5) * 5)),
   };
 }
 
 /** One press of a − or + on an option: the options after it (held inside the limits). */
-export type MixKey = 'below' | 'above' | 'spread' | 'reach' | 'top' | 'lanes' | 'maxLanes' | 'extras';
+export type MixKey = 'below' | 'above' | 'spread' | 'reach' | 'top' | 'lanes' | 'maxLanes' | 'extras' | 'stages' | 'industry' | 'military' | 'warzone' | 'mid';
 export function stepOption(o: MixOptions, key: MixKey, dir: -1 | 1): MixOptions {
   const next = { ...o };
   if (key === 'below' || key === 'above' || key === 'spread') {
@@ -155,13 +181,24 @@ export function stepOption(o: MixOptions, key: MixKey, dir: -1 | 1): MixOptions 
     if (next.maxLanes < LIMITS.maxLanes[0] || next.maxLanes > LIMITS.maxLanes[1]) return o;
     // (the average moves with the most, keeping the range's width, as far as the limits allow)
     next.lanes = o.lanes + dir / 2;
+  } else if (key === 'stages') next.stages = !o.stages;
+  else if (key === 'mid') next.mid = o.mid + 5 * dir;
+  else if (key === 'industry' || key === 'military' || key === 'warzone') {
+    // A boundary moves half a decade; one that would pass its neighbour (or a limit) does not move.
+    const i = key === 'industry' ? 0 : key === 'military' ? 1 : 2;
+    const from = [...o.stageFrom] as [number, number, number];
+    from[i] += 0.5 * dir;
+    const ok = from[0] >= LIMITS.stageFrom[0] && from[2] <= LIMITS.stageFrom[1] && from[1] - from[0] >= LIMITS.stageGap && from[2] - from[1] >= LIMITS.stageGap;
+    if (!ok) return o;
+    next.stageFrom = from;
   } else next.extras = !o.extras;
   return clampOptions(next);
 }
 
 /** The options as an address query (`?mix=60,30,10&above=3&top=1000&road=6.5,9&extras=0`; road, not lanes, which is the starting width), which `parseOptions` reads back. */
 export function serialiseOptions(o: MixOptions): string {
-  return `?mix=${o.below},${o.above},${o.spread}&above=${o.reach}&top=${o.top}&road=${o.lanes},${o.maxLanes}&extras=${o.extras ? 1 : 0}`;
+  const stages = o.stages ? `&stages=${o.stageFrom.join(',')}&mid=${o.mid}` : '&stages=0';
+  return `?mix=${o.below},${o.above},${o.spread}&above=${o.reach}&top=${o.top}&road=${o.lanes},${o.maxLanes}&extras=${o.extras ? 1 : 0}${stages}`;
 }
 
 /** The "copy options" text: the set's name, then the query, so it can be pasted to the coordinator or into the address. */
@@ -177,7 +214,7 @@ export function copyText(o: MixOptions): string {
 export function parseOptions(text: string, base: MixOptions = DEFAULT_SET.options): MixOptions | null {
   const q = text.includes('?') ? text.slice(text.indexOf('?') + 1) : text;
   const params = new URLSearchParams(q.trim().split(/\s+/)[0]);
-  const keys = ['set', 'mix', 'above', 'top', 'road', 'extras'];
+  const keys = ['set', 'mix', 'above', 'top', 'road', 'extras', 'stages', 'mid'];
   if (!keys.some((k) => params.has(k))) return null;
   let o = { ...base };
   const set = NAMED_SETS.find((x) => x.id === (params.get('set') ?? '').toLowerCase());
@@ -197,10 +234,18 @@ export function parseOptions(text: string, base: MixOptions = DEFAULT_SET.option
     o.lanes = avg;
   }
   if (params.has('extras')) o.extras = params.get('extras') !== '0';
+  // stages=0: classes by value (Classic's); stages=3,5,7: by stage, from those powers of ten; mid: band A's share drawn mid
+  if (params.has('stages')) {
+    const v = nums('stages');
+    o.stages = !(v.length === 1 && v[0] === 0);
+    if (o.stages && v.length === 3 && v.every(Number.isFinite)) o.stageFrom = v as [number, number, number];
+  }
+  if (params.has('mid')) o.mid = nums('mid')[0];
   return clampOptions(o);
 }
 
 /** A line for the debug text: the set's name, and the options in full. */
 export function debugLine(o: MixOptions): string {
-  return `obstacle mix ${setName(o)}: ${o.below}/${o.above}/${o.spread} (above ${o.reach}, top ×${o.top}${o.extras ? ', extras' : ''}), lanes ${o.lanes} avg, ${o.maxLanes} max`;
+  const stages = o.stages ? `, by stage from 10^${o.stageFrom.join('/10^')}, mid ${o.mid}%` : ', classes by value';
+  return `obstacle mix ${setName(o)}: ${o.below}/${o.above}/${o.spread} (above ${o.reach}, top ×${o.top}${o.extras ? ', extras' : ''}), lanes ${o.lanes} avg, ${o.maxLanes} max${stages}`;
 }
