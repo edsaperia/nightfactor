@@ -26,6 +26,7 @@ import { hugeColours } from './hugeColours';
 import { PALETTES } from './palettes';
 import { aside, baseColorOf, live, liveColorVersion, livePrime, primeColor, primeTier } from './colors';
 import { HAZARD, obstacleDebris, Obstacles } from './obstacles';
+import { columnShift } from './coneColumns';
 import { Roadside } from './roadside';
 import { tallSpans, type TallSpan } from './clearance';
 import { rampColor, Ramps, RAMP_HEIGHT, RAMP_LENGTH, RAMP_WIDTH } from './ramps';
@@ -1787,7 +1788,19 @@ export class View {
           this.bursts.spawn(x, 0.2, e.obstacle.d, live.hazard.color.clone(), 4 * big, 0.25);
         } else this.bursts.spawn(x, 0.3, e.obstacle.d, dust, 5 * big, 0.5);
       }
-      else if (e.type === 'smash') {
+      else if (e.type === 'smash' && e.obstacle.cone) {
+        // A column's piece (tuning.coneEvery): cones eight or so a second, a jam's cars or a platoon's tanks four or five: a
+        // small flash in the bike's colour and chunks of it flung ahead (more and bigger for a vehicle), no white flash or
+        // pillar of fire (a strobe at that rate), the camera barely shaken.
+        const vehicle = e.obstacle.cone.of !== 'cones';
+        this.shake = Math.max(this.shake, vehicle ? 0.35 : 0.22);
+        this.fovKick = Math.max(this.fovKick, vehicle ? 3.5 : 2.5);
+        const x = this.laneToX(e.obstacle.lane) + columnShift(e.obstacle);
+        this.bursts.spawn(x, 0.8, e.obstacle.d, primeColor(e.prime), vehicle ? 6.5 : 4.5, 0.25, { follow: true });
+        this.bursts.debris(x, 0.6, e.obstacle.d, WRECKAGE, vehicle ? 16 : 8, state.speed * 1.1, vehicle ? 0.16 : 0.1);
+        const chunks = obstacleDebris(e.obstacle);
+        if (chunks) this.bursts.debris(x, 0.7, e.obstacle.d, chunks, vehicle ? 18 : 12, state.speed * 1.05, vehicle ? 0.22 : 0.2, false);
+      } else if (e.type === 'smash') {
         const big = e.obstacle.size;
         this.shake = Math.max(this.shake, 0.5 + 0.22 * big);
         this.fovKick = Math.max(this.fovKick, 4 + 2 * big);
@@ -2190,7 +2203,8 @@ export class View {
    * On the branch you did not take it goes where that branch bends away, and out of sight with it.
    */
   private placeObstacle = (o: Obstacle): { x: number; y: number; hidden?: boolean } => {
-    const x = this.laneToX(o.lane);
+    // (a column's cones zigzag across their lane: drawing only, coneColumns.ts)
+    const x = this.laneToX(o.lane) + (o.cone ? columnShift(o) : 0);
     const a = otherBranchOf(this.branchState, this.sideRoads, o);
     if (a) {
       const away = this.world.awayShift(a, o.d);

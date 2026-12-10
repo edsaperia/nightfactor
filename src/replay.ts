@@ -53,9 +53,13 @@ const VERSION_PUZZLE = 2;
  * fifth of the standing (not walking) stomping and lifting mechs keep their moving foot (tuning.mechStandFoot; Ed,
  * 2026-12-10: "Make the previous stomping and lifting machines much less common"). 14: an enemy rider or running car never
  * shuts the last lane through, by swerving into it or riding up into it beside what shuts the rest (tuning.riderKeepsWay;
- * Ed, 2026-12-10, "Another unfair placement").
+ * Ed, 2026-12-10, "Another unfair placement"). 15: cone columns now and then, a long column of cones of 1 down a lane
+ * or two to plough through (tuning.coneEvery; Ed, 2026-12-10, "A fun occasional setpiece would be a column of cones"),
+ * and a code's obstacle-mix options carry how often (CONE_RULES).
  */
-export const RULES = 14;
+export const RULES = 15;
+/** The rules from which a code's obstacle-mix options carry how often cone columns come (older: none). */
+export const CONE_RULES = 15;
 /** The rules from which a code's obstacle-mix options carry the stages' settings (older: classes by value). */
 export const STAGE_RULES = 8;
 /** The rules from which a code carries its obstacle-mix options (older codes: Classic, and no changes). */
@@ -66,7 +70,7 @@ export function olderRules(rules: number): Partial<Tuning> {
   // (no moving traffic before rules 5)
   const noFeet: Partial<Tuning> = { ...(rules < 3 ? { mechStomp: 0, mechLift: 0 } : {}), ...(rules < 5 ? { carTraffic: 0 } : {}) };
   // (Before rules 7 no long vehicle lay on a diagonal across two lanes, nor across three or four.)
-  const noDiagonals: Partial<Tuning> = { ...(rules < 7 ? { diagonalPairs: 0, wideVehicles: 0 } : {}), ...(rules < 9 ? { duelPairs: 0 } : {}), ...(rules < 10 ? { mechGiants: 0, liftOpens: false } : {}), ...(rules < 11 ? { mergeFair: false } : {}), ...(rules < 13 ? { mechStandFoot: 1 } : {}), ...(rules < 12 ? { mechWalk: 0 } : {}), ...(rules < 14 ? { riderKeepsWay: false } : {}) };
+  const noDiagonals: Partial<Tuning> = { ...(rules < 7 ? { diagonalPairs: 0, wideVehicles: 0 } : {}), ...(rules < 9 ? { duelPairs: 0 } : {}), ...(rules < 10 ? { mechGiants: 0, liftOpens: false } : {}), ...(rules < 11 ? { mergeFair: false } : {}), ...(rules < 13 ? { mechStandFoot: 1 } : {}), ...(rules < 12 ? { mechWalk: 0 } : {}), ...(rules < 14 ? { riderKeepsWay: false } : {}), ...(rules < CONE_RULES ? { coneEvery: 0 } : {}) };
   const was = rules < 2 ? BILLION_RULES : rules < 4 ? TRILLION_RULES : null;
   return was ? { ...was, twoLaneByNumber: was.twoLaneByNumber.map((p) => [...p] as [number, number]), ...noFeet, ...noDiagonals } : { ...noFeet, ...noDiagonals };
 }
@@ -84,7 +88,8 @@ export function olderRulesText(rules: number): string {
   if (rules < 11) return 'made on an older build (before a row just past a merge kept a lane open you could reach)';
   if (rules < 12) return 'made on an older build (before mechs walked)';
   if (rules < 13) return 'made on an older build (before the standing stomping and lifting mechs were made rarer)';
-  return rules < 14 ? 'made on an older build (before riders and cars kept the last lane through open)' : '';
+  if (rules < 14) return 'made on an older build (before riders and cars kept the last lane through open)';
+  return rules < CONE_RULES ? 'made on an older build (before cone columns)' : '';
 }
 /** Whether runs recorded now have the puzzle field on (main.ts sets it from the tuning), and the rules they are made on. */
 export const replayFlags = { puzzle: false, rules: RULES };
@@ -140,6 +145,7 @@ export class Recorder {
   tune(options: MixOptions): void {
     if (replayFlags.rules < MIX_RULES) this.spoil('options changed on an older build\'s replay');
     if (replayFlags.rules < STAGE_RULES && options.stages) this.spoil('stages turned on in an older build\'s replay');
+    if (replayFlags.rules < CONE_RULES && options.cones) this.spoil('cone columns turned on in an older build\'s replay');
     this.tunes.push({ at: this.steps, options: { ...options } });
   }
 
@@ -174,7 +180,8 @@ export class Recorder {
 }
 
 /** The named sets as a code of rules before STAGE_RULES has them: their classes by value. */
-const setsOn = (rules: number): MixOptions[] => NAMED_SETS.map((x) => (rules >= STAGE_RULES ? x.options : { ...x.options, stages: false }));
+// (and before CONE_RULES, no cone columns)
+const setsOn = (rules: number): MixOptions[] => NAMED_SETS.map((x) => ({ ...x.options, ...(rules >= STAGE_RULES ? {} : { stages: false }), ...(rules >= CONE_RULES ? {} : { cones: 0 }) }));
 
 /** Write obstacle-mix options: a named set's place in NAMED_SETS, or past the end and the options in full. */
 function writeOptions(w: BitWriter, o: MixOptions, rules: number): void {
@@ -200,6 +207,8 @@ function writeOptions(w: BitWriter, o: MixOptions, rules: number): void {
       w.golomb(o.mid, 4);
     }
   }
+  // (from CONE_RULES: how often cone columns come, in half minutes)
+  if (rules >= CONE_RULES) w.golomb(Math.round(o.cones * 2), 3);
 }
 
 function readOptions(r: BitReader, rules: number): MixOptions {
@@ -209,13 +218,14 @@ function readOptions(r: BitReader, rules: number): MixOptions {
   if (k > sets.length) throw new Error('the code names an obstacle mix this build does not know');
   const o: MixOptions = {
     below: r.golomb(5), above: r.golomb(5), spread: r.golomb(4), reach: r.golomb(1) + 1, top: r.golomb(10),
-    lanes: r.golomb(3) / 2, maxLanes: r.golomb(2), extras: r.get(1) === 1, stages: false, stageFrom: [3, 5, 7], mid: 25,
+    lanes: r.golomb(3) / 2, maxLanes: r.golomb(2), extras: r.get(1) === 1, stages: false, stageFrom: [3, 5, 7], mid: 25, cones: 0,
   };
   if (rules >= STAGE_RULES && r.get(1) === 1) {
     o.stages = true;
     o.stageFrom = [r.golomb(3) / 2, r.golomb(3) / 2, r.golomb(3) / 2];
     o.mid = r.golomb(4);
   }
+  if (rules >= CONE_RULES) o.cones = r.golomb(3) / 2;
   return o;
 }
 
