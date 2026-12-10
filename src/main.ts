@@ -38,7 +38,7 @@ import { aheadCounts } from './audio/ahead';
 import { TextureCache } from './render/textureCache';
 import { catalogueStats } from './render/obstacleCatalogue';
 import { perf, perfData, perfFrameEnd, perfFrameStart, perfLast, perfSetUp, perfSlow, perfStart, setPerf } from './perf';
-import { decodeReplay, encodeReplay, Recorder, replayFlags, Replayer, startPlay, stateCheck, type Replay } from './replay';
+import { decodeReplay, encodeReplay, olderRules, olderRulesText, Recorder, replayFlags, Replayer, RULES, startPlay, stateCheck, type Replay } from './replay';
 
 // The load profile (src/loadProfile.ts): the page until now, then each phase of the load.
 scriptStarted();
@@ -87,6 +87,14 @@ if (params.has('replay')) {
     replay = decodeReplay(params.get('replay')!);
     tuning.startScore = replay.startScore;
     tuning.laneCount = replay.laneCount;
+    // A code made on an older build's rules (src/replay.ts RULES: before 2026-12-10, hyperspace at a billion) plays back
+    // with those rules, as it was made, and the run carries on with them; its debug text says so, and a code taken from
+    // it again carries the same rules. (Into the defaults too, so they are not listed as settings changed.)
+    if (replay.rules !== undefined) {
+      Object.assign(tuning, olderRules(replay.rules));
+      Object.assign(defaults.tuning, olderRules(replay.rules));
+      replayFlags.rules = replay.rules;
+    }
   } catch (err) {
     report(`?replay: ${(err as Error).message}`);
   }
@@ -102,7 +110,7 @@ else if (params.get('ending') === 'exact') tuning.provedOn = 'exact';
 // Obstacle primes by place among the primes, as before the log scale (2026-12-07): to compare, and to replay older replay codes.
 if (params.get('levels') === 'index') tuning.levelScale = 'index';
 // ?hyperspace=below (the /hyperspace page, Ed 2026-12-07): start on the largest power of two below the number where
-// hyperspace begins (tuning.hyperspaceEnter: 2^29 = 536,870,912 below a billion), so it follows that number if it changes.
+// hyperspace begins (tuning.hyperspaceEnter: 2^39 = 549,755,813,888 below a trillion), so it follows that number if it changes.
 if (params.get('hyperspace') === 'below') tuning.startScore = belowHyperspace(tuning.hyperspaceEnter);
 if (Number(params.get('lanes')) >= 1) tuning.laneCount = Math.floor(Number(params.get('lanes')));
 // The puzzle field is hyperspace (tuning.hyperspacePuzzle; docs/HYPERSPACE.md; Ed, 2026-12-09: "On for everyone");
@@ -242,6 +250,8 @@ if (params.has('flock')) look.flock = Number(params.get('flock')) || 0;
 if (params.has('ripple')) look.ripple = Number(params.get('ripple')) || 0;
 // ?mechmotion=0 stands the heavy mechs still (src/render/motion.ts); a share between.
 if (params.has('mechmotion')) look.mechMotion = Number(params.get('mechmotion')) || 0;
+// ?mechtrack=0 stops the mechs' torsos turning toward the riders, sweeping and spinning: the idle twist alone.
+if (params.has('mechtrack')) look.mechTrack = Number(params.get('mechtrack')) || 0;
 // ?obstaclemotion=0 stands the obstacles' idle motion still (src/render/motion.ts); 0.3 to 0.4 is about the slow motions' rates before 2026-12-09.
 if (params.has('obstaclemotion')) look.obstacleMotion = Number(params.get('obstaclemotion')) || 0;
 if (params.has('leanmodel')) look.laneLeanModel = Number(params.get('leanmodel')) || 0;
@@ -365,7 +375,7 @@ watchCompiles(view.renderer.getContext(), () => {
 // A replay's palette drift: as far on as the steps replayed quietly (a pinned palette stays put).
 if (replaying) drift.advance(replaying.done * STEP, palettePinned ? 0 : look.paletteDrift, look.paletteStep);
 // ?zetat=1000 starts the zeta range in the sky that far up the strip (t = 1,000, about three hours' riding at 40 m/s), drawing only.
-// ?hyperspace=near: hyperspace starts 450 m down the road (with &score=1000000005 it stays; below 5e8 (tuning.hyperspaceLeave) its end is placed at once).
+// ?hyperspace=near: hyperspace starts 450 m down the road (with &score=1000000000039 it stays; below 5e11 (tuning.hyperspaceLeave) its end is placed at once).
 if (params.get('hyperspace') === 'near') state.hyperspace = [{ from: state.dist + 450, to: Infinity }];
 if (params.has('zetat')) view.zeta.startAt(Number(params.get('zetat')) || 0);
 if (nearDrop) view.forceDrop();
@@ -1171,6 +1181,7 @@ function debugLinesNow(camera: ReturnType<typeof view.cameraReport> | undefined,
       ...changedSettings('look', defaults.look, look, ['quality', 'palette']),
       ...changedSettings('cinematic', defaults.cinematic, cinematic),
       ...changedSettings('tuning', defaults.tuning, tuning),
+      ...(replayFlags.rules !== RULES ? [`replay ${olderRulesText(replayFlags.rules)}`] : []),
     ],
     replay: replayCode(), near, replayCheck, load: loadLines(),
   }).concat(endedText(crashes)).join('\n');
@@ -1432,6 +1443,7 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'flock', 0, 1, 0.05).name('flock (0 = before: tidier packs, stiff lane change)');
   looks.add(look, 'ripple', 0, 1, 0.05).name('ripple front to back (0 = the convoy alone)');
   looks.add(look, 'mechMotion', 0, 1.5, 0.05).name('mechs moving (0 = still)');
+  looks.add(look, 'mechTrack', 0, 1.5, 0.05).name('mech torsos turn to you, sweep, spin (0 = idle twist)');
   looks.add(look, 'obstacleMotion', 0, 2, 0.05).name('obstacles moving, rate (0 = still)');
   looks.add(look, 'jumpHeight', 0, 1.5, 0.05).name('jump height (0 = old)');
   looks.add(look, 'jumpTricks', 0, 1, 1).name('jump tricks (lone rider)');

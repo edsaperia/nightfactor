@@ -9,7 +9,7 @@ import { CATALOGUE, MECH_VARIANTS, variantModel, type Variant } from '../src/ren
 import { COLUMN } from '../src/render/obstacleKit';
 import type { Model } from '../src/render/obstacleModels';
 import { MECH_CLEAR, MECH_LANE } from '../src/render/mechs';
-import { MECH_HEAD_MAX, mechMove, mechTurns, MOTIONS, packB } from '../src/render/motion';
+import { MECH_HEAD_MAX, MECH_TWIST_MAX, mechMove, mechTemper, mechTorsoYaw, mechTurns, MOTIONS, packB, type MechScene } from '../src/render/motion';
 import type { SizeClass } from '../src/sim/sizeClasses';
 
 const byId = (id: string): Variant => CATALOGUE.find((v) => v.id === id)!;
@@ -88,7 +88,9 @@ describe('heavy mechs', () => {
  * reaches further across than it does standing still (beyond a hair), and nothing rises above its top.
  */
 describe('heavy mechs moving', () => {
-  const cams: (number[] | undefined)[] = [undefined, [-9, 3, -40], [9, 3, -40], [-6, 3, 40], [6, 3, 40], [0, 3, -12]];
+  // Cameras either side, ahead and behind, and coming up the road from 200 m (where the torsos swing round toward them).
+  const cams: (number[] | undefined)[] = [undefined, [-9, 3, -40], [9, 3, -40], [-6, 3, 40], [6, 3, 40], [0, 3, -12], [2.4, 3, 190], [-2.4, 3, 160], [0, 3, 120], [4.8, 3, 85], [-4.8, 3, 60], [2.4, 3, 20]];
+  const scene: MechScene = { speed: 55, track: 1 };
   /** The reach of a model drawn at time t: as `reach`, with every moving vertex where the shader puts it. */
   function reachAt(m: Model, cx: number, under: number, t: number, cam?: number[]): { low: number; at: string; span: number; high: number } {
     let low = 0;
@@ -102,7 +104,7 @@ describe('heavy mechs moving', () => {
       const B = g.attributes.aMoveB;
       for (let i = 0; i < p.count; i++) {
         let q = [p.getX(i), p.getY(i), p.getZ(i)];
-        if (A && A.getW(i) >= 1) q = mechMove([A.getX(i), A.getY(i), A.getZ(i), A.getW(i)], [B.getX(i), B.getY(i), B.getZ(i), B.getW(i)], q, t, 1, cam);
+        if (A && A.getW(i) >= 1) q = mechMove([A.getX(i), A.getY(i), A.getZ(i), A.getW(i)], [B.getX(i), B.getY(i), B.getZ(i), B.getW(i)], q, t, 1, cam, scene);
         const x = Math.abs(q[0] - cx);
         span = Math.max(span, x);
         high = Math.max(high, q[1]);
@@ -115,12 +117,13 @@ describe('heavy mechs moving', () => {
     return { low, at, span, high };
   }
   /**
-   * How far across it reached with the idle motion it had before (Ed, 2026-12-08): standing, its torso, arms and head
-   * twisted up to 0.22 rad either way about the waist. Moving now it may reach a little further (an arm raised up the
-   * road while the torso twists), at most 6% (about 0.4 m on a titan; the Brute raising a fist).
+   * How far across it may reach turned at the waist: standing, its torso, arms and head turned anywhere up to
+   * `MECH_TWIST_MAX` either way about the waist (Ed, 2026-12-10: turning toward the riders, sweeping), or right round
+   * if it spins. Moving it may reach further (an arm raised up the road while the torso is turned toward you swings out across with it), at most 40% (36% measured, a titan turned toward you with its rifle raised), all of it above 2.5 m.
    */
   function oldReach(m: Model, cx: number): number {
     let span = 0;
+    const turns = Array.from({ length: 25 }, (_, i) => -MECH_TWIST_MAX + (i / 24) * 2 * MECH_TWIST_MAX);
     for (const g of Object.values(m.geos)) {
       if (!g) continue;
       const p = g.attributes.position;
@@ -128,12 +131,12 @@ describe('heavy mechs moving', () => {
       for (let i = 0; i < p.count; i++) {
         let x = Math.abs(p.getX(i) - cx);
         const code = A ? Math.floor(A.getW(i)) : 0;
-        if (code === MOTIONS.mechTorso.code || code === MOTIONS.mechTorsoHurt.code) {
-          for (const a of [-0.22, 0.22]) {
-            const dx = p.getX(i) - A!.getX(i);
-            const dz = p.getZ(i) - A!.getZ(i);
-            x = Math.max(x, Math.abs(A!.getX(i) + dx * Math.cos(a) + dz * Math.sin(a) - cx));
-          }
+        if (code === MOTIONS.mechTorso.code || code === MOTIONS.mechTorsoHurt.code || code === MOTIONS.mechTorsoToward.code || code === MOTIONS.mechTorsoTowardHurt.code) {
+          const dx = p.getX(i) - A!.getX(i);
+          const dz = p.getZ(i) - A!.getZ(i);
+          const spins = code % 2 === 0 && mechTemper(A!.getW(i) % 1) === 'spin';
+          if (spins) x = Math.max(x, Math.abs(A!.getX(i) - cx) + Math.hypot(dx, dz));
+          else for (const a of turns) x = Math.max(x, Math.abs(A!.getX(i) + dx * Math.cos(a) + dz * Math.sin(a) - cx));
         }
         span = Math.max(span, x);
       }
@@ -154,7 +157,9 @@ describe('heavy mechs moving', () => {
       }
       // The torso, pelvis and legs (as burning ones, their own codes), the steps, the head and some arm or weapon.
       const hurt = b % 3 === 2 ? 1 : 0;
-      for (const c of [MOTIONS.mechTorso.code + hurt, MOTIONS.mechPelvis.code + hurt, MOTIONS.mechLeg.code + hurt, 100 + MOTIONS.mechStep.code, 100 + MOTIONS.mechHead.code]) expect(codes.has(c), `${v.name} build ${b}: code ${c}`).toBe(true);
+      const torso = codes.has(MOTIONS.mechTorso.code + hurt) || codes.has(MOTIONS.mechTorsoToward.code + hurt);
+      expect(torso, `${v.name} build ${b}: a torso`).toBe(true);
+      for (const c of [MOTIONS.mechPelvis.code + hurt, MOTIONS.mechLeg.code + hurt, 100 + MOTIONS.mechStep.code, 100 + MOTIONS.mechHead.code]) expect(codes.has(c), `${v.name} build ${b}: code ${c}`).toBe(true);
       expect([...codes].filter((c) => c > 121 && c < 130).length, `${v.name} build ${b}: an arm or weapon`).toBeGreaterThan(0);
     }
     for (let b = 0; b < 3; b++) expect(variantModel(byId('felled-titan-2'), b, 'titan', 3).moves, `felled ${b}`).toBeFalsy();
@@ -179,7 +184,7 @@ describe('heavy mechs moving', () => {
         for (const [n, t] of times(40, b).entries()) {
           const r = reachAt(m, 0, MECH_CLEAR, t, cams[n % cams.length]);
           expect(r.low, `build ${b}: below ${MECH_CLEAR} it reaches ${r.low.toFixed(2)} across at ${r.at}`).toBeLessThanOrEqual(MECH_LANE + 1e-3);
-          expect(r.span, `build ${b} at ${t.toFixed(1)} s`).toBeLessThanOrEqual(was * 1.06);
+          expect(r.span, `build ${b} at ${t.toFixed(1)} s`).toBeLessThanOrEqual(was * 1.4);
           expect(r.high, `build ${b} at ${t.toFixed(1)} s`).toBeLessThanOrEqual(m.top + 1e-3);
         }
       }
@@ -202,7 +207,7 @@ describe('heavy mechs moving', () => {
         for (const [n, t] of times(12, variation * 3 + b).entries()) {
           const r = reachAt(m, cx, MECH_CLEAR, t, cams[n % cams.length]);
           expect(r.low, `variation ${variation} build ${b}: ${r.low.toFixed(2)} at ${r.at}`).toBeLessThanOrEqual(lane + 1e-3);
-          expect(r.span, `variation ${variation} build ${b} at ${t.toFixed(1)} s`).toBeLessThanOrEqual(was * 1.06);
+          expect(r.span, `variation ${variation} build ${b} at ${t.toFixed(1)} s`).toBeLessThanOrEqual(was * 1.4);
           expect(r.high, `variation ${variation} build ${b}`).toBeLessThanOrEqual(m.top + 1e-3);
         }
       }
@@ -237,5 +242,65 @@ describe('heavy mechs moving', () => {
       expect(Math.abs(q.inner)).toBeLessThanOrEqual(MECH_HEAD_MAX + 1e-9);
     }
     expect(turned / 40).toBeLessThan(-0.3);
+  });
+
+  /** A torso's turn for a mech of phase m, the camera `along` m up the road and `x` across, at time t. */
+  const torsoAt = (m: number, toward: boolean, along: number, x: number, t: number, hurt = false, speed = 55): number =>
+    mechTorsoYaw(m, hurt, toward, t, hurt ? 0.45 : 1, hurt ? 0.45 : 1, [x, 0, along], along, speed).yaw;
+  const phases = Array.from({ length: 64 }, (_, i) => (i * 0.618034 + 0.05) % 1);
+
+  it('some mechs turn toward the riders as they come (some late), some sweep, a few spin: each from its id', () => {
+    const tempers = phases.map(mechTemper);
+    for (const k of ['track', 'late', 'sweep', 'spin'] as const) expect(tempers.filter((x) => x === k).length, k).toBeGreaterThan(3);
+    expect(tempers.filter((x) => x === 'track' || x === 'late').length).toBeGreaterThan(phases.length / 2);
+  });
+
+  it('a mech facing you swings round toward you over about a second as you come, clearly, then keeps turned toward you', () => {
+    for (const m of phases.filter((p) => mechTemper(p) === 'track')) {
+      // Far off it stands looking aside; ridden up to at 55 m/s it swings round, from 150 to 200 m out.
+      const yawAt = (along: number): number => torsoAt(m, true, along, 4.8, along / 55);
+      // Its idle twist alone, at the same moment (the camera out of reach).
+      const idleAt = (along: number): number => torsoAt(m, true, 1e6, 4.8, along / 55);
+      const before = yawAt(260);
+      const after = yawAt(60);
+      expect(Math.abs(after - before), `phase ${m.toFixed(3)}`).toBeGreaterThan(0.2);
+      // Most of the swing within 1.5 s of riding.
+      let start = 260;
+      while (start > 0 && Math.abs(yawAt(start) - idleAt(start)) < 0.05) start -= 1;
+      expect(start, `phase ${m.toFixed(3)} starts`).toBeGreaterThan(115);
+      expect(start, `phase ${m.toFixed(3)} starts`).toBeLessThan(205);
+      const done = yawAt(start - 1.5 * 55);
+      expect(Math.abs(done - after), `phase ${m.toFixed(3)} done`).toBeLessThan(0.25 * Math.abs(after - before) + 0.1);
+      // Turned toward the camera off to its right (+x): a facing-you torso's forward (+z) turns toward +x, a positive turn.
+      expect(torsoAt(m, true, 20, 8, 3)).toBeGreaterThan(0.25);
+      expect(torsoAt(m, true, 20, -8, 3)).toBeLessThan(-0.25);
+    }
+  });
+
+  it('a mech facing away looks back over its shoulder toward the side you are on', () => {
+    for (const m of phases.filter((p) => mechTemper(p) === 'track')) {
+      // Forward is -z; the camera behind and to the right (+x): forward turns toward +x, a negative turn.
+      expect(torsoAt(m, false, 40, 7, 3), `phase ${m.toFixed(3)}`).toBeLessThan(-0.3);
+      expect(torsoAt(m, false, 40, -7, 3), `phase ${m.toFixed(3)}`).toBeGreaterThan(0.3);
+    }
+  });
+
+  it('no torso turns past its limit but a spinner, which goes right round; burning ones never spin', () => {
+    for (const m of phases) for (const toward of [false, true]) for (const hurt of [false, true]) {
+      for (let t = 0; t < 30; t += 0.23) {
+        const along = 260 - t * 12;
+        const y = torsoAt(m, toward, along, ((t * 7) % 10) - 5, t, hurt);
+        if (hurt || mechTemper(m) !== 'spin') expect(Math.abs(y), `phase ${m.toFixed(3)} at ${t.toFixed(2)}`).toBeLessThanOrEqual(MECH_TWIST_MAX + 1e-9);
+      }
+    }
+    for (const m of phases.filter((p) => mechTemper(p) === 'spin')) expect(Math.abs(torsoAt(m, true, 300, 0, 20) - torsoAt(m, true, 300, 0, 0))).toBeGreaterThan(Math.PI * 2);
+  });
+
+  it('the idle twist reads at play speed: at mechTrack 0 a torso changes by a good part of its swing in a second', () => {
+    let moved = 0;
+    for (const m of phases) moved += Math.abs(mechTorsoYaw(m, false, true, 3.1, 1, 0, undefined, 300, 55).yaw - mechTorsoYaw(m, false, true, 2.1, 1, 0, undefined, 300, 55).yaw);
+    expect(moved / phases.length).toBeGreaterThan(0.08);
+    // And at mechTrack 0 it is the idle twist alone, never past the old limit.
+    for (const m of phases) for (let t = 0; t < 20; t += 0.3) expect(Math.abs(mechTorsoYaw(m, false, true, t, 1, 0, [3, 0, 50], 50, 55).yaw)).toBeLessThanOrEqual(0.2 + 1e-9);
   });
 });

@@ -77,6 +77,9 @@ const VERT_SET = `
   }
 `;
 
+/** what a lit shader declares of the headlights when there are none (?nohl) */
+const HL_NONE = 'vec3 hlWet = vec3(0.0);';
+
 const FRAG_DECL = `
 #define HL_CAP ${HEADLIGHT_CAP}
 uniform vec4 uHeadPos[HL_CAP];
@@ -156,10 +159,15 @@ type Shader = { uniforms: Record<string, unknown>; vertexShader: string; fragmen
  * Add the headlights to a lit material's shaders (called for every material from `applyBend`).
  * Materials without three.js's lighting are left as they are.
  */
-export function applyHeadlights(shader: Shader): void {
-  if (HEADLIGHTS_OFF) return;
+export function applyHeadlights(shader: Shader, off = HEADLIGHTS_OFF): void {
   const frag = shader.fragmentShader;
-  if (!frag || !frag.includes('#include <lights_fragment_end>') || frag.includes('headlightsAt')) return;
+  if (!frag || !frag.includes('#include <lights_fragment_end>') || frag.includes('headlightsAt') || frag.includes('vec3 hlWet')) return;
+  if (off) {
+    // No headlights, but their glare on the wet road (hlWet, which the road's shader adds) is still declared, as none:
+    // without it the road failed to compile under ?nohl and was not drawn at all.
+    shader.fragmentShader = frag.replace('#include <common>', `#include <common>\n${HL_NONE}`);
+    return;
+  }
   if (!shader.vertexShader.includes('#include <project_vertex>')) return;
   shader.vertexShader = VERT_DECL + shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>${VERT_SET}`);
   shader.fragmentShader = frag

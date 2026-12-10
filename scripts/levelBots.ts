@@ -297,7 +297,7 @@ export function report(minutes: number, seeds: number[]): string {
   out.push('|---|---|---|---|---|---|---|');
   for (const n of [100, 1000, 10000, 1000000, 1000000005]) {
     for (const [name, t] of schemes) {
-      // At a billion, hyperspace is off so the city's things are counted.
+      // Hyperspace is off so the city's things are counted (it began at a billion until 2026-12-10).
       const m = mix(n, { ...t, hyperspace: false });
       out.push(`| ${n.toLocaleString('en-GB')} | ${name} | ${pct(m.small)} | ${pct(m.cars)} | ${pct(m.machines)} | ${pct(m.spires)} | ${pct(m.over)} |`);
     }

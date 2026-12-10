@@ -1039,7 +1039,7 @@ export class World {
     this.group.add(sky);
 
     // River crossings: made last (and quietly), hidden until one is in view.
-    this.rivers = new Rivers(this.roadHalfWidth, tints, this.wet);
+    this.rivers = new Rivers(this.roadHalfWidth, tints, this.wet, this.roadTex);
     for (const o of this.rivers.noReflect) o.layers.set(NO_REFLECT);
     this.rivers.setUnderLayer(NO_REFLECT);
     this.rivers.group.name = 'river';

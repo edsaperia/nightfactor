@@ -38,7 +38,7 @@ const LINE_RISE = 0.04;
 const LANE_SHOW = 700;
 /**
  * Seconds over which the lane lines fade in, all at once, from the moment the strip is placed: the number crossing a
- * billion (Ed, 2026-12-09: "have the lane dots start fading in as soon as you make the jump to hyperspace", then "as
+ * trillion (tuning.hyperspaceEnter; a billion when Ed asked, Ed, 2026-12-09: "have the lane dots start fading in as soon as you make the jump to hyperspace", then "as
  * soon as you cross a billion"). They are drawn from where the ribbon starts (THIN_IN before the strip's start, where
  * the city sinks away); they were drawn only from the strip's start, so the ribbon came in bare.
  */
@@ -343,7 +343,7 @@ export class RowLanes {
     if (on) {
       for (const x of strips) {
         // (from where the ribbon starts, fading in from the moment the strip is placed, when the number crosses a
-        // billion: LANES_IN)
+        // trillion, tuning.hyperspaceEnter: LANES_IN)
         const start = x.from - THIN_IN;
         let at = this.enteredAt.get(x.from);
         if (at === undefined) this.enteredAt.set(x.from, (at = this.time));

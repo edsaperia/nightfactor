@@ -8,39 +8,39 @@ import { MAX_SCORE, primeIndex } from '../src/sim/primes';
 const deg = (r: number) => (r * 180) / Math.PI;
 
 describe('the riders in hyperspace: figures of light (Ed, 2026-12-08, question 497)', () => {
-  it('stand upright at 500 million, where the bikes come back to the city (Ed, 2026-12-09, question 545), and lean a little already at a billion', () => {
-    expect(figureTilt(99_999_989)).toBe(0);
-    expect(figureTilt(499_999_999)).toBe(0);
-    expect(figureTilt(5e8)).toBe(0);
-    expect(figureTilt(6e8)).toBeGreaterThan(0);
-    expect(deg(figureTilt(1e9))).toBeGreaterThan(7);
-    expect(deg(figureTilt(1e9))).toBeLessThan(14);
-    // the same eased curve as before above it: flat at ten trillion
-    expect(deg(figureTilt(1e10))).toBeGreaterThan(30);
-    expect(deg(figureTilt(1e10))).toBeLessThan(50);
+  it('stand upright at 500 billion, where the bikes come back to the city (Ed, 2026-12-09, question 545, moved with hyperspace 2026-12-10), and lean a little already at a trillion', () => {
+    expect(figureTilt(99_999_999_977)).toBe(0);
+    expect(figureTilt(499_999_999_999)).toBe(0);
+    expect(figureTilt(5e11)).toBe(0);
+    expect(figureTilt(6e11)).toBeGreaterThan(0);
+    expect(deg(figureTilt(1e12))).toBeGreaterThan(12);
+    expect(deg(figureTilt(1e12))).toBeLessThan(24);
+    // the same eased curve above it, squeezed: flat at a hundred trillion
+    expect(deg(figureTilt(1e13))).toBeGreaterThan(55);
+    expect(deg(figureTilt(1e13))).toBeLessThan(75);
   });
 
   it('lean further as the number climbs, smoothly, to flat and headfirst at the ceiling', () => {
     let last = -1;
-    for (let e = 8; e <= 15.95; e += 0.05) {
+    for (let e = 11; e <= 15.95; e += 0.05) {
       const t = figureTilt(10 ** e);
       expect(t).toBeGreaterThanOrEqual(last);
       expect(t - Math.max(0, last)).toBeLessThan(0.08);
       last = t;
     }
     expect(deg(figureTilt(MAX_SCORE))).toBeCloseTo(90, 3);
-    expect(deg(figureTilt(1e13))).toBeCloseTo(90, 3);
+    expect(deg(figureTilt(1e14))).toBeCloseTo(90, 3);
   });
 
   it('once flat, go on into streams of glittering light, all glitter at the top speeds', () => {
-    expect(figureGlitter(1e9)).toBe(0);
-    expect(figureGlitter(1e13)).toBe(0);
-    expect(figureGlitter(1e14)).toBeGreaterThan(0.3);
-    expect(figureGlitter(1e14)).toBeLessThan(0.7);
-    expect(figureGlitter(1e15)).toBe(1);
+    expect(figureGlitter(1e12)).toBe(0);
+    expect(figureGlitter(1e14)).toBe(0);
+    expect(figureGlitter(10 ** 14.75)).toBeGreaterThan(0.3);
+    expect(figureGlitter(10 ** 14.75)).toBeLessThan(0.7);
+    expect(figureGlitter(10 ** 15.5)).toBe(1);
     expect(figureGlitter(MAX_SCORE)).toBe(1);
     let last = 0;
-    for (let e = 13; e <= 15.95; e += 0.05) {
+    for (let e = 14; e <= 15.95; e += 0.05) {
       const g = figureGlitter(10 ** e);
       expect(g).toBeGreaterThanOrEqual(last);
       expect(g - last).toBeLessThan(0.05);

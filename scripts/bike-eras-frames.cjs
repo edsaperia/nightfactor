@@ -5,11 +5,12 @@
  * times, draw calls and triangles per era and family (garage.html?eras&measure), and frames in play
  * under the bench's deterministic harness:
  *
- * - a formation crossing an era boundary: 999 (3³ × 37, today's bikes) swiped up to 1,000 (2³ × 5³, the
- *   exo era), a frame every 0.05 s through the change, then swiped back down to 999 (it stays exo: the
- *   hysteresis: it goes back to today's bikes only below 900, which test/bikeLadder.test.ts checks);
- * - a pack of 2s against a lone big prime at the same number: 1,024 (2¹⁰) and 1,031 (a prime), and 2³⁰ and
- *   1,000,000,007 (light bikes, in hyperspace);
+ * - a formation crossing an era boundary: 99 (3² × 11, today's bikes) swiped up to 100 (2² × 5², the
+ *   exo era; the eras are two powers of ten each since 2026-12-10), a frame every 0.05 s through the change,
+ *   then swiped back down to 99 (it stays exo: the hysteresis: it goes back to today's bikes only below 90,
+ *   which test/bikeLadder.test.ts checks);
+ * - a pack of 2s against a lone big prime at the same number: 1,024 (2¹⁰) and 1,031 (a prime), exo bikes, and
+ *   2³⁰ and 1,000,000,007 (light bikes, in the city: hyperspace begins at a trillion);
  *
  * on desktop (1280 × 720) and a phone held upright (390 × 844), as JPEG to keep them small.
  *
@@ -112,7 +113,7 @@ async function main() {
       for (let f = 42; f <= 84; f += 3) cross[f] = { shot: true };
       cross[160] = { key: 'ArrowDown' };
       cross[220] = { shot: true };
-      await ride(browser, port, size, 999, o.out, `${sizeName}-cross`, cross);
+      await ride(browser, port, size, 99, o.out, `${sizeName}-cross`, cross);
       for (const n of [1024, 1031, 1073741824, 1000000007]) await ride(browser, port, size, n, o.out, `${sizeName}-same`, { 60: { shot: true } });
     }
   }

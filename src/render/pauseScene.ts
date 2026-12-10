@@ -153,8 +153,8 @@ function wanted(peak: number): Want[] {
   const riders = poseFormation(peak, 99);
   // Every bike in the era of the number shown, each its own prime's size (the same rule as in play).
   // Always bikes on their machines, never hyperspace's figures of light (Ed, 2026-12-08: "Pause screen biker
-  // lineup should max before the light riders"): the peak's own bike era, up to the light bike from a billion
-  // and the starship from a trillion, even when paused in hyperspace.
+  // lineup should max before the light riders"): the peak's own bike era, up to the light bike from a hundred
+  // million and the starship from ten billion (bikeLadder.ts ERAS), even when paused in hyperspace.
   const era: Era = eraOf(peak);
   return riders.map((r, i) => ({ key: `${r.prime}/${era}/${i}`, prime: r.prime, era, seed: r.prime * 7919 + i * 104729, count: riders.length }));
 }
