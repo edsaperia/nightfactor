@@ -12,10 +12,40 @@
  */
 import * as THREE from 'three';
 
-/** How much longer the arm is than the reach from the shoulder to the grip at rest: room to sit up. */
-export const ARM_SLACK = 1.22;
-/** The upper arm's share of the arm (to the middle of the hand). */
-const UPPER_SHARE = 0.47;
+/**
+ * A rider's proportions (Ed, 2026-12-10: "Can you do a pass on bikers body proportions, try and make them more
+ * humanlike; I think the arms were stretched when the handbar work was done. Adjust bikes if you need.").
+ * Every rider is one person, drawn big (the jacket's number has to read at speed): `HEIGHT` standing, at full
+ * size, in the model's metres, about 1.3 times a person's, and each part the share of it a person's is (from
+ * the usual tables of body segments as shares of stature): the head, chin to crown, 0.13; hip joint to
+ * shoulder joint 0.29; upper arm 0.186; forearm 0.146 and on to the middle of the fist round the grip 0.05
+ * more; thigh 0.245; shin 0.246, and the ankle over the heel 0.04. The arms and legs are these lengths on
+ * every machine; the grips and footpegs are fitted to them (`fitGrip`, `fitFoot`), not the limbs to the
+ * machine.
+ */
+export const HEIGHT = 2.3;
+export const BODY = {
+  /** the hips (the body's pivot) to the base of the neck, along the spine: the jacket's length */
+  torso: 0.72,
+  /** shoulder joint to elbow */
+  upperArm: 0.186 * HEIGHT,
+  /** elbow to the middle of the fist round the grip */
+  foreArm: (0.146 + 0.05) * HEIGHT,
+  /** hip joint to knee */
+  thigh: 0.245 * HEIGHT,
+  /** knee to the foot on its peg (the ankle, and the heel under it) */
+  shin: (0.246 + 0.04) * HEIGHT,
+  /** the head's height, chin to crown, under the helmet or hair */
+  head: 0.13 * HEIGHT,
+} as const;
+/** The whole arm, shoulder to grip. */
+export const ARM = BODY.upperArm + BODY.foreArm;
+/** How far the grips are from the shoulders at rest, as a share of the arm: the elbows a little bent, with room to sit up. */
+export const GRIP_NEAR = 0.7;
+export const GRIP_FAR = 0.84;
+/** How far the footpegs are from the hips, as a share of the leg: never straight, never folded flat. */
+export const FOOT_NEAR = 0.46;
+export const FOOT_FAR = 0.9;
 /** The most of its length an arm reaches before the body has to stop turning (never quite straight). */
 const STRAIGHT = 0.985;
 
@@ -52,6 +82,47 @@ const qUpper = new THREE.Quaternion();
 const qFore = new THREE.Quaternion();
 const euler = new THREE.Euler();
 
+/**
+ * Where the middle of the grips goes for arms of a person's length (`ARM`) from shoulders at `sh` (one side's,
+ * z its distance out): within `GRIP_NEAR` to `GRIP_FAR` of the arm from the shoulder, moved forward or back
+ * from where the machine would put it (`grip`, z its hand's distance out), and up or down only if it must.
+ * Returns `grip` moved, or unmoved.
+ */
+export function fitGrip(sh: THREE.Vector3, grip: THREE.Vector3): THREE.Vector3 {
+  const dz = Math.abs(grip.z) - Math.abs(sh.z);
+  const dx = grip.x - sh.x;
+  let dy = grip.y - sh.y;
+  const span = Math.hypot(dx, dy, dz);
+  const want = THREE.MathUtils.clamp(span, GRIP_NEAR * ARM, GRIP_FAR * ARM);
+  if (Math.abs(want - span) < 1e-6) return grip;
+  // forward or back, the grips kept at least 0.12 m ahead of the shoulders
+  let flat = want * want - dy * dy - dz * dz;
+  if (flat < 0.12 * 0.12) {
+    // (not reachable by moving forward or back alone: up or down too)
+    flat = 0.12 * 0.12;
+    dy = Math.sign(dy || -1) * Math.sqrt(Math.max(0, want * want - flat - dz * dz));
+  }
+  return grip.set(sh.x + Math.sqrt(flat), sh.y + dy, grip.z);
+}
+
+/**
+ * Where the foot goes on its peg for legs of a person's length from the hip joint `hp`: within `FOOT_NEAR` to
+ * `FOOT_FAR` of the leg, moved along the line from the hip (out or in), from where the machine would put it.
+ */
+export function fitFoot(hp: THREE.Vector3, foot: THREE.Vector3): THREE.Vector3 {
+  const leg = BODY.thigh + BODY.shin;
+  d.subVectors(foot, hp);
+  const dist = d.length();
+  const want = THREE.MathUtils.clamp(dist, FOOT_NEAR * leg, FOOT_FAR * leg);
+  return want === dist ? foot : foot.copy(hp).addScaledVector(d, want / (dist || 1));
+}
+
+/** Where a joint between two bones goes (an elbow, a knee), the end at `target`, bending towards `pole`. */
+export function jointFor(root: THREE.Vector3, target: THREE.Vector3, a: number, b: number, pole: THREE.Vector3, out = new THREE.Vector3()): THREE.Vector3 {
+  elbowFor(root, target, a, b, pole, out);
+  return out;
+}
+
 /** Where the elbow goes for a hand at `target`: on the side `pole` points to. Returns the hand's distance. */
 function elbowFor(sh: THREE.Vector3, target: THREE.Vector3, upper: number, fore: number, pole: THREE.Vector3, out: THREE.Vector3): number {
   d.subVectors(target, sh);
@@ -80,15 +151,14 @@ function frameOf(x: THREE.Vector3, toward: THREE.Vector3, out: THREE.Quaternion)
 
 /**
  * Measure an arm at rest (all in profile space): the shoulder, the hand on its grip, and where the elbow
- * would be (which way it bends); `hip` is the body's pivot. The arm is made `ARM_SLACK` times the reach.
+ * would be (which way it bends); `hip` is the body's pivot. The arm is a person's (`BODY`), whatever the
+ * machine: the grip is fitted to it (`fitGrip`).
  */
 export function armReach(sh: THREE.Vector3, hand: THREE.Vector3, elbowHint: THREE.Vector3, hip: THREE.Vector3): ArmReach {
   const s = sh.clone().sub(hip);
   const g = hand.clone().sub(hip);
-  const span = s.distanceTo(g);
-  const length = span * ARM_SLACK;
-  const upper = length * UPPER_SHARE;
-  const fore = length - upper;
+  const upper = BODY.upperArm;
+  const fore = BODY.foreArm;
   const dir = g.clone().sub(s).normalize();
   const pole = elbowHint.clone().sub(hip).sub(s);
   pole.addScaledVector(dir, -pole.dot(dir)).normalize();
