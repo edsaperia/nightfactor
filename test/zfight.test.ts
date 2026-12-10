@@ -66,6 +66,10 @@ function surfacesAt(road: readonly RoadSegment[], aux: readonly AuxRoad[], D: nu
     const [sl, sr] = lanes(wide.left, wide.right);
     const sh = sideRoadElevation(a, D);
     out.push({ name: `roadSide (${a.kind} at ${Math.round(a.d)} m)`, s: set.roadSide, h: sh + set.roadSide.lift, x0: sl, x1: sr });
+    // Its barriers' wash of light, 2.5 m in from each edge (world.ts edgeParts).
+    for (const [x0, x1] of [[sl, sl + 2.5], [sr - 2.5, sr]]) {
+      out.push({ name: `edgeWashSide (${a.kind} at ${Math.round(a.d)} m)`, s: set.edgeWashSide, h: sh + set.edgeWashSide.lift, x0, x1 });
+    }
     fascias(`${a.kind} at ${Math.round(a.d)} m`, sh, sl, sr);
   }
   return out;
