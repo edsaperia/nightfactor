@@ -335,13 +335,26 @@ export const tuning = {
    * towards or away from you, and the stomping is their walking cycle"; "We choose which lanes are open or closed in
    * advance, then the mech walk is timed so the lane is open or closed when you get there. Some are just standing.
    * They walk towards or away, but they walk pretty slowly"): this share of the two-lane mech pieces (heavy industry and
-   * titans: the siege mechs, a foot moving or not; decided by hash) walks toward you or away, `mechWalkSpeed` metres a
+   * titans: the siege mechs with no moving foot, those with one by `mechFootWalk`; decided by hash) walks toward you or away, `mechWalkSpeed` metres a
    * second, its obstacles moving in the rules as it does, until the riders are within its foot's distance (footDistance),
    * where it halts for good as its foot makes its last move; never more than `mechWalkReach` metres in all. Its lanes,
    * and whether a foot's lane is open when you get there, are decided in advance as before. Placed only where every
    * fairness rule holds over the whole stretch it can walk (sim.ts walkUp). 0: none, and a seeded run is as before.
    */
   mechWalk: 0.5,
+  /**
+   * The share of the two-lane mech pieces with a moving foot that walk where they can (Ed, 2026-12-10: "Make the
+   * previous stomping and lifting machines much less common"; rules 13): every one. Rules 12 walked them as the rest,
+   * `mechWalk`.
+   */
+  mechFootWalk: 1,
+  /**
+   * The share of the would-be stomping and lifting mechs that cannot walk which keep their moving foot standing (the
+   * rest stand as plain mechs, no foot moving; Ed, as above). About three in four can walk where they come, so a half
+   * of the rest leaves standing ones about a fifth as common as on rules 12 (measured in the PR that brought it).
+   * 1: every one, as before rules 13.
+   */
+  mechStandFoot: 0.5,
   mechWalkSpeed: 2,
   mechWalkReach: 20,
   footLead: 1.5,

@@ -16,7 +16,7 @@
 import { describe, expect, it } from 'vitest';
 import { factorise } from '../src/sim/primes';
 import {
-  createState, kindForLevel, OBSTACLE_SHAPE, obstacleHeight, roadAt, sizeForLevel, step, STEP, wallSolution,
+  createState, kindForLevel, OBSTACLE_SHAPE, obstacleHeight, reachOf, roadAt, sizeForLevel, step, STEP, wallSolution,
   type Intent, type Obstacle, type ObstacleKind, type SimEvent, type SimState,
 } from '../src/sim/sim';
 import { classForLevel, CLASS_SHAPE } from '../src/sim/sizeClasses';
@@ -75,9 +75,12 @@ function collect(seed: number, t: typeof tuning, seconds: number, steer = true) 
     step(s, intents, t);
     for (const o of s.obstacles) {
       if (seen.has(o.id)) continue;
+      // (before and after: over its own length and 3 m more either side, as pairUp keeps its road steady; till rules 13
+      // this was a flat 8 m, more than a cone pair's 4 m, which a cone pair just past a widening came within)
+      const m = reachOf(o.kind) + 3;
       const r = roadAt(s, o.d);
-      const b = roadAt(s, o.d - 8);
-      const a = roadAt(s, o.d + 8);
+      const b = roadAt(s, o.d - m);
+      const a = roadAt(s, o.d + m);
       seen.set(o.id, {
         o: { ...o }, road: { left: r.left, right: r.right }, before: { left: b.left, right: b.right }, after: { left: a.left, right: a.right },
         fork: s.fork ? { d: s.fork.d, boundary: s.fork.boundary } : null, score,
