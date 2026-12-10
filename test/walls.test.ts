@@ -238,7 +238,7 @@ describe('smash walls', () => {
       // the extra big obstacles below 200 (question 522) off; the ending only when the ceiling is reached exactly: held at 2^40, 2s ringing to 3s would pass it and end the run)
       // (and the number-keyed obstacle ladders as they were before they were stretched to a trillion, then ten billion, 2026-12-10)
       // (and no long vehicles on a diagonal across lanes, nor fighting pairs placed, nor rows past a merge kept reachable: they came after, 2026-12-10)
-      const t = { ...gameTuning, ...BILLION_LADDERS, hyperspace: false, titanArches: 0, hugeVehicles: 0, provedOn: 'exact' as const, bigVariety: 0, wideVehicles: 0, diagonalPairs: 0, duelPairs: 0, mergeFair: false };
+      const t = { ...gameTuning, ...BILLION_LADDERS, hyperspace: false, titanArches: 0, hugeVehicles: 0, provedOn: 'exact' as const, bigVariety: 0, wideVehicles: 0, diagonalPairs: 0, duelPairs: 0, mergeFair: false, riderKeepsWay: false };
       expect(held(seed, { ...t, wallFairness: true }, start), `main ${seed}`).toBe(MAIN[k]);
       expect(held(seed, t, start), `unfair ${seed}`).toBe(UNFAIR[k]);
       // with the ladders stretched to a trillion (Ed, 2026-12-10): recorded then; and to ten billion (question 568)
@@ -410,10 +410,10 @@ describe('smash walls', () => {
     // ramp's whole run-up is clear, so a few obstacles in ramp lanes are gone: recorded then.
     // All of these with the obstacle primes picked by place among the primes (levelScale 'index'), as they were
     // recorded; on the log scale (Ed, 2026-12-07, the default) the rows' primes differ, recorded then below.
-    const IDX = { ...tuning, levelScale: 'index' as const };
+    const IDX = { ...tuning, levelScale: 'index' as const, riderKeepsWay: false }; // (riders keeping the last lane through came after, rules 14)
     expect(fingerprint(3, { ...IDX, smashWalls: false, rampRunupClear: 0 })).toBe(GOLDEN[3]);
     expect(fingerprint(1234, { ...IDX, smashWalls: false, rampRunupClear: 0 })).toBe(GOLDEN[1234]);
-    expect([fingerprint(3, { ...tuning, smashWalls: false }), fingerprint(1234, { ...tuning, smashWalls: false })]).toEqual(GOLDEN_LOG);
+    expect([fingerprint(3, { ...tuning, smashWalls: false, riderKeepsWay: false }), fingerprint(1234, { ...tuning, smashWalls: false, riderKeepsWay: false })]).toEqual(GOLDEN_LOG);
     expect([fingerprint(3, { ...IDX, smashWalls: false }), fingerprint(1234, { ...IDX, smashWalls: false })]).toEqual(['194:1288653101:4:4959.359', '231:1174308339:3:4822.362']);
   });
 

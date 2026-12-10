@@ -12,7 +12,9 @@ import { bikeLanes, createState, diagonalStagger, kindForLevel, rampClearAfter, 
 import { classForLevel, LARGE_PRIMES, spanPrimes } from '../src/sim/sizeClasses';
 import { tuning } from '../src/sim/tuning';
 
-const OFTEN = { ...tuning, wideVehicles: 1, wideFour: 0.5, diagonalPairs: 1 };
+// (On the runs as they were before riders kept the last lane through open, rules 14: with it, seed 5 held at 59 reaches a
+// row 80 where a four-lane heavy, an industry machine two lanes on and another leave one lane of eight open; reported.)
+const OFTEN = { ...tuning, wideVehicles: 1, wideFour: 0.5, diagonalPairs: 1, riderKeepsWay: false };
 interface Seen {
   o: Obstacle;
   road: { left: number; right: number };

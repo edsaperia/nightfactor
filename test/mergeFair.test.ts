@@ -28,8 +28,8 @@ function rowsOf(seed: number, steps: number, t = tuning) {
 describe('a row just past a merge (tuning.mergeFair)', () => {
   it('leaves a lane open that the bikes can reach from the lanes they rode in before it', () => {
     let checked = 0;
-    // (seeds 1 to 20: with rules 13 fewer of 1 to 12 ride a merge in time to be checked)
-    for (let seed = 1; seed <= 20; seed++) {
+    // (seeds 1 to 30: with rules 13 fewer of 1 to 12 ride a merge in time to be checked, and with rules 14 fewer of 1 to 20)
+    for (let seed = 1; seed <= 30; seed++) {
       const { s, rows } = rowsOf(seed, 6000);
       for (const { obstacles, speed } of rows) {
         const d = Math.min(...obstacles.map((o) => o.d - reachOf(o.kind)));
