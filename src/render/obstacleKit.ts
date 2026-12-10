@@ -1574,6 +1574,84 @@ export function jerseyBlock(k: Kit, at: V3, len: number, h: number, turn = 0, li
   });
 }
 
+/**
+ * An anti-tank hedgehog (Ed, 2026-12-10, question 593): three steel girders crossed at their middles, each square to
+ * the others, standing on three ends with three in the air; daylight through it, the girders rusted, a red-and-white
+ * reflective band near each upper end. `a` is each girder's half length (as drawn: heights are squashed by SQ so it is
+ * true once the hazard look draws it 1.3 taller), `yaw` its turn on the road, `tipped` lying on its side.
+ */
+export function hedgehog(k: Kit, at: V3, a: number, yaw: number, opts: { tipped?: boolean; rust?: number } = {}): void {
+  const phi = Math.atan(1 / Math.SQRT2);
+  const c = Math.sin(phi) * a;
+  const steel = opts.rust ?? pick(k.seeds, [0x4a3a30, 0x3a3532, 0x54402e, C.gunmetal]);
+  k.frame(at, [0, yaw, opts.tipped ? 0.62 : 0], 1, () => {
+    for (let i = 0; i < 3; i++) {
+      const t = (i / 3) * Math.PI * 2;
+      const u: V3 = [Math.cos(t) * Math.cos(phi), Math.sin(phi), Math.sin(t) * Math.cos(phi)];
+      const p = (f: number): V3 => [u[0] * a * f, (c + u[1] * a * f) * SQ, u[2] * a * f];
+      // A girder of cross section, a flange across a web, so it reads as rolled steel.
+      k.beam('metal', steel, p(-1), p(1), 0.15 * a, 0.05 * a);
+      k.beam('metal', dim(steel, 0.8), p(-1), p(1), 0.05 * a, 0.15 * a);
+      // The reflective band near its upper end, and a cut, bright end.
+      k.beam('glow', i === 1 ? LX.reflect : LX.reflectRed, p(0.62), p(0.74), 0.17 * a, 0.17 * a);
+      k.beam('metal', C.steel, p(0.97), p(1.0), 0.16 * a, 0.16 * a);
+    }
+    // The gusset plate welded at the crossing.
+    k.box('metal', dim(steel, 0.7), [0, c * SQ, 0], [0.22 * a, 0.22 * a * SQ, 0.22 * a], [0.6, 0.4, 0.2]);
+  });
+}
+
+/** A car door torn off and propped up as cover: a panel in a faded paint, its window, a handle, a dent; `lean` back. */
+export function carDoor(k: Kit, at: V3, turn: number, lean: number): void {
+  const paint = pick(k.seeds, CAR_PAINTS);
+  k.frame(at, [lean, turn, range(k.seeds, -0.08, 0.08)], 1, () => {
+    k.box('paint', paint, [0, 0.3, 0], [0.95, 0.6, 0.05]);
+    k.box('metal', C.glass, [0.04, 0.78, 0], [0.8, 0.34, 0.03]);
+    k.box('paint', paint, [0.42, 0.78, 0], [0.08, 0.36, 0.05]);
+    k.box('metal', C.chrome, [-0.32, 0.45, 0.03], [0.14, 0.03, 0.02]);
+    k.box('paint', dim(paint, 0.7), [0.1, 0.22, 0.026], [0.3, 0.18, 0.01], [0, 0, 0.3]);
+  });
+}
+
+/** A concrete block with a hazard band across its face toward you, a lifting loop on top, a chipped edge. */
+export function concreteBlock(k: Kit, at: V3, w: number, h: number, d: number, turn = 0): void {
+  k.frame(at, [0, turn, 0], 1, () => {
+    k.box('paint', dim(C.concrete, range(k.seeds, 0.82, 1.0)), [0, h / 2, 0], [w, h, d]);
+    chevrons(k, -w / 2 + 0.05, w / 2 - 0.05, h * 0.62, d / 2 + 0.004, h * 0.22, Math.max(2, Math.round(w / 0.18)));
+    k.box('metal', C.steel, [0, h + 0.025, 0], [0.12, 0.05, 0.03]);
+    k.box('paint', dim(C.concrete, 0.6), [w / 2 - 0.06, h * 0.85, -d / 2 + 0.04], [0.12, 0.1, 0.1], [0.3, 0.4, 0]);
+  });
+}
+
+/**
+ * A barricade with gaps (Ed, 2026-12-10, question 593): concrete blocks in two staggered rows across `width`, a gap
+ * between each pair in a row and a block of the other row behind it, so no line runs straight through; car doors
+ * propped in the gaps; sandbags at a block's foot; a hazard lamp. Centred on `at`, `depth` along the road.
+ */
+export function gapBarricade(k: Kit, at: V3, width: number, depth: number, h: number, wired = false): void {
+  const nf = Math.max(2, Math.round(width / 1.2) + 1);
+  const bw = Math.min(0.7, width / (nf * 1.6));
+  const step = (width - bw) / (nf - 1);
+  const front = at[2] + depth * 0.24;
+  const back = at[2] - depth * 0.26;
+  const bh = Math.min(h * 0.8, 0.7);
+  for (let i = 0; i < nf; i++) {
+    const x = at[0] - width / 2 + bw / 2 + i * step;
+    concreteBlock(k, [x, 0, front], bw, bh * range(k.seeds, 0.85, 1.0), depth * 0.34, range(k.seeds, -0.12, 0.12));
+    if (i === nf - 1) continue;
+    // Behind each gap a block of the back row; in front of most gaps a car door propped against the two.
+    concreteBlock(k, [x + step / 2, 0, back], bw * range(k.seeds, 0.9, 1.1), bh * range(k.seeds, 0.85, 1.0), depth * 0.34, range(k.seeds, -0.2, 0.2));
+    if (i % 2 === 0 || k.roll(0.5)) carDoor(k, [x + step / 2, 0, (front + back) / 2], range(k.seeds, -0.35, 0.35), -0.25);
+  }
+  for (let i = 0; i < 3; i++) k.bag([at[0] + range(k.seeds, -width / 2, width / 2), 0, front + depth * 0.2], 0.3, 0x5a5040);
+  k.lamp([at[0] - width / 2 + bw / 2, bh + 0.12, front], 1, 0.15);
+  // Held longer: razor wire coiled along the back row's tops, a fire burning in a drum behind the gaps.
+  if (wired) {
+    for (const dz of [-0.04, 0.04]) k.cable([at[0] - width / 2, bh + 0.08, back + dz], [at[0] + width / 2, bh + 0.08, back + dz], 0.1, 0.02, 0x8a8a90);
+    fire(k, [at[0] + step / 2 - width / 2 + bw / 2, 0.05, back - depth * 0.2], 0.35);
+  }
+}
+
 /** A trike: a three-wheeled motorbike, one wheel in front, two behind under a little box; abandoned, a light still on. */
 export function trike(k: Kit, at: V3, turn: number, len: number, opts: { cargo?: boolean; paint?: number } = {}): void {
   const paint = opts.paint ?? pick(k.seeds, [FADED.dullRed, FADED.mustard, FADED.teal, FADED.sage, FADED.cream]);

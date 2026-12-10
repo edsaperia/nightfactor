@@ -20,9 +20,9 @@ import { FACTION_IDS, FACTIONS, felledMech, type Faction, heavyMech, linePlan, s
 import { CAMO_PATTERNS, CAMO_SETS, HAZARD_SET } from './camo';
 import { AMBER, BUILDERS, buildSpire, buildStack, C, Kit, type Model } from './obstacleModels';
 import {
-  apc, armouredCar, arrowBoard, CHAR, LX, OLIVE, jerseyBlock, trike, barricadeBlock, barricadeSegment, bikeWreck, CAR_PAINTS, collapsedScaffold, COLUMN, cone, drum, fallenGantry, FADED, fire,
+  apc, armouredCar, arrowBoard, CHAR, OLIVE, jerseyBlock, trike, barricadeBlock, barricadeSegment, bikeWreck, CAR_PAINTS, collapsedScaffold, COLUMN, cone, drum, fallenGantry, FADED, fire,
   generator, kiosk, launcher, marketStall, overpassPillar, POLICE, posed, roadSign, scooterPile, skipBin, tank, TAXI, trestle,
-  trolley, truck, turned, tyreStack, vending, skewed, type Barricade, type Body, type Gate, type CarSpec, type Pose,
+  trolley, truck, turned, tyreStack, vending, skewed, gapBarricade, hedgehog, type Barricade, type Body, type Gate, type CarSpec, type Pose,
 } from './obstacleKit';
 import { diagonalOf, frontBands } from '../sim/diagonal';
 import { primeIndex } from '../sim/primes';
@@ -560,7 +560,7 @@ export const TANKS: Variant[] = [
       k.frame([0, 0, -0.2], [0, b ? Math.PI - 0.25 : 0.22, 0], 1, () => tankBody(k, a));
       k.frame([COLUMN, 0, 0.3], [0, b ? 0.3 : Math.PI + 0.28, 0], 1, () => tankBody(k, c));
       // Tank traps (three crossed girders) and coils of wire in the gap (nothing to slip between).
-      for (const z of [-box.L * 0.5, box.L * 0.15]) hedgehog(k, [COLUMN / 2, 0, z], 0.9);
+      for (const z of [-box.L * 0.5, box.L * 0.15]) hedgehog(k, [COLUMN / 2, 0, z], 0.9, range(k.seeds, 0, 2.1));
       k.cable([0.2, 0.5, box.L * 0.75], [COLUMN - 0.2, 0.5, box.L * 0.7], 0.15, 0.03, C.steel);
       return { top: box.H * 1.05, debris: OLIVE, light: b ? new THREE.Color(1, 0.42, 0.06) : NEUTRAL.clone(), lightPower: 30 };
     },
@@ -624,21 +624,11 @@ export const TANKS: Variant[] = [
       k.frame([0, 0, -2.6], [0, 0.2, 0], 1, () => tankBody(k, tankSpec(k, rng, 'battle', 'burnt', len, w, h)));
       k.frame([2 * COLUMN, 0, -2.4], [0, Math.PI - 0.25, 0], 1, () => tankBody(k, tankSpec(k, rng, 'battle', b ? 'burning' : 'abandoned', len, w, h)));
       k.frame([COLUMN, 0, 2.3], [0, Math.PI / 2 + 0.12, 0], 1, () => tankBody(k, tankSpec(k, rng, 'battle', 'blown', COLUMN * 1.7, 2.4, h)));
-      for (const [x, z] of [[COLUMN * 0.5, 4.5], [COLUMN * 1.5, 4.8], [-0.4, 3.0], [2 * COLUMN + 0.4, 3.2]]) hedgehog(k, [x, 0, z], 1.0);
+      for (const [x, z] of [[COLUMN * 0.5, 4.5], [COLUMN * 1.5, 4.8], [-0.4, 3.0], [2 * COLUMN + 0.4, 3.2]]) hedgehog(k, [x, 0, z], 1.0, range(k.seeds, 0, 2.1));
       return { top: h * 1.1, debris: CHAR, light: new THREE.Color(1, 0.42, 0.06), lightPower: 44 };
     },
   },
 ];
-
-/** A tank trap: three steel girders crossed, rusted, a reflective band on one. */
-function hedgehog(k: Kit, at: [number, number, number], size: number): void {
-  k.frame(at, [0, range(k.seeds, 0, 3), 0], 1, () => {
-    for (const [rx, rz] of [[0.6, 0], [-0.6, 0.0], [0, 0.6]] as const) {
-      k.frame([0, size * 0.42, 0], [rx, rz ? 1.2 : 0, rz], 1, () => k.box('metal', C.rust, [0, 0, 0], [0.1, size * 1.1, 0.1]));
-    }
-    k.box('glow', LX.reflect, [0, size * 0.42, 0.06], [0.12, 0.08, 0.01]);
-  });
-}
 
 // --- The catalogue -------------------------------------------------------------------
 
@@ -1006,6 +996,56 @@ export const CATALOGUE: Variant[] = [
       return { top: box.H * 0.6, debris: FADED.slate, lightPower: 30 };
     },
   },
+  // Hedgehogs and a barricade with gaps (Ed, 2026-12-10, question 593): open things the old solid rule ruled out,
+  // reading as blocked (daylight through them, no way through). Among the military and war zone's small things.
+  {
+    id: 'hedgehogs', name: 'anti-tank hedgehogs', classes: ['wreck'], lanes: 1, weight: 1, builds: 3,
+    buildName: (b) => ['a pair', 'three, staggered', 'one tipped over, wire'][b],
+    build(k, box, b) {
+      const a = box.H * 0.78;
+      k.trim = 0.6;
+      if (b === 0) for (const x of [-0.45, 0.45]) hedgehog(k, [x, 0, range(k.seeds, -0.1, 0.1)], a, range(k.seeds, 0, 2.1));
+      else if (b === 1) {
+        for (const x of [-0.55, 0.55]) hedgehog(k, [x, 0, 0.12], a * 0.85, range(k.seeds, 0, 2.1));
+        hedgehog(k, [0, 0, -0.18], a, range(k.seeds, 0, 2.1));
+      } else {
+        hedgehog(k, [-0.4, 0, 0.05], a, range(k.seeds, 0, 2.1));
+        hedgehog(k, [0.45, 0, -0.05], a * 0.8, 0.4, { tipped: true });
+        // Barbed wire strung between them, sagging.
+        for (const y of [0.35, 0.6]) k.cable([-0.85, y, 0.1], [0.85, y * 0.8, 0.0], 0.12, 0.02, 0x6a6a70);
+      }
+      k.trim = 1;
+      return { top: box.H, debris: C.gunmetal, light: new THREE.Color(1, 0.5, 0.35), lightPower: 18 };
+    },
+  },
+  {
+    id: 'gap-barricade', name: 'barricade with gaps', classes: ['wreck'], lanes: 1, weight: 1, builds: 2,
+    buildName: (b) => ['blocks and doors', 'wired, a fire behind'][b],
+    build(k, box, b) {
+      gapBarricade(k, [0, 0, 0], box.W * 2.1, box.L * 2, box.H * 0.86, b === 1);
+      return { top: box.H, debris: C.concrete, lightPower: 18 };
+    },
+  },
+  {
+    id: 'hedgehog-line', name: 'line of hedgehogs across two lanes', classes: ['wreck'], lanes: 2, weight: 1, builds: 2,
+    build(k, box, b) {
+      const a = box.H * 0.78;
+      k.trim = 0.6;
+      for (let i = 0; i < 4; i++) hedgehog(k, [-0.55 + i * (COLUMN + 1.1) / 3, 0, i % 2 ? -0.12 : 0.12], a * range(k.seeds, 0.85, 1.0), range(k.seeds, 0, 2.1), { tipped: b === 1 && i === 2 });
+      for (const y of [0.35, 0.6]) k.cable([-0.85, y, 0.05], [COLUMN + 0.85, y, 0.05], 0.2, 0.02, 0x6a6a70);
+      k.lamp([COLUMN / 2, box.H * 0.8, 0.1], 1, 0.15);
+      k.trim = 1;
+      return { top: box.H, debris: C.gunmetal, lightPower: 26 };
+    },
+  },
+  {
+    id: 'gap-barricade-two', name: 'barricade with gaps across two lanes', classes: ['wreck'], lanes: 2, weight: 1, builds: 2,
+    buildName: (b) => ['blocks and doors', 'wired, a fire behind'][b],
+    build(k, box, b) {
+      gapBarricade(k, [COLUMN / 2, 0, 0], COLUMN + box.W * 2.1, box.L * 2, box.H * 0.86, b === 1);
+      return { top: box.H, debris: C.concrete, lightPower: 26 };
+    },
+  },
   // Small: 11 and 13.
   {
     id: 'skip', name: 'skip', classes: ['skip'], lanes: 1, tallness: 1.35, weight: 3, builds: 4,
@@ -1333,6 +1373,25 @@ export const CATALOGUE: Variant[] = [
       truck(k, { kind: 'bus', len: box.L * 2, width: box.W * 2, height: box.H, paint: pick(rng, [FADED.dullRed, FADED.bleachedBlue, FADED.cream, FADED.sage, FADED.mustard, FADED.teal]), burnt: b === 2 });
       k.tint = 0;
       return { top: box.H, debris: FADED.dullRed, lightPower: 26 };
+    },
+  },
+  {
+    // A field of big hedgehogs staggered along the road (question 593): a mid piece of the military and war zone.
+    id: 'hedgehog-field', name: 'field of anti-tank hedgehogs', classes: ['truck', 'heavy'], lanes: 1, weight: 1, builds: 2,
+    buildName: (b) => ['three staggered', 'four, one tipped'][b],
+    build(k, box, b) {
+      const a = Math.min(box.W * 1.15, box.H * 0.6);
+      const n = b ? 4 : 3;
+      k.trim = 0.6;
+      for (let i = 0; i < n; i++) {
+        const z = -box.L * 0.75 + (i + 0.5) * (box.L * 1.5) / n;
+        hedgehog(k, [(i % 2 ? 1 : -1) * box.W * 0.22, 0, z], a * range(k.seeds, 0.85, 1.0), range(k.seeds, 0, 2.1), { tipped: b === 1 && i === 2 });
+      }
+      for (let i = 0; i < 4; i++) k.bag([range(k.seeds, -box.W * 0.8, box.W * 0.8), 0, range(k.seeds, -box.L * 0.8, box.L * 0.8)], 0.4, 0x5a5040);
+      for (const y of [0.4, 0.75]) k.cable([-box.W * 0.9, y, box.L * 0.7], [box.W * 0.9, y, box.L * 0.75], 0.15, 0.025, 0x6a6a70);
+      k.lamp([0, box.H * 0.75, box.L * 0.72], 2, 0.2);
+      k.trim = 1;
+      return { top: box.H * 0.95, debris: C.gunmetal, lightPower: 26 };
     },
   },
   {

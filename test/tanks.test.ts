@@ -32,7 +32,8 @@ describe('tanks', () => {
     const expected: [SizeClass, 1 | 2 | 3, number][] = [
       // (Ed's concepts, 2026-12-10: the egg walker among the heavy, weight 1; the armoured brick and the crouched gunner
       // among the war machines' one-lane pieces, 1 each; the stilt lander among the titans' three-lane pieces, 1.)
-      ['car', 1, 1.5 / 23.5], ['van', 1, 1.5 / 12.5], ['truck', 1, 1.5 / 12.5], ['heavy', 1, 1.5 / 10.5], ['war', 1, 1 / 6],
+      // (A field of hedgehogs among the trucks and heavies since question 593, 2026-12-10, weight 1.)
+      ['car', 1, 1.5 / 23.5], ['van', 1, 1.5 / 12.5], ['truck', 1, 1.5 / 13.5], ['heavy', 1, 1.5 / 11.5], ['war', 1, 1 / 6],
       // (One lane, large: a scout mech among the trucks since 2026-12-10, question 567, weight 1.)
       // (Three lanes, titans: a siege mech among them since the siege class, 2026-12-10, question 567, weight 1.)
       // (Two lanes, large: the long vehicles on their sides there, the bus, lorry and tram, became long vehicles on a diagonal,
