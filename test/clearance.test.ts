@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { clearOver, modelTop, tallSpans } from '../src/render/clearance';
+import { numberReach } from '../src/render/numberPlace';
 import { CATALOGUE, catalogueModel, variantModel } from '../src/render/obstacleCatalogue';
 import { colossusTier } from '../src/sim/sizeClasses';
 import { OBSTACLE_SCALE, type Obstacle, type ObstacleKind } from '../src/sim/sim';
@@ -46,6 +47,18 @@ describe('gantries and footbridges stand aside for tall things', () => {
     expect(clearOver(spans, 600, 2, 9)).toBe(false);
     expect(clearOver(spans, 600, 2, 30)).toBe(true);
     expect(clearOver(spans, 900, 2, 9)).toBe(true);
+  });
+
+  it('counts the number floating over a tall thing (question 583), so it never pokes through a gantry', () => {
+    // A thing whose own top passes under a gantry (9.5 m), but whose number, over its top, would not.
+    const o = thing('war', 103, 400);
+    const spans = tallSpans([o], OBSTACLE_SCALE, 0);
+    expect(spans[0].top).toBeCloseTo((modelTop(o) + numberReach(modelTop(o), false)) * OBSTACLE_SCALE);
+    // Every second lane's number over a piece of two or three lanes is lifted: reckoned in too.
+    const [lifted] = tallSpans([{ ...o, pair: 2 }], OBSTACLE_SCALE, 0);
+    expect(lifted.top).toBeGreaterThan(spans[0].top + 2);
+    // A tall thing's number (drawn larger) reaches higher above its top than a small thing's.
+    expect(numberReach(10, false)).toBeGreaterThan(numberReach(2, false));
   });
 
   it('reaches as far along the road as the hit-box and a little more', () => {

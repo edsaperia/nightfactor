@@ -9,9 +9,10 @@
  * colossus its number), never from building its model, so this costs nothing to work out.
  */
 import { CLASS_SHAPE, colossusTier, hugeStackHeight, PILLAR_DECK } from '../sim/sizeClasses';
-import { OBSTACLE_SHAPE, reachOf, type Obstacle } from '../sim/sim';
+import { OBSTACLE_SCALE, OBSTACLE_SHAPE, reachOf, type Obstacle } from '../sim/sim';
 import { CATALOGUE, colossusBox } from './obstacleCatalogue';
 import { CONTAINER_H } from './obstacleModels';
+import { numberReach } from './numberPlace';
 
 /** A stretch of road something tall stands over: from and to (road distance, metres), and how tall it is drawn. */
 export interface TallSpan {
@@ -71,15 +72,17 @@ export function modelTop(o: Obstacle): number {
 }
 
 /**
- * The stretches of road where something stands taller than `least` metres as drawn (`scale`: metres drawn per model
- * unit, the drawing's 1.25 and the hazard look's 30% taller), into `out` (cleared first). Each reaches as far along
+ * The stretches of road where something stands taller than `least` metres as drawn, its floating number included
+ * (`scale`: metres drawn per model unit, the drawing's 1.25 and the hazard look's 30% taller), into `out` (cleared first). Each reaches as far along
  * the road as its hit-box and 3 m more (guns, booms and arms reach past it).
  */
 export function tallSpans(obstacles: readonly Obstacle[], scale: number, least: number, out: TallSpan[] = []): TallSpan[] {
   out.length = 0;
   for (const o of obstacles) {
     if (o.kind === 'rider') continue;
-    const top = modelTop(o) * scale;
+    // Its number floats over its top (question 583; numberPlace.ts), the same height above it however it is stretched.
+    const model = modelTop(o);
+    const top = model * scale + numberReach(model, o.pair !== undefined || !!o.trio) * OBSTACLE_SCALE;
     if (top < least) continue;
     const reach = reachOf(o.kind) + 3;
     out.push({ from: o.d - reach, to: o.d + reach, top });
