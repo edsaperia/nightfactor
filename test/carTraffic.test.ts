@@ -77,7 +77,8 @@ function watch(seed: number, t: typeof tuning, steps: number, check: (s: SimStat
 describe('moving traffic (Ed, 2026-12-10, question 569)', () => {
   it('switched off, leaves seeded runs exactly as on main', () => {
     // Recorded on main at 34335ed, before moving traffic.
-    const OFF = { ...tuning, carTraffic: 0 };
+    // (and from before the giant mechs and a lifting foot counted as an open lane, rules 10: they hold with those off)
+    const OFF = { ...tuning, carTraffic: 0, mechGiants: 0, liftOpens: false };
     const MAIN = ['111:4010997234:2590369172:17:2567.243', '101:95420560:3420690028:20:2817.361', '79:3015628598:2571885777:400:3016.193'];
     expect([trafficPrint(1, 17, OFF), trafficPrint(2, 19, OFF), trafficPrint(3, 400, OFF)]).toEqual(MAIN);
     // On (the game's), runs with running cars in them change.

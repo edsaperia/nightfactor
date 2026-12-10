@@ -20,7 +20,7 @@ import { joinDebug, JOIN_KINDS, type JoinKind } from './render/curveAway';
 import { SKIES } from './render/skyLook';
 import { cinematic, smashWeight, type RigSettings } from './render/director';
 import { headlightLook, withoutHeadlights } from './render/headlights';
-import { belowHyperspace, createState, forceCrossing, handOverOf, handOverState, MIXED_ROW_PRIMES, mixedRowPrimes, placeFootMech, placeMixedRow, placeRamp, placeStaged, placeTraffic, placeWall, targetSpeed, roadAt, step, STEP, type Fork, type SimState } from './sim/sim';
+import { belowHyperspace, createState, forceCrossing, handOverOf, handOverState, MIXED_ROW_PRIMES, mixedRowPrimes, placeFootMech, placeGiant, placeMixedRow, placeRamp, placeStaged, placeTraffic, placeWall, targetSpeed, roadAt, step, STEP, type Fork, type SimState } from './sim/sim';
 import { tuning } from './sim/tuning';
 import { prevPrime, primeAbove, primeIndex } from './sim/primes';
 import { holdRoad, Tutorial } from './tutorial';
@@ -210,6 +210,8 @@ if (params.has('longwreck')) {
 // ?arch=often (with ?trio=often): every three-lane titan is an arch over its middle lane; ?arch=0 none.
 if (params.has('arch')) tuning.titanArches = params.get('arch') === 'often' ? 1 : Number(params.get('arch')) || 0;
 if (params.get('machines') === '0') tuning.bigMachines = false;
+// ?giant=often: every colossus that can is a giant mech (tuning.mechGiants); ?giant=0 none, or a share (?giant=near: below).
+if (params.has('giant') && params.get('giant') !== 'near') tuning.mechGiants = params.get('giant') === 'often' ? 1 : Number(params.get('giant')) || 0;
 // ?stomp=often / ?lift=often: every mech that can stomps a foot into the open lane beside it / lifts a foot
 // (tuning.mechStomp, mechLift), for review among the mechs; ?stomp=0 / ?lift=0 none, or a share.
 // ?stomp=near / ?lift=near: a two-lane titan 300 m ahead across the lead bike's lane and the next, its foot there moving.
@@ -280,6 +282,14 @@ if (params.get('bodies') === '0') look.riderBodies = false;
     const digits = wall.slice(3).split('').map(Number).filter((p) => p >= 2);
     const lanes = road.right - road.left + 1;
     placeMixedRow(state, state.dist + 150, digits.length ? digits : mixedRowPrimes(state.seed, 1, lanes, MIXED_ROW_PRIMES), tuning);
+  }
+  // ?giant=near: a giant mech 300 m ahead across the lead bike's lane and those beside it (&giantlanes=3|4|5, default 5;
+  // &gait=0..8, 3 × the left foot's + the right's, 0 stays, 1 stomps, 2 lifts; default 7, the left lifting, the right stomping).
+  if (params.get('giant') === 'near') {
+    const road = roadAt(state, state.dist + 300);
+    const n = Math.max(3, Math.min(5, road.right - road.left + 1, Number(params.get('giantlanes')) || 5)) as 3 | 4 | 5;
+    const left = Math.max(road.left, Math.min(road.right - n + 1, Math.round(state.lead) - Math.floor(n / 2)));
+    placeGiant(state, n, left, state.dist + 300, Math.max(0, Math.min(8, Number(params.get('gait') ?? 7))));
   }
   for (const kind of ['stomp', 'lift'] as const) {
     if (params.get(kind) !== 'near') continue;

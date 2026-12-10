@@ -301,6 +301,28 @@ export const tuning = {
    */
   duelPairs: 0.35,
   duelThree: 0.15,
+  /**
+   * A lifting foot counts as an open lane (Ed, 2026-12-10, to the mech builder: "a lift counts as an open lane, so lifting
+   * mechs may fill a road that just fits them (2 on 2, 4 on 4) if the lift is fair"): where a stomp would leave its road
+   * no open lane (or too narrow a run for the formation), the mech still takes that lane, its foot planted there and
+   * lifting `footLead` seconds ahead instead. False: as before (rules 3 to 9).
+   */
+  liftOpens: true,
+  /**
+   * Giant mechs, the fortress class (Ed, 2026-12-10, question 567 and his mech rulings to the builder: "five-lane mechs
+   * with two-lane feet either side and the middle open; three-lane mechs with one-lane feet either side and the middle
+   * open; every foot stays, lifts or stomps", and the four-lane ones on two two-lane feet): this share of the colossi
+   * (211 up; decided by hash, no random number drawn) becomes a walking platform across five, four or three lanes (a third
+   * each wanted, Ed: "a variety between the different kinds"; narrower where the wanted one does not fit), a
+   * foot either side, each foot staying, stomping down or lifting as the bikes come (as `mechStomp`, `mechLift`). Each
+   * lane under a foot is its own obstacle with its own prime of the colossi; the middle of a three- or five-lane one is
+   * open (nothing under it, no enemy rider steering into it near it). Only where the road keeps a lane open at the moment
+   * the bikes meet it (a lifted foot's lanes counting open, `liftOpens`) and an open run as wide as the formation where
+   * it had one; never across a fork's split or within 60 m before one, where the lanes change within its reach, near
+   * hyperspace, on a drawbridge, nor any of it in a jump ramp's clear stretch or the clear road after a respawn.
+   * 0: none, and a seeded run is exactly as before (rules 9 and older).
+   */
+  mechGiants: 0.12,
   footLead: 1.5,
   footReach: 0.7,
   /**

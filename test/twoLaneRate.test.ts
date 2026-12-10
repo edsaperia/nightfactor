@@ -117,7 +117,8 @@ describe('two-lane pieces by the number', () => {
           if (o.wall === undefined && !s.fork) {
             const road = roadAt(s, o.d);
             const row = rows.get(o.row) ?? { lanes: new Set<number>(), width: road.right - road.left + 1 };
-            row.lanes.add(o.lane);
+            // (a lifting foot's lane counts open: tuning.liftOpens, Ed 2026-12-10)
+            if (!(o.foot?.kind === 'lift' && o.foot.lane === o.lane)) row.lanes.add(o.lane);
             rows.set(o.row, row);
           }
           if (o.pair !== undefined) {

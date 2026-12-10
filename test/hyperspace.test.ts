@@ -25,8 +25,9 @@ const BILLION = 1000000005; // 3 · 5 · 66,666,667 (the seeded runs switched of
 /** where hyperspace begins (Ed, 2026-12-10, question 568: ten billion; a trillion for a few hours before, a billion before that) */
 const TEN_BILLION = 10000000005; // 3 · 5 · 666,666,667
 // (its recordings are from before moving traffic, tuning.carTraffic, 2026-12-10: off here)
-// (fighting pairs placed on purpose, tuning.duelPairs, came after every recording here: off)
-const OFF = { ...tuning, hyperspace: false, carTraffic: 0, duelPairs: 0 };
+// (fighting pairs placed on purpose, tuning.duelPairs, came after every recording here: off; and the giant mechs, with a
+// lifting foot never relied on, rules 10: off)
+const OFF = { ...tuning, hyperspace: false, carTraffic: 0, duelPairs: 0, mechGiants: 0, liftOpens: false };
 const LEFT: Intent = { type: 'lane', dir: -1 };
 const RIGHT: Intent = { type: 'lane', dir: 1 };
 
@@ -504,6 +505,9 @@ describe('switched off', () => {
     // The ladders stretched to ten billion instead (question 568), the game's tuning: recorded then (it holds with long
     // vehicles on a diagonal, 2026-12-10: nothing of 37 to 61 comes up in these runs).
     expect([fingerprint(1, BILLION, OFF), fingerprint(3, 4500000000001335, OFF)]).toEqual(GOLDEN_TEN_BILLION);
+    // The giant mechs, and a lifting foot counted as an open lane (Ed, 2026-12-10, rules 10): recorded then.
+    const GIANTS = { ...OFF, mechGiants: tuning.mechGiants, liftOpens: true };
+    expect([fingerprint(1, BILLION, GIANTS), fingerprint(3, 4500000000001335, GIANTS)]).toEqual(GOLDEN_GIANTS);
     const s = createState(1, { ...OFF, startScore: BILLION });
     ride(s, 600, OFF);
     expect(s.hyperspace).toEqual([]);
@@ -511,7 +515,7 @@ describe('switched off', () => {
 
   it('changes nothing in a run that stays below ten billion (or a billion, where it began until 2026-12-10)', () => {
     // (OFF has moving traffic off as well, for its recordings: put back as the game has it)
-    const OFF_HERE = { ...OFF, carTraffic: tuning.carTraffic, duelPairs: tuning.duelPairs };
+    const OFF_HERE = { ...OFF, carTraffic: tuning.carTraffic, duelPairs: tuning.duelPairs, mechGiants: tuning.mechGiants, liftOpens: tuning.liftOpens };
     expect(fingerprint(2, 999999937, tuning)).toBe(fingerprint(2, 999999937, OFF_HERE));
     expect(fingerprint(2, 9999999967, tuning)).toBe(fingerprint(2, 9999999967, OFF_HERE));
   });
@@ -577,3 +581,6 @@ const GOLDEN_MAJORITY = ['219:2446671202:17670.432', '173:745146334:28615.446'];
 const GOLDEN_FEET = ['219:1077644863:17670.432', '174:1135278426:28615.446'];
 const GOLDEN_TRILLION = ['219:1077644863:17670.432', '173:3979197658:28615.446'];
 const GOLDEN_TEN_BILLION = ['219:3371380381:17670.432', '174:1135278426:28615.446'];
+
+/** The giant mechs and a lifting foot counted as an open lane (Ed, 2026-12-10, rules 10). */
+const GOLDEN_GIANTS = ['224:1303949525:17670.432', '181:1568297296:28615.446'];
