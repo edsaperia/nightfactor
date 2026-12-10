@@ -341,6 +341,12 @@ export interface Obstacle {
    * spans, its open middle's id too (never an obstacle, as an arch's); each foot lane may carry a `foot` of its own.
    */
   giant?: 3 | 4 | 5;
+  /**
+   * one lane of a walking mech (tuning.mechWalk): which way it walks (1 away from the bikes, -1 toward them) and where
+   * it stood when placed (it walks at most mechWalkReach from there, and halts at its foot's distance). The same on
+   * every lane of the piece.
+   */
+  walk?: { dir: 1 | -1; from: number };
   /** a giant mech's lanes: what its feet do, for the drawing, 3 × the left foot's + the right's (0 stays, 1 stomps, 2 lifts) */
   gait?: number;
   /**
@@ -943,6 +949,7 @@ export function step(
   }
   spawnRows(s, t);
   moveRiders(s, t);
+  moveWalkers(s, t);
   moveFeet(s, t, events);
   if (live()) collide(s, t, events);
   passWalls(s);
@@ -1663,6 +1670,7 @@ function spawnRows(s: SimState, t: Tuning): void {
       if (bigMachines(t) && !strip && (t.mechStomp > 0 || t.mechLift > 0)) footUp(s, t, row, branches);
       if (bigMachines(t) && !strip && t.duelPairs > 0) duelUp(s, t, row, branches);
       if (t.mergeFair && !strip && branches.length === 1) keepReachableLane(s, t, row, speedThen);
+      if (bigMachines(t) && !strip && t.mechWalk > 0) walkUp(s, t, row, branches);
       s.obstacles.push(...row);
     }
     s.rows++;
@@ -3650,6 +3658,67 @@ export function placeGiant(s: SimState, n: 3 | 4 | 5, left: number, d: number, g
       s.obstacles.push(o);
     }
   });
+}
+
+/**
+ * Walking mechs (tuning.mechWalk; Ed, 2026-12-10): a two-lane mech piece of heavy industry or the titans (a foot moving
+ * or not), by hash, walks toward the bikes or away from them. Its lanes and its foot's outcome are as decided; what has
+ * to hold over the whole stretch it can walk (mechWalkReach either side of where it stands, the way it walks):
+ * - nothing else in the row's way: no other obstacle within its reach of anywhere it can be (the rows either side stay
+ *   their gap apart, less the walk; walking away only where the rows are far enough apart that the next one, placed
+ *   later, stays clear of it);
+ * - its whole length out of a jump ramp's clear stretch and the clear road after a respawn, off an open drawbridge,
+ *   clear of hyperspace, and nowhere near a fork's split or where the road's lanes change.
+ * The walk itself (moveWalkers) only moves it along its lanes, so every lane decision (a foot's, the fair lift's two lanes)
+ * stands; it halts for good at its foot's distance, before anything is met.
+ */
+function walkUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]): void {
+  const W = t.mechWalkReach;
+  for (const a of row) {
+    if ((a.kind !== 'industry' && a.kind !== 'titan') || a.pair === undefined || a.pairLane === undefined || a.pairLane < a.lane || a.walk || a.trio || a.wall !== undefined) continue;
+    const b = row.find((o) => o.id === a.pair);
+    if (!b || b.walk) continue;
+    const h = hash3(s.seed, a.row, a.lane ^ 0x3a1c);
+    if (h % 1000 >= t.mechWalk * 1000) continue;
+    const dir: 1 | -1 = (h >> 10) % 2 ? 1 : -1;
+    const reach = reachOf(a.kind);
+    const lo = Math.min(a.d, a.d + dir * W);
+    const hi = Math.max(a.d, a.d + dir * W);
+    // (away, only where the next row, placed a row's gap on, stays clear of it at its furthest)
+    if (dir > 0 && rowGapNow(s, t) < W + 2 * reach + 10) continue;
+    const others = [...s.obstacles, ...row].filter((o) => o !== a && o !== b && o.row !== a.row);
+    if (others.some((o) => o.d + reachOf(o.kind) + reach + 5 > lo && o.d - reachOf(o.kind) - reach - 5 < hi)) continue;
+    if (lo - reach - 3 <= s.clearRoadTo) continue;
+    if ([a.lane, b.lane].some((lane) => nearRamp(s, t, lane, (lo + hi) / 2, reach + W / 2 + 3))) continue;
+    if (onDrawbridge(s, t, (lo + hi) / 2, reach + W / 2 + 3)) continue;
+    if (t.hyperspace && nearHyperspace(s, lo - reach - 50, hi + reach + 50)) continue;
+    if (s.fork && hi + reach + 3 >= s.fork.d - 60) continue;
+    let steady = true;
+    for (const dd of [lo - reach - 3, (lo + hi) / 2, hi + reach + 3]) {
+      const r = roadAt(s, dd);
+      if (a.lane < r.left || b.lane > r.right) steady = false;
+    }
+    if (!steady) continue;
+    void branches;
+    a.walk = { dir, from: a.d };
+    b.walk = { dir, from: b.d };
+  }
+}
+
+/**
+ * The walking mechs walk (tuning.mechWalk): `mechWalkSpeed` along the road their way while the bikes are further than
+ * their foot's distance, and no further than `mechWalkReach` from where they stood; then they stand for good. Every
+ * lane of a piece walks alike.
+ */
+function moveWalkers(s: SimState, t: Tuning): void {
+  if (!(t.mechWalk > 0)) return;
+  const fd = footDistance(s.speed, t);
+  for (const o of s.obstacles) {
+    const w = o.walk;
+    if (!w || o.d - s.dist <= fd) continue;
+    const next = o.d + w.dir * t.mechWalkSpeed * STEP;
+    o.d = w.dir > 0 ? Math.min(next, w.from + t.mechWalkReach) : Math.max(next, w.from - t.mechWalkReach);
+  }
 }
 
 /** A foot that has yet to move moves once the bikes are within `footDistance` of it (tuning.mechStomp, mechLift). */

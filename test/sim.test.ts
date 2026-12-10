@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { swipeToIntent } from '../src/input/input';
 import { factorise, nthPrime, primeCountUpTo, primeIndex } from '../src/sim/primes';
 import {
-  bikeLanes, createState, footDistance, forkBranches, placeRamp, TOP_LEVEL, kindForLevel, OBSTACLE_LADDER, obstacleHeight, roadAt, roadLaneCount, roadView,
+  bikeLanes, createState, footDistance, forkBranches, placeRamp, TOP_LEVEL, kindForLevel, OBSTACLE_LADDER, OBSTACLE_SCALE, OBSTACLE_SHAPE, obstacleHeight, roadAt, roadLaneCount, roadView,
   sizeForLevel, stackHeight, step, STEP,
   type Intent, type SimEvent, type SimState,
 } from '../src/sim/sim';
-import { tuning } from '../src/sim/tuning';
+import { tuning, type Tuning } from '../src/sim/tuning';
 
 const UP: Intent = { type: 'shift', delta: 1, side: 0 };
 const DOWN: Intent = { type: 'shift', delta: -1, side: 0 };
@@ -901,5 +901,123 @@ describe('a mech foot on its stomping cycle', () => {
       [FOOT_CYCLE.period.value, FOOT_CYCLE.open.value] = saved;
     }
     expect(before.length).toBeGreaterThan(0);
+  });
+});
+
+/**
+ * Walking mechs (Ed, 2026-12-10: "it would be more like a mech walking towards or away from you, and the stomping is
+ * their walking cycle"; "We choose which lanes are open or closed in advance, then the mech walk is timed so the lane is
+ * open or closed when you get there. Some are just standing."; tuning.mechWalk, sim.ts walkUp and moveWalkers). A
+ * two-lane mech piece walks along its lanes slowly, its obstacles moving in the rules, and halts for good at its foot's
+ * distance; nothing it does changes a lane's outcome, and every fairness rule holds wherever it walks.
+ */
+describe('walking mechs', () => {
+  const WALK = { ...tuning, mechWalk: 1, hyperspace: false };
+  /** Ride held at a number, nothing hitting the bikes, watching every walker every step. */
+  function watch(seed: number, startScore: number, seconds: number, each: (s: SimState, t: Tuning) => void) {
+    const t = { ...WALK, startScore };
+    const s = createState(seed, t);
+    for (let i = 0; i < seconds / STEP; i++) {
+      s.alive = true;
+      step(s, [], t);
+      each(s, t);
+    }
+    return t;
+  }
+
+  it('walk slowly toward you or away, both lanes alike, at most their reach, and stand from their foot\'s distance on', () => {
+    let walkers = 0;
+    const dirs = new Set<number>();
+    for (const [seed, n] of [[1, 3e5], [2, 2e9], [3, 2e9], [4, 3e5]] as const) {
+      const from = new Map<number, number>();
+      const last = new Map<number, number>();
+      watch(seed, n, 120, (s, t) => {
+        const fd = footDistance(s.speed, t);
+        for (const o of s.obstacles) {
+          if (!o.walk) continue;
+          if (!from.has(o.id)) {
+            from.set(o.id, o.walk.from);
+            walkers++;
+            dirs.add(o.walk.dir);
+          }
+          const p = s.obstacles.find((x) => x.id === o.pair);
+          if (p) expect(p.d).toBe(o.d);
+          expect(Math.abs(o.d - o.walk.from)).toBeLessThanOrEqual(WALK.mechWalkReach + 1e-9);
+          const before = last.get(o.id);
+          if (before !== undefined) {
+            const moved = o.d - before;
+            expect(Math.abs(moved)).toBeLessThanOrEqual(WALK.mechWalkSpeed * STEP + 1e-9);
+            // Within its foot's distance it stands.
+            if (before - s.dist <= fd) expect(moved).toBe(0);
+          }
+          last.set(o.id, o.d);
+        }
+      });
+    }
+    expect(walkers).toBeGreaterThan(6);
+    expect([...dirs].sort()).toEqual([-1, 1]);
+  });
+
+  it('keep every fairness rule wherever they walk: their road, the clear road, ramps, drawbridges, forks, the rows', () => {
+    let checked = 0;
+    for (const [seed, n] of [[5, 3e5], [6, 2e9], [7, 2e9], [8, 3e5]] as const) {
+      watch(seed, n, 120, (s) => {
+        for (const o of s.obstacles) {
+          if (!o.walk || o.d < s.dist) continue;
+          checked++;
+          const reach = OBSTACLE_SHAPE[o.kind].halfLength * OBSTACLE_SCALE;
+          // On its road, its lanes the road's, all its length.
+          for (const dd of [-reach, 0, reach]) {
+            const r = roadAt(s, o.d + dd);
+            expect(o.lane).toBeGreaterThanOrEqual(r.left);
+            expect(o.lane).toBeLessThanOrEqual(r.right);
+          }
+          // Out of the clear road after a respawn.
+          expect(o.d - reach).toBeGreaterThan(s.clearRoadTo);
+          // Nowhere near a fork's split ahead.
+          if (s.fork && s.fork.d > s.dist) expect(o.d + reach).toBeLessThan(s.fork.d - 60);
+          // Clear of every jump ramp's lanes and stretch.
+          for (const r of s.ramps) if (Math.abs(r.lane - o.lane) < 0.6) expect(Math.abs(r.d - o.d)).toBeGreaterThan(reach);
+          // Never upon another row's obstacles in any lane: the rows keep their gaps.
+          for (const x of s.obstacles) {
+            if (x.row === o.row || x.d < s.dist) continue;
+            const rx = OBSTACLE_SHAPE[x.kind].halfLength * OBSTACLE_SCALE;
+            expect(Math.abs(x.d - o.d), `walker ${o.id} and ${x.id}`).toBeGreaterThan(reach + rx);
+          }
+        }
+      });
+    }
+    expect(checked).toBeGreaterThan(500);
+  });
+
+  it('meet you as decided: a moving foot\'s lane open or shut as its rules say, the bikes never hitting what is not there', () => {
+    // A walker with a foot stomping in the lead bike's lane is met; one lifting is ridden through: as standing ones.
+    for (const kind of ['stomp', 'lift'] as const) {
+      const t = { ...tuning, mechStomp: 0, mechLift: 0, mechWalk: 0, startScore: 2 };
+      const s = createState(3, t);
+      s.obstacles = [];
+      s.nextRowD = 1e9;
+      const lane = Math.round(s.lead);
+      const foot = { kind, lane, done: false };
+      const base = { kind: 'titan' as const, row: 0, d: s.dist + 60, level: 151, size: 1, passed: false, v: 0, targetV: 0, signal: 0, think: 0, foot, walk: { dir: -1 as const, from: s.dist + 60 } };
+      s.obstacles.push({ ...base, id: 9000, lane, targetLane: lane, pair: 9001, pairLane: lane + 1 }, { ...base, id: 9001, lane: lane + 1, targetLane: lane + 1, pair: 9000, pairLane: lane, level: 157 });
+      const tw = { ...t, mechWalk: 1 };
+      let met = false;
+      for (let i = 0; i < 3 / STEP; i++) for (const e of step(s, [], tw)) if ((e.type === 'hit' || e.type === 'smash') && e.obstacle.id === 9000) met = true;
+      expect(met, kind).toBe(kind === 'stomp');
+    }
+  });
+
+  it('switched off (and on codes made before rules 11), none walks', () => {
+    let any = false;
+    watch(1, 2e9, 60, () => undefined);
+    const t = { ...tuning, mechWalk: 0, startScore: 2e9, hyperspace: false };
+    const s = createState(2, t);
+    for (let i = 0; i < 60 / STEP; i++) {
+      s.alive = true;
+      step(s, [], t);
+      if (s.obstacles.some((o) => o.walk)) any = true;
+    }
+    expect(any).toBe(false);
   });
 });
