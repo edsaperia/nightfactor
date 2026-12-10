@@ -551,6 +551,13 @@ function recolourRider(bike: Bike, level: number): void {
   bike.recolour(lp.identity ? null : lp.remap);
 }
 
+/** A scenery mech's meshes (roadside.ts): made once, dressed with whichever model it shows. */
+export interface SceneryHolder {
+  group: THREE.Group;
+  parts: Partial<Record<Slot, THREE.Mesh>>;
+  model: Model | null;
+}
+
 export class Obstacles {
   readonly group = new THREE.Group();
   private spare = new Map<ObstacleKind, Visual[]>();
@@ -723,6 +730,7 @@ float lightLevel(float b) {
       this.lights.push(light);
       this.group.add(light);
     }
+    this.group.add(this.scenery);
   }
 
   /** The glowing accent for a prime: its palette colour, bright enough to bloom. */
@@ -847,6 +855,40 @@ float lightLevel(float b) {
     fadeNearCamera(group);
     this.group.add(group);
     return v;
+  }
+
+  /**
+   * Scenery mechs beside the road (roadside.ts; Ed, 2026-12-10, question 571: "mechs can also be placed off to the side
+   * of the road, towering over it"): drawing only, no hit-box. A holder is made once (at load, so play makes no objects)
+   * and dressed with a model's geometry and the obstacles' own materials, so no shader program is added.
+   */
+  readonly scenery = new THREE.Group();
+  makeSceneryHolder(): SceneryHolder {
+    const group = new THREE.Group();
+    const parts: Partial<Record<Slot, THREE.Mesh>> = {};
+    for (const slot of ['paint', 'metal', 'glow', 'decal'] as const) {
+      const mesh = new THREE.Mesh(undefined, this.materials[slot]);
+      mesh.visible = false;
+      parts[slot] = mesh;
+      group.add(mesh);
+    }
+    group.visible = false;
+    fadeNearCamera(group);
+    this.scenery.add(group);
+    return { group, parts, model: null };
+  }
+  /** Dress a scenery holder in `model` (its paint, metal, lights and graffiti; no number, accent, glow or fire), or null to hide it. */
+  dressScenery(h: SceneryHolder, model: Model | null): void {
+    if (h.model === model) return;
+    h.model = model;
+    for (const slot of ['paint', 'metal', 'glow', 'decal'] as const) {
+      const mesh = h.parts[slot]!;
+      const geo = model?.geos[slot];
+      mesh.visible = !!geo;
+      mesh.geometry = geo ?? NO_SHAPE;
+      if (slot !== 'decal') mesh.material = model?.moves ? this.moving[slot] : this.materials[slot];
+    }
+    if (!model) h.group.visible = false;
   }
 
   private lampMaterials: Partial<Record<'turn' | 'brake', THREE.SpriteMaterial>> = {};
@@ -1068,6 +1110,11 @@ float lightLevel(float b) {
   /** What is left of this frame's build budget (ms), for building in the background (the pause screen's riders). */
   buildRoom(): number {
     return Math.max(0, BUILD_BUDGET - this.buildSpent);
+  }
+
+  /** Charge work done elsewhere (building a scenery mech, roadside.ts) to this frame's build budget, from `t0`. */
+  spendBuild(t0: number): void {
+    this.built(t0);
   }
 
   /** Whether this frame may build another model. */

@@ -227,6 +227,21 @@ export const LINE_GALLERY: Variant = {
   builds: 48, buildName: (b: number) => planName(linePreviewPlan(b)), tallness: LINE_WAR * 1.15,
 };
 
+/**
+ * The mechs beside the road (roadside.ts; Ed, 2026-12-10, question 571), drawing only: a line mech of a titan's height
+ * from the generator, facing up the road. Build = design + 6 × faction + 36 × its parts' seed (0 to 7): the same build
+ * is the same model, and so moves in step (a drill, a battery raising its launchers together).
+ */
+export const ROADSIDE_MECH: Variant = {
+  ...machine('roadside-mech', 'mech beside the road', 'titan', 1, 0, (k, box, b, rng) => {
+    const design = MECH_DESIGNS[b % 6];
+    const H = box.H * 1.7;
+    const plan = MECH_PARTS ? linePlan(design, makeRng(1009 * Math.floor(b / 36) + b % 6), H) : undefined;
+    return heavyMech(k, H, 0, rng, design, 0, false, 0, undefined, FACTION_IDS[Math.floor(b / 6) % 6], undefined, plan);
+  }),
+  builds: 288, tallness: 2.0,
+};
+
 export const MACHINES: Variant[] = [
   // 67 to 97, alongside the huge ladder (Ed, 2026-12-09: "remove the industrial machinery, replace with smaller mechs /
   // bigger tanks"): light mechs, the heavy mechs' six designs at two thirds of a titan's height (no smaller: below 2.0

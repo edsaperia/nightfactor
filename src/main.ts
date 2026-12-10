@@ -304,6 +304,8 @@ if (params.has('flock')) look.flock = Number(params.get('flock')) || 0;
 if (params.has('ripple')) look.ripple = Number(params.get('ripple')) || 0;
 // ?mechmotion=0 stands the heavy mechs still (src/render/motion.ts); a share between.
 if (params.has('mechmotion')) look.mechMotion = Number(params.get('mechmotion')) || 0;
+// ?roadside=0 draws no mechs beside the road (src/render/roadside.ts); ?roadside=often two and a half times as many scenes; a number scales them.
+if (params.has('roadside')) look.roadside = params.get('roadside') === 'often' ? 2.5 : Number(params.get('roadside')) || 0;
 // ?mechtrack=0 stops the mechs' torsos turning toward the riders, sweeping and spinning: the idle twist alone.
 if (params.has('mechtrack')) look.mechTrack = Number(params.get('mechtrack')) || 0;
 // ?duel=often makes every neighbouring pair of live mechs and tanks that can fight, fight (for review); ?duel=0 none;
