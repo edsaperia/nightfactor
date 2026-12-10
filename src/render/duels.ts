@@ -55,6 +55,11 @@ export const REACH_ACROSS = 9.6;
 /** A road fighter and an opponent beside the road: how far apart along the road and across it (m). */
 export const BESIDE_ALONG = 90;
 export const BESIDE_ACROSS = 60;
+/**
+ * Two fighters both beside the road (a roadside scene's pair, a river standoff's lines across the water: roadside.ts):
+ * how far apart along the road they may be (m), across a river crossing's 300 m of water and its quays.
+ */
+export const SCENE_ALONG = 400;
 const MELEE_ALONG = 24;
 /** Closer than this along the road, two fighters must be at least this far apart across (m): two lanes, not one. */
 const SIDE_ALONG = 6;
@@ -146,7 +151,7 @@ export function canDuel(f: Fighter, g: Fighter): boolean {
   if (f.beside || g.beside) {
     // A road fighter and one beside the road: a gun fight across the roadside, never two hand-to-hand fighters.
     if (!f.fight.gun && !g.fight.gun) return false;
-    if (along > BESIDE_ALONG || across > BESIDE_ACROSS) return false;
+    if (along > (f.beside && g.beside ? SCENE_ALONG : BESIDE_ALONG) || across > BESIDE_ACROSS) return false;
   } else {
     if (along > (f.fight.gun || g.fight.gun ? REACH_ALONG : MELEE_ALONG) || across > REACH_ACROSS) return false;
     if (along < SIDE_ALONG && across < SIDE_ACROSS) return false;
