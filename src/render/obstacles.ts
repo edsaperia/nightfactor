@@ -992,7 +992,7 @@ float lightLevel(float b) {
     if (spare?.length) return spare.pop()!;
     // The same machine you would ride for this prime, blacked out.
     // Built in its prime's colour in the page's first palette, and recoloured to the live one (see repaint).
-    return generateBike(prime, { tier: primeTier(prime), era: this.era, neonColor: livePrime(prime).baseColor.getHex(), hostile: true });
+    return generateBike(prime, { tier: primeTier(prime), era: this.era, neonColor: livePrime(prime).baseColor.getHex(), hostile: true, share: true });
   }
 
   private recolourVisual = (vis: Visual): void => {

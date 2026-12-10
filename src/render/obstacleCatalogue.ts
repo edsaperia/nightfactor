@@ -1567,6 +1567,33 @@ let asks = 0;
  */
 const KEEP = 48;
 const STALE = 8;
+/**
+ * And past this much vertex and index data (MB) the same: the colossi and the generated mechs at huge numbers are
+ * several times a small machine's size, and 49 models held 21 MB at Ed's iPhone death of 2026-12-10 (3^20).
+ */
+const KEEP_MB = 12;
+/** each cached model's vertex and index data (bytes), and their sum */
+const modelBytes = new Map<string, number>();
+let cachedBytes = 0;
+
+function bytesOfModel(m: Model): number {
+  let bytes = 0;
+  for (const g of [...Object.values(m.geos), m.flames]) {
+    if (!g) continue;
+    for (const a of Object.values(g.attributes)) bytes += (a as THREE.BufferAttribute).array.byteLength;
+    if (g.index) bytes += g.index.array.byteLength;
+  }
+  return bytes;
+}
+
+function keep(key: string, m: Model): void {
+  models.set(key, m);
+  const b = bytesOfModel(m);
+  modelBytes.set(key, b);
+  cachedBytes += b;
+}
+
+const tooMany = () => models.size > KEEP || cachedBytes > KEEP_MB * 1048576;
 
 /**
  * Let go of models not asked for lately and worn by nothing in the scene (src/render/textureCache.ts's roots:
@@ -1574,34 +1601,28 @@ const STALE = 8;
  * three.js would quietly upload a model again outside the cache, and nothing would ever free it.
  */
 function evict(): void {
-  if (models.size <= KEEP) return;
+  if (!tooMany()) return;
   // (with no scene registered, as in the garage, only staleness can say what is not in use: a longer wait)
   const stale = TextureCache.roots.size ? STALE : 200;
   const old = [...lastAsked].filter(([, at]) => at < asks - stale).sort((a, b) => a[1] - b[1]);
   if (!old.length) return;
   const held = TextureCache.heldGeometries();
   for (const [key] of old) {
-    if (models.size <= KEEP) break;
+    if (!tooMany()) break;
     const m = models.get(key);
     const geos = m ? [...Object.values(m.geos), m.flames].filter((g): g is THREE.BufferGeometry => !!g) : [];
     if (geos.some((g) => held.has(g))) continue;
     for (const g of geos) g.dispose();
     models.delete(key);
     lastAsked.delete(key);
+    cachedBytes -= modelBytes.get(key) ?? 0;
+    modelBytes.delete(key);
   }
 }
 
 /** The cached models (variants and the huge ladder) and their vertex and index data, MB: for the crash report. */
 export function catalogueStats(): { models: number; mb: number } {
-  let bytes = 0;
-  for (const m of models.values()) {
-    for (const g of [...Object.values(m.geos), m.flames]) {
-      if (!g) continue;
-      for (const a of Object.values(g.attributes)) bytes += (a as THREE.BufferAttribute).array.byteLength;
-      if (g.index) bytes += g.index.array.byteLength;
-    }
-  }
-  return { models: models.size, mb: bytes / 1048576 };
+  return { models: models.size, mb: cachedBytes / 1048576 };
 }
 
 /** The model of a variant's build for a class, built once and shared (and let go once long unused). */
@@ -1640,7 +1661,7 @@ export function variantModel(variant: Variant, build: number, cls: SizeClass, va
     name: variant.name + (variant.buildName ? `, ${variant.buildName(base)}` : '') + (skew ? `, turned ${Math.round((skew * 180) / Math.PI)}°` : ''),
     bomp: variant.bomp,
   };
-  models.set(key, model);
+  keep(key, model);
   perfEnd(t0, 'obstacle model built');
   return model;
 }
@@ -1659,7 +1680,7 @@ export function catalogueModel(level: number, id: number, lanes: 1 | 2 | 3 | 4 =
     if (!m) {
       evict();
       const t0 = perfStart();
-      models.set(key, (m = buildHuge(level, v)));
+      keep(key, (m = buildHuge(level, v)));
       perfEnd(t0, 'huge model built');
     }
     return m;

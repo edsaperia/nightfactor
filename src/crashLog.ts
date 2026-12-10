@@ -3,7 +3,7 @@
  * memory it kills the page's process and Safari loads the page again, and the debug report copied after that says
  * nothing of what came before. So every few seconds of play a short **breadcrumb** is saved in localStorage (the
  * debug text's first lines, the replay code so far, the heap where the browser tells it, the renderer's live
- * geometries, textures and shader programs, the music drawn ahead's queue and contexts made), and the page marks a
+ * geometries, textures and shader programs, the graphics memory estimated, the music drawn ahead's queue and contexts made), and the page marks a
  * **clean exit** when it is hidden or closed (pagehide, or visibilitychange to hidden). On the next load, a session
  * that did not exit cleanly and was alive within the last day is kept as "ended unexpectedly" (the last 3), and the
  * pause screen's debug text and the perf report carry them, to paste into a message. Players see nothing else.
@@ -26,6 +26,8 @@ export interface Crumb {
   geometries: number;
   textures: number;
   programs: number;
+  /** the graphics memory held, estimated from what was uploaded (src/render/gpuMemory.ts) */
+  gpu?: string;
   /** the music drawn ahead: bars queued or rendering, and OfflineAudioContexts made since the page opened */
   audio?: string;
   /** the number caches' textures and their memory (src/render/textureCache.ts) */
@@ -120,6 +122,7 @@ export function crumbText(c: Crumb): string {
     `geometries ${c.geometries}`,
     `textures ${c.textures}`,
     `programs ${c.programs}`,
+    ...(c.gpu ? [`graphics ${c.gpu}`] : []),
     ...(c.caches ? [`caches ${c.caches}`] : []),
     ...(c.audio ? [`audio ${c.audio}`] : []),
   ].join(' · ');

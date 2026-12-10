@@ -109,6 +109,8 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   bend.ts        curves the road in the distance (drawing only; the rules stay straight); and the other per-vertex marks every
                  material can carry: the near fade, the far mist, the void, the twist, lying on the road as it slopes (layOnRoad, tested in test/onRoad.test.ts)
   batch.ts       merges the meshes that never move relative to each other into one per material (bikes, lamps, footbridges)
+  geometryShare.ts  one copy of each shape for every bike that has it (the game's riders and enemy riders), counted and freed with the last (tested)
+  gpuMemory.ts   the graphics memory held, estimated from the WebGL uploads and frees, for the crash report
   lens.ts        edge streaking at speed, colour fringing, vignette, grain, depth of field,
                  widescreen flares
 src/audio/     Sound, driven by the same events.

@@ -2,6 +2,8 @@
  * Draws the simulation. It reads the state and listens to events; it never
  * changes the rules. Swap anything in here without touching src/sim.
  */
+import { watchGpuMemory, type GpuMemory } from './gpuMemory';
+import { shareReport } from './geometryShare';
 import { GameBodies, type BodyCandidate } from './gameBodies';
 import { setModelLane } from './obstacleKit';
 import * as THREE from 'three';
@@ -819,10 +821,11 @@ export const bikeKey = (prime: number, era: Era): string => `${prime}/${era}`;
  * The bike for a prime in an era is always the same: the prime is its seed and sets its size, the era (from
  * the whole number) how futuristic it is (Ed, 2026-12-08, question 496).
  */
-export function bikeForPrime(prime: number, era: Era = 'today'): Bike {
+export function bikeForPrime(prime: number, era: Era = 'today', share = false): Bike {
   // Built in the prime's colour in the page's first palette; Bike.recolour carries it onto the live one.
+  // The game's riders share their shapes with every other bike of the same prime and era (geometryShare.ts).
   const base = livePrime(prime).baseColor;
-  const bike = generateBike(prime, { tier: primeTier(prime), era, neonColor: base.getHex(), paint: base.getHex() });
+  const bike = generateBike(prime, { tier: primeTier(prime), era, neonColor: base.getHex(), paint: base.getHex(), share });
   bike.setJacket(String(prime), base);
   return bike;
 }
@@ -838,6 +841,8 @@ export const FIGURE_LEAN = 0.15;
 
 export class View {
   readonly renderer: THREE.WebGLRenderer;
+  /** the graphics memory held, estimated (src/render/gpuMemory.ts; the crash report) */
+  readonly gpuMemory: GpuMemory;
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(65, 1, 0.1, 900);
   private composer: EffectComposer;
@@ -1124,6 +1129,8 @@ export class View {
     // The number caches (holograms, labels, jackets) never free what this scene still holds (src/render/textureCache.ts).
     TextureCache.roots.add(this.scene);
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+    // (the graphics memory held, estimated from the uploads, for the crash report: src/render/gpuMemory.ts)
+    this.gpuMemory = watchGpuMemory(this.renderer.getContext());
     // Phones and tablets (a coarse pointer) start at 1.5x: much cheaper, and hard to tell apart on a
     // small screen (Ed, 2026-12-05). Desktops keep up to 2x.
     const touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
@@ -1588,7 +1595,8 @@ export class View {
       if (g.index) bytes += g.index.array.byteLength;
     });
     const sp = this.obstacles.spares;
-    return `riders ${riders}, bikes pooled ${pooled}, enemy bikes pooled ${sp.bikes}, obstacle visuals pooled ${sp.visuals}, scene shapes ${seen.size} (${(bytes / 1048576).toFixed(0)} MB)`;
+    const sh = shareReport();
+    return `riders ${riders}, bikes pooled ${pooled}, enemy bikes pooled ${sp.bikes}, obstacle visuals pooled ${sp.visuals}, scene shapes ${seen.size} (${(bytes / 1048576).toFixed(0)} MB), bike shapes shared ${sh.live} (${sh.mb.toFixed(0)} MB, ${sh.saved} copies saved)`;
   }
 
   /** The scene, for automated checks and the perf overlay (which says what a newly compiled shader is for). */
@@ -2220,7 +2228,7 @@ export class View {
 
   private getBike(prime: number, era: Era = this.era): Bike {
     const pooled = this.bikePool.get(bikeKey(prime, era))?.pop();
-    const bike = pooled ?? bikeForPrime(prime, era);
+    const bike = pooled ?? bikeForPrime(prime, era, true);
     this.primeOfBike.set(bike, prime);
     recolourBike(bike, prime);
     // A bike from the pool was out of the scene, so the number cache may have freed its jacket's texture: put it on again.
@@ -2409,7 +2417,7 @@ export class View {
       const pool = this.bikePool.get(key) ?? [];
       if (pool.length >= Math.min(PREBUILD_MOST, w.n)) continue;
       const t0 = performance.now();
-      const bike = aside(() => bikeForPrime(w.prime, w.era));
+      const bike = aside(() => bikeForPrime(w.prime, w.era, true));
       this.primeOfBike.set(bike, w.prime);
       recolourBike(bike, w.prime);
       pool.push(bike);

@@ -13,6 +13,7 @@ import { chance, makeRng, pick, range } from '../sim/rng';
 import { JacketShow } from './jacket';
 import { addRemap } from './remap';
 import { Batch, meshesUnder } from './batch';
+import { shareShapes } from './geometryShare';
 import { buildFaceGear, faceGearFor, HEAD_RADIUS, HEAD_STRETCH, type GlowFrom } from './faceGear';
 import { buildHelmet, helmetFor } from './helmets';
 import { dress, roleOf, type Look, type Role } from './headParts';
@@ -89,6 +90,8 @@ export interface BikeSpec {
   jacketColor: number;
   /** an enemy's machine: blacked out, rider in a plain dark helmet */
   hostile?: boolean;
+  /** its shapes shared with other bikes' (BikeOptions.share) */
+  share?: boolean;
   helmetColor: number;
   /** set when the bike is painted in one colour's hue (BikeOptions.paint): the heads follow it too */
   paintHue?: number;
@@ -192,6 +195,11 @@ export interface BikeOptions {
   paint?: number;
   /** an enemy: blacked-out bodywork and rider, lights in the neon colour */
   hostile?: boolean;
+  /**
+   * share its shapes with every other bike that has the same (geometryShare.ts): the game's riders and enemy
+   * riders; never the pause screen's, whose shapes are refined and repainted in place
+   */
+  share?: boolean;
 }
 
 const NEONS = [0x00e5ff, 0xff2bd6, 0xffe14a, 0x7dff5a, 0xff6a1f, 0x9d7bff];
@@ -394,6 +402,7 @@ export function generateBike(seed: number, options: BikeOptions = {}): Bike {
 
 function generateBikeNow(seed: number, options: BikeOptions): Bike {
   const spec = randomBikeSpec(seed, options);
+  if (options.share) spec.share = true;
   if (options.hostile) {
     spec.hostile = true;
     spec.bodyColor = 0x101016; // stands in for the hazard paint the build gives an enemy (hazardPaint)
@@ -1744,6 +1753,8 @@ export function buildBike(spec: BikeSpec): Bike {
   // Whatever was made for this head is freed when the head is next changed.
   headStuff = disposables.splice(mark);
   headBatch?.rebuild(meshesUnder(headGroup));
+  // (a head changed on a built bike: its new shapes shared like the rest; a new bike's are shared once it is whole)
+  if (spec.share && headBatch) shareShapes(headGroup);
   // A new head on a recoloured bike takes the same colours.
   if (currentRemap) applyRemap();
   };
@@ -1955,6 +1966,7 @@ export function buildBike(spec: BikeSpec): Bike {
   for (const b of batches) b.show(true);
   const frame = new Batch(profile, parts.filter((p) => (p.obj as THREE.Mesh).isMesh).map((p) => p.obj as THREE.Mesh));
   frame.show(true);
+  if (spec.share) shareShapes(group);
   const spinQuat = new THREE.Quaternion();
   let assembled = 1;
   const setAssembly = (amount: number) => {

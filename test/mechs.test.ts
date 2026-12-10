@@ -416,6 +416,8 @@ describe('heavy mechs fighting', () => {
   const beatTimes = (per: number): number[] => Array.from({ length: 26 }, (_, i) => (i / 26) * per);
 
   for (const v of MECH_VARIANTS) {
+    // (each walks four builds through every yaw, role and step of a beat: up to 20 s alone here since the new mechs landed,
+    // past vitest's 30 s on the CI's two cores beside the other files, PR #316's merge run; the work is unchanged)
     it(`${v.name}: fighting, below ${MECH_CLEAR} units it keeps to its lane, under its top, no further than spinning`, () => {
       let worst = 0;
       for (const b of [0, 1, 3, 4]) {
@@ -433,7 +435,7 @@ describe('heavy mechs fighting', () => {
         }
       }
       expect(worst, `reaches ${(100 * (worst - 1)).toFixed(0)}% further than spinning`).toBeLessThanOrEqual(1.4);
-    });
+    }, 90_000);
   }
 
   for (const [id, cls, cx, lane] of [['light-mech', 'industry', 0, MECH_LANE], ['light-mech-striding', 'industry', COLUMN / 2, COLUMN / 2 + MECH_LANE], ['war-mech-striding', 'titan', COLUMN / 2, COLUMN / 2 + MECH_LANE], ['war-mech', 'colossus', 0, MECH_LANE]] as const) {
