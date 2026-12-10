@@ -60,6 +60,15 @@ export const MOTIONS = {
   mechFootLift: { slot: 'A', code: 30 },
   mechRubbleStomp: { slot: 'A', code: 32 },
   mechRubbleLift: { slot: 'A', code: 34 },
+  // A walking mech's legs (tuning.mechWalk; Ed, 2026-12-10: "the stomping is their walking cycle"; `mechWalk`): its
+  // moving foot's legs stomping or lifting as above while they step, the legs on its other side stepping between them
+  // (`Of`), and a walker with no moving foot stepping on each side by turns (`A`, `B`).
+  mechWalkStomp: { slot: 'A', code: 36 },
+  mechWalkLift: { slot: 'A', code: 38 },
+  mechWalkOfStomp: { slot: 'A', code: 40 },
+  mechWalkOfLift: { slot: 'A', code: 42 },
+  mechWalkA: { slot: 'A', code: 44 },
+  mechWalkB: { slot: 'A', code: 46 },
   // Inner, about the axis given: a leg stepping at its hip, and the arms' styles (all raise forward, never below rest).
   mechStep: { slot: 'B', code: 21 },
   mechSwing: { slot: 'B', code: 22 }, // an arm swinging with the gait
@@ -238,6 +247,21 @@ export function footPeriod(speed: number, period = FOOT_CYCLE.period.value): num
   const fd = Math.min(v * tuning.footLead, tuning.spawnAhead * tuning.footReach);
   return Math.min(period, Math.max(1, (tuning.spawnAhead - fd) / v / 1.5));
 }
+/**
+ * A walking mech's pace (tuning.mechWalkSpeed, m/s): read from the tuning as the shader draws, so the options panel
+ * (?tune) changes it in play.
+ */
+export const WALK_GAIT = {
+  speed: {
+    get value(): number {
+      return tuning.mechWalkSpeed;
+    },
+  },
+};
+/** How long (s) the legs stepping between a moving foot's wait after it is down, and are down again before it rises. */
+const WALK_GAP = 0.05;
+/** How high a walking mech's other legs lift as they step (of the hip's height). */
+export const WALK_STEP = 0.12;
 /** How long a foot takes to fall (a stomp) and to rise (a lift), seconds. */
 const FOOT_FALL = 0.15;
 const FOOT_RISE_TIME = 0.6;
@@ -280,12 +304,48 @@ export function mechFoot(stomp: boolean, along: number, speed: number, period = 
   return sstep(0, 1, (T - r) / FOOT_RISE_TIME);
 }
 
+/**
+ * A walking mech's leg (tuning.mechWalk; Ed, 2026-12-10: "the stomping is their walking cycle", "they walk pretty
+ * slowly"), part 8 to 13 of the mech codes (`mechWalkStomp` to `mechWalkB`), with the camera `along` metres from it, the
+ * riders at `speed`, its hip `hip` metres above the road and the mech walking at `walk` m/s: the leg's turn at the hip
+ * (radians, + forward, the way it faces and walks) and how far its foot is stepped up (0 to 1). The beat is the moving
+ * foot's (`mechFoot`, FOOT_CYCLE), counted back from footDistance, where the rules stop it: while a foot is down it
+ * sweeps back under the hip at the walking pace (its sole still on the road: no sliding), while up it swings forward
+ * again; the moving foot's legs are down when it is, the legs on the other side down while it is up, and a walker with
+ * no moving foot steps on each side by turns, half a beat apart. From footDistance on it stands, every foot planted
+ * where its last step left it, and the moving foot makes its last move as before.
+ */
+export function mechWalk(part: number, along: number, speed: number, hip: number, walk = WALK_GAIT.speed.value, period = FOOT_CYCLE.period.value, open = FOOT_CYCLE.open.value): { angle: number; step: number } {
+  if (!(period > 0) || !(hip > 0)) return { angle: 0, step: 0 };
+  const v = Math.max(speed, tuning.startSpeed);
+  const fd = Math.min(v * tuning.footLead, tuning.spawnAhead * tuning.footReach);
+  const T = footPeriod(v, period);
+  const up = Math.min(Math.max(open, (FOOT_RISE_TIME + 0.05) / T), 1 - (FOOT_FALL + 0.05) / T) * T;
+  const r = along <= fd ? 0 : ((along - fd) / v) % T;
+  // When (in r, counting down to each stomp or lift) the leg's foot is up, swinging forward from w1 down to w0; down
+  // for the rest, sweeping back. The legs stepping between the moving foot's swing only while it is wholly down.
+  const k = part - 8;
+  const m = WALK_GAP;
+  const down = T - up;
+  const w0 = k === 0 ? 0 : k === 1 ? down : k === 2 ? up + m : k === 3 ? m : k === 4 ? m : T / 2 + m;
+  const w1 = Math.max(w0 + 0.1, k === 0 ? up : k === 1 ? T : k === 2 ? T - FOOT_FALL - m : k === 3 ? down - FOOT_FALL - m : k === 4 ? T / 2 - m : T - m);
+  const D = T - (w1 - w0);
+  const A = (walk * D) / (2 * hip);
+  if (r >= w0 && r < w1) {
+    const p = (w1 - r) / (w1 - w0);
+    return { angle: -A + 2 * A * sstep(0, 1, p), step: k >= 2 ? Math.sin(Math.PI * p) : 0 };
+  }
+  return { angle: A - (2 * A * ((((w0 - r) % T) + T) % T)) / D, step: 0 };
+}
+
 /** What the shader needs besides a vertex: the riders' speed (m/s) and `look.mechTrack`. */
 export interface MechScene {
   speed?: number;
   track?: number;
   /** its row of the duel table, when it fights (see `Duel`) */
   duel?: Duel;
+  /** metres to a model unit (the model's scale), for a walking mech's stride */
+  scale?: number;
 }
 
 /**
@@ -310,8 +370,10 @@ export function mechTurns(aA: readonly number[], aB: readonly number[], t: numbe
   const hurt = codeA % 2 === 1;
   const part = Math.floor((codeA - MECH_A) / 2);
   const torso = part === 0 || part === 3;
-  // A moving foot (4 stomps, 5 lifts) and the rubble in its lane (6, 7): how far up it is.
-  const footUp = part >= 4 && part <= 7 ? mechFoot(part % 2 === 0, cam ? cam[2] : 1e6, scene.speed ?? 55) : 0;
+  // A moving foot (4 stomps, 5 lifts; walking, 8 and 9) and the rubble in its lane (6, 7): how far up it is.
+  const footUp = part >= 4 && part <= 9 ? mechFoot(part % 2 === 0, cam ? cam[2] : 1e6, scene.speed ?? 55) : 0;
+  // A walking mech's leg (8 to 13): its stride.
+  const walk = part >= 8 ? mechWalk(part, cam ? cam[2] : 1e6, scene.speed ?? 55, aA[1] * (scene.scale ?? 1)) : { angle: 0, step: 0 };
   let turn = amp * (scene.track ?? 1);
   if (hurt) {
     t = Math.floor(t * 5) / 5;
@@ -346,10 +408,12 @@ export function mechTurns(aA: readonly number[], aB: readonly number[], t: numbe
     out.lift = bob;
   } else if (part === 1) {
     out.lift = bob;
-  } else if (part >= 6) {
+  } else if (part === 6 || part === 7) {
     // The rubble in a raised foot's lane: below the road while the foot is up, heaved back up as it lands.
     out.lift = -footUp * (aA[1] * 1.3 + 2);
     return out;
+  } else if (part >= 10) {
+    out.lift = WALK_STEP * aA[1] * walk.step;
   } else if (part >= 4) {
     out.lift = FOOT_RISE * aA[1] * footUp;
   } else {
@@ -367,6 +431,11 @@ export function mechTurns(aA: readonly number[], aB: readonly number[], t: numbe
     // A moving foot swings up at the hip, forward (about its own axis, so either way it faces).
     if (part === 4 || part === 5) {
       out.inner = a * amp * (1 - footUp) + FOOT_SWING * footUp;
+      return out;
+    }
+    // A walking leg strides (and a moving foot's swings up besides), whatever look.mechMotion is: it walks in the rules.
+    if (part >= 8) {
+      out.inner = walk.angle + (part < 10 ? FOOT_SWING * footUp : 0);
       return out;
     }
   } else if (codeB === 22) a = 0.3 * (0.5 - 0.5 * Math.cos(P2 * c(1))) * (0.6 + 0.4 * st);
@@ -591,6 +660,28 @@ float nfFoot(bool stomp, float along) {
   if (r < down) { float u = clamp((down - r) / ${FOOT_FALL.toFixed(3)}, 0.0, 1.0); return 1.0 - u * u; }
   return smoothstep(0.0, 1.0, (T - r) / ${FOOT_RISE_TIME.toFixed(3)});
 }
+uniform float uWalkSpeed;
+// mechWalk in motion.ts, line for line: a walking leg's turn at the hip (x) and its step (y).
+vec2 nfWalk(float part, float along, float hip) {
+  if (uFootPeriod <= 0.0 || hip <= 0.0) return vec2(0.0);
+  float v = max(uMechSpeed, NF_START);
+  float fd = min(v * NF_FOOT_LEAD, NF_FOOT_CAP);
+  float T = min(uFootPeriod, max(1.0, (NF_SPAWN - fd) / v / 1.5));
+  float up = min(max(uFootOpen, ${(FOOT_RISE_TIME + 0.05).toFixed(3)} / T), 1.0 - ${(FOOT_FALL + 0.05).toFixed(3)} / T) * T;
+  float r = along <= fd ? 0.0 : mod((along - fd) / v, T);
+  float k = part - 8.0;
+  float m = ${WALK_GAP.toFixed(3)};
+  float dn = T - up;
+  float w0 = k < 0.5 ? 0.0 : (k < 1.5 ? dn : (k < 2.5 ? up + m : (k < 4.5 ? m : 0.5 * T + m)));
+  float w1 = max(w0 + 0.1, k < 0.5 ? up : (k < 1.5 ? T : (k < 2.5 ? T - ${FOOT_FALL.toFixed(3)} - m : (k < 3.5 ? dn - ${FOOT_FALL.toFixed(3)} - m : (k < 4.5 ? 0.5 * T - m : T - m)))));
+  float D = T - (w1 - w0);
+  float A = uWalkSpeed * D / (2.0 * hip);
+  if (r >= w0 && r < w1) {
+    float p = (w1 - r) / (w1 - w0);
+    return vec2(-A + 2.0 * A * smoothstep(0.0, 1.0, p), k > 1.5 ? sin(3.14159265 * p) : 0.0);
+  }
+  return vec2(A - 2.0 * A * mod(w0 - r, T) / D, 0.0);
+}
 vec3 nfLift = vec3(0.0);
 float nfFootLift(float g) { float u = g / 0.3; return u < 1.0 ? sin(3.14159265 * u * sqrt(u)) : 0.0; }
 float nfSettle(float g) { float v = fract(g - 0.3) / 0.2; float k = sin(3.14159265 * v); return v < 1.0 ? k * k : 0.0; }
@@ -690,7 +781,8 @@ void nfMech(float codeA, float codeB) {
   // The camera in the model's frame (its columns are square: turned and scaled, never sheared).
   vec3 rel = cameraPosition - modelMatrix[3].xyz;
   vec3 cam = vec3(dot(modelMatrix[0].xyz, rel) / dot(modelMatrix[0].xyz, modelMatrix[0].xyz), dot(modelMatrix[1].xyz, rel) / dot(modelMatrix[1].xyz, modelMatrix[1].xyz), dot(modelMatrix[2].xyz, rel) / dot(modelMatrix[2].xyz, modelMatrix[2].xyz));
-  float footUp = foot ? nfFoot(mod(part, 2.0) < 0.5, rel.z) : 0.0;
+  float footUp = foot && part < 9.5 ? nfFoot(mod(part, 2.0) < 0.5, rel.z) : 0.0;
+  vec2 walk = part > 7.5 ? nfWalk(part, rel.z, aMoveA.y * length(modelMatrix[1].xyz)) : vec2(0.0);
   float yaw = torso ? nfTorsoYaw(m, hurt, part > 2.5 ? 1.0 : 0.0, t, amp, turn, cam - aMoveA.xyz, rel.z) : 0.0;
   bool du = nfDuelOn > 0.5 && hurt < 0.5;
   vec2 beat = du ? nfBeat(t) : vec2(-1.0);
@@ -708,9 +800,11 @@ void nfMech(float codeA, float codeB) {
     nfLift = vec3(0.0, bob, 0.0);
   } else if (part < 1.5) {
     nfLift = vec3(0.0, bob, 0.0);
-  } else if (part > 5.5) {
+  } else if (part > 5.5 && part < 7.5) {
     nfLift = vec3(0.0, -footUp * (aMoveA.y * 1.3 + 2.0), 0.0);
     return;
+  } else if (part > 9.5) {
+    nfLift = vec3(0.0, ${WALK_STEP.toFixed(3)} * aMoveA.y * walk.y, 0.0);
   } else if (part > 3.5) {
     nfLift = vec3(0.0, ${FOOT_RISE.toFixed(3)} * aMoveA.y * footUp, 0.0);
   } else {
@@ -722,6 +816,7 @@ void nfMech(float codeA, float codeB) {
   if (codeB < 21.5) {
     float gi = fract(g + own);
     a = st * 0.16 * nfFootLift(gi) + (1.0 - st) * 0.05 * sin(6.2831853 * gi);
+    if (part > 7.5) { nfRB = nfRot(vec3(cos(h), 0.0, sin(h)), walk.x + (part < 9.5 ? ${FOOT_SWING.toFixed(3)} * footUp : 0.0)); return; }
     if (foot) { nfRB = nfRot(vec3(cos(h), 0.0, sin(h)), a * amp * (1.0 - footUp) + ${FOOT_SWING.toFixed(3)} * footUp); return; }
   } else if (codeB < 22.5) a = 0.3 * (0.5 - 0.5 * cos(6.2831853 * fract(base + m + own))) * (0.6 + 0.4 * st);
   else if (codeB < 23.5) {
@@ -835,6 +930,7 @@ export function addMotion(shader: { uniforms: Record<string, unknown>; vertexSha
   shader.uniforms.uMechSpeed = speed;
   shader.uniforms.uFootPeriod = FOOT_CYCLE.period;
   shader.uniforms.uFootOpen = FOOT_CYCLE.open;
+  shader.uniforms.uWalkSpeed = WALK_GAIT.speed;
   let v = shader.vertexShader.replace('#include <common>', `#include <common>\n${GLSL}`);
   v = v.replace('void main() {', 'void main() {\n  nfMotion(position);');
   v = v.replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nobjectNormal = nfRA * (nfRB * objectNormal);');

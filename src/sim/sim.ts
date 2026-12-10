@@ -3622,11 +3622,11 @@ function giantPrimes(level: number, n: number, at: number): number[] {
  * For review (`?stomp=near`, `?lift=near`): a two-lane mech of `level` (and the next prime of its class) across `lane`
  * and the lane beside it toward `footLane`, `d` along, its foot in `footLane` stomping down or lifting as the bikes come.
  */
-export function placeFootMech(s: SimState, lane: number, footLane: number, d: number, kind: Foot['kind'], level = 151): void {
+export function placeFootMech(s: SimState, lane: number, footLane: number, d: number, kind: Foot['kind'], level = 151, walk?: 1 | -1): void {
   const cls: ObstacleKind = classForLevel(level, true) === 'titan' ? 'titan' : 'industry';
   const up = primeAbove(level, 0);
   const foot: Foot = { kind, lane: footLane, done: false };
-  const base = { kind: cls, row: s.rows, d, passed: false, v: 0, targetV: 0, signal: 0, think: 0, foot };
+  const base = { kind: cls, row: s.rows, d, passed: false, v: 0, targetV: 0, signal: 0, think: 0, foot, ...(walk ? { walk: { dir: walk, from: d } } : {}) };
   const a: Obstacle = { ...base, id: s.nextId++, lane, targetLane: lane, level, size: sizeForLevel(level) };
   const b: Obstacle = { ...base, id: s.nextId++, lane: footLane, targetLane: footLane, level: up, size: sizeForLevel(up) };
   a.pair = b.id;

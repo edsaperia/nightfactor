@@ -9,7 +9,7 @@ import { CATALOGUE, MECH_VARIANTS, variantModel, type Variant } from '../src/ren
 import { COLUMN } from '../src/render/obstacleKit';
 import type { Model } from '../src/render/obstacleModels';
 import { MECH_CLEAR, MECH_LANE } from '../src/render/mechs';
-import { MECH_HEAD_MAX, MECH_TWIST_MAX, mechFoot, mechMove, mechTemper, mechTorsoYaw, mechTurns, MOTIONS, packB, type Duel, type MechScene } from '../src/render/motion';
+import { FOOT_CYCLE, MECH_HEAD_MAX, MECH_TWIST_MAX, mechFoot, mechMove, mechWalk, mechTemper, mechTorsoYaw, mechTurns, MOTIONS, packB, type Duel, type MechScene } from '../src/render/motion';
 import { footDistance } from '../src/sim/sim';
 import { tuning as base } from '../src/sim/tuning';
 import type { SizeClass } from '../src/sim/sizeClasses';
@@ -320,12 +320,13 @@ describe('heavy mechs moving', () => {
 describe('striding mechs with a moving foot', () => {
   const FEET = ['war-mech-foot', 'light-mech-foot'];
   it('while the foot is up, its lane is open below 2.5 m; planted, it stands in it', () => {
-    for (const id of FEET) for (let b = 0; b < 4; b++) for (let variation = 0; variation < 8; variation++) {
+    // Builds 4 to 11 walk (tuning.mechWalk), their feet the same.
+    for (const id of FEET) for (let b = 0; b < 12; b++) for (let variation = 0; variation < (b < 4 ? 8 : 2); variation++) {
       const v = byId(id);
       const cls = v.classes[0];
       const m = variantModel(v, b, cls, variation);
       const right = b % 2 === 1;
-      const stomp = b < 2;
+      const stomp = b % 4 < 2;
       // The camera where the foot is up: far off for a stomp (before it falls), near for a lift (after it rose).
       // (just outside the last move, where a stomping foot is held up before it falls: before that it is on its cycle)
       const cam = stomp ? [0, 3, footDistance(55, base) + 5] : [0, 3, 20];
@@ -362,6 +363,91 @@ describe('striding mechs with a moving foot', () => {
       expect(mechFoot(true, fd - speed * 0.16, speed)).toBe(0);
       expect(mechFoot(false, fd + 1, speed)).toBe(0);
       expect(mechFoot(false, fd - speed * 0.61, speed)).toBe(1);
+    }
+  });
+});
+
+/**
+ * Walking mechs (tuning.mechWalk; Ed, 2026-12-10: "a mech walking towards or away from you, and the stomping is their
+ * walking cycle"): a foot down stays where it is on the road while the mech walks on (no sliding), one side or the other
+ * is always down, and from footDistance on it stands. Nothing below 2.5 m ever leaves its two lanes.
+ */
+describe('walking mechs', () => {
+  const FEET = ['war-mech-foot', 'light-mech-foot'];
+  const lifted = (part: number, along: number, speed: number): number => (part === 8 || part === 9 ? mechFoot(part === 8, along, speed) : mechWalk(part, along, speed, 6).step);
+
+  it('a foot down stays put on the road as the mech walks on, and one side is always down', () => {
+    const hip = 6;
+    const walk = 2;
+    for (const speed of [30, 65, 150]) {
+      const fd = footDistance(speed, base);
+      const dt = 1 / 120;
+      for (const part of [8, 9, 10, 11, 12, 13]) {
+        let planted = 0;
+        let swung = 0;
+        let prev: { world: number; down: boolean } | undefined;
+        for (let t = 0; t < 6; t += dt) {
+          const along = fd + 250 - speed * t;
+          if (along <= fd + 1) break;
+          const w = mechWalk(part, along, speed, hip, walk);
+          // Where its foot is along the way it walks: the body's walk, and the foot ahead of the hip.
+          const world = walk * t + hip * Math.sin(w.angle);
+          const down = lifted(part, along, speed) === 0 && (part >= 10 ? w.step === 0 : true);
+          if (prev && prev.down && down) {
+            planted++;
+            expect(Math.abs(world - prev.world) / dt, `part ${part} at ${speed} m/s, ${along.toFixed(1)} m`).toBeLessThan(walk * 0.08);
+          }
+          if (prev && !down) swung++;
+          prev = { world, down };
+        }
+        expect(planted, `part ${part} at ${speed}`).toBeGreaterThan(20);
+        expect(swung, `part ${part} at ${speed}`).toBeGreaterThan(10);
+      }
+      // One side or the other planted: the moving foot's legs and those stepping between them, or the two sides by turns.
+      for (const [a, b] of [[8, 10], [9, 11], [12, 13]]) {
+        for (let along = fd + 0.5; along < fd + 250; along += 0.37) {
+          const downA = lifted(a, along, speed) < 0.02;
+          const downB = lifted(b, along, speed) < 0.02;
+          expect(downA || downB, `parts ${a} and ${b} at ${speed} m/s, ${along.toFixed(1)} m`).toBe(true);
+        }
+      }
+      // From footDistance on it stands: every leg as its last step left it, its feet down but the moving one's last move.
+      for (const part of [8, 9, 10, 11, 12, 13]) {
+        const at = mechWalk(part, fd, speed, hip, walk);
+        for (const along of [fd - 1, fd - 20, 5]) expect(mechWalk(part, along, speed, hip, walk)).toEqual(at);
+        if (part >= 10) expect(at.step).toBe(0);
+      }
+    }
+    expect(FOOT_CYCLE.period.value).toBeGreaterThan(0);
+  });
+
+  it('below 2.5 m nothing of a walker leaves its two lanes at any step of its walk, toward or away', () => {
+    for (const id of FEET) for (let b = 4; b < 14; b++) {
+      const v = byId(id);
+      const m = variantModel(v, b, v.classes[0], 1);
+      const scene: MechScene = { speed: 55, track: 1, scale: 1.25 };
+      let worst = 0;
+      let at = '';
+      for (let z = 300; z > 0; z -= 3.7) {
+        const cam = [0, 3, z];
+        for (const g of Object.values(m.geos)) {
+          if (!g) continue;
+          const p = g.attributes.position;
+          const A = g.attributes.aMoveA;
+          const B = g.attributes.aMoveB;
+          for (let i = 0; i < p.count; i += 3) {
+            const q0 = [p.getX(i), p.getY(i), p.getZ(i)];
+            const q = A && A.getW(i) >= 1 ? mechMove([A.getX(i), A.getY(i), A.getZ(i), A.getW(i)], [B.getX(i), B.getY(i), B.getZ(i), B.getW(i)], q0, 7.3, 1, cam, scene) : q0;
+            if (q[1] >= MECH_CLEAR) continue;
+            const out = Math.max(-COLUMN / 2 - q[0], q[0] - 1.5 * COLUMN);
+            if (out > worst) {
+              worst = out;
+              at = `camera at ${z.toFixed(0)}: (${q.map((c) => c.toFixed(2)).join(', ')})`;
+            }
+          }
+        }
+      }
+      expect(worst, `${id} build ${b}: ${at}`).toBeLessThan(0.01);
     }
   });
 });

@@ -162,7 +162,7 @@ let state: SimState = createState(replay ? replay.seed : Number(params.get('seed
 /** The run so far, for the pause screen's replay code. */
 let recorder = new Recorder(state.seed, tuning.startScore, tuning.laneCount, mixNow);
 // Switches that change the road or the rules' settings cannot be replayed from the code alone.
-for (const k of ['skip', 'ramp', 'wall', 'drop', 'river', 'trio', 'arch', 'runupclear', 'join']) if (params.has(k)) recorder.spoil(`?${k}`);
+for (const k of ['skip', 'ramp', 'wall', 'drop', 'river', 'trio', 'arch', 'runupclear', 'join', 'walk']) if (params.has(k)) recorder.spoil(`?${k}`);
 /** A replay being played: quietly up to its last two seconds, which then play on screen before it pauses. */
 let replaying: Replayer | null = null;
 if (replay) {
@@ -220,6 +220,10 @@ for (const [key, field] of [['stomp', 'mechStomp'], ['lift', 'mechLift']] as con
   const v = params.get(key);
   if (v !== null && v !== 'near') tuning[field] = v === 'often' ? 1 : Number(v) || 0;
 }
+// ?walk=often: every pair of mechs that can walks toward or away (tuning.mechWalk); ?walk=0 none, or a share.
+// ?walk=toward / ?walk=away (with ?stomp=near or ?lift=near): that mech walks toward you or away.
+const walkNear = params.get('walk') === 'toward' ? -1 : params.get('walk') === 'away' ? 1 : undefined;
+if (params.has('walk') && !walkNear) tuning.mechWalk = params.get('walk') === 'often' ? 1 : Number(params.get('walk')) || 0;
 // ?pairs=often: every lone big machine that can is given an opponent two lanes away (tuning.duelPairs 1), for review;
 // ?pairs=0 none (a seeded run as before them), or a share.
 if (params.has('pairs')) tuning.duelPairs = params.get('pairs') === 'often' ? 1 : Number(params.get('pairs')) || 0;
@@ -296,7 +300,7 @@ if (params.get('bodies') === '0') look.riderBodies = false;
     if (params.get(kind) !== 'near') continue;
     const road = roadAt(state, state.dist + 300);
     const lane = Math.max(road.left, Math.min(road.right - 1, state.lead));
-    placeFootMech(state, lane, lane + 1, state.dist + 300, kind);
+    placeFootMech(state, lane, lane + 1, state.dist + 300, kind, 151, walkNear);
   }
   if (wall === 'often') {
     tuning.wallFirstRow = 2;
@@ -1651,6 +1655,17 @@ tunePanel.addRow('mech feet: cycle (s)', () => FOOT_CYCLE.period.value.toFixed(1
 });
 tunePanel.addRow('mech feet: up (share)', () => `${Math.round(FOOT_CYCLE.open.value * 100)}%`, (d) => {
   FOOT_CYCLE.open.value = Math.round(Math.max(0.2, Math.min(0.8, FOOT_CYCLE.open.value + d * 0.1)) * 10) / 10;
+});
+// Walking mechs (Ed, 2026-12-10: "a mech walking towards or away from you ... they walk pretty slowly"; tuning.mechWalk,
+// mechWalkSpeed): the share of the two-lane mech pieces that walk, and their pace. Rules, not drawing: a change takes
+// effect from the next rows (and the pace at once), and the run can no longer be replayed.
+tunePanel.addRow('mechs walking (share)', () => `${Math.round(tuning.mechWalk * 100)}%`, (d) => {
+  tuning.mechWalk = Math.round(Math.max(0, Math.min(1, tuning.mechWalk + d * 0.1)) * 10) / 10;
+  recorder.spoil('walking mechs changed in play');
+});
+tunePanel.addRow('mechs walking: pace (m/s)', () => tuning.mechWalkSpeed.toFixed(1), (d) => {
+  tuning.mechWalkSpeed = Math.round(Math.max(0.5, Math.min(5, tuning.mechWalkSpeed + d * 0.5)) * 10) / 10;
+  recorder.spoil('walking mechs changed in play');
 });
 if (params.has('tune')) tunePanel.toggle(true);
 // (its stage line follows your number while it is open)
