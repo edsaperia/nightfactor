@@ -220,18 +220,54 @@ export const FOOT_SWING = 0.5;
 export const FOOT_RISE = 0.65;
 
 /**
- * How far up a moving foot is (0 planted, 1 raised), with the camera `along` metres from the mech and the riders at
- * `speed` (tuning.mechStomp, mechLift; the rules' footDistance, the same arithmetic): a stomping foot is raised until
- * then and falls in 0.15 s, gathering speed; a lifting one is planted until then and rises over 0.6 s.
+ * The stomping cycle of a mech's moving foot before its last move (Ed, 2026-12-10: "I think both should be on a stomping
+ * cycle, so you see them stomp as you're approaching, and it's skill to know if it'll be up or down when you get there"):
+ * every `period` seconds it is lifted and stomped down again, up `open` of the time (2.0 s and 55%: up 1.1 s, half a
+ * second of it held high after the 0.6 s rise, down 0.9 s; two or three beats seen on the way in at 50 to 70 m/s, from
+ * where it comes into view to its last move). Drawing only (the rules' foot moves
+ * once, at footDistance, as before): shared uniforms, so the options panel (?tune) changes them in play.
  */
-export function mechFoot(stomp: boolean, along: number, speed: number): number {
+export const FOOT_CYCLE = { period: { value: 2.0 }, open: { value: 0.55 } };
+/** How long a foot takes to fall (a stomp) and to rise (a lift), seconds. */
+const FOOT_FALL = 0.15;
+const FOOT_RISE_TIME = 0.6;
+
+/**
+ * How far up a moving foot is (0 planted, 1 raised), with the camera `along` metres from the mech and the riders at
+ * `speed` (tuning.mechStomp, mechLift; the rules' footDistance, the same arithmetic). Its last move is the rules': a
+ * stomping foot is raised until then and falls in 0.15 s, gathering speed; a lifting one is planted until then and rises
+ * over 0.6 s. Before that (further off than footDistance) it is on its stomping cycle (FOOT_CYCLE), counted back from the
+ * last move in seconds at the riders' speed, so the last move is the cycle's own next one: a stomping foot is lifted
+ * and stomped every period, up for the `open` share before each stomp; a lifting one stomped and lifted, down for the
+ * rest before each lift.
+ */
+export function mechFoot(stomp: boolean, along: number, speed: number, period = FOOT_CYCLE.period.value, open = FOOT_CYCLE.open.value): number {
   const v = Math.max(speed, tuning.startSpeed);
   const fd = Math.min(v * tuning.footLead, tuning.spawnAhead * tuning.footReach);
+  if (along <= fd || !(period > 0)) {
+    if (stomp) {
+      const u = Math.min(1, Math.max(0, (fd - along) / (v * FOOT_FALL)));
+      return 1 - u * u;
+    }
+    return sstep(0, 1, (fd - along) / (v * FOOT_RISE_TIME));
+  }
+  // Seconds before the last move, and where that is in its cycle (r: 0 at a stomp or lift like the last, up to period).
+  const T = period;
+  const up = Math.min(Math.max(open, (FOOT_RISE_TIME + 0.05) / T), 1 - (FOOT_FALL + 0.05) / T) * T;
+  const r = ((along - fd) / v) % T;
   if (stomp) {
-    const u = Math.min(1, Math.max(0, (fd - along) / (v * 0.15)));
+    // Up for `up` seconds before each stomp (risen then), down for the rest (fallen just after the stomp before).
+    if (r < up) return sstep(0, 1, (up - r) / FOOT_RISE_TIME);
+    const u = Math.min(1, Math.max(0, (T - r) / FOOT_FALL));
     return 1 - u * u;
   }
-  return sstep(0, 1, (fd - along) / (v * 0.6));
+  // Down for the rest before each lift (fallen just after the stomp), up for `up` seconds before that (risen after a lift).
+  const down = T - up;
+  if (r < down) {
+    const u = Math.min(1, Math.max(0, (down - r) / FOOT_FALL));
+    return 1 - u * u;
+  }
+  return sstep(0, 1, (T - r) / FOOT_RISE_TIME);
 }
 
 /** What the shader needs besides a vertex: the riders' speed (m/s) and `look.mechTrack`. */
@@ -522,12 +558,27 @@ uniform float uMechSpeed;
 const float NF_FOOT_LEAD = ${tuning.footLead.toFixed(3)};
 const float NF_FOOT_CAP = ${(tuning.spawnAhead * tuning.footReach).toFixed(2)};
 const float NF_START = ${tuning.startSpeed.toFixed(2)};
+uniform float uFootPeriod;
+uniform float uFootOpen;
 // mechFoot in motion.ts, line for line.
 float nfFoot(bool stomp, float along) {
   float v = max(uMechSpeed, NF_START);
   float fd = min(v * NF_FOOT_LEAD, NF_FOOT_CAP);
-  if (stomp) { float u = clamp((fd - along) / (v * 0.15), 0.0, 1.0); return 1.0 - u * u; }
-  return smoothstep(0.0, 1.0, (fd - along) / (v * 0.6));
+  if (along <= fd || uFootPeriod <= 0.0) {
+    if (stomp) { float u = clamp((fd - along) / (v * ${FOOT_FALL.toFixed(3)}), 0.0, 1.0); return 1.0 - u * u; }
+    return smoothstep(0.0, 1.0, (fd - along) / (v * ${FOOT_RISE_TIME.toFixed(3)}));
+  }
+  float T = uFootPeriod;
+  float up = min(max(uFootOpen, ${(FOOT_RISE_TIME + 0.05).toFixed(3)} / T), 1.0 - ${(FOOT_FALL + 0.05).toFixed(3)} / T) * T;
+  float r = mod((along - fd) / v, T);
+  if (stomp) {
+    if (r < up) return smoothstep(0.0, 1.0, (up - r) / ${FOOT_RISE_TIME.toFixed(3)});
+    float u = clamp((T - r) / ${FOOT_FALL.toFixed(3)}, 0.0, 1.0);
+    return 1.0 - u * u;
+  }
+  float down = T - up;
+  if (r < down) { float u = clamp((down - r) / ${FOOT_FALL.toFixed(3)}, 0.0, 1.0); return 1.0 - u * u; }
+  return smoothstep(0.0, 1.0, (T - r) / ${FOOT_RISE_TIME.toFixed(3)});
 }
 vec3 nfLift = vec3(0.0);
 float nfFootLift(float g) { float u = g / 0.3; return u < 1.0 ? sin(3.14159265 * u * sqrt(u)) : 0.0; }
@@ -771,6 +822,8 @@ export function addMotion(shader: { uniforms: Record<string, unknown>; vertexSha
   shader.uniforms.uMechMotion = mech;
   shader.uniforms.uMechTrack = track;
   shader.uniforms.uMechSpeed = speed;
+  shader.uniforms.uFootPeriod = FOOT_CYCLE.period;
+  shader.uniforms.uFootOpen = FOOT_CYCLE.open;
   let v = shader.vertexShader.replace('#include <common>', `#include <common>\n${GLSL}`);
   v = v.replace('void main() {', 'void main() {\n  nfMotion(position);');
   v = v.replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nobjectNormal = nfRA * (nfRB * objectNormal);');

@@ -10,6 +10,8 @@ import { GIANTS, variantModel } from '../src/render/obstacleCatalogue';
 import { COLUMN } from '../src/render/obstacleKit';
 import { MECH_CLEAR, MECH_LANE } from '../src/render/mechs';
 import { mechMove, type MechScene } from '../src/render/motion';
+import { footDistance } from '../src/sim/sim';
+import { tuning } from '../src/sim/tuning';
 import type { Model } from '../src/render/obstacleModels';
 
 const FEET: Record<3 | 4 | 5, number[][]> = { 3: [[0], [2]], 4: [[0, 1], [2, 3]], 5: [[0, 1], [3, 4]] };
@@ -67,7 +69,8 @@ describe('giant mechs drawn', () => {
           expect(planted, `${v.id} gait ${gait} foot ${foot} planted`).toBeGreaterThan(20);
           if (does[foot] === 0) continue;
           // The camera where the foot is up: far off for a stomp (before it falls), near for a lift (after it rose).
-          const cam = does[foot] === 1 ? [0, 3, 400] : [0, 3, 20];
+          // (a stomp just outside its last move, held up: before that it is on its cycle)
+          const cam = does[foot] === 1 ? [0, 3, footDistance(55, tuning) + 5] : [0, 3, 20];
           let up = 0;
           let at = '';
           for (const q of vertices(m, cam)) {
