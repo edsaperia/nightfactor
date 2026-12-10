@@ -45,6 +45,8 @@ export interface DebugContext {
   crossings: readonly Crossing[];
   /** settings changed from their defaults, as "name value" */
   changed: string[];
+  /** the obstacle mix's line (src/obstacleMix.ts debugLine): its named set, or custom, and its options */
+  mix?: string;
   /** the replay code, or null with the reason it cannot replay */
   replay: { code: string; inputs: number } | { off: string; code?: string };
   /** an address that starts a run near here (when there is no replay) */
@@ -93,6 +95,7 @@ export function debugLines(s: SimState, c: DebugContext): string[] {
     [`palette ${palette}`, c.tutorialStage ? `tutorial ${c.tutorialStage}` : c.mode, c.changed.length ? `changed: ${c.changed.join(', ')}` : 'settings default']
       .join(' · '),
   );
+  if (c.mix) lines.push(c.mix);
   if (!('off' in c.replay)) {
     const check = c.replayCheck === true ? ' · replayed: same state' : c.replayCheck === false ? ' · replayed: STATE DIFFERS' : '';
     lines.push(`replay (${c.replay.inputs} inputs, ${c.replay.code.replace(/\s/g, '').length} characters)${check}:`);
@@ -189,8 +192,14 @@ export function changedSettings(prefix: string, base: Record<string, unknown>, n
  * on for everyone, and while it counted as a change no run had a replay; the coordinator, 2026-12-09).
  */
 export function replayBlockers(defaults: Record<string, unknown>, now: Record<string, unknown>): string[] {
-  return changedSettings('', defaults, now, ['startScore', 'laneCount', 'hyperspacePuzzle']);
+  // (the obstacle-mix options are in the code too, from replay rules 6: src/obstacleMix.ts; bigVariety only as on or off)
+  const out = changedSettings('', defaults, now, ['startScore', 'laneCount', 'hyperspacePuzzle', ...MIX_KEYS]);
+  if (now.bigVariety !== 0 && now.bigVariety !== 1) out.push(`.bigVariety ${String(now.bigVariety)}`);
+  return out;
 }
+
+/** The tuning the obstacle-mix options set (src/obstacleMix.ts): listed on their own line, not as settings changed. */
+export const MIX_KEYS = ['overLevelChance', 'spreadChance', 'overLevelReach', 'spreadTop', 'minLanes', 'maxLanes', 'bigVariety'] as const;
 
 /**
  * The build's defaults as a player gets them, taken before the page sets them: the puzzle field on for everyone, and

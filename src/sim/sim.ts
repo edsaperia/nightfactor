@@ -13,7 +13,7 @@
  * number you are on, on a log scale.
  */
 import { chance, int, makeRng, rand, range, type Rng } from './rng';
-import { factorise, MAX_SCORE, prevPrime, primeAbove, primeAtLogShare, primeAtShare, primeIndex, type Factor } from './primes';
+import { factorise, LARGEST_PRIME, MAX_SCORE, prevPrime, primeAbove, primeAtLogShare, primeAtShare, primeIndex, type Factor } from './primes';
 import { tuning as defaultTuning, type Tuning } from './tuning';
 import { CLASS_SHAPE, classForLevel, hugeKind, hugeStackHeight, titanFlanks, type SizeClass } from './sizeClasses';
 import { RUNUP_CLEAR_MAX, runupClearBefore, runupLength } from './rampRunup';
@@ -1947,12 +1947,29 @@ function freeLaneBeside(s: SimState, o: Obstacle, t: Tuning, rng: Rng = s.rng): 
   return null;
 }
 
+/**
+ * Band C of the obstacle pick (tuning.spreadChance): a prime from just past band B (the overLevelReach primes above n)
+ * up to n × spreadTop (never past the largest prime the rules hold), at `r` (0 to 1) of the way along on a log scale.
+ */
+export function spreadPrime(n: number, r: number, t: Pick<Tuning, 'overLevelReach' | 'spreadTop'>): number {
+  const lo = primeAbove(n, Math.max(1, t.overLevelReach));
+  const hi = Math.min(LARGEST_PRIME, Math.max(2, n) * Math.max(1, t.spreadTop));
+  if (!(hi > lo)) return lo;
+  return Math.max(lo, prevPrime(lo * Math.pow(hi / lo, Math.max(0, Math.min(1, r)))));
+}
+
 export function pickLevel(s: SimState, t: Tuning): number {
   const n = Math.max(2, s.score);
-  // Now and then, something bigger than you: one of the next few primes above your score.
-  if (chance(s.rng, t.overLevelChance)) {
+  // Three bands (Ed, 2026-12-10, question 573): band B, overLevelChance of the time, one of the next overLevelReach
+  // primes above your score; band C, spreadChance of the time, anything bigger than that up to spreadTop times your
+  // score, evenly on a log scale (so each size class above you gets its share); band A, the rest, no bigger than your
+  // score (below). One random number picks the band, as `chance` drew it before band C: with spreadChance 0 (Classic)
+  // a seeded run is exactly as before.
+  const band = rand(s.rng);
+  if (band < t.overLevelChance) {
     return primeAbove(n, Math.floor(rand(s.rng) * Math.max(1, t.overLevelReach)));
   }
+  if (band < t.overLevelChance + t.spreadChance) return spreadPrime(n, rand(s.rng), t);
   const r = Math.pow(rand(s.rng), 1 / Math.max(0.05, t.levelBias));
   // On a log scale (the default): a value evenly placed between log 2 and log n, then the largest prime
   // no bigger than it. Exact at every size, and cheap: the prime gaps are short even near the ceiling.

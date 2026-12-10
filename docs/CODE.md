@@ -158,6 +158,8 @@ src/ending.ts  The ending (Ed, 2026-12-08): its clock (the world's fade, the vor
                test/cityCeiling.test.ts: why the ending can only come in hyperspace (question 568): the bound on a jump, Ed's
                3^32 run, and a search over jumpers near the threshold.
 src/main.ts    Wires it together.
+src/obstacleMix.ts  The obstacle mix and the road's width as options (Ed, questions 573 and 574): the named sets (Spread, Classic; a table), the tuning they set, a − or + press, the "copy options" text and reading it back. Pure; tested in test/obstacleMix.test.ts.
+src/tunePanel.ts   The options panel over play: each option with − and +, the named sets, "copy options" (`?tune`, O, the pause screen's options link).
 src/loadProfile.ts  The load profile: each phase of the load timed (performance.mark/measure), the shader compiles charged to their
                programs, the summary line for the debug text. Summary and breakdown pure, tested in test/loadProfile.test.ts.
 src/crashLog.ts  The crash report: a breadcrumb in localStorage every few seconds of play, a clean exit marked when the page is
@@ -199,6 +201,9 @@ test/          Rules tests (factorising, formations, smashing, armour, jump ramp
                button and its confirm (Yes, No, T and Esc), and its controls (Resume, Tutorial, QR code, Voice, Sound,
                Credits with the licence credit, the copyright, Debug), in the page and the code (no DOM under vitest).
                `test/qr.test.ts`: the pause screen's QR code (src/qr.ts) decodes with jsQR at 50 glitch frames and plain.
+               `test/obstacleMix.test.ts`: the obstacle mix's three bands (shares, band C even per decade, Classic's picks
+               unchanged), the named sets, the options as text and back, − and + at their limits, the road's width, and replays
+               carrying the options and every change made while playing.
                `test/carTraffic.test.ts`: moving traffic (tuning.carTraffic): off leaves seeded runs as on main; the share by
                hash; indicating 1.0 s and crossing 0.7 s with no overshoot; the fairness margin at 28 to 160 m/s; never into a
                blocked lane, nothing run into (riders included); gone behind at a wipeout; none into hyperspace; never across a

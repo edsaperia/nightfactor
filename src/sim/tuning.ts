@@ -48,9 +48,17 @@ export const tuning = {
    * 1 / levelBias. 1 = evenly. Higher values favour primes close to your score.
    */
   levelBias: 1,
-  /** share of obstacles whose prime is above your score, and how many primes above it they can be */
+  /**
+   * The obstacle pick's three bands (Ed, 2026-12-10, questions 573 and 574; src/obstacleMix.ts names the sets).
+   * Band B: share of obstacles whose prime is one of the next overLevelReach primes above your score.
+   * Band C: share whose prime is anything bigger than that, up to spreadTop times your score, evenly on a log scale.
+   * Band A: the rest, no bigger than your score (levelScale, levelBias). These defaults are Classic (12% above, no band
+   * C, bigVariety's extras on), the rules as they were; the game rides Spread (60/30/10, no extras), set in main.ts.
+   */
   overLevelChance: 0.12,
   overLevelReach: 3,
+  spreadChance: 0,
+  spreadTop: 1000,
   /**
    * Big variety below 200 (Ed, 2026-12-08, question 522): on top of the usual row, now and then one extra obstacle
    * from the big tiers, bigVarietyMin to bigVarietyMax (67 to 199: heavy industry, war machines, titans), picked on a

@@ -3,6 +3,7 @@ import { decodeReplay, encodeReplay, Recorder, Replayer, startPlay, stateCheck }
 import { createState, handOverOf, handOverState, step, type Intent, type SimState } from '../src/sim/sim';
 import { tuning } from '../src/sim/tuning';
 import { holdRoad, Tutorial, type CardView, type TutorialHud } from '../src/tutorial';
+import { CLASSIC } from '../src/obstacleMix';
 
 /**
  * A run handed over from the tutorial replays (Ed, 2026-12-08, question 536): the tutorial's last card resets the run,
@@ -102,7 +103,7 @@ describe('a run handed over from the tutorial replays', () => {
   });
 
   it("leaves a code from the title card exactly as it was (version 1), and reads a handed-over one's start back", () => {
-    const r = { seed: 77, startScore: 2, laneCount: 6, title: true, holdSteps: 90, steps: 400, inputs: [{ at: 120, intent: UP }], check: 5 };
+    const r = { seed: 77, startScore: 2, laneCount: 6, title: true, holdSteps: 90, steps: 400, inputs: [{ at: 120, intent: UP }], check: 5, options: CLASSIC };
     const plain = encodeReplay(r);
     expect(decodeReplay(plain).from).toBeUndefined();
     const from = { distMm: 987654, lead: -1, facing: 1 as const, nextId: 23 };
