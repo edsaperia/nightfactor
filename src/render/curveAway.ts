@@ -4,6 +4,7 @@
  * ends there, out of sight, before the rules forget it. Drawing only; pure
  * functions, so the tests can reach them without Three.js.
  */
+import type { AuxRoad, RoadSegment } from '../sim/sim';
 
 /** The branch runs on beside yours this far past its fork, then starts to bend away. */
 export const AWAY_START = 170;
@@ -199,4 +200,33 @@ export function planJoin(q: JoinQuery): JoinPlan {
   const lo = kind === 'gap' ? hide!.slot + 1 : kind === 'portal' ? start - GATE_BACK - SLOT_REACH : start - 18;
   const hi = Math.max(inside, gate ? gate.from + GATE_LEN : start) + SLOT_REACH;
   return { kind, start, reach, length, clear: [lo, hi], gate };
+}
+
+/** Whether joining road `a` merges into `road` (your road as drawn), rather than into the branch you did not take. */
+export function joinsRoad(a: AuxRoad, road: readonly RoadSegment[]): boolean {
+  const wide = road.find((r) => r.d === a.d);
+  return !!wide && wide.level === a.level && a.left >= wide.left && a.right <= wide.right;
+}
+
+/**
+ * Which branch of its fork side road `a` goes with D metres along: 'stay' (drawn where it is, no bend), 'gone' (out
+ * of sight), or the branch whose bend it follows. `road` is your road as drawn now; `leaving` the fork whose branch
+ * not taken is still in the side roads (World.planAway), or null. A joining road is judged against your road as drawn,
+ * never against the fork's record: the rules forget a branch 500 m past its fork, but a joining road can merge up to
+ * 540 m past it (tuning.connectorMax), and judged against no road at all it went undrawn for its last metres
+ * (Ed, 2026-12-10, seed 94112: "the incoming lane was flickering in and out").
+ */
+export function awayBranch(
+  a: AuxRoad,
+  D: number,
+  road: readonly RoadSegment[],
+  leaving: { d: number; mine: 'left' | 'right' } | null,
+): 'stay' | 'gone' | 'left' | 'right' {
+  const forkD = a.kind === 'split' ? a.d : a.fork?.d;
+  if (forkD === undefined || D - forkD <= AWAY_START) return 'stay';
+  const yours = a.kind === 'join' && joinsRoad(a, road);
+  // That fork's branch not taken is long gone, out of sight; only the road into yours is still drawn.
+  if (!leaving || leaving.d !== forkD) return yours ? 'stay' : 'gone';
+  const theirs = leaving.mine === 'left' ? 'right' : 'left';
+  return yours ? leaving.mine : theirs;
 }

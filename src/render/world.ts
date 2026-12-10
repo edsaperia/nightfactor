@@ -19,7 +19,7 @@ import { Batch, meshesUnder } from './batch';
 import { fillEdgeGaps } from './edgeFill';
 import { RAMP_LENGTH, RAMP_START, roadElevation, sideRoadElevation } from './elevation';
 import { DROP, farSide, NO_DROPS, type DropPlan, type Drops } from './drops';
-import { AWAY_CLEAR, awayDistance, awayGone, awayShare, AWAY_START, IN_FROM, inShare, JOIN_LEAD, joinKind, planJoin, type JoinPlan } from './curveAway';
+import { AWAY_CLEAR, awayBranch, awayDistance, awayGone, awayShare, AWAY_START, IN_FROM, inShare, JOIN_LEAD, joinKind, joinsRoad, planJoin, type JoinPlan } from './curveAway';
 import { farStubGeometry } from './brokenDeck';
 import { LEVEL_HEIGHT } from './elevation';
 import { Rivers } from './river';
@@ -1212,6 +1212,8 @@ export class World {
    * For the fork whose branches are in view: which branch is yours, how much of its bend each branch is
    * making (1 for the one you did not take, once any glide is over) and how far sideways each has to go.
    */
+  /** Your road as drawn this frame (planAway), which awayShift judges joining roads against. */
+  private roadNow: readonly RoadSegment[] = [];
   private leaving: {
     d: number;
     mine: 'left' | 'right';
@@ -1224,6 +1226,7 @@ export class World {
   private planAway(view: { road: readonly RoadSegment[]; aux: readonly AuxRoad[] }, now: number): void {
     const dt = this.lastAwayUpdate < 0 ? 0 : Math.min(0.1, Math.max(0, now - this.lastAwayUpdate));
     this.lastAwayUpdate = now;
+    this.roadNow = view.road;
     let split: AuxRoad | undefined;
     for (const a of view.aux) if (a.kind === 'split' && (!split || a.d > split.d)) split = a;
     if (!split) {
@@ -1392,12 +1395,6 @@ export class World {
     this.city.setJoins(this.gapsNow, this.gatesNow);
   }
 
-  /** Whether a joining road is the one that merges into your road (the other merges into the branch you did not take). */
-  private joinsYours(a: AuxRoad, road: readonly RoadSegment[]): boolean {
-    const wide = road.find((r) => r.d === a.d);
-    return !!wide && wide.level === a.level && a.left >= wide.left && a.right <= wide.right;
-  }
-
   /** How far one branch of the fork in view is drawn sideways D metres along, or null where it has gone out of sight. */
   private branchShift(branch: 'left' | 'right', D: number): number | null {
     const L = this.leaving!;
@@ -1413,16 +1410,8 @@ export class World {
    * out of sight behind the towers. Things on the branch you did not take follow it (view.ts).
    */
   awayShift(a: AuxRoad, D: number): number | null {
-    const forkD = a.kind === 'split' ? a.d : a.fork?.d;
-    if (forkD === undefined || D - forkD <= AWAY_START) return 0;
-    const L = this.leaving;
-    if (!L || L.d !== forkD) {
-      // That fork's branch not taken is long gone, out of sight; only the road into yours is still drawn.
-      return a.kind === 'join' && this.joinsYours(a, L?.road ?? []) ? 0 : null;
-    }
-    const theirs = L.mine === 'left' ? 'right' : 'left';
-    const branch = a.kind === 'split' ? theirs : this.joinsYours(a, L.road) ? L.mine : theirs;
-    return this.branchShift(branch, D);
+    const b = awayBranch(a, D, this.roadNow, this.leaving);
+    return b === 'stay' ? 0 : b === 'gone' ? null : this.branchShift(b, D);
   }
 
   /** The street furniture's height D metres along (relative to the bikes), gliding between a fork's branches. */
@@ -1526,7 +1515,7 @@ export class World {
     });
     const main = this.strips[0];
     // The road that merges into yours (at a fork both branches' joining roads are drawn): it ends where your road widens over it.
-    const joining = view.aux.find((a) => a.kind === 'join' && a.d > dist - EDGE_BEHIND && this.joinsYours(a, view.road));
+    const joining = view.aux.find((a) => a.kind === 'join' && a.d > dist - EDGE_BEHIND && joinsRoad(a, view.road));
     main.seam.uSeam.value.set(joining ? joining.side : 0, joining ? joining.d : -1e6);
     if (main.seamEnd && joining) {
       main.seamEnd.barrier.position.x = joining.side * 0.25;
