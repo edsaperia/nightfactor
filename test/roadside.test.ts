@@ -6,11 +6,47 @@
  * height.
  */
 import { describe, expect, it } from 'vitest';
-import { footprint, reachOf, ROADSIDE, roadsideScene, yawOf, type Facing } from '../src/render/roadside';
+import { footprint, reachOf, riverScene, ROADSIDE, roadsideScene, yawOf, type Facing } from '../src/render/roadside';
 import { ROADSIDE_MECH, variantModel } from '../src/render/obstacleCatalogue';
 import { MECH_CLEAR } from '../src/render/mechs';
 
 describe('mechs beside the road', () => {
+  it('a river crossing has the same set piece every time: often none or one mech on the move, sometimes a big one', () => {
+    const kinds = new Map<string, number>();
+    for (let i = 0; i < 2000; i++) {
+      const start = 2000 + i * 6513.7;
+      const end = start + 300;
+      const a = riverScene(start, end);
+      expect(riverScene(start, end)).toEqual(a);
+      kinds.set(a.kind, (kinds.get(a.kind) ?? 0) + 1);
+      if (a.kind === 'none') expect(a.members).toEqual([]);
+      if (a.kind === 'lone') expect(a.members.length).toBe(1);
+      for (const m of a.members) {
+        // Clear of the bridge, in the open; a wader in the water and walking within it, the rest on a quay standing.
+        expect(m.out).toBeGreaterThanOrEqual(ROADSIDE.river.clear);
+        expect(m.lo).toBeLessThanOrEqual(m.hi);
+        expect(m.d).toBeGreaterThanOrEqual(m.lo);
+        expect(m.d).toBeLessThanOrEqual(m.hi);
+        if (m.wading) {
+          expect(m.lo).toBeGreaterThan(start);
+          expect(m.hi).toBeLessThan(end);
+          expect(m.walk).not.toBe(0);
+        } else {
+          expect(m.walk).toBe(0);
+          expect(m.d < start || m.d > end).toBe(true);
+        }
+      }
+      // One faction a column or a battery; a standoff two, one on each quay.
+      const factions = new Set(a.members.map((m) => Math.floor(m.build / 6) % 6));
+      if (a.kind === 'standoff') expect(factions.size).toBe(2);
+      else if (a.members.length) expect(factions.size).toBe(1);
+    }
+    for (const k of ['none', 'lone', 'ford', 'crossing', 'battery', 'standoff']) expect(kinds.get(k), k).toBeGreaterThan(80);
+    // About a quarter have nothing, a quarter one mech alone.
+    expect(kinds.get('none')! / 2000).toBeGreaterThan(0.2);
+    expect(kinds.get('none')! / 2000).toBeLessThan(0.3);
+  });
+
   it('a place has the same scene every time, and about the share asked of places have one', () => {
     let n = 0;
     for (let item = 0; item < 2000; item++) {
@@ -25,9 +61,11 @@ describe('mechs beside the road', () => {
 
   it('scenes are of one faction; drills and batteries repeat one model; batteries are missile mechs with their own parts', () => {
     const kinds = new Set<string>();
+    let sentinels = 0;
     for (let item = 0; item < 3000; item++) {
       const s = roadsideScene(item, 1)!;
       kinds.add(s.kind);
+      if (s.kind === 'sentinel') sentinels++;
       const factions = new Set(s.members.map((m) => Math.floor(m.build / 6) % 6));
       expect(factions.size, `${s.kind} at ${item}`).toBe(1);
       expect(s.d).toBeGreaterThanOrEqual(item * ROADSIDE.spacing);
@@ -42,6 +80,8 @@ describe('mechs beside the road', () => {
       }
     }
     expect([...kinds].sort()).toEqual(['battery', 'drill', 'lineup', 'pair', 'sentinel']);
+    // Each scene an event: a lone sentinel the rarest (question 577).
+    expect(sentinels / 3000).toBeLessThan(0.15);
   });
 
   it('every part of a mech below the clearance stays inside the footprint it is placed by, however it is turned', () => {

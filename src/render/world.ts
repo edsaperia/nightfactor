@@ -1769,7 +1769,8 @@ export class World {
       if (Math.abs(here) > 0.5 || !ground(D - span) || !ground(D) || !ground(D + span)) return null;
       if (inGap(D, span + 20, span + 20) || onRiver(D, RIVER.bank + 80 + span, RIVER.bank + 80 + span) || onCut(D, span + 40)) return null;
       if (overhead.some((o) => Math.abs(o - D) < half + 3)) return null;
-      if (leaving && D > leaving.d - span - 40 && D < leaving.d + AWAY_END + span) return null;
+      // At a fork, the side the branch not taken bends away on (your own branch only glides across for a moment).
+      if (leaving && side === (leaving.mine === 'left' ? 1 : -1) && D > leaving.d - span - 40 && D < leaving.d + AWAY_END + span) return null;
       for (const a of view.aux) {
         if (a.side !== side) continue;
         if (a.kind === 'split' && D > a.d - span - 60 && D < a.d + AWAY_END + span) return null;

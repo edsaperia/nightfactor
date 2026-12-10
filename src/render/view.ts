@@ -3466,7 +3466,7 @@ export class View {
     );
     pt = perfSlow(pt, 'obstacles update');
     // Mechs beside the road, after the obstacles so they take only what is left of the build budget.
-    this.roadside.update(dist, this.world, state, look.roadside);
+    this.roadside.update(dist, dt, this.world, state, look.roadside, crossings);
     pt = perfSlow(pt, 'roadside update');
     this.walls.update(
       state.walls, state.obstacles, dist,

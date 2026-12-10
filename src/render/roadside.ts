@@ -3,7 +3,9 @@
  * over it; they don't HAVE to be in lanes", and "a few from the same faction lined up / doing a drill / preparing /
  * launching missiles"): scenery, drawing only, no hit-box. Scenes of same-faction mechs stand on the ground beside the
  * road, towering over it: a lone sentinel watching the road, a line of mechs of one faction marching up the road, a
- * drill (a line moving in step), a missile battery raising its launchers together, a pair.
+ * drill (a line moving in step), a missile battery raising its launchers together, a pair. River crossings have set
+ * pieces of their own in the open space beside the bridge (`riverScene`): larger, wading the river or on the quays,
+ * a column walking across. About one scene every 3.2 km ridden, the two together (Ed, question 577).
  *
  * Where: a scene's place every `spacing` metres along the road, each place's scene (or none) from a hash of which place
  * it is, never from the dice (the same stretch of road always has the same scenes, and the rules' seeded runs are
@@ -18,7 +20,8 @@
  */
 import * as THREE from 'three';
 import { inHyperspace, OBSTACLE_SCALE, type SimState } from '../sim/sim';
-import { itemHash } from './uneven';
+import { itemHash, itemSigned } from './uneven';
+import { RIVER, type Crossing } from './rivers';
 import { MECH_CLEAR } from './mechs';
 import { ROADSIDE_MECH, variantModel } from './obstacleCatalogue';
 import type { Model } from './obstacleModels';
@@ -28,11 +31,16 @@ import type { World } from './world';
 export const ROADSIDE = {
   /** a scene's place every this many metres along the road, moved up to half a spacing by its hash */
   spacing: 170,
-  /** the share of places that have a scene (times `look.roadside`) */
-  share: 0.4,
+  /**
+   * About one roadside scene every this many metres of road before the roadside's exclusions (times `look.roadside`):
+   * with those and a river crossing's set piece (`river`) about one scene every 3.2 km ridden (Ed, question 577:
+   * "about twice as often as we see bridges currently"). Measured with scripts/roadside-rate.cjs: 22 scenes over 72 km
+   * on six seeds, one every 3.3 km (16 roadside, 6 at crossings).
+   */
+  every: 800,
   /** scenes are considered from this far behind the bikes to this far ahead */
   behind: 60,
-  ahead: 390,
+  ahead: 320,
   /** from this number up: the numbers where mechs stand in the road (37, the scouts) */
   from: 37,
   /** drawn this many times the obstacles' scale: a titan's mech about 24 m tall, towering over the road */
@@ -41,10 +49,20 @@ export const ROADSIDE = {
   gap: 1.8,
   /** the most mechs drawn at once */
   most: 8,
-  /** a scene is decided (its models built, its place checked) while this far ahead and more, in the haze */
-  spawn: 300,
+  /**
+   * a scene is decided (its models built, its place checked) while its start is between `spawn` and `ahead` metres
+   * off, in the haze: its mechs stretch on behind it, all within the 400 m the road's drawn edges are known for
+   */
+  spawn: 250,
   /** no scene this close to hyperspace (before it, after it) */
   voidBefore: 700, voidAfter: 300,
+  /**
+   * River crossings' set pieces (Ed, 2026-12-10: "rivers are a good time to show bot scenes - there's big open space
+   * where you can have larger set pieces and movement"): every crossing has one, its mechs drawn this many times the
+   * obstacles' scale (about 39 m tall, 25 m over the road from the water), at least `clear` metres outside the road's edge (clear of the bridge's towers
+   * and cables), wading the river `wade` metres deep in it or on the quays; a column wading across walks at `walk` m/s.
+   */
+  river: { scale: 2.6, clear: 12, wade: 3, walk: 2.6, decide: 900 },
 };
 
 export type SceneKind = 'sentinel' | 'lineup' | 'drill' | 'battery' | 'pair';
@@ -66,7 +84,8 @@ export interface Scene {
   members: Member[];
 }
 
-const KINDS: [SceneKind, number][] = [['sentinel', 0.3], ['lineup', 0.25], ['drill', 0.2], ['battery', 0.15], ['pair', 0.1]];
+// (Each scene is an event, rare enough: the more spectacular kinds the commoner, Ed's question 577.)
+const KINDS: [SceneKind, number][] = [['sentinel', 0.1], ['lineup', 0.3], ['drill', 0.25], ['battery', 0.25], ['pair', 0.1]];
 const HAILSTORM = 5;
 /** Where a scene's place is taken, it tries these shifts along the road (metres), in turn. */
 const SHIFTS = [0, 25, 50, -25, 75];
@@ -110,6 +129,96 @@ export function roadsideScene(item: number, share: number): Scene | null {
     members = [0, 1].map((i) => ({ build: build((design + i * 3) % 6, (seed + i) % 7), variation: v + i, facing: 'road' as Facing }));
   }
   return { item, d: item * ROADSIDE.spacing + h(410) * ROADSIDE.spacing * 0.5, side, kind, members };
+}
+
+/** A mech of a river crossing's set piece: where it stands or walks, and how. */
+export interface RiverMember extends Member {
+  side: -1 | 1;
+  /** metres outside the road's edge */
+  out: number;
+  /** where along the road it starts, and (walking) the stretch it keeps to, metres */
+  d: number;
+  lo: number;
+  hi: number;
+  /** metres a second along the road it walks (0 stands) */
+  walk: number;
+  /** wading the river, or on a quay */
+  wading: boolean;
+}
+export type RiverKind = 'none' | 'lone' | 'ford' | 'crossing' | 'battery' | 'standoff';
+export interface RiverScene {
+  kind: RiverKind;
+  members: RiverMember[];
+}
+// (Not every crossing has a set piece, and not every one is big: Ed, 2026-12-10, "variety, some have nothing, some just
+// have one just moving".)
+/** `?riverscene=ford` (or any kind) gives every crossing that set piece, for review. */
+const RIVER_FORCE = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('riverscene') : null;
+const RIVER_KINDS: [RiverKind, number][] = [['none', 0.25], ['lone', 0.25], ['ford', 0.2], ['crossing', 0.1], ['battery', 0.1], ['standoff', 0.1]];
+
+/**
+ * A river crossing's set piece (Ed, 2026-12-10: "rivers are a good time to show bot scenes - there's big open space
+ * where you can have larger set pieces and movement"; and "not necessarily every crossing - variety, some have nothing,
+ * some just have one just moving"), from the crossing alone (its start): **none** (a quarter of crossings); a **lone**
+ * mech wading across beside the bridge, on its own (a quarter); a **ford**, a column of one
+ * faction wading across the river beside the bridge, walking up or down it and halting in file at the far side; a
+ * **crossing**, a column either side of the bridge; a missile **battery** on the far quay facing the riders, raising
+ * its launchers together; or a **standoff**, a line of one faction on the near quay facing a line of another on the
+ * far quay across the water. The water runs from the crossing's `start` to its `end`, the quays 40 m either side.
+ */
+export function riverScene(start: number, end: number): RiverScene {
+  const item = Math.floor(start);
+  const h = (salt: number) => itemHash(item, salt);
+  let r = h(501);
+  let kind: RiverKind = 'ford';
+  for (const [k, w] of RIVER_KINDS) {
+    if (r < w) {
+      kind = k;
+      break;
+    }
+    r -= w;
+  }
+  if (RIVER_FORCE && RIVER_KINDS.some(([k]) => k === RIVER_FORCE)) kind = RIVER_FORCE as RiverKind;
+  const C = ROADSIDE.river;
+  const faction = Math.floor(h(502) * 6);
+  const design = Math.floor(h(503) * 6);
+  const seed = Math.floor(h(504) * 7);
+  const side: -1 | 1 = h(505) < 0.5 ? -1 : 1;
+  const v = Math.floor(h(506) * 1000);
+  const build = (d: number, f = faction, sd = seed) => d + 6 * f + 36 * sd;
+  const members: RiverMember[] = [];
+  // A column wading across on `s`: in file 22 m apart, walking up the river (away from the riders) or down it.
+  const column = (s: -1 | 1, n: number, up: boolean, salt: number) => {
+    const gap = 22;
+    const out = C.clear + 3 + itemHash(item, salt) * 12;
+    for (let i = 0; i < n; i++) {
+      // The leader furthest along the way it walks; each halts in file short of the far side.
+      const k = up ? n - 1 - i : i;
+      const lo = start + 15 + k * gap;
+      const hi = end - 15 - (n - 1 - k) * gap;
+      members.push({
+        build: build((design + i) % 6, faction, (seed + i) % 7), variation: v + i + salt, facing: up ? 'up' : 'down',
+        side: s, out: out + itemSigned(item, salt + i) * 2.5, d: up ? lo : hi, lo, hi, walk: up ? C.walk : -C.walk, wading: true,
+      });
+    }
+  };
+  // A line on a quay at `d`, side by side going out from the road, all facing one way.
+  const line = (s: -1 | 1, d: number, n: number, facing: Facing, b: (i: number) => number, sync: boolean) => {
+    for (let i = 0; i < n; i++) members.push({ build: b(i), variation: sync ? v : v + i, facing, side: s, out: C.clear + 2 + i * 16, d, lo: d, hi: d, walk: 0, wading: false });
+  };
+  const up = h(507) < 0.5;
+  if (kind === 'lone') column(side, 1, up, 540);
+  else if (kind === 'ford') column(side, 3 + Math.floor(h(508) * 3), up, 510);
+  else if (kind === 'crossing') {
+    column(-1, 3, up, 520);
+    column(1, 3, up, 530);
+  } else if (kind === 'battery') line(side, end + 22, 3 + Math.floor(h(508) * 2), 'down', () => build(HAILSTORM, faction, PRESET_SEED), true);
+  else if (kind === 'standoff') {
+    const other = (faction + 1 + Math.floor(h(509) * 5)) % 6;
+    line(side, start - 22, 3, 'up', (i) => build((design + i) % 6, faction, (seed + i) % 7), false);
+    line(side, end + 22, 3, 'down', (i) => build((design + i + 3) % 6, other, (seed + i + 3) % 7), false);
+  }
+  return { kind, members };
 }
 
 /** A model's footprint (model units): how far its parts below the clearance reach across (x) and along (z), and its whole span along x. */
@@ -202,8 +311,14 @@ export class Roadside {
   /** the scenes decided on, each mech's place along the road and across it: kept until the scene has passed */
   private accepted = new Map<number, { key: string; model: Model; x: number; d: number; yaw: number }[]>();
 
-  update(dist: number, world: World, state: SimState, share: number): void {
-    const want: { key: string; model: Model; at: THREE.Vector3; yaw: number }[] = [];
+  /** the river crossings' set pieces decided on, by the crossing's start, and when (this clock) */
+  private rivers = new Map<number, { scene: RiverScene; models: (Model | null)[]; since: number }>();
+  private clock = 0;
+
+  update(dist: number, dt: number, world: World, state: SimState, share: number, crossings: readonly Crossing[]): void {
+    const want: { key: string; model: Model; at: THREE.Vector3; yaw: number; scale: number }[] = [];
+    // (A long first frame, or a frame after a pause, does not make the walkers jump.)
+    this.clock += Math.min(Math.max(dt, 0), 0.1);
     const on = share > 0 && state.score >= ROADSIDE.from;
     const scale = OBSTACLE_SCALE * ROADSIDE.scale;
     const ground = world.roadsideGround;
@@ -211,12 +326,35 @@ export class Roadside {
     // it never appears or vanishes in view.
     for (const [item, placed] of this.accepted) if (placed[placed.length - 1].d < dist - ROADSIDE.behind) this.accepted.delete(item);
     if (!on) this.accepted.clear();
+    // The river crossings' set pieces first: each decided once, as the crossing comes within `decide` metres, its models
+    // built within the build budget over the next frames; kept until the crossing has passed behind.
+    for (const [start, r] of this.rivers) if (!crossings.some((c) => c.start === start) || r.scene.members.every((m) => m.hi < dist - ROADSIDE.behind)) this.rivers.delete(start);
+    if (!on) this.rivers.clear();
+    if (on) {
+      const C = ROADSIDE.river;
+      const rscale = OBSTACLE_SCALE * C.scale;
+      for (const c of crossings) {
+        if (c.start - dist > C.decide || c.end + 60 < dist - ROADSIDE.behind) continue;
+        let r = this.rivers.get(c.start);
+        if (!r) this.rivers.set(c.start, (r = { scene: riverScene(c.start, c.end), models: [], since: this.clock }));
+        for (const [i, m] of r.scene.members.entries()) {
+          r.models[i] ??= this.model(m);
+          const model = r.models[i];
+          if (!model) continue;
+          // A column wading walks on from where it began to where it halts; the rest stand.
+          const t = this.clock - r.since;
+          const d = Math.max(m.lo, Math.min(m.hi, m.d + m.walk * t));
+          const y = world.roadsideGround - (m.wading ? RIVER.depth + C.wade : 0);
+          want.push({ key: `river:${c.start}:${i}`, model, at: new THREE.Vector3(m.side * (world.roadHalfWidth + m.out), y, -(d - dist)), yaw: yawOf(m.facing, m.side), scale: rscale });
+        }
+      }
+    }
     if (on) {
       const first = Math.floor((dist + ROADSIDE.spawn) / ROADSIDE.spacing) - 1;
       const last = Math.ceil((dist + ROADSIDE.ahead) / ROADSIDE.spacing);
       for (let item = first; item <= last; item++) {
         if (this.accepted.has(item) || this.missed.has(item)) continue;
-        const scene = roadsideScene(item, Math.min(1, ROADSIDE.share * share));
+        const scene = roadsideScene(item, Math.min(1, (ROADSIDE.spacing / ROADSIDE.every) * share));
         if (!scene || scene.d > dist + ROADSIDE.ahead || scene.d < dist + ROADSIDE.spawn) continue;
         if (state.hyperspace.some((x) => scene.d > x.from - ROADSIDE.voidBefore && scene.d < x.to + ROADSIDE.voidAfter) || inHyperspace(state, scene.d)) {
           this.missed.add(item);
@@ -243,7 +381,7 @@ export class Roadside {
       for (const placed of this.accepted.values()) {
         for (const p of placed) {
           if (want.length >= ROADSIDE.most) break;
-          want.push({ key: p.key, model: p.model, at: new THREE.Vector3(p.x, ground, -(p.d - dist)), yaw: p.yaw });
+          want.push({ key: p.key, model: p.model, at: new THREE.Vector3(p.x, ground, -(p.d - dist)), yaw: p.yaw, scale });
         }
       }
     }
@@ -268,12 +406,12 @@ export class Roadside {
       this.obstacles.dressScenery(h, w.model);
       h.group.position.copy(w.at);
       h.group.rotation.set(0, w.yaw, 0);
-      h.group.scale.setScalar(scale);
+      h.group.scale.setScalar(w.scale);
       h.group.visible = true;
     }
     // The model cache: keep only what is shown or about to be.
     if (this.models.size > 24) {
-      const live = new Set([...this.accepted.values()].flat().map((p) => p.model));
+      const live = new Set([...[...this.accepted.values()].flat().map((p) => p.model), ...[...this.rivers.values()].flatMap((r) => r.models)]);
       for (const [k, m] of this.models) if (!live.has(m)) this.models.delete(k);
     }
   }

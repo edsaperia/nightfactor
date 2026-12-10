@@ -27,7 +27,7 @@ const { start } = require('./scene.cjs');
   fs.mkdirSync(o.out, { recursive: true });
   const h = await start(o.dist ? { dist: path.resolve(o.dist) } : {});
   const s = await h.open(o.size);
-  await s.load({ scene: 'custom', query: `seed=3&skip=800&quality=3&palette=ink&${o.query}` });
+  await s.load({ scene: 'custom', query: `${/(^|&)seed=/.test(o.query) ? '' : 'seed=3&'}skip=800&quality=3&palette=ink&${o.query}` });
   for (let step = 0; step < o.steps; step += 10) {
     await s.page.evaluate(() => { const st = window.battlebike.state; st.obstacles.length = 0; st.alive = true; });
     await s.step(10);
