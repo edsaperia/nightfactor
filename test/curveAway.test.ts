@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  AWAY_CLEAR, AWAY_END, AWAY_START, awayDistance, awayGone, awayShare, GATE_BACK, GATE_LEN, GATE_WIDE, IN_FROM, inShare, JOIN_IN_LINE, JOIN_LEAD,
+  AWAY_CLEAR, AWAY_END, AWAY_START, awayBranch, awayDistance, awayGone, awayShare, GATE_BACK, GATE_LEN, GATE_WIDE, IN_FROM, inShare, JOIN_IN_LINE, JOIN_LEAD,
   joinDebug, joinKind, MOUTH_FROM, MOUTH_TO, planJoin, SLOT_REACH, type JoinPlan,
 } from '../src/render/curveAway';
-import { createState, step, type Intent } from '../src/sim/sim';
+import { createState, roadView, step, type AuxRoad, type Intent } from '../src/sim/sim';
 import { tuning } from '../src/sim/tuning';
 
 describe('the branch you did not take curves away', () => {
@@ -70,6 +70,41 @@ describe('the branch you did not take curves away', () => {
     expect(s.alive).toBe(true);
     expect(dropped).toBeGreaterThanOrEqual(6);
   });
+
+  it('keeps drawing the road merging into yours to its merge, after the rules forget its fork\'s other branch (Ed, 2026-12-10, seed 94112)', () => {
+    // A joining road merges 360 to 540 m past its fork (connectorMin, connectorMax), and the rules drop the branch
+    // not taken 500 m past it: World.awayShift used to judge the joining road against that branch's record, gone
+    // with it, so for its last metres before the merge the road coming in vanished, then reappeared as your road.
+    const t = { ...tuning, startScore: 2 };
+    expect(t.connectorMax).toBeGreaterThan(500);
+    let late = 0;
+    for (const seed of [94112, 5258]) {
+      const s = createState(seed, t);
+      s.nextRowD = Infinity;
+      let wobble = 0;
+      while (s.dist < 15000) {
+        const intents: Intent[] = [];
+        if (++wobble % 200 === 0) intents.push({ type: 'lane', dir: wobble % 400 ? 1 : -1 });
+        step(s, intents, t);
+        const view = roadView(s);
+        // The fork whose branch not taken is still in the side roads, as World.planAway finds it.
+        let split: AuxRoad | undefined;
+        for (const a of view.aux) if (a.kind === 'split' && (!split || a.d > split.d)) split = a;
+        const leaving = split ? { d: split.d, mine: (split.side > 0 ? 'left' : 'right') as 'left' | 'right' } : null;
+        for (const a of view.aux) {
+          if (a.kind !== 'join' || a.d <= s.dist) continue;
+          const wide = view.road.find((r) => r.d === a.d);
+          if (!wide || wide.level !== a.level || a.left < wide.left || a.right > wide.right) continue;
+          if (!view.aux.some((b) => b.kind === 'split' && b.d === a.fork?.d)) late++;
+          for (let D = s.dist; D <= a.d; D += 5) {
+            expect(awayBranch(a, D, view.road, leaving), `seed ${seed}: the road merging at ${a.d.toFixed(0)} m, ${D.toFixed(0)} m along`).not.toBe('gone');
+          }
+        }
+      }
+    }
+    // The case Ed met came up: a road still coming in after its fork's other branch was forgotten.
+    expect(late).toBeGreaterThan(0);
+  }, 120_000); // (two long seeded rides: about 50 s on the checks machine)
 });
 
 describe('every joining road starts out of sight (Ed, 2026-12-07: "mostly seen ones that just start from the air")', () => {
