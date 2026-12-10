@@ -31,18 +31,6 @@ export const SQ = 1 / 1.3;
  * any model is built (`setModelLane`, called by the View and the garage); a live binding, so every
  * model built after reads the new value.
  */
-/**
- * How a lane a legged or tracked machine blocks must read from the rider's seat (Ed, 2026-12-10: "The standing mechs I
- * have seen look like their feet are blocks", "Can we relax this rule to a degree and do a redesign pass?"): not
- * solid, but no way through. Seen from behind at ride height (the road to a rider's head, `top` model units: the
- * drawing is 1.25 wider and 1.3 taller, so 1.15 is 1.87 m), across the lane's width (`span` either side of its centre,
- * a little inside the hit-box's 1.1), anywhere along its hit-box: no clear opening from the road to `top` wider than
- * `opening` (0.48 units, 0.6 m drawn: a bike and rider are about 0.8 m wide), and at least `cover` of the lane's width
- * met by legs, feet or what it stands among. Daylight between legs and round feet is fine within that.
- * test/solidLanes.test.ts holds every mech to it; the rest of the catalogue stays solid.
- */
-export const LANE_READS_BLOCKED = { top: 1.15, span: 1.0, opening: 0.48, cover: 0.5 };
-
 export let COLUMN = tuning.laneWidth / 1.25;
 
 // --- Colours -----------------------------------------------------------------

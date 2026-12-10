@@ -1485,8 +1485,9 @@ export function sole(k: Kit, at: V3, size: [number, number]): void {
  * city (towers with lit windows, a dome, masts with red lamps, a crane) and gun turrets at the front corners, the main
  * one turning toward the riders (fight marks). Its lanes are `col` apart from x 0 (its leftmost lane). `gait` says what
  * each foot does, 3 × the left foot's + the right's (0 stays, 1 stomps, 2 lifts): a moving foot's two pillars rise
- * together, their soles lit, the rubble and shields in their lanes sinking while they are up, a shadow on those lanes.
- * Below 2.0 units only its footings, shields and rubble, each within its foot's lanes; nothing under the open middle.
+ * together, their soles lit, a shadow on those lanes. Below 2.0 units only its footings (a sole plate, toes, a heel) and
+ * what a standing foot stands among (the redesign pass, 2026-12-10: no shields), each within its foot's lanes; nothing
+ * under the open middle.
  * Builds: 0 as found, 1 another pose, 2 burning.
  */
 export function fortressMech(k: Kit, H: number, n: 3 | 4 | 5, gait: number, b: number, rng: Rng, col: number, halfLength: number, faction?: Faction): MachineBuilt {
@@ -1535,25 +1536,24 @@ export function fortressMech(k: Kit, H: number, n: 3 | 4 | 5, gait: number, b: n
         k.tint = 0;
         for (let r = 0; r < 2; r++) k.box('glow', r === 0 ? L.amber : LX.reflect, [cx, 0.8 + r * 0.5, z + zf * Math.min(0.66 * s, 1.0) + zf * 0.01], [lower - 0.3, 0.07, 0.02]);
         k.tint = f.tint;
-        k.box('paint', C.dark, [cx, 0.22, z], [2 * reach, 0.36, Math.min(2.4 * s, 3.2)]);
+        // The footing (the redesign pass, 2026-12-10): a low sole plate across the foot's lanes, broad toes at its front
+        // (two to a lane), a heel block behind; its sole lit.
+        const fl = Math.min(2.4 * s, 3.2);
+        k.box('paint', C.dark, [cx, 0.14, z], [2 * reach, 0.28, fl * 0.75]);
+        const toes = foot.length * 2;
+        for (let t = 0; t < toes; t++) block(k, C.gunmetal, [cx - reach + (t + 0.5) * (2 * reach / toes), 0.26, z - fl * 0.42], [2 * reach / toes - 0.08, 0.5, fl * 0.3], 0.3);
+        block(k, C.gunmetal, [cx, 0.3, z + fl * 0.42], [lower, 0.6, fl * 0.25], 0.3);
         sole(k, [cx, 0.02, z], [2 * reach - 0.3, Math.min(2.2 * s, 3.0)]);
       };
       if (moving) part(f, moving, [cx, knee, z], null, leg);
       else leg();
     }
-    // Each lane under the foot closed at ride height: an armour shield between the pillars and the rubble it stands in,
-    // sinking away while a moving foot is up; that lane's shadow where the foot comes down.
+    // No shields (Ed, 2026-12-10, the redesign pass): its pillars and footings close the lanes under a foot; a standing
+    // foot's lanes now and then hold what it stands among; a moving foot's lanes have their shadow where it comes down.
     for (const l of foot) {
       const x = lanes[l];
-      const shut = (): void => {
-        k.box('paint', dim(paint, 0.6), [x, 0.95, 0], [2.0, 1.9, 0.35 * s]);
-        k.box('glow', LX.reflect, [x, 0.5, 0.18 * s + 0.01], [1.6, 0.07, 0.01]);
-        k.side('paint', C.concrete, [[-1.8 * s, 0], [-1.0 * s, Math.min(0.9 * s, 1.4)], [0.5 * s, Math.min(1.1 * s, 1.6)], [1.6 * s, 0]], 2.1, x);
-      };
-      if (moving) {
-        part(f, does[i] === 1 ? 'mechRubbleStomp' : 'mechRubbleLift', [x, deckY, 0], null, shut);
-        for (const zf of [-1, 1]) k.put('paint', 0x060607, cylGeo(16), [x, 0.012, zf * legZ], [1.9, 0.02, Math.min(2.8, 2.6 * s)]);
-      } else shut();
+      if (moving) for (const zf of [-1, 1]) k.put('paint', 0x060607, cylGeo(16), [x, 0.012, zf * legZ], [1.9, 0.02, Math.min(2.8, 2.6 * s)]);
+      else standAmong(f, x, 0, 0.6);
     }
   });
   // The deck across every lane, over the riders' heads: armoured flanks, a lit edge, hazard chevrons over an open middle.

@@ -63,11 +63,6 @@ export interface Variant {
   /** a striding mech whose foot moves (tuning.mechStomp, mechLift): worn only by such a piece (`dressFor`), never picked by chance */
   foot?: boolean;
   /**
-   * a legged machine (the mechs but the giants, whose footings are their feet): the lanes it blocks need only read as
-   * blocked from the rider's seat, not stand solid (obstacleKit.ts `LANE_READS_BLOCKED`; Ed, 2026-12-10)
-   */
-  legs?: boolean;
-  /**
    * As a colossus (tuning.hugeVehicles, from 211): the height it is built to at the bottom of the huge band, model
    * units, and how much taller each decade of its number makes it (`colossusTier`), as a share of that. Without it,
    * a big machine drawn as a colossus is 1.6 times its own class's height, 8% taller a decade.
@@ -1479,9 +1474,6 @@ export const CATALOGUE: Variant[] = [
   ...TANKS,
   ...MACHINES,
 ];
-/** The legged machines (`Variant.legs`): every mech in the catalogue but the giants (fortressMech) and the felled. */
-const LEGGED = /^(war-mech|line-mech|light-mech|scout-heavy|scout-truck|siege-mech|bastion-|hunker-|ovoid-|hunch-|stilt-)/;
-for (const v of CATALOGUE) if (LEGGED.test(v.id)) v.legs = true;
 
 /** The ladder's cylinder, reused. */
 const BUILDERS_CYL = new THREE.CylinderGeometry(0.5, 0.5, 1, 12);
