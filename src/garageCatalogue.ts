@@ -323,6 +323,7 @@ export function catalogueSheet(renderer: THREE.WebGLRenderer, scene: THREE.Scene
   if (params.has('hazard')) obstacles.hazard = Number(params.get('hazard'));
   obstacles.hazardCalm = params.has('hzcalm') ? Number(params.get('hzcalm')) || 0 : 1;
   if (params.has('mechmotion')) obstacles.mechMotion.value = Number(params.get('mechmotion')) || 0;
+  if (params.has('mechtrack')) obstacles.mechTrack.value = Number(params.get('mechtrack')) || 0;
   if (params.has('obstaclemotion')) obstacles.idleRate = Number(params.get('obstaclemotion')) || 0;
   const models = new Map<number, Model>();
   const bare = new Set<number>();

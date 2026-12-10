@@ -29,6 +29,10 @@ const SCENES = [
   ...['bulwark', 'longbow', 'stevedore', 'warden', 'brute', 'hailstorm'].map((d) => ({ name: d, query: `mech=${d}&mechface=toward`, hold: true, shots: EVERY(8, 20), stand: [[-2, 24, 50020], [2, 30, 50021]] })),
   // Riding up to and past two mechs facing you: their heads follow the riders.
   { name: 'pass', query: 'mechface=toward', hold: false, shots: EVERY(10, 12), stand: [[-2, 70, 50022], [2, 78, 50023]] },
+  // Riding up from 200 to 260 m out (Ed, 2026-12-10: "I also don't see enough mechs turning at the waist as I
+  // approach"): their torsos swing round toward the riders, or sweep, or spin.
+  { name: 'approach', query: 'mechface=toward', hold: false, shots: EVERY(18, 15), stand: [[-2, 200, 50030], [2, 215, 50031], [-1, 235, 50032], [1, 250, 50033], [-2, 262, 50034]] },
+  { name: 'approachaway', query: 'mechface=away', hold: false, shots: EVERY(18, 15), stand: [[-2, 200, 50040], [2, 215, 50041], [-1, 235, 50042], [1, 250, 50043]] },
 ];
 
 function args() {

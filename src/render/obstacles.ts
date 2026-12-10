@@ -545,6 +545,11 @@ export class Obstacles {
   private moving: Record<'paint' | 'metal' | 'glow', THREE.Material>;
   /** how much the heavy mechs move (\`look.mechMotion\`, which the view copies in; 0 still) */
   readonly mechMotion = { value: 1 };
+  /** how much the heavy mechs' torsos turn toward the riders, sweep or spin (\`look.mechTrack\`; 0 the idle twist alone) */
+  readonly mechTrack = { value: 1 };
+  /** the riders' speed (m/s), from how far they went in the last frame: a mech's torso swings round in about a second */
+  readonly mechSpeed = { value: 55 };
+  private lastDist = Number.NaN;
   /**
    * The idle motion's own clock (`uIdleTime`): it runs at `idleRate` times real time, so the rate can be tuned
    * without the turns jumping. `idleRate` is `look.obstacleMotion` (1 by default, 0 still), which the view copies in.
@@ -642,7 +647,7 @@ float lightLevel(float b) {
       const c = m.clone();
       c.onBeforeCompile = withBend((shader: THREE.WebGLProgramParametersWithUniforms) => {
         hook(shader);
-        addMotion(shader, this.time, this.mechMotion, this.idleTime);
+        addMotion(shader, this.time, this.mechMotion, this.idleTime, this.mechTrack, this.mechSpeed);
       });
       markNearFade(c);
       const own = c.customProgramCacheKey;
@@ -1044,6 +1049,12 @@ float lightLevel(float b) {
   ): void {
     this.time.value += dt;
     this.idleTime.value += dt * this.idleRate;
+    // The riders' speed, eased (a jump in the distance, a respawn or a new run, is not a speed).
+    if (dt > 0 && Number.isFinite(this.lastDist)) {
+      const v = (dist - this.lastDist) / dt;
+      if (v >= 0 && v < 400) this.mechSpeed.value += (v - this.mechSpeed.value) * Math.min(1, dt * 4);
+    }
+    this.lastDist = dist;
     const t = this.time.value;
     this.buildSpent = 0;
     this.repaint();
