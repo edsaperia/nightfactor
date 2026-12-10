@@ -221,7 +221,8 @@ if (params.get('machines') === '0') tuning.bigMachines = false;
 if (params.has('giant') && params.get('giant') !== 'near') tuning.mechGiants = params.get('giant') === 'often' ? 1 : Number(params.get('giant')) || 0;
 // ?stomp=often / ?lift=often: every mech that can stomps a foot into the open lane beside it / lifts a foot
 // (tuning.mechStomp, mechLift), for review among the mechs; ?stomp=0 / ?lift=0 none, or a share.
-// ?stomp=near / ?lift=near: a two-lane titan 300 m ahead across the lead bike's lane and the next, its foot there moving.
+// ?stomp=near / ?lift=near: a two-lane titan 300 m ahead across the lead bike's lane and the next, its foot there moving,
+// walking toward you (&walk=away: away; since rules 19 only a walker has a moving foot).
 for (const [key, field] of [['stomp', 'mechStomp'], ['lift', 'mechLift']] as const) {
   const v = params.get(key);
   if (v !== null && v !== 'near') tuning[field] = v === 'often' ? 1 : Number(v) || 0;
@@ -321,7 +322,8 @@ if (params.get('bodies') === '0') look.riderBodies = false;
     if (params.get(kind) !== 'near') continue;
     const road = roadAt(state, state.dist + 300);
     const lane = Math.max(road.left, Math.min(road.right - 1, state.lead));
-    placeFootMech(state, lane, lane + 1, state.dist + 300, kind, 151, walkNear);
+    // (only a walker has a moving foot since rules 19: toward you unless ?walk=away)
+    placeFootMech(state, lane, lane + 1, state.dist + 300, kind, 151, walkNear ?? -1);
   }
   if (wall === 'often') {
     tuning.wallFirstRow = 2;
