@@ -51,7 +51,7 @@ const SCENES = [
     { off: 1, ahead: 70, level: 53, kind: 'heavy', model: 'old-tanker' },
     { off: 1, ahead: 100, level: 47, kind: 'heavy', model: 'tank', more: [53] },
     { off: -2, ahead: 104, level: 59, kind: 'heavy', model: 'apc', more: [61] },
-    { off: -1, ahead: 132, level: 47, kind: 'heavy', model: 'mech-hauler' },
+    { off: -1, ahead: 132, level: 47, kind: 'heavy', model: 'scout-heavy' },
   ] },
   // A titan's arch over the lead bike's lane, ridden through.
   { name: 'arch-ride', query: 'score=193&palette=ink&lanes=7', shots: [20, 44, 62, 70], stand: [

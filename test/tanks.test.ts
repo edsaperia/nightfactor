@@ -30,7 +30,8 @@ describe('tanks', () => {
 
   it('take the shares of their classes the weights give', () => {
     const expected: [SizeClass, 1 | 2 | 3, number][] = [
-      ['car', 1, 1.5 / 23.5], ['van', 1, 1.5 / 12.5], ['truck', 1, 1.5 / 11.5], ['heavy', 1, 1.5 / 9.5], ['war', 1, 1 / 4],
+      ['car', 1, 1.5 / 23.5], ['van', 1, 1.5 / 12.5], ['truck', 1, 1.5 / 12.5], ['heavy', 1, 1.5 / 9.5], ['war', 1, 1 / 4],
+      // (One lane, large: a scout mech among the trucks since 2026-12-10, question 567, weight 1.)
       // (Two lanes, large: the long vehicles on their sides there, the bus, lorry and tram, became long vehicles on a diagonal,
       // worn only where the rules lay one so: Ed, 2026-12-10, question 566. The level pieces left: four among the trucks, six among the heavy.)
       ['van', 2, 1 / 3], ['truck', 2, 1 / 4], ['heavy', 2, 1 / 6], ['war', 2, 1 / 3], ['titan', 3, 1.5 / 5.5],

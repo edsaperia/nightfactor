@@ -15,11 +15,11 @@ import { STAGE_VARIANTS, type Stage } from '../sim/stages';
 import { CLASS_SHAPE, classForLevel, colossusTier, hugeKind, hugeStackHeight, PILLAR_DECK, type MachineClass, type SizeClass } from '../sim/sizeClasses';
 import { launchCrawler, militaryTransporter, radarCrawler, siegeTower } from './hugeVehicles';
 import { aim, tankBody, TANK_PAINTS, type TankSpec, type TankState, type TankStyle } from './tanks';
-import { FACTION_IDS, FACTIONS, felledMech, type Faction, heavyMech, linePlan, MECH_DESIGNS, planName, MECH_NAMES, type MechDesign, type MechFoot } from './mechs';
+import { FACTION_IDS, FACTIONS, felledMech, type Faction, heavyMech, linePlan, scoutMech, MECH_DESIGNS, planName, MECH_NAMES, type MechDesign, type MechFoot } from './mechs';
 import { CAMO_PATTERNS, CAMO_SETS, HAZARD_SET } from './camo';
 import { AMBER, BUILDERS, buildSpire, buildStack, C, Kit, type Model } from './obstacleModels';
 import {
-  apc, armouredCar, arrowBoard, CHAR, LX, OLIVE, belly, jerseyBlock, trike, barricadeBlock, barricadeSegment, bikeWreck, CAR_PAINTS, collapsedScaffold, COLUMN, cone, drum, fallenGantry, FADED, fire,
+  apc, armouredCar, arrowBoard, CHAR, LX, OLIVE, jerseyBlock, trike, barricadeBlock, barricadeSegment, bikeWreck, CAR_PAINTS, collapsedScaffold, COLUMN, cone, drum, fallenGantry, FADED, fire,
   generator, kiosk, launcher, marketStall, overpassPillar, POLICE, posed, roadSign, scooterPile, skipBin, tank, TAXI, trestle,
   trolley, truck, turned, tyreStack, vending, skewed, type Barricade, type Body, type Gate, type CarSpec, type Pose,
 } from './obstacleKit';
@@ -159,6 +159,21 @@ const MECH_PARTS = PREVIEW_PARAMS?.get('mechparts') !== '0';
  * the demolition mech's fists hang too low for the lane (mechs.ts `armsFor`): those mechs carry other arms there.
  */
 const LINE_WAR = 2.4;
+/**
+ * A scout mech (mechs.ts `scoutMech`; the scout class, 37 to 97, Ed 2026-12-10, question 567): facing away or toward
+ * you and in a faction's livery from the build's dice, as the heavy mechs are.
+ */
+function scoutOf(k: Kit, H: number, b: number, rng: Rng): MachineBuilt {
+  const toward = range(rng, 0, 1) < 0.5;
+  const picked = pick(rng, FACTION_IDS);
+  const faction = MECH_FACTION === 'none' ? undefined : (FACTION_IDS as string[]).includes(MECH_FACTION ?? '') ? (MECH_FACTION as Faction) : picked;
+  return scoutMech(k, H, b % 3, rng, 0, MECH_FACE ? MECH_FACE === 'toward' : toward, faction);
+}
+/** The scouts' heights against their class's box: 5.3 units at 37 to 46 (the truck box), 6.5 at 47 to 61, 7.2 at 67 to 97. */
+const SCOUT = 2.6;
+const SCOUT_INDUSTRY = 1.8;
+const SCOUT_BUILDS = (b: number) => ['as found', 'another pose', 'burning'][b % 3];
+
 /** A striding mech's moving foot from its build (`FOOT_VARIANTS`): 0 stomps on the left, 1 on the right, 2 and 3 lift. */
 const footOfBuild = (b: number): MechFoot => ({ side: b % 2 ? 1 : -1, stomp: b < 2 });
 const FOOT_BUILD_NAMES = ['stomps on the left', 'stomps on the right', 'lifts on the left', 'lifts on the right'];
@@ -168,12 +183,11 @@ function felledOf(k: Kit, box: Box, lanes: 2 | 3, b: number, rng: Rng): MachineB
 }
 
 /**
- * A light mech's height against its class's box (the industry box, 4.0 units): 8 units, two thirds of a titan's heavy
- * mech (1.7 times the titans' 7.0); striding over two lanes 9.6 (the titan's 14.7). Only the designs that keep
- * everything below 2.0 units in their lane at that size: Warden's blade and Brute's fists hang to about 1.4 there (they
- * need 11 units or more), and Stevedore is the dock mech in industrial yellow.
+ * A striding light mech's height against its class's box (the industry box, 4.0 units): 9.6 units (the titan's 14.7);
+ * the one-lane light mechs are scouts now (`scoutOf`). Only the designs that keep everything below 2.0 units in their
+ * lanes at that size: Warden's blade and Brute's fists hang too low there, and Stevedore is the dock mech in
+ * industrial yellow.
  */
-const LIGHT_MECH = 2.0;
 const LIGHT_STRIDE = 2.4;
 export const LIGHT_DESIGNS: readonly MechDesign[] = ['bulwark', 'longbow', 'hailstorm'];
 
@@ -251,7 +265,9 @@ export const MACHINES: Variant[] = [
   // The crawler crane, boom down, brought back (Ed, 2026-12-09, question 557: "bring back the crawler crane"): a fifth of
   // the one-lane pieces by weight (2 of 10), the light mechs and the heavy tanks two fifths each.
   machine('crawler-crane', 'crawler crane, boom down', 'industry', 1, 2, crawlerCrane),
-  { ...machine('light-mech', 'light mech', 'industry', 1, 4, (k, box, b, rng) => mechOf(k, box.H * LIGHT_MECH, b, rng, 0, 0, LIGHT_DESIGNS)), tallness: LIGHT_MECH * 1.15 },
+  // The scouts (Ed, 2026-12-10, question 567), in the light mechs' place: one lane (the striding light mechs stay, until
+  // the siege class).
+  { ...machine('light-mech', 'scout mech', 'industry', 1, 4, (k, box, b, rng) => scoutOf(k, box.H * SCOUT_INDUSTRY, b, rng)), builds: 3, buildName: SCOUT_BUILDS, tallness: SCOUT_INDUSTRY * 1.15 },
   {
     ...machine('light-mech-striding', 'light mech striding over two lanes', 'industry', 2, 1, (k, box, b, rng) => mechOf(k, box.H * LIGHT_STRIDE, b, rng, COLUMN / 2, COLUMN / 2, LIGHT_DESIGNS)),
     tallness: LIGHT_STRIDE * 1.15,
@@ -1283,13 +1299,10 @@ export const CATALOGUE: Variant[] = [
       return { top: box.H, debris: C.gunmetal, lightPower: 26 };
     },
   },
-  {
-    id: 'mech-hauler', name: 'delivery mech', classes: ['heavy'], lanes: 1, weight: 1, builds: 1,
-    build(k, box) {
-      deliveryMech(k, box);
-      return { top: box.H, debris: C.armour, light: new THREE.Color(1, 0.2, 0.15), lightPower: 30 };
-    },
-  },
+  // The scouts (Ed, 2026-12-10, question 567: "small digitigrade biped, open frame, cockpit pod"), in the delivery mech's
+  // place at 47 to 61 and among the trucks of 37 to 46.
+  { id: 'scout-heavy', name: 'scout mech', classes: ['heavy'], lanes: 1, weight: 1, builds: 3, buildName: SCOUT_BUILDS, tallness: SCOUT * 1.15, build: (k, box, b, rng) => scoutOf(k, box.H * SCOUT, b, rng) },
+  { id: 'scout-truck', name: 'scout mech', classes: ['truck'], lanes: 1, weight: 1, builds: 3, buildName: SCOUT_BUILDS, tallness: SCOUT * 1.15, build: (k, box, b, rng) => scoutOf(k, box.H * SCOUT, b, rng) },
   {
     id: 'old-tanker', name: 'leaking hydrogen tanker', classes: ['heavy'], lanes: 1, weight: 1, builds: 1,
     build(k, box, b, rng, skew) {
@@ -1363,35 +1376,6 @@ export const CATALOGUE: Variant[] = [
 /** The ladder's cylinder, reused. */
 const BUILDERS_CYL = new THREE.CylinderGeometry(0.5, 0.5, 1, 12);
 
-/** A squat delivery mech hauling a container on its back, walking legs folded, beacons failing. */
-function deliveryMech(k: Kit, box: Box): void {
-  const L = box.L;
-  const hw = box.W;
-  const ch = box.H * 0.62;
-  k.tint = 0.6;
-  k.box('paint', FADED.mustard, [0, box.H - ch / 2, 0.6], [hw * 1.9, ch, L * 1.5]);
-  k.tint = 0;
-  for (let i = 0; i < 12; i++) for (const x of [-1, 1]) k.box('paint', 0x6a5a26, [x * (hw * 0.95 + 0.012), box.H - ch / 2, 0.6 - L * 0.75 + (i / 11) * L * 1.5], [0.025, ch - 0.1, 0.1]);
-  k.box('metal', C.armour, [0, box.H * 0.3, -L * 0.72], [hw * 1.4, box.H * 0.45, 1.6]);
-  k.box('metal', C.glass, [0, box.H * 0.36, -L * 0.72 - 0.81], [hw * 1.0, 0.25, 0.02]);
-  lamp(LXK.red, [0, box.H * 0.36, -L * 0.72 - 0.83], [hw * 0.8, 0.06, 0.01], k, k.failing());
-  for (const x of [-1, 1]) {
-    for (const z of [-L * 0.55, L * 0.15, L * 0.85]) {
-      k.beam('metal', C.armour, [x * hw * 0.8, box.H * 0.3, z], [x * hw * 1.0, box.H * 0.12, z + 0.4], 0.22);
-      k.beam('metal', C.gunmetal, [x * hw * 1.0, box.H * 0.12, z + 0.4], [x * hw * 0.95, 0, z + 0.7], 0.18);
-      k.box('paint', C.dark, [x * hw * 0.95, 0.05, z + 0.75], [0.35, 0.1, 0.45]);
-    }
-  }
-  for (const x of [-1, 1]) k.lamp([x * hw * 0.8, box.H + 0.1, L * 0.6 + L * 0.7], x < 0 ? 1 : 2, 0.2);
-  k.tag([hw * 0.95 + 0.03, box.H - ch * 0.5, 0.6], 2.4, ch * 0.6, 'x', 3);
-  // The parcels it carries, stacked under its body between its legs down to the road (nothing to ride between).
-  for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) k.box('paint', pick(k.seeds, [C.cardboard, 0x6a5a3a, 0x7a6a4a]), [(j - 0.5) * hw * 0.8, (box.H - ch) * (0.25 + 0.5 * (i % 2 ? 0.98 : 0)) , -L * 0.4 + i * L * 0.55], [hw * 0.78, (box.H - ch) * 0.48, L * 0.5], [0, range(k.seeds, -0.08, 0.08), 0]);
-  belly(k, -hw * 0.75, hw * 0.75, -L * 0.6, L * 0.95, (box.H - ch) * 0.98, C.cardboard);
-}
-const LXK = { red: new THREE.Color(2.2, 0.12, 0.1) };
-function lamp(colour: THREE.Color, at: [number, number, number], size: [number, number, number], k: Kit, blink = 0): void {
-  k.box('glow', colour, at, size, [0, 0, 0], blink);
-}
 
 // --- Huge one-lane: the ladder of towers, from 67 -----------------------------------------
 

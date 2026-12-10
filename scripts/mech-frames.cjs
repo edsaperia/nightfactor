@@ -27,6 +27,9 @@ const SCENES = [
   { name: 'away', query: 'mechface=away', hold: true, shots: EVERY(12, 15), stand: [[-2, 30, 50013], [2, 36, 50014], [1, 50, 50018]] },
   // One design each, facing you, close.
   ...['bulwark', 'longbow', 'stevedore', 'warden', 'brute', 'hailstorm'].map((d) => ({ name: d, query: `mech=${d}&mechface=toward`, hold: true, shots: EVERY(8, 20), stand: [[-2, 24, 50020], [2, 30, 50021]] })),
+  // Scout mechs in play (the scout class): three at 53 (where the delivery mech was) and three at 79 (the light mechs' place).
+  { name: 'scouts53', kind: 'heavy', level: 53, query: '', hold: true, shots: [20, 40], stand: [[-2, 26, 60006], [2, 34, 60021], [0, 48, 60033]] },
+  { name: 'scouts79', kind: 'industry', level: 79, query: '', hold: true, shots: [20, 40], stand: [[-2, 26, 60001], [2, 34, 60006], [0, 48, 60008]] },
   // Five mechs 40 to 110 m ahead, held, each in its faction's livery and pattern (camo.ts; `--query faction=legion` for one).
   { name: 'liveries', query: '', hold: true, shots: [20, 40], stand: [[-2, 40, 50050], [2, 48, 50051], [-1, 70, 50052], [1, 85, 50053], [0, 110, 50054]] },
   // Riding up to and past two mechs facing you: their heads follow the riders.
@@ -70,19 +73,19 @@ async function main() {
       page.on('pageerror', (e) => console.error(`${scene.name}: ${e}`));
       await page.addInitScript(harness);
       await page.addInitScript(() => { window.__noLoader = true; });
-      await page.goto(`http://127.0.0.1:${port}/index.html?seed=3&skip=600&quality=3&forks=0&score=163&palette=ink&lanes=7&${scene.query}&${o.query}`);
+      await page.goto(`http://127.0.0.1:${port}/index.html?seed=3&skip=600&quality=3&forks=0&score=${scene.level ?? 163}&palette=ink&lanes=7&${scene.query}&${o.query}`);
       await page.waitForFunction(() => window.battlebike && window.battlebike.view);
       await page.evaluate(() => document.fonts.ready);
       await page.addStyleTag({ content: '#banner { display: none !important; }' });
       await page.evaluate(() => { window.__bench.sync = () => {}; });
       await page.evaluate(() => window.__bench.step(5));
-      await page.evaluate(({ stand }) => {
+      await page.evaluate(({ stand, kind, level }) => {
         const s = window.battlebike.state;
         for (let i = s.obstacles.length - 1; i >= 0; i--) if (s.obstacles[i].wall === undefined) s.obstacles.splice(i, 1);
         const lane0 = s.lead;
         window.__mechs = [];
         const put = (id, lane, ahead) => {
-          const o = { id, kind: 'titan', row: -1, lane, d: s.dist + ahead, level: 163, size: 1, passed: false, v: 0, targetV: 0, targetLane: lane, signal: 0, think: 0 };
+          const o = { id, kind: kind ?? 'titan', row: -1, lane, d: s.dist + ahead, level: level ?? 163, size: 1, passed: false, v: 0, targetV: 0, targetLane: lane, signal: 0, think: 0 };
           s.obstacles.push(o);
           window.__mechs.push([o, ahead]);
           return o;
@@ -95,7 +98,7 @@ async function main() {
             a.pair = b.id; a.pairLane = b.lane; b.pair = a.id; b.pairLane = a.lane;
           } else put(id, lane, ahead);
         }
-      }, { stand: scene.stand });
+      }, { stand: scene.stand, kind: scene.kind, level: scene.level });
       const client = await context.newCDPSession(page);
       const last = Math.max(...scene.shots);
       for (let f = 1; f <= last; f++) {

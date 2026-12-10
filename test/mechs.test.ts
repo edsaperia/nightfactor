@@ -58,6 +58,8 @@ describe('heavy mechs', () => {
     // The light mechs of 67 to 97 (Ed, 2026-12-09), and as colossi.
     ['light-mech', 'industry', 0, 0, MECH_LANE], ['light-mech', 'colossus', 0, 0, MECH_LANE], ['light-mech', 'colossus', 8, 0, MECH_LANE],
     ['light-mech-striding', 'industry', 0, COLUMN / 2, COLUMN / 2 + MECH_LANE], ['light-mech-striding', 'colossus', 8, COLUMN / 2, COLUMN / 2 + MECH_LANE],
+    // The scouts of 37 to 61 (Ed, 2026-12-10, question 567; the 67 to 97 ones are 'light-mech').
+    ['scout-truck', 'truck', 0, 0, MECH_LANE], ['scout-heavy', 'heavy', 0, 0, MECH_LANE],
   ];
   for (const [id, cls, tier, cx, lane] of cases) {
     it(`${id} as ${cls}${tier ? ` (tier ${tier})` : ''}: every design and build keeps to its lanes below ${MECH_CLEAR}`, () => {
@@ -65,7 +67,8 @@ describe('heavy mechs', () => {
         const m = variantModel(byId(id), b, cls, variation, tier);
         const r = reach(m, cx, MECH_CLEAR);
         expect(r.low, `variation ${variation} build ${b}: ${r.low.toFixed(2)} at ${r.at}`).toBeLessThanOrEqual(lane + 1e-3);
-        expect(r.span).toBeGreaterThan(lane + 1);
+        // Broad above a bike (the scouts are small: they need not be).
+        if (!id.startsWith('scout')) expect(r.span).toBeGreaterThan(lane + 1);
         // Nothing drawn above its top (the number floats there; clearance.ts keeps footbridges off by it).
         expect(r.high, `variation ${variation} build ${b}`).toBeLessThanOrEqual(m.top + 1e-3);
       }
@@ -200,6 +203,8 @@ describe('heavy mechs moving', () => {
     // The light mechs of 67 to 97 (Ed, 2026-12-09), and as colossi.
     ['light-mech', 'industry', 0, 0, MECH_LANE], ['light-mech', 'colossus', 0, 0, MECH_LANE], ['light-mech', 'colossus', 8, 0, MECH_LANE],
     ['light-mech-striding', 'industry', 0, COLUMN / 2, COLUMN / 2 + MECH_LANE], ['light-mech-striding', 'colossus', 8, COLUMN / 2, COLUMN / 2 + MECH_LANE],
+    // The scouts of 37 to 61 (Ed, 2026-12-10, question 567; the 67 to 97 ones are 'light-mech').
+    ['scout-truck', 'truck', 0, 0, MECH_LANE], ['scout-heavy', 'heavy', 0, 0, MECH_LANE],
   ];
   for (const [id, cls, tier, cx, lane] of cases) {
     it(`${id} as ${cls}${tier ? ` (tier ${tier})` : ''}, moving: every design and build keeps to its lanes below ${MECH_CLEAR} and under its top`, () => {
