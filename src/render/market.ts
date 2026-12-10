@@ -21,7 +21,7 @@ import * as THREE from 'three';
 import type { Market, Obstacle } from '../sim/sim';
 import { rand } from '../sim/rng';
 import { variantModel, type Variant } from './obstacleCatalogue';
-import { BOX, Kit, type Model, type Slot } from './obstacleModels';
+import { BOX, Kit, LIGHT_KINDS, type Model, type Slot } from './obstacleModels';
 import { LX } from './obstacleKit';
 
 type Colour = number | THREE.Color;
@@ -263,26 +263,53 @@ export function marketStallModel(o: Pick<Obstacle, 'cone' | 'lane'>): Model {
   return variantModel(VARIANTS[marketDesign(o)], 0, 'skip', 0);
 }
 
-/** A string of bulbs and a cable across `span` metres at `height`, sagging `sag`, a bulb every `step`. */
-function lightString(k: Kit, z: number, span: number, height: number, sag: number, step: number, shift: number): void {
-  const n = Math.max(2, Math.round(span / step));
-  const at = (u: number): V3 => [-span / 2 + u * span, height - sag * 4 * u * (1 - u), z];
+/** A point `u` (0 to 1) along a cable from `a` to `b` sagging `sag` in the middle. */
+function along(a: V3, b: V3, sag: number, u: number): V3 {
+  return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u - sag * 4 * u * (1 - u), a[2] + (b[2] - a[2]) * u];
+}
+
+/** A cable from `a` to `b` sagging `sag`, as the kit draws one, in `pieces` straight lengths. */
+function slung(k: Kit, a: V3, b: V3, sag: number, pieces: number, thick: number, colour: Colour): void {
+  for (let i = 0; i < pieces; i++) k.cable(along(a, b, sag, i / pieces), along(a, b, sag, (i + 1) / pieces), 0, thick, colour);
+}
+
+/** A string of bulbs from `a` to `b` sagging `sag`, a bulb every `step` metres, in turn colours from `shift`, on its cable. */
+function lightString(k: Kit, a: V3, b: V3, sag: number, step: number, shift: number): void {
+  const n = Math.max(2, Math.round(Math.abs(b[0] - a[0]) / step));
+  slung(k, a, b, sag, Math.max(1, Math.round(n / 4)), 0.012, 0x0e0e10);
+  for (let i = 1; i < n; i++) {
+    const p = along(a, b, sag, i / n);
+    k.put('glow', BULBS[(i + shift) % BULBS.length], BOX, [p[0], p[1] - 0.12, p[2]], [0.1, 0.12, 0.1]);
+  }
+}
+
+/**
+ * A lit cable from `a` to `b` sagging `sag` (Ed, 2026-12-10: "make the cables have light going along them"): its length
+ * in short glowing pieces, each a running light (LIGHT_KINDS.running) as far along the cable as it is, so pulses of light
+ * travel along it.
+ */
+function litCable(k: Kit, a: V3, b: V3, sag: number, colour: THREE.Color, step = 0.7): void {
+  const n = Math.max(2, Math.round(Math.abs(b[0] - a[0]) / step));
   for (let i = 0; i < n; i++) {
-    const a = at(i / n);
-    const b = at((i + 1) / n);
-    k.cable(a, b, 0, 0.012);
-    k.put('glow', BULBS[(i + shift) % BULBS.length], BOX, [b[0], b[1] - 0.12, b[2]], [0.1, 0.12, 0.1]);
+    const p = along(a, b, sag, (i + 0.5) / n);
+    const q = along(a, b, sag, (i + 1) / n);
+    const len = Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]) * 2;
+    const tilt = Math.atan2(q[1] - p[1], q[0] - p[0]);
+    k.put('glow', colour, BOX, p, [len, 0.035, 0.035], [0, 0, tilt], LIGHT_KINDS.running + Math.min(0.999, i / n));
   }
 }
 
 /** How far each stall along a pavement stands out from the road's edge, metres, and how far apart they are. */
 export const SIDE_OUT = 2.6;
 export const SIDE_PITCH = 4.2;
+/** How far the cables and lights run out sideways past each edge of the road, metres (out of shot: Ed, 2026-12-10). */
+export const SIDE_REACH = 55;
 
 /**
- * The market's surroundings, for one market: stalls along both pavements, and over the road strings of lights and a
- * mess of cables between poles at its edges, in metres about the market's start (x across from the road's centre; z
- * along, -z ahead).
+ * The market's surroundings, for one market: stalls along both pavements (taller and shorter by their dice), and over
+ * the road strings of lights, plain cables and lit ones with light running along them, on poles, reaching sideways past
+ * both pavements until out of shot (Ed: "Cables and lights should continue sideways until out of shot"), in metres about
+ * the market's start (x across from the road's centre; z along, -z ahead).
  */
 function sceneryKit(m: Market, laneWidth: number): Kit {
   const k = new Kit(m.id * 7919 + 13);
@@ -290,24 +317,38 @@ function sceneryKit(m: Market, laneWidth: number): Kit {
   const r = () => ((seed = (Math.imul(seed ^ (seed >>> 15), 0x2c1b3c6d) + 0x6d2b79f5) >>> 0) / 2 ** 32);
   const half = ((m.right - m.left + 1) * laneWidth) / 2;
   const length = m.to - m.from;
-  // Stalls along both pavements, facing the road, turned and set a little apart at random.
+  // Stalls along both pavements, facing the road, turned and set a little apart at random, from three-quarters to half
+  // as tall again as built.
   for (const side of [-1, 1]) {
     for (let z = -12; z <= length + 12; z += SIDE_PITCH * (0.8 + r() * 0.5)) {
       const design = DESIGNS[Math.floor(r() * DESIGNS.length) % DESIGNS.length];
-      k.frame([side * (half + SIDE_OUT + r() * 0.6), 0, -z], [0, side * (Math.PI / 2) + (r() - 0.5) * 0.4, 0], 1.25, () => design.build(k, r));
+      const tall = 0.75 + r() * 0.75;
+      k.frame([side * (half + SIDE_OUT + r() * 0.6), 0, -z], [0, side * (Math.PI / 2) + (r() - 0.5) * 0.4, 0], 1.25, () =>
+        k.stretch([1, tall, 1], () => design.build(k, r)));
     }
   }
-  // Over the road: poles at the edges, strings of bulbs, and cables slung between them every few metres.
-  const span = 2 * half + 2 * SIDE_OUT + 1.5;
+  // Over the road and out past both pavements: poles every 14 to 20 m across, and between each pair a string of bulbs,
+  // a cable or two, and now and then a lit cable, sagging their own ways.
+  const edge = half + SIDE_OUT + 0.75;
+  const xs: number[] = [];
+  for (let x = edge; x < edge + SIDE_REACH; x += 14 + r() * 6) xs.push(x);
+  const poles = [...xs.map((x) => -x).reverse(), ...xs];
   let i = 0;
   for (let z = -6; z <= length + 6; z += 7 + r() * 5, i++) {
-    const h = 5.4 + r() * 0.8;
-    for (const x of [-span / 2, span / 2]) k.box('metal', 0x2e2e32, [x, h / 2, -z], [0.1, h, 0.1]);
-    lightString(k, -z, span, h, 0.6 + r() * 0.4, 0.6, i);
-    // the mess: two or three cables, sagging their own ways, some across at a slant
-    for (let c = 0; c < 2 + Math.floor(r() * 2); c++) {
-      const dz = (r() - 0.5) * 6;
-      k.cable([-span / 2, h - 0.3 - r() * 0.8, -z], [span / 2, h - 0.3 - r() * 0.8, -z - dz], 0.8 + r() * 1.2, 0.02 + r() * 0.02, c % 2 ? 0x101012 : 0x1a1a24);
+    const h = poles.map(() => 5.2 + r() * 1.2);
+    poles.forEach((x, p) => k.box('metal', 0x2e2e32, [x, h[p] / 2, -z], [0.12, h[p], 0.12]));
+    for (let p = 0; p + 1 < poles.length; p++) {
+      const a: V3 = [poles[p], h[p], -z];
+      const b: V3 = [poles[p + 1], h[p + 1], -z];
+      const span = b[0] - a[0];
+      const over = a[0] < 0 && b[0] > 0;
+      // (finer bulbs over the road, where you see them close; coarser out to the sides)
+      lightString(k, a, b, 0.5 + span * 0.03 + r() * 0.3, over ? 0.6 : 1.1, i + p);
+      for (let c = 0; c < (over ? 2 : 1); c++) {
+        const dz = (r() - 0.5) * 5;
+        slung(k, [a[0], a[1] - 0.3 - r() * 0.6, a[2]], [b[0], b[1] - 0.3 - r() * 0.6, b[2] - dz], 0.6 + span * 0.04 + r(), 3, 0.02 + r() * 0.02, c % 2 ? 0x101012 : 0x1a1a24);
+      }
+      if (over || r() < 0.5) litCable(k, [a[0], a[1] - 0.2, a[2]], [b[0], b[1] - 0.2, b[2]], 0.4 + span * 0.04, NEON[(i + p) % NEON.length], over ? 0.6 : 1.0);
     }
   }
   return k;

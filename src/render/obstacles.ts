@@ -684,6 +684,11 @@ float lightLevel(float b) {
   if (kind < 0.5) return 1.0;
   if (kind < 1.5) return uBlinkA;
   if (kind < 2.5) return uBlinkB;
+  if (kind > 4.5) {
+    // running: bright pulses travelling along the cable, four at a time, a soft glow between
+    float x = fract(fract(b) * 4.0 - uTime * 0.45);
+    return 0.12 + 2.4 * smoothstep(0.78, 0.97, x) * (1.0 - smoothstep(0.97, 1.0, x));
+  }
   float tick = floor(uTime * 14.0 + seed);
   if (kind < 3.5) {
     float spell = step(0.8, lHash(seed + floor(uTime * 1.7 + seed)));

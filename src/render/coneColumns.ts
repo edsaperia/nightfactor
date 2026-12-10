@@ -67,6 +67,17 @@ export function columnShift(o: Obstacle): number {
   return ((o.cone.i + o.cone.k) % 2 === 0 ? -1 : 1) * CONE_ZIGZAG;
 }
 
+/**
+ * How tall a column's piece is drawn against its model (Ed, 2026-12-10: "Make some stalls taller, shorter"): a market's
+ * stalls from 0.7 to 1.5 times by their own dice (about a third shorter than built, a third about as built, a third
+ * taller), only up: their footprint, and so their lane, is unchanged. Everything else as built. Drawing only.
+ */
+export function columnTall(o: Obstacle): number {
+  if (o.cone?.of !== 'market') return 1;
+  const u = diceOf(o.cone.col, o.cone.k, o.cone.i + 211);
+  return u < 0.33 ? 0.7 + u * 0.75 : u < 0.66 ? 0.95 + (u - 0.33) * 0.3 : 1.15 + (u - 0.66) * 1.03;
+}
+
 /** How far a market's stall may stand off its lane's centre, metres (Ed: "rotate them so it has a more irregular look"). */
 export const MARKET_SHIFT = 0.12;
 
@@ -151,7 +162,7 @@ export class ConeColumns {
       if (!b.shown.has(o.id) && !b.slots.has(o.id)) {
         if (b.used >= b.cap) this.grow(b, b.cap * 2);
         b.slots.set(o.id, b.used++);
-        this.put(b, b.slots.get(o.id)!, o.d, turnOf(o), (o.lane - b.lane) * tuning.laneWidth + columnShift(o));
+        this.put(b, b.slots.get(o.id)!, o.d, turnOf(o), (o.lane - b.lane) * tuning.laneWidth + columnShift(o), columnTall(o));
         for (const { mesh, src } of b.meshes) mesh.geometry.setDrawRange(0, b.used * (src.index ? src.index.count : src.attributes.position.count));
         b.shown.add(o.id);
       }
@@ -227,7 +238,7 @@ export class ConeColumns {
     const top = drawnTop(model);
     const size = top > TALL_TOP ? 'tall' : 'small';
     const [w, h] = NUMBER_SIZE[size];
-    l.sprite.position.set(at.x, at.y + top * s.y + NUMBER_ABOVE[size] * OBSTACLE_SCALE, -(o.d - dist));
+    l.sprite.position.set(at.x, at.y + top * s.y * columnTall(o) + NUMBER_ABOVE[size] * OBSTACLE_SCALE, -(o.d - dist));
     l.sprite.scale.set(w * NUMBER_SCALE * OBSTACLE_SCALE, h * NUMBER_SCALE * OBSTACLE_SCALE, 1);
     l.sprite.visible = !at.hidden;
   }
@@ -301,10 +312,10 @@ export class ConeColumns {
   }
 
   /** Copy the piece into place `i`, `d` along the road and `across` metres off its lane's centre, turned `turn` about its upright. */
-  private put(b: Batch, i: number, d: number, turn: number, across: number): void {
+  private put(b: Batch, i: number, d: number, turn: number, across: number, tall = 1): void {
     // (the batch is scaled as a piece's visual is: places along it are in model units; across, near enough)
     const along = -(d - b.origin) / OBSTACLE_SCALE;
-    this.m.makeRotationY(turn).setPosition(across / OBSTACLE_SCALE, 0, along);
+    this.m.makeRotationY(turn).scale(this.v.set(1, tall, 1)).setPosition(across / OBSTACLE_SCALE, 0, along);
     this.n.getNormalMatrix(this.m);
     for (const { mesh, src } of b.meshes) {
       const count = src.attributes.position.count;
