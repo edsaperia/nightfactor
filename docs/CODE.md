@@ -33,7 +33,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   skyLook.ts     the skies' pure parts: what each palette's sky holds, the blend between two, the Dirichlet sums the galaxy is
                  drawn from, the lightning (when it strikes, each bolt's shape, the flash, the thunder) (tested)
   sky.ts         the sky as drawn: one full-screen shader at the far plane, behind the range; its light on the rest (skyLight.ts)
-  curveAway.ts   how the branch you did not take bends away behind the towers, and where each joining road comes from (pure functions, tested)
+  curveAway.ts   how the branch you did not take bends away behind the towers, and where each joining road comes from, and which branch each side road goes with (pure functions, tested)
   otherBranch.ts which obstacles are drawn on the branch you did not take (pure, tested)
   city.ts        the towers beside the road, in three layers, built from a library of shapes and merged
   signs.ts       neon signs, road signs and advertising screens, lettered in Chinese
