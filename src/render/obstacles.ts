@@ -62,7 +62,7 @@ const NAMES: Record<ObstacleKind, string> = {
   skip: 'street-food cart', car: 'burning hover-taxi', van: 'stripped delivery pod', container: 'rusting freight pod',
   bus: 'derelict robo-bus', tanker: 'leaking tanker', transporter: 'scrap transporter', stack: 'squatted freight pods',
   crane: 'abandoned crane', mech: 'derelict walker mech', billboard: 'dying holo-billboard', rocket: 'decommissioned rocket',
-  spire: 'decaying mega-spire', rider: 'enemy rider',
+  spire: 'decaying mega-spire', rider: 'enemy rider', traffic: 'running car',
   wreck: 'wreck', carClass: 'car', vanClass: 'van', truck: 'truck or bus', heavy: 'lorry or tanker', pillar: 'overpass pillar',
   industry: 'heavy industrial machine', war: 'war machine', titan: 'titan', colossus: 'colossal vehicle', pole: 'pole (hyperspace)',
 };
@@ -172,6 +172,50 @@ interface Visual {
   lean: number;
   /** a mech's foot about to move in its lane (tuning.mechStomp, mechLift): its pool lit in the hazard colour, and what it was */
   footGlow?: { visible: boolean; color: THREE.Color };
+  /** running cars only (tuning.carTraffic): the indicator on the side it is moving to, and the two brake lights */
+  lamps: { turn: THREE.Sprite; brakes: [THREE.Sprite, THREE.Sprite] } | null;
+  /** running cars only: its speed last frame, and how long its brake lights stay lit */
+  lastV: number;
+  braking: number;
+}
+
+/**
+ * Moving traffic's look (tuning.carTraffic; Ed, 2026-12-10, question 569: "note that cars don't swing the way that
+ * bikes do"): no lean into the turn and no swing past the lane centre. A running car is drawn where the rules have it
+ * (their path eases onto the new lane's centre, never past it: carLaneAt in sim.ts); its body yaws a few degrees into
+ * the move and back, and rolls a little away from it, on its suspension.
+ */
+export const CAR_LOOK = {
+  /** yaw, radians per lane a second sideways, at most `yawMax` (5.5 degrees at the change's quickest, 2.1 lanes a second) */
+  yaw: 0.045,
+  yawMax: 0.1,
+  /** roll away from the move, radians per lane a second, at most `rollMax` (about 1.7 degrees at the quickest) */
+  roll: 0.014,
+  rollMax: 0.035,
+  /** how quickly the pose follows the car's sideways speed, per second */
+  follow: 12,
+  /** indicator flashes a second, and the share of each flash lit */
+  blinkRate: 1.5,
+  blinkOn: 0.55,
+  /** brake lights come on slowing faster than this (m/s each second) or stopped, and stay on this long, seconds */
+  brakeDecel: 1,
+  brakeHold: 0.3,
+  /** the lamps' glow, metres across, and where they sit on the model (its units: tail at +z) */
+  turnSize: 1.1,
+  brakeSize: 0.75,
+  lampY: 0.52,
+  lampZ: 1.8,
+  turnX: 0.62,
+  brakeX: 0.5,
+};
+
+/**
+ * A running car's body as it moves across at `lateral` lanes a second (+ to the right): its yaw (turned into the move;
+ * + turns the nose left, as three.js turns about the upright) and roll (away from the move: + tips the roof left).
+ */
+export function carPose(lateral: number): { yaw: number; roll: number } {
+  const c = THREE.MathUtils.clamp;
+  return { yaw: -c(CAR_LOOK.yaw * lateral, -CAR_LOOK.yawMax, CAR_LOOK.yawMax), roll: c(CAR_LOOK.roll * lateral, -CAR_LOOK.rollMax, CAR_LOOK.rollMax) };
 }
 
 function makeArrowTexture(): THREE.Texture {
@@ -752,7 +796,7 @@ float lightLevel(float b) {
     // seeded runs draw, and \`look.hazard\` 0 must match the look before it exactly.)
     const v: Visual = {
       kind, group, stretch: new THREE.Vector2(1, 1), label, glow, pool, parts: {}, flame: null, model: null, phase: Math.random() * 10, level: 0, oid: -1, bareTop: 0, pairHere: false, small: false, spanIndex: -1, spanLong: false,
-      danger: null, bike: null, bikeHolder: null, arrow: null, lastLane: 0, lean: 0,
+      danger: null, bike: null, bikeHolder: null, arrow: null, lastLane: 0, lean: 0, lamps: null, lastV: 0, braking: 0,
     };
     if (kind === 'rider') {
       v.bikeHolder = new THREE.Group();
@@ -772,12 +816,69 @@ float lightLevel(float b) {
         v.parts[slot] = mesh;
         group.add(mesh);
       }
+      if (kind === 'traffic') {
+        // A running car's lamps: glows like the one over every obstacle (the same program), shown only while lit.
+        const lamp = (mat: THREE.SpriteMaterial) => {
+          const s = new THREE.Sprite(mat);
+          s.visible = false;
+          s.renderOrder = 3;
+          group.add(s);
+          return s;
+        };
+        v.lamps = { turn: lamp(this.lampMaterial('turn')), brakes: [lamp(this.lampMaterial('brake')), lamp(this.lampMaterial('brake'))] };
+      }
     }
     group.add(glow, pool, label);
     // Dissolves where it comes close to the camera, which rides behind and above the bikes (see bend.ts).
     fadeNearCamera(group);
     this.group.add(group);
     return v;
+  }
+
+  private lampMaterials: Partial<Record<'turn' | 'brake', THREE.SpriteMaterial>> = {};
+  /** A running car's lamp's glow: amber for the indicators, red for the brake lights; shared by every running car. */
+  private lampMaterial(which: 'turn' | 'brake'): THREE.SpriteMaterial {
+    return (this.lampMaterials[which] ??= new THREE.SpriteMaterial({
+      map: this.glowTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true,
+      color: which === 'turn' ? new THREE.Color(1, 0.5, 0.08).multiplyScalar(2.4) : new THREE.Color(1, 0.06, 0.04).multiplyScalar(2.2),
+    }));
+  }
+
+  /**
+   * A running car this frame (tuning.carTraffic): its body yawed into a lane change and rolled away from it (never
+   * moved off where the rules have it), its indicator flashing on the side it is moving to while it indicates and
+   * crosses, its brake lights while it slows hard or stands.
+   */
+  private driveCar(v: Visual, o: Obstacle, dt: number, t: number): void {
+    const lateral = dt > 0 ? (o.lane - v.lastLane) / dt : 0;
+    v.lastLane = o.lane;
+    v.lean += (lateral - v.lean) * Math.min(1, dt * CAR_LOOK.follow);
+    const pose = carPose(v.lean);
+    v.group.rotation.set(0, pose.yaw, pose.roll);
+    if (dt > 0) {
+      const decel = (v.lastV - o.v) / dt;
+      v.braking = decel > CAR_LOOK.brakeDecel || o.v < 0.3 ? CAR_LOOK.brakeHold : Math.max(0, v.braking - dt);
+    }
+    v.lastV = o.v;
+    const lamps = v.lamps;
+    if (!lamps) return;
+    const s = v.group.scale;
+    const dir = Math.sign(o.targetLane - o.lane);
+    const lit = dir !== 0 && ((t * CAR_LOOK.blinkRate + v.phase) % 1) < CAR_LOOK.blinkOn;
+    lamps.turn.visible = lit && v.group.visible;
+    if (lit) {
+      lamps.turn.position.set(dir * CAR_LOOK.turnX, CAR_LOOK.lampY, CAR_LOOK.lampZ);
+      lamps.turn.scale.set(CAR_LOOK.turnSize / s.x, CAR_LOOK.turnSize / s.y, 1);
+    }
+    const braking = v.braking > 0 && v.group.visible && !!v.model;
+    for (let i = 0; i < 2; i++) {
+      const b = lamps.brakes[i];
+      b.visible = braking;
+      if (braking) {
+        b.position.set((i ? 1 : -1) * CAR_LOOK.brakeX, CAR_LOOK.lampY, CAR_LOOK.lampZ);
+        b.scale.set(CAR_LOOK.brakeSize / s.x, (CAR_LOOK.brakeSize * 0.7) / s.y, 1);
+      }
+    }
   }
 
   /** Dress a visual in the model for its number. */
@@ -889,6 +990,11 @@ float lightLevel(float b) {
 
   private release(v: Visual): void {
     v.group.visible = false;
+    v.group.rotation.set(0, 0, 0);
+    if (v.lamps) {
+      v.lamps.turn.visible = false;
+      for (const b of v.lamps.brakes) b.visible = false;
+    }
     if (v.kind !== 'rider') this.undress(v);
     if (v.bike && v.bikeHolder) {
       v.bikeHolder.remove(v.bike.group);
@@ -1103,6 +1209,8 @@ float lightLevel(float b) {
         v.group.visible = true;
         v.lastLane = o.lane;
         v.lean = 0;
+        v.lastV = o.v;
+        v.braking = 0;
         this.live.set(o.id, v);
       }
       // A two-lane column whose partner has gone (smashed, or it hit you) stands alone from now on.
@@ -1163,6 +1271,7 @@ float lightLevel(float b) {
       const glitch = Math.sin(t * 3.1 + v.phase * 7) > 0.985 ? 0.35 : 1;
       v.label.material.opacity = (0.86 + 0.14 * Math.sin(t * 31 + v.phase)) * glitch;
 
+      if (o.kind === 'traffic') this.driveCar(v, o, dt, t);
       if (o.kind === 'rider' && v.bike && v.bikeHolder) {
         const lateral = dt > 0 ? (o.lane - v.lastLane) / dt : 0;
         v.lastLane = o.lane;

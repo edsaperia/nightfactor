@@ -14,7 +14,7 @@
  *   node scripts/scene.cjs --scene city,wall,river,pause --size phone,desktop
  *   node scripts/scene.cjs --scene tutorial --card smash --shots 0,60 --inputs 30:back,45:next
  *
- *   --scene a,b       scenes, run in turn (see SCENES below): city, wall, river, fork, hyperspace, pause, tutorial;
+ *   --scene a,b       scenes, run in turn (see SCENES below): city, wall, river, fork, hyperspace, traffic, pause, tutorial;
  *                     or any address with --query alone (--scene custom)
  *   --steps N         steps to run after the scene is loaded (default: the last shot, or 120)
  *   --shots 0,60,120  shoot at these steps (counted from the loaded scene; default: the last step)
@@ -60,6 +60,9 @@ const SCENES = {
   fork: { query: 'seed=3&score=30&quality=3&palette=ink&fork=split' },
   // Hyperspace 450 m ahead, at a number with poles and rings (in it from about step 400).
   hyperspace: { query: 'seed=3&score=30&quality=3&palette=ink&hyperspace=near' },
+  // A running car (tuning.carTraffic) 120 m ahead beside the middle bike, indicating, then moving across into that bike's
+  // lane 1.5 s in (step 90), settled by about step 132; the bikes reach it at about step 210.
+  traffic: { query: 'seed=3&score=30&quality=3&palette=ink&traffic=near' },
   // The city, paused (the pause screen with its posed riders).
   pause: { query: 'seed=3&score=30&skip=800&quality=3&palette=ink', pause: 60 },
   // The tutorial from its first card (with --card, from that card).

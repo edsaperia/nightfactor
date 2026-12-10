@@ -28,7 +28,8 @@ export const STEP = 1 / 60;
  * Things in the road. What a thing is tells you its prime: the ladder below
  * runs from a traffic cone (2) up through vehicles, container stacks, a crane,
  * a walker and a rocket to city spires, each taller than the last. A rider is
- * an enemy bike: it moves and changes lane.
+ * an enemy bike: it moves and changes lane. Moving traffic is a running car (tuning.carTraffic): the car class's
+ * prime and hit-box, moving and changing lane as a rider does, more deliberately.
  */
 export type ObstacleKind =
   | 'cone' | 'tyres' | 'barrel' | 'barrier' | 'skip' | 'car' | 'van' | 'container' | 'bus'
@@ -41,10 +42,12 @@ export type ObstacleKind =
   | 'colossus'
   // Hyperspace (tuning.hyperspace): a singularity, unsmashable, with no number.
   | 'pole'
-  | 'rider';
+  | 'rider'
+  // A running car of the car class (tuning.carTraffic): moves like a rider.
+  | 'traffic';
 
 /** The kinds of the old ladder (each one model), as against the size classes' (many variants each). */
-export type LadderKind = Exclude<ObstacleKind, 'pole' | 'rider' | 'wreck' | 'carClass' | 'vanClass' | 'truck' | 'heavy' | 'pillar' | 'industry' | 'war' | 'titan' | 'colossus'>;
+export type LadderKind = Exclude<ObstacleKind, 'pole' | 'rider' | 'traffic' | 'wreck' | 'carClass' | 'vanClass' | 'truck' | 'heavy' | 'pillar' | 'industry' | 'war' | 'titan' | 'colossus'>;
 
 /** Smallest prime first: 2 is a cone, 3 a stack of tyres, 5 a barrel ... 61 a rocket. */
 export const OBSTACLE_LADDER: ObstacleKind[] = [
@@ -85,6 +88,7 @@ export const OBSTACLE_SHAPE: Record<ObstacleKind, { halfLength: number; halfWidt
   titan: CLASS_SHAPE.titan,
   colossus: CLASS_SHAPE.colossus,
   rider: { halfLength: 0.95, halfWidth: 0.3, height: 1.5 },
+  traffic: CLASS_SHAPE.car,
   pole: { halfLength: 0.6, halfWidth: 0.85, height: 9 },
 };
 
@@ -158,6 +162,26 @@ export function machineKind(s: SimState, t: Tuning, level: number, row: number, 
   if (cls === 'huge') return t.hugeVehicles > 0 && hash3(s.seed, row, lane ^ 0x6b2d) % 1000 < t.hugeVehicles * 1000 ? 'colossus' : kind;
   if (cls !== 'industry') return kind;
   return hash3(s.seed, row, lane ^ 0x1d57) % 1000 < t.industryShare * 1000 ? 'industry' : kind;
+}
+
+/** The state moving traffic's random numbers start from, for a seed (replay checks ask whether it has drawn any). */
+export function trafficSeed(seed: number): number {
+  return (seed ^ 0x2c4f6a3) >>> 0;
+}
+
+/** Whether a thing moves along the road and changes lane: an enemy rider, or a running car (tuning.carTraffic). */
+export function moves(o: { kind: ObstacleKind }): boolean {
+  return o.kind === 'rider' || o.kind === 'traffic';
+}
+
+/**
+ * Moving traffic (tuning.carTraffic): a thing of the car class becomes a running car `carTraffic` of the time, decided
+ * by a hash of the seed, row and lane (no random number drawn, so the rest of a seeded run is unchanged); anything else
+ * keeps its kind.
+ */
+export function trafficKind(s: SimState, t: Tuning, kind: ObstacleKind, row: number, lane: number): ObstacleKind {
+  if (kind !== 'carClass' || !(t.carTraffic > 0)) return kind;
+  return hash3(s.seed, row, lane ^ 0x7a3f) % 1000 < t.carTraffic * 1000 ? 'traffic' : kind;
 }
 
 /** How far a thing's hit-box reaches along the road from its centre, metres (as `collide` measures it). */
@@ -235,7 +259,7 @@ export interface Obstacle {
   kind: ObstacleKind;
   /** which row it arrived in */
   row: number;
-  /** lane it is in; fractional while a rider changes lane */
+  /** lane it is in; fractional while a rider (or a running car) changes lane */
   lane: number;
   /** distance along the road, metres */
   d: number;
@@ -244,15 +268,18 @@ export interface Obstacle {
   /** how big a bang it makes: grows with the prime */
   size: number;
   passed: boolean;
-  /** riders only: speed along the road, m/s, and what it is aiming for */
+  /** riders and running cars only: speed along the road, m/s, and what it is aiming for */
   v: number;
   targetV: number;
-  /** riders only: lane it is heading for */
+  /** riders and running cars only: lane it is heading for */
   targetLane: number;
-  /** riders only: seconds of indicator left before it starts to move across */
+  /** riders and running cars only: seconds of indicator left before it starts to move across */
   signal: number;
-  /** riders only: seconds until it next decides what to do */
+  /** riders and running cars only: seconds until it next decides what to do */
   think: number;
+  /** running cars only, while crossing to targetLane: the lane it left, and how far through the change it is (0 to 1) */
+  from?: number;
+  cross?: number;
   /** part of a smash wall: that wall's id */
   wall?: number;
   /** one column of a two-lane piece: the other column's id and lane (the lower lane draws the piece) */
@@ -454,6 +481,8 @@ export interface SimState {
   wallRng: Rng;
   /** the big variety below 200 (tuning.bigVariety): its own random numbers, so with it off a seeded run is unchanged */
   varietyRng: Rng;
+  /** moving traffic (tuning.carTraffic): its own random numbers, so with it off a seeded run is unchanged */
+  trafficRng: Rng;
   /** hyperspace's lane events (tuning.hyperspaceLanes): their own numbers, so the rest of a seeded run is untouched */
   laneRng: Rng;
   /** where the next lane may grow or leave, in hyperspace */
@@ -676,6 +705,7 @@ export function createState(seed: number, t: Tuning = defaultTuning): SimState {
     // Walls draw their own random numbers too, so switching them off leaves a seeded run exactly as it was.
     wallRng: makeRng(seed ^ 0x3d1f2b7),
     varietyRng: makeRng(seed ^ 0x7e11a95),
+    trafficRng: makeRng(trafficSeed(seed)),
     laneRng: makeRng(seed ^ 0x51a7e5),
     nextLaneD: 0,
     mixedOwed: 0,
@@ -888,10 +918,10 @@ function wipeOut(s: SimState, t: Tuning, events: SimEvent[], obstacle: Obstacle 
     if (t.hyperspace) narrowToCity(s, s.dist + 30);
     ringsFollowStrip(s, t);
   }
-  // Enemy riders behind the bikes are gone: through the wait (respawnDelay) they would ride up past the
-  // wreck, into the stretch the new 2 rides in and lands on.
-  if (s.obstacles.some((o) => o.kind === 'rider' && o.d < s.dist + t.bikeHalfLength)) {
-    s.obstacles = s.obstacles.filter((o) => o.kind !== 'rider' || o.d >= s.dist + t.bikeHalfLength);
+  // Enemy riders (and running cars) behind the bikes are gone: through the wait (respawnDelay) they would ride up
+  // past the wreck, into the stretch the new 2 rides in and lands on.
+  if (s.obstacles.some((o) => moves(o) && o.d < s.dist + t.bikeHalfLength)) {
+    s.obstacles = s.obstacles.filter((o) => !moves(o) || o.d >= s.dist + t.bikeHalfLength);
   }
   events.push({ type: 'crash', obstacle });
 }
@@ -1264,6 +1294,20 @@ export function placeObstacle(s: SimState, lane: number, d: number, level: numbe
 }
 
 /**
+ * Put one running car (tuning.carTraffic) on the road, d metres along at `v` m/s, for review (`?traffic=near`): it
+ * makes no decisions of its own for `quiet` seconds (it still keeps to the road, slows for what is ahead, and
+ * changes lane when told: `targetLane` and `signal`).
+ */
+export function placeTraffic(s: SimState, lane: number, d: number, level: number, v: number, quiet = 60): Obstacle {
+  const o: Obstacle = {
+    id: s.nextId++, kind: 'traffic', row: s.rows, lane, d, level, size: sizeForLevel(level), passed: false,
+    v, targetV: v, targetLane: lane, signal: 0, think: quiet,
+  };
+  s.obstacles.push(o);
+  return o;
+}
+
+/**
  * The road has just narrowed where the bikes are. Push the formation inward;
  * if it is now wider than the road, the bikes left off the edge are lost.
  * At a fork (`divided`) nothing can be pushed across the divide: any bike on
@@ -1485,17 +1529,19 @@ function spawnRows(s: SimState, t: Tuning): void {
     for (const [k, lane] of places.entries()) {
       const level = strip ? POLE_LEVEL : pickLevel(s, t);
       const isRider = !strip && s.rows >= t.ridersFromRow && chance(s.rng, t.riderChance);
-      const kind: ObstacleKind = strip ? 'pole' : isRider ? 'rider' : machineKind(s, t, level, s.rows, lane);
-      const v = isRider ? range(s.rng, t.riderSpeed[0], t.riderSpeed[1]) : 0;
+      const kind: ObstacleKind = strip ? 'pole' : isRider ? 'rider' : trafficKind(s, t, machineKind(s, t, level, s.rows, lane), s.rows, lane);
+      const car = kind === 'traffic';
+      const v = isRider ? range(s.rng, t.riderSpeed[0], t.riderSpeed[1]) : car ? range(s.trafficRng, t.trafficSpeed[0], t.trafficSpeed[1]) : 0;
       // Staggered, but never back onto the stretch before this one began.
       const d = scatter ? spots[k] : Math.max(branches[0].d + 2, s.nextRowD + range(s.rng, -t.rowJitter, t.rowJitter));
-      const think = isRider ? range(s.rng, 0.5, 2.5) : 0;
+      const think = isRider ? range(s.rng, 0.5, 2.5) : car ? range(s.trafficRng, 0.5, 2.5) : 0;
       // Nothing stands in a jump ramp's lane just before or after it (the numbers are drawn all the same,
       // so the rest of a seeded run is unchanged). An enemy rider moves, so it gets room to brake too.
       // A big machine counts its whole length: none of it in a ramp's clear stretch, nor back in the clear
       // road after a respawn.
       const big = isMachine(kind) ? reachOf(kind) : 0;
-      if (nearRamp(s, t, lane, d, isRider ? 10 : big)) continue;
+      // (A running car likewise, its whole length too.)
+      if (nearRamp(s, t, lane, d, isRider ? 10 : car ? 10 + reachOf(kind) : big)) continue;
       // (the puzzle field: no scattered poles, only each jump's awkward ones: puzzlePoles)
       if (t.hyperspacePuzzle && strip) continue;
       if (big && d - big <= s.clearRoadTo) continue;
@@ -1608,10 +1654,15 @@ function addBigVariety(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSe
  * Enemy riders travel the same way as you, more slowly, so you catch them up.
  * Now and then one speeds up, drops back, or changes lane. A lane change is
  * signalled first, and never starts when you are too close to react.
+ * Running cars (tuning.carTraffic) are moved here too, by `moveCar`.
  */
 function moveRiders(s: SimState, t: Tuning): void {
   let ranOff = false;
   for (const o of s.obstacles) {
+    if (o.kind === 'traffic') {
+      if (moveCar(s, t, o)) ranOff = true;
+      continue;
+    }
     if (o.kind !== 'rider') continue;
     // Keep to the road: move over in good time if this lane is about to end.
     const soon = lanesFor(s, o, 45);
@@ -1629,9 +1680,9 @@ function moveRiders(s: SimState, t: Tuning): void {
     const closing = Math.max(1, s.speed - o.v);
     const timeToReach = gap / closing;
 
-    // Something stopped in its lane ahead? Swerve round it, or brake.
+    // Something stopped in its lane ahead? Swerve round it, or brake. (A running car ahead is followed instead: below.)
     const blocker = s.obstacles.find(
-      (b) => b !== o && b.kind !== 'rider' && Math.abs(b.lane - o.targetLane) < 0.6 && b.d > o.d && b.d - o.d < 22,
+      (b) => b !== o && !moves(b) && Math.abs(b.lane - o.targetLane) < 0.6 && b.d > o.d && b.d - o.d < 22,
     ) ?? (nearRamp(s, t, o.targetLane, o.d + 22, 22) ? o : undefined);
     if (blocker && o.signal <= 0 && o.lane === o.targetLane) {
       const dodge = freeLaneBeside(s, o, t);
@@ -1662,7 +1713,8 @@ function moveRiders(s: SimState, t: Tuning): void {
 
     // Never as fast as you while you're riding: you always catch them eventually.
     const cap = s.alive ? Math.max(0, s.speed - t.riderBelow) : t.riderAfterCrash;
-    const want = Math.min(o.targetV, cap);
+    // (and never into the back of a running car: tuning.carTraffic; none, with it off)
+    const want = followCap(s, t, o, Math.min(o.targetV, cap), true);
     o.v += Math.max(-9 * STEP, Math.min(5 * STEP, want - o.v));
     o.d += o.v * STEP;
 
@@ -1674,6 +1726,181 @@ function moveRiders(s: SimState, t: Tuning): void {
     }
   }
   if (ranOff) s.obstacles = s.obstacles.filter((o) => o.d !== -Infinity);
+}
+
+/** How far ahead a running car looks for the end of its lane (and a fork's split), metres. */
+const CAR_LOOKAHEAD = 60;
+
+/**
+ * One running car's step (tuning.carTraffic; Ed, 2026-12-10, question 569). As a rider, more deliberately: it indicates
+ * trafficSignalTime (1.0 s) and takes trafficLaneChangeTime (0.7 s) to cross, at its own speeds, deciding with its own
+ * random numbers. It never steers into a lane with anything close by in it (nor a ramp's lane, nor an arch's passage, nor
+ * across a fork's split), and never starts moving into a lane one of your bikes is in while within trafficFairTime of
+ * them at your speed (`unfairFor`): both are checked when it decides and again when the indicating ends; if either
+ * fails then, it stays in its lane. It slows to stop short of anything still ahead in its lane, and follows anything
+ * moving there (`followCap`). Where its lane ends (a fork taken, a lane leaving), it moves over, or stops short of the
+ * end until it can. It does not drive into hyperspace: it stops short of the strip. Returns true if it ran off the road.
+ */
+function moveCar(s: SimState, t: Tuning, o: Obstacle): boolean {
+  const rng = s.trafficRng;
+  // (settled: no lane change at all, neither indicating nor crossing; crossing: on its way across, past indicating)
+  const settled = o.lane === o.targetLane;
+  const crossing = o.cross !== undefined;
+  const reach = reachOf(o.kind);
+  const under = lanesFor(s, o, 0);
+  if (o.lane < under.left - 0.6 || o.lane > under.right + 0.6) {
+    o.d = -Infinity; // ran out of road: gone
+    return true;
+  }
+  const gap = o.d - s.dist;
+  const closing = Math.max(1, s.speed - o.v);
+  const timeToReach = gap / closing;
+  const changeTime = t.trafficSignalTime + t.trafficLaneChangeTime;
+  let stop = false;
+
+  // Keep to the road: move over in good time where this lane is about to end, or stop short of its end.
+  const soon = lanesFor(s, o, CAR_LOOKAHEAD);
+  if (o.targetLane < soon.left || o.targetLane > soon.right) {
+    const inside = Math.max(soon.left, Math.min(soon.right, o.targetLane));
+    if (settled && o.signal <= 0 && carLaneFree(s, t, o, inside) && !unfairFor(s, t, o, inside)) {
+      o.targetLane = inside;
+      o.signal = t.trafficSignalTime;
+    } else if (!crossing && o.signal > 0) {
+      // (already indicating for a lane that is ending too: called off)
+      o.targetLane = o.lane;
+      o.signal = 0;
+    }
+    const end = lanesFor(s, o, reach + 25);
+    if (o.lane < end.left || o.lane > end.right) stop = true;
+  }
+
+  // Something stopped in its lane ahead? Indicate and move round it if it can (it slows meanwhile: followCap).
+  const blocker = s.obstacles.find((b) => {
+    if (b === o || moves(b) || Math.abs(b.lane - o.lane) >= 0.6 || b.d <= o.d) return false;
+    return b.d - reachOf(b.kind) - (o.d + reach) < 30;
+  }) ?? (nearRamp(s, t, o.lane, o.d + 22, 22 + reach) ? o : undefined);
+  if (blocker && o.signal <= 0 && settled) {
+    const dodge = freeLaneBeside(s, o, t, rng);
+    if (dodge !== null && timeToReach > changeTime + 0.6) {
+      o.targetLane = dodge;
+      o.signal = t.trafficSignalTime;
+    }
+  }
+
+  o.think -= STEP;
+  // It decides within riderActiveRange, or further at speed (time to indicate, cross and two seconds more, up to where
+  // things are placed), so cars still change lane ahead of you at a hundred metres a second.
+  const active = Math.min(t.spawnAhead, Math.max(t.riderActiveRange, closing * (changeTime + 2)));
+  if (o.think <= 0 && gap > 0 && gap < active) {
+    o.think = range(rng, 1.5, 3.5);
+    const r = rand(rng);
+    if (r < 0.4) {
+      const lane = freeLaneBeside(s, o, t, rng);
+      if (lane !== null && o.signal <= 0 && settled && timeToReach > changeTime + 1.0) {
+        o.targetLane = lane;
+        o.signal = t.trafficSignalTime;
+      }
+    } else if (r < 0.65) {
+      o.targetV = range(rng, t.trafficFastSpeed[0], t.trafficFastSpeed[1]);
+    } else if (r < 0.9) {
+      o.targetV = range(rng, t.trafficSlowSpeed[0], t.trafficSlowSpeed[1]);
+    }
+  }
+
+  // Never as fast as you while you're riding; short of anything ahead in its lane; never into hyperspace.
+  const cap = s.alive ? Math.max(0, s.speed - t.riderBelow) : t.trafficAfterCrash;
+  if (t.hyperspace && inHyperspace(s, o.d + reach + 20)) stop = true;
+  const want = stop ? 0 : followCap(s, t, o, Math.min(o.targetV, cap), false);
+  o.v += Math.max(-9 * STEP, Math.min(4 * STEP, want - o.v));
+  o.d += o.v * STEP;
+
+  if (o.signal > 0) {
+    o.signal = Math.max(0, o.signal - STEP);
+  } else if (o.lane !== o.targetLane) {
+    // The indicating is over: the move starts only if the lane is still free and it is still fair to you.
+    if (!crossing && (!carLaneFree(s, t, o, o.targetLane) || unfairFor(s, t, o, o.targetLane))) {
+      o.targetLane = o.lane;
+    } else {
+      if (!crossing) {
+        o.from = o.lane;
+        o.cross = 0;
+      }
+      o.cross = Math.min(1, (o.cross ?? 0) + STEP / t.trafficLaneChangeTime);
+      o.lane = carLaneAt(o.from ?? o.lane, o.targetLane, o.cross);
+      if (o.cross >= 1) {
+        delete o.from;
+        delete o.cross;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Where a running car is across the road `u` of the way (0 to 1) through a lane change from `from` to `to`: eased in
+ * and out (smoothstep), so it pulls out gently and settles on the new lane's centre, never past it (Ed, 2026-12-10:
+ * "cars don't swing the way that bikes do"). The drawing puts the car where the rules have it.
+ */
+export function carLaneAt(from: number, to: number, u: number): number {
+  if (u >= 1) return to;
+  const k = Math.max(0, u);
+  return from + (to - from) * k * k * (3 - 2 * k);
+}
+
+/**
+ * The fairness margin (tuning.trafficFairTime): whether a running car moving into `lane` now would be unfair to you:
+ * one of your bikes is in that lane or moving to it (within a lane's width), and the car is alongside the formation or
+ * ahead of it by less than trafficFairTime of riding at your speed (front wheels to its tail). Never while you are down.
+ */
+export function unfairFor(s: SimState, t: Tuning, o: Obstacle, lane: number): boolean {
+  if (!s.alive || !s.factors.length) return false;
+  const reach = reachOf(o.kind);
+  if (o.d + reach < s.dist - t.bikeHalfLength) return false;
+  const clear = o.d - reach - (s.dist + t.bikeHalfLength);
+  if (clear >= s.speed * t.trafficFairTime) return false;
+  for (let i = 0; i < s.factors.length; i++) {
+    if (Math.abs(s.leadX + s.facing * i - lane) < 0.95 || Math.abs(s.lead + s.facing * i - lane) < 0.95) return true;
+  }
+  return false;
+}
+
+/**
+ * The most a mover may go (`want` at most) not to run into the back of anything ahead in its lane: it can stop short of
+ * a still thing, and settles behind a moving one at its speed, trafficFollowGap metres back. A rider minds only running
+ * cars (`carsOnly`), so with tuning.carTraffic off nothing changes for it.
+ */
+function followCap(s: SimState, t: Tuning, o: Obstacle, want: number, carsOnly: boolean): number {
+  const front = o.d + reachOf(o.kind);
+  const crossing = o.signal <= 0 && o.lane !== o.targetLane;
+  for (const b of s.obstacles) {
+    if (b === o || b.d <= o.d) continue;
+    if (carsOnly && b.kind !== 'traffic') continue;
+    const inLane = Math.abs(b.lane - o.lane) < 0.9 || (crossing && Math.abs(b.lane - o.targetLane) < 0.9)
+      || (moves(b) && b.signal <= 0 && Math.abs(b.targetLane - o.lane) < 0.6);
+    if (!inLane) continue;
+    const bv = moves(b) ? b.v : 0;
+    const clear = b.d - reachOf(b.kind) - front - t.trafficFollowGap;
+    want = Math.min(want, Math.max(0, bv + (clear > 0 ? Math.sqrt(2 * 6 * clear) : 0)));
+  }
+  return want;
+}
+
+/**
+ * Whether a running car may take `lane`: nothing in it (or moving into it) close enough to meet over the change, given
+ * the speeds, and no titan arch's passage there.
+ */
+function carLaneFree(s: SimState, t: Tuning, o: Obstacle, lane: number): boolean {
+  const changeTime = t.trafficSignalTime + t.trafficLaneChangeTime;
+  const reach = reachOf(o.kind);
+  for (const b of s.obstacles) {
+    if (b === o || !(Math.abs(b.lane - lane) < 0.9 || (moves(b) && Math.abs(b.targetLane - lane) < 0.9))) continue;
+    const bv = moves(b) ? b.v : 0;
+    const room = reach + reachOf(b.kind) + t.trafficFollowGap + 4;
+    const ahead = room + Math.max(0, o.v - bv) * changeTime + 8;
+    const behind = room + Math.max(0, bv - o.v) * changeTime + 4;
+    if (b.d - o.d < ahead && o.d - b.d < behind) return false;
+  }
+  return !underArch(s, lane, o.d);
 }
 
 /**
@@ -1695,14 +1922,23 @@ function underArch(s: SimState, lane: number, d: number): boolean {
   return s.obstacles.some((b) => b.arch && b.trioLanes && b.trioLanes[1] === lane && Math.abs(b.d - d) < reach);
 }
 
-/** A neighbouring lane on the road with nothing close by in it, or null. */
-function freeLaneBeside(s: SimState, o: Obstacle, t: Tuning): number | null {
-  const options = shuffledLanes(s.rng, 2).map((i) => o.targetLane + (i === 0 ? -1 : 1));
+/**
+ * A neighbouring lane on the road with nothing close by in it, or null. A running car (tuning.carTraffic) asks more:
+ * its own random numbers, a longer look ahead for its lane ending, room for its length over its slower change, and
+ * fairness to you (`unfairFor`).
+ */
+function freeLaneBeside(s: SimState, o: Obstacle, t: Tuning, rng: Rng = s.rng): number | null {
+  const car = o.kind === 'traffic';
+  const options = shuffledLanes(rng, 2).map((i) => o.targetLane + (i === 0 ? -1 : 1));
   const here = lanesFor(s, o, 0);
-  const soon = lanesFor(s, o, 45);
+  const soon = lanesFor(s, o, car ? CAR_LOOKAHEAD : 45);
   for (const lane of options) {
     if (lane < Math.max(here.left, soon.left) || lane > Math.min(here.right, soon.right)) continue;
-    if (nearRamp(s, t, lane, o.d + 20, 30)) continue;
+    if (nearRamp(s, t, lane, o.d + 20, car ? 30 + reachOf(o.kind) + o.v * (t.trafficSignalTime + t.trafficLaneChangeTime) : 30)) continue;
+    if (car) {
+      if (carLaneFree(s, t, o, lane) && !unfairFor(s, t, o, lane)) return lane;
+      continue;
+    }
     const busy = s.obstacles.some(
       (b) => b !== o && Math.abs(b.d - o.d) < 14 && (Math.abs(b.lane - lane) < 0.6 || Math.abs(b.targetLane - lane) < 0.6),
     ) || underArch(s, lane, o.d);
@@ -2214,7 +2450,7 @@ function clearRampLanes(s: SimState, t: Tuning, ramp: Ramp): void {
   const { d } = ramp;
   s.obstacles = s.obstacles.filter((o) => {
     // A big machine's whole length is kept out of the stretch.
-    const room = 2 + (o.kind === 'rider' ? 10 : isMachine(o.kind) ? reachOf(o.kind) : 0);
+    const room = 2 + (o.kind === 'rider' ? 10 : o.kind === 'traffic' ? 10 + reachOf(o.kind) : isMachine(o.kind) ? reachOf(o.kind) : 0);
     // A titan arch whose passage is the ramp's lane goes whole: no ramp, run-up or jumper under an arch.
     const inLane = inRampLanes(ramp, o.lane, 0.6) || (!!o.arch && !!o.trioLanes && inRampLanes(ramp, o.trioLanes[1], 0.6));
     return !(inLane && o.d >= d - before - room && o.d <= d + after + room);
@@ -2753,7 +2989,7 @@ export function twoLaneChanceAt(n: number, t: Tuning): number {
  * within reach (a merge seam opening, a road narrowing).
  */
 function pairUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]): void {
-  const sorted = row.filter((o) => o.kind !== 'rider').sort((a, b) => a.lane - b.lane);
+  const sorted = row.filter((o) => !moves(o)).sort((a, b) => a.lane - b.lane);
   for (let i = 0; i + 1 < sorted.length; i++) {
     const a = sorted[i];
     const b = sorted[i + 1];
@@ -2810,7 +3046,7 @@ function trioUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
   const byLane = new Map<number, Obstacle>();
   const riders = new Set<number>();
   for (const o of row) {
-    if (o.kind === 'rider') riders.add(o.lane);
+    if (moves(o)) riders.add(o.lane);
     else byLane.set(o.lane, o);
   }
   const sorted = [...byLane.values()].sort((x, y) => x.lane - y.lane);

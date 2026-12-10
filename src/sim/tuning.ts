@@ -120,6 +120,32 @@ export const tuning = {
   riderAfterCrash: 21,
   /** riders only make decisions within this distance ahead of you, metres */
   riderActiveRange: 220,
+  /**
+   * Moving traffic (Ed, 2026-12-10, question 569: "look into it - note that cars don't swing the way that bikes do"):
+   * this share of the car class's obstacles (17 and 19, with the size classes) are running cars, chosen by a hash of the
+   * seed, row and lane (no random number drawn). They use the riders' machinery (travel your way more slowly, speed up,
+   * drop back, change lane after indicating, from ridersFromRow, deciding within riderActiveRange, never faster than
+   * riderBelow under you) with their own numbers and their own random numbers (`SimState.trafficRng`), keeping the
+   * car's prime and hit-box. 0 = off: a seeded run exactly as before.
+   */
+  carTraffic: 0.5,
+  /** seconds a car indicates before it starts across, and how long the move takes (a rider's: 0.7 and 0.4) */
+  trafficSignalTime: 1.0,
+  trafficLaneChangeTime: 0.7,
+  /** cars' speeds, m/s, [slowest, fastest]: when they appear, when one speeds up, when one drops back (brake lights) */
+  trafficSpeed: [6, 12] as [number, number],
+  trafficFastSpeed: [12, 16] as [number, number],
+  trafficSlowSpeed: [3, 7] as [number, number],
+  /** after a wipeout, cars drive on at this */
+  trafficAfterCrash: 16,
+  /**
+   * The fairness margin: a car never starts moving into a lane one of your bikes is in (or moving to) while the clear
+   * road between your front wheels and its tail is less than this many seconds of riding at your speed (or it is
+   * alongside you). Checked again when the indicating ends and the move would start; if it fails then, the change is called off.
+   */
+  trafficFairTime: 1.0,
+  /** metres of clear road a car keeps to anything ahead in its lane: it slows to stop short of a still thing, or to follow a moving one */
+  trafficFollowGap: 4,
 
   /** a bike's own collision box: half length, metres, and half width, metres on a 2.4 m lane (it scales with the lane: HIT_LANE in sim.ts) */
   bikeHalfLength: 0.85,

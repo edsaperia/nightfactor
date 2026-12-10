@@ -86,6 +86,24 @@ export function wheel(k: Kit, x: number, z: number, r: number, width: number, hu
   k.put('metal', hub, cylGeo(10), [x + Math.sign(x) * (width / 2 + 0.005), ry, z], [ry, 0.02, r], [0, 0, Math.PI / 2]);
 }
 
+/**
+ * A running car's wheel (tuning.carTraffic): a wheel that turns as the car drives (the `drive` motion, about its
+ * axle), with spokes across its hub and tread blocks round its tyre so the turning shows.
+ */
+export function runningWheel(k: Kit, x: number, z: number, r: number, width: number): void {
+  const ry = r * SQ;
+  const out = Math.sign(x) * (width / 2 + 0.012);
+  // Forward is -z: the top of the wheel goes toward -z, a turn about -x.
+  k.moving('drive', [x, ry, z], [-1, 0, 0], () => {
+    wheel(k, x, z, r, width, C.steel);
+    for (let i = 0; i < 3; i++) k.box('metal', C.gunmetal, [x + out, ry, z], [0.012, ry * 1.5, 0.05], [(i * Math.PI) / 3, 0, 0]);
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI) / 3 + 0.3;
+      k.box('paint', 0x050506, [x, ry + Math.sin(a) * ry * 0.98, z + Math.cos(a) * r * 0.98], [width * 1.02, 0.05, 0.06], [-a, 0, 0]);
+    }
+  });
+}
+
 /** A light: a lit box on the glow material. */
 export function lamp(k: Kit, colour: THREE.Color, at: V3, size: V3, blink = 0): void {
   k.box('glow', colour, at, size, [0, 0, 0], blink);
@@ -159,6 +177,11 @@ export interface CarSpec {
   load?: boolean;
   /** a battle car: patched up and armoured, plates over the flanks, a ram bar, spikes, extra lamps */
   battle?: boolean;
+  /**
+   * running (moving traffic, tuning.carTraffic; Ed, 2026-12-10, question 569): its wheels turn as it drives (the
+   * `drive` motion), its lights are on, and it is battered but kept going: a door off another car, primer, tape, rust
+   */
+  running?: boolean;
 }
 
 interface Profile {
@@ -366,7 +389,8 @@ export function carBody(k: Kit, s: CarSpec, crush = 1): void {
   for (const f of p.wheels) {
     const z = -s.len / 2 + f * s.len;
     for (const x of [-1, 1]) {
-      if (!(burnt && x > 0 && f > 0.5)) wheel(k, x * (hw - 0.1), z, wr, 0.2, burnt ? C.gunmetal : C.steel);
+      if (s.running && !burnt) runningWheel(k, x * (hw - 0.1), z, wr, 0.2);
+      else if (!(burnt && x > 0 && f > 0.5)) wheel(k, x * (hw - 0.1), z, wr, 0.2, burnt ? C.gunmetal : C.steel);
       else k.box('paint', C.dark, [x * (hw - 0.1), 0.12, z], [0.18, 0.24, 0.3]); // on its rim
       k.put('paint', 0x0a0a0c, ARCH, [x * (hw + 0.004), wr * SQ, z], [wr * SQ * 2.5, 0.01, wr * 2.5], [0, 0, x * Math.PI / 2]);
     }
@@ -427,6 +451,7 @@ export function carBody(k: Kit, s: CarSpec, crush = 1): void {
     k.box('paint', pick(k.seeds, [D.tarpBlue, D.tarpOrange, D.tarpGreen]), [0, roof + 0.13, 0.02 * s.len], [s.width * 0.75, 0.16, s.len * 0.36], [0, 0.04, 0]);
   }
   if (!burnt) styleExtras(k, s, roof, low, belt);
+  if (s.running && !burnt) keptGoing(k, s, roof, belt);
   if (s.battle) battleKit(k, s, roof, low, belt, burnt);
   // Damage.
   if (s.damage?.dents && !burnt) {
@@ -460,6 +485,28 @@ export function carBody(k: Kit, s: CarSpec, crush = 1): void {
   }
   k.tint = tint;
   k.trim = trim;
+}
+
+/**
+ * Battered but kept going (a running car, tuning.carTraffic): the city in decline drives what it has. A door off
+ * another car, primer over a repair, tape across a cracked rear window, rust along the sills, a bumper hung on wire.
+ */
+function keptGoing(k: Kit, s: CarSpec, roof: number, belt: number): void {
+  const hw = s.width / 2;
+  const side = k.roll(0.5) ? 1 : -1;
+  if (k.roll(0.6)) k.box('paint', pick(k.seeds, CAR_PAINTS), [side * (hw + 0.008), belt * 0.62, -s.len * 0.08], [0.012, belt * 0.55, s.len * 0.22]);
+  if (k.roll(0.5)) k.box('paint', 0x55585a, [-side * (hw + 0.008), belt * 0.7, s.len * 0.22], [0.012, belt * 0.35, s.len * 0.18]);
+  for (const x of [-1, 1]) k.box('paint', 0x4a2a1a, [x * (hw + 0.006), belt * 0.22, 0], [0.01, 0.08, s.len * 0.6]);
+  if (k.roll(0.5)) {
+    const rw = PROFILES[s.body].rw;
+    if (rw) {
+      const a = at(s, PROFILES[s.body].body[rw[0]]);
+      const b = at(s, PROFILES[s.body].body[rw[1]]);
+      k.beam('paint', 0xb8b0a0, [-hw * 0.6, (a[1] + b[1]) / 2 + 0.02, (a[0] + b[0]) / 2 + 0.03], [hw * 0.6, (a[1] + b[1]) / 2 - 0.04, (a[0] + b[0]) / 2 + 0.03], 0.02);
+    }
+  }
+  if (k.roll(0.35)) k.box('paint', C.dark, [0, 0.16, s.len / 2 + 0.04], [s.width * 0.98, 0.14, 0.08], [0, 0, side * 0.08]);
+  void roof;
 }
 
 /** The extras of the cooler bodies: light strips, skirts, a wing, neon underglow. */

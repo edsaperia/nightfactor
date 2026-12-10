@@ -1173,6 +1173,72 @@ function buildHuge(level: number, variation = 0): Model {
   };
 }
 
+// --- Running cars (tuning.carTraffic) ---------------------------------------------------------
+
+/** A running car's settings: lights on, no hazards, intact glass, battered but kept going (`CarSpec.running`). */
+function running(box: Box, body: Body, rng: Rng, over: Partial<CarSpec> = {}): CarSpec {
+  const s = carSpec(box, body, rng, over);
+  return { ...s, lights: 'on', hazards: false, running: true, damage: { dents: !!s.damage?.dents }, ...over };
+}
+
+/** Drive away from you, straight in its lane (the drawing turns it a little as it changes lane: obstacles.ts). */
+function drive(k: Kit, s: CarSpec, tint = 1): number {
+  k.tint = tint;
+  const top = posed(k, s, 'forward');
+  k.tint = 0;
+  return top;
+}
+
+/**
+ * Running cars (moving traffic, tuning.carTraffic; Ed, 2026-12-10, question 569): what a car of the class drives as
+ * when the rules make it traffic (kind 'traffic'). Original designs from the kit's bodies: every one driving away from
+ * you, headlights and tail lights on, wheels turning, battered but running. The indicators and brake lights are lamps
+ * of the drawing (obstacles.ts), not of the model. Only ever picked for a running car (never a parked one, nor in the garage's
+ * wrecks), and a running car never wears anything else.
+ */
+export const RUNNING_CARS: Variant[] = [
+  {
+    id: 'running-car', name: 'running car', classes: ['car'], lanes: 1, weight: 6, builds: 10,
+    buildName: (b) => `${BODIES[b % 5]}${b >= 5 ? ', loaded' : ''}`,
+    build(k, box, b, rng) {
+      const s = running(box, BODIES[b % 5], rng, { load: b >= 5 });
+      return { top: drive(k, s), debris: s.paint, light: lightOf(s), lightPower: 20 };
+    },
+  },
+  {
+    id: 'running-taxi', name: 'running taxi', classes: ['car'], lanes: 1, weight: 2, builds: 2,
+    buildName: (b) => ['saloon', 'estate'][b],
+    build(k, box, b, rng) {
+      const s = running(box, b ? 'estate' : 'saloon', rng, { paint: TAXI, livery: 'taxi' });
+      return { top: drive(k, s), debris: TAXI, lightPower: 20 };
+    },
+  },
+  {
+    id: 'running-suv', name: 'running SUV', classes: ['car'], lanes: 1, weight: 1, builds: 2,
+    build(k, box, b, rng) {
+      const s = running(box, 'suv', rng, { load: b === 1 });
+      return { top: drive(k, s), debris: s.paint, light: lightOf(s), lightPower: 20 };
+    },
+  },
+  {
+    id: 'running-street', name: 'running street car', classes: ['car'], lanes: 1, weight: 2, builds: 3,
+    buildName: (b) => ['sports', 'futuristic coupé', 'cyberpunk'][b],
+    build(k, box, b, rng) {
+      const body = (['sports', 'future', 'cyber'] as Body[])[b];
+      const s = running(box, body, rng, { wheel: 0.35, load: false, paint: pick(rng, [FADED.plum, FADED.maroon, FADED.slate, FADED.teal, FADED.mustard, FADED.offWhite]) });
+      return { top: drive(k, s) + (body === 'cyber' ? 0.15 : 0), debris: s.paint, light: body === 'future' ? new THREE.Color(0.6, 0.85, 1.0) : lightOf(s), lightPower: 22 };
+    },
+  },
+  {
+    id: 'running-battle', name: 'running battle car', classes: ['car'], lanes: 1, weight: 1, builds: 2,
+    buildName: (b) => ['saloon', 'estate'][b],
+    build(k, box, b, rng) {
+      const s = running(box, b ? 'estate' : 'saloon', rng, { battle: true, load: false, len: box.L * 2 * 0.9, width: box.W * 2 * 0.86 });
+      return { top: drive(k, s) + 0.2, debris: C.gunmetal, light: NEUTRAL.clone(), lightPower: 24 };
+    },
+  },
+];
+
 // --- Picking and building -------------------------------------------------------------------
 
 /** A well-mixed hash of a whole number (an obstacle's id): picks never touch `Math.random`. */
@@ -1202,7 +1268,8 @@ const machineClassOf = (kind: ObstacleKind | undefined): MachineClass | null => 
 export function pickVariant(level: number, id: number, lanes: 1 | 2 | 3 = 1, kind?: ObstacleKind, arch = false): { variant: Variant; build: number } | null {
   const cls = machineClassOf(kind) ?? classForLevel(level);
   if (lanes === 1 && (cls === 'huge' || (cls === 'industry' && kind !== 'industry'))) return null;
-  const list = variantsFor(cls, lanes, arch && lanes === 3);
+  // A running car (tuning.carTraffic) wears a running car, whatever its prime.
+  const list = kind === 'traffic' ? RUNNING_CARS : variantsFor(cls, lanes, arch && lanes === 3);
   if (!list.length) return null;
   const total = list.reduce((n, v) => n + v.weight, 0);
   let r = (hashId(id, 1) / 4294967296) * total;

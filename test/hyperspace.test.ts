@@ -24,7 +24,8 @@ import type { Crossing } from '../src/sim/crossings';
 const BILLION = 1000000005; // 3 · 5 · 66,666,667 (the seeded runs switched off, recorded at a billion)
 /** where hyperspace begins (Ed, 2026-12-10, question 568: ten billion; a trillion for a few hours before, a billion before that) */
 const TEN_BILLION = 10000000005; // 3 · 5 · 666,666,667
-const OFF = { ...tuning, hyperspace: false };
+// (its recordings are from before moving traffic, tuning.carTraffic, 2026-12-10: off here)
+const OFF = { ...tuning, hyperspace: false, carTraffic: 0 };
 const LEFT: Intent = { type: 'lane', dir: -1 };
 const RIGHT: Intent = { type: 'lane', dir: 1 };
 
@@ -505,8 +506,10 @@ describe('switched off', () => {
   });
 
   it('changes nothing in a run that stays below ten billion (or a billion, where it began until 2026-12-10)', () => {
-    expect(fingerprint(2, 999999937, tuning)).toBe(fingerprint(2, 999999937, OFF));
-    expect(fingerprint(2, 9999999967, tuning)).toBe(fingerprint(2, 9999999967, OFF));
+    // (OFF has moving traffic off as well, for its recordings: put back as the game has it)
+    const OFF_HERE = { ...OFF, carTraffic: tuning.carTraffic };
+    expect(fingerprint(2, 999999937, tuning)).toBe(fingerprint(2, 999999937, OFF_HERE));
+    expect(fingerprint(2, 9999999967, tuning)).toBe(fingerprint(2, 9999999967, OFF_HERE));
   });
 });
 

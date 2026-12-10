@@ -13,7 +13,7 @@
  *
  * Recording costs one array push per input; nothing draws on Math.random.
  */
-import { createState, handOverState, step, type HandOver, type Intent, type SimEvent, type SimState } from './sim/sim';
+import { createState, handOverState, step, trafficSeed, type HandOver, type Intent, type SimEvent, type SimState } from './sim/sim';
 import { BILLION_RULES, TRILLION_RULES, type Tuning } from './sim/tuning';
 import { holdRoad } from './tutorial';
 
@@ -33,15 +33,17 @@ const VERSION_PUZZLE = 2;
  * (twoLaneByNumber, bigVarietyUntil) stretched evenly up the log scale with it. 3: mechs that stomp a foot down or lift
  * one as you approach (Ed, 2026-12-10, question 564; tuning.mechStomp, mechLift). 4: hyperspace at ten billion, the
  * ladders stretched to that instead, and no city jump ramp left before a placed strip (Ed, 2026-12-10, question 568:
- * "we should move the threshold until this doesn't happen anymore", a city ramp setting off the ending). A code from rules 2 on starts with ESCAPE in the
+ * "we should move the threshold until this doesn't happen anymore", a city ramp setting off the ending). 5: moving traffic
+ * (tuning.carTraffic; Ed, 2026-12-10, question 569): half the car class drive and change lane. A code from rules 2 on starts with ESCAPE in the
  * version's place, then its rules (golomb), then the version as before; so an older build refuses it (as a version 7
  * code) rather than playing it wrongly, and this build plays an older code with the rules it was made on (olderRules).
  */
-export const RULES = 4;
+export const RULES = 5;
 const ESCAPE = 7;
 /** What a code made on older rules changes in the tuning so it plays back as it was made. */
 export function olderRules(rules: number): Partial<Tuning> {
-  const noFeet: Partial<Tuning> = rules < 3 ? { mechStomp: 0, mechLift: 0 } : {};
+  // (no moving traffic before rules 5)
+  const noFeet: Partial<Tuning> = { ...(rules < 3 ? { mechStomp: 0, mechLift: 0 } : {}), ...(rules < 5 ? { carTraffic: 0 } : {}) };
   const was = rules < 2 ? BILLION_RULES : rules < 4 ? TRILLION_RULES : null;
   return was ? { ...was, twoLaneByNumber: was.twoLaneByNumber.map((p) => [...p] as [number, number]), ...noFeet } : noFeet;
 }
@@ -49,7 +51,8 @@ export function olderRules(rules: number): Partial<Tuning> {
 export function olderRulesText(rules: number): string {
   if (rules < 2) return 'made on an older build (hyperspace at a billion, the obstacle ladders as they were)';
   if (rules < 3) return 'made on an older build (hyperspace at a trillion, before mechs stomped and lifted their feet)';
-  return rules < 4 ? 'made on an older build (hyperspace at a trillion, the obstacle ladders stretched to it, city ramps before the strip)' : '';
+  if (rules < 4) return 'made on an older build (hyperspace at a trillion, the obstacle ladders stretched to it, city ramps before the strip)';
+  return rules < 5 ? 'made on an older build (no moving traffic)' : '';
 }
 /** Whether runs recorded now have the puzzle field on (main.ts sets it from the tuning), and the rules they are made on. */
 export const replayFlags = { puzzle: false, rules: RULES };
@@ -131,6 +134,8 @@ export function stateCheck(s: SimState): number {
     s.score % 2 ** 32, Math.floor(s.score / 2 ** 32), s.peak % 2 ** 32, Math.floor(s.peak / 2 ** 32),
     s.lead + 1000, s.facing + 2, s.rng.s, s.rampRng.s, s.wallRng.s, s.nextId, s.respawns, s.rows,
     Math.round(s.dist * 10) % 2 ** 32, s.alive ? 1 : 0,
+    // Moving traffic's own numbers, once it has drawn any (so every code made before it, which drew none, checks as before).
+    ...(s.trafficRng.s !== trafficSeed(s.seed) ? [s.trafficRng.s] : []),
   ];
   let h = 0x811c9dc5;
   for (const p of parts) {
