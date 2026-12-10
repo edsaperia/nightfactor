@@ -203,7 +203,7 @@ describe('codes made on an older build (hyperspace at a billion, before 2026-12-
   });
 
   it('writes this build\'s rules into every new code, and an older build refuses one rather than playing it wrongly', () => {
-    expect(RULES).toBe(6);
+    expect(RULES).toBe(7);
     const run = playRun(4243, 300, 60 * 20);
     const code = encodeReplay(run.rec.replay(run.s), '');
     // the first character's top three bits are the version's: an escape (7, so W to Z) where 1 to 4 were
@@ -220,8 +220,8 @@ describe('codes made on an older build (hyperspace at a billion, before 2026-12-
     } finally {
       replayFlags.rules = RULES;
     }
-    // A code from a newer build's rules (7) is refused.
-    expect(() => decodeReplay(encodeReplay({ ...run.rec.replay(run.s), rules: 7 }))).toThrow(/newer build/);
+    // A code from a newer build's rules (8) is refused.
+    expect(() => decodeReplay(encodeReplay({ ...run.rec.replay(run.s), rules: 8 }))).toThrow(/newer build/);
   });
 });
 
@@ -240,6 +240,8 @@ describe('codes made before moving traffic (rules 4 and older, before 2026-12-10
     expect(olderRules(4)).toEqual({ carTraffic: 0, diagonalPairs: 0, wideVehicles: 0 });
     for (const rules of [1, 2, 3]) expect(olderRules(rules).carTraffic).toBe(0);
     expect(olderRules(5)).toEqual({ diagonalPairs: 0, wideVehicles: 0 });
+    expect(olderRules(6)).toEqual({ diagonalPairs: 0, wideVehicles: 0 });
+    expect(olderRules(7)).toEqual({});
     for (const [code, rules] of [[RULES_FOUR, 4], [RULES_TWO, 2]] as const) {
       const replay = decodeReplay(code);
       expect(replay.rules).toBe(rules);
@@ -311,5 +313,28 @@ describe('codes made on rules 4 (before long vehicles on a diagonal across two t
     };
     expect(stateCheck(play(olderRules(4)))).toBe(replay.check);
     expect(stateCheck(play({}))).not.toBe(replay.check);
+  });
+});
+
+describe('codes made on rules 6 (the obstacle mix as options, before long vehicles on a diagonal)', () => {
+  // Runs from 41 and 53 (40 s, the default mix, a bot steering) on the rules of main at 384c0fd (rules 6; checked there).
+  const RULES_6 = [
+    'XHR2J-2JK7K-5G20A-M2SGW-1VGPS-B0BSM-K35A0-AYAH6-J2932-2B72C-M60CR-MA4MM-CAM3E-2032F-G4610-8A47T-5CJAK-236B0-4K888-K2J18-W2EG9-24W98-6R131-RQRMK',
+    'XHR3A-3AK7K-5G22A-8X1N2-R8D4H-3898H-GZGV3-N2TA8-7J54V-89RS9-HKX51-K36CA-21S0S-HBW2W-JHRW3-G13J8-07MZS-C8FRC-04M31-6R3V2-R505A-94SCW-N8CMA-1VJJ1-S',
+  ];
+  it('reads each as made on rules 6 and plays it back exactly with those rules; this build\'s differ on at least one', () => {
+    let differs = 0;
+    for (const code of RULES_6) {
+      const replay = decodeReplay(code);
+      expect(replay.rules).toBe(6);
+      const play = (rules: object) => {
+        const r = new Replayer(replay, { ...base, ...rules, startScore: replay.startScore, laneCount: replay.laneCount });
+        r.advance(replay.steps);
+        return r.state;
+      };
+      expect(stateCheck(play(olderRules(6)))).toBe(replay.check);
+      if (stateCheck(play({ diagonalPairs: base.diagonalPairs, wideVehicles: base.wideVehicles })) !== replay.check) differs++;
+    }
+    expect(differs).toBeGreaterThan(0);
   });
 });
