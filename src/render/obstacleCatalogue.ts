@@ -171,6 +171,7 @@ function scoutOf(k: Kit, H: number, b: number, rng: Rng): MachineBuilt {
 /** The scouts' heights against their class's box: 5.3 units at 37 to 46 (the truck box), 6.5 at 47 to 61, 7.2 at 67 to 97. */
 const SCOUT = 2.6;
 const SCOUT_INDUSTRY = 1.8;
+const SCOUT_BUILDS = (b: number) => ['as found', 'another pose', 'burning'][b % 3];
 
 /** A striding mech's moving foot from its build (`FOOT_VARIANTS`): 0 stomps on the left, 1 on the right, 2 and 3 lift. */
 const footOfBuild = (b: number): MechFoot => ({ side: b % 2 ? 1 : -1, stomp: b < 2 });
@@ -265,7 +266,7 @@ export const MACHINES: Variant[] = [
   machine('crawler-crane', 'crawler crane, boom down', 'industry', 1, 2, crawlerCrane),
   // The scouts (Ed, 2026-12-10, question 567), in the light mechs' place: one lane (the striding light mechs stay, until
   // the siege class).
-  { ...machine('light-mech', 'scout mech', 'industry', 1, 4, (k, box, b, rng) => scoutOf(k, box.H * SCOUT_INDUSTRY, b, rng)), builds: 3, tallness: SCOUT_INDUSTRY * 1.15 },
+  { ...machine('light-mech', 'scout mech', 'industry', 1, 4, (k, box, b, rng) => scoutOf(k, box.H * SCOUT_INDUSTRY, b, rng)), builds: 3, buildName: SCOUT_BUILDS, tallness: SCOUT_INDUSTRY * 1.15 },
   {
     ...machine('light-mech-striding', 'light mech striding over two lanes', 'industry', 2, 1, (k, box, b, rng) => mechOf(k, box.H * LIGHT_STRIDE, b, rng, COLUMN / 2, COLUMN / 2, LIGHT_DESIGNS)),
     tallness: LIGHT_STRIDE * 1.15,
@@ -1299,8 +1300,8 @@ export const CATALOGUE: Variant[] = [
   },
   // The scouts (Ed, 2026-12-10, question 567: "small digitigrade biped, open frame, cockpit pod"), in the delivery mech's
   // place at 47 to 61 and among the trucks of 37 to 46.
-  { id: 'scout-heavy', name: 'scout mech', classes: ['heavy'], lanes: 1, weight: 1, builds: 3, tallness: SCOUT * 1.15, build: (k, box, b, rng) => scoutOf(k, box.H * SCOUT, b, rng) },
-  { id: 'scout-truck', name: 'scout mech', classes: ['truck'], lanes: 1, weight: 1, builds: 3, tallness: SCOUT * 1.15, build: (k, box, b, rng) => scoutOf(k, box.H * SCOUT, b, rng) },
+  { id: 'scout-heavy', name: 'scout mech', classes: ['heavy'], lanes: 1, weight: 1, builds: 3, buildName: SCOUT_BUILDS, tallness: SCOUT * 1.15, build: (k, box, b, rng) => scoutOf(k, box.H * SCOUT, b, rng) },
+  { id: 'scout-truck', name: 'scout mech', classes: ['truck'], lanes: 1, weight: 1, builds: 3, buildName: SCOUT_BUILDS, tallness: SCOUT * 1.15, build: (k, box, b, rng) => scoutOf(k, box.H * SCOUT, b, rng) },
   {
     id: 'old-tanker', name: 'leaking hydrogen tanker', classes: ['heavy'], lanes: 1, weight: 1, builds: 1,
     build(k, box, b, rng, skew) {

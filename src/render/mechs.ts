@@ -1095,7 +1095,11 @@ export function scoutMech(k: Kit, H: number, b: number, rng: Rng, cx = 0, toward
     k.box('glow', LX.reflect, [0, 0.95, 0.2 * s + 0.76], [1.6, 0.07, 0.01]);
     k.tint = f.tint;
     const waist: V3 = [0, hipY + 0.5 * s, 0];
+    // A live one can fight a neighbour (duels.ts) as the heavy mechs do: it turns about its waist, faces up its own
+    // front, is hit in its pod, and shoots from its twin gun.
+    if (b !== 2) k.fightAs('mech', true).mark('pivot', waist);
     part(f, outer(f, 'mechTorso'), waist, null, () => k.frame(waist, [-0.04, b === 1 ? 0.35 : 0, 0], 1, () => {
+      k.markFront([0, 0, -1]).mark('chest', [0, 1.1 * s, -0.4 * s]).mark('muzzle', [2.2 * s, 0.9 * s, -2.5 * s]);
       // The cockpit pod: a rounded hull, its glazing lit, a pilot's shape inside, an armoured brow.
       k.put('paint', paint, SPHERE, [0, 1.1 * s, -0.2 * s], [2.6 * s, 2.0 * s, 3.0 * s]);
       k.put('metal', C.glass, SPHERE, [0, 1.35 * s, -1.05 * s], [1.7 * s, 1.0 * s, 1.5 * s]);
