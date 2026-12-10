@@ -14,7 +14,7 @@ import * as THREE from 'three';
 import { OBSTACLE_SCALE, type Obstacle } from '../sim/sim';
 import type { Model, Slot } from './obstacleModels';
 import { hazardHolo, livePrime } from './colors';
-import { makeLabel, setHologram } from './labels';
+import { easeLit, LIT_FLOOR, makeLabel, setHologram, setHologramLit } from './labels';
 import { drawnTop, NUMBER_ABOVE, NUMBER_SCALE, NUMBER_SIZE, TALL_TOP } from './numberPlace';
 
 /** The slots a cone's model may use (the batch makes a mesh for each the model has). */
@@ -96,7 +96,7 @@ export class ConeColumns {
    */
   update(
     obstacles: readonly Obstacle[], dist: number, place: (o: Obstacle) => { x: number; y: number; hidden?: boolean }, scale: (m: Model) => THREE.Vector3,
-    danger: (o: Obstacle) => boolean = () => false,
+    litTarget: (o: Obstacle) => number = () => 0, dt = 0,
   ): void {
     this.frame++;
     this.labelsSeen.clear();
@@ -128,7 +128,7 @@ export class ConeColumns {
       const first = near.get(b);
       if (!first || o.d < first.d) near.set(b, o);
       // A jam's or a platoon's pieces carry their own numbers (Ed, 2026-12-10): each its hologram, lit as any other's.
-      if (c.of !== 'cones') this.label(o, model, dist, place, scale(model), danger(o));
+      if (c.of !== 'cones') this.label(o, model, dist, place, scale(model), easeLit(this.labels.get(o.id)?.lit, litTarget(o), dt));
     }
     for (const [id, l] of this.labels) {
       if (this.labelsSeen.has(id)) continue;
@@ -159,12 +159,16 @@ export class ConeColumns {
     }
   }
 
-  private labels = new Map<number, { sprite: THREE.Sprite; text: string; danger: boolean }>();
+  private labels = new Map<number, { sprite: THREE.Sprite; text: string; danger: boolean; lit?: number }>();
   private labelsSeen = new Set<number>();
   private spareLabels: THREE.Sprite[] = [];
 
-  /** Float a batched piece's number over it, as an obstacle visual's (obstacles.ts placeLabel), in the hazard colour if it would harm you. */
-  private label(o: Obstacle, model: Model, dist: number, place: (o: Obstacle) => { x: number; y: number; hidden?: boolean }, s: THREE.Vector3, threat: boolean): void {
+  /**
+   * Float a batched piece's number over it, as an obstacle visual's (obstacles.ts placeLabel), in the hazard colour at
+   * `litNow` of its strength (0 unlit) if it would harm you (by its place along its lane: obstacles.ts litTarget).
+   */
+  private label(o: Obstacle, model: Model, dist: number, place: (o: Obstacle) => { x: number; y: number; hidden?: boolean }, s: THREE.Vector3, litNow: number): void {
+    const threat = litNow > LIT_FLOOR;
     this.labelsSeen.add(o.id);
     let l = this.labels.get(o.id);
     if (!l) {
@@ -184,6 +188,8 @@ export class ConeColumns {
       const c = threat ? hazardHolo : livePrime(o.level);
       setHologram(l.sprite, text, c.baseColor, threat, c.holoRemap);
     }
+    l.lit = litNow;
+    if (threat) setHologramLit(l.sprite, litNow);
     const at = place(o);
     const top = drawnTop(model);
     const size = top > TALL_TOP ? 'tall' : 'small';
