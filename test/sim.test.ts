@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { swipeToIntent } from '../src/input/input';
 import { factorise, nthPrime, primeCountUpTo, primeIndex } from '../src/sim/primes';
 import {
-  bikeLanes, createState, footDistance, forkBranches, moves, placeRamp, TOP_LEVEL, kindForLevel, OBSTACLE_LADDER, OBSTACLE_SCALE, OBSTACLE_SHAPE, obstacleHeight, roadAt, roadLaneCount, roadView,
+  bikeLanes, createState, footDistance, forkBranches, inHyperspace, moves, nearHyperspace, onDrawbridge, passageOf, placeConeColumn, placeRamp, reachOf, classPrimes, TOP_LEVEL, kindForLevel, OBSTACLE_LADDER, OBSTACLE_SCALE, OBSTACLE_SHAPE, obstacleHeight, roadAt, roadLaneCount, roadView,
   sizeForLevel, stackHeight, step, STEP,
-  type Intent, type SimEvent, type SimState,
+  type ConeColumn, type Intent, type Obstacle, type Ramp, type RoadSegment, type SimEvent, type SimState,
 } from '../src/sim/sim';
+import { olderRules } from '../src/replay';
 import { tuning, type Tuning } from '../src/sim/tuning';
 
 const UP: Intent = { type: 'shift', delta: 1, side: 0 };
@@ -1054,5 +1055,215 @@ describe('walking mechs', () => {
       if (s.obstacles.some((o) => o.walk)) any = true;
     }
     expect(any).toBe(false);
+  });
+});
+
+describe('columns of cones, traffic jams and tank platoons (tuning.coneEvery; Ed, 2026-12-10: "it would be fun to plow through them")', () => {
+  // A column every 20 s of play, so a few minutes' riding meets several; the rest is the game's tuning.
+  const CONES = { ...tuning, coneEvery: 20 };
+
+  /** Ride a seeded run untouched, and gather every column, cone, row, ramp, road change, fork and wall it placed. */
+  function ride(seed: number, steps: number, t: Tuning = CONES) {
+    const s = createState(seed, t);
+    const columns = new Map<number, ConeColumn>();
+    const seen = new Set<number>();
+    const rows = new Map<number, Obstacle[]>();
+    const rowRoads = new Map<number, RoadSegment>();
+    const cones: Obstacle[] = [];
+    const ramps = new Map<number, Ramp>();
+    const roads = new Map<number, RoadSegment>();
+    const forks: number[] = [];
+    const walls: number[] = [];
+    const problems: string[] = [];
+    for (let i = 0; i < steps; i++) {
+      const events = step(s, [], t);
+      if (events.some((e) => e.type === 'fork')) forks.push(s.dist);
+      if (s.cones) columns.set(s.cones.id, { ...s.cones, lanes: [...s.cones.lanes] });
+      for (const r of s.ramps) ramps.set(r.id, r);
+      for (const r of s.road) roads.set(r.d, r);
+      for (const o of s.obstacles) {
+        // A rider or running car never rides in a column's lane alongside its cones.
+        if (moves(o)) {
+          for (const c of columns.values()) {
+            if (c.lanes.some((l) => Math.abs(o.lane - l) < 0.6) && o.d > c.from && o.d < c.to && s.obstacles.some((b) => b.cone?.col === c.id && b.d > o.d - 4 && b.d < o.d + 4)) {
+              problems.push(`seed ${seed}: a ${o.kind} among column ${c.id}'s cones at ${o.d.toFixed(0)} m`);
+            }
+          }
+        }
+        if (seen.has(o.id)) continue;
+        seen.add(o.id);
+        if (o.cone) {
+          cones.push({ ...o });
+          if (o.d - reachOf('cone') <= s.clearRoadTo) problems.push(`seed ${seed}: cone on the clear road at ${o.d.toFixed(0)} m`);
+          if (inHyperspace(s, o.d) || onDrawbridge(s, t, o.d, reachOf('cone'))) problems.push(`seed ${seed}: cone in hyperspace or on a drawbridge at ${o.d.toFixed(0)} m`);
+        } else if (o.wall !== undefined) walls.push(o.d);
+        else if (o.kind !== 'pole') {
+          rows.set(o.row, [...(rows.get(o.row) ?? []), { ...o }]);
+          if (!rowRoads.has(o.row)) rowRoads.set(o.row, { ...roadAt(s, o.d) });
+        }
+      }
+    }
+    return { s, columns: [...columns.values()], cones, rows, rowRoads, ramps: [...ramps.values()], roads: [...roads.values()], forks, walls, problems };
+  }
+
+  it('cones carry 2, jams and platoons their classes\' own primes: ploughed through by a bike bigger, changing nothing', () => {
+    // Formations whose bikes in the column's lanes are all bigger than anything in it, one lane and two; cones under 3 and
+    // more, a traffic jam and a tank platoon (primes up to 43) under 47 and more; a jumped bike (a 4) through cones too.
+    const cases = { cones: [3, 27, 15, 15, 105], jam: [47, 53, 47 * 53, 47 * 53, 59 * 61], platoon: [47, 53, 47 * 53, 47 * 53, 59 * 61] } as const;
+    for (const of of ['cones', 'jam', 'platoon'] as const) {
+      cases[of].forEach((score, n) => {
+        const twin = n >= 3;
+        const s = quiet(score);
+        const lanes = twin ? [s.lead, s.lead + s.facing].sort((a, b) => a - b) : [s.lead];
+        const c = placeConeColumn(s, FIXED, lanes, s.dist + 60, s.speed, false, of)!;
+        const events: SimEvent[] = [];
+        while (s.dist < c.to + 20) events.push(...step(s, [], FIXED));
+        const smashes = events.filter((e) => e.type === 'smash');
+        expect(events.filter((e) => e.type === 'hit' || e.type === 'crash'), `${of} at ${score}`).toEqual([]);
+        expect(smashes.length, `${of} at ${score}`).toBe(c.pieces.length);
+        expect(smashes.every((e) => e.type === 'smash' && e.obstacle.cone?.of === of)).toBe(true);
+        expect([s.score, s.peak, s.factors.length]).toEqual([score, score, factorise(score).length]);
+        // (and no near miss for each piece ridden past)
+        expect(events.some((e) => e.type === 'nearMiss' && e.obstacle.cone)).toBe(false);
+      });
+    }
+    const jumped = quiet(2);
+    jumped.factors[0].p = 4;
+    jumped.score = 4;
+    const c = placeConeColumn(jumped, FIXED, [jumped.lead], jumped.dist + 60, jumped.speed)!;
+    const events: SimEvent[] = [];
+    while (jumped.dist < c.to + 20) events.push(...step(jumped, [], FIXED));
+    expect(events.filter((e) => e.type === 'smash').length).toBe(c.pieces.length);
+    expect(jumped.score).toBe(4);
+    // A bike no bigger is hit, as by anything of its number: a 2 by the cones, a 17 by a jam's cars (Ed: "real walls you steer
+    // round or smash only if your bike is bigger"), so a column counts as shutting its lanes.
+    for (const [score, of] of [[2, 'cones'], [17, 'jam'], [31, 'platoon']] as const) {
+      const s = quiet(score);
+      placeConeColumn(s, FIXED, [s.lead], s.dist + 60, s.speed, false, of);
+      const hit: SimEvent[] = [];
+      for (let i = 0; i < 600; i++) hit.push(...step(s, [], FIXED));
+      expect(hit.some((e) => e.type === 'hit' || e.type === 'crash'), `${of} at ${score}`).toBe(true);
+    }
+  });
+
+  it('a jam\'s and a platoon\'s pieces each carry a prime of their own class, by the column\'s dice', () => {
+    expect(classPrimes('car')).toEqual([17, 19]);
+    expect(classPrimes('van')).toEqual([23, 29, 31]);
+    expect(classPrimes('truck')).toEqual([37, 41, 43]);
+    const seen = new Set<number>();
+    for (const of of ['jam', 'platoon'] as const) {
+      for (let seed = 1; seed <= 4; seed++) {
+        const s = createState(seed, { ...FIXED, startScore: 30 });
+        s.nextRowD = Infinity;
+        const c = placeConeColumn(s, FIXED, [1, 2], s.dist + 60, 40, false, of)!;
+        for (const p of c.pieces) {
+          expect(classPrimes(p.cls)).toContain(p.level);
+          seen.add(p.level);
+        }
+        // the same seed plans the same column
+        const again = createState(seed, { ...FIXED, startScore: 30 });
+        again.nextRowD = Infinity;
+        expect(placeConeColumn(again, FIXED, [1, 2], again.dist + 60, 40, false, of)!.pieces).toEqual(c.pieces);
+      }
+    }
+    expect([...seen].sort((a, b) => a - b)).toEqual([17, 19, 23, 29, 31, 37, 41, 43]);
+  });
+
+  it('a jam\'s vehicles and a platoon\'s tanks stand nose to tail, columnBumper apart, cars, vans and buses, battle and scout tanks', () => {
+    for (const of of ['jam', 'platoon'] as const) {
+      const s = quiet(30);
+      const c = placeConeColumn(s, FIXED, [1, 2], s.dist + 60, 40, false, of)!;
+      for (const k of [0, 1]) {
+        const lane = c.pieces.filter((p) => p.k === k);
+        expect(lane.length).toBe(FIXED.columnVehicles);
+        for (let i = 1; i < lane.length; i++) {
+          const kind = (p: (typeof lane)[number]) => s.obstacles.find((o) => o.cone?.k === k && o.cone.i === p.i)?.kind ?? 'cone';
+          const room = lane[i].d - lane[i - 1].d - reachOf(kind(lane[i])) - reachOf(kind(lane[i - 1]));
+          expect(room).toBeCloseTo(FIXED.columnBumper, 6);
+        }
+      }
+      const classes = new Set(c.pieces.map((p) => p.cls));
+      expect([...classes].sort()).toEqual(of === 'jam' ? ['car', 'truck', 'van'] : ['truck', 'van']);
+    }
+  });
+
+  it('are spaced for coneHitRate cones a second at the speed planned for, a second lane half a gap on', () => {
+    const s = quiet(30);
+    const c = placeConeColumn(s, FIXED, [1, 2], s.dist + 60, 48)!;
+    expect(c.gap).toBeCloseTo(48 / FIXED.coneHitRate, 6);
+    const ds = (k: number) => s.obstacles.filter((o) => o.cone?.k === k).map((o) => o.d);
+    expect(ds(0)[1] - ds(0)[0]).toBeCloseTo(c.gap, 6);
+    expect(ds(1)[0] - ds(0)[0]).toBeCloseTo(c.gap / 2, 6);
+    // slow, never closer than coneMinGap
+    expect(placeConeColumn(quiet(2), FIXED, [1], 100, 5)!.gap).toBe(FIXED.coneMinGap);
+  });
+
+  it('keep every fairness rule: forks, merges, ramps, drawbridges, hyperspace, the clear road, walls, riders, an open lane', () => {
+    let columns = 0;
+    let rowsAlongside = 0;
+    const kinds = new Set<string>();
+    for (const [seed, score] of [[1, 2], [2, 30], [3, 210], [4, 5000], [5, 1e6], [6, 3e9], [7, 64], [8, 1e12]] as const) {
+      const run = ride(seed, 60 * 150, { ...CONES, startScore: score });
+      expect(run.problems).toEqual([]);
+      for (const c of run.columns) {
+        columns++;
+        kinds.add(c.of);
+        const near = (d: number, back: number, ahead: number) => d > c.from - back && d < c.to + ahead;
+        // its pieces: all of 2, in its lanes, along its length (less any on a clear road after a respawn)
+        const mine = run.cones.filter((o) => o.cone!.col === c.id);
+        expect(mine.length).toBeLessThanOrEqual(c.pieces.length);
+        for (const o of mine) {
+          expect(o.level).toBe(c.of === 'cones' ? 2 : o.level);
+          if (c.of !== 'cones') expect(classPrimes(o.cls!)).toContain(o.level);
+          expect(c.lanes).toContain(o.lane);
+          expect(o.d).toBeGreaterThanOrEqual(c.from - 1e-9);
+          expect(o.d).toBeLessThanOrEqual(c.to + 1e-9);
+        }
+        // never across a fork's split, nor just past a merge or any change of the road
+        expect(run.forks.filter((d) => near(d, 0, 40)), `seed ${seed} column ${c.id}`).toEqual([]);
+        expect(run.roads.filter((r) => near(r.d, 30, 40)).map((r) => r.d), `seed ${seed} column ${c.id}`).toEqual([]);
+        // no ramp, nor its run-up or landing, along it; no smash wall
+        expect(run.ramps.filter((r) => near(r.d, 40, 40)).map((r) => r.d), `seed ${seed} column ${c.id}`).toEqual([]);
+        expect(run.walls.filter((d) => near(d, 30, 30)), `seed ${seed} column ${c.id}`).toEqual([]);
+        // not near hyperspace, nor on an open drawbridge
+        expect(nearHyperspace(run.s, c.from, c.to)).toBe(false);
+        expect(onDrawbridge(run.s, CONES, (c.from + c.to) / 2, (c.to - c.from) / 2)).toBe(false);
+        // The rows alongside: nothing in its lanes, and another lane open beside them.
+        for (const [n, row] of run.rows) {
+          if (!row.some((o) => near(o.d, 4, c.clearTo - c.to))) continue;
+          rowsAlongside++;
+          expect(row.filter((o) => c.lanes.some((l) => Math.abs(o.lane - l) < 0.6) && near(o.d, 4, c.clearTo - c.to)).map((o) => `${o.kind} ${o.level}`), `seed ${seed} column ${c.id}`).toEqual([]);
+          const road = run.rowRoads.get(n)!;
+          const open: number[] = [];
+          for (let l = road.left; l <= road.right; l++) if (!c.lanes.includes(l) && !row.some((o) => Math.abs(o.lane - l) < 0.6 && passageOf(o) !== l)) open.push(l);
+          expect(open.length, `seed ${seed} column ${c.id} row at ${row[0].d.toFixed(0)} m`).toBeGreaterThan(0);
+        }
+      }
+    }
+    expect(columns).toBeGreaterThan(10);
+    expect([...kinds].sort()).toEqual(['cones', 'jam', 'platoon']);
+    expect(rowsAlongside).toBeGreaterThan(20);
+  });
+
+  it('come about once every coneEvery seconds of play, one lane or two side by side', () => {
+    const run = ride(11, 60 * 600, { ...CONES, coneEvery: 60, startScore: 30 });
+    // ten minutes at one a minute on average (a column waits for road that will take it, so a little fewer)
+    expect(run.columns.length).toBeGreaterThanOrEqual(6);
+    expect(run.columns.length).toBeLessThanOrEqual(12);
+    const twins = [...Array(40)].map((_, i) => ride(100 + i, 60 * 40, { ...CONES, coneEvery: 15, startScore: 30 }).columns).flat();
+    const share = twins.filter((c) => c.lanes.length === 2).length / twins.length;
+    expect(share).toBeGreaterThan(0.15);
+    expect(share).toBeLessThan(0.55);
+  });
+
+  it('none with coneEvery 0 (the rules\' default, and every code made before rules 15): a seeded run as before', () => {
+    expect(tuning.coneEvery).toBe(0);
+    expect(olderRules(14).coneEvery).toBe(0);
+    expect(olderRules(15)).toEqual({});
+    const off = ride(2, 60 * 120, { ...CONES, coneEvery: 0 });
+    expect(off.columns).toEqual([]);
+    const s = createState(2, tuning);
+    for (let i = 0; i < 60 * 120; i++) step(s, [], tuning);
+    expect([off.s.nextId, off.s.rng.s, off.s.score, off.s.dist]).toEqual([s.nextId, s.rng.s, s.score, s.dist]);
   });
 });

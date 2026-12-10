@@ -14,8 +14,8 @@
  * - `hunchMech`, the hunchback (a siege mech over two lanes): a huge rounded rear hull overhanging forward over two
  *   reverse-jointed legs, a long rail gun slung under it, a turret gun on top, a ball cockpit at the front, missile
  *   tubes jutting from its sides; it stomps, lifts and walks as the siege mechs do.
- * - `stiltMech`, the stilt lander (a siege mech over three lanes): a wide angular white hull carried high on four long
- *   legs, huge block feet split into paired toe blocks, side pods with round lamps, thin crane arms, orange panels, a
+ * - `stiltMech`, the stilt lander (a siege mech over three lanes): a wide angular white hull carried high on two long
+ *   legs, huge block feet split into toe blocks, side pods with round lamps, thin crane arms, orange panels, a
  *   loading ramp down to the road at its stern in its middle lane.
  *
  * Built as the other mechs (mechs.ts): the kit's merged meshes and slots, the mechs' motion codes (motion.ts), the
@@ -94,9 +94,15 @@ export function bastionMech(k: Kit, H: number, b: number, rng: Rng, toward = fal
     for (const side of [-1, 1]) {
       const x = side * 0.5;
       const z = side * 0.7 * s;
-      const hip: V3 = [side * 1.2 * s, hipY, z * 0.5];
+      const hip: V3 = [side * 1.5 * s, hipY, z * 0.5];
       part(f, outer(f, 'mechLeg'), hip, null, () => part(f, 'mechStep', hip, [1, 0, 0], () => {
-        k.cyl('metal', C.gunmetal, hip, 0.6 * s, 1.0 * s, 'x', 12);
+        k.cyl('metal', C.gunmetal, hip, 0.8 * s, 1.2 * s, 'x', 12);
+        // The thigh (Ed, 2026-12-10, question 588: "chunkier thighs"): a great block of armour, slab over slab, wider and
+        // deeper than the column below it, all of it above the clearance.
+        block(k, paint, [hip[0] + side * 0.2 * s, hip[1] - 0.6 * s, z], [2.3 * s, 1.6 * s, 2.3 * s], 0.15);
+        block(k, dim(paint, 0.88), [hip[0] + side * 0.35 * s, hip[1] - 0.2 * s, z - 0.15 * s], [1.9 * s, 0.7 * s, 2.5 * s], 0.15);
+        block(k, dim(paint, 0.94), [hip[0] + side * 0.1 * s, Math.max(hip[1] - 1.5 * s, CLEAR + 0.6 + 0.45 * s), z + 0.1 * s], [2.0 * s, 0.9 * s, 2.1 * s], 0.15);
+        k.box('paint', HAZARD_BLACK, [hip[0] + side * 1.36 * s, hip[1] - 0.6 * s, z], [0.03, 0.9 * s, 0.3 * s]);
         // The column: overlapping slabs, each a little narrower than the one above, stepping in to the lane by the
         // time it is below the clearance.
         const n = 6;
@@ -105,7 +111,7 @@ export function bastionMech(k: Kit, H: number, b: number, rng: Rng, toward = fal
           const y = hip[1] - 0.3 * s - t * (hip[1] - 0.3 * s - 0.75);
           const cxl = hip[0] + (x - hip[0]) * Math.min(1, t * 1.6);
           const low = y - 0.4 * s < CLEAR + 0.2;
-          const w = low ? Math.min(1.0, 1.2 * s) : 1.3 * s;
+          const w = low ? Math.min(1.0, 1.2 * s) : 1.5 * s;
           block(k, i % 2 ? dim(paint, 0.88) : paint, [cxl, y, z + (i % 2 ? 0.06 : -0.06) * s], [w, 0.85 * s, 1.5 * s], 0.15, [0.04 * (i % 2 ? 1 : -1), 0, 0]);
         }
         // The tracked pad: a short track either side of the ankle, rollers showing.
@@ -173,8 +179,9 @@ export function bastionMech(k: Kit, H: number, b: number, rng: Rng, toward = fal
 // --- The crouched gunner ------------------------------------------------------------------------------------------
 
 /**
- * The crouched gunner (a line mech; Ed, 2026-12-10, his concepts): `H` tall standing, built crouched low in its lane:
- * heavily armoured legs bent hard, the knees forward under hazard-striped guards; a compact hunched torso; on each
+ * The crouched gunner (a line mech; Ed, 2026-12-10, his concepts): `H` tall standing, built crouched low and wide in its
+ * lane: heavily armoured legs bent hard, the knees splayed out and forward under hazard-striped guards, the shins bent
+ * back in to its feet; a compact hunched torso; on each
  * shoulder a box launcher of round tube caps trimmed in yellow and black, raised to fire; for forearms, twin-barrel
  * rotary cannons that spin up in bursts. Builds 0 as found, 1 another pose, 2 burning.
  */
@@ -182,22 +189,27 @@ export function hunkerMech(k: Kit, H: number, b: number, rng: Rng, toward = fals
   const s = H / 12;
   const f = frameFor(k, b, rng, s, [MACHINE.warGrey, FADED.slate, OLIVE, FADED.primer], toward, faction);
   const { paint } = f;
-  const hipY = H * 0.36;
+  // Wider and lower (Ed, 2026-12-10, question 588): the hips low and wide, the knees splayed out over the lanes beside
+  // it, well above the clearance, each shin bent back in to the lane before it comes down below it.
+  const hipY = H * 0.3;
   k.frame([0, 0, 0], [0, toward ? Math.PI : 0, 0], 1, () => {
     for (const side of [-1, 1]) {
       const x = side * 0.52;
       const z = side * 0.5 * s;
-      const hip: V3 = [side * 1.3 * s, hipY, z + 0.5 * s];
-      const knee: V3 = [x, Math.max(hipY * 0.62, CLEAR + 0.6), z - 1.5 * s];
-      const ankle: V3 = [x, 0.55, z + 0.7 * s];
+      const hip: V3 = [side * 1.8 * s, hipY, z + 0.5 * s];
+      const knee: V3 = [side * Math.max(1.45, 1.6 * s), CLEAR + 0.6 + 0.6 * s, z - 1.4 * s];
+      const shin: V3 = [side * 0.6, CLEAR + 0.25 + 0.4 * s, z - 0.6 * s];
+      const ankle: V3 = [x, 0.55, z + 0.5 * s];
       part(f, outer(f, 'mechLeg'), hip, null, () => part(f, 'mechStep', hip, [1, 0, 0], () => {
-        k.cyl('metal', C.gunmetal, hip, 0.65 * s, 1.0 * s, 'x', 12);
-        k.beam('paint', paint, hip, knee, 1.1 * s, 1.2 * s);
-        // The knee guard, hazard-striped down its front, within the lane.
-        block(k, dim(paint, 0.85), [knee[0], knee[1] + 0.1 * s, knee[2] - 0.35 * s], [Math.min(1.0, 1.1 * s), 1.4 * s, 0.6 * s], 0.2, [0.25, 0, 0]);
-        stripes(k, knee[0], knee[1] - 0.45 * s, knee[1] + 0.65 * s, knee[2] - 0.68 * s, Math.min(0.85, 0.95 * s), 5);
-        // The shin back down to the ankle, armoured; a broad pad of a foot.
-        k.beam('paint', dim(paint, 0.9), knee, ankle, Math.min(0.85, 0.9 * s), 0.9 * s);
+        k.cyl('metal', C.gunmetal, hip, 0.75 * s, 1.1 * s, 'x', 12);
+        k.beam('paint', paint, hip, knee, 1.2 * s, 1.3 * s);
+        // The knee guard, hazard-striped down its front, out over the next lane, high.
+        block(k, dim(paint, 0.85), [knee[0], knee[1] + 0.15 * s, knee[2] - 0.35 * s], [1.2 * s, 1.1 * s, 0.6 * s], 0.2, [0.25, 0, 0]);
+        stripes(k, knee[0], knee[1] - 0.3 * s, knee[1] + 0.6 * s, knee[2] - 0.68 * s, 1.0 * s, 5);
+        // The shin, back in toward the lane, a joint, and down to the ankle, armoured; a broad pad of a foot.
+        k.beam('paint', dim(paint, 0.9), knee, shin, 0.9 * s, 0.9 * s);
+        k.cyl('metal', C.gunmetal, shin, Math.min(0.4 * s, 0.4), Math.min(0.8 * s, 0.8), 'x', 10);
+        k.beam('paint', dim(paint, 0.88), shin, ankle, Math.min(0.85, 0.9 * s), 0.9 * s);
         k.beam('metal', C.chrome, [knee[0], knee[1] - 0.2 * s, knee[2] + 0.4 * s], [ankle[0], ankle[1] + 0.5 * s, ankle[2] - 0.1 * s], 0.16 * s);
         k.box('paint', C.dark, [x, 0.2, z], [Math.min(0.95, 1.0 * s), 0.4, Math.min(2.2 * s, 2.2)]);
         k.box('glow', LX.reflect, [x + side * 0.45, 0.25, z], [0.01, 0.08, 0.8 * s]);
@@ -269,7 +281,7 @@ function emblem(k: Kit, at: V3, r: number, ry: number): void {
  * The egg walker (a scout; Ed, 2026-12-10, his concepts): `H` tall in its lane, one big bulbous pear-shaped hull sitting
  * straight on two short heavy legs with clawed feet (three claws and a spur, one foot ahead of the other); a viewport
  * slit across its front, exhaust stacks and a whip antenna on its back, stencilled hull numbers and its crew's emblem,
- * a long rifle held low under it; the paint chipped to the primer in flecks. Builds 0 as found, 1 another pose,
+ * two long arms hanging at its sides (since question 588), the right hand holding a long rifle; the paint chipped to the primer in flecks. Builds 0 as found, 1 another pose,
  * 2 burning.
  */
 export function ovoidMech(k: Kit, H: number, b: number, rng: Rng, toward = false, faction?: Faction): MachineBuilt {
@@ -300,7 +312,7 @@ export function ovoidMech(k: Kit, H: number, b: number, rng: Rng, toward = false
     const waist: V3 = [0, hipY + 0.3 * s, 0];
     if (b !== 2) k.fightAs('mech', true).mark('pivot', waist);
     part(f, outer(f, 'mechTorso'), waist, null, () => k.frame(waist, [0, b === 1 ? 0.35 : 0, 0], 1, () => {
-      k.markFront([0, 0, -1]).mark('chest', [0, 1.5 * s, -1.5 * s]).mark('muzzle', [1.0 * s, 0.1 * s, -4.4 * s]);
+      k.markFront([0, 0, -1]).mark('chest', [0, 1.5 * s, -1.5 * s]).mark('muzzle', [2.05 * s, CLEAR + 0.7 - waist[1], -4.8 * s]);
       // The hull: a pear, its broad belly low, rounding up to a narrower crown; a seam belt round its waist.
       k.put('paint', paint, SPHERE, [0, 1.0 * s, 0], [3.9 * s, 2.5 * s, 3.8 * s]);
       k.put('paint', paint, SPHERE, [0, 1.75 * s, 0.1 * s], [3.0 * s, 2.3 * s, 3.1 * s]);
@@ -339,13 +351,31 @@ export function ovoidMech(k: Kit, H: number, b: number, rng: Rng, toward = false
         lamp(k, L.cool, [-0.3 * s, 3.65 * s, -0.66 * s], [0.4 * s, 0.08 * s, 0.02]);
       });
       k.box('metal', C.gunmetal, [0, 1.4 * s, 1.75 * s], [1.6 * s, 0.9 * s, 0.4 * s]);
-      // The long rifle, held low under its hull on a short arm, raised to aim.
-      const sh: V3 = [1.0 * s, 0.5 * s, -0.4 * s];
-      arm(f, 'mechLevel', sh, 1, () => {
-        k.box('metal', C.gunmetal, [1.0 * s, 0.25 * s, -0.8 * s], [0.5 * s, 0.6 * s, 1.4 * s]);
-        k.cyl('metal', C.dark, [1.0 * s, 0.1 * s, -2.8 * s], 0.09 * s, 3.2 * s, 'z', 8);
-        k.box('metal', C.gunmetal, [1.0 * s, 0.4 * s, -1.6 * s], [0.12 * s, 0.25 * s, 0.6 * s]);
-      });
+      // Two long arms hanging from its shoulders (Ed, 2026-12-10, question 588: "give the egg walker arms"), their
+      // hands low at its sides but over a bike's head (above the clearance, so they may swing out over the next lanes
+      // as it turns); the right hand holds the long rifle, raised to aim; the left swings.
+      const handLow = CLEAR + 0.3 - waist[1];
+      for (const side of [-1, 1]) {
+        const sh: V3 = [side * 1.75 * s, 1.85 * s, 0];
+        const elbow: V3 = [side * 2.15 * s, Math.max(0.9 * s, handLow + 1.2 * s), 0.15 * s];
+        const hand: V3 = [side * 2.05 * s, handLow + 0.35 * s, -0.35 * s];
+        arm(f, side > 0 ? 'mechLevel' : 'mechSwing', sh, side, () => {
+          k.put('paint', dim(paint, 0.9), SPHERE, sh, [0.95 * s, 0.95 * s, 0.95 * s]);
+          k.beam('paint', dim(paint, 0.85), sh, elbow, 0.5 * s, 0.55 * s);
+          k.cyl('metal', C.gunmetal, elbow, 0.3 * s, 0.55 * s, 'x', 10);
+          k.beam('paint', paint, elbow, hand, 0.6 * s, 0.65 * s);
+          k.beam('metal', C.chrome, [elbow[0], elbow[1] - 0.1 * s, elbow[2] + 0.3 * s], [hand[0], hand[1] + 0.3 * s, hand[2] + 0.25 * s], 0.1 * s);
+          // The hand: a heavy mitt of three fingers and a thumb.
+          block(k, C.gunmetal, [hand[0], hand[1] - 0.05 * s, hand[2]], [0.55 * s, 0.5 * s, 0.6 * s], 0.3);
+          for (const t of [-1, 0, 1]) k.box('metal', C.dark, [hand[0] + t * 0.17 * s, hand[1] - 0.32 * s, hand[2] - 0.2 * s], [0.12 * s, 0.25 * s, 0.14 * s]);
+          if (side > 0) {
+            // The long rifle in its hand, along its line of sight.
+            k.box('metal', C.gunmetal, [hand[0], hand[1], hand[2] - 0.8 * s], [0.35 * s, 0.45 * s, 1.4 * s]);
+            k.cyl('metal', C.dark, [hand[0], hand[1] + 0.05 * s, hand[2] - 3.0 * s], 0.09 * s, 3.4 * s, 'z', 8);
+            k.box('metal', C.gunmetal, [hand[0], hand[1] + 0.32 * s, hand[2] - 1.2 * s], [0.12 * s, 0.22 * s, 0.6 * s]);
+          }
+        });
+      }
       k.tint = 0;
       if (b === 2) fire(k, [0.2 * s, 2.4 * s, 0.4 * s], 1.0 * s);
       k.tint = f.tint;
@@ -462,9 +492,9 @@ export function hunchMech(k: Kit, H: number, b: number, rng: Rng, cx: number, wi
 
 /**
  * The stilt lander (a siege mech over three lanes; Ed, 2026-12-10, his concepts): `H` tall across three lanes centred
- * on `cx`, `wide` between lanes. A wide angular white hull carried high on four long legs, two into each outer lane
- * (front and back, set apart across it so they close it between them), each down to a huge block foot split into a
- * pair of toe blocks; in the middle lane its cargo stacked under its belly and a loading ramp let down from
+ * on `cx`, `wide` between lanes. A wide angular white hull carried high on two long legs (since question 588), one into
+ * each outer lane, a great armoured knee out over the lane beside it, each down to a huge block foot split into three
+ * toe blocks broad across its lane, a heel behind; in the middle lane its cargo stacked under its belly and a loading ramp let down from
  * its stern to the road, crates at its foot; side pods with round lamps, thin crane arms folded under them,
  * orange accent panels; a sensor turret on top that turns. Builds 0 as found, 1 another pose, 2 burning.
  */
@@ -475,25 +505,31 @@ export function stiltMech(k: Kit, H: number, b: number, rng: Rng, cx: number, wi
   const hullY = H * 0.62;
   const halfHull = wide + 1.6 * s;
   k.frame([cx, 0, 0], [0, toward ? Math.PI : 0, 0], 1, () => {
+    // Two legs (Ed, 2026-12-10, question 588: "two legs instead of four"), one into each outer lane: from the hull's
+    // flank out to a great armoured knee over the lane beside it, down to an ankle in the lane and a huge block foot
+    // split into three toe blocks, broad across the lane, with a heel behind.
     for (const side of [-1, 1]) {
-      for (const zf of [-1, 1]) {
-        // (its front and back feet set apart across the lane: from behind they close it between them)
-        const lx = side * wide + zf * side * 0.42;
-        const z = zf * 2.4 * s;
-        const hip: V3 = [side * (halfHull - 0.5 * s), hullY, z];
-        const knee: V3 = [side * (halfHull + 0.7 * s), hullY * 0.6, z + zf * 0.4 * s];
-        const ankle: V3 = [lx, CLEAR + 0.5, z];
+      {
+        const lx = side * wide;
+        const z = 0;
+        const hip: V3 = [side * (halfHull - 0.6 * s), hullY, z];
+        const knee: V3 = [side * (halfHull + 1.0 * s), hullY * 0.55, z - 0.6 * s];
+        const ankle: V3 = [lx, CLEAR + 0.6, z];
         part(f, outer(f, 'mechLeg'), hip, null, () => part(f, 'mechStep', hip, [1, 0, 0], () => {
-          k.cyl('metal', C.gunmetal, hip, 0.45 * s, 0.7 * s, 'x', 10);
-          k.beam('paint', paint, hip, knee, 0.55 * s, 0.65 * s);
-          block(k, ORANGE, knee, [0.7 * s, 0.7 * s, 0.8 * s], 0.3);
-          k.beam('paint', dim(paint, 0.9), knee, ankle, 0.45 * s, 0.5 * s);
-          // Below the clearance the lower leg and the block foot, split into a pair of toe blocks, in the lane.
-          k.beam('metal', C.gunmetal, ankle, [lx, 0.9, z], Math.min(0.4 * s, 0.45), Math.min(0.4 * s, 0.45));
-          for (const t of [-1, 1]) block(k, dim(paint, 0.8), [lx + t * 0.27, 0.42, z - 0.25 * s], [0.5, 0.84, Math.min(2.0 * s, 2.1)], 0.25);
-          k.box('paint', C.dark, [lx, 0.1, z - 0.25 * s], [1.05, 0.2, Math.min(1.8 * s, 1.9)]);
-          k.box('glow', LX.reflect, [lx, 0.6, z - 0.25 * s - Math.min(1.0 * s, 1.05) - 0.01], [0.9, 0.07, 0.01]);
-        }, (side > 0 ? 0.5 : 0) + (zf > 0 ? 0.25 : 0)));
+          k.cyl('metal', C.gunmetal, hip, 0.7 * s, 1.0 * s, 'x', 12);
+          k.beam('paint', paint, hip, knee, 0.95 * s, 1.1 * s);
+          block(k, ORANGE, knee, [1.1 * s, 1.1 * s, 1.3 * s], 0.3);
+          block(k, dim(paint, 0.9), [knee[0], knee[1] + 0.3 * s, knee[2] - 0.5 * s], [1.0 * s, 1.4 * s, 0.4 * s], 0.25, [0.2, 0, 0]);
+          k.beam('paint', dim(paint, 0.9), knee, ankle, 0.8 * s, 0.9 * s);
+          k.beam('metal', C.chrome, [knee[0], knee[1] - 0.3 * s, knee[2] + 0.5 * s], [ankle[0], ankle[1] + 0.6 * s, ankle[2] + 0.4 * s], 0.15 * s);
+          // Below the clearance the lower leg and the block foot, split into toe blocks, in the lane.
+          k.beam('metal', C.gunmetal, ankle, [lx, 0.9, z], Math.min(0.5 * s, 0.55), Math.min(0.5 * s, 0.6));
+          k.cyl('metal', C.gunmetal, [lx, 0.95, z], Math.min(0.32 * s, 0.35), Math.min(0.7 * s, 0.7), 'x', 10);
+          for (const t of [-1, 0, 1]) block(k, dim(paint, 0.8), [lx + t * 0.6, 0.42, z - 0.55 * s], [0.52, 0.84, Math.min(2.2 * s, 2.4)], 0.25);
+          block(k, dim(paint, 0.75), [lx, 0.4, z + 0.9 * s], [0.9, 0.8, Math.min(1.0 * s, 1.1)], 0.25);
+          k.box('paint', C.dark, [lx, 0.1, z - 0.3 * s], [1.75, 0.2, Math.min(2.6 * s, 2.8)]);
+          k.box('glow', LX.reflect, [lx, 0.6, z - 0.55 * s - Math.min(1.1 * s, 1.2) - 0.01], [1.5, 0.07, 0.01]);
+        }, side > 0 ? 0.5 : 0));
       }
       // No shield (the redesign pass): its feet set apart close the lane; now and then what it stands among.
       standAmong(f, side * wide, 0, 0.6);

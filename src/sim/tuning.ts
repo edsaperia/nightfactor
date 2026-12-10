@@ -184,6 +184,34 @@ export const tuning = {
    */
   riderKeepsWay: true,
   riderWayTime: 0.5,
+  /**
+   * Columns (Ed, 2026-12-10: "A fun occasional setpiece would be a column of cones; it would be fun to plow through
+   * them"; then "It would be nice to also occasionally have columns of cars/buses (traffic jams) as well. And columns of
+   * tanks too (tank platoon). They can be 2s; no 1s in this game"): now and then a long column runs down one lane, or two
+   * side by side, for a bike to plough through one after another: close-set traffic cones, a traffic jam (cars, vans and
+   * buses nose to tail; `columnJamShare` of columns) or a tank platoon (`columnPlatoonShare`). Cones carry 2; a jam's and a
+   * platoon's pieces their class's own primes (Ed, question 592: "real walls you steer round or smash only if your bike is
+   * bigger"); smashing changes nothing. For fairness a column counts as shutting its lanes:
+   * the rows alongside always leave another lane open. Rare: one every `coneEvery` seconds of play on average (0: none;
+   * the options panel's "columns", in minutes), only in the city, never across a fork's split or a merge, a jump ramp's
+   * clear stretch, an open drawbridge, hyperspace or the clear road after a respawn (sim.ts, planCones). Off for codes
+   * made on rules before 15. The rules' own default is none, so the tests' seeded runs are as before; the game sets it
+   * from its options (src/obstacleMix.ts, cones: 3 minutes, so 180).
+   */
+  coneEvery: 0,
+  /** cones in a column (each lane of a pair has this many) */
+  coneCount: 32,
+  /** cones a second the bikes plough through at the speed the column is planned for (the cones are spaced to it), and the closest they stand, metres */
+  coneHitRate: 8,
+  coneMinGap: 2.8,
+  /** the share of columns that run two lanes side by side (on a road of four lanes or more) */
+  coneTwinShare: 0.35,
+  /** the share of columns that are traffic jams, and tank platoons (the rest are cones) */
+  columnJamShare: 0.3,
+  columnPlatoonShare: 0.2,
+  /** vehicles or tanks in a lane of a jam or platoon, and the metres between one and the next */
+  columnVehicles: 14,
+  columnBumper: 1.5,
 
   /** a bike's own collision box: half length, metres, and half width, metres on a 2.4 m lane (it scales with the lane: HIT_LANE in sim.ts) */
   bikeHalfLength: 0.85,

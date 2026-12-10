@@ -60,6 +60,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   titleFont.ts   Mr Dafoe, the script of "Riemann's Revenge" on the title card and the pause screen's logo: bundled (SIL Open Font License,
                  @fontsource/mr-dafoe), never fetched from Google; it replaced Yellowtail (Ed, 2026-12-08)
   obstacles.ts   everything in the road: pooling, enemy riders, running cars' pose and lamps (`CAR_LOOK`, `carPose`), hologram numbers, the lights that follow them
+  coneColumns.ts columns' pieces past the first of each lane, drawn a lane and a model at a time: one mesh per material of the model, a copy per piece written when it appears (cones zigzagging, `columnShift`) and folded away when it is smashed (`ConeColumns`, owned by obstacles.ts)
   hazardCalm.ts  the calm hazard look's numbers (Ed, 2026-12-09): each part's share, the fade with distance
   obstacleKit.ts     the kit of parts the catalogue builds from: the car kit (body styles, poses, liveries, damage, turns),
                      trucks and buses, street clutter, military hardware, the huge pieces, the barricades' gates and big pieces
@@ -163,7 +164,7 @@ src/audio/     Sound, driven by the same events.
 src/hud.ts     The score (the peak), banners, the best score (saved in the browser, shown nowhere), the pause screen's logo, score and controls (Resume, Tutorial, QR code, the Voice and Sound switches, the Credits card, Debug); sizes, places and glows the dial.
 src/scoreDots.ts  The High Score drawn as a dot matrix on a small canvas, its "HI SCORE" label in a 5-dot font, and the digits burning at your peak (fire bands; a block glitch in hyperspace). The flame simulation, the bands, the glitch and the label font are pure and tested.
 src/qr.ts         The pause screen's QR code for nightf.actor (qrcode-generator, level H): which modules are fixed patterns, each frame's glitch colours (scoreDots' blocks, bright colours only) and the cells to draw; drawn by hud.ts. Pure; decoded in test/qr.test.ts.
-src/dial.ts    The dial: ticks counting the number you are on, and the number in segment digits (a near-white core, the accent glow, a soft dark halo behind); the pop, roll and sweep on each change.
+src/dial.ts    The dial: ticks counting the number you are on, and the number in segment digits (in the accent colour, with its glow and a slight bloom); the pop, roll and sweep on each change.
 src/ending.ts  The ending (Ed, 2026-12-08): its clock (the world's fade, the vortex's glow, the white wash, the music and riser, the
                hand-over to the PROVED loading screen), its words (RIEMANN HYPOTHESIS: PROVED!, QED) and the browser's record of its
                proofs (localStorage nightfactor.proved), and VoiceCue: when the voice over the PROVED curve speaks and when the

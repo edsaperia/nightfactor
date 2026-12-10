@@ -1910,6 +1910,8 @@ export function barricadeFor(wallId: number): Barricade {
  * Anything else: its variant, from its id.
  */
 export function dressFor(o: Obstacle, partnerHere: boolean, wall: Wall | undefined): { model: Model; bare: boolean; block: boolean } {
+  // A cone column's cones (tuning.coneEvery): every one the same upright traffic cone (coneColumns.ts draws them).
+  if (o.cone) return { model: columnModel(o), bare: false, block: false };
   if (o.wall !== undefined) {
     const { design, i, part } = wallPart(o, wall);
     return { model: barricadeModel(design, i, part), bare: false, block: part === 'block' };
@@ -1928,6 +1930,24 @@ export function dressFor(o: Obstacle, partnerHere: boolean, wall: Wall | undefin
   if (o.duel !== undefined) return { model: fighterModel(o, o.id), bare: false, block: false };
   return { model: catalogueModel(o.level, o.id, 1, o.kind, false, undefined, o.cls, o.stage), bare: false, block: false };
 }
+
+/**
+ * What a column's piece wears (tuning.coneEvery): every cone the catalogue's upright traffic cone; a jam's cars a car, a
+ * taxi or a street car, its vans a minibus, its buses a bus; a platoon's tanks a main battle tank, its scouts a light
+ * scout tank. Few models, so a column lane is drawn in few batches (coneColumns.ts); each straight, not turned.
+ */
+const COLUMN_MODELS: Record<string, string[]> = {
+  'cones:cone': ['cone'], 'jam:car': ['car', 'taxi', 'cyber'], 'jam:van': ['minibus'], 'jam:truck': ['bus'],
+  'platoon:truck': ['battle-tank'], 'platoon:van': ['scout-tank'],
+};
+export function columnModel(o: Pick<Obstacle, 'cone' | 'cls' | 'id'>): Model {
+  const c = o.cone!;
+  const ids = COLUMN_MODELS[`${c.of}:${o.cls}`] ?? ['cone'];
+  const id = ids[(c.col * 7 + c.k * 3 + c.i * 5) % ids.length];
+  const variant = CATALOGUE.find((v) => v.id === id)!;
+  return variantModel(variant, 0, o.cls ?? 'cone', 0);
+}
+
 
 /** A pair's siege mech variant and build when its foot moves or it walks (`footBuild`); none otherwise. */
 function footVariant(o: Obstacle): { variant: Variant; build: number; cls: 'titan' | 'industry' } | undefined {
