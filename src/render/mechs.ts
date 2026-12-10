@@ -424,9 +424,9 @@ function trackedBase(f: Frame, hipY: number, skirt: (y: number) => void): void {
  * bottom, a frame from the sprocket's hub to the end wheels' hubs and a coil-spring strut down the open middle.
  * `x` is its middle across, `w` its width, `r` its big wheels' radius. Everything is within `w`/2 + 0.1 of `x` across.
  */
-function triTrack(k: Kit, x: number, zf: number, zb: number, za: number, th: number, w: number, r: number): void {
+function triTrack(k: Kit, x: number, zf: number, zb: number, za: number, th: number, w: number, r: number, side?: number): void {
   const half = (zb - zf) / 2;
-  const out = Math.sign(x) || 1;
+  const out = side ?? (Math.sign(x) || 1);
   // A band and big chunky tread blocks all round it (Ed's reference: "Like this"; "Treads should be big, chunky"). The
   // band is narrower than the wheels, on their inner side, so the wheels stand out on the outer side ("I should see
   // wheels on the side").
@@ -499,6 +499,19 @@ function triTrack(k: Kit, x: number, zf: number, zb: number, za: number, th: num
     const y = bot + 0.2 + ((top - bot - 0.4) * i) / Math.max(1, coils - 1);
     k.cyl('metal', C.steel, [face - out * w * 0.25, y, za + (i % 2 ? 0.025 : -0.025)], Math.min(0.26, r * 0.32), 0.06, 'y', 10);
   }
+}
+
+/**
+ * Tracks for a machine over two or more lanes (Ed, 2026-12-10: "Why one-lane? These look much better with 2 and 3 lane
+ * ones"): one tall triangular track unit (`triTrack`) under each lane at `xs`, centred in it, from a long run on the road
+ * (`zf` the front end, `zb` the back) up to `th`, its apex at `za`, its wheels standing out on the side away from `mid`.
+ * `s` is the machine's module. Each unit keeps within its lane below the clearance, and from behind its back wheel and
+ * tread close most of the lane (LANE_READS_BLOCKED).
+ */
+export function laneTracks(k: Kit, xs: number[], mid: number, th: number, zf: number, zb: number, za: number, s: number): void {
+  const w = 1.45;
+  const r = Math.min(1.1, 0.8 * s);
+  for (const x of xs) triTrack(k, x, zf, zb, za, th, w, r, x < mid ? -1 : 1);
 }
 
 /** Hip skirt plates: front, back and side plates hanging from the waist, `long` of a module. */
@@ -1351,7 +1364,7 @@ export function scoutMech(k: Kit, H: number, b: number, rng: Rng, cx = 0, toward
  * behind as the near leg rises), and a dark shadow lies on that lane where the feet come down. Below 2.0 units its feet keep to their lanes. Builds: 0 as found, 1 another pose,
  * 2 burning. `toward` turns it to face you.
  */
-export function siegeMech(k: Kit, H: number, b: number, rng: Rng, cx: number, wide: number, toward = false, foot?: MechFoot, faction?: Faction, middle = false, walk = false): MachineBuilt {
+export function siegeMech(k: Kit, H: number, b: number, rng: Rng, cx: number, wide: number, toward = false, foot?: MechFoot, faction?: Faction, middle = false, walk = false, tracks = false): MachineBuilt {
   const look = faction ? FACTIONS[faction] : null;
   const paint = pick(rng, look && look.paints.length ? look.paints : [MACHINE.warGrey, OLIVE, FADED.rustBrown, MACHINE.sand, MACHINE.navy]);
   const s = H / 8;
@@ -1366,9 +1379,14 @@ export function siegeMech(k: Kit, H: number, b: number, rng: Rng, cx: number, wi
   const spread = Math.min(0.42, 0.45 * s);
   // (its front and back feet within its hit-box along the road, however big it is drawn: a colossus's hull outgrows it)
   const footZ = Math.min(2.6 * s, 6.0);
+  // On tracks (Ed, 2026-12-10: "These look much better with 2 and 3 lane ones"): only a standing one over two lanes (a
+  // three-lane siege's middle lane is blocked in the rules, and three-lane treads leave the middle empty: Ed, "With
+  // three lane tread mechs, the centre lane is empty").
+  const tracked = tracks && !f.foot && !walk && !middle;
   k.frame([cx, 0, 0], [0, toward ? Math.PI : 0, 0], 1, () => {
+    if (tracked) laneTracks(k, [-wide, wide], 0, hullY + 0.1 * s, -Math.min(3.6 * s, 6.0), Math.min(2.8 * s, 5.0), 0.3 * s, s);
     // Four legs: from the hull's flank up to a knee above and outside it, and down into the lane to a shaped foot.
-    for (const side of [-1, 1]) for (const zf of [-1, 1]) {
+    if (!tracked) for (const side of [-1, 1]) for (const zf of [-1, 1]) {
       const lx = side * wide + zf * side * spread;
       const z = zf * footZ;
       const hip: V3 = [side * (halfHull - 0.3 * s), hullY + 0.6 * s, z];
@@ -1401,7 +1419,7 @@ export function siegeMech(k: Kit, H: number, b: number, rng: Rng, cx: number, wi
     for (const side of [-1, 1]) {
       const x = side * wide;
       if (fs === side) for (const zf of [-1, 1]) k.put('paint', 0x060607, cylGeo(16), [x + zf * side * spread, 0.012, zf * footZ], [Math.min(1.3, 1.4 * s), 0.02, Math.min(2.2, 2.4 * s)]);
-      else if (!fs && !walk) standAmong(f, x, 0, 0.6);
+      else if (!fs && !walk && !tracked) standAmong(f, x, 0, 0.6);
     }
     if (middle) standAmong(f, 0, 0, 0, true);
     // The hull, slung low between the legs: a long armoured body with a sloped glacis, vents and hazard chevrons.
@@ -1500,6 +1518,11 @@ export function fortressMech(k: Kit, H: number, n: 3 | 4 | 5, gait: number, b: n
   if (look) livery(k, look, s, rng);
   const lanes = Array.from({ length: n }, (_, i) => i * col);
   const feet: number[][] = n === 3 ? [[0], [2]] : n === 4 ? [[0, 1], [2, 3]] : [[0, 1], [3, 4]];
+  // Build 9: standing, every foot on tracks (Ed, 2026-12-10: "These look much better with 2 and 3 lane ones", "With
+  // three lane tread mechs, the centre lane is empty"): a track unit under each lane a foot stands in, none under the
+  // open middle.
+  const onTracks = gait === 9;
+  if (onTracks) gait = 0;
   const does = [Math.floor(gait / 3) % 3, gait % 3];
   const deckY = 0.46 * H;
   const deckT = 0.12 * H;
@@ -1511,7 +1534,8 @@ export function fortressMech(k: Kit, H: number, n: 3 | 4 | 5, gait: number, b: n
   let top = deckY + deckT;
   // The legs, a pair over each foot (front and back), each a pillar from the deck down to a broad footing in the foot's
   // lanes; a moving foot's pair rise together.
-  feet.forEach((foot, i) => {
+  if (onTracks) laneTracks(k, feet.flat().map((l) => lanes[l]), (lanes[0] + lanes[n - 1]) / 2, deckY - 0.05, -Math.min(L2, halfLength * 0.95), L2 * 0.8, 0.1 * L2, s);
+  if (!onTracks) feet.forEach((foot, i) => {
     const x0 = lanes[foot[0]];
     const x1 = lanes[foot[foot.length - 1]];
     const cx = (x0 + x1) / 2;

@@ -379,6 +379,10 @@ Only a mech in one lane whose feet never move takes them (striding mechs, whose 
 
 The garage names it "on tracks"; `?mechbase=tracks` (or `legs`) puts every line mech on them, for review.
 
+### Two- and three-lane mechs on tracks
+
+**Two- and three-lane mechs on tracks** (Ed, 2026-12-10: "Why one-lane? These look much better with 2 and 3 lane ones", then "With three lane tread mechs, the centre lane is empty", and, asked whether that meant opening a blocked middle, treads only on the pieces whose middle is open already; `laneTracks` in `src/render/mechs.ts`). The same triangular track units, one centred under each lane a machine stands in, its wheels out on the side away from the machine's middle: the two-lane siege mech (industry and titans) and the hunchback each have a variant on tracks (`light-mech-tracks`, `war-mech-tracks`, `hunch-tracks-titan`, `hunch-tracks-industry`, weighted `TRACKED_SHARE` 0.43 against their legged ones' 1, so three in ten), their hulls carried on the tracks; the giant mechs' tenth build stands on tracks (`giantBuild`: three in ten of the standing ones, by a hash of the id), a unit under each lane a foot stands in and none under the open middle. Only pieces that stand: a moving foot or a walker keeps its legs, so few two-lane mechs come on tracks in play (most two-lane mechs stomp, lift or walk). The three-lane siege and the stilt lander keep their legs (their middle lane is blocked in the rules). Every lane reads as blocked (LANE_READS_BLOCKED). `garage.html?catalogue&page=family&tracks` shows them all; `?mechbase=tracks` (or `legs`) puts every standing two-lane siege, hunchback and giant on tracks (or none).
+
 ### Mech factions
 
 **Mech factions** (Ed, 2026-12-10, questions 567 and 571: "I like the classes, and the factions", "factions are mostly just repaints, so maybe we can have a few?", "can they be more colourful? bright multicolour camouflage, blue and gold military trimmings, bright neon lights, fat yellow hazard stripes"; `FACTIONS` in `src/render/mechs.ts`, a data table).
