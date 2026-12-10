@@ -25,6 +25,7 @@ import { basePalette, live, liveColorVersion, livePrime, paletteMoved, primeTier
 import { fadeNearCamera, markNearFade, nearFade, withBend } from './bend';
 import { addRemap } from './remap';
 import { makeLabel, setHologram } from './labels';
+import { NUMBER_ABOVE, NUMBER_LIFT, NUMBER_SCALE, NUMBER_SIZE, TALL_TOP } from './numberPlace';
 import { BUILDERS, modelFor, SLOTS, TAG_COLS, TAG_ROWS, type Model, type Slot } from './obstacleModels';
 import { cjkWorks } from './signs';
 import { addMotion } from './motion';
@@ -523,9 +524,6 @@ interface HazardUniforms {
   /** far wash, edge width, the share left close up, and how calm (0..1) */
   uHzMix2: { value: THREE.Vector4 };
 }
-
-/** The floating numbers' size against what it was on 2.4 m lanes (Ed, 2026-12-07: about 10% smaller). */
-export const NUMBER_SCALE = 0.9;
 
 /** The hazard look, at \`look.hazard\` 1. */
 export const HAZARD = {
@@ -1096,21 +1094,23 @@ float lightLevel(float b) {
   }
 
   /**
-   * Float the number above something `top` metres tall. Tall things carry it
-   * on the end facing you instead, low enough to stay in view as you close in.
+   * Float the number above something `top` model units tall, centred over it: tall machines too, so it never
+   * covers them (Ed, 2026-12-10, question 583; src/render/numberPlace.ts). Tall things' numbers are drawn larger.
    */
   private placeLabel(v: Visual, top: number): void {
-    const tall = top > 4.2;
-    // The group may be stretched by the hazard look; the number keeps its own size and its height above the top.
+    const size = top > TALL_TOP ? 'tall' : 'small';
+    // The group may be stretched by the hazard look: the number rides on the stretched top, keeping its own size
+    // and its height above the top.
     const { x: sx, y: sy } = v.stretch;
     // Over a piece of two or three lanes (big machines), every second lane's number floats higher, and long
     // numbers are drawn smaller still, so neighbours one lane apart never overlap.
-    const lift = v.spanIndex % 2 === 1 ? (tall ? 2.1 : 1.6) : 0;
-    v.label.position.set(0, (tall ? 5.2 : top + 1.8) / sy + lift / sy, tall ? (v.model?.front ?? OBSTACLE_SHAPE[v.kind].halfLength) + 0.5 : 0);
+    const lift = v.spanIndex % 2 === 1 ? NUMBER_LIFT[size] : 0;
+    v.label.position.set(0, top + (NUMBER_ABOVE[size] + lift) / sy, 0);
     // Every number 10% smaller than it was before the lanes widened (Ed, 2026-12-07): with the wider lanes
     // that clears most of the overlap between neighbouring lanes' numbers.
     const k = NUMBER_SCALE * (v.small ? 0.68 : 1) * (v.spanIndex >= 0 && v.spanLong ? 0.7 : 1);
-    v.label.scale.set(((tall ? 6.8 : 5) * k) / sx, ((tall ? 3.4 : 2.5) * k) / sy, 1);
+    const [w, h] = NUMBER_SIZE[size];
+    v.label.scale.set((w * k) / sx, (h * k) / sy, 1);
   }
 
   private takeBike(prime: number): Bike {

@@ -53,6 +53,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   remap.ts       the drift's shader pieces: OKLab on the graphics card, and the colour remap
   colorMath.ts   colour difference (CIEDE2000), OKLab and simulated colour blindness, for checking palettes
   labels.ts      floating numbers
+  numberPlace.ts where an obstacle's floating number sits and how big (over its own top, tall machines' too), shared with clearance.ts
   programShare.ts  fewer shader programs, nothing drawn differently: white maps, zero normals, one pass, one bloom blur (tested)
   textureCache.ts  the number caches (holograms, labels, jackets): the most recently used kept, nothing freed that the scene still holds
   font.ts        Zen Dots, the typeface of the numbers and the HUD: bundled with the game (SIL Open Font License), never fetched from Google
@@ -66,7 +67,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   mechs.ts       the heavy mechs (six designs: Bulwark, Longbow, Stevedore, Warden, Brute, Hailstorm), standing in one lane or felled across two or three; each design as parts (body, head, pauldrons, arms, mounts) and the line class's generator (linePlan); the scout mech (scoutMech); the siege mech over two or three lanes, a foot that stomps or lifts (siegeMech); the giant mech, a walking platform across three to five lanes on telescoping pillar legs (fortressMech); the factions' liveries (FACTIONS)
   roadside.ts    mechs beside the road: scenes of one faction (a pair, two fighting) placed by a hash of the place, where World.roadsideSpot finds the roadside free; drawn with the obstacles' meshes and materials
   camo.ts        the mechs' whole-body patterns: four camouflage patterns in one small texture, the hazard stripes, the colour sets, the code a part's aTint carries and the paint shader's part
-  clearance.ts   footbridges and gantries stand aside: the stretches of road where something taller than them passes, from the rules' obstacles and each kind's drawn height
+  clearance.ts   footbridges and gantries stand aside: the stretches of road where something taller than them passes, from the rules' obstacles and each kind's drawn height, its floating number included
   motion.ts      idle motion for obstacles: the kinds of motion, how a part's pivot, axis and phase pack into two vertex attributes, and the vertex-shader chunk that turns them by time (a running car's wheels, `drive`, turned in the drawn proportions); the heavy mechs' own gait, arms and heads (`mechTurns`, with `mechMove` its arithmetic on the CPU for the tests)
   duels.ts       mechs and tanks fighting their neighbours as you pass (Ed, 2026-12-10): who pairs with whom (from the ids), the duel
                  table each fighter's shader finds its row in (the turn facing its opponent, its beat), the flashes, tracers (one instanced
