@@ -11,6 +11,7 @@ src/sim/       The rules. Plain data, fixed 60 Hz step, seeded randomness. No Th
   diagonal.ts    a long vehicle on a diagonal across two to four lanes at full size: its turn and where each lane's box stands (pure, shared by the rules and the drawing, tested)
   sizeClasses.ts the size classes: which class each prime is, each class's box, the huge ladder from 67, the big machines' tiers and the titans' primes; the large classes' primes and each lane's of a long vehicle across lanes (`spanPrimes`)
   rng.ts         seeded random numbers
+  passable.ts    the one fairness check's geometry (question 598): can a bike, riding as the rules move it (settled in a lane or sliding to the next), get from any free lane at one place to another past a set of footprints; sim.ts's `passable` turns the road and its things into footprints. Pure, tested in test/passable.test.ts (with an independent check of the road ahead, test/passOracle.ts)
   stages.ts      stages and size by comparison (question 578): each stage's classes for each size tier, the stage of a number (blended), the tier of a prime against your number, the stages' variants; pure, tested in test/stages.test.ts
 src/input/     Keyboard and touch, turned into intents ("change lane left").
 src/render/    Everything you see. Reads the state, listens to events, never changes the rules.

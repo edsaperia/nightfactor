@@ -20,6 +20,7 @@ import { CLASS_SHAPE, classForLevel, hugeKind, hugeStackHeight, spanPrimes, tita
 import { nearPrimes, stageAt, stagedClass, tierFor, type Stage } from './stages';
 import { RUNUP_CLEAR_MAX, runupClearBefore, runupLength } from './rampRunup';
 import { drawbridgeClear, kindAt, planCrossing, RIVER, type Crossing } from './crossings';
+import { shutAt, PASS_SPLIT, type Footprint } from './passable';
 import { CHEVRON_AFTER, CHEVRON_LEAD, inRampLanes, puzzleSpan, sidesOfSpan, spanOfSides, STRIP_METRES_PER_T, STRIP_T0 } from './shapeRows';
 // (pure maths only: Hardy's Z and its zeros, no drawing)
 import { zerosBetween } from '../render/stripMath';
@@ -335,6 +336,14 @@ export interface Obstacle {
    * one-lane obstacle, reaching no further toward the passage.
    */
   arch?: true;
+  /**
+   * A rider's or running car's stop (tuning.passable, passWayCap): where along the road it must stop short of, so as never
+   * to shut the road, as worked out for lanes `wayLanes`, good until `wayAt` (seconds); then, or on a change of lane,
+   * looked at again.
+   */
+  wayStop?: number;
+  wayAt?: number;
+  wayLanes?: number;
   /**
    * one lane of a giant mech (tuning.mechGiants): how many lanes it spans, 3 (a one-lane foot either side, the middle
    * open), 4 (two two-lane feet) or 5 (two two-lane feet, the middle open). `trio` and `trioLanes` hold every lane it
@@ -1785,12 +1794,14 @@ function spawnRows(s: SimState, t: Tuning): void {
       if (bigMachines(t) && !strip && (t.mechStomp > 0 || t.mechLift > 0)) footUp(s, t, row, branches);
       if (bigMachines(t) && !strip && t.duelPairs > 0) duelUp(s, t, row, branches);
       if (bigMachines(t) && !strip && t.mechPairs > 0) mechPairUp(s, t, row, branches);
-      if (t.mergeFair && !strip && branches.length === 1) keepReachableLane(s, t, row, speedThen);
+      if (t.mergeFair && !t.passable && !strip && branches.length === 1) keepReachableLane(s, t, row, speedThen);
       if (bigMachines(t) && !strip && t.mechWalk > 0) walkUp(s, t, row, branches);
       if (s.cones && !strip) fitConeRow(s, t, row);
       // (nothing of a row from a little before a market to past it: the market is the road there)
       // (and no rider or car too close before it to stop short of it: marketCap)
       if (s.market) dropPieces(row, (o) => moves(o) && o.d < s.market!.clearTo && !marketStoppable(s.market!, o));
+      // Last, the one fairness check (tuning.passable): the road around the row can be got through.
+      if (!strip) passRow(s, t, row);
       if (!(s.market && row.some((o) => o.d + reachAlong(o, t)[1] > s.market!.quietFrom && o.d - reachAlong(o, t)[0] < s.market!.clearTo))) s.obstacles.push(...row);
     }
     s.rows++;
@@ -1993,10 +2004,17 @@ function placeCones(s: SimState, t: Tuning): void {
     const kind = columnKind(p.cls);
     if (p.d - reachOf(kind) <= s.clearRoadTo || (t.hyperspace && inHyperspace(s, p.d))) continue;
     const lane = c.lanes[p.k];
-    s.obstacles.push({
-      id: s.nextId++, kind, row: s.rows, lane, d: p.d, level: p.level, size: sizeForLevel(p.level), passed: false,
+    const piece: Obstacle = {
+      id: s.nextId, kind, row: s.rows, lane, d: p.d, level: p.level, size: sizeForLevel(p.level), passed: false,
       v: 0, targetV: 0, targetLane: lane, signal: 0, think: 0, cls: p.cls, cone: { col: c.id, of: c.of, k: p.k, i: p.i },
-    });
+    };
+    // (tuning.passable: a piece that would shut the road where it could be got through is left out)
+    if (t.passable && !passable(s, t, p.d, { extra: [piece] }) && passable(s, t, p.d)) {
+      passCounts.piecesLeftOut++;
+      continue;
+    }
+    s.nextId++;
+    s.obstacles.push(piece);
   }
 }
 
@@ -2012,7 +2030,8 @@ function fitConeRow(s: SimState, t: Tuning, row: Obstacle[]): void {
     return o.d + ahead > c.from - 4 && o.d - back < c.clearTo && piecesLanes(o).some((l) => c.lanes.includes(l));
   };
   dropPieces(row, into);
-  if (!row.some((o) => o.d - reachAlong(o, t)[0] < c.clearTo)) return;
+  // (with tuning.passable the row's own fairness is passRow's, which counts the column's pieces as they stand)
+  if (t.passable || !row.some((o) => o.d - reachAlong(o, t)[0] < c.clearTo)) return;
   const d = Math.min(...row.map((o) => o.d));
   const road = roadAt(s, d);
   const shut = (l: number) => row.some((o) => Math.abs(o.lane - l) < 0.6 && passageOf(o) !== l);
@@ -2106,6 +2125,12 @@ export function placeMarket0(s: SimState, t: Tuning, from: number, speed: number
     if (s.obstacles.some((o) => o.cone && o.d + 0.6 * speed + 66 > quietFrom)) return null;
     if (s.crossings.some((c) => { const [a, b] = crossingReach(c); return b > quietFrom - 40 && a < clearTo + 40; })) return null;
   }
+  // (tuning.passable: stalls taken out, one at a time, until the market can be got through; marketPass)
+  if (t.passable && t.passMarkets) {
+    const m0 = { stopAt, quietFrom, clearTo } as Market;
+    const gone = new Set(s.obstacles.filter((o) => (moves(o) ? o.d < clearTo && !marketStoppable(m0, o) : o.d + reachAlong(o, t)[1] > quietFrom && o.d - reachAlong(o, t)[0] < clearTo)).map((o) => o.id));
+    marketPass(s, t, grid, road.left, from, clearTo, gone);
+  }
   const pieces: Market['pieces'] = [];
   grid.forEach((row, r) => row.forEach((stall, l) => stall && pieces.push({ d: from + r * t.marketPitch, lane: road.left + l, i: r })));
   s.marketCount = id;
@@ -2116,6 +2141,48 @@ export function placeMarket0(s: SimState, t: Tuning, from: number, speed: number
   s.obstacles = s.obstacles.filter((o) => !(moves(o) ? o.d < clearTo && !marketStoppable(m, o) : o.d + reachAlong(o, t)[1] > quietFrom && o.d - reachAlong(o, t)[0] < clearTo));
   placeMarket(s, t);
   return m;
+}
+
+/**
+ * Make a market's stalls passable (tuning.passable; Ed, 2026-12-10, question 598): its rows are marketPitch apart, a lane
+ * change takes several metres, so a row's open lane may not be reachable from the last's. Where the road over it cannot
+ * be got through, the stall where the way shuts that is nearest a lane still open just before is taken out, and again.
+ */
+function marketPass(s: SimState, t: Tuning, grid: boolean[][], left: number, from: number, clearTo: number, without: ReadonlySet<number>): void {
+  const stalls = (): Obstacle[] => {
+    const out: Obstacle[] = [];
+    grid.forEach((row, r) => row.forEach((stall, l) => {
+      if (stall) out.push({ id: -1 - (r * 64 + l), kind: 'skip', row: -1, lane: left + l, d: from + r * t.marketPitch, level: 2, size: 1, passed: false, v: 0, targetV: 0, targetLane: left + l, signal: 0, think: 0 });
+    }));
+    return out;
+  };
+  const span = { lo: from - 1.3 * rowGapNow(s, t) - 20, hi: clearTo + 20, without };
+  // (nothing to do where the road is shut without the market: it is not to blame)
+  if (passBlock(s, t, from, { ...span }) !== null) return;
+  for (let guard = 0; guard < grid.length * grid[0].length; guard++) {
+    const at = passBlock(s, t, from, { ...span, extra: stalls() });
+    if (at === null) return;
+    // The market row the way shuts at (a thing's footprint reaches back before it, so the first row with stalls from
+    // there on), and its stall nearest a lane open in the row before.
+    let rr = Math.max(0, Math.min(grid.length - 1, Math.ceil((at - from) / t.marketPitch - 1e-9)));
+    while (rr < grid.length - 1 && !grid[rr].some((x) => x)) rr++;
+    if (!grid[rr].some((x) => x)) return;
+    const before = rr > 0 ? grid[rr - 1] : grid[rr].map(() => false);
+    const open = before.map((x, l) => (!x ? l : -1)).filter((l) => l >= 0);
+    let best = -1;
+    let bestD = Infinity;
+    grid[rr].forEach((x, l) => {
+      if (!x) return;
+      const dd = open.length ? Math.min(...open.map((o) => Math.abs(o - l))) : 0;
+      if (dd < bestD) {
+        bestD = dd;
+        best = l;
+      }
+    });
+    if (best < 0) return;
+    grid[rr][best] = false;
+    passCounts.stallsTaken++;
+  }
 }
 
 /** Place the market's stalls as far as the road ahead is planned (spawnAhead): none on the clear road after a respawn. */
@@ -2207,6 +2274,18 @@ function liftFair(road: RoadSegment, row: Obstacle[], shut: number[], shutAll: n
 }
 
 /**
+ * Whether taking `taking` lanes of `road` in `row` keeps a long vehicle's open lanes (tuning.wideKeepsOpen): where the row
+ * has a long vehicle across lanes on that road, at least wideOpen of its lanes stay open (enemy riders and running cars
+ * counting as blocking). Always true without one, or with the rule off.
+ */
+function wideRoomKept(t: Tuning, road: RoadSegment, row: readonly Obstacle[], taking: readonly number[]): boolean {
+  if (!t.wideKeepsOpen || !row.some((o) => o.slant !== undefined && o.trioLanes && o.lane >= road.left && o.lane <= road.right)) return true;
+  let open = 0;
+  for (let l = road.left; l <= road.right; l++) if (!taking.includes(l) && !row.some((o) => Math.abs(o.lane - l) < 0.6)) open++;
+  return open >= t.wideOpen;
+}
+
+/**
  * Big variety below 200 (tuning.bigVariety): with chance bigVarietyRate × the row's ordinary obstacles, one more
  * obstacle in an open lane of the row, its prime from the big tiers (67 to 199), its kind as any such prime's
  * (so a titan may become three lanes and a pair of one class one piece, by their usual rules). Extra: nothing in
@@ -2237,11 +2316,13 @@ function addBigVariety(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSe
     })) continue;
     const big = isMachine(kind) ? reachOf(kind) : 0;
     if (nearRamp(s, t, lane, d, big) || d - Math.max(big, 3) <= s.clearRoadTo || onDrawbridge(s, t, d, reachOf(kind))) continue;
-    row.push({
-      id: s.nextId++, kind, row: s.rows, lane, d, level, size: sizeForLevel(level), passed: false,
-      v: 0, targetV: 0, targetLane: lane, signal: 0, think: 0, variety: true,
+    const kept = keepIfPasses(s, t, row, () => {
+      row.push({
+        id: s.nextId++, kind, row: s.rows, lane, d, level, size: sizeForLevel(level), passed: false,
+        v: 0, targetV: 0, targetLane: lane, signal: 0, think: 0, variety: true,
+      });
     });
-    return;
+    if (kept) return;
   }
 }
 
@@ -2498,7 +2579,7 @@ const wayShut = new Uint8Array(64);
 
 function gatherWay(s: SimState, t: Tuning): void {
   wayPool.length = 0;
-  if (!t.riderKeepsWay || !s.obstacles.some(moves)) return;
+  if (!t.riderKeepsWay || t.passable || !s.obstacles.some(moves)) return;
   // (A foot as it will be when the bikes meet it, tuning.wayFeet: a stomp to come already shut, a lift to come already open.)
   for (const c of s.obstacles) if (!c.passed && !(t.wayFeet ? footOpenWhenMet(c) : footOpen(c))) wayPool.push(c);
   const n = wayPool.length;
@@ -2569,11 +2650,319 @@ function shutPlaces(s: SimState, t: Tuning, o: Obstacle, lane: number, lo: numbe
   }
 }
 
+/**
+ * How often the one fairness check changed something (tuning.passable), counted for the tests and the rates report: a
+ * tally only, nothing in a run reads it.
+ */
+export const passCounts = { rowLanesCleared: 0, changesRefused: 0, stallsTaken: 0, piecesLeftOut: 0, swervesRefused: 0, holds: 0 };
+
+/** The speed the rules judge passing at: the bikes' own, or their number's if they are still easing up to it (as rows are placed). */
+function passSpeed(s: SimState, t: Tuning): number {
+  return Math.max(s.speed, targetSpeed(s.score, t)) + 4;
+}
+
+/** What `passable` takes: the things to count (more than the road's own, some left out), and where to look. */
+export interface PassOptions {
+  /** things not (yet) on the road, counted as well; one with the id of a thing on the road stands in for it */
+  extra?: readonly Obstacle[];
+  /** things on the road to leave out */
+  without?: ReadonlySet<number>;
+  /** at a fork not yet taken, only this branch (else each branch must pass) */
+  branch?: 'left' | 'right';
+  /** where the stretch starts and ends along the road (by default a row's gap and more before `d`, a little past it) */
+  lo?: number;
+  hi?: number;
+  /** things whose footprint reaches further ahead than they stand, by so many metres: a rider or car that may ride on */
+  stretch?: ReadonlyMap<number, number>;
+}
+
+/**
+ * The one fairness check (tuning.passable; Ed, 2026-12-10, question 598): can the bikes get through the road around `d`,
+ * from any lane they could be in at the stretch's start, with everything as it will be when they meet it? Things count as
+ * they will be when met: a stomp to come down, a lift to come up (but its lane only counted on from mergeReact seconds
+ * after it lifts), a walking mech over the whole of its walk, a rider or car in both lanes while it changes; each padded
+ * along the road by passPad seconds of riding and your bike's length; a piece's neighbouring lanes joined, as collide
+ * judges them. A lane that comes onto the road (a merge, a widening) is counted on from mergeReact seconds after it
+ * appears. Smash walls and mixed rows are left out, and so is any stretch near hyperspace (each has its own rules).
+ * Always true with tuning.passable off.
+ */
+export function passable(s: SimState, t: Tuning, d: number, o: PassOptions = {}): boolean {
+  if (!t.passable) return true;
+  return passBlock(s, t, d, o) === null;
+}
+
+/** Where the road around `d` shuts (passable), or null if it can be got through. */
+export function passBlock(s: SimState, t: Tuning, d: number, o: PassOptions = {}): number | null {
+  const speed = passSpeed(s, t);
+  const gap = rowGapNow(s, t);
+  const lo = o.lo ?? d - 1.3 * gap - 20;
+  const hi = o.hi ?? d + 0.6 * gap + 20;
+  if (t.hyperspace && nearHyperspace(s, lo - 50, hi + 50)) return null;
+  const fork = s.fork && s.fork.d < hi ? s.fork : null;
+  const names: ('left' | 'right' | null)[] = fork ? (o.branch ? [o.branch] : ['left', 'right']) : [null];
+  const items = passItems(s, o, lo, hi);
+  for (const name of names) {
+    const br = fork && name ? forkBranches(fork)[name] : null;
+    const lanesAt = (x: number): RoadSegment => (br && fork && x >= fork.d ? (x < fork.joinD ? br.road : br.joined) : roadAt(s, x));
+    const prints = passPrints(s, t, items, lo, hi, speed, lanesAt, fork ? [fork.d, fork.joinD] : [], o.stretch);
+    const at = shutAt(lo, hi, speed, t.laneChangeTime, lanesAt, prints);
+    if (at !== null) return at;
+  }
+  return null;
+}
+
+/** The things `passable` counts between lo and hi (a walking mech's whole walk; anything near enough to reach in). */
+function passItems(s: SimState, o: PassOptions, lo: number, hi: number): Obstacle[] {
+  const out: Obstacle[] = [];
+  const replaced = new Set(o.extra?.map((x) => x.id) ?? []);
+  const near = (x: Obstacle) => x.d + WAY_REACH + 30 + (o.stretch?.get(x.id) ?? 0) > lo && x.d - WAY_REACH - 30 < hi;
+  for (const x of s.obstacles) if (!x.passed && !replaced.has(x.id) && !o.without?.has(x.id) && near(x)) out.push(x);
+  for (const x of o.extra ?? []) if (!x.passed && near(x)) out.push(x);
+  return out;
+}
+
+/** The ids of `row` that `pick` takes, with every lane of the pieces each belongs to (as dropPieces takes them). */
+function pieceIds(row: readonly Obstacle[], pick: (o: Obstacle) => boolean): Set<number> {
+  const ids = new Set<number>();
+  const take = (o: Obstacle) => {
+    if (ids.has(o.id)) return;
+    ids.add(o.id);
+    for (const id of [...(o.trio ?? []), ...(o.pair !== undefined ? [o.pair] : [])]) {
+      const b = row.find((x) => x.id === id);
+      if (b) take(b);
+    }
+  };
+  for (const o of row) if (pick(o)) take(o);
+  return ids;
+}
+
+/** Whether the road around the row being placed (at s.nextRowD) can be got through with `row` on it (passable). */
+function rowPasses(s: SimState, t: Tuning, row: readonly Obstacle[]): boolean {
+  return passable(s, t, s.nextRowD, { extra: row });
+}
+
+/**
+ * A change to the row being placed (pairing, stomping, walking...), kept only if the road can still be got through with
+ * it, or could not be without it either (tuning.passable; the row is made fair at the end, passRow). `undo` puts back
+ * the caller's own bookkeeping. Returns whether it was kept. With passable off, the change is simply made.
+ */
+function keepIfPasses(s: SimState, t: Tuning, row: Obstacle[], change: () => void, undo?: () => void): boolean {
+  if (!t.passable) {
+    change();
+    return true;
+  }
+  const before = row.slice();
+  const fields = row.map((o) => ({ ...o }));
+  const id = s.nextId;
+  const restore = () => {
+    row.length = 0;
+    row.push(...before);
+    before.forEach((o, i) => {
+      for (const k of Object.keys(o)) if (!(k in fields[i])) delete (o as unknown as Record<string, unknown>)[k];
+      Object.assign(o, fields[i]);
+    });
+    s.nextId = id;
+    undo?.();
+  };
+  change();
+  if (rowPasses(s, t, row)) return true;
+  restore();
+  if (rowPasses(s, t, row)) {
+    passCounts.changesRefused++;
+    return false;
+  }
+  // (the road was shut without it too: the change is made, and passRow sees to the row)
+  change();
+  return true;
+}
+
+/**
+ * The row being placed is made fair (tuning.passable; Ed, 2026-12-10, question 598): while the road around it cannot be
+ * got through, a lane of it is cleared, whole pieces with it: the one that opens a way if one does, else the one
+ * nearest a lane the row leaves open, and again. Nothing is cleared where the road is shut without the row (the row is
+ * not to blame). Stands in for mergeFair and the open-lane rule of a row beside a cone column.
+ */
+function passRow(s: SimState, t: Tuning, row: Obstacle[]): void {
+  if (!t.passable || !row.length || row.some((o) => o.wall !== undefined)) return;
+  if (rowPasses(s, t, row) || !rowPasses(s, t, [])) return;
+  for (let guard = 0; guard < 16 && row.length && !rowPasses(s, t, row); guard++) {
+    const lanes = [...new Set(row.map((o) => Math.round(o.lane)))].sort((a, b) => a - b);
+    const open = (l: number) => !row.some((o) => Math.abs(o.lane - l) < 0.6);
+    const nearOpen = (l: number) => {
+      let best = Infinity;
+      for (let k = 1; k < 12; k++) if (open(l - k) || open(l + k)) return k;
+      return best;
+    };
+    lanes.sort((a, b) => nearOpen(a) - nearOpen(b) || a - b);
+    let lane = lanes.find((l) => {
+      const ids = pieceIds(row, (o) => Math.abs(o.lane - l) < 0.6);
+      return rowPasses(s, t, row.filter((o) => !ids.has(o.id)));
+    });
+    if (lane === undefined) lane = lanes[0];
+    const ids = pieceIds(row, (o) => Math.abs(o.lane - lane) < 0.6);
+    dropPieces(row, (o) => ids.has(o.id));
+    passCounts.rowLanesCleared++;
+  }
+}
+
+/** The footprints of `items` (passable), and the stretches a new lane or a lifting foot's lane cannot yet be counted on. */
+function passPrints(s: SimState, t: Tuning, items: readonly Obstacle[], lo: number, hi: number, speed: number, lanesAt: (x: number) => RoadSegment, cuts: number[], stretch?: ReadonlyMap<number, number>): Footprint[] {
+  const prints: Footprint[] = [];
+  const cell = (speed * t.laneChangeTime) / PASS_SPLIT;
+  const pad = speed * t.passPad + t.bikeHalfLength + cell / 2;
+  const edge = 1 / (2 * PASS_SPLIT);
+  const react = speed * t.mergeReact;
+  const byId = new Map(items.map((x) => [x.id, x]));
+  const openWhenMet = (x: Obstacle) => footOpenWhenMet(x);
+  for (const x of items) {
+    if (x.wall !== undefined || x.kind === 'pole' || (!t.passMarkets && x.cone?.of === 'market')) continue;
+    if (x.foot && x.foot.lane === x.lane && openWhenMet(x)) {
+      // A lift: its lane open, but only counted on from mergeReact after it lifts (and not in the second before).
+      const lift = x.d - footDistance(speed, t);
+      prints.push({ lo: lift - speed, hi: lift + react, left: x.lane - 0.5, right: x.lane + 0.5 });
+      continue;
+    }
+    const [back, ahead] = reachAlong(x, t);
+    const w = hitWidthLanes(OBSTACLE_SHAPE[x.kind].halfWidth, t);
+    // (a rider or car changing lane: in both until it is over)
+    const lanes = moves(x) && x.targetLane !== x.lane ? [x.lane, x.targetLane] : [x.lane];
+    let left = Math.min(...lanes) - w - edge;
+    let right = Math.max(...lanes) + w + edge;
+    // A piece's neighbouring solid lane: nothing slips between the two.
+    const mates = x.trio ?? (x.pair !== undefined ? [x.pair] : []);
+    for (const id of mates) {
+      const m = byId.get(id);
+      if (!m || m === x || Math.abs(m.lane - x.lane) !== 1 || m.lane === passageOf(x) || (m.foot && m.foot.lane === m.lane && openWhenMet(m))) continue;
+      if (m.lane > x.lane) right = Math.max(right, m.lane);
+      else left = Math.min(left, m.lane);
+    }
+    prints.push({ lo: x.d - back - pad, hi: x.d + ahead + (stretch?.get(x.id) ?? 0) + pad, left, right });
+  }
+  // A lane that comes onto the road: not counted on until mergeReact after it appears.
+  const points = [...s.road.map((r) => r.d), ...cuts].filter((x) => x > lo && x < hi);
+  for (const x of points) {
+    const before = lanesAt(x - 0.01);
+    const after = lanesAt(x);
+    for (let l = after.left; l <= after.right; l++) {
+      if (l >= before.left && l <= before.right) continue;
+      prints.push({ lo: x, hi: x + react, left: l - 0.5, right: l + 0.5 });
+    }
+  }
+  return prints;
+}
+
+/**
+ * Whether nothing but `o` stands near enough to it, in its lanes or the lanes beside them, from `lo` to `hi` along the road
+ * (a lane change, two lengths of anything and the padding either side further), on a steady road of two lanes or more:
+ * then a way past it is always there, round it, and passable need not be asked.
+ */
+function moverAlone(s: SimState, t: Tuning, o: Obstacle, lanes: readonly number[], lo: number, hi: number): boolean {
+  if (s.fork && hi > s.fork.d - 60) return false;
+  const speed = passSpeed(s, t);
+  const R = 2 * speed * t.laneChangeTime + 2 * (speed * t.passPad + t.bikeHalfLength) + 2 * WAY_REACH;
+  const a = roadAt(s, lo - R);
+  for (const r of s.road) if (r.d > lo - R && r.d < hi + R) return false;
+  if (a.right - a.left < 1) return false;
+  const left = Math.min(...lanes) - 1.6;
+  const right = Math.max(...lanes) + 1.6;
+  for (const c of s.obstacles) {
+    if (c === o || c.passed || c.wall !== undefined) continue;
+    if (c.lane <= left || c.lane >= right) continue;
+    const [back, ahead] = reachAlong(c, t);
+    if (c.d + ahead > lo - R && c.d - back < hi + R) return false;
+  }
+  return true;
+}
+
+/**
+ * The stretch a rider's or car's question looks at (passKeepsWay, wayStopOf): a second of riding before it (time to cross
+ * five lanes and more) and its way on, with as much again as half a second of riding past that.
+ */
+function moverSpan(s: SimState, t: Tuning, d: number, L: number): { lo: number; hi: number } {
+  const speed = passSpeed(s, t);
+  return { lo: d - Math.max(40, speed), hi: d + L + Math.max(30, 0.6 * speed) };
+}
+
+/** The branch a rider or car at `o` is lined up for, at a fork not yet taken it may reach (passable looks at that one). */
+function moverBranch(s: SimState, o: Obstacle, lane: number, ahead: number): 'left' | 'right' | undefined {
+  if (!s.fork || o.d + ahead < s.fork.d - 60) return undefined;
+  return lane > s.fork.boundary ? 'right' : 'left';
+}
+
+/**
+ * Whether a rider or car may steer from its lane into `lane` (tuning.passable): only if the road can still be got through
+ * with it in both lanes over as far as it could ride before it could stop (indicating, crossing, braking), or could not
+ * be got through without it either (it is not to blame).
+ */
+function passKeepsWay(s: SimState, t: Tuning, o: Obstacle, lane: number): boolean {
+  const car = o.kind === 'traffic';
+  const change = car ? t.trafficSignalTime + t.trafficLaneChangeTime : t.riderSignalTime + t.riderLaneChangeTime;
+  const L = o.v * change + (o.v * o.v) / 12 + 4;
+  const lanes = [Math.round(o.lane), lane];
+  if (moverAlone(s, t, o, lanes, o.d, o.d + L)) return true;
+  const branch = moverBranch(s, o, lane, L);
+  const trial: Obstacle = { ...o, lane: Math.round(o.lane), targetLane: lane };
+  const near = moverSpan(s, t, o.d, L);
+  if (passable(s, t, o.d, { ...near, extra: [trial], stretch: new Map([[o.id, L]]), branch })) return true;
+  const ok = !passable(s, t, o.d, { ...near, without: new Set([o.id]), branch });
+  if (!ok) passCounts.swervesRefused++;
+  return ok;
+}
+
+/**
+ * The fastest a rider or car may ride (tuning.passable): never on to where, in its lane (both, while it changes), the
+ * road could no longer be got through; it slows to stop short of the first such place within its braking distance.
+ * Free as it likes where the road is shut without it (it is not to blame).
+ */
+function passWayCap(s: SimState, t: Tuning, o: Obstacle, want: number): number {
+  if (want <= 0) return want;
+  const lanesKey = o.lane * 64 + o.targetLane;
+  if (o.wayAt === undefined || s.time >= o.wayAt - 1e-9 || o.wayLanes !== lanesKey) {
+    const { stop, good } = wayStopOf(s, t, o);
+    o.wayAt = s.time + good;
+    o.wayLanes = lanesKey;
+    o.wayStop = stop;
+  }
+  const clear = (o.wayStop ?? Infinity) - o.d;
+  return clear === Infinity ? want : Math.min(want, Math.sqrt(12 * Math.max(0, clear)));
+}
+
+/** How often a rider's or car's stop is worked out again (passWayCap), seconds; three times as long where it is far off. */
+const WAY_EVERY = 0.2;
+
+/**
+ * Where a rider or car must stop short of (passWayCap): Infinity if nowhere within its braking distance at its top
+ * speed and as far again as it could ride before it is looked at again; and for how long (seconds) that holds.
+ */
+function wayStopOf(s: SimState, t: Tuning, o: Obstacle): { stop: number; good: number } {
+  const top = Math.max(o.v, o.kind === 'traffic' ? t.trafficFastSpeed[1] : t.riderFastSpeed[1]);
+  const L = (top * top) / 12 + 4 + top * WAY_EVERY;
+  const far = L + top * 2 * WAY_EVERY;
+  const lanes = o.targetLane !== o.lane ? [o.lane, o.targetLane] : [o.lane];
+  if (moverAlone(s, t, o, lanes, o.d, o.d + far)) return { stop: Infinity, good: 3 * WAY_EVERY };
+  const branch = moverBranch(s, o, o.targetLane, far);
+  const near = (d: number) => moverSpan(s, t, d, far);
+  // (asked first for three times the stretch: where that passes, the answer holds three times as long)
+  if (passable(s, t, o.d, { ...near(o.d), extra: [o], stretch: new Map([[o.id, far]]), branch })) return { stop: Infinity, good: 3 * WAY_EVERY };
+  if (passable(s, t, o.d, { ...near(o.d), extra: [o], stretch: new Map([[o.id, L]]), branch })) return { stop: Infinity, good: WAY_EVERY };
+  if (!passable(s, t, o.d, { ...near(o.d), without: new Set([o.id]), branch })) return { stop: Infinity, good: WAY_EVERY };
+  // Where along the way it would first shut the road: it stops short of there.
+  const step = 2;
+  for (let x = 0; x <= L; x += step) {
+    if (!passable(s, t, o.d + x, { ...near(o.d), extra: [{ ...o, d: o.d + x }], branch })) {
+      passCounts.holds++;
+      return { stop: o.d + Math.max(0, x - step), good: WAY_EVERY };
+    }
+  }
+  return { stop: Infinity, good: WAY_EVERY };
+}
+
 /** The longest reach of anything in the road, metres (a bound for the stretch shutPlaces looks at). */
 const WAY_REACH = Math.max(...(Object.keys(OBSTACLE_SHAPE) as ObstacleKind[]).map(reachOf));
 
 /** Whether `o` may steer into `lane` (tuning.riderKeepsWay): not where it would shut the last lane through, nor too close to such a place. */
 function keepsWay(s: SimState, t: Tuning, o: Obstacle, lane: number): boolean {
+  if (t.passable) return passKeepsWay(s, t, o, lane);
   if (!t.riderKeepsWay) return true;
   const brake = (o.v * o.v) / 12 + 4;
   const ahead = reachOf(o.kind) + 2 * t.bikeHalfLength + s.speed * t.riderWayTime + WAY_REACH + brake;
@@ -2586,6 +2975,7 @@ function keepsWay(s: SimState, t: Tuning, o: Obstacle, lane: number): boolean {
 
 /** The speed `o` may ride at in its lane (tuning.riderKeepsWay): it holds back short of a place where it would shut the last lane through. */
 function wayCap(s: SimState, t: Tuning, o: Obstacle, want: number): number {
+  if (t.passable) return passWayCap(s, t, o, want);
   if (!t.riderKeepsWay || want <= 0) return want;
   // (a place further on than the room plus the distance to slow from `want` could not lower it)
   const ahead = reachOf(o.kind) + 2 * t.bikeHalfLength + s.speed * t.riderWayTime + WAY_REACH + (want * want) / 12 + 1;
@@ -2666,17 +3056,17 @@ function freeLaneBeside(s: SimState, o: Obstacle, t: Tuning, rng: Rng = s.rng): 
   for (const lane of options) {
     if (lane < Math.max(here.left, soon.left) || lane > Math.min(here.right, soon.right)) continue;
     if (nearRamp(s, t, lane, o.d + 20, car ? 30 + reachOf(o.kind) + o.v * (t.trafficSignalTime + t.trafficLaneChangeTime) : 30)) continue;
-    if (!keepsWay(s, t, o, lane)) continue;
     // (nor into a cone column's lane alongside or just ahead)
     if (s.obstacles.some((b) => b.cone && Math.abs(b.lane - lane) < 0.6 && b.d > o.d - 10 && b.d < o.d + 60)) continue;
+    // (the last-lane rule, or the one fairness check, last: it is the dearest to ask, and every check here is pure)
     if (car) {
-      if (carLaneFree(s, t, o, lane) && !unfairFor(s, t, o, lane)) return lane;
+      if (carLaneFree(s, t, o, lane) && !unfairFor(s, t, o, lane) && keepsWay(s, t, o, lane)) return lane;
       continue;
     }
     const busy = s.obstacles.some(
       (b) => b !== o && Math.abs(b.d - o.d) < 14 && (Math.abs(b.lane - lane) < 0.6 || Math.abs(b.targetLane - lane) < 0.6),
     ) || underArch(s, lane, o.d);
-    if (!busy) return lane;
+    if (!busy && keepsWay(s, t, o, lane)) return lane;
   }
   return null;
 }
@@ -3768,12 +4158,15 @@ function pairUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
     if (hash3(s.seed, a.row, a.lane) % 1000 >= twoLaneChanceAt(s.score, t) * 1000) continue;
     // A big machine's two lanes are one machine of its class (67 to 97: always a machine, never the ladder's
     // tower); each keeps its own prime. Its whole length stays out of ramps' stretches and the clear road.
+    let pieceKind: ObstacleKind | null = null;
     if (machine) {
       const kind = colossus ? 'colossus' : (cls as 'industry' | 'war' | 'titan');
       const length = reachOf(kind);
       if (nearRamp(s, t, a.lane, a.d, length) || nearRamp(s, t, b.lane, a.d, length) || a.d - length <= s.clearRoadTo) continue;
       if (onDrawbridge(s, t, a.d, length)) continue;
-      a.kind = b.kind = kind;
+      pieceKind = kind;
+      // (made one piece below, kept only if the road can still be got through: tuning.passable)
+      if (!t.passable) a.kind = b.kind = kind;
     }
     // A long vehicle (37 to 61) lies on a diagonal across the two lanes `diagonalPairs` of the time it can, at its full
     // size (Ed, 2026-12-10, question 566): each lane where the vehicle crosses it, the nearer `stagger` metres nearer the
@@ -3787,23 +4180,31 @@ function pairUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
         const near = Math.min(...ds) - reach;
         const r = roadAt(s, near);
         if (a.lane >= r.left && b.lane <= r.right && diagonalClear(s, t, [a.lane, b.lane], ds, reachOf(a.kind), [...s.obstacles, ...row], new Set([a.id, b.id]))) {
-          a.d = ds[0];
-          b.d = ds[1];
-          a.slant = b.slant = slant;
-          a.pair = b.id;
-          a.pairLane = b.lane;
-          b.pair = a.id;
-          b.pairLane = a.lane;
-          i++;
-          continue;
+          const kept = keepIfPasses(s, t, row, () => {
+            a.d = ds[0];
+            b.d = ds[1];
+            a.slant = b.slant = slant;
+            a.pair = b.id;
+            a.pairLane = b.lane;
+            b.pair = a.id;
+            b.pairLane = a.lane;
+          });
+          if (kept) {
+            i++;
+            continue;
+          }
         }
       }
     }
-    b.d = a.d;
-    a.pair = b.id;
-    a.pairLane = b.lane;
-    b.pair = a.id;
-    b.pairLane = a.lane;
+    const kept = keepIfPasses(s, t, row, () => {
+      if (pieceKind && t.passable) a.kind = b.kind = pieceKind;
+      b.d = a.d;
+      a.pair = b.id;
+      a.pairLane = b.lane;
+      b.pair = a.id;
+      b.pairLane = a.lane;
+    });
+    if (!kept) continue;
     i++;
   }
 }
@@ -3858,40 +4259,46 @@ function trioUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
     if (!steady) continue;
     if ([L, m.lane, R].some((lane) => nearRamp(s, t, lane, m.d, reach)) || m.d - reach <= s.clearRoadTo || onDrawbridge(s, t, m.d, reach)) continue;
     if (hash3(s.seed, m.row, m.lane ^ 0x3a7) % 1000 >= t.threeLaneChance * 1000) continue;
-    const column = (lane: number): Obstacle => {
-      const o: Obstacle = { ...m, id: s.nextId++, lane, targetLane: lane };
-      row.push(o);
-      byLane.set(lane, o);
-      return o;
-    };
-    const a = a0 ?? column(L);
-    const b = b0 ?? column(R);
-    // (a staged titan's flanks: the nearest primes either side of its own; tuning.stages)
-    const [lo, , hi] = m.cls ? nearPrimes(m.level, 3, 1, prevPrime, nextPrimeAfter) : [...titanFlanks(m.level).slice(0, 1), 0, titanFlanks(m.level)[1]];
-    a.level = lo;
-    b.level = hi;
-    const ids: [number, number, number] = [a.id, m.id, b.id];
-    const lanes: [number, number, number] = [L, m.lane, R];
-    for (const o of [a, m, b]) {
-      o.kind = 'titan';
-      if (m.cls) {
-        o.cls = 'titan';
-        o.stage = m.stage;
-      } else {
-        delete o.cls;
-        delete o.stage;
+    const lanesBefore = new Map(byLane);
+    keepIfPasses(s, t, row, () => {
+      const column = (lane: number): Obstacle => {
+        const o: Obstacle = { ...m, id: s.nextId++, lane, targetLane: lane };
+        row.push(o);
+        byLane.set(lane, o);
+        return o;
+      };
+      const a = a0 ?? column(L);
+      const b = b0 ?? column(R);
+      // (a staged titan's flanks: the nearest primes either side of its own; tuning.stages)
+      const [lo, , hi] = m.cls ? nearPrimes(m.level, 3, 1, prevPrime, nextPrimeAfter) : [...titanFlanks(m.level).slice(0, 1), 0, titanFlanks(m.level)[1]];
+      a.level = lo;
+      b.level = hi;
+      const ids: [number, number, number] = [a.id, m.id, b.id];
+      const lanes: [number, number, number] = [L, m.lane, R];
+      for (const o of [a, m, b]) {
+        o.kind = 'titan';
+        if (m.cls) {
+          o.cls = 'titan';
+          o.stage = m.stage;
+        } else {
+          delete o.cls;
+          delete o.stage;
+        }
+        o.size = sizeForLevel(o.level);
+        o.d = m.d;
+        o.trio = ids;
+        o.trioLanes = lanes;
       }
-      o.size = sizeForLevel(o.level);
-      o.d = m.d;
-      o.trio = ids;
-      o.trioLanes = lanes;
-    }
-    // A titan arch (tuning.titanArches): its middle lane is the passage, so the middle is no obstacle at all.
-    if (t.titanArches > 0 && hash3(s.seed, m.row, m.lane ^ 0x5a1c) % 1000 < t.titanArches * 1000) {
-      row.splice(row.indexOf(m), 1);
-      byLane.delete(m.lane);
-      a.arch = b.arch = true;
-    }
+      // A titan arch (tuning.titanArches): its middle lane is the passage, so the middle is no obstacle at all.
+      if (t.titanArches > 0 && hash3(s.seed, m.row, m.lane ^ 0x5a1c) % 1000 < t.titanArches * 1000) {
+        row.splice(row.indexOf(m), 1);
+        byLane.delete(m.lane);
+        a.arch = b.arch = true;
+      }
+    }, () => {
+      byLane.clear();
+      for (const [k, v] of lanesBefore) byLane.set(k, v);
+    });
   }
 }
 
@@ -3941,8 +4348,12 @@ function footUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
       const run = longestOpenRun(road, row, [lane]);
       // Where the stomp would leave the road shut (or too narrow for the formation), a lift counts as an open lane
       // (tuning.liftOpens; Ed, 2026-12-10): the mech takes the lane all the same, its foot planted there, lifting.
-      const lifts = run < 1 || run < Math.min(width, longestOpenRun(road, row, []));
-      if (lifts && !(t.liftOpens && t.mechLift > 0 && liftFair(road, row, [], [lane]))) continue;
+      const narrow = run < Math.min(width, longestOpenRun(road, row, []));
+      const lifts = run < 1 || narrow;
+      const canLift = t.liftOpens && t.mechLift > 0;
+      // (with tuning.passable, whether the road can be got through is passable's to say, below: liftFair stands aside)
+      if (!t.passable && lifts && !(canLift && liftFair(road, row, [], [lane]))) continue;
+      if (t.passable && narrow && !canLift) continue;
       const lo = Math.min(a.lane, lane);
       if (s.fork && a.d >= s.fork.d - 60 && lo <= s.fork.boundary && lo + 1 > s.fork.boundary) continue;
       let steady = true;
@@ -3957,14 +4368,20 @@ function footUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
       const up = primeAbove(a.level, 0);
       // (its foot lane the next prime of its class; a staged mech's, simply the next prime)
       const level = a.cls || classForLevel(up, true) === cls ? up : prevPrime(a.level - 1);
-      const b: Obstacle = { ...a, id: s.nextId++, lane, targetLane: lane, level, size: sizeForLevel(level) };
-      a.kind = b.kind = cls;
-      a.pair = b.id;
-      a.pairLane = lane;
-      b.pair = a.id;
-      b.pairLane = a.lane;
-      a.foot = b.foot = { kind: lifts ? 'lift' : 'stomp', lane, done: false };
-      row.push(b);
+      const make = (kind: Foot['kind']) => () => {
+        const b: Obstacle = { ...a, id: s.nextId++, lane, targetLane: lane, level, size: sizeForLevel(level) };
+        a.kind = b.kind = cls;
+        a.pair = b.id;
+        a.pairLane = lane;
+        b.pair = a.id;
+        b.pairLane = a.lane;
+        a.foot = b.foot = { kind, lane, done: false };
+        row.push(b);
+      };
+      if (!t.passable) make(lifts ? 'lift' : 'stomp')();
+      // (tuning.passable: a stomp where it keeps the formation's run and the road can be got through, else a lift where
+      // that can be; else none)
+      else if (!(!narrow && keepIfPasses(s, t, row, make('stomp'))) && !(canLift && keepIfPasses(s, t, row, make('lift')))) continue;
       taken.add(lane);
       break;
     }
@@ -4000,6 +4417,7 @@ function mechPairUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegme
       const width = Math.max(1, Math.min(road.right - road.left, s.alive ? s.factors.length : 1));
       const run = longestOpenRun(road, row, [lane]);
       if (run < 1 || run < Math.min(width, longestOpenRun(road, row, []))) continue;
+      if (!wideRoomKept(t, road, row, [lane])) continue;
       const lo = Math.min(a.lane, lane);
       if (s.fork && a.d >= s.fork.d - 60 && lo <= s.fork.boundary && lo + 1 > s.fork.boundary) continue;
       let steady = true;
@@ -4012,14 +4430,17 @@ function mechPairUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegme
       if (t.hyperspace && nearHyperspace(s, a.d - reach - 50, a.d + reach + 50)) continue;
       const up = primeAbove(a.level, 0);
       const level = a.cls || classForLevel(up, true) === cls ? up : prevPrime(a.level - 1);
-      const b: Obstacle = { ...a, id: s.nextId++, lane, targetLane: lane, level, size: sizeForLevel(level), stands: true };
-      a.kind = b.kind = cls;
-      a.stands = true;
-      a.pair = b.id;
-      a.pairLane = lane;
-      b.pair = a.id;
-      b.pairLane = a.lane;
-      row.push(b);
+      const kept = keepIfPasses(s, t, row, () => {
+        const b: Obstacle = { ...a, id: s.nextId++, lane, targetLane: lane, level, size: sizeForLevel(level), stands: true };
+        a.kind = b.kind = cls;
+        a.stands = true;
+        a.pair = b.id;
+        a.pairLane = lane;
+        b.pair = a.id;
+        b.pairLane = a.lane;
+        row.push(b);
+      });
+      if (!kept) continue;
       taken.add(lane);
       break;
     }
@@ -4062,6 +4483,7 @@ function duelUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
       // (And the same with the enemy riders' lanes counted open, as they ride out of them: the stricter of the two.)
       const still = row.filter((o) => o.kind !== 'rider');
       if (longestOpenRun(road, still, [lane]) < Math.min(width, longestOpenRun(road, still, []))) continue;
+      if (!wideRoomKept(t, road, row, [lane])) continue;
       if (s.fork && a.d >= s.fork.d - 60 && Math.min(a.lane, lane) <= s.fork.boundary && Math.max(a.lane, lane) > s.fork.boundary) continue;
       let steady = true;
       for (const dd of [-reach - 3, 0, reach + 3]) {
@@ -4074,9 +4496,12 @@ function duelUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
       // Its own prime of the class: the next above (or below, at the class's top).
       const up = primeAbove(a.level, placed);
       const level = a.cls || classForLevel(up, true) === cls ? up : prevPrime(a.level - 1 - placed);
-      const b: Obstacle = { ...a, id: s.nextId++, lane, targetLane: lane, level, size: sizeForLevel(level), duel: a.id };
-      if (a.duel === undefined) a.duel = b.id;
-      row.push(b);
+      const kept = keepIfPasses(s, t, row, () => {
+        const b: Obstacle = { ...a, id: s.nextId++, lane, targetLane: lane, level, size: sizeForLevel(level), duel: a.id };
+        if (a.duel === undefined) a.duel = b.id;
+        row.push(b);
+      });
+      if (!kept) continue;
       taken.add(lane);
       placed++;
     }
@@ -4152,54 +4577,63 @@ function giantUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[
         const shut = feet.flatMap((f, i) => (does[i] === 2 && t.liftOpens ? [] : f));
         const run = longestOpenRun(road, others, shut);
         if (run < 1 || run < Math.min(width, before)) continue;
+        if (!wideRoomKept(t, road, others, footLanes)) continue;
         // Without liftOpens a lifted foot is never relied on: the road is fair with it down too (as it is planted). With
         // it, a lift relied on must be within reach of every lane (liftFair).
         if (!t.liftOpens && longestOpenRun(road, others, footLanes) < 1) continue;
-        if (!liftFair(road, others, shut, footLanes)) continue;
+        // (with tuning.passable, whether the road can be got through is passable's to say: liftFair stands aside)
+        if (!t.passable && !liftFair(road, others, shut, footLanes)) continue;
         // Its primes: the nearest colossi's either side of its own, each lane its own.
         const levels = giantPrimes(m.level, footLanes.length, footLanes.indexOf(m.lane));
-        const ids: number[] = [];
-        for (const lane of lanes) {
-          if (lane === middle) {
-            const o = byLane.get(lane);
-            if (o) {
-              row.splice(row.indexOf(o), 1);
-              byLane.delete(lane);
+        const lanesBefore = new Map(byLane);
+        const kept = keepIfPasses(s, t, row, () => {
+          const ids: number[] = [];
+          for (const lane of lanes) {
+            if (lane === middle) {
+              const o = byLane.get(lane);
+              if (o) {
+                row.splice(row.indexOf(o), 1);
+                byLane.delete(lane);
+              }
+              ids.push(s.nextId++);
+              continue;
             }
-            ids.push(s.nextId++);
-            continue;
-          }
-          let o = byLane.get(lane);
-          if (!o) {
-            o = { ...m, id: s.nextId++, lane, targetLane: lane };
-            row.push(o);
-            byLane.set(lane, o);
-          }
-          ids.push(o.id);
-        }
-        feet.forEach((f, i) => {
-          for (const lane of f) {
-            const o = byLane.get(lane)!;
-            o.level = levels[footLanes.indexOf(lane)];
-            o.size = sizeForLevel(o.level);
-            o.kind = 'colossus';
-            if (m.cls) {
-              o.cls = m.cls;
-              o.stage = m.stage;
-            } else {
-              delete o.cls;
-              delete o.stage;
+            let o = byLane.get(lane);
+            if (!o) {
+              o = { ...m, id: s.nextId++, lane, targetLane: lane };
+              row.push(o);
+              byLane.set(lane, o);
             }
-            o.d = m.d;
-            o.trio = ids;
-            o.trioLanes = lanes;
-            o.giant = n;
-            o.gait = does[0] * 3 + does[1];
-            if (does[i] === 1) o.foot = { kind: 'stomp', lane, done: false };
-            else if (does[i] === 2) o.foot = { kind: 'lift', lane, done: false };
-            else delete o.foot;
+            ids.push(o.id);
           }
+          feet.forEach((f, i) => {
+            for (const lane of f) {
+              const o = byLane.get(lane)!;
+              o.level = levels[footLanes.indexOf(lane)];
+              o.size = sizeForLevel(o.level);
+              o.kind = 'colossus';
+              if (m.cls) {
+                o.cls = m.cls;
+                o.stage = m.stage;
+              } else {
+                delete o.cls;
+                delete o.stage;
+              }
+              o.d = m.d;
+              o.trio = ids;
+              o.trioLanes = lanes;
+              o.giant = n;
+              o.gait = does[0] * 3 + does[1];
+              if (does[i] === 1) o.foot = { kind: 'stomp', lane, done: false };
+              else if (does[i] === 2) o.foot = { kind: 'lift', lane, done: false };
+              else delete o.foot;
+            }
         });
+        }, () => {
+          byLane.clear();
+          for (const [k, v] of lanesBefore) byLane.set(k, v);
+        });
+        if (!kept) continue;
         made = true;
       }
     }
@@ -4293,8 +4727,10 @@ function walkUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
     const dir = walkWay(s, t, a.row, a.d, a.kind, a.lane, b.lane, t.mechWalk);
     if (dir === null) continue;
     void branches;
-    a.walk = { dir, from: a.d };
-    b.walk = { dir, from: b.d };
+    keepIfPasses(s, t, row, () => {
+      a.walk = { dir, from: a.d };
+      b.walk = { dir, from: b.d };
+    });
   }
 }
 
@@ -4475,25 +4911,29 @@ function wideUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
     if (!diagonalClear(s, t, span, ds, reach, [...s.obstacles, ...row], self)) continue;
     // (a staged vehicle's other lanes: the nearest primes either side of its own, each its own; tuning.stages)
     const levels = m.cls ? nearPrimes(m.level, n, lanes.indexOf(m.lane), prevPrime, nextPrimeAfter) : spanPrimes(m.level, n, lanes.indexOf(m.lane));
-    const parts = lanes.map((lane, i) => {
-      let o = byLane.get(lane);
-      if (!o) {
-        o = { ...m, id: s.nextId++, lane, targetLane: lane };
-        row.push(o);
-        byLane.set(lane, o);
-      }
-      o.level = levels[i];
-      o.kind = m.cls ? m.kind : kindForLevel(o.level, t);
-      if (m.cls) {
-        o.cls = m.cls;
-        o.stage = m.stage;
-      } else {
-        delete o.cls;
-        delete o.stage;
-      }
-      o.size = sizeForLevel(o.level);
-      o.slant = slant;
-      return o;
+    const lanesBefore = new Map(byLane);
+    const span0 = lanes;
+    keepIfPasses(s, t, row, () => {
+      const lanes = span0;
+      const parts = lanes.map((lane, i) => {
+        let o = byLane.get(lane);
+        if (!o) {
+          o = { ...m, id: s.nextId++, lane, targetLane: lane };
+          row.push(o);
+          byLane.set(lane, o);
+        }
+        o.level = levels[i];
+        o.kind = m.cls ? m.kind : kindForLevel(o.level, t);
+        if (m.cls) {
+          o.cls = m.cls;
+          o.stage = m.stage;
+        } else {
+          delete o.cls;
+          delete o.stage;
+        }
+        o.size = sizeForLevel(o.level);
+        o.slant = slant;
+        return o;
     });
     parts.forEach((o, i) => {
       o.d = ds[i];
@@ -4503,6 +4943,10 @@ function wideUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
       o.trio = ids;
       o.trioLanes = lanes;
     }
+    }, () => {
+      byLane.clear();
+      for (const [k, v] of lanesBefore) byLane.set(k, v);
+    });
   }
 }
 
