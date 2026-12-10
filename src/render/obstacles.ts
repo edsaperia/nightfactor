@@ -21,7 +21,7 @@ import { dressFor, dressReady } from './obstacleCatalogue';
 import { perfNote } from '../perf';
 import { makeRng, range } from '../sim/rng';
 import { bikeDetail, bikeEnvironment, generateBike, wornTexture, type Bike, type Era } from './bike';
-import { basePalette, live, liveColorVersion, livePrime, paletteMoved, primeTier, colourKey } from './colors';
+import { basePalette, hazardHolo, live, liveColorVersion, livePrime, paletteMoved, primeTier, colourKey } from './colors';
 import { fadeNearCamera, markNearFade, nearFade, withBend } from './bend';
 import { addRemap } from './remap';
 import { makeLabel, setHologram } from './labels';
@@ -1423,12 +1423,14 @@ float lightLevel(float b) {
         }
       }
       this.setLevel(v, o);
-      // A number that would hurt you burns in full colour; one you can ride through is dim and grey.
+      // A number that would hurt you burns in the palette's hazard colour (Ed, 2026-12-10: "obstacles bigger
+      // than you should use the hazard colour for their floating number"); one you can ride through is dim,
+      // a grey with a hint of its prime's hue.
       const threat = danger(o);
       if (threat !== v.danger) {
         v.danger = threat;
-        const lp = livePrime(o.level);
-        setHologram(v.label, String(o.level), lp.baseColor, threat, lp.holoRemap);
+        const c = threat ? hazardHolo : livePrime(o.level);
+        setHologram(v.label, String(o.level), c.baseColor, threat, c.holoRemap);
       }
       v.duel = o.duel;
       const at = place(o);

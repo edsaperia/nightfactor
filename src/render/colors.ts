@@ -119,7 +119,8 @@ export const live = {
   roof: new Live((p) => p.roof),
   road: new Live((p) => p.road),
   sodium: new Live((p) => p.sodium),
-  hazard: new Live((p) => p.hazard),
+  /** the hazard colour (with a hologram remap: a number that would hurt you floats in it, see hazardHolo) */
+  hazard: new Live((p) => p.hazard, true),
   /**
    * The enemy riders' paint: the hazard colour again, in a colour of its own so the bikes' materials can hold it
    * as theirs (it follows the palette with no work per bike) without anything they do reaching the obstacles'.
@@ -142,7 +143,18 @@ const allLive: Live[] = [
   live.hemiSky, live.hemiGround, live.edgeLeft, live.edgeRight, ...live.windows, ...live.neon, live.ramp, live.accent,
 ];
 /** the ones textures are baked in, whose remaps the shaders use */
-const remapped: Live[] = [...live.windows, ...live.neon, live.ramp];
+const remapped: Live[] = [...live.windows, ...live.neon, live.ramp, live.hazard];
+
+/**
+ * The hazard colour for a floating number that would hurt you (Ed, 2026-12-10: "obstacles bigger than you should
+ * use the hazard colour for their floating number"): its colour in the page's first palette, which the number's
+ * texture is baked in, and the remap that carries that hue onto the live hazard colour's as the palette drifts.
+ * Shaped as a LivePrime's, so setHologram takes either.
+ */
+export const hazardHolo: { readonly baseColor: THREE.Color; readonly holoRemap: THREE.Matrix3 } = {
+  baseColor: new THREE.Color(),
+  holoRemap: live.hazard.holoRemap,
+};
 
 /** A prime's live colour, its colour in the first palette, and the remaps that carry one onto the other. */
 export interface LivePrime {
@@ -296,6 +308,7 @@ export function setPalette(id: string): boolean {
   if (!started) {
     base = next;
     for (const l of allLive) l.setBase(base);
+    hazardHolo.baseColor.setHex(hexNum(base.hazard));
   }
   drift.start(next.id);
   const changed = next !== from || next !== to || weight !== 0;
