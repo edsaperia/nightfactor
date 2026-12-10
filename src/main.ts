@@ -29,7 +29,7 @@ import { loadAgain, loadFrameDrawn, loadHold, loadingShowing, loadReady } from '
 import { Ending, HANDOVER_AT, PROVED_SHOW_S, PROVED_WORD, rememberProved, SHRINK_S, VOICE_MUSIC, VoiceCue } from './ending';
 import { MAX_SCORE } from './sim/primes';
 import { PauseScene } from './render/pauseScene';
-import { BUILD, buildDefaults, changedSettings, debugLines, replayBlockers, snapshotSettings } from './debugLine';
+import { BUILD, buildDefaults, changedSettings, debugLines, MIX_KEYS, replayBlockers, snapshotSettings } from './debugLine';
 import { deviceNow } from './deviceInfo';
 import { installProgramShare } from './render/programShare';
 import { begin, end, fullText, loadDone, loadReport, scriptStarted, setWarmMode, summaryLine, titleWarmBegin, titleWarmDone, watchCompiles, type LoadReport } from './loadProfile';
@@ -38,6 +38,8 @@ import { aheadCounts } from './audio/ahead';
 import { TextureCache } from './render/textureCache';
 import { catalogueStats } from './render/obstacleCatalogue';
 import { perf, perfData, perfFrameEnd, perfFrameStart, perfLast, perfSetUp, perfSlow, perfStart, setPerf } from './perf';
+import { CLASSIC, DEFAULT_SET, debugLine as mixLine, mixTuning, parseOptions, type MixOptions } from './obstacleMix';
+import { TunePanel } from './tunePanel';
 import { decodeReplay, encodeReplay, olderRules, olderRulesText, Recorder, replayFlags, Replayer, RULES, startPlay, stateCheck, type Replay } from './replay';
 
 // The load profile (src/loadProfile.ts): the page until now, then each phase of the load.
@@ -147,9 +149,16 @@ setPalette(look.palette);
   if (paletteById(a) && paletteById(b)) forceBlend(a, b, Number(w) || 0);
 }
 
+// The obstacle mix and the road's width (src/obstacleMix.ts; Ed, 2026-12-10, questions 573 and 574): the default set
+// (Spread), or the address's (?set=classic, or ?mix=60,30,10&above=3&top=1000&road=6.5,9&extras=0, as "copy options"
+// gives it), or a replay's own (Classic for a code from before replay rules 7). Set before the road is made. (The
+// rules' own defaults stay Classic, so the tests' seeded runs are as before, as with the puzzle field.)
+let mixNow: MixOptions = replay ? { ...(replay.options ?? CLASSIC) } : parseOptions(location.search) ?? { ...DEFAULT_SET.options };
+Object.assign(tuning, mixTuning(mixNow));
+
 let state: SimState = createState(replay ? replay.seed : Number(params.get('seed')) || newSeed(), tuning);
 /** The run so far, for the pause screen's replay code. */
-let recorder = new Recorder(state.seed, tuning.startScore, tuning.laneCount);
+let recorder = new Recorder(state.seed, tuning.startScore, tuning.laneCount, mixNow);
 // Switches that change the road or the rules' settings cannot be replayed from the code alone.
 for (const k of ['skip', 'ramp', 'wall', 'drop', 'river', 'trio', 'arch', 'runupclear', 'join']) if (params.has(k)) recorder.spoil(`?${k}`);
 /** A replay being played: quietly up to its last two seconds, which then play on screen before it pauses. */
@@ -162,7 +171,13 @@ if (replay) {
   // `&replaylead=8` plays the last 8 s on screen instead of 2, to watch what led up to the pause.
   const lead = Math.round(60 * (Number(params.get('replaylead')) || 2));
   const quiet = Math.min(replay.steps - 1, Math.max(replay.steps - lead, replay.title ? replay.holdSteps + 1 : 0));
-  while (replaying.done < quiet) recorder.step(replaying.stepOnce().intents);
+  while (replaying.done < quiet) {
+    const { intents } = replaying.stepOnce();
+    // (a change of options it made before that step: recorded again, and the panel shows it)
+    const tuned = replaying.takeTune();
+    if (tuned) recorder.tune((mixNow = tuned));
+    recorder.step(intents);
+  }
 }
 const skip = Number(params.get('skip')) || 0;
 for (let i = 0; state.dist < skip && i < 100000; i++) {
@@ -509,7 +524,7 @@ function handOver(): void {
   const from = handOverOf(state);
   Object.assign(state, handOverState(state.seed, tuning, from));
   const spoilt = recorder.spoilt;
-  recorder = new Recorder(state.seed, tuning.startScore, tuning.laneCount);
+  recorder = new Recorder(state.seed, tuning.startScore, tuning.laneCount, mixNow);
   recorder.from = from;
   // A switch in the address that changed the road still spoils it.
   if (spoilt && spoilt !== 'tutorial') recorder.spoil(spoilt);
@@ -667,7 +682,7 @@ function tutorialAgain(): void {
   // The run's high score is kept over the tutorial (Ed, 2026-12-09, question 548), for the display only.
   hud.keptPeak = hud.shownPeak(state);
   state = createState(newSeed(), tuning);
-  recorder = new Recorder(state.seed, tuning.startScore, tuning.laneCount);
+  recorder = new Recorder(state.seed, tuning.startScore, tuning.laneCount, mixNow);
   replaying = null;
   view.reset(state);
   slowMo = 0;
@@ -709,7 +724,7 @@ function restart(): void {
   if (palettePinned) setPalette(look.palette);
   hud.keptPeak = 0;
   state = createState(newSeed(), tuning);
-  recorder = new Recorder(state.seed, tuning.startScore, tuning.laneCount);
+  recorder = new Recorder(state.seed, tuning.startScore, tuning.laneCount, mixNow);
   replaying = null;
   view.reset(state);
   audio.restart();
@@ -799,7 +814,7 @@ function startAgain(): void {
   }
   hud.keptPeak = 0;
   state = createState(newSeed(), tuning);
-  recorder = new Recorder(state.seed, tuning.startScore, tuning.laneCount);
+  recorder = new Recorder(state.seed, tuning.startScore, tuning.laneCount, mixNow);
   replaying = null;
   view.reset(state);
   view.setEnding(0, 1);
@@ -893,6 +908,11 @@ function frame(now: number): void {
       intents = [{ type: 'shift', delta: 1, side: 0 }];
     }
     if (replaying) input.drain();
+    const tuned = replaying?.takeTune();
+    if (tuned) {
+      recorder.tune((mixNow = tuned));
+      tunePanel.refresh();
+    }
     recorder.step(intents);
     // ?ending=now rides in untouched: nothing stays on the road within 40 m of the bikes until the ending is set off.
     if (endingArmed) state.obstacles = state.obstacles.filter((o) => o.d - state.dist > 40);
@@ -1211,10 +1231,10 @@ function debugLinesNow(camera: ReturnType<typeof view.cameraReport> | undefined,
     changed: [
       ...changedSettings('look', defaults.look, look, ['quality', 'palette']),
       ...changedSettings('cinematic', defaults.cinematic, cinematic),
-      ...changedSettings('tuning', defaults.tuning, tuning),
+      ...changedSettings('tuning', defaults.tuning, tuning, MIX_KEYS),
       ...(replayFlags.rules !== RULES ? [`replay ${olderRulesText(replayFlags.rules)}`] : []),
     ],
-    replay: replayCode(), near, replayCheck, load: loadLines(),
+    replay: replayCode(), near, replayCheck, load: loadLines(), mix: mixLine(mixNow),
   }).concat(endedText(crashes)).join('\n');
 }
 
@@ -1566,3 +1586,20 @@ if (location.hash === '#debug') void openPanel();
 window.addEventListener('keydown', (e) => {
   if (e.key === '`') void openPanel();
 });
+
+// The options panel (src/tunePanel.ts; Ed, 2026-12-10, question 574): the obstacle mix and the road's width, − and +
+// while playing. ?tune opens it at the start; O opens and closes it; so does the pause screen's "options" link. A
+// change goes to the rules from the next step and into the replay code (recorded before that step).
+const tunePanel = new TunePanel(
+  () => mixNow,
+  (o) => {
+    mixNow = o;
+    recorder.tune(o);
+    Object.assign(tuning, mixTuning(o));
+  },
+);
+if (params.has('tune')) tunePanel.toggle(true);
+window.addEventListener('keydown', (e) => {
+  if ((e.key === 'o' || e.key === 'O') && !e.metaKey && !e.ctrlKey && !e.altKey) tunePanel.toggle();
+});
+document.querySelector<HTMLButtonElement>('#paused .tune')?.addEventListener('click', () => tunePanel.toggle(true));

@@ -509,3 +509,76 @@ export function varietyReport(minutes: number, seeds: number[]): string {
   }
   return out.join('\n');
 }
+
+/**
+ * The obstacle mix (Ed, 2026-12-10, questions 573 and 574): Classic against Spread (src/obstacleMix.ts). The bots from
+ * 2 and from higher numbers, and what is placed at a held number, by size class.
+ */
+export function mixReport(minutes: number, seeds: number[], sets: [string, Partial<Tuning>][]): string {
+  const out: string[] = [];
+  const med = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor((xs.length - 1) / 2)];
+  out.push(`### Bots: ${minutes} min each, seeds ${seeds.join(', ')} (means a minute over the seeds; peak and progress, medians)\n`);
+  out.push('| bot | from | set | hits/min | wipeouts/min | smashes/min | peak | progress (powers of ten a minute) |');
+  out.push('|---|---|---|---|---|---|---|---|');
+  for (const bot of ['beginner', 'prime-seeker', 'jumper'] as BotName[]) {
+    for (const start of [2, 1000, 1e6]) {
+      for (const [name, over] of sets) {
+        const t = { ...tuning, ...over } as Tuning;
+        const rs = seeds.map((sd) => runBot(bot, sd, minutes, t, start));
+        const rate = (f: (r: Result) => number) => (rs.reduce((a, r) => a + f(r), 0) / rs.length / minutes).toFixed(2);
+        const progress = med(rs.map((r) => Math.log10(Math.max(1, r.peak) / start) / minutes));
+        out.push(`| ${bot} | ${start.toLocaleString('en-GB')} | ${name} | ${rate((r) => r.hits)} | ${rate((r) => r.wipeouts)} | ${rate((r) => r.smashes)} | ${med(rs.map((r) => r.peak)).toExponential(1)} | ${progress.toFixed(2)} |`);
+      }
+    }
+  }
+  const classes: [string, (o: { level: number; kind: string }) => boolean][] = [
+    ['tiny 2–5', (o) => o.level <= 5],
+    ['wrecks 7', (o) => o.level === 7],
+    ['small 11–13', (o) => o.level >= 11 && o.level <= 13],
+    ['cars 17–19', (o) => o.level >= 17 && o.level <= 19],
+    ['running cars', (o) => o.kind === 'traffic'],
+    ['vans 23–31', (o) => o.level >= 23 && o.level <= 31],
+    ['large 37–61', (o) => o.level >= 37 && o.level <= 61],
+    ['mechs and tanks 67–97', (o) => o.level >= 67 && o.level <= 97],
+    ['war machines 101–139', (o) => o.level >= 101 && o.level <= 139],
+    ['titans 149–199', (o) => o.level >= 149 && o.level <= 199],
+    ['huge 211+', (o) => o.level >= 211],
+    ['stomping or lifting mechs', (o) => !!(o as { foot?: unknown }).foot],
+  ];
+  out.push(`\n### Placed at a held number (${minutes} min, seeds ${seeds.join(', ')}): share of things placed (walls and enemy riders left out), and above your number\n`);
+  out.push(`| number | set | ${classes.map((c) => c[0]).join(' | ')} | above you | per minute |`);
+  out.push(`|---|---|${classes.map(() => '---').join('|')}|---|---|`);
+  for (const n of [5, 30, 200, 2000, 1e6]) {
+    for (const [name, over] of sets) {
+      const t = { ...tuning, ...over } as Tuning;
+      const c = classes.map(() => 0);
+      let all = 0;
+      let above = 0;
+      for (const seed of seeds) {
+        const s = createState(seed, { ...t, startScore: n });
+        const seen = new Set<number>();
+        for (let i = 0; i < (minutes * 60) / STEP; i++) {
+          s.alive = true;
+          if (s.score !== n) {
+            s.score = n;
+            s.factors = factorise(n);
+          }
+          step(s, i % 97 === 0 ? [{ type: 'lane', dir: i % 2 ? 1 : -1 }] : [], t);
+          for (const o of s.obstacles) {
+            if (seen.has(o.id)) continue;
+            seen.add(o.id);
+            if (o.kind === 'rider' || o.wall !== undefined) continue;
+            if (o.trio && o.trio[1] !== o.id) continue;
+            if (o.pair !== undefined && o.pairLane! < o.lane) continue;
+            all++;
+            if (o.level > n) above++;
+            classes.forEach(([, f], k) => { if (f(o)) c[k]++; });
+          }
+        }
+      }
+      const pct = (x: number) => `${((100 * x) / Math.max(1, all)).toFixed(1)}%`;
+      out.push(`| ${n.toLocaleString('en-GB')} | ${name} | ${c.map(pct).join(' | ')} | ${pct(above)} | ${(all / seeds.length / minutes).toFixed(0)} |`);
+    }
+  }
+  return out.join('\n');
+}

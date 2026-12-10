@@ -16,6 +16,7 @@
 import { createState, handOverState, step, trafficSeed, type HandOver, type Intent, type SimEvent, type SimState } from './sim/sim';
 import { BILLION_RULES, TRILLION_RULES, type Tuning } from './sim/tuning';
 import { holdRoad } from './tutorial';
+import { CLASSIC, mixTuning, NAMED_SETS, sameOptions, type MixOptions } from './obstacleMix';
 
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 /** 1: a run from the title card or an address; 2: a run handed over from the tutorial (`from`). Both are read. */
@@ -34,11 +35,15 @@ const VERSION_PUZZLE = 2;
  * one as you approach (Ed, 2026-12-10, question 564; tuning.mechStomp, mechLift). 4: hyperspace at ten billion, the
  * ladders stretched to that instead, and no city jump ramp left before a placed strip (Ed, 2026-12-10, question 568:
  * "we should move the threshold until this doesn't happen anymore", a city ramp setting off the ending). 5: moving traffic
- * (tuning.carTraffic; Ed, 2026-12-10, question 569): half the car class drive and change lane. A code from rules 2 on starts with ESCAPE in the
+ * (tuning.carTraffic; Ed, 2026-12-10, question 569): half the car class drive and change lane. 7 (6 is the long
+ * vehicles', #302): the obstacle mix and the road's width as options (src/obstacleMix.ts; Ed, 2026-12-10, questions 573
+ * and 574): the code carries the options the run started with and every change made while it was played (MIX_RULES). A code from rules 2 on starts with ESCAPE in the
  * version's place, then its rules (golomb), then the version as before; so an older build refuses it (as a version 7
  * code) rather than playing it wrongly, and this build plays an older code with the rules it was made on (olderRules).
  */
-export const RULES = 5;
+export const RULES = 7;
+/** The rules from which a code carries its obstacle-mix options (older codes: Classic, and no changes). */
+export const MIX_RULES = 7;
 const ESCAPE = 7;
 /** What a code made on older rules changes in the tuning so it plays back as it was made. */
 export function olderRules(rules: number): Partial<Tuning> {
@@ -52,7 +57,8 @@ export function olderRulesText(rules: number): string {
   if (rules < 2) return 'made on an older build (hyperspace at a billion, the obstacle ladders as they were)';
   if (rules < 3) return 'made on an older build (hyperspace at a trillion, before mechs stomped and lifted their feet)';
   if (rules < 4) return 'made on an older build (hyperspace at a trillion, the obstacle ladders stretched to it, city ramps before the strip)';
-  return rules < 5 ? 'made on an older build (no moving traffic)' : '';
+  if (rules < 5) return 'made on an older build (no moving traffic)';
+  return rules < MIX_RULES ? 'made on an older build (the Classic obstacle mix)' : '';
 }
 /** Whether runs recorded now have the puzzle field on (main.ts sets it from the tuning), and the rules they are made on. */
 export const replayFlags = { puzzle: false, rules: RULES };
@@ -81,6 +87,10 @@ export interface Replay {
   puzzle?: boolean;
   /** the rules it was made on (RULES); absent, this build's */
   rules?: number;
+  /** the obstacle-mix options it started with (src/obstacleMix.ts); absent, Classic (every code before MIX_RULES) */
+  options?: MixOptions;
+  /** options changed while it was played: the step each reached the rules on (before that step ran), and the options */
+  tunes?: { at: number; options: MixOptions }[];
 }
 
 /** Records a run as it is played. `spoilt` says why it cannot be replayed (null when it can). */
@@ -93,8 +103,17 @@ export class Recorder {
   spoilt: string | null = null;
   /** where a run handed over from the tutorial starts */
   from?: HandOver;
-  constructor(readonly seed: number, readonly startScore: number, readonly laneCount: number) {
+  /** obstacle-mix options changed while playing (src/obstacleMix.ts) */
+  readonly tunes: { at: number; options: MixOptions }[] = [];
+  /** `options`: the obstacle-mix options the run starts with */
+  constructor(readonly seed: number, readonly startScore: number, readonly laneCount: number, public options: MixOptions = CLASSIC) {
     if (!Number.isInteger(seed) || seed < 0 || seed >= 2 ** 32) this.spoilt = 'seed';
+  }
+
+  /** The obstacle-mix options change now, before the next step runs (a code on rules before MIX_RULES cannot say so). */
+  tune(options: MixOptions): void {
+    if (replayFlags.rules < MIX_RULES) this.spoil('options changed on an older build\'s replay');
+    this.tunes.push({ at: this.steps, options: { ...options } });
   }
 
   /** Play proper begins after the steps so far (the title card's hold ends). */
@@ -121,8 +140,38 @@ export class Recorder {
       ...(this.from ? { from: { ...this.from } } : {}),
       ...(replayFlags.puzzle ? { puzzle: true } : {}),
       ...(replayFlags.rules !== RULES ? { rules: replayFlags.rules } : {}),
+      options: { ...this.options },
+      ...(this.tunes.length ? { tunes: this.tunes.map((x) => ({ at: x.at, options: { ...x.options } })) } : {}),
     };
   }
+}
+
+/** Write obstacle-mix options: a named set's place in NAMED_SETS, or past the end and the options in full. */
+function writeOptions(w: BitWriter, o: MixOptions): void {
+  const k = NAMED_SETS.findIndex((x) => sameOptions(x.options, o));
+  if (k >= 0) {
+    w.golomb(k, 0);
+    return;
+  }
+  w.golomb(NAMED_SETS.length, 0);
+  w.golomb(o.below, 5);
+  w.golomb(o.above, 5);
+  w.golomb(o.spread, 4);
+  w.golomb(o.reach - 1, 1);
+  w.golomb(o.top, 10);
+  w.golomb(Math.round(o.lanes * 2), 3);
+  w.golomb(o.maxLanes, 2);
+  w.put(o.extras ? 1 : 0, 1);
+}
+
+function readOptions(r: BitReader): MixOptions {
+  const k = r.golomb(0);
+  if (k < NAMED_SETS.length) return { ...NAMED_SETS[k].options };
+  if (k > NAMED_SETS.length) throw new Error('the code names an obstacle mix this build does not know');
+  return {
+    below: r.golomb(5), above: r.golomb(5), spread: r.golomb(4), reach: r.golomb(1) + 1, top: r.golomb(10),
+    lanes: r.golomb(3) / 2, maxLanes: r.golomb(2), extras: r.get(1) === 1,
+  };
 }
 
 /**
@@ -228,6 +277,17 @@ export function encodeReplay(r: Replay, sep = '-'): string {
     w.put(intentCode(intent), 3);
     at = a;
   }
+  // (from MIX_RULES: the options it started with, and every change while it was played)
+  if (rules >= MIX_RULES) {
+    writeOptions(w, r.options ?? CLASSIC);
+    w.golomb(r.tunes?.length ?? 0, 0);
+    let prev = 0;
+    for (const x of r.tunes ?? []) {
+      w.golomb(x.at - prev, 8);
+      writeOptions(w, x.options);
+      prev = x.at;
+    }
+  }
   w.put(r.check ?? 0, 12);
   while (w.bits.length % 5) w.bits.push(0);
   const values: number[] = [];
@@ -285,8 +345,20 @@ export function decodeReplay(code: string): Replay {
     at += r.golomb(5);
     inputs.push({ at, intent: codeIntent(r.get(3)) });
   }
+  let options: MixOptions | undefined;
+  const tunes: { at: number; options: MixOptions }[] = [];
+  if (rules >= MIX_RULES) {
+    options = readOptions(r);
+    const count = r.golomb(0);
+    let prev = 0;
+    for (let i = 0; i < count; i++) {
+      prev += r.golomb(8);
+      tunes.push({ at: prev, options: readOptions(r) });
+    }
+  }
   const stateChk = r.get(12);
   return {
+    ...(options ? { options } : {}), ...(tunes.length ? { tunes } : {}),
     seed, startScore, laneCount, title, holdSteps, steps, inputs, check: stateChk, ...(from ? { from } : {}), ...(puzzle ? { puzzle } : {}),
     ...(rules !== RULES ? { rules } : {}),
   };
@@ -309,14 +381,37 @@ export class Replayer {
   /** steps run so far */
   done = 0;
   private next = 0;
+  /** the last change of options this replay made (to record again), taken by `takeTune` */
+  private tuned: MixOptions | null = null;
+  private nextTune = 0;
   constructor(readonly replay: Replay, readonly tuning: Tuning, state?: SimState) {
+    // The obstacle-mix options it started with, before the road is made (a code from before MIX_RULES has none: the
+    // game plays it on Classic, src/main.ts, and the tuning given is left as it is).
+    if (replay.options) Object.assign(tuning, mixTuning(replay.options));
     const start = replay.from ? handOverState(replay.seed, tuning, replay.from) : createState(replay.seed, tuning);
     // Into the state given (the game's own), so everything holding it sees the replay.
     this.state = state ? Object.assign(state, start) : start;
   }
 
+  /** Apply any change of options due before the step about to run. */
+  private tunesNow(): void {
+    const list = this.replay.tunes ?? [];
+    while (this.nextTune < list.length && list[this.nextTune].at === this.done) {
+      Object.assign(this.tuning, mixTuning(list[this.nextTune].options));
+      this.tuned = { ...list[this.nextTune++].options };
+    }
+  }
+
+  /** The options this replay changed to before the step about to run, once (for the game to record), or null. */
+  takeTune(): MixOptions | null {
+    const t = this.tuned;
+    this.tuned = null;
+    return t;
+  }
+
   /** The inputs for the step about to run (step index `done`). */
   intentsNow(): Intent[] {
+    this.tunesNow();
     const out: Intent[] = [];
     while (this.next < this.replay.inputs.length && this.replay.inputs[this.next].at === this.done) {
       out.push(this.replay.inputs[this.next++].intent);
