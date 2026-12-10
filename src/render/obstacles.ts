@@ -25,7 +25,7 @@ import { bikeDetail, bikeEnvironment, generateBike, wornTexture, type Bike, type
 import { basePalette, hazardHolo, live, liveColorVersion, livePrime, paletteMoved, primeTier, colourKey } from './colors';
 import { fadeNearCamera, markNearFade, nearFade, withBend } from './bend';
 import { addRemap } from './remap';
-import { makeLabel, setHologram } from './labels';
+import { easeLit, LIT_FLOOR, litOf, makeLabel, setHologram, setHologramLit } from './labels';
 import { drawnTop, NUMBER_ABOVE, NUMBER_LIFT, NUMBER_SCALE, NUMBER_SIZE, TALL_TOP } from './numberPlace';
 import { BUILDERS, modelFor, SLOTS, TAG_COLS, TAG_ROWS, type Model, type Slot } from './obstacleModels';
 import { cjkWorks } from './signs';
@@ -168,6 +168,8 @@ interface Visual {
   spanLong: boolean;
   /** whether its number is currently shown as a threat (null: not yet decided) */
   danger: boolean | null;
+  /** how lit its number is now, 0 to 1 (easeLit toward its place among its lane's lit numbers; undefined: not yet drawn) */
+  lit?: number;
   /** riders only */
   bike: Bike | null;
   bikeHolder: THREE.Group | null;
@@ -1310,6 +1312,7 @@ float lightLevel(float b) {
     v.level = level;
     v.oid = o.id;
     v.danger = null;
+    v.lit = undefined;
     if (v.kind === 'rider') {
       if (!v.bikeHolder) return;
       v.bike = this.takeBike(level);
@@ -1392,6 +1395,44 @@ float lightLevel(float b) {
     }
   }
 
+  /** metres past the bikes a lit number still counts as ahead in its lane (it is being ridden into) */
+  private static readonly LIT_BEHIND = 1;
+  /** each numbered obstacle that would harm you (`danger`) now, and its place among its lane's lit numbers ahead, nearest 0 */
+  private readonly threats = new Set<number>();
+  private readonly litRank = new Map<number, number>();
+  private readonly litAhead: Obstacle[] = [];
+  private readonly laneCount = new Map<number, number>();
+
+  /**
+   * Lit numbers fade along a lane (Ed, 2026-12-10: "When there are multiple obstacles in a lane and their numbers are lit,
+   * their brightness fades to unlit over five obstacles"): rank the lit numbers still ahead of the bikes lane by lane,
+   * nearest first. A column's cones past its lane's first carry no number, so they take no place.
+   */
+  private rankLit(obstacles: readonly Obstacle[], dist: number, danger: (o: Obstacle) => boolean): void {
+    this.threats.clear();
+    this.litRank.clear();
+    this.laneCount.clear();
+    const ahead = this.litAhead;
+    ahead.length = 0;
+    for (const o of obstacles) {
+      if (ConeColumns.batched(o) && o.cone!.of === 'cones') continue;
+      if (!danger(o)) continue;
+      this.threats.add(o.id);
+      // (one ridden past is out of the count, keeping its full strength as it goes)
+      if (o.d >= dist - Obstacles.LIT_BEHIND) ahead.push(o);
+    }
+    ahead.sort((a, b) => a.d - b.d);
+    for (const o of ahead) {
+      const lane = Math.round(o.lane);
+      const n = this.laneCount.get(lane) ?? 0;
+      this.laneCount.set(lane, n + 1);
+      this.litRank.set(o.id, n);
+    }
+  }
+
+  /** how lit an obstacle's number should be: by its rank in its lane (litOf) if it would harm you, else 0 */
+  private readonly litTarget = (o: Obstacle): number => (this.threats.has(o.id) ? litOf(this.litRank.get(o.id) ?? 0) : 0);
+
   update(
     obstacles: readonly Obstacle[],
     dist: number,
@@ -1420,12 +1461,14 @@ float lightLevel(float b) {
     for (let i = 0; i < obstacles.length; i++) this.present.add(obstacles[i].id);
     for (const s of this.beaconSprites) s.visible = false;
     this.beaconUsed = 0;
+    this.rankLit(obstacles, dist, danger);
     for (const o of obstacles) {
       // (a cone column's cones past the first of each lane are drawn together: below)
       if (ConeColumns.batched(o)) continue;
       let v = this.live.get(o.id);
       if (!v) {
         v = this.spare.get(o.kind)?.pop() ?? this.make(o.kind);
+        v.lit = undefined;
         v.group.visible = true;
         v.lastLane = o.lane;
         v.lean = 0;
@@ -1445,13 +1488,15 @@ float lightLevel(float b) {
       this.setLevel(v, o);
       // A number that would hurt you burns in the palette's hazard colour (Ed, 2026-12-10: "obstacles bigger
       // than you should use the hazard colour for their floating number"); one you can ride through is dim,
-      // a grey with a hint of its prime's hue.
-      const threat = danger(o);
-      if (threat !== v.danger) {
-        v.danger = threat;
-        const c = threat ? hazardHolo : livePrime(o.level);
-        setHologram(v.label, String(o.level), c.baseColor, threat, c.holoRemap);
+      // a grey with a hint of its prime's hue. Along a lane the lit ones fade, nearest brightest (litTarget).
+      v.lit = easeLit(v.lit, this.litTarget(o), dt);
+      const lit = v.lit > LIT_FLOOR;
+      if (lit !== v.danger) {
+        v.danger = lit;
+        const c = lit ? hazardHolo : livePrime(o.level);
+        setHologram(v.label, String(o.level), c.baseColor, lit, c.holoRemap);
       }
+      if (lit) setHologramLit(v.label, v.lit);
       v.duel = o.duel;
       const at = place(o);
       v.group.position.set(at.x, at.y, -(o.d - dist));
@@ -1525,7 +1570,7 @@ float lightLevel(float b) {
         this.live.delete(id);
       }
     }
-    this.coneColumns.update(obstacles, dist, place, this.columnScale, danger);
+    this.coneColumns.update(obstacles, dist, place, this.columnScale, this.litTarget, dt);
     this.lastDt = dt;
     this.lastFightDist = dist;
 
