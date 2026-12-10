@@ -601,6 +601,13 @@ export const tuning = {
    * Off: the puzzle field as it was (puzzleMinLanes to puzzleMaxLanes, one row of 2 to 6 at a time), for older replays.
    */
   puzzleLevels: true,
+  /** the puzzle field's ribbon at its first level, in lanes, and how many more each level (PUZZLE_LEVELS' widths) */
+  puzzleLaneBase: 12,
+  puzzleLaneStep: 4,
+  /** run-ups before a shape row that its chevrons begin (shapeRows.ts CHEVRON_LEAD; the drawing draws CHEVRON_LEAD); undefined: that */
+  puzzleChevronLead: undefined as number | undefined,
+  /** extra poles scattered over the puzzle field's ribbon, per 100 m of road, kept clear of the rows' lanes (0: none) */
+  puzzleExtraPoles: 0,
   puzzleMinLanes: 14,
   // (20 at first: Ed, 2026-12-09, "Reduce the max lane number to 12"; then "increase to 16 lanes")
   puzzleMaxLanes: 16,
