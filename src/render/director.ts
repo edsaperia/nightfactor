@@ -234,6 +234,11 @@ export class CameraDirector {
   private moodB = rig(0, 0, 0, 0, 0, 0, 0);
   /** the big moves' strengths, eased */
   private forkK = 0;
+  /**
+   * the fork's aim toward the dividing line, in metres, eased; held when the fork has passed (its gore gone) so it fades
+   * out with `forkK` instead of snapping to 0 (Ed, 2026-12-10, "I just saw the entire screen jump": the view turned 4° in one frame)
+   */
+  private goreAim = 0;
   /** the camera's rise over an open drawbridge, eased */
   private bridgeK = 0;
   private bank = 0;
@@ -291,6 +296,7 @@ export class CameraDirector {
       this.moodB[k] = 0;
     }
     this.forkK = 0;
+    this.goreAim = 0;
     this.bridgeK = 0;
     this.bank = 0;
     this.bankTarget = 0;
@@ -513,7 +519,13 @@ export class CameraDirector {
     o.aimY = sum('lookY');
     o.aimZ = -sum('lookAhead');
     // Before a fork, aim a little toward the dividing line, so both branches show.
-    o.aimX = s.goreX === null ? 0 : Math.max(-2, Math.min(2, (s.goreX - s.camX) * 0.35)) * this.forkK;
+    // (Once the fork has passed there is no gore: the last aim is held and fades with forkK. A new gore while the last
+    // one's aim still shows is eased to, never jumped to.)
+    if (s.goreX !== null) {
+      const want = Math.max(-2, Math.min(2, (s.goreX - s.camX) * 0.35));
+      this.goreAim = this.forkK < 0.01 ? want : this.goreAim + (want - this.goreAim) * Math.min(1, dt * 4);
+    }
+    o.aimX = this.goreAim * this.forkK;
     o.fov = sum('fov');
     o.roll = (sum('tilt') + this.bank * c.forkBank) * (Math.PI / 180);
     // Off to the side through the wipeout and the new 2's leap, drifting slowly round; back behind it after.
