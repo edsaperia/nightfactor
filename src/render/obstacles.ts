@@ -552,10 +552,19 @@ function recolourRider(bike: Bike, level: number): void {
 }
 
 /** A scenery mech's meshes (roadside.ts): made once, dressed with whichever model it shows. */
+const NO_PARTNERS: ReadonlyMap<number, number> = new Map();
+
 export interface SceneryHolder {
   group: THREE.Group;
   parts: Partial<Record<Slot, THREE.Mesh>>;
   model: Model | null;
+  /**
+   * It fights (duels.ts) when given a fighter id (`fid`, negative, never an obstacle's) and its model can: the hook for
+   * scenery that stages its own fights. With a `partner` (a road obstacle's id, or another holder's `fid`) it fights
+   * that one; without, it stands as before (scenery never picks a fight on its own).
+   */
+  fid?: number;
+  partner?: number;
 }
 
 export class Obstacles {
@@ -863,6 +872,46 @@ float lightLevel(float b) {
    * and dressed with a model's geometry and the obstacles' own materials, so no shader program is added.
    */
   readonly scenery = new THREE.Group();
+  /** every scenery holder made (roadside.ts), for the fights */
+  private holders: SceneryHolder[] = [];
+  private lastDt = 0;
+  private lastFightDist = 0;
+
+  /** The live mechs and tanks on the road this frame (duels.ts: roadside.ts gives some an opponent beside the road). */
+  roadFighters(out: Fighter[] = []): Fighter[] {
+    out.length = 0;
+    for (const [id, v] of this.live) {
+      const fight = v.model?.fight;
+      if (!fight || !v.group.visible || !(v.group.position.z < 30)) continue;
+      const { x, y, z } = v.group.position;
+      const sc = v.group.scale;
+      out.push({ id, x, y, z, sx: sc.x, sy: sc.y, sz: sc.z, fight });
+    }
+    return out;
+  }
+
+  /**
+   * Live mechs and tanks fight (duels.ts): drawing only. The road's own, and scenery holders given a fighter id, where
+   * they stand now: called each frame once everything that places scenery has (View.update, after the roadside).
+   */
+  fight(partners: ReadonlyMap<number, number> = NO_PARTNERS): void {
+    const fighters = this.roadFighters(this.fighters);
+    if (this.duels.share <= 0) fighters.length = 0;
+    else {
+      for (const f of fighters) {
+        const p = partners.get(f.id);
+        if (p !== undefined) f.partner = p;
+      }
+      for (const h of this.holders) {
+        const fight = h.model?.fight;
+        if (h.fid === undefined || !fight || !h.group.visible) continue;
+        const { x, y, z } = h.group.position;
+        fighters.push({ id: h.fid, x, y, z, sx: h.group.scale.x, sy: h.group.scale.y, sz: h.group.scale.z, fight, turn: h.group.rotation.y, beside: true, partner: h.partner });
+      }
+    }
+    this.duels.update(fighters, this.time.value, this.lastDt, this.lastFightDist);
+  }
+
   makeSceneryHolder(): SceneryHolder {
     const group = new THREE.Group();
     const parts: Partial<Record<Slot, THREE.Mesh>> = {};
@@ -875,7 +924,9 @@ float lightLevel(float b) {
     group.visible = false;
     fadeNearCamera(group);
     this.scenery.add(group);
-    return { group, parts, model: null };
+    const h: SceneryHolder = { group, parts, model: null };
+    this.holders.push(h);
+    return h;
   }
   /** Dress a scenery holder in `model` (its paint, metal, lights and graffiti; no number, accent, glow or fire), or null to hide it. */
   dressScenery(h: SceneryHolder, model: Model | null): void {
@@ -1356,19 +1407,8 @@ float lightLevel(float b) {
         this.live.delete(id);
       }
     }
-    // Live mechs and tanks fight their neighbours (duels.ts): drawing only.
-    const fighters = this.fighters;
-    fighters.length = 0;
-    if (this.duels.share > 0) {
-      for (const [id, v] of this.live) {
-        const fight = v.model?.fight;
-        if (!fight || !v.group.visible || !(v.group.position.z < 30)) continue;
-        const { x, y, z } = v.group.position;
-        const sc = v.group.scale;
-        fighters.push({ id, x, y, z, sx: sc.x, sy: sc.y, sz: sc.z, fight });
-      }
-    }
-    this.duels.update(fighters, t, dt, dist);
+    this.lastDt = dt;
+    this.lastFightDist = dist;
 
     // Real lights go to whatever lit thing is nearest the bikes (the nearest few, ties to the first met,
     // as a stable sort would have them, without making a list each frame).

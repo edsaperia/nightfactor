@@ -23,7 +23,13 @@ import * as THREE from 'three';
 import type { Fight } from './obstacleModels';
 import { DUEL_FIRE, DUEL_HIT, DUEL_SLOTS, DUEL_TANK_REACH, duelBeat, duelTwist, emptyDuels, type Duel, type DuelTable } from './motion';
 
-/** A live mech or tank on the road, as drawn this frame: where its model stands (world), its scale, its fight. */
+/**
+ * A live mech or tank, as drawn this frame: where its model stands (world), its scale, its fight. A road fighter is an
+ * obstacle's (its id the obstacle's); a fighter beside the road (`beside`) is scenery (roadside.ts: a scene's mech, or the
+ * opponent a road fighter is given), turned about the upright by `turn` (its group's rotation), and fights only the
+ * `partner` it is given. Any two fighters whose `partner` names the other fight each other whatever stands near them:
+ * the hook for scenes that stage their own fights (`Obstacles.fight`, a scenery holder's `fid` and `partner`).
+ */
 export interface Fighter {
   id: number;
   x: number;
@@ -33,6 +39,9 @@ export interface Fighter {
   sy: number;
   sz: number;
   fight: Fight;
+  turn?: number;
+  beside?: boolean;
+  partner?: number;
 }
 
 /**
@@ -43,6 +52,9 @@ export interface Fighter {
  */
 export const REACH_ALONG = 130;
 export const REACH_ACROSS = 9.6;
+/** A road fighter and an opponent beside the road: how far apart along the road and across it (m). */
+export const BESIDE_ALONG = 90;
+export const BESIDE_ACROSS = 60;
 const MELEE_ALONG = 24;
 /** Closer than this along the road, two fighters must be at least this far apart across (m): two lanes, not one. */
 const SIDE_ALONG = 6;
@@ -68,6 +80,8 @@ interface Pair {
   at: number;
   /** how far in the fight, 0 to 1 (eased when handed to the shader) */
   e: number;
+  /** staged (a partner given): fights whatever the share's pick */
+  forced: boolean;
 }
 
 /** A shot in flight: from and to in road coordinates (x, height, distance along the road), over a time, lobbed or not. */
@@ -104,13 +118,22 @@ export function fighterPoint(f: Fighter, p: readonly number[], yaw = 0): [number
   const dz = p[2] - pz;
   const c = Math.cos(yaw);
   const s = Math.sin(yaw);
-  return [f.x + (px + dx * c + dz * s) * f.sx, f.y + p[1] * f.sy, f.z + (pz + dz * c - dx * s) * f.sz];
+  const lx = (px + dx * c + dz * s) * f.sx;
+  const lz = (pz + dz * c - dx * s) * f.sz;
+  // Its group's own turn about the upright (scenery; three.js's rotation.y, the motion's sense).
+  const C = Math.cos(f.turn ?? 0);
+  const S = Math.sin(f.turn ?? 0);
+  return [f.x + lx * C + lz * S, f.y + p[1] * f.sy, f.z + lz * C - lx * S];
 }
 
 /** The turn (the motion's sense) that faces a fighter's front toward a point in the world. */
 export function yawToward(f: Fighter, at: readonly number[]): number {
-  const x = (at[0] - f.x) / f.sx - f.fight.pivot[0];
-  const z = (at[2] - f.z) / f.sz - f.fight.pivot[2];
+  const wx = at[0] - f.x;
+  const wz = at[2] - f.z;
+  const C = Math.cos(f.turn ?? 0);
+  const S = Math.sin(f.turn ?? 0);
+  const x = (wx * C - wz * S) / f.sx - f.fight.pivot[0];
+  const z = (wz * C + wx * S) / f.sz - f.fight.pivot[2];
   return wrap(f.fight.front - Math.atan2(z, x));
 }
 
@@ -120,8 +143,14 @@ export function canDuel(f: Fighter, g: Fighter): boolean {
   const pg = fighterPoint(g, g.fight.pivot);
   const along = Math.abs(pf[2] - pg[2]);
   const across = Math.abs(pf[0] - pg[0]);
-  if (along > (f.fight.gun || g.fight.gun ? REACH_ALONG : MELEE_ALONG) || across > REACH_ACROSS) return false;
-  if (along < SIDE_ALONG && across < SIDE_ACROSS) return false;
+  if (f.beside || g.beside) {
+    // A road fighter and one beside the road: a gun fight across the roadside, never two hand-to-hand fighters.
+    if (!f.fight.gun && !g.fight.gun) return false;
+    if (along > BESIDE_ALONG || across > BESIDE_ACROSS) return false;
+  } else {
+    if (along > (f.fight.gun || g.fight.gun ? REACH_ALONG : MELEE_ALONG) || across > REACH_ACROSS) return false;
+    if (along < SIDE_ALONG && across < SIDE_ACROSS) return false;
+  }
   for (const [s, o] of [[f, g], [g, f]] as const) {
     if (s.fight.kind === 'tank' && Math.abs(yawToward(s, fighterPoint(o, o.fight.chest))) > DUEL_TANK_REACH) return false;
   }
@@ -230,18 +259,27 @@ export class Duels {
     for (const f of fighters) this.byId.set(f.id, f);
     // Pairs end when either is gone (smashed, passed, or no longer a live fighter) or the share is turned down.
     for (const [id, p] of this.pairs) {
-      if (!this.byId.has(p.a) || !this.byId.has(p.b) || pairHash(p.a, p.b) >= this.share) this.pairs.delete(id);
+      if (!this.byId.has(p.a) || !this.byId.has(p.b) || (!p.forced && pairHash(p.a, p.b) >= this.share) || this.share <= 0) this.pairs.delete(id);
     }
     // New pairs: nearest first, each with its nearest free neighbour that can fight it and whose pair is picked.
     this.order.length = 0;
     for (const f of fighters) if (!this.pairs.has(f.id)) this.order.push(f);
     this.order.sort((a, b) => b.z - a.z || a.id - b.id);
+    // Staged pairs first: a fighter given a partner fights it, if both are here (and the share is not 0).
+    if (this.share > 0) for (const f of this.order) {
+      if (this.pairs.has(f.id) || f.partner === undefined) continue;
+      const g = this.byId.get(f.partner);
+      if (!g || this.pairs.has(g.id) || !canDuel(f, g)) continue;
+      this.pair(f.id, g.id, true);
+    }
     for (const f of this.order) {
+      // (Scenery fights only the partner it is given.)
+      if (f.beside) continue;
       if (this.pairs.has(f.id)) continue;
       let best: Fighter | null = null;
       let bestD = Infinity;
       for (const g of this.order) {
-        if (g === f || this.pairs.has(g.id) || pairHash(f.id, g.id) >= this.share || !canDuel(f, g)) continue;
+        if (g === f || g.beside || this.pairs.has(g.id) || pairHash(f.id, g.id) >= this.share || !canDuel(f, g)) continue;
         const d = Math.hypot(g.x - f.x, g.z - f.z);
         if (d < bestD || (d === bestD && best && g.id < best.id)) {
           best = g;
@@ -249,11 +287,7 @@ export class Duels {
         }
       }
       if (!best) continue;
-      const [a, b] = f.id < best.id ? [f.id, best.id] : [best.id, f.id];
-      const already = pairHash(a, b, 1) < 0.45;
-      const p: Pair = { a, b, off: pairHash(a, b, 2) * 10, per: 2.6 + pairHash(a, b, 3), already, at: 110 + 100 * pairHash(a, b, 4), e: already ? 1 : 0 };
-      this.pairs.set(a, p);
-      this.pairs.set(b, p);
+      this.pair(f.id, best.id, false);
     }
     // Their rows: the nearest pairs first, as many as the table holds.
     this.rows.length = 0;
@@ -278,6 +312,15 @@ export class Duels {
     }
     this.table.n.value = n;
     this.effects(t, dt, dist, n);
+  }
+
+  /** Pair two fighters: their beat and whether they are already fighting, from their ids. */
+  private pair(x: number, y: number, forced: boolean): void {
+    const [a, b] = x < y ? [x, y] : [y, x];
+    const already = pairHash(a, b, 1) < 0.45;
+    const p: Pair = { a, b, off: pairHash(a, b, 2) * 10, per: 2.6 + pairHash(a, b, 3), already, at: 110 + 100 * pairHash(a, b, 4), e: already ? 1 : 0, forced };
+    this.pairs.set(a, p);
+    this.pairs.set(b, p);
   }
 
   /** This frame's flashes, tracers and sounds, from where each fighter is in its beat now and a frame ago. */

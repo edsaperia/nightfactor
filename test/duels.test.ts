@@ -8,7 +8,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { catalogueModel } from '../src/render/obstacleCatalogue';
+import { catalogueModel, ROADSIDE_MECH, variantModel } from '../src/render/obstacleCatalogue';
+import { FOES, foeFor, ROADSIDE } from '../src/render/roadside';
 import type { Model } from '../src/render/obstacleModels';
 import { canDuel, Duels, fighterPoint, pairHash, TRACER_FLOOR, yawToward, type Fighter } from '../src/render/duels';
 import { DUEL_SLOTS, DUEL_TANK_REACH, motionAngle, tankDuel, type Duel } from '../src/render/motion';
@@ -184,5 +185,60 @@ describe('fighting', () => {
       }
       if (fighters[0].fight.gun || fighters.some((f) => f.fight.kind === 'tank')) expect(streaks).toBeGreaterThan(0);
     }
+  });
+});
+
+/**
+ * Opponents beside the road (Ed, 2026-12-10, through the coordinator: road fighters are too few to meet, so a lone live
+ * mech or tank on the road fights a scenery mech beside it; roadside.ts `FOES`, duels.ts staged pairs).
+ */
+describe('fighting a mech beside the road', () => {
+  const beside = (id: number, x: number, ahead: number, turn: number): Fighter => {
+    const m = variantModel(ROADSIDE_MECH, foeFor(7, x).builds[0], 'titan', 3);
+    const s = OBSTACLE_SCALE * ROADSIDE.scale;
+    return { id, x, y: 0, z: -ahead, sx: s, sy: s, sz: s, fight: m.fight!, turn, beside: true };
+  };
+
+  it("an opponent is a gunner, on the road fighter's own side, the same every time from its id", () => {
+    for (let id = 0; id < 200; id++) {
+      const a = foeFor(id, -4);
+      expect(a).toEqual(foeFor(id, -4));
+      expect(a.side).toBe(-1);
+      expect(foeFor(id, 5).side).toBe(1);
+      for (const b of a.builds) expect(FOES.gunners).toContain(b % 6);
+    }
+    let guns = 0;
+    for (let id = 0; id < 30; id++) if (variantModel(ROADSIDE_MECH, foeFor(id, 1).builds[0], 'titan', 0).fight?.gun) guns++;
+    expect(guns).toBeGreaterThan(20);
+  });
+
+  it('a turned scenery fighter turns its torso to face its opponent', () => {
+    const road = stand(1, model(163, 60000, 'titan'), 1, 60);
+    for (const turn of [-2.84, 2.84, 0, 1]) {
+      const s = beside(-2, 24, 100, turn);
+      const target = fighterPoint(road, road.fight.chest);
+      const yaw = yawToward(s, target);
+      const p = fighterPoint(s, s.fight.pivot, yaw);
+      const ahead = fighterPoint(s, [s.fight.pivot[0] + Math.cos(s.fight.front) * 5, s.fight.pivot[1], s.fight.pivot[2] + Math.sin(s.fight.front) * 5], yaw);
+      const want = Math.atan2(target[2] - p[2], target[0] - p[0]);
+      const got = Math.atan2(ahead[2] - p[2], ahead[0] - p[0]);
+      expect(Math.abs(Math.atan2(Math.sin(want - got), Math.cos(want - got))), `turn ${turn}`).toBeLessThan(0.02);
+    }
+  });
+
+  it('scenery fights only the partner it is given; a staged pair fights whatever the share picks, never at 0', () => {
+    const road = stand(1, model(163, 60000, 'titan'), 1, 60);
+    const s = beside(-2, 24, 100, 2.84);
+    const d = new Duels();
+    d.share = 0.0001;
+    d.update([road, s], 0, 1 / 60, 0);
+    expect(d.fighting).toEqual([]);
+    d.update([{ ...road, partner: -2 }, s], 0, 1 / 60, 0);
+    expect(d.fighting).toEqual([[-2, 1]]);
+    d.share = 0;
+    d.update([{ ...road, partner: -2 }, s], 0, 1 / 60, 0);
+    expect(d.fighting).toEqual([]);
+    // Two hand-to-hand fighters never fight across the roadside.
+    expect(canDuel(stand(1, model(163, 60036, 'titan'), 1, 60), { ...s, fight: { ...s.fight, gun: false } })).toBe(false);
   });
 });

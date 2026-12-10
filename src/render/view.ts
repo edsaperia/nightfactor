@@ -3475,6 +3475,8 @@ export class View {
     pt = perfSlow(pt, 'obstacles update');
     // Mechs beside the road, after the obstacles so they take only what is left of the build budget.
     this.roadside.update(dist, dt, this.world, state, look.roadside, crossings);
+    // Mechs and tanks fight (duels.ts), once the roadside has placed its mechs (some of them opponents for the road's).
+    this.obstacles.fight(this.roadside.partners);
     pt = perfSlow(pt, 'roadside update');
     this.walls.update(
       state.walls, state.obstacles, dist,
