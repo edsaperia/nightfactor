@@ -95,3 +95,26 @@ export function deviceNow(): string {
   }
   return described;
 }
+
+/**
+ * Apple's WebKit: every browser on an iPhone or iPad (all of them are WebKit underneath; an iPad asks for the desktop
+ * site as a Mac with touch), and Safari on a Mac. These are where the full warm-up's drawing crashed the game
+ * (2026-12-07) and where the music drawn ahead is not used (Ed, 2026-12-10).
+ */
+export function appleWebKit(ua: string, maxTouchPoints = 0): boolean {
+  const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && maxTouchPoints > 1);
+  const safari = /Safari\//.test(ua) && !/Chrome|Chromium|CriOS|FxiOS|Edg|Firefox|Android/.test(ua);
+  return ios || safari;
+}
+
+/**
+ * Whether the music is drawn ahead (src/audio/ahead.ts) or played live. `?ahead=0` plays it live anywhere and
+ * `?ahead=1` draws it ahead anywhere; otherwise it is drawn ahead everywhere but Apple's WebKit (Ed, 2026-12-10: "Live
+ * on iPhone"). Every one of his iPhone's deaths that day came after 155 to 190 bars drawn ahead, whatever the number
+ * or the graphics memory: each bar its own OfflineAudioContext and about 2.5 MB of audio, which the game cannot free.
+ */
+export function musicDrawnAhead(param: string | null, ua: string, maxTouchPoints = 0): boolean {
+  if (param === '0') return false;
+  if (param === '1') return true;
+  return !appleWebKit(ua, maxTouchPoints);
+}
