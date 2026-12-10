@@ -109,6 +109,13 @@ export const tuning = {
 
   /** seconds to cross one lane (was 0.11 before the slower pace) */
   laneChangeTime: 0.18,
+  /**
+   * A row just past a merge leaves a lane open that you can reach from the lanes you rode in before it (Ed, 2026-12-10,
+   * "Unfair lane block"): mergeReact seconds to see the new lanes, then a lane per laneChangeTime. Off for codes made on
+   * rules before 11.
+   */
+  mergeFair: true,
+  mergeReact: 0.4,
 
   /** distance to the first row of obstacles, metres */
   firstRowDist: 160,
