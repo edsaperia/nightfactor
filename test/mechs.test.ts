@@ -327,7 +327,8 @@ describe('striding mechs with a moving foot', () => {
       const right = b % 2 === 1;
       const stomp = b < 2;
       // The camera where the foot is up: far off for a stomp (before it falls), near for a lift (after it rose).
-      const cam = stomp ? [0, 3, 400] : [0, 3, 20];
+      // (just outside the last move, where a stomping foot is held up before it falls: before that it is on its cycle)
+      const cam = stomp ? [0, 3, footDistance(55, base) + 5] : [0, 3, 20];
       const scene: MechScene = { speed: 55, track: 1 };
       let inLaneUp = 0;
       let inLanePlanted = 0;

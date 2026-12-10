@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { swipeToIntent } from '../src/input/input';
 import { factorise, nthPrime, primeCountUpTo, primeIndex } from '../src/sim/primes';
 import {
-  bikeLanes, createState, forkBranches, placeRamp, TOP_LEVEL, kindForLevel, OBSTACLE_LADDER, obstacleHeight, roadAt, roadLaneCount, roadView,
+  bikeLanes, createState, footDistance, forkBranches, placeRamp, TOP_LEVEL, kindForLevel, OBSTACLE_LADDER, obstacleHeight, roadAt, roadLaneCount, roadView,
   sizeForLevel, stackHeight, step, STEP,
   type Intent, type SimEvent, type SimState,
 } from '../src/sim/sim';
@@ -798,5 +798,108 @@ describe('pace (Ed, 2026-12-05: slower, for the puzzle)', () => {
       planned = s.nextRowD;
     }
     expect(gaps).toBeGreaterThan(30);
+  });
+});
+
+/**
+ * The mechs' stomping cycle (Ed, 2026-12-10: "I think both should be on a stomping cycle, so you see them stomp as you're
+ * approaching, and it's skill to know if it'll be up or down when you get there"; motion.ts `mechFoot`, FOOT_CYCLE).
+ * Drawing only: before its last move a moving foot is lifted and stomped on a steady beat; its last move is the rules'
+ * own, at footDistance (footLead seconds ahead at your speed, capped), so what you meet is fixed by the rules as before
+ * (a stomp: down; a lift: up) and fair as before (RULES.md). These hold the cycle to that at every speed.
+ */
+describe('a mech foot on its stomping cycle', () => {
+  const speeds = [30, 55, 90, 150, 200];
+  const fdOf = (v: number) => footDistance(v, tuning);
+
+  it('lifts and stomps on a steady beat before its last move, up the open share of each period', async () => {
+    const { mechFoot, footPeriod } = await import('../src/render/motion');
+    for (const v of speeds) for (const stomp of [true, false]) for (const [asked, open] of [[1.6, 0.5], [1.2, 0.6], [2.4, 0.35]]) {
+      // (shortened at high speed, where the foot is in view only briefly before its last move: footPeriod)
+      const period = footPeriod(v, asked);
+      // Sample whole periods well before the last move, in metres at this speed.
+      const from = fdOf(v) + v * period * 0.25;
+      let up = 0;
+      let down = 0;
+      const n = 400;
+      for (let i = 0; i < n; i++) {
+        const h = mechFoot(stomp, from + (i / n) * v * period * 2, v, asked, open);
+        if (h > 0.99) up++;
+        else if (h < 0.01) down++;
+      }
+      // Up about the open share (less the time it takes to rise and fall), down about the rest: both every period.
+      // (the open share is kept to what lets the foot rise and fall within the beat)
+      const share = Math.min(Math.max(open, 0.65 / period), 1 - 0.2 / period);
+      expect(up / n, `${v} m/s ${stomp ? 'stomp' : 'lift'} ${period}/${open}`).toBeGreaterThan(share - (0.6 + 0.15) / period - 0.05);
+      expect(up / n).toBeLessThan(share + 0.05);
+      expect(down / n).toBeGreaterThan(1 - share - (0.6 + 0.15) / period - 0.05);
+    }
+  });
+
+  it('beats faster where the foot is in view only briefly (high speed), never under a second', async () => {
+    const { footPeriod } = await import('../src/render/motion');
+    expect(footPeriod(55, 2)).toBe(2);
+    for (const v of [100, 150, 200]) {
+      const p = footPeriod(v, 2);
+      expect(p).toBeLessThan(2);
+      expect(p).toBeGreaterThanOrEqual(1);
+    }
+  });
+
+  it('runs straight into the rules\' last move: no jump at footDistance, and the last move is the cycle\'s next', async () => {
+    const { mechFoot } = await import('../src/render/motion');
+    for (const v of speeds) {
+      const fd = fdOf(v);
+      // A stomping foot is up just before its last move (it stomps then); a lifting one is down (it lifts then).
+      expect(mechFoot(true, fd + 0.01, v)).toBeCloseTo(1, 5);
+      expect(mechFoot(true, fd - 0.01, v)).toBeCloseTo(1, 1);
+      expect(mechFoot(false, fd + 0.01, v)).toBeCloseTo(0, 5);
+      expect(mechFoot(false, fd - 0.01, v)).toBeCloseTo(0, 1);
+      // Continuous all the way in (no step bigger than a frame's move at this speed allows).
+      for (const stomp of [true, false]) {
+        let last = mechFoot(stomp, fd + v * 4, v);
+        for (let a = fd + v * 4; a > 0; a -= v / 120) {
+          const h = mechFoot(stomp, a, v);
+          expect(Math.abs(h - last), `${v} m/s at ${a.toFixed(1)} m`).toBeLessThan(0.25);
+          last = h;
+        }
+      }
+    }
+  });
+
+  it('is what the rules say when you get there: down for a stomp, up for a lift, from its last move on, at every speed', async () => {
+    const { mechFoot } = await import('../src/render/motion');
+    for (const v of speeds) {
+      const fd = fdOf(v);
+      // From the end of its last move (0.15 s to fall, 0.6 s to rise) to the bikes reaching it, it holds.
+      for (let a = 0; a <= fd - v * 0.6; a += 1) {
+        expect(mechFoot(true, a, v), `${v} m/s at ${a} m`).toBe(0);
+        expect(mechFoot(false, a, v)).toBeCloseTo(1, 6);
+      }
+      // That leaves at least a second to see it and steer (a reaction and a lane change: 0.6 s), at every speed.
+      expect((fd - v * 0.6) / v).toBeGreaterThanOrEqual(0.5);
+      expect(fd / v).toBeGreaterThan(tuning.hyperspaceReact + tuning.laneChangeTime);
+    }
+  });
+
+  it('is drawing only: the rules\' feet move once, at footDistance, whatever the cycle', async () => {
+    const { FOOT_CYCLE } = await import('../src/render/motion');
+    const run = () => {
+      const t = { ...tuning, startScore: 163, mechStomp: 1, mechLift: 1, hyperspace: false };
+      const s = createState(5, t);
+      const moves: string[] = [];
+      for (let i = 0; i < 60 * 40; i++) for (const e of step(s, [], t)) if (e.type === 'stomp' || e.type === 'lift') moves.push(`${e.type}:${e.obstacle.id}:${s.dist.toFixed(2)}`);
+      return moves;
+    };
+    const before = run();
+    const saved = [FOOT_CYCLE.period.value, FOOT_CYCLE.open.value];
+    FOOT_CYCLE.period.value = 0.9;
+    FOOT_CYCLE.open.value = 0.8;
+    try {
+      expect(run()).toEqual(before);
+    } finally {
+      [FOOT_CYCLE.period.value, FOOT_CYCLE.open.value] = saved;
+    }
+    expect(before.length).toBeGreaterThan(0);
   });
 });
