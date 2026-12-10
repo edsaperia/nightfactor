@@ -8,7 +8,7 @@
  *
  *   node scripts/mech-frames.cjs [--dist DIR] [--out DIR] [--only name,name] [--size desktop|phone|both] [--query "mechmotion=0"]
  *
- * A mech stands as [lane offset from the lead bike, metres ahead, obstacle id, two-lane?]. At 163 every titan is a
+ * A mech stands as [lane offset from the lead bike, metres ahead, obstacle id, two-lane? (or 3: three lanes)]. At 163 every titan is a
  * heavy mech; its id picks the design, paint, build and facing (`?mech=brute` and `&mechface=toward` force them).
  */
 'use strict';
@@ -38,6 +38,10 @@ const SCENES = [
   // approach"): their torsos swing round toward the riders, or sweep, or spin.
   { name: 'approach', query: 'mechface=toward', hold: false, shots: EVERY(18, 15), stand: [[-2, 200, 50030], [2, 215, 50031], [-1, 235, 50032], [1, 250, 50033], [-2, 262, 50034]] },
   { name: 'approachaway', query: 'mechface=away', hold: false, shots: EVERY(18, 15), stand: [[-2, 200, 50040], [2, 215, 50041], [-1, 235, 50042], [1, 250, 50043]] },
+  // Ed's concepts (mechConcepts.ts; with --query concept=bastion, hunker, hunch or stilt): two in one lane, one over two
+  // lanes and one over three, held 34 to 100 m ahead; `concepts79` two at 79 (the egg walker: concept=ovoid).
+  { name: 'concepts', query: '', hold: true, shots: [20, 60], stand: [[-2, 34, 70001], [2, 42, 70002], [-1, 62, 70003, 2], [-1, 96, 70004, 3]] },
+  { name: 'concepts79', kind: 'industry', level: 79, query: '', hold: true, shots: [20, 60], stand: [[-1, 28, 70011], [1, 38, 70012], [0, 56, 70013]] },
 ];
 
 function args() {
@@ -91,8 +95,12 @@ async function main() {
           return o;
         };
         for (const [off, ahead, id, two] of stand) {
-          const lane = Math.max(s.roadLeft, Math.min(s.roadRight - (two ? 1 : 0), lane0 + off));
-          if (two) {
+          const n = two === 3 ? 3 : two ? 2 : 1;
+          const lane = Math.max(s.roadLeft, Math.min(s.roadRight - (n - 1), lane0 + off));
+          if (n === 3) {
+            const os = [0, 1, 2].map((i) => put(id + i * 100000, lane + i, ahead));
+            for (const x of os) { x.trio = os.map((y) => y.id); x.trioLanes = os.map((y) => y.lane); }
+          } else if (two) {
             const a = put(id, lane, ahead);
             const b = put(id + 100000, lane + 1, ahead);
             a.pair = b.id; a.pairLane = b.lane; b.pair = a.id; b.pairLane = a.lane;

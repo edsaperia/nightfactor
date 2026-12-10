@@ -46,8 +46,8 @@ interface Cell {
   pieces: Piece[];
 }
 
-/** Where the camera looks from in a cell (&view=): from behind a little to one side, the side, the front, high. */
-const VIEWS: Record<string, [number, number, number]> = { back: [6, 4, 10], side: [12, 3, 1.5], front: [-6, 4, -10], high: [5, 13, 7] };
+/** Where the camera looks from in a cell (&view=): from behind a little to one side, the side, the front, high, three-quarter from the front. */
+const VIEWS: Record<string, [number, number, number]> = { back: [6, 4, 10], side: [12, 3, 1.5], front: [-6, 4, -10], high: [5, 13, 7], quarter: [-9, 4, -7] };
 
 /** A prime that stands for a class (its first). */
 const PRIME: Record<SizeClass, number> = { cone: 2, tyres: 3, barrel: 5, wreck: 7, skip: 11, car: 17, van: 23, truck: 37, heavy: 47, huge: 67, industry: 67, war: 101, titan: 149, colossus: 1009 };
@@ -162,6 +162,29 @@ function mechCells(params: URLSearchParams): Cell[] {
       const model = variantModel(v, all ? b : b + toward, 'titan');
       cells.push({ caption: model.name ?? v.name, pieces: [{ model, level: 151, x: 0 }] });
     }
+  }
+  return cells;
+}
+
+/**
+ * Ed's five concepts (mechConcepts.ts; Ed, 2026-12-10: "Some other mech concepts you might like to make while you're at
+ * it"), each in its class and lanes: the armoured brick and the crouched gunner (line mechs, 101 to 199), the egg walker
+ * (a scout), the hunchback (two lanes) and the stilt lander (three). `&builds=all` as found, another pose, burning.
+ */
+function conceptCells(params: URLSearchParams): Cell[] {
+  const cells: Cell[] = [];
+  const byId = (id: string): Variant => CATALOGUE.find((v) => v.id === id)!;
+  const all = params.get('builds') === 'all';
+  const list: [string, SizeClass, string][] = [
+    ['bastion-mech-titan', 'titan', 'armoured brick (line, 149 to 199)'], ['hunker-mech-titan', 'titan', 'crouched gunner (line, 149 to 199)'],
+    ['ovoid-scout', 'industry', 'egg walker (scout, 67 to 97)'], ['hunch-mech-titan', 'titan', 'hunchback (siege, two lanes)'], ['stilt-lander', 'titan', 'stilt lander (siege, three lanes)'],
+  ];
+  for (const [id, cls, name] of list) for (let b = 0; b < (all ? 3 : 1); b++) {
+    const v = byId(id);
+    const model = variantModel(v, b, cls, Number(params.get('variation') ?? 0));
+    const pieces: Piece[] = [];
+    for (let lane = 0; lane < v.lanes; lane++) pieces.push({ model, level: PRIME[cls] ?? 149, x: lane * tuning.laneWidth, bare: lane > 0 });
+    cells.push({ caption: all ? `${name}, ${v.buildName ? v.buildName(b) : b}` : name, pieces });
   }
   return cells;
 }
@@ -380,6 +403,7 @@ export function catalogueSheet(renderer: THREE.WebGLRenderer, scene: THREE.Scene
               : page === 'colossi' ? colossusCells(params)
               : page === 'mechs' ? mechCells(params)
               : page === 'family' ? familyCells(params)
+              : page === 'concepts' ? conceptCells(params)
               : page === 'tanks' ? tankCells(params)
               : page === 'moving' ? movingCells()
                 : page === 'two' ? variantCells(['cone', 'tyres', 'barrel', 'wreck', 'skip', 'car', 'van', 'truck', 'heavy', 'huge'], 2)
@@ -477,7 +501,7 @@ export function catalogueSheet(renderer: THREE.WebGLRenderer, scene: THREE.Scene
       const tall = tallest <= 5.25 ? tallest + 1.1 : tallest;
       const len = (cell.pieces[0].model.front ?? 2) * 2 * OBSTACLE_SCALE;
       const aspect = cw / (ch - 18);
-      const r = sameScale ? scaleR : Math.max((0.5 * (x1 - x0 + len * (page === 'machines' || page === 'mechs' || page === 'family' ? 0.8 : 0.35))) / aspect, 0.5 * tall * 1.15) + 0.2;
+      const r = sameScale ? scaleR : Math.max((0.5 * (x1 - x0 + len * (page === 'machines' || page === 'mechs' || page === 'family' || page === 'concepts' ? 0.8 : 0.35))) / aspect, 0.5 * tall * 1.15) + 0.2;
       const tallAt = sameScale ? scaleR / 1.15 * 2 * 0.5 : tall;
       camera.left = -r * aspect;
       camera.right = r * aspect;
