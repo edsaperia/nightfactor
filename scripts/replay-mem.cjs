@@ -134,7 +134,10 @@ function who() {
   await page.addInitScript(counters);
   if (o.who) await page.addInitScript(textureBirths);
   await page.addInitScript(() => { window.__noLoader = true; });
-  await page.goto(`http://127.0.0.1:${server.address().port}/index.html?${address}&nodraw&quality=3${o.query ? `&${o.query}` : ''}`);
+  // (the address, then the defaults, then --query: a later switch overrides an earlier one, e.g. --query quality=0)
+  const q = new URLSearchParams(`${address}&nodraw&quality=3`);
+  for (const [k, v] of new URLSearchParams(o.query)) q.set(k, v);
+  await page.goto(`http://127.0.0.1:${server.address().port}/index.html?${q.toString().replace(/=(&|$)/g, '$1')}`);
   await ready(page);
   if (o.ride) await page.evaluate(installRider);
   // --hold: the rider only changes lanes, never the number (to stay on a pack, as Ed rode 3^18)

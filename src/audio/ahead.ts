@@ -62,13 +62,46 @@ export function inputsDiffer(a: MusicInputs, b: MusicInputs): boolean {
   );
 }
 
-/** OfflineAudioContexts made for bars drawn ahead since the page opened (for the crash report, src/crashLog.ts). */
-export const aheadCounts = { contexts: 0 };
+/**
+ * The bars drawn ahead since the page opened, for the crash report (src/crashLog.ts): OfflineAudioContexts made, and
+ * of those still alive (not yet collected); the audio they rendered (each context's 4 channels of 32-bit samples, a
+ * bar and its tail), made and still alive, in bytes. Alive is counted with a FinalizationRegistry, so it says whether
+ * the browser lets the bars go (Ed's iPhone crash of 2026-12-10 at 08:07: 157 contexts in 229 s, about 2 MB of audio a
+ * second; in Chromium only a few are ever alive).
+ */
+export const aheadCounts = { contexts: 0, contextsAlive: 0, bytes: 0, bytesAlive: 0 };
+const finalizer = <T,>(f: (held: T) => void) => (typeof FinalizationRegistry === 'function' ? new FinalizationRegistry<T>(f) : null);
+const gone = finalizer<number>(() => aheadCounts.contextsAlive--);
+/** a rendered bar's audio, alive until the buffer itself is collected (it can outlive its context) */
+const audioGone = finalizer<number>((bytes) => (aheadCounts.bytesAlive -= bytes));
+
+/** Count a context's rendered buffer (or, if the render failed, let its bytes go at once). */
+export function countRendered(buf: AudioBuffer | null, bytes: number): void {
+  if (!audioGone) return;
+  if (buf) audioGone.register(buf, bytes);
+  else aheadCounts.bytesAlive -= bytes;
+}
+
+/** The breadcrumb's words for it: `contexts made 157 (12 alive), audio 380 MB (31 MB alive)`. */
+export function aheadCountsText(): string {
+  const mb = (b: number) => (b / 1048576).toFixed(0);
+  const alive = (t: string) => (gone ? ` (${t} alive)` : '');
+  return `contexts made ${aheadCounts.contexts}${alive(String(aheadCounts.contextsAlive))}, audio ${mb(aheadCounts.bytes)} MB${alive(`${mb(aheadCounts.bytesAlive)} MB`)}`;
+}
 
 /** An OfflineAudioContext for one bar drawn ahead (`seconds` long) and its stems: dry on channels 0-1, the reverb's send on 2-3. */
-export function stemContext(sampleRate: number, seconds: number): { oc: OfflineAudioContext; stems: Stems } {
+export function stemContext(sampleRate: number, seconds: number): { oc: OfflineAudioContext; stems: Stems; bytes: number } {
+  const length = Math.ceil(sampleRate * seconds);
+  const oc = new OfflineAudioContext(4, length, sampleRate);
+  // (the context and the buffer it renders into go together: counted as one, until the context is collected)
+  const bytes = 4 * 4 * length;
   aheadCounts.contexts++;
-  const oc = new OfflineAudioContext(4, Math.ceil(sampleRate * seconds), sampleRate);
+  aheadCounts.bytes += bytes;
+  if (gone) {
+    aheadCounts.contextsAlive++;
+    gone.register(oc, bytes);
+  }
+  if (audioGone) aheadCounts.bytesAlive += bytes;
   const merge = oc.createChannelMerger(4);
   merge.connect(oc.destination);
   const pair = (i: number) => {
@@ -81,7 +114,7 @@ export function stemContext(sampleRate: number, seconds: number): { oc: OfflineA
     split.connect(merge, 1, 2 * i + 1);
     return g;
   };
-  return { oc, stems: { dry: pair(0), wet: pair(1) } };
+  return { oc, stems: { dry: pair(0), wet: pair(1) }, bytes };
 }
 
 /** A rendered bar's stems played from `at` on `ctx`'s clock (from where the clock is, if that has gone by) into `dry` and `wet`. */
@@ -148,7 +181,7 @@ export class MusicAhead {
   private draw(inputs: MusicInputs): void {
     const m = this.music;
     const t0 = performance.now();
-    const { oc, stems } = stemContext(this.ctx.sampleRate, m.maxNextBar() + TAIL);
+    const { oc, stems, bytes } = stemContext(this.ctx.sampleRate, m.maxNextBar() + TAIL);
     const snap = m.snapshot();
     const plan = m.layBarInto(oc, stems);
     const bar: Bar = { at: plan.beats[0], end: plan.end, inputs, snap, state: 'rendering', asked: performance.now() };
@@ -159,8 +192,14 @@ export class MusicAhead {
     this.bars.push(bar);
     this.stats.layMs += performance.now() - t0;
     oc.startRendering().then(
-      (buf) => this.arrive(bar, buf),
-      () => (bar.state = 'dropped'),
+      (buf) => {
+        countRendered(buf, bytes);
+        this.arrive(bar, buf);
+      },
+      () => {
+        countRendered(null, bytes);
+        bar.state = 'dropped';
+      },
     );
   }
 
