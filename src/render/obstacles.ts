@@ -739,7 +739,7 @@ float lightLevel(float b) {
     const glow = new THREE.Sprite(
       new THREE.SpriteMaterial({ map: this.glowTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }),
     );
-    const pool = makeGroundGlow(this.glowTex, 0xffffff, 8, 8, 1);
+    const pool = makeGroundGlow(this.glowTex, 0xffffff, 8, 8, 1, 4);
     const label = makeLabel(1.9);
     // (No extra Object3D here: each takes random numbers for its id, which would change what the
     // seeded runs draw, and \`look.hazard\` 0 must match the look before it exactly.)

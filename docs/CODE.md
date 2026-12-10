@@ -99,7 +99,8 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   bursts.ts      flashes, shockwave rings, debris
   trail.ts       tail-light streaks
   wrecks.ts      wipeouts: destroyed bikes going down and sliding
-  bend.ts        curves the road in the distance (drawing only; the rules stay straight)
+  bend.ts        curves the road in the distance (drawing only; the rules stay straight); and the other per-vertex marks every
+                 material can carry: the near fade, the far mist, the void, the twist, lying on the road as it slopes (layOnRoad, tested in test/onRoad.test.ts)
   batch.ts       merges the meshes that never move relative to each other into one per material (bikes, lamps, footbridges)
   lens.ts        edge streaking at speed, colour fringing, vignette, grain, depth of field,
                  widescreen flares

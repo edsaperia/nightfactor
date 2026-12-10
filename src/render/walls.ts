@@ -13,7 +13,7 @@
  */
 import * as THREE from 'three';
 import type { Obstacle, Wall } from '../sim/sim';
-import { markNearFade } from './bend';
+import { layOnRoad, markNearFade } from './bend';
 import { live } from './colors';
 import { calmFade, calmShare, HAZARD_CALM } from './hazardCalm';
 import { makeGroundGlow } from './world';
@@ -109,6 +109,9 @@ export class Walls {
     // Dissolve where they come close to the camera (see bend.ts).
     for (const l of [this.hot, this.calm]) Object.values(l).forEach(markNearFade);
     markNearFade(this.steel);
+    // The pools lie on the road as it slopes (bend.ts).
+    layOnRoad(this.hot.pool);
+    layOnRoad(this.calm.pool);
     // A hair wider than the lane, so neighbouring panels meet without a seam.
     this.panelGeo = new THREE.BoxGeometry(laneWidth + 0.02, PANEL_TOP - PANEL_FOOT, 0.16);
     this.stripGeo = new THREE.BoxGeometry(laneWidth + 0.02, 0.1, 0.08);
