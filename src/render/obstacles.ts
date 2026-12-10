@@ -19,6 +19,7 @@ import { footDistance, kindForLevel, OBSTACLE_SCALE, OBSTACLE_SHAPE, stackHeight
 import { tuning } from '../sim/tuning';
 import { columnModel, dressFor, dressReady } from './obstacleCatalogue';
 import { ConeColumns } from './coneColumns';
+import { MarketScenery } from './market';
 import { perfNote } from '../perf';
 import { makeRng, range } from '../sim/rng';
 import { bikeDetail, bikeEnvironment, generateBike, wornTexture, type Bike, type Era } from './bike';
@@ -683,6 +684,11 @@ float lightLevel(float b) {
   if (kind < 0.5) return 1.0;
   if (kind < 1.5) return uBlinkA;
   if (kind < 2.5) return uBlinkB;
+  if (kind > 4.5) {
+    // running: bright pulses travelling along the cable, four at a time, a soft glow between
+    float x = fract(fract(b) * 4.0 - uTime * 0.45);
+    return 0.12 + 2.4 * smoothstep(0.78, 0.97, x) * (1.0 - smoothstep(0.97, 1.0, x));
+  }
   float tick = floor(uTime * 14.0 + seed);
   if (kind < 3.5) {
     float spell = step(0.8, lHash(seed + floor(uTime * 1.7 + seed)));
@@ -772,11 +778,15 @@ float lightLevel(float b) {
       this.group.add(s);
     }
     // Cone columns (tuning.coneEvery): every cone of a column lane but its first, in one mesh per material (coneColumns.ts).
+    // Markets' surroundings (market.ts): stalls along the pavements and strings of lights across the road.
+    this.marketScenery = new MarketScenery(this.group, (slot) => (slot === 'accent' ? this.accent(2) : this.materials[slot]), (g) => fadeNearCamera(g));
     this.coneColumns = new ConeColumns(this.group, (slot) => (slot === 'accent' ? this.accent(2) : this.materials[slot]), columnModel, (g) => fadeNearCamera(g));
   }
 
   /** columns' pieces, drawn a lane and a model at a time (coneColumns.ts), and the scale a piece is drawn at this frame */
   readonly coneColumns: ConeColumns;
+  /** the market in view's surroundings (market.ts) */
+  readonly marketScenery: MarketScenery;
   private coneScale = new THREE.Vector3(OBSTACLE_SCALE, OBSTACLE_SCALE, OBSTACLE_SCALE);
   private columnScale = (model: Model): THREE.Vector3 => {
     // As a one-lane obstacle's visual is scaled (above): never wider than its lane, the hazard look's stretch.

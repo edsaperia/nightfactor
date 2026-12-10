@@ -57,11 +57,14 @@ const VERSION_PUZZLE = 2;
  * or two to plough through (tuning.coneEvery; Ed, 2026-12-10, "A fun occasional setpiece would be a column of cones"),
  * and a code's obstacle-mix options carry how often (CONE_RULES). 16: standing two-lane mechs, a share of the lone
  * one-lane heavy-industry machines and titans taking the lane beside them too (tuning.mechPairs; Ed, 2026-12-10,
- * question 595).
+ * question 595). 17: markets now and then, an irregular field of stalls of 2 across the bottom road, each row open
+ * (tuning.marketEvery; Ed, 2026-12-10, question 597), and a code's obstacle-mix options carry how often (MARKET_RULES).
  */
-export const RULES = 16;
+export const RULES = 17;
 /** The rules from which a code's obstacle-mix options carry how often cone columns come (older: none). */
 export const CONE_RULES = 15;
+/** The rules from which a code's obstacle-mix options carry how often markets come (older: none). */
+export const MARKET_RULES = 17;
 /** The rules from which a code's obstacle-mix options carry the stages' settings (older: classes by value). */
 export const STAGE_RULES = 8;
 /** The rules from which a code carries its obstacle-mix options (older codes: Classic, and no changes). */
@@ -72,7 +75,7 @@ export function olderRules(rules: number): Partial<Tuning> {
   // (no moving traffic before rules 5)
   const noFeet: Partial<Tuning> = { ...(rules < 3 ? { mechStomp: 0, mechLift: 0 } : {}), ...(rules < 5 ? { carTraffic: 0 } : {}) };
   // (Before rules 7 no long vehicle lay on a diagonal across two lanes, nor across three or four.)
-  const noDiagonals: Partial<Tuning> = { ...(rules < 7 ? { diagonalPairs: 0, wideVehicles: 0 } : {}), ...(rules < 9 ? { duelPairs: 0 } : {}), ...(rules < 10 ? { mechGiants: 0, liftOpens: false } : {}), ...(rules < 11 ? { mergeFair: false } : {}), ...(rules < 13 ? { mechStandFoot: 1 } : {}), ...(rules < 12 ? { mechWalk: 0 } : {}), ...(rules < 14 ? { riderKeepsWay: false } : {}), ...(rules < CONE_RULES ? { coneEvery: 0 } : {}), ...(rules < 16 ? { mechPairs: 0 } : {}) };
+  const noDiagonals: Partial<Tuning> = { ...(rules < 7 ? { diagonalPairs: 0, wideVehicles: 0 } : {}), ...(rules < 9 ? { duelPairs: 0 } : {}), ...(rules < 10 ? { mechGiants: 0, liftOpens: false } : {}), ...(rules < 11 ? { mergeFair: false } : {}), ...(rules < 13 ? { mechStandFoot: 1 } : {}), ...(rules < 12 ? { mechWalk: 0 } : {}), ...(rules < 14 ? { riderKeepsWay: false } : {}), ...(rules < CONE_RULES ? { coneEvery: 0 } : {}), ...(rules < 16 ? { mechPairs: 0 } : {}), ...(rules < MARKET_RULES ? { marketEvery: 0 } : {}) };
   const was = rules < 2 ? BILLION_RULES : rules < 4 ? TRILLION_RULES : null;
   return was ? { ...was, twoLaneByNumber: was.twoLaneByNumber.map((p) => [...p] as [number, number]), ...noFeet, ...noDiagonals } : { ...noFeet, ...noDiagonals };
 }
@@ -92,7 +95,8 @@ export function olderRulesText(rules: number): string {
   if (rules < 13) return 'made on an older build (before the standing stomping and lifting mechs were made rarer)';
   if (rules < 14) return 'made on an older build (before riders and cars kept the last lane through open)';
   if (rules < CONE_RULES) return 'made on an older build (before cone columns)';
-  return rules < 16 ? 'made on an older build (before lone mechs stood over two lanes)' : '';
+  if (rules < 16) return 'made on an older build (before lone mechs stood over two lanes)';
+  return rules < MARKET_RULES ? 'made on an older build (before markets)' : '';
 }
 /** Whether runs recorded now have the puzzle field on (main.ts sets it from the tuning), and the rules they are made on. */
 export const replayFlags = { puzzle: false, rules: RULES };
@@ -149,6 +153,7 @@ export class Recorder {
     if (replayFlags.rules < MIX_RULES) this.spoil('options changed on an older build\'s replay');
     if (replayFlags.rules < STAGE_RULES && options.stages) this.spoil('stages turned on in an older build\'s replay');
     if (replayFlags.rules < CONE_RULES && options.cones) this.spoil('cone columns turned on in an older build\'s replay');
+    if (replayFlags.rules < MARKET_RULES && options.market) this.spoil('markets turned on in an older build\'s replay');
     this.tunes.push({ at: this.steps, options: { ...options } });
   }
 
@@ -184,7 +189,7 @@ export class Recorder {
 
 /** The named sets as a code of rules before STAGE_RULES has them: their classes by value. */
 // (and before CONE_RULES, no cone columns)
-const setsOn = (rules: number): MixOptions[] => NAMED_SETS.map((x) => ({ ...x.options, ...(rules >= STAGE_RULES ? {} : { stages: false }), ...(rules >= CONE_RULES ? {} : { cones: 0 }) }));
+const setsOn = (rules: number): MixOptions[] => NAMED_SETS.map((x) => ({ ...x.options, ...(rules >= STAGE_RULES ? {} : { stages: false }), ...(rules >= CONE_RULES ? {} : { cones: 0 }), ...(rules >= MARKET_RULES ? {} : { market: 0 }) }));
 
 /** Write obstacle-mix options: a named set's place in NAMED_SETS, or past the end and the options in full. */
 function writeOptions(w: BitWriter, o: MixOptions, rules: number): void {
@@ -212,6 +217,8 @@ function writeOptions(w: BitWriter, o: MixOptions, rules: number): void {
   }
   // (from CONE_RULES: how often cone columns come, in half minutes)
   if (rules >= CONE_RULES) w.golomb(Math.round(o.cones * 2), 3);
+  // (from MARKET_RULES: how often markets come, in minutes)
+  if (rules >= MARKET_RULES) w.golomb(Math.round(o.market), 3);
 }
 
 function readOptions(r: BitReader, rules: number): MixOptions {
@@ -221,7 +228,7 @@ function readOptions(r: BitReader, rules: number): MixOptions {
   if (k > sets.length) throw new Error('the code names an obstacle mix this build does not know');
   const o: MixOptions = {
     below: r.golomb(5), above: r.golomb(5), spread: r.golomb(4), reach: r.golomb(1) + 1, top: r.golomb(10),
-    lanes: r.golomb(3) / 2, maxLanes: r.golomb(2), extras: r.get(1) === 1, stages: false, stageFrom: [3, 5, 7], mid: 25, cones: 0,
+    lanes: r.golomb(3) / 2, maxLanes: r.golomb(2), extras: r.get(1) === 1, stages: false, stageFrom: [3, 5, 7], mid: 25, cones: 0, market: 0,
   };
   if (rules >= STAGE_RULES && r.get(1) === 1) {
     o.stages = true;
@@ -229,6 +236,7 @@ function readOptions(r: BitReader, rules: number): MixOptions {
     o.mid = r.golomb(4);
   }
   if (rules >= CONE_RULES) o.cones = r.golomb(3) / 2;
+  if (rules >= MARKET_RULES) o.market = r.golomb(3);
   return o;
 }
 

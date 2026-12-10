@@ -31,6 +31,8 @@ const ROWS: { key: MixKey; label: string; show: (o: MixOptions) => string }[] = 
   { key: 'mid', label: 'mid things (of ≤ you)', show: (o) => `${o.mid}%` },
   // Columns of cones, traffic jams and tank platoons (Ed, 2026-12-10): how often one comes, minutes of play on average.
   { key: 'cones', label: 'columns, every', show: (o) => (o.cones ? `${o.cones} min` : 'off') },
+  // Markets (Ed, 2026-12-10, question 597): how often one comes, minutes of play on average.
+  { key: 'market', label: 'markets, due every', show: (o) => (o.market ? `${o.market} min` : 'off') },
 ];
 
 const CSS = `

@@ -31,8 +31,10 @@ export const TAG_ROWS = 2;
  * Lights in a city in decline. `aBlink` says how a light behaves: 0 steady,
  * 1 and 2 hazard lamps flashing in turn, 3.x failing (it stutters and drops
  * out), 4.x dying (dark, with the odd sputter); the fraction is its own seed.
+ * 5.x running: pulses of light travelling along a cable (a market's: market.ts),
+ * the fraction how far along it this bit of the cable is.
  */
-export const LIGHT_KINDS = { steady: 0, failing: 3, dying: 4 } as const;
+export const LIGHT_KINDS = { steady: 0, failing: 3, dying: 4, running: 5 } as const;
 
 export interface Model {
   geos: Partial<Record<Slot, THREE.BufferGeometry>>;
@@ -395,6 +397,14 @@ export class Kit {
   }
 
   /** Build some parts in a frame of their own: moved, turned and scaled. */
+  /** Build with everything scaled by `scale` along x, y and z (about the current frame's origin): a stall taller or shorter. */
+  stretch(scale: V3, build: () => void): this {
+    this.frames.push(new THREE.Matrix4().multiplyMatrices(this.frames[this.frames.length - 1], new THREE.Matrix4().makeScale(...scale)));
+    build();
+    this.frames.pop();
+    return this;
+  }
+
   frame(at: V3, rot: V3, scale: number, build: () => void): this {
     const m = new THREE.Matrix4().compose(
       new THREE.Vector3(...at), new THREE.Quaternion().setFromEuler(new THREE.Euler(...rot)), new THREE.Vector3(scale, scale, scale),

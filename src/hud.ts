@@ -778,7 +778,7 @@ export class Hud {
         this.flashScreen(0.45, '#ff3050');
       } else if (e.type === 'smash') {
         // (a cone column's cones: only the first of each lane flashes the screen, never a strobe down the column)
-        if (!e.obstacle.cone || e.obstacle.cone.i === 0) this.flashScreen(0.12 + 0.06 * e.obstacle.size, '#fff2d0');
+        if (!e.obstacle.cone || (e.obstacle.cone.i === 0 && e.obstacle.cone.of !== 'market')) this.flashScreen(0.12 + 0.06 * e.obstacle.size, '#fff2d0');
       }
     }
   }

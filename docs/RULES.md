@@ -214,6 +214,21 @@ Every diagonal piece: never within 60 m of a fork ahead nor beyond it, never whe
 
 **Fairness.** A column counts as shutting its lanes. The rows alongside it (from its first piece to 0.6 s of riding past its last) keep out of its lanes, whole pieces and walking mechs' walks included, and if a row would then shut every other lane, the lane nearest the column is cleared, so another lane is always open. It never stands across or within a few seconds before a fork's split, nor within three seconds' riding after a merge or any change of the road, nor in or near a jump ramp's clear stretches (no ramp is stood on it after either), on an open drawbridge, near hyperspace (a strip planned while a column stands starts beyond it), on the clear road after a respawn, or with a smash wall on it (no wall is stood on it after). Enemy riders and running cars never steer into its lanes alongside it. Placed with their own dice (hashes of the seed), so nothing else in a seeded run moves until a column comes. Rules 15: codes made before play back without them.
 
+### Markets
+
+**Markets** (Ed, 2026-12-10, question 597: "I saw there's a market stall in obstacles; we should make it an actual market; appears on the bottom level only, quite rare, rectangular arrangements of stalls with 1 or 2 width columns, all 2s, no motion stall, appropriate sound, continuing into the side scenery, lit with little colourful lights"; then "'No motion stall' I mean, no freeze on hit as markets aren't solid and so you can plough through them", "no people", "any stage", "It should go right across the street, with multiple blocks, and left-right gaps as well (an irregular grid)", and "it's a size check, like a row - you can make it in irregular rows and blocks with empty lanes, little squares, etc, no need to have gaps"; `tuning.marketEvery`, `marketPitch`; `planMarket`, `placeMarket0`, `marketGrid`, `marketCap` in `src/sim/sim.ts`). Now and then the whole road becomes a market: an **irregular field of stall blocks** across the whole road.
+
+| | |
+| --- | --- |
+| Layout | 14 to 22 rows of stalls 4 m apart (52 to 84 m). Blocks one to three lanes wide (mostly one or two) and one to four rows long are dropped at random places until about half the road is stall, never overlapping; half of them keep a cell clear of the others, so small squares and gaps open between them; a third of markets keep one lane empty the whole way. All by the market's own dice (`hash3` of the seed and the market). |
+| Like a row | **Every row of stalls leaves at least one lane open**, as any row does. There is no route kept through for a 2 (Ed: "it's a size check, like a row"): a bike above 2 ploughs through, a 2 steers for the open lanes as it can. |
+| Numbers | Every stall carries **2**: a bike above 2 ploughs through its lane's stalls; a 2 is hit by one, as by any 2. |
+| Ploughing | A stall is not solid: smashing one has no hit-stop, no slow motion, no screen flash and only a light shake (LOOK.md, *Markets*). Nothing changes but the stall. |
+| Where | Only on the road's bottom level (never on a flyover, nor near a river crossing, so never on a bridge), on a road of three lanes or more, in any stage, in the city. |
+| How often | One due every `marketEvery` seconds of play on average (the first 0.5 to 1 of that from the start, then 0.6 to 1.4 after each); the game's is 3 minutes, an option on the options panel (*markets, due every*: off, 1, 2, 3, 5, 7, 10 or 15 minutes; `market` in the copied options); the rules' own default is none, as Classic's. A market due waits for a row on the bottom level whose road will take it, so in play one comes about every 7 to 9 minutes (21 in 160 minutes of eight seeded runs at 3 minutes). Counted only in play. |
+
+**Fairness.** No row stands over the market: from 10 m before where riders and cars stop to 0.6 s of riding past its last row, rows are not placed. **Riders and running cars stop short of it** (`marketCap`): 20 m and 0.8 s of your riding before its first row, never riding in; one that could not stop short when it is planned, or placed too close to stop, is taken off the road (it is planned spawnAhead on). It never stands across or within a few seconds before a fork's split, nor within three seconds' riding after a merge or any change of the road, nor in or near a jump ramp's clear stretches (no ramp is stood on it after either), on an open drawbridge, near hyperspace (a strip planned while one stands starts beyond it), on the clear road after a respawn, with a smash wall on it (no wall is stood on it after), or near a column (and no column is planned near it). Rules 17: codes made before play back without markets.
+
 ## Mechs
 
 ### Mechs that stomp and lift their feet
@@ -610,7 +625,7 @@ The browser remembers it has proved it (`localStorage` `nightfactor.proved`: `{c
 
 ## Replay codes and the rules they were made on
 
-A replay code (the pause screen's, played back with `?replay=`; [SCREENS](SCREENS.md)) records the rules it was made on, a number raised each time the rules changed what a seeded run does in a way no flag covers (`RULES` in `src/replay.ts`, 14 on this build; it reads codes of rules 1 to 14 and refuses a newer one). A code made on older rules plays back with them, `olderRules` turning off what came after it, and the pause screen says so (`olderRulesText`). A code from rules 2 on starts with an escape (7) in the version's place, so an older build refuses it rather than playing it wrongly.
+A replay code (the pause screen's, played back with `?replay=`; [SCREENS](SCREENS.md)) records the rules it was made on, a number raised each time the rules changed what a seeded run does in a way no flag covers (`RULES` in `src/replay.ts`, 17 on this build; it reads codes of rules 1 to 17 and refuses a newer one). A code made on older rules plays back with them, `olderRules` turning off what came after it, and the pause screen says so (`olderRulesText`). A code from rules 2 on starts with an escape (7) in the version's place, so an older build refuses it rather than playing it wrongly.
 
 | Rules | What changed (all Ed, 2026-12-10) | A code made before it plays with |
 | --- | --- | --- |
@@ -628,4 +643,6 @@ A replay code (the pause screen's, played back with `?replay=`; [SCREENS](SCREEN
 | 12 | walking mechs (`mechWalk`) | no walkers |
 | 13 | only a fifth of the standing stomping and lifting mechs keep their moving foot (`mechStandFoot`) | every standing one with its foot |
 | 14 | an enemy rider or running car never shuts the last lane through (`riderKeepsWay`) | without it |
+| 15 | columns now and then: cones, traffic jams and tank platoons (`coneEvery`; a code's options carry how often, `CONE_RULES`) | no columns |
 | 16 | lone one-lane heavy-industry machines and titans standing over two lanes (question 595; `mechPairs`) | none made |
+| 17 | markets now and then, an irregular field of blocks of stalls of 2 across the bottom road, every row leaving a lane open (question 597; `marketEvery`; a code's options carry how often, `MARKET_RULES`) | no markets |

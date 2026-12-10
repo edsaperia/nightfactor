@@ -136,8 +136,8 @@ describe('replay codes', () => {
       ],
       check: 0xabc,
       // (the obstacle-mix options, from replay rules 6: src/obstacleMix.ts)
-      options: { below: 37, above: 41, spread: 22, reach: 7, top: 100000, lanes: 4.5, maxLanes: 6, extras: true, stages: true, stageFrom: [2.5, 4, 8.5], mid: 35, cones: 1.5 },
-      tunes: [{ at: 123457, options: { below: 88, above: 12, spread: 0, reach: 3, top: 1000, lanes: 6.5, maxLanes: 9, extras: true, stages: false, stageFrom: [3, 5, 7], mid: 25, cones: 0 } }],
+      options: { below: 37, above: 41, spread: 22, reach: 7, top: 100000, lanes: 4.5, maxLanes: 6, extras: true, stages: true, stageFrom: [2.5, 4, 8.5], mid: 35, cones: 1.5, market: 5 },
+      tunes: [{ at: 123457, options: { below: 88, above: 12, spread: 0, reach: 3, top: 1000, lanes: 6.5, maxLanes: 9, extras: true, stages: false, stageFrom: [3, 5, 7], mid: 25, cones: 0, market: 0 } }],
     };
     expect(decodeReplay(encodeReplay(replay))).toEqual(replay);
     for (const [i, intent] of INTENTS.entries()) {
@@ -203,7 +203,7 @@ describe('codes made on an older build (hyperspace at a billion, before 2026-12-
   });
 
   it('writes this build\'s rules into every new code, and an older build refuses one rather than playing it wrongly', () => {
-    expect(RULES).toBe(16);
+    expect(RULES).toBe(17);
     const run = playRun(4243, 300, 60 * 20);
     const code = encodeReplay(run.rec.replay(run.s), '');
     // the first character's top three bits are the version's: an escape (7, so W to Z) where 1 to 4 were
@@ -237,21 +237,22 @@ describe('codes made before moving traffic (rules 4 and older, before 2026-12-10
   };
 
   it('play back exactly with no moving traffic (tuning.carTraffic)', () => {
-    expect(olderRules(4)).toEqual({ carTraffic: 0, diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0 });
+    expect(olderRules(4)).toEqual({ carTraffic: 0, diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0 });
     for (const rules of [1, 2, 3]) expect(olderRules(rules).carTraffic).toBe(0);
-    expect(olderRules(5)).toEqual({ diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0 });
+    expect(olderRules(5)).toEqual({ diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0 });
     // (rules 8 and older: no fighting pairs placed; 9 and older: no giant mechs, a lifting foot never relied on; 10: this build's)
-    expect(olderRules(8)).toEqual({ duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0 });
-    expect(olderRules(9)).toEqual({ mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0 });
-    expect(olderRules(10)).toEqual({ mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0 });
-    expect(olderRules(11)).toEqual({ mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0 });
-    expect(olderRules(12)).toEqual({ mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0 });
-    expect(olderRules(13)).toEqual({ riderKeepsWay: false, coneEvery: 0, mechPairs: 0 });
-    expect(olderRules(14)).toEqual({ coneEvery: 0, mechPairs: 0 });
-    expect(olderRules(15)).toEqual({ mechPairs: 0 });
-    expect(olderRules(16)).toEqual({});
-    expect(olderRules(6)).toEqual({ diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0 });
-    expect(olderRules(7)).toEqual({ duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0 });
+    expect(olderRules(8)).toEqual({ duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0 });
+    expect(olderRules(9)).toEqual({ mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0 });
+    expect(olderRules(10)).toEqual({ mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0 });
+    expect(olderRules(11)).toEqual({ mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0 });
+    expect(olderRules(12)).toEqual({ mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0 });
+    expect(olderRules(13)).toEqual({ riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0 });
+    expect(olderRules(14)).toEqual({ coneEvery: 0, mechPairs: 0, marketEvery: 0 });
+    expect(olderRules(15)).toEqual({ mechPairs: 0, marketEvery: 0 });
+    expect(olderRules(16)).toEqual({ marketEvery: 0 });
+    expect(olderRules(17)).toEqual({});
+    expect(olderRules(6)).toEqual({ diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0 });
+    expect(olderRules(7)).toEqual({ duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0 });
     for (const [code, rules] of [[RULES_FOUR, 4], [RULES_TWO, 2]] as const) {
       const replay = decodeReplay(code);
       expect(replay.rules).toBe(rules);
@@ -271,9 +272,9 @@ describe('codes made before moving traffic (rules 4 and older, before 2026-12-10
 describe('codes made on the trillion\'s rules (2 and 3, #298, a few hours of 2026-12-10)', () => {
   it('play back with those rules: its thresholds, its ladders, and city ramps left standing before the strip', () => {
     // (question 568 moved hyperspace to ten billion and took those ramps away: rules 4)
-    expect(olderRules(3)).toEqual({ ...TRILLION_RULES, carTraffic: 0, diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0 });
+    expect(olderRules(3)).toEqual({ ...TRILLION_RULES, carTraffic: 0, diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0 });
     expect(olderRules(3).twoLaneByNumber).not.toBe(TRILLION_RULES.twoLaneByNumber);
-    expect(olderRules(4)).toEqual({ carTraffic: 0, diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0 });
+    expect(olderRules(4)).toEqual({ carTraffic: 0, diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0 });
     const t = { ...base, ...olderRules(3) };
     const run = playRun(4243, 300, 60 * 20, t);
     const code = encodeReplay({ ...run.rec.replay(run.s), rules: 3 }, '');
@@ -299,7 +300,7 @@ describe('codes made on rules 2 (before mechs stomped and lifted their feet, 202
     }
     const replay = decodeReplay(code);
     expect(replay.rules).toBe(2);
-    expect(olderRules(2)).toEqual({ ...TRILLION_RULES, mechStomp: 0, mechLift: 0, carTraffic: 0, diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0 });
+    expect(olderRules(2)).toEqual({ ...TRILLION_RULES, mechStomp: 0, mechLift: 0, carTraffic: 0, diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0 });
     const play = (rules: object) => {
       const r = new Replayer(replay, { ...base, ...rules, startScore: replay.startScore, laneCount: replay.laneCount });
       r.advance(replay.steps);

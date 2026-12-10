@@ -7,6 +7,7 @@
  * Every variant fills its size class's box (`CLASS_SHAPE`), so size still
  * reads as danger.
  */
+import { marketStallModel } from './market';
 import * as THREE from 'three';
 import { perfEnd, perfStart } from '../perf';
 import { TextureCache } from './textureCache';
@@ -1966,8 +1967,10 @@ const COLUMN_MODELS: Record<string, string[]> = {
   'cones:cone': ['cone'], 'jam:car': ['car', 'taxi', 'cyber'], 'jam:van': ['minibus'], 'jam:truck': ['bus'],
   'platoon:truck': ['battle-tank'], 'platoon:van': ['scout-tank'],
 };
-export function columnModel(o: Pick<Obstacle, 'cone' | 'cls' | 'id'>): Model {
+export function columnModel(o: Pick<Obstacle, 'cone' | 'cls' | 'id' | 'lane'>): Model {
   const c = o.cone!;
+  // (a market's stalls: market.ts)
+  if (c.of === 'market') return marketStallModel(o);
   const ids = COLUMN_MODELS[`${c.of}:${o.cls}`] ?? ['cone'];
   const id = ids[(c.col * 7 + c.k * 3 + c.i * 5) % ids.length];
   const variant = CATALOGUE.find((v) => v.id === id)!;

@@ -1,17 +1,20 @@
 /**
- * Columns, drawn (tuning.coneEvery; Ed, 2026-12-10: "A fun occasional setpiece would be a column of cones", then traffic
- * jams and tank platoons). A column is up to 32 cones a lane, or 14 vehicles or tanks: drawn one visual each, as
- * everything else on the road is, a lane of cones cost about 240 draw calls (each cone's paint, lights, accent, glow,
- * pool and number, in the scene and the reflection). So every piece of a column lane but its first is drawn in one mesh
- * per material for each model the lane uses (one for cones; a jam's cars, van and bus, a platoon's two tanks): the
- * model's parts copied once per piece into a geometry kept for the lane, each copy at its piece's place along the road
- * (cones zigzag across their lane and each turns its own way; a jam's vehicles sit a little askew), and folded away to
- * nothing when it is smashed. The first piece of each lane is an ordinary obstacle visual, carrying the column's number
- * (2) over it. The materials are the obstacles' own (no new shader program); the road's bend and the near fade work per
- * vertex, so a long mesh bends and fades as the separate pieces would.
+ * Columns and markets, drawn (tuning.coneEvery, marketEvery; Ed, 2026-12-10). A column is up to 32 cones a lane, or 14
+ * vehicles or tanks, and a market dozens of stalls: drawn one visual each, as everything else on the road is, a lane of
+ * cones cost about 240 draw calls (each cone's paint, lights, accent, glow, pool and number, in the scene and the
+ * reflection). So their pieces are drawn in one mesh per material for each model a column or market uses, across all its
+ * lanes (one for cones; a jam's cars, van and bus; a platoon's two tanks; a market's stall designs): the model's parts
+ * copied once per piece into a geometry kept for the batch, each copy at its piece's place (its lane, along the road, and
+ * turned: cones zigzag across their lane and each turns its own way, a jam's vehicles sit a little askew, a market's
+ * stalls are turned and set a little off their lane's centre by their own dice), and folded away to nothing when it is
+ * smashed. A column's first piece of each lane is an ordinary obstacle visual, carrying its number; a jam's and a
+ * platoon's other pieces, and a market's first row, float their numbers from here. The materials are the obstacles' own
+ * (no new shader program); the road's bend and the near fade work per vertex, so a long mesh bends and fades as the
+ * separate pieces would.
  */
 import * as THREE from 'three';
 import { OBSTACLE_SCALE, type Obstacle } from '../sim/sim';
+import { tuning } from '../sim/tuning';
 import type { Model, Slot } from './obstacleModels';
 import { hazardHolo, livePrime } from './colors';
 import { easeLit, LIT_FLOOR, makeLabel, setHologram, setHologramLit } from './labels';
@@ -27,7 +30,9 @@ interface Batch {
   /** the distance along the road the copies are placed from (the first cone seen), and how many copies there is room for */
   origin: number;
   cap: number;
-  /** the pieces (by place along the column) copied in now */
+  /** the lane its copies are placed from (its first piece's) */
+  lane: number;
+  /** the pieces (by id) copied in now */
   shown: Set<number>;
   /** each piece's copy (its slot), given in the order they appear, and the next free; only the slots given are drawn */
   slots: Map<number, number>;
@@ -52,14 +57,51 @@ export const CONE_ZIGZAG = 0.4;
  * else moves.
  */
 export function columnShift(o: Obstacle): number {
-  if (!o.cone || o.cone.of !== 'cones') return 0;
+  if (!o.cone) return 0;
+  if (o.cone.of === 'market') {
+    // a market's stalls a little off their lane's centre, by their own dice (none when angled: marketTurn)
+    const u = diceOf(o.cone.col, o.cone.k, o.cone.i + 101);
+    return marketTurnKind(o) === 'angled' ? 0 : (u - 0.5) * 2 * MARKET_SHIFT;
+  }
+  if (o.cone.of !== 'cones') return 0;
   return ((o.cone.i + o.cone.k) % 2 === 0 ? -1 : 1) * CONE_ZIGZAG;
+}
+
+/**
+ * How tall a column's piece is drawn against its model (Ed, 2026-12-10: "Make some stalls taller, shorter"): a market's
+ * stalls from 0.7 to 1.5 times by their own dice (about a third shorter than built, a third about as built, a third
+ * taller), only up: their footprint, and so their lane, is unchanged. Everything else as built. Drawing only.
+ */
+export function columnTall(o: Obstacle): number {
+  if (o.cone?.of !== 'market') return 1;
+  const u = diceOf(o.cone.col, o.cone.k, o.cone.i + 211);
+  return u < 0.33 ? 0.7 + u * 0.75 : u < 0.66 ? 0.95 + (u - 0.33) * 0.3 : 1.15 + (u - 0.66) * 1.03;
+}
+
+/** How far a market's stall may stand off its lane's centre, metres (Ed: "rotate them so it has a more irregular look"). */
+export const MARKET_SHIFT = 0.12;
+
+/**
+ * How a market's stall is turned, by its own dice: most a little (up to 8 degrees either way), a quarter angled (up to 20
+ * degrees), one in seven side-on (a quarter turn, give or take a little). Every design stands within about 2.25 m square
+ * at ride height, so turned it stays in its lane (2.25 × (cos 20° + sin 20°) is 2.9 m of a 3 m lane).
+ */
+function marketTurnKind(o: Obstacle): 'small' | 'angled' | 'side' {
+  const u = diceOf(o.cone!.col, o.cone!.k, o.cone!.i + 37);
+  return u < 0.6 ? 'small' : u < 0.86 ? 'angled' : 'side';
+}
+
+export function marketTurn(o: Obstacle): number {
+  const u = diceOf(o.cone!.col, o.cone!.k, o.cone!.i + 59) * 2 - 1;
+  const kind = marketTurnKind(o);
+  return kind === 'small' ? u * 0.14 : kind === 'angled' ? Math.sign(u || 1) * (0.2 + Math.abs(u) * 0.15) : Math.PI / 2 * Math.sign(u || 1) + u * 0.08;
 }
 
 /** How a piece is turned about its upright, radians: a cone any way, a jam's vehicle a little askew, a tank straight. */
 function turnOf(o: Obstacle): number {
   const c = o.cone!;
   const u = diceOf(c.col, c.k, c.i);
+  if (c.of === 'market') return marketTurn(o);
   return c.of === 'cones' ? u * Math.PI * 2 : c.of === 'jam' ? (u - 0.5) * 0.16 : 0;
 }
 
@@ -87,7 +129,8 @@ export class ConeColumns {
 
   /** Whether the obstacles' visuals leave this one to the batches: every piece of a column but the first of its lane. */
   static batched(o: Obstacle): boolean {
-    return !!o.cone && o.cone.i > 0;
+    // (a market's stalls all: their number floats over the first row's from here)
+    return !!o.cone && (o.cone.i > 0 || o.cone.of === 'market');
   }
 
   /**
@@ -108,27 +151,28 @@ export class ConeColumns {
       if (!ConeColumns.batched(o)) continue;
       const c = o.cone!;
       const model = this.model(o);
-      const key = `${c.col}:${c.k}:${this.idOf(model)}`;
+      // (a batch for each model a column or market uses, across all its lanes)
+      const key = `${c.col}:${this.idOf(model)}`;
       let b = this.batches.get(key);
       if (!b) {
-        b = this.make(model, o.d, 16);
+        b = this.make(model, o.d, o.lane, 16);
         this.batches.set(key, b);
       }
       b.seen = this.frame;
-      if (!b.shown.has(c.i) && !b.slots.has(c.i)) {
+      if (!b.shown.has(o.id) && !b.slots.has(o.id)) {
         if (b.used >= b.cap) this.grow(b, b.cap * 2);
-        b.slots.set(c.i, b.used++);
-        this.put(b, b.slots.get(c.i)!, o.d, turnOf(o), columnShift(o));
+        b.slots.set(o.id, b.used++);
+        this.put(b, b.slots.get(o.id)!, o.d, turnOf(o), (o.lane - b.lane) * tuning.laneWidth + columnShift(o), columnTall(o));
         for (const { mesh, src } of b.meshes) mesh.geometry.setDrawRange(0, b.used * (src.index ? src.index.count : src.attributes.position.count));
-        b.shown.add(c.i);
+        b.shown.add(o.id);
       }
       let set = now.get(b);
       if (!set) now.set(b, (set = new Set()));
-      set.add(c.i);
+      set.add(o.id);
       const first = near.get(b);
       if (!first || o.d < first.d) near.set(b, o);
       // A jam's or a platoon's pieces carry their own numbers (Ed, 2026-12-10): each its hologram, lit as any other's.
-      if (c.of !== 'cones') this.label(o, model, dist, place, scale(model), easeLit(this.labels.get(o.id)?.lit, litTarget(o), dt));
+      if (c.of === 'jam' || c.of === 'platoon' || (c.of === 'market' && c.i === 0)) this.label(o, model, dist, place, scale(model), easeLit(this.labels.get(o.id)?.lit, litTarget(o), dt));
     }
     for (const [id, l] of this.labels) {
       if (this.labelsSeen.has(id)) continue;
@@ -152,8 +196,8 @@ export class ConeColumns {
       }
       const o = near.get(b)!;
       const at = place(o);
-      // (place puts a cone where its zigzag takes it: the batch stands on its lane's centre, each copy shifted in it)
-      b.group.position.set(at.x - columnShift(o), at.y, -(b.origin - dist));
+      // (place puts a piece where its shift takes it: the batch stands on its first lane's centre, each copy shifted from it)
+      b.group.position.set(at.x - columnShift(o) - (o.lane - b.lane) * tuning.laneWidth, at.y, -(b.origin - dist));
       b.group.scale.copy(scale(b.model));
       b.group.visible = !at.hidden;
     }
@@ -194,7 +238,7 @@ export class ConeColumns {
     const top = drawnTop(model);
     const size = top > TALL_TOP ? 'tall' : 'small';
     const [w, h] = NUMBER_SIZE[size];
-    l.sprite.position.set(at.x, at.y + top * s.y + NUMBER_ABOVE[size] * OBSTACLE_SCALE, -(o.d - dist));
+    l.sprite.position.set(at.x, at.y + top * s.y * columnTall(o) + NUMBER_ABOVE[size] * OBSTACLE_SCALE, -(o.d - dist));
     l.sprite.scale.set(w * NUMBER_SCALE * OBSTACLE_SCALE, h * NUMBER_SCALE * OBSTACLE_SCALE, 1);
     l.sprite.visible = !at.hidden;
   }
@@ -214,7 +258,7 @@ export class ConeColumns {
     return id;
   }
 
-  private make(model: Model, origin: number, cap: number): Batch {
+  private make(model: Model, origin: number, lane: number, cap: number): Batch {
     const group = new THREE.Group();
     const meshes: Batch['meshes'] = [];
     for (const slot of BATCH_SLOTS) {
@@ -228,7 +272,7 @@ export class ConeColumns {
     }
     this.mark(group);
     this.parent.add(group);
-    return { group, model, meshes, origin, cap, shown: new Set(), slots: new Map(), used: 0, seen: 0 };
+    return { group, model, meshes, origin, lane, cap, shown: new Set(), slots: new Map(), used: 0, seen: 0 };
   }
 
   /** A geometry with room for `cap` copies of `src`, every copy folded away (all its points at the origin). */
@@ -268,10 +312,10 @@ export class ConeColumns {
   }
 
   /** Copy the piece into place `i`, `d` along the road and `across` metres off its lane's centre, turned `turn` about its upright. */
-  private put(b: Batch, i: number, d: number, turn: number, across: number): void {
+  private put(b: Batch, i: number, d: number, turn: number, across: number, tall = 1): void {
     // (the batch is scaled as a piece's visual is: places along it are in model units; across, near enough)
     const along = -(d - b.origin) / OBSTACLE_SCALE;
-    this.m.makeRotationY(turn).setPosition(across / OBSTACLE_SCALE, 0, along);
+    this.m.makeRotationY(turn).scale(this.v.set(1, tall, 1)).setPosition(across / OBSTACLE_SCALE, 0, along);
     this.n.getNormalMatrix(this.m);
     for (const { mesh, src } of b.meshes) {
       const count = src.attributes.position.count;
