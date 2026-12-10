@@ -1238,7 +1238,7 @@ export function siegeMech(k: Kit, H: number, b: number, rng: Rng, cx: number, wi
       for (const side of [-1, 1]) bell(k, [side * 0.9 * s, hullY + 0.5 * s, 3.3 * s], 0.5 * s, f.live);
     });
     // Its warning beacons, over the moving foot (Ed, 2026-12-10), at the hull's front and back corners on that side.
-    if (fs) for (const zf of [-1, 1]) warningBeacon(f, [fs * (halfHull - 1.0 * s), hullY + 1.3 * s, zf * 2.4 * s], 1.0 * s);
+    if (fs) for (const zf of [-1, 1]) warningBeacon(f, [fs * (halfHull - 1.0 * s), hullY + 1.3 * s, zf * 2.4 * s], 0.5 * s);
     // The turret, turning toward the riders and its foes, its long gun lifting; a sensor head beside it.
     const pivot: V3 = [0, hullY + 1.3 * s, 0.4 * s];
     if (b !== 2) k.fightAs('mech', true).mark('pivot', pivot);
@@ -1270,36 +1270,26 @@ export function siegeMech(k: Kit, H: number, b: number, rng: Rng, cx: number, wi
 }
 
 /**
- * A spinning yellow warning beacon (Ed, 2026-12-10: "How about instead of up and down UI arrows, stomping and lifting
- * machines just have in-character warning lights? A spinning yellow hazard light for example"): on a stomping or
- * lifting mech, over its moving foot, lit all the while (the foot is always on its stomping cycle). A squat amber dome
- * on a dark base, flashing with the hazard lamps, and a reflector with its beam going round inside it (the idle motion's
- * `beacon`, an upright turn), the beam a long flat blade of light sweeping out over the lanes. The obstacles' own glow
- * and metal, no new material or program. Built outside the mech's moving parts (the mechs' motion reads its inner
- * turns its own way): it stands on the frame, `r` its dome's radius.
+ * A rotating warning beacon (Ed, 2026-12-10: "stomping and lifting machines just have in-character warning lights? A
+ * spinning yellow hazard light for example"; then, of the first one, "The hazard beacon is a solid yellow rotating bar
+ * instead of a light"): on a stomping or lifting mech, over its moving foot, lit all the while (the foot is always on
+ * its cycle). Built here: a small dark housing and its yellow glass dome, lit from inside. Its light is not geometry:
+ * the dome is marked (Kit.beacon) and the obstacles draw a soft beam turning from it and a flare when the beam sweeps
+ * toward you (Obstacles.beaconLights), additive glow sprites that fade to their edges and hide nothing behind them.
+ * `r` is the dome's radius.
  */
 function warningBeacon(f: Frame, at: V3, r: number): void {
   const k = f.k;
   const t = k.tint;
-  k.cyl('metal', C.gunmetal, [at[0], at[1] + r * 0.2, at[2]], r * 1.15, r * 0.4, 'y', 10);
+  k.cyl('metal', C.gunmetal, [at[0], at[1] + r * 0.2, at[2]], r * 1.25, r * 0.4, 'y', 10);
+  k.box('metal', C.dark, [at[0], at[1] + r * 0.5, at[2]], [r * 2.2, r * 0.18, r * 2.2]);
   k.tint = 0;
-  // The dome in saturated hazard yellow, bright enough to bloom, flashing with the hazard lamps.
-  k.put('glow', BEACON_YELLOW, cylGeo(12, 0.32, 0.5), [at[0], at[1] + r * 0.95, at[2]], [r * 2, r * 1.1, r * 2], [0, 0, 0], 1);
-  const pivot: V3 = [at[0], at[1] + r * 0.95, at[2]];
-  const beam = (): void => {
-    k.box('metal', C.chrome, [at[0], pivot[1], at[2] - r * 0.15], [r * 1.2, r * 0.7, r * 0.12]);
-    // Its beam: a long blade of light sweeping round, widening as it goes, and a brighter core.
-    k.box('glow', BEACON_YELLOW, [at[0], pivot[1], at[2] + r * 2.6], [r * 0.9, r * 0.55, r * 5.2]);
-    k.box('glow', BEACON_YELLOW, [at[0], pivot[1], at[2] + r * 6.4], [r * 1.5, r * 0.4, r * 2.6]);
-    k.box('glow', BEACON_CORE, [at[0], pivot[1], at[2] + r * 1.4], [r * 0.5, r * 0.75, r * 2.6]);
-  };
-  if (f.moves) k.moving('beacon', pivot, [0, 1, 0], beam, 0);
-  else beam();
+  k.put('glow', BEACON_GLASS, cylGeo(12, 0.34, 0.5), [at[0], at[1] + r * 1.05, at[2]], [r * 2, r * 1.0, r * 2]);
   k.tint = t;
+  k.beacon([at[0], at[1] + r * 1.05, at[2]]);
 }
-/** A warning beacon's hazard yellow, saturated and over-bright so it blooms, and its beam's hotter core. */
-const BEACON_YELLOW = new THREE.Color(3.2, 2.5, 0.05);
-const BEACON_CORE = new THREE.Color(4.2, 3.8, 1.2);
+/** A warning beacon's glass, yellow, lit from inside. */
+const BEACON_GLASS = new THREE.Color(2.2, 1.6, 0.08);
 
 /** A foot's lit sole: a glowing plate under it, seen when the foot is raised (and as a thin lit rim when planted). */
 function sole(k: Kit, at: V3, size: [number, number]): void {
@@ -1436,7 +1426,7 @@ export function fortressMech(k: Kit, H: number, n: 3 | 4 | 5, gait: number, b: n
   feet.forEach((foot, i) => {
     if (!does[i]) return;
     const cx = (lanes[foot[0]] + lanes[foot[foot.length - 1]]) / 2;
-    for (const zf of [-1, 1]) warningBeacon(f, [cx, deckY + deckT, zf * (L2 - 1.0 * s)], 1.0 * s);
+    for (const zf of [-1, 1]) warningBeacon(f, [cx, deckY + deckT, zf * (L2 - 1.0 * s)], 0.55 * s);
   });
   // The gun turrets at its front corners, the main one (on the left) turning toward the riders and its foes.
   const pivot: V3 = [left + 1.6 * s, deckY + deckT, -L2 + 1.8 * s];
