@@ -380,37 +380,30 @@ export interface Obstacle {
 export type ColumnKind = 'cones' | 'jam' | 'platoon' | 'market';
 
 /**
- * A market (tuning.marketEvery; Ed, 2026-12-10, question 597, and "It should go right across the street, with multiple
- * blocks, and left-right gaps as well (an irregular grid)"): blocks of stalls across the whole road on its bottom level,
- * one after another along it with cross-aisles of irregular length between them (`blocks`). Each block is its own
- * arrangement of stall columns one or two lanes wide with lane-wide aisles between them, a few rows of stalls deep,
- * `pitch` metres apart. Every stall carries 2 (the small class's kind and box, a skip's). A 2 always has a route through
- * (marketRoute). Its stalls (`pieces`, in order along the road) are placed as the road ahead comes within spawnAhead
- * (`placed`); no row stands from `quietFrom` to `clearTo`; riders and running cars stop short of `stopAt`. A stall is
- * tagged as a column's piece (`cone`, of 'market', its column the market's id made negative, `i` its row across the
- * whole market) for the drawing.
+ * A market (tuning.marketEvery; Ed, 2026-12-10, question 597, "It should go right across the street, with multiple
+ * blocks, and left-right gaps as well (an irregular grid)", and "it's a size check, like a row - you can make it in
+ * irregular rows and blocks with empty lanes, little squares, etc, no need to have gaps"): stalls across the whole road
+ * on its bottom level, `rows` rows `pitch` metres apart, laid as an irregular field of blocks (`grid`, a row's stalls by
+ * lane from `left`). Every row leaves at least one lane open, as any row does. Every stall carries 2 (the small class's
+ * kind and box, a skip's). Its stalls (`pieces`, in order along the road) are placed as the road ahead comes within
+ * spawnAhead (`placed`); no row stands from `quietFrom` to `clearTo`; riders and running cars stop short of `stopAt`. A
+ * stall is tagged as a column's piece (`cone`, of 'market', its column the market's id made negative, `i` its row) for
+ * the drawing.
  */
 export interface Market {
   id: number;
   from: number;
   to: number;
   pitch: number;
+  rows: number;
   left: number;
   right: number;
-  blocks: MarketBlock[];
+  grid: boolean[][];
   pieces: { d: number; lane: number; i: number }[];
   quietFrom: number;
   stopAt: number;
   clearTo: number;
   placed: number;
-}
-
-/** One block of a market: its first row's place, how many rows, its stall columns' lanes and its aisles. */
-export interface MarketBlock {
-  from: number;
-  rows: number;
-  columns: number[][];
-  aisles: number[];
 }
 
 /** One thing of a column, planned: where along the road, its lane's place in the column, its place along that lane, its drawn class, its prime. */
@@ -2033,30 +2026,40 @@ function marketWait(s: SimState, t: Tuning): number {
 }
 
 /**
- * A market's layout across a road of lanes `left` to `right` (tuning.marketEvery): from the left (an aisle first three
- * times in ten), a stall column one or two lanes wide (half each), then an aisle a lane wide, and so on; never without
- * an aisle. `u(i)` is the market's dice. Returns each stall column's lanes and the aisles.
+ * A market's stalls, `rows` rows of `lanes` lanes (Ed: "irregular rows and blocks with empty lanes, little squares, etc"):
+ * blocks one to three lanes wide (mostly one or two) and one to four rows long, dropped at random places by the market's
+ * dice `u` until about 55% of the road is stall, never overlapping, half of them kept a cell clear of the others (so
+ * small squares and gaps open between them), and never shutting a row's last open lane. A third of markets keep one lane
+ * empty the whole way. Returns, for each row, which lanes have a stall.
  */
-export function marketLayout(left: number, right: number, u: (i: number) => number): { columns: number[][]; aisles: number[] } {
-  const columns: number[][] = [];
-  const aisles: number[] = [];
-  let l = left;
-  if (u(0) < 0.3) aisles.push(l++);
-  let n = 1;
-  while (l <= right) {
-    const wide = u(n++) < 0.5 && l + 1 <= right;
-    const col = wide ? [l, l + 1] : [l];
-    columns.push(col);
-    l += col.length;
-    if (l <= right) aisles.push(l++);
+export function marketGrid(lanes: number, rows: number, u: (i: number) => number): boolean[][] {
+  const grid = Array.from({ length: rows }, () => new Array<boolean>(lanes).fill(false));
+  const empty = u(0) < 0.35 ? Math.floor(u(1) * lanes) : -1;
+  const target = 0.55 * lanes * rows;
+  let filled = 0;
+  let n = 2;
+  for (let tries = 0; tries < lanes * rows * 3 && filled < target; tries++) {
+    const wu = u(n++);
+    const w = Math.min(lanes - 1, wu < 0.55 ? 1 : wu < 0.92 ? 2 : 3);
+    const len = 1 + Math.floor(u(n++) * 4);
+    if (w < 1 || len > rows) continue;
+    const l0 = Math.floor(u(n++) * (lanes - w + 1));
+    const r0 = Math.floor(u(n++) * (rows - len + 1));
+    const margin = u(n++) < 0.5 ? 1 : 0;
+    let ok = true;
+    for (let r = r0 - margin; r < r0 + len + margin && ok; r++) {
+      for (let l = l0 - margin; l < l0 + w + margin && ok; l++) {
+        if (r < 0 || r >= rows || l < 0 || l >= lanes) continue;
+        if (grid[r][l] || ((l === empty) && r >= r0 && r < r0 + len && l >= l0 && l < l0 + w)) ok = false;
+      }
+    }
+    // (every row keeps an open lane: as any row does)
+    for (let r = r0; r < r0 + len && ok; r++) if (grid[r].filter((x, l) => !x && !(l >= l0 && l < l0 + w)).length === 0) ok = false;
+    if (!ok) continue;
+    for (let r = r0; r < r0 + len; r++) for (let l = l0; l < l0 + w; l++) grid[r][l] = true;
+    filled += w * len;
   }
-  if (!aisles.length) {
-    // (every lane a stall: the last column gives a lane up as the aisle)
-    const last = columns[columns.length - 1];
-    aisles.push(last.pop()!);
-    if (!last.length) columns.pop();
-  }
-  return { columns, aisles };
+  return grid;
 }
 
 /**
@@ -2068,71 +2071,13 @@ function planMarket(s: SimState, t: Tuning, d: number, speed: number): void {
   s.nextMarketT = marketWait(s, t);
 }
 
-/** How far a stall reaches along the road either side of its row, metres (a skip's box). */
-const STALL_REACH = OBSTACLE_SHAPE.skip.halfLength * OBSTACLE_SCALE;
-
-/**
- * The blocks of a market from `from` across lanes `left` to `right` (Ed: "multiple blocks, and left-right gaps as well
- * (an irregular grid)"): `t.marketBlocks` blocks (two to four by the dice), each two to five rows deep, `pitch` apart,
- * with cross-aisles of 6 to 18 m between them, each block its own layout (marketLayout). `u(i)` is the dice.
- */
-export function marketBlocks(t: Pick<Tuning, 'marketPitch'>, left: number, right: number, from: number, u: (i: number) => number, count: number): MarketBlock[] {
-  const blocks: MarketBlock[] = [];
-  let d = from;
-  for (let b = 0; b < count; b++) {
-    const rows = 2 + Math.floor(u(100 + b) * 4);
-    const { columns, aisles } = marketLayout(left, right, (i) => u(200 + b * 20 + i));
-    blocks.push({ from: d, rows, columns, aisles });
-    d += (rows - 1) * t.marketPitch + 2 * STALL_REACH + 6 + u(300 + b) * 12;
-  }
-  return blocks;
-}
-
-/**
- * Whether a 2 has a route through a market's blocks from every lane of the road at `quietFrom` (the coordinator's check
- * for Ed's grid): within a block only its aisles are open; lane changes, `laneChangeTime` a lane at `speed`, only before
- * the first block (from `quietFrom`) and in the cross-aisles between blocks (the clear road between one block's last
- * stalls and the next block's first, less a bike's length). Returns, for each block, the lanes a 2 can be in through it
- * on its way to the end (every one of them reaches one of the next block's), and how many lanes it can cross before each
- * block (`reach`); or null.
- */
-export function marketRoute(t: Pick<Tuning, 'laneChangeTime' | 'bikeHalfLength' | 'marketPitch'>, m: Pick<Market, 'left' | 'right' | 'blocks' | 'quietFrom'>, speed: number): { lanes: number[][]; reach: number[] } | null {
-  const step = Math.max(1e-6, speed * t.laneChangeTime);
-  const cross = (room: number) => Math.max(0, Math.floor(Math.max(0, room - 2 * t.bikeHalfLength) / step));
-  const reach = m.blocks.map((block, b) => {
-    const before = b === 0 ? m.quietFrom : m.blocks[b - 1].from + (m.blocks[b - 1].rows - 1) * t.marketPitch + STALL_REACH;
-    return cross(block.from - STALL_REACH - before);
-  });
-  // Forward: every start lane must reach an aisle of the first block; then the aisles reachable block by block.
-  const lanes: number[][] = [];
-  for (let b = 0; b < m.blocks.length; b++) {
-    const aisles = m.blocks[b].aisles;
-    if (b === 0) {
-      for (let l = m.left; l <= m.right; l++) if (!aisles.some((a) => Math.abs(a - l) <= reach[0])) return null;
-      lanes.push([...aisles]);
-    } else {
-      const can = aisles.filter((a) => lanes[b - 1].some((c) => Math.abs(a - c) <= reach[b]));
-      if (!can.length) return null;
-      lanes.push(can);
-    }
-  }
-  // Backward: only the lanes that lead on to the end.
-  for (let b = lanes.length - 2; b >= 0; b--) {
-    lanes[b] = lanes[b].filter((c) => lanes[b + 1].some((a) => Math.abs(a - c) <= reach[b + 1]));
-    if (!lanes[b].length) return null;
-  }
-  return { lanes, reach };
-}
-
 /**
  * Plan a market from `from` on across the road there, by the rules (`check`: on the bottom level, three lanes or more,
  * coneSpanFree's rules for its whole stretch, clear of a column, and no river crossing near it, so never on a bridge)
- * or for review (`?market=near`). Its blocks are drawn by the market's own dice, and must leave a 2 a route through at a
- * fifth over the speed it is planned for (marketRoute): if not, they are drawn again (up to eight times), then a block
- * fewer, down to one. Rows stop a little before it: riders and cars stop short of it (`stopAt`, 20 m and 0.8 s of riding
- * before it), and rows from 10 m before that to 0.6 s past it are not placed. No ramp or smash wall stands on it. Riders
- * and cars that could not stop short, and anything over it, are taken off the road (it is planned spawnAhead on).
- * Returns it, or null.
+ * or for review (`?market=near`): 14 to 22 rows, its stalls laid by its own dice (marketGrid). Rows stop a little before
+ * it: riders and cars stop short of it (`stopAt`, 20 m and 0.8 s of riding before it), and rows from 10 m before that to
+ * 0.6 s past it are not placed. No ramp or smash wall stands on it. Riders and cars that could not stop short, and
+ * anything over it, are taken off the road (it is planned spawnAhead on). Returns it, or null.
  */
 export function placeMarket0(s: SimState, t: Tuning, from: number, speed: number, check = false): Market | null {
   const road = roadAt(s, from);
@@ -2141,16 +2086,9 @@ export function placeMarket0(s: SimState, t: Tuning, from: number, speed: number
   const u = (i: number) => hash3(s.seed ^ 0x3a4e8, id, i) / 2 ** 32;
   const stopAt = from - 20 - 0.8 * speed;
   const quietFrom = stopAt - 10;
-  let blocks: MarketBlock[] | null = null;
-  for (let count = 2 + Math.floor(u(0) * 3); count >= 1 && !blocks; count--) {
-    for (let tries = 0; tries < 8 && !blocks; tries++) {
-      const plan = marketBlocks(t, road.left, road.right, from, (i) => u(1000 * (tries + 1) + 10000 * count + i), count);
-      if (marketRoute(t, { left: road.left, right: road.right, blocks: plan, quietFrom }, speed * 1.2)) blocks = plan;
-    }
-  }
-  if (!blocks) return null;
-  const last = blocks[blocks.length - 1];
-  const to = last.from + (last.rows - 1) * t.marketPitch;
+  const rows = 14 + Math.floor(u(0) * 9);
+  const grid = marketGrid(road.right - road.left + 1, rows, (i) => u(100 + i));
+  const to = from + (rows - 1) * t.marketPitch;
   const clearTo = to + 0.6 * speed + 6;
   if (check) {
     if (!coneSpanFree(s, t, quietFrom, clearTo, speed)) return null;
@@ -2160,12 +2098,9 @@ export function placeMarket0(s: SimState, t: Tuning, from: number, speed: number
     if (s.crossings.some((c) => { const [a, b] = crossingReach(c); return b > quietFrom - 40 && a < clearTo + 40; })) return null;
   }
   const pieces: Market['pieces'] = [];
-  let row = 0;
-  for (const b of blocks) {
-    for (let r = 0; r < b.rows; r++, row++) for (const lane of b.columns.flat()) pieces.push({ d: b.from + r * t.marketPitch, lane, i: row });
-  }
+  grid.forEach((row, r) => row.forEach((stall, l) => stall && pieces.push({ d: from + r * t.marketPitch, lane: road.left + l, i: r })));
   s.marketCount = id;
-  const m: Market = { id, from, to, pitch: t.marketPitch, left: road.left, right: road.right, blocks, pieces, quietFrom, stopAt, clearTo, placed: 0 };
+  const m: Market = { id, from, to, pitch: t.marketPitch, rows, left: road.left, right: road.right, grid, pieces, quietFrom, stopAt, clearTo, placed: 0 };
   s.market = m;
   s.noRamp.push({ from: quietFrom - 1.5 * rampClearAfter(s, t) - 20, to: clearTo + 20 });
   s.noWall.push({ from: quietFrom - 40, to: clearTo + 20 });
