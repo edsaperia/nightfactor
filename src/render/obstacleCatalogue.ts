@@ -15,6 +15,7 @@ import { CLASS_SHAPE, classForLevel, colossusTier, hugeKind, hugeStackHeight, PI
 import { launchCrawler, militaryTransporter, radarCrawler, siegeTower } from './hugeVehicles';
 import { aim, tankBody, TANK_PAINTS, type TankSpec, type TankState, type TankStyle } from './tanks';
 import { FACTION_IDS, FACTIONS, felledMech, type Faction, heavyMech, MECH_DESIGNS, MECH_NAMES, type MechDesign, type MechFoot } from './mechs';
+import { CAMO_PATTERNS, CAMO_SETS, HAZARD_SET } from './camo';
 import { AMBER, BUILDERS, buildSpire, buildStack, C, Kit, type Model } from './obstacleModels';
 import {
   apc, armouredCar, arrowBoard, CHAR, LX, OLIVE, belly, jerseyBlock, trike, barricadeBlock, barricadeSegment, bikeWreck, CAR_PAINTS, collapsedScaffold, COLUMN, cone, drum, fallenGantry, FADED, fire,
@@ -179,6 +180,30 @@ export const LINE_PREVIEW: Variant = {
   ...machine('line-preview', 'line mech', 'titan', 1, 0, (k, box, b, rng) =>
     heavyMech(k, box.H * 1.7, 0, rng, MECH_DESIGNS[b % 6], 0, b >= 36, 0, undefined, FACTION_IDS[Math.floor(b / 6) % FACTION_IDS.length])),
   builds: 72, buildName: (b: number) => `${MECH_NAMES[MECH_DESIGNS[b % 6]].split(' ')[0]}, ${FACTIONS[FACTION_IDS[Math.floor(b / 6) % FACTION_IDS.length]].name}${b >= 36 ? ', facing you' : ''}`, tallness: 2.0,
+};
+
+/**
+ * The whole-body patterns (camo.ts; Ed, 2026-12-10: "Large pattern camo in various colours ... black/yellow hazard
+ * stripes across the whole body"), for the garage's sheet (page=family&camo=0, 1 or 2): build = cell + 20 × page; each
+ * page's rows are digital, fleck, splinter, woodland and hazard, its four columns four colour sets (all twelve over
+ * the three pages), the designs in turn, every other one facing you.
+ */
+const camoCell = (b: number) => {
+  const page = Math.floor(b / 20);
+  const row = Math.floor((b % 20) / 4);
+  const col = b % 4;
+  const pattern = CAMO_PATTERNS[row];
+  return { pattern, set: pattern === 'hazard' ? HAZARD_SET : (col + 4 * page) % HAZARD_SET, design: MECH_DESIGNS[(row + col + page) % 6], toward: col % 2 === 1 };
+};
+export const CAMO_PREVIEW: Variant = {
+  ...machine('camo-preview', 'patterned mech', 'titan', 1, 0, (k, box, b, rng) => {
+    const c = camoCell(b);
+    return heavyMech(k, box.H * 1.7, 0, rng, c.design, 0, c.toward, 0, undefined, c.pattern === 'hazard' ? 'works' : 'legion', { pattern: c.pattern, set: c.set });
+  }),
+  builds: 60, buildName: (b: number) => {
+    const c = camoCell(b);
+    return `${c.pattern}${c.pattern === 'hazard' ? '' : `, ${CAMO_SETS[c.set].name}`} (${MECH_NAMES[c.design].split(' ')[0]})`;
+  }, tallness: 2.0,
 };
 
 export const MACHINES: Variant[] = [

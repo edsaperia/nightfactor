@@ -28,6 +28,7 @@ import { makeLabel, setHologram } from './labels';
 import { BUILDERS, modelFor, SLOTS, TAG_COLS, TAG_ROWS, type Model, type Slot } from './obstacleModels';
 import { cjkWorks } from './signs';
 import { addMotion } from './motion';
+import { CAMO_GLSL, camoPaletteTexture, camoPatternTexture } from './camo';
 import { makeGroundGlow } from './world';
 
 const REAL_LIGHTS = 3;
@@ -388,9 +389,14 @@ function decay(amount: number, hazard: HazardUniforms, stripes: boolean): (shade
     shader.uniforms.uStripeYellow = hazard.uStripeYellow;
     shader.uniforms.uHzMix = hazard.uHzMix;
     shader.uniforms.uHzMix2 = hazard.uHzMix2;
+    // The paint's whole-body patterns (camo.ts): the code rides in aTint, whole numbers on the tint's fraction.
+    if (stripes) {
+      shader.uniforms.uCamoTex = { value: camoPatternTexture() };
+      shader.uniforms.uCamoPal = { value: camoPaletteTexture() };
+    }
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vObj;\nattribute vec3 aEdge;\nvarying vec3 vEdge;\nvarying vec3 vObjN;\nattribute float aTint;\nvarying float vTint;\nattribute float aTrim;\nvarying float vTrim;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObj = position;\nvEdge = aEdge;\nvObjN = normal;\nvTint = aTint;\nvTrim = aTrim;');
+      .replace('#include <common>', `#include <common>\nvarying vec3 vObj;\nattribute vec3 aEdge;\nvarying vec3 vEdge;\nvarying vec3 vObjN;\nattribute float aTint;\nvarying float vTint;\nattribute float aTrim;\nvarying float vTrim;\n${stripes ? CAMO_GLSL.vertexHead : ''}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvObj = position;\nvEdge = aEdge;\nvObjN = normal;\nvTint = aTint;\nvTrim = aTrim;\n${stripes ? CAMO_GLSL.vertexMain : ''}`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
 varying vec3 vObj;
@@ -398,6 +404,7 @@ varying vec3 vEdge;
 varying vec3 vObjN;
 varying float vTint;
 varying float vTrim;
+${stripes ? CAMO_GLSL.fragmentHead : ''}
 uniform vec3 uTintColor;
 uniform float uStripeYellow;
 uniform float uRust;
@@ -414,6 +421,7 @@ float dNoise(vec3 x) {
              mix(mix(dHash(i + vec3(0, 0, 1)), dHash(i + vec3(1, 0, 1)), f.x), mix(dHash(i + vec3(0, 1, 1)), dHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
 }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
+${stripes ? CAMO_GLSL.fragmentMain : ''}
 // Faded paint (the catalogue's) takes some of the palette's light, its brightness kept.
 if (vTint > 0.0) {
   float tLum = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
@@ -436,6 +444,7 @@ float rust = smoothstep(0.66, 0.84, dN * 0.8 + dS * 0.25 + dLow * 0.32) * uRust 
 #ifdef USE_COLOR
 rust *= smoothstep(0.015, 0.06, max(vColor.r, max(vColor.g, vColor.b)));
 #endif
+${stripes ? '// A pattern is fresh paint: a third of the rust.\nif (vCamoK.x > 0.5) rust *= 0.35;' : ''}
 vec3 rustCol = mix(vec3(0.16, 0.06, 0.025), vec3(0.36, 0.15, 0.05), dNoise(vObj * 9.0));
 float hzStripe = 0.0;
 float dFloor = 0.45;

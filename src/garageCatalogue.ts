@@ -23,7 +23,7 @@ import * as THREE from 'three';
 import { currentPalette, live } from './render/colors';
 import { HAZARD, Obstacles } from './render/obstacles';
 import type { Model } from './render/obstacleModels';
-import { barricadeModel, catalogueModel, CATALOGUE, diagonalBoxes, LINE_PREVIEW, MACHINES, MECH_VARIANTS, variantModel, type Variant } from './render/obstacleCatalogue';
+import { barricadeModel, catalogueModel, CATALOGUE, CAMO_PREVIEW, diagonalBoxes, LINE_PREVIEW, MACHINES, MECH_VARIANTS, variantModel, type Variant } from './render/obstacleCatalogue';
 import { BARRICADES, BARRICADE_NAMES, CAR_PAINTS, posed, POLICE, TAXI, type Barricade, type Gate } from './render/obstacleKit';
 import { Kit } from './render/obstacleModels';
 import { CLASS_NAMES, CLASS_SHAPE, classForLevel, colossusTier, spanPrimes, type SizeClass } from './sim/sizeClasses';
@@ -175,6 +175,15 @@ function mechCells(params: URLSearchParams): Cell[] {
 function familyCells(params: URLSearchParams): Cell[] {
   const cells: Cell[] = [];
   // &factions: the line mechs in the factions' liveries (question 567): every design, the factions in turn, half facing you.
+  // &camo=0 (1, 2): the whole-body patterns (camo.ts), a row each, four colour sets across; all twelve over three pages.
+  if (params.has('camo')) {
+    const page = Math.max(0, Math.min(2, Number(params.get('camo')) || 0));
+    for (let i = 0; i < 20; i++) {
+      const b = i + 20 * page;
+      cells.push({ caption: CAMO_PREVIEW.buildName!(b), pieces: [{ model: variantModel(CAMO_PREVIEW, b, 'titan', i), level: 151, x: 0 }] });
+    }
+    return cells;
+  }
   if (params.has('factions')) {
     for (let i = 0; i < 12; i++) {
       // Each faction twice: once facing away (top row), once facing you (bottom row), on another design.

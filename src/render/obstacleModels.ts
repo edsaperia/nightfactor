@@ -17,6 +17,7 @@ import { obstacleHeight, OBSTACLE_SHAPE, stackHeight, type LadderKind } from '..
 import { makeRng, pick, range, type Rng } from '../sim/rng';
 import { edgeDistances } from './hazardEdges';
 import { MOTIONS, packA, packB, type MotionKind } from './motion';
+import { packTint } from './camo';
 
 /** What a part is made of. Each is one material, so one draw call per model. */
 export type Slot = 'paint' | 'metal' | 'glow' | 'accent' | 'sign' | 'decal';
@@ -96,6 +97,7 @@ export function cylGeo(seg: number, top = 0.5, bottom = 0.5): THREE.BufferGeomet
 export const SPHERE = new THREE.SphereGeometry(0.5, 10, 7);
 export const PLANE = new THREE.PlaneGeometry(1, 1);
 const UP = new THREE.Vector3(0, 1, 0);
+const WHITE = new THREE.Color(1, 1, 1);
 
 /** Texture density of the worn finish: panel lines most of a metre apart, the pattern repeating every three. */
 const UV_DENSITY = 0.2;
@@ -120,6 +122,12 @@ export class Kit {
    * and where it is (its centre, in the model's frame), the colour to draw it; null leaves every colour as given.
    */
   recolour: ((colour: THREE.Color, at: THREE.Vector3) => THREE.Color) | null = null;
+  /**
+   * A whole-body pattern on the next painted parts (a mech's camouflage or hazard stripes, Ed 2026-12-10; camo.ts
+   * `packCamo`), 0 for none. Dark parts (joints, shadowed colours) keep their own colour; a patterned part is white,
+   * its colour from the pattern in the shader.
+   */
+  camo = 0;
   constructor(seed = 77) {
     this.seeds = makeRng(seed);
     // The phase of its idle motion, from its seed (so from the obstacle's id), never from the dice.
@@ -188,11 +196,16 @@ export class Kit {
       g.computeBoundingBox();
       col = this.recolour(col, g.boundingBox!.getCenter(new THREE.Vector3()));
     }
+    let tint = slot === 'paint' ? this.tint : 0;
+    if (this.camo && slot === 'paint' && col.r + col.g + col.b >= 0.06) {
+      col = WHITE;
+      tint = packTint(tint, this.camo);
+    }
     const colours = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) colours.set([col.r, col.g, col.b], i * 3);
     g.setAttribute('color', new THREE.BufferAttribute(colours, 3));
     g.setAttribute('aBlink', new THREE.BufferAttribute(new Float32Array(n).fill(blink), 1));
-    g.setAttribute('aTint', new THREE.BufferAttribute(new Float32Array(n).fill(slot === 'paint' ? this.tint : 0), 1));
+    g.setAttribute('aTint', new THREE.BufferAttribute(new Float32Array(n).fill(tint), 1));
     g.setAttribute('aTrim', new THREE.BufferAttribute(new Float32Array(n).fill(this.trim), 1));
     // A moving part (motion.ts): its turns, on the paint, metal and lights (the rest of the slots stay still).
     if ((this.moveA || this.moveB) && (slot === 'paint' || slot === 'metal' || slot === 'glow')) {
