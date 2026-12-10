@@ -1735,6 +1735,20 @@ export class View {
         this.pull = { id: e.obstacle.id, t: 0, depth: this.focus };
       }
       else if (e.type === 'transform') this.fovKick = Math.max(this.fovKick, 2.5);
+      else if (e.type === 'stomp' || e.type === 'lift') {
+        // A mech's foot ahead (tuning.mechStomp, mechLift): stomped down, dust and grit thrown up and a jolt of the
+        // camera the nearer it is; lifted off, a puff of dust.
+        const x = this.laneToX(e.obstacle.lane);
+        const near = 1 - Math.min(1, Math.max(0, (e.obstacle.d - state.dist) / 200));
+        const big = e.obstacle.size;
+        const dust = new THREE.Color(0x9a8f80);
+        if (e.type === 'stomp') {
+          this.shake = Math.max(this.shake, 0.25 + 0.8 * near);
+          this.bursts.spawn(x, 0.4, e.obstacle.d, dust, 10 * big, 0.6, { tall: 1.2 });
+          this.bursts.debris(x, 0.3, e.obstacle.d, dust, Math.round(30 * big), 14, 0.14 * big, false);
+          this.bursts.spawn(x, 0.2, e.obstacle.d, live.hazard.color.clone(), 4 * big, 0.25);
+        } else this.bursts.spawn(x, 0.3, e.obstacle.d, dust, 5 * big, 0.5);
+      }
       else if (e.type === 'smash') {
         const big = e.obstacle.size;
         this.shake = Math.max(this.shake, 0.5 + 0.22 * big);

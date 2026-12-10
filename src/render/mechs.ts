@@ -81,6 +81,17 @@ interface Frame {
   pose: number;
   /** it faces you (its torso's own motion code says so, for turning toward the riders: motion.ts `mechTorsoYaw`) */
   toward?: boolean;
+  /**
+   * striding over two lanes, one of its feet moves as you approach (tuning.mechStomp, mechLift; motion.ts `mechFoot`):
+   * which side (in its own frame, -1 or 1) and whether it stomps down or lifts. Built planted; the shader raises it.
+   */
+  foot?: MechFoot;
+}
+
+/** A striding mech's moving foot (Frame.foot). */
+export interface MechFoot {
+  side: -1 | 1;
+  stomp: boolean;
 }
 
 /** Build a part of a mech moving (motion.ts) when it moves, still otherwise. `offset` 0.5 is its right side. */
@@ -125,7 +136,8 @@ function lowerBody(f: Frame, hipY: number, legThick: number, skirt: (y: number) 
     const ankle: V3 = [x, Math.max(0.7 * s, 0.6), z];
     // Each leg lifts and steps at its hip (motion.ts): straight up and about the hip's line across, so its foot and shin
     // never leave the lane.
-    part(f, outer(f, 'mechLeg'), hip, null, () => part(f, 'mechStep', hip, [1, 0, 0], () => {
+    const moving = f.foot && f.foot.side === side ? (f.foot.stomp ? 'mechFootStomp' : 'mechFootLift') : outer(f, 'mechLeg');
+    part(f, moving, hip, null, () => part(f, 'mechStep', hip, [1, 0, 0], () => {
       // Thigh, the hip joint, the knee's armour cap; a shin far thicker than the thigh, its lower end narrowed into
       // the lane before it reaches the road.
       k.cyl('metal', C.gunmetal, hip, 0.65 * s, 1.1 * s, 'x', 12);
@@ -148,13 +160,26 @@ function lowerBody(f: Frame, hipY: number, legThick: number, skirt: (y: number) 
   // legs, its armoured apron over a heap of the rubble it stands in: no way between its legs, and all of it inside
   // the lane. They dip with the torso as each foot lands (never rising, so the apron stays on the road).
   const apron = Math.min(2.1, 2.2 * s) + 2 * wide;
+  const heap = Math.min(2.2, 2.3 * s) + 2 * wide;
+  const rubble = (x: number, w: number): void => void k.side('paint', C.concrete, [[-1.6 * s, 0], [-0.9 * s, Math.min(0.9 * s, 1.4)], [0.4 * s, Math.min(1.1 * s, 1.6)], [1.4 * s, 0]], w, x);
+  // A moving foot (striding only): the apron and rubble on its side are its own, sunk below the road while the foot is
+  // up, so that lane is open then (motion.ts `mechFoot`); the other side's stand as ever.
+  const fs = f.foot && wide ? f.foot.side : 0;
   part(f, outer(f, 'mechPelvis'), [0, hipY + 0.6 * s, 0], null, () => {
     block(k, C.gunmetal, [0, hipY + 0.2 * s, 0], [2.2 * s, 1.2 * s, 1.8 * s], 0.25);
     skirt(hipY);
-    k.box('paint', dim(paint, 0.6), [0, hipY * 0.5, 0.75 * s], [apron, hipY, 0.35 * s]);
-    k.box('glow', LX.reflect, [0, hipY * 0.25, 0.93 * s + 0.01], [apron * 0.8, 0.07, 0.01]);
+    const w = fs ? apron / 2 : apron;
+    k.box('paint', dim(paint, 0.6), [-fs * apron / 4, hipY * 0.5, 0.75 * s], [w, hipY, 0.35 * s]);
+    k.box('glow', LX.reflect, [-fs * apron / 4, hipY * 0.25, 0.93 * s + 0.01], [w * 0.8, 0.07, 0.01]);
   });
-  k.side('paint', C.concrete, [[-1.6 * s, 0], [-0.9 * s, Math.min(0.9 * s, 1.4)], [0.4 * s, Math.min(1.1 * s, 1.6)], [1.4 * s, 0]], Math.min(2.2, 2.3 * s) + 2 * wide);
+  if (!fs) rubble(0, heap);
+  else {
+    rubble(-fs * heap / 4, heap / 2);
+    part(f, f.foot!.stomp ? 'mechRubbleStomp' : 'mechRubbleLift', [0, hipY, 0], null, () => {
+      k.box('paint', dim(paint, 0.6), [fs * apron / 4, hipY * 0.5, 0.75 * s], [apron / 2, hipY, 0.35 * s]);
+      rubble(fs * heap / 4, heap / 2);
+    });
+  }
 }
 
 /** Hip skirt plates: front, back and side plates hanging from the waist, `long` of a module. */
@@ -512,14 +537,15 @@ const STANCE: Record<MechDesign, { hip: number; leg: number; lean: number }> = {
 
 /**
  * A heavy mech of a design, `H` tall, standing in its lane at `cx`. `toward` turns it to face you.
- * Builds: 0 as found, 1 another pose (the torso turned further), 2 burning (still, a fire in it).
+ * Builds: 0 as found, 1 another pose (the torso turned further), 2 burning (still, a fire in it). `foot` (striding only):
+ * the foot over the lane on that side of the road (-1 the left, 1 the right, as you look up the road) moves as you approach.
  */
-export function heavyMech(k: Kit, H: number, b: number, rng: Rng, design: MechDesign, cx = 0, toward = false, wide = 0): MachineBuilt {
+export function heavyMech(k: Kit, H: number, b: number, rng: Rng, design: MechDesign, cx = 0, toward = false, wide = 0, foot?: MechFoot): MachineBuilt {
   const paint = pick(rng, PAINTS[design]);
   const s = H / 12;
   const st = STANCE[design];
   const hipY = H * st.hip;
-  const f: Frame = { k, s, paint, b, live: b !== 2, moves: true, hurt: b === 2, pose: b === 1 ? 0.35 : 0, toward };
+  const f: Frame = { k, s, paint, b, live: b !== 2, moves: true, hurt: b === 2, pose: b === 1 ? 0.35 : 0, toward, foot: foot && { side: toward ? (-foot.side as -1 | 1) : foot.side, stomp: foot.stomp } };
   k.trim = 0.5;
   k.tint = 0.6;
   k.frame([cx, 0, 0], [0, toward ? Math.PI : 0, 0], 1, () => {

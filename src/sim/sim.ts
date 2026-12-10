@@ -270,6 +270,12 @@ export interface Obstacle {
    * one-lane obstacle, reaching no further toward the passage.
    */
   arch?: true;
+  /**
+   * one lane of a two-lane mech whose foot moves as the bikes come (tuning.mechStomp, mechLift): which lane the foot is
+   * in, whether it stomps down (that lane open until then) or lifts (that lane solid until then), and whether it has
+   * moved yet. The same object on both lanes of the piece.
+   */
+  foot?: Foot;
   /** an extra from the big tiers below 200 (tuning.bigVariety), on top of the row's usual obstacles */
   variety?: true;
   /** the puzzle field: one of this jump's awkward poles (its ramp's id; puzzlePoles) */
@@ -277,6 +283,27 @@ export interface Obstacle {
 }
 
 /** The ids of a three-lane titan's lanes that stand on the road: all three, or an arch's outer two. */
+/** A moving foot (Obstacle.foot). */
+export interface Foot {
+  kind: 'stomp' | 'lift';
+  lane: number;
+  done: boolean;
+}
+
+/** Is this lane of a piece open in the rules right now: a raised foot not yet stomped, or one lifted? */
+export function footOpen(o: Pick<Obstacle, 'foot' | 'lane'>): boolean {
+  const f = o.foot;
+  return !!f && f.lane === o.lane && (f.kind === 'stomp' ? !f.done : f.done);
+}
+
+/**
+ * How far ahead of the bikes a foot moves (metres): `footLead` seconds at their speed, but never further than
+ * `footReach` of `spawnAhead`, so it is seen before it moves. At 30 m/s 45 m, at 65 m/s 98 m, at 150 m/s 224 m.
+ */
+export function footDistance(speed: number, t: Tuning = defaultTuning): number {
+  return Math.min(Math.max(speed, t.startSpeed) * t.footLead, t.spawnAhead * t.footReach);
+}
+
 export function trioParts(o: Obstacle): number[] {
   return !o.trio ? [] : o.arch ? [o.trio[0], o.trio[2]] : [...o.trio];
 }
@@ -571,6 +598,8 @@ export type SimEvent =
   | { type: 'smash'; prime: number; obstacle: Obstacle }
   | { type: 'hit'; prime: number; obstacle: Obstacle; score: number; lostBike: boolean }
   | { type: 'nearMiss'; obstacle: Obstacle }
+  /** a mech's raised foot came down in its lane (`stomp`), or a foot lifted off its lane (`lift`): tuning.mechStomp, mechLift */
+  | { type: 'stomp' | 'lift'; obstacle: Obstacle }
   /** the road narrowed and pushed the formation sideways */
   | { type: 'squeeze'; dir: -1 | 1 }
   /** the road narrowed, or forked, and this bike was left off it (at a fork, `fork`: it rides on up the branch not taken) */
@@ -822,6 +851,7 @@ export function step(
   }
   spawnRows(s, t);
   moveRiders(s, t);
+  moveFeet(s, t, events);
   if (live()) collide(s, t, events);
   passWalls(s);
   if (t.hyperspace) planHyperspace(s, t);
@@ -1303,6 +1333,11 @@ function collide(s: SimState, t: Tuning, events: SimEvent[]): void {
 
   for (const o of s.obstacles) {
     if (o.passed) continue;
+    // A raised foot not yet stomped, or one lifted, is no obstacle (tuning.mechStomp, mechLift).
+    if (footOpen(o)) {
+      if (o.d - s.dist <= -(t.bikeHalfLength + OBSTACLE_SHAPE[o.kind].halfLength * OBSTACLE_SCALE)) o.passed = true;
+      continue;
+    }
     const along = o.d - s.dist;
     // Where it was relative to the bikes a step ago (a rider has moved on since). At high speed the bikes
     // can go from in front of something to past it in one step (3.3 m a step at 200 m/s; a cone is in
@@ -1317,7 +1352,8 @@ function collide(s: SimState, t: Tuning, events: SimEvent[]): void {
       // A two-lane piece: nothing slips between its halves. Toward its other column each half reaches
       // halfway (so a bike between the two meets both); away from it, as any one-lane obstacle.
       // A three-lane titan likewise: each lane reaches halfway toward its neighbours within the titan.
-      const toward = o.pairLane === undefined ? 0 : Math.sign(o.pairLane - o.lane);
+      // (Nor toward a lane whose foot is up: that lane is open.)
+      const toward = o.pairLane === undefined || (o.foot && footOpen({ foot: o.foot, lane: o.pairLane })) ? 0 : Math.sign(o.pairLane - o.lane);
       // (A titan arch's outer lanes do not: its middle lane is the passage.)
       const left = o.trioLanes && !o.arch ? o.lane > o.trioLanes[0] : false;
       const right = o.trioLanes && !o.arch ? o.lane < o.trioLanes[2] : false;
@@ -1493,6 +1529,7 @@ function spawnRows(s: SimState, t: Tuning): void {
     } else {
       if (bigMachines(t) && !strip) trioUp(s, t, row, branches);
       if (t.twoLane && !strip) pairUp(s, t, row, branches);
+      if (bigMachines(t) && !strip && (t.mechStomp > 0 || t.mechLift > 0)) footUp(s, t, row, branches);
       s.obstacles.push(...row);
     }
     s.rows++;
@@ -2824,6 +2861,107 @@ function trioUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
       row.splice(row.indexOf(m), 1);
       byLane.delete(m.lane);
       a.arch = b.arch = true;
+    }
+  }
+}
+
+/**
+ * Mechs whose feet move as the bikes come (Ed, 2026-12-10, question 564 and after; tuning.mechStomp, mechLift): heavy
+ * industry and titans only, after the pairs are made, decided by hash (no random number drawn).
+ * - Stomp: a one-lane mech (not part of a pair or a three-lane titan) with an open lane beside it on the same road
+ *   holds a foot over that lane: a second column is added there, its own prime of the class (the next one up, or
+ *   down at the top of the class), open until the foot comes down. Only if that road still leaves a lane open with
+ *   the foot down (counting enemy riders), and an open run as wide as the formation where it had one (as big variety); never across a fork's split or within 60 m before one, where the lanes
+ *   change within its reach, near hyperspace, on a drawbridge, nor any of it in a jump ramp's clear stretch or the
+ *   clear road after a respawn.
+ * - Lift: a two-lane mech piece lifts one foot (which, by hash): that lane opens when it moves. It only ever opens a
+ *   lane, so the row stays fair.
+ */
+function footUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]): void {
+  const taken = new Set(row.map((o) => o.lane));
+  const mech = (o: Obstacle): boolean => (o.kind === 'industry' || o.kind === 'titan') && !o.trio && o.wall === undefined && !o.foot;
+  // Lifts: two-lane mech pieces.
+  if (t.mechLift > 0) {
+    for (const a of row) {
+      if (!mech(a) || a.pair === undefined || a.pairLane === undefined || a.pairLane < a.lane) continue;
+      const b = row.find((o) => o.id === a.pair);
+      if (!b || b.foot) continue;
+      const h = hash3(s.seed, a.row, a.lane ^ 0x1f7e);
+      if (h % 1000 >= t.mechLift * 1000) continue;
+      a.foot = b.foot = { kind: 'lift', lane: (h >> 10) % 2 ? b.lane : a.lane, done: false };
+    }
+  }
+  if (!(t.mechStomp > 0)) return;
+  for (const a of [...row]) {
+    if (!mech(a) || a.pair !== undefined) continue;
+    const h = hash3(s.seed, a.row, a.lane ^ 0x570d);
+    if (h % 1000 >= t.mechStomp * 1000) continue;
+    const cls = classForLevel(a.level, true);
+    if (cls !== 'industry' && cls !== 'titan') continue;
+    const reach = reachOf(a.kind);
+    const sides = (h >> 10) % 2 ? [1, -1] : [-1, 1];
+    for (const side of sides) {
+      const lane = a.lane + side;
+      if (taken.has(lane)) continue;
+      const road = branches.find((r) => Math.min(a.lane, lane) >= r.left && Math.max(a.lane, lane) <= r.right);
+      if (!road) continue;
+      // The road keeps an open lane with the foot down, and an open run as wide as the formation where it had one.
+      const width = Math.max(1, Math.min(road.right - road.left, s.alive ? s.factors.length : 1));
+      const run = longestOpenRun(road, row, [lane]);
+      if (run < 1 || run < Math.min(width, longestOpenRun(road, row, []))) continue;
+      const lo = Math.min(a.lane, lane);
+      if (s.fork && a.d >= s.fork.d - 60 && lo <= s.fork.boundary && lo + 1 > s.fork.boundary) continue;
+      let steady = true;
+      for (const dd of [-reach - 3, 0, reach + 3]) {
+        const r = s.fork && a.d + dd >= s.fork.d ? null : roadAt(s, a.d + dd);
+        if (r && (lo < r.left || lo + 1 > r.right)) steady = false;
+      }
+      if (!steady) continue;
+      if (nearRamp(s, t, lane, a.d, reach) || nearRamp(s, t, a.lane, a.d, reach) || a.d - reach <= s.clearRoadTo || onDrawbridge(s, t, a.d, reach)) continue;
+      if (t.hyperspace && nearHyperspace(s, a.d - reach - 50, a.d + reach + 50)) continue;
+      const up = primeAbove(a.level, 0);
+      const level = classForLevel(up, true) === cls ? up : prevPrime(a.level - 1);
+      const b: Obstacle = { ...a, id: s.nextId++, lane, targetLane: lane, level, size: sizeForLevel(level) };
+      a.kind = b.kind = cls;
+      a.pair = b.id;
+      a.pairLane = lane;
+      b.pair = a.id;
+      b.pairLane = a.lane;
+      a.foot = b.foot = { kind: 'stomp', lane, done: false };
+      row.push(b);
+      taken.add(lane);
+      break;
+    }
+  }
+}
+
+/**
+ * For review (`?stomp=near`, `?lift=near`): a two-lane mech of `level` (and the next prime of its class) across `lane`
+ * and the lane beside it toward `footLane`, `d` along, its foot in `footLane` stomping down or lifting as the bikes come.
+ */
+export function placeFootMech(s: SimState, lane: number, footLane: number, d: number, kind: Foot['kind'], level = 151): void {
+  const cls: ObstacleKind = classForLevel(level, true) === 'titan' ? 'titan' : 'industry';
+  const up = primeAbove(level, 0);
+  const foot: Foot = { kind, lane: footLane, done: false };
+  const base = { kind: cls, row: s.rows, d, passed: false, v: 0, targetV: 0, signal: 0, think: 0, foot };
+  const a: Obstacle = { ...base, id: s.nextId++, lane, targetLane: lane, level, size: sizeForLevel(level) };
+  const b: Obstacle = { ...base, id: s.nextId++, lane: footLane, targetLane: footLane, level: up, size: sizeForLevel(up) };
+  a.pair = b.id;
+  a.pairLane = footLane;
+  b.pair = a.id;
+  b.pairLane = lane;
+  s.obstacles.push(a, b);
+}
+
+/** A foot that has yet to move moves once the bikes are within `footDistance` of it (tuning.mechStomp, mechLift). */
+function moveFeet(s: SimState, t: Tuning, events: SimEvent[]): void {
+  const reach = footDistance(s.speed, t);
+  for (const o of s.obstacles) {
+    const f = o.foot;
+    if (!f || f.done || f.lane !== o.lane) continue;
+    if (o.d - s.dist <= reach) {
+      f.done = true;
+      events.push({ type: f.kind, obstacle: o });
     }
   }
 }

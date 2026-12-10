@@ -308,6 +308,12 @@ export class GameAudio {
       else if (e.type === 'blocked' || e.type === 'edgeBump') sfx.blocked(state.score);
       else if (e.type === 'laneChange') sfx.lane(state.score);
       else if (e.type === 'nearMiss') sfx.nearMiss();
+      else if (e.type === 'stomp' || e.type === 'lift') {
+        // A mech's foot ahead (tuning.mechStomp, mechLift): louder the nearer it is.
+        const near = 1 - Math.min(1, Math.max(0, (e.obstacle.d - state.dist) / 250));
+        if (e.type === 'stomp') sfx.stomp(near);
+        else sfx.footLift(near);
+      }
       else if (e.type === 'jump') {
         // (through a ring row's last ring, a chime as well: its payoff)
         sfx.jump();

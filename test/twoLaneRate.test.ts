@@ -19,7 +19,8 @@ import { createState, roadAt, step, STEP, twoLaneChanceAt, type SimState } from 
 import { classForLevel } from '../src/sim/sizeClasses';
 import { BILLION_LADDERS, tuning, type Tuning } from '../src/sim/tuning';
 
-const CITY = { ...tuning, hyperspace: false };
+// (Without the mechs that stomp a foot into an open lane: they add pairs of their own, tuning.mechStomp.)
+const CITY = { ...tuning, hyperspace: false, mechStomp: 0 };
 // (picking by place among the primes, the ladders' rest as they were to a billion: the extra big obstacles end at 200)
 const IDX = { ...CITY, ...BILLION_LADDERS, levelScale: 'index' as const };
 

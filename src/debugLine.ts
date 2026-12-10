@@ -18,7 +18,7 @@
  * - the palette and mode, and any slider or setting changed from its default (look, cinematic, tuning);
  * - the replay code, its length and whether it can recreate the run, or why not.
  */
-import { roadAt, type SimState } from './sim/sim';
+import { footDistance, roadAt, type SimState } from './sim/sim';
 import { classForLevel, hugeKind } from './sim/sizeClasses';
 import { paletteBlend } from './render/colors';
 import { pickVariant } from './render/obstacleCatalogue';
@@ -119,6 +119,9 @@ function roadLine(s: SimState, crossings: readonly Crossing[]): string {
   } else parts.push(`next fork planned at ${m(s.nextForkD)}`);
   const c = crossings.find((x) => x.end > s.dist - 20);
   if (c) parts.push(c.start <= s.dist ? `on ${bridgeKind(c) === 'drawbridge' ? 'an open drawbridge' : `a ${bridgeKind(c)} bridge`}, ${m(c.end - s.dist)} to the far quay` : `river (${bridgeKind(c)}) in ${m(c.start - s.dist)}`);
+  // A mech's foot ahead that has yet to move (tuning.mechStomp, mechLift): where, and in how far it moves.
+  const foot = s.obstacles.filter((o) => o.foot && !o.foot.done && o.foot.lane === o.lane && o.d > s.dist).sort((a, b) => a.d - b.d)[0];
+  if (foot) parts.push(`${foot.foot!.kind === 'stomp' ? 'a mech stomps lane' : 'a mech lifts off lane'} ${foot.lane} in ${m(Math.max(0, foot.d - s.dist - footDistance(s.speed)))}`);
   const strip = s.hyperspace.find((x) => x.to > s.dist);
   if (strip) {
     const end = strip.to === Infinity ? 'its end not placed' : `ends in ${m(strip.to - s.dist)}`;

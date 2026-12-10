@@ -200,7 +200,7 @@ describe('codes made on an older build (hyperspace at a billion, before 2026-12-
   });
 
   it('writes this build\'s rules into every new code, and an older build refuses one rather than playing it wrongly', () => {
-    expect(RULES).toBe(2);
+    expect(RULES).toBe(3);
     const run = playRun(4243, 300, 60 * 20);
     const code = encodeReplay(run.rec.replay(run.s), '');
     // the first character's top three bits are the version's: an escape (7, so W to Z) where 1 to 4 were
@@ -217,7 +217,31 @@ describe('codes made on an older build (hyperspace at a billion, before 2026-12-
     } finally {
       replayFlags.rules = RULES;
     }
-    // A code from a newer build's rules (3) is refused.
-    expect(() => decodeReplay(encodeReplay({ ...run.rec.replay(run.s), rules: 3 }))).toThrow(/newer build/);
+    // A code from a newer build's rules (4) is refused.
+    expect(() => decodeReplay(encodeReplay({ ...run.rec.replay(run.s), rules: 4 }))).toThrow(/newer build/);
+  });
+});
+
+describe('codes made on rules 2 (before mechs stomped and lifted their feet, 2026-12-10)', () => {
+  it('play back exactly with no feet moving, and a run among the mechs plays differently with them', () => {
+    // A run among the titans recorded with the feet off, as rules 2 had it, and written as a rules 2 code.
+    const t = { ...base, startScore: 1393, mechStomp: 0, mechLift: 0 };
+    const run = playRun(31, 0, 60 * 60, t);
+    replayFlags.rules = 2;
+    let code = '';
+    try {
+      code = encodeReplay(run.rec.replay(run.s));
+    } finally {
+      replayFlags.rules = RULES;
+    }
+    const replay = decodeReplay(code);
+    expect(replay.rules).toBe(2);
+    expect(olderRules(2)).toEqual({ mechStomp: 0, mechLift: 0 });
+    const play = (rules: object) => {
+      const r = new Replayer(replay, { ...base, ...rules, startScore: replay.startScore, laneCount: replay.laneCount });
+      r.advance(replay.steps);
+      return r.state;
+    };
+    expect(stateCheck(play(olderRules(2)))).toBe(replay.check);
   });
 });

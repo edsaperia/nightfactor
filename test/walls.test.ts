@@ -213,7 +213,9 @@ describe('smash walls', () => {
     const UNFAIR = ['344:2538209966:0:6720.000', '325:3165848678:0:25538.209', '376:219706485:0:45346.849'];
     const TRILLION = ['344:2538209966:0:6720.000', '325:1619008236:0:25538.209', '376:219706485:0:45346.849'];
     const STRETCHED = { twoLaneByNumber: gameTuning.twoLaneByNumber, bigVarietyUntil: gameTuning.bigVarietyUntil };
-    const held = (seed: number, t: typeof gameTuning, hold: number): string => {
+    const held = (seed: number, given: typeof gameTuning, hold: number): string => {
+      // (All recorded before mechs stomped and lifted their feet, 2026-12-10: they hold with those off.)
+      const t = { ...given, mechStomp: 0, mechLift: 0 };
       const s = createState(seed, { ...t, startScore: hold });
       const seen = new Map<number, string>();
       for (let i = 0; i < 60 * 240; i++) {
