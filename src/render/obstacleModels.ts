@@ -115,6 +115,11 @@ export class Kit {
    * UK cones take 0: weaker edges and no chevrons, their own white sleeves being their stripes.
    */
   trim = 1;
+  /**
+   * Repaints the next painted parts (a mech's livery: camouflage, Ed 2026-12-10, question 571): given a part's colour
+   * and where it is (its centre, in the model's frame), the colour to draw it; null leaves every colour as given.
+   */
+  recolour: ((colour: THREE.Color, at: THREE.Vector3) => THREE.Color) | null = null;
   constructor(seed = 77) {
     this.seeds = makeRng(seed);
     // The phase of its idle motion, from its seed (so from the obstacle's id), never from the dice.
@@ -178,7 +183,11 @@ export class Kit {
     let g = geo.index ? geo.toNonIndexed() : geo.clone();
     g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(this.frames[this.frames.length - 1], m));
     const n = g.attributes.position.count;
-    const col = colour instanceof THREE.Color ? colour : new THREE.Color(colour);
+    let col = colour instanceof THREE.Color ? colour : new THREE.Color(colour);
+    if (this.recolour && slot === 'paint') {
+      g.computeBoundingBox();
+      col = this.recolour(col, g.boundingBox!.getCenter(new THREE.Vector3()));
+    }
     const colours = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) colours.set([col.r, col.g, col.b], i * 3);
     g.setAttribute('color', new THREE.BufferAttribute(colours, 3));
