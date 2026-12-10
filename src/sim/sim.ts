@@ -357,6 +357,11 @@ export interface Obstacle {
   foot?: Foot;
   /** a fighting pair placed on purpose (tuning.duelPairs): the id of the machine it fights (drawing: duels.ts) */
   duel?: number;
+  /**
+   * a standing two-lane mech made from a lone one-lane titan or heavy-industry machine (tuning.mechPairs; Ed, 2026-12-10,
+   * question 595): never walks, no foot moves
+   */
+  stands?: true;
   /** an extra from the big tiers below 200 (tuning.bigVariety), on top of the row's usual obstacles */
   variety?: true;
   /** the puzzle field: one of this jump's awkward poles (its ramp's id; puzzlePoles) */
@@ -1732,6 +1737,7 @@ function spawnRows(s: SimState, t: Tuning): void {
       if (t.twoLane && !strip) pairUp(s, t, row, branches);
       if (bigMachines(t) && !strip && (t.mechStomp > 0 || t.mechLift > 0)) footUp(s, t, row, branches);
       if (bigMachines(t) && !strip && t.duelPairs > 0) duelUp(s, t, row, branches);
+      if (bigMachines(t) && !strip && t.mechPairs > 0) mechPairUp(s, t, row, branches);
       if (t.mergeFair && !strip && branches.length === 1) keepReachableLane(s, t, row, speedThen);
       if (bigMachines(t) && !strip && t.mechWalk > 0) walkUp(s, t, row, branches);
       if (s.cones && !strip) fitConeRow(s, t, row);
@@ -3787,6 +3793,61 @@ function footUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
 }
 
 /**
+ * Standing two-lane mechs (tuning.mechPairs; Ed, 2026-12-10, question 595, after the two- and three-lane mechs went on
+ * tracks and almost none stood: "a share of the natural one-lane titans and industry become two-lane pieces"): a lone
+ * one-lane heavy-industry machine or titan (no pair, foot, walk, duel, trio or wall), by hash (no random number drawn),
+ * takes the lane beside it too: a second column there, its own prime of the class, as a stomping mech's foot lane is
+ * made, but standing for good (`stands`: it never walks, nothing of it moves). Only where the stomps' rules hold: the
+ * lane is free in the row, the road keeps an open lane and an open run as wide as the formation where it had one
+ * (counting enemy riders and running cars), the road is steady along it and the piece is clear of a fork's divide, a
+ * jump ramp's clear stretch, the clear road after a respawn, an open drawbridge and hyperspace.
+ */
+function mechPairUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]): void {
+  const taken = new Set(row.map((o) => Math.round(o.lane)));
+  const lone = (o: Obstacle): boolean => (o.kind === 'industry' || o.kind === 'titan') && !o.trio && o.pair === undefined && o.wall === undefined && !o.foot && !o.walk && o.duel === undefined && !o.variety;
+  for (const a of [...row]) {
+    if (!lone(a)) continue;
+    const h = hash3(s.seed, a.row, a.lane ^ 0x2c6b);
+    if (h % 1000 >= t.mechPairs * 1000) continue;
+    const cls = a.cls ?? classForLevel(a.level, true);
+    if (cls !== 'industry' && cls !== 'titan') continue;
+    const reach = reachOf(a.kind);
+    const sides = (h >> 10) % 2 ? [1, -1] : [-1, 1];
+    for (const side of sides) {
+      const lane = a.lane + side;
+      if (taken.has(lane)) continue;
+      const road = branches.find((r) => Math.min(a.lane, lane) >= r.left && Math.max(a.lane, lane) <= r.right);
+      if (!road) continue;
+      const width = Math.max(1, Math.min(road.right - road.left, s.alive ? s.factors.length : 1));
+      const run = longestOpenRun(road, row, [lane]);
+      if (run < 1 || run < Math.min(width, longestOpenRun(road, row, []))) continue;
+      const lo = Math.min(a.lane, lane);
+      if (s.fork && a.d >= s.fork.d - 60 && lo <= s.fork.boundary && lo + 1 > s.fork.boundary) continue;
+      let steady = true;
+      for (const dd of [-reach - 3, 0, reach + 3]) {
+        const r = s.fork && a.d + dd >= s.fork.d ? null : roadAt(s, a.d + dd);
+        if (r && (lo < r.left || lo + 1 > r.right)) steady = false;
+      }
+      if (!steady) continue;
+      if (nearRamp(s, t, lane, a.d, reach) || nearRamp(s, t, a.lane, a.d, reach) || a.d - reach <= s.clearRoadTo || onDrawbridge(s, t, a.d, reach)) continue;
+      if (t.hyperspace && nearHyperspace(s, a.d - reach - 50, a.d + reach + 50)) continue;
+      const up = primeAbove(a.level, 0);
+      const level = a.cls || classForLevel(up, true) === cls ? up : prevPrime(a.level - 1);
+      const b: Obstacle = { ...a, id: s.nextId++, lane, targetLane: lane, level, size: sizeForLevel(level), stands: true };
+      a.kind = b.kind = cls;
+      a.stands = true;
+      a.pair = b.id;
+      a.pairLane = lane;
+      b.pair = a.id;
+      b.pairLane = a.lane;
+      row.push(b);
+      taken.add(lane);
+      break;
+    }
+  }
+}
+
+/**
  * Fighting pairs placed on purpose (tuning.duelPairs; Ed, 2026-12-10): a lone one-lane big machine (heavy industry,
  * war machine, titan or colossus), by hash, is given an
  * opponent of its own class two lanes away in its row (and now and then, duelThree, a second on its other side), where
@@ -4047,7 +4108,7 @@ export function placeGiant(s: SimState, n: 3 | 4 | 5, left: number, d: number, g
  */
 function walkUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]): void {
   for (const a of row) {
-    if ((a.kind !== 'industry' && a.kind !== 'titan') || a.pair === undefined || a.pairLane === undefined || a.pairLane < a.lane || a.walk || a.trio || a.wall !== undefined) continue;
+    if ((a.kind !== 'industry' && a.kind !== 'titan') || a.pair === undefined || a.pairLane === undefined || a.pairLane < a.lane || a.walk || a.trio || a.wall !== undefined || a.stands) continue;
     const b = row.find((o) => o.id === a.pair);
     if (!b || b.walk) continue;
     const dir = walkWay(s, t, a.row, a.d, a.kind, a.lane, b.lane, t.mechWalk);

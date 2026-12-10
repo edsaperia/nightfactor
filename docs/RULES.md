@@ -260,6 +260,24 @@ A two-lane mech piece that would get a moving foot (a stomp or a lift, as above)
 
 Measured over 80 minutes each way (seeds 3 to 37, two minutes each at 163, 20,000, 3,000,000 and 2 billion): standing stompers 0.66 a minute before, 0.11 after; standing lifters 0.06 before, 0.03 after (58 standing in all before, 11 after: about a fifth); walkers 0.35 a minute before, 0.41 after (as before, give or take the rows that change). Codes made on rules 12 play back as they were (every one that did not walk standing with its foot). The options panel has the share (*mech feet standing*).
 
+### Lone mechs standing over two lanes
+
+**Lone mechs standing over two lanes** (Ed, 2026-12-10, question 595: of the coordinator's options after the two- and three-lane mechs went on tracks and almost none stood, "a share of the natural one-lane titans and industry become two-lane pieces"; `tuning.mechPairs`, `mechPairUp` in `src/sim/sim.ts`; rules 16).
+
+A lone one-lane heavy-industry machine or titan (no pair, moving foot, walk, fighting pair, three-lane piece or wall), `mechPairs` of them (0.75, by hash: no random number drawn), takes the lane beside it too: a second column there, its own prime of the class (the next one up, or down at the top of the class), made as a stomping mech's foot lane is, but standing for good (`stands`: it never walks and nothing of it moves). Only where the stomps' rules hold: the lane is free in the row; the road keeps an open lane and an open run as wide as the formation where it had one (counting enemy riders and running cars); the road is steady along it; and the piece is clear of a fork's divide, a jump ramp's clear stretch, the clear road after a respawn, an open drawbridge and hyperspace. It runs after the fighting pairs and before a row just past a merge is checked for a reachable lane (*Merges*), so that rule still holds. Drawn as any standing two-lane piece of its class: about three in ten of the mechs among them on tracks (LOOK.md).
+
+The share was chosen by measuring with the game's obstacle mix (Spread; 10 seeds, three minutes each, the number held), per minute:
+
+| Share | at 211: one-lane titans and industry | standing two-lane | on tracks | at 200,003: one-lane | standing two-lane | on tracks |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0 (before) | 4.93 | 0 | 0 | 10.97 | 0.13 | 0.07 |
+| 0.5 | 4.03 | 0.9 | 0.17 | 9.1 | 2.0 | 0.5 |
+| **0.75** | 3.73 | 1.2 | 0.23 | 8.2 | 2.9 | 0.5 |
+| 1 | 3.1 | 1.83 | 0.3 | 7.03 | 4.07 | 0.67 |
+
+At 0.75 a tracked two-lane mech comes about every two minutes at 200,003 and about every four at 211 (where many of the two-lane industry pieces are cranes, gantries and fortresses rather than mechs), a standing two-lane piece every 20 to 50 seconds, while about a quarter of the lone one-lane titans and industry (among them the line mechs) become two-lane pieces. Many lone mechs have no free lane beside them, so a higher share adds less. The coordinator aimed for a tracked one every one to two minutes: met at 200,003; at 211 only by converting most of them.
+On the `?tune` panel ("mechs standing over two lanes"); 0: none, and a seeded run is as before; replay codes made before rules 16 play back with it off.
+
 ### Fighting pairs placed on purpose
 
 **Fighting pairs placed on purpose** (Ed, 2026-12-10: "we can just place scenes or one, two, rarely three mechs fighting"; `tuning.duelPairs`, `duelThree`; `duelUp` in `src/sim/sim.ts`).
@@ -610,3 +628,4 @@ A replay code (the pause screen's, played back with `?replay=`; [SCREENS](SCREEN
 | 12 | walking mechs (`mechWalk`) | no walkers |
 | 13 | only a fifth of the standing stomping and lifting mechs keep their moving foot (`mechStandFoot`) | every standing one with its foot |
 | 14 | an enemy rider or running car never shuts the last lane through (`riderKeepsWay`) | without it |
+| 16 | lone one-lane heavy-industry machines and titans standing over two lanes (question 595; `mechPairs`) | none made |

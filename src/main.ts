@@ -1692,6 +1692,13 @@ tunePanel.addRow('mech feet standing (share)', () => `${Math.round(tuning.mechSt
   tuning.mechStandFoot = Math.round(Math.max(0, Math.min(1, tuning.mechStandFoot + d * 0.1)) * 10) / 10;
   recorder.spoil('standing mech feet changed in play');
 });
+// Standing two-lane mechs (Ed, 2026-12-10, question 595; tuning.mechPairs): the share of lone one-lane heavy-industry
+// machines and titans that take the lane beside them too, where the rules allow. Rules: from the next rows, and the run
+// can no longer be replayed.
+tunePanel.addRow('mechs standing over two lanes (share)', () => `${Math.round(tuning.mechPairs * 100)}%`, (d) => {
+  tuning.mechPairs = Math.round(Math.max(0, Math.min(1, tuning.mechPairs + d * 0.05)) * 100) / 100;
+  recorder.spoil('standing two-lane mechs changed in play');
+});
 if (params.has('tune')) tunePanel.toggle(true);
 // (its stage line follows your number while it is open)
 window.setInterval(() => {

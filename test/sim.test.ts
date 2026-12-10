@@ -1259,7 +1259,7 @@ describe('columns of cones, traffic jams and tank platoons (tuning.coneEvery; Ed
   it('none with coneEvery 0 (the rules\' default, and every code made before rules 15): a seeded run as before', () => {
     expect(tuning.coneEvery).toBe(0);
     expect(olderRules(14).coneEvery).toBe(0);
-    expect(olderRules(15)).toEqual({});
+    expect(olderRules(15).coneEvery).toBeUndefined();
     const off = ride(2, 60 * 120, { ...CONES, coneEvery: 0 });
     expect(off.columns).toEqual([]);
     const s = createState(2, tuning);
