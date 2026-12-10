@@ -56,22 +56,24 @@ describe('mech patterns', () => {
   });
 
   /** The codes a model's painted parts carry (the whole numbers of aTint), and the share of its paint they cover. */
-  function codes(b: number, v = CAMO_PREVIEW): { codes: Set<number>; share: number; metal: number } {
+  function codes(b: number, v = CAMO_PREVIEW): { codes: Set<number>; share: number; metal: number; tint: number } {
     const m = variantModel(v, b, 'titan');
     const t = m.geos.paint!.attributes.aTint;
     const found = new Set<number>();
     let coded = 0;
+    let tint = 0;
     for (let i = 0; i < t.count; i++) {
       const c = Math.floor(t.getX(i));
       if (c) {
         found.add(c);
         coded++;
+        tint = Math.max(tint, t.getX(i) - c);
       }
     }
     const mt = m.geos.metal?.attributes.aTint;
     let metal = 0;
     if (mt) for (let i = 0; i < mt.count; i++) metal = Math.max(metal, mt.getX(i));
-    return { codes: found, share: coded / t.count, metal };
+    return { codes: found, share: coded / t.count, metal, tint };
   }
 
   it('a patterned mech wears one pattern over most of its paint, its dark parts and marks bare, nothing on its metal', () => {
@@ -110,6 +112,8 @@ describe('mech patterns', () => {
       const u = unpackCamo([...r.codes][0]);
       expect(w[0], `${faction} build ${b}`).toContain(u.pattern);
       expect(w[1], `${faction} build ${b}`).toContain(u.set);
+      // The hazard stripes are never tinted by the palette, on any part (each part goes back to its faction's tint).
+      if (faction === 'works') expect(r.tint, `${faction} build ${b}`).toBeLessThan(0.01);
     }
 });
 });

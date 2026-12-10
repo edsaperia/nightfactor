@@ -213,6 +213,8 @@ interface Frame {
   hurt: boolean;
   /** how far its torso is turned to stand (another pose), radians */
   pose: number;
+  /** how much of the palette's light its paint takes (Kit.tint): the parts go back to it after a light or a hazard mark */
+  tint: number;
   /** it faces you (its torso's own motion code says so, for turning toward the riders: motion.ts `mechTorsoYaw`) */
   toward?: boolean;
   /**
@@ -342,7 +344,7 @@ const UPPER: Record<MechDesign, Upper> = {
     k.tint = 0;
     for (let i = 0; i < 3; i++) k.box('glow', L.amber, [0, 2.4 * s + i * 0.45 * s, -1.61 * s], [2.2 * s, 0.1 * s, 0.02]);
     chevrons(k, -1.6 * s, 1.6 * s, 4.25 * s, -1.42 * s, 0.35 * s, 6);
-    k.tint = 0.6;
+    k.tint = f.tint;
     // A low armoured head sunk between the shoulders, one red slit across it.
     head(f, [0, 4.5 * s, -0.4 * s], () => {
       block(k, C.gunmetal, [0, 5.0 * s, -0.4 * s], [1.6 * s, 1.0 * s, 1.5 * s], 0.35);
@@ -366,7 +368,7 @@ const UPPER: Record<MechDesign, Upper> = {
           block(k, dim(paint, 0.8), [side * 4.6 * s, 0.6 * s, -1.0 * s], [0.35 * s, 4.6 * s, 3.0 * s], 0.12, [0.15, 0, 0]);
           k.tint = 0;
           chevrons(k, -1.2 * s, 1.2 * s, 0, 0, 0.3 * s, 4);
-          k.tint = 0.6;
+          k.tint = f.tint;
           k.box('glow', LX.reflect, [side * 4.79 * s, 2.4 * s, -0.75 * s], [0.01, 0.15 * s, 2.6 * s], [0.15, 0, 0]);
           k.tag([side * 4.79 * s, 0.6 * s, -1.0 * s], 2.2 * s, 1.6 * s, '-x', Math.floor(range(k.seeds, 0, 8)));
         } else {
@@ -390,7 +392,7 @@ const UPPER: Record<MechDesign, Upper> = {
     block(k, dim(paint, 0.8), [0, 1.0 * s, -0.2 * s], [2.2 * s, 1.2 * s, 2.0 * s], 0.25);
     k.tint = 0;
     k.box('glow', LX.reflect, [0, 3.6 * s, -1.21 * s], [3.4 * s, 0.1 * s, 0.02]);
-    k.tint = 0.6;
+    k.tint = f.tint;
     // A tall narrow head with three lenses in a triangle.
     head(f, [0, 4.6 * s, -0.2 * s], () => {
       block(k, C.gunmetal, [0, 5.25 * s, -0.2 * s], [1.0 * s, 1.4 * s, 1.3 * s], 0.3);
@@ -431,7 +433,7 @@ const UPPER: Record<MechDesign, Upper> = {
       k.tint = 0;
       k.box('glow', LX.reflectRed, [1.6 * s, 5.66 * s, 0.4 * s], [1.0 * s, 0.02, 0.25 * s]);
     });
-    k.tint = 0.6;
+    k.tint = f.tint;
     k.beam('metal', C.steel, [-1.4 * s, 4.4 * s, 1.6 * s], [-1.4 * s, 7.0 * s, 1.6 * s], 0.14 * s);
     // The dish hunts about on its mast like a second head.
     head(f, [-1.4 * s, 6.6 * s, 1.6 * s], () => {
@@ -459,7 +461,7 @@ const UPPER: Record<MechDesign, Upper> = {
       k.box('paint', C.gunmetal, [0, 4.85 * s, -0.4 * s], [2.6 * s, 0.5 * s, 1.4 * s]);
       for (const side of [-1, 1]) k.lamp([side * 1.0 * s, 5.2 * s, -0.4 * s], side > 0 ? 1 : 2, 0.3 * s);
     });
-    k.tint = 0.6;
+    k.tint = f.tint;
     for (const side of [-1, 1]) {
       const sh: V3 = [side * 2.8 * s, 3.9 * s, 0];
       k.sphere('paint', dim(paint, 0.85), [side * 3.0 * s, 4.1 * s, 0], [2.4 * s, 2.2 * s, 2.6 * s]);
@@ -477,7 +479,7 @@ const UPPER: Record<MechDesign, Upper> = {
         block(k, paint, [(el[0] + wr[0]) / 2, (el[1] + wr[1]) / 2, (el[2] + wr[2]) / 2], [1.9 * s, 2.8 * s, 1.9 * s], 0.2, [0.45, 0, 0]);
         k.tint = 0;
         k.box('glow', LX.reflect, [(el[0] + wr[0]) / 2 + side * 0.96 * s, (el[1] + wr[1]) / 2, (el[2] + wr[2]) / 2], [0.01, 0.2 * s, 1.4 * s], [0.45, 0, 0]);
-        k.tint = 0.6;
+        k.tint = f.tint;
         for (let c = 0; c < 3; c++) {
           const a = (c - 1) * 0.55;
           const root: V3 = [wr[0] + Math.sin(a) * 0.6 * s, wr[1] - 0.4 * s, wr[2] - 0.2 * s];
@@ -506,7 +508,7 @@ const UPPER: Record<MechDesign, Upper> = {
     block(k, dim(paint, 0.85), [0, 3.4 * s, -1.25 * s], [2.6 * s, 1.6 * s, 0.25 * s], 0.35);
     k.tint = 0;
     k.box('glow', L.screen, [0, 3.4 * s, -1.39 * s], [1.6 * s, 0.12 * s, 0.02]);
-    k.tint = 0.6;
+    k.tint = f.tint;
     block(k, C.gunmetal, [0, 1.0 * s, 0], [1.6 * s, 1.4 * s, 1.6 * s], 0.25);
     // A helm with a narrow visor, and one blade of a crest swept back.
     head(f, [0, 4.9 * s, -0.1 * s], () => {
@@ -514,7 +516,7 @@ const UPPER: Record<MechDesign, Upper> = {
       k.tint = 0;
       k.box('glow', L.screen, [0, 5.55 * s, -0.81 * s], [0.9 * s, 0.18 * s, 0.02]);
       k.box('glow', L.screen, [0, 5.55 * s, 0.61 * s], [0.6 * s, 0.1 * s, 0.02]);
-      k.tint = 0.6;
+      k.tint = f.tint;
       k.side('paint', C.gunmetal, [[-0.3 * s, 6.1 * s], [0.2 * s, 6.5 * s], [1.6 * s, 6.3 * s], [1.0 * s, 6.0 * s]], 0.12 * s);
     });
     for (const side of [-1, 1]) {
@@ -527,7 +529,7 @@ const UPPER: Record<MechDesign, Upper> = {
         // (Stronger at a distance: a lit edge along each plate, front and back.)
         k.tint = 0;
         for (const z of [-1, 1]) k.box('glow', i === 0 ? L.screen : LX.reflect, [at[0], at[1] - 0.1 * s, z * (1.31 - i * 0.1) * s], [(2.2 - i * 0.3) * s, 0.09 * s, 0.02], rot);
-        k.tint = 0.6;
+        k.tint = f.tint;
       }
       const el: V3 = [side * 3.3 * s, 1.6 * s, -0.2 * s];
       const wr: V3 = [side * 3.4 * s, -0.6 * s, -1.2 * s];
@@ -566,7 +568,7 @@ const UPPER: Record<MechDesign, Upper> = {
     slab(k, paint, [0, 2.5 * s, 0], 5.4 * s, 2.6 * s, 3.6 * s, 3.2 * s);
     k.tint = 0;
     k.tag([0, 2.3 * s, -1.61 * s], 2.4 * s, 1.4 * s, '-z', Math.floor(range(k.seeds, 0, 8)));
-    k.tint = 0.6;
+    k.tint = f.tint;
     // A head sunk low and forward between the shoulders, behind a cage, two amber eyes.
     head(f, [0, 3.4 * s, -1.4 * s], () => {
       block(k, C.gunmetal, [0, 3.9 * s, -1.6 * s], [1.6 * s, 1.2 * s, 1.4 * s], 0.3);
@@ -578,7 +580,7 @@ const UPPER: Record<MechDesign, Upper> = {
       k.sphere('paint', paint, [side * 3.2 * s, 4.0 * s, 0.1 * s], [3.0 * s, 2.6 * s, 3.0 * s]);
       k.tint = 0;
       k.box('glow', LX.reflect, [side * 3.2 * s, 4.0 * s, -1.45 * s], [2.2 * s, 0.2 * s, 0.02]);
-      k.tint = 0.6;
+      k.tint = f.tint;
       const el: V3 = [side * 3.9 * s, 1.4 * s, -0.6 * s];
       const wr: V3 = [side * 4.0 * s, -0.1 * s, -1.5 * s];
       // Each fist raised slowly and slammed down, the two in turn.
@@ -596,7 +598,7 @@ const UPPER: Record<MechDesign, Upper> = {
     k.cyl('paint', dim(paint, 0.65), [0, 3.4 * s, 2.0 * s], 1.4 * s, 3.4 * s, 'x', 14);
     k.tint = 0;
     for (const side of [-1, 1]) k.cyl('glow', f.b === 2 ? LX.ember : PLASMA, [side * 1.72 * s, 3.4 * s, 2.0 * s], 0.9 * s, 0.03, 'x', 14);
-    k.tint = 0.6;
+    k.tint = f.tint;
     for (const side of [-1, 1]) k.cyl('metal', C.dark, [side * 0.8 * s, 5.2 * s, 1.8 * s], 0.3 * s, 1.2 * s, 'y', 8);
     if (f.b === 2) fire(k, [0, 4.8 * s, 2.0 * s], 1.2 * s);
   },
@@ -608,7 +610,7 @@ const UPPER: Record<MechDesign, Upper> = {
     block(k, dim(paint, 0.8), [0, 2.6 * s, -1.5 * s], [3.4 * s, 2.4 * s, 0.3 * s], 0.2);
     k.tint = 0;
     chevrons(k, -1.5 * s, 1.5 * s, 1.6 * s, -1.66 * s, 0.35 * s, 6);
-    k.tint = 0.6;
+    k.tint = f.tint;
     // A squat dome of a head with a bar of small lights.
     head(f, [0, 4.0 * s, -0.3 * s], () => {
       k.sphere('paint', C.gunmetal, [0, 4.6 * s, -0.3 * s], [1.8 * s, 1.3 * s, 1.8 * s]);
@@ -627,7 +629,7 @@ const UPPER: Record<MechDesign, Upper> = {
         }
         k.box('glow', LX.reflect, [side * (3.0 * s + 1.21 * s), 5.0 * s, 0.2 * s], [0.01, 0.2 * s, 2.6 * s]);
       });
-      k.tint = 0.6;
+      k.tint = f.tint;
       const el: V3 = [side * 3.3 * s, 1.5 * s, -0.3 * s];
       k.cyl('metal', C.gunmetal, sh, 0.8 * s, 1.2 * s, 'x', 12);
       k.beam('paint', C.gunmetal, sh, el, 0.85 * s, 0.85 * s);
@@ -681,9 +683,9 @@ export function heavyMech(k: Kit, H: number, b: number, rng: Rng, design: MechDe
   const s = H / 12;
   const st = STANCE[design];
   const hipY = H * st.hip;
-  const f: Frame = { k, s, paint, b, live: b !== 2, moves: true, hurt: b === 2, pose: b === 1 ? 0.35 : 0, toward, foot: foot && { side: toward ? (-foot.side as -1 | 1) : foot.side, stomp: foot.stomp } };
+  const f: Frame = { k, s, paint, b, live: b !== 2, moves: true, hurt: b === 2, pose: b === 1 ? 0.35 : 0, tint: look ? look.tint : 0.6, toward, foot: foot && { side: toward ? (-foot.side as -1 | 1) : foot.side, stomp: foot.stomp } };
   k.trim = look ? look.trim : 0.5;
-  k.tint = look ? look.tint : 0.6;
+  k.tint = f.tint;
   if (look) livery(k, look, s, rng);
   // A pattern and colour set chosen outright (the garage's sheet of them).
   if (dress) k.camo = packCamo(dress.pattern, dress.set, s, Math.floor(range(rng, 0, 8)));
@@ -720,7 +722,7 @@ export function felledMech(k: Kit, box: { L: number; W: number; H: number }, lan
   const H = 12 * s;
   const st = STANCE[design];
   const hipY = H * st.hip;
-  const f: Frame = { k, s, paint, b, live: false, moves: false, hurt: false, pose: 0 };
+  const f: Frame = { k, s, paint, b, live: false, moves: false, hurt: false, pose: 0, tint: 0.6 };
   const X = (x: number): number => cx + x * hw;
   k.trim = 0.5;
   k.tint = 0.6;
