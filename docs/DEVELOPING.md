@@ -4,7 +4,7 @@ How to run the game is in the [README](../README.md#run-it). This file holds the
 
 ## Every URL switch
 
-Every switch the code reads from the address, by page: what it does, where it is read (under `src/`), and where it is described. **Undocumented** marks a switch found in the code and described nowhere else. Most switches change only the look and are for review; the ones that change the run (seed, score, rules) are marked *run*. A new switch gets a row here in the PR that adds it.
+Every switch the code reads from the address, by page: what it does, where it is read (under `src/`), and where it is described. *here* marks a switch described only in this table. Most switches change only the look and are for review; the ones that change the run (seed, score, rules) are marked *run*. A new switch gets a row here in the PR that adds it.
 
 ### The game (`/`)
 
@@ -21,7 +21,7 @@ Every switch the code reads from the address, by page: what it does, where it is
 | `?tutorial` | starts on the title card even with other switches given | `main.ts` | [SCREENS](SCREENS.md) |
 | `?replay=CODE` | plays a run back to its pause | `main.ts` | [below](#useful-addresses), [SCREENS](SCREENS.md) |
 | `&replaylead=9` | plays the replay's last 9 s on screen (2 by default) | `main.ts` | [SCREENS](SCREENS.md) |
-| `?slow=0.1` | runs everything at that fraction of the speed, to look closely at animations | `main.ts` | **undocumented** |
+| `?slow=0.1` | runs everything, rules and drawing, at that fraction of the speed (0.1 a tenth), to look closely at animations; like `?seed`, it skips the title card | `main.ts` | here |
 | `?speed=150` | rides at that speed whatever the number (*run*, for looking only) | `main.ts` | [below](#useful-addresses) |
 | `?tune` | opens the options panel at the start | `main.ts` | [SCREENS](SCREENS.md#the-options-panel) |
 | `?set=classic` | the named obstacle mix (*run*) | `obstacleMix.ts` | [below](#useful-addresses), [RULES](RULES.md#the-obstacle-mix) |
@@ -47,7 +47,7 @@ Every switch the code reads from the address, by page: what it does, where it is
 | `?pairs=often` | every lone big machine that can is given an opponent; `=0` none (*run*) | `main.ts` | [below](#useful-addresses), [RULES](RULES.md#fighting-pairs-placed-on-purpose) |
 | `?stage=near` | a thing of each size tier in every lane no bike rides in | `main.ts` | [below](#useful-addresses) |
 | `?ramp=near` | a jump ramp 150 m ahead; `=often` one every 300 to 500 m (*run*) | `main.ts` | [below](#useful-addresses) |
-| `?runupclear=0` | sets `rampRunupClear` (0: only the old 40 m kept clear before a ramp) (*run*) | `main.ts` | **undocumented** (the setting is in [RULES](RULES.md#nothing-stands-on-the-run-up)) |
+| `?runupclear=0` | sets `tuning.rampRunupClear` for the run: 0 keeps only the old 40 m clear before each ramp, the drawing fixing the run-up's length as before (*run*) | `main.ts` | here; the setting in [RULES](RULES.md#nothing-stands-on-the-run-up) |
 | `?wall=near` | a smash wall of 2s 150 m ahead (`near3`, `near5`, `mixed`, …) (*run*) | `main.ts` | [below](#useful-addresses) |
 | `?fork=split` | a fork 220 m ahead whose divide runs past the lead bike (`splitup`) (*run*) | `main.ts` | [below](#useful-addresses) |
 | `?drop=near` | the road comes down a level at a fork 220 m ahead, a broken deck (*run*) | `main.ts` | [below](#useful-addresses) |
@@ -80,9 +80,9 @@ Every switch the code reads from the address, by page: what it does, where it is
 | `?follow=0.5` | how far the camera follows the bikes across the road | `main.ts` | [GLOSSARY](GLOSSARY.md) |
 | `?lanefit=0` | the camera pulls back by metres, not by lanes | `main.ts` | [below](#useful-addresses) |
 | `?bodies=0` | riders without the game body | `main.ts` | [GLOSSARY](GLOSSARY.md) |
-| `?plain` | no reflections and no surface texture on the bikes | `main.ts` | **undocumented** |
-| `?noenv` | no reflections on the bikes | `main.ts` | **undocumented** |
-| `?notex` | no surface texture on the bikes | `main.ts` | **undocumented** |
+| `?plain` | draws the bikes without their reflections and their surface texture (`bikeDetail` in `src/render/bike.ts`, the switches for a bike's costlier surface parts), to see what a struggling device gains | `main.ts` | here |
+| `?noenv` | the bikes without their reflections only (`bikeDetail.reflections`) | `main.ts` | here |
+| `?notex` | the bikes without their surface texture only (`bikeDetail.texture`) | `main.ts` | here |
 | `?nohl` | no headlights in any shader | `render/headlights.ts` | [PERFORMANCE](PERFORMANCE.md) |
 | `?peel=0` | the lane peel off | `main.ts` | [below](#useful-addresses) |
 | `?calm=0` | calm lane changes off | `main.ts` | [below](#useful-addresses) |
@@ -152,16 +152,16 @@ The debug panel itself opens with `/#debug` (a hash, not a switch).
 | `&camo=0` | the whole-body patterns (0, 1, 2) | `garageCatalogue.ts` | [below](#useful-addresses) |
 | `&line=0` | line mechs from the generator | `garageCatalogue.ts` | [below](#useful-addresses) |
 | `&cols=4` | cells a row | `garage.ts`, `garageCatalogue.ts`, `garageFaces.ts` | [below](#useful-addresses) |
-| `&hazard=0` | the catalogue's hazard look's strength | `garageCatalogue.ts` | **undocumented** |
-| `&variation=1` | which variation of each model | `garageCatalogue.ts` | **undocumented** |
+| `&hazard=0` | how much of the hazard look the catalogue draws (`Obstacles.hazard`): 0 the look before it, 1 all of it, as the debug panel's *hazard* | `garageCatalogue.ts` | here |
+| `&variation=1` | builds each model of the page from another seed (its variation; 0 by default), to see more of what its dice give | `garageCatalogue.ts` | here |
 | `&hzcalm`, `&mechmotion`, `&mechtrack`, `&obstaclemotion` | as in the game | `garageCatalogue.ts` | above |
 | `?obstacles` | what stands for each prime; `=close` each on its own | `garage.ts` | [below](#useful-addresses) |
 | `&from=6&count=6` | which cells, and how many | `garage.ts`, `garageFaces.ts` | [below](#useful-addresses) |
 | `?palettes` | every palette's prime scale | `garage.ts` | [below](#useful-addresses) |
 | `?sky=`, `&palette=` | as in the game | `garage.ts` | above |
-| `?faces` | a sheet of riders' faces; `=helmets` in helmets | `garage.ts`, `garageFaces.ts` | **undocumented** |
-| `&far` | the faces sheet from further off | `garageFaces.ts` | **undocumented** |
-| `&rows=4` | the faces sheet's rows | `garageFaces.ts` | **undocumented** |
+| `?faces` | bare-headed riders close up, each from the front and from three-quarters, with the face gear they wear; `?faces=helmets` the helmets (`&palette=` another palette, `&from=40` another first seed) | `garage.ts`, `garageFaces.ts` | here |
+| `&far` | the faces sheet's heads as they are made in play (at most four materials a head), not the close-up detail | `garageFaces.ts` | here |
+| `&rows=4` | the faces sheet's rows (4 by default; `&cols` its columns) | `garageFaces.ts` | here |
 
 ### The rhythm test page (`/rhythm.html`)
 
