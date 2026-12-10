@@ -498,7 +498,7 @@ function layVehicle(
   lying: Lying,
   draw: (k: Kit) => void,
   body?: number,
-  place?: (len: number, across: number) => number,
+  place?: (len: number, across: number) => { dz: number; yaw: number },
 ): number {
   const b = boundsOf(draw);
   const len = b.max.z - b.min.z;
@@ -507,8 +507,12 @@ function layVehicle(
   const cx = (b.min.x + b.max.x) / 2;
   const tall = Math.min(height, body ?? height);
   const cz = (b.min.z + b.max.z) / 2;
-  // `place`: how far along the road to move it, from its own footprint (layDiagonal).
-  if (place) at = [at[0], at[1], at[2] + place(len, lying === 'side' ? tall : width)];
+  // `place`: how far along the road to move it and how to turn it, from its own footprint (layDiagonal).
+  if (place) {
+    const p = place(len, lying === 'side' ? tall : width);
+    at = [at[0], at[1], at[2] + p.dz];
+    yaw = p.yaw;
+  }
   const lean = yaw >= 0 ? 1 : -1;
   const centred = () =>
     k.frame([-cx, 0, -cz], [0, 0, 0], 1, () => draw(k));
@@ -528,15 +532,19 @@ function layVehicle(
  * model is built from the leftmost lane's box centre (that lane draws it, at its own distance along the road); each
  * other lane's box stands where the rules stand that lane's obstacle. Faces either way. Returns how tall it stands.
  */
-export function layDiagonal(k: Kit, box: Box, lanes: number, slant: 1 | -1, lying: Lying, draw: (k: Kit) => void, body?: number, facing = 1): number {
+export function layDiagonal(k: Kit, box: Box, lanes: number, slant: 1 | -1, lying: Lying, draw: (k: Kit) => void, facing = 1): number {
   const g = diagonalOf(box.L * 2, box.W * 2, lanes, COLUMN, box.L, slant);
   if (!g) throw new Error(`no diagonal across ${lanes} lanes for a box ${box.L * 2} long`);
-  // Its own size differs a little from its class's box (a refuse truck's loader, a robo-bus's width, an armoured
-  // carrier's hull on its side): slid along its length so that its own front edge over every lane is in the front half
-  // of that lane's box, as near its end as it can be.
-  const place = (len: number, across: number): number => {
-    const bands = frontBands(len, across, g.turn, lanes, COLUMN);
-    if (!bands) return 0;
+  // Its own size differs a little from its class's box (a refuse truck's loader, a robo-bus's width, a tram's
+  // pantograph lying on the road beside it): turned by its own size, at its full size, so its own footprint reaches
+  // its lanes' outer edges and no further (nothing of it below 2.5 m in a lane the rules leave open: the coordinator,
+  // 2026-12-10), then moved along the road so that its own front edge over every lane is in the front half of that
+  // lane's box, as near its end as it can be.
+  const place = (len: number, across: number): { dz: number; yaw: number } => {
+    const own = diagonalOf(len, across, lanes, COLUMN, box.L, slant) ?? g;
+    const bands = frontBands(len, across, own.turn, lanes, COLUMN);
+    const yaw = own.turn + (facing < 0 ? Math.PI : 0);
+    if (!bands) return { dz: 0, yaw };
     let hi = Infinity;
     let lo = -Infinity;
     bands.forEach((f, i) => {
@@ -545,9 +553,10 @@ export function layDiagonal(k: Kit, box: Box, lanes: number, slant: 1 | -1, lyin
     });
     // (Where both cannot hold, its edge in every lane's box comes first: a front a little nearer than a box's end is
     // met a moment early, one behind its box would leave the lane open.)
-    return lo <= hi ? hi : lo;
+    return { dz: lo <= hi ? hi : lo, yaw };
   };
-  return layVehicle(k, [g.x, 0, -g.boxes[0]], g.turn + (facing < 0 ? Math.PI : 0), lying, draw, body, place);
+  // (On its side its footprint is its whole height, what stands on its roof lying on the road with it.)
+  return layVehicle(k, [g.x, 0, -g.boxes[0]], g.turn, lying, draw, undefined, place);
 }
 
 /** Where each lane's box stands along the road for a diagonal piece of this class box, relative to the leftmost lane's (model units, + toward the bikes). */
@@ -568,7 +577,6 @@ function longDiagonal(
   lanes: 2 | 3 | 4,
   lyings: Lying[],
   draw: (k: Kit, box: Box, rng: Rng) => { debris: number; light?: THREE.Color; lightPower: number },
-  bodyOf?: (box: Box) => number,
   /** which way it faces: either, from the build's dice; or always one way (1 or -1, its frame's), whichever end is nearer */
   faces: 0 | 1 | -1 = 0,
 ): Variant {
@@ -585,7 +593,7 @@ function longDiagonal(
       const top = layDiagonal(k, box, lanes, slant, lying, (kk) => {
         const got = draw(kk, box, makeRng(seed));
         if (kk === k) out = got;
-      }, bodyOf?.(box), facing);
+      }, facing);
       return { top, ...out };
     },
   };
@@ -599,7 +607,7 @@ function truckDiagonal(id: string, name: string, classes: ('truck' | 'heavy')[],
     truck(k, { kind, len: box.L * 2, width: box.W * 2, height: box.H, paint });
     k.tint = 0;
     return { debris: paint, lightPower };
-  }, (box) => box.H, faces);
+  }, faces);
 }
 
 const BUS_PAINTS = [FADED.dullRed, FADED.bleachedBlue, FADED.cream, FADED.sage, FADED.mustard, FADED.teal];
@@ -615,26 +623,29 @@ const LONG_DIAGONAL: Variant[] = ([2, 3, 4] as const).flatMap((lanes) => [
   ...(lanes === 4 ? [] : [
     truckDiagonal('bus', 'bus', ['truck'], lanes, 'bus', ['upright', 'side', 'roof'], BUS_PAINTS),
     truckDiagonal('box-truck', 'box truck', ['truck'], lanes, 'box', ['upright', 'side', 'roof'], [FADED.offWhite, FADED.sage, FADED.slate, FADED.dullRed, FADED.cream], 24),
-    truckDiagonal('refuse', 'refuse truck', ['truck'], lanes, 'refuse', ['upright', 'side'], [FADED.sage], 24),
+    truckDiagonal('refuse', 'refuse truck', ['truck'], lanes, 'refuse', lanes === 3 ? ['upright'] : ['upright', 'side'], [FADED.sage], 24),
     truckDiagonal('fire-engine', 'fire engine', ['truck'], lanes, 'fire', ['upright', 'side'], [FADED.dullRed], 30),
     truckDiagonal('flatbed', 'container on a flatbed', ['truck'], lanes, 'flatbed', ['upright', 'side'], [FADED.slate], 24),
     // (Across two lanes on its wheels only: it is a little longer and wider than its class's box, and on its side reaches over.)
-    longDiagonal('robo-bus', 'derelict robo-bus', ['truck'], lanes, lanes === 2 ? ['upright'] : ['upright', 'side'], (k, _box, rng) => {
+    // (On its wheels only: on its side the pod on its roof lies on the road beside it, and its body falls short of a lane.)
+    longDiagonal('robo-bus', 'derelict robo-bus', ['truck'], lanes, ['upright'], (k, _box, rng) => {
       const out = BUILDERS.bus(k, 0, rng);
       return { debris: out.debris, light: out.light, lightPower: out.lightPower ?? 26 };
-      // (Its body is 2.75 tall; the pod on its roof stands higher.)
-    }, () => 2.75),
+    }),
   ]),
   // (Across two lanes, on the shallowest diagonal, a tanker on its side or roof and a lorry on its side leave daylight
   // under their curved flanks at a bike's height: there on their wheels, the lorry on its roof too.)
-  // (Across two lanes, one way round only: turned the other, its rounded tank end leaves a sliver of the lane open.)
-  truckDiagonal('tanker', 'tanker', ['heavy'], lanes, 'tanker', lanes === 2 ? ['upright'] : ['upright', 'side'], [FADED.offWhite], 30, lanes === 2 ? -1 : 0),
-  truckDiagonal('artic', 'articulated lorry', ['heavy'], lanes, 'artic', lanes === 2 ? ['upright', 'roof'] : ['upright', 'side'], LORRY_PAINTS),
-  truckDiagonal('transporter', 'car transporter', ['heavy'], lanes, 'transporter', ['upright', 'side'], [FADED.slate]),
-  truckDiagonal('tram', 'tram', ['heavy'], lanes, 'tram', ['upright', 'side'], [FADED.cream, FADED.sage], 30),
+  // (Not across two lanes: on the shallowest diagonal its rounded tank end leaves a sliver of a lane open; on its side
+  // across three neither.)
+  ...(lanes === 2 ? [] : [truckDiagonal('tanker', 'tanker', ['heavy'], lanes, 'tanker', ['upright'], [FADED.offWhite], 30)]),
+  truckDiagonal('artic', 'articulated lorry', ['heavy'], lanes, 'artic', lanes === 2 ? ['upright', 'roof'] : lanes === 3 ? ['upright'] : ['upright', 'side'], LORRY_PAINTS),
+  // (On their wheels only: on its side a transporter's top deck, a tram's pantograph, lies on the road beside it and its
+  // body falls short of a lane.)
+  truckDiagonal('transporter', 'car transporter', ['heavy'], lanes, 'transporter', lanes === 4 ? ['upright', 'side'] : ['upright'], [FADED.slate]),
+  truckDiagonal('tram', 'tram', ['heavy'], lanes, 'tram', ['upright'], [FADED.cream, FADED.sage], 30),
   // (Not the leaking hydrogen tanker: the old ladder's model, longer than its class's box and gapped on its side.)
   // (On its wheels only: on its side its sloped hull leaves daylight at a bike's height.)
-  longDiagonal('apc', 'armoured personnel carrier', ['heavy'], lanes, ['upright'], (k, box) => {
+  longDiagonal('apc', 'armoured personnel carrier', ['heavy'], lanes, ['upright', 'side'], (k, box) => {
     apc(k, [0, 0, 0], box.L * 2 * 0.9, box.W * 2.2, box.H * 0.95, 0);
     return { debris: 0x4e5636, lightPower: 24 };
   }),

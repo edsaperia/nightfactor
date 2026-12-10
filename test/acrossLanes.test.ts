@@ -17,6 +17,10 @@ import { tuning } from '../src/sim/tuning';
 
 /** Ride height in model units (as test/solidLanes.test.ts: about 1.5 m drawn). */
 const RIDE_TOP = 0.95;
+/** 2.5 m drawn, in model units (1.25 larger): below it nothing may reach outside a piece's lanes. */
+const OPEN_TOP = 2.5 / 1.25;
+/** How far past its outer lane's edge a vertex may be (model units, 4 cm drawn): rounding, not a part. */
+const EDGE_SLACK = 0.03;
 const material = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
 const caster = new THREE.Raycaster();
 const solidOf = (m: Model) => (['paint', 'metal'] as const).map((s) => m.geos[s]).filter((g): g is THREE.BufferGeometry => !!g).map((g) => new THREE.Mesh(g, material));
@@ -32,7 +36,10 @@ const variant = (id: string) => {
 
 describe('long vehicles on a diagonal across lanes', () => {
   it('every long vehicle of the large classes comes on a diagonal across two lanes, on its wheels, and most on their sides', () => {
-    for (const id of LONG) {
+    // The tanker is the exception: turned flat enough to stay inside two lanes, its rounded tank end leaves the
+    // nearer lane open at ride height, so it comes across three and four only.
+    expect(CATALOGUE.some((v) => v.id === 'tanker-across2')).toBe(false);
+    for (const id of LONG.filter((id) => id !== 'tanker')) {
       expect(variant(id).lanes).toBe(1);
       const d = variant(`${id}-across2`);
       expect(d.diagonal).toBe(true);
@@ -40,9 +47,10 @@ describe('long vehicles on a diagonal across lanes', () => {
       expect(d.classes).toEqual(variant(id).classes);
       const lyings = Array.from({ length: d.builds }, (_, b) => d.buildName!(b));
       expect(lyings.some((n) => n.startsWith('on its wheels'))).toBe(true);
-      // (Across two lanes, on the shallowest diagonal, a tanker or lorry on its side leaves daylight under its curved flank,
-      // and the robo-bus on its side reaches over its lanes: those on their wheels, the lorry on its roof too.)
-      if (!['tanker', 'artic', 'robo-bus'].includes(id)) expect(lyings.some((n) => n.startsWith('on its side'))).toBe(true);
+      // (Turned by its own footprint to stay inside two lanes, the lorry and the car transporter on their sides leave a
+      // lane open at ride height, and the robo-bus on its side reaches out of its lanes below 2.5 m: those come on their
+      // wheels, the lorry on its roof too.)
+      if (!['artic', 'robo-bus', 'transporter'].includes(id)) expect(lyings.some((n) => n.startsWith('on its side'))).toBe(true);
     }
     // The longest across three, and the heavy class's across four too (the large class's are too short to reach).
     for (const id of ['bus', 'artic', 'tanker', 'transporter', 'tram']) expect(variant(`${id}-across3`).diagonal).toBe(true);
@@ -90,15 +98,15 @@ describe('long vehicles on a diagonal across lanes', () => {
         for (const m of meshes) {
           const p = m.geometry.attributes.position;
           for (let i = 0; i < p.count; i++) {
-            if (p.getY(i) > RIDE_TOP) continue;
+            if (p.getY(i) >= OPEN_TOP) continue;
             minX = Math.min(minX, p.getX(i));
             maxX = Math.max(maxX, p.getX(i));
           }
         }
-        // Up to a rider's shoulders, nothing of it beyond its lanes but a bumper or a loader: at its full size a vehicle
-        // a little longer than its class's box (a refuse truck's loader, a fire engine's ladder) reaches up to 15% of a lane over.
-        const edge = COLUMN / 2 + COLUMN * 0.15;
-        if (minX < -edge || maxX > (v.lanes - 1) * COLUMN + edge) bad.push(`${what}: reaches ${minX.toFixed(2)} to ${maxX.toFixed(2)} across`);
+        // Nothing of it below 2.5 m reaches into a lane the rules leave open (the coordinator's review, 2026-12-10: a nose in
+        // an open lane would have players dodge needlessly or ride through a truck); a raised ladder above may.
+        const edge = COLUMN / 2 + EDGE_SLACK;
+        if (minX < -edge || maxX > (v.lanes - 1) * COLUMN + edge) bad.push(`${what}: reaches ${minX.toFixed(2)} to ${maxX.toFixed(2)} across below 2.5 m`);
       }
     }
     expect(bad).toEqual([]);
