@@ -2,7 +2,7 @@
 /**
  * Frames of the mechs beside the road (src/render/roadside.ts; Ed, 2026-12-10, question 571), from the riders' camera,
  * on the scene harness: the road kept clear of obstacles (so the ride never ends), the run stepped and shot every
- * `--every` steps while any scenery mech is in view, with how many are shown.
+ * `--every` steps while any scenery mech is in view, with how many are shown and which pairs fight (duels.ts).
  *
  *   node scripts/roadside-frames.cjs [--dist DIR] [--out DIR] [--size desktop|phone] [--query "score=113&roadside=often"] [--steps 1800] [--every 120]
  */
@@ -34,9 +34,11 @@ const { start } = require('./scene.cjs');
     if ((step + 10) % o.every) continue;
     const n = await s.page.evaluate(() => window.battlebike.view.roadside.shown);
     if (!n) continue;
+    // (and the fights among them: duels.ts's pairs, fighter ids)
+    const fights = await s.page.evaluate(() => window.battlebike.view.obstacles.duels.fighting);
     const file = path.join(o.out, `${o.size}-${String(step + 10).padStart(4, '0')}.png`);
     await s.shoot(file);
-    console.log(file, `${n} shown`);
+    console.log(file, `${n} shown`, fights.length ? `fighting ${JSON.stringify(fights)}` : '');
   }
   await h.close();
 })().catch((e) => { console.error(e); process.exit(1); });

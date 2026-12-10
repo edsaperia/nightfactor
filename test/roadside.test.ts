@@ -67,7 +67,7 @@ describe('mechs beside the road', () => {
     for (let item = 0; item < 200; item++) expect(roadsideScene(item, 0)).toBeNull();
   });
 
-  it('scenes are of one faction; drills and batteries repeat one model; batteries are missile mechs with their own parts', () => {
+  it('scenes are of one faction (a pair, two fighting); drills and batteries repeat one model; batteries are missile mechs with their own parts', () => {
     const kinds = new Set<string>();
     let sentinels = 0;
     for (let item = 0; item < 3000; item++) {
@@ -75,7 +75,8 @@ describe('mechs beside the road', () => {
       kinds.add(s.kind);
       if (s.kind === 'sentinel') sentinels++;
       const factions = new Set(s.members.map((m) => Math.floor(m.build / 6) % 6));
-      expect(factions.size, `${s.kind} at ${item}`).toBe(1);
+      // (a pair is two factions fighting: test/roadsideFights.test.ts)
+      expect(factions.size, `${s.kind} at ${item}`).toBe(s.kind === 'pair' ? 2 : 1);
       expect(s.d).toBeGreaterThanOrEqual(item * ROADSIDE.spacing);
       expect(s.d).toBeLessThan((item + 0.5) * ROADSIDE.spacing);
       if (s.kind === 'drill' || s.kind === 'battery') {

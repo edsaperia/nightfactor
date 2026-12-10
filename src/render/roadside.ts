@@ -90,6 +90,14 @@ export const FOES = {
   gunners: [1, 5],
 };
 
+/**
+ * The fighter id (duels.ts, negative, never an obstacle's nor an opponent's, `-1 - id`) of a scene's mech: a roadside
+ * scene's member `i` at place `item`, or a river set piece's member at the crossing starting at `start` (river).
+ */
+export function sceneFid(item: number, i: number, river = false): number {
+  return -((river ? 2e9 : 1e9) + Math.floor(item) * 8 + i);
+}
+
 /** The default share of the fights (look.duels), against which `FOES.pick` is scaled. */
 const DUELS_DEFAULT = 0.35;
 
@@ -115,6 +123,8 @@ export interface Member {
 }
 export interface Scene {
   item: number;
+  /** which of its members fight each other (their indices), as staged pairs (duels.ts) */
+  foes?: [number, number][];
   /** where along the road it starts (its first mech), metres */
   d: number;
   side: -1 | 1;
@@ -125,6 +135,8 @@ export interface Scene {
 // (Each scene is an event, rare enough: the more spectacular kinds the commoner, Ed's question 577.)
 const KINDS: [SceneKind, number][] = [['sentinel', 0.1], ['lineup', 0.3], ['drill', 0.25], ['battery', 0.25], ['pair', 0.1]];
 const HAILSTORM = 5;
+/** the gunners among the designs (MECH_DESIGNS' order): Longbow and Hailstorm */
+const GUNNERS = [1, 5];
 /** Where a scene's place is taken, it tries these shifts along the road (metres), in turn. */
 const SHIFTS = [0, 25, 50, -25, 75];
 const PRESET_SEED = 7;
@@ -143,6 +155,7 @@ export function roadsideScene(item: number, share: number): Scene | null {
     }
     r -= w;
   }
+  if (ROAD_FORCE && KINDS.some(([k]) => k === ROAD_FORCE)) kind = ROAD_FORCE as SceneKind;
   const faction = Math.floor(h(404) * 6);
   const design = Math.floor(h(405) * 6);
   const seed = Math.floor(h(406) * 7);
@@ -164,7 +177,15 @@ export function roadsideScene(item: number, share: number): Scene | null {
     const n = 2 + Math.floor(h(409) * 2);
     members = Array.from({ length: n }, () => ({ build: build(HAILSTORM, PRESET_SEED), variation: v, facing: 'up' as Facing }));
   } else {
-    members = [0, 1].map((i) => ({ build: build((design + i * 3) % 6, (seed + i) % 7), variation: v + i, facing: 'road' as Facing }));
+    // A pair of two factions fighting (the coordinator, 2026-12-10, after Ed's fights): face to face along the roadside,
+    // the nearer a gunner (Longbow or Hailstorm) so they fight with guns, its opponent any design of another faction.
+    const other = (faction + 1 + Math.floor(h(411) * 5)) % 6;
+    const gunner = GUNNERS[Math.floor(h(412) * 2)];
+    members = [
+      { build: gunner + 6 * faction + 36 * seed, variation: v, facing: 'up' },
+      { build: ((design + 3) % 6) + 6 * other + 36 * ((seed + 1) % 7), variation: v + 1, facing: 'down' },
+    ];
+    return { item, d: item * ROADSIDE.spacing + h(410) * ROADSIDE.spacing * 0.5, side, kind, members, foes: [[0, 1]] };
   }
   return { item, d: item * ROADSIDE.spacing + h(410) * ROADSIDE.spacing * 0.5, side, kind, members };
 }
@@ -187,9 +208,13 @@ export type RiverKind = 'none' | 'lone' | 'ford' | 'crossing' | 'battery' | 'sta
 export interface RiverScene {
   kind: RiverKind;
   members: RiverMember[];
+  /** which of its members fight each other (their indices), as staged pairs (duels.ts) */
+  foes?: [number, number][];
 }
 // (Not every crossing has a set piece, and not every one is big: Ed, 2026-12-10, "variety, some have nothing, some just
 // have one just moving".)
+/** `?roadscene=pair` (or any kind) makes every roadside scene that kind, for review. */
+const ROAD_FORCE = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('roadscene') : null;
 /** `?riverscene=ford` (or any kind) gives every crossing that set piece, for review. */
 const RIVER_FORCE = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('riverscene') : null;
 const RIVER_KINDS: [RiverKind, number][] = [['none', 0.25], ['lone', 0.2], ['ford', 0.15], ['crossing', 0.1], ['battery', 0.1], ['standoff', 0.1], ['field', 0.1]];
@@ -261,9 +286,12 @@ export function riverScene(start: number, end: number): RiverScene {
       members.push({ build: b, variation: v, facing: 'down', side, out: C.clear + 4 + c * 21, d, lo: d, hi: d, walk: 0, wading: true });
     }
   } else if (kind === 'standoff') {
+    // Two factions' lines either side of the water, exchanging fire across it (the coordinator, 2026-12-10): each mech on
+    // the near quay with the one facing it on the far quay, the far line gunners so every pair fights with guns.
     const other = (faction + 1 + Math.floor(h(509) * 5)) % 6;
     line(side, start - 22, 3, 'up', (i) => build((design + i) % 6, faction, (seed + i) % 7), false);
-    line(side, end + 22, 3, 'down', (i) => build((design + i + 3) % 6, other, (seed + i + 3) % 7), false);
+    line(side, end + 22, 3, 'down', (i) => build(GUNNERS[(i + Math.floor(h(511) * 2)) % 2], other, (seed + i + 3) % 7), false);
+    return { kind, members, foes: [[0, 3], [1, 4], [2, 5]] };
   }
   return { kind, members };
 }
@@ -310,6 +338,9 @@ export function reachOf(f: Footprint, yaw: number): { across: number; along: num
   return { across: f.lowX * c + f.lowZ * n, along: f.spanZ * c + f.spanX * n };
 }
 
+/** A scene's mech placed beside the road: its model, where it stands, and (a fighting pair's) its fighter id and partner. */
+interface Placed { key: string; model: Model; x: number; d: number; yaw: number; fid?: number; partner?: number }
+
 export class Roadside {
   private holders: SceneryHolder[] = [];
   /** which member each holder shows ("item:index") */
@@ -339,8 +370,8 @@ export class Roadside {
   }
 
   /** Place a scene's mechs from `d` on: their places, 'wait' while a model waits for the build budget, or null. */
-  private place(scene: Scene, d: number, world: World, scale: number): { key: string; model: Model; x: number; d: number; yaw: number }[] | 'wait' | null {
-    const placed: { key: string; model: Model; x: number; d: number; yaw: number }[] = [];
+  private place(scene: Scene, d: number, world: World, scale: number): Placed[] | 'wait' | null {
+    const placed: Placed[] = [];
     for (const [i, m] of scene.members.entries()) {
       const model = this.model(m);
       if (!model) return 'wait';
@@ -356,14 +387,14 @@ export class Roadside {
   }
 
   /** the scenes decided on, each mech's place along the road and across it: kept until the scene has passed */
-  private accepted = new Map<number, { key: string; model: Model; x: number; d: number; yaw: number }[]>();
+  private accepted = new Map<number, Placed[]>();
 
   /** the river crossings' set pieces decided on, by the crossing's start, and when (this clock) */
   private rivers = new Map<number, { scene: RiverScene; models: (Model | null)[]; since: number }>();
   private clock = 0;
 
   update(dist: number, dt: number, world: World, state: SimState, share: number, crossings: readonly Crossing[]): void {
-    const want: { key: string; model: Model; at: THREE.Vector3; yaw: number; scale: number }[] = [];
+    const want: { key: string; model: Model; at: THREE.Vector3; yaw: number; scale: number; fid?: number; partner?: number }[] = [];
     // (A long first frame, or a frame after a pause, does not make the walkers jump.)
     this.clock += Math.min(Math.max(dt, 0), 0.1);
     const on = share > 0 && state.score >= ROADSIDE.from;
@@ -392,7 +423,11 @@ export class Roadside {
           const t = this.clock - r.since;
           const d = Math.max(m.lo, Math.min(m.hi, m.d + m.walk * t));
           const y = world.roadsideGround - (m.wading ? RIVER.depth + C.wade : 0);
-          want.push({ key: `river:${c.start}:${i}`, model, at: new THREE.Vector3(m.side * (world.roadHalfWidth + m.out), y, -(d - dist)), yaw: yawOf(m.facing, m.side), scale: rscale });
+          // (a standoff's pairs fight across the water: their fighter ids and partners, duels.ts)
+          const foe = r.scene.foes?.find((f) => f.includes(i));
+          const fid = foe ? sceneFid(c.start, i, true) : undefined;
+          const partner = foe ? sceneFid(c.start, foe[0] === i ? foe[1] : foe[0], true) : undefined;
+          want.push({ key: `river:${c.start}:${i}`, model, at: new THREE.Vector3(m.side * (world.roadHalfWidth + m.out), y, -(d - dist)), yaw: yawOf(m.facing, m.side), scale: rscale, fid, partner });
         }
       }
     }
@@ -409,7 +444,7 @@ export class Roadside {
         }
         // Its mechs one after another along the road, each its own length apart; all or none. Where the roadside is
         // taken it tries a little further along or back.
-        let placed: { key: string; model: Model; x: number; d: number; yaw: number }[] | null = null;
+        let placed: Placed[] | null = null;
         let waiting = false;
         for (const shift of SHIFTS) {
           const tried = this.place(scene, scene.d + shift, world, scale);
@@ -422,14 +457,24 @@ export class Roadside {
             break;
           }
         }
-        if (placed) this.accepted.set(item, placed);
+        if (placed) {
+          // (a scene's fighting pairs: their fighter ids and partners, duels.ts)
+          for (const [a, b] of scene.foes ?? []) {
+            if (!placed[a] || !placed[b]) continue;
+            placed[a].fid = sceneFid(item, a);
+            placed[a].partner = sceneFid(item, b);
+            placed[b].fid = sceneFid(item, b);
+            placed[b].partner = sceneFid(item, a);
+          }
+          this.accepted.set(item, placed);
+        }
         else if (!waiting) this.missed.add(item);
       }
       const besideFrom = want.length;
       for (const placed of this.accepted.values()) {
         for (const p of placed) {
           if (want.length - besideFrom >= ROADSIDE.most || want.length >= ROADSIDE.pool) break;
-          want.push({ key: p.key, model: p.model, at: new THREE.Vector3(p.x, ground, -(p.d - dist)), yaw: p.yaw, scale });
+          want.push({ key: p.key, model: p.model, at: new THREE.Vector3(p.x, ground, -(p.d - dist)), yaw: p.yaw, scale, fid: p.fid, partner: p.partner });
         }
       }
     }
@@ -465,8 +510,9 @@ export class Roadside {
       this.obstacles.dressScenery(h, w.model);
       // An opponent for a road fighter fights it (Obstacles.fight); the scenes' mechs stand as they are.
       const foe = fids.get(w.key);
-      h.fid = foe?.fid;
-      h.partner = foe?.partner;
+      // (a scene's own fighting pairs stage their fights the same way: Obstacles.fight)
+      h.fid = foe?.fid ?? w.fid;
+      h.partner = foe?.partner ?? w.partner;
       if (foe && this.road.some((r) => r.id === foe.partner)) this.partners.set(foe.partner, foe.fid);
       h.group.position.copy(w.at);
       h.group.rotation.set(0, w.yaw, 0);
