@@ -38,6 +38,14 @@ export const BODY = {
   /** the head's height, chin to crown, under the helmet or hair */
   head: 0.13 * HEIGHT,
 } as const;
+/**
+ * How thick the legs are (radii, in the model's metres, at full size; Ed, 2026-12-10: "Biker legs and mech
+ * legs both seem too skinny in general"): a person's girth in riding leathers, 1.31 times a person of 1.75 m
+ * as the rider is (`HEIGHT`): the thigh 0.72 m round at the top and 0.47 m above the knee, the knee 0.47 m,
+ * the calf 0.50 m and the ankle 0.30 m in boots. (They were 0.075 m all the way down the thigh and 0.06 m
+ * down the shin, about two thirds of a person's.)
+ */
+export const GIRTH = { thigh: 0.115, knee: 0.075, calf: 0.08, ankle: 0.048 } as const;
 /** The whole arm, shoulder to grip. */
 export const ARM = BODY.upperArm + BODY.foreArm;
 /** How far the grips are from the shoulders at rest, as a share of the arm: the elbows a little bent, with room to sit up. */
