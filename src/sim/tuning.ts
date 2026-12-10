@@ -290,6 +290,17 @@ export const tuning = {
    */
   mechStomp: 0.6,
   mechLift: 0.6,
+  /**
+   * Fighting pairs placed on purpose (Ed, 2026-12-10: "we can just place scenes or one, two, rarely three mechs
+   * fighting"; src/render/duels.ts draws the fight): the chance (by hash, never the dice) that a lone one-lane big machine
+   * (heavy industry, war machines, titans, colossi) is given an opponent of its own class two lanes away in its row, the lane
+   * between left as it was, and now and then (`duelThree` of those) a second on its other side. Only where the row
+   * keeps an open run as wide as the formation (as wide as it had), on a steady stretch, clear of ramps, a respawn's clear
+   * road, an open drawbridge, a fork's divide and hyperspace. The pair are drawn as live mechs or tanks fighting each
+   * other. 0: a seeded run exactly as before.
+   */
+  duelPairs: 0.35,
+  duelThree: 0.15,
   footLead: 1.5,
   footReach: 0.7,
   /**

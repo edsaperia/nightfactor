@@ -12,6 +12,8 @@ import { prevPrime, nextPrime } from '../src/sim/primes';
 
 const SPREAD = NAMED_SETS.find((x) => x.id === 'spread')!.options;
 const STAGED = { ...tuning, ...mixTuning(SPREAD) };
+/** The stages' mix itself, without the fighting pairs placed on top (tuning.duelPairs: checked against it below). */
+const MIX = { ...STAGED, duelPairs: 0 };
 
 /** Everything placed over a ride held at n (walls and riders left out; a multi-lane piece once). */
 function placed(n: number, t = STAGED, seconds = 120, seeds = [1, 2, 3]): Obstacle[] {
@@ -68,7 +70,7 @@ describe('on Spread, what the road is drawn as (question 578)', () => {
 
   it('every thing placed is of its stage\'s classes, boxed as its drawn class; giants about 10% at every number', () => {
     for (const [n, stage] of [[30, 'street'], [3000, 'industry'], [300000, 'military'], [3e7, 'warzone'], [3e9, 'warzone']] as [number, Stage][]) {
-      const things = placed(n);
+      const things = placed(n, MIX);
       expect(things.length, `${n}`).toBeGreaterThan(200);
       let giants = 0;
       let staged = 0;
@@ -86,6 +88,18 @@ describe('on Spread, what the road is drawn as (question 578)', () => {
       expect(staged / things.length).toBeGreaterThan(0.9);
       expect(giants / staged, `${n}`).toBeGreaterThan(0.06);
       expect(giants / staged, `${n}`).toBeLessThan(0.15);
+    }
+  });
+
+  it('fighting pairs placed on purpose (tuning.duelPairs) add a few machines of the stage\'s classes, the giants\' share moved by under a point', () => {
+    for (const [n, stage] of [[3000, 'industry'], [300000, 'military'], [3e7, 'warzone']] as [number, Stage][]) {
+      const share = (things: Obstacle[]): number => {
+        const staged = things.filter((o) => o.cls);
+        return staged.filter((o) => o.cls === STAGE_CLASSES[stage].giant[0][0] && o.level > primeAbove(n, 2)).length / staged.length;
+      };
+      const on = placed(n);
+      for (const o of on) if (o.duel !== undefined) expect(tierOf(stage, o.cls!).length, `${n}: ${o.cls}`).toBeGreaterThan(0);
+      expect(Math.abs(share(on) - share(placed(n, MIX))), `${n}`).toBeLessThan(0.01);
     }
   });
 
