@@ -75,6 +75,11 @@ export interface Variant {
   tallness?: number;
   /** a long vehicle on a diagonal across its lanes (layDiagonal): worn only where the rules lay one so (an obstacle's `slant`) */
   diagonal?: true;
+  /**
+   * worn only where a stage names it (`STAGE_VARIANTS`, src/sim/stages.ts: the military and the war zone), never with
+   * stages off (Classic) nor in another stage (Ed, 2026-12-10, question 596: the hedgehogs and gapped barricades)
+   */
+  stageOnly?: true;
   /** one of the tank family (tanks.ts; Ed, 2026-12-08): shown together on the garage's tanks page */
   tank?: boolean;
   /** a build's name, for the garage */
@@ -999,7 +1004,7 @@ export const CATALOGUE: Variant[] = [
   // Hedgehogs and a barricade with gaps (Ed, 2026-12-10, question 593): open things the old solid rule ruled out,
   // reading as blocked (daylight through them, no way through). Among the military and war zone's small things.
   {
-    id: 'hedgehogs', name: 'anti-tank hedgehogs', classes: ['wreck'], lanes: 1, weight: 1, builds: 3,
+    id: 'hedgehogs', name: 'anti-tank hedgehogs', classes: ['wreck'], lanes: 1, weight: 1, builds: 3, stageOnly: true,
     buildName: (b) => ['a pair', 'three, staggered', 'one tipped over, wire'][b],
     build(k, box, b) {
       const a = box.H * 0.78;
@@ -1019,7 +1024,7 @@ export const CATALOGUE: Variant[] = [
     },
   },
   {
-    id: 'gap-barricade', name: 'barricade with gaps', classes: ['wreck'], lanes: 1, weight: 1, builds: 2,
+    id: 'gap-barricade', name: 'barricade with gaps', classes: ['wreck'], lanes: 1, weight: 1, builds: 2, stageOnly: true,
     buildName: (b) => ['blocks and doors', 'wired, a fire behind'][b],
     build(k, box, b) {
       gapBarricade(k, [0, 0, 0], box.W * 2.1, box.L * 2, box.H * 0.86, b === 1);
@@ -1027,7 +1032,7 @@ export const CATALOGUE: Variant[] = [
     },
   },
   {
-    id: 'hedgehog-line', name: 'line of hedgehogs across two lanes', classes: ['wreck'], lanes: 2, weight: 1, builds: 2,
+    id: 'hedgehog-line', name: 'line of hedgehogs across two lanes', classes: ['wreck'], lanes: 2, weight: 1, builds: 2, stageOnly: true,
     build(k, box, b) {
       const a = box.H * 0.78;
       k.trim = 0.6;
@@ -1039,7 +1044,7 @@ export const CATALOGUE: Variant[] = [
     },
   },
   {
-    id: 'gap-barricade-two', name: 'barricade with gaps across two lanes', classes: ['wreck'], lanes: 2, weight: 1, builds: 2,
+    id: 'gap-barricade-two', name: 'barricade with gaps across two lanes', classes: ['wreck'], lanes: 2, weight: 1, builds: 2, stageOnly: true,
     buildName: (b) => ['blocks and doors', 'wired, a fire behind'][b],
     build(k, box, b) {
       gapBarricade(k, [COLUMN / 2, 0, 0], COLUMN + box.W * 2.1, box.L * 2, box.H * 0.86, b === 1);
@@ -1377,7 +1382,7 @@ export const CATALOGUE: Variant[] = [
   },
   {
     // A field of big hedgehogs staggered along the road (question 593): a mid piece of the military and war zone.
-    id: 'hedgehog-field', name: 'field of anti-tank hedgehogs', classes: ['truck', 'heavy'], lanes: 1, weight: 1, builds: 2,
+    id: 'hedgehog-field', name: 'field of anti-tank hedgehogs', classes: ['truck', 'heavy'], lanes: 1, weight: 1, builds: 2, stageOnly: true,
     buildName: (b) => ['three staggered', 'four, one tipped'][b],
     build(k, box, b) {
       const a = Math.min(box.W * 1.15, box.H * 0.6);
@@ -1689,6 +1694,8 @@ export function pickVariant(level: number, id: number, lanes: 1 | 2 | 3 | 4 = 1,
   let list = kind === 'traffic' ? RUNNING_CARS : variantsFor(cls, lanes, arch && lanes === 3, slant !== undefined);
   // (tuning.stages: the stage's own variants of the class, where it names them and has one of these lanes)
   const only = stage ? STAGE_VARIANTS[stage]?.[cls] : undefined;
+  // (a stage-only look is worn only where its stage names it: question 596)
+  list = list.filter((v) => !v.stageOnly || (kind !== 'traffic' && !!only?.includes(v.id)));
   if (only && kind !== 'traffic') {
     const mine = list.filter((v) => only.includes(v.id));
     if (mine.length) list = mine;
