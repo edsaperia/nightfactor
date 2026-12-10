@@ -41,6 +41,10 @@ const SCENES = [
   // Ed's concepts (mechConcepts.ts; with --query concept=bastion, hunker, hunch or stilt): two in one lane, one over two
   // lanes and one over three, held 34 to 100 m ahead; `concepts79` two at 79 (the egg walker: concept=ovoid).
   { name: 'concepts', query: '', hold: true, shots: [20, 60], stand: [[-2, 34, 70001], [2, 42, 70002], [-1, 62, 70003, 2], [-1, 96, 70004, 3]] },
+  // The lower bodies from the rider's seat (Ed, 2026-12-10: "The standing mechs I have seen look like their feet are
+  // blocks"): line mechs and siege mechs at 25 and 60 m, and scouts (`legs79`), held.
+  { name: 'legs', query: '', hold: true, shots: [30], stand: [[-1, 25, 50060], [1, 25, 50061], [-2, 60, 50062], [1, 60, 50063, 2]] },
+  { name: 'legs79', kind: 'industry', level: 79, query: '', hold: true, shots: [30], stand: [[-1, 25, 60051], [1, 25, 60052], [0, 60, 60053], [-2, 60, 60054, 2]] },
   { name: 'concepts79', kind: 'industry', level: 79, query: '', hold: true, shots: [20, 60], stand: [[-1, 28, 70011], [1, 38, 70012], [0, 56, 70013]] },
 ];
 

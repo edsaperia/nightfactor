@@ -255,21 +255,94 @@ export function head(f: Frame, pivot: V3, build: () => void): void {
 }
 
 /**
- * Legs, pelvis, the armoured apron between the legs and the rubble it stands in: everything below the waist.
- * The feet stand one ahead of the other in the lane; below `CLEAR` nothing reaches past the lane's edge.
+ * A shaped foot on the road at (`x`, `z`), `w` across and `len` long, facing -z (Ed, 2026-12-10: "The standing mechs
+ * I have seen look like their feet are blocks", the redesign pass): a sole pad tapering to the toes, three toes splayed
+ * forward and a heel spur behind (claws with `claws`), a lit strip along its outer edge. Within `w`/2 of `x` across.
+ */
+export function shapedFoot(f: Frame, x: number, z: number, w: number, len: number, side: number, claws = false): void {
+  const { k, s } = f;
+  const h = Math.min(0.32 * s, 0.4);
+  k.side('paint', C.dark, [[z - len * 0.3, 0], [z - len * 0.26, h * 0.8], [z + len * 0.18, h], [z + len * 0.32, h * 0.6], [z + len * 0.36, 0]], w * 0.72, x);
+  for (const t of [-1, 0, 1]) {
+    const tx = x + t * w * 0.32;
+    if (claws) k.beam('paint', C.dark, [tx * 0.7 + x * 0.3, h * 0.7, z - len * 0.25], [tx, 0.04, z - len * 0.58], w * 0.18, w * 0.16);
+    else block(k, C.gunmetal, [tx, h * 0.45, z - len * 0.42], [w * 0.27, h * 0.9, len * 0.3], 0.3, [0, t * 0.12, 0]);
+  }
+  if (claws) k.beam('paint', C.dark, [x, h * 0.7, z + len * 0.25], [x, 0.04, z + len * 0.55], w * 0.18, w * 0.16);
+  else block(k, C.gunmetal, [x, h * 0.4, z + len * 0.42], [w * 0.45, h * 0.8, len * 0.2], 0.3);
+  k.box('glow', LX.reflect, [x + side * (w * 0.36 + 0.005), h * 0.45, z], [0.01, 0.08, len * 0.4]);
+}
+
+/**
+ * What a standing mech stands among, chosen by its dice (Ed, 2026-12-10, the redesign pass: no apron; where a lane wants
+ * more than the legs, scenery): nothing (`none` of the time), a rubble heap, stacked crates, a crushed car under a
+ * foot, a stretch of barricade, or a fallen lamppost, in the lane centred on `x`, about `z`, all of it within 1.05 of
+ * `x` across and low (under 1.6 units). `force` never picks nothing (a lane with no legs in it).
+ */
+export function standAmong(f: Frame, x: number, z: number, none = 0.3, force = false): void {
+  const { k, s } = f;
+  const r = range(k.seeds, 0, 1);
+  if (!force && r < none) return;
+  // (a lane with no legs in it gets something a bike would not get over: not the lamppost)
+  const pickKind = Math.floor(range(k.seeds, 0, force ? 4 : 5));
+  const tint = k.tint;
+  if (pickKind === 0) {
+    // A rubble heap, lopsided, a slab or two in it.
+    const w = range(k.seeds, 1.2, 1.9);
+    const ox = range(k.seeds, -0.5, 0.5) * (2.1 - w) / 2;
+    k.side('paint', C.concrete, [[z - 1.4 * s, 0], [z - 0.7 * s, range(k.seeds, 0.45, 0.75)], [z + 0.3 * s, range(k.seeds, 0.5, 0.85)], [z + 1.2 * s, 0]], w, x + ox);
+    k.box('paint', dim(C.concrete, 0.8), [x + ox + range(k.seeds, -0.3, 0.3), 0.55, z], [0.7, 0.18, 0.9], [range(k.seeds, -0.4, 0.4), range(k.seeds, 0, 3), 0.3]);
+  } else if (pickKind === 1) {
+    // Stacked crates beside a foot, one up top.
+    const crate = [0x5a5a3a, 0x6a4a2a, 0x3a4a3a, 0x7a6a4a];
+    const side = range(k.seeds, 0, 1) < 0.5 ? -1 : 1;
+    for (const dx of [0, -0.95]) k.box('metal', pick(k.seeds, crate), [x + side * (0.5 + dx), 0.5, z + range(k.seeds, -0.3, 0.3)], [0.9, 1.0, 1.1], [0, range(k.seeds, -0.12, 0.12), 0]);
+    k.box('metal', pick(k.seeds, crate), [x + side * 0.1, 1.3, z], [0.85, 0.6, 0.9], [0, range(k.seeds, -0.4, 0.4), 0]);
+    k.tint = 0;
+    k.box('glow', LX.reflect, [x + side * 0.5, 0.75, z + 0.57], [0.7, 0.06, 0.01]);
+    k.tint = tint;
+  } else if (pickKind === 2) {
+    // A crushed car under a foot: flattened, its glass gone dark, a wheel showing.
+    const paint = pick(k.seeds, [FADED.dullRed, FADED.bleachedBlue, FADED.cream, FADED.teal, MACHINE.warGrey]);
+    const ry = range(k.seeds, -0.25, 0.25);
+    k.frame([x, 0, z], [0, Math.PI / 2 + ry, 0], 1, () => {
+      block(k, paint, [0, 0.28, 0], [1.6, 0.42, 1.55], 0.25, [range(k.seeds, -0.08, 0.08), 0, range(k.seeds, -0.1, 0.1)]);
+      k.box('metal', C.glass, [0.1, 0.5, 0], [0.8, 0.12, 1.3]);
+      for (const wz of [-0.55, 0.55]) k.cyl('metal', C.rubber, [0.75, 0.22, wz], 0.24, 0.18, 'x', 10);
+    });
+  } else if (pickKind === 3) {
+    // A stretch of concrete barricade, a hazard band along it.
+    k.frame([x, 0, z + range(k.seeds, -0.4, 0.4)], [0, range(k.seeds, -0.15, 0.15), 0], 1, () => {
+      k.section('paint', C.concrete, [[-0.95, 0], [0.95, 0], [0.95, 0.15], [0.7, 0.35], [0.6, 0.85], [-0.6, 0.85], [-0.7, 0.35], [-0.95, 0.15]].map(([u, v]) => [u, v] as [number, number]), -0.25, 0.25);
+      for (let i = 0; i < 5; i++) k.box('paint', i % 2 ? 0x161616 : 0xd8a818, [(i - 2) * 0.34, 0.62, -0.26], [0.34, 0.12, 0.02]);
+    });
+  } else {
+    // A fallen lamppost across the lane, its head on the road, its stump at the lane's edge.
+    const side = range(k.seeds, 0, 1) < 0.5 ? -1 : 1;
+    k.beam('metal', C.steel, [x + side * 1.0, 0.12, z], [x - side * 0.9, 0.12, z - 0.4], 0.14, 0.14);
+    k.box('metal', C.gunmetal, [x - side * 0.85, 0.15, z - 0.42], [0.35, 0.18, 0.5]);
+    k.cyl('metal', C.gunmetal, [x + side * 0.98, 0.35, z + 0.1], 0.12, 0.7, 'y', 8);
+    k.side('paint', C.concrete, [[z - 0.6, 0], [z - 0.2, 0.3], [z + 0.4, 0.25], [z + 0.7, 0]], 0.8, x + side * 0.4);
+  }
+}
+
+/**
+ * Legs and pelvis: everything below the waist (Ed, 2026-12-10, the redesign pass: real legs and feet, no apron).
+ * In one lane its feet stand apart and one ahead of the other; below `CLEAR` nothing reaches past the lane's edge, and
+ * the legs, the feet and what it stands among (`standAmong`) close the lane as `LANE_READS_BLOCKED` reads it.
  */
 function lowerBody(f: Frame, hipY: number, legThick: number, skirt: (y: number) => void, wide = 0): void {
   const { k, s, paint } = f;
-  // In one lane its feet stand one ahead of the other; striding over two (`wide`, from the middle to each foot's
+  // In one lane its feet stand apart, one ahead of the other; striding over two (`wide`, from the middle to each foot's
   // lane) one foot in each lane, a little staggered.
-  const lx = wide ? wide : Math.min(0.32 * s, 0.34);
-  const footW = Math.min(1.0 * s, 0.75);
+  const lx = wide ? wide : Math.min(0.44 * s, 0.44);
+  const footW = Math.min(1.0 * s, 0.8);
   for (const side of [-1, 1]) {
-    const z = side * (wide ? 0.6 : 1.5) * s;
+    const z = side * (wide ? 0.6 : 1.3) * s;
     const x = side * lx;
-    const hip: V3 = [side * 0.6 * s, hipY, side * 0.4 * s];
+    const hip: V3 = [side * 0.7 * s, hipY, side * 0.4 * s];
     const knee: V3 = [x, Math.max(hipY * 0.52, CLEAR + 0.9 * s), z - 1.0 * s];
-    const ankle: V3 = [x, Math.max(0.7 * s, 0.6), z];
+    const ankle: V3 = [x, Math.max(0.65 * s, 0.6), z];
     // Each leg lifts and steps at its hip (motion.ts): straight up and about the hip's line across, so its foot and shin
     // never leave the lane.
     const moving = f.foot && f.foot.side === side ? (f.foot.stomp ? 'mechFootStomp' : 'mechFootLift') : outer(f, 'mechLeg');
@@ -278,43 +351,30 @@ function lowerBody(f: Frame, hipY: number, legThick: number, skirt: (y: number) 
       // the lane before it reaches the road.
       k.cyl('metal', C.gunmetal, hip, 0.65 * s, 1.1 * s, 'x', 12);
       k.beam('paint', dim(paint, 0.85), hip, knee, legThick * 0.85 * s, legThick * 0.95 * s);
-      block(k, paint, [knee[0], knee[1] + 0.2 * s, knee[2] - 0.55 * s], [Math.min(1.1 * legThick * s, 1.15), 1.4 * s, 0.7 * s], 0.25, [0.25, 0, 0]);
+      block(k, paint, [knee[0], knee[1] + 0.2 * s, knee[2] - 0.55 * s], [Math.min(1.1 * legThick * s, 1.1), 1.4 * s, 0.7 * s], 0.25, [0.25, 0, 0]);
       const shinTop: V3 = [knee[0], knee[1] - 0.2 * s, knee[2] + 0.1 * s];
       const shinBot: V3 = [x, Math.max(CLEAR + 0.2, ankle[1] + 0.9 * s), z - 0.1 * s];
-      k.beam('paint', paint, shinTop, shinBot, Math.min(legThick * 1.1 * s, 1.15), legThick * 1.45 * s);
+      k.beam('paint', paint, shinTop, shinBot, Math.min(legThick * 1.1 * s, 1.1), legThick * 1.45 * s);
       // A calf thruster pod on the shin's back, above a bike.
-      block(k, dim(paint, 0.7), [(shinTop[0] + shinBot[0]) / 2 + side * Math.min(0.15 * s, 0.1), (shinTop[1] + shinBot[1]) / 2, (shinTop[2] + shinBot[2]) / 2 + 0.75 * s], [Math.min(0.8 * s, 1.2), 1.6 * s, 0.6 * s], 0.3);
-      // The ankle and the foot, in the lane.
-      k.beam('metal', C.gunmetal, shinBot, ankle, Math.min(0.8 * s, 1.0), Math.min(0.9 * s, 1.2));
-      k.side('paint', C.dark, [[z - 1.9 * s, 0], [z - 1.6 * s, 0.55 * s], [z - 0.2 * s, 0.75 * s], [z + 0.9 * s, 0.6 * s], [z + 1.1 * s, 0]], footW, x);
-      k.box('glow', LX.reflect, [x + side * (footW / 2 + 0.005), 0.3 * s, z - 0.4 * s], [0.01, 0.12 * s, 1.4 * s]);
+      block(k, dim(paint, 0.7), [(shinTop[0] + shinBot[0]) / 2 + side * Math.min(0.15 * s, 0.1), (shinTop[1] + shinBot[1]) / 2, (shinTop[2] + shinBot[2]) / 2 + 0.75 * s], [Math.min(0.8 * s, 1.1), 1.6 * s, 0.6 * s], 0.3);
+      // The ankle: a joint, the narrowed lower shin, a piston from the calf to the heel; the shaped foot, in the lane.
+      k.beam('metal', C.gunmetal, shinBot, ankle, Math.min(0.62 * s, 0.7), Math.min(0.75 * s, 0.9));
+      k.cyl('metal', C.gunmetal, ankle, Math.min(0.32 * s, 0.36), Math.min(0.75 * s, 0.7), 'x', 12);
+      k.beam('metal', C.chrome, [x, shinBot[1] + 0.3 * s, shinBot[2] + 0.45 * s], [x, Math.max(0.35 * s, 0.3), z + 0.75 * s], 0.13 * s);
+      shapedFoot(f, x, z - 0.3 * s, footW, Math.min(2.6 * s, 2.8), side);
       // Hydraulic rams down the back of the thigh.
       k.beam('metal', C.chrome, [hip[0] + side * 0.4 * s, hip[1] - 0.5 * s, hip[2] + 0.4 * s], [knee[0] + side * 0.4 * s, knee[1] + 0.5 * s, knee[2] + 0.5 * s], 0.16 * s);
     }, side > 0 ? 0.5 : 0));
   }
-  // The pelvis block and the hip skirt (the design's own), above a bike. From the pelvis to the road between the
-  // legs, its armoured apron over a heap of the rubble it stands in: no way between its legs, and all of it inside
-  // the lane. They dip with the torso as each foot lands (never rising, so the apron stays on the road).
-  const apron = Math.min(2.1, 2.2 * s) + 2 * wide;
-  const heap = Math.min(2.2, 2.3 * s) + 2 * wide;
-  const rubble = (x: number, w: number): void => void k.side('paint', C.concrete, [[-1.6 * s, 0], [-0.9 * s, Math.min(0.9 * s, 1.4)], [0.4 * s, Math.min(1.1 * s, 1.6)], [1.4 * s, 0]], w, x);
-  // A moving foot (striding only): the apron and rubble on its side are its own, sunk below the road while the foot is
-  // up, so that lane is open then (motion.ts `mechFoot`); the other side's stand as ever.
-  const fs = f.foot && wide ? f.foot.side : 0;
+  // The pelvis block and the hip skirt (the design's own), above a bike; and what it stands among, by its dice (none
+  // where a foot of it moves: that lane is open while the foot is up).
   part(f, outer(f, 'mechPelvis'), [0, hipY + 0.6 * s, 0], null, () => {
     block(k, C.gunmetal, [0, hipY + 0.2 * s, 0], [2.2 * s, 1.2 * s, 1.8 * s], 0.25);
     skirt(hipY);
-    const w = fs ? apron / 2 : apron;
-    k.box('paint', dim(paint, 0.6), [-fs * apron / 4, hipY * 0.5, 0.75 * s], [w, hipY, 0.35 * s]);
-    k.box('glow', LX.reflect, [-fs * apron / 4, hipY * 0.25, 0.93 * s + 0.01], [w * 0.8, 0.07, 0.01]);
   });
-  if (!fs) rubble(0, heap);
-  else {
-    rubble(-fs * heap / 4, heap / 2);
-    part(f, f.foot!.stomp ? 'mechRubbleStomp' : 'mechRubbleLift', [0, hipY, 0], null, () => {
-      k.box('paint', dim(paint, 0.6), [fs * apron / 4, hipY * 0.5, 0.75 * s], [apron / 2, hipY, 0.35 * s]);
-      rubble(fs * heap / 4, heap / 2);
-    });
+  if (!f.foot) {
+    if (wide) for (const side of [-1, 1]) standAmong(f, side * wide, 0.2 * s, 0.6);
+    else standAmong(f, 0, 0.2 * s, 0.35);
   }
 }
 
@@ -1178,8 +1238,8 @@ export function heavyMech(k: Kit, H: number, b: number, rng: Rng, design: MechDe
  * legs (hip, a knee forward, a high heel behind, long feet with three toes and a spur), a rounded cockpit pod with lit
  * glazing and a pilot inside, an open frame of tubes round it, a weapon pod either side (a rocket pod, a twin gun), a
  * sensor on top that scans and follows the riders, an engine and thruster behind, a whip antenna. Below 2.0 units its
- * legs and feet keep to the lane, and its armoured apron and the rubble it stands in close the lane between its legs,
- * as the heavy mechs' do. It moves as they do (motion.ts): steps or shifts its weight, its pod twists and turns to
+ * legs and feet keep to the lane, set apart so they close it between them, and now and then it stands among supply
+ * crates, rubble, a crushed car, a barricade or a fallen lamppost (`standAmong`). It moves as they do (motion.ts): steps or shifts its weight, its pod twists and turns to
  * the riders, its weapon pods lift. Builds: 0 as found, 1 another pose, 2 burning. `toward` turns it to face you.
  */
 export function scoutMech(k: Kit, H: number, b: number, rng: Rng, cx = 0, toward = false, faction?: Faction): MachineBuilt {
@@ -1191,7 +1251,8 @@ export function scoutMech(k: Kit, H: number, b: number, rng: Rng, cx = 0, toward
   k.trim = look ? look.trim : 0.5;
   k.tint = f.tint;
   if (look) livery(k, look, s, rng);
-  const lx = Math.min(0.35 * s, 0.4);
+  // (its feet set apart across the lane whatever its size: the lane is the same width)
+  const lx = 0.48;
   k.frame([cx, 0, 0], [0, toward ? Math.PI : 0, 0], 1, () => {
     for (const side of [-1, 1]) {
       const x = side * lx;
@@ -1210,25 +1271,15 @@ export function scoutMech(k: Kit, H: number, b: number, rng: Rng, cx = 0, toward
         k.cyl('metal', C.gunmetal, heel, 0.32 * s, Math.min(0.6 * s, 0.5), 'x', 10);
         k.beam('metal', C.gunmetal, heel, ball, Math.min(0.4 * s, 0.45), 0.45 * s);
         // Three toes splayed forward and a spur behind, all in the lane.
-        for (const t of [-1, 0, 1]) k.beam('paint', C.dark, ball, [x + t * Math.min(0.25 * s, 0.25), 0.05, ball[2] - 1.1 * s], Math.min(0.22 * s, 0.25), 0.2 * s);
+        for (const t of [-1, 0, 1]) k.beam('paint', C.dark, ball, [x + t * 0.3, 0.05, ball[2] - 1.1 * s], 0.24, 0.2 * s);
         k.beam('paint', C.dark, ball, [x, 0.05, ball[2] + 0.8 * s], Math.min(0.2 * s, 0.22), 0.18 * s);
         k.box('glow', LX.reflect, [x + side * Math.min(0.29 * s, 0.3), heel[1], heel[2]], [0.01, 0.12 * s, 0.5 * s]);
       }, side > 0 ? 0.5 : 0));
     }
-    // The hip block; and between its feet, the supply crates it guards over a little rubble, as high as a rider's
-    // shoulders and across the lane: no way between its legs (its legs stay open above them).
+    // The hip block; and what it stands among, by its dice (Ed, 2026-12-10, the redesign pass: supply crates, a rubble
+    // heap, a crushed car, a barricade, a fallen lamppost, or nothing: its feet set apart close the lane).
     part(f, outer(f, 'mechPelvis'), [0, hipY + 0.4 * s, 0], null, () => block(k, C.gunmetal, [0, hipY + 0.1 * s, 0], [2.0 * s, 0.9 * s, 1.6 * s], 0.25));
-    k.side('paint', C.concrete, [[-1.4 * s, 0], [-0.8 * s, 0.35], [0.6 * s, 0.4], [1.3 * s, 0]], 2.2, 0);
-    const crate = [0x5a5a3a, 0x6a4a2a, 0x3a4a3a, 0x7a6a4a];
-    for (const cx2 of [-0.53, 0.53]) {
-      const c = pick(k.seeds, crate);
-      k.box('metal', c, [cx2, 0.6, 0.2 * s], [1.0, 1.2, 1.5], [0, range(k.seeds, -0.06, 0.06), 0]);
-      k.box('metal', C.dark, [cx2, 0.6, 0.2 * s + 0.76], [0.8, 0.08, 0.01]);
-    }
-    k.box('metal', pick(k.seeds, crate), [range(k.seeds, -0.3, 0.3), 1.45, 0.2 * s], [0.9, 0.5, 1.1], [0, range(k.seeds, -0.3, 0.3), 0]);
-    k.tint = 0;
-    k.box('glow', LX.reflect, [0, 0.95, 0.2 * s + 0.76], [1.6, 0.07, 0.01]);
-    k.tint = f.tint;
+    standAmong(f, 0, 0.2 * s, 0.3);
     const waist: V3 = [0, hipY + 0.5 * s, 0];
     // A live one can fight a neighbour (duels.ts) as the heavy mechs do: it turns about its waist, faces up its own
     // front, is hit in its pod, and shoots from its twin gun.
@@ -1293,11 +1344,11 @@ export function scoutMech(k: Kit, H: number, b: number, rng: Rng, cx = 0, toward
  * A siege mech (Ed, 2026-12-10, question 567: the siege class, "low, broad, four legs, slung hull"; the two- and
  * three-lane pieces and the ones whose foot stomps down or lifts as you approach), `H` tall, across the lanes either
  * side of `cx`, `wide` from the middle to each outer lane's centre: a long armoured hull slung low between four legs,
- * the knees up and out over it and the feet straight down into the lanes, a turret on the hull with a long siege gun
- * that lifts and a sensor head, armour skirts from the hull to the road over the rubble it stands in, closing every lane
- * it blocks at ride height. With a moving `foot`, both legs on that side stomp down or lift together (read from behind
- * as the near leg rises), the skirt and rubble in that lane sink away while they are up, and a dark shadow lies on that
- * lane where the feet come down. Below 2.0 units its feet keep to their lanes. Builds: 0 as found, 1 another pose,
+ * the knees up and out over it and the feet down into the lanes, each lane's front and back feet set apart across it so
+ * they close it between them (the redesign pass, 2026-12-10: no skirts), a turret on the hull with a long siege gun
+ * that lifts and a sensor head; a standing one's lanes may hold what it stands among (`standAmong`), and a three-lane
+ * one's middle lane always does. With a moving `foot`, both legs on that side stomp down or lift together (read from
+ * behind as the near leg rises), and a dark shadow lies on that lane where the feet come down. Below 2.0 units its feet keep to their lanes. Builds: 0 as found, 1 another pose,
  * 2 burning. `toward` turns it to face you.
  */
 export function siegeMech(k: Kit, H: number, b: number, rng: Rng, cx: number, wide: number, toward = false, foot?: MechFoot, faction?: Faction, middle = false, walk = false): MachineBuilt {
@@ -1311,18 +1362,15 @@ export function siegeMech(k: Kit, H: number, b: number, rng: Rng, cx: number, wi
   if (look) livery(k, look, s, rng);
   const fs = f.foot ? f.foot.side : 0;
   const halfHull = wide + 1.0 * s;
-  const apron = Math.min(2.1, 2.2 * s);
-  const heap = Math.min(2.2, 2.3 * s);
-  const rubble = (x: number): void => void (walk || k.side('paint', C.concrete, [[-1.8 * s, 0], [-1.0 * s, Math.min(0.9 * s, 1.4)], [0.5 * s, Math.min(1.1 * s, 1.6)], [1.6 * s, 0]], heap, x));
-  const skirt = (x: number): void => {
-    k.box('paint', dim(paint, 0.6), [x, hullY * 0.5, 0.75 * s], [apron, hullY, 0.35 * s]);
-    k.box('glow', LX.reflect, [x, hullY * 0.25, 0.93 * s + 0.01], [apron * 0.8, 0.07, 0.01]);
-  };
+  // (the front and back feet set apart across the lane, so from behind the legs and feet close it between them)
+  const spread = Math.min(0.42, 0.45 * s);
+  // (its front and back feet within its hit-box along the road, however big it is drawn: a colossus's hull outgrows it)
+  const footZ = Math.min(2.6 * s, 6.0);
   k.frame([cx, 0, 0], [0, toward ? Math.PI : 0, 0], 1, () => {
-    // Four legs: from the hull's flank up to a knee above and outside it, and straight down into the lane to a broad foot.
+    // Four legs: from the hull's flank up to a knee above and outside it, and down into the lane to a shaped foot.
     for (const side of [-1, 1]) for (const zf of [-1, 1]) {
-      const lx = side * wide;
-      const z = zf * 2.6 * s;
+      const lx = side * wide + zf * side * spread;
+      const z = zf * footZ;
       const hip: V3 = [side * (halfHull - 0.3 * s), hullY + 0.6 * s, z];
       const knee: V3 = [side * (halfHull + 1.3 * s), hullY + 1.5 * s, z];
       // The shin's thick end kept above the clearance, the ankle below it no wider than the lane allows.
@@ -1338,33 +1386,24 @@ export function siegeMech(k: Kit, H: number, b: number, rng: Rng, cx: number, wi
         block(k, dim(paint, 0.85), knee, [0.9 * s, 0.9 * s, 1.1 * s], 0.3);
         k.beam('paint', dim(paint, 0.9), knee, ankle, 0.7 * s, 0.8 * s);
         k.beam('metal', C.chrome, [knee[0], knee[1] - 0.2 * s, knee[2] + 0.4 * s], [ankle[0], ankle[1] + 0.6 * s, ankle[2] + 0.3 * s], 0.15 * s);
-        // Below the clearance only the ankle and the foot, in the lane.
-        k.beam('metal', C.gunmetal, ankle, [lx, 0.35, z], Math.min(0.5 * s, 0.6), Math.min(0.6 * s, 0.8));
-        k.box('paint', C.dark, [lx, 0.2, z], [Math.min(1.0 * s, 0.9), 0.32, Math.min(1.5 * s, 1.6)]);
+        // Below the clearance only the ankle, its piston and the foot, in the lane.
+        k.beam('metal', C.gunmetal, ankle, [lx, 0.45, z], Math.min(0.5 * s, 0.55), Math.min(0.6 * s, 0.7));
+        k.cyl('metal', C.gunmetal, [lx, 0.5, z], Math.min(0.28 * s, 0.3), Math.min(0.6 * s, 0.6), 'x', 10);
+        k.beam('metal', C.chrome, [lx, ankle[1] - 0.2, z + 0.35 * s], [lx, 0.3, z + 0.7 * s], 0.1 * s);
+        shapedFoot(f, lx, z, Math.min(1.0 * s, 0.9), Math.min(1.9 * s, 2.0), side);
         // Its sole lit (the coordinator, 2026-12-10: so a raised foot reads from behind), a hair above the road.
-        sole(k, [lx, 0.02, z], [Math.min(0.85 * s, 0.8), Math.min(1.3 * s, 1.4)]);
-        k.box('glow', LX.reflect, [lx, 0.3, z + Math.min(0.75 * s, 0.8) + 0.01], [Math.min(0.8 * s, 0.7), 0.06, 0.01]);
+        sole(k, [lx, 0.02, z], [Math.min(0.7 * s, 0.65), Math.min(1.2 * s, 1.3)]);
       }, ((side > 0 ? 0.5 : 0) + (zf > 0 ? 0.25 : 0)) % 1));
     }
-    // The skirts and rubble closing each lane it blocks (the moving foot's own sinking away while the foot is up), and
-    // the shadow on that lane where the feet come down.
+    // No skirts (Ed, 2026-12-10, the redesign pass): its legs and feet close the lanes it blocks; a lane of a standing
+    // one may hold what it stands among, and the middle lane of a three-lane one always does. A moving foot's lane has
+    // the shadow where its feet come down, and nothing else (it is open while the foot is up).
     for (const side of [-1, 1]) {
       const x = side * wide;
-      if (fs === side) {
-        part(f, f.foot!.stomp ? 'mechRubbleStomp' : 'mechRubbleLift', [x, hullY, 0], null, () => {
-          skirt(x);
-          rubble(x);
-        });
-        for (const zf of [-1, 1]) k.put('paint', 0x060607, cylGeo(16), [x, 0.012, zf * 2.6 * s], [Math.min(1.9, 2.0 * s), 0.02, Math.min(2.4, 2.6 * s)]);
-      } else {
-        skirt(x);
-        rubble(x);
-      }
+      if (fs === side) for (const zf of [-1, 1]) k.put('paint', 0x060607, cylGeo(16), [x + zf * side * spread, 0.012, zf * footZ], [Math.min(1.3, 1.4 * s), 0.02, Math.min(2.2, 2.4 * s)]);
+      else if (!fs && !walk) standAmong(f, x, 0, 0.6);
     }
-    if (middle) {
-      skirt(0);
-      rubble(0);
-    }
+    if (middle) standAmong(f, 0, 0, 0, true);
     // The hull, slung low between the legs: a long armoured body with a sloped glacis, vents and hazard chevrons.
     part(f, outer(f, 'mechPelvis'), [0, hullY + 0.6 * s, 0], null, () => {
       block(k, paint, [0, hullY + 0.6 * s, 0], [2 * halfHull, 1.4 * s, 6.4 * s], 0.25);
@@ -1446,8 +1485,9 @@ export function sole(k: Kit, at: V3, size: [number, number]): void {
  * city (towers with lit windows, a dome, masts with red lamps, a crane) and gun turrets at the front corners, the main
  * one turning toward the riders (fight marks). Its lanes are `col` apart from x 0 (its leftmost lane). `gait` says what
  * each foot does, 3 × the left foot's + the right's (0 stays, 1 stomps, 2 lifts): a moving foot's two pillars rise
- * together, their soles lit, the rubble and shields in their lanes sinking while they are up, a shadow on those lanes.
- * Below 2.0 units only its footings, shields and rubble, each within its foot's lanes; nothing under the open middle.
+ * together, their soles lit, a shadow on those lanes. Below 2.0 units only its footings (a sole plate, toes, a heel) and
+ * what a standing foot stands among (the redesign pass, 2026-12-10: no shields), each within its foot's lanes; nothing
+ * under the open middle.
  * Builds: 0 as found, 1 another pose, 2 burning.
  */
 export function fortressMech(k: Kit, H: number, n: 3 | 4 | 5, gait: number, b: number, rng: Rng, col: number, halfLength: number, faction?: Faction): MachineBuilt {
@@ -1496,25 +1536,24 @@ export function fortressMech(k: Kit, H: number, n: 3 | 4 | 5, gait: number, b: n
         k.tint = 0;
         for (let r = 0; r < 2; r++) k.box('glow', r === 0 ? L.amber : LX.reflect, [cx, 0.8 + r * 0.5, z + zf * Math.min(0.66 * s, 1.0) + zf * 0.01], [lower - 0.3, 0.07, 0.02]);
         k.tint = f.tint;
-        k.box('paint', C.dark, [cx, 0.22, z], [2 * reach, 0.36, Math.min(2.4 * s, 3.2)]);
+        // The footing (the redesign pass, 2026-12-10): a low sole plate across the foot's lanes, broad toes at its front
+        // (two to a lane), a heel block behind; its sole lit.
+        const fl = Math.min(2.4 * s, 3.2);
+        k.box('paint', C.dark, [cx, 0.14, z], [2 * reach, 0.28, fl * 0.75]);
+        const toes = foot.length * 2;
+        for (let t = 0; t < toes; t++) block(k, C.gunmetal, [cx - reach + (t + 0.5) * (2 * reach / toes), 0.26, z - fl * 0.42], [2 * reach / toes - 0.08, 0.5, fl * 0.3], 0.3);
+        block(k, C.gunmetal, [cx, 0.3, z + fl * 0.42], [lower, 0.6, fl * 0.25], 0.3);
         sole(k, [cx, 0.02, z], [2 * reach - 0.3, Math.min(2.2 * s, 3.0)]);
       };
       if (moving) part(f, moving, [cx, knee, z], null, leg);
       else leg();
     }
-    // Each lane under the foot closed at ride height: an armour shield between the pillars and the rubble it stands in,
-    // sinking away while a moving foot is up; that lane's shadow where the foot comes down.
+    // No shields (Ed, 2026-12-10, the redesign pass): its pillars and footings close the lanes under a foot; a standing
+    // foot's lanes now and then hold what it stands among; a moving foot's lanes have their shadow where it comes down.
     for (const l of foot) {
       const x = lanes[l];
-      const shut = (): void => {
-        k.box('paint', dim(paint, 0.6), [x, 0.95, 0], [2.0, 1.9, 0.35 * s]);
-        k.box('glow', LX.reflect, [x, 0.5, 0.18 * s + 0.01], [1.6, 0.07, 0.01]);
-        k.side('paint', C.concrete, [[-1.8 * s, 0], [-1.0 * s, Math.min(0.9 * s, 1.4)], [0.5 * s, Math.min(1.1 * s, 1.6)], [1.6 * s, 0]], 2.1, x);
-      };
-      if (moving) {
-        part(f, does[i] === 1 ? 'mechRubbleStomp' : 'mechRubbleLift', [x, deckY, 0], null, shut);
-        for (const zf of [-1, 1]) k.put('paint', 0x060607, cylGeo(16), [x, 0.012, zf * legZ], [1.9, 0.02, Math.min(2.8, 2.6 * s)]);
-      } else shut();
+      if (moving) for (const zf of [-1, 1]) k.put('paint', 0x060607, cylGeo(16), [x, 0.012, zf * legZ], [1.9, 0.02, Math.min(2.8, 2.6 * s)]);
+      else standAmong(f, x, 0, 0.6);
     }
   });
   // The deck across every lane, over the riders' heads: armoured flanks, a lit edge, hazard chevrons over an open middle.
