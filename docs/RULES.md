@@ -649,3 +649,4 @@ A replay code (the pause screen's, played back with `?replay=`; [SCREENS](SCREEN
 | 16 | lone one-lane heavy-industry machines and titans standing over two lanes (question 595; `mechPairs`) | none made |
 | 17 | markets now and then, an irregular field of blocks of stalls of 2 across the bottom road, every row leaving a lane open (question 597; `marketEvery`; a code's options carry how often, `MARKET_RULES`) | no markets |
 | 18 | a rider or car keeping the last lane through judges a mech's foot as it will be when you meet it (`wayFeet`) | a foot not yet moved judged as it stands |
+| 19 | the standing stomping machine off the roster: no standing mech keeps a moving foot or its beacons, only walkers (`mechStandFoot` 0; `STOMPER_RULES`) | a fifth of them (0.2; rules 12 and older, every one) |
