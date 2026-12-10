@@ -20,6 +20,7 @@
  * leather texture, black leather for the collar, trousers and gloves, skin under a bare head), mapped round
  * each limb so the textures carry over, and darkened in its creases (occlusion from the field itself).
  */
+import { ownShape } from './geometryShare';
 import * as THREE from 'three';
 import type { Bike } from './bike';
 import type { Batch } from './batch';
@@ -1025,13 +1026,16 @@ function* layoutFor(bike: Bike, r: THREE.Object3D, bones: THREE.Object3D[], repl
 }
 
 /** Put a laying on a bike of the prime it was worked out for. */
-function applyLaying(r: THREE.Object3D, bones: THREE.Object3D[], replaced: Set<THREE.Mesh>, laying: Laying): void {
+function applyLaying(r: THREE.Object3D, bones: THREE.Object3D[], replaced: Set<THREE.Mesh>, laying: Laying, made?: THREE.BufferGeometry[]): void {
   if (laying.plate) {
     r.traverse((o) => {
       const m = o as THREE.Mesh;
       if (!m.isMesh || m.userData.detail !== 'number') return;
+      if (m.geometry.attributes.position.array.length !== laying.plate!.length) return;
+      // The plate is shared with every other rider of this machine (geometryShare.ts): lay a copy of its own.
+      const own = ownShape(m);
+      if (own) made?.push(own);
       const pos = m.geometry.attributes.position;
-      if (pos.array.length !== laying.plate!.length) return;
       (pos.array as Float32Array).set(laying.plate!);
       pos.needsUpdate = true;
       m.geometry.computeBoundingSphere();
@@ -1351,7 +1355,7 @@ export function applyGameBody(bike: Bike, body: GameBody): boolean {
     mesh.name = 'game body';
     c.bones[bone].add(mesh);
   }
-  applyLaying(c.r, c.bones, c.replaced, body.laying);
+  applyLaying(c.r, c.bones, c.replaced, body.laying, made);
   for (const m of c.replaced) m.visible = false;
   // The merged meshes still hold the replaced parts: draw the rest of their parts instead, for now.
   const batches = new Set<Batch>();

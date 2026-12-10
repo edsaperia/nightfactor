@@ -21,6 +21,16 @@ describe('the obstacle model cache', () => {
     expect(catalogueModel(5, 1)).toBe(worn);
     expect(catalogueStats().models).toBeLessThanOrEqual(48 + 9);
   });
+
+  it('keeps colossi under about 12 MB of vertex data when the scene wears none of them (Ed, 2026-12-10, 3^20)', () => {
+    const scene = new THREE.Scene();
+    TextureCache.roots.add(scene);
+    // colossi at huge numbers: each several times a small machine's size
+    for (let id = 1; id < 200; id++) catalogueModel(1e9 + id, id);
+    const { mb } = catalogueStats();
+    // (the cache makes room before it builds: the newest model can take it a little past)
+    expect(mb).toBeLessThan(13.5);
+  });
 });
 
 describe('the enemy riders\' spare bikes', () => {

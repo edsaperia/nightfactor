@@ -2,6 +2,7 @@
  * Wires the pieces together: input -> intents -> simulation -> events -> view.
  * The simulation runs on a fixed 60 Hz step; drawing runs as fast as the screen.
  */
+import { gpuMemoryText } from './render/gpuMemory';
 import { GameAudio, measureMusic, POLE_SOUND_CHOICES, renderEffect } from './audio/audio';
 import { prepareSfxTakes, preparedTakes } from './audio/sfx';
 import { parseMusicSettings } from './audio/tempo';
@@ -1286,6 +1287,7 @@ crashes = startCrashLog(
       geometries: info.memory.geometries,
       textures: info.memory.textures,
       programs: info.programs?.length ?? 0,
+      gpu: gpuMemoryText(view.gpuMemory),
       caches: cachesNow(),
       audio: held === null ? undefined : `bars held ${held}, contexts made ${aheadCounts.contexts}`,
     };
