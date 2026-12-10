@@ -1237,6 +1237,8 @@ export function siegeMech(k: Kit, H: number, b: number, rng: Rng, cx: number, wi
       for (let i = 0; i < 5; i++) k.box('metal', C.gunmetal, [(i - 2) * 0.7 * s, hullY + 1.35 * s, 1.6 * s], [0.12 * s, 0.25 * s, 2.4 * s]);
       for (const side of [-1, 1]) bell(k, [side * 0.9 * s, hullY + 0.5 * s, 3.3 * s], 0.5 * s, f.live);
     });
+    // Its warning beacons, over the moving foot (Ed, 2026-12-10), at the hull's front and back corners on that side.
+    if (fs) for (const zf of [-1, 1]) warningBeacon(f, [fs * (halfHull - 1.0 * s), hullY + 1.3 * s, zf * 2.4 * s], 1.0 * s);
     // The turret, turning toward the riders and its foes, its long gun lifting; a sensor head beside it.
     const pivot: V3 = [0, hullY + 1.3 * s, 0.4 * s];
     if (b !== 2) k.fightAs('mech', true).mark('pivot', pivot);
@@ -1266,6 +1268,38 @@ export function siegeMech(k: Kit, H: number, b: number, rng: Rng, cx: number, wi
   k.camo = 0;
   return { top: H * 1.15, debris: paint, light: b === 2 ? LX.ember.clone() : undefined, lightPower: 50 };
 }
+
+/**
+ * A spinning yellow warning beacon (Ed, 2026-12-10: "How about instead of up and down UI arrows, stomping and lifting
+ * machines just have in-character warning lights? A spinning yellow hazard light for example"): on a stomping or
+ * lifting mech, over its moving foot, lit all the while (the foot is always on its stomping cycle). A squat amber dome
+ * on a dark base, flashing with the hazard lamps, and a reflector with its beam going round inside it (the idle motion's
+ * `beacon`, an upright turn), the beam a long flat blade of light sweeping out over the lanes. The obstacles' own glow
+ * and metal, no new material or program. Built outside the mech's moving parts (the mechs' motion reads its inner
+ * turns its own way): it stands on the frame, `r` its dome's radius.
+ */
+function warningBeacon(f: Frame, at: V3, r: number): void {
+  const k = f.k;
+  const t = k.tint;
+  k.cyl('metal', C.gunmetal, [at[0], at[1] + r * 0.2, at[2]], r * 1.15, r * 0.4, 'y', 10);
+  k.tint = 0;
+  // The dome in saturated hazard yellow, bright enough to bloom, flashing with the hazard lamps.
+  k.put('glow', BEACON_YELLOW, cylGeo(12, 0.32, 0.5), [at[0], at[1] + r * 0.95, at[2]], [r * 2, r * 1.1, r * 2], [0, 0, 0], 1);
+  const pivot: V3 = [at[0], at[1] + r * 0.95, at[2]];
+  const beam = (): void => {
+    k.box('metal', C.chrome, [at[0], pivot[1], at[2] - r * 0.15], [r * 1.2, r * 0.7, r * 0.12]);
+    // Its beam: a long blade of light sweeping round, widening as it goes, and a brighter core.
+    k.box('glow', BEACON_YELLOW, [at[0], pivot[1], at[2] + r * 2.6], [r * 0.9, r * 0.55, r * 5.2]);
+    k.box('glow', BEACON_YELLOW, [at[0], pivot[1], at[2] + r * 6.4], [r * 1.5, r * 0.4, r * 2.6]);
+    k.box('glow', BEACON_CORE, [at[0], pivot[1], at[2] + r * 1.4], [r * 0.5, r * 0.75, r * 2.6]);
+  };
+  if (f.moves) k.moving('beacon', pivot, [0, 1, 0], beam, 0);
+  else beam();
+  k.tint = t;
+}
+/** A warning beacon's hazard yellow, saturated and over-bright so it blooms, and its beam's hotter core. */
+const BEACON_YELLOW = new THREE.Color(3.2, 2.5, 0.05);
+const BEACON_CORE = new THREE.Color(4.2, 3.8, 1.2);
 
 /** A foot's lit sole: a glowing plate under it, seen when the foot is raised (and as a thin lit rim when planted). */
 function sole(k: Kit, at: V3, size: [number, number]): void {
@@ -1398,6 +1432,12 @@ export function fortressMech(k: Kit, H: number, n: 3 | 4 | 5, gait: number, b: n
     top = Math.max(top, deckY + deckT + 1.0 * s);
     for (const side of [-1, 1]) bell(k, [mid + side * (right - left) * 0.3, deckY + deckT * 0.45, L2 + 0.3], 0.7 * s, f.live);
   });
+  // Its warning beacons (Ed, 2026-12-10): on the deck's edges, front and back, over each moving foot.
+  feet.forEach((foot, i) => {
+    if (!does[i]) return;
+    const cx = (lanes[foot[0]] + lanes[foot[foot.length - 1]]) / 2;
+    for (const zf of [-1, 1]) warningBeacon(f, [cx, deckY + deckT, zf * (L2 - 1.0 * s)], 1.0 * s);
+  });
   // The gun turrets at its front corners, the main one (on the left) turning toward the riders and its foes.
   const pivot: V3 = [left + 1.6 * s, deckY + deckT, -L2 + 1.8 * s];
   if (b !== 2) k.fightAs('mech', true).mark('pivot', pivot);
@@ -1414,7 +1454,7 @@ export function fortressMech(k: Kit, H: number, n: 3 | 4 | 5, gait: number, b: n
       lamp(k, look ? look.light : L.red, [0, 0.85 * s, -1.21 * s], [1.4 * s, 0.12 * s, 0.02]);
     }));
   }
-  top = Math.max(top, deckY + deckT + 1.4 * s);
+  top = Math.max(top, deckY + deckT + 1.7 * s);
   k.tint = 0;
   if (b === 2) fire(k, [mid, deckY + deckT + 0.4 * s, 0], 2.0 * s);
   k.trim = 1;

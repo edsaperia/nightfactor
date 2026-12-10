@@ -3,6 +3,7 @@
  * The simulation runs on a fixed 60 Hz step; drawing runs as fast as the screen.
  */
 import { gpuMemoryText } from './render/gpuMemory';
+import { FOOT_CYCLE } from './render/motion';
 import { GameAudio, measureMusic, POLE_SOUND_CHOICES, renderEffect } from './audio/audio';
 import { prepareSfxTakes, preparedTakes } from './audio/sfx';
 import { parseMusicSettings } from './audio/tempo';
@@ -1643,6 +1644,14 @@ const tunePanel = new TunePanel(
   },
   () => state.score,
 );
+// The mechs' stomping cycle (Ed, 2026-12-10: "both should be on a stomping cycle, so you see them stomp as you're
+// approaching"; motion.ts FOOT_CYCLE), drawing only: its period and the share of it a foot is up, adjustable in play.
+tunePanel.addRow('mech feet: cycle (s)', () => FOOT_CYCLE.period.value.toFixed(1), (d) => {
+  FOOT_CYCLE.period.value = Math.round(Math.max(0.8, Math.min(4, FOOT_CYCLE.period.value + d * 0.2)) * 10) / 10;
+});
+tunePanel.addRow('mech feet: up (share)', () => `${Math.round(FOOT_CYCLE.open.value * 100)}%`, (d) => {
+  FOOT_CYCLE.open.value = Math.round(Math.max(0.2, Math.min(0.8, FOOT_CYCLE.open.value + d * 0.1)) * 10) / 10;
+});
 if (params.has('tune')) tunePanel.toggle(true);
 // (its stage line follows your number while it is open)
 window.setInterval(() => {

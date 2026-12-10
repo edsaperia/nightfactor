@@ -173,6 +173,36 @@ export class TunePanel {
     this.refresh();
   }
 
+  /** the rows added after the mix's (addRow): drawing only, not part of the options or the replay */
+  private extra: { value: HTMLElement; show: () => string }[] = [];
+
+  /**
+   * A row of its own after the obstacle mix's, with − and + buttons: for settings of the drawing that are not the
+   * mix's (the mechs' stomping cycle), so not copied with the options nor recorded in the replay code.
+   */
+  addRow(label: string, show: () => string, step: (dir: -1 | 1) => void): void {
+    const r = document.createElement('div');
+    r.className = 'row';
+    const name = document.createElement('span');
+    name.textContent = label;
+    const minus = document.createElement('button');
+    minus.type = 'button';
+    minus.textContent = '−';
+    minus.setAttribute('aria-label', `${label}: less`);
+    const value = document.createElement('span');
+    value.className = 'v';
+    const plus = document.createElement('button');
+    plus.type = 'button';
+    plus.textContent = '+';
+    plus.setAttribute('aria-label', `${label}: more`);
+    minus.addEventListener('click', () => { step(-1); value.textContent = show(); });
+    plus.addEventListener('click', () => { step(1); value.textContent = show(); });
+    r.append(name, minus, value, plus);
+    value.textContent = show();
+    this.extra.push({ value, show });
+    this.el.insertBefore(r, this.copyButton);
+  }
+
   get open(): boolean {
     return !this.el.hidden;
   }
@@ -197,6 +227,7 @@ export class TunePanel {
     this.refreshStage(o);
     for (const k of ['industry', 'military', 'warzone', 'mid'] as const) this.rowEls.get(k)?.classList.toggle('off', !o.stages);
     this.setButtons.forEach((b, i) => b.classList.toggle('on', NAMED_SETS[i].name === name));
+    for (const x of this.extra) x.value.textContent = x.show();
     for (const row of ROWS) {
       this.values.get(row.key)!.textContent = row.show(o);
       const [minus, plus] = this.buttons.get(row.key)!;
