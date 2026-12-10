@@ -222,6 +222,14 @@ export function carPose(lateral: number): { yaw: number; roll: number } {
   return { yaw: -c(CAR_LOOK.yaw * lateral, -CAR_LOOK.yawMax, CAR_LOOK.yawMax), roll: c(CAR_LOOK.roll * lateral, -CAR_LOOK.rollMax, CAR_LOOK.rollMax) };
 }
 
+/**
+ * The arrows over a mech's foot about to move (Ed, 2026-12-10: "Maybe we can have little up and down arrows like the
+ * changing lane arrows?"; Obstacles.footWarning): the enemy riders' indicator arrow turned down before a stomp, up
+ * before a lift, blinking at their rate for the foot's warning second, `ahead` metres in front of the mech over its lane,
+ * `down` / `up` metres above the road, `size` metres across (the riders' 1.6), at most `most` at once (a giant's four).
+ */
+export const FOOT_ARROWS = { size: 6, down: 3.6, up: 4.4, ahead: 2, most: 8 };
+
 function makeArrowTexture(): THREE.Texture {
   const c = document.createElement('canvas');
   c.width = c.height = 128;
@@ -580,6 +588,9 @@ export class Obstacles {
   private lights: THREE.PointLight[] = [];
   private time = { value: 0 };
   private arrowTex = makeArrowTexture();
+  /** the blinking arrows over mechs' feet about to move (footWarning), and how many are in use this frame */
+  private footArrows: THREE.Sprite[] = [];
+  private footArrowsUsed = 0;
   /** hazard lamps: two sets that flash in turn */
   private blink = { a: { value: 1 }, b: { value: 1 } };
   /** the hazard look (\`look.hazard\`, which the view copies in) and the palette's hazard colour */
@@ -742,6 +753,15 @@ float lightLevel(float b) {
       this.group.add(light);
     }
     this.group.add(this.scenery);
+    // The arrows over a mech's foot about to move (footWarning): made here, at load, so none is made in play.
+    for (let i = 0; i < FOOT_ARROWS.most; i++) {
+      const a = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.arrowTex, transparent: true, depthWrite: false, fog: false, color: new THREE.Color(1.5, 1.5, 0.6) }));
+      a.scale.setScalar(FOOT_ARROWS.size);
+      a.visible = false;
+      a.renderOrder = 6;
+      this.footArrows.push(a);
+      this.group.add(a);
+    }
   }
 
   /** The glowing accent for a prime: its palette colour, bright enough to bloom. */
@@ -1266,7 +1286,9 @@ float lightLevel(float b) {
   /**
    * A mech's foot about to move in its lane (tuning.mechStomp, mechLift; Ed, 2026-12-10, question 564): for about a
    * second before it does, the lane under it glows in the hazard colour, pulsing; brighter for a stomp (the lane is
-   * about to close) than for a lift (about to open).
+   * about to close) than for a lift (about to open). And over that lane, in front of the mech, an arrow blinks as an
+   * enemy rider's indicator does (Ed, 2026-12-10: "Maybe we can have little up and down arrows like the changing lane
+   * arrows?"): down before a stomp, up before a lift (FOOT_ARROWS).
    */
   private footWarning(v: Visual, o: Obstacle, dist: number, t: number): void {
     const f = o.foot;
@@ -1276,6 +1298,15 @@ float lightLevel(float b) {
       const lead = speed * 1.0;
       const u = (footDistance(speed) + lead - (o.d - dist)) / lead;
       if (u > 0) k = Math.min(1, u) * (0.65 + 0.35 * Math.sin(t * 16)) * (f.kind === 'stomp' ? 1 : 0.45);
+      // The arrow, blinking as the riders' indicators do, in front of the mech over its lane.
+      if (u > 0 && Math.sin(t * 22) > -0.2 && this.footArrowsUsed < this.footArrows.length) {
+        const a = this.footArrows[this.footArrowsUsed++];
+        const front = (v.model?.front ?? OBSTACLE_SHAPE[o.kind].halfLength) * OBSTACLE_SCALE;
+        const p = v.group.position;
+        a.position.set(p.x, p.y + (f.kind === 'stomp' ? FOOT_ARROWS.down : FOOT_ARROWS.up), p.z + front + FOOT_ARROWS.ahead);
+        a.material.rotation = f.kind === 'stomp' ? -Math.PI / 2 : Math.PI / 2;
+        a.visible = v.group.visible;
+      }
     }
     const mat = v.pool.material as THREE.MeshBasicMaterial;
     if (k > 0) {
@@ -1316,6 +1347,8 @@ float lightLevel(float b) {
 
     this.present.clear();
     for (let i = 0; i < obstacles.length; i++) this.present.add(obstacles[i].id);
+    for (const a of this.footArrows) a.visible = false;
+    this.footArrowsUsed = 0;
     for (const o of obstacles) {
       let v = this.live.get(o.id);
       if (!v) {
