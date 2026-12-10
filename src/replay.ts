@@ -34,16 +34,18 @@ const VERSION_PUZZLE = 2;
  * one as you approach (Ed, 2026-12-10, question 564; tuning.mechStomp, mechLift). 4: hyperspace at ten billion, the
  * ladders stretched to that instead, and no city jump ramp left before a placed strip (Ed, 2026-12-10, question 568:
  * "we should move the threshold until this doesn't happen anymore", a city ramp setting off the ending). 5: moving traffic
- * (tuning.carTraffic; Ed, 2026-12-10, question 569): half the car class drive and change lane. A code from rules 2 on starts with ESCAPE in the
+ * (tuning.carTraffic; Ed, 2026-12-10, question 569): half the car class drive and change lane. 7: the puzzle field's
+ * levels (tuning.puzzleLevels; Ed, 2026-12-10): its ribbon widening a power of ten at a time, wider rows, side by side (6
+ * is #302's). A code from rules 2 on starts with ESCAPE in the
  * version's place, then its rules (golomb), then the version as before; so an older build refuses it (as a version 7
  * code) rather than playing it wrongly, and this build plays an older code with the rules it was made on (olderRules).
  */
-export const RULES = 5;
+export const RULES = 7;
 const ESCAPE = 7;
 /** What a code made on older rules changes in the tuning so it plays back as it was made. */
 export function olderRules(rules: number): Partial<Tuning> {
   // (no moving traffic before rules 5)
-  const noFeet: Partial<Tuning> = { ...(rules < 3 ? { mechStomp: 0, mechLift: 0 } : {}), ...(rules < 5 ? { carTraffic: 0 } : {}) };
+  const noFeet: Partial<Tuning> = { ...(rules < 3 ? { mechStomp: 0, mechLift: 0 } : {}), ...(rules < 5 ? { carTraffic: 0 } : {}), ...(rules < 7 ? { puzzleLevels: false } : {}) };
   const was = rules < 2 ? BILLION_RULES : rules < 4 ? TRILLION_RULES : null;
   return was ? { ...was, twoLaneByNumber: was.twoLaneByNumber.map((p) => [...p] as [number, number]), ...noFeet } : noFeet;
 }
@@ -52,7 +54,8 @@ export function olderRulesText(rules: number): string {
   if (rules < 2) return 'made on an older build (hyperspace at a billion, the obstacle ladders as they were)';
   if (rules < 3) return 'made on an older build (hyperspace at a trillion, before mechs stomped and lifted their feet)';
   if (rules < 4) return 'made on an older build (hyperspace at a trillion, the obstacle ladders stretched to it, city ramps before the strip)';
-  return rules < 5 ? 'made on an older build (no moving traffic)' : '';
+  if (rules < 5) return 'made on an older build (no moving traffic)';
+  return rules < 7 ? 'made on an older build (the puzzle field before its levels)' : '';
 }
 /** Whether runs recorded now have the puzzle field on (main.ts sets it from the tuning), and the rules they are made on. */
 export const replayFlags = { puzzle: false, rules: RULES };

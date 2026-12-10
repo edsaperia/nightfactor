@@ -5,7 +5,8 @@ import {
   createState, inHyperspace, placeRamp, POLE_AHEAD, POLE_GAP, PUZZLE_SLIDE_MAX, roadAt, step, STEP, targetSpeed,
   type Intent, type SimState,
 } from '../src/sim/sim';
-import { CHEVRON_LEAD, STRIP_METRES_PER_T, STRIP_T0 } from '../src/sim/shapeRows';
+import { CHEVRON_LEAD, PUZZLE_LEVELS, puzzleLevel, puzzleRowSpans, STRIP_METRES_PER_T, STRIP_T0 } from '../src/sim/shapeRows';
+import { MAX_SCORE } from '../src/sim/primes';
 import { zerosBetween } from '../src/render/stripMath';
 import { tuning as base, type Tuning } from '../src/sim/tuning';
 
@@ -152,5 +153,99 @@ describe('the puzzle field', () => {
     expect(timeFor(1, 1)).toBeCloseTo(base.laneChangeTime, 1);
     expect(timeFor(1, -1)).toBeCloseTo(base.laneChangeTime, 1);
     expect(timeFor(6, 1)).toBeLessThanOrEqual(PUZZLE_SLIDE_MAX + 2 * STEP);
+  });
+});
+
+// The puzzle field's levels (tuning.puzzleLevels, shapeRows.ts PUZZLE_LEVELS; Ed, 2026-12-10: "the ribbon gets wider and
+// wider as you get closer to the endgame ... at the start it's 2s and 3s, and by the end it's 6s and 7s").
+describe('the puzzle field\'s levels', () => {
+  const enter = base.hyperspaceEnter;
+  it('are a power of ten each, from where hyperspace begins, six of them', () => {
+    expect(puzzleLevel(enter, enter)).toBe(1);
+    expect(puzzleLevel(enter * 9.99, enter)).toBe(1);
+    expect(puzzleLevel(enter * 10, enter)).toBe(2);
+    expect(puzzleLevel(enter * 1e4, enter)).toBe(5);
+    expect(puzzleLevel(MAX_SCORE, enter)).toBe(6);
+    // (below the threshold, still in hyperspace, the first)
+    expect(puzzleLevel(enter / 2, enter)).toBe(1);
+    expect(PUZZLE_LEVELS.map((l) => l.lanes)).toEqual([12, 16, 20, 24, 28, 32]);
+  });
+
+  it('size rows side by side from the level\'s sizes, all different, never one of the last two scored', () => {
+    for (let level = 1; level <= 6; level++) {
+      for (let id = 1; id < 200; id++) {
+        const recent = [PUZZLE_LEVELS[level - 1].spans[id % 2], 9];
+        const spans = puzzleRowSpans(id, level, recent);
+        expect(spans.length).toBeGreaterThanOrEqual(1);
+        expect(new Set(spans).size).toBe(spans.length);
+        for (const k of spans) expect(PUZZLE_LEVELS[level - 1].spans).toContain(k);
+        if (PUZZLE_LEVELS[level - 1].spans.length > 2) for (const k of spans) expect(recent).not.toContain(k);
+        expect(spans.length).toBeLessThanOrEqual(Math.max(...PUZZLE_LEVELS[level - 1].rows));
+      }
+    }
+    // (level 1 has two sizes: with both just scored, only the last is left out)
+    expect(puzzleRowSpans(5, 1, [2, 3])).toEqual([2]);
+  });
+
+  /** a run starting at `score` with no input and nothing in its way (so the number stays where it is), `seconds` long */
+  function cruise(score: number, seconds: number, each: (s: SimState) => void = () => {}): SimState {
+    const t: Tuning = { ...puzzle, startScore: score };
+    const s = createState(4, t);
+    for (let i = 0; i < seconds / STEP; i++) {
+      s.obstacles = s.obstacles.filter((o) => o.d > s.dist + 30);
+      step(s, [], t);
+      each(s);
+    }
+    return s;
+  }
+
+  it('widen the ribbon to the level\'s width over the quiet start, and place its rows side by side without overlap', () => {
+    for (const [score, level] of [[enter * 1.5, 1], [enter * 1500, 4], [enter * 2e5, 6]] as const) {
+      const rows: { d: number; lane: number; span: number }[] = [];
+      let widthAfterQuiet = 0;
+      cruise(score, 22, (st) => {
+        for (const r of st.ramps) if (r.span && !rows.some((x) => x.d === r.d && x.lane === r.lane)) rows.push({ d: r.d, lane: r.lane, span: r.span });
+        const x = st.hyperspace[0];
+        if (!widthAfterQuiet && x?.quietTo && st.dist > x.quietTo + 20) {
+          const road = roadAt(st, st.dist);
+          widthAfterQuiet = road.right - road.left + 1;
+        }
+      });
+      expect(widthAfterQuiet).toBe(PUZZLE_LEVELS[level - 1].lanes);
+      expect(rows.length).toBeGreaterThan(0);
+      const byD = new Map<number, typeof rows>();
+      for (const r of rows) byD.set(r.d, [...(byD.get(r.d) ?? []), r]);
+      for (const set of byD.values()) {
+        expect(set.length).toBeLessThanOrEqual(Math.max(...PUZZLE_LEVELS[level - 1].rows));
+        const lanes = set.flatMap((r) => Array.from({ length: r.span }, (_, i) => r.lane + i));
+        expect(new Set(lanes).size).toBe(lanes.length);
+        for (const r of set) expect(PUZZLE_LEVELS[level - 1].spans).toContain(r.span);
+      }
+      if (level >= 4) expect([...byD.values()].some((set) => set.length >= 2)).toBe(true);
+    }
+  });
+
+  it('follow the number: the ribbon grows when it climbs a power of ten and narrows when it falls back', () => {
+    const t: Tuning = { ...puzzle, startScore: enter * 5 };
+    const s = createState(4, t);
+    const width = () => {
+      const r = roadAt(s, s.dist + 400);
+      return r.right - r.left + 1;
+    };
+    const run = (seconds: number) => {
+      for (let i = 0; i < seconds / STEP; i++) {
+        s.obstacles = s.obstacles.filter((o) => o.d > s.dist + 30);
+        step(s, [], t);
+      }
+    };
+    run(16);
+    expect(width()).toBe(12);
+    // (as if a row had paid: the number past ten times the threshold, level 2)
+    s.score = enter * 12;
+    run(8);
+    expect(width()).toBe(16);
+    s.score = enter * 3;
+    run(10);
+    expect(width()).toBe(12);
   });
 });

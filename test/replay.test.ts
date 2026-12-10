@@ -200,7 +200,7 @@ describe('codes made on an older build (hyperspace at a billion, before 2026-12-
   });
 
   it('writes this build\'s rules into every new code, and an older build refuses one rather than playing it wrongly', () => {
-    expect(RULES).toBe(5);
+    expect(RULES).toBe(7);
     const run = playRun(4243, 300, 60 * 20);
     const code = encodeReplay(run.rec.replay(run.s), '');
     // the first character's top three bits are the version's: an escape (7, so W to Z) where 1 to 4 were
@@ -217,8 +217,8 @@ describe('codes made on an older build (hyperspace at a billion, before 2026-12-
     } finally {
       replayFlags.rules = RULES;
     }
-    // A code from a newer build's rules (6) is refused.
-    expect(() => decodeReplay(encodeReplay({ ...run.rec.replay(run.s), rules: 6 }))).toThrow(/newer build/);
+    // A code from a newer build's rules is refused.
+    expect(() => decodeReplay(encodeReplay({ ...run.rec.replay(run.s), rules: RULES + 1 }))).toThrow(/newer build/);
   });
 });
 
@@ -234,9 +234,12 @@ describe('codes made before moving traffic (rules 4 and older, before 2026-12-10
   };
 
   it('play back exactly with no moving traffic (tuning.carTraffic)', () => {
-    expect(olderRules(4)).toEqual({ carTraffic: 0 });
+    expect(olderRules(4)).toEqual({ carTraffic: 0, puzzleLevels: false });
     for (const rules of [1, 2, 3]) expect(olderRules(rules).carTraffic).toBe(0);
-    expect(olderRules(5)).toEqual({});
+    expect(olderRules(5)).toEqual({ puzzleLevels: false });
+    // (rules 7, the puzzle field's levels: Ed, 2026-12-10)
+    expect(olderRules(6)).toEqual({ puzzleLevels: false });
+    expect(olderRules(7)).toEqual({});
     for (const [code, rules] of [[RULES_FOUR, 4], [RULES_TWO, 2]] as const) {
       const replay = decodeReplay(code);
       expect(replay.rules).toBe(rules);
@@ -256,9 +259,9 @@ describe('codes made before moving traffic (rules 4 and older, before 2026-12-10
 describe('codes made on the trillion\'s rules (2 and 3, #298, a few hours of 2026-12-10)', () => {
   it('play back with those rules: its thresholds, its ladders, and city ramps left standing before the strip', () => {
     // (question 568 moved hyperspace to ten billion and took those ramps away: rules 4)
-    expect(olderRules(3)).toEqual({ ...TRILLION_RULES, carTraffic: 0 });
+    expect(olderRules(3)).toEqual({ ...TRILLION_RULES, carTraffic: 0, puzzleLevels: false });
     expect(olderRules(3).twoLaneByNumber).not.toBe(TRILLION_RULES.twoLaneByNumber);
-    expect(olderRules(4)).toEqual({ carTraffic: 0 });
+    expect(olderRules(4)).toEqual({ carTraffic: 0, puzzleLevels: false });
     const t = { ...base, ...olderRules(3) };
     const run = playRun(4243, 300, 60 * 20, t);
     const code = encodeReplay({ ...run.rec.replay(run.s), rules: 3 }, '');
@@ -284,7 +287,7 @@ describe('codes made on rules 2 (before mechs stomped and lifted their feet, 202
     }
     const replay = decodeReplay(code);
     expect(replay.rules).toBe(2);
-    expect(olderRules(2)).toEqual({ ...TRILLION_RULES, mechStomp: 0, mechLift: 0, carTraffic: 0 });
+    expect(olderRules(2)).toEqual({ ...TRILLION_RULES, mechStomp: 0, mechLift: 0, carTraffic: 0, puzzleLevels: false });
     const play = (rules: object) => {
       const r = new Replayer(replay, { ...base, ...rules, startScore: replay.startScore, laneCount: replay.laneCount });
       r.advance(replay.steps);
