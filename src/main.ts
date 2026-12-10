@@ -1365,6 +1365,10 @@ crashes = startCrashLog(
   get bikes() {
     return view.drawnBikes(state);
   },
+  /** the streetlights as drawn last frame: each lamp's item, how far along the road it stands and its two posts across it (for checks) */
+  get lamps() {
+    return view.lampReport();
+  },
   /** the camera as drawn last frame, and what the camera director is doing */
   get camera() {
     return view.cameraReport(state);

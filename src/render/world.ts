@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 import { makeRng, pick, range, chance } from '../sim/rng';
-import { forkBranches, type AuxRoad, type Fork, type RoadSegment } from '../sim/sim';
+import { type AuxRoad, type Fork, type RoadSegment } from '../sim/sim';
 import type { Tuning } from '../sim/tuning';
 import { applyBend, BEND_START, cutWithRoad, fadeFromFarMist, fadeNearCamera, farMistHaze, layOnRoad, rideSurface, roadCut } from './bend';
 import { roadCut as drawbridgeCut, humpY } from './drawbridge';
@@ -26,6 +26,7 @@ import { Rivers } from './river';
 import { buildDeck, DeckLook, structureGeometry, type Deck } from './deck';
 import { bridgeSpan, NO_CROSSINGS, openStops, RIVER, type Crossing } from './rivers';
 import { EDGE_BEHIND, ROAD_BEHIND } from './reach';
+import { newLampPlace, STAND_SLACK, updateHeight, updateLamp, type HeightPlace, type LampPlace } from './standStill';
 import { itemHash, itemSigned, lampGlow, lampLook, MARKING_GLSL, NEON_GLSL, placeRecycled } from './uneven';
 import { clearOver, type TallSpan } from './clearance';
 
@@ -50,8 +51,8 @@ const LAMP_COUNT = 10;
 const LAMP_HEIGHT = 7.5;
 /** a lamp's pole stands this far out from the edge of the lanes: against the barrier's outer face, and on a flyover's deck (which reaches 0.6 m out) */
 const LAMP_OUT = 0.55;
-/** how quickly a lamp glides to a new place when the road it stands beside changes (a fork decided, a branch bending away), seconds */
-const LAMP_GLIDE = 0.35;
+/** how quickly a street lamp's real light dims when its lamp is taken away, seconds */
+const LAMP_DIM = 0.2;
 /** the lamps fade near the camera over this many times the obstacles' distances (`cinematic.nearFade`, 3 m: so from 9 m, gone within 3.6 m) */
 const LAMP_NEAR_REACH = 3;
 const STREET_LIGHTS = 3;
@@ -438,9 +439,16 @@ export class World {
   /** the colour of the road sheet off the road (the ground's), see the road surface's shader */
   private shoulder = { uShoulder: { value: new THREE.Color() } };
   private piers: THREE.Mesh[] = [];
-  /** per lamp: which lamp of the road it is now (its item number), and where its two posts stand across the road */
-  private lampPlace: { item: number; x: [number, number] }[] = [];
+  /**
+   * per lamp: which lamp of the road it is now (its item number); whether it has been placed yet; where its two posts
+   * stand across the road and how high its foot is (above the ground, not relative to the bikes), fixed once placed;
+   * which posts still stand; and how bright its real light is now (dimming when it is taken away)
+   */
+  private lampPlace: (LampPlace & { glow: number })[] = [];
   private lampTime = -1;
+  /** per gantry and per footbridge: its item number and how high it was placed (above the ground), and whether it is taken away */
+  private gantryPlace: HeightPlace[] = Array.from({ length: GANTRY_COUNT }, () => ({ item: NaN, y: 0, gone: false }));
+  private bridgePlace: HeightPlace[] = Array.from({ length: GANTRY_COUNT }, () => ({ item: NaN, y: 0, gone: false }));
   /** the flyovers' decks (deck.ts): their shared uniforms, and the slab's thickness in metres (`look.deckThickness`, which the view copies in; 0 = none) */
   private deckLook = new DeckLook();
   deckThickness = 0;
@@ -878,7 +886,7 @@ export class World {
       // Recycled a little beyond the fog's far edge: it comes out of the mist instead of popping in (bend.ts).
       fadeFromFarMist(pair);
       this.lamps.push(pair);
-      this.lampPlace.push({ item: NaN, x: [-(this.roadHalfWidth + 0.7), this.roadHalfWidth + 0.7] });
+      this.lampPlace.push({ ...newLampPlace([-(this.roadHalfWidth + 0.7), this.roadHalfWidth + 0.7]), glow: 1 });
       this.group.add(pair);
     }
     for (let i = 0; i < STREET_LIGHTS; i++) {
@@ -1174,17 +1182,7 @@ export class World {
    * Null where there is no road there (a broken deck's gap, or beyond the samples): the lamps stay where they were.
    */
   private lampSpan(dist: number, D: number): [number, number] | null {
-    const fromHalf = THREE.DataUtils.fromHalfFloat;
-    // Read a strip's samples at D as its shaders do (linear between texel centres).
-    const read = (strip: Strip) => {
-      const t = ((D - dist + EDGE_BEHIND) / EDGE_SPAN) * EDGE_SAMPLES - 0.5;
-      if (t < 0 || t > EDGE_SAMPLES - 1) return null;
-      const i = Math.min(EDGE_SAMPLES - 2, Math.floor(t));
-      const f = t - i;
-      const at = (n: number) => fromHalf(strip.data[i * 4 + n]) * (1 - f) + fromHalf(strip.data[i * 4 + 4 + n]) * f;
-      if (strip.data[i * 4 + 3] === 0 || strip.data[i * 4 + 7] === 0) return null;
-      return { left: at(0), right: at(1), rise: at(2) };
-    };
+    const read = (strip: Strip) => World.edgesAt(strip, dist, D);
     const main = read(this.strips[0]);
     if (!main) return null;
     let { left, right } = main;
@@ -1200,6 +1198,36 @@ export class World {
     }
     const edge = this.roadHalfWidth + 0.7;
     return [Math.max(-edge, left - LAMP_OUT), Math.min(edge, right + LAMP_OUT)];
+  }
+
+  /** A strip's edges and height D metres along, read as its shaders do (linear between texel centres); null where there is no road there. */
+  private static edgesAt(strip: Strip, dist: number, D: number): { left: number; right: number; rise: number } | null {
+    const fromHalf = THREE.DataUtils.fromHalfFloat;
+    const t = ((D - dist + EDGE_BEHIND) / EDGE_SPAN) * EDGE_SAMPLES - 0.5;
+    if (t < 0 || t > EDGE_SAMPLES - 1) return null;
+    const i = Math.min(EDGE_SAMPLES - 2, Math.floor(t));
+    const f = t - i;
+    const at = (n: number) => fromHalf(strip.data[i * 4 + n]) * (1 - f) + fromHalf(strip.data[i * 4 + 4 + n]) * f;
+    if (strip.data[i * 4 + 3] === 0 || strip.data[i * 4 + 7] === 0) return null;
+    return { left: at(0), right: at(1), rise: at(2) };
+  }
+
+  /**
+   * Whether a lamp post standing `x` across, its foot `y` (relative to the bikes), D metres along, still stands beside
+   * a road as drawn now: at the lamp line of your road there (`target`, the place a lamp would be given now, its foot at
+   * `targetY`), or just outside an edge of any road drawn there at its own height, and never on one.
+   */
+  private standsBeside(dist: number, D: number, x: number, y: number, target: number | null, targetY: number): boolean {
+    if (target !== null && Math.abs(x - target) < STAND_SLACK && Math.abs(y - targetY) < STAND_SLACK) return true;
+    let beside = false;
+    for (const strip of this.strips) {
+      if (!strip.meshes[0].visible) continue;
+      const r = World.edgesAt(strip, dist, D);
+      if (!r || Math.abs(r.rise - y) > STAND_SLACK) continue;
+      if (x > r.left && x < r.right) return false;
+      if (Math.abs(x - (r.left - LAMP_OUT)) < STAND_SLACK || Math.abs(x - (r.right + LAMP_OUT)) < STAND_SLACK) beside = true;
+    }
+    return beside;
   }
 
   /**
@@ -1273,16 +1301,19 @@ export class World {
     sheet.geometry.setDrawRange(0, n);
   }
 
+  /** The streetlights as drawn last frame: per pair, its item, D along the road, and each post's x and height (null when not shown). */
+  lampReport(): { item: number; D: number; posts: ({ x: number; y: number } | null)[] }[] {
+    return this.lamps.map((pair, i) => ({
+      item: this.lampPlace[i].item,
+      D: this.lampDist - pair.position.z,
+      posts: this.lampParts[i].map((p) => (pair.visible && p.post.visible ? { x: p.post.position.x, y: this.lampHere + pair.position.y + p.post.position.y } : null)),
+    }));
+  }
+  private lampDist = 0;
+  private lampHere = 0;
+
   /** Lane number of the leftmost lane of the corridor (set by the view for each run). */
   laneOrigin = 0;
-
-  /**
-   * Beyond a fork, the lamps, gantries and footbridges stand on the branch the bikes are lined up for.
-   * When they line up for the other one, the furniture glides to its level instead of jumping there.
-   * `w` is how far it has gone towards the right-hand branch (0 left, 1 right); kept past the fork until it arrives.
-   */
-  private furniture: { fork: Fork; w: number } | null = null;
-  private lastUpdate = -1;
 
   /**
    * The branch you did not take bends away and ends behind the towers (curveAway.ts). Before the fork, lining up
@@ -1497,40 +1528,6 @@ export class World {
     return b === 'stay' ? 0 : b === 'gone' ? null : this.branchShift(b, D);
   }
 
-  /** The street furniture's height D metres along (relative to the bikes), gliding between a fork's branches. */
-  private furnitureLift(view: { road: readonly RoadSegment[]; aux: readonly AuxRoad[]; fork: Fork | null }, here: number, now: number, drops: Drops): (D: number) => number {
-    const lift = (D: number) => roadElevation(view.road, D, view.aux, drops) - here;
-    const dt = this.lastUpdate < 0 ? 0 : Math.min(0.1, Math.max(0, now - this.lastUpdate));
-    this.lastUpdate = now;
-    let g = this.furniture;
-    const fork = view.fork ?? g?.fork;
-    if (!fork) return lift;
-    // Which branch the road (as drawn) takes: the one lined up for, or the one taken.
-    const mine = view.road.find((r) => r.d === fork.d);
-    if (!mine) {
-      this.furniture = null;
-      return lift;
-    }
-    const target = mine.left === fork.left ? 0 : 1;
-    if (!g || g.fork.d !== fork.d) g = this.furniture = { fork, w: target };
-    g.w = target > g.w ? Math.min(target, g.w + dt / FURNITURE_GLIDE) : Math.max(target, g.w - dt / FURNITURE_GLIDE);
-    if (g.w === target && !view.fork) {
-      this.furniture = null;
-      return lift;
-    }
-    if (g.w === target) return lift;
-    const before = view.road.filter((r) => r.d < fork.d);
-    const b = forkBranches(fork);
-    const onLeft = [...before, b.left.road, b.left.joined];
-    const onRight = [...before, b.right.road, b.right.joined];
-    const w = THREE.MathUtils.smoothstep(g.w, 0, 1);
-    const f = fork;
-    return (D: number) => {
-      if (D <= f.d) return lift(D);
-      return roadElevation(onLeft, D, view.aux, drops) * (1 - w) + roadElevation(onRight, D, view.aux, drops) * w - here;
-    };
-  }
-
   /**
    * Everything is drawn relative to the bikes, which stay at height zero: when
    * your road climbs, the ground and the other roads sink away beneath it.
@@ -1574,7 +1571,8 @@ export class World {
     const here = ride ?? roadElevation(view.road, dist, view.aux, drops);
     const lift = (D: number) => roadElevation(view.road, D, view.aux, drops) - here;
     const now = performance.now() / 1000;
-    const standLift = this.furnitureLift(view, here, now, drops);
+    // Street furniture is placed on the road as drawn (beyond a fork, the branch the bikes are lined up for), then stands still.
+    const standLift = lift;
     // A broken deck's edge leaves a gap in the street lights and the gantries (see drops.ts).
     const edges: number[] = [];
     for (const [key, p] of drops) {
@@ -1691,34 +1689,48 @@ export class World {
     const uneven = this.uneven.uUneven.value;
     // How bright each lamp in view is, by its item number, for the real lights below.
     const lampBright = new Map<number, number>();
-    const glide = this.lampTime < 0 ? 1 : 1 - Math.exp(-Math.max(0, now - this.lampTime) / LAMP_GLIDE);
+    const dim = this.lampTime < 0 ? 1 : 1 - Math.exp(-Math.max(0, now - this.lampTime) / LAMP_DIM);
     this.lampTime = now;
+    this.lampDist = dist;
+    this.lampHere = here;
+    /** each lamp's foot, by its item number, for the real lights below */
+    const lampFoot = new Map<number, number>();
     for (let i = 0; i < this.lamps.length; i++) {
       // Each lamp keeps its own spacing, lean and state as the meshes are recycled: they come from its item number.
       const { z, item } = placeRecycled(i, LAMP_SPACING, LAMP_COUNT, dist, LAMP_SPACING, uneven, -LAMP_JITTER, LAMP_JITTER, 1);
-      lampBright.set(item, this.dressLamp(this.lampParts[i], item, uneven, now));
-      // Beside the barriers of the road as it is drawn there (lamps stand back from the corridor's edge where the road
-      // is narrower), gliding when that changes; a lamp just brought forward along the road starts in its place.
+      const D = dist - z;
+      const bright = this.dressLamp(this.lampParts[i], item, uneven, now);
+      // Placed once, beside the barriers of the road as it is drawn there (lamps stand back from the corridor's edge
+      // where the road is narrower), and then standing still: a lamp brought forward along the road is placed afresh,
+      // and one still out in the far mist takes a new place if the road there changes. Nearer, a lamp whose road has
+      // gone from beside it (the bikes lined up for the other branch of a fork, which bends away) or which now stands
+      // in a road is taken away, never moved (Ed, 2026-12-10).
       const place = this.lampPlace[i];
-      const target = this.lampSpan(dist, dist - z);
-      const k = place.item === item ? glide : 1;
-      place.item = item;
+      if (place.item !== item) place.glow = 1;
+      const target = this.lampSpan(dist, D);
+      const foot = standLift(D);
+      updateLamp(place, item, D - dist, target, foot, here, (j, x, y) => this.standsBeside(dist, D, x, y, target ? target[j] : null, foot));
       for (const part of this.lampParts[i]) {
         const j = part.side < 0 ? 0 : 1;
-        if (target) place.x[j] += ((part.side < 0 ? target[0] : target[1]) - place.x[j]) * k;
         part.post.position.x = place.x[j];
         part.pool.position.x = place.x[j] - part.side * 3.4;
+        // (dressLamp leaves out a missing lamp; a lamp taken away is left out as well)
+        if (!place.shown[j]) part.post.visible = part.pool.visible = false;
       }
+      const standing = place.placed && (place.shown[0] || place.shown[1]);
+      place.glow += ((standing ? 1 : 0) - place.glow) * dim;
       // Lamps stand on the road, wherever it goes; a pier holds it up when it is off the ground.
-      this.lamps[i].position.set(0, standLift(dist - z), z);
-      const height = standLift(dist - z) + here;
+      const y = place.placed ? place.y - here : foot;
+      this.lamps[i].position.set(0, y, z);
+      lampFoot.set(item, y);
+      const height = y + here;
       const pier = this.piers[i];
       // None near a broken deck's edge: they went down with it.
-      const gone = (edges.length > 0 && inGap(dist - z, 26, 10)) || onCut(dist - z, 3);
-      if (gone) lampBright.set(item, 0);
-      this.lamps[i].visible = !gone;
+      const gone = (edges.length > 0 && inGap(D, 26, 10)) || onCut(D, 3);
+      lampBright.set(item, gone ? 0 : bright * place.glow);
+      this.lamps[i].visible = !gone && standing;
       // (The decks bring their own piers.)
-      pier.visible = height > 1 && !gone && !onRiver(dist - z, 0, 0) && this.deckThickness <= 0;
+      pier.visible = height > 1 && !gone && standing && !onRiver(D, 0, 0) && this.deckThickness <= 0;
       pier.position.y = -0.4;
       pier.scale.set(2.2, Math.max(0.1, height), 2.2);
     }
@@ -1730,7 +1742,7 @@ export class World {
     for (let i = 0; i < STREET_LIGHTS; i++) {
       const light = this.streetLights[i];
       const { z, base, item } = placeRecycled(i, LAMP_SPACING, STREET_LIGHTS, dist, LAMP_SPACING, uneven, -LAMP_JITTER, LAMP_JITTER, 1);
-      light.position.set(0, LAMP_HEIGHT - 1 + standLift(dist - z), z);
+      light.position.set(0, LAMP_HEIGHT - 1 + (lampFoot.get(item) ?? standLift(dist - z)), z);
       const fadeIn = THREE.MathUtils.smoothstep(base, LAMP_SPACING - lampSpan, LAMP_SPACING - lampSpan + 26);
       const fadeOut = 1 - THREE.MathUtils.smoothstep(base, LAMP_SPACING - 16, LAMP_SPACING);
       light.intensity = 85 * fadeIn * fadeOut * (lampBright.get(item) ?? 1);
@@ -1740,8 +1752,10 @@ export class World {
     for (let i = 0; i < this.gantries.length; i++) {
       // Nudged only nearer, never further: one nudged past the wrap point would vanish while still in view.
       const { z: gz, item } = placeRecycled(i, GANTRY_SPACING, GANTRY_COUNT, dist, 40, uneven, -GANTRY_JITTER, 0, 2);
-      this.gantries[i].position.set(0, standLift(dist - gz), gz);
+      const gy = updateHeight(this.gantryPlace[i], item, -gz, standLift(dist - gz), here);
+      this.gantries[i].position.set(0, gy, gz);
       this.dressGantry(i, item, uneven, now);
+      if (this.gantryPlace[i].gone) this.gantries[i].visible = false;
       if (edges.length > 0 && inGap(dist - gz, 16, 12)) this.gantries[i].visible = false;
       if (onRiver(dist - gz, 25, 25)) this.gantries[i].visible = false;
       // Never over something taller passing under it (Ed, 2026-12-08, question 525; clearance.ts).
@@ -1752,9 +1766,10 @@ export class World {
       // Not every footbridge was built at the same height, or quite square to the road.
       const bridge = this.skybridges[i];
       const drop = itemHash(item, 31) * 2.5 * uneven;
-      bridge.position.set(0, standLift(dist - bz) - drop, bz);
+      const by = updateHeight(this.bridgePlace[i], item, -bz, standLift(dist - bz), here);
+      bridge.position.set(0, by - drop, bz);
       bridge.rotation.y = itemSigned(item, 32) * 0.05 * uneven;
-      bridge.visible = !(edges.length > 0 && inGap(dist - bz, 12, 12)) && !onRiver(dist - bz, RIVER.bank + 70, RIVER.bank + 70)
+      bridge.visible = !this.bridgePlace[i].gone && !(edges.length > 0 && inGap(dist - bz, 12, 12)) && !onRiver(dist - bz, RIVER.bank + 70, RIVER.bank + 70)
         // Never over something taller passing under it (question 525), its deck 3.6 m deep and a little skewed.
         && clearOver(this.tall, dist - bz, 3, BRIDGE_HEIGHT - drop - 0.8);
     }

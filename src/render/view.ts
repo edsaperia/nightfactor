@@ -3248,6 +3248,11 @@ export class View {
    * Where each bike of the formation is drawn across the road (metres) and where its lane's centre
    * is, front bike first. For automated checks in the browser console; changes nothing.
    */
+  /** The streetlights as drawn last frame (World.lampReport), for checks. */
+  lampReport(): ReturnType<World['lampReport']> {
+    return this.world ? this.world.lampReport() : [];
+  }
+
   drawnBikes(state: SimState): { prime: number; x: number; laneX: number; lineX: number; lag: number; mass: number; tight: number; drift: number; settle: number; lean: number; yaw: number; drop: number; calm: number; riders: number[]; heights: number[]; backs: number[]; falls: number[]; leans: number[]; olds: number[]; packT: number; jumpT: number }[] {
     return this.slots.map((slot, i) => ({
       prime: slot.prime,
