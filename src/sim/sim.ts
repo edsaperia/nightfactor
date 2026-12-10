@@ -1662,11 +1662,66 @@ function spawnRows(s: SimState, t: Tuning): void {
       if (t.twoLane && !strip) pairUp(s, t, row, branches);
       if (bigMachines(t) && !strip && (t.mechStomp > 0 || t.mechLift > 0)) footUp(s, t, row, branches);
       if (bigMachines(t) && !strip && t.duelPairs > 0) duelUp(s, t, row, branches);
+      if (t.mergeFair && !strip && branches.length === 1) keepReachableLane(s, t, row, speedThen);
       s.obstacles.push(...row);
     }
     s.rows++;
     s.nextRowD += rowGap;
   }
+}
+
+/**
+ * The lanes of the road at `d` you can be in by then (tuning.mergeFair), when the road there gained lanes a short way
+ * before it (a merge, or a road widening): those you rode in before the change, and as many beyond them either side as
+ * there was time to cross (mergeReact seconds to see them, then a lane per laneChangeTime). Null where the road has
+ * not changed within that reach, or every lane can be reached.
+ */
+export function reachableLanes(s: SimState, t: Tuning, d: number, speed: number): number[] | null {
+  let i = s.road.length - 1;
+  while (i > 0 && s.road[i].d > d) i--;
+  if (i === 0) return null;
+  const road = s.road[i];
+  const before = s.road[i - 1];
+  const time = (d - road.d) / Math.max(1, speed);
+  const k = Math.max(0, Math.floor((time - t.mergeReact) / t.laneChangeTime));
+  const lo = Math.max(road.left, before.left - k);
+  const hi = Math.min(road.right, before.right + k);
+  if (lo <= road.left && hi >= road.right) return null;
+  const lanes: number[] = [];
+  for (let l = lo; l <= hi; l++) lanes.push(l);
+  return lanes;
+}
+
+/**
+ * A row just past a merge (tuning.mergeFair; Ed, 2026-12-10: "Unfair lane block"): if it shuts every lane you can
+ * reach in time (reachableLanes), the one of those nearest a lane it leaves open is cleared, whole pieces with it.
+ * Until rules 11 a row could stand 2 m past a merge with its only open lane among the merge's new lanes.
+ */
+function keepReachableLane(s: SimState, t: Tuning, row: Obstacle[], speed: number): void {
+  if (!row.length) return;
+  const d = Math.min(...row.map((o) => o.d - reachOf(o.kind)));
+  const lanes = reachableLanes(s, t, d, speed);
+  if (!lanes) return;
+  const shut = (l: number) => row.some((o) => Math.abs(o.lane - l) < 0.6 && passageOf(o) !== l);
+  if (lanes.some((l) => !shut(l))) return;
+  const road = roadAt(s, d);
+  const open: number[] = [];
+  for (let l = road.left; l <= road.right; l++) if (!shut(l)) open.push(l);
+  const dist = (l: number) => (open.length ? Math.min(...open.map((x) => Math.abs(x - l))) : 0);
+  const lane = lanes.reduce((a, b) => (dist(b) < dist(a) ? b : a));
+  // Everything in that lane goes, and every lane of the pieces it belongs to.
+  const gone = new Set<number>();
+  const take = (o: Obstacle) => {
+    if (gone.has(o.id)) return;
+    gone.add(o.id);
+    for (const id of [...(o.trio ?? []), ...(o.pair !== undefined ? [o.pair] : [])]) {
+      const b = row.find((x) => x.id === id);
+      if (b) take(b);
+    }
+  };
+  for (const o of row) if (Math.abs(o.lane - lane) < 0.6) take(o);
+  for (let i = row.length - 1; i >= 0; i--) if (gone.has(row[i].id)) row.splice(i, 1);
+  for (const o of row) if (o.duel !== undefined && gone.has(o.duel)) delete o.duel;
 }
 
 /**
