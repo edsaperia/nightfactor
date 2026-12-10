@@ -14,7 +14,7 @@ import { makeRng, pick, range, type Rng } from '../sim/rng';
 import { CLASS_SHAPE, classForLevel, colossusTier, hugeKind, hugeStackHeight, PILLAR_DECK, type MachineClass, type SizeClass } from '../sim/sizeClasses';
 import { launchCrawler, militaryTransporter, radarCrawler, siegeTower } from './hugeVehicles';
 import { aim, tankBody, TANK_PAINTS, type TankSpec, type TankState, type TankStyle } from './tanks';
-import { felledMech, heavyMech, MECH_DESIGNS, MECH_NAMES, type MechDesign, type MechFoot } from './mechs';
+import { FACTION_IDS, FACTIONS, felledMech, type Faction, heavyMech, MECH_DESIGNS, MECH_NAMES, type MechDesign, type MechFoot } from './mechs';
 import { AMBER, BUILDERS, buildSpire, buildStack, C, Kit, type Model } from './obstacleModels';
 import {
   apc, armouredCar, arrowBoard, CHAR, LX, OLIVE, belly, jerseyBlock, trike, barricadeBlock, barricadeSegment, bikeWreck, CAR_PAINTS, collapsedScaffold, COLUMN, cone, drum, fallenGantry, FADED, fire,
@@ -134,10 +134,15 @@ function designOf(rng: Rng, designs: readonly MechDesign[] = MECH_DESIGNS): Mech
   const d = pick(rng, designs);
   return (designs as string[]).includes(MECH_ONLY ?? '') ? (MECH_ONLY as MechDesign) : d;
 }
+/** `?faction=neon` (or any faction) dresses every mech in that livery; `?faction=none` the old paints, for review. */
+const MECH_FACTION = PREVIEW_PARAMS?.get('faction') ?? null;
 function mechOf(k: Kit, H: number, b: number, rng: Rng, cx = 0, wide = 0, designs: readonly MechDesign[] = MECH_DESIGNS, foot?: MechFoot): MachineBuilt {
   const d = designOf(rng, designs);
   const toward = range(rng, 0, 1) < 0.5;
-  return heavyMech(k, H, b, rng, d, cx, MECH_FACE ? MECH_FACE === 'toward' : toward, wide, foot);
+  // Its faction's livery (Ed, 2026-12-10, questions 567 and 571), from the build's dice (so from the obstacle's id).
+  const picked = pick(rng, FACTION_IDS);
+  const faction = MECH_FACTION === 'none' ? undefined : (FACTION_IDS as string[]).includes(MECH_FACTION ?? '') ? (MECH_FACTION as Faction) : picked;
+  return heavyMech(k, H, b, rng, d, cx, MECH_FACE ? MECH_FACE === 'toward' : toward, wide, foot, faction);
 }
 /** A striding mech's moving foot from its build (`FOOT_VARIANTS`): 0 stomps on the left, 1 on the right, 2 and 3 lift. */
 const footOfBuild = (b: number): MechFoot => ({ side: b % 2 ? 1 : -1, stomp: b < 2 });
@@ -162,6 +167,16 @@ export const MECH_VARIANTS: Variant[] = MECH_DESIGNS.map((d) => ({
   ...machine(`mech-${d}`, MECH_NAMES[d], 'titan', 1, 0, (k, box, b, rng) => heavyMech(k, box.H * 1.7, b % 3, rng, d, 0, b >= 3)),
   builds: 6, buildName: (b: number) => ['as found', 'other pose', 'burning', 'facing you', 'facing you, other pose', 'facing you, burning'][b], tallness: 2.0,
 }));
+
+/**
+ * The line mechs in every faction's livery, for the garage's preview of the mech family (Ed, 2026-12-10, question
+ * 567): build = design + 6 × faction + 36 if it faces you. Not on the road yet.
+ */
+export const LINE_PREVIEW: Variant = {
+  ...machine('line-preview', 'line mech', 'titan', 1, 0, (k, box, b, rng) =>
+    heavyMech(k, box.H * 1.7, 0, rng, MECH_DESIGNS[b % 6], 0, b >= 36, 0, undefined, FACTION_IDS[Math.floor(b / 6) % FACTION_IDS.length])),
+  builds: 72, buildName: (b: number) => `${MECH_NAMES[MECH_DESIGNS[b % 6]].split(' ')[0]}, ${FACTIONS[FACTION_IDS[Math.floor(b / 6) % FACTION_IDS.length]].name}${b >= 36 ? ', facing you' : ''}`, tallness: 2.0,
+};
 
 export const MACHINES: Variant[] = [
   // 67 to 97, alongside the huge ladder (Ed, 2026-12-09: "remove the industrial machinery, replace with smaller mechs /
