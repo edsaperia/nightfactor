@@ -30,6 +30,8 @@ const DEEP = 70;
 const QUAY_REACH = 700;
 /** metres ahead where a bridge is wholly in the mist: where it began to rise out of the haze before (city.ts's near row) */
 const BRIDGE_MIST = 520;
+/** How far ahead the next crossing's bridge is built (Rivers.update): beyond where it comes into view (700 m). */
+const PREBUILD = 1300;
 
 type V3 = [number, number, number];
 
@@ -468,10 +470,12 @@ function waterMaterial(wet: { tMirror: { value: THREE.Texture | null }; uMirrorV
 
 export class Rivers {
   readonly group = new THREE.Group();
-  private bridges = new Map<BridgeKind, THREE.Group>();
+  /** The bridges built, by kind and width (`bridgeFor`): the crossing in view's and the next one's. */
+  private bridges = new Map<string, THREE.Group>();
   private water: THREE.Mesh;
   private quays: THREE.Group;
   private beaconMat: THREE.MeshBasicMaterial;
+  private mats: { steel: THREE.Material; asphalt: THREE.Material; paint: THREE.Material; light: Map<BridgeKind, THREE.Material> };
   private time = { value: 0 };
   /** how far the bridge in view is out of the mist (fadeFromMist in city.ts): 0 wholly in it, 1 wholly out */
   private bridgeFade = { value: 1 };
@@ -482,7 +486,12 @@ export class Rivers {
    * so anything below it would be mirrored up over the road.
    */
   readonly noReflect: THREE.Object3D[] = [];
+  /** Set on each bridge's underside as it is built (the world's NO_REFLECT layer). */
+  private underLayer = -1;
 
+  /**
+   * @param roadHalfWidth half the corridor: the widest a bridge is ever built (the quays' bollards stand beyond it)
+   */
   constructor(
     roadHalfWidth: number,
     tints: Tints,
@@ -503,30 +512,13 @@ export class Rivers {
       // Far off a bridge comes out of the mist as the towers do (city.ts), standing at its full height.
       fadeFromMist(steel, this.bridgeFade);
       fadeFromMist(beaconMat, this.bridgeFade);
-      const bridges = new Map<BridgeKind, THREE.Group>();
-      BRIDGE_KINDS.forEach((kind, i) => {
-        const P = new Parts();
-        const r = makeRng(7001 + i * 31);
-        // (The drawbridge lays its own deck, open over the bascule.)
-        if (kind !== 'drawbridge') deck(P, W, L, r);
-        BUILDERS[kind](P, W, L, r);
+      const light = new Map<BridgeKind, THREE.Material>();
+      for (const kind of BRIDGE_KINDS) {
         const lightMat = new THREE.MeshBasicMaterial();
         fadeFromMist(lightMat, this.bridgeFade);
         tints.add(lightMat.color, live.neon[NEON_OF[kind]].color, 1.15);
-        const g = new THREE.Group();
-        for (const [list, mat] of [[P.structure, steel], [P.under, steel], [P.lights, lightMat], [P.beacons, beaconMat], [P.surface, asphalt], [P.paint, paint]] as const) {
-          const geo = merged(list);
-          if (!geo) continue;
-          const mesh = new THREE.Mesh(geo, mat);
-          mesh.name = `${kind} bridge ${list === P.structure ? 'structure' : list === P.under ? 'underside' : list === P.lights ? 'lights' : 'beacons'}`;
-          if (list === P.under) this.noReflect.push(mesh);
-          // Moved and squashed as one piece; its bounds would be wrong as it rises out of the haze.
-          mesh.frustumCulled = false;
-          g.add(mesh);
-        }
-        g.visible = false;
-        bridges.set(kind, g);
-      });
+        light.set(kind, lightMat);
+      }
 
       // The water: a wide sheet between the quays, cut finely enough to follow the bend.
       tints.add(this.waterColors.deep, live.night.color, 0.55);
@@ -539,17 +531,15 @@ export class Rivers {
       water.name = 'water';
       water.visible = false;
 
-      // The quays: a wall down to the water at each bank, a lit edge along the top, bollard lights along it.
+      // The quays: a wall down to the water at each bank, a lit edge along the top, bollard lights along it. The wall
+      // runs right across (the bridge, as wide as its road, crosses over it wherever the road is in the corridor).
       const P = new Parts();
       const r = makeRng(7101);
       for (const z of [0, -L]) {
         const out = z === 0 ? 1 : -1;
-        // The wall faces the water; the deck crosses over it in the middle.
+        P.box(P.structure, -QUAY_REACH, QUAY_REACH, -RIVER.depth - DEEP, -0.08, z + out * 3, z);
+        P.box(P.lights, -QUAY_REACH, QUAY_REACH, -0.6, -0.4, z - out * 0.05, z - out * 0.15);
         for (const s of [-1, 1]) {
-          const x0 = s * (W + 2.4);
-          const x1 = s * QUAY_REACH;
-          P.box(P.structure, x0, x1, -RIVER.depth - DEEP, -0.08, z + out * 3, z);
-          P.box(P.lights, x0, x1, -0.6, -0.4, z - out * 0.05, z - out * 0.15);
           for (let x = W + 8; x < QUAY_REACH; x += range(r, 9, 15)) if (!chance(r, 0.15)) P.box(P.lights, s * x - 0.2, s * x + 0.2, 0, 1.1, z + out * 1.4, z + out * 1.0);
         }
       }
@@ -562,15 +552,75 @@ export class Rivers {
       quays.children[1].name = 'quay lights';
       for (const m of quays.children) m.frustumCulled = false;
       quays.visible = false;
-      return { bridges, water, quays, beaconMat };
+      return { mats: { steel, asphalt, paint, light }, water, quays, beaconMat };
     });
     this.noReflect.push(made.water, ...made.quays.children);
-    this.bridges = made.bridges;
+    this.mats = made.mats;
     this.water = made.water;
     this.quays = made.quays;
     this.beaconMat = made.beaconMat;
-    for (const g of this.bridges.values()) this.group.add(g);
     this.group.add(this.water, this.quays);
+  }
+
+  /** Stand-ins carrying every bridge material, so the warm-up compiles them before play (bridges are built in play). */
+  warmUpSamples(stub: THREE.BufferGeometry): THREE.Object3D[] {
+    const { steel, asphalt, paint, light } = this.mats;
+    return [steel, asphalt, paint, this.beaconMat, ...light.values()].map((m) => new THREE.Mesh(stub, m));
+  }
+
+  /** The layer each bridge's underside goes on as it is built (the world's NO_REFLECT), set once by the world. */
+  setUnderLayer(layer: number): void {
+    this.underLayer = layer;
+    for (const g of this.bridges.values()) for (const m of g.children) if (m.userData.under) m.layers.set(layer);
+  }
+
+  /**
+   * The bridge of this kind and half-width (bridgeSpan), built the first time it is asked for. Only the two most
+   * recently asked for are kept (the crossing in view and the next one), the others' geometry let go.
+   */
+  private bridgeFor(kind: BridgeKind, W: number): THREE.Group {
+    const key = `${kind}|${W.toFixed(2)}`;
+    let g = this.bridges.get(key);
+    if (g) {
+      // Most recently used last.
+      this.bridges.delete(key);
+      this.bridges.set(key, g);
+      return g;
+    }
+    const L = RIVER.length;
+    const { steel, asphalt, paint, light } = this.mats;
+    g = quietly(() => {
+      const P = new Parts();
+      const r = makeRng(7001 + BRIDGE_KINDS.indexOf(kind) * 31);
+      // (The drawbridge lays its own deck, open over the bascule.)
+      if (kind !== 'drawbridge') deck(P, W, L, r);
+      BUILDERS[kind](P, W, L, r);
+      const group = new THREE.Group();
+      for (const [list, mat] of [[P.structure, steel], [P.under, steel], [P.lights, light.get(kind)!], [P.beacons, this.beaconMat], [P.surface, asphalt], [P.paint, paint]] as const) {
+        const geo = merged(list);
+        if (!geo) continue;
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.name = `${kind} bridge ${list === P.structure ? 'structure' : list === P.under ? 'underside' : list === P.lights ? 'lights' : 'beacons'}`;
+        if (list === P.under) {
+          mesh.userData.under = true;
+          if (this.underLayer >= 0) mesh.layers.set(this.underLayer);
+        }
+        // Moved and squashed as one piece; its bounds would be wrong as it rises out of the haze.
+        mesh.frustumCulled = false;
+        group.add(mesh);
+      }
+      return group;
+    });
+    g.visible = false;
+    this.bridges.set(key, g);
+    this.group.add(g);
+    while (this.bridges.size > 2) {
+      const [oldKey, old] = this.bridges.entries().next().value!;
+      this.bridges.delete(oldKey);
+      this.group.remove(old);
+      for (const m of old.children) (m as THREE.Mesh).geometry.dispose();
+    }
+    return g;
   }
 
   /** The crossing in view (or the next one coming), if any. */
@@ -583,13 +633,24 @@ export class Rivers {
    * Place the crossing in view, if any. `deckY` is the road's height at the crossing, `groundY` the
    * ground's, both relative to the bikes. Returns whether anything is drawn.
    */
-  update(dist: number, crossings: readonly Crossing[], deckY: (D: number) => number, groundY: number): Crossing | null {
+  update(
+    dist: number,
+    crossings: readonly Crossing[],
+    deckY: (D: number) => number,
+    groundY: number,
+    span: (c: Crossing) => { half: number; x: number },
+  ): Crossing | null {
     const c = Rivers.inView(dist, crossings);
     for (const g of this.bridges.values()) g.visible = false;
+    // The next crossing's bridge is built well before it comes into view (a crossing is planned from its stretch,
+    // over a kilometre ahead), so building it never lands on a frame with it in view.
+    const next = crossings.find((x) => x !== c && x.start > dist && x.start - dist < PREBUILD);
+    if (next) this.bridgeFor(bridgeKind(next), span(next).half);
     this.water.visible = this.quays.visible = !!c;
     if (!c) return null;
     const z = -(c.start - dist);
-    const bridge = this.bridges.get(bridgeKind(c))!;
+    const { half, x } = span(c);
+    const bridge = this.bridgeFor(bridgeKind(c), half);
     bridge.visible = true;
     // Comes out of the mist far off, standing at its full height, as the towers do (city.ts), so nothing pops in;
     // with cityLook.fade 0 it rises out of the haze as it used to.
@@ -597,7 +658,7 @@ export class Rivers {
     const old = cityLook.fade <= 0;
     const grow = old ? 1 - THREE.MathUtils.smoothstep(ahead, 400, 520) : 1;
     this.bridgeFade.value = old ? 1 : 1 - THREE.MathUtils.smoothstep(ahead, BRIDGE_MIST - Math.max(1, cityLook.fade), BRIDGE_MIST);
-    bridge.position.set(0, deckY(c.start + 1), z);
+    bridge.position.set(x, deckY(c.start + 1), z);
     bridge.scale.set(1, Math.max(0.001, grow), 1);
     const waterY = groundY - RIVER.depth;
     this.water.position.set(0, waterY, z);

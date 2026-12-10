@@ -24,7 +24,7 @@ import { farStubGeometry } from './brokenDeck';
 import { LEVEL_HEIGHT } from './elevation';
 import { Rivers } from './river';
 import { buildDeck, DeckLook, structureGeometry, type Deck } from './deck';
-import { NO_CROSSINGS, openStops, RIVER, type Crossing } from './rivers';
+import { bridgeSpan, NO_CROSSINGS, openStops, RIVER, type Crossing } from './rivers';
 import { EDGE_BEHIND, ROAD_BEHIND } from './reach';
 import { itemHash, itemSigned, lampGlow, lampLook, MARKING_GLSL, NEON_GLSL, placeRecycled } from './uneven';
 import { clearOver, type TallSpan } from './clearance';
@@ -982,6 +982,7 @@ export class World {
     // River crossings: made last (and quietly), hidden until one is in view.
     this.rivers = new Rivers(this.roadHalfWidth, tints, this.wet);
     for (const o of this.rivers.noReflect) o.layers.set(NO_REFLECT);
+    this.rivers.setUnderLayer(NO_REFLECT);
     this.rivers.group.name = 'river';
     this.group.add(this.rivers.group);
   }
@@ -991,7 +992,11 @@ export class World {
    * drawn while the palette drifts from one sky to the next, and every palette's sky picture.
    */
   warmUpSamples(): THREE.Object3D[] {
-    return [new THREE.Mesh(this.skyMesh.geometry, this.skyBlend), ...this.city.warmUpSamples()];
+    const stub = new THREE.BufferGeometry();
+    stub.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 0, 1, 0], 3));
+    stub.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1], 3));
+    stub.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1], 2));
+    return [new THREE.Mesh(this.skyMesh.geometry, this.skyBlend), ...this.city.warmUpSamples(), ...this.rivers.warmUpSamples(stub)];
   }
 
   /** Every palette's sky picture (see warmUpSamples). */
@@ -1666,7 +1671,8 @@ export class World {
     this.signs.time.value = performance.now() / 1000;
     this.ground.position.y = -0.05 - here;
     this.wet.uRoadDist.value = dist;
-    const shown = this.rivers.update(dist, crossings, lift, -here);
+    const corridor = { lanes: this.laneCount, origin: this.laneOrigin, laneWidth: this.t.laneWidth };
+    const shown = this.rivers.update(dist, crossings, lift, -here, (c) => bridgeSpan(view.road, c, corridor));
     if (shown) this.riverGround.uRiverZ.value.set(-(shown.start - dist), -(shown.end - dist));
     else this.riverGround.uRiverZ.value.set(1e6, 1e6);
     if (cut) roadCut.value.set(-(cut.from - dist), -(cut.to - dist));
