@@ -51,3 +51,20 @@ describe('an iPhone string wins over userAgentData', () => {
     expect(describeDevice(UA.safariIphone, data, { coarse: true })).toBe('Safari 18 · iOS 18 · iPhone · touch');
   });
 });
+
+describe('the music drawn ahead or live (Ed, 2026-12-10: live on iPhone)', async () => {
+  const { musicDrawnAhead } = await import('../src/deviceInfo');
+  it('is live on every iPhone browser, an iPad asking for the desktop site, and Safari on a Mac', () => {
+    expect(musicDrawnAhead(null, UA.safariIphone, 5)).toBe(false);
+    expect(musicDrawnAhead(null, UA.chromeIphone, 5)).toBe(false);
+    expect(musicDrawnAhead(null, UA.safariMac, 5)).toBe(false);
+    expect(musicDrawnAhead(null, UA.safariMac, 0)).toBe(false);
+  });
+  it('is drawn ahead elsewhere', () => {
+    for (const ua of [UA.chromeWin, UA.edgeWin, UA.firefoxWin, UA.chromeAndroid, UA.samsungTablet, UA.chromebook]) expect(musicDrawnAhead(null, ua)).toBe(true);
+  });
+  it('follows ?ahead= over the device', () => {
+    expect(musicDrawnAhead('1', UA.safariIphone, 5)).toBe(true);
+    expect(musicDrawnAhead('0', UA.chromeWin)).toBe(false);
+  });
+});

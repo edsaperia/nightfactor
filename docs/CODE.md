@@ -124,7 +124,7 @@ src/audio/     Sound, driven by the same events.
   tempo.ts       the tempo curves, speed and number, the gear switch with hysteresis, the bar clock (pure, tested)
   scheduler.ts   how far ahead the music is laid (0.35 s, growing to 2 s after a stall and easing back) and what a
                  late bar does (held and played whole); counts bars held late, re-syncs, gaps (pure, tested; from Witch)
-  ahead.ts       the music drawn ahead (default in the game; ?ahead=0 plays it live): each bar laid by music.ts into an
+  ahead.ts       the music drawn ahead (default in the game but on iPhones, iPads and Safari; ?ahead=0 live, ?ahead=1 drawn ahead): each bar laid by music.ts into an
                  OfflineAudioContext of its own, rendered off the main and audio threads into a dry and a reverb stem,
                  queued on the audio clock through the live tone filter, reverb and limiter; one or two bars ahead,
                  dropped and drawn again when the speed's tempo, the switch, the energy, hyperspace or the settings move

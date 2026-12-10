@@ -31,7 +31,7 @@ import { Ending, HANDOVER_AT, PROVED_SHOW_S, PROVED_WORD, rememberProved, SHRINK
 import { MAX_SCORE } from './sim/primes';
 import { PauseScene } from './render/pauseScene';
 import { BUILD, buildDefaults, changedSettings, debugLines, MIX_KEYS, replayBlockers, snapshotSettings } from './debugLine';
-import { deviceNow } from './deviceInfo';
+import { deviceNow, appleWebKit, musicDrawnAhead } from './deviceInfo';
 import { installProgramShare } from './render/programShare';
 import { begin, end, fullText, loadDone, loadReport, scriptStarted, setWarmMode, summaryLine, titleWarmBegin, titleWarmDone, watchCompiles, type LoadReport } from './loadProfile';
 import { endedText, startCrashLog, type Ended } from './crashLog';
@@ -487,8 +487,9 @@ function startSounds(): void {
     tempoFollowsSpeed: m !== 'fixed',
     dnb: m !== 'synth' && m !== 'fixed',
     settings: params.has('musicset') ? parseMusicSettings(params.get('musicset')) : undefined,
-    // each bar drawn ahead off the main thread and queued (src/audio/ahead.ts; question 532); ?ahead=0 plays it live
-    ahead: params.get('ahead') !== '0',
+    // each bar drawn ahead off the main thread and queued (src/audio/ahead.ts; question 532), but live on iPhones, iPads
+    // and Safari (Ed, 2026-12-10); ?ahead=0 plays it live anywhere, ?ahead=1 draws it ahead anywhere
+    ahead: musicDrawnAhead(params.get('ahead'), navigator.userAgent, navigator.maxTouchPoints),
   };
 }
 // The whisper (Ed, 2026-12-08): ?whisper=now reads the first line at once, then every few seconds, to hear it quickly.
@@ -1172,10 +1173,7 @@ function warmUpMode(p: URLSearchParams): 'off' | 'compile' | 'full' {
   if (p.has('nowarm')) return 'off';
   if (p.has('nodraw')) return 'compile';
   if (p.has('warm')) return 'full';
-  const ua = navigator.userAgent;
-  const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
-  const safari = /Safari\//.test(ua) && !/Chrome|Chromium|CriOS|FxiOS|Edg|Firefox|Android/.test(ua);
-  return ios || safari ? 'compile' : 'full';
+  return appleWebKit(navigator.userAgent, navigator.maxTouchPoints) ? 'compile' : 'full';
 }
 /** the loading screen has been told to hand over, and the quality ladder has started judging */
 let loadReadyCalled = false;
