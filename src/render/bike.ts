@@ -31,6 +31,12 @@ import { stripeGeometry, stripeLook } from './stripes';
  * their struts glow and bloom a little (Ed, 2026-12-09); 1.3 until then. The other bikes' neon is 2.2. */
 export const STRUT_GLOW = 2.6;
 
+/**
+ * The enemy riders' hazard paint (Ed, 2026-12-10, question 563): a little metal, very smooth, reflecting more
+ * than the other paints, and lit from within by `glow` of its own colour so it stays bright away from the lights.
+ */
+export const ENEMY_PAINT = { metalness: 0.3, roughness: 0.14, reflect: 1.1, glow: 0.22 };
+
 export { styleForTier, type BikeStyle, type Era, type Family };
 export type TailLightStyle = 'bar' | 'twin' | 'slit';
 /** spoked, disc and hubless up to the titans; then armoured (exo), none (hover) and light (phase and up) */
@@ -390,7 +396,7 @@ function generateBikeNow(seed: number, options: BikeOptions): Bike {
   const spec = randomBikeSpec(seed, options);
   if (options.hostile) {
     spec.hostile = true;
-    spec.bodyColor = 0x101016;
+    spec.bodyColor = 0x101016; // stands in for the hazard paint the build gives an enemy (hazardPaint)
     spec.trimColor = 0x08080b;
     spec.jacketColor = 0x0c0c10;
     spec.helmetColor = 0x1a0508;
@@ -775,14 +781,25 @@ export function buildBike(spec: BikeSpec): Bike {
   // Smooth gloss paint (Ed, 2026-12-09: "change bikes to have mostly a smooth glossy colour like in the
   // reference picture? the colour can vary from instance to instance, and don't have to be the prime colour"):
   // each bike built takes its own paint (nextPaint), the trim a dark satin; the prime's colour stays in its
-  // lights. Enemy riders' machines keep their black, glossed.
+  // lights. Enemy riders' machines (Ed, 2026-12-10, question 563: "they should be in a bright and glossy
+  // version of the hazard colour") wear the palette's hazard colour, the one every obstacle carries: a wet gloss
+  // lit a little from within so it reads bright at night, holding live.enemyPaint itself as its colour, so it
+  // follows the palette as it drifts with nothing to do per bike. The same program as every other paint.
   const gloss = (color: number, metalness: number, roughness: number) => {
     const m = std(color, metalness, roughness);
     m.envMapIntensity = 1.1;
     return m;
   };
+  const hazardPaint = () => {
+    const m = gloss(0xffffff, ENEMY_PAINT.metalness, ENEMY_PAINT.roughness);
+    m.color = live.enemyPaint.color;
+    m.emissive = live.enemyPaint.color;
+    m.emissiveIntensity = ENEMY_PAINT.glow;
+    m.envMapIntensity = ENEMY_PAINT.reflect;
+    return m;
+  };
   const sprayed = nextPaint();
-  const body = gloss(spec.hostile ? spec.bodyColor : sprayed.paint, 0.3, 0.2);
+  const body = spec.hostile ? hazardPaint() : gloss(sprayed.paint, 0.3, 0.2);
   const trim = gloss(spec.hostile ? spec.trimColor : 0x16161b, 0.5, 0.38);
   const rubber = worn(0x18181c, 0.0, 1.0, 5);
   const metal = worn(0xa9aebb, 1.0, 0.5, 2);
@@ -855,8 +872,18 @@ export function buildBike(spec: BikeSpec): Bike {
       addRemap(m, { value: live.neon[0].remap });
       return m;
     };
+    // On an enemy: smoked glass on the exo and hover bikes, where the hazard paint is the body; on the machines of
+    // light, whose body is all energy, glass in the hazard paint (the same program as the smoked glass).
+    const enemyEnergy = () => {
+      const m = track(new THREE.MeshBasicMaterial({ color: 0x07070c, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide }));
+      if (energyClass) {
+        m.color = live.enemyPaint.color;
+        m.opacity = 0.5;
+      }
+      return m;
+    };
     const energy = spec.hostile
-      ? track(new THREE.MeshBasicMaterial({ color: 0x07070c, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide }))
+      ? enemyEnergy()
       : energyClass
         ? cityLit(track(new THREE.MeshBasicMaterial({
           color: city().multiplyScalar(0.5), transparent: true, opacity: 0.4,
@@ -873,7 +900,8 @@ export function buildBike(spec: BikeSpec): Bike {
     })));
     kit = {
       spec,
-      mats: { body, trim, metal, rubber, plate, neon, core, head, burn, energy, glass },
+      // On an enemy exo-bike the plate is its bodywork, so it takes the hazard paint too.
+      mats: { body, trim, metal, rubber, plate: spec.hostile && style === 'exo' ? body : plate, neon, core, head, burn, energy, glass },
       track, add, loftGeometry, loft, box, rod,
     };
   }

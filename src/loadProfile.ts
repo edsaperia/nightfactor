@@ -5,7 +5,6 @@
  *
  * - script: the page's HTML until the game's script starts running (fetching and parsing it and its imports);
  * - build: the script's own setting up (the city, the road, the view) until the first frame;
- * - precompile: compiling the first frame's shaders in parallel before it is drawn (where the browser can);
  * - first frame: drawing it, which compiles the shaders of everything it draws;
  * - shaders: the warm-up (View.warmUp): compiling every other shader, then (where it is on) the offscreen draw;
  * - sounds: the smash, wall and pole takes rendered offline (src/audio/sfx.ts), shown if they run during the load (they
@@ -15,6 +14,10 @@
  *   still busy with work already sent);
  * - hold: from the game saying it is ready until the loading screen hands over (smooth frames, the curve's least
  *   time on screen, its fade).
+ *
+ * After the load, while the title card is up: the title warm, the rest of the warm-up (its offscreen draw), timed the
+ * same way and shown after the load's line as "title warm x s (…), done at y s" (Ed's laptop, 2026-12-10: the draw was
+ * 5.4 s of the load's 22, and play needs it but the title card does not).
  *
  * The shader compiles are timed by wrapping the WebGL calls that block on them (compiling, linking, and asking
  * whether either has finished), each charged to its program, named as three.js names it. The one-line summary
@@ -51,6 +54,17 @@ export interface LoadReport {
   /** the graphics chip and the warm-up mode, for reading the numbers */
   gpu?: string;
   warm?: string;
+  /** the warm-up done after the load, while the title card was up (end Infinity while it still goes) */
+  title?: TitleWarm;
+}
+
+export interface TitleWarm {
+  start: number;
+  end: number;
+  phases: Phase[];
+  programs: number;
+  compileMs: number;
+  draws?: number;
 }
 
 const s1 = (ms: number) => (ms / 1000).toFixed(1);
@@ -63,7 +77,7 @@ export function durations(phases: readonly Phase[], now: number): Record<string,
 }
 
 /** The phases one after another on the way to the hand-over (they add up to the load, give or take the HTML). */
-export const CRITICAL = ['script', 'build', 'precompile', 'first frame', 'shaders', 'next frame', 'hold'] as const;
+export const CRITICAL = ['script', 'build', 'first frame', 'shaders', 'next frame', 'hold'] as const;
 /** The phases that run alongside them (not waited for, or waited for only after the shaders), shown by when they ended. */
 export const ALONGSIDE = ['fonts', 'sounds'] as const;
 
@@ -75,15 +89,30 @@ export const ALONGSIDE = ['fonts', 'sounds'] as const;
 export function summaryLine(r: LoadReport): string {
   const d = durations(r.phases, r.total);
   const slow = r.slowest[0] ? `, slowest ${r.slowest[0].name} ${s1(r.slowest[0].ms)} s` : '';
-  const inner = ['samples', 'compile', 'draw'].filter((n) => d[n] !== undefined).map((n) => `${n} ${s1(d[n])}${n === 'draw' && r.counts?.draws !== undefined ? ` (${r.counts.draws} copies)` : ''}`);
-  const shaders = `shaders ${s1(d.shaders ?? 0)} (${[...inner, `${r.programs} programs, ${s1(r.compileMs)} s waiting on them${slow}`, r.parallel ? 'parallel' : 'not parallel'].join(', ')})`;
-  const path = CRITICAL.filter((n) => d[n] !== undefined).map((n) => (n === 'shaders' ? shaders : `${n} ${s1(d[n])}`));
+  const inLoad = d.draw !== undefined ? r.counts?.draws : undefined;
+  const programs = [...warmParts(d, inLoad), `${r.programs} programs, ${s1(r.compileMs)} s waiting on them${slow}`, r.parallel ? 'parallel' : 'not parallel'].join(', ');
+  // (the programs go with the warm-up's shaders, or with the first frame where the warm-up waits for the title card)
+  const on = d.shaders !== undefined ? 'shaders' : 'first frame';
+  const path = CRITICAL.filter((n) => d[n] !== undefined).map((n) => `${n} ${s1(d[n])}${n === on ? ` (${programs})` : ''}`);
   const side = ALONGSIDE.flatMap((n) => {
     const p = r.phases.find((x) => x.name === n);
     if (!p) return [];
     return [Number.isFinite(p.end) ? `${n} in at ${s1(p.end)} s` : `${n} still going`];
   });
-  return `load ${s1(r.total)} s = ${path.join(' + ')}${side.length ? `; alongside: ${side.join(', ')}` : ''}`;
+  return `load ${s1(r.total)} s = ${path.join(' + ')}${side.length ? `; alongside: ${side.join(', ')}` : ''}${r.title ? `; ${titleLine(r.title)}` : ''}`;
+}
+
+/** The warm-up's parts that ran: "samples 1.0, compile 2.8, draw 5.4 (124 copies)". */
+function warmParts(d: Record<string, number>, draws: number | undefined): string[] {
+  return ['samples', 'compile', 'draw'].filter((n) => d[n] !== undefined).map((n) => `${n} ${s1(d[n])}${n === 'draw' && draws !== undefined ? ` (${draws} copies)` : ''}`);
+}
+
+/** "title warm 9.2 s (samples 1.0, compile 2.8, draw 5.4 (124 copies), 39 programs, 2.1 s waiting on them), done at 18.3 s" */
+function titleLine(t: TitleWarm): string {
+  if (!Number.isFinite(t.end)) return 'title warm still going';
+  const d = durations(t.phases, t.end);
+  const parts = [...warmParts(d, t.draws), `${t.programs} programs, ${s1(t.compileMs)} s waiting on them`];
+  return `title warm ${s1(t.end - t.start)} s (${parts.join(', ')}), done at ${s1(t.end)} s`;
 }
 
 /** The whole breakdown, a line a phase and a line for each of the slowest programs. */
@@ -92,6 +121,10 @@ export function fullText(r: LoadReport): string {
   for (const p of r.phases) lines.push(`  ${p.name.padEnd(12)} ${s1(p.start)} s → ${Number.isFinite(p.end) ? `${s1(p.end)} s` : '…'}  (${Number.isFinite(p.end) ? s1(p.end - p.start) : '?'} s)`);
   lines.push(`  slowest programs (time waiting on the compile or link):`);
   for (const p of r.slowest) lines.push(`    ${(p.ms / 1000).toFixed(2)} s  ${p.name}`);
+  if (r.title) {
+    lines.push(`  after the load, while the title card is up:`);
+    for (const p of r.title.phases) lines.push(`  ${p.name.padEnd(12)} ${s1(p.start)} s → ${Number.isFinite(p.end) ? `${s1(p.end)} s` : '…'}  (${Number.isFinite(p.end) ? s1(p.end - p.start) : '?'} s)`);
+  }
   return lines.join('\n');
 }
 
@@ -107,6 +140,9 @@ let unwrap: (() => void) | null = null;
 let gpuName: (() => string) | undefined;
 let warmMode: string | undefined;
 let namesOf: (() => Map<WebGLProgram, string>) | null = null;
+/** the title warm under way (after the load): its phases, and the programs and compile time counted before it */
+let later: { warm: TitleWarm; programs0: number; ms0: number } | null = null;
+let laterDone = false;
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : 0);
 const mark = (n: string) => {
@@ -119,9 +155,9 @@ const mark = (n: string) => {
 
 /** A phase begins (at `at`, ms since navigation start, or now). */
 export function begin(name: string, at = now()): void {
-  if (finished || open.has(name)) return;
+  if ((finished && !later) || laterDone || open.has(name)) return;
   const p = { name, start: at, end: Infinity };
-  phases.push(p);
+  (later ? later.warm.phases : phases).push(p);
   open.set(name, p);
   mark(`nf ${name} start`);
 }
@@ -244,15 +280,20 @@ export function loadReport(): LoadReport {
   };
 }
 
-/** The loading screen has handed over: the load is done. Returns the report (null if already finished). */
-export function loadDone(): LoadReport | null {
+/**
+ * The loading screen has handed over: the load is done. Returns the report (null if already finished). `more`: the
+ * warm-up goes on behind the title card (titleWarmBegin), so the shader compiles are still timed.
+ */
+export function loadDone(more = false): LoadReport | null {
   if (finished) return null;
   for (const name of [...open.keys()]) end(name);
   const r = loadReport();
   r.total = now();
   finished = r;
-  unwrap?.();
-  unwrap = null;
+  if (!more) {
+    unwrap?.();
+    unwrap = null;
+  }
   mark('nf load done');
   try {
     performance.measure('nf load', { start: 0, end: r.total } as PerformanceMeasureOptions);
@@ -260,6 +301,34 @@ export function loadDone(): LoadReport | null {
     /* old user timing */
   }
   return r;
+}
+
+const compiledMs = () => [...programMs.values()].reduce((n, ms) => n + ms, 0);
+
+/** The rest of the warm-up begins, behind the title card, after the load (loadDone(true)). */
+export function titleWarmBegin(): void {
+  if (!finished || later || laterDone) return;
+  const warm: TitleWarm = { start: now(), end: Infinity, phases: [], programs: 0, compileMs: 0 };
+  later = { warm, programs0: programMs.size, ms0: compiledMs() };
+  finished.title = warm;
+  mark('nf title warm start');
+}
+
+/** The title warm is done: returns the load's report with it (null if none was under way). */
+export function titleWarmDone(): LoadReport | null {
+  if (!later || !finished) return null;
+  for (const name of [...open.keys()]) end(name);
+  const w = later.warm;
+  w.end = now();
+  w.programs = programMs.size - later.programs0;
+  w.compileMs = compiledMs() - later.ms0;
+  if (counts.draws !== undefined && w.phases.some((p) => p.name === 'draw')) w.draws = counts.draws;
+  later = null;
+  laterDone = true;
+  unwrap?.();
+  unwrap = null;
+  mark('nf title warm end');
+  return finished;
 }
 
 /** The load's phases from navigation timing: the HTML until the game's script began (call first thing in main). */

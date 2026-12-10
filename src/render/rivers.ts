@@ -14,7 +14,7 @@
  *
  * Pure functions and one small planner, no Three.js, so the tests can reach them.
  */
-import type { SimState } from '../sim/sim';
+import type { RoadSegment, SimState } from '../sim/sim';
 import { bascule, BRIDGE_KINDS, DRAWBRIDGE, inShare, inWindow, kindAt, planCrossing, RIVER, type BridgeKind, type Crossing } from '../sim/crossings';
 
 // Where crossings fall, and their kinds, are the rules' (src/sim/crossings.ts): the rules keep the plan and
@@ -158,4 +158,26 @@ export function bridgeKind(c: Crossing): BridgeKind {
  */
 export function openFromStops(rel: number, stops: readonly [number, number, number, number]): number {
   return smooth(stops[0], stops[1], rel) * (1 - smooth(stops[2], stops[3], rel));
+}
+
+/**
+ * How wide a crossing's bridge is built and where across the corridor it stands: as wide as the road that crosses it
+ * (its lanes and the 0.7 m margin either side, as the corridor is built), centred on that road. A crossing lies on the
+ * straight stretch between a merge and the next fork, so the road keeps one set of edges over it. Built across the
+ * whole corridor, a bridge carrying a road narrower than that showed bare, unpainted deck beside the road's barrier from
+ * the near quay on (Ed, 2026-12-10, seed 6046: "a strange empty lane on the right in the approach to a bridge").
+ * `half`: half its width (the bridge builders' W); `x`: its centre, metres across from the corridor's.
+ */
+export function bridgeSpan(
+  road: readonly Pick<RoadSegment, 'd' | 'left' | 'right'>[],
+  c: Pick<Crossing, 'start'>,
+  corridor: { lanes: number; origin: number; laneWidth: number },
+): { half: number; x: number } {
+  let seg = road[0];
+  for (const r of road) if (r.d <= c.start) seg = r;
+  const centre = (corridor.lanes - 1) / 2 + corridor.origin;
+  return {
+    half: ((seg.right - seg.left + 1) * corridor.laneWidth) / 2 + 0.7,
+    x: ((seg.left + seg.right) / 2 - centre) * corridor.laneWidth,
+  };
 }

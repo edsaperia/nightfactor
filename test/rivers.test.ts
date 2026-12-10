@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BRIDGE_KINDS, bridgeKind, cityOpen, crossingAt, inWindow, planCrossing, RIVER, RiverPlanner, towerHash, towerScale, type Crossing } from '../src/render/rivers';
+import { BRIDGE_KINDS, bridgeKind, bridgeSpan, cityOpen, crossingAt, inWindow, planCrossing, RIVER, RiverPlanner, towerHash, towerScale, type Crossing } from '../src/render/rivers';
 import { createState, resetScore, step, type SimState } from '../src/sim/sim';
 import { tuning as baseTuning } from '../src/sim/tuning';
 
@@ -235,4 +235,44 @@ describe('river crossings over seeded runs', () => {
     }
     expect(planner.all()).toEqual([]);
   }, 60000);
+});
+
+describe('a bridge is as wide as the road that crosses it (Ed, 2026-12-10, seed 6046: "a strange empty lane on the right")', () => {
+  it('spans the road\'s lanes and its margins, centred on it', () => {
+    const corridor = { lanes: 9, origin: -1, laneWidth: 4 };
+    // The whole corridor: half its width, at its centre (as every bridge was built before).
+    expect(bridgeSpan([{ d: 0, left: -1, right: 7 }], { start: 100 }, corridor)).toEqual({ half: 9 * 4 / 2 + 0.7, x: 0 });
+    // Ed's road, lanes -1 to 2 of -1 to 7: four lanes wide, its centre 10 m left of the corridor's.
+    expect(bridgeSpan([{ d: 0, left: -1, right: 7 }, { d: 50, left: -1, right: 2 }], { start: 100 }, corridor)).toEqual({ half: 8.7, x: -10 });
+  });
+
+  it('carries one road, with one set of edges, from quay to quay, on every crossing of long runs', () => {
+    // So a bridge built for the road where it starts fits that road all the way across.
+    let crossed = 0;
+    let narrower = 0;
+    for (const seed of [6046, 1, 2, 3]) {
+      const t = { ...baseTuning };
+      const s: SimState = createState(seed, t);
+      const planner = new RiverPlanner();
+      const checked = new Set<number>();
+      while (s.dist < 30000) {
+        const events = step(s, [], t);
+        if (events.some((e) => e.type === 'hit' || e.type === 'forcedOff')) resetScore(s, t);
+        for (const c of planner.update(s, t, 1)) {
+          if (checked.has(c.start) || s.dist < c.start - 50) continue;
+          checked.add(c.start);
+          crossed++;
+          const span = bridgeSpan(s.road, c, { lanes: t.maxLanes, origin: 0, laneWidth: t.laneWidth });
+          for (let D = c.start - RIVER.bank; D <= c.end + RIVER.bank; D += 5) {
+            const here = bridgeSpan(s.road, { start: D }, { lanes: t.maxLanes, origin: 0, laneWidth: t.laneWidth });
+            expect(here, `seed ${seed}: the crossing at ${c.start.toFixed(0)} m, ${D.toFixed(0)} m along`).toEqual(span);
+          }
+          if (span.half < (t.maxLanes * t.laneWidth) / 2 + 0.7 - 0.01) narrower++;
+        }
+      }
+    }
+    expect(crossed).toBeGreaterThan(5);
+    // Roads narrower than the corridor cross rivers (Ed's case), so this matters.
+    expect(narrower).toBeGreaterThan(0);
+  });
 });

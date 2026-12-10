@@ -28,7 +28,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   zetaRange.ts   the zeta range as drawn: one heightfield mesh behind the city, its heights streamed into a ring texture
   rivers.ts      river crossings' drawing parts: the rules' plan (src/sim/crossings.ts: where they fall, which kind of bridge,
                  where a drawbridge's bascule is) re-exported, how the city thins towards the water tower by tower (tested)
-  river.ts       river crossings as drawn: the water, the quays, and six kinds of bridge, each merged by material
+  river.ts       river crossings as drawn: the water, the quays, and six kinds of bridge, each merged by material and built for its crossing as wide as its road
   drawbridge.ts  the open drawbridge's invisible hump: how high the road is drawn over the bascule, and where it is cut away (tested)
   skyLook.ts     the skies' pure parts: what each palette's sky holds, the blend between two, the Dirichlet sums the galaxy is
                  drawn from, the lightning (when it strikes, each bolt's shape, the flash, the thunder) (tested)
@@ -99,7 +99,8 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   bursts.ts      flashes, shockwave rings, debris
   trail.ts       tail-light streaks
   wrecks.ts      wipeouts: destroyed bikes going down and sliding
-  bend.ts        curves the road in the distance (drawing only; the rules stay straight)
+  bend.ts        curves the road in the distance (drawing only; the rules stay straight); and the other per-vertex marks every
+                 material can carry: the near fade, the far mist, the void, the twist, lying on the road as it slopes (layOnRoad, tested in test/onRoad.test.ts)
   batch.ts       merges the meshes that never move relative to each other into one per material (bikes, lamps, footbridges)
   lens.ts        edge streaking at speed, colour fringing, vignette, grain, depth of field,
                  widescreen flares

@@ -4,7 +4,10 @@
  * screen hands over, then the profile's breakdown printed (src/loadProfile.ts; `battlebike.load`).
  *
  *   node scripts/load-profile.cjs [--dist dist] [--size 1864x983] [--query a=b] [--runs 1] [--angle swiftshader|gl|vulkan]
- *        [--takes SECONDS] [--fake-parallel]
+ *        [--takes SECONDS] [--fake-parallel] [--press SECONDS]
+ *
+ * Then waits for the title warm (the rest of the warm-up, behind the title card) and prints the load's line with it.
+ * `--press S` presses Play S seconds after the hand-over, to see Play wait for the title warm (the button pulsing).
  *
  * SwiftShader here: its shader compiles and draws are a software renderer's, not a laptop's graphics chip's, so the
  * shape of the load (which phase, which programs) is what to read, not the seconds.
@@ -27,6 +30,7 @@ function args() {
     else if (k === '--angle') o.angle = v();
     else if (k === '--takes') o.takes = Number(v());
     else if (k === '--fake-parallel') o.fakeParallel = true;
+    else if (k === '--press') o.press = Number(v());
     else throw new Error(`unknown option ${k}`);
   }
   return o;
@@ -60,6 +64,17 @@ function args() {
     const where = await page.evaluate(() => window.battlebike.where.split('\n').filter((l) => l.startsWith('load ') || l.startsWith('last load')).join('\n'));
     console.log(`debug text: ${where}`);
     console.log(`--- run ${run + 1} (${((Date.now() - t0) / 1000).toFixed(1)} s on the wall clock)\n${text}`);
+    if (o.press !== undefined) {
+      await page.waitForTimeout(o.press * 1000);
+      const t = Date.now();
+      await page.keyboard.press('Enter');
+      const pulsing = await page.evaluate(() => !!document.querySelector('#play.readying'));
+      await page.waitForFunction(() => !document.querySelector('#hud.titled'), null, { timeout: 120000, polling: 50 }).catch(() => {});
+      console.log(`Play pressed ${o.press} s after the hand-over: ${pulsing ? 'the button pulsed, ' : ''}the ride began ${((Date.now() - t) / 1000).toFixed(2)} s later`);
+    }
+    await page.waitForFunction(() => window.battlebike.load.warmed !== false, null, { timeout: 300000, polling: 200 });
+    console.log(`with the title warm: ${await page.evaluate(() => window.battlebike.load.line)}`);
+    console.log(await page.evaluate(() => window.battlebike.load.text.split('\n').filter((l, i, a) => i >= a.findIndex((x) => x.includes('after the load'))).join('\n')));
     if (o.takes) { await page.waitForTimeout(o.takes * 1000); console.log('sound takes rendered after', o.takes, 's:', await page.evaluate(() => window.battlebike.sfxTakes)); }
     if (errors.length) console.log('page errors:', errors.slice(0, 3));
     await browser.close();

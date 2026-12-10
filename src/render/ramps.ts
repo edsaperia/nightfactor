@@ -15,7 +15,7 @@ import type { Ramp } from '../sim/sim';
 import { live, liveColorVersion } from './colors';
 import { makeLabel, setHologram } from './labels';
 import { makeGroundGlow } from './world';
-import { fadeNearCamera, withBend } from './bend';
+import { fadeNearCamera, layOnRoad, withBend } from './bend';
 import { RUNUP_GLSL } from './runupPattern';
 import { SURFACES } from './surfaces';
 
@@ -189,6 +189,8 @@ export class Ramps {
     // A pool of the accent light on the road around it.
     const pool = this.glow.clone();
     pool.material = (this.glow.material as THREE.MeshBasicMaterial).clone();
+    // (a clone loses its program key: marked again, to lie on the road as it slopes)
+    layOnRoad(pool.material);
     pool.position.set(0, SURFACES.glowPool.lift, RAMP_LENGTH / 2);
     pool.name = 'pool';
     group.add(pool);

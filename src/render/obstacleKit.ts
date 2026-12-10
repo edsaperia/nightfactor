@@ -857,7 +857,10 @@ export function vending(k: Kit, at: V3, w: number, h: number, d: number, lying: 
     k.box('paint', C.dark, [w * 0.33, h * 0.2, d / 2 + 0.01], [w * 0.22, h * 0.12, 0.02]);
     k.tag([0, h * 0.3, d / 2 + 0.02], w * 0.9, h * 0.25, 'z', Math.floor(range(k.seeds, 0, 8)));
   };
-  if (lying) k.frame([at[0], at[1] + d / 2, at[2]], [0, turn, 0], 1, () => k.frame([0, 0, 0], [-Math.PI / 2, 0, 0], 1, () => k.frame([0, 0, -d / 2], [0, 0, 0], 1, build)));
+  // Lying, it is tipped over about its middle, not its bottom edge: tipped about the edge it lay a whole height to one
+  // side of where it stands, half a lane off its own (Ed, 2026-12-10, seed 6046: "fills one lane but looks like it
+  // fills two lanes / sits in between two lanes").
+  if (lying) k.frame([at[0], at[1] + d / 2, at[2]], [0, turn, 0], 1, () => k.frame([0, 0, 0], [-Math.PI / 2, 0, 0], 1, () => k.frame([0, -h / 2, -d / 2], [0, 0, 0], 1, build)));
   else k.frame(at, [0, turn, 0], 1, build);
 }
 
