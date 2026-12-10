@@ -126,7 +126,7 @@ export const look = {
   hazard: 1,
   /**
    * How calm the hazard look is (Ed, 2026-12-09, question 539; HAZARD_CALM in obstacles.ts): 1 = only the highlights
-   * (edge strips and rim) at about half far off, fading out from 70 m to 25 m, so close up an obstacle shows its own
+   * (edge strips and rim) at about half far off, fading out from 120 m to 50 m, so close up an obstacle shows its own
    * paint and lights; the smash wall's panel likewise. 0 = the full hazard look as before.
    */
   hazardCalm: 1,
