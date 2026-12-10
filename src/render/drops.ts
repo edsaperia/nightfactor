@@ -132,7 +132,8 @@ export function planDrop(q: DropQuery): { edge: number; length: number } | null 
     if (o.d < q.dist - 5) continue;
     const shape = OBSTACLE_SHAPE[o.kind];
     const reach = 0.85 + shape.halfLength * (o.kind === 'rider' ? 1 : OBSTACLE_SCALE) + 0.5;
-    if (o.kind === 'rider') {
+    // (a running car, tuning.carTraffic, moves as a rider does)
+    if (o.kind === 'rider' || o.kind === 'traffic') {
       const caught = q.speed > q.riderMax ? o.d + (q.riderMax * Math.max(0, o.d - q.dist)) / (q.speed - q.riderMax) : Infinity;
       blocks.push([o.d - reach - DROP.after, caught + reach + DROP.before]);
     } else if (o.lane > q.left - 0.75 && o.lane < q.right + 0.75) {
@@ -228,7 +229,7 @@ export class DropPlanner {
       // A thing not placed yet stands at nextRowD - rowJitter or beyond, but its hit-box (and the fall's
       // margin) reach back from there: by the longest the rules can place (a titan's, with the big machines).
       known: s.nextRowD - t.rowJitter - (bigMachines(t) ? 0.85 + reachOf('titan') + 0.5 + DROP.after : 0),
-      riderMax: Math.max(t.riderSpeed[1], t.riderFastSpeed[1]),
+      riderMax: Math.max(t.riderSpeed[1], t.riderFastSpeed[1], t.trafficSpeed[1], t.trafficFastSpeed[1]),
       final: f.d + DROP.edgeMin - s.dist <= DROP.decideBy,
     });
     if (plan === undefined) return this.plans;

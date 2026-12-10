@@ -145,6 +145,11 @@ function aheadLine(s: SimState): string {
       let what: string;
       if (o.kind === 'pole') what = 'pole (hyperspace)';
       else if (o.kind === 'rider') what = `rider ${o.level}`;
+      else if (o.kind === 'traffic') {
+        // A running car (tuning.carTraffic): its speed, and a lane change under way (indicating, or crossing).
+        const to = o.targetLane !== o.lane ? (o.signal > 0 ? ` indicating to ${o.targetLane}` : ` crossing to ${o.targetLane}`) : '';
+        what = `${o.level} car running ${Math.round(o.v)} m/s${to}`;
+      }
       else if (o.wall !== undefined) what = `wall #${o.wall} of ${o.level}`;
       else {
         const p = pickVariant(o.level, o.id, three ? 3 : two ? 2 : 1, o.kind, three && !!o.arch);

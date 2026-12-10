@@ -36,6 +36,7 @@ export const MOTIONS = {
   boom: { slot: 'B', code: 6 }, // a boom or arm working up and down
   wheel: { slot: 'B', code: 7 }, // a bucket wheel turning slowly
   sway: { slot: 'B', code: 8 }, // washing on a line, a hook on its rope, swinging in the wind
+  drive: { slot: 'B', code: 9 }, // a running car's wheels turning as it drives (tuning.carTraffic): about 20 rad/s, 8 m/s on its wheels
   // Inner turns about the upright (a part on a part that already turns).
   flutter: { slot: 'B', code: 11 }, // a flag or cloth, rippling out from its pole
   dish: { slot: 'B', code: 12 }, // a dish spinning on a turret
@@ -130,6 +131,7 @@ export function motionAngle(slot: 'A' | 'B', code: number, phase: number, t: num
   if (code === 6) return 0.1 * Math.sin(t * 1.1 + P);
   if (code === 7) return t * 1.2 + P;
   if (code === 8) return 0.3 * Math.sin(t * 2.6 + P) + 0.1 * Math.sin(t * 6.1 + 2 * P);
+  if (code === 9) return t * 20 + P;
   if (code === 11) return 0.35 * Math.sin(t * 6 - d * 3 + P) * Math.min(1, d);
   if (code === 12) return t * 2.4 + P;
   if (code === 13) return t * 6 + P;
@@ -412,6 +414,7 @@ float nfAngleB(float code, float P, float t, float d) {
   if (code < 6.5) return 0.1 * sin(t * 1.1 + P);
   if (code < 7.5) return t * 1.2 + P;
   if (code < 8.5) return 0.3 * sin(t * 2.6 + P) + 0.1 * sin(t * 6.1 + 2.0 * P);
+  if (code < 9.5) return t * 20.0 + P;
   if (code < 11.5) return 0.35 * sin(t * 6.0 - d * 3.0 + P) * min(1.0, d);
   if (code < 12.5) return t * 2.4 + P;
   if (code < 13.5) return t * 6.0 + P;
@@ -565,6 +568,12 @@ void nfMotion(vec3 p) {
     vec3 ax = (codeB > ${UPRIGHT_B.toFixed(1)} && codeB < 20.0) ? vec3(0.0, 1.0, 0.0) : vec3(cos(h), 0.0, sin(h));
     float d = length((p - aMoveB.xyz).xz);
     nfRB = nfRot(ax, nfAngleB(codeB, P, uIdleTime, d));
+    // A running car's wheel (drive): the models are built squashed for the hazard look's stretch (SQ), so it turns in
+    // the drawn proportions (up against along: the model matrix's own), and stays round as it turns.
+    if (codeB > 8.5 && codeB < 9.5) {
+      float k = length(modelMatrix[1].xyz) / max(1e-4, length(modelMatrix[2].xyz));
+      nfRB = mat3(1.0, 0.0, 0.0, 0.0, 1.0 / k, 0.0, 0.0, 0.0, 1.0) * nfRB * mat3(1.0, 0.0, 0.0, 0.0, k, 0.0, 0.0, 0.0, 1.0);
+    }
   }
   if (codeA > 0.5) nfRA = nfRot(vec3(0.0, 1.0, 0.0), nfAngleA(codeA, phaseA, uIdleTime));
 }

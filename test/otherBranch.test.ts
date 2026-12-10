@@ -87,8 +87,9 @@ function botIntents(rand: () => number, s: SimState): Intent[] {
 describe('nothing that hits you is drawn on the branch you did not take', () => {
   it("Ed's run: the burnt car #162 is drawn on his road all the way in (the old rule hid it)", () => {
     const r = decodeReplay(ED);
-    // Recorded before the log scale (2026-12-07): replayed with the primes picked by place among the primes, as then.
-    const t = { ...tuning, levelScale: 'index' as const, bigVariety: 0, startScore: r.startScore, laneCount: r.laneCount };
+    // Recorded before the log scale (2026-12-07): replayed with the primes picked by place among the primes, as then
+    // (and before moving traffic, 2026-12-10: the 19 it hit is a car that would now drive).
+    const t = { ...tuning, levelScale: 'index' as const, bigVariety: 0, carTraffic: 0, startScore: r.startScore, laneCount: r.laneCount };
     const p = new Replayer(r, t);
     const holdRamps = oldRampHold(p.state, t);
     let hit: Obstacle | null = null;

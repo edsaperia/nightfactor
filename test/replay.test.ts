@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { makeRng, rand } from '../src/sim/rng';
-import { createState, step, type Intent, type SimEvent, type SimState } from '../src/sim/sim';
+import { createState, step, trafficSeed, type Intent, type SimEvent, type SimState } from '../src/sim/sim';
 import { TRILLION_RULES, tuning as base } from '../src/sim/tuning';
 import { holdRoad } from '../src/tutorial';
 import { decodeReplay, encodeReplay, olderRules, Recorder, replayFlags, Replayer, RULES, startPlay, stateCheck, type Replay } from '../src/replay';
@@ -200,7 +200,7 @@ describe('codes made on an older build (hyperspace at a billion, before 2026-12-
   });
 
   it('writes this build\'s rules into every new code, and an older build refuses one rather than playing it wrongly', () => {
-    expect(RULES).toBe(4);
+    expect(RULES).toBe(5);
     const run = playRun(4243, 300, 60 * 20);
     const code = encodeReplay(run.rec.replay(run.s), '');
     // the first character's top three bits are the version's: an escape (7, so W to Z) where 1 to 4 were
@@ -217,17 +217,48 @@ describe('codes made on an older build (hyperspace at a billion, before 2026-12-
     } finally {
       replayFlags.rules = RULES;
     }
-    // A code from a newer build's rules (5) is refused.
-    expect(() => decodeReplay(encodeReplay({ ...run.rec.replay(run.s), rules: 5 }))).toThrow(/newer build/);
+    // A code from a newer build's rules (6) is refused.
+    expect(() => decodeReplay(encodeReplay({ ...run.rec.replay(run.s), rules: 6 }))).toThrow(/newer build/);
+  });
+});
+
+describe('codes made before moving traffic (rules 4 and older, before 2026-12-10, question 569)', () => {
+  // Recorded on main at 34335ed (rules 4): seed 1 from 17, where cars are common, 40 s.
+  const RULES_FOUR = 'X1R02-4ADWC-P0YR9-4C1EK-T766M-M84MZ-H8CMA-6R232-KH425-H0Q1B-4NAD0-TH8GQ-T9G9H-1W2E1-6S553-MFW4Y-EM9SQ-2J14Y-4GREH-W0NHN-2T155-53HDT-GY6';
+  // Recorded on main at 9c0b170 (rules 2): the same run as it was then.
+  const RULES_TWO = 'Y7008-H9QHJ-R3V14-HG5TF-8WRTJ-H0JKY-51JH8-V08CA-E4G8P-42W5C-JN9M3-A522Z-96164-7G9R4-V4MME-HZGKS-TH76W-A84KR-J31T7-G2P6M-B84MM-ME5QA-E0';
+  const replayedWith = (replay: Replay, rules: object) => {
+    const r = new Replayer(replay, { ...base, ...rules, startScore: replay.startScore, laneCount: replay.laneCount });
+    r.advance(replay.steps);
+    return r.state;
+  };
+
+  it('play back exactly with no moving traffic (tuning.carTraffic)', () => {
+    expect(olderRules(4)).toEqual({ carTraffic: 0 });
+    for (const rules of [1, 2, 3]) expect(olderRules(rules).carTraffic).toBe(0);
+    expect(olderRules(5)).toEqual({});
+    for (const [code, rules] of [[RULES_FOUR, 4], [RULES_TWO, 2]] as const) {
+      const replay = decodeReplay(code);
+      expect(replay.rules).toBe(rules);
+      const then = replayedWith(replay, olderRules(rules));
+      expect(stateCheck(then)).toBe(replay.check);
+      // (traffic's own numbers untouched: the check would count them)
+      expect(then.trafficRng.s).toBe(trafficSeed(replay.seed));
+    }
+    // With this build's rules some of its cars drive (drawing on traffic's own numbers, which the check counts).
+    const replay = decodeReplay(RULES_FOUR);
+    const now = replayedWith(replay, { ...olderRules(4), carTraffic: base.carTraffic });
+    expect(now.trafficRng.s).not.toBe(trafficSeed(replay.seed));
+    expect(stateCheck(now)).not.toBe(replay.check);
   });
 });
 
 describe('codes made on the trillion\'s rules (2 and 3, #298, a few hours of 2026-12-10)', () => {
   it('play back with those rules: its thresholds, its ladders, and city ramps left standing before the strip', () => {
     // (question 568 moved hyperspace to ten billion and took those ramps away: rules 4)
-    expect(olderRules(3)).toEqual({ ...TRILLION_RULES });
+    expect(olderRules(3)).toEqual({ ...TRILLION_RULES, carTraffic: 0 });
     expect(olderRules(3).twoLaneByNumber).not.toBe(TRILLION_RULES.twoLaneByNumber);
-    expect(olderRules(4)).toEqual({});
+    expect(olderRules(4)).toEqual({ carTraffic: 0 });
     const t = { ...base, ...olderRules(3) };
     const run = playRun(4243, 300, 60 * 20, t);
     const code = encodeReplay({ ...run.rec.replay(run.s), rules: 3 }, '');
@@ -253,7 +284,7 @@ describe('codes made on rules 2 (before mechs stomped and lifted their feet, 202
     }
     const replay = decodeReplay(code);
     expect(replay.rules).toBe(2);
-    expect(olderRules(2)).toEqual({ ...TRILLION_RULES, mechStomp: 0, mechLift: 0 });
+    expect(olderRules(2)).toEqual({ ...TRILLION_RULES, mechStomp: 0, mechLift: 0, carTraffic: 0 });
     const play = (rules: object) => {
       const r = new Replayer(replay, { ...base, ...rules, startScore: replay.startScore, laneCount: replay.laneCount });
       r.advance(replay.steps);

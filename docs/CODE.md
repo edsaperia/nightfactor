@@ -56,17 +56,17 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   font.ts        Zen Dots, the typeface of the numbers and the HUD: bundled with the game (SIL Open Font License), never fetched from Google
   titleFont.ts   Mr Dafoe, the script of "Riemann's Revenge" on the title card and the pause screen's logo: bundled (SIL Open Font License,
                  @fontsource/mr-dafoe), never fetched from Google; it replaced Yellowtail (Ed, 2026-12-08)
-  obstacles.ts   everything in the road: pooling, enemy riders, hologram numbers, the lights that follow them
+  obstacles.ts   everything in the road: pooling, enemy riders, running cars' pose and lamps (`CAR_LOOK`, `carPose`), hologram numbers, the lights that follow them
   hazardCalm.ts  the calm hazard look's numbers (Ed, 2026-12-09): each part's share, the fade with distance
   obstacleKit.ts     the kit of parts the catalogue builds from: the car kit (body styles, poses, liveries, damage, turns),
                      trucks and buses, street clutter, military hardware, the huge pieces, the barricades' gates and big pieces
   bigMachines.ts the big machines' models: war machines and titans (67 to 97 is light mechs and heavy tanks since 2026-12-09, drawn by mechs.ts and tanks.ts), the titan arches and their lit passage (original designs, a note on each)
   mechs.ts       the heavy mechs (six designs: Bulwark, Longbow, Stevedore, Warden, Brute, Hailstorm), standing in one lane, striding over two or felled across two or three
   clearance.ts   footbridges and gantries stand aside: the stretches of road where something taller than them passes, from the rules' obstacles and each kind's drawn height
-  motion.ts      idle motion for obstacles: the kinds of motion, how a part's pivot, axis and phase pack into two vertex attributes, and the vertex-shader chunk that turns them by time; the heavy mechs' own gait, arms and heads (`mechTurns`, with `mechMove` its arithmetic on the CPU for the tests)
+  motion.ts      idle motion for obstacles: the kinds of motion, how a part's pivot, axis and phase pack into two vertex attributes, and the vertex-shader chunk that turns them by time (a running car's wheels, `drive`, turned in the drawn proportions); the heavy mechs' own gait, arms and heads (`mechTurns`, with `mechMove` its arithmetic on the CPU for the tests)
   tanks.ts       the tank family (drone, scout, battle, heavy and fortress tanks, wrecks): one tank in its own frame, turret and gun aimed on their own
   hugeVehicles.ts the huge band's own colossi: launch crawler, siege tower, radar crawler, the military hardware on a modular transporter
-  obstacleCatalogue.ts  every variant of every size class, one-lane, two-lane and three-lane; which one an obstacle wears (from its id),
+  obstacleCatalogue.ts  every variant of every size class, one-lane, two-lane and three-lane, and the running cars (`RUNNING_CARS`); which one an obstacle wears (from its id),
                      built once per build and cached (the long unused let go); what a wall's lane or a two-lane column wears
   obstacleModels.ts  the obstacle ladder's models (holo-cone to mega-spire; the spire is no longer on the road, kept for `hugeVehicles` below 1), each merged by material and shared; rust, graffiti and failing lights are in the shared materials
   hazardEdges.ts     where the hazard edge strips run: each vertex's distance to its model's real edges (pure, tested)
@@ -199,6 +199,10 @@ test/          Rules tests (factorising, formations, smashing, armour, jump ramp
                button and its confirm (Yes, No, T and Esc), and its controls (Resume, Tutorial, QR code, Voice, Sound,
                Credits with the licence credit, the copyright, Debug), in the page and the code (no DOM under vitest).
                `test/qr.test.ts`: the pause screen's QR code (src/qr.ts) decodes with jsQR at 50 glitch frames and plain.
+               `test/carTraffic.test.ts`: moving traffic (tuning.carTraffic): off leaves seeded runs as on main; the share by
+               hash; indicating 1.0 s and crossing 0.7 s with no overshoot; the fairness margin at 28 to 160 m/s; never into a
+               blocked lane, nothing run into (riders included); gone behind at a wipeout; none into hyperspace; never across a
+               fork's split; and the look (the path onto the lane centre, yaw into the move, roll away, bounded).
 ```
 
 Adding a mechanic usually means: a new intent in `src/input`, a rule and an event in `src/sim`, numbers in `tuning.ts`, and something in `src/render` that reacts to the event.

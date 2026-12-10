@@ -19,7 +19,7 @@ import { joinDebug, JOIN_KINDS, type JoinKind } from './render/curveAway';
 import { SKIES } from './render/skyLook';
 import { cinematic, smashWeight, type RigSettings } from './render/director';
 import { headlightLook, withoutHeadlights } from './render/headlights';
-import { belowHyperspace, createState, forceCrossing, handOverOf, handOverState, MIXED_ROW_PRIMES, mixedRowPrimes, placeFootMech, placeMixedRow, placeRamp, placeWall, roadAt, step, STEP, type Fork, type SimState } from './sim/sim';
+import { belowHyperspace, createState, forceCrossing, handOverOf, handOverState, MIXED_ROW_PRIMES, mixedRowPrimes, placeFootMech, placeMixedRow, placeRamp, placeTraffic, placeWall, roadAt, step, STEP, type Fork, type SimState } from './sim/sim';
 import { tuning } from './sim/tuning';
 import { primeIndex } from './sim/primes';
 import { holdRoad, Tutorial } from './tutorial';
@@ -195,6 +195,24 @@ for (const [key, field] of [['stomp', 'mechStomp'], ['lift', 'mechLift']] as con
 }
 // ?variety=often: the extra big obstacles below 200 five times as often (tuning.bigVariety, 30% of rows' obstacles at 2); ?variety=0 none, or a number.
 if (params.has('variety')) tuning.bigVariety = params.get('variety') === 'often' ? 5 : Number(params.get('variety')) || 0;
+// ?traffic=often: every car of the car class (17, 19) drives (tuning.carTraffic 1; with ?score=19 cars are common);
+// ?traffic=0 none (parked and wrecked cars only, as before 2026-12-10), or a share.
+// ?traffic=near: a running 17 120 m ahead at 10 m/s in the lane beside the formation's middle bike, indicating; 1.5 s in
+// it moves across into that bike's lane, settling there about 45 m ahead of it (just clear of the fairness margin at 30's
+// speed), for review.
+if (params.get('traffic') === 'near') {
+  const road = roadAt(state, state.dist + 120);
+  const middle = state.lead + state.facing * Math.floor((state.factors.length - 1) / 2);
+  const beside = middle + 1 <= road.right ? middle + 1 : middle - 1;
+  const car = placeTraffic(state, beside, state.dist + 120, 17, 10);
+  car.targetLane = middle;
+  car.signal = 1.5;
+}
+// ?traffic=brake: a running 19 100 m ahead of the middle bike at 12 m/s dropping back to 3 m/s (its brake lights), for review.
+if (params.get('traffic') === 'brake') {
+  const middle = state.lead + state.facing * Math.floor((state.factors.length - 1) / 2);
+  placeTraffic(state, middle, state.dist + 100, 19, 12).targetV = 3;
+} else if (params.has('traffic') && params.get('traffic') !== 'brake') tuning.carTraffic = params.get('traffic') === 'often' ? 1 : Math.min(1, Number(params.get('traffic')) || 0);
 // ?trick=backflip (barrel, spin, superman, nohander, heelclick) forces the trick a lone jumper does, for review;
 // ?jump=0 draws the old, lower jump (look.jumpHeight).
 jumpReview.trick = trickFromParam(params.get('trick'));
