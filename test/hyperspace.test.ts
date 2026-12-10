@@ -476,7 +476,8 @@ describe('switched off', () => {
     // hold with those off; with them, as the game has them, GOLDEN_COLOSSI, recorded then.)
     // (and all from before the number-keyed obstacle ladders were stretched to a trillion and then ten billion, 2026-12-10: PRE)
     // (and from before mechs stomped and lifted their feet, 2026-12-10: they hold with those off)
-    const PRE = { ...OFF, ...BILLION_LADDERS, mechStomp: 0, mechLift: 0 };
+    // (and from before long vehicles on a diagonal across two to four lanes, 2026-12-10: they hold with those off)
+    const PRE = { ...OFF, ...BILLION_LADDERS, mechStomp: 0, mechLift: 0, wideVehicles: 0, diagonalPairs: 0 };
     const BEFORE = { ...PRE, titanArches: 0, hugeVehicles: 0 };
     const OFF_IDX = { ...BEFORE, levelScale: 'index' as const };
     expect([fingerprint(1, BILLION, lead(OFF_IDX)), fingerprint(3, 4500000000001335, lead(OFF_IDX))]).toEqual(GOLDEN_MAIN);
@@ -493,12 +494,13 @@ describe('switched off', () => {
     expect([fingerprint(1, BILLION, PRE), fingerprint(3, 4500000000001335, PRE)]).toEqual(GOLDEN_NO_SPIRES);
     // The ladders stretched to ten billion (Ed, 2026-12-10), the game's tuning: recorded then (at 4.5 quadrillion the
     // ladders are held at their last point, as before, so only the billion's run changes).
-    const TRILLION = { ...OFF, ...TRILLION_RULES, mechStomp: 0, mechLift: 0 };
+    const TRILLION = { ...OFF, ...TRILLION_RULES, mechStomp: 0, mechLift: 0, wideVehicles: 0, diagonalPairs: 0 };
     expect([fingerprint(1, BILLION, TRILLION), fingerprint(3, 4500000000001335, TRILLION)]).toEqual(GOLDEN_TRILLION);
     // Mechs that stomp and lift their feet (Ed, 2026-12-10, question 564), on the trillion's rules: recorded then.
-    const FEET = { ...OFF, ...TRILLION_RULES };
+    const FEET = { ...OFF, ...TRILLION_RULES, wideVehicles: 0, diagonalPairs: 0 };
     expect([fingerprint(1, BILLION, FEET), fingerprint(3, 4500000000001335, FEET)]).toEqual(GOLDEN_FEET);
-    // The ladders stretched to ten billion instead (question 568), the game's tuning: recorded then.
+    // The ladders stretched to ten billion instead (question 568), the game's tuning: recorded then (it holds with long
+    // vehicles on a diagonal, 2026-12-10: nothing of 37 to 61 comes up in these runs).
     expect([fingerprint(1, BILLION, OFF), fingerprint(3, 4500000000001335, OFF)]).toEqual(GOLDEN_TEN_BILLION);
     const s = createState(1, { ...OFF, startScore: BILLION });
     ride(s, 600, OFF);

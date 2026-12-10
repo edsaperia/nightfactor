@@ -98,6 +98,21 @@ export function hugeStackHeight(level: number): number {
 /** The overpass pillar's deck: its underside this high, metres before scale (bikes ride beneath it). */
 export const PILLAR_DECK = 4.4;
 
+/** The large classes' primes: the long vehicles (37 to 43, 47 to 61). */
+export const LARGE_PRIMES = { truck: [37, 41, 43], heavy: [47, 53, 59, 61] } as const;
+
+/**
+ * The primes of a long vehicle lying across `n` lanes (Ed, 2026-12-10), left to right, with `level` in place `at`: the
+ * other lanes take the class's other primes, nearest first, so every lane has its own. (n is at most the class's count.)
+ */
+export function spanPrimes(level: number, n: number, at: number): number[] {
+  const list: readonly number[] = level >= 47 ? LARGE_PRIMES.heavy : LARGE_PRIMES.truck;
+  const others = list.filter((p) => p !== level).sort((a, b) => Math.abs(a - level) - Math.abs(b - level) || a - b);
+  const out: number[] = [];
+  for (let i = 0; i < n; i++) out.push(i === at ? level : others.shift() ?? level);
+  return out;
+}
+
 /** The titans' primes (149 to 199). */
 export const TITAN_PRIMES = [149, 151, 157, 163, 167, 173, 179, 181, 191, 193, 197, 199] as const;
 

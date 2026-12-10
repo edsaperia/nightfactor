@@ -8,7 +8,8 @@ src/sim/       The rules. Plain data, fixed 60 Hz step, seeded randomness. No Th
   shapeRows.ts   the puzzle field's shape rows: a row's size (never one of the last two scored), its lanes, the chevrons' reach, where the strip's t falls on the road (tested in test/puzzle.test.ts)
   primes.ts      factorising, primality and counting primes, fast at any number up to the ceiling (2⁵³ − 1)
   tuning.ts      every gameplay number
-  sizeClasses.ts the size classes: which class each prime is, each class's box, the huge ladder from 67, the big machines' tiers and the titans' primes
+  diagonal.ts    a long vehicle on a diagonal across two to four lanes at full size: its turn and where each lane's box stands (pure, shared by the rules and the drawing, tested)
+  sizeClasses.ts the size classes: which class each prime is, each class's box, the huge ladder from 67, the big machines' tiers and the titans' primes; the large classes' primes and each lane's of a long vehicle across lanes (`spanPrimes`)
   rng.ts         seeded random numbers
 src/input/     Keyboard and touch, turned into intents ("change lane left").
 src/render/    Everything you see. Reads the state, listens to events, never changes the rules.
@@ -67,7 +68,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   tanks.ts       the tank family (drone, scout, battle, heavy and fortress tanks, wrecks): one tank in its own frame, turret and gun aimed on their own
   hugeVehicles.ts the huge band's own colossi: launch crawler, siege tower, radar crawler, the military hardware on a modular transporter
   obstacleCatalogue.ts  every variant of every size class, one-lane, two-lane and three-lane, and the running cars (`RUNNING_CARS`); which one an obstacle wears (from its id),
-                     built once per build and cached (the long unused let go); what a wall's lane or a two-lane column wears
+                     built once per build and cached (the long unused let go); what a wall's lane or a two-lane column wears; long vehicles on a diagonal across two to four lanes at full size (`layDiagonal`, tested)
   obstacleModels.ts  the obstacle ladder's models (holo-cone to mega-spire; the spire is no longer on the road, kept for `hugeVehicles` below 1), each merged by material and shared; rust, graffiti and failing lights are in the shared materials
   hazardEdges.ts     where the hazard edge strips run: each vertex's distance to its model's real edges (pure, tested)
   ramps.ts       jump ramps: the lit kicker, its chevrons and its "+1"

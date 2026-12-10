@@ -237,9 +237,9 @@ describe('codes made before moving traffic (rules 4 and older, before 2026-12-10
   };
 
   it('play back exactly with no moving traffic (tuning.carTraffic)', () => {
-    expect(olderRules(4)).toEqual({ carTraffic: 0 });
+    expect(olderRules(4)).toEqual({ carTraffic: 0, diagonalPairs: 0, wideVehicles: 0 });
     for (const rules of [1, 2, 3]) expect(olderRules(rules).carTraffic).toBe(0);
-    expect(olderRules(5)).toEqual({});
+    expect(olderRules(5)).toEqual({ diagonalPairs: 0, wideVehicles: 0 });
     for (const [code, rules] of [[RULES_FOUR, 4], [RULES_TWO, 2]] as const) {
       const replay = decodeReplay(code);
       expect(replay.rules).toBe(rules);
@@ -259,9 +259,9 @@ describe('codes made before moving traffic (rules 4 and older, before 2026-12-10
 describe('codes made on the trillion\'s rules (2 and 3, #298, a few hours of 2026-12-10)', () => {
   it('play back with those rules: its thresholds, its ladders, and city ramps left standing before the strip', () => {
     // (question 568 moved hyperspace to ten billion and took those ramps away: rules 4)
-    expect(olderRules(3)).toEqual({ ...TRILLION_RULES, carTraffic: 0 });
+    expect(olderRules(3)).toEqual({ ...TRILLION_RULES, carTraffic: 0, diagonalPairs: 0, wideVehicles: 0 });
     expect(olderRules(3).twoLaneByNumber).not.toBe(TRILLION_RULES.twoLaneByNumber);
-    expect(olderRules(4)).toEqual({ carTraffic: 0 });
+    expect(olderRules(4)).toEqual({ carTraffic: 0, diagonalPairs: 0, wideVehicles: 0 });
     const t = { ...base, ...olderRules(3) };
     const run = playRun(4243, 300, 60 * 20, t);
     const code = encodeReplay({ ...run.rec.replay(run.s), rules: 3 }, '');
@@ -287,12 +287,29 @@ describe('codes made on rules 2 (before mechs stomped and lifted their feet, 202
     }
     const replay = decodeReplay(code);
     expect(replay.rules).toBe(2);
-    expect(olderRules(2)).toEqual({ ...TRILLION_RULES, mechStomp: 0, mechLift: 0, carTraffic: 0 });
+    expect(olderRules(2)).toEqual({ ...TRILLION_RULES, mechStomp: 0, mechLift: 0, carTraffic: 0, diagonalPairs: 0, wideVehicles: 0 });
     const play = (rules: object) => {
       const r = new Replayer(replay, { ...base, ...rules, startScore: replay.startScore, laneCount: replay.laneCount });
       r.advance(replay.steps);
       return r.state;
     };
     expect(stateCheck(play(olderRules(2)))).toBe(replay.check);
+  });
+});
+
+describe('codes made on rules 4 (before long vehicles on a diagonal across two to four lanes, 2026-12-10, question 566)', () => {
+  // A run from 41 (40 s) on the rules of main at 34335ed (rules 4; checked there): this build's rules lay long vehicles
+  // on a diagonal in it where that build had none.
+  const RULES_4 = 'X1R02-2JKS3-5G71M-2YRJH-90KMJ-0KE2A-DWMRA-S721B-H9WY0-Z3A15-K33A1-P0P0X-9C0A9-D43H2-Q8KK3-3M7W4-W951K-2HRCC-H24MA-4CPPG-WT';
+  it('reads it as made on rules 4 and plays it back exactly with those rules, differently with this build\'s', () => {
+    const replay = decodeReplay(RULES_4);
+    expect(replay.rules).toBe(4);
+    const play = (rules: object) => {
+      const r = new Replayer(replay, { ...base, ...rules, startScore: replay.startScore, laneCount: replay.laneCount });
+      r.advance(replay.steps);
+      return r.state;
+    };
+    expect(stateCheck(play(olderRules(4)))).toBe(replay.check);
+    expect(stateCheck(play({}))).not.toBe(replay.check);
   });
 });

@@ -21,6 +21,7 @@ import {
   generator, kiosk, launcher, marketStall, overpassPillar, POLICE, posed, roadSign, scooterPile, skipBin, tank, TAXI, trestle,
   trolley, truck, turned, tyreStack, vending, skewed, type Barricade, type Body, type Gate, type CarSpec, type Pose,
 } from './obstacleKit';
+import { diagonalOf, frontBands } from '../sim/diagonal';
 import { primeIndex } from '../sim/primes';
 import {
   artillery, bridgeLayer, crawlerCrane, crawlerTransporter, gatehouseCrawler, hoverTank, landship, missileCarrier, mobileFactory,
@@ -47,7 +48,7 @@ export interface Variant {
   name: string;
   /** the size classes it stands for */
   classes: SizeClass[];
-  lanes: 1 | 2 | 3;
+  lanes: 1 | 2 | 3 | 4;
   /** how often, against the others of its class and lanes */
   weight: number;
   /** how many different builds it has (body, pose, paint, damage) */
@@ -69,6 +70,8 @@ export interface Variant {
    * footbridges stand aside without building the model (the heavy mechs stand 2.0 and 2.45 times their box, masts and stacks included).
    */
   tallness?: number;
+  /** a long vehicle on a diagonal across its lanes (layDiagonal): worn only where the rules lay one so (an obstacle's `slant`) */
+  diagonal?: true;
   /** one of the tank family (tanks.ts; Ed, 2026-12-08): shown together on the garage's tanks page */
   tank?: boolean;
   /** a build's name, for the garage */
@@ -458,6 +461,202 @@ function hedgehog(k: Kit, at: [number, number, number], size: number): void {
 }
 
 // --- The catalogue -------------------------------------------------------------------
+
+
+// --- Long vehicles on a diagonal across lanes -----------------------------------------
+
+/** How a long vehicle lies across its lanes: on its wheels, on its side or on its roof. */
+export type Lying = 'upright' | 'side' | 'roof';
+const LYING_NAMES: Record<Lying, string> = { upright: 'on its wheels', side: 'on its side', roof: 'on its roof' };
+
+/** How far a vehicle as `draw` builds it reaches (its paint and metal: lights and flames aside), model units. */
+function boundsOf(draw: (k: Kit) => void): THREE.Box3 {
+  const probe = new Kit(1);
+  draw(probe);
+  const { geos } = probe.build();
+  const out = new THREE.Box3();
+  for (const g of [geos.paint, geos.metal]) {
+    if (!g) continue;
+    g.computeBoundingBox();
+    out.union(g.boundingBox!);
+  }
+  for (const g of Object.values(geos)) g?.dispose();
+  return out;
+}
+
+/**
+ * Lay a vehicle in a frame centred on its middle, turned by `yaw` about the upright: upright, on its side (tipped
+ * over about its body's middle, `body` tall where something on its roof reaches higher) or on its roof. `draw` builds
+ * it on its wheels along the road, into the kit it is given; how far it really reaches is measured first, so it lies
+ * centred. Upright, daylight shows under it between its wheels, as it does under any vehicle (Ed, 2026-12-10: "why?
+ * daylight under them is what they look like"; too low for a bike: test/solidLanes.test.ts). Returns how tall it stands.
+ */
+function layVehicle(
+  k: Kit,
+  at: [number, number, number],
+  yaw: number,
+  lying: Lying,
+  draw: (k: Kit) => void,
+  body?: number,
+  place?: (len: number, across: number) => number,
+): number {
+  const b = boundsOf(draw);
+  const len = b.max.z - b.min.z;
+  const width = b.max.x - b.min.x;
+  const height = b.max.y - Math.min(0, b.min.y);
+  const cx = (b.min.x + b.max.x) / 2;
+  const tall = Math.min(height, body ?? height);
+  const cz = (b.min.z + b.max.z) / 2;
+  // `place`: how far along the road to move it, from its own footprint (layDiagonal).
+  if (place) at = [at[0], at[1], at[2] + place(len, lying === 'side' ? tall : width)];
+  const lean = yaw >= 0 ? 1 : -1;
+  const centred = () =>
+    k.frame([-cx, 0, -cz], [0, 0, 0], 1, () => draw(k));
+  k.frame(at, [0, yaw, 0], 1, () => {
+    if (lying === 'upright') centred();
+    // (On its side, its body centred: what stands on its roof, a pantograph or a beacon bar, reaches out beyond.)
+    else if (lying === 'side') k.frame([lean * tall / 2, width / 2, 0], [0, 0, lean * Math.PI / 2], 1, centred);
+    else k.frame([0, height, 0], [0, 0, Math.PI], 1, centred);
+  });
+  return lying === 'side' ? width : height;
+}
+
+/**
+ * Lay a long vehicle on the diagonal across `lanes` lanes at its full size (Ed, 2026-12-10, question 566: "why would you
+ * shrink a vehicle? if they want to fit on two lanes, they can sit on a diagonal"), where the rules put it: diagonalOf
+ * (src/sim/diagonal.ts) on its class's box, as diagonalStagger in the rules, its right end the nearer for `slant` 1. The
+ * model is built from the leftmost lane's box centre (that lane draws it, at its own distance along the road); each
+ * other lane's box stands where the rules stand that lane's obstacle. Faces either way. Returns how tall it stands.
+ */
+export function layDiagonal(k: Kit, box: Box, lanes: number, slant: 1 | -1, lying: Lying, draw: (k: Kit) => void, body?: number, facing = 1): number {
+  const g = diagonalOf(box.L * 2, box.W * 2, lanes, COLUMN, box.L, slant);
+  if (!g) throw new Error(`no diagonal across ${lanes} lanes for a box ${box.L * 2} long`);
+  // Its own size differs a little from its class's box (a refuse truck's loader, a robo-bus's width, an armoured
+  // carrier's hull on its side): slid along its length so that its own front edge over every lane is in the front half
+  // of that lane's box, as near its end as it can be.
+  const place = (len: number, across: number): number => {
+    const bands = frontBands(len, across, g.turn, lanes, COLUMN);
+    if (!bands) return 0;
+    let hi = Infinity;
+    let lo = -Infinity;
+    bands.forEach((f, i) => {
+      hi = Math.min(hi, g.boxes[i] + box.L - f.most);
+      lo = Math.max(lo, g.boxes[i] + 0.3 - f.least);
+    });
+    // (Where both cannot hold, its edge in every lane's box comes first: a front a little nearer than a box's end is
+    // met a moment early, one behind its box would leave the lane open.)
+    return lo <= hi ? hi : lo;
+  };
+  return layVehicle(k, [g.x, 0, -g.boxes[0]], g.turn + (facing < 0 ? Math.PI : 0), lying, draw, body, place);
+}
+
+/** Where each lane's box stands along the road for a diagonal piece of this class box, relative to the leftmost lane's (model units, + toward the bikes). */
+export function diagonalBoxes(box: Box, lanes: number, slant: 1 | -1): number[] | null {
+  const g = diagonalOf(box.L * 2, box.W * 2, lanes, COLUMN, box.L, slant);
+  return g ? g.boxes.map((z) => z - g.boxes[0]) : null;
+}
+
+/**
+ * A long vehicle on a diagonal across `lanes` lanes (layDiagonal): worn only where the rules lay one so (an obstacle's
+ * `slant`), each way it lies in `lyings`, either end the nearer (builds: lying × 2, the slant in the low bit, set by the
+ * rules), facing either way from the build's dice (seeded by the obstacle's id, never Math.random).
+ */
+function longDiagonal(
+  id: string,
+  name: string,
+  classes: ('truck' | 'heavy')[],
+  lanes: 2 | 3 | 4,
+  lyings: Lying[],
+  draw: (k: Kit, box: Box, rng: Rng) => { debris: number; light?: THREE.Color; lightPower: number },
+  bodyOf?: (box: Box) => number,
+  /** which way it faces: either, from the build's dice; or always one way (1 or -1, its frame's), whichever end is nearer */
+  faces: 0 | 1 | -1 = 0,
+): Variant {
+  return {
+    id: `${id}-across${lanes}`, name: `${name} on a diagonal across ${['', '', 'two', 'three', 'four'][lanes]} lanes`, classes, lanes, weight: 1, builds: lyings.length * 2, diagonal: true,
+    buildName: (b) => `${LYING_NAMES[lyings[b >> 1]]}, its ${b & 1 ? 'right' : 'left'} end nearer`,
+    build(k, box, b, rng) {
+      const lying = lyings[b >> 1];
+      const slant: 1 | -1 = b & 1 ? 1 : -1;
+      const dice = range(rng, 0, 1) < 0.5 ? -1 : 1;
+      const facing = faces === 0 ? dice : faces;
+      const seed = Math.floor(range(rng, 0, 1e9));
+      let out!: ReturnType<typeof draw>;
+      const top = layDiagonal(k, box, lanes, slant, lying, (kk) => {
+        const got = draw(kk, box, makeRng(seed));
+        if (kk === k) out = got;
+      }, bodyOf?.(box), facing);
+      return { top, ...out };
+    },
+  };
+}
+
+/** A truck kind on a diagonal (truck() builds it on its wheels along the road, its class's size). */
+function truckDiagonal(id: string, name: string, classes: ('truck' | 'heavy')[], lanes: 2 | 3 | 4, kind: Parameters<typeof truck>[1]['kind'], lyings: Lying[], paints: number[], lightPower = 26, faces: 0 | 1 | -1 = 0): Variant {
+  return longDiagonal(id, name, classes, lanes, lyings, (k, box, rng) => {
+    const paint = pick(rng, paints);
+    k.tint = 1;
+    truck(k, { kind, len: box.L * 2, width: box.W * 2, height: box.H, paint });
+    k.tint = 0;
+    return { debris: paint, lightPower };
+  }, (box) => box.H, faces);
+}
+
+const BUS_PAINTS = [FADED.dullRed, FADED.bleachedBlue, FADED.cream, FADED.sage, FADED.mustard, FADED.teal];
+const LORRY_PAINTS = [FADED.dullRed, FADED.bleachedBlue, FADED.offWhite, FADED.teal, FADED.mustard];
+
+/**
+ * Every long vehicle on a diagonal across two lanes (37 to 61), and the longest across three (37 to 61) and four (47 to
+ * 61, the large class's too short to reach), where the rules lay them so (tuning.diagonalPairs, tuning.wideVehicles).
+ * Each at its full size; on its wheels, its side, and its roof where that reads (a lorry upside down has its cab in the
+ * air, a launcher on its side its rack over the road, daylight under either).
+ */
+const LONG_DIAGONAL: Variant[] = ([2, 3, 4] as const).flatMap((lanes) => [
+  ...(lanes === 4 ? [] : [
+    truckDiagonal('bus', 'bus', ['truck'], lanes, 'bus', ['upright', 'side', 'roof'], BUS_PAINTS),
+    truckDiagonal('box-truck', 'box truck', ['truck'], lanes, 'box', ['upright', 'side', 'roof'], [FADED.offWhite, FADED.sage, FADED.slate, FADED.dullRed, FADED.cream], 24),
+    truckDiagonal('refuse', 'refuse truck', ['truck'], lanes, 'refuse', ['upright', 'side'], [FADED.sage], 24),
+    truckDiagonal('fire-engine', 'fire engine', ['truck'], lanes, 'fire', ['upright', 'side'], [FADED.dullRed], 30),
+    truckDiagonal('flatbed', 'container on a flatbed', ['truck'], lanes, 'flatbed', ['upright', 'side'], [FADED.slate], 24),
+    // (Across two lanes on its wheels only: it is a little longer and wider than its class's box, and on its side reaches over.)
+    longDiagonal('robo-bus', 'derelict robo-bus', ['truck'], lanes, lanes === 2 ? ['upright'] : ['upright', 'side'], (k, _box, rng) => {
+      const out = BUILDERS.bus(k, 0, rng);
+      return { debris: out.debris, light: out.light, lightPower: out.lightPower ?? 26 };
+      // (Its body is 2.75 tall; the pod on its roof stands higher.)
+    }, () => 2.75),
+  ]),
+  // (Across two lanes, on the shallowest diagonal, a tanker on its side or roof and a lorry on its side leave daylight
+  // under their curved flanks at a bike's height: there on their wheels, the lorry on its roof too.)
+  // (Across two lanes, one way round only: turned the other, its rounded tank end leaves a sliver of the lane open.)
+  truckDiagonal('tanker', 'tanker', ['heavy'], lanes, 'tanker', lanes === 2 ? ['upright'] : ['upright', 'side'], [FADED.offWhite], 30, lanes === 2 ? -1 : 0),
+  truckDiagonal('artic', 'articulated lorry', ['heavy'], lanes, 'artic', lanes === 2 ? ['upright', 'roof'] : ['upright', 'side'], LORRY_PAINTS),
+  truckDiagonal('transporter', 'car transporter', ['heavy'], lanes, 'transporter', ['upright', 'side'], [FADED.slate]),
+  truckDiagonal('tram', 'tram', ['heavy'], lanes, 'tram', ['upright', 'side'], [FADED.cream, FADED.sage], 30),
+  // (Not the leaking hydrogen tanker: the old ladder's model, longer than its class's box and gapped on its side.)
+  // (On its wheels only: on its side its sloped hull leaves daylight at a bike's height.)
+  longDiagonal('apc', 'armoured personnel carrier', ['heavy'], lanes, ['upright'], (k, box) => {
+    apc(k, [0, 0, 0], box.L * 2 * 0.9, box.W * 2.2, box.H * 0.95, 0);
+    return { debris: 0x4e5636, lightPower: 24 };
+  }),
+  // (On its wheels only: on its side its missile rack overhangs the road with daylight under it.)
+  ...(lanes === 2 ? [] : [longDiagonal('launcher', 'missile launcher', ['heavy'], lanes, ['upright'], (k, box) => {
+    launcher(k, [0, 0, 0], box.L * 2 * 0.95, box.W * 2.2, box.H * 0.95, 0);
+    return { debris: 0x4e5636, lightPower: 26 };
+  })]),
+]);
+
+/**
+ * A short vehicle (a van, 5 m) lies across two lanes at its full size without a diagonal of the rules: square across or
+ * turned off square, its front edge in the front half of its box over both lanes. Returns how tall it stands.
+ */
+export function layAcross(k: Kit, lying: Lying, turn: number, draw: (k: Kit) => void, body?: number): number {
+  const b = boundsOf(draw);
+  const across = lying === 'side' ? Math.min(b.max.y - Math.min(0, b.min.y), body ?? Infinity) : b.max.x - b.min.x;
+  // Its front edge over both lanes (half a unit either side of each centre, and a little more): lowest at the far lane.
+  const t = Math.abs(turn);
+  const front = across / 2 / Math.cos(t) - (COLUMN / 2 + 0.8) * Math.tan(t);
+  return layVehicle(k, [COLUMN / 2, 0, 0.6 - front], Math.PI / 2 - turn, lying, draw, body);
+}
 
 export const CATALOGUE: Variant[] = [
   // Tiny: 2.
@@ -925,12 +1124,13 @@ export const CATALOGUE: Variant[] = [
   {
     id: 'van-side-across', name: 'van on its side across two lanes', classes: ['van'], lanes: 2, weight: 1, builds: 2,
     build(k, box, b, rng) {
-      const s = carSpec(box, b ? 'minibus' : 'van', rng, { width: box.H * 0.95, height: 1.8, wheel: 0.4, damage: { dents: true, windows: true } });
+      const s = carSpec(box, b ? 'minibus' : 'van', rng, { height: box.H * 0.95, wheel: 0.4, damage: { dents: true, windows: true } });
       k.tint = 1;
-      // Lying on its side, slewed across both lanes.
-      k.frame([COLUMN / 2, 0, 0], [0, 0.75, 0], 1, () => posed(k, s, 'side', [-0.9, 0, 0]));
+      // Lying on its side, slewed across both lanes (tipped over about its middle: posed on its side, it lay over the
+      // left lane and the line, most of the right lane open).
+      const top = layAcross(k, 'side', 0.55, (kk) => void posed(kk, s, 'forward'), s.height);
       k.tint = 0;
-      return { top: s.width, debris: s.paint, lightPower: 26 };
+      return { top, debris: s.paint, lightPower: 26 };
     },
   },
   // Large: 37 to 43.
@@ -1020,30 +1220,7 @@ export const CATALOGUE: Variant[] = [
     id: 'old-tanker', name: 'leaking hydrogen tanker', classes: ['heavy'], lanes: 1, weight: 1, builds: 1,
     build(k, box, b, rng, skew) {
       const out = ladder('tanker')(k, box, b, rng, skew);
-      // Spill skirts down to the road between its wheels (nothing to ride under).
-      belly(k, -0.62, 0.62, -box.L * 0.85, box.L * 0.9, 0.62);
       return out;
-    },
-  },
-  {
-    id: 'bus-across', name: 'bus on its side across two lanes', classes: ['truck'], lanes: 2, weight: 1, builds: 1,
-    build(k, box) {
-      k.tint = 1;
-      k.frame([COLUMN / 2, box.W * 0.98, 0], [0, 0.35, Math.PI / 2], 1, () => truck(k, { kind: 'bus', len: box.L * 2 * 0.95, width: box.H * 0.9, height: box.W * 2 * 0.96, paint: FADED.dullRed }));
-      k.tint = 0;
-      return { top: box.H * 0.9, debris: FADED.dullRed, lightPower: 30 };
-    },
-  },
-  {
-    id: 'tram', name: 'toppled tram', classes: ['truck', 'heavy'], lanes: 2, weight: 1, builds: 1,
-    build(k, box) {
-      k.tint = 1;
-      k.frame([COLUMN / 2, box.W * 0.98, 0], [0, -0.3, -Math.PI / 2], 1, () => truck(k, { kind: 'tram', len: box.L * 2 * 0.95, width: box.H * 0.85, height: box.W * 2 * 0.96, paint: FADED.cream }));
-      k.tint = 0;
-      // The overhead wire it brought down, sparking.
-      k.cable([-box.W, 3.0, -box.L], [COLUMN + box.W, 0.1, box.L * 0.6], 0.5, 0.03);
-      k.sphere('glow', new THREE.Color(1.2, 1.6, 2.4), [COLUMN + box.W * 0.6, 0.15, box.L * 0.5], [0.3, 0.3, 0.3], k.failing());
-      return { top: box.H * 0.9, debris: FADED.cream, light: new THREE.Color(0.6, 0.8, 1.0), lightPower: 30 };
     },
   },
   {
@@ -1068,28 +1245,15 @@ export const CATALOGUE: Variant[] = [
     },
   },
   {
-    id: 'lorry-across', name: 'lorry on its side across two lanes', classes: ['heavy'], lanes: 2, weight: 1, builds: 1,
-    build(k, box) {
-      k.tint = 1;
-      k.frame([COLUMN / 2, box.W * 0.98, 0], [0, 0.3, Math.PI / 2], 1, () => truck(k, { kind: 'artic', len: box.L * 2 * 0.95, width: box.H * 0.85, height: box.W * 2 * 0.95, paint: FADED.bleachedBlue }));
-      k.tint = 0;
-      fire(k, [COLUMN * 0.3, 0.2, -box.L * 0.6], 1.0);
-      return { top: box.H * 0.85, debris: FADED.bleachedBlue, light: new THREE.Color(1, 0.42, 0.06), lightPower: 40 };
-    },
-  },
-  {
     id: 'jackknife', name: 'jackknifed lorry', classes: ['heavy'], lanes: 2, weight: 1, builds: 1,
     build(k, box) {
       k.tint = 1;
       // The trailer slewed across both lanes, the cab folded back against it.
       k.frame([COLUMN * 0.55, 0, box.L * 0.25], [0, 0.42, 0], 1, () => {
         truck(k, { kind: 'artic', len: box.L * 1.5, width: box.W * 2 * 0.95, height: box.H, paint: FADED.dullRed });
-        // Under-run guards down to the road (nothing to ride under).
-        belly(k, -box.W * 0.93, box.W * 0.93, -box.L * 0.75, box.L * 0.75, 0.75);
       });
       k.frame([-0.1, 0, -box.L * 0.6], [0, -0.9, 0], 1, () => {
         truck(k, { kind: 'box', len: 3.6, width: box.W * 1.9, height: box.H * 0.75, paint: FADED.offWhite });
-        belly(k, -box.W * 0.75, box.W * 0.75, -1.6, 1.7, 0.6);
       });
       k.tint = 0;
       return { top: box.H, debris: FADED.dullRed, lightPower: 30 };
@@ -1117,6 +1281,7 @@ export const CATALOGUE: Variant[] = [
       return { top: 4.5, debris: C.steel, lightPower: 40 };
     },
   },
+  ...LONG_DIAGONAL,
   ...TANKS,
   ...MACHINES,
 ];
@@ -1268,8 +1433,8 @@ export function hashId(n: number, salt = 0): number {
 }
 
 /** The variants that can stand for a class, one-lane or two-lane. */
-export function variantsFor(cls: SizeClass, lanes: 1 | 2 | 3, arch = false): Variant[] {
-  return CATALOGUE.filter((v) => v.lanes === lanes && v.classes.includes(cls) && !!v.arch === arch && !v.foot);
+export function variantsFor(cls: SizeClass, lanes: 1 | 2 | 3 | 4, arch = false, diagonal = false): Variant[] {
+  return CATALOGUE.filter((v) => v.lanes === lanes && v.classes.includes(cls) && !!v.arch === arch && !v.foot && !!v.diagonal === diagonal);
 }
 
 /** The class a big machine's kind stands for (tuning.bigMachines), or null for anything else. */
@@ -1280,11 +1445,11 @@ const machineClassOf = (kind: ObstacleKind | undefined): MachineClass | null => 
  * machine's kind picks its class; a one-lane thing of 67 to 97 that the rules left as the huge ladder's
  * (not `industry`), and anything huge, wears the ladder's model (null here).
  */
-export function pickVariant(level: number, id: number, lanes: 1 | 2 | 3 = 1, kind?: ObstacleKind, arch = false): { variant: Variant; build: number } | null {
+export function pickVariant(level: number, id: number, lanes: 1 | 2 | 3 | 4 = 1, kind?: ObstacleKind, arch = false, slant?: 1 | -1): { variant: Variant; build: number } | null {
   const cls = machineClassOf(kind) ?? classForLevel(level);
   if (lanes === 1 && (cls === 'huge' || (cls === 'industry' && kind !== 'industry'))) return null;
   // A running car (tuning.carTraffic) wears a running car, whatever its prime.
-  const list = kind === 'traffic' ? RUNNING_CARS : variantsFor(cls, lanes, arch && lanes === 3);
+  const list = kind === 'traffic' ? RUNNING_CARS : variantsFor(cls, lanes, arch && lanes === 3, slant !== undefined);
   if (!list.length) return null;
   const total = list.reduce((n, v) => n + v.weight, 0);
   let r = (hashId(id, 1) / 4294967296) * total;
@@ -1296,6 +1461,8 @@ export function pickVariant(level: number, id: number, lanes: 1 | 2 | 3 = 1, kin
     }
     r -= v.weight;
   }
+  // A long vehicle on a diagonal: how it lies from the id, which end is the nearer as the rules laid it (the low bit).
+  if (variant.diagonal) return { variant, build: (hashId(id, 2) % (variant.builds / 2)) * 2 + (slant === 1 ? 1 : 0) };
   return { variant, build: hashId(id, 2) % (variant.builds * (variant.angles ?? 1)) };
 }
 
@@ -1415,8 +1582,8 @@ export function variantModel(variant: Variant, build: number, cls: SizeClass, va
 
 
 /** The model an obstacle wears: its variant from its id, or (from 67) the huge ladder's for its prime. */
-export function catalogueModel(level: number, id: number, lanes: 1 | 2 | 3 = 1, kind?: ObstacleKind, arch = false): Model {
-  const pickd = pickVariant(level, id, lanes, kind, arch);
+export function catalogueModel(level: number, id: number, lanes: 1 | 2 | 3 | 4 = 1, kind?: ObstacleKind, arch = false, slant?: 1 | -1): Model {
+  const pickd = pickVariant(level, id, lanes, kind, arch, slant);
   if (!pickd) {
     // The huge ladder comes in 16 variations each (its own dice: pod paint, lit floors and shacks, which
     // lamps have failed, the tags), fewer than the rest because each is many times their size to build.
@@ -1481,7 +1648,7 @@ export function dressFor(o: Obstacle, partnerHere: boolean, wall: Wall | undefin
     const { design, i, part } = wallPart(o, wall);
     return { model: barricadeModel(design, i, part), bare: false, block: part === 'block' };
   }
-  if (o.trio && partnerHere) return { model: catalogueModel(o.level, o.trio[0], 3, o.kind, !!o.arch), bare: o.id !== o.trio[0], block: false };
+  if (o.trio && partnerHere) return { model: catalogueModel(o.level, o.trio[0], o.trio.length as 3 | 4, o.kind, !!o.arch, o.slant), bare: o.id !== o.trio[0], block: false };
   if (o.pair !== undefined && o.pairLane !== undefined && partnerHere) {
     const leadId = o.pairLane > o.lane ? o.id : o.pair;
     // A striding mech whose foot moves (tuning.mechStomp, mechLift): which foot, and how, from the rules.
@@ -1491,7 +1658,7 @@ export function dressFor(o: Obstacle, partnerHere: boolean, wall: Wall | undefin
       const build = (o.foot.kind === 'lift' ? 2 : 0) + (right ? 1 : 0);
       return { model: variantModel(variant, build, o.kind, variationOf(leadId)), bare: o.pairLane < o.lane, block: false };
     }
-    return { model: catalogueModel(o.level, leadId, 2, o.kind), bare: o.pairLane < o.lane, block: false };
+    return { model: catalogueModel(o.level, leadId, 2, o.kind, false, o.slant), bare: o.pairLane < o.lane, block: false };
   }
   return { model: catalogueModel(o.level, o.id, 1, o.kind), bare: false, block: false };
 }
@@ -1527,7 +1694,7 @@ export function dressReady(o: Obstacle, partnerHere: boolean, wall: Wall | undef
   const three = !!o.trio && partnerHere;
   const two = !three && o.pair !== undefined && o.pairLane !== undefined && partnerHere;
   const id = three ? o.trio![0] : two ? (o.pairLane! > o.lane ? o.id : o.pair!) : o.id;
-  const pickd = pickVariant(o.level, id, three ? 3 : two ? 2 : 1, o.kind, three && !!o.arch);
+  const pickd = pickVariant(o.level, id, three ? (o.trio!.length as 3 | 4) : two ? 2 : 1, o.kind, three && !!o.arch, three || two ? o.slant : undefined);
   if (!pickd) return models.has(hugeKey(o.level, variationOf(id) % HUGE_VARIATIONS));
   const cls = machineClassOf(o.kind) ?? classForLevel(o.level);
   return models.has(variantKey(pickd.variant, pickd.build, cls, variationOf(id), cls === 'colossus' ? colossusTier(o.level) : 0));

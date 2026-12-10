@@ -280,6 +280,25 @@ export const tuning = {
   footLead: 1.5,
   footReach: 0.7,
   /**
+   * Long vehicles across three or four lanes (Ed, 2026-12-10, through the coordinator: "and long vehicles can also be
+   * across three or more lanes if they are long / at different angles"; a rules change he asked for): a thing of the
+   * large classes (37 to 61) becomes one long vehicle across its lane and its neighbours this share of the time when it
+   * can (decided by hash, no random number drawn), across four lanes `wideFour` of those times (the heavy class, 47 to
+   * 61, only), else three; an open lane taken only if its row still leaves `wideOpen` lanes open on that road (sim.ts,
+   * wideUp). 0: none, and a seeded run is exactly as before. `?longwreck=often` makes it every time it can.
+   */
+  wideVehicles: 0.3,
+  /**
+   * Long vehicles on a diagonal across two lanes (Ed, 2026-12-10, question 566: "why would you shrink a vehicle? if they
+   * want to fit on two lanes, they can sit on a diagonal"): this share of the pairs of the large classes (37 to 61; decided
+   * by hash) is one long vehicle at its full size lying on a shallow diagonal across both lanes, each lane at its own
+   * distance where the vehicle crosses it (diagonal.ts); the rest stay level pieces (tanks, armoured cars, a jackknifed
+   * lorry...). The vehicles across three or four lanes always lie so. 0: none, and a seeded run is exactly as before.
+   */
+  diagonalPairs: 0.5,
+  wideFour: 0.4,
+  wideOpen: 2,
+  /**
    * Titan arches (Ed, 2026-12-08, question 490, a rules change he asked for): this share of three-lane titans
    * (decided by hash, apart from the three-lane decision, so no random number is drawn) is an archway over its
    * middle lane: that lane is open (nothing of the titan in it, nothing else placed under it, no enemy rider

@@ -144,7 +144,7 @@ function aheadLine(s: SimState): string {
       const three = !!o.trio;
       const machine = o.kind === 'industry' || o.kind === 'war' || o.kind === 'titan' || o.kind === 'colossus';
       const cls = machine ? o.kind : classForLevel(o.level);
-      const lane = three && o.trioLanes ? `lanes ${o.trioLanes[0]}–${o.trioLanes[2]}` : two ? `lanes ${o.lane}–${o.pairLane}` : `lane ${Math.round(o.lane * 10) / 10}`;
+      const lane = three && o.trioLanes ? `lanes ${o.trioLanes[0]}–${o.trioLanes[o.trioLanes.length - 1]}` : two ? `lanes ${o.lane}–${o.pairLane}` : `lane ${Math.round(o.lane * 10) / 10}`;
       let what: string;
       if (o.kind === 'pole') what = 'pole (hyperspace)';
       else if (o.kind === 'rider') what = `rider ${o.level}`;
@@ -155,12 +155,12 @@ function aheadLine(s: SimState): string {
       }
       else if (o.wall !== undefined) what = `wall #${o.wall} of ${o.level}`;
       else {
-        const p = pickVariant(o.level, o.id, three ? 3 : two ? 2 : 1, o.kind, three && !!o.arch);
+        const p = pickVariant(o.level, o.id, three ? (o.trio!.length as 3 | 4) : two ? 2 : 1, o.kind, three && !!o.arch, three || two ? o.slant : undefined);
         const kind = p ? p.variant.id : (cls === 'huge' || cls === 'industry') && !two && !three ? hugeKind(o.level) : o.kind;
-        // (Only a three-lane titan has lanes to name: an arch's middle is its open passage, and a lane smashed away shows '?'.)
+        // (A piece across three or more lanes names each lane's prime: an arch's middle is its open passage, and a lane smashed away shows '?'.)
         const levelOf = (id: number | undefined) => (id === undefined ? '?' : s.obstacles.find((x) => x.id === id)?.level ?? '?');
-        const mid = o.arch ? 'arch' : levelOf(o.trio?.[1]);
-        what = `${three ? `${o.level}·${mid}·${levelOf(o.trio?.[2])}` : o.level} ${cls}${kind === cls ? '' : ` ${kind}`}`;
+        const rest = (o.trio ?? []).slice(1).map((id, i) => (i === 0 && o.arch ? 'arch' : levelOf(id)));
+        what = `${three ? [o.level, ...rest].join('·') : o.level} ${cls}${kind === cls ? '' : ` ${kind}`}`;
       }
       return `${m(o.d - s.dist)} ${lane} ${what} #${o.id}`;
     });
