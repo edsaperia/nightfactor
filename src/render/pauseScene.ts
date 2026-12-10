@@ -141,8 +141,6 @@ const KEEP = 18;
 const SETTLED = 0.6;
 /** the building a paused frame may do while the riders are still coming (ms) */
 const PAUSED_BUDGET = 12;
-/** the laser lines' halo on this screen, as a share of play's (bike.ts setHalo; Ed, 2026-12-10) */
-export const PAUSE_HALO = 0.3;
 /** at most this many steps of building in one call, whatever the clock says (a step is usually well under a millisecond) */
 const MAX_STEPS = 48;
 /** the idle time a whole bike's building waits for (ms) */
@@ -699,9 +697,6 @@ export class PauseScene {
     // bikes whose purple struts did not glow; it was 0.45 with a threshold of 0.8, under which they never bloomed; Ed chose
     // this, the strongest of the glows shown to him: "I like this one").
     this.bloomBoost = energy ? 0.85 : 0;
-    // The laser lines' halo (bike.ts STRUT_HALO) is under a third as strong here: this screen's bloom for bikes of light
-    // (threshold 0.6) reaches it, and at full strength the near machines blurred into one glare.
-    for (const p of this.posed) p.bike.setHalo?.(PAUSE_HALO);
     this.paint();
     this.layoutKey = '';
     this.compiling = true;

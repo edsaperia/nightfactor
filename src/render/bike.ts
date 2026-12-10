@@ -184,11 +184,6 @@ export interface Bike {
    * included. null, or the identity, puts back the colours it was built in, exactly.
    */
   recolour(remap: THREE.Matrix3 | null): void;
-  /**
-   * How strong the laser lines' halo is (1, the default, as in play; the machines of light only): the pause screen,
-   * whose bloom for bikes of light already reaches the halo, turns it down (pauseScene.ts PAUSE_HALO).
-   */
-  setHalo?(strength: number): void;
   dispose(): void;
 }
 
@@ -785,8 +780,6 @@ export function buildBike(spec: BikeSpec): Bike {
     if (yes) fromPrime.push(m);
     return m;
   };
-  /** the laser lines' halo, on the machines of light (setHalo) */
-  let haloMat: THREE.MeshBasicMaterial | null = null;
   /** the remap the bike is drawn through now (null: exactly as built); set by recolour */
   let currentRemap: THREE.Matrix3 | null = null;
   const jacketRemap = { value: IDENTITY };
@@ -937,7 +930,6 @@ export function buildBike(spec: BikeSpec): Bike {
       addRemap(halo, { value: IDENTITY });
       // (one draw, not three.js's two for see-through both-sided things: added light comes out the same in any order)
       halo.forceSinglePass = true;
-      haloMat = halo;
     }
     kit = {
       spec,
@@ -2091,9 +2083,6 @@ export function buildBike(spec: BikeSpec): Bike {
     recolour(remap: THREE.Matrix3 | null) {
       currentRemap = remap && !isIdentity(remap) ? remap : null;
       applyRemap();
-    },
-    setHalo(strength: number) {
-      if (haloMat) haloMat.opacity = strength;
     },
     dispose() {
       for (const d of disposables) d.dispose();
