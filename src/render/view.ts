@@ -3465,12 +3465,11 @@ export class View {
     this.obstacles.update(
       state.hyperspace.length ? things.filter(this.noPoles) : things,
       dist, this.placeObstacle, dt,
-      // Bright only if there is a pack of yours in its lane right now, and it would hurt that pack.
-      // Every part of a smash wall is bright if the wall would hurt any of your packs: the whole
-      // formation goes through it, so the whole wall says whether your number clears it.
-      (o) => o.wall !== undefined
-        ? state.factors.some((f) => o.level >= f.p)
-        : state.factors.some((f, i) => Math.abs(o.lane - (state.lead + state.facing * i)) < 0.5 && o.level >= f.p),
+      // Lit (in the hazard colour) only if it would harm the bike in its lane if you don't steer: a pack of yours is
+      // in its lane right now and the number is at least that pack's prime (Ed, 2026-12-10). A smash wall the same,
+      // lane by lane: each bike meets only the part in its own lane (sim.ts), so each part says whether it would
+      // harm the pack that meets it (until 2026-12-10 the whole wall lit if it would hurt any pack).
+      (o) => state.factors.some((f, i) => Math.abs(o.lane - (state.lead + state.facing * i)) < 0.5 && o.level >= f.p),
     );
     pt = perfSlow(pt, 'obstacles update');
     // Mechs beside the road, after the obstacles so they take only what is left of the build budget.
@@ -4199,7 +4198,11 @@ export class View {
         const shift = this.world.awayShift(a, d);
         return shift === null ? null : { shift, y: sideRoadElevation(a, d, this.drops) - this.elevation };
       },
-      poles: [...state.obstacles, ...state.offRoad].filter((o) => o.kind === 'pole').map((o) => ({ ...this.placeObstacle(o), d: o.d, id: o.id })),
+      // (a pole can't be smashed: it would harm any bike in its lane if you don't steer, and then glows in the hazard colour)
+      poles: [...state.obstacles, ...state.offRoad].filter((o) => o.kind === 'pole').map((o) => ({
+        ...this.placeObstacle(o), d: o.d, id: o.id,
+        threat: state.factors.some((_, i) => Math.abs(o.lane - (state.lead + state.facing * i)) < 0.5),
+      })),
       twistRate: look.stripTwist,
       rollTime: look.stripRoll,
       flat: this.t.hyperspacePuzzle,
