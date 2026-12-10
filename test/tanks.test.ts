@@ -30,12 +30,14 @@ describe('tanks', () => {
 
   it('take the shares of their classes the weights give', () => {
     const expected: [SizeClass, 1 | 2 | 3, number][] = [
-      ['car', 1, 1.5 / 23.5], ['van', 1, 1.5 / 12.5], ['truck', 1, 1.5 / 12.5], ['heavy', 1, 1.5 / 9.5], ['war', 1, 1 / 4],
+      // (Ed's concepts, 2026-12-10: the egg walker among the heavy, weight 1; the armoured brick and the crouched gunner
+      // among the war machines' one-lane pieces, 1 each; the stilt lander among the titans' three-lane pieces, 1.)
+      ['car', 1, 1.5 / 23.5], ['van', 1, 1.5 / 12.5], ['truck', 1, 1.5 / 12.5], ['heavy', 1, 1.5 / 10.5], ['war', 1, 1 / 6],
       // (One lane, large: a scout mech among the trucks since 2026-12-10, question 567, weight 1.)
       // (Three lanes, titans: a siege mech among them since the siege class, 2026-12-10, question 567, weight 1.)
       // (Two lanes, large: the long vehicles on their sides there, the bus, lorry and tram, became long vehicles on a diagonal,
       // worn only where the rules lay one so: Ed, 2026-12-10, question 566. The level pieces left: four among the trucks, six among the heavy.)
-      ['van', 2, 1 / 3], ['truck', 2, 1 / 4], ['heavy', 2, 1 / 6], ['war', 2, 1 / 3], ['titan', 3, 1.5 / 6.5],
+      ['van', 2, 1 / 3], ['truck', 2, 1 / 4], ['heavy', 2, 1 / 6], ['war', 2, 1 / 3], ['titan', 3, 1.5 / 7.5],
     ];
     for (const [cls, lanes, s] of expected) expect(share(cls, lanes), `${cls}, ${lanes} lanes`).toBeCloseTo(s, 5);
   });
