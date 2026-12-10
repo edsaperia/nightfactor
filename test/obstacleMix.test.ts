@@ -52,7 +52,7 @@ describe('the options as text (the "copy options" button, and back)', () => {
       expect(parseOptions(copyText(o))).toEqual(o);
       expect(parseOptions(`https://nightf.actor/?seed=3&score=30&${serialiseOptions(o).slice(1)}`)).toEqual(o);
     }
-    expect(copyText(SPREAD)).toBe('Night Factor options (Spread): ?mix=60,30,10&above=3&top=1000&road=6.5,9&extras=0&stages=3,5,7&mid=25&cones=3');
+    expect(copyText(SPREAD)).toBe('Night Factor options (Spread): ?mix=60,30,10&above=3&top=1000&road=6.5,9&extras=0&stages=3,5,7&mid=25&cones=3&market=3');
   });
 
   it('reads a named set, changes on top of it, and nothing from an address with no options', () => {

@@ -212,6 +212,24 @@ export const tuning = {
   /** vehicles or tanks in a lane of a jam or platoon, and the metres between one and the next */
   columnVehicles: 14,
   columnBumper: 1.5,
+  /**
+   * Markets (Ed, 2026-12-10, question 597: "I saw there's a market stall in obstacles; we should make it an actual
+   * market; appears on the bottom level only, quite rare, rectangular arrangements of stalls with 1 or 2 width columns,
+   * all 2s, no motion stall, appropriate sound, continuing into the side scenery, lit with little colourful lights"; no
+   * freeze on a hit, "as markets aren't solid and so you can plough through them"; no people; any stage; "It should go
+   * right across the street, with multiple blocks, and left-right gaps as well (an irregular grid)"): now and then blocks
+   * of stalls across the whole road on its bottom level, one after another with cross-aisles between them, each its own
+   * arrangement of columns one or two lanes wide with straight aisles between them, rows `marketPitch` metres apart.
+   * Every stall carries 2: a bike above 2 ploughs through, a 2 threads the aisles and changes lane in the cross-aisles,
+   * and always has a route through (sim.ts, marketRoute). One due every `marketEvery` seconds of play on average (0: none;
+   * the options panel's "markets, due every", in minutes; the game's 3 minutes, so 180); a market due waits for a row on
+   * the bottom level whose road will take it, so in play one comes about every 7 to 9 minutes. Never on a flyover or a
+   * bridge, nor across a fork's split or a merge, a ramp's clear stretches, a drawbridge, hyperspace, the clear road after
+   * a respawn or a column; riders and running cars stop short of it, and no row stands over it (sim.ts, planMarket). Off
+   * for codes made on rules before 17. The rules' own default is none.
+   */
+  marketEvery: 0,
+  marketPitch: 4,
 
   /** a bike's own collision box: half length, metres, and half width, metres on a 2.4 m lane (it scales with the lane: HIT_LANE in sim.ts) */
   bikeHalfLength: 0.85,

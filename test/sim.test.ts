@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { swipeToIntent } from '../src/input/input';
 import { factorise, nthPrime, primeCountUpTo, primeIndex } from '../src/sim/primes';
 import {
-  bikeLanes, createState, footDistance, forkBranches, inHyperspace, moves, nearHyperspace, onDrawbridge, passageOf, placeConeColumn, placeRamp, reachOf, classPrimes, TOP_LEVEL, kindForLevel, OBSTACLE_LADDER, OBSTACLE_SCALE, OBSTACLE_SHAPE, obstacleHeight, roadAt, roadLaneCount, roadView,
+  bikeLanes, createState, footDistance, forkBranches, inHyperspace, moves, nearHyperspace, onDrawbridge, passageOf, placeConeColumn, placeMarket0, marketLayout, marketRoute, targetSpeed, hash3, crossingReach, placeRamp, reachOf, classPrimes, TOP_LEVEL, kindForLevel, OBSTACLE_LADDER, OBSTACLE_SCALE, OBSTACLE_SHAPE, obstacleHeight, roadAt, roadLaneCount, roadView,
   sizeForLevel, stackHeight, step, STEP,
-  type ConeColumn, type Intent, type Obstacle, type Ramp, type RoadSegment, type SimEvent, type SimState,
+  type ConeColumn, type Market, type Intent, type Obstacle, type Ramp, type RoadSegment, type SimEvent, type SimState,
 } from '../src/sim/sim';
 import { olderRules } from '../src/replay';
 import { tuning, type Tuning } from '../src/sim/tuning';
@@ -1265,5 +1265,158 @@ describe('columns of cones, traffic jams and tank platoons (tuning.coneEvery; Ed
     const s = createState(2, tuning);
     for (let i = 0; i < 60 * 120; i++) step(s, [], tuning);
     expect([off.s.nextId, off.s.rng.s, off.s.score, off.s.dist]).toEqual([s.nextId, s.rng.s, s.score, s.dist]);
+  });
+});
+
+describe('markets (tuning.marketEvery; Ed, 2026-12-10, question 597)', () => {
+  const MARKETS = { ...tuning, marketEvery: 15 };
+
+  it('lay stall columns one or two lanes wide with lane-wide aisles between them, every lane once, never without an aisle', () => {
+    for (let k = 0; k < 400; k++) {
+      const width = 3 + (k % 7);
+      const { columns, aisles } = marketLayout(0, width - 1, (i) => (hash3(k, i, 7) % 1000) / 1000);
+      const lanes = [...columns.flat(), ...aisles].sort((a, b) => a - b);
+      expect(lanes).toEqual([...Array(width).keys()]);
+      expect(aisles.length).toBeGreaterThan(0);
+      for (const c of columns) expect([1, 2]).toContain(c.length);
+      for (const a of aisles) expect(aisles.includes(a + 1)).toBe(false);
+    }
+  });
+
+  /** Ride a 2 (or a formation led by `score`'s bikes) through a market, steering its last bike along marketRoute's lanes. */
+  function threadMarket(s: SimState, m: Market, t: Tuning, speed: number): SimEvent[] {
+    const { lanes: route, reach } = marketRoute(t, m, speed)!;
+    const events: SimEvent[] = [];
+    const lane = () => s.lead + s.facing * (s.factors.length - 1);
+    let b = 0;
+    while (s.dist < m.to + 20) {
+      // the block coming (or being ridden): its route lanes; steer for the nearest while not among its stalls
+      while (b < m.blocks.length - 1 && s.dist > m.blocks[b].from + (m.blocks[b].rows - 1) * t.marketPitch + 3) b++;
+      // (the nearest of the block's route lanes it can still reach; the first block's from anywhere)
+      const can = route[b].filter((c) => Math.abs(c - lane()) <= reach[b]);
+      const want = (can.length ? can : route[b]).reduce((a, c) => (Math.abs(c - lane()) < Math.abs(a - lane()) ? c : a));
+      const intents: Intent[] = s.leadX === s.lead && want !== lane() ? [{ type: 'lane', dir: want > lane() ? 1 : -1 }] : [];
+      events.push(...step(s, intents, t));
+    }
+    return events;
+  }
+
+  it('a bike above 2 ploughs through its lane\'s stalls with nothing changed; a 2 threads the aisles and cross-aisles; a 2 that does not steer is hit', () => {
+    const s = quiet(3);
+    const m = placeMarket0(s, FIXED, s.dist + 80, s.speed)!;
+    const inLane = m.pieces.filter((p) => p.lane === s.lead).length;
+    const events: SimEvent[] = [];
+    while (s.dist < m.to + 20) events.push(...step(s, [], FIXED));
+    expect(events.filter((e) => e.type === 'hit' || e.type === 'crash')).toEqual([]);
+    expect(events.filter((e) => e.type === 'smash').length).toBe(inLane);
+    expect(s.score).toBe(3);
+    // A 2 steered along the route, many markets: never hit, nothing smashed.
+    let threaded = 0;
+    for (let seed = 1; seed <= 30; seed++) {
+      const two = createState(seed, { ...FIXED, startScore: 2 });
+      two.nextRowD = Infinity;
+      const mk = placeMarket0(two, FIXED, two.dist + 120, two.speed)!;
+      const through = threadMarket(two, mk, FIXED, two.speed);
+      expect(through.filter((e) => e.type === 'hit' || e.type === 'crash' || e.type === 'smash'), `seed ${seed}`).toEqual([]);
+      threaded += mk.blocks.length > 1 ? 1 : 0;
+    }
+    expect(threaded).toBeGreaterThan(15);
+    const stall = quiet(2);
+    const c = placeMarket0(stall, FIXED, stall.dist + 80, stall.speed)!;
+    stall.lead = stall.leadX = c.pieces[0].lane;
+    const hit: SimEvent[] = [];
+    while (stall.dist < c.to + 20) hit.push(...step(stall, [], FIXED));
+    expect(hit.some((e) => e.type === 'crash')).toBe(true);
+  });
+
+  it('always leave a 2 a route through, from every lane, at the top speed of each stage; blocks of 2 to 5 rows with cross-aisles', () => {
+    let multi = 0;
+    for (const n of [2, 1000, 1e5, 1e7, 9.9e9]) {
+      const speed = targetSpeed(n, tuning);
+      for (let seed = 1; seed <= 60; seed++) {
+        const s = createState(seed, { ...FIXED, startScore: 2 });
+        s.nextRowD = Infinity;
+        for (let lanes = 3; lanes <= 9; lanes += 3) {
+          s.road = [{ d: -1000, left: 0, right: lanes - 1, level: 0 }];
+          const m = placeMarket0(s, FIXED, 300 + seed * 7, speed)!;
+          expect(marketRoute(FIXED, m, speed), `${n} seed ${seed} lanes ${lanes}`).not.toBeNull();
+          for (const b of m.blocks) {
+            expect(b.rows).toBeGreaterThanOrEqual(2);
+            expect(b.rows).toBeLessThanOrEqual(5);
+            expect(b.aisles.length).toBeGreaterThan(0);
+          }
+          if (m.blocks.length > 1) multi++;
+          s.market = null;
+        }
+      }
+    }
+    expect(multi).toBeGreaterThan(400);
+  });
+
+  it('keep every fairness rule: bottom level, no fork, merge, ramp, bridge, hyperspace, clear road, wall or column; aisles open; riders and cars stop short', () => {
+    let markets = 0;
+    for (const [seed, score] of [[1, 2], [2, 30], [3, 210], [4, 5000], [5, 1e6], [6, 3e9], [7, 64], [8, 1e12], [9, 17]] as const) {
+      // (columns too on every other seed, so markets are seen meeting them)
+      const t = { ...MARKETS, coneEvery: seed % 2 ? 25 : 0, startScore: score };
+      const s = createState(seed, t);
+      const seen = new Map<number, Market>();
+      const planSpeed = new Map<number, number>();
+      const placedRoads = new Map<number, RoadSegment>();
+      const forks: number[] = [];
+      const ramps = new Map<number, Ramp>();
+      const columns = new Map<number, ConeColumn>();
+      for (let i = 0; i < 60 * 240; i++) {
+        const events = step(s, [], t);
+        if (events.some((e) => e.type === 'fork')) forks.push(s.dist);
+        for (const r of s.ramps) ramps.set(r.id, r);
+        if (s.cones) columns.set(s.cones.id, { ...s.cones });
+        const m = s.market;
+        if (!m) continue;
+        if (!seen.has(m.id)) {
+          seen.set(m.id, { ...m });
+          planSpeed.set(m.id, Math.max(s.speed, targetSpeed(s.score, t)) + 4);
+          placedRoads.set(m.id, { ...roadAt(s, m.from) });
+          expect(roadAt(s, m.from).level, `seed ${seed}`).toBe(0);
+          expect(s.crossings.some((c) => { const [a, b] = crossingReach(c); return b > m.quietFrom && a < m.clearTo; })).toBe(false);
+        }
+        for (const o of s.obstacles) {
+          const over = o.d + reachOf(o.kind) > m.quietFrom && o.d - reachOf(o.kind) < m.clearTo;
+          if (moves(o)) {
+            // a rider or car never rides into it
+            expect(o.d + reachOf(o.kind) <= m.stopAt + 0.5 || o.d > m.clearTo, `seed ${seed}: a ${o.kind} at ${o.d.toFixed(0)} in market ${m.id}`).toBe(true);
+          } else if (over && o.cone?.col !== -m.id) {
+            throw new Error(`seed ${seed}: a ${o.kind} ${o.level} at ${o.d.toFixed(0)} over market ${m.id}`);
+          } else if (o.cone?.col === -m.id) {
+            expect(o.level).toBe(2);
+            // a stall of its block's stall columns, never in its aisles
+            const block = m.blocks.find((b) => o.d >= b.from - 0.01 && o.d <= b.from + (b.rows - 1) * m.pitch + 0.01)!;
+            expect(block.columns.flat()).toContain(o.lane);
+            expect(block.aisles).not.toContain(o.lane);
+          }
+        }
+      }
+      for (const m of seen.values()) {
+        markets++;
+        const near = (d: number, back: number, ahead: number) => d > m.quietFrom - back && d < m.clearTo + ahead;
+        expect(forks.filter((d) => near(d, 0, 40)), `seed ${seed}`).toEqual([]);
+        expect([...ramps.values()].filter((r) => near(r.d, 40, 40)).map((r) => r.d), `seed ${seed}`).toEqual([]);
+        expect([...columns.values()].filter((c) => c.to > m.quietFrom - 30 && c.from < m.clearTo + 30), `seed ${seed}`).toEqual([]);
+        expect(nearHyperspace(s, m.from, m.to)).toBe(false);
+        expect(m.from - 10).toBeGreaterThan(-Infinity);
+        // the road is the market's across, an aisle at least
+        const road = placedRoads.get(m.id)!;
+        expect([m.left, m.right]).toEqual([road.left, road.right]);
+        expect(marketRoute(t, m, planSpeed.get(m.id)!)).not.toBeNull();
+      }
+    }
+    expect(markets).toBeGreaterThan(5);
+  });
+
+  it('none with marketEvery 0 (the rules\' default, and every code made before rules 17)', () => {
+    expect(tuning.marketEvery).toBe(0);
+    expect(olderRules(16).marketEvery).toBe(0);
+    const s = createState(2, { ...tuning, marketEvery: 0 });
+    for (let i = 0; i < 60 * 200; i++) step(s, [], tuning);
+    expect(s.marketCount).toBe(0);
   });
 });

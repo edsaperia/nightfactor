@@ -840,6 +840,13 @@ export function recolourBike(bike: Bike, prime: number): void {
 /** the share of a lane change's lean a figure of light shows (Ed, 2026-12-09: "hardly lean at all") */
 export const FIGURE_LEAN = 0.15;
 
+/** What a smashed market stall throws: oranges, apples, limes, lemons (small and many), crates' wood (bigger). */
+const MARKET_DEBRIS: [THREE.Color, number, number][] = [
+  [new THREE.Color(0xe07a1a), 8, 0.09], [new THREE.Color(0xb8261c), 7, 0.09], [new THREE.Color(0x6aa82a), 6, 0.08],
+  [new THREE.Color(0xe8c82a), 5, 0.08], [new THREE.Color(0x8a5a2a), 7, 0.22],
+];
+const MARKET_BULB = new THREE.Color(2.0, 1.2, 0.5);
+
 export class View {
   readonly renderer: THREE.WebGLRenderer;
   /** the graphics memory held, estimated (src/render/gpuMemory.ts; the crash report) */
@@ -1788,7 +1795,17 @@ export class View {
           this.bursts.spawn(x, 0.2, e.obstacle.d, live.hazard.color.clone(), 4 * big, 0.25);
         } else this.bursts.spawn(x, 0.3, e.obstacle.d, dust, 5 * big, 0.5);
       }
-      else if (e.type === 'smash' && e.obstacle.cone) {
+      else if (e.type === 'smash' && e.obstacle.cone?.of === 'market') {
+        // A market stall ploughed through (Ed, 2026-12-10, question 597: markets "aren't solid"): a light shake and no jolt
+        // of the view; produce, crates and awning cloth thrown ahead with the bikes, and a little of the stall's bulbs' light.
+        this.shake = Math.max(this.shake, 0.12);
+        const x = this.laneToX(e.obstacle.lane);
+        const d = e.obstacle.d;
+        for (const [colour, count, size] of MARKET_DEBRIS) this.bursts.debris(x, 0.9, d, colour, count, state.speed * 1.05, size, false);
+        const cloth = obstacleDebris(e.obstacle);
+        if (cloth) this.bursts.debris(x, 1.8, d, cloth, 6, state.speed * 0.9, 0.16, false);
+        this.bursts.spawn(x, 1.6, d, MARKET_BULB, 3, 0.2, { follow: true });
+      } else if (e.type === 'smash' && e.obstacle.cone) {
         // A column's piece (tuning.coneEvery): cones eight or so a second, a jam's cars or a platoon's tanks four or five: a
         // small flash in the bike's colour and chunks of it flung ahead (more and bigger for a vehicle), no white flash or
         // pillar of fire (a strobe at that rate), the camera barely shaken.
@@ -3485,6 +3502,8 @@ export class View {
       // harm the pack that meets it (until 2026-12-10 the whole wall lit if it would hurt any pack).
       (o) => state.factors.some((f, i) => Math.abs(o.lane - (state.lead + state.facing * i)) < 0.5 && o.level >= f.p),
     );
+    // A market's stalls along the pavements and lights across the road (market.ts), on the obstacles' materials.
+    this.obstacles.marketScenery.update(state.market, dist, this.placeObstacle, this.lane);
     pt = perfSlow(pt, 'obstacles update');
     // Mechs beside the road, after the obstacles so they take only what is left of the build budget.
     this.roadside.update(dist, dt, this.world, state, look.roadside, crossings);

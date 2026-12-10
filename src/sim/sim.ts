@@ -377,7 +377,41 @@ export interface Obstacle {
  * What a column is of (Ed, 2026-12-10): traffic cones, a traffic jam (cars, vans and buses nose to tail) or a tank
  * platoon (battle tanks, and scout tanks among them). Cones carry 2; a jam's and a platoon's pieces their class's own primes, by the column's dice.
  */
-export type ColumnKind = 'cones' | 'jam' | 'platoon';
+export type ColumnKind = 'cones' | 'jam' | 'platoon' | 'market';
+
+/**
+ * A market (tuning.marketEvery; Ed, 2026-12-10, question 597, and "It should go right across the street, with multiple
+ * blocks, and left-right gaps as well (an irregular grid)"): blocks of stalls across the whole road on its bottom level,
+ * one after another along it with cross-aisles of irregular length between them (`blocks`). Each block is its own
+ * arrangement of stall columns one or two lanes wide with lane-wide aisles between them, a few rows of stalls deep,
+ * `pitch` metres apart. Every stall carries 2 (the small class's kind and box, a skip's). A 2 always has a route through
+ * (marketRoute). Its stalls (`pieces`, in order along the road) are placed as the road ahead comes within spawnAhead
+ * (`placed`); no row stands from `quietFrom` to `clearTo`; riders and running cars stop short of `stopAt`. A stall is
+ * tagged as a column's piece (`cone`, of 'market', its column the market's id made negative, `i` its row across the
+ * whole market) for the drawing.
+ */
+export interface Market {
+  id: number;
+  from: number;
+  to: number;
+  pitch: number;
+  left: number;
+  right: number;
+  blocks: MarketBlock[];
+  pieces: { d: number; lane: number; i: number }[];
+  quietFrom: number;
+  stopAt: number;
+  clearTo: number;
+  placed: number;
+}
+
+/** One block of a market: its first row's place, how many rows, its stall columns' lanes and its aisles. */
+export interface MarketBlock {
+  from: number;
+  rows: number;
+  columns: number[][];
+  aisles: number[];
+}
 
 /** One thing of a column, planned: where along the road, its lane's place in the column, its place along that lane, its drawn class, its prime. */
 export interface ColumnPiece {
@@ -652,6 +686,10 @@ export interface SimState {
   proved: boolean;
   /** cone columns (tuning.coneEvery): the column being placed, if any; how many so far; when (in `time`) the next may come */
   cones: ConeColumn | null;
+  /** markets (tuning.marketEvery): the one planned or being ridden, if any; how many so far; when (in `time`) the next may come */
+  market: Market | null;
+  marketCount: number;
+  nextMarketT: number;
   coneCount: number;
   nextConeT: number;
 }
@@ -855,6 +893,9 @@ export function createState(seed: number, t: Tuning = defaultTuning): SimState {
     cones: null,
     coneCount: 0,
     nextConeT: 0,
+    market: null,
+    marketCount: 0,
+    nextMarketT: 0,
   };
   s.speed = targetSpeed(score, t);
   fitToRoad(s);
@@ -863,6 +904,7 @@ export function createState(seed: number, t: Tuning = defaultTuning): SimState {
   s.nextRampD = t.rampFirstDist + range(s.rampRng, 0, t.rampMaxGap - t.rampMinGap);
   s.nextWallRow = t.wallFirstRow + int(s.wallRng, 0, Math.max(0, t.wallFirstSpread));
   s.nextConeT = coneWait(s, t);
+  s.nextMarketT = marketWait(s, t);
   return s;
 }
 
@@ -1635,6 +1677,7 @@ function clearWalls(s: SimState, walls: Wall[], events: SimEvent[]): void {
  */
 function spawnRows(s: SimState, t: Tuning): void {
   if (s.cones) placeCones(s, t);
+  if (s.market) placeMarket(s, t);
   // Until a fork is taken, nobody knows what lies beyond its merge: plan rows only up to there. A scattered row in
   // hyperspace fills the stretch back to the last row's place, so it is placed that much sooner: no pole of it stands
   // nearer than spawnAhead when it appears (Ed, 2026-12-07: "hyperspace poles ... aren't drawn far enough away"; they
@@ -1673,7 +1716,9 @@ function spawnRows(s: SimState, t: Tuning): void {
       else for (const lane of shuffledLanes(s.rng, laneCount).slice(0, blocked)) places.push(road.left + lane);
     }
     // Now and then a cone column begins here (tuning.coneEvery), in the city on one road.
-    if (t.coneEvery > 0 && !s.cones && !strip && branches.length === 1 && s.time >= s.nextConeT) planCones(s, t, Math.max(branches[0].d + 2, s.nextRowD), speedThen);
+    // ... or a market (tuning.marketEvery), on the bottom level.
+    if (t.marketEvery > 0 && !s.market && !s.cones && !strip && branches.length === 1 && s.time >= s.nextMarketT) planMarket(s, t, Math.max(branches[0].d + 2, s.nextRowD), speedThen);
+    if (t.coneEvery > 0 && !s.cones && !s.market && branches.length === 1 && s.time >= s.nextConeT) planCones(s, t, Math.max(branches[0].d + 2, s.nextRowD), speedThen);
     // Now and then the row is a smash wall instead. The ordinary row's numbers are drawn all the
     // same (and thrown away), so every other row of a seeded run is as it would have been.
     const wallPrime = t.smashWalls && !strip && branches.length === 1 && s.rows >= s.nextWallRow ? chooseWall(s, t, Math.max(branches[0].d + 2, s.nextRowD)) : 0;
@@ -1741,13 +1786,19 @@ function spawnRows(s: SimState, t: Tuning): void {
       if (t.mergeFair && !strip && branches.length === 1) keepReachableLane(s, t, row, speedThen);
       if (bigMachines(t) && !strip && t.mechWalk > 0) walkUp(s, t, row, branches);
       if (s.cones && !strip) fitConeRow(s, t, row);
-      s.obstacles.push(...row);
+      // (nothing of a row from a little before a market to past it: the market is the road there)
+      // (and no rider or car too close before it to stop short of it: marketCap)
+      if (s.market) dropPieces(row, (o) => moves(o) && o.d < s.market!.clearTo && !marketStoppable(s.market!, o));
+      if (!(s.market && row.some((o) => o.d + reachAlong(o, t)[1] > s.market!.quietFrom && o.d - reachAlong(o, t)[0] < s.market!.clearTo))) s.obstacles.push(...row);
     }
     s.rows++;
     s.nextRowD += rowGap;
     if (s.cones && s.cones.placed >= s.cones.pieces.length && s.nextRowD > s.cones.clearTo + t.rowJitter + WAY_REACH) s.cones = null;
   }
   if (s.cones) placeCones(s, t);
+  if (s.market) placeMarket(s, t);
+  // (kept until the bikes are well past it: its sound fades by it)
+  if (s.market && s.market.placed >= s.market.pieces.length && s.dist > s.market.clearTo + 200 && s.nextRowD > s.market.clearTo) s.market = null;
 }
 
 /**
@@ -1827,6 +1878,8 @@ function reachAlong(o: Obstacle, t: Tuning): [number, number] {
  */
 export function coneSpanFree(s: SimState, t: Tuning, from: number, to: number, speed: number): boolean {
   if (from - 10 <= s.clearRoadTo) return false;
+  // (nor near a market)
+  if (s.market && to > s.market.quietFrom - 60 && from < s.market.clearTo + 60) return false;
   if (t.hyperspace && nearHyperspace(s, from, to)) return false;
   // No fork's split within a few seconds after it, and no merge (nor any change of the road) within a few seconds before it.
   const forkClear = Math.max(t.wallForkClear, 40 + 2.5 * speed);
@@ -1967,6 +2020,186 @@ function fitConeRow(s: SimState, t: Tuning, row: Obstacle[]): void {
   const near = (l: number) => Math.min(...c.lanes.map((x) => Math.abs(x - l)));
   const lane = others.reduce((a, b) => (near(b) < near(a) ? b : a));
   dropPieces(row, (o) => Math.abs(o.lane - lane) < 0.6 || piecesLanes(o).includes(lane));
+}
+
+/**
+ * When the next market may begin, in `time` (tuning.marketEvery): the first within 0.5 to 1 of marketEvery from the
+ * start, each after that 0.6 to 1.4 of it after the last began. Never with marketEvery 0. Its own dice.
+ */
+function marketWait(s: SimState, t: Tuning): number {
+  if (!(t.marketEvery > 0)) return Infinity;
+  const u = hash3(s.seed ^ 0x3a4e7, s.marketCount, 0) / 2 ** 32;
+  return s.time + t.marketEvery * (s.marketCount === 0 ? 0.5 + 0.5 * u : 0.6 + 0.8 * u);
+}
+
+/**
+ * A market's layout across a road of lanes `left` to `right` (tuning.marketEvery): from the left (an aisle first three
+ * times in ten), a stall column one or two lanes wide (half each), then an aisle a lane wide, and so on; never without
+ * an aisle. `u(i)` is the market's dice. Returns each stall column's lanes and the aisles.
+ */
+export function marketLayout(left: number, right: number, u: (i: number) => number): { columns: number[][]; aisles: number[] } {
+  const columns: number[][] = [];
+  const aisles: number[] = [];
+  let l = left;
+  if (u(0) < 0.3) aisles.push(l++);
+  let n = 1;
+  while (l <= right) {
+    const wide = u(n++) < 0.5 && l + 1 <= right;
+    const col = wide ? [l, l + 1] : [l];
+    columns.push(col);
+    l += col.length;
+    if (l <= right) aisles.push(l++);
+  }
+  if (!aisles.length) {
+    // (every lane a stall: the last column gives a lane up as the aisle)
+    const last = columns[columns.length - 1];
+    aisles.push(last.pop()!);
+    if (!last.length) columns.pop();
+  }
+  return { columns, aisles };
+}
+
+/**
+ * A market is due (tuning.marketEvery): plan one from about `d` on, if the road there is on its bottom level, three
+ * lanes or more, and will take it. Otherwise it is tried again at the next row.
+ */
+function planMarket(s: SimState, t: Tuning, d: number, speed: number): void {
+  if (!placeMarket0(s, t, d, speed, true)) return;
+  s.nextMarketT = marketWait(s, t);
+}
+
+/** How far a stall reaches along the road either side of its row, metres (a skip's box). */
+const STALL_REACH = OBSTACLE_SHAPE.skip.halfLength * OBSTACLE_SCALE;
+
+/**
+ * The blocks of a market from `from` across lanes `left` to `right` (Ed: "multiple blocks, and left-right gaps as well
+ * (an irregular grid)"): `t.marketBlocks` blocks (two to four by the dice), each two to five rows deep, `pitch` apart,
+ * with cross-aisles of 6 to 18 m between them, each block its own layout (marketLayout). `u(i)` is the dice.
+ */
+export function marketBlocks(t: Pick<Tuning, 'marketPitch'>, left: number, right: number, from: number, u: (i: number) => number, count: number): MarketBlock[] {
+  const blocks: MarketBlock[] = [];
+  let d = from;
+  for (let b = 0; b < count; b++) {
+    const rows = 2 + Math.floor(u(100 + b) * 4);
+    const { columns, aisles } = marketLayout(left, right, (i) => u(200 + b * 20 + i));
+    blocks.push({ from: d, rows, columns, aisles });
+    d += (rows - 1) * t.marketPitch + 2 * STALL_REACH + 6 + u(300 + b) * 12;
+  }
+  return blocks;
+}
+
+/**
+ * Whether a 2 has a route through a market's blocks from every lane of the road at `quietFrom` (the coordinator's check
+ * for Ed's grid): within a block only its aisles are open; lane changes, `laneChangeTime` a lane at `speed`, only before
+ * the first block (from `quietFrom`) and in the cross-aisles between blocks (the clear road between one block's last
+ * stalls and the next block's first, less a bike's length). Returns, for each block, the lanes a 2 can be in through it
+ * on its way to the end (every one of them reaches one of the next block's), and how many lanes it can cross before each
+ * block (`reach`); or null.
+ */
+export function marketRoute(t: Pick<Tuning, 'laneChangeTime' | 'bikeHalfLength' | 'marketPitch'>, m: Pick<Market, 'left' | 'right' | 'blocks' | 'quietFrom'>, speed: number): { lanes: number[][]; reach: number[] } | null {
+  const step = Math.max(1e-6, speed * t.laneChangeTime);
+  const cross = (room: number) => Math.max(0, Math.floor(Math.max(0, room - 2 * t.bikeHalfLength) / step));
+  const reach = m.blocks.map((block, b) => {
+    const before = b === 0 ? m.quietFrom : m.blocks[b - 1].from + (m.blocks[b - 1].rows - 1) * t.marketPitch + STALL_REACH;
+    return cross(block.from - STALL_REACH - before);
+  });
+  // Forward: every start lane must reach an aisle of the first block; then the aisles reachable block by block.
+  const lanes: number[][] = [];
+  for (let b = 0; b < m.blocks.length; b++) {
+    const aisles = m.blocks[b].aisles;
+    if (b === 0) {
+      for (let l = m.left; l <= m.right; l++) if (!aisles.some((a) => Math.abs(a - l) <= reach[0])) return null;
+      lanes.push([...aisles]);
+    } else {
+      const can = aisles.filter((a) => lanes[b - 1].some((c) => Math.abs(a - c) <= reach[b]));
+      if (!can.length) return null;
+      lanes.push(can);
+    }
+  }
+  // Backward: only the lanes that lead on to the end.
+  for (let b = lanes.length - 2; b >= 0; b--) {
+    lanes[b] = lanes[b].filter((c) => lanes[b + 1].some((a) => Math.abs(a - c) <= reach[b + 1]));
+    if (!lanes[b].length) return null;
+  }
+  return { lanes, reach };
+}
+
+/**
+ * Plan a market from `from` on across the road there, by the rules (`check`: on the bottom level, three lanes or more,
+ * coneSpanFree's rules for its whole stretch, clear of a column, and no river crossing near it, so never on a bridge)
+ * or for review (`?market=near`). Its blocks are drawn by the market's own dice, and must leave a 2 a route through at a
+ * fifth over the speed it is planned for (marketRoute): if not, they are drawn again (up to eight times), then a block
+ * fewer, down to one. Rows stop a little before it: riders and cars stop short of it (`stopAt`, 20 m and 0.8 s of riding
+ * before it), and rows from 10 m before that to 0.6 s past it are not placed. No ramp or smash wall stands on it. Riders
+ * and cars that could not stop short, and anything over it, are taken off the road (it is planned spawnAhead on).
+ * Returns it, or null.
+ */
+export function placeMarket0(s: SimState, t: Tuning, from: number, speed: number, check = false): Market | null {
+  const road = roadAt(s, from);
+  if (check && (road.level !== 0 || road.right - road.left < 2)) return null;
+  const id = s.marketCount + 1;
+  const u = (i: number) => hash3(s.seed ^ 0x3a4e8, id, i) / 2 ** 32;
+  const stopAt = from - 20 - 0.8 * speed;
+  const quietFrom = stopAt - 10;
+  let blocks: MarketBlock[] | null = null;
+  for (let count = 2 + Math.floor(u(0) * 3); count >= 1 && !blocks; count--) {
+    for (let tries = 0; tries < 8 && !blocks; tries++) {
+      const plan = marketBlocks(t, road.left, road.right, from, (i) => u(1000 * (tries + 1) + 10000 * count + i), count);
+      if (marketRoute(t, { left: road.left, right: road.right, blocks: plan, quietFrom }, speed * 1.2)) blocks = plan;
+    }
+  }
+  if (!blocks) return null;
+  const last = blocks[blocks.length - 1];
+  const to = last.from + (last.rows - 1) * t.marketPitch;
+  const clearTo = to + 0.6 * speed + 6;
+  if (check) {
+    if (!coneSpanFree(s, t, quietFrom, clearTo, speed)) return null;
+    if (s.cones && clearTo > s.cones.from - 60 && quietFrom < s.cones.clearTo + 60) return null;
+    // (nor over the tail of a column already placed)
+    if (s.obstacles.some((o) => o.cone && o.d + 0.6 * speed + 66 > quietFrom)) return null;
+    if (s.crossings.some((c) => { const [a, b] = crossingReach(c); return b > quietFrom - 40 && a < clearTo + 40; })) return null;
+  }
+  const pieces: Market['pieces'] = [];
+  let row = 0;
+  for (const b of blocks) {
+    for (let r = 0; r < b.rows; r++, row++) for (const lane of b.columns.flat()) pieces.push({ d: b.from + r * t.marketPitch, lane, i: row });
+  }
+  s.marketCount = id;
+  const m: Market = { id, from, to, pitch: t.marketPitch, left: road.left, right: road.right, blocks, pieces, quietFrom, stopAt, clearTo, placed: 0 };
+  s.market = m;
+  s.noRamp.push({ from: quietFrom - 1.5 * rampClearAfter(s, t) - 20, to: clearTo + 20 });
+  s.noWall.push({ from: quietFrom - 40, to: clearTo + 20 });
+  s.obstacles = s.obstacles.filter((o) => !(moves(o) ? o.d < clearTo && !marketStoppable(m, o) : o.d + reachAlong(o, t)[1] > quietFrom && o.d - reachAlong(o, t)[0] < clearTo));
+  placeMarket(s, t);
+  return m;
+}
+
+/** Place the market's stalls as far as the road ahead is planned (spawnAhead): none on the clear road after a respawn. */
+function placeMarket(s: SimState, t: Tuning): void {
+  const m = s.market!;
+  while (m.placed < m.pieces.length) {
+    const p = m.pieces[m.placed];
+    if (p.d > s.dist + t.spawnAhead) return;
+    m.placed++;
+    if (p.d - reachOf('skip') <= s.clearRoadTo || (t.hyperspace && inHyperspace(s, p.d))) continue;
+    s.obstacles.push({
+      id: s.nextId++, kind: 'skip', row: s.rows, lane: p.lane, d: p.d, level: 2, size: sizeForLevel(2), passed: false,
+      v: 0, targetV: 0, targetLane: p.lane, signal: 0, think: 0, cls: 'skip', cone: { col: -m.id, of: 'market', k: p.lane - m.left, i: p.i },
+    });
+  }
+}
+
+/** Whether a rider or running car can still stop short of a market (`stopAt`), braking as marketCap lets it, with a margin. */
+function marketStoppable(m: Market, o: Obstacle): boolean {
+  return m.stopAt - (o.d + reachOf(o.kind)) > (o.v * o.v) / 12 + 5;
+}
+
+/** The most a rider or running car behind a market may go: it stops short of it (`stopAt`), never riding in. */
+function marketCap(s: SimState, o: Obstacle, want: number): number {
+  const m = s.market;
+  if (!m || o.d > m.clearTo) return want;
+  const clear = m.stopAt - (o.d + reachOf(o.kind));
+  return Math.min(want, clear > 0 ? Math.sqrt(2 * 6 * clear) : 0);
 }
 
 /** Take out of a row everything `drop` picks, and every lane of the pieces each belongs to (a pair, a trio, a giant). */
@@ -2133,7 +2366,7 @@ function moveRiders(s: SimState, t: Tuning): void {
     // Never as fast as you while you're riding: you always catch them eventually.
     const cap = s.alive ? Math.max(0, s.speed - t.riderBelow) : t.riderAfterCrash;
     // (and never into the back of a running car: tuning.carTraffic; none, with it off)
-    const want = wayCap(s, t, o, followCap(s, t, o, Math.min(o.targetV, cap), true));
+    const want = marketCap(s, o, wayCap(s, t, o, followCap(s, t, o, Math.min(o.targetV, cap), true)));
     o.v += Math.max(-9 * STEP, Math.min(5 * STEP, want - o.v));
     o.d += o.v * STEP;
 
@@ -2232,7 +2465,7 @@ function moveCar(s: SimState, t: Tuning, o: Obstacle): boolean {
   // Never as fast as you while you're riding; short of anything ahead in its lane; never into hyperspace.
   const cap = s.alive ? Math.max(0, s.speed - t.riderBelow) : t.trafficAfterCrash;
   if (t.hyperspace && inHyperspace(s, o.d + reach + 20)) stop = true;
-  const want = stop ? 0 : wayCap(s, t, o, followCap(s, t, o, Math.min(o.targetV, cap), false));
+  const want = stop ? 0 : marketCap(s, o, wayCap(s, t, o, followCap(s, t, o, Math.min(o.targetV, cap), false)));
   o.v += Math.max(-9 * STEP, Math.min(4 * STEP, want - o.v));
   o.d += o.v * STEP;
 
@@ -2758,6 +2991,7 @@ function planHyperspace(s: SimState, t: Tuning): void {
     }
     // A cone column already begun stays as it is: hyperspace starts beyond it.
     if (s.cones && s.cones.clearTo > from - HYPERSPACE_VOID) from = s.cones.clearTo + HYPERSPACE_VOID;
+    if (s.market && s.market.clearTo > from - HYPERSPACE_VOID) from = s.market.clearTo + HYPERSPACE_VOID;
     // A fork already planned stays as it is: hyperspace starts beyond its merge (no joining or splitting in it).
     if (t.hyperspaceLanes && s.fork && s.fork.joinD + 300 > from - HYPERSPACE_VOID) from = s.fork.joinD + 300 + HYPERSPACE_VOID;
     s.hyperspace.push({ from, to: Infinity });

@@ -192,7 +192,7 @@ describe('replays (replay rules 8)', () => {
       const old = decodeReplay(encodeReplay({ ...rec.replay(s), tunes: [] }));
       expect(old.rules).toBe(7);
       // (and before rules 15, no cone columns)
-      expect(old.options).toEqual({ ...SPREAD, stages: false, cones: 0 });
+      expect(old.options).toEqual({ ...SPREAD, stages: false, cones: 0, market: 0 });
     } finally {
       replayFlags.rules = RULES;
     }

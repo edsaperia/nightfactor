@@ -21,7 +21,7 @@ import { joinDebug, JOIN_KINDS, type JoinKind } from './render/curveAway';
 import { SKIES } from './render/skyLook';
 import { cinematic, smashWeight, type RigSettings } from './render/director';
 import { headlightLook, withoutHeadlights } from './render/headlights';
-import { belowHyperspace, createState, forceCrossing, handOverOf, handOverState, MIXED_ROW_PRIMES, mixedRowPrimes, placeFootMech, placeGiant, placeConeColumn, placeMixedRow, placeRamp, placeStaged, placeTraffic, placeWall, targetSpeed, roadAt, step, STEP, type Fork, type SimState } from './sim/sim';
+import { belowHyperspace, createState, forceCrossing, handOverOf, handOverState, MIXED_ROW_PRIMES, mixedRowPrimes, placeFootMech, placeGiant, placeConeColumn, placeMarket0, placeMixedRow, placeRamp, placeStaged, placeTraffic, placeWall, targetSpeed, roadAt, step, STEP, type Fork, type SimState } from './sim/sim';
 import { tuning } from './sim/tuning';
 import { prevPrime, primeAbove, primeIndex } from './sim/primes';
 import { holdRoad, Tutorial } from './tutorial';
@@ -159,6 +159,7 @@ setPalette(look.palette);
 let mixNow: MixOptions = replay ? { ...(replay.options ?? { ...CLASSIC, cones: 0 }) } : parseOptions(location.search) ?? { ...DEFAULT_SET.options };
 Object.assign(tuning, mixTuning(mixNow));
 if (params.get('cones') === 'often') tuning.coneEvery = 20;
+if (params.get('market') === 'often') tuning.marketEvery = 40;
 
 let state: SimState = createState(replay ? replay.seed : Number(params.get('seed')) || newSeed(), tuning);
 /** The run so far, for the pause screen's replay code. */
@@ -167,6 +168,7 @@ let recorder = new Recorder(state.seed, tuning.startScore, tuning.laneCount, mix
 for (const k of ['skip', 'ramp', 'wall', 'drop', 'river', 'trio', 'arch', 'runupclear', 'join', 'walk']) if (params.has(k)) recorder.spoil(`?${k}`);
 if (params.get('cones') === 'often' || params.get('cones')?.startsWith('near')) recorder.spoil('?cones');
 for (const k of ['jam', 'platoon']) if (params.get(k)?.startsWith('near')) recorder.spoil(`?${k}`);
+if (params.get('market') === 'near' || params.get('market') === 'often') recorder.spoil('?market');
 /** A replay being played: quietly up to its last two seconds, which then play on screen before it pauses. */
 let replaying: Replayer | null = null;
 if (replay) {
@@ -274,6 +276,9 @@ for (const [key, of] of [['cones', 'cones'], ['jam', 'jam'], ['platoon', 'platoo
   const other = lead + state.facing >= road.left && lead + state.facing <= road.right ? lead + state.facing : lead - state.facing;
   placeConeColumn(state, tuning, two ? [Math.min(lead, other), Math.max(lead, other)] : [lead], state.dist + 150, Math.max(state.speed, targetSpeed(state.score, tuning)), false, of);
 }
+// ?market=near: a market 200 m ahead across the road (tuning.marketEvery), for review; ?market=often brings one every
+// 40 s of play, ?market=0 none (the minutes between them are an option: the options panel's "markets, every").
+if (params.get('market') === 'near') placeMarket0(state, tuning, state.dist + 200, Math.max(state.speed, targetSpeed(state.score, tuning)));
 // ?traffic=brake: a running 19 100 m ahead of the middle bike at 12 m/s dropping back to 3 m/s (its brake lights), for review.
 if (params.get('traffic') === 'brake') {
   const middle = state.lead + state.facing * Math.floor((state.factors.length - 1) / 2);
@@ -992,6 +997,9 @@ function frame(now: number): void {
     hud.handle(events, state);
     audio.handle(events, state);
     for (const e of events) {
+      // A market stall (Ed, 2026-12-10, question 597: "no freeze on hit as markets aren't solid and so you can plough
+      // through them"): no stillness, no slow motion, no hit-stop at all.
+      if (e.type === 'smash' && e.obstacle.cone?.of === 'market') continue;
       if (e.type === 'smash') {
         // A beat of stillness, then the wreckage flies in slow motion, scaled by the size of what was
         // smashed (Ed, 2026-12-06): almost nothing for a cone (a 2), the full beat from about 37 up.

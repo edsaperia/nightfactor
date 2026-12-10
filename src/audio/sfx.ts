@@ -33,6 +33,9 @@ export const POLE_TAKES = 4;
 export const POLE_PITCH = 200;
 /** a rider of a pack: a lost bike's take this much softer (about 4 dB, as the pack's own take measured) */
 const PACK_GAIN = 0.63;
+/** takes of a market stall smashed, and how long the market's air is (one take, played in a loop) */
+export const MARKET_TAKES = 3;
+export const MARKET_AIR_SECONDS = 8;
 /** the takes' sample rate (an iPhone's own; played at another rate, a buffer is resampled) */
 const TAKE_RATE = 48000;
 
@@ -81,12 +84,18 @@ export function prepareSfxTakes(pause = 30): Promise<void> {
   if (!Offline) return Promise.resolve();
   const jobs: { key: string; seconds: number; play: (s: Sfx) => void; channels?: number }[] = [];
   // Every size once before any second take, so all of them are covered soonest.
-  for (let take = 0; take < SMASH_TAKES; take++) {
-    for (let i = 0; i < SMASH_SIZES; i++) {
-      const size = 0.6 + 0.17 * i;
-      jobs.push({ key: `smash:${i}`, seconds: 1 + 0.2 * size, play: (s) => s.smashNow(size) });
-    }
+  for (let i = 0; i < SMASH_SIZES; i++) {
+    const size = 0.6 + 0.17 * i;
+    jobs.push({ key: `smash:${i}`, seconds: 1 + 0.2 * size, play: (s) => s.smashNow(size) });
   }
+  // A market's stalls going over, and its air (Ed, 2026-12-10, question 597), each once, before the second takes.
+  jobs.push({ key: 'market', seconds: 1, play: (s) => s.marketSmashNow() });
+  jobs.push({ key: 'market-air', seconds: MARKET_AIR_SECONDS, play: (s) => s.marketAirNow(MARKET_AIR_SECONDS) });
+  for (let i = 0; i < SMASH_SIZES; i++) {
+    const size = 0.6 + 0.17 * i;
+    jobs.push({ key: `smash:${i}`, seconds: 1 + 0.2 * size, play: (s) => s.smashNow(size) });
+  }
+  for (let take = 1; take < MARKET_TAKES; take++) jobs.push({ key: 'market', seconds: 1, play: (s) => s.marketSmashNow() });
   for (let parts = 1; parts <= WALL_PARTS; parts++) jobs.push({ key: `wall:${parts}`, seconds: 1.6, play: (s) => s.wallDownNow(parts) });
   // The pole crashes, in stereo (their shards are spread left and right).
   for (let take = 0; take < POLE_TAKES; take++) {
@@ -302,6 +311,97 @@ export class Sfx {
     this.tone('triangle', f * 0.5, f * 0.4, 0.14, 0.4);
     this.burst(0.06, 900, 180, 'lowpass', 0.5);
     this.clatter(2, 0.18, 0.12);
+  }
+
+  /**
+   * A market stall ploughed through (Ed, 2026-12-10, question 597: "appropriate sound"): a soft wooden crunch and rattle.
+   * Crate slats splintering (short bands of noise in the wood's middling register), two or three hollow knocks of crates
+   * tumbling, a dull thump of the counter going, the awning's cloth flapping, and fruit and splinters pattering down.
+   * Nothing of the metal and glass of a smash.
+   */
+  marketSmash(): void {
+    if (this.playTake('market')) return;
+    this.marketSmashNow();
+  }
+
+  marketSmashNow(): void {
+    for (let i = 0; i < 4; i++) {
+      const centre = 500 + this.rand() * 1300;
+      this.burst(0.03 + this.rand() * 0.05, centre * 1.5, centre * 0.6, 'bandpass', 0.55 - i * 0.08, 3, i * (0.018 + this.rand() * 0.02));
+    }
+    for (let i = 0; i < 3; i++) {
+      const f = 170 + this.rand() * 110;
+      this.tone('triangle', f, f * 0.6, 0.09, 0.32, 0.02 + i * (0.05 + this.rand() * 0.05));
+    }
+    this.tone('sine', 95, 50, 0.22, 0.45);
+    this.burst(0.16, 900, 300, 'lowpass', 0.3, 0.7, 0.04);
+    for (let i = 0; i < 7; i++) {
+      const f = 500 + this.rand() * 900;
+      this.tone('triangle', f, f * 0.75, 0.035, 0.08 + this.rand() * 0.08, 0.12 + this.rand() * 0.4);
+    }
+  }
+
+  /**
+   * A market's air, `seconds` long, to loop (question 597; no people, so no voices): the buzz of its strings of lights,
+   * the sizzle and crackle of a hotplate, wind chimes in a five-note scale, crates knocked now and then, and a tinny little
+   * tune from a radio on a stall. Everything that rings has died away before the end, so the loop has no seam to hear.
+   */
+  marketAirNow(seconds: number): void {
+    // The lights' buzz: a mains hum and its harmonics, steady (whole cycles in the loop).
+    this.tone('sine', 100, 100, seconds, 0.035);
+    this.tone('sine', 200, 200, seconds, 0.02);
+    this.tone('sawtooth', 300, 300, seconds, 0.006);
+    // The hotplate: a soft hiss under it all, and crackles.
+    for (let t = 0; t < seconds; t += 0.9) this.burst(1.2, 5200, 4800, 'highpass', 0.05, 0.7, t);
+    for (let i = 0; i < 60; i++) this.burst(0.012, 6000, 3000, 'highpass', 0.12 + this.rand() * 0.15, 1, 0.1 + this.rand() * (seconds - 0.4));
+    // Wind chimes.
+    const scale = [1046.5, 1174.7, 1396.9, 1568, 1760, 2093];
+    for (let i = 0; i < 14; i++) {
+      const f = scale[Math.floor(this.rand() * scale.length)];
+      this.tone('sine', f, f * 0.998, 1.1, 0.05 + this.rand() * 0.04, 0.2 + this.rand() * (seconds - 1.6));
+    }
+    // Crates knocked.
+    for (let i = 0; i < 4; i++) {
+      const f = 200 + this.rand() * 120;
+      this.tone('triangle', f, f * 0.7, 0.08, 0.12, 0.3 + this.rand() * (seconds - 0.8));
+    }
+    // A tinny tune from a radio: a little pentatonic phrase on a thin square, high up, twice.
+    const tune = [784, 880, 1046.5, 880, 784, 659.3, 784, 587.3];
+    for (const start of [0.6, 4.6]) {
+      tune.forEach((f, i) => this.tone('square', f, f, 0.16, 0.012, start + i * 0.24));
+    }
+  }
+
+  /** the market's air playing in a loop, and how loud it is asked to be */
+  private air: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
+
+  /**
+   * How loud the market's air is now (0 to 1): it swells as you ride in and fades behind (src/audio/audio.ts sets it from
+   * how far the market is). One looping node and its gain while it plays; nothing otherwise, nor until its take is ready.
+   */
+  marketAir(level: number): void {
+    const now = this.ctx.currentTime;
+    if (!this.air) {
+      if (level <= 0.001) return;
+      const take = takes.get('market-air')?.[0];
+      if (!take) return;
+      const src = this.ctx.createBufferSource();
+      src.buffer = take;
+      src.loop = true;
+      const gain = this.ctx.createGain();
+      gain.gain.value = 0;
+      src.connect(gain);
+      gain.connect(this.out);
+      src.start(now);
+      this.air = { src, gain };
+    }
+    this.air.gain.gain.setTargetAtTime(level, now, 0.25);
+    if (level <= 0.001 && this.air.gain.gain.value < 0.002) {
+      this.air.src.stop();
+      this.air.src.disconnect();
+      this.air.gain.disconnect();
+      this.air = null;
+    }
   }
 
   /**

@@ -199,7 +199,7 @@ export function replayBlockers(defaults: Record<string, unknown>, now: Record<st
 }
 
 /** The tuning the obstacle-mix options set (src/obstacleMix.ts): listed on their own line, not as settings changed. */
-export const MIX_KEYS = ['overLevelChance', 'spreadChance', 'overLevelReach', 'spreadTop', 'minLanes', 'maxLanes', 'bigVariety', 'stages', 'stageFrom', 'midShare', 'coneEvery'] as const;
+export const MIX_KEYS = ['overLevelChance', 'spreadChance', 'overLevelReach', 'spreadTop', 'minLanes', 'maxLanes', 'bigVariety', 'stages', 'stageFrom', 'midShare', 'coneEvery', 'marketEvery'] as const;
 
 /**
  * The build's defaults as a player gets them, taken before the page sets them: the puzzle field on for everyone, and

@@ -19,6 +19,7 @@ import { footDistance, kindForLevel, OBSTACLE_SCALE, OBSTACLE_SHAPE, stackHeight
 import { tuning } from '../sim/tuning';
 import { columnModel, dressFor, dressReady } from './obstacleCatalogue';
 import { ConeColumns } from './coneColumns';
+import { MarketScenery } from './market';
 import { perfNote } from '../perf';
 import { makeRng, range } from '../sim/rng';
 import { bikeDetail, bikeEnvironment, generateBike, wornTexture, type Bike, type Era } from './bike';
@@ -772,11 +773,15 @@ float lightLevel(float b) {
       this.group.add(s);
     }
     // Cone columns (tuning.coneEvery): every cone of a column lane but its first, in one mesh per material (coneColumns.ts).
+    // Markets' surroundings (market.ts): stalls along the pavements and strings of lights across the road.
+    this.marketScenery = new MarketScenery(this.group, (slot) => (slot === 'accent' ? this.accent(2) : this.materials[slot]), (g) => fadeNearCamera(g));
     this.coneColumns = new ConeColumns(this.group, (slot) => (slot === 'accent' ? this.accent(2) : this.materials[slot]), columnModel, (g) => fadeNearCamera(g));
   }
 
   /** columns' pieces, drawn a lane and a model at a time (coneColumns.ts), and the scale a piece is drawn at this frame */
   readonly coneColumns: ConeColumns;
+  /** the market in view's surroundings (market.ts) */
+  readonly marketScenery: MarketScenery;
   private coneScale = new THREE.Vector3(OBSTACLE_SCALE, OBSTACLE_SCALE, OBSTACLE_SCALE);
   private columnScale = (model: Model): THREE.Vector3 => {
     // As a one-lane obstacle's visual is scaled (above): never wider than its lane, the hazard look's stretch.

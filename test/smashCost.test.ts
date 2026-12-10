@@ -7,9 +7,10 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
-import { clearSfxTakes, POLE_CRASHES, POLE_PITCH, POLE_TAKES, prepareSfxTakes, preparedTakes, Sfx, SMASH_SIZES, SMASH_TAKES, WALL_PARTS, smashSizeIndex } from '../src/audio/sfx';
+import { clearSfxTakes, POLE_CRASHES, POLE_PITCH, POLE_TAKES, prepareSfxTakes, preparedTakes, Sfx, SMASH_SIZES, SMASH_TAKES, WALL_PARTS, smashSizeIndex, MARKET_TAKES } from '../src/audio/sfx';
 import { Bursts, SPARE_BURSTS, SPARE_RINGS } from '../src/render/bursts';
-import { sizeForLevel } from '../src/sim/sim';
+import { sizeForLevel, type Market } from '../src/sim/sim';
+import { marketLevel, MARKET_AIR } from '../src/audio/audio';
 import { POLE_VARIANT_RANGES, POLE_VOICINGS, randomVariant } from '../src/audio/poleSounds';
 
 // --- A stand-in for Web Audio that counts the nodes made ------------------------------------------
@@ -97,7 +98,8 @@ describe('the smash sound', () => {
   it('is one node per smash, and per wall, once the takes are rendered', async () => {
     const { ctx, sfx } = make();
     await prepareSfxTakes(0);
-    expect(preparedTakes()).toBe(SMASH_SIZES * SMASH_TAKES + WALL_PARTS + POLE_CRASHES.length * POLE_TAKES);
+    // (and a market's stalls going over, and its air: question 597)
+    expect(preparedTakes()).toBe(SMASH_SIZES * SMASH_TAKES + WALL_PARTS + POLE_CRASHES.length * POLE_TAKES + MARKET_TAKES + 1);
     for (const level of [2, 3, 7, 13, 37, 41, 9973]) {
       const before = ctx.nodes;
       sfx.smash(sizeForLevel(level));
@@ -234,5 +236,47 @@ describe('the smash flashes and rings', () => {
     }
     expect(bursts.made).toEqual(made);
     expect(bursts.group.children.length).toBe(children);
+  });
+});
+
+describe('a market\'s sound (Ed, 2026-12-10, question 597: "appropriate sound")', () => {
+  it('a stall going over is one node once its takes are ready, and is not the smash', async () => {
+    await prepareSfxTakes(0);
+    const { ctx, sfx } = make();
+    const before = ctx.nodes;
+    sfx.marketSmash();
+    expect(ctx.nodes - before).toBe(1);
+  });
+
+  it('its air is one looping node and a gain while you are near it, and none when you are not, nor before its take is ready', async () => {
+    const { ctx, sfx } = make();
+    const base = ctx.nodes;
+    sfx.marketAir(0.4);
+    expect(ctx.nodes - base).toBe(0);
+    await prepareSfxTakes(0);
+    sfx.marketAir(0);
+    expect(ctx.nodes - base).toBe(0);
+    sfx.marketAir(0.4);
+    expect(ctx.nodes - base).toBe(2);
+    for (let i = 0; i < 10; i++) sfx.marketAir(0.3);
+    expect(ctx.nodes - base).toBe(2);
+    // faded right down, it lets the loop go; the next market starts another
+    (sfx as unknown as { air: { gain: { gain: { value: number } } } }).air.gain.gain.value = 0;
+    sfx.marketAir(0);
+    expect((sfx as unknown as { air: unknown }).air).toBeNull();
+  });
+
+  it('swells over the last 120 m before a market, is full through it and fades over 80 m past it', () => {
+    const m = { from: 1000, to: 1065 } as Market;
+    const at = (dist: number) => marketLevel({ market: m, dist });
+    expect(at(800)).toBe(0);
+    expect(at(880)).toBe(0);
+    expect(at(940)).toBeGreaterThan(0);
+    expect(at(940)).toBeLessThan(MARKET_AIR);
+    expect(at(1000)).toBeCloseTo(MARKET_AIR, 6);
+    expect(at(1060)).toBeCloseTo(MARKET_AIR, 6);
+    expect(at(1100)).toBeGreaterThan(0);
+    expect(at(1146)).toBe(0);
+    expect(marketLevel({ market: null, dist: 1000 })).toBe(0);
   });
 });

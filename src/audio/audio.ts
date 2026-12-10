@@ -36,6 +36,18 @@ export const POLE_SOUND_CHOICES: Record<string, string> = {
   ...Object.fromEntries(POLE_SOUNDS.map((p) => [p.name, p.id])),
 };
 
+/** How loud a market's air is, 0 to 1 times MARKET_AIR, where the bikes are now: swelling over the last 120 m before it, full through it, fading over 80 m past it. */
+export function marketLevel(state: Pick<SimState, 'market' | 'dist'>): number {
+  const m = state.market;
+  if (!m) return 0;
+  const into = (state.dist - (m.from - 120)) / 120;
+  const out = 1 - (state.dist - m.to) / 80;
+  const u = Math.max(0, Math.min(1, into, out));
+  return MARKET_AIR * u * u * (3 - 2 * u);
+}
+/** the market's air at its loudest (the effects' own output gain, 0.7, on top) */
+export const MARKET_AIR = 0.55;
+
 export class GameAudio {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
@@ -290,7 +302,8 @@ export class GameAudio {
     for (const e of events) {
       if (e.type === 'smash') {
         // A traffic cone goes "bomp" (Ed): soft and hollow, not the crunch of everything else.
-        if (tuning.sizeClasses && bomps(e.obstacle)) sfx.bomp();
+        if (e.obstacle.cone?.of === 'market') sfx.marketSmash();
+        else if (tuning.sizeClasses && bomps(e.obstacle)) sfx.bomp();
         else sfx.smash(e.obstacle.size);
       }
       else if (e.type === 'wallCleared') sfx.wallDown(e.rest.length);
@@ -587,6 +600,8 @@ export class GameAudio {
       this.revving = true;
       if (this.sfx && !this.muted) this.sfx.respawnRev(state.respawnIn, t.leapTime);
     }
+    // A market's air (question 597): it swells as you ride in and fades behind (marketLevel).
+    this.sfx?.marketAir(this.muted || this.paused ? 0 : marketLevel(state));
     // Full energy at 65 m/s (the number 1,000), and no more beyond: the music is already at its busiest.
     this.musicTold.energy = Math.min(1, speedFeel(state.speed, t));
     this.music?.setEnergy(this.musicTold.energy);

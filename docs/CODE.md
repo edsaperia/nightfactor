@@ -61,6 +61,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
                  @fontsource/mr-dafoe), never fetched from Google; it replaced Yellowtail (Ed, 2026-12-08)
   obstacles.ts   everything in the road: pooling, enemy riders, running cars' pose and lamps (`CAR_LOOK`, `carPose`), hologram numbers, the lights that follow them
   coneColumns.ts columns' pieces past the first of each lane, drawn a lane and a model at a time: one mesh per material of the model, a copy per piece written when it appears (cones zigzagging, `columnShift`) and folded away when it is smashed (`ConeColumns`, owned by obstacles.ts)
+  market.ts      markets: the eight stall designs (`marketStallModel`, `marketDesign`: worn by the rules' stalls, drawn in batches by coneColumns.ts, which turns and shifts them) and the market's surroundings (`MarketScenery`: stalls along both pavements, cables and strings of coloured lights over the road, built once per market in the obstacles' materials)
   hazardCalm.ts  the calm hazard look's numbers (Ed, 2026-12-09): each part's share, the fade with distance
   obstacleKit.ts     the kit of parts the catalogue builds from: the car kit (body styles, poses, liveries, damage, turns),
                      trucks and buses, street clutter, military hardware, the huge pieces, the barricades' gates and big pieces
