@@ -28,7 +28,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   zetaRange.ts   the zeta range as drawn: one heightfield mesh behind the city, its heights streamed into a ring texture
   rivers.ts      river crossings' drawing parts: the rules' plan (src/sim/crossings.ts: where they fall, which kind of bridge,
                  where a drawbridge's bascule is) re-exported, how the city thins towards the water tower by tower (tested)
-  river.ts       river crossings as drawn: the water, the quays, and six kinds of bridge, each merged by material
+  river.ts       river crossings as drawn: the water, the quays, and six kinds of bridge, each merged by material and built for its crossing as wide as its road
   drawbridge.ts  the open drawbridge's invisible hump: how high the road is drawn over the bascule, and where it is cut away (tested)
   skyLook.ts     the skies' pure parts: what each palette's sky holds, the blend between two, the Dirichlet sums the galaxy is
                  drawn from, the lightning (when it strikes, each bolt's shape, the flash, the thunder) (tested)
