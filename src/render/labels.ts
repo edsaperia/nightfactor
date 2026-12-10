@@ -9,8 +9,11 @@ const IDENTITY = new THREE.Matrix3();
 /** each label's colour remap (see setHologram) */
 const remaps = new WeakMap<THREE.Sprite, { value: THREE.Matrix3 }>();
 
-/** the most recently used labels (a bot at huge numbers meets a new prime with nearly every obstacle) */
-const cache = new TextureCache(64, 'numbers', 256, 128);
+/**
+ * the most recently used labels (a bot at huge numbers meets a new prime with nearly every obstacle). 40: the scene
+ * holds at most about 29 at once; it was 64, 19 MB with the canvases (Ed's iPhone crash of 2026-12-10, 08:07)
+ */
+const cache = new TextureCache(40, 'numbers', 256, 128);
 const SUPERSCRIPT = '⁰¹²³⁴⁵⁶⁷⁸⁹';
 
 export function powerText(p: number, e: number): string {
