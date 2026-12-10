@@ -813,22 +813,36 @@ describe('a mech foot on its stomping cycle', () => {
   const fdOf = (v: number) => footDistance(v, tuning);
 
   it('lifts and stomps on a steady beat before its last move, up the open share of each period', async () => {
-    const { mechFoot } = await import('../src/render/motion');
-    for (const v of speeds) for (const stomp of [true, false]) for (const [period, open] of [[1.6, 0.5], [1.2, 0.6], [2.4, 0.35]]) {
+    const { mechFoot, footPeriod } = await import('../src/render/motion');
+    for (const v of speeds) for (const stomp of [true, false]) for (const [asked, open] of [[1.6, 0.5], [1.2, 0.6], [2.4, 0.35]]) {
+      // (shortened at high speed, where the foot is in view only briefly before its last move: footPeriod)
+      const period = footPeriod(v, asked);
       // Sample whole periods well before the last move, in metres at this speed.
       const from = fdOf(v) + v * period * 0.25;
       let up = 0;
       let down = 0;
       const n = 400;
       for (let i = 0; i < n; i++) {
-        const h = mechFoot(stomp, from + (i / n) * v * period * 2, v, period, open);
+        const h = mechFoot(stomp, from + (i / n) * v * period * 2, v, asked, open);
         if (h > 0.99) up++;
         else if (h < 0.01) down++;
       }
       // Up about the open share (less the time it takes to rise and fall), down about the rest: both every period.
-      expect(up / n, `${v} m/s ${stomp ? 'stomp' : 'lift'} ${period}/${open}`).toBeGreaterThan(open - (0.6 + 0.15) / period - 0.05);
-      expect(up / n).toBeLessThan(open + 0.05);
-      expect(down / n).toBeGreaterThan(1 - open - (0.6 + 0.15) / period - 0.05);
+      // (the open share is kept to what lets the foot rise and fall within the beat)
+      const share = Math.min(Math.max(open, 0.65 / period), 1 - 0.2 / period);
+      expect(up / n, `${v} m/s ${stomp ? 'stomp' : 'lift'} ${period}/${open}`).toBeGreaterThan(share - (0.6 + 0.15) / period - 0.05);
+      expect(up / n).toBeLessThan(share + 0.05);
+      expect(down / n).toBeGreaterThan(1 - share - (0.6 + 0.15) / period - 0.05);
+    }
+  });
+
+  it('beats faster where the foot is in view only briefly (high speed), never under a second', async () => {
+    const { footPeriod } = await import('../src/render/motion');
+    expect(footPeriod(55, 2)).toBe(2);
+    for (const v of [100, 150, 200]) {
+      const p = footPeriod(v, 2);
+      expect(p).toBeLessThan(2);
+      expect(p).toBeGreaterThanOrEqual(1);
     }
   });
 

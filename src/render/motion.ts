@@ -228,6 +228,16 @@ export const FOOT_RISE = 0.65;
  * once, at footDistance, as before): shared uniforms, so the options panel (?tune) changes them in play.
  */
 export const FOOT_CYCLE = { period: { value: 2.0 }, open: { value: 0.55 } };
+/**
+ * The beat at a speed: `period`, but shortened where the foot is in view for little time before its last move (at high
+ * speed its distance is capped near where things come into view): about one and a half beats in that time, never under
+ * a second.
+ */
+export function footPeriod(speed: number, period = FOOT_CYCLE.period.value): number {
+  const v = Math.max(speed, tuning.startSpeed);
+  const fd = Math.min(v * tuning.footLead, tuning.spawnAhead * tuning.footReach);
+  return Math.min(period, Math.max(1, (tuning.spawnAhead - fd) / v / 1.5));
+}
 /** How long a foot takes to fall (a stomp) and to rise (a lift), seconds. */
 const FOOT_FALL = 0.15;
 const FOOT_RISE_TIME = 0.6;
@@ -252,7 +262,7 @@ export function mechFoot(stomp: boolean, along: number, speed: number, period = 
     return sstep(0, 1, (fd - along) / (v * FOOT_RISE_TIME));
   }
   // Seconds before the last move, and where that is in its cycle (r: 0 at a stomp or lift like the last, up to period).
-  const T = period;
+  const T = footPeriod(v, period);
   const up = Math.min(Math.max(open, (FOOT_RISE_TIME + 0.05) / T), 1 - (FOOT_FALL + 0.05) / T) * T;
   const r = ((along - fd) / v) % T;
   if (stomp) {
@@ -558,6 +568,7 @@ uniform float uMechSpeed;
 const float NF_FOOT_LEAD = ${tuning.footLead.toFixed(3)};
 const float NF_FOOT_CAP = ${(tuning.spawnAhead * tuning.footReach).toFixed(2)};
 const float NF_START = ${tuning.startSpeed.toFixed(2)};
+const float NF_SPAWN = ${tuning.spawnAhead.toFixed(2)};
 uniform float uFootPeriod;
 uniform float uFootOpen;
 // mechFoot in motion.ts, line for line.
@@ -568,7 +579,7 @@ float nfFoot(bool stomp, float along) {
     if (stomp) { float u = clamp((fd - along) / (v * ${FOOT_FALL.toFixed(3)}), 0.0, 1.0); return 1.0 - u * u; }
     return smoothstep(0.0, 1.0, (fd - along) / (v * ${FOOT_RISE_TIME.toFixed(3)}));
   }
-  float T = uFootPeriod;
+  float T = min(uFootPeriod, max(1.0, (NF_SPAWN - fd) / v / 1.5));
   float up = min(max(uFootOpen, ${(FOOT_RISE_TIME + 0.05).toFixed(3)} / T), 1.0 - ${(FOOT_FALL + 0.05).toFixed(3)} / T) * T;
   float r = mod((along - fd) / v, T);
   if (stomp) {
