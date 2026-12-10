@@ -12,7 +12,7 @@
 export const HAZARD_CALM = {
   body: 0.2, chevrons: 0, edges: 0.5, rim: 0.5, wash: 0, width: 0.7,
   /** fully gone this near (m) and fully there this far (m) */
-  fadeFrom: 25, fadeTo: 70,
+  fadeFrom: 50, fadeTo: 120,
   /** the smash wall's striped panel and the glow at its foot, far off (its lamps and strip, which say whether it would hurt you, are left alone) */
   wall: 0.5,
 };
