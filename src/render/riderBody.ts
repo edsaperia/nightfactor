@@ -35,6 +35,13 @@ const MIRROR_BONE = [PELVIS, TORSO, NECK, ARM_R, ARM_L, LEG_R, LEG_L, FORE_R, FO
 /** What a part is made of: an index into [jacket, leather, skin, rubber]. */
 const JACKET = 0, LEATHER = 1, SKIN = 2, RUBBER = 3;
 const NL = 4;
+/**
+ * How much fuller the sculpted legs and arms are than they were (Ed, 2026-12-10: "Biker legs ... seem too
+ * skinny in general"): the legs to a person's girth at the rider's size, as the game's own (armIK.ts `GIRTH`:
+ * the thigh about 0.115 m across at the top, the calf 0.08), and the arms a little, to match the game's sleeves.
+ */
+const LEG_GIRTH = 1.45;
+const ARM_GIRTH = 1.15;
 
 /** What the generator records about a rider (bike.ts, `rig.userData.body`), in profile space. */
 interface BodyInfo {
@@ -212,11 +219,11 @@ function bodyField(info: BodyInfo, rel: THREE.Matrix4[], p2r: THREE.Matrix4, nec
     // the deltoid caps the shoulder and runs a third of the way down the arm, half with the trunk, half with the arm
     ps.push(ellipsoid(sh.clone().addScaledVector(fr[0], 0.035).add(v3(0, 0.012, arm.side * 0.012)), v3(0.1, 0.07 * B, 0.072 * B), frame(axis, UP),
       { k: 0.035, label: JACKET, bone: [TORSO, bone, 0.5] }));
-    ps.push(roundCone(sh, elbow, 0.056 * B, 0.038 * B, { k: 0.025, label: JACKET, bone: [TORSO, bone, 0.0, 0.3] }));
-    ps.push(ellipsoid(sh.clone().lerp(elbow, 0.56).addScaledVector(front, 0.02), v3(L * 0.29, 0.03 + 0.008 * M, 0.036 * B), fr, { k: 0.022, label: JACKET, bone }));
-    ps.push(ellipsoid(sh.clone().lerp(elbow, 0.42).addScaledVector(front, -0.02), v3(L * 0.33, 0.032 + 0.006 * M, 0.036 * B), fr, { k: 0.022, label: JACKET, bone }));
+    ps.push(roundCone(sh, elbow, ARM_GIRTH * 0.056 * B, ARM_GIRTH * 0.038 * B, { k: 0.025, label: JACKET, bone: [TORSO, bone, 0.0, 0.3] }));
+    ps.push(ellipsoid(sh.clone().lerp(elbow, 0.56).addScaledVector(front, 0.02), v3(L * 0.29, ARM_GIRTH * (0.03 + 0.008 * M), ARM_GIRTH * 0.036 * B), fr, { k: 0.022, label: JACKET, bone }));
+    ps.push(ellipsoid(sh.clone().lerp(elbow, 0.42).addScaledVector(front, -0.02), v3(L * 0.33, ARM_GIRTH * (0.032 + 0.006 * M), ARM_GIRTH * 0.036 * B), fr, { k: 0.022, label: JACKET, bone }));
     // the elbow: the joint, and its point behind
-    ps.push(ellipsoid(elbow, v3(0.038, 0.038, 0.04), undefined, { k: 0.02, label: JACKET, bone: [bone, fore, 0.5] }));
+    ps.push(ellipsoid(elbow, v3(0.038, 0.038, 0.04).multiplyScalar(ARM_GIRTH), undefined, { k: 0.02, label: JACKET, bone: [bone, fore, 0.5] }));
     ps.push(ellipsoid(elbow.clone().addScaledVector(front, -0.026).addScaledVector(fr[0], -0.006), v3(0.024, 0.022, 0.026), fr, { k: 0.014, label: JACKET, bone: [bone, fore, 0.5] }));
     if (build.elbowArmour) {
       ps.push(ellipsoid(elbow.clone().addScaledVector(front, -0.03), v3(0.05, 0.022, 0.044), fr, { k: 0.012, label: JACKET, bone: [bone, fore, 0.5] }));
@@ -224,9 +231,9 @@ function bodyField(info: BodyInfo, rel: THREE.Matrix4[], p2r: THREE.Matrix4, nec
     // the forearm: full near the elbow (the muscles on its top and outside), slim at the wrist
     const fa = wrist.clone().sub(elbow);
     const ff = frame(fa, UP);
-    ps.push(roundCone(elbow, wrist, 0.04 * B, 0.029, { k: 0.02, label: JACKET, bone: [bone, fore, 0.0, 0.2] }));
-    ps.push(ellipsoid(elbow.clone().lerp(wrist, 0.26).addScaledVector(ff[1], 0.012), v3(fa.length() * 0.3, 0.036 + 0.006 * M, 0.04 * B), ff, { k: 0.022, label: JACKET, bone: fore }));
-    ps.push(ellipsoid(elbow.clone().lerp(wrist, 0.3).addScaledVector(ff[2], arm.side * 0.014), v3(fa.length() * 0.26, 0.03, 0.03), ff, { k: 0.02, label: JACKET, bone: fore }));
+    ps.push(roundCone(elbow, wrist, ARM_GIRTH * 0.04 * B, ARM_GIRTH * 0.029, { k: 0.02, label: JACKET, bone: [bone, fore, 0.0, 0.2] }));
+    ps.push(ellipsoid(elbow.clone().lerp(wrist, 0.26).addScaledVector(ff[1], 0.012), v3(fa.length() * 0.3, ARM_GIRTH * (0.036 + 0.006 * M), ARM_GIRTH * 0.04 * B), ff, { k: 0.022, label: JACKET, bone: fore }));
+    ps.push(ellipsoid(elbow.clone().lerp(wrist, 0.3).addScaledVector(ff[2], arm.side * 0.014), v3(fa.length() * 0.26, ARM_GIRTH * 0.03, ARM_GIRTH * 0.03), ff, { k: 0.02, label: JACKET, bone: fore }));
   }
   // legs (inside the shell on the enclosed machines)
   if (!info.enclosed) {
@@ -242,39 +249,42 @@ function bodyField(info: BodyInfo, rel: THREE.Matrix4[], p2r: THREE.Matrix4, nec
       const up = thf[1];
       // inward, towards the bike's middle
       const inward = thf[2].clone().multiplyScalar(-Math.sign(thf[2].z || 1) * leg.side);
+      // (a person's girth at the rider's size, as the game's legs, `LEG_GIRTH` times what they were: armIK.ts
+      // `GIRTH`; Ed, 2026-12-10: "Biker legs ... seem too skinny")
+      const g = LEG_GIRTH;
       // the thigh: the bone's length, the quadriceps on top, the teardrop above the knee inside, the outer
       // quad, the hamstrings beneath, all tapering hard over the last third to the knee
-      ps.push(roundCone(hp, knee, 0.07 * B, 0.042, { k: 0.03, label: LEATHER, bone: [PELVIS, bone, 0.05, 0.35] }));
-      ps.push(ellipsoid(hp.clone().lerp(knee, 0.42).addScaledVector(up, 0.026), v3(L * 0.36, 0.036 + 0.008 * M, 0.05 * B), thf, { k: 0.028, label: LEATHER, bone }));
-      ps.push(ellipsoid(hp.clone().lerp(knee, 0.78).addScaledVector(up, 0.014).addScaledVector(inward, 0.022), v3(0.06, 0.028, 0.032), thf, { k: 0.022, label: LEATHER, bone }));
-      ps.push(ellipsoid(hp.clone().lerp(knee, 0.5).addScaledVector(inward, -0.03), v3(L * 0.32, 0.034, 0.03 * B), thf, { k: 0.026, label: LEATHER, bone }));
-      ps.push(ellipsoid(hp.clone().lerp(knee, 0.38).addScaledVector(up, -0.022), v3(L * 0.33, 0.034, 0.046 * B), thf, { k: 0.028, label: LEATHER, bone }));
+      ps.push(roundCone(hp, knee, g * 0.07 * B, g * 0.042, { k: g * 0.03, label: LEATHER, bone: [PELVIS, bone, 0.05, 0.35] }));
+      ps.push(ellipsoid(hp.clone().lerp(knee, 0.42).addScaledVector(up, g * 0.026), v3(L * 0.36, g * (0.036 + 0.008 * M), g * (0.05 * B)), thf, { k: g * 0.028, label: LEATHER, bone }));
+      ps.push(ellipsoid(hp.clone().lerp(knee, 0.78).addScaledVector(up, g * 0.014).addScaledVector(inward, g * 0.022), v3(g * (0.06), g * (0.028), g * (0.032)), thf, { k: g * 0.022, label: LEATHER, bone }));
+      ps.push(ellipsoid(hp.clone().lerp(knee, 0.5).addScaledVector(inward, g * -0.03), v3(L * 0.32, g * (0.034), g * (0.03 * B)), thf, { k: g * 0.026, label: LEATHER, bone }));
+      ps.push(ellipsoid(hp.clone().lerp(knee, 0.38).addScaledVector(up, g * -0.022), v3(L * 0.33, g * (0.034), g * (0.046 * B)), thf, { k: g * 0.028, label: LEATHER, bone }));
       // the panel seam down the front of the thigh
-      ps.push(roundCone(hp.clone().lerp(knee, 0.12).addScaledVector(up, 0.058 * B), hp.clone().lerp(knee, 0.86).addScaledVector(up, 0.04), 0.004, 0.004, { k: 0.004, label: LEATHER, bone }));
+      ps.push(roundCone(hp.clone().lerp(knee, 0.12).addScaledVector(up, g * 0.058 * B), hp.clone().lerp(knee, 0.86).addScaledVector(up, g * 0.04), g * 0.004, g * 0.004, { k: g * 0.004, label: LEATHER, bone }));
       // the knee: its joint, the kneecap in front
-      ps.push(ellipsoid(knee, v3(0.04, 0.042, 0.044), undefined, { k: 0.02, label: LEATHER, bone }));
-      ps.push(ellipsoid(knee.clone().addScaledVector(thf[0], 0.02).addScaledVector(up, 0.012), v3(0.026, 0.024, 0.028), thf, { k: 0.012, label: LEATHER, bone }));
+      ps.push(ellipsoid(knee, v3(g * (0.04), g * (0.042), g * (0.044)), undefined, { k: g * 0.02, label: LEATHER, bone }));
+      ps.push(ellipsoid(knee.clone().addScaledVector(thf[0], g * 0.02).addScaledVector(up, g * 0.012), v3(g * (0.026), g * (0.024), g * (0.028)), thf, { k: g * 0.012, label: LEATHER, bone }));
       if (build.kneeArmour) {
-        ps.push(ellipsoid(knee.clone().addScaledVector(thf[0], 0.028).addScaledVector(up, 0.02), v3(0.05, 0.02, 0.048), thf, { k: 0.012, label: LEATHER, bone }));
-        ps.push(roundBox(knee.clone().addScaledVector(inward, -0.048).addScaledVector(up, 0.006), v3(0.034, 0.028, 0.008), 0.006, thf, { k: 0.004, label: RUBBER, bone }));
+        ps.push(ellipsoid(knee.clone().addScaledVector(thf[0], g * 0.028).addScaledVector(up, g * 0.02), v3(g * (0.05), g * (0.02), g * (0.048)), thf, { k: g * 0.012, label: LEATHER, bone }));
+        ps.push(roundBox(knee.clone().addScaledVector(inward, g * -0.048).addScaledVector(up, g * 0.006), v3(g * (0.034), g * (0.028), g * (0.008)), 0.006, thf, { k: g * 0.004, label: RUBBER, bone }));
       }
       // the shin: slim to the ankle, the shinbone's edge in front, the calf's two heads high behind it
       const shin = ankle.clone().sub(knee);
       const L2 = shin.length();
       const cf = frame(shin, v3(-1, 0, 0));
       const back = cf[1];
-      ps.push(roundCone(knee, ankle, 0.04, 0.026, { k: 0.02, label: LEATHER, bone }));
-      ps.push(roundCone(knee.clone().lerp(ankle, 0.12).addScaledVector(back, -0.02), knee.clone().lerp(ankle, 0.8).addScaledVector(back, -0.014), 0.02, 0.014, { k: 0.014, label: LEATHER, bone }));
-      ps.push(ellipsoid(knee.clone().lerp(ankle, 0.3).addScaledVector(back, 0.026).addScaledVector(inward, 0.012), v3(L2 * 0.22, 0.032 + 0.008 * M, 0.03 * B), cf, { k: 0.024, label: LEATHER, bone }));
-      ps.push(ellipsoid(knee.clone().lerp(ankle, 0.27).addScaledVector(back, 0.022).addScaledVector(inward, -0.014), v3(L2 * 0.2, 0.028 + 0.006 * M, 0.026 * B), cf, { k: 0.022, label: LEATHER, bone }));
-      ps.push(ellipsoid(knee.clone().lerp(ankle, 0.52).addScaledVector(back, 0.012), v3(L2 * 0.24, 0.026, 0.032 * B), cf, { k: 0.026, label: LEATHER, bone }));
+      ps.push(roundCone(knee, ankle, g * 0.04, g * 0.026, { k: g * 0.02, label: LEATHER, bone }));
+      ps.push(roundCone(knee.clone().lerp(ankle, 0.12).addScaledVector(back, g * -0.02), knee.clone().lerp(ankle, 0.8).addScaledVector(back, g * -0.014), g * 0.02, g * 0.014, { k: g * 0.014, label: LEATHER, bone }));
+      ps.push(ellipsoid(knee.clone().lerp(ankle, 0.3).addScaledVector(back, g * 0.026).addScaledVector(inward, g * 0.012), v3(L2 * 0.22, g * (0.032 + 0.008 * M), g * (0.03 * B)), cf, { k: g * 0.024, label: LEATHER, bone }));
+      ps.push(ellipsoid(knee.clone().lerp(ankle, 0.27).addScaledVector(back, g * 0.022).addScaledVector(inward, g * -0.014), v3(L2 * 0.2, g * (0.028 + 0.006 * M), g * (0.026 * B)), cf, { k: g * 0.022, label: LEATHER, bone }));
+      ps.push(ellipsoid(knee.clone().lerp(ankle, 0.52).addScaledVector(back, g * 0.012), v3(L2 * 0.24, g * (0.026), g * (0.032 * B)), cf, { k: g * 0.026, label: LEATHER, bone }));
       if (feet) {
         // (in the game, which has no sculpted boots: a plain boot on the end of the leg, its sole in rubber)
         const F = foot;
-        ps.push(roundCone(ankle, F.clone().add(v3(-0.012, 0.02, 0)), 0.03, 0.04, { k: 0.02, label: LEATHER, bone }));
-        ps.push(ellipsoid(F.clone().add(v3(-0.045, 0.004, 0)), v3(0.05, 0.052, 0.046), undefined, { k: 0.022, label: LEATHER, bone }));
-        ps.push(ellipsoid(F.clone().add(v3(0.045, -0.012, 0)), v3(0.12, 0.044, 0.048), undefined, { k: 0.022, label: LEATHER, bone }));
-        ps.push(roundBox(F.clone().add(v3(0.035, -0.06, 0)), v3(0.15, 0.011, 0.052), 0.008, undefined, { k: 0.004, label: RUBBER, bone }));
+        ps.push(roundCone(ankle, F.clone().add(v3(-0.012, 0.02, 0)), 0.042, 0.05, { k: 0.02, label: LEATHER, bone }));
+        ps.push(ellipsoid(F.clone().add(v3(-0.045, 0.004, 0)), v3(0.058, 0.06, 0.058), undefined, { k: 0.022, label: LEATHER, bone }));
+        ps.push(ellipsoid(F.clone().add(v3(0.045, -0.012, 0)), v3(0.125, 0.05, 0.06), undefined, { k: 0.022, label: LEATHER, bone }));
+        ps.push(roundBox(F.clone().add(v3(0.035, -0.066, 0)), v3(0.155, 0.011, 0.064), 0.008, undefined, { k: 0.004, label: RUBBER, bone }));
       }
     }
   }
@@ -340,13 +350,13 @@ function bootField(foot: THREE.Vector3, knee: THREE.Vector3): Field {
   const s = knee.clone().sub(foot).normalize();
   const A = F.clone().add(v3(-0.03, 0.06, 0));
   const o = (k: number, label = LEATHER) => ({ k, label });
-  ps.push(roundCone(A, A.clone().addScaledVector(s, 0.21), 0.046, 0.052, o(0.015)));
-  ps.push(roundCone(A.clone().addScaledVector(s, 0.2), A.clone().addScaledVector(s, 0.222), 0.055, 0.055, o(0.004)));
-  ps.push(ellipsoid(F.clone().add(v3(-0.05, 0.005, 0)), v3(0.055, 0.058, 0.05), undefined, o(0.025)));
-  ps.push(ellipsoid(F.clone().add(v3(0.04, -0.012, 0)), v3(0.125, 0.048, 0.052), undefined, o(0.025)));
-  ps.push(ellipsoid(F.clone().add(v3(0.13, -0.022, 0)), v3(0.06, 0.038, 0.05), undefined, o(0.015)));
-  ps.push(roundBox(F.clone().add(v3(0.04, -0.064, 0)), v3(0.158, 0.011, 0.056), 0.008, undefined, o(0.004, RUBBER)));
-  ps.push(roundBox(F.clone().add(v3(-0.065, -0.08, 0)), v3(0.042, 0.017, 0.053), 0.006, undefined, o(0.003, RUBBER)));
+  ps.push(roundCone(A, A.clone().addScaledVector(s, 0.21), 0.056, 0.064, o(0.015)));
+  ps.push(roundCone(A.clone().addScaledVector(s, 0.2), A.clone().addScaledVector(s, 0.222), 0.067, 0.067, o(0.004)));
+  ps.push(ellipsoid(F.clone().add(v3(-0.05, 0.005, 0)), v3(0.06, 0.064, 0.06), undefined, o(0.025)));
+  ps.push(ellipsoid(F.clone().add(v3(0.04, -0.012, 0)), v3(0.128, 0.054, 0.062), undefined, o(0.025)));
+  ps.push(ellipsoid(F.clone().add(v3(0.13, -0.022, 0)), v3(0.062, 0.042, 0.058), undefined, o(0.015)));
+  ps.push(roundBox(F.clone().add(v3(0.04, -0.07, 0)), v3(0.162, 0.011, 0.066), 0.008, undefined, o(0.004, RUBBER)));
+  ps.push(roundBox(F.clone().add(v3(-0.065, -0.086, 0)), v3(0.044, 0.017, 0.063), 0.006, undefined, o(0.003, RUBBER)));
   return new Field(ps);
 }
 
