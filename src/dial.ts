@@ -173,9 +173,6 @@ export class Dial {
   private dim = '';
   private accent = '';
   private accentRgb = [0, 0, 0];
-  /** the lit digits' near-white core (the accent glows round it), as a colour and as channels */
-  private core = '';
-  private coreRgb = [0, 0, 0];
   /** this lap's colour and the last one's (and this lap's as channels, for the sweep) */
   private lapNow = '';
   private lapBefore = '';
@@ -246,8 +243,6 @@ export class Dial {
       this.accentRgb[2] = b;
       const rgb = `${c(r)},${c(g)},${c(b)}`;
       this.accent = `rgb(${rgb})`;
-      for (let i = 0; i < 3; i++) this.coreRgb[i] = digitCore(this.accentRgb[i]);
-      this.core = `rgb(${c(this.coreRgb[0])},${c(this.coreRgb[1])},${c(this.coreRgb[2])})`;
       this.lead = `rgb(${c(0.55 + r * 0.45)},${c(0.55 + g * 0.45)},${c(0.55 + b * 0.45)})`;
       this.ghost = `rgba(${rgb},0.13)`;
       this.dim = `rgba(${rgb},0.2)`;
@@ -318,18 +313,22 @@ export class Dial {
     const mid = layout.start + layout.line / 2;
     const reach = Math.min(mid, cssW - mid) - pad * 0.25;
     const spread = layout.line > 0 ? Math.max(1, Math.min(s, (2 * reach) / layout.line)) : 1;
-    const lit = flash > 0 ? this.flashColour(flash) : this.core;
-    // The accent's glow round the near-white digits; a shadow's blur is in device pixels, so scaled to them.
-    const blur = w * (0.65 + 1.1 * flash) * ratio * s;
+    const lit = flash > 0 ? this.flashColour(flash) : this.accent;
+    // A shadow's blur is in device pixels whatever the transform, so the glow and the bloom are scaled
+    // to them (before 2026-12-10 the glow was half as wide at a pixel ratio of 2, a third at 3).
+    const px = ratio * s;
+    const blur = w * (0.5 + 1.1 * flash) * px;
+    // The bloom (Ed, 2026-12-10): slight at rest, more for a moment as the number pops and flashes.
+    const bloom = BLOOM * (1 + BLOOM_FLASH * flash);
+    const bloomBlur = w * (1.8 + 1.2 * flash) * px;
     let x = layout.start;
     for (let i = digits.length - 1; i >= 0; i--) {
       const centre = x + box / 2;
       const at = mid + (centre - mid) * spread;
       g.setTransform(ratio * s, 0, 0, ratio * s, ratio * (at - s * centre), ratio * (cy - s * cy));
-      this.halo(x, top, w, h, ratio * s);
       this.segments(x, top, w, h, 0x7f, this.ghost, 0, true);
       const before = i < this.from.length ? this.from[i] : -1;
-      if (roll >= 1 || before === digits[i]) this.segments(x, top, w, h, DIGIT_SEGMENTS[digits[i]], lit, blur, false);
+      if (roll >= 1 || before === digits[i]) this.litDigit(x, top, w, h, DIGIT_SEGMENTS[digits[i]], lit, blur, bloom, bloomBlur);
       else {
         // Rolling, like an odometer: up brings the new digit up from below, down brings it down from
         // above, each fading as it goes (no clip: a clipped shadow leaves a dark box in some browsers).
@@ -337,12 +336,12 @@ export class Dial {
         if (before >= 0) {
           g.globalAlpha = (1 - roll) ** 1.5;
           g.translate(0, -travel * roll);
-          this.segments(x, top, w, h, DIGIT_SEGMENTS[before], lit, blur, false);
+          this.litDigit(x, top, w, h, DIGIT_SEGMENTS[before], lit, blur, bloom, bloomBlur);
           g.translate(0, travel * roll);
         }
         g.globalAlpha = Math.min(1, roll * 1.4);
         g.translate(0, travel * (1 - roll));
-        this.segments(x, top, w, h, DIGIT_SEGMENTS[digits[i]], lit, blur, false);
+        this.litDigit(x, top, w, h, DIGIT_SEGMENTS[digits[i]], lit, blur, bloom, bloomBlur);
         g.globalAlpha = 1;
       }
       x += w * (1 + GAP);
@@ -355,7 +354,7 @@ export class Dial {
     const tint = this.dir > 0 ? this.warm : this.cool;
     const c = (i: number) => {
       const hot = 0.78 + 0.22 * tint[i]; // white, a little tinted
-      const v = this.coreRgb[i] + (hot - this.coreRgb[i]) * Math.min(1, f * 1.15);
+      const v = this.accentRgb[i] + (hot - this.accentRgb[i]) * Math.min(1, f * 1.15);
       return Math.round(Math.max(0, Math.min(1, v)) * 255);
     };
     return `rgb(${c(0)},${c(1)},${c(2)})`;
@@ -416,34 +415,21 @@ export class Dial {
   }
 
   /**
-   * The dark halo behind one digit: a wide, soft dark shadow of its slanted cell, so
-   * there is always a dark rim between the number and whatever is behind it (Ed, 2026-12-10, question
-   * 585). Neighbouring digits' halos run together into one soft band; it has no edge, and no clip (a
-   * clipped shadow leaves a dark box in some browsers). `scale` is device pixels per unit, since a
-   * shadow's blur is in device pixels whatever the transform.
+   * One digit's lit segments in `colour` with the accent's glow (`blur`), then its bloom (Ed,
+   * 2026-12-10, after question 585's white core and dark halo were taken back): the same segments
+   * added on top at `bloom` of their strength with a wider glow (`bloomBlur`), so the strokes are a
+   * little brighter in their own colour and a soft light spreads round them. No white, nothing dark.
+   * The bloom is scaled by the context's alpha, so a rolling digit's fades with it.
    */
-  private halo(x: number, y: number, w: number, h: number, scale: number): void {
+  private litDigit(x: number, y: number, w: number, h: number, mask: number, colour: string, blur: number, bloom: number, bloomBlur: number): void {
     const g = this.g;
-    // Only the shadow is drawn: the cell itself is drawn off the canvas, its shadow offset back onto the
-    // digit (an offset is in device pixels whatever the transform), so the halo has no edge anywhere.
-    const off = HALO_OFF / scale;
-    const ix = 0;
-    const iy = w * 0.1;
-    const lean = (py: number) => SLANT * (y + h - py) - off;
-    g.fillStyle = '#000';
-    g.shadowColor = HALO_SHADOW;
-    g.shadowOffsetX = HALO_OFF;
-    g.beginPath();
-    g.moveTo(x + ix + lean(y + iy), y + iy);
-    g.lineTo(x + w - ix + lean(y + iy), y + iy);
-    g.lineTo(x + w - ix + lean(y + h - iy), y + h - iy);
-    g.lineTo(x + ix + lean(y + h - iy), y + h - iy);
-    g.closePath();
-    g.shadowBlur = w * 1.1 * scale;
-    g.fill();
-    g.shadowBlur = w * 0.5 * scale;
-    g.fill();
-    g.shadowOffsetX = 0;
+    this.segments(x, y, w, h, mask, colour, blur, false);
+    const alpha = g.globalAlpha;
+    g.globalCompositeOperation = 'lighter';
+    g.globalAlpha = alpha * Math.min(1, bloom);
+    this.segments(x, y, w, h, mask, colour, bloomBlur, false);
+    g.globalCompositeOperation = 'source-over';
+    g.globalAlpha = alpha;
   }
 
   /**
@@ -519,25 +505,15 @@ function tick(g: CanvasRenderingContext2D, cx: number, cy: number, R: number, i:
   g.stroke();
 }
 
+/** the bloom's strength at rest (of the digits' own), and how much more it gets at the flash's height */
+export const BLOOM = 0.22;
+export const BLOOM_FLASH = 1.2;
+
 /**
  * Each segment: kind (0 horizontal, 1 vertical), across (in digit widths: 0 left, 1 right) and
  * down (in half heights: 0 top, 1 middle, 2 bottom). A horizontal one's `down` is its centre line,
  * a vertical one's its top end.
  */
-/** the colour of the halo behind the digits, a soft shadow (Ed, 2026-12-10, question 585) */
-const HALO_SHADOW = 'rgba(0,0,4,0.95)';
-/** how far off the canvas (device pixels) the halo's shape is drawn, so that only its shadow shows */
-const HALO_OFF = 10000;
-
-/**
- * A lit digit's core channel for an accent channel `v` (0..1): near white, a little of the accent left
- * in it, so the digits read bright over any background while the accent glows round them (Ed,
- * 2026-12-10, question 585).
- */
-export function digitCore(v: number): number {
-  return 0.78 + 0.22 * Math.max(0, Math.min(1, v));
-}
-
 const SEGS: readonly (readonly [number, number, number])[] = [
   [0, 0, 0.1], // a (its centre a hair below the top edge)
   [1, 1, 0], // b
