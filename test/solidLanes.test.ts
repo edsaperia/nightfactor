@@ -18,6 +18,9 @@ import { laneReads, readsBlocked } from '../src/render/laneReads';
 import type { Model } from '../src/render/obstacleModels';
 import { ARCH_CLEAR } from '../src/render/bigMachines';
 import type { SizeClass } from '../src/sim/sizeClasses';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+
+const mergeAll = (parts: THREE.BufferGeometry[]): THREE.BufferGeometry => mergeGeometries(parts.map((g) => g.toNonIndexed()))!;
 
 const material = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
 const caster = new THREE.Raycaster();
@@ -64,7 +67,23 @@ describe('what blocks a lane reads as blocked from the rider\'s seat', () => {
       for (let b = 0; b < v.builds; b++) failures.push(...unblocked(variantModel(v, b, 'colossus', 3, tier), v.lanes, halfOf('colossus'), `${v.id} build ${b} as a colossus at tier ${tier}`, [], passage(v)));
     }
     expect(failures).toEqual([]);
-  }, 180000);
+  }, 120000);
+
+  it('the measure tells a way through from a way blocked: a deck on two legs at the lane\'s edges, on two close together, a cone', () => {
+    const at = (w: number, h: number, d: number, x: number, y: number, z = 0): THREE.BufferGeometry => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
+    const model = (...parts: THREE.BufferGeometry[]): Model => ({ geos: { paint: mergeAll(parts) } }) as unknown as Model;
+    const deck = at(2.2, 0.4, 3, 0, 3);
+    // Legs 0.2 wide at the lane's edges: a way through 1.6 wide under the deck.
+    const wide = laneReads(model(deck, at(0.2, 3, 0.4, -0.9, 1.5), at(0.2, 3, 0.4, 0.9, 1.5)), 1, 4, COLUMN)[0];
+    expect(readsBlocked(wide)).toMatch(/opening/);
+    // Legs 0.6 wide either side of the middle, one ahead of the other: 0.2 between them, 0.2 at each edge.
+    const close = laneReads(model(deck, at(0.6, 3, 0.4, -0.4, 1.5, -1), at(0.6, 3, 0.4, 0.4, 1.5, 1)), 1, 4, COLUMN)[0];
+    expect(readsBlocked(close)).toBeNull();
+    // A cone alone in the lane: nothing over the road beside it, so no opening, and all it spans is met.
+    expect(readsBlocked(laneReads(model(at(0.4, 0.7, 0.4, 0, 0.35)), 1, 4, COLUMN)[0])).toBeNull();
+    // Something beyond the far end of its box does not close the lane.
+    expect(readsBlocked(laneReads(model(deck, at(2.0, 3, 0.4, 0, 1.5, -9)), 1, 4, COLUMN)[0])).toMatch(/opening/);
+  });
 
   it('for the huge ladder: the pillar, the freight pods, the crane, the billboard, the rocket and the spires', () => {
     const bad: string[] = [];
