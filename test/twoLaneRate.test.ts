@@ -23,7 +23,8 @@ import { BILLION_LADDERS, tuning, type Tuning } from '../src/sim/tuning';
 // (Without the mechs that stomp a foot into an open lane: they add pairs of their own, tuning.mechStomp; nor long vehicles
 // on a diagonal, 2026-12-10: they take rows' things of 37 to 61 before pairs can; these rates are the pairs'.)
 // (and the runs as they were before riders kept the last lane through open, rules 14: the rates were measured on them)
-const CITY = { ...tuning, hyperspace: false, mechStomp: 0, wideVehicles: 0, diagonalPairs: 0, riderKeepsWay: false };
+// (nor the lone mechs standing over two lanes, rules 16: pairs of their own too)
+const CITY = { ...tuning, hyperspace: false, mechStomp: 0, wideVehicles: 0, diagonalPairs: 0, riderKeepsWay: false, mechPairs: 0 };
 // (picking by place among the primes, the ladders' rest as they were to a billion: the extra big obstacles end at 200)
 const IDX = { ...CITY, ...BILLION_LADDERS, levelScale: 'index' as const };
 

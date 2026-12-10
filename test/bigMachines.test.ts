@@ -36,7 +36,7 @@ const NO_GIANTS = { mechGiants: 0, liftOpens: false };
 // (and before the walking mechs, 2026-12-10, rules 11: they hold with them off)
 const NO_WALK = { mechWalk: 0, mechStandFoot: 1 };
 // (and before riders and cars kept the last lane through open, 2026-12-10, rules 14: they hold with that off)
-const NO_WAY = { riderKeepsWay: false };
+const NO_WAY = { riderKeepsWay: false, mechPairs: 0 }; // (and no lone mechs standing over two lanes, rules 16)
 // (and before moving traffic, tuning.carTraffic, 2026-12-10: off in every recording but the last)
 const NO_TRAFFIC = { carTraffic: 0 };
 // (and from before long vehicles on a diagonal across two to four lanes, 2026-12-10, question 566: they hold with those off)
@@ -477,8 +477,10 @@ describe('switched off, and below 67', () => {
     // the game's tuning: recorded then.
     const STAND = { ...tuning, ...NO_WAY };
     expect([fingerprint(1, 200, STAND), fingerprint(3, 600, STAND), fingerprint(5, 1500, STAND)]).toEqual(GOLDEN_ON_FOOT_WALK);
-    // Riders and cars never shut the last lane through (Ed, 2026-12-10, rules 14), the game's tuning: recorded then.
-    expect([fingerprint(1, 200, tuning), fingerprint(3, 600, tuning), fingerprint(5, 1500, tuning)]).toEqual(GOLDEN_ON_WAY);
+    // Riders and cars never shut the last lane through (Ed, 2026-12-10, rules 14), the game's tuning then: recorded then
+    // (before lone mechs stood over two lanes, rules 16).
+    const WAY = { ...tuning, mechPairs: 0 };
+    expect([fingerprint(1, 200, WAY), fingerprint(3, 600, WAY), fingerprint(5, 1500, WAY)]).toEqual(GOLDEN_ON_WAY);
   });
 
   it('switches with the size classes', () => {

@@ -387,6 +387,11 @@ export const tuning = {
    * no foot moving. Walking mechs are unchanged. 1: every one, as before rules 13.
    */
   mechStandFoot: 0.2,
+  /**
+   * The share of lone one-lane heavy-industry machines and titans that stand over two lanes (mechPairUp; Ed, 2026-12-10,
+   * question 595), by hash; 0 for codes made before rules 16.
+   */
+  mechPairs: 0.75,
   mechWalkSpeed: 2,
   mechWalkReach: 20,
   footLead: 1.5,

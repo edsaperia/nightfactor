@@ -27,7 +27,7 @@ const TEN_BILLION = 10000000005; // 3 · 5 · 666,666,667
 // (its recordings are from before moving traffic, tuning.carTraffic, 2026-12-10: off here)
 // (fighting pairs placed on purpose, tuning.duelPairs, came after every recording here: off; and the giant mechs, with a
 // lifting foot never relied on, rules 10: off)
-const OFF = { ...tuning, hyperspace: false, carTraffic: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mechWalk: 0, mechStandFoot: 1 };
+const OFF = { ...tuning, hyperspace: false, carTraffic: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mechWalk: 0, mechStandFoot: 1, mechPairs: 0 };
 const LEFT: Intent = { type: 'lane', dir: -1 };
 const RIGHT: Intent = { type: 'lane', dir: 1 };
 
@@ -480,7 +480,8 @@ describe('switched off', () => {
     // (and from before mechs stomped and lifted their feet, 2026-12-10: they hold with those off)
     // (and from before long vehicles on a diagonal across two to four lanes, 2026-12-10: they hold with those off)
     // (and from before fighting pairs were placed, 2026-12-10)
-    const PRE = { ...OFF, ...BILLION_LADDERS, mechStomp: 0, mechLift: 0, wideVehicles: 0, diagonalPairs: 0, duelPairs: 0 };
+    // (and from before lone mechs stood over two lanes, rules 16)
+    const PRE = { ...OFF, ...BILLION_LADDERS, mechStomp: 0, mechLift: 0, wideVehicles: 0, diagonalPairs: 0, duelPairs: 0, mechPairs: 0 };
     const BEFORE = { ...PRE, titanArches: 0, hugeVehicles: 0 };
     const OFF_IDX = { ...BEFORE, levelScale: 'index' as const };
     expect([fingerprint(1, BILLION, lead(OFF_IDX)), fingerprint(3, 4500000000001335, lead(OFF_IDX))]).toEqual(GOLDEN_MAIN);
@@ -518,7 +519,7 @@ describe('switched off', () => {
 
   it('changes nothing in a run that stays below ten billion (or a billion, where it began until 2026-12-10)', () => {
     // (OFF has moving traffic off as well, for its recordings: put back as the game has it)
-    const OFF_HERE = { ...OFF, carTraffic: tuning.carTraffic, duelPairs: tuning.duelPairs, mechGiants: tuning.mechGiants, liftOpens: tuning.liftOpens, mechWalk: tuning.mechWalk, mechStandFoot: tuning.mechStandFoot };
+    const OFF_HERE = { ...OFF, carTraffic: tuning.carTraffic, duelPairs: tuning.duelPairs, mechGiants: tuning.mechGiants, liftOpens: tuning.liftOpens, mechWalk: tuning.mechWalk, mechStandFoot: tuning.mechStandFoot, mechPairs: tuning.mechPairs };
     expect(fingerprint(2, 999999937, tuning)).toBe(fingerprint(2, 999999937, OFF_HERE));
     expect(fingerprint(2, 9999999967, tuning)).toBe(fingerprint(2, 9999999967, OFF_HERE));
   });
