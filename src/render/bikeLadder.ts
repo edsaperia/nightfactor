@@ -135,7 +135,7 @@ export const FAMILIES: readonly Family[] = ['scooter', 'street', 'cruiser', 'sup
 
 /**
  * How far below an era's first number the number must fall before the bikes go back to the era before
- * (0.9: an exo formation turns back into today's bikes below 90, not at 99).
+ * (0.9: an exo formation, from 46, turns back into today's bikes only below 41.4, so at 41, not at 45).
  */
 export const ERA_BACK = 0.9;
 
