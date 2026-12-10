@@ -3362,6 +3362,7 @@ function footUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
       if (!b || b.foot) continue;
       const h = hash3(s.seed, a.row, a.lane ^ 0x1f7e);
       if (h % 1000 >= t.mechLift * 1000) continue;
+      if (!footMayMove(s, t, a.row, a.d, a.kind, a.lane, b.lane)) continue;
       a.foot = b.foot = { kind: 'lift', lane: (h >> 10) % 2 ? b.lane : a.lane, done: false };
     }
   }
@@ -3396,6 +3397,7 @@ function footUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
       if (!steady) continue;
       if (nearRamp(s, t, lane, a.d, reach) || nearRamp(s, t, a.lane, a.d, reach) || a.d - reach <= s.clearRoadTo || onDrawbridge(s, t, a.d, reach)) continue;
       if (t.hyperspace && nearHyperspace(s, a.d - reach - 50, a.d + reach + 50)) continue;
+      if (!footMayMove(s, t, a.row, a.d, cls, lo, lo + 1)) continue;
       const up = primeAbove(a.level, 0);
       // (its foot lane the next prime of its class; a staged mech's, simply the next prime)
       const level = a.cls || classForLevel(up, true) === cls ? up : prevPrime(a.level - 1);
@@ -3673,36 +3675,56 @@ export function placeGiant(s: SimState, n: 3 | 4 | 5, left: number, d: number, g
  * stands; it halts for good at its foot's distance, before anything is met.
  */
 function walkUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]): void {
-  const W = t.mechWalkReach;
   for (const a of row) {
     if ((a.kind !== 'industry' && a.kind !== 'titan') || a.pair === undefined || a.pairLane === undefined || a.pairLane < a.lane || a.walk || a.trio || a.wall !== undefined) continue;
     const b = row.find((o) => o.id === a.pair);
     if (!b || b.walk) continue;
-    const h = hash3(s.seed, a.row, a.lane ^ 0x3a1c);
-    if (h % 1000 >= t.mechWalk * 1000) continue;
-    const dir: 1 | -1 = (h >> 10) % 2 ? 1 : -1;
-    const reach = reachOf(a.kind);
-    const lo = Math.min(a.d, a.d + dir * W);
-    const hi = Math.max(a.d, a.d + dir * W);
-    // (away, only where the next row, placed a row's gap on, stays clear of it at its furthest)
-    if (dir > 0 && rowGapNow(s, t) < W + 2 * reach + 10) continue;
-    const others = [...s.obstacles, ...row].filter((o) => o !== a && o !== b && o.row !== a.row);
-    if (others.some((o) => o.d + reachOf(o.kind) + reach + 5 > lo && o.d - reachOf(o.kind) - reach - 5 < hi)) continue;
-    if (lo - reach - 3 <= s.clearRoadTo) continue;
-    if ([a.lane, b.lane].some((lane) => nearRamp(s, t, lane, (lo + hi) / 2, reach + W / 2 + 3))) continue;
-    if (onDrawbridge(s, t, (lo + hi) / 2, reach + W / 2 + 3)) continue;
-    if (t.hyperspace && nearHyperspace(s, lo - reach - 50, hi + reach + 50)) continue;
-    if (s.fork && hi + reach + 3 >= s.fork.d - 60) continue;
-    let steady = true;
-    for (const dd of [lo - reach - 3, (lo + hi) / 2, hi + reach + 3]) {
-      const r = roadAt(s, dd);
-      if (a.lane < r.left || b.lane > r.right) steady = false;
-    }
-    if (!steady) continue;
+    const dir = walkWay(s, t, a.row, a.d, a.kind, a.lane, b.lane, t.mechWalk);
+    if (dir === null) continue;
     void branches;
     a.walk = { dir, from: a.d };
     b.walk = { dir, from: b.d };
   }
+}
+
+/**
+ * Which way a two-lane mech piece of row `rowIdx` at `d`, over lanes `lo` and `hi`, walks (walkUp), or null where it
+ * stands: by hash, `share` of them, and only where every rule holds over the whole stretch it can walk.
+ */
+function walkWay(s: SimState, t: Tuning, rowIdx: number, d: number, kind: ObstacleKind, lo: number, hi: number, share: number): 1 | -1 | null {
+  const W = t.mechWalkReach;
+  const h = hash3(s.seed, rowIdx, lo ^ 0x3a1c);
+  if (h % 1000 >= share * 1000) return null;
+  const dir: 1 | -1 = (h >> 10) % 2 ? 1 : -1;
+  const reach = reachOf(kind);
+  const from = Math.min(d, d + dir * W);
+  const to = Math.max(d, d + dir * W);
+  // (away, only where the next row, placed a row's gap on, stays clear of it at its furthest)
+  if (dir > 0 && rowGapNow(s, t) < W + 2 * reach + 10) return null;
+  if (s.obstacles.some((o) => o.row !== rowIdx && o.d + reachOf(o.kind) + reach + 5 > from && o.d - reachOf(o.kind) - reach - 5 < to)) return null;
+  if (from - reach - 3 <= s.clearRoadTo) return null;
+  if ([lo, hi].some((lane) => nearRamp(s, t, lane, (from + to) / 2, reach + W / 2 + 3))) return null;
+  if (onDrawbridge(s, t, (from + to) / 2, reach + W / 2 + 3)) return null;
+  if (t.hyperspace && nearHyperspace(s, from - reach - 50, to + reach + 50)) return null;
+  if (s.fork && to + reach + 3 >= s.fork.d - 60) return null;
+  for (const dd of [from - reach - 3, (from + to) / 2, to + reach + 3]) {
+    const r = roadAt(s, dd);
+    if (lo < r.left || hi > r.right) return null;
+  }
+  return dir;
+}
+
+/**
+ * Whether a two-lane mech piece of row `rowIdx` over lanes `lo` and `hi` may have a moving foot (footUp; Ed,
+ * 2026-12-10: "Make the previous stomping and lifting machines much less common", "No, I mean just the previous machine
+ * with the spinning light on it"): where it will walk (walkUp's own decision, by `mechWalk`), always; standing, only
+ * `mechStandFoot` of them, by hash (otherwise it is a plain mech: no moving foot, no beacons). 1: every one, as before
+ * rules 13.
+ */
+function footMayMove(s: SimState, t: Tuning, rowIdx: number, d: number, kind: ObstacleKind, lo: number, hi: number): boolean {
+  if (t.mechStandFoot >= 1) return true;
+  if (bigMachines(t) && t.mechWalk > 0 && walkWay(s, t, rowIdx, d, kind, lo, hi, t.mechWalk) !== null) return true;
+  return hash3(s.seed, rowIdx, lo ^ 0x5fa7) % 1000 < t.mechStandFoot * 1000;
 }
 
 /**

@@ -1008,7 +1008,40 @@ describe('walking mechs', () => {
     }
   });
 
-  it('switched off (and on codes made before rules 11), none walks', () => {
+  it('a standing mech keeps its moving foot only mechStandFoot of the time (none at 0); the walkers as they were', () => {
+    const count = (over: object): { standing: number; walking: number } => {
+      let standing = 0;
+      let walking = 0;
+      for (const [seed, n] of [[3, 163], [5, 163], [11, 3e6], [13, 2e9]] as const) {
+        const t = { ...tuning, ...over, startScore: n, hyperspace: false };
+        const s = createState(seed, t);
+        const seen = new Set<number>();
+        for (let i = 0; i < 120 / STEP; i++) {
+          s.alive = true;
+          step(s, [], t);
+          for (const o of s.obstacles) {
+            if (!o.foot || o.giant || seen.has(o.id)) continue;
+            seen.add(o.id);
+            if (o.walk) walking++;
+            else standing++;
+          }
+        }
+      }
+      return { standing, walking };
+    };
+    const none = count({ mechStandFoot: 0 });
+    expect(none.standing).toBe(0);
+    expect(none.walking).toBeGreaterThan(10);
+    const now = count({});
+    const before = count({ mechStandFoot: 1 });
+    // (rules 12: every one that did not walk stood with its foot)
+    expect(now.standing).toBeLessThan(before.standing * 0.4);
+    expect(now.standing).toBeGreaterThan(0);
+    expect(now.walking).toBeGreaterThanOrEqual(before.walking * 0.8);
+    expect(now.walking).toBeLessThanOrEqual(before.walking * 1.2);
+  });
+
+  it('switched off (and on codes made before rules 12), none walks', () => {
     let any = false;
     watch(1, 2e9, 60, () => undefined);
     const t = { ...tuning, mechWalk: 0, startScore: 2e9, hyperspace: false };

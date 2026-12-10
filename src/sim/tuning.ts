@@ -342,6 +342,13 @@ export const tuning = {
    * fairness rule holds over the whole stretch it can walk (sim.ts walkUp). 0: none, and a seeded run is as before.
    */
   mechWalk: 0.5,
+  /**
+   * The share of the standing stomping and lifting mechs (those that do not walk) which keep their moving foot and
+   * its spinning beacons (Ed, 2026-12-10: "Make the previous stomping and lifting machines much less common", "No, I
+   * mean just the previous machine with the spinning light on it"; rules 13): a fifth. The rest stand as plain mechs,
+   * no foot moving. Walking mechs are unchanged. 1: every one, as before rules 13.
+   */
+  mechStandFoot: 0.2,
   mechWalkSpeed: 2,
   mechWalkReach: 20,
   footLead: 1.5,

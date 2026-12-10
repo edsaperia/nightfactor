@@ -34,7 +34,7 @@ const NO_FEET = { mechStomp: 0, mechLift: 0 };
 // (and before the giant mechs and a lifting foot counted as an open lane, 2026-12-10, rules 10: they hold with those off)
 const NO_GIANTS = { mechGiants: 0, liftOpens: false };
 // (and before the walking mechs, 2026-12-10, rules 11: they hold with them off)
-const NO_WALK = { mechWalk: 0 };
+const NO_WALK = { mechWalk: 0, mechStandFoot: 1 };
 // (and before moving traffic, tuning.carTraffic, 2026-12-10: off in every recording but the last)
 const NO_TRAFFIC = { carTraffic: 0 };
 // (and from before long vehicles on a diagonal across two to four lanes, 2026-12-10, question 566: they hold with those off)
@@ -468,8 +468,12 @@ describe('switched off, and below 67', () => {
     // The giant mechs, and a lifting foot counted as an open lane (Ed, 2026-12-10, rules 10): recorded then.
     const GIANTS = { ...tuning, ...NO_WALK };
     expect([fingerprint(1, 200, GIANTS), fingerprint(3, 600, GIANTS), fingerprint(5, 1500, GIANTS)]).toEqual(GOLDEN_ON_GIANTS);
-    // The walking mechs (Ed, 2026-12-10, rules 11), the game's tuning: recorded then.
-    expect([fingerprint(1, 200, tuning), fingerprint(3, 600, tuning), fingerprint(5, 1500, tuning)]).toEqual(GOLDEN_ON_WALK);
+    // The walking mechs (Ed, 2026-12-10, rules 12): recorded then.
+    const WALK = { ...tuning, mechStandFoot: 1 };
+    expect([fingerprint(1, 200, WALK), fingerprint(3, 600, WALK), fingerprint(5, 1500, WALK)]).toEqual(GOLDEN_ON_WALK);
+    // Standing stompers and lifters (the machines with the spinning light) a fifth as common (Ed, 2026-12-10, rules 13),
+    // the game's tuning: recorded then.
+    expect([fingerprint(1, 200, tuning), fingerprint(3, 600, tuning), fingerprint(5, 1500, tuning)]).toEqual(GOLDEN_ON_FOOT_WALK);
   });
 
   it('switches with the size classes', () => {
@@ -520,3 +524,4 @@ const GOLDEN_ON_GIANTS = ['292:3563610047:9975.216', '259:2795834319:11152.564',
 
 /** The walking mechs (Ed, 2026-12-10, rules 11). */
 const GOLDEN_ON_WALK = ['292:901151697:9975.216', '259:3163867983:11152.564', '296:525626419:12134.524'];
+const GOLDEN_ON_FOOT_WALK = ['288:3966135389:9975.216', '257:4125156290:11152.564', '293:3940733167:12134.524'];
