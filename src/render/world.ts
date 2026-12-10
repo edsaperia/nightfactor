@@ -212,6 +212,56 @@ export function makeGroundGlow(tex: THREE.Texture, color: number, w: number, l: 
   return mesh;
 }
 
+/** How `edgeParts` makes a long thing follow one edge of its road (World's `followEdge`). */
+type FollowEdge = (mat: THREE.Material, side: number, options?: { dashed?: boolean; flat?: boolean; seam?: 'yield' | 'end' }) => THREE.Material;
+
+/**
+ * What stands along one edge of a road ribbon (side -1 left, 1 right): the barrier, its neon strip in the edge's
+ * colour, and the strip's wash of light on the road beside it. The same for your road (`main`) and a side road, so
+ * the barrier between a fork's two branches looks the same whichever branch you are on (Ed, 2026-12-10, seed 6046:
+ * "depending on which path you are on the barrier changes look"). Before, only your road's barriers had the wash:
+ * swapping branches at the fork moved the glow from one of the two barriers along the divide to the other.
+ * The only difference left: a side road's parts come out of the far mist (as the road itself does) and are left out
+ * of the wet road's reflection (quality 3), which mirrors your road's plane only.
+ */
+export function edgeParts(o: {
+  side: -1 | 1;
+  main: boolean;
+  barrierGeo: THREE.BufferGeometry;
+  stripGeo: THREE.BufferGeometry;
+  glowTex: THREE.Texture;
+  roadLength: number;
+  along: number;
+  roadZ: number;
+  color: THREE.Color;
+  tint: (target: THREE.Color, src: THREE.Color, k: number) => void;
+  follow: FollowEdge;
+}): THREE.Mesh[] {
+  const { side, main } = o;
+  const seam = main ? ('yield' as const) : undefined;
+  const label = `${side < 0 ? 'left' : 'right'}${main ? '' : ' (side)'}`;
+  const barrier = new THREE.Mesh(o.barrierGeo, o.follow(new THREE.MeshStandardMaterial({ color: 0x2a2833, roughness: 0.8 }), side, { seam }));
+  barrier.position.set(side * 0.25, 0.5, o.roadZ);
+  barrier.name = `barrier ${label}`;
+  const stripMat = new THREE.MeshBasicMaterial();
+  o.tint(stripMat.color, o.color, 1.1);
+  const strip = new THREE.Mesh(o.stripGeo, o.follow(stripMat, side, { dashed: true, seam }));
+  strip.position.set(side * -0.02, 0.8, o.roadZ);
+  strip.name = `neon strip ${label}`;
+  const wash = makeGroundGlow(o.glowTex, o.color.getHex(), 5, o.roadLength, 0.08, o.along, false);
+  const washMat = wash.material as THREE.MeshBasicMaterial;
+  o.tint(washMat.color, o.color, 0.08);
+  o.follow(washMat, side, { flat: true });
+  // On a side road the wash keeps as clear of its road as yours does of yours (surfaces.ts).
+  const surface = main ? SURFACES.edgeWash : SURFACES.edgeWashSide;
+  applySurfaceOffset(washMat, surface);
+  wash.position.set(0, surface.lift, o.roadZ);
+  wash.name = `edge wash ${label}`;
+  // (The wash is out of the reflection already, as every glow lying on the road is: makeGroundGlow.)
+  if (!main) for (const m of [barrier, strip]) m.layers.set(NO_REFLECT);
+  return [barrier, strip, wash];
+}
+
 /** Asphalt grain. Lane markings are painted by the road shader, since lanes come and go. */
 /** Worn asphalt: coarse aggregate, cracks, tar-sealed repairs, patches and stains. Tiles in both directions. */
 function makeRoadTexture(): THREE.Texture {
@@ -716,31 +766,15 @@ export class World {
         };
       }
 
-      // Barriers with a neon strip each side, built on the centre line and pushed out to the edges by their shaders.
-      for (const side of [-1, 1]) {
-        const barrier = new THREE.Mesh(
-          barrierGeo,
-          followEdge(new THREE.MeshStandardMaterial({ color: 0x2a2833, roughness: 0.8 }), side, { seam: main ? 'yield' : undefined }),
-        );
-        barrier.position.set(side * 0.25, 0.5, roadZ);
-        const edgeColor = side < 0 ? live.edgeLeft.color : live.edgeRight.color;
-        const stripMat = new THREE.MeshBasicMaterial({ color: edgeColor.clone().multiplyScalar(1.1) });
-        tints.add(stripMat.color, edgeColor, 1.1);
-        const strip = new THREE.Mesh(stripGeo, followEdge(stripMat, side, { dashed: true, seam: main ? 'yield' : undefined }));
-        strip.position.set(side * -0.02, 0.8, roadZ);
-        barrier.name = `barrier ${side < 0 ? 'left' : 'right'}${main ? '' : ' (side)'}`;
-        strip.name = `neon strip ${side < 0 ? 'left' : 'right'}${main ? '' : ' (side)'}`;
-        meshes.push(barrier, strip);
-        if (main) {
-          const wash = makeGroundGlow(this.glowTex, edgeColor.getHex(), 5, this.roadLength, 0.08, ALONG, false);
-          tints.add((wash.material as THREE.MeshBasicMaterial).color, edgeColor, 0.08);
-          followEdge(wash.material as THREE.Material, side, { flat: true });
-          wash.position.set(0, SURFACES.edgeWash.lift, roadZ);
-          wash.name = `edge wash ${side < 0 ? 'left' : 'right'}`;
-          meshes.push(wash);
-        } else {
-          for (const m of [barrier, strip]) m.layers.set(NO_REFLECT);
-        }
+      // Barriers with a neon strip and its wash of light each side, built on the centre line and pushed out to the
+      // edges by their shaders: the same on your road and a side road (edgeParts).
+      for (const side of [-1, 1] as const) {
+        meshes.push(...edgeParts({
+          side, main, barrierGeo, stripGeo, glowTex: this.glowTex, roadLength: this.roadLength, along: ALONG, roadZ,
+          color: side < 0 ? live.edgeLeft.color : live.edgeRight.color,
+          tint: (target, src, k) => tints.add(target, src, k),
+          follow: followEdge,
+        }));
       }
       // The end of the barrier along a merge's seam: the same barrier and strip, moved to whichever side the seam is on.
       let seamEnd: Strip['seamEnd'];
