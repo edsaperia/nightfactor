@@ -246,7 +246,8 @@ describe('two-lane obstacles', () => {
 
 describe('mixed smash walls', () => {
   // (Without the extra big obstacles below 200, tuning.bigVariety: they came after this was measured.)
-  const WALLS = { ...tuning, wallGapMin: 6, wallGapMax: 8, wallFirstRow: 4, wallFirstSpread: 2, bigVariety: 0 };
+  // (and the runs as before riders kept the last lane through, rules 14: the share was measured on them)
+  const WALLS = { ...tuning, wallGapMin: 6, wallGapMax: 8, wallFirstRow: 4, wallFirstSpread: 2, bigVariety: 0, riderKeepsWay: false };
 
   it.each([
     ['with the old fairness rule, keeps it fair', true],

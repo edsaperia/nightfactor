@@ -194,8 +194,9 @@ describe('nothing is placed on an open drawbridge', () => {
   });
 
   it('the drawing draws the rules\' crossings, its share (look.rivers) leaving some out', () => {
-    // (Recorded before the extra big obstacles below 200: on this seed they leave all three crossings in.)
-    const t = { ...tuning, bigVariety: 0 };
+    // (Recorded before the extra big obstacles below 200: on this seed they leave all three crossings in. And before riders
+    // kept the last lane through, rules 14, which moves the forks and so the crossings: off here.)
+    const t = { ...tuning, bigVariety: 0, riderKeepsWay: false };
     const run = ride(2, t, 40000);
     const all = new RiverPlanner();
     const half = new RiverPlanner();

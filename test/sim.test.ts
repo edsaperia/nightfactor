@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { swipeToIntent } from '../src/input/input';
 import { factorise, nthPrime, primeCountUpTo, primeIndex } from '../src/sim/primes';
 import {
-  bikeLanes, createState, footDistance, forkBranches, placeRamp, TOP_LEVEL, kindForLevel, OBSTACLE_LADDER, OBSTACLE_SCALE, OBSTACLE_SHAPE, obstacleHeight, roadAt, roadLaneCount, roadView,
+  bikeLanes, createState, footDistance, forkBranches, moves, placeRamp, TOP_LEVEL, kindForLevel, OBSTACLE_LADDER, OBSTACLE_SCALE, OBSTACLE_SHAPE, obstacleHeight, roadAt, roadLaneCount, roadView,
   sizeForLevel, stackHeight, step, STEP,
   type Intent, type SimEvent, type SimState,
 } from '../src/sim/sim';
@@ -978,9 +978,10 @@ describe('walking mechs', () => {
           if (s.fork && s.fork.d > s.dist) expect(o.d + reach).toBeLessThan(s.fork.d - 60);
           // Clear of every jump ramp's lanes and stretch.
           for (const r of s.ramps) if (Math.abs(r.lane - o.lane) < 0.6) expect(Math.abs(r.d - o.d)).toBeGreaterThan(reach);
-          // Never upon another row's obstacles in any lane: the rows keep their gaps.
+          // Never upon another row's obstacles in any lane: the rows keep their gaps. (Not riders and running cars: they
+          // move on their own, and since rules 14 one may hold back short of a place it would shut, beside a walker.)
           for (const x of s.obstacles) {
-            if (x.row === o.row || x.d < s.dist) continue;
+            if (x.row === o.row || x.d < s.dist || moves(x)) continue;
             const rx = OBSTACLE_SHAPE[x.kind].halfLength * OBSTACLE_SCALE;
             expect(Math.abs(x.d - o.d), `walker ${o.id} and ${x.id}`).toBeGreaterThan(reach + rx);
           }
@@ -1013,7 +1014,8 @@ describe('walking mechs', () => {
       let standing = 0;
       let walking = 0;
       for (const [seed, n] of [[3, 163], [5, 163], [11, 3e6], [13, 2e9]] as const) {
-        const t = { ...tuning, ...over, startScore: n, hyperspace: false };
+        // (counted on the runs as they were before riders kept the last lane through open, rules 14)
+        const t = { ...tuning, riderKeepsWay: false, ...over, startScore: n, hyperspace: false };
         const s = createState(seed, t);
         const seen = new Set<number>();
         for (let i = 0; i < 120 / STEP; i++) {

@@ -12,7 +12,7 @@ import { classForLevel } from '../src/sim/sizeClasses';
 import { tuning } from '../src/sim/tuning';
 
 // (recorded before moving traffic, tuning.carTraffic, 2026-12-10: off here)
-const OFF = { ...tuning, bigVariety: 0, carTraffic: 0, mergeFair: false }; // (rows past a merge kept reachable came after, rules 11)
+const OFF = { ...tuning, bigVariety: 0, carTraffic: 0, mergeFair: false, riderKeepsWay: false }; // (rows past a merge kept reachable came after, rules 11; riders keeping the last lane through, rules 14)
 const OFTEN = { ...tuning, bigVariety: 5 };
 
 function fingerprint(seed: number, t: typeof tuning): string {

@@ -174,6 +174,16 @@ export const tuning = {
   trafficFairTime: 1.0,
   /** metres of clear road a car keeps to anything ahead in its lane: it slows to stop short of a still thing, or to follow a moving one */
   trafficFollowGap: 4,
+  /**
+   * An enemy rider or a running car never shuts the last lane through (Ed, 2026-12-10, "Another unfair placement": seed
+   * 51996, a 7 swerved out from behind a 67 truck into the only other lane of a two-lane branch and rode up to 4 m short
+   * of the truck's row, so a pack of 2s met both lanes shut at once). Where everything else ahead shuts every other lane
+   * of its road, it does not steer into the lane left open within `riderWayTime` seconds of your riding (plus the
+   * things' and your bike's lengths) of that place, nor ride up that close to it in that lane: it brakes behind what it
+   * meant to swerve round, or holds back. Off for codes made on rules before 14.
+   */
+  riderKeepsWay: true,
+  riderWayTime: 0.5,
 
   /** a bike's own collision box: half length, metres, and half width, metres on a 2.4 m lane (it scales with the lane: HIT_LANE in sim.ts) */
   bikeHalfLength: 0.85,

@@ -162,8 +162,8 @@ describe('river crossings over seeded runs', () => {
     // (Held at the obstacles of rules 9: the crossings follow the merges, which follow the run's random numbers, so any
     // rule that changes a row moves them. With the giant mechs and lifts counted open, rules 10, these twelve runs had a
     // crossing every 8.6 km rather than about 7; the river's own rules are unchanged. Register #12, "Forks share the
-    // obstacle rows' random numbers".)
-    const t = { ...baseTuning, mechGiants: 0, liftOpens: false };
+    // obstacle rows' random numbers". Likewise riders keeping the last lane through, rules 14: off here.)
+    const t = { ...baseTuning, mechGiants: 0, liftOpens: false, riderKeepsWay: false };
     const s: SimState = createState(seed, t);
     const planner = new RiverPlanner();
     const forks = new Map<number, number>();

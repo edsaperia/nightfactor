@@ -1822,6 +1822,7 @@ function addBigVariety(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSe
  */
 function moveRiders(s: SimState, t: Tuning): void {
   let ranOff = false;
+  gatherWay(s, t);
   for (const o of s.obstacles) {
     if (o.kind === 'traffic') {
       if (moveCar(s, t, o)) ranOff = true;
@@ -1878,12 +1879,15 @@ function moveRiders(s: SimState, t: Tuning): void {
     // Never as fast as you while you're riding: you always catch them eventually.
     const cap = s.alive ? Math.max(0, s.speed - t.riderBelow) : t.riderAfterCrash;
     // (and never into the back of a running car: tuning.carTraffic; none, with it off)
-    const want = followCap(s, t, o, Math.min(o.targetV, cap), true);
+    const want = wayCap(s, t, o, followCap(s, t, o, Math.min(o.targetV, cap), true));
     o.v += Math.max(-9 * STEP, Math.min(5 * STEP, want - o.v));
     o.d += o.v * STEP;
 
     if (o.signal > 0) {
       o.signal = Math.max(0, o.signal - STEP);
+    } else if (o.lane !== o.targetLane && Number.isInteger(o.lane) && !keepsWay(s, t, o, o.targetLane)) {
+      // (the indicating is over, and the lane would now shut the last way through: called off)
+      o.targetLane = o.lane;
     } else if (o.lane !== o.targetLane) {
       const move = STEP / t.riderLaneChangeTime;
       o.lane += Math.max(-move, Math.min(move, o.targetLane - o.lane));
@@ -1974,7 +1978,7 @@ function moveCar(s: SimState, t: Tuning, o: Obstacle): boolean {
   // Never as fast as you while you're riding; short of anything ahead in its lane; never into hyperspace.
   const cap = s.alive ? Math.max(0, s.speed - t.riderBelow) : t.trafficAfterCrash;
   if (t.hyperspace && inHyperspace(s, o.d + reach + 20)) stop = true;
-  const want = stop ? 0 : followCap(s, t, o, Math.min(o.targetV, cap), false);
+  const want = stop ? 0 : wayCap(s, t, o, followCap(s, t, o, Math.min(o.targetV, cap), false));
   o.v += Math.max(-9 * STEP, Math.min(4 * STEP, want - o.v));
   o.d += o.v * STEP;
 
@@ -1982,7 +1986,7 @@ function moveCar(s: SimState, t: Tuning, o: Obstacle): boolean {
     o.signal = Math.max(0, o.signal - STEP);
   } else if (o.lane !== o.targetLane) {
     // The indicating is over: the move starts only if the lane is still free and it is still fair to you.
-    if (!crossing && (!carLaneFree(s, t, o, o.targetLane) || unfairFor(s, t, o, o.targetLane))) {
+    if (!crossing && (!carLaneFree(s, t, o, o.targetLane) || unfairFor(s, t, o, o.targetLane) || !keepsWay(s, t, o, o.targetLane))) {
       o.targetLane = o.lane;
     } else {
       if (!crossing) {
@@ -2046,6 +2050,120 @@ function followCap(s: SimState, t: Tuning, o: Obstacle, want: number, carsOnly: 
     const clear = b.d - reachOf(b.kind) - front - t.trafficFollowGap;
     want = Math.min(want, Math.max(0, bv + (clear > 0 ? Math.sqrt(2 * 6 * clear) : 0)));
   }
+  return want;
+}
+
+/**
+ * Everything solid on the road not yet passed, gathered once a step by moveRiders for shutPlaces (tuning.riderKeepsWay):
+ * in order along the road, with where each was and its lane at the start of the step, and the lane of its passage
+ * (a titan arch's or a giant mech's open middle; NaN for none).
+ */
+const wayPool: Obstacle[] = [];
+let wayD = new Float64Array(64);
+let wayLane = new Float64Array(64);
+let wayPass = new Float64Array(64);
+/** shutPlaces' scratch: which lanes of a road are shut (index from the road's left lane). */
+const wayShut = new Uint8Array(64);
+
+function gatherWay(s: SimState, t: Tuning): void {
+  wayPool.length = 0;
+  if (!t.riderKeepsWay || !s.obstacles.some(moves)) return;
+  for (const c of s.obstacles) if (!c.passed && !footOpen(c)) wayPool.push(c);
+  const n = wayPool.length;
+  if (wayD.length < n) {
+    wayD = new Float64Array(n * 2);
+    wayLane = new Float64Array(n * 2);
+    wayPass = new Float64Array(n * 2);
+  }
+  // In order along the road (insertion: the obstacles are nearly in order already), ties by id.
+  for (let i = 1; i < n; i++) {
+    const c = wayPool[i];
+    let j = i - 1;
+    while (j >= 0 && (wayPool[j].d > c.d || (wayPool[j].d === c.d && wayPool[j].id > c.id))) {
+      wayPool[j + 1] = wayPool[j];
+      j--;
+    }
+    wayPool[j + 1] = c;
+  }
+  for (let i = 0; i < n; i++) {
+    const c = wayPool[i];
+    wayD[i] = c.d;
+    wayLane[i] = c.lane;
+    wayPass[i] = passageOf(c) ?? NaN;
+  }
+}
+
+/** The first of wayPool at or past d along the road. */
+function wayFrom(d: number): number {
+  let lo = 0;
+  let hi = wayPool.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (wayD[mid] < d) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/**
+ * The places where everything else on the road shuts every lane but `lane` of the road `o` is on (tuning.riderKeepsWay),
+ * between `lo` and `hi` along the road: for each, `each` is told where it is and how close `o` may come to it in `lane`
+ * (the room to ride past `o` and change lane before it: riderWayTime of your riding, the two things' lengths and your
+ * bike's).
+ */
+function shutPlaces(s: SimState, t: Tuning, o: Obstacle, lane: number, lo: number, hi: number, each: (d: number, room: number) => void): void {
+  const base = reachOf(o.kind) + 2 * t.bikeHalfLength + s.speed * t.riderWayTime;
+  const n = wayPool.length;
+  for (let i = wayFrom(lo); i < n && wayD[i] < hi; i++) {
+    const bd = wayD[i];
+    if (bd <= lo || Math.abs(wayLane[i] - lane) < 0.6 || wayPool[i] === o) continue;
+    const room = base + reachOf(wayPool[i].kind);
+    const road = lanesFor(s, o, bd - o.d);
+    if (lane < road.left || lane > road.right || road.left === road.right) continue;
+    // (which lanes of the road something shuts near it; then whether that is every lane but `lane`)
+    const need = road.right - road.left;
+    let count = 0;
+    wayShut.fill(0, 0, need + 1);
+    for (let j = wayFrom(bd - room); j < n && wayD[j] < bd + room && count < need; j++) {
+      if (wayD[j] - bd <= -room) continue;
+      const cl = wayLane[j];
+      for (let l = Math.ceil(cl - 0.6); l <= cl + 0.6 && l <= road.right; l++) {
+        if (l === lane || l < road.left || wayShut[l - road.left] || Math.abs(cl - l) >= 0.6 || wayPass[j] === l || wayPool[j] === o) continue;
+        wayShut[l - road.left] = 1;
+        count++;
+      }
+    }
+    if (count === need) each(bd, room);
+  }
+}
+
+/** The longest reach of anything in the road, metres (a bound for the stretch shutPlaces looks at). */
+const WAY_REACH = Math.max(...(Object.keys(OBSTACLE_SHAPE) as ObstacleKind[]).map(reachOf));
+
+/** Whether `o` may steer into `lane` (tuning.riderKeepsWay): not where it would shut the last lane through, nor too close to such a place. */
+function keepsWay(s: SimState, t: Tuning, o: Obstacle, lane: number): boolean {
+  if (!t.riderKeepsWay) return true;
+  const brake = (o.v * o.v) / 12 + 4;
+  const ahead = reachOf(o.kind) + 2 * t.bikeHalfLength + s.speed * t.riderWayTime + WAY_REACH + brake;
+  let ok = true;
+  shutPlaces(s, t, o, lane, Math.max(s.dist, o.d - ahead), o.d + ahead, (d, room) => {
+    if (d - o.d < room + brake && o.d - d < room) ok = false;
+  });
+  return ok;
+}
+
+/** The speed `o` may ride at in its lane (tuning.riderKeepsWay): it holds back short of a place where it would shut the last lane through. */
+function wayCap(s: SimState, t: Tuning, o: Obstacle, want: number): number {
+  if (!t.riderKeepsWay || want <= 0) return want;
+  // (a place further on than the room plus the distance to slow from `want` could not lower it)
+  const ahead = reachOf(o.kind) + 2 * t.bikeHalfLength + s.speed * t.riderWayTime + WAY_REACH + (want * want) / 12 + 1;
+  const cap = (d: number, room: number) => {
+    const clear = d - room - o.d;
+    want = Math.min(want, clear > 0 ? Math.sqrt(2 * 6 * clear) : 0);
+  };
+  const here = Math.round(o.lane);
+  shutPlaces(s, t, o, here, o.d, o.d + ahead, cap);
+  if (o.targetLane !== here) shutPlaces(s, t, o, o.targetLane, o.d, o.d + ahead, cap);
   return want;
 }
 
@@ -2116,6 +2234,7 @@ function freeLaneBeside(s: SimState, o: Obstacle, t: Tuning, rng: Rng = s.rng): 
   for (const lane of options) {
     if (lane < Math.max(here.left, soon.left) || lane > Math.min(here.right, soon.right)) continue;
     if (nearRamp(s, t, lane, o.d + 20, car ? 30 + reachOf(o.kind) + o.v * (t.trafficSignalTime + t.trafficLaneChangeTime) : 30)) continue;
+    if (!keepsWay(s, t, o, lane)) continue;
     if (car) {
       if (carLaneFree(s, t, o, lane) && !unfairFor(s, t, o, lane)) return lane;
       continue;
