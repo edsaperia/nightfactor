@@ -32,7 +32,7 @@ import { PauseScene } from './render/pauseScene';
 import { BUILD, buildDefaults, changedSettings, debugLines, replayBlockers, snapshotSettings } from './debugLine';
 import { deviceNow } from './deviceInfo';
 import { installProgramShare } from './render/programShare';
-import { begin, end, fullText, loadDone, loadReport, scriptStarted, setWarmMode, summaryLine, watchCompiles, type LoadReport } from './loadProfile';
+import { begin, end, fullText, loadDone, loadReport, scriptStarted, setWarmMode, summaryLine, titleWarmBegin, titleWarmDone, watchCompiles, type LoadReport } from './loadProfile';
 import { endedText, startCrashLog, type Ended } from './crashLog';
 import { aheadCounts } from './audio/ahead';
 import { TextureCache } from './render/textureCache';
@@ -475,6 +475,25 @@ function handOver(): void {
 }
 function leaveTitle(withTutorial: boolean): void {
   if (mode !== 'title') return;
+  // No shader compiled in play: the title warm finished first, the button pulsing meanwhile (normally a moment).
+  if (warmLater && !titleWarmed) {
+    if (leavingFor !== null) return;
+    leavingFor = withTutorial;
+    const button = document.getElementById(withTutorial ? 'learn' : 'play');
+    button?.classList.add('readying');
+    view.hurryWarmUp();
+    // (then two frames more: the graphics card works through the hurried draw at the next frame, which should be the
+    // title card's, not the ride's first)
+    const frameDone = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    void (warmDone ?? Promise.resolve()).then(frameDone).then(frameDone).then(() => {
+      button?.classList.remove('readying');
+      const t = leavingFor ?? withTutorial;
+      leavingFor = null;
+      titleWarmed = true;
+      leaveTitle(t);
+    });
+    return;
+  }
   input.drain();
   hud.hideTitle();
   // After the ending the high score read QED until now: from here it counts this run's peak.
@@ -486,6 +505,8 @@ function leaveTitle(withTutorial: boolean): void {
     tutorial = new Tutorial(hud, state, tuning);
   } else beginRun();
 }
+/** Play or Tutorial pressed while the title warm was still going: which, until it is done. */
+let leavingFor: boolean | null = null;
 for (const [id, withTutorial] of [['play', false], ['learn', true]] as const) {
   const button = document.getElementById(id)!;
   button.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -789,25 +810,6 @@ function slow(seconds: number, floor: number): void {
   slowRamp = seconds * 0.7;
 }
 function frame(now: number): void {
-  // Before the first frame, behind the loading screen: its shaders compiled in parallel where the browser can
-  // (View.precompile), the frames waiting meanwhile (the curve draws in its own thread, or on the page between them).
-  if (!firstFrame && precompiling !== 'done' && loadingShowing()) {
-    if (precompiling === 'no') {
-      precompiling = 'going';
-      end('build');
-      begin('precompile');
-      const done = () => {
-        precompiling = 'done';
-        end('precompile');
-      };
-      view.precompile().then(done, done);
-    }
-    if (precompiling === 'going') {
-      last = now;
-      requestAnimationFrame(frame);
-      return;
-    }
-  }
   perfFrameStart();
   hud.setPausable(canPause());
   if (paused) {
@@ -937,7 +939,8 @@ function frame(now: number): void {
   // title-card camera), and the screen fades the city in once those frames come smoothly (src/loading.ts).
   // The quality ladder judges real frames only: none in slow motion or a hit-stop, and none until the
   // loading screen has gone and two more seconds have passed (the first draws of things are slow).
-  view.qualityHold = freeze > 0 || slowMo > 0;
+  // (nor while the title warm draws behind the title card: its frames are slow on purpose)
+  view.qualityHold = freeze > 0 || slowMo > 0 || view.warming;
   if (loadReadyCalled && !judging && !loadingShowing()) {
     judging = true;
     view.startJudging(performance.now() + 2000);
@@ -982,8 +985,23 @@ function frame(now: number): void {
     // Spread over frames behind the loading screen; all at once without one (the bench, the frame scripts).
     const how = warmUpMode(params);
     setWarmMode(how);
-    begin('shaders');
-    const warm = (how === 'off' ? Promise.resolve() : view.warmUp(loadingShowing(), how === 'full')).then(() => end('shaders'));
+    // Where the loading screen hands over to the title card, the warm-up's draw waits for it and is done behind it (the
+    // title warm); the samples and the compiling stay in the load, mostly while it waits for the fonts anyway. Play
+    // waits for whatever is left of the draw when it is pressed (leaveTitle). Ed's laptop, 2026-12-10: the draw was
+    // 5.4 s of a 22 s load.
+    warmLater = how === 'full' && loadingShowing() && mode === 'title' && tutorial === null;
+    let warm: Promise<unknown> = Promise.resolve();
+    if (how !== 'off') {
+      begin('shaders');
+      let compiled!: () => void;
+      const shadersIn = new Promise<void>((resolve) => (compiled = resolve));
+      const all = view.warmUp(loadingShowing(), how === 'full', { gate: warmLater ? titleUp : undefined, budgetMs: warmLater ? TITLE_WARM_MS : 0, compiled });
+      if (warmLater) {
+        // (the load waits for the compiling only; the draw is the title warm's)
+        warm = shadersIn.then(() => end('shaders'));
+        warmDone = all;
+      } else warm = all.then(() => end('shaders'));
+    }
     const fonts = Promise.all([numberFontLoaded, titleFontLoaded]);
     void fonts.then(() => end('fonts'));
     const patience = new Promise((resolve) => setTimeout(resolve, 4000));
@@ -1003,21 +1021,40 @@ function frame(now: number): void {
   requestAnimationFrame(frame);
 }
 let firstFrame = false;
-let precompiling: 'no' | 'going' | 'done' = 'no';
 /** The load's report once the loading screen has handed over (src/loadProfile.ts), and this browser's last one before. */
 let loadFinished: LoadReport | null = null;
 function finishLoad(): void {
-  loadFinished = loadDone();
+  loadFinished = loadDone(warmLater);
   startSounds();
   if (!loadFinished) return;
-  const line = summaryLine(loadFinished);
+  saveLoad(loadFinished);
+  if (!warmLater) return;
+  // The title warm: the rest of the warm-up, behind the title card.
+  titleWarmBegin();
+  openTitle();
+  void (warmDone ?? Promise.resolve()).then(() => {
+    titleWarmed = true;
+    const r = titleWarmDone();
+    if (r) saveLoad(r);
+  });
+}
+/** The load's line kept for the crash report and the next page's debug text; the whole breakdown with `?loadprofile`. */
+function saveLoad(r: LoadReport): void {
   try {
-    localStorage.setItem('nightfactor.load', JSON.stringify({ at: Date.now(), line }));
+    localStorage.setItem('nightfactor.load', JSON.stringify({ at: Date.now(), line: summaryLine(r) }));
   } catch {
     /* storage refused */
   }
-  if (params.has('loadprofile')) console.info(fullText(loadFinished));
+  if (params.has('loadprofile')) console.info(fullText(r));
 }
+/** The warm-up's draw waits for the title card, and is done behind it (the title warm); `warmDone` is told when it is. */
+let warmLater = false;
+let warmDone: Promise<void> | null = null;
+let titleWarmed = false;
+let openTitle: () => void = () => {};
+const titleUp = new Promise<void>((resolve) => (openTitle = resolve));
+/** How long a frame of the title warm may spend drawing behind the title card (ms; at least one copy a frame). */
+const TITLE_WARM_MS = 12;
 /** The load line for the debug text: this load's (or so far), and the last load's before this page. */
 function loadLines(): string[] {
   const out = [summaryLine(loadFinished ?? loadReport()) + (loadFinished ? '' : ' (still loading)')];
@@ -1262,7 +1299,7 @@ crashes = startCrashLog(
   /** the load profile (src/loadProfile.ts): the report, and its text */
   get load() {
     const r = loadFinished ?? loadReport();
-    return { report: r, text: fullText(r), done: !!loadFinished };
+    return { report: r, text: fullText(r), done: !!loadFinished, warmed: !!loadFinished && (!warmLater || titleWarmed), line: summaryLine(r) };
   },
   /** the past sessions that ended unexpectedly (src/crashLog.ts) */
   get crashes() {

@@ -735,6 +735,11 @@ function nextPose(pipeAllowed = true): { pose: RiderPose; hold: number } {
   return { pose: { ...REST, lean: 0.08, sway: 0.1, head: 0.35, pipe: 1 }, hold: 4 + Math.random() * 4 };
 }
 
+/** The layers the warm-up's draw sees its copies on (View.drawOnce): the camera's, and the reflection's. */
+const WARM_SEEN = 30;
+const WARM_REFLECTED = 31;
+/** How long a frame of the warm-up's draw may take once Play is waiting for it (View.hurryWarmUp; at least one copy). */
+const WARM_HURRY_MS = 200;
 /** How many meshes the warm-up draws a frame behind the loading screen (View.drawOnce). */
 const WARM_DRAW_BATCH = 8;
 
@@ -1271,23 +1276,32 @@ export class View {
    * quiet generator, moved on) and thrown away, never pooled, so what play makes, and when, is exactly as before: no visual change.
    * Drawn as the scene and its reflection are, into a render target, so the shaders are the very ones play uses.
    */
-  /**
-   * Compile the shaders of what the first frame will draw, in parallel where the browser can
-   * (KHR_parallel_shader_compile), before it is drawn: drawn first, each was compiled and linked in turn, holding
-   * the page (Ed's laptop, 2026-12-09: a 5.6 s first frame on Windows). Into a render target, as the scene is drawn.
-   * Resolves at once where nothing can be compiled in parallel (the first frame compiles as before).
-   */
-  precompile(): Promise<unknown> {
-    if (!this.renderer.getContext().getExtension('KHR_parallel_shader_compile')) return Promise.resolve();
-    shareUnder(this.scene);
-    const was = this.renderer.getRenderTarget();
-    this.renderer.setRenderTarget(this.mirrorTarget);
-    const done = aside(() => this.renderer.compileAsync(this.scene, this.camera));
-    this.renderer.setRenderTarget(was);
-    return done;
+  /** The warm-up is still under way (spread over frames). */
+  get warming(): boolean {
+    return this.warmState === 'going';
   }
 
-  warmUp(spread: boolean, draw = true): Promise<void> {
+  private warmState: 'idle' | 'going' | 'done' = 'idle';
+  /** the warm-up's remaining work should be done as fast as it can be (View.hurryWarmUp) */
+  private warmHurry = false;
+
+  /**
+   * Finish the warm-up as fast as it can be: up to 200 ms of drawing a frame instead of 12 (the player has pressed Play
+   * on the title card while it was still going; still in frames, so the button's pulse shows).
+   */
+  hurryWarmUp(): void {
+    this.warmHurry = true;
+  }
+
+  /**
+   * `gate`: the draw waits for it (the title card: the loading screen gone, so its smooth frames are not held up).
+   * `budgetMs`: behind the title card, each frame's draw stops once it has taken this long (at least one copy a
+   * frame), so the city behind the card keeps moving; 0, a batch of WARM_DRAW_BATCH a frame (behind the loading screen).
+   * `compiled` (if given) is told once the shaders are compiled, before the draw.
+   */
+  warmUp(spread: boolean, draw = true, opts: { gate?: Promise<unknown>; budgetMs?: number; compiled?: () => void } = {}): Promise<void> {
+    this.warmState = spread ? 'going' : 'done';
+    this.warmHurry = false;
     let stage!: THREE.Group;
     let stub!: THREE.BufferGeometry;
     const steps: (() => void)[] = [
@@ -1344,6 +1358,7 @@ export class View {
     if (!spread) {
       for (const step of steps) aside(step);
       void compile();
+      opts.compiled?.();
       if (draw) this.drawOnce(stage, false);
       return Promise.resolve();
     }
@@ -1351,7 +1366,7 @@ export class View {
     // a browser with parallel shader compiling does without holding the page.
     // (each part timed for the load profile, src/loadProfile.ts)
     loadBegin('samples');
-    return new Promise((resolve) => {
+    const finished = new Promise<void>((resolve) => {
       const run = () => {
         const t0 = performance.now();
         while (steps.length && performance.now() - t0 < 12) aside(steps.shift()!);
@@ -1359,22 +1374,38 @@ export class View {
         else {
           loadEnd('samples');
           loadBegin('compile');
-          compile().then(() => {
+          const compiled = () => {
             loadEnd('compile');
-            // Once compiled, the draw (the next frame, so the curve keeps drawing).
-            if (!draw) resolve();
-            else {
-              loadBegin('draw');
-              const done = () => {
-                loadEnd('draw');
-                resolve();
-              };
-              requestAnimationFrame(() => void this.drawOnce(stage, true).then(done, done));
-            }
-          }, () => resolve());
+            opts.compiled?.();
+          };
+          compile().then(
+            () => {
+              compiled();
+              // Once compiled, the draw (the next frame, so the curve keeps drawing), once the gate opens.
+              if (!draw) resolve();
+              else {
+                const done = () => {
+                  loadEnd('draw');
+                  resolve();
+                };
+                const go = () => {
+                  loadBegin('draw');
+                  requestAnimationFrame(() => void this.drawOnce(stage, true, opts.budgetMs ?? 0).then(done, done));
+                };
+                (opts.gate ?? Promise.resolve()).then(go, go);
+              }
+            },
+            () => {
+              compiled();
+              resolve();
+            },
+          );
         }
       };
       requestAnimationFrame(run);
+    });
+    return finished.then(() => {
+      this.warmState = 'done';
     });
   }
 
@@ -1386,7 +1417,7 @@ export class View {
    * scene, seen or not, and the warm-up's samples, are drawn by shallow copies (their own shapes and
    * materials, nothing new uploaded but what play would upload anyway), all made aside and thrown away.
    */
-  private drawOnce(stage: THREE.Group, spread: boolean): Promise<void> {
+  private drawOnce(stage: THREE.Group, spread: boolean, budgetMs = 0): Promise<void> {
     const copies: THREE.Object3D[] = [];
     // One copy for each distinct pipeline: the same materials on a shape with the same attributes, drawn the same
     // way, make the same shader and the same graphics state, so a thousand lamp posts need drawing once, not a
@@ -1411,6 +1442,9 @@ export class View {
         }
         c.visible = true;
         c.frustumCulled = false;
+        // Seen by the warm-up's cameras alone (so a draw is of its copies, not the whole scene again), each copy by the
+        // ones that see the original: the camera's layer, and the reflection's where the reflection shows it.
+        c.layers.mask = (1 << WARM_SEEN) | (o.layers.test(this.mirrorCam.layers) ? 1 << WARM_REFLECTED : 0);
         copies.push(c);
       };
       this.scene.traverse(add);
@@ -1420,6 +1454,9 @@ export class View {
     const scene = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(16, 16) });
     const mirror = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType });
     // One batch of copies drawn, with the scene as it is (its lights decide which shaders), tiny, so it costs little.
+    // (the scene's lights seen by them too: which lights there are is part of which shader each material needs)
+    const lights: THREE.Light[] = [];
+    this.scene.traverse((o) => void ((o as THREE.Light).isLight && lights.push(o as THREE.Light)));
     const drawBatch = (batch: THREE.Object3D[]) => {
       const t0 = perfStart();
       aside(() => {
@@ -1427,14 +1464,21 @@ export class View {
         group.add(...batch);
         const was = this.renderer.getRenderTarget();
         const autoClear = this.renderer.autoClear;
+        const masks = [this.camera.layers.mask, this.mirrorCam.layers.mask, ...lights.map((l) => l.layers.mask)];
         this.scene.add(group);
         try {
+          for (const l of lights) l.layers.mask |= (1 << WARM_SEEN) | (1 << WARM_REFLECTED);
+          this.camera.layers.set(WARM_SEEN);
+          this.mirrorCam.layers.set(WARM_REFLECTED);
           this.renderer.setRenderTarget(scene);
           this.renderer.render(this.scene, this.camera);
           this.renderer.setRenderTarget(mirror);
           this.renderer.render(this.scene, this.mirrorCam);
         } finally {
           this.scene.remove(group);
+          this.camera.layers.mask = masks[0];
+          this.mirrorCam.layers.mask = masks[1];
+          lights.forEach((l, i) => (l.layers.mask = masks[i + 2]));
           this.renderer.setRenderTarget(was);
           this.renderer.autoClear = autoClear;
         }
@@ -1465,9 +1509,18 @@ export class View {
     // Behind the loading screen, a few copies a frame (Ed's iPhone, 2026-12-07: the live game crashed
     // after loading once the warm-up drew everything in one frame, every graphics pipeline made at once;
     // spread out, no frame makes more than a handful).
+    // Behind the title card, by time instead: copies until the frame's budget is spent (at least one), so the city
+    // behind it keeps moving; much more a frame once the player has pressed Play (hurryWarmUp), though still in frames,
+    // so the button's pulse shows.
     return new Promise((resolve) => {
       const run = () => {
-        drawBatch(copies.splice(0, WARM_DRAW_BATCH));
+        const budget = this.warmHurry ? WARM_HURRY_MS : budgetMs;
+        if (budget <= 0) drawBatch(copies.splice(0, WARM_DRAW_BATCH));
+        else {
+          const t0 = performance.now();
+          do drawBatch(copies.splice(0, 1));
+          while (copies.length && performance.now() - t0 < budget);
+        }
         if (copies.length) requestAnimationFrame(run);
         else {
           finish();

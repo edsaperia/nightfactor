@@ -52,4 +52,35 @@ describe('the load profile', () => {
     expect(t).toContain('shaders      9.0 s → 26.0 s  (17.0 s)');
     expect(t).toContain('0.90 s  MeshStandardMaterial');
   });
+
+  it('puts the programs on the first frame when the warm-up waits for the title card, and the title warm after the load', () => {
+    const line = summaryLine(
+      report({
+        total: 13000,
+        phases: [
+          { name: 'html', start: 0, end: 300 },
+          { name: 'script', start: 300, end: 600 },
+          { name: 'build', start: 600, end: 1900 },
+          { name: 'first frame', start: 1900, end: 7500 },
+          { name: 'shaders', start: 7500, end: 11300 },
+          { name: 'samples', start: 7500, end: 8500 },
+          { name: 'compile', start: 8500, end: 11300 },
+          { name: 'hold', start: 11300, end: 13000 },
+        ],
+        programs: 108,
+        compileMs: 3800,
+        slowest: [],
+        counts: { draws: 124 },
+        title: { start: 13000, end: 20500, phases: [{ name: 'draw', start: 13000, end: 20500 }], programs: 1, compileMs: 100, draws: 124 },
+      }),
+    );
+    expect(line).toBe(
+      'load 13.0 s = script 0.3 + build 1.3 + first frame 5.6 + shaders 3.8 (samples 1.0, compile 2.8, 108 programs, 3.8 s waiting on them, parallel) + hold 1.7; title warm 7.5 s (draw 7.5 (124 copies), 1 programs, 0.1 s waiting on them), done at 20.5 s',
+    );
+  });
+
+  it('says when the title warm is still going', () => {
+    const line = summaryLine(report({ phases: [{ name: 'first frame', start: 0, end: 1000 }], slowest: [], title: { start: 1000, end: Infinity, phases: [], programs: 0, compileMs: 0 } }));
+    expect(line).toBe('load 31.2 s = first frame 1.0 (131 programs, 21.0 s waiting on them, parallel); title warm still going');
+  });
 });
