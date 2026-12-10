@@ -735,6 +735,13 @@ function nextPose(pipeAllowed = true): { pose: RiderPose; hold: number } {
   return { pose: { ...REST, lean: 0.08, sway: 0.1, head: 0.35, pipe: 1 }, hold: 4 + Math.random() * 4 };
 }
 
+/** Whether there is a light anywhere under `o` (which lights there are is part of every lit shader). */
+function hasLight(o: THREE.Object3D): boolean {
+  let found = false;
+  o.traverse((x) => void ((x as THREE.Light).isLight && (found = true)));
+  return found;
+}
+
 /** The layers the warm-up's draw sees its copies on (View.drawOnce): the camera's, and the reflection's. */
 const WARM_SEEN = 30;
 const WARM_REFLECTED = 31;
@@ -1286,8 +1293,8 @@ export class View {
   private warmHurry = false;
 
   /**
-   * Finish the warm-up as fast as it can be: up to 200 ms of drawing a frame instead of 12 (the player has pressed Play
-   * on the title card while it was still going; still in frames, so the button's pulse shows).
+   * Finish the warm-up as fast as it can be: the remaining samples at once, and up to 200 ms of drawing a frame instead
+   * of 12 (the player has pressed Play on the title card while it was still going; in frames, so the button's pulse shows).
    */
   hurryWarmUp(): void {
     this.warmHurry = true;
@@ -1299,14 +1306,29 @@ export class View {
    * frame), so the city behind the card keeps moving; 0, a batch of WARM_DRAW_BATCH a frame (behind the loading screen).
    * `compiled` (if given) is told once the shaders are compiled, before the draw.
    */
-  warmUp(spread: boolean, draw = true, opts: { gate?: Promise<unknown>; budgetMs?: number; compiled?: () => void } = {}): Promise<void> {
+  warmUp(
+    spread: boolean,
+    draw = true,
+    opts: { gate?: Promise<unknown>; budgetMs?: number; compiled?: () => void; later?: boolean } = {},
+  ): Promise<void> {
     this.warmState = spread ? 'going' : 'done';
     this.warmHurry = false;
-    let stage!: THREE.Group;
+    const stage = new THREE.Group();
     let stub!: THREE.BufferGeometry;
+    const bikeStep = ([prime, era]: [number, Era]) => () => {
+      const base = livePrime(prime).baseColor;
+      const bike = generateBike(prime, { tier: primeTier(prime), era, neonColor: base.getHex(), paint: base.getHex() });
+      bike.setJacket(' ', base);
+      stage.add(bike.group);
+    };
+    // `later` (Ed, 2026-12-10: "lots of models that we don't encounter until later in the game ... can we start the
+    // game before these are loaded?"): what a run cannot show near its start (the future eras' bikes, from 1,000;
+    // hyperspace's figures and its own parts, from 10^8; the rivers) is left out of the load and warmed once the gate
+    // opens, behind the title card, before the draw; play waits for all of it as before (no shader compiled in play).
+    const isLater = ([, era]: [number, Era]) => opts.later === true && era !== 'today';
+    const laterRoots = opts.later ? [this.hyperspace.group, this.hyperspace.skyGroup, ...this.world.laterParts()] : [];
     const steps: (() => void)[] = [
       () => {
-        stage = new THREE.Group();
         stub = new THREE.BufferGeometry();
         stub.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 0, 1, 0], 3));
         stub.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1], 3));
@@ -1330,80 +1352,87 @@ export class View {
       },
       // Bikes come in many kinds (helmets, face gear, frames), each kind its own set of shaders. Each with a
       // blank jacket: a jacket of a number would go in the jackets' cache, which play would then find.
-      ...WARM_BIKES.map(([prime, era]) => () => {
-        const base = livePrime(prime).baseColor;
-        const bike = generateBike(prime, { tier: primeTier(prime), era, neonColor: base.getHex(), paint: base.getHex() });
-        bike.setJacket(' ', base);
-        stage.add(bike.group);
-      }),
+      ...WARM_BIKES.filter((b) => !isLater(b)).map(bikeStep),
       // Every palette's colours for huge primes, worked out now rather than the first time the drift reaches it.
       ...PALETTES.map((p) => () => void hugeColours(p)),
     ];
+    const laterSteps = WARM_BIKES.filter(isLater).map(bikeStep);
     // Compiled into a render target, as the scene and its reflection are drawn, so the shaders are the very
-    // ones play uses; aside too, should compiling make anything with an id of its own.
-    const compile = (): Promise<unknown> => {
+    // ones play uses; aside too, should compiling make anything with an id of its own. 'start': the scene without
+    // the later parts (taken out of it for the moment of compiling, only those with no light in them, so what is
+    // compiled for the rest is unchanged); 'later': the later parts alone (in the scene's light); 'all': everything.
+    const compile = (part: 'start' | 'later' | 'all'): Promise<unknown> => {
       // (the switches that change nothing drawn evened out first, so what is compiled is what is drawn: programShare.ts)
       shareUnder(stage);
       shareUnder(this.scene);
       const was = this.renderer.getRenderTarget();
       this.renderer.setRenderTarget(this.mirrorTarget);
       for (const texture of this.world.warmUpTextures()) this.renderer.initTexture(texture);
-      const done = aside(() => Promise.all([
-        this.renderer.compileAsync(stage, this.camera, this.scene),
-        this.renderer.compileAsync(this.scene, this.camera),
-      ]));
+      const jobs: Promise<unknown>[] = [];
+      aside(() => {
+        jobs.push(this.renderer.compileAsync(stage, this.camera, this.scene));
+        if (part === 'later') {
+          for (const root of laterRoots) jobs.push(this.renderer.compileAsync(root, this.camera, this.scene));
+          return;
+        }
+        const back = (part === 'start' ? laterRoots : [])
+          .filter((o) => o.parent && !hasLight(o))
+          .map((o) => {
+            const siblings = o.parent!.children;
+            const i = siblings.indexOf(o);
+            siblings.splice(i, 1);
+            return () => void siblings.splice(i, 0, o);
+          });
+        try {
+          jobs.push(this.renderer.compileAsync(this.scene, this.camera));
+        } finally {
+          for (let i = back.length - 1; i >= 0; i--) back[i]();
+        }
+      });
       this.renderer.setRenderTarget(was);
-      return done;
+      return Promise.all(jobs);
     };
     if (!spread) {
-      for (const step of steps) aside(step);
-      void compile();
+      for (const step of [...steps, ...laterSteps]) aside(step);
+      void compile('all');
       opts.compiled?.();
       if (draw) this.drawOnce(stage, false);
       return Promise.resolve();
     }
-    // Behind the loading screen: a few steps a frame, so its curve keeps drawing, then the compiling, which
-    // a browser with parallel shader compiling does without holding the page.
-    // (each part timed for the load profile, src/loadProfile.ts)
-    loadBegin('samples');
-    const finished = new Promise<void>((resolve) => {
-      const run = () => {
-        const t0 = performance.now();
-        while (steps.length && performance.now() - t0 < 12) aside(steps.shift()!);
-        if (steps.length) requestAnimationFrame(run);
-        else {
-          loadEnd('samples');
-          loadBegin('compile');
-          const compiled = () => {
-            loadEnd('compile');
-            opts.compiled?.();
-          };
-          compile().then(
-            () => {
-              compiled();
-              // Once compiled, the draw (the next frame, so the curve keeps drawing), once the gate opens.
-              if (!draw) resolve();
-              else {
-                const done = () => {
-                  loadEnd('draw');
-                  resolve();
-                };
-                const go = () => {
-                  loadBegin('draw');
-                  requestAnimationFrame(() => void this.drawOnce(stage, true, opts.budgetMs ?? 0).then(done, done));
-                };
-                (opts.gate ?? Promise.resolve()).then(go, go);
-              }
-            },
-            () => {
-              compiled();
-              resolve();
-            },
-          );
-        }
-      };
-      requestAnimationFrame(run);
-    });
+    // A few steps a frame (behind the loading screen, so its curve keeps drawing; all at once when hurried).
+    const runSteps = (list: (() => void)[], budgetMs = 12): Promise<void> =>
+      new Promise((resolve) => {
+        const run = () => {
+          const t0 = performance.now();
+          while (list.length && (this.warmHurry || performance.now() - t0 < budgetMs)) aside(list.shift()!);
+          if (list.length) requestAnimationFrame(run);
+          else resolve();
+        };
+        requestAnimationFrame(run);
+      });
+    // Then the compiling, which a browser with parallel shader compiling does without holding the page.
+    // (each part timed for the load profile, src/loadProfile.ts; the later ones as the title warm's)
+    const timed = <T>(name: string, work: () => Promise<T>): Promise<T> => {
+      loadBegin(name);
+      const out = work();
+      const close = () => loadEnd(name);
+      out.then(close, close);
+      return out;
+    };
+    const settle = (p: Promise<unknown>) => p.then(() => undefined, () => undefined);
+    const finished = (async () => {
+      await timed('samples', () => runSteps(steps));
+      await settle(timed('compile', () => compile(opts.later ? 'start' : 'all')));
+      opts.compiled?.();
+      // Behind the title card (once the gate opens): the later parts, then the draw (the next frame, so the curve or
+      // the title card's city keeps drawing).
+      await settle(opts.gate ?? Promise.resolve());
+      if (opts.later) {
+        await timed('samples', () => runSteps(laterSteps, Infinity));
+        await settle(timed('compile', () => compile('later')));
+      }
+      if (draw) await settle(timed('draw', () => new Promise<void>((resolve) => requestAnimationFrame(() => void this.drawOnce(stage, true, opts.budgetMs ?? 0).then(resolve, resolve)))));
+    })();
     return finished.then(() => {
       this.warmState = 'done';
     });

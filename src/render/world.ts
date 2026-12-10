@@ -994,6 +994,11 @@ export class World {
     return [new THREE.Mesh(this.skyMesh.geometry, this.skyBlend), ...this.city.warmUpSamples()];
   }
 
+  /** What cannot be seen at the start of a run (a river comes later on the road): warmed behind the title card (View.warmUp). */
+  laterParts(): THREE.Object3D[] {
+    return [this.rivers.group];
+  }
+
   /** Every palette's sky picture (see warmUpSamples). */
   warmUpTextures(): THREE.Texture[] {
     return [...skyTextures().values()];

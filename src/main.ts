@@ -986,16 +986,17 @@ function frame(now: number): void {
     const how = warmUpMode(params);
     setWarmMode(how);
     // Where the loading screen hands over to the title card, the warm-up's draw waits for it and is done behind it (the
-    // title warm); the samples and the compiling stay in the load, mostly while it waits for the fonts anyway. Play
-    // waits for whatever is left of the draw when it is pressed (leaveTitle). Ed's laptop, 2026-12-10: the draw was
-    // 5.4 s of a 22 s load.
+    // title warm), and so is everything a run cannot show near its start (the future eras' bikes, hyperspace, the
+    // rivers: View.warmUp's `later`); the start's samples and compiling stay in the load, mostly while it waits for
+    // the fonts anyway. Play waits for whatever is left when it is pressed (leaveTitle). Ed's laptop, 2026-12-10: the
+    // draw was 5.4 s of a 22 s load.
     warmLater = how === 'full' && loadingShowing() && mode === 'title' && tutorial === null;
     let warm: Promise<unknown> = Promise.resolve();
     if (how !== 'off') {
       begin('shaders');
       let compiled!: () => void;
       const shadersIn = new Promise<void>((resolve) => (compiled = resolve));
-      const all = view.warmUp(loadingShowing(), how === 'full', { gate: warmLater ? titleUp : undefined, budgetMs: warmLater ? TITLE_WARM_MS : 0, compiled });
+      const all = view.warmUp(loadingShowing(), how === 'full', { gate: warmLater ? titleUp : undefined, budgetMs: warmLater ? TITLE_WARM_MS : 0, compiled, later: warmLater });
       if (warmLater) {
         // (the load waits for the compiling only; the draw is the title warm's)
         warm = shadersIn.then(() => end('shaders'));
