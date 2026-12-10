@@ -3,7 +3,7 @@ import { makeRng, rand } from '../src/sim/rng';
 import { createState, step, type Intent, type SimEvent, type SimState } from '../src/sim/sim';
 import { tuning as base } from '../src/sim/tuning';
 import { holdRoad } from '../src/tutorial';
-import { decodeReplay, encodeReplay, Recorder, replayFlags, Replayer, startPlay, stateCheck, type Replay } from '../src/replay';
+import { decodeReplay, encodeReplay, olderRules, Recorder, replayFlags, Replayer, RULES, startPlay, stateCheck, type Replay } from '../src/replay';
 
 const INTENTS: Intent[] = [
   { type: 'lane', dir: -1 }, { type: 'lane', dir: 1 },
@@ -173,5 +173,51 @@ describe('replay codes', () => {
     const code = encodeReplay(run.rec.replay(run.s), '');
     const perInput = code.length / run.rec.inputs.length;
     expect(perInput).toBeLessThan(2.8);
+  });
+});
+
+describe('codes made on an older build (hyperspace at a billion, before 2026-12-10)', () => {
+  // Recorded on main at 792c4bf, before hyperspace moved to a trillion: a run from 2^30 that rides into hyperspace at a
+  // billion, and one from 2 on the title card (both 40 s).
+  const OLD_INTO_HYPERSPACE = '50K80-00008-00000-2EB05-J95M3-J5S0T-36PBA-GCSNG-D6PWE-3M36M-45C3J-02G5S-TF3W3-6TP8M-142YW-8R8VJ-F0TRP-V85C2-AAGCY-6BH12-VVEKV-0NAZF-E1MXY-ZW48P-2KWNK-MBC2X-NKK0S-CQ0QK-M2P57-N4JM2-PCM3Y-QPKP6-Z42W6-MWRP8';
+  const OLD_FROM_TWO = '7034J-HCSC0-V77PX-QVR6F-9ZZSS-0PFAX-91B0Y-JC3T1-TV0X1-JESM2-SR9J7-9C3RF-8086J-90S0X-0YVC3-7J312-1BCT1-W44VM-2RJGB-AY1CA-94P90-SG3ZP-1PK8J-NYNNJ-VJ3NW-3EWJ3-474M3-M942V-MRVBN-2EHDH-ZKY1N-6869G-856MN-1X0P8-A4A1Y-YR7GT-HN8GT-5NF4P-0T6';
+  const replayed = (replay: Replay, rules: object) => {
+    const r = new Replayer(replay, { ...base, ...rules, startScore: replay.startScore, laneCount: replay.laneCount });
+    r.advance(replay.steps);
+    return r.state;
+  };
+
+  it('reads them as made on rules 1, and plays them back exactly with those rules', () => {
+    for (const code of [OLD_INTO_HYPERSPACE, OLD_FROM_TWO]) {
+      const replay = decodeReplay(code);
+      expect(replay.rules).toBe(1);
+      expect(stateCheck(replayed(replay, olderRules(1)))).toBe(replay.check);
+    }
+    const into = decodeReplay(OLD_INTO_HYPERSPACE);
+    expect(replayed(into, olderRules(1)).hyperspace.length).toBe(1);
+    // With this build's rules they would play differently: hyperspace not until a trillion, the ladders stretched.
+    expect(stateCheck(replayed(into, {}))).not.toBe(into.check);
+  });
+
+  it('writes this build\'s rules into every new code, and an older build refuses one rather than playing it wrongly', () => {
+    expect(RULES).toBe(2);
+    const run = playRun(4243, 300, 60 * 20);
+    const code = encodeReplay(run.rec.replay(run.s), '');
+    // the first character's top three bits are the version's: an escape (7, so W to Z) where 1 to 4 were
+    expect('WXYZ').toContain(code[0]);
+    expect('WXYZ').not.toContain(OLD_FROM_TWO[0]);
+    const replay = decodeReplay(code);
+    expect(replay.rules).toBeUndefined();
+    expect(stateCheck(replayed(replay, {}))).toBe(replay.check);
+    // A code replayed from an older one, taken again, keeps that one's rules.
+    replayFlags.rules = 1;
+    try {
+      const again = decodeReplay(encodeReplay(run.rec.replay(run.s)));
+      expect(again.rules).toBe(1);
+    } finally {
+      replayFlags.rules = RULES;
+    }
+    // A code from a newer build's rules (3) is refused.
+    expect(() => decodeReplay(encodeReplay({ ...run.rec.replay(run.s), rules: 3 }))).toThrow(/newer build/);
   });
 });

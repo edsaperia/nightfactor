@@ -1503,7 +1503,7 @@ function spawnRows(s: SimState, t: Tuning): void {
 /**
  * The chance, per ordinary obstacle, of one extra from the big tiers at the number n (tuning.bigVariety; Ed,
  * 2026-12-08, question 522): bigVarietyShare at 2, falling linearly in log n to 0 at bigVarietyUntil (6% at 2,
- * 3% at 20, 1.8% at 50, 0.9% at 100, nothing from 200), times bigVariety.
+ * 3.8% at 20, 2.9% at 50, 2.2% at 100, 1.5% at 200, nothing from 980; until 2026-12-10 it ended at 200), times bigVariety.
  */
 export function bigVarietyRate(n: number, t: Tuning): number {
   if (!(t.bigVariety > 0) || n >= t.bigVarietyUntil) return 0;
@@ -1833,7 +1833,7 @@ function scatterPoles(s: SimState, t: Tuning, road: RoadSegment, laneCount: numb
   const others = shuffledLanes(s.rng, laneCount).map((l) => road.left + l).filter((l) => l < gap || l >= gap + width);
   // (even: as many in every stretch, by the lanes outside the corridor, not by the row's random count, which left some
   // stretches with one or two poles and long empty runs)
-  const evenN = others.length * t.hyperspaceEvenDensity * Math.min(1, targetSpeed(t.hyperspaceEnter, t) / Math.max(1, speed));
+  const evenN = others.length * t.hyperspaceEvenDensity * Math.min(1, targetSpeed(t.hyperspaceEvenAt, t) / Math.max(1, speed));
   // (the puzzle field: puzzlePoleShare as many, the fraction left over a pole with that chance, so it averages out
   // rather than rounding up to one a stretch)
   const n = even && t.hyperspacePuzzle

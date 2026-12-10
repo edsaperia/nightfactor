@@ -74,7 +74,7 @@ async function main() {
     await open('score=9007199254740991');
     await shot('ceiling');
     // In hyperspace: the neon bands, once the void has come in.
-    await open('score=1000000005&hyperspace=near');
+    await open('score=1000000000005&hyperspace=near');
     await page.waitForFunction(() => window.battlebike.scoreDots.voidK > 0.95, null, { timeout: 120000 }).catch(() => console.log(`${sizeName}: hyperspace not reached`));
     for (let i = 0; i < 3; i++) {
       await shot(`hyperspace-${i}`);

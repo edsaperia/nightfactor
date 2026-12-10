@@ -14,7 +14,7 @@
  * Recording costs one array push per input; nothing draws on Math.random.
  */
 import { createState, handOverState, step, type HandOver, type Intent, type SimEvent, type SimState } from './sim/sim';
-import type { Tuning } from './sim/tuning';
+import { BILLION_RULES, type Tuning } from './sim/tuning';
 import { holdRoad } from './tutorial';
 
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -26,8 +26,26 @@ const VERSION_FROM = 2;
  * a run with it on is written as version 1 or 2 plus this, so every other code is as it was.
  */
 const VERSION_PUZZLE = 2;
-/** Whether runs recorded now have the puzzle field on (main.ts sets it from the tuning). */
-export const replayFlags = { puzzle: false };
+/**
+ * The build's rules, where they changed what a seeded run does in a way no flag covers. 1: hyperspace began at a billion
+ * (and ended below 500 million): every code made before 2026-12-10, which carries no number for it. 2: hyperspace at a
+ * trillion (Ed, 2026-12-10: "let's move hyperspace to a trillion"), and the number-keyed obstacle ladders
+ * (twoLaneByNumber, bigVarietyUntil) stretched evenly up the log scale with it. A code from rules 2 on starts with ESCAPE in the
+ * version's place, then its rules (golomb), then the version as before; so an older build refuses it (as a version 7
+ * code) rather than playing it wrongly, and this build plays an older code with the rules it was made on (olderRules).
+ */
+export const RULES = 2;
+const ESCAPE = 7;
+/** What a code made on older rules changes in the tuning so it plays back as it was made. */
+export function olderRules(rules: number): Partial<Tuning> {
+  return rules < 2 ? { ...BILLION_RULES, twoLaneByNumber: BILLION_RULES.twoLaneByNumber.map((p) => [...p] as [number, number]) } : {};
+}
+/** In words, for the pause screen: what an older code's rules were. */
+export function olderRulesText(rules: number): string {
+  return rules < 2 ? 'made on an older build (hyperspace at a billion, the obstacle ladders as they were)' : '';
+}
+/** Whether runs recorded now have the puzzle field on (main.ts sets it from the tuning), and the rules they are made on. */
+export const replayFlags = { puzzle: false, rules: RULES };
 
 /** What starts a run, and what the player did. Steps count every call of `step` since the run was made. */
 export interface Replay {
@@ -51,6 +69,8 @@ export interface Replay {
   from?: HandOver;
   /** the puzzle field was on (tuning.hyperspacePuzzle) */
   puzzle?: boolean;
+  /** the rules it was made on (RULES); absent, this build's */
+  rules?: number;
 }
 
 /** Records a run as it is played. `spoilt` says why it cannot be replayed (null when it can). */
@@ -90,6 +110,7 @@ export class Recorder {
       holdSteps: this.holdSteps, steps: this.steps, inputs: this.inputs.slice(), check: stateCheck(state),
       ...(this.from ? { from: { ...this.from } } : {}),
       ...(replayFlags.puzzle ? { puzzle: true } : {}),
+      ...(replayFlags.rules !== RULES ? { rules: replayFlags.rules } : {}),
     };
   }
 }
@@ -168,6 +189,11 @@ function codeCheck(values: number[]): number {
 /** The replay as a code: groups of five characters joined by `sep`. */
 export function encodeReplay(r: Replay, sep = '-'): string {
   const w = new BitWriter();
+  const rules = r.rules ?? RULES;
+  if (rules >= 2) {
+    w.put(ESCAPE, 3);
+    w.golomb(rules - 2, 1);
+  }
   w.put((r.from ? VERSION_FROM : VERSION) + (r.puzzle ? VERSION_PUZZLE : 0), 3);
   w.put(r.title ? 1 : 0, 1);
   w.golomb(r.seed, 12);
@@ -216,7 +242,14 @@ export function decodeReplay(code: string): Replay {
   const bits: number[] = [];
   for (const v of body) for (let i = 4; i >= 0; i--) bits.push((v >> i) & 1);
   const r = new BitReader(bits);
-  const raw = r.get(3);
+  let raw = r.get(3);
+  // (rules 1, hyperspace at a billion: every code before the escape was written)
+  let rules = 1;
+  if (raw === ESCAPE) {
+    rules = r.golomb(1) + 2;
+    if (rules > RULES) throw new Error(`a code made on a newer build (rules ${rules}); this build reads rules 1 to ${RULES}`);
+    raw = r.get(3);
+  }
   const puzzle = raw > VERSION_FROM;
   const version = puzzle ? raw - VERSION_PUZZLE : raw;
   if (version !== VERSION && version !== VERSION_FROM) throw new Error(`a version ${raw} code; this build reads versions 1 to 4`);
@@ -241,7 +274,10 @@ export function decodeReplay(code: string): Replay {
     inputs.push({ at, intent: codeIntent(r.get(3)) });
   }
   const stateChk = r.get(12);
-  return { seed, startScore, laneCount, title, holdSteps, steps, inputs, check: stateChk, ...(from ? { from } : {}), ...(puzzle ? { puzzle } : {}) };
+  return {
+    seed, startScore, laneCount, title, holdSteps, steps, inputs, check: stateChk, ...(from ? { from } : {}), ...(puzzle ? { puzzle } : {}),
+    ...(rules !== RULES ? { rules } : {}),
+  };
 }
 
 /** What the game does to the state when play proper begins (after the title card): the first things appear out of the haze. */

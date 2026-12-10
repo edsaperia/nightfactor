@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Obstacle primes on a log scale (Ed, 2026-12-07, question 468): frames in play as it comes (no staging) at about
- * 10^4, 10^6 and just under a billion (hyperspace begins at a billion), desktop and a phone held upright, on the
+ * 10^4, 10^6 and just under a billion (hyperspace began at a billion until 2026-12-10; a trillion since), desktop and a phone held upright, on the
  * log scale and, for comparison, by place among the primes (?levels=index). Under the bench's deterministic
  * harness, as machine-frames.cjs; hits are shrugged off (the number put back) so the mix keeps coming.
  *

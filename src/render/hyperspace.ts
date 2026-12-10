@@ -1,5 +1,5 @@
 /**
- * Hyperspace (Ed's name for the phase past a billion), drawn (Ed, 2026-12-07, questions 449 to 456; rules in src/sim/sim.ts, `inHyperspace`). Where the
+ * Hyperspace (Ed's name for the phase past a trillion; a billion until 2026-12-10), drawn (Ed, 2026-12-07, questions 449 to 456; rules in src/sim/sim.ts, `inHyperspace`). Where the
  * rules' strip covers the road the city sinks into the void (the world's materials, `sinkIntoVoid` in bend.ts) and
  * the road is a ribbon of light over it: the critical strip 0 < Re s < 1 itself. Across each road σ runs from 0 (the
  * left rail) to 1 (the right rail), the critical line σ = ½ glows down its middle, and riding on climbs the strip in
@@ -39,7 +39,8 @@ import { zetaRowComplex } from './zeta';
 /** t at the start of every strip (the night sky's Dirichlet galaxy is drawn at the same t), and metres of road per unit of t */
 export const T0 = STRIP_T0;
 // (Ed, 2026-12-08, question 503: zeros "about 8 seconds apart" at a billion: about 1,180 m between zeros near t = 1,000,
-// so 950 m of road to a unit of t; about 5 s apart at top speed. It was 36, zeros at 3 to 5 a second.)
+// so 950 m of road to a unit of t; about 5 s apart at top speed. It was 36, zeros at 3 to 5 a second. Since hyperspace
+// starts at a trillion (2026-12-10) and the road's spacing was left as it was, about 6.3 s apart where it starts.)
 export const METRES_PER_T = STRIP_METRES_PER_T;
 /** metres over which the city sinks before the strip's start, and comes back after its end */
 export const THIN_IN = 320;
@@ -50,8 +51,8 @@ export const WIPE_FADE = 1.2;
 /**
  * The lead-in on the horizon (Ed, 2026-12-09: "Transition to and from hyperspace is too slow; at least I should see the
  * horizon start changing as soon as I go above or below the threshold"; drawing only, the rules' strip is where it was).
- * The moment the rules place a strip's start (the number reaching a billion) the horizon starts going over to the void,
- * and the moment they place its end (the number falling below 500 million, tuning.hyperspaceLeave) it starts coming back, long before the void
+ * The moment the rules place a strip's start (the number reaching a trillion, tuning.hyperspaceEnter) the horizon starts going over to the void,
+ * and the moment they place its end (the number falling below 500 billion, tuning.hyperspaceLeave) it starts coming back, long before the void
  * itself reaches the bikes (400 m and more on the way in, 200 m to 700 m on the way out). Each goes at once to half its
  * strength (eased over LEAD_EASE seconds), then builds to its whole strength over the last LEAD_SPAN metres before the
  * city starts to sink (or before the strip's end), where the void's own transition takes over without a step.
@@ -1136,7 +1137,7 @@ void main() {
  * arms, one for each remainder on division by 44; the primes keep only to the 20 arms whose remainder shares no factor
  * with 44 (Dirichlet's theorem: those are the ones with primes, and in equal shares), so a field of glowing dots on
  * twenty-odd arms sweeps out from a dense centre, a galaxy. As the number grows, primes further out are added (from the
- * primes to 60,000 at a billion, to 120,000 near the ceiling), the arms reach further; drawn as a tunnel (placeVortex).
+ * primes to 60,000 at a trillion, where hyperspace begins, to 120,000 near the ceiling), the arms reach further; drawn as a tunnel (placeVortex).
  * Its dots are placed once (their directions worked out in double precision; the GPU only scales and turns them), one
  * draw call.
  */
@@ -2015,7 +2016,7 @@ export class Hyperspace {
 
   /**
    * The vortex, as far as the horizon has gone over to the void: whole in the void, and with the lead-in (Ed, 2026-12-09)
-   * already rising faintly at the end of the street from the moment the number reaches a billion (and dimming from the
+   * already rising faintly at the end of the street from the moment the number reaches a trillion (and dimming from the
    * moment the strip's end is placed). It hangs in the camera's own frame (pinVortex), apart from the strip's group, so
    * it is drawn while the strip is not yet, and eases away if a wipeout forgets the strip coming.
    */
@@ -2654,10 +2655,12 @@ export class Hyperspace {
   private placeVortex(dist: number, score: number, dt: number): void {
     const t = this.tAt(dist + 1150);
     const deep = Math.min(1, Math.max(0, dist - (this.current?.from ?? dist)) / 3000);
-    const digits = Math.max(0, Math.log10(Math.max(1, score)) - 9);
+    // (powers of ten past hyperspace's start, a trillion: about four to the ceiling)
+    const digits = Math.max(0, Math.log10(Math.max(1, score)) - 12);
     const u = this.vortexMat.uniforms;
-    // (a tunnel wants many: the primes to 60,000 at a billion, about 6,000 points, to 120,000 at the ceiling; one draw call)
-    u.uCount.value = Math.min(VORTEX_P_MAX, 60000 * Math.pow(2, digits / 6.5));
+    // (a tunnel wants many: the primes to 60,000 at a trillion, about 6,000 points, to 120,000 at the ceiling; one draw call.
+    // It doubled over 6.5 powers of ten when hyperspace began at a billion; now over the four it has from a trillion.)
+    u.uCount.value = Math.min(VORTEX_P_MAX, 60000 * Math.pow(2, digits / 3.9));
     // (turning with the road ridden, so faster the faster you go, but slowly: 0.2 rad per VORTEX_TURN_M metres; Ed,
     // 2026-12-09, "the spin should speed up as you go faster, but slowly overall"; it was per 36 m, a turn in about 7.6 s
     // at a billion, now about 23 s there and 14 s at the ceiling)
