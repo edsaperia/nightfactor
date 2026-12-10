@@ -47,13 +47,13 @@ Pausing (the pause button, a gear in the bottom right, Space or Esc, or leaving 
 
 ## The options panel
 
-The obstacle mix and the road's width while playing (Ed, 2026-12-10, question 574: "make them + and - buttons rather than a slider, and give me a "copy options" button"; `src/tunePanel.ts`, the options in `src/obstacleMix.ts`). A small dark panel at the top right (on a phone it covers the top of the screen; the swipes below it still steer). It opens with `?tune` in the address, the O key, or the pause screen's **options** link (beside **debug**), and closes with its × or O. From the top:
+The obstacle mix and the road's width while playing (Ed, 2026-12-10, question 574: "make them + and - buttons rather than a slider, and give me a "copy options" button"; `src/tunePanel.ts`, the options in `src/obstacleMix.ts`). A small dark panel at the top right; on a phone, in the lower part of the screen above the pause button, its rows a little tighter, so the dial and the number stay in view (the swipes outside it still steer). Tap its title to fold it to that one line and see the road, and again to open it. It opens with `?tune` in the address, the O key, or the pause screen's **options** link (beside **debug**; the footer stays on one line on a phone, its spacing tightened), and closes with its × or O. From the top:
 
 - **Options: Spread** (or Classic, or **custom** once anything differs from a named set), and a button for each named set, the one on lit; a line saying what it is.
 - One row an option, the value between − and + (44 px buttons; a press at a limit does nothing, the button greyed): **no bigger than you**, **just above you** and **spread above** (the three bands, 5% a press, always adding to 100: band B or C trades with band A, band A with band B), **"just above": primes** (how many primes above your number band B reaches, 1 to 12), **spread up to** (band C's top: ×10, 30, 100, 300, 1,000, 3,000, 10,000, 100,000, 1,000,000), **road lanes, average** (half a lane a press, its fewest never under 3), **road lanes, most** (4 to 9; the average moves with it), **extras below 340** (on or off).
 - **copy options**: copies `Night Factor options (Spread): ?mix=60,30,10&above=3&top=1000&road=6.5,9&extras=0`; the part from ? on works in the address (with any other switches) and `?set=classic` or `?set=spread` names a set. Where the browser will not copy, the button shows the text for 8 s.
 
-A change goes to the rules before the next step and applies to the rows and road planned from then on (nothing already on the road changes). The run's replay code carries the options it started with and every change, at its step (replay rules 7). The debug text has a line `obstacle mix Spread: 60/30/10 (above 3, top ×1000), lanes 6.5 avg, 9 max`.
+A change goes to the rules before the next step and applies to the rows and road planned from then on (nothing already on the road changes). The run's replay code carries the options it started with and every change, at its step (replay rules 6). The debug text has a line `obstacle mix Spread: 60/30/10 (above 3, top ×1000), lanes 6.5 avg, 9 max`.
 
 ## Reading the numbers
 

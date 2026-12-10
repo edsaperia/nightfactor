@@ -189,7 +189,7 @@ describe('the road\'s width (question 574: "the average and max lane size")', ()
   });
 });
 
-describe('replays carry the options, and every change made while playing (replay rules 7)', () => {
+describe('replays carry the options, and every change made while playing (replay rules 6)', () => {
   /** A run from the title card with a bot steering, and the options changed at given steps, as the game does it. */
   function play(seed: number, start: MixOptions, changes: [number, MixOptions][], steps = 60 * 45) {
     const t = { ...tuning, ...mixTuning(start), startScore: 30 };

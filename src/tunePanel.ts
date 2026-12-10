@@ -4,7 +4,8 @@
  * buttons rather than a slider, and give me a "copy options" button"). A small overlay over play: each option of the
  * obstacle mix (src/obstacleMix.ts) with − and + buttons and its value, the named sets to switch between (the one on
  * is lit; "custom" once anything is changed), and "copy options". Open it with `?tune`, the O key, or the pause
- * screen's "options" link; close it with its ×. A change takes effect from the next rows and road the rules plan
+ * screen's "options" link; close it with its ×; tap its title to fold it to one line. On a phone it sits in the lower
+ * part of the screen, above the pause button, so the dial and the number stay in view. A change takes effect from the next rows and road the rules plan
  * (nothing already on the road changes), and is recorded in the run's replay code.
  */
 import { copyText, NAMED_SETS, setName, stepOption, type MixKey, type MixOptions } from './obstacleMix';
@@ -26,7 +27,11 @@ const CSS = `
  font:14px/1.25 system-ui,-apple-system,sans-serif;padding:10px 10px 12px;box-shadow:0 6px 24px rgba(0,0,0,.5);touch-action:manipulation;user-select:none;-webkit-user-select:none}
 #tune[hidden]{display:none}
 #tune .head{display:flex;align-items:center;gap:8px;margin-bottom:8px}
-#tune .head b{flex:1;font-size:15px;letter-spacing:.04em}
+#tune .head b{flex:1;font-size:15px;letter-spacing:.04em;cursor:pointer;min-height:36px;display:flex;align-items:center}
+#tune .head b::after{content:' ▾';opacity:.6}
+#tune.folded .head b::after{content:' ▸'}
+#tune.folded > :not(.head){display:none}
+#tune.folded .head{margin-bottom:0}
 #tune .head .set{font-weight:600;color:#ffd36a}
 #tune button{font:inherit;color:inherit;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.25);border-radius:9px;cursor:pointer}
 #tune button:active{background:rgba(255,255,255,.28)}
@@ -41,6 +46,18 @@ const CSS = `
 #tune .about{font-size:12px;opacity:.75;margin:2px 0 8px}
 #tune .copy{width:100%;min-height:44px;margin-top:8px;font-weight:600}
 #tune .note{font-size:12px;opacity:.7;margin-top:6px}
+/* On a phone (portrait): in the lower part of the screen, above the pause button, so the dial and the number stay in view. */
+@media (max-width:600px) and (min-aspect-ratio:0) and (orientation:portrait){
+ #tune{top:auto;bottom:calc(64px + env(safe-area-inset-bottom));padding:8px 8px 10px}
+ #tune .head{margin-bottom:6px}
+ #tune .x{width:36px;height:36px}
+ #tune .sets{margin-bottom:4px}
+ #tune .sets button{min-height:36px}
+ #tune .about,#tune .note{display:none}
+ #tune .row{margin:3px 0;grid-template-columns:1fr 42px 64px 42px}
+ #tune .row button{height:40px}
+ #tune .copy{min-height:40px;margin-top:6px}
+}
 `;
 
 export class TunePanel {
@@ -73,6 +90,8 @@ export class TunePanel {
     this.setLabel = document.createElement('span');
     this.setLabel.className = 'set';
     title.appendChild(this.setLabel);
+    // Tap the title to fold the panel down to this one line (the road shows again), and again to open it out.
+    title.addEventListener('click', () => this.el.classList.toggle('folded'));
     const close = document.createElement('button');
     close.className = 'x';
     close.type = 'button';

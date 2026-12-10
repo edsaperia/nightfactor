@@ -151,7 +151,7 @@ setPalette(look.palette);
 
 // The obstacle mix and the road's width (src/obstacleMix.ts; Ed, 2026-12-10, questions 573 and 574): the default set
 // (Spread), or the address's (?set=classic, or ?mix=60,30,10&above=3&top=1000&road=6.5,9&extras=0, as "copy options"
-// gives it), or a replay's own (Classic for a code from before replay rules 7). Set before the road is made. (The
+// gives it), or a replay's own (Classic for a code from before replay rules 6). Set before the road is made. (The
 // rules' own defaults stay Classic, so the tests' seeded runs are as before, as with the puzzle field.)
 let mixNow: MixOptions = replay ? { ...(replay.options ?? CLASSIC) } : parseOptions(location.search) ?? { ...DEFAULT_SET.options };
 Object.assign(tuning, mixTuning(mixNow));

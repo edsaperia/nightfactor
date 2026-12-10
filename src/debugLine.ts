@@ -192,7 +192,7 @@ export function changedSettings(prefix: string, base: Record<string, unknown>, n
  * on for everyone, and while it counted as a change no run had a replay; the coordinator, 2026-12-09).
  */
 export function replayBlockers(defaults: Record<string, unknown>, now: Record<string, unknown>): string[] {
-  // (the obstacle-mix options are in the code too, from replay rules 7: src/obstacleMix.ts; bigVariety only as on or off)
+  // (the obstacle-mix options are in the code too, from replay rules 6: src/obstacleMix.ts; bigVariety only as on or off)
   const out = changedSettings('', defaults, now, ['startScore', 'laneCount', 'hyperspacePuzzle', ...MIX_KEYS]);
   if (now.bigVariety !== 0 && now.bigVariety !== 1) out.push(`.bigVariety ${String(now.bigVariety)}`);
   return out;

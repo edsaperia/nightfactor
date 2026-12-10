@@ -197,6 +197,9 @@
         margin: 0; padding: 0; font-size: 8.5px; line-height: 1.6; letter-spacing: 0.08em; text-indent: 0; text-transform: none; color: rgba(207, 234, 255, 0.5);
       }
       #hud #paused .foot p.links { display: flex; justify-content: center; align-items: center; gap: 10px; margin-top: 4px; font-size: 9px; letter-spacing: 0.22em; text-transform: uppercase; color: rgba(207, 234, 255, 0.6); }
+      /* (kept to one line on a phone: the copyright never wraps, the spacing tightens) */
+      #hud #paused .foot p.links .copyright { white-space: nowrap; }
+      @media (max-width: 440px) { #hud #paused .foot p.links { gap: 6px; letter-spacing: 0.12em; } }
       #paused .foot button {
         font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; background: none; border: none; padding: 6px 0; margin: 0; cursor: pointer;
         -webkit-tap-highlight-color: transparent; outline: none;

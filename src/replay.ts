@@ -35,15 +35,15 @@ const VERSION_PUZZLE = 2;
  * one as you approach (Ed, 2026-12-10, question 564; tuning.mechStomp, mechLift). 4: hyperspace at ten billion, the
  * ladders stretched to that instead, and no city jump ramp left before a placed strip (Ed, 2026-12-10, question 568:
  * "we should move the threshold until this doesn't happen anymore", a city ramp setting off the ending). 5: moving traffic
- * (tuning.carTraffic; Ed, 2026-12-10, question 569): half the car class drive and change lane. 7 (6 is the long
- * vehicles', #302): the obstacle mix and the road's width as options (src/obstacleMix.ts; Ed, 2026-12-10, questions 573
+ * (tuning.carTraffic; Ed, 2026-12-10, question 569): half the car class drive and change lane. 6:
+ * the obstacle mix and the road's width as options (src/obstacleMix.ts; Ed, 2026-12-10, questions 573
  * and 574): the code carries the options the run started with and every change made while it was played (MIX_RULES). A code from rules 2 on starts with ESCAPE in the
  * version's place, then its rules (golomb), then the version as before; so an older build refuses it (as a version 7
  * code) rather than playing it wrongly, and this build plays an older code with the rules it was made on (olderRules).
  */
-export const RULES = 7;
+export const RULES = 6;
 /** The rules from which a code carries its obstacle-mix options (older codes: Classic, and no changes). */
-export const MIX_RULES = 7;
+export const MIX_RULES = 6;
 const ESCAPE = 7;
 /** What a code made on older rules changes in the tuning so it plays back as it was made. */
 export function olderRules(rules: number): Partial<Tuning> {
