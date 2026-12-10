@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CHANGE_MS, POP_MS, POP_SWELL, ROLL_MS, SWEEP_MS, SWEEP_RUN_MS, digitCore, digitsOf, flashLevel, popScale, rollProgress, sweepGlow, sweepHead } from '../src/dial';
+import { CHANGE_MS, POP_MS, POP_SWELL, ROLL_MS, SWEEP_MS, SWEEP_RUN_MS, BLOOM, BLOOM_FLASH, digitsOf, flashLevel, popScale, rollProgress, sweepGlow, sweepHead } from '../src/dial';
 
 // The dial's change (Ed, 2026-12-08, question 509): pop, rolling digits, a light sweeping round the ticks.
 describe('the dial on a change', () => {
@@ -61,11 +61,10 @@ describe('the dial on a change', () => {
     expect(digitsOf(9007199254740991).length).toBe(16);
   });
 
-  it('lights the digits with a near-white core that keeps a little of the accent (question 585)', () => {
-    expect(digitCore(0)).toBeCloseTo(0.78, 6);
-    expect(digitCore(1)).toBe(1);
-    expect(digitCore(0.5)).toBeGreaterThan(0.5);
-    expect(digitCore(0.2)).toBeLessThan(digitCore(0.8));
-    expect(digitCore(-1)).toBeCloseTo(0.78, 6);
+  it('blooms slightly at rest and more for a moment at the flash, never past full strength', () => {
+    expect(BLOOM).toBeGreaterThan(0);
+    expect(BLOOM).toBeLessThan(0.5);
+    expect(BLOOM * (1 + BLOOM_FLASH)).toBeGreaterThan(BLOOM);
+    expect(BLOOM * (1 + BLOOM_FLASH)).toBeLessThanOrEqual(1);
   });
 });
