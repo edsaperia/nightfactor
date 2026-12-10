@@ -429,6 +429,168 @@ function hedgehog(k: Kit, at: [number, number, number], size: number): void {
 
 // --- The catalogue -------------------------------------------------------------------
 
+
+// --- Long vehicles lying across two lanes --------------------------------------------
+
+/** How a long vehicle lies across two lanes: on its wheels, on its side or on its roof. */
+export type Lying = 'upright' | 'side' | 'roof';
+/** Across both lanes a piece reaches no further than their outer edges (model units, from the lanes' middle). */
+const ACROSS_HALF = COLUMN;
+/** Where it must close the lanes: half a unit either side of each lane's centre (from the lanes' middle), and a little more for tapered ends. */
+const ACROSS_COVER = COLUMN / 2 + 0.5 + 0.15;
+/** Its front edge, over both lanes, at least this far into the front half of its box (z >= 0, where it is met: test/solidLanes.test.ts). */
+const ACROSS_FRONT = 0.6;
+
+/**
+ * How a long vehicle `len` long and `across` wide (its footprint, lying as it lies) fits across two lanes, its length
+ * turned `turn` radians off straight across the road (0: square across; either way): the scale it is drawn at (never
+ * larger than built) to reach no further than both lanes' outer edges, how far forward its middle stands so that its
+ * front edge is in the front half of the box over both lanes (where a bike meets it), and whether it then also stays
+ * inside the box's length. A long vehicle cannot lie across two lanes at its own size (the lanes are 6 m across, a
+ * bus 10 m long): it is drawn smaller, as large as fits.
+ */
+export function acrossFit(len: number, across: number, turn: number, boxL: number): { scale: number; z: number; fits: boolean } {
+  const t = Math.abs(turn);
+  const scale = Math.min(1, (2 * ACROSS_HALF) / (len * Math.cos(t) + across * Math.sin(t)));
+  const A = (len * scale) / 2;
+  const B = (across * scale) / 2;
+  // Its front edge runs across at the turn's slope: lowest at the far side of the lanes it closes.
+  const front = B / Math.cos(t) - ACROSS_COVER * Math.tan(t);
+  const deep = A * Math.sin(t) + B * Math.cos(t);
+  const z = ACROSS_FRONT - front;
+  return { scale, z, fits: z + deep <= boxL * 0.98 && z - deep >= -boxL * 0.98 };
+}
+
+/**
+ * The turns off square across the road at which a long vehicle lies across both lanes (Ed, 2026-12-10: "all long
+ * vehicles can come in 2 lane variants where they are across two lanes at different angles", "and on their sides"):
+ * from square across to the most it can turn and still be met over both lanes inside its box.
+ */
+export function acrossTurns(len: number, across: number, boxL: number): number {
+  let most = 0;
+  for (let t = 0; t <= 1.2; t += 0.005) if (acrossFit(len, across, t, boxL).fits) most = t;
+  return most;
+}
+
+/** How far a vehicle as `draw` builds it reaches (its paint and metal: lights and flames aside), model units. */
+function boundsOf(draw: (k: Kit) => void): THREE.Box3 {
+  const probe = new Kit(1);
+  draw(probe);
+  const { geos } = probe.build();
+  const out = new THREE.Box3();
+  for (const g of [geos.paint, geos.metal]) {
+    if (!g) continue;
+    g.computeBoundingBox();
+    out.union(g.boundingBox!);
+    g.dispose();
+  }
+  for (const g of Object.values(geos)) g?.dispose();
+  return out;
+}
+
+/**
+ * Lay a long vehicle across both lanes (a two-lane piece, built from the left lane's centre): `draw` builds it standing
+ * on its wheels along the road, into the kit it is given. How far it really reaches (a refuse truck's loader, a fire
+ * engine's ladder) is measured first, then it is laid upright, on its side or on its roof, turned by `turn` (either way),
+ * centred between the two lanes, scaled down only as far as it must be to stay inside them (acrossFit). Returns how
+ * tall it then stands.
+ */
+export function layAcross(k: Kit, box: Box, lying: Lying, turn: number, draw: (k: Kit) => void, body?: number, facing = 1): number {
+  const b = boundsOf(draw);
+  const len = b.max.z - b.min.z;
+  const width = b.max.x - b.min.x;
+  const height = b.max.y - Math.min(0, b.min.y);
+  const cx = (b.min.x + b.max.x) / 2;
+  const cz = (b.min.z + b.max.z) / 2;
+  // (Lying on its side its footprint across is its body's height: `body` where something on its roof is shorter than it.)
+  const across = lying === 'side' ? Math.min(height, body ?? height) : width;
+  // Never turned more than fits.
+  const most = acrossTurns(len, across, box.L);
+  if (Math.abs(turn) > most) turn = (turn >= 0 ? 1 : -1) * most;
+  const { scale, z } = acrossFit(len, across, turn, box.L);
+  // Tipped over about its middle, not an edge (so it lies centred, where it stood).
+  const lean = turn >= 0 ? 1 : -1;
+  const centred = () => k.frame([-cx, 0, -cz], [0, 0, 0], 1, () => draw(k));
+  // Its length square across the road, turned off it by `turn`; facing either way.
+  k.frame([COLUMN / 2, 0, z], [0, Math.PI / 2 - turn + (facing < 0 ? Math.PI : 0), 0], scale, () => {
+    if (lying === 'upright') centred();
+    // (On its side, its body centred: what stands on its roof, a pantograph or a beacon bar, reaching out beyond.)
+    else if (lying === 'side') k.frame([lean * across / 2, width / 2, 0], [0, 0, lean * Math.PI / 2], 1, centred);
+    else k.frame([0, height, 0], [0, 0, Math.PI], 1, centred);
+  });
+  return (lying === 'side' ? width : height) * scale;
+}
+
+/** A long vehicle's two-lane variant: lying across both lanes at a turn from the obstacle's id (its build's dice), in each of `lyings`. */
+function longAcross(
+  id: string,
+  name: string,
+  cls: 'truck' | 'heavy',
+  lyings: Lying[],
+  draw: (k: Kit, box: Box, rng: Rng) => { debris: number; light?: THREE.Color; lightPower: number },
+  bodyOf?: (box: Box) => number,
+): Variant {
+  return {
+    id: `${id}-angled`, name: `${name} across two lanes`, classes: [cls], lanes: 2, weight: 0.6, builds: lyings.length,
+    buildName: (b) => ({ upright: 'on its wheels', side: 'on its side', roof: 'on its roof' })[lyings[b]],
+    build(k, box, b, rng) {
+      const lying = lyings[b];
+      const body = bodyOf?.(box);
+      // The turn and which way, from the build's own dice (seeded by the obstacle's id), never Math.random; the
+      // vehicle's own dice after (its paint), the same for the measuring and the building.
+      const side = range(rng, 0, 1) < 0.5 ? -1 : 1;
+      const share = range(rng, 0, 1);
+      const facing = range(rng, 0, 1) < 0.5 ? -1 : 1;
+      const seed = Math.floor(range(rng, 0, 1e9));
+      const bounds = boundsOf((kk) => void draw(kk, box, makeRng(seed)));
+      const tall = bounds.max.y - Math.min(0, bounds.min.y);
+      const most = acrossTurns(bounds.max.z - bounds.min.z, lying === 'side' ? Math.min(tall, body ?? tall) : bounds.max.x - bounds.min.x, box.L);
+      let out!: ReturnType<typeof draw>;
+      const top = layAcross(k, box, lying, side * most * share, (kk) => {
+        const got = draw(kk, box, makeRng(seed));
+        if (kk === k) out = got;
+      }, body, facing);
+      return { top, ...out };
+    },
+  };
+}
+
+/** A truck kind's two-lane variant (truck() builds it on its wheels along the road). */
+function truckAcross(id: string, name: string, cls: 'truck' | 'heavy', kind: Parameters<typeof truck>[1]['kind'], lyings: Lying[], paints: number[], lightPower = 26): Variant {
+  return longAcross(id, name, cls, lyings, (k, box, rng) => {
+    const paint = pick(rng, paints);
+    k.tint = 1;
+    truck(k, { kind, len: box.L * 2, width: box.W * 2, height: box.H, paint });
+    k.tint = 0;
+    return { debris: paint, lightPower };
+  }, (box) => box.H);
+}
+
+/** Every long vehicle's two-lane variant, lying across both lanes (see layAcross). */
+const LONG_ACROSS: Variant[] = [
+  truckAcross('bus', 'bus', 'truck', 'bus', ['upright', 'side', 'roof'], [FADED.dullRed, FADED.bleachedBlue, FADED.cream, FADED.sage, FADED.mustard, FADED.teal]),
+  truckAcross('box-truck', 'box truck', 'truck', 'box', ['upright', 'side', 'roof'], [FADED.offWhite, FADED.sage, FADED.slate, FADED.dullRed, FADED.cream], 24),
+  truckAcross('refuse', 'refuse truck', 'truck', 'refuse', ['upright', 'side'], [FADED.sage], 24),
+  truckAcross('fire-engine', 'fire engine', 'truck', 'fire', ['upright', 'side'], [FADED.dullRed], 30),
+  truckAcross('flatbed', 'container on a flatbed', 'truck', 'flatbed', ['upright', 'side'], [FADED.slate], 24),
+  longAcross('robo-bus', 'derelict robo-bus', 'truck', ['upright', 'side'], (k, _box, rng) => {
+    const out = BUILDERS.bus(k, 0, rng);
+    return { debris: out.debris, light: out.light, lightPower: out.lightPower ?? 26 };
+    // (Its body is 2.75 tall; the pod on its roof, shorter than it, stands higher.)
+  }, () => 2.75),
+  truckAcross('tanker', 'tanker', 'heavy', 'tanker', ['upright', 'side', 'roof'], [FADED.offWhite], 30),
+  truckAcross('artic', 'articulated lorry', 'heavy', 'artic', ['upright', 'side', 'roof'], [FADED.dullRed, FADED.bleachedBlue, FADED.offWhite, FADED.teal, FADED.mustard]),
+  truckAcross('transporter', 'car transporter', 'heavy', 'transporter', ['upright', 'side'], [FADED.slate]),
+  longAcross('old-tanker', 'leaking hydrogen tanker', 'heavy', ['upright', 'side'], (k, _box, rng) => {
+    const out = BUILDERS.tanker(k, 0, rng);
+    return { debris: out.debris, light: out.light, lightPower: out.lightPower ?? 30 };
+  }),
+  longAcross('mech-hauler', 'delivery mech', 'heavy', ['upright', 'side'], (k, box) => {
+    deliveryMech(k, box);
+    return { debris: C.armour, light: new THREE.Color(1, 0.2, 0.15), lightPower: 30 };
+  }),
+];
+
 export const CATALOGUE: Variant[] = [
   // Tiny: 2.
   {
@@ -895,12 +1057,13 @@ export const CATALOGUE: Variant[] = [
   {
     id: 'van-side-across', name: 'van on its side across two lanes', classes: ['van'], lanes: 2, weight: 1, builds: 2,
     build(k, box, b, rng) {
-      const s = carSpec(box, b ? 'minibus' : 'van', rng, { width: box.H * 0.95, height: 1.8, wheel: 0.4, damage: { dents: true, windows: true } });
+      const s = carSpec(box, b ? 'minibus' : 'van', rng, { height: box.H * 0.95, wheel: 0.4, damage: { dents: true, windows: true } });
       k.tint = 1;
-      // Lying on its side, slewed across both lanes.
-      k.frame([COLUMN / 2, 0, 0], [0, 0.75, 0], 1, () => posed(k, s, 'side', [-0.9, 0, 0]));
+      // Lying on its side, slewed across both lanes (tipped over about its middle: posed on its side, it lay over the
+      // left lane and the line, most of the right lane open).
+      const top = layAcross(k, box, 'side', 0.75, (kk) => void posed(kk, s, 'forward'), s.height);
       k.tint = 0;
-      return { top: s.width, debris: s.paint, lightPower: 26 };
+      return { top, debris: s.paint, lightPower: 26 };
     },
   },
   // Large: 37 to 43.
@@ -998,22 +1161,24 @@ export const CATALOGUE: Variant[] = [
   {
     id: 'bus-across', name: 'bus on its side across two lanes', classes: ['truck'], lanes: 2, weight: 1, builds: 1,
     build(k, box) {
+      // (Tipped over about its middle, so it lies across both lanes: tipped about an edge it lay over the left lane and the line.)
       k.tint = 1;
-      k.frame([COLUMN / 2, box.W * 0.98, 0], [0, 0.35, Math.PI / 2], 1, () => truck(k, { kind: 'bus', len: box.L * 2 * 0.95, width: box.H * 0.9, height: box.W * 2 * 0.96, paint: FADED.dullRed }));
+      const top = layAcross(k, box, 'side', 0.35, (kk) => truck(kk, { kind: 'bus', len: box.L * 2 * 0.95, width: box.W * 2 * 0.96, height: box.H * 0.9, paint: FADED.dullRed }), box.H * 0.9);
       k.tint = 0;
-      return { top: box.H * 0.9, debris: FADED.dullRed, lightPower: 30 };
+      return { top, debris: FADED.dullRed, lightPower: 30 };
     },
   },
   {
     id: 'tram', name: 'toppled tram', classes: ['truck', 'heavy'], lanes: 2, weight: 1, builds: 1,
     build(k, box) {
+      // (Tipped over about its middle: tipped about an edge it lay half outside the right lane.)
       k.tint = 1;
-      k.frame([COLUMN / 2, box.W * 0.98, 0], [0, -0.3, -Math.PI / 2], 1, () => truck(k, { kind: 'tram', len: box.L * 2 * 0.95, width: box.H * 0.85, height: box.W * 2 * 0.96, paint: FADED.cream }));
+      const top = layAcross(k, box, 'side', -0.3, (kk) => truck(kk, { kind: 'tram', len: box.L * 2 * 0.95, width: box.W * 2 * 0.96, height: box.H * 0.85, paint: FADED.cream }), box.H * 0.85);
       k.tint = 0;
       // The overhead wire it brought down, sparking.
       k.cable([-box.W, 3.0, -box.L], [COLUMN + box.W, 0.1, box.L * 0.6], 0.5, 0.03);
       k.sphere('glow', new THREE.Color(1.2, 1.6, 2.4), [COLUMN + box.W * 0.6, 0.15, box.L * 0.5], [0.3, 0.3, 0.3], k.failing());
-      return { top: box.H * 0.9, debris: FADED.cream, light: new THREE.Color(0.6, 0.8, 1.0), lightPower: 30 };
+      return { top, debris: FADED.cream, light: new THREE.Color(0.6, 0.8, 1.0), lightPower: 30 };
     },
   },
   {
@@ -1040,11 +1205,12 @@ export const CATALOGUE: Variant[] = [
   {
     id: 'lorry-across', name: 'lorry on its side across two lanes', classes: ['heavy'], lanes: 2, weight: 1, builds: 1,
     build(k, box) {
+      // (Tipped over about its middle, so it lies across both lanes: tipped about an edge it lay over the left lane and the line.)
       k.tint = 1;
-      k.frame([COLUMN / 2, box.W * 0.98, 0], [0, 0.3, Math.PI / 2], 1, () => truck(k, { kind: 'artic', len: box.L * 2 * 0.95, width: box.H * 0.85, height: box.W * 2 * 0.95, paint: FADED.bleachedBlue }));
+      const top = layAcross(k, box, 'side', 0.3, (kk) => truck(kk, { kind: 'artic', len: box.L * 2 * 0.95, width: box.W * 2 * 0.95, height: box.H * 0.85, paint: FADED.bleachedBlue }), box.H * 0.85);
       k.tint = 0;
       fire(k, [COLUMN * 0.3, 0.2, -box.L * 0.6], 1.0);
-      return { top: box.H * 0.85, debris: FADED.bleachedBlue, light: new THREE.Color(1, 0.42, 0.06), lightPower: 40 };
+      return { top, debris: FADED.bleachedBlue, light: new THREE.Color(1, 0.42, 0.06), lightPower: 40 };
     },
   },
   {
@@ -1087,6 +1253,7 @@ export const CATALOGUE: Variant[] = [
       return { top: 4.5, debris: C.steel, lightPower: 40 };
     },
   },
+  ...LONG_ACROSS,
   ...TANKS,
   ...MACHINES,
 ];

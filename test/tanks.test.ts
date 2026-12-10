@@ -31,7 +31,8 @@ describe('tanks', () => {
   it('take the shares of their classes the weights give', () => {
     const expected: [SizeClass, 1 | 2 | 3, number][] = [
       ['car', 1, 1.5 / 23.5], ['van', 1, 1.5 / 12.5], ['truck', 1, 1.5 / 11.5], ['heavy', 1, 1.5 / 9.5], ['war', 1, 1 / 4],
-      ['van', 2, 1 / 3], ['truck', 2, 1 / 6], ['heavy', 2, 1 / 8], ['war', 2, 1 / 3], ['titan', 3, 1.5 / 5.5],
+      // (Two lanes, large: the long vehicles lying across both lanes joined them, six at 0.6 among the trucks and five among the heavy; Ed, 2026-12-10.)
+      ['van', 2, 1 / 3], ['truck', 2, 1 / (6 + 6 * 0.6)], ['heavy', 2, 1 / (8 + 5 * 0.6)], ['war', 2, 1 / 3], ['titan', 3, 1.5 / 5.5],
     ];
     for (const [cls, lanes, s] of expected) expect(share(cls, lanes), `${cls}, ${lanes} lanes`).toBeCloseTo(s, 5);
   });

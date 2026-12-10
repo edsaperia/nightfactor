@@ -10,6 +10,7 @@
  *   large    vans (23 to 31), trucks and buses (37 to 43), tankers and lorries (47 to 61)
  *   huge     67 and up: the overpass pillar, the stacks, the crane, the billboard, the rocket, a spire
  *   two      every two-lane piece, a number over each column
+ *   across   every long vehicle lying across two lanes: on its wheels, on its side, on its roof, at three ids' turns each
  *   walls    the six barricades for smash walls: all small primes, then mixed sizes round a gate
  *   angles   cars and vans at many angles
  *   moving   every kind with idle motion (turrets, guns, legs, torsos, radar, drills, washing), one build each, moving
@@ -62,13 +63,27 @@ function variantCells(classes: SizeClass[], lanes: 1 | 2): Cell[] {
   return cells;
 }
 
-function variantCell(v: Variant, b: number, cls: SizeClass): Cell {
-  const model = variantModel(v, b, cls);
+function variantCell(v: Variant, b: number, cls: SizeClass, variation = 0): Cell {
+  const model = variantModel(v, b, cls, variation);
   const p = PRIME[cls];
   const pieces: Piece[] = [{ model, level: p, x: 0 }];
   // Each column its own prime of the same class (2, 3, 5 and 7 are classes of one prime, so both columns carry it).
   if (v.lanes === 2) pieces.push({ model, level: classForLevel(nthPrime(primeIndex(p) + 1)) === cls ? nthPrime(primeIndex(p) + 1) : p, x: 2.4, bare: true });
   return { caption: `${model.name} · ${CLASS_NAMES[cls]}`, pieces };
+}
+
+/** Every long vehicle lying across two lanes (layAcross), each way it lies, at the turns of three ids each; then the ones on their sides that were always there. */
+function acrossCells(): Cell[] {
+  const cells: Cell[] = [];
+  for (const v of CATALOGUE) {
+    if (!v.id.endsWith('-angled')) continue;
+    for (let b = 0; b < v.builds; b++) for (const variation of [0, 1, 2]) cells.push(variantCell(v, b, v.classes[0], variation));
+  }
+  for (const id of ['bus-across', 'lorry-across', 'tram', 'van-side-across']) {
+    const v = CATALOGUE.find((x) => x.id === id)!;
+    cells.push(variantCell(v, 0, v.classes[v.classes.length - 1]));
+  }
+  return cells;
 }
 
 /** One car in each faded paint, then the liveries. */
@@ -280,6 +295,7 @@ export function catalogueSheet(renderer: THREE.WebGLRenderer, scene: THREE.Scene
           : page === 'paint' ? paintCells()
             : page === 'large' ? variantCells(['van', 'truck', 'heavy'], 1)
               : page === 'angles' ? angleCells()
+              : page === 'across' ? acrossCells()
               : page === 'huge' ? hugeCells()
               : page === 'machines' ? machineCells(params)
               : page === 'colossi' ? colossusCells(params)
@@ -299,6 +315,7 @@ export function catalogueSheet(renderer: THREE.WebGLRenderer, scene: THREE.Scene
     paint: 'Faded paints and liveries (tinted toward the palette)', large: 'Vans (23 to 31), large (37 to 61), one lane', huge: 'Huge, one lane (67 and up)',
     two: 'Two-lane pieces: a number over each column', walls: 'Smash walls: each barricade all small primes, then mixed around a gate',
     angles: 'Cars and vans at many angles (turn picked from the id; shrunk to stay in the lane)',
+    across: 'Long vehicles across two lanes: on their wheels, sides and roofs, turned from the id (shrunk to fit both lanes)',
     machines: 'Big machines: light mechs and heavy tanks (67 to 97), war machines (101 to 139), titans (149 to 199, and their arches); a number over each lane',
     moving: 'Idle motion: turrets traversing, guns lifting, legs and torsos shifting, radar, drills, washing (drawing only)',
     tanks: 'Tanks: one lane (cars, vans, large, war machines), two lanes, three lanes (titans); turrets and guns aimed their own ways',

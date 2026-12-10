@@ -67,7 +67,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   tanks.ts       the tank family (drone, scout, battle, heavy and fortress tanks, wrecks): one tank in its own frame, turret and gun aimed on their own
   hugeVehicles.ts the huge band's own colossi: launch crawler, siege tower, radar crawler, the military hardware on a modular transporter
   obstacleCatalogue.ts  every variant of every size class, one-lane, two-lane and three-lane; which one an obstacle wears (from its id),
-                     built once per build and cached (the long unused let go); what a wall's lane or a two-lane column wears
+                     built once per build and cached (the long unused let go); what a wall's lane or a two-lane column wears; long vehicles laid across two lanes (`layAcross`, tested)
   obstacleModels.ts  the obstacle ladder's models (holo-cone to mega-spire; the spire is no longer on the road, kept for `hugeVehicles` below 1), each merged by material and shared; rust, graffiti and failing lights are in the shared materials
   hazardEdges.ts     where the hazard edge strips run: each vertex's distance to its model's real edges (pure, tested)
   ramps.ts       jump ramps: the lit kicker, its chevrons and its "+1"
