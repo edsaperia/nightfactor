@@ -318,6 +318,129 @@ function lowerBody(f: Frame, hipY: number, legThick: number, skirt: (y: number) 
   }
 }
 
+/**
+ * A tracked base instead of legs (Ed, 2026-12-10: "tracks go on mechs that stand still"): two track units either side
+ * of a sloped hull, tall open triangles from the road to just under the waist (`triTrack`), a dozer blade across the
+ * front down to the road, and a turret ring just above their apexes carrying the design's own pelvis and hip skirt. It never steps; the torso still turns
+ * on it at the waist. Everything below `CLEAR` is inside the lane (|x| ≤ LANE), and the blade and hull close the lane at
+ * ride height.
+ */
+function trackedBase(f: Frame, hipY: number, skirt: (y: number) => void): void {
+  const { k, s, paint } = f;
+  // Two tall triangular track units at the lane's edges, their apexes just under the waist (Ed, 2026-12-10: "Tracks
+  // should go up to the waist as a triangle", "going up all the way to the waist which rotates just above").
+  const tw = Math.min(0.62, 0.66 * s);
+  const tx = LANE - tw / 2 - 0.14; // (its hubs stand a little proud of its outer face, inside the lane)
+  const th = hipY - 0.25 * s;
+  // (long and low, its run on the road about twice its height: Ed, 2026-12-10, "Longer please")
+  const half = Math.max(3.6 * s, 1.0 * th);
+  const r = Math.min(1.1, 0.9 * s);
+  // Longer at the front (Ed, 2026-12-10: "Longer on the front"): the front end reaches further ahead than the back, the
+  // apex a little behind the middle; never past the class's hit-box (6.0 units ahead) with the blade.
+  const front = Math.min(half * 1.4, 6.0 - 0.6 * s);
+  for (const side of [-1, 1]) triTrack(k, side * tx, -front, half, half * 0.12, th, tw, r);
+  // Between them a sloped hull up to the ring, closing the lane, and the dozer blade across the lane at the front, a
+  // reflective strip along its lip.
+  const hullW = 2 * (tx - tw / 2) - 0.02;
+  k.side('paint', dim(paint, 0.4), [[-front * 0.8, 0.3], [half * 0.8, 0.3], [half * 0.25, th], [-half * 0.05, th]], hullW, 0);
+  chevrons(k, -hullW * 0.45, hullW * 0.45, CLEAR + 0.3, -front * 0.45, 0.25 * s);
+  const bladeH = Math.min(CLEAR - 0.4, 1.3 * s);
+  block(k, C.gunmetal, [0, bladeH * 0.5, -front - 0.3 * s], [2 * LANE - 0.06, bladeH, 0.28 * s], 0.12, [0.2, 0, 0]);
+  k.box('glow', LX.reflect, [0, bladeH * 0.12, -front - 0.47 * s], [2 * LANE * 0.85, 0.07, 0.01]);
+  // An axle through both sprockets, the turret ring on it just above the apexes, a beacon either side; the pelvis and
+  // the design's skirt on the ring, which turns with the torso above.
+  k.cyl('metal', C.gunmetal, [0, th - r, 0], 0.28 * s, 2 * tx, 'x', 12);
+  k.cyl('metal', C.gunmetal, [0, th + 0.1 * s, 0], 1.25 * s, 0.3 * s, 'y', 18);
+  k.cyl('glow', LX.reflect, [0, th + 0.1 * s, 0], 1.27 * s, 0.05, 'y', 18);
+  for (const side of [-1, 1]) k.lamp([side * 1.3 * s, th + 0.3 * s, 0.6 * s], side > 0 ? 2 : 1, 0.16 * s);
+  block(k, C.gunmetal, [0, hipY + 0.2 * s, 0], [2.2 * s, 1.2 * s, 1.8 * s], 0.25);
+  skirt(hipY);
+}
+
+/**
+ * A tall triangular track unit, seen from the side (Ed, 2026-12-10, with a reference photo: "Like this, going up all the
+ * way to the waist which rotates just above"): an open triangle, a lugged rubber band running round three big wheels,
+ * one low at each end of a long run on the road and the drive sprocket at the apex, `th` high, with road wheels along the
+ * bottom, a frame from the sprocket's hub to the end wheels' hubs and a coil-spring strut down the open middle.
+ * `x` is its middle across, `w` its width, `r` its big wheels' radius. Everything is within `w`/2 + 0.1 of `x` across.
+ */
+function triTrack(k: Kit, x: number, zf: number, zb: number, za: number, th: number, w: number, r: number): void {
+  const half = (zb - zf) / 2;
+  const out = Math.sign(x) || 1;
+  // A band and big chunky tread blocks all round it (Ed's reference: "Like this"; "Treads should be big, chunky"). The
+  // band is narrower than the wheels, on their inner side, so the wheels stand out on the outer side ("I should see
+  // wheels on the side").
+  const band = Math.max(0.16, r * 0.34);
+  const lug = Math.max(0.2, r * 0.36);
+  const bw = w * 0.72;
+  const bx = x - out * (w - bw) / 2;
+  // The three big wheels' centres (z, y), going round: the front end, the back end, the apex (raised by the lugs' depth,
+  // so the bottom run's lugs stand on the road).
+  const P: [number, number][] = [[zf + r, r + lug], [zb - r, r + lug], [za, th - r - lug]];
+  const along = (a: [number, number], b: [number, number]): [number, number] => {
+    const dz = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const l = Math.hypot(dz, dy);
+    return [dy / l, -dz / l]; // outward normal (the centres go round clockwise as seen with -z to the left)
+  };
+  const at = (c: [number, number], n: [number, number], d: number): V3 => [bx, c[1] + n[1] * d, c[0] + n[0] * d];
+  const mid = r - band / 2;
+  const block = Math.max(0.34, r * 0.6);
+  const lugBlock = (c: [number, number], n: [number, number]): void => void k.beam('paint', C.graphite, at(c, n, r - 0.04), at(c, n, r + lug), bw * 1.12, block);
+  for (let e = 0; e < 3; e++) {
+    const a = P[e];
+    const b = P[(e + 1) % 3];
+    const n = along(a, b);
+    k.beam('paint', C.rubber, at(a, n, mid), at(b, n, mid), bw, band);
+    // Lug blocks along the side, nearly touching.
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const lugs = Math.max(2, Math.floor(len / (block * 1.55)));
+    for (let i = 0; i <= lugs; i++) {
+      const t = i / lugs;
+      lugBlock([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], n);
+    }
+    // Round the wheel at b, from this side's normal to the next side's, band and lugs in short pieces.
+    const n2 = along(b, P[(e + 2) % 3]);
+    const a0 = Math.atan2(n[1], n[0]);
+    let a1 = Math.atan2(n2[1], n2[0]);
+    while (a1 < a0) a1 += Math.PI * 2;
+    const pieces = 4;
+    for (let i = 0; i < pieces; i++) {
+      const u = a0 + ((a1 - a0) * i) / pieces;
+      const v = a0 + ((a1 - a0) * (i + 1)) / pieces;
+      k.beam('paint', C.rubber, at(b, [Math.cos(u), Math.sin(u)], mid), at(b, [Math.cos(v), Math.sin(v)], mid), bw, band * 1.15);
+      if (i > 0) lugBlock(b, [Math.cos(u), Math.sin(u)]);
+    }
+  }
+  // Big wheels filling the triangle: a dark rim, a pale dished face standing out from it, a hub and its bolt ring.
+  const face = x + out * (w / 2 - 0.02);
+  const wheel = (z: number, y: number, R: number): void => {
+    k.cyl('metal', C.gunmetal, [x, y, z], R, w * 0.92, 'x', 18);
+    k.cyl('metal', C.steel, [face + out * 0.02, y, z], R * 0.78, 0.05, 'x', 18);
+    k.cyl('metal', C.gunmetal, [face + out * 0.05, y, z], R * 0.42, 0.05, 'x', 12);
+    k.cyl('metal', C.chrome, [face + out * 0.08, y, z], R * 0.16, 0.04, 'x', 8);
+  };
+  for (const c of P) wheel(c[0], c[1], r - band);
+  // An idler half way up each sloping side, and road wheels along the bottom run.
+  for (const c of [P[0], P[1]]) wheel((c[0] + P[2][0]) / 2, (c[1] + P[2][1]) / 2, (r - band) * 0.82);
+  for (const t of [0.3, 0.5, 0.7]) wheel(zf + (zb - zf) * t, r * 0.7 + lug, r * 0.55);
+  // The frame from the sprocket's hub to each end wheel's, and a bogie along the bottom.
+  const apex: V3 = [x, P[2][1], P[2][0]];
+  for (const c of [P[0], P[1]]) k.beam('metal', C.gunmetal, apex, [x, c[1], c[0]], w * 0.3, r * 0.28);
+  k.beam('metal', C.gunmetal, [x, r * 0.9 + lug, zf + half * 0.4], [x, r * 0.9 + lug, zb - half * 0.4], w * 0.4, r * 0.25);
+  // The coil-spring strut low in the open middle, on a pale bracket over the bogie, up to a cross-member.
+  const bot = r * 1.05 + lug;
+  const top = Math.min(P[2][1] - r * 1.2, bot + r * 2.2);
+  k.box('metal', C.steel, [face - out * w * 0.25, bot, za], [w * 0.55, r * 0.35, r * 0.9]);
+  k.box('metal', C.steel, [face - out * w * 0.25, top, za], [w * 0.55, r * 0.25, r * 0.7]);
+  k.beam('metal', C.chrome, [face - out * w * 0.25, bot, za], [face - out * w * 0.25, top, za], 0.09, 0.09);
+  const coils = Math.max(5, Math.round((top - bot) / 0.14));
+  for (let i = 0; i < coils; i++) {
+    const y = bot + 0.2 + ((top - bot - 0.4) * i) / Math.max(1, coils - 1);
+    k.cyl('metal', C.steel, [face - out * w * 0.25, y, za + (i % 2 ? 0.025 : -0.025)], Math.min(0.26, r * 0.32), 0.06, 'y', 10);
+  }
+}
+
 /** Hip skirt plates: front, back and side plates hanging from the waist, `long` of a module. */
 function skirtPlates(f: Frame, hipY: number, long: number, wide: number, colour: Colour = f.paint): void {
   const { k, s } = f;
@@ -876,6 +999,11 @@ export interface MechPlan {
   shoulder: MechDesign;
   arms: [ArmKind, ArmKind];
   mounts: MountKind[];
+  /**
+   * what it stands on: legs (its design's own), or a tracked base (Ed, 2026-12-10: "tracks go on mechs that stand
+   * still"), only ever on a mech in one lane whose feet never move (`heavyMech`)
+   */
+  base?: 'legs' | 'tracks';
 }
 export const PRESETS: Record<MechDesign, MechPlan> = {
   bulwark: { body: 'bulwark', head: 'bulwark', shoulder: 'bulwark', arms: ['shield', 'piledriver'], mounts: [] },
@@ -933,9 +1061,14 @@ export function linePlan(design: MechDesign, rng: Rng, H: number): MechPlan {
   if (range(rng, 0, 1) < 0.25) p.mounts = pick(rng, [['cannon'], ['mast'], ['cannon', 'mast']] as MountKind[][]);
   // (Missile launchers stand where the cannon and mast would.)
   if (p.shoulder === 'hailstorm') p.mounts = [];
+  // Now and then a tracked base instead of legs (drawn last, so every other swap is as it was).
+  if (range(rng, 0, 1) < MECH_TRACKS) p.base = 'tracks';
   // A plan that came out as its design's own is left so: no swap is the preset.
   return p;
 }
+
+/** the share of line mechs on a tracked base (`linePlan`) */
+export const MECH_TRACKS = 0.3;
 
 /** A plan's name, for the garage: the design, then what it borrows. */
 export function planName(p: MechPlan): string {
@@ -946,6 +1079,7 @@ export function planName(p: MechPlan): string {
   if (p.shoulder !== own.shoulder) bits.push(`${name(p.shoulder)} pauldrons`);
   if (p.arms[0] !== own.arms[0] || p.arms[1] !== own.arms[1]) bits.push(`${p.arms[0]} + ${p.arms[1]}`);
   if (p.mounts.join() !== own.mounts.join()) bits.push(p.mounts.length ? p.mounts.join(' + ') : 'no mounts');
+  if (p.base === 'tracks') bits.push('on tracks');
   return bits.length ? `${name(p.body)}: ${bits.join(', ')}` : name(p.body);
 }
 
@@ -1014,7 +1148,8 @@ export function heavyMech(k: Kit, H: number, b: number, rng: Rng, design: MechDe
   // A pattern and colour set chosen outright (the garage's sheet of them).
   if (dress) k.camo = packCamo(dress.pattern, dress.set, s, Math.floor(range(rng, 0, 8)));
   k.frame([cx, 0, 0], [0, toward ? Math.PI : 0, 0], 1, () => {
-    lowerBody(f, hipY, st.leg, (y) => SKIRT[design](f, y), wide);
+    if (plan?.base === 'tracks' && !wide && !f.foot) trackedBase(f, hipY, (y) => SKIRT[design](f, y));
+    else lowerBody(f, hipY, st.leg, (y) => SKIRT[design](f, y), wide);
     const waist: V3 = [0, hipY + 0.6 * s, 0];
     // The torso twists, rolls with its weight and dips as each foot lands; its head and arms move on it.
     // A live one can fight a neighbour (duels.ts): it turns about its waist, faces up its own front, is hit in the chest,
