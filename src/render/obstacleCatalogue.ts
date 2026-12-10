@@ -404,7 +404,7 @@ export const TANKS: Variant[] = [
   },
   // One lane, among the vans (23 to 31): a light scout tank.
   {
-    id: 'scout-tank', name: 'light scout tank', classes: ['van'], lanes: 1, angles: 2, weight: 1.5, builds: 4, tank: true,
+    id: 'scout-tank', name: 'light scout tank', classes: ['van'], lanes: 1, angles: 2, tallness: 1.65, weight: 1.5, builds: 4, tank: true,
     buildName: TANK_NAMES(['away', 'toward', 'abandoned, away', 'burning, toward']),
     build(k, box, b, rng, skew) {
       const top = laneTank(k, rng, box, 'scout', (['sound', 'sound', 'abandoned', 'burning'] as TankState[])[b], b % 2 === 1, skew);
@@ -478,7 +478,7 @@ export const TANKS: Variant[] = [
   },
   // Two lanes, among the vans: two scout tanks, one each way, tank traps and wire between.
   {
-    id: 'scout-pair', name: 'two scout tanks', classes: ['van'], lanes: 2, weight: 1, builds: 2, tank: true,
+    id: 'scout-pair', name: 'two scout tanks', classes: ['van'], lanes: 2, tallness: 1.65, weight: 1, builds: 2, tank: true,
     buildName: TANK_NAMES(['one away, one toward', 'one toward, one burning']),
     build(k, box, b, rng) {
       const len = box.L * 2 * 0.78;
@@ -842,7 +842,7 @@ export const CATALOGUE: Variant[] = [
     },
   },
   {
-    id: 'trolley', name: 'shopping trolley', classes: ['tyres'], lanes: 1, weight: 1, builds: 2,
+    id: 'trolley', name: 'shopping trolley', classes: ['tyres'], lanes: 1, tallness: 1.25, weight: 1, builds: 2,
     build(k, box, b) {
       trolley(k, [0, 0, 0], b ? 0.5 : -0.3, box.H);
       return { top: box.H, debris: C.chrome, lightPower: 10 };
@@ -868,7 +868,7 @@ export const CATALOGUE: Variant[] = [
       return { top: box.H, debris: C.white, lightPower: 14 };
     },
   },
-  { id: 'power-cell', name: 'leaking power cell', classes: ['barrel'], lanes: 1, weight: 1, builds: 1, build: ladder('barrel') },
+  { id: 'power-cell', name: 'leaking power cell', classes: ['barrel'], lanes: 1, tallness: 3.05, weight: 1, builds: 1, build: ladder('barrel') },
   {
     id: 'barrel-spill', name: 'spill of barrels', classes: ['barrel'], lanes: 2, weight: 1, builds: 2,
     build(k, box, b) {
@@ -924,7 +924,7 @@ export const CATALOGUE: Variant[] = [
       return { top: box.H, debris: C.concrete, lightPower: 16 };
     },
   },
-  { id: 'scrap-barricade', name: 'scrap barricade', classes: ['wreck'], lanes: 1, weight: 1, builds: 1, build: ladder('barrier') },
+  { id: 'scrap-barricade', name: 'scrap barricade', classes: ['wreck'], lanes: 1, tallness: 1.3, weight: 1, builds: 1, build: ladder('barrier') },
   {
     id: 'bike-pile', name: 'pile of two bike wrecks', classes: ['wreck'], lanes: 2, weight: 1, builds: 2,
     build(k, box, b) {
@@ -936,7 +936,7 @@ export const CATALOGUE: Variant[] = [
   },
   // Small: 11 and 13.
   {
-    id: 'skip', name: 'skip', classes: ['skip'], lanes: 1, weight: 3, builds: 4,
+    id: 'skip', name: 'skip', classes: ['skip'], lanes: 1, tallness: 1.35, weight: 3, builds: 4,
     buildName: (b) => (b === 3 ? 'burning' : ['ochre', 'green', 'blue'][b]),
     build(k, box, b, rng) {
       k.tint = 0.7;
@@ -955,7 +955,7 @@ export const CATALOGUE: Variant[] = [
     },
   },
   {
-    id: 'generator', name: 'generator', classes: ['skip'], lanes: 1, weight: 2, builds: 2,
+    id: 'generator', name: 'generator', classes: ['skip'], lanes: 1, tallness: 1.2, weight: 2, builds: 2,
     build(k, box) {
       k.tint = 0.6;
       generator(k, [0, 0, 0], box.L * 2, box.W * 2, box.H * 0.9);
@@ -973,7 +973,7 @@ export const CATALOGUE: Variant[] = [
     },
   },
   {
-    id: 'arrow-board', name: 'arrow-board trailer', classes: ['skip'], lanes: 1, weight: 1, builds: 2,
+    id: 'arrow-board', name: 'arrow-board trailer', classes: ['skip'], lanes: 1, tallness: 1.3, weight: 1, builds: 2,
     build(k, box, b) {
       arrowBoard(k, [0, 0, 0], box.L * 2, box.W * 2, box.H * 1.25, b ? 1 : -1);
       return { top: box.H * 1.25, debris: C.white, lightPower: 22 };
@@ -987,7 +987,7 @@ export const CATALOGUE: Variant[] = [
     },
   },
   {
-    id: 'cargo-trike', name: 'cargo trike', classes: ['skip'], lanes: 1, weight: 2, builds: 2,
+    id: 'cargo-trike', name: 'cargo trike', classes: ['skip'], lanes: 1, tallness: 1.45, weight: 2, builds: 2,
     build(k, box, b) {
       trike(k, [0, 0, 0], b ? Math.PI + 0.1 : 0.08, box.L * 1.9, { cargo: true });
       // Sacks spilt under its cargo bed (nothing to ride under).
@@ -995,9 +995,9 @@ export const CATALOGUE: Variant[] = [
       return { top: box.H * 1.35, debris: FADED.mustard, light: new THREE.Color(1, 0.6, 0.3), lightPower: 20 };
     },
   },
-  { id: 'food-cart', name: 'street-food cart', classes: ['skip'], lanes: 1, weight: 1, builds: 1, build: ladder('skip') },
+  { id: 'food-cart', name: 'street-food cart', classes: ['skip'], lanes: 1, tallness: 2.4, weight: 1, builds: 1, build: ladder('skip') },
   {
-    id: 'skip-block', name: 'two-skip block', classes: ['skip'], lanes: 2, weight: 1, builds: 2,
+    id: 'skip-block', name: 'two-skip block', classes: ['skip'], lanes: 2, tallness: 1.35, weight: 1, builds: 2,
     build(k, box, b) {
       k.tint = 0.7;
       skipBin(k, [0, 0, 0.1], box.L * 2, box.W * 2, box.H * 0.82, { paint: FADED.mustard, fire: b === 0, turn: 0.05 });
@@ -1023,7 +1023,7 @@ export const CATALOGUE: Variant[] = [
     },
   },
   {
-    id: 'stall', name: 'toppled market stall', classes: ['skip'], lanes: 2, weight: 1, builds: 2,
+    id: 'stall', name: 'toppled market stall', classes: ['skip'], lanes: 2, tallness: 1.6, weight: 1, builds: 2,
     build(k, box, b) {
       k.tint = 0.6;
       marketStall(k, [COLUMN / 2, 0, 0], box.L * 1.8, COLUMN + box.W * 1.4, box.H * 1.2, b ? 0.18 : -0.12);
@@ -1137,7 +1137,7 @@ export const CATALOGUE: Variant[] = [
       return { top: top + 0.2, debris: C.gunmetal, light: b === 2 ? new THREE.Color(1, 0.42, 0.06) : NEUTRAL.clone(), lightPower: 24 };
     },
   },
-  { id: 'hover-taxi', name: 'burning hover-taxi', classes: ['car'], lanes: 1, weight: 1, builds: 1, build: ladder('car') },
+  { id: 'hover-taxi', name: 'burning hover-taxi', classes: ['car'], lanes: 1, tallness: 2.8, weight: 1, builds: 1, build: ladder('car') },
   {
     id: 'pileup', name: 'two-car pile-up', classes: ['car'], lanes: 2, weight: 1, builds: 3,
     build(k, box, b, rng) {
@@ -1241,7 +1241,7 @@ export const CATALOGUE: Variant[] = [
     },
   },
   {
-    id: 'van-side-across', name: 'van on its side across two lanes', classes: ['van'], lanes: 2, weight: 1, builds: 2,
+    id: 'van-side-across', name: 'van on its side across two lanes', classes: ['van'], lanes: 2, tallness: 1.25, weight: 1, builds: 2,
     build(k, box, b, rng) {
       const s = carSpec(box, b ? 'minibus' : 'van', rng, { height: box.H * 0.95, wheel: 0.4, damage: { dents: true, windows: true } });
       k.tint = 1;
