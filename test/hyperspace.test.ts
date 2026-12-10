@@ -27,7 +27,7 @@ const TEN_BILLION = 10000000005; // 3 · 5 · 666,666,667
 // (its recordings are from before moving traffic, tuning.carTraffic, 2026-12-10: off here)
 // (fighting pairs placed on purpose, tuning.duelPairs, came after every recording here: off; and the giant mechs, with a
 // lifting foot never relied on, rules 10: off)
-const OFF = { ...tuning, hyperspace: false, carTraffic: 0, duelPairs: 0, mechGiants: 0, liftOpens: false };
+const OFF = { ...tuning, hyperspace: false, carTraffic: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mechWalk: 0 };
 const LEFT: Intent = { type: 'lane', dir: -1 };
 const RIGHT: Intent = { type: 'lane', dir: 1 };
 
@@ -508,6 +508,9 @@ describe('switched off', () => {
     // The giant mechs, and a lifting foot counted as an open lane (Ed, 2026-12-10, rules 10): recorded then.
     const GIANTS = { ...OFF, mechGiants: tuning.mechGiants, liftOpens: true };
     expect([fingerprint(1, BILLION, GIANTS), fingerprint(3, 4500000000001335, GIANTS)]).toEqual(GOLDEN_GIANTS);
+    // The walking mechs (Ed, 2026-12-10, rules 11): recorded then.
+    const WALK = { ...GIANTS, mechWalk: tuning.mechWalk };
+    expect([fingerprint(1, BILLION, WALK), fingerprint(3, 4500000000001335, WALK)]).toEqual(GOLDEN_WALK);
     const s = createState(1, { ...OFF, startScore: BILLION });
     ride(s, 600, OFF);
     expect(s.hyperspace).toEqual([]);
@@ -515,7 +518,7 @@ describe('switched off', () => {
 
   it('changes nothing in a run that stays below ten billion (or a billion, where it began until 2026-12-10)', () => {
     // (OFF has moving traffic off as well, for its recordings: put back as the game has it)
-    const OFF_HERE = { ...OFF, carTraffic: tuning.carTraffic, duelPairs: tuning.duelPairs, mechGiants: tuning.mechGiants, liftOpens: tuning.liftOpens };
+    const OFF_HERE = { ...OFF, carTraffic: tuning.carTraffic, duelPairs: tuning.duelPairs, mechGiants: tuning.mechGiants, liftOpens: tuning.liftOpens, mechWalk: tuning.mechWalk };
     expect(fingerprint(2, 999999937, tuning)).toBe(fingerprint(2, 999999937, OFF_HERE));
     expect(fingerprint(2, 9999999967, tuning)).toBe(fingerprint(2, 9999999967, OFF_HERE));
   });
@@ -584,3 +587,6 @@ const GOLDEN_TEN_BILLION = ['219:3371380381:17670.432', '174:1135278426:28615.44
 
 /** The giant mechs and a lifting foot counted as an open lane (Ed, 2026-12-10, rules 10). */
 const GOLDEN_GIANTS = ['224:1303949525:17670.432', '181:1568297296:28615.446'];
+
+/** The walking mechs (Ed, 2026-12-10, rules 11). */
+const GOLDEN_WALK = ['224:1303949525:17670.432', '181:2691101612:28615.446'];

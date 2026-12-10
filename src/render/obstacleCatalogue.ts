@@ -178,12 +178,14 @@ const SCOUT_BUILDS = (b: number) => ['as found', 'another pose', 'burning'][b % 
  * A siege mech (mechs.ts `siegeMech`; the siege class, Ed 2026-12-10, question 567): the two- and three-lane mechs and
  * the ones whose foot moves, low and broad on four legs, facing away or toward you in a faction's livery from the dice.
  */
-function siegeOf(k: Kit, H: number, b: number, rng: Rng, lanes: 2 | 3, foot?: MechFoot): MachineBuilt {
-  const toward = range(rng, 0, 1) < 0.5;
+function siegeOf(k: Kit, H: number, b: number, rng: Rng, lanes: 2 | 3, foot?: MechFoot, walk?: 'toward' | 'away'): MachineBuilt {
+  const dice = range(rng, 0, 1) < 0.5;
+  // A walker faces the way it walks (tuning.mechWalk).
+  const toward = walk ? walk === 'toward' : MECH_FACE ? MECH_FACE === 'toward' : dice;
   const picked = pick(rng, FACTION_IDS);
   const faction = MECH_FACTION === 'none' ? undefined : (FACTION_IDS as string[]).includes(MECH_FACTION ?? '') ? (MECH_FACTION as Faction) : picked;
   const half = ((lanes - 1) * COLUMN) / 2;
-  return siegeMech(k, H, b % 3, rng, half, half, MECH_FACE ? MECH_FACE === 'toward' : toward, foot, faction, lanes === 3);
+  return siegeMech(k, H, b % 3, rng, half, half, toward, foot, faction, lanes === 3, !!walk);
 }
 /** The siege mechs' heights against their class's box: 7.0 units in the industry box (67 to 97), 9.6 for the titans. */
 const SIEGE_INDUSTRY = 1.75;
@@ -208,9 +210,21 @@ export const GIANTS: Variant[] = ([3, 4, 5] as const).map((n) => ({
   },
 }));
 
-/** A striding mech's moving foot from its build (`FOOT_VARIANTS`): 0 stomps on the left, 1 on the right, 2 and 3 lift. */
-const footOfBuild = (b: number): MechFoot => ({ side: b % 2 ? 1 : -1, stomp: b < 2 });
-const FOOT_BUILD_NAMES = ['stomps on the left', 'stomps on the right', 'lifts on the left', 'lifts on the right'];
+/**
+ * A striding mech's moving foot from its build (`FOOT_VARIANTS`): 0 stomps on the left, 1 on the right, 2 and 3 lift;
+ * 4 to 7 the same walking toward you, 8 to 11 walking away (tuning.mechWalk); 12 walking toward you with no moving foot,
+ * 13 away.
+ */
+const footOfBuild = (b: number): MechFoot | undefined => (b >= 12 ? undefined : { side: b % 2 ? 1 : -1, stomp: b % 4 < 2 });
+const walkOfBuild = (b: number): 'toward' | 'away' | undefined => (b < 4 ? undefined : b < 8 || b === 12 ? 'toward' : 'away');
+/** The build for a striding mech whose foot moves or which walks (`footOfBuild`). */
+export function footBuild(foot: { stomp: boolean; right: boolean } | undefined, walk: 'toward' | 'away' | undefined): number {
+  if (!foot) return walk === 'away' ? 13 : 12;
+  const b = (foot.stomp ? 0 : 2) + (foot.right ? 1 : 0);
+  return walk ? b + (walk === 'toward' ? 4 : 8) : b;
+}
+const FOOT_DOES = ['stomps on the left', 'stomps on the right', 'lifts on the left', 'lifts on the right'];
+const FOOT_BUILD_NAMES = [...FOOT_DOES, ...FOOT_DOES.map((d) => `walking toward you, ${d}`), ...FOOT_DOES.map((d) => `walking away, ${d}`), 'walking toward you', 'walking away'];
 function felledOf(k: Kit, box: Box, lanes: 2 | 3, b: number, rng: Rng): MachineBuilt {
   const { cx, hw } = spanOf(lanes, box.W);
   return felledMech(k, box, lanes, cx, hw, b, rng, designOf(rng));
@@ -315,12 +329,12 @@ export const MACHINES: Variant[] = [
   // Striding mechs whose foot stomps down or lifts as you approach (tuning.mechStomp, mechLift; Ed, 2026-12-10,
   // question 564): worn only by such a piece, the build saying which foot and how.
   {
-    ...machine('war-mech-foot', 'siege mech, a foot moving', 'titan', 2, 0, (k, box, b, rng) => siegeOf(k, box.H * SIEGE, 0, rng, 2, footOfBuild(b))),
-    builds: 4, buildName: (b: number) => FOOT_BUILD_NAMES[b], tallness: SIEGE * 1.15, foot: true,
+    ...machine('war-mech-foot', 'siege mech, a foot moving or walking', 'titan', 2, 0, (k, box, b, rng) => siegeOf(k, box.H * SIEGE, 0, rng, 2, footOfBuild(b), walkOfBuild(b))),
+    builds: 14, buildName: (b: number) => FOOT_BUILD_NAMES[b], tallness: SIEGE * 1.15, foot: true,
   },
   {
-    ...machine('light-mech-foot', 'siege mech, a foot moving', 'industry', 2, 0, (k, box, b, rng) => siegeOf(k, box.H * SIEGE_INDUSTRY, 0, rng, 2, footOfBuild(b))),
-    builds: 4, buildName: (b: number) => FOOT_BUILD_NAMES[b], tallness: SIEGE_INDUSTRY * 1.15, foot: true,
+    ...machine('light-mech-foot', 'siege mech, a foot moving or walking', 'industry', 2, 0, (k, box, b, rng) => siegeOf(k, box.H * SIEGE_INDUSTRY, 0, rng, 2, footOfBuild(b), walkOfBuild(b))),
+    builds: 14, buildName: (b: number) => FOOT_BUILD_NAMES[b], tallness: SIEGE_INDUSTRY * 1.15, foot: true,
   },
   machine('felled-titan-2', 'felled mech', 'titan', 2, 1, (k, box, b, rng) => felledOf(k, box, 2, b, rng)),
   machine('landship', 'landship', 'titan', 3, 1, landship),
@@ -1785,17 +1799,22 @@ export function dressFor(o: Obstacle, partnerHere: boolean, wall: Wall | undefin
   if (o.trio && partnerHere) return { model: catalogueModel(o.level, o.trio[0], o.trio.length as 3 | 4, o.kind, !!o.arch, o.slant, o.cls, o.stage), bare: o.id !== o.trio[0], block: false };
   if (o.pair !== undefined && o.pairLane !== undefined && partnerHere) {
     const leadId = o.pairLane > o.lane ? o.id : o.pair;
-    // A striding mech whose foot moves (tuning.mechStomp, mechLift): which foot, and how, from the rules.
-    if (o.foot && (o.kind === 'titan' || o.kind === 'industry')) {
-      const variant = CATALOGUE.find((v) => v.id === (o.kind === 'titan' ? 'war-mech-foot' : 'light-mech-foot'))!;
-      const right = o.foot.lane > Math.min(o.lane, o.pairLane);
-      const build = (o.foot.kind === 'lift' ? 2 : 0) + (right ? 1 : 0);
-      return { model: variantModel(variant, build, o.kind, variationOf(leadId)), bare: o.pairLane < o.lane, block: false };
-    }
+    // A striding mech whose foot moves (tuning.mechStomp, mechLift) or which walks (tuning.mechWalk): which foot, how,
+    // and which way it walks, from the rules.
+    const fb = footVariant(o);
+    if (fb) return { model: variantModel(fb.variant, fb.build, fb.cls, variationOf(leadId)), bare: o.pairLane < o.lane, block: false };
     return { model: catalogueModel(o.level, leadId, 2, o.kind, false, o.slant, o.cls, o.stage), bare: o.pairLane < o.lane, block: false };
   }
   if (o.duel !== undefined) return { model: fighterModel(o, o.id), bare: false, block: false };
   return { model: catalogueModel(o.level, o.id, 1, o.kind, false, undefined, o.cls, o.stage), bare: false, block: false };
+}
+
+/** A pair's siege mech variant and build when its foot moves or it walks (`footBuild`); none otherwise. */
+function footVariant(o: Obstacle): { variant: Variant; build: number; cls: 'titan' | 'industry' } | undefined {
+  if ((!o.foot && !o.walk) || (o.kind !== 'titan' && o.kind !== 'industry') || o.pairLane === undefined) return undefined;
+  const variant = CATALOGUE.find((v) => v.id === (o.kind === 'titan' ? 'war-mech-foot' : 'light-mech-foot'))!;
+  const foot = o.foot && { stomp: o.foot.kind !== 'lift', right: o.foot.lane > Math.min(o.lane, o.pairLane) };
+  return { variant, build: footBuild(foot, o.walk ? (o.walk.dir < 0 ? 'toward' : 'away') : undefined), cls: o.kind };
 }
 
 /** The model a giant mech's lanes wear (the leftmost draws it): its shape's variant, its gait the build. */
@@ -1836,6 +1855,8 @@ export function dressReady(o: Obstacle, partnerHere: boolean, wall: Wall | undef
   const three = !!o.trio && partnerHere;
   const two = !three && o.pair !== undefined && o.pairLane !== undefined && partnerHere;
   const id = three ? o.trio![0] : two ? (o.pairLane! > o.lane ? o.id : o.pair!) : o.id;
+  const fb = two ? footVariant(o) : undefined;
+  if (fb) return models.has(variantKey(fb.variant, fb.build, fb.cls, variationOf(id), 0));
   const pickd = pickVariant(o.level, id, three ? (o.trio!.length as 3 | 4) : two ? 2 : 1, o.kind, three && !!o.arch, three || two ? o.slant : undefined, o.cls, o.stage);
   if (!pickd) return models.has(hugeKey(o.level, variationOf(id) % HUGE_VARIATIONS));
   const cls = o.cls ?? machineClassOf(o.kind) ?? classForLevel(o.level);
