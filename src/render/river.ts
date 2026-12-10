@@ -111,6 +111,33 @@ function deck(P: Parts, W: number, L: number, r: Rng, z0 = 0, z1 = -L): void {
   }
 }
 
+/** metres of road one repeat of the road's texture covers (world.ts's ROAD_TILE) */
+const ROAD_TILE = 16;
+/** metres past the hinge over which a leaf's surface turns from facing up like the road to facing up off the leaf */
+const HINGE_SOFT = 6.5;
+
+/**
+ * Make a leaf's running surface (in the leaf's own frame, hinged at the origin, reaching along -z, raised `theta`)
+ * answer the light as the road does (Ed, 2026-12-10: the headlights looked "half cut off" at the hinge): the road's
+ * texture laid in metres as the road's is, and over its first HINGE_SOFT metres its top facing up as the flat road
+ * does at the hinge, turning to face up off the leaf. Before, the leaf met the road at a crease in the light, a hard
+ * edge across every beam.
+ */
+function roadLikeSurface(g: THREE.BufferGeometry, theta: number): void {
+  const pos = g.getAttribute('position');
+  const nor = g.getAttribute('normal');
+  const uv = g.getAttribute('uv');
+  const up = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    uv.setXY(i, pos.getX(i) / ROAD_TILE, -pos.getZ(i) / ROAD_TILE);
+    if (nor.getY(i) < 0.9) continue;
+    // The road's up, in the leaf's frame, at the hinge; the leaf's own up beyond HINGE_SOFT.
+    const k = THREE.MathUtils.smoothstep(-pos.getZ(i), 0, HINGE_SOFT);
+    up.set(0, Math.cos(theta * (1 - k)), -Math.sin(theta * (1 - k)));
+    nor.setXYZ(i, up.x, up.y, up.z);
+  }
+}
+
 /** Build some parts in their own frame, then move them into place with `m` (the drawbridge's leaves, raised about their hinges). */
 function placed(P: Parts, m: THREE.Matrix4, build: (Q: Parts) => void): void {
   const Q = new Parts();
@@ -150,6 +177,7 @@ function drawbridge(P: Parts, W: number, L: number, r: Rng): void {
     // few gone) and a bright neon edge either side, so the leaf reads as road climbing into the air.
     Q.box(Q.structure, -x, x, -1.5, -0.08, 0, -len);
     Q.box(Q.surface, -x + 0.3, x - 0.3, -0.08, 0, 0, -len);
+    roadLikeSurface(Q.surface[Q.surface.length - 1], theta);
     // (The corridor's lanes span W less the 0.7 m margin either side: world.ts.)
     for (let lx = -(W - 0.7) + LANE; lx < W - 0.7 - 0.5; lx += LANE) {
       for (let z = -1; z > -len + 3; z -= 7.5) if (!chance(r, 0.12)) Q.box(Q.paint, lx - 0.08, lx + 0.08, 0, 0.03, z, z - 3);
@@ -174,7 +202,11 @@ function drawbridge(P: Parts, W: number, L: number, r: Rng): void {
   // The bascule piers: a massive block under each hinge, down into the water, holding the leaf's pit.
   for (const [hz, out] of [[nearZ, 1], [farZ, -1]] as const) {
     P.box(P.under, -x - 5, x + 5, -DEEP, -0.2, hz + out * 14, hz - out * 3);
-    P.box(P.structure, -x - 5, x + 5, -0.2, 0.6, hz + out * 14, hz + out * 6);
+    // Its top beside the road stands 0.6 m up; under the road it stays below the road's surface, as the viaduct's deck
+    // does. It stood 0.6 m up across the whole road too, a steel kerb 6 to 14 m before each hinge that the bikes rode
+    // through, its face lit square on by their headlights as bright half-discs cut off at the road (Ed, 2026-12-10).
+    for (const s of [-1, 1]) P.box(P.structure, s * x, s * (x + 5), -0.2, 0.6, hz + out * 14, hz + out * 6);
+    P.box(P.under, -x, x, -0.6, -0.12, hz + out * 14, hz + out * 6);
     // Fenders along the channel face, lit at the waterline.
     for (const s of [-1, 1]) if (!chance(r, 0.2)) P.box(P.lights, s * (x + 3) - 1.5, s * (x + 3) + 1.5, -RIVER.depth + 0.4, -RIVER.depth + 0.6, hz - out * 3.05, hz - out * 3.15);
     // An operator's tower either side: a shaft, a cabin with a lit band of windows (some dark), a beacon on top.
@@ -496,6 +528,7 @@ export class Rivers {
     roadHalfWidth: number,
     tints: Tints,
     wet: { tMirror: { value: THREE.Texture | null }; uMirrorView: { value: THREE.Matrix4 }; uWet: { value: number } },
+    roadTex?: THREE.Texture,
   ) {
     const L = RIVER.length;
     const W = roadHalfWidth;
@@ -503,9 +536,17 @@ export class Rivers {
       const steel = new THREE.MeshStandardMaterial({ color: 0x2c2a35, roughness: 0.55, metalness: 0.65 });
       const beaconMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 0.25, 0.2) });
       // The drawbridge's leaves carry the road: its colour, and lane paint.
-      const asphalt = new THREE.MeshStandardMaterial({ color: live.road.color.getHex(), roughness: 0.92, metalness: 0 });
-      // Darker than the road: a leaf faces the headlights nearly square on, and at the road's own shade it glared white.
-      tints.add(asphalt.color, live.road.color, 0.45);
+      // The road's own asphalt (its texture, bumps, roughness and shade, world.ts), so the headlights and the street lights
+      // light a leaf as they light the road, with no hard edge at the hinge (Ed, 2026-12-10). It was a smooth surface at
+      // 0.45 of the road's shade, which still answered a beam far more brightly than the road. The texture is the road's
+      // picture (shared, uploaded once), held still: the road's own scrolls with the ride.
+      const tex = roadTex?.clone();
+      tex?.repeat.set(1, 1);
+      tex?.offset.set(0, 0);
+      const asphalt = new THREE.MeshStandardMaterial({
+        color: live.road.color.getHex(), map: tex ?? null, bumpMap: tex ?? null, bumpScale: 5, roughness: 0.62, metalness: 0.1,
+      });
+      tints.add(asphalt.color, live.road.color);
       const paint = new THREE.MeshBasicMaterial({ color: 0x8a8a92 });
       fadeFromMist(asphalt, this.bridgeFade);
       fadeFromMist(paint, this.bridgeFade);
