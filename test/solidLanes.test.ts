@@ -79,13 +79,15 @@ const halfOf = (cls: SizeClass): number => (cls === 'huge' ? 3 : boxOf(cls).L);
 describe('what blocks a lane looks solid across it at ride height', () => {
   const solid = CATALOGUE.filter((v) => !v.arch);
   const failures: string[] = [];
+  // (a giant mech's open middle is open in the rules, as an arch's passage: RULES.md, *Giant mechs*)
+  const passage = (v: Variant): number => (v.id === 'giant-mech-3' ? 1 : v.id === 'giant-mech-5' ? 2 : -1);
   const check = (v: Variant, variation: number) => {
     const cls = v.classes[v.classes.length - 1];
     for (let b = 0; b < v.builds * (v.angles ?? 1); b++) {
       const boxes = v.diagonal ? diagonalBoxes(boxOf(cls as Exclude<SizeClass, 'huge'>), v.lanes, b & 1 ? 1 : -1)! : [];
       const g = gaps(variantModel(v, b, cls, variation), v.lanes, halfOf(cls), boxes);
       g.forEach((w, lane) => {
-        if (w > 0.08) failures.push(`${v.id} build ${b} variation ${variation} (${cls}): lane ${lane} shows a gap ${w.toFixed(2)} wide`);
+        if (w > 0.08 && lane !== passage(v)) failures.push(`${v.id} build ${b} variation ${variation} (${cls}): lane ${lane} shows a gap ${w.toFixed(2)} wide`);
       });
     }
   };
@@ -104,7 +106,7 @@ describe('what blocks a lane looks solid across it at ride height', () => {
       for (let b = 0; b < v.builds; b++) {
         const g = gaps(variantModel(v, b, 'colossus', 3, tier), v.lanes, halfOf('colossus'));
         g.forEach((w, lane) => {
-          if (w > 0.08) failures.push(`${v.id} build ${b} as a colossus at tier ${tier}: lane ${lane} shows a gap ${w.toFixed(2)} wide`);
+          if (w > 0.08 && lane !== passage(v)) failures.push(`${v.id} build ${b} as a colossus at tier ${tier}: lane ${lane} shows a gap ${w.toFixed(2)} wide`);
         });
       }
     }

@@ -31,13 +31,15 @@ const UP: Intent = { type: 'shift', delta: 1, side: 0 };
 /** The game's tuning before its number-keyed obstacle ladders were stretched to a trillion (2026-12-10): every recording before then holds with it. */
 // (Every recording here is from before mechs stomped and lifted their feet, 2026-12-10, but the last: they hold with those off.)
 const NO_FEET = { mechStomp: 0, mechLift: 0 };
+// (and before the giant mechs and a lifting foot counted as an open lane, 2026-12-10, rules 10: they hold with those off)
+const NO_GIANTS = { mechGiants: 0, liftOpens: false };
 // (and before moving traffic, tuning.carTraffic, 2026-12-10: off in every recording but the last)
 const NO_TRAFFIC = { carTraffic: 0 };
 // (and from before long vehicles on a diagonal across two to four lanes, 2026-12-10, question 566: they hold with those off)
 const NO_DIAGONALS = { wideVehicles: 0, diagonalPairs: 0 };
 // (and from before fighting pairs were placed on purpose, tuning.duelPairs, 2026-12-10: they hold with those off)
 const NO_DUELS = { duelPairs: 0 };
-const PRE_TRILLION = { ...tuning, ...BILLION_LADDERS, ...NO_FEET, ...NO_TRAFFIC, ...NO_DIAGONALS, ...NO_DUELS };
+const PRE_TRILLION = { ...tuning, ...BILLION_LADDERS, ...NO_FEET, ...NO_TRAFFIC, ...NO_DIAGONALS, ...NO_DUELS, ...NO_GIANTS };
 const IDX = { ...PRE_TRILLION, levelScale: 'index' as const };
 const OFF = { ...IDX, bigMachines: false };
 /** Three-lane titans as Ed chose them (60%, an open lane taken while two stay open), whatever the default becomes. */
@@ -215,7 +217,7 @@ function titanRules(name: string, set: typeof rides, fewest: number): void {
  */
 // (city machines only: a jump at 10^8 can carry these held rides past a billion for a moment, into hyperspace, whose
 // layout is its own business; kept out of it so the city's rules are what is measured)
-const LOG_T3 = { ...tuning, threeLaneChance: 0.6, threeLaneOpen: 2, hyperspace: false, titanArches: 0, wideVehicles: 0, diagonalPairs: 0, duelPairs: 0 };
+const LOG_T3 = { ...tuning, threeLaneChance: 0.6, threeLaneOpen: 2, hyperspace: false, titanArches: 0, wideVehicles: 0, diagonalPairs: 0, duelPairs: 0, ...NO_GIANTS };
 // Seeds 37 and 38 added when ramps-need-primes was taken out (2026-12-07): with the ramps placed differently, the six
 // seeds before had no titan near a fork left to check the fork rule on.
 const LOG_RUNS: [number, number][] = [[31, 10000], [32, 10000], [37, 10000], [33, 1000000], [34, 1000000], [38, 1000000], [35, 100000000], [36, 100000000]];
@@ -286,6 +288,8 @@ describe('fair ways through', () => {
       const rows = new Map<number, Seen[]>();
       for (const x of r.seen.values()) {
         if (x.o.kind === 'rider' || x.o.row < 0 || x.o.wall !== undefined) continue;
+        // (A lifting foot counts as an open lane: Ed, 2026-12-10, tuning.liftOpens; mechFeet and giantMechs test it.)
+        if (x.o.foot?.kind === 'lift' && x.o.foot.lane === x.o.lane) continue;
         rows.set(x.o.row, [...(rows.get(x.o.row) ?? []), x]);
       }
       for (const things of rows.values()) {
@@ -442,22 +446,25 @@ describe('switched off, and below 67', () => {
     expect([fingerprint(1, 200, PRE_TRILLION), fingerprint(3, 600, PRE_TRILLION), fingerprint(5, 1500, PRE_TRILLION)]).toEqual(GOLDEN_ON_NO_SPIRES);
     // The number-keyed obstacle ladders stretched evenly up the log scale to a trillion (Ed, 2026-12-10): recorded then
     // (at 200 and 600 the extra big obstacles came, bigVarietyUntil 980).
-    const TRILLION = { ...tuning, ...TRILLION_RULES, ...NO_FEET, ...NO_TRAFFIC, ...NO_DIAGONALS, ...NO_DUELS };
+    const TRILLION = { ...tuning, ...TRILLION_RULES, ...NO_FEET, ...NO_TRAFFIC, ...NO_DIAGONALS, ...NO_DUELS, ...NO_GIANTS };
     expect([fingerprint(1, 200, TRILLION), fingerprint(3, 600, TRILLION), fingerprint(5, 1500, TRILLION)]).toEqual(GOLDEN_ON_TRILLION);
     // Mechs that stomp and lift their feet (Ed, 2026-12-10, question 564), on the trillion's rules: recorded then.
-    const FEET = { ...tuning, ...TRILLION_RULES, ...NO_TRAFFIC, ...NO_DIAGONALS, ...NO_DUELS };
+    const FEET = { ...tuning, ...TRILLION_RULES, ...NO_TRAFFIC, ...NO_DIAGONALS, ...NO_DUELS, ...NO_GIANTS };
     expect([fingerprint(1, 200, FEET), fingerprint(3, 600, FEET), fingerprint(5, 1500, FEET)]).toEqual(GOLDEN_ON_FEET);
     // ... and the ladders stretched to ten billion instead (question 568): recorded then.
-    const TEN = { ...tuning, ...NO_TRAFFIC, ...NO_DIAGONALS, ...NO_DUELS };
+    const TEN = { ...tuning, ...NO_TRAFFIC, ...NO_DIAGONALS, ...NO_DUELS, ...NO_GIANTS };
     expect([fingerprint(1, 200, TEN), fingerprint(3, 600, TEN), fingerprint(5, 1500, TEN)]).toEqual(GOLDEN_ON_TEN_BILLION);
     // With moving traffic (Ed, 2026-12-10, question 569): recorded then.
-    const TRAFFIC = { ...tuning, ...NO_DIAGONALS, ...NO_DUELS };
+    const TRAFFIC = { ...tuning, ...NO_DIAGONALS, ...NO_DUELS, ...NO_GIANTS };
     expect([fingerprint(1, 200, TRAFFIC), fingerprint(3, 600, TRAFFIC), fingerprint(5, 1500, TRAFFIC)]).toEqual(GOLDEN_ON_TRAFFIC);
     // Long vehicles on a diagonal across two, three or four lanes (Ed, 2026-12-10, question 566): recorded then.
-    const WIDE = { ...tuning, ...NO_DUELS };
+    const WIDE = { ...tuning, ...NO_DUELS, ...NO_GIANTS };
     expect([fingerprint(1, 200, WIDE), fingerprint(3, 600, WIDE), fingerprint(5, 1500, WIDE)]).toEqual(GOLDEN_ON_WIDE);
-    // Fighting pairs placed on purpose (tuning.duelPairs, Ed 2026-12-10), the game's tuning: recorded then.
-    expect([fingerprint(1, 200, tuning), fingerprint(3, 600, tuning), fingerprint(5, 1500, tuning)]).toEqual(GOLDEN_ON_DUELS);
+    // Fighting pairs placed on purpose (tuning.duelPairs, Ed 2026-12-10): recorded then.
+    const DUELS = { ...tuning, ...NO_GIANTS };
+    expect([fingerprint(1, 200, DUELS), fingerprint(3, 600, DUELS), fingerprint(5, 1500, DUELS)]).toEqual(GOLDEN_ON_DUELS);
+    // The giant mechs, and a lifting foot counted as an open lane (Ed, 2026-12-10, rules 10), the game's tuning: recorded then.
+    expect([fingerprint(1, 200, tuning), fingerprint(3, 600, tuning), fingerprint(5, 1500, tuning)]).toEqual(GOLDEN_ON_GIANTS);
   });
 
   it('switches with the size classes', () => {
@@ -503,3 +510,5 @@ const GOLDEN_ON_TRAFFIC = ['282:2585237619:9975.216', '249:3103167640:11152.564'
 // Fighting pairs placed on purpose (tuning.duelPairs, 2026-12-10), the game's tuning.
 const GOLDEN_ON_DUELS = ['290:2904011436:9975.216', '256:3075283647:11152.564', '287:3127383338:12134.524'];
 const GOLDEN_ON_WIDE = ['286:450732096:9975.216', '252:1002755586:11152.564', '286:3984948403:12134.524'];
+/** The giant mechs and a lifting foot counted as an open lane (Ed, 2026-12-10, rules 10). */
+const GOLDEN_ON_GIANTS = ['293:673400183:9975.216', '259:2795834319:11152.564', '296:1672820319:12134.524'];

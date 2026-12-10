@@ -74,8 +74,13 @@ describe('on Spread, what the road is drawn as (question 578)', () => {
       expect(things.length, `${n}`).toBeGreaterThan(200);
       let giants = 0;
       let staged = 0;
+      let counted = 0;
       for (const o of things) {
+        if (!((o.pair !== undefined && o.pairLane !== undefined && o.pairLane < o.lane) || (o.trio && o.trio[0] !== o.id))) counted++;
         if (!o.cls) continue;
+        // (a piece across lanes counted once, at its first lane: a mech's foot column, added in an open lane, is part of
+        // one thing, not another thing of its tier)
+        if ((o.pair !== undefined && o.pairLane !== undefined && o.pairLane < o.lane) || (o.trio && o.trio[0] !== o.id)) continue;
         staged++;
         expect(tierOf(stage, o.cls).length, `${n}: ${o.cls}`).toBeGreaterThan(0);
         // The hit-box is the drawn class's (OBSTACLE_SHAPE follows the kind, the kind follows the class).
@@ -85,7 +90,7 @@ describe('on Spread, what the road is drawn as (question 578)', () => {
         // Its prime is a prime, from the bands as before.
         expect(isPrime(o.level)).toBe(true);
       }
-      expect(staged / things.length).toBeGreaterThan(0.9);
+      expect(staged / counted).toBeGreaterThan(0.9);
       expect(giants / staged, `${n}`).toBeGreaterThan(0.06);
       expect(giants / staged, `${n}`).toBeLessThan(0.15);
     }

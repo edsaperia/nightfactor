@@ -15,7 +15,7 @@ import { STAGE_VARIANTS, type Stage } from '../sim/stages';
 import { CLASS_SHAPE, classForLevel, colossusTier, hugeKind, hugeStackHeight, PILLAR_DECK, type MachineClass, type SizeClass } from '../sim/sizeClasses';
 import { launchCrawler, militaryTransporter, radarCrawler, siegeTower } from './hugeVehicles';
 import { aim, tankBody, TANK_PAINTS, type TankSpec, type TankState, type TankStyle } from './tanks';
-import { FACTION_IDS, FACTIONS, felledMech, type Faction, heavyMech, linePlan, scoutMech, siegeMech, MECH_DESIGNS, planName, MECH_NAMES, type MechDesign, type MechFoot } from './mechs';
+import { FACTION_IDS, FACTIONS, felledMech, type Faction, heavyMech, linePlan, scoutMech, siegeMech, fortressMech, MECH_DESIGNS, planName, MECH_NAMES, type MechDesign, type MechFoot } from './mechs';
 import { CAMO_PATTERNS, CAMO_SETS, HAZARD_SET } from './camo';
 import { AMBER, BUILDERS, buildSpire, buildStack, C, Kit, type Model } from './obstacleModels';
 import {
@@ -50,7 +50,7 @@ export interface Variant {
   name: string;
   /** the size classes it stands for */
   classes: SizeClass[];
-  lanes: 1 | 2 | 3 | 4;
+  lanes: 1 | 2 | 3 | 4 | 5;
   /** how often, against the others of its class and lanes */
   weight: number;
   /** how many different builds it has (body, pose, paint, damage) */
@@ -190,6 +190,24 @@ const SIEGE_INDUSTRY = 1.75;
 const SIEGE = 1.6;
 const SIEGE_BUILDS = SCOUT_BUILDS;
 
+/**
+ * The giant mechs (mechs.ts `fortressMech`; the fortress class, Ed 2026-12-10, question 567): one variant for each shape,
+ * nine builds, one for each gait (3 × the left foot's + the right's: 0 stays, 1 stomps, 2 lifts); as found, the burning and
+ * turned poses from the obstacle's dice. 10 units tall at 211, a fifth taller each decade of its number after 1,000.
+ */
+const GIANT_DOES = ['stands', 'stomps', 'lifts'];
+export const GIANTS: Variant[] = ([3, 4, 5] as const).map((n) => ({
+  id: `giant-mech-${n}`, name: `giant mech over ${['', '', '', 'three', 'four', 'five'][n]} lanes`, classes: ['colossus'], lanes: n, weight: 0, builds: 9, foot: true,
+  buildName: (b: number) => `left foot ${GIANT_DOES[Math.floor(b / 3) % 3]}, right foot ${GIANT_DOES[b % 3]}`,
+  colossus: { base: 10, grow: 0.2 }, tallness: 1.4,
+  build: (k: Kit, box: Box, b: number, rng: Rng) => {
+    const picked = pick(rng, FACTION_IDS);
+    const faction = MECH_FACTION === 'none' ? undefined : (FACTION_IDS as string[]).includes(MECH_FACTION ?? '') ? (MECH_FACTION as Faction) : picked;
+    const pose = range(rng, 0, 1) < 0.15 ? 2 : range(rng, 0, 1) < 0.4 ? 1 : 0;
+    return fortressMech(k, box.H, n, b, pose, rng, COLUMN, box.L, faction);
+  },
+}));
+
 /** A striding mech's moving foot from its build (`FOOT_VARIANTS`): 0 stomps on the left, 1 on the right, 2 and 3 lift. */
 const footOfBuild = (b: number): MechFoot => ({ side: b % 2 ? 1 : -1, stomp: b < 2 });
 const FOOT_BUILD_NAMES = ['stomps on the left', 'stomps on the right', 'lifts on the left', 'lifts on the right'];
@@ -306,6 +324,9 @@ export const MACHINES: Variant[] = [
   },
   machine('felled-titan-2', 'felled mech', 'titan', 2, 1, (k, box, b, rng) => felledOf(k, box, 2, b, rng)),
   machine('landship', 'landship', 'titan', 3, 1, landship),
+  // The giant mechs, the fortress class (Ed, 2026-12-10, question 567 and his rulings): walking platforms across three,
+  // four and five lanes, worn only where the rules make one (an obstacle's `giant`), the build its gait.
+  ...GIANTS,
   { ...machine('siege-mech-3', 'siege mech over three lanes', 'titan', 3, 1, (k, box, b, rng) => siegeOf(k, box.H * SIEGE, b, rng, 3)), builds: 3, buildName: SIEGE_BUILDS, tallness: SIEGE * 1.15 },
   { ...machine('crawler-transporter', 'crawler transporter', 'titan', 3, 1, crawlerTransporter), tallness: 1.2 },
   machine('mobile-factory', 'mobile factory', 'titan', 3, 1, mobileFactory),
@@ -1759,6 +1780,8 @@ export function dressFor(o: Obstacle, partnerHere: boolean, wall: Wall | undefin
     const { design, i, part } = wallPart(o, wall);
     return { model: barricadeModel(design, i, part), bare: false, block: part === 'block' };
   }
+  // A giant mech (tuning.mechGiants): its shape, and what its feet do, from the rules.
+  if (o.giant && o.trio && partnerHere) return { model: giantModel(o), bare: o.id !== o.trio[0], block: false };
   if (o.trio && partnerHere) return { model: catalogueModel(o.level, o.trio[0], o.trio.length as 3 | 4, o.kind, !!o.arch, o.slant, o.cls, o.stage), bare: o.id !== o.trio[0], block: false };
   if (o.pair !== undefined && o.pairLane !== undefined && partnerHere) {
     const leadId = o.pairLane > o.lane ? o.id : o.pair;
@@ -1773,6 +1796,12 @@ export function dressFor(o: Obstacle, partnerHere: boolean, wall: Wall | undefin
   }
   if (o.duel !== undefined) return { model: fighterModel(o, o.id), bare: false, block: false };
   return { model: catalogueModel(o.level, o.id, 1, o.kind, false, undefined, o.cls, o.stage), bare: false, block: false };
+}
+
+/** The model a giant mech's lanes wear (the leftmost draws it): its shape's variant, its gait the build. */
+function giantModel(o: Obstacle): Model {
+  const variant = GIANTS[o.giant! - 3];
+  return variantModel(variant, o.gait ?? 0, 'colossus', variationOf(o.trio![0]), colossusTier(o.level));
 }
 
 /**
@@ -1803,6 +1832,7 @@ export function dressReady(o: Obstacle, partnerHere: boolean, wall: Wall | undef
     const { design, i, part } = wallPart(o, wall);
     return segments.has(`${design}:${i % 6}:${part}`);
   }
+  if (o.giant && o.trio && partnerHere) return models.has(variantKey(GIANTS[o.giant - 3], o.gait ?? 0, 'colossus', variationOf(o.trio[0]), colossusTier(o.level)));
   const three = !!o.trio && partnerHere;
   const two = !three && o.pair !== undefined && o.pairLane !== undefined && partnerHere;
   const id = three ? o.trio![0] : two ? (o.pairLane! > o.lane ? o.id : o.pair!) : o.id;

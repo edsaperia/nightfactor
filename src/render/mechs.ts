@@ -1201,7 +1201,9 @@ export function siegeMech(k: Kit, H: number, b: number, rng: Rng, cx: number, wi
         k.beam('metal', C.chrome, [knee[0], knee[1] - 0.2 * s, knee[2] + 0.4 * s], [ankle[0], ankle[1] + 0.6 * s, ankle[2] + 0.3 * s], 0.15 * s);
         // Below the clearance only the ankle and the foot, in the lane.
         k.beam('metal', C.gunmetal, ankle, [lx, 0.35, z], Math.min(0.5 * s, 0.6), Math.min(0.6 * s, 0.8));
-        k.box('paint', C.dark, [lx, 0.18, z], [Math.min(1.0 * s, 0.9), 0.36, Math.min(1.5 * s, 1.6)]);
+        k.box('paint', C.dark, [lx, 0.2, z], [Math.min(1.0 * s, 0.9), 0.32, Math.min(1.5 * s, 1.6)]);
+        // Its sole lit (the coordinator, 2026-12-10: so a raised foot reads from behind), a hair above the road.
+        sole(k, [lx, 0.02, z], [Math.min(0.85 * s, 0.8), Math.min(1.3 * s, 1.4)]);
         k.box('glow', LX.reflect, [lx, 0.3, z + Math.min(0.75 * s, 0.8) + 0.01], [Math.min(0.8 * s, 0.7), 0.06, 0.01]);
       }, ((side > 0 ? 0.5 : 0) + (zf > 0 ? 0.25 : 0)) % 1));
     }
@@ -1263,6 +1265,162 @@ export function siegeMech(k: Kit, H: number, b: number, rng: Rng, cx: number, wi
   k.recolour = null;
   k.camo = 0;
   return { top: H * 1.15, debris: paint, light: b === 2 ? LX.ember.clone() : undefined, lightPower: 50 };
+}
+
+/** A foot's lit sole: a glowing plate under it, seen when the foot is raised (and as a thin lit rim when planted). */
+function sole(k: Kit, at: V3, size: [number, number]): void {
+  const t = k.tint;
+  k.tint = 0;
+  k.box('glow', L.amber, at, [size[0], 0.03, size[1]]);
+  k.tint = t;
+}
+
+/**
+ * A giant mech, the fortress class (Ed, 2026-12-10, question 567: "fortress colossus, 4/5-lane mechs", and his rulings:
+ * five lanes on two-lane feet with the middle open, three lanes on one-lane feet with the middle open, four on two
+ * two-lane feet; the coordinator's brief: "the walking platform on pillar legs with city on its back"): a deck across all
+ * `n` lanes, `H` tall overall, on a pair of pillar legs over each foot, a broad footing in the foot's lanes; on its back a
+ * city (towers with lit windows, a dome, masts with red lamps, a crane) and gun turrets at the front corners, the main
+ * one turning toward the riders (fight marks). Its lanes are `col` apart from x 0 (its leftmost lane). `gait` says what
+ * each foot does, 3 × the left foot's + the right's (0 stays, 1 stomps, 2 lifts): a moving foot's two pillars rise
+ * together, their soles lit, the rubble and shields in their lanes sinking while they are up, a shadow on those lanes.
+ * Below 2.0 units only its footings, shields and rubble, each within its foot's lanes; nothing under the open middle.
+ * Builds: 0 as found, 1 another pose, 2 burning.
+ */
+export function fortressMech(k: Kit, H: number, n: 3 | 4 | 5, gait: number, b: number, rng: Rng, col: number, halfLength: number, faction?: Faction): MachineBuilt {
+  const look = faction ? FACTIONS[faction] : null;
+  const paint = pick(rng, look && look.paints.length ? look.paints : [MACHINE.warGrey, OLIVE, FADED.rustBrown, MACHINE.navy, FADED.slate]);
+  const s = H / 10;
+  const f: Frame = { k, s, paint, b, live: b !== 2, moves: true, hurt: b === 2, pose: b === 1 ? 0.35 : 0, tint: look ? look.tint : 0.6 };
+  k.trim = look ? look.trim : 0.5;
+  k.tint = f.tint;
+  if (look) livery(k, look, s, rng);
+  const lanes = Array.from({ length: n }, (_, i) => i * col);
+  const feet: number[][] = n === 3 ? [[0], [2]] : n === 4 ? [[0, 1], [2, 3]] : [[0, 1], [3, 4]];
+  const does = [Math.floor(gait / 3) % 3, gait % 3];
+  const deckY = 0.46 * H;
+  const deckT = 0.12 * H;
+  const left = -1.3;
+  const right = lanes[n - 1] + 1.3;
+  const mid = (left + right) / 2;
+  const L2 = Math.max(halfLength * 0.9, 3.2 * s);
+  const legZ = L2 * 0.62;
+  let top = deckY + deckT;
+  // The legs, a pair over each foot (front and back), each a pillar from the deck down to a broad footing in the foot's
+  // lanes; a moving foot's pair rise together.
+  feet.forEach((foot, i) => {
+    const x0 = lanes[foot[0]];
+    const x1 = lanes[foot[foot.length - 1]];
+    const cx = (x0 + x1) / 2;
+    const reach = (x1 - x0) / 2 + LANE - 0.12;
+    const moving = does[i] === 1 ? 'mechFootStomp' : does[i] === 2 ? 'mechFootLift' : null;
+    // Telescoping: the lower leg slides up into the sleeve when the foot rises (straight up, no swing), so nothing of it
+    // shows above the deck; the shader lifts it by FOOT_RISE of its pivot's height (motion.ts), clear of 2.5 m drawn.
+    const knee = Math.max(3.6, 0.36 * H);
+    const lower = Math.min(2 * reach - 0.4, 1.5 * s);
+    for (const zf of [-1, 1]) {
+      const z = zf * legZ;
+      // The sleeve: wide and armoured, from the deck down to just below the knee.
+      block(k, dim(paint, 0.85), [cx, deckY - 0.04 * H, z], [Math.min(2 * reach + 0.6, 3.2 * s), 0.1 * H, 2.2 * s], 0.25);
+      k.box('paint', paint, [cx, (deckY + knee - 0.6) / 2, z], [Math.min(2 * reach + 0.2, 2.4 * s), deckY - knee + 0.6, 1.8 * s]);
+      k.tint = 0;
+      k.box('glow', L.amber, [cx, knee - 0.3, z + zf * 0.91 * s], [Math.min(2 * reach - 0.2, 1.8 * s), 0.08, 0.02]);
+      k.tint = f.tint;
+      const leg = (): void => {
+        // The lower leg (inside the sleeve above), the ankle and the footing, within the foot's lanes; its sole lit.
+        k.box('metal', C.gunmetal, [cx, (knee - 0.3 + 0.3) / 2, z], [lower, knee - 0.6, Math.min(1.3 * s, 2.0)]);
+        for (const side of [-1, 1]) k.box('metal', C.chrome, [cx + side * (lower / 2 - 0.1), (knee + 0.6) / 2, z + zf * Math.min(0.66 * s, 1.0)], [0.12, knee - 1.2, 0.12]);
+        k.tint = 0;
+        for (let r = 0; r < 2; r++) k.box('glow', r === 0 ? L.amber : LX.reflect, [cx, 0.8 + r * 0.5, z + zf * Math.min(0.66 * s, 1.0) + zf * 0.01], [lower - 0.3, 0.07, 0.02]);
+        k.tint = f.tint;
+        k.box('paint', C.dark, [cx, 0.22, z], [2 * reach, 0.36, Math.min(2.4 * s, 3.2)]);
+        sole(k, [cx, 0.02, z], [2 * reach - 0.3, Math.min(2.2 * s, 3.0)]);
+      };
+      if (moving) part(f, moving, [cx, knee, z], null, leg);
+      else leg();
+    }
+    // Each lane under the foot closed at ride height: an armour shield between the pillars and the rubble it stands in,
+    // sinking away while a moving foot is up; that lane's shadow where the foot comes down.
+    for (const l of foot) {
+      const x = lanes[l];
+      const shut = (): void => {
+        k.box('paint', dim(paint, 0.6), [x, 0.95, 0], [2.0, 1.9, 0.35 * s]);
+        k.box('glow', LX.reflect, [x, 0.5, 0.18 * s + 0.01], [1.6, 0.07, 0.01]);
+        k.side('paint', C.concrete, [[-1.8 * s, 0], [-1.0 * s, Math.min(0.9 * s, 1.4)], [0.5 * s, Math.min(1.1 * s, 1.6)], [1.6 * s, 0]], 2.1, x);
+      };
+      if (moving) {
+        part(f, does[i] === 1 ? 'mechRubbleStomp' : 'mechRubbleLift', [x, deckY, 0], null, shut);
+        for (const zf of [-1, 1]) k.put('paint', 0x060607, cylGeo(16), [x, 0.012, zf * legZ], [1.9, 0.02, Math.min(2.8, 2.6 * s)]);
+      } else shut();
+    }
+  });
+  // The deck across every lane, over the riders' heads: armoured flanks, a lit edge, hazard chevrons over an open middle.
+  part(f, outer(f, 'mechPelvis'), [mid, deckY + deckT / 2, 0], null, () => {
+    block(k, paint, [mid, deckY + deckT / 2, 0], [right - left, deckT, 2 * L2], 0.15);
+    block(k, dim(paint, 0.8), [mid, deckY + deckT * 0.35, -L2 - 0.5 * s], [right - left - 1.0, deckT * 0.7, 1.2 * s], 0.3, [-0.4, 0, 0]);
+    k.tint = 0;
+    for (const zf of [-1, 1]) k.box('glow', LX.reflect, [mid, deckY + 0.1, zf * (L2 + 0.01)], [right - left - 0.6, 0.08, 0.02]);
+    if (n !== 4) {
+      const m = lanes[n === 3 ? 1 : 2];
+      chevrons(k, m - 1.1, m + 1.1, deckY + 0.25 * deckT, L2 + 0.02, 0.4 * deckT, 6);
+      for (let i = 0; i < 5; i++) k.box('glow', L.amber, [m, deckY - 0.02, -L2 + ((i + 0.5) / 5) * 2 * L2], [1.6, 0.04, 0.3]);
+    }
+    for (let i = 0; i < n * 2; i++) k.box('glow', L.amber, [left + 0.6 + (i / (n * 2 - 1)) * (right - left - 1.2), deckY + deckT * 0.75, L2 + 0.02], [0.35 * s, 0.08 * s, 0.02]);
+    k.tint = f.tint;
+    // The city on its back: towers with lit windows, a dome, masts, a crane.
+    const towers = 4 + n;
+    for (let i = 0; i < towers; i++) {
+      const tw = range(rng, 1.2, 2.2) * s;
+      const td = range(rng, 1.2, 2.6) * s;
+      const th = range(rng, 0.12, 0.38) * H;
+      const tx = range(rng, left + tw / 2 + 0.3, right - tw / 2 - 0.3);
+      const tz = range(rng, -L2 + td / 2 + 1.5 * s, L2 - td / 2 - 0.3);
+      const y0 = deckY + deckT;
+      k.box('paint', pick(rng, [dim(paint, 0.7), C.concrete, dim(paint, 0.5), C.gunmetal]), [tx, y0 + th / 2, tz], [tw, th, td]);
+      k.tint = 0;
+      const rows = Math.max(1, Math.floor(th / (0.9 * s)));
+      for (let r = 0; r < rows; r++) {
+        if (range(rng, 0, 1) < 0.25) continue;
+        const wy = y0 + ((r + 0.6) / rows) * th * 0.92;
+        for (const zf of [-1, 1]) k.box('glow', range(rng, 0, 1) < 0.15 ? L.cool : L.window, [tx, wy, tz + zf * (td / 2 + 0.01)], [tw * 0.8, 0.14 * s, 0.02], [0, 0, 0], range(rng, 0, 1) < 0.1 ? k.failing() : 0);
+      }
+      k.tint = f.tint;
+      if (range(rng, 0, 1) < 0.45) {
+        const mh = range(rng, 0.08, 0.16) * H;
+        k.cyl('metal', C.steel, [tx, y0 + th + mh / 2, tz], 0.04 * s, mh, 'y', 5);
+        lamp(k, L.red, [tx, y0 + th + mh, tz], [0.18 * s, 0.18 * s, 0.18 * s], k.failing());
+        top = Math.max(top, y0 + th + mh + 0.1 * s);
+      }
+      top = Math.max(top, y0 + th);
+    }
+    const dx = range(rng, left + 2.5 * s, right - 2.5 * s);
+    k.put('paint', dim(paint, 0.9), SPHERE, [dx, deckY + deckT, L2 * 0.45], [3.2 * s, 2.0 * s, 3.2 * s]);
+    top = Math.max(top, deckY + deckT + 1.0 * s);
+    for (const side of [-1, 1]) bell(k, [mid + side * (right - left) * 0.3, deckY + deckT * 0.45, L2 + 0.3], 0.7 * s, f.live);
+  });
+  // The gun turrets at its front corners, the main one (on the left) turning toward the riders and its foes.
+  const pivot: V3 = [left + 1.6 * s, deckY + deckT, -L2 + 1.8 * s];
+  if (b !== 2) k.fightAs('mech', true).mark('pivot', pivot);
+  for (const [i, at] of [pivot, [right - 1.6 * s, deckY + deckT, -L2 + 1.8 * s] as V3].entries()) {
+    part(f, outer(f, 'mechTorso'), at, null, () => k.frame(at, [0, b === 1 ? 0.35 : 0, 0], 1, () => {
+      if (i === 0) k.markFront([0, 0, -1]).mark('chest', [0, 0.5 * s, 0]).mark('muzzle', [0, 0.7 * s, -4.4 * s]);
+      block(k, dim(paint, 0.9), [0, 0.55 * s, 0], [2.4 * s, 1.1 * s, 2.4 * s], 0.3);
+      arm(f, 'mechElevate', [0, 0.7 * s, -1.0 * s], 1, () => {
+        for (const side of [-1, 1]) k.cyl('metal', C.gunmetal, [side * 0.4 * s, 0.7 * s, -2.6 * s], 0.22 * s, 3.4 * s, 'z', 10);
+        k.tint = 0;
+        for (const side of [-1, 1]) k.cyl('glow', LX.reflectRed, [side * 0.4 * s, 0.7 * s, -2.0 * s], 0.25 * s, 0.12 * s, 'z', 10);
+        k.tint = f.tint;
+      });
+      lamp(k, look ? look.light : L.red, [0, 0.85 * s, -1.21 * s], [1.4 * s, 0.12 * s, 0.02]);
+    }));
+  }
+  top = Math.max(top, deckY + deckT + 1.4 * s);
+  k.tint = 0;
+  if (b === 2) fire(k, [mid, deckY + deckT + 0.4 * s, 0], 2.0 * s);
+  k.trim = 1;
+  k.recolour = null;
+  k.camo = 0;
+  return { top: top * 1.02, debris: paint, light: b === 2 ? LX.ember.clone() : L.window.clone(), lightPower: 60 };
 }
 
 /**

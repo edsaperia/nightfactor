@@ -336,6 +336,14 @@ export interface Obstacle {
    */
   arch?: true;
   /**
+   * one lane of a giant mech (tuning.mechGiants): how many lanes it spans, 3 (a one-lane foot either side, the middle
+   * open), 4 (two two-lane feet) or 5 (two two-lane feet, the middle open). `trio` and `trioLanes` hold every lane it
+   * spans, its open middle's id too (never an obstacle, as an arch's); each foot lane may carry a `foot` of its own.
+   */
+  giant?: 3 | 4 | 5;
+  /** a giant mech's lanes: what its feet do, for the drawing, 3 × the left foot's + the right's (0 stays, 1 stomps, 2 lifts) */
+  gait?: number;
+  /**
    * one lane of a two-lane mech whose foot moves as the bikes come (tuning.mechStomp, mechLift): which lane the foot is
    * in, whether it stomps down (that lane open until then) or lifts (that lane solid until then), and whether it has
    * moved yet. The same object on both lanes of the piece.
@@ -372,7 +380,21 @@ export function footDistance(speed: number, t: Tuning = defaultTuning): number {
 }
 
 export function trioParts(o: Obstacle): number[] {
-  return !o.trio ? [] : o.arch ? [o.trio[0], o.trio[2]] : [...o.trio];
+  if (!o.trio) return [];
+  const open = passageOf(o);
+  return o.trioLanes && open !== undefined ? o.trio.filter((_, i) => o.trioLanes![i] !== open) : [...o.trio];
+}
+
+/** The open lane under a piece, if it has one: a titan arch's middle, or a three- or five-lane giant mech's. */
+export function passageOf(o: Pick<Obstacle, 'arch' | 'giant' | 'trioLanes'>): number | undefined {
+  if (!o.trioLanes) return undefined;
+  if (o.arch || o.giant === 3) return o.trioLanes[1];
+  return o.giant === 5 ? o.trioLanes[2] : undefined;
+}
+
+/** A giant mech's feet, left to right: the lanes under each, and what each does (stays, stomps or lifts). */
+export function giantFeet(giant: 3 | 4 | 5, lanes: readonly number[]): number[][] {
+  return giant === 3 ? [[lanes[0]], [lanes[2]]] : giant === 4 ? [[lanes[0], lanes[1]], [lanes[2], lanes[3]]] : [[lanes[0], lanes[1]], [lanes[3], lanes[4]]];
 }
 
 /** How big a bang something of a given prime makes: 2 is slight, large primes are huge. */
@@ -1452,9 +1474,10 @@ function collide(s: SimState, t: Tuning, events: SimEvent[]): void {
       // A three-lane titan likewise: each lane reaches halfway toward its neighbours within the titan.
       // (Nor toward a lane whose foot is up: that lane is open.)
       const toward = o.pairLane === undefined || (o.foot && footOpen({ foot: o.foot, lane: o.pairLane })) ? 0 : Math.sign(o.pairLane - o.lane);
-      // (A titan arch's outer lanes do not: its middle lane is the passage.)
-      const left = o.trioLanes && !o.arch ? o.lane > o.trioLanes[0] : false;
-      const right = o.trioLanes && !o.arch ? o.lane < o.trioLanes[o.trioLanes.length - 1] : false;
+      // (A titan arch's outer lanes do not: its middle lane is the passage. A giant mech's lanes reach toward a lane of
+      // the same mech that is solid now: not its open middle, nor a lane whose foot is up.)
+      const left = spanSolid(s, o, -1);
+      const right = spanSolid(s, o, 1);
       const bike = lanes.findIndex((lane, i) => {
         if (s.factors[i].air) return false;
         const dx = lane - o.lane;
@@ -1635,6 +1658,7 @@ function spawnRows(s: SimState, t: Tuning): void {
     } else {
       if (bigMachines(t) && !strip) trioUp(s, t, row, branches);
       if (t.wideVehicles > 0 && !strip) wideUp(s, t, row, branches);
+      if (t.mechGiants > 0 && !strip) giantUp(s, t, row, branches);
       if (t.twoLane && !strip) pairUp(s, t, row, branches);
       if (bigMachines(t) && !strip && (t.mechStomp > 0 || t.mechLift > 0)) footUp(s, t, row, branches);
       if (bigMachines(t) && !strip && t.duelPairs > 0) duelUp(s, t, row, branches);
@@ -1671,6 +1695,21 @@ function longestOpenRun(road: RoadSegment, row: Obstacle[], extra: number[]): nu
     best = Math.max(best, run);
   }
   return best;
+}
+
+/**
+ * Whether a row that leans on a lifting foot for its way through is fair (tuning.liftOpens; Ed, 2026-12-10: "if the lift
+ * is fair"): with every lane in `shutAll` shut (lifted feet down) the road still has an open lane, or else, with only
+ * `shut` shut (lifted feet up), every lane of the road is within two lanes of an open one: a reaction and two lane
+ * changes (under a second) inside the foot's warning (`footLead`, 1.1 s at its cap).
+ */
+function liftFair(road: RoadSegment, row: Obstacle[], shut: number[], shutAll: number[]): boolean {
+  if (longestOpenRun(road, row, shutAll) >= 1) return true;
+  const open: number[] = [];
+  for (let l = road.left; l <= road.right; l++) if (!shut.includes(l) && !row.some((o) => Math.abs(o.lane - l) < 0.6)) open.push(l);
+  if (!open.length) return false;
+  for (let l = road.left; l <= road.right; l++) if (!open.some((x) => Math.abs(x - l) <= 2)) return false;
+  return true;
 }
 
 /**
@@ -1978,10 +2017,27 @@ function lanesFor(s: SimState, o: Obstacle, ahead: number): RoadSegment {
   return roadAt(s, d);
 }
 
-/** Whether a lane is a titan arch's passage within reach of `d` (an enemy rider never steers into one there). */
+/**
+ * Whether a lane is a titan arch's passage, or a giant mech's open middle, within reach of `d` (an enemy rider never
+ * steers into one there).
+ */
 function underArch(s: SimState, lane: number, d: number): boolean {
-  const reach = reachOf('titan') + 30;
-  return s.obstacles.some((b) => b.arch && b.trioLanes && b.trioLanes[1] === lane && Math.abs(b.d - d) < reach);
+  return s.obstacles.some((b) => (b.arch || b.giant) && passageOf(b) === lane && Math.abs(b.d - d) < reachOf(b.kind) + 30);
+}
+
+/**
+ * Whether the lane beside one lane of a piece across three or more lanes, toward `dir`, is a solid part of the same
+ * piece now (so a bike between the two meets it): never an arch's or a giant's open middle, nor a giant's lane whose
+ * foot is up.
+ */
+function spanSolid(s: SimState, o: Obstacle, dir: -1 | 1): boolean {
+  if (!o.trioLanes || o.arch) return false;
+  const lane = o.lane + dir;
+  const i = o.trioLanes.indexOf(lane);
+  if (i < 0 || lane === passageOf(o)) return false;
+  if (!o.giant) return true;
+  const n = s.obstacles.find((b) => b.id === o.trio![i]);
+  return !!n && !footOpen(n);
 }
 
 /**
@@ -2531,7 +2587,8 @@ function clearRampLanes(s: SimState, t: Tuning, ramp: Ramp): void {
     // A big machine's whole length is kept out of the stretch.
     const room = 2 + (o.kind === 'rider' ? 10 : o.kind === 'traffic' ? 10 + reachOf(o.kind) : isMachine(o.kind) ? reachOf(o.kind) : 0);
     // A titan arch whose passage is the ramp's lane goes whole: no ramp, run-up or jumper under an arch.
-    const inLane = inRampLanes(ramp, o.lane, 0.6) || (!!o.arch && !!o.trioLanes && inRampLanes(ramp, o.trioLanes[1], 0.6));
+    const open = passageOf(o);
+    const inLane = inRampLanes(ramp, o.lane, 0.6) || (open !== undefined && inRampLanes(ramp, open, 0.6));
     return !(inLane && o.d >= d - before - room && o.d <= d + after + room);
   });
 }
@@ -3262,7 +3319,10 @@ function footUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
       // The road keeps an open lane with the foot down, and an open run as wide as the formation where it had one.
       const width = Math.max(1, Math.min(road.right - road.left, s.alive ? s.factors.length : 1));
       const run = longestOpenRun(road, row, [lane]);
-      if (run < 1 || run < Math.min(width, longestOpenRun(road, row, []))) continue;
+      // Where the stomp would leave the road shut (or too narrow for the formation), a lift counts as an open lane
+      // (tuning.liftOpens; Ed, 2026-12-10): the mech takes the lane all the same, its foot planted there, lifting.
+      const lifts = run < 1 || run < Math.min(width, longestOpenRun(road, row, []));
+      if (lifts && !(t.liftOpens && t.mechLift > 0 && liftFair(road, row, [], [lane]))) continue;
       const lo = Math.min(a.lane, lane);
       if (s.fork && a.d >= s.fork.d - 60 && lo <= s.fork.boundary && lo + 1 > s.fork.boundary) continue;
       let steady = true;
@@ -3282,7 +3342,7 @@ function footUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
       a.pairLane = lane;
       b.pair = a.id;
       b.pairLane = a.lane;
-      a.foot = b.foot = { kind: 'stomp', lane, done: false };
+      a.foot = b.foot = { kind: lifts ? 'lift' : 'stomp', lane, done: false };
       row.push(b);
       taken.add(lane);
       break;
@@ -3346,6 +3406,154 @@ function duelUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
 }
 
 /**
+ * Giant mechs, the fortress class (tuning.mechGiants; Ed, 2026-12-10, question 567 and his mech rulings): a colossus in
+ * a row becomes a walking platform across three, four or five lanes, decided by hash (no random number drawn), after the
+ * three-lane titans and long vehicles and before the pairs. Which shapes fit, and where it stands, also by hash: three
+ * lanes (a foot either side, the middle open), four (two two-lane feet) or five (two two-lane feet, the middle open),
+ * every lane it spans on one road, and its own lane under a foot. Each foot stays, stomps down or lifts (a third each, by
+ * hash), as a two-lane mech's foot does (moveFeet). A lane under a foot that the row had blocked joins it (not an enemy
+ * rider, nor a lane of another piece); an open one is taken with a prime of its own; an obstacle in the open middle goes.
+ * Fair: at the moment the bikes meet it (stomped feet down, lifted ones up: `liftOpens`; without it a lifted foot counts
+ * as solid) the road keeps a lane open, and an open run as wide as the formation where it had one. A lifted foot opens
+ * `footLead` seconds ahead (1.1 s at the cap), and on a road of five lanes or fewer every lane is within two of an open
+ * one, so it can be reached in time (a reaction and two lane changes, under a second). Not across a fork's split or within
+ * 60 m before one, nor where the lanes change within its reach, near hyperspace, on a drawbridge, nor any of it in a jump
+ * ramp's clear stretch or the clear road after a respawn.
+ */
+function giantUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]): void {
+  const byLane = new Map<number, Obstacle>();
+  const riders = new Set<number>();
+  for (const o of row) {
+    if (moves(o)) riders.add(o.lane);
+    else byLane.set(o.lane, o);
+  }
+  const reach = reachOf('colossus');
+  const sorted = [...byLane.values()].sort((x, y) => x.lane - y.lane);
+  for (const m of sorted) {
+    if (m.kind !== 'colossus' || m.trio || m.pair !== undefined || m.foot || m.wall !== undefined || m.variety || !row.includes(m)) continue;
+    const h = hash3(s.seed, m.row, m.lane ^ 0x6a17);
+    if (h % 1000 >= t.mechGiants * 1000) continue;
+    const road = branches.find((r) => m.lane >= r.left && m.lane <= r.right);
+    if (!road) continue;
+    if (m.d - reach <= s.clearRoadTo || onDrawbridge(s, t, m.d, reach)) continue;
+    if (t.hyperspace && nearHyperspace(s, m.d - reach - 50, m.d + reach + 50)) continue;
+    const width = Math.max(1, Math.min(road.right - road.left, s.alive ? s.factors.length : 1));
+    const before = longestOpenRun(road, row, []);
+    // Each foot: 0 stays, 1 stomps, 2 lifts.
+    const does = [(h >> 10) % 3, (h >> 12) % 3];
+    if (!t.liftOpens && does.includes(2) && t.mechLift <= 0) continue;
+    // The shape: five, four or three lanes a third of the time each (Ed, 2026-12-10: "three lane ones are fine, I just
+    // want a variety between the different kinds"), narrower where the wanted one does not fit.
+    const want = [5, 4, 3][(h >> 14) % 3];
+    const shapes = ([5, 4, 3] as const).filter((n) => n <= want && n <= road.right - road.left + 1);
+    let made = false;
+    for (let k = 0; k < shapes.length && !made; k++) {
+      const n = shapes[k];
+      const shift0 = (h >> 16) % n;
+      for (let j = 0; j < n && !made; j++) {
+        const L = m.lane - ((shift0 + j) % n);
+        const lanes = Array.from({ length: n }, (_, i) => L + i);
+        if (lanes[0] < road.left || lanes[n - 1] > road.right) continue;
+        const feet = giantFeet(n, lanes);
+        const footLanes = feet.flat();
+        if (!footLanes.includes(m.lane)) continue;
+        const middle = n === 4 ? undefined : lanes[n === 3 ? 1 : 2];
+        if (lanes.some((l) => riders.has(l))) continue;
+        if (lanes.some((l) => { const o = byLane.get(l); return !!o && o !== m && (!!o.trio || o.pair !== undefined || !!o.foot || o.wall !== undefined); })) continue;
+        if (s.fork && m.d >= s.fork.d - 60 && lanes[0] <= s.fork.boundary && lanes[n - 1] > s.fork.boundary) continue;
+        let steady = true;
+        for (const dd of [-reach - 3, 0, reach + 3]) {
+          const r = s.fork && m.d + dd >= s.fork.d ? null : roadAt(s, m.d + dd);
+          if (r && (lanes[0] < r.left || lanes[n - 1] > r.right)) steady = false;
+        }
+        if (!steady) continue;
+        if (lanes.some((lane) => nearRamp(s, t, lane, m.d, reach))) continue;
+        // The road when the bikes meet it: every foot lane shut but a lifted one's (when lifts count open), the middle
+        // open, the rest of the row as it is.
+        const others = row.filter((o) => !lanes.includes(o.lane));
+        const shut = feet.flatMap((f, i) => (does[i] === 2 && t.liftOpens ? [] : f));
+        const run = longestOpenRun(road, others, shut);
+        if (run < 1 || run < Math.min(width, before)) continue;
+        // Without liftOpens a lifted foot is never relied on: the road is fair with it down too (as it is planted). With
+        // it, a lift relied on must be within reach of every lane (liftFair).
+        if (!t.liftOpens && longestOpenRun(road, others, footLanes) < 1) continue;
+        if (!liftFair(road, others, shut, footLanes)) continue;
+        // Its primes: the nearest colossi's either side of its own, each lane its own.
+        const levels = giantPrimes(m.level, footLanes.length, footLanes.indexOf(m.lane));
+        const ids: number[] = [];
+        for (const lane of lanes) {
+          if (lane === middle) {
+            const o = byLane.get(lane);
+            if (o) {
+              row.splice(row.indexOf(o), 1);
+              byLane.delete(lane);
+            }
+            ids.push(s.nextId++);
+            continue;
+          }
+          let o = byLane.get(lane);
+          if (!o) {
+            o = { ...m, id: s.nextId++, lane, targetLane: lane };
+            row.push(o);
+            byLane.set(lane, o);
+          }
+          ids.push(o.id);
+        }
+        feet.forEach((f, i) => {
+          for (const lane of f) {
+            const o = byLane.get(lane)!;
+            o.level = levels[footLanes.indexOf(lane)];
+            o.size = sizeForLevel(o.level);
+            o.kind = 'colossus';
+            if (m.cls) {
+              o.cls = m.cls;
+              o.stage = m.stage;
+            } else {
+              delete o.cls;
+              delete o.stage;
+            }
+            o.d = m.d;
+            o.trio = ids;
+            o.trioLanes = lanes;
+            o.giant = n;
+            o.gait = does[0] * 3 + does[1];
+            if (does[i] === 1) o.foot = { kind: 'stomp', lane, done: false };
+            else if (does[i] === 2) o.foot = { kind: 'lift', lane, done: false };
+            else delete o.foot;
+          }
+        });
+        made = true;
+      }
+    }
+  }
+}
+
+/** The primes of a giant mech's foot lanes: its own at `at`, the rest the nearest primes of the colossi (211 up) to it. */
+function giantPrimes(level: number, n: number, at: number): number[] {
+  const others: number[] = [];
+  let lo = level;
+  let hi = level;
+  for (let guard = 0; others.length < n - 1 && guard < 16; guard++) {
+    const down = lo > 211 ? prevPrime(lo - 1) : 0;
+    if (down >= 211 && down < lo) {
+      others.push(down);
+      lo = down;
+    }
+    // (at the ceiling there is no prime above: the rest go below)
+    const up = nextPrimeAfter(hi);
+    if (others.length < n - 1 && up > hi) {
+      others.push(up);
+      hi = up;
+    }
+  }
+  while (others.length < n - 1) others.push(level);
+  others.sort((a, b) => a - b);
+  const out = [...others];
+  out.splice(at, 0, level);
+  return out;
+}
+
+/**
  * For review (`?stomp=near`, `?lift=near`): a two-lane mech of `level` (and the next prime of its class) across `lane`
  * and the lane beside it toward `footLane`, `d` along, its foot in `footLane` stomping down or lifting as the bikes come.
  */
@@ -3361,6 +3569,30 @@ export function placeFootMech(s: SimState, lane: number, footLane: number, d: nu
   b.pair = a.id;
   b.pairLane = lane;
   s.obstacles.push(a, b);
+}
+
+/**
+ * For review (`?giant=near`): a giant mech of `n` lanes from `left`, `d` along, its feet doing `gait` (3 × the left
+ * foot's + the right's: 0 stays, 1 stomps, 2 lifts), its lanes primes of the colossi from `level`.
+ */
+export function placeGiant(s: SimState, n: 3 | 4 | 5, left: number, d: number, gait: number, level = 1000003): void {
+  const lanes = Array.from({ length: n }, (_, i) => left + i);
+  const feet = giantFeet(n, lanes);
+  const footLanes = feet.flat();
+  const levels = giantPrimes(level, footLanes.length, 0);
+  const ids = lanes.map(() => s.nextId++);
+  const does = [Math.floor(gait / 3) % 3, gait % 3];
+  feet.forEach((foot, i) => {
+    for (const lane of foot) {
+      const lv = levels[footLanes.indexOf(lane)];
+      const o: Obstacle = {
+        id: ids[lanes.indexOf(lane)], kind: 'colossus', row: s.rows, lane, d, level: lv, size: sizeForLevel(lv), passed: false, v: 0, targetV: 0, targetLane: lane,
+        signal: 0, think: 0, trio: ids, trioLanes: lanes, giant: n, gait,
+      };
+      if (does[i]) o.foot = { kind: does[i] === 1 ? 'stomp' : 'lift', lane, done: false };
+      s.obstacles.push(o);
+    }
+  });
 }
 
 /** A foot that has yet to move moves once the bikes are within `footDistance` of it (tuning.mechStomp, mechLift). */

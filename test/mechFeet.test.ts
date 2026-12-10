@@ -27,8 +27,9 @@ const AT = { titans: 2e9, industry: 3e5 };
 describe('mechs that stomp and lift their feet', () => {
   it('turned off, a seeded run places exactly what it did before (no feet, no extra columns)', () => {
     for (const startScore of [AT.titans, AT.industry]) {
-      const off = ride(5, { ...base, startScore, mechStomp: 0, mechLift: 0 }, 60 * 40).seen;
-      const on = ride(5, { ...base, startScore }, 60 * 40).seen;
+      // (the giant mechs, which add columns and feet of their own, off in both: test/giantMechs.test.ts)
+      const off = ride(5, { ...base, startScore, mechStomp: 0, mechLift: 0, mechGiants: 0 }, 60 * 40).seen;
+      const on = ride(5, { ...base, startScore, mechGiants: 0 }, 60 * 40).seen;
       expect([...off.values()].some((o) => o.foot)).toBe(false);
       // Every obstacle of the run with feet off is in the run with them on, in the same lane, place and prime (a stomp
       // only adds a column; a lift only marks a pair), until the ids shift after the first added column.
@@ -46,7 +47,8 @@ describe('mechs that stomp and lift their feet', () => {
     let lifts = 0;
     for (const startScore of [AT.titans, AT.industry]) for (const seed of [1, 2, 3, 4]) {
       for (const o of ride(seed, { ...base, startScore, mechStomp: 1, mechLift: 1 }, 60 * 120).seen.values()) {
-        if (!o.foot || o.foot.lane !== o.lane) continue;
+        // (a giant mech's feet are the colossi's: test/giantMechs.test.ts)
+        if (!o.foot || o.foot.lane !== o.lane || o.giant) continue;
         expect(['industry', 'titan']).toContain(o.kind);
         expect(['industry', 'titan']).toContain(classForLevel(o.level, true));
         expect(o.pair).toBeDefined();

@@ -183,7 +183,8 @@ describe('two-lane obstacles', () => {
         const side = fork && o.d >= fork.d ? (o.lane > fork.boundary ? 'r' : 'l') : '';
         const key = `${o.row}${side}`;
         if (!rows.has(key)) rows.set(key, new Set());
-        rows.get(key)!.add(o.lane);
+        // (a lifting foot's lane counts open: tuning.liftOpens, Ed 2026-12-10)
+        if (!(o.foot?.kind === 'lift' && o.foot.lane === o.lane)) rows.get(key)!.add(o.lane);
         void road;
         if (o.pair !== undefined) {
           pairs++;

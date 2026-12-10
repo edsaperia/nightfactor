@@ -45,7 +45,7 @@ function ride(seed: number, score: number, seconds: number) {
     const before = new Map(s.obstacles.filter((o) => o.kind === 'rider').map((o) => [o.id, o.targetLane]));
     step(s, i % 97 === 0 ? [i % 2 ? RIGHT : LEFT] : [], T);
     for (const o of s.obstacles) {
-      if (!o.trio) continue;
+      if (!o.trio || o.giant) continue;
       const key = o.trio.join(',');
       if (!o.arch) {
         solid.add(key);

@@ -159,7 +159,11 @@ describe('how the city thins towards the river', () => {
 describe('river crossings over seeded runs', () => {
   /** Ride a seeded run to `far` metres, planning crossings as the drawing would, and note every fork. */
   function ride(seed: number, far: number, from = 0) {
-    const t = { ...baseTuning };
+    // (Held at the obstacles of rules 9: the crossings follow the merges, which follow the run's random numbers, so any
+    // rule that changes a row moves them. With the giant mechs and lifts counted open, rules 10, these twelve runs had a
+    // crossing every 8.6 km rather than about 7; the river's own rules are unchanged. Register #12, "Forks share the
+    // obstacle rows' random numbers".)
+    const t = { ...baseTuning, mechGiants: 0, liftOpens: false };
     const s: SimState = createState(seed, t);
     const planner = new RiverPlanner();
     const forks = new Map<number, number>();

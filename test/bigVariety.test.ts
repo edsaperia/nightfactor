@@ -167,7 +167,8 @@ describe('big variety below 340 (Ed, 2026-12-08, question 522: below 200; stretc
         let best = 0;
         let run = 0;
         for (let l = road.left; l <= road.right; l++) {
-          run = os.some((o) => o.kind !== 'rider' && Math.abs(o.lane - l) < 0.6 && !(o.arch && o.trioLanes?.[1] === l)) ? 0 : run + 1;
+          // (a lifting foot's lane counts open: tuning.liftOpens, Ed 2026-12-10)
+          run = os.some((o) => o.kind !== 'rider' && Math.abs(o.lane - l) < 0.6 && !(o.arch && o.trioLanes?.[1] === l) && !(o.foot?.kind === 'lift' && o.foot.lane === o.lane)) ? 0 : run + 1;
           best = Math.max(best, run);
         }
         const formation = Math.max(1, Math.min(road.right - road.left, width.get(row)!));

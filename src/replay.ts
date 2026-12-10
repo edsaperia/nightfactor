@@ -45,9 +45,11 @@ const VERSION_PUZZLE = 2;
  * your number (tuning.stages; Ed, 2026-12-10, question 578): Spread draws by stage, and a code's options carry the
  * stages' settings (STAGE_RULES); an older code's Spread is Spread as it was, its classes by value. 9: fighting pairs
  * placed on purpose (tuning.duelPairs, duelThree; Ed, 2026-12-10): a lone big machine now and then given an opponent of its
- * class two lanes away in its row.
+ * class two lanes away in its row. 10: the giant mechs
+ * across three, four and five lanes, each foot staying, stomping or lifting, and a lifting foot counted as an open lane
+ * (tuning.mechGiants, liftOpens; Ed, 2026-12-10, question 567 and his mech rulings).
  */
-export const RULES = 9;
+export const RULES = 10;
 /** The rules from which a code's obstacle-mix options carry the stages' settings (older: classes by value). */
 export const STAGE_RULES = 8;
 /** The rules from which a code carries its obstacle-mix options (older codes: Classic, and no changes). */
@@ -58,7 +60,7 @@ export function olderRules(rules: number): Partial<Tuning> {
   // (no moving traffic before rules 5)
   const noFeet: Partial<Tuning> = { ...(rules < 3 ? { mechStomp: 0, mechLift: 0 } : {}), ...(rules < 5 ? { carTraffic: 0 } : {}) };
   // (Before rules 7 no long vehicle lay on a diagonal across two lanes, nor across three or four.)
-  const noDiagonals: Partial<Tuning> = { ...(rules < 7 ? { diagonalPairs: 0, wideVehicles: 0 } : {}), ...(rules < 9 ? { duelPairs: 0 } : {}) };
+  const noDiagonals: Partial<Tuning> = { ...(rules < 7 ? { diagonalPairs: 0, wideVehicles: 0 } : {}), ...(rules < 9 ? { duelPairs: 0 } : {}), ...(rules < 10 ? { mechGiants: 0, liftOpens: false } : {}) };
   const was = rules < 2 ? BILLION_RULES : rules < 4 ? TRILLION_RULES : null;
   return was ? { ...was, twoLaneByNumber: was.twoLaneByNumber.map((p) => [...p] as [number, number]), ...noFeet, ...noDiagonals } : { ...noFeet, ...noDiagonals };
 }
@@ -71,7 +73,8 @@ export function olderRulesText(rules: number): string {
   if (rules < MIX_RULES) return 'made on an older build (the Classic obstacle mix)';
   if (rules < 7) return 'made on an older build (before long vehicles lay on a diagonal across two to four lanes)';
   if (rules < STAGE_RULES) return 'made on an older build (obstacles drawn by the value of their primes)';
-  return rules < 9 ? 'made on an older build (before fighting pairs of machines were placed)' : '';
+  if (rules < 9) return 'made on an older build (before fighting pairs of machines were placed)';
+  return rules < 10 ? 'made on an older build (before the giant mechs, and lifting feet that open a full road)' : '';
 }
 /** Whether runs recorded now have the puzzle field on (main.ts sets it from the tuning), and the rules they are made on. */
 export const replayFlags = { puzzle: false, rules: RULES };
