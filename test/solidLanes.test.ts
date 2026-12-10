@@ -13,7 +13,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { boxOf, CATALOGUE, catalogueModel, diagonalBoxes, variantModel, type Variant } from '../src/render/obstacleCatalogue';
-import { COLUMN } from '../src/render/obstacleKit';
+import { COLUMN, LANE_READS_BLOCKED } from '../src/render/obstacleKit';
 import type { Model } from '../src/render/obstacleModels';
 import { ARCH_CLEAR } from '../src/render/bigMachines';
 import type { SizeClass } from '../src/sim/sizeClasses';
@@ -76,6 +76,46 @@ function gaps(m: Model, lanes: number, _half: number, boxes: number[] = []): num
 
 const halfOf = (cls: SizeClass): number => (cls === 'huge' ? 3 : boxOf(cls).L);
 
+/**
+ * How each lane of a legged machine reads from behind (LANE_READS_BLOCKED; Ed, 2026-12-10: "Can we relax this rule to a
+ * degree"): across `span` either side of the lane's centre, a column is met where a ray along the road at some height
+ * up to `top` meets the model anywhere along its hit-box (`half` either side of z = 0); the widest run of columns met at
+ * no height (an opening from the road to `top`), and the share of the lane's width met.
+ */
+function reads(m: Model, lanes: number, half: number): { opening: number; cover: number }[] {
+  const meshes = meshesOf(m);
+  const back = new THREE.Vector3(0, 0, -1);
+  const { top, span } = LANE_READS_BLOCKED;
+  const out: { opening: number; cover: number }[] = [];
+  for (let lane = 0; lane < lanes; lane++) {
+    let run = 0;
+    let worst = 0;
+    let met = 0;
+    let n = 0;
+    for (let dx = -span; dx <= span + 1e-4; dx += STEP_X) {
+      const x = lane * COLUMN + dx;
+      let hit = false;
+      for (let y = 0.05; y <= top + 1e-4 && !hit; y += 0.05) {
+        const h = first(meshes, new THREE.Vector3(x, y, 80), back);
+        hit = !!h && h.point.z >= -half;
+      }
+      n++;
+      if (hit) {
+        met++;
+        run = 0;
+      } else worst = Math.max(worst, ++run);
+    }
+    out.push({ opening: worst * STEP_X, cover: met / n });
+  }
+  return out;
+}
+/** Why a legged machine's lane does not read as blocked, or null. */
+function readsFail(r: { opening: number; cover: number }): string | null {
+  if (r.opening > LANE_READS_BLOCKED.opening + 1e-6) return `an opening ${r.opening.toFixed(2)} wide`;
+  if (r.cover < LANE_READS_BLOCKED.cover) return `only ${Math.round(r.cover * 100)}% of it covered`;
+  return null;
+}
+
 describe('what blocks a lane looks solid across it at ride height', () => {
   const solid = CATALOGUE.filter((v) => !v.arch);
   const failures: string[] = [];
@@ -85,6 +125,13 @@ describe('what blocks a lane looks solid across it at ride height', () => {
     const cls = v.classes[v.classes.length - 1];
     for (let b = 0; b < v.builds * (v.angles ?? 1); b++) {
       const boxes = v.diagonal ? diagonalBoxes(boxOf(cls as Exclude<SizeClass, 'huge'>), v.lanes, b & 1 ? 1 : -1)! : [];
+      if (v.legs) {
+        reads(variantModel(v, b, cls, variation), v.lanes, halfOf(cls)).forEach((r, lane) => {
+          const why = readsFail(r);
+          if (why) failures.push(`${v.id} build ${b} variation ${variation} (${cls}): lane ${lane} shows ${why}`);
+        });
+        continue;
+      }
       const g = gaps(variantModel(v, b, cls, variation), v.lanes, halfOf(cls), boxes);
       g.forEach((w, lane) => {
         if (w > 0.08 && lane !== passage(v)) failures.push(`${v.id} build ${b} variation ${variation} (${cls}): lane ${lane} shows a gap ${w.toFixed(2)} wide`);
@@ -96,6 +143,13 @@ describe('what blocks a lane looks solid across it at ride height', () => {
     for (const v of solid) for (const variation of [0, 1, 77]) check(v, variation);
     // Each class a kind stands for (a kind of two classes is built to each one's box).
     for (const v of solid.filter((x) => x.classes.length > 1)) {
+      if (v.legs) {
+        reads(variantModel(v, 0, v.classes[0], 0), v.lanes, halfOf(v.classes[0])).forEach((r, lane) => {
+          const why = readsFail(r);
+          if (why) failures.push(`${v.id} as ${v.classes[0]}: lane ${lane} shows ${why}`);
+        });
+        continue;
+      }
       const g = gaps(variantModel(v, 0, v.classes[0], 0), v.lanes, halfOf(v.classes[0]));
       g.forEach((w, lane) => {
         if (w > 0.08) failures.push(`${v.id} as ${v.classes[0]}: lane ${lane} shows a gap ${w.toFixed(2)} wide`);
@@ -104,6 +158,13 @@ describe('what blocks a lane looks solid across it at ride height', () => {
     // The huge band's colossi at the bottom of the band, at a million and at the ceiling (they grow taller decade by decade).
     for (const v of solid.filter((x) => x.classes.includes('colossus'))) for (const tier of [0, 4, 13]) {
       for (let b = 0; b < v.builds; b++) {
+        if (v.legs) {
+          reads(variantModel(v, b, 'colossus', 3, tier), v.lanes, halfOf('colossus')).forEach((r, lane) => {
+            const why = readsFail(r);
+            if (why) failures.push(`${v.id} build ${b} as a colossus at tier ${tier}: lane ${lane} shows ${why}`);
+          });
+          continue;
+        }
         const g = gaps(variantModel(v, b, 'colossus', 3, tier), v.lanes, halfOf('colossus'));
         g.forEach((w, lane) => {
           if (w > 0.08 && lane !== passage(v)) failures.push(`${v.id} build ${b} as a colossus at tier ${tier}: lane ${lane} shows a gap ${w.toFixed(2)} wide`);

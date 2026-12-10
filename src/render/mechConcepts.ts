@@ -28,7 +28,7 @@ import { C, cylGeo, dim, Kit, L, SPHERE, type Colour, type V3 } from './obstacle
 import type { MachineBuilt } from './bigMachines';
 import { MACHINE } from './bigMachines';
 import { FADED, fire, lamp, LX, OLIVE } from './obstacleKit';
-import { arm, bell, block, FACTIONS, head, livery, MECH_CLEAR, outer, part, sole, warningBeacon, type Faction, type Frame, type MechFoot } from './mechs';
+import { arm, bell, block, FACTIONS, head, livery, MECH_CLEAR, outer, part, sole, standAmong, warningBeacon, type Faction, type Frame, type MechFoot } from './mechs';
 import type { MotionKind } from './motion';
 
 const CLEAR = MECH_CLEAR;
@@ -58,14 +58,12 @@ function stripes(k: Kit, x: number, y0: number, y1: number, z: number, w: number
   const h = (y1 - y0) / n;
   for (let i = 0; i < n; i++) k.box('paint', i % 2 ? HAZARD_BLACK : HAZARD_YELLOW, [x, y0 + (i + 0.5) * h, z], [w, h * 1.02, 0.04]);
 }
-/** The rubble a one-lane mech stands in and an armoured apron from its crotch down, closing the lane between its feet. */
-function laneClosed(k: Kit, f: Frame, hipY: number, colour: Colour): void {
-  const { s } = f;
-  k.side('paint', C.concrete, [[-1.6 * s, 0], [-0.9 * s, Math.min(0.5 * s, 0.6)], [0.6 * s, Math.min(0.6 * s, 0.7)], [1.4 * s, 0]], 2.2, 0);
-  block(k, colour, [0, Math.min(hipY, 2.4) / 2 + 0.05, 0.1 * s], [0.9, Math.min(hipY, 2.4), 0.9 * s], 0.2);
-  k.tint = 0;
-  k.box('glow', LX.reflect, [0, 0.9, 0.1 * s - 0.46 * s], [0.7, 0.07, 0.01]);
-  k.tint = f.tint;
+/**
+ * What a one-lane mech stands among, by its dice (Ed, 2026-12-10, the redesign pass: no apron; mechs.ts `standAmong`):
+ * its feet set apart close the lane, and now and then rubble, crates, a crushed car, a barricade or a fallen lamppost.
+ */
+function laneClosed(f: Frame, s: number): void {
+  standAmong(f, 0, 0.1 * s, 0.35);
 }
 /** A person (1.75 m, 1.4 units) standing at `at`, facing -z: overalls, a hi-vis band, a helmet. */
 function crew(k: Kit, at: V3, colour: Colour): void {
@@ -116,7 +114,7 @@ export function bastionMech(k: Kit, H: number, b: number, rng: Rng, toward = fal
         k.box('glow', LX.reflect, [x + side * 0.48, 0.3, z], [0.01, 0.08, 0.9 * s]);
       }, side > 0 ? 0.5 : 0));
     }
-    laneClosed(k, f, hipY, dim(paint, 0.7));
+    laneClosed(f, s);
     part(f, outer(f, 'mechPelvis'), [0, hipY + 0.3 * s, 0], null, () => block(k, dim(paint, 0.8), [0, hipY + 0.1 * s, 0], [2.8 * s, 1.1 * s, 2.0 * s], 0.2));
     // The crew figure beside its back foot (the left, as you look up the road), in the lane.
     crew(k, [-0.75, 0, 1.6 * s], OLIVE);
@@ -205,7 +203,7 @@ export function hunkerMech(k: Kit, H: number, b: number, rng: Rng, toward = fals
         k.box('glow', LX.reflect, [x + side * 0.45, 0.25, z], [0.01, 0.08, 0.8 * s]);
       }, side > 0 ? 0.5 : 0));
     }
-    laneClosed(k, f, hipY, dim(paint, 0.7));
+    laneClosed(f, s);
     part(f, outer(f, 'mechPelvis'), [0, hipY + 0.3 * s, 0], null, () => block(k, C.gunmetal, [0, hipY + 0.1 * s, 0.3 * s], [2.6 * s, 1.0 * s, 1.8 * s], 0.25));
     const waist: V3 = [0, hipY + 0.5 * s, 0.3 * s];
     if (b !== 2) k.fightAs('mech', true).mark('pivot', waist);
@@ -297,12 +295,8 @@ export function ovoidMech(k: Kit, H: number, b: number, rng: Rng, toward = false
         k.box('glow', LX.reflect, [x + side * 0.42, 0.55, z], [0.01, 0.1, 0.4 * s]);
       }, side > 0 ? 0.5 : 0));
     }
-    // Crates and rubble between its feet: no way between its legs.
-    k.side('paint', C.concrete, [[-1.4 * s, 0], [-0.8 * s, 0.35], [0.6 * s, 0.4], [1.3 * s, 0]], 2.2, 0);
-    for (const cx2 of [-0.5, 0.5]) k.box('metal', pick(k.seeds, [0x5a5a3a, 0x6a4a2a, 0x3a4a3a]), [cx2, 0.55, 0.1 * s], [0.95, 1.1, 1.3], [0, range(k.seeds, -0.06, 0.06), 0]);
-    k.tint = 0;
-    k.box('glow', LX.reflect, [0, 0.85, 0.1 * s - 0.66], [1.5, 0.07, 0.01]);
-    k.tint = f.tint;
+    // What it stands among, by its dice (the redesign pass: crates, rubble, a car, a barricade, a lamppost, or nothing).
+    laneClosed(f, s);
     const waist: V3 = [0, hipY + 0.3 * s, 0];
     if (b !== 2) k.fightAs('mech', true).mark('pivot', waist);
     part(f, outer(f, 'mechTorso'), waist, null, () => k.frame(waist, [0, b === 1 ? 0.35 : 0, 0], 1, () => {
@@ -368,8 +362,9 @@ export function ovoidMech(k: Kit, H: number, b: number, rng: Rng, toward = false
  * `cx`, `wide` from the middle to each lane's centre. A huge rounded rear hull overhanging forward over two powerful
  * reverse-jointed legs (one into each lane: a thigh forward to the knee, a shin back to a high heel, a long clawed foot),
  * a ball cockpit at its front, a long rail gun slung under it, a turret gun on top that turns and lifts, missile tubes
- * jutting from its sides; armour curtains from its belly to the road close each lane it blocks. With a moving `foot`
- * that leg stomps down or lifts (its curtain and the shadow as the siege mech's), and with `walk` it walks
+ * jutting from its sides; its legs and long splayed feet close its lanes (the redesign pass: no curtains), a standing
+ * one's lanes now and then holding what it stands among. With a moving `foot` that leg stomps down or lifts (its
+ * shadow as the siege mech's), and with `walk` it walks
  * (motion.ts `mechWalk`). Builds 0 as found, 1 another pose, 2 burning.
  */
 export function hunchMech(k: Kit, H: number, b: number, rng: Rng, cx: number, wide: number, toward = false, foot?: MechFoot, faction?: Faction, walk = false): MachineBuilt {
@@ -379,7 +374,6 @@ export function hunchMech(k: Kit, H: number, b: number, rng: Rng, cx: number, wi
   const fs = f.foot ? f.foot.side : 0;
   const hipY = H * 0.48;
   const halfHull = wide + 0.6 * s;
-  const apron = Math.min(2.1, 2.2 * s);
   k.frame([cx, 0, 0], [0, toward ? Math.PI : 0, 0], 1, () => {
     for (const side of [-1, 1]) {
       const lx = side * wide;
@@ -399,25 +393,18 @@ export function hunchMech(k: Kit, H: number, b: number, rng: Rng, cx: number, wi
         // Below the clearance only the heel, the foot and its claws, in the lane.
         k.cyl('metal', C.gunmetal, heel, Math.min(0.4 * s, 0.45), Math.min(0.8 * s, 0.9), 'x', 10);
         k.beam('metal', C.gunmetal, heel, ball, Math.min(0.5 * s, 0.6), 0.5 * s);
-        for (const t of [-1, 0, 1]) k.beam('paint', C.dark, ball, [lx + t * 0.32, 0.05, ball[2] - 1.3 * s], 0.28, 0.24);
+        for (const t of [-1, 0, 1]) k.beam('paint', C.dark, ball, [lx + t * 0.5, 0.05, ball[2] - 1.3 * s], 0.3, 0.24);
         k.beam('paint', C.dark, ball, [lx, 0.05, ball[2] + 0.9 * s], 0.26, 0.22);
         sole(k, [lx, 0.02, ball[2] - 0.5 * s], [Math.min(0.85 * s, 0.8), Math.min(1.4 * s, 1.4)]);
         k.box('glow', LX.reflect, [lx + side * 0.5, 0.35, ball[2]], [0.01, 0.08, 0.5 * s]);
       }, side > 0 ? 0.5 : 0));
     }
-    // The armour curtains from its belly to the road, closing each lane it blocks (a moving foot's own sinking away
-    // while the foot is up), and that lane's shadow where the foot comes down.
-    const curtain = (x: number): void => {
-      k.box('paint', dim(paint, 0.6), [x, hipY * 0.5, 0.9 * s], [apron, hipY, 0.3 * s]);
-      for (let i = 0; i < 3; i++) k.box('metal', C.gunmetal, [x + (i - 1) * apron * 0.33, hipY * 0.5, 0.72 * s], [0.06, hipY * 0.9, 0.06]);
-      k.box('glow', LX.reflect, [x, hipY * 0.22, 0.74 * s], [apron * 0.8, 0.07, 0.01]);
-    };
+    // No curtains (Ed, 2026-12-10, the redesign pass): its legs and long feet close its lanes; a standing one's lane may
+    // hold what it stands among; a moving foot's lane has its shadow where the foot comes down, and nothing else.
     for (const side of [-1, 1]) {
       const x = side * wide;
-      if (fs === side) {
-        part(f, f.foot!.stomp ? 'mechRubbleStomp' : 'mechRubbleLift', [x, hipY, 0], null, () => curtain(x));
-        k.put('paint', 0x060607, cylGeo(16), [x, 0.012, -0.4 * s], [Math.min(1.9, 2.0 * s), 0.02, Math.min(2.4, 2.6 * s)]);
-      } else curtain(x);
+      if (fs === side) k.put('paint', 0x060607, cylGeo(16), [x, 0.012, -0.4 * s], [Math.min(1.9, 2.0 * s), 0.02, Math.min(2.4, 2.6 * s)]);
+      else if (!fs && !walk) standAmong(f, x, 0.4 * s, 0.5);
     }
     // The hull: the great rounded hump behind, overhanging forward to a lower brow; the ball cockpit under its front;
     // the rail gun slung beneath.
@@ -476,8 +463,8 @@ export function hunchMech(k: Kit, H: number, b: number, rng: Rng, cx: number, wi
 /**
  * The stilt lander (a siege mech over three lanes; Ed, 2026-12-10, his concepts): `H` tall across three lanes centred
  * on `cx`, `wide` between lanes. A wide angular white hull carried high on four long legs, two into each outer lane
- * (front and back), each down to a huge block foot split into a pair of toe blocks; an armour shield between each
- * pair of legs closing its lane; in the middle lane its cargo stacked under its belly and a loading ramp let down from
+ * (front and back, set apart across it so they close it between them), each down to a huge block foot split into a
+ * pair of toe blocks; in the middle lane its cargo stacked under its belly and a loading ramp let down from
  * its stern to the road, crates at its foot; side pods with round lamps, thin crane arms folded under them,
  * orange accent panels; a sensor turret on top that turns. Builds 0 as found, 1 another pose, 2 burning.
  */
@@ -489,8 +476,9 @@ export function stiltMech(k: Kit, H: number, b: number, rng: Rng, cx: number, wi
   const halfHull = wide + 1.6 * s;
   k.frame([cx, 0, 0], [0, toward ? Math.PI : 0, 0], 1, () => {
     for (const side of [-1, 1]) {
-      const lx = side * wide;
       for (const zf of [-1, 1]) {
+        // (its front and back feet set apart across the lane: from behind they close it between them)
+        const lx = side * wide + zf * side * 0.42;
         const z = zf * 2.4 * s;
         const hip: V3 = [side * (halfHull - 0.5 * s), hullY, z];
         const knee: V3 = [side * (halfHull + 0.7 * s), hullY * 0.6, z + zf * 0.4 * s];
@@ -507,9 +495,8 @@ export function stiltMech(k: Kit, H: number, b: number, rng: Rng, cx: number, wi
           k.box('glow', LX.reflect, [lx, 0.6, z - 0.25 * s - Math.min(1.0 * s, 1.05) - 0.01], [0.9, 0.07, 0.01]);
         }, (side > 0 ? 0.5 : 0) + (zf > 0 ? 0.25 : 0)));
       }
-      // The shield between its legs, closing the lane at ride height, hazard-striped at its foot.
-      k.box('paint', dim(paint, 0.7), [lx, 1.3, 0], [Math.min(2.0, 2.1 * s), 2.0, 0.3 * s]);
-      for (let i = 0; i < 6; i++) k.box('paint', i % 2 ? HAZARD_BLACK : HAZARD_YELLOW, [lx + (i - 2.5) * 0.33, 0.45, -0.16 * s], [0.33, 0.3, 0.02]);
+      // No shield (the redesign pass): its feet set apart close the lane; now and then what it stands among.
+      standAmong(f, side * wide, 0, 0.6);
     }
     // The loading ramp, let down from its stern to the road in the middle lane, crates at its foot; and its cargo stacked
     // under its belly, closing the middle lane whichever way it faces.
