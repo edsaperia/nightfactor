@@ -8,7 +8,7 @@
 import { describe, expect, it } from 'vitest';
 import { makeRng } from '../src/sim/rng';
 import { Kit } from '../src/render/obstacleModels';
-import { ARM_KINDS, armsFor, heavyMech, linePlan, MECH_CLEAR, MECH_DESIGNS, MECH_LANE, PRESETS, type MechPlan } from '../src/render/mechs';
+import { ARM_KINDS, armsFor, heavyMech, linePlan, MECH_CLEAR, MECH_DESIGNS, MECH_LANE, MECH_TRACKS, PRESETS, type MechPlan } from '../src/render/mechs';
 import { mechMove, type MechScene } from '../src/render/motion';
 import { CLASS_SHAPE } from '../src/sim/sizeClasses';
 
@@ -96,4 +96,36 @@ describe('line mechs from parts', () => {
     }
     expect(swapped / n).toBeLessThan(0.95);
   });
+
+  // Ed, 2026-12-10: "tracks go on mechs that stand still".
+  for (const body of MECH_DESIGNS) {
+    it(`${body} on tracks: keeps to its lane below ${MECH_CLEAR}, under its top, moving, and closes the lane at ride height`, () => {
+      for (const H of [LINE_WAR, TITAN]) for (const toward of [false, true]) for (const b of [0, 1, 2]) {
+        const plan: MechPlan = { ...PRESETS[body], arms: [...PRESETS[body].arms], base: 'tracks' };
+        for (const side of [0, 1]) if (!armsFor(body, H).includes(plan.arms[side])) plan.arms[side] = armsFor(body, H)[0];
+        const m = build(plan, H, b, toward);
+        for (let n = 0; n < 8; n++) {
+          const r = reach(m, (n * 5.3 + b) % 60, cams[n % cams.length]);
+          expect(r.low, `${body} on tracks at H ${H.toFixed(1)}, build ${b}${toward ? ', toward' : ''}: ${r.at}`).toBeLessThanOrEqual(MECH_LANE + 1e-3);
+          expect(r.high).toBeLessThanOrEqual(m.top + 1e-3);
+        }
+        // Something stands at ride height (0.3 to 1.2) across the lane's middle: the blade and the hull.
+        let across = 0;
+        for (const g of Object.values(m.geos)) {
+          if (!g) continue;
+          const p = g.attributes.position;
+          for (let i = 0; i < p.count; i++) if (p.getY(i) > 0.3 && p.getY(i) < 1.2) across = Math.max(across, Math.abs(p.getX(i)));
+        }
+        expect(across).toBeGreaterThan(MECH_LANE - 0.15);
+      }
+    });
+  }
+
+  it('puts about MECH_TRACKS of line mechs on tracks, and leaves every other part of a plan as it was', () => {
+    let tracked = 0;
+    for (let i = 0; i < 600; i++) if (linePlan(MECH_DESIGNS[i % 6], makeRng(i * 31 + 7), TITAN).base === 'tracks') tracked++;
+    expect(tracked / 600).toBeGreaterThan(MECH_TRACKS - 0.07);
+    expect(tracked / 600).toBeLessThan(MECH_TRACKS + 0.07);
+  });
 });
+

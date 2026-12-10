@@ -16,7 +16,7 @@ import { CLASS_SHAPE, classForLevel, colossusTier, hugeKind, hugeStackHeight, PI
 import { launchCrawler, militaryTransporter, radarCrawler, siegeTower } from './hugeVehicles';
 import { aim, tankBody, TANK_PAINTS, type TankSpec, type TankState, type TankStyle } from './tanks';
 import { bastionMech, hunchMech, hunkerMech, ovoidMech, stiltMech } from './mechConcepts';
-import { FACTION_IDS, FACTIONS, felledMech, type Faction, heavyMech, linePlan, scoutMech, siegeMech, fortressMech, MECH_DESIGNS, planName, MECH_NAMES, type MechDesign, type MechFoot } from './mechs';
+import { FACTION_IDS, FACTIONS, felledMech, type Faction, heavyMech, linePlan, scoutMech, siegeMech, fortressMech, MECH_DESIGNS, planName, MECH_NAMES, type MechDesign, type MechFoot, type MechPlan } from './mechs';
 import { CAMO_PATTERNS, CAMO_SETS, HAZARD_SET } from './camo';
 import { AMBER, BUILDERS, buildSpire, buildStack, C, Kit, type Model } from './obstacleModels';
 import {
@@ -152,10 +152,17 @@ function mechOf(k: Kit, H: number, b: number, rng: Rng, cx = 0, wide = 0, design
   const faction = MECH_FACTION === 'none' ? undefined : (FACTION_IDS as string[]).includes(MECH_FACTION ?? '') ? (MECH_FACTION as Faction) : picked;
   // A line mech (101 to 199) is assembled from the designs' parts (mechs.ts `linePlan`), on dice of its own.
   const plan = line && MECH_PARTS ? linePlan(d, makeRng(Math.floor(range(rng, 0, 1e9))), H) : undefined;
+  if (plan) based(plan);
   return heavyMech(k, H, b, rng, d, cx, MECH_FACE ? MECH_FACE === 'toward' : toward, wide, foot, faction, undefined, plan);
 }
 /** `?mechparts=0` builds every line mech as its design's preset, no parts swapped, for review. */
 const MECH_PARTS = PREVIEW_PARAMS?.get('mechparts') !== '0';
+/** `?mechbase=tracks` (or `legs`) stands every line mech on tracks (or on legs), for review. */
+const MECH_BASE = ((p) => (p === 'tracks' || p === 'legs' ? p : null))(PREVIEW_PARAMS?.get('mechbase') ?? null);
+function based(plan: MechPlan): MechPlan {
+  if (MECH_BASE) plan.base = MECH_BASE;
+  return plan;
+}
 /**
  * The line mechs of 101 to 139 (the war class), which replace the two-legged walker: the heavy mechs at 2.4 times the
  * war box (10.8 units, between the light mechs' 8 and the titans' 11.9). Below a titan's height the escort's blade and
@@ -300,7 +307,7 @@ export const CAMO_PREVIEW: Variant = {
  * Line mechs from the generator (mechs.ts `linePlan`), for the garage's sheet (page=family&line): build b is a design
  * (b mod 6) assembled on dice of the build's own, facing you on odd rows; each caption names what it borrows.
  */
-const linePreviewPlan = (b: number) => linePlan(MECH_DESIGNS[b % 6], makeRng(7919 * b + 17), boxOf('war').H * LINE_WAR);
+const linePreviewPlan = (b: number) => based(linePlan(MECH_DESIGNS[b % 6], makeRng(7919 * b + 17), boxOf('war').H * LINE_WAR));
 export const LINE_GALLERY: Variant = {
   ...machine('line-gallery', 'line mech', 'war', 1, 0, (k, box, b, rng) =>
     heavyMech(k, box.H * LINE_WAR, 0, rng, MECH_DESIGNS[b % 6], 0, Math.floor(b / 6) % 2 === 1, 0, undefined, pick(rng, FACTION_IDS), undefined, linePreviewPlan(b))),
@@ -316,7 +323,7 @@ export const ROADSIDE_MECH: Variant = {
   ...machine('roadside-mech', 'mech beside the road', 'titan', 1, 0, (k, box, b, rng) => {
     const design = MECH_DESIGNS[b % 6];
     const H = box.H * 1.7;
-    const plan = MECH_PARTS ? linePlan(design, makeRng(1009 * Math.floor(b / 36) + b % 6), H) : undefined;
+    const plan = MECH_PARTS ? based(linePlan(design, makeRng(1009 * Math.floor(b / 36) + b % 6), H)) : undefined;
     return heavyMech(k, H, 0, rng, design, 0, false, 0, undefined, FACTION_IDS[Math.floor(b / 6) % 6], undefined, plan);
   }),
   builds: 288, tallness: 2.0,
