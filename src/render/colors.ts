@@ -120,6 +120,11 @@ export const live = {
   road: new Live((p) => p.road),
   sodium: new Live((p) => p.sodium),
   hazard: new Live((p) => p.hazard),
+  /**
+   * The enemy riders' paint: the hazard colour again, in a colour of its own so the bikes' materials can hold it
+   * as theirs (it follows the palette with no work per bike) without anything they do reaching the obstacles'.
+   */
+  enemyPaint: new Live((p) => p.hazard),
   hemiSky: new Live((p) => p.hemi[0]),
   hemiGround: new Live((p) => p.hemi[1]),
   edgeLeft: new Live((p) => p.edge[0]),
@@ -133,7 +138,7 @@ export const live = {
   accentWeight: 0,
 };
 const allLive: Live[] = [
-  live.night, live.haze, live.ground, live.steel, live.roof, live.road, live.sodium, live.hazard,
+  live.night, live.haze, live.ground, live.steel, live.roof, live.road, live.sodium, live.hazard, live.enemyPaint,
   live.hemiSky, live.hemiGround, live.edgeLeft, live.edgeRight, ...live.windows, ...live.neon, live.ramp, live.accent,
 ];
 /** the ones textures are baked in, whose remaps the shaders use */

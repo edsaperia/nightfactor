@@ -47,6 +47,9 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 
 const params = new URLSearchParams(location.search);
 setPalette(params.get('palette') ?? '');
+// Again with the palette now in force: with no palette named the first line sets nothing, and the live colours
+// (the enemy riders' hazard paint among them) would stay black.
+setPalette(currentPalette().id);
 
 const scene = new THREE.Scene();
 scene.add(new THREE.HemisphereLight(0x8a80c0, 0x1a1020, 1.6));
