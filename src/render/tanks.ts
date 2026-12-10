@@ -53,6 +53,8 @@ let alive = false;
 function gun(k: Kit, at: V3, len: number, thin: number, elevation: number, brake: boolean, colour: number = C.gunmetal, coils = 0): void {
   const r = thin * BARREL_FAT;
   // A live tank's gun lifts and dips about its trunnion (positive about x raises a gun along -z).
+  // Where its shots leave (duels.ts): the first gun's muzzle.
+  k.mark('muzzle', [at[0], at[1] + Math.sin(elevation) * len, at[2] - Math.cos(elevation) * len]);
   if (alive) k.moving('lift', at, [1, 0, 0], () => barrel(k, at, len, r, elevation, brake, colour, coils));
   else barrel(k, at, len, r, elevation, brake, colour, coils);
 }
@@ -186,6 +188,8 @@ export function tankBody(k: Kit, s: TankSpec): number {
   const dark = dim(paint, 0.8);
   // Only a crewed (or driverless) tank still running moves: not wrecks, nor the abandoned, nor the burning.
   alive = s.state === 'sound';
+  // A live one can fight a neighbour (duels.ts): its turret's ring, which way its gun points, where it is hit, its muzzle.
+  if (alive) k.fightAs('tank', true);
   // Proportions by style: track height, hull top, the turret's place and size.
   const P = {
     drone: { tr: 0.5, hull: 0.62, tz: 0.12, tl: 0.5, tw: 0.62, wheels: 4 },
@@ -257,7 +261,10 @@ export function tankBody(k: Kit, s: TankSpec): number {
     fire(k, [ring[0], hullTop + 0.05, ring[2]], Math.min(1.2, s.width * 0.45));
   } else {
     const turret = (): void => {
-      k.frame(ring, [0, s.turret, 0], 1, () => turretBody(k, s, tl, tw, th, s.state === 'abandoned' || s.state === 'burnt'));
+      k.frame(ring, [0, s.turret, 0], 1, () => {
+        k.mark('pivot', [0, 0, 0]).markFront([0, 0, -1]).mark('chest', [0, th * 0.75, 0]);
+        turretBody(k, s, tl, tw, th, s.state === 'abandoned' || s.state === 'burnt');
+      });
     };
     // A live tank's turret traverses slowly, with pauses, about its ring (idle motion; drawing only).
     if (alive) k.moving('traverse', ring, null, turret);

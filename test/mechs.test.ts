@@ -9,7 +9,7 @@ import { CATALOGUE, MECH_VARIANTS, variantModel, type Variant } from '../src/ren
 import { COLUMN } from '../src/render/obstacleKit';
 import type { Model } from '../src/render/obstacleModels';
 import { MECH_CLEAR, MECH_LANE } from '../src/render/mechs';
-import { MECH_HEAD_MAX, MECH_TWIST_MAX, mechFoot, mechMove, mechTemper, mechTorsoYaw, mechTurns, MOTIONS, packB, type MechScene } from '../src/render/motion';
+import { MECH_HEAD_MAX, MECH_TWIST_MAX, mechFoot, mechMove, mechTemper, mechTorsoYaw, mechTurns, MOTIONS, packB, type Duel, type MechScene } from '../src/render/motion';
 import { footDistance } from '../src/sim/sim';
 import { tuning as base } from '../src/sim/tuning';
 import type { SizeClass } from '../src/sim/sizeClasses';
@@ -356,5 +356,107 @@ describe('striding mechs with a moving foot', () => {
       expect(mechFoot(false, fd + 1, speed)).toBe(0);
       expect(mechFoot(false, fd - speed * 0.61, speed)).toBe(1);
     }
+  });
+});
+
+/**
+ * Fighting (Ed, 2026-12-10; src/render/duels.ts, motion.ts `Duel`): a mech turned to face its opponent anywhere round,
+ * winding up and striking, raising its guard, flinching. Below 2.5 m drawn nothing leaves its lanes at any moment of
+ * the fight, nothing rises above its top, and it reaches no further across than a spinning torso does with its arms
+ * raised (at most 40% more than the torso spinning alone, as the idle motion).
+ */
+describe('heavy mechs fighting', () => {
+  const yaws = [-Math.PI, -2.2, -1.57, -0.9, -0.3, 0, 0.4, 1.0, 1.57, 2.4, 3.0];
+  function reachDuel(m: Model, cx: number, under: number, t: number, duel: Duel, cam?: number[]): { low: number; at: string; span: number; high: number } {
+    let low = 0;
+    let at = '';
+    let span = 0;
+    let high = 0;
+    for (const g of Object.values(m.geos)) {
+      if (!g) continue;
+      const p = g.attributes.position;
+      const A = g.attributes.aMoveA;
+      const B = g.attributes.aMoveB;
+      for (let i = 0; i < p.count; i++) {
+        let q = [p.getX(i), p.getY(i), p.getZ(i)];
+        if (A && A.getW(i) >= 1) q = mechMove([A.getX(i), A.getY(i), A.getZ(i), A.getW(i)], [B.getX(i), B.getY(i), B.getZ(i), B.getW(i)], q, t, 1, cam, { speed: 55, track: 1, duel });
+        const x = Math.abs(q[0] - cx);
+        span = Math.max(span, x);
+        high = Math.max(high, q[1]);
+        if (q[1] < under && x > low) {
+          low = x;
+          at = `(${q[0].toFixed(2)}, ${q[1].toFixed(2)}, ${q[2].toFixed(2)}) at ${t.toFixed(2)} s, yaw ${duel.yaw.toFixed(2)}, role ${duel.role}`;
+        }
+      }
+    }
+    return { low, at, span, high };
+  }
+  /** How far across it reaches with its torso (and all on it) spun right round about the waist, at rest. */
+  function spinReach(m: Model, cx: number): number {
+    let span = 0;
+    for (const g of Object.values(m.geos)) {
+      if (!g) continue;
+      const p = g.attributes.position;
+      const A = g.attributes.aMoveA;
+      for (let i = 0; i < p.count; i++) {
+        let x = Math.abs(p.getX(i) - cx);
+        const code = A ? Math.floor(A.getW(i)) : 0;
+        if (code === MOTIONS.mechTorso.code || code === MOTIONS.mechTorsoToward.code) x = Math.max(x, Math.abs(A!.getX(i) - cx) + Math.hypot(p.getX(i) - A!.getX(i), p.getZ(i) - A!.getZ(i)));
+        span = Math.max(span, x);
+      }
+    }
+    return span;
+  }
+  // Through a whole beat (both halves) at a fine step about the blow and the hit.
+  const beatTimes = (per: number): number[] => Array.from({ length: 26 }, (_, i) => (i / 26) * per);
+
+  for (const v of MECH_VARIANTS) {
+    it(`${v.name}: fighting, below ${MECH_CLEAR} units it keeps to its lane, under its top, no further than spinning`, () => {
+      let worst = 0;
+      for (const b of [0, 1, 3, 4]) {
+        const m = variantModel(v, b, 'titan');
+        expect(m.fight, `build ${b}`).toBeTruthy();
+        const spun = spinReach(m, 0);
+        for (const [n, yaw] of yaws.entries()) for (const role of [0, 1, 2]) {
+          const duel: Duel = { yaw, off: 0.3, per: 3.0, role, eng: n % 4 === 3 ? 0.5 : 1 };
+          for (const t of beatTimes(duel.per)) {
+            const r = reachDuel(m, 0, MECH_CLEAR, t, duel, n % 2 ? [3, 3, 60] : undefined);
+            expect(r.low, `build ${b}: below ${MECH_CLEAR} it reaches ${r.low.toFixed(2)} across at ${r.at}`).toBeLessThanOrEqual(MECH_LANE + 1e-3);
+            expect(r.high, `build ${b}`).toBeLessThanOrEqual(m.top + 1e-3);
+            worst = Math.max(worst, r.span / spun);
+          }
+        }
+      }
+      expect(worst, `reaches ${(100 * (worst - 1)).toFixed(0)}% further than spinning`).toBeLessThanOrEqual(1.4);
+    });
+  }
+
+  for (const [id, cls, cx, lane] of [['light-mech', 'industry', 0, MECH_LANE], ['light-mech-striding', 'industry', COLUMN / 2, COLUMN / 2 + MECH_LANE], ['war-mech-striding', 'titan', COLUMN / 2, COLUMN / 2 + MECH_LANE], ['war-mech', 'colossus', 0, MECH_LANE]] as const) {
+    it(`${id} as ${cls}, fighting: every design keeps to its lanes below ${MECH_CLEAR} and under its top`, () => {
+      for (let variation = 0; variation < 8; variation++) for (const b of [0, 1]) {
+        const m = variantModel(byId(id), b, cls as SizeClass, variation);
+        for (const yaw of [-2.6, -1.57, 0.5, 1.57, 3.0]) for (const role of [0, 1]) {
+          const duel: Duel = { yaw, off: variation * 0.7, per: 2.6 + variation * 0.1, role, eng: 1 };
+          for (const t of beatTimes(duel.per).filter((_, i) => i % 2 === variation % 2)) {
+            const r = reachDuel(m, cx, MECH_CLEAR, t, duel);
+            expect(r.low, `variation ${variation} build ${b}: ${r.low.toFixed(2)} at ${r.at}`).toBeLessThanOrEqual(lane + 1e-3);
+            expect(r.high, `variation ${variation} build ${b}`).toBeLessThanOrEqual(m.top + 1e-3);
+          }
+        }
+      }
+    });
+  }
+
+  it('in a fight the torso faces its opponent, winds up and strikes in its own half, and flinches in the other', () => {
+    const torso = [0, 4, 0, MOTIONS.mechTorso.code + 0.31];
+    const duel: Duel = { yaw: 1.2, off: 0, per: 3, role: 0, eng: 1 };
+    // In its own half (the first), wound back before the blow and turned on through it; in the other, jolted.
+    const at = (t: number): number => mechTurns(torso, [0, 4, 0, 0], t, 1, undefined, { duel }).yaw;
+    expect(at(0.3 * 1.5) - 1.2).toBeLessThan(-0.1);
+    expect(at(0.45 * 1.5) - 1.2).toBeGreaterThan(0.05);
+    expect(Math.abs(at(1.5 + 0.49 * 1.5) - 1.2)).toBeGreaterThan(0.05);
+    // At eng 0 it moves as before.
+    const idle = mechTurns(torso, [0, 4, 0, 0], 2.2, 1);
+    expect(mechTurns(torso, [0, 4, 0, 0], 2.2, 1, undefined, { duel: { ...duel, eng: 0 } }).yaw).toBeCloseTo(idle.yaw, 9);
   });
 });

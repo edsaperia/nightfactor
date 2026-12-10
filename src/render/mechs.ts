@@ -981,6 +981,10 @@ const SKIRT: Record<MechDesign, (f: Frame, hipY: number) => void> = {
   hailstorm: (f, y) => skirtPlates(f, y, 1.4, 1.3),
 };
 
+const GUN_ARMS: readonly ArmKind[] = ['rifle', 'rotary'];
+/** Whether a mech built to a plan fights with guns (duels.ts): a rifle or rotary arm, the shoulder cannon, or missile launchers. */
+export const plansGun = (p: MechPlan): boolean => p.arms.some((a) => GUN_ARMS.includes(a)) || p.mounts.includes('cannon') || p.shoulder === 'hailstorm';
+
 /** How each design stands: hip height (of H), leg thickness (modules), forward lean of the torso (radians). */
 const STANCE: Record<MechDesign, { hip: number; leg: number; lean: number }> = {
   bulwark: { hip: 0.4, leg: 1.2, lean: 0.08 },
@@ -1013,7 +1017,12 @@ export function heavyMech(k: Kit, H: number, b: number, rng: Rng, design: MechDe
     lowerBody(f, hipY, st.leg, (y) => SKIRT[design](f, y), wide);
     const waist: V3 = [0, hipY + 0.6 * s, 0];
     // The torso twists, rolls with its weight and dips as each foot lands; its head and arms move on it.
+    // A live one can fight a neighbour (duels.ts): it turns about its waist, faces up its own front, is hit in the chest,
+    // and shoots from its shoulder (the gunners) or lands its blows a long arm's reach before it.
+    const gun = plansGun(plan ?? PRESETS[design]);
+    if (b !== 2) k.fightAs('mech', gun).mark('pivot', waist);
     part(f, outer(f, 'mechTorso'), waist, null, () => k.frame(waist, [-st.lean, b === 1 ? 0.35 : 0, 0], 1, () => {
+      k.markFront([0, 0, -1]).mark('chest', [0, 2.8 * s, -0.6 * s]).mark('muzzle', gun ? [2.9 * s, 4.9 * s, -1.6 * s] : [3.4 * s, 2.0 * s, -2.6 * s]);
       upper(f, plan ?? PRESETS[design]);
       if (faction) factionMarks(f, faction, rng);
     }));
