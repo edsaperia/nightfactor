@@ -471,6 +471,11 @@ export class GameAudio {
     if (this.sfx && !this.muted) this.sfx.thunder(level);
   }
 
+  /** Mechs and tanks fighting near the riders (src/render/duels.ts): a distant shot, a blow on armour, a blow blocked. */
+  duel(kind: 'shot' | 'thud' | 'clang', level: number): void {
+    if (this.sfx && !this.muted) this.sfx.duel(kind, level);
+  }
+
   /** The bikes leap an open drawbridge's gap (the view calls it): a jump's sound and a rush of air going off, a big thump landing. */
   /** Play begins: the first bike leaps onto the road ('off') and lands ('land'), as the new 2 does after a wipeout. */
   entryLeap(phase: 'off' | 'land'): void {

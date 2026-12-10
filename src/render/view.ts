@@ -19,6 +19,7 @@ import { ribbonLaneScale } from './ribbonWidth';
 import { factorise, MAX_SCORE } from '../sim/primes';
 import { bikeDetail, generateBike, makeBikeEnvironment, setBikeEnvironment, type Bike, type RiderPose } from './bike';
 import { Bursts } from './bursts';
+import type { DuelSound } from './duels';
 import { hugeColours } from './hugeColours';
 import { PALETTES } from './palettes';
 import { aside, baseColorOf, live, liveColorVersion, livePrime, primeColor, primeTier } from './colors';
@@ -378,6 +379,13 @@ export const look = {
    * twist alone (`?mechtrack=0`). Under `mechMotion`, which scales it too.
    */
   mechTrack: 1,
+  /**
+   * Mechs and tanks fighting each other as you ride past (src/render/duels.ts; Ed, 2026-12-10: "have ones that are
+   * fighting each other while you drive past them ... They don't all need to be fighting when we see them"), drawing
+   * only: the share of the neighbouring pairs of live mechs and tanks that fight, picked from their ids. 0.35 by
+   * default, 0 none (`?duel=0`), 1 every pair that can (`?duel=often`).
+   */
+  duels: 0.35,
   /**
    * How fast the obstacles' idle motion runs (src/render/motion.ts; Ed, 2026-12-09: "Moving obstacles are
    * imperceptible; please make the movement faster"): 1 the faster motion of 2026-12-09, about 0.3 to 0.4 the slow motions' old rates
@@ -1014,6 +1022,8 @@ export class View {
   private bridgeAir = false;
   /** called as the bikes leave an open drawbridge's near leaf ('off') and come down on the far one ('land'), for the sound */
   onBridgeLeap: ((phase: 'off' | 'land') => void) | null = null;
+  /** a fight near the riders (duels.ts): a shot, a blow on armour or a blow blocked, as loud as \`level\` (0 to 0.3) */
+  onDuel: ((kind: DuelSound, level: number) => void) | null = null;
   private pivotScratch = { x: 0, y: 0, z: 0 };
   /** from a wipeout until the new 2 has landed: the base rig's swing holds, and the side shot plays */
   private wipeShot = false;
@@ -1148,6 +1158,9 @@ export class View {
     this.rings.useSkirts(this.hyperspace.skirtUniforms());
     this.rings.gateColor = this.hyperspace.gateColor();
     this.bursts = new Bursts(this.glowTex);
+    // The fights' flashes are the impact effects' own, small (duels.ts); their sounds go to the audio (main.ts).
+    this.obstacles.duels.flash = (x, y, d, color, size, life) => this.bursts.spawn(x, y, d, color, size, life, { core: 1.1 });
+    this.obstacles.duels.onSound = (kind, level) => this.onDuel?.(kind, level);
     this.brokenDecks = new BrokenDecks(this.t.laneWidth);
     this.scene.add(this.obstacles.group, this.ramps.group, this.walls.group, this.runups.group, this.rings.group, this.rowLanes.group, this.bursts.group, this.wrecks.group);
     this.scene.add(this.brokenDecks.group);
@@ -3391,6 +3404,7 @@ export class View {
     this.walls.calmK = look.hazardCalm;
     this.obstacles.mechMotion.value = look.mechMotion;
     this.obstacles.mechTrack.value = look.mechTrack;
+    this.obstacles.duels.share = look.duels;
     this.obstacles.idleRate = look.obstacleMotion;
     this.paintScene();
     let pt = perfStart();

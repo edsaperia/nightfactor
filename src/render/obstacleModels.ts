@@ -59,6 +59,22 @@ export interface Model {
   bomp?: boolean;
   /** it has moving parts (idle motion, motion.ts): its paint, metal and lights are drawn with the moving materials */
   moves?: boolean;
+  /** it can fight a neighbour as you pass (duels.ts): a live mech or tank */
+  fight?: Fight;
+}
+
+/**
+ * What a live mech or tank needs to fight (duels.ts; Ed, 2026-12-10), in the model's own frame: the pivot its torso or
+ * turret turns about, the heading it faces as built (radians, \`atan2(z, x)\`), where its shots leave or its blows land
+ * on the opponent (\`muzzle\`), where it is hit (\`chest\`), and whether it shoots (a gun) or fights hand to hand.
+ */
+export interface Fight {
+  kind: 'mech' | 'tank';
+  gun: boolean;
+  pivot: V3;
+  front: number;
+  muzzle: V3;
+  chest: V3;
 }
 
 export type V3 = [number, number, number];
@@ -139,6 +155,29 @@ export class Kit {
   private moveB: [number, number, number, number] | null = null;
   private moved = 0;
   moves = false;
+  /** a live mech or tank being built (duels.ts): its marks, the first of each in the current frame */
+  private fighter: { kind: Fight['kind']; gun: boolean; pivot?: V3; front?: number; muzzle?: V3; chest?: V3 } | null = null;
+  /** Mark this model as one that can fight (a live mech or tank); `mark` and `markFront` then record its places. */
+  fightAs(kind: Fight['kind'], gun: boolean): this {
+    this.fighter = { kind, gun };
+    return this;
+  }
+  /** Where a fighter's pivot, muzzle or chest is (in the current frame); the first mark of each counts. */
+  mark(name: 'pivot' | 'muzzle' | 'chest', at: V3): this {
+    if (this.fighter && !this.fighter[name]) {
+      const p = new THREE.Vector3(...at).applyMatrix4(this.frames[this.frames.length - 1]);
+      this.fighter[name] = [p.x, p.y, p.z];
+    }
+    return this;
+  }
+  /** Which way a fighter faces as built: \`dir\` in the current frame (the first mark counts). */
+  markFront(dir: V3 = [0, 0, -1]): this {
+    if (this.fighter && this.fighter.front === undefined) {
+      const a = new THREE.Vector3(...dir).transformDirection(this.frames[this.frames.length - 1]);
+      this.fighter.front = Math.atan2(a.z, a.x);
+    }
+    return this;
+  }
 
   /**
    * Build some parts that move (drawing only; motion.ts): turning about `pivot` (in the current frame) by `kind`, an
@@ -385,7 +424,7 @@ export class Kit {
     return this;
   }
 
-  build(): Pick<Model, 'geos' | 'flames' | 'moves'> {
+  build(): Pick<Model, 'geos' | 'flames' | 'moves' | 'fight'> {
     const geos: Partial<Record<Slot, THREE.BufferGeometry>> = {};
     // With moving parts, every part of the moving slots carries the turns (the still ones none), so they merge.
     if (this.moves) {
@@ -417,7 +456,9 @@ export class Kit {
       flames.computeBoundingSphere();
       this.flames.forEach((p) => p.dispose());
     }
-    return { geos, flames, moves: this.moves || undefined };
+    const f = this.fighter;
+    const fight = f && f.pivot && f.front !== undefined && f.muzzle && f.chest ? { kind: f.kind, gun: f.gun, pivot: f.pivot, front: f.front, muzzle: f.muzzle, chest: f.chest } : undefined;
+    return { geos, flames, moves: this.moves || undefined, fight };
   }
 }
 

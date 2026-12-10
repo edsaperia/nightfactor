@@ -474,6 +474,26 @@ export class Sfx {
   }
 
   /**
+   * A fight beside the road (src/render/duels.ts; Ed, 2026-12-10), quiet and a way off: a shot is a dull crack and a
+   * low boom, a blow on armour a deep thud, a blow blocked a short clang of struck metal. A handful of nodes each.
+   * @param level 0 to about 0.3: louder the nearer the fight
+   */
+  duel(kind: 'shot' | 'thud' | 'clang', level: number): void {
+    const l = Math.max(0, Math.min(0.4, level));
+    if (l <= 0.005) return;
+    if (kind === 'shot') {
+      this.burst(0.18, 1800, 300, 'lowpass', 0.9 * l, 0.7);
+      this.tone('sine', 90, 38, 0.35, 0.8 * l);
+    } else if (kind === 'thud') {
+      this.tone('sine', 70 + this.rand() * 15, 32, 0.3, 1.0 * l);
+      this.burst(0.12, 900, 200, 'lowpass', 0.5 * l, 0.8);
+    } else {
+      this.clang(320 + this.rand() * 80, 0.35, 0.35 * l);
+      this.burst(0.08, 3000, 1200, 'bandpass', 0.4 * l, 1.2);
+    }
+  }
+
+  /**
    * Score change. Up a number: a deep engine winds up and holds, lumpy with its
    * firing pulses, the filter opening as the revs rise (Ed, 2026-12-06: "deeper, like an engine").
    * Down a number: the brakes. A tyre-and-pad squeal over a scrub of rubber, with the

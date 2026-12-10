@@ -29,6 +29,7 @@ import { BUILDERS, modelFor, SLOTS, TAG_COLS, TAG_ROWS, type Model, type Slot } 
 import { cjkWorks } from './signs';
 import { addMotion } from './motion';
 import { CAMO_GLSL, camoPaletteTexture, camoPatternTexture } from './camo';
+import { Duels, type Fighter } from './duels';
 import { makeGroundGlow } from './world';
 
 const REAL_LIGHTS = 3;
@@ -604,6 +605,9 @@ export class Obstacles {
   readonly mechTrack = { value: 1 };
   /** the riders' speed (m/s), from how far they went in the last frame: a mech's torso swings round in about a second */
   readonly mechSpeed = { value: 55 };
+  /** mechs and tanks fighting their neighbours (duels.ts; \`look.duels\`, which the view copies into \`duels.share\`) */
+  readonly duels = new Duels();
+  private fighters: Fighter[] = [];
   private lastDist = Number.NaN;
   /**
    * The idle motion's own clock (`uIdleTime`): it runs at `idleRate` times real time, so the rate can be tuned
@@ -702,7 +706,7 @@ float lightLevel(float b) {
       const c = m.clone();
       c.onBeforeCompile = withBend((shader: THREE.WebGLProgramParametersWithUniforms) => {
         hook(shader);
-        addMotion(shader, this.time, this.mechMotion, this.idleTime, this.mechTrack, this.mechSpeed);
+        addMotion(shader, this.time, this.mechMotion, this.idleTime, this.mechTrack, this.mechSpeed, this.duels.table);
       });
       markNearFade(c);
       const own = c.customProgramCacheKey;
@@ -713,6 +717,7 @@ float lightLevel(float b) {
     };
     this.moving = { paint: moved(paint, decay(0.9, this.hz, true)), metal: moved(metal, decay(0.6, this.hz, false)), glow: moved(glow, this.lightsShader) };
 
+    this.group.add(this.duels.fx.mesh);
     for (let i = 0; i < REAL_LIGHTS; i++) {
       const light = new THREE.PointLight(0xffffff, 0, 30, 1.7);
       this.lights.push(light);
@@ -1304,6 +1309,19 @@ float lightLevel(float b) {
         this.live.delete(id);
       }
     }
+    // Live mechs and tanks fight their neighbours (duels.ts): drawing only.
+    const fighters = this.fighters;
+    fighters.length = 0;
+    if (this.duels.share > 0) {
+      for (const [id, v] of this.live) {
+        const fight = v.model?.fight;
+        if (!fight || !v.group.visible || !(v.group.position.z < 30)) continue;
+        const { x, y, z } = v.group.position;
+        const sc = v.group.scale;
+        fighters.push({ id, x, y, z, sx: sc.x, sy: sc.y, sz: sc.z, fight });
+      }
+    }
+    this.duels.update(fighters, t, dt, dist);
 
     // Real lights go to whatever lit thing is nearest the bikes (the nearest few, ties to the first met,
     // as a stable sort would have them, without making a list each frame).

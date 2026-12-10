@@ -306,6 +306,9 @@ if (params.has('ripple')) look.ripple = Number(params.get('ripple')) || 0;
 if (params.has('mechmotion')) look.mechMotion = Number(params.get('mechmotion')) || 0;
 // ?mechtrack=0 stops the mechs' torsos turning toward the riders, sweeping and spinning: the idle twist alone.
 if (params.has('mechtrack')) look.mechTrack = Number(params.get('mechtrack')) || 0;
+// ?duel=often makes every neighbouring pair of live mechs and tanks that can fight, fight (for review); ?duel=0 none;
+// a number sets the share (look.duels, 0.35 by default).
+if (params.has('duel')) look.duels = params.get('duel') === 'often' ? 1 : Math.max(0, Math.min(1, Number(params.get('duel')) || 0));
 // ?obstaclemotion=0 stands the obstacles' idle motion still (src/render/motion.ts); 0.3 to 0.4 is about the slow motions' rates before 2026-12-09.
 if (params.has('obstaclemotion')) look.obstacleMotion = Number(params.get('obstaclemotion')) || 0;
 if (params.has('leanmodel')) look.laneLeanModel = Number(params.get('leanmodel')) || 0;
@@ -481,6 +484,7 @@ if (params.has('whisperdistance')) audio.setWhisperDistance(Math.max(0, Math.min
 if (params.has('whisperpitch')) audio.setWhisperPitch(Math.max(-1200, Math.min(1200, Number(params.get('whisperpitch')) || 0)));
 view.sky.onThunder = (level) => audio.thunder(level);
 view.onBridgeLeap = (phase) => audio.bridgeLeap(phase);
+view.onDuel = (kind, level) => audio.duel(kind, level);
 view.onEntry = (phase) => audio.entryLeap(phase);
 const hud = new Hud(
   audio.muted,
@@ -1503,6 +1507,7 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'ripple', 0, 1, 0.05).name('ripple front to back (0 = the convoy alone)');
   looks.add(look, 'mechMotion', 0, 1.5, 0.05).name('mechs moving (0 = still)');
   looks.add(look, 'mechTrack', 0, 1.5, 0.05).name('mech torsos turn to you, sweep, spin (0 = idle twist)');
+  looks.add(look, 'duels', 0, 1, 0.05).name('mechs and tanks fighting (share of pairs; 0 = none)');
   looks.add(look, 'obstacleMotion', 0, 2, 0.05).name('obstacles moving, rate (0 = still)');
   looks.add(look, 'jumpHeight', 0, 1.5, 0.05).name('jump height (0 = old)');
   looks.add(look, 'jumpTricks', 0, 1, 1).name('jump tricks (lone rider)');

@@ -238,6 +238,8 @@ export function mechFoot(stomp: boolean, along: number, speed: number): number {
 export interface MechScene {
   speed?: number;
   track?: number;
+  /** its row of the duel table, when it fights (see `Duel`) */
+  duel?: Duel;
 }
 
 /**
@@ -278,7 +280,16 @@ export function mechTurns(aA: readonly number[], aB: readonly number[], t: numbe
   const bob = -(st * 0.018 * (settle(g) + settle(fract(g + 0.5))) + (1 - st) * 0.006 * (0.5 - 0.5 * Math.cos(Math.PI * 4 * g))) * aA[1] * amp;
   const rel = cam ? [cam[0] - aA[0], cam[1] - aA[1], cam[2] - aA[2]] : undefined;
   const ty = torso ? mechTorsoYaw(m, hurt, part === 3, t, amp, turn, rel, cam ? cam[2] : 0, scene.speed ?? 55) : { yaw: 0, follow: 1 };
-  const yaw = ty.yaw;
+  const du = scene.duel && !hurt ? scene.duel : undefined;
+  const beat = du ? duelBeat(t, du) : { atk: -1, def: -1 };
+  const feint = du && du.role >= 2 ? 0.35 : 1;
+  let yaw = ty.yaw;
+  if (du && torso) {
+    // Turned toward its opponent (the short way round), winding up and following through its blows, jolted round by
+    // theirs (a turn only: rolled, a low fist would dip under 2.5 m over the next lane).
+    const n = wrap(yaw);
+    yaw = n + wrap(du.yaw + duelTwist(beat.atk) * feint - 0.14 * duelFlinch(beat.def) - n) * du.eng;
+  }
   const codeB = Math.floor(aB[3]);
   const f = Math.floor((aB[3] - codeB) * 1024);
   const heading = (Math.floor(f / 16) / 64) * Math.PI * 2;
@@ -333,6 +344,7 @@ export function mechTurns(aA: readonly number[], aB: readonly number[], t: numbe
     const x = t * 0.9 + P2 * (m + own);
     a = 4 * (x - Math.sin(x));
   }
+  if (du && codeB >= 22 && codeB <= 29) a = duelArm(codeB, a, beat, feint, du.eng);
   if (codeB === 31) {
     const scan = 0.32 * Math.sin(t * 0.37 * r + P2 * 3 * m) + 0.12 * Math.sin(t * 1.1 * r + P2 * m);
     let head = scan * amp;
@@ -342,12 +354,95 @@ export function mechTurns(aA: readonly number[], aB: readonly number[], t: numbe
       const track = Math.min(MECH_HEAD_MAX, Math.max(-MECH_HEAD_MAX, wrap(want - yaw)));
       head = head + (track - head) * front * 0.85 * Math.min(1, amp);
     }
+    // In a fight, its eyes on its opponent.
+    if (du) head += (Math.min(MECH_HEAD_MAX, Math.max(-MECH_HEAD_MAX, wrap(du.yaw - yaw))) - head) * du.eng;
     out.inner = Math.min(MECH_HEAD_MAX, Math.max(-MECH_HEAD_MAX, head));
   } else out.inner = a * amp;
   return out;
 }
 
 const wrap = (x: number): number => Math.atan2(Math.sin(x), Math.cos(x));
+
+// --- Duels (Ed, 2026-12-10) ---------------------------------------------------------------------------------------
+
+/**
+ * Mechs and tanks fighting each other as you ride past (Ed, 2026-12-10: "have ones that are fighting each other while
+ * you drive past them; simple scripted setpiece attacks ... they hit or shoot each other, block attacks"). Drawing
+ * only. Which pairs fight, and the turn that faces each toward the other, are worked out on the CPU each frame
+ * (`src/render/duels.ts`) and handed to the shader in a small table (`uDuelA`, `uDuelB`, `DUEL_SLOTS` rows): a fighter
+ * finds its row by where it stands. Its motion is the idle motion's, turned toward its opponent and given a beat: the
+ * pair take turns, each half of a cycle (`per`, 2.6 to 3.6 s) one attacks (wind-up, then the blow or the shot at
+ * `DUEL_FIRE`, landing at `DUEL_HIT`) while the other blocks and flinches.
+ */
+export const DUEL_SLOTS = 16;
+/** When in its half a shot leaves the gun, and when a blow or a shot lands (fractions of the half). */
+export const DUEL_FIRE = 0.38;
+export const DUEL_HIT = 0.48;
+/** How far a tank's turret may turn toward its opponent, either way (radians): no further than its idle traverse swings. */
+export const DUEL_TANK_REACH = 0.6;
+
+/** A fighter's row of the table: the turn that faces it toward its opponent, its beat and how far it is in the fight. */
+export interface Duel {
+  /** the turn (radians, about the upright, the motion's sense) that faces its torso or turret toward its opponent */
+  yaw: number;
+  /** its beat: the cycle's offset and length (s) */
+  off: number;
+  per: number;
+  /** which half of each cycle it attacks (0 or 1); 2 more when it cannot reach (a fist too far away): it only feints */
+  role: number;
+  /** how far it is in the fight, 0 (idle as before) to 1 */
+  eng: number;
+}
+
+/** Where a fighter is in its beat at `t`: in its own half (`atk`, 0 to 1) or its opponent's (`def`); -1 in the other. */
+export function duelBeat(t: number, d: Duel): { atk: number; def: number } {
+  const x = fract((t + d.off) / d.per);
+  const half = x < 0.5 ? 0 : 1;
+  const u = fract(x * 2);
+  return half === d.role % 2 ? { atk: u, def: -1 } : { atk: -1, def: u };
+}
+/** A blow's arm: wound up slowly, driven home fast at the hit, held, drawn back (0 to 1). */
+export const duelStrike = (u: number): number => (u < 0 ? 0 : (0.6 * sstep(0.05, 0.35, u) + 0.4 * sstep(0.35, 0.42, u)) * (1 - sstep(0.6, 0.95, u)));
+/** A gun raised to aim through its half, lowered at the end. */
+export const duelAim = (u: number): number => (u < 0 ? 0 : sstep(0, 0.2, u) * (1 - sstep(0.75, 0.98, u)));
+/** A guard raised to meet the blow, let down after it. */
+export const duelBlock = (u: number): number => (u < 0 ? 0 : sstep(0.08, 0.3, u) * (1 - sstep(0.62, 0.92, u)));
+/** The jolt of being hit, just after the hit. */
+export const duelFlinch = (u: number): number => (u < 0 ? 0 : sstep(0.46, 0.5, u) * (1 - sstep(0.5, 0.8, u)));
+/** The torso's wind-up (turned back) and follow-through (turned on) in its own half, radians. */
+export const duelTwist = (u: number): number => (u < 0 ? 0 : (-0.2 * sstep(0.05, 0.35, u) + 0.32 * sstep(0.35, 0.43, u)) * (1 - sstep(0.6, 0.95, u)));
+/** A gun's kick as it fires. */
+export const duelKick = (u: number): number => (u < 0 ? 0 : sstep(DUEL_FIRE - 0.01, DUEL_FIRE + 0.01, u) * (1 - sstep(DUEL_FIRE + 0.02, DUEL_FIRE + 0.32, u)));
+
+/**
+ * An arm's turn in a fight (radians, raised forward, never below its rest), from its idle turn `a`, by its style: a
+ * fist, pile driver or blade (`mechPound`, `mechPunch`, `mechSlash`) strikes in its own half; a rifle or shoulder
+ * cannon (`mechLevel`, `mechElevate`) is raised to aim and held while it fires; rotary barrels (`mechSpin`) spin up in
+ * a burst; a shield or the free arm (`mechGuard`, `mechSwing`) is raised to meet the opponent's blow.
+ */
+export function duelArm(code: number, a: number, beat: { atk: number; def: number }, feint: number, eng: number): number {
+  let f = a;
+  if (code === 23 || code === 25) f = 0.5 * duelStrike(beat.atk) * feint + 0.06 * duelBlock(beat.def);
+  else if (code === 27) f = 0.55 * duelStrike(beat.atk) * feint + 0.06 * duelBlock(beat.def);
+  else if (code === 24) f = 0.32 * duelAim(beat.atk);
+  else if (code === 28) f = 0.3 * duelAim(beat.atk);
+  else if (code === 22 || code === 26) f = 0.38 * duelBlock(beat.def) + 0.08 * duelStrike(beat.atk);
+  else if (code === 29) return a + (beat.atk < 0 ? 0 : 30 * (Math.min(0.7, Math.max(0.3, beat.atk)) - 0.3)) * eng;
+  return a + (f - a) * eng;
+}
+
+/**
+ * A dueling tank's turret traverse and gun lift (radians), from its idle ones: the turret turned toward its opponent
+ * (never past `DUEL_TANK_REACH`) with a little hunting, jolted when hit; the gun raised a little to lob its shell over
+ * the road and kicked up as it fires. Within the idle motion's own range (traverse up to 0.65 either way, lift from
+ * -0.12 up to 0.22), so a dueling tank sweeps nothing a tank does not already.
+ */
+export function tankDuel(idleTraverse: number, idleLift: number, t: number, d: Duel): { traverse: number; lift: number } {
+  const b = duelBeat(t, d);
+  const aim = Math.min(DUEL_TANK_REACH, Math.max(-DUEL_TANK_REACH, d.yaw)) + 0.02 * Math.sin(t * 2.3 + d.off) + 0.03 * duelFlinch(b.def);
+  const lift = 0.1 + 0.12 * duelKick(b.atk);
+  return { traverse: idleTraverse + (aim - idleTraverse) * d.eng, lift: idleLift + (lift - idleLift) * d.eng };
+}
 
 /** Turn `p` by `angle` about the unit axis `ax` through `pivot` (as `nfRot`). */
 function turn(p: number[], pivot: readonly number[], ax: readonly number[], angle: number): number[] {
@@ -438,6 +533,48 @@ vec3 nfLift = vec3(0.0);
 float nfFootLift(float g) { float u = g / 0.3; return u < 1.0 ? sin(3.14159265 * u * sqrt(u)) : 0.0; }
 float nfSettle(float g) { float v = fract(g - 0.3) / 0.2; float k = sin(3.14159265 * v); return v < 1.0 ? k * k : 0.0; }
 float nfFollow = 1.0;
+// The duel table (duels.ts): a fighter's row, found by where it stands (nfFindDuel), as motion.ts's \`Duel\`:
+// A = (where it stands, the turn facing its opponent), B = (beat offset, beat length, role, how far in the fight).
+uniform vec4 uDuelA[${DUEL_SLOTS}];
+uniform vec4 uDuelB[${DUEL_SLOTS}];
+uniform float uDuelN;
+vec4 nfDA = vec4(0.0);
+vec4 nfDB = vec4(0.0, 1.0, 0.0, 0.0);
+float nfDuelOn = 0.0;
+void nfFindDuel() {
+  nfDuelOn = 0.0;
+  if (uDuelN < 0.5) return;
+  vec3 o = modelMatrix[3].xyz;
+  for (int i = 0; i < ${DUEL_SLOTS}; i++) {
+    if (float(i) >= uDuelN) break;
+    vec3 e = uDuelA[i].xyz - o;
+    if (dot(e, e) < 1e-4) { nfDA = uDuelA[i]; nfDB = uDuelB[i]; nfDuelOn = 1.0; }
+  }
+}
+float nfWrap(float x) { return atan(sin(x), cos(x)); }
+// duelBeat: (atk, def), -1 for the half it is not in.
+vec2 nfBeat(float t) {
+  float x = fract((t + nfDB.x) / nfDB.y);
+  float u = fract(x * 2.0);
+  return abs(step(0.5, x) - mod(nfDB.z, 2.0)) < 0.5 ? vec2(u, -1.0) : vec2(-1.0, u);
+}
+float nfStrike(float u) { return u < 0.0 ? 0.0 : (0.6 * smoothstep(0.05, 0.35, u) + 0.4 * smoothstep(0.35, 0.42, u)) * (1.0 - smoothstep(0.6, 0.95, u)); }
+float nfAim(float u) { return u < 0.0 ? 0.0 : smoothstep(0.0, 0.2, u) * (1.0 - smoothstep(0.75, 0.98, u)); }
+float nfBlock(float u) { return u < 0.0 ? 0.0 : smoothstep(0.08, 0.3, u) * (1.0 - smoothstep(0.62, 0.92, u)); }
+float nfFlinch(float u) { return u < 0.0 ? 0.0 : smoothstep(0.46, 0.5, u) * (1.0 - smoothstep(0.5, 0.8, u)); }
+float nfTwist(float u) { return u < 0.0 ? 0.0 : (-0.2 * smoothstep(0.05, 0.35, u) + 0.32 * smoothstep(0.35, 0.43, u)) * (1.0 - smoothstep(0.6, 0.95, u)); }
+float nfKick(float u) { return u < 0.0 ? 0.0 : smoothstep(${(DUEL_FIRE - 0.01).toFixed(2)}, ${(DUEL_FIRE + 0.01).toFixed(2)}, u) * (1.0 - smoothstep(${(DUEL_FIRE + 0.02).toFixed(2)}, ${(DUEL_FIRE + 0.32).toFixed(2)}, u)); }
+// duelArm in motion.ts.
+float nfDuelArm(float code, float a, vec2 b, float feint) {
+  float f = a;
+  if (code > 22.5 && code < 23.5 || code > 24.5 && code < 25.5) f = 0.5 * nfStrike(b.x) * feint + 0.06 * nfBlock(b.y);
+  else if (code > 26.5 && code < 27.5) f = 0.55 * nfStrike(b.x) * feint + 0.06 * nfBlock(b.y);
+  else if (code > 23.5 && code < 24.5) f = 0.32 * nfAim(b.x);
+  else if (code > 27.5 && code < 28.5) f = 0.3 * nfAim(b.x);
+  else if (code < 22.5 || code > 25.5 && code < 26.5) f = 0.38 * nfBlock(b.y) + 0.08 * nfStrike(b.x);
+  else return a + (b.x < 0.0 ? 0.0 : 30.0 * (clamp(b.x, 0.3, 0.7) - 0.3)) * nfDB.w;
+  return a + (f - a) * nfDB.w;
+}
 // mechTorsoYaw in motion.ts, line for line: the torso's turn at the waist (and in nfFollow how far the head may follow).
 float nfTorsoYaw(float m, float hurt, float toward, float t, float amp, float turn, vec3 cam, float along) {
   float r = 0.75 + 0.5 * fract(m * 7.0);
@@ -475,8 +612,9 @@ void nfMech(float codeA, float codeB) {
   float part = floor((codeA - ${MECH_A.toFixed(1)}) / 2.0);
   bool torso = part < 0.5 || (part > 2.5 && part < 3.5);
   bool foot = part > 3.5;
-  // Beyond 220 m only the torso's own turn (a mech far off already stands turned) and a moving foot: nothing else moves.
-  if (amp < 0.001 && !foot && (!torso || turn < 0.001)) return;
+  // Beyond 220 m only the torso's own turn (a mech far off already stands turned, or turned to its opponent) and a moving
+  // foot: nothing else moves.
+  if (amp < 0.001 && !foot && (!torso || (turn < 0.001 && nfDuelOn < 0.5))) return;
   float m = aMoveA.w - codeA;
   float hurt = mod(codeA, 2.0);
   float t = uMoveTime;
@@ -492,6 +630,13 @@ void nfMech(float codeA, float codeB) {
   vec3 cam = vec3(dot(modelMatrix[0].xyz, rel) / dot(modelMatrix[0].xyz, modelMatrix[0].xyz), dot(modelMatrix[1].xyz, rel) / dot(modelMatrix[1].xyz, modelMatrix[1].xyz), dot(modelMatrix[2].xyz, rel) / dot(modelMatrix[2].xyz, modelMatrix[2].xyz));
   float footUp = foot ? nfFoot(mod(part, 2.0) < 0.5, rel.z) : 0.0;
   float yaw = torso ? nfTorsoYaw(m, hurt, part > 2.5 ? 1.0 : 0.0, t, amp, turn, cam - aMoveA.xyz, rel.z) : 0.0;
+  bool du = nfDuelOn > 0.5 && hurt < 0.5;
+  vec2 beat = du ? nfBeat(t) : vec2(-1.0);
+  float feint = nfDB.z > 1.5 ? 0.35 : 1.0;
+  if (du && torso) {
+    float n = nfWrap(yaw);
+    yaw = n + nfWrap(nfDA.w + nfTwist(beat.x) * feint - 0.14 * nfFlinch(beat.y) - n) * nfDB.w;
+  }
   float f = floor((aMoveB.w - codeB) * 1024.0);
   float h = floor(f / 16.0) / 64.0 * 6.2831853;
   float own = mod(f, 16.0) / 16.0;
@@ -538,6 +683,7 @@ void nfMech(float codeA, float codeB) {
     float x = t * 0.9 + 6.2831853 * (m + own);
     a = 4.0 * (x - sin(x));
   }
+  if (du && codeB > 21.5 && codeB < 29.5) a = nfDuelArm(codeB, a, beat, feint);
   if (codeB > 30.5) {
     float head = (0.32 * sin(t * 0.37 * r + 18.8495559 * m) + 0.12 * sin(t * 1.1 * r + 6.2831853 * m)) * amp;
     // Turned to follow the camera (the riders) while it is in front of the head (not on a spinning torso).
@@ -547,6 +693,7 @@ void nfMech(float codeA, float codeB) {
     float tw = want - yaw;
     float track = clamp(atan(sin(tw), cos(tw)), -${MECH_HEAD_MAX.toFixed(2)}, ${MECH_HEAD_MAX.toFixed(2)});
     head = head + (track - head) * front * 0.85 * min(1.0, amp);
+    if (du) head += (clamp(nfWrap(nfDA.w - yaw), -${MECH_HEAD_MAX.toFixed(2)}, ${MECH_HEAD_MAX.toFixed(2)}) - head) * nfDB.w;
     nfRB = nfRot(vec3(0.0, 1.0, 0.0), clamp(head, -${MECH_HEAD_MAX.toFixed(2)}, ${MECH_HEAD_MAX.toFixed(2)}));
   } else {
     nfRB = nfRot(vec3(cos(h), 0.0, sin(h)), a * amp);
@@ -559,6 +706,8 @@ void nfMotion(vec3 p) {
   nfLift = vec3(0.0);
   float codeA = floor(aMoveA.w);
   float codeB = floor(aMoveB.w);
+  // Only a mech's parts and a turret's traverse and gun lift (codes 1) can fight: the rest skip the table.
+  if (codeA > ${(MECH_A - 0.5).toFixed(1)} || abs(codeA - 1.0) < 0.5 || abs(codeB - 1.0) < 0.5) nfFindDuel();
   if (codeA > ${(MECH_A - 0.5).toFixed(1)}) { nfMech(codeA, codeB); return; }
   float phaseA = (aMoveA.w - codeA) * 6.2831853;
   if (codeB > 0.5) {
@@ -567,7 +716,10 @@ void nfMotion(vec3 p) {
     float P = phaseA + mod(f, 16.0) / 16.0 * 6.2831853;
     vec3 ax = (codeB > ${UPRIGHT_B.toFixed(1)} && codeB < 20.0) ? vec3(0.0, 1.0, 0.0) : vec3(cos(h), 0.0, sin(h));
     float d = length((p - aMoveB.xyz).xz);
-    nfRB = nfRot(ax, nfAngleB(codeB, P, uIdleTime, d));
+    float b = nfAngleB(codeB, P, uIdleTime, d);
+    // tankDuel in motion.ts: the gun raised to lob its shell, kicked up as it fires.
+    if (nfDuelOn > 0.5 && codeB < 1.5) b += (0.1 + 0.12 * nfKick(nfBeat(uMoveTime).x) - b) * nfDB.w;
+    nfRB = nfRot(ax, b);
     // A running car's wheel (drive): the models are built squashed for the hazard look's stretch (SQ), so it turns in
     // the drawn proportions (up against along: the model matrix's own), and stays round as it turns.
     if (codeB > 8.5 && codeB < 9.5) {
@@ -575,7 +727,12 @@ void nfMotion(vec3 p) {
       nfRB = mat3(1.0, 0.0, 0.0, 0.0, 1.0 / k, 0.0, 0.0, 0.0, 1.0) * nfRB * mat3(1.0, 0.0, 0.0, 0.0, k, 0.0, 0.0, 0.0, 1.0);
     }
   }
-  if (codeA > 0.5) nfRA = nfRot(vec3(0.0, 1.0, 0.0), nfAngleA(codeA, phaseA, uIdleTime));
+  if (codeA > 0.5) {
+    float a = nfAngleA(codeA, phaseA, uIdleTime);
+    // tankDuel: the turret turned toward its opponent, hunting a little, jolted when hit.
+    if (nfDuelOn > 0.5 && codeA < 1.5) a += (clamp(nfDA.w, -${DUEL_TANK_REACH.toFixed(2)}, ${DUEL_TANK_REACH.toFixed(2)}) + 0.02 * sin(uMoveTime * 2.3 + nfDB.x) + 0.03 * nfFlinch(nfBeat(uMoveTime).y) - a) * nfDB.w;
+    nfRA = nfRot(vec3(0.0, 1.0, 0.0), a);
+  }
 }
 vec3 nfMoveP(vec3 p) {
   vec3 q = p;
@@ -586,10 +743,29 @@ vec3 nfMoveP(vec3 p) {
 `;
 
 /**
+ * The duel table's uniforms (filled by duels.ts each frame): \`n\` rows in use of \`DUEL_SLOTS\`, four numbers a row
+ * (three.js takes a flat array for a vec4 array).
+ */
+export interface DuelTable {
+  a: { value: Float32Array };
+  b: { value: Float32Array };
+  n: { value: number };
+}
+/** An empty duel table. */
+export function emptyDuels(): DuelTable {
+  const b = new Float32Array(DUEL_SLOTS * 4);
+  for (let i = 0; i < DUEL_SLOTS; i++) b[i * 4 + 1] = 1;
+  return { a: { value: new Float32Array(DUEL_SLOTS * 4) }, b: { value: b }, n: { value: 0 } };
+}
+
+/**
  * Add the motion to a material's vertex shader (call from its onBeforeCompile, before the bend). The turns are worked
  * out once per vertex, at the top of main, and applied to its normal and its place.
  */
-export function addMotion(shader: { uniforms: Record<string, unknown>; vertexShader: string }, time: { value: number }, mech: { value: number } = { value: 1 }, idle: { value: number } = time, track: { value: number } = { value: 1 }, speed: { value: number } = { value: 55 }): void {
+export function addMotion(shader: { uniforms: Record<string, unknown>; vertexShader: string }, time: { value: number }, mech: { value: number } = { value: 1 }, idle: { value: number } = time, track: { value: number } = { value: 1 }, speed: { value: number } = { value: 55 }, duels: DuelTable = emptyDuels()): void {
+  shader.uniforms.uDuelA = duels.a;
+  shader.uniforms.uDuelB = duels.b;
+  shader.uniforms.uDuelN = duels.n;
   shader.uniforms.uMoveTime = time;
   shader.uniforms.uIdleTime = idle;
   shader.uniforms.uMechMotion = mech;
