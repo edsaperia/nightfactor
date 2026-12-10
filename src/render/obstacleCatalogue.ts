@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import { perfEnd, perfStart } from '../perf';
 import { TextureCache } from './textureCache';
 import { makeRng, pick, range, type Rng } from '../sim/rng';
+import { STAGE_VARIANTS, type Stage } from '../sim/stages';
 import { CLASS_SHAPE, classForLevel, colossusTier, hugeKind, hugeStackHeight, PILLAR_DECK, type MachineClass, type SizeClass } from '../sim/sizeClasses';
 import { launchCrawler, militaryTransporter, radarCrawler, siegeTower } from './hugeVehicles';
 import { aim, tankBody, TANK_PAINTS, type TankSpec, type TankState, type TankStyle } from './tanks';
@@ -1502,11 +1503,18 @@ const machineClassOf = (kind: ObstacleKind | undefined): MachineClass | null => 
  * machine's kind picks its class; a one-lane thing of 67 to 97 that the rules left as the huge ladder's
  * (not `industry`), and anything huge, wears the ladder's model (null here).
  */
-export function pickVariant(level: number, id: number, lanes: 1 | 2 | 3 | 4 = 1, kind?: ObstacleKind, arch = false, slant?: 1 | -1): { variant: Variant; build: number } | null {
-  const cls = machineClassOf(kind) ?? classForLevel(level);
+export function pickVariant(level: number, id: number, lanes: 1 | 2 | 3 | 4 = 1, kind?: ObstacleKind, arch = false, slant?: 1 | -1, drawn?: SizeClass, stage?: Stage): { variant: Variant; build: number } | null {
+  // (`drawn`: the class tuning.stages chose for it, src/sim/stages.ts, whatever its prime)
+  const cls = drawn ?? machineClassOf(kind) ?? classForLevel(level);
   if (lanes === 1 && (cls === 'huge' || (cls === 'industry' && kind !== 'industry'))) return null;
   // A running car (tuning.carTraffic) wears a running car, whatever its prime.
-  const list = kind === 'traffic' ? RUNNING_CARS : variantsFor(cls, lanes, arch && lanes === 3, slant !== undefined);
+  let list = kind === 'traffic' ? RUNNING_CARS : variantsFor(cls, lanes, arch && lanes === 3, slant !== undefined);
+  // (tuning.stages: the stage's own variants of the class, where it names them and has one of these lanes)
+  const only = stage ? STAGE_VARIANTS[stage]?.[cls] : undefined;
+  if (only && kind !== 'traffic') {
+    const mine = list.filter((v) => only.includes(v.id));
+    if (mine.length) list = mine;
+  }
   if (!list.length) return null;
   const total = list.reduce((n, v) => n + v.weight, 0);
   let r = (hashId(id, 1) / 4294967296) * total;
@@ -1639,8 +1647,8 @@ export function variantModel(variant: Variant, build: number, cls: SizeClass, va
 
 
 /** The model an obstacle wears: its variant from its id, or (from 67) the huge ladder's for its prime. */
-export function catalogueModel(level: number, id: number, lanes: 1 | 2 | 3 | 4 = 1, kind?: ObstacleKind, arch = false, slant?: 1 | -1): Model {
-  const pickd = pickVariant(level, id, lanes, kind, arch, slant);
+export function catalogueModel(level: number, id: number, lanes: 1 | 2 | 3 | 4 = 1, kind?: ObstacleKind, arch = false, slant?: 1 | -1, drawn?: SizeClass, stage?: Stage): Model {
+  const pickd = pickVariant(level, id, lanes, kind, arch, slant, drawn, stage);
   if (!pickd) {
     // The huge ladder comes in 16 variations each (its own dice: pod paint, lit floors and shacks, which
     // lamps have failed, the tags), fewer than the rest because each is many times their size to build.
@@ -1656,7 +1664,7 @@ export function catalogueModel(level: number, id: number, lanes: 1 | 2 | 3 | 4 =
     }
     return m;
   }
-  const cls = machineClassOf(kind) ?? classForLevel(level);
+  const cls = drawn ?? machineClassOf(kind) ?? classForLevel(level);
   return variantModel(pickd.variant, pickd.build, cls, variationOf(id), cls === 'colossus' ? colossusTier(level) : 0);
 }
 
@@ -1705,7 +1713,7 @@ export function dressFor(o: Obstacle, partnerHere: boolean, wall: Wall | undefin
     const { design, i, part } = wallPart(o, wall);
     return { model: barricadeModel(design, i, part), bare: false, block: part === 'block' };
   }
-  if (o.trio && partnerHere) return { model: catalogueModel(o.level, o.trio[0], o.trio.length as 3 | 4, o.kind, !!o.arch, o.slant), bare: o.id !== o.trio[0], block: false };
+  if (o.trio && partnerHere) return { model: catalogueModel(o.level, o.trio[0], o.trio.length as 3 | 4, o.kind, !!o.arch, o.slant, o.cls, o.stage), bare: o.id !== o.trio[0], block: false };
   if (o.pair !== undefined && o.pairLane !== undefined && partnerHere) {
     const leadId = o.pairLane > o.lane ? o.id : o.pair;
     // A striding mech whose foot moves (tuning.mechStomp, mechLift): which foot, and how, from the rules.
@@ -1715,9 +1723,9 @@ export function dressFor(o: Obstacle, partnerHere: boolean, wall: Wall | undefin
       const build = (o.foot.kind === 'lift' ? 2 : 0) + (right ? 1 : 0);
       return { model: variantModel(variant, build, o.kind, variationOf(leadId)), bare: o.pairLane < o.lane, block: false };
     }
-    return { model: catalogueModel(o.level, leadId, 2, o.kind, false, o.slant), bare: o.pairLane < o.lane, block: false };
+    return { model: catalogueModel(o.level, leadId, 2, o.kind, false, o.slant, o.cls, o.stage), bare: o.pairLane < o.lane, block: false };
   }
-  return { model: catalogueModel(o.level, o.id, 1, o.kind), bare: false, block: false };
+  return { model: catalogueModel(o.level, o.id, 1, o.kind, false, undefined, o.cls, o.stage), bare: false, block: false };
 }
 
 /**
@@ -1751,9 +1759,9 @@ export function dressReady(o: Obstacle, partnerHere: boolean, wall: Wall | undef
   const three = !!o.trio && partnerHere;
   const two = !three && o.pair !== undefined && o.pairLane !== undefined && partnerHere;
   const id = three ? o.trio![0] : two ? (o.pairLane! > o.lane ? o.id : o.pair!) : o.id;
-  const pickd = pickVariant(o.level, id, three ? (o.trio!.length as 3 | 4) : two ? 2 : 1, o.kind, three && !!o.arch, three || two ? o.slant : undefined);
+  const pickd = pickVariant(o.level, id, three ? (o.trio!.length as 3 | 4) : two ? 2 : 1, o.kind, three && !!o.arch, three || two ? o.slant : undefined, o.cls, o.stage);
   if (!pickd) return models.has(hugeKey(o.level, variationOf(id) % HUGE_VARIATIONS));
-  const cls = machineClassOf(o.kind) ?? classForLevel(o.level);
+  const cls = o.cls ?? machineClassOf(o.kind) ?? classForLevel(o.level);
   return models.has(variantKey(pickd.variant, pickd.build, cls, variationOf(id), cls === 'colossus' ? colossusTier(o.level) : 0));
 }
 
