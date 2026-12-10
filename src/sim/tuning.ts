@@ -330,6 +330,20 @@ export const tuning = {
    * 0: none, and a seeded run is exactly as before (rules 9 and older).
    */
   mechGiants: 0.12,
+  /**
+   * Walking mechs (Ed, 2026-12-10: "With the stomping machines I was thinking it would be more like a mech walking
+   * towards or away from you, and the stomping is their walking cycle"; "We choose which lanes are open or closed in
+   * advance, then the mech walk is timed so the lane is open or closed when you get there. Some are just standing.
+   * They walk towards or away, but they walk pretty slowly"): this share of the two-lane mech pieces (heavy industry and
+   * titans: the siege mechs, a foot moving or not; decided by hash) walks toward you or away, `mechWalkSpeed` metres a
+   * second, its obstacles moving in the rules as it does, until the riders are within its foot's distance (footDistance),
+   * where it halts for good as its foot makes its last move; never more than `mechWalkReach` metres in all. Its lanes,
+   * and whether a foot's lane is open when you get there, are decided in advance as before. Placed only where every
+   * fairness rule holds over the whole stretch it can walk (sim.ts walkUp). 0: none, and a seeded run is as before.
+   */
+  mechWalk: 0.5,
+  mechWalkSpeed: 2,
+  mechWalkReach: 20,
   footLead: 1.5,
   footReach: 0.7,
   /**

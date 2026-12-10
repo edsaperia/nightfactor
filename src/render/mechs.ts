@@ -1165,7 +1165,7 @@ export function scoutMech(k: Kit, H: number, b: number, rng: Rng, cx = 0, toward
  * lane where the feet come down. Below 2.0 units its feet keep to their lanes. Builds: 0 as found, 1 another pose,
  * 2 burning. `toward` turns it to face you.
  */
-export function siegeMech(k: Kit, H: number, b: number, rng: Rng, cx: number, wide: number, toward = false, foot?: MechFoot, faction?: Faction, middle = false): MachineBuilt {
+export function siegeMech(k: Kit, H: number, b: number, rng: Rng, cx: number, wide: number, toward = false, foot?: MechFoot, faction?: Faction, middle = false, walk = false): MachineBuilt {
   const look = faction ? FACTIONS[faction] : null;
   const paint = pick(rng, look && look.paints.length ? look.paints : [MACHINE.warGrey, OLIVE, FADED.rustBrown, MACHINE.sand, MACHINE.navy]);
   const s = H / 8;
@@ -1178,7 +1178,7 @@ export function siegeMech(k: Kit, H: number, b: number, rng: Rng, cx: number, wi
   const halfHull = wide + 1.0 * s;
   const apron = Math.min(2.1, 2.2 * s);
   const heap = Math.min(2.2, 2.3 * s);
-  const rubble = (x: number): void => void k.side('paint', C.concrete, [[-1.8 * s, 0], [-1.0 * s, Math.min(0.9 * s, 1.4)], [0.5 * s, Math.min(1.1 * s, 1.6)], [1.6 * s, 0]], heap, x);
+  const rubble = (x: number): void => void (walk || k.side('paint', C.concrete, [[-1.8 * s, 0], [-1.0 * s, Math.min(0.9 * s, 1.4)], [0.5 * s, Math.min(1.1 * s, 1.6)], [1.6 * s, 0]], heap, x));
   const skirt = (x: number): void => {
     k.box('paint', dim(paint, 0.6), [x, hullY * 0.5, 0.75 * s], [apron, hullY, 0.35 * s]);
     k.box('glow', LX.reflect, [x, hullY * 0.25, 0.93 * s + 0.01], [apron * 0.8, 0.07, 0.01]);
@@ -1192,7 +1192,11 @@ export function siegeMech(k: Kit, H: number, b: number, rng: Rng, cx: number, wi
       const knee: V3 = [side * (halfHull + 1.3 * s), hullY + 1.5 * s, z];
       // The shin's thick end kept above the clearance, the ankle below it no wider than the lane allows.
       const ankle: V3 = [lx, CLEAR + 0.2 + 0.85 * s, z];
-      const moving = fs === side ? (f.foot!.stomp ? 'mechFootStomp' : 'mechFootLift') : outer(f, 'mechLeg');
+      // Walking (tuning.mechWalk): the moving foot's legs step with its beat, the other side's between (motion.ts
+      // `mechWalk`); with no moving foot, each side by turns.
+      const moving: MotionKind = walk
+        ? fs === side ? (f.foot!.stomp ? 'mechWalkStomp' : 'mechWalkLift') : fs ? (f.foot!.stomp ? 'mechWalkOfStomp' : 'mechWalkOfLift') : side < 0 ? 'mechWalkA' : 'mechWalkB'
+        : fs === side ? (f.foot!.stomp ? 'mechFootStomp' : 'mechFootLift') : outer(f, 'mechLeg');
       part(f, moving, hip, null, () => part(f, 'mechStep', hip, [1, 0, 0], () => {
         k.cyl('metal', C.gunmetal, hip, 0.55 * s, 0.9 * s, 'x', 12);
         k.beam('paint', paint, hip, knee, 0.8 * s, 0.95 * s);

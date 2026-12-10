@@ -232,6 +232,12 @@ export function carPose(lateral: number): { yaw: number; roll: number } {
 export const BEACON_LIGHT = {
   spin: 6, beam: 0.9, width: 0.2, glow: 0.16, flareSize: 1.2, beamBright: 1.6, glowBright: 1.0, flareBright: 4.5,
   color: new THREE.Color(1.0, 0.78, 0.12), far: 340, most: 12,
+  /**
+   * On a walking mech while it walks (tuning.mechWalk, until its foot's distance) the beam is this much as long and
+   * bright and the flare this much as big and bright, so its glare does not hide the stride at 50 to 100 m (the
+   * coordinator, 2026-12-10); from the foot's distance, where it stands and its foot makes its last move, full.
+   */
+  walkDim: 0.5,
 };
 
 function makeArrowTexture(): THREE.Texture {
@@ -782,7 +788,9 @@ float lightLevel(float b) {
     const ahead = o.d - dist;
     if (ahead > BEACON_LIGHT.far || ahead < -30) return;
     v.group.updateMatrix();
-    const len = (v.model!.top || 8) * v.group.scale.y * BEACON_LIGHT.beam;
+    const walking = !!o.walk && ahead > footDistance(Math.max(this.mechSpeed.value, tuning.startSpeed));
+    const dim = walking ? BEACON_LIGHT.walkDim : 1;
+    const len = (v.model!.top || 8) * v.group.scale.y * BEACON_LIGHT.beam * dim;
     for (const [i, b] of marks.entries()) {
       if (this.beaconUsed + 2 > this.beaconSprites.length) return;
       const p = this.beaconAt.set(b[0], b[1], b[2]).applyMatrix4(v.group.matrix);
@@ -803,14 +811,15 @@ float lightLevel(float b) {
       beam.center.set(0.3, 0.5);
       beam.material.rotation = dx >= 0 ? 0 : Math.PI;
       beam.scale.set(Math.max(0.12, Math.abs(dx)) * len, len * BEACON_LIGHT.width, 1);
-      beam.material.color.copy(BEACON_LIGHT.color).multiplyScalar(BEACON_LIGHT.beamBright * (0.35 + 0.65 * Math.abs(dx)));
+      beam.material.color.copy(BEACON_LIGHT.color).multiplyScalar(BEACON_LIGHT.beamBright * dim * (0.35 + 0.65 * Math.abs(dx)));
       beam.visible = true;
       // The dome's glow, flaring as the beam comes round toward you.
       glow.position.copy(p);
       glow.center.set(0.5, 0.5);
       glow.material.rotation = 0;
-      glow.scale.setScalar(len * (BEACON_LIGHT.glow + BEACON_LIGHT.flareSize * flare));
-      glow.material.color.copy(BEACON_LIGHT.color).multiplyScalar(BEACON_LIGHT.glowBright + BEACON_LIGHT.flareBright * flare);
+      // (len is already dimmed: the dome's glow kept its size, the flare dimmed)
+      glow.scale.setScalar((len / dim) * (BEACON_LIGHT.glow + BEACON_LIGHT.flareSize * flare * dim));
+      glow.material.color.copy(BEACON_LIGHT.color).multiplyScalar(BEACON_LIGHT.glowBright + BEACON_LIGHT.flareBright * flare * dim);
       glow.visible = true;
     }
   }
