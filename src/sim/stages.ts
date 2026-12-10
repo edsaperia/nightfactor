@@ -149,17 +149,17 @@ export function nearPrimes(level: number, n: number, at: number, prev: (x: numbe
  */
 export const STAGE_VARIANTS: Partial<Record<Stage, Partial<Record<SizeClass, readonly string[]>>>> = {
   military: {
-    wreck: ['bike-wreck', 'scrap-barricade', 'jersey', 'sign-down', 'bike-pile'],
+    wreck: ['bike-wreck', 'scrap-barricade', 'jersey', 'sign-down', 'bike-pile', 'hedgehogs', 'gap-barricade', 'hedgehog-line', 'gap-barricade-two'],
     car: ['drone-tank', 'battle-car', 'burnt-car', 'car-side'],
     van: ['scout-tank', 'scout-pair', 'battle-van', 'ambulance', 'police-van'],
-    truck: ['battle-tank', 'tank-wreck', 'tank-across', 'tank', 'armoured-car', 'apc'],
-    heavy: ['battle-tank', 'tank-wreck', 'tank-across', 'tank', 'armoured-car', 'apc', 'launcher', 'mech-hauler'],
+    truck: ['battle-tank', 'tank-wreck', 'tank-across', 'tank', 'armoured-car', 'apc', 'hedgehog-field'],
+    heavy: ['battle-tank', 'tank-wreck', 'tank-across', 'tank', 'armoured-car', 'apc', 'launcher', 'mech-hauler', 'hedgehog-field'],
   },
   warzone: {
-    wreck: ['bike-wreck', 'scrap-barricade', 'jersey', 'bike-pile'],
+    wreck: ['bike-wreck', 'scrap-barricade', 'jersey', 'bike-pile', 'hedgehogs', 'hedgehog-line'],
     car: ['burnt-car', 'car-side', 'drone-tank', 'hover-taxi'],
     van: ['scout-tank', 'scout-pair', 'van-side-across'],
-    truck: ['tank-wreck', 'tank-across', 'apc', 'armoured-car'],
-    heavy: ['tank-wreck', 'launcher', 'apc', 'armoured-car', 'tank'],
+    truck: ['tank-wreck', 'tank-across', 'apc', 'armoured-car', 'hedgehog-field'],
+    heavy: ['tank-wreck', 'launcher', 'apc', 'armoured-car', 'tank', 'hedgehog-field'],
   },
 };
