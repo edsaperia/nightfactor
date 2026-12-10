@@ -6,8 +6,8 @@ import * as THREE from 'three';
 import { makeRng, pick, range, chance } from '../sim/rng';
 import { forkBranches, type AuxRoad, type Fork, type RoadSegment } from '../sim/sim';
 import type { Tuning } from '../sim/tuning';
-import { applyBend, BEND_START, cutWithRoad, fadeFromFarMist, fadeNearCamera, farMistHaze, roadCut } from './bend';
-import { roadCut as drawbridgeCut } from './drawbridge';
+import { applyBend, BEND_START, cutWithRoad, fadeFromFarMist, fadeNearCamera, farMistHaze, layOnRoad, rideSurface, roadCut } from './bend';
+import { roadCut as drawbridgeCut, humpY } from './drawbridge';
 import { applySurfaceOffset, SHEET_UP, SURFACES } from './surfaces';
 import { makeSigns, type SignSet } from './signs';
 import { live, paletteBlend, quietly, Tints } from './colors';
@@ -188,8 +188,12 @@ export function makeGlowTexture(): THREE.Texture {
   return tex;
 }
 
-/** A flat additive patch of light lying on the road. */
-export function makeGroundGlow(tex: THREE.Texture, color: number, w: number, l: number, strength = 1, segments = 1) {
+/**
+ * An additive patch of light lying on the road: on the road as it really is, sloping where it slopes (layOnRoad in
+ * bend.ts), unless `onRoad` is false (the barriers' wash, which follows its road's edge by its own shader). `segments`
+ * along its length: a long one needs a few to follow the road where it starts or stops climbing.
+ */
+export function makeGroundGlow(tex: THREE.Texture, color: number, w: number, l: number, strength = 1, segments = 1, onRoad = true) {
   const mat = new THREE.MeshBasicMaterial({
     map: tex,
     color: new THREE.Color(color).multiplyScalar(strength),
@@ -202,6 +206,7 @@ export function makeGroundGlow(tex: THREE.Texture, color: number, w: number, l: 
   mesh.rotation.x = -Math.PI / 2;
   mesh.position.y = SURFACES.glowPool.lift;
   applySurfaceOffset(mat, SURFACES.glowPool);
+  if (onRoad) layOnRoad(mat);
   mesh.renderOrder = 1;
   mesh.layers.set(NO_REFLECT);
   return mesh;
@@ -346,6 +351,18 @@ export class World {
   private roadTex: THREE.Texture;
   /** the road you are on, then the side roads */
   private strips: Strip[] = [];
+  /**
+   * The surface things on your road ride, a sample for each of your road's (rideSurface in bend.ts): its height as
+   * drawn, plus an open drawbridge's hump. The pools of light lie on it.
+   */
+  private ride = new Uint16Array(EDGE_SAMPLES);
+  private rideTex = (() => {
+    const tex = new THREE.DataTexture(this.ride, EDGE_SAMPLES, 1, THREE.RedFormat, THREE.HalfFloatType);
+    tex.magFilter = tex.minFilter = THREE.LinearFilter;
+    tex.needsUpdate = true;
+    rideSurface.tRide.value = tex;
+    return tex;
+  })();
   /** where the hatched wedge before the next fork is painted: x of the dividing line, and how far along */
   private gore = { uGore: { value: new THREE.Vector2(0, -1e6) } };
   /** how uneven the markings and street furniture are (`look.uneven`, which the view copies in); shared with the shaders */
@@ -543,6 +560,14 @@ export class World {
         shader.uniforms.uUneven = this.uneven.uUneven;
         shader.vertexShader = shader.vertexShader
           .replace('void main() {', `${EDGE_GLSL}\nuniform mat4 uMirrorView;\nvarying vec4 vMirror;\nvarying vec3 vRoadWorld;\nvoid main() {`)
+          .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+            // Facing up off the road as it slopes (its own y runs back along the road, its z is up), not straight up: the
+            // headlights lit a climbing road only as far as it stayed below the lamps (Ed, 2026-12-10).
+            {
+              float slopeD = uEdgeDist - (modelMatrix * vec4(position, 1.0)).z;
+              float slope = (roadEdges(slopeD + 2.0).z - roadEdges(slopeD - 2.0).z) / 4.0;
+              objectNormal = normalize(vec3(0.0, -slope, 1.0));
+            }`)
           .replace('#include <begin_vertex>', `#include <begin_vertex>
             // The plane lies flat, so its own z is height.
             transformed.z += roadEdges(uEdgeDist - (modelMatrix * vec4(transformed, 1.0)).z).z;`)
@@ -707,7 +732,7 @@ export class World {
         strip.name = `neon strip ${side < 0 ? 'left' : 'right'}${main ? '' : ' (side)'}`;
         meshes.push(barrier, strip);
         if (main) {
-          const wash = makeGroundGlow(this.glowTex, edgeColor.getHex(), 5, this.roadLength, 0.08, ALONG);
+          const wash = makeGroundGlow(this.glowTex, edgeColor.getHex(), 5, this.roadLength, 0.08, ALONG, false);
           tints.add((wash.material as THREE.MeshBasicMaterial).color, edgeColor, 0.08);
           followEdge(wash.material as THREE.Material, side, { flat: true });
           wash.position.set(0, SURFACES.edgeWash.lift, roadZ);
@@ -793,7 +818,7 @@ export class World {
         // obstacles do (nearFade in bend.ts), but from three times as far, as a pole is off the edge of the screen before it
         // comes within the obstacles' distance. Its pool of light on the road stays.
         fadeNearCamera(post, LAMP_NEAR_REACH);
-        const pool = makeGroundGlow(this.glowTex, sodium.getHex(), 11, 18, 0.26);
+        const pool = makeGroundGlow(this.glowTex, sodium.getHex(), 11, 18, 0.26, 6);
         pool.position.set(x - side * 3.4, SURFACES.lampPool.lift, 0);
         post.name = 'street lamp';
         pool.name = 'lamp pool';
@@ -1082,6 +1107,25 @@ export class World {
     strip.edges.tEdges.value.needsUpdate = true;
     strip.edges.uEdgeDist.value = dist;
     return drawn;
+  }
+
+  /**
+   * The surface things on your road ride (rideSurface in bend.ts), from your road's samples as just baked, so the pools
+   * of light lie on the road exactly as it is drawn; and over an open drawbridge, its hump (up the near leaf).
+   */
+  private bakeRide(main: Strip, dist: number, crossings: readonly Crossing[]): void {
+    const { fromHalfFloat: fromHalf, toHalfFloat: half } = THREE.DataUtils;
+    for (let i = 0; i < EDGE_SAMPLES; i++) {
+      const rise = main.data[i * 4 + 2];
+      if (!crossings.length) this.ride[i] = rise;
+      else {
+        const D = dist - EDGE_BEHIND + (i / (EDGE_SAMPLES - 1)) * EDGE_SPAN;
+        this.ride[i] = half(fromHalf(rise) + humpY(D, crossings));
+      }
+    }
+    this.rideTex.needsUpdate = true;
+    rideSurface.tRide.value = this.rideTex;
+    rideSurface.uRide.value.set(dist, EDGE_BEHIND, EDGE_SPAN);
   }
 
   /**
@@ -1514,6 +1558,7 @@ export class World {
       return edgeSample(seg.left, seg.right, lift(D), drift, open);
     });
     const main = this.strips[0];
+    this.bakeRide(main, dist, crossings);
     // The road that merges into yours (at a fork both branches' joining roads are drawn): it ends where your road widens over it.
     const joining = view.aux.find((a) => a.kind === 'join' && a.d > dist - EDGE_BEHIND && joinsRoad(a, view.road));
     main.seam.uSeam.value.set(joining ? joining.side : 0, joining ? joining.d : -1e6);

@@ -32,7 +32,7 @@ import { RunUps } from './runup';
 import { ringScale, RingRows, rowMid, sidesOf } from './rings';
 import { RowLanes } from './rowLanes';
 import { PUZZLE_BLUE } from './puzzleColours';
-import { bend, BEND_START, installBend, keepUntwisted, nearFade, sinkIntoVoid, twistBow, twistCam, twistOn, twistTable, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP, updateBend, voidCam, voidFade, voidZone } from './bend';
+import { bend, BEND_START, installBend, keepUntwisted, nearFade, setOnRoad, sinkIntoVoid, twistBow, twistCam, twistOn, twistTable, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP, updateBend, voidCam, voidFade, voidZone } from './bend';
 import { followRoll, Hyperspace, THIN_IN, THIN_OUT } from './hyperspace';
 import { SURFACES } from './surfaces';
 import { makeLabel } from './labels';
@@ -2151,7 +2151,8 @@ export class View {
     const root = new THREE.Group();
     root.name = 'bike';
     const label = makeLabel(1.05);
-    const under = makeGroundGlow(this.glowTex, 0xffffff, 2.2, 4.0, 1);
+    // (stretched along a long pack's length: a few segments, to lie on the road as it slopes)
+    const under = makeGroundGlow(this.glowTex, 0xffffff, 2.2, 4.0, 1, 6);
     under.name = 'glow under a bike';
     root.add(label);
     this.scene.add(root, under);
@@ -3793,6 +3794,7 @@ export class View {
       slot.under.visible = above < 0.4;
       slot.under.position.set(slot.x, drops.size ? 0.03 + fallY - above : 0.03, back + (slot.drop ?? 0) + depth / 2);
       slot.under.scale.set(slot.power > 1 ? 1.5 : 1, 1 + depth / 4, 1);
+      setOnRoad(slot.under.material as THREE.Material, true);
       // The camera and the headlight follow the lanes, not each bike's wander or late start, so those show.
       left = Math.min(left, slot.x - slot.drift - slot.lag - (slot.mass ?? 0));
       right = Math.max(right, slot.x - slot.drift - slot.lag - (slot.mass ?? 0));
@@ -3817,6 +3819,7 @@ export class View {
       slot.convoy = false;
       slot.label.visible = false;
       slot.under.position.set(slot.x, SURFACES.glowPool.lift, back);
+      setOnRoad(slot.under.material as THREE.Material, true);
       if ((slot.packT ?? -1) >= 0) slot.packT! += dt;
       this.ridePack(slot, state.speed * 0.7, dt, dist, back, streak * 0.5, true);
     }
@@ -3843,6 +3846,8 @@ export class View {
       slot.label.visible = false;
       slot.under.visible = true;
       slot.under.position.set(slot.x + away, y + SURFACES.glowPool.lift, back);
+      // On the branch not taken, not on your road: left flat, as the road's samples it lies on are your road's.
+      setOnRoad(slot.under.material as THREE.Material, false);
       this.ridePack(slot, g.v, dt, dist, back, streak, true);
     }
 

@@ -97,7 +97,7 @@ function nearCacheKey(this: THREE.Material): string {
   const near = this.userData.nearFade
     ? `|nearFade${softFade(this) ? (this.blending === THREE.AdditiveBlending ? '+' : '~') : ''}${nearReach(this) === 1 ? '' : `x${nearReach(this)}`}`
     : '';
-  return `${this.onBeforeCompile.toString()}${near}${this.userData.farMist ? '|farMist' : ''}`;
+  return `${this.onBeforeCompile.toString()}${near}${this.userData.farMist ? '|farMist' : ''}${this.userData.onRoad ? '|onRoad' : ''}`;
 }
 
 /**
@@ -353,12 +353,70 @@ export function markNearFade(m: THREE.Material, reach = 1): void {
   m.needsUpdate = true;
 }
 
+/**
+ * Lying on the road as it really is (Ed, 2026-12-10: "street lights and headlights shining on roads beneath them expect
+ * them to be flat, and are half cut off if they are sloping"). A pool of light is a flat patch set at the road's height
+ * at its own middle; where the road slopes (a ramp between levels, a drawbridge's leaf) its uphill half went under the
+ * road and its downhill half floated over it. Whatever is marked with `layOnRoad` is bent, vertex by vertex, onto the
+ * surface things on your road ride: each vertex is raised by how much higher that surface is under it than under the
+ * patch's own middle. The surface is a strip of samples along the road (`rideSurface`, filled each frame by the World
+ * from your road's own samples, so it is the road exactly as drawn, plus an open drawbridge's hump). A step of more than
+ * RIDE_STEP metres (a broken deck's edge) is not followed: the patch stays flat there, as before. `userData.onRoad.value`
+ * 0 turns it off for one material (a bike's pool while it rides off up the branch not taken).
+ */
+export const rideSurface = {
+  tRide: { value: null as THREE.Texture | null },
+  /** x: the distance the samples are baked at, y: metres of them behind it, z: metres they span */
+  uRide: { value: new THREE.Vector3(0, 0, 1) },
+};
+/** metres: a change in the surface's height under a patch larger than this is a step, not a slope */
+const RIDE_STEP = 2.5;
+
+const ON_ROAD_DECL = `uniform sampler2D tRide;\nuniform vec3 uRide;\nuniform float uOnRoad;
+float rideAt(float D) { return texture2D(tRide, vec2((D - uRide.x + uRide.y) / uRide.z, 0.5)).r; }\n`;
+const ON_ROAD = `
+  if (uOnRoad > 0.5) {
+    float orUp = rideAt(uRide.x - (modelMatrix * vec4(transformed, 1.0)).z) - rideAt(uRide.x - modelMatrix[3].z);
+    if (abs(orUp) < ${RIDE_STEP.toFixed(1)}) mvPosition.xyz += (viewMatrix * vec4(0.0, orUp, 0.0, 0.0)).xyz;
+  }
+`;
+
+function applyOnRoad(shader: Shader, m: THREE.Material): void {
+  if (!shader.vertexShader.includes('#include <project_vertex>') || shader.vertexShader.includes('uOnRoad')) return;
+  // Straight after the patch's own place is worked out: before the twist, the void's sink and the bend, which carry it on.
+  shader.vertexShader = ON_ROAD_DECL + shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>${ON_ROAD}`);
+  Object.assign(shader.uniforms, rideSurface, { uOnRoad: m.userData.onRoad });
+}
+
+/**
+ * Mark a material to lie on the road as it really is (see rideSurface). Call it again on a clone (three.js does not
+ * copy a material's program key): its programs are told apart from the unmarked.
+ */
+export function layOnRoad(m: THREE.Material): void {
+  if (!m.userData.onRoad) m.userData.onRoad = { value: 1 };
+  const own = m.customProgramCacheKey;
+  if (own === nearCacheKey || (own as { onRoad?: boolean }).onRoad) return;
+  const key = own === THREE.Material.prototype.customProgramCacheKey
+    ? nearCacheKey
+    : Object.assign(function (this: THREE.Material) {
+      return `${own.call(this)}|onRoad`;
+    }, { onRoad: true });
+  m.customProgramCacheKey = key;
+  m.needsUpdate = true;
+}
+
+/** Turn lying on the road on or off for one marked material (no new program: a uniform). */
+export function setOnRoad(m: THREE.Material, on: boolean): void {
+  if (m.userData.onRoad) m.userData.onRoad.value = on ? 1 : 0;
+}
+
 export function applyBend(shader: Shader, material?: THREE.Material): void {
   const patched = bendVertexShader(shader.vertexShader);
   if (patched !== shader.vertexShader) {
     shader.vertexShader = patched;
     shader.uniforms.uBend = bend;
   }
+  if (material?.userData.onRoad) applyOnRoad(shader, material);
   if (material?.userData.roadCut) applyRoadCut(shader);
   if (material?.userData.nearFade) applyNearFade(shader, material);
   if (material?.userData.farMist) applyFarMist(shader, material);
