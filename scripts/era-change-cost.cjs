@@ -36,11 +36,12 @@ function args() {
 
 /** start just below each boundary: a number whose factors stay in the formation as it crosses */
 const CROSSINGS = [
-  { from: 999, to: 'exo' },
-  { from: 99_999, to: 'hover' },
-  { from: 9_999_999, to: 'phase' },
-  { from: 999_999_999, to: 'light' },
-  { from: 999_999_999_999, to: 'star' },
+  // (each era two powers of ten, 2026-12-10: exo from 100, hover 10^4, phase 10^6, light 10^8, starship 10^10)
+  { from: 99, to: 'exo' },
+  { from: 9_999, to: 'hover' },
+  { from: 999_999, to: 'phase' },
+  { from: 99_999_999, to: 'light' },
+  { from: 9_999_999_999, to: 'star' },
 ];
 
 async function main() {

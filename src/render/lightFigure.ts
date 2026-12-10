@@ -6,11 +6,14 @@
  * when slowest"; "not crouching, just standing with arms by their sides, arms and legs slightly apart, and
  * they tilt forward with speed"; "a pose a bit like when someone does ski jump"): a straight figure, arms
  * held back along the sides and a little out, legs a little apart in a V, the whole body leaning forward
- * from the feet. How far it leans follows the number (`figureTilt`): upright at 500 million, where the bikes come
- * back to the city (Ed, 2026-12-09, question 545: "Upright at 500 million"; it was 100 million, question 497), already
- * leaning a little at a billion, where hyperspace begins (about 10°), and flat, headfirst,
- * at ten trillion. Faster still it turns into a stream of glittering light (`figureGlitter`), all glitter
- * from a quadrillion to the ceiling.
+ * from the feet. How far it leans follows the number (`figureTilt`): upright at 500 billion, where the bikes come
+ * back to the city (Ed, 2026-12-09, question 545: "Upright at 500 million", where hyperspace then ended; moved a
+ * thousandfold with hyperspace, Ed, 2026-12-10: "move hyperspace to a trillion"; it was 100 million, question 497),
+ * already leaning a little at a trillion, where hyperspace begins (about 18°), and flat, headfirst, at a hundred
+ * trillion. Faster still it turns into a stream of glittering light (`figureGlitter`), all glitter from about
+ * three quadrillion to the ceiling. (Moved with hyperspace from a billion: flat was ten trillion and all glitter a
+ * quadrillion; a thousandfold would put both past the ceiling, so the lean and the glitter are squeezed into the
+ * three and a half powers of ten hyperspace now has.)
  *
  * The body is human, not a stick figure (Ed: "curved shoulders, thighs, etc - like humans rather than stick
  * men"; "make them filled and glowing, the number is dark"): filled with light in the prime's colour, shaded in
@@ -28,24 +31,24 @@ import { addRemap } from './remap';
 import { JacketShow } from './jacket';
 import type { Bike, BikeSpec, RiderPose } from './bike';
 
-/** the lean for a number (radians): 0 at 500 million (UPRIGHT_AT) and below, about 10° at a billion, 90° from ten trillion to the ceiling */
+/** the lean for a number (radians): 0 at 500 billion (UPRIGHT_AT) and below, about 18° at a trillion, 90° from a hundred trillion to the ceiling */
 export function figureTilt(n: number): number {
   const t = Math.max(0, Math.min(1, (Math.log10(Math.max(1, n)) - UPRIGHT_AT) / (FLAT_AT - UPRIGHT_AT)));
-  // Easing out: leaning from the start, about 10° at a billion, 39° at ten billion, settling gently into flat at ten trillion.
+  // Easing out: leaning from the start, about 18° at a trillion, 66° at ten trillion, settling gently into flat at a hundred trillion.
   return (Math.PI / 2) * (1 - Math.pow(1 - t, 1.6));
 }
 
-/** the power of ten at which a figure is flat, headfirst (ten trillion), and where it is all glitter (a quadrillion) */
-const FLAT_AT = 13;
-/** log10 of the number where a figure stands upright: 500 million, where hyperspace ends (Ed, 2026-12-09, question 545; it was 8, 100 million) */
-const UPRIGHT_AT = Math.log10(5e8);
-const GLITTER_AT = 15;
+/** the power of ten at which a figure is flat, headfirst (a hundred trillion), and where it is all glitter (about three quadrillion) */
+const FLAT_AT = 14;
+/** log10 of the number where a figure stands upright: 500 billion, where hyperspace ends (tuning.hyperspaceLeave; Ed, 2026-12-09, question 545, then 2026-12-10) */
+const UPRIGHT_AT = Math.log10(5e11);
+const GLITTER_AT = 15.5;
 
 /**
  * How far a figure has turned into a stream of glittering light (Ed, 2026-12-08: "after the figure goes
  * entirely flat and we go even faster, to the top speeds in the game, they just become streams of
- * glittering light"): 0 up to ten trillion, where it is flat, rising smoothly to 1 at a quadrillion and on to
- * the ceiling.
+ * glittering light"): 0 up to a hundred trillion, where it is flat, rising smoothly to 1 at about three
+ * quadrillion and on to the ceiling.
  */
 export function figureGlitter(n: number): number {
   const t = Math.max(0, Math.min(1, (Math.log10(Math.max(1, n)) - FLAT_AT) / (GLITTER_AT - FLAT_AT)));

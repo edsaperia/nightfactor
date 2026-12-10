@@ -113,7 +113,7 @@ function compare(seed: number, startScore: number, seconds: number, a = OLD, b =
 
 /** Calm runs crowd the walls in (as test/variety.test.ts does), for the mixed walls. */
 const CROWDED = { wallGapMin: 6, wallGapMax: 8, wallFirstRow: 4, wallFirstSpread: 2 };
-const SEEDS = [1, 3, 7, 42, 77, 1234];
+const SEEDS = [1, 3, 7, 42, 77, 1234, 5]; // (5 added 2026-12-10: with the obstacle ladders stretched to a trillion these runs met fewer jumps)
 const STARTS = [2, 7, 13, 30, 360, 30030];
 /** Seconds per run: long enough for several forks, walls and ramps at every pace. */
 const SECONDS = 150;

@@ -79,9 +79,10 @@ function widest(primes: number[], times: number): number {
 }
 
 const CASES: { label: string; score: number }[] = [
-  // 2·3·…·29 = 6,469,693,230 (ten bikes, about 158 m/s), and a billion's own 3 · 5 · 66,666,667 (about 147 m/s)
-  { label: '147 m/s, three bikes', score: 1000000005 },
-  { label: 'about 158 m/s, ten bikes', score: widest([2, 3, 5, 7, 11, 13, 17, 19, 23, 29], 1) },
+  // 2·3·…·29 × 157 = 1,015,741,837,110 (eleven bikes, about 189 m/s), and a trillion's own 3 · 5 · 66,666,666,667 (about
+  // 188 m/s), where hyperspace now begins (Ed, 2026-12-10; at a billion these were 147 m/s and ten bikes' 158 m/s)
+  { label: '188 m/s, three bikes', score: 1000000000005 },
+  { label: 'about 189 m/s, eleven bikes', score: widest([2, 3, 5, 7, 11, 13, 17, 19, 23, 29], 157) },
   // 2·3·…·37 = 7,420,738,134,810 (twelve bikes, about 200 m/s)
   { label: 'about 200 m/s, twelve bikes', score: widest([2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37], 1) },
   // 2·3·…·41 × 19 = 5,777,…  (thirteen bikes, about 240 m/s)
@@ -110,13 +111,13 @@ describe('scattered poles leave a way through over any stretch', () => {
   for (const { label, score } of CASES) {
     it(`no unpassable stretch at ${label}`, () => {
       const speed = targetSpeed(score, tuning);
-      expect(speed).toBeGreaterThan(140);
+      expect(speed).toBeGreaterThan(185);
       let checked = 0;
       for (const seed of [1, 2, 3, 4, 5, 6]) {
         // no forks here: one road throughout, judged from the strip's start to the end of what was placed
         // (and no end: the ride is held, and a bike pushed off at a narrowing for a step, put back at once, would
-        // otherwise end the strip now that it ends below 500 million, Ed 2026-12-09, question 543: ten bikes'
-        // 6,469,693,230 less its 29 is 223 million)
+        // otherwise end the strip now that it ends below 500 billion, Ed 2026-12-09, question 543, and 2026-12-10: eleven
+        // bikes' 1,015,741,837,110 less its 157 is 6.5 billion)
         const t = { ...tuning, forks: false, hyperspaceLeave: 0 };
         const { s, poles, roads } = record(seed, score, 60 * 90, t);
         const road = (d: number) => roads.filter((r) => r.d <= d).pop() ?? roadAt(s, d);
@@ -134,7 +135,7 @@ describe('scattered poles leave a way through over any stretch', () => {
   it('with forks on: every stretch between a merge and the next fork is passable too', () => {
     let windows = 0;
     for (const seed of [1, 2, 3, 4]) {
-      const score = widest([2, 3, 5, 7, 11, 13, 17, 19, 23, 29], 1);
+      const score = widest([2, 3, 5, 7, 11, 13, 17, 19, 23, 29], 157);
       const { s, poles, roads, forks, widths } = record(seed, score, 60 * 120, tuning);
       const road = (d: number) => roads.filter((r) => r.d <= d).pop() ?? roadAt(s, d);
       const from = s.hyperspace[0].from;
@@ -146,10 +147,10 @@ describe('scattered poles leave a way through over any stretch', () => {
         if (f0 - a > 300) {
           windows++;
           // A fork that is too narrow forces bikes off, and the poles placed then leave a way through as wide as the
-          // formation that is left (fair in play). The hold puts all ten back at once, so each window is judged at
+          // formation that is left (fair in play). The hold puts all eleven back at once, so each window is judged at
           // the narrowest formation the rules rode with while placing it (poles are placed up to a row's lead ahead).
           const placing = widths.filter((x) => x.dist > a - 1000 && x.dist < f0).map((x) => x.n);
-          const width = Math.min(10, ...placing);
+          const width = Math.min(11, ...placing);
           expect(blockedAt(poles, road, width, targetSpeed(score, tuning), a, f0)).toBeNull();
         }
         a = Math.max(a, f1);
@@ -161,7 +162,7 @@ describe('scattered poles leave a way through over any stretch', () => {
 
 describe('scattered, not in rows', () => {
   it('spreads poles along the road: no two in a stretch share a distance, and the gaps between them are even', () => {
-    const { poles, s } = record(3, 1000000005, 60 * 90, { ...tuning, forks: false });
+    const { poles, s } = record(3, 1000000000005, 60 * 90, { ...tuning, forks: false });
     const inside = poles.filter((o) => inHyperspace(s, o.d)).sort((a, b) => a.d - b.d);
     expect(inside.length).toBeGreaterThan(100);
     // rows put several poles within a few metres of each other; scattered, few share 5 m
@@ -176,7 +177,7 @@ describe('scattered, not in rows', () => {
   });
 
   it('switched off, the poles stand in rows as first built (and the city is untouched)', () => {
-    const { poles } = record(3, 1000000005, 60 * 40, { ...tuning, hyperspaceScatter: false, forks: false });
+    const { poles } = record(3, 1000000000005, 60 * 40, { ...tuning, hyperspaceScatter: false, forks: false });
     const rows = new Map<number, number[]>();
     for (const o of poles) rows.set(o.row, [...(rows.get(o.row) ?? []), o.d]);
     for (const ds of rows.values()) expect(Math.max(...ds) - Math.min(...ds)).toBeLessThanOrEqual(2 * tuning.rowJitter);
@@ -187,7 +188,9 @@ describe('poles are seen coming (Ed, 2026-12-07: "hyperspace poles on the strip 
   for (const { label, score } of CASES.filter((_, i) => i !== 1)) {
     it(`no pole first appears nearer than spawnAhead at ${label}, and none placed is dropped before the bikes reach it`, () => {
       for (const seed of [1, 2, 3]) {
-        const t = { ...tuning, forks: false };
+        // (no end: a bike pushed off at a narrowing for a step, put back by the hold, would otherwise drop the number
+        // below hyperspaceLeave, 500 billion, and end the strip: twelve bikes' 7.4 trillion less its 37 is 200 billion)
+        const t = { ...tuning, forks: false, hyperspaceLeave: 0 };
         const s = createState(seed, { ...t, startScore: score });
         const firstAhead: number[] = [];
         const live = new Map<number, number>();

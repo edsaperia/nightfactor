@@ -9,10 +9,11 @@ import { CHEVRON_LEAD, STRIP_METRES_PER_T, STRIP_T0 } from '../src/sim/shapeRows
 import { zerosBetween } from '../src/render/stripMath';
 import { tuning as base, type Tuning } from '../src/sim/tuning';
 
-const BILLION = 2 ** 30;
-const puzzle: Tuning = { ...base, hyperspacePuzzle: true, startScore: BILLION };
+/** past where hyperspace begins (a trillion since 2026-12-10; it was 2^30, past a billion) */
+const TRILLION = 2 ** 40;
+const puzzle: Tuning = { ...base, hyperspacePuzzle: true, startScore: TRILLION };
 
-/** A run from 2^30 with no input, `seconds` long, stepping `each` after every step. */
+/** A run from 2^40 with no input, `seconds` long, stepping `each` after every step. */
 function ride(seconds: number, each: (s: SimState) => void = () => {}, t: Tuning = puzzle, seed = 3): SimState {
   const s = createState(seed, t);
   for (let i = 0; i < seconds / STEP; i++) {
@@ -25,7 +26,7 @@ function ride(seconds: number, each: (s: SimState) => void = () => {}, t: Tuning
 describe('the puzzle field', () => {
   it('is off by default in the rules, so a seeded run is as before', () => {
     expect(base.hyperspacePuzzle).toBe(false);
-    const s = ride(30, () => {}, { ...base, startScore: BILLION });
+    const s = ride(30, () => {}, { ...base, startScore: TRILLION });
     expect(s.ramps.every((r) => r.span === undefined)).toBe(true);
   });
 
@@ -79,7 +80,7 @@ describe('the puzzle field', () => {
       for (const o of st.obstacles) if (o.kind === 'pole' && !seen.has(o.id)) seen.set(o.id, o.d - st.dist);
     });
     const poles = s.obstacles.filter((o) => o.kind === 'pole' && inHyperspace(s, o.d)).sort((a, b) => a.d - b.d);
-    const gap = POLE_GAP * targetSpeed(BILLION, puzzle) * 0.95;
+    const gap = POLE_GAP * targetSpeed(TRILLION, puzzle) * 0.95;
     for (let i = 1; i < poles.length; i++) expect(poles[i].d - poles[i - 1].d).toBeGreaterThanOrEqual(gap);
     // (a pole may slide up to 0.6 s nearer for the spacing)
     for (const ahead of seen.values()) expect(ahead).toBeGreaterThan(POLE_AHEAD - 0.7 * 250);

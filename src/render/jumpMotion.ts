@@ -281,7 +281,7 @@ export interface Placed {
  * "some seem to go up while others stay down"). The old machine flies apart where the rider is, so it
  * rides the rider's own hop: the same place, height, pitch, turn and lean as the new one, at its own
  * size, squashed as the new one is on landing. Before this the old machine stayed on the road while
- * the new one, not yet built, flew: a pack crossing an era on a jump (2^20 to 3^20 crosses a billion)
+ * the new one, not yet built, flew: a pack crossing an era on a jump (2^20 to 3^20 crosses a million and a hundred million)
  * changes rider by rider 0.07 s apart, so the riders at the back stayed down, whole, all through the jump.
  */
 export function carryOldMachine(old: Placed, bike: Placed, oldScale: number, squash: number): void {

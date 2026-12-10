@@ -34,11 +34,12 @@ function measure(score: number, t: Tuning): { perKm: number; p95: number; max: n
 }
 
 describe('poles: fewer, at an even beat, no long empty stretches', () => {
-  for (const score of [1000000005, 1000000000007, 4503599627370449]) {
+  // (from a trillion, where hyperspace begins since 2026-12-10: 1,000,000,005 was the first, at a billion)
+  for (const score of [1000000000007, 4503599627370449]) {
     it(`at ${score.toLocaleString('en')}`, { timeout: 60000 }, () => {
       const before = measure(score, { ...tuning, hyperspaceEvenPoles: false });
       const now = measure(score, tuning);
-      // fewer: at most about 90% as many a kilometre (about two thirds at a billion)
+      // fewer: at most about 90% as many a kilometre (about two thirds at a billion, where the even beat is set)
       expect(now.perKm).toBeLessThan(before.perKm * 0.9);
       // no empty gaps: 95% of the gaps with no pole anywhere across the road are under 1.2 s of riding (they were up to 1.5
       // to 2.1 s), and the longest is shorter than before and never over 3.2 s (it was 3.1 to 5.5 s)

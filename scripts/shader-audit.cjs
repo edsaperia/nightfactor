@@ -46,7 +46,7 @@ const SCENES = [
   { id: 'city-busy', label: 'City, busy (the bench address)', query: 'seed=3&score=30&skip=800&quality=3', frames: 120 },
   { id: 'city-million', label: 'City at a million (hover bikes, big machines)', query: 'seed=7&score=1000003&skip=1500&quality=3', frames: 200 },
   { id: 'city-sunset', label: 'City, sunset sky and steel palette', query: 'seed=5&score=210&skip=400&quality=3&sky=sunset&palette=steel', frames: 160 },
-  { id: 'hyperspace', label: 'Hyperspace', query: 'seed=3&score=1000000007&hyperspace=near&quality=3', frames: 200, until: 'hyper' },
+  { id: 'hyperspace', label: 'Hyperspace', query: 'seed=3&score=1000000000039&hyperspace=near&quality=3', frames: 200, until: 'hyper' },
 ];
 
 /** In the page: record which programs a draw uses while `window.__rec` is set. */
