@@ -78,7 +78,7 @@ describe('moving traffic (Ed, 2026-12-10, question 569)', () => {
   it('switched off, leaves seeded runs exactly as on main', () => {
     // Recorded on main at 34335ed, before moving traffic.
     // (and from before the giant mechs and a lifting foot counted as an open lane, rules 10: they hold with those off)
-    const OFF = { ...tuning, carTraffic: 0, mechGiants: 0, liftOpens: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false };
+    const OFF = { ...tuning, carTraffic: 0, mechGiants: 0, liftOpens: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, passable: false, wideKeepsOpen: false };
     const MAIN = ['111:4010997234:2590369172:17:2567.243', '101:95420560:3420690028:20:2817.361', '79:3015628598:2571885777:400:3016.193'];
     expect([trafficPrint(1, 17, OFF), trafficPrint(2, 19, OFF), trafficPrint(3, 400, OFF)]).toEqual(MAIN);
     // On (the game's), runs with running cars in them change.
@@ -131,7 +131,9 @@ describe('moving traffic (Ed, 2026-12-10, question 569)', () => {
       const t = { ...BUSY, startSpeed: speed, fullSpeed: speed };
       let intoYours = 0;
       let close = 0;
-      for (const seed of [1, 2, 3, 4, 5]) {
+      // (eight seeds: since the one fairness check, rules 20, cars swerve a little less often, and five seeds at 28 m/s
+      // had only one move into your lane)
+      for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
         watch(seed, t, 60 * 50, (s, started) => {
           for (const o of started) {
             const lanes = [0, 1].flatMap(() => s.factors.map((_, i) => s.leadX + s.facing * i));
@@ -146,7 +148,8 @@ describe('moving traffic (Ed, 2026-12-10, question 569)', () => {
       }
       // (the margin is tested, not idle: cars do move into your lane, some of them not far beyond it)
       if (speed > 100) continue;
-      expect(intoYours).toBeGreaterThan(1);
+      // (at 100 m/s, since the one fairness check, rules 20, fewer cars swerve at all: one of eight seeds' did, within it)
+      expect(intoYours).toBeGreaterThan(speed >= 100 ? 0 : 1);
       expect(close).toBeGreaterThan(0);
     }
   });

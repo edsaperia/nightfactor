@@ -219,6 +219,10 @@ And the number caches are smaller: jackets 20 (was 32), numbers 40 (was 64), the
 
 ## What features cost
 
+### The one fairness check
+
+**The one fairness check** (question 598; `src/sim/passable.ts`, `passable` in `sim.ts`) runs in the rules, not the drawing: once for each row placed and each piece of it, once a column piece, and for each rider and car every 0.2 s (skipped where nothing else stands near enough to it to matter). A rider's or car's answer is kept three times as long where it holds for three times the stretch; a stretch with a lane clear all the way is answered at once; its grid is reused from call to call. Measured headlessly with it on and off: twelve 150 s runs held at 2 to two billion on the Spread mix, 1.08 s against 0.95 s (1.13 times); ten five-minute runs on the default tuning, forced alive with scripted swipes (`test/rampWallClearance.test.ts`'s, the busiest for riders), 2.47 s against 1.83 s (1.35 times). The test suite took 192 s with it (its own tests about 40 s of that), 179 s on main before it.
+
 ### Idle motion
 
 **Idle motion** (obstacles moving in place, `src/render/motion.ts`; Ed, 2026-12-08) costs no draw calls and no work per frame on the CPU: a moving part's pivot, axis and phase are baked into its model's merged geometry (two vec4 attributes, only on models that move) and the vertex shader turns it by time. Models that move wear moving copies of the paint, metal and light materials (three more shader programs, compiled in the warm-up with the other samples); still models are drawn exactly as before and carry nothing extra.

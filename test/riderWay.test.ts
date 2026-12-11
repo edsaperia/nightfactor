@@ -94,7 +94,9 @@ describe('an enemy rider or a running car never shuts the last lane through (tun
 
   it('over twenty seeds, no rider or car met shuts every lane of its road (and without the rule some did)', () => {
     const off = meetings({ ...tuning, riderKeepsWay: false });
-    const on = meetings(tuning);
+    // (the rule as rules 14 to 19 had it: since rules 20 the one fairness check stands in for it, test/passable.test.ts,
+    // and leaves smash walls out, so a rider may ride beside a wall of cones, which this counts as shutting the road)
+    const on = meetings({ ...tuning, passable: false, wideKeepsOpen: false });
     expect(off.shut).toBeGreaterThan(5);
     expect(on.met).toBeGreaterThan(150);
     expect(on.shut).toBe(0);

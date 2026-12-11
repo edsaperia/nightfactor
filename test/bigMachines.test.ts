@@ -36,7 +36,7 @@ const NO_GIANTS = { mechGiants: 0, liftOpens: false };
 // (and before the walking mechs, 2026-12-10, rules 11: they hold with them off)
 const NO_WALK = { mechWalk: 0, mechStandFoot: 1 };
 // (and before riders and cars kept the last lane through open, 2026-12-10, rules 14: they hold with that off)
-const NO_WAY = { riderKeepsWay: false, mechPairs: 0 }; // (and no lone mechs standing over two lanes, rules 16)
+const NO_WAY = { riderKeepsWay: false, mechPairs: 0, passable: false, wideKeepsOpen: false }; // (and no lone mechs standing over two lanes, rules 16; nor the one fairness check, rules 20)
 // (and before moving traffic, tuning.carTraffic, 2026-12-10: off in every recording but the last)
 const NO_TRAFFIC = { carTraffic: 0 };
 // (and from before long vehicles on a diagonal across two to four lanes, 2026-12-10, question 566: they hold with those off)
@@ -479,10 +479,13 @@ describe('switched off, and below 67', () => {
     expect([fingerprint(1, 200, STAND), fingerprint(3, 600, STAND), fingerprint(5, 1500, STAND)]).toEqual(GOLDEN_ON_FOOT_WALK);
     // Riders and cars never shut the last lane through (Ed, 2026-12-10, rules 14), the game's tuning then: recorded then
     // (before lone mechs stood over two lanes, rules 16).
-    const WAY = { ...tuning, mechPairs: 0, mechStandFoot: 0.2 };
+    const WAY = { ...tuning, mechPairs: 0, mechStandFoot: 0.2, passable: false, wideKeepsOpen: false };
     expect([fingerprint(1, 200, WAY), fingerprint(3, 600, WAY), fingerprint(5, 1500, WAY)]).toEqual(GOLDEN_ON_WAY);
-    // The standing stomping machine off the roster (Ed, 2026-12-10, rules 19), the game's tuning: recorded then.
-    expect([fingerprint(1, 200, tuning), fingerprint(3, 600, tuning), fingerprint(5, 1500, tuning)]).toEqual(GOLDEN_NO_STOMPER);
+    // The standing stomping machine off the roster (Ed, 2026-12-10, rules 19): recorded then.
+    const NO_STOMPER = { ...tuning, passable: false, wideKeepsOpen: false };
+    expect([fingerprint(1, 200, NO_STOMPER), fingerprint(3, 600, NO_STOMPER), fingerprint(5, 1500, NO_STOMPER)]).toEqual(GOLDEN_NO_STOMPER);
+    // The one fairness check (Ed, 2026-12-10, question 598, rules 20), the game's tuning: recorded then.
+    expect([fingerprint(1, 200, tuning), fingerprint(3, 600, tuning), fingerprint(5, 1500, tuning)]).toEqual(GOLDEN_PASS);
   });
 
   it('switches with the size classes', () => {
@@ -535,4 +538,5 @@ const GOLDEN_ON_GIANTS = ['292:3563610047:9975.216', '259:2795834319:11152.564',
 
 /** The walking mechs (Ed, 2026-12-10, rules 11). */
 const GOLDEN_ON_WALK = ['292:901151697:9975.216', '259:3163867983:11152.564', '296:525626419:12134.524'];
+const GOLDEN_PASS = ['292:1113862901:9975.216', '258:2230847008:11152.564', '296:3636952425:12134.524'];
 const GOLDEN_ON_FOOT_WALK = ['288:3966135389:9975.216', '257:4125156290:11152.564', '293:3940733167:12134.524'];
