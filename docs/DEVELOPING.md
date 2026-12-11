@@ -1,6 +1,6 @@
 # Developing
 
-How to run the game is in the [README](../README.md#run-it). This file holds the addresses, URL switches, debug panel and garage pages used while developing.
+How to run the game is in the [README](../README.md#run-it). This file holds the addresses, URL switches, debug panel, garage pages and [the workshop](#the-workshop) used while developing.
 
 ## Every URL switch
 
@@ -163,6 +163,15 @@ The debug panel itself opens with `/#debug` (a hash, not a switch).
 | `&far` | the faces sheet's heads as they are made in play (at most four materials a head), not the close-up detail | `garageFaces.ts` | here |
 | `&rows=4` | the faces sheet's rows (4 by default; `&cols` its columns) | `garageFaces.ts` | here |
 
+### The workshop (`/workshop`)
+
+| Switch | What it does | Read in | Described in |
+| --- | --- | --- | --- |
+| `?m=obstacle:car@car` | opens that model (its key, shown under it; the address keeps up as you move) | `workshop.ts` | [The workshop](#the-workshop) |
+| `&b=4` | that build (from 0) | `workshop.ts` | [The workshop](#the-workshop) |
+| `&v=7` | that roll of its dice (its variation, 0 to 127) | `workshop.ts` | [The workshop](#the-workshop) |
+| `&palette=steel` | another palette | `workshop.ts` | [The workshop](#the-workshop) |
+
 ### The rhythm test page (`/rhythm.html`)
 
 | Switch | What it does | Read in | Described in |
@@ -299,6 +308,16 @@ Useful addresses while developing:
   `?pairs=often` gives every lone big machine that can an opponent two lanes away in its row (tuning.duelPairs 1; `?pairs=0` none, a seeded run as before them).
 - `/garage.html?obstacles` shows what stands for each prime in the road. `?obstacles=close` shows each on its own, framed to fit and named (`&cols=3&from=6&count=6` for larger cells, a few at a time).
 - `/garage.html?palettes` shows every palette's prime scale side by side, as deuteranopia sees it too, with the colour difference between neighbours. On the prime ladder, P steps through the palettes; `?palette=` works there as well.
+
+### The workshop
+
+<https://nightf.actor/workshop> (Ed, 2026-12-11, question 602) shows the game's models one at a time, for a phone first: every obstacle variant in every class it stands for (machines, mechs, tanks, giant mechs and colossi among them), the running cars, the six heavy mech designs, the mech beside the road, the smash walls' barricades, the huge ladder, and the bikes and enemy riders in every era. It builds them with the game's own model code, as the garage does, so it always matches the live game.
+
+- One finger turns the view, a pinch zooms, two fingers move it (the mouse's drag, wheel and right drag on a desktop); *Reset* frames the model again, *#* hides its floating number, *Turn* turns it slowly.
+- ◀ ▶, a swipe across the panel or the arrow keys move to the previous or next model; − + (or ↑ ↓) step through its builds (as found, another pose, burning, each foot's build, each turn); *Dice* rolls its dice again (the variation an obstacle's id gives it). *Models* opens the list, grouped by class, with a search; a dot marks a model with comments, and *not in new runs* or *garage view* what play no longer shows or never did.
+- Under the model: its name, id and key, and how and where it appears: its class and number range on Classic, the stages and tiers that draw it on the default mix (Spread), its share of its pool, the tuning that makes its shape (mechWalk, mechGiants, titanArches, diagonalPairs…), what it does (idle motion, burning, beacons, fighting, walking, a foot stomping or lifting), and the URL switches that show it in play. All of it is derived in `src/workshopEntries.ts` from the catalogue and the tuning (held to it by test/workshop.test.ts), so a build no longer in new runs (the standing mechs with a moving foot while `mechStandFoot` is 0, the spires, the huge ladder on Spread) says so in red.
+- A comment box under each build, saved on the device (localStorage, `nightfactor.workshop.comments.v1`). *Copy all comments* copies one plain-text block (each commented model's name, key, id, build and comment, and the game's build hash) and shows it to copy by hand where the clipboard is refused; *Clear all* clears them.
+- `node scripts/workshop-frames.cjs` checks it at phone size (touch: a drag, a pinch, a swipe) and on a desktop, with two comments and the copied text (`frames/workshop`).
 
 ## The pole-crash takes
 

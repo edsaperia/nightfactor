@@ -2,7 +2,7 @@
 
 A lane-runner where you ride a whole number and your bikes are its prime factors. Your score is the highest number you reach. It is one long run: a wipeout does not end the game, a new 2 rides in and you carry on, your score kept. The run ends only at the top: reach 2⁵³ − 1, the largest number the game holds, and the Riemann hypothesis is proved (the ending: everything fades into the vortex's white, and a fresh run begins).
 
-Play it at <https://nightf.actor/> (the old address, edsaperia.github.io/nightfactor, redirects there).
+Play it at <https://nightf.actor/> (the old address, edsaperia.github.io/nightfactor, redirects there). Look at each model in the game, and comment on it, in the workshop: <https://nightf.actor/workshop> ([DEVELOPING](docs/DEVELOPING.md#the-workshop)).
 
 ## How to play
 
@@ -35,7 +35,7 @@ npm install
 npm run dev        # then open the address it prints (also works from a phone on the same wifi)
 npm test           # rules tests, no browser needed
 npm run typecheck  # type check (vitest does not type-check)
-npm run build      # site in dist/ (game + garage)
+npm run build      # site in dist/ (game, garage and workshop)
 npm run build:single   # one self-contained file: dist-single/index.html
 node scripts/bench.cjs # performance benchmark (see docs/PERFORMANCE.md)
 node scripts/soak.cjs  # an hour of riding on the benchmark's harness, charted (see docs/PERFORMANCE.md)
@@ -56,5 +56,5 @@ The whisper heard during play reads *The Riemann Hypothesis for humans* by Olga 
 - [docs/LOOK.md](docs/LOOK.md): lighting, the city, the road, the lens, the bike ladder, flyovers, river crossings, palettes, riders and running cars.
 - [docs/CODE.md](docs/CODE.md): how the code is organised (the rules in `src/sim/`, kept apart from the drawing in `src/render/`), file by file.
 - [docs/PERFORMANCE.md](docs/PERFORMANCE.md): the frame budget, the quality ladder, the perf report and overlay, shaders, the benchmark, the soak and z-fighting.
-- [docs/DEVELOPING.md](docs/DEVELOPING.md): the debug panel, URL switches, frame scripts and the garage pages.
+- [docs/DEVELOPING.md](docs/DEVELOPING.md): the debug panel, URL switches, frame scripts, the garage pages and the workshop.
 - [CLAUDE.md](CLAUDE.md): how the project is run, for the agents that build it.
