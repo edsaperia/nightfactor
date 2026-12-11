@@ -197,4 +197,20 @@ describe('hyperspace as forks and arches (tuning.hyperspaceArches)', () => {
       expect(x!.to - r.dropDist, `seed ${seed}`).toBeLessThan(1000);
     }
   });
+
+  it('goes back to the city\'s width at the first split after the strip, and stays there', () => {
+    let wide = 0;
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      const r = ride(300, true, Infinity, seed, true);
+      const x = r.strips.find((y) => y.to !== Infinity && r.dropDist >= y.from && r.dropDist < y.to)!;
+      const at = (d: number) => r.road.find(([e]) => e >= d)?.[1] ?? 0;
+      if (at(x.to + 10) > t.maxLanes) wide++;
+      const first = r.forks.filter((f) => f.d > x.to).sort((a, b) => a.d - b.d)[0];
+      expect(first, `seed ${seed}: a split after the strip`).toBeDefined();
+      expect(first.d - x.to, `seed ${seed}`).toBeLessThan(1500);
+      for (const [d, w] of r.road) if (d > first.joinD + 10) expect(w, `seed ${seed} at ${d.toFixed(0)}`).toBeLessThanOrEqual(t.maxLanes);
+    }
+    // (some of these runs do leave the strip wider than the city's road, or this shows nothing)
+    expect(wide).toBeGreaterThan(0);
+  });
 });

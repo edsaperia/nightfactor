@@ -4269,6 +4269,7 @@ export class View {
       field: this.t.hyperspaceArches ? stripField(state, this.t) : null,
       floor: this.t.hyperspaceArches,
       floorToX: this.corridorToX,
+      holdWipe: Math.abs(this.laneShift) > 0.05,
       laneToX: this.laneToX,
       lift: this.lift,
       auxAt: (a, d) => {

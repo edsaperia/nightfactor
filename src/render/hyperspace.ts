@@ -1607,6 +1607,8 @@ export interface HyperspaceScene {
   field?: [number, number] | null;
   /** the strip is one flat floor across `field`, and every road on it (yours, a branch, one merging in) only its lane dots */
   floor?: boolean;
+  /** a wipeout's fade back to the city waits (the floor is still sliding under the road: view.ts laneShift) */
+  holdWipe?: boolean;
   /** where a lane of the floor lies across (the corridor's own place, apart from laneToX while a moved corridor settles) */
   floorToX?: (lane: number) => number;
   laneToX: (lane: number) => number;
@@ -2142,6 +2144,9 @@ export class Hyperspace {
         this.wipeKey = key;
         this.wipeAt = this.time;
       }
+      // (held while a moved corridor is still settling under the road: the city comes back once the floor has stopped
+      // sliding; Ed, 2026-12-11)
+      if (p.holdWipe) this.wipeAt = this.time;
     }
     if (cur !== this.current) {
       if (!cur || !this.current || cur.from !== this.current.from) {

@@ -1274,7 +1274,13 @@ function planRoad(s: SimState, t: Tuning): void {
     } else if (calm !== null) {
       s.nextForkD = Math.max(s.nextForkD, calm + 301); // (its first d - 300 must clear the calm stretch)
     } else if (road.right - road.left + 1 >= 4) {
-      const boundary = road.left + 1 + Math.floor(rand(s.rng) * (road.right - road.left - 2));
+      // A road wider than the city's (it left hyperspace so, with arches: Ed, 2026-12-11, "the city corrects itself by
+      // e.g. splitting") splits so that neither branch, with its merge, is wider than maxLanes. (The one random number
+      // either way.)
+      const over = road.right - road.left + 1 > t.maxLanes && !inHyperspace(s, d);
+      const lo = over ? Math.max(road.left + 1, road.right - (t.maxLanes - 2)) : road.left + 1;
+      const hi = over ? Math.min(road.right - 2, road.left + t.maxLanes - 3) : road.right - 2;
+      const boundary = lo + Math.floor(rand(s.rng) * (hi - lo + 1));
       // A merge in hyperspace may widen the road to hyperspaceMaxLanes, past the city's corridor by as much either side
       // (the same random numbers are drawn either way, so the rest of a seeded run is as it would have been).
       const reach = t.hyperspaceArches ? [t.archMergeMin, t.archMergeMax] : [t.connectorMin, t.connectorMax];
