@@ -45,6 +45,8 @@ interface Built {
   debris: number;
   light?: THREE.Color;
   lightPower?: number;
+  /** what the build's dice chose that its name should say (a vehicle on its side: which face is toward you) */
+  note?: string;
 }
 
 export interface Variant {
@@ -658,19 +660,154 @@ export const TANKS: Variant[] = [
 export type Lying = 'upright' | 'side' | 'roof';
 const LYING_NAMES: Record<Lying, string> = { upright: 'on its wheels', side: 'on its side', roof: 'on its roof' };
 
-/** How far a vehicle as `draw` builds it reaches (its paint and metal: lights and flames aside), model units. */
-function boundsOf(draw: (k: Kit) => void): THREE.Box3 {
+/** A vehicle as `draw` builds it, measured once: how far it reaches and its triangles (its paint and metal). */
+interface Probe {
+  box: THREE.Box3;
+  tris: Float32Array[];
+}
+const probes = new WeakMap<(k: Kit) => void, Probe>();
+function probeOf(draw: (k: Kit) => void): Probe {
+  const got = probes.get(draw);
+  if (got) return got;
   const probe = new Kit(1);
   draw(probe);
   const { geos } = probe.build();
-  const out = new THREE.Box3();
+  const box = new THREE.Box3();
+  const tris: Float32Array[] = [];
   for (const g of [geos.paint, geos.metal]) {
     if (!g) continue;
     g.computeBoundingBox();
-    out.union(g.boundingBox!);
+    box.union(g.boundingBox!);
+    tris.push((g.attributes.position as THREE.BufferAttribute).array as Float32Array);
   }
   for (const g of Object.values(geos)) g?.dispose();
+  const out = { box, tris };
+  probes.set(draw, out);
   return out;
+}
+
+/** How far a vehicle as `draw` builds it reaches (its paint and metal: lights and flames aside), model units. */
+function boundsOf(draw: (k: Kit) => void): THREE.Box3 {
+  return probeOf(draw).box.clone();
+}
+
+/**
+ * Which face of a vehicle on its side is toward the bikes (Ed, 2026-12-10, question 600: "1", the build's dice choose
+ * either way): its roof or its underside.
+ */
+export type Show = 'roof' | 'underside';
+const SHOW_NOTES: Record<Show, string> = { roof: 'its roof toward you', underside: 'its underside toward you' };
+
+/** How layVehicle tips it (its turn about the road's line, +1 or -1) so `show` faces the bikes once turned by `yaw`. */
+function leanFor(yaw: number, show: Show): 1 | -1 {
+  // Tipped by `lean`, its roof points along -lean on its own x; turned by yaw that is toward +z when lean·sin(yaw) > 0.
+  const toward: 1 | -1 = Math.sin(yaw) >= 0 ? 1 : -1;
+  return show === 'roof' ? toward : (-toward as 1 | -1);
+}
+
+/** Ride height and the open-lane height in model units, as the tests measure (test/acrossLanes.test.ts). */
+const SIDE_RIDE = 0.95;
+const SIDE_OPEN = 2.5 / 1.25;
+/** How finely a vehicle's outline on its side is sampled along each slice (model units). */
+const SIDE_STEP = 0.04;
+
+/**
+ * Where a vehicle on its side stands so that every lane it blocks is met at ride height in that lane's own box, and
+ * nothing of it below 2.5 m reaches outside its lanes, whichever face is toward the bikes (question 600). Its real
+ * surfaces are sampled tipped as layVehicle tips it (its outline uneven: a cab lower than its body, a loader or a
+ * ladder standing out), then a turn near `yaw` and a shift across near `x` are searched for, and the distance along
+ * the road chosen as for any diagonal: its front over every lane as near its box's end as it can be. `starts`: where
+ * each lane's box starts along the road (model frame, + toward the bikes), `len` the boxes' length. Null if none fits.
+ */
+function fitSide(draw: (k: Kit) => void, show: Show, yaw: number, x: number, lanes: number, starts: number[], len: number, body?: number): { x: number; z: number; yaw: number } | null {
+  const { box: b, tris: arrays } = probeOf(draw);
+  const height = b.max.y - Math.min(0, b.min.y);
+  const tall = Math.min(height, body ?? height);
+  const width = b.max.x - b.min.x;
+  const cx = (b.min.x + b.max.x) / 2;
+  const cz = (b.min.z + b.max.z) / 2;
+  // Its surfaces tipped as layVehicle tips it (across x', up y', along z'): sliced at the heights a rider's sight is
+  // measured at (0.1 to 0.9), each slice sampled along its length (what a rider meets), and its corners below 2.5 m
+  // (what must stay in its lanes).
+  const tipped = (lean: 1 | -1, t: Float32Array, o: number): [number, number, number] => [lean * (tall / 2 - t[o + 1]), lean * (t[o] - cx) + width / 2, t[o + 2] - cz];
+  const sample = (lean: 1 | -1): { ride: [number, number][]; low: [number, number][] } => {
+    const ride: [number, number][] = [];
+    const low: [number, number][] = [];
+    for (const t of arrays) for (let o = 0; o + 8 < t.length; o += 9) {
+      const v = [tipped(lean, t, o), tipped(lean, t, o + 3), tipped(lean, t, o + 6)];
+      for (const p of v) if (p[1] < SIDE_OPEN) low.push([p[0], p[2]]);
+      const lo = Math.min(v[0][1], v[1][1], v[2][1]);
+      const hi = Math.max(v[0][1], v[1][1], v[2][1]);
+      for (let h = 0.1; h <= SIDE_RIDE; h += 0.1) {
+        if (h < lo || h > hi) continue;
+        // Where the slice at h crosses the triangle's edges: a segment, sampled along its length.
+        const ends: [number, number][] = [];
+        for (let e = 0; e < 3; e++) {
+          const a = v[e];
+          const b = v[(e + 1) % 3];
+          if ((a[1] - h) * (b[1] - h) > 0 || a[1] === b[1]) continue;
+          const f = (h - a[1]) / (b[1] - a[1]);
+          ends.push([a[0] + (b[0] - a[0]) * f, a[2] + (b[2] - a[2]) * f]);
+        }
+        if (ends.length < 2) continue;
+        const [p0, p1] = ends;
+        const n = Math.max(1, Math.ceil(Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) / SIDE_STEP));
+        for (let q = 0; q <= n; q++) ride.push([p0[0] + ((p1[0] - p0[0]) * q) / n, p0[1] + ((p1[1] - p0[1]) * q) / n]);
+      }
+    }
+    return { ride, low };
+  };
+  const edge = COLUMN / 2;
+  const cols = 21;
+  const sampled = new Map<number, ReturnType<typeof sample>>();
+  const tries: [number, number][] = [];
+  for (let i = 0; i <= 30; i++) for (const dx of [0, -0.1, 0.1, -0.2, 0.2]) for (const s of i ? [1, -1] : [1]) tries.push([s * i * 0.01, dx]);
+  tries.sort((p, q) => Math.abs(p[0]) + Math.abs(p[1]) * 0.2 - (Math.abs(q[0]) + Math.abs(q[1]) * 0.2));
+  for (const [dyaw, dx] of tries) {
+    const yw = yaw + dyaw;
+    const lean = leanFor(yw, show);
+    if (!sampled.has(lean)) sampled.set(lean, sample(lean));
+    const { ride: rideCells, low: lowCells } = sampled.get(lean)!;
+    const cs = Math.cos(yw);
+    const sn = Math.sin(yw);
+    const X = x + dx;
+    // Nothing below 2.5 m outside its lanes.
+    let out = false;
+    for (const [px, pz] of lowCells) {
+      const wx = X + px * cs + pz * sn;
+      if (wx < -edge || wx > (lanes - 1) * COLUMN + edge) {
+        out = true;
+        break;
+      }
+    }
+    if (out) continue;
+    // Its front at ride height over each column of each lane (relative to its centre along the road).
+    const front: number[] = new Array(lanes * cols).fill(-Infinity);
+    for (const [px, pz] of rideCells) {
+      const wx = X + px * cs + pz * sn;
+      const wz = -px * sn + pz * cs;
+      for (let lane = 0; lane < lanes; lane++) {
+        const f = (wx - lane * COLUMN + 0.5) / 0.05;
+        const c = Math.round(f);
+        if (c < 0 || c >= cols || Math.abs(f - c) > 0.8) continue;
+        const i = lane * cols + c;
+        if (wz > front[i]) front[i] = wz;
+      }
+    }
+    if (front.some((f) => f === -Infinity)) continue;
+    let lo = -Infinity;
+    let hi = Infinity;
+    let end = Infinity;
+    front.forEach((f, i) => {
+      const s0 = starts[Math.floor(i / cols)];
+      lo = Math.max(lo, s0 + 0.05 - f);
+      hi = Math.min(hi, s0 + len + 0.25 - f);
+      end = Math.min(end, s0 + len - f);
+    });
+    if (lo > hi) continue;
+    return { x: X, z: Math.max(lo, Math.min(hi, end)), yaw: yw };
+  }
+  return null;
 }
 
 /**
@@ -688,6 +825,7 @@ function layVehicle(
   draw: (k: Kit) => void,
   body?: number,
   place?: (len: number, across: number) => { dz: number; yaw: number },
+  show?: Show,
 ): number {
   const b = boundsOf(draw);
   const len = b.max.z - b.min.z;
@@ -702,7 +840,8 @@ function layVehicle(
     at = [at[0], at[1], at[2] + p.dz];
     yaw = p.yaw;
   }
-  const lean = yaw >= 0 ? 1 : -1;
+  // On its side: which way it is tipped, so its roof (or its underside) faces the bikes (+z) as `show` asks.
+  const lean = show ? leanFor(yaw, show) : yaw >= 0 ? 1 : -1;
   const centred = () =>
     k.frame([-cx, 0, -cz], [0, 0, 0], 1, () => draw(k));
   k.frame(at, [0, yaw, 0], 1, () => {
@@ -721,9 +860,16 @@ function layVehicle(
  * model is built from the leftmost lane's box centre (that lane draws it, at its own distance along the road); each
  * other lane's box stands where the rules stand that lane's obstacle. Faces either way. Returns how tall it stands.
  */
-export function layDiagonal(k: Kit, box: Box, lanes: number, slant: 1 | -1, lying: Lying, draw: (k: Kit) => void, facing = 1): number {
+export function layDiagonal(k: Kit, box: Box, lanes: number, slant: 1 | -1, lying: Lying, draw: (k: Kit) => void, facing = 1, show?: Show): number {
   const g = diagonalOf(box.L * 2, box.W * 2, lanes, COLUMN, box.L, slant);
   if (!g) throw new Error(`no diagonal across ${lanes} lanes for a box ${box.L * 2} long`);
+  // On its side with a face chosen (question 600): stood by its real outline, tipped the way the dice say.
+  if (lying === 'side' && show) {
+    const b = boundsOf(draw);
+    const own = diagonalOf(b.max.z - b.min.z, b.max.y - Math.min(0, b.min.y), lanes, COLUMN, box.L, slant) ?? g;
+    const fit = fitSide(draw, show, own.turn + (facing < 0 ? Math.PI : 0), g.x, lanes, g.boxes.map((z) => z - g.boxes[0]), box.L);
+    if (fit) return layVehicle(k, [fit.x, 0, fit.z], fit.yaw, lying, draw, undefined, undefined, show);
+  }
   // Its own size differs a little from its class's box (a refuse truck's loader, a robo-bus's width, a tram's
   // pantograph lying on the road beside it): turned by its own size, at its full size, so its own footprint reaches
   // its lanes' outer edges and no further (nothing of it below 2.5 m in a lane the rules leave open: the coordinator,
@@ -778,12 +924,14 @@ function longDiagonal(
       const dice = range(rng, 0, 1) < 0.5 ? -1 : 1;
       const facing = faces === 0 ? dice : faces;
       const seed = Math.floor(range(rng, 0, 1e9));
+      // On its side, its roof or its underside toward the bikes, from the build's dice (question 600).
+      const show: Show = seed % 2 ? 'underside' : 'roof';
       let out!: ReturnType<typeof draw>;
       const top = layDiagonal(k, box, lanes, slant, lying, (kk) => {
         const got = draw(kk, box, makeRng(seed));
         if (kk === k) out = got;
-      }, facing);
-      return { top, ...out };
+      }, facing, show);
+      return { top, ...out, ...(lying === 'side' ? { note: SHOW_NOTES[show] } : {}) };
     },
   };
 }
@@ -849,7 +997,13 @@ const LONG_DIAGONAL: Variant[] = ([2, 3, 4] as const).flatMap((lanes) => [
  * A short vehicle (a van, 5 m) lies across two lanes at its full size without a diagonal of the rules: square across or
  * turned off square, its front edge in the front half of its box over both lanes. Returns how tall it stands.
  */
-export function layAcross(k: Kit, lying: Lying, turn: number, draw: (k: Kit) => void, body?: number): number {
+export function layAcross(k: Kit, lying: Lying, turn: number, draw: (k: Kit) => void, body?: number, side?: { show: Show; boxL: number }): number {
+  // On its side with a face chosen (question 600): stood by its real outline, met over both lanes in its box (which
+  // starts at its middle and reaches boxL toward the bikes).
+  if (lying === 'side' && side) {
+    const fit = fitSide(draw, side.show, Math.PI / 2 - turn, COLUMN / 2, 2, [0, 0], side.boxL, body);
+    if (fit) return layVehicle(k, [fit.x, 0, fit.z], fit.yaw, lying, draw, body, undefined, side.show);
+  }
   const b = boundsOf(draw);
   const across = lying === 'side' ? Math.min(b.max.y - Math.min(0, b.min.y), body ?? Infinity) : b.max.x - b.min.x;
   // Its front edge over both lanes (half a unit either side of each centre, and a little more): lowest at the far lane.
@@ -1378,9 +1532,11 @@ export const CATALOGUE: Variant[] = [
       k.tint = 1;
       // Lying on its side, slewed across both lanes (tipped over about its middle: posed on its side, it lay over the
       // left lane and the line, most of the right lane open).
-      const top = layAcross(k, 'side', 0.55, (kk) => void posed(kk, s, 'forward'), s.height);
+      // Its roof or its underside toward the bikes, from the build's dice (question 600).
+      const show: Show = range(rng, 0, 1) < 0.5 ? 'roof' : 'underside';
+      const top = layAcross(k, 'side', 0.55, (kk) => void posed(kk, s, 'forward'), s.height, { show, boxL: box.L });
       k.tint = 0;
-      return { top, debris: s.paint, lightPower: 26 };
+      return { top, debris: s.paint, lightPower: 26, note: SHOW_NOTES[show] };
     },
   },
   // Large: 37 to 43.
@@ -1865,7 +2021,7 @@ export function variantModel(variant: Variant, build: number, cls: SizeClass, va
     fixedWidth: variant.lanes >= 2,
     front: box.L,
     halfWidth: box.W,
-    name: variant.name + (variant.buildName ? `, ${variant.buildName(base)}` : '') + (skew ? `, turned ${Math.round((skew * 180) / Math.PI)}°` : ''),
+    name: variant.name + (variant.buildName ? `, ${variant.buildName(base)}` : '') + (built.note ? `, ${built.note}` : '') + (skew ? `, turned ${Math.round((skew * 180) / Math.PI)}°` : ''),
     bomp: variant.bomp,
   };
   keep(key, model);
