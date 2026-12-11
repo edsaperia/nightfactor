@@ -138,6 +138,7 @@ void main() {
 `;
 
 const LANE_FRAG = /* glsl */ `
+uniform float uSolid;
 varying vec2 vP;
 varying float vFade, vDepth, vBefore, vGrow, vTag;
 ${LIGHT_DOTS_GLSL}
@@ -159,6 +160,8 @@ void main() {
   // (Ed, 2026-12-09: "Lines should just be a series of dots (no line). The dots seem quite big; they should be
   // pinpoints that bloom")
   vec3 tint = vec3(0.82, 0.86, 0.94);
+  // (?lanesolid=1, for checking: a thick solid line instead of the dots)
+  if (uSolid > 0.5) { bead = 1.0 - smoothstep(0.06, 0.06 + fwX, abs(vP.x)); tint = vec3(0.05, 0.25, 0.1); }
   vec3 col = tint * bead * 4.0;
   // a new lane's line fades in as the ribbon grows out to it
   float grow = smoothstep(0.0, ${LANE_FADE.toFixed(1)}, vGrow);
@@ -275,12 +278,15 @@ const WRAP = 4608;
  * where its lane began (lane lines; NaN for none).
  */
 function addLine(st: Strip, m4: THREE.Matrix4, x: number, dNear: number, dFar: number, dist: number, fade: number,
-  along: (d: number) => number, before: number, grownAt: number, lift: (d: number) => number, tag = 0): void {
+  along: (d: number) => number, before: number, grownAt: number, lift: (d: number) => number, tag = 0, xAt?: (d: number) => number): void {
   for (let far = dFar; far > dNear + 0.01 && st.n < st.max; far -= PIECE) {
     const near = Math.max(dNear, far - PIECE);
     const n = st.n++;
     const yFar = lift(far);
-    m4.makeTranslation(x, yFar + LINE_RISE, -(far - dist));
+    m4.makeTranslation(xAt ? xAt(far) : x, yFar + LINE_RISE, -(far - dist));
+    // (a line that runs across as it goes, a side road's curving away or sliding in: sheared, x following z, so it
+    // slants from its far end's place to its near end's rather than standing in steps)
+    if (xAt) m4.elements[8] = (xAt(near) - xAt(far)) / Math.max(1e-3, far - near);
     st.mesh.setMatrixAt(n, m4);
     const info = st.info.array as Float32Array;
     const extra = st.extra.array as Float32Array;
@@ -303,7 +309,9 @@ function finish(st: Strip): void {
 export class RowLanes {
   // Three.js ids draw on Math.random: everything here is made quietly, so a seeded run is otherwise unchanged.
   readonly group = quietly(() => new THREE.Group());
-  private readonly lanes = stripMesh(MAX_LANE_LINES, LANE_FRAG, { uWidth: { value: LINE_WIDTH } }, 'lane lines');
+  private readonly lanes = stripMesh(MAX_LANE_LINES, LANE_FRAG, { uWidth: { value: LINE_WIDTH }, uSolid: { value: 0 } }, 'lane lines');
+  /** draw the lane dots as thick solid lines (?lanesolid=1, for checking) */
+  set solid(on: boolean) { this.lanes.mat.uniforms.uSolid.value = on ? 1 : 0; }
   private readonly chevrons = stripMesh(MAX_CHEVRON_LANES, CHEVRON_FRAG, {
     uOn: { value: new THREE.Color(CHEVRON_ON) },
     uOff: { value: new THREE.Color(CHEVRON_OFF) },
@@ -318,6 +326,8 @@ export class RowLanes {
     for (const st of [this.lanes, this.chevrons]) Object.assign(st.mat.uniforms, u);
   }
   private seen = new Map<number, number>();
+  /** how many of the lane pieces are your road's (the rest are the side ribbons'), for checking */
+  roadPieces = 0;
   private time = 0;
 
   constructor() {
@@ -372,6 +382,7 @@ export class RowLanes {
         }
       }
     }
+    this.roadPieces = st.n;
     // (forget strips long gone)
     for (const from of this.enteredAt.keys()) if (!strips.some((x) => x.from === from)) this.enteredAt.delete(from);
     finish(st);
@@ -402,8 +413,11 @@ export class RowLanes {
         const far = side.dist + aheads[j];
         const y = (d: number) => v[2] + ((w[2] - v[2]) * (d - near)) / Math.max(1e-3, far - near);
         for (let m = 0; m <= Math.round(lanes); m++) {
-          const x = xL + ((xR - xL) * m) / Math.max(1, lanes);
-          addLine(st, this.m4, x, near, far, dist, Math.min(1, alpha), (d) => -(d % WRAP), 0, NaN, y);
+          // (its place across at each end, the line slanting between)
+          const xn = v[0] + ((v[1] - v[0]) * m) / Math.max(1, v[3]);
+          const xf = xL + ((xR - xL) * m) / Math.max(1, lanes);
+          const xAt = (d: number) => xn + ((xf - xn) * (d - near)) / Math.max(1e-3, far - near);
+          addLine(st, this.m4, xf, near, far, dist, Math.min(1, alpha), (d) => -(d % WRAP), 0, NaN, y, 0, xAt);
         }
         i = j;
       }

@@ -2210,7 +2210,9 @@ export class Hyperspace {
     });
     // The roads that merge in (Ed, 2026-12-11: "We don't see merging lanes"): each slides in from its side over the last
     // JOIN_SLIDE metres before it meets your road, coming out of the void (faded in over JOIN_FADE) from JOIN_SHOW before.
-    const joins = p.aux.filter((a) => a.kind === 'join' && a.d > dist - 20 && a.d - JOIN_SHOW < dist + AHEAD_MAX).slice(0, this.joins.length);
+    // (only those merging into your road: the branch you did not take has its own, in its lanes, which once lay right over
+    // yours; Ed, 2026-12-11, "There is a bug in the way lanes are being drawn")
+    const joins = p.aux.filter((a) => a.kind === 'join' && a.d > dist - 20 && a.d - JOIN_SHOW < dist + AHEAD_MAX && besideRoad(p.road, a)).slice(0, this.joins.length);
     this.joins.forEach((b, j) => {
       const a = joins[j];
       this.setRibbon(b, dist, edgeK > 0 && !p.flat, (d) => {
@@ -2847,6 +2849,12 @@ export const EDGE_TAPER = 180;
  * loses an edge lane the edge moves out or in smoothly over EDGE_TAPER metres after the change (a new lane grows in from
  * nothing; a leaving one, past its pole, narrows away), never a step.
  */
+/** whether a joining road comes in beside your road (its lanes outside yours just before it merges), not the other branch's */
+function besideRoad(road: readonly RoadSegment[], a: AuxRoad): boolean {
+  const e = edgesAt(road, a.d - 1);
+  return a.right < e.left || a.left > e.right;
+}
+
 export function edgesAt(road: readonly RoadSegment[], d: number): { left: number; right: number } {
   let i = 0;
   for (let k = 0; k < road.length; k++) if (road[k].d <= d) i = k;

@@ -1186,6 +1186,8 @@ export class View {
     this.runups = new RunUps(this.t.laneWidth);
     this.rings = new RingRows(this.t.laneWidth);
     this.rowLanes.useSkirts(this.hyperspace.skirtUniforms());
+    // (?lanesolid=1: the lane dots as thick solid lines, for checking)
+    if (typeof location !== "undefined" && /[?&]lanesolid=1/.test(location.search)) this.rowLanes.solid = true;
     this.rings.useSkirts(this.hyperspace.skirtUniforms());
     this.rings.gateColor = this.hyperspace.gateColor();
     this.bursts = new Bursts(this.glowTex);
