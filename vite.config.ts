@@ -27,7 +27,8 @@ export default defineConfig(({ mode }) => ({
   build: {
     outDir: mode === 'single' ? 'dist-single' : mode === 'lab' ? 'dist-lab' : mode === 'whisperlab' ? 'dist-whisperlab' : 'dist',
     chunkSizeWarningLimit: 1500,
-    // The single-file build is just the game; the site also gets the garage.
-    rollupOptions: mode === 'single' ? {} : mode === 'lab' ? { input: 'music.html' } : mode === 'whisperlab' ? { input: 'whisper.html' } : { input: ['index.html', 'garage.html', 'rhythm.html', 'whisper.html'] },
+    // The single-file build is just the game; the site also gets the garage and the workshop (workshop/index.html, served at
+    // /workshop: Ed, 2026-12-11, question 602).
+    rollupOptions: mode === 'single' ? {} : mode === 'lab' ? { input: 'music.html' } : mode === 'whisperlab' ? { input: 'whisper.html' } : { input: ['index.html', 'garage.html', 'rhythm.html', 'whisper.html', 'workshop/index.html'] },
   },
 }));

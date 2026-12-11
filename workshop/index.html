@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b0812" />
+    <title>Night Factor workshop</title>
+    <link rel="icon" href="data:," />
+    <style>
+      :root { --bg: #0b0812; --fg: #e4f1ff; --dim: #9fb3c8; --line: #2a2340; --card: #15111f; --accent: #ff5a36; --ok: #7be0a6; --warn: #ffb347; }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.4 system-ui, -apple-system, 'Segoe UI', sans-serif; -webkit-text-size-adjust: 100%; }
+      body { overflow-x: hidden; }
+      button { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 10px; min-height: 44px; min-width: 44px; padding: 0 12px; cursor: pointer; touch-action: manipulation; }
+      button:active { background: #241c36; }
+      button:disabled { opacity: 0.4; }
+      #app { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto 1fr; min-height: 100svh; }
+      header { position: sticky; top: 0; z-index: 5; display: flex; gap: 8px; align-items: center; padding: calc(6px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) 6px calc(10px + env(safe-area-inset-left)); background: rgba(11, 8, 18, 0.92); backdrop-filter: blur(6px); border-bottom: 1px solid var(--line); }
+      header h1 { font-size: 15px; margin: 0; letter-spacing: 0.08em; text-transform: uppercase; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      #stage { position: relative; height: 58svh; min-height: 260px; background: #000; }
+      #view { display: block; width: 100%; height: 100%; touch-action: none; }
+      #stageTools { position: absolute; right: calc(8px + env(safe-area-inset-right)); top: 8px; display: flex; flex-direction: column; gap: 6px; }
+      #stageTools button { background: rgba(21, 17, 31, 0.8); font-size: 13px; }
+      #hint { position: absolute; left: calc(10px + env(safe-area-inset-left)); bottom: 8px; font-size: 11px; color: var(--dim); pointer-events: none; text-shadow: 0 1px 2px #000; }
+      #panel { padding: 10px calc(12px + env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left)); }
+      #nav { display: grid; grid-template-columns: 52px minmax(0, 1fr) 52px; gap: 8px; align-items: center; }
+      #nav .title { text-align: center; min-width: 0; }
+      #name { font-size: 18px; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; }
+      #meta { font-size: 12px; color: var(--dim); overflow-wrap: anywhere; }
+      #builds { display: grid; grid-template-columns: 52px minmax(0, 1fr) 52px; gap: 8px; align-items: center; margin-top: 10px; }
+      #buildName { text-align: center; font-size: 14px; overflow-wrap: anywhere; }
+      #buildName small { display: block; color: var(--dim); font-size: 12px; }
+      #extra { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+      #extra button { flex: 1 1 auto; font-size: 13px; }
+      .banner { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: #3a1414; border: 1px solid #7a2a2a; color: #ffd6cc; font-size: 14px; }
+      .banner.note { background: #2c2410; border-color: #6c5520; color: #ffe8b8; }
+      dl { margin: 12px 0 0; display: grid; grid-template-columns: minmax(84px, max-content) minmax(0, 1fr); gap: 6px 12px; font-size: 14px; }
+      dt { color: var(--dim); }
+      dd { margin: 0; overflow-wrap: anywhere; }
+      dd code, .mono { font: 13px ui-monospace, Menlo, Consolas, monospace; }
+      dd a { color: #8fd3ff; }
+      #comment { margin-top: 16px; }
+      #comment label { display: block; font-size: 13px; color: var(--dim); margin-bottom: 4px; }
+      textarea { width: 100%; min-height: 96px; font: 16px/1.4 system-ui, sans-serif; color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px; resize: vertical; }
+      #saved { font-size: 12px; color: var(--ok); min-height: 16px; }
+      #commentTools { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+      #commentTools button { flex: 1 1 auto; }
+      #commentTools .primary { background: #3a1d14; border-color: var(--accent); }
+      .count { display: inline-block; min-width: 20px; padding: 0 6px; border-radius: 10px; background: var(--accent); color: #fff; font-size: 12px; line-height: 20px; text-align: center; }
+      /* the picker */
+      #picker { position: fixed; inset: 0; z-index: 20; background: var(--bg); display: none; flex-direction: column; }
+      #picker.open { display: flex; }
+      #pickerHead { display: flex; gap: 8px; padding: calc(8px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) 8px calc(10px + env(safe-area-inset-left)); border-bottom: 1px solid var(--line); }
+      #search { flex: 1; min-width: 0; font: 16px system-ui, sans-serif; color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 0 12px; min-height: 44px; }
+      #list { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 0 calc(10px + env(safe-area-inset-right)) calc(20px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left)); }
+      #list h2 { position: sticky; top: 0; background: var(--bg); margin: 0; padding: 12px 2px 6px; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); }
+      #list button { display: flex; width: 100%; text-align: left; align-items: center; gap: 8px; margin: 4px 0; padding: 8px 12px; }
+      #list button .n { flex: 1; min-width: 0; }
+      #list button .n small { display: block; color: var(--dim); font-size: 12px; overflow-wrap: anywhere; }
+      #list button.current { border-color: var(--accent); }
+      .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); flex: none; }
+      .gone { font-size: 11px; color: #ffb3a6; border: 1px solid #7a2a2a; border-radius: 6px; padding: 0 5px; flex: none; }
+      /* the copied text */
+      #sheet { position: fixed; inset: 0; z-index: 30; background: rgba(0, 0, 0, 0.7); display: none; align-items: flex-end; justify-content: center; }
+      #sheet.open { display: flex; }
+      #sheet .box { width: 100%; max-width: 720px; max-height: 85svh; background: var(--bg); border: 1px solid var(--line); border-radius: 14px 14px 0 0; padding: 12px calc(12px + env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left)); display: flex; flex-direction: column; gap: 8px; }
+      #sheet textarea { flex: 1; min-height: 40svh; font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace; }
+      #sheet .row { display: flex; gap: 8px; }
+      #sheet .row button { flex: 1; }
+      #toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 40; background: #1f3a2a; border: 1px solid var(--ok); border-radius: 10px; padding: 10px 14px; display: none; }
+      @media (min-width: 900px) {
+        #app { grid-template-columns: minmax(0, 1fr) 420px; grid-template-rows: auto 1fr; height: 100vh; min-height: 0; }
+        header { grid-column: 1 / 3; }
+        #stage { height: auto; min-height: 0; }
+        #panel { overflow-y: auto; border-left: 1px solid var(--line); }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <header>
+        <h1>Night Factor workshop</h1>
+        <button id="openPicker" aria-label="All models">☰ Models</button>
+        <button id="copyAll" aria-label="Copy all comments">Copy <span class="count" id="countAll">0</span></button>
+      </header>
+      <div id="stage">
+        <canvas id="view"></canvas>
+        <div id="stageTools">
+          <button id="reset" aria-label="Reset view">Reset</button>
+          <button id="labels" aria-label="Show or hide the number">#</button>
+          <button id="spin" aria-label="Turn slowly">Turn</button>
+        </div>
+        <div id="hint">drag to turn · pinch to zoom · two fingers to move</div>
+      </div>
+      <section id="panel">
+        <div id="nav">
+          <button id="prev" aria-label="Previous model">◀</button>
+          <div class="title"><div id="name"></div><div id="meta"></div></div>
+          <button id="next" aria-label="Next model">▶</button>
+        </div>
+        <div id="builds">
+          <button id="buildPrev" aria-label="Previous build">−</button>
+          <div id="buildName"></div>
+          <button id="buildNext" aria-label="Next build">+</button>
+        </div>
+        <div id="extra">
+          <button id="dice" aria-label="Another roll of its dice">Dice: 0</button>
+        </div>
+        <div id="banners"></div>
+        <dl id="facts"></dl>
+        <div id="comment">
+          <label for="note">Your comment on this build (saved on this device)</label>
+          <textarea id="note" placeholder="What should change?"></textarea>
+          <div id="saved"></div>
+          <div id="commentTools">
+            <button id="copyAll2" class="primary">Copy all comments</button>
+            <button id="clearAll">Clear all</button>
+          </div>
+        </div>
+      </section>
+    </div>
+    <div id="picker" role="dialog" aria-label="Models">
+      <div id="pickerHead">
+        <input id="search" type="search" placeholder="Search models, ids, classes" autocomplete="off" />
+        <button id="onlyNoted" aria-label="Only models with comments">●</button>
+        <button id="closePicker" aria-label="Close">✕</button>
+      </div>
+      <div id="list"></div>
+    </div>
+    <div id="sheet" role="dialog" aria-label="All comments">
+      <div class="box">
+        <div id="sheetMsg"></div>
+        <textarea id="sheetText" readonly></textarea>
+        <div class="row"><button id="sheetCopy">Copy again</button><button id="sheetClose">Done</button></div>
+      </div>
+    </div>
+    <div id="toast"></div>
+    <script type="module" src="/src/workshop.ts"></script>
+  </body>
+</html>
