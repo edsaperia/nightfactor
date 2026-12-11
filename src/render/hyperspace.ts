@@ -123,7 +123,7 @@ const SIDE_DROP = 0.12;
 /** the furthest past a fork its branch not taken is looked for before it counts as out of sight (metres) */
 const BRANCH_GONE_MOST = 600;
 /** lanes of floor past the corridor's outer lanes either side, on one floor (HyperspaceScene.floor) */
-const FLOOR_MARGIN = 1;
+const FLOOR_MARGIN = 3;
 const JOIN_FADE = 160;
 const JOIN_SLIDE = 180;
 /** metres further out than its own width a merging road starts from */
@@ -2214,7 +2214,7 @@ export class Hyperspace {
         const away = Math.abs(at.shift) / Math.max(1, across);
         const alpha = voidAt(only, d, wipe) * (1 - Math.min(1, Math.max(0, (away - 1) / 2)) ** 2);
         // (a little under your road, SIDE_DROP, so where it peels away from beside it the two surfaces never fight)
-        return [p.laneToX(lanes.left - 0.5) + at.shift, p.laneToX(lanes.right + 0.5) + at.shift, at.y - SIDE_DROP, lanes.right - lanes.left + 1, alpha, lanes.left - 0.5];
+        return [p.laneToX(lanes.left - 0.5) + at.shift, p.laneToX(lanes.right + 0.5) + at.shift, at.y - (floor ? 0 : SIDE_DROP), lanes.right - lanes.left + 1, alpha, lanes.left - 0.5];
       }, !!floor);
     });
     // The roads that merge in (Ed, 2026-12-11: "We don't see merging lanes"): each slides in from its side over the last
@@ -2249,7 +2249,7 @@ export class Hyperspace {
         const u = Math.min(1, (a.d - d) / Math.max(JOIN_SLIDE, a.d - from));
         const shift = a.side * (across + JOIN_GAP + JOIN_FAR) * u * u * (3 - 2 * u);
         const alpha = voidAt(only, d, wipe) * Math.min(1, (d - from) / JOIN_FADE);
-        return [p.laneToX(a.left - 0.5) + shift, p.laneToX(a.right + 0.5) + shift, p.lift(d) - SIDE_DROP, a.right - a.left + 1, alpha, a.left - 0.5];
+        return [p.laneToX(a.left - 0.5) + shift, p.laneToX(a.right + 0.5) + shift, p.lift(d) - (floor ? 0 : SIDE_DROP), a.right - a.left + 1, alpha, a.left - 0.5];
       }, !!floor);
     });
 
@@ -2520,9 +2520,12 @@ export class Hyperspace {
    */
   private heatAt(p: HyperspaceScene, x: number, d: number, out: THREE.Color): THREE.Color {
     const u = this.mat.uniforms;
+    // (across your road; or on one floor across the corridor's field, as the floor itself is coloured)
+    const fl = p.floor && p.field && p.floorToX ? p.field : null;
     const e = edgesAt(p.road, d);
-    const l = p.laneToX(e.left - 0.5);
-    const sigma = Math.min(1, Math.max(0, (x - l) / Math.max(1e-3, p.laneToX(e.right + 0.5) - l)));
+    const l = fl ? p.floorToX!(fl[0]) : p.laneToX(e.left - 0.5);
+    const r = fl ? p.floorToX!(fl[1]) : p.laneToX(e.right + 0.5);
+    const sigma = Math.min(1, Math.max(0, (x - l) / Math.max(1e-3, r - l)));
     const k = Math.floor((this.tAt(d) - T0) / DT);
     const base = (((k - this.rowBase) % ROWS) + ROWS) % ROWS * COLS * 4 + Math.round(colAt(sigma)) * 4;
     const wr = this.texData[base] / 127.5 - 1, wi = this.texData[base + 1] / 127.5 - 1;
@@ -2724,6 +2727,8 @@ export class Hyperspace {
     }
     // The centre line across: the road's middle at each entry, smoothed (a fork or a merge moves it over a few entries).
     const raw = Array.from({ length: TWIST_SAMPLES }, (_, i) => {
+      // (on one floor, the floor's middle: a split or a merge of your road does not move its shape)
+      if (p.floor && p.field && p.floorToX) return p.floorToX((p.field[0] + p.field[1]) / 2);
       const e = edgesAt(p.road, dist + TWIST_FROM + TWIST_STEP * i);
       return p.laneToX((e.left + e.right) / 2);
     });

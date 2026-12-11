@@ -558,6 +558,12 @@ export const tuning = {
    * fork an arch (a shape row, Ramp.arch) stands over the wider branch's mouth, paying +1 to every bike that fills it
    * exactly; no other ring rows, and the strip's poles scattered as before the puzzle field, never in an arch's lanes
    * for archClearSeconds of riding after it. Off: hyperspace as it was.
+   * The strip is one flat floor, every road on it only its lane dots (hyperspace.ts). Its entry is calm (the quiet start:
+   * no split or pole, the road growing a lane at a time at its edges to archMaxLanes) and so is its exit (the last
+   * archExitCalmSeconds: no split, merge, arch or pole). Between them it is splits and merges taking turns: a merge comes
+   * archMergeMin to archMergeMax metres after each split, from either side, and the corridor (archMaxLanes wide for the
+   * whole run) is moved to lie round the road each time a split is taken (sim.ts rebaseCorridor), so the city is built
+   * round wherever the road leaves the strip.
    */
   hyperspaceArches: false,
   /** the most lanes a merge makes in the strip with arches (Ed: "increase the max lane number slightly because the numbers are bigger") */
