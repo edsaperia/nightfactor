@@ -120,10 +120,14 @@ const AHEAD_MAX = 1000;
 const JOIN_SHOW = 520;
 /** metres a branch or a merging road is drawn under your road (Ed, 2026-12-11: their surfaces fought where they part) */
 const SIDE_DROP = 0.12;
+/** the furthest past a fork its branch not taken is looked for before it counts as out of sight (metres) */
+const BRANCH_GONE_MOST = 600;
 /** lanes of floor past the corridor's outer lanes either side, on one floor (HyperspaceScene.floor) */
 const FLOOR_MARGIN = 1;
 const JOIN_FADE = 160;
 const JOIN_SLIDE = 180;
+/** metres further out than its own width a merging road starts from */
+const JOIN_FAR = 30;
 const JOIN_GAP = 4;
 // (rows packed towards the bikes, 1.7 power: about 1.5 m apart round the bikes, as before the strip reached further back)
 const ALONG = 180;
@@ -1706,6 +1710,8 @@ export class Hyperspace {
   private readonly branches: Ribbon[];
   /** the roads merging into yours (Ed, 2026-12-11) */
   private readonly joins: Ribbon[];
+  /** by a fork's d: the side its branch not taken left by, and where that branch is out of sight */
+  private readonly branchGone = new Map<number, { side: number; d: number }>();
   /**
    * The side ribbons as drawn this frame (the branches and the roads merging in), sample by sample: their edges, height,
    * lanes, alpha and edge lane at each of `aheads` metres ahead of `dist`, or null where there is none. For the lane dots.
@@ -2213,14 +2219,33 @@ export class Hyperspace {
     // (only those merging into your road: the branch you did not take has its own, in its lanes, which once lay right over
     // yours; Ed, 2026-12-11, "There is a bug in the way lanes are being drawn")
     const joins = p.aux.filter((a) => a.kind === 'join' && a.d > dist - 20 && a.d - JOIN_SHOW < dist + AHEAD_MAX && besideRoad(p.road, a)).slice(0, this.joins.length);
+    // (one coming in on the side the branch not taken left by shows only from where that branch is out of sight, so the
+    // two are never there together: Ed, 2026-12-11. Worked out while the branch is still known, and kept by its fork.)
+    for (const sp of p.aux) {
+      // (looked at afresh while the fork is still ahead: which branch is the one not taken changes as the bikes change lanes)
+      if (sp.kind !== 'split' || (this.branchGone.has(sp.d) && p.fork?.d !== sp.d)) continue;
+      let gone = sp.d + BRANCH_GONE_MOST;
+      for (let d = sp.d; d < sp.d + BRANCH_GONE_MOST; d += 20) {
+        const at = p.auxAt(sp, d);
+        const lanes = sp.joined && d >= sp.joined.d ? sp.joined : sp;
+        const across = p.laneToX(lanes.right + 0.5) - p.laneToX(lanes.left - 0.5);
+        if (!at || Math.abs(at.shift) / Math.max(1, across) >= 3) { gone = d; break; }
+      }
+      this.branchGone.set(sp.d, { side: sp.side, d: gone });
+    }
+    for (const k of this.branchGone.keys()) if (k < dist - 3000) this.branchGone.delete(k);
     this.joins.forEach((b, j) => {
       const a = joins[j];
+      const left = a?.fork ? this.branchGone.get(a.fork.d) : undefined;
+      const from = a ? Math.max(a.d - JOIN_SHOW, left && left.side === a.side ? left.d + 20 : -Infinity) : 0;
       this.setRibbon(b, dist, edgeK > 0 && !p.flat, (d) => {
-        if (!a || d > a.d || d < a.d - JOIN_SHOW) return null;
+        if (!a || d > a.d || d < from) return null;
         const across = p.laneToX(a.right + 0.5) - p.laneToX(a.left - 0.5);
-        const u = Math.min(1, (a.d - d) / JOIN_SLIDE);
-        const shift = a.side * (across + JOIN_GAP) * u * u * (3 - 2 * u);
-        const alpha = voidAt(only, d, wipe) * Math.min(1, (d - (a.d - JOIN_SHOW)) / JOIN_FADE);
+        // (in from well out to the side over all the way it is shown, never waiting alongside: Ed, 2026-12-11, "They come
+        // in from the side off camera and join to add lanes")
+        const u = Math.min(1, (a.d - d) / Math.max(JOIN_SLIDE, a.d - from));
+        const shift = a.side * (across + JOIN_GAP + JOIN_FAR) * u * u * (3 - 2 * u);
+        const alpha = voidAt(only, d, wipe) * Math.min(1, (d - from) / JOIN_FADE);
         return [p.laneToX(a.left - 0.5) + shift, p.laneToX(a.right + 0.5) + shift, p.lift(d) - SIDE_DROP, a.right - a.left + 1, alpha, a.left - 0.5];
       }, !!floor);
     });

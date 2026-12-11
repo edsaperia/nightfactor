@@ -1239,7 +1239,7 @@ function planRoad(s: SimState, t: Tuning): void {
     // No forks in or near hyperspace (Ed, 2026-12-08, question 485: "no more joining and splitting"): the fork waits
     // until the strip's end is known and well behind it (planning looks again each step).
     // (with arches, forks are the strip's road, but never in its calm entry or exit: Ed, 2026-12-11)
-    const calm = t.hyperspace && t.hyperspaceArches ? calmZoneEnd(s, d - 300, d + t.connectorMax + 300) : null;
+    const calm = t.hyperspace && t.hyperspaceArches ? calmZoneEnd(s, d - 300, d + t.archMergeMax + 300) : null;
     if (t.hyperspace && t.hyperspaceLanes && !t.hyperspaceArches && nearHyperspace(s, d - 300, d + t.connectorMax + 300)) {
       s.nextForkD = Math.max(s.nextForkD, s.dist + t.spawnAhead + 301);
     } else if (calm !== null) {
@@ -1248,23 +1248,24 @@ function planRoad(s: SimState, t: Tuning): void {
       const boundary = road.left + 1 + Math.floor(rand(s.rng) * (road.right - road.left - 2));
       // A merge in hyperspace may widen the road to hyperspaceMaxLanes, past the city's corridor by as much either side
       // (the same random numbers are drawn either way, so the rest of a seeded run is as it would have been).
-      const wide = t.hyperspace && inHyperspace(s, d + t.connectorMax) && inHyperspace(s, d + t.connectorMin);
+      const reach = t.hyperspaceArches ? [t.archMergeMin, t.archMergeMax] : [t.connectorMin, t.connectorMax];
+      const wide = t.hyperspace && inHyperspace(s, d + reach[1]) && inHyperspace(s, d + reach[0]);
       const wideMost = t.hyperspaceArches ? t.archMaxLanes : t.hyperspaceMaxLanes;
-      // (with arches: archSideRoom lanes of the strip either side of the corridor, for the merges coming in from outside)
-      const outer = wide && t.hyperspaceArches;
-      const extra = outer ? t.archSideRoom : wide ? Math.max(0, Math.ceil((wideMost - (s.corridorRight - s.corridorLeft + 1)) / 2)) : 0;
-      const joinFor = (left: number, right: number, outside: -1 | 1): RoadJoin => {
+      // (with arches the corridor is as wide as the most lanes, so a merge has all its room within it)
+      const arched = wide && t.hyperspaceArches;
+      const extra = arched ? 0 : wide ? Math.max(0, Math.ceil((wideMost - (s.corridorRight - s.corridorLeft + 1)) / 2)) : 0;
+      const joinFor = (left: number, right: number): RoadJoin => {
         const width = right - left + 1;
         const roomLeft = left - (s.corridorLeft - extra);
         const roomRight = s.corridorRight + extra - right;
-        // With arches each branch's merge comes in from its outer side, away from the other branch, so the two never cross
-        // (Ed, 2026-12-11: "We should have the merge always come from the opposite side so they never overlap"); with no
-        // room there, a branch has no merge at all
-        const side: -1 | 1 = outer ? outside : roomLeft === roomRight ? (chance(s.rng, 0.5) ? -1 : 1) : roomLeft > roomRight ? -1 : 1;
+        // With arches the merge comes in from either side that has room for two lanes (Ed, 2026-12-11: "It could be
+        // either"), else from the roomier; the drawing holds it back until the branch not taken is out of sight.
+        const either = arched ? roomLeft >= 2 && roomRight >= 2 : roomLeft === roomRight;
+        const side: -1 | 1 = either ? (chance(s.rng, 0.5) ? -1 : 1) : roomLeft > roomRight ? -1 : 1;
         const room = side < 0 ? roomLeft : roomRight;
         const fewest = Math.max(2, t.minLanes - width);
         const most = Math.max(fewest, (wide ? wideMost : t.maxLanes) - width);
-        const lanes = Math.max(outer ? 0 : 1, Math.min(room, fewest + Math.floor(rand(s.rng) * (most - fewest + 1))));
+        const lanes = Math.max(1, Math.min(room, fewest + Math.floor(rand(s.rng) * (most - fewest + 1))));
         return { side, lanes };
       };
       s.forkGap = range(s.rng, t.forkMinGap, t.forkMaxGap);
@@ -1272,14 +1273,15 @@ function planRoad(s: SimState, t: Tuning): void {
       const up = road.level >= TOP_LEVEL ? false : road.level <= 0 ? true : chance(s.rng, 0.5);
       s.fork = {
         d,
-        joinD: d + range(s.rng, t.connectorMin, t.connectorMax),
+        // (with arches, long enough after the split for the branch not taken to be out of sight before the merge shows)
+        joinD: d + (arched ? range(s.rng, t.archMergeMin, t.archMergeMax) : range(s.rng, t.connectorMin, t.connectorMax)),
         left: road.left,
         right: road.right,
         boundary,
         level: road.level,
         ramp: chance(s.rng, 0.5) ? 'left' : 'right',
         rampTo: road.level + (up ? 1 : -1),
-        joins: { left: joinFor(road.left, boundary, -1), right: joinFor(boundary + 1, road.right, 1) },
+        joins: { left: joinFor(road.left, boundary), right: joinFor(boundary + 1, road.right) },
       };
       if (!t.forkMajority) s.fork.byLead = true;
       // In hyperspace a fork changes no level (Ed, 2026-12-08: "a broken ribbon 'overpass' falling to a lower level ...

@@ -15,7 +15,7 @@ const PRIMES = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31];
 function ride(seconds: number, fit: boolean, dropAt = Infinity) {
   const s: SimState = createState(7, t);
   const arches = new Map<number, Ramp>();
-  const forks: { d: number; left: number; boundary: number; right: number; sides: [number, number] }[] = [];
+  const forks: { d: number; left: number; boundary: number; right: number; joinD: number; joins: { side: number; lanes: number }[] }[] = [];
   const edges: [number, number, number][] = [];
   const poles = new Map<number, Obstacle>();
   const jumps: SimEvent[] = [];
@@ -24,7 +24,7 @@ function ride(seconds: number, fit: boolean, dropAt = Infinity) {
   const strips = new Map<number, { from: number; quietTo?: number; to: number; calmFrom?: number }>();
   let inStrip = 0;
   for (let i = 0; i < seconds / STEP; i++) {
-    if (s.fork && !forks.some((f) => f.d === s.fork!.d)) forks.push({ d: s.fork.d, left: s.fork.left, boundary: s.fork.boundary, right: s.fork.right, sides: [s.fork.joins.left.side, s.fork.joins.right.side] });
+    if (s.fork && !forks.some((f) => f.d === s.fork!.d)) forks.push({ d: s.fork.d, left: s.fork.left, boundary: s.fork.boundary, right: s.fork.right, joinD: s.fork.joinD, joins: [{ ...s.fork.joins.left }, { ...s.fork.joins.right }] });
     for (const r of s.ramps) if (r.arch) arches.set(r.id, r);
     // (the poles still standing as the bikes reach them: one placed before an arch was there is taken away by it)
     for (const o of s.obstacles) if (o.kind === 'pole' && o.d - s.dist < 30) poles.set(o.id, { ...o });
@@ -131,14 +131,18 @@ describe('hyperspace as forks and arches (tuning.hyperspaceArches)', () => {
     }
   });
 
-  it('brings each branch\'s merge in from its outer side, and keeps the road within archSideRoom of the corridor', () => {
+  it('merges a road into each branch from a side with room, a while after the split, and keeps the road within the corridor', () => {
     const inStrip = fitted.forks.filter((f) => fitted.strips.some((x) => f.d > x.from && f.d < x.to));
     expect(inStrip.length).toBeGreaterThanOrEqual(4);
-    for (const f of inStrip) expect(f.sides).toEqual([-1, 1]);
+    for (const f of inStrip) {
+      for (const j of f.joins) expect(j.lanes).toBeGreaterThanOrEqual(1);
+      expect(f.joinD - f.d).toBeGreaterThanOrEqual(t.archMergeMin);
+    }
+    expect(new Set(inStrip.flatMap((f) => f.joins.map((j) => j.side))).size).toBe(2);
     const s = fitted.s;
     for (const [, l, r] of fitted.edges) {
-      expect(l).toBeGreaterThanOrEqual(s.corridorLeft - t.archSideRoom);
-      expect(r).toBeLessThanOrEqual(s.corridorRight + t.archSideRoom);
+      expect(l).toBeGreaterThanOrEqual(s.corridorLeft);
+      expect(r).toBeLessThanOrEqual(s.corridorRight);
     }
   });
 

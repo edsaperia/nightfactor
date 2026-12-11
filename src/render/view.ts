@@ -849,7 +849,7 @@ const MARKET_BULB = new THREE.Color(2.0, 1.2, 0.5);
 
 /** The corridor's lane edges in the strip with arches: the city's corridor and as many lanes either side as archMaxLanes needs. */
 function stripField(state: SimState, t: Tuning): [number, number] {
-  const extra = t.archSideRoom;
+  const extra = Math.max(0, Math.ceil((t.archMaxLanes - (state.corridorRight - state.corridorLeft + 1)) / 2));
   return [state.corridorLeft - extra - 0.5, state.corridorRight + extra + 0.5];
 }
 
