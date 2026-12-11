@@ -962,8 +962,19 @@ export function handOverState(seed: number, t: Tuning, h: HandOver): SimState {
  * wipeout) it is the starting speed.
  */
 export function targetSpeed(n: number, t: Tuning = defaultTuning): number {
+  if (t.hyperspaceSpeed && n >= t.hyperspaceEnter) return hyperspaceSpeedAt(n, t);
   const k = (t.fullSpeed - t.startSpeed) / Math.log(Math.max(2.0001, t.fullSpeedAt) / 2);
   return t.startSpeed + k * Math.log(Math.max(2, n) / 2);
+}
+
+/** a change in the target speed larger than this (m/s) eases over tuning.hyperspaceSpeedEase: entering, dropping out */
+export const HYPERSPACE_EASE_OVER = 25;
+/** Hyperspace's own speed at the number n (tuning.hyperspaceSpeed): entry speed at hyperspaceEnter, final at MAX_SCORE. */
+export function hyperspaceSpeedAt(n: number, t: Tuning = defaultTuning): number {
+  const p = Math.max(0, Math.min(1, Math.log(Math.max(n, t.hyperspaceEnter) / t.hyperspaceEnter) / Math.log(MAX_SCORE / t.hyperspaceEnter)));
+  const a = t.hyperspaceSpeedEntry;
+  const b = t.hyperspaceSpeedFinal;
+  return t.hyperspaceSpeedShape >= 0.5 ? a + (b - a) * p : a * Math.pow(b / a, p);
 }
 
 /**
@@ -1023,8 +1034,10 @@ export function step(
       shiftScore(s, queued, t, events);
     }
     // Ease towards the number's speed: a swipe up or a jump ramp opens the throttle, a hit brakes.
-    const target = targetSpeed(s.score, t);
-    const tau = target > s.speed ? t.speedRiseTime : t.speedFallTime;
+    // (hyperspace's own speed: in a strip the number has fallen back below its start, the entry speed)
+    const target = t.hyperspaceSpeed && s.score < t.hyperspaceEnter && s.score >= t.hyperspaceLeave && inHyperspace(s, s.dist)
+      ? t.hyperspaceSpeedEntry : targetSpeed(s.score, t);
+    const tau = t.hyperspaceSpeed && Math.abs(target - s.speed) > HYPERSPACE_EASE_OVER ? t.hyperspaceSpeedEase : target > s.speed ? t.speedRiseTime : t.speedFallTime;
     s.speed += (target - s.speed) * (tau > 0 ? 1 - Math.exp(-STEP / tau) : 1);
   } else {
     // Scrub speed as the sliding wreck does, so the camera stays with it.
@@ -3315,7 +3328,7 @@ export function ringsFollowStrip(s: SimState, t: Tuning): void {
       if (!r.span) {
         shapeRow(s, t, r);
         clearRampLanes(s, t, r);
-        puzzlePoles(s, r);
+        puzzlePoles(s, r, t);
       }
     } else if (r.span) {
       s.obstacles = s.obstacles.filter((o) => o.guide !== r.id);
@@ -3415,9 +3428,9 @@ export const PHRASE = { read: 6.5, outer: 5.0, outer2: 4.2, early: 3.2, awkward:
  * would leave no run of open lanes as wide as the formation where it stands is left out (the corridor rule; with ten
  * lanes or more and one pole across the road, never).
  */
-function puzzlePoles(s: SimState, r: Ramp): void {
+function puzzlePoles(s: SimState, r: Ramp, t: Tuning): void {
   s.obstacles = s.obstacles.filter((o) => o.guide !== r.id);
-  if (!r.span || !r.pace) return;
+  if (!r.span || !r.pace || !t.puzzlePolesOn) return;
   const span = r.span;
   const pace = r.pace;
   const road = roadAt(s, r.d);
@@ -3464,6 +3477,7 @@ function puzzlePoles(s: SimState, r: Ramp): void {
  */
 export const NARROW_BELOW = 4;
 function puzzleNarrowPole(s: SimState, t: Tuning): void {
+  if (!t.puzzlePolesOn) return;
   for (const r of s.ramps) {
     if (r.passed || r.pressed || !r.span || !r.pace) continue;
     if ((r.d - s.dist) / r.pace > PHRASE.press) continue;
@@ -3528,7 +3542,7 @@ function puzzleZeroPoles(s: SimState, t: Tuning): void {
     const d1 = Math.min(reach, x.to);
     if (d1 <= d0) continue;
     const tOf = (d: number) => STRIP_T0 + (d - x.from) / STRIP_METRES_PER_T;
-    for (const z of zerosBetween(tOf(d0), tOf(d1), 0.04)) {
+    for (const z of t.puzzlePolesOn ? zerosBetween(tOf(d0), tOf(d1), 0.04) : []) {
       const d = x.from + (z - STRIP_T0) * STRIP_METRES_PER_T;
       const here = roadAt(s, d);
       const lane = here.left + Math.floor((here.right - here.left + 1) / 2);
@@ -3628,7 +3642,7 @@ export function placeRamp(s: SimState, lane: number, d: number, t: Tuning = defa
   s.ramps.sort((a, b) => a.d - b.d);
   // An enemy rider gets room to brake as well: one just outside the clear stretch would creep into it.
   clearRampLanes(s, t, ramp);
-  if (ramp.span) puzzlePoles(s, ramp);
+  if (ramp.span) puzzlePoles(s, ramp, t);
   return ramp;
 }
 

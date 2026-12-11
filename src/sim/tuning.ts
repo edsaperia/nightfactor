@@ -536,6 +536,21 @@ export const tuning = {
   hyperspaceEnter: 1e10,
   hyperspaceLeave: 5e9,
   /**
+   * Hyperspace's own speed (Ed, 2026-12-11: "rebase the speed, so the start of hyperspace is actually quite slow ... and
+   * then it gets faster as you get towards the end"): from hyperspaceEnter to MAX_SCORE the speed runs from
+   * `hyperspaceSpeedEntry` to `hyperspaceSpeedFinal` by progress on the log scale, the same share per doubling
+   * (`hyperspaceSpeedShape` 0) or straight in log n (1); a strip the number has fallen back below its start rides at the
+   * entry speed. A change of more than HYPERSPACE_EASE_OVER m/s (entering, dropping out) eases over
+   * `hyperspaceSpeedEase` seconds. Off: as before (the game switches it on while it is tried).
+   */
+  hyperspaceSpeed: false,
+  hyperspaceSpeedEntry: 90,
+  hyperspaceSpeedFinal: 270,
+  hyperspaceSpeedShape: 0,
+  hyperspaceSpeedEase: 3,
+  /** the puzzle field's poles (the rows' own, the zeros', the one at a narrow formation); off while the speed is tuned (Ed, 2026-12-11) */
+  puzzlePolesOn: true,
+  /**
    * No city jump ramp before the strip (Ed, 2026-12-10, question 568): from the moment the strip's start is placed,
    * every jump ramp not yet passed that stands before it is taken away, and none is stood there, so the next jump
    * after the number reaches hyperspaceEnter is a ring row in the strip. With this and hyperspaceEnter no higher than

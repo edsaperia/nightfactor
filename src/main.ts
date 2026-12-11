@@ -384,6 +384,15 @@ if (params.has('dots')) look.ribbonDots = Number(params.get('dots')) || 0;
 // ?ribbonwidth=1 draws hyperspace's lanes at the city's width (look.ribbonWidth, src/render/ribbonWidth.ts); any other number, that many times it.
 // (the puzzle field draws its lanes at the city's width: Ed, 2026-12-09, "Put the lane widths back to the same as the city")
 if (tuning.hyperspacePuzzle) look.ribbonWidth = 1;
+// Trying hyperspace's own speed (Ed, 2026-12-11, stage one: "switch off poles and ribbon effects. Rebase the speed"):
+// ?hspeed=1 its own speed (tuning.hyperspaceSpeed; &hentry=90&hfinal=270&hshape=0 or 1&hease=3), ?poles=0 no puzzle
+// poles, ?ribbon=flat the puzzle field's ribbon with no shape and no bend. Not carried in a replay code yet.
+if (params.has('hspeed')) tuning.hyperspaceSpeed = params.get('hspeed') !== '0';
+for (const [k, key] of [['hentry', 'hyperspaceSpeedEntry'], ['hfinal', 'hyperspaceSpeedFinal'], ['hshape', 'hyperspaceSpeedShape'], ['hease', 'hyperspaceSpeedEase']] as const) {
+  if (params.has(k) && Number.isFinite(Number(params.get(k)))) tuning[key] = Number(params.get(k));
+}
+if (params.get('poles') === '0') tuning.puzzlePolesOn = false;
+if (params.get('ribbon') === 'flat') Object.assign(look.puzzleShape, { sweep: 0, bow: 0, twist: 0, roll: 0, dive: 0, bend: 0 });
 if (params.has('ribbonwidth')) look.ribbonWidth = Number(params.get('ribbonwidth')) || 1;
 // ?rivers=0 (or any share) sets look.rivers, the river crossings. ?river=near puts one just ahead (its near quay 250 m
 // on), with the next fork moved beyond it.
@@ -1713,6 +1722,27 @@ tunePanel.addRow('mechs standing over two lanes (share)', () => `${Math.round(tu
   tuning.mechPairs = Math.round(Math.max(0, Math.min(1, tuning.mechPairs + d * 0.05)) * 100) / 100;
   recorder.spoil('standing two-lane mechs changed in play');
 });
+// Hyperspace's own speed (Ed, 2026-12-11), to compare in play: entry and final speeds, the shape, the easing.
+// (at the top of the panel, in this order: each added above the last)
+tunePanel.addRow('hyperspace speed: ease in/out (s)', () => tuning.hyperspaceSpeedEase.toFixed(1), (d) => {
+  tuning.hyperspaceSpeedEase = Math.max(0.3, Math.min(10, Math.round((tuning.hyperspaceSpeedEase + d * 0.5) * 10) / 10));
+}, true);
+tunePanel.addRow('hyperspace speed: shape', () => (tuning.hyperspaceSpeedShape >= 0.5 ? 'straight in log n' : 'same % per doubling'), () => {
+  tuning.hyperspaceSpeedShape = tuning.hyperspaceSpeedShape >= 0.5 ? 0 : 1;
+  recorder.spoil('hyperspace speed changed in play');
+}, true);
+tunePanel.addRow('hyperspace speed: final (m/s)', () => tuning.hyperspaceSpeedFinal.toFixed(0), (d) => {
+  tuning.hyperspaceSpeedFinal = Math.max(60, Math.min(500, tuning.hyperspaceSpeedFinal + d * 10));
+  recorder.spoil('hyperspace speed changed in play');
+}, true);
+tunePanel.addRow('hyperspace speed: entry (m/s)', () => tuning.hyperspaceSpeedEntry.toFixed(0), (d) => {
+  tuning.hyperspaceSpeedEntry = Math.max(30, Math.min(300, tuning.hyperspaceSpeedEntry + d * 10));
+  recorder.spoil('hyperspace speed changed in play');
+}, true);
+tunePanel.addRow('hyperspace speed: on', () => (tuning.hyperspaceSpeed ? 'on' : 'off'), () => {
+  tuning.hyperspaceSpeed = !tuning.hyperspaceSpeed;
+  recorder.spoil('hyperspace speed changed in play');
+}, true);
 if (params.has('tune')) tunePanel.toggle(true);
 // (its stage line follows your number while it is open)
 window.setInterval(() => {

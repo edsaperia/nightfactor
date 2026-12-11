@@ -184,7 +184,8 @@ export class TunePanel {
    * A row of its own after the obstacle mix's, with − and + buttons: for settings of the drawing that are not the
    * mix's (the mechs' stomping cycle), so not copied with the options nor recorded in the replay code.
    */
-  addRow(label: string, show: () => string, step: (dir: -1 | 1) => void): void {
+  /** a row of − and + buttons; `top`: above the panel's other rows (each one so added goes above those added before it) */
+  addRow(label: string, show: () => string, step: (dir: -1 | 1) => void, top = false): void {
     const r = document.createElement('div');
     r.className = 'row';
     const name = document.createElement('span');
@@ -204,7 +205,7 @@ export class TunePanel {
     r.append(name, minus, value, plus);
     value.textContent = show();
     this.extra.push({ value, show });
-    this.el.insertBefore(r, this.copyButton);
+    this.el.insertBefore(r, top ? this.el.querySelector('.row') ?? this.copyButton : this.copyButton);
   }
 
   get open(): boolean {
