@@ -1529,6 +1529,18 @@ export class World {
   }
 
   /**
+   * In quickSplits (the strip with arches), how far apart sideways the two halves of the split in view are D metres
+   * along (signed: the way the half not taken goes), all of it from where that half is out of sight; 0 elsewhere. The
+   * drawing shares it equally: each half bends away from the line they came along (view.ts splitBend).
+   */
+  splitApart(D: number): number {
+    const L = this.leaving;
+    if (!L || this.awayStart !== 0) return 0;
+    const theirs = L.mine === 'left' ? 'right' : 'left';
+    return L.share[theirs] * L.reach[theirs] * awayShare(D - L.d + AWAY_START) * (theirs === 'left' ? -1 : 1);
+  }
+
+  /**
    * How far sideways side road `a` is drawn D metres along as it bends away, or null where it has gone
    * out of sight behind the towers. Things on the branch you did not take follow it (view.ts).
    */

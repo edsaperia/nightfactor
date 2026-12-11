@@ -343,15 +343,15 @@ export class RowLanes {
   update(
     on: boolean, road: readonly RoadSegment[], strips: readonly { from: number; to: number }[], ramps: readonly Ramp[], bikeLanes: readonly number[],
     dist: number, speed: number, dt: number, laneWidth: number, laneToX: (lane: number) => number, lift: (d: number) => number,
-    outer = false,
+    outer = false, bend?: (d: number) => number,
   ): void {
     this.time += dt;
-    this.updateLanes(on, road, strips, dist, laneToX, lift, outer);
+    this.updateLanes(on, road, strips, dist, laneToX, lift, outer, bend);
     this.updateChevrons(ramps, bikeLanes, dist, speed, dt, laneWidth, laneToX, lift);
   }
 
   private updateLanes(on: boolean, road: readonly RoadSegment[], strips: readonly { from: number; to: number }[], dist: number,
-    laneToX: (lane: number) => number, lift: (d: number) => number, outer = false): void {
+    laneToX: (lane: number) => number, lift: (d: number) => number, outer = false, bend?: (d: number) => number): void {
     const st = this.lanes;
     st.n = 0;
     if (on) {
@@ -381,7 +381,9 @@ export class RowLanes {
             // (a line new with this stretch, where a lane grew at the edge, fades in as the ribbon grows out to it)
             const fresh = prev !== null && (e < prev.left || e > prev.right);
             // (drawn under a jump's chevrons too: Ed, 2026-12-09, "where chevrons are drawn, keep drawing lines as well")
-            addLine(st, this.m4, laneToX(e), a, b, dist, fade, (d) => -(d % WRAP), 0, fresh ? seg.d : NaN, lift);
+            // (bent with the road where a split's halves curve apart: each piece slants from end to end)
+            const x0 = laneToX(e);
+            addLine(st, this.m4, x0, a, b, dist, fade, (d) => -(d % WRAP), 0, fresh ? seg.d : NaN, lift, 0, bend ? (d) => x0 + bend(d) : undefined);
           }
         }
       }

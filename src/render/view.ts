@@ -1772,6 +1772,16 @@ export class View {
    */
   private lane = 0;
   private laneToX = (lane: number): number => (lane - this.roadCentre + this.laneShift) * this.lane;
+  /** the bikes' distance along as drawn this frame (splitBend) */
+  private bendDist = 0;
+  /**
+   * With arches, how far sideways everything drawn by lane stands off its lane d metres along, for a split's two halves
+   * to curve apart equally (Ed, 2026-12-11: "each half curves apart equally"): your half takes half the parting the other
+   * way (the other half, drawn its whole parting away, is left with half), measured from where the bikes are, so the
+   * road bends ahead of them and is straight under them. The floor keeps its place.
+   */
+  private splitBend = (d: number): number =>
+    this.t.hyperspaceArches ? -0.5 * (this.world.splitApart(d) - this.world.splitApart(this.bendDist)) : 0;
   /** where a lane of the corridor itself lies (the strip's floor, the city's frame): laneToX less the shift still easing out */
   private corridorToX = (lane: number): number => (lane - this.roadCentre) * this.lane;
 
@@ -2241,7 +2251,7 @@ export class View {
    */
   private placeObstacle = (o: Obstacle): { x: number; y: number; hidden?: boolean } => {
     // (a column's cones zigzag across their lane: drawing only, coneColumns.ts)
-    const x = this.laneToX(o.lane) + (o.cone ? columnShift(o) : 0);
+    const x = this.laneToX(o.lane) + (o.cone ? columnShift(o) : 0) + this.splitBend(o.d);
     const a = otherBranchOf(this.branchState, this.sideRoads, o);
     if (a) {
       const away = this.world.awayShift(a, o.d);
@@ -3452,6 +3462,7 @@ export class View {
       if (Math.abs(this.laneShift) < 1e-3) this.laneShift = 0;
     }
     this.world.quickSplits = this.t.hyperspaceArches ? state.hyperspace : null;
+    this.bendDist = dist;
     const roads = roadView(state);
     this.sideRoads = roads.aux;
     let drops = (this.drops = this.dropPlanner.update(state, this.t, look.drops, dt));
@@ -3562,7 +3573,7 @@ export class View {
       this.laneToX, this.lift, (x, ahead) => this.hyperspace.skirtAt(x, ahead),
     );
     // (with arches, your road as you are lined up for it, past a fork not yet taken, as the strip draws it)
-    this.rowLanes.update(this.t.hyperspacePuzzle, this.t.hyperspaceArches ? roads.road : state.road, state.hyperspace, state.ramps, state.factors.map((_, i) => state.leadX + state.facing * i), dist, state.speed, dt, this.lane, this.laneToX, this.lift, this.t.hyperspaceArches);
+    this.rowLanes.update(this.t.hyperspacePuzzle, this.t.hyperspaceArches ? roads.road : state.road, state.hyperspace, state.ramps, state.factors.map((_, i) => state.leadX + state.facing * i), dist, state.speed, dt, this.lane, this.laneToX, this.lift, this.t.hyperspaceArches, this.t.hyperspaceArches ? this.splitBend : undefined);
     // the lane dots on the side ribbons as the strip drew them this frame (the branch not taken, the roads merging in)
     if (this.t.hyperspaceArches) this.rowLanes.addSides(this.t.hyperspacePuzzle, this.hyperspace.sides, dist);
     this.wrecks.update(dist, dt, this.bursts, !state.alive || this.wipeShot, this.lift);
@@ -4271,6 +4282,7 @@ export class View {
       floor: this.t.hyperspaceArches,
       floorToX: this.corridorToX,
       holdWipe: Math.abs(this.laneShift) > 0.05,
+      bendAt: this.t.hyperspaceArches ? this.splitBend : undefined,
       laneToX: this.laneToX,
       lift: this.lift,
       auxAt: (a, d) => {
