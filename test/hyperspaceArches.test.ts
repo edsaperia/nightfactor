@@ -12,13 +12,15 @@ const t: Tuning = { ...base, hyperspacePuzzle: true, hyperspaceArches: true, hyp
 const PRIMES = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31];
 
 /** Ride; with `fit`, just before each arch be exactly as many bikes as it spans, in its lanes. Hits are not counted. */
-function ride(seconds: number, fit: boolean) {
+function ride(seconds: number, fit: boolean, dropAt = Infinity) {
   const s: SimState = createState(7, t);
   const arches = new Map<number, Ramp>();
   const forks: { d: number; left: number; boundary: number; right: number }[] = [];
   const poles = new Map<number, Obstacle>();
   const jumps: SimEvent[] = [];
   const widths: number[] = [];
+  const road: [number, number][] = [];
+  const strips = new Map<number, { from: number; quietTo?: number; to: number; calmFrom?: number }>();
   let inStrip = 0;
   for (let i = 0; i < seconds / STEP; i++) {
     if (s.fork && !forks.some((f) => f.d === s.fork!.d)) forks.push({ d: s.fork.d, left: s.fork.left, boundary: s.fork.boundary, right: s.fork.right });
@@ -26,7 +28,12 @@ function ride(seconds: number, fit: boolean) {
     // (the poles still standing as the bikes reach them: one placed before an arch was there is taken away by it)
     for (const o of s.obstacles) if (o.kind === 'pole' && o.d - s.dist < 30) poles.set(o.id, { ...o });
     const next = s.ramps.find((r) => r.arch && !r.passed && r.d > s.dist);
-    if (fit && next && next.d - s.dist < 25) {
+    if (Math.abs(i * STEP - dropAt) < STEP / 2) {
+      // (the number falls out of hyperspace: two small bikes)
+      s.factors = [{ p: 2, e: 20 }, { p: 3, e: 1 }];
+      s.score = 3 * 2 ** 20;
+    }
+    if (fit && i * STEP < dropAt && next && next.d - s.dist < 25) {
       const k = next.span!;
       const f = PRIMES.slice(0, k).map((p) => ({ p, e: 1 }));
       f[0].e = Math.max(1, Math.round(Math.log2(2e10 / f.reduce((a, b) => a * b.p, 1))));
@@ -38,13 +45,15 @@ function ride(seconds: number, fit: boolean) {
     // (riding on regardless: what is placed, not how this rider fares)
     s.alive = true;
     const ev = step(s, [], t);
+    for (const x of s.hyperspace) strips.set(x.from, { from: x.from, quietTo: x.quietTo, to: x.to, calmFrom: x.calmFrom });
+    road.push([s.dist, s.roadRight - s.roadLeft + 1]);
     for (const e of ev) if (e.type === 'jump') jumps.push(e);
     if (s.hyperspace.some((x) => s.dist >= x.from && s.dist < x.to)) {
       inStrip++;
       widths.push(s.roadRight - s.roadLeft + 1);
     }
   }
-  return { s, arches: [...arches.values()], forks, poles: [...poles.values()], jumps, widths, inStrip };
+  return { s, arches: [...arches.values()], forks, poles: [...poles.values()], jumps, widths, inStrip, road, strips: [...strips.values()] };
 }
 
 describe('hyperspace as forks and arches (tuning.hyperspaceArches)', () => {
@@ -89,6 +98,34 @@ describe('hyperspace as forks and arches (tuning.hyperspaceArches)', () => {
         const after = o.d - a.d;
         expect(after > -t.archClearBeforeSeconds * v && after < t.archClearSeconds * v, `pole ${o.id} at ${after.toFixed(0)} m past arch ${a.id}`).toBe(false);
       }
+    }
+  });
+
+  it('keeps each strip\'s entry calm, adding lanes at its edges up to archMaxLanes, with no fork or pole', () => {
+    expect(fitted.strips.length).toBeGreaterThan(0);
+    for (const x of fitted.strips) {
+      const q = x.quietTo!;
+      expect(fitted.forks.filter((f) => f.d > x.from - 300 && f.d < q + 100)).toEqual([]);
+      expect(fitted.poles.filter((o) => o.d >= x.from && o.d < q)).toEqual([]);
+      const entry = fitted.road.filter(([d]) => d >= x.from && d < q);
+      for (let i = 1; i < entry.length; i++) expect(entry[i][1]).toBeGreaterThanOrEqual(entry[i - 1][1]);
+      const after = fitted.road.find(([d]) => d >= q)!;
+      expect(after[1]).toBe(t.archMaxLanes);
+    }
+  });
+
+  it('keeps each strip\'s exit calm, with no fork, arch or pole, and does not narrow the road as it leaves', () => {
+    const left = ride(150, true, 90);
+    const ended = left.strips.filter((x) => x.to !== Infinity && x.to < left.s.dist - 400);
+    expect(ended.length).toBeGreaterThan(0);
+    for (const x of ended) {
+      const c = x.calmFrom!;
+      expect(x.to - c).toBeGreaterThan(t.archExitCalmSeconds * 60);
+      expect(left.forks.filter((f) => f.d > c - 300 && f.d < x.to + 300)).toEqual([]);
+      expect(left.arches.filter((a) => a.d > c && a.d < x.to)).toEqual([]);
+      expect(left.poles.filter((o) => o.d >= c && o.d < x.to)).toEqual([]);
+      const out = left.road.filter(([d]) => d >= c && d < x.to + 300);
+      for (let i = 1; i < out.length; i++) expect(out[i][1]).toBeGreaterThanOrEqual(out[i - 1][1]);
     }
   });
 });
