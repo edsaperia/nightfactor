@@ -28,7 +28,7 @@ import { C, cylGeo, dim, Kit, L, SPHERE, type Colour, type V3 } from './obstacle
 import type { MachineBuilt } from './bigMachines';
 import { MACHINE } from './bigMachines';
 import { FADED, fire, lamp, LX, OLIVE } from './obstacleKit';
-import { arm, bell, block, FACTIONS, head, laneTracks, livery, MECH_CLEAR, outer, part, sole, standAmong, warningBeacon, type Faction, type Frame, type MechFoot } from './mechs';
+import { arm, bell, block, FACTIONS, head, laneTracks, livery, MECH_CLEAR, outer, part, sidewaysBy, sole, standAmong, warningBeacon, type Faction, type Frame, type MechFoot } from './mechs';
 import type { MotionKind } from './motion';
 
 const CLEAR = MECH_CLEAR;
@@ -90,12 +90,15 @@ export function bastionMech(k: Kit, H: number, b: number, rng: Rng, toward = fal
   const f = frameFor(k, b, rng, s, [MACHINE.sand, FADED.cream, MACHINE.sand, OLIVE], toward, faction);
   const { paint } = f;
   const hipY = H * 0.4;
+  // Half of them stand sideways (Ed, 2026-12-10: "they can stand sideways and be wider that way"; mechs.ts `lowerBody`):
+  // the legs turned a quarter round under the hull, spread along the road, the pads side by side across the lane.
+  const sw = sidewaysBy(k, 0.5);
   k.frame([0, 0, 0], [0, toward ? Math.PI : 0, 0], 1, () => {
-    for (const side of [-1, 1]) {
-      const x = side * 0.5;
-      const z = side * 0.7 * s;
+    const legs = (): void => { for (const side of [-1, 1]) {
+      const x = side * (sw ? 1.3 * s : 0.5);
+      const z = sw ? 0 : side * 0.7 * s;
       const hip: V3 = [side * 1.5 * s, hipY, z * 0.5];
-      part(f, outer(f, 'mechLeg'), hip, null, () => part(f, 'mechStep', hip, [1, 0, 0], () => {
+      part(f, outer(f, 'mechLeg'), hip, null, () => part(f, 'mechStep', hip, sw ? [0, 0, 1] : [1, 0, 0], () => {
         k.cyl('metal', C.gunmetal, hip, 0.8 * s, 1.2 * s, 'x', 12);
         // The thigh (Ed, 2026-12-10, question 588: "chunkier thighs"): a great block of armour, slab over slab, wider and
         // deeper than the column below it, all of it above the clearance.
@@ -111,17 +114,20 @@ export function bastionMech(k: Kit, H: number, b: number, rng: Rng, toward = fal
           const y = hip[1] - 0.3 * s - t * (hip[1] - 0.3 * s - 0.75);
           const cxl = hip[0] + (x - hip[0]) * Math.min(1, t * 1.6);
           const low = y - 0.4 * s < CLEAR + 0.2;
-          const w = low ? Math.min(1.0, 1.2 * s) : 1.5 * s;
+          const w = low ? (sw ? 1.5 * s : Math.min(1.0, 1.2 * s)) : 1.5 * s;
           block(k, i % 2 ? dim(paint, 0.88) : paint, [cxl, y, z + (i % 2 ? 0.06 : -0.06) * s], [w, 0.85 * s, 1.5 * s], 0.15, [0.04 * (i % 2 ? 1 : -1), 0, 0]);
         }
         // The tracked pad: a short track either side of the ankle, rollers showing.
-        k.box('metal', C.rubber, [x, 0.22, z], [0.95, 0.44, Math.min(1.9 * s, 2.0)]);
-        for (const dz of [-0.6, 0, 0.6]) k.cyl('metal', C.gunmetal, [x, 0.22, z + dz * s], 0.17, 1.0, 'x', 10);
+        k.box('metal', C.rubber, [x, 0.22, z], [sw ? 1.6 * s : 0.95, 0.44, Math.min(1.9 * s, 2.0)]);
+        for (const dz of [-0.6, 0, 0.6]) k.cyl('metal', C.gunmetal, [x, 0.22, z + dz * s], 0.17, sw ? 1.65 * s : 1.0, 'x', 10);
         k.box('glow', LX.reflect, [x + side * 0.48, 0.3, z], [0.01, 0.08, 0.9 * s]);
       }, side > 0 ? 0.5 : 0));
     }
+    part(f, outer(f, 'mechPelvis'), [0, hipY + 0.3 * s, 0], null, () => block(k, dim(paint, 0.8), [0, hipY + 0.1 * s, 0], [(sw ? 3.4 : 2.8) * s, 1.1 * s, 2.0 * s], 0.2));
+    };
+    if (sw) k.frame([0, 0, 0], [0, Math.PI / 2, 0], 1, legs);
+    else legs();
     laneClosed(f, s);
-    part(f, outer(f, 'mechPelvis'), [0, hipY + 0.3 * s, 0], null, () => block(k, dim(paint, 0.8), [0, hipY + 0.1 * s, 0], [2.8 * s, 1.1 * s, 2.0 * s], 0.2));
     // The crew figure beside its back foot (the left, as you look up the road), in the lane.
     crew(k, [-0.75, 0, 1.6 * s], OLIVE);
     const waist: V3 = [0, hipY + 0.6 * s, 0];
@@ -192,15 +198,17 @@ export function hunkerMech(k: Kit, H: number, b: number, rng: Rng, toward = fals
   // Wider and lower (Ed, 2026-12-10, question 588): the hips low and wide, the knees splayed out over the lanes beside
   // it, well above the clearance, each shin bent back in to the lane before it comes down below it.
   const hipY = H * 0.3;
+  // Two in five stand sideways (mechs.ts `lowerBody`): the legs turned a quarter round, the crouch spread along the road.
+  const sw = sidewaysBy(k, 0.4);
   k.frame([0, 0, 0], [0, toward ? Math.PI : 0, 0], 1, () => {
-    for (const side of [-1, 1]) {
-      const x = side * 0.52;
-      const z = side * 0.5 * s;
-      const hip: V3 = [side * 1.8 * s, hipY, z + 0.5 * s];
+    const legs = (): void => { for (const side of [-1, 1]) {
+      const x = side * (sw ? 1.1 * s : 0.52);
+      const z = sw ? 0 : side * 0.5 * s;
+      const hip: V3 = [side * 1.8 * s, hipY, z + (sw ? 0 : 0.5 * s)];
       const knee: V3 = [side * Math.max(1.45, 1.6 * s), CLEAR + 0.6 + 0.6 * s, z - 1.4 * s];
       const shin: V3 = [side * 0.6, CLEAR + 0.25 + 0.4 * s, z - 0.6 * s];
       const ankle: V3 = [x, 0.55, z + 0.5 * s];
-      part(f, outer(f, 'mechLeg'), hip, null, () => part(f, 'mechStep', hip, [1, 0, 0], () => {
+      part(f, outer(f, 'mechLeg'), hip, null, () => part(f, 'mechStep', hip, sw ? [0, 0, 1] : [1, 0, 0], () => {
         k.cyl('metal', C.gunmetal, hip, 0.75 * s, 1.1 * s, 'x', 12);
         k.beam('paint', paint, hip, knee, 1.2 * s, 1.3 * s);
         // The knee guard, hazard-striped down its front, out over the next lane, high.
@@ -214,7 +222,9 @@ export function hunkerMech(k: Kit, H: number, b: number, rng: Rng, toward = fals
         k.box('paint', C.dark, [x, 0.2, z], [Math.min(0.95, 1.0 * s), 0.4, Math.min(2.2 * s, 2.2)]);
         k.box('glow', LX.reflect, [x + side * 0.45, 0.25, z], [0.01, 0.08, 0.8 * s]);
       }, side > 0 ? 0.5 : 0));
-    }
+    } };
+    if (sw) k.frame([0, 0, 0], [0, Math.PI / 2, 0], 1, legs);
+    else legs();
     laneClosed(f, s);
     part(f, outer(f, 'mechPelvis'), [0, hipY + 0.3 * s, 0], null, () => block(k, C.gunmetal, [0, hipY + 0.1 * s, 0.3 * s], [2.6 * s, 1.0 * s, 1.8 * s], 0.25));
     const waist: V3 = [0, hipY + 0.5 * s, 0.3 * s];
@@ -419,10 +429,10 @@ export function hunchMech(k: Kit, H: number, b: number, rng: Rng, cx: number, wi
         ? fs === side ? (f.foot!.stomp ? 'mechWalkStomp' : 'mechWalkLift') : fs ? (f.foot!.stomp ? 'mechWalkOfStomp' : 'mechWalkOfLift') : side < 0 ? 'mechWalkA' : 'mechWalkB'
         : fs === side ? (f.foot!.stomp ? 'mechFootStomp' : 'mechFootLift') : outer(f, 'mechLeg');
       part(f, moving, hip, null, () => part(f, 'mechStep', hip, [1, 0, 0], () => {
-        k.cyl('metal', C.gunmetal, hip, 0.65 * s, 0.9 * s, 'x', 12);
-        k.beam('paint', paint, hip, knee, 0.95 * s, 1.1 * s);
-        block(k, dim(paint, 0.85), knee, [0.9 * s, 0.9 * s, 1.1 * s], 0.3);
-        k.beam('paint', dim(paint, 0.9), knee, heel, 0.75 * s, 0.8 * s);
+        k.cyl('metal', C.gunmetal, hip, 0.85 * s, 1.1 * s, 'x', 12);
+        k.beam('paint', paint, hip, knee, 1.25 * s, 1.4 * s);
+        block(k, dim(paint, 0.85), knee, [1.25 * s, 1.25 * s, 1.4 * s], 0.3);
+        k.beam('paint', dim(paint, 0.9), knee, heel, 1.0 * s, 1.05 * s);
         k.beam('metal', C.chrome, [knee[0], knee[1] - 0.2 * s, knee[2] + 0.4 * s], [heel[0], heel[1] + 0.4 * s, heel[2] - 0.1 * s], 0.15 * s);
         // Below the clearance only the heel, the foot and its claws, in the lane.
         k.cyl('metal', C.gunmetal, heel, Math.min(0.4 * s, 0.45), Math.min(0.8 * s, 0.9), 'x', 10);
