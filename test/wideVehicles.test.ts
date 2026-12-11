@@ -12,9 +12,9 @@ import { bikeLanes, createState, diagonalStagger, kindForLevel, rampClearAfter, 
 import { classForLevel, LARGE_PRIMES, spanPrimes } from '../src/sim/sizeClasses';
 import { tuning } from '../src/sim/tuning';
 
-// (On the runs as they were before riders kept the last lane through open, rules 14: with it, seed 5 held at 59 reaches a
-// row 80 where a four-lane heavy, an industry machine two lanes on and another leave one lane of eight open; reported.)
-const OFTEN = { ...tuning, wideVehicles: 1, wideFour: 0.5, diagonalPairs: 1, riderKeepsWay: false };
+// (Since rules 20 a row keeps a long vehicle's open lanes (tuning.wideKeepsOpen): on rules 14 to 19, seed 5 held at 59
+// reached a row 80 where a four-lane heavy, a fighting pair placed after it and a car left one lane of eight open.)
+const OFTEN = { ...tuning, wideVehicles: 1, wideFour: 0.5, diagonalPairs: 1 };
 interface Seen {
   o: Obstacle;
   road: { left: number; right: number };
@@ -297,5 +297,26 @@ describe('long vehicles on a diagonal across two lanes (Ed, 2026-12-10, question
       for (let i = 0; i < 3 / STEP && s.alive; i++) events.push(...step(s, [], t));
       expect(events.some((e) => e.type === 'crash' || e.type === 'hit'), `slant ${slant}`).toBe(true);
     }
+  });
+});
+
+describe('a row keeps a long vehicle\'s open lanes (tuning.wideKeepsOpen, rules 20)', () => {
+  /** Rows with a long vehicle across lanes that leave fewer than wideOpen lanes of its road open as made (feet aside). */
+  const short = (seed: number, score: number, t: typeof OFTEN) => {
+    const { seen } = ride(seed, score, 240, t);
+    const rows: number[] = [];
+    const done = new Set<number>();
+    for (const x of seen.values()) {
+      if (!(x.o.trio && x.o.slant !== undefined && x.o.kind !== 'titan') || done.has(x.o.trio[0])) continue;
+      done.add(x.o.trio[0]);
+      const blocked = new Set(x.row.filter((o) => !o.foot && Math.round(o.lane) >= x.road.left && Math.round(o.lane) <= x.road.right).map((o) => Math.round(o.lane)));
+      if (x.road.right - x.road.left + 1 - blocked.size < tuning.wideOpen) rows.push(x.o.row);
+    }
+    return rows;
+  };
+
+  it('with pieces placed after it (a fighting pair, a standing pair, a giant), never fewer: and without the rule one did (the test can fail)', () => {
+    expect(short(5, 59, OFTEN)).toEqual([]);
+    expect(short(5, 59, { ...OFTEN, wideKeepsOpen: false }).length).toBeGreaterThan(0);
   });
 });

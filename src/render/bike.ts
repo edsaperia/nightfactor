@@ -24,7 +24,7 @@ import {
 } from './bikeLadder';
 import { buildFutureBike, futureWheel, type FutureKit } from './bikeFuture';
 import { buildLightFigure, figureScale } from './lightFigure';
-import { BODY, armReach, fitFoot, fitGrip, gripArm, holdOn, jointFor, slideFor, type ArmReach } from './armIK';
+import { BODY, GIRTH, armReach, fitFoot, fitGrip, gripArm, holdOn, jointFor, slideFor, type ArmReach } from './armIK';
 import { buildHandlebars, type BarKind } from './handlebars';
 import { stripeGeometry, stripeLook } from './stripes';
 
@@ -1902,16 +1902,23 @@ export function buildBike(spec: BikeSpec): Bike {
     leg.position.copy(hp).sub(handAt);
     leg.userData.bone = side < 0 ? 'legL' : 'legR';
     bodyInfo.legs.push({ side, hp: hp.clone(), knee: knee.clone(), foot: footAt.clone() });
-    skin(rod(v(0, 0, 0), knee.clone().sub(hp), 0.075, leather, 6, leg));
-    skin(rod(knee.clone().sub(hp), footAt.clone().sub(hp), 0.06, leather, 6, leg));
+    // A person's girth at the rider's size (Ed, 2026-12-10: "Biker legs ... seem too skinny"; armIK.ts
+    // `GIRTH`): the thigh full at the hip and tapering to the knee, the knee, the calf tapering to the ankle.
+    // (All one material in one group, so merged into the leg's one mesh as before.)
+    const kneeAt = knee.clone().sub(hp);
+    sleeve(v(0, 0, 0), kneeAt, GIRTH.thigh, GIRTH.knee, leg, leather);
+    const kneecap = new THREE.Mesh(track(new THREE.SphereGeometry(GIRTH.knee * 1.04, 10, 8)), leather);
+    kneecap.position.copy(kneeAt);
+    leg.add(skin(kneecap));
+    sleeve(kneeAt, footAt.clone().sub(hp), GIRTH.calf, GIRTH.ankle, leg, leather);
     if (spec.style === 'exo') {
-      const pad = box(plate, knee.x - hp.x + 0.03, knee.y - hp.y + 0.02, knee.z - hp.z, 0.12, 0.14, 0.12, leg);
+      const pad = box(plate, knee.x - hp.x + 0.04, knee.y - hp.y + 0.03, knee.z - hp.z, 0.15, 0.17, 0.16, leg);
       pad.rotation.z = -0.4;
     } else if (energyClass) {
       // A line of light down each leg.
-      const out = v(0, 0.02, side * 0.07);
+      const out = v(0, 0.02, side * (GIRTH.thigh - 0.01));
       rod(out.clone(), knee.clone().sub(hp).add(out), 0.018, neon, 4, leg);
-      rod(knee.clone().sub(hp).add(out), footAt.clone().sub(hp).add(v(0, 0.02, side * 0.06)), 0.018, neon, 4, leg);
+      rod(knee.clone().sub(hp).add(out), footAt.clone().sub(hp).add(v(0, 0.02, side * (GIRTH.ankle - 0.004))), 0.018, neon, 4, leg);
     }
     // (read by the pause screen's detail pass, which puts a boot there: src/render/closeDetail.ts)
     leg.userData.detail = 'leg';

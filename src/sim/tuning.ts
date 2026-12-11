@@ -191,6 +191,25 @@ export const tuning = {
    */
   wayFeet: true,
   /**
+   * The one fairness check (Ed, 2026-12-10, question 598): every placement and every rider's or car's decision asks
+   * whether the road around it can still be got through, from any lane the bikes could be in a row's gap and a bit
+   * before it, riding as the rules move them (src/sim/passable.ts, sim.ts `passable`). Things are padded along the road
+   * by `passPad` seconds of riding either side; a lane coming onto the road, or one a lifting foot will open, can be
+   * counted on from mergeReact seconds after it appears or lifts. Smash walls and mixed rows are left out (they come when
+   * due: Ed, 2026-12-08), and markets (Ed, question 599), and so is the critical strip (hyperspace has its own rules). Where it is on, it stands in for
+   * mergeFair, the open-lane rule of a row beside a cone column, liftFair, and the last-lane rule for riders and cars
+   * (riderKeepsWay, wayFeet), which stay as they were for older codes. Off for codes made before rules 20.
+   */
+  passable: true,
+  passPad: 0.15,
+  /**
+   * A row with a long vehicle across lanes keeps the `wideOpen` lanes it left open (the register's wideVehicles seed 5
+   * row 80: a fighting pair placed after it took one): pieces placed later in the row (fighting pairs, standing two-lane
+   * mechs, giant mechs) never take a lane where that would leave fewer. A stomp still may (its own rule). Off for codes
+   * made before rules 20.
+   */
+  wideKeepsOpen: true,
+  /**
    * Columns (Ed, 2026-12-10: "A fun occasional setpiece would be a column of cones; it would be fun to plow through
    * them"; then "It would be nice to also occasionally have columns of cars/buses (traffic jams) as well. And columns of
    * tanks too (tank platoon). They can be 2s; no 1s in this game"): now and then a long column runs down one lane, or two

@@ -929,7 +929,8 @@ describe('walking mechs', () => {
   it('walk slowly toward you or away, both lanes alike, at most their reach, and stand from their foot\'s distance on', () => {
     let walkers = 0;
     const dirs = new Set<number>();
-    for (const [seed, n] of [[1, 3e5], [2, 2e9], [3, 2e9], [4, 3e5]] as const) {
+    // (eight runs: since the one fairness check, rules 20, four had walkers one way only)
+    for (const [seed, n] of [[1, 3e5], [2, 2e9], [3, 2e9], [4, 3e5], [5, 3e5], [6, 2e9], [7, 2e9], [8, 3e5]] as const) {
       const from = new Map<number, number>();
       const last = new Map<number, number>();
       watch(seed, n, 120, (s, t) => {
@@ -1016,7 +1017,7 @@ describe('walking mechs', () => {
       let walking = 0;
       for (const [seed, n] of [[3, 163], [5, 163], [11, 3e6], [13, 2e9]] as const) {
         // (counted on the runs as they were before riders kept the last lane through open, rules 14)
-        const t = { ...tuning, riderKeepsWay: false, ...over, startScore: n, hyperspace: false };
+        const t = { ...tuning, riderKeepsWay: false, passable: false, wideKeepsOpen: false, ...over, startScore: n, hyperspace: false };
         const s = createState(seed, t);
         const seen = new Set<number>();
         for (let i = 0; i < 120 / STEP; i++) {
