@@ -1314,6 +1314,13 @@ export class World {
 
   /** Lane number of the leftmost lane of the corridor (set by the view for each run). */
   laneOrigin = 0;
+  /**
+   * The stretches where a split's two halves start curving apart at the split itself (the strip with arches: Ed,
+   * 2026-12-11, "at splits each half starts curving apart immediately"), or null: set by the View.
+   */
+  quickSplits: readonly { from: number; to: number }[] | null = null;
+  /** metres the branch in view runs on beside yours before it bends away: AWAY_START, or 0 in quickSplits */
+  private awayStart = AWAY_START;
 
   /**
    * The branch you did not take bends away and ends behind the towers (curveAway.ts). Before the fork, lining up
@@ -1366,6 +1373,7 @@ export class World {
     reach[mine] = reachOf(yours, mine === 'left' ? -1 : 1);
     reach[theirs] = reachOf(split.joined ?? split, split.side);
     this.leaving = { d: split.d, mine, share: { left: w, right: 1 - w }, reach, road: view.road };
+    this.awayStart = this.quickSplits?.some((x) => split!.d >= x.from && split!.d < x.to) ? 0 : AWAY_START;
   }
 
   /**
@@ -1512,7 +1520,8 @@ export class World {
   /** How far one branch of the fork in view is drawn sideways D metres along, or null where it has gone out of sight. */
   private branchShift(branch: 'left' | 'right', D: number): number | null {
     const L = this.leaving!;
-    const x = D - L.d;
+    // (a split in the strip with arches bends away from the split itself, with no run alongside first: awayStart)
+    const x = D - L.d + (AWAY_START - this.awayStart);
     if (x <= AWAY_START) return 0;
     const share = L.share[branch];
     if (share > 0.5 && awayGone(x)) return null;
@@ -1524,7 +1533,7 @@ export class World {
    * out of sight behind the towers. Things on the branch you did not take follow it (view.ts).
    */
   awayShift(a: AuxRoad, D: number): number | null {
-    const b = awayBranch(a, D, this.roadNow, this.leaving);
+    const b = awayBranch(a, D, this.roadNow, this.leaving, this.awayStart);
     return b === 'stay' ? 0 : b === 'gone' ? null : this.branchShift(b, D);
   }
 

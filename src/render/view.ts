@@ -3451,6 +3451,7 @@ export class View {
       this.laneShift *= Math.exp(-Math.max(0, dt) * LANE_SHIFT_RATE);
       if (Math.abs(this.laneShift) < 1e-3) this.laneShift = 0;
     }
+    this.world.quickSplits = this.t.hyperspaceArches ? state.hyperspace : null;
     const roads = roadView(state);
     this.sideRoads = roads.aux;
     let drops = (this.drops = this.dropPlanner.update(state, this.t, look.drops, dt));

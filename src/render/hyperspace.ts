@@ -2887,10 +2887,14 @@ export const EDGE_TAPER = 180;
  * loses an edge lane the edge moves out or in smoothly over EDGE_TAPER metres after the change (a new lane grows in from
  * nothing; a leaving one, past its pole, narrows away), never a step.
  */
-/** whether a joining road comes in beside your road (its lanes outside yours just before it merges), not the other branch's */
+/**
+ * Whether a joining road merges into your road: its lanes lie right against your road's as it is just before the merge.
+ * (The branch not taken has a joining road of its own, which may lie anywhere now a split's merges are free of the corridor.)
+ */
 function besideRoad(road: readonly RoadSegment[], a: AuxRoad): boolean {
-  const e = edgesAt(road, a.d - 1);
-  return a.right < e.left || a.left > e.right;
+  let before: RoadSegment | undefined;
+  for (const r of road) if (r.d < a.d) before = r;
+  return !!before && (a.left === before.right + 1 || a.right === before.left - 1);
 }
 
 export function edgesAt(road: readonly RoadSegment[], d: number): { left: number; right: number } {
