@@ -1,0 +1,9 @@
+Night Factor workshop comments: 2 comments, game build f4deb18, 2026-12-11
+
+1. car (key obstacle:car@car, id car)
+   build 1: hatch, forward
+   Make the headlights warmer.
+   And a dent in the bonnet.
+2. siege mech, a foot moving or walking (key obstacle:war-mech-foot@titan, id war-mech-foot)
+   build 5: walking toward you, stomps on the left
+   Beacon could spin faster.
