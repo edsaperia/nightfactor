@@ -736,10 +736,33 @@ export const POLE_LEVEL = Infinity;
  * to it while the city is out of sight (view.ts laneShift).
  */
 function rebaseCorridor(s: SimState, r: { left: number; right: number }): void {
+  // (a road wider than the corridor, as the strip's may be with arches, overhangs it evenly)
   const room = s.corridorRight - s.corridorLeft + 1;
-  const left = r.left - Math.floor(Math.max(0, room - (r.right - r.left + 1)) / 2);
+  const left = r.left - Math.floor((room - (r.right - r.left + 1)) / 2);
   s.corridorLeft = left;
   s.corridorRight = left + room - 1;
+}
+
+/**
+ * With arches, the strip's calm exit takes the road back to the city's width (Ed, 2026-12-11: "pull the outer hyperspace
+ * lanes in and shunt the bikers towards the middle during the leaving hyperspace transition"): each lane the road has
+ * outside the corridor closes in turn, from the edges, evenly over the first four fifths of the calm stretch, as the
+ * calm entry opened them. The formation is pushed in as at any narrowing (fitToRoad). Called once the end is placed and
+ * no split is still to be taken.
+ */
+function closeForExit(s: SimState, x: Stretch): void {
+  const from = x.calmFrom!;
+  const at = roadAt(s, from);
+  let nl = Math.max(0, s.corridorLeft - at.left);
+  let nr = Math.max(0, at.right - s.corridorRight);
+  const n = nl + nr;
+  if (!n || s.road.some((r) => r.d > from)) return;
+  const span = (x.to - from) * 0.8;
+  let { left, right } = at;
+  for (let i = 0; i < n; i++) {
+    if (nl > 0 && (nl >= nr)) { left++; nl--; } else { right--; nr--; }
+    s.road.push({ ...at, d: from + ((i + 0.5) / n) * span, left, right });
+  }
 }
 
 /**
@@ -867,7 +890,7 @@ export function createState(seed: number, t: Tuning = defaultTuning): SimState {
   // The widest the road can ever get, centred on where it starts.
   // (with arches, as wide as the strip's widest: the road leaves hyperspace as wide as it is, a wider street for a while;
   // Ed, 2026-12-11, "If hyperspace has more than city lanes when you leave, just allow a wider street at that time")
-  const widest = Math.max(t.maxLanes, t.laneCount, t.hyperspaceArches ? t.archMaxLanes : 0);
+  const widest = Math.max(t.maxLanes, t.laneCount);
   const corridorLeft = -Math.floor((widest - t.laneCount) / 2);
   const s: SimState = {
     seed,
@@ -1145,10 +1168,11 @@ function wipeOut(s: SimState, t: Tuning, events: SimEvent[], obstacle: Obstacle 
     if (s.fork?.free) {
       const f = s.fork;
       delete f.free;
+      narrowToCity(s, s.dist + 30);
       for (const [j, l, r] of [[f.joins.left, f.left, f.boundary], [f.joins.right, f.boundary + 1, f.right]] as const) {
         const roomLeft = l - s.corridorLeft, roomRight = s.corridorRight - r;
         j.side = roomLeft > roomRight ? -1 : 1;
-        j.lanes = Math.max(1, Math.min(j.lanes, Math.max(roomLeft, roomRight)));
+        j.lanes = Math.max(1, Math.min(j.lanes, Math.max(roomLeft, roomRight), t.maxLanes - (r - l + 1)));
       }
     }
     if (t.hyperspace) narrowToCity(s, s.dist + 30);
@@ -1274,13 +1298,7 @@ function planRoad(s: SimState, t: Tuning): void {
     } else if (calm !== null) {
       s.nextForkD = Math.max(s.nextForkD, calm + 301); // (its first d - 300 must clear the calm stretch)
     } else if (road.right - road.left + 1 >= 4) {
-      // A road wider than the city's (it left hyperspace so, with arches: Ed, 2026-12-11, "the city corrects itself by
-      // e.g. splitting") splits so that neither branch, with its merge, is wider than maxLanes. (The one random number
-      // either way.)
-      const over = road.right - road.left + 1 > t.maxLanes && !inHyperspace(s, d);
-      const lo = over ? Math.max(road.left + 1, road.right - (t.maxLanes - 2)) : road.left + 1;
-      const hi = over ? Math.min(road.right - 2, road.left + t.maxLanes - 3) : road.right - 2;
-      const boundary = lo + Math.floor(rand(s.rng) * (hi - lo + 1));
+      const boundary = road.left + 1 + Math.floor(rand(s.rng) * (road.right - road.left - 2));
       // A merge in hyperspace may widen the road to hyperspaceMaxLanes, past the city's corridor by as much either side
       // (the same random numbers are drawn either way, so the rest of a seeded run is as it would have been).
       const reach = t.hyperspaceArches ? [t.archMergeMin, t.archMergeMax] : [t.connectorMin, t.connectorMax];
@@ -1454,7 +1472,10 @@ function takeFork(s: SimState, t: Tuning, events: SimEvent[]): void {
   s.fork = null;
   s.road.push(b.road, b.joined);
   s.aux.push(...forkSideRoads(f, heading));
-  if (f.free) rebaseCorridor(s, b.joined);
+  if (f.free) {
+    rebaseCorridor(s, b.joined);
+    for (const x of s.hyperspace) if (x.to !== Infinity && x.to > s.dist && x.calmFrom !== undefined) closeForExit(s, x);
+  }
   // A merge widened in hyperspace still goes back within the city's corridor where hyperspace ends (once that is placed).
   if (t.hyperspace) for (const x of s.hyperspace) if (x.to !== Infinity && x.to > s.dist) narrowToCity(s, x.to);
   s.nextForkD = f.joinD + s.forkGap;
@@ -3391,7 +3412,10 @@ function planHyperspace(s: SimState, t: Tuning): void {
       last.to = Math.max(last.from + t.hyperspaceMinLength, end);
       if (t.hyperspaceArches) {
         last.calmFrom = last.to - calmLen;
-        if (!s.fork) s.nextForkD = Math.max(s.nextForkD, last.to + 301);
+        if (!s.fork) {
+          s.nextForkD = Math.max(s.nextForkD, last.to + 301);
+          closeForExit(s, last);
+        }
       }
       narrowToCity(s, last.to);
       // Poles already placed beyond the end would stand in the city, where nothing draws them: they are taken away (the
@@ -3493,7 +3517,11 @@ function widenForPuzzle(s: SimState, t: Tuning, x: Stretch, most = t.puzzleMinLa
     const more = Math.max(0, need - (r.right - r.left + 1));
     // (kept within the corridor with arches, whose corridor is as wide as the most lanes)
     let left = r.left - Math.floor(more / 2);
-    if (t.hyperspaceArches) left = Math.max(s.corridorLeft, Math.min(s.corridorRight - Math.max(need, r.right - r.left + 1) + 1, left));
+    if (t.hyperspaceArches) {
+      // (within the corridor and as much either side of it as the most lanes need)
+      const over = Math.max(0, Math.ceil((most - (s.corridorRight - s.corridorLeft + 1)) / 2));
+      left = Math.max(s.corridorLeft - over, Math.min(s.corridorRight + over - Math.max(need, r.right - r.left + 1) + 1, left));
+    }
     return { ...r, left, right: left + Math.max(need, r.right - r.left + 1) - 1 };
   };
   const later = s.road.filter((r) => r.d > from);

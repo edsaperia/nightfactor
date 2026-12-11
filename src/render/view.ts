@@ -850,7 +850,7 @@ const MARKET_BULB = new THREE.Color(2.0, 1.2, 0.5);
 /** how fast laneShift eases out, per second (a moved corridor is all but settled in three seconds) */
 const LANE_SHIFT_RATE = 1.5;
 
-/** The lane edges the strip's floor and its colour lie across with arches: the corridor's (archMaxLanes wide), which the rules move round the road. */
+/** The lane edges the strip's floor and its colour lie across with arches: the corridor's (which the rules move round the road) and as many lanes either side as archMaxLanes needs. */
 function stripField(state: SimState, t: Tuning): [number, number] {
   const extra = Math.max(0, Math.ceil((t.archMaxLanes - (state.corridorRight - state.corridorLeft + 1)) / 2));
   return [state.corridorLeft - extra - 0.5, state.corridorRight + extra + 0.5];

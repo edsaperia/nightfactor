@@ -159,11 +159,13 @@ describe('hyperspace as forks and arches (tuning.hyperspaceArches)', () => {
       expect(f.joinD - f.d).toBeGreaterThanOrEqual(t.archMergeMin);
     }
     expect(new Set(inStrip.flatMap((f) => f.joins.map((j) => j.side))).size).toBe(2);
-    // the road is always within the corridor as it is then, which keeps its width and moves (rebaseCorridor)
+    // the road is always within the corridor as it is then, or a lane either side of it (archMaxLanes is two more than
+    // the city's most); the corridor keeps the city's width and moves (rebaseCorridor)
+    const over = Math.ceil((t.archMaxLanes - t.maxLanes) / 2);
     for (const [, l, r, cl, cr] of fitted.edges) {
-      expect(l).toBeGreaterThanOrEqual(cl);
-      expect(r).toBeLessThanOrEqual(cr);
-      expect(cr - cl + 1).toBe(t.archMaxLanes);
+      expect(l).toBeGreaterThanOrEqual(cl - over);
+      expect(r).toBeLessThanOrEqual(cr + over);
+      expect(cr - cl + 1).toBe(t.maxLanes);
     }
     expect(new Set(fitted.edges.map((e) => e[3])).size).toBeGreaterThan(1);
   });
@@ -190,27 +192,27 @@ describe('hyperspace as forks and arches (tuning.hyperspaceArches)', () => {
       expect(r.merges.filter((d) => d > c && d < x!.to + 250), `seed ${seed}: merges`).toEqual([]);
       expect(r.forks.filter((f) => f.d > c - 1 && f.d < x!.to + 250), `seed ${seed}: splits`).toEqual([]);
       expect(r.arches.filter((a) => a.d > c && a.d < x!.to + 250), `seed ${seed}: arches`).toEqual([]);
-      // the road's width does not change across the calm exit and the end
+      // across the calm exit the road only closes lanes, one at a time, and is no wider than the city's by the end
       const out = r.road.filter(([d]) => d >= c && d < x!.to + 250).map(([, w]) => w);
-      expect(new Set(out).size, `seed ${seed}: widths ${[...new Set(out)]}`).toBe(1);
+      for (let i = 1; i < out.length; i++) expect(out[i - 1] - out[i] === 0 || out[i - 1] - out[i] === 1, `seed ${seed}: ${out[i - 1]} to ${out[i]}`).toBe(true);
+      expect(r.road.find(([d]) => d >= x!.to)![1], `seed ${seed}`).toBeLessThanOrEqual(t.maxLanes);
       // and the end is not far on: the merge within 300 m, then the calm stretch
       expect(x!.to - r.dropDist, `seed ${seed}`).toBeLessThan(1000);
     }
   });
 
-  it('goes back to the city\'s width at the first split after the strip, and stays there', () => {
+  it('closes its outer lanes over the calm exit, so the road leaves within the city\'s corridor and stays in it', () => {
     let wide = 0;
     for (const seed of [1, 2, 3, 4, 5, 6]) {
-      const r = ride(300, true, Infinity, seed, true);
+      const r = ride(260, true, Infinity, seed, true);
       const x = r.strips.find((y) => y.to !== Infinity && r.dropDist >= y.from && r.dropDist < y.to)!;
-      const at = (d: number) => r.road.find(([e]) => e >= d)?.[1] ?? 0;
-      if (at(x.to + 10) > t.maxLanes) wide++;
-      const first = r.forks.filter((f) => f.d > x.to).sort((a, b) => a.d - b.d)[0];
-      expect(first, `seed ${seed}: a split after the strip`).toBeDefined();
-      expect(first.d - x.to, `seed ${seed}`).toBeLessThan(1500);
-      for (const [d, w] of r.road) if (d > first.joinD + 10) expect(w, `seed ${seed} at ${d.toFixed(0)}`).toBeLessThanOrEqual(t.maxLanes);
+      if (r.road.find(([d]) => d >= x.calmFrom!)![1] > t.maxLanes) wide++;
+      for (const [d, l, rr, cl, cr] of r.edges) if (d >= x.to) {
+        expect(l, `seed ${seed} at ${d.toFixed(0)}`).toBeGreaterThanOrEqual(cl);
+        expect(rr, `seed ${seed} at ${d.toFixed(0)}`).toBeLessThanOrEqual(cr);
+      }
     }
-    // (some of these runs do leave the strip wider than the city's road, or this shows nothing)
+    // (some of these runs do come to the calm exit wider than the city's road, or this shows nothing)
     expect(wide).toBeGreaterThan(0);
   });
 });

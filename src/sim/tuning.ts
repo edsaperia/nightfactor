@@ -560,10 +560,11 @@ export const tuning = {
    * for archClearSeconds of riding after it. Off: hyperspace as it was.
    * The strip is one flat floor, every road on it only its lane dots (hyperspace.ts). Its entry is calm (the quiet start:
    * no split or pole, the road growing a lane at a time at its edges to archMaxLanes) and so is its exit (the last
-   * archExitCalmSeconds: no split, merge, arch or pole). Between them it is splits and merges taking turns: a merge comes
-   * archMergeMin to archMergeMax metres after each split, from either side, and the corridor (archMaxLanes wide for the
-   * whole run) is moved to lie round the road each time a split is taken (sim.ts rebaseCorridor), so the city is built
-   * round wherever the road leaves the strip.
+   * archExitCalmSeconds: no split, merge, arch or pole, the lanes the road has outside the city's corridor closing a
+   * lane at a time from its edges, closeForExit). Between them it is splits and merges taking turns: a merge comes
+   * archMergeMin to archMergeMax metres after each split, from either side, and the corridor (the city's width, as ever)
+   * is moved to lie round the road each time a split is taken (sim.ts rebaseCorridor), so the city is built round
+   * wherever the road leaves the strip.
    */
   hyperspaceArches: false,
   /** the most lanes a merge makes in the strip with arches (Ed: "increase the max lane number slightly because the numbers are bigger") */
