@@ -1,0 +1,94 @@
+/**
+ * Hyperspace as forks and arches (tuning.hyperspaceArches; Ed, 2026-12-11): the strip forks and merges as the city does;
+ * at each fork an arch over the wider branch pays +1 to every bike that fills it exactly; and no pole stands in an
+ * arch's lanes for archClearSeconds of riding after it ("if you fill an archway you shouldn't crash before you have time
+ * to change").
+ */
+import { describe, expect, it } from 'vitest';
+import { createState, step, STEP, type Obstacle, type Ramp, type SimEvent, type SimState } from '../src/sim/sim';
+import { tuning as base, type Tuning } from '../src/sim/tuning';
+
+const t: Tuning = { ...base, hyperspacePuzzle: true, hyperspaceArches: true, hyperspaceSpeed: true, startScore: 2 ** 35 };
+const PRIMES = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31];
+
+/** Ride; with `fit`, just before each arch be exactly as many bikes as it spans, in its lanes. Hits are not counted. */
+function ride(seconds: number, fit: boolean) {
+  const s: SimState = createState(7, t);
+  const arches = new Map<number, Ramp>();
+  const forks: { d: number; left: number; boundary: number; right: number }[] = [];
+  const poles = new Map<number, Obstacle>();
+  const jumps: SimEvent[] = [];
+  const widths: number[] = [];
+  let inStrip = 0;
+  for (let i = 0; i < seconds / STEP; i++) {
+    if (s.fork && !forks.some((f) => f.d === s.fork!.d)) forks.push({ d: s.fork.d, left: s.fork.left, boundary: s.fork.boundary, right: s.fork.right });
+    for (const r of s.ramps) if (r.arch) arches.set(r.id, r);
+    // (the poles still standing as the bikes reach them: one placed before an arch was there is taken away by it)
+    for (const o of s.obstacles) if (o.kind === 'pole' && o.d - s.dist < 30) poles.set(o.id, { ...o });
+    const next = s.ramps.find((r) => r.arch && !r.passed && r.d > s.dist);
+    if (fit && next && next.d - s.dist < 25) {
+      const k = next.span!;
+      const f = PRIMES.slice(0, k).map((p) => ({ p, e: 1 }));
+      f[0].e = Math.max(1, Math.round(Math.log2(2e10 / f.reduce((a, b) => a * b.p, 1))));
+      s.factors = f;
+      s.score = f.reduce((a, b) => a * Math.pow(b.p, b.e), 1);
+      s.facing = 1;
+      s.lead = s.leadX = next.lane;
+    }
+    // (riding on regardless: what is placed, not how this rider fares)
+    s.alive = true;
+    const ev = step(s, [], t);
+    for (const e of ev) if (e.type === 'jump') jumps.push(e);
+    if (s.hyperspace.some((x) => s.dist >= x.from && s.dist < x.to)) {
+      inStrip++;
+      widths.push(s.roadRight - s.roadLeft + 1);
+    }
+  }
+  return { s, arches: [...arches.values()], forks, poles: [...poles.values()], jumps, widths, inStrip };
+}
+
+describe('hyperspace as forks and arches (tuning.hyperspaceArches)', () => {
+  const fitted = ride(240, true);
+
+  it('forks in the strip, each with an arch over its wider branch', () => {
+    expect(fitted.inStrip).toBeGreaterThan(1000);
+    expect(fitted.arches.length).toBeGreaterThan(4);
+    for (const a of fitted.arches) {
+      const f = fitted.forks.find((x) => Math.abs(x.d - t.archBefore - a.d) < 1e-6);
+      expect(f, `a fork at the arch ${a.id}`).toBeDefined();
+      const wl = f!.boundary - f!.left + 1;
+      const wr = f!.right - f!.boundary;
+      expect(a.span).toBe(Math.max(wl, wr));
+      expect(a.lane).toBe(wl > wr ? f!.left : wr > wl ? f!.boundary + 1 : a.lane);
+    }
+  });
+
+  it('keeps the road from 2 to archMaxLanes lanes, and has no ring rows but its arches', () => {
+    expect(Math.max(...fitted.widths)).toBeLessThanOrEqual(t.archMaxLanes);
+    expect(Math.min(...fitted.widths)).toBeGreaterThanOrEqual(2);
+    expect(fitted.s.ramps.filter((r) => r.ring && !r.arch).length).toBe(0);
+  });
+
+  it('pays +1 to every bike that fills an arch exactly', () => {
+    const paid = fitted.jumps.filter((e) => e.type === 'jump' && e.ramp.arch);
+    expect(paid.length).toBeGreaterThan(3);
+    for (const e of paid) if (e.type === 'jump') expect(e.bikes.length).toBe(e.ramp.span);
+  });
+
+  it('pays nothing to a formation that does not fill it', () => {
+    const { jumps } = ride(120, false);
+    expect(jumps.filter((e) => e.type === 'jump' && e.ramp.arch).length).toBe(0);
+  });
+
+  it('never stands a pole in an arch\'s lanes from just before it to archClearSeconds of riding after', () => {
+    expect(fitted.poles.length).toBeGreaterThan(8);
+    for (const a of fitted.arches) {
+      const v = a.pace!;
+      for (const o of fitted.poles) {
+        if (o.lane < a.lane || o.lane > a.lane + a.span! - 1) continue;
+        const after = o.d - a.d;
+        expect(after > -t.archClearBeforeSeconds * v && after < t.archClearSeconds * v, `pole ${o.id} at ${after.toFixed(0)} m past arch ${a.id}`).toBe(false);
+      }
+    }
+  });
+});

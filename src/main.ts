@@ -397,6 +397,12 @@ if (params.has('cycle')) {
   const c = (params.get('cycle') ?? '').split(',').map(Number).filter((k) => Number.isInteger(k) && k >= 1 && k <= 9);
   tuning.puzzleCycle = c.length ? c : null;
 }
+// ?arches=1: hyperspace as forks and arches (tuning.hyperspaceArches; Ed, 2026-12-11), &archclear=2.5 (seconds clear after
+// an arch), &archpoles=0.5 (the strip's pole density, a share of its even density), &archmax=11 (most lanes). Not carried in a replay code yet.
+if (params.has('arches')) tuning.hyperspaceArches = params.get('arches') !== '0';
+for (const [k, key] of [['archclear', 'archClearSeconds'], ['archpoles', 'archPoleShare'], ['archmax', 'archMaxLanes']] as const) {
+  if (params.has(k) && Number.isFinite(Number(params.get(k)))) tuning[key] = Number(params.get(k));
+}
 if (params.get('ribbon') === 'flat') Object.assign(look.puzzleShape, { sweep: 0, bow: 0, twist: 0, roll: 0, dive: 0, bend: 0 });
 if (params.has('ribbonwidth')) look.ribbonWidth = Number(params.get('ribbonwidth')) || 1;
 // ?rivers=0 (or any share) sets look.rivers, the river crossings. ?river=near puts one just ahead (its near quay 250 m

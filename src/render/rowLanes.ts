@@ -389,7 +389,7 @@ export class RowLanes {
     st.n = 0;
     const seenNow = new Map<number, number>();
     for (const r of ramps) {
-      if (!r.ring || !r.span || r.span < 2) continue;
+      if (!r.ring || !r.span || r.span < 2 || r.arch) continue;
       const offsets = ringOffsets(r, speed);
       const before = offsets[offsets.length - 1] * LINE_BEFORE;
       if (r.d - before - dist > RING_SHOW || r.d + LINE_AFTER - dist < -BEHIND) continue;

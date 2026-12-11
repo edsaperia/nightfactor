@@ -115,6 +115,14 @@ const ROW_BUDGET = 18;
 export const STRIP_BEHIND = ROAD_BEHIND + 30;
 const AHEAD_MIN = -STRIP_BEHIND;
 const AHEAD_MAX = 1000;
+/** a road merging into yours (Ed, 2026-12-11): drawn from this many metres before it meets yours, fading in over the
+ * first JOIN_FADE of them, sliding in from its side over the last JOIN_SLIDE, from its own width and JOIN_GAP aside */
+const JOIN_SHOW = 520;
+/** metres a branch or a merging road is drawn under your road (Ed, 2026-12-11: their surfaces fought where they part) */
+const SIDE_DROP = 0.12;
+const JOIN_FADE = 160;
+const JOIN_SLIDE = 180;
+const JOIN_GAP = 4;
 // (rows packed towards the bikes, 1.7 power: about 1.5 m apart round the bikes, as before the strip reached further back)
 const ALONG = 180;
 const MAX_MARKS = 24;
@@ -1672,6 +1680,35 @@ export class Hyperspace {
   private readonly aheads = new Float32Array(ALONG);
   private readonly main: Ribbon;
   private readonly branches: Ribbon[];
+  /** the roads merging into yours (Ed, 2026-12-11) */
+  private readonly joins: Ribbon[];
+  /**
+   * Set a side ribbon along its samples: `at(d)` its left and right edges, height, lanes, alpha and edge lane at d, or
+   * null where it is not. A sample where it is not stands at the nearest one where it is, unlit, so the ribbon never
+   * stretches from there to somewhere far off (it was parked under the road, and smeared a long slanted streak up to
+   * where the branch began: Ed, 2026-12-11, "Diverging lanes have some graphical issue").
+   */
+  private setRibbon(b: Ribbon, dist: number, edges: boolean, at: (d: number) => [number, number, number, number, number, number] | null): void {
+    const vals: ([number, number, number, number, number, number] | null)[] = [];
+    for (let i = 0; i < ALONG; i++) vals.push(at(dist + this.aheads[i]));
+    let any = false;
+    for (let i = 0; i < ALONG; i++) {
+      let v = vals[i];
+      let lit = true;
+      if (!v) {
+        lit = false;
+        for (let k = 1; k < ALONG && !v; k++) v = vals[i - k] ?? vals[i + k] ?? null;
+      }
+      if (!v) {
+        b.set(i, 0, 0, -50, -this.aheads[i], 1, 0);
+        continue;
+      }
+      const alpha = lit ? v[4] : 0;
+      any ||= alpha > 0;
+      b.set(i, v[0], v[1], v[2], -this.aheads[i], v[3], alpha, v[5]);
+    }
+    b.done(any, edges);
+  }
   private readonly poles: THREE.InstancedMesh;
   private readonly poleMat: THREE.ShaderMaterial;
   private readonly vortex: THREE.Mesh;
@@ -1788,8 +1825,10 @@ export class Hyperspace {
     });
     this.main = new Ribbon(this.mat, this.aheads, this.outerMat, this.curtainMat);
     this.branches = [new Ribbon(this.mat, this.aheads, this.outerMat, this.curtainMat), new Ribbon(this.mat, this.aheads, this.outerMat, this.curtainMat)];
-    this.group.add(this.main.mesh, ...this.branches.map((b) => b.mesh), this.main.outer, ...this.branches.map((b) => b.outer));
-    this.group.add(this.main.curtain, ...this.branches.map((b) => b.curtain));
+    this.joins = [new Ribbon(this.mat, this.aheads, this.outerMat, this.curtainMat), new Ribbon(this.mat, this.aheads, this.outerMat, this.curtainMat)];
+    const sides = [...this.branches, ...this.joins];
+    this.group.add(this.main.mesh, ...sides.map((b) => b.mesh), this.main.outer, ...sides.map((b) => b.outer));
+    this.group.add(this.main.curtain, ...sides.map((b) => b.curtain));
 
     this.poleMat = new THREE.ShaderMaterial({
       vertexShader: POLE_VERT,
@@ -2117,24 +2156,31 @@ export class Hyperspace {
     const splits = p.aux.filter((a) => a.kind === 'split' && a.d < dist + AHEAD_MAX && a.d > dist - 400).slice(0, this.branches.length);
     this.branches.forEach((b, j) => {
       const a = splits[j];
-      let any = false;
-      for (let i = 0; i < ALONG; i++) {
-        const ah = this.aheads[i];
-        const d = dist + ah;
+      this.setRibbon(b, dist, edgeK > 0 && !p.flat, (d) => {
         const at = a && d >= a.d ? p.auxAt(a, d) : null;
-        if (!a || !at) {
-          b.set(i, 0, 0, -50, -ah, 1, 0);
-          continue;
-        }
+        if (!a || !at) return null;
         const lanes = a.joined && d >= a.joined.d ? a.joined : a;
         // The branch not taken fades as it curves away (from one road's width aside to three), so it never crosses the view.
         const across = p.laneToX(lanes.right + 0.5) - p.laneToX(lanes.left - 0.5);
         const away = Math.abs(at.shift) / Math.max(1, across);
         const alpha = voidAt(only, d, wipe) * (1 - Math.min(1, Math.max(0, (away - 1) / 2)) ** 2);
-        any ||= alpha > 0;
-        b.set(i, p.laneToX(lanes.left - 0.5) + at.shift, p.laneToX(lanes.right + 0.5) + at.shift, at.y - 0.02, -ah, lanes.right - lanes.left + 1, alpha, lanes.left - 0.5);
-      }
-      b.done(any, edgeK > 0 && !p.flat);
+        // (a little under your road, SIDE_DROP, so where it peels away from beside it the two surfaces never fight)
+        return [p.laneToX(lanes.left - 0.5) + at.shift, p.laneToX(lanes.right + 0.5) + at.shift, at.y - SIDE_DROP, lanes.right - lanes.left + 1, alpha, lanes.left - 0.5];
+      });
+    });
+    // The roads that merge in (Ed, 2026-12-11: "We don't see merging lanes"): each slides in from its side over the last
+    // JOIN_SLIDE metres before it meets your road, coming out of the void (faded in over JOIN_FADE) from JOIN_SHOW before.
+    const joins = p.aux.filter((a) => a.kind === 'join' && a.d > dist - 20 && a.d - JOIN_SHOW < dist + AHEAD_MAX).slice(0, this.joins.length);
+    this.joins.forEach((b, j) => {
+      const a = joins[j];
+      this.setRibbon(b, dist, edgeK > 0 && !p.flat, (d) => {
+        if (!a || d > a.d || d < a.d - JOIN_SHOW) return null;
+        const across = p.laneToX(a.right + 0.5) - p.laneToX(a.left - 0.5);
+        const u = Math.min(1, (a.d - d) / JOIN_SLIDE);
+        const shift = a.side * (across + JOIN_GAP) * u * u * (3 - 2 * u);
+        const alpha = voidAt(only, d, wipe) * Math.min(1, (d - (a.d - JOIN_SHOW)) / JOIN_FADE);
+        return [p.laneToX(a.left - 0.5) + shift, p.laneToX(a.right + 0.5) + shift, p.lift(d) - SIDE_DROP, a.right - a.left + 1, alpha, a.left - 0.5];
+      });
     });
 
     // colours, live from the palette (its drift carries through)
