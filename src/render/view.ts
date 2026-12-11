@@ -4241,6 +4241,7 @@ export class View {
       aux: roads.aux,
       // (with arches, one field of the strip across the whole corridor, as wide as the most lanes a merge makes: Ed, 2026-12-11)
       field: this.t.hyperspaceArches ? stripField(state, this.t) : null,
+      floor: this.t.hyperspaceArches,
       laneToX: this.laneToX,
       lift: this.lift,
       auxAt: (a, d) => {

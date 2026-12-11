@@ -120,6 +120,8 @@ const AHEAD_MAX = 1000;
 const JOIN_SHOW = 520;
 /** metres a branch or a merging road is drawn under your road (Ed, 2026-12-11: their surfaces fought where they part) */
 const SIDE_DROP = 0.12;
+/** lanes of floor past the corridor's outer lanes either side, on one floor (HyperspaceScene.floor) */
+const FLOOR_MARGIN = 1;
 const JOIN_FADE = 160;
 const JOIN_SLIDE = 180;
 const JOIN_GAP = 4;
@@ -1599,6 +1601,8 @@ export interface HyperspaceScene {
   aux: readonly AuxRoad[];
   /** one field of the strip across the corridor (its lane edges), or each ribbon its own (Ribbon.field_) */
   field?: [number, number] | null;
+  /** the strip is one flat floor across `field`, and every road on it (yours, a branch, one merging in) only its lane dots */
+  floor?: boolean;
   laneToX: (lane: number) => number;
   lift: (d: number) => number;
   /** where a branch's road is drawn at d: its sideways shift and height, or null where it is not drawn */
@@ -1713,11 +1717,16 @@ export class Hyperspace {
    * stretches from there to somewhere far off (it was parked under the road, and smeared a long slanted streak up to
    * where the branch began: Ed, 2026-12-11, "Diverging lanes have some graphical issue").
    */
-  private setRibbon(b: Ribbon, dist: number, edges: boolean, at: (d: number) => [number, number, number, number, number, number] | null): void {
+  private setRibbon(b: Ribbon, dist: number, edges: boolean, at: (d: number) => [number, number, number, number, number, number] | null, hide = false): void {
     const vals: ([number, number, number, number, number, number] | null)[] = [];
     for (let i = 0; i < ALONG; i++) vals.push(at(dist + this.aheads[i]));
     // (kept for the lane dots, rowLanes.ts addSides: where this ribbon is, sample by sample)
     this.sides.push({ dist, aheads: this.aheads, vals });
+    // (on one floor its road is its lane dots only, and the ribbon is not drawn)
+    if (hide) {
+      b.done(false, edges);
+      return;
+    }
     let any = false;
     for (let i = 0; i < ALONG; i++) {
       let v = vals[i];
@@ -2172,13 +2181,15 @@ export class Hyperspace {
     // the ribbons: the road you are on, and the branches of a fork
     for (const r of [this.main, ...this.branches, ...this.joins]) r.field_ = p.field ?? null;
     this.sides = [];
+    const floor = p.floor ? p.field ?? null : null;
     let anyMain = false;
     for (let i = 0; i < ALONG; i++) {
       const a = this.aheads[i];
       const d = dist + a;
       const alpha = voidAt(only, d, wipe);
       anyMain ||= alpha > 0;
-      const e = edgesAt(p.road, d);
+      // (one floor across the corridor, whatever your road's lanes: Ed, 2026-12-11, "one flat floor and roads are just lane dots")
+      const e = floor ? { left: floor[0] + 0.5 - FLOOR_MARGIN, right: floor[1] - 0.5 + FLOOR_MARGIN } : edgesAt(p.road, d);
       this.main.set(i, p.laneToX(e.left - 0.5), p.laneToX(e.right + 0.5), p.lift(d) - 0.02, -a, e.right - e.left + 1, alpha, e.left - 0.5);
     }
     this.main.done(anyMain, edgeK > 0 && !p.flat);
@@ -2195,7 +2206,7 @@ export class Hyperspace {
         const alpha = voidAt(only, d, wipe) * (1 - Math.min(1, Math.max(0, (away - 1) / 2)) ** 2);
         // (a little under your road, SIDE_DROP, so where it peels away from beside it the two surfaces never fight)
         return [p.laneToX(lanes.left - 0.5) + at.shift, p.laneToX(lanes.right + 0.5) + at.shift, at.y - SIDE_DROP, lanes.right - lanes.left + 1, alpha, lanes.left - 0.5];
-      });
+      }, !!floor);
     });
     // The roads that merge in (Ed, 2026-12-11: "We don't see merging lanes"): each slides in from its side over the last
     // JOIN_SLIDE metres before it meets your road, coming out of the void (faded in over JOIN_FADE) from JOIN_SHOW before.
@@ -2209,7 +2220,7 @@ export class Hyperspace {
         const shift = a.side * (across + JOIN_GAP) * u * u * (3 - 2 * u);
         const alpha = voidAt(only, d, wipe) * Math.min(1, (d - (a.d - JOIN_SHOW)) / JOIN_FADE);
         return [p.laneToX(a.left - 0.5) + shift, p.laneToX(a.right + 0.5) + shift, p.lift(d) - SIDE_DROP, a.right - a.left + 1, alpha, a.left - 0.5];
-      });
+      }, !!floor);
     });
 
     // colours, live from the palette (its drift carries through)
