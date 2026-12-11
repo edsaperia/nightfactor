@@ -163,7 +163,7 @@ describe('river crossings over seeded runs', () => {
     // rule that changes a row moves them. With the giant mechs and lifts counted open, rules 10, these twelve runs had a
     // crossing every 8.6 km rather than about 7; the river's own rules are unchanged. Register #12, "Forks share the
     // obstacle rows' random numbers". Likewise riders keeping the last lane through, rules 14: off here.)
-    const t = { ...baseTuning, mechGiants: 0, liftOpens: false, riderKeepsWay: false };
+    const t = { ...baseTuning, mechGiants: 0, liftOpens: false, riderKeepsWay: false, passable: false, wideKeepsOpen: false };
     const s: SimState = createState(seed, t);
     const planner = new RiverPlanner();
     const forks = new Map<number, number>();
@@ -254,7 +254,8 @@ describe('a bridge is as wide as the road that crosses it (Ed, 2026-12-10, seed 
     // So a bridge built for the road where it starts fits that road all the way across.
     let crossed = 0;
     let narrower = 0;
-    for (const seed of [6046, 1, 2, 3]) {
+    // (five seeds: crossings follow the merges, and since the one fairness check, rules 20, four gave five crossings)
+    for (const seed of [6046, 1, 2, 3, 4]) {
       const t = { ...baseTuning };
       const s: SimState = createState(seed, t);
       const planner = new RiverPlanner();

@@ -69,7 +69,7 @@ describe('a ramp\'s lane is clear for the whole flight', () => {
   it('the old fixed 40 m did let things stand where a fast jumper lands (the test can fail)', () => {
     let blocked = 0;
     for (const seed of [3, 11, 77, 1234]) {
-      for (const r of landings(seed, often(1000, { rampLandingClear: 0, mechStomp: 0, mechLift: 0 }), 150, 0.4)) if (r.inTheWay.length) blocked++;
+      for (const r of landings(seed, often(1000, { rampLandingClear: 0, mechStomp: 0, mechLift: 0, passable: false, wideKeepsOpen: false }), 150, 0.4)) if (r.inTheWay.length) blocked++;
     }
     expect(blocked).toBeGreaterThan(0);
   });
