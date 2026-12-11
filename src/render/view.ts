@@ -3537,7 +3537,7 @@ export class View {
       this.laneToX, this.lift, (x, ahead) => this.hyperspace.skirtAt(x, ahead),
     );
     // (with arches, your road as you are lined up for it, past a fork not yet taken, as the strip draws it)
-    this.rowLanes.update(this.t.hyperspacePuzzle, this.t.hyperspaceArches ? roads.road : state.road, state.hyperspace, state.ramps, state.factors.map((_, i) => state.leadX + state.facing * i), dist, state.speed, dt, this.lane, this.laneToX, this.lift);
+    this.rowLanes.update(this.t.hyperspacePuzzle, this.t.hyperspaceArches ? roads.road : state.road, state.hyperspace, state.ramps, state.factors.map((_, i) => state.leadX + state.facing * i), dist, state.speed, dt, this.lane, this.laneToX, this.lift, this.t.hyperspaceArches);
     // the lane dots on the side ribbons as the strip drew them this frame (the branch not taken, the roads merging in)
     if (this.t.hyperspaceArches) this.rowLanes.addSides(this.t.hyperspacePuzzle, this.hyperspace.sides, dist);
     this.wrecks.update(dist, dt, this.bursts, !state.alive || this.wipeShot, this.lift);

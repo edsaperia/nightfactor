@@ -343,14 +343,15 @@ export class RowLanes {
   update(
     on: boolean, road: readonly RoadSegment[], strips: readonly { from: number; to: number }[], ramps: readonly Ramp[], bikeLanes: readonly number[],
     dist: number, speed: number, dt: number, laneWidth: number, laneToX: (lane: number) => number, lift: (d: number) => number,
+    outer = false,
   ): void {
     this.time += dt;
-    this.updateLanes(on, road, strips, dist, laneToX, lift);
+    this.updateLanes(on, road, strips, dist, laneToX, lift, outer);
     this.updateChevrons(ramps, bikeLanes, dist, speed, dt, laneWidth, laneToX, lift);
   }
 
   private updateLanes(on: boolean, road: readonly RoadSegment[], strips: readonly { from: number; to: number }[], dist: number,
-    laneToX: (lane: number) => number, lift: (d: number) => number): void {
+    laneToX: (lane: number) => number, lift: (d: number) => number, outer = false): void {
     const st = this.lanes;
     st.n = 0;
     if (on) {
@@ -373,7 +374,10 @@ export class RowLanes {
           const b = Math.min(b0, i + 1 < road.length ? road[i + 1].d : Infinity);
           if (!(b > a)) continue;
           const prev = i > 0 ? road[i - 1] : null;
-          for (const e of laneEdges(seg.left, seg.right)) {
+          // (on one flat floor the road has no edge of its own, so its two outer lines are drawn as well, as a side
+          // road's are: Ed, 2026-12-11, "the number of lanes doesn't match up between main and branches")
+          const edges = outer ? [seg.left - 0.5, ...laneEdges(seg.left, seg.right), seg.right + 0.5] : laneEdges(seg.left, seg.right);
+          for (const e of edges) {
             // (a line new with this stretch, where a lane grew at the edge, fades in as the ribbon grows out to it)
             const fresh = prev !== null && (e < prev.left || e > prev.right);
             // (drawn under a jump's chevrons too: Ed, 2026-12-09, "where chevrons are drawn, keep drawing lines as well")
