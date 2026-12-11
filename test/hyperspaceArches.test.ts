@@ -16,7 +16,7 @@ function ride(seconds: number, fit: boolean, dropAt = Infinity) {
   const s: SimState = createState(7, t);
   const arches = new Map<number, Ramp>();
   const forks: { d: number; left: number; boundary: number; right: number; joinD: number; joins: { side: number; lanes: number }[] }[] = [];
-  const edges: [number, number, number][] = [];
+  const edges: [number, number, number, number, number][] = [];
   const poles = new Map<number, Obstacle>();
   const jumps: SimEvent[] = [];
   const widths: number[] = [];
@@ -48,7 +48,7 @@ function ride(seconds: number, fit: boolean, dropAt = Infinity) {
     const ev = step(s, [], t);
     for (const x of s.hyperspace) strips.set(x.from, { from: x.from, quietTo: x.quietTo, to: x.to, calmFrom: x.calmFrom });
     road.push([s.dist, s.roadRight - s.roadLeft + 1]);
-    edges.push([s.dist, s.roadLeft, s.roadRight]);
+    edges.push([s.dist, s.roadLeft, s.roadRight, s.corridorLeft, s.corridorRight]);
     for (const e of ev) if (e.type === 'jump') jumps.push(e);
     if (s.hyperspace.some((x) => s.dist >= x.from && s.dist < x.to)) {
       inStrip++;
@@ -131,27 +131,32 @@ describe('hyperspace as forks and arches (tuning.hyperspaceArches)', () => {
     }
   });
 
-  it('merges a road into each branch from a side with room, a while after the split, and keeps the road within the corridor', () => {
+  it('merges a road into each branch from either side a while after the split, the corridor moving to lie round the road', () => {
     const inStrip = fitted.forks.filter((f) => fitted.strips.some((x) => f.d > x.from && f.d < x.to));
     expect(inStrip.length).toBeGreaterThanOrEqual(4);
     for (const f of inStrip) {
-      for (const j of f.joins) expect(j.lanes).toBeGreaterThanOrEqual(1);
+      for (const j of f.joins) expect(j.lanes).toBeGreaterThanOrEqual(2);
       expect(f.joinD - f.d).toBeGreaterThanOrEqual(t.archMergeMin);
     }
     expect(new Set(inStrip.flatMap((f) => f.joins.map((j) => j.side))).size).toBe(2);
-    const s = fitted.s;
-    for (const [, l, r] of fitted.edges) {
-      expect(l).toBeGreaterThanOrEqual(s.corridorLeft);
-      expect(r).toBeLessThanOrEqual(s.corridorRight);
+    // the road is always within the corridor as it is then, which keeps its width and moves (rebaseCorridor)
+    for (const [, l, r, cl, cr] of fitted.edges) {
+      expect(l).toBeGreaterThanOrEqual(cl);
+      expect(r).toBeLessThanOrEqual(cr);
+      expect(cr - cl + 1).toBe(t.archMaxLanes);
     }
+    expect(new Set(fitted.edges.map((e) => e[3])).size).toBeGreaterThan(1);
   });
 
-  it('takes the road back within the corridor where the strip ends', () => {
+  it('leaves the strip within the corridor, which has stopped moving by its calm exit', () => {
     const left = ride(150, true, 90);
     const x = left.strips.find((y) => y.to !== Infinity)!;
-    for (const [d, l, r] of left.edges) if (d > x.to + 50) {
-      expect(l).toBeGreaterThanOrEqual(left.s.corridorLeft);
-      expect(r).toBeLessThanOrEqual(left.s.corridorRight);
+    // (and the corridor does not move once the strip's calm exit has begun, where the city comes into sight)
+    const after = left.edges.filter(([d]) => d > x.calmFrom!);
+    for (const [, l, r, cl, cr] of after) {
+      expect(l).toBeGreaterThanOrEqual(cl);
+      expect(r).toBeLessThanOrEqual(cr);
+      expect(cl).toBe(after[0][3]);
     }
   });
 });

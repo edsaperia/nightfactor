@@ -848,6 +848,9 @@ const MARKET_DEBRIS: [THREE.Color, number, number][] = [
 const MARKET_BULB = new THREE.Color(2.0, 1.2, 0.5);
 
 /** The corridor's lane edges in the strip with arches: the city's corridor and as many lanes either side as archMaxLanes needs. */
+/** how fast laneShift eases out, per second (a moved corridor is all but settled in three seconds) */
+const LANE_SHIFT_RATE = 1.5;
+
 function stripField(state: SimState, t: Tuning): [number, number] {
   const extra = Math.max(0, Math.ceil((t.archMaxLanes - (state.corridorRight - state.corridorLeft + 1)) / 2));
   return [state.corridorLeft - extra - 0.5, state.corridorRight + extra + 0.5];
@@ -1007,6 +1010,12 @@ export class View {
   /** the live colours the bikes were last painted in (see liveColorVersion) */
   private painted = -1;
   private roadCentre = 0;
+  /**
+   * Lanes everything drawn by lane still stands off its place in the corridor, after the rules moved the corridor to lie
+   * round the road (sim.ts rebaseCorridor, a split taken in hyperspace with arches): nothing jumps when the corridor
+   * moves, and this eases to nothing (LANE_SHIFT_RATE), sliding the floor and the unseen city across under the road.
+   */
+  private laneShift = 0;
   /** the front bike of each lane lights the road ahead of itself (headlights.ts) */
   private headlights = new Headlights();
   private lampColor = new THREE.Color();
@@ -1290,6 +1299,7 @@ export class View {
     this.wrecks.clear();
     this.world.laneOrigin = state.corridorLeft;
     this.roadCentre = (state.corridorLeft + state.corridorRight) / 2;
+    this.laneShift = 0;
     this.crashTime = -1;
     this.leapPending = false;
     this.entryLeap = false;
@@ -1761,7 +1771,9 @@ export class View {
    * eased with how far into the void the camera is. Every lanes-to-metres conversion in the drawing goes through it.
    */
   private lane = 0;
-  private laneToX = (lane: number): number => (lane - this.roadCentre) * this.lane;
+  private laneToX = (lane: number): number => (lane - this.roadCentre + this.laneShift) * this.lane;
+  /** where a lane of the corridor itself lies (the strip's floor, the city's frame): laneToX less the shift still easing out */
+  private corridorToX = (lane: number): number => (lane - this.roadCentre) * this.lane;
 
   handle(events: readonly SimEvent[], state: SimState): void {
     this.director.handle(events, state);
@@ -3427,6 +3439,18 @@ export class View {
     this.bloom.threshold = look.bloomThreshold;
     this.renderer.toneMappingExposure = look.exposure;
 
+    // the rules moved the corridor (a split taken in hyperspace with arches): taken up at once, the lanes held where they
+    // were drawn and eased across after
+    const corridorMid = (state.corridorLeft + state.corridorRight) / 2;
+    if (corridorMid !== this.roadCentre) {
+      this.laneShift += corridorMid - this.roadCentre;
+      this.roadCentre = corridorMid;
+      this.world.laneOrigin = state.corridorLeft;
+    }
+    if (this.laneShift !== 0) {
+      this.laneShift *= Math.exp(-Math.max(0, dt) * LANE_SHIFT_RATE);
+      if (Math.abs(this.laneShift) < 1e-3) this.laneShift = 0;
+    }
     const roads = roadView(state);
     this.sideRoads = roads.aux;
     let drops = (this.drops = this.dropPlanner.update(state, this.t, look.drops, dt));
@@ -3794,7 +3818,7 @@ export class View {
       let fallPitch = 0;
       let above = 0;
       if (drops.size) {
-        const lane = slot.x / this.lane + this.roadCentre;
+        const lane = slot.x / this.lane + this.roadCentre - this.laneShift;
         const jag = (f: number) => laneJag(lane, f);
         const h = rideElevation(roads.road, dist, roads.aux, drops, jag);
         above = Math.max(0, h - roadElevation(roads.road, dist, roads.aux, drops));
@@ -4119,7 +4143,7 @@ export class View {
       open: this.crossings.length ? cityOpen(dist, this.crossings) : 0,
       drawbridge: this.crossings.length && drawbridgeAt(dist, this.crossings, 160) ? 1 : 0,
       drawbridgeLift: this.crossings.length ? bridgeLift(dist, this.crossings) : 0,
-      goreX: fork ? (fork.boundary + 0.5 - this.roadCentre) * this.lane : null,
+      goreX: fork ? this.laneToX(fork.boundary + 0.5) : null,
     }, dt);
     const amount = THREE.MathUtils.clamp(cinematic.amount, 0, 1);
     this.sideW = 0;
@@ -4244,6 +4268,7 @@ export class View {
       // (with arches, one field of the strip across the whole corridor, as wide as the most lanes a merge makes: Ed, 2026-12-11)
       field: this.t.hyperspaceArches ? stripField(state, this.t) : null,
       floor: this.t.hyperspaceArches,
+      floorToX: this.corridorToX,
       laneToX: this.laneToX,
       lift: this.lift,
       auxAt: (a, d) => {

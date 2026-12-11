@@ -44,7 +44,7 @@ describe('the wider ribbon: drawn lane width', () => {
     // city's (how far it has widened), read the tuning's width directly.
     const direct = src.split('\n').filter((l: string) => l.includes('this.t.laneWidth'));
     for (const l of direct) expect(l).toMatch(/setModelLane|new (Ramps|Walls|RunUps|RingRows|BrokenDecks)|this\.lane = this\.t\.laneWidth|this\.lane \/ this\.t\.laneWidth/);
-    expect(src).toMatch(/private laneToX = \(lane: number\): number => \(lane - this\.roadCentre\) \* this\.lane;/);
+    expect(src).toMatch(/private laneToX = \(lane: number\): number => \(lane - this\.roadCentre \+ this\.laneShift\) \* this\.lane;/);
     expect(src).toMatch(/this\.rings\.laneWidth = this\.lane;/);
   });
 });

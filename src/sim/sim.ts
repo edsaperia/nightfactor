@@ -253,6 +253,11 @@ export interface Fork {
   joins: { left: RoadJoin; right: RoadJoin };
   /** the branch taken is the lead bike's, not the majority's (tuning.forkMajority off: the rule before question 523) */
   byLead?: boolean;
+  /**
+   * A split in the strip with arches: its merges come in from either side whatever room the corridor has, and when it
+   * is taken the corridor is moved to lie round the road it makes (rebaseCorridor; Ed, 2026-12-11).
+   */
+  free?: boolean;
 }
 export interface RoadJoin {
   side: -1 | 1;
@@ -726,11 +731,25 @@ export interface Stretch {
 export const POLE_LEVEL = Infinity;
 
 /**
+ * Move the corridor (the lanes the city's road keeps within) to lie round a road, as near its middle as whole lanes
+ * allow, its width unchanged. The corridor is only numbers to the rules; the drawing slides the city's frame across
+ * to it while the city is out of sight (view.ts laneShift).
+ */
+function rebaseCorridor(s: SimState, r: { left: number; right: number }): void {
+  const room = s.corridorRight - s.corridorLeft + 1;
+  const left = r.left - Math.floor(Math.max(0, room - (r.right - r.left + 1)) / 2);
+  s.corridorLeft = left;
+  s.corridorRight = left + room - 1;
+}
+
+/**
  * From d on, the road goes back within the city's corridor (hyperspace may have widened it past it, to
  * hyperspaceMaxLanes): a stretch starting at d, as the road there but no wider than the corridor, and every later stretch
  * held within it too. Where hyperspace ends, and at a wipeout. Nothing changes if the road is within it already.
  */
 function narrowToCity(s: SimState, d: number): void {
+  // (a free split still ahead settles the corridor itself when it is taken: takeFork)
+  if (s.fork?.free) return;
   const within = (r: RoadSegment) => r.left >= s.corridorLeft && r.right <= s.corridorRight;
   const at = roadAt(s, d);
   const later = s.road.filter((r) => r.d > d);
@@ -1122,6 +1141,16 @@ function wipeOut(s: SimState, t: Tuning, events: SimEvent[], obstacle: Obstacle 
   if (s.hyperspace.length) {
     s.hyperspace = s.hyperspace.filter((x) => x.from <= s.dist);
     for (const x of s.hyperspace) if (x.to > s.dist) { x.to = s.dist; x.wipe = true; }
+    // (a free split still ahead is a city fork now: each merge from the side with more room in the corridor, and no wider)
+    if (s.fork?.free) {
+      const f = s.fork;
+      delete f.free;
+      for (const [j, l, r] of [[f.joins.left, f.left, f.boundary], [f.joins.right, f.boundary + 1, f.right]] as const) {
+        const roomLeft = l - s.corridorLeft, roomRight = s.corridorRight - r;
+        j.side = roomLeft > roomRight ? -1 : 1;
+        j.lanes = Math.max(1, Math.min(j.lanes, Math.max(roomLeft, roomRight)));
+      }
+    }
     if (t.hyperspace) narrowToCity(s, s.dist + 30);
     ringsFollowStrip(s, t);
   }
@@ -1251,17 +1280,16 @@ function planRoad(s: SimState, t: Tuning): void {
       const reach = t.hyperspaceArches ? [t.archMergeMin, t.archMergeMax] : [t.connectorMin, t.connectorMax];
       const wide = t.hyperspace && inHyperspace(s, d + reach[1]) && inHyperspace(s, d + reach[0]);
       const wideMost = t.hyperspaceArches ? t.archMaxLanes : t.hyperspaceMaxLanes;
-      // (with arches the corridor is as wide as the most lanes, so a merge has all its room within it)
+      // With arches a split in the strip is free of the corridor: the road may go anywhere across the floor, and the
+      // corridor follows it (rebaseCorridor), so the city is built round wherever the road leaves the strip (Ed,
+      // 2026-12-11: "Can't we rebase onto the lanes we have?"). Its merge comes in from either side.
       const arched = wide && t.hyperspaceArches;
-      const extra = arched ? 0 : wide ? Math.max(0, Math.ceil((wideMost - (s.corridorRight - s.corridorLeft + 1)) / 2)) : 0;
+      const extra = wide && !arched ? Math.max(0, Math.ceil((wideMost - (s.corridorRight - s.corridorLeft + 1)) / 2)) : 0;
       const joinFor = (left: number, right: number): RoadJoin => {
         const width = right - left + 1;
-        const roomLeft = left - (s.corridorLeft - extra);
-        const roomRight = s.corridorRight + extra - right;
-        // With arches the merge comes in from either side that has room for two lanes (Ed, 2026-12-11: "It could be
-        // either"), else from the roomier; the drawing holds it back until the branch not taken is out of sight.
-        const either = arched ? roomLeft >= 2 && roomRight >= 2 : roomLeft === roomRight;
-        const side: -1 | 1 = either ? (chance(s.rng, 0.5) ? -1 : 1) : roomLeft > roomRight ? -1 : 1;
+        const roomLeft = arched ? Infinity : left - (s.corridorLeft - extra);
+        const roomRight = arched ? Infinity : s.corridorRight + extra - right;
+        const side: -1 | 1 = roomLeft === roomRight ? (chance(s.rng, 0.5) ? -1 : 1) : roomLeft > roomRight ? -1 : 1;
         const room = side < 0 ? roomLeft : roomRight;
         const fewest = Math.max(2, t.minLanes - width);
         const most = Math.max(fewest, (wide ? wideMost : t.maxLanes) - width);
@@ -1284,6 +1312,7 @@ function planRoad(s: SimState, t: Tuning): void {
         joins: { left: joinFor(road.left, boundary), right: joinFor(boundary + 1, road.right) },
       };
       if (!t.forkMajority) s.fork.byLead = true;
+      if (arched) s.fork.free = true;
       // In hyperspace a fork changes no level (Ed, 2026-12-08: "a broken ribbon 'overpass' falling to a lower level ...
       // shouldn't be in there"): the strip floats in the void, so its branches part sideways only. The numbers are drawn
       // all the same, so the rest of a seeded run is as it would have been.
@@ -1397,8 +1426,7 @@ export function headingFor(s: SimState): 'left' | 'right' {
  */
 function forkSideRoads(f: Fork, heading: 'left' | 'right'): AuxRoad[] {
   const all = forkBranches(f);
-  // (a branch with no merge, lanes 0, has no joining road: hyperspaceArches)
-  return [all[heading].other, all[heading].joining, all[heading === 'left' ? 'right' : 'left'].joining].filter((a) => a.right >= a.left);
+  return [all[heading].other, all[heading].joining, all[heading === 'left' ? 'right' : 'left'].joining];
 }
 
 /**
@@ -1420,6 +1448,7 @@ function takeFork(s: SimState, t: Tuning, events: SimEvent[]): void {
   s.fork = null;
   s.road.push(b.road, b.joined);
   s.aux.push(...forkSideRoads(f, heading));
+  if (f.free) rebaseCorridor(s, b.joined);
   // A merge widened in hyperspace still goes back within the city's corridor where hyperspace ends (once that is placed).
   if (t.hyperspace) for (const x of s.hyperspace) if (x.to !== Infinity && x.to > s.dist) narrowToCity(s, x.to);
   s.nextForkD = f.joinD + s.forkGap;
@@ -3378,6 +3407,8 @@ function planHyperspace(s: SimState, t: Tuning): void {
  * clear stretches are the same either way, so nothing else on the road changes.
  */
 export function ringsFollowStrip(s: SimState, t: Tuning): void {
+  // (an arch is the strip's alone: one left outside it, by a wipeout, is gone, not a jump ramp at a fork's mouth)
+  if (s.ramps.some((r) => r.arch && !r.passed && !inHyperspace(s, r.d))) s.ramps = s.ramps.filter((r) => !r.arch || r.passed || inHyperspace(s, r.d));
   for (const r of s.ramps) {
     if (r.passed) continue;
     const ring = t.hyperspace && t.hyperspaceRings && inHyperspace(s, r.d);

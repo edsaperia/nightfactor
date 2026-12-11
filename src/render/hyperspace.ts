@@ -1607,6 +1607,8 @@ export interface HyperspaceScene {
   field?: [number, number] | null;
   /** the strip is one flat floor across `field`, and every road on it (yours, a branch, one merging in) only its lane dots */
   floor?: boolean;
+  /** where a lane of the floor lies across (the corridor's own place, apart from laneToX while a moved corridor settles) */
+  floorToX?: (lane: number) => number;
   laneToX: (lane: number) => number;
   lift: (d: number) => number;
   /** where a branch's road is drawn at d: its sideways shift and height, or null where it is not drawn */
@@ -2196,7 +2198,8 @@ export class Hyperspace {
       anyMain ||= alpha > 0;
       // (one floor across the corridor, whatever your road's lanes: Ed, 2026-12-11, "one flat floor and roads are just lane dots")
       const e = floor ? { left: floor[0] + 0.5 - FLOOR_MARGIN, right: floor[1] - 0.5 + FLOOR_MARGIN } : edgesAt(p.road, d);
-      this.main.set(i, p.laneToX(e.left - 0.5), p.laneToX(e.right + 0.5), p.lift(d) - 0.02, -a, e.right - e.left + 1, alpha, e.left - 0.5);
+      const fx = floor && p.floorToX ? p.floorToX : p.laneToX;
+      this.main.set(i, fx(e.left - 0.5), fx(e.right + 0.5), p.lift(d) - 0.02, -a, e.right - e.left + 1, alpha, e.left - 0.5);
     }
     this.main.done(anyMain, edgeK > 0 && !p.flat);
     const splits = p.aux.filter((a) => a.kind === 'split' && a.d < dist + AHEAD_MAX && a.d > dist - 400).slice(0, this.branches.length);
