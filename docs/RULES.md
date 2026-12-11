@@ -331,11 +331,11 @@ The road starts with six lanes, and every kilometre or so it forks.
 
 A hatched wedge grows along the dividing line as you approach.
 
-**Majority rules** (Ed, 2026-12-08, question 523): you take the branch with more of your riders lined up for it (each rider of a pack counts, so a 2 carrying three riders outweighs a 5 and a 3); on a tie, the branch your lead bike is on. Any of your bikes on the other side of the divide are lost, the lead bike too if it is in the minority: the score is divided by their primes (riders and all), they ride on up the branch not taken, out of sight as it bends away behind the towers (no wreck), and the new lead bike is the formation's lead bike among those left, in its own lane.
+**The larger number takes the branch** (Ed, 2026-12-11, question 604; rules 21, `forkLarger`): you take the branch whose bikes lined up for it leave the larger number: the product of their numbers, riders and powers and all (a 2 carrying three riders counts 8; a jumped bike, the number it carries). So an 11 alone outweighs a 3 and a 2 (6), and a 31 alone a 5, a 3 and a 2 (30), where the majority went the other way. On a tie, the branch your lead bike is on. Any of your bikes on the other side of the divide are lost, the lead bike too if its side leaves the smaller number: the score is divided by their primes (riders and all), they ride on up the branch not taken, out of sight as it bends away behind the towers (no wreck), and the new lead bike is the formation's lead bike among those left, in its own lane.
 
 Which side counts is read from the lanes the bikes are steering for, the same reading the road drawn ahead, the camera and the branch taken all use, so what you see lined up ahead is the branch you get.
 
-`forkMajority: false` in `tuning.ts` brings back the old rule (the lead bike's side, whatever the rest), and a seeded run is then exactly as before.
+Before it, **majority rules** (Ed, 2026-12-08, question 523; rules 20 and older, which codes made then still play with): the branch with more of your riders lined up for it (each rider of a pack counted, so a 2 carrying three riders outweighed a 5 and a 3), the lead bike's on a tie. Before that, the lead bike's side, whatever the rest: `forkMajority: false` in `tuning.ts` brings that back, and a seeded run is then exactly as it was.
 
 One branch of every fork is a ramp up or down a level (roads run on the ground or one or two levels above it); the other carries straight on. Your branch (at least two lanes) runs on for a few hundred metres, then another road on the same level slides in from the side and merges with it, giving a road of four to nine lanes again.
 
@@ -666,3 +666,4 @@ A replay code (the pause screen's, played back with `?replay=`; [SCREENS](SCREEN
 | 18 | a rider or car keeping the last lane through judges a mech's foot as it will be when you meet it (`wayFeet`) | a foot not yet moved judged as it stands |
 | 19 | the standing stomping machine off the roster: no standing mech keeps a moving foot or its beacons, only walkers (`mechStandFoot` 0; `STOMPER_RULES`) | a fifth of them (0.2; rules 12 and older, every one) |
 | 20 | the one fairness check: every placement and every rider's and car's decision asks whether the road can still be got through (question 598; `passable`, markets left out; `PASS_RULES`), and a row keeps a long vehicle's open lanes (`wideKeepsOpen`) | each feature's own checks as they were |
+| 21 | at a fork, the branch taken is the side whose bikes leave the larger number (question 604; `forkLarger`; `LARGER_RULES`) | the majority of riders' side |

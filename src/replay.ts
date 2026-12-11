@@ -64,9 +64,13 @@ const VERSION_PUZZLE = 2;
  * and its spinning beacons, only walkers do (tuning.mechStandFoot 0; Ed, 2026-12-10: "Original stomping machine with
  * spinning light: remove this from the roster"; STOMPER_RULES). 20: the one fairness check, every placement and every
  * rider's and car's decision asking whether the road can still be got through (tuning.passable, src/sim/passable.ts;
- * Ed, 2026-12-10, question 598), and rows keep a wide vehicle's open lanes (tuning.wideKeepsOpen).
+ * Ed, 2026-12-10, question 598), and rows keep a wide vehicle's open lanes (tuning.wideKeepsOpen). 21: at a fork, the
+ * branch taken is the side whose bikes leave the larger number, not the majority of riders' (tuning.forkLarger; Ed,
+ * 2026-12-11, question 604; LARGER_RULES).
  */
-export const RULES = 20;
+export const RULES = 21;
+/** The rules from which the branch taken at a fork is the side leaving the larger number (older codes: the majority's). */
+export const LARGER_RULES = 21;
 /** The rules from which the one fairness check stands (older codes: each feature's own checks, as they were). */
 export const PASS_RULES = 20;
 /** The rules from which a code's obstacle-mix options carry how often cone columns come (older: none). */
@@ -85,7 +89,7 @@ export function olderRules(rules: number): Partial<Tuning> {
   // (no moving traffic before rules 5)
   const noFeet: Partial<Tuning> = { ...(rules < 3 ? { mechStomp: 0, mechLift: 0 } : {}), ...(rules < 5 ? { carTraffic: 0 } : {}) };
   // (Before rules 7 no long vehicle lay on a diagonal across two lanes, nor across three or four.)
-  const noDiagonals: Partial<Tuning> = { ...(rules < 7 ? { diagonalPairs: 0, wideVehicles: 0 } : {}), ...(rules < 9 ? { duelPairs: 0 } : {}), ...(rules < 10 ? { mechGiants: 0, liftOpens: false } : {}), ...(rules < 11 ? { mergeFair: false } : {}), ...(rules < 13 ? { mechStandFoot: 1 } : rules < STOMPER_RULES ? { mechStandFoot: 0.2 } : {}), ...(rules < 12 ? { mechWalk: 0 } : {}), ...(rules < 14 ? { riderKeepsWay: false } : {}), ...(rules < CONE_RULES ? { coneEvery: 0 } : {}), ...(rules < 16 ? { mechPairs: 0 } : {}), ...(rules < MARKET_RULES ? { marketEvery: 0 } : {}), ...(rules < 18 ? { wayFeet: false } : {}), ...(rules < PASS_RULES ? { passable: false, wideKeepsOpen: false } : {}) };
+  const noDiagonals: Partial<Tuning> = { ...(rules < 7 ? { diagonalPairs: 0, wideVehicles: 0 } : {}), ...(rules < 9 ? { duelPairs: 0 } : {}), ...(rules < 10 ? { mechGiants: 0, liftOpens: false } : {}), ...(rules < 11 ? { mergeFair: false } : {}), ...(rules < 13 ? { mechStandFoot: 1 } : rules < STOMPER_RULES ? { mechStandFoot: 0.2 } : {}), ...(rules < 12 ? { mechWalk: 0 } : {}), ...(rules < 14 ? { riderKeepsWay: false } : {}), ...(rules < CONE_RULES ? { coneEvery: 0 } : {}), ...(rules < 16 ? { mechPairs: 0 } : {}), ...(rules < MARKET_RULES ? { marketEvery: 0 } : {}), ...(rules < 18 ? { wayFeet: false } : {}), ...(rules < PASS_RULES ? { passable: false, wideKeepsOpen: false } : {}), ...(rules < LARGER_RULES ? { forkLarger: false } : {}) };
   const was = rules < 2 ? BILLION_RULES : rules < 4 ? TRILLION_RULES : null;
   return was ? { ...was, twoLaneByNumber: was.twoLaneByNumber.map((p) => [...p] as [number, number]), ...noFeet, ...noDiagonals } : { ...noFeet, ...noDiagonals };
 }
@@ -109,7 +113,8 @@ export function olderRulesText(rules: number): string {
   if (rules < MARKET_RULES) return 'made on an older build (before markets)';
   if (rules < 18) return 'made on an older build (before riders and cars counted a stomp to come as shut)';
   if (rules < STOMPER_RULES) return 'made on an older build (before the standing stomping machine was taken off the roster)';
-  return rules < PASS_RULES ? 'made on an older build (before the one fairness check)' : '';
+  if (rules < PASS_RULES) return 'made on an older build (before the one fairness check)';
+  return rules < LARGER_RULES ? 'made on an older build (the branch at a fork the majority of riders\' side)' : '';
 }
 /** Whether runs recorded now have the puzzle field on (main.ts sets it from the tuning), and the rules they are made on. */
 export const replayFlags = { puzzle: false, rules: RULES };

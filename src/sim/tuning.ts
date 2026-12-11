@@ -18,6 +18,12 @@ export const tuning = {
    * 2026-12-08, question 523). Off, the lead bike's side, as before it: kept so the seeded runs recorded before stay checkable.
    */
   forkMajority: true,
+  /**
+   * At a fork, the branch taken is the side whose bikes leave the larger number: the product of the numbers of the bikes
+   * lined up for it, riders and powers and all (a 2 carrying three riders counts 8); the lead bike's side on a tie (Ed,
+   * 2026-12-11, question 604). It stands in for forkMajority. Off for codes made before rules 21 (the majority's, as before).
+   */
+  forkLarger: true,
   /** metres to the first fork, and from each merge to the next fork: at least, and at most */
   firstForkDist: 700,
   forkMinGap: 700,
