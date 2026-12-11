@@ -253,6 +253,8 @@ export interface Fork {
   joins: { left: RoadJoin; right: RoadJoin };
   /** the branch taken is the lead bike's, not the majority's (tuning.forkMajority off: the rule before question 523) */
   byLead?: boolean;
+  /** the branch taken is the side leaving the larger number, not the majority's (tuning.forkLarger; question 604) */
+  byLarger?: boolean;
 }
 export interface RoadJoin {
   side: -1 | 1;
@@ -1251,6 +1253,7 @@ function planRoad(s: SimState, t: Tuning): void {
         joins: { left: joinFor(road.left, boundary), right: joinFor(boundary + 1, road.right) },
       };
       if (!t.forkMajority) s.fork.byLead = true;
+      else if (t.forkLarger) s.fork.byLarger = true;
       // In hyperspace a fork changes no level (Ed, 2026-12-08: "a broken ribbon 'overpass' falling to a lower level ...
       // shouldn't be in there"): the strip floats in the void, so its branches part sideways only. The numbers are drawn
       // all the same, so the rest of a seeded run is as it would have been.
@@ -1309,20 +1312,24 @@ export function forkBranches(f: Fork): Record<'left' | 'right', { road: RoadSegm
 }
 
 /**
- * Which branch of the coming fork the bikes are lined up for: majority rules (Ed, 2026-12-08, question 523).
- * The side of the divide with more riders on it (a stacked bike counts each of its riders) is the branch
- * taken; on a tie, the lead bike's side. Read from the lanes the bikes are steering for, so the branch
- * drawn ahead, the camera and the branch taken at the fork all agree.
+ * Which branch of the coming fork the bikes are lined up for: the side whose bikes leave the larger number (Ed,
+ * 2026-12-11, question 604; tuning.forkLarger): the product of the numbers of the bikes on each side of the divide,
+ * riders and powers and all, so an 11 outweighs a 3 and a 2 (6), and a 31 a 5, a 3 and a 2 (30). Before rules 21,
+ * majority rules (Ed, 2026-12-08, question 523): the side with more riders on it (a stacked bike counts each of its
+ * riders). On a tie, the lead bike's side. Read from the lanes the bikes are steering for, so the branch drawn ahead,
+ * the camera and the branch taken at the fork all agree.
  */
 export function headingFor(s: SimState): 'left' | 'right' {
   if (!s.fork) return 'left';
   if (s.fork.byLead) return s.lead > s.fork.boundary ? 'right' : 'left';
   const boundary = s.fork.boundary;
-  let right = 0;
-  let left = 0;
+  let right = s.fork.byLarger ? 1 : 0;
+  let left = s.fork.byLarger ? 1 : 0;
   s.factors.forEach((f, i) => {
-    if (s.lead + s.facing * i > boundary) right += f.e;
-    else left += f.e;
+    // (a jumped bike counts as the number it carries, as a hit divides by it)
+    const worth = s.fork!.byLarger ? f.p ** f.e : f.e;
+    if (s.lead + s.facing * i > boundary) right = s.fork!.byLarger ? right * worth : right + worth;
+    else left = s.fork!.byLarger ? left * worth : left + worth;
   });
   if (right !== left) return right > left ? 'right' : 'left';
   return s.lead > boundary ? 'right' : 'left';
@@ -1350,7 +1357,7 @@ export function roadView(s: SimState): { road: RoadSegment[]; aux: AuxRoad[]; fo
   return { road: [...s.road, b.road, b.joined], aux: [...s.aux, ...forkSideRoads(s.fork, heading)], fork: s.fork };
 }
 
-/** The bikes have reached the fork: the branch most of the riders are on becomes the road (headingFor). */
+/** The bikes have reached the fork: the branch the bikes are lined up for becomes the road (headingFor). */
 function takeFork(s: SimState, t: Tuning, events: SimEvent[]): void {
   const f = s.fork!;
   const heading = headingFor(s);

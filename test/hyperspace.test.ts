@@ -27,7 +27,7 @@ const TEN_BILLION = 10000000005; // 3 · 5 · 666,666,667
 // (its recordings are from before moving traffic, tuning.carTraffic, 2026-12-10: off here)
 // (fighting pairs placed on purpose, tuning.duelPairs, came after every recording here: off; and the giant mechs, with a
 // lifting foot never relied on, rules 10: off)
-const OFF = { ...tuning, hyperspace: false, carTraffic: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mechWalk: 0, mechStandFoot: 1, mechPairs: 0, passable: false, wideKeepsOpen: false };
+const OFF = { ...tuning, hyperspace: false, carTraffic: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mechWalk: 0, mechStandFoot: 1, mechPairs: 0, passable: false, wideKeepsOpen: false, forkLarger: false };
 const LEFT: Intent = { type: 'lane', dir: -1 };
 const RIGHT: Intent = { type: 'lane', dir: 1 };
 

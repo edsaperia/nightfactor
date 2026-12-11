@@ -457,8 +457,9 @@ function setUpNearDrop(s: SimState): boolean {
   s.nextRowD = Math.max(s.nextRowD, d + 335);
   return true;
 }
-// ?fork=split: a fork 220 m ahead whose divide cuts through the formation, the lead bike alone on its side, so the
-// majority takes the other branch and the lead bike is lost there (Ed, question 523); for checking the split's drawing.
+// ?fork=split: a fork 220 m ahead whose divide cuts through the formation, the lead bike alone on its side, so where the
+// rest leave the larger number (at 30: 6 against 5) they take the other branch and the lead bike is lost there (Ed,
+// question 604); for checking the split's drawing.
 // (?fork=splitup: the same, the lead bike's branch climbing a level.)
 if (params.get('fork') === 'split' || params.get('fork') === 'splitup') setUpSplitFork(state, params.get('fork') === 'splitup');
 function setUpSplitFork(s: SimState, up: boolean): void {

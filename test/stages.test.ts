@@ -76,8 +76,9 @@ describe('on Spread, what the road is drawn as (question 578)', () => {
       let staged = 0;
       let counted = 0;
       for (const o of things) {
-        // (a cone column's cones carry 1, not a prime from the bands: rules 15)
-        if (o.cone) continue;
+        // (a cone column's cones carry 1, not a prime from the bands: rules 15; nor are hyperspace's poles of any stage:
+        // how many come in two minutes at three billion moves with the road, as forks are taken: rules 21)
+        if (o.cone || o.kind === 'pole') continue;
         if (!((o.pair !== undefined && o.pairLane !== undefined && o.pairLane < o.lane) || (o.trio && o.trio[0] !== o.id))) counted++;
         if (!o.cls) continue;
         // (a piece across lanes counted once, at its first lane: a mech's foot column, added in an open lane, is part of
