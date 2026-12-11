@@ -551,6 +551,13 @@ export const tuning = {
   /** the puzzle field's poles (the rows' own, the zeros', the one at a narrow formation); off while the speed is tuned (Ed, 2026-12-11) */
   puzzlePolesOn: true,
   /**
+   * The puzzle field's widths in a known order (Ed, 2026-12-11: "we could make them predictable; e.g. 2 then 3 then 4
+   * then 5 then 6? Then you can 'plan'", and "it should only move on when you score, so that you have to change"):
+   * every row is placed at the width now due, and the next width is due only once a row of it is scored. null: the
+   * widths at random, never one of the last two scored, as before.
+   */
+  puzzleCycle: null as readonly number[] | null,
+  /**
    * No city jump ramp before the strip (Ed, 2026-12-10, question 568): from the moment the strip's start is placed,
    * every jump ramp not yet passed that stands before it is taken away, and none is stood there, so the next jump
    * after the number reaches hyperspaceEnter is a ring row in the strip. With this and hyperspaceEnter no higher than

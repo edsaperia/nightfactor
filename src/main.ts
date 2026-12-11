@@ -392,6 +392,11 @@ for (const [k, key] of [['hentry', 'hyperspaceSpeedEntry'], ['hfinal', 'hyperspa
   if (params.has(k) && Number.isFinite(Number(params.get(k)))) tuning[key] = Number(params.get(k));
 }
 if (params.get('poles') === '0') tuning.puzzlePolesOn = false;
+// ?cycle=2,3,4,5,6: the puzzle field's widths in that order, moving on only when one is scored (tuning.puzzleCycle).
+if (params.has('cycle')) {
+  const c = (params.get('cycle') ?? '').split(',').map(Number).filter((k) => Number.isInteger(k) && k >= 1 && k <= 9);
+  tuning.puzzleCycle = c.length ? c : null;
+}
 if (params.get('ribbon') === 'flat') Object.assign(look.puzzleShape, { sweep: 0, bow: 0, twist: 0, roll: 0, dive: 0, bend: 0 });
 if (params.has('ribbonwidth')) look.ribbonWidth = Number(params.get('ribbonwidth')) || 1;
 // ?rivers=0 (or any share) sets look.rivers, the river crossings. ?river=near puts one just ahead (its near quay 250 m
@@ -1724,6 +1729,10 @@ tunePanel.addRow('mechs standing over two lanes (share)', () => `${Math.round(tu
 });
 // Hyperspace's own speed (Ed, 2026-12-11), to compare in play: entry and final speeds, the shape, the easing.
 // (at the top of the panel, in this order: each added above the last)
+tunePanel.addRow('jump widths', () => (tuning.puzzleCycle ? `${tuning.puzzleCycle.join(' ')} in order` : 'at random'), () => {
+  tuning.puzzleCycle = tuning.puzzleCycle ? null : [2, 3, 4, 5, 6];
+  recorder.spoil('jump widths changed in play');
+}, true);
 tunePanel.addRow('hyperspace speed: ease in/out (s)', () => tuning.hyperspaceSpeedEase.toFixed(1), (d) => {
   tuning.hyperspaceSpeedEase = Math.max(0.3, Math.min(10, Math.round((tuning.hyperspaceSpeedEase + d * 0.5) * 10) / 10));
 }, true);

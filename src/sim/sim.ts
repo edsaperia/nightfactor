@@ -637,6 +637,8 @@ export interface SimState {
   rampCount: number;
   /** the puzzle field: the sizes (lanes) of the last two rows scored, oldest first (tuning.hyperspacePuzzle; absent off) */
   puzzleRecent?: number[];
+  /** the puzzle field's widths in order (tuning.puzzleCycle): which of them is due */
+  puzzleCycleAt?: number;
   /** the puzzle field: how far along the road the zeros of ζ have been looked for (a pole at each; absent off) */
   puzzleZerosTo?: number;
   /** the puzzle field: lanes a second the formation is sliding at, held until it reaches its lane (absent otherwise) */
@@ -3377,7 +3379,8 @@ function widenForPuzzle(s: SimState, t: Tuning, x: Stretch): void {
  */
 function shapeRow(s: SimState, t: Tuning, r: Ramp): void {
   // (never one of the last two sizes scored: puzzleSpan)
-  const sides = sidesOfSpan(puzzleSpan(r.id, s.puzzleRecent ?? []));
+  const cycle = t.puzzleCycle?.length ? t.puzzleCycle : null;
+  const sides = sidesOfSpan(cycle ? cycle[(s.puzzleCycleAt ?? 0) % cycle.length] : puzzleSpan(r.id, s.puzzleRecent ?? []));
   const road = roadAt(s, r.d);
   let lo = road.left;
   let hi = road.right;
@@ -3399,6 +3402,27 @@ function shapeRow(s: SimState, t: Tuning, r: Ramp): void {
  */
 function puzzleScored(s: SimState, span: number): void {
   s.puzzleRecent = [...(s.puzzleRecent ?? []), span].slice(-2);
+}
+
+/**
+ * The puzzle field's widths in order (tuning.puzzleCycle): a row of the width due was scored, so the next is due. Rows not
+ * yet in sight (their chevrons further than RING_SHOW_RULES ahead) are sized afresh to it; whatever is drawn stays as it
+ * is (Ed, 2026-12-09: "if something is drawn it should work the way you expect"), and still pays, but only the width due
+ * moves the order on.
+ */
+const RING_SHOW_RULES = 660;
+function puzzleCycleOn(s: SimState, t: Tuning, span: number): void {
+  const cycle = t.puzzleCycle?.length ? t.puzzleCycle : null;
+  if (!cycle) return;
+  const at = (s.puzzleCycleAt ?? 0) % cycle.length;
+  if (cycle[at] !== span) return;
+  s.puzzleCycleAt = (at + 1) % cycle.length;
+  for (const r of s.ramps) {
+    if (r.passed || !r.span || r.d - CHEVRON_LEAD * r.runup - s.dist <= RING_SHOW_RULES) continue;
+    shapeRow(s, t, r);
+    clearRampLanes(s, t, r);
+    puzzlePoles(s, r, t);
+  }
 }
 
 /**
@@ -3768,6 +3792,7 @@ function jumpRamps(s: SimState, t: Tuning, events: SimEvent[]): void {
     });
     // The puzzle field: a scored row's size joins the last two, and rows not yet in sight are sized afresh, never one of them.
     if (jumped.length && ramp.span) puzzleScored(s, ramp.span);
+    if (jumped.length && ramp.span) puzzleCycleOn(s, t, ramp.span);
     if (jumped.length) {
       s.score = formationScore(s.factors);
       s.peak = Math.max(s.peak, s.score);
