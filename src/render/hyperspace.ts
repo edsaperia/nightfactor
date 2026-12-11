@@ -492,6 +492,8 @@ attribute float aLanes;
 attribute float aAlpha;
 attribute float aWidth;
 attribute float aEdge;
+attribute float aField;
+varying float vField;
 varying float vEdge;
 varying float vWidth;
 varying float vAhead;
@@ -506,6 +508,7 @@ void main() {
   // 2026-12-08, question 500); the lanes are counted from the road's own σ (vLaneS) and stay put
   vSigma = aSigma - aShift;
   vLaneS = aSigma;
+  vField = aField;
   vLanes = aLanes;
   vAlpha = aAlpha;
   vWidth = aWidth;
@@ -544,6 +547,7 @@ uniform vec4 uSing[${MAX_SING}];
 uniform vec3 uSingCol[${MAX_SING}];
 varying float vAhead;
 varying float vSigma;
+varying float vField;
 varying float vAlpha;
 varying float vWidth;
 varying float vX;
@@ -555,7 +559,7 @@ void main() {
   float out1 = max(-vSigma, vSigma - 1.0);
   if (out1 <= 0.0 || out1 >= ${(MARGIN - 0.02).toFixed(2)}) discard;
   float row = uRowNow + vAhead * uRowsPerM;
-  vec2 uv = vec2(((vSigma - (${SIGMA_LO.toFixed(1)})) / ${(SIGMA_HI - SIGMA_LO).toFixed(1)} * ${COLS - 1}.0 + 0.5) / ${COLS}.0, (row + 0.5) / ${ROWS}.0);
+  vec2 uv = vec2(((vField - (${SIGMA_LO.toFixed(1)})) / ${(SIGMA_HI - SIGMA_LO).toFixed(1)} * ${COLS - 1}.0 + 0.5) / ${COLS}.0, (row + 0.5) / ${ROWS}.0);
   vec2 w = texture2D(uZeta, uv).rg * 2.0 - 1.0;
   float lw = min(length(w), 0.995);
   float logm = log(max(lw / (1.0 - lw), 1e-4));
@@ -767,6 +771,7 @@ varying float vEdge;
 varying float vLaneS;
 varying float vAhead;
 varying float vSigma;
+varying float vField;
 varying float vLanes;
 varying float vAlpha;
 varying float vWidth;
@@ -811,7 +816,7 @@ void main() {
     // the base"; the skirt carries the pole's colour down into the ribbon's instead, skirtTint)
   }
   float row = uRowNow + vAhead * uRowsPerM;
-  vec2 uv = vec2(((clamp(vSigma, 0.0, 1.0) - (${SIGMA_LO.toFixed(1)})) / ${(SIGMA_HI - SIGMA_LO).toFixed(1)} * ${COLS - 1}.0 + 0.5) / ${COLS}.0, (row + 0.5) / ${ROWS}.0);
+  vec2 uv = vec2(((clamp(vField, 0.0, 1.0) - (${SIGMA_LO.toFixed(1)})) / ${(SIGMA_HI - SIGMA_LO).toFixed(1)} * ${COLS - 1}.0 + 0.5) / ${COLS}.0, (row + 0.5) / ${ROWS}.0);
   vec2 w = texture2D(uZeta, uv).rg * 2.0 - 1.0;
   float lw = min(length(w), 0.995);
   float m = lw / (1.0 - lw);
@@ -1443,6 +1448,14 @@ class Ribbon {
   private readonly edge: THREE.BufferAttribute;
   /** how far σ is slid (a fraction of the road's width): half a lane on an even road */
   private readonly shift: THREE.BufferAttribute;
+  /** σ as ζ's heat is read: the ribbon's own (σ less the even road's slide), or its lanes' place in the corridor's field */
+  private readonly field: THREE.BufferAttribute;
+  /**
+   * The corridor's lane edges (lo, hi) when one field of the strip lies across it all (Ed, 2026-12-11, forks and arches:
+   * "Switch to 1"): every lane always has the same σ wherever it is, and each road shows the part of the strip under its
+   * lanes, so a split cuts the pattern in two and a merge brings the next part in. Null: each ribbon its own whole strip.
+   */
+  field_: [number, number] | null = null;
   /** vertices across each row (so the strip can bow into a U or a ^, not only twist as a flat sheet) */
   // (73: enough across, with the surface a road and a half past each rail, that a pole's skirt swells up round; it was 61
   // over a road's width each side)
@@ -1459,6 +1472,7 @@ class Ribbon {
     this.width = new THREE.BufferAttribute(new Float32Array(n * k), 1);
     this.edge = new THREE.BufferAttribute(new Float32Array(n * k), 1);
     this.shift = new THREE.BufferAttribute(new Float32Array(n * k), 1);
+    this.field = new THREE.BufferAttribute(new Float32Array(n * k), 1);
     const ah = new Float32Array(n * k);
     const idx: number[] = [];
     for (let i = 0; i < n; i++) {
@@ -1471,7 +1485,7 @@ class Ribbon {
         }
       }
     }
-    for (const a of [this.pos, this.sigma, this.lanes, this.alpha, this.width, this.edge, this.shift]) a.setUsage(THREE.DynamicDrawUsage);
+    for (const a of [this.pos, this.sigma, this.lanes, this.alpha, this.width, this.edge, this.shift, this.field]) a.setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('position', this.pos);
     geo.setAttribute('aAhead', new THREE.BufferAttribute(ah, 1));
     geo.setAttribute('aSigma', this.sigma);
@@ -1480,6 +1494,7 @@ class Ribbon {
     geo.setAttribute('aWidth', this.width);
     geo.setAttribute('aEdge', this.edge);
     geo.setAttribute('aShift', this.shift);
+    geo.setAttribute('aField', this.field);
     geo.setIndex(idx);
     this.mesh = new THREE.Mesh(geo, mat);
     this.mesh.frustumCulled = false;
@@ -1539,7 +1554,9 @@ class Ribbon {
       const f = j / (k - 1);
       const v = i * k + j;
       this.pos.setXYZ(v, xL - margin + (w + 2 * margin) * f, y, z);
-      this.sigma.setX(v, (-margin + (w + 2 * margin) * f) / w);
+      const fr = (-margin + (w + 2 * margin) * f) / w;
+      this.sigma.setX(v, fr);
+      this.field.setX(v, this.field_ ? (edge + fr * lanes - this.field_[0]) / (this.field_[1] - this.field_[0]) : fr - slide);
       this.lanes.setX(v, lanes);
       this.edge.setX(v, edge);
       this.shift.setX(v, slide);
@@ -1564,6 +1581,7 @@ class Ribbon {
     this.curtain.visible = any && curtains;
     if (!any) return;
     if (this.curtain.visible) this.cPos.needsUpdate = this.cAlpha.needsUpdate = true;
+    this.field.needsUpdate = true;
     this.pos.needsUpdate = this.sigma.needsUpdate = this.lanes.needsUpdate = this.alpha.needsUpdate = this.width.needsUpdate = this.edge.needsUpdate = this.shift.needsUpdate = true;
   }
 }
@@ -1579,6 +1597,8 @@ export interface HyperspaceScene {
   hyperspace: readonly Stretch[];
   road: readonly RoadSegment[];
   aux: readonly AuxRoad[];
+  /** one field of the strip across the corridor (its lane edges), or each ribbon its own (Ribbon.field_) */
+  field?: [number, number] | null;
   laneToX: (lane: number) => number;
   lift: (d: number) => number;
   /** where a branch's road is drawn at d: its sideways shift and height, or null where it is not drawn */
@@ -2143,6 +2163,7 @@ export class Hyperspace {
     u.uEdgeAlong.value = ((dist % EDGE_WRAP) + EDGE_WRAP) % EDGE_WRAP;
     u.uStudLen.value = Math.min(EDGE_STUD_SPACING * 0.5, EDGE_STUD_LEN + (Math.max(0, p.speed) / 60) * 0.8);
     // the ribbons: the road you are on, and the branches of a fork
+    for (const r of [this.main, ...this.branches, ...this.joins]) r.field_ = p.field ?? null;
     let anyMain = false;
     for (let i = 0; i < ALONG; i++) {
       const a = this.aheads[i];

@@ -847,6 +847,12 @@ const MARKET_DEBRIS: [THREE.Color, number, number][] = [
 ];
 const MARKET_BULB = new THREE.Color(2.0, 1.2, 0.5);
 
+/** The corridor's lane edges in the strip with arches: the city's corridor and as many lanes either side as archMaxLanes needs. */
+function stripField(state: SimState, t: Tuning): [number, number] {
+  const extra = Math.max(0, Math.ceil((t.archMaxLanes - (state.corridorRight - state.corridorLeft + 1)) / 2));
+  return [state.corridorLeft - extra - 0.5, state.corridorRight + extra + 0.5];
+}
+
 export class View {
   readonly renderer: THREE.WebGLRenderer;
   /** the graphics memory held, estimated (src/render/gpuMemory.ts; the crash report) */
@@ -4230,6 +4236,8 @@ export class View {
       poleLanes: state.obstacles.filter((o) => o.kind === 'pole'),
       road: roads.road,
       aux: roads.aux,
+      // (with arches, one field of the strip across the whole corridor, as wide as the most lanes a merge makes: Ed, 2026-12-11)
+      field: this.t.hyperspaceArches ? stripField(state, this.t) : null,
       laneToX: this.laneToX,
       lift: this.lift,
       auxAt: (a, d) => {
