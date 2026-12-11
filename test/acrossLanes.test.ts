@@ -34,6 +34,48 @@ const variant = (id: string) => {
   return v;
 };
 
+/**
+ * Why a diagonal build does not close every lane at ride height in the front half of that lane's own box, or reaches
+ * outside its lanes below 2.5 m (none: an empty list).
+ */
+function closes(v: (typeof CATALOGUE)[number], b: number, variation: number): string[] {
+  const bad: string[] = [];
+  const cls = v.classes[0] as 'truck' | 'heavy';
+  const box = boxOf(cls);
+  const meshes = solidOf(variantModel(v, b, cls, variation));
+  const boxes = diagonalBoxes(box, v.lanes, b & 1 ? 1 : -1)!;
+  const what = `${v.id} build ${b} variation ${variation}`;
+  for (let lane = 0; lane < v.lanes; lane++) {
+    let run = 0;
+    for (let dx = -0.5; dx <= 0.5001; dx += 0.05) {
+      let met = false;
+      for (let y = 0.1; y <= RIDE_TOP && !met; y += 0.1) {
+        caster.set(new THREE.Vector3(lane * COLUMN + dx, y, 80), new THREE.Vector3(0, 0, -1));
+        const hit = caster.intersectObjects(meshes, false)[0];
+        met = !!hit && hit.point.z >= boxes[lane] && hit.point.z <= boxes[lane] + box.L + 0.3;
+      }
+      // (a sliver of two samples, 10 cm, allowed at a tapered end: test/solidLanes.test.ts allows 8 where something stands over it)
+      run = met ? 0 : run + 1;
+      if (run > 2) bad.push(`${what}: lane ${lane} open at ${(lane * COLUMN + dx).toFixed(2)}`);
+    }
+  }
+  let minX = Infinity;
+  let maxX = -Infinity;
+  for (const m of meshes) {
+    const p = m.geometry.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      if (p.getY(i) >= OPEN_TOP) continue;
+      minX = Math.min(minX, p.getX(i));
+      maxX = Math.max(maxX, p.getX(i));
+    }
+  }
+  // Nothing of it below 2.5 m reaches into a lane the rules leave open (the coordinator's review, 2026-12-10: a nose in
+  // an open lane would have players dodge needlessly or ride through a truck); a raised ladder above may.
+  const edge = COLUMN / 2 + EDGE_SLACK;
+  if (minX < -edge || maxX > (v.lanes - 1) * COLUMN + edge) bad.push(`${what}: reaches ${minX.toFixed(2)} to ${maxX.toFixed(2)} across below 2.5 m`);
+  return bad;
+}
+
 describe('long vehicles on a diagonal across lanes', () => {
   it('every long vehicle of the large classes comes on a diagonal across two lanes, on its wheels, and most on their sides', () => {
     // The tanker is the exception: turned flat enough to stay inside two lanes, its rounded tank end leaves the
@@ -72,51 +114,37 @@ describe('long vehicles on a diagonal across lanes', () => {
 
   it('closes every lane at ride height in the front half of that lane\'s own box, and stays inside its lanes, every build in three variations', () => {
     const bad: string[] = [];
-    for (const v of DIAGONAL) {
+    for (const v of DIAGONAL) for (let b = 0; b < v.builds; b++) for (const variation of [0, 1, 77]) bad.push(...closes(v, b, variation));
+    expect(bad).toEqual([]);
+  }, 180000);
+
+  it('on its side, its roof or its underside toward you by the build\'s dice (question 600), every lane closed either way', () => {
+    const bad: string[] = [];
+    for (const v of DIAGONAL) for (let b = 0; b < v.builds; b++) {
+      if (!v.buildName!(b).startsWith('on its side')) continue;
       const cls = v.classes[0] as 'truck' | 'heavy';
-      const box = boxOf(cls);
-      for (let b = 0; b < v.builds; b++) for (const variation of [0, 1, 77]) {
-        const meshes = solidOf(variantModel(v, b, cls, variation));
-        const boxes = diagonalBoxes(box, v.lanes, b & 1 ? 1 : -1)!;
-        const what = `${v.id} build ${b} variation ${variation}`;
-        for (let lane = 0; lane < v.lanes; lane++) {
-          let run = 0;
-          for (let dx = -0.5; dx <= 0.5001; dx += 0.05) {
-            let met = false;
-            for (let y = 0.1; y <= RIDE_TOP && !met; y += 0.1) {
-              caster.set(new THREE.Vector3(lane * COLUMN + dx, y, 80), new THREE.Vector3(0, 0, -1));
-              const hit = caster.intersectObjects(meshes, false)[0];
-              met = !!hit && hit.point.z >= boxes[lane] && hit.point.z <= boxes[lane] + box.L + 0.3;
-            }
-            // (a sliver of two samples, 10 cm, allowed at a tapered end: test/solidLanes.test.ts allows 8 where something stands over it)
-            run = met ? 0 : run + 1;
-            if (run > 2) bad.push(`${what}: lane ${lane} open at ${(lane * COLUMN + dx).toFixed(2)}`);
-          }
-        }
-        let minX = Infinity;
-        let maxX = -Infinity;
-        for (const m of meshes) {
-          const p = m.geometry.attributes.position;
-          for (let i = 0; i < p.count; i++) {
-            if (p.getY(i) >= OPEN_TOP) continue;
-            minX = Math.min(minX, p.getX(i));
-            maxX = Math.max(maxX, p.getX(i));
-          }
-        }
-        // Nothing of it below 2.5 m reaches into a lane the rules leave open (the coordinator's review, 2026-12-10: a nose in
-        // an open lane would have players dodge needlessly or ride through a truck); a raised ladder above may.
-        const edge = COLUMN / 2 + EDGE_SLACK;
-        if (minX < -edge || maxX > (v.lanes - 1) * COLUMN + edge) bad.push(`${what}: reaches ${minX.toFixed(2)} to ${maxX.toFixed(2)} across below 2.5 m`);
+      const seen = new Set<string>();
+      for (let variation = 0; variation < 24 && seen.size < 2; variation++) {
+        const face = /its (roof|underside) toward you/.exec(variantModel(v, b, cls, variation).name ?? '')?.[1];
+        if (!face) bad.push(`${v.id} build ${b} variation ${variation}: no face named`);
+        if (!face || seen.has(face)) continue;
+        seen.add(face);
+        bad.push(...closes(v, b, variation));
       }
+      if (seen.size < 2) bad.push(`${v.id} build ${b}: only its ${[...seen]} toward you in 24 variations`);
     }
     expect(bad).toEqual([]);
   }, 180000);
 
-  it('the van on its side across two lanes fits at its own size, met over both lanes in the front half of its box', () => {
+  it('the van on its side across two lanes fits at its own size, met over both lanes in the front half of its box, roof or underside toward you', () => {
     const v = variant('van-side-across');
     const box = boxOf('van');
-    for (let b = 0; b < v.builds; b++) {
-      const meshes = solidOf(variantModel(v, b, 'van', 0));
+    const faces = new Set<string>();
+    // (variations 0 and 1 give each build each face, question 600)
+    for (let b = 0; b < v.builds; b++) for (const variation of [0, 1]) {
+      const m = variantModel(v, b, 'van', variation);
+      faces.add(/its (roof|underside) toward you/.exec(m.name ?? '')?.[1] ?? 'none');
+      const meshes = solidOf(m);
       for (const centre of [0, COLUMN]) for (let dx = -0.5; dx <= 0.5001; dx += 0.1) {
         let met = false;
         for (let y = 0.1; y <= RIDE_TOP && !met; y += 0.1) {
@@ -124,9 +152,10 @@ describe('long vehicles on a diagonal across lanes', () => {
           const hit = caster.intersectObjects(meshes, false)[0];
           met = !!hit && hit.point.z >= 0 && hit.point.z <= box.L + 0.3;
         }
-        expect(met, `build ${b} at ${(centre + dx).toFixed(1)}`).toBe(true);
+        expect(met, `build ${b} variation ${variation} at ${(centre + dx).toFixed(1)}`).toBe(true);
       }
     }
+    expect([...faces].sort()).toEqual(['roof', 'underside']);
   });
 });
 
