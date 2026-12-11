@@ -573,6 +573,11 @@ export const tuning = {
   /** seconds of riding before the strip's end kept calm with arches: no poles, and no fork reaching into it (Ed, 2026-12-11: "Make the entry and exit calm") */
   archExitCalmSeconds: 4,
   /**
+   * Lanes of the strip either side of the corridor (archMaxLanes wide) with arches, for each branch's merge to come in
+   * from its outer side (Ed, 2026-12-11); the road goes back within the corridor where the strip ends.
+   */
+  archSideRoom: 2,
+  /**
    * The puzzle field's widths in a known order (Ed, 2026-12-11: "we could make them predictable; e.g. 2 then 3 then 4
    * then 5 then 6? Then you can 'plan'", and "it should only move on when you score, so that you have to change"):
    * every row is placed at the width now due, and the next width is due only once a row of it is scored. null: the

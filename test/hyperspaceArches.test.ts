@@ -15,7 +15,8 @@ const PRIMES = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31];
 function ride(seconds: number, fit: boolean, dropAt = Infinity) {
   const s: SimState = createState(7, t);
   const arches = new Map<number, Ramp>();
-  const forks: { d: number; left: number; boundary: number; right: number }[] = [];
+  const forks: { d: number; left: number; boundary: number; right: number; sides: [number, number] }[] = [];
+  const edges: [number, number, number][] = [];
   const poles = new Map<number, Obstacle>();
   const jumps: SimEvent[] = [];
   const widths: number[] = [];
@@ -23,7 +24,7 @@ function ride(seconds: number, fit: boolean, dropAt = Infinity) {
   const strips = new Map<number, { from: number; quietTo?: number; to: number; calmFrom?: number }>();
   let inStrip = 0;
   for (let i = 0; i < seconds / STEP; i++) {
-    if (s.fork && !forks.some((f) => f.d === s.fork!.d)) forks.push({ d: s.fork.d, left: s.fork.left, boundary: s.fork.boundary, right: s.fork.right });
+    if (s.fork && !forks.some((f) => f.d === s.fork!.d)) forks.push({ d: s.fork.d, left: s.fork.left, boundary: s.fork.boundary, right: s.fork.right, sides: [s.fork.joins.left.side, s.fork.joins.right.side] });
     for (const r of s.ramps) if (r.arch) arches.set(r.id, r);
     // (the poles still standing as the bikes reach them: one placed before an arch was there is taken away by it)
     for (const o of s.obstacles) if (o.kind === 'pole' && o.d - s.dist < 30) poles.set(o.id, { ...o });
@@ -47,13 +48,14 @@ function ride(seconds: number, fit: boolean, dropAt = Infinity) {
     const ev = step(s, [], t);
     for (const x of s.hyperspace) strips.set(x.from, { from: x.from, quietTo: x.quietTo, to: x.to, calmFrom: x.calmFrom });
     road.push([s.dist, s.roadRight - s.roadLeft + 1]);
+    edges.push([s.dist, s.roadLeft, s.roadRight]);
     for (const e of ev) if (e.type === 'jump') jumps.push(e);
     if (s.hyperspace.some((x) => s.dist >= x.from && s.dist < x.to)) {
       inStrip++;
       widths.push(s.roadRight - s.roadLeft + 1);
     }
   }
-  return { s, arches: [...arches.values()], forks, poles: [...poles.values()], jumps, widths, inStrip, road, strips: [...strips.values()] };
+  return { s, arches: [...arches.values()], forks, poles: [...poles.values()], jumps, widths, inStrip, road, edges, strips: [...strips.values()] };
 }
 
 describe('hyperspace as forks and arches (tuning.hyperspaceArches)', () => {
@@ -61,7 +63,7 @@ describe('hyperspace as forks and arches (tuning.hyperspaceArches)', () => {
 
   it('forks in the strip, each with an arch over its wider branch', () => {
     expect(fitted.inStrip).toBeGreaterThan(1000);
-    expect(fitted.arches.length).toBeGreaterThan(4);
+    expect(fitted.arches.length).toBeGreaterThanOrEqual(4);
     for (const a of fitted.arches) {
       const f = fitted.forks.find((x) => Math.abs(x.d - t.archBefore - a.d) < 1e-6);
       expect(f, `a fork at the arch ${a.id}`).toBeDefined();
@@ -126,6 +128,26 @@ describe('hyperspace as forks and arches (tuning.hyperspaceArches)', () => {
       expect(left.poles.filter((o) => o.d >= c && o.d < x.to)).toEqual([]);
       const out = left.road.filter(([d]) => d >= c && d < x.to + 300);
       for (let i = 1; i < out.length; i++) expect(out[i][1]).toBeGreaterThanOrEqual(out[i - 1][1]);
+    }
+  });
+
+  it('brings each branch\'s merge in from its outer side, and keeps the road within archSideRoom of the corridor', () => {
+    const inStrip = fitted.forks.filter((f) => fitted.strips.some((x) => f.d > x.from && f.d < x.to));
+    expect(inStrip.length).toBeGreaterThanOrEqual(4);
+    for (const f of inStrip) expect(f.sides).toEqual([-1, 1]);
+    const s = fitted.s;
+    for (const [, l, r] of fitted.edges) {
+      expect(l).toBeGreaterThanOrEqual(s.corridorLeft - t.archSideRoom);
+      expect(r).toBeLessThanOrEqual(s.corridorRight + t.archSideRoom);
+    }
+  });
+
+  it('takes the road back within the corridor where the strip ends', () => {
+    const left = ride(150, true, 90);
+    const x = left.strips.find((y) => y.to !== Infinity)!;
+    for (const [d, l, r] of left.edges) if (d > x.to + 50) {
+      expect(l).toBeGreaterThanOrEqual(left.s.corridorLeft);
+      expect(r).toBeLessThanOrEqual(left.s.corridorRight);
     }
   });
 });

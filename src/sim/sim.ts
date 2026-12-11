@@ -1250,16 +1250,21 @@ function planRoad(s: SimState, t: Tuning): void {
       // (the same random numbers are drawn either way, so the rest of a seeded run is as it would have been).
       const wide = t.hyperspace && inHyperspace(s, d + t.connectorMax) && inHyperspace(s, d + t.connectorMin);
       const wideMost = t.hyperspaceArches ? t.archMaxLanes : t.hyperspaceMaxLanes;
-      const extra = wide ? Math.max(0, Math.ceil((wideMost - (s.corridorRight - s.corridorLeft + 1)) / 2)) : 0;
-      const joinFor = (left: number, right: number): RoadJoin => {
+      // (with arches: archSideRoom lanes of the strip either side of the corridor, for the merges coming in from outside)
+      const outer = wide && t.hyperspaceArches;
+      const extra = outer ? t.archSideRoom : wide ? Math.max(0, Math.ceil((wideMost - (s.corridorRight - s.corridorLeft + 1)) / 2)) : 0;
+      const joinFor = (left: number, right: number, outside: -1 | 1): RoadJoin => {
         const width = right - left + 1;
         const roomLeft = left - (s.corridorLeft - extra);
         const roomRight = s.corridorRight + extra - right;
-        const side: -1 | 1 = roomLeft === roomRight ? (chance(s.rng, 0.5) ? -1 : 1) : roomLeft > roomRight ? -1 : 1;
+        // With arches each branch's merge comes in from its outer side, away from the other branch, so the two never cross
+        // (Ed, 2026-12-11: "We should have the merge always come from the opposite side so they never overlap"); with no
+        // room there, a branch has no merge at all
+        const side: -1 | 1 = outer ? outside : roomLeft === roomRight ? (chance(s.rng, 0.5) ? -1 : 1) : roomLeft > roomRight ? -1 : 1;
         const room = side < 0 ? roomLeft : roomRight;
         const fewest = Math.max(2, t.minLanes - width);
         const most = Math.max(fewest, (wide ? wideMost : t.maxLanes) - width);
-        const lanes = Math.max(1, Math.min(room, fewest + Math.floor(rand(s.rng) * (most - fewest + 1))));
+        const lanes = Math.max(outer ? 0 : 1, Math.min(room, fewest + Math.floor(rand(s.rng) * (most - fewest + 1))));
         return { side, lanes };
       };
       s.forkGap = range(s.rng, t.forkMinGap, t.forkMaxGap);
@@ -1274,7 +1279,7 @@ function planRoad(s: SimState, t: Tuning): void {
         level: road.level,
         ramp: chance(s.rng, 0.5) ? 'left' : 'right',
         rampTo: road.level + (up ? 1 : -1),
-        joins: { left: joinFor(road.left, boundary), right: joinFor(boundary + 1, road.right) },
+        joins: { left: joinFor(road.left, boundary, -1), right: joinFor(boundary + 1, road.right, 1) },
       };
       if (!t.forkMajority) s.fork.byLead = true;
       // In hyperspace a fork changes no level (Ed, 2026-12-08: "a broken ribbon 'overpass' falling to a lower level ...
@@ -1390,7 +1395,8 @@ export function headingFor(s: SimState): 'left' | 'right' {
  */
 function forkSideRoads(f: Fork, heading: 'left' | 'right'): AuxRoad[] {
   const all = forkBranches(f);
-  return [all[heading].other, all[heading].joining, all[heading === 'left' ? 'right' : 'left'].joining];
+  // (a branch with no merge, lanes 0, has no joining road: hyperspaceArches)
+  return [all[heading].other, all[heading].joining, all[heading === 'left' ? 'right' : 'left'].joining].filter((a) => a.right >= a.left);
 }
 
 /**
