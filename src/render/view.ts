@@ -1775,10 +1775,11 @@ export class View {
   /** the bikes' distance along as drawn this frame (splitBend) */
   private bendDist = 0;
   /**
-   * With arches, how far sideways everything drawn by lane stands off its lane d metres along, for a split's two halves
-   * to curve apart equally (Ed, 2026-12-11: "each half curves apart equally"): your half takes half the parting the other
-   * way (the other half, drawn its whole parting away, is left with half), measured from where the bikes are, so the
-   * road bends ahead of them and is straight under them. The floor keeps its place.
+   * With arches, how far sideways the whole strip is swung d metres along, floor and all, for a split's two halves to
+   * curve apart equally (Ed, 2026-12-11: "each half curves apart equally"; by the strip's own side-to-side turn, "an
+   * effect that made the ribbon look like it curved left and right"): half the parting, the other way from the half not
+   * taken, which is drawn its whole parting off the floor and so is left with half; measured from where the bikes are,
+   * so the strip bends ahead of them and is straight under them.
    */
   private splitBend = (d: number): number =>
     this.t.hyperspaceArches ? -0.5 * (this.world.splitApart(d) - this.world.splitApart(this.bendDist)) : 0;
@@ -2251,7 +2252,7 @@ export class View {
    */
   private placeObstacle = (o: Obstacle): { x: number; y: number; hidden?: boolean } => {
     // (a column's cones zigzag across their lane: drawing only, coneColumns.ts)
-    const x = this.laneToX(o.lane) + (o.cone ? columnShift(o) : 0) + this.splitBend(o.d);
+    const x = this.laneToX(o.lane) + (o.cone ? columnShift(o) : 0);
     const a = otherBranchOf(this.branchState, this.sideRoads, o);
     if (a) {
       const away = this.world.awayShift(a, o.d);
@@ -3573,7 +3574,7 @@ export class View {
       this.laneToX, this.lift, (x, ahead) => this.hyperspace.skirtAt(x, ahead),
     );
     // (with arches, your road as you are lined up for it, past a fork not yet taken, as the strip draws it)
-    this.rowLanes.update(this.t.hyperspacePuzzle, this.t.hyperspaceArches ? roads.road : state.road, state.hyperspace, state.ramps, state.factors.map((_, i) => state.leadX + state.facing * i), dist, state.speed, dt, this.lane, this.laneToX, this.lift, this.t.hyperspaceArches, this.t.hyperspaceArches ? this.splitBend : undefined);
+    this.rowLanes.update(this.t.hyperspacePuzzle, this.t.hyperspaceArches ? roads.road : state.road, state.hyperspace, state.ramps, state.factors.map((_, i) => state.leadX + state.facing * i), dist, state.speed, dt, this.lane, this.laneToX, this.lift, this.t.hyperspaceArches);
     // the lane dots on the side ribbons as the strip drew them this frame (the branch not taken, the roads merging in)
     if (this.t.hyperspaceArches) this.rowLanes.addSides(this.t.hyperspacePuzzle, this.hyperspace.sides, dist);
     this.wrecks.update(dist, dt, this.bursts, !state.alive || this.wipeShot, this.lift);

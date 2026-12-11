@@ -1609,7 +1609,7 @@ export interface HyperspaceScene {
   floor?: boolean;
   /** a wipeout's fade back to the city waits (the floor is still sliding under the road: view.ts laneShift) */
   holdWipe?: boolean;
-  /** how far sideways everything drawn by lane stands off its lane at d, a split's halves curving apart equally (view.ts splitBend) */
+  /** how far sideways the whole strip is swung at d, a split's halves curving apart equally (view.ts splitBend): added to its turn across */
   bendAt?: (d: number) => number;
   /** where a lane of the floor lies across (the corridor's own place, apart from laneToX while a moved corridor settles) */
   floorToX?: (lane: number) => number;
@@ -2221,8 +2221,7 @@ export class Hyperspace {
         const away = Math.abs(at.shift) / Math.max(1, across);
         const alpha = voidAt(only, d, wipe) * (1 - Math.min(1, Math.max(0, (away - 1) / 2)) ** 2);
         // (a little under your road, SIDE_DROP, so where it peels away from beside it the two surfaces never fight)
-        const bend = p.bendAt?.(d) ?? 0;
-        return [p.laneToX(lanes.left - 0.5) + at.shift + bend, p.laneToX(lanes.right + 0.5) + at.shift + bend, at.y - (floor ? 0 : SIDE_DROP), lanes.right - lanes.left + 1, alpha, lanes.left - 0.5];
+        return [p.laneToX(lanes.left - 0.5) + at.shift, p.laneToX(lanes.right + 0.5) + at.shift, at.y - (floor ? 0 : SIDE_DROP), lanes.right - lanes.left + 1, alpha, lanes.left - 0.5];
       }, !!floor);
     });
     // The roads that merge in (Ed, 2026-12-11: "We don't see merging lanes"): each slides in from its side over the last
@@ -2257,8 +2256,7 @@ export class Hyperspace {
         const u = Math.min(1, (a.d - d) / Math.max(JOIN_SLIDE, a.d - from));
         const shift = a.side * (across + JOIN_GAP + JOIN_FAR) * u * u * (3 - 2 * u);
         const alpha = voidAt(only, d, wipe) * Math.min(1, (d - from) / JOIN_FADE);
-        const bend = p.bendAt?.(d) ?? 0;
-        return [p.laneToX(a.left - 0.5) + shift + bend, p.laneToX(a.right + 0.5) + shift + bend, p.lift(d) - (floor ? 0 : SIDE_DROP), a.right - a.left + 1, alpha, a.left - 0.5];
+        return [p.laneToX(a.left - 0.5) + shift, p.laneToX(a.right + 0.5) + shift, p.lift(d) - (floor ? 0 : SIDE_DROP), a.right - a.left + 1, alpha, a.left - 0.5];
       }, !!floor);
     });
 
@@ -2729,7 +2727,8 @@ export class Hyperspace {
       const angle = angleAt(d);
       // Long turns through space, side to side and up and down, and a gentle ripple on them; and the dives.
       const [fx, fy] = diveAt(d);
-      const rx = env * g.sweep * (24 * Math.sin(s0 / 520 + 1) + 7 * Math.sin(s0 / 170) + 0.7 * Math.sin(s0 / 95 + 1.3)) + fx;
+      // (and, with arches, the swing that parts a split's two halves equally: bendAt)
+      const rx = env * g.sweep * (24 * Math.sin(s0 / 520 + 1) + 7 * Math.sin(s0 / 170) + 0.7 * Math.sin(s0 / 95 + 1.3)) + fx + wipe * (p.bendAt?.(d) ?? 0);
       const ry = env * updown * g.sweep * (14 * Math.sin(s0 / 430) + 4 * Math.sin(s0 / 120 + 0.5) + 1.2 * Math.sin(s0 / 48)) + fy;
       any ||= Math.abs(this.bowTable[i]) > 1e-6 || Math.abs(angle) > 1e-4 || Math.abs(rx) > 1e-3 || Math.abs(ry) > 1e-3;
       this.shapeTable[i].set(angle, p.lift(d), rx, ry);
