@@ -45,7 +45,12 @@ const LANE_SHOW = 700;
 const LANES_IN = 1.5;
 /** metres over which a lane's line fades in where the ribbon's edge grows out to a new lane (hyperspace.ts EDGE_TAPER) */
 const LANE_FADE = 180;
-const MAX_LANE_LINES = 200;
+/**
+ * pieces of lane line drawn at most (each PIECE long, and cut where the road changes width): enough for the widest
+ * ribbon, 32 lanes (puzzleLevels), over LANE_SHOW + BEHIND while it grows a lane at a time (Ed, 2026-12-11, at level
+ * five: "the lane dots didn't seem to extend to the edge of the ribbon"; at 200 the lines ran out from the right)
+ */
+const MAX_LANE_LINES = 2400;
 const MAX_CHEVRON_LANES = 320;
 /** a jump's chevrons run from LINE_BEFORE times its run-up before its circles up to it (LINE_AFTER past it, now none) */
 // (the rules' CHEVRON_LEAD, which they keep out of the strip's quiet start: Ed, 2026-12-09, "double the length of the

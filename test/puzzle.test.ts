@@ -2,7 +2,7 @@
 // rows of shapes spanning 2 to 6 lanes, paid only to a formation that fills them exactly, with poles placed round them.
 import { describe, expect, it } from 'vitest';
 import {
-  createState, inHyperspace, placeRamp, POLE_AHEAD, POLE_GAP, PUZZLE_SLIDE_MAX, roadAt, step, STEP, targetSpeed,
+  createState, inHyperspace, placeRamp, POLE_AHEAD, POLE_GAP, PUZZLE_SLIDE_MAX, PUZZLE_STAGGER, roadAt, step, STEP, targetSpeed,
   type Intent, type SimState,
 } from '../src/sim/sim';
 import { CHEVRON_LEAD, PUZZLE_LEVELS, puzzleLevel, puzzleRowSpans, STRIP_METRES_PER_T, STRIP_T0 } from '../src/sim/shapeRows';
@@ -201,10 +201,10 @@ describe('the puzzle field\'s levels', () => {
 
   it('widen the ribbon to the level\'s width over the quiet start, and place its rows side by side without overlap', () => {
     for (const [score, level] of [[enter * 1.5, 1], [enter * 1500, 4], [enter * 2e5, 6]] as const) {
-      const rows: { d: number; lane: number; span: number }[] = [];
+      const rows: { id: number; d: number; lane: number; span: number; group: number; runup: number }[] = [];
       let widthAfterQuiet = 0;
       cruise(score, 22, (st) => {
-        for (const r of st.ramps) if (r.span && !rows.some((x) => x.d === r.d && x.lane === r.lane)) rows.push({ d: r.d, lane: r.lane, span: r.span });
+        for (const r of st.ramps) if (r.span && !rows.some((x) => x.id === r.id)) rows.push({ id: r.id, d: r.d, lane: r.lane, span: r.span, group: r.group ?? r.id, runup: r.runup });
         const x = st.hyperspace[0];
         if (!widthAfterQuiet && x?.quietTo && st.dist > x.quietTo + 20) {
           const road = roadAt(st, st.dist);
@@ -213,15 +213,23 @@ describe('the puzzle field\'s levels', () => {
       });
       expect(widthAfterQuiet).toBe(PUZZLE_LEVELS[level - 1].lanes);
       expect(rows.length).toBeGreaterThan(0);
-      const byD = new Map<number, typeof rows>();
-      for (const r of rows) byD.set(r.d, [...(byD.get(r.d) ?? []), r]);
-      for (const set of byD.values()) {
+      // (rows placed together share a group: side by side in their own lanes, each at its own distance, Ed 2026-12-11)
+      const byGroup = new Map<number, typeof rows>();
+      for (const r of rows) byGroup.set(r.group, [...(byGroup.get(r.group) ?? []), r]);
+      for (const set of byGroup.values()) {
         expect(set.length).toBeLessThanOrEqual(Math.max(...PUZZLE_LEVELS[level - 1].rows));
         const lanes = set.flatMap((r) => Array.from({ length: r.span }, (_, i) => r.lane + i));
         expect(new Set(lanes).size).toBe(lanes.length);
         for (const r of set) expect(PUZZLE_LEVELS[level - 1].spans).toContain(r.span);
+        const ds = set.map((r) => r.d);
+        expect(Math.max(...ds) - Math.min(...ds)).toBeLessThanOrEqual(PUZZLE_STAGGER * set[0].runup + 1e-6);
       }
-      if (level >= 4) expect([...byD.values()].some((set) => set.length >= 2)).toBe(true);
+      const together = [...byGroup.values()].filter((set) => set.length >= 2);
+      if (level >= 4) {
+        expect(together.length).toBeGreaterThan(0);
+        // Staggered: not lined up at one distance.
+        expect(together.every((set) => new Set(set.map((r) => Math.round(r.d))).size > 1)).toBe(true);
+      }
     }
   });
 

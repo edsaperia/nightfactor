@@ -541,6 +541,8 @@ export interface Ramp {
   pace?: number;
   /** the puzzle field: its phrase has had its chance of a pole in a narrow formation's lanes (puzzleNarrowPole) */
   pressed?: boolean;
+  /** the puzzle field: rows placed together side by side (puzzleLevels) share their first row's id here: one phrase */
+  group?: number;
 }
 
 /**
@@ -3209,8 +3211,8 @@ function puzzleNarrowPole(s: SimState, t: Tuning): void {
   for (const r of s.ramps) {
     if (r.passed || r.pressed || !r.span || !r.pace) continue;
     if ((r.d - s.dist) / r.pace > PHRASE.press) continue;
-    // (once a phrase: rows side by side, at the same distance, share one)
-    for (const o of s.ramps) if (o.span && Math.abs(o.d - r.d) < 1) o.pressed = true;
+    // (once a phrase: rows side by side, staggered along the road, share one)
+    for (const o of s.ramps) if (o.span && (o === r || (r.group !== undefined && o.group === r.group))) o.pressed = true;
     if (!s.alive || s.factors.length >= NARROW_BELOW) continue;
     const lanes = bikeLanes(s);
     const lane = Math.round(lanes[(Math.imul(r.id | 0, 0x45d9f3b) >>> 9) % lanes.length]);
@@ -3469,14 +3471,15 @@ function placeRamps(s: SimState, t: Tuning): void {
       if (hi < lo) { lo = road.left; hi = road.right; }
     }
     const puzzle = t.hyperspacePuzzle && t.hyperspace && inHyperspace(s, s.nextRampD);
-    if (puzzle && t.puzzleLevels && t.hyperspaceRings) placePuzzleRows(s, t, lo, hi, s.nextRampD, runup);
+    let further = 0;
+    if (puzzle && t.puzzleLevels && t.hyperspaceRings) further = placePuzzleRows(s, t, lo, hi, s.nextRampD, runup);
     else placeRamp(s, lo + Math.floor(rand(s.rampRng) * (hi - lo + 1)), s.nextRampD, t, runup);
     // (the puzzle field: ring rows more often in the strip, puzzleRampMinGap to puzzleRampMaxGap apart)
     const gap = range(s.rampRng, puzzle ? t.puzzleRampMinGap : t.rampMinGap, puzzle ? t.puzzleRampMaxGap : t.rampMaxGap);
     // (the puzzle field: never so close that the next jump's chevrons, CHEVRON_LEAD run-ups before it, reach back over
     // this one's, which run CHEVRON_AFTER past it; Ed, 2026-12-09, "jump run-ups seem to overlap now - move them further
     // apart so that they don't overlap")
-    s.nextRampD += puzzle ? Math.max(gap, chevLead(t) * Math.max(runup, runupNow(s, t)) * 1.1 + CHEVRON_AFTER + 60) : gap;
+    s.nextRampD += puzzle ? further + Math.max(gap, chevLead(t) * Math.max(runup, runupNow(s, t)) * 1.1 + CHEVRON_AFTER + 60) : gap;
   }
 }
 
@@ -3485,15 +3488,25 @@ function placeRamps(s: SimState, t: Tuning): void {
  * the level's row's id gives (puzzleRowSpans), all different sizes and none one of the last two scored, each placed at
  * random within its own equal share of the road's lanes, lo to hi, so they never overlap and there is room between.
  */
-function placePuzzleRows(s: SimState, t: Tuning, lo: number, hi: number, d: number, runup: number): void {
+function placePuzzleRows(s: SimState, t: Tuning, lo: number, hi: number, d: number, runup: number): number {
   const spans = puzzleRowSpans(s.rampCount + 1, puzzleLevelNow(s, t), s.puzzleRecent ?? []);
   const share = Math.floor((hi - lo + 1) / spans.length);
+  // Side by side, each row at its own distance (Ed, 2026-12-11: "The jumps seem to be perfectly lined up when there are
+  // multiples; I think they should be randomly staggered"): the nearest at d, the others up to PUZZLE_STAGGER of a
+  // run-up further on, at random. Returns how much further the furthest stands, for the next row's spacing.
+  const offsets = spans.map(() => (spans.length > 1 ? rand(s.rampRng) * PUZZLE_STAGGER * runup : 0));
+  const least = Math.min(...offsets);
+  let group: number | undefined;
   spans.forEach((span, i) => {
     const from = lo + i * share;
     const room = Math.max(0, share - span - (i < spans.length - 1 ? 1 : 0));
-    placeRamp(s, from + Math.floor(rand(s.rampRng) * (room + 1)), d, t, runup, span);
+    const r = placeRamp(s, from + Math.floor(rand(s.rampRng) * (room + 1)), d + offsets[i] - least, t, runup, span);
+    if (spans.length > 1) r.group = group ??= r.id;
   });
+  return Math.max(...offsets) - least;
 }
+/** how far apart side-by-side puzzle rows may stand along the road, at most, in run-ups (placePuzzleRows) */
+export const PUZZLE_STAGGER = 0.8;
 
 /**
  * The bikes have reached a jump ramp: every bike in its lane jumps and lands
