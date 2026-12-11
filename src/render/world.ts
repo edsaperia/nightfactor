@@ -1525,7 +1525,19 @@ export class World {
     if (x <= AWAY_START) return 0;
     const share = L.share[branch];
     if (share > 0.5 && awayGone(x)) return null;
-    return share * L.reach[branch] * awayShare(x) * (branch === 'left' ? -1 : 1);
+    return share * L.reach[branch] * this.partShare(x) * (branch === 'left' ? -1 : 1);
+  }
+
+  /**
+   * Share of its whole sideways move a branch has made x metres past where it starts to bend: the city's (awayShare, a
+   * bend that tightens to its end, where the branch is out of sight); in quickSplits one that eases out as well as in,
+   * since there the whole strip swings by it and must come straight again without a kink (Ed, 2026-12-11: "When the
+   * ribbon becomes straight again, that is not very smooth").
+   */
+  private partShare(x: number): number {
+    if (this.awayStart !== 0) return awayShare(x);
+    const u = Math.max(0, Math.min(1, (x - AWAY_START) / (AWAY_END - AWAY_START)));
+    return u * u * (3 - 2 * u);
   }
 
   /**
@@ -1537,7 +1549,7 @@ export class World {
     const L = this.leaving;
     if (!L || this.awayStart !== 0) return 0;
     const theirs = L.mine === 'left' ? 'right' : 'left';
-    return L.share[theirs] * L.reach[theirs] * awayShare(D - L.d + AWAY_START) * (theirs === 'left' ? -1 : 1);
+    return L.share[theirs] * L.reach[theirs] * this.partShare(D - L.d + AWAY_START) * (theirs === 'left' ? -1 : 1);
   }
 
   /**
