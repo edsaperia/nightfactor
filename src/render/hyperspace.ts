@@ -1703,6 +1703,11 @@ export class Hyperspace {
   /** the roads merging into yours (Ed, 2026-12-11) */
   private readonly joins: Ribbon[];
   /**
+   * The side ribbons as drawn this frame (the branches and the roads merging in), sample by sample: their edges, height,
+   * lanes, alpha and edge lane at each of `aheads` metres ahead of `dist`, or null where there is none. For the lane dots.
+   */
+  sides: { dist: number; aheads: Float32Array; vals: ([number, number, number, number, number, number] | null)[] }[] = [];
+  /**
    * Set a side ribbon along its samples: `at(d)` its left and right edges, height, lanes, alpha and edge lane at d, or
    * null where it is not. A sample where it is not stands at the nearest one where it is, unlit, so the ribbon never
    * stretches from there to somewhere far off (it was parked under the road, and smeared a long slanted streak up to
@@ -1711,6 +1716,8 @@ export class Hyperspace {
   private setRibbon(b: Ribbon, dist: number, edges: boolean, at: (d: number) => [number, number, number, number, number, number] | null): void {
     const vals: ([number, number, number, number, number, number] | null)[] = [];
     for (let i = 0; i < ALONG; i++) vals.push(at(dist + this.aheads[i]));
+    // (kept for the lane dots, rowLanes.ts addSides: where this ribbon is, sample by sample)
+    this.sides.push({ dist, aheads: this.aheads, vals });
     let any = false;
     for (let i = 0; i < ALONG; i++) {
       let v = vals[i];
@@ -2164,6 +2171,7 @@ export class Hyperspace {
     u.uStudLen.value = Math.min(EDGE_STUD_SPACING * 0.5, EDGE_STUD_LEN + (Math.max(0, p.speed) / 60) * 0.8);
     // the ribbons: the road you are on, and the branches of a fork
     for (const r of [this.main, ...this.branches, ...this.joins]) r.field_ = p.field ?? null;
+    this.sides = [];
     let anyMain = false;
     for (let i = 0; i < ALONG; i++) {
       const a = this.aheads[i];

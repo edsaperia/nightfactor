@@ -45,7 +45,8 @@ const LANE_SHOW = 700;
 const LANES_IN = 1.5;
 /** metres over which a lane's line fades in where the ribbon's edge grows out to a new lane (hyperspace.ts EDGE_TAPER) */
 const LANE_FADE = 180;
-const MAX_LANE_LINES = 200;
+// (room for the side ribbons' lines too, a branch and the roads merging in: addSides)
+const MAX_LANE_LINES = 2400;
 const MAX_CHEVRON_LANES = 320;
 /** a jump's chevrons run from LINE_BEFORE times its run-up before its circles up to it (LINE_AFTER past it, now none) */
 // (the rules' CHEVRON_LEAD, which they keep out of the strip's quiet start: Ed, 2026-12-09, "double the length of the
@@ -263,6 +264,8 @@ function stripMesh(max: number, frag: string, uniforms: Record<string, THREE.IUn
 
 /** metres in each piece a line is drawn in (each lies on the ribbon from its height at one end to the other's) */
 const PIECE = 60;
+/** metres a side ribbon's lane line is drawn in, each piece straight (addSides) */
+const SIDE_PIECE = 30;
 /** the along-coordinate of a lane line repeats every this many metres (whole beads and chevrons), keeping it small */
 const WRAP = 4608;
 
@@ -371,6 +374,40 @@ export class RowLanes {
     }
     // (forget strips long gone)
     for (const from of this.enteredAt.keys()) if (!strips.some((x) => x.from === from)) this.enteredAt.delete(from);
+    finish(st);
+  }
+
+  /**
+   * Lane dots on the side ribbons too, the branch not taken and the roads merging in (Ed, 2026-12-11: "I don't think the
+   * lane dots are drawing on all lanes"): each of their lane edges, where the strip draws the ribbon (hyperspace.ts
+   * `sides`), in pieces of about SIDE_PIECE metres, faded with the ribbon. Called after update, the same frame.
+   */
+  addSides(on: boolean, sides: readonly { dist: number; aheads: Float32Array; vals: readonly ([number, number, number, number, number, number] | null)[] }[],
+    dist: number): void {
+    const st = this.lanes;
+    if (!on) return;
+    for (const side of sides) {
+      const { aheads, vals } = side;
+      let i = 0;
+      while (i < vals.length - 1) {
+        const v = vals[i];
+        if (!v || v[4] <= 0.01 || aheads[i] > LANE_SHOW) { i++; continue; }
+        // a piece from sample i out to about SIDE_PIECE further
+        let j = i + 1;
+        while (j < vals.length - 1 && aheads[j] - aheads[i] < SIDE_PIECE && vals[j]) j++;
+        const w = vals[j];
+        if (!w) { i = j; continue; }
+        const [xL, xR, , lanes, alpha] = w;
+        const near = side.dist + aheads[i];
+        const far = side.dist + aheads[j];
+        const y = (d: number) => v[2] + ((w[2] - v[2]) * (d - near)) / Math.max(1e-3, far - near);
+        for (let m = 0; m <= Math.round(lanes); m++) {
+          const x = xL + ((xR - xL) * m) / Math.max(1, lanes);
+          addLine(st, this.m4, x, near, far, dist, Math.min(1, alpha), (d) => -(d % WRAP), 0, NaN, y);
+        }
+        i = j;
+      }
+    }
     finish(st);
   }
 
