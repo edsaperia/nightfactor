@@ -183,11 +183,11 @@ export class Music {
   private hyperBar = 0;
   /**
    * The starfield lead (src/audio/starLead.ts; Ed, 2026-12-12): over hyperspace's music once the number passes
-   * tuning.starfieldAt (setStarfield). off; rise (the riser bar, its first note swelling); on; fall (its last bar, fading).
+   * tuning.starfieldAt (setStarfield). off; on (from the downbeat after it is wanted); fall (its last bar, fading).
    */
   private star!: StarLead;
   private starWanted = false;
-  private starPhase: 'off' | 'rise' | 'on' | 'fall' = 'off';
+  private starPhase: 'off' | 'on' | 'fall' = 'off';
   /** bars since the lead landed (its filter opens over the first eight) */
   private starBar = 0;
   private dnbDrive!: WaveShaperNode;
@@ -844,8 +844,9 @@ export class Music {
   }
 
   /**
-   * The starfield lead's part of a bar of hyperspace (`hb`, its bar count): a riser bar when it is wanted, landing on the
-   * next downbeat with a crash; then the melody; one fading bar when it is no longer wanted or hyperspace is leaving.
+   * The starfield lead's part of a bar of hyperspace (`hb`, its bar count): in on the first downbeat it is wanted, with a
+   * crash (no riser: Ed, 2026-12-12, "cut the transition intro sound"); one fading bar when it is no longer wanted or
+   * hyperspace is leaving.
    */
   private starfieldBar(plan: BarPlan, hp: Music['hyperPhase'], hb: number, st: MusicSettings): void {
     const here = hp === 'on' || hp === 'in2';
@@ -854,18 +855,11 @@ export class Music {
     const chord = this.hyper.chordFor(hb, style, st.hyperMode);
     const place = starPlace(hb, style === 'intelligent' || style === 'spacedisco');
     if (this.starPhase === 'fall') this.starPhase = 'off';
-    if (this.starPhase === 'rise') {
-      if (!want) this.starPhase = 'off';
-      else {
-        this.starPhase = 'on';
-        this.starBar = 0;
-        this.star.impact(plan.beats[0]);
-      }
-    } else if (this.starPhase === 'on' && !want) this.starPhase = 'fall';
+    if (this.starPhase === 'on' && !want) this.starPhase = 'fall';
     else if (this.starPhase === 'off' && want) {
-      this.starPhase = 'rise';
-      this.star.riser(plan, this.hyper.chordFor(hb + 1, style, st.hyperMode), st.hyperMode, st.starLead);
-      return;
+      this.starPhase = 'on';
+      this.starBar = 0;
+      this.star.impact(plan.beats[0]);
     }
     if (this.starPhase === 'on' || this.starPhase === 'fall') {
       this.star.bar(plan, place, chord, st.hyperMode, st.starLead, this.starBar++, this.starPhase === 'fall');
@@ -873,8 +867,8 @@ export class Music {
   }
 
   /**
-   * Past the starfield or not (tuning.starfieldAt; main.ts): the lead comes in over hyperspace's music (a bar's riser, then
-   * on the next downbeat) and leaves again over a bar. Heard only while hyperspace's music is playing.
+   * Past the starfield or not (tuning.starfieldAt; main.ts): the lead comes in over hyperspace's music (on the next
+   * downbeat) and leaves again over a bar. Heard only while hyperspace's music is playing.
    */
   setStarfield(on: boolean): void {
     this.starWanted = on;
