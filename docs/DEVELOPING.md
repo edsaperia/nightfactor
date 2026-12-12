@@ -55,6 +55,7 @@ Every switch the code reads from the address, by page: what it does, where it is
 | `?river=near` | a river crossing just ahead (*run*) | `main.ts` | [below](#useful-addresses) |
 | `?bridge=` | the kind of bridge every crossing is | `main.ts` | [GLOSSARY](GLOSSARY.md) |
 | `?hyperspace=near` | hyperspace 450 m ahead; `=below` starts just below where it begins (*run*) | `main.ts` | [GLOSSARY](GLOSSARY.md), [HYPERSPACE](HYPERSPACE.md) |
+| `?ca=0` | no chromatic aberration on your riders as they reform in hyperspace; `=2` twice as strong (`look.ca`, the debug panel's *reform split*) | `main.ts` | [HYPERSPACE](HYPERSPACE.md#the-riders-are-figures-of-light) |
 | `?crystals` | the crystal trees' panel in play (trees grow with `&arches=1`): autopilot, where and how big, planting, glass and colours, Copy settings; `?crystals=0` no trees | `main.ts`, `render/grove.ts` | [HYPERSPACE](HYPERSPACE.md#crystal-trees) |
 | `?autopilot` | nothing harms the bikes: every obstacle smashed (`tuning.noHits`), no replay code kept (*run*) | `main.ts`, `sim/sim.ts` | [HYPERSPACE](HYPERSPACE.md#crystal-trees) |
 | `&grove.scale=0.5` | any of the crystal trees' knobs (`groveKnobs`), with `?crystals` | `main.ts` | [HYPERSPACE](HYPERSPACE.md#crystal-trees) |
