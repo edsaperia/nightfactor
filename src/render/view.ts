@@ -1772,6 +1772,21 @@ export class View {
    */
   private lane = 0;
   private laneToX = (lane: number): number => (lane - this.roadCentre + this.laneShift) * this.lane;
+  /** the state being drawn this frame's obstacles, for exitRowAt */
+  private rowsNow: readonly Obstacle[] = [];
+  /** Where the city's first row after a strip's end at `to` stands (the exit row, where the strip's lane dots stop), or null while none is placed. */
+  private exitRowAt = (to: number): number | null => {
+    // (remembered once seen: the row is smashed or left behind, and the next one on is not the exit row)
+    const known = this.exitRows.get(to);
+    if (known !== undefined) return known;
+    let d = Infinity;
+    for (const o of this.rowsNow) if (o.kind !== 'pole' && o.d >= to && o.d < d) d = o.d;
+    if (d === Infinity) return null;
+    if (this.exitRows.size > 8) this.exitRows.clear();
+    this.exitRows.set(to, d);
+    return d;
+  };
+  private readonly exitRows = new Map<number, number>();
   /** the bikes' distance along as drawn this frame (splitBend) */
   private bendDist = 0;
   /**
@@ -3468,6 +3483,7 @@ export class View {
     }
     this.world.quickSplits = this.t.hyperspaceArches ? state.hyperspace : null;
     this.bendDist = dist;
+    this.rowsNow = state.obstacles;
     const roads = roadView(state);
     this.sideRoads = roads.aux;
     let drops = (this.drops = this.dropPlanner.update(state, this.t, look.drops, dt));
@@ -3578,7 +3594,7 @@ export class View {
       this.laneToX, this.lift, (x, ahead) => this.hyperspace.skirtAt(x, ahead),
     );
     // (with arches, your road as you are lined up for it, past a fork not yet taken, as the strip draws it)
-    this.rowLanes.update(this.t.hyperspacePuzzle, this.t.hyperspaceArches ? roads.road : state.road, state.hyperspace, state.ramps, state.factors.map((_, i) => state.leadX + state.facing * i), dist, state.speed, dt, this.lane, this.laneToX, this.lift, this.t.hyperspaceArches);
+    this.rowLanes.update(this.t.hyperspacePuzzle, this.t.hyperspaceArches ? roads.road : state.road, state.hyperspace, state.ramps, state.factors.map((_, i) => state.leadX + state.facing * i), dist, state.speed, dt, this.lane, this.laneToX, this.lift, this.t.hyperspaceArches, undefined, this.t.hyperspaceArches ? this.exitRowAt : undefined);
     // the lane dots on the side ribbons as the strip drew them this frame (the branch not taken, the roads merging in)
     if (this.t.hyperspaceArches) this.rowLanes.addSides(this.t.hyperspacePuzzle, this.hyperspace.sides, dist);
     this.wrecks.update(dist, dt, this.bursts, !state.alive || this.wipeShot, this.lift);

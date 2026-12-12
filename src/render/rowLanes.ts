@@ -270,7 +270,7 @@ const PIECE = 60;
 /** metres a side ribbon's lane line is drawn in, each piece straight (addSides) */
 const SIDE_PIECE = 30;
 /** metres over which the lane lines fade out at their end, where they run on past the strip's (with arches) */
-const LANE_OUT_FADE = 100;
+const LANE_OUT_FADE = 30;
 /** the along-coordinate of a lane line repeats every this many metres (whole beads and chevrons), keeping it small */
 const WRAP = 4608;
 
@@ -346,15 +346,16 @@ export class RowLanes {
   update(
     on: boolean, road: readonly RoadSegment[], strips: readonly { from: number; to: number; wipe?: boolean }[], ramps: readonly Ramp[], bikeLanes: readonly number[],
     dist: number, speed: number, dt: number, laneWidth: number, laneToX: (lane: number) => number, lift: (d: number) => number,
-    outer = false, bend?: (d: number) => number,
+    outer = false, bend?: (d: number) => number, exitAt?: (to: number) => number | null,
   ): void {
     this.time += dt;
-    this.updateLanes(on, road, strips, dist, laneToX, lift, outer, bend);
+    this.updateLanes(on, road, strips, dist, laneToX, lift, outer, bend, exitAt);
     this.updateChevrons(ramps, bikeLanes, dist, speed, dt, laneWidth, laneToX, lift);
   }
 
   private updateLanes(on: boolean, road: readonly RoadSegment[], strips: readonly { from: number; to: number; wipe?: boolean }[], dist: number,
-    laneToX: (lane: number) => number, lift: (d: number) => number, outer = false, bend?: (d: number) => number): void {
+    laneToX: (lane: number) => number, lift: (d: number) => number, outer = false, bend?: (d: number) => number,
+    exitAt?: (to: number) => number | null): void {
     const st = this.lanes;
     st.n = 0;
     if (on) {
@@ -368,9 +369,10 @@ export class RowLanes {
         const fade = k * k * (3 - 2 * k);
         if (fade <= 0) continue;
         const a0 = Math.max(start, dist - BEHIND);
-        // (with arches, on past the strip's end for as long as the ribbon is still there, thinning out, THIN_OUT: up to
-        // where the city's road takes over; Ed, 2026-12-12. Fading over their last LANE_OUT_FADE metres.)
-        const end = outer && !x.wipe ? x.to + THIN_OUT : x.to;
+        // (with arches, on past the strip's end to the city's first row after it, the exit row, `exitAt`: Ed, 2026-12-12,
+        // "They should stop where the exit row is"; while that row is not yet placed, and never further, as far as the
+        // ribbon is still there, thinning out, THIN_OUT. Fading over their last LANE_OUT_FADE metres.)
+        const end = outer && !x.wipe ? Math.min(x.to + THIN_OUT, exitAt?.(x.to) ?? Infinity) : x.to;
         const fadeAt = end > x.to ? (d: number) => Math.max(0, Math.min(1, (end - d) / LANE_OUT_FADE)) : undefined;
         const b0 = Math.min(end, dist + LANE_SHOW);
         if (!(b0 > a0)) continue;
