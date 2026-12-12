@@ -94,7 +94,8 @@ function turretMarks(k: Kit, look: FactionLook, tl: number, tw: number, th: numb
   } else if (look.badge === 'stencil') {
     // A stencilled number board on the turret's back.
     plate(0x1a1a1a, [0, th * 0.5, back], [tw * 0.45, th * 0.4, 0.05]);
-    for (let i = 0; i < 3; i++) plate(0xf0f0e8, [(-0.13 + i * 0.13) * tw, th * 0.5, back + 0.03], [tw * 0.07, th * 0.25, 0.01]);
+    for (let i = 0; i < 3; i++) plate(look.mark ?? 0xf0f0e8, [(-0.13 + i * 0.13) * tw, th * 0.5, back + 0.03], [tw * 0.07, th * 0.25, 0.01]);
+    if (look.mark !== undefined) plate(look.mark, [0, th * 0.27, back + 0.03], [tw * 0.4, th * 0.05, 0.01]);
   } else {
     // Patches welded over the turret, each from another wreck.
     for (let i = 0; i < 3; i++) {

@@ -20,7 +20,7 @@ import { fallenWalker, FALLEN, walkerMech, WALKER_DESIGNS, type WalkerDesign, ty
 import { billboardHoarding, billboardTower, HOARDING_ASPECT, HOARDING_BUILDS, HOARDING_LIFTS, hoardingName, TALL_FACES, TOWER_HEIGHTS } from './billboards';
 import { aim, tankBody, tankLook, TANK_PAINTS, type TankSpec, type TankState, type TankStyle } from './tanks';
 import { bastionMech, hunchMech, hunkerMech, ovoidMech, stiltMech } from './mechConcepts';
-import { FACTION_IDS, FACTIONS, felledMech, livery, type Faction, heavyMech, linePlan, scoutMech, siegeMech, fortressMech, MECH_DESIGNS, planName, MECH_NAMES, type MechDesign, type MechFoot, type MechPlan } from './mechs';
+import { CAMO_FACTION, FACTION_COUNT, FACTION_IDS, FACTIONS, felledMech, livery, type Faction, heavyMech, linePlan, scoutMech, siegeMech, fortressMech, MECH_DESIGNS, planName, MECH_NAMES, type MechDesign, type MechFoot, type MechPlan } from './mechs';
 import { CAMO_PATTERNS, CAMO_SETS, HAZARD_SET } from './camo';
 import { AMBER, BUILDERS, buildSpire, buildStack, C, Kit, type Model } from './obstacleModels';
 import {
@@ -402,12 +402,12 @@ export const MECH_VARIANTS: Variant[] = MECH_DESIGNS.map((d) => ({
 
 /**
  * The line mechs in every faction's livery, for the garage's preview of the mech family (Ed, 2026-12-10, question
- * 567): build = design + 6 × faction + 36 if it faces you. Not on the road yet.
+ * 567): build = design + 6 × faction + 6 × FACTION_COUNT if it faces you. Not on the road yet.
  */
 export const LINE_PREVIEW: Variant = {
   ...machine('line-preview', 'line mech', 'titan', 1, 0, (k, box, b, rng) =>
-    heavyMech(k, box.H * 1.7, 0, rng, MECH_DESIGNS[b % 6], 0, b >= 36, 0, undefined, FACTION_IDS[Math.floor(b / 6) % FACTION_IDS.length])),
-  builds: 72, buildName: (b: number) => `${MECH_NAMES[MECH_DESIGNS[b % 6]].split(' ')[0]}, ${FACTIONS[FACTION_IDS[Math.floor(b / 6) % FACTION_IDS.length]].name}${b >= 36 ? ', facing you' : ''}`, tallness: 2.0,
+    heavyMech(k, box.H * 1.7, 0, rng, MECH_DESIGNS[b % 6], 0, b >= 6 * FACTION_COUNT, 0, undefined, FACTION_IDS[Math.floor(b / 6) % FACTION_COUNT])),
+  builds: 12 * FACTION_COUNT, buildName: (b: number) => `${MECH_NAMES[MECH_DESIGNS[b % 6]].split(' ')[0]}, ${FACTIONS[FACTION_IDS[Math.floor(b / 6) % FACTION_COUNT]].name}${b >= 6 * FACTION_COUNT ? ', facing you' : ''}`, tallness: 2.0,
 };
 
 /**
@@ -426,7 +426,7 @@ const camoCell = (b: number) => {
 export const CAMO_PREVIEW: Variant = {
   ...machine('camo-preview', 'patterned mech', 'titan', 1, 0, (k, box, b, rng) => {
     const c = camoCell(b);
-    return heavyMech(k, box.H * 1.7, 0, rng, c.design, 0, c.toward, 0, undefined, c.pattern === 'hazard' ? 'works' : 'legion', { pattern: c.pattern, set: c.set });
+    return heavyMech(k, box.H * 1.7, 0, rng, c.design, 0, c.toward, 0, undefined, c.pattern === 'hazard' ? 'works' : CAMO_FACTION[c.set], { pattern: c.pattern, set: c.set });
   }),
   builds: 60, buildName: (b: number) => {
     const c = camoCell(b);
@@ -454,10 +454,10 @@ export const ROADSIDE_MECH: Variant = {
   ...machine('roadside-mech', 'mech beside the road', 'titan', 1, 0, (k, box, b, rng) => {
     const design = MECH_DESIGNS[b % 6];
     const H = box.H * 1.7;
-    const plan = MECH_PARTS ? based(linePlan(design, makeRng(1009 * Math.floor(b / 36) + b % 6), H)) : undefined;
-    return heavyMech(k, H, 0, rng, design, 0, false, 0, undefined, FACTION_IDS[Math.floor(b / 6) % 6], undefined, plan);
+    const plan = MECH_PARTS ? based(linePlan(design, makeRng(1009 * Math.floor(b / (6 * FACTION_COUNT)) + b % 6), H)) : undefined;
+    return heavyMech(k, H, 0, rng, design, 0, false, 0, undefined, FACTION_IDS[Math.floor(b / 6) % FACTION_COUNT], undefined, plan);
   }),
-  builds: 288, tallness: 2.0,
+  builds: 6 * FACTION_COUNT * 8, tallness: 2.0,
 };
 
 export const MACHINES: Variant[] = [
