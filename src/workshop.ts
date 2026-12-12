@@ -26,7 +26,9 @@ import { CLASS_SHAPE, classForLevel, colossusTier, spanPrimes, type SizeClass } 
 import { OBSTACLE_SCALE, type Obstacle } from './sim/sim';
 import { nthPrime, primeIndex } from './sim/primes';
 import { tuning } from './sim/tuning';
-import { BIKE_PRIMES, workshopEntries, type Built, type Entry } from './workshopEntries';
+import { BIKE_PRIMES, CRYSTAL_LEVELS, workshopEntries, type Built, type Entry } from './workshopEntries';
+import { CrystalTree, makeCrystalMaterial, ringColours, setColours } from './render/crystals';
+import { pickTree, PLANT_DEFAULTS } from './render/crystalTree';
 
 declare const __BUILD__: string;
 const BUILD = typeof __BUILD__ === 'string' ? __BUILD__ : 'dev';
@@ -155,6 +157,11 @@ function wallPieces(design: Barricade, b: number): Piece[] {
 let pieces: Piece[] = [];
 let things: Obstacle[] = [];
 let bike: Bike | null = null;
+/** The crystal tree shown, growing over and over (6 s growing, 2 s grown). */
+let crystal: CrystalTree | null = null;
+let crystalClock = 0;
+const crystalMat = makeCrystalMaterial();
+setColours(crystalMat, ringColours(currentPalette(), 'palette'), currentPalette().sky[3], currentPalette().sky[5]);
 let nextId = 1;
 /** the models shown last, to let go of when the next is shown */
 let shownModels = new Set<Model>();
@@ -169,6 +176,11 @@ function flagsOf(m: Model | undefined): Built {
 }
 
 function clearShown(): void {
+  if (crystal) {
+    scene.remove(crystal.mesh);
+    crystal.dispose();
+    crystal = null;
+  }
   if (bike) {
     scene.remove(bike.group);
     bike.dispose();
@@ -192,7 +204,9 @@ function display(entry: Entry, b: number, variation: number): void {
   if (s.type === 'variant') next = variantPieces(s.variant, b, s.cls, variation);
   else if (s.type === 'huge') next = [{ model: catalogueModel(s.level, b), level: s.level, x: 0 }];
   else if (s.type === 'wall') next = wallPieces(s.design, b);
-  else {
+  else if (s.type === 'crystal') {
+    /* built below, once the last model is let go */
+  } else {
     const p = BIKE_PRIMES[b];
     if (s.enemy) {
       newBike = generateBike(p, { tier: primeTier(p), era: s.era, neonColor: livePrime(p).baseColor.getHex(), hostile: true });
@@ -217,6 +231,15 @@ function display(entry: Entry, b: number, variation: number): void {
     bike = newBike;
     scene.add(bike.group);
   }
+  if (s.type === 'crystal') {
+    const pick = pickTree(variation + 1, CRYSTAL_LEVELS[b], PLANT_DEFAULTS.maxHeight);
+    crystal = new CrystalTree(crystalMat, pick.tree, pick.roots ? { ...pick.roots, mute: 0.47, lead: 0.15 } : undefined);
+    crystal.filmShift = pick.film - (crystalMat.uniforms.uFilm.value as number);
+    crystalClock = 0;
+    scene.add(crystal.mesh);
+  }
+  // The road would hide the roots: off under a crystal tree.
+  road.visible = !crystal;
   const changedSubject = !shown || shown.entry !== entry;
   shown = { entry, b, variation };
   frame(changedSubject || !userMoved);
@@ -224,6 +247,10 @@ function display(entry: Entry, b: number, variation: number): void {
 
 /** The model's extent: [x0, x1], height, [d0, d1]. */
 function extent(): { x0: number; x1: number; h: number; z0: number; z1: number } {
+  if (crystal) {
+    const r = Math.max(crystal.shape.reach, crystal.rootShape?.reach ?? 0) * 0.8;
+    return { x0: -r, x1: r, h: crystal.shape.top, z0: -r, z1: r };
+  }
   if (bike) {
     // From the bike's own measures (its group's box takes in the lights' and trails' far-reaching meshes).
     const s = bike.spec;
@@ -249,9 +276,9 @@ function frame(reset = true): void {
   const e = extent();
   const cx = (e.x0 + e.x1) / 2;
   const cz = (e.z0 + e.z1) / 2;
-  const lanes = bike ? 1 : Math.max(1, pieces.length);
-  layRoad(lanes, bike ? 0 : Math.min(...pieces.map((p) => p.x)), Math.max(40, (e.z1 - e.z0) * 3));
-  if (bike) road.position.x = cx;
+  const lanes = bike || crystal ? 1 : Math.max(1, pieces.length);
+  layRoad(lanes, bike || crystal ? 0 : Math.min(...pieces.map((p) => p.x)), Math.max(40, (e.z1 - e.z0) * 3));
+  if (bike || crystal) road.position.x = cx;
   else road.position.x = 0;
   if (!reset) return;
   const r = 0.5 * Math.hypot(e.x1 - e.x0, e.h, e.z1 - e.z0) + 0.3;
@@ -290,6 +317,11 @@ renderer.setAnimationLoop(() => {
   last = now;
   obstacles.update(things, 0, (o) => ({ x: byId.get(o.id)?.x ?? 0, y: 0 }), dt);
   bike?.tick?.(dt);
+  if (crystal) {
+    crystalClock += dt;
+    crystal.grow = Math.min(1, (crystalClock % 8) / 6);
+    crystalMat.uniforms.uTime.value += dt;
+  }
   controls.update();
   renderer.render(scene, camera);
 });
@@ -356,7 +388,7 @@ function show(): void {
   ($('buildPrev') as HTMLButtonElement).disabled = e.builds < 2;
   ($('buildNext') as HTMLButtonElement).disabled = e.builds < 2;
   const diceButton = $<HTMLButtonElement>('dice');
-  diceButton.style.display = e.subject.type === 'variant' || e.subject.type === 'bike' ? '' : 'none';
+  diceButton.style.display = e.subject.type === 'variant' || e.subject.type === 'bike' || e.subject.type === 'crystal' ? '' : 'none';
   diceButton.textContent = `Dice: ${dice} (another roll)`;
   const f = e.facts(build);
   const banners: string[] = [];

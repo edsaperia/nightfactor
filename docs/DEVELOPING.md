@@ -185,6 +185,18 @@ The debug panel itself opens with `/#debug` (a hash, not a switch).
 | `?seed=` | fixes the chart | `rhythm/main.ts` | [HYPERSPACE](HYPERSPACE.md) |
 | `?palette=` | another palette | `rhythm/main.ts` | [HYPERSPACE](HYPERSPACE.md) |
 
+### The crystal trees' test page (`/crystals.html`)
+
+| Switch | What it does | Read in | Described in |
+| --- | --- | --- | --- |
+| `?one` | starts on one tree to turn round, rather than the ride | `crystals/main.ts` | [HYPERSPACE](HYPERSPACE.md#crystal-trees-hyperspace-scenery-not-in-play-yet) |
+| `?grow=0.5` | one tree held at that point of its growth (0 to 1) | `crystals/main.ts` | [HYPERSPACE](HYPERSPACE.md#crystal-trees-hyperspace-scenery-not-in-play-yet) |
+| `?speed=` `?seed=` `?levels=` | the ride's speed (m/s), the first seed, every tree that many levels (0: from the speed) | `crystals/main.ts` | [HYPERSPACE](HYPERSPACE.md#crystal-trees-hyperspace-scenery-not-in-play-yet) |
+| `?palette=` `?ring=` | another palette; the film's colours (`palette`, `spectral` or `neon`) | `crystals/main.ts` | [HYPERSPACE](HYPERSPACE.md#crystal-trees-hyperspace-scenery-not-in-play-yet) |
+| `?still` | no time passes but by `window.crystalStep(seconds)`, for frames | `crystals/main.ts` | [HYPERSPACE](HYPERSPACE.md#crystal-trees-hyperspace-scenery-not-in-play-yet) |
+
+The knobs are saved on the device (localStorage, `nightfactor.crystals.v1`); *Copy settings* gives the ones changed from the defaults as one line. `node scripts/crystals-frames.cjs` (it starts its own Vite server) saves one tree at five points of its growth and the ride at 120, 170 and 230 m/s, on a phone and a desktop, to `frames/crystals/` (`--views one,ride`, `--grows`, `--speeds`, `--size`, `--query` narrow it).
+
 ## Useful addresses
 
 Useful addresses while developing:
