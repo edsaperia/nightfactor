@@ -204,13 +204,18 @@ export interface BurnCut {
 /** a model burnt through and kept (Obstacles.burn) */
 interface Burnt {
   v: Visual;
+  /** the obstacle it is drawn for, and every lane of the piece (one for a one-lane thing) */
+  id: number;
+  ids: number[];
   /** where along the road it stands */
   d: number;
   holes: HoleUniforms;
-  /** each hole's rider's colour */
-  colors: THREE.Color[];
-  /** seconds since the burn */
+  /** each hole's rider's colour, and its age when burnt */
+  cuts: { color: THREE.Color; born: number }[];
+  /** seconds since the first burn */
   age: number;
+  /** its age already counted this frame (settled from a piece) */
+  counted?: boolean;
   /** its parts' own materials, and the copies with its holes they wear meanwhile */
   worn: { mesh: THREE.Mesh; own: THREE.Material; copy: THREE.Material }[];
 }
@@ -1287,69 +1292,96 @@ float lightLevel(float b) {
   /** models burnt through, kept where they stood until they pass behind the camera (burn) */
   private burnt: Burnt[] = [];
   private burntDist = 0;
+  /**
+   * Two- and three-lane pieces burnt through in some of their lanes while the rest still stand (Ed, 2026-12-12, question
+   * 615): kept whole, by the visual that draws them, until no lane of them is on the road; then they join `burnt`.
+   */
+  private pieces = new Map<Visual, Burnt>();
+  /** the lanes (obstacle ids) of those pieces already burnt through: gone from the rules, still drawn as part of the piece */
+  private burntAway = new Set<number>();
   /** how many burnt models are kept now (the perf report, the tests) */
   get burntCount(): number {
-    return this.burnt.length;
+    return this.burnt.length + this.pieces.size;
   }
 
   /**
    * Burn through an obstacle the bikes have smashed (burnHoles.ts; Ed, 2026-12-12, question 612): its model is kept
    * where it stood, with a hole straight through it along the road for each rider in `cuts`, until it passes behind the
-   * camera. A two- or three-lane piece drawn whole is burnt only once every lane of it is in `smashed` (otherwise its
-   * other lanes stand on as before, and the lanes smashed go as they always have). Returns whether it was kept.
-   * @param cuts each rider through it: across (metres, as obstacles are placed), the middle's height above the road, half
-   * width and half height (metres), and its colour
+   * camera. A two- or three-lane piece drawn whole stays whole (question 615): each lane gets its holes as it is burnt
+   * through, and its lanes not yet burnt stay as they were (live obstacles, solid, their numbers and hazard look as
+   * normal) until they are burnt through in turn or the piece goes by. Returns whether it was kept.
+   * @param cuts each rider through this lane of it: across (metres, as obstacles are placed), the middle's height above
+   * the road, half width and half height (metres), and its colour
    */
-  burn(o: Obstacle, smashed: ReadonlySet<number>, cuts: readonly BurnCut[]): boolean {
+  burn(o: Obstacle, cuts: readonly BurnCut[]): boolean {
     const v0 = this.live.get(o.id);
     if (!v0 || v0.kind === 'rider') return false;
     const ids = v0.pairHere ? (o.trio ? trioParts(o) : o.pair !== undefined ? [o.id, o.pair] : [o.id]) : [o.id];
-    if (!ids.every((id) => smashed.has(id) && this.live.has(id))) return false;
-    const drawer = ids.map((id) => this.live.get(id)!).find((v) => v.model && v.group.visible);
-    if (!drawer) return false;
+    let drawerId = -1;
     for (const id of ids) {
-      const v = this.live.get(id)!;
-      this.live.delete(id);
-      if (v !== drawer) this.release(v);
+      const v = this.live.get(id);
+      if (v?.model && v.group.visible) drawerId = id;
     }
-    const v = drawer;
-    // Its own copies of its materials, holding its holes (the same programs: no compile, no draw call added).
-    const holes = makeHoleUniforms();
-    const keep: Burnt = { v, d: o.d, holes, colors: [], age: 0, worn: [] };
-    for (const slot of SLOTS) {
-      const mesh = v.parts[slot];
-      if (!mesh || !mesh.visible) continue;
-      const own = mesh.material as THREE.Material;
-      const copy = holedClone(own, holes);
-      keep.worn.push({ mesh, own, copy });
-      mesh.material = copy;
+    if (drawerId < 0) return false;
+    const v = this.live.get(drawerId)!;
+    let keep = this.pieces.get(v);
+    if (!keep) {
+      // Its own copies of its materials, holding its holes (the same programs: no compile, no draw call added).
+      keep = { v, id: drawerId, ids, d: o.d, holes: makeHoleUniforms(), cuts: [], age: 0, worn: [] };
+      for (const slot of SLOTS) {
+        const mesh = v.parts[slot];
+        if (!mesh || !mesh.visible) continue;
+        const own = mesh.material as THREE.Material;
+        const copy = holedClone(own, keep.holes);
+        keep.worn.push({ mesh, own, copy });
+        mesh.material = copy;
+      }
+      // Its fire and its lamps go with the first burn.
+      if (v.flame) v.flame.visible = false;
+      if (v.lamps) {
+        v.lamps.turn.visible = false;
+        for (const b of v.lamps.brakes) b.visible = false;
+      }
     }
-    // Its number, its glow and pool, its fire and its lamps go with the smash.
-    v.label.visible = v.glow.visible = v.pool.visible = false;
-    if (v.flame) v.flame.visible = false;
-    if (v.lamps) {
-      v.lamps.turn.visible = false;
-      for (const b of v.lamps.brakes) b.visible = false;
+    // This lane's number goes with it (the drawer's own, with its glow and pool; another lane's, its visual).
+    if (o.id === drawerId) v.label.visible = v.glow.visible = v.pool.visible = false;
+    else {
+      const bare = this.live.get(o.id);
+      if (bare) {
+        this.live.delete(o.id);
+        this.release(bare);
+      }
     }
     // Each rider's hole in the model's own units: across from its middle and up from its foot.
     const sx = Math.abs(v.group.scale.x) || 1;
     const sy = Math.abs(v.group.scale.y) || 1;
     const reach = this.halfWidthOf(v) * sx;
-    let n = 0;
     for (const c of cuts) {
+      const n = keep.cuts.length;
       if (n >= HOLES_MAX) break;
       const dx = c.x - v.group.position.x;
       if (Math.abs(dx) > reach + c.rx) continue;
-      holes.uHole.value[n].set(dx / sx, c.y / sy, c.rx / sx, c.ry / sy);
-      keep.colors.push(c.color.clone());
-      n++;
+      keep.holes.uHole.value[n].set(dx / sx, c.y / sy, c.rx / sx, c.ry / sy);
+      keep.cuts.push({ color: c.color.clone(), born: keep.age });
     }
-    holes.uHoleN.value = n;
+    keep.holes.uHoleN.value = keep.cuts.length;
     this.paintHoles(keep);
-    this.burnt.push(keep);
+    this.burntAway.add(o.id);
+    // Still standing in another lane: kept whole until it is burnt through there too or goes by.
+    if (ids.some((id) => !this.burntAway.has(id) && this.live.has(id))) this.pieces.set(v, keep);
+    else this.settle(keep);
+    return true;
+  }
+
+  /** A burnt model with no lane left on the road: kept where it stood until it is behind the camera. */
+  private settle(b: Burnt): void {
+    this.pieces.delete(b.v);
+    for (const id of b.ids) this.burntAway.delete(id);
+    if (this.live.get(b.id) === b.v) this.live.delete(b.id);
+    b.v.label.visible = b.v.glow.visible = b.v.pool.visible = false;
+    this.burnt.push(b);
     // Only a few at once (they go behind the camera in a second or so at speed): the oldest let go first.
     while (this.burnt.length > BURNT_MOST) this.unburn(this.burnt.shift()!);
-    return true;
   }
 
   /** half the model's width, in its own units (from its parts' shapes, measured once each) */
@@ -1368,7 +1400,7 @@ float lightLevel(float b) {
 
   /** each hole's rim, as hot as it is now (burnHoles.ts rimColour) */
   private paintHoles(b: Burnt): void {
-    for (let i = 0; i < b.colors.length; i++) rimColour(b.age, b.colors[i], b.holes.uHoleCol.value[i]);
+    for (let i = 0; i < b.cuts.length; i++) rimColour(b.age - b.cuts[i].born, b.cuts[i].color, b.holes.uHoleCol.value[i]);
   }
 
   /** a burnt model let go: its own materials back, the copies thrown away, and it goes back to the spares */
@@ -1386,9 +1418,23 @@ float lightLevel(float b) {
     // (a new run, or a jump back along the road: none of them stands on this road)
     if (dist < this.burntDist - 50) this.clearBurnt();
     this.burntDist = dist;
+    // Pieces burnt in some lanes: their rims cooling; drawn where they stand if their drawing lane is gone; settled once
+    // no lane of them is on the road.
+    for (const b of this.pieces.values()) {
+      b.age += dt;
+      if (!b.ids.some((id) => !this.burntAway.has(id) && this.present.has(id))) {
+        b.counted = true;
+        this.settle(b);
+        continue;
+      }
+      if (!this.present.has(b.id)) b.v.group.position.z = -(b.d - dist);
+      if (b.age - b.cuts[b.cuts.length - 1].born < RIM_PAINTED) this.paintHoles(b);
+    }
     for (let i = this.burnt.length - 1; i >= 0; i--) {
       const b = this.burnt[i];
-      b.age += dt;
+      // (settled this frame from a piece: its age already counted)
+      if (!b.counted) b.age += dt;
+      b.counted = false;
       const z = -(b.d - dist);
       b.v.group.position.z = z;
       if (z > BURNT_BEHIND || b.age > BURNT_LONGEST) {
@@ -1396,12 +1442,18 @@ float lightLevel(float b) {
         this.burnt.splice(i, 1);
         continue;
       }
-      if (b.age < RIM_PAINTED) this.paintHoles(b);
+      if (b.cuts.length && b.age - b.cuts[b.cuts.length - 1].born < RIM_PAINTED) this.paintHoles(b);
     }
   }
 
   /** Let every burnt model go (a new run, the scene harness's jumps). */
   clearBurnt(): void {
+    for (const b of this.pieces.values()) {
+      if (this.live.get(b.id) === b.v) this.live.delete(b.id);
+      this.unburn(b);
+    }
+    this.pieces.clear();
+    this.burntAway.clear();
     for (const b of this.burnt) this.unburn(b);
     this.burnt.length = 0;
   }
@@ -1523,7 +1575,7 @@ float lightLevel(float b) {
       // A two-lane column whose partner has gone (smashed, or it hit you) stands alone from now on.
       // A three-lane titan likewise: drawn whole while all three lanes are on the road.
       if (this.variety && (o.pair !== undefined || o.trio)) {
-        const here = o.trio ? trioParts(o).every((id) => this.present.has(id)) : this.present.has(o.pair!);
+        const here = o.trio ? trioParts(o).every((id) => this.present.has(id) || this.burntAway.has(id)) : this.present.has(o.pair!) || this.burntAway.has(o.pair!);
         if (here !== v.pairHere) {
           v.pairHere = here;
           v.oid = -1;
@@ -1609,7 +1661,8 @@ float lightLevel(float b) {
       }
     }
     for (const [id, v] of this.live) {
-      if (!this.present.has(id)) {
+      // (a piece burnt through in the lane that draws it, standing on in another: updateBurnt keeps it)
+      if (!this.present.has(id) && !this.pieces.has(v)) {
         this.release(v);
         this.live.delete(id);
       }

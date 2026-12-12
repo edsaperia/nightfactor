@@ -1760,9 +1760,6 @@ export class View {
   private lane = 0;
   private laneToX = (lane: number): number => (lane - this.roadCentre) * this.lane;
 
-  /** the obstacles smashed in this step's events (burnThrough; reused) */
-  private smashedNow = new Set<number>();
-  private smashedFrom: readonly SimEvent[] | null = null;
   private cuts: BurnCut[] = [];
 
   /**
@@ -1773,24 +1770,20 @@ export class View {
    * hole for every rider whose lane goes through it; sparks and molten drips at the rims; a light shake, no flash, no
    * jump of the view (and no stillness: main.ts; nor the director's punch-in: smashWeight).
    */
-  private burnThrough(o: Obstacle, events: readonly SimEvent[], state: SimState): void {
-    if (this.smashedFrom !== events) {
-      this.smashedFrom = events;
-      this.smashedNow.clear();
-      for (const e of events) if (e.type === 'smash') this.smashedNow.add(e.obstacle.id);
-    }
+  private burnThrough(o: Obstacle, state: SimState): void {
     this.shake = Math.max(this.shake, 0.15);
-    // The lanes it stands across: every rider in one of them went through it.
-    const lanes = o.trioLanes ?? (o.pairLane !== undefined ? [o.lane, o.pairLane] : [o.lane]);
+    // Every rider in its lane went through it (each lane of a two- or three-lane piece is smashed on its own, and the
+    // piece stays whole, burnt in the lanes burnt through: Ed, 2026-12-12, question 615).
     const cuts = this.cuts;
     cuts.length = 0;
+    const laneX = this.laneToX(o.lane);
     for (const slot of this.slots) {
       if (slot.air > 0.3) continue;
-      if (!lanes.some((l) => Math.abs(this.laneToX(l) - slot.x) < this.lane * 0.5)) continue;
+      if (Math.abs(laneX - slot.x) >= this.lane * 0.5) continue;
       const h = Math.max(1, slot.bike.height);
       cuts.push({ x: slot.x, y: h * 0.5, rx: 0.62 * (slot.pack.length > 1 ? 1.15 : 1), ry: h * 0.6, color: slot.color });
     }
-    this.obstacles.burn(o, this.smashedNow, cuts);
+    this.obstacles.burn(o, cuts);
     // Sparks thrown off the rims, white-hot in the rider's colour, and molten drips falling where it stands.
     for (const c of cuts) {
       const spark = BURN_SPARK.copy(c.color).lerp(WHITE_HOT, 0.5);
@@ -1863,7 +1856,7 @@ export class View {
         const chunks = obstacleDebris(e.obstacle);
         if (chunks) this.bursts.debris(x, 0.7, e.obstacle.d, chunks, vehicle ? 18 : 12, state.speed * 1.05, vehicle ? 0.22 : 0.2, false);
       } else if (e.type === 'smash' && burnsThrough(e.obstacle, state.score)) {
-        this.burnThrough(e.obstacle, events, state);
+        this.burnThrough(e.obstacle, state);
       } else if (e.type === 'smash') {
         const big = e.obstacle.size;
         this.shake = Math.max(this.shake, 0.5 + 0.22 * big);
