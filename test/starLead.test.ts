@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MODE_SECTIONS, type Mode } from '../src/audio/harmony';
-import { starNotes, starPlace } from '../src/audio/starLead';
+import { STAR_MELODY_NAMES, starNotes, starPhrase, starPlace } from '../src/audio/starLead';
 
 describe('the starfield lead (src/audio/starLead.ts)', () => {
   it('follows hyperspace\'s chords: four bars a chord, each 32-bar section twice through its four', () => {
@@ -53,4 +53,28 @@ describe('the starfield lead (src/audio/starLead.ts)', () => {
       for (const { k, n } of notes) expect(k * 16 + n[0] + n[1]).toBeLessThanOrEqual(48);
     }
   });
+
+  it('every melody keeps the rhythm, and its long downbeat notes are on the chord as written', () => {
+    const pcs = [9, 11, 0, 2, 4, 5, 7]; // A minor from A
+    const sections = MODE_SECTIONS.minor;
+    for (let m = 1; m < STAR_MELODY_NAMES.length; m++) {
+      for (let sec = 0; sec < 2; sec++) {
+        for (let slot = 0; slot < 4; slot++) {
+          const chord = sections[sec].chords[slot * 2];
+          const tones = chord.tones.map((t) => (chord.root + t) % 12);
+          for (let pass = 0; pass < 2; pass++) {
+            const base = starPhrase(0, sec, slot, pass);
+            const alt = starPhrase(m, sec, slot, pass);
+            expect(alt.map(([s, l]) => [s, l])).toEqual(base.map(([s, l]) => [s, l]));
+            for (const [s, l, deg] of alt) {
+              expect(deg).toBeGreaterThanOrEqual(0);
+              expect(deg).toBeLessThanOrEqual(11);
+              if (s % 16 === 0 && l >= 8) expect(tones, `melody ${m} section ${sec} chord ${slot} pass ${pass} step ${s}`).toContain(pcs[deg % 7]);
+            }
+          }
+        }
+      }
+    }
+  });
 });
+

@@ -9,7 +9,7 @@
  */
 import { masterLimiter } from './audio/masterLimiter';
 import { Music } from './audio/music';
-import { STAR_TAKE_RANGES, STAR_TAKES, type StarTake } from './audio/starLead';
+import { STAR_MELODY_NAMES, STAR_TAKE_RANGES, STAR_TAKES, type StarTake } from './audio/starLead';
 import { defaultMusicSettings } from './audio/tempo';
 import { gapFor, Whisper } from './audio/whisper';
 
@@ -70,8 +70,19 @@ $('groups').innerHTML = GROUPS.map(
       .join('')}</fieldset>`,
 ).join('');
 
+// The melodies: buttons, not a slider (the sound's presets leave the melody as chosen).
+$('melodies').innerHTML = STAR_MELODY_NAMES.map((name, i) => `<button data-melody="${i}">${String.fromCharCode(65 + i)}: ${name}</button>`).join('');
+$('melodies').addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-melody]');
+  if (!b) return;
+  take.melody = Number(b.dataset.melody);
+  sync();
+});
+
 function sync(): void {
+  for (const b of document.querySelectorAll<HTMLButtonElement>('[data-melody]')) b.setAttribute('aria-pressed', String(Number(b.dataset.melody) === take.melody));
   for (const k of Object.keys(STAR_TAKE_RANGES) as (keyof StarTake)[]) {
+    if (k === 'melody') continue;
     ($(`k-${k}`) as HTMLInputElement).value = String(take[k]);
     const o = $(`o-${k}`);
     o.textContent = fmt(k, take[k]);
@@ -95,12 +106,12 @@ $('groups').addEventListener('input', (e) => {
 for (const b of document.querySelectorAll<HTMLButtonElement>('[data-preset]')) {
   b.addEventListener('click', () => {
     preset = b.dataset.preset as Preset;
-    Object.assign(take, PRESETS[preset]);
+    Object.assign(take, PRESETS[preset], { melody: take.melody });
     sync();
   });
 }
 $('reset').addEventListener('click', () => {
-  Object.assign(take, PRESETS[preset]);
+  Object.assign(take, PRESETS[preset], { melody: take.melody });
   sync();
 });
 $('copyBtn').addEventListener('click', async () => {
