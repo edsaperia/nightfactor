@@ -22,6 +22,7 @@
  * disturbs anything else that does.
  */
 import type { SimEvent, SimState } from '../sim/sim';
+import { BURN_FROM, burnsThrough } from './burnHoles';
 
 /** One set of rig settings, as offsets from the base rig. */
 export interface RigSettings {
@@ -158,6 +159,8 @@ const KEYS: (keyof RigSettings)[] = ['height', 'back', 'side', 'lookY', 'lookAhe
  */
 export function smashWeight(e: SimEvent, state: SimState): number {
   if (e.type !== 'smash') return 0;
+  // Burnt through (burnHoles.ts; Ed, 2026-12-12, question 612: "with no motion stop"): no punch-in, no hit-stop.
+  if (burnsThrough(e.obstacle, state.score)) return 0;
   const lead = state.factors[0]?.p ?? 2;
   const share = e.obstacle.level / lead;
   const from = cinematic.bigSmash;
@@ -332,7 +335,7 @@ export class CameraDirector {
         }
       } else if (e.type === 'wallCleared') {
         // Clearing a whole smash wall is the biggest smash there is: punch in, if the road beyond is clear.
-        if (cinematic.wallPunch > 0 && this.secondsAhead(state, false) >= cinematic.safeSeconds) {
+        if (cinematic.wallPunch > 0 && state.score < BURN_FROM && this.secondsAhead(state, false) >= cinematic.safeSeconds) {
           this.punchTarget = Math.max(this.punchTarget, Math.min(1, cinematic.wallPunch));
         }
       } else if (e.type === 'jump' && !e.ramp.ring) {

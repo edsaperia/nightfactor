@@ -118,6 +118,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   times.ts       the times signs: the glowing "×" between neighbouring riders (one instanced draw)
   headlights.ts  the headlights: the front bike of each lane lights the road ahead of itself (in every lit material's shader) and a soft beam in the air (one instanced draw)
   bursts.ts      flashes, shockwave rings, debris
+  burnHoles.ts   burning through (phase bike on): the holes' shader code in every obstacle material, a burnt model's own copies with its holes, the rim's cooling, and who burns
   trail.ts       tail-light streaks
   wrecks.ts      wipeouts: destroyed bikes going down and sliding
   bend.ts        curves the road in the distance (drawing only; the rules stay straight); and the other per-vertex marks every

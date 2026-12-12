@@ -405,6 +405,20 @@ export class Sfx {
   }
 
   /**
+   * Burning straight through something (Ed, 2026-12-12, question 612: "a glowing hole, with no motion stop"; burnHoles.ts):
+   * a zap as the beam goes in, falling, a hiss of metal flashing to vapour, and the sizzle and crackle of the molten rim.
+   * No crack, crunch, ringing panels or glass: nothing comes apart. Bigger things hiss longer. About 20 nodes.
+   */
+  burnThrough(size: number): void {
+    this.tone('sawtooth', 2600, 420, 0.08, 0.22);
+    this.tone('sine', 1400, 260, 0.14, 0.4);
+    this.burst(0.42 + 0.12 * size, 7200, 3600, 'highpass', 0.6, 0.7, 0.01);
+    this.burst(0.25, 2600, 1200, 'bandpass', 0.25, 1.5, 0.03);
+    for (let i = 0; i < 7; i++) this.burst(0.012, 6500, 3000, 'highpass', 0.18 + this.rand() * 0.2, 1, 0.06 + this.rand() * (0.35 + 0.1 * size));
+    this.tone('sine', 120, 70, 0.2, 0.35);
+  }
+
+  /**
    * Ploughing through something smaller than you. A hard crack, then the thing
    * coming apart: metal crunching in several quick stages, panels ringing,
    * glass going everywhere, and a boom underneath. Bigger things are lower and longer.
