@@ -22,6 +22,10 @@
       #knobs { position: fixed; top: calc(max(12px, env(safe-area-inset-top)) + 46px); right: max(12px, env(safe-area-inset-right)); z-index: 3; max-height: calc(100% - 70px); overflow: auto; touch-action: pan-y; }
       #knobs .lil-gui { --width: min(320px, calc(100vw - 32px)); font-size: 12px; }
       #knobs.hidden { display: none; }
+      #copied { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(420px, calc(100vw - 32px)); background: rgba(20, 14, 26, 0.95); border: 1px solid #3a2f40; border-radius: 12px; padding: 14px; z-index: 5; }
+      #copied p { margin: 0 0 8px; }
+      #copied textarea { width: 100%; box-sizing: border-box; height: 160px; font: 12px ui-monospace, Menlo, monospace; color: var(--ink); background: #0d0912; border: 1px solid #3a2f40; border-radius: 6px; -webkit-user-select: text; user-select: text; }
+      #copied button { margin-top: 8px; font: 13px system-ui, sans-serif; color: var(--ink); background: #2a2032; border: 1px solid #3a2f40; border-radius: 18px; min-height: 36px; padding: 0 14px; }
     </style>
   </head>
   <body>
@@ -31,9 +35,11 @@
       <button id="one" aria-pressed="false">One tree</button>
       <button id="replant">Replant</button>
       <button id="knobsBtn">Knobs</button>
+      <button id="copyBtn">Copy settings</button>
     </div>
     <div id="knobs"></div>
     <div id="info"></div>
+    <div id="copied" hidden><p id="copiedMsg"></p><textarea id="copiedText" readonly></textarea><button id="copiedClose">Close</button></div>
     <script type="module" src="/src/crystals/main.ts"></script>
   </body>
 </html>

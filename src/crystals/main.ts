@@ -365,6 +365,26 @@ $('replant').addEventListener('click', () => {
   save();
 });
 let gui: import('lil-gui').default | null = null;
+/** The knobs changed from their defaults, as one line of text to paste back to the builder. */
+function settingsText(): string {
+  const changed: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(knobs)) if (v !== (DEFAULTS as unknown as Record<string, unknown>)[k]) changed[k] = typeof v === 'number' ? Math.round(v * 1000) / 1000 : v;
+  return `Crystal trees settings (${mode === 'one' ? 'one tree' : 'ride'}): ${JSON.stringify(changed)}`;
+}
+$('copyBtn').addEventListener('click', async () => {
+  const text = settingsText();
+  ($('copiedText') as HTMLTextAreaElement).value = text;
+  let ok = false;
+  try {
+    await navigator.clipboard.writeText(text);
+    ok = true;
+  } catch {
+    /* refused: shown to copy by hand */
+  }
+  $('copiedMsg').textContent = ok ? 'Copied. Paste it into the chat.' : 'Select this and copy it, then paste it into the chat.';
+  $('copied').hidden = false;
+});
+$('copiedClose').addEventListener('click', () => ($('copied').hidden = true));
 $('knobsBtn').addEventListener('click', () => $('knobs').classList.toggle('hidden'));
 if (window.innerWidth < 700) $('knobs').classList.add('hidden');
 
