@@ -2271,7 +2271,7 @@ export function barricadeFor(wallId: number): Barricade {
  * partner is gone (smashed, or it hit you), the survivor stands alone as a one-lane thing of its class.
  * Anything else: its variant, from its id.
  */
-export function dressFor(o: Obstacle, partnerHere: boolean, wall: Wall | undefined): { model: Model; bare: boolean; block: boolean } {
+export function dressFor(o: Obstacle, partnerHere: boolean, wall: Wall | undefined, peer?: Peer): { model: Model; bare: boolean; block: boolean } {
   // A cone column's cones (tuning.coneEvery): every one the same upright traffic cone (coneColumns.ts draws them).
   if (o.cone) return { model: columnModel(o), bare: false, block: false };
   if (o.wall !== undefined) {
@@ -2279,7 +2279,7 @@ export function dressFor(o: Obstacle, partnerHere: boolean, wall: Wall | undefin
     return { model: barricadeModel(design, i, part), bare: false, block: part === 'block' };
   }
   // A giant mech (tuning.mechGiants): its shape, and what its feet do, from the rules.
-  if (o.giant && o.trio && partnerHere) return { model: giantModel(o), bare: o.id !== o.trio[0], block: false };
+  if (o.giant && o.trio && partnerHere) return { model: giantModel(o, peer), bare: o.id !== o.trio[0], block: false };
   // A three-lane mech (tuning.mechLanes, mechArches): an arch, from the rules.
   if (o.trio && o.mech && partnerHere) return { model: variantModel(MECH_ARCH, mechArchBuild(o), 'titan', variationOf(o.trio[0])), bare: o.id !== o.trio[0], block: false };
   if (o.trio && partnerHere) return { model: catalogueModel(o.level, o.trio[0], o.trio.length as 3 | 4, o.kind, !!o.arch, o.slant, o.cls, o.stage), bare: o.id !== o.trio[0], block: false };
@@ -2330,8 +2330,29 @@ function footVariant(o: Obstacle): { variant: Variant; build: number; cls: 'tita
  * from a hash of its id (Ed, 2026-12-10: "These look much better with 2 and 3 lane ones"). `?mechbase=tracks` (or `legs`)
  * puts every standing one on tracks (or none), for review.
  */
-function giantBuild(o: Obstacle): number {
+/** Another obstacle on the road by its id (the renderer's lookup), for a giant's feet in its other lanes. */
+export type Peer = (id: number) => Obstacle | undefined;
+/**
+ * What a giant's feet do, drawn as the rules play them (0 stands, 1 stomps, 2 lifts; Ed, 2026-12-12, through the
+ * coordinator: the drawing must show what the rules do). Each foot from its own lanes' obstacle's `foot`, the one the
+ * rules move: its leftmost lane (`trio[0]`) for the left foot, its rightmost for the right. The stored gait (3 × left +
+ * right) cannot be read back for every giant: the rules take each foot's move as `(h >> n) % 3`, negative for a
+ * negative hash and played as standing, so a gait of 1 is (0, 1) or (1, -2). Only where a foot's obstacle is not to
+ * hand is the gait read instead, a negative move standing.
+ */
+export function giantFeetDrawn(o: Obstacle, peer?: Peer): [WalkerFoot, WalkerFoot] {
+  const ids = o.trio!;
   const gait = o.gait ?? 0;
+  const fromGait = [Math.floor(gait / 3) % 3, gait % 3].map((d) => (d === 1 || d === 2 ? d : 0)) as [WalkerFoot, WalkerFoot];
+  return [ids[0], ids[ids.length - 1]].map((id, i) => {
+    const part = id === o.id ? o : peer?.(id);
+    if (!part) return fromGait[i];
+    return part.foot ? (part.foot.kind === 'stomp' ? 1 : 2) : 0;
+  }) as [WalkerFoot, WalkerFoot];
+}
+export function giantBuild(o: Obstacle, peer?: Peer): number {
+  const [left, right] = giantFeetDrawn(o, peer);
+  const gait = left * 3 + right;
   if (gait !== 0) return 0 + gait;
   if (MECH_BASE) return MECH_BASE === 'tracks' ? 9 : 0;
   return hashId(o.trio![0], 7) % 10 < 3 ? 9 : 0;
@@ -2343,9 +2364,9 @@ const TITAN_STANDINS = (): Variant[] => (titanStandins ??= ['heavy-tank', 'land-
 const MECH_ARCH = MACHINES.find((v) => v.id === 'mech-arch-3')!;
 const mechArchBuild = (o: Obstacle): number => (MECH_BASE ? (MECH_BASE === 'tracks' ? 1 : 0) : hashId(o.trio![0], 7) % 10 < 3 ? 1 : 0);
 /** The model a giant mech's lanes wear (the leftmost draws it): its shape's variant, its gait the build. */
-function giantModel(o: Obstacle): Model {
+function giantModel(o: Obstacle, peer?: Peer): Model {
   const variant = GIANTS[o.giant! - 3];
-  return variantModel(variant, giantBuild(o), 'colossus', variationOf(o.trio![0]), colossusTier(o.level));
+  return variantModel(variant, giantBuild(o, peer), 'colossus', variationOf(o.trio![0]), colossusTier(o.level));
 }
 
 /**
@@ -2371,12 +2392,12 @@ function wallPart(o: Obstacle, wall: Wall | undefined): { design: Barricade; i: 
  * Whether the model `dressFor` would give this obstacle is built already, so wearing it costs nothing
  * (it asks for nothing and builds nothing: the cache's bookkeeping is left as it is).
  */
-export function dressReady(o: Obstacle, partnerHere: boolean, wall: Wall | undefined): boolean {
+export function dressReady(o: Obstacle, partnerHere: boolean, wall: Wall | undefined, peer?: Peer): boolean {
   if (o.wall !== undefined) {
     const { design, i, part } = wallPart(o, wall);
     return segments.has(`${design}:${i % 6}:${part}`);
   }
-  if (o.giant && o.trio && partnerHere) return models.has(variantKey(GIANTS[o.giant - 3], giantBuild(o), 'colossus', variationOf(o.trio[0]), colossusTier(o.level)));
+  if (o.giant && o.trio && partnerHere) return models.has(variantKey(GIANTS[o.giant - 3], giantBuild(o, peer), 'colossus', variationOf(o.trio[0]), colossusTier(o.level)));
   if (o.mech && o.trio && partnerHere) return models.has(variantKey(MECH_ARCH, mechArchBuild(o), 'titan', variationOf(o.trio[0])));
   const three = !!o.trio && partnerHere;
   const two = !three && o.pair !== undefined && o.pairLane !== undefined && partnerHere;

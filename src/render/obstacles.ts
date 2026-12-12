@@ -1176,6 +1176,9 @@ float lightLevel(float b) {
   walls: readonly Wall[] = [];
   /** the ids on the road this frame (reused) */
   private present = new Set<number>();
+  /** The obstacles on the road by id (a giant's feet in its other lanes: obstacleCatalogue.ts `giantFeetDrawn`). */
+  private onRoad = new Map<number, Obstacle>();
+  private peer = (id: number): Obstacle | undefined => this.onRoad.get(id);
   /** the lit things nearest the bikes this frame (reused) */
   private nearest: Visual[] = [];
 
@@ -1217,7 +1220,7 @@ float lightLevel(float b) {
     if (v.level === level && ((!this.models && !this.variety) || v.oid === o.id)) return;
     if (v.kind === 'rider' ? v.bikeHolder && !this.spareBikes.get(this.bikeKey(level))?.length : !this.models && (this.variety || !(v.kind in BUILDERS))) {
       const wall = o.wall === undefined ? undefined : this.walls.find((w) => w.id === o.wall);
-      const ready = v.kind === 'rider' ? false : dressReady(o, v.pairHere, wall);
+      const ready = v.kind === 'rider' ? false : dressReady(o, v.pairHere, wall, this.peer);
       if (!ready) {
         if (!this.canBuild()) {
           // Over this frame's budget: next frame, and only its number until then.
@@ -1256,7 +1259,7 @@ float lightLevel(float b) {
       else this.wear(v, model, level);
     } else if (this.variety || !(v.kind in BUILDERS)) {
       const wall = o.wall === undefined ? undefined : this.walls.find((w) => w.id === o.wall);
-      const dress = dressFor(o, v.pairHere, wall);
+      const dress = dressFor(o, v.pairHere, wall, this.peer);
       v.small = dress.block;
       // Its place across a piece drawn whole (two-lane pieces of three-digit numbers, and three-lane titans).
       const whole = v.pairHere && (o.trio || o.pair !== undefined);
@@ -1556,7 +1559,11 @@ float lightLevel(float b) {
     this.blink.b.value = on ? 0.25 : 3;
 
     this.present.clear();
-    for (let i = 0; i < obstacles.length; i++) this.present.add(obstacles[i].id);
+    this.onRoad.clear();
+    for (let i = 0; i < obstacles.length; i++) {
+      this.present.add(obstacles[i].id);
+      this.onRoad.set(obstacles[i].id, obstacles[i]);
+    }
     for (const s of this.beaconSprites) s.visible = false;
     this.beaconUsed = 0;
     this.rankLit(obstacles, dist, danger);
