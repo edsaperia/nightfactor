@@ -18,14 +18,14 @@ import { makeRng, pick, range, type Rng } from '../sim/rng';
 import { edgeDistances } from './hazardEdges';
 import { MOTIONS, packA, packB, type MotionKind } from './motion';
 import { packTint } from './camo';
+import { comboCode, grafHash, GRAF_COLS, GRAF_ROWS, pickPiece, pieceUV } from './graffiti';
 
 /** What a part is made of. Each is one material, so one draw call per model. */
 export type Slot = 'paint' | 'metal' | 'glow' | 'accent' | 'sign' | 'decal';
 export const SLOTS: Slot[] = ['paint', 'metal', 'glow', 'accent', 'sign', 'decal'];
 
-/** The graffiti atlas: tags in a grid of this many columns and rows (painted in `obstacles.ts`). */
-export const TAG_COLS = 4;
-export const TAG_ROWS = 2;
+/** How many graffiti choices a model's dice pick between (`Kit.tag`'s `cell`; each is turned into a piece by graffiti.ts). */
+export const TAG_CHOICES = 8;
 
 /**
  * Lights in a city in decline. `aBlink` says how a light behaves: 0 steady,
@@ -148,6 +148,15 @@ export class Kit {
    * its colour from the pattern in the shader.
    */
   camo = 0;
+  /**
+   * A vehicle's livery (question 605; `liveryFrame`): its painted parts (those in `paint`) carry `code` and take its own
+   * coordinates as their texture coordinates (across / `hw`, up / `h`, in the frame it was begun in), and little tint.
+   */
+  livery: { inv: THREE.Matrix4; paint: number; code: number; hw: number; h: number } | null = null;
+  /** Begin a vehicle's livery in the current frame (its centre on the ground, its width `2 hw` across x, `h` tall). */
+  liveryFrame(paint: number, code: number, hw: number, h: number): void {
+    this.livery = { inv: this.frames[this.frames.length - 1].clone().invert(), paint, code, hw, h };
+  }
   constructor(seed = 77) {
     this.seeds = makeRng(seed);
     // The phase of its idle motion, from its seed (so from the obstacle's id), never from the dice.
@@ -248,10 +257,13 @@ export class Kit {
       col = this.recolour(col, g.boundingBox!.getCenter(new THREE.Vector3()));
     }
     let tint = slot === 'paint' ? this.tint : 0;
+    const liv = !this.camo && this.livery && slot === 'paint' && colour === this.livery.paint ? this.livery : null;
     if (this.camo && slot === 'paint' && col.r + col.g + col.b >= 0.06) {
       col = WHITE;
       tint = packTint(tint, this.camo);
     }
+    // (bright paint takes little of the palette's light: question 605)
+    if (liv) tint = packTint(Math.min(tint, 0.15), liv.code);
     const colours = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) colours.set([col.r, col.g, col.b], i * 3);
     g.setAttribute('color', new THREE.BufferAttribute(colours, 3));
@@ -267,6 +279,16 @@ export class Kit {
       }
     }
     if (slot !== 'sign' && slot !== 'decal') boxMapUV(g);
+    if (liv) {
+      // Its own coordinates in place of the worn finish's: across and up over the vehicle, wherever it stands.
+      const p = g.attributes.position;
+      const uv = g.attributes.uv as THREE.BufferAttribute;
+      const v = new THREE.Vector3();
+      for (let i = 0; i < p.count; i++) {
+        v.fromBufferAttribute(p, i).applyMatrix4(liv.inv);
+        uv.setXY(i, v.x / liv.hw, v.y / liv.h);
+      }
+    }
     g.clearGroups();
     for (const name of Object.keys(g.attributes)) {
       if (!['position', 'normal', 'uv', 'color', 'aBlink', 'aTint', 'aTrim', 'aMoveA', 'aMoveB'].includes(name)) g.deleteAttribute(name);
@@ -306,17 +328,26 @@ export class Kit {
     return range(this.seeds, 0, 1) < p;
   }
 
-  /** A graffiti tag from the atlas, sprayed on a face pointing `facing`, `tilt` turning it on the wall. */
+  /**
+   * A piece of graffiti from the atlas (graffiti.ts), sprayed on a face pointing `facing`, `tilt` turning it on the wall.
+   * `cell` (0 to 7, from the model's dice as before) and the place pick the piece and its colouring by a hash: a
+   * square piece where the place is about square, a wide one otherwise. No dice are drawn, so a model is built as before.
+   */
   tag(at: V3, w: number, h: number, facing: 'z' | '-z' | 'x' | '-x', cell: number, tilt = 0): this {
     // Not on a moving part: the graffiti would stay behind as the part turns.
     if (this.moveA || this.moveB) return this;
+    const { piece, combo } = pickPiece(grafHash(cell, at[0], at[1], at[2], w, h), w / h);
+    // Keep the piece's own shape inside the place given: as wide as it is, as tall as its shape allows.
+    const [u0, v0, u1, v1] = pieceUV(piece);
+    const shape = ((u1 - u0) * GRAF_COLS) / ((v1 - v0) * GRAF_ROWS);
+    const pw = Math.min(w, h * shape);
+    const ph = pw / shape;
     const g = PLANE.clone();
     const uv = g.attributes.uv;
-    const cx = cell % TAG_COLS;
-    const cy = Math.floor(cell / TAG_COLS) % TAG_ROWS;
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, (cx + uv.getX(i)) / TAG_COLS, 1 - (cy + 1 - uv.getY(i)) / TAG_ROWS);
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, u0 + uv.getX(i) * (u1 - u0), v0 + uv.getY(i) * (v1 - v0));
     const turn = { z: 0, '-z': Math.PI, x: Math.PI / 2, '-x': -Math.PI / 2 }[facing];
-    this.put('decal', 0xffffff, g, at, [w, h, 1], [0, turn, tilt]);
+    // The colouring rides in the vertex colour's red (graffitiShader).
+    this.put('decal', new THREE.Color(comboCode(combo), 0, 0), g, at, [pw, ph, 1], [0, turn, tilt]);
     g.dispose();
     return this;
   }
@@ -611,7 +642,7 @@ export function freightPod(k: Kit, y: number, paint: number, onSkids: boolean, l
   for (const x of [-0.98, 0.98]) for (const z of [-2.9, 2.9]) k.box('metal', C.gunmetal, [x, top + 0.03, z], [0.16, 0.08, 0.2]);
   // Patched with a scrap plate, tagged.
   k.box('paint', D.scrap, [1.14, y + 0.8, -1.4], [0.03, 0.8, 1.1], [0.08, 0, 0]);
-  k.tag([1.15, y + 1.3, 0.4 + (k.roll(0.5) ? 0.6 : -0.8)], 1.7, 1.0, 'x', Math.floor(range(k.seeds, 0, TAG_COLS * TAG_ROWS)), range(k.seeds, -0.1, 0.1));
+  k.tag([1.15, y + 1.3, 0.4 + (k.roll(0.5) ? 0.6 : -0.8)], 1.7, 1.0, 'x', Math.floor(range(k.seeds, 0, TAG_CHOICES)), range(k.seeds, -0.1, 0.1));
   if (lived) {
     // A window cut in the side, curtained and lit; an air conditioner dripping below it.
     const wz = range(k.seeds, -2.0, 1.6);

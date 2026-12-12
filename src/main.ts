@@ -11,6 +11,7 @@ import { Hud } from './hud';
 import { attachKeyboard, attachSwipe, IntentQueue } from './input/input';
 import { bikeDetail } from './render/bike';
 import { cityLook } from './render/city';
+import { graffitiPreview } from './render/graffiti';
 import { farMist } from './render/bend';
 import { drift, forceBlend, paletteBlend, quietly, setPalette } from './render/colors';
 import { PaletteChooser, PALETTES, paletteById } from './render/palettes';
@@ -21,7 +22,7 @@ import { joinDebug, JOIN_KINDS, type JoinKind } from './render/curveAway';
 import { SKIES } from './render/skyLook';
 import { cinematic, smashWeight, type RigSettings } from './render/director';
 import { headlightLook, withoutHeadlights } from './render/headlights';
-import { belowHyperspace, createState, forceCrossing, handOverOf, handOverState, MIXED_ROW_PRIMES, mixedRowPrimes, placeFootMech, placeGiant, placeConeColumn, placeMarket0, placeMixedRow, placeRamp, placeStaged, placeTraffic, placeWall, targetSpeed, roadAt, step, STEP, type Fork, type SimState } from './sim/sim';
+import { belowHyperspace, createState, forceCrossing, handOverOf, handOverState, MIXED_ROW_PRIMES, mixedRowPrimes, placeFootMech, placeGiant, placeMechArch, placeConeColumn, placeMarket0, placeMixedRow, placeRamp, placeStaged, placeTraffic, placeWall, targetSpeed, roadAt, step, STEP, type Fork, type SimState } from './sim/sim';
 import { tuning } from './sim/tuning';
 import { prevPrime, primeAbove, primeIndex } from './sim/primes';
 import { holdRoad, Tutorial } from './tutorial';
@@ -165,7 +166,7 @@ let state: SimState = createState(replay ? replay.seed : Number(params.get('seed
 /** The run so far, for the pause screen's replay code. */
 let recorder = new Recorder(state.seed, tuning.startScore, tuning.laneCount, mixNow);
 // Switches that change the road or the rules' settings cannot be replayed from the code alone.
-for (const k of ['skip', 'ramp', 'wall', 'drop', 'river', 'trio', 'arch', 'runupclear', 'join', 'walk']) if (params.has(k)) recorder.spoil(`?${k}`);
+for (const k of ['skip', 'ramp', 'wall', 'drop', 'river', 'trio', 'arch', 'mecharch', 'runupclear', 'join', 'walk']) if (params.has(k)) recorder.spoil(`?${k}`);
 if (params.get('cones') === 'often' || params.get('cones')?.startsWith('near')) recorder.spoil('?cones');
 for (const k of ['jam', 'platoon']) if (params.get(k)?.startsWith('near')) recorder.spoil(`?${k}`);
 if (params.get('market') === 'near' || params.get('market') === 'often') recorder.spoil('?market');
@@ -216,6 +217,13 @@ if (params.has('longwreck')) {
 }
 // ?arch=often (with ?trio=often): every three-lane titan is an arch over its middle lane; ?arch=0 none.
 if (params.has('arch')) tuning.titanArches = params.get('arch') === 'often' ? 1 : Number(params.get('arch')) || 0;
+// ?mecharch=often (with ?trio=often): every three-lane titan a mech over three lanes, an arch with its middle open
+// (tuning.mechArches, rules 22; no titan arches); ?mecharch=0 none, or a share.
+if (params.has('mecharch') && params.get('mecharch') !== 'near') {
+  const often = params.get('mecharch') === 'often';
+  tuning.mechArches = often ? 1 : Number(params.get('mecharch')) || 0;
+  if (often) tuning.titanArches = 0;
+}
 if (params.get('machines') === '0') tuning.bigMachines = false;
 // ?giant=often: every colossus that can is a giant mech (tuning.mechGiants); ?giant=0 none, or a share (?giant=near: below).
 if (params.has('giant') && params.get('giant') !== 'near') tuning.mechGiants = params.get('giant') === 'often' ? 1 : Number(params.get('giant')) || 0;
@@ -317,6 +325,11 @@ if (params.get('bodies') === '0') look.riderBodies = false;
     const n = Math.max(3, Math.min(5, road.right - road.left + 1, Number(params.get('giantlanes')) || 5)) as 3 | 4 | 5;
     const left = Math.max(road.left, Math.min(road.right - n + 1, Math.round(state.lead) - Math.floor(n / 2)));
     placeGiant(state, n, left, state.dist + 300, Math.max(0, Math.min(8, Number(params.get('gait') ?? 7))));
+  }
+  // ?mecharch=near: a three-lane mech (tuning.mechArches) 300 m ahead, its open middle in the lead bike's lane.
+  if (params.get('mecharch') === 'near') {
+    const road = roadAt(state, state.dist + 300);
+    placeMechArch(state, Math.max(road.left, Math.min(road.right - 2, Math.round(state.lead) - 1)), state.dist + 300);
   }
   for (const kind of ['stomp', 'lift'] as const) {
     if (params.get(kind) !== 'near') continue;
@@ -1357,6 +1370,8 @@ crashes = startCrashLog(
 
 // Handy in the browser console, and for automated checks.
 (window as unknown as Record<string, unknown>).battlebike = {
+  /** the graffiti atlas as sprayed in the live palette (a PNG data URL; `shift` recolours every piece), graffiti.ts */
+  graffiti: (shift = 0) => graffitiPreview(shift),
   /** sound on or off, as the pause screen's Sound switch does (the corner ♫ button is gone), for automated checks */
   toggleSound: () => hud.toggleSound(),
   get state() {

@@ -37,6 +37,7 @@ Every switch the code reads from the address, by page: what it does, where it is
 | `?variety=often` | the extra big obstacles below 200 five times as often (*run*) | `main.ts` | [below](#useful-addresses) |
 | `?trio=often` | every titan that can spans three lanes (*run*) | `main.ts` | [RULES](RULES.md#big-machines-clear-road-numbers-and-switches) |
 | `?arch=often` | every three-lane titan an arch; `?arch=0` none (*run*) | `main.ts` | [RULES](RULES.md#titan-arches) |
+| `?mecharch=often` | every three-lane titan a mech over three lanes, its middle open (no titan arches); `?mecharch=0` none, or a share; `?mecharch=near` one 300 m ahead, its open middle in the lead bike's lane (*run*) | `main.ts` | [RULES](RULES.md#every-mech-two-to-five-lanes) |
 | `?longwreck=often` | every long vehicle that can lies on a diagonal (*run*) | `main.ts` | [below](#useful-addresses) |
 | `?traffic=often` | every car a running car; `?traffic=0` none (*run*) | `main.ts` | [below](#useful-addresses) |
 | `?stomp=near` / `?lift=near` | a two-lane titan 300 m ahead whose foot stomps (lifts), walking toward you (`&walk=away` away; since rules 19 only walkers have a moving foot); `=often` every mech that can, `=0` none (*run*) | `main.ts` | [below](#useful-addresses), [RULES](RULES.md#mechs-that-stomp-and-lift-their-feet) |
@@ -321,6 +322,10 @@ Useful addresses while developing:
 - Under the model: its name, id and key, and how and where it appears: its class and number range on Classic, the stages and tiers that draw it on the default mix (Spread), its share of its pool, the tuning that makes its shape (mechWalk, mechGiants, titanArches, diagonalPairs…), what it does (idle motion, burning, beacons, fighting, walking, a foot stomping or lifting), and the URL switches that show it in play. All of it is derived in `src/workshopEntries.ts` from the catalogue and the tuning (held to it by test/workshop.test.ts), so a build no longer in new runs (the standing mechs with a moving foot while `mechStandFoot` is 0, the spires, the huge ladder on Spread) says so in red.
 - A comment box under each build, saved on the device (localStorage, `nightfactor.workshop.comments.v1`). *Copy all comments* copies one plain-text block (each commented model's name, key, id, build and comment, and the game's build hash) and shows it to copy by hand where the clipboard is refused; *Clear all* clears them.
 - `node scripts/workshop-frames.cjs` checks it at phone size (touch: a drag, a pinch, a swipe) and on a desktop, with two comments and the copied text (`frames/workshop`).
+
+## The graffiti atlas
+
+`node scripts/graffiti-atlas.cjs --palette ink,jade` saves the graffiti atlas (`src/render/graffiti.ts`, [LOOK](LOOK.md#graffiti)) as sprayed, in each palette's inks: every piece in one colouring (`atlas-ink-0.png`) and in another (`atlas-ink-5.png`), on a dark wall, in `frames/graffiti` (`--out`). In the console, `battlebike.graffiti(shift)` gives the same picture as a PNG data URL, in the live palette. To see it in play: `node scripts/scene.cjs --scene city,fork --size desktop` (the near towers' walls, the barriers), and the workshop for the obstacles.
 
 ## The pole-crash takes
 
