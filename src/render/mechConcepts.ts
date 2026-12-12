@@ -28,7 +28,7 @@ import { C, cylGeo, dim, Kit, L, SPHERE, type Colour, type V3 } from './obstacle
 import type { MachineBuilt } from './bigMachines';
 import { MACHINE } from './bigMachines';
 import { FADED, fire, lamp, LX, OLIVE } from './obstacleKit';
-import { arm, bell, block, FACTIONS, head, laneTracks, livery, MECH_CLEAR, outer, part, sidewaysBy, sole, standAmong, warningBeacon, type Faction, type Frame, type MechFoot } from './mechs';
+import { arm, bell, block, FACTIONS, head, laneTracks, livery, MECH_CLEAR, outer, part, sidewaysBy, sole, standAmong, warningBeacon, type Faction, type Frame, type LanesSpec, type MechFoot } from './mechs';
 import type { MotionKind } from './motion';
 
 const CLEAR = MECH_CLEAR;
@@ -397,7 +397,8 @@ export function ovoidMech(k: Kit, H: number, b: number, rng: Rng, toward = false
  * shadow as the siege mech's), and with `walk` it walks
  * (motion.ts `mechWalk`). Builds 0 as found, 1 another pose, 2 burning.
  */
-export function hunchMech(k: Kit, H: number, b: number, rng: Rng, cx: number, wide: number, toward = false, foot?: MechFoot, faction?: Faction, walk = false, tracks = false): MachineBuilt {
+export function hunchMech(k: Kit, rng: Rng, spec: LanesSpec): MachineBuilt {
+  const { H, b, cx, wide, toward = false, foot, faction, walk = false, tracks = false } = spec;
   const s = H / 8;
   const f = frameFor(k, b, rng, s, [MACHINE.warGrey, OLIVE, FADED.slate, FADED.rustBrown], toward, faction, foot);
   const { paint } = f;
@@ -505,7 +506,8 @@ export function hunchMech(k: Kit, H: number, b: number, rng: Rng, cx: number, wi
  * its stern to the road, crates at its foot; side pods with round lamps, thin crane arms folded under them,
  * orange accent panels; a sensor turret on top that turns. Builds 0 as found, 1 another pose, 2 burning.
  */
-export function stiltMech(k: Kit, H: number, b: number, rng: Rng, cx: number, wide: number, toward = false, faction?: Faction): MachineBuilt {
+export function stiltMech(k: Kit, rng: Rng, spec: LanesSpec): MachineBuilt {
+  const { H, b, cx, wide, toward = false, faction } = spec;
   const s = H / 10;
   const f = frameFor(k, b, rng, s, [WHITE, WHITE, FADED.offWhite, FADED.cream], toward, faction);
   const { paint } = f;
