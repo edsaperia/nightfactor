@@ -120,6 +120,8 @@ const AHEAD_MAX = 1000;
 const JOIN_SHOW = 520;
 /** metres a branch or a merging road is drawn under your road (Ed, 2026-12-11: their surfaces fought where they part) */
 const SIDE_DROP = 0.12;
+/** how many times as often the strip's side-to-side turns come on one floor (HyperspaceScene.floor) */
+const SWEEP_TIGHT = 2.5;
 /** the furthest past a fork its branch not taken is looked for before it counts as out of sight (metres) */
 const BRANCH_GONE_MOST = 600;
 /** lanes of floor past the corridor's outer lanes either side, on one floor (HyperspaceScene.floor) */
@@ -2733,7 +2735,10 @@ export class Hyperspace {
       // Long turns through space, side to side and up and down, and a gentle ripple on them; and the dives.
       const [fx, fy] = diveAt(d);
       // (and, with arches, the swing that parts a split's two halves equally: bendAt)
-      const rx = env * g.sweep * (24 * Math.sin(s0 / 520 + 1) + 7 * Math.sin(s0 / 170) + 0.7 * Math.sin(s0 / 95 + 1.3)) + fx + wipe * (p.bendAt?.(d) ?? 0);
+      // (on one floor, with arches, the side-to-side turns come twice as often: at their old length, a swing over three
+      // kilometres, the camera following, they could not be seen at all; Ed, 2026-12-12, "Sweeps don't seem to do anything")
+      const sw = s0 * (p.floor ? SWEEP_TIGHT : 1);
+      const rx = env * g.sweep * (24 * Math.sin(sw / 520 + 1) + 7 * Math.sin(sw / 170) + 0.7 * Math.sin(sw / 95 + 1.3)) + fx + wipe * (p.bendAt?.(d) ?? 0);
       const ry = env * updown * g.sweep * (14 * Math.sin(s0 / 430) + 4 * Math.sin(s0 / 120 + 0.5) + 1.2 * Math.sin(s0 / 48)) + fy;
       any ||= Math.abs(this.bowTable[i]) > 1e-6 || Math.abs(angle) > 1e-4 || Math.abs(rx) > 1e-3 || Math.abs(ry) > 1e-3;
       this.shapeTable[i].set(angle, p.lift(d), rx, ry);
