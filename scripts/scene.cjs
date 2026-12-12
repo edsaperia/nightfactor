@@ -191,7 +191,7 @@ function sceneApi() {
      */
     pupil(until, max = 30000) {
       const [want, tick] = until.split(':');
-      const order = ['goal', 'steer', 'factors', 'thirty', 'smash', 'crash', 'luck'];
+      const order = ['steer', 'goal', 'factors', 'thirty', 'smash', 'crash', 'score', 'proof', 'luck'];
       let stage = null;
       let since = 0;
       let lastLane = -99;
@@ -212,7 +212,7 @@ function sceneApi() {
         } else {
           const toward = (n) => (s.cooldown <= 0 && !s.queued && s.score !== n ? (s.score < n ? 'up' : 'down') : null);
           let a = null;
-          if (now === 'goal') a = toward(6);
+          if (now === 'goal') a = toward(s.score >= 6 ? 5 : 6);
           else if (now === 'steer' && s.time - lastLane > 0.5) { lastLane = s.time; a = s.lead > s.roadLeft ? 'left' : 'right'; }
           else if (now === 'factors') a = toward(30);
           else if (now === 'thirty' && since > 60) a = toward(19);
