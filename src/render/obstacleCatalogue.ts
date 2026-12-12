@@ -16,6 +16,7 @@ import { STAGE_VARIANTS, type Stage } from '../sim/stages';
 import { tuning } from '../sim/tuning';
 import { CLASS_SHAPE, classForLevel, colossusTier, hugeKind, hugeStackHeight, PILLAR_DECK, type MachineClass, type SizeClass } from '../sim/sizeClasses';
 import { launchCrawler, radarCrawler } from './hugeVehicles';
+import { FOOT_BUILDS, footBuild, GIANT_BUILDS, WALKER_BUILDS, type Walk } from './mechBuilds';
 import { fallenWalker, FALLEN, walkerMech, WALKER_DESIGNS, type WalkerDesign, type WalkerFoot, type WalkerLanes } from './walkers';
 import { billboardHoarding, billboardTower, HOARDING_ASPECT, HOARDING_BUILDS, HOARDING_LIFTS, hoardingName, TALL_FACES, TOWER_HEIGHTS } from './billboards';
 import { aim, tankBody, tankLook, TANK_PAINTS, type TankSpec, type TankState, type TankStyle } from './tanks';
@@ -301,16 +302,15 @@ export const MECH_HEIGHT: Record<2 | 3 | 4 | 5, number> = { 2: 10, 3: 15, 4: 20,
  * (`giantBuild`: three in ten of the standing ones; Ed, 2026-12-10); as found, the burning and
  * turned poses from the obstacle's dice. 10 units tall at 211, a fifth taller each decade of its number after 1,000.
  */
-const GIANT_DOES = ['stands', 'stomps', 'lifts'];
 export const GIANTS: Variant[] = ([3, 4, 5] as const).map((n) => ({
   id: `giant-mech-${n}`, name: `giant mech over ${['', '', '', 'three', 'four', 'five'][n]} lanes`, classes: ['colossus'], lanes: n, weight: 0, builds: 10, foot: true,
-  buildName: (b: number) => (b === 9 ? 'standing on tracks' : `left foot ${GIANT_DOES[Math.floor(b / 3) % 3]}, right foot ${GIANT_DOES[b % 3]}`),
+  buildName: (b: number) => GIANT_BUILDS[b].name,
   colossus: { base: MECH_HEIGHT[n], grow: 0.2 }, tallness: 1.4,
   build: (k: Kit, box: Box, b: number, rng: Rng) => {
     const faction = factionOf(rng);
     const pose = range(rng, 0, 1) < 0.15 ? 2 : range(rng, 0, 1) < 0.4 ? 1 : 0;
     // (its height in metres, growing with its number: the model's units are 1.25 m)
-    if (walkersNow()) return walkerFor(k, rng, n, pose, undefined, undefined, b === 9, b === 9 ? [0, 0] : [Math.floor(b / 3) % 3 as WalkerFoot, b % 3 as WalkerFoot], box.H / 1.25);
+    if (walkersNow()) return walkerFor(k, rng, n, pose, undefined, undefined, GIANT_BUILDS[b].tracks, GIANT_BUILDS[b].feet, box.H / 1.25);
     return fortressMech(k, box.H, n, b, pose, rng, COLUMN, box.L, faction);
   },
 }));
@@ -322,8 +322,6 @@ export const GIANTS: Variant[] = ([3, 4, 5] as const).map((n) => ({
  * and which way it faces from the dice; `?walker=lancer` (brawler, tracker) draws every walker as that design.
  */
 const WALKER_ONLY = PREVIEW_PARAMS?.get('walker') ?? null;
-const WALKER_BUILDS = ['as found', 'other pose', 'burning', 'left foot stomps', 'right foot stomps', 'left foot lifts', 'right foot lifts', 'walking toward you', 'walking away'];
-const walkerFeetOf = (b: number): [WalkerFoot, WalkerFoot] => (b === 3 ? [1, 0] : b === 4 ? [0, 1] : b === 5 ? [2, 0] : b === 6 ? [0, 2] : [0, 0]);
 /**
  * The mechs of two to five lanes are walkers (walkers.ts; Ed, 2026-12-12, questions 607 and 608; on the road with
  * rules 22): the two-lane siege and hunchback pieces (on tracks where they were), the three-lane arch and the giant
@@ -346,17 +344,18 @@ function walkerFor(k: Kit, rng: Rng, lanes: WalkerLanes, b: number, foot?: MechF
 }
 export const WALKER_VARIANTS: Variant[] = ([2, 3, 4, 5] as const).map((n) => ({
   id: `walker-${n}`, name: `walker over ${['', '', 'two', 'three', 'four', 'five'][n]} lanes`, classes: [n === 2 ? 'titan' : 'colossus'], lanes: n, weight: 0, builds: n === 2 ? 9 : 7,
-  buildName: (b: number) => WALKER_BUILDS[b],
+  buildName: (b: number) => WALKER_BUILDS[b].name,
   build: (k: Kit, _box: Box, b: number, rng: Rng) => {
     const faction = factionOf(rng);
     const facing = range(rng, 0, 1) < 0.5;
-    const feet = walkerFeetOf(b);
-    const walk = b >= 7;
+    const row = WALKER_BUILDS[b];
+    const feet = row.feet;
+    const walk = !!row.walk;
     // (a track walker stands: never a moving foot nor a walk)
     const designs: WalkerDesign[] = feet[0] || feet[1] || walk ? ['brawler', 'lancer'] : WALKER_DESIGNS;
     const picked = pick(rng, designs);
     const design = (designs as string[]).includes(WALKER_ONLY ?? '') ? (WALKER_ONLY as WalkerDesign) : picked;
-    return walkerMech(k, rng, { lanes: n, design, col: COLUMN, b: b < 3 ? b : 0, toward: walk ? b === 7 : facing, faction, feet, walk });
+    return walkerMech(k, rng, { lanes: n, design, col: COLUMN, b: row.state, toward: walk ? row.walk === 'toward' : facing, faction, feet, walk });
   },
 }));
 
@@ -365,16 +364,8 @@ export const WALKER_VARIANTS: Variant[] = ([2, 3, 4, 5] as const).map((n) => ({
  * 4 to 7 the same walking toward you, 8 to 11 walking away (tuning.mechWalk); 12 walking toward you with no moving foot,
  * 13 away.
  */
-const footOfBuild = (b: number): MechFoot | undefined => (b >= 12 ? undefined : { side: b % 2 ? 1 : -1, stomp: b % 4 < 2 });
-const walkOfBuild = (b: number): 'toward' | 'away' | undefined => (b < 4 ? undefined : b < 8 || b === 12 ? 'toward' : 'away');
-/** The build for a striding mech whose foot moves or which walks (`footOfBuild`). */
-export function footBuild(foot: { stomp: boolean; right: boolean } | undefined, walk: 'toward' | 'away' | undefined): number {
-  if (!foot) return walk === 'away' ? 13 : 12;
-  const b = (foot.stomp ? 0 : 2) + (foot.right ? 1 : 0);
-  return walk ? b + (walk === 'toward' ? 4 : 8) : b;
-}
-const FOOT_DOES = ['stomps on the left', 'stomps on the right', 'lifts on the left', 'lifts on the right'];
-const FOOT_BUILD_NAMES = [...FOOT_DOES, ...FOOT_DOES.map((d) => `walking toward you, ${d}`), ...FOOT_DOES.map((d) => `walking away, ${d}`), 'walking toward you', 'walking away'];
+const footOfBuild = (b: number): MechFoot | undefined => FOOT_BUILDS[b].foot;
+const walkOfBuild = (b: number): Walk | undefined => FOOT_BUILDS[b].walk;
 /**
  * A felled mech (Ed, 2026-12-12: "it will change to match the new mech designs. We should have fallen versions of all
  * of them, using the models re-orientated"): a walker of its lanes (walkers.ts `fallenWalker`), its design and faction
@@ -508,11 +499,11 @@ export const MACHINES: Variant[] = [
   // question 564): worn only by such a piece, the build saying which foot and how.
   {
     ...machine('war-mech-foot', 'siege mech, a foot moving or walking', 'titan', 2, 0, (k, box, b, rng) => siegeOf(k, box.H * SIEGE, 0, rng, 2, footOfBuild(b), walkOfBuild(b))),
-    builds: 14, buildName: (b: number) => FOOT_BUILD_NAMES[b], tallness: SIEGE * 1.15, foot: true,
+    builds: 14, buildName: (b: number) => FOOT_BUILDS[b].name, tallness: SIEGE * 1.15, foot: true,
   },
   {
     ...machine('light-mech-foot', 'siege mech, a foot moving or walking', 'industry', 2, 0, (k, box, b, rng) => siegeOf(k, box.H * SIEGE_INDUSTRY, 0, rng, 2, footOfBuild(b), walkOfBuild(b))),
-    builds: 14, buildName: (b: number) => FOOT_BUILD_NAMES[b], tallness: SIEGE_INDUSTRY * 1.15, foot: true,
+    builds: 14, buildName: (b: number) => FOOT_BUILDS[b].name, tallness: SIEGE_INDUSTRY * 1.15, foot: true,
   },
   // Ed's concepts (mechConcepts.ts; Ed, 2026-12-10): the armoured brick and the crouched gunner among the line mechs
   // in one lane; the hunchback over two lanes, and wearing a third of the stomping and walking two-lane pieces
@@ -530,11 +521,11 @@ export const MACHINES: Variant[] = [
   { ...machine('hunch-tracks-industry', 'hunchback mech over two lanes, on tracks', 'industry', 2, TRACKED_SHARE, (k, box, b, rng) => hunchOf(k, box.H * SIEGE_INDUSTRY, b, rng, undefined, undefined, true)), buildName: CONCEPT_BUILDS, tallness: SIEGE_INDUSTRY * 1.15 },
   {
     ...machine('hunch-foot-titan', 'hunchback mech, a foot moving or walking', 'titan', 2, 0, (k, box, b, rng) => hunchOf(k, box.H * SIEGE, 0, rng, footOfBuild(b), walkOfBuild(b))),
-    builds: 14, buildName: (b: number) => FOOT_BUILD_NAMES[b], tallness: SIEGE * 1.15, foot: true,
+    builds: 14, buildName: (b: number) => FOOT_BUILDS[b].name, tallness: SIEGE * 1.15, foot: true,
   },
   {
     ...machine('hunch-foot-industry', 'hunchback mech, a foot moving or walking', 'industry', 2, 0, (k, box, b, rng) => hunchOf(k, box.H * SIEGE_INDUSTRY, 0, rng, footOfBuild(b), walkOfBuild(b))),
-    builds: 14, buildName: (b: number) => FOOT_BUILD_NAMES[b], tallness: SIEGE_INDUSTRY * 1.15, foot: true,
+    builds: 14, buildName: (b: number) => FOOT_BUILDS[b].name, tallness: SIEGE_INDUSTRY * 1.15, foot: true,
   },
   {
     ...machine('stilt-lander', 'stilt lander over three lanes', 'titan', 3, 1, (k, box, b, rng) => { const d = conceptDice(rng); return stiltMech(k, box.H * STILT, b % 3, rng, COLUMN, COLUMN, d.toward, d.faction); }),
