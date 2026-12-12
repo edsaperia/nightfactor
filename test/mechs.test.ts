@@ -601,7 +601,8 @@ describe('Ed\'s mech concepts', () => {
   }
 
   it('they move as mechs: a torso that turns, legs that step, a head or sensor, an arm or weapon', () => {
-    for (const [id, cls] of CONCEPTS) for (let b = 0; b < 3; b++) {
+    // (the hunchback's pieces are drawn as walkers since rules 22: test/walkers.test.ts)
+    for (const [id, cls] of CONCEPTS.filter(([id]) => !id.startsWith('hunch'))) for (let b = 0; b < 3; b++) {
       const m = variantModel(byId(id), b, cls, 1);
       const codes = new Set<number>();
       for (const g of Object.values(m.geos)) {
