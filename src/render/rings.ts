@@ -24,7 +24,6 @@ import type { Ramp } from '../sim/sim';
 import { CHEVRON_LEAD, inRampLanes, rowSides } from '../sim/shapeRows';
 import { live, quietly } from './colors';
 import { PUZZLE_BLUE, PUZZLE_RED } from './puzzleColours';
-import { NUMBER_FONT } from './font';
 import { MAX_SING, SKIRT_GLSL, SKIRT_HEIGHT } from './skirtShape';
 import { RAMP_LENGTH } from './ramps';
 import { RUNUP_RIPPLE_GAP, rippleLead, runupLength, RUNUP_MAX_LENGTH, RUNUP_MIN_LENGTH } from './runupPattern';
@@ -60,8 +59,6 @@ const MAX_RINGS = 160;
  * metres ahead of the bikes, carried with them.
  */
 const SUNK_BURST_GROW = 1.9;
-/** an arch's +1: Audiowide, then the game's number font */
-const PLUS_FONT = `'Audiowide', ${NUMBER_FONT}`;
 const PLUS_WHITE = new THREE.Color(1, 1, 1);
 /** an arch's burst: how far it grows, and how bright it flashes (times a ring's) */
 const ARCH_BURST_GROW = 1.35;
@@ -436,25 +433,26 @@ export class RingRows {
       c.width = 256;
       c.height = 128;
       const tex = new THREE.CanvasTexture(c);
-      // In Audiowide (Ed, 2026-12-12), white, tinted by the sprite for each of its states (archLabel); drawn again once
-      // the face has loaded (until then, and if it never does, the game's number font stands in).
-      const draw = () => {
-        const x = c.getContext('2d');
-        if (!x) return;
-        x.clearRect(0, 0, c.width, c.height);
-        x.font = `400 88px ${PLUS_FONT}`;
-        x.textAlign = 'center';
-        x.textBaseline = 'middle';
+      // Drawn, not set in a face (Ed, 2026-12-12, after trying Audiowide: "we only use the +1 so maybe you can just draw
+      // it instead of installing the font"): wide, even strokes with rounded corners in that manner, a plus and a 1 with
+      // a short slanting flag and no foot; white, tinted by the sprite for each of its states (archLabel).
+      const x = c.getContext('2d');
+      if (x) {
+        x.strokeStyle = '#ffffff';
+        x.lineWidth = 15;
+        x.lineJoin = 'round';
         x.shadowColor = 'rgba(255,255,255,.85)';
         x.shadowBlur = 12;
-        x.fillStyle = '#ffffff';
-        x.fillText('+1', 128, 68);
-        tex.needsUpdate = true;
-      };
-      draw();
-      if (typeof document !== 'undefined' && document.fonts) {
-        document.fonts.load("88px 'Audiowide'").then(draw, () => undefined);
-        document.fonts.addEventListener?.('loadingdone', draw);
+        // the plus
+        x.lineCap = 'butt';
+        x.beginPath();
+        x.moveTo(62, 66); x.lineTo(114, 66);
+        x.moveTo(88, 40); x.lineTo(88, 92);
+        x.stroke();
+        // the 1: its flag, round its corner, and down its stem
+        x.beginPath();
+        x.moveTo(141, 54); x.lineTo(163, 38); x.lineTo(163, 99);
+        x.stroke();
       }
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0 }));
       sp.renderOrder = 3;

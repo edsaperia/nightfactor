@@ -141,8 +141,9 @@ describe('hyperspace as forks and arches (tuning.hyperspaceArches)', () => {
       expect(fitted.poles.filter((o) => o.d >= x.from && o.d < q)).toEqual([]);
       const entry = fitted.road.filter(([d]) => d >= x.from && d < q);
       for (let i = 1; i < entry.length; i++) expect(entry[i][1]).toBeGreaterThanOrEqual(entry[i - 1][1]);
-      const after = fitted.road.find(([d]) => d >= q)!;
-      expect(after[1]).toBe(t.archMaxLanes);
+      // (a strip the ride ended in the entry of has not finished growing)
+      const after = fitted.road.find(([d]) => d >= q);
+      if (after) expect(after[1]).toBe(t.archMaxLanes);
     }
   });
 

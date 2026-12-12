@@ -14,47 +14,64 @@ const PARTS: { key: string; label: string }[] = [
   { key: 'bendRate', label: 'curve rate' },
 ];
 
+/** one row of the menu: a number read and set, stepped by − and + within its least and most */
+interface Row { label: string; get: () => number; set: (v: number) => void; step: number; least: number; most: number; digits: number }
+
 /**
  * @param shape look.puzzleShape
- * @param rules the rules' tuning, for the strip's pole density with arches (archPoleShare: rows placed from then on)
+ * @param rules the rules' tuning, for the strip's poles with arches (their wave, sim.ts snakePoles: poles placed from then on)
  */
 export function attachPuzzleSliders(shape: Record<string, number>, rules?: Record<string, unknown>): void {
-  const ROWS: { on: Record<string, number>; key: string; label: string; most: number }[] = PARTS.map((p) => ({ on: shape, ...p, most: 2 }));
-  if (rules && typeof rules.archPoleShare === 'number') ROWS.push({ on: rules as Record<string, number>, key: 'archPoleShare', label: 'pole density', most: 1 });
+  const ROWS: Row[] = PARTS.map((p) => ({ label: p.label, get: () => shape[p.key] ?? 0, set: (v: number) => (shape[p.key] = v), step: 0.05, least: 0, most: 2, digits: 2 }));
+  if (rules && typeof rules.archPoleShare === 'number') {
+    const pair = (key: string, i: number) => ({ get: () => (rules[key] as number[])[i], set: (v: number) => ((rules[key] as number[])[i] = v) });
+    // (a drift is kept as metres of road a radian; shown as the kilometres of a whole drift there and back)
+    const drift = (i: number) => ({ get: () => ((rules.archSnakeDrift as number[])[i] * 2 * Math.PI) / 1000, set: (v: number) => ((rules.archSnakeDrift as number[])[i] = (v * 1000) / (2 * Math.PI)) });
+    ROWS.push(
+      { label: 'pole density', get: () => rules.archPoleShare as number, set: (v) => (rules.archPoleShare = v), step: 0.05, least: 0, most: 1, digits: 2 },
+      { label: 'wave: swings/s, least', ...pair('archSnakeHz', 0), step: 0.01, least: 0.02, most: 1, digits: 2 },
+      { label: 'wave: swings/s, most', ...pair('archSnakeHz', 1), step: 0.01, least: 0.02, most: 1, digits: 2 },
+      { label: 'wave: drift (km)', ...drift(1), step: 1, least: 1, most: 80, digits: 0 },
+      { label: 'poles a swing, least', ...pair('archSnakePoles', 0), step: 0.5, least: 1, most: 20, digits: 1 },
+      { label: 'poles a swing, most', ...pair('archSnakePoles', 1), step: 0.5, least: 1, most: 20, digits: 1 },
+      { label: 'poles: drift (km)', ...drift(0), step: 1, least: 1, most: 80, digits: 0 },
+      { label: 'arch clear before (s)', get: () => rules.archClearBeforeSeconds as number, set: (v) => (rules.archClearBeforeSeconds = v), step: 0.1, least: 0, most: 3, digits: 1 },
+      { label: 'arch clear after (s)', get: () => rules.archClearSeconds as number, set: (v) => (rules.archClearSeconds = v), step: 0.1, least: 0, most: 4, digits: 1 },
+    );
+  }
   const panel = document.createElement('div');
   panel.style.cssText =
     'position:fixed;top:calc(8px + env(safe-area-inset-top,0px));right:calc(8px + env(safe-area-inset-right,0px));z-index:50;' +
     'background:rgba(6,4,14,0.72);color:#dfe6ff;font:12px/1.3 system-ui,sans-serif;padding:6px 10px;border-radius:8px;' +
-    'border:1px solid rgba(160,170,255,0.25);user-select:none;touch-action:none;min-width:220px';
+    'border:1px solid rgba(160,170,255,0.25);user-select:none;touch-action:pan-y;min-width:220px;max-height:calc(100vh - 24px);overflow-y:auto';
   const title = document.createElement('div');
   title.textContent = 'ribbon shape ▾';
   title.style.cssText = 'cursor:pointer;font-weight:600;padding:2px 0';
   panel.append(title);
   const body = document.createElement('div');
   panel.append(body);
-  const STEP = 0.05;
   const btn = (text: string) => {
     const b = document.createElement('button');
     b.type = 'button';
     b.textContent = text;
     b.style.cssText =
       'font:600 15px/1 system-ui,sans-serif;color:#dfe6ff;background:rgba(111,140,255,0.18);border:1px solid rgba(160,170,255,0.35);' +
-      'border-radius:6px;width:34px;height:30px;padding:0;cursor:pointer;touch-action:manipulation';
+      'border-radius:6px;width:34px;height:26px;padding:0;cursor:pointer;touch-action:manipulation';
     return b;
   };
-  for (const { on, key, label, most } of ROWS) {
+  for (const r of ROWS) {
     const row = document.createElement('div');
-    row.style.cssText = 'display:grid;grid-template-columns:84px 34px 40px 34px;align-items:center;gap:6px;margin:4px 0';
+    row.style.cssText = 'display:grid;grid-template-columns:128px 34px 40px 34px;align-items:center;gap:6px;margin:3px 0';
     const name = document.createElement('span');
-    name.textContent = label;
+    name.textContent = r.label;
     const value = document.createElement('span');
     value.style.cssText = 'text-align:center;font-variant-numeric:tabular-nums';
-    const show = () => (value.textContent = (on[key] ?? 0).toFixed(2));
+    const show = () => (value.textContent = r.get().toFixed(r.digits));
     show();
     const minus = btn('−');
     const plus = btn('+');
     const nudge = (dir: number) => {
-      on[key] = Math.max(0, Math.min(most, Math.round(((on[key] ?? 0) + dir * STEP) / STEP) * STEP));
+      r.set(Math.max(r.least, Math.min(r.most, Math.round((r.get() + dir * r.step) / r.step) * r.step)));
       show();
     };
     // (a press steps once; held, it keeps stepping)
@@ -80,7 +97,7 @@ export function attachPuzzleSliders(shape: Record<string, number>, rules?: Recor
   out.style.cssText = 'margin-top:6px;font-size:11px;user-select:text;-webkit-user-select:text;word-break:break-word';
   out.hidden = true;
   copy.addEventListener('click', () => {
-    const text = ROWS.map(({ on, key, label }) => `${label} ${(on[key] ?? 0).toFixed(2)}`).join(', ');
+    const text = ROWS.map((r) => `${r.label} ${r.get().toFixed(r.digits)}`).join(', ');
     const done = (ok: boolean) => {
       copy.textContent = ok ? 'copied' : 'copy settings';
       out.textContent = ok ? text : `${text} (select and copy)`;

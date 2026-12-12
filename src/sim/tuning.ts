@@ -572,9 +572,9 @@ export const tuning = {
   /** metres before a fork's divide its arch stands, so it is passed before the branch is taken */
   archBefore: 4,
   /** seconds of riding after an arch kept clear of poles in its lanes (Ed: "if you fill an archway you shouldn't crash before you have time to change") */
-  archClearSeconds: 2.5,
+  archClearSeconds: 1.5,
   /** and before it, so the way into it is clear to line up */
-  archClearBeforeSeconds: 1.2,
+  archClearBeforeSeconds: 0.5,
   /** the scattered poles' density in the strip with arches, as a share of hyperspace's even density */
   archPoleShare: 0.2,
   /** seconds of riding before the strip's end kept calm with arches: no poles, and no fork reaching into it (Ed, 2026-12-11: "Make the entry and exit calm") */
