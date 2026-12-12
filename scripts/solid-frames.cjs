@@ -27,6 +27,13 @@ const SCENES = [
     { off: 2, ahead: 100, level: 83, kind: 'industry', model: 'land-fortress' },
     { off: -2, ahead: 120, level: 79, kind: 'industry', model: 'light-mech' },
   ] },
+  // The old huge ladder's pieces brought back (Ed, 2026-12-12, question 609): the crane and the rocket among the industry
+  // machines, the tall billboard among the tiny things.
+  { name: 'ladder-returns', query: 'score=97&palette=ink', shots: [30, 55, 75], stand: [
+    { off: -1, ahead: 80, level: 2, kind: 'cone', model: 'billboard' },
+    { off: 1, ahead: 95, level: 79, kind: 'industry', model: 'ladder-crane' },
+    { off: -2, ahead: 125, level: 89, kind: 'industry', model: 'ladder-rocket' },
+  ] },
   // 67 to 97 since Ed, 2026-12-09 ("remove the industrial machinery, replace with smaller mechs / bigger tanks"): every
   // one-lane and two-lane piece of the class.
   { name: 'industry-mechs-tanks', query: 'score=97&palette=ink&lanes=7', shots: [20, 50, 70], stand: [
