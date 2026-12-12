@@ -117,4 +117,25 @@ describe('the transition', () => {
     }
     expect(away).toBeGreaterThan(0);
   });
+
+  it('never plants a tree beside the road where a joining road will come in under it', () => {
+    const t = { ...tuning, hyperspaceArches: true, hyperspacePuzzle: true, startScore: 10000000019, noHits: true };
+    const s = createState(4, t);
+    const checked = new Set<number>();
+    let joinsSeen = 0;
+    for (let i = 0; i < Math.round(240 / STEP); i++) {
+      step(s, [], t);
+      for (const a of s.aux) {
+        if (a.kind !== 'join') continue;
+        joinsSeen++;
+        for (const p of s.plantings ?? []) {
+          if (p.poles || checked.has(p.id * 1000 + (a.d % 1000))) continue;
+          checked.add(p.id * 1000 + (a.d % 1000));
+          const on = p.d >= a.d - 900 && p.d <= a.d + 50 && p.x + 0.5 > a.left - 0.5 && p.x - 0.5 < a.right + 0.5;
+          expect(on, `tree ${p.id} at ${p.d.toFixed(0)}, lane ${p.x.toFixed(1)}, on the road joining at ${a.d.toFixed(0)}`).toBe(false);
+        }
+      }
+    }
+    expect(joinsSeen).toBeGreaterThan(0);
+  });
 });

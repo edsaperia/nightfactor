@@ -3886,7 +3886,7 @@ function snakePoles(s: SimState, t: Tuning): void {
         const half = split ? (i === 0 ? 'left' : 'right') : undefined;
         if (p >= 0 && (x < road.left - 0.5 || x > road.right + 0.5)) {
           // Beside the road: scenery, unless it would stand on another road here (the other half of a split).
-          if (!roads.some((r) => x >= r.left - 0.5 && x <= r.right + 0.5)) (s.plantings ??= []).push({ id: s.nextId++, d, x, p, half });
+          if (!roads.some((r) => x >= r.left - 0.5 && x <= r.right + 0.5) && !onJoiningRoad(s, x - 0.5, x + 0.5, d)) (s.plantings ??= []).push({ id: s.nextId++, d, x, p, half });
           return;
         }
         if (p < 0) {
@@ -3916,7 +3916,7 @@ function snakePoles(s: SimState, t: Tuning): void {
         const lanes: number[] = [];
         for (let lane = road.left; lane <= road.right; lane++) if (lane + 0.5 > cx - hw + 0.2 && lane - 0.5 < cx + hw - 0.2) lanes.push(lane);
         if (!lanes.length) {
-          if (!roads.some((r) => cx + hw > r.left - 0.5 && cx - hw < r.right + 0.5)) (s.plantings ??= []).push({ id: s.nextId++, d, x: cx, p, half });
+          if (!roads.some((r) => cx + hw > r.left - 0.5 && cx - hw < r.right + 0.5) && !onJoiningRoad(s, cx - hw, cx + hw, d)) (s.plantings ??= []).push({ id: s.nextId++, d, x: cx, p, half });
           return;
         }
         // (room for the whole formation on one side of it, and none of it in an arch's clear stretch)
@@ -3939,6 +3939,21 @@ function snakePoles(s: SimState, t: Tuning): void {
     k.phase = (k.phase + TAU * hz * (gap / v)) % TAU;
     k.d += gap;
   }
+}
+
+/**
+ * Would a tree from `lo` to `hi` (lanes, across) at `d` stand on a road joining a merge there, one already in view or one
+ * of a split not yet taken (Ed, 2026-12-12: "if I take the smaller branch sometimes there are trees that look like they
+ * cross the lanes but are not obstacles": the joining road's lanes came in under a tree planted beside the road)? Its
+ * lanes count from well before it joins to where it does (past that they are the road's, checked as the road).
+ */
+function onJoiningRoad(s: SimState, lo: number, hi: number, d: number): boolean {
+  const joins: AuxRoad[] = s.aux.filter((a) => a.kind === 'join');
+  if (s.fork) {
+    const b = forkBranches(s.fork);
+    joins.push(b.left.joining, b.right.joining);
+  }
+  return joins.some((a) => d >= a.d - 900 && d <= a.d + 50 && hi > a.left - 0.5 && lo < a.right + 0.5);
 }
 
 /** How far the number has come from hyperspace's entry towards the transition (tuning.starfieldAt), 0 to 1, on its log scale. */
