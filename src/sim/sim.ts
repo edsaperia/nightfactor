@@ -1284,6 +1284,8 @@ function prove(s: SimState, events: SimEvent[], how: 'reached' | 'pushed'): void
  * two lanes wide, and goes on to merge with another road so that the result
  * has between minLanes and maxLanes lanes.
  */
+/** with arches, the least the strip's road runs on whole between a merge and the next split (metres; a fork is never planned nearer a change of the road) */
+const ARCH_SETTLE = 200;
 function planRoad(s: SimState, t: Tuning): void {
   if (t.hyperspace && t.hyperspaceLanes && !t.hyperspaceArches) planLanes(s, t);
   if (t.forks && !s.fork && s.nextForkD < s.dist + t.spawnAhead + 300) {
@@ -1321,12 +1323,22 @@ function planRoad(s: SimState, t: Tuning): void {
         return { side, lanes };
       };
       s.forkGap = range(s.rng, t.forkMinGap, t.forkMaxGap);
+      // With arches the strip's splits come at varied gaps (Ed, 2026-12-12: "I want the frequency to vary ... You should
+      // only ever see one arch on screen at a time"): from this split to the next, anything from archGapMin (further
+      // than an arch is drawn from) to archGapMax; its merge comes first, after the branch not taken is out of sight,
+      // and the road runs on whole for at least ARCH_SETTLE before it splits again.
+      let archMerge = 0;
+      if (arched) {
+        const gap = range(s.rng, t.archGapMin, t.archGapMax);
+        archMerge = Math.min(range(s.rng, t.archMergeMin, t.archMergeMax), gap - ARCH_SETTLE);
+        s.forkGap = gap - archMerge;
+      }
       // One branch ramps up or down a level; which, and which way, is the fork's own business.
       const up = road.level >= TOP_LEVEL ? false : road.level <= 0 ? true : chance(s.rng, 0.5);
       s.fork = {
         d,
         // (with arches, long enough after the split for the branch not taken to be out of sight before the merge shows)
-        joinD: d + (arched ? range(s.rng, t.archMergeMin, t.archMergeMax) : range(s.rng, t.connectorMin, t.connectorMax)),
+        joinD: d + (arched ? archMerge : range(s.rng, t.connectorMin, t.connectorMax)),
         left: road.left,
         right: road.right,
         boundary,
@@ -3393,7 +3405,8 @@ function planHyperspace(s: SimState, t: Tuning): void {
           const at = s.fork.d - t.archBefore;
           s.ramps = s.ramps.filter((r) => !(r.arch && !r.passed && Math.abs(r.d - at) < 1e-6));
           s.fork = null;
-        } else if (s.fork) {
+        }
+        if (s.fork) {
           merge = s.fork.joinD = Math.min(s.fork.joinD, Math.max(s.fork.d + ARCH_MERGE_SOON, soon));
         } else {
           const ahead = s.aux.filter((a) => a.kind === 'join' && a.d > s.dist).map((a) => a.d);

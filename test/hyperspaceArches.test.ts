@@ -7,6 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import { createState, step, STEP, type Obstacle, type Ramp, type SimEvent, type SimState } from '../src/sim/sim';
 import { tuning as base, type Tuning } from '../src/sim/tuning';
+import { RING_SHOW } from '../src/render/rings';
 
 const t: Tuning = { ...base, hyperspacePuzzle: true, hyperspaceArches: true, hyperspaceSpeed: true, startScore: 2 ** 35 };
 const PRIMES = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31];
@@ -20,6 +21,7 @@ function ride(seconds: number, fit: boolean, dropAt = Infinity, seed = 7, afterS
   const arches = new Map<number, Ramp>();
   const forks: { d: number; left: number; boundary: number; right: number; joinD: number; joins: { side: number; lanes: number }[] }[] = [];
   const edges: [number, number, number, number, number][] = [];
+  let pending: SimState['fork'] = null;
   const poles = new Map<number, Obstacle>();
   const jumps: SimEvent[] = [];
   const widths: number[] = [];
@@ -27,8 +29,15 @@ function ride(seconds: number, fit: boolean, dropAt = Infinity, seed = 7, afterS
   const strips = new Map<number, { from: number; quietTo?: number; to: number; calmFrom?: number }>();
   let inStrip = 0;
   for (let i = 0; i < seconds / STEP; i++) {
-    if (s.fork && !forks.some((f) => f.d === s.fork!.d)) forks.push({ d: s.fork.d, left: s.fork.left, boundary: s.fork.boundary, right: s.fork.right, joinD: s.fork.joinD, joins: [{ ...s.fork.joins.left }, { ...s.fork.joins.right }] });
+    // (a split counts once it is taken, as it was then: one planned and then called off, the strip ending first, never was;
+    // nor its arch)
+    if (pending && s.fork !== pending) {
+      if (s.dist >= pending.d - 1) forks.push({ d: pending.d, left: pending.left, boundary: pending.boundary, right: pending.right, joinD: pending.joinD, joins: [{ ...pending.joins.left }, { ...pending.joins.right }] });
+      pending = null;
+    }
+    if (s.fork) pending = s.fork;
     for (const r of s.ramps) if (r.arch) arches.set(r.id, r);
+    for (const [id, r] of arches) if (r.d > s.dist && !s.ramps.includes(r)) arches.delete(id);
     // (the poles still standing as the bikes reach them: one placed before an arch was there is taken away by it)
     for (const o of s.obstacles) if (o.kind === 'pole' && o.d - s.dist < 30) poles.set(o.id, { ...o });
     const next = s.ramps.find((r) => r.arch && !r.passed && r.d > s.dist);
@@ -69,6 +78,7 @@ function ride(seconds: number, fit: boolean, dropAt = Infinity, seed = 7, afterS
       widths.push(s.roadRight - s.roadLeft + 1);
     }
   }
+  if (pending) forks.push({ d: pending.d, left: pending.left, boundary: pending.boundary, right: pending.right, joinD: pending.joinD, joins: [{ ...pending.joins.left }, { ...pending.joins.right }] });
   return { s, arches: [...arches.values()], forks, poles: [...poles.values()], jumps, widths, inStrip, road, edges, strips: [...strips.values()], otherRings: otherRings.size, merges: [...merges.values()], dropDist };
 }
 
@@ -136,7 +146,7 @@ describe('hyperspace as forks and arches (tuning.hyperspaceArches)', () => {
     }
   });
 
-  it('keeps each strip\'s exit calm, with no fork, arch or pole, and does not narrow the road as it leaves', () => {
+  it('keeps each strip\'s exit calm, with no fork, arch or pole, the road only closing lanes one at a time', () => {
     const left = ride(150, true, 90);
     const ended = left.strips.filter((x) => x.to !== Infinity && x.to < left.s.dist - 400);
     expect(ended.length).toBeGreaterThan(0);
@@ -146,8 +156,9 @@ describe('hyperspace as forks and arches (tuning.hyperspaceArches)', () => {
       expect(left.forks.filter((f) => f.d > c - 300 && f.d < x.to + 300)).toEqual([]);
       expect(left.arches.filter((a) => a.d > c && a.d < x.to)).toEqual([]);
       expect(left.poles.filter((o) => o.d >= c && o.d < x.to)).toEqual([]);
+      // (the road only closes lanes there, one at a time: closeForExit)
       const out = left.road.filter(([d]) => d >= c && d < x.to + 300);
-      for (let i = 1; i < out.length; i++) expect(out[i][1]).toBeGreaterThanOrEqual(out[i - 1][1]);
+      for (let i = 1; i < out.length; i++) expect(out[i - 1][1] - out[i][1] === 0 || out[i - 1][1] - out[i][1] === 1).toBe(true);
     }
   });
 
@@ -175,9 +186,11 @@ describe('hyperspace as forks and arches (tuning.hyperspaceArches)', () => {
     const x = left.strips.find((y) => y.to !== Infinity)!;
     // (and the corridor does not move once the strip's calm exit has begun, where the city comes into sight)
     const after = left.edges.filter(([d]) => d > x.calmFrom!);
-    for (const [, l, r, cl, cr] of after) {
-      expect(l).toBeGreaterThanOrEqual(cl);
-      expect(r).toBeLessThanOrEqual(cr);
+    for (const [d, l, r, cl, cr] of after) {
+      if (d >= x.to) {
+        expect(l).toBeGreaterThanOrEqual(cl);
+        expect(r).toBeLessThanOrEqual(cr);
+      }
       expect(cl).toBe(after[0][3]);
     }
   });
@@ -214,5 +227,20 @@ describe('hyperspace as forks and arches (tuning.hyperspaceArches)', () => {
     }
     // (some of these runs do come to the calm exit wider than the city's road, or this shows nothing)
     expect(wide).toBeGreaterThan(0);
+  });
+
+  it('spaces its arches at varied gaps, never nearer than an arch is drawn from (one on screen at a time)', () => {
+    expect(t.archGapMin).toBeGreaterThan(RING_SHOW);
+    const gaps: number[] = [];
+    for (const seed of [1, 2, 3, 4]) {
+      const r = ride(300, true, Infinity, seed);
+      const ds = r.arches.map((a) => a.d).sort((a, b) => a - b);
+      for (let i = 1; i < ds.length; i++) gaps.push(ds[i] - ds[i - 1]);
+    }
+    expect(gaps.length).toBeGreaterThan(20);
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(t.archGapMin);
+    // (varied: some near the least and some near the most, within one strip; a gap across two strips may be longer)
+    expect(gaps.filter((g) => g < 900).length).toBeGreaterThan(2);
+    expect(gaps.filter((g) => g > 1400).length).toBeGreaterThan(2);
   });
 });

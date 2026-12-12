@@ -580,11 +580,21 @@ export const tuning = {
   /** seconds of riding before the strip's end kept calm with arches: no poles, and no fork reaching into it (Ed, 2026-12-11: "Make the entry and exit calm") */
   archExitCalmSeconds: 4,
   /**
-   * Metres from a split in the strip to the merge after it, with arches (the city's is connectorMin to connectorMax):
-   * long enough for the branch not taken to be out of sight before the merging road shows (Ed, 2026-12-11).
+   * Metres from one split in the strip to the next, with arches, each gap drawn afresh between these (Ed, 2026-12-12:
+   * "I want the frequency to vary. The current distance feels quite long but is okay for the very top of the range. You
+   * should only ever see one arch on screen at a time"): the least is further than an arch is first drawn from (640 m,
+   * rings.ts RING_SHOW), so the next arch comes into sight only once the last is behind; the most is what every gap
+   * was about before (1,800 m).
    */
-  archMergeMin: 650,
-  archMergeMax: 850,
+  archGapMin: 660,
+  archGapMax: 1800,
+  /**
+   * Metres from a split in the strip to the merge after it, with arches (the city's is connectorMin to connectorMax):
+   * long enough for the branch not taken to be out of sight (250 m, a true Y) and the merging road to sweep in after
+   * (Ed, 2026-12-11); never so long that the road has less than 200 m whole before the next split.
+   */
+  archMergeMin: 450,
+  archMergeMax: 650,
   /**
    * The puzzle field's widths in a known order (Ed, 2026-12-11: "we could make them predictable; e.g. 2 then 3 then 4
    * then 5 then 6? Then you can 'plan'", and "it should only move on when you score, so that you have to change"):
