@@ -24,7 +24,7 @@ import * as THREE from 'three';
 import { pick, range, type Rng } from '../sim/rng';
 import { AMBER, C, cylGeo, dim, Kit, L, PLASMA, type V3 } from './obstacleModels';
 import type { MotionKind } from './motion';
-import { axles, belly, chevrons, COLUMN, FADED, fire, lamp, LX, OLIVE, post, rearEnd, runningGear, SQ, truckCab, underShadow } from './obstacleKit';
+import { axles, chevrons, COLUMN, FADED, fire, lamp, LX, OLIVE, post, rearEnd, runningGear, SQ, truckCab, underShadow } from './obstacleKit';
 
 /** A tier's box: half length, half width, height (model units), as the catalogue's `Box`. */
 export interface MachineBox {
@@ -46,7 +46,6 @@ export const MACHINE = {
   navy: 0x2e3a48, bone: 0x8a8578, ox: 0x5a2420,
 } as const;
 const WAR_PAINTS = [OLIVE, MACHINE.warGrey, MACHINE.sand, FADED.slate];
-const TITAN_PAINTS = [MACHINE.warGrey, MACHINE.navy, MACHINE.bone, MACHINE.ox, OLIVE];
 
 /** The centre and the half span across of a piece `lanes` wide, from its first lane's centre. */
 export function spanOf(lanes: 1 | 2 | 3, W: number): { cx: number; hw: number } {
@@ -119,11 +118,6 @@ export function crawlerCrane(k: Kit, box: MachineBox, b: number, rng: Rng): Mach
   k.trim = 0.5;
   for (const s of [-1, 1]) track(k, s * (hw - 0.3), -hl * 0.35, hl * 0.35, 0.9, 0.6, 6);
   k.box('paint', MACHINE.grime, [0, 1.05, 0], [hw * 1.2, 0.3, hl * 0.6]);
-  // Ballast slabs packed between the tracks under the carbody, and the boom dolly it was being moved on:
-  // a low trailer under the boom with counterweights stacked on it up to the lattice.
-  belly(k, -hw + 0.62, hw - 0.62, -hl * 0.35, hl * 0.35, 1.0, MACHINE.grime);
-  belly(k, -hw * 0.8, hw * 0.8, -hl * 0.92, -hl * 0.35, 0.7, C.graphite);
-  for (let i = 0; i < 3; i++) k.box('paint', dim(C.concrete, 0.85 - i * 0.06), [0, 0.95 + i * 0.4, -hl * 0.62 + (i - 1) * 0.2], [hw * 1.4, 0.36, hl * 0.32 - i * 0.3]);
   k.tint = 0.6;
   // The house, turned a little, its counterweight slabs at the back.
   k.frame([0, 1.2, 0], [0, b === 1 ? 0.25 : -0.08, 0], 1, () => {
@@ -392,9 +386,8 @@ export function landship(k: Kit, box: MachineBox, b: number, rng: Rng): MachineB
   const paint = pick(rng, [MACHINE.rustRed, MACHINE.navy, FADED.slate, MACHINE.warGrey]);
   const deck = H * 0.42;
   k.trim = 0.5;
-  for (const s of [-1, 0, 1]) track(k, cx + s * (hw - 0.6), -hl * 0.7, hl * 0.8, 1.3, 1.1, 6);
-  // The hull's keel plating, down to the road between the bogies across all three lanes.
-  belly(k, cx - hw * 0.9, cx + hw * 0.9, -hl * 0.55, hl * 0.9, 1.3, dim(paint, 0.55).getHex());
+  // Twin track units under each lane, a landship's six bogies (no keel plating to the road: Ed, 2026-12-12).
+  for (const s of [-1, 0, 1]) for (const d of [-0.5, 0.5]) track(k, cx + s * COLUMN + d, -hl * 0.7, hl * 0.8, 1.3, 0.9, 6);
   k.tint = 0.6;
   // The hull: a bow at the far end, a flat stern toward you.
   const prof: [number, number][] = [[-hw * 0.88, 1.2], [-hw, deck * 0.6], [-hw * 0.96, deck], [hw * 0.96, deck], [hw, deck * 0.6], [hw * 0.88, 1.2]];
@@ -440,16 +433,14 @@ export function crawlerTransporter(k: Kit, box: MachineBox, b: number, rng: Rng)
   const paint = pick(rng, [FADED.offWhite, FADED.cream, MACHINE.warGrey]);
   const deck = 2.6;
   k.trim = 0.5;
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) for (const dx of [-0.55, 0.55]) track(k, cx + sx * (hw - 1.2) + dx, sz * hl * 0.65 - 1.7, sz * hl * 0.65 + 1.7, 1.3, 0.9, 4);
+  // Six crawler trucks, a pair under each lane, fore and aft (the middle pair in place of the old skirts to the road:
+  // Ed, 2026-12-12), each a pair of tracks under a jacking column.
+  const trucks = [cx - (hw - 1.2), cx, cx + (hw - 1.2)];
+  for (const x of trucks) for (const sz of [-1, 1]) for (const dx of [-0.55, 0.55]) track(k, x + dx, sz * hl * 0.65 - 1.7, sz * hl * 0.65 + 1.7, 1.3, 0.9, 4);
   k.tint = 0.6;
-  // The deck, with its girder skirt; jacking columns over each truck. Corrugated ballast skirts hang from the
-  // deck's edges to the road on every side, so no lane under it looks open (an open one is an arch's alone).
+  // The deck; jacking columns over each truck.
   k.box('paint', paint, [cx, deck, 0], [hw * 2, 0.9, hl * 2]);
-  belly(k, cx - hw * 0.98, cx + hw * 0.98, hl * 0.86, hl * 0.95, deck - 0.4, dim(paint, 0.6).getHex());
-  belly(k, cx - hw * 0.98, cx + hw * 0.98, -hl * 0.95, -hl * 0.86, deck - 0.4, dim(paint, 0.6).getHex());
-  for (const sx of [-1, 1]) k.box('paint', dim(paint, 0.6), [cx + sx * hw * 0.97, deck / 2, 0], [0.1, deck, hl * 1.8]);
-  for (let i = 0; i < 9; i++) k.box('paint', dim(paint, 0.5), [cx - hw * 0.9 + i * hw * 0.225, (deck - 0.4) / 2, hl * 0.95 + 0.03], [0.06, deck - 0.5, 0.04]);
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) k.box('paint', dim(paint, 0.8), [cx + sx * (hw - 1.2), 1.7, sz * hl * 0.65], [1.6, 1.0, 1.6]);
+  for (const x of trucks) for (const sz of [-1, 1]) k.box('paint', dim(paint, 0.8), [x, 1.7, sz * hl * 0.65], [1.6, 1.0, 1.6]);
   // Control cabs at the corners toward you.
   for (const sx of [-1, 1]) {
     k.box('paint', paint, [cx + sx * (hw - 0.6), deck + 1.0, hl * 0.85], [1.1, 1.1, 1.1]);
@@ -541,8 +532,8 @@ export const ARCH_CLEAR = 3.9;
 /**
  * The passage through a titan arch's middle lane, from `x0` to `x1` (its inner walls, at the lane's edges) and
  * `z0` to `z1` along the road, `top` high: walls faced in dark panels, a soffit over it, rows of tunnel lamps
- * across the ceiling, lines of light along both walls, a lit portal at each end with green lamps at its
- * feet, and a pale pool of light on the road all the way through. Nothing of it reaches into the lane.
+ * across the ceiling, lines of light along both walls, and a lit portal at each end with green lamps at its
+ * feet (no pool of light on the road: Ed, 2026-12-12, "remove white floor piece"). Nothing of it reaches into the lane.
  */
 export function passage(k: Kit, x0: number, x1: number, top: number, z0: number, z1: number): void {
   const cx = (x0 + x1) / 2;
@@ -564,104 +555,14 @@ export function passage(k: Kit, x0: number, x1: number, top: number, z0: number,
     lamp(k, TUNNEL, [cx, top - 0.06, z], [w, 0.12, 0.04]);
     for (const x of [x0 + 0.18, x1 - 0.18]) lamp(k, L.green, [x, 0.22, z], [0.18, 0.18, 0.05]);
   }
-  // A pale pool on the road through it.
-  lamp(k, TUNNEL.clone().multiplyScalar(0.28), [cx, 0.025, zm], [w * 0.9, 0.02, len + 1.2]);
   k.trim = t;
 }
 
-/** A solid tracked hull filling one outer lane of an arch, from the road up to `h`: tracks, a full skirt, a hull. */
+/** A tracked hull in one outer lane of an arch, from the road up to `h`: a wide track, the hull on it. */
 function archHull(k: Kit, x: number, hw: number, hl: number, h: number, paint: number, shade = 1): void {
   track(k, x, -hl * 0.92, hl * 0.92, 1.3, hw * 1.7, 7);
-  // An armoured skirt down to the road over the whole length, so nothing shows beneath.
-  k.box('paint', dim(paint, 0.7 * shade), [x, 0.75, 0], [hw * 1.95, 1.3, hl * 1.7]);
   k.box('paint', dim(paint, shade), [x, 1.3 + (h - 1.3) / 2, 0], [hw * 2, h - 1.3, hl * 1.8]);
   for (const s of [-1, 1]) k.box('glow', LX.reflect, [x + s * (hw + 0.01), 1.0, 0], [0.01, 0.08, hl * 1.5]);
-}
-
-/**
- * A gatehouse crawler across three lanes (invented): two armoured towers on tracks, one in each outer lane,
- * joined over the middle lane by a gatehouse block with a raised portcullis and crenellations: a siege gate
- * gone mobile, its gate left open. The middle lane is a lit tunnel (`passage`), high enough for any bike.
- */
-export function gatehouseCrawler(k: Kit, box: MachineBox, b: number, rng: Rng): MachineBuilt {
-  const { L: hl, W, H } = box;
-  const { cx, hw } = spanOf(3, W);
-  const paint = pick(rng, TITAN_PAINTS);
-  const xl = cx - COLUMN;
-  const xr = cx + COLUMN;
-  const x0 = cx - COLUMN / 2;
-  const x1 = cx + COLUMN / 2;
-  const top = ARCH_CLEAR;
-  const tower = H * 1.05;
-  k.trim = 0.5;
-  k.tint = 0.6;
-  for (const x of [xl, xr]) archHull(k, x, W, hl, tower, paint);
-  // The gatehouse over the passage, the full width, with battlements.
-  const gh = tower - top + 0.8;
-  k.box('paint', dim(paint, 0.9), [cx, top + gh / 2 + 0.24, 0], [hw * 2, gh, hl * 1.3]);
-  for (let i = 0; i < 9; i++) k.box('paint', dim(paint, 0.8), [cx - hw + (i + 0.5) * (hw * 2) / 9, top + gh + 0.6, hl * 0.6], [hw * 0.12, 0.7, 0.6]);
-  k.tint = 0;
-  // The portcullis, raised: its teeth hang just inside the mouth, well above the passage.
-  for (let i = 0; i < 6; i++) k.box('metal', C.gunmetal, [x0 + (i + 0.5) * ((x1 - x0) / 6), top + 0.55, hl * 0.62], [0.08, 0.7, 0.08]);
-  k.box('metal', C.gunmetal, [cx, top + 0.85, hl * 0.62], [x1 - x0, 0.1, 0.1]);
-  passage(k, x0, x1, top, -hl * 0.9, hl * 0.9);
-  // Arrow slits lit on the towers, floods, a warning panel low on each tower's end, stacks burning on top.
-  for (const x of [xl, xr]) {
-    windows(k, x - W * 0.6, x + W * 0.6, tower * 0.72, hl * 0.9 + 0.01, 3, 0.5);
-    warnPanel(k, x - W * 0.85, x + W * 0.85, 0.75, hl * 0.86 + 0.04, 0.6);
-    flood(k, [x, tower + 0.25, hl * 0.6], k.roll(0.35));
-  }
-  stack(k, [xl, tower, -hl * 0.4], 0.5, 2.4, true);
-  stack(k, [xr, tower, -hl * 0.3], 0.45, 2.0, b !== 1);
-  beacons(k, [cx, top + gh + 1.1, hl * 0.6], hw * 1.4, 0.28);
-  k.tag([xr + W + 0.02, tower * 0.45, -hl * 0.2], 3.0, 1.2, 'x', Math.floor(range(k.seeds, 0, 8)));
-  if (b === 2) fire(k, [xl, tower, hl * 0.2], 1.3);
-  k.trim = 1;
-  return { top: top + gh + 1.4, debris: paint, lightPower: 64, light: TUNNEL.clone() };
-}
-
-/**
- * A bridge-layer across three lanes (a real kind of military engineering machine, scaled to a titan):
- * two tracked hulls, one in each outer lane, carrying the folded steel span they were built to lay, now
- * across both their backs over the middle lane: its deck is the roof of a lit tunnel (`passage`).
- */
-export function bridgeLayer(k: Kit, box: MachineBox, b: number, rng: Rng): MachineBuilt {
-  const { L: hl, W, H } = box;
-  const { cx, hw } = spanOf(3, W);
-  const paint = pick(rng, [OLIVE, MACHINE.sand, MACHINE.warGrey, FADED.slate]);
-  const xl = cx - COLUMN;
-  const xr = cx + COLUMN;
-  const x0 = cx - COLUMN / 2;
-  const x1 = cx + COLUMN / 2;
-  const top = ARCH_CLEAR;
-  k.trim = 0.5;
-  k.tint = 0.6;
-  for (const x of [xl, xr]) archHull(k, x, W, hl, top + 0.24, paint);
-  // The span: a deck the full width, its two trusses along the road over the hulls, cross girders between.
-  k.box('paint', C.graphite, [cx, top + 0.45, 0], [hw * 2, 0.42, hl * 1.9]);
-  for (const x of [xl, xr]) {
-    k.box('paint', dim(paint, 0.85), [x, top + 0.8 + 0.6, 0], [0.18, 0.12, hl * 1.9]);
-    k.box('paint', dim(paint, 0.85), [x, top + 0.7, 0], [0.18, 0.12, hl * 1.9]);
-    for (let i = 0; i < 8; i++) {
-      const z = -hl * 0.95 + (i / 8) * hl * 1.9;
-      k.beam('paint', dim(paint, 0.85), [x, top + 0.7, z], [x, top + 1.4, z + (hl * 1.9) / 8], 0.1);
-    }
-  }
-  k.tint = 0;
-  passage(k, x0, x1, top, -hl * 0.95, hl * 0.95);
-  // Its hydraulic launch arm, folded on the right hull; cabs at the back of each hull, lit.
-  k.beam('metal', C.steel, [xr, top + 0.4, hl * 0.6], [xr, top + 2.6, -hl * 0.2], 0.3, 0.35);
-  for (const x of [xl, xr]) {
-    k.box('paint', paint, [x, top + 1.0, hl * 0.82], [W * 1.4, 1.2, 1.4]);
-    windows(k, x - W * 0.55, x + W * 0.55, top + 1.1, hl * 0.82 + 0.71, 3, 0.4);
-    warnPanel(k, x - W * 0.85, x + W * 0.85, 0.75, hl * 0.86 + 0.04, 0.6);
-    k.lamp([x, top + 1.8, hl * 0.82], x < cx ? 1 : 2, 0.26);
-  }
-  for (const x of [xl, xr]) flood(k, [x, top + 1.9, hl * 0.5], k.roll(0.4));
-  k.tag([xl - W - 0.02, top * 0.5, 0], 3.0, 1.2, '-x', Math.floor(range(k.seeds, 0, 8)));
-  if (b === 2) fire(k, [xl, top + 0.7, -hl * 0.3], 1.2);
-  k.trim = 1;
-  return { top: Math.max(H, top + 2.8), debris: paint, lightPower: 60, light: TUNNEL.clone() };
 }
 
 /**

@@ -1305,10 +1305,6 @@ export function marketStall(k: Kit, at: V3, len: number, w: number, h: number, f
       k.sphere(k.roll(0.75) ? 'glow' : 'paint', k.roll(0.5) ? LX.lantern : LX.festoon, [x, h - 0.32, hl], [0.18 * SQ, 0.2, 0.18], k.roll(0.4) ? k.failing() : 0);
     }
   });
-  // Crates stacked under its counter, down to the road (nothing to ride under), and what fell out of it in the road.
-  k.frame(at, [0, 0, fall * 0.5], 1, () => {
-    for (let i = 0; i < 4; i++) k.box('paint', pick(k.seeds, [0x8a5a2a, 0x6a4a2a, 0x7a6a3a]), [-w * 0.375 + i * w * 0.25, h * 0.2, range(k.seeds, -0.1, 0.1)], [w * 0.24, h * 0.4, len * 0.8]);
-  });
   // What fell out of it: crates and fruit in the road.
   for (let i = 0; i < 5; i++) k.box('paint', pick(k.seeds, [0x8a5a2a, 0x9a3a1a, 0x6a7a2a]), [at[0] + range(k.seeds, -w, w), 0.08, at[2] + range(k.seeds, -len / 2, len / 2)], [0.3, 0.16, 0.25], [0, range(k.seeds, 0, 3), 0]);
 }

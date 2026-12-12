@@ -275,7 +275,22 @@ No industrial machinery is drawn (Ed, 2026-12-09: "remove the industrial machine
 
 Footbridges and sign gantries stand aside only where a billboard stands, not for every tiny thing (`Variant.ownTop`, `ownTopOf`; `src/render/clearance.ts`). On Classic the huge ladder still draws all three as before. `node scripts/solid-frames.cjs --only ladder-returns` (with `--ids`) rides up to one of each.
 
-The collapsed scaffolding and the fallen gantry stay among the two-lane pieces (wreckage, not machinery). The **spider tank** of the war machines (and the colossi) went too (Ed, 2026-12-09: "spider things don't read well, please remove them"), and among the colossi the drill rig crawler; the launch crawler, siege tower and radar crawler stay. Drawing only: the rules' kinds, boxes, lanes and places are unchanged.
+The collapsed scaffolding and the fallen gantry stay among the two-lane pieces (wreckage, not machinery). The **spider tank** of the war machines (and the colossi) went too (Ed, 2026-12-09: "spider things don't read well, please remove them"), and among the colossi the drill rig crawler; the launch crawler and radar crawler stay. Drawing only: the rules' kinds, boxes, lanes and places are unchanged.
+
+**Ed's workshop notes on the big machines** (Ed, 2026-12-12, from the workshop at build 6a03e23; drawing only, the rules unchanged). Gone: the **gatehouse crawler** and the **bridge-layer** among the titan arches ("remove"), so the **straddle crane** is the only titan arch (arches stay in the rules, `titanArches`), and its passage has no pale pool of light on the road ("remove white floor piece"); among the colossi the **siege tower crawler** and the **military hardware on a modular transporter** ("remove"), so no colossus carries military hardware. And the filler blocks added to pass the old solid-lanes test (2026-12-08, question 490; Ed: "many models still have blocks that I think were originally added to fill space for a test that has been removed; these make a lot of the models indistinct") are out, the lanes still reading as blocked by the machines' own parts (`LANE_READS_BLOCKED`):
+
+| Model | Taken out | What blocks the lane now |
+| --- | --- | --- |
+| crawler crane (67 to 97) | the ballast slabs packed between its tracks, the boom dolly under the boom and the three counterweights stacked on it | its tracks, carbody and house, as before |
+| landship (titan) | the keel plating down to the road across all three lanes | twin track units under each lane (six bogies, no longer three) |
+| crawler transporter (titan) | the corrugated skirts hung from the deck's four edges to the road, and their nine ribs | six crawler trucks, a pair under each lane fore and aft, each under its jacking column (the middle pair new) |
+| straddle crane (arch) | the armoured skirt over each crawler's whole length; the pool of light on the passage's road | each crawler's wide track and the containers stacked on it |
+| cargo trike (skip) | nine sacks spilt under its cargo bed | the trike itself |
+| two-skip block (skip) | the plank across the gap between the skips | the two skips |
+| line of road barriers (skip) | ten sandbags heaped in the gaps between the blocks | the barrier blocks |
+| toppled market stall (skip) | the crates stacked under its counter | the stall and what fell out of it |
+| abandoned crane (the huge ladder at 43, Classic) | the ballast box under its chassis between the wheels | its chassis and wheels |
+
 
 ### Walkers, two to five lanes (coming with rules 22)
 

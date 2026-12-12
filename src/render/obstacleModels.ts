@@ -976,8 +976,6 @@ export const BUILDERS: Record<LadderKind, Builder> = {
     const yellow = C.hazard;
     k.box('paint', yellow, [0, 1.15, 0.2], [2.1, 0.95, 9.4]);
     k.box('paint', C.dark, [0, 0.7, 0.2], [2.12, 0.12, 9.42]);
-    // Outrigger boxes and ballast down to the road between the wheels (nothing to ride under).
-    k.box('paint', C.graphite, [0, 0.38, 0.2], [1.3, 0.66, 8.6]);
     cab(k, -4.95, 1.6, 2.0, 2.7, yellow, 1.0, true);
     k.wheels(0.95, [-3.6, -2.2, 2.4, 3.8], 0.5, 0.34);
     for (const x of [-1.07, 1.07]) k.box('metal', C.gunmetal, [x, 1.0, 0.2], [0.06, 0.24, 8.0]);

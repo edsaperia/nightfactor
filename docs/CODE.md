@@ -82,7 +82,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
                  (scenery fights only a partner it is given: Obstacles.fight, a scenery holder's fid and partner; roadside.ts
                  `FOES` gives road fighters their opponents beside the road)
   tanks.ts       the tank family (drone, scout, battle, heavy and fortress tanks, wrecks): one tank in its own frame, turret and gun aimed on their own
-  hugeVehicles.ts the huge band's own colossi: launch crawler, siege tower, radar crawler, the military hardware on a modular transporter
+  hugeVehicles.ts the huge band's own colossi: launch crawler, radar crawler
   obstacleCatalogue.ts  every variant of every size class, one-lane, two-lane and three-lane, and the running cars (`RUNNING_CARS`); which one an obstacle wears (from its id),
                      built once per build and cached (the long unused let go); what a wall's lane or a two-lane column wears; long vehicles on a diagonal across two to four lanes at full size (`layDiagonal`, tested)
   graffiti.ts    the graffiti (Ed's question 606): the atlas of Ed's words painted by code at load in inks (hand tags, throw-ups, stencils, stickers, symbols, murals), the pieces, the colour combinations and the live inks, the shader pieces every graffiti shader shares, a piece for a place (`pickPiece`), and the atlas as sprayed for looking at (`graffitiPreview`, `battlebike.graffiti()`); worn by `Kit.tag`, the near towers (city.ts), the barriers (world.ts) and the piers (deck.ts)
