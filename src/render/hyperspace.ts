@@ -1795,17 +1795,23 @@ export class Hyperspace {
       b.done(false, edges);
       return;
     }
+    // (a ribbon that is nowhere is only hidden: when it comes back every row is written again. And the nearest sample
+    // where it is comes from one pass each way, not a search from every empty sample: with no side road in view, the
+    // usual case, that search was ALONG squared for each ribbon each frame, and the strip took seven times as long)
+    if (!vals.some((v) => v)) {
+      b.done(false, edges);
+      return;
+    }
+    const before: number[] = [], after: number[] = [];
+    for (let i = 0, last = -1; i < ALONG; i++) before.push((last = vals[i] ? i : last));
+    for (let i = ALONG - 1, next = -1; i >= 0; i--) after[i] = next = vals[i] ? i : next;
     let any = false;
     for (let i = 0; i < ALONG; i++) {
       let v = vals[i];
-      let lit = true;
+      const lit = !!v;
       if (!v) {
-        lit = false;
-        for (let k = 1; k < ALONG && !v; k++) v = vals[i - k] ?? vals[i + k] ?? null;
-      }
-      if (!v) {
-        b.set(i, 0, 0, -50, -this.aheads[i], 1, 0);
-        continue;
+        const lo = before[i], hi = after[i];
+        v = vals[lo < 0 ? hi : hi < 0 || i - lo <= hi - i ? lo : hi]!;
       }
       const alpha = lit ? v[4] : 0;
       any ||= alpha > 0;
