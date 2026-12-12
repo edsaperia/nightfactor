@@ -119,6 +119,7 @@ Every decision Ed has made about the game, grouped by topic. Each carries who de
 
 ## Hyperspace
 
+- **The reform split clearly visible, about a rider wide** (Ed, 2026-12-12, after #403: "make it clearly visible - the aberration should be around the width of a rider"): red and blue each about a rider's width off at the start, a ghost either side, settling as before ([HYPERSPACE](HYPERSPACE.md#the-riders-are-figures-of-light)).
 - **A brief chromatic aberration on your riders as they reform** (Ed, 2026-12-12: "When you switch numbers in hyperspace, there should be a brief chromatic aberration effect on your riders as they reform"): when the number changes in hyperspace, the figures of light split into red, green and blue fringes for about a third of a second, on your riders only ([HYPERSPACE](HYPERSPACE.md#the-riders-are-figures-of-light)).
 Ed's name for it (Ed, 2026-12-07, questions 449 to 456; mock-ups in draft PR #111). Settings in `tuning.hyperspace`, drawing in `src/render/hyperspace.ts`. Anything placed before the start stays as it is.
 
