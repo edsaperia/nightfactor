@@ -79,9 +79,10 @@ const newSeed = () => Math.floor(Math.random() * 100000);
 // Development switches: ?seed=3 fixes the barrels, ?score=30 sets the starting
 // score, ?lanes=7 sets the road width, ?skip=200 starts 200 m down the road,
 // ?quality=3 pins the graphics quality (0-3) and stops it adjusting itself.
-// (a build may carry an address of its own, used when the page has none: the crystal trees' trial, published as one file)
+// (a build may carry an address of its own, used instead of the page's: the crystal trees' trial, published as one file in a
+// viewer whose own address carries a query of its own, which the game must not read as its switches)
 declare const __QUERY__: string;
-const params = new URLSearchParams(location.search || (typeof __QUERY__ === 'string' ? __QUERY__ : ''));
+const params = new URLSearchParams(typeof __QUERY__ === 'string' ? __QUERY__ : location.search);
 /** The starting number as the build has it (2): a fresh run after the ending starts there, whatever the address set. */
 const firstStart = tuning.startScore;
 // The settings as the build has them, before the address changes any: the pause screen lists what differs.
