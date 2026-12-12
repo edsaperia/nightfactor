@@ -355,7 +355,8 @@ export class RingRows {
     const both = !wide && fill === 6;
     const half = !wide && (fill === 4 || fill === 5);
     this.plus.position.set(x, y, z);
-    const w = this.laneWidth * (both ? 1.6 : half ? 1.3 : 1.15);
+    // (larger: Ed, 2026-12-12; it was 1.15 to 1.6 lanes across)
+    const w = this.laneWidth * (both ? 3.4 : half ? 2.9 : 2.5);
     this.plus.scale.set(w, w * 0.5, 1);
     const m = this.plus.material;
     const base = this.mat.uniforms.uColorBase.value as THREE.Color;
@@ -563,7 +564,8 @@ export class RingRows {
         const ga = r.arch ? ringScale(r.span) : g;
         this.m4.makeScale(ga, ga, 1).setPosition(x, lift(d) + swell - (r.arch ? RING_RADIUS * this.laneWidth * rise * ga : 0), -ahead);
         this.mesh.setMatrixAt(n, this.m4);
-        if (r.arch) this.archLabel(x, lift(d) + RING_RADIUS * this.laneWidth * ga + 0.25 * this.laneWidth, -ahead, fade, fillState);
+        // (its middle on the arch's top, where the arch's line would run if it did not fade out there: Ed, 2026-12-12)
+        if (r.arch) this.archLabel(x, lift(d) + RING_RADIUS * this.laneWidth * ga, -ahead, fade, fillState);
         info[n * 4] = s;
         // (an arch hardly flares: a branch's width of white-hot light by the camera washed the view out through the bloom)
         info[n * 4 + 1] = through || polygon ? ringFlare(ahead) * (r.arch ? ARCH_FLARE : 1) : 0;
