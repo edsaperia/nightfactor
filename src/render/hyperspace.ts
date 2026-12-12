@@ -1460,7 +1460,6 @@ class Ribbon {
   private readonly cPos: THREE.BufferAttribute;
   private readonly cAlpha: THREE.BufferAttribute;
   private readonly pos: THREE.BufferAttribute;
-  private readonly sigma: THREE.BufferAttribute;
   private readonly lanes: THREE.BufferAttribute;
   private readonly alpha: THREE.BufferAttribute;
   private readonly width: THREE.BufferAttribute;
@@ -1470,6 +1469,10 @@ class Ribbon {
   private readonly shift: THREE.BufferAttribute;
   /** σ as ζ's heat is read: the ribbon's own (σ less the even road's slide), or its lanes' place in the corridor's field */
   private readonly field: THREE.BufferAttribute;
+  /** σ across the ribbon: fixed on evenly spaced points, moving where the floor's points are gathered over the road */
+  private readonly sigma: THREE.BufferAttribute;
+  private sigmaDirty = true;
+  private fieldDirty = true;
   /**
    * The corridor's lane edges (lo, hi) when one field of the strip lies across it all (Ed, 2026-12-11, forks and arches:
    * "Switch to 1"): every lane always has the same σ wherever it is, and each road shows the part of the strip under its
@@ -1486,7 +1489,8 @@ class Ribbon {
     const k = Ribbon.ACROSS;
     const geo = new THREE.BufferGeometry();
     this.pos = new THREE.BufferAttribute(new Float32Array(n * k * 3), 3);
-    this.sigma = new THREE.BufferAttribute(new Float32Array(n * k), 1);
+    const sigma = new Float32Array(n * k);
+    this.sigma = new THREE.BufferAttribute(sigma, 1);
     this.lanes = new THREE.BufferAttribute(new Float32Array(n * k), 1);
     this.alpha = new THREE.BufferAttribute(new Float32Array(n * k), 1);
     this.width = new THREE.BufferAttribute(new Float32Array(n * k), 1);
@@ -1496,7 +1500,11 @@ class Ribbon {
     const ah = new Float32Array(n * k);
     const idx: number[] = [];
     for (let i = 0; i < n; i++) {
-      for (let j = 0; j < k; j++) ah[i * k + j] = aheads[i];
+      for (let j = 0; j < k; j++) {
+        ah[i * k + j] = aheads[i];
+        // Margins scale with the road width, so this fraction never changes.
+        sigma[i * k + j] = -MARGIN + (1 + 2 * MARGIN) * (j / (k - 1));
+      }
       if (i > 0) {
         for (let j = 0; j < k - 1; j++) {
           const a = (i - 1) * k + j;
@@ -1580,6 +1588,7 @@ class Ribbon {
     const dLo = dense ? Math.max(x0 + 0.01, Math.min(dense[0], x1 - 0.02)) : 0;
     const dHi = dense ? Math.max(dLo + 0.01, Math.min(dense[1], x1 - 0.01)) : 0;
     const nMid = Math.floor(k * 0.75), nSide = (k - nMid) >> 1;
+    const sg = this.sigma.array as Float32Array, fl = this.field.array as Float32Array;
     for (let j = 0; j < k; j++) {
       let f = j / (k - 1);
       if (dense) {
@@ -1590,9 +1599,19 @@ class Ribbon {
       }
       const v = i * k + j;
       this.pos.setXYZ(v, xL - margin + (w + 2 * margin) * f, y, z);
-      const fr = (-margin + (w + 2 * margin) * f) / w;
-      this.sigma.setX(v, fr);
-      this.field.setX(v, this.field_ ? (edge + fr * lanes - this.field_[0]) / (this.field_[1] - this.field_[0]) : fr - slide);
+      // (σ and the field are uploaded only when they change, Ribbon.done: on a ribbon of evenly spaced points with its
+      // own field, the game without arches, σ never does and the field only as the lane count does, so the ribbon keeps
+      // the saving of #393; the floor's gathered points and the corridor's one field change them as the road moves)
+      const fr = Math.fround(-MARGIN + (1 + 2 * MARGIN) * f);
+      const fd = Math.fround(this.field_ ? (edge + fr * lanes - this.field_[0]) / (this.field_[1] - this.field_[0]) : fr - slide);
+      if (sg[v] !== fr) {
+        sg[v] = fr;
+        this.sigmaDirty = true;
+      }
+      if (fl[v] !== fd) {
+        fl[v] = fd;
+        this.fieldDirty = true;
+      }
       this.lanes.setX(v, lanes);
       this.edge.setX(v, edge);
       this.shift.setX(v, slide);
@@ -1617,8 +1636,10 @@ class Ribbon {
     this.curtain.visible = any && curtains;
     if (!any) return;
     if (this.curtain.visible) this.cPos.needsUpdate = this.cAlpha.needsUpdate = true;
-    this.field.needsUpdate = true;
-    this.pos.needsUpdate = this.sigma.needsUpdate = this.lanes.needsUpdate = this.alpha.needsUpdate = this.width.needsUpdate = this.edge.needsUpdate = this.shift.needsUpdate = true;
+    if (this.sigmaDirty) this.sigma.needsUpdate = true;
+    if (this.fieldDirty) this.field.needsUpdate = true;
+    this.sigmaDirty = this.fieldDirty = false;
+    this.pos.needsUpdate = this.lanes.needsUpdate = this.alpha.needsUpdate = this.width.needsUpdate = this.edge.needsUpdate = this.shift.needsUpdate = true;
   }
 }
 
@@ -1710,6 +1731,7 @@ export class Hyperspace {
   fade = 0;
 
   private readonly tex: THREE.DataTexture;
+  private fullUploadPending = true;
   private readonly texData = new Uint8Array(COLS * ROWS * 4);
   private readonly outerMat: THREE.ShaderMaterial;
   /** the light curtains below the ribbon's edges (CURTAIN_FRAG) */
@@ -1861,6 +1883,7 @@ export class Hyperspace {
     this.tex.minFilter = THREE.LinearFilter;
     this.tex.wrapT = THREE.RepeatWrapping;
     this.tex.generateMipmaps = false;
+    this.tex.onUpdate = () => { this.fullUploadPending = false; };
     for (let i = 0; i < ALONG; i++) this.aheads[i] = AHEAD_MIN + (AHEAD_MAX - AHEAD_MIN) * Math.pow(i / (ALONG - 1), 1.7);
     const c = () => ({ value: new THREE.Color() });
     this.mat = new THREE.ShaderMaterial({
@@ -1988,7 +2011,12 @@ export class Hyperspace {
     vgeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, -0.5, 0, 1, -0.5, 0, 1, 0.5, 0, 0, 0.5, 0]), 3));
     vgeo.setIndex([0, 1, 2, 0, 2, 3]);
     vgeo.setAttribute('aP', new THREE.InstancedBufferAttribute(Float32Array.from(primes), 1));
-    vgeo.setAttribute('aDir', new THREE.InstancedBufferAttribute(Float32Array.from(primes.flatMap((p) => [Math.cos(p), Math.sin(p)])), 2));
+    const directions = new Float32Array(primes.length * 2);
+    for (let i = 0; i < primes.length; i++) {
+      directions[2 * i] = Math.cos(primes[i]);
+      directions[2 * i + 1] = Math.sin(primes[i]);
+    }
+    vgeo.setAttribute('aDir', new THREE.InstancedBufferAttribute(directions, 2));
     vgeo.instanceCount = primes.length;
     this.vortexMat = new THREE.ShaderMaterial({
       vertexShader: PTS_VERT,
@@ -2560,7 +2588,14 @@ export class Hyperspace {
       this.writeRow(this.rowTo++);
       changed = true;
     }
-    if (changed) this.tex.needsUpdate = true;
+    if (!changed) return;
+    // Three accepts one RGBA row per range. While the strip is hidden the renderer
+    // won't consume them, so prefer one full upload to hundreds of deferred calls.
+    if (this.tex.updateRanges.length > ROW_BUDGET * 2) {
+      this.tex.clearUpdateRanges();
+      this.fullUploadPending = true;
+    }
+    this.tex.needsUpdate = true;
   }
 
   /**
@@ -2595,6 +2630,7 @@ export class Hyperspace {
   private writeRow(k: number): void {
     zetaRowComplex(T0 + k * DT, SIGMA_LO, SIGMA_HI, this.reRow, this.imRow);
     const base = (((k - this.rowBase) % ROWS) + ROWS) % ROWS * COLS * 4;
+    if (!this.fullUploadPending) this.tex.addUpdateRange(base, COLS * 4);
     for (let j = 0; j < COLS; j++) {
       const re = this.reRow[j], im = this.imRow[j];
       const s = 1 / (1 + Math.hypot(re, im));

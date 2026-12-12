@@ -116,5 +116,5 @@ describe('mechs beside the road', () => {
       // Facing up or down the road it is narrow: its stride along the road, not across it.
       expect(reachOf(f, yawOf('up', 1)).across).toBeLessThan(reachOf(f, Math.PI / 2).across);
     }
-  });
+  }, 120_000); // (about 15 s here; the 17 factions of #389 built more mechs, and the CI machine took over 30 s)
 });

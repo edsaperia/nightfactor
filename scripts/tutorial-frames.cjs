@@ -17,7 +17,7 @@ const fs = require('fs');
 const path = require('path');
 const { start } = require('./scene.cjs');
 
-const STAGES = ['goal', 'steer', 'factors', 'thirty', 'smash', 'crash', 'luck'];
+const STAGES = ['steer', 'goal', 'factors', 'thirty', 'smash', 'crash', 'score', 'proof', 'luck'];
 
 function args() {
   const a = process.argv.slice(2);

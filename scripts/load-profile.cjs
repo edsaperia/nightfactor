@@ -3,8 +3,8 @@
  * The load profile measured: the built game loaded on the real clock, loading screen and all, until the loading
  * screen hands over, then the profile's breakdown printed (src/loadProfile.ts; `battlebike.load`).
  *
- *   node scripts/load-profile.cjs [--dist dist] [--size 1864x983] [--query a=b] [--runs 1] [--angle swiftshader|gl|vulkan]
- *        [--takes SECONDS] [--fake-parallel] [--press SECONDS]
+ *   node scripts/load-profile.cjs [--dist dist] [--size 1864x983] [--query a=b] [--runs 1] [--angle default|swiftshader|gl|vulkan]
+ *        [--takes SECONDS] [--fake-parallel] [--skip-draws] [--press SECONDS]
  *
  * Then waits for the title warm (the rest of the warm-up, behind the title card) and prints the load's line with it.
  * `--press S` presses Play S seconds after the hand-over, to see Play wait for the title warm (the button pulsing).
@@ -29,6 +29,7 @@ function args() {
     else if (k === '--runs') o.runs = Number(v());
     else if (k === '--angle') o.angle = v();
     else if (k === '--takes') o.takes = Number(v());
+    else if (k === '--skip-draws') o.skipDraws = true;
     else if (k === '--fake-parallel') o.fakeParallel = true;
     else if (k === '--press') o.press = Number(v());
     else throw new Error(`unknown option ${k}`);
@@ -40,12 +41,20 @@ function args() {
   const o = args();
   const [w, h] = o.size.split('x').map(Number);
   const server = await serve(path.resolve(o.dist));
-  const flags = ['--ignore-gpu-blocklist', '--enable-unsafe-swiftshader', `--use-angle=${o.angle}`];
+  const flags = o.angle === 'default' ? ['--enable-unsafe-swiftshader'] : ['--ignore-gpu-blocklist', '--enable-unsafe-swiftshader', `--use-angle=${o.angle}`];
   if (o.angle === 'swiftshader') flags.push('--use-gl=angle');
   for (let run = 0; run < o.runs; run++) {
     const browser = await chromium.launch({ args: flags });
     const page = await browser.newPage({ viewport: { width: w, height: h } });
     const errors = [];
+    if (o.skipDraws) {
+      console.log('WebGL draws disabled. Compare sample construction and program counts only.');
+      await page.addInitScript(() => {
+        for (const name of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced']) {
+          WebGL2RenderingContext.prototype[name] = () => {};
+        }
+      });
+    }
     page.on('pageerror', (e) => errors.push(String(e)));
     // --fake-parallel: a stand-in for KHR_parallel_shader_compile (every compile reported complete), so the code
     // paths a browser with it takes run here, where SwiftShader has none (the timings mean nothing).

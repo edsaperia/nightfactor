@@ -304,7 +304,11 @@ export class Kit {
     // (bright paint takes little of the palette's light: question 605)
     if (liv) tint = packTint(Math.min(tint, 0.15), liv.code);
     const colours = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) colours.set([col.r, col.g, col.b], i * 3);
+    for (let i = 0; i < colours.length; i += 3) {
+      colours[i] = col.r;
+      colours[i + 1] = col.g;
+      colours[i + 2] = col.b;
+    }
     g.setAttribute('color', new THREE.BufferAttribute(colours, 3));
     g.setAttribute('aBlink', new THREE.BufferAttribute(new Float32Array(n).fill(blink), 1));
     g.setAttribute('aTint', new THREE.BufferAttribute(new Float32Array(n).fill(tint), 1));
