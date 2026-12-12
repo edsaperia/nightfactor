@@ -1549,15 +1549,20 @@ crashes = startCrashLog(
 async function openGrovePanel(): Promise<void> {
   const grove = view.grove;
   if (!grove) return;
-  const { groveKnobs } = await import('./render/grove');
+  const { groveKnobs, groveGlass } = await import('./render/grove');
+  const { COLOUR_RINGS } = await import('./render/crystals');
+  const { PALETTES } = await import('./render/palettes');
   const { default: GUI } = await import('lil-gui');
-  const STORE = 'nightfactor.grove.v1';
+  const STORE = 'nightfactor.grove.v2'; // (v1 held scale 0.6, since folded into each tree's size)
   const defaults = { ...groveKnobs };
+  const glassDefaults = { ...groveGlass };
   try {
     Object.assign(groveKnobs, JSON.parse(localStorage.getItem(STORE) || '{}'));
+    Object.assign(groveGlass, JSON.parse(localStorage.getItem(`${STORE}.glass`) || '{}'));
   } catch {
     /* the defaults */
   }
+  grove.applyGlass();
   // (any knob from the address too, for frames: &grove.scale=0.5)
   for (const key of Object.keys(groveKnobs)) {
     const v = params.get(`grove.${key}`);
@@ -1567,9 +1572,12 @@ async function openGrovePanel(): Promise<void> {
   }
   const gui = new GUI({ title: 'Crystal trees' });
   gui.domElement.style.zIndex = '30';
+  // (taller than a phone's screen with every folder open: it scrolls)
+  Object.assign(gui.domElement.style, { maxHeight: 'calc(100dvh - 16px)', overflowY: 'auto', touchAction: 'pan-y' });
   const save = () => {
     try {
       localStorage.setItem(STORE, JSON.stringify(groveKnobs));
+      localStorage.setItem(`${STORE}.glass`, JSON.stringify(groveGlass));
     } catch {
       /* fine */
     }
@@ -1599,6 +1607,39 @@ async function openGrovePanel(): Promise<void> {
   grow.add(groveKnobs, 'minHeight', 2, 300, 1).name('smallest (m, before size)').onFinishChange(replant);
   grow.add(groveKnobs, 'fogNear', 100, 2000, 10).name('fade from (m)').onFinishChange(save);
   grow.add(groveKnobs, 'fogFar', 100, 3000, 10).name('gone at (m)').onFinishChange(save);
+  const glass = gui.addFolder('Glass and colours');
+  const looks = () => {
+    grove.applyGlass();
+    save();
+  };
+  glass.add(groveGlass, 'ring', COLOUR_RINGS).name('colours').onChange(looks);
+  // (the whole game's palette, pinned as ?palette= pins it)
+  glass.add(look, 'palette', PALETTES.map((p) => p.id)).name('palette (the whole game)').onChange((id: string) => {
+    palettePinned = true;
+    setPalette(id);
+    grove.setPalette(paletteById(id)!);
+  });
+  const filmMin = glass.add(groveGlass, 'film', 0, 5, 0.01).name('film: min (colour cycles)');
+  const filmMax = glass.add(groveGlass, 'filmMax', 0, 5, 0.01).name('film: max (each tree between)');
+  filmMin.onChange(() => {
+    if (groveGlass.filmMax < groveGlass.film) (groveGlass.filmMax = groveGlass.film), filmMax.updateDisplay();
+    grove.applyGlass();
+  }).onFinishChange(replant);
+  filmMax.onChange(() => {
+    if (groveGlass.filmMax < groveGlass.film) (groveGlass.film = groveGlass.filmMax), filmMin.updateDisplay();
+  }).onFinishChange(replant);
+  glass.add(groveGlass, 'ior', 1, 2.5, 0.01).name('film index').onChange(looks);
+  glass.add(groveGlass, 'facetShift', 0, 1, 0.01).name('facet shift').onChange(looks);
+  glass.add(groveGlass, 'reflect', 0, 3, 0.01).name('reflected').onChange(looks);
+  glass.add(groveGlass, 'through', 0, 2, 0.01).name('let through').onChange(looks);
+  glass.add(groveGlass, 'edge', 0, 4, 0.01).name('edges').onChange(looks);
+  glass.add(groveGlass, 'edgeWidth', 0.3, 4, 0.05).name('edge width (px)').onChange(looks);
+  glass.add(groveGlass, 'body', 0, 1, 0.01).name('body (darkens behind)').onChange(looks);
+  glass.add(groveGlass, 'tipGlow', 0, 6, 0.05).name('tip glow').onChange(looks);
+  glass.add(groveGlass, 'growGlow', 0, 4, 0.05).name('growing glow').onChange(looks);
+  glass.add(groveGlass, 'drift', 0, 0.3, 0.005).name('colour drift').onChange(looks);
+  glass.add(groveGlass, 'bright', 0, 3, 0.01).name('brightness').onChange(looks);
+  glass.close();
   const info = { planted: '' };
   gui.add(info, 'planted').name('in view, last build').listen().disable();
   setInterval(() => (info.planted = `${grove.planted}, ${grove.lastBuildMs.toFixed(1)} ms`), 500);
@@ -1606,12 +1647,13 @@ async function openGrovePanel(): Promise<void> {
     copy: () => {
       const changed: Record<string, unknown> = {};
       for (const [key, v] of Object.entries(groveKnobs)) if (v !== (defaults as Record<string, unknown>)[key]) changed[key] = v;
+      for (const [key, v] of Object.entries(groveGlass)) if (v !== (glassDefaults as Record<string, unknown>)[key]) changed[`glass.${key}`] = typeof v === 'number' ? Math.round(v * 1000) / 1000 : v;
       const text = `Crystal trees in hyperspace: ${JSON.stringify(changed)}`;
       navigator.clipboard?.writeText(text).then(() => alertBox(text, true), () => alertBox(text, false));
       if (!navigator.clipboard) alertBox(text, false);
     },
   }, 'copy').name('Copy settings');
-  gui.add({ reset: () => { Object.assign(groveKnobs, defaults); gui.controllersRecursive().forEach((c) => c.updateDisplay()); replant(); } }, 'reset').name('Reset');
+  gui.add({ reset: () => { Object.assign(groveKnobs, defaults); Object.assign(groveGlass, glassDefaults); grove.applyGlass(); gui.controllersRecursive().forEach((c) => c.updateDisplay()); replant(); } }, 'reset').name('Reset');
   if (window.innerWidth < 700) gui.close();
 }
 

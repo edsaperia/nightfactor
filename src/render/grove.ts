@@ -10,21 +10,21 @@
  * game's bend and hyperspace's twist patch like every other (bend.ts), so it stands beside the ribbon however it turns.
  */
 import * as THREE from 'three';
-import { pickTree, plantFor, PLANT_DEFAULTS, type PlantKnobs } from './crystalTree';
-import { CrystalTree, makeCrystalMaterial, ringColours, setColours } from './crystals';
+import { pickTree, plantFor, PLANT_DEFAULTS, TREE_RANGES, type PlantKnobs } from './crystalTree';
+import { CrystalTree, GLASS_DEFAULTS, makeCrystalMaterial, ringColours, setColours, setGlass, type ColourRing } from './crystals';
 import type { Palette } from './palettes';
 import { makeRng, rand, range } from '../sim/rng';
 
 export const groveKnobs = {
   ...PLANT_DEFAULTS,
-  /** multiplies every tree's height (its own size, from Ed's ranges, is ×2.75 to 3 already) */
+  /** multiplies every tree's height (its own size, from Ed's ranges, is ×1.65 to 1.8 already: his 0.6 here folded in) */
   scale: 1,
-  /** metres past the rail: the nearest and the furthest a tree stands */
-  near: 15,
-  far: 160,
+  /** metres past the road's edge: the nearest and the furthest a tree stands (Ed's, on this trial, 2026-12-12) */
+  near: 73,
+  far: 317,
   /** metres between trees, at least (each gap up to twice this) */
   gap: 310,
-  most: 3,
+  most: 2,
   /** 0: from the speed; otherwise every tree this many levels */
   levels: 0,
   roots: true,
@@ -36,6 +36,11 @@ export const groveKnobs = {
   fogNear: 800,
   fogFar: 1400,
 } satisfies PlantKnobs & Record<string, unknown>;
+
+/** The glass, set on the trial's panel as the trees are seen in place (Ed: "I'd like to adjust the glass/colours settings
+ * seeing them in place as well"): crystals.ts's knobs, the film's most (each tree its own between `film` and it), and the
+ * colour ring. */
+export const groveGlass = { ...GLASS_DEFAULTS, film: TREE_RANGES.film[0], filmMax: TREE_RANGES.film[1], ring: 'palette' as ColourRing };
 
 interface Planted {
   tree: CrystalTree;
@@ -69,12 +74,14 @@ export class Grove {
   private rng = makeRng(0x6c7e);
   private count = 0;
   private time = 0;
+  private palette: Palette;
   /** milliseconds the last tree took to build */
   lastBuildMs = 0;
 
   constructor(palette: Palette) {
     this.group.name = 'crystal-trees';
-    this.setPalette(palette);
+    this.palette = palette;
+    this.applyGlass();
     // One tree at no growth, so the warm-up compiles the material with the scene (every triangle a point: nothing drawn).
     const sample = new CrystalTree(this.material, { seed: 1, levels: 1, height: 1, crystals: 1 }, { levels: 1, depth: 1, width: 1, spread: 1, mute: 0.5, lead: 0 });
     sample.grow = 0;
@@ -82,7 +89,14 @@ export class Grove {
   }
 
   setPalette(p: Palette): void {
-    setColours(this.material, ringColours(p, 'palette'), p.sky[3], p.sky[5]);
+    this.palette = p;
+    setColours(this.material, ringColours(p, groveGlass.ring), p.sky[3], p.sky[5]);
+  }
+
+  /** The glass knobs onto the material (a knob moved on the panel). */
+  applyGlass(): void {
+    setGlass(this.material, groveGlass);
+    this.setPalette(this.palette);
   }
 
   get planted(): number {
@@ -132,7 +146,7 @@ export class Grove {
     const k = groveKnobs;
     const t0 = performance.now();
     const seed = 7919 * ++this.count + 17;
-    const pick = pickTree(seed, k.levels || levels, height * k.scale, undefined, k.roots);
+    const pick = pickTree(seed, k.levels || levels, height * k.scale, { ...TREE_RANGES, film: [groveGlass.film, Math.max(groveGlass.film, groveGlass.filmMax)] }, k.roots);
     const tree = new CrystalTree(this.material, pick.tree, pick.roots ? { ...pick.roots, mute: 0.47, lead: 0.15 } : undefined);
     tree.filmShift = pick.film - (this.material.uniforms.uFilm.value as number);
     tree.mesh.rotation.y = rand(this.rng) * Math.PI * 2;
