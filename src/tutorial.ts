@@ -40,11 +40,13 @@ export type TutorialStage =
   | 'thirty' // 30 = 5 × 3 × 2, one prime per lane; now go down to 19
   | 'smash' // big numbers beat small numbers: a row of 2s and 3s
   | 'crash' // try crashing: numbers bigger than yours in your lanes
-  | 'luck' // your speed is your score, good luck: until the number goes above 7
+  | 'score'
+  | 'proof'
+  | 'luck' // good luck: until the number goes above 7
   | 'done';
 
 /** The cards in order. */
-export const STAGES = ['steer', 'goal', 'factors', 'thirty', 'smash', 'crash', 'luck'] as const;
+export const STAGES = ['steer', 'goal', 'factors', 'thirty', 'smash', 'crash', 'score', 'proof', 'luck'] as const;
 type CardStage = (typeof STAGES)[number];
 
 /** Keep the road clear and the pace gentle (title screen and tutorial). */
@@ -67,7 +69,6 @@ const DOWN = TOUCH ? 'Swipe <b>down</b>' : 'Press the <b>down</b> arrow';
 
 /** Ed's words (2026-12-08); "<br>" is his "/". */
 export const CARDS = {
-  // "Go as fast as you can" moved to the last card (Ed, 2026-12-08).
   // (Ed, 2026-12-09: "Swipe up to go faster/Swipe down to go slower", second, after the lane changes.)
   goal: TOUCH ? 'Swipe <b>up</b> to go faster<br>Swipe <b>down</b> to go slower' : 'Press <b>up</b> to go faster<br>Press <b>down</b> to go slower',
   steer: TOUCH ? 'Swipe <b>left</b> and <b>right</b><br>to change lanes' : 'Press the <b>left</b> and <b>right</b><br>arrows to change lanes',
@@ -75,8 +76,9 @@ export const CARDS = {
   thirty: '30 = 5 × 3 × 2<br>One prime per lane<br>Now go down to <b>19</b>',
   smash: 'Big numbers beat small numbers',
   crash: 'Try crashing',
-  // "Go as fast as you can" moved here from the first card (Ed, 2026-12-08).
-  luck: 'Your speed is your score<br>Go as fast as you can<br>Good luck!',
+  score: 'Your speed is your score<br>Find ways to go faster',
+  proof: 'The proof lies at<br>the end of the road',
+  luck: 'Good luck!',
 };
 
 const up = (n: number) => `${UP} to add 1<br>Go up to <b>${n}</b>`;
@@ -198,6 +200,10 @@ export class Tutorial {
       case 'crash':
         this.crashed = false;
         return this.crashStage(state);
+      case 'score':
+      case 'proof':
+        // These cards have no task. Wait for the player to advance each one.
+        return this.tick();
       case 'luck':
         this.reset = false;
         this.luckStage(state, events);

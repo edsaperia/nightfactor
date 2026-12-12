@@ -30,14 +30,28 @@ export function edgeDistances(g: THREE.BufferGeometry, { crease = 35, minLength 
   const tris = Math.floor(count / 3);
   // Weld corners that sit at the same place (to a tenth of a millimetre) into one id each.
   const ids = new Int32Array(count);
-  const weld = new Map<string, number>();
+  // Avoid formatting a string per vertex during in-frame model builds. Probe a
+  // half-full table at worst and verify all three coordinates on collisions.
+  const mask = 2 ** Math.ceil(Math.log2(Math.max(1, count * 2))) - 1;
+  const weld = new Int32Array(mask + 1).fill(-1);
+  const corners = new Float64Array(count * 3);
+  let n = 0;
   for (let i = 0; i < count; i++) {
-    const k = `${Math.round(pos[i * 3] * 1e4)},${Math.round(pos[i * 3 + 1] * 1e4)},${Math.round(pos[i * 3 + 2] * 1e4)}`;
-    let id = weld.get(k);
-    if (id === undefined) weld.set(k, (id = weld.size));
-    ids[i] = id;
+    const x = Math.round(pos[i * 3] * 1e4), y = Math.round(pos[i * 3 + 1] * 1e4), z = Math.round(pos[i * 3 + 2] * 1e4);
+    let slot = (Math.imul(x, 73856093) ^ Math.imul(y, 19349663) ^ Math.imul(z, 83492791)) & mask;
+    while (weld[slot] !== -1) {
+      const j = weld[slot] * 3;
+      if (corners[j] === x && corners[j + 1] === y && corners[j + 2] === z) break;
+      slot = (slot + 1) & mask;
+    }
+    if (weld[slot] === -1) {
+      corners[n * 3] = x;
+      corners[n * 3 + 1] = y;
+      corners[n * 3 + 2] = z;
+      weld[slot] = n++;
+    }
+    ids[i] = weld[slot];
   }
-  const n = weld.size;
   // Each triangle's unit normal.
   const normals = new Float32Array(tris * 3);
   for (let t = 0; t < tris; t++) {
@@ -52,13 +66,15 @@ export function edgeDistances(g: THREE.BufferGeometry, { crease = 35, minLength 
   }
   // Which triangles touch each edge (by its two welded corner ids).
   const edgeKey = (a: number, b: number) => (a < b ? a * n + b : b * n + a);
-  const byEdge = new Map<number, number[]>();
+  // Chain triangle sides by edge instead of allocating an array per edge.
+  const byEdge = new Map<number, number>();
+  const nextSide = new Int32Array(count);
   for (let t = 0; t < tris; t++) {
     for (let k = 0; k < 3; k++) {
       const e = edgeKey(ids[t * 3 + ((k + 1) % 3)], ids[t * 3 + ((k + 2) % 3)]);
-      const list = byEdge.get(e);
-      if (list) list.push(t);
-      else byEdge.set(e, [t]);
+      const side = t * 3 + k;
+      nextSide[side] = byEdge.get(e) ?? -1;
+      byEdge.set(e, side);
     }
   }
   const cosCrease = Math.cos((crease * Math.PI) / 180);
@@ -79,7 +95,8 @@ export function edgeDistances(g: THREE.BufferGeometry, { crease = 35, minLength 
       const len = p.distanceTo(q);
       let real = len >= minLength && len > 1e-6;
       if (real) {
-        for (const o of byEdge.get(edgeKey(ids[ip], ids[iq]))!) {
+        for (let side = byEdge.get(edgeKey(ids[ip], ids[iq]))!; side !== -1; side = nextSide[side]) {
+          const o = Math.floor(side / 3);
           if (o === t) continue;
           const dot = normals[o * 3] * normals[t * 3] + normals[o * 3 + 1] * normals[t * 3 + 1] + normals[o * 3 + 2] * normals[t * 3 + 2];
           if (dot > cosCrease) {

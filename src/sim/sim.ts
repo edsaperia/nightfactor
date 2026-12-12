@@ -2945,7 +2945,7 @@ function passPrints(s: SimState, t: Tuning, items: readonly Obstacle[], lo: numb
   const pad = speed * t.passPad + t.bikeHalfLength + cell / 2;
   const edge = 1 / (2 * PASS_SPLIT);
   const react = speed * t.mergeReact;
-  const byId = new Map(items.map((x) => [x.id, x]));
+  let byId: Map<number, Obstacle> | undefined;
   const openWhenMet = (x: Obstacle) => footOpenWhenMet(x);
   for (const x of items) {
     // (markets are left out, as smash walls are: Ed, 2026-12-10, question 599, "Markets aren't in the fairness check")
@@ -2959,12 +2959,17 @@ function passPrints(s: SimState, t: Tuning, items: readonly Obstacle[], lo: numb
     const [back, ahead] = reachAlong(x, t);
     const w = hitWidthLanes(OBSTACLE_SHAPE[x.kind].halfWidth, t);
     // (a rider or car changing lane: in both until it is over)
-    const lanes = moves(x) && x.targetLane !== x.lane ? [x.lane, x.targetLane] : [x.lane];
-    let left = Math.min(...lanes) - w - edge;
-    let right = Math.max(...lanes) + w + edge;
+    const target = moves(x) && x.targetLane !== x.lane ? x.targetLane : x.lane;
+    let left = Math.min(x.lane, target) - w - edge;
+    let right = Math.max(x.lane, target) + w + edge;
     // A piece's neighbouring solid lane: nothing slips between the two.
     const mates = x.trio ?? (x.pair !== undefined ? [x.pair] : []);
     for (const id of mates) {
+      // Only multi-lane pieces need the index.
+      if (!byId) {
+        byId = new Map();
+        for (const item of items) byId.set(item.id, item);
+      }
       const m = byId.get(id);
       if (!m || m === x || Math.abs(m.lane - x.lane) !== 1 || m.lane === passageOf(x) || (m.foot && m.foot.lane === m.lane && openWhenMet(m))) continue;
       if (m.lane > x.lane) right = Math.max(right, m.lane);

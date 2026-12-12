@@ -102,7 +102,7 @@ describe('tutorial (Ed’s script, 2026-12-08)', () => {
     const { s, tut, hud, ride, goTo, until } = setup();
     expect(tut.stage).toBe('steer');
     expect(hud.shown).toBe(CARDS.steer);
-    expect(hud.view).toMatchObject({ index: 0, count: 7, done: false, back: false, forward: false });
+    expect(hud.view).toMatchObject({ index: 0, count: 9, done: false, back: false, forward: false });
     expect(hud.glow).toBe(false);
     tut.nav(1); // too soon: nothing to move on to
     ride(8);
@@ -245,8 +245,15 @@ describe('tutorial (Ed’s script, 2026-12-08)', () => {
     expect(log.some((e) => e.type === 'hit')).toBe(true);
     expect(tut.stage).toBe('crash');
     tut.nav(1);
+    until(() => tut.stage === 'score', () => [], 0.1);
+    expect(hud.shown).toBe('Your speed is your score<br>Find ways to go faster');
+    expect(hud.view).toMatchObject({ index: 6, forward: true });
+    tut.nav(1);
+    until(() => tut.stage === 'proof', () => [], 0.1);
+    expect(hud.view).toMatchObject({ index: 7, forward: true, html: 'The proof lies at<br>the end of the road' });
+    tut.nav(1);
     until(() => tut.stage === 'luck', () => [], 0.1);
-    expect(hud.shown).toBe('Your speed is your score<br>Go as fast as you can<br>Good luck!');
+    expect(hud.shown).toBe('Good luck!');
   });
 
   it('waits through the wipeout a crash on a lone 19 brings, and ticks the card on the new 2', () => {
@@ -265,7 +272,7 @@ describe('tutorial (Ed’s script, 2026-12-08)', () => {
     expect(log.some((e) => e.type === 'respawn')).toBe(true);
     expect(log.some((e) => e.type === 'landed')).toBe(true);
     tut.nav(1);
-    until(() => tut.stage === 'luck', () => [], 0.1);
+    until(() => tut.stage === 'score', () => [], 0.1);
     expect(s.score).toBe(2);
   });
 
@@ -356,7 +363,7 @@ describe('tutorial (Ed’s script, 2026-12-08)', () => {
     expect(bigger()).toBe(s.factors.length);
     until(() => tut.ready, () => [], 20);
     tut.nav(1);
-    until(() => tut.stage === 'luck', () => [], 0.2);
+    until(() => tut.stage === 'score', () => [], 0.2);
     expect(bigger()).toBe(0);
   });
 
@@ -395,7 +402,7 @@ describe('tutorial (Ed’s script, 2026-12-08)', () => {
     const { s, tut, hud, walkTo, isOver, ride, until } = setup();
     walkTo('luck');
     until(() => s.score === 2 && s.peak === 2, () => [], 2); // the run reset to 2
-    expect(hud.view).toMatchObject({ index: 6, done: false, forward: true });
+    expect(hud.view).toMatchObject({ index: 8, done: false, forward: true });
     ride(1);
     expect(isOver()).toBe(false);
     tut.nav(1);
@@ -474,7 +481,7 @@ describe('tutorial (Ed’s script, 2026-12-08)', () => {
     ride(0.5);
     expect(bigger()).toBe(s.factors.length); // still sending
     tut.nav(1);
-    until(() => tut.stage === 'luck', () => [], 0.2);
+    until(() => tut.stage === 'score', () => [], 0.2);
     expect(bigger()).toBe(0);
   });
 

@@ -81,6 +81,28 @@ The one-line summary is the pause screen's debug text's last line but the crash 
 
 `node scripts/load-profile.cjs [--size 1864x983] [--query …] [--runs 3]` loads the built game in Chromium on the real clock, loading screen and all, and prints the breakdown. On SwiftShader here (desktop, 1864x983, the full warm-up) the load took 28 s, of which the warm-up's draw was 20 s; a software renderer's seconds are not a laptop's, but which phase is long is. Two changes followed (2026-12-09): the warm-up draws one copy a pipeline instead of every mesh (4,225 copies, now 124; the draw 18 to 20 s, now 2.3 to 2.8 s), and the sound takes are rendered once the loading screen has handed over instead of behind it (a smash before its take is ready is built live, as it always was), so they no longer take the main thread from the load. Here the load went from 25.5 to 28.2 s to 22.2 to 23.3 s; what is left on SwiftShader is building the samples (about 4.6 s of work on the main thread), the graphics process finishing the 120 programs at their first draw (`next frame`, about 7 s; with `?nodraw` that waits for play), the hold (the curve's hand-over, about 2.9 s, after up to 2.5 s waiting for smooth frames) and the first frame. The hitch log of a 500-frame bench ride (`--hitches --bot`) is the same before and after (75 programs used, 129 alive, the same one ramp hitch).
 
+### Warm-up and frame costs, 2026-12-12
+
+Compared with `73d717d`, the sample stage builds 17 throwaway bikes instead of 37. The retained bodies and fixed head seeds covered 33 distinct bike pipelines in a Chromium audit of the original bodies and heads 1–100. Recheck coverage after changing materials or vertex layouts. The offscreen draws use a small scene with the same light types and fog so each batch avoids two walks of the city.
+
+CPU sample construction yields to the browser between 12 ms batches, so it can proceed when a slow frame delays the next animation callback. GPU uploads and draws stay spread across frames. To isolate construction when a software renderer stalls, pass `--skip-draws` to the load profiler. This disables WebGL draws and invalidates overall timing.
+
+With full draws enabled, `node scripts/load-profile.cjs --angle default --size 640x360` gave the following results in headless Chromium on the same cloud host with the test suite idle. One run per production build, so treat the differences as indicative. Both compiled 113 programs before the title and one during the title warm.
+
+| Milestone | Main | Updated |
+| --- | ---: | ---: |
+| Sample construction | 4.4 s | 3.9 s |
+| Title visible from navigation | 15.2 s | 14.4 s |
+| Title warm complete from navigation | 32.9 s | 31.4 s |
+
+The title warm still dominates the remaining delay for an immediate Play. Software rendering magnifies this cost. Retest on physical devices before changing which programs are drawn ahead.
+
+A separate 390×220 seeded city run (seed 3, score 30, skip 800, quality 3, frames 11–40) submitted the same median 747.5 draw calls and 317,664 triangles. Median JavaScript time went from 16 to 15 ms and p95 from 51.8 to 49.5 ms. Frames over 100 ms went from one to two. This short sample still shows hitches. At frames 15 and 40 the total absolute RGB difference across each screenshot was eight channel levels.
+
+* Hyperspace streams at most 18 rows of 1 KiB each per ordinary frame. The first upload and a large hidden backlog use the full 2 MiB texture. Without a fork, two hidden ribbons skip 26,280 vertex updates per frame.
+* Across 805 seeded obstacle builds, the three across-road transporters had the highest median build times. They use roughly 7,800 triangles each. Tank graveyards reach about 10,000 and the tracked industrial mech about 7,000. All sampled geometry attributes matched byte for byte after changing the edge and colour builders.
+* For device checks, record a cold load and immediate Play, then compare `?market=near` with `?market=0`, `?river=near&seed=5&riverscene=field` with `riverscene=none`, and the first jump at `?score=65536&ramp=near`. Look for long frames on first appearance separately from sustained slow frames.
+
 ### Ed's laptop (Windows, Chrome, Intel UHD, 2026-12-09)
 
 **Ed's laptop (Windows, Chrome, Intel UHD, 2026-12-09)** loaded in 19.9 s after #280: the first frame 5.6 s and the warm-up's draw 5.5 s (125 copies, about 44 ms each: there the graphics pipeline is made at the first draw), the compile itself 2.4 s with parallel compiling.

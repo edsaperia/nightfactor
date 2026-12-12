@@ -188,6 +188,8 @@ export interface Bike {
 }
 
 export interface BikeOptions {
+  /** Choose the initial rider head without constructing a random one first. */
+  headSeed?: number;
   /** 0 = humble runabout, 1 = the most elaborate machine (from the prime: `primeTier`) */
   tier?: number;
   /** the era to draw it in (from the whole number); left out, the era the old ladder gave the tier */
@@ -428,7 +430,7 @@ function generateBikeNow(seed: number, options: BikeOptions): Bike {
     spec.scale = figureScale(spec.scale);
     return buildLightFigure(spec);
   }
-  return buildBike(spec);
+  return buildBike(spec, options.headSeed);
 }
 
 /** One cross-section of a lofted body: where its centre is, and its half height and half width. */
@@ -750,7 +752,7 @@ export function nextPaint(): { paint: number; stripe: [number, number, number] }
   return { paint: PAINTS[Math.floor(dice(n, 0) * PAINTS.length)], stripe: [dice(n, 1), dice(n, 2), dice(n, 3)] };
 }
 
-export function buildBike(spec: BikeSpec): Bike {
+export function buildBike(spec: BikeSpec, headSeed?: number): Bike {
   const disposables: { dispose(): void }[] = [];
   const track = <T extends { dispose(): void }>(x: T): T => {
     disposables.push(x);
@@ -1810,7 +1812,7 @@ export function buildBike(spec: BikeSpec): Bike {
     // not move what a seeded run draws.
     quietly(() => buildHead(seed, close));
   };
-  setHead(Math.floor(Math.random() * 1e9));
+  setHead(headSeed ?? Math.floor(Math.random() * 1e9));
   // (The starship riders' halo over the head was taken off: Ed, 2026-12-09.)
   // Each arm swings from its shoulder. [left, right] as seen from behind.
   const sleeve = (a: THREE.Vector3, b: THREE.Vector3, ra: number, rb: number, parent: THREE.Object3D, mat: THREE.Material = jacket) => {
