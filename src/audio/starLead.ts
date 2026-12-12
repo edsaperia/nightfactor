@@ -210,10 +210,14 @@ export function starPhrase(m: number, section: number, slot: number, pass: numbe
  * The generated melody (Ed, 2026-12-12: "same rhythm and gate, generated ... four phrases, each phrase rising, and the
  * starting note of each higher than the starting note of the previous one"), made afresh for every set of four phrases
  * (one pass of a section's four chords, 16 bars) from a seed and the set's number, so a bar drawn again gets the same
- * notes. Each phrase keeps PHRASES' starts and lengths; its notes rise one after another; its first note is higher than
- * the last phrase's first; a long note on a chord's downbeat is one of the chord's notes. Scale steps from A4, 0 to 11,
- * as written.
+ * notes. Then (Ed: "All phrases should have four notes. Phrases are grouped in four, with their first notes rising
+ * sequentially. The first three phrases are rising, and the last phrase hovers. Then the starting note drops down."):
+ * every phrase four notes on GEN_RHYTHM; each phrase's first note higher than the last phrase's first; the first three
+ * rising note by note, the fourth hovering (its first note, a step away and back, ending where it began); a long note on
+ * a chord's downbeat one of the chord's notes. Scale steps from A4, 0 to 11, as written.
  */
+/** The generated melody's rhythm, every phrase: [sixteenth in the phrase, length]; the chord's last bar a rest. */
+export const GEN_RHYTHM: [number, number][] = [[0, 14], [16, 6], [24, 8], [32, 16]];
 export function generatedPhrase(seed: number, set: number, section: number, slot: number, pass: number, mode: Mode): Note[] {
   let x = (Math.imul(seed | 0, 0x9e3779b1) ^ Math.imul(set + 1, 0x85ebca77)) >>> 0;
   const rnd = () => {
@@ -241,8 +245,19 @@ export function generatedPhrase(seed: number, set: number, section: number, slot
     const ok = all.filter((d) => k === 3 || tonesIn(k + 1, d + 1, reach(k + 1, d)).length > 0);
     starts.push(pick(ok.length ? ok : all) ?? tonesIn(k, lo, lo + 3)[0] ?? lo);
   }
-  // The phrase for this chord: rising from its start, a few tries for one that stays within the written range.
-  const rhythm = PHRASES[section][slot][pass];
+  // The fourth hovers round its start: a step away (up or down) and back, ending on its start (a chord note).
+  const rhythm = GEN_RHYTHM;
+  void pass;
+  if (slot === 3) {
+    const s0 = starts[3];
+    // (never a semitone away: in A minor, from E or B not up, from F or C not down)
+    const sc = ((s0 % 7) + 7) % 7;
+    const away = sc === 4 || sc === 1 ? -1 : sc === 5 || sc === 2 ? 1 : pick([1, -1, 1]);
+    const shapes = [[0, away, 0, 0], [0, away, away, 0], [0, 0, away, 0]];
+    const shape = pick(shapes);
+    return rhythm.map(([s, l], i) => [s, l, Math.max(0, s0 + shape[i])] as Note);
+  }
+  // The first three: rising from its start, a few tries for one that stays within the written range.
   const rise = (minimal: boolean): Note[] => {
     let prev = starts[slot] - 1;
     return rhythm.map(([s, l], i) => {

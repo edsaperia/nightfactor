@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MODE_SECTIONS, type Mode } from '../src/audio/harmony';
-import { fitNotes, generatedPhrase, STAR_MELODY_NAMES, starNotes, starPhrase, starPlace } from '../src/audio/starLead';
+import { fitNotes, GEN_RHYTHM, generatedPhrase, STAR_MELODY_NAMES, starNotes, starPhrase, starPlace } from '../src/audio/starLead';
 
 describe('the starfield lead (src/audio/starLead.ts)', () => {
   it('follows hyperspace\'s chords: four bars a chord, each 32-bar section twice through its four', () => {
@@ -103,7 +103,7 @@ describe('the starfield lead (src/audio/starLead.ts)', () => {
     expect(fitNotes([[0, 4, 69], [4, 4, 88]], { low: 69, high: 90 }, 'minor').map((n) => n[2])).toEqual([69, 88]);
   });
 
-  it('generates sets of four rising phrases, each starting higher than the last (Ed, 2026-12-12)', () => {
+  it('generates sets of four phrases of four notes, starts rising, three rising and the fourth hovering (Ed, 2026-12-12)', () => {
     const pcs = [9, 11, 0, 2, 4, 5, 7];
     let over = 0;
     let phrases = 0;
@@ -114,10 +114,16 @@ describe('the starfield lead (src/audio/starLead.ts)', () => {
         let lastStart = -Infinity;
         for (let slot = 0; slot < 4; slot++) {
           const notes = generatedPhrase(seed * 7919, set, sec, slot, pass, 'minor');
-          expect(notes.map(([s, l]) => [s, l])).toEqual(starPhrase(0, sec, slot, pass).map(([s, l]) => [s, l]));
+          // (four notes on the one rhythm; Ed: "All phrases should have four notes")
+          expect(notes.map(([s, l]) => [s, l])).toEqual(GEN_RHYTHM);
           expect(notes[0][2]).toBeGreaterThan(lastStart);
           lastStart = notes[0][2];
-          for (let i = 1; i < notes.length; i++) expect(notes[i][2]).toBeGreaterThan(notes[i - 1][2]);
+          if (slot < 3) for (let i = 1; i < notes.length; i++) expect(notes[i][2]).toBeGreaterThan(notes[i - 1][2]);
+          else {
+            // (the fourth hovers: within a step of its first note, and ends on it)
+            for (const n of notes) expect(Math.abs(n[2] - notes[0][2])).toBeLessThanOrEqual(1);
+            expect(notes[3][2]).toBe(notes[0][2]);
+          }
           const chord = MODE_SECTIONS.minor[sec].chords[slot * 2];
           const tones = chord.tones.map((t) => (chord.root + t) % 12);
           for (const [s, l, d] of notes) {
