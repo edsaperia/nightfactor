@@ -373,6 +373,11 @@ export interface Obstacle {
    * question 595): never walks, no foot moves
    */
   stands?: true;
+  /**
+   * one of the two outer lanes of a three-lane mech (tuning.mechLanes, mechArches; Ed, 2026-12-12, questions 607 and
+   * 608): an arch (`arch`), a foot in each outer lane and its middle lane open; the drawing makes it a mech
+   */
+  mech?: true;
   /** an extra from the big tiers below 200 (tuning.bigVariety), on top of the row's usual obstacles */
   variety?: true;
   /** the puzzle field: one of this jump's awkward poles (its ramp's id; puzzlePoles) */
@@ -4250,10 +4255,15 @@ function trioUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
         o.trioLanes = lanes;
       }
       // A titan arch (tuning.titanArches): its middle lane is the passage, so the middle is no obstacle at all.
-      if (t.titanArches > 0 && hash3(s.seed, m.row, m.lane ^ 0x5a1c) % 1000 < t.titanArches * 1000) {
+      // A three-lane mech (tuning.mechLanes, mechArches; Ed, 2026-12-12, question 608): an arch too, a foot in each
+      // outer lane, drawn as a mech.
+      const arch = t.titanArches > 0 && hash3(s.seed, m.row, m.lane ^ 0x5a1c) % 1000 < t.titanArches * 1000;
+      const mech = !arch && t.mechLanes && t.mechArches > 0 && hash3(s.seed, m.row, m.lane ^ 0x3e9b) % 1000 < t.mechArches * 1000;
+      if (arch || mech) {
         row.splice(row.indexOf(m), 1);
         byLane.delete(m.lane);
         a.arch = b.arch = true;
+        if (mech) a.mech = b.mech = true;
       }
     }, () => {
       byLane.clear();
@@ -4301,6 +4311,8 @@ function footUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
     for (const side of sides) {
       const lane = a.lane + side;
       if (taken.has(lane)) continue;
+      // (with tuning.mechLanes, never in an arch's or a giant's open middle: rules 22)
+      if (t.mechLanes && row.some((o) => passageOf(o) === lane)) continue;
       const road = branches.find((r) => Math.min(a.lane, lane) >= r.left && Math.max(a.lane, lane) <= r.right);
       if (!road) continue;
       // The road keeps an open lane with the foot down, and an open run as wide as the formation where it had one.
@@ -4360,18 +4372,22 @@ function footUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
  */
 function mechPairUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]): void {
   const taken = new Set(row.map((o) => Math.round(o.lane)));
-  const lone = (o: Obstacle): boolean => (o.kind === 'industry' || o.kind === 'titan') && !o.trio && o.pair === undefined && o.wall === undefined && !o.foot && !o.walk && o.duel === undefined && !o.variety;
+  const kinds: ObstacleKind[] = t.mechLanes ? ['industry', 'titan', 'war', 'colossus'] : ['industry', 'titan'];
+  const lone = (o: Obstacle): boolean => kinds.includes(o.kind) && !o.trio && o.pair === undefined && o.wall === undefined && !o.foot && !o.walk && o.duel === undefined && !o.variety;
   for (const a of [...row]) {
     if (!lone(a)) continue;
     const h = hash3(s.seed, a.row, a.lane ^ 0x2c6b);
     if (h % 1000 >= t.mechPairs * 1000) continue;
-    const cls = a.cls ?? classForLevel(a.level, true);
-    if (cls !== 'industry' && cls !== 'titan') continue;
+    const cls = a.cls ?? (a.kind === 'colossus' ? 'colossus' : classForLevel(a.level, true));
+    // (with tuning.mechLanes the war machines and colossi too: no mech stands in one lane, so these stand over two)
+    if (cls !== 'industry' && cls !== 'titan' && !(t.mechLanes && (cls === 'war' || cls === 'colossus'))) continue;
     const reach = reachOf(a.kind);
     const sides = (h >> 10) % 2 ? [1, -1] : [-1, 1];
     for (const side of sides) {
       const lane = a.lane + side;
       if (taken.has(lane)) continue;
+      // (with tuning.mechLanes, never in an arch's or a giant's open middle: rules 22)
+      if (t.mechLanes && row.some((o) => passageOf(o) === lane)) continue;
       const road = branches.find((r) => Math.min(a.lane, lane) >= r.left && Math.max(a.lane, lane) <= r.right);
       if (!road) continue;
       const width = Math.max(1, Math.min(road.right - road.left, s.alive ? s.factors.length : 1));
@@ -4389,7 +4405,7 @@ function mechPairUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegme
       if (nearRamp(s, t, lane, a.d, reach) || nearRamp(s, t, a.lane, a.d, reach) || a.d - reach <= s.clearRoadTo || onDrawbridge(s, t, a.d, reach)) continue;
       if (t.hyperspace && nearHyperspace(s, a.d - reach - 50, a.d + reach + 50)) continue;
       const up = primeAbove(a.level, 0);
-      const level = a.cls || classForLevel(up, true) === cls ? up : prevPrime(a.level - 1);
+      const level = a.cls || cls === 'colossus' || classForLevel(up, true) === cls ? up : prevPrime(a.level - 1);
       const kept = keepIfPasses(s, t, row, () => {
         const b: Obstacle = { ...a, id: s.nextId++, lane, targetLane: lane, level, size: sizeForLevel(level), stands: true };
         a.kind = b.kind = cls;
@@ -4432,8 +4448,8 @@ function duelUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
       if (placed >= want) break;
       const lane = a.lane + side;
       if (taken.has(lane)) continue;
-      // (never in a giant mech's open middle: tuning.mechGiants)
-      if (row.some((o) => o.giant && passageOf(o) === lane)) continue;
+      // (never in a giant mech's open middle: tuning.mechGiants; with tuning.mechLanes, nor an arch's: rules 22)
+      if (row.some((o) => (o.giant || (t.mechLanes && o.arch)) && passageOf(o) === lane)) continue;
       const road = branches.find((r) => Math.min(a.lane, lane) >= r.left && Math.max(a.lane, lane) <= r.right);
       if (!road) continue;
       // The road keeps an open run as wide as the formation where it had one (and at least one open lane).
@@ -4665,6 +4681,19 @@ export function placeGiant(s: SimState, n: 3 | 4 | 5, left: number, d: number, g
       s.obstacles.push(o);
     }
   });
+}
+
+/** A three-lane mech (tuning.mechArches), for review (?mecharch=near): its feet in lanes `left` and `left + 2`, the middle open, at `d`. */
+export function placeMechArch(s: SimState, left: number, d: number, level = 167): void {
+  const [lo, hi] = titanFlanks(level);
+  const ids = [s.nextId++, s.nextId++, s.nextId++];
+  const lanes = [left, left + 1, left + 2];
+  for (const [i, lv] of [[0, lo], [2, hi]] as const) {
+    s.obstacles.push({
+      id: ids[i], kind: 'titan', row: s.rows, lane: lanes[i], d, level: lv, size: sizeForLevel(lv), passed: false, v: 0, targetV: 0, targetLane: lanes[i],
+      signal: 0, think: 0, trio: ids, trioLanes: lanes, arch: true, mech: true,
+    });
+  }
 }
 
 /**

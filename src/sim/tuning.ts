@@ -443,6 +443,19 @@ export const tuning = {
    * question 595), by hash; 0 for codes made before rules 16.
    */
   mechPairs: 0.75,
+  /**
+   * Every mech spans two to five lanes (Ed, 2026-12-12, questions 607 and 608; rules 22): no mech is drawn in one lane
+   * (a one-lane piece is drawn as its class's other things: vehicles, machines, tanks); a standing two-lane mech
+   * (mechPairUp) is always drawn as a mech, and stands among the war machines and colossi too; a three-lane mech is an
+   * arch (mechArches), its middle lane open. False for codes made before rules 22.
+   */
+  mechLanes: true,
+  /**
+   * With mechLanes, the share of the three-lane titans that are not arches (titanArches) that become three-lane mechs,
+   * by hash: arches, a foot in each outer lane and the middle lane open, drawn as mechs. 0.27 is the share of the
+   * three-lane titans drawn as mechs before (the siege mech and the stilt lander, 2 of 7.5 by weight).
+   */
+  mechArches: 0.27,
   mechWalkSpeed: 2,
   mechWalkReach: 20,
   footLead: 1.5,

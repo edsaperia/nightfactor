@@ -283,7 +283,7 @@ describe('the drop in the real game', () => {
   it('only ever plans falls the rules leave clear: nothing is met in the air, over many runs', () => {
     let downs = 0;
     let dropsSeen = 0;
-    for (let seed = 1; seed <= 40; seed++) {
+    for (let seed = 1; seed <= 50; seed++) {
       // Two bikes (998 = 499 x 2): they fit any branch, so nobody is forced off at a fork. The speed
       // follows the number now (Ed, 2026-12-06): 998 rides at about 65 m/s, the old top speed, where
       // the old run (on 6) spent most of its time. On 6 alone (37 m/s, rows 68 m apart) fewer falls fit.

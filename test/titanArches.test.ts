@@ -126,12 +126,12 @@ describe('titan arches: placing', () => {
   });
 
   it('switched off, every three-lane titan stands whole', () => {
-    const s = createState(1, { ...T, titanArches: 0, startScore: 200 });
+    const s = createState(1, { ...T, titanArches: 0, mechArches: 0, startScore: 200 });
     for (let i = 0; i < 120 / STEP; i++) {
       s.alive = true;
       s.score = 200;
       s.factors = factorise(200);
-      step(s, [], { ...T, titanArches: 0 });
+      step(s, [], { ...T, titanArches: 0, mechArches: 0 });
       for (const o of s.obstacles) expect(o.arch).toBeUndefined();
     }
   });

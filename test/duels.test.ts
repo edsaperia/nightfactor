@@ -6,7 +6,8 @@
  * open lane at ride height (tracers 3 m up or more, a tank's muzzle flash over its own lane, a blow's sparks high).
  * The mechs' fight poses are checked against their lanes in `mechs.test.ts`.
  */
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { tuning } from '../src/sim/tuning';
 import * as THREE from 'three';
 import { catalogueModel, ROADSIDE_MECH, variantModel } from '../src/render/obstacleCatalogue';
 import { FOES, foeFor, ROADSIDE } from '../src/render/roadside';
@@ -16,6 +17,14 @@ import { DUEL_SLOTS, DUEL_TANK_REACH, motionAngle, tankDuel, type Duel } from '.
 import { OBSTACLE_SCALE } from '../src/sim/sim';
 
 /** Models by obstacle id, as the road draws them (see scripts/duel-frames.cjs for what each id picks). */
+// (The one-lane mechs as drawn for codes made before rules 22: since then no mech stands in one lane, tuning.mechLanes,
+// and a fighting pair is two tanks, test/duelPairs.test.ts. Ed, 2026-12-12, question 607.)
+beforeAll(() => {
+  tuning.mechLanes = false;
+});
+afterAll(() => {
+  tuning.mechLanes = true;
+});
 const model = (level: number, id: number, kind: string): Model => catalogueModel(level, id, 1, kind as never);
 /** A fighter of a model standing in a lane (3 m lanes), `ahead` metres up the road. */
 function stand(id: number, m: Model, lane: number, ahead: number): Fighter {

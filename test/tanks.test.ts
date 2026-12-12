@@ -34,12 +34,16 @@ describe('tanks', () => {
       // among the war machines' one-lane pieces, 1 each; the stilt lander among the titans' three-lane pieces, 1.)
       // (The field of hedgehogs among the trucks and heavies, question 593, is worn only in the military and war zone
       // stages, question 596: not counted here.)
-      ['car', 1, 1.5 / 23.5], ['van', 1, 1.5 / 12.5], ['truck', 1, 1.5 / 12.5], ['heavy', 1, 1.5 / 10.5], ['war', 1, 1 / 6],
+      // (Since rules 22, tuning.mechLanes, no mech in one lane: the scouts of the trucks and heavies and the war machines'
+      // line mech, armoured brick and crouched gunner are not worn there, nor the siege mech and stilt lander over three
+      // lanes; the war machines' two-lane pieces gain the siege mech, 1, on tracks, 0.43, and the hunchback, 1. Ed,
+      // 2026-12-12, questions 607 and 608.)
+      ['car', 1, 1.5 / 23.5], ['van', 1, 1.5 / 12.5], ['truck', 1, 1.5 / 11.5], ['heavy', 1, 1.5 / 8.5], ['war', 1, 1 / 3],
       // (One lane, large: a scout mech among the trucks since 2026-12-10, question 567, weight 1.)
       // (Three lanes, titans: a siege mech among them since the siege class, 2026-12-10, question 567, weight 1.)
       // (Two lanes, large: the long vehicles on their sides there, the bus, lorry and tram, became long vehicles on a diagonal,
       // worn only where the rules lay one so: Ed, 2026-12-10, question 566. The level pieces left: four among the trucks, six among the heavy.)
-      ['van', 2, 1 / 3], ['truck', 2, 1 / 4], ['heavy', 2, 1 / 6], ['war', 2, 1 / 3], ['titan', 3, 1.5 / 7.5],
+      ['van', 2, 1 / 3], ['truck', 2, 1 / 4], ['heavy', 2, 1 / 6], ['war', 2, 1 / 5.43], ['titan', 3, 1.5 / 5.5],
     ];
     for (const [cls, lanes, s] of expected) expect(share(cls, lanes), `${cls}, ${lanes} lanes`).toBeCloseTo(s, 5);
   });

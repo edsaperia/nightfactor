@@ -155,8 +155,8 @@ function aheadLine(s: SimState): string {
       }
       else if (o.wall !== undefined) what = `wall #${o.wall} of ${o.level}`;
       else {
-        const p = pickVariant(o.level, o.id, three ? (o.trio!.length as 3 | 4) : two ? 2 : 1, o.kind, three && !!o.arch, three || two ? o.slant : undefined, o.cls, o.stage);
-        const kind = p ? p.variant.id : (cls === 'huge' || cls === 'industry') && !two && !three ? hugeKind(o.level) : o.kind;
+        const p = pickVariant(o.level, o.id, three ? (o.trio!.length as 3 | 4) : two ? 2 : 1, o.kind, three && !!o.arch, three || two ? o.slant : undefined, o.cls, o.stage, two && !!o.stands);
+        const kind = three && o.mech ? 'mech-arch-3' : p ? p.variant.id : (cls === 'huge' || cls === 'industry') && !two && !three ? hugeKind(o.level) : o.kind;
         // (A piece across three or more lanes names each lane's prime: an arch's middle is its open passage, and a lane smashed away shows '?'.)
         const levelOf = (id: number | undefined) => (id === undefined ? '?' : s.obstacles.find((x) => x.id === id)?.level ?? '?');
         const rest = (o.trio ?? []).slice(1).map((id, i) => (i === 0 && o.arch ? 'arch' : levelOf(id)));
