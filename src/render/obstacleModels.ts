@@ -28,9 +28,10 @@ export const SLOTS: Slot[] = ['paint', 'metal', 'glow', 'accent', 'sign', 'decal
  * How graffiti is fitted to a face (Ed, 2026-12-12: "Graffiti should be larger; e.g. when on a billboard of a similar
  * shape, it should fill 3/4 of it"): `fill` of the face (its limiting side), the piece's paint filling about `art` of its
  * quad; a tilt up to `tilt` radians either way unless the model gives one; a face is the flat triangles within `depth`
- * of the tag's plane; where none is found the place given is scaled by `loose`.
+ * of the tag's plane; where none is found the place given is scaled by `loose`. It may go over signs and adverts (as
+ * real graffiti does) but never over a light: a glow part within `lightReach` in front of the face.
  */
-export const GRAF_FIT = { fill: 0.75, art: 0.88, tilt: 0.14, depth: 0.06, loose: 1.35 };
+export const GRAF_FIT = { fill: 0.75, art: 0.88, tilt: 0.14, depth: 0.06, loose: 1.35, lightReach: 0.4 };
 
 /** How many graffiti choices a model's dice pick between (`Kit.tag`'s `cell`; each is turned into a piece by graffiti.ts). */
 export const TAG_CHOICES = 8;
@@ -383,6 +384,33 @@ export class Kit {
     return this;
   }
 
+  /**
+   * The lights on a face (the glow parts' triangles standing up to GRAF_FIT.lightReach in front of it, or just behind), as
+   * rectangles in the face's coordinates about P (u along U, v along V).
+   */
+  private lightsOn(P: THREE.Vector3, N: THREE.Vector3, U: THREE.Vector3, V: THREE.Vector3, face: [number, number, number, number]): [number, number, number, number][] {
+    const out: [number, number, number, number][] = [];
+    const d = new THREE.Vector3();
+    for (const g of this.parts.glow) {
+      const pos = g.attributes.position;
+      for (let i = 0; i + 2 < pos.count; i += 3) {
+        let u0 = Infinity, v0 = Infinity, u1 = -Infinity, v1 = -Infinity;
+        let near = false;
+        for (let j = 0; j < 3; j++) {
+          d.fromBufferAttribute(pos, i + j).sub(P);
+          const n = d.dot(N);
+          if (n > -GRAF_FIT.depth && n < GRAF_FIT.lightReach) near = true;
+          const u = d.dot(U);
+          const v = d.dot(V);
+          u0 = Math.min(u0, u); v0 = Math.min(v0, v); u1 = Math.max(u1, u); v1 = Math.max(v1, v);
+        }
+        if (!near || u1 < face[0] || u0 > face[2] || v1 < face[1] || v0 > face[3]) continue;
+        out.push([u0, v0, u1, v1]);
+      }
+    }
+    return out;
+  }
+
   /** Fit and spray the waiting graffiti, each on the flat face of the model's paint, metal or signs under it. */
   private fitTags(): void {
     if (!this.tags.length) return;
@@ -452,14 +480,36 @@ export class Kit {
         qw /= over;
         qh /= over;
       }
-      // Kept inside the face, as near the place asked as it can be.
+      // Kept inside the face, as near the place asked as it can be, and off the lights on it (lamps, strips: the glow
+      // parts in front of the face): elsewhere on the face, or smaller, if it would cover one.
       let cu = 0;
       let cv = 0;
       if (face) {
-        const bw = (qw * cos + qh * sin) / 2;
-        const bh = (qw * sin + qh * cos) / 2;
-        cu = Math.min(Math.max(0, face[0] + bw), face[2] - bw);
-        cv = Math.min(Math.max(0, face[1] + bh), face[3] - bh);
+        const f = face;
+        const lights = this.lightsOn(P, N, U, V, f);
+        const fits = (w: number, h: number, u: number, v: number): [number, number] | null => {
+          const bw = (w * cos + h * sin) / 2;
+          const bh = (w * sin + h * cos) / 2;
+          if (bw * 2 > f[2] - f[0] + 1e-6 || bh * 2 > f[3] - f[1] + 1e-6) return null;
+          const x = Math.min(Math.max(u, f[0] + bw), f[2] - bw);
+          const y = Math.min(Math.max(v, f[1] + bh), f[3] - bh);
+          return lights.some((l) => x - bw < l[2] && x + bw > l[0] && y - bh < l[3] && y + bh > l[1]) ? null : [x, y];
+        };
+        let at: [number, number] | null = null;
+        const tries: [number, number][] = [[0, 0], [f[0], 0], [f[2], 0], [0, f[1]], [0, f[3]], [f[0], f[1]], [f[2], f[1]], [f[0], f[3]], [f[2], f[3]]];
+        for (let shrink = 0; shrink < 5 && !at; shrink++) {
+          for (const [u, v] of tries) {
+            at = fits(qw, qh, u, v);
+            if (at) break;
+          }
+          if (!at) {
+            qw *= 0.8;
+            qh *= 0.8;
+          }
+        }
+        // Nowhere on this face is clear of its lights: no graffiti there.
+        if (!at) continue;
+        [cu, cv] = at;
       }
       const X = U.clone().multiplyScalar(Math.cos(tilt)).addScaledVector(V, Math.sin(tilt));
       const Y = V.clone().multiplyScalar(Math.cos(tilt)).addScaledVector(U, -Math.sin(tilt));
