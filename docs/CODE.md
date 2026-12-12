@@ -155,8 +155,7 @@ src/audio/     Sound, driven by the same events.
                  layer over the gears with a two-bar way in and out at the same tempo; in the music lab only, not yet
                  wired to the game (Ed, 2026-12-07)
   starLead.ts    the starfield lead (Ed, 2026-12-12): a gated hard trance lead over hyperspace's music past
-                 tuning.starfieldAt, its riser and landing, its melody (our own), its three takes (bright, harsh, raw),
-                 ducking under the whisper's lines
+                 tuning.starfieldAt, its riser and landing, its melody (our own), its three takes (bright, harsh, raw)
   masterLimiter.ts  the limiter before the speakers (audio.ts), on its own so the music lab can mix the whisper as in play
   harmony.ts     the key, chords and scale both gears share
   sfx.ts         smashes, hits, score blips, thunder (the smash and wall sounds rendered into buffers ahead of time)
