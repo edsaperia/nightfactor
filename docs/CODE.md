@@ -84,7 +84,8 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   hugeVehicles.ts the huge band's own colossi: launch crawler, siege tower, radar crawler, the military hardware on a modular transporter
   obstacleCatalogue.ts  every variant of every size class, one-lane, two-lane and three-lane, and the running cars (`RUNNING_CARS`); which one an obstacle wears (from its id),
                      built once per build and cached (the long unused let go); what a wall's lane or a two-lane column wears; long vehicles on a diagonal across two to four lanes at full size (`layDiagonal`, tested)
-  obstacleModels.ts  the obstacle ladder's models (holo-cone to mega-spire; the spire is no longer on the road, kept for `hugeVehicles` below 1), each merged by material and shared; rust, graffiti and failing lights are in the shared materials
+  graffiti.ts    the graffiti (Ed's question 606): the atlas of Ed's words painted by code at load in inks (hand tags, throw-ups, stencils, stickers, symbols, murals), the pieces, the colour combinations and the live inks, the shader pieces every graffiti shader shares, a piece for a place (`pickPiece`), and the atlas as sprayed for looking at (`graffitiPreview`, `battlebike.graffiti()`); worn by `Kit.tag`, the near towers (city.ts), the barriers (world.ts) and the piers (deck.ts)
+  obstacleModels.ts  the obstacle ladder's models (holo-cone to mega-spire; the spire is no longer on the road, kept for `hugeVehicles` below 1), each merged by material and shared; rust, graffiti (graffiti.ts) and failing lights are in the shared materials
   hazardEdges.ts     where the hazard edge strips run: each vertex's distance to its model's real edges (pure, tested)
   ramps.ts       jump ramps: the lit kicker, its chevrons and its "+1"
   jumpMotion.ts  the jump drawn: the bigger arc, the landing's squash, the lone jumper's tricks over time, a pack's riders taking the ramp one after another, and a machine changing in the air riding the rider's hop (pure functions, tested)
@@ -198,6 +199,7 @@ scripts/       scene.cjs, the fast scene harness (jump to a scene, step it on a 
                the leap and the landing, the bikes at 30 and 150 m/s, the score kept across two wipeouts; sky-frames.cjs, every sky;
                duel-frames.cjs, mechs and tanks fighting, held ahead and ridden past, desktop and phone; duel-rate.cjs, fights per minute ridden;
                workshop-frames.cjs, the workshop at phone size (touch) and on a desktop, with comments and the copied text;
+               graffiti-atlas.cjs, the graffiti atlas as sprayed in a palette's inks (graffiti.ts);
                machine-frames.cjs, the big machines in play (each tier, and the formation riding past a three-lane titan);
                solid-frames.cjs, the machines closed at ride height, a titan arch ridden through, the colossi and the huge band's mix at 10^4, 10^6 and 10^9;
                music-clips.cjs, the music's clips rendered offline as MP3 and measured; level-bots.cjs (levelBots.ts), difficulty measured with seeded bots
