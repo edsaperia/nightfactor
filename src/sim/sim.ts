@@ -319,6 +319,12 @@ export interface Obstacle {
   /** running cars only, while crossing to targetLane: the lane it left, and how far through the change it is (0 to 1) */
   from?: number;
   cross?: number;
+  /**
+   * With arches, below the transition (tuning.starfieldAt): a pole planted as a crystal tree, and how far the number had
+   * come towards the transition when it was (0 to 1, on the number's scale from hyperspace's entry), which its look
+   * follows. To the rules it is a pole: its trunk is what hits.
+   */
+  tree?: number;
   /** part of a smash wall: that wall's id */
   wall?: number;
   /** one column of a two-lane piece: the other column's id and lane (the lower lane draws the piece) */
@@ -707,6 +713,11 @@ export interface SimState {
   /** with arches: the strip's poles' snake (snakePoles): where the next stands, its place round the wave, and where its drifts began */
   snake?: { d: number; phase: number; rate0: number; wave0: number };
   /**
+   * with arches, below the transition: every crystal tree the snake has planted ahead, in a lane (its pole's id) or
+   * beside the road (scenery only, drawn and never hit): look only, never read by the rules
+   */
+  plantings?: Planting[];
+  /**
    * River crossings ahead (and a little behind), planned from the road as each stretch between a merge and the
    * next fork becomes known (planCrossings; src/sim/crossings.ts). The drawing draws them; the rules place
    * nothing on an open drawbridge's bascule. `crossingSeen`: the stretches already planned (by their start).
@@ -728,6 +739,20 @@ export interface SimState {
   nextMarketT: number;
   coneCount: number;
   nextConeT: number;
+}
+
+/** A crystal tree the snake planted (SimState.plantings): where, across in lanes (fractional beside the road), and its look. */
+export interface Planting {
+  id: number;
+  d: number;
+  /** across, in lanes (the road's own numbering, carrying on beyond its edges) */
+  x: number;
+  /** how far the number had come towards the transition when it was planted, 0 to 1 */
+  p: number;
+  /** in a lane: its pole's id */
+  pole?: number;
+  /** past a split not yet taken: the half it stands beside */
+  half?: 'left' | 'right';
 }
 
 /** A stretch of the critical strip. */
@@ -1546,6 +1571,8 @@ function takeFork(s: SimState, t: Tuning, events: SimEvent[]): void {
   const stranded = (o: Obstacle) => o.d >= f.d - 3 && (o.lane < b.road.left - 0.5 || o.lane > b.road.right + 0.5);
   s.offRoad.push(...s.obstacles.filter(stranded));
   s.obstacles = s.obstacles.filter((o) => !stranded(o));
+  // (the trees beside the half not taken go with it; those beside the half taken are the road's now)
+  if (s.plantings) s.plantings = s.plantings.filter((pl) => pl.half === undefined || pl.half === heading).map((pl) => (pl.half ? { ...pl, half: undefined } : pl));
   events.push({ type: 'fork', side: b.other.side > 0 ? -1 : 1 });
   s.roadLeft = b.road.left;
   s.roadRight = b.road.right;
@@ -3813,6 +3840,8 @@ function snakePoles(s: SimState, t: Tuning): void {
   if (!t.hyperspace || !t.hyperspaceArches || !s.hyperspace.length || !s.alive) return;
   const TAU = Math.PI * 2;
   const k = (s.snake ??= { d: -Infinity, phase: rand(s.rng) * TAU, rate0: rand(s.rng) * TAU, wave0: rand(s.rng) * TAU });
+  // (the trees behind are let go)
+  if (s.plantings?.length && s.plantings[0].d < s.dist - 200) s.plantings = s.plantings.filter((pl) => pl.d >= s.dist - 200);
   const between = (lo: number, hi: number, a: number) => lo + (hi - lo) * (0.5 + 0.5 * Math.sin(a));
   const share = t.archPoleShare / 0.2;
   if (!(share > 0)) return;
@@ -3831,23 +3860,45 @@ function snakePoles(s: SimState, t: Tuning): void {
     if (x && d >= (x.quietTo ?? x.from) && !(x.calmFrom !== undefined && d >= x.calmFrom)) {
       // (past a split not yet taken each half has the whole wave across its own lanes, so whichever is taken the wave
       // goes on unbroken: across both together, half of it stood on the half not taken)
-      const roads = s.fork && d >= s.fork.d ? [forkBranches(s.fork).left.road, forkBranches(s.fork).right.road] : [roadAt(s, d)];
-      for (const road of roads) {
-        const lane = Math.round((road.left + road.right) / 2 + ((road.right - road.left) / 2) * Math.sin(k.phase));
+      const split = s.fork && d >= s.fork.d ? forkBranches(s.fork) : null;
+      const roads = split ? [split.left.road, split.right.road] : [roadAt(s, d)];
+      // (below the transition the snake plants crystal trees, swinging beyond the road and tightening as the number
+      // climbs: Ed, 2026-12-12; tuning.starfieldAt, archTreeSwing)
+      const p = s.score < t.starfieldAt ? towardsStarfield(s.score, t) : -1;
+      roads.forEach((road, i) => {
+        const mid = (road.left + road.right) / 2;
+        const reach = p < 0 ? (road.right - road.left) / 2 : ((road.right - road.left) / 2 + 0.5) * (t.archTreeSwing[0] + (t.archTreeSwing[1] - t.archTreeSwing[0]) * p);
+        const x = mid + reach * Math.sin(k.phase);
+        const half = split ? (i === 0 ? 'left' : 'right') : undefined;
+        if (p >= 0 && (x < road.left - 0.5 || x > road.right + 0.5)) {
+          // Beside the road: scenery, unless it would stand on another road here (the other half of a split).
+          if (!roads.some((r) => x >= r.left - 0.5 && x <= r.right + 0.5)) (s.plantings ??= []).push({ id: s.nextId++, d, x, p, half });
+          return;
+        }
+        const lane = Math.max(road.left, Math.min(road.right, Math.round(x)));
         // (room for the whole formation on one side of it)
         const room = Math.max(lane - road.left, road.right - lane) >= s.factors.length;
         if (room && !inArchClear(s, t, lane, d)) {
+          const id = s.nextId++;
           s.obstacles.push({
-            id: s.nextId++, kind: 'pole', row: s.rows, lane, d, level: POLE_LEVEL, size: sizeForLevel(61), passed: false,
-            v: 0, targetV: 0, targetLane: lane, signal: 0, think: 0,
+            id, kind: 'pole', row: s.rows, lane, d, level: POLE_LEVEL, size: sizeForLevel(61), passed: false,
+            v: 0, targetV: 0, targetLane: lane, signal: 0, think: 0, ...(p >= 0 ? { tree: p } : {}),
           });
+          if (p >= 0) (s.plantings ??= []).push({ id, d, x: lane, p, pole: id, half });
         }
-      }
+      });
     }
     const gap = v / rate;
     k.phase = (k.phase + TAU * hz * (gap / v)) % TAU;
     k.d += gap;
   }
+}
+
+/** How far the number has come from hyperspace's entry towards the transition (tuning.starfieldAt), 0 to 1, on its log scale. */
+export function towardsStarfield(score: number, t: Tuning): number {
+  const a = Math.log(Math.max(1, t.hyperspaceEnter));
+  const b = Math.log(Math.max(t.hyperspaceEnter * 1.0001, t.starfieldAt));
+  return Math.min(1, Math.max(0, (Math.log(Math.max(1, score)) - a) / (b - a)));
 }
 
 /**

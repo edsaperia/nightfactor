@@ -1,79 +1,77 @@
 /**
- * The crystal trees in hyperspace, on trial (Ed, 2026-12-12: "put in the real ribbon and riders and arches and camera so
- * I can choose how they're placed and scaled"). Off unless `?crystals` (look.crystals); its knobs are `groveKnobs`, on a
- * panel of their own in the game (main.ts). The trees are crystalTree.ts's and crystals.ts's.
+ * The crystal trees in hyperspace, with arches (Ed, 2026-12-12; src/render/crystalTree.ts and crystals.ts draw a tree).
  *
- * A tree is planted `plantAt` metres ahead while the bikes are in hyperspace, beyond one of the ribbon's rails (from
- * `near` to `far` metres past it), at least `gap` apart, no more than `most` at once; its depth and height come from how
- * long the bikes take to reach it (plantFor), each tree its own shape from Ed's ranges (pickTree), times `scale`. It is
- * placed in road space (across, and ahead of the bikes) and drawn by the one glass material, whose vertex shader the
- * game's bend and hyperspace's twist patch like every other (bend.ts), so it stands beside the ribbon however it turns.
+ * The rules plant them (sim.ts snakePoles): below the transition (tuning.starfieldAt) the arches' snaking wave plants a
+ * crystal tree at each of its points, across the whole strip, swinging well beyond the road at hyperspace's entry and
+ * tightening as the number climbs, so more and more land in the lanes, where each is a pole to the rules (Ed: "They're
+ * scattered in a sine wave pattern across the whole strip (including outside the lanes). At the start, hardly any of
+ * them fall within the lanes. As you go faster, the pattern tightens and more fall in the lanes"). From the transition
+ * on, it plants poles. This draws every planting the rules list (SimState.plantings): each tree's look is set when it
+ * is planted, from how far the number had come towards the transition (`p`): taller, its branches pointing more and more
+ * upwards, nearly a pole by the transition (Ed: "As you go faster, the parameters of the trees change and they get taller
+ * and the branches point more and more upwards, until the transition where they become poles").
+ *
+ * A tree grows as the bikes come towards it, from where it is planted (the poles' look-ahead, 650 m) to `grownAt`. It is
+ * placed in road space and drawn by the one glass material, whose vertex shader the game's bend and hyperspace's twist
+ * patch like every other (bend.ts), so it stands on the strip however it turns. At most one tree is built a frame.
+ * Its knobs are `groveKnobs` and `groveGlass`, on the ?crystals panel (main.ts).
  */
 import * as THREE from 'three';
-import { pickTree, plantFor, PLANT_DEFAULTS, TREE_RANGES, type PlantKnobs } from './crystalTree';
+import { pickTree, TREE_RANGES } from './crystalTree';
 import { CrystalTree, GLASS_DEFAULTS, makeCrystalMaterial, ringColours, setColours, setGlass, type ColourRing } from './crystals';
 import type { Palette } from './palettes';
-import { makeRng, rand, range } from '../sim/rng';
+import type { Planting } from '../sim/sim';
 
 export const groveKnobs = {
-  ...PLANT_DEFAULTS,
-  /** multiplies every tree's height (its own size, from Ed's ranges, is ×1.65 to 1.8 already: his 0.6 here folded in) */
-  scale: 1,
-  /** metres past the road's edge: the nearest and the furthest a tree stands (Ed's, on this trial, 2026-12-12) */
-  near: 73,
-  far: 317,
-  /** metres between trees, at least (each gap up to twice this) */
-  gap: 310,
-  most: 2,
-  /** 0: from the speed; otherwise every tree this many levels */
-  levels: 0,
+  /** metres ahead a tree is planted (the rules': POLE_AHEAD) and fully grown */
+  plantAt: 650,
+  grownAt: 145,
+  /** a tree's height before its own size (×1.65 to 1.8), at hyperspace's entry and at the transition */
+  heightFrom: 40,
+  heightTo: 130,
+  /** levels of branching at hyperspace's entry and at the transition */
+  levelsFrom: 5,
+  levelsTo: 4,
+  /** by the transition: how much the branches turn up (1 straight up), the angle at a fork as a share of the tree's own, and the width */
+  liftTo: 0.95,
+  spreadTo: 0.3,
+  widthTo: 0.6,
+  /** a tree in a lane: its trunk at most this share of a lane across (its branches above head height may reach over others) */
+  trunkInLane: 0.7,
   roots: true,
-  /** metres a tree keeps from a split or a merge along the road */
-  clear: 0,
-  /** both sides, or only the left or the right */
-  side: 'both' as 'both' | 'left' | 'right',
   /** the trees fade out from here to `fogFar` metres from the camera */
   fogNear: 800,
   fogFar: 1400,
-} satisfies PlantKnobs & Record<string, unknown>;
+};
 
-/** The glass, set on the trial's panel as the trees are seen in place (Ed: "I'd like to adjust the glass/colours settings
- * seeing them in place as well"): crystals.ts's knobs, the film's most (each tree its own between `film` and it), and the
- * colour ring. */
+/** The glass, set on the panel as the trees are seen in place (Ed: "I'd like to adjust the glass/colours settings seeing
+ * them in place as well"): crystals.ts's knobs, the film's most (each tree its own between `film` and it), the colour ring. */
 export const groveGlass = { ...GLASS_DEFAULTS, film: TREE_RANGES.film[0], filmMax: TREE_RANGES.film[1], ring: 'palette' as ColourRing };
 
-interface Planted {
+interface Shown {
   tree: CrystalTree;
-  /** road distance it stands at */
-  d: number;
-  side: -1 | 1;
-  /** metres past the rail */
-  off: number;
+  planting: Planting;
 }
 
 export interface GroveScene {
   dist: number;
-  speed: number;
-  /** 0 to 1: how far into hyperspace the bikes are */
+  /** 0 to 1: how far into hyperspace the bikes are (0: every tree let go) */
   here: number;
-  /** the bikes are on the strip itself, past its start: the city gone and the quiet start begun (Ed, 2026-12-12: "Crystals
-   * shouldn't start growing until the city has disappeared and the quiet period has started") */
-  onStrip: boolean;
-  /** the outer edges at a road distance, in metres across: the road's and any split's or merge's lanes there (Ed: "The
-   * trees can be by the side of a road, just not on top of it") */
-  rails(d: number): { left: number; right: number };
-  /** whether a road distance is clear of splits and merges by `clear` metres (Ed: "avoid putting trees on merge and split lanes") */
-  clearOf(d: number, margin: number): boolean;
+  plantings: readonly Planting[];
+  /** where a planting stands across, in metres, at its distance along (null: not drawn there, on a side road) */
+  toX(x: number, d: number): number | null;
+  /** metres across a lane */
+  lane: number;
 }
+
+const lerp = (a: number, b: number, u: number) => a + (b - a) * u;
 
 export class Grove {
   readonly group = new THREE.Group();
   readonly material = makeCrystalMaterial();
-  private trees: Planted[] = [];
-  private nextD = -Infinity;
-  private rng = makeRng(0x6c7e);
-  private count = 0;
+  private shown = new Map<number, Shown>();
   private time = 0;
+  private lastDist = -Infinity;
   private palette: Palette;
   /** milliseconds the last tree took to build */
   lastBuildMs = 0;
@@ -100,17 +98,16 @@ export class Grove {
   }
 
   get planted(): number {
-    return this.trees.length;
+    return this.shown.size;
   }
 
-  /** Every tree taken away (a knob changed: the next are planted with it). */
+  /** Every tree let go (a knob changed: each is built again with it). */
   clear(): void {
-    for (const t of this.trees) {
-      this.group.remove(t.tree.mesh);
-      t.tree.dispose();
+    for (const s of this.shown.values()) {
+      this.group.remove(s.tree.mesh);
+      s.tree.dispose();
     }
-    this.trees = [];
-    this.nextD = -Infinity;
+    this.shown.clear();
   }
 
   update(p: GroveScene, dt: number): void {
@@ -119,41 +116,57 @@ export class Grove {
     this.material.uniforms.uTime.value = this.time;
     this.material.uniforms.uFogNear.value = k.fogNear;
     this.material.uniforms.uFogFar.value = k.fogFar;
-    // Planted only in hyperspace, the plant point ahead.
-    const at = p.dist + k.plantAt;
-    if (p.onStrip && p.here > 0.95 && at >= this.nextD) {
-      this.nextD = at + k.gap * (1 + rand(this.rng));
-      const plan = plantFor(p.speed, k);
-      if (this.trees.length < k.most && rand(this.rng) <= plan.chance && p.clearOf(at, k.clear)) this.plant(at, plan.levels, plan.height);
-    }
-    for (const t of [...this.trees]) {
-      const ahead = t.d - p.dist;
-      if (ahead < -80 || p.here <= 0) {
-        this.group.remove(t.tree.mesh);
-        t.tree.dispose();
-        this.trees.splice(this.trees.indexOf(t), 1);
-        continue;
+    const wanted = new Set<number>();
+    let built = 0;
+    // (one tree built a frame; all at once after the ride has jumped on undrawn, as the frame scripts step it)
+    const budget = Math.abs(p.dist - this.lastDist) > 60 ? Infinity : 1;
+    this.lastDist = p.dist;
+    if (p.here > 0) {
+      for (const pl of p.plantings) {
+        const ahead = pl.d - p.dist;
+        if (ahead > k.plantAt + 5 || ahead < -80) continue;
+        wanted.add(pl.id);
+        let s = this.shown.get(pl.id);
+        if (!s) {
+          if (built++ >= budget) continue;
+          s = { tree: this.build(pl, p.lane), planting: pl };
+          this.shown.set(pl.id, s);
+          this.group.add(s.tree.mesh);
+        }
+        const x = p.toX(pl.x, pl.d);
+        s.tree.mesh.visible = x !== null;
+        if (x === null) continue;
+        s.tree.mesh.position.set(x, 0, -ahead);
+        s.tree.grow = Math.min(1, Math.max(0, (k.plantAt - ahead) / Math.max(1, k.plantAt - k.grownAt)));
+        s.tree.fade = Math.min(1, Math.max(0, (k.plantAt - ahead) / 90)) * Math.min(1, p.here * 1.5);
       }
-      const r = p.rails(t.d);
-      const x = t.side < 0 ? r.left - t.off : r.right + t.off;
-      t.tree.mesh.position.set(x, 0, -ahead);
-      t.tree.grow = Math.min(1, Math.max(0, (k.plantAt - ahead) / Math.max(1, k.plantAt - k.grownAt)));
-      t.tree.fade = Math.min(1, Math.max(0, (k.plantAt - ahead) / 90)) * Math.min(1, p.here * 1.5);
+    }
+    for (const [id, s] of this.shown) {
+      if (wanted.has(id)) continue;
+      this.group.remove(s.tree.mesh);
+      s.tree.dispose();
+      this.shown.delete(id);
     }
   }
 
-  private plant(d: number, levels: number, height: number): void {
+  /** A planting's tree: its own shape from Ed's ranges, from its id, changed towards a pole as `p` nears the transition. */
+  private build(pl: Planting, lane: number): CrystalTree {
     const k = groveKnobs;
     const t0 = performance.now();
-    const seed = 7919 * ++this.count + 17;
-    const pick = pickTree(seed, k.levels || levels, height * k.scale, { ...TREE_RANGES, film: [groveGlass.film, Math.max(groveGlass.film, groveGlass.filmMax)] }, k.roots);
-    const tree = new CrystalTree(this.material, pick.tree, pick.roots ? { ...pick.roots, mute: 0.47, lead: 0.15 } : undefined);
+    const u = pl.p;
+    const levels = Math.round(lerp(k.levelsFrom, k.levelsTo, u));
+    const pick = pickTree(pl.id * 7919 + 17, levels, lerp(k.heightFrom, k.heightTo, u), { ...TREE_RANGES, film: [groveGlass.film, Math.max(groveGlass.film, groveGlass.filmMax)] }, k.roots);
+    const o = pick.tree;
+    o.lift = lerp(o.lift ?? 0.6, k.liftTo, u);
+    o.spread = (o.spread ?? 0.7) * lerp(1, k.spreadTo, u);
+    o.width = lerp(o.width ?? 2, k.widthTo, u);
+    // (in a lane, its trunk fits the lane: the trunk is what hits)
+    if (pl.pole !== undefined) o.girth = Math.min(o.girth ?? 0.075, (k.trunkInLane * lane * 0.5) / Math.max(1, o.height));
+    const tree = new CrystalTree(this.material, o, pick.roots ? { ...pick.roots, mute: 0.47, lead: 0.15 } : undefined);
     tree.filmShift = pick.film - (this.material.uniforms.uFilm.value as number);
-    tree.mesh.rotation.y = rand(this.rng) * Math.PI * 2;
+    tree.mesh.rotation.y = ((pl.id * 2654435761) % 6283) / 1000;
     tree.grow = 0;
-    const side: -1 | 1 = k.side === 'left' ? -1 : k.side === 'right' ? 1 : rand(this.rng) < 0.5 ? -1 : 1;
-    this.group.add(tree.mesh);
-    this.trees.push({ tree, d, side, off: range(this.rng, k.near, Math.max(k.near, k.far)) });
     this.lastBuildMs = performance.now() - t0;
+    return tree;
   }
 }
