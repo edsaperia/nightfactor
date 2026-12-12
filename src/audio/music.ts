@@ -190,6 +190,8 @@ export class Music {
   private starPhase: 'off' | 'on' | 'fall' = 'off';
   /** bars since the lead landed (its filter opens over the first eight) */
   private starBar = 0;
+  /** the starfield lead's generated melody's seed: one tune a run (the lead lab rolls a new one) */
+  leadSeed = (Math.random() * 0xffffffff) >>> 0;
   private dnbDrive!: WaveShaperNode;
   /** the bass's overdrives, one for each gear, and the growl their curve was made for */
   private drives: WaveShaperNode[] = [];
@@ -862,7 +864,8 @@ export class Music {
       this.star.impact(plan.beats[0]);
     }
     if (this.starPhase === 'on' || this.starPhase === 'fall') {
-      this.star.bar(plan, place, chord, st.hyperMode, st.starLead, this.starBar++, this.starPhase === 'fall');
+      // (the generated melody: a new set of four phrases every 16 bars, from this run's seed)
+      this.star.bar(plan, place, chord, st.hyperMode, st.starLead, this.starBar++, this.starPhase === 'fall', { seed: this.leadSeed, set: Math.floor(hb / 16) });
     }
   }
 

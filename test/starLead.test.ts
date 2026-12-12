@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MODE_SECTIONS, type Mode } from '../src/audio/harmony';
-import { fitNotes, STAR_MELODY_NAMES, starNotes, starPhrase, starPlace } from '../src/audio/starLead';
+import { fitNotes, generatedPhrase, STAR_MELODY_NAMES, starNotes, starPhrase, starPlace } from '../src/audio/starLead';
 
 describe('the starfield lead (src/audio/starLead.ts)', () => {
   it('follows hyperspace\'s chords: four bars a chord, each 32-bar section twice through its four', () => {
@@ -101,6 +101,39 @@ describe('the starfield lead (src/audio/starLead.ts)', () => {
     expect(fitNotes([[0, 4, 69], [4, 4, 88]], { low: 33, high: 96 }, 'minor').map((n) => n[2])).toEqual([57, 76]);
     // (limits above it lift it the least way)
     expect(fitNotes([[0, 4, 69], [4, 4, 88]], { low: 69, high: 90 }, 'minor').map((n) => n[2])).toEqual([69, 88]);
+  });
+
+  it('generates sets of four rising phrases, each starting higher than the last (Ed, 2026-12-12)', () => {
+    const pcs = [9, 11, 0, 2, 4, 5, 7];
+    let over = 0;
+    let phrases = 0;
+    for (let seed = 1; seed <= 300; seed++) {
+      for (let set = 0; set < 4; set++) {
+        const sec = set % 2 === 0 ? 0 : 1;
+        const pass = Math.floor(set / 2) % 2;
+        let lastStart = -Infinity;
+        for (let slot = 0; slot < 4; slot++) {
+          const notes = generatedPhrase(seed * 7919, set, sec, slot, pass, 'minor');
+          expect(notes.map(([s, l]) => [s, l])).toEqual(starPhrase(0, sec, slot, pass).map(([s, l]) => [s, l]));
+          expect(notes[0][2]).toBeGreaterThan(lastStart);
+          lastStart = notes[0][2];
+          for (let i = 1; i < notes.length; i++) expect(notes[i][2]).toBeGreaterThan(notes[i - 1][2]);
+          const chord = MODE_SECTIONS.minor[sec].chords[slot * 2];
+          const tones = chord.tones.map((t) => (chord.root + t) % 12);
+          for (const [s, l, d] of notes) {
+            expect(d).toBeGreaterThanOrEqual(0);
+            if (s % 16 === 0 && l >= 8) expect(tones).toContain(pcs[d % 7]);
+          }
+          phrases++;
+          if (notes.some((n) => n[2] > 11)) over++;
+        }
+      }
+      // (the same seed and set: the same notes, so a bar drawn again sounds as before)
+      expect(generatedPhrase(seed, 3, 1, 2, 0, 'minor')).toEqual(generatedPhrase(seed, 3, 1, 2, 0, 'minor'));
+    }
+    // (always within the written range, A4 to E6, so the limits never fold a note out of its rise)
+    expect(over / phrases).toBe(0);
+    expect(generatedPhrase(1, 0, 0, 0, 0, 'minor')).not.toEqual(generatedPhrase(2, 0, 0, 0, 0, 'minor'));
   });
 });
 

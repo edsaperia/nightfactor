@@ -9,7 +9,7 @@
  */
 import { masterLimiter } from './audio/masterLimiter';
 import { Music } from './audio/music';
-import { noteName, STAR_MELODY_NAMES, STAR_TAKE_RANGES, STAR_TAKES, type StarTake } from './audio/starLead';
+import { GENERATED, noteName, STAR_MELODY_NAMES, STAR_TAKE_RANGES, STAR_TAKES, type StarTake } from './audio/starLead';
 import { defaultMusicSettings } from './audio/tempo';
 import { gapFor, Whisper } from './audio/whisper';
 
@@ -20,8 +20,8 @@ const PRESETS: Record<Preset, StarTake> = {
   harsh: { ...STAR_TAKES.harsh },
   raw: { ...STAR_TAKES.raw },
 };
-// (v3: the harsh take is Ed's own, rising, between A3 and E5, so it starts there rather than from what was saved)
-const STORE = 'nightfactor.leadlab.v3';
+// (v4: the harsh take is Ed's own, generated, between A3 and E5, so it starts there rather than from what was saved)
+const STORE = 'nightfactor.leadlab.v4';
 
 /** The take being tuned: written into the harsh take in place, which the music plays (it lays each bar 0.35 s ahead). */
 const take = STAR_TAKES.harsh;
@@ -73,6 +73,12 @@ $('groups').innerHTML = GROUPS.map(
 
 // The melodies: buttons, not a slider (the sound's presets leave the melody as chosen).
 $('melodies').innerHTML = STAR_MELODY_NAMES.map((name, i) => `<button data-melody="${i}">${String.fromCharCode(65 + i)}: ${name}</button>`).join('');
+// A new seed for the generated melody (and it chosen): heard from the next bar, a new set of four phrases from the next set.
+$('newTune').addEventListener('click', () => {
+  if (music) music.leadSeed = (Math.random() * 0xffffffff) >>> 0;
+  take.melody = GENERATED;
+  sync();
+});
 $('melodies').addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-melody]');
   if (!b) return;
