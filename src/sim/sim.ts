@@ -381,6 +381,11 @@ export interface Obstacle {
   /** the puzzle field: one of this jump's awkward poles (its ramp's id; puzzlePoles) */
   guide?: number;
   /**
+   * with arches: a thing of the city's standing (or riding) where the strip's ribbon already is, from archEntryClear
+   * before the strip's start on: it meets nothing and is faded away (Ed, 2026-12-12)
+   */
+  ghost?: true;
+  /**
    * one thing of a column (tuning.coneEvery): the column's id, what it is a column of, its lane's place in the column (0
    * or 1), and its place along that lane (0 the nearest)
    */
@@ -1131,6 +1136,13 @@ export function step(
   moveRiders(s, t);
   moveWalkers(s, t);
   moveFeet(s, t, events);
+  // With arches, nothing of the city's on the strip's ribbon: what is already there, or rides in, is a ghost from then on
+  // (it hits nothing, and the drawing fades it away).
+  if (t.hyperspaceArches && s.hyperspace.length) {
+    for (const o of s.obstacles) {
+      if (!o.ghost && o.kind !== 'pole' && s.hyperspace.some((x) => o.d >= x.from - t.archEntryClear && o.d < x.to)) o.ghost = true;
+    }
+  }
   if (live()) collide(s, t, events);
   passWalls(s);
   if (t.hyperspace) planHyperspace(s, t);
@@ -1706,7 +1718,7 @@ function collide(s: SimState, t: Tuning, events: SimEvent[]): void {
   const gone = new Set<number>();
 
   for (const o of s.obstacles) {
-    if (o.passed) continue;
+    if (o.passed || o.ghost) continue;
     // A raised foot not yet stomped, or one lifted, is no obstacle (tuning.mechStomp, mechLift).
     if (footOpen(o)) {
       if (o.d - s.dist <= -(t.bikeHalfLength + OBSTACLE_SHAPE[o.kind].halfLength * OBSTACLE_SCALE)) o.passed = true;

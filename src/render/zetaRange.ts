@@ -70,6 +70,7 @@ const YAW = THREE.MathUtils.degToRad(33);
  * keeps its place over the gap the road makes between the towers.
  */
 const BEND_DEPTH = 290;
+const FORWARD = new THREE.Vector3(0, 0, -1);
 
 /** The σ of each column of the grid: finer round the critical line, where the spires are. */
 function gridSigmas(): number[] {
@@ -324,6 +325,35 @@ export class ZetaRange {
    * @param dist metres ridden this run
    * @param amount `look.zetaRange`: 0 draws nothing (and computes nothing), 1 the whole range
    */
+  /**
+   * In hyperspace with arches the range is the strip's horizon (Ed, 2026-12-12: "a kind of pink horizon ... I quite like
+   * it but it needs to line up with the vanishing point of the ribbon"): turned about the camera so that the level line
+   * straight ahead, where its base lies, points where the ribbon goes (`aim`, in the camera's frame; view.ts roadAim),
+   * by `k` (0 as in the city, 1 wholly). Null or 0: where it always stood.
+   */
+  pin(camera: THREE.Camera, aim: THREE.Vector3 | null, k: number): void {
+    if (!aim || !(k > 0)) {
+      if (this.pinned) {
+        this.mesh.position.copy(NEAR);
+        this.mesh.quaternion.copy(this.baseQ);
+        this.pinned = false;
+      }
+      return;
+    }
+    this.pinned = true;
+    const dir = this.pinDir.copy(aim).applyQuaternion(camera.quaternion).normalize();
+    this.pinQ.setFromUnitVectors(FORWARD, dir);
+    if (k < 1) this.pinQ.copy(this.pinI).slerp(this.pinTo.setFromUnitVectors(FORWARD, dir), k);
+    this.mesh.quaternion.copy(this.pinQ).multiply(this.baseQ);
+    this.mesh.position.copy(NEAR).sub(camera.position).applyQuaternion(this.pinQ).add(camera.position);
+  }
+  private pinned = false;
+  private readonly baseQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, YAW, 0));
+  private readonly pinQ = new THREE.Quaternion();
+  private readonly pinTo = new THREE.Quaternion();
+  private readonly pinI = new THREE.Quaternion();
+  private readonly pinDir = new THREE.Vector3();
+
   update(dist: number, amount: number): void {
     if (!(amount > 0)) {
       this.mesh.visible = false;

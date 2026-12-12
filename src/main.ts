@@ -407,6 +407,8 @@ if (params.has('cycle')) {
   const c = (params.get('cycle') ?? '').split(',').map(Number).filter((k) => Number.isInteger(k) && k >= 1 && k <= 9);
   tuning.puzzleCycle = c.length ? c : null;
 }
+// (with arches, the ribbon's shape as Ed set it from the effects menu, 2026-12-12: long sweeps, slight rises and dives, no bow, twist, rolls or road curve)
+if (tuning.hyperspaceArches) Object.assign(look.puzzleShape, { sweep: 0.5, bow: 0, twist: 0, roll: 0, dive: 0.1, bend: 0, bendRate: 0.15 });
 if (params.get('ribbon') === 'flat') Object.assign(look.puzzleShape, { sweep: 0, bow: 0, twist: 0, roll: 0, dive: 0, bend: 0 });
 // ?effects=1: the ribbon's effects menu, − and + for each of its shapes and the strip's pole density (puzzleSliders.ts; Ed, 2026-12-12)
 if (params.has('effects')) attachPuzzleSliders(look.puzzleShape, tuning as unknown as Record<string, unknown>);

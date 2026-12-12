@@ -176,6 +176,8 @@ interface Visual {
   bikeHolder: THREE.Group | null;
   arrow: THREE.Sprite | null;
   lastLane: number;
+  /** how far a ghost has faded away (Obstacle.ghost: 0 not at all, 1 gone), sinking out of sight */
+  ghost?: number;
   lean: number;
   /** a fighting pair placed on purpose (tuning.duelPairs): the obstacle it fights */
   duel?: number;
@@ -1481,6 +1483,8 @@ float lightLevel(float b) {
         v.lit = undefined;
         v.group.visible = true;
         v.lastLane = o.lane;
+        // (one that is a ghost before it is ever drawn never shows)
+        v.ghost = o.ghost ? 1 : 0;
         v.lean = 0;
         v.lastV = o.v;
         v.braking = 0;
@@ -1511,6 +1515,12 @@ float lightLevel(float b) {
       const at = place(o);
       v.group.position.set(at.x, at.y, -(o.d - dist));
       v.group.visible = !at.hidden;
+      // A ghost (the city's, where the strip's ribbon already is) sinks away over half a second and is gone.
+      if (o.ghost) {
+        v.ghost = Math.min(1, (v.ghost ?? 0) + dt / 0.5);
+        v.group.position.y -= 16 * v.ghost * v.ghost;
+        if (v.ghost >= 1) v.group.visible = false;
+      } else v.ghost = 0;
       // Built large, but never wider than its lane.
       const hz = this.hz.uHazard.value;
       if (o.kind !== 'rider') {

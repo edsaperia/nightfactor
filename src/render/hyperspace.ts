@@ -1616,6 +1616,10 @@ export interface HyperspaceScene {
   floor?: boolean;
   /** a wipeout's fade back to the city waits (the floor is still sliding under the road: view.ts laneShift) */
   holdWipe?: boolean;
+  /** how much of the vortex is drawn (1 all; with arches it comes in with the bikes' speed: view.ts backdropMix) */
+  vortexShare?: number;
+  /** the floor alone: how far it stands off the strip's swing at d (view.ts floorBend: straight on while a split is ahead) */
+  floorBendAt?: (d: number) => number;
   /** how far sideways the whole strip is swung at d, a split's halves curving apart equally (view.ts splitBend): added to its turn across */
   bendAt?: (d: number) => number;
   /** where a lane of the floor lies across (the corridor's own place, apart from laneToX while a moved corridor settles) */
@@ -2115,7 +2119,7 @@ export class Hyperspace {
    * it is drawn while the strip is not yet, and eases away if a wipeout forgets the strip coming.
    */
   private drawVortex(p: HyperspaceScene): void {
-    const sky = this.horizon;
+    const sky = this.horizon * (p.vortexShare ?? 1);
     this.vortex.visible = sky > 0.01;
     this.speed = p.speed;
     if (this.vortex.visible) this.placeVortex(p.dist, p.score, p.dt);
@@ -2213,7 +2217,8 @@ export class Hyperspace {
       // (one floor across the corridor, whatever your road's lanes: Ed, 2026-12-11, "one flat floor and roads are just lane dots")
       const e = floor ? { left: floor[0] + 0.5 - FLOOR_MARGIN, right: floor[1] - 0.5 + FLOOR_MARGIN } : edgesAt(p.road, d);
       const fx = floor && p.floorToX ? p.floorToX : p.laneToX;
-      this.main.set(i, fx(e.left - 0.5), fx(e.right + 0.5), p.lift(d) - 0.02, -a, e.right - e.left + 1, alpha, e.left - 0.5);
+      const fb = floor ? p.floorBendAt?.(d) ?? 0 : 0;
+      this.main.set(i, fx(e.left - 0.5) + fb, fx(e.right + 0.5) + fb, p.lift(d) - 0.02, -a, e.right - e.left + 1, alpha, e.left - 0.5);
     }
     this.main.done(anyMain, edgeK > 0 && !p.flat);
     const splits = p.aux.filter((a) => a.kind === 'split' && a.d < dist + AHEAD_MAX && a.d > dist - 400).slice(0, this.branches.length);
@@ -2537,8 +2542,9 @@ export class Hyperspace {
     // (across your road; or on one floor across the corridor's field, as the floor itself is coloured)
     const fl = p.floor && p.field && p.floorToX ? p.field : null;
     const e = edgesAt(p.road, d);
-    const l = fl ? p.floorToX!(fl[0]) : p.laneToX(e.left - 0.5);
-    const r = fl ? p.floorToX!(fl[1]) : p.laneToX(e.right + 0.5);
+    const fb = fl ? p.floorBendAt?.(d) ?? 0 : 0;
+    const l = fl ? p.floorToX!(fl[0]) + fb : p.laneToX(e.left - 0.5);
+    const r = fl ? p.floorToX!(fl[1]) + fb : p.laneToX(e.right + 0.5);
     const sigma = Math.min(1, Math.max(0, (x - l) / Math.max(1e-3, r - l)));
     const k = Math.floor((this.tAt(d) - T0) / DT);
     const base = (((k - this.rowBase) % ROWS) + ROWS) % ROWS * COLS * 4 + Math.round(colAt(sigma)) * 4;

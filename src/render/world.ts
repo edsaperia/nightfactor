@@ -1377,7 +1377,11 @@ export class World {
     let g = this.awayGlide;
     if (!g || g.d !== split.d) g = this.awayGlide = { d: split.d, w: target };
     g.w = target > g.w ? Math.min(target, g.w + dt / FURNITURE_GLIDE) : Math.max(target, g.w - dt / FURNITURE_GLIDE);
-    const w = THREE.MathUtils.smoothstep(g.w, 0, 1);
+    // (a split in the strip with arches is a fixed Y: neither half's place depends on which the bikes are lined up for,
+    // so nothing glides across when they change; Ed, 2026-12-12, "the upcoming track switches when I go across the
+    // splitting lane")
+    const quick = !!this.quickSplits?.some((x) => split!.d >= x.from && split!.d < x.to);
+    const w = quick ? target : THREE.MathUtils.smoothstep(g.w, 0, 1);
     // How far each branch must go, from its widest (once its own joining road is in): the same whichever draws it.
     const centre = (this.laneCount - 1) / 2 + this.laneOrigin;
     const reachOf = (lanes: { left: number; right: number }, side: -1 | 1) =>
@@ -1388,7 +1392,7 @@ export class World {
     reach[mine] = reachOf(yours, mine === 'left' ? -1 : 1);
     reach[theirs] = reachOf(split.joined ?? split, split.side);
     this.leaving = { d: split.d, mine, share: { left: w, right: 1 - w }, reach, road: view.road };
-    this.awayStart = this.quickSplits?.some((x) => split!.d >= x.from && split!.d < x.to) ? 0 : AWAY_START;
+    this.awayStart = quick ? 0 : AWAY_START;
   }
 
   /**

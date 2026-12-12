@@ -243,4 +243,26 @@ describe('hyperspace as forks and arches (tuning.hyperspaceArches)', () => {
     expect(gaps.filter((g) => g < 900).length).toBeGreaterThan(2);
     expect(gaps.filter((g) => g > 1400).length).toBeGreaterThan(2);
   });
+
+  it('makes ghosts of the city\'s things where the ribbon already is: from archEntryClear before the strip, they hit nothing', () => {
+    let ghosts = 0, hits = 0;
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      const s: SimState = createState(seed, t);
+      for (let i = 0; i < 12 / STEP; i++) {
+        const x = s.hyperspace[0];
+        const ev = step(s, [], t);
+        if (!x) continue;
+        for (const o of s.obstacles) {
+          if (o.kind === 'pole') continue;
+          const inZone = o.d >= x.from - t.archEntryClear && o.d < x.to;
+          expect(!!o.ghost, `seed ${seed}: ${o.kind} at ${(o.d - x.from).toFixed(0)} m from the start`).toBe(inZone || !!o.ghost);
+          if (inZone) expect(o.ghost).toBe(true);
+          if (o.ghost) ghosts++;
+        }
+        for (const e of ev) if ((e.type === 'hit' || e.type === 'smash') && e.obstacle.ghost) hits++;
+      }
+    }
+    expect(ghosts).toBeGreaterThan(0);
+    expect(hits).toBe(0);
+  });
 });

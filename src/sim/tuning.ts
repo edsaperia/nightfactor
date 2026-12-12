@@ -544,7 +544,7 @@ export const tuning = {
    * `hyperspaceSpeedEase` seconds. Off: as before (the game switches it on while it is tried).
    */
   hyperspaceSpeed: false,
-  hyperspaceSpeedEntry: 90,
+  hyperspaceSpeedEntry: 120,
   hyperspaceSpeedFinal: 270,
   hyperspaceSpeedShape: 0,
   hyperspaceSpeedEase: 3,
@@ -579,6 +579,13 @@ export const tuning = {
   archPoleShare: 0.2,
   /** seconds of riding before the strip's end kept calm with arches: no poles, and no fork reaching into it (Ed, 2026-12-11: "Make the entry and exit calm") */
   archExitCalmSeconds: 4,
+  /**
+   * Metres before a strip's start from which, with arches, nothing of the city's stands in the bikes' way (Ed,
+   * 2026-12-12: "City obstacles should [not] appear after going into hyperspace; if they've already been drawn, fade
+   * them out and make them not collide with you"): the ribbon is drawn from this far before the start (hyperspace.ts
+   * THIN_IN), so that is where hyperspace begins to the eye. What is there is a ghost (Obstacle.ghost).
+   */
+  archEntryClear: 320,
   /**
    * Metres from one split in the strip to the next, with arches, each gap drawn afresh between these (Ed, 2026-12-12:
    * "I want the frequency to vary. The current distance feels quite long but is okay for the very top of the range. You
