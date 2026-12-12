@@ -60,6 +60,8 @@ const MAX_RINGS = 160;
  */
 const SUNK_BURST_GROW = 1.9;
 const PLUS_WHITE = new THREE.Color(1, 1, 1);
+/** an arch's +1 unlit: the grey of the number over an obstacle the bikes can ride through */
+const PLUS_GREY = new THREE.Color(0.42, 0.44, 0.5);
 /** an arch's burst: how far it grows, and how bright it flashes (times a ring's) */
 const ARCH_BURST_GROW = 1.35;
 const ARCH_BURST = 0.3;
@@ -224,15 +226,19 @@ void main() {
   bool archRow = vSides < -1.5;
   float aL = 0.0;
   float aR = 0.0;
-  // (and, plus 4, the whole arch glowing in the hazard colour while the bikes are too many to fit it: Ed, 2026-12-12)
+  // (and a side glows in the hazard colour, plus 4 its left and plus 8 its right, while the formation overlaps that edge:
+  // bikes in the arch's lanes and bikes beyond that edge of it, across the split; Ed, 2026-12-12. Only that side.)
   float aWide = 0.0;
   if (archRow) {
     uColor = uColorBase;
     float f = vFill - 3.0;
-    aWide = step(3.5, f);
-    f -= 4.0 * aWide;
+    float hR = step(7.5, f);
+    f -= 8.0 * hR;
+    float hL = step(3.5, f);
+    f -= 4.0 * hL;
     aR = step(1.5, f);
     aL = step(0.5, f - 2.0 * aR);
+    aWide = vQ.x < 0.0 ? hL : hR;
     if (aWide > 0.5) uColor = uHazard;
   }
   float sideLit = archRow && aWide < 0.5 ? (vQ.x < 0.0 ? aL : aR) : 0.0;
@@ -345,23 +351,20 @@ export class RingRows {
   private archLabel(x: number, y: number, z: number, fade: number, fill: number): void {
     if (this.labelUsed) return;
     this.labelUsed = true;
-    // Its states (Ed, 2026-12-12: "a dormant state and a lit state"): dormant, dim in the arch's own colour; half lit, one
-    // side of the arch filled, brighter and part way to white; lit, both sides, white and larger; and a warning in the
-    // hazard colour while the bikes are too many for the arch.
-    const wide = fill >= 7;
-    const both = !wide && fill === 6;
-    const half = !wide && (fill === 4 || fill === 5);
+    // Its states (Ed, 2026-12-12): unlit, grey like the number over an obstacle smaller than you; half lit, one side of
+    // the arch filled, part way to white; lit, both sides, bright white like the arch (its glow less than the arch's,
+    // the sprite at white and no more) and larger. Unlit too while the formation overlaps an edge of the arch.
+    const both = fill === 6;
+    const half = fill === 4 || fill === 5;
     this.plus.position.set(x, y, z);
     // (larger: Ed, 2026-12-12; it was 1.15 to 1.6 lanes across)
     const w = this.laneWidth * (both ? 3.4 : half ? 2.9 : 2.5);
     this.plus.scale.set(w, w * 0.5, 1);
     const m = this.plus.material;
-    const base = this.mat.uniforms.uColorBase.value as THREE.Color;
-    if (wide) m.color.copy(this.mat.uniforms.uHazard.value as THREE.Color);
-    else if (both) m.color.setRGB(1, 1, 1);
-    else if (half) m.color.copy(base).lerp(PLUS_WHITE, 0.5);
-    else m.color.copy(base);
-    m.opacity = fade * (wide ? 0.95 : both ? 1 : half ? 0.75 : 0.4);
+    if (both) m.color.setRGB(1, 1, 1);
+    else if (half) m.color.copy(PLUS_GREY).lerp(PLUS_WHITE, 0.5);
+    else m.color.copy(PLUS_GREY);
+    m.opacity = fade * (both ? 1 : half ? 0.8 : 0.6);
   }
 
   /** The bikes went through a ring row's last ring (the +1), in the lane at x: a ring of its light bursts round them. */
@@ -441,7 +444,7 @@ export class RingRows {
         // (square blocks: sharp corners, nothing slanted; Ed, 2026-12-12. The 1 is a stem with a short level flag.)
         x.fillStyle = '#ffffff';
         x.shadowColor = 'rgba(255,255,255,.85)';
-        x.shadowBlur = 10;
+        x.shadowBlur = 5;
         const T = 15;
         // the plus
         x.fillRect(62, 66 - T / 2, 52, T);
@@ -509,10 +512,15 @@ export class RingRows {
       // (an arch: 3, plus 1 while a bike is in its left edge lane and none beyond it, plus 2 likewise on the right)
       const archFill = () => {
         const hi = r.lane + (r.span ?? 1) - 1;
-        const L = bikeLanes.some((l) => Math.abs(l - r.lane) < 0.5) && !bikeLanes.some((l) => l < r.lane - 0.5);
-        const R = bikeLanes.some((l) => Math.abs(l - hi) < 0.5) && !bikeLanes.some((l) => l > hi + 0.5);
-        // (plus 4 while the bikes are too many to fit it, however they stand: it glows in the hazard colour)
-        return 3 + (L ? 1 : 0) + (R ? 2 : 0) + (bikeLanes.length > (r.span ?? 1) ? 4 : 0);
+        const inside = bikeLanes.some((l) => l > r.lane - 0.5 && l < hi + 0.5);
+        const pastL = bikeLanes.some((l) => l < r.lane - 0.5);
+        const pastR = bikeLanes.some((l) => l > hi + 0.5);
+        // (the formation overlaps an edge of the arch, across the split: that side glows in the hazard colour, plus 4 the
+        // left and plus 8 the right, and nothing of the arch is lit)
+        if (inside && (pastL || pastR)) return 3 + (pastL ? 4 : 0) + (pastR ? 8 : 0);
+        const L = bikeLanes.some((l) => Math.abs(l - r.lane) < 0.5) && !pastL;
+        const R = bikeLanes.some((l) => Math.abs(l - hi) < 0.5) && !pastR;
+        return 3 + (L ? 1 : 0) + (R ? 2 : 0);
       };
       const fillState = r.arch ? archFill() : !r.span || r.span < 2 || filled === 0 ? 0 : exact ? 2 : 1;
       // through it with only some lanes filled: it flashes red, as a paid one does blue (the rules' +1 bursts it: burst())
