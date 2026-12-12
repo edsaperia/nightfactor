@@ -93,7 +93,7 @@ export const look = {
   fringe: 1,
   /**
    * Your riders' chromatic aberration as they reform in hyperspace (Ed, 2026-12-12; `?ca=0` off): how strong (1 the
-   * default: about 14 px at the start on a 720 px tall frame, settling over CA.settle seconds).
+   * default: red and blue each about a rider's width off at the start, settling over CA.settle seconds).
    */
   ca: 1,
   vignette: 1,
@@ -525,11 +525,11 @@ const CRANE_FOCUS = 160;
 const DOF_MAX = 0.0025;
 
 /**
- * The riders' chromatic aberration as they reform in hyperspace (look.ca; lens.ts CA_GLSL): the split at the start, as
- * a share of the frame's height (14 px on 720), settling to nothing over `settle` seconds (eased out), with a light
+ * The riders' chromatic aberration as they reform in hyperspace (look.ca; lens.ts CA_GLSL): the split at the start, in
+ * riders' widths on the screen (each colour that far off), settling to nothing over `settle` seconds (eased out), with a light
  * flicker (`flicker` of it, on a fixed beat from the clock, so seeded runs are untouched).
  */
-export const CA = { start: 14 / 720, settle: 0.35, flicker: 0.3 };
+export const CA = { start: 1, settle: 0.35, flicker: 0.3 };
 /**
  * how much of the formation's own speed a following bike matches outright: below 1, so it is still
  * a little behind when the line stops and eases in rather than running past its lane
@@ -969,6 +969,8 @@ export class View {
       return;
     }
     // The riders' box on the screen, from each rider's own bounds.
+    let widths = 0;
+    let riders = 0;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     const box = this.caBox;
     const c = this.caCorner;
@@ -977,10 +979,26 @@ export class View {
         if (!r.bike.group.visible) continue;
         box.setFromObject(r.bike.group);
         if (box.isEmpty()) continue;
+        // As tall and wide as the rider will stand once gathered (it gathers out of light from the feet up).
+        const g = r.bike.group;
+        const k = g.getWorldScale(c).y / Math.max(1e-6, g.scale.y);
+        const tall = r.bike.height * k;
+        const half = Math.max((box.max.x - box.min.x) / 2, tall * 0.2);
+        const mid = (box.min.x + box.max.x) / 2;
+        box.max.y = Math.max(box.max.y, box.min.y + tall);
+        box.min.x = Math.min(box.min.x, mid - half);
+        box.max.x = Math.max(box.max.x, mid + half);
+        let rx0 = Infinity, rx1 = -Infinity;
         for (let k = 0; k < 8; k++) {
           c.set(k & 1 ? box.max.x : box.min.x, k & 2 ? box.max.y : box.min.y, k & 4 ? box.max.z : box.min.z).project(this.camera);
           if (c.z > 1) continue;
           x0 = Math.min(x0, c.x); x1 = Math.max(x1, c.x); y0 = Math.min(y0, c.y); y1 = Math.max(y1, c.y);
+          rx0 = Math.min(rx0, c.x); rx1 = Math.max(rx1, c.x);
+        }
+        // its width on the screen (a share of the frame's), for the split's size
+        if (rx1 > rx0) {
+          widths += (rx1 - rx0) / 2;
+          riders++;
         }
       }
     }
@@ -990,13 +1008,12 @@ export class View {
     }
     const ease = (1 - t) * (1 - t);
     const beat = Math.floor(this.caAge * 30) % 3 === 1 ? 1 - CA.flicker : 1;
-    const amount = look.ca * CA.start * ease * beat / Math.max(0.1, this.camera.aspect);
+    // About a rider's width (the riders' average on the screen) at the start (Ed, 2026-12-12: "make it clearly visible - the
+    // aberration should be around the width of a rider").
+    const amount = look.ca * CA.start * (riders ? widths / riders : 0.03) * ease * beat;
     for (const u of outputs) {
       u.uCA.value = amount;
-      // (a margin round the box, so the fringes past the riders' edges are not cut off)
-      const mx = amount * 4;
-      const my = amount * 4 * this.camera.aspect;
-      u.uCARect.value.set(x0 * 0.5 + 0.5 - mx, y0 * 0.5 + 0.5 - my, x1 * 0.5 + 0.5 + mx, y1 * 0.5 + 0.5 + my);
+      u.uCARect.value.set(x0 * 0.5 + 0.5, y0 * 0.5 + 0.5, x1 * 0.5 + 0.5, y1 * 0.5 + 0.5);
     }
   }
   private spareRoots: { root: THREE.Group; label: THREE.Sprite; under: THREE.Mesh }[] = [];

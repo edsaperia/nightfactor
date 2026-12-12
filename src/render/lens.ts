@@ -30,8 +30,9 @@ const DOF_CAP_PX = 3;
 /**
  * Chromatic aberration on your riders as they reform in hyperspace (Ed, 2026-12-12: "When you switch numbers in
  * hyperspace, there should be a brief chromatic aberration effect on your riders as they reform"). Inside the riders'
- * box on the screen (`uCARect`: x0, y0, x1, y1 in 0..1, feathered at its edges), red is read from one side and blue from
- * the other, `uCA` of the width apart, a little of the green lifted (its cyan fringe) half as far up: the difference
+ * box on the screen (`uCARect`: x0, y0, x1, y1 in 0..1, fading out softly past it), red is read from one side and blue from
+ * the other, each `uCA` of the width off (about a rider's width: a red ghost on one side, a blue one on the other),
+ * a little of the green moved a quarter as far (its cyan fringe): the difference
  * from the frame as it is, to add to the colour. Shared by the lens and the plain output pass (view.ts), so it is
  * there at every quality; one more uniform in each, no program of its own.
  */
@@ -39,14 +40,13 @@ export const CA_GLSL = /* glsl */ `
   uniform float uCA;
   uniform vec4 uCARect;
   vec3 caSplit(sampler2D src, vec2 uv, vec3 here) {
-    vec2 size = max(uCARect.zw - uCARect.xy, vec2(1e-4));
-    vec2 q = (uv - uCARect.xy) / size;
-    vec2 feather = vec2(uCA * 3.0) / size + 0.04;
-    float m = smoothstep(0.0, feather.x, q.x) * smoothstep(0.0, feather.x, 1.0 - q.x) * smoothstep(0.0, feather.y, q.y) * smoothstep(0.0, feather.y, 1.0 - q.y);
+    // Whole inside the box, fading out over one and a half splits outside it (so no edge of the box is seen).
+    vec2 out2 = max(max(uCARect.xy - uv, uv - uCARect.zw), 0.0);
+    float m = 1.0 - smoothstep(0.0, uCA * 1.5, max(out2.x, out2.y * 0.6));
     if (m <= 0.0) return vec3(0.0);
     vec2 off = vec2(uCA, 0.0);
     float r = texture2D(src, uv + off).r;
-    float g = texture2D(src, uv + vec2(-uCA * 0.5, uCA * 0.35)).g;
+    float g = texture2D(src, uv + vec2(-uCA * 0.25, uCA * 0.12)).g;
     float b = texture2D(src, uv - off).b;
     return m * (vec3(r, mix(here.g, g, 0.5), b) - here);
   }
