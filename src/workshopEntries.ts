@@ -5,6 +5,7 @@
  * derived here from the catalogue, the tuning, the stages' tables and the default obstacle mix, never hand-written
  * per model, so a change to the game changes the workshop with it (test/workshop.test.ts holds it to that).
  */
+import { FOOT_BUILDS } from './render/mechBuilds';
 import { CATALOGUE, GIANTS, MECH_VARIANTS, WALKER_VARIANTS, ROADSIDE_MECH, RUNNING_CARS, variantsFor, HUGE_VARIATIONS, type Variant } from './render/obstacleCatalogue';
 import { BARRICADES, BARRICADE_NAMES, type Barricade } from './render/obstacleKit';
 import { ERAS, LADDER, type Era } from './render/bikeLadder';
@@ -111,10 +112,10 @@ function stageRows(v: Variant, cls: SizeClass): { text: string; any: boolean } {
   return { text: parts.join('. '), any: parts.length > 0 };
 }
 
-const FOOT_DOES = ['stomps on the left', 'stomps on the right', 'lifts on the left', 'lifts on the right'];
+
 /** A foot build's moving foot (0 to 3 standing, 4 to 11 walking with a foot moving, 12 and 13 walking only). */
-const footOf = (b: number) => (b >= 12 ? undefined : { stomp: b % 4 < 2, right: b % 2 === 1 });
-const walkOf = (b: number): 'toward' | 'away' | undefined => (b < 4 ? undefined : b < 8 || b === 12 ? 'toward' : 'away');
+const footOf = (b: number) => FOOT_BUILDS[b].foot;
+const walkOf = (b: number) => FOOT_BUILDS[b].walk;
 
 const CONCEPTS = ['bastion', 'hunker', 'ovoid', 'hunch', 'stilt'];
 const isMechDesign = (id: string) => id.startsWith('mech-');
@@ -167,7 +168,7 @@ function variantFacts(v: Variant, cls: SizeClass, b: number, built: Built, runni
     const hunch = v.id.startsWith('hunch');
     rows.push(['How often', `a two-lane mech piece of the ${CLASS_NAMES[cls].split(' (')[0]}: ${pct(tuning.mechWalk)} of them walk (mechWalk); ${hunch ? 'a third' : 'two thirds'} of those wear the ${hunch ? 'hunchback' : 'siege mech'}, by the piece's dice`]);
     if (walk) rows.push(['Walks', `${walk === 'toward' ? 'toward you' : 'away from you'} at ${tuning.mechWalkSpeed} m/s, at most ${tuning.mechWalkReach} m, halting as its foot makes its last move`]);
-    if (foot) rows.push(['Foot', `${FOOT_DOES[base % 4]} as the bikes come (${tuning.footLead} s ahead): ${foot.stomp ? 'a stomp closes the lane under it (mechStomp)' : 'a lift opens the lane under it (mechLift)'}`]);
+    if (foot) rows.push(['Foot', `${FOOT_BUILDS[base % 4].name} as the bikes come (${tuning.footLead} s ahead): ${foot.stomp ? 'a stomp closes the lane under it (mechStomp)' : 'a lift opens the lane under it (mechLift)'}`]);
     if (walk) switches.push(foot ? [`?${foot.stomp ? 'stomp' : 'lift'}=near${walk === 'away' ? '&walk=away' : ''}`, `a two-lane titan 300 m ahead whose foot ${foot.stomp ? 'stomps' : 'lifts'}, walking ${walk === 'away' ? 'away' : 'toward you'}`] : ['?walk=often', 'every two-lane mech piece that can walks']);
   } else if (WALKER_VARIANTS.includes(v)) {
     view = true;
