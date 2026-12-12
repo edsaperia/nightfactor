@@ -24,7 +24,7 @@ import { Bursts } from './bursts';
 import type { DuelSound } from './duels';
 import { hugeColours } from './hugeColours';
 import { PALETTES } from './palettes';
-import { aside, baseColorOf, live, liveColorVersion, livePrime, primeColor, primeTier } from './colors';
+import { aside, currentPalette, baseColorOf, live, liveColorVersion, livePrime, primeColor, primeTier } from './colors';
 import { HAZARD, obstacleDebris, Obstacles, type BurnCut } from './obstacles';
 import { columnShift } from './coneColumns';
 import { Roadside } from './roadside';
@@ -38,7 +38,8 @@ import { ringScale, RingRows, rowMid, sidesOf } from './rings';
 import { RowLanes } from './rowLanes';
 import { PUZZLE_BLUE } from './puzzleColours';
 import { bend, BEND_START, installBend, keepUntwisted, nearFade, setOnRoad, sinkIntoVoid, twistBow, twistCam, twistOn, twistTable, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP, updateBend, voidCam, voidFade, voidZone } from './bend';
-import { followRoll, Hyperspace, THIN_IN, THIN_OUT } from './hyperspace';
+import { edgesAt, followRoll, Hyperspace, THIN_IN, THIN_OUT } from './hyperspace';
+import { Grove } from './grove';
 import { SURFACES } from './surfaces';
 import { makeLabel } from './labels';
 import { Trail } from './trail';
@@ -75,6 +76,8 @@ import { shareBloomBlurs, shareUnder } from './programShare';
 import { begin as loadBegin, count as loadCount, end as loadEnd } from '../loadProfile';
 
 export const look = {
+  /** the crystal trees in hyperspace, on trial (?crystals; Ed, 2026-12-12; src/render/grove.ts) */
+  crystals: false,
   /** the nearest riders in the sculpted bodies, as rigid pieces (Ed, 2026-12-08, question 487; ?bodies=0 off; src/render/gameBodies.ts) */
   riderBodies: true,
   bloomStrength: 0.42,
@@ -1017,6 +1020,8 @@ export class View {
   /** the live colours the bikes were last painted in (see liveColorVersion) */
   private painted = -1;
   private roadCentre = 0;
+  /** the crystal trees in hyperspace (?crystals) */
+  grove: Grove | null = null;
   /**
    * Lanes everything drawn by lane still stands off its place in the corridor, after the rules moved the corridor to lie
    * round the road (sim.ts rebaseCorridor, a split taken in hyperspace with arches): nothing jumps when the corridor
@@ -1237,6 +1242,10 @@ export class View {
     this.reset(state);
     this.zeta = new ZetaRange();
     this.scene.add(this.zeta.mesh);
+    if (look.crystals) {
+      this.grove = new Grove(currentPalette());
+      this.scene.add(this.grove.group);
+    }
     this.sky = new SkyDome();
     this.scene.add(this.sky.mesh, this.sky.light, this.sky.light.target);
     this.scene.add(this.hyperspace.group, this.hyperspace.skyGroup);
@@ -3650,6 +3659,26 @@ export class View {
     }
     updateBend(this.t.hyperspacePuzzle ? this.bendAlong : dist, look.bend * (this.t.hyperspacePuzzle ? 1 - (1 - look.puzzleShape.bend) * this.hyperspace.here : 1));
     this.drawStrip(state, roads, dist, dt);
+    this.grove?.update({
+      dist, speed: state.speed, here: this.hyperspace.here,
+      onStrip: state.hyperspace.some((x) => dist >= x.from && dist < x.to),
+      // (beside the road and any split's or merge's lanes there, never on them: Ed, 2026-12-12, "we will want to avoid
+      // putting trees on merge and split lanes", "The trees can be by the side of a road, just not on top of it")
+      rails: (d) => {
+        const e = edgesAt(roads.road, d);
+        const bend = this.splitBend(d);
+        let left = this.laneToX(e.left - 0.5) + bend;
+        let right = this.laneToX(e.right + 0.5) + bend;
+        for (const a of roads.aux) {
+          const shift = this.world.awayShift(a, d);
+          if (shift === null || (a.kind === 'split' && d < a.d)) continue;
+          left = Math.min(left, this.laneToX(a.left - 0.5) + shift + bend);
+          right = Math.max(right, this.laneToX(a.right + 0.5) + shift + bend);
+        }
+        return { left, right };
+      },
+      clearOf: (d, margin) => !roads.aux.some((a) => Math.abs(a.d - d) < margin || (a.joined && Math.abs(a.joined.d - d) < margin)),
+    }, dt);
     // (the horizon: the void at the bikes with the lead-in, which starts the moment a strip's start or end is placed)
     const strip = this.hyperspace.horizon;
     pt = perfSlow(pt, 'hyperspace update');

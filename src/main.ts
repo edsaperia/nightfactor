@@ -79,7 +79,9 @@ const newSeed = () => Math.floor(Math.random() * 100000);
 // Development switches: ?seed=3 fixes the barrels, ?score=30 sets the starting
 // score, ?lanes=7 sets the road width, ?skip=200 starts 200 m down the road,
 // ?quality=3 pins the graphics quality (0-3) and stops it adjusting itself.
-const params = new URLSearchParams(location.search);
+// (a build may carry an address of its own, used when the page has none: the crystal trees' trial, published as one file)
+declare const __QUERY__: string;
+const params = new URLSearchParams(location.search || (typeof __QUERY__ === 'string' ? __QUERY__ : ''));
 /** The starting number as the build has it (2): a fresh run after the ending starts there, whatever the address set. */
 const firstStart = tuning.startScore;
 // The settings as the build has them, before the address changes any: the pause screen lists what differs.
@@ -397,6 +399,9 @@ if (params.has('duel')) look.duels = params.get('duel') === 'often' ? 1 : Math.m
 if (params.has('obstaclemotion')) look.obstacleMotion = Number(params.get('obstaclemotion')) || 0;
 if (params.has('leanmodel')) look.laneLeanModel = Number(params.get('leanmodel')) || 0;
 if (params.has('zeta')) look.zetaRange = Number(params.get('zeta')) || 0;
+// ?crystals: the crystal trees in hyperspace on trial, with a panel of their own to place and scale them (src/render/grove.ts;
+// Ed, 2026-12-12). With &arches=1&hyperspace=near&score=30 it starts just short of hyperspace with the arches.
+if (params.has('crystals')) look.crystals = true;
 // ?hyperlead=0 (or any strength) sets look.hyperLead, the lead-in to and out of hyperspace on the horizon.
 if (params.has('hyperlead')) look.hyperLead = Number(params.get('hyperlead')) || 0;
 // ?critline=0 draws hyperspace's critical line as the thin silvery line of before (look.critLine; 1 the pixel trace).
@@ -527,6 +532,7 @@ function setUpSplitFork(s: SimState, up: boolean): void {
 // Unlit materials' switches that change nothing drawn are evened out before anything is drawn (src/render/programShare.ts).
 installProgramShare();
 const view = new View(canvas, tuning, state);
+if (look.crystals) void openGrovePanel();
 watchCompiles(view.renderer.getContext(), () => {
   const names = new Map<WebGLProgram, string>();
   for (const p of (view.renderer.info.programs ?? []) as unknown as { program: WebGLProgram; name: string; type: string }[]) names.set(p.program, `${p.type}${p.name ? ` ${p.name}` : ''}`);
@@ -1535,6 +1541,93 @@ crashes = startCrashLog(
   /** the performance overlay: on/off, and its hitch log and report */
   perf: { set: setPerf, data: perfData, last: perfLast },
 };
+
+/** The crystal trees' panel (?crystals): where they stand and how big, the planting, and Copy settings. */
+async function openGrovePanel(): Promise<void> {
+  const grove = view.grove;
+  if (!grove) return;
+  const { groveKnobs } = await import('./render/grove');
+  const { default: GUI } = await import('lil-gui');
+  const STORE = 'nightfactor.grove.v1';
+  const defaults = { ...groveKnobs };
+  try {
+    Object.assign(groveKnobs, JSON.parse(localStorage.getItem(STORE) || '{}'));
+  } catch {
+    /* the defaults */
+  }
+  // (any knob from the address too, for frames: &grove.scale=0.5)
+  for (const key of Object.keys(groveKnobs)) {
+    const v = params.get(`grove.${key}`);
+    if (v === null) continue;
+    const cur = (groveKnobs as Record<string, unknown>)[key];
+    (groveKnobs as Record<string, unknown>)[key] = typeof cur === 'number' ? Number(v) : typeof cur === 'boolean' ? v !== '0' : v;
+  }
+  const gui = new GUI({ title: 'Crystal trees' });
+  gui.domElement.style.zIndex = '30';
+  const save = () => {
+    try {
+      localStorage.setItem(STORE, JSON.stringify(groveKnobs));
+    } catch {
+      /* fine */
+    }
+  };
+  const replant = () => {
+    save();
+    grove.clear();
+  };
+  const place = gui.addFolder('Where and how big');
+  place.add(groveKnobs, 'scale', 0.05, 3, 0.01).name('scale (× height)').onFinishChange(replant);
+  place.add(groveKnobs, 'near', 0, 300, 1).name('nearest past the edge (m)').onFinishChange(replant);
+  place.add(groveKnobs, 'far', 0, 600, 1).name('furthest past the edge (m)').onFinishChange(replant);
+  place.add(groveKnobs, 'side', ['both', 'left', 'right']).onFinishChange(replant);
+  place.add(groveKnobs, 'gap', 20, 1000, 10).name('gap (m)').onFinishChange(replant);
+  place.add(groveKnobs, 'most', 1, 10, 1).name('most at once').onFinishChange(replant);
+  place.add(groveKnobs, 'clear', 0, 800, 10).name('clear of splits and merges (m)').onFinishChange(replant);
+  place.add(groveKnobs, 'roots').onFinishChange(replant);
+  const grow = gui.addFolder('Planting and growth');
+  grow.add(groveKnobs, 'plantAt', 200, 1500, 10).name('planted at (m ahead)').onFinishChange(replant);
+  grow.add(groveKnobs, 'grownAt', 0, 600, 5).name('grown at (m ahead)').onFinishChange(replant);
+  grow.add(groveKnobs, 'levels', 0, 7, 1).name('levels (0: by speed)').onFinishChange(replant);
+  grow.add(groveKnobs, 'fullTime', 2, 15, 0.1).name('all levels at (s to reach)').onFinishChange(replant);
+  grow.add(groveKnobs, 'fadeTime', 1, 12, 0.1).name('fewer planted below (s)').onFinishChange(replant);
+  grow.add(groveKnobs, 'leastTime', 1, 10, 0.1).name('none planted at (s)').onFinishChange(replant);
+  grow.add(groveKnobs, 'maxHeight', 5, 500, 1).name('tallest (m, before size)').onFinishChange(replant);
+  grow.add(groveKnobs, 'minHeight', 2, 300, 1).name('smallest (m, before size)').onFinishChange(replant);
+  grow.add(groveKnobs, 'fogNear', 100, 2000, 10).name('fade from (m)').onFinishChange(save);
+  grow.add(groveKnobs, 'fogFar', 100, 3000, 10).name('gone at (m)').onFinishChange(save);
+  const info = { planted: '' };
+  gui.add(info, 'planted').name('in view, last build').listen().disable();
+  setInterval(() => (info.planted = `${grove.planted}, ${grove.lastBuildMs.toFixed(1)} ms`), 500);
+  gui.add({
+    copy: () => {
+      const changed: Record<string, unknown> = {};
+      for (const [key, v] of Object.entries(groveKnobs)) if (v !== (defaults as Record<string, unknown>)[key]) changed[key] = v;
+      const text = `Crystal trees in hyperspace: ${JSON.stringify(changed)}`;
+      navigator.clipboard?.writeText(text).then(() => alertBox(text, true), () => alertBox(text, false));
+      if (!navigator.clipboard) alertBox(text, false);
+    },
+  }, 'copy').name('Copy settings');
+  gui.add({ reset: () => { Object.assign(groveKnobs, defaults); gui.controllersRecursive().forEach((c) => c.updateDisplay()); replant(); } }, 'reset').name('Reset');
+  if (window.innerWidth < 700) gui.close();
+}
+
+/** The copied settings shown, to copy by hand where the clipboard is refused. */
+function alertBox(text: string, copied: boolean): void {
+  const box = document.createElement('div');
+  box.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(420px,calc(100vw - 32px));background:rgba(20,14,26,.96);border:1px solid #3a2f40;border-radius:12px;padding:14px;z-index:40;color:#f3e9e2;font:13px system-ui,sans-serif';
+  const p = document.createElement('p');
+  p.textContent = copied ? 'Copied. Paste it into the chat.' : 'Select this and copy it, then paste it into the chat.';
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.readOnly = true;
+  ta.style.cssText = 'width:100%;height:140px;box-sizing:border-box;font:12px ui-monospace,monospace;color:#f3e9e2;background:#0d0912;border:1px solid #3a2f40;border-radius:6px;user-select:text;-webkit-user-select:text';
+  const close = document.createElement('button');
+  close.textContent = 'Close';
+  close.style.cssText = 'margin-top:8px;min-height:36px;padding:0 14px;border-radius:18px;color:#f3e9e2;background:#2a2032;border:1px solid #3a2f40';
+  close.onclick = () => box.remove();
+  box.append(p, ta, close);
+  document.body.append(box);
+}
 
 // Debug panel: add #debug to the address, or press the backquote key.
 let panelOpen = false;
