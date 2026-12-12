@@ -1789,7 +1789,7 @@ function collide(s: SimState, t: Tuning, events: SimEvent[]): void {
       if (bike >= 0) {
         gone.add(o.id);
         const wall = o.wall !== undefined ? s.walls.find((w) => w.id === o.wall) : undefined;
-        if (o.level < s.factors[bike].p) {
+        if (o.level < s.factors[bike].p || t.noHits) {
           if (wall) wall.smashed++;
           events.push({ type: 'smash', prime: s.factors[bike].p, obstacle: o });
         } else {

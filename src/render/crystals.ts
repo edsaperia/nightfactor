@@ -95,11 +95,12 @@ void main() {
   vGlow = aWhen.w + uGrowGlow * (1.0 - s) * born * step(0.001, aDir.w);
   vec4 wp = modelMatrix * vec4(p, 1.0);
   vWorld = wp.xyz;
-  vec4 mv = viewMatrix * wp;
-  vDepth = -mv.z;
+  // (named as three.js names it, so the game's bend and hyperspace's twist, bend.ts, find it and follow the ribbon)
+  vec4 mvPosition = viewMatrix * wp;
+  vDepth = -mvPosition.z;
   vBary = aBary;
   vFacet = aFacet;
-  gl_Position = projectionMatrix * mv;
+  gl_Position = projectionMatrix * mvPosition;
 }`;
 
 const FRAG = /* glsl */ `

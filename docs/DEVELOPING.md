@@ -55,6 +55,9 @@ Every switch the code reads from the address, by page: what it does, where it is
 | `?river=near` | a river crossing just ahead (*run*) | `main.ts` | [below](#useful-addresses) |
 | `?bridge=` | the kind of bridge every crossing is | `main.ts` | [GLOSSARY](GLOSSARY.md) |
 | `?hyperspace=near` | hyperspace 450 m ahead; `=below` starts just below where it begins (*run*) | `main.ts` | [GLOSSARY](GLOSSARY.md), [HYPERSPACE](HYPERSPACE.md) |
+| `?crystals` | the crystal trees' panel in play (trees grow with `&arches=1`): autopilot, where and how big, planting, glass and colours, Copy settings; `?crystals=0` no trees | `main.ts`, `render/grove.ts` | [HYPERSPACE](HYPERSPACE.md#crystal-trees) |
+| `?autopilot` | nothing harms the bikes: every obstacle smashed (`tuning.noHits`), no replay code kept (*run*) | `main.ts`, `sim/sim.ts` | [HYPERSPACE](HYPERSPACE.md#crystal-trees) |
+| `&grove.scale=0.5` | any of the crystal trees' knobs (`groveKnobs`), with `?crystals` | `main.ts` | [HYPERSPACE](HYPERSPACE.md#crystal-trees) |
 | `?puzzle=0` | hyperspace as before the puzzle field (*run*) | `main.ts` | [below](#useful-addresses) |
 | `?ending=now` | plays the ending; `=exact` ends only on reaching the ceiling exactly (*run*) | `main.ts` | [below](#useful-addresses), [RULES](RULES.md#hence-the-refused-rise) |
 | `?trick=backflip` | every lone jumper does that trick | `main.ts` | [below](#useful-addresses) |
@@ -189,11 +192,11 @@ The debug panel itself opens with `/#debug` (a hash, not a switch).
 
 | Switch | What it does | Read in | Described in |
 | --- | --- | --- | --- |
-| `?one` | starts on one tree to turn round, rather than the ride | `crystals/main.ts` | [HYPERSPACE](HYPERSPACE.md#crystal-trees-hyperspace-scenery-not-in-play-yet) |
-| `?grow=0.5` | one tree held at that point of its growth (0 to 1) | `crystals/main.ts` | [HYPERSPACE](HYPERSPACE.md#crystal-trees-hyperspace-scenery-not-in-play-yet) |
-| `?speed=` `?seed=` `?levels=` | the ride's speed (m/s), the first seed, every tree that many levels (0: from the speed) | `crystals/main.ts` | [HYPERSPACE](HYPERSPACE.md#crystal-trees-hyperspace-scenery-not-in-play-yet) |
-| `?palette=` `?ring=` | another palette; the film's colours (`palette`, `spectral` or `neon`) | `crystals/main.ts` | [HYPERSPACE](HYPERSPACE.md#crystal-trees-hyperspace-scenery-not-in-play-yet) |
-| `?still` | no time passes but by `window.crystalStep(seconds)`, for frames | `crystals/main.ts` | [HYPERSPACE](HYPERSPACE.md#crystal-trees-hyperspace-scenery-not-in-play-yet) |
+| `?one` | starts on one tree to turn round, rather than the ride | `crystals/main.ts` | [HYPERSPACE](HYPERSPACE.md#crystal-trees) |
+| `?grow=0.5` | one tree held at that point of its growth (0 to 1) | `crystals/main.ts` | [HYPERSPACE](HYPERSPACE.md#crystal-trees) |
+| `?speed=` `?seed=` `?levels=` | the ride's speed (m/s), the first seed, every tree that many levels (0: from the speed) | `crystals/main.ts` | [HYPERSPACE](HYPERSPACE.md#crystal-trees) |
+| `?palette=` `?ring=` | another palette; the film's colours (`palette`, `spectral` or `neon`) | `crystals/main.ts` | [HYPERSPACE](HYPERSPACE.md#crystal-trees) |
+| `?still` | no time passes but by `window.crystalStep(seconds)`, for frames | `crystals/main.ts` | [HYPERSPACE](HYPERSPACE.md#crystal-trees) |
 
 The knobs are saved on the device (localStorage, `nightfactor.crystals.v1`); *Copy settings* gives the ones changed from the defaults as one line. `node scripts/crystals-frames.cjs` (it starts its own Vite server) saves one tree at five points of its growth and the ride at 120, 170 and 230 m/s, on a phone and a desktop, to `frames/crystals/` (`--views one,ride`, `--grows`, `--speeds`, `--size`, `--query` narrow it).
 

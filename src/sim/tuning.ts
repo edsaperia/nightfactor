@@ -586,6 +586,12 @@ export const tuning = {
    * wherever the road leaves the strip.
    */
   hyperspaceArches: false,
+  /**
+   * The crystal trees' trial's autopilot (?autopilot, or its panel; Ed, 2026-12-12: "an autopilot so I can adjust them
+   * without having to steer at the same time"): every bike smashes whatever it meets, so the ride goes on untouched. A
+   * look-only aid, off in play; a run with it on keeps no replay code.
+   */
+  noHits: false,
   /** the most lanes a merge makes in the strip with arches (Ed: "increase the max lane number slightly because the numbers are bigger") */
   // (9, the city's most, again: Ed, 2026-12-12, "It's almost impossible for players to fill arches that are 7, 8, or 9
   // wide"; it was 11 from 2026-12-11, when the widest arch was 9 lanes; it is 7 now)

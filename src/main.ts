@@ -79,7 +79,10 @@ const newSeed = () => Math.floor(Math.random() * 100000);
 // Development switches: ?seed=3 fixes the barrels, ?score=30 sets the starting
 // score, ?lanes=7 sets the road width, ?skip=200 starts 200 m down the road,
 // ?quality=3 pins the graphics quality (0-3) and stops it adjusting itself.
-const params = new URLSearchParams(location.search);
+// (a build may carry an address of its own, used instead of the page's: the crystal trees' trial, published as one file in a
+// viewer whose own address carries a query of its own, which the game must not read as its switches)
+declare const __QUERY__: string;
+const params = new URLSearchParams(typeof __QUERY__ === 'string' ? __QUERY__ : location.search);
 /** The starting number as the build has it (2): a fresh run after the ending starts there, whatever the address set. */
 const firstStart = tuning.startScore;
 // The settings as the build has them, before the address changes any: the pause screen lists what differs.
@@ -397,6 +400,13 @@ if (params.has('duel')) look.duels = params.get('duel') === 'often' ? 1 : Math.m
 if (params.has('obstaclemotion')) look.obstacleMotion = Number(params.get('obstaclemotion')) || 0;
 if (params.has('leanmodel')) look.laneLeanModel = Number(params.get('leanmodel')) || 0;
 if (params.has('zeta')) look.zetaRange = Number(params.get('zeta')) || 0;
+// ?crystals: the crystal trees' panel, to place, scale and colour them in play (src/render/grove.ts; Ed, 2026-12-12); ?crystals=0
+// no trees. With &autopilot&hyperspace=near&score=10000000019 it starts just short of hyperspace, nothing hitting the bikes.
+const grovePanel = params.has('crystals') && params.get('crystals') !== '0';
+if (params.get('crystals') === '0') look.crystals = false;
+// ?autopilot: nothing harms the bikes, every obstacle smashed (tuning.noHits), for looking at the trees without steering.
+if (params.has('autopilot')) tuning.noHits = params.get('autopilot') !== '0';
+if (tuning.noHits) recorder.spoil('autopilot');
 // ?hyperlead=0 (or any strength) sets look.hyperLead, the lead-in to and out of hyperspace on the horizon.
 if (params.has('hyperlead')) look.hyperLead = Number(params.get('hyperlead')) || 0;
 // ?critline=0 draws hyperspace's critical line as the thin silvery line of before (look.critLine; 1 the pixel trace).
@@ -527,6 +537,7 @@ function setUpSplitFork(s: SimState, up: boolean): void {
 // Unlit materials' switches that change nothing drawn are evened out before anything is drawn (src/render/programShare.ts).
 installProgramShare();
 const view = new View(canvas, tuning, state);
+if (look.crystals && grovePanel) void openGrovePanel();
 watchCompiles(view.renderer.getContext(), () => {
   const names = new Map<WebGLProgram, string>();
   for (const p of (view.renderer.info.programs ?? []) as unknown as { program: WebGLProgram; name: string; type: string }[]) names.set(p.program, `${p.type}${p.name ? ` ${p.name}` : ''}`);
@@ -1535,6 +1546,136 @@ crashes = startCrashLog(
   /** the performance overlay: on/off, and its hitch log and report */
   perf: { set: setPerf, data: perfData, last: perfLast },
 };
+
+/** The crystal trees' panel (?crystals): where they stand and how big, the planting, and Copy settings. */
+async function openGrovePanel(): Promise<void> {
+  const grove = view.grove;
+  if (!grove) return;
+  const { groveKnobs, groveGlass } = await import('./render/grove');
+  const { COLOUR_RINGS } = await import('./render/crystals');
+  const { PALETTES } = await import('./render/palettes');
+  const { default: GUI } = await import('lil-gui');
+  const STORE = 'nightfactor.grove.v2'; // (v1 held scale 0.6, since folded into each tree's size)
+  const defaults = { ...groveKnobs };
+  const glassDefaults = { ...groveGlass };
+  try {
+    Object.assign(groveKnobs, JSON.parse(localStorage.getItem(STORE) || '{}'));
+    Object.assign(groveGlass, JSON.parse(localStorage.getItem(`${STORE}.glass`) || '{}'));
+  } catch {
+    /* the defaults */
+  }
+  grove.applyGlass();
+  // (any knob from the address too, for frames: &grove.scale=0.5)
+  for (const key of Object.keys(groveKnobs)) {
+    const v = params.get(`grove.${key}`);
+    if (v === null) continue;
+    const cur = (groveKnobs as Record<string, unknown>)[key];
+    (groveKnobs as Record<string, unknown>)[key] = typeof cur === 'number' ? Number(v) : typeof cur === 'boolean' ? v !== '0' : v;
+  }
+  const gui = new GUI({ title: 'Crystal trees' });
+  gui.domElement.style.zIndex = '30';
+  // (taller than a phone's screen with every folder open: it scrolls)
+  Object.assign(gui.domElement.style, { maxHeight: 'calc(100dvh - 16px)', overflowY: 'auto', touchAction: 'pan-y' });
+  const save = () => {
+    try {
+      localStorage.setItem(STORE, JSON.stringify(groveKnobs));
+      localStorage.setItem(`${STORE}.glass`, JSON.stringify(groveGlass));
+    } catch {
+      /* fine */
+    }
+  };
+  const replant = () => {
+    save();
+    grove.clear();
+  };
+  gui.add(tuning, 'noHits').name('autopilot (nothing hits you)').onChange(() => recorder.spoil('autopilot'));
+  const place = gui.addFolder('Where and how big');
+  place.add(groveKnobs, 'scale', 0.05, 3, 0.01).name('scale (× height)').onFinishChange(replant);
+  place.add(groveKnobs, 'near', 0, 300, 1).name('nearest past the edge (m)').onFinishChange(replant);
+  place.add(groveKnobs, 'far', 0, 600, 1).name('furthest past the edge (m)').onFinishChange(replant);
+  place.add(groveKnobs, 'side', ['both', 'left', 'right']).onFinishChange(replant);
+  place.add(groveKnobs, 'gap', 20, 1000, 10).name('gap (m)').onFinishChange(replant);
+  place.add(groveKnobs, 'most', 1, 10, 1).name('most at once').onFinishChange(replant);
+  place.add(groveKnobs, 'clear', 0, 800, 10).name('clear of splits and merges (m)').onFinishChange(replant);
+  place.add(groveKnobs, 'roots').onFinishChange(replant);
+  const grow = gui.addFolder('Planting and growth');
+  grow.add(groveKnobs, 'plantAt', 200, 1500, 10).name('planted at (m ahead)').onFinishChange(replant);
+  grow.add(groveKnobs, 'grownAt', 0, 600, 5).name('grown at (m ahead)').onFinishChange(replant);
+  grow.add(groveKnobs, 'levels', 0, 7, 1).name('levels (0: by speed)').onFinishChange(replant);
+  grow.add(groveKnobs, 'fullTime', 2, 15, 0.1).name('all levels at (s to reach)').onFinishChange(replant);
+  grow.add(groveKnobs, 'fadeTime', 1, 12, 0.1).name('fewer planted below (s)').onFinishChange(replant);
+  grow.add(groveKnobs, 'leastTime', 1, 10, 0.1).name('none planted at (s)').onFinishChange(replant);
+  grow.add(groveKnobs, 'maxHeight', 5, 500, 1).name('tallest (m, before size)').onFinishChange(replant);
+  grow.add(groveKnobs, 'minHeight', 2, 300, 1).name('smallest (m, before size)').onFinishChange(replant);
+  grow.add(groveKnobs, 'fogNear', 100, 2000, 10).name('fade from (m)').onFinishChange(save);
+  grow.add(groveKnobs, 'fogFar', 100, 3000, 10).name('gone at (m)').onFinishChange(save);
+  const glass = gui.addFolder('Glass and colours');
+  const looks = () => {
+    grove.applyGlass();
+    save();
+  };
+  glass.add(groveGlass, 'ring', COLOUR_RINGS).name('colours').onChange(looks);
+  // (the whole game's palette, pinned as ?palette= pins it)
+  glass.add(look, 'palette', PALETTES.map((p) => p.id)).name('palette (the whole game)').onChange((id: string) => {
+    palettePinned = true;
+    setPalette(id);
+    grove.setPalette(paletteById(id)!);
+  });
+  const filmMin = glass.add(groveGlass, 'film', 0, 5, 0.01).name('film: min (colour cycles)');
+  const filmMax = glass.add(groveGlass, 'filmMax', 0, 5, 0.01).name('film: max (each tree between)');
+  filmMin.onChange(() => {
+    if (groveGlass.filmMax < groveGlass.film) (groveGlass.filmMax = groveGlass.film), filmMax.updateDisplay();
+    grove.applyGlass();
+  }).onFinishChange(replant);
+  filmMax.onChange(() => {
+    if (groveGlass.filmMax < groveGlass.film) (groveGlass.film = groveGlass.filmMax), filmMin.updateDisplay();
+  }).onFinishChange(replant);
+  glass.add(groveGlass, 'ior', 1, 2.5, 0.01).name('film index').onChange(looks);
+  glass.add(groveGlass, 'facetShift', 0, 1, 0.01).name('facet shift').onChange(looks);
+  glass.add(groveGlass, 'reflect', 0, 3, 0.01).name('reflected').onChange(looks);
+  glass.add(groveGlass, 'through', 0, 2, 0.01).name('let through').onChange(looks);
+  glass.add(groveGlass, 'edge', 0, 4, 0.01).name('edges').onChange(looks);
+  glass.add(groveGlass, 'edgeWidth', 0.3, 4, 0.05).name('edge width (px)').onChange(looks);
+  glass.add(groveGlass, 'body', 0, 1, 0.01).name('body (darkens behind)').onChange(looks);
+  glass.add(groveGlass, 'tipGlow', 0, 6, 0.05).name('tip glow').onChange(looks);
+  glass.add(groveGlass, 'growGlow', 0, 4, 0.05).name('growing glow').onChange(looks);
+  glass.add(groveGlass, 'drift', 0, 0.3, 0.005).name('colour drift').onChange(looks);
+  glass.add(groveGlass, 'bright', 0, 3, 0.01).name('brightness').onChange(looks);
+  glass.close();
+  const info = { planted: '' };
+  gui.add(info, 'planted').name('in view, last build').listen().disable();
+  setInterval(() => (info.planted = `${grove.planted}, ${grove.lastBuildMs.toFixed(1)} ms`), 500);
+  gui.add({
+    copy: () => {
+      const changed: Record<string, unknown> = {};
+      for (const [key, v] of Object.entries(groveKnobs)) if (v !== (defaults as Record<string, unknown>)[key]) changed[key] = v;
+      for (const [key, v] of Object.entries(groveGlass)) if (v !== (glassDefaults as Record<string, unknown>)[key]) changed[`glass.${key}`] = typeof v === 'number' ? Math.round(v * 1000) / 1000 : v;
+      const text = `Crystal trees in hyperspace: ${JSON.stringify(changed)}`;
+      navigator.clipboard?.writeText(text).then(() => alertBox(text, true), () => alertBox(text, false));
+      if (!navigator.clipboard) alertBox(text, false);
+    },
+  }, 'copy').name('Copy settings');
+  gui.add({ reset: () => { Object.assign(groveKnobs, defaults); Object.assign(groveGlass, glassDefaults); grove.applyGlass(); gui.controllersRecursive().forEach((c) => c.updateDisplay()); replant(); } }, 'reset').name('Reset');
+  if (window.innerWidth < 700) gui.close();
+}
+
+/** The copied settings shown, to copy by hand where the clipboard is refused. */
+function alertBox(text: string, copied: boolean): void {
+  const box = document.createElement('div');
+  box.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(420px,calc(100vw - 32px));background:rgba(20,14,26,.96);border:1px solid #3a2f40;border-radius:12px;padding:14px;z-index:40;color:#f3e9e2;font:13px system-ui,sans-serif';
+  const p = document.createElement('p');
+  p.textContent = copied ? 'Copied. Paste it into the chat.' : 'Select this and copy it, then paste it into the chat.';
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.readOnly = true;
+  ta.style.cssText = 'width:100%;height:140px;box-sizing:border-box;font:12px ui-monospace,monospace;color:#f3e9e2;background:#0d0912;border:1px solid #3a2f40;border-radius:6px;user-select:text;-webkit-user-select:text';
+  const close = document.createElement('button');
+  close.textContent = 'Close';
+  close.style.cssText = 'margin-top:8px;min-height:36px;padding:0 14px;border-radius:18px;color:#f3e9e2;background:#2a2032;border:1px solid #3a2f40';
+  close.onclick = () => box.remove();
+  box.append(p, ta, close);
+  document.body.append(box);
+}
 
 // Debug panel: add #debug to the address, or press the backquote key.
 let panelOpen = false;
