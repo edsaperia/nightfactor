@@ -42,6 +42,7 @@ import { catalogueStats } from './render/obstacleCatalogue';
 import { perf, perfData, perfFrameEnd, perfFrameStart, perfLast, perfSetUp, perfSlow, perfStart, setPerf } from './perf';
 import { CLASSIC, DEFAULT_SET, debugLine as mixLine, mixTuning, parseOptions, type MixOptions } from './obstacleMix';
 import { TunePanel } from './tunePanel';
+import { attachPuzzleSliders } from './puzzleSliders';
 import { decodeReplay, encodeReplay, olderRules, olderRulesText, Recorder, replayFlags, Replayer, RULES, startPlay, stateCheck, type Replay } from './replay';
 
 // The load profile (src/loadProfile.ts): the page until now, then each phase of the load.
@@ -407,6 +408,8 @@ if (params.has('cycle')) {
   tuning.puzzleCycle = c.length ? c : null;
 }
 if (params.get('ribbon') === 'flat') Object.assign(look.puzzleShape, { sweep: 0, bow: 0, twist: 0, roll: 0, dive: 0, bend: 0 });
+// ?effects=1: the ribbon's effects menu, − and + for each of its shapes and the strip's pole density (puzzleSliders.ts; Ed, 2026-12-12)
+if (params.has('effects')) attachPuzzleSliders(look.puzzleShape, tuning as unknown as Record<string, unknown>);
 if (params.has('ribbonwidth')) look.ribbonWidth = Number(params.get('ribbonwidth')) || 1;
 // ?rivers=0 (or any share) sets look.rivers, the river crossings. ?river=near puts one just ahead (its near quay 250 m
 // on), with the next fork moved beyond it.
