@@ -6,7 +6,7 @@
  *
  * Address extras: ?bot (plays itself; ?bot=0.7 gets 70% of choices right), ?mute (no sound, a steady clock), ?seed=,
  * ?palette= (one of the game's palettes), ?starfield (the starfield lead, src/audio/starLead.ts: in 12 s after the music starts;
- * ?starfield=20 after 20 s; ?starfield=12,60 out again at 60 s; &lead=gate or pluck for its other sounds).
+ * ?starfield=20 after 20 s; ?starfield=12,60 out again at 60 s; &lead=bright, harsh or raw for its three takes).
  */
 import '@fontsource/zen-dots/400.css';
 import { Music } from '../audio/music';
@@ -25,7 +25,7 @@ const SEED = Number(params.get('seed') || 0) || Math.floor(Math.random() * 1e9);
 const BPM = 167.5;
 /** ?starfield: [in, out] seconds after the music starts, for the starfield lead (Ed, 2026-12-12) */
 const STAR = params.has('starfield') ? (params.get('starfield') || '12').split(',').map(Number) : null;
-const LEAD = params.get('lead') ?? 'anthem';
+const LEAD = params.get('lead') ?? 'harsh';
 
 // --- Knobs ------------------------------------------------------------------------------------
 
