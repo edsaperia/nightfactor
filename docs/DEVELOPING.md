@@ -319,6 +319,10 @@ Useful addresses while developing:
 - A comment box under each build, saved on the device (localStorage, `nightfactor.workshop.comments.v1`). *Copy all comments* copies one plain-text block (each commented model's name, key, id, build and comment, and the game's build hash) and shows it to copy by hand where the clipboard is refused; *Clear all* clears them.
 - `node scripts/workshop-frames.cjs` checks it at phone size (touch: a drag, a pinch, a swipe) and on a desktop, with two comments and the copied text (`frames/workshop`).
 
+## The graffiti atlas
+
+`node scripts/graffiti-atlas.cjs --palette ink,jade` saves the graffiti atlas (`src/render/graffiti.ts`, [LOOK](LOOK.md#graffiti)) as sprayed, in each palette's inks: every piece in one colouring (`atlas-ink-0.png`) and in another (`atlas-ink-5.png`), on a dark wall, in `frames/graffiti` (`--out`). In the console, `battlebike.graffiti(shift)` gives the same picture as a PNG data URL, in the live palette. To see it in play: `node scripts/scene.cjs --scene city,fork --size desktop` (the near towers' walls, the barriers), and the workshop for the obstacles.
+
 ## The pole-crash takes
 
 The debug panel's Look folder has *play 6 random pole hits (lost bike)* and *(wipeout)*: six of the game's pole crashes one after another, to hear how much they vary (each a different take and pitch; the sound must have started, so tap into play first).

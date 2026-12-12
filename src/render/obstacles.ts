@@ -23,12 +23,13 @@ import { MarketScenery } from './market';
 import { perfNote } from '../perf';
 import { makeRng, range } from '../sim/rng';
 import { bikeDetail, bikeEnvironment, generateBike, wornTexture, type Bike, type Era } from './bike';
-import { basePalette, hazardHolo, live, liveColorVersion, livePrime, paletteMoved, primeTier, colourKey } from './colors';
+import { basePalette, hazardHolo, live, liveColorVersion, livePrime, primeTier, colourKey } from './colors';
 import { fadeNearCamera, markNearFade, nearFade, withBend } from './bend';
 import { addRemap } from './remap';
 import { easeLit, LIT_FLOOR, litOf, makeLabel, setHologram, setHologramLit } from './labels';
 import { drawnTop, NUMBER_ABOVE, NUMBER_LIFT, NUMBER_SCALE, NUMBER_SIZE, TALL_TOP } from './numberPlace';
-import { BUILDERS, modelFor, SLOTS, TAG_COLS, TAG_ROWS, type Model, type Slot } from './obstacleModels';
+import { BUILDERS, modelFor, SLOTS, type Model, type Slot } from './obstacleModels';
+import { graffitiAtlas, graffitiShader, updateGraffitiInks } from './graffiti';
 import { cjkWorks } from './signs';
 import { addMotion } from './motion';
 import { CAMO_GLSL, camoPaletteTexture, camoPatternTexture } from './camo';
@@ -317,90 +318,6 @@ function makeSignTexture(): THREE.Texture {
 }
 
 /**
- * Graffiti: tags sprayed in the palette's neon, outlined, dripping, a few in
- * Chinese. One atlas, `TAG_COLS` by `TAG_ROWS`, shared by every model.
- */
-function makeTagTexture(inksUsed: number[]): THREE.Texture {
-  const cell = 128;
-  const c = document.createElement('canvas');
-  c.width = cell * TAG_COLS;
-  c.height = cell * TAG_ROWS;
-  const g = c.getContext('2d')!;
-  const r = makeRng(5150);
-  // In the page's first palette; `inksUsed` notes each tag's ink (0 to 4 the neons, 5 and 6 greys) for the remap.
-  const neon = basePalette().neon;
-  const inks = [...neon, '#e8e4dc', '#d0d0c8'];
-  const words = ['反', '乱', '黑', '死'];
-  for (let i = 0; i < TAG_COLS * TAG_ROWS; i++) {
-    const x0 = (i % TAG_COLS) * cell;
-    const y0 = Math.floor(i / TAG_COLS) * cell;
-    const inkIndex = Math.floor(range(r, 0, inks.length));
-    inksUsed[i] = inkIndex;
-    const ink = inks[inkIndex];
-    g.save();
-    g.beginPath();
-    g.rect(x0, y0, cell, cell);
-    g.clip();
-    g.lineCap = 'round';
-    g.lineJoin = 'round';
-    if ((i === 2 || i === 6) && cjkWorks()) {
-      g.font = `900 ${cell * 0.78}px ${SIGN_FONT}`;
-      g.textAlign = 'center';
-      g.textBaseline = 'middle';
-      const ch = words[i === 2 ? 0 : 1];
-      g.lineWidth = 12;
-      g.strokeStyle = '#08070a';
-      g.strokeText(ch, x0 + cell / 2, y0 + cell / 2);
-      g.fillStyle = ink;
-      g.fillText(ch, x0 + cell / 2, y0 + cell / 2);
-    } else {
-      // A looping scrawl: the same path stroked dark and wide, then in colour, then a pale highlight.
-      const pts: [number, number][] = [];
-      let x = x0 + range(r, 10, 30);
-      let y = y0 + cell * range(r, 0.35, 0.65);
-      for (let k = 0; k < 8; k++) {
-        pts.push([x, y]);
-        x += range(r, 8, 15);
-        y = y0 + cell * range(r, 0.22, 0.78);
-      }
-      const path = () => {
-        g.beginPath();
-        g.moveTo(pts[0][0], pts[0][1]);
-        for (let k = 1; k < pts.length - 1; k++) {
-          g.quadraticCurveTo(pts[k][0], pts[k][1], (pts[k][0] + pts[k + 1][0]) / 2, (pts[k][1] + pts[k + 1][1]) / 2);
-        }
-      };
-      path();
-      g.lineWidth = 30;
-      g.strokeStyle = '#08070a';
-      g.stroke();
-      path();
-      g.lineWidth = 19;
-      g.strokeStyle = ink;
-      g.stroke();
-      path();
-      g.lineWidth = 2.5;
-      g.strokeStyle = 'rgba(255,255,255,0.55)';
-      g.stroke();
-      // Drips.
-      g.strokeStyle = ink;
-      g.lineWidth = 3;
-      for (let k = 0; k < 4; k++) {
-        const [px, py] = pts[1 + Math.floor(range(r, 0, pts.length - 2))];
-        g.beginPath();
-        g.moveTo(px, py);
-        g.lineTo(px, Math.min(y0 + cell - 4, py + range(r, 12, 40)));
-        g.stroke();
-      }
-    }
-    g.restore();
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-/**
  * Paint and metal left to the weather: rust blooming in patches and running
  * in streaks, heavier low down; grime toward the ground. Rust spares the
  * darkest parts (glass, rubber) and makes what it covers rough and dull.
@@ -657,7 +574,6 @@ export class Obstacles {
   private accentList: { level: number; m: THREE.MeshBasicMaterial }[] = [];
   private sign: THREE.MeshBasicMaterial;
   private tags: THREE.MeshStandardMaterial;
-  private tagsShader: ((shader: THREE.WebGLProgramParametersWithUniforms) => void) | null = null;
 
   /**
    * Lights in a city in decline (see \`LIGHT_KINDS\`): steady, hazard lamps
@@ -719,30 +635,12 @@ float lightLevel(float b) {
     this.sign = new THREE.MeshBasicMaterial({ map: makeSignTexture(), color: new THREE.Color(1.5, 1.5, 1.5) });
     this.sign.onBeforeCompile = withBend(this.lightsShader);
     addRemap(this.sign, { value: live.neon[0].remap });
-    const inksUsed: number[] = [];
-    const tags = makeTagTexture(inksUsed);
+    // Graffiti (graffiti.ts): the atlas painted in inks, coloured by each piece's combination in the live palette's inks.
     this.tags = new THREE.MeshStandardMaterial({
-      map: tags, emissiveMap: tags, emissive: 0xffffff, emissiveIntensity: 0.3, alphaTest: 0.5, roughness: 0.85, metalness: 0,
+      map: graffitiAtlas(), emissive: 0xffffff, emissiveIntensity: 0.3, alphaTest: 0.5, roughness: 0.85, metalness: 0,
       polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
     });
-    // Each tag follows its neon ink in the live palette (the greys stay as they are).
-    const tagUniforms = { uTagInk: { value: inksUsed }, uNeonRemap: { value: live.neon.map((l) => l.remap) } };
-    const cells = TAG_COLS * TAG_ROWS;
-    const tagRemap = `{
-      vec2 tagCell = floor(vec2(vMapUv.x * ${TAG_COLS.toFixed(1)}, (1.0 - vMapUv.y) * ${TAG_ROWS.toFixed(1)}));
-      int tagInk = int(uTagInk[int(clamp(tagCell.x + tagCell.y * ${TAG_COLS.toFixed(1)}, 0.0, ${(cells - 1).toFixed(1)}))] + 0.5);
-      if (tagInk < 5) TAG_TARGET = uNeonRemap[tagInk] * TAG_TARGET;
-    }`;
-    // Installed only once the palette first moves (see repaint): until then the graffiti draws with its
-    // plain shader, exactly as before the drift (the extra shader alone changed which of two touching
-    // surfaces wins at a few edge pixels).
-    this.tagsShader = (shader) => {
-      Object.assign(shader.uniforms, tagUniforms);
-      shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>\nuniform float uTagInk[${cells}];\nuniform mat3 uNeonRemap[5];`)
-        .replace('#include <map_fragment>', `#include <map_fragment>\n${tagRemap.replace(/TAG_TARGET/g, 'diffuseColor.rgb')}`)
-        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${tagRemap.replace(/TAG_TARGET/g, 'totalEmissiveRadiance')}`);
-    };
+    this.tags.onBeforeCompile = withBend((shader: THREE.WebGLProgramParametersWithUniforms) => graffitiShader(shader, true));
     this.materials = { paint, metal, glow, sign: this.sign, decal: this.tags };
     const moved = (m: THREE.Material, hook: (shader: THREE.WebGLProgramParametersWithUniforms) => void): THREE.Material => {
       const c = m.clone();
@@ -890,7 +788,7 @@ float lightLevel(float b) {
   /**
    * Things made only once they are first needed, made now and handed back (not kept), so the shaders they
    * need can be compiled while the loading screen is up (View.warmUp): a model's parts, its number, glow,
-   * pool and fire, an accent, the graffiti as it is drawn once the palette moves, and an enemy rider's
+   * pool and fire, an accent, and an enemy rider's
    * bike. Made quietly (no Math.random) by the caller; none of it goes in the pools, so what is made in
    * play, and when, is exactly as before.
    */
@@ -910,14 +808,6 @@ float lightLevel(float b) {
     // The moving copies of the paint, metal and lights (idle motion).
     for (const slot of ['paint', 'metal', 'glow'] as const) v.group.add(new THREE.Mesh(stub, this.moving[slot]));
     const out: THREE.Object3D[] = [v.group];
-    // The graffiti once the palette has moved (installed then; see repaint).
-    if (this.tagsShader) {
-      const tags = this.tags.clone();
-      tags.onBeforeCompile = withBend(this.tagsShader);
-      tags.userData.nearFade = this.tags.userData.nearFade;
-      tags.customProgramCacheKey = this.tags.customProgramCacheKey;
-      out.push(new THREE.Mesh(stub, tags));
-    }
     const rider = this.make('rider');
     this.group.remove(rider.group);
     const bike = generateBike(3, { tier: primeTier(3), neonColor: livePrime(3).baseColor.getHex(), hostile: true });
@@ -1169,11 +1059,8 @@ float lightLevel(float b) {
     const v = liveColorVersion();
     if (v === this.painted) return;
     this.painted = v;
-    if (this.tagsShader && paletteMoved()) {
-      this.tags.onBeforeCompile = withBend(this.tagsShader);
-      this.tags.needsUpdate = true;
-      this.tagsShader = null;
-    }
+    // The graffiti's inks (graffiti.ts), shared with the city's walls, barriers and piers.
+    updateGraffitiInks();
     for (let i = 0; i < this.accentList.length; i++) {
       const a = this.accentList[i];
       a.m.color.copy(livePrime(a.level).color).multiplyScalar(ACCENT);
