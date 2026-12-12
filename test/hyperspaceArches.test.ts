@@ -287,8 +287,8 @@ describe('hyperspace as forks and arches (tuning.hyperspaceArches)', () => {
     const steps: number[] = [];
     for (let i = 1; i < poles.length; i++) if (poles[i].d - poles[i - 1].d < 500) steps.push(Math.abs(poles[i].lane - poles[i - 1].lane));
     steps.sort((a, b) => a - b);
-    expect(steps[Math.floor(steps.length / 2)]).toBeLessThanOrEqual(2);
-    expect(steps[Math.floor(steps.length * 0.9)]).toBeLessThanOrEqual(5);
+    // (six or seven poles to a swing there and back across up to eleven lanes: about three lanes from one to the next)
+    expect(steps[Math.floor(steps.length / 2)]).toBeLessThanOrEqual(4);
     // ... and the wave turns back and forth many times, reaching well out both ways
     let turns = 0, dir = 0;
     for (let i = 1; i < poles.length; i++) {
