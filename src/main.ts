@@ -170,6 +170,8 @@ if (params.get('market') === 'often') tuning.marketEvery = 40;
 // (before the first state is made: the corridor is as wide as archMaxLanes with arches)
 // ?arches=1: hyperspace as forks and arches (tuning.hyperspaceArches; Ed, 2026-12-11), &archclear=2.5 (seconds clear after
 // an arch), &archpoles=0.5 (the strip's pole density, a share of its even density), &archmax=11 (most lanes). Not carried in a replay code yet.
+// ?ca=0: no chromatic aberration on your riders as they reform in hyperspace (look.ca; Ed, 2026-12-12); ?ca=2 twice as strong
+if (params.has('ca')) look.ca = Math.max(0, Number(params.get('ca')) || 0);
 if (params.has('arches')) tuning.hyperspaceArches = params.get('arches') !== '0';
 // (arches are the puzzle field's: its quiet start is their calm entry)
 if (tuning.hyperspaceArches) tuning.hyperspacePuzzle = true;
@@ -1797,6 +1799,7 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'wet', 0, 2, 0.05);
   looks.add(look, 'rush', 0, 3, 0.1);
   looks.add(look, 'fringe', 0, 4, 0.1);
+  looks.add(look, 'ca', 0, 4, 0.1).name('reform split (hyperspace riders, 0 = off)');
   looks.add(look, 'vignette', 0, 2, 0.05);
   looks.add(look, 'grain', 0, 3, 0.1);
   looks.add(look, 'dof', 0, 3, 0.05).name('depth of field');
