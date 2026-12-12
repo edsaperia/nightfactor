@@ -397,6 +397,21 @@ interface LampPart {
   colors: { head: THREE.Color; halo: THREE.Color; pool: THREE.Color };
 }
 
+/** A split's Y in the strip with arches: each half turns this far off the line they came along (metres sideways a metre on) ... */
+const Y_SLOPE = 0.15;
+/** ... over this many metres from the split, easing in and out, and holds that heading from there on */
+const Y_TURN = 120;
+/** how fast the two halves part x metres past the split (twice one half's turn) */
+function ySlope(x: number): number {
+  const u = Math.max(0, Math.min(1, x / Y_TURN));
+  return 2 * Y_SLOPE * u * u * (3 - 2 * u);
+}
+/** how far apart the two halves are x metres past the split (ySlope added up) */
+function yPart(x: number): number {
+  const u = Math.max(0, Math.min(1, x / Y_TURN));
+  return 2 * Y_SLOPE * (Y_TURN * (u * u * u - (u * u * u * u) / 2) + Math.max(0, x - Y_TURN));
+}
+
 export class World {
   readonly group = new THREE.Group();
   private roadTex: THREE.Texture;
@@ -1520,36 +1535,38 @@ export class World {
   /** How far one branch of the fork in view is drawn sideways D metres along, or null where it has gone out of sight. */
   private branchShift(branch: 'left' | 'right', D: number): number | null {
     const L = this.leaving!;
-    // (a split in the strip with arches bends away from the split itself, with no run alongside first: awayStart)
-    const x = D - L.d + (AWAY_START - this.awayStart);
-    if (x <= AWAY_START) return 0;
+    const sign = branch === 'left' ? -1 : 1;
     const share = L.share[branch];
+    // (a split in the strip with arches is a true Y: the two halves turn apart from the split itself and keep going)
+    if (this.awayStart === 0) {
+      const x = D - L.d;
+      if (x <= 0) return 0;
+      if (share > 0.5 && x >= AWAY_END - AWAY_START) return null;
+      return share * yPart(x) * sign;
+    }
+    const x = D - L.d;
+    if (x <= AWAY_START) return 0;
     if (share > 0.5 && awayGone(x)) return null;
-    return share * L.reach[branch] * this.partShare(x) * (branch === 'left' ? -1 : 1);
-  }
-
-  /**
-   * Share of its whole sideways move a branch has made x metres past where it starts to bend: the city's (awayShare, a
-   * bend that tightens to its end, where the branch is out of sight); in quickSplits one that eases out as well as in,
-   * since there the whole strip swings by it and must come straight again without a kink (Ed, 2026-12-11: "When the
-   * ribbon becomes straight again, that is not very smooth").
-   */
-  private partShare(x: number): number {
-    if (this.awayStart !== 0) return awayShare(x);
-    const u = Math.max(0, Math.min(1, (x - AWAY_START) / (AWAY_END - AWAY_START)));
-    return u * u * (3 - 2 * u);
+    return share * L.reach[branch] * awayShare(x) * sign;
   }
 
   /**
    * In quickSplits (the strip with arches), how far apart sideways the two halves of the split in view are D metres
-   * along (signed: the way the half not taken goes), all of it from where that half is out of sight; 0 elsewhere. The
-   * drawing shares it equally: each half bends away from the line they came along (view.ts splitBend).
+   * along (signed: the way the half not taken goes), going on growing as they head apart; 0 elsewhere. `splitSlope` is
+   * how fast it grows there (metres a metre). The drawing shares it equally: each half turns away from the line they
+   * came along and keeps its new heading, a true Y (view.ts splitBend; Ed, 2026-12-11).
    */
   splitApart(D: number): number {
     const L = this.leaving;
-    if (!L || this.awayStart !== 0) return 0;
+    if (!L || this.awayStart !== 0 || D <= L.d) return 0;
     const theirs = L.mine === 'left' ? 'right' : 'left';
-    return L.share[theirs] * L.reach[theirs] * this.partShare(D - L.d + AWAY_START) * (theirs === 'left' ? -1 : 1);
+    return L.share[theirs] * yPart(D - L.d) * (theirs === 'left' ? -1 : 1);
+  }
+  splitSlope(D: number): number {
+    const L = this.leaving;
+    if (!L || this.awayStart !== 0 || D <= L.d) return 0;
+    const theirs = L.mine === 'left' ? 'right' : 'left';
+    return L.share[theirs] * ySlope(D - L.d) * (theirs === 'left' ? -1 : 1);
   }
 
   /**

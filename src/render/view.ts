@@ -1782,7 +1782,11 @@ export class View {
    * so the strip bends ahead of them and is straight under them.
    */
   private splitBend = (d: number): number =>
-    this.t.hyperspaceArches ? -0.5 * (this.world.splitApart(d) - this.world.splitApart(this.bendDist)) : 0;
+    // (a true Y: your half keeps its new heading, and the view turns with it, so measured from the bikes and from the
+    // way the road heads under them: once they are through the turn the strip is straight ahead again)
+    this.t.hyperspaceArches
+      ? -0.5 * (this.world.splitApart(d) - this.world.splitApart(this.bendDist) - this.world.splitSlope(this.bendDist) * (d - this.bendDist))
+      : 0;
   /** where a lane of the corridor itself lies (the strip's floor, the city's frame): laneToX less the shift still easing out */
   private corridorToX = (lane: number): number => (lane - this.roadCentre) * this.lane;
 
