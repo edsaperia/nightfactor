@@ -107,6 +107,8 @@ Every switch the code reads from the address, by page: what it does, where it is
 | `?mechparts=0` | every line mech its design's own parts | `render/obstacleCatalogue.ts` | [below](#useful-addresses) |
 | `?mechbase=tracks` | every line mech on tracks (`legs`) | `render/obstacleCatalogue.ts` | [below](#useful-addresses) |
 | `?concept=bastion` | that one of Ed's concepts wherever it can come | `render/obstacleCatalogue.ts` | [below](#useful-addresses) |
+| `?walkers=1` | the two-lane siege and hunchback pieces and the giant mechs drawn as walkers (drawing only; LOOK.md, *Walkers*) | `render/obstacleCatalogue.ts` | [below](#useful-addresses) |
+| `?walker=lancer` | every walker that design (`brawler`, `lancer`, `tracker`) | `render/obstacleCatalogue.ts` | [below](#useful-addresses) |
 | `?faction=spire` | every mech in one livery; `=none` the old paints | `render/obstacleCatalogue.ts` | [below](#useful-addresses) |
 | `?camo=fleck` | that pattern on every mech | `render/mechs.ts` | [below](#useful-addresses) |
 | `?camoset=4` | that colour set on every mech | `render/mechs.ts` | [below](#useful-addresses) |
@@ -293,6 +295,7 @@ Useful addresses while developing:
 
   `garage.html?catalogue&page=machines&tier=colossus&builds=all` shows the giants, a build for each gait; `garage.html?catalogue&page=machines&builds=all` shows the foot mechs planted.
 
+  `?walkers=1` draws the two-lane siege and hunchback pieces and the giant mechs as the walkers of `walkers.ts` (drawing only, for review before rules 22), `&walker=lancer` (`brawler`, `tracker`) all one design: for a look, `node scripts/scene.cjs --scene custom --query "seed=3&score=163&skip=0&stomp=near&walkers=1" --shots 255,280` (a two-lane walker stomping) or `"seed=3&score=1009&skip=0&giant=near&giantlanes=5&walkers=1" --shots 230,255` (a five-lane one, ridden under).
   `?concept=bastion` (or `hunker`, `ovoid`, `hunch`, `stilt`) draws that one of Ed's concepts wherever its class and lanes come (the hunchback also on every stomping and walking two-lane piece), and `garage.html?catalogue&page=concepts` shows the five (`&view=front|side|quarter`, `&builds=all`); `node scripts/mech-frames.cjs --only concepts --query concept=hunker` (or `--only concepts79 --query concept=ovoid`) stands them on the road ahead (LOOK.md, *Ed's mech concepts*).
 
   `?faction=spire` (or `scrap`, `garrison`, `legion`, `neon`, `works`) dresses every mech in one faction's livery, `?faction=none` the old paints (LOOK.md, *Mech factions*);
