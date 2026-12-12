@@ -61,6 +61,8 @@ export interface StarTake {
   verb: number;
   /** octaves the melody is moved from where it is written (C5 to E6) */
   register: number;
+  /** which melody (STAR_MELODY_NAMES; 0 the current one) */
+  melody: number;
 }
 
 /** Each slider's [least, most, step] and its name, for the lead lab. */
@@ -84,24 +86,25 @@ export const STAR_TAKE_RANGES: Record<keyof StarTake, [number, number, number, s
   echo: [0, 1.2, 0.01, 'Echo send'],
   verb: [0, 1.5, 0.01, 'Reverb send'],
   register: [-2, 1, 1, 'Melody octave'],
+  melody: [0, 4, 1, 'Melody'],
 };
 
 /** The takes (the lead lab changes them in place, to hear a change from the next bar). */
 export const STAR_TAKES: Record<Exclude<StarLeadSound, 'off'>, StarTake> = {
   bright: {
     voices: 7, spread: 22, octave: 0.35, square: 0, sync: 0, ceiling: 9000, q: 2.5, snap: 0.3, drive: 1.6, lean: 0, presence: 4,
-    cut: 220, tame: 11000, scoop: 0, level: 0.095, post: 1, echo: 0.5, verb: 0.45, register: 0,
+    cut: 220, tame: 11000, scoop: 0, level: 0.095, post: 1, echo: 0.5, verb: 0.45, register: 0, melody: 0,
   },
   // Ed's own, from the lead lab (2026-12-12), started from the first harsh take; then "The lead melody goes too high, and
   // the volume is a bit high": the melody an octave down and the level after the drive 0.4 → 0.32 (about 2 dB).
   harsh: {
     voices: 4, spread: 40, octave: 0.1, square: 0, sync: 0, ceiling: 16000, q: 1.5, snap: 0.84, drive: 13, lean: 0.1,
-    presence: 6, cut: 400, tame: 13500, scoop: 0, level: 0.14, post: 0.32, echo: 1.2, verb: 0.2, register: -1,
+    presence: 6, cut: 400, tame: 13500, scoop: 0, level: 0.14, post: 0.32, echo: 1.2, verb: 0.2, register: -1, melody: 0,
   },
   // (Ed, 2026-12-12: "Raw is not raw enough"; then, of this: "raw is bad in the wrong direction")
   raw: {
     voices: 13, spread: 55, octave: 0.35, square: 0.65, sync: 0.8, ceiling: 18000, q: 10, snap: 0.3, drive: 18, lean: 0.4,
-    presence: 10, cut: 320, tame: 15000, scoop: 70, level: 0.05, post: 0.62, echo: 0.5, verb: 0.45, register: 0,
+    presence: 10, cut: 320, tame: 15000, scoop: 70, level: 0.05, post: 0.62, echo: 0.5, verb: 0.45, register: 0, melody: 0,
   },
 };
 type Take = StarTake;
@@ -159,6 +162,43 @@ const PHRASES: Note[][][][] = [
   ],
 ];
 
+/**
+ * Other melodies on the same rhythm (Ed, 2026-12-12: "can you come up with a few alternative melody patterns for me to try?
+ * The current structure and rhythm and scales are good, just looking for different sequences of notes"): each phrase's
+ * notes, as scale steps from A4, in PHRASES' order, its starts and lengths kept; long notes on a chord's downbeats on its
+ * tones. [section][chord][pass] as PHRASES. Melody 0 is PHRASES itself.
+ */
+export const STAR_MELODY_NAMES = ['Current', 'Falling', 'Rising', 'Hover', 'Leaps'];
+const MELODIES: number[][][][][] = [
+  // 1 Falling: each phrase starts high and steps down.
+  [
+    [[[9, 7, 6, 4], [11, 9, 8, 7]], [[9, 7, 5], [7, 5, 2]], [[10, 9, 7, 5], [7, 6, 5, 3]], [[8, 6, 4], [11, 8, 6]]],
+    [[[9, 7, 6, 5], [7, 5, 4, 2]], [[10, 8], [8, 6]], [[11, 9, 8, 7], [9, 7, 6, 4]], [[8, 6], [6, 4]]],
+  ],
+  // 2 Rising: each phrase climbs, an answer reaching up.
+  [
+    [[[0, 2, 3, 4], [4, 5, 6, 7]], [[5, 7, 9], [7, 9, 10]], [[3, 4, 5, 7], [5, 6, 7, 10]], [[4, 6, 8], [6, 8, 11]]],
+    [[[5, 7, 8, 9], [7, 9, 10, 9]], [[6, 8], [8, 10]], [[4, 7, 8, 9], [7, 9, 10, 11]], [[4, 8], [8, 11]]],
+  ],
+  // 3 Hover: around one held note (mostly A5), small turns away and back.
+  [
+    [[[7, 7, 6, 7], [7, 9, 7, 4]], [[7, 7, 5], [9, 7, 5]], [[7, 7, 6, 5], [7, 5, 3, 5]], [[6, 6, 4], [8, 6, 4]]],
+    [[[7, 7, 5, 7], [9, 7, 5, 7]], [[6, 6], [8, 6]], [[7, 7, 6, 4], [9, 7, 8, 7]], [[6, 4], [8, 4]]],
+  ],
+  // 4 Leaps: octaves and wide jumps, anthemic.
+  [
+    [[[0, 7, 4, 9], [4, 11, 9, 7]], [[0, 7, 2], [2, 9, 5]], [[3, 10, 7, 5], [0, 7, 10, 3]], [[1, 8, 6], [4, 11, 8]]],
+    [[[2, 9, 7, 5], [0, 7, 9, 5]], [[1, 8], [3, 10]], [[0, 7, 9, 11], [4, 11, 9, 7]], [[1, 8], [4, 11]]],
+  ],
+];
+
+/** A phrase of melody `m` (0 the current one): PHRASES' starts and lengths with that melody's notes. */
+export function starPhrase(m: number, section: number, slot: number, pass: number): Note[] {
+  const base = PHRASES[section][slot][pass];
+  const alt = m > 0 ? MELODIES[m - 1]?.[section]?.[slot]?.[pass] : undefined;
+  return alt ? base.map(([s, l], i) => [s, l, alt[i] ?? base[i][2]] as Note) : base;
+}
+
 /** The trance gate, sixteenth by sixteenth: 1 open, 0 shut. */
 const GATE = [1, 0, 1, 1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1, 1, 1];
 
@@ -188,12 +228,12 @@ export function starPlace(bar: number, sixteenBarSections: boolean): StarPlace {
 }
 
 /** The notes that start in one bar: [sixteenth in the bar, length in sixteenths, MIDI note]. */
-export function starNotes(place: StarPlace, chord: Chord, mode: Mode): [number, number, number][] {
+export function starNotes(place: StarPlace, chord: Chord, mode: Mode, melody = 0): [number, number, number][] {
   const scale = modeScale(mode, 45, 100);
   const a4 = scale.indexOf(69);
   const tones = chord.tones.map((s) => (chord.root + s) % 12);
   const out: [number, number, number][] = [];
-  for (const [step, len, deg] of PHRASES[place.section][place.slot][place.pass]) {
+  for (const [step, len, deg] of starPhrase(melody, place.section, place.slot, place.pass)) {
     if (Math.floor(step / 16) !== place.barInChord) continue;
     let midi = scale[Math.max(0, Math.min(scale.length - 1, a4 + deg))];
     // A long note on a downbeat sits on the chord (it always does in minor; the brighter modes change some chords).
@@ -226,7 +266,7 @@ export class StarLead {
     const lead = this.k.mix().lead;
     if (lead <= 0) return;
     const take = TAKES[sound];
-    const notes = starNotes(place, chord, mode);
+    const notes = starNotes(place, chord, mode, Math.round(take.melody));
     if (!notes.length) return;
     const open = Math.min(1, Math.max(0, sinceIn) / 4);
     const ceiling = take.ceiling * (0.45 + 0.55 * open);
