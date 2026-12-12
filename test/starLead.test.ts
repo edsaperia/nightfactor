@@ -112,19 +112,25 @@ describe('the starfield lead (src/audio/starLead.ts)', () => {
         const sec = set % 2 === 0 ? 0 : 1;
         const pass = Math.floor(set / 2) % 2;
         let lastStart = -Infinity;
+        let lastEnd = -Infinity;
         for (let slot = 0; slot < 4; slot++) {
+          const chord = MODE_SECTIONS.minor[sec].chords[slot * 2];
           const notes = generatedPhrase(seed * 7919, set, sec, slot, pass, 'minor');
           // (four notes on the one rhythm; Ed: "All phrases should have four notes")
           expect(notes.map(([s, l]) => [s, l])).toEqual(GEN_RHYTHM);
           expect(notes[0][2]).toBeGreaterThan(lastStart);
           lastStart = notes[0][2];
-          if (slot < 3) for (let i = 1; i < notes.length; i++) expect(notes[i][2]).toBeGreaterThan(notes[i - 1][2]);
-          else {
-            // (the fourth hovers: within a step of its first note, and ends on it)
-            for (const n of notes) expect(Math.abs(n[2] - notes[0][2])).toBeLessThanOrEqual(1);
-            expect(notes[3][2]).toBe(notes[0][2]);
+          if (slot < 3) {
+            for (let i = 1; i < notes.length; i++) expect(notes[i][2]).toBeGreaterThan(notes[i - 1][2]);
+            // (each rising phrase ends higher than the last ended)
+            expect(notes[3][2]).toBeGreaterThan(lastEnd);
+            lastEnd = notes[3][2];
+          } else {
+            // (the fourth hovers within a step of its first note, then resolves onto its chord's root, below the third's end)
+            for (const n of notes.slice(0, 3)) expect(Math.abs(n[2] - notes[0][2])).toBeLessThanOrEqual(1);
+            expect(pcs[notes[3][2] % 7]).toBe(chord.root % 12);
+            expect(notes[3][2]).toBeLessThan(lastEnd);
           }
-          const chord = MODE_SECTIONS.minor[sec].chords[slot * 2];
           const tones = chord.tones.map((t) => (chord.root + t) % 12);
           for (const [s, l, d] of notes) {
             expect(d).toBeGreaterThanOrEqual(0);

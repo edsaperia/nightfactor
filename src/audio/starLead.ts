@@ -213,8 +213,8 @@ export function starPhrase(m: number, section: number, slot: number, pass: numbe
  * notes. Then (Ed: "All phrases should have four notes. Phrases are grouped in four, with their first notes rising
  * sequentially. The first three phrases are rising, and the last phrase hovers. Then the starting note drops down."):
  * every phrase four notes on GEN_RHYTHM; each phrase's first note higher than the last phrase's first; the first three
- * rising note by note, the fourth hovering (its first note, a step away and back, ending where it began); a long note on
- * a chord's downbeat one of the chord's notes. Scale steps from A4, 0 to 11, as written.
+ * rising note by note, each ending higher than the last ended; the fourth hovering (its first note, a step away and back)
+ * and resolving onto its chord's root; a long note on a chord's downbeat one of the chord's notes. Scale steps from A4, 0 to 11, as written.
  */
 /** The generated melody's rhythm, every phrase: [sixteenth in the phrase, length]; the chord's last bar a rest. */
 export const GEN_RHYTHM: [number, number][] = [[0, 14], [16, 6], [24, 8], [32, 16]];
@@ -245,37 +245,53 @@ export function generatedPhrase(seed: number, set: number, section: number, slot
     const ok = all.filter((d) => k === 3 || tonesIn(k + 1, d + 1, reach(k + 1, d)).length > 0);
     starts.push(pick(ok.length ? ok : all) ?? tonesIn(k, lo, lo + 3)[0] ?? lo);
   }
-  // The fourth hovers round its start: a step away (up or down) and back, ending on its start (a chord note).
+  // The first three rise from their starts, and each ends higher than the last ended (Ed, 2026-12-12: "the last note of
+  // each rising phrase should be higher than the last note of the previous rising phrase"); made in turn, so each knows
+  // where the last ended, a few tries for one within the written range.
   const rhythm = GEN_RHYTHM;
   void pass;
-  if (slot === 3) {
-    const s0 = starts[3];
-    // (never a semitone away: in A minor, from E or B not up, from F or C not down)
-    const sc = ((s0 % 7) + 7) % 7;
-    const away = sc === 4 || sc === 1 ? -1 : sc === 5 || sc === 2 ? 1 : pick([1, -1, 1]);
-    const shapes = [[0, away, 0, 0], [0, away, away, 0], [0, 0, away, 0]];
-    const shape = pick(shapes);
-    return rhythm.map(([s, l], i) => [s, l, Math.max(0, s0 + shape[i])] as Note);
-  }
-  // The first three: rising from its start, a few tries for one that stays within the written range.
-  const rise = (minimal: boolean): Note[] => {
-    let prev = starts[slot] - 1;
+  const rise = (k: number, minimal: boolean): Note[] => {
+    let prev = starts[k] - 1;
     return rhythm.map(([s, l], i) => {
       let d: number;
-      if (i === 0) d = starts[slot];
+      if (i === 0) d = starts[k];
       else if (s % 16 === 0 && l >= 8) {
-        const up = tonesIn(slot, prev + 1, prev + 4);
+        const up = tonesIn(k, prev + 1, prev + 4);
         d = minimal ? up[0] ?? prev + 1 : pick(up.slice(0, 2)) ?? prev + 1;
       } else d = prev + (minimal ? 1 : pick([1, 1, 2]));
       prev = d;
       return [s, l, d] as Note;
     });
   };
-  for (let attempt = 0; attempt < 12; attempt++) {
-    const notes = rise(false);
-    if (notes.every((n) => n[2] <= 11)) return notes;
+  const phrases: Note[][] = [];
+  let ended = -Infinity;
+  for (let k = 0; k < Math.min(3, slot + 1); k++) {
+    let got: Note[] | null = null;
+    for (let attempt = 0; attempt < 16 && !got; attempt++) {
+      const notes = rise(k, false);
+      if (notes.every((n) => n[2] <= 11) && notes[3][2] > ended) got = notes;
+    }
+    if (!got) {
+      got = rise(k, true);
+      // (still not past the last one's end: its last note moved up to the chord's next note above that)
+      if (got[3][2] <= ended) got[3][2] = tonesIn(k, Math.max(got[2][2], ended) + 1, Math.max(got[2][2], ended) + 4)[0] ?? ended + 1;
+    }
+    phrases.push(got);
+    ended = got[3][2];
   }
-  return rise(true);
+  if (slot < 3) return phrases[slot];
+  // The fourth hovers round its start, a step away (never a semitone: in A minor, from E or B not up, from F or C not
+  // down) and back, then resolves (Ed: "the final phrase should resolve it"): its last note the chord's root at or below
+  // its start, below where the third ended.
+  const s0 = starts[3];
+  const sc = ((s0 % 7) + 7) % 7;
+  const away = sc === 4 || sc === 1 ? -1 : sc === 5 || sc === 2 ? 1 : pick([1, -1, 1]);
+  const shape = pick([[0, away, 0], [0, away, away], [0, 0, away]]);
+  const rootPc = chords[3].root % 12;
+  let root = s0;
+  while (root > 0 && pcs[((root % 7) + 7) % 7] !== rootPc) root--;
+  if (pcs[((root % 7) + 7) % 7] !== rootPc) root = s0;
+  return rhythm.map(([s, l], i) => [s, l, i < 3 ? Math.max(0, s0 + shape[i]) : root] as Note);
 }
 
 /** The trance gate, sixteenth by sixteenth: 1 open, 0 shut. */
