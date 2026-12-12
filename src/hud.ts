@@ -8,6 +8,7 @@ import { defaultMusicSettings, targetBpm } from './audio/tempo';
 import { ScoreDots } from './scoreDots';
 import { QED } from './ending';
 import type { CardView } from './tutorial';
+import { burnsThrough } from './render/burnHoles';
 
 /** The pause screen's tutorial button asks first from this score up (Ed, 2026-12-09): below it there is little to lose. */
 export const TUTORIAL_CONFIRM_FROM = 12;
@@ -767,7 +768,7 @@ export class Hud {
     });
   }
 
-  handle(events: readonly SimEvent[], _state: SimState): void {
+  handle(events: readonly SimEvent[], state: SimState): void {
     for (const e of events) {
       if (e.type === 'crash') {
         // No card: a new 2 rides in a moment later and the run goes on. The flash reads as the biggest
@@ -777,6 +778,8 @@ export class Hud {
       } else if (e.type === 'hit') {
         this.flashScreen(0.45, '#ff3050');
       } else if (e.type === 'smash') {
+        // (burnt through, on a phase bike or later: no flash, burnHoles.ts; Ed, 2026-12-12, question 612)
+        if (burnsThrough(e.obstacle, state.score)) continue;
         // (a cone column's cones: only the first of each lane flashes the screen, never a strobe down the column)
         if (!e.obstacle.cone || (e.obstacle.cone.i === 0 && e.obstacle.cone.of !== 'market')) this.flashScreen(0.12 + 0.06 * e.obstacle.size, '#fff2d0');
       }

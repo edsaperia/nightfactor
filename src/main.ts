@@ -21,6 +21,7 @@ import { BRIDGE_KINDS, RIVER, riverDebug, type BridgeKind } from './render/river
 import { joinDebug, JOIN_KINDS, type JoinKind } from './render/curveAway';
 import { SKIES } from './render/skyLook';
 import { cinematic, smashWeight, type RigSettings } from './render/director';
+import { BURN_FROM, burnsThrough } from './render/burnHoles';
 import { headlightLook, withoutHeadlights } from './render/headlights';
 import { belowHyperspace, createState, forceCrossing, handOverOf, handOverState, MIXED_ROW_PRIMES, mixedRowPrimes, placeFootMech, placeGiant, placeMechArch, placeConeColumn, placeMarket0, placeMixedRow, placeRamp, placeStaged, placeTraffic, placeWall, targetSpeed, roadAt, step, STEP, type Fork, type SimState } from './sim/sim';
 import { tuning } from './sim/tuning';
@@ -1016,6 +1017,10 @@ function frame(now: number): void {
       // A market stall (Ed, 2026-12-10, question 597: "no freeze on hit as markets aren't solid and so you can plough
       // through them"): no stillness, no slow motion, no hit-stop at all.
       if (e.type === 'smash' && e.obstacle.cone?.of === 'market') continue;
+      // Burnt through on a phase bike or later (Ed, 2026-12-12, question 612: "with no motion stop"; burnHoles.ts): no
+      // stillness, no slow motion, no hit-stop; nor for a smash wall brought down by burning through it.
+      if (e.type === 'smash' && burnsThrough(e.obstacle, state.score)) continue;
+      if (e.type === 'wallCleared' && state.score >= BURN_FROM) continue;
       if (e.type === 'smash') {
         // A beat of stillness, then the wreckage flies in slow motion, scaled by the size of what was
         // smashed (Ed, 2026-12-06): almost nothing for a cone (a 2), the full beat from about 37 up.

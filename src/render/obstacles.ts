@@ -23,7 +23,8 @@ import { MarketScenery } from './market';
 import { perfNote } from '../perf';
 import { bikeDetail, bikeEnvironment, generateBike, wornTexture, type Bike, type Era } from './bike';
 import { basePalette, hazardHolo, live, liveColorVersion, livePrime, primeTier, colourKey } from './colors';
-import { fadeNearCamera, markNearFade, nearFade, withBend } from './bend';
+import { fadeNearCamera, markHoles, markNearFade, nearFade, withBend } from './bend';
+import { HOLES_MAX, holedClone, makeHoleUniforms, rimColour, type HoleUniforms } from './burnHoles';
 import { addRemap } from './remap';
 import { easeLit, LIT_FLOOR, litOf, makeLabel, setHologram, setHologramLit } from './labels';
 import { drawnTop, NUMBER_ABOVE, NUMBER_LIFT, NUMBER_SCALE, NUMBER_SIZE, TALL_TOP } from './numberPlace';
@@ -188,6 +189,40 @@ interface Visual {
   lastV: number;
   braking: number;
 }
+
+/** a rider's hole through a burnt model (Obstacles.burn) */
+export interface BurnCut {
+  /** metres across, as obstacles are placed */
+  x: number;
+  /** metres: its middle's height above the road, and its half width and half height */
+  y: number;
+  rx: number;
+  ry: number;
+  color: THREE.Color;
+}
+
+/** a model burnt through and kept (Obstacles.burn) */
+interface Burnt {
+  v: Visual;
+  /** where along the road it stands */
+  d: number;
+  holes: HoleUniforms;
+  /** each hole's rider's colour */
+  colors: THREE.Color[];
+  /** seconds since the burn */
+  age: number;
+  /** its parts' own materials, and the copies with its holes they wear meanwhile */
+  worn: { mesh: THREE.Mesh; own: THREE.Material; copy: THREE.Material }[];
+}
+
+/** the most burnt models kept at once */
+const BURNT_MOST = 8;
+/** metres behind the bikes (toward the camera and past it) a burnt model is let go */
+const BURNT_BEHIND = 15;
+/** seconds a burnt model is kept at most (stopped, the road never takes it behind the camera) */
+const BURNT_LONGEST = 12;
+/** seconds after which a rim has gone out, and no longer needs painting */
+const RIM_PAINTED = 2;
 
 /**
  * Moving traffic's look (tuning.carTraffic; Ed, 2026-12-10, question 569: "note that cars don't swing the way that
@@ -643,6 +678,8 @@ float lightLevel(float b) {
       return c;
     };
     this.moving = { paint: moved(paint, decay(0.9, this.hz, true)), metal: moved(metal, decay(0.6, this.hz, false)), glow: moved(glow, this.lightsShader) };
+    // Every one of them can be burnt through (burnHoles.ts): the hole code in their programs from the load on.
+    for (const m of [...Object.values(this.materials), ...Object.values(this.moving)]) markHoles(m);
 
     this.group.add(this.duels.fx.mesh);
     for (let i = 0; i < REAL_LIGHTS; i++) {
@@ -756,6 +793,7 @@ float lightLevel(float b) {
     const m = new THREE.MeshBasicMaterial({ color: livePrime(level).color.clone().multiplyScalar(ACCENT) });
     m.onBeforeCompile = withBend(this.lightsShader);
     markNearFade(m);
+    markHoles(m);
     return m;
   }
 
@@ -1246,6 +1284,128 @@ float lightLevel(float b) {
     return { bike, x: v.group.position.x, y: v.group.position.y };
   }
 
+  /** models burnt through, kept where they stood until they pass behind the camera (burn) */
+  private burnt: Burnt[] = [];
+  private burntDist = 0;
+  /** how many burnt models are kept now (the perf report, the tests) */
+  get burntCount(): number {
+    return this.burnt.length;
+  }
+
+  /**
+   * Burn through an obstacle the bikes have smashed (burnHoles.ts; Ed, 2026-12-12, question 612): its model is kept
+   * where it stood, with a hole straight through it along the road for each rider in `cuts`, until it passes behind the
+   * camera. A two- or three-lane piece drawn whole is burnt only once every lane of it is in `smashed` (otherwise its
+   * other lanes stand on as before, and the lanes smashed go as they always have). Returns whether it was kept.
+   * @param cuts each rider through it: across (metres, as obstacles are placed), the middle's height above the road, half
+   * width and half height (metres), and its colour
+   */
+  burn(o: Obstacle, smashed: ReadonlySet<number>, cuts: readonly BurnCut[]): boolean {
+    const v0 = this.live.get(o.id);
+    if (!v0 || v0.kind === 'rider') return false;
+    const ids = v0.pairHere ? (o.trio ? trioParts(o) : o.pair !== undefined ? [o.id, o.pair] : [o.id]) : [o.id];
+    if (!ids.every((id) => smashed.has(id) && this.live.has(id))) return false;
+    const drawer = ids.map((id) => this.live.get(id)!).find((v) => v.model && v.group.visible);
+    if (!drawer) return false;
+    for (const id of ids) {
+      const v = this.live.get(id)!;
+      this.live.delete(id);
+      if (v !== drawer) this.release(v);
+    }
+    const v = drawer;
+    // Its own copies of its materials, holding its holes (the same programs: no compile, no draw call added).
+    const holes = makeHoleUniforms();
+    const keep: Burnt = { v, d: o.d, holes, colors: [], age: 0, worn: [] };
+    for (const slot of SLOTS) {
+      const mesh = v.parts[slot];
+      if (!mesh || !mesh.visible) continue;
+      const own = mesh.material as THREE.Material;
+      const copy = holedClone(own, holes);
+      keep.worn.push({ mesh, own, copy });
+      mesh.material = copy;
+    }
+    // Its number, its glow and pool, its fire and its lamps go with the smash.
+    v.label.visible = v.glow.visible = v.pool.visible = false;
+    if (v.flame) v.flame.visible = false;
+    if (v.lamps) {
+      v.lamps.turn.visible = false;
+      for (const b of v.lamps.brakes) b.visible = false;
+    }
+    // Each rider's hole in the model's own units: across from its middle and up from its foot.
+    const sx = Math.abs(v.group.scale.x) || 1;
+    const sy = Math.abs(v.group.scale.y) || 1;
+    const reach = this.halfWidthOf(v) * sx;
+    let n = 0;
+    for (const c of cuts) {
+      if (n >= HOLES_MAX) break;
+      const dx = c.x - v.group.position.x;
+      if (Math.abs(dx) > reach + c.rx) continue;
+      holes.uHole.value[n].set(dx / sx, c.y / sy, c.rx / sx, c.ry / sy);
+      keep.colors.push(c.color.clone());
+      n++;
+    }
+    holes.uHoleN.value = n;
+    this.paintHoles(keep);
+    this.burnt.push(keep);
+    // Only a few at once (they go behind the camera in a second or so at speed): the oldest let go first.
+    while (this.burnt.length > BURNT_MOST) this.unburn(this.burnt.shift()!);
+    return true;
+  }
+
+  /** half the model's width, in its own units (from its parts' shapes, measured once each) */
+  private halfWidthOf(v: Visual): number {
+    let w = 0;
+    for (const slot of SLOTS) {
+      const mesh = v.parts[slot];
+      if (!mesh || !mesh.visible) continue;
+      const g = mesh.geometry;
+      if (!g.boundingBox) g.computeBoundingBox();
+      const b = g.boundingBox!;
+      if (!b.isEmpty()) w = Math.max(w, Math.abs(b.min.x), Math.abs(b.max.x));
+    }
+    return w;
+  }
+
+  /** each hole's rim, as hot as it is now (burnHoles.ts rimColour) */
+  private paintHoles(b: Burnt): void {
+    for (let i = 0; i < b.colors.length; i++) rimColour(b.age, b.colors[i], b.holes.uHoleCol.value[i]);
+  }
+
+  /** a burnt model let go: its own materials back, the copies thrown away, and it goes back to the spares */
+  private unburn(b: Burnt): void {
+    for (const w of b.worn) {
+      w.mesh.material = w.own;
+      w.copy.dispose();
+    }
+    b.worn.length = 0;
+    this.release(b.v);
+  }
+
+  /** The burnt models: where they stand as the road goes by, their rims cooling; gone once behind the camera. */
+  private updateBurnt(dist: number, dt: number): void {
+    // (a new run, or a jump back along the road: none of them stands on this road)
+    if (dist < this.burntDist - 50) this.clearBurnt();
+    this.burntDist = dist;
+    for (let i = this.burnt.length - 1; i >= 0; i--) {
+      const b = this.burnt[i];
+      b.age += dt;
+      const z = -(b.d - dist);
+      b.v.group.position.z = z;
+      if (z > BURNT_BEHIND || b.age > BURNT_LONGEST) {
+        this.unburn(b);
+        this.burnt.splice(i, 1);
+        continue;
+      }
+      if (b.age < RIM_PAINTED) this.paintHoles(b);
+    }
+  }
+
+  /** Let every burnt model go (a new run, the scene harness's jumps). */
+  clearBurnt(): void {
+    for (const b of this.burnt) this.unburn(b);
+    this.burnt.length = 0;
+  }
+
   /**
    * Match the drawn obstacles to the ones the simulation currently has.
    * @param place where an obstacle sits: across the road, and how high (side roads climb), or hidden (on a road that has gone out of sight)
@@ -1454,6 +1614,7 @@ float lightLevel(float b) {
         this.live.delete(id);
       }
     }
+    this.updateBurnt(dist, dt);
     this.coneColumns.update(obstacles, dist, place, this.columnScale, this.litTarget, dt);
     this.lastDt = dt;
     this.lastFightDist = dist;
