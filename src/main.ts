@@ -1618,16 +1618,48 @@ async function openGrovePanel(): Promise<void> {
   trans.add(tuning, 'archTreeEdge', 1, 6, 1).name('trunks cover at most n outer lanes, at entry').onFinishChange(rulesMoved('the trees\' trunks changed'));
   trans.add(tuning, 'archTreeBeats', [1, 2, 4, 8]).name('a tree every n beats').onChange(rulesMoved('the trees\' beat changed'));
   trans.add(tuning, 'archTreeBpm', 60, 240, 0.5).name('beats a minute').onFinishChange(rulesMoved('the trees\' beat changed'));
-  // (to see the trees change without riding all the way up: the number set to the next prime above 10^x, one bike)
-  const jump = { exponent: 12, ride: () => {
-    const n = nextPrime(Math.round(10 ** jump.exponent));
+  // The transition viewer (Ed, 2026-12-12: "see how trees look from mountain to the starfield transition ... a speed
+  // slider of this range. At the bottom trees look as they did. At the top we have poles"; riding at the slider's speed,
+  // with a sweep): the number set to the prime at that point on the way, 0 hyperspace's entry, 1 the transition, so the
+  // ride runs at its speed and the trees are planted as at it; one bike, so no fork parts it.
+  const viewerFolder = gui.addFolder('Transition viewer');
+  const viewer = { way: 0, sweep: false, seconds: 120, now: '' };
+  const numberAt = (u: number): number => {
+    const a = Math.log10(tuning.hyperspaceEnter);
+    const b = Math.log10(tuning.starfieldAt);
+    return Math.min(2 ** 52, nextPrime(Math.round(10 ** (a + (b - a) * u))));
+  };
+  let spoiled = false;
+  const rideAt = (u: number) => {
+    const n = numberAt(u);
+    if (n === state.score) return;
     state.score = n;
     state.factors = factorise(n);
     state.peak = Math.max(state.peak, n);
-    recorder.spoil('the number set on the trees\' panel');
-  } };
-  trans.add(jump, 'exponent', 10, 15.9, 0.05).name('ride at 10^');
-  trans.add(jump, 'ride').name('Ride at that number now');
+    if (!spoiled) recorder.spoil('the number set by the transition viewer');
+    spoiled = true;
+  };
+  const way = viewerFolder.add(viewer, 'way', 0, 1.15, 0.005).name('speed: entry 0 → transition 1 →').onChange((u: number) => {
+    viewer.sweep = false;
+    sweepBox.updateDisplay();
+    rideAt(u);
+  });
+  const sweepBox = viewerFolder.add(viewer, 'sweep').name('Sweep (bottom to top and back)');
+  viewerFolder.add(viewer, 'seconds', 20, 900, 5).name('sweep takes (s, there and back)');
+  viewerFolder.add(viewer, 'now').name('number · speed').listen().disable();
+  let phase = 0;
+  setInterval(() => {
+    const towards = Math.log10(Math.max(1, state.score));
+    viewer.now = `10^${towards.toFixed(2)} · ${Math.round(state.speed)} m/s`;
+    if (!viewer.sweep) {
+      phase = viewer.way / 2.3;
+      return;
+    }
+    phase = (phase + 0.25 / viewer.seconds) % 1;
+    viewer.way = 1.15 * (1 - Math.abs(1 - 2 * phase));
+    way.updateDisplay();
+    rideAt(viewer.way);
+  }, 250);
   const info2 = { now: '' };
   trans.add(info2, 'now').name('number / transition').listen().disable();
   setInterval(() => (info2.now = `10^${Math.log10(Math.max(1, state.score)).toFixed(2)} / 10^${Math.log10(tuning.starfieldAt).toFixed(2)}`), 500);

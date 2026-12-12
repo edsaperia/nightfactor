@@ -711,7 +711,7 @@ export interface SimState {
   /** with arches: the width of the last arch scored; no arch of that width is made until another width is scored */
   archScored?: number;
   /** with arches: the strip's poles' snake (snakePoles): where the next stands, its place round the wave, and where its drifts began */
-  snake?: { d: number; phase: number; rate0: number; wave0: number };
+  snake?: { d: number; phase: number; rate0: number; wave0: number; beat?: number };
   /**
    * with arches, below the transition: every crystal tree the snake has planted ahead, in a lane (its pole's id) or
    * beside the road (scenery only, drawn and never hit): look only, never read by the rules
@@ -3856,11 +3856,13 @@ function snakePoles(s: SimState, t: Tuning): void {
     // (below the transition, on the beat: the planting reached on a beat of the rules' clock, Ed, 2026-12-12)
     const onBeat = s.score < t.starfieldAt && t.archTreeBeats > 0 && t.archTreeBpm > 0;
     const beatGap = onBeat ? (t.archTreeBeats * 60) / t.archTreeBpm : 0;
+    // (the next planting's beat is counted, not found again each time: the speed changing between frames tipped a
+    // re-snapped beat onto the next, and the planting crept away ahead of the bikes)
     if (onBeat) {
       const vb = Math.max(s.speed, targetSpeed(s.score, t), 20);
-      const snapped = Math.ceil((s.time + (k.d - s.dist) / vb) / beatGap - 1e-6) * beatGap;
-      k.d = s.dist + (snapped - s.time) * vb;
-    }
+      if (k.beat === undefined || k.beat * beatGap < s.time + 60 / vb) k.beat = Math.ceil((s.time + (k.d - s.dist) / vb) / beatGap - 1e-6);
+      k.d = s.dist + (k.beat * beatGap - s.time) * vb;
+    } else k.beat = undefined;
     const d = k.d;
     if (d >= s.dist + POLE_AHEAD) break;
     // (beyond a merge whose split is not yet taken, or a split not yet planned, the road is not known: wait)
@@ -3936,6 +3938,7 @@ function snakePoles(s: SimState, t: Tuning): void {
       });
     }
     const gap = onBeat ? beatGap * v : v / rate;
+    if (onBeat) k.beat! += 1;
     k.phase = (k.phase + TAU * hz * (gap / v)) % TAU;
     k.d += gap;
   }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createState, roadAt, step, STEP, towardsStarfield } from '../src/sim/sim';
 import { tuning } from '../src/sim/tuning';
+import { factorise, nextPrime } from '../src/sim/primes';
 
 // The transition (Ed, 2026-12-12): below tuning.starfieldAt the arches' snake plants crystal trees across the whole strip,
 // tightening as the number climbs; from it on, poles.
@@ -137,5 +138,24 @@ describe('the transition', () => {
       }
     }
     expect(joinsSeen).toBeGreaterThan(0);
+  });
+
+  it('keeps planting while the number climbs (the transition viewer\'s sweep): never running away ahead of the bikes', () => {
+    const t = { ...tuning, hyperspaceArches: true, hyperspacePuzzle: true, startScore: 10000000019, noHits: true };
+    const s = createState(3, t);
+    const ps: number[] = [];
+    const seen = new Set<number>();
+    for (let i = 0; i < Math.round(60 / STEP); i++) {
+      if (i % Math.round(1 / STEP) === 0) {
+        const n = nextPrime(Math.round(10 ** (10 + 3 * ((i * STEP) / 60))));
+        s.score = n;
+        s.factors = factorise(n);
+      }
+      step(s, [], t);
+      expect(s.snake ? s.snake.d - s.dist : 0).toBeLessThan(800);
+      for (const p of s.plantings ?? []) if (!seen.has(p.id)) (seen.add(p.id), ps.push(p.p));
+    }
+    expect(ps.length).toBeGreaterThan(80);
+    expect(ps[ps.length - 1]).toBeGreaterThan(0.8);
   });
 });
